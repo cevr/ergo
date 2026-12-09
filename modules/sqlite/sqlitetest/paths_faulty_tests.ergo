@@ -48,8 +48,8 @@ func sqFreshDir() string fails sqPathOpenErr needs go.Foreign {
 		return existing
 	}
 	let dir = sqlite.TempDir("ergo-sqlite-paths-*") catch {
-	case go.Error as e:
-		return sqPathOpenErr{Message: e.Text}
+	case sql.Other as e:
+		return sqPathOpenErr{Message: e.Message}
 	}
 	sqWalDir.Set(dir)
 	dir

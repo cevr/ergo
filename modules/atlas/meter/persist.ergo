@@ -2,6 +2,7 @@ import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/sqlite
 import sqlitedb github.com/cevr/ergo/modules/sqlite/sqlite
 import slices
+import sql
 import task
 
 // persistChecks is the meter's laws' way to a real SQLite ledger (the
@@ -43,8 +44,8 @@ func CheckTwoWriters(_ localPersistChecks, tag int) bool needs go.Foreign {
 // the caller removes with sqlitedb.RemoveTempDir.
 func meterDBPath(prefix string) (string, string) fails memory.StoreFailed needs go.Foreign {
 	let dir = sqlitedb.TempDir("atlas-\(prefix)-*") catch {
-	case go.Error as e:
-		return memory.StoreFailed{Reason: "mkdirtemp: " + e.Text}
+	case sql.Other as e:
+		return memory.StoreFailed{Reason: "mkdirtemp: " + e.Message}
 	}
 	(dir, dir + "/meter.db")
 }

@@ -475,8 +475,8 @@ func freshWALDir() string fails orchestrate.StoreFailed needs go.Foreign {
 		return existing
 	}
 	let dir = sqlite.TempDir("orch-sqlite-wal-*") catch {
-	case go.Error as e:
-		return orchestrate.StoreFailed{"mkdirtemp: " + e.Text}
+	case sql.Other as e:
+		return orchestrate.StoreFailed{"mkdirtemp: " + e.Message}
 	}
 	lawWALDir.Set(dir)
 	dir

@@ -25,7 +25,7 @@ type localFailedCommitChecks {} implements failedCommitChecks
 func Check(_ localFailedCommitChecks) bool needs go.Foreign { failedCommitEndsTransaction() }
 
 func failedCommitEndsTransaction() bool needs go.Foreign {
-	let dir = sqlite.TempDir("ergo-sqlite-failed-commit-*") catch { case go.Error: return false }
+	let dir = sqlite.TempDir("ergo-sqlite-failed-commit-*") catch { case sql.Other: return false }
 	let ok = failedCommitProbe(dir + "/failed-commit.db")
 	sqlite.RemoveTempDir(dir)
 	ok

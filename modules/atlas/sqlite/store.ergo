@@ -455,8 +455,8 @@ func freshWALDir() string fails memory.StoreFailed needs go.Foreign {
 		return existing
 	}
 	let dir = sqlite.TempDir("atlas-sqlite-wal-*") catch {
-	case go.Error as e:
-		return memory.StoreFailed{Reason: "mkdirtemp: " + e.Text}
+	case sql.Other as e:
+		return memory.StoreFailed{Reason: "mkdirtemp: " + e.Message}
 	}
 	lawWALDir.Set(dir)
 	dir

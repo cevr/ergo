@@ -269,7 +269,7 @@ func runCrashPreservesMonotonicDeadline() bool needs go.Foreign {
 
 func runServerUpgradeReopenPreservesDeadlineAndDueNow() bool needs go.Foreign {
 	let dir = sqlite.TempDir("ergo-actorstore-upgrade-*") catch {
-	case go.Error:
+	case sql.Other:
 		return false
 	}
 	scope.OnExit() { sqlite.RemoveTempDir(dir) }
