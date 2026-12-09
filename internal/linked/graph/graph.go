@@ -18859,14 +18859,14 @@ func (s *json__scan) digitRun() int {
 }
 
 func strconv__AppendUint(out []uint8, n uint64, base strconv__Base) []uint8 {
-	v := ergo.StrconvAppendUint(out, n, int(base))
+	v := ergo.StrconvAppendUint(slices.Clip(out), n, int(base))
 	return v
 }
 
 type strconv__Base int
 
 func strconv__AppendInt(out []uint8, n int64, base strconv__Base) []uint8 {
-	v := ergo.StrconvAppendInt(out, n, int(base))
+	v := ergo.StrconvAppendInt(slices.Clip(out), n, int(base))
 	return v
 }
 
