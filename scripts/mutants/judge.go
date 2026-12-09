@@ -460,13 +460,13 @@ func (w *worker) locate(m *Mutant, r *Result) (*target, bool) {
 		return nil, false
 	}
 	original := string(t.original)
-	at, err := anchor.Locate(m.File, t.original, m.Decl, m.From)
+	at, end, err := anchor.LocateSpan(m.File, t.original, m.Decl, m.From)
 	if err != nil {
 		r.Status, r.Detail = Stale, err.Error()
 		return nil, false
 	}
 	r.Line = 1 + strings.Count(original[:at], "\n")
-	t.lo, t.hi = r.Line, r.Line+strings.Count(m.From, "\n")
+	t.lo, t.hi = r.Line, r.Line+strings.Count(original[at:end], "\n")
 	t.header = headerLine(original, at) && m.Anchor == nil
 	if a := m.Anchor; a != nil && a.Text != "" {
 		if a.File != "" {
