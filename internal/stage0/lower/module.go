@@ -1132,6 +1132,19 @@ func unreadIn(info *check.Info, n syntax.Node, unread map[*syntax.Ident]bool) {
 					})
 				}
 			}
+		case *syntax.TypeSwitchStmt:
+			if len(n.Clauses) == 0 {
+				for _, g := range n.Subjects {
+					if g != nil && g.X != nil {
+						syntax.Inspect(g.X, func(m syntax.Node) bool {
+							if id, ok := m.(*syntax.Ident); ok {
+								unread[id] = true
+							}
+							return true
+						})
+					}
+				}
+			}
 		}
 		return true
 	})
