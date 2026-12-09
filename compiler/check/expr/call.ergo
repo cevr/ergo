@@ -657,6 +657,9 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, at dense.ID[store.PNode]
 	let mut kk = sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
 	openTries(t)
 	yieldBlock(s, k, t, b, &kk)
+	if t.tries.Len() > 0 {
+		collectTailBlockErrs(s, k, t, t.tries.Len()-1, b)
+	}
 	let raised = closeTries(t)
 	if kk.bad || !raised.known {
 		return option.None
@@ -690,6 +693,119 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, at dense.ID[store.PNode]
 	}
 	infer.End(&t.frame, frame)
 	out
+}
+
+func collectTailBlockErrs(s mut store.Store, k Pkg, t mut Typer, top int, b dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	if syntax.KindOf(tr, b) == syntax.KBlockStmt {
+		collectTailListErrs(s, k, t, top, syntax.BlockStmtOf(tr, b).List)
+	}
+}
+
+func collectTailListErrs(s mut store.Store, k Pkg, t mut Typer, top int, l syntax.List) {
+	let n = syntax.Len(l)
+	if n == 0 {
+		return
+	}
+	collectTailStmtErrs(s, k, t, top, syntax.Item(tree(k, t.file), l, n-1))
+}
+
+func collectTailStmtErrs(s mut store.Store, k Pkg, t mut Typer, top int, x dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KExprStmt {
+		collectTailExprErrs(s, k, t, top, syntax.ExprStmtOf(tr, x).X)
+	} else if kd == syntax.KIfStmt {
+		let i = syntax.IfStmtOf(tr, x)
+		collectTailBlockErrs(s, k, t, top, i.Body)
+		match dense.Unpack(i.Else) {
+		case option.Some{Value: e}:
+			if syntax.KindOf(tr, e) == syntax.KIfStmt {
+				collectTailStmtErrs(s, k, t, top, e)
+			} else {
+				collectTailBlockErrs(s, k, t, top, e)
+			}
+		case option.None:
+		}
+	} else if kd == syntax.KSwitchStmt || kd == syntax.KTypeSwitchStmt {
+		let l = if kd == syntax.KSwitchStmt {
+			syntax.SwitchStmtOf(tr, x).Clauses
+		} else {
+			syntax.TypeSwitchStmtOf(tr, x).Clauses
+		}
+		for i in 0..syntax.Len(l) {
+			let c = syntax.Item(tr, l, i)
+			if syntax.KindOf(tr, c) == syntax.KCaseClause {
+				collectTailListErrs(s, k, t, top, syntax.CaseClauseOf(tr, c).Body)
+			}
+		}
+	}
+}
+
+func collectTailExprErrs(s mut store.Store, k Pkg, t mut Typer, top int, x0 dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	let x = unparen(tr, x0)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KCallExpr {
+		if unreachableCall(k, t.file, x) {
+			return
+		}
+		let ce = syntax.CallExprOf(tr, x)
+		if withBlockCall(k, *t, x) {
+			match dense.Unpack(ce.Trailing) {
+			case option.Some{Value: b}:
+				collectTailBlockErrs(s, k, t, top, b)
+			case option.None:
+			}
+			return
+		}
+		let at = pnode(k, t.file, x)
+		let mut v = t.valueCalls.Len() - 1
+		for v >= 0 {
+			if t.valueCalls[v].call == at {
+				addTried(s, t, top, t.valueCalls[v].sig)
+				return
+			}
+			v = v - 1
+		}
+		let mut callee = -1
+		let mut i = t.Calls.Len() - 1
+		for i >= 0 && callee < 0 {
+			if t.Calls[i].Call == at {
+				callee = i
+			}
+			i = i - 1
+		}
+		if callee < 0 {
+			return
+		}
+		let f = t.Calls[callee].Callee
+		let mut sig = f.Sig
+		if f.Params.Len() > 0 {
+			let mut inst = -1
+			let mut j = t.Insts.Len() - 1
+			for j >= 0 && inst < 0 {
+				if t.Insts[j].Call == at {
+					inst = j
+				}
+				j = j - 1
+			}
+			if inst < 0 {
+				t.tries[top].known = false
+				return
+			}
+			sig = store.TSubst(s, sig, t.Insts[inst].Args)
+		}
+		addTried(s, t, top, sig)
+	} else if kd == syntax.KCatchExpr {
+		let ce = syntax.CatchExprOf(tr, x)
+		for i in 0..syntax.Len(ce.Arms) {
+			let a = syntax.Item(tr, ce.Arms, i)
+			if syntax.KindOf(tr, a) == syntax.KCatchArm {
+				collectTailListErrs(s, k, t, top, syntax.CatchArmOf(tr, a).Body)
+			}
+		}
+	}
 }
 
 // plainOfGroup is the function a plain call of k.Fns[i]'s name calls:
