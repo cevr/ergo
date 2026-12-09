@@ -107896,7 +107896,7 @@ func compiler_snb2_semit__entryMainWith[E any](env *ergo__Env, wE struct {
 			}
 			/*line nb2/emit/entry.ergo:346:3*/ if compiler_snb2_semit__hostConsoleKey(c.P.Types.Types[p_2]) {
 				/*line nb2/emit/entry.ergo:347:4*/ if !flush {
-					/*line nb2/emit/entry.ergo:348:5*/ return (*c).refuse("entry", "main needs io.Console, which needs the runtime")
+					/*line nb2/emit/entry.ergo:348:5*/ return (*c).refuse("entry", "main takes io.Console, which requires the runtime")
 				}
 				/*line nb2/emit/entry.ergo:350:19*/ v_3, err_3 := c.hostConsoleDesc(env)
 				/*line nb2/emit/entry.ergo:350:19*/ if err_3 != nil {
@@ -108067,7 +108067,7 @@ func ergo__entryMainWithAmd64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e 
 			}
 			/*line nb2/emit/entry.ergo:346:3*/ if compiler_snb2_semit__hostConsoleKey(c.P.Types.Types[p_2]) {
 				/*line nb2/emit/entry.ergo:347:4*/ if !flush {
-					/*line nb2/emit/entry.ergo:348:5*/ return (*c).refuse("entry", "main needs io.Console, which needs the runtime")
+					/*line nb2/emit/entry.ergo:348:5*/ return (*c).refuse("entry", "main takes io.Console, which requires the runtime")
 				}
 				/*line nb2/emit/entry.ergo:350:19*/ dSym, err_1 := c.hostConsoleDesc(env)
 				/*line nb2/emit/entry.ergo:350:19*/ if err_1 != nil {
@@ -126060,7 +126060,7 @@ func (c *compiler_snb2_semit__Ctx) hostConsoleDesc(env *ergo__Env) (uint32, erro
 	/*line nb2/emit/entry.ergo:473:1*/ env.task.Check()
 	/*line nb2/emit/entry.ergo:474:1*/ th := compiler_snb2_semit__tdFindSym(c.Obj, "nb2.host.console.println")
 	/*line nb2/emit/entry.ergo:475:1*/ if th < 0 {
-		/*line nb2/emit/entry.ergo:476:2*/ return 0, (*c).refuse("entry", "no host Console thunk placed for a main that needs io.Console")
+		/*line nb2/emit/entry.ergo:476:2*/ return 0, (*c).refuse("entry", "no host Console thunk placed for a main taking io.Console")
 	}
 	/*line nb2/emit/entry.ergo:478:1*/ t := ergo__CloneTable(c.P.Types)
 	/*line nb2/emit/entry.ergo:479:1*/ var ty int
