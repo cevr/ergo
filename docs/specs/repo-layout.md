@@ -12,7 +12,6 @@ The target layout of this repository and how it is reached: one table, one tool,
 | `internal/stage0/fixtures` | `internal/stage0/fixtures` | its fixtures, named like their Ergo twin |
 | `internal/stage0front` | `internal/stage0front` (package `stage0front`) | the Go CLI's front end, Stage-0 too; `driver` would collide with `compiler/driver` and the glossary's Driver |
 | `compiler/stage0front`, `compiler/cmd/stage0frontdump` | `compiler/stage0front`, `compiler/cmd/stage0frontdump` | the Ergo twin of the Go front: its only importer is the dump command, whose only reader is the agreement test `internal/selfhostcheck/sketchfront_agree_test.go`; the Ergo command line uses `compiler/front` and `compiler/driver`, so it goes with the Go front |
-| `compiler/fixtures` | `compiler/fixtures` | test fixtures of the language |
 | the flat `internal/*` folders | unchanged until NB-7 | most are Go originals of packages already ported under `compiler/` and go at NB-7; what remains is grouped then, once |
 
 ## The move

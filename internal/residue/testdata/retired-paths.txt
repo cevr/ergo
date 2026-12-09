@@ -13,3 +13,7 @@ internal/sketch/sketchtest
 internal/sketch/std
 internal/sketchfront
 scripts/reorg
+compiler/cmd/convsites
+compiler/fixtures
+compiler/graphrows
+compiler/machinegraph
