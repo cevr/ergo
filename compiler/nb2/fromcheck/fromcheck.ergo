@@ -42,6 +42,7 @@ import compiler/nb2/mir
 import compiler/syntax
 import dense
 import option
+import strings
 
 // Refused is a form fromcheck does not lower: why, in words.
 type Refused { Why string }
@@ -170,6 +171,10 @@ type Fb {
 	// take is the receiver of the self-update being lowered (selfUpdate):
 	// its read, and the field it is read out of.
 	take take,
+	// pos is the declaration this function is lowered from (mir.Func.Pos):
+	// the function's own declaration, and for a function the lowering
+	// makes from this one's body, the declaration that body is in.
+	pos mir.Pos,
 }
 
 // Snapshot is pb's type table, referenced function slots, strings, and
@@ -409,6 +414,29 @@ func sigMuts(pb mut Pb, pkg int, fn int) []bool fails Refused {
 	muts
 }
 
+// declPos is node id's position in file fi of package pkg, its definition
+// id def: what a lowered function records of the declaration it was
+// lowered from (mir.Func.Pos). The file's lines are cached by package and
+// file, as convIns caches them.
+func declPos(pb mut Pb, pkg int, fi int, id dense.ID[syntax.Node], def string) mir.Pos fails Refused {
+	let d = try typedAt(pb, pkg)
+	let path = d.K.Files[fi].Name
+	// The base name, as the recorder's own route wrote it (nativelower's
+	// fileName): a position reads hot.ergo, not hot/hot.ergo.
+	let file = path[strings.LastIndex(path, "/")+1 : path.Len()]
+	let key = pb.paths[pkg] + "/" + path
+	let lines = match pb.lines.Get(key) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		let l = syntax.LinesOf(syntax.SourceOf(d.K.Parsed[fi]))
+		pb.lines = pb.lines.Put(key, l)
+		l
+	}
+	let p = syntax.PositionOf(lines, syntax.NodePos(d.K.Parsed[fi], id))
+	mir.Pos{Def: def, File: file, Line: p.Line, Col: p.Column}
+}
+
 // Func lowers function fn of package pkg with type arguments targs.
 func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	let d = try typedAt(pb, pkg)
@@ -421,6 +449,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	}
 	let n = ops.Len() - 3
 	let mut fb = try newFb(pb, pkg, f.File, targs, n)
+	fb.pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(p, f.Name))
 	let extra = bindBareSelf(pb.self, p, f, s, ops[0:n], &fb)
 	for i in 0..n {
 		let t = try typeIn(pb, pkg, ops[i], targs)
@@ -452,7 +481,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	for i in 0..fb.params {
 		muts = muts.Append(i >= extra && i-extra < n && store.KindOfType(s, ops[i-extra]) == store.KPointer)
 	}
-	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(p, f.Name), fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts}
+	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(p, f.Name), fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos}
 }
 
 // sides is a package's typing by node: each expression's type, and the
@@ -505,7 +534,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 // standing for subst, whose first params locals are its parameters.
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let _ = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake}
+	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}}
 }
 
 // typedOf is the checker's typing of fb's package.

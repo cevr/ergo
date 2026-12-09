@@ -2514,7 +2514,7 @@ func (t *json__text) Float(f float64) {
 		}
 	}
 	/*line std/json/json.ergo:244:1*/ {
-		/*line std/json/json.ergo:244:1*/ t.out = slices.Clone[[]uint8, uint8](ergo__json__appendFloatOwned(t.out, f))
+		/*line std/json/json.ergo:244:1*/ t.out = ergo__json__appendFloatOwned(t.out, f)
 	}
 	/*line std/json/json.ergo:245:1*/ t.setComma(true)
 }
@@ -2700,7 +2700,7 @@ func (t *json__text) boolBody(b bool) {
 //line compiler.go:1913
 
 func (t *json__text) floatBody(f float64) {
-	/*line std/json/json.ergo:222:40*/ t.out = slices.Clone[[]uint8, uint8](ergo__json__appendFloatOwned(t.out, f))
+	/*line std/json/json.ergo:222:40*/ t.out = ergo__json__appendFloatOwned(t.out, f)
 }
 
 //line compiler.go:1915

@@ -24186,8 +24186,7 @@ func (t *json__text) Float(f float64) {
 inl:
 	_ = 0
 	{
-		v := ergo__json__appendFloatOwned(t.out, f)
-		t.out = slices.Clone(v)
+		t.out = ergo__json__appendFloatOwned(t.out, f)
 	}
 	(t).setComma(true)
 	return
@@ -24342,8 +24341,7 @@ func (t *json__text) uintBody(n uint64) {
 }
 
 func (t *json__text) floatBody(f float64) {
-	v := ergo__json__appendFloatOwned(t.out, f)
-	t.out = slices.Clone(v)
+	t.out = ergo__json__appendFloatOwned(t.out, f)
 }
 
 func (t *json__text) finish(env *ergo__Env, hint int) string {

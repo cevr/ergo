@@ -783,6 +783,7 @@ func forwarder(pb mut Pb, fb mut Fb, have int, op string, ft int) int fails Refu
 	let fty = pb.tab.Types[ft]
 	let np = 1 + fty.Params.Len()
 	let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+	af.pos = fb.pos
 	let recv = newLocal(&af, have)
 	let mut xs = []int{}
 	for p in fty.Params {
@@ -806,7 +807,7 @@ func forwarder(pb mut Pb, fb mut Fb, have int, op string, ft int) int fails Refu
 		muts = muts.Append(false)
 	}
 	let i = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, fty.Elem, fty.Variants, af.code, af.labels), MutArgs: muts})
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, fty.Elem, fty.Variants, af.code, af.labels), MutArgs: muts, Pos: af.pos})
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, i)
 	i

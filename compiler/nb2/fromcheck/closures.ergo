@@ -142,6 +142,7 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 	case option.None:
 		let np = 1 + ct.Params.Len() + ptys.Len()
 		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+		af.pos = fb.pos
 		let f = newLocal(&af, fb.locals[v])
 		let mut xs = []int{}
 		for p in ct.Params {
@@ -186,7 +187,7 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 			muts = muts.Append(false)
 		}
 		let i = pb.funcs.Len()
-		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ct.Elem, ct.Variants, af.code, af.labels), MutArgs: muts})
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ct.Elem, ct.Variants, af.code, af.labels), MutArgs: muts, Pos: af.pos})
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
 		i
@@ -296,7 +297,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		i.Value
 	case option.None:
 		let i = pb.funcs.Len()
-		pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0))
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0), Pos: fb.pos})
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
 		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, open: false, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, take: noTake}
@@ -326,7 +327,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		for _ in 0..cfb.params {
 			muts = muts.Append(false)
 		}
-		pb.funcs[i] = mir.Func{..mir.NewFunc(key, cfb.params, cfb.locals, result, failset, cfb.code, cfb.labels), MutArgs: muts}
+		pb.funcs[i] = mir.Func{..mir.NewFunc(key, cfb.params, cfb.locals, result, failset, cfb.code, cfb.labels), MutArgs: muts, Pos: cfb.pos}
 		i
 	}
 	let d = newLocal(fb, mir.FuncFails(&pb.tab, ps, result, failset))
@@ -895,6 +896,7 @@ func funcValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], pkg int, fi int, t
 		}
 		let np = ft.Params.Len()
 		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+		af.pos = fb.pos
 		let mut xs = []int{}
 		for p in ft.Params {
 			xs = xs.Append(newLocal(&af, p))
@@ -920,7 +922,7 @@ func funcValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], pkg int, fi int, t
 			muts = muts.Append(false)
 		}
 		let i = pb.funcs.Len()
-		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ft.Elem, ft.Variants, af.code, af.labels), MutArgs: muts})
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ft.Elem, ft.Variants, af.code, af.labels), MutArgs: muts, Pos: af.pos})
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
 		i
