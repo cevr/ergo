@@ -702,3 +702,88 @@ type Codec {
 		t.Errorf("want 2 operation calls in RoundTrip, got %d", ops)
 	}
 }
+
+// TestRecordLegacySiteAndProbe checks that lawProvider's probe emits no
+// conversion record, that discarded law bindings emit no law record, and that
+// real legacy records carry the site package's path (rather than "" or a probe).
+//
+// Mutants it alone kills (ledger: internal/stage0/check):
+// fix-outside-law-probe-records, fix-outside-site-pkg-empty.
+func TestRecordLegacySiteAndProbe(t *testing.T) {
+	const libSrc = `type Op {
+	Get() int,
+	law Ok() { Get() >= 0 },
+}
+
+type Val { n int }
+
+func Get(v mut Val) int { v.n }
+
+func Zero() int { 0 }
+`
+	const useSrc = `import lib
+
+func Id() int { lib.Zero() }
+`
+	const useConvSrc = `import lib
+
+func AsOp(v mut lib.Val) int {
+	let op lib.Op = v
+	op.Get()
+}
+`
+	parse := func(src string) *syntax.File {
+		f, err := syntax.Parse(src)
+		if err != nil {
+			t.Fatalf("parse: %v\n%s", err, src)
+		}
+		return f
+	}
+
+	// Step 1: check lib under RecordLegacyWithSite — only "law" with sitePkg=="lib", no "conversion" probe.
+	type rec struct {
+		pair    check.LegacyPair
+		sitePkg string
+	}
+	var libRecs []rec
+	restore := check.RecordLegacyWithSite(func(p check.LegacyPair, sitePkg string) {
+		libRecs = append(libRecs, rec{p, sitePkg})
+	})
+	libPkg, ds := check.Check("lib", []*syntax.File{parse(libSrc)}, nil)
+	restore()
+	if len(ds) != 0 {
+		t.Fatalf("lib diags: %v", ds)
+	}
+	if len(libRecs) != 1 || libRecs[0].pair.Site != "law" || libRecs[0].sitePkg != "lib" {
+		t.Fatalf("lib records = %+v, want single law record with sitePkg %q", libRecs, "lib")
+	}
+
+	// Step 2: check an importing package that has no conversion and does not own lib's law run
+	// via RecordLegacy: zero records must be emitted.
+	var useRecs []check.LegacyPair
+	restore2 := check.RecordLegacy(func(p check.LegacyPair) {
+		useRecs = append(useRecs, p)
+	})
+	_, ds = check.Check("use", []*syntax.File{parse(useSrc)}, libImporter{libPkg})
+	restore2()
+	if len(ds) != 0 {
+		t.Fatalf("use diags: %v", ds)
+	}
+	if len(useRecs) != 0 {
+		t.Fatalf("use records = %+v, want none (no conversion site, and lib owns its law run)", useRecs)
+	}
+
+	// Step 3: check an importing package with a real conversion site — sitePkg == "useConv", no "law" record.
+	var convRecs []rec
+	restore3 := check.RecordLegacyWithSite(func(p check.LegacyPair, sitePkg string) {
+		convRecs = append(convRecs, rec{p, sitePkg})
+	})
+	_, ds = check.Check("useConv", []*syntax.File{parse(useConvSrc)}, libImporter{libPkg})
+	restore3()
+	if len(ds) != 0 {
+		t.Fatalf("useConv diags: %v", ds)
+	}
+	if len(convRecs) != 1 || convRecs[0].pair.Site != "conversion" || convRecs[0].sitePkg != "useConv" {
+		t.Fatalf("useConv records = %+v, want single conversion record with sitePkg %q", convRecs, "useConv")
+	}
+}

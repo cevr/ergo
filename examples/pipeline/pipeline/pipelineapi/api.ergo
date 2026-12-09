@@ -77,11 +77,11 @@ func Doc(op Op) string {
 func Schema(op Op) json.Value {
 	match op {
 	case SubmitOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"stages\":{\"type\":\"integer\"}},\"required\":[\"id\",\"run\",\"stages\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"stages\":{\"type\":\"integer\"}},\"required\":[\"id\",\"run\",\"stages\"],\"description\":\"SubmitRun asks for a new run Run of Stages stages. ID names the command: a resend with the same ID is answered with the first receipt and changes nothing.\"}")
 	case CancelOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"id\",\"run\",\"why\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"id\",\"run\",\"why\"],\"description\":\"CancelRun asks to stop the run Run.\"}")
 	case RetryOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"stage\":{\"type\":\"integer\"}},\"required\":[\"id\",\"run\",\"stage\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"stage\":{\"type\":\"integer\"}},\"required\":[\"id\",\"run\",\"stage\"],\"description\":\"RetryRun asks to try the failed stage Stage (0 is the first) of the run Run now, without waiting for its backoff.\"}")
 	case BoardOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	case RunOfOp:

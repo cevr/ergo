@@ -497,6 +497,7 @@ func runSyntheticParitySuites(t *testing.T, ctx context.Context, bin string) {
 			"ergo.mod": "module edge\n",
 			"shared/shared.ergo": `type SharedErr { Message string }
 
+// Tag is a wire-paired tag.
 type Tag string
 
 func Wire(t Tag) string { string(t) }
@@ -508,26 +509,43 @@ import json
 import option
 
 type BaseMeta {
+	// TraceID identifies the request trace.
 	TraceID string ` + "`trace_id`" + `,
 	Actor   string,
 }
 
-type Mode = Fast{} | Safe{}
+// Detailed explains the mode.
+type Detailed {
+	// Detail describes why this mode was chosen.
+	Detail string,
+}
 
+// Mode selects execution mode.
+type Mode = Fast{} | Safe{
+	// Level is the safety level.
+	Level string,
+} | Detailed
+
+/// Port is a TCP port.
 type Port int where 1 <= it && it <= 65535
 
 type AliasStr = string
 
+// ChoiceNote is the request note.
 type ChoiceNote {
 	..BaseMeta,
 	Mode    Mode,
+	// Port overrides the port.
 	Port    Port,
+	DefaultPort Port,
 	Label   AliasStr,
 	Tags    []string,
 	Flag    bool,
 	Count   int64,
 	BigU    uint64,
+	// Raw is arbitrary JSON.
 	Raw     json.Value,
+	// Opt is an optional note.
 	Opt     json.Optional[string],
 	Null    json.Nullable[int],
 	Obj     json.Object,

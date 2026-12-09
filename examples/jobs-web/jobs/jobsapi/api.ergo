@@ -76,7 +76,7 @@ func Doc(op Op) string {
 func Schema(op Op) json.Value {
 	match op {
 	case SubmitOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"steps\":{\"type\":\"integer\"},\"failAt\":{\"type\":\"integer\"}},\"required\":[\"name\",\"steps\",\"failAt\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"steps\":{\"type\":\"integer\"},\"failAt\":{\"type\":\"integer\"}},\"required\":[\"name\",\"steps\",\"failAt\"],\"description\":\"Spec is a job to run: Steps of work, and the step at which it fails, FailAt, or 0 when no step fails.\"}")
 	case CancelOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}")
 	case StatusOp:

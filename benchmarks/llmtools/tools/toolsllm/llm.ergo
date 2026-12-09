@@ -13,7 +13,10 @@ let specs = toolSpecs()
 
 func toolSpecs() []llm.ToolSpec {
 	[]llm.ToolSpec{
-		llm.ToolSpec{Name: "find", Description: toolsapi.Doc(toolsapi.FindOp), Input: jsonschema.Encode(jsonschema.Object([]jsonschema.Prop{jsonschema.Prop{Key: "text", Schema: jsonschema.String()}, jsonschema.Prop{Key: "limit", Schema: jsonschema.Integer()}, jsonschema.Prop{Key: "tags", Schema: jsonschema.Array(jsonschema.String())}}, []string{"text", "limit", "tags"}))},
+		llm.ToolSpec{Name: "find", Description: toolsapi.Doc(toolsapi.FindOp), Input: jsonschema.Encode(jsonschema.Parse("{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"text\",\"limit\",\"tags\"],\"description\":\"Query is what a search asks for: the text, the most hits, and the tags a hit must have.\"}") catch {
+		case _:
+			jsonschema.Null()
+		})},
 		llm.ToolSpec{Name: "count", Description: toolsapi.Doc(toolsapi.CountOp), Input: jsonschema.Encode(jsonschema.Object([]jsonschema.Prop{jsonschema.Prop{Key: "word", Schema: jsonschema.String()}}, []string{"word"}))},
 	}
 }

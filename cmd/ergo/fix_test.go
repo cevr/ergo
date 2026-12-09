@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -426,5 +427,57 @@ func TestFixColocatesTestsAndLaws(t *testing.T) {
 	}
 	if string(got2) != text {
 		t.Errorf("second ergo fix was not idempotent:\n%s\nwant:\n%s", got2, text)
+	}
+}
+
+// TestFixJSONReportsUnwritten checks that ergo fix --json includes the
+// "unwritten" field in fixReport with each unwritten pair's description and
+// owner-naming reason, matching the text output.
+//
+// Mutant it alone kills (ledger: internal/stage0/fix):
+// fix-outside-json-unwritten.
+func TestFixJSONReportsUnwritten(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ergo.mod"), []byte("module app\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "use"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "use", "use.ergo"), []byte(`import rand
+
+func AsRandom(m mut rand.SplitMix64) Random { m }
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, _ := captureRun(t, func() error {
+		return command([]string{"fix", "--json", dir})
+	})
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(stdout), &raw); err != nil {
+		t.Fatalf("fix --json stdout invalid JSON: %v\n%s", err, stdout)
+	}
+	if _, ok := raw["unwritten"]; !ok {
+		t.Fatalf("fix --json report missing \"unwritten\" field:\n%s", stdout)
+	}
+	var rep fixReport
+	if err := json.Unmarshal([]byte(stdout), &rep); err != nil {
+		t.Fatalf("decode fixReport: %v\n%s", err, stdout)
+	}
+	const wantWhy = "rand.SplitMix64 is declared in std, which fix does not edit: wrap it in a record that implements the operation type"
+	found := false
+	for _, u := range rep.Unwritten {
+		if strings.Contains(u.Pair, "rand.SplitMix64 implements Random") && u.Why == wantWhy {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("unwritten = %+v, want rand.SplitMix64 implements Random with %q\nstderr:\n%s", rep.Unwritten, wantWhy, stderr)
+	}
+	if !strings.Contains(stderr, wantWhy) {
+		t.Errorf("stderr missing %q:\n%s", wantWhy, stderr)
 	}
 }

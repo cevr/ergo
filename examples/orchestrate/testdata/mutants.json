@@ -5,8 +5,8 @@
       "name": "one-ledger-surface-drop-field",
       "origin": "wf10/ORCH-ONE-LEDGER r1",
       "file": "modules/orchestrate/orchestrate/orchestrateapi/api.ergo",
-      "from": "\t\tjson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"sql\\\":{\\\"type\\\":\\\"string\\\"},\\\"limit\\\":{\\\"type\\\":\\\"integer\\\"}},\\\"required\\\":[\\\"sql\\\"]}\")\n",
-      "to": "\t\tjson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"sql\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"sql\\\"]}\")\n",
+      "from": "\t\tjson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"sql\\\":{\\\"type\\\":\\\"string\\\"},\\\"limit\\\":{\\\"type\\\":\\\"integer\\\"}},\\\"required\\\":[\\\"sql\\\"],\\\"description\\\":\\\"QueryInput is one read-only SQL statement over the ledger's tables and the most rows to return (default 50, at most 500).\\\"}\")\n",
+      "to": "\t\tjson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"sql\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"sql\\\"],\\\"description\\\":\\\"QueryInput is one read-only SQL statement over the ledger's tables and the most rows to return (default 50, at most 500).\\\"}\")\n",
       "rule": "A pinned MCP input property stays: Surface.KeepsEveryPinnedLine.",
       "anchor": {
         "tests": [
