@@ -32,20 +32,32 @@ test SnapshotsARealSubvolume {
 // a row's numbers are the same however many roots one call carries; it
 // counts its btrfs calls: calls is the work counter the batch law
 // bounds, never a clock.
-type duRunner { calls sync.Ref[int] } implements exec.Runner
+type duRunner { calls sync.Ref[int], removedChecks sync.Ref[int] } implements exec.Runner
 
 func Env(_ duRunner) Map[string, string] { Map[string, string]{} }
 
 func Run(p duRunner, c exec.Command) exec.Result fails exec.NotFound {
 	match c.Name {
 	case "test":
-		if strings.Contains(c.Args[1], "missing") {
+		if strings.Contains(c.Args[1], "removed-after-check") {
+			p.removedChecks.Set(p.removedChecks.Get() + 1)
+			if p.removedChecks.Get() == 1 {
+				exec.Result{Status: 0, Stdout: "", Stderr: ""}
+			} else {
+				exec.Result{Status: 1, Stdout: "", Stderr: ""}
+			}
+		} else if strings.Contains(c.Args[1], "missing") {
 			exec.Result{Status: 1, Stdout: "", Stderr: ""}
 		} else {
 			exec.Result{Status: 0, Stdout: "", Stderr: ""}
 		}
 	case "btrfs":
 		p.calls.Set(p.calls.Get() + 1)
+		for i in 4..c.Args.Len() {
+			if strings.Contains(c.Args[i], "removed-after-check") {
+				return exec.Result{Status: 1, Stdout: "", Stderr: "ERROR: cannot check space of '" + c.Args[i] + "': No such file or directory"}
+			}
+		}
 		let mut rows = []string{"Total Exclusive Set shared Filename"}
 		for i in 4..c.Args.Len() {
 			let root = c.Args[i]
@@ -64,12 +76,17 @@ func Start(p duRunner, c exec.Command, streams exec.Streams) exec.Running fails 
 // BatchDuMatchesSingleDu: over 1..150 seeded roots, spaces in the paths
 // and every tenth missing, UsageMany answers the map per-root Usage
 // answers for the roots that are there, in at most one btrfs call per
-// 64 existing roots.
+// 64 existing roots. The first root is removed after the existence
+// check: the fake refuses any du call naming it, so its chunk falls
+// back to one du per root and the batch equals the per-root map
+// without it, in at most one call per chunk plus the size of that
+// one failed chunk.
 law BatchDuMatchesSingleDu(n int) {
 	let seed = if n < 0 { -n } else { n }
 	let k = 1 + seed%150
-	let mut roots = []string{}
-	let mut existing = []string{}
+	let removed = "/work spaces/removed-after-check/tree"
+	let mut roots = []string{removed}
+	let mut existing = []string{removed}
 	for i in 0..k {
 		let mut root = "/work spaces/ws \(i)/tree"
 		if i%10 == 9 {
@@ -79,18 +96,22 @@ law BatchDuMatchesSingleDu(n int) {
 		}
 		roots = roots.Append(root)
 	}
-	let run = duRunner{calls: sync.NewRef(0)}
+	let run = duRunner{calls: sync.NewRef(0), removedChecks: sync.NewRef(0)}
 	let c = New(system.New(run, func(_ string) string { "" }))
 	let batch = c.UsageMany(roots) catch {
 	case work.Unsupported | work.CloneFailed:
 		return false
 	}
-	let wantCalls = if existing.Len() == 0 { 0 } else { (existing.Len() + 63) / 64 }
-	if run.calls.Get() != wantCalls {
+	let wantChunks = (existing.Len() + 63) / 64
+	let failedChunk = if existing.Len() < 64 { existing.Len() } else { 64 }
+	if run.calls.Get() > wantChunks+failedChunk {
 		return false
 	}
 	let mut single = Map[string, work.Usage]{}
 	for root in existing {
+		if strings.Contains(root, "removed-after-check") {
+			continue
+		}
 		let u = c.Usage(root) catch {
 		case work.Unsupported | work.Missing | work.CloneFailed:
 			return false

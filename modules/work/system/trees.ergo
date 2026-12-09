@@ -371,11 +371,43 @@ func SharedUsage(t Trees, who string, root string) work.Usage fails work.Unsuppo
 	try parseBtrfsDu(t, who, root, r)
 }
 
+// usageOrGone is the usage of root after its chunk's du failed, or None
+// when root has vanished since the batch checked it. The telling apart
+// is the per-root retry and a fresh Has, never btrfs's error text: a
+// root that is no longer there (Has false now, Missing from SharedUsage,
+// or a failed du for a root now gone) answers None; a root still there
+// whose own du fails propagates that failure, so btrfs missing or a
+// non-btrfs volume still fails the batch as the chunk call did.
+func usageOrGone(t Trees, who string, root string) option.Option[work.Usage] fails work.Unsupported | work.CloneFailed {
+	if !Has(t, root) {
+		return option.None
+	}
+	let u = SharedUsage(t, who, root) catch {
+	case work.Missing:
+		return option.None
+	case work.Unsupported as e:
+		if !Has(t, root) {
+			return option.None
+		}
+		return e
+	case work.CloneFailed as f:
+		if !Has(t, root) {
+			return option.None
+		}
+		return f
+	}
+	option.Some[work.Usage]{Value: u}
+}
+
 // BtrfsUsageMany is the usage of every existing root in roots, by
 // `btrfs filesystem du -s --raw` over chunks of batchSize roots (64 when
 // batchSize is not positive): one subprocess per chunk, not per root.
 // A root that is not there is left out of the map, without failing the
-// batch; a root that is there and fails to measure fails the batch.
+// batch. A chunk whose du call fails (it would not start, or a non-zero
+// status) does not fail the batch either: that chunk alone falls back
+// to one du per root (usageOrGone), so a root removed between the
+// existence check and the chunk call drops out of the map while a root
+// still there that fails to measure still fails the batch.
 func BtrfsUsageMany(t Trees, who string, roots []string, batchSize int) Map[string, work.Usage] fails work.Unsupported | work.CloneFailed {
 	let size = if batchSize <= 0 { 64 } else { batchSize }
 	let mut existing = []string{}
@@ -388,19 +420,32 @@ func BtrfsUsageMany(t Trees, who string, roots []string, batchSize int) Map[stri
 	let mut start = 0
 	for start < existing.Len() {
 		let end = if start+size < existing.Len() { start + size } else { existing.Len() }
+		let chunk = slices.Slice(existing, start, end)
 		let mut args = []string{"filesystem", "du", "-s", "--raw"}
-		for root in slices.Slice(existing, start, end) {
+		for root in chunk {
 			args = args.Append(root)
 		}
-		let r = Invoke(t, who, "btrfs", args, strconv.Quote(slices.Slice(existing, start, end)[0])) catch {
-		case work.CloneFailed as f:
-			return work.Unsupported{Cloner: who, Why: f.Reason}
+		let mut failed = false
+		let r = Invoke(t, who, "btrfs", args, strconv.Quote(chunk[0])) catch {
+		case work.CloneFailed:
+			failed = true
+			exec.Result{Status: 1, Stdout: "", Stderr: ""}
 		}
 		if r.Status != 0 {
-			return work.Unsupported{Cloner: who, Why: FirstLine(commandFailure(t, who, "btrfs", strconv.Quote(slices.Slice(existing, start, end)[0]), r, "filesystem du").Reason)}
+			failed = true
 		}
-		for path, u in try parseBtrfsDuMany(t, who, slices.Slice(existing, start, end)[0], r) {
-			out[path] = u
+		if failed {
+			for root in chunk {
+				match try usageOrGone(t, who, root) {
+				case option.Some[work.Usage] as hit:
+					out[root] = hit.Value
+				case option.None:
+				}
+			}
+		} else {
+			for path, u in try parseBtrfsDuMany(t, who, chunk[0], r) {
+				out[path] = u
+			}
 		}
 		start = end
 	}

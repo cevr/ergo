@@ -4889,6 +4889,22 @@
       "killers": [
         "modules/work/btrfs:law:BatchDuMatchesSingleDu"
       ]
+    },
+    {
+      "name": "btrfs-du-batch-fails-on-vanished",
+      "origin": "WORK-DU-BATCH-BTRFS",
+      "file": "modules/work/system/trees.ergo",
+      "from": "\t\t\t\tmatch try usageOrGone(t, who, root) {\n\t\t\t\tcase option.Some[work.Usage] as hit:\n\t\t\t\t\tout[root] = hit.Value\n\t\t\t\tcase option.None:\n\t\t\t\t}",
+      "to": "\t\t\t\tmatch try usageOrGone(t, who, root) {\n\t\t\t\tcase option.Some[work.Usage] as hit:\n\t\t\t\t\tout[root] = hit.Value\n\t\t\t\tcase option.None:\n\t\t\t\t\treturn work.Unsupported{Cloner: who, Why: \"root vanished during batch\"}\n\t\t\t\t}",
+      "rule": "BatchDuMatchesSingleDu removes its first root after the existence check (the fake refuses any du naming it): a chunk failure must fall back per root and leave the vanished root out, so failing the batch on a vanished root breaks the map equality.",
+      "anchor": {
+        "tests": [
+          "modules/work/btrfs:law:BatchDuMatchesSingleDu"
+        ]
+      },
+      "killers": [
+        "modules/work/btrfs:law:BatchDuMatchesSingleDu"
+      ]
     }
   ]
 }
