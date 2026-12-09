@@ -133,6 +133,266 @@ func isNumberBody(text string) bool {
 	i == text.Len()
 }
 
+// swarLsb and swarMsb are the low- and high-bit byte constants of the
+// word-at-a-time (SWAR) JSON skip scans: eight bytes per step, pure Ergo
+// over uint64, lowering to native 64-bit ALU ops with no Go FFI.
+let swarLsb uint64 = 0x0101010101010101
+
+let swarMsb uint64 = 0x8080808080808080
+
+// swarLoad is the eight bytes of s from i as one little-endian word.
+func swarLoad(s string, i int) uint64 {
+	let b = s.Slice(i, i+8)
+	uint64(b[0]) | uint64(b[1])<<uint64(8) | uint64(b[2])<<uint64(16) | uint64(b[3])<<uint64(24) | uint64(b[4])<<uint64(32) | uint64(b[5])<<uint64(40) | uint64(b[6])<<uint64(48) | uint64(b[7])<<uint64(56)
+}
+
+// swarZeroMask has the high bit set exactly of the zero bytes of x:
+// adding 0x7f to each masked byte sets its high bit iff the byte is
+// nonzero, with no carry into the next byte (the sum stays below 0x100).
+func swarZeroMask(x uint64) uint64 {
+	^(((x & 0x7f7f7f7f7f7f7f7f) + 0x7f7f7f7f7f7f7f7f) | x) & 0x8080808080808080
+}
+
+// swarEqMask has the high bit set exactly of the bytes of w equal to c.
+func swarEqMask(w uint64, c byte) uint64 { swarZeroMask(w ^ (uint64(c) * swarLsb)) }
+
+// swarStrSpecialMask has the high bit set exactly of the bytes of w that
+// end a clean JSON string interior: '"', '\\', a control byte below
+// 0x20, or a byte at or above 0x80 (multi-byte UTF-8 and invalid bytes
+// go to the scalar loop, which keeps their byte-for-byte verdict).
+// A byte is below 0x20 exactly when its low seven bits plus 0x60 stay
+// below 0x80, again with no carry between bytes.
+func swarStrSpecialMask(w uint64) uint64 {
+	let hi = w & 0x8080808080808080
+	let lo = ^((w & 0x7f7f7f7f7f7f7f7f) + 0x6060606060606060) & 0x8080808080808080
+	let quote = swarZeroMask(w ^ 0x2222222222222222)
+	let slash = swarZeroMask(w ^ 0x5c5c5c5c5c5c5c5c)
+	hi | lo | quote | slash
+}
+
+// jsonWsByte reports whether c is JSON white space.
+func jsonWsByte(c byte) bool { c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+// strInteriorByteEnd is the scalar reference: the first index at or
+// after i0 of a byte that ends a clean string interior ('"', '\\', a
+// control byte, or a byte at or above 0x80), or s.Len() when none does.
+func strInteriorByteEnd(s string, i0 int) int {
+	let mut i = i0
+	for i < s.Len() {
+		let c = s[i]
+		if c == '"' || c == '\\' || c < byte(0x20) || c >= byte(0x80) {
+			return i
+		}
+		i = i + 1
+	}
+	s.Len()
+}
+
+// strInteriorWordEnd is strInteriorByteEnd word-at-a-time: a clean
+// eight-byte word (no special byte) advances eight at once, a flagged
+// word and the short tail go byte by byte. The second result counts
+// the steps (one per word, one per scalar byte inspected).
+func strInteriorWordEnd(s string, i0 int) (int, int) {
+	let n = s.Len()
+	let mut i = i0
+	let mut steps = 0
+	for i+8 <= n {
+		steps = steps + 1
+		if swarStrSpecialMask(swarLoad(s, i)) == uint64(0) {
+			i = i + 8
+			continue
+		}
+		let end = i + 8
+		for i < end {
+			steps = steps + 1
+			let c = s[i]
+			if c == '"' || c == '\\' || c < byte(0x20) || c >= byte(0x80) {
+				return (i, steps)
+			}
+			i = i + 1
+		}
+	}
+	for i < n {
+		steps = steps + 1
+		let c = s[i]
+		if c == '"' || c == '\\' || c < byte(0x20) || c >= byte(0x80) {
+			return (i, steps)
+		}
+		i = i + 1
+	}
+	(i, steps)
+}
+
+// wsByteEnd is the scalar reference: the first index at or after i0
+// that is not JSON white space, or s.Len().
+func wsByteEnd(s string, i0 int) int {
+	let mut i = i0
+	for i < s.Len() && jsonWsByte(s[i]) {
+		i = i + 1
+	}
+	i
+}
+
+// wsWordEnd is wsByteEnd word-at-a-time: a word whose eight bytes are
+// all white space (every lane matches one of the four) advances eight
+// at once, any other word and the short tail go byte by byte. The
+// second result counts the steps as strInteriorWordEnd does.
+func wsWordEnd(s string, i0 int) (int, int) {
+	let n = s.Len()
+	let mut i = i0
+	let mut steps = 0
+	for i+8 <= n {
+		steps = steps + 1
+		let w = swarLoad(s, i)
+		let allWs = swarEqMask(w, ' ') | swarEqMask(w, '\t') | swarEqMask(w, '\n') | swarEqMask(w, '\r')
+		if allWs == swarMsb {
+			i = i + 8
+			continue
+		}
+		let end = i + 8
+		for i < end {
+			steps = steps + 1
+			if !jsonWsByte(s[i]) {
+				return (i, steps)
+			}
+			i = i + 1
+		}
+	}
+	for i < n {
+		steps = steps + 1
+		if !jsonWsByte(s[i]) {
+			return (i, steps)
+		}
+		i = i + 1
+	}
+	(i, steps)
+}
+
+// wsWordSkip is wsWordEnd without its step count: the white space skip
+// the cursor and validator run.
+func wsWordSkip(s string, i int) int {
+	let (j, _) = wsWordEnd(s, i)
+	j
+}
+
+// swarTextWith is pre fill bytes, one special byte, then tail 'a's.
+func swarTextWith(pre int, fill byte, special byte, tail int) string {
+	let mut b = MakeSlice[byte](0)
+	for _ in 0..pre {
+		b = b.Append(fill)
+	}
+	b = b.Append(special)
+	for _ in 0..tail {
+		b = b.Append(byte('a'))
+	}
+	b.Text()
+}
+
+// swarTextPre is pre 'b's, pad fill bytes, one special byte, tail 'a's:
+// the start offset pre against pads puts the special at every lane.
+func swarTextPre(pre int, pad int, fill byte, special byte, tail int) string {
+	let mut b = MakeSlice[byte](0)
+	for _ in 0..pre {
+		b = b.Append(byte('b'))
+	}
+	for _ in 0..pad {
+		b = b.Append(fill)
+	}
+	b = b.Append(special)
+	for _ in 0..tail {
+		b = b.Append(byte('a'))
+	}
+	b.Text()
+}
+
+// swarWsText is a run of pad white-space bytes (the four cycling), one
+// special byte, then tail spaces.
+func swarWsText(pad int, special byte, tail int) string {
+	let wss = []byte{' ', '\t', '\n', '\r'}
+	let mut b = MakeSlice[byte](0)
+	for k in 0..pad {
+		b = b.Append(wss[k%4])
+	}
+	b = b.Append(special)
+	for _ in 0..tail {
+		b = b.Append(byte(' '))
+	}
+	b.Text()
+}
+
+// WordSkipAgreesWithByteSkip: the word scans land exactly where the
+// scalar references land, with every control byte, quote, backslash,
+// invalid byte and multi-byte lead at every offset 0..72, at every
+// start alignment within a word, at the very end (the short tail), and
+// with no special byte at all; white space likewise.
+law WordSkipAgreesWithByteSkip() {
+	let edges = []byte{0x22, 0x5c, 0x7f, 0x80, 0xa9, 0xc3, 0xe2, 0xff}
+	for pad in 0..73 {
+		for cv in 0..32 {
+			let s = swarTextWith(pad, byte('a'), byte(cv), 9)
+			let (wj, _) = strInteriorWordEnd(s, 0)
+			assert wj == strInteriorByteEnd(s, 0)
+		}
+		for ei in 0..edges.Len() {
+			let s = swarTextWith(pad, byte('a'), edges[ei], 9)
+			let (wj, _) = strInteriorWordEnd(s, 0)
+			assert wj == strInteriorByteEnd(s, 0)
+		}
+		let clean = swarTextWith(pad, byte('a'), byte('a'), 9)
+		let (cj, _) = strInteriorWordEnd(clean, 0)
+		assert cj == clean.Len()
+		let t = swarWsText(pad, byte('x'), 5)
+		let (tj, _) = wsWordEnd(t, 0)
+		assert tj == wsByteEnd(t, 0)
+	}
+	for pre in 0..8 {
+		for pad in 0..25 {
+			let s = swarTextPre(pre, pad, byte('a'), byte('\\'), 9)
+			let (wj, _) = strInteriorWordEnd(s, pre)
+			assert wj == strInteriorByteEnd(s, pre)
+			let t = swarTextPre(pre, pad, byte(' '), byte('x'), 3)
+			let (tj, _) = wsWordEnd(t, pre)
+			assert tj == wsByteEnd(t, pre)
+		}
+	}
+	for pad in 0..21 {
+		for ei in 0..edges.Len() {
+			let s = swarTextWith(pad, byte('a'), edges[ei], 0)
+			let (wj, _) = strInteriorWordEnd(s, 0)
+			assert wj == strInteriorByteEnd(s, 0)
+		}
+		let s = swarTextWith(pad, byte('a'), byte(0x1f), 0)
+		let (wj, _) = strInteriorWordEnd(s, 0)
+		assert wj == strInteriorByteEnd(s, 0)
+		let t = swarWsText(pad, byte('x'), 0)
+		let (tj, _) = wsWordEnd(t, 0)
+		assert tj == wsByteEnd(t, 0)
+	}
+	let allWs = swarWsText(40, byte(' '), 40)
+	let (aj, _) = wsWordEnd(allWs, 0)
+	assert aj == allWs.Len()
+	true
+}
+
+// WordSkipReducesLoopIterations: on a 128-byte clean run the word scans
+// take a word per step (16 steps, plus the closing byte), never the
+// 128 steps of the scalar loops: counted work, not wall-clock.
+law WordSkipReducesLoopIterations() {
+	let s = swarTextWith(128, byte('a'), byte('"'), 0)
+	let (j, steps) = strInteriorWordEnd(s, 0)
+	assert j == 128
+	assert strInteriorByteEnd(s, 0) == 128
+	assert steps <= 20
+	assert steps > 0
+	let t = swarWsText(128, byte('x'), 0)
+	let (tj, wsteps) = wsWordEnd(t, 0)
+	assert tj == 128
+	assert wsByteEnd(t, 0) == 128
+	assert wsteps <= 20
+	assert wsteps > 0
+	true
+}
+
 // jsonPieces are texts at each appender and number branch: the escaped
 // ASCII bytes, the HTML bytes, U+2028, U+2029, an invalid byte, a
 // four-byte rune, and the parts of a number.
@@ -217,14 +477,7 @@ func vFail(v mut jsonValidator, why string) bool {
 }
 
 func vWs(v mut jsonValidator) {
-	for v.i < v.s.Len() {
-		let ch = v.s[v.i]
-		if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
-			v.i = v.i + 1
-		} else {
-			return
-		}
-	}
+	v.i = wsWordSkip(v.s, v.i)
 }
 
 func vLit(v mut jsonValidator, word string) bool {
@@ -274,6 +527,11 @@ func vNum(v mut jsonValidator) bool {
 func vStr(v mut jsonValidator) bool {
 	v.i = v.i + 1
 	for v.i < v.s.Len() {
+		let (j, _) = strInteriorWordEnd(v.s, v.i)
+		v.i = j
+		if v.i >= v.s.Len() {
+			break
+		}
 		let c = v.s[v.i]
 		if c == '"' {
 			v.i = v.i + 1
@@ -418,15 +676,7 @@ func openCheckedBody(text string, maxBytes int, maxDepth int) nativeCursor fails
 
 func settleTextBody(c nativeCursor) fails Malformed {
 	if c.check && !c.bad {
-		let mut i = c.i
-		for i < c.s.Len() {
-			let ch = c.s[i]
-			if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
-				i = i + 1
-			} else {
-				break
-			}
-		}
+		let i = wsWordSkip(c.s, c.i)
 		if c.root && c.frames.Len() == 0 && i == c.s.Len() && !jsonBlank(c.s) {
 			return
 		}
@@ -435,14 +685,7 @@ func settleTextBody(c nativeCursor) fails Malformed {
 }
 
 func cWs(c mut nativeCursor) {
-	for c.i < c.s.Len() {
-		let ch = c.s[c.i]
-		if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
-			c.i = c.i + 1
-		} else {
-			return
-		}
-	}
+	c.i = wsWordSkip(c.s, c.i)
 }
 
 func cAt(c mut nativeCursor) {
@@ -697,6 +940,11 @@ func strText(c mut nativeCursor) (string, bool) {
 	c.i = c.i + 1
 	let start = c.i
 	for c.i < c.s.Len() {
+		let (j, _) = strInteriorWordEnd(c.s, c.i)
+		c.i = j
+		if c.i >= c.s.Len() {
+			break
+		}
 		let ch = c.s[c.i]
 		if ch == '"' {
 			let s = c.s.Slice(start, c.i)
@@ -718,8 +966,17 @@ func strText(c mut nativeCursor) (string, bool) {
 func cStrBytes(c mut nativeCursor, dst []byte) []byte {
 	c.i = c.i + 1
 	let start = c.i
-	for c.i < c.s.Len() && c.s[c.i] != '"' && c.s[c.i] != '\\' {
-		if c.s[c.i] < byte(0x20) && c.check {
+	for c.i < c.s.Len() {
+		let (j, _) = strInteriorWordEnd(c.s, c.i)
+		c.i = j
+		if c.i >= c.s.Len() {
+			break
+		}
+		let ch = c.s[c.i]
+		if ch == '"' || ch == '\\' {
+			break
+		}
+		if ch < byte(0x20) && c.check {
 			c.bad = true
 		}
 		c.i = c.i + 1
@@ -791,6 +1048,11 @@ func skipRaw(c mut nativeCursor) {
 	if ch == '"' {
 		c.i = c.i + 1
 		for c.i < c.s.Len() {
+			let (j, _) = strInteriorWordEnd(c.s, c.i)
+			c.i = j
+			if c.i >= c.s.Len() {
+				break
+			}
 			let q = c.s[c.i]
 			if q == '\\' {
 				c.i = c.i + 2
