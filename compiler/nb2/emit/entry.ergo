@@ -149,6 +149,12 @@ func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte 
 		}
 	}
 	c.fn = p.Entry
+	if entryNeedsHostConsole(p) && withRt {
+		let th = c.Obj.AddSym(objfmt.SymSpec{Name: hostConsoleThunk, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+		let mut a = objfmt.NewAmd64Asm()
+		hostConsolePrintln(&c, &a)
+		try place(&c, &a, th)
+	}
 	let mut a = objfmt.NewAmd64Asm()
 	try entryMainWith(&c, &a, withRt, checkLeak)
 	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
@@ -337,8 +343,17 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 			if slots[i].Stack >= 0 {
 				return refuse(*c, "entry", "main needs \(f.Params) authorities, more than its argument registers hold")
 			}
-			for w in 0..words(c.P.Types.Types[p].Size) {
-				e.MoveImm(c.regs.args[slots[i].Reg+w], uint64(0))
+			if hostConsoleKey(c.P.Types.Types[p]) {
+				if !flush {
+					return refuse(*c, "entry", "main needs io.Console, which needs the runtime")
+				}
+				let dSym = try hostConsoleDesc(c)
+				e.AddrSym(c.regs.args[slots[i].Reg], dSym, uint64(0))
+				e.MoveImm(c.regs.args[slots[i].Reg+1], uint64(0))
+			} else {
+				for w in 0..words(c.P.Types.Types[p].Size) {
+					e.MoveImm(c.regs.args[slots[i].Reg+w], uint64(0))
+				}
 			}
 		}
 	}
@@ -386,17 +401,84 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 
 // authorities is whether every parameter of f is an authority: the
 // prelude's Ambient (needs Ambient; its one operation is unexported, so
-// no program calls it) or a capability of no operations, a token no
-// operation reads, which the entry passes as a zero interface value, as
-// the interpreter runs main with no arguments.
+// no program calls it), the host Console (needs io.Console; the entry
+// binds the host provider, hostConsoleDesc), or a capability of no
+// operations, a token no operation reads, which the entry passes as a
+// zero interface value, as the interpreter runs main with no arguments.
 func authorities(t mir.Table, f mir.Func) bool {
 	for p in paramTypes(f) {
 		let pt = t.Types[p]
-		if pt.Kind != mir.KCap || (pt.Fields.Len() > 0 && pt.Key != "cap:prelude.Ambient") {
+		if pt.Kind != mir.KCap || (pt.Fields.Len() > 0 && pt.Key != "cap:prelude.Ambient" && !hostConsoleKey(pt)) {
 			return false
 		}
 	}
 	true
+}
+
+// hostConsoleThunk is the name of the entry's host Console Println
+// method (hostConsolePrintln), placed by objectWith when the entry
+// binds the host Console and the runtime is linked.
+let hostConsoleThunk = "nb2.host.console.println"
+
+// hostConsoleKey is whether pt is the host Console capability: the
+// prelude's Console, which std io re-exports as io.Console (const).
+func hostConsoleKey(pt mir.Type) bool {
+	pt.Kind == mir.KCap && (pt.Key == "cap:prelude.Console" || pt.Key == "cap:io.Console")
+}
+
+// entryNeedsHostConsole is whether p's entry takes the host Console.
+func entryNeedsHostConsole(p mir.Program) bool {
+	if p.Entry < 0 || p.Entry >= p.Funcs.Len() {
+		return false
+	}
+	for pt in paramTypes(p.Funcs[p.Entry]) {
+		if hostConsoleKey(p.Types.Types[pt]) {
+			return true
+		}
+	}
+	false
+}
+
+// hostConsolePrintln is the host Console's Println method thunk: its
+// receiver is the interface box in the first argument register and its
+// line the string in the next two, as EmitIfaceCall passes them. It
+// writes the line and a line feed through the runtime's held standard
+// output (ergo_io_print), as io.Host's Println does on the Go route.
+func hostConsolePrintln(c mut Ctx, a mut objfmt.Amd64Asm) {
+	let print = rtSym(c, "ergo_io_print")
+	a.PushReg(objfmt.X64Rsi)
+	a.PushReg(objfmt.X64Rdx)
+	a.PushReg(objfmt.X64Rax)
+	a.MovRR(objfmt.X64Rdi, objfmt.X64Rsi)
+	a.MovRR(objfmt.X64Rsi, objfmt.X64Rdx)
+	a.Call(print)
+	a.PopReg(objfmt.X64Rax)
+	a.PopReg(objfmt.X64Rdx)
+	a.PopReg(objfmt.X64Rsi)
+	a.PushReg(objfmt.X64Rax)
+	a.MoveImm(objfmt.X64Rax, uint64(10))
+	a.Store(objfmt.X64Rax, objfmt.X64Rsp, 0, 1)
+	a.AddrOf(objfmt.X64Rdi, objfmt.X64Rsp, 0)
+	a.MoveImm(objfmt.X64Rsi, uint64(1))
+	a.Call(print)
+	a.PopReg(objfmt.X64Rax)
+	a.Ret()
+}
+
+// hostConsoleDesc is the ErgoTypeDesc of the entry's host Console
+// value: a zero-sized concrete kind whose one method is the Println
+// thunk above. Boxing is a NULL box, as EmitIfaceMake boxes a
+// zero-sized concrete value, so dup and drop of the value cost
+// nothing and leak nothing.
+func hostConsoleDesc(c mut Ctx) uint32 fails NotEmitted {
+	let th = tdFindSym(c.Obj, hostConsoleThunk)
+	if th < 0 {
+		return refuse(*c, "entry", "no host Console thunk placed for a main that needs io.Console")
+	}
+	let mut t = c.P.Types
+	let ty = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "HostConsole", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "nb2host.Console"})
+	c.P.Types = t
+	try TypeDescSymWithMethods(c, ty, []uint32{uint32(th)})
 }
 
 // callInits calls the program's Inits in order, each a function of no

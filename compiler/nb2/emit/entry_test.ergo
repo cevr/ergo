@@ -1,5 +1,10 @@
+import compiler/nb2
 import compiler/nb2/mir
+import compiler/nb2/rc
+import compiler/nativert
+import fs
 import os
+import strings
 
 // failRec is a one-field record failure type keyed key (its package path,
 // a dot, its name), as fromcheck keys a declared type.
@@ -56,6 +61,91 @@ func handleFail() mir.Program {
 		mkIns(mir.OFail, -1, 3, 0, -1),
 	}, 0)
 	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// NativeEntryBindsHostConsole runs natively, through LinkedRC with
+// the leak check, a func main() needs io.Console and a func main()
+// fails os.Exit needs io.Console (seeded lines): the entry binds the
+// host Console provider instead of refusing the capability parameter,
+// so Println reaches standard output (flushed on the failing exit
+// too, whose Message reaches standard error and whose Code is the
+// status), and no RC block leaks. Emission is asserted on every
+// host; execution only where the ELF runs. Kills emit-entry-console-*: no other law
+// compiles a main that takes io.Console.
+// consoleMainProg is a program whose entry is prog.main(Console):
+// Println(line), and, with exitFail, then prog.main fails
+// os.Exit{Code: 7, Message: "seed failed"} instead of returning.
+func consoleMainProg(line string, exitFail bool) mir.Program {
+	let mut t = mir.NewTable()
+	let sig = mir.FuncOf(&t, []int{mir.TString}, mir.TUnit, false)
+	let console = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Console", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "Println", T: sig, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:prelude.Console"})
+	let mut code = []mir.Ins{
+		mkIns(mir.OStr, 1, 0, -1, -1),
+		mir.Ins{..mkIns(mir.OIfaceCall, 2, 0, -1, -1), Xs: []int{1}, S: "Println"},
+	}
+	let mut locals = []int{console, mir.TString, mir.TUnit}
+	let mut failTys = []int{}
+	let mut strs = []string{line}
+	if exitFail {
+		let exit = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Exit", Size: 24, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "Code", T: mir.TInt, Off: 0}, mir.Field{Name: "Message", T: mir.TString, Off: 8}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "exit:os.Exit"})
+		locals = locals.Concat([]int{mir.TInt, mir.TString, exit})
+		failTys = []int{exit}
+		strs = strs.Append("seed failed")
+		code = code.Concat([]mir.Ins{
+			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 7},
+			mkIns(mir.OStr, 4, 1, -1, -1),
+			mir.Ins{..mkIns(mir.ORec, 5, -1, -1, -1), Xs: []int{3, 4}},
+			mkIns(mir.OFail, -1, 5, 0, -1),
+		})
+	} else {
+		code = code.Append(mkIns(mir.ORet, -1, -1, -1, -1))
+	}
+	let f = mir.NewFunc("prog.main", 1, locals, mir.TUnit, failTys, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: strs, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+test NativeEntryBindsHostConsole {
+	let plat = os.Current()
+	let onLinux = plat.OS == "linux" && plat.Arch == "amd64"
+	with onIfaceCompileHost {
+		let rt = nativert.PrebuiltLinuxAmd64()
+		for seed in []int{11, 23, 37} {
+			let line = "console-seed-\(seed)"
+			let rcp = rc.Insert(consoleMainProg(line, false))
+			let img = try LinkedRC(rcp, rt, true)
+			assert strings.Contains(img.Text(), "ergo_io_print")
+			if onLinux {
+				let (st, out, err) = try runNativeRC("consoleentry-\(seed)", rcp, rt, true)
+				assert st == 0 && out == line+"\n" && err == ""
+			}
+			let rcpF = rc.Insert(consoleMainProg(line, true))
+			let imgF = try LinkedRC(rcpF, rt, true)
+			assert strings.Contains(imgF.Text(), "ergo_io_print")
+			if onLinux {
+				let (st, out, err) = try runNativeRC("consoleentry-f-\(seed)", rcpF, rt, true)
+				assert st == 7 && out == line+"\n" && err == "seed failed\n"
+			}
+		}
+		// The checker's own lowering of func main() needs Console
+		// (the prelude Console io.Console re-exports) emits too,
+		// against a minimal std holding that declaration.
+		try fs.Writes.MkdirAll("consoleprog")
+		try fs.Writes.WriteFile("consoleprog/ergo.mod", "module prog\n")
+		try fs.Writes.WriteFile("consoleprog/prog.ergo", "func main() needs Console {\n\tConsole.Println(\"from source\")\n}\n")
+		try fs.Writes.MkdirAll("fstd/option")
+		try fs.Writes.WriteFile("fstd/prelude.ergo", "type Console {\n\tPrintln(line string),\n}\n")
+		try fs.Writes.WriteFile("fstd/builtin.ergo", "")
+		try fs.Writes.WriteFile("fstd/native.externs", "")
+		try fs.Writes.WriteFile("fstd/option/option.ergo", "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n")
+		let src = try nb2.Compile("consoleprog", "fstd", []string{"."}, "prog", "main")
+		let rcpS = rc.Insert(src)
+		let imgS = try LinkedRC(rcpS, rt, true)
+		assert strings.Contains(imgS.Text(), "ergo_io_print")
+		if onLinux {
+			let (st, out, err) = try runNativeRC("consoleentry-src", rcpS, rt, true)
+			assert st == 0 && out == "from source\n" && err == ""
+		}
+	}
 }
 
 // HandlesInAReportShowTheirTypeName runs natively a main failing with a
