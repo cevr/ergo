@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -1022,5 +1023,104 @@ func TestCodeFailureText(t *testing.T) {
 	status, out, _ = codeRun(t, both, "symbol", "shop/stock.Broken")
 	if status != 0 || !strings.Contains(out, `"handle":"shop/stock.Broken"`) {
 		t.Errorf("ergo code symbol shop/stock.Broken: %d %q; want the declaration the checker resolved", status, out)
+	}
+}
+
+// codeDiffRun is `ergo code diff` over two checked programs, in
+// process: its status, standard output and standard error.
+func codeDiffRun(t *testing.T, oldT, newT codeTables, asJSON bool) (int, string, string) {
+	t.Helper()
+	oldJSON, err := json.Marshal(oldT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newJSON, err := json.Marshal(newT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := code.Diff(context.Background(), string(oldJSON), string(newJSON), asJSON)
+	if err != nil || len(out) != 3 {
+		t.Fatalf("ergo code diff: %v %q", err, out)
+	}
+	status, err := strconv.Atoi(out[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status, out[1], out[2]
+}
+
+// TestCodeDiffReportsRenameAndBody: `ergo code diff` over the fact
+// tables the Go checker builds (digests populated by codeDeclDigests)
+// reads a rename as one Renamed row and a body edit as BodyChanged,
+// the same revision diffs empty, and a git-revision base reads the
+// committed tree. The Ergo laws of std/code/diff.ergo run over
+// Generated tables; this is the Go-side wiring (digest population and
+// the revision base) they cannot reach.
+func TestCodeDiffReportsRenameAndBody(t *testing.T) {
+	write := func(dir, rel, text string) {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v1 := "func Keep() int { 1 }\n\nfunc RenameMe() int { 2 }\n\nfunc ChangeBody() int { 3 }\n"
+	v2 := "func Keep() int { 1 }\n\nfunc Renamed() int { 2 }\n\nfunc ChangeBody() int { 4 }\n"
+	dir := t.TempDir()
+	write(dir, "ergo.mod", "module app\n")
+	write(dir, "go.mod", "module app\n\ngo 1.27\n")
+	write(dir, "app.ergo", v1)
+	before, err := codeTablesOfDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(dir, "app.ergo", v2)
+	after, err := codeTablesOfDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, out, errText := codeDiffRun(t, before, after, false)
+	if status != 0 || errText != "" {
+		t.Fatalf("ergo code diff: %d %q %q", status, out, errText)
+	}
+	if !strings.Contains(out, "renamed app.RenameMe -> app.Renamed") || !strings.Contains(out, "body changed app.ChangeBody") {
+		t.Errorf("ergo code diff text:\n%s\nwant a rename row and a body-changed row", out)
+	}
+	if strings.Contains(out, "added app.Renamed") || strings.Contains(out, "removed app.RenameMe") {
+		t.Errorf("ergo code diff text:\n%s\na rename is not an added beside a removed", out)
+	}
+	status, out, _ = codeDiffRun(t, after, after, false)
+	if status != 0 || out != "no semantic change\n" {
+		t.Errorf("ergo code diff of a revision with itself: %d %q; want no semantic change", status, out)
+	}
+	_, out, _ = codeDiffRun(t, before, after, true)
+	if !strings.Contains(out, "app.Renamed") {
+		t.Errorf("ergo code diff --json:\n%s\nwant the new handle", out)
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	write(dir, "app.ergo", v1)
+	git := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"--no-optional-locks"}, args...)...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t", "GIT_CONFIG_GLOBAL=/dev/null")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("add", ".")
+	git("commit", "-q", "-m", "base")
+	write(dir, "app.ergo", v2)
+	oldT, err := codeTablesAtBase(dir, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, out, errText = codeDiffRun(t, oldT, after, false)
+	if status != 0 || !strings.Contains(out, "renamed app.RenameMe -> app.Renamed") {
+		t.Errorf("ergo code diff HEAD: %d %q %q; want the rename row from the committed tree", status, out, errText)
 	}
 }
