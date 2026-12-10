@@ -1,0 +1,53 @@
+{
+  "about": "compiler/landreach: guard-table parsing, glob matching with captures, memory-scope wrapping and shell quoting (the pure-Ergo twin of scripts/land/reach).",
+  "mutants": [
+    {
+      "name": "landreach-guards-double-star-captures",
+      "origin": "LAND-REACH-GUARD-TABLE-AND-GLOB-MATCHER-ERGO-TWIN",
+      "file": "compiler/landreach/guards.ergo",
+      "decl": "globCaptures",
+      "from": "\t\tif seg != \"**\" && strings.Contains(seg, \"*\") {\n",
+      "to": "\t\tif strings.Contains(seg, \"*\") {\n",
+      "rule": "A '**' segment captures nothing, so a command naming {1} against a '**'-only glob is refused.",
+      "killers": [
+        "compiler/landreach:law:GuardGlobsCaptureAndScopeAsReach"
+      ]
+    },
+    {
+      "name": "landreach-guards-scope-wraps-twice",
+      "origin": "LAND-REACH-GUARD-TABLE-AND-GLOB-MATCHER-ERGO-TWIN",
+      "file": "compiler/landreach/guards.ergo",
+      "decl": "ScopeLine",
+      "from": "\tif strings.Contains(line, \"MemoryMax=\") {\n",
+      "to": "\tif strings.Contains(line, \"MemoryMax=never\") {\n",
+      "rule": "An already-scoped line naming MemoryMax= is returned unchanged instead of being wrapped a second time.",
+      "killers": [
+        "compiler/landreach:law:GuardGlobsCaptureAndScopeAsReach"
+      ]
+    },
+    {
+      "name": "landreach-guards-heavy-8g",
+      "origin": "LAND-REACH-GUARD-TABLE-AND-GLOB-MATCHER-ERGO-TWIN",
+      "file": "compiler/landreach/guards.ergo",
+      "decl": "ScopeLine",
+      "from": "\t\tmem = \"24G\"\n",
+      "to": "\t\tmem = \"8G\"\n",
+      "rule": "selfhostcheck and nb2agree lines run in the 24G scope, not the 8G one.",
+      "killers": [
+        "compiler/landreach:law:GuardGlobsCaptureAndScopeAsReach"
+      ]
+    },
+    {
+      "name": "landreach-guards-star-crosses-slash",
+      "origin": "LAND-REACH-GUARD-TABLE-AND-GLOB-MATCHER-ERGO-TWIN",
+      "file": "compiler/landreach/guards.ergo",
+      "decl": "matchInSeg",
+      "from": "\t\tfor pos+max < p.Len() && p[pos+max] != byte('/') {\n",
+      "to": "\t\tfor pos+max < p.Len() {\n",
+      "rule": "A '*' matches within one path component only, never across '/'.",
+      "killers": [
+        "compiler/landreach:law:GuardGlobsCaptureAndScopeAsReach"
+      ]
+    }
+  ]
+}
