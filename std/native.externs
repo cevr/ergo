@@ -333,6 +333,7 @@ github.com/cevr/ergo/runtime/v1.FSHostOpenBounded	c	ergo_fs_open_bounded	string,
 github.com/cevr/ergo/runtime/v1.FSHostMappedOf	c	ergo_mapped_of	string,int,int,string	h
 github.com/cevr/ergo/runtime/v1.FSHostMappedID	c	ergo_mapped_id	h	bool,int,int
 github.com/cevr/ergo/runtime/v1.FSHostLstatEntry	c	ergo_fs_lstat_entry	string	[]int,int,string
+github.com/cevr/ergo/runtime/v1.FSHostOwnership	c	ergo_fs_ownership	string	int,int,bool,int
 github.com/cevr/ergo/runtime/v1.FSHostDirPage	c	ergo_fs_dir_page	string,int64,int	[]string,[]int,int64,bool,int,string,string
 github.com/cevr/ergo/runtime/v1.FSHostResolve	c	ergo_fs_resolve	string	string,int,string
 github.com/cevr/ergo/runtime/v1.FSHostReadlink	c	ergo_fs_readlink	string	string,int,string
@@ -407,6 +408,7 @@ github.com/cevr/ergo/runtime/v1.FSRename	fs	renameHost
 github.com/cevr/ergo/runtime/v1.FSLink	fs	linkHost
 github.com/cevr/ergo/runtime/v1.FSExchange	fs	exchangeHost
 github.com/cevr/ergo/runtime/v1.FSRemove	fs	removeHost
+github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs	ownershipHost
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	c	ergo_timeline_new	int64,int64	h
 github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net	loopbackAddressBody
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http	decodePathBody
