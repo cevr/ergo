@@ -191,6 +191,7 @@ func encodeCheckExtras(w mut byteWriter, c CheckSection) {
 	writeBoolSlice(w, c.RefIsLen)
 	writeU32Slice(w, c.RefParseNames)
 	writeU32Slice(w, c.RefSpanStarts)
+	writeU32Slice(w, c.RefTokStarts)
 	writeU8Slice(w, c.SpanLoKind)
 	writeU8Slice(w, c.SpanLoNeg)
 	writeU64Slice(w, c.SpanLoMag)
@@ -233,6 +234,7 @@ func encodeCheckExtras(w mut byteWriter, c CheckSection) {
 	writeU32Slice(w, c.FClaimPositions)
 	writeU32Slice(w, c.FClaimMemNames)
 	writeU32Slice(w, c.FClaimMemTypes)
+	writeU32Slice(w, c.AssetPatterns)
 }
 
 // EncodeCheckBytes serializes the canonical check header and CheckSection into deterministic bytes.
@@ -656,6 +658,7 @@ func decodeCheckExtras(r mut byteReader, c mut CheckSection) fails Malformed {
 	c.RefIsLen = try readBoolSlice(r)
 	c.RefParseNames = try readU32Slice(r)
 	c.RefSpanStarts = try readU32Slice(r)
+	c.RefTokStarts = try readU32Slice(r)
 	c.SpanLoKind = try readU8Slice(r)
 	c.SpanLoNeg = try readU8Slice(r)
 	c.SpanLoMag = try readU64Slice(r)
@@ -698,6 +701,7 @@ func decodeCheckExtras(r mut byteReader, c mut CheckSection) fails Malformed {
 	c.FClaimPositions = try readU32Slice(r)
 	c.FClaimMemNames = try readU32Slice(r)
 	c.FClaimMemTypes = try readU32Slice(r)
+	c.AssetPatterns = try readU32Slice(r)
 }
 
 func validateCheckFuncs(c CheckSection, symCount int, typeCount int, tokCount int) fails Malformed {
@@ -818,6 +822,15 @@ func validateCheckExtras(c CheckSection, symCount int, typeCount int, tokCount i
 		return OutOfBounds{Section: "check.spans"}
 	}
 	try checkStarts(c.RefSpanStarts, nRef, nSpan, "check.refSpanStarts")
+	if c.RefTokStarts.Len() != nRef+1 || c.RefTokStarts[0] != uint32(0) {
+		return OutOfBounds{Section: "check.refTokStarts"}
+	}
+	for i in 1..c.RefTokStarts.Len() {
+		if c.RefTokStarts[i] < c.RefTokStarts[i-1] || int(c.RefTokStarts[i]) > tokCount {
+			return OutOfBounds{Section: "check.refTokStarts"}
+		}
+	}
+	try checkSymsInRange(c.AssetPatterns, symCount, false, "check.assetPatterns")
 	let nVar = c.TopVarNames.Len()
 	if c.TopVarTypes.Len() != nVar || c.TopVarFlags.Len() != nVar {
 		return OutOfBounds{Section: "check.vars"}

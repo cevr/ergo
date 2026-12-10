@@ -62,7 +62,7 @@ func meterRun(s memory.Store, tag int) fails memory.StoreFailed | memory.Invalid
 	for i < 6 {
 		let session = "s\(i % 2)"
 		let cached memory.MeterReading = if (x+i)%5 == 0 { memory.MeterUnreported{Why: "no cache_read_input_tokens"} } else { memory.MeterReported{N: (x * (i + 1)) % 700} }
-		let usage = ProviderUsage{Provider: "anthropic", Cached: cached, Uncached: memory.MeterReported{N: 10 + i}, Output: memory.MeterReported{N: i}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}}
+		let usage = ProviderUsage{Provider: "anthropic", Cached: cached, CacheWrite: memory.MeterReported{N: i}, Uncached: memory.MeterReported{N: 10 + i}, Output: memory.MeterReported{N: i}, Reasoning: memory.MeterReported{N: 0}, DurationMs: memory.MeterReported{N: 0}, PrevGapMs: memory.MeterReported{N: 0}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}, CacheWritePermille: memory.MeterReported{N: 1250}, SlotID: ""}
 		let at = int64(1000 + i*(100+x))
 		let _ = try RecordTurn(s, "turn-\(i)", TurnSample{Unit: "u", Session: session, AtMs: at, Model: "m", Usage: usage})
 		let text = "line \(x % 3)\nline \(i)\n"
@@ -77,7 +77,7 @@ func meterRun(s memory.Store, tag int) fails memory.StoreFailed | memory.Invalid
 func meterWriter(s sqlite.Store, writer string, n int) bool needs go.Foreign {
 	let mut i = 0
 	for i < n {
-		let usage = ProviderUsage{Provider: "anthropic", Cached: memory.MeterReported{N: i}, Uncached: memory.MeterReported{N: 1}, Output: memory.MeterReported{N: 1}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}}
+		let usage = ProviderUsage{Provider: "anthropic", Cached: memory.MeterReported{N: i}, CacheWrite: memory.MeterReported{N: 0}, Uncached: memory.MeterReported{N: 1}, Output: memory.MeterReported{N: 1}, Reasoning: memory.MeterReported{N: 0}, DurationMs: memory.MeterReported{N: 0}, PrevGapMs: memory.MeterReported{N: 0}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}, CacheWritePermille: memory.MeterReported{N: 1250}, SlotID: ""}
 		let _ = RecordTurn(s, "\(writer)-\(i)", TurnSample{Unit: "u", Session: "shared", AtMs: int64(1000), Model: "m", Usage: usage}) catch {
 		case memory.StoreFailed | memory.InvalidInput:
 			return false

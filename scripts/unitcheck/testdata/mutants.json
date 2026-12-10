@@ -341,6 +341,39 @@
       "killers": [
         "scripts/unitcheck:TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths"
       ]
+    },
+    {
+      "name": "unitcheck-class-key-dropped",
+      "origin": "wf10 UNITCHECK-READS-THE-CLASS-KEY",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "var optionalKeys = []string{\"cls\", \"class\"}",
+      "to": "var optionalKeys = []string{\"cls\"}",
+      "rule": "A unit file written today carries \"class\", so the loader must allow it as an optional key.",
+      "killers": [
+        "scripts/unitcheck:TestUnitFileNamesItsClassAsClassOrCls"
+      ]
+    },
+    {
+      "name": "unitcheck-class-both-keys-allowed",
+      "origin": "wf10 UNITCHECK-READS-THE-CLASS-KEY",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "if _, hasClass := keys[\"class\"]; hasClass {\n\t\t\tif _, hasCls := keys[\"cls\"]; hasCls {",
+      "to": "if _, hasClass := keys[\"class\"]; hasClass {\n\t\t\tif _, hasCls := keys[\"cls\"]; false && hasCls {",
+      "rule": "A unit carrying both class and cls states its class twice, so it is refused.",
+      "killers": [
+        "scripts/unitcheck:TestUnitFileNamesItsClassAsClassOrCls"
+      ]
+    },
+    {
+      "name": "unitcheck-class-reads-cls-only",
+      "origin": "wf10 UNITCHECK-READS-THE-CLASS-KEY",
+      "file": "scripts/unitcheck/plan.go",
+      "from": "if u.Class != \"\" {\n\t\treturn u.Class\n\t}",
+      "to": "if u.Cls != \"\" {\n\t\treturn u.Cls\n\t}",
+      "rule": "A unit file written today names its class with \"class\", so that key must feed the class.",
+      "killers": [
+        "scripts/unitcheck:TestUnitFileNamesItsClassAsClassOrCls"
+      ]
     }
   ]
 }

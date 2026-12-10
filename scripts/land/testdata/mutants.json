@@ -154,6 +154,41 @@
       "sh",
       "{root}/scripts/land/dry.sh",
       "9"
+    ],
+    "dry-31": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "31"
+    ],
+    "dry-32": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "32"
+    ],
+    "dry-33": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "33"
+    ],
+    "dry-34": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "34"
+    ],
+    "dry-35": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "35"
+    ],
+    "dry-36": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "36"
+    ],
+    "dry-37": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "37"
     ]
   },
   "mutants": [
@@ -181,13 +216,14 @@
     },
     {
       "name": "land-derived-set-short",
-      "origin": "wf10 HOST-SCRIPTS (gap 1: the pre-check knew three derived files)",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1 (HOST-SCRIPTS gap 1: the pre-check knew three derived files)",
       "file": "scripts/land/land.sh",
-      "from": "      internal/stage0front/stdsnap_gen.go | runtime/v1/files_gen.go | \\\n      internal/selfhostcheck/testdata/check_agree.sites | compiler/nativert/prebuilt_linux_amd64.ergo) return 0 ;;\n",
-      "to": "      internal/stage0front/stdsnap_gen.go | runtime/v1/files_gen.go | \\\n      compiler/nativert/prebuilt_linux_amd64.ergo) return 0 ;;\n",
-      "rule": "One derived set, all six entries, for the pre-check and the merge: a conflict only in them holds no head.",
+      "from": "DERIVED_GLOBS='internal/linked/**\nstd/ergo.laws\n",
+      "to": "DERIVED_GLOBS='std/ergo.laws\n",
+      "rule": "One derived set, every entry, for the pre-check, the merge, the reach regeneration and 'land.sh derived': a conflict only in them holds no head.",
       "killers": [
-        "command:dry-5"
+        "command:dry-5",
+        "command:dry-31"
       ]
     },
     {
@@ -248,10 +284,10 @@
     },
     {
       "name": "land-prebuilt-not-derived",
-      "origin": "wf10 HOST-SCRIPTS r2 (three runtime-C heads queued behind one another for the prebuilt file)",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1 (HOST-SCRIPTS r2: three runtime-C heads queued behind one another for the prebuilt file)",
       "file": "scripts/land/land.sh",
-      "from": "      internal/selfhostcheck/testdata/check_agree.sites | compiler/nativert/prebuilt_linux_amd64.ergo) return 0 ;;\n",
-      "to": "      internal/selfhostcheck/testdata/check_agree.sites) return 0 ;;\n",
+      "from": "\ncompiler/nativert/prebuilt_linux_amd64.ergo",
+      "to": "",
       "rule": "The prebuilt runtime is derived: a conflict in it alone holds no head.",
       "killers": [
         "command:dry-7"
@@ -854,6 +890,204 @@
       "rule": "land_base re-checks origin/main after the base fetch/merge so a concurrent fast-forward during the base fetch also advances hub, base and ledger.",
       "killers": [
         "command:dry-30"
+      ]
+    },
+    {
+      "name": "land-derived-command-absent",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1",
+      "file": "scripts/land/land.sh",
+      "from": "    derived) cmd_derived \"$@\" ;;\n",
+      "to": "    derived) sed -n '2,24p' \"$0\" >&2; exit 2 ;;\n",
+      "rule": "land.sh exposes its single derived truth: 'land.sh derived' prints the canonical globs and takes a PATH list only when every PATH is derived.",
+      "killers": [
+        "command:dry-31"
+      ]
+    },
+    {
+      "name": "land-derived-globs-copied",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1",
+      "file": "scripts/land/land.sh",
+      "from": "    printf '%s\\n' \"$DERIVED_GLOBS\"\n",
+      "to": "    printf '%s\\n' 'internal/linked/**' 'std/ergo.laws'\n",
+      "rule": "cmd_derived prints DERIVED_GLOBS, the one list derived() matches, never a copy that can drift from it.",
+      "killers": [
+        "command:dry-31"
+      ]
+    },
+    {
+      "name": "land-gitattributes-drops-linked",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1",
+      "file": ".gitattributes",
+      "from": "internal/linked/** merge=ergo-derived\n",
+      "to": "\n",
+      "rule": ".gitattributes wires the linked compiler's generated Go to the ergo-derived driver, so two heads' copies are never text-merged.",
+      "killers": [
+        "command:dry-31"
+      ]
+    },
+    {
+      "name": "land-precheck-derived-theirs",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1",
+      "file": "scripts/land/land.sh",
+      "from": "        else\n          side=ours\n          pm_tree=$(printf '%s\\n' \"$pm_out\" | head -n 1)\n          pm_out=$(side_tree \"$pm_tree\" \"$cur\" \"$pm_files\") ||\n            { printf 'land: cannot keep one side of the derived files (%s) on the trial and %s\\n' \"$cur\" \"$b\" >&2; exit 2; }\n        fi\n",
+      "to": "        else\n          side=ours\n          pm_tree=$(printf '%s\\n' \"$pm_out\" | head -n 1)\n          pm_out=$(side_tree \"$pm_tree\" \"$h\" \"$pm_files\") ||\n            { printf 'land: cannot keep one side of the derived files (%s) on the trial and %s\\n' \"$cur\" \"$b\" >&2; exit 2; }\n        fi\n",
+      "rule": "A conflict in derived files alone keeps ours: the branch's whole file, never the head's side and never a mix of the two sides' hunks of a generated Go file.",
+      "killers": [
+        "command:dry-32"
+      ]
+    },
+    {
+      "name": "land-derived-conflict-holds",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1",
+      "file": "scripts/land/land.sh",
+      "from": "        else\n          side=ours\n          pm_tree=$(printf '%s\\n' \"$pm_out\" | head -n 1)\n          pm_out=$(side_tree \"$pm_tree\" \"$cur\" \"$pm_files\") ||\n            { printf 'land: cannot keep one side of the derived files (%s) on the trial and %s\\n' \"$cur\" \"$b\" >&2; exit 2; }\n        fi\n",
+      "to": "        else\n          reason=\"conflict with the heads before it in a derived file: $pm_files\"\n        fi\n",
+      "rule": "A conflict in derived files alone holds no head and ends no group: later heads keep merging, because the file is made again after the merge.",
+      "killers": [
+        "command:dry-32"
+      ]
+    },
+    {
+      "name": "land-reach-skips-derived-regen",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$TOOLS\" = run ]; then\n    rc_changed=$rc_dir/changed\n",
+      "to": "  if false; then\n    rc_changed=$rc_dir/changed\n",
+      "rule": "reach makes the derived files again in the trial before it builds the checker when the trial diff touches an input of the linked compiler.",
+      "killers": [
+        "command:dry-33"
+      ]
+    },
+    {
+      "name": "land-reach-regen-under-skip",
+      "origin": "wf10 LAND-DERIVED-COMMAND-AND-REACH-REGEN r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$TOOLS\" = run ]; then\n    rc_changed=$rc_dir/changed\n",
+      "to": "  if true; then\n    rc_changed=$rc_dir/changed\n",
+      "rule": "LAND_TOOLS=skip keeps the dry path: reach neither regenerates the derived files nor builds a checker there.",
+      "killers": [
+        "command:dry-33"
+      ]
+    },
+    {
+      "name": "land-reach-unbatched-checks",
+      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\t\tkey := g.modRoot[d]",
+      "to": "\t\tkey := d",
+      "rule": "The importer checks are batched by enclosing module root: a landing runs one 'ergo check' per affected module, not one cold compiler per folder.",
+      "killers": [
+        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
+      ]
+    },
+    {
+      "name": "land-reach-unscoped-lines",
+      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\treturn \"systemd-run --user --scope -q -p MemoryMax=\" + mem +",
+      "to": "\treturn mem +",
+      "rule": "Every emitted reach line runs inside a systemd-run memory scope, so no check, guard row or example runs without a kernel cap.",
+      "killers": [
+        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
+      ]
+    },
+    {
+      "name": "land-reach-flat-memory",
+      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r1",
+      "file": "scripts/land/reach/main.go",
+      "from": "\tif strings.Contains(line, \"selfhostcheck\") || strings.Contains(line, \"nb2agree\") {",
+      "to": "\tif false {",
+      "rule": "The selfhostcheck and nb2agree lines, which build the compiler end to end, get the 24G memory cap; the other lines keep 8G.",
+      "killers": [
+        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
+      ]
+    },
+    {
+      "name": "land-reach-double-scoped",
+      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r2",
+      "file": "scripts/land/reach/main.go",
+      "from": "\tif strings.Contains(line, \"MemoryMax=\") {",
+      "to": "\tif false {",
+      "rule": "A guard row that already names its own MemoryMax keeps its scope: reach emits it verbatim rather than wrapping it in a second systemd-run scope.",
+      "killers": [
+        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
+      ]
+    },
+    {
+      "name": "land-derived-generated-unknown",
+      "origin": "wf10 LAND-DERIVED-GENERATED-SURFACES r1 (Landing 500 start 2: a stale generated folder held a head)",
+      "file": "scripts/land/land.sh",
+      "from": "  [ \"$dg_hit\" = 0 ] || derived_generated \"$1\"\n",
+      "to": "  [ \"$dg_hit\" = 0 ] || false\n",
+      "rule": "One derived set: a file in a folder `ergo gen` wrote is derived (its sibling marker says so), so a conflict in it alone holds no head and the regeneration makes it again.",
+      "killers": [
+        "command:dry-34"
+      ]
+    },
+    {
+      "name": "land-surfaces-never-made",
+      "origin": "wf10 LAND-DERIVED-GENERATED-SURFACES r1 (Landing 500 start 2: a generator head beside a surface head landed a stale generated folder)",
+      "file": "scripts/land/land.sh",
+      "from": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n  surfaces_make\n",
+      "to": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
+      "rule": "A landing writes every generated folder the group's diff affects again from the merged contract after bin/ergo is built, or a head touching a contract lands a sibling head's stale generated file.",
+      "killers": [
+        "command:dry-34"
+      ]
+    },
+    {
+      "name": "land-preflight-takes-lease",
+      "origin": "wf10 LAND-PREFLIGHT-SUBCOMMAND r1 (Landing 497 and 500 burnt their group numbers on steps an external pre-flight chain never ran)",
+      "file": "scripts/land/land.sh",
+      "from": "  PREFLIGHT=1\n  run_candidate\n",
+      "to": "  PREFLIGHT=1\n  lease_begin 1 >/dev/null\n  run_candidate\n",
+      "rule": "A pre-flight claims no group and opens no lease: it runs the landing's own steps without a lease_begin.",
+      "killers": [
+        "command:dry-35"
+      ]
+    },
+    {
+      "name": "land-preflight-cleans-the-lane-on-red",
+      "origin": "wf10 LAND-PREFLIGHT-SUBCOMMAND r1 (a red pre-flight must leave its trial tree for attribution)",
+      "file": "scripts/land/land.sh",
+      "from": "    echo \"PREFLIGHT RED: the trial lane is kept at $LANE for attribution\"\n",
+      "to": "    clean_lane\n    echo \"PREFLIGHT RED: the trial lane is kept at $LANE for attribution\"\n",
+      "rule": "A red pre-flight keeps its trial lane untouched on disk: nothing cleans or resets it.",
+      "killers": [
+        "command:dry-36"
+      ]
+    },
+    {
+      "name": "land-preflight-done-hides-the-rest",
+      "origin": "wf10 LAND-PREFLIGHT-SUBCOMMAND r1 (the model chain ran 24 Dones in a loop; one red hid none)",
+      "file": "scripts/land/land.sh",
+      "from": "    [ \"$pd_r\" = 0 ] || pf_red \"$pd_r\" \"--done-for $pd_b: $pd_c\" \"$pd_b\"\n",
+      "to": "    [ \"$pd_r\" = 0 ] || { pf_red \"$pd_r\" \"--done-for $pd_b: $pd_c\" \"$pd_b\"; break; }\n",
+      "rule": "One failed Done hides none after it: every --done-for command runs with LANE and VERIFY_STOP=0 exported, and the summary names each red with its branch.",
+      "killers": [
+        "command:dry-36"
+      ]
+    },
+    {
+      "name": "land-preflight-dones-before-the-steps",
+      "origin": "wf10 LAND-PREFLIGHT-SUBCOMMAND r1 (a Done at the merged tree must see the regeneration commit a landing would make)",
+      "file": "scripts/land/land.sh",
+      "from": "  run_candidate\n  git add -A && git commit -q -m \"chore: regenerate (pre-flight g$G)\" || true\n  preflight_dones\n",
+      "to": "  preflight_dones\n  run_candidate\n  git add -A && git commit -q -m \"chore: regenerate (pre-flight g$G)\" || true\n",
+      "rule": "The pre-flight's Dones run on the tree a landing would commit, after the candidate steps and the check ratchet.",
+      "killers": [
+        "command:dry-37"
+      ]
+    },
+    {
+      "name": "land-preflight-runs-in-the-hub",
+      "origin": "wf10 LAND-PREFLIGHT-SUBCOMMAND r1 (the pre-flight steps and Dones must run on the trial tree, never the hub)",
+      "file": "scripts/land/land.sh",
+      "from": "  cd \"$LANE\" || fail \"no trial lane at $LANE\"\n",
+      "to": "  cd \"$HUB\" || fail \"no trial lane at $LANE\"\n",
+      "rule": "A pre-flight runs the candidate's steps and every Done in its trial lane, never in the hub's checkout.",
+      "killers": [
+        "command:dry-35"
       ]
     }
   ]

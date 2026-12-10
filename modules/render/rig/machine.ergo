@@ -1,0 +1,526 @@
+// Machine: a declarative animation state machine over documents.
+//
+// A document is a base scene, a machine and the input events that drive it.
+// The machine is data: typed inputs (Bool, Int, Trigger), named states whose
+// clips are tracks, and guarded transitions tried in declaration order.
+// EvalAt folds the events at or before a time over the machine from its
+// initial state and poses the current state's clip; a transition mixes the
+// pose the previous state held at the transition into the new one over the
+// transition's blend. The fold reads nothing but the document, so a frame is
+// the same whatever frames were asked for before it.
+
+import color
+import github.com/cevr/ergo/modules/render/scene
+import uiscene ui/scene
+
+// BadDoc is a document a machine cannot evaluate: Reason says what to fix.
+type BadDoc { Reason string }
+
+// BoolInput, IntInput and TriggerInput are the three input types: a
+// condition, a level, and a one-shot event.
+type BoolInput {}
+type IntInput {}
+type TriggerInput {}
+
+// InputType is a machine input's type.
+type InputType = BoolInput | IntInput | TriggerInput
+
+// Input is an input's declaration: Name is unique, Type its kind.
+type Input { Name string, Type InputType }
+
+// Signal is one typed input event: set a Bool, set an Int, or fire a
+// Trigger.
+type Signal = SetBool{Name string, Value bool} | SetInt{Name string, Value int} | Fire{Name string}
+
+// Event is a signal at a time.
+type Event { At Rat, Signal Signal }
+
+// Always holds at every event; IsSet needs a Bool input's value; AtLeast
+// and AtMost compare an Int input; Fired holds only at the event that fires
+// its Trigger.
+type Always {}
+type IsSet { Name string, Value bool }
+type AtLeast { Name string, Value int }
+type AtMost { Name string, Value int }
+type Fired { Name string }
+
+// Guard is a transition's condition, read against the inputs and the event
+// being handled.
+type Guard = Always | IsSet | AtLeast | AtMost | Fired
+
+// Transition switches the machine from From to To when When holds, mixing
+// the two states' poses over Blend.
+type Transition { From string, To string, When Guard, Blend Rat }
+
+// State is one machine state: its name and the tracks its clip poses.
+type State { Name string, Tracks []Track }
+
+// RigMachine is a declarative animation state machine: typed inputs, named
+// states, and guarded transitions in declaration order, of which the first
+// whose guard holds is taken.
+type RigMachine { Initial string, Inputs []Input, States []State, Transitions []Transition }
+
+// Doc is a machine over a base scene, driven by input events.
+type Doc { Scene scene.Scene, Machine RigMachine, Events []Event }
+
+// Value is an input's value at a time.
+type Value = BoolValue{Name string, Value bool} | IntValue{Name string, Value int} | TriggerValue{Name string}
+
+// MachineSnapshot is the machine's state at a time: the state, the state it
+// is mixing from (From is empty when it is not), the weight in Q16.16, the
+// time the state was entered, how many transitions ran, and the inputs.
+type MachineSnapshot { State string, From string, Weight int64, Entered Rat, Taken int, Inputs []Value }
+
+// Animator evaluates documents at times.
+type Animator {
+	// EvalAt is doc's scene and machine snapshot at time t. It is a pure
+	// function of doc and t: nothing it reads survives from another frame.
+	EvalAt(doc Doc, t Rat) (scene.Scene, MachineSnapshot) fails BadDoc,
+
+	// FrameOrderIndependent: the frame at a time is the same whatever other
+	// frames were asked for before it, in any order; and a frame at the
+	// instant of a transition is the pose the state it left held then.
+	law FrameOrderIndependent(a int, b int) {
+		let doc = docOf(a, b)
+		let t = doc.Events[pick(b, doc.Events.Len())].At
+		let (frame, snap) = EvalAt(doc, t) catch {
+		case BadDoc:
+			return false
+		}
+		let _ = EvalAt(doc, Sub(t, stepBack)) catch {
+		case BadDoc:
+			return false
+		}
+		let (again, same) = EvalAt(doc, t) catch {
+		case BadDoc:
+			return false
+		}
+		frame == again && snap == same && snap.Weight >= 0 && snap.Weight <= Q16One && (snap.From == "" || holdsStart(clipOf(doc.Machine, snap.From), frame))
+	},
+
+	// MachineTransitionDeterministic: the snapshot at a time is the model's
+	// fold of the events at or before it, and the same whether the events
+	// are written in time order or backwards.
+	law MachineTransitionDeterministic(a int, b int) {
+		let doc = docOf(a, b)
+		let back = Doc{Scene: doc.Scene, Machine: doc.Machine, Events: reversed(doc.Events)}
+		let e = doc.Events[pick(a, doc.Events.Len())]
+		let (_, got) = EvalAt(doc, e.At) catch {
+		case BadDoc:
+			return false
+		}
+		let (_, other) = EvalAt(back, e.At) catch {
+		case BadDoc:
+			return false
+		}
+		let want = modelAt(doc, e.At)
+		got == other && got.State == want.State && got.Taken == want.Taken && Cmp(got.Entered, want.Entered) == 0
+	},
+}
+
+// RefAnimator is the reference Animator.
+type RefAnimator {} implements Animator
+
+// EvalAt implements Animator.EvalAt on RefAnimator.
+func EvalAt(_ RefAnimator, doc Doc, t Rat) (scene.Scene, MachineSnapshot) fails BadDoc {
+	try validate(doc)
+	let snap = fold(doc, t)
+	let m = doc.Machine
+	let clip = clipOf(m, snap.State)
+	let posed = if snap.From == "" || snap.Weight >= Q16One {
+		PoseScene(doc.Scene, Poses(clip, Since(t, snap.Entered)))
+	} else {
+		let before = Poses(clipOf(m, snap.From), Zero())
+		PoseScene(doc.Scene, mixed(before, Poses(clip, Since(t, snap.Entered)), snap.Weight))
+	}
+	(posed, snap)
+}
+
+// fold is the machine's snapshot at t: the events at or before t in time
+// order, each taken with the inputs it sets and the first transition of its
+// state whose guard it makes hold.
+func fold(doc Doc, t Rat) MachineSnapshot {
+	let m = doc.Machine
+	let mut state = m.Initial
+	let mut from = ""
+	let mut blend = Zero()
+	let mut entered = Zero()
+	let mut taken = 0
+	let mut vals = startValues(m.Inputs)
+	for e in ordered(doc.Events) {
+		if Cmp(e.At, t) > 0 {
+			continue
+		}
+		vals = applied(vals, e.Signal)
+		let mut chose = false
+		for tr in m.Transitions {
+			if chose || tr.From != state {
+				continue
+			}
+			if holds(tr.When, vals, e.Signal) {
+				from = state
+				blend = tr.Blend
+				state = tr.To
+				entered = e.At
+				taken = taken + 1
+				chose = true
+			}
+		}
+	}
+	let weight = if from == "" { int64(0) } else { weightOf(Sub(t, entered), blend) }
+	let mixing = if weight >= Q16One { "" } else { from }
+	MachineSnapshot{State: state, From: mixing, Weight: weight, Entered: entered, Taken: taken, Inputs: vals}
+}
+
+// modelAt is the model MachineTransitionDeterministic compares a snapshot
+// with: the same machine read as a plain loop that picks the event's
+// transition before it moves the state.
+func modelAt(doc Doc, t Rat) Model {
+	let m = doc.Machine
+	let mut state = m.Initial
+	let mut entered = Zero()
+	let mut taken = 0
+	let mut vals = startValues(m.Inputs)
+	for e in ordered(doc.Events) {
+		if Cmp(e.At, t) > 0 {
+			continue
+		}
+		vals = applied(vals, e.Signal)
+		let mut target = ""
+		for tr in m.Transitions {
+			if target == "" && tr.From == state && holds(tr.When, vals, e.Signal) {
+				target = tr.To
+			}
+		}
+		if target != "" {
+			state = target
+			entered = e.At
+			taken = taken + 1
+		}
+	}
+	Model{State: state, Entered: entered, Taken: taken}
+}
+
+// Model is a state a fold of the machine reaches.
+type Model { State string, Entered Rat, Taken int }
+
+// holdsStart: frame holds the first key of each of clip's tracks, the pose
+// a state stood in when it was left.
+func holdsStart(clip []Track, frame scene.Scene) bool {
+	let mut ok = true
+	for tr in clip {
+		ok = ok && channelAt(frame, tr.Node, tr.Channel) == settled(tr.Channel, tr.Keys[0].Value)
+	}
+	ok
+}
+
+// clipOf is the tracks of the state named name, empty when there is none.
+func clipOf(m RigMachine, name string) []Track {
+	for s in m.States {
+		if s.Name == name {
+			return s.Tracks
+		}
+	}
+	[]Track{}
+}
+
+// mixed is to's poses, each moved from from's pose by w in Q16.16 when the
+// two pose the same channel of the same node.
+func mixed(from []Pose, to []Pose, w int64) []Pose {
+	let mut out = []Pose{}
+	for i in 0..to.Len() {
+		let mut value = to[i].Value
+		if i < from.Len() && from[i].Node == to[i].Node && from[i].Channel == to[i].Channel {
+			value = mixValue(from[i].Value, to[i].Value, w)
+		}
+		out = out.Append(Pose{Node: to[i].Node, Channel: to[i].Channel, Value: value})
+	}
+	out
+}
+
+// weightOf is elapsed into blend as Q16.16 inside [0, Q16One].
+func weightOf(elapsed Rat, blend Rat) int64 {
+	if elapsed.Num <= 0 {
+		return 0
+	}
+	if blend.Num <= 0 || !Before(elapsed, blend) {
+		return Q16One
+	}
+	Q16Div(elapsed.Num*blend.Den, elapsed.Den*blend.Num)
+}
+
+// ordered is events in time order, events at one time keeping their declared
+// order.
+func ordered(events []Event) []Event {
+	let mut out = events
+	for i in 1..out.Len() {
+		let mut j = i
+		for j > 0 && Before(out[j].At, out[j-1].At) {
+			let held = out[j]
+			out[j] = out[j-1]
+			out[j-1] = held
+			j = j - 1
+		}
+	}
+	out
+}
+
+// reversed is events in reverse declared order.
+func reversed(events []Event) []Event {
+	let mut out = []Event{}
+	for i in 0..events.Len() {
+		out = out.Append(events[events.Len()-1-i])
+	}
+	out
+}
+
+// startValues is every input at its zero value.
+func startValues(inputs []Input) []Value {
+	let mut out = []Value{}
+	for inp in inputs {
+		match inp.Type {
+		case BoolInput:
+			out = out.Append(BoolValue{Name: inp.Name, Value: false})
+		case IntInput:
+			out = out.Append(IntValue{Name: inp.Name, Value: 0})
+		case TriggerInput:
+			out = out.Append(TriggerValue{Name: inp.Name})
+		}
+	}
+	out
+}
+
+// applied is vals with the input sig sets changed.
+func applied(vals []Value, sig Signal) []Value {
+	match sig {
+	case SetBool as s:
+		changed(vals, BoolValue{Name: s.Name, Value: s.Value})
+	case SetInt as s:
+		changed(vals, IntValue{Name: s.Name, Value: s.Value})
+	case Fire as f:
+		changed(vals, TriggerValue{Name: f.Name})
+	}
+}
+
+// changed is vals with the input named like v set to v.
+func changed(vals []Value, v Value) []Value {
+	let mut out = []Value{}
+	for old in vals {
+		if nameOf(old) == nameOf(v) {
+			out = out.Append(v)
+		} else {
+			out = out.Append(old)
+		}
+	}
+	out
+}
+
+// nameOf is v's input name.
+func nameOf(v Value) string {
+	match v {
+	case BoolValue as b:
+		b.Name
+	case IntValue as i:
+		i.Name
+	case TriggerValue as t:
+		t.Name
+	}
+}
+
+// holds is whether g holds of vals at the event sig.
+func holds(g Guard, vals []Value, sig Signal) bool {
+	match g {
+	case Always:
+		true
+	case IsSet as c:
+		boolOf(vals, c.Name) == c.Value
+	case AtLeast as c:
+		intOf(vals, c.Name) >= c.Value
+	case AtMost as c:
+		intOf(vals, c.Name) <= c.Value
+	case Fired as f:
+		fired(sig) == f.Name
+	}
+}
+
+// fired is the Trigger sig fires, or empty.
+func fired(sig Signal) string {
+	match sig {
+	case Fire as f:
+		f.Name
+	case SetBool, SetInt:
+		""
+	}
+}
+
+// boolOf is the value of the Bool input named name, false when there is
+// none.
+func boolOf(vals []Value, name string) bool {
+	for v in vals {
+		match v {
+		case BoolValue as b:
+			if b.Name == name {
+				return b.Value
+			}
+		case IntValue, TriggerValue:
+		}
+	}
+	false
+}
+
+// intOf is the value of the Int input named name, 0 when there is none.
+func intOf(vals []Value, name string) int {
+	for v in vals {
+		match v {
+		case IntValue as i:
+			if i.Name == name {
+				return i.Value
+			}
+		case BoolValue, TriggerValue:
+		}
+	}
+	0
+}
+
+// validate is doc's machine and events, or the first thing to fix.
+func validate(doc Doc) fails BadDoc {
+	let m = doc.Machine
+	if m.States.Len() == 0 {
+		return BadDoc{Reason: "the machine has no states"}
+	}
+	if !hasState(m, m.Initial) {
+		return BadDoc{Reason: "the initial state \(m.Initial) is not declared"}
+	}
+	for tr in m.Transitions {
+		if !hasState(m, tr.From) {
+			return BadDoc{Reason: "a transition leaves \(tr.From), which is not a state"}
+		}
+		if !hasState(m, tr.To) {
+			return BadDoc{Reason: "a transition enters \(tr.To), which is not a state"}
+		}
+		if !fits(m, tr.When) {
+			return BadDoc{Reason: "a guard names an input of another type or none"}
+		}
+	}
+	for e in doc.Events {
+		if !fitsSignal(m, e.Signal) {
+			return BadDoc{Reason: "an event names an input of another type or none"}
+		}
+	}
+}
+
+// hasState is whether m declares the state named name.
+func hasState(m RigMachine, name string) bool {
+	for s in m.States {
+		if s.Name == name {
+			return true
+		}
+	}
+	false
+}
+
+// kindOf is the kind of the input named name: 0 Bool, 1 Int, 2 Trigger, or
+// -1 when the machine declares no such input.
+func kindOf(m RigMachine, name string) int {
+	for inp in m.Inputs {
+		if inp.Name == name {
+			match inp.Type {
+			case BoolInput:
+				return 0
+			case IntInput:
+				return 1
+			case TriggerInput:
+				return 2
+			}
+		}
+	}
+	-1
+}
+
+// fits is whether guard g names inputs of the types it reads.
+func fits(m RigMachine, g Guard) bool {
+	match g {
+	case Always:
+		true
+	case IsSet as c:
+		kindOf(m, c.Name) == 0
+	case AtLeast as c:
+		kindOf(m, c.Name) == 1
+	case AtMost as c:
+		kindOf(m, c.Name) == 1
+	case Fired as f:
+		kindOf(m, f.Name) == 2
+	}
+}
+
+// fitsSignal is whether sig names an input of the type it sets or fires.
+func fitsSignal(m RigMachine, sig Signal) bool {
+	match sig {
+	case SetBool as s:
+		kindOf(m, s.Name) == 0
+	case SetInt as s:
+		kindOf(m, s.Name) == 1
+	case Fire as f:
+		kindOf(m, f.Name) == 2
+	}
+}
+
+// clipStart and clipEnd are the state clips' key times; they, the blends and
+// the events' times are built once, so a law case builds no rational but the
+// times it picks.
+let clipStart = frames(0)
+let clipEnd = frames(30)
+let blendWalk = frames(12)
+let blendJump = frames(8)
+let blendHold = frames(6)
+let atWalk = frames(6)
+let atSpeed = frames(20)
+let atJump = frames(34)
+let stepBack = frames(3)
+
+// machineScene is the scene the machine poses: one fill, "a".
+let machineScene = scene.Scene{Clear: color.RGB(0, 0, 0), Nodes: []scene.Node{
+	scene.Node{Id: "a", Prim: scene.Fill{Bounds: uiscene.Rect{X0: 0, Y0: 0, X1: 32, Y1: 32}, Color: color.RGBA{R: 90, G: 40, B: 10, A: 255}}},
+}}
+
+// rigMachine is the machine of docOf: "idle" can be left by two transitions
+// whose guards can hold at once, so the first one declared that holds
+// decides the state.
+let rigMachine = RigMachine{Initial: "idle", Inputs: []Input{
+	Input{Name: "walk", Type: BoolInput},
+	Input{Name: "speed", Type: IntInput},
+	Input{Name: "jump", Type: TriggerInput},
+}, States: []State{
+	State{Name: "idle", Tracks: []Track{leftTrack(8, 8), topTrack(8, 8)}},
+	State{Name: "walk", Tracks: []Track{leftTrack(4, 20), topTrack(10, 10)}},
+	State{Name: "jump", Tracks: []Track{leftTrack(6, 30), topTrack(2, -6)}},
+}, Transitions: []Transition{
+	Transition{From: "idle", To: "walk", When: IsSet{Name: "walk", Value: true}, Blend: blendWalk},
+	Transition{From: "idle", To: "jump", When: AtLeast{Name: "speed", Value: 0}, Blend: blendJump},
+	Transition{From: "idle", To: "walk", When: IsSet{Name: "walk", Value: false}, Blend: blendWalk},
+	Transition{From: "walk", To: "jump", When: Fired{Name: "jump"}, Blend: blendHold},
+	Transition{From: "jump", To: "idle", When: Always, Blend: blendHold},
+}}
+
+// docOf is a document of one shape, its input values picked by a and b: the
+// machine above over a typed input of each kind, driven by three events.
+func docOf(a int, b int) Doc {
+	let events = []Event{
+		Event{At: atWalk, Signal: SetBool{Name: "walk", Value: pick(a, 2) == 0}},
+		Event{At: atSpeed, Signal: SetInt{Name: "speed", Value: pick(b, 3) * 10}},
+		Event{At: atJump, Signal: Fire{Name: "jump"}},
+	}
+	Doc{Scene: machineScene, Machine: rigMachine, Events: events}
+}
+
+// leftTrack is a step track of the fill "a"'s left side: from, then to at
+// the clip's end.
+func leftTrack(from int64, to int64) Track {
+	Track{Node: "a", Channel: Left, Curve: Step, Keys: []Key{Key{At: clipStart, Value: from}, Key{At: clipEnd, Value: to}}}
+}
+
+// topTrack is a step track of the fill "a"'s top side: from, then to at the
+// clip's end.
+func topTrack(from int64, to int64) Track {
+	Track{Node: "a", Channel: Top, Curve: Step, Keys: []Key{Key{At: clipStart, Value: from}, Key{At: clipEnd, Value: to}}}
+}

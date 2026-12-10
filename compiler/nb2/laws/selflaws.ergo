@@ -243,6 +243,36 @@ func memberLawOwner(d load.Typed, f expr.Fn) (int, string, bool) {
 	}
 }
 
+// memberLawCapIsOwner is whether capability t of d's pool is the operation
+// type ownerDecl names: the provider a member law runs against supplies it.
+func memberLawCapIsOwner(d load.Typed, ownerDecl int, t dense.ID[store.TKey]) bool {
+	let mut u = t
+	for true {
+		let k = store.KindOfType(d.S, u)
+		if k == store.KOwn || k == store.KEntry || k == store.KPointer {
+			let ops = store.OperandsOf(d.S, u)
+			if ops.Len() == 0 {
+				return false
+			}
+			u = ops[0]
+		} else {
+			break
+		}
+	}
+	// A generic owner's capability is an instance, which fromcheck's
+	// capOf refuses (a capability of a generic type): keep the law unrun,
+	// as before, rather than refuse it at lowering.
+	if store.KindOfType(d.S, u) == store.KInstance {
+		return false
+	}
+	match types.Nominal(d.S, u) {
+	case option.Some as o:
+		o.Value.Import == uint32(0) && int(o.Value.Decl) == ownerDecl
+	case option.None:
+		false
+	}
+}
+
 func isEligibleMemberLaw(d load.Typed, fp footprint.Facts, fnIdx int) option.Option[eligibleMemberLaw] {
 	let f = d.K.Fns[fnIdx]
 	let p = d.K.Parsed[f.File]
@@ -276,7 +306,25 @@ func isEligibleMemberLaw(d load.Typed, fp footprint.Facts, fnIdx int) option.Opt
 	if !emptyRow(d.S, ops[n+1]) || !emptyRow(d.S, ops[n+2]) {
 		return option.None
 	}
-	if footprint.Caps(fp, fnIdx).Len() > 0 || hasContextInNode(p, body) {
+	// A capability the law exercises must be the law's own operation type:
+	// the provider a member law runs against supplies it, and a bare
+	// operation law (no x Self) takes it from the provider the case builds
+	// (fromcheck.bindOwnerCap). A law over x Self that also calls a helper
+	// needing the owner capability stays out: fromcheck binds it from no
+	// value yet, and another capability has no provider bound at all.
+	let caps = footprint.Caps(fp, fnIdx)
+	if caps.Len() > 0 {
+		let (ownerDecl, _, hasOwner) = memberLawOwner(d, f)
+		if !hasOwner || memberLawUsesSelf(d.S, f.Sig) {
+			return option.None
+		}
+		for c in caps {
+			if !memberLawCapIsOwner(d, ownerDecl, c) {
+				return option.None
+			}
+		}
+	}
+	if hasContextInNode(p, body) {
 		return option.None
 	}
 	for pi in 0..n {
@@ -1347,4 +1395,57 @@ law BareOpMemberLawRunsUnderEachProvider() {
 		}
 	}
 	okGoodPut && okGoodZero && okGoodReady && okBuiltPut && okBuiltZero && okBuiltReady && okBrokenPut && okBrokenZero && okBrokenReady
+}
+
+// CapabilityMemberLawRunsPerProvider: a member law that calls a bare
+// operation and a helper needing its owner capability runs once for each
+// provider of the operation type. The law that holds on both providers
+// holds on both; the law whose helper refutes the second provider is caught
+// on that provider with its input. A law that needs another capability, and
+// a law over x Self that also calls the helper, have no value bound for
+// their capability and do not run at all.
+law CapabilityMemberLawRunsPerProvider() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let src = "type Other {\n\tPing() int,\n}\n\nfunc needsOther() bool needs Other { Other.Ping() >= 0 }\n\ntype Role {\n\tGet() int,\n\n\tlaw UsesNeed() { Get() >= -100 && checkNeed() },\n\tlaw UsesNeedStrict() { Get() >= -100 && checkNeedStrict() },\n\tlaw UsesSelfNeed(x Self) { x.Get() >= 0 && checkNeed() },\n\tlaw UsesForeign() { needsOther() },\n}\n\nfunc checkNeed() bool needs Role { Role.Get() >= -100 }\n\nfunc checkNeedStrict() bool needs Role { Role.Get() >= 0 }\n\ntype Good {} implements Role\n\nfunc Get(_ Good) int { 1 }\n\ntype Bad {} implements Role\n\nfunc Get(_ Bad) int { -1 }\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	if sum.Total != 4 || sum.Holds != 3 || sum.Disagree != 1 || sum.Refused != 0 {
+		return false
+	}
+	let mut okGood = false
+	let mut okBad = false
+	let mut okStrictGood = false
+	let mut okStrictBad = false
+	for r in sum.Results {
+		if r.Label == "law Role.UsesNeed for Good" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			okGood = true
+		}
+		if r.Label == "law Role.UsesNeed for Bad" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			okBad = true
+		}
+		if r.Label == "law Role.UsesNeedStrict for Good" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			okStrictGood = true
+		}
+		if r.Label == "law Role.UsesNeedStrict for Bad" && r.InterpStatus == VDisagree && strings.Contains(r.Input, "provider=Bad{") {
+			okStrictBad = true
+		}
+	}
+	okGood && okBad && okStrictGood && okStrictBad
 }

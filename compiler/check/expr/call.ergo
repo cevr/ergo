@@ -367,6 +367,9 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		}
 	}
 	if c.Trailing != dense.NoID[syntax.Node]() && !isSome(callee) && syntax.KindOf(tr, fun) == syntax.KIdent && nameAt(k, *t, fun) == "with" {
+		let mut discharged = []dense.ID[store.TKey]{}
+		let mut dischargedAll = false
+		let collectUses = t.usesStack.Len() > 0
 		for i in 0..n {
 			let mut inner = unparen(tr, syntax.Item(tr, c.Args, i))
 			if syntax.KindOf(tr, inner) == syntax.KTryExpr {
@@ -380,7 +383,24 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 						match expr(s, k, t, inner, Free) {
 						case option.Some{ty}:
 							withValue(s, k, t, inner, ty)
+							if collectUses && isContextType(*s, k, ty) {
+								if store.KindOfType(*s, infer.Unmarked(*s, ty)) == store.KInstance {
+									let ops = store.OperandsOf(*s, infer.Unmarked(*s, ty))
+									if ops.Len() > 0 {
+										if !closed(*s, ownParams(k, *t).Len(), ops[0]) {
+											dischargedAll = true
+										} else {
+											for cap in store.OperandsOf(*s, ops[0]) {
+												discharged = discharged.Append(cap)
+											}
+										}
+									}
+								} else {
+									dischargedAll = true
+								}
+							}
 						case option.None:
+							dischargedAll = true
 						}
 					} else {
 						// A package-level declaration: a named context.
@@ -388,14 +408,26 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 						if syntax.KindOf(tr, arg) == syntax.KTryExpr {
 							buildRow(s, k, t, arg, nameAt(k, *t, inner))
 						}
+						if collectUses {
+							let cname = nameAt(k, *t, inner)
+							let (prov, need) = contextDeclCaps(s, k, cname)
+							for cap in need {
+								addUse(t, cap)
+							}
+							for cap in prov {
+								discharged = discharged.Append(cap)
+							}
+						}
 					}
 				case bind.Outside:
+					dischargedAll = true
 					let cname = nameAt(k, *t, inner)
 					if !inScope(*s, cname) {
 						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: inner, Code: "S104", Message: "unknown context \(cname)"})
 						markBadNode(k, t, inner, uint8(1))
 					}
 				case _:
+					dischargedAll = true
 				}
 			} else if ik == syntax.KSelectorExpr {
 				let se = syntax.SelectorExprOf(tr, inner)
@@ -408,18 +440,83 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 					}
 				}
 				if !isImportSel {
-					expr(s, k, t, inner, Unsure)
+					match expr(s, k, t, inner, Unsure) {
+					case option.Some{Value: ty}:
+						if collectUses && isContextType(*s, k, ty) {
+							if store.KindOfType(*s, infer.Unmarked(*s, ty)) == store.KInstance {
+								let ops = store.OperandsOf(*s, infer.Unmarked(*s, ty))
+								if ops.Len() > 0 {
+									if !closed(*s, ownParams(k, *t).Len(), ops[0]) {
+										dischargedAll = true
+									} else {
+										for cap in store.OperandsOf(*s, ops[0]) {
+											discharged = discharged.Append(cap)
+										}
+									}
+								}
+							} else {
+								dischargedAll = true
+							}
+						}
+					case option.None:
+						dischargedAll = true
+					}
+				} else {
+					dischargedAll = true
 				}
 			} else if ik == syntax.KContextLit {
+				if collectUses {
+					for cap in contextBodyCaps(s, envOf(*s, k, *t), k.Parsed[t.file], syntax.ContextLitOf(tr, inner).Body) {
+						discharged = discharged.Append(cap)
+					}
+				}
 				walk(s, k, t, inner)
 			} else {
-				expr(s, k, t, inner, Unsure)
+				match expr(s, k, t, inner, Unsure) {
+				case option.Some{Value: ty}:
+					if collectUses && isContextType(*s, k, ty) {
+						if store.KindOfType(*s, infer.Unmarked(*s, ty)) == store.KInstance {
+							let ops = store.OperandsOf(*s, infer.Unmarked(*s, ty))
+							if ops.Len() > 0 {
+								if !closed(*s, ownParams(k, *t).Len(), ops[0]) {
+									dischargedAll = true
+								} else {
+									for cap in store.OperandsOf(*s, ops[0]) {
+										discharged = discharged.Append(cap)
+									}
+								}
+							}
+						} else {
+							dischargedAll = true
+						}
+					}
+				case option.None:
+					dischargedAll = true
+				}
 			}
 		}
 		// with … { body } is its body's value (with context too).
 		return match dense.Unpack(c.Trailing) {
 		case option.Some[dense.ID[syntax.Node]] as b:
-			blockValue(s, k, t, b.Value, w)
+			if collectUses {
+				openUses(t)
+			}
+			let out = blockValue(s, k, t, b.Value, w)
+			if collectUses {
+				let innerUses = closeUses(t)
+				if !dischargedAll {
+					if !innerUses.known && t.usesStack.Len() > 0 {
+						t.usesStack[t.usesStack.Len()-1].known = false
+					} else {
+						for u in innerUses.uses {
+							if !slices.Contains(discharged, u) {
+								addUse(t, u)
+							}
+						}
+					}
+				}
+			}
+			out
 		case option.None:
 			option.None
 		}
@@ -448,6 +545,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			case option.Some[dense.ID[store.TKey]] as ft:
 				let f = infer.Unmarked(*s, ft.Value)
 				if store.KindOfType(*s, f) == store.KSig {
+					addUsedSig(*s, t, f)
 					let (params, r) = sigParts(*s, k, f, n)
 					t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
 					arity(k, t, x, n, params.Len(), 0)
@@ -478,8 +576,9 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			return option.None
 		}
 		if !dropsSite(*s, k, f.Sig, n) {
-			note(k, t, c.Fun, f.Sig)
+			note(k, t, c.Fun, ownShown(s, f, f.Sig))
 		}
+		addUsedSig(*s, t, f.Sig)
 		let (params, r) = sigParts(*s, k, f.Sig, n)
 		arity(k, t, x, n, params.Len(), 0)
 		args(s, k, t, c, params)
@@ -558,6 +657,9 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, at dense.ID[store.PNode]
 	let mut kk = sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
 	openTries(t)
 	yieldBlock(s, k, t, b, &kk)
+	if t.tries.Len() > 0 {
+		collectTailBlockErrs(s, k, t, t.tries.Len()-1, b)
+	}
 	let raised = closeTries(t)
 	if kk.bad || !raised.known {
 		return option.None
@@ -579,16 +681,131 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, at dense.ID[store.PNode]
 		let mut unbound = -1
 		match infer.Finish(s, &t.frame, frame, []dense.ID[store.TKey]{}, []infer.Arg{}, false, &unbound) {
 		case option.Some{Value: targs}:
+			let instSig = store.TSubst(s, f.Sig, targs)
+			addUsedSig(*s, t, instSig)
 			out = some(store.TSubst(s, r, targs))
 			// The call's instantiated signature, whose fails row a `try` of
 			// it raises (noteTry).
-			t.valueCalls = t.valueCalls.Append(fnValueCall{call: at, sig: store.TSubst(s, f.Sig, targs)})
+			t.valueCalls = t.valueCalls.Append(fnValueCall{call: at, sig: instSig})
 			t.BlockRows = t.BlockRows.Append(BlockRow{At: pnode(k, t.file, b), Errs: raised.errs})
 		case option.None:
 		}
 	}
 	infer.End(&t.frame, frame)
 	out
+}
+
+func collectTailBlockErrs(s mut store.Store, k Pkg, t mut Typer, top int, b dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	if syntax.KindOf(tr, b) == syntax.KBlockStmt {
+		collectTailListErrs(s, k, t, top, syntax.BlockStmtOf(tr, b).List)
+	}
+}
+
+func collectTailListErrs(s mut store.Store, k Pkg, t mut Typer, top int, l syntax.List) {
+	let n = syntax.Len(l)
+	if n == 0 {
+		return
+	}
+	collectTailStmtErrs(s, k, t, top, syntax.Item(tree(k, t.file), l, n-1))
+}
+
+func collectTailStmtErrs(s mut store.Store, k Pkg, t mut Typer, top int, x dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KExprStmt {
+		collectTailExprErrs(s, k, t, top, syntax.ExprStmtOf(tr, x).X)
+	} else if kd == syntax.KIfStmt {
+		let i = syntax.IfStmtOf(tr, x)
+		collectTailBlockErrs(s, k, t, top, i.Body)
+		match dense.Unpack(i.Else) {
+		case option.Some{Value: e}:
+			if syntax.KindOf(tr, e) == syntax.KIfStmt {
+				collectTailStmtErrs(s, k, t, top, e)
+			} else {
+				collectTailBlockErrs(s, k, t, top, e)
+			}
+		case option.None:
+		}
+	} else if kd == syntax.KSwitchStmt || kd == syntax.KTypeSwitchStmt {
+		let l = if kd == syntax.KSwitchStmt {
+			syntax.SwitchStmtOf(tr, x).Clauses
+		} else {
+			syntax.TypeSwitchStmtOf(tr, x).Clauses
+		}
+		for i in 0..syntax.Len(l) {
+			let c = syntax.Item(tr, l, i)
+			if syntax.KindOf(tr, c) == syntax.KCaseClause {
+				collectTailListErrs(s, k, t, top, syntax.CaseClauseOf(tr, c).Body)
+			}
+		}
+	}
+}
+
+func collectTailExprErrs(s mut store.Store, k Pkg, t mut Typer, top int, x0 dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	let x = unparen(tr, x0)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KCallExpr {
+		if unreachableCall(k, t.file, x) {
+			return
+		}
+		let ce = syntax.CallExprOf(tr, x)
+		if withBlockCall(k, *t, x) {
+			match dense.Unpack(ce.Trailing) {
+			case option.Some{Value: b}:
+				collectTailBlockErrs(s, k, t, top, b)
+			case option.None:
+			}
+			return
+		}
+		let at = pnode(k, t.file, x)
+		let mut v = t.valueCalls.Len() - 1
+		for v >= 0 {
+			if t.valueCalls[v].call == at {
+				addTried(s, t, top, t.valueCalls[v].sig)
+				return
+			}
+			v = v - 1
+		}
+		let mut callee = -1
+		let mut i = t.Calls.Len() - 1
+		for i >= 0 && callee < 0 {
+			if t.Calls[i].Call == at {
+				callee = i
+			}
+			i = i - 1
+		}
+		if callee < 0 {
+			return
+		}
+		let f = t.Calls[callee].Callee
+		let mut sig = f.Sig
+		if f.Params.Len() > 0 {
+			let mut inst = -1
+			let mut j = t.Insts.Len() - 1
+			for j >= 0 && inst < 0 {
+				if t.Insts[j].Call == at {
+					inst = j
+				}
+				j = j - 1
+			}
+			if inst < 0 {
+				t.tries[top].known = false
+				return
+			}
+			sig = store.TSubst(s, sig, t.Insts[inst].Args)
+		}
+		addTried(s, t, top, sig)
+	} else if kd == syntax.KCatchExpr {
+		let ce = syntax.CatchExprOf(tr, x)
+		for i in 0..syntax.Len(ce.Arms) {
+			let a = syntax.Item(tr, ce.Arms, i)
+			if syntax.KindOf(tr, a) == syntax.KCatchArm {
+				collectTailListErrs(s, k, t, top, syntax.CatchArmOf(tr, a).Body)
+			}
+		}
+	}
 }
 
 // plainOfGroup is the function a plain call of k.Fns[i]'s name calls:
@@ -680,6 +897,66 @@ func buildRow(s mut store.Store, k Pkg, t mut Typer, tried dense.ID[syntax.Node]
 	}
 }
 
+func contextBodyCaps(s mut store.Store, env types.Env, p syntax.Parsed, body dense.ID[syntax.Node]) []dense.ID[store.TKey] {
+	let mut out = []dense.ID[store.TKey]{}
+	if syntax.KindOf(p.Tree, body) != syntax.KContextBody {
+		return out
+	}
+	let entries = syntax.ContextBodyOf(p.Tree, body).Entries
+	for j in 0..syntax.Len(entries) {
+		let e = syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, entries, j))
+		let k = types.Resolve(s, env, e.Key)
+		if !isInvalidT(*s, k) {
+			out = out.Append(k)
+		}
+		for xi in 0..syntax.Len(e.Keys) {
+			let kx = types.Resolve(s, env, syntax.Item(p.Tree, e.Keys, xi))
+			if !isInvalidT(*s, kx) {
+				out = out.Append(kx)
+			}
+		}
+	}
+	out
+}
+
+func contextDeclCaps(s mut store.Store, k Pkg, name string) ([]dense.ID[store.TKey], []dense.ID[store.TKey]) {
+	for p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, i)) {
+			case syntax.ContextDecl as cd:
+				if types.NameText(p, cd.Name) != name {
+					continue
+				}
+				let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+				let prov = contextBodyCaps(s, env, p, cd.Body)
+				let mut need = []dense.ID[store.TKey]{}
+				match dense.Unpack(cd.Needs) {
+				case option.Some{Value: nnode}:
+					if syntax.KindOf(p.Tree, nnode) == syntax.KNeedsClause {
+						let names = syntax.NeedsClauseOf(p.Tree, nnode).Names
+						let mut xs = []dense.ID[syntax.Node]{}
+						for j in 0..syntax.Len(names) {
+							xs = xs.Append(syntax.Item(p.Tree, names, j))
+						}
+						for e in types.RowElems(s, env, xs) {
+							if !isInvalidT(*s, e) {
+								need = need.Append(e)
+							}
+						}
+					}
+				case option.None:
+				}
+				return (prov, need)
+			case _:
+			}
+		}
+	}
+	([]dense.ID[store.TKey]{}, []dense.ID[store.TKey]{})
+}
+
 // lenCall types len(a): an int, of a string, a slice, an array or a Map
 // (the builtin's callee has no type of its own).
 func lenCall(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
@@ -715,6 +992,7 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		isOpRecv = true
 		note(k, t, se.X, o.Value)
 		t.Caps = t.Caps.Append(CapCall{Call: pnode(k, t.file, x), T: o.Value})
+		addUse(t, o.Value)
 		o.Value
 	case option.None:
 		match expr(s, k, t, se.X, Free) {
@@ -739,6 +1017,7 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		note(k, t, fun, ft.Value)
 		let f = infer.Unmarked(*s, ft.Value)
 		if store.KindOfType(*s, f) == store.KSig {
+			addUsedSig(*s, t, f)
 			t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
 			let (params, r) = sigParts(*s, k, f, n)
 			arity(k, t, x, n, params.Len(), 0)
@@ -788,13 +1067,14 @@ func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		let rb = infer.ReceiverBase(*s, xt)
 		let ops = store.OperandsOf(*s, f.Sig)
 		if store.KindOfType(*s, rb) == store.KArray && ops.Len() > 3 && store.KindOfType(*s, infer.ReceiverBase(*s, ops[0])) == store.KSlice {
-			recvT = store.TSlice(s, store.OperandsOf(*s, rb)[0])
+			recvT = store.TSlice(s, store.OperandsOf(*s, rb)[1])
 		}
 		return generic(s, k, t, x, c, fun, []dense.ID[syntax.Node]{}, f, some(recvT), Free)
 	}
 	if !dropsSite(*s, k, f.Sig, n+1) {
 		note(k, t, fun, withoutFirst(s, ownShown(s, f, f.Sig)))
 	}
+	addUsedSig(*s, t, f.Sig)
 	let (params, r) = sigParts(*s, k, f.Sig, n+1)
 	arity(k, t, x, n+1, params.Len(), 1)
 	args(s, k, t, c, params[1:params.Len()])
@@ -912,7 +1192,8 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	let (params, result) = sigParts(*s, k, sig, n)
 	arity(k, t, x, n, params.Len(), 0)
 	if m.Own.Len() == 0 {
-		note(k, t, fun, sig)
+		note(k, t, fun, ownTakes(s, m.Takes, sig))
+		addUsedSig(*s, t, sig)
 		args(s, k, t, c, params)
 		return some(result)
 	}
@@ -937,7 +1218,9 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 		for i in 0..base {
 			binding = binding.Append(store.TParam(s, i))
 		}
-		return some(store.TSubst(s, result, binding.Concat(bindings)))
+		let full = binding.Concat(bindings)
+		addUsedSig(*s, t, store.TSubst(s, sig, full))
+		return some(store.TSubst(s, result, full))
 	case option.None:
 		return option.None
 	}
@@ -996,8 +1279,12 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 	let all = written.Len() == f.Rows.Len()
 	let mut ok = n+m == params.Len() && written.Len() <= f.Rows.Len()
 	if ok {
+		let fops = store.OperandsOf(*s, f.Sig)
+		let useRow = if fops.Len() >= 3 { fops[fops.Len()-1] } else { store.TRow(s, []dense.ID[store.TKey]{}) }
 		for i, w in written {
-			infer.Bind(&t.frame, frame, i, types.Resolve(s, env, w))
+			let isRow = i < f.Rows.Len() && f.Rows[i]
+			let isUses = isRow && fops.Len() >= 3 && rowSlot(*s, useRow, i)
+			infer.Bind(&t.frame, frame, i, types.ResolveArg(s, env, w, isRow, isUses))
 		}
 	}
 	let mut ins = []infer.Arg{}
@@ -1036,15 +1323,36 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			}
 			continue
 		}
+		let mut partialWant = false
 		let want = if ok {
 			match infer.Expected(s, t.frame, frame, renamed[i+m]) {
 			case option.Some{Value: p}:
 				Exactly{T: infer.Unmarked(*s, p)}
 			case option.None:
-				Free
+				if syntax.KindOf(tr, unparen(tr, a)) == syntax.KFuncLit && !hasOmittedFuncParams(tr, unparen(tr, a)) && !all && i+m < params.Len() {
+					match infer.PartialExpected(s, t.frame, frame, renamed[i+m]) {
+					case option.Some{Value: p}:
+						partialWant = true
+						Exactly{T: infer.Unmarked(*s, p)}
+					case option.None:
+						Free
+					}
+				} else {
+					Free
+				}
 			}
 		} else {
-			Free
+			if syntax.KindOf(tr, unparen(tr, a)) == syntax.KFuncLit && !hasOmittedFuncParams(tr, unparen(tr, a)) && !all && i+m < params.Len() {
+				match infer.PartialExpected(s, t.frame, frame, renamed[i+m]) {
+				case option.Some{Value: p}:
+					partialWant = true
+					Exactly{T: infer.Unmarked(*s, p)}
+				case option.None:
+					Free
+				}
+			} else {
+				Free
+			}
 		}
 		let prevWhat = t.what
 		t.what = "argument"
@@ -1060,10 +1368,10 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		// The parameter is read only when ok: an argument past the last
 		// parameter has none (over-application, reported by arity).
 		let litArg = ok && !all && syntax.KindOf(tr, a) == syntax.KFuncLit && !hasOmittedFuncParams(tr, a) && store.KindOfType(*s, infer.Unmarked(*s, renamed[i+m])) == store.KSig && infer.Mentions(*s, t.frame, frame, renamed[i+m])
-		let atRes = if litArg {
+		let atRes = if litArg || partialWant {
 			let deferHere = t.deferBranchHint
 			t.deferBranchHint = false
-			let litRes = typed(s, k, t, a, if isFree(want) { Exactly{T: infer.Unmarked(*s, renamed[i+m])} } else { want })
+			let litRes = typed(s, k, t, a, if litArg && isFree(want) { Exactly{T: infer.Unmarked(*s, renamed[i+m])} } else { want })
 			t.deferBranchHint = deferHere
 			litRes
 		} else {
@@ -1077,7 +1385,17 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			argTypes = argTypes.Append(at.Value)
 			gotArgs = gotArgs.Append(some(at.Value))
 			if ok {
-				ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i+m], at.Value, all)
+				let argForInfer = if i+m < params.Len() && machineView(s, k, at.Value, params[i+m]) {
+					match machineViewType(s, k, at.Value) {
+					case option.Some{Value: mv}:
+						mv
+					case option.None:
+						at.Value
+					}
+				} else {
+					at.Value
+				}
+				ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i+m], argForInfer, all)
 				if !ok && !t.deferLitDiag && i+m < params.Len() {
 					argMismatch(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value)
 				}
@@ -1183,9 +1501,17 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		}
 		let inst = store.TSubst(s, f.Sig, targs.Value)
 		wiredCall(s, k, t, x, f.Sig, targs.Value)
+		let wiredAt = pnode(k, t.file, x)
+		if t.WiredNeeds.Len() > 0 && t.WiredNeeds[t.WiredNeeds.Len()-1].Call == wiredAt {
+			for u in t.WiredNeeds[t.WiredNeeds.Len()-1].Errs {
+				addUse(t, u)
+			}
+		} else {
+			addUsedSig(*s, t, inst)
+		}
 		// The callee records the instance: the name when inferred, the
 		// index expression when written.
-		if !dropsSite(*s, k, f.Sig, n+m) && !hasWired(*s, inst) && !funcArg(*s, targs.Value) {
+		if !dropsSite(*s, k, f.Sig, n+m) && !hasWired(*s, inst) && !funcArg(*s, targs.Value) && !(f.Builtin != "" && written.Len() == 0) {
 			let shown = if m == 1 { withoutFirst(s, ownShown(s, f, inst)) } else { ownShown(s, f, inst) }
 			note(k, t, if written.Len() > 0 { unparen(tr, c.Fun) } else { fun }, shown)
 		}
@@ -1214,6 +1540,17 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		let res = store.TSubst(s, r, targs.Value)
 		resultOf(*s, res)
 	case option.None:
+		if t.usesStack.Len() > 0 {
+			let fops = store.OperandsOf(*s, f.Sig)
+			if fops.Len() >= 3 {
+				let ur = fops[fops.Len()-1]
+				if closed(*s, 0, ur) {
+					addUseElems(*s, t, ur, 0)
+				} else {
+					t.usesStack[t.usesStack.Len()-1].known = false
+				}
+			}
+		}
 		if unbound < 0 {
 			let prevDefer = t.deferLitDiag
 			t.deferLitDiag = true
@@ -1395,6 +1732,295 @@ func recordOf(s store.Store, k Pkg, ty dense.ID[store.TKey]) (int, []dense.ID[st
 // admits it, never refused.
 func machineView(s mut store.Store, k Pkg, arg dense.ID[store.TKey], param dense.ID[store.TKey]) bool {
 	isMachineDeclType(*s, k, k.facts, infer.Unmarked(*s, arg)) && isPreludeMachineType(*s, k, param)
+}
+
+func machineEntrySig(s mut store.Store, k Pkg, ds store.Store, dk Pkg, df declFact, depIdx int, targs []dense.ID[store.TKey], x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let tr = dk.Parsed[df.file].Tree
+	let y = unparen(tr, x)
+	if syntax.KindOf(tr, y) != syntax.KIdent {
+		return option.None
+	}
+	let name = types.NameText(dk.Parsed[df.file], y)
+	match store.Lookup(ds, name) {
+	case option.Some{Value: declID}:
+		let decl = store.DeclOf(ds, declID)
+		if store.KindName(int(decl.Kind)) != "func" {
+			return option.None
+		}
+		let at = bind.PNodeOf(dk.Ps, int(decl.File), syntax.NodeAt(dk.Parsed[int(decl.File)].Tree, int(decl.Node)))
+		let fi = FnAt(dk, at)
+		if fi < 0 || dk.Fns[fi].Params.Len() > 0 {
+			return option.None
+		}
+		let rawSig = dk.Fns[fi].Sig
+		let sig = if depIdx < 0 {
+			rawSig
+		} else {
+			match port(s, k, k.Deps[depIdx], rawSig) {
+			case option.Some{Value: ps}:
+				ps
+			case option.None:
+				return option.None
+			}
+		}
+		let sub = if targs.Len() > 0 { store.TSubst(s, sig, targs) } else { sig }
+		if store.KindOfType(*s, infer.Unmarked(*s, sub)) == store.KSig {
+			option.Some{Value: infer.Unmarked(*s, sub)}
+		} else {
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+func appendRowElems(s store.Store, out []dense.ID[store.TKey], rowT dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let u = infer.Unmarked(s, rowT)
+	if store.KindOfType(s, u) != store.KRow {
+		return out
+	}
+	let mut res = out
+	for e in store.OperandsOf(s, u) {
+		res = res.Append(e)
+	}
+	res
+}
+
+func optionArgT(s store.Store, t dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let u = infer.Unmarked(s, t)
+	if store.KindOfType(s, u) != store.KInstance {
+		return option.None
+	}
+	let ops = store.OperandsOf(s, u)
+	if ops.Len() != 1 {
+		return option.None
+	}
+	option.Some{Value: ops[0]}
+}
+
+func machineViewType(s mut store.Store, k Pkg, arg dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let u = infer.Unmarked(*s, arg)
+	let ref = match lookupTypeDeclRef(*s, k, u) {
+	case option.Some{Value: r}:
+		r
+	case option.None:
+		return option.None
+	}
+	let mut depIdx = -1
+	let mut ds = *s
+	let mut dk = k
+	let mut declIdx = int(ref.Decl)
+	if ref.Import != uint32(0) {
+		if int(ref.Import) > k.Ifaces.Len() {
+			return option.None
+		}
+		let path = k.Ifaces[int(ref.Import)-1].Path
+		let di = depIdxForPath(k, path)
+		if di < 0 {
+			return option.None
+		}
+		let dec = k.Ifaces[int(ref.Import)-1].Decls[int(ref.Decl)]
+		let d = k.Deps[di]
+		match store.Lookup(d.S, dec.Name) {
+		case option.Some{Value: dd}:
+			depIdx = di
+			ds = d.S
+			dk = d.K
+			declIdx = dense.Index(dd)
+		case option.None:
+			return option.None
+		}
+	}
+	if declIdx < 0 || declIdx >= dk.facts.decls.Len() || !dk.facts.decls[declIdx].isMachine {
+		return option.None
+	}
+	let df = dk.facts.decls[declIdx]
+	let sp = match dense.Unpack(df.specNode) {
+	case option.Some{Value: n}:
+		n
+	case option.None:
+		return option.None
+	}
+	let p = dk.Parsed[df.file]
+	if syntax.KindOf(p.Tree, sp) != syntax.KMachineType {
+		return option.None
+	}
+	let mt = syntax.MachineTypeOf(p.Tree, sp)
+	let targs = if store.KindOfType(*s, u) == store.KInstance { store.OperandsOf(*s, u) } else { []dense.ID[store.TKey]{} }
+	let mut stepNode = dense.NoID[syntax.Node]()
+	let mut initNode = dense.NoID[syntax.Node]()
+	let mut workNode = dense.NoID[syntax.Node]()
+	let mut exitNode = dense.NoID[syntax.Node]()
+	let mut afterNode = dense.NoID[syntax.Node]()
+	for j in 0..syntax.Len(mt.Members) {
+		let it = syntax.Item(p.Tree, mt.Members, j)
+		if syntax.KindOf(p.Tree, it) != syntax.KMachineEntry {
+			continue
+		}
+		let me = syntax.MachineEntryOf(p.Tree, it)
+		let nm = syntax.TokText(p, me.Name)
+		if nm == "step" {
+			stepNode = dense.OptOf(me.Value)
+		} else if nm == "initial" {
+			initNode = dense.OptOf(me.Value)
+		} else if nm == "work" {
+			workNode = dense.OptOf(me.Value)
+		} else if nm == "exit" {
+			exitNode = dense.OptOf(me.Value)
+		} else if nm == "after" {
+			afterNode = dense.OptOf(me.Value)
+		}
+	}
+	let stepV = match dense.Unpack(stepNode) {
+	case option.Some{Value: n}:
+		n
+	case option.None:
+		return option.None
+	}
+	let stepSig = match machineEntrySig(s, k, ds, dk, df, depIdx, targs, stepV) {
+	case option.Some{Value: sg}:
+		sg
+	case option.None:
+		return option.None
+	}
+	let sops = store.OperandsOf(*s, stepSig)
+	if sops.Len() != 5 {
+		return option.None
+	}
+	let stateT = sops[0]
+	let sigT = sops[1]
+	let decT = infer.Unmarked(*s, sops[2])
+	if store.KindOfType(*s, decT) != store.KInstance {
+		return option.None
+	}
+	let decOps = store.OperandsOf(*s, decT)
+	if decOps.Len() != 2 {
+		return option.None
+	}
+	let outT = decOps[1]
+	let errsT = sops[3]
+	let usesT = sops[4]
+	let mut workElems = []dense.ID[store.TKey]{}
+	match dense.Unpack(workNode) {
+	case option.Some{Value: wn}:
+		match machineEntrySig(s, k, ds, dk, df, depIdx, targs, wn) {
+		case option.Some{Value: wsig}:
+			let wops = store.OperandsOf(*s, wsig)
+			if wops.Len() == 4 {
+				match optionArgT(*s, wops[1]) {
+				case option.Some{Value: wt}:
+					match fieldType(s, k, wt, "", 0) {
+					case option.Some{Value: stSig}:
+						let stU = infer.Unmarked(*s, stSig)
+						if store.KindOfType(*s, stU) == store.KSig {
+							let stops = store.OperandsOf(*s, stU)
+							workElems = appendRowElems(*s, workElems, stops[stops.Len()-1])
+						}
+					case option.None:
+					}
+				case option.None:
+				}
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	match dense.Unpack(exitNode) {
+	case option.Some{Value: xn}:
+		match machineEntrySig(s, k, ds, dk, df, depIdx, targs, xn) {
+		case option.Some{Value: xsig}:
+			let xops = store.OperandsOf(*s, xsig)
+			if xops.Len() == 4 {
+				match optionArgT(*s, xops[1]) {
+				case option.Some{Value: act}:
+					let actU = infer.Unmarked(*s, act)
+					if store.KindOfType(*s, actU) == store.KSig {
+						let aops = store.OperandsOf(*s, actU)
+						workElems = appendRowElems(*s, workElems, aops[aops.Len()-1])
+					}
+				case option.None:
+				}
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	match dense.Unpack(afterNode) {
+	case option.Some{Value: an}:
+		match machineEntrySig(s, k, ds, dk, df, depIdx, targs, an) {
+		case option.Some{Value: asig}:
+			let aops = store.OperandsOf(*s, asig)
+			if aops.Len() == 4 {
+				match optionArgT(*s, aops[1]) {
+				case option.Some{Value: evT}:
+					match typeDeclIdentity(*s, k, infer.Unmarked(*s, evT)) {
+					case option.Some{Value: id}:
+						if id.Name == "Every" {
+							match fieldType(s, k, evT, "Signal", -1) {
+							case option.Some{Value: sSig}:
+								let sSigU = infer.Unmarked(*s, sSig)
+								if store.KindOfType(*s, sSigU) == store.KSig {
+									let sops2 = store.OperandsOf(*s, sSigU)
+									if sops2.Len() == 4 {
+										match typeDeclIdentity(*s, k, infer.Unmarked(*s, sops2[0])) {
+										case option.Some{Value: tid}:
+											let clk = if tid.Path == store.PathOf(*s) {
+												match store.Lookup(*s, "Clock") {
+												case option.Some{Value: cd}:
+													option.Some{Value: store.TNamed(s, cd)}
+												case option.None:
+													option.None
+												}
+											} else {
+												match types.ImportRef(*s, k.Ifaces, tid.Path, "Clock") {
+												case option.Some{Value: cref}:
+													option.Some{Value: store.TInstance(s, cref, []dense.ID[store.TKey]{})}
+												case option.None:
+													let cfi = foreignAt(k, tid.Path, "Clock")
+													if cfi >= 0 { option.Some{Value: store.TForeign(s, cfi)} } else { option.None }
+												}
+											}
+											match clk {
+											case option.Some{Value: c}:
+												workElems = workElems.Append(c)
+											case option.None:
+											}
+										case option.None:
+										}
+									}
+								}
+							case option.None:
+							}
+						}
+					case option.None:
+					}
+				case option.None:
+				}
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	let worksT = store.TRow(s, workElems)
+	let mut hasInput = false
+	let mut inputT = stateT
+	match dense.Unpack(initNode) {
+	case option.Some{Value: inN}:
+		match machineEntrySig(s, k, ds, dk, df, depIdx, targs, inN) {
+		case option.Some{Value: isig}:
+			let iops = store.OperandsOf(*s, isig)
+			if iops.Len() >= 4 {
+				hasInput = true
+				inputT = if iops.Len() == 4 { iops[0] } else { store.TTuple(s, iops[0:iops.Len()-3]) }
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	if hasInput {
+		return preludeDeclType(s, k, "InputMachine", []dense.ID[store.TKey]{inputT, stateT, sigT, outT, errsT, usesT, worksT})
+	}
+	preludeDeclType(s, k, "Machine", []dense.ID[store.TKey]{stateT, sigT, outT, errsT, usesT, worksT})
 }
 
 func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, at int) option.Option[dense.ID[store.TKey]] {

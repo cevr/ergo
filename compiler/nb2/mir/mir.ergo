@@ -1,6 +1,6 @@
 // Package mir is nb2's mid-level IR: a typed, register-style code made
 // straight from the checker's result (compiler/check), with no pass
-// through compiler/lower or compiler/ir. Every value has
+// through compiler/ir. Every value has
 // a type of the program's type table, each type a byte-sized layout
 // (size, alignment, field offsets) and a descriptor (what dropping and
 // sharing it must do); a generic function's instance is keyed by its

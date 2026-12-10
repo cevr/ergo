@@ -1,6 +1,9 @@
 package residue
 
 import (
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -53,6 +56,58 @@ func TestDocsListedRules(t *testing.T) {
 	}
 }
 
+// TestSpecCitationExpandsHyphensListsAndRanges pins the one shared
+// citation reader on fixed text: a hyphenated spec name, a comma/and
+// list and a "to"/"-" range each widen to every item they name, a
+// Markdown link is no citation, and a range wider than the bound names
+// only its ends. Mutants: residue-speccite-hyphen-spec-skipped (a
+// hyphenated spec name is skipped), residue-speccite-list-as-range (a
+// comma/and list reads as a range), residue-speccite-dash-range-dropped
+// (a "-" range reads as two items), residue-speccite-to-range-dropped
+// (a "to" range reads as two items), residue-speccite-range-unbounded (a
+// huge range expands without bound) and residue-speccite-markdown-link-read
+// (a Markdown link counts as a citation).
+func TestSpecCitationExpandsHyphensListsAndRanges(t *testing.T) {
+	cite := func(spec, heading string, nums ...string) [][]string {
+		var out [][]string
+		for _, n := range nums {
+			out = append(out, []string{spec + ".md, " + heading + " " + n, spec, heading, n})
+		}
+		return out
+	}
+	for _, c := range []struct {
+		line string
+		want [][]string
+		name string
+	}{
+		{"// (rows.md, Totality 1)", cite("rows", "Totality", "1"), "a single item"},
+		{"// (docs/spec/content-mappers.md, Core contract 2)", cite("content-mappers", "Core contract", "2"), "a hyphenated spec name"},
+		{"// (docs/spec/zrows-extra.md, The hierarchy of checks 3)", cite("zrows-extra", "The hierarchy of checks", "3"), "another hyphenated spec name"},
+		{"// (runtime.md, Machines and actors 1 and 5)", cite("runtime", "Machines and actors", "1", "5"), "an and list"},
+		{"// (types.md, Unions 1, 2 and 4)", cite("types", "Unions", "1", "2", "4"), "a comma and list"},
+		{"// (types.md, Codecs 1, 6 and 7)", cite("types", "Codecs", "1", "6", "7"), "a comma list with a gap"},
+		{"// (runtime.md, Timeouts 10-11)", cite("runtime", "Timeouts", "10", "11"), "a dash range"},
+		{"// (zrows.md, Timeouts 10-13)", cite("zrows", "Timeouts", "10", "11", "12", "13"), "a dash range past its ends"},
+		{"// (stdlib.md, Testing 7 to 12)", cite("stdlib", "Testing", "7", "8", "9", "10", "11", "12"), "a to range"},
+		{"// (runtime.md, Machines and actors 6, 7, 11 to 18)", cite("runtime", "Machines and actors", "6", "7", "11", "12", "13", "14", "15", "16", "17", "18"), "a list ending in a range"},
+		{"// (zrows.md, Totality 1 to 100)", cite("zrows", "Totality", "1", "100"), "a range past the bound names only its ends"},
+		{"// [zrows.md, Totality 1](zrows.md)", nil, "a Markdown link is no citation"},
+		{"// [see](zrows.md, Totality 1)", nil, "a Markdown link target is no citation"},
+	} {
+		got := extractSpecCitations(c.line)
+		if len(got) != len(c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+			continue
+		}
+		for i := range got {
+			if strings.Join(got[i], "\x00") != strings.Join(c.want[i], "\x00") {
+				t.Errorf("%s: %v, want %v", c.name, got, c.want)
+				break
+			}
+		}
+	}
+}
+
 // TestSpecCitationRules pins the citation rule on fixed text.
 func TestSpecCitationRules(t *testing.T) {
 	specs := map[string]string{
@@ -93,5 +148,65 @@ func TestSpecCitationRules(t *testing.T) {
 		if got := citationProblems(dangling, c.allow); len(got) != c.problems {
 			t.Errorf("%s: %v, want %d problems", c.name, got, c.problems)
 		}
+	}
+}
+
+// TestTopLevelDocLinksResolve pins the top-level document link rule on
+// fixed text, so the mutant runner's copy of the checkout (no .git)
+// judges it, and then runs the rule on the tree when there is a checkout
+// to run it on. Mutants: residue-doclinks-missing-allowed (a missing
+// target passes), residue-doclinks-fence-read (a fenced link counts),
+// residue-doclinks-inline-read (a link spelled in inline code counts),
+// residue-doclinks-external-checked (a web target is checked as a file)
+// and residue-doclinks-slice-read (slice notation counts as a link).
+func TestTopLevelDocLinksResolve(t *testing.T) {
+	present := map[string]bool{
+		"docs/spec/lsp.md": true, "docs/spec/runtime.md": true,
+		"docs/tooling.md": true, "examples/lintpack": true,
+	}
+	exists := func(p string) bool { return present[p] }
+	for _, c := range []struct {
+		text     string
+		problems int
+		name     string
+	}{
+		{"[ok](spec/lsp.md)", 0, "a link that resolves"},
+		{"[missing](spec/nope.md)", 1, "a link that does not resolve"},
+		{"[anchored](spec/lsp.md#lint)", 0, "an anchor cuts before the check"},
+		{"[local](#lint)", 0, "an anchor alone names no file"},
+		{"[web](https://example.invalid/x.md)", 0, "a web target is not a file"},
+		{"[mail](mailto:a@example.invalid)", 0, "a mailto target is not a file"},
+		{"`[code](spec/nope.md)`", 0, "a link spelled in inline code"},
+		{"```\n[x](spec/nope.md)\n```", 0, "a link in a fenced block"},
+		{"prose [x](spec/nope.md) more", 1, "a missing link in prose"},
+		{"[dir](../examples/lintpack)", 0, "a folder target resolves"},
+		{"[`label`](spec/runtime.md)", 0, "a link whose label is code"},
+		{"func NewSome[T any](v T) Option[T]", 0, "slice notation after a name"},
+		{"a[0](missing.md)", 0, "an index after a name"},
+	} {
+		if got := docLinkProblems("docs/design.md", c.text, exists); len(got) != c.problems {
+			t.Errorf("%s: %v, want %d problems", c.name, got, c.problems)
+		}
+	}
+	if _, err := exec.Command("git", "--no-optional-locks", "rev-parse", "--show-toplevel").Output(); err == nil {
+		TopLevelDocLinksResolve(t)
+	}
+}
+
+// TestResidue runs every rule over the tree, as go run ./scripts/residue
+// does without -fix, and fails on any finding: the rules are the tree's
+// invariants, and a green run here is the command's green run.
+func TestResidue(t *testing.T) {
+	out, err := exec.Command("git", "--no-optional-locks", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		t.Skip("no git checkout to run the rules on")
+	}
+	var findings strings.Builder
+	res, err := Run(strings.TrimSpace(string(out)), &findings, Options{Store: filepath.Join(t.TempDir(), "answers")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Failed > 0 || findings.Len() > 0 {
+		t.Errorf("residue rules found %d failures:\n%s", res.Failed, findings.String())
 	}
 }

@@ -1,0 +1,189 @@
+import compiler/check/bind
+import compiler/check/store
+import compiler/syntax
+import option
+
+func typesLcgNext(s int) int { (s*1103515245 + 12345) % 2147483648 }
+
+func buildIface(path string, srcs []string, deps []Iface) (store.Store, []syntax.Parsed, Kinds, []Ext, Iface) {
+	let mut files = []bind.File{}
+	let mut parsed = []syntax.Parsed{}
+	for i, src in srcs {
+		let p = syntax.Parse(src)
+		parsed = parsed.Append(p)
+		files = files.Append(bind.File{Name: "f\(i).ergo", Parsed: p})
+	}
+	let s = bind.Collect(path, files)
+	let ext = ExtOf(s, deps)
+	let kinds = SolveKinds(s, parsed, ext)
+	let ifc = Interface(s, parsed, kinds, ext, []Foreign{}, deps)
+	(s, parsed, kinds, ext, ifc)
+}
+
+func declIndexByName(ifc Iface, name string) int {
+	for i, d in ifc.Decls {
+		if d.Name == name {
+			return i
+		}
+	}
+	-1
+}
+
+// GoImportAliasAndRoleShapesHold: checks Go import aliases, file-scoped
+// import qualifiers, interface flags and re-export kinds, NormalShapes,
+// non-Self claim layouts, harness validation, and instantiation cycles
+// against the reference model.
+law GoImportAliasAndRoleShapesHold(n int) {
+	let mut seed = (n%1000000 + 1000000) % 1000000
+	seed = typesLcgNext(seed)
+	let useNormKey = (seed/65536)%2 == 0
+	seed = typesLcgNext(seed)
+	let growPtrFirst = (seed/65536)%2 == 0
+
+	// 1. Package chain: base/mod <- dep/mod, plus other/mod, imported by main.
+	let baseSrc = "type Box[T] { v T }\n"
+	let (_, _, _, _, baseIface) = buildIface("base/mod", []string{baseSrc}, []Iface{})
+
+	let depSrc = "import base/mod\n\ntype LocalBox[T] { v T }\ntype Plain { x int }\ntype Al = Plain\ntype StrID = string\ntype RowGen[R] { f func() fails R }\n// ergo:alias mod.Box\ntype ReBox {}\nextern go fmt.Println func ExtFn(x int)\nfunc GenFn[T](x T) T { x }\nfunc PlainFn(x int) int { x }\n"
+	let (depS, depFiles, depKinds, _, depIface) = buildIface("dep/mod", []string{depSrc}, []Iface{baseIface})
+	assert !depFiles[0].Failed
+	let _ = depS
+	let _ = depKinds
+
+	// Check IfaceDecl Extern and Generic flags, and Reexport kinds.
+	let extIdx = declIndexByName(depIface, "ExtFn")
+	let genIdx = declIndexByName(depIface, "GenFn")
+	let plainIdx = declIndexByName(depIface, "PlainFn")
+	assert extIdx >= 0 && depIface.Decls[extIdx].Extern && !depIface.Decls[extIdx].Generic
+	assert genIdx >= 0 && !depIface.Decls[genIdx].Extern && depIface.Decls[genIdx].Generic
+	assert plainIdx >= 0 && !depIface.Decls[plainIdx].Extern && !depIface.Decls[plainIdx].Generic
+	assert depIface.Reexports.Len() == 1 && depIface.Reexports[0].Name == "ReBox" && depIface.Reexports[0].Kinds == []int{kindType}
+
+	let otherSrc = "type Other { y int }\n"
+	let (_, otherFiles, _, _, otherIface) = buildIface("other/mod", []string{otherSrc}, []Iface{})
+	assert !otherFiles[0].Failed
+
+	let mainSrc0 = "import go myos dep/mod\nimport m other/mod\nimport d dep/mod\n\nfunc f(x m.Other, y d.Plain) int { 1 }\n"
+	let mainSrc1 = "import m dep/mod\n\nfunc g(x m.Plain) int { 1 }\n"
+	let mainFiles = []bind.File{
+		bind.File{Name: "a.ergo", Parsed: syntax.Parse(mainSrc0)},
+		bind.File{Name: "b.ergo", Parsed: syntax.Parse(mainSrc1)},
+	}
+	assert !mainFiles[0].Parsed.Failed && !mainFiles[1].Parsed.Failed
+	let mainS = bind.Collect("main", mainFiles)
+	let paths = store.ImportPaths(mainS)
+	let mut mainDeps = []Iface{}
+	for p in paths {
+		if p == "dep/mod" {
+			mainDeps = mainDeps.Append(depIface)
+		} else if p == "other/mod" {
+			mainDeps = mainDeps.Append(otherIface)
+		}
+	}
+	let depPos = store.ImportIndex(mainS, "dep/mod")
+	let otherPos = store.ImportIndex(mainS, "other/mod")
+	assert depPos >= 0 && otherPos >= 0
+
+	// Go import alias must NOT resolve as an Ergo import path even though dep/mod is an Ergo dep.
+	assert ImportPath(mainFiles[0].Parsed, "myos") == ""
+	assert ImportPath(mainFiles[0].Parsed, "m") == "other/mod"
+	assert ImportPath(mainFiles[1].Parsed, "m") == "dep/mod"
+
+	// File-scoped importDep must resolve each file's own 'm'.
+	assert importDep(mainS, mainFiles[0].Parsed, mainDeps, "m") == option.Some[int]{Value: otherPos + 1}
+	assert importDep(mainS, mainFiles[1].Parsed, mainDeps, "m") == option.Some[int]{Value: depPos + 1}
+
+	// ImportRef uses 1-based Import and matches exact path.
+	let wantOtherDecl = declIndexByName(otherIface, "Other")
+	assert ImportRef(mainS, mainDeps, "other/mod", "Other") == option.Some[store.XRef]{Value: store.XRef{Import: uint32(otherPos + 1), Decl: uint32(wantOtherDecl)}}
+	assert ImportRef(mainS, mainDeps, "dep/mod", "Other") == option.None
+
+	// ExtOf exposes both imported generic types (d.LocalBox) and generic re-exports (d.ReBox).
+	let mainExt = ExtOf(mainS, mainDeps)
+	let mut sawLocalBox = false
+	let mut sawReBox = false
+	for e in mainExt {
+		if e.Head == "d.LocalBox" && e.Kinds == []int{kindType} {
+			sawLocalBox = true
+		}
+		if e.Head == "d.ReBox" && e.Kinds == []int{kindType} {
+			sawReBox = true
+		}
+	}
+	assert sawLocalBox && sawReBox
+
+	// Check Resolve on imported basic alias (d.StrID), bare row-only generic (d.RowGen),
+	// listed union expansion (U2 = U1 | UC), and wired slice (wired[[]T]).
+	let resSrc = "import d dep/mod\n\ntype U1 = UA{a int} | UB{b int}\ntype U2 = U1 | UC{c int}\ntype DA d.StrID\ntype DB d.RowGen\ntype DC func() fails U2\ntype DD[T] func() fails wired[[]T]\n"
+	let resP = syntax.Parse(resSrc)
+	assert !resP.Failed
+	let resParsed = []syntax.Parsed{resP}
+	let mut resS = bind.Collect("res", []bind.File{bind.File{Name: "r.ergo", Parsed: resP}})
+	let resExt = ExtOf(resS, []Iface{depIface})
+	let resKinds = SolveKinds(resS, resParsed, resExt)
+	let resForeign = []Foreign{Foreign{Qual: "-", Name: "WireWrongKind", Arity: 0, Path: "", Print: "WireWrongKind", Key: "WireWrongKind", Variants: []int{}}}
+	let resEnv = NewEnv(resS, resParsed, resP, []string{}, resKinds, resExt, resForeign, []Iface{depIface})
+	let resEnvT = NewEnv(resS, resParsed, resP, []string{"T"}, resKinds, resExt, resForeign, []Iface{depIface})
+	let resNames = Names{Params: []string{"T"}, Foreign: resForeign, Pkg: "", Deps: []Iface{depIface}}
+	let resDefs = Defined(resP)
+	assert resDefs.Len() == 4
+	let rt0 = Resolve(&resS, resEnv, resDefs[0].Base)
+	assert Text(resS, resNames, rt0) == "string"
+	let rt1 = Resolve(&resS, resEnv, resDefs[1].Base)
+	assert store.KindOfType(resS, rt1) == store.KInstance
+	let rt2 = Resolve(&resS, resEnv, resDefs[2].Base)
+	assert Text(resS, resNames, rt2) == "func() fails UA | UB | UC"
+	let rt3 = Resolve(&resS, resEnvT, resDefs[3].Base)
+	let txt3 = Text(resS, resNames, rt3)
+	assert txt3 == "func() fails WireWrongKind | wired[T]" || txt3 == "func() fails wired[T] | WireWrongKind"
+
+	// 2. Role/Hashing shapes, non-Self claim layouts, and harness validation.
+	let normFn = if useNormKey { "func NormalKey(r Key2, k int) int { k }" } else { "func NormalForm(r Key2) bool { true }" }
+	let shapesSrc = "type Hashing[K] { Hash(k K) int }\ntype Key1 { v int } implements Hashing[int]\nfunc Hash(r Key1, k int) int { k }\ntype Key2 { v int } implements Hashing[int]\nfunc Hash(r Key2, k int) int { k }\n\(normFn)\ntype Mapper[A, B] { Map(x A) B }\ntype Pair[X, Y] { x X, y Y } implements Mapper[X, Y]\ntype RunRec { Name string, Seed uint64, Site string, Source string }\ntype BadRec { Name string }\ntype Err { Message string }\ntype GoodCap { test goodRun, Run() int }\nfunc goodRun(r RunRec, body func() fails Err needs GoodCap) fails Err {}\ntype BadCap { test badRun, Run() int }\nfunc badRun(r BadRec, body func() fails Err needs BadCap) fails Err {}\n"
+	let shapeP = syntax.Parse(shapesSrc)
+	assert !shapeP.Failed
+	let shapeParsed = []syntax.Parsed{shapeP}
+	let mut shapeS = bind.Collect("shapes", []bind.File{bind.File{Name: "s.ergo", Parsed: shapeP}})
+	let shapeKinds = SolveKinds(shapeS, shapeParsed, []Ext{})
+	let nshapes = NormalShapes(&shapeS, shapeParsed, shapeKinds, []Ext{}, []Foreign{}, []Iface{})
+	let shapeNames = Names{Params: []string{}, Foreign: []Foreign{}, Pkg: "", Deps: []Iface{}}
+	assert nshapes.Len() == 1
+	assert Text(shapeS, shapeNames, nshapes[0].Recv) == "Key1"
+	assert Text(shapeS, shapeNames, nshapes[0].Key) == "int"
+
+	let shapeIface = Interface(shapeS, shapeParsed, shapeKinds, []Ext{}, []Foreign{}, []Iface{})
+	let pairIdx = declIndexByName(shapeIface, "Pair")
+	let mapperIdx = declIndexByName(shapeIface, "Mapper")
+	assert pairIdx >= 0 && mapperIdx >= 0
+	assert shapeIface.Claims[pairIdx].Len() == 1
+	assert shapeIface.Claims[pairIdx][0].Op == store.XRef{Import: uint32(0), Decl: uint32(mapperIdx)}
+	assert shapeIface.Claims[pairIdx][0].Positions == []int{0, 1}
+
+	assert Harness(shapeParsed, "GoodCap") == "goodRun"
+	assert Harness(shapeParsed, "BadCap") == ""
+
+	// 3. Instantiation cycles (CyclesWith): weight-0 recursion, multi-edge SCC,
+	// edge upgrade, multi-target edgeAt, refused/conflicted params, receiver link.
+	let wrapArg = if growPtrFirst { "(T, T)" } else { "[]T" }
+	let cycSrc = "type Leaf {}\ntype List[T] = Nil{} | Cons{head T, tail List[T]}\ntype Grow[T] { a Grow[\(wrapArg)], b Grow[[]T] }\ntype C[V] { v V }\ntype B[U] { w C[U], z A[U] }\ntype A[T] { x B[T], y B[(T, Leaf)] }\ntype D[T] { a E[(T, Leaf)] }\ntype E[U] { b D[[]U] }\ntype Bad[T] { x Grow[T, int] }\ntype Conf[T] { f func(T) needs T, self Conf[[]T] }\ntype BorrowCyc[Q] { next BorrowCyc[*Q] }\ntype Wrap[U] { u U }\nfunc Step[T](w Wrap[T]) Wrap[[]T] { w }\n"
+	let cycP = syntax.Parse(cycSrc)
+	assert !cycP.Failed
+	let cycParsed = []syntax.Parsed{cycP}
+	let cycS = bind.Collect("cyc", cycParsedFiles(cycP))
+	let cycKinds = SolveKinds(cycS, cycParsed, []Ext{})
+	let cycFuncs = SolveFuncKinds(cycS, cycParsed, []Ext{}, cycKinds)
+	let cycles = CyclesWith(cycS, cycParsed, cycKinds, cycFuncs, []Ext{}, []Foreign{}, []Iface{}, []BodyInst{})
+
+	// Expect exactly 4 cycles: Grow, A<->B, D<->E (two weight-1 edges), and Step (via Wrap link).
+	let mut gotCycles = []string{}
+	for c in cycles {
+		gotCycles = gotCycles.Append("\(c.Inst):\(c.Arg)")
+	}
+	let wantCycles = []string{"Grow:\(wrapArg)", "B:(T, Leaf)", "E:(T, Leaf)", "Wrap:[]T"}
+	assert gotCycles == wantCycles
+	true
+}
+
+func cycParsedFiles(p syntax.Parsed) []bind.File {
+	[]bind.File{bind.File{Name: "c.ergo", Parsed: p}}
+}

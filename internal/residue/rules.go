@@ -7,7 +7,7 @@ func td(name string) string { return Dir + "/testdata/" + name }
 // the files each reads (Rule.Inputs). TestMemoKeepsWhatARuleReads holds
 // each list to what its rule reads.
 var Rules = []Rule{
-	{Name: "AnswerStoresHaveARow", Check: AnswerStoresHaveARow, Inputs: []string{"docs/testing.md", "*.go"}},
+	{Name: "AnswerStoresHaveARow", Check: AnswerStoresHaveARow, Inputs: []string{td("answer-stores.txt"), "*.go"}},
 	{Name: "AtlasNeverPrintsAKey", Check: AtlasNeverPrintsAKey, Inputs: []string{"modules/atlas/*.ergo", "examples/atlas/*.ergo"}},
 	{Name: "AtlasPrintersMaskLogins", Check: AtlasPrintersMaskLogins, Inputs: []string{"modules/atlas/*.ergo", "examples/atlas/*.ergo"}},
 	{Name: "CheckerNamesNoStdPackage", Check: CheckerNamesNoStdPackage, Inputs: []string{"internal/stage0/check/*.go", "!*_test.go", td("std-names-allow.txt")}},
@@ -27,7 +27,7 @@ var Rules = []Rule{
 	{Name: "GlossaryHasNoWireConstruct", Check: GlossaryHasNoWireConstruct, Inputs: []string{"GLOSSARY.md"}},
 	{Name: "GoModulesAgreeOnTheToolchain", Check: GoModulesAgreeOnTheToolchain, Inputs: []string{"go.mod", "*/go.mod"}},
 	{Name: "GobindStdBuildIsFullTier", Check: GobindStdBuildIsFullTier, Inputs: []string{"internal/gobind/"}},
-	{Name: "LedgerEditsApplyOnce", Check: LedgerEditsApplyOnce, Inputs: []string{"*testdata/mutants.json", "*_test.go", "*.ergo", "*ergo.mod", "*Makefile", td("ledger-drift.txt")}, Named: ledgerNamed},
+	{Name: "LedgerEditsApplyOnce", Check: LedgerEditsApplyOnce, Inputs: []string{"*testdata/mutants.json", "*_test.go", "*.ergo", "*ergo.mod", "*Makefile", td("ledger-drift.txt"), "scripts/mutants/commands.json"}, Named: ledgerNamed},
 	{Name: "LintRulesReadNoSpelling", Check: LintRulesReadNoSpelling, Inputs: []string{"internal/stage0/lint/"}},
 	{Name: "LoweringKeysOnNoStdName", Check: LoweringKeysOnNoStdName, Inputs: []string{"internal/stage0/lower/*.go", "!*_test.go", td("std-names.txt"), td("prelude-unions.txt")}},
 	{Name: "LoweringNamesNoPreludeUnion", Check: LoweringNamesNoPreludeUnion, Inputs: []string{"internal/stage0/lower/*.go", "internal/stage0/check/*.go", "internal/stage0/eval/*.go", "toolchain/ir/*.go", "!*_test.go", td("prelude-unions.txt")}},
@@ -53,6 +53,7 @@ var Rules = []Rule{
 	{Name: "TestsCompareNoWallClock", Check: TestsCompareNoWallClock, Inputs: []string{"*_test.go", td("wallclock-allow.txt")}},
 	{Name: "TestsRemoveTheirTemporaryFiles", Check: TestsRemoveTheirTemporaryFiles, Inputs: []string{"*.go", td("tempdir-allow.txt")}},
 	{Name: "TestsWaitNoFixedTime", Check: TestsWaitNoFixedTime, Inputs: []string{"*.go", td("fixedwait-allow.txt")}},
+	{Name: "TopLevelDocLinksResolve", Check: TopLevelDocLinksResolve, Inputs: []string{"docs/tooling.md", "docs/design.md", "docs/specs/custom-lint.md", "docs/specs/formatting.md"}},
 	{Name: "UnsafeBodiesListed", Check: UnsafeBodiesListed, Inputs: []string{"*.go", td("unsafe.txt")}},
 	{Name: "ValueRuleReadsNoOperation", Check: ValueRuleReadsNoOperation, Inputs: []string{"internal/stage0/lower/", "runtime/v1/"}},
 	{Name: "WorkCoreReadsNoLanguage", Check: WorkCoreReadsNoLanguage, Inputs: []string{"modules/work/work/", "std/"}},

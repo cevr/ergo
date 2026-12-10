@@ -90,6 +90,22 @@ func ApiDiff(old string, new string, asJSON bool) []string {
 	[]string{"0", if asJSON { json.Encode(json.Codec[[]code.ApiChange]{MaxBytes: 1 << 40, MaxDepth: 16}, changes) } else { code.ApiDiffText(changes) }, ""}
 }
 
+// Diff is `ergo code diff`: the semantic diff of the tables of old to
+// those of new (code.Diff), as text (code.DiffText) or as JSON with
+// asJSON; its exit status, standard output and standard error.
+func Diff(old string, new string, asJSON bool) []string {
+	let a = tablesOf(old) catch {
+	case BadTables as b:
+		return b.Out
+	}
+	let b = tablesOf(new) catch {
+	case BadTables as x:
+		return x.Out
+	}
+	let d = code.Diff(a, b)
+	[]string{"0", if asJSON { json.Encode(json.Codec[code.SemanticDiff]{MaxBytes: 1 << 40, MaxDepth: 16}, d) } else { code.DiffText(d) }, ""}
+}
+
 // Machines is `ergo inspect machine` over the tables whose JSON text is
 // tables: the view of each machine of the root package, in source order,
 // as text (MachineText; "no machine" for none), or as JSON with asJSON.

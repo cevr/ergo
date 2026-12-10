@@ -825,6 +825,47 @@ func TestTestLegThatCannotStartFails(t *testing.T) {
 	}
 }
 
+// A batch `ergo test DIR/...` that passes but leaves a file in its
+// private TMPDIR is no verdict for its packages: testModule falls back to
+// the per-package runs, where testTarget names the package that left its
+// folder (rows.md, Test's ambient). The fake here is a wrapper over
+// testdata/fake-ergo: the batch test leaves stray-batch, a single-package
+// test leaves stray-b only for package b, and every other call delegates.
+// Mutant examples-batch-tmpdir-unchecked (testdata/mutants.json): the
+// batch TMPDIR unchecked, so both packages pass in one run.
+func TestBatchModuleFallsBackOnNonEmptyTmpdir(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	dir := "examples/walker"
+	f.write(dir+"/ergo.mod", "module walker\n")
+	f.write(dir+"/README.md", "# walker\n")
+	f.write(dir+"/tags", "default\n")
+	f.write(dir+"/cmd/walker/main.ergo", "#!/bin/sh\necho hi\n")
+	f.write(dir+"/a/a.ergo", "func a() {}\n")
+	f.write(dir+"/b/b.ergo", "func b() {}\n")
+	f.write(dir+"/cases/basic/expected.out", "hi\n")
+	fake, err := filepath.EvalSymlinks(f.ergo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := filepath.Dir(f.ergo)
+	wrapper := fmt.Sprintf("#!/bin/sh\nexport FAKE_ERGO_TOOLS=%q\nif [ \"$1\" = test ] && [ -n \"${TMPDIR:-}\" ]; then\n  case \"$2\" in\n  */...) : > \"$TMPDIR/stray-batch\" ;;\n  */b) : > \"$TMPDIR/stray-b\" ;;\n  esac\nfi\nexec %q \"$@\"\n", tools, fake)
+	installExecutable(t, filepath.Join(tools, "ergo-tmpdir"), wrapper)
+	pointTo(t, f.ergo, filepath.Join(tools, "ergo-tmpdir"))
+	code, out := f.run()
+	oks, _ := verdicts(out)
+	if code != 1 || !strings.Contains(out, "ok walker: test a (") || !strings.Contains(out, "FAIL walker: test b: ergo test left stray-b in its TMPDIR") || strings.Contains(out, "ok walker: test b") || strings.Contains(out, "(in one run") || !oks["walker/basic"] {
+		t.Fatalf("want exit 1, ok walker: test a, FAIL walker: test b naming stray-b in its TMPDIR, no in-one-run leg, and ok walker/basic; exit %d\n%s", code, out)
+	}
+	root := filepath.Join(f.root, dir)
+	calls := readCalls(t, f)
+	for _, want := range []string{"test " + filepath.Join(root, "..."), "test " + filepath.Join(root, "a"), "test " + filepath.Join(root, "b")} {
+		if !slices.Contains(calls, want) {
+			t.Errorf("no call %q in\n%q", want, calls)
+		}
+	}
+}
+
 // Programs run at once, and their lines print in selection order whatever
 // order they end in. The case of a waits until the case of b has started
 // (b writes a file), so b always ends first, and a runner that runs one

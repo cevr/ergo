@@ -1,0 +1,111 @@
+// Canonical 44-byte RIFF WAVE: PCM16 little-endian stereo, one fmt
+// chunk and one data chunk, nothing else. Encode and Decode are exact
+// inverses on every Clip Decode accepts.
+
+// Clip is a rendered block of stereo frames at a sample rate.
+type Clip { SampleRate int, Frames []Stereo }
+
+// WavError is a byte string that is no canonical WAVE file: Reason says
+// which check it failed.
+type WavError { Reason string }
+
+// Encode is the 44-byte-header RIFF WAVE text of c.
+func Encode(c Clip) []byte fails WavError {
+	if c.SampleRate < 1 {
+		return WavError{Reason: "sample rate below 1"}
+	}
+	let dataLen = 4 * c.Frames.Len()
+	let mut b = []byte{}
+	b = b.AppendString("RIFF")
+	b = putU32(b, uint32(36+dataLen))
+	b = b.AppendString("WAVE")
+	b = b.AppendString("fmt ")
+	b = putU32(b, uint32(16))
+	b = putU16(b, uint32(1))
+	b = putU16(b, uint32(2))
+	b = putU32(b, uint32(c.SampleRate))
+	b = putU32(b, uint32(c.SampleRate*4))
+	b = putU16(b, uint32(4))
+	b = putU16(b, uint32(16))
+	b = b.AppendString("data")
+	b = putU32(b, uint32(dataLen))
+	for f in c.Frames {
+		b = putU16(b, uint32(clamp16(f.L)&0xffff))
+		b = putU16(b, uint32(clamp16(f.R)&0xffff))
+	}
+	b
+}
+
+// Decode is the Clip a canonical RIFF WAVE text writes.
+func Decode(b []byte) Clip fails WavError {
+	if b.Len() < 44 {
+		return WavError{Reason: "truncated header"}
+	}
+	if !textAt(b, 0, "RIFF") || !textAt(b, 8, "WAVE") || !textAt(b, 12, "fmt ") || !textAt(b, 36, "data") {
+		return WavError{Reason: "not RIFF/WAVE fmt/data"}
+	}
+	let riffSize = u32At(b, 4)
+	let dataSize = u32At(b, 40)
+	if riffSize != uint64(b.Len()-8) || uint64(44)+dataSize != uint64(b.Len()) {
+		return WavError{Reason: "chunk sizes do not match the file length"}
+	}
+	if dataSize%4 != 0 {
+		return WavError{Reason: "data chunk is not whole stereo frames"}
+	}
+	if u32At(b, 16) != 16 || u16At(b, 20) != 1 || u16At(b, 22) != 2 || u16At(b, 32) != 4 || u16At(b, 34) != 16 {
+		return WavError{Reason: "fmt chunk is not PCM16 stereo"}
+	}
+	let sr = u32At(b, 24)
+	if sr < 1 || u32At(b, 28) != sr*4 {
+		return WavError{Reason: "byte rate does not match the sample rate"}
+	}
+	let mut frames = []Stereo{}
+	for i in 0..int(dataSize/4) {
+		frames = frames.Append(Stereo{L: sampleAt(b, 44+4*i), R: sampleAt(b, 44+4*i+2)})
+	}
+	Clip{SampleRate: int(sr), Frames: frames}
+}
+
+// WavRoundTripExact: the text Encode writes decodes to the clip it was
+// written from.
+law WavRoundTripExact(c Clip) {
+	let mut frames = []Stereo{}
+	for f in c.Frames {
+		frames = frames.Append(foldStereo(f))
+	}
+	let folded = Clip{SampleRate: 8000 + modPos(c.SampleRate, 40000), Frames: frames}
+	let bytes = Encode(folded) catch {
+	case WavError:
+		return false
+	}
+	let back = Decode(bytes) catch {
+	case WavError:
+		return false
+	}
+	back == folded
+}
+
+func putU16(b []byte, v uint32) []byte { b.Append(byte(v & 255)).Append(byte(v >> 8 & 255)) }
+
+func putU32(b []byte, v uint32) []byte { b.Append(byte(v & 255)).Append(byte(v >> 8 & 255)).Append(byte(v >> 16 & 255)).Append(byte(v >> 24 & 255)) }
+
+func u16At(b []byte, at int) uint64 { uint64(b[at]) | uint64(b[at+1])<<8 }
+
+func u32At(b []byte, at int) uint64 { uint64(b[at]) | uint64(b[at+1])<<8 | uint64(b[at+2])<<16 | uint64(b[at+3])<<24 }
+
+func sampleAt(b []byte, at int) int {
+	let u = int(u16At(b, at))
+	if u >= 32768 { u - 65536 } else { u }
+}
+
+func textAt(b []byte, at int, s string) bool {
+	if b.Len() < at+s.Len() {
+		return false
+	}
+	for i in 0..s.Len() {
+		if int(b[at+i]) != int(s[i]) {
+			return false
+		}
+	}
+	true
+}

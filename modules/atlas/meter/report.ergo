@@ -440,7 +440,7 @@ law ReportIsTheSumOfItsParts(seed int) {
 }
 
 func anthropicUsage(cached memory.MeterReading, uncached memory.MeterReading) ProviderUsage {
-	ProviderUsage{Provider: "anthropic", Cached: cached, Uncached: uncached, Output: memory.MeterReported{N: 1}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}}
+	ProviderUsage{Provider: "anthropic", Cached: cached, CacheWrite: memory.MeterReported{N: 0}, Uncached: uncached, Output: memory.MeterReported{N: 1}, Reasoning: memory.MeterReported{N: 0}, DurationMs: memory.MeterReported{N: 0}, PrevGapMs: memory.MeterReported{N: 0}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}, CacheWritePermille: memory.MeterReported{N: 1250}, SlotID: ""}
 }
 
 // AnUnreportedCountIsNeverZero: a turn whose uncached input its provider did not report leaves the uncached sum as it was, is counted unreported, and leaves the hourly rate and its resident context unmeasured; a turn that reported zero is counted as a reported zero.

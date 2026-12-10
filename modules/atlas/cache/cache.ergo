@@ -1,0 +1,683 @@
+import embed
+import github.com/cevr/ergo/modules/atlas/handoff
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/memory
+import option
+import slices
+import strconv
+import strings
+
+// RulesText is the package's rule page, embedded so a package folder admits
+// its one non-.ergo file (RULES.md).
+let RulesText = embed.File[string]("RULES.md")
+
+// LogSeq is the strictly increasing sequence number of a memory.StoredEvent.
+type LogSeq = int
+
+// Scope names the rung of the Atlas hierarchy a row belongs to: a session, a
+// thread, a project, or the host. The text keeps scopes in that order.
+type Scope = ScopeSession{} | ScopeThread{} | ScopeProject{} | ScopeHost{}
+
+// RowKind is what a row tells a resumed session: a cited fact it may use, a
+// live source it must re-read, or an open question with its age.
+type RowKind = RowFact{} | RowLive{} | RowQuestion{}
+
+// Row is one cited entry of the context cache: the scope and its identity,
+// the key and value, the LogSeq that established it, and its kind. A row is
+// derived from the views of the memory log and is never stored.
+type Row {
+	Scope    Scope,
+	ScopeID  string,
+	Key      string,
+	Value    string,
+	CitedSeq LogSeq,
+	Kind     RowKind,
+}
+
+// Budget is the most text, in bytes, a derived cache may take.
+type Budget {
+	Bytes int,
+}
+
+// ReAskAfter is the LogSeq distance from a question's ask at which the cache
+// tells the resumed session to re-ask it.
+func ReAskAfter() int { 16 }
+
+// scopeRank orders scopes session, thread, project, host.
+func scopeRank(s Scope) int {
+	match s {
+	case ScopeSession:
+		0
+	case ScopeThread:
+		1
+	case ScopeProject:
+		2
+	case ScopeHost:
+		3
+	}
+}
+
+// kindRank orders kinds fact, live, question for a total order.
+func kindRank(k RowKind) int {
+	match k {
+	case RowFact:
+		0
+	case RowLive:
+		1
+	case RowQuestion:
+		2
+	}
+}
+
+// scopeLabel is the wire name of a scope in a rendered line.
+func scopeLabel(s Scope) string {
+	match s {
+	case ScopeSession:
+		"session"
+	case ScopeThread:
+		"thread"
+	case ScopeProject:
+		"project"
+	case ScopeHost:
+		"host"
+	}
+}
+
+// itemKind is the cache kind of a durable thread item: an open question, a
+// live source to re-read, or a cited fact.
+func itemKind(k handoff.ThreadItemKind) RowKind {
+	match k {
+	case handoff.ItemQuestion:
+		RowQuestion
+	case handoff.ItemWake | handoff.ItemMonitor | handoff.ItemSubagentParentage:
+		RowLive
+	case handoff.ItemMail | handoff.ItemCommitment:
+		RowFact
+	}
+}
+
+// ThreadRows derives a thread's cache rows from its ThreadView: its active
+// cited facts, and its durable items by kind. No state is added or kept.
+func ThreadRows(tv handoff.ThreadView) []Row {
+	let thread = string(tv.Thread)
+	let mut rows = []Row{}
+	for f in tv.CitedFacts {
+		rows = rows.Append(Row{Scope: ScopeThread, ScopeID: thread, Key: f.Key, Value: f.Value, CitedSeq: f.CitedSeq, Kind: RowFact})
+	}
+	for it in tv.ThreadItems {
+		rows = rows.Append(Row{Scope: ScopeThread, ScopeID: thread, Key: it.Key, Value: it.Value, CitedSeq: it.CitedSeq, Kind: itemKind(it.Kind)})
+	}
+	rows
+}
+
+// ProjectRows derives a project's cache rows from its ProjectView: one row
+// per thread and a row for the project's turn total, each citing the event
+// that last changed it.
+func ProjectRows(pv handoff.ProjectView) []Row {
+	let project = string(pv.Project)
+	let mut rows = []Row{}
+	for tv in pv.Threads {
+		if tv.Cursor > 0 {
+			rows = rows.Append(Row{Scope: ScopeProject, ScopeID: project, Key: "thread-" + string(tv.Thread), Value: "(tv.TurnCount) turns", CitedSeq: tv.Cursor, Kind: RowFact})
+		}
+	}
+	if pv.Cursor > 0 {
+		rows = rows.Append(Row{Scope: ScopeProject, ScopeID: project, Key: "turns", Value: "(pv.TotalTurns) turns", CitedSeq: pv.Cursor, Kind: RowFact})
+	}
+	rows
+}
+
+// RowsAt derives thread and project rows from the log through cursor alone:
+// no earlier text is read, and events after the cursor never contribute.
+func RowsAt(events []memory.StoredEvent, thread handle.ThreadID, cursor LogSeq) []Row {
+	let mut upto = []memory.StoredEvent{}
+	for e in events {
+		if e.Seq <= cursor {
+			upto = upto.Append(e)
+		}
+	}
+	let tv = handoff.ProjectThread(upto, thread)
+	let mut rows = ThreadRows(tv)
+	match tv.Project {
+	case option.Some[handoff.ProjectID] as p:
+		rows = rows.Concat(ProjectRows(handoff.ProjectOfThreads(upto, p.Value)))
+	case option.None:
+	}
+	rows
+}
+
+// oneLine is s with its line breaks flattened, so one row is one line.
+func oneLine(s string) string {
+	strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", " "), "\n", " "), "\r", " ")
+}
+
+// renderRow is one line of the cache: it starts with the event seq it cites,
+// and a live row says to re-read its source instead of showing its value.
+func renderRow(r Row, cursor LogSeq) string {
+	let cited = "@" + strconv.Itoa(r.CitedSeq)
+	let head = cited + " " + scopeLabel(r.Scope) + ":" + r.ScopeID
+	match r.Kind {
+	case RowFact:
+		head + " fact " + r.Key + " = " + oneLine(r.Value)
+	case RowLive:
+		head + " live " + r.Key + ": re-read from the log"
+	case RowQuestion:
+		let age = cursor - r.CitedSeq
+		let ask = if age >= ReAskAfter() { ": re-ask" } else { "" }
+		head + " question " + r.Key + " = " + oneLine(r.Value) + " asked at seq " + strconv.Itoa(r.CitedSeq) + ", age " + strconv.Itoa(age) + ask
+	}
+}
+
+// sameIdentity reports whether two rows name the same cache entry.
+func sameIdentity(a Row, b Row) bool {
+	scopeRank(a.Scope) == scopeRank(b.Scope) && a.ScopeID == b.ScopeID && a.Key == b.Key && kindRank(a.Kind) == kindRank(b.Kind)
+}
+
+// compareRows orders rows by identity, then newest citation first, then value:
+// a total order, so the kept row of an identity never depends on input order.
+func compareRows(a Row, b Row) int {
+	let sa = scopeRank(a.Scope)
+	let sb = scopeRank(b.Scope)
+	if sa != sb {
+		return if sa < sb { -1 } else { 1 }
+	}
+	let c = strings.Compare(a.ScopeID, b.ScopeID)
+	if c != 0 {
+		return c
+	}
+	let k = strings.Compare(a.Key, b.Key)
+	if k != 0 {
+		return k
+	}
+	let ka = kindRank(a.Kind)
+	let kb = kindRank(b.Kind)
+	if ka != kb {
+		return if ka < kb { -1 } else { 1 }
+	}
+	if a.CitedSeq != b.CitedSeq {
+		return if a.CitedSeq > b.CitedSeq { -1 } else { 1 }
+	}
+	strings.Compare(a.Value, b.Value)
+}
+
+// compareDisplay orders rows for the text: scope order, newest citation
+// first within a scope, then key, then the rest for a total order.
+func compareDisplay(a Row, b Row) int {
+	let sa = scopeRank(a.Scope)
+	let sb = scopeRank(b.Scope)
+	if sa != sb {
+		return if sa < sb { -1 } else { 1 }
+	}
+	if a.CitedSeq != b.CitedSeq {
+		return if a.CitedSeq > b.CitedSeq { -1 } else { 1 }
+	}
+	let k = strings.Compare(a.Key, b.Key)
+	if k != 0 {
+		return k
+	}
+	let id = strings.Compare(a.ScopeID, b.ScopeID)
+	if id != 0 {
+		return id
+	}
+	let ka = kindRank(a.Kind)
+	let kb = kindRank(b.Kind)
+	if ka != kb {
+		return if ka < kb { -1 } else { 1 }
+	}
+	strings.Compare(a.Value, b.Value)
+}
+
+// liveRows keeps the rows that cite an event at or before cursor, one row per
+// identity (the newest citation wins), in the text's order. It is derived
+// from its arguments alone; nothing is kept between calls.
+func liveRows(rows []Row, cursor LogSeq) []Row {
+	let mut cites = []Row{}
+	for r in rows {
+		if r.CitedSeq > 0 && r.CitedSeq <= cursor {
+			cites = cites.Append(r)
+		}
+	}
+	let sorted = slices.SortFunc(cites, compareRows)
+	let mut kept = []Row{}
+	for r in sorted {
+		let duplicate = kept.Len() > 0 && sameIdentity(kept[kept.Len()-1], r)
+		if !duplicate {
+			kept = kept.Append(r)
+		}
+	}
+	let display = slices.SortFunc(kept, compareDisplay)
+	display
+}
+
+// moreLine is the one line that says how many rows did not fit.
+func moreLine(dropped int, cursor LogSeq) string {
+	strconv.Itoa(dropped) + " more: cursor " + strconv.Itoa(cursor)
+}
+
+// joinLines is lines, each ended by a newline; no lines is the empty text.
+func joinLines(lines []string) string {
+	if lines.Len() == 0 {
+		return ""
+	}
+	strings.Join(lines, "\n") + "\n"
+}
+
+// Derive is the context cache: a pure function of the rows, the cursor and
+// the byte budget, rebuilt at every hand-off boundary and never copied
+// forward. It keeps whole lines, newest citation first within a scope, in
+// the scope order session, thread, project, host, and ends a shortened text
+// with one "N more: cursor C" line. A budget too small for that line gives
+// the empty text.
+func Derive(rows []Row, cursor LogSeq, budget Budget) string {
+	let ordered = liveRows(rows, cursor)
+	let mut lines = []string{}
+	for r in ordered {
+		lines = lines.Append(renderRow(r, cursor))
+	}
+	let mut total = 0
+	for l in lines {
+		total = total + l.Len() + 1
+	}
+	if total <= budget.Bytes {
+		return joinLines(lines)
+	}
+	let mut kept = lines.Len()
+	let mut used = total
+	let mut found = -1
+	for kept > 0 {
+		kept = kept - 1
+		used = used - (lines[kept].Len() + 1)
+		let marker = moreLine(lines.Len()-kept, cursor)
+		if used+marker.Len()+1 <= budget.Bytes {
+			found = kept
+			break
+		}
+	}
+	if found < 0 {
+		let marker = moreLine(lines.Len(), cursor)
+		if marker.Len()+1 <= budget.Bytes {
+			found = 0
+		}
+	}
+	if found < 0 {
+		return ""
+	}
+	let mut out = []string{}
+	let mut i = 0
+	for i < found {
+		out = out.Append(lines[i])
+		i = i + 1
+	}
+	out = out.Append(moreLine(lines.Len()-found, cursor))
+	joinLines(out)
+}
+
+// lawSeed folds a drawn seed into a non-negative one.
+func lawSeed(seed int) int {
+	let r = seed % 100003
+	if r < 0 { r + 100003 } else { r }
+}
+
+// lawThread is the first thread of the seeded log.
+func lawThread(x int) handle.ThreadID { handle.ThreadID("ta-\(x % 7)") }
+
+// lawEvent wraps one event at a sequence number in a stored event.
+func lawEvent(seq int, event memory.Event) memory.StoredEvent {
+	memory.StoredEvent{Seq: seq, CommandID: memory.CommandID("law-\(seq)"), Event: event}
+}
+
+// lawEvents is a seeded log: project a's thread ta with a question, two facts
+// (one superseded with a new value, one retracted), a monitor, a hand-off and
+// a commitment; a second thread tb; and project b's thread tc.
+func lawEvents(x int) []memory.StoredEvent {
+	let a = memory.ProjectID("proj-a-\(x % 5)")
+	let b = memory.ProjectID("proj-b-\(x % 5)")
+	let ta = lawThread(x)
+	let tb = handle.ThreadID("tb-\(x % 7)")
+	let tc = handle.ThreadID("tc-\(x % 7)")
+	let s1 = handle.SessionID("s1-\(x)")
+	let s2 = handle.SessionID("s2-\(x)")
+	let mut evs = []memory.StoredEvent{}
+	evs = evs.Append(lawEvent(1, memory.EvTurnCommitted{Project: a, Thread: ta, Session: s1}))
+	evs = evs.Append(lawEvent(2, memory.EvThreadAddressed{Project: a, Thread: ta, Session: s1, Kind: memory.ItemQuestion, Key: "q-\(x % 4)", Value: "ask-\(x)?"}))
+	evs = evs.Append(lawEvent(3, memory.EvFactRecorded{Project: a, Thread: ta, Session: s1, Key: "rule-\(x % 3)", Value: "old-\(x)"}))
+	evs = evs.Append(lawEvent(4, memory.EvFactRecorded{Project: a, Thread: ta, Session: s1, Key: "temp-\(x % 2)", Value: "stale-\(x)"}))
+	evs = evs.Append(lawEvent(5, memory.EvThreadAddressed{Project: a, Thread: ta, Session: s1, Kind: memory.ItemMonitor, Key: "mon-\(x % 3)", Value: "watch-\(x)"}))
+	evs = evs.Append(lawEvent(6, memory.EvSessionHandedOff{Project: a, Thread: ta, Session: s1, Prev: s1, Next: s2, Reason: memory.ReasonContextFull}))
+	evs = evs.Append(lawEvent(7, memory.EvTurnCommitted{Project: a, Thread: ta, Session: s2}))
+	evs = evs.Append(lawEvent(8, memory.EvFactSuperseded{Project: a, Thread: ta, Session: s2, Key: "rule-\(x % 3)", PriorSeq: 3, Value: "new-\(x)"}))
+	evs = evs.Append(lawEvent(9, memory.EvFactSuperseded{Project: a, Thread: ta, Session: s2, Key: "temp-\(x % 2)", PriorSeq: 4, Value: ""}))
+	evs = evs.Append(lawEvent(10, memory.EvThreadAddressed{Project: a, Thread: ta, Session: s2, Kind: memory.ItemCommitment, Key: "c-\(x % 3)", Value: "finish-\(x)"}))
+	evs = evs.Append(lawEvent(11, memory.EvTurnCommitted{Project: a, Thread: tb, Session: s1}))
+	evs = evs.Append(lawEvent(12, memory.EvFactRecorded{Project: a, Thread: tb, Session: s1, Key: "other-\(x % 3)", Value: "thread-b-\(x)"}))
+	evs = evs.Append(lawEvent(13, memory.EvTurnCommitted{Project: b, Thread: tc, Session: s2}))
+	evs = evs.Append(lawEvent(14, memory.EvFactRecorded{Project: b, Thread: tc, Session: s2, Key: "foreign-\(x % 3)", Value: "project-b-\(x)"}))
+	evs
+}
+
+// through is the events at or before cursor.
+func through(events []memory.StoredEvent, cursor LogSeq) []memory.StoredEvent {
+	let mut out = []memory.StoredEvent{}
+	for e in events {
+		if e.Seq <= cursor { out = out.Append(e) }
+	}
+	out
+}
+
+// reversedRows is rows in the opposite order.
+func reversedRows(rows []Row) []Row {
+	let mut out = []Row{}
+	let mut i = rows.Len()
+	for i > 0 {
+		i = i - 1
+		out = out.Append(rows[i])
+	}
+	out
+}
+
+// contentLines is the lines of text, without its final empty split part.
+func contentLines(text string) []string {
+	if text == "" { return []string{} }
+	let all = strings.Split(text, "\n")
+	if all.Len() > 0 && all[all.Len()-1] == "" {
+		return all.Slice(0, all.Len()-1)
+	}
+	all
+}
+
+// citedSeq reads the event seq a rendered line starts with, or -1.
+func citedSeq(line string) int {
+	if !strings.HasPrefix(line, "@") { return -1 }
+	let space = strings.Index(line, " ")
+	if space < 2 { return -1 }
+	strconv.Atoi(line.Slice(1, space)) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return -1
+	}
+}
+
+// factKeyOf is the fact key an event establishes or supersedes.
+func factKeyOf(ev memory.Event) option.Option[string] {
+	match ev {
+	case memory.EvFactRecorded as fr:
+		option.Some{fr.Key}
+	case memory.EvFactSuperseded as fs:
+		option.Some{fs.Key}
+	case memory.EvCommandAccepted | memory.EvThreadUpserted | memory.EvBranchEdgeAdded | memory.EvSubagentTreeSaved | memory.EvHandleOpened | memory.EvHandleHanded | memory.EvHandleSettled | memory.EvHandlesRetired | memory.EvSessionHandlesCancelled | memory.EvWakeUpserted | memory.EvWakeDelivered | memory.EvHoldUpserted | memory.EvQuestionSaved | memory.EvPoolAccountSaved | memory.EvResetClaimed | memory.EvOwnerPushSaved | memory.EvLimitSaved | memory.EvKernelSnapshotSaved | memory.EvKernelCutRecorded | memory.EvLeaseSaved | memory.EvBootReconciled | memory.EvRefusalRecorded | memory.EvMeterRecorded | memory.EvRunEnded | memory.EvRunPhase | memory.EvHoldSet | memory.EvHoldReleased | memory.EvUnitStepped | memory.EvPlanStepped | memory.EvLandLeased | memory.EvLandLeaseReleased | memory.EvExperimentRecorded | memory.EvMeasureSlotTaken | memory.EvMeasureSlotGiven | memory.EvTurnCommitted | memory.EvSessionHandedOff | memory.EvThreadAddressed:
+		option.None
+	}
+}
+
+// liveEventAt reports whether seq names an event in events at or before
+// cursor whose fact is not superseded by a later event at or before cursor.
+func liveEventAt(events []memory.StoredEvent, seq LogSeq, cursor LogSeq) bool {
+	let mut found = false
+	let mut key = ""
+	let mut isFact = false
+	for e in events {
+		if e.Seq == seq {
+			found = true
+			match factKeyOf(e.Event) {
+			case option.Some[string] as k:
+				key = k.Value
+				isFact = true
+			case option.None:
+			}
+		}
+	}
+	if !found { return false }
+	if !isFact { return true }
+	let mut live = true
+	for e in events {
+		if e.Seq > seq && e.Seq <= cursor {
+			match factKeyOf(e.Event) {
+			case option.Some[string] as k:
+				if k.Value == key { live = false }
+			case option.None:
+			}
+		}
+	}
+	live
+}
+
+// isMoreLine reports whether line is the "N more: cursor C" line.
+func isMoreLine(line string) bool {
+	let at = strings.Index(line, " more: cursor ")
+	if at <= 0 { return false }
+	strconv.Atoi(line.Slice(0, at)) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return false
+	}
+	true
+}
+
+// bodyLines is text's content lines, without a trailing "N more" line.
+func bodyLines(text string) []string {
+	let lines = contentLines(text)
+	if lines.Len() > 0 && isMoreLine(lines[lines.Len()-1]) {
+		return lines.Slice(0, lines.Len()-1)
+	}
+	lines
+}
+
+// budgetHolds checks one budgeted derivation against the full text: within
+// the budget, whole lines only, in the full text's order, one marker that
+// names the dropped count and the cursor.
+func budgetHolds(rows []Row, cursor LogSeq, b int, full string) bool {
+	let text = Derive(rows, cursor, Budget{Bytes: b})
+	if text.Len() > b { return false }
+	let fl = contentLines(full)
+	let tl = contentLines(text)
+	if text == "" {
+		return b < moreLine(fl.Len(), cursor).Len()+1
+	}
+	if text == full { return true }
+	if tl.Len() == 0 { return false }
+	let kept = tl.Len() - 1
+	if !isMoreLine(tl[kept]) { return false }
+	if kept > fl.Len() { return false }
+	if tl[kept] != strconv.Itoa(fl.Len()-kept)+" more: cursor "+strconv.Itoa(cursor) { return false }
+	let mut i = 0
+	for i < kept {
+		if tl[i] != fl[i] { return false }
+		i = i + 1
+	}
+	true
+}
+
+// questionLine is the rendered line of the open question key, or "".
+func questionLine(text string, key string) string {
+	for line in contentLines(text) {
+		if strings.Contains(line, " question "+key+" ") { return line }
+	}
+	""
+}
+
+// CacheIsDerivedNeverCopied: deriving after a hand-off equals deriving from
+// the log alone at the same cursor. Derive takes no previous text, and the
+// generated previous text, offered as a row citing the future, changes
+// nothing.
+law CacheIsDerivedNeverCopied(seed int, previous string) {
+	let x = lawSeed(seed)
+	let events = lawEvents(x)
+	let thread = lawThread(x)
+	let cursor = 7
+	let budget = Budget{Bytes: 1 << 20}
+	let fromLog = Derive(RowsAt(through(events, cursor), thread, cursor), cursor, budget)
+	let afterHandoff = Derive(RowsAt(events, thread, cursor), cursor, budget)
+	let earlier = Derive(RowsAt(through(events, 4), thread, 4), 4, budget)
+	let decoy = Row{Scope: ScopeHost, ScopeID: "host-\(x)", Key: "previous", Value: earlier + previous, CitedSeq: cursor + 1, Kind: RowFact}
+	let withDecoy = Derive(RowsAt(events, thread, cursor).Append(decoy), cursor, budget)
+	fromLog == afterHandoff && fromLog == withDecoy && fromLog.Len() > 0
+}
+
+// DeriveIsDeterministic: the same rows in any order give the same bytes.
+law DeriveIsDeterministic(seed int) {
+	let x = lawSeed(seed)
+	let rows = RowsAt(lawEvents(x), lawThread(x), 14)
+	let budget = Budget{Bytes: 4096}
+	let one = Derive(rows, 14, budget)
+	let reversed = Derive(reversedRows(rows), 14, budget)
+	let doubled = Derive(rows.Concat(reversedRows(rows)), 14, budget)
+	one == reversed && one == doubled && one.Len() > 0
+}
+
+// EveryLineCitesALiveEvent: every line names an event at or before the
+// cursor that no later event superseded, and rows citing the future or seq 0
+// never show.
+law EveryLineCitesALiveEvent(seed int) {
+	let x = lawSeed(seed)
+	let events = lawEvents(x)
+	let cursor = 14
+	let future = Row{Scope: ScopeHost, ScopeID: "host-\(x)", Key: "future", Value: "future-\(x)", CitedSeq: cursor + 1, Kind: RowFact}
+	let zero = Row{Scope: ScopeHost, ScopeID: "host-\(x)", Key: "zero", Value: "zero-\(x)", CitedSeq: 0, Kind: RowFact}
+	let rows = RowsAt(events, lawThread(x), cursor).Append(future).Append(zero)
+	let text = Derive(rows, cursor, Budget{Bytes: 1 << 20})
+	let lines = contentLines(text)
+	let mut ok = !strings.Contains(text, "future-\(x)") && !strings.Contains(text, "zero-\(x)") && lines.Len() > 0
+	for line in lines {
+		let seq = citedSeq(line)
+		if seq <= 0 || seq > cursor || !liveEventAt(events, seq, cursor) {
+			ok = false
+		}
+	}
+	ok
+}
+
+// NoSupersededLine: at the cursor just past a fact's superseding event, the
+// stale value and the retracted key are gone and the new value is present.
+law NoSupersededLine(seed int) {
+	let x = lawSeed(seed)
+	let events = lawEvents(x)
+	let cursor = 9
+	let text = Derive(RowsAt(events, lawThread(x), cursor), cursor, Budget{Bytes: 1 << 20})
+		!strings.Contains(text, "stale-\(x)") &&
+		!strings.Contains(text, "temp-\(x % 2)") &&
+		!strings.Contains(text, "old-\(x)") &&
+		strings.Contains(text, "new-\(x)")
+}
+
+// WithinBudget: the text is within the budget, keeps whole lines of the full
+// text in its order, and ends with one marker naming the dropped count and
+// the cursor; a budget too small for the marker gives the empty text.
+law WithinBudget(seed int) {
+	let x = lawSeed(seed)
+	let extra = []Row{
+		Row{Scope: ScopeHost, ScopeID: "host-\(x)", Key: "host", Value: "host", CitedSeq: 14, Kind: RowFact},
+		Row{Scope: ScopeSession, ScopeID: "sess-\(x)", Key: "session", Value: "sess", CitedSeq: 14, Kind: RowFact},
+	}
+	let rows = RowsAt(lawEvents(x), lawThread(x), 14).Concat(extra)
+	let full = Derive(rows, 14, Budget{Bytes: 1 << 20})
+	let whole = full.Len()
+	let budgets = []int{0, (whole * (x % 4)) / 5, whole / 3, whole - 1, whole, whole + 1}
+	let mut ok = whole > 0 && orderedText(full)
+	for b in budgets {
+		if !budgetHolds(rows, 14, b, full) { ok = false }
+	}
+	ok
+}
+
+// LargerBudgetKeepsTheSmaller: every line a smaller budget keeps is a line
+// the full budget keeps, in the same order.
+law LargerBudgetKeepsTheSmaller(seed int) {
+	let x = lawSeed(seed)
+	let rows = RowsAt(lawEvents(x), lawThread(x), 14)
+	let whole = Derive(rows, 14, Budget{Bytes: 1 << 20}).Len()
+	let bigLines = bodyLines(Derive(rows, 14, Budget{Bytes: whole}))
+	let budgets = []int{whole / 2, (whole * 2) / 3, (whole * 3) / 4, whole - 1, whole}
+	let mut ok = bigLines.Len() > 1
+	for b in budgets {
+		let smallLines = bodyLines(Derive(rows, 14, Budget{Bytes: b}))
+		if smallLines.Len() > bigLines.Len() { ok = false }
+		let mut i = 0
+		for i < smallLines.Len() {
+			if smallLines[i] != bigLines[i] { ok = false }
+			i = i + 1
+		}
+	}
+	ok
+}
+
+// LiveFactsSayReRead: a live row's line says to re-read its source and never
+// shows its value.
+law LiveFactsSayReRead(seed int) {
+	let x = lawSeed(seed)
+	let rows = RowsAt(lawEvents(x), lawThread(x), 14)
+	let text = Derive(rows, 14, Budget{Bytes: 1 << 20})
+	let mut ok = !strings.Contains(text, "watch-\(x)") && strings.Contains(text, "re-read from the log")
+	let mut live = 0
+	for r in rows {
+		match r.Kind {
+		case RowLive:
+			live = live + 1
+			if strings.Contains(text, oneLine(r.Value)) { ok = false }
+		case RowFact | RowQuestion:
+		}
+	}
+	ok && live > 0
+}
+
+// OpenQuestionsCarryTheirAge: a question's line names the seq it was asked at
+// and its age in events, and says re-ask exactly from ReAskAfter events on.
+law OpenQuestionsCarryTheirAge(seed int) {
+	let x = lawSeed(seed)
+	let events = lawEvents(x)
+	let asked = 2
+	let offsets = []int{0, ReAskAfter() - 1, ReAskAfter(), ReAskAfter() + 1}
+	let mut ok = true
+	for d in offsets {
+		let cursor = asked + d
+		let text = Derive(RowsAt(events, lawThread(x), cursor), cursor, Budget{Bytes: 1 << 20})
+		let line = questionLine(text, "q-\(x % 4)")
+		if !strings.Contains(line, "asked at seq "+strconv.Itoa(asked)) { ok = false }
+		if !strings.Contains(line, ", age "+strconv.Itoa(d)) { ok = false }
+		if strings.Contains(line, "re-ask") != (d >= ReAskAfter()) { ok = false }
+	}
+	ok
+}
+
+// lineScope is the scope rank a rendered line names, or -1.
+func lineScope(line string) int {
+	let first = strings.Index(line, " ")
+	if first < 0 { return -1 }
+	let rest = line.Slice(first+1, line.Len())
+	let colon = strings.Index(rest, ":")
+	if colon < 0 { return -1 }
+	let label = rest.Slice(0, colon)
+	match label {
+	case "session":
+		0
+	case "thread":
+		1
+	case "project":
+		2
+	case "host":
+		3
+	case _:
+		-1
+	}
+}
+
+// orderedText: scopes come in session, thread, project, host order, and
+// within a scope the cited seq never rises (newest citation first).
+func orderedText(text string) bool {
+	let lines = bodyLines(text)
+	let mut scope = -1
+	let mut seq = 0
+	let mut ok = true
+	for line in lines {
+		let s = lineScope(line)
+		let n = citedSeq(line)
+		if s < 0 || n <= 0 {
+			ok = false
+		} else if s == scope {
+			if n > seq { ok = false }
+			seq = n
+		} else {
+			if s < scope { ok = false }
+			scope = s
+			seq = n
+		}
+	}
+	ok
+}

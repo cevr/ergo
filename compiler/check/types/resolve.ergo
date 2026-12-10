@@ -159,13 +159,14 @@ type Env {
 	deps       []Iface,
 	selfArity  int, // arity + one inside an operation type; zero elsewhere
 	selfBounds []SelfBound,
+	inSig      bool, // true inside a function type literal/member/nested signature: fd.Own marks non-function params
 }
 
 // inFile is e's environment for a type expression of file p with no
 // parameters, at depth: a new Env that shares e's tables (a let mut copy
 // of e is cloned whole, its file included).
 func inFile(e Env, p syntax.Parsed, depth int) Env {
-	Env{..e, p: p, params: []string{}, depth: depth, selfArity: 0, selfBounds: []SelfBound{}}
+	Env{..e, p: p, params: []string{}, depth: depth, selfArity: 0, selfBounds: []SelfBound{}, inSig: true}
 }
 
 // NewEnv is the environment of one declaration of file p.
@@ -176,7 +177,7 @@ func NewEnv(s store.Store, files []syntax.Parsed, p syntax.Parsed, params []stri
 		own = store.KindName(int(store.DeclOf(s, d.Value).Kind)) == "type"
 	case option.None:
 	}
-	Env{p: p, params: params, kinds: kinds, ext: ext, foreign: foreign, ownMap: own, depth: 0, files: files, deps: deps, selfArity: 0, selfBounds: []SelfBound{}}
+	Env{p: p, params: params, kinds: kinds, ext: ext, foreign: foreign, ownMap: own, depth: 0, files: files, deps: deps, selfArity: 0, selfBounds: []SelfBound{}, inSig: false}
 }
 
 // WithSelf gives type positions in an operation or its member law a
@@ -187,6 +188,11 @@ func WithSelf(e Env, arity int) Env {
 
 func WithSelfBounds(e Env, bounds []SelfBound) Env {
 	Env{..e, selfBounds: bounds}
+}
+
+// WithOwnParams marks written own on non-function parameters in a resolved signature.
+func WithOwnParams(e Env) Env {
+	Env{..e, inSig: true}
 }
 
 // SelfSites returns 2 when a type expression re-applies Self, 1 when it
@@ -409,6 +415,33 @@ func NamesForeignType(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
 	}
 }
 
+// GoImportQualifierNamesGoTypes: in a file that imports Go's hash/crc32
+// (by its own name, or by an alias: 1 of 2 forms), a type written with
+// that qualifier (crc32.Table) is the foreign table's row, not an
+// invalid type: a Go import binds its qualifier in the file, as go/types
+// reads semaphore.Weighted under import go golang.org/x/sync/semaphore.
+law GoImportQualifierNamesGoTypes(n int) {
+	let aliased = n%2 != 0
+	let q = if aliased { "hc" } else { "crc32" }
+	let imp = if aliased { "import go hc hash/crc32" } else { "import go hash/crc32" }
+	let p = syntax.Parse(imp + "\n\ntype W = \(q).Table\n")
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("ex/app", []bind.File{bind.File{Name: "app.ergo", Parsed: p}})
+	let foreign = []Foreign{Foreign{Qual: q, Name: "Table", Arity: 0, Path: "hash/crc32", Print: "crc32.Table", Key: "hash/crc32.Table", Variants: []int{}}}
+	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, foreign, []Iface{})
+	match store.Lookup(s, "W") {
+	case option.Some[dense.ID[store.Decl]] as d:
+		match aliasTarget(s, d.Value, files) {
+		case option.Some[AliasOf] as a:
+			Resolve(&s, env, a.Value.x) == store.TForeign(&s, 0)
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
 func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 	let k = syntax.KindOf(e.p.Tree, x)
 	if k == syntax.KIdent {
@@ -436,6 +469,15 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 	if k == syntax.KSelectorExpr {
 		let se = syntax.SelectorExprOf(e.p.Tree, x)
 		let q = nameText(e.p, se.X)
+		// Imports are a file's (the Go checker's file scope): a
+		// qualifier this file does not import resolves to nothing,
+		// never to a sibling file's import of the same name. go is
+		// the predeclared qualifier, no import. A Go import is the
+		// file's too: its qualifier names Go's types (the foreign
+		// table's), as go/types reads semaphore.Weighted.
+		if !e.p.Failed && q != "go" && !HasImport(e.p, q) {
+			return HNone
+		}
 		match importDep(s, e.p, e.deps, q) {
 		case option.Some[int] as imp:
 			let sel = nameText(e.p, se.Sel)
@@ -447,6 +489,15 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 				let ab = basicOrdinal(e.deps[imp.Value-1].Decls[i].Print)
 				if ab > 0 && e.deps[imp.Value-1].Decls[i].Key == e.deps[imp.Value-1].Decls[i].Print {
 					return HBasic{Ord: ab}
+				}
+				// An alias of a named type is that type, the declaration the
+				// importer names as Port names it (go/types: an alias denotes
+				// its target), so mid.U and the mid.Run() of type base.T are
+				// one type; else the alias's foreign entry.
+				match aliasHead(s, e, e.deps[imp.Value-1].Decls[i].Key) {
+				case option.Some[head] as h:
+					return h.Value
+				case option.None:
 				}
 				let f = foreignIndex(e, q, sel)
 				return if f >= 0 { HForeign{At: f, Text: q + "." + sel} } else { HNone }
@@ -497,6 +548,85 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 		return headOf(s, e, syntax.ParenExprOf(e.p.Tree, x).X)
 	}
 	HNone
+}
+
+// ImportedAliasIsItsTarget: a package that imports mid alone names mid's
+// alias of base.T (a chain of 1 to 3 aliases: type U0 = base.T, type U1 =
+// U0, …) as the type it gives mid.Run()'s result base.T (Port's
+// portNamed: the row of the package it reaches). It is one type, so the
+// arms of a match over mid.Run() and over a function returning mid.U
+// join (go/types: an alias denotes its target; render's apicli.Output).
+law ImportedAliasIsItsTarget(n int) {
+	let d0 = n % 3
+	let depth = 1 + (if d0 < 0 { -d0 } else { d0 })
+	let bp = syntax.Parse("type T { N int }\n")
+	let bfiles = []syntax.Parsed{bp}
+	let bs = bind.Collect("ex/base", []bind.File{bind.File{Name: "base.ergo", Parsed: bp}})
+	let base = Interface(bs, bfiles, SolveKinds(bs, bfiles, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let mut b = strings.NewBuilder()
+	b.WriteString("import ex/base\n\n")
+	for j in 0..depth {
+		b.WriteString(if j == 0 { "type U0 = base.T\n" } else { "type U\(j) = U\(j - 1)\n" })
+	}
+	let mp = syntax.Parse(b.String())
+	let mfiles = []syntax.Parsed{mp}
+	let ms = bind.Collect("ex/mid", []bind.File{bind.File{Name: "mid.ergo", Parsed: mp}})
+	let mid = Interface(ms, mfiles, SolveKinds(ms, mfiles, []Ext{}), []Ext{}, []Foreign{}, []Iface{base})
+	let p = syntax.Parse("import ex/mid\n\ntype W = mid.U\(depth - 1)\n")
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("ex/app", []bind.File{bind.File{Name: "app.ergo", Parsed: p}})
+	let deps = []Iface{mid}
+	let foreign = WithReach(WithAliases([]Foreign{}, s, deps), s, deps)
+	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, foreign, deps)
+	match portNamed(&s, deps, foreign, "ex/base", "T", []dense.ID[store.TKey]{}) {
+	case option.Some[dense.ID[store.TKey]] as want:
+		match store.Lookup(s, "W") {
+		case option.Some[dense.ID[store.Decl]] as d:
+			match aliasTarget(s, d.Value, files) {
+			case option.Some[AliasOf] as a:
+				Resolve(&s, env, a.Value.x) == want.Value
+			case option.None:
+				false
+			}
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+// aliasHead is the head of the named type of no type parameters whose
+// key (path.Name) an import's alias targets, found as Port's portNamed
+// finds it: this package's declaration, an import's, else the foreign
+// row of the package it reaches (WithReach); none for another target.
+func aliasHead(s store.Store, e Env, key string) option.Option[head] {
+	let dot = strings.LastIndex(key, ".")
+	if dot <= 0 || strings.Contains(key, "[") || strings.Contains(key, " ") {
+		return option.None
+	}
+	let path = key[0:dot]
+	let name = key[dot+1 : key.Len()]
+	if path == store.PathOf(s) {
+		match store.Lookup(s, name) {
+		case option.Some[dense.ID[store.Decl]] as d:
+			if store.KindName(int(store.DeclOf(s, d.Value).Kind)) == "type" && localKinds(e, d.Value).Len() == 0 {
+				return option.Some[head]{Value: HLocal{Decl: d.Value, Name: name}}
+			}
+		case option.None:
+		}
+		return option.None
+	}
+	match ImportRef(s, e.deps, path, name) {
+	case option.Some[store.XRef] as ref:
+		return if importDecl(e.deps, ref.Value).Kinds.Len() == 0 { option.Some[head]{Value: HImport{Ref: ref.Value}} } else { option.None }
+	case option.None:
+	}
+	let g = portForeign(e.foreign, path, name)
+	if g < 0 || e.foreign[g].Arity > 0 {
+		return option.None
+	}
+	option.Some[head]{Value: HForeign{At: g, Text: e.foreign[g].Print}}
 }
 
 // localKinds is the solved kinds of the package's generic type
@@ -570,6 +700,20 @@ func instance(s mut store.Store, e Env, h head, indices []dense.ID[syntax.Node])
 // RowElems is the failures the error row xs writes, each union written
 // there replaced by its members (rowElems).
 func RowElems(s mut store.Store, e Env, xs []dense.ID[syntax.Node]) []dense.ID[store.TKey] { rowElems(s, e, xs, false) }
+
+// ResolveArg resolves an explicit type or row argument written in a call's
+// bracket list: a row slot resolves its `|` leaves into a row; a type slot
+// with multiple `|` leaves resolves to a row value.
+func ResolveArg(s mut store.Store, e Env, x dense.ID[syntax.Node], isRow bool, uses bool) dense.ID[store.TKey] {
+	let leaves = orLeaves(e.p, x)
+	if isRow {
+		return row(s, e, leaves, uses)
+	}
+	if leaves.Len() > 1 {
+		return rowValue(s, e, leaves)
+	}
+	Resolve(s, e, x)
+}
 
 func row(s mut store.Store, e Env, xs []dense.ID[syntax.Node], uses bool) dense.ID[store.TKey] {
 	store.TRow(s, rowElems(s, e, xs, uses))
@@ -1468,7 +1612,7 @@ func RefinedParse(s mut store.Store, e Env, base dense.ID[syntax.Node], name str
 // unmarked.
 func paramType(s mut store.Store, e Env, fd syntax.Field, x dense.ID[syntax.Node], r dense.ID[store.TKey]) dense.ID[store.TKey] {
 	if store.KindOfType(*s, r) != store.KSig {
-		return r
+		return if e.inSig && fd.Own >= 0 { store.TOwn(s, r) } else { r }
 	}
 	let ux = unparen(e.p, x)
 	if syntax.KindOf(e.p.Tree, ux) == syntax.KFuncType {
@@ -1484,6 +1628,7 @@ func paramType(s mut store.Store, e Env, fd syntax.Field, x dense.ID[syntax.Node
 // marked as paramType marks them), its result, its error row and its
 // capability row.
 func signature(s mut store.Store, e Env, ft syntax.FuncType) dense.ID[store.TKey] {
+	let inner = Env{..e, inSig: true}
 	let mut params = []dense.ID[store.TKey]{}
 	if syntax.KindOf(e.p.Tree, ft.Params) == syntax.KFieldList {
 		let fl = syntax.FieldListOf(e.p.Tree, ft.Params).List
@@ -1495,7 +1640,7 @@ func signature(s mut store.Store, e Env, ft syntax.FuncType) dense.ID[store.TKey
 			let fd = syntax.FieldOf(e.p.Tree, f)
 			let t = match dense.Unpack(fd.Type) {
 			case option.Some[dense.ID[syntax.Node]] as ty:
-				paramType(s, e, fd, ty.Value, Resolve(s, e, ty.Value))
+				paramType(s, e, fd, ty.Value, Resolve(s, inner, ty.Value))
 			case option.None:
 				invalidType(s)
 			}
@@ -1519,9 +1664,9 @@ func signature(s mut store.Store, e Env, ft syntax.FuncType) dense.ID[store.TKey
 				match dense.Unpack(syntax.FieldOf(e.p.Tree, f).Type) {
 				case option.Some[dense.ID[syntax.Node]] as ty:
 					if syntax.KindOf(e.p.Tree, ty.Value) == syntax.KErrorRow {
-						errs = row(s, e, listIDs(e.p, syntax.ErrorRowOf(e.p.Tree, ty.Value).Types), false)
+						errs = row(s, inner, listIDs(e.p, syntax.ErrorRowOf(e.p.Tree, ty.Value).Types), false)
 					} else {
-						result = Resolve(s, e, ty.Value)
+						result = Resolve(s, inner, ty.Value)
 					}
 				case option.None:
 				}
@@ -1843,6 +1988,56 @@ func IndexSlotKinds(s store.Store, e Env, x dense.ID[syntax.Node]) []int {
 	}
 }
 
+// importBindName is the qualifier import spec is binds in its file
+// and whether it is a Go import: an explicit alias binds its name
+// (the go word binds the last segment), else the path's last
+// segment, a file asset's (./ or ../) its stem (bind importOf's rule,
+// copied here as diag's imports copies it: bind is linked).
+func importBindName(p syntax.Parsed, is syntax.ImportSpec) (string, bool) {
+	let path = strings.TrimRight(strings.TrimLeft(syntax.NodeText(p, is.Path), "\""), "\"")
+	let mut last = path[strings.LastIndex(path, "/")+1 : path.Len()]
+	if strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../") {
+		let dot = strings.LastIndex(last, ".")
+		if dot > 0 {
+			last = last[0:dot]
+		}
+	}
+	let isGo = is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
+	match dense.Unpack(is.Name) {
+	case option.Some{n}:
+		let alias = nameText(p, n)
+		if alias == "go" { (last, true) } else { (alias, isGo) }
+	case option.None:
+		(last, isGo)
+	}
+}
+
+// FileImports reports whether p imports name as an Ergo import (a Go
+// import binds no Ergo qualifier): the file-scoped test a selector
+// head's qualifier resolves against, asset stems included.
+func FileImports(p syntax.Parsed, name string) bool {
+	let root = syntax.Root(p.Tree)
+	if syntax.KindOf(p.Tree, root) != syntax.KFile {
+		return false
+	}
+	let decls = syntax.FileOf(p.Tree, root).Decls
+	for i in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, i)
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let (nm, isGo) = importBindName(p, syntax.ImportSpecOf(p.Tree, spec))
+		if !isGo && nm == name {
+			return true
+		}
+	}
+	false
+}
+
 // HasImport reports whether p has any import (Ergo or Go) whose local
 // qualifier name is name.
 func HasImport(p syntax.Parsed, name string) bool {
@@ -1860,15 +2055,7 @@ func HasImport(p syntax.Parsed, name string) bool {
 		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
 			continue
 		}
-		let is = syntax.ImportSpecOf(p.Tree, spec)
-		let j = syntax.TokStartingAt(p, syntax.NodePos(p, is.Path))
-		let path = strings.TrimRight(strings.TrimLeft(if j < 0 { "" } else { syntax.TokText(p, j) }, "\""), "\"")
-		let alias = match dense.Unpack(is.Name) {
-		case option.Some{n}:
-			nameText(p, n)
-		case option.None:
-			path[strings.LastIndex(path, "/")+1 : path.Len()]
-		}
+		let (alias, _) = importBindName(p, syntax.ImportSpecOf(p.Tree, spec))
 		if alias == name {
 			return true
 		}

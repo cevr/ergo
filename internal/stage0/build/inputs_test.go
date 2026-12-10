@@ -456,6 +456,17 @@ func TestCacheInputs(t *testing.T) {
 			}
 			reuse(t, tc)
 		})
+		t.Run("Release", func(t *testing.T) {
+			// The release the action's go command reports is the
+			// lowering's (Unit.BuildGo), never the action's: the direct
+			// path links the same command lines whatever value it states.
+			covered["Toolchain.Release"] = true
+			tc := hostToolchain()
+			tc.Release = "go1.99.0"
+			if command := tc.Command(module, "/out/program"); !slices.Equal(command.Args, baseCommand.Args) || !slices.Equal(command.Env, baseCommand.Env) {
+				t.Fatal("the release changes go build's action")
+			}
+		})
 		t.Run("Tags", func(t *testing.T) {
 			// `ergo test --explore` (runtime.md, Explored schedules): the
 			// tag is the action's alone. One emitted module, never emitted

@@ -5,7 +5,8 @@
       "severity": "warning",
       "options": {
         "roots": [
-          "github.com/cevr/ergo/std/..."
+          "github.com/cevr/ergo/std/...",
+          "github.com/cevr/ergo/modules/render/api/surfaces"
         ]
       }
     }

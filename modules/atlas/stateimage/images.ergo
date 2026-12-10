@@ -36,6 +36,9 @@ type Images {
 	// OpenDecodesNoState: Open and Count read no state, so a layout whose Get always fails still opens the image and
 	// counts its states; only State, reading one, calls Get.
 	law OpenDecodesNoState(requests []turn.RequestState) { openDecodesNoState(requests) },
+	// ViewCloseUnmapsItsMapping: Close on a View releases the mapping it holds, so the mapped text a caller
+	// sharing the mapping reads is empty after it (resources R1, R3).
+	law ViewCloseUnmapsItsMapping(requests []turn.RequestState) { viewCloseUnmapsItsMapping(requests) },
 }
 
 // Write writes the image to path, replacing the image there whole.
@@ -282,4 +285,33 @@ func openDecodesNoState(requests []turn.RequestState) bool needs Images {
 	let read = requests.Len() == 0 || getFails(v, failing)
 	v.Close()
 	n == requests.Len() && read
+}
+
+// runViewScope holds a copy of v, reads its size, closes its copy (which releases the mapping the copy shares
+// with v), and gives back the size read inside.
+func runViewScope(v mut View) int {
+	let h = v
+	let inside = h.Size()
+	h.Close()
+	inside
+}
+
+func viewCloseUnmapsItsMapping(requests []turn.RequestState) bool needs Images {
+	let mut img = NewImage()
+	Add(&img, RequestLayout, requests) catch {
+	case BadLayout, DuplicateKind:
+		return false
+	}
+	Write(img, "image") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let mut v = Images.Open("image") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge, NotAnImage, UnknownVersion, Truncated, ChecksumMismatch, Malformed:
+		return false
+	}
+	let before = v.Size()
+	let inside = runViewScope(&v)
+	let after = v.Size()
+	before > 0 && inside == before && after == 0
 }

@@ -102,59 +102,21 @@ func OutsideOne(imports []string, dir string, tab Tables, held []string, have []
 	(h, Interfaces(pkgs, tab.Ext, tab.Foreign, have))
 }
 
-// OutsideArts is OutsideOne with the Arts of the packages it loads, after
-// arts: each bound against its imports' frozen stores and loaded (not
-// typed), so an importer binds against it and types its members
-// (expr.Deps) as it does a package of the run's (Step).
-func OutsideArts(imports []string, dir string, tab Tables, held []string, have []types.Iface, arts Map[string, option.Option[Art]], std string, threads int) ([]string, []types.Iface, Map[string, option.Option[Art]]) needs fs.Files {
+// OutsideUnitsOne is the packages imports (read in folder dir) reach that
+// held does not name, loaded from std as units with tables tab and not
+// yet prepared, and held with their paths: a caller prepares each
+// (Prepare) after the packages it imports, those of the run included, so
+// a type of a run's package it names (an alias's target) is that
+// package's, not an empty one.
+func OutsideUnitsOne(imports []string, dir string, tab Tables, held []string, std string) ([]string, []Unit) needs fs.Files {
 	let (pkgs, m) = outsidePkgs(imports, dir, held, std)
-	if pkgs.Len() == 0 {
-		return (held, have, arts)
-	}
 	let mut h = held
-	for p in pkgs {
-		h = h.Append(p.Path)
-	}
-	let ifs = Interfaces(pkgs, tab.Ext, tab.Foreign, have)
 	let mut us = []Unit{}
 	for p in pkgs {
+		h = h.Append(p.Path)
 		us = us.Append(outsideUnit(p, FolderOf(p.Path, m, std), tab))
 	}
-	let mut out = arts
-	let mut done = []bool{}
-	for _ in us {
-		done = done.Append(false)
-	}
-	let mut left = us.Len()
-	for left > 0 {
-		let mut progress = false
-		for pass in 0..2 {
-			if progress {
-				break
-			}
-			for i, u in us {
-				if done[i] || (pass == 1 && progress) {
-					continue
-				}
-				let mut ready = true
-				for q in bind.Imports(u.Files) {
-					for j, r in us {
-						if r.Path == q && j != i && !done[j] {
-							ready = false
-						}
-					}
-				}
-				if pass == 0 && !ready {
-					continue
-				}
-				out[u.Path] = option.Some[Art]{Value: prepare(u, out, ifs, threads)}
-				done[i] = true
-				left = left - 1
-				progress = true
-			}
-		}
-	}
-	(h, ifs, out)
+	(h, us)
 }
 
 // OutsideUnits is the packages the units read (TypingPaths: the prelude,

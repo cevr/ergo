@@ -3976,7 +3976,7 @@ func funcLitParamTypes(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax
 		store.TTuple(s, []dense.ID[store.TKey]{})
 	}
 	let emptyRow = store.TRow(s, []dense.ID[store.TKey]{})
-	(option.Some{Value: store.TSig(s, paramTypes, resT, emptyRow, emptyRow)}, true)
+	(option.Some{Value: store.TSigWith(s, paramTypes, resT, emptyRow, emptyRow, ft.Defects >= 0)}, true)
 }
 
 func genericTypeConstraints(s mut store.Store, k Pkg, facts typeFacts, p syntax.Parsed, x dense.ID[syntax.Node]) ([]paramCons, string) {

@@ -61,7 +61,7 @@ func server() string {
 
 func closed() string {
 	let t = memory.NewLive(1)
-	memory.Close(t)
+	memory.End(t)
 	"c:" + polled(memory.NextServer(t)) + ":s:" + polled(memory.PollServer(t))
 }
 

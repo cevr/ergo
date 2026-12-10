@@ -15,6 +15,16 @@
 #                                            land the heads (log: $LAND_LOG_DIR/gG.log); the mode is
 #                                            read from the candidate's diff unless stated: a head
 #                                            that changes an input of the linked compiler is a bump
+#   land.sh preflight --group G [--lane DIR] [--mode ordinary|bump] --head BRANCH=HASH...
+#                 [--done-for BRANCH CMD]... [--verify CMD]... [--verify-for BRANCH CMD]...
+#                                            run the group's landing steps without claiming
+#                                            it: the trial merge in a scratch lane, the
+#                                            derived files, bin/ergo, the check ratchet,
+#                                            the Light verify and each Done; no lease and
+#                                            no ref moved, and the lane is kept on a red
+#   land.sh derived [PATH...]                print the derived set's globs (no PATHs), or exit 0
+#                                            only when every PATH is in it; one truth the
+#                                            pre-flight and merge scripts query, never copy
 #   land.sh status                           the begun landing, if any, and whether it runs
 #   land.sh resume                           finish a landing whose process died, from a clean candidate
 #   land.sh abandon                          end a dead landing: clean lane, lease ended at main
@@ -57,6 +67,9 @@
 #   LAND_PREBUILT     run: the landing makes compiler/nativert's prebuilt runtime again
 #                     when its inputs changed; check: this host cannot, and such a
 #                     landing fails (run)
+#   LAND_SURFACES     the command that writes every folder `ergo gen` wrote again (empty:
+#                     bin/ergo gen KIND DIR.TYPE in the folder's module, then --check; a dry
+#                     case names a stand-in)
 #   LAND_LANES        the lanes, searched for a held branch's fix (the batch lane's folder)
 #   LAND_UNREACHABLE_MAX the Unreachable ratchet (empty: main's own count)
 #   LAND_AFTER        a command run with the landed main's hash once the base is
@@ -68,13 +81,18 @@
 # every path above and the origin: LAND_TOOLS=skip (tools and Go checks are
 # logged, not run) and LAND_KILL_AT=STEP (the lander kills itself there).
 # Under LAND_TOOLS=skip a command named by LAND_RESIDUE, LAND_RATCHET,
-# LAND_BODIES, LAND_STDSNAP or LAND_DODFLOOR still runs: each variable is a
-# dry case's seam, as LAND_AFTER is.
+# LAND_BODIES, LAND_STDSNAP, LAND_DODFLOOR or LAND_SURFACES still runs: each
+# variable is a dry case's seam, as LAND_AFTER is.
 #   LAND_ERGO         the checker the reach importer lines run (empty: bin/ergo
 #                     built in the trial's scratch checkout, never the hub's)
 #   LAND_ERGO_BUILD   the command that builds that bin/ergo, run in the trial
 #                     checkout before its first reach line (go build -o bin/ergo
 #                     ./cmd/ergo; dry cases replace it with a cheap stand-in)
+#   LAND_DERIVED_REGEN the command that makes the linked compiler again in the
+#                     trial checkout before its checker is built, when the trial
+#                     diff touches an input of it (go run ./scripts/linked; a dry
+#                     case replaces it with a cheap stand-in). Under LAND_TOOLS=skip
+#                     it never runs, as no checker is built there
 #
 # A landing writes landing.state as it goes (group, mode, main at its start,
 # step reached, candidate, lease attempt) and holds run.lock while it, or a
@@ -116,6 +134,8 @@ setup() {
   BODIES=${LAND_BODIES:-go run ./scripts/exportgen && sh scripts/land/update-bodies.sh}
   STDSNAP=${LAND_STDSNAP:-go run ./scripts/stdlaws && go test -count=1 ./internal/stage0front -run '^TestStdSnapshotIsCurrent$' -update-std-snapshot}
   DODFLOOR=${LAND_DODFLOOR:-go run ./scripts/dodfloor -check}
+  REGEN=${LAND_DERIVED_REGEN:-go run ./scripts/linked}
+  SURFACES=${LAND_SURFACES:-}
   UNREACHABLE_MAX=${LAND_UNREACHABLE_MAX:-}
   AFTER=${LAND_AFTER-sh $HERE/../verify-runner/trigger.sh --local}
   TOOLS=${LAND_TOOLS:-run}
@@ -138,6 +158,13 @@ setup() {
   CURRENT_OWNER=
   FAILED_OWNER=
   ACTIVE_VF=
+  PREFLIGHT=
+  PF_REDS=0
+  PF_FAILS=
+  PF_STEP=
+  PF_LANE=
+  PF_DONES=
+  PF_DONE_FILE=
   merge_drivers
 }
 
@@ -148,16 +175,46 @@ fail() {
 
 now() { date -u +%H:%MZ; }
 
-# derived is the one definition of the derived set: files the tools make
-# again after a merge, so a conflict in them alone holds no head. The
-# pre-check and the merge both ask it.
+# DERIVED_GLOBS is the one definition of the derived set: the files the
+# tools make again after a merge, so a conflict in them alone holds no
+# head. derived() matches a path against each glob (a case pattern from the
+# expansion, where '*' already matches every folder); the pre-check, the
+# merge, the reach regeneration and 'land.sh derived' all ask this list, and
+# .gitattributes wires each to the ergo-derived merge driver.
+DERIVED_GLOBS='internal/linked/**
+std/ergo.laws
+internal/stage0front/stdsnap/std.snap
+internal/stage0front/stdsnap_gen.go
+runtime/v1/files_gen.go
+internal/selfhostcheck/testdata/check_agree.sites
+compiler/nativert/prebuilt_linux_amd64.ergo'
+
 derived() {
-  case $1 in
-    internal/linked/* | std/ergo.laws | internal/stage0front/stdsnap/std.snap | \
-      internal/stage0front/stdsnap_gen.go | runtime/v1/files_gen.go | \
-      internal/selfhostcheck/testdata/check_agree.sites | compiler/nativert/prebuilt_linux_amd64.ergo) return 0 ;;
-  esac
-  return 1
+  # -f: split the list into words without letting '*' name files here.
+  dg_hit=1
+  set -f
+  for dg in $DERIVED_GLOBS; do
+    case $1 in $dg) dg_hit=0; break ;; esac
+  done
+  set +f
+  [ "$dg_hit" = 0 ] || derived_generated "$1"
+}
+
+# derived_generated PATH reports whether PATH is in a folder `ergo gen`
+# wrote: the folder's marker (genmark.Name) says [generator ergo gen KIND].
+# It asks the working tree this call runs in (the candidate, the hub or a
+# lane), else the hub's main tree, so a pre-check sees a marker only a head
+# adds.
+derived_generated() {
+  dg_dir=${1%/*}
+  [ "$dg_dir" != "$1" ] || dg_dir=.
+  if [ -f "$dg_dir/ergo.gen" ]; then
+    grep -q '^generator ergo gen ' "$dg_dir/ergo.gen" 2>/dev/null
+    return
+  fi
+  [ -n "${HUB:-}" ] || return 1
+  git -C "$HUB" cat-file -p "refs/heads/main:$dg_dir/ergo.gen" 2>/dev/null |
+    grep -q '^generator ergo gen '
 }
 
 # sources prints, space-separated, the files of the list $1 outside the
@@ -172,12 +229,61 @@ sources() {
 # merge and merge-tree.
 merge_drivers() {
   if w=$(command -v "$WORKBIN" 2>/dev/null) && [ -n "$w" ]; then
-    export GIT_CONFIG_COUNT=2
+    export GIT_CONFIG_COUNT=3
     export GIT_CONFIG_KEY_0=merge.ergo-rows.driver
     export GIT_CONFIG_VALUE_0="$w merge-file -path %P rows %O %A %B >&2"
     export GIT_CONFIG_KEY_1=merge.ergo-lines.driver
     export GIT_CONFIG_VALUE_1="$w merge-file -path %P lines %O %A %B >&2"
+    export GIT_CONFIG_KEY_2=merge.ergo-derived.driver
+    export GIT_CONFIG_VALUE_2="$w merge-file -path %P derived %O %A %B >&2"
   fi
+}
+
+# cmd_derived prints the derived set's canonical globs, one per line, or with
+# PATHs checks every one against derived() and prints the paths in it: it
+# exits 0 only when all of them are. A pre-flight or merge script asks this
+# instead of copying a partial list of the files the tools make again.
+cmd_derived() {
+  if [ "$#" -eq 0 ]; then
+    printf '%s\n' "$DERIVED_GLOBS"
+    return 0
+  fi
+  cd_bad=0
+  for cd_f in "$@"; do
+    if derived "$cd_f"; then
+      printf '%s\n' "$cd_f"
+    else
+      printf 'land: not derived: %s\n' "$cd_f" >&2
+      cd_bad=1
+    fi
+  done
+  [ "$cd_bad" = 0 ]
+}
+
+# side_tree TREE COMMIT FILES prints TREE with each file of FILES taken whole
+# from COMMIT: the file's entry from that tree, or its removal when COMMIT
+# has none. It is how a conflict in a derived file alone is resolved, giving
+# one coherent side of the whole file, never a mix of the two sides' hunks
+# of a generated Go file.
+side_tree() {
+  st_tree=$1
+  st_from=$2
+  st_files=$3
+  st_idx=$(mktemp) || return 2
+  GIT_INDEX_FILE=$st_idx git -C "$HUB" read-tree "$st_tree" || { rm -f "$st_idx"; return 2; }
+  for st_f in $st_files; do
+    st_line=$(git -C "$HUB" ls-tree "$st_from" -- "$st_f")
+    if [ -n "$st_line" ]; then
+      st_mode=$(printf '%s\n' "$st_line" | awk '{print $1}')
+      st_sha=$(printf '%s\n' "$st_line" | awk '{print $3}')
+      GIT_INDEX_FILE=$st_idx git -C "$HUB" update-index --add --cacheinfo "$st_mode,$st_sha,$st_f" || { rm -f "$st_idx"; return 2; }
+    else
+      GIT_INDEX_FILE=$st_idx git -C "$HUB" update-index --force-remove -- "$st_f" || { rm -f "$st_idx"; return 2; }
+    fi
+  done
+  st_out=$(GIT_INDEX_FILE=$st_idx git -C "$HUB" write-tree) || { rm -f "$st_idx"; return 2; }
+  rm -f "$st_idx"
+  printf '%s\n' "$st_out"
 }
 
 # conflicts prints the files a merge of $1 and $2 in the hub conflicts in.
@@ -203,15 +309,16 @@ base_head() { git -C "$BASE" rev-parse --verify --quiet HEAD; }
 # each head in order, the merge the landing would actually test, never the
 # head pairs from their old common ancestor (a criss-cross conflicts
 # pairwise while it merges cleanly in order, Landing 480). A conflict in
-# derived files alone takes the head's side of them ("theirs"), and that
-# head ends the group: a later head waits for the next. Then it runs the
+# derived files alone takes ours, one coherent side of the whole file
+# (never a mix of the two sides' hunks of a generated Go file); the head is
+# OK and later heads keep merging, because the regeneration makes the file
+# again from the merged inputs before anything reads it. Then it runs the
 # source counts and reach's checks on the trial merge of the heads it
 # passes, and fails, after every HOLD and REFUSED line, when any is over or
 # fails.
 precheck() {
   main=$(hub_main) || fail "the hub $HUB has no main"
   held=0
-  ended=
   : >"$2"
   cur=$main
   while read -r b h; do
@@ -219,9 +326,7 @@ precheck() {
     side=ours
     pm_out=
     tip=$(git -C "$HUB" rev-parse --verify --quiet "refs/heads/$b^{commit}" || true)
-    if [ -n "$ended" ]; then
-      reason="waits for the next landing: $ended takes its side of a derived file"
-    elif [ "$tip" != "$h" ]; then
+    if [ "$tip" != "$h" ]; then
       reason="the hub's $b is at ${tip:-nothing}, not $h"
       fix=$(lane_fix "$b" "$h" "$tip") && reason="$reason; fix: $fix"
     else
@@ -241,10 +346,10 @@ precheck() {
             reason="conflict with the heads before it in source: $src"
           fi
         else
-          side=theirs
-          pm_out=$(git -C "$HUB" merge-tree --write-tree --no-messages -Xtheirs "$cur" "$h")
-          pm_r=$?
-          [ "$pm_r" -le 1 ] || { printf 'land: git merge-tree -Xtheirs failed (%s) on the trial and %s\n' "$pm_r" "$b" >&2; exit 2; }
+          side=ours
+          pm_tree=$(printf '%s\n' "$pm_out" | head -n 1)
+          pm_out=$(side_tree "$pm_tree" "$cur" "$pm_files") ||
+            { printf 'land: cannot keep one side of the derived files (%s) on the trial and %s\n' "$cur" "$b" >&2; exit 2; }
         fi
       fi
       if [ -z "$reason" ]; then
@@ -259,7 +364,6 @@ precheck() {
     else
       echo "OK $b $h ($side)"
       echo "$b $h $side" >>"$2"
-      [ "$side" = ours ] || ended=$b
     fi
   done <"$1"
   TRIAL_CUR=$cur
@@ -287,34 +391,46 @@ precheck_drop_bad() {
       continue
     fi
     files=$(conflicts "$main" "$h") || exit 2
-    src=$(sources "$files")
-    if [ -z "$src" ] && [ -n "$files" ]; then
-      side=theirs
-    fi
+    # A conflict in derived files alone is resolved by ours on the merge
+    # below (the file is made again from the merged inputs), so the side
+    # stays ours: one coherent file, never two sides' hunks.
     echo "OK $b $h ($side)"
     echo "$b $h $side" >>"$2"
   done <"$1"
   [ "$held" -eq 0 ]
 }
 
-# batch_tree prints the tree the landing would test: main ($1) with each
-# head of $2 ("BRANCH HASH SIDE" lines) merged in order, a head that takes
-# its side of a derived file merged with -X theirs. Each step is a trial
-# merge (git merge-tree) on a commit object that no ref names; nothing is
-# checked out.
+# batch_tree prints the commit of the tree the landing would test: main
+# ($1) with each head of $2 ("BRANCH HASH SIDE" lines) merged in order, a
+# conflict in derived files alone resolved by one coherent side of each
+# whole file (the branch's, "ours", or the head's, "theirs"). A conflict in
+# source files is refused when $3 is "strict" (a pre-flight tests only the
+# tree a landing would make); the mode reader, which only compares inputs,
+# keeps one side as before. Each step is a trial merge (git merge-tree) on a
+# commit object that no ref names; nothing is checked out.
 batch_tree() {
   bt_c=$1
+  bt_strict=${3:-}
   bt_t=$(git -C "$HUB" rev-parse --verify --quiet "$1^{tree}") || return 2
   while read -r bt_b bt_h bt_s; do
-    bt_x=
-    [ "$bt_s" = ours ] || bt_x=-Xtheirs
-    bt_out=$(git -C "$HUB" merge-tree --write-tree --no-messages $bt_x "$bt_c" "$bt_h")
-    [ $? -le 1 ] || return 2
+    bt_side=$bt_c
+    [ "$bt_s" = ours ] || bt_side=$bt_h
+    bt_out=$(git -C "$HUB" merge-tree --write-tree --name-only --no-messages "$bt_c" "$bt_h")
+    bt_r=$?
+    [ "$bt_r" -le 1 ] || return 2
     bt_t=$(printf '%s\n' "$bt_out" | head -n 1)
+    if [ "$bt_r" = 1 ]; then
+      bt_files=$(printf '%s\n' "$bt_out" | sed 1d | sort -u)
+      if [ -n "$bt_strict" ]; then
+        bt_src=$(sources "$bt_files")
+        [ -z "$bt_src" ] || { echo "CONFLICT in source: $bt_src" >&2; return 2; }
+      fi
+      bt_t=$(side_tree "$bt_t" "$bt_side" "$bt_files") || return 2
+    fi
     bt_c=$(GIT_AUTHOR_NAME=land GIT_AUTHOR_EMAIL=land@localhost GIT_COMMITTER_NAME=land GIT_COMMITTER_EMAIL=land@localhost \
       git -C "$HUB" commit-tree "$bt_t" -p "$bt_c" -p "$bt_h" -m "land: pre-check trial merge of $bt_b") || return 2
   done <"$2"
-  echo "$bt_t"
+  echo "$bt_c"
 }
 
 # source_counts runs, on the batch's trial merge commit ($2), every check
@@ -335,7 +451,11 @@ source_counts() {
 # of every touched Ergo package and its importers. reach reads the trial
 # tree, a scratch checkout of $2, so a package a head deletes (or leaves
 # without .ergo files) is not named as one, while its importers at the trial
-# still are. Each line runs in that checkout with the trial's own checker:
+# still are. Before the trial's checker is built, a trial diff that touches
+# an input of the linked compiler makes the derived files again in that
+# checkout (LAND_DERIVED_REGEN): the merge took one coherent side of them,
+# and the tree's own generator is the only thing that makes them true of the
+# merged inputs. Each line runs in that checkout with the trial's own checker:
 # bin/ergo built there once, before the first line, so a guard row finds it
 # and the importer checks run the trial's binary (LAND_ERGO overrides; the
 # hub's bin/ergo is never used). A failed line is judged once more on a
@@ -361,6 +481,43 @@ reach_checks() {
     echo "REFUSED reach: cannot check out the trial $2"
     rm -rf "$rc_dir"
     return 1
+  fi
+  # Before the trial's checker is built, make the derived files again in the
+  # trial tree when the trial diff touches an input of the linked compiler:
+  # a merge takes one whole side of a generated file, so what it holds is
+  # stale until the tree's own generator runs. scripts/land/changed asks the
+  # generator for its input list; a failure to compute it refuses the trial,
+  # never guesses. LAND_TOOLS=skip keeps the dry path: nothing regenerates or
+  # builds there.
+  if [ "$TOOLS" = run ]; then
+    rc_changed=$rc_dir/changed
+    if ! rc_cout=$( cd "$rc_tree" && bounded sh -c "go build -o '$rc_changed' ./scripts/land/changed" </dev/null 2>&1 ); then
+      [ -z "$rc_cout" ] || printf '%s\n' "$rc_cout"
+      echo "REFUSED reach: cannot build the changed tool in the trial to ask whether a derived file needs making again"
+      rm -rf "$rc_dir"
+      return 1
+    fi
+    rc_in=$( cd "$rc_tree" && "$rc_changed" -dir "$rc_tree" -base "$1" -head "$2" linked 2>&1 )
+    rc_ir=$?
+    case $rc_ir in
+      0)
+        echo "== regenerate the derived files in the trial (inputs changed: $(printf '%s\n' "$rc_in" | head -n 3 | tr '\n' ' '))"
+        if ! rc_gout=$( cd "$rc_tree" && bounded sh -c "$REGEN" </dev/null 2>&1 ); then
+          [ -z "$rc_gout" ] || printf '%s\n' "$rc_gout"
+          echo "REFUSED reach: the derived files did not regenerate in $rc_tree"
+          rm -rf "$rc_dir"
+          return 1
+        fi
+        echo "exit 0 $(now)"
+        ;;
+      1) ;;
+      *)
+        [ -z "$rc_in" ] || printf '%s\n' "$rc_in"
+        echo "REFUSED reach: cannot read the trial's linked inputs"
+        rm -rf "$rc_dir"
+        return 1
+        ;;
+    esac
   fi
   rc_build=
   rc_own=
@@ -490,6 +647,7 @@ sset() {
 
 # mark records the step reached; the dry run's kill point is here.
 mark() {
+  [ -z "$PREFLIGHT" ] || return 0
   sset step "$1"
   if [ -n "$KILL_AT" ] && [ "$KILL_AT" = "$1" ]; then
     echo "KILLED at $1 (LAND_KILL_AT)"
@@ -564,6 +722,7 @@ bounded() {
 
 step() {
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  PF_STEP=$*
   echo "== $*"
   "$@"
   r=$?
@@ -762,6 +921,7 @@ lander_agree() {
 # commands and nb2agree, in both modes, and names every failed line at the
 # end. A failed build of bin/ergo before it stops the landing at the build.
 light_verify() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the Light verify"
   lv_vf=${ACTIVE_VF:-$VF}
   n=$(grep -c . "$lv_vf" || true)
   echo "== LIGHT VERIFY ($n)"
@@ -779,10 +939,25 @@ light_verify() {
   return 1
 }
 
+# pf_red records a failed step or Done of a pre-flight and keeps going:
+# every step and every Done after it still runs, the trial lane stays
+# untouched on disk, and the summary names each red with its branch.
+pf_red() {
+  PF_REDS=$((PF_REDS + 1))
+  PF_FAILS="$PF_FAILS  exit $1: $2${3:+ ($3)}$NL"
+  echo "PREFLIGHT RED${3:+ ($3)}: exit $1: $2"
+}
+
 # failed ends a landing that stopped. Before the hub and origin moved:
 # the lane is cleaned and the lease ended at main. After: the state stays
-# for resume, which finishes it.
+# for resume, which finishes it. In a pre-flight it only records the red:
+# nothing is cleaned, leased or ended.
 failed() {
+  if [ -n "$PREFLIGHT" ]; then
+    pf_red "$1" "${PF_STEP:-step}" "g$G"
+    STEP_FAILED=0
+    return 0
+  fi
   if [ "$DROP_RETRY" = 1 ]; then
     STEP_FAILED=$1
     return "$1"
@@ -956,6 +1131,7 @@ ratchet_check() {
 # per-(code, kind) count rising above the candidate's pre-regeneration file)
 # fails the landing with the text in the log.
 ratchet_make() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the check ratchet"
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
   ch=$(ratchet_inputs | xargs git diff --name-only "$P" HEAD -- | head -n 3 | tr '\n' ' ')
   if [ -z "$ch" ]; then
@@ -1003,6 +1179,7 @@ prebuilt_inputs() {
 # candidate when its inputs at main and the candidate, or the file itself,
 # differ; a host that cannot (LAND_PREBUILT=check) fails the landing then.
 prebuilt_make() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the prebuilt runtime"
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
   ch=$({ prebuilt_inputs "$P"; prebuilt_inputs HEAD; echo compiler/nativert/prebuilt_linux_amd64.ergo; } |
     sort -u | xargs git diff --name-only "$P" HEAD -- | tr '\n' ' ')
@@ -1053,7 +1230,7 @@ changed_for() {
 # out. Sets MODE_DERIVED and, for a bump, MODE_FILES (the first three changed
 # inputs), and fails when the input list cannot be computed.
 derive_mode() {
-  dm_bin=$STATE_DIR/land-mode.changed
+  dm_bin=$STATE_DIR/land-mode-g$G.changed
   dm_build=$( (cd "$HUB" && go build -o "$dm_bin" ./scripts/land/changed) 2>&1 )
   dm_r=$?
   if [ "$dm_r" != 0 ]; then
@@ -1082,6 +1259,7 @@ derive_mode() {
 
 # bodies_make runs exportgen and update-bodies.sh when bodies' closure changed.
 bodies_make() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the runtime body table"
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
   BODIES_CHANGED=0
   ch=$(changed_for bodies)
@@ -1107,6 +1285,7 @@ bodies_make() {
 
 # stdsnap_make runs stdlaws and -update-std-snapshot when stdsnap's closure changed.
 stdsnap_make() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the std snapshot"
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
   STDSNAP_CHANGED=0
   ch=$(changed_for stdsnap)
@@ -1132,6 +1311,7 @@ stdsnap_make() {
 
 # dodfloor_make runs dodfloor -check when dodfloor's closure changed.
 dodfloor_make() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the DoD floor"
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
   ch=$(changed_for dodfloor)
   r=$?
@@ -1146,6 +1326,105 @@ dodfloor_make() {
   fi
   echo "-- dodfloor: inputs changed (first: $ch)"
   seamed "${LAND_DODFLOOR:-}" "$DODFLOOR"
+}
+
+# gen_module DIR prints the root folder of the module holding DIR: the
+# nearest ancestor (itself included) with ergo.mod or go.mod, else '.'.
+gen_module() {
+  gm=$1
+  while [ "$gm" != . ] && [ ! -f "$LANE/$gm/go.mod" ] && [ ! -f "$LANE/$gm/ergo.mod" ]; do
+    gm=$(dirname "$gm")
+  done
+  printf '%s\n' "$gm"
+}
+
+# surfaces_affected prints one TAB line "MODULE KIND DIR TYPE" per folder
+# `ergo gen` wrote that this landing must write again, api hubs first: a
+# diff that touches a generator's own sources affects every folder, otherwise
+# a folder is affected when the diff touches the module that holds it (the
+# nearest ancestor of its contract with ergo.mod or go.mod). A marker whose
+# contract folder is a module root belongs to the linked generator, not
+# `ergo gen` (which reads a package inside a module): it is left alone.
+surfaces_affected() {
+  sa_files=$STATE_DIR/g$G.surfaces.files
+  sa_mods=$STATE_DIR/g$G.surfaces.modules
+  sa_marks=$STATE_DIR/g$G.surfaces.marks
+  git -C "$LANE" diff --name-only "$P" HEAD >"$sa_files" || return 2
+  : >"$sa_mods"
+  sa_all=0
+  while IFS= read -r sa_f; do
+    [ -n "$sa_f" ] || continue
+    case $sa_f in
+      internal/rpcgen/*|internal/cligen/*|internal/apigen/*|internal/mcpgen/*|internal/llmgen/*|internal/genmark/*|compiler/gen/*|cmd/ergo/*)
+        sa_all=1 ;;
+    esac
+    sa_m=$(gen_module "$(dirname "$sa_f")")
+    grep -qxF "$sa_m" "$sa_mods" || printf '%s\n' "$sa_m" >>"$sa_mods"
+  done <"$sa_files"
+  git -C "$LANE" ls-files -- '*/ergo.gen' | sort >"$sa_marks" || return 2
+  for sa_kind in api rpc mcp cli llm fleet schema; do
+    while IFS= read -r sa_mark; do
+      [ -n "$sa_mark" ] || continue
+      [ "$(sed -n '1s/^kind //p' "$LANE/$sa_mark")" = "$sa_kind" ] || continue
+      grep -qxF "generator ergo gen $sa_kind" "$LANE/$sa_mark" || continue
+      sa_contract=$(dirname "$(dirname "$sa_mark")")
+      if [ -f "$LANE/$sa_contract/go.mod" ] || [ -f "$LANE/$sa_contract/ergo.mod" ]; then
+        continue
+      fi
+      sa_mod=$(gen_module "$sa_contract")
+      if [ "$sa_all" != 1 ] && ! grep -qxF "$sa_mod" "$sa_mods"; then
+        continue
+      fi
+      sa_subj=$(sed -n 's/^subject //p' "$LANE/$sa_mark" | head -n 1)
+      [ -n "$sa_subj" ] || continue
+      sa_dir=$sa_contract
+      [ "$sa_mod" = . ] || sa_dir=${sa_contract#$sa_mod/}
+      printf '%s\t%s\t%s\t%s\n' "$sa_mod" "$sa_kind" "$sa_dir" "${sa_subj##*.}"
+    done <"$sa_marks"
+  done
+}
+
+# surfaces_tool CMD runs one folder's write and check as a tool; under
+# LAND_TOOLS=skip only a dry case's seam (LAND_SURFACES) runs, with CMD in
+# LAND_SURFACE_CMD so it can see, and stand in for, the folder's command.
+surfaces_tool() {
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  if [ "$TOOLS" = skip ] && [ -z "$SURFACES" ]; then
+    echo "== $1"
+    echo "exit 0 $(now) (skipped: LAND_TOOLS=skip)"
+    return
+  fi
+  if [ -n "$SURFACES" ]; then
+    step bounded env LAND_SURFACE_CMD="$1" sh -c "$SURFACES"
+  else
+    step bounded sh -c "$1"
+  fi
+}
+
+# surfaces_make writes again every folder `ergo gen` wrote that the group's
+# diff affects, and checks each is current, after bin/ergo is built: the
+# candidate's own binary must make the candidate's files, or a generator head
+# composed with a head that adds a surface (or a contract head beside the
+# generated files) lands a stale generated folder.
+surfaces_make() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the generated surfaces"
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  sa_list=$STATE_DIR/g$G.surfaces.list
+  if ! surfaces_affected >"$sa_list"; then
+    echo "SURFACES FAILED: cannot read the group's diff"
+    failed 1
+    return 1
+  fi
+  if [ ! -s "$sa_list" ]; then
+    echo "-- surfaces: no generated folder affected"
+    return 0
+  fi
+  echo "-- surfaces: $(grep -c . "$sa_list") folders written again from their contracts"
+  while IFS=$TAB read -r sm_mod sm_kind sm_dir sm_type; do
+    [ -n "$sm_type" ] || continue
+    sm_cmd="( cd '$LANE/$sm_mod' && '$LANE/bin/ergo' gen $sm_kind '$sm_dir.$sm_type' && '$LANE/bin/ergo' gen $sm_kind --check '$sm_dir.$sm_type' )"
+    surfaces_tool "$sm_cmd"
+  done <"$sa_list"
 }
 
 # run_candidate runs gated regenerations, builds and light_verify on ACTIVE_HF.
@@ -1172,6 +1451,7 @@ run_candidate() {
   tool go test -count=1 -run '^TestLinkedGoIsFresh$' ./cmd/ergo
   dodfloor_make
   [ "$MODE" = bump ] || tool go build -o bin/ergo ./cmd/ergo
+  surfaces_make
   ratchet_make
   mark regenerated
   filter_verify "$ACTIVE_HF" "$VF" "$ACTIVE_VF"
@@ -1317,6 +1597,8 @@ parse_heads() {
   MODE=
   DROP_BAD=0
   WRITE_TRIAL=0
+  PF_LANE=
+  PF_DONES=
   while [ "$#" -gt 0 ]; do
     case $1 in
       --write-trial) WRITE_TRIAL=1; shift ;;
@@ -1343,6 +1625,14 @@ parse_heads() {
         VERIFY_OWNERS="$VERIFY_OWNERS$2$NL"
         shift 3
         ;;
+      --done-for)
+        [ "$#" -ge 3 ] || fail '--done-for needs BRANCH CMD'
+        case $2 in '' | *" "* | *"$NL"*) fail "not a branch name: $2" ;; esac
+        case $3 in *"$NL"*) fail 'a --done-for command is one line' ;; esac
+        PF_DONES="$PF_DONES$2$TAB$3$NL"
+        shift 3
+        ;;
+      --lane) [ "$#" -ge 2 ] || fail '--lane needs a directory'; PF_LANE=$2; shift 2 ;;
       --drop-bad) DROP_BAD=1; shift ;;
       --group) [ "$#" -ge 2 ] || fail '--group needs a name'; G=$2; shift 2 ;;
       --mode) [ "$#" -ge 2 ] || fail '--mode needs ordinary or bump'; MODE=$2; shift 2 ;;
@@ -1359,8 +1649,125 @@ parse_heads() {
   fi
 }
 
+# preflight_usage prints what 'land.sh preflight' does and how to call it.
+preflight_usage() {
+  printf '%s\n' \
+    'land.sh preflight --group G [--lane DIR] [--mode ordinary|bump] --head BRANCH=HASH...' \
+    '                 [--done-for BRANCH CMD]... [--verify CMD]... [--verify-for BRANCH CMD]...' \
+    '' \
+    'Run the landing steps of group G without claiming it: the trial merge of the heads' \
+    'on the hub main in a scratch lane, the candidate steps (the derived members, bin/ergo,' \
+    'the check ratchet), the Light verify, and each --done-for command in that lane with' \
+    'LANE exported and VERIFY_STOP=0. Every step and every Done runs even after a red, and' \
+    'the summary names each one. It claims no group, opens no lease, pushes nothing and' \
+    'moves no hub, origin or base ref; on a red the trial lane is kept for attribution.' \
+    "--lane is the scratch checkout (default: $STATE_DIR/preflight-g<G>)."
+}
+
+# need_preflight checks what a pre-flight uses: the hub, and the dry run's
+# bounds when it is one. It asks for neither a ledger store nor the base.
+need_preflight() {
+  [ -d "$HUB/.git" ] || fail "no hub at $HUB"
+  dry_guard
+}
+
+# preflight_lock holds a pre-flight's own lock, never the landing's
+# run.lock, so a pre-flight for another group can run beside the landing.
+preflight_lock() {
+  mkdir -p "$STATE_DIR" "$LOGS" || fail "cannot make $STATE_DIR or $LOGS"
+  exec 8>"$STATE_DIR/preflight-g$G.lock"
+  flock -n 8 || fail "a pre-flight for g$G is running (preflight-g$G.lock is held)"
+}
+
+# preflight_lane makes or updates the scratch checkout at the trial merge
+# $1. It never deletes one: a tree kept from a red pre-flight is refused
+# until the owner has read it, or until --lane names another.
+preflight_lane() {
+  if [ -e "$LANE" ]; then
+    [ -d "$LANE/.git" ] || fail "the trial lane $LANE is not a git checkout"
+    [ -z "$(git -C "$LANE" status --porcelain)" ] ||
+      fail "the trial lane $LANE holds a kept tree (a red pre-flight?); read it, then remove it or pass --lane"
+  else
+    mkdir -p "$(dirname "$LANE")" || fail "cannot make $(dirname "$LANE")"
+    git clone -q --shared --no-checkout "$HUB" "$LANE" || fail "cannot make the trial lane $LANE"
+  fi
+  git -C "$LANE" checkout -q --detach "$1" || fail "cannot check out the trial $1 in $LANE"
+}
+
+# preflight_dones runs each --done-for command in the trial lane, with LANE
+# exported and VERIFY_STOP=0, and never stops at a red: one Done that fails
+# hides no Done after it.
+preflight_dones() {
+  [ -n "$PF_DONES" ] || return 0
+  printf '%s' "$PF_DONES" >"$PF_DONE_FILE" || fail "cannot write $PF_DONE_FILE"
+  while IFS="$TAB" read -r pd_b pd_c; do
+    [ -n "$pd_b" ] || continue
+    echo "== done-for $pd_b: $pd_c"
+    ( cd "$LANE" && export LANE="$LANE" VERIFY_STOP=0 && bounded timeout "$VERIFY_TIMEOUT" sh -c "$pd_c" </dev/null )
+    pd_r=$?
+    echo "exit $pd_r $(now)"
+    [ "$pd_r" = 0 ] || pf_red "$pd_r" "--done-for $pd_b: $pd_c" "$pd_b"
+  done <"$PF_DONE_FILE"
+}
+
+# do_preflight runs the landing's own steps on the trial lane without
+# claiming the group: run_candidate (whose every red is recorded, never
+# fatal), the regeneration commit a landing would make, then each Done.
+# It ends with the summary and a red exit, and leaves the lane as it is.
+do_preflight() {
+  cd "$LANE" || fail "no trial lane at $LANE"
+  export GOMAXPROCS="$PROCS" GOTOOLCHAIN=local ERGO_FALLBACK=off
+  unset GOMEMLIMIT
+  PREFLIGHT=1
+  run_candidate
+  git add -A && git commit -q -m "chore: regenerate (pre-flight g$G)" || true
+  preflight_dones
+  if [ "$PF_REDS" -ne 0 ]; then
+    echo "PREFLIGHT RED: $PF_REDS red(s):"
+    printf '%s' "$PF_FAILS"
+    echo "PREFLIGHT RED: the trial lane is kept at $LANE for attribution"
+    return 1
+  fi
+  echo "PREFLIGHT OK $TRIAL (trial lane $LANE)"
+}
+
+cmd_preflight() {
+  case ${1:-} in --help | -h) preflight_usage; return 0 ;; esac
+  parse_heads "$@"
+  [ "$DROP_BAD" = 0 ] || fail '--drop-bad is a run option, not a pre-flight one'
+  [ "$WRITE_TRIAL" = 0 ] || fail '--write-trial is a precheck option'
+  case $G in '' | *[!A-Za-z0-9._-]*) fail "--group is a name of letters, digits, '.', '_' or '-': '$G'" ;; esac
+  case $MODE in '' | ordinary | bump) ;; *) fail "--mode is ordinary or bump, not '$MODE'" ;; esac
+  LANE=${PF_LANE:-$STATE_DIR/preflight-g$G}
+  case $LANE in /*) ;; *) fail "--lane is an absolute path: $LANE" ;; esac
+  need_preflight
+  preflight_lock
+  P=$(hub_main) || fail 'the hub has no main'
+  HF=$STATE_DIR/preflight-g$G.heads
+  VF=$STATE_DIR/preflight-g$G.verify
+  printf '%s' "$HEADS" | awk '{ print $1, $2, "ours" }' >"$HF" || fail "cannot write $HF"
+  TRIAL=$(batch_tree "$P" "$HF" strict) || fail "the trial merge of main $P and the heads failed"
+  derive_mode "$P" "$HF" || fail 'cannot derive the mode from the trial tree'
+  case $MODE in
+    '') MODE=$MODE_DERIVED ;;
+    ordinary)
+      [ "$MODE_DERIVED" = ordinary ] ||
+        fail "MODE: bump needed: $MODE_FILES (a head changes an input of the linked compiler; leave --mode out, or state bump)" ;;
+  esac
+  if [ "$MODE" = bump ] && [ "$MODE_DERIVED" = ordinary ]; then
+    echo 'MODE: bump stated, ordinary would do'
+  fi
+  printf '%s' "$VERIFY" >"$VF" || fail "cannot write $VF"
+  ACTIVE_HF=$HF
+  ACTIVE_VF=$STATE_DIR/preflight-g$G.active.verify
+  PF_DONE_FILE=$STATE_DIR/preflight-g$G.dones
+  preflight_lane "$TRIAL"
+  do_preflight
+}
+
 cmd_precheck() {
   parse_heads "$@"
+  [ -z "$PF_LANE$PF_DONES" ] || fail '--lane and --done-for are preflight options'
   tmp=$(mktemp) || fail 'mktemp'
   printf '%s' "$HEADS" >"$tmp.in"
   precheck "$tmp.in" "$tmp"
@@ -1376,6 +1783,7 @@ cmd_precheck() {
 
 cmd_run() {
   parse_heads "$@"
+  [ -z "$PF_LANE$PF_DONES" ] || fail '--lane and --done-for are preflight options'
   case $G in '' | *[!A-Za-z0-9._-]*) fail "--group is a name of letters, digits, '.', '_' or '-': '$G'" ;; esac
   case $MODE in '' | ordinary | bump) ;; *) fail "--mode is ordinary or bump, not '$MODE'" ;; esac
   need
@@ -1537,12 +1945,14 @@ main() {
   [ "$#" -gt 0 ] && shift
   case $command in
     precheck) cmd_precheck "$@" ;;
+    preflight) cmd_preflight "$@" ;;
+    derived) cmd_derived "$@" ;;
     run) cmd_run "$@" ;;
     status) cmd_status ;;
     resume) cmd_resume ;;
     abandon) cmd_abandon ;;
     observe) cmd_observe "$@" ;;
-    *) sed -n '2,13p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,31p' "$0" >&2; exit 2 ;;
   esac
 }
 

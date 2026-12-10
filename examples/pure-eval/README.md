@@ -4,7 +4,7 @@ A token-bucket rate limiter. A bucket holds tokens up to its capacity, each requ
 
 Tag: `default`. It is an original program in a neutral domain. Its goldens were written by hand from the rules below.
 
-The point of the example is **check-time evaluation**: the limiter is pure, so `ergo check` runs its tests and laws itself, with no Go build, and gives the same verdicts as `ergo test` ([testing](../../docs/testing.md#check-time-evaluation)).
+The point of the example is **check-time evaluation**: the limiter is pure, so `ergo check` runs its tests and laws itself, with no Go build, and gives the same verdicts as `ergo test` (`TestTiersAgree`, `internal/stage0/eval`).
 
 ## Rules
 
@@ -43,7 +43,7 @@ A module of packages (`ergo.mod`: `module pureeval`), in the Go layout:
 
 The evaluation's summary status is `passed` and the exit status is 0. `ergo test limit` runs the same six and passes.
 
-**Natives.** `TextIsLowerCase` calls `strings.ToLower`, a std function with no Ergo body. Check-time evaluation never runs Go code, so it runs its own implementation of the function (a native, [testing.md](../../docs/testing.md#check-time-evaluation)), which `TestNativesAgreeWithRuntime` holds to the built program's. A std function with no native is skipped, with the reason `a Go function (NAME), even a pure one` and the replay command `ergo test limit --seed 1`; `ergo test` still runs it.
+**Natives.** `TextIsLowerCase` calls `strings.ToLower`, a std function with no Ergo body. Check-time evaluation never runs Go code, so it runs its own implementation of the function (a native), which `TestNativesAgreeWithRuntime` holds to the built program's. A std function with no native is skipped, with the reason `a Go function (NAME), even a pure one` and the replay command `ergo test limit --seed 1`; `ergo test` still runs it.
 
 ## A mutant
 

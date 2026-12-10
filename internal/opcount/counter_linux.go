@@ -10,8 +10,6 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
-
-	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // perfEventAttr is the first version of the kernel's struct
@@ -117,14 +115,17 @@ func Available() error {
 	return nil
 }
 
-// Count starts cmd under proclimit's memory limit (0: none), in a process
-// group of its own, waits for it, and measures it (Run). Its output should
-// go to files, not pipes: Wait waits for a pipe that a left process holds.
-// A process of the group still running after the program exits is killed
-// with the group, and the run is RunIncomplete. The count also holds the
-// instructions of proclimit's bound helper between its exec and the
-// program's exec: the same for every run of one caller, so it cancels in a
-// slope and in a comparison of two programs by one caller.
+// Count starts cmd under the memory bound (0: none) through the same
+// re-exec a proclimit.Start makes: the caller's binary raises its own
+// oom_score_adj, sets its own RLIMIT_DATA, and execs the program, whose
+// first instruction already runs under both. It starts the program in a
+// process group of its own, waits for it, and measures it (Run). Its output
+// should go to files, not pipes: Wait waits for a pipe that a left process
+// holds. A process of the group still running after the program exits is
+// killed with the group, and the run is RunIncomplete. The count also holds
+// the instructions of the bound helper between its exec and the program's
+// exec: the same for every run of one caller, so it cancels in a slope and
+// in a comparison of two programs by one caller.
 // The error is for a program that could not start.
 func Count(cmd *exec.Cmd, limit uint64) (Run, error) {
 	// A per-thread counter is inherited only by the processes this thread
@@ -140,8 +141,17 @@ func Count(cmd *exec.Cmd, limit uint64) (Run, error) {
 	if fd >= 0 {
 		defer syscall.Close(fd)
 	}
-	if err := proclimit.Start(cmd, limit); err != nil {
+	traced, err := startTraced(cmd, limit)
+	if err != nil {
 		return Run{}, err
+	}
+	// The peak is the program's own (peak_linux.go): a program stopped at
+	// its exec gives it; one whose host refused ptrace has none, and
+	// wait4's Maxrss (the pre-exec parent's peak too) is not reported in
+	// its place.
+	peakKiB := int64(0)
+	if traced {
+		peakKiB, _ = tracePeak(cmd)
 	}
 	waitErr := cmd.Wait()
 	r := Run{Wait: waitErr}
@@ -163,11 +173,11 @@ func Count(cmd *exec.Cmd, limit uint64) (Run, error) {
 		if ru, ok := state.SysUsage().(*syscall.Rusage); ok {
 			r.UserCPU = time.Duration(ru.Utime.Nano())
 			r.SysCPU = time.Duration(ru.Stime.Nano())
-			r.MaxRSSKiB = int64(ru.Maxrss) // int32 on 386
 		}
 	} else if waitErr != nil {
 		r.Incomplete = waitErr.Error()
 	}
+	r.MaxRSSKiB = peakKiB
 	if fd < 0 {
 		r.Uncounted, r.Why = NoCounter, fmt.Sprintf("perf_event_open of user-space instructions: %v", openErr)
 		return r, nil

@@ -75,7 +75,6 @@ content-mappers	content mappers / caching and incremental invalidation	3
 content-mappers	content mappers / caching and incremental invalidation	4
 content-mappers	content mappers / caching and incremental invalidation	5
 content-mappers	content mappers / core contract	1
-content-mappers	content mappers / core contract	2
 content-mappers	content mappers / core contract	3
 content-mappers	content mappers / core contract	4
 content-mappers	content mappers / core contract	5
@@ -209,9 +208,6 @@ interop	go interop: import go, bindings and adapters / go any	4
 interop	go interop: import go, bindings and adapters / go calls ergo	3
 interop	go interop: import go, bindings and adapters / go calls ergo	4
 interop	go interop: import go, bindings and adapters / go calls ergo	5
-interop	go interop: import go, bindings and adapters / go errors	1
-interop	go interop: import go, bindings and adapters / go errors	2
-interop	go interop: import go, bindings and adapters / go errors	3
 interop	go interop: import go, bindings and adapters / go errors	4
 interop	go interop: import go, bindings and adapters / go errors	5
 interop	go interop: import go, bindings and adapters / go errors	6
@@ -435,8 +431,6 @@ runtime	runtime rules / interruption points	3
 runtime	runtime rules / interruption points	4
 runtime	runtime rules / interruption points	5
 runtime	runtime rules / machines and actors	3
-runtime	runtime rules / machines and actors	5
-runtime	runtime rules / machines and actors	7
 runtime	runtime rules / observability and supervision / context through with	1
 runtime	runtime rules / observability and supervision / context through with	2
 runtime	runtime rules / observability and supervision / context through with	3
@@ -488,11 +482,6 @@ runtime	runtime rules / tasks	9
 runtime	runtime rules / tests	1
 runtime	runtime rules / tests	2
 runtime	runtime rules / tests	8
-runtime	runtime rules / timeouts	11
-runtime	runtime rules / timeouts	2
-runtime	runtime rules / timeouts	3
-runtime	runtime rules / timeouts	5
-runtime	runtime rules / timeouts	6
 runtime	runtime rules / timeouts	7
 runtime	runtime rules / timeouts	9
 stdlib	standard library outline / actors	1
@@ -897,8 +886,6 @@ stdlib	standard library outline / temporal	2
 stdlib	standard library outline / temporal	3
 stdlib	standard library outline / temporal	4
 stdlib	standard library outline / testing	1
-stdlib	standard library outline / testing	11
-stdlib	standard library outline / testing	12
 stdlib	standard library outline / testing	13
 stdlib	standard library outline / testing	15
 stdlib	standard library outline / testing	16
@@ -913,7 +900,6 @@ stdlib	standard library outline / testing	3
 stdlib	standard library outline / testing	4
 stdlib	standard library outline / testing	5
 stdlib	standard library outline / testing	6
-stdlib	standard library outline / testing	8
 stdlib	standard library outline / testing / explored schedules	1
 stdlib	standard library outline / testing / explored schedules	2
 stdlib	standard library outline / testing / explored schedules	3
@@ -985,7 +971,6 @@ stdlib	standard library outline / ui	22
 stdlib	standard library outline / ui	23
 stdlib	standard library outline / ui	3
 stdlib	standard library outline / ui	4
-stdlib	standard library outline / ui	6
 stdlib	standard library outline / ui	7
 stdlib	standard library outline / ui	8
 stdlib	standard library outline / ui	9
@@ -997,7 +982,6 @@ stdlib	standard library outline / ui layout	1
 stdlib	standard library outline / ui layout	2
 stdlib	standard library outline / ui layout	3
 stdlib	standard library outline / ui layout	4
-stdlib	standard library outline / ui layout	6
 stdlib	standard library outline / ui layout	7
 stdlib	standard library outline / url	1
 stdlib	standard library outline / url	2
@@ -1046,7 +1030,6 @@ types	types / capabilities	6
 types	types / codecs	3
 types	types / codecs	4
 types	types / codecs	5
-types	types / codecs	6
 types	types / conversions	1
 types	types / conversions	3
 types	types / defects	1
@@ -1112,8 +1095,6 @@ types	types / tuples	2
 types	types / tuples	3
 types	types / tuples	4
 types	types / tuples	5
-types	types / unions	2
-types	types / unions	4
 types	types / unions	5
 types	types / unions	8
 types	types / zero values and definite initialisation	1

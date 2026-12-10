@@ -68,10 +68,15 @@ type Run struct {
 	// Incomplete says why the run did not finish ("" when it exited 0 and
 	// left no process): the run is then RunIncomplete, whatever it counted.
 	Incomplete string
-	// UserCPU, SysCPU and MaxRSSKiB are wait4's rusage of the program and
-	// the descendants it waited for.
+	// UserCPU and SysCPU are wait4's rusage of the program and the
+	// descendants it waited for.
 	UserCPU, SysCPU time.Duration
-	MaxRSSKiB       int64
+	// MaxRSSKiB is the program's own peak resident set (VmHWM, after its
+	// exec), 0 when the host could not trace the run. It is not wait4's
+	// Maxrss, which also carries the peak of the memory image the
+	// program's exec replaced: a 52 KB program started from a 20 MiB Go
+	// process reported the Go process's peak.
+	MaxRSSKiB int64
 	// Wait is the error cmd.Wait returned: an *exec.ExitError for a
 	// nonzero exit or a signal.
 	Wait error

@@ -1,0 +1,55 @@
+import filepath
+import fs
+import os
+import github.com/cevr/ergo/modules/git/locks
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/pack
+import github.com/cevr/ergo/modules/git/repo
+import github.com/cevr/ergo/modules/git/source
+import github.com/cevr/ergo/modules/git/source/memory
+
+// makeLawLocal makes a fresh bare repository and opens it as the local
+// provider, so a law case's context is a fresh repository under its own
+// TestFolder.
+func makeLawLocal(format oid.Format, label string, host fs.Host) Store fails repo.NotARepository | repo.RefError | repo.ObjectError | repo.IOFailed | pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs TestAmbient {
+	let dir = filepath.Join([]string{os.TestFolder(), label})
+	let r = with context { fs.Files: host, fs.Writes: host, locks.LockOps: locks.NewFSLockOps(host) } {
+		try repo.Init(dir, repo.InitOptions{HashAlg: format, Bare: true, DefaultBranch: "main", RefFormat: repo.RefFiles}, host)
+	}
+	New(Policy{Format: format, Protected: []string{"refs/heads/main"}, MaxBlobBytes: 0}, r.Layout, host)
+}
+
+let onLocalSha1 = context fails repo.NotARepository | repo.RefError | repo.ObjectError | repo.IOFailed | pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs os.TestAmbient {
+	source.Source: try makeLawLocal(oid.Sha1, "law-local-sha1", fs.NewTestHost()),
+}
+
+let onLocalSha256 = context fails repo.NotARepository | repo.RefError | repo.ObjectError | repo.IOFailed | pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs os.TestAmbient {
+	source.Source: try makeLawLocal(oid.Sha256, "law-local-sha256", fs.NewTestHost()),
+}
+
+type agreement {
+	memory memory.Store,
+	local  Store,
+} implements source.ProviderAgreement
+
+func Memory(a agreement) source.Source {
+	a.memory
+}
+
+func Local(a agreement) source.Source {
+	a.local
+}
+
+let onAgreeSha1 = context fails repo.NotARepository | repo.RefError | repo.ObjectError | repo.IOFailed | pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs os.TestAmbient {
+	source.ProviderAgreement: agreement{
+		memory: memory.New(memory.Policy{Format: oid.Sha1, Protected: []string{"refs/heads/main"}, MaxBlobBytes: 0}),
+		local:  try makeLawLocal(oid.Sha1, "law-agree-sha1", fs.NewTestHost()),
+	},
+}
+
+let onAgreeSha256 = context fails repo.NotARepository | repo.RefError | repo.ObjectError | repo.IOFailed | pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs os.TestAmbient {
+	source.ProviderAgreement: agreement{
+		memory: memory.New(memory.Policy{Format: oid.Sha256, Protected: []string{"refs/heads/main"}, MaxBlobBytes: 0}),
+		local:  try makeLawLocal(oid.Sha256, "law-agree-sha256", fs.NewTestHost()),
+	},
+}

@@ -1,0 +1,78 @@
+import compiler/check/modcheck
+import compiler/nativert
+import fs
+import fstest
+import os
+import strings
+
+// CapabilityMemberLawRunsPerProviderNatively: the native-tier companion of
+// law CapabilityMemberLawRunsPerProvider. A member law that calls a bare
+// operation and a helper needing its owner capability runs once for each
+// provider of the operation type: the law that holds on both providers
+// holds on the interpreter and the native tier once each; the law whose
+// helper refutes the second provider is caught on that provider with its
+// input. A law that needs another capability, and a law over x Self that
+// also calls the helper, have no value bound for their capability and do
+// not run at all.
+test CapabilityMemberLawRunsPerProviderNatively {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let src = "type Other {\n\tPing() int,\n}\n\nfunc needsOther() bool needs Other { Other.Ping() >= 0 }\n\ntype Role {\n\tGet() int,\n\n\tlaw UsesNeed() { Get() >= -100 && checkNeed() },\n\tlaw UsesNeedStrict() { Get() >= -100 && checkNeedStrict() },\n\tlaw UsesSelfNeed(x Self) { x.Get() >= 0 && checkNeed() },\n\tlaw UsesForeign() { needsOther() },\n}\n\nfunc checkNeed() bool needs Role { Role.Get() >= -100 }\n\nfunc checkNeedStrict() bool needs Role { Role.Get() >= 0 }\n\ntype Good {} implements Role\n\nfunc Get(_ Good) int { 1 }\n\ntype Bad {} implements Role\n\nfunc Get(_ Bad) int { -1 }\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			assert false
+			return
+		}
+	}
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let sum = with onNativeHost {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		RunLoaded(loaded, Options{..DefaultOptions(dir), RuntimeObjs: nativert.PrebuiltLinuxAmd64()})
+	}
+	// Each law runs once per provider: the two UsesNeed runs hold on both
+	// tiers, and the one UsesNeedStrict run that refutes is one interpreter
+	// disagreement with its provider input (a native run follows a holding
+	// interpreter run only).
+	assert sum.Total == 4 && sum.Holds == 3 && sum.Disagree == 1 && sum.Refused == 0
+	assert sum.NativeHolds == 3 && sum.NativeDisagree == 0 && sum.NativeRefused == 1
+	let mut okGood = false
+	let mut okBad = false
+	let mut okStrictGood = false
+	let mut okStrictBad = false
+	for r in sum.Results {
+		if r.Label == "law Role.UsesNeed for Good" && r.InterpStatus == VHolds && r.NativeStatus == VHolds && r.CasesRun > 0 {
+			okGood = true
+		}
+		if r.Label == "law Role.UsesNeed for Bad" && r.InterpStatus == VHolds && r.NativeStatus == VHolds && r.CasesRun > 0 {
+			okBad = true
+		}
+		if r.Label == "law Role.UsesNeedStrict for Good" && r.InterpStatus == VHolds && r.NativeStatus == VHolds && r.CasesRun > 0 {
+			okStrictGood = true
+		}
+		if r.Label == "law Role.UsesNeedStrict for Bad" && r.InterpStatus == VDisagree && strings.Contains(r.Input, "provider=Bad{") {
+			okStrictBad = true
+		}
+	}
+	assert okGood && okBad && okStrictGood && okStrictBad
+}
