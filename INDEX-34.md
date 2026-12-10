@@ -1,0 +1,3 @@
+# Ember batch 34, 2026-12-10T20:52:49Z: FOR THE MAC (1 unit; Opus grade; any free lane beside the board lane)
+
+1. BOARD-UI-FLUID-SCALE-BY-TYPE.md: modules/fluid gains Ergo's UI scale as types on the declarations that exist: token.Step gains four text steps (one ladder), a closed Weight replaces look.Text's raw int, a closed 4px SpaceStep is taken by look's gap, padding and margin declarations (an off-scale gap does not compile), and token.Default is proved WCAG AA in light and dark. Base 6dc396da3d9fc93b5a3dbcc0b4c4e25bae40a345 (main 503), branch ember/board-ui-fluid-scale-by-type. Not a bump. About 70 min. It is the first unit of the board's default UI (the owner's design document); the board lane's UI units stack on it later.
