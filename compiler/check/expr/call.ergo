@@ -2028,6 +2028,11 @@ func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, a
 	if store.KindOfType(*s, ty) == store.KPointer {
 		return fieldType(s, k, store.OperandsOf(*s, ty)[0], name, at)
 	}
+	match derivedProviderOperationField(s, k, ty, name, at) {
+	case option.Some{Value: ft}:
+		return some(ft)
+	case option.None:
+	}
 	let (r, targs) = recordOf(*s, k, ty)
 	if r < 0 {
 		return importedField(s, k, ty, name, at)
@@ -2041,6 +2046,196 @@ func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, a
 		}
 	}
 	option.None
+}
+
+// derivedProviderOperationField is the field name of ty (the at-th when at
+// is not negative) when ty is an instance T[S] of a derived provider
+// (type T[S] derive Provider(Of[S](), Of[Op](), Of[NoArgs]())): the
+// record has one field per operation of the capability S, in S's order
+// and named like it, of the plan's field type Op[A, F], A the operation's
+// arguments (its one parameter's type, a tuple of several, NoArgs for
+// none) and F its signature, as the Go checker derives the record
+// (script.go, scriptUnder). None for any other type, or an S whose
+// operations the package cannot read.
+func derivedProviderOperationField(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, at int) option.Option[dense.ID[store.TKey]] {
+	if store.KindOfType(*s, ty) != store.KInstance || store.OperandsOf(*s, ty).Len() != 1 {
+		return option.None
+	}
+	let o = store.OriginOfType(*s, ty)
+	let imp = int(o.Import)
+	let mut dk = k
+	let mut imports = store.ImportPaths(*s)
+	let mut path = ""
+	let mut rec = ""
+	if imp == 0 {
+		rec = store.DeclText(*s, int(o.Decl))
+		let r = recOf(*s, k, rec)
+		if r < 0 || !k.Recs[r].Provider {
+			return option.None
+		}
+	} else {
+		if imp > k.Ifaces.Len() || int(o.Decl) >= k.Ifaces[imp-1].Decls.Len() {
+			return option.None
+		}
+		path = k.Ifaces[imp-1].Path
+		rec = k.Ifaces[imp-1].Decls[int(o.Decl)].Name
+		let di = depOf(k, path)
+		if di < 0 {
+			return option.None
+		}
+		let d = k.Deps[di]
+		let r = recOf(d.S, d.K, rec)
+		if r < 0 || !d.K.Recs[r].Provider {
+			return option.None
+		}
+		dk = d.K
+		imports = store.ImportPaths(d.S)
+	}
+	let ops = match derivedProviderOperations(s, k, store.OperandsOf(*s, ty)[0]) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return option.None
+	}
+	let mut op = -1
+	for j, fd in ops {
+		if op < 0 && (at < 0 && fd.Name == name || j == at) {
+			op = j
+		}
+	}
+	if op < 0 {
+		return option.None
+	}
+	let sig = infer.Unmarked(*s, ops[op].T)
+	if store.KindOfType(*s, sig) != store.KSig {
+		return option.None
+	}
+	let parts = store.OperandsOf(*s, sig)
+	let np = parts.Len() - 3
+	for file, p in dk.Parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				let dn = syntax.Item(p.Tree, root.Decls, i)
+				if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl {
+					continue
+				}
+				let td = syntax.TypeDeclOf(p.Tree, dn)
+				if types.NameText(p, td.Name) != rec {
+					continue
+				}
+				let plan = match dense.Unpack(td.Derive) {
+				case option.Some{Value: v}:
+					v
+				case option.None:
+					return option.None
+				}
+				if syntax.KindOf(p.Tree, plan) != syntax.KCallExpr || syntax.Len(syntax.CallExprOf(p.Tree, plan).Args) != 3 {
+					return option.None
+				}
+				let args = syntax.CallExprOf(p.Tree, plan).Args
+				let mut ts = []dense.ID[store.TKey]{}
+				for x in parts[0:np] {
+					ts = ts.Append(infer.Unmarked(*s, x))
+				}
+				let a = if np == 0 {
+					derivedProviderPlanType(s, k, dk, imports, path, file, syntax.Item(p.Tree, args, 2), []dense.ID[store.TKey]{})
+				} else if np == 1 {
+					some(ts[0])
+				} else {
+					some(store.TTuple(s, ts))
+				}
+				return match a {
+				case option.Some{Value: av}:
+					derivedProviderPlanType(s, k, dk, imports, path, file, syntax.Item(p.Tree, args, 1), []dense.ID[store.TKey]{av, sig})
+				case option.None:
+					option.None
+				}
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+// derivedProviderOperations is the operations of the capability c, each a
+// field of its signature's type, in k's pool: of a capability of the
+// package or of an import, with no type arguments; none for another type.
+func derivedProviderOperations(s mut store.Store, k Pkg, c dense.ID[store.TKey]) option.Option[[]Field] {
+	if store.KindOfType(*s, c) == store.KNamed {
+		let r = recOf(*s, k, store.TypeNameText(*s, store.ArgOf(*s, c)))
+		return if r >= 0 && k.Recs[r].Op { option.Some{Value: k.Recs[r].Fields} } else { option.None }
+	}
+	let (path, name, targs) = importedRec(*s, k, c)
+	if name == "" || targs.Len() != 0 {
+		return option.None
+	}
+	let di = depOf(k, path)
+	if di < 0 {
+		return option.None
+	}
+	let d = k.Deps[di]
+	let r = recOf(d.S, d.K, name)
+	if r < 0 || !d.K.Recs[r].Op {
+		return option.None
+	}
+	let mut out = []Field{}
+	for fd in d.K.Recs[r].Fields {
+		match port(s, k, d, fd.T) {
+		case option.Some{Value: t}:
+			out = out.Append(Field{Name: fd.Name, T: t})
+		case option.None:
+			return option.None
+		}
+	}
+	option.Some{Value: out}
+}
+
+// derivedProviderPlanType is the type a derived provider's plan argument
+// Of[x]() names at args, in k's pool: x a type of the deriving package dk
+// (k itself when path is "", else the import at path), whose imports are
+// imports, or of one of its imports (testing.Op). None when k cannot name
+// it.
+func derivedProviderPlanType(s mut store.Store, k Pkg, dk Pkg, imports []string, path string, file int, call dense.ID[syntax.Node], args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let p = dk.Parsed[file]
+	if syntax.KindOf(p.Tree, call) != syntax.KCallExpr {
+		return option.None
+	}
+	let fun = syntax.CallExprOf(p.Tree, call).Fun
+	if syntax.KindOf(p.Tree, fun) != syntax.KIndexExpr || syntax.Len(syntax.IndexExprOf(p.Tree, fun).Indices) != 1 {
+		return option.None
+	}
+	let x = syntax.Item(p.Tree, syntax.IndexExprOf(p.Tree, fun).Indices, 0)
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.SelectorExpr as se:
+		match bind.ResolutionOf(dk.U, dk.Ps, bind.PNodeOf(dk.Ps, file, se.Sel)) {
+		case bind.Imported as im:
+			let i = int(im.Ref.Import) - 1
+			if i < 0 || i >= imports.Len() {
+				return option.None
+			}
+			imported(s, k, imports[i], types.NameText(p, se.Sel), args)
+		case _:
+			option.None
+		}
+	case _:
+		if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+			return option.None
+		}
+		let tn = types.NameText(p, x)
+		if path != "" {
+			return imported(s, k, path, tn, args)
+		}
+		match store.Lookup(*s, tn) {
+		case option.Some{Value: d}:
+			some(if args.Len() == 0 { store.TNamed(s, d) } else { store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(d))}, args) })
+		case option.None:
+			option.None
+		}
+	}
 }
 
 // resultRows binds a row parameter of f that the arguments leave unbound

@@ -3123,6 +3123,49 @@ law DerivedProviderWrapsAreTyped(n int) {
 	typed == 1 && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
 }
 
+// DerivedProviderOperationFieldCallIsTyped: a field of a derived
+// provider's instance (type Script[S] derive Provider(Of[S](), Of[Op](),
+// Of[NoArgs]())) is the plan's field type at that operation, Op[A, F]
+// with A its arguments and F its signature, so a call of an Op function
+// on it (s.Get.Answer(f), s.Size.Hold(), std/testing's Script laws) is
+// typed and records its instance, as the Go checker types the field
+// (script.go, scriptUnder).
+law DerivedProviderOperationFieldCallIsTyped(n int) {
+	let src = "type Op[A, F] {}\n\nfunc Answer[A, F](o Op[A, F], f F) {}\n\nfunc Hold[A, F](o Op[A, F]) {}\n\ntype NoArgs {}\n\ntype Store {\n\tSize() int,\n\tGet(k string) int,\n}\n\ntype Script[S] derive Provider(Of[S](), Of[Op](), Of[NoArgs]())\n\nfunc f() int {\n\tlet s = Script[Store]{}\n\ts.Get.Answer(func(k string) int { len(k) + \(n % 5) })\n\ts.Size.Hold()\n\t0\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let p = files[0].Parsed
+	let tr = p.Tree
+	let answer = "s.Get.Answer(func(k string) int { len(k) + \(n % 5) })"
+	let mut calls = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KCallExpr {
+			continue
+		}
+		let text = syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]
+		if text == answer || text == "s.Size.Hold()" {
+			let at = bind.PNodeOf(ps, 0, x)
+			let mut found = false
+			for e in t.Insts {
+				if e.Call == at && e.Args.Len() == 2 {
+					let a = e.Args[0]
+					found = if text == "s.Size.Hold()" { store.KindOfType(s, a) == store.KNamed } else { store.KindOfType(s, a) == store.KBasic }
+				}
+			}
+			if !found {
+				return false
+			}
+			calls = calls + 1
+		}
+	}
+	calls == 2 && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+}
+
 // BlockRowsAreRecorded: a trailing block argument that binds its generic
 // callee's fails row parameter has the row the typer inferred for it
 // recorded at the block's node (rows.md, Error rows 2), the failures its
