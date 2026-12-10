@@ -120,7 +120,7 @@ typedef struct ErgoDeadline {
 void ergo_deadline_drop_payload(void *h) {
     ErgoDeadline *dl = (ErgoDeadline *)h;
     if (dl->alarms != NULL) {
-        ergo_rc_drop(dl->alarms, NULL);
+        ergo_handle_drop(dl->alarms);
     }
 }
 
