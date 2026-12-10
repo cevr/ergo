@@ -367,6 +367,8 @@ github.com/cevr/ergo/runtime/v1/csv.CSVReadAll	csv	readAllBody
 github.com/cevr/ergo/runtime/v1.TOMLParse	toml	parseBody
 github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256	hasher
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256	newHasher
+github.com/cevr/ergo/runtime/v1/rand.Stream	rand	stream
+github.com/cevr/ergo/runtime/v1/rand.NewStream	rand	newStreamBody
 hash/crc32.Update	crc32	updateBody
 github.com/cevr/ergo/runtime/v1/digest.Base64StdEncode	base64	base64StdEncode
 github.com/cevr/ergo/runtime/v1/digest.Base64URLEncode	base64	base64URLEncode

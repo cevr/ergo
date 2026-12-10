@@ -1,0 +1,29 @@
+// rand.Seeded(7) on the native route: three Uint64 draws, IntN(10),
+// IntN(1000003), Float64, a Shuffle of 0..9, and a second provider
+// copied from the first (let b = a) drawing on from where a's stream
+// stands, never replaying it (std/rand/source.ergo's alias rule). The
+// Go route runs the same program over Go's Stream; both print alike.
+import rand
+import strconv
+
+func Main(argc int) string {
+	let a = rand.Seeded(7)
+	let b = a
+	let mut printed = ""
+	with context { rand.Random: a } {
+		let u1 = rand.Random.Uint64()
+		let u2 = rand.Random.Uint64()
+		let u3 = rand.Random.Uint64()
+		let i1 = rand.Random.IntN(10)
+		let i2 = rand.Random.IntN(1000003)
+		let f = rand.Random.Float64()
+		let sh = rand.Shuffle([]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9})
+		let mut shuffled = ""
+		for x in sh {
+			shuffled = shuffled + "\(x),"
+		}
+		let u4 = b.Uint64()
+		printed = "\(u1) \(u2) \(u3) \(i1) \(i2) " + strconv.FormatFloat(f, 'g', -1) + " \(shuffled) \(u4)\n"
+	}
+	printed
+}
