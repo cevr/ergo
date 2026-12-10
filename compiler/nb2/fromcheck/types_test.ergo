@@ -2,6 +2,9 @@ import compiler/check/modcheck
 import compiler/syntax
 import compiler/check/store
 import compiler/driver
+import compiler/nb2/interp
+import compiler/nb2/mir
+import dense
 import fs
 import fstest
 
@@ -378,4 +381,76 @@ test TypedAtRetainsNoDepTrees {
 		assert depCount == 0
 		assert depTrees == 0
 	}
+}
+
+// MapGetEqualsNoneLowers: a map Get result compared with a variant of
+// the Option it belongs to lowers when only the Get side's type comes
+// from lowering: that side is lowered first, left to right, and the
+// variant side is widened to its union, so == option.None is the tag's
+// check (a payload may hold a Map, which has no native equality) and ==
+// a Some widens the variant. 2026-12-10: lowering coerced the Get
+// result to the variant instead ("coerce: Option to None").
+//
+// Kills mutants 'fromcheck-cmp-untyped-union-lhs' (the untyped left
+// operand is not lowered before widening) and
+// 'fromcheck-cmp-untyped-union-rhs' (the untyped right operand is not).
+law MapGetEqualsNoneLowers(k int) {
+	assert mgeReport(((k%97)+97)%97) == ""
+	true
+}
+
+// mgeReport is "" when mgeProgram(v) lowers and runs to the value it
+// computes by hand, else the value it gave (or the refusal) and the
+// program, so a failure replays. It clears the checker's type of every
+// Option-valued expression first: the self-hosted checker leaves a
+// built-in Map Get result untyped (the gap's decodeCheckStore), while the
+// stage0 checker records it, and only the untyped shape takes the
+// widen-before-coerce path binary gives a comparison with a variant.
+func mgeReport(v int) string {
+	let src = mgeProgram(v)
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.MkdirAll("/std/option") catch { case fs.Denied | fs.Failed: return "mkdir std" }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write mod" }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write src" }
+	mem.WriteFile("/std/builtin.ergo", "extern go github.com/cevr/ergo/runtime/v1.Get func Get[K comparable, V](m Map[K, V], k K) Option[V]") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write builtin" }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write prelude" }
+	mem.WriteFile("/std/option/option.ergo", "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write option" }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: \(r.Diagnostics[0].Message)\n--- program ---\n\(src)"
+		}
+		let mut pb = NewPb(p, false)
+		let at = pkgIndex(&pb, "m") catch { case Refused: return "pkg" }
+		let d = typedAt(&pb, at) catch { case Refused: return "typed" }
+		let mut sd = sidesOf(&pb, at) catch { case Refused: return "sides" }
+		for e in d.T.Entries {
+			let mt = typeIn(&pb, at, e.T, []int{}) catch { case Refused: -1 }
+			if mt >= 0 && pb.tab.Types[mt].Kind == mir.KUnion {
+				dense.SideSet(&sd.types, e.At, dense.NoID[store.TKey]())
+			}
+		}
+		pb.sides[at] = sd
+		let prog = ProgramOn(&pb, "m", "Main") catch { case Refused as rf: return "refused: \(rf.Why)\n--- program ---\n\(src)" }
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return "interp kind \(res.Kind): \(res.Msg)\n--- program ---\n\(src)"
+		}
+		if res.V.N != 10101234 {
+			return "got \(res.V.N), want 10101234\n--- program ---\n\(src)"
+		}
+		""
+	}
+}
+
+// mgeProgram is the law's program at value v: two Map[string, Map] lookups
+// compared (left or right) with option.None, a Map[string, string] lookup
+// compared with its Some, and two effectful Get receivers whose Some
+// comparison must evaluate its operands left to right (the log reads 12
+// then 34; s reads 10 + 1000).
+func mgeProgram(v int) string {
+	"import option\n\ntype Log { n int }\n\nfunc bump(l mut Log, tag int) {\n\tl.n = l.n*10 + tag\n}\n\nfunc mmap(l mut Log, tag int) Map[string, int] {\n\tbump(l, tag)\n\tMap[string, int]{\"x\": 1}\n}\n\nfunc qint(l mut Log, tag int) int {\n\tbump(l, tag)\n\t9\n}\n\nfunc Main(argc int) int {\n\tlet mut m = Map[string, Map[string, int]]{}\n\tm[\"a\"] = Map[string, int]{\"x\": \(v)}\n\tm[\"b\"] = Map[string, int]{\"y\": 2}\n\tlet mut s = 0\n\tif m.Get(\"a\") == option.None {\n\t\ts = s + 100\n\t}\n\tif m.Get(\"a\") != option.None {\n\t\ts = s + 10\n\t}\n\tif option.None == m.Get(\"b\") {\n\t\ts = s + 1\n\t}\n\tlet mut t = Map[string, string]{}\n\tt[\"a\"] = \"x\(v)\"\n\tif t.Get(\"a\") == (option.Some{Value: \"x\(v)\"}) {\n\t\ts = s + 1000\n\t}\n\tlet mut l = Log{0}\n\tlet _ = mmap(&l, 1).Get(\"a\") == (option.Some{Value: qint(&l, 2)})\n\tlet _ = (option.Some{Value: qint(&l, 3)}) == mmap(&l, 4).Get(\"a\")\n\ts*10000 + l.n\n}\n"
 }
