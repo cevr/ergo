@@ -474,6 +474,25 @@ func AfterFiring[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], at S) option.Opt
 	timer
 }
 
+// FiringMarksOnlyAfterFiring: AfterFiring's Every timer carries the
+// clock's reading now, and a plain After before and after it carries the
+// one reading outside a firing (firingOff clears the mark firingOn set).
+// The metronome's beat on a testing.VirtualClock moved past its start
+// tells the readings apart.
+law FiringMarksOnlyAfterFiring(g int) {
+	let c = testing.NewVirtualClock(0)
+	with context { time.Scheduler: c, time.Clock: c } {
+		let m = Start(Metronome, time.Clock.Now())
+		let b = m.Initial
+		time.Scheduler.Sleep(time.Times(1ms, ((g%50)+50)%50+1))
+		let now = time.Clock.Now()
+		let before = beatOf(m.After(b))
+		let firing = beatOf(AfterFiring(m, b))
+		let after = beatOf(m.After(b))
+		firing.Equal(now) && !before.Equal(now) && after.Equal(before)
+	}
+}
+
 // notPositive raises the defect of a timer armed at now whose In is not
 // positive (arm).
 extern go github.com/cevr/ergo/runtime/v1.MachineTimerNotPositiveAt func notPositive(now duration, wait duration)
