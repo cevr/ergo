@@ -732,8 +732,8 @@
       "name": "fl4-press-takes-mirror-signal",
       "origin": "wf10/fl4 FL4",
       "file": "modules/fluid/gui/draw.ergo",
-      "from": "\t\t\tDraw[E](f, kids[i])",
-      "to": "\t\t\tDraw[E](f, kids[len(kids)-1-i])",
+      "from": "\t\t\tdraw[E](f, kids[i], ink)",
+      "to": "\t\t\tdraw[E](f, kids[len(kids)-1-i], ink)",
       "rule": "Kids are drawn in reverse, so the i-th button sends another press's signal: PressSendsItsSignal (and AccessOfGuiIsAccessOfPart, by order).",
       "anchor": {
         "tests": [
@@ -982,6 +982,54 @@
       },
       "killers": [
         "examples:fluid-gallery"
+      ]
+    },
+    {
+      "name": "fl-gui-skin-drops-look",
+      "origin": "board-ui/fluid-gui-skin-and-roles",
+      "file": "modules/fluid/gui/draw.ergo",
+      "from": "\tst.Look = ui.LookFor(f, looksOf(skin.Look))\n",
+      "to": "\tst.Look = ui.BareId()\n",
+      "rule": "A styled box's look is dropped to Bare, so its fill, ink, border, corners, shadow and opacity never reach the frame: DrawProjectsLooksAndLayout (the row's looks are Bare, not the resolved paint).",
+      "anchor": {
+        "tests": [
+          "examples:modules/fluid"
+        ]
+      },
+      "killers": [
+        "examples:modules/fluid"
+      ]
+    },
+    {
+      "name": "fl-gui-skin-collapses-row-to-box",
+      "origin": "board-ui/fluid-gui-skin-and-roles",
+      "file": "modules/fluid/gui/draw.ergo",
+      "from": "\t\t\tui.Row(f, st) {\n",
+      "to": "\t\t\tui.Box(f, st) {\n",
+      "rule": "A box whose look's direction is across collapses to a plain Box, losing its row layout: DrawProjectsLooksAndLayout (the box node is a BoxNode, not a RowNode).",
+      "anchor": {
+        "tests": [
+          "examples:modules/fluid"
+        ]
+      },
+      "killers": [
+        "examples:modules/fluid"
+      ]
+    },
+    {
+      "name": "fl-gui-skin-drops-columnheader-role",
+      "origin": "board-ui/fluid-gui-skin-and-roles",
+      "file": "modules/fluid/a11y/ui.ergo",
+      "from": "\t\toption.Some[ui.Role]{Value: ui.ColumnHeader}\n",
+      "to": "\t\toption.Some[ui.Role]{Value: ui.Generic}\n",
+      "rule": "ColumnHeader maps to ui's Generic, so a table header reads as a generic box and its header role is lost: DrawProjectsLooksAndLayout (the semantic node's role is Generic, not ColumnHeader) and AccessOfGuiIsAccessOfPart.",
+      "anchor": {
+        "tests": [
+          "examples:modules/fluid"
+        ]
+      },
+      "killers": [
+        "examples:modules/fluid"
       ]
     }
   ]
