@@ -40,7 +40,7 @@ static kp_session* kpw_new(_GoString_ id, int64_t clock, int64_t seed) {
 static char* kpw_start(kp_session* s, _GoString_ cell, _GoString_ code) {
 	char* c = kpw_dup(cell);
 	char* k = kpw_dup(code);
-	char* r = kp_cell_start(s, c, k);
+	char* r = kp_cell_start(s, c, k, _GoStringLen(code));
 	free(c);
 	free(k);
 	return r;
@@ -59,6 +59,13 @@ static char* kpw_resume(kp_session* s, _GoString_ cell) {
 	return r;
 }
 
+static char* kpw_restore(kp_session* s, _GoString_ bindings) {
+	char* b = kpw_dup(bindings);
+	char* r = kp_session_restore(s, b);
+	free(b);
+	return r;
+}
+
 static char* kpw_cut(kp_session* s, _GoString_ cell) {
 	char* c = kpw_dup(cell);
 	char* r = kp_cell_cut(s, c);
@@ -73,6 +80,12 @@ var session *C.kp_session
 
 // noSession is the stop of a cell call before Open.
 const noSession = `{"state":"refused","output":[]}`
+
+// noSnapshot and noRestore are the answers before Open: no globals.
+const (
+	noSnapshot = `{"bindings":[],"omitted":[]}`
+	noRestore  = `{"names":[]}`
+)
 
 func take(p *C.char) string {
 	if p == nil {
@@ -134,6 +147,28 @@ func Cut(cell string) string {
 		return noSession
 	}
 	return take(C.kpw_cut(session, cell))
+}
+
+// Snapshot is the session's globals as the ABI's JSON text:
+// {"bindings":[{"name","value"}...],"omitted":[{"name","reason"}...]}.
+//
+//ergo:wait none
+func Snapshot() string {
+	if session == nil {
+		return noSnapshot
+	}
+	return take(C.kp_session_snapshot(session))
+}
+
+// Restore defines the bindings (a JSON list of {"name","value"}) the ABI can
+// read and returns {"names":[...]}, the names it defined.
+//
+//ergo:wait none
+func Restore(bindings string) string {
+	if session == nil {
+		return noRestore
+	}
+	return take(C.kpw_restore(session, bindings))
 }
 
 // Close frees the VM.

@@ -7,6 +7,7 @@
 import go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim
 import github.com/cevr/ergo/modules/atlas/kernel/worker
 import json
+import strings
 import strconv
 
 // Luau is the process's one Luau VM.
@@ -31,6 +32,62 @@ func Cut(_ Luau, cell string) needs go.Foreign {
 
 func Close(_ Luau) needs go.Foreign { shim.Close() }
 
+func Snapshot(_ Luau) worker.Snapshot needs go.Foreign { ReadSnapshot(shim.Snapshot()) }
+
+func Restore(_ Luau, bindings []worker.Binding) []string needs go.Foreign {
+	let mut parts = []string{}
+	for b in bindings {
+		parts = parts.Append("{\"name\":" + worker.Quote(b.Name) + ",\"value\":" + worker.Raw(b.Value) + "}")
+	}
+	texts(member(object(shim.Restore("["+strings.Join(parts, ",")+"]")), "names"))
+}
+
+// ReadSnapshot is the snapshot the ABI's JSON text reports; a text it cannot
+// read is an empty one.
+func ReadSnapshot(body string) worker.Snapshot {
+	let o = object(body)
+	let mut kept = []worker.Binding{}
+	for item in items(member(o, "bindings")) {
+		match item {
+		case json.Object as b:
+			kept = kept.Append(worker.Binding{Name: text(member(b, "name")), Value: member(b, "value")})
+		case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		}
+	}
+	let mut omitted = []worker.Omission{}
+	for item in items(member(o, "omitted")) {
+		match item {
+		case json.Object as b:
+			omitted = omitted.Append(worker.Omission{Name: text(member(b, "name")), Reason: worker.ReasonOf(text(member(b, "reason")))})
+		case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		}
+	}
+	worker.Snapshot{Bindings: kept, Omitted: omitted}
+}
+
+// object is the JSON object body spells, or an empty one.
+func object(body string) json.Object {
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
+	case _:
+		return json.Object{Members: []json.Member{}}
+	}
+	match v {
+	case json.Object as o:
+		o
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		json.Object{Members: []json.Member{}}
+	}
+}
+
+func items(v json.Value) []json.Value {
+	match v {
+	case json.Array as a:
+		a.Items
+	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+		[]json.Value{}
+	}
+}
+
 // ReadStop is the stop the ABI's JSON text reports.
 func ReadStop(body string) worker.Stop {
 	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
@@ -46,7 +103,7 @@ func ReadStop(body string) worker.Stop {
 			return worker.Stop{Output: out, How: worker.StopWaiting{Calls: callsOf(member(o, "calls"))}}
 		}
 		if state == "ended" && text(member(o, "status")) == "ok" {
-			return worker.Stop{Output: out, How: worker.StopEnded{Value: member(o, "value"), Bindings: bound}}
+			return worker.Stop{Output: out, How: worker.StopEnded{Values: items(member(o, "values")), Bindings: bound}}
 		}
 		if state == "ended" {
 			return worker.Stop{Output: out, How: worker.StopFailed{Message: text(member(o, "message")), Bindings: bound}}

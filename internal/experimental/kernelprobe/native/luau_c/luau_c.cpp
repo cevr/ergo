@@ -3,6 +3,7 @@
 #include "lualib.h"
 #include "luacode.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cctype>
@@ -203,7 +204,29 @@ private:
                             else if (h >= 'A' && h <= 'F') cp |= (h - 'A' + 10);
                             else return false;
                         }
-                        if (cp < 0x80) {
+                        // A high surrogate followed by an escaped low one is one code point.
+                        if (cp >= 0xD800 && cp <= 0xDBFF && pos_ + 6 <= src_.size() && src_[pos_] == '\\' && src_[pos_ + 1] == 'u') {
+                            unsigned int lo = 0;
+                            bool hex = true;
+                            for (int i = 2; i < 6; ++i) {
+                                char h = src_[pos_ + i];
+                                lo <<= 4;
+                                if (h >= '0' && h <= '9') lo |= (h - '0');
+                                else if (h >= 'a' && h <= 'f') lo |= (h - 'a' + 10);
+                                else if (h >= 'A' && h <= 'F') lo |= (h - 'A' + 10);
+                                else hex = false;
+                            }
+                            if (hex && lo >= 0xDC00 && lo <= 0xDFFF) {
+                                pos_ += 6;
+                                cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                            }
+                        }
+                        if (cp >= 0x10000) {
+                            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+                            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+                            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+                        } else if (cp < 0x80) {
                             out.push_back(static_cast<char>(cp));
                         } else if (cp < 0x800) {
                             out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
@@ -1419,6 +1442,8 @@ struct kp_session {
     int s_ref = 0;
     int ids_ref = 0;             // weak table object -> deterministic id, for tostring
     int runner_ref = 0;          // the prelude's cell runner
+    int handle_ref = 0;          // the prelude's call handle metatable
+    int store_ref = 0;           // the cells' global store
     int next_id = 0;
     int64_t next_call = 0;
     struct Cell { lua_State* T; int ref; std::vector<std::string> bound; };
@@ -1588,8 +1613,8 @@ int l_cellkey(lua_State* L) {
 // The prelude: tools.NAME(args) starts a call and waits for it; tools.start.NAME
 // starts one and returns its handle; tools.all(handles) and tools.await(handle)
 // wait. The runner runs a cell's chunk, then settles every call the cell
-// started, and ends on its value with each handle in it replaced by the
-// call's result.
+// started, and ends on every value it returned, in order, with each handle
+// in them replaced by the call's result.
 const char* SESSION_PRELUDE = R"lua(
 local yieldwait, startcall, take, cellkey = ...
 local Handle = {}
@@ -1660,15 +1685,334 @@ local function resolve(v, seen)
 end
 local function runner(fn)
     local key = cellkey()
-    local ok, v = pcall(fn)
+    local r = table.pack(pcall(fn))
     local list = byCell[key] or {}
     byCell[key] = nil
-    if not ok then error(v, 0) end
+    if not r[1] then error(r[2], 0) end
     await(list)
-    return resolve(v, {})
+    for i = 2, r.n do r[i] = resolve(r[i], {}) end
+    return table.unpack(r, 2, r.n)
 end
-return tools, runner
+return tools, runner, Handle
 )lua";
+
+
+// ---------------------------------------------------------------------------
+// The snapshot codec: the session's data globals as JSON and back, losing
+// nothing a cell can observe. It is the worker's own encoding (opaque to the
+// host, which stores each binding's value as it came):
+//   true, false                 a boolean
+//   a JSON number               a finite number other than -0 (%.17g, exact)
+//   {"t":"num","v":"nan"|"inf"|"-inf"|"-0"}   the numbers JSON cannot write
+//   a JSON string               a string that is valid UTF-8
+//   {"t":"bytes","b64":B}       any other string, by its bytes
+//   {"t":"buffer","b64":B}      a buffer, by its bytes
+//   {"t":"vector","v":[X,Y,Z]}  a vector, each component a number as above
+//   {"t":"table","id":N,"array":[V...],"hash":[[K,V]...]}  a table: its values
+//       at 1..n (n the first missing index), then every other pair; N numbers
+//       the tables of one binding in the order the encoder meets them
+//   {"t":"ref","id":N}          a table met before in the same binding (a
+//       table held twice, or a cycle)
+// A binding that holds a function anywhere is omitted as "function"; a
+// thread, a userdata or a call handle "live"; a table with another metatable
+// "unsupported"; nesting past SNAP_DEPTH "too-deep"; a value whose text is
+// over SNAP_BINDING_BYTES (the host's MAX_BINDING_BYTES) "too-large".
+// ---------------------------------------------------------------------------
+
+const int SNAP_DEPTH = 100;
+const size_t SNAP_BINDING_BYTES = 16 * 1024 * 1024;
+
+bool utf8_valid(const unsigned char* s, size_t n) {
+    size_t i = 0;
+    while (i < n) {
+        unsigned c = s[i];
+        if (c < 0x80) { ++i; continue; }
+        int len = 0;
+        unsigned cp = 0;
+        if ((c & 0xE0) == 0xC0) { len = 2; cp = c & 0x1F; }
+        else if ((c & 0xF0) == 0xE0) { len = 3; cp = c & 0x0F; }
+        else if ((c & 0xF8) == 0xF0) { len = 4; cp = c & 0x07; }
+        else return false;
+        if (i + len > n) return false;
+        for (int k = 1; k < len; ++k) {
+            unsigned d = s[i + k];
+            if ((d & 0xC0) != 0x80) return false;
+            cp = (cp << 6) | (d & 0x3F);
+        }
+        if ((len == 2 && cp < 0x80) || (len == 3 && cp < 0x800) || (len == 4 && cp < 0x10000) || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return false;
+        i += len;
+    }
+    return true;
+}
+
+const char* B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+std::string b64_encode(const unsigned char* p, size_t n) {
+    std::string out;
+    out.reserve((n + 2) / 3 * 4);
+    for (size_t i = 0; i < n; i += 3) {
+        unsigned v = p[i] << 16;
+        if (i + 1 < n) v |= p[i + 1] << 8;
+        if (i + 2 < n) v |= p[i + 2];
+        out.push_back(B64[(v >> 18) & 63]);
+        out.push_back(B64[(v >> 12) & 63]);
+        out.push_back(i + 1 < n ? B64[(v >> 6) & 63] : '=');
+        out.push_back(i + 2 < n ? B64[v & 63] : '=');
+    }
+    return out;
+}
+
+bool b64_decode(const std::string& in, std::string& out) {
+    if (in.size() % 4 != 0) return false;
+    out.clear();
+    for (size_t i = 0; i < in.size(); i += 4) {
+        unsigned v = 0;
+        int pad = 0;
+        for (int k = 0; k < 4; ++k) {
+            char c = in[i + k];
+            const char* at = c == '=' ? nullptr : std::strchr(B64, c);
+            if (c == '=') {
+                if (i + 4 != in.size() || k < 2) return false;
+                ++pad;
+            } else if (!at || !c || pad) {
+                return false;
+            }
+            v = (v << 6) | (at ? static_cast<unsigned>(at - B64) : 0);
+        }
+        out.push_back(static_cast<char>((v >> 16) & 0xFF));
+        if (pad < 2) out.push_back(static_cast<char>((v >> 8) & 0xFF));
+        if (pad < 1) out.push_back(static_cast<char>(v & 0xFF));
+    }
+    return true;
+}
+
+JsonVal tagged(const char* t) {
+    JsonVal o = JsonVal::make_obj();
+    o.obj["t"] = JsonVal::make_str(t);
+    return o;
+}
+
+JsonVal snap_number(double d) {
+    const char* word = nullptr;
+    if (d != d) word = "nan";
+    else if (d == 1.0 / 0.0) word = "inf";
+    else if (d == -1.0 / 0.0) word = "-inf";
+    else if (d == 0.0 && std::signbit(d)) word = "-0";
+    if (!word) return JsonVal::make_num(d);
+    JsonVal o = tagged("num");
+    o.obj["v"] = JsonVal::make_str(word);
+    return o;
+}
+
+// SnapEncoder encodes one binding; why names the omission when it fails.
+struct SnapEncoder {
+    lua_State* L;
+    int handle_ref;
+    std::map<const void*, int> ids;
+    std::string why;
+
+    bool enc(int idx, JsonVal& out, int depth) {
+        if (depth > SNAP_DEPTH) { why = "too-deep"; return false; }
+        luaL_checkstack(L, 6, "snapshot: the stack cannot grow");
+        idx = lua_absindex(L, idx);
+        switch (lua_type(L, idx)) {
+            case LUA_TNIL:
+                out = JsonVal::make_null();
+                return true;
+            case LUA_TBOOLEAN:
+                out = JsonVal::make_bool(lua_toboolean(L, idx) != 0);
+                return true;
+            case LUA_TNUMBER:
+                out = snap_number(lua_tonumber(L, idx));
+                return true;
+            case LUA_TSTRING: {
+                size_t len = 0;
+                const char* p = lua_tolstring(L, idx, &len);
+                if (utf8_valid(reinterpret_cast<const unsigned char*>(p), len)) {
+                    out = JsonVal::make_str(std::string(p, len));
+                } else {
+                    out = tagged("bytes");
+                    out.obj["b64"] = JsonVal::make_str(b64_encode(reinterpret_cast<const unsigned char*>(p), len));
+                }
+                return true;
+            }
+            case LUA_TBUFFER: {
+                size_t len = 0;
+                void* p = lua_tobuffer(L, idx, &len);
+                out = tagged("buffer");
+                out.obj["b64"] = JsonVal::make_str(b64_encode(static_cast<const unsigned char*>(p), len));
+                return true;
+            }
+            case LUA_TVECTOR: {
+                const LUA_VECTOR_TYPE* v = lua_tovector(L, idx);
+                out = tagged("vector");
+                JsonVal comps = JsonVal::make_arr();
+                for (int i = 0; i < LUA_VECTOR_SIZE; ++i) comps.arr.push_back(snap_number(static_cast<double>(v[i])));
+                out.obj["v"] = std::move(comps);
+                return true;
+            }
+            case LUA_TFUNCTION:
+                why = "function";
+                return false;
+            case LUA_TTABLE:
+                return table(idx, out, depth);
+            default:
+                why = "live";
+                return false;
+        }
+    }
+
+    bool table(int idx, JsonVal& out, int depth) {
+        if (lua_getmetatable(L, idx)) {
+            lua_getref(L, handle_ref);
+            bool handle = lua_rawequal(L, -1, -2) != 0;
+            lua_pop(L, 2);
+            why = handle ? "live" : "unsupported";
+            return false;
+        }
+        const void* ptr = lua_topointer(L, idx);
+        auto seen = ids.find(ptr);
+        if (seen != ids.end()) {
+            out = tagged("ref");
+            out.obj["id"] = JsonVal::make_num(seen->second);
+            return true;
+        }
+        int id = static_cast<int>(ids.size()) + 1;
+        ids[ptr] = id;
+        JsonVal array = JsonVal::make_arr();
+        int n = 0;
+        for (;;) {
+            lua_rawgeti(L, idx, n + 1);
+            if (lua_isnil(L, -1)) { lua_pop(L, 1); break; }
+            JsonVal item;
+            bool ok = enc(-1, item, depth + 1);
+            lua_pop(L, 1);
+            if (!ok) return false;
+            array.arr.push_back(std::move(item));
+            ++n;
+        }
+        JsonVal hash = JsonVal::make_arr();
+        lua_pushnil(L);
+        while (lua_next(L, idx) != 0) {
+            if (lua_type(L, -2) == LUA_TNUMBER) {
+                double k = lua_tonumber(L, -2);
+                if (k >= 1 && k <= n && k == static_cast<double>(static_cast<int>(k))) { lua_pop(L, 1); continue; }
+            }
+            JsonVal pair = JsonVal::make_arr();
+            JsonVal k, v;
+            if (!enc(-2, k, depth + 1) || !enc(-1, v, depth + 1)) { lua_pop(L, 2); return false; }
+            pair.arr.push_back(std::move(k));
+            pair.arr.push_back(std::move(v));
+            hash.arr.push_back(std::move(pair));
+            lua_pop(L, 1);
+        }
+        out = tagged("table");
+        out.obj["id"] = JsonVal::make_num(id);
+        out.obj["array"] = std::move(array);
+        out.obj["hash"] = std::move(hash);
+        return true;
+    }
+};
+
+bool snap_number_of(const JsonVal& v, double& out) {
+    if (v.kind == JsonVal::JNum) { out = v.n; return true; }
+    const JsonVal* t = v.get("t");
+    const JsonVal* w = v.get("v");
+    if (!t || t->as_str() != "num" || !w) return false;
+    std::string word = w->as_str();
+    if (word == "nan") out = std::nan("");
+    else if (word == "inf") out = 1.0 / 0.0;
+    else if (word == "-inf") out = -1.0 / 0.0;
+    else if (word == "-0") out = -0.0;
+    else return false;
+    return true;
+}
+
+// SnapDecoder pushes the value a binding's encoding spells; tables is the
+// stack index of a table from id to the table it names. On failure it pushes
+// nothing.
+struct SnapDecoder {
+    lua_State* L;
+    int tables;
+
+    bool dec(const JsonVal& v, int depth) {
+        if (depth > SNAP_DEPTH + 1) return false;
+        luaL_checkstack(L, 6, "restore: the stack cannot grow");
+        int top = lua_gettop(L);
+        switch (v.kind) {
+            case JsonVal::JBool: lua_pushboolean(L, v.b ? 1 : 0); return true;
+            case JsonVal::JNum: lua_pushnumber(L, v.n); return true;
+            case JsonVal::JStr: lua_pushlstring(L, v.s.data(), v.s.size()); return true;
+            case JsonVal::JObj: break;
+            default: return false;
+        }
+        std::string t = v.get("t") ? v.get("t")->as_str() : "";
+        if (t == "num") {
+            double d = 0;
+            if (!snap_number_of(v, d)) return false;
+            lua_pushnumber(L, d);
+            return true;
+        }
+        if (t == "bytes" || t == "buffer") {
+            const JsonVal* b = v.get("b64");
+            std::string bytes;
+            if (!b || b->kind != JsonVal::JStr || !b64_decode(b->s, bytes)) return false;
+            if (t == "bytes") {
+                lua_pushlstring(L, bytes.data(), bytes.size());
+            } else {
+                void* p = lua_newbuffer(L, bytes.size());
+                if (!bytes.empty()) std::memcpy(p, bytes.data(), bytes.size());
+            }
+            return true;
+        }
+        if (t == "vector") {
+            const JsonVal* c = v.get("v");
+            if (!c || c->kind != JsonVal::JArr || c->arr.size() != LUA_VECTOR_SIZE) return false;
+            double d[4] = {0, 0, 0, 0};
+            for (int i = 0; i < LUA_VECTOR_SIZE; ++i) {
+                if (!snap_number_of(c->arr[i], d[i])) return false;
+            }
+#if LUA_VECTOR_SIZE == 4
+            lua_pushvector(L, static_cast<LUA_VECTOR_TYPE>(d[0]), static_cast<LUA_VECTOR_TYPE>(d[1]), static_cast<LUA_VECTOR_TYPE>(d[2]), static_cast<LUA_VECTOR_TYPE>(d[3]));
+#else
+            lua_pushvector(L, static_cast<LUA_VECTOR_TYPE>(d[0]), static_cast<LUA_VECTOR_TYPE>(d[1]), static_cast<LUA_VECTOR_TYPE>(d[2]));
+#endif
+            return true;
+        }
+        const JsonVal* idv = v.get("id");
+        if (!idv || idv->kind != JsonVal::JNum) return false;
+        if (t == "ref") {
+            lua_rawgeti(L, tables, static_cast<int>(idv->n));
+            if (lua_istable(L, -1)) return true;
+            lua_settop(L, top);
+            return false;
+        }
+        if (t != "table") return false;
+        const JsonVal* array = v.get("array");
+        const JsonVal* hash = v.get("hash");
+        if (!array || array->kind != JsonVal::JArr || !hash || hash->kind != JsonVal::JArr) return false;
+        lua_rawgeti(L, tables, static_cast<int>(idv->n));
+        bool taken = !lua_isnil(L, -1);
+        lua_pop(L, 1);
+        if (taken) return false;
+        lua_createtable(L, static_cast<int>(array->arr.size()), static_cast<int>(hash->arr.size()));
+        lua_pushvalue(L, -1);
+        lua_rawseti(L, tables, static_cast<int>(idv->n));
+        int at = lua_gettop(L);
+        for (size_t i = 0; i < array->arr.size(); ++i) {
+            if (!dec(array->arr[i], depth + 1)) { lua_settop(L, top); return false; }
+            lua_rawseti(L, at, static_cast<int>(i + 1));
+        }
+        for (const JsonVal& pair : hash->arr) {
+            if (pair.kind != JsonVal::JArr || pair.arr.size() != 2) { lua_settop(L, top); return false; }
+            if (!dec(pair.arr[0], depth + 1)) { lua_settop(L, top); return false; }
+            bool bad = lua_type(L, -1) == LUA_TNUMBER && lua_tonumber(L, -1) != lua_tonumber(L, -1);
+            if (bad || !dec(pair.arr[1], depth + 1)) { lua_settop(L, top); return false; }
+            lua_rawset(L, at);
+        }
+        return true;
+    }
+};
 
 void drop_cell(kp_session* s, const std::string& cell) {
     auto it = s->cells.find(cell);
@@ -1717,14 +2061,22 @@ char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
     } else if (rc == LUA_YIELD || rc == LUA_BREAK) {
         r = ended_error(s, cell, "CellYielded: a cell yields only to wait on its host calls");
     } else if (rc == LUA_OK) {
-        JsonVal v = JsonVal::make_null();
-        std::set<const void*> seen;
-        if (lua_gettop(T) >= 1 && !lua_to_json(T, 1, v, seen, 0)) {
+        // Every value the cell returned, in order (a nil as null).
+        JsonVal values = JsonVal::make_arr();
+        bool serial = true;
+        for (int i = 1; serial && i <= lua_gettop(T); ++i) {
+            JsonVal v = JsonVal::make_null();
+            std::set<const void*> seen;
+            serial = lua_to_json(T, i, v, seen, 0);
+            values.arr.push_back(std::move(v));
+        }
+        if (!serial) {
             r = ended_error(s, cell, "InvalidDataValue: cell return value is not JSON-serializable");
         } else {
             r.obj["state"] = JsonVal::make_str("ended");
             r.obj["status"] = JsonVal::make_str("ok");
-            r.obj["value"] = std::move(v);
+            r.obj["value"] = values.arr.empty() ? JsonVal::make_null() : values.arr[0];
+            r.obj["values"] = std::move(values);
             r.obj["bindings"] = bound_of(s, cell);
             drop_cell(s, cell);
         }
@@ -1763,6 +2115,7 @@ kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t see
     luaopen_utf8(L); lua_pop(L, 1);
     luaopen_coroutine(L); lua_pop(L, 1);
     luaopen_buffer(L); lua_pop(L, 1);
+    luaopen_vector(L); lua_pop(L, 1);
 
     // The random source is the seed open gave, never the time or an address.
     lua_getglobal(L, "math");
@@ -1803,7 +2156,9 @@ kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t see
         lua_pushcfunction(L, l_startcall, "startcall");
         lua_pushcfunction(L, l_take, "take");
         lua_pushcfunction(L, l_cellkey, "cellkey");
-        lua_call(L, 4, 2);
+        lua_call(L, 4, 3);
+        s->handle_ref = lua_ref(L, -1);
+        lua_pop(L, 1);
         s->runner_ref = lua_ref(L, -1);
         lua_pop(L, 1);
         lua_setglobal(L, "tools");
@@ -1821,6 +2176,7 @@ kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t see
     // read: the environment is not safe, so no import is resolved at load.
     lua_State* S = s->S;
     lua_newtable(S);                          // store
+    s->store_ref = lua_ref(S, -1);
     lua_newtable(S);
     lua_pushvalue(S, LUA_GLOBALSINDEX);
     lua_setfield(S, -2, "__index");
@@ -1849,10 +2205,10 @@ void kp_session_free(kp_session* s) {
     delete s;
 }
 
-char* kp_cell_start(kp_session* s, const char* cell, const char* code) {
+char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t code_len) {
     std::string id = cell ? cell : "";
     if (!s || s->running || s->cells.count(id)) return state_only("refused");
-    std::string src = code ? code : "";
+    std::string src = code ? std::string(code, code_len) : "";
     size_t bc_size = 0;
     lua_CompileOptions copts{};
     copts.optimizationLevel = 1;
@@ -1902,4 +2258,86 @@ char* kp_cell_cut(kp_session* s, const char* cell) {
     return state_only("cut");
 }
 
+char* kp_session_snapshot(kp_session* s) {
+    if (!s || s->running) return state_only("refused");
+    lua_State* S = s->S;
+    lua_getref(S, s->store_ref);
+    int store = lua_gettop(S);
+    std::vector<std::string> names;
+    lua_pushnil(S);
+    while (lua_next(S, store) != 0) {
+        if (lua_type(S, -2) == LUA_TSTRING) {
+            size_t len = 0;
+            const char* k = lua_tolstring(S, -2, &len);
+            std::string name(k, len);
+            if (name != "json") names.push_back(std::move(name));
+        }
+        lua_pop(S, 1);
+    }
+    std::sort(names.begin(), names.end());
+    std::string bindings, omitted;
+    for (const auto& name : names) {
+        lua_pushlstring(S, name.data(), name.size());
+        lua_rawget(S, store);
+        SnapEncoder e{S, s->handle_ref, {}, ""};
+        JsonVal v;
+        bool ok = e.enc(-1, v, 0);
+        lua_pop(S, 1);
+        std::string text;
+        if (ok) {
+            text = dump_json(v);
+            if (text.size() > SNAP_BINDING_BYTES) { ok = false; e.why = "too-large"; }
+        }
+        std::string& into = ok ? bindings : omitted;
+        if (!into.empty()) into.push_back(',');
+        into += "{\"name\":";
+        escape_json_str(name, into);
+        if (ok) {
+            into += ",\"value\":";
+            into += text;
+        } else {
+            into += ",\"reason\":";
+            escape_json_str(e.why, into);
+        }
+        into.push_back('}');
+    }
+    lua_pop(S, 1);
+    return alloc_c_str("{\"bindings\":[" + bindings + "],\"omitted\":[" + omitted + "]}");
+}
+
+char* kp_session_restore(kp_session* s, const char* bindings_json) {
+    if (!s || s->running) return state_only("refused");
+    JsonVal list;
+    JsonParser p(bindings_json ? bindings_json : "");
+    JsonVal names = JsonVal::make_arr();
+    if (p.parse(list) && list.kind == JsonVal::JArr) {
+        lua_State* S = s->S;
+        lua_getref(S, s->store_ref);
+        int store = lua_gettop(S);
+        std::set<std::string> defined;
+        for (const JsonVal& b : list.arr) {
+            const JsonVal* name = b.get("name");
+            const JsonVal* value = b.get("value");
+            if (!name || name->kind != JsonVal::JStr || name->s == "json" || !value) continue;
+            lua_newtable(S);
+            SnapDecoder d{S, lua_gettop(S)};
+            bool ok = d.dec(*value, 0);
+            if (!ok || lua_isnil(S, -1)) {
+                lua_settop(S, store);
+                continue;
+            }
+            lua_pushlstring(S, name->s.data(), name->s.size());
+            lua_insert(S, -2);
+            lua_rawset(S, store);
+            lua_settop(S, store);
+            if (defined.insert(name->s).second) names.arr.push_back(JsonVal::make_str(name->s));
+        }
+        lua_pop(S, 1);
+    }
+    JsonVal r = JsonVal::make_obj();
+    r.obj["names"] = std::move(names);
+    return alloc_c_str(dump_json(r));
+}
+
 } // extern "C"
+
