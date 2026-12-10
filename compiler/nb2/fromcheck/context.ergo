@@ -1,0 +1,438 @@
+import compiler/check/expr
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/driver
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import fs
+import fstest
+import option
+
+// Context values (docs/spec/runtime.md, G1; NB2-WITH-OF-A-CONTEXT-VALUE-
+// BINDS-IT-FOR-THE-TASK). with v { … }, v of a named type whose package
+// declares contextKey(v) string and contextText(v) string for it, binds
+// v's text under (v's type's package, v's key) for the block and every
+// task started inside it; runtime/v1's ContextBound, ContextValue and
+// ContextPairs read the innermost binding of the reading package's key.
+//
+// nb2 holds the running task's bindings as one chain, package, key, text,
+// … outermost first, in a hidden program global (contextChainSlot). That
+// is the task's chain while tasks run inline where they start (the
+// single-task runtime, ergo_task.c): a task started in the block reads the
+// bindings in force at its start, as the Go route's task does, and has
+// ended before its starter goes on. A scheduler that interleaves tasks
+// needs a per-task word in its place.
+//
+// A with saves the chain, sets it to the saved chain and its own triple,
+// and lowers the block; each way out restores the saved chain: the
+// block's end and every return or fail that leaves it (closeOwned runs
+// contextWithEnd for each block it leaves), and a failure the with's own
+// try or catch takes (withContextValue's handler). A break or continue
+// cannot leave a with block (the checker). The reads are the rows'
+// Ergo bodies, which take the chain and the extern's declaring package
+// ahead of its own arguments (contextReadFunc), as the Go bodies take the
+// task and the package.
+
+// contextChainKey keys the chain's slot in pb.gslot: no package let's key
+// ("pkg:file:node") has this form.
+let contextChainKey = "context chain"
+
+// contextChainType is the chain's type, []string.
+func contextChainType(pb mut Pb) int { mir.SliceOf(&pb.tab, mir.TString) }
+
+// contextChainSlot is the chain's global slot, made at its first use: a
+// slot with no let (its initializer is contextChainInit), site the node
+// that first needs it.
+func contextChainSlot(pb mut Pb, site dense.ID[syntax.Node]) int {
+	match pb.gslot.Get(contextChainKey) {
+	case option.Some as s:
+		return s.Value
+	case option.None:
+	}
+	let slot = pb.gtypes.Len()
+	pb.gtypes = pb.gtypes.Append(contextChainType(pb))
+	pb.gdecls = pb.gdecls.Append(letDecl{pkg: 0, file: 0, name: site, value: site})
+	pb.gslot = pb.gslot.Put(contextChainKey, slot)
+	slot
+}
+
+// isContextChainSlot is whether the global slot s is the chain's.
+func isContextChainSlot(pb mut Pb, s int) bool {
+	match pb.gslot.Get(contextChainKey) {
+	case option.Some as c:
+		c.Value == s
+	case option.None:
+		false
+	}
+}
+
+// contextChainInit is the chain's initializer, a function of its own
+// giving the empty chain: no binding is in force when main starts.
+func contextChainInit(pb mut Pb) int fails Refused {
+	let mut fb = try newFb(pb, 0, 0, []int{}, 0)
+	fb.result = contextChainType(pb)
+	let d = newLocal(&fb, fb.result)
+	emit(&fb, ins(mir.OZero, d, -1, -1, -1))
+	emit(&fb, ins(mir.ORet, -1, d, -1, -1))
+	pb.funcs = pb.funcs.Append(mir.NewFunc("context.chain$init", 0, fb.locals, fb.result, []int{}, fb.code, fb.labels))
+	pb.keys = pb.keys.Append("context.chain$init")
+	pb.funcs.Len() - 1
+}
+
+// contextChainNow is a local holding the chain in force.
+func contextChainNow(pb mut Pb, fb mut Fb, site dense.ID[syntax.Node]) int {
+	let slot = contextChainSlot(pb, site)
+	let d = newLocal(fb, contextChainType(pb))
+	emit(fb, ins(mir.OGlobal, d, slot, -1, -1))
+	d
+}
+
+// contextChainSet makes the chain in local c the one in force.
+func contextChainSet(pb mut Pb, fb mut Fb, c int, site dense.ID[syntax.Node]) {
+	emit(fb, ins(mir.OSetGlobal, -1, contextChainSlot(pb, site), c, -1))
+}
+
+// contextNamespace is the namespace of the bindings whose type package at
+// declares, and of the reads it declares: a key is private to it.
+func contextNamespace(pb mut Pb, at int) string { pb.paths[at] }
+
+// contextWithVar is the fb.vars key of the saved chain of the with whose
+// block is block: negative, so no binding's.
+func contextWithVar(block dense.ID[syntax.Node]) int { -2 - dense.Index(block) }
+
+// contextProtocol is a context value type's package and the indexes of
+// its contextKey and contextText there.
+type contextProtocol { at int, key int, text int }
+
+// contextOperand is a with operand of a context value type: its value
+// lowered, and its type's protocol.
+type contextOperand { v int, p contextProtocol }
+
+// contextOperandOf lowers the with operand arg when its type is a context
+// value type, none (nothing lowered) when it is not. The checker leaves a
+// with operand that is a call unrecorded: its callee, a function of the
+// package or of an import, is resolved by name here, as the checker
+// resolves it, and called on its arguments.
+func contextOperandOf(pb mut Pb, fb mut Fb, arg dense.ID[syntax.Node]) option.Option[contextOperand] fails Refused {
+	match try checkedType(pb, fb, arg) {
+	case option.Some as t:
+		let (at, name) = match try contextTypeOf(pb, fb.pkg, t.Value) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return option.None
+		}
+		let p = match try contextProtocolIn(pb, at, name) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return option.None
+		}
+		return option.Some{Value: contextOperand{v: try lowerExpr(pb, fb, arg, try typeIn(pb, fb.pkg, t.Value, fb.subst)), p: p}}
+	case option.None:
+	}
+	let p0 = try parsedOf(pb, fb)
+	let ce = match syntax.ViewOf(p0.Tree, arg) {
+	case syntax.CallExpr as c:
+		c
+	case _:
+		return option.None
+	}
+	if dense.Unpack(ce.Trailing) != option.None {
+		return option.None
+	}
+	let mut fat = fb.pkg
+	let mut fname = ""
+	match syntax.ViewOf(p0.Tree, ce.Fun) {
+	case syntax.Name:
+		fname = try text(pb, fb, ce.Fun)
+	case syntax.SelectorExpr as se:
+		match syntax.ViewOf(p0.Tree, se.X) {
+		case syntax.Name:
+		case _:
+			return option.None
+		}
+		let path = importPath(p0, try text(pb, fb, se.X))
+		if path == "" {
+			return option.None
+		}
+		fat = pkgIndex(pb, path) catch {
+		case Refused:
+			return option.None
+		}
+		fname = try text(pb, fb, se.Sel)
+	case _:
+		return option.None
+	}
+	let cd = try typedAt(pb, fat)
+	let mut fi = -1
+	for i, f in cd.K.Fns {
+		if expr.IsOwn(f) && syntax.NameText(cd.K.Parsed[f.File], f.Name) == fname && typeParamCount(cd, f) == 0 {
+			fi = i
+		}
+	}
+	if fi < 0 {
+		return option.None
+	}
+	let ops = store.OperandsOf(cd.S, cd.K.Fns[fi].Sig)
+	if store.KindOfType(cd.S, cd.K.Fns[fi].Sig) != store.KSig || ops.Len() < 3 {
+		return option.None
+	}
+	let np = ops.Len() - 3
+	let (at, name) = match try contextTypeOf(pb, fat, ops[np]) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	let p = match try contextProtocolIn(pb, at, name) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	let (ps, rt, fs) = try signatureOf(pb, fat, fi, []int{})
+	if fs.Len() > 0 || !emptyRow(cd.S, ops[np+2]) || ps.Len() != syntax.Len(ce.Args) {
+		return refuse("with: a context value made by a call that fails, needs capabilities or takes \(syntax.Len(ce.Args)) arguments for \(ps.Len())")
+	}
+	let mut xs = []int{}
+	for i in 0..ps.Len() {
+		xs = xs.Append(try lowerExpr(pb, fb, syntax.Item(p0.Tree, ce.Args, i), ps[i]))
+	}
+	let v = newLocal(fb, rt)
+	emit(fb, mir.Ins{..ins(mir.OCall, v, try funcRef(pb, fat, fi, []int{}), -1, -1), Xs: xs})
+	option.Some{Value: contextOperand{v: v, p: p}}
+}
+
+// contextTypeOf is the package and name of the named type t of package
+// at's store, none for any other type (a generic one included).
+func contextTypeOf(pb mut Pb, at int, t dense.ID[store.TKey]) option.Option[(int, string)] fails Refused {
+	let d = try typedAt(pb, at)
+	let k = store.KindOfType(d.S, t)
+	if k == store.KNamed {
+		return option.Some{Value: (at, store.TypeNameText(d.S, store.ArgOf(d.S, t)))}
+	}
+	if k == store.KInstance || k == store.KForeign {
+		let (path, n, targs) = instanceOf(pb, at, d, t)
+		if n == "" || targs.Len() > 0 {
+			return option.None
+		}
+		let tat = pkgIndex(pb, path) catch {
+		case Refused:
+			return option.None
+		}
+		return option.Some{Value: (tat, n)}
+	}
+	option.None
+}
+
+// contextProtocolIn is the protocol of the type name of package at: none
+// unless the package declares both functions for it, taking that value.
+func contextProtocolIn(pb mut Pb, at int, name string) option.Option[contextProtocol] fails Refused {
+	let cd = try typedAt(pb, at)
+	let mut key = -1
+	let mut txt = -1
+	for i, f in cd.K.Fns {
+		if !expr.IsOwn(f) {
+			continue
+		}
+		let fname = syntax.NameText(cd.K.Parsed[f.File], f.Name)
+		if fname != "contextKey" && fname != "contextText" {
+			continue
+		}
+		let ops = store.OperandsOf(cd.S, f.Sig)
+		if ops.Len() != 4 || store.KindOfType(cd.S, ops[0]) != store.KNamed || store.TypeNameText(cd.S, store.ArgOf(cd.S, ops[0])) != name {
+			continue
+		}
+		if fname == "contextKey" {
+			key = i
+		} else {
+			txt = i
+		}
+	}
+	if key < 0 || txt < 0 {
+		return option.None
+	}
+	option.Some{Value: contextProtocol{at: at, key: key, text: txt}}
+}
+
+// contextCall is the protocol function fi of package at called on v: a
+// string, with no failure and no capability (the checker's G1 rule).
+func contextCall(pb mut Pb, fb mut Fb, at int, fi int, v int) int fails Refused {
+	let (ps, rt, fs) = try signatureOf(pb, at, fi, []int{})
+	if ps.Len() != 1 || rt != mir.TString || fs.Len() > 0 {
+		return refuse("with: a context value's protocol function of another signature")
+	}
+	let r = try funcRef(pb, at, fi, []int{})
+	let d = newLocal(fb, mir.TString)
+	emit(fb, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: []int{v}})
+	d
+}
+
+// withContextValue is with v { block } for v of a context value type,
+// whose value is the block's; none when arg's type is none.
+func withContextValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], arg dense.ID[syntax.Node], block dense.ID[syntax.Node], want int) option.Option[int] fails Refused {
+	// The operand once, before the binding: a failure in it binds nothing.
+	let (v, p) = match try contextOperandOf(pb, fb, arg) {
+	case option.Some as x:
+		(x.Value.v, x.Value.p)
+	case option.None:
+		return option.None
+	}
+	let key = try contextCall(pb, fb, p.at, p.key, v)
+	let text = try contextCall(pb, fb, p.at, p.text, v)
+	let saved = contextChainNow(pb, fb, block)
+	let ct = contextChainType(pb)
+	let mut c = saved
+	for x in []int{constStr(pb, fb, contextNamespace(pb, p.at)), key, text} {
+		let d = newLocal(fb, ct)
+		emit(fb, ins(mir.OAppend, d, c, x, -1))
+		c = d
+	}
+	contextChainSet(pb, fb, c, block)
+	fb.vars = fb.vars.Put(contextWithVar(block), saved)
+	// A try or catch of this with takes the block's failures (rows.md,
+	// Catch 3) at its handler; they pass through this one first, which
+	// restores the chain.
+	let w = fb.handlers.Len() - 1
+	let via = w >= 0 && fb.handlers[w].viaWith && fb.handlers[w].node == (try pnodeIx(pb, fb, n))
+	let outer = if via { fb.handlers[w] } else { handler{node: -1, label: -1, local: -1, failset: []int{}, viaWith: false} }
+	if via {
+		fb.handlers[w] = handler{..outer, label: newLabel(fb)}
+	}
+	let r = try valueOf(pb, fb, block, want)
+	// The block's end restores (closeOwned) unless its block is empty.
+	try contextWithEnd(pb, fb, block)
+	if via {
+		let mine = fb.handlers[w]
+		fb.handlers[w] = handler{..outer, local: mine.local, failset: mine.failset}
+		if mine.local >= 0 {
+			let end = newLabel(fb)
+			let on = newLabel(fb)
+			jump(fb, end)
+			label(fb, mine.label)
+			contextChainSet(pb, fb, saved, block)
+			jump(fb, on)
+			try forward(pb, fb, handler{..mine, label: on, viaWith: false}, w)
+			label(fb, end)
+		}
+	}
+	option.Some{Value: r}
+}
+
+// contextWithEnd restores the chain a with saved when block is its block:
+// at the block's end and on each return or fail that leaves it.
+func contextWithEnd(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) fails Refused {
+	match fb.vars.Get(contextWithVar(block)) {
+	case option.Some as s:
+		contextChainSet(pb, fb, s.Value, block)
+	case option.None:
+	}
+}
+
+// contextReadFunc is the extern name0 of package pkg whose row's function
+// r takes the chain in force and pkg's namespace ahead of the extern's
+// parameters params (externFunc's hidden context arguments): a body that
+// passes them and returns r's result.
+func contextReadFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name0 string, pos mir.Pos, params []int, result int, ps []int, rt int, r int) mir.Func fails Refused {
+	if !sameLayout(pb, ps[0], contextChainType(pb)) || ps[1] != mir.TString || !sameLayout(pb, rt, result) {
+		return refuse("extern: \(name0)'s row function takes no context chain and namespace first")
+	}
+	let mut fb = try newFb(pb, pkg, file, []int{}, params.Len())
+	fb.locals = params
+	fb.result = result
+	let mut xs = []int{contextChainNow(pb, &fb, decl), constStr(pb, &fb, contextNamespace(pb, pkg))}
+	let mut muts = []bool{}
+	for i in 0..params.Len() {
+		if !sameLayout(pb, ps[i+2], params[i]) {
+			return refuse("extern: \(name0) argument \(i) is \(pb.tab.Types[params[i]].Name), its row function takes \(pb.tab.Types[ps[i+2]].Name)")
+		}
+		xs = xs.Append(i)
+		muts = muts.Append(false)
+	}
+	let d = newLocal(&fb, rt)
+	emit(&fb, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: xs})
+	emit(&fb, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { d }, -1, -1))
+	mir.Func{..mir.NewFunc(name0, params.Len(), fb.locals, result, []int{}, fb.code, fb.labels), MutArgs: muts, Pos: pos}
+}
+
+// ctxLawStdA is the std package ctxa the law mounts: a context value type
+// as std log's annotation, its reads bound to runtime/v1's three context
+// externs, and the rows' bodies (std/log/native.ergo's, here so the
+// fixture loads no std log).
+let ctxLawStdA = "type tag { key string, text string }\n\nfunc Tag(key string, text string) tag { tag{key: key, text: text} }\n\nfunc contextKey(t tag) string { t.key }\n\nfunc contextText(t tag) string { t.text }\n\nfunc Bound(key string) bool { contextBound(key) }\n\nfunc Value(key string) string { contextValue(key) }\n\nfunc Pairs() string {\n\tlet mut s = \"\"\n\tfor x in contextPairs() {\n\t\ts = s + x + \",\"\n\t}\n\ts\n}\n\nextern go github.com/cevr/ergo/runtime/v1.ContextBound func contextBound(key string) bool\n\nextern go github.com/cevr/ergo/runtime/v1.ContextValue func contextValue(key string) string\n\nextern go github.com/cevr/ergo/runtime/v1.ContextPairs func contextPairs() []string\n\nfunc contextBoundBody(chain []string, pkg string, key string) bool { contextAt(chain, pkg, key) >= 0 }\n\nfunc contextValueBody(chain []string, pkg string, key string) string {\n\tlet i = contextAt(chain, pkg, key)\n\tif i < 0 { \"\" } else { chain[i+2] }\n}\n\nfunc contextPairsBody(chain []string, pkg string) []string {\n\tlet mut out = []string{}\n\tlet mut i = 0\n\tfor i+2 < chain.Len() {\n\t\tif chain[i] == pkg && contextAt(chain, pkg, chain[i+1]) == i {\n\t\t\tout = out.Append(chain[i+1])\n\t\t\tout = out.Append(chain[i+2])\n\t\t}\n\t\ti = i + 3\n\t}\n\tout\n}\n\nfunc contextAt(chain []string, pkg string, key string) int {\n\tlet mut i = chain.Len() - 3\n\tfor i >= 0 {\n\t\tif chain[i] == pkg && chain[i+1] == key {\n\t\t\treturn i\n\t\t}\n\t\ti = i - 3\n\t}\n\t-1\n}\n"
+
+// ctxLawStdB is a second package's context value type of the same shape:
+// its bindings are its own, whatever their keys.
+let ctxLawStdB = "type tag { key string, text string }\n\nfunc Tag(key string, text string) tag { tag{key: key, text: text} }\n\nfunc contextKey(t tag) string { t.key }\n\nfunc contextText(t tag) string { t.text }\n\nfunc Value(key string) string { contextValue(key) }\n\nextern go github.com/cevr/ergo/runtime/v1.ContextValue func contextValue(key string) string\n"
+
+// ctxLawRows binds the three reads to ctxa's bodies, as std/native.externs
+// binds them to std log's.
+let ctxLawRows = "github.com/cevr/ergo/runtime/v1.ContextBound\tctxa\tcontextBoundBody\ngithub.com/cevr/ergo/runtime/v1.ContextValue\tctxa\tcontextValueBody\ngithub.com/cevr/ergo/runtime/v1.ContextPairs\tctxa\tcontextPairsBody\n"
+
+// ctxLawSrc reads key's binding outside any with, in nested withs of the
+// same key, of another key and of the other package, after the block, and
+// after each way out of a with: a failure passed on, a return, and a
+// failure the with's own catch takes.
+let ctxLawSrc = "import ctxa\nimport ctxb\n\ntype Boom {}\n\nfunc val(k string) string {\n\tif ctxa.Bound(k) { ctxa.Value(k) } else { \"-\" }\n}\n\nfunc failing(k string, n int) int fails Boom {\n\twith ctxa.Tag(k, \"f\") {\n\t\tif n > 0 {\n\t\t\tfail Boom\n\t\t}\n\t\tn\n\t}\n}\n\nfunc returning(k string) string {\n\twith ctxa.Tag(k, \"r\") {\n\t\tlet v = val(k)\n\t\tif v != \"\" {\n\t\t\treturn v\n\t\t}\n\t}\n\t\"none\"\n}\n\nfunc caught(k string) int {\n\twith ctxa.Tag(k, \"c\") {\n\t\tfailing(k, 1)\n\t} catch {\n\tcase Boom:\n\t\t0\n\t}\n}\n\nfunc Main(k string, a string, b string) string {\n\tlet mut out = val(k)\n\twith ctxa.Tag(k, a) {\n\t\tout = out + \"|\" + val(k)\n\t\twith ctxb.Tag(k, \"other\") {\n\t\t\tout = out + \"|\" + val(k) + \",\" + ctxb.Value(k)\n\t\t}\n\t\twith ctxa.Tag(k, b) {\n\t\t\tout = out + \"|\" + val(k) + \"|\" + ctxa.Pairs()\n\t\t}\n\t\twith ctxa.Tag(k + \"2\", b) {\n\t\t\tout = out + \"|\" + val(k) + \"|\" + ctxa.Pairs()\n\t\t}\n\t\tlet x = failing(k, 1) catch {\n\t\tcase Boom:\n\t\t\t0\n\t\t}\n\t\tout = out + \"|\" + val(k) + returning(k) + val(k)\n\t\tout = out + \"|\" + val(k) + \"\\(x + caught(k))\"\n\t}\n\tout + \"|\" + val(k)\n}\n"
+
+func ctxLawProg() (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", ctxLawSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/ctxa") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir ctxa") }
+	mem.MkdirAll("/std/ctxb") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir ctxb") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/ctxa/ctxa.ergo", ctxLawStdA) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write ctxa") }
+	mem.WriteFile("/std/ctxb/ctxb.ergo", ctxLawStdB) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write ctxb") }
+	let rows = Rows(ctxLawRows) catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// WithOfAContextValueBindsForTheBody: with of a context value binds its
+// text under its key for the block, an inner with of the key shadows it,
+// another key's and another package's leave it be, and every way out of
+// the block (its end, a failure passed on, a return, a failure the with's
+// catch takes) gives the binding in force before it back. The program,
+// lowered and interpreted, gives Go's text (runtime/v1, context.go).
+//
+// Kills mutant 'fromcheck-with-context-value-not-restored-on-exit' (no
+// restore on a return or fail that leaves the block), 'fromcheck-with-
+// context-value-replaces-chain' (a with's binding hides the outer ones),
+// 'fromcheck-with-context-value-catch-keeps-binding' (a failure the with's
+// catch takes leaves its binding) and 'fromcheck-with-context-value-one-
+// namespace' (every package reads one namespace).
+law WithOfAContextValueBindsForTheBody(k string, a string, b string) {
+	let (mp, err) = ctxLawProg()
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 1000000)
+	let s = func(x string) interp.V { interp.V{..interp.IntV(0), S: x} }
+	let r = interp.Run(&m, []interp.V{s(k), s(a), s(b)})
+	assert r.Kind == interp.RValue
+	let want = "-|" + a + "|" + a + ",other|" + b + "|" + k + "," + b + ",|" + a + "|" + k + "," + a + "," + k + "2," + b + ",|" + a + "r" + a + "|" + a + "0|-"
+	r.V.S == want
+}

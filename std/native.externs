@@ -262,6 +262,9 @@ github.com/cevr/ergo/runtime/v1.TermEnterRaw	term	enterRawBody
 github.com/cevr/ergo/runtime/v1.TermEnterNoEcho	term	enterNoEchoBody
 github.com/cevr/ergo/runtime/v1.TermGetSize	term	sizeBody
 github.com/cevr/ergo/runtime/v1/signal.TermPeek	term	peekBody
+github.com/cevr/ergo/runtime/v1.ContextBound	log	contextBoundBody
+github.com/cevr/ergo/runtime/v1.ContextValue	log	contextValueBody
+github.com/cevr/ergo/runtime/v1.ContextPairs	log	contextPairsBody
 # Runtime types (t rows: PATH.NAME, t, the runtime kind) and the handle
 # operations nb2 lowers by its handle contract (compiler/nb2/fromcheck
 # handles.ergo): a c row keyed by a handle type's Go target and an
