@@ -2,7 +2,7 @@
 // compiler/check loaded and typed) to mir: each function straight from its
 // syntax tree, the types check/expr gave its expressions, the calls it
 // resolved and the instances it inferred. Nothing passes through
-// compiler/lower or compiler/ir. A form it does not lower
+// compiler/ir. A form it does not lower
 // yet is a typed refusal (Refused), never a guess.
 //
 // Files by construct family: types.ergo (checker types to layouts),

@@ -2,7 +2,7 @@
 // machine code through objfmt's Emitter. Every mir local has a home the
 // frame gives it, at byte offsets from mir's layout table: a stack slot,
 // or a constant it is set to once and never stores. It imports nothing of
-// compiler/lower or ir, and it
+// compiler/ir, and it
 // refuses (NotEmitted) every form it does not emit, never guessing.
 
 import bits
