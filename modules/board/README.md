@@ -37,6 +37,8 @@ hold to confirm each invariant catches its breach.
 | `models/retry` | Idempotent posts across lost answers and payload conflicts, and atomic conditional label writes |
 | `models/digest` | Contiguous digest coverage across periods, crashes between read and write, idempotent reruns, and visibility filtering |
 | `models/schedule` | Scheduled firings across crashes, idempotency keys, cancellation races, and lost maker access |
+| `models/boardtree` | The server's supervision tree: rest-for-one from the store writer, one-for-one among workers after it, waits and writes across restarts, lease expiry, and the restart intensity window |
+| `models/subscriptions` | Server-held subscriptions: committed cursor, batched sends judged under the grant at the send, send/commit split with at-least-once delivery and subscriber dedup, reconnect catch-up, and unsubscribe/expiry ending |
 
 One model is conformed against the running server: the wait trace the server
 records (the wait hub's Scan, Register, Notify and Timeout lines) is a

@@ -1,0 +1,460 @@
+import machines
+
+// The package subscriptions is the design model of a subscription the
+// board's server holds for a caller (the owner, 2026-12-10: subscriptions
+// with a query; push equals pull): the server keeps the subscription's
+// committed cursor, evaluates each new event against the query, gathers
+// the matches in a short-window batch, sends the batch as one delivery and
+// then commits, across a connection that drops and returns, until the
+// subscription ends.
+//
+// Scope: one log of at most MaxN events, each matching the query or not;
+// one subscription; one caller with one grant that an admin revokes and
+// gives back (at most MaxChanges changes). The log is Log (true: the event
+// matches); an event's sequence number is its index plus one.
+//
+// Actions, each one step the server can observe:
+//   - Append: an event is appended to the log by someone else.
+//   - Subscribe: the caller subscribes (under its grant); the span starts
+//     at the head, the committed cursor is the head, the caller connected.
+//   - Evaluate: the next event after the position is judged once: a match
+//     the caller can read now joins the batch; anything else only moves
+//     the position.
+//   - Send: the batch is decided under the grant now and, readable, goes
+//     to the connected caller as ONE delivery carrying the sequence number
+//     of its last event; the position evaluation has reached is marked for
+//     the commit. An empty batch sends nothing and only marks.
+//   - Commit: the committed cursor moves to the mark of the last Send.
+//   - Disconnect: the caller's connection drops.
+//   - Reconnect: the connection returns; the batch and an uncommitted mark
+//     are dropped and the position returns to the committed cursor
+//     (catch-up).
+//   - Unsubscribe, Expire: the subscription ends; a pending batch is
+//     dropped.
+//   - Revoke, Give: the grant changes.
+//
+// The design, three decisions, each one rule of grants (an event is given
+// if and only if the caller can read it at the moment its delivery is
+// decided):
+//   - A Send under a revoked grant drops its batch: those events are
+//     skipped as grants skips them (a later read shows them) and the commit
+//     passes them. A batch is never held until the grant returns.
+//   - The cursor commits to the position evaluation had reached at the
+//     Send, not to the batch's last event, so non-matches and skipped
+//     events behind a commit are never evaluated again, and a commit with
+//     an empty batch is how a quiet or revoked subscription moves on. What
+//     was evaluated after the last Send is evaluated again after a
+//     reconnect, under the grant as it is then: nothing was decided for it.
+//     A skip a Send has covered (up to Sent) is decided: catch-up repeats
+//     it and does not judge it again, even before the commit. Judging it
+//     again would give an event below the sequence number the subscriber
+//     already holds, which it discards: lost against the pull (the run
+//     Subscribe, Append{true}, Append{true}, Revoke, Evaluate, Give,
+//     Evaluate, Send, Disconnect, Reconnect, Evaluate, Send, Commit).
+//     So whether the caller is given an event skipped while revoked depends
+//     on whether a reconnect comes before the Send that covers it (witness
+//     RevisitsAfterReconnect).
+//   - Send and Commit are two steps, and a disconnect can fall between
+//     them: delivery is at least once. The subscriber keeps the highest
+//     sequence number a delivery carried and discards a delivery at or
+//     below it (models/eventlog's "keep the cursor it returns"); "once
+//     each" is about what the subscriber keeps.
+//
+// Life: 0 none, 1 active, 2 ended. Mark: the position the last Send
+// marked, -1 when no Send waits for its commit. Sent: the furthest
+// position a Send has reached; the server keeps the skips in (Cursor, Sent], which
+// Seen records.
+//
+// Ghosts: Kept is what the subscriber kept, in order; High the highest
+// sequence number it has seen; Seen each event's decision (0 not decided,
+// 1 given while readable, 2 judged unreadable, 3 buffered); Skipped marks
+// an event ever judged unreadable; Offline an event appended while the
+// caller was disconnected; Leak is set when a delivery went out under a
+// revoked grant; Late when one went out after the end; Back when the
+// committed cursor moved backward; Widest is the most events one delivery
+// carried; CaughtUp, Revisited, Discarded and Dropped record the
+// witnesses.
+//
+// What is proved elsewhere and what this adds: models/eventlog proves one
+// wait's scan, register, notify and timeout miss nothing and give nothing
+// twice, so here the evaluation of the next event is one action (Evaluate)
+// and its phases are not modelled again. models/grants proves a wait
+// judged at each delivery never gives under a revoked grant. This model
+// adds what a server-held subscription brings: a committed cursor apart
+// from the evaluated position, a batch buffered before it is sent (so it
+// can outlive a revoke, a disconnect or the end), a send and a commit a
+// disconnect can split, and catch-up from the committed cursor.
+type Act = Append{M bool} | Subscribe{} | Evaluate{} | Send{} | Commit{} | Disconnect{} | Reconnect{} | Unsubscribe{} | Expire{} | Revoke{} | Give{}
+
+type World {
+	Log       []bool,
+	Life      int,
+	Start     int,
+	Cursor    int,
+	Prev      int,
+	At        int,
+	Batch     []int,
+	Mark      int,
+	Sent      int,
+	Connected bool,
+	Allowed   bool,
+	Changes   int,
+	High      int,
+	Kept      []int,
+	Seen      []int,
+	Skipped   []bool,
+	Offline   []bool,
+	Leak      bool,
+	Late      bool,
+	Back      bool,
+	Widest    int,
+	CaughtUp  bool,
+	Revisited bool,
+	Discarded bool,
+	Dropped   bool,
+}
+
+let MaxN = 2
+let MaxChanges = 2
+
+let NoMutant = 0
+let CommitBeforeSendMutant = 1
+let ResumeAtHeadMutant = 2
+let KeepEveryDeliveryMutant = 3
+let ResumeBeforeLastCommitMutant = 4
+let SendAfterEndMutant = 5
+let SendUnderRevokeMutant = 6
+let JudgeASentSkipAgainMutant = 7
+
+func first() World {
+	World{Log: []bool{}, Life: 0, Start: 0, Cursor: 0, Prev: 0, At: 0, Batch: []int{}, Mark: -1, Sent: 0,
+		Connected: false, Allowed: true, Changes: 0, High: 0, Kept: []int{}, Seen: []int{},
+		Skipped:   []bool{}, Offline: []bool{}, Leak: false, Late: false, Back: false, Widest: 0,
+		CaughtUp:  false, Revisited: false, Discarded: false, Dropped: false}
+}
+
+func commit(s World, to int) World {
+	let mut w = s
+	if to < w.Cursor {
+		w.Back = true
+	}
+	w.Prev = w.Cursor
+	w.Cursor = to
+	w.Mark = -1
+	w
+}
+
+// decide records an event's decision; one the subscriber was given while
+// readable stays given.
+func decide(s World, seq int, d int) World {
+	let mut w = s
+	if w.Seen[seq-1] != 1 {
+		w.Seen[seq-1] = d
+	}
+	if d == 2 {
+		w.Skipped[seq-1] = true
+	}
+	w
+}
+
+// deliver hands one delivery to the subscriber, which keeps what is above
+// the highest sequence number it has seen.
+func deliver(s World, mutant int) World {
+	let mut w = s
+	if !w.Allowed {
+		w.Leak = true
+	}
+	if w.Life == 2 {
+		w.Late = true
+	}
+	if w.Batch.Len() > w.Widest {
+		w.Widest = w.Batch.Len()
+	}
+	for seq in w.Batch {
+		w = decide(w, seq, 1)
+		if seq > w.High || mutant == KeepEveryDeliveryMutant {
+			w.Kept = w.Kept.Append(seq)
+			if w.Offline[seq-1] {
+				w.CaughtUp = true
+			}
+			if w.Skipped[seq-1] {
+				w.Revisited = true
+			}
+		} else {
+			w.Discarded = true
+		}
+		if seq > w.High {
+			w.High = seq
+		}
+	}
+	w
+}
+
+func end(s World, mutant int) World {
+	let mut w = s
+	if w.Batch.Len() > 0 {
+		w.Dropped = true
+	}
+	if mutant != SendAfterEndMutant {
+		w.Batch = []int{}
+	}
+	w.Life = 2
+	w
+}
+
+func step(s World, act Act, mutant int) machines.Decision[World, string] {
+	let mut w = s
+	match act {
+	case Append as a:
+		if w.Log.Len() >= MaxN {
+			return machines.Ignore
+		}
+		w.Log = w.Log.Append(a.M)
+		w.Seen = w.Seen.Append(0)
+		w.Skipped = w.Skipped.Append(false)
+		w.Offline = w.Offline.Append(w.Life == 1 && !w.Connected)
+		return machines.Enter{w}
+	case Subscribe:
+		if w.Life != 0 || !w.Allowed {
+			return machines.Ignore
+		}
+		w.Life = 1
+		w.Start = w.Log.Len()
+		w.Cursor = w.Start
+		w.Prev = w.Start
+		w.Sent = w.Start
+		w.At = w.Start
+		w.Connected = true
+		return machines.Enter{w}
+	case Evaluate:
+		if w.Life != 1 || !w.Connected || w.At >= w.Log.Len() {
+			return machines.Ignore
+		}
+		let seq = w.At + 1
+		w.At = seq
+		if seq <= w.Sent && w.Seen[seq-1] == 2 && mutant != JudgeASentSkipAgainMutant {
+			return machines.Enter{w}
+		}
+		if !w.Allowed {
+			return machines.Enter{decide(w, seq, 2)}
+		}
+		if w.Log[seq-1] {
+			w.Batch = w.Batch.Append(seq)
+			return machines.Enter{decide(w, seq, 3)}
+		}
+		return machines.Enter{w}
+	case Send:
+		let mut open = w.Life == 1
+		if mutant == SendAfterEndMutant {
+			open = w.Life != 0
+		}
+		if !open || !w.Connected || w.Mark >= 0 {
+			return machines.Ignore
+		}
+		if w.Batch.Len() > 0 {
+			if w.Allowed || mutant == SendUnderRevokeMutant {
+				w = deliver(w, mutant)
+			} else {
+				for seq in w.Batch {
+					w = decide(w, seq, 2)
+				}
+			}
+		}
+		w.Batch = []int{}
+		w.Mark = w.At
+		if w.At > w.Sent {
+			w.Sent = w.At
+		}
+		return machines.Enter{w}
+	case Commit:
+		if w.Life != 1 {
+			return machines.Ignore
+		}
+		if mutant == CommitBeforeSendMutant && w.Mark < 0 && w.At > w.Cursor {
+			return machines.Enter{commit(w, w.At)}
+		}
+		if w.Mark < 0 {
+			return machines.Ignore
+		}
+		return machines.Enter{commit(w, w.Mark)}
+	case Disconnect:
+		if w.Life != 1 || !w.Connected {
+			return machines.Ignore
+		}
+		w.Connected = false
+		return machines.Enter{w}
+	case Reconnect:
+		if w.Life != 1 || w.Connected {
+			return machines.Ignore
+		}
+		w.Connected = true
+		w.Batch = []int{}
+		w.Mark = -1
+		w.At = w.Cursor
+		if mutant == ResumeAtHeadMutant {
+			w.At = w.Log.Len()
+		}
+		if mutant == ResumeBeforeLastCommitMutant {
+			w.At = w.Prev
+		}
+		return machines.Enter{w}
+	case Unsubscribe:
+		if w.Life != 1 {
+			return machines.Ignore
+		}
+		return machines.Enter{end(w, mutant)}
+	case Expire:
+		if w.Life != 1 {
+			return machines.Ignore
+		}
+		return machines.Enter{end(w, mutant)}
+	case Revoke:
+		if !w.Allowed || w.Changes >= MaxChanges {
+			return machines.Ignore
+		}
+		w.Allowed = false
+		w.Changes = w.Changes + 1
+		return machines.Enter{w}
+	case Give:
+		if w.Allowed || w.Changes >= MaxChanges {
+			return machines.Ignore
+		}
+		w.Allowed = true
+		w.Changes = w.Changes + 1
+		return machines.Enter{w}
+	}
+}
+
+// pushEqualsPull: what the subscriber kept is increasing (in order, once
+// each), and up to the committed cursor it is what Events(query, after
+// Start) answers, for the events the caller could read when their delivery
+// was decided by the evaluation and the Send the commit covers.
+func pushEqualsPull(w World) bool {
+	let mut last = 0
+	let mut upTo = []int{}
+	for k in w.Kept {
+		if k <= last {
+			return false
+		}
+		last = k
+		if k <= w.Cursor {
+			upTo = upTo.Append(k)
+		}
+	}
+	let mut want = []int{}
+	for i, m in w.Log {
+		let seq = i + 1
+		if m && seq > w.Start && seq <= w.Cursor && w.Seen[i] != 2 {
+			want = want.Append(seq)
+		}
+	}
+	if upTo.Len() != want.Len() {
+		return false
+	}
+	for i, k in upTo {
+		if want[i] != k {
+			return false
+		}
+	}
+	true
+}
+
+func nothingAfterItsEnd(w World) bool { !w.Late }
+func cursorOnlyAdvances(w World) bool { !w.Back && w.Cursor >= w.Start && w.Cursor <= w.Log.Len() }
+func noLeak(w World) bool             { !w.Leak }
+
+func pushIsNotPull(w World) bool    { !pushEqualsPull(w) }
+func wentBack(w World) bool         { w.Back }
+func late(w World) bool             { w.Late }
+func leaked(w World) bool           { w.Leak }
+func caughtUp(w World) bool         { w.CaughtUp }
+func twoInOneDelivery(w World) bool { w.Widest >= 2 }
+func endDroppedBatch(w World) bool  { w.Dropped && w.Life == 2 }
+func revisited(w World) bool        { w.Revisited }
+func discardedResend(w World) bool  { w.Discarded }
+
+func design(s World, a Act) machines.Decision[World, string]            { return step(s, a, NoMutant) }
+func commitBeforeSend(s World, a Act) machines.Decision[World, string]  { return step(s, a, CommitBeforeSendMutant) }
+func resumeAtHead(s World, a Act) machines.Decision[World, string]      { return step(s, a, ResumeAtHeadMutant) }
+func keepEveryDelivery(s World, a Act) machines.Decision[World, string] { return step(s, a, KeepEveryDeliveryMutant) }
+func resumeBeforeLastCommit(s World, a Act) machines.Decision[World, string] {
+	return step(s, a, ResumeBeforeLastCommitMutant)
+}
+func sendAfterEnd(s World, a Act) machines.Decision[World, string] { return step(s, a, SendAfterEndMutant) }
+func judgeASentSkipAgain(s World, a Act) machines.Decision[World, string] {
+	return step(s, a, JudgeASentSkipAgainMutant)
+}
+func sendUnderRevoke(s World, a Act) machines.Decision[World, string] { return step(s, a, SendUnderRevokeMutant) }
+
+type Design machine[World, Act] {
+	initial: first(),
+	step:    design,
+
+	law PushEqualsPull always pushEqualsPull,
+	law NothingAfterItsEnd always nothingAfterItsEnd,
+	law CursorOnlyAdvances always cursorOnlyAdvances,
+	law NoLeak always noLeak,
+
+	law ReconnectCatchesUp sometimes caughtUp,
+	law OneDeliveryCarriesTwo sometimes twoInOneDelivery,
+	law EndDropsPendingBatch sometimes endDroppedBatch,
+	law RevisitsAfterReconnect sometimes revisited,
+	law DiscardsAResend sometimes discardedResend,
+}
+
+// CommitBeforeSend commits the position while its batch is still unsent:
+// a disconnect drops the batch and the catch-up starts after it.
+type CommitBeforeSend machine[World, Act] {
+	initial: first(),
+	step:    commitBeforeSend,
+	law Breaks sometimes pushIsNotPull,
+}
+
+// ResumeAtHead resumes a reconnect from the head, skipping what was
+// appended while the caller was away.
+type ResumeAtHead machine[World, Act] {
+	initial: first(),
+	step:    resumeAtHead,
+	law Breaks sometimes pushIsNotPull,
+}
+
+// KeepEveryDelivery is a subscriber that does not compare a delivery with
+// the highest sequence number it has seen: a resend after a disconnect
+// between Send and Commit is kept twice.
+type KeepEveryDelivery machine[World, Act] {
+	initial: first(),
+	step:    keepEveryDelivery,
+	law Breaks sometimes pushIsNotPull,
+}
+
+// ResumeBeforeLastCommit resumes a reconnect from the cursor before the
+// last commit: the next commit moves the cursor backward.
+type ResumeBeforeLastCommit machine[World, Act] {
+	initial: first(),
+	step:    resumeBeforeLastCommit,
+	law Breaks sometimes wentBack,
+}
+
+// SendAfterEnd keeps the pending batch at an unsubscribe or an expiry and
+// sends it.
+type SendAfterEnd machine[World, Act] {
+	initial: first(),
+	step:    sendAfterEnd,
+	law Breaks sometimes late,
+}
+
+// SendUnderRevoke sends a batch buffered before a revoke without judging
+// it again.
+type SendUnderRevoke machine[World, Act] {
+	initial: first(),
+	step:    sendUnderRevoke,
+	law Breaks sometimes leaked,
+}
+// JudgeASentSkipAgain judges again, after a reconnect, a skip a Send has
+// covered: the event is given below the sequence number the subscriber
+// holds, discarded, and lost against the pull.
+type JudgeASentSkipAgain machine[World, Act] {
+	initial: first(),
+	step:    judgeASentSkipAgain,
+	law Breaks sometimes pushIsNotPull,
+}
