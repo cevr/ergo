@@ -276,6 +276,42 @@
       "killers": [
         "compiler/hygiene:law:GlossaryStatusLabelsFound"
       ]
+    },
+    {
+      "name": "hygiene-work-seam-code-std-admitted",
+      "origin": "wf10 HYGIENE-WORK-CORE-READS-NO-LANGUAGE-ERGO-TWIN",
+      "file": "compiler/hygiene/language_seam.ergo",
+      "decl": "WorkCoreLanguageFindings",
+      "from": "\t\tif d != \"testdata\" && d != \"code\" {",
+      "to": "\t\tif d != \"testdata\" {",
+      "rule": "code is no allowed std folder here, though stdDirs lists it: `import code` and `import c code` are findings.",
+      "killers": [
+        "compiler/hygiene:law:WorkCoreImportsOnlyStdAndWork"
+      ]
+    },
+    {
+      "name": "hygiene-work-seam-aliased-import-missed",
+      "origin": "wf10 HYGIENE-WORK-CORE-READS-NO-LANGUAGE-ERGO-TWIN",
+      "file": "compiler/hygiene/language_seam.ergo",
+      "decl": "workSeamImportPath",
+      "from": "\treturn (workSeamTrimQuotes(s[second:end]), true)",
+      "to": "\treturn (workSeamTrimQuotes(s[second:end]), false)",
+      "rule": "An aliased import is judged by the token after its alias: skipping the two-token form misses `import c code`.",
+      "killers": [
+        "compiler/hygiene:law:WorkCoreImportsOnlyStdAndWork"
+      ]
+    },
+    {
+      "name": "hygiene-work-seam-testdata-checked",
+      "origin": "wf10 HYGIENE-WORK-CORE-READS-NO-LANGUAGE-ERGO-TWIN",
+      "file": "compiler/hygiene/language_seam.ergo",
+      "decl": "WorkCoreLanguageFindings",
+      "from": "\tif !strings.HasSuffix(name, \".ergo\") || strings.Contains(\"/\"+name, \"/testdata/\") {",
+      "to": "\tif !strings.HasSuffix(name, \".ergo\") {",
+      "rule": "A .ergo file under testdata/ is not judged: its imports are never findings.",
+      "killers": [
+        "compiler/hygiene:law:WorkCoreImportsOnlyStdAndWork"
+      ]
     }
   ]
 }
