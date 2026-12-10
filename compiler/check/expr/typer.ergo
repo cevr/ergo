@@ -1260,6 +1260,18 @@ func noteTry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		i = i - 1
 	}
 	if callee < 0 {
+		// A try of a member of an extern type of operations, which the
+		// typer leaves untyped (try q.Push(v) in a task.Go block): its
+		// declared fails row, when it names no type parameter.
+		match untypedMemberSig(s, k, *t, cx) {
+		case option.Some{Value: msig}:
+			let mops = store.OperandsOf(*s, msig)
+			if store.KindOfType(*s, msig) == store.KSig && mops.Len() >= 3 && !namesParam(*s, mops[mops.Len()-2]) {
+				addTried(s, t, top, msig)
+				return
+			}
+		case option.None:
+		}
 		t.tries[top].known = false
 		return
 	}
@@ -3083,6 +3095,49 @@ func handleResultInstances(s mut store.Store, f bind.File, ps bind.Parents, t Ty
 		}
 	}
 	calls
+}
+
+// TrailingBlockOfNoValueBindsUnit: a generic call whose trailing block
+// yields no value (it ends in a statement, or in a call of a function of
+// no result) binds the block's result parameter to no value, the empty
+// tuple, and is typed so, as the Go checker's blockLit binds it to
+// NoValue (task.Go() { for … { … } }); a block that yields a value binds
+// it to that value's type.
+law TrailingBlockOfNoValueBindsUnit(n int) {
+	let src = "func run[T, E](body func() T fails E) T fails E { body() }\n\nfunc note(m int) {\n\tlet _ = m\n}\n\nfunc a() {\n\trun() {\n\t\tlet mut k = 0\n\t\tfor _ in 0..\(n % 4) {\n\t\t\tk = k + 1\n\t\t}\n\t}\n}\n\nfunc b(p int) {\n\trun() { note(p) }\n}\n\nfunc c(p int) int {\n\trun() { p + \(n % 7) }\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let none = infer.NoValue(&s)
+	let mut calls = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let text = syntax.SourceOf(files[0].Parsed)[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)]
+		let valued = text == "run() { p + \(n % 7) }"
+		if syntax.KindOf(tr, x) == syntax.KCallExpr && (valued || text == "run() { note(p) }" || text == "run() {\n\t\tlet mut k = 0\n\t\tfor _ in 0..\(n % 4) {\n\t\t\tk = k + 1\n\t\t}\n\t}") {
+			let at = bind.PNodeOf(ps, 0, x)
+			let mut ty option.Option[dense.ID[store.TKey]] = option.None
+			for e in t.Entries {
+				if e.At == at {
+					ty = some(e.T)
+				}
+			}
+			match ty {
+			case option.Some{Value: v}:
+				if valued == (v == none) || valued && store.KindOfType(s, v) != store.KBasic {
+					return false
+				}
+			case option.None:
+				return false
+			}
+			calls = calls + 1
+		}
+	}
+	calls == 3
 }
 
 // PositionalRecordPatternsAreTyped: the names an all-positional record

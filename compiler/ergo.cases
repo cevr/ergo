@@ -32,6 +32,7 @@ property main.RunScriptsAndDocsCallNoRift tape h1:5ZJOAUN1fVMHZ3zVswkd6Xd+JAFILy
 property main.SelfInAMemberLawSatisfiesItsInterface tape h1:GbS6YOX/YFnhN1DcqTumoRGwEL6/zyg85N1bWdQ1/yE= -
 property main.TestBodyHasItsAmbientFolder tape h1:OSUTWXz4LojRQLge6p2jDs9bBhpFNn3BdGEYTrCzj+o= -
 property main.TestBodyHasItsAmbientFolder tape h1:aC1plMkqtO1UK9VcW/475whYuv90v8eBPl6ujehBchE= -
+property main.TrailingBlockOfNoValueBindsUnit tape h1:prMnvezq0K/1gU+CGSDxtnatoYe8tuKfsmyNY3TanfU= -
 property main.UnimportedPatternQualifierIsRefused tape h1:DIk8XUJ+z9El8IXMTBj8YEeUYJBvb9fcjQnEZdbgLGQ= -
 property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:dGkGY/6PA7xoJl2ytHIcOAnfwQIOZesTPvoFfdlCs6k= -
 property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:gZz9ia8h+fdJ2ZJS6QpNPul3Wgp5TuwuIKbEIFeXOdo= -

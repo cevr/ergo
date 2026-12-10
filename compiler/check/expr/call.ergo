@@ -669,14 +669,22 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, at dense.ID[store.PNode]
 		collectTailBlockErrs(s, k, t, t.tries.Len()-1, b)
 	}
 	let raised = closeTries(t)
-	if kk.bad || !raised.known {
+	// A path that ends with no value makes the block's value none, the
+	// empty tuple its result parameter binds (call.go yieldingBlock: k.none
+	// is NoValue, a bad tail beside it too).
+	let none = trailingBlockOfNoValue(s, k, *t, b)
+	if kk.bad && !none || !raised.known {
 		return option.None
 	}
-	let tail = match kk.join {
-	case option.Some[dense.ID[store.TKey]] as v:
-		v.Value
-	case option.None:
-		return option.None
+	let tail = if none {
+		infer.NoValue(s)
+	} else {
+		match kk.join {
+		case option.Some[dense.ID[store.TKey]] as v:
+			v.Value
+		case option.None:
+			return option.None
+		}
 	}
 	let base = ownParams(k, *t).Len()
 	let mut rename = []dense.ID[store.TKey]{}
@@ -701,6 +709,125 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, at dense.ID[store.PNode]
 	}
 	infer.End(&t.frame, frame)
 	out
+}
+
+// trailingBlockOfNoValue is whether a path of the trailing block b ends
+// with no value: an empty block, an if without else, or a statement that
+// yields none (for, let, an assignment), as the Go checker's sink marks
+// none (tails.go miss); a return, break, continue or die leaves the path,
+// and an expression's value is the join's (yieldStmt), but for a call
+// of a member of no result (q.End(), try q.Push(v), a catch of one),
+// which the typer leaves without a value (trailingCallOfNoValue).
+func trailingBlockOfNoValue(s mut store.Store, k Pkg, t Typer, b dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	syntax.KindOf(tr, b) == syntax.KBlockStmt && trailingListOfNoValue(s, k, t, syntax.BlockStmtOf(tr, b).List)
+}
+
+func trailingListOfNoValue(s mut store.Store, k Pkg, t Typer, l syntax.List) bool {
+	let n = syntax.Len(l)
+	n == 0 || trailingStmtOfNoValue(s, k, t, syntax.Item(tree(k, t.file), l, n-1))
+}
+
+func trailingStmtOfNoValue(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KExprStmt {
+		return trailingCallOfNoValue(s, k, t, syntax.ExprStmtOf(tr, x).X)
+	}
+	if kd == syntax.KReturnStmt || kd == syntax.KBranchStmt || kd == syntax.KDieStmt {
+		return false
+	}
+	if kd == syntax.KIfStmt {
+		let i = syntax.IfStmtOf(tr, x)
+		if trailingBlockOfNoValue(s, k, t, i.Body) {
+			return true
+		}
+		return match dense.Unpack(i.Else) {
+		case option.Some{Value: e}:
+			if syntax.KindOf(tr, e) == syntax.KIfStmt { trailingStmtOfNoValue(s, k, t, e) } else { trailingBlockOfNoValue(s, k, t, e) }
+		case option.None:
+			true
+		}
+	}
+	if kd == syntax.KSwitchStmt || kd == syntax.KTypeSwitchStmt {
+		let l = if kd == syntax.KSwitchStmt { syntax.SwitchStmtOf(tr, x).Clauses } else { syntax.TypeSwitchStmtOf(tr, x).Clauses }
+		for i in 0..syntax.Len(l) {
+			let cl = syntax.Item(tr, l, i)
+			if syntax.KindOf(tr, cl) == syntax.KCaseClause && trailingListOfNoValue(s, k, t, syntax.CaseClauseOf(tr, cl).Body) {
+				return true
+			}
+		}
+		return false
+	}
+	true
+}
+
+// trailingCallOfNoValue is whether x, a trailing block's tail, is a call
+// whose signature has no result, under a try or a catch too: the Go checker's
+// modeNoValue tail, a path of no value.
+func trailingCallOfNoValue(s mut store.Store, k Pkg, t Typer, x0 dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let x = unparen(tr, x0)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KTryExpr {
+		return trailingCallOfNoValue(s, k, t, syntax.TryExprOf(tr, x).X)
+	}
+	if kd == syntax.KCatchExpr {
+		return trailingCallOfNoValue(s, k, t, syntax.CatchExprOf(tr, x).X)
+	}
+	if kd != syntax.KCallExpr {
+		return false
+	}
+	let at = pnode(k, t.file, x)
+	for vc in t.valueCalls {
+		if vc.call == at {
+			return sigOfNoValue(*s, vc.sig)
+		}
+	}
+	// x.f(…) on a value of an extern type of operations, untyped.
+	match untypedMemberSig(s, k, t, x) {
+	case option.Some{Value: sig}:
+		sigOfNoValue(*s, sig)
+	case option.None:
+		false
+	}
+}
+
+// untypedMemberSig is the signature of the member f of x.f(…), a call on
+// a value of an extern type of operations (Ref[T].Update, Queue[T].Push)
+// that valueCall leaves untyped, read at the receiver's recorded type;
+// none when the receiver has no entry or its type no such member.
+func untypedMemberSig(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let tr = tree(k, t.file)
+	let fun = unparen(tr, syntax.CallExprOf(tr, x).Fun)
+	if syntax.KindOf(tr, fun) != syntax.KSelectorExpr {
+		return option.None
+	}
+	let se = syntax.SelectorExprOf(tr, fun)
+	let recv = pnode(k, t.file, unparen(tr, se.X))
+	let mut i = t.Entries.Len() - 1
+	for i >= 0 {
+		if t.Entries[i].At == recv {
+			return match roleMember(s, k, t.Entries[i].T, types.NameText(k.Parsed[t.file], se.Sel), false) {
+			case option.Some{Value: sel}:
+				some(sel.Member.Sig)
+			case option.None:
+				option.None
+			}
+		}
+		i = i - 1
+	}
+	option.None
+}
+
+// sigOfNoValue is whether the signature sig has no result.
+func sigOfNoValue(s store.Store, sig dense.ID[store.TKey]) bool {
+	let ops = store.OperandsOf(s, sig)
+	if store.KindOfType(s, sig) != store.KSig || ops.Len() < 3 {
+		return false
+	}
+	let r = ops[ops.Len()-3]
+	store.KindOfType(s, r) == store.KTuple && store.OperandsOf(s, r).Len() == 0
 }
 
 func collectTailBlockErrs(s mut store.Store, k Pkg, t mut Typer, top int, b dense.ID[syntax.Node]) {
