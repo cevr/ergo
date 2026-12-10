@@ -388,6 +388,169 @@ func ea64Symtab(w mut Buf, ins []ea64In, defs Map[string, ea64Def]) (uint64, uin
 	(off, uint64(w.Size()) - off, nLocal, names)
 }
 
+func linkArm64Subject(c uint8) bool {
+	c == lkText || c == lkRodata || c == lkData || c == lkBss
+}
+
+// linkArm64GC is the AArch64 entry-reach section GC of the generic
+// pipeline: starting from the section defining entry, it marks every
+// loaded section a kept section's relocation references, through
+// locally defined symbols and through defined global symbols,
+// transitively (the section-level form of LinkKeepsWhatIsReached).
+// Inputs with no marked section drop out whole; in kept inputs,
+// unmarked loaded sections become lkSkip, and .eh_frame, debug and
+// .ergo_obs sections follow the .text they describe: they stay only
+// when a .text section of their input is marked. An entry no input
+// defines in a loaded section leaves ins unchanged, so the pipeline's
+// existing refusals still stand.
+func linkArm64GC(ins []linkIn, entry string) []linkIn fails NotLinked {
+	let defs = try linkGlobals(ins)
+	let mut rootIn = -1
+	let mut rootSym = -1
+	match defs.Get(entry) {
+	case option.Some{Value: e}:
+		rootIn = e.input
+		rootSym = e.sym
+	case option.None:
+	}
+	if rootIn < 0 {
+		return ins
+	}
+	let rsh = ins[rootIn].d.SymShndx[rootSym]
+	if rsh == uint32(0) || rsh == shnAbs || rsh >= shnLoReserve || int(rsh) >= ins[rootIn].class.Len() || !linkArm64Subject(ins[rootIn].class[int(rsh)]) {
+		return ins
+	}
+	let mut marked = MakeSlice[[]bool](ins.Len())
+	for i in 0..ins.Len() {
+		let mut m = MakeSlice[bool](ins[i].class.Len())
+		for _ in 0..ins[i].class.Len() {
+			m = m.Append(false)
+		}
+		marked = marked.Append(m)
+	}
+	marked[rootIn][int(rsh)] = true
+	let mut work = []ea64SecRef{ea64SecRef{input: rootIn, sec: int(rsh)}}
+	for work.Len() > 0 {
+		let cur = work[work.Len()-1]
+		work = work[:work.Len()-1]
+		let d = ins[cur.input].d
+		for r in 0..d.RelocTypes.Len() {
+			if int(d.RelocSecIdx[r]) != cur.sec {
+				continue
+			}
+			let sym = int(d.RelocSyms[r])
+			let sh = d.SymShndx[sym]
+			if sh != uint32(0) && sh != shnAbs && sh < shnLoReserve {
+				let sec = int(sh)
+				if sec < marked[cur.input].Len() && !marked[cur.input][sec] && linkArm64Subject(ins[cur.input].class[sec]) {
+					marked[cur.input][sec] = true
+					work = work.Append(ea64SecRef{input: cur.input, sec: sec})
+				}
+				continue
+			}
+			if sh != uint32(0) || sym < int(d.FirstGlobal) {
+				continue
+			}
+			match defs.Get(d.SymNames[sym]) {
+			case option.Some{Value: def}:
+				let dsh = ins[def.input].d.SymShndx[def.sym]
+				if dsh != uint32(0) && dsh != shnAbs && dsh < shnLoReserve {
+					let sec = int(dsh)
+					if sec < marked[def.input].Len() && !marked[def.input][sec] && linkArm64Subject(ins[def.input].class[sec]) {
+						marked[def.input][sec] = true
+						work = work.Append(ea64SecRef{input: def.input, sec: sec})
+					}
+				}
+			case option.None:
+			}
+		}
+	}
+	let mut out = MakeSlice[linkIn](ins.Len())
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		let mut subjectKept = false
+		let mut textKept = false
+		for s in 0..d.SecNames.Len() {
+			if linkArm64Subject(ins[i].class[s]) && marked[i][s] {
+				subjectKept = true
+			}
+			if ins[i].class[s] == lkText && marked[i][s] {
+				textKept = true
+			}
+		}
+		if !subjectKept {
+			continue
+		}
+		let mut cls = ins[i].class.Clone()
+		for s in 0..cls.Len() {
+			let c = cls[s]
+			if linkArm64Subject(c) && !marked[i][s] {
+				cls[s] = lkSkip
+			}
+			if (c == lkEh || c == lkObs || linkIsDebug(c)) && !textKept {
+				cls[s] = lkSkip
+			}
+		}
+		cls = linkDropUnresolvedDebug(d, cls)
+		let mut li = ins[i]
+		li.class = cls
+		out = out.Append(li)
+	}
+	out
+}
+
+// linkResolveArm64 resolves ls's undefined globals for an AArch64 link
+// whose GC may have dropped the only sections referencing a symbol: a
+// strong undefined symbol is refused only when a kept section's
+// relocation references it (or nothing does, as before); a weak
+// undefined symbol resolves to 0, and a weak definition another
+// input's definition won resolves to the winner, as linkResolve does.
+func linkResolveArm64(ls mut linkSet, defs Map[string, linkDef]) fails NotLinked {
+	for i in 0..ls.ins.Len() {
+		let d = ls.ins[i].d
+		for s in int(d.FirstGlobal)..d.SymNames.Len() {
+			if d.SymShndx[s] != uint32(0) {
+				if d.SymBinds[s] == BindWeak {
+					match defs.Get(d.SymNames[s]) {
+					case option.Some{Value: def}:
+						if def.input != i {
+							ls.ins[i].symAt[s] = ls.ins[def.input].symAt[def.sym]
+						}
+					case option.None:
+					}
+				}
+				continue
+			}
+			let name = d.SymNames[s]
+			match defs.Get(name) {
+			case option.Some{Value: def}:
+				ls.ins[i].symAt[s] = ls.ins[def.input].symAt[def.sym]
+			case option.None:
+				if d.SymBinds[s] == BindWeak {
+					ls.ins[i].symAt[s] = uint64(0)
+					continue
+				}
+				let mut keptRef = false
+				let mut anyRef = false
+				for r in 0..d.RelocTypes.Len() {
+					if int(d.RelocSyms[r]) != s {
+						continue
+					}
+					anyRef = true
+					let c = ls.ins[i].class[int(d.RelocSecIdx[r])]
+					if c != lkSkip && c != lkBss {
+						keptRef = true
+					}
+				}
+				if keptRef || !anyRef {
+					return linkRefuse("symbol", "input \(i): undefined symbol \(name)")
+				}
+				ls.ins[i].symAt[s] = linkUnplaced
+			}
+		}
+	}
+}
+
 func ea64Copy(w mut Buf, ins []ea64In, lay ea64Layout, c uint8) int {
 	let mut n = 0
 	for i in 0..ins.Len() {

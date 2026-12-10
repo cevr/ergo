@@ -764,34 +764,34 @@
       "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
     },
     {
+      "name": "elfarm64-reach-keeps-everything",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "linkArm64GC",
+      "from": "\t\t\tif linkArm64Subject(c) && !marked[i][s] {\n",
+      "to": "\t\t\tif false && linkArm64Subject(c) && !marked[i][s] {\n",
+      "rule": "linkArm64GC drops every unmarked loaded section, so unreached .text/.data relocations to undefined symbols never reach resolve or patching.",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
+    },
+    {
       "name": "elfarm64-reach-local-sections-not-marked",
       "origin": "objfmt",
       "file": "compiler/objfmt/elf_arm64.ergo",
-      "decl": "ea64Reach",
-      "from": "\t\t\t\t\tset.ins[cur.input].keep[sec] = true\n",
-      "to": "\t\t\t\t\tset.ins[cur.input].keep[sec] = false\n",
-      "rule": "ea64Reach marks the section a kept relocation's locally defined symbol names, so an ADRP to a same-input .rodata or .data symbol keeps that section.",
-      "killers": ["compiler/objfmt:law:Ea64ReachKeepsOnlyReachedSections"]
+      "decl": "linkArm64GC",
+      "from": "\t\t\t\t\tmarked[cur.input][sec] = true\n",
+      "to": "\t\t\t\t\tmarked[cur.input][sec] = false\n",
+      "rule": "linkArm64GC marks the section a kept relocation's same-input symbol names, so a section reached only through a local symbol is kept.",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
     },
     {
-      "name": "elfarm64-reach-global-walk-not-transitive",
+      "name": "elfarm64-reach-debug-outlives-subject",
       "origin": "objfmt",
       "file": "compiler/objfmt/elf_arm64.ergo",
-      "decl": "ea64Reach",
-      "from": "\t\t\t\t\t\twork = work.Append(ea64SecRef{input: def.input, sec: sec})\n",
-      "to": "\t\t\t\t\t\twork = work.Append(ea64SecRef{input: rootIn, sec: int(rsh)})\n",
-      "rule": "ea64Reach enqueues every section reached through a defined global symbol, so reach continues transitively past the first hop.",
-      "killers": ["compiler/objfmt:law:Ea64ReachKeepsOnlyReachedSections"]
-    },
-    {
-      "name": "elfarm64-reach-layout-keeps-unreached",
-      "origin": "objfmt",
-      "file": "compiler/objfmt/elf_arm64.ergo",
-      "decl": "ea64Lay",
-      "from": "\t\t\tif c == int(lkSkip) || !set.ins[i].keep[s] {\n",
-      "to": "\t\t\tif c == int(lkSkip) || (false && !set.ins[i].keep[s]) {\n",
-      "rule": "ea64Lay sizes only kept loaded sections, so unreached sections add no bytes to the laid-out classes.",
-      "killers": ["compiler/objfmt:law:Ea64ReachKeepsOnlyReachedSections"]
+      "decl": "linkArm64GC",
+      "from": "\t\t\tif (c == lkEh || c == lkObs || linkIsDebug(c)) && !textKept {\n",
+      "to": "\t\t\tif false && (c == lkEh || c == lkObs || linkIsDebug(c)) && !textKept {\n",
+      "rule": ".eh_frame, debug and .ergo_obs sections follow their .text in linkArm64GC: dropped with it even when another section of the input is kept, kept with it otherwise.",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
     }
   ]
 }
