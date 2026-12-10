@@ -135,6 +135,18 @@ func keepParsedSource(abs, text string, file *syntax.File, err error) {
 	}
 }
 
+// resetParsedSourceForTest drops every parsed file, so the next check
+// parses its sources: a test that compares a check of a cached tree with a
+// check of a fresh parse (cachedtree_test.go) starts the second from no tree
+// at all.
+func resetParsedSourceForTest() {
+	parsedFiles.mu.Lock()
+	parsedFiles.m = nil
+	parsedFiles.order = nil
+	parsedFiles.bytes = 0
+	parsedFiles.mu.Unlock()
+}
+
 // Reset drops every entry: the caller checked std again from other
 // sources, so no earlier result holds. The parsed files stay: each is
 // keyed by its path and text, and a rewritten text is not taken.
