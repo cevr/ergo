@@ -46,6 +46,11 @@ type CheckCache struct {
 	// segments (CheckSession): the session's checks are in this process,
 	// so a package is handed back, not exported and decoded.
 	live bool
+	// gobind holds one Go package set for each module the session checks
+	// (goBindings): a reused package's signatures hold the Go types that
+	// set made, and the loader checking the next folder must see the same
+	// identities, or the checker refuses one type as another.
+	gobind map[string]*goBindingSet
 	// generation names the std the entries were checked against: an
 	// entry made before std was checked again (a --std respell) is not
 	// taken after (Reset).
@@ -152,7 +157,7 @@ func resetParsedSourceForTest() {
 // keyed by its path and text, and a rewritten text is not taken.
 func (c *CheckCache) Reset() {
 	c.mu.Lock()
-	c.u, c.entries = nil, map[string]cacheEntry{}
+	c.u, c.entries, c.gobind = nil, map[string]cacheEntry{}, nil
 	c.generation++
 	c.mu.Unlock()
 }
@@ -183,6 +188,74 @@ func (h *legacyHook) active() bool {
 // (sessionMode, checkMode).
 func (c *CheckCache) legacyOn() bool {
 	return c.legacy != nil && c.legacy.active()
+}
+
+// goBindingSet is one module's Go packages in a session, with the
+// binding texts the set read.
+type goBindingSet struct {
+	mu    sync.Mutex
+	l     *loader
+	stamp map[string]string
+	set   *check.GoBindings
+}
+
+// goBindings is the session's Go package set for l's module: one load of
+// each Go package for the session's life, so a host type has one identity
+// in every loader the session runs, as it has within one check. A set is
+// per module root, since a module's bindings live under its root.
+//
+// The caller holds the cache lock (checkDirSession), so a session's checks
+// run one at a time and the set's reads go through the loader now being
+// checked. A set is remade when a binding it read no longer has that text
+// (the session premise is that a Go package does not change during a fix
+// run; this keeps a changed one from mixing identities).
+func (c *CheckCache) goBindings(l *loader) *check.GoBindings {
+	if c.gobind == nil {
+		c.gobind = map[string]*goBindingSet{}
+	}
+	key := l.module + "\x00" + l.root
+	e := c.gobind[key]
+	if e == nil || !e.unchanged(l) {
+		e = &goBindingSet{stamp: map[string]string{}}
+		e.set = check.NewGoBindings(func(path string) (string, bool) {
+			e.mu.Lock()
+			cur := e.l
+			e.mu.Unlock()
+			src, ok := cur.goBinding(path)
+			if ok {
+				e.mu.Lock()
+				e.stamp[path] = src
+				e.mu.Unlock()
+			}
+			return src, ok
+		})
+		c.gobind[key] = e
+	}
+	e.mu.Lock()
+	e.l = l
+	stamp := make(map[string]string, len(e.stamp))
+	for path, src := range e.stamp {
+		stamp[path] = src
+	}
+	e.mu.Unlock()
+	for path := range stamp {
+		l.claimStale(path)
+	}
+	e.set.Stale = func(path string) string { return l.stale[path] }
+	return e.set
+}
+
+// unchanged reports whether every binding the set read still has its text
+// under the module root.
+func (e *goBindingSet) unchanged(l *loader) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for path, src := range e.stamp {
+		if now, ok := l.peekBinding(path); !ok || now != src {
+			return false
+		}
+	}
+	return true
 }
 
 // record reports a pair to the hook, when one is set.
