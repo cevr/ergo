@@ -766,6 +766,9 @@ func convAt(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node]) expr.Conv fails Refus
 // type (slotRef: lowered once a call names the operation).
 func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let pt = fb.locals[prov]
+	if try derivedProviderRec(pb, pt) != option.None {
+		return try derivedProvide(pb, fb, c, prov)
+	}
 	let ct = try capType(pb, c)
 	let ops = try capOps(pb, c)
 	let pkgs = try providerPkgs(pb, fb, c, pt)
@@ -1285,4 +1288,471 @@ func hasConv(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node]) bool fails Refused {
 		}
 	}
 	false
+}
+
+// A derived provider (patterns.md, Provider plans) whose field type's
+// package declares NewF, Wrap and Draw is a wrapping one (std testing's
+// Faulty[S](inner)): its instance T[S] is the record {inner S, then one
+// F[A, G] per operation of S in S's order}, the Go route's struct
+// (internal/stage0/lower/script.go, scriptType and wrapProviderLit). It
+// provides S through one function per operation that runs Wrap on the
+// operation's field with a closure calling inner and a closure making
+// the failure idx from the tape's draws (scriptOperations, goFaultExpr).
+// A derived provider whose field type is no wrapping one (a Script) is
+// refused here.
+
+// derivedPlan is a wrapping derived provider's plan: the package of its
+// field type F, F's name and record fields, the type of no arguments N,
+// and the indices in fpkg of NewF, Wrap and Draw.
+type derivedPlan { fpkg int, field string, fields []expr.Field, none int, newFn int, wrapFn int, drawFn int }
+
+// derivedProviderType is the mir type of the instance key of the derived
+// provider name of package dep at the arguments args (typeIn's).
+func derivedProviderType(pb mut Pb, dep int, key string, name string, args []int) int fails Refused {
+	match try known(pb, key) {
+	case option.Some as k:
+		return k.Value
+	case option.None:
+	}
+	let i = mir.Reserve(&pb.tab, key)
+	let fs = derivedProviderFields(pb, dep, name, args) catch {
+	case Refused as r:
+		return spoil(pb, i, r)
+	}
+	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KRecord, Name: name, Fields: fs})
+	i
+}
+
+// derivedProviderFields are the fields of the instance of name at args:
+// inner, then one per operation of S, named as the operation.
+func derivedProviderFields(pb mut Pb, dep int, name string, args []int) []mir.Field fails Refused {
+	if args.Len() != 1 || pb.tab.Types[args[0]].Kind != mir.KCap {
+		return refuse("derived provider: \(name) of no capability")
+	}
+	let plan = try derivedPlanOf(pb, dep, name)
+	let mut fs = []mir.Field{mir.Field{Name: "inner", T: args[0], Off: 0}}
+	for f in pb.tab.Types[args[0]].Fields {
+		let (a, g) = derivedArgs(pb, plan, f.T)
+		let fkey = pb.paths[plan.fpkg] + "." + plan.field + argKey(pb, []int{a, g})
+		fs = fs.Append(mir.Field{Name: f.Name, T: try recordOf(pb, plan.fpkg, fkey, plan.field, plan.fields, []int{a, g}), Off: 0})
+	}
+	fs
+}
+
+// derivedArgs is F's arguments for an operation of function type ft: A,
+// its arguments (the one parameter's type, a tuple of several, N for
+// none), and G, its signature.
+func derivedArgs(pb mut Pb, plan derivedPlan, ft int) (int, int) {
+	let ps = pb.tab.Types[ft].Params
+	let a = if ps.Len() == 0 { plan.none } else if ps.Len() == 1 { ps[0] } else { mir.TupleOf(&pb.tab, ps) }
+	(a, ft)
+}
+
+// derivedPlanOf is the plan of the derived provider name of package dep:
+// its declaration's derive Provider(Of[S](), Of[F](), Of[N]()), F and N
+// declared in dep.
+func derivedPlanOf(pb mut Pb, dep int, name string) derivedPlan fails Refused {
+	let d = try typedAt(pb, dep)
+	for p in d.K.Parsed {
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				let dn = syntax.Item(p.Tree, root.Decls, i)
+				if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl {
+					continue
+				}
+				let td = syntax.TypeDeclOf(p.Tree, dn)
+				if syntax.NameText(p, td.Name) != name {
+					continue
+				}
+				match dense.Unpack(td.Derive) {
+				case option.Some as dv:
+					match syntax.ViewOf(p.Tree, dv.Value) {
+					case syntax.CallExpr as ce:
+						if syntax.Len(ce.Args) == 3 {
+							return try derivedPlanAt(pb, dep, name, derivedPlanArg(p, syntax.Item(p.Tree, ce.Args, 1)), derivedPlanArg(p, syntax.Item(p.Tree, ce.Args, 2)))
+						}
+					case _:
+					}
+				case option.None:
+				}
+			}
+		case _:
+		}
+	}
+	refuse("derived provider: no plan Provider(Of[S](), Of[F](), Of[N]()) declares \(pb.paths[dep]).\(name)")
+}
+
+// derivedPlanArg is T of a plan argument Of[T]() naming a type of its own
+// package, "" for any other.
+func derivedPlanArg(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.CallExpr as ce:
+		match syntax.ViewOf(p.Tree, ce.Fun) {
+		case syntax.IndexExpr as ix:
+			if syntax.Len(ix.Indices) == 1 && syntax.KindOf(p.Tree, syntax.Item(p.Tree, ix.Indices, 0)) == syntax.KIdent {
+				return syntax.NameText(p, syntax.Item(p.Tree, ix.Indices, 0))
+			}
+			""
+		case _:
+			""
+		}
+	case _:
+		""
+	}
+}
+
+// derivedPlanAt is the plan of name whose field type is field and type of
+// no arguments none, both of package dep.
+func derivedPlanAt(pb mut Pb, dep int, name string, field string, none string) derivedPlan fails Refused {
+	let d = try typedAt(pb, dep)
+	let mut fields option.Option[[]expr.Field] = option.None
+	let mut noneT = -1
+	for r in d.K.Recs {
+		if r.Name == field && !r.Op && r.Params.Len() == 2 {
+			fields = option.Some{r.Fields}
+		}
+		if r.Name == none && !r.Op && r.Params.Len() == 0 && r.Fields.Len() == 0 {
+			noneT = try recordOf(pb, dep, pb.paths[dep]+"."+none+argKey(pb, []int{}), none, r.Fields, []int{})
+		}
+	}
+	let fs = match fields {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return refuse("derived provider: the field type \(field) of \(name) is no record of \(pb.paths[dep]) of two type parameters")
+	}
+	if noneT < 0 {
+		return refuse("derived provider: the type of no arguments \(none) of \(name) is no record of no fields of \(pb.paths[dep])")
+	}
+	let nf = derivedFnIndex(d, "New"+field)
+	let wf = derivedFnIndex(d, "Wrap")
+	let df = derivedFnIndex(d, "Draw")
+	if nf < 0 || wf < 0 || df < 0 {
+		return refuse("derived provider: \(name) is no wrapping provider (\(pb.paths[dep]) declares no New\(field), Wrap and Draw): a Script is not lowered")
+	}
+	derivedPlan{fpkg: dep, field: field, fields: fs, none: noneT, newFn: nf, wrapFn: wf, drawFn: df}
+}
+
+// derivedFnIndex is the index of the function name of d, -1 when none.
+func derivedFnIndex(d load.Typed, name string) int {
+	for i, f in d.K.Fns {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == name {
+			return i
+		}
+	}
+	-1
+}
+
+// derivedProviderRec is the package and name of the derived provider
+// whose instance the mir type t is, none for any other type.
+func derivedProviderRec(pb mut Pb, t int) option.Option[(int, string)] fails Refused {
+	let tt = pb.tab.Types[t]
+	let br = strings.Index(tt.Key, "[")
+	if tt.Kind != mir.KRecord || br < 0 {
+		return option.None
+	}
+	let base = tt.Key[0:br]
+	let dot = strings.LastIndex(base, ".")
+	if dot < 0 {
+		return option.None
+	}
+	let name = base[dot+1 : base.Len()]
+	match pb.index.Get(base[0:dot]) {
+	case option.Some as at:
+		for r in (try typedAt(pb, at.Value)).K.Recs {
+			if r.Name == name && r.Provider {
+				return option.Some{(at.Value, name)}
+			}
+		}
+		option.None
+	case option.None:
+		option.None
+	}
+}
+
+// derivedCaps is fb's capability of each member of the needs row of the
+// function fi of package pkg, in its row's order.
+func derivedCaps(pb mut Pb, fb mut Fb, pkg int, fi int) []int fails Refused {
+	let cd = try typedAt(pb, pkg)
+	let ops = store.OperandsOf(cd.S, cd.K.Fns[fi].Sig)
+	let row = ops[ops.Len()-1]
+	let mut out = []int{}
+	if store.KindOfType(cd.S, row) != store.KRow {
+		return out
+	}
+	for t in rowMembers(pb, pkg, cd.S, row) {
+		let c = try capOf(pb, pkg, t)
+		match fb.caps.Get(c.key) {
+		case option.Some as l:
+			out = out.Append(l.Value)
+		case option.None:
+			return refuse("capability: \(c.key) is not in scope (a derived provider's \(syntax.NameText(cd.K.Parsed[cd.K.Fns[fi].File], cd.K.Fns[fi].Name)))")
+		}
+	}
+	out
+}
+
+// derivedWritten is the failures of operation k of the capability type
+// st in the order its declaration's row holds them, the order the Go
+// route numbers them (ErrorRowTypes); the operation's failure set
+// (failsOf) is in key order.
+func derivedWritten(pb mut Pb, st int, k int) []int fails Refused {
+	let sorted = pb.tab.Types[pb.tab.Types[st].Fields[k].T].Variants
+	let op = (try capOps(pb, try capRefOf(pb, st)))[k]
+	let d = try typedAt(pb, op.at)
+	let sops = store.OperandsOf(d.S, op.T)
+	let row = sops[sops.Len()-2]
+	if store.KindOfType(d.S, row) != store.KRow {
+		return sorted
+	}
+	let mut out = []int{}
+	for t in store.OperandsOf(d.S, row) {
+		for x in rowElems(pb, try typeIn(pb, op.at, t, op.sub)) {
+			if !slices.Contains(out, x) {
+				out = out.Append(x)
+			}
+		}
+	}
+	if out.Len() != sorted.Len() {
+		return sorted
+	}
+	out
+}
+
+// derivedProvide is the capability c of prov, a derived provider's
+// instance: an interface value of prov whose operation k is
+// derivedAdapter's.
+func derivedProvide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
+	let pt = fb.locals[prov]
+	if pb.tab.Types[pt].Fields.Len() == 0 {
+		return refuse("derived provider: \(pb.tab.Types[pt].Name) has no fields")
+	}
+	let st = pb.tab.Types[pt].Fields[0].T
+	if pb.tab.Types[st].Key != "cap:"+c.key {
+		return refuse("derived provider: a \(pb.tab.Types[pt].Name) of \(pb.tab.Types[st].Name) provides no \(c.key)")
+	}
+	let mut fs = []int{}
+	for k, f in pb.tab.Types[st].Fields {
+		let r = try derivedAdapter(pb, fb, pt, k)
+		let l = newLocal(fb, f.T)
+		emit(fb, ins(mir.OFuncRef, l, r, -1, -1))
+		fs = fs.Append(l)
+	}
+	let d = newLocal(fb, st)
+	emit(fb, mir.Ins{..ins(mir.OIfaceMake, d, prov, -1, -1), Xs: fs})
+	d
+}
+
+// derivedFunc adds the function key made by af (np parameters) to the
+// program and gives its index.
+func derivedFunc(pb mut Pb, af Fb, key string, np int, result int, failset []int) int {
+	let mut muts = []bool{}
+	for _ in 0..np {
+		muts = muts.Append(false)
+	}
+	let i = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, result, failset, af.code, af.labels), MutArgs: muts, Pos: af.pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, i)
+	i
+}
+
+// derivedAdapter is operation k of the derived provider instance pt: a
+// function of the instance and the operation's parameters. An operation
+// of no failure calls inner's; any other is Wrap[A, G, T, E] of its
+// field, a closure calling inner's and one making the failure idx, T
+// bool for an operation of no result (scriptOperations).
+func derivedAdapter(pb mut Pb, fb mut Fb, pt int, k int) int fails Refused {
+	let st = pb.tab.Types[pt].Fields[0].T
+	let op = pb.tab.Types[st].Fields[k].Name
+	let key = "nb2.derived[" + pb.tab.Types[pt].Key + "\t" + op + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let ft = pb.tab.Types[st].Fields[k].T
+	let fty = pb.tab.Types[ft]
+	let np = 1 + fty.Params.Len()
+	let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+	af.pos = fb.pos
+	let self = newLocal(&af, pt)
+	let mut xs = []int{}
+	for p in fty.Params {
+		xs = xs.Append(newLocal(&af, p))
+	}
+	af.result = fty.Elem
+	af.failset = fty.Variants
+	let inner = newLocal(&af, st)
+	emit(&af, ins(mir.OField, inner, self, 0, -1))
+	let v = newLocal(&af, fty.Elem)
+	if fty.Variants.Len() == 0 {
+		try callOp(pb, pb.tab.Types[st].Key+"\t"+op)
+		emit(&af, mir.Ins{..ins(mir.OIfaceCall, v, inner, -1, -1), Xs: xs, S: op})
+	} else {
+		let plan = match try derivedProviderRec(pb, pt) {
+		case option.Some as dp:
+			let (dep, name) = dp.Value
+			try derivedPlanOf(pb, dep, name)
+		case option.None:
+			return refuse("derived provider: \(pb.tab.Types[pt].Name) is no derived provider's instance")
+		}
+		let res = if fty.Elem == mir.TUnit { mir.TBool } else { fty.Elem }
+		let field = newLocal(&af, pb.tab.Types[pt].Fields[k+1].T)
+		emit(&af, ins(mir.OField, field, self, k+1, -1))
+		let ic = newLocal(&af, mir.FuncFails(&pb.tab, []int{}, res, fty.Variants))
+		emit(&af, mir.Ins{..ins(mir.OClosure, ic, try derivedInner(pb, &af, pt, k, res), -1, -1), Xs: []int{inner}.Concat(xs)})
+		let fc = newLocal(&af, mir.FuncFails(&pb.tab, []int{mir.TInt}, res, fty.Variants))
+		emit(&af, mir.Ins{..ins(mir.OClosure, fc, try derivedFail(pb, &af, plan, pt, k, res), -1, -1), Xs: []int{field}})
+		let (a, g) = derivedArgs(pb, plan, ft)
+		let e = if fty.Variants.Len() == 1 && pb.tab.Types[fty.Variants[0]].Kind != mir.KCap { fty.Variants[0] } else { rowArg(pb, fty.Variants) }
+		let r = try funcRef(pb, plan.fpkg, plan.wrapFn, []int{a, g, res, e})
+		let w = newLocal(&af, res)
+		let h = handler{node: -1, label: newLabel(&af), local: newLocal(&af, failUnion(pb, fty.Variants)), failset: fty.Variants, viaWith: false}
+		emit(&af, mir.Ins{..ins(mir.OCall, w, r, -1, -1), Xs: []int{field, ic, fc}.Concat(try derivedCaps(pb, &af, plan.fpkg, plan.wrapFn)), B: h.label, C: h.local})
+		try passOn(pb, &af, h, option.None)
+		if fty.Elem != mir.TUnit {
+			emit(&af, ins(mir.OMove, v, w, -1, -1))
+		}
+	}
+	emit(&af, ins(mir.ORet, -1, if fty.Elem == mir.TUnit { -1 } else { v }, -1, -1))
+	derivedFunc(pb, af, key, np, fty.Elem, fty.Variants)
+}
+
+// derivedInner is the closure body calling operation k of inner (its
+// first capture, the operation's parameters after it): its value, true
+// for an operation of no result.
+func derivedInner(pb mut Pb, fb mut Fb, pt int, k int, res int) int fails Refused {
+	let st = pb.tab.Types[pt].Fields[0].T
+	let op = pb.tab.Types[st].Fields[k].Name
+	let key = "nb2.derivedInner[" + pb.tab.Types[pt].Key + "\t" + op + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let fty = pb.tab.Types[pb.tab.Types[st].Fields[k].T]
+	let np = 1 + fty.Params.Len()
+	let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+	af.pos = fb.pos
+	let inner = newLocal(&af, st)
+	let mut xs = []int{}
+	for p in fty.Params {
+		xs = xs.Append(newLocal(&af, p))
+	}
+	af.result = res
+	af.failset = fty.Variants
+	try callOp(pb, pb.tab.Types[st].Key+"\t"+op)
+	let v = newLocal(&af, fty.Elem)
+	let h = handler{node: -1, label: newLabel(&af), local: newLocal(&af, failUnion(pb, fty.Variants)), failset: fty.Variants, viaWith: false}
+	emit(&af, mir.Ins{..ins(mir.OIfaceCall, v, inner, -1, -1), Xs: xs, S: op, B: h.label, C: h.local})
+	try passOn(pb, &af, h, option.None)
+	let out = if fty.Elem == mir.TUnit { constInt(&af, mir.TBool, 1) } else { v }
+	emit(&af, ins(mir.ORet, -1, out, -1, -1))
+	derivedFunc(pb, af, key, np, res, fty.Variants)
+}
+
+// derivedFail is the closure body making failure idx of operation k (its
+// capture the operation's field, then idx), idx counting the failures in
+// their declared order (derivedWritten): each failure's value drawn as
+// derivedFault draws it; an idx of no failure is T's zero.
+func derivedFail(pb mut Pb, fb mut Fb, plan derivedPlan, pt int, k int, res int) int fails Refused {
+	let st = pb.tab.Types[pt].Fields[0].T
+	let op = pb.tab.Types[st].Fields[k].Name
+	let key = "nb2.derivedFail[" + pb.tab.Types[pt].Key + "\t" + op + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let ft = pb.tab.Types[st].Fields[k].T
+	let failures = pb.tab.Types[ft].Variants
+	let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, 2)
+	af.pos = fb.pos
+	let field = newLocal(&af, pb.tab.Types[pt].Fields[k+1].T)
+	let idx = newLocal(&af, mir.TInt)
+	af.result = res
+	af.failset = failures
+	let (a, g) = derivedArgs(pb, plan, ft)
+	for i, f in try derivedWritten(pb, st, k) {
+		let iv = constInt(&af, mir.TInt, i)
+		let c = newLocal(&af, mir.TBool)
+		emit(&af, ins(mir.OBin, c, idx, iv, mir.BEq))
+		let hit = newLabel(&af)
+		let miss = newLabel(&af)
+		emit(&af, ins(mir.OBranch, -1, c, hit, miss))
+		label(&af, hit)
+		let v = try derivedFault(pb, &af, plan, field, a, g, f, 0)
+		let mut j = 0
+		for s, x in failures {
+			if x == f {
+				j = s
+			}
+		}
+		emit(&af, ins(mir.OFail, -1, v, j, -1))
+		label(&af, miss)
+	}
+	let z = newLocal(&af, res)
+	emit(&af, ins(mir.OZero, z, -1, -1, -1))
+	emit(&af, ins(mir.ORet, -1, z, -1, -1))
+	derivedFunc(pb, af, key, 2, res, failures)
+}
+
+// derivedFault is a value of the failure type t drawn with Draw on field,
+// in the Go route's order (goFaultExpr): a bool draw(2) == 1, a string
+// one of "", "a", "err" by draw(3), an integer draw(5), a float draw(3),
+// a record (to depth 3) each field in order; any other type its zero. A
+// union is refused.
+func derivedFault(pb mut Pb, fb mut Fb, plan derivedPlan, field int, a int, g int, t int, depth int) int fails Refused {
+	let tt = pb.tab.Types[t]
+	let u64 = mir.Int(&pb.tab, 8, false)
+	if tt.Kind == mir.KBool {
+		let d = try derivedDraw(pb, fb, plan, field, a, g, 2)
+		let c = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, c, d, constInt(fb, u64, 1), mir.BEq))
+		return c
+	}
+	if tt.Kind == mir.KString {
+		let d = try derivedDraw(pb, fb, plan, field, a, g, 3)
+		let sl = newLocal(fb, mir.SliceOf(&pb.tab, mir.TString))
+		emit(fb, mir.Ins{..ins(mir.OSlice, sl, -1, -1, -1), Xs: []int{constStr(pb, fb, ""), constStr(pb, fb, "a"), constStr(pb, fb, "err")}})
+		let ix = newLocal(fb, mir.TInt)
+		emit(fb, ins(mir.OConv, ix, d, -1, -1))
+		let s = newLocal(fb, t)
+		emit(fb, ins(mir.OIndex, s, sl, ix, -1))
+		return s
+	}
+	if tt.Kind == mir.KInt || tt.Kind == mir.KUint || tt.Kind == mir.KFloat {
+		let d = try derivedDraw(pb, fb, plan, field, a, g, if tt.Kind == mir.KFloat { 3 } else { 5 })
+		if t == u64 {
+			return d
+		}
+		let x = newLocal(fb, t)
+		emit(fb, ins(mir.OConv, x, d, -1, -1))
+		return x
+	}
+	if tt.Kind == mir.KUnion {
+		return refuse("derived provider: a failure of a union type \(tt.Name) (its drawn value)")
+	}
+	let x = newLocal(fb, t)
+	if (tt.Kind == mir.KRecord || tt.Kind == mir.KTuple) && tt.Fields.Len() > 0 && depth < 3 {
+		let mut xs = []int{}
+		for f in tt.Fields {
+			xs = xs.Append(try derivedFault(pb, fb, plan, field, a, g, f.T, depth+1))
+		}
+		emit(fb, mir.Ins{..ins(mir.ORec, x, -1, -1, -1), Xs: xs})
+		return x
+	}
+	emit(fb, ins(mir.OZero, x, -1, -1, -1))
+	x
+}
+
+// derivedDraw is Draw[A, G](field, n): a draw below n.
+func derivedDraw(pb mut Pb, fb mut Fb, plan derivedPlan, field int, a int, g int, n int) int fails Refused {
+	let u64 = mir.Int(&pb.tab, 8, false)
+	let r = try funcRef(pb, plan.fpkg, plan.drawFn, []int{a, g})
+	let d = newLocal(fb, u64)
+	emit(fb, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: []int{field, constInt(fb, u64, n)}.Concat(try derivedCaps(pb, fb, plan.fpkg, plan.drawFn))})
+	d
 }
