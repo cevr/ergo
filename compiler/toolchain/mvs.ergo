@@ -1,0 +1,290 @@
+// Minimal Version Selection: for every module path a requirement set
+// reaches from its roots, the maximum required semantic version, in sorted
+// path order, as Go's cmd/go selects it.
+
+import maps
+import option
+import semver
+import slices
+import strconv
+import strings
+
+// ModVer is one module path at one semantic version.
+type ModVer {
+	Path    string,
+	Version string,
+}
+
+// CompareSemver is -1, 0 or 1 as a comes before, with, or after b in
+// semantic-version precedence, build metadata ignored (Go's
+// golang.org/x/mod/semver.Compare); a text that is not a version compares
+// by its bytes, so the order is total.
+func CompareSemver(a string, b string) int {
+	let av = semver.Parse(a) catch {
+	case semver.Malformed:
+		return strings.Compare(a, b)
+	}
+	let bv = semver.Parse(b) catch {
+	case semver.Malformed:
+		return strings.Compare(a, b)
+	}
+	semver.Compare(av, bv)
+}
+
+// checkModVer refuses a version that is not semantic, so ResolveMVS never
+// compares two versions by their text.
+func checkModVer(mv ModVer) fails ToolchainError {
+	let _ = semver.Parse(mv.Version) catch {
+	case semver.Malformed:
+		return ToolchainError{Message: "\(mv.Path) has version \(strconv.Quote(mv.Version)), which is not semantic"}
+	}
+}
+
+// ResolveMVS selects, for every module path that a requirement reaches from
+// roots, the maximum required semantic version, in sorted path order (Go's
+// Minimal Version Selection over the whole requirement closure).
+func ResolveMVS(roots []ModVer, reqs Map[ModVer, []ModVer]) []ModVer fails ToolchainError {
+	let mut nodes = []ModVer{}
+	for r in roots {
+		try checkModVer(r)
+		if !slices.Contains(nodes, r) {
+			nodes = nodes.Append(r)
+		}
+	}
+	for k, vs in reqs {
+		try checkModVer(k)
+		if !slices.Contains(nodes, k) {
+			nodes = nodes.Append(k)
+		}
+		for v in vs {
+			try checkModVer(v)
+			if !slices.Contains(nodes, v) {
+				nodes = nodes.Append(v)
+			}
+		}
+	}
+	let mut seen = Map[ModVer, bool]{}
+	for r in roots {
+		seen = seen.Put(r, true)
+	}
+	for _ in 0..(nodes.Len() + 1) {
+		let mut grew = false
+		for node in nodes {
+			if seen.Get(node) == option.None {
+				continue
+			}
+			match reqs.Get(node) {
+			case option.Some{Value: rs}:
+				for r in rs {
+					if seen.Get(r) == option.None {
+						seen = seen.Put(r, true)
+						grew = true
+					}
+				}
+			case option.None:
+			}
+		}
+		if !grew {
+			break
+		}
+	}
+	let mut selected = Map[string, string]{}
+	for k, _ in seen {
+		let cur = match selected.Get(k.Path) {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			""
+		}
+		if cur == "" || CompareSemver(k.Version, cur) > 0 {
+			selected = selected.Put(k.Path, k.Version)
+		}
+	}
+	let mut out = []ModVer{}
+	for e in maps.Entries(selected) {
+		let (p, v) = e
+		out = out.Append(ModVer{Path: p, Version: v})
+	}
+	out
+}
+
+// oracleMVS is the definition of MVS in another shape than ResolveMVS's:
+// the whole requirement closure from roots, then the maximum version of
+// every path, folded out of the reachable nodes themselves.
+func oracleMVS(roots []ModVer, reqs Map[ModVer, []ModVer]) []ModVer {
+	let mut work = roots
+	let mut at = 0
+	let mut reach = []ModVer{}
+	for at < work.Len() {
+		let mv = work[at]
+		at = at + 1
+		if slices.Contains(reach, mv) {
+			continue
+		}
+		reach = reach.Append(mv)
+		match reqs.Get(mv) {
+		case option.Some{Value: rs}:
+			for r in rs {
+				work = work.Append(r)
+			}
+		case option.None:
+		}
+	}
+	let mut byPath = Map[string, []ModVer]{}
+	for mv in reach {
+		let vs = match byPath.Get(mv.Path) {
+		case option.Some{Value: xs}:
+			xs
+		case option.None:
+			[]ModVer{}
+		}
+		byPath = byPath.Put(mv.Path, vs.Append(mv))
+	}
+	let mut out = []ModVer{}
+	for e in maps.Entries(byPath) {
+		let (p, vs) = e
+		let mut best = vs[0]
+		for v in vs {
+			if CompareSemver(v.Version, best.Version) > 0 {
+				best = v
+			}
+		}
+		out = out.Append(ModVer{Path: p, Version: best.Version})
+	}
+	out
+}
+
+// sameModVers is whether a and b name the same modules at the same versions
+// in the same order.
+func sameModVers(a []ModVer, b []ModVer) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i].Path != b[i].Path || a[i].Version != b[i].Version {
+			return false
+		}
+	}
+	true
+}
+
+// sortedModVers is whether xs names strict ascending module paths.
+func sortedModVers(xs []ModVer) bool {
+	for i in 1..xs.Len() {
+		if strings.Compare(xs[i-1].Path, xs[i].Path) >= 0 {
+			return false
+		}
+	}
+	true
+}
+
+// reverseModVers is xs back to front.
+func reverseModVers(xs []ModVer) []ModVer {
+	let mut out = []ModVer{}
+	for i in 0..xs.Len() {
+		out = out.Append(xs[xs.Len()-1-i])
+	}
+	out
+}
+
+// mvsNext advances a linear congruential generator, so a seed names one graph.
+func mvsNext(s uint64) uint64 { s*uint64(6364136223846793005) + uint64(1442695040888963407) }
+
+// mvsPick is a number in 0..n-1 from the high bits of s.
+func mvsPick(s uint64, n int) int {
+	if n <= 0 {
+		return 0
+	}
+	int((s >> uint64(33)) % uint64(n))
+}
+
+// MvsResolutionIsDeterministic: over a graph drawn from seed, ResolveMVS
+// selects what a brute-force closure oracle selects, the same answer when
+// roots and every requirement list are reversed, and one ascending path
+// order; two fixed graphs pin the maximum against a lower pick.
+law MvsResolutionIsDeterministic(seed int) {
+	let paths = []string{"example.com/a", "example.com/b", "example.com/c", "example.com/d"}
+	let versions = []string{"v1.0.0", "v1.1.0", "v1.2.0", "v2.0.0"}
+	let mut nodes = []ModVer{}
+	for p in paths {
+		for v in versions {
+			nodes = nodes.Append(ModVer{Path: p, Version: v})
+		}
+	}
+	let base = (seed % 1000003) + 1000003
+	let mut st = uint64(base) ^ uint64(1469598103934665603)
+	let mut reqs = Map[ModVer, []ModVer]{}
+	for nd in nodes {
+		st = mvsNext(st)
+		let count = mvsPick(st, 3)
+		let mut rs = []ModVer{}
+		for _ in 0..count {
+			st = mvsNext(st)
+			rs = rs.Append(nodes[mvsPick(st, nodes.Len())])
+		}
+		if rs.Len() > 0 {
+			reqs = reqs.Put(nd, rs)
+		}
+	}
+	st = mvsNext(st)
+	let rootCount = 1 + mvsPick(st, 3)
+	let mut roots = []ModVer{}
+	for _ in 0..rootCount {
+		st = mvsNext(st)
+		roots = roots.Append(nodes[mvsPick(st, nodes.Len())])
+	}
+	let mut reversed = Map[ModVer, []ModVer]{}
+	for k, vs in reqs {
+		reversed = reversed.Put(k, reverseModVers(vs))
+	}
+	let got = ResolveMVS(roots, reqs) catch {
+	case ToolchainError:
+		return false
+	}
+	let again = ResolveMVS(reverseModVers(roots), reversed) catch {
+	case ToolchainError:
+		return false
+	}
+	let max = oracleMVS(roots, reqs)
+	if !sameModVers(got, max) || !sameModVers(got, again) || !sortedModVers(got) {
+		return false
+	}
+
+	// Fixed: a root's b@v2.0.0 beats the b@v1.0.0 that a@v1.0.0 needs.
+	let a100 = ModVer{Path: "example.com/a", Version: "v1.0.0"}
+	let b100 = ModVer{Path: "example.com/b", Version: "v1.0.0"}
+	let b200 = ModVer{Path: "example.com/b", Version: "v2.0.0"}
+	let fixedRoots = []ModVer{a100, b200}
+	let fixedReqs = Map[ModVer, []ModVer]{a100: []ModVer{b100}, b100: []ModVer{ModVer{Path: "example.com/c", Version: "v1.0.0"}}}
+	let fixed = ResolveMVS(fixedRoots, fixedReqs) catch {
+	case ToolchainError:
+		return false
+	}
+	let fixedWant = []ModVer{a100, b200, ModVer{Path: "example.com/c", Version: "v1.0.0"}}
+	if !sameModVers(fixed, fixedWant) {
+		return false
+	}
+
+	// Fixed: a transitive requirement of the selected version is in the
+	// closure even when nothing else names it.
+	let c200 = ModVer{Path: "example.com/c", Version: "v2.0.0"}
+	let chainRoots = []ModVer{a100}
+	let chainReqs = Map[ModVer, []ModVer]{
+		a100: []ModVer{ModVer{Path: "example.com/b", Version: "v1.2.0"}},
+		ModVer{Path: "example.com/b", Version: "v1.2.0"}: []ModVer{c200},
+	}
+	let chain = ResolveMVS(chainRoots, chainReqs) catch {
+	case ToolchainError:
+		return false
+	}
+	let chainWant = []ModVer{a100, ModVer{Path: "example.com/b", Version: "v1.2.0"}, c200}
+	// A version that is not semantic is refused rather than compared as text.
+	let mut refused = false
+	let bad = ResolveMVS([]ModVer{ModVer{Path: "example.com/a", Version: "1.0"}}, Map[ModVer, []ModVer]{}) catch {
+	case ToolchainError:
+		refused = true
+		[]ModVer{}
+	}
+	let _ = bad
+	refused && sameModVers(chain, chainWant)
+}

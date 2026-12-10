@@ -1,0 +1,699 @@
+// Module fetching: a proxy source of .mod paths, module zips and sumdb
+// proofs; Go's h1: zip dirhash; sumdb note and Merkle proof verification;
+// and atomic read-only staging into <cache>/pkgs/mods/<escaped>@<ver>-<h1>.
+
+import archive
+import base64
+import cmp
+import ed25519
+import filepath
+import fs
+import fstest
+import hex
+import http
+import maps
+import option
+import os
+import sha256
+import slices
+import strings
+
+// SumProof is one sumdb /lookup answer with the tlog tiles that prove its
+// record is in the signed tree.
+type SumProof {
+	Lookup LookupResult,
+	Tiles  Map[string, []byte],
+}
+
+// EmptyProof is the zero proof.
+let EmptyProof = SumProof{Lookup: LookupResult{ID: uint64(0), Record: "", Signed: ""}, Tiles: Map[string, []byte]{}}
+
+// ProxySource is a module proxy and checksum database: a .mod file, a
+// module zip, and a sumdb lookup for one module version.
+type ProxySource {
+	FetchMod(path string, version string) string fails ToolchainError,
+	FetchZip(path string, version string) string fails ToolchainError,
+	LookupSumDB(path string, version string) SumProof fails ToolchainError,
+}
+
+// MemoryProxy serves one module version from texts a test or a law holds.
+type MemoryProxy {
+	Module  string,
+	Version string,
+	ModText string,
+	ZipText string,
+	Proof   SumProof,
+} implements ProxySource
+
+// FetchMod is the memory proxy's .mod text for its one module version.
+func FetchMod(p MemoryProxy, path string, version string) string fails ToolchainError {
+	try memoryModule(p, path, version)
+	p.ModText
+}
+
+// FetchZip is the memory proxy's zip text for its one module version.
+func FetchZip(p MemoryProxy, path string, version string) string fails ToolchainError {
+	try memoryModule(p, path, version)
+	p.ZipText
+}
+
+// LookupSumDB is the memory proxy's proof for its one module version.
+func LookupSumDB(p MemoryProxy, path string, version string) SumProof fails ToolchainError {
+	try memoryModule(p, path, version)
+	p.Proof
+}
+
+func memoryModule(p MemoryProxy, path string, version string) fails ToolchainError {
+	if path != p.Module || version != p.Version {
+		return ToolchainError{Message: "memory proxy: \(path)@\(version) is not \(p.Module)@\(p.Version)"}
+	}
+}
+
+// HTTPProxy is a module proxy and checksum database on two host HTTP
+// clients, one per origin, and a tlog tile height (zero means 8).
+type HTTPProxy {
+	proxy  http.Client,
+	sumdb  http.Client,
+	height int,
+} implements ProxySource
+
+// NewHTTPProxy is the HTTP union of the module proxy at origin and the
+// checksum database at sumURL, each with a body budget of 16 MiB.
+func NewHTTPProxy(origin string, sumURL string, height int) HTTPProxy fails ToolchainError needs os.Ambient {
+	let limits = http.Limits{MaxBodyBytes: 1 << 24, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
+	let proxy = try tryModClient(origin, limits)
+	let sumdb = try tryModClient(sumURL, limits)
+	HTTPProxy{proxy: proxy, sumdb: sumdb, height: height}
+}
+
+func tryModClient(origin string, limits http.Limits) http.Client fails ToolchainError needs os.Ambient {
+	http.NewClient(origin, limits, []http.Credential{}) catch {
+	case http.InvalidClient, http.InvalidLimits:
+		return ToolchainError{Message: "GET \(origin): the origin or its limits are invalid"}
+	}
+}
+
+// FetchMod GETs <origin>/<escaped path>/@v/<version>.mod.
+func FetchMod(p HTTPProxy, path string, version string) string fails ToolchainError {
+	try httpGet(p.proxy, "/"+EscapeModPath(path)+"/@v/"+version+".mod")
+}
+
+// FetchZip GETs <origin>/<escaped path>/@v/<version>.zip.
+func FetchZip(p HTTPProxy, path string, version string) string fails ToolchainError {
+	try httpGet(p.proxy, "/"+EscapeModPath(path)+"/@v/"+version+".zip")
+}
+
+// LookupSumDB GETs <sumdb>/lookup/<escaped path>@<version>, then each tile
+// its signed tree needs to prove the record it names.
+func LookupSumDB(p HTTPProxy, path string, version string) SumProof fails ToolchainError {
+	let text = httpGet(p.sumdb, "/lookup/"+EscapeModPath(path)+"@"+version) catch {
+	case ToolchainError as e:
+		return e
+	}
+	let lr = ParseLookup(text) catch {
+	case ToolchainError as e:
+		return e
+	}
+	let tree = ParseTree(lr.Signed) catch {
+	case ToolchainError as e:
+		return e
+	}
+	let height = if p.height > 0 { p.height } else { 8 }
+	let mut tiles = Map[string, []byte]{}
+	for tp in uniqueSorted(tilePathsOf(height, uint64(0), tree.Size, lr.ID, tree.Size)) {
+		let data = httpGet(p.sumdb, "/"+tp) catch {
+		case ToolchainError as e:
+			return e
+		}
+		tiles = tiles.Put(tp, data.Bytes())
+	}
+	SumProof{Lookup: lr, Tiles: tiles}
+}
+
+func httpGet(client http.Client, path string) string fails ToolchainError {
+	let r = http.Request{
+		Method:  "GET",
+		Path:    path,
+		RawPath: path,
+		Query:   []http.Field{},
+		Header:  []http.Field{},
+		Body:    http.Buffered{Text: ""},
+	}
+	let resp = client.Send(r) catch {
+	case http.RequestFailed as e:
+		return ToolchainError{Message: "GET \(path) failed: \(causeText(e.Cause))"}
+	}
+	if resp.Status != 200 {
+		return ToolchainError{Message: "GET \(path): status \(resp.Status)"}
+	}
+	resp.Body
+}
+
+func causeText(c http.Cause) string {
+	match c {
+	case http.Refused as e:
+		e.Reason
+	case http.Transport as e:
+		e.Reason
+	case http.TooLarge as e:
+		"more than \(e.Limit) bytes"
+	case http.Malformed as e:
+		e.Reason
+	}
+}
+
+// EscapeModPath encodes a module path as the module cache does: each
+// uppercase ASCII letter becomes "!" and its lowercase, and "!" becomes "!!".
+func EscapeModPath(path string) string {
+	let mut out = strings.NewBuilder()
+	for i in 0..path.Len() {
+		let c = path[i]
+		if c >= byte('A') && c <= byte('Z') {
+			out.WriteByte('!')
+			out.WriteByte(c - byte('A') + byte('a'))
+		} else if c == byte('!') {
+			out.WriteString("!!")
+		} else {
+			out.WriteByte(c)
+		}
+	}
+	out.String()
+}
+
+// H1Hex is the hexadecimal text of the 32 digest bytes a verified h1: names.
+func H1Hex(h1 string) string {
+	let raw = base64.Decode(base64.StdEncoding, strings.TrimPrefix(h1, "h1:")) catch {
+	case base64.Malformed:
+		return ""
+	}
+	hex.Encode(raw)
+}
+
+// CacheDirName is the module cache directory name for mv's verified h1:.
+func CacheDirName(mv ModVer, h1 string) string {
+	EscapeModPath(mv.Path) + "@" + mv.Version + "-" + H1Hex(h1)
+}
+
+// ModuleCacheDir is the read-only store path of mv's verified zip.
+func ModuleCacheDir(cache string, mv ModVer, h1 string) string {
+	filepath.Join([]string{cache, "pkgs", "mods", CacheDirName(mv, h1)})
+}
+
+// readOnly is a file mode no writer widens: 0444.
+func readOnly() fs.Mode {
+	fs.Mode{Owner: fs.ReadOnly, Group: fs.ReadOnly, Other: fs.ReadOnly}
+}
+
+// cachedModuleDir is the store directory of mv from an earlier fetch, if
+// one is there: the name holds the h1: the zip was verified against.
+func cachedModuleDir(cache string, mv ModVer) string needs fs.Files {
+	let escaped = EscapeModPath(mv.Path)
+	let slash = strings.LastIndex(escaped, "/")
+	let parent = if slash >= 0 { escaped[0:slash] } else { "" }
+	let base = if slash >= 0 { escaped[slash+1 : escaped.Len()] } else { escaped }
+	let mods = filepath.Join([]string{cache, "pkgs", "mods", parent})
+	let names = fs.Files.ReadDir(mods) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return ""
+	}
+	let prefix = base + "@" + mv.Version + "-"
+	for n in names {
+		if strings.HasPrefix(n, prefix) && n.Len() > prefix.Len() {
+			let full = filepath.Join([]string{mods, n})
+			let info = fs.Files.Stat(full) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				continue
+			}
+			if info.Dir {
+				return full
+			}
+		}
+	}
+	""
+}
+
+// PlanModuleZip validates zip's entries against the prefix <path>@<ver>/ and
+// returns the archive plus one read-only extraction plan per regular file:
+// every entry is below the prefix, no entry is a link, "..", absolute, or
+// carries a backslash, colon or newline.
+func PlanModuleZip(zip []byte, prefix string) (archive.Archive, []ZipEntryPlan) fails ToolchainError {
+	let arc = archive.Read(zip, MaxZip) catch {
+	case _:
+		return ToolchainError{Message: "not a valid module zip"}
+	}
+	let mut plans = []ZipEntryPlan{}
+	for ent in archive.Entries(arc) {
+		match ent.Kind {
+		case archive.File:
+		case archive.Dir, archive.Symlink, archive.HardLink:
+			return ToolchainError{Message: "zip entry \(ent.Path): not a regular file"}
+		}
+		if !strings.HasPrefix(ent.Path, prefix) {
+			return ToolchainError{Message: "zip entry \(ent.Path): not a file of \(strings.TrimSuffix(prefix, "/"))"}
+		}
+		let rel = strings.TrimPrefix(ent.Path, prefix)
+		if !safeArchiveRel(rel) {
+			return ToolchainError{Message: "zip entry \(ent.Path): not a safe path below \(strings.TrimSuffix(prefix, "/"))"}
+		}
+		plans = plans.Append(ZipEntryPlan{Rel: rel, Mode: uint32(0x1a4)})
+	}
+	(arc, plans)
+}
+
+func safeArchiveRel(rel string) bool {
+	if rel == "" || strings.HasPrefix(rel, "/") || strings.IndexAny(rel, "\\:") >= 0 || strings.Contains(rel, "\n") {
+		return false
+	}
+	let clean = filepath.Clean(rel)
+	clean == rel && clean != ".." && !strings.HasPrefix(clean, "../")
+}
+
+// stageReadOnly writes plans' files below staging with mode 0444.
+func stageReadOnly(staging string, arc archive.Archive, plans []ZipEntryPlan) fails ToolchainError needs fs.Writes {
+	fs.Writes.MkdirAll(staging) catch {
+	case fs.Denied, fs.Failed:
+		return ToolchainError{Message: "cannot make the staging directory \(staging)"}
+	}
+	for i in 0..plans.Len() {
+		let target = filepath.Join([]string{staging, plans[i].Rel})
+		fs.Writes.MkdirAll(filepath.Dir(target)) catch {
+		case fs.Denied, fs.Failed:
+			return ToolchainError{Message: "cannot make the directory of \(target)"}
+		}
+		fs.Writes.WriteFileMode(target, archive.Content(arc, i).Text(), readOnly()) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return ToolchainError{Message: "cannot write \(target)"}
+		}
+	}
+}
+
+func removeQuietly(path string) needs fs.Writes {
+	fs.Writes.Remove(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+	}
+}
+
+// FetchModule verifies mv through the bound ProxySource and sumdb, unpacks
+// its zip read-only under <cache>/staging, and renames that directory to
+// <cache>/pkgs/mods/<escaped>@<ver>-<h1hex>; the store is untouched unless
+// every check passed, and a cache hit returns the existing directory.
+func FetchModule(cache string, mv ModVer, db SumDB, expected string) string fails ToolchainError needs fs.Files | fs.Writes | ProxySource {
+	let hit = cachedModuleDir(cache, mv)
+	if hit != "" {
+		return hit
+	}
+	let modText = ProxySource.FetchMod(mv.Path, mv.Version) catch {
+	case ToolchainError as e:
+		return e
+	}
+	let _ = modText
+	let zipText = ProxySource.FetchZip(mv.Path, mv.Version) catch {
+	case ToolchainError as e:
+		return e
+	}
+	let zip = zipText.Bytes()
+	let computed = HashZipBytes(zip) catch {
+	case ToolchainError as e:
+		return e
+	}
+	let proof = ProxySource.LookupSumDB(mv.Path, mv.Version) catch {
+	case ToolchainError as e:
+		return e
+	}
+	if !sumProofHolds(db, proof, mv, computed, expected) {
+		return ToolchainError{Message: "\(mv.Path)@\(mv.Version): the sumdb proof does not match the module zip and the wanted line"}
+	}
+	let prefix = mv.Path + "@" + mv.Version + "/"
+	let (arc, plans) = PlanModuleZip(zip, prefix) catch {
+	case ToolchainError as e:
+		return e
+	}
+	let dir = ModuleCacheDir(cache, mv, computed)
+	fs.Writes.MkdirAll(filepath.Dir(dir)) catch {
+	case fs.Denied, fs.Failed:
+		return ToolchainError{Message: "\(mv.Path)@\(mv.Version): cannot make the module store"}
+	}
+	let staging = filepath.Join([]string{cache, "staging", CacheDirName(mv, computed)})
+	removeQuietly(staging)
+	stageReadOnly(staging, arc, plans) catch {
+	case ToolchainError as e:
+		removeQuietly(staging)
+		return e
+	}
+	fs.Writes.Rename(staging, dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
+		removeQuietly(staging)
+		return ToolchainError{Message: "\(mv.Path)@\(mv.Version): cannot place the verified module in the store"}
+	}
+	dir
+}
+
+// sumProofHolds is whether db's verified tree proves proof's record and the
+// record names exactly mv at h1 and the wanted go.sum line, when one is given.
+func sumProofHolds(db SumDB, proof SumProof, mv ModVer, h1 string, expected string) bool {
+	if !signedAndTreeHeld(db, proof) {
+		return false
+	}
+	recordNames(proof.Lookup.Record, mv, h1) && expectedHeld(expected, proof.Lookup.Record)
+}
+
+// signedAndTreeHeld is VerifyNote's signature check and ProveRecord's
+// inclusion proof, each interpreted as one bool.
+func signedAndTreeHeld(db SumDB, proof SumProof) bool {
+	let note = VerifyNote(db, proof.Lookup.Signed) catch {
+	case ToolchainError:
+		return false
+	}
+	let tree = ParseTree(note) catch {
+	case ToolchainError:
+		return false
+	}
+	ProveRecord(db.Height, tree, proof.Lookup.ID, proof.Lookup.Record, proof.Tiles) catch {
+	case ToolchainError:
+		return false
+	}
+	true
+}
+
+// recordNames is whether record has a line naming mv at h1.
+func recordNames(record string, mv ModVer, h1 string) bool {
+	for line in strings.Split(record, "\n") {
+		let fields = strings.Fields(line)
+		if fields.Len() >= 3 && fields[0] == mv.Path && fields[1] == mv.Version && fields[2] == h1 {
+			return true
+		}
+	}
+	false
+}
+
+// expectedHeld is whether record has the wanted go.sum line, fields in the
+// order a go.sum writes them; an empty expected line holds trivially.
+func expectedHeld(expected string, record string) bool {
+	if expected == "" {
+		return true
+	}
+	let want = strings.Join(strings.Fields(strings.TrimSpace(expected)), " ")
+	for line in strings.Split(record, "\n") {
+		if strings.Join(strings.Fields(line), " ") == want {
+			return true
+		}
+	}
+	false
+}
+
+// tilePathsOf is the tlog tile paths a proof of record id in a tree of
+// treeSize reads: the perfect subtrees beside the path to the leaf.
+func tilePathsOf(height int, lo uint64, hi uint64, id uint64, treeSize uint64) []string {
+	let size = hi - lo
+	if id < lo || id >= hi {
+		if (size&(size-uint64(1))) == uint64(0) && (lo%size) == uint64(0) {
+			return []string{storedTilePath(height, treeSize, lo, size)}
+		}
+	} else if size == uint64(1) {
+		return []string{}
+	}
+	let mut k = uint64(1)
+	for (k << uint64(1)) < size {
+		k = k << uint64(1)
+	}
+	tilePathsOf(height, lo, lo+k, id, treeSize).Concat(tilePathsOf(height, lo+k, hi, id, treeSize))
+}
+
+func storedTilePath(height int, treeSize uint64, lo uint64, size uint64) string {
+	let mut level = 0
+	for (uint64(1) << uint64(level)) < size {
+		level = level + 1
+	}
+	let index = lo >> uint64(level)
+	let tileLevel = level / height
+	let within = level % height
+	let base = index << uint64(within)
+	let n = base >> uint64(height)
+	let count = treeSize >> uint64(tileLevel*height)
+	let maxW = uint64(1) << uint64(height)
+	let rem = count - (n << uint64(height))
+	let width = int(cmp.Min(maxW, rem))
+	TilePath(height, tileLevel, n, width)
+}
+
+func uniqueSorted(xs []string) []string {
+	let mut seen = Map[string, bool]{}
+	for x in xs {
+		seen = seen.Put(x, true)
+	}
+	let mut out = []string{}
+	for e in maps.Entries(seen) {
+		let (x, _) = e
+		out = out.Append(x)
+	}
+	out
+}
+
+// lawModule is one module version with a valid signed sumdb proof of its zip.
+type lawModule {
+	Ok    bool,
+	Cache string,
+	Mod   ModVer,
+	DB    SumDB,
+	Line  string,
+	Proxy MemoryProxy,
+	H1    string,
+	Proof SumProof,
+}
+
+// lawModuleOf builds the fixture: a zip of <path>@<ver>/go.mod and
+// <path>@<ver>/lib/a.ergo whose h1: is record 0 of a two-record signed
+// sumdb tree, with the one tile that proves it.
+func lawModuleOf(seed int) lawModule {
+	let path = "example.com/Mod"
+	let ver = "v1.2.3"
+	let mv = ModVer{Path: path, Version: ver}
+	let zip = lawZip(path, ver, "module \(path)\n", false) catch {
+	case ToolchainError:
+		return lawEmpty()
+	}
+	let h1 = HashZipBytes(zip) catch {
+	case ToolchainError:
+		return lawEmpty()
+	}
+	let record = lawRecord(path, ver, h1)
+	let (db, proof, ok) = lawSumDB(seed, record)
+	if !ok {
+		return lawEmpty()
+	}
+	let proxy = MemoryProxy{Module: path, Version: ver, ModText: "module \(path)\n", ZipText: zip.Text(), Proof: proof}
+	lawModule{Ok: true, Cache: "/cache", Mod: mv, DB: db, Line: strings.TrimSuffix(record, "\n"), Proxy: proxy, H1: h1, Proof: proof}
+}
+
+func lawEmpty() lawModule {
+	lawModule{Ok: false, Cache: "", Mod: ModVer{Path: "", Version: ""}, DB: SumDB{Name: "", Hash: uint32(0), Key: []byte{}, URL: "", Height: 0}, Line: "", Proxy: MemoryProxy{Module: "", Version: "", ModText: "", ZipText: "", Proof: EmptyProof}, H1: "", Proof: EmptyProof}
+}
+
+func lawRecord(path string, ver string, h1 string) string {
+	path + " " + ver + " " + h1 + "\n"
+}
+
+// lawZip builds a module zip of go.mod and lib/a.ergo; evil adds an entry
+// outside the module prefix that a proxy must refuse.
+func lawZip(path string, ver string, modText string, evil bool) []byte fails ToolchainError {
+	let prefix = path + "@" + ver + "/"
+	let mut arc = archive.New()
+	archive.AddFile(&arc, prefix+"go.mod", modText.Bytes()) catch {
+	case _:
+		return ToolchainError{Message: "law zip: cannot add go.mod"}
+	}
+	archive.AddFile(&arc, prefix+"lib/a.ergo", "func A() int { 1 }\n".Bytes()) catch {
+	case _:
+		return ToolchainError{Message: "law zip: cannot add lib/a.ergo"}
+	}
+	if evil {
+		archive.AddFile(&arc, "elsewhere/evil.txt", "x".Bytes()) catch {
+		case _:
+			return ToolchainError{Message: "law zip: cannot add the evil entry"}
+		}
+	}
+	archive.Write(arc, archive.Zip{Level: 0}) catch {
+	case archive.TooLarge, archive.Unsupported:
+		return ToolchainError{Message: "law zip: cannot write the archive"}
+	}
+}
+
+// lawSumDB signs a two-record sumdb tree whose first record is record and
+// returns its verifier key's SumDB and the proof of record 0.
+func lawSumDB(seed int, record string) (SumDB, SumProof, bool) {
+	let other = "example.com/other v1.0.0 h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
+	let h0 = RecordHash(record)
+	let h1 = RecordHash(other)
+	let root = NodeHash(h0, h1)
+	let mut tile = slices.Clone(h0)
+	tile = tile.AppendBytes(h1)
+	let tiles = Map[string, []byte]{TilePath(8, 0, 0, 2): tile}
+	let treeText = "go.sum database tree\n2\n" + base64.Encode(base64.StdEncoding, root.Text()) + "\n"
+	let name = "lawdb.org"
+	let seedBytes = sha256.Sum("law-modfetch-\(seed)").Bytes()
+	let priv = ed25519.NewKeyFromSeed(seedBytes) catch {
+	case ed25519.BadKeyLength:
+		return (SumDB{Name: "", Hash: uint32(0), Key: []byte{}, URL: "", Height: 0}, EmptyProof, false)
+	}
+	let pub = ed25519.PublicBytes(ed25519.Public(priv))
+	let mut keyBody = []byte{uint8(1)}
+	keyBody = keyBody.AppendBytes(pub)
+	let keyHash = sha256.Sum(name + "\n" + keyBody.Text()).Bytes()
+	let hash4 = []byte{keyHash[0], keyHash[1], keyHash[2], keyHash[3]}
+	let mut sigInput = slices.Clone(hash4)
+	sigInput = sigInput.AppendBytes(ed25519.Sign(priv, treeText.Bytes()))
+	let signed = treeText + "\n" + name + " " + base64.Encode(base64.StdEncoding, sigInput.Text()) + "\n"
+	let vkey = name + "+" + hex.Encode(hash4.Text()) + "+" + base64.Encode(base64.StdEncoding, keyBody.Text())
+	let db = ParseVerifierKey(vkey) catch {
+	case ToolchainError:
+		return (SumDB{Name: "", Hash: uint32(0), Key: []byte{}, URL: "", Height: 0}, EmptyProof, false)
+	}
+	let lookup = LookupResult{ID: uint64(0), Record: record, Signed: signed}
+	(SumDB{..db, Height: 8}, SumProof{Lookup: lookup, Tiles: tiles}, true)
+}
+
+// lawFetchFails is whether FetchModule with proxy refuses to store anything
+// for fx's module, which stays the only text of a store it writes.
+func lawFetchFails(mem fstest.Memory, fx lawModule, proxy MemoryProxy, line string) bool {
+	with context { fs.Files: mem, fs.Writes: mem, ProxySource: proxy } {
+		let _ = FetchModule(fx.Cache, fx.Mod, fx.DB, line) catch {
+		case ToolchainError:
+			return true
+		}
+		false
+	}
+}
+
+// lawStoreEmpty is whether fx's cache holds no module store entries.
+func lawStoreEmpty(mem fstest.Memory, cache string) bool {
+	with context { fs.Files: mem } {
+		let mods = filepath.Join([]string{cache, "pkgs", "mods"})
+		let names = fs.Files.ReadDir(mods) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return true
+		}
+		names.Len() == 0
+	}
+}
+
+// FetchedModuleMatchesSumDBAndGoSum: a zip whose h1: the sumdb record names
+// lands at <cache>/pkgs/mods/<escaped>@<ver>-<h1hex>, its files read
+// 0444, and the second call is a cache hit that returns the same path; the
+// wanted go.sum line is the one the record holds.
+law FetchedModuleMatchesSumDBAndGoSum(seed int) {
+	let fx = lawModuleOf(seed)
+	if !fx.Ok {
+		return false
+	}
+	let mem = fstest.NewMemory()
+	let want = ModuleCacheDir(fx.Cache, fx.Mod, fx.H1)
+	let first = with context { fs.Files: mem, fs.Writes: mem, ProxySource: fx.Proxy } {
+		FetchModule(fx.Cache, fx.Mod, fx.DB, fx.Line) catch {
+		case ToolchainError:
+			return false
+		}
+	}
+	if first != want || H1Hex(fx.H1).Len() != 64 || !strings.HasPrefix(CacheDirName(fx.Mod, fx.H1), "example.com/!mod@v1.2.3-") {
+		return false
+	}
+	with context { fs.Files: mem, fs.Writes: mem, ProxySource: fx.Proxy } {
+		let modPath = filepath.Join([]string{first, "go.mod"})
+		let text = fs.Files.ReadFile(modPath) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let info = fs.Files.Stat(modPath) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let again = FetchModule(fx.Cache, fx.Mod, fx.DB, fx.Line) catch {
+		case ToolchainError:
+			return false
+		}
+		text == fx.Proxy.ModText && info.Perm == fs.Perm(readOnly()) && again == first
+	}
+}
+
+// TamperedZipOrNoteLeavesStoreUnchanged: a zip whose bytes no longer hash to
+// the record's h1:, a broken note, a record, a tile or an entry outside the
+// prefix, each refused, and a wrong wanted go.sum line, each refused, leaves
+// the module store as it was: not one directory.
+law TamperedZipOrNoteLeavesStoreUnchanged(seed int) {
+	let fx = lawModuleOf(seed)
+	if !fx.Ok {
+		return false
+	}
+	let mem = fstest.NewMemory()
+
+	// A valid zip whose bytes changed after its record was signed.
+	let stale = lawZip(fx.Mod.Path, fx.Mod.Version, "module \(fx.Mod.Path)\n// changed\n", false) catch {
+	case ToolchainError:
+		return false
+	}
+	let staleProxy = MemoryProxy{..fx.Proxy, ZipText: stale.Text()}
+	let staleRefused = lawFetchFails(mem, fx, staleProxy, fx.Line)
+
+	// The signed note, the record and a tile each changed one byte.
+	let badNote = SumProof{Lookup: LookupResult{ID: fx.Proof.Lookup.ID, Record: fx.Proof.Lookup.Record, Signed: flipText(fx.Proof.Lookup.Signed, fx.Proof.Lookup.Signed.Len()-5)}, Tiles: fx.Proof.Tiles}
+	let badNoteRefused = lawFetchFails(mem, fx, MemoryProxy{..fx.Proxy, Proof: badNote}, fx.Line)
+	let badRecord = SumProof{Lookup: LookupResult{ID: fx.Proof.Lookup.ID, Record: fx.Proof.Lookup.Record + "example.com/z v1.0.0 h1:not-in-the-tree=\n", Signed: fx.Proof.Lookup.Signed}, Tiles: fx.Proof.Tiles}
+	let badRecordRefused = lawFetchFails(mem, fx, MemoryProxy{..fx.Proxy, Proof: badRecord}, fx.Line)
+	let mut badTiles = fx.Proof.Tiles
+	let mut tileKeys = []string{}
+	for k, _ in badTiles {
+		tileKeys = tileKeys.Append(k)
+	}
+	for k in tileKeys {
+		let v = match badTiles.Get(k) {
+		case option.Some{Value: b}:
+			b
+		case option.None:
+			[]byte{}
+		}
+		// The right half of the tile is the sibling subtree a size-2
+		// proof of record 0 reads; the left half is the leaf itself.
+		let at = if v.Len() > 32 { 32 } else { 0 }
+		let mut flipped = []byte{}
+		for i in 0..v.Len() {
+			flipped = flipped.Append(if i == at { v[i] ^ uint8(1) } else { v[i] })
+		}
+		badTiles = badTiles.Put(k, flipped)
+	}
+	let badTileRefused = lawFetchFails(mem, fx, MemoryProxy{..fx.Proxy, Proof: SumProof{Lookup: fx.Proof.Lookup, Tiles: badTiles}}, fx.Line)
+
+	// A zip with an entry outside <path>@<ver>/, signed like the zip it is.
+	let evil = lawZip(fx.Mod.Path, fx.Mod.Version, "module \(fx.Mod.Path)\n", true) catch {
+	case ToolchainError:
+		return false
+	}
+	let evilH1 = HashZipBytes(evil) catch {
+	case ToolchainError:
+		return false
+	}
+	let evilRecord = lawRecord(fx.Mod.Path, fx.Mod.Version, evilH1)
+	let (evilDB, evilProof, evilOk) = lawSumDB(seed+1, evilRecord)
+	if !evilOk {
+		return false
+	}
+	let evilProxy = MemoryProxy{..fx.Proxy, ZipText: evil.Text(), Proof: evilProof}
+	let evilRefused = with context { fs.Files: mem, fs.Writes: mem, ProxySource: evilProxy } {
+		let _ = FetchModule(fx.Cache, fx.Mod, evilDB, strings.TrimSuffix(evilRecord, "\n")) catch {
+		case ToolchainError:
+			return true
+		}
+		false
+	}
+
+	// A wanted go.sum line that the verified record does not hold.
+	let wrongLineRefused = lawFetchFails(mem, fx, fx.Proxy, fx.Mod.Path+" "+fx.Mod.Version+" h1:WRONG")
+
+	staleRefused && badNoteRefused && badRecordRefused && badTileRefused && evilRefused && wrongLineRefused && lawStoreEmpty(mem, fx.Cache)
+}
+
+// flipText is s with the byte at i replaced by "A" or "B", never the same
+// byte and never a newline.
+func flipText(s string, i int) string {
+	let c = s[i]
+	let r = if c == byte('A') { "B" } else { "A" }
+	s[0:i] + r + s[i+1:s.Len()]
+}

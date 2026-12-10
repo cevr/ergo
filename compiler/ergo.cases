@@ -3,6 +3,7 @@ property main.BuiltinEncodeWritesTheWiredRow tape h1:ZC3hMrt0bMxbiAxRiGvTiZ0twzy
 property main.CheckAllAgreesWithParts tape h1:HD3cM0YWKstfoMEdyThG7lw5zXdxdGmtHqNNfjBsy8Q= -
 property main.CheckAllLintParsesOnlyWhatAnEditReaches tape h1:7iQiyECgyVkJGAvWVpB6DP7mkh4csBV3zMIna9xG9zs= -
 property main.CheckErrorsEndTheRoute tape h1:YY6tiDMJL/br4yd5BQFlwuZBOPua4aGpyWY0Ldafk6I= 1,8000000000000000
+property main.FetchedModuleMatchesSumDBAndGoSum tape h1:wclsFdyWbX2QT2QvDTRM22k7vdgJKEqmmIp0zoeglag= -
 property main.FixHoistKeepsMeaning tape h1:Lg1qlW1pm8bwoHmDPQxrLpcN54vpMjxtkj90zi4HjeI= 0,8
 property main.FixHoistKeepsMeaning tape h1:+jkBV1fELzsg3kX0JYbTI9NZxXy8Edcf8T53bXXaU8Q= 1,3d8c0803447b9395
 property main.FixHoistKeepsMeaning tape h1:qFj1EgKgN/D2OJjQKVi/97Q/OWbKnVYUv0BFF4UaK+c= 1,19960bc1065b4191

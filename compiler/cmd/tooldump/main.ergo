@@ -106,6 +106,9 @@ func DispatchJSON(raw string) string fails runErr {
 	if kind == "gocmd" {
 		return try handleGoCmd(obj)
 	}
+	if kind == "mvs" {
+		return try handleMVS(obj)
+	}
 	runErr{msg: "unknown op \(kind)"}
 }
 
@@ -648,6 +651,65 @@ func handleGoCmd(obj json.Object) string fails runErr {
 	encodeStringSlice(t, plan.Args)
 	t.EndObject()
 	t.Written()
+}
+
+// handleMVS resolves minimal versions: roots and reqs are lists of
+// "path@version", and each reqs entry is "path@version=req@version,...".
+func handleMVS(obj json.Object) string fails runErr {
+	let roots = try modVerListField(obj, "roots")
+	let reqs = try modReqsField(obj, "reqs")
+	let selected = toolchain.ResolveMVS(roots, reqs) catch {
+	case toolchain.ToolchainError as e:
+		return runErr{msg: e.Message}
+	}
+	let mut lines = []string{}
+	for mv in selected {
+		lines = lines.Append(mv.Path + " " + mv.Version)
+	}
+	let t = json.NewText()
+	t.BeginObject(1)
+	t.Key("selected")
+	encodeStringSlice(t, lines)
+	t.EndObject()
+	t.Written()
+}
+
+func modVerListField(obj json.Object, key string) []toolchain.ModVer fails runErr {
+	let raw = try strListField(obj, key)
+	let mut out = []toolchain.ModVer{}
+	for s in raw {
+		out = out.Append(try parseModVer(s))
+	}
+	out
+}
+
+func modReqsField(obj json.Object, key string) Map[toolchain.ModVer, []toolchain.ModVer] fails runErr {
+	let raw = try strListField(obj, key)
+	let mut out = Map[toolchain.ModVer, []toolchain.ModVer]{}
+	for s in raw {
+		let eq = strings.Index(s, "=")
+		if eq <= 0 {
+			return runErr{msg: key + ": want path@version=req@version,..."}
+		}
+		let from = try parseModVer(s[0:eq])
+		let mut rs = []toolchain.ModVer{}
+		for part in strings.Split(s[eq+1:s.Len()], ",") {
+			if part == "" {
+				continue
+			}
+			rs = rs.Append(try parseModVer(part))
+		}
+		out = out.Put(from, rs)
+	}
+	out
+}
+
+func parseModVer(s string) toolchain.ModVer fails runErr {
+	let at = strings.LastIndex(s, "@")
+	if at <= 0 || at == s.Len()-1 {
+		return runErr{msg: "want path@version, got " + s}
+	}
+	toolchain.ModVer{Path: s[0:at], Version: s[at+1 : s.Len()]}
 }
 
 func encodeStringSlice(t json.Text, xs []string) {
