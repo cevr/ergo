@@ -762,6 +762,36 @@
       "to": "\t\tlet dataAddr = AlignUpUint64(LinkBase+rxEnd, uint32(ea64Page)) + (fileOff[int(lkData)] % ea64Page) + uint64(8)\n",
       "rule": "LinkLinuxArm64 keeps the RW PT_LOAD congruent modulo the 64 KiB page (vaddr % page == offset % page), so the kernel maps .data at the address the header names.",
       "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
+    },
+    {
+      "name": "elfarm64-reach-local-sections-not-marked",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Reach",
+      "from": "\t\t\t\t\tset.ins[cur.input].keep[sec] = true\n",
+      "to": "\t\t\t\t\tset.ins[cur.input].keep[sec] = false\n",
+      "rule": "ea64Reach marks the section a kept relocation's locally defined symbol names, so an ADRP to a same-input .rodata or .data symbol keeps that section.",
+      "killers": ["compiler/objfmt:law:Ea64ReachKeepsOnlyReachedSections"]
+    },
+    {
+      "name": "elfarm64-reach-global-walk-not-transitive",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Reach",
+      "from": "\t\t\t\t\t\twork = work.Append(ea64SecRef{input: def.input, sec: sec})\n",
+      "to": "\t\t\t\t\t\twork = work.Append(ea64SecRef{input: rootIn, sec: int(rsh)})\n",
+      "rule": "ea64Reach enqueues every section reached through a defined global symbol, so reach continues transitively past the first hop.",
+      "killers": ["compiler/objfmt:law:Ea64ReachKeepsOnlyReachedSections"]
+    },
+    {
+      "name": "elfarm64-reach-layout-keeps-unreached",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Lay",
+      "from": "\t\t\tif c == int(lkSkip) || !set.ins[i].keep[s] {\n",
+      "to": "\t\t\tif c == int(lkSkip) || (false && !set.ins[i].keep[s]) {\n",
+      "rule": "ea64Lay sizes only kept loaded sections, so unreached sections add no bytes to the laid-out classes.",
+      "killers": ["compiler/objfmt:law:Ea64ReachKeepsOnlyReachedSections"]
     }
   ]
 }

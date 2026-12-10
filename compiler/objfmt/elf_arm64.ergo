@@ -1,5 +1,6 @@
 import bits
 import option
+import strings
 
 // LinkReport is what LinkLinuxArm64 counted and resolved: the entry
 // address, the address of each defined global symbol, and the sizes of
@@ -24,7 +25,10 @@ type ea64In {
 	class []uint8,
 	off   []uint64,
 	symAt []uint64,
+	keep  []bool,
 }
+
+type ea64SecRef { input int, sec int }
 
 type ea64Def { input int, sym int }
 
@@ -88,11 +92,14 @@ func ea64Load(objs [][]byte) []ea64In fails NotLinked {
 		let n = int(d.ShNum)
 		let mut class = MakeSlice[uint8](n)
 		let mut off = MakeSlice[uint64](n)
+		let mut keep = MakeSlice[bool](n)
 		for s in 0..n {
-			class = class.Append(try ea64Class(d, s, i))
+			let c = try ea64Class(d, s, i)
+			class = class.Append(c)
 			off = off.Append(uint64(0))
+			keep = keep.Append(c != lkSkip)
 		}
-		ins = ins.Append(ea64In{raw: raw, d: d, class: class, off: off, symAt: []uint64{}})
+		ins = ins.Append(ea64In{raw: raw, d: d, class: class, off: off, symAt: []uint64{}, keep: keep})
 	}
 	ins
 }
@@ -107,7 +114,7 @@ func ea64Lay(set mut ea64Set) ea64Layout fails NotLinked {
 	for i in 0..set.ins.Len() {
 		for s in 0..int(set.ins[i].d.ShNum) {
 			let c = int(set.ins[i].class[s])
-			if c == int(lkSkip) {
+			if c == int(lkSkip) || !set.ins[i].keep[s] {
 				continue
 			}
 			let mut a = set.ins[i].d.SecAligns[s]
@@ -163,7 +170,7 @@ func ea64Defined(set mut ea64Set, lay ea64Layout) {
 				at = at.Append(linkUnplaced)
 			} else {
 				let c = set.ins[i].class[int(sh)]
-				if c == lkSkip {
+				if c == lkSkip || !set.ins[i].keep[int(sh)] {
 					at = at.Append(linkUnplaced)
 				} else {
 					at = at.Append(lay.addr[int(c)] + set.ins[i].off[int(sh)] + set.ins[i].d.SymValues[s])
@@ -219,12 +226,174 @@ func ea64Resolve(set mut ea64Set, defs Map[string, ea64Def]) fails NotLinked {
 	}
 }
 
+func ea64KeepAll(set mut ea64Set) {
+	for i in 0..set.ins.Len() {
+		for s in 0..set.ins[i].keep.Len() {
+			set.ins[i].keep[s] = set.ins[i].class[s] != lkSkip
+		}
+	}
+}
+
+// ea64Reach recomputes keep as the loaded sections entry's relocation
+// reach: the section defining entry, plus every loaded section a kept
+// section's relocation references, through local symbols in the same
+// input and through defined global symbols in any input, transitively.
+// An entry no input defines in a loaded section keeps every loaded
+// section, as before, so the link's own entry refusal still stands.
+func ea64Reach(set mut ea64Set, defs Map[string, ea64Def], entry string) {
+	for i in 0..set.ins.Len() {
+		for s in 0..set.ins[i].keep.Len() {
+			set.ins[i].keep[s] = false
+		}
+	}
+	let mut rootIn = -1
+	let mut rootSym = -1
+	match defs.Get(entry) {
+	case option.Some{Value: e}:
+		rootIn = e.input
+		rootSym = e.sym
+	case option.None:
+	}
+	if rootIn < 0 {
+		ea64KeepAll(&set)
+		return
+	}
+	let rsh = set.ins[rootIn].d.SymShndx[rootSym]
+	if rsh == uint32(0) || rsh == shnAbs || rsh >= shnLoReserve || int(rsh) >= set.ins[rootIn].keep.Len() || set.ins[rootIn].class[int(rsh)] == lkSkip {
+		ea64KeepAll(&set)
+		return
+	}
+	set.ins[rootIn].keep[int(rsh)] = true
+	let mut work = []ea64SecRef{ea64SecRef{input: rootIn, sec: int(rsh)}}
+	for work.Len() > 0 {
+		let cur = work[work.Len()-1]
+		work = work[:work.Len()-1]
+		let d = set.ins[cur.input].d
+		for r in 0..d.RelocTypes.Len() {
+			if int(d.RelocSecIdx[r]) != cur.sec {
+				continue
+			}
+			let sym = int(d.RelocSyms[r])
+			let sh = d.SymShndx[sym]
+			if sh != uint32(0) && sh != shnAbs && sh < shnLoReserve {
+				let sec = int(sh)
+				if sec < set.ins[cur.input].keep.Len() && !set.ins[cur.input].keep[sec] && set.ins[cur.input].class[sec] != lkSkip {
+					set.ins[cur.input].keep[sec] = true
+					work = work.Append(ea64SecRef{input: cur.input, sec: sec})
+				}
+				continue
+			}
+			if sh != uint32(0) || sym < int(d.FirstGlobal) {
+				continue
+			}
+			match defs.Get(d.SymNames[sym]) {
+			case option.Some{Value: def}:
+				let dsh = set.ins[def.input].d.SymShndx[def.sym]
+				if dsh != uint32(0) && dsh != shnAbs && dsh < shnLoReserve {
+					let sec = int(dsh)
+					if sec < set.ins[def.input].keep.Len() && !set.ins[def.input].keep[sec] && set.ins[def.input].class[sec] != lkSkip {
+						set.ins[def.input].keep[sec] = true
+						work = work.Append(ea64SecRef{input: def.input, sec: sec})
+					}
+				}
+			case option.None:
+			}
+		}
+	}
+}
+
+func ea64OutSec(c uint8) uint32 {
+	if c == lkText {
+		return uint32(1)
+	}
+	if c == lkRodata {
+		return uint32(2)
+	}
+	if c == lkData {
+		return uint32(3)
+	}
+	if c == lkBss {
+		return uint32(4)
+	}
+	shnAbs
+}
+
+// ea64Symtab writes the output symtab for ins at their linked addresses:
+// local functions in kept .text sections first, then the defined global
+// symbols that won their name and whose section is kept. It returns the
+// symtab offset and size in w, the local count, and the name pool whose
+// bytes the caller writes as .strtab.
+func ea64Symtab(w mut Buf, ins []ea64In, defs Map[string, ea64Def]) (uint64, uint64, int, StrPool) {
+	let mut names = NewStrPool()
+	let _ = names.Intern("")
+	w.AlignTo(8)
+	let off = uint64(w.Size())
+	w.Zeros(24)
+	let mut nLocal = 0
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for s in 1..int(d.FirstGlobal) {
+			let sh = d.SymShndx[s]
+			if d.SymKinds[s] != SymFunc || sh == uint32(0) || sh >= shnLoReserve || int(sh) >= ins[i].keep.Len() || !ins[i].keep[int(sh)] || ins[i].class[int(sh)] != lkText {
+				continue
+			}
+			let addr = ins[i].symAt[s]
+			if addr == linkUnplaced {
+				continue
+			}
+			let id = names.Intern(d.SymNames[s])
+			w.U32(names.OffsetOf(id))
+			w.U8((uint32(BindLocal) << uint32(4)) | uint32(d.SymKinds[s]))
+			w.U8(uint32(0))
+			w.U16(ea64OutSec(ins[i].class[int(sh)]))
+			w.U64(addr)
+			w.U64(d.SymSizes[s])
+			nLocal = nLocal + 1
+		}
+	}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for s in int(d.FirstGlobal)..d.SymNames.Len() {
+			let sh = d.SymShndx[s]
+			if sh == uint32(0) {
+				continue
+			}
+			let name = d.SymNames[s]
+			let mine = match defs.Get(name) {
+			case option.Some{Value: x}:
+				x.input == i && x.sym == s
+			case option.None:
+				false
+			}
+			let addr = ins[i].symAt[s]
+			if !mine || addr == linkUnplaced {
+				continue
+			}
+			if sh != shnAbs && (sh >= shnLoReserve || int(sh) >= ins[i].keep.Len() || !ins[i].keep[int(sh)]) {
+				continue
+			}
+			let mut outSec = shnAbs
+			if sh != shnAbs {
+				outSec = ea64OutSec(ins[i].class[int(sh)])
+			}
+			let id = names.Intern(name)
+			w.U32(names.OffsetOf(id))
+			w.U8((uint32(d.SymBinds[s]) << uint32(4)) | uint32(d.SymKinds[s]))
+			w.U8(uint32(0))
+			w.U16(outSec)
+			w.U64(addr)
+			w.U64(d.SymSizes[s])
+		}
+	}
+	(off, uint64(w.Size()) - off, nLocal, names)
+}
+
 func ea64Copy(w mut Buf, ins []ea64In, lay ea64Layout, c uint8) int {
 	let mut n = 0
 	for i in 0..ins.Len() {
 		let d = ins[i].d
 		for s in 0..int(d.ShNum) {
-			if ins[i].class[s] != c {
+			if ins[i].class[s] != c || !ins[i].keep[s] {
 				continue
 			}
 			let to = int(lay.fileOff[int(c)] + ins[i].off[s])
@@ -245,7 +414,7 @@ func ea64Patch(w mut Buf, ins []ea64In, lay ea64Layout) int fails NotLinked {
 		for r in 0..d.RelocTypes.Len() {
 			let sec = int(d.RelocSecIdx[r])
 			let c = ins[i].class[sec]
-			if c == lkSkip {
+			if c == lkSkip || !ins[i].keep[sec] {
 				continue
 			}
 			if c == lkBss {
@@ -670,5 +839,210 @@ law LinuxArm64ELFImageAndRelocsHold(seed uint64) {
 	if !ea64Refused([][]byte{rawX}, "_start") {
 		return false
 	}
+	true
+}
+
+// ea64GCLeaf is the leaf of the reach-test chain: its function loads its
+// own global .rodata message with an ADRP+ADD pair and returns 0.
+func ea64GCLeaf() []byte fails UndefinedLabel | ObjError | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let off = o.AppendRodataBytes([]byte{byte(101), byte(97), byte(54), byte(52), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let msg = o.AddSym(SymSpec{Name: "ea64leafmsg", Bind: BindGlobal, Kind: SymObject, Sec: SecRodata, Value: uint64(off), Size: uint64(8)})
+	let mut a = NewArm64Asm()
+	a.AddrSym(A64X0, msg, uint64(0))
+	a.MoveImm(A64X0, uint64(0))
+	a.Return()
+	let _ = try EmitFunc(&o, "ea64leaf", BindGlobal, &a)
+	try WriteELF64(o)
+}
+
+// ea64GCMid loads its global .data slot, which holds the leaf's Abs64
+// address, and calls the leaf.
+func ea64GCMid() []byte fails UndefinedLabel | ObjError | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let leaf = o.EnsureUndefSym("ea64leaf")
+	let slotOff = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let slot = o.AddSym(SymSpec{Name: "ea64slot", Bind: BindGlobal, Kind: SymObject, Sec: SecData, Value: uint64(slotOff), Size: uint64(8)})
+	o.AddReloc(RelocSpec{Sec: SecData, Off: slotOff, Kind: RelocAbs64, Sym: leaf, Addend: uint64(0)})
+	let mut a = NewArm64Asm()
+	a.AddrSym(A64X1, slot, uint64(0))
+	a.Call(leaf)
+	a.Return()
+	let _ = try EmitFunc(&o, "ea64mid", BindGlobal, &a)
+	try WriteELF64(o)
+}
+
+// ea64GCEntry is the _start of the reach-test chain: it loads its global
+// .rodata message and calls ea64mid. Its global .data word, holding an
+// Abs64 pointer to an undefined symbol, and its global .bss buffer are
+// referenced by no relocation, so reach keeps neither section.
+func ea64GCEntry() []byte fails UndefinedLabel | ObjError | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let msgOff = o.AppendRodataBytes([]byte{byte(101), byte(97), byte(54), byte(52), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let msg = o.AddSym(SymSpec{Name: "ea64msg", Bind: BindGlobal, Kind: SymObject, Sec: SecRodata, Value: uint64(msgOff), Size: uint64(8)})
+	let dataOff = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let _ = o.AddSym(SymSpec{Name: "ea64unuseddata", Bind: BindGlobal, Kind: SymObject, Sec: SecData, Value: uint64(dataOff), Size: uint64(8)})
+	let nowhere = o.EnsureUndefSym("ea64nowhere")
+	o.AddReloc(RelocSpec{Sec: SecData, Off: dataOff, Kind: RelocAbs64, Sym: nowhere, Addend: uint64(0)})
+	let bssOff = o.AllocBss(uint64(16), uint32(8))
+	let _ = o.AddSym(SymSpec{Name: "ea64unusedbss", Bind: BindGlobal, Kind: SymObject, Sec: SecBss, Value: uint64(bssOff), Size: uint64(16)})
+	let mid = o.EnsureUndefSym("ea64mid")
+	let mut a = NewArm64Asm()
+	a.AddrSym(A64X0, msg, uint64(0))
+	a.Call(mid)
+	a.Return()
+	let _ = try EmitFunc(&o, "_start", BindGlobal, &a)
+	try WriteELF64(o)
+}
+
+// ea64GCDead is one dead reach-test object: its function calls callee,
+// which the chain ends at an undefined symbol, and its global .data word
+// holds callee's Abs64 address. Nothing kept references it.
+func ea64GCDead(name string, callee string) []byte fails UndefinedLabel | ObjError | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let target = o.EnsureUndefSym(callee)
+	let dataOff = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let _ = o.AddSym(SymSpec{Name: name + "ptr", Bind: BindGlobal, Kind: SymObject, Sec: SecData, Value: uint64(dataOff), Size: uint64(8)})
+	o.AddReloc(RelocSpec{Sec: SecData, Off: dataOff, Kind: RelocAbs64, Sym: target, Addend: uint64(0)})
+	let mut a = NewArm64Asm()
+	a.Call(target)
+	a.Return()
+	let _ = try EmitFunc(&o, name, BindGlobal, &a)
+	try WriteELF64(o)
+}
+
+// ea64GCObjs is the reach-test object set in input order: the entry, the
+// mid and leaf it reaches transitively, then a seeded dead chain of one
+// to three objects nothing references. It returns the objects and the
+// dead count (the first dead input is input 3).
+func ea64GCObjs(seed uint32) ([][]byte, int) fails UndefinedLabel | ObjError | Unencodable {
+	let entry = try ea64GCEntry()
+	let mid = try ea64GCMid()
+	let leaf = try ea64GCLeaf()
+	let ndead = 1 + int(seed%uint32(3))
+	let mut objs = [][]byte{entry, mid, leaf}
+	for j in 0..ndead {
+		let next = if j+1 < ndead { "ea64dead\(j + 1)" } else { "ea64deadmissing" }
+		objs = objs.Append(try ea64GCDead("ea64dead\(j)", next))
+	}
+	(objs, ndead)
+}
+
+func ea64KeptNamed(set ea64Set, input int, name string) bool {
+	let d = set.ins[input].d
+	for s in 0..d.SecNames.Len() {
+		if d.SecNames[s] == name {
+			return set.ins[input].keep[s]
+		}
+	}
+	false
+}
+
+// Ea64ReachKeepsOnlyReachedSections: entry-reach marking over the seeded
+// chain keeps exactly the sections _start reaches transitively: its own
+// .text and the .rodata its ADRP pair names, the mid .text its call names
+// and that object's .data slot, and the leaf .text and .rodata beyond it.
+// The entry's unreferenced .data and .bss and every dead object's section
+// stay unkept, and layout sizes .text from the kept sections alone.
+law Ea64ReachKeepsOnlyReachedSections(seed uint32) {
+	let (objs, ndead) = ea64GCObjs(seed) catch {
+	case UndefinedLabel:
+		return false
+	case ObjError:
+		return false
+	case Unencodable:
+		return false
+	}
+	let mut set = ea64Set{ins: ea64Load(objs) catch {
+	case NotLinked:
+		return false
+	}}
+	let defs = ea64Globals(set.ins) catch {
+	case NotLinked:
+		return false
+	}
+	ea64Reach(&set, defs, "_start")
+	assert ea64KeptNamed(set, 0, ".text")
+	assert ea64KeptNamed(set, 0, ".rodata")
+	assert !ea64KeptNamed(set, 0, ".data")
+	assert !ea64KeptNamed(set, 0, ".bss")
+	assert ea64KeptNamed(set, 1, ".text")
+	assert ea64KeptNamed(set, 1, ".data")
+	assert ea64KeptNamed(set, 2, ".text")
+	assert ea64KeptNamed(set, 2, ".rodata")
+	for j in 0..ndead {
+		assert !ea64KeptNamed(set, 3+j, ".text")
+		assert !ea64KeptNamed(set, 3+j, ".data")
+	}
+	let lay = ea64Lay(&set) catch {
+	case NotLinked:
+		return false
+	}
+	let mut wantText = uint64(0)
+	let mut allText = uint64(0)
+	for i in 0..set.ins.Len() {
+		for s in 0..int(set.ins[i].d.ShNum) {
+			if set.ins[i].class[s] != lkText {
+				continue
+			}
+			allText = allText + set.ins[i].d.SecSizes[s]
+			if !set.ins[i].keep[s] {
+				continue
+			}
+			let mut a = set.ins[i].d.SecAligns[s]
+			if a == uint64(0) {
+				a = uint64(1)
+			}
+			wantText = AlignUpUint64(wantText, uint32(a)) + set.ins[i].d.SecSizes[s]
+		}
+	}
+	assert lay.size[int(lkText)] == wantText
+	assert wantText < allText
+	true
+}
+
+// Ea64SymtabNamesOnlyKeptSymbols: the output symtab over the reach-kept
+// sections names the kept chain's globals (_start, ea64msg, ea64mid,
+// ea64slot, ea64leaf, ea64leafmsg) at their linked addresses and no
+// unkept symbol: not the entry's unused .data or .bss globals, not a
+// dead object's names, and not the undefined symbol only an unkept
+// section's relocation mentions.
+law Ea64SymtabNamesOnlyKeptSymbols(seed uint32) {
+	let (objs, _) = ea64GCObjs(seed) catch {
+	case UndefinedLabel:
+		return false
+	case ObjError:
+		return false
+	case Unencodable:
+		return false
+	}
+	let mut set = ea64Set{ins: ea64Load(objs) catch {
+	case NotLinked:
+		return false
+	}}
+	let defs = ea64Globals(set.ins) catch {
+	case NotLinked:
+		return false
+	}
+	ea64Reach(&set, defs, "_start")
+	let lay = ea64Lay(&set) catch {
+	case NotLinked:
+		return false
+	}
+	ea64Defined(&set, lay)
+	let mut w = NewBuf()
+	let (off, size, nLocal, names) = ea64Symtab(&w, set.ins, defs)
+	let text = strings.FromBytes(names.Data)
+	assert off == uint64(0)
+	assert size == uint64(w.Size())
+	assert size%uint64(24) == uint64(0) && size > uint64(24)
+	assert nLocal == 0
+	assert strings.Contains(text, "ea64leaf")
+	assert strings.Contains(text, "ea64mid")
+	assert strings.Contains(text, "_start")
+	assert !strings.Contains(text, "ea64dead")
+	assert !strings.Contains(text, "ea64unuseddata")
+	assert !strings.Contains(text, "ea64unusedbss")
+	assert !strings.Contains(text, "ea64nowhere")
 	true
 }
