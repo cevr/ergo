@@ -45,7 +45,7 @@ func caught(key string) int {
 		failing(key, 1)
 	} catch {
 	case Boom:
-		7
+		if shown(key) == "c" { 99 } else { 7 }
 	}
 }
 
