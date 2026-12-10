@@ -1,0 +1,49 @@
+Goal of the whole effort (owner, verbatim): "Yeah, I should say to restate our goal, we want to match go as the floor and then lower the floor wherever possible, without incorrectly changing semantics. If we can correctly change semantics, I mean, like introduce a better way, that's fine, but that's the goal. So Go acts as the initial oracle, and then we can move past it if possible"
+
+# NB2-ORACLE-SCRIPTS-JUDGE-WITH-NB2-NOT-GO (HOST: the Linux exe box; branch ember/nb2-oracle-scripts-judge-with-nb2-not-go, base 67cfeba7a4463a4a86d05f571ad02ebfd0508447 = origin wf10/ember-nb2-judgecmd, accepted: 999d3b861a + the judge law + compiler/nb2/judgecmd)
+
+## Why
+compiler/nb2/cmd/nb2 has the subcommand `judge` taking scripts/agreejudge's flags (-laws, -outcomes FILE, -wrong FILE, -known FILE, -interp-bound FILE, -oracle TEXT), printing compiler/nb2/judge.Judge's text and exiting 0, 1 (a failure counts or a row is stale) or 2 (malformed input) as the Go program does; compiler/nb2/nb2laws.sh and nb2agree.sh run `"$out/nb2" judge …` and neither holds `go build … ./scripts/agreejudge`. scripts/agreejudge stays in the tree (the Go gate's tests of it) until NB-7b.
+
+## Done (the law)
+From the repository root, after `go build -o bin/ergo ./cmd/ergo`, this line exits 0 (it was written for the Linux host; the memory scope and the timeout wrapper are removed here; a scratch path under /tmp may be any scratch directory of yours):
+```
+{ git grep -F 'JudgeCommandExitsAsTheGoJudge' -- compiler/nb2/cmd/nb2/ >/dev/null || { echo 'missing JudgeCommandExitsAsTheGoJudge in compiler/nb2/cmd/nb2/'; exit 1; }; } && { ! git grep -nE '^[^#]*(go build|/agreejudge")' -- compiler/nb2/nb2laws.sh; } && { ! git grep -nE '^[^#]*go build[^#]*agreejudge' -- compiler/nb2/nb2agree.sh; } && d=$(mktemp -d /tmp/gf-jcmd.XXXXXX) && { sh -c 'cd compiler && ../bin/ergo test --fresh -k "(^|[.])JudgeCommandExitsAsTheGoJudge\$" ./nb2/cmd/nb2' 2>&1 | tee "$d/log" && awk '/^ok (law|test) ([A-Za-z0-9_]+[.])?JudgeCommandExitsAsTheGoJudge([[:space:]]|$)/{ok=1} /^FAIL/{f=1} {print} END{exit !(ok && !f)}' "$d/log"; rc=$?; rm -rf "$d"; [ $rc -eq 0 ]; } && j=$(mktemp -d /tmp/gf-jcmd-laws.XXXXXX) && { sh compiler/nb2/nb2laws.sh "$j" option > "$j"/laws.log 2>&1; rc=$?; tail -n 3 "$j"/laws.log; grep -E '^native laws holds [0-9]+' "$j"/laws.log >/dev/null && [ $rc -eq 0 ]; r=$?; rm -rf "$j"; [ $r -eq 0 ]; }
+```
+Red at the base: RAN in the lane (d20d55b61): `grep -n 'agreejudge' compiler/nb2/nb2laws.sh compiler/nb2/nb2agree.sh | grep -v '^[^:]*:[0-9]*:#'` -> nb2agree.sh:70 `go build -o "$out/agreejudge" ./scripts/agreejudge >&2`, :331 `exec "$out/agreejudge" -outcomes … -oracle "oracle $(go env GOVERSION) …"`, nb2laws.sh:66 `go build -o "$out/agreejudge" ./scripts/agreejudge`, :67 `exec "$out/agreejudge" -laws -outcomes "$outcomes" -known "$kf_file"`. compiler/nb2/cmd/nb2/main.ergo:1177-1194 dispatches build, gap and laws; there is no judge.. Run it at the base first and quote its exit code and last line. If it is already green at the base, stop and say so.
+
+## Method
+1. New file compiler/nb2/cmd/nb2/judge_cmd.ergo: `func judgeCommand(args []string) int needs fs.Files | io.Stdout | io.Stderr` porting scripts/agreejudge/main.go:521-582 (run): parse the six flags by hand as the other subcommands of main.ergo parse theirs (read main.ergo:1177-1200 and the laws subcommand's flag loop), read the files with fs.Files, call judge.ParseOutcomes, ParseRows (the -wrong list with wrong = true, then -known, sharing `seen`), ParseBound, then judge.Judge; print its text to stdout; return 0 when it passes, 1 when not, 2 with Go's message on stderr for a malformed input or an unreadable file. Split the pure part: `func judgeTexts(laws bool, outcomes string, wrong string, known string, bound string, oracle string) (string, int)` so the law needs no files. 2. main.ergo: add `else if args[0] == "judge"` beside laws (1194) and the usage line. 3. Law JudgeCommandExitsAsTheGoJudge(seed uint64) in judge_cmd.ergo: judgeTexts over seeded inputs exits 2 exactly when a parser fails (a broken outcomes text by the seed), 1 exactly when Judge's bool is false, 0 otherwise, and its text is Judge's. 4. nb2laws.sh:66-67: delete the go build line; `exec "$out/nb2" judge -laws -outcomes "$outcomes" -known "$kf_file"` ($out/nb2 is built at line 28). nb2agree.sh:70: delete the go build; line 331: `exec "$out/nb2" judge …` with the same flags; nb2agree.sh builds its tools near line 60-75: it builds compiler/nb2/cmd/nb2 into $out at line 250 only when NB2AGREE_NB2 is unset and only after line 70's position: move or repeat that guarded build so the judge binary exists when line 331 runs, and when NB2AGREE_NB2 is set run that binary's judge (`"${NB2AGREE_NB2:-$out/nb2}" judge …`); if no build of nb2 is reached on some path, add `(cd compiler && "$root/bin/ergo" build -o "$out/nb2" ./nb2/cmd/nb2)` there (the form of nb2laws.sh:28). The -oracle text still reads `go env GOVERSION`: that line is the Go ORACLE's version, which stays while the Go route is the oracle; leave it. 5. Mutant rows in compiler/nb2/cmd/nb2/testdata/mutants.json (create in the shape of compiler/objfmt/testdata/mutants.json if absent) named nb2-judge-command-...: (a) a failing run exits 0; (b) the -wrong list parsed with wrong = false. 6. Run the Done line (it runs nb2laws.sh on std option through the new judge: about 6 minutes, 24G) and the accept lines (the agreement line runs nb2agree.sh on one program through the new judge).
+
+## Read first
+scripts/agreejudge/main.go:521-586; compiler/nb2/cmd/nb2/main.ergo:1170-1200; compiler/nb2/nb2laws.sh:20-67; compiler/nb2/nb2agree.sh:55-75, 325-331; compiler/nb2/judge/*.ergo (the parents').
+
+## From the root
+This unit is for the LINUX exe box (x86-64), not the Mac: its Done executes native Linux binaries. One unattended turn; decide from the files and say what you assumed. Run every heavy command under a memory limit of 8 GiB (24 GiB for a test under internal/selfhostcheck or a native agreement or gap script) if the box offers one. Your base already holds compiler/nb2/judgecmd (Run: the six flags, four files and exit codes of scripts/agreejudge, in Ergo): where the method below would port the judge again, call judgecmd.Run instead.
+
+## Writable
+compiler/nb2/cmd/nb2/main.ergo, compiler/nb2/cmd/nb2/judge_cmd.ergo, compiler/nb2/cmd/nb2/testdata/mutants.json, compiler/nb2/nb2laws.sh, compiler/nb2/nb2agree.sh, compiler/ergo.cases. Nothing else.
+
+## Also green before you hand back (quote each exit code; a line that needs a tool this Mac lacks: quote the exact error and go on, the root runs every line on Linux)
+1. `sh -c 'cd compiler && ../bin/ergo lint ./nb2/cmd/nb2 && ../bin/ergo fmt --check ./nb2/cmd/nb2'`
+2. `sh -c 'cd compiler && ../bin/ergo test --fresh -j 2 ./nb2/cmd/nb2'`
+3. `go run ./scripts/mutants -check-apply compiler/nb2/cmd/nb2`
+4. `m=$(mktemp /tmp/gf-jcmd-mut.XXXXXX) && go run ./scripts/mutants -fresh -workers 2 -run '^nb2-judge-command-' compiler/nb2/cmd/nb2 2>&1 | tee "$m" && grep -E '^mutants: ([1-9][0-9]*) judged: \1 killed$' "$m" && rm -f "$m"`
+5. `a=$(mktemp -d /tmp/gf-jcmd-agree.XXXXXX) && printf 'cellshare=compiler/nb2/testdata/cellshare.ergo\n' > "$a/list" && NB2AGREE_LIST="$a/list" NB2AGREE_ONLY_LIST=1 sh compiler/nb2/nb2agree.sh "$a/out" 2>&1 | tee "$a/log" && tail -n 6 "$a/log" && grep -E '^agree 1 ' "$a/log" >/dev/null && grep -E '^native agree 1 ' "$a/log" >/dev/null && grep -E '^rc native agree 1 leak 0 crash 0 ' "$a/log" >/dev/null && rm -rf "$a"`
+6. `go test -count=1 ./scripts/agreejudge`
+7. `go run ./scripts/residue`
+A new ledger row is run fresh once: `go run ./scripts/mutants -fresh -workers 2 -run '^<row>$' <package>` prints "1 judged: 1 killed".
+
+## Rules of this repository (they hold on any host)
+- Read AGENTS.md "Tests" before you write a test: before you add a test, name the mutant it kills that no existing law, property or test kills, and put that row in the package's ledger (testdata/mutants.json; copy the shape of a neighbouring row; a row of an .ergo file has its from and to written as `bin/ergo fmt` prints them). Prefer a law, then a seeded property. No fixed waits, no wall-clock bounds, no pinned counts of generated data.
+- gofmt on every Go file you touch; `bin/ergo fmt` on every .ergo file you touch; a package's ergo.cases is a committed record (commit the lines a green run writes, restore the lines a red run wrote). `go run ./scripts/residue` AFTER your commits: exit 0, no output. Never edit a generated file or anything under internal/linked by hand.
+- Conventional Commits. Commit in your workspace; never push, never merge, never touch main.
+- Scope never grows: a second cause you meet is a line in your hand-back, not a fix. A hand-back with N of M done and an exact Left list is a result; do not hold finished work back for unfinished work.
+- This unit was planned for a stronger model. ASK when the brief and the files do not settle a design question: your question reaches the root that wrote this brief (a minute or two each way); go on meanwhile with what does not depend on the answer. Do not ask what a file answers.
+- Write nothing outside the writable paths.
+- Screen this unit passed (keep to it): docs/decisions.md:55 (NB-7b deletes the Go route) and LANG-COMPLETE-1209/planner.md section 6.2/6.3 (milestone M2, Go-free repository: what replaces each Go tool before the deletion).
+
+## Hand back (as your last message, plain text)
+The head commit; the Done line's exit code at the base and at your head, each with its last output line; each "also green" line with its exit code; each new ledger row (name, from, to, its killer, its fresh run); what you assumed; Left (exact) if anything is; and three lines of prior art (how Gleam, ReScript and Elixir's tools handle the same problem).
+
+Finish the whole list; be economical.
