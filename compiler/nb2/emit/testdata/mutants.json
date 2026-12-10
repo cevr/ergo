@@ -2031,6 +2031,42 @@
       "killers": [
         "compiler/nb2/emit:law:SavedRegistersAreExactlyTheUsedOnes"
       ]
+    },
+    {
+      "name": "nb2-emit-dwarf-linepos-never-records",
+      "origin": "NB2-EMIT-WRITES-DWARF-LINES r1",
+      "file": "compiler/nb2/emit/obs.ergo",
+      "decl": "linePos",
+      "from": "\tif pos.File != \"\" && pos.Line > 0 {\n",
+      "to": "\tif false {\n",
+      "rule": "linePos is the only recording of a function's declaration position: never recording it leaves .debug_line empty, so no text PC resolves to an Ergo file and line.",
+      "killers": [
+        "compiler/nb2/emit:law:EmittedNativeImageMapsTextPcsToErgoLines"
+      ]
+    },
+    {
+      "name": "nb2-emit-dwarf-place-drops-line-rows",
+      "origin": "NB2-EMIT-WRITES-DWARF-LINES r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "place",
+      "from": "\tfor i in 0..dbg.PosPc.Len() {\n",
+      "to": "\tfor i in 0..0 {\n",
+      "rule": "place transfers the assembler's recorded positions into the object's line rows at their text offsets: dropping the transfer leaves the object with no rows for debug.WriteELF64 to encode as .debug_line.",
+      "killers": [
+        "compiler/nb2/emit:law:EmittedNativeImageMapsTextPcsToErgoLines"
+      ]
+    },
+    {
+      "name": "nb2-emit-dwarf-entry-main-has-no-line",
+      "origin": "NB2-EMIT-WRITES-DWARF-LINES r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "entryMainWith",
+      "from": "\tlinePos(e, f.Pos)\n",
+      "to": "\t// linePos dropped\n",
+      "rule": "The C-ABI main wrapper is emitted under the entry function's declaration: without its linePos its PCs resolve to no Ergo file and line (or the previous function's).",
+      "killers": [
+        "compiler/nb2/emit:law:EmittedNativeImageMapsTextPcsToErgoLines"
+      ]
     }
   ]
 }

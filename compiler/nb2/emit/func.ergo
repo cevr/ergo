@@ -26,6 +26,7 @@ test OpNamesFollowMir {
 func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	let f = c.P.Funcs[fi]
 	c.fn = fi
+	linePos(e, f.Pos)
 	let (_, bytes) = frameOf(c.P.Types, f)
 	let (code, skip) = maskFolds(c.P, f)
 	c.homes = homesOf(c.P, f, code, skip, c.regs.homes, c.rcMode, retNeedsCall(*c))
