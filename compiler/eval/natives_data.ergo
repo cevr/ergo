@@ -1,5 +1,5 @@
 import bits
-import go math
+import math
 import option
 import slices
 import strconv
@@ -148,6 +148,14 @@ func JsonFloat(f float64) string {
 		}
 	}
 	s
+}
+
+law JsonFloatNamesInfinities() {
+	assert JsonFloat(math.Inf(1)) == "\"Infinity\""
+	assert JsonFloat(math.Inf(-1)) == "\"-Infinity\""
+	assert JsonFloat(math.NaN()) == "\"NaN\""
+	assert JsonFloat(1.5) == "1.5"
+	true
 }
 
 type jsonParseState {
