@@ -26,7 +26,10 @@
 #      timeout); a landing whose ledger head did not move says so, exits non-
 #      zero and names the command (land.sh observe) that records it; a start
 #      refused StaleHead prints the ledger's, hub's and origin's heads and it
-#   9  the lander's cheap checks run before the caller's lines, nb2agree last
+#   9  the lander's cheap checks run before the caller's lines, nb2agree last,
+#      and the std line names the tests that enumerate std's surface (the std
+#      package's own two and the check package's sealing one), so a test a
+#      surface change breaks is run by the landing
 #  10  a failed line hides none after it: every failed line is named at the
 #      end and nothing lands; LAND_VERIFY_STOP=1 stops at the first
 #  11  a landing whose head changes scripts/land/land.sh, run from the hub's
@@ -512,13 +515,15 @@ case9() {
   log=$T/logs/gd9.log
   caller=$(grep -n -F -x -- '-- echo dry-9 caller line' "$log" | head -n 1 | cut -d: -f1)
   [ -n "$caller" ] || { report 9 fail "the caller's line is not in the log"; return; }
-  for c in '-- Unreachable ratchet' 'TestFormatIsTheCorpusFixpoint' '-- the std checks' 'go run ./scripts/residue'; do
+  for c in '-- Unreachable ratchet' 'TestFormatIsTheCorpusFixpoint' '-- the std checks' \
+    'TestStdCoverageIsTotal' 'TestExternArgumentClauses' '-- the sealing check' \
+    'TestSealingIsTheVisibilityRule' 'go run ./scripts/residue'; do
     n=$(grep -n -F -- "$c" "$log" | head -n 1 | cut -d: -f1)
     [ -n "$n" ] && [ "$n" -lt "$caller" ] || { report 9 fail "'$c' is not before the caller's lines"; return; }
   done
   n=$(grep -n -F -- 'nb2agree' "$log" | head -n 1 | cut -d: -f1)
   [ -n "$n" ] && [ "$n" -gt "$caller" ] || { report 9 fail "nb2agree is not after the caller's lines"; return; }
-  report 9 ok "ratchet, format fixpoint, std checks and residue before the caller's lines; nb2agree last"
+  report 9 ok "ratchet, format fixpoint, the std line naming the surface enumerations, the sealing check and residue before the caller's lines; nb2agree last"
 }
 
 case10() {
