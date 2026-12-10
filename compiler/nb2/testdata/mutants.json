@@ -123,6 +123,45 @@
       "killers": [
         "compiler/nb2:law:CompileWithStdRespectsNativeExterns"
       ]
+    },
+    {
+      "name": "nb2-tms-native-after-not-dispatched",
+      "origin": "LC-STD-TIMEOUT-MACHINES-SCOPE-NATIVE r1",
+      "file": "compiler/nb2/fromcheck/timeout.ergo",
+      "decl": "isTimeoutFunc",
+      "from": "\ttarget == taskV1+\"After\" || target == taskV1+\"PopWithin\" || target == taskV1+\"PopBefore\" || target == taskV1+\"NewDeadline\"\n",
+      "to": "\ttarget == taskV1+\"AfterX\" || target == taskV1+\"PopWithin\" || target == taskV1+\"PopBefore\" || target == taskV1+\"NewDeadline\"\n",
+      "rule": "isTimeoutFunc dispatches runtime/v1.After to timeoutFunc, so After lowers instead of refusing for the Scheduler capability it needs.",
+      "killers": [
+        "compiler/nb2:TimeoutMachinesScopeLowerAndAgreeNatively",
+        "compiler/nb2/laws:TimeoutMachinesScopeLowerAndAgreeNatively"
+      ]
+    },
+    {
+      "name": "nb2-tms-native-popwithin-not-dispatched",
+      "origin": "LC-STD-TIMEOUT-MACHINES-SCOPE-NATIVE r1",
+      "file": "compiler/nb2/fromcheck/timeout.ergo",
+      "decl": "isTimeoutFunc",
+      "from": "\ttarget == taskV1+\"After\" || target == taskV1+\"PopWithin\" || target == taskV1+\"PopBefore\" || target == taskV1+\"NewDeadline\"\n",
+      "to": "\ttarget == taskV1+\"After\" || target == taskV1+\"PopWithinX\" || target == taskV1+\"PopBefore\" || target == taskV1+\"NewDeadline\"\n",
+      "rule": "isTimeoutFunc dispatches runtime/v1.PopWithin to timeoutFunc, so PopWithin lowers instead of refusing for the Scheduler capability it needs.",
+      "killers": [
+        "compiler/nb2:TimeoutMachinesScopeLowerAndAgreeNatively",
+        "compiler/nb2/laws:TimeoutMachinesScopeLowerAndAgreeNatively"
+      ]
+    },
+    {
+      "name": "nb2-tms-native-deadline-kind-missing",
+      "origin": "LC-STD-TIMEOUT-MACHINES-SCOPE-NATIVE r1",
+      "file": "compiler/nb2/fromcheck/handles.ergo",
+      "decl": "handleTypeOf",
+      "from": "\tif slices.Contains(handleKinds, row.Kind) {\n",
+      "to": "\tif slices.Contains(handleKinds, row.Kind) && row.Kind != \"deadline\" {\n",
+      "rule": "handleTypeOf accepts the deadline kind, so the Deadline t row in std/native.externs binds and NewDeadline/PopBefore lower.",
+      "killers": [
+        "compiler/nb2:TimeoutMachinesScopeLowerAndAgreeNatively",
+        "compiler/nb2/laws:TimeoutMachinesScopeLowerAndAgreeNatively"
+      ]
     }
   ]
 }

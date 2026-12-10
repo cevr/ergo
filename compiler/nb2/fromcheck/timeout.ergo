@@ -1,0 +1,201 @@
+import compiler/check/store
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+import strings
+
+// Timeout (std/timeout on the single-task runtime): After, PopWithin,
+// PopBefore and NewDeadline cannot be Ergo row bodies (a body needing
+// time.Scheduler is refused by tokenCaps, fromcheck externs), so they
+// lower here as tasks' Go does (tasks.ergo), over the queue's and
+// timeline's runtime symbols. One task runs where it is started: a body
+// runs inline to completion, so After gives its value or failure (the
+// Go route's race outcome for every body that does not park; a body
+// that would park is the runtime's would-park defect, as a queue Pop
+// on an open, empty queue is). PopWithin and PopBefore take a value
+// that is there, fail Closed on a closed, empty queue and Expired on a
+// fired deadline (a d of zero or less for PopWithin), in Go's order,
+// and otherwise Pop, whose park is that same defect. A Deadline is a
+// runtime handle (the deadline t row); NewDeadline reads the bound
+// Scheduler's AlarmClock and its cell does the rest in C
+// (ergo_timeline.c). Scope's OnExit needs no row here: taskFunc puts
+// its action on the caller's exit stack already.
+
+func isTimeoutFunc(target string) bool {
+	target == taskV1+"After" || target == taskV1+"PopWithin" || target == taskV1+"PopBefore" || target == taskV1+"NewDeadline"
+}
+
+// timeoutFailOf is the failure type of failset named name, or -1.
+func timeoutFailOf(pb mut Pb, failset []int, name string) int {
+	for f in failset {
+		let t = pb.tab.Types[f]
+		if t.Name == name || strings.HasSuffix(t.Key, "."+name) {
+			return f
+		}
+	}
+	-1
+}
+
+// timeoutFailIndex is failset's index of f.
+func timeoutFailIndex(failset []int, f int) int {
+	for i, x in failset {
+		if x == f {
+			return i
+		}
+	}
+	-1
+}
+
+// capLocalOf is fb's capability local for the needs-row member t.
+func capLocalOf(pb mut Pb, fb mut Fb, t dense.ID[store.TKey]) int fails Refused {
+	let c = try capOf(pb, fb.pkg, t)
+	match fb.caps.Get(c.key) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		fail refuse("timeout: capability \(c.key) is not in scope")
+	}
+}
+
+// alarmClockType is the mir handle type of prelude.AlarmClock.
+func alarmClockType(pb mut Pb) int fails Refused {
+	let at = try pkgIndex(pb, "prelude")
+	match try handleTypeOf(pb, at, "AlarmClock", []int{}) {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		fail refuse("timeout: prelude.AlarmClock has no handle type")
+	}
+}
+
+// timeoutFunc is the extern function target of std/timeout (name in
+// package pkg) taking ps and giving result, failing with failset; its
+// capabilities come from capParams on capsRow.
+func timeoutFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name string, target string, ps []int, targs []int, capsRow dense.ID[store.TKey], result int, failset []int) mir.Func fails Refused {
+	let mut fb = try newFb(pb, pkg, file, targs, ps.Len())
+	fb.pos = try declPos(pb, pkg, file, decl, name)
+	for p in ps {
+		let _ = newLocal(&fb, p)
+	}
+	try capParams(pb, &fb, capsRow)
+	fb.result = result
+	fb.failset = failset
+	if target == taskV1+"After" {
+		// f (param 1) runs inline; its capabilities are the row
+		// variables of After's needs row (the R bundle), as unbundled
+		// passes them to a runtime-called closure.
+		let s = (try typedAt(pb, pkg)).S
+		let mut rCaps = []int{}
+		for t in rowMembers(pb, pkg, s, capsRow) {
+			let c = try capOf(pb, pkg, t)
+			if strings.HasPrefix(c.key, "row:") {
+				rCaps = rCaps.Append(try capLocalOf(pb, &fb, t))
+			}
+		}
+		let b = try unbundled(pb, &fb, decl, 1, rCaps)
+		let d = newLocal(&fb, result)
+		try fallibleCall(pb, &fb, decl, mir.Ins{..ins(mir.OCallClo, d, b, -1, -1), Xs: []int{}}, pb.tab.Types[fb.locals[1]].Variants, 0)
+		emit(&fb, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { d }, -1, -1))
+	} else if target == taskV1+"NewDeadline" {
+		let s = (try typedAt(pb, pkg)).S
+		let mut sched = -1
+		for t in rowMembers(pb, pkg, s, capsRow) {
+			let c = try capOf(pb, pkg, t)
+			if c.name == "Scheduler" {
+				sched = try capLocalOf(pb, &fb, t)
+			}
+		}
+		if sched < 0 {
+			fail refuse("timeout: NewDeadline binds no Scheduler")
+		}
+		let tokT = try alarmClockType(pb)
+		let tok = newLocal(&fb, tokT)
+		let afi = try fnNamed(pb, pkg, "alarmsOf")
+		let ar = try funcRef(pb, pkg, afi, []int{})
+		emit(&fb, mir.Ins{..ins(mir.OCall, tok, ar, -1, -1), Xs: []int{sched}})
+		let d = newLocal(&fb, result)
+		emit(&fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{tok}, S: "ergo_deadline_new"})
+		emit(&fb, ins(mir.ORet, -1, d, -1, -1))
+	} else if target == taskV1+"PopWithin" || target == taskV1+"PopBefore" {
+		try timeoutPop(pb, &fb, decl, target == taskV1+"PopWithin", ps, result, failset)
+	} else {
+		fail refuse("timeout: \(target) has no lowering here")
+	}
+	let mut muts = []bool{}
+	for _ in 0..fb.params {
+		muts = muts.Append(false)
+	}
+	mir.Func{..mir.NewFunc(name, fb.params, fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos}
+}
+
+// timeoutPop emits PopWithin (within) or PopBefore in fb (params: q, d
+// or dl): Poll's value first, then Closed on a closed queue, then (for
+// PopWithin) Expired at d of zero or less, (for PopBefore) Expired on
+// the deadline's taken fire, else Pop.
+func timeoutPop(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node], within bool, ps []int, result int, failset []int) bool fails Refused {
+	let q = 0
+	let qt = ps[0]
+	let e = pb.tab.Types[qt].Elem
+	let opt = try optionOfElem(pb, e)
+	let (_, pollRow) = try handleRow(pb, qt, "Poll")
+	let pollFi = try statusOp(pb, fb.pos, pollRow, qt, 1, opt, []int{})
+	let o = newLocal(fb, opt)
+	emit(fb, mir.Ins{..ins(mir.OCall, o, pollFi, -1, -1), Xs: []int{q}})
+	let ot = pb.tab.Types[opt]
+	let mut someIdx = -1
+	for i, vt in ot.Variants {
+		if pb.tab.Types[vt].Name == "Some" {
+			someIdx = i
+		}
+	}
+	if someIdx < 0 {
+		fail refuse("timeout: option has no Some variant")
+	}
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, o, -1, -1))
+	let noVal = newLabel(fb)
+	statusIs(fb, tag, someIdx, noVal)
+	let pl = newLocal(fb, ot.Variants[someIdx])
+	emit(fb, ins(mir.OPayload, pl, o, -1, -1))
+	let v = newLocal(fb, e)
+	emit(fb, ins(mir.OField, v, pl, 0, -1))
+	emit(fb, ins(mir.ORet, -1, v, -1, -1))
+	label(fb, noVal)
+	let closedT = timeoutFailOf(pb, failset, "Closed")
+	let expiredT = timeoutFailOf(pb, failset, "Expired")
+	if closedT < 0 || expiredT < 0 {
+		fail refuse("timeout: a pop row without Closed and Expired")
+	}
+	// Closed before the fire, as Go's popBefore orders them.
+	let ended = newLocal(fb, mir.TInt)
+	emit(fb, mir.Ins{..ins(mir.OExt, ended, -1, -1, -1), Xs: []int{q}, S: "ergo_qended"})
+	let cont = newLabel(fb)
+	statusIs(fb, ended, 1, cont)
+	failWith(fb, closedT, timeoutFailIndex(failset, closedT))
+	label(fb, cont)
+	if within {
+		let zero = constInt(fb, ps[1], 0)
+		let c = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, c, 1, zero, mir.BLe))
+		let cont2 = newLabel(fb)
+		let yes = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, c, yes, cont2))
+		label(fb, yes)
+		failWith(fb, expiredT, timeoutFailIndex(failset, expiredT))
+		label(fb, cont2)
+	} else {
+		let fired = newLocal(fb, mir.TInt)
+		emit(fb, mir.Ins{..ins(mir.OExt, fired, -1, -1, -1), Xs: []int{1}, S: "ergo_deadline_take_fired"})
+		let cont2 = newLabel(fb)
+		statusIs(fb, fired, 1, cont2)
+		failWith(fb, expiredT, timeoutFailIndex(failset, expiredT))
+		label(fb, cont2)
+	}
+	let (_, popRow) = try handleRow(pb, qt, "Pop")
+	let popFi = try statusOp(pb, fb.pos, popRow, qt, 1, e, []int{closedT})
+	let pv = newLocal(fb, e)
+	try fallibleCall(pb, fb, decl, mir.Ins{..ins(mir.OCall, pv, popFi, -1, -1), Xs: []int{q}}, []int{closedT}, 0)
+	emit(fb, ins(mir.ORet, -1, pv, -1, -1))
+	true
+}
