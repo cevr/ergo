@@ -314,6 +314,19 @@ func flattenRole(s mut store.Store, e Env, raw []Role, out mut []Role, states mu
 
 // ReadRole ports a dependency's signature templates into the caller's pool.
 func ReadRole(s mut store.Store, deps []Iface, foreign []Foreign, roles []Role, t dense.ID[store.TKey]) option.Option[Role] {
+	let kind = store.KindOfType(*s, t)
+	let mut f = -1
+	if kind == store.KForeign {
+		f = store.ArgOf(*s, t)
+	} else if kind == store.KInstance {
+		let o = store.OriginOfType(*s, t)
+		if int(o.Import) == store.ForeignBit {
+			f = int(o.Decl)
+		}
+	}
+	if f >= 0 {
+		return foreignRole(s, deps, foreign, t, f)
+	}
 	let role = match RoleAt(*s, roles, deps, t) {
 	case option.Some{Value: r}:
 		r
@@ -321,7 +334,7 @@ func ReadRole(s mut store.Store, deps []Iface, foreign []Foreign, roles []Role, 
 		return option.None
 	}
 	let o = store.OriginOfType(*s, t)
-	if store.KindOfType(*s, t) != store.KInstance || o.Import == uint32(0) {
+	if kind != store.KInstance || o.Import == uint32(0) || int(o.Import) > deps.Len() {
 		return option.Some{Value: role}
 	}
 	let from = deps[int(o.Import)-1]
@@ -340,6 +353,63 @@ func ReadRole(s mut store.Store, deps []Iface, foreign []Foreign, roles []Role, 
 		match Port(s, deps, foreign, from.Types, from.Path, lookup, from.Foreign, inc) {
 		case option.Some{Value: moved}:
 			includes = includes.Append(moved)
+		case option.None:
+		}
+	}
+	option.Some{Value: Role{..role, Members: members, Includes: includes}}
+}
+
+// foreignRole reads the role of a foreign-table type: the entry at f
+// names a declaration of the interface deps hold at its path (the
+// prelude's, for a prelude operation type), whose role members port
+// into the caller's pool, substituting the instance's arguments when
+// the type is generic. No such entry or declaration reads no role.
+func foreignRole(s mut store.Store, deps []Iface, foreign []Foreign, t dense.ID[store.TKey], f int) option.Option[Role] {
+	if f < 0 || f >= foreign.Len() {
+		return option.None
+	}
+	let fe = foreign[f]
+	let mut depAt = -1
+	let mut at = -1
+	for di, dep in deps {
+		if dep.Path == fe.Path {
+			let i = declOf(dep, fe.Name)
+			if i >= 0 && i < dep.Roles.Len() && dep.Roles[i].Name != "" {
+				depAt = di
+				at = i
+				break
+			}
+		}
+	}
+	if at < 0 || depAt < 0 {
+		return option.None
+	}
+	let from = deps[depAt]
+	let role = from.Roles[at]
+	let args = store.OperandsOf(*s, t)
+	let lookup = func(ref store.XRef) option.Option[DeclIdentity] { roleRef(from.Refs, ref) }
+	let mut members = []RoleMember{}
+	for m in role.Members {
+		match Port(s, deps, foreign, from.Types, from.Path, lookup, from.Foreign, m.Sig) {
+		case option.Some{Value: moved}:
+			let mut sig = moved
+			if args.Len() > 0 {
+				sig = store.TSubst(s, sig, args)
+			}
+			members = members.Append(RoleMember{..m, Sig: sig})
+		case option.None:
+			return option.None
+		}
+	}
+	let mut includes = []dense.ID[store.TKey]{}
+	for inc in role.Includes {
+		match Port(s, deps, foreign, from.Types, from.Path, lookup, from.Foreign, inc) {
+		case option.Some{Value: moved}:
+			let mut incT = moved
+			if args.Len() > 0 {
+				incT = store.TSubst(s, incT, args)
+			}
+			includes = includes.Append(incT)
 		case option.None:
 		}
 	}
