@@ -612,6 +612,57 @@
       "killers": [
         "modules/render/api:law:Api.HitIsTheTreesLastFill"
       ]
+    },
+    {
+      "name": "render-deferq-ties-break-lifo",
+      "origin": "RENDER-DEFERRED-WORK-COUNTED-QUEUE",
+      "file": "modules/render/deferq/deferq.ergo",
+      "decl": "compareItems",
+      "from": "a.Id < b.Id",
+      "to": "a.Id > b.Id",
+      "rule": "Equal-expiry items run in FIFO Id order, not last-in-first-out.",
+      "anchor": {
+        "tests": [
+          "modules/render/deferq:law:DeferredNeverStarves"
+        ]
+      },
+      "killers": [
+        "modules/render/deferq:law:DeferredNeverStarves"
+      ]
+    },
+    {
+      "name": "render-deferq-exceeds-budget-before-expiry",
+      "origin": "RENDER-DEFERRED-WORK-COUNTED-QUEUE",
+      "file": "modules/render/deferq/deferq.ergo",
+      "decl": "StepPass",
+      "from": "sorted[i].Cost <= budget-spent",
+      "to": "sorted[i].Cost >= 0",
+      "rule": "Non-expired items spend at most the pass budget in counted units.",
+      "anchor": {
+        "tests": [
+          "modules/render/deferq:law:UrgentFirst"
+        ]
+      },
+      "killers": [
+        "modules/render/deferq:law:UrgentFirst"
+      ]
+    },
+    {
+      "name": "render-deferq-starves-expired-item",
+      "origin": "RENDER-DEFERRED-WORK-COUNTED-QUEUE",
+      "file": "modules/render/deferq/deferq.ergo",
+      "decl": "StepPass",
+      "from": "sorted[i].ExpiryFrame <= frame",
+      "to": "false",
+      "rule": "A due item runs at its expiry frame even when its cost exceeds the budget.",
+      "anchor": {
+        "tests": [
+          "modules/render/deferq:law:DeferredNeverStarves"
+        ]
+      },
+      "killers": [
+        "modules/render/deferq:law:DeferredNeverStarves"
+      ]
     }
   ]
 }
