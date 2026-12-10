@@ -99,6 +99,7 @@ type declMeta {
 	InBuild     bool,
 	IsExtern    bool,
 	IsBuiltin   bool,
+	IsPrelude   bool,
 }
 
 type memberOpSpec {
@@ -289,24 +290,24 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		}
 	}
 	for at in 0..p.Loaded.Len() {
-		if p.Loaded[at].Path == "prelude" {
-			continue
-		}
 		let dep = p.Loaded[at]
-		pkgOrder = pkgOrder.Append(dep.Path)
+		let isPrelude = dep.Path == "prelude"
+		if !isPrelude {
+			pkgOrder = pkgOrder.Append(dep.Path)
+		}
 		for fi, fnDecl in dep.K.Fns {
 			let name = syntax.NameText(dep.K.Parsed[fnDecl.File], fnDecl.Name)
 			let isFunc = isNonExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
 			let isExtern = isExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
 			let isBuiltin = isBuiltinWrapper(dep.K.Parsed[fnDecl.File], fnDecl.Decl)
 			let isGeneric = fnDecl.Params.Len() > 0
-			let (roleIdx, roleName, isMemberLaw) = scoreMemberLawOwner(dep, fnDecl)
+			let (roleIdx, roleName, isMemberLaw) = if isPrelude { (-1, "", false) } else { scoreMemberLawOwner(dep, fnDecl) }
 			let roleKey = if isMemberLaw { dep.Path + "." + roleName } else { "" }
 			if isMemberLaw && roleByKey.Get(roleKey) == option.None {
 				roleByKey = roleByKey.Put(roleKey, dep.K.Roles[roleIdx])
 			}
 			let mut inBuild = false
-			if hasCl && isFunc {
+			if hasCl && isFunc && !isPrelude {
 				if cl.ByFunc {
 					let key = dep.Path + "\t" + name
 					let want = maps.GetOr(cl.FuncWant, key, 0)
@@ -321,7 +322,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 			}
 			let dKey = "\(at)#\(fi)"
 			metaByKey = metaByKey.Put(dKey, metas.Len())
-			metas = metas.Append(declMeta{At: at, Fi: fi, Pkg: dep.Path, Name: name, DeclKey: dKey, IsFunc: isFunc, IsGeneric: isGeneric, IsMemberLaw: isMemberLaw, RoleKey: roleKey, InBuild: inBuild, IsExtern: isExtern, IsBuiltin: isBuiltin})
+			metas = metas.Append(declMeta{At: at, Fi: fi, Pkg: dep.Path, Name: name, DeclKey: dKey, IsFunc: isFunc, IsGeneric: isGeneric, IsMemberLaw: isMemberLaw, RoleKey: roleKey, InBuild: inBuild, IsExtern: isExtern, IsBuiltin: isBuiltin, IsPrelude: isPrelude})
 		}
 	}
 	let providersByRole = collectMemberProviders(p, byPath, roleByKey)
@@ -346,6 +347,10 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				continue
 			}
 			if phase == 1 && hasCl && m.InBuild {
+				continue
+			}
+			if m.IsPrelude && !(m.IsFunc || m.IsExtern) {
+				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: m.IsGeneric, InBuild: false, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
 				continue
 			}
 			if m.IsGeneric {
@@ -466,11 +471,13 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				emittedByName = emittedByName.Put(mKey, f)
 				match probeCountedOne(&linkSnap, f) {
 				case option.Some as cr:
-					counted = counted.Append(countedRow{ref: Refusal{..cr.Value, Func: metas[oi].Pkg + "." + metas[oi].Name}, inBuild: outcomes[oi].InBuild})
+					if !metas[oi].IsPrelude {
+						counted = counted.Append(countedRow{ref: Refusal{..cr.Value, Func: metas[oi].Pkg + "." + metas[oi].Name}, inBuild: outcomes[oi].InBuild})
+					}
 				case option.None:
 					countedOK = countedOK.Put(mKey, true)
 				}
-				if !hasCl || outcomes[oi].InBuild {
+				if (!hasCl && !metas[oi].IsPrelude) || outcomes[oi].InBuild {
 					emittedBuildFuncs = emittedBuildFuncs.Append(f)
 				}
 			}
@@ -490,11 +497,13 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				}
 				match probeCountedOne(&linkSnap, inst.Func) {
 				case option.Some as cr:
-					counted = counted.Append(countedRow{ref: Refusal{..cr.Value, Func: inst.Display}, inBuild: inst.InBuild && !declIsExtern(metas, metaByKey, inst.DeclKey)})
+					if !declIsPrelude(metas, metaByKey, inst.DeclKey) {
+						counted = counted.Append(countedRow{ref: Refusal{..cr.Value, Func: inst.Display}, inBuild: inst.InBuild && !declIsExtern(metas, metaByKey, inst.DeclKey)})
+					}
 				case option.None:
 					countedOK = countedOK.Put(inst.InstKey, true)
 				}
-				if !hasCl || inst.InBuild {
+				if (!hasCl && !declIsPrelude(metas, metaByKey, inst.DeclKey)) || inst.InBuild {
 					emittedBuildFuncs = emittedBuildFuncs.Append(inst.Func)
 				}
 			}
@@ -522,7 +531,10 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 	let mut pkgLow = Map[string, int]{}
 	let mut pkgEm = Map[string, int]{}
 	let mut pkgRf = Map[string, []Refusal]{}
-	for o in outcomes {
+	for oi, o in outcomes {
+		if metas[oi].IsPrelude {
+			continue
+		}
 		if o.IsGeneric {
 			let is = match instByDecl.Get(o.DeclKey) {
 			case option.Some as xs:
@@ -641,7 +653,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 					bodies = bodies.Put(key, f)
 				}
 			}
-			build = Scoreboard{..build, Tier: wholeTier(p, root, externsText, &linkSnap, bodies, build.Refusals.Len(), build.Reach, globalsRefusal(linkSnap), buildCounted, hiddenDecls(metas, outcomes))}
+			build = Scoreboard{..build, Tier: wholeTier(p, root, externsText, &linkSnap, bodies, build.Refusals.Len(), build.Reach, globalsRefusal(linkSnap), buildCounted, scoreHiddenDecls(metas, outcomes))}
 			return (build, Scoreboard{..wide, Tier: wideTier})
 		}
 		build = Scoreboard{..build, Tier: wideTier}
@@ -754,6 +766,9 @@ func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[
 	let mut bUninst = []string{}
 	let mut seenFunc = Map[string, int]{}
 	for o in outcomes {
+		if o.Pkg == "prelude" {
+			continue
+		}
 		if !o.IsFunc {
 			continue
 		}
@@ -1290,6 +1305,30 @@ func builtinBody(builtin bool, r Refusal) Refusal {
 		return r
 	}
 	Refusal{..r, Node: "builtin", Lane: "NB2-BUILTIN-CALLS", Why: "builtin wrapper body lowered: " + r.Why}
+}
+
+func declIsPrelude(metas []declMeta, metaByKey Map[string, int], dKey string) bool {
+	match metaByKey.Get(dKey) {
+	case option.Some as mi:
+		metas[mi.Value].IsPrelude
+	case option.None:
+		false
+	}
+}
+
+func scoreHiddenDecls(metas []declMeta, outcomes []fnOutcome) Map[string, hiddenDecl] {
+	let mut decls = hiddenDecls(metas, outcomes)
+	for m in metas {
+		if m.IsPrelude && (m.IsFunc || m.IsExtern) {
+			let k = m.Pkg + "#\(m.Fi)"
+			match decls.Get(k) {
+			case option.Some as hd:
+				decls = decls.Put(k, hiddenDecl{..hd.Value, generic: true})
+			case option.None:
+			}
+		}
+	}
+	decls
 }
 
 func declIsBuiltin(metas []declMeta, metaByKey Map[string, int], dKey string) bool {
@@ -2078,4 +2117,27 @@ test GenericScoredByInstancesAndUninstantiated {
 	assert wide.InstTotal == 3 && wide.InstLowered == 3 && wide.InstEmitted == 2
 	assert BuildInstancesLine(build) == "self build: needed instances lowered 3 of 3, emitted 2 of 3"
 	assert InstancesLine(wide) == "self: needed instances lowered 3 of 3, emitted 2 of 3"
+}
+
+// ScoreResolvesPreludeAliasCallees proves that non-extern prelude functions
+// are lowered into buildReach and probe-link objects without distorting
+// non-prelude package totals, so a closure call to a prelude function
+// produces 0 "no function of this road lowers prelude#" refusals and links.
+law ScoreResolvesPreludeAliasCallees(seed int) {
+	let c = (seed%97 + 97) % 97
+	let preludeSrc = if c%2 == 0 {
+		"func Helper() int { 7 }\n"
+	} else {
+		"func Helper() int { 7 }\nfunc Alias() int { Helper() }\n"
+	}
+	let callExpr = if c%2 == 0 { "Helper()" } else { "Alias()" }
+	let appSrc = "func Main(argc int) int { \(callExpr) + argc + \(c) }\n"
+	let uPrelude = load.UnitOf(load.TablesOf("", "@pkg prelude prelude 1\n"), []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preludeSrc)}}, []string{"std/prelude/prelude.ergo"})
+	let uApp = load.UnitOf(load.TablesOf("", "@pkg app app 1\n"), []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}}, []string{"app/app.ergo"})
+	let prog = load.LoadAll([]load.Unit{uPrelude, uApp}, []types.Iface{}, 1)
+	let cl = BuildClosureOf(prog, "app")
+	let (build, wide) = SelfScorePair(prog, "", cl)
+	let md = FormatByCausePair(build, wide)
+	let single = FormatByCause(build)
+	build.Total == 1 && build.Lowered == 1 && build.Emitted == 1 && wide.Total == 1 && wide.Lowered == 1 && wide.Emitted == 1 && wide.ByPkg.Len() == 1 && wide.ByPkg[0].Path == "app" && build.Reach.Checked && build.Reach.Refused.Len() == 0 && build.Link.Checked && build.Link.Links && build.Link.Missing.Len() == 0 && build.Link.Undefined.Len() == 0 && build.Tier.Real && build.Tier.Links && !Unsound(build) && !strings.Contains(md, "no function of this road lowers prelude#") && !strings.Contains(md, "ergo_missing.prelude#") && !strings.Contains(single, "no function of this road lowers prelude#")
 }

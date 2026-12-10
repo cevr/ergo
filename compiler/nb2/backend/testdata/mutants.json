@@ -490,6 +490,26 @@
       "to": "\t\t\tif false && !scoreHasSelfParam(d.S, f.Sig) && !scoreHasBareOpCall(p, f, role) {\n\t\t\t\treturn (-1, \"\", false)\n\t\t\t}\n",
       "rule": "Member laws that use needs-Row capabilities rather than Self or bare operation calls are not multiplied across providers.",
       "killers": ["compiler/nb2/backend:law:MemberLawScoreLowersAtLoadedProvider"]
+    },
+    {
+      "name": "nb2-backend-prelude-callee-skips-prelude-metas",
+      "origin": "wf10 NB2-SELF-SCORE-INCLUDES-PRELUDE-BODY-CALLEES r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\t\tlet isPrelude = dep.Path == \"prelude\"\n\t\tif !isPrelude {\n\t\t\tpkgOrder = pkgOrder.Append(dep.Path)\n\t\t}\n",
+      "to": "\t\tlet isPrelude = dep.Path == \"prelude\"\n\t\tif isPrelude {\n\t\t\tcontinue\n\t\t}\n\t\tpkgOrder = pkgOrder.Append(dep.Path)\n",
+      "rule": "Score lowers prelude functions alongside non-prelude declarations so buildReach and probe links resolve prelude body callees instead of reporting missing prelude#N.",
+      "killers": ["compiler/nb2/backend:law:ScoreResolvesPreludeAliasCallees"]
+    },
+    {
+      "name": "nb2-backend-prelude-callee-counts-prelude-totals",
+      "origin": "wf10 NB2-SELF-SCORE-INCLUDES-PRELUDE-BODY-CALLEES r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\tfor oi, o in outcomes {\n\t\tif metas[oi].IsPrelude {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\tfor oi, o in outcomes {\n\t\tif false && metas[oi].IsPrelude {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "Wide scoreboard totals skip prelude outcomes so lowering prelude bodies into reachNode never distorts non-prelude function counts.",
+      "killers": ["compiler/nb2/backend:law:ScoreResolvesPreludeAliasCallees"]
     }
   ]
 }
