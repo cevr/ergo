@@ -765,6 +765,16 @@
       "to": "\tif false && f.Rule == \"with-at-entry\" {\n",
       "rule": "with-at-entry sites carry canonical <file>:<DeclName> keys without line numbers.",
       "killers": ["compiler/cmd/ergo:NamedSiteRatchetReportsAddedSiteAndAllowsShrink"]
+    },
+    {
+      "name": "cmd-ergo-orphan-site-key-uses-file",
+      "origin": "wf10 DAILY-RIFF 2026-12-10 ORPHAN-PACKAGE-SITE-KEY-IS-THE-PACKAGE",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "canonicalSiteKey",
+      "from": "\tif f.Rule == \"orphan-package\" && strings.HasSuffix(relFile, \".ergo\") {\n",
+      "to": "\tif false && f.Rule == \"orphan-package\" && strings.HasSuffix(relFile, \".ergo\") {\n",
+      "rule": "An orphan-package site is the package's directory: the rule anchors the finding at the package's first file, so a file key renames the site whenever an added file sorts before that anchor.",
+      "killers": ["compiler/cmd/ergo:law:OrphanPackageRatchetKeyIsThePackage"]
     }
   ]
 }
