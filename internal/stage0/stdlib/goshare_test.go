@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -24,30 +25,60 @@ import (
 //     before it lands, and a class may not grow (below);
 //   - a row with no extern is stale: the body moved, so the row goes;
 //   - a library, computation or language row names the unit that moves it;
-//   - each class holds at most its ceiling (stdGoShareCeiling), and a
-//     class below its ceiling fails until the ceiling is lowered to it:
+//   - each class holds at most its ceiling (testdata/goshare.ratchet), and
+//     a class below its ceiling fails until the ceiling is lowered to it:
 //     the counts only fall.
 //
 // It is a one-way ledger, not a pinned count of a
 // generated corpus: each row is a declaration a person reads.
 func TestStdGoShareOnlyFalls(t *testing.T) {
 	rows := readStdGoShare(t, "testdata/std-go-share.txt")
-	for _, p := range stdGoShareProblems(stdRuntimeExterns(t), rows, stdGoShareCeiling) {
+	ceiling := readStdGoShareCeiling(t, "testdata/goshare.ratchet")
+	for _, p := range stdGoShareProblems(stdRuntimeExterns(t), rows, ceiling) {
 		t.Error(p)
 	}
 }
 
-// stdGoShareCeiling is the most rows each class of testdata/std-go-share.txt
-// may hold. It only falls: a move lowers its class's ceiling to the count
-// it leaves.
-var stdGoShareCeiling = map[string]int{
-	"provider":    108, // ACTOR-OUTBOX-GATE: +3 actor.gated, pin, holdDepth (runtime/v1 ActorHeld, ActorHoldPin, ActorHoldDepth: a durable step's reply hold bound to its rt.Task, ended on every path; they move to Ergo source over the task context store when the native route has one (follow-up ACTOR-HOLD-OVER-TASK-STORE)); NB2-FRONT-POLY r4: +1 io.hostLinesFailed (runtime/v1 IOLinesFailed: Lines' read failure as a defect, which a Seq's body cannot raise); NB2-FRONT-CORE FSMapBounded: +2 (fs.rawMappedOf, rawMappedID: the runtime's Mapped made from and read as primitives, so fs's Ergo mapBoundedHost and sameAsHost serve the native route; fs.Mapped is a host-owned value whose Close unmaps, and an Ergo record would be a different type from the Go route's); HOST-EXTERNS-NATIVE: -2 (fs.confine, confineLast: Ergo bodies over fs.rawConfine*); NB-5A r6: +1 actor.halt (runtime/v1 ActorHalt: a supervisor stops a child without raising its reported defect); NOU-PROVIDER-ROWS: +1 queue.NewOpen; PROC-RUN-FLOOR: +1 task.StopAfter; PROCESS-RUN: +3; CAP stack (917): +2; I-FLIP: +1/-1; I22: +25; NET1: +1; PTY-REATTACH: +4; baseline sync (actor 3, log 1, prelude 1, task 4, tasks +2, testing 1, trace 2): 89 + 14 = 103
-	"host":        113, // STD-FS-CLONEFILE: +1 (fs.rawCloneFile, the Go route twin of ergo_fs_clone, which fs's Ergo body of CloneFile reads on both routes; deleted with the Go route (NB-7b)); X-EXT-HOST-EXEC-TERM: +9 the Go route twins of the native host primitives (exec.raw{RunIn,Spawn,Poll,Wait,Replace,Confine}, term.raw{Enter,Size,Peek}), each with a C body in compiler/nativert (ergo_exec.c, ergo_os.c), which std exec's and term's Ergo bodies read on both routes (decision q1, 2026-12-07), deleted with the Go route (NB-7b); NB2-FRONT-POLY r4: +3 the Go route twins of the native host primitives (io.rawRead, rawLine, os.hostRawExecutable), each with a C body in compiler/nativert (ergo_io_read_chunk, ergo_io_line, ergo_os_executable); NB2-FRONT-CORE fs roots: +5 (fs.raw{OpenRoot,RootOpenRoot,RootReadFile,RootReadDir,RootStat}, the Go route twins of ergo_root_open, ergo_root_open_root, ergo_root_read_file, ergo_root_read_dir and ergo_root_stat, which fs's Ergo bodies of OpenRoot and of HostRoot's ReadFile, ReadDir and Stat, and RootAgreesWithGo's sub-roots, read on both routes: the Go route's oracle side of RootAgreesWithGo, deleted with the Go route (NB-7b)); NB2-FRONT-CORE fs locks: +1 (fs.rawLockFile, the Go route twin of ergo_fs_lock, which fs's Ergo body of LockFile reads on both routes: the Go route's oracle side of LocksAgreeWithGo, deleted with the Go route (NB-7b)); NB2-FRONT-CORE fs entries: +5 (fs.raw{LstatEntry,PageOf,Readlink,Resolve,Symlink}, the Go route twins of ergo_fs_lstat_entry, ergo_fs_dir_page, ergo_fs_readlink, ergo_fs_resolve and ergo_fs_symlink, which fs's Ergo bodies of ReadEntry, ReadDirEntries, ReadDirPage, IsLink, Readlink, Symlink and Resolve read on both routes: the Go route's oracle side of EntriesAgreeWithGo, deleted with the Go route (NB-7b), so this rise is not permanent); NB2-FRONT-CORE FSMapBounded: +1 (fs.rawOpenBounded, the Go route twin of ergo_fs_open_bounded); NB2-EMIT-CALL host rows: -1 exec.hostRun, +6 the Go route twins of the native host primitives (fs.raw{WriteFile,Mkdir,Chmod,Rename,Remove}, exec.rawRun), each with a C body in compiler/nativert (ergo_fs.c, ergo_exec.c), which replace 9 library rows and that host row; HOST-EXTERNS-NATIVE: -1 io.hostReadAll, +10 the Go route twins of the native host primitives (fs.raw{ReadFile,ReadDir,Stat,Lstat,Confine,ConfineLast}, io.rawReadAll, os.hostEnvEntries, rawGetwd, rawStat), each with a C body in compiler/nativert, which replace 6 library and 2 provider rows; NB-PROFILER: +4 (profile.hostRead, hostRegionsPath, hostSample, hostWriteRegions: perf_event_open leaves); CAP stack (917): +5; I22: +14; NET1: +2; UC1: +1; Unix sockets: +4; PTY-REATTACH: +10; FS-ENTRY: +1; PROCESS-CHILD: +1; FS-SCAN: +1; FS-TEST-ROOT: +1 (fs.OpenTestRoot); SQL: +8 (sql.host*); FS-OWN: +1 (fs.hostOwnership); FS-PAGE: +1 (fs.hostReadDirPage); ATLAS-SERVE-CORE: +1 (net.hostOpenFileFD, a state image sent beside the cutover's sockets)
-	"library":     76,  // STD-BASE64-ERGO: -2 (base64.decodeStd, decodeURL: Ergo bodies now); NB2-EMIT-CALL host rows: -9 (fs.host{WriteFile,WriteFileMode,AppendFile,Mkdir,MkdirAll,MkdirAllMode,Chmod,Rename,Remove}: Ergo bodies over the raw twins now); HOST-EXTERNS-NATIVE: -6 (fs.hostLstat, hostReadDir, hostReadFile, hostStat; os.hostEnviron, hostGetwd: Ergo bodies now); CAP stack (917): +12; I22: +14; hmac/totp digest keyState/number: +4
-	"language":    12,  // I22: +2; NO-PRELUDE core map/slice ops: +9
-	"computation": 46,  // I22: +5; NP4f: -11; HTTP-RAWPATH: +1; json check helpers +3; net.loopbackAddress +1; STD-FLOAT-TEXT json.appendFloat -1
-	"oracle":      23,  // STD-BASE64-ERGO: +4 (base64.go{EncodeStd,EncodeURL,DecodeStd,DecodeURL} for EncodeAgreesWithGo and DecodeAgreesWithGo; the oracle twins go when the Go route goes (NB-7b)); NB2-EMIT-CALL host rows: +10 (fs.go{WriteFile,WriteFileMode,AppendFile,Mkdir,MkdirAll,MkdirAllMode,Chmod,Rename,Remove} for WriteBodiesAgreeWithGo, exec.goRun for RunBodyAgreesWithGo); HOST-EXTERNS-NATIVE: Go bindings only a law calls, the reference an Ergo body is held to (fs.go{ReadFile,ReadDir,Stat,Lstat,Confine,ConfineLast}, os.goEnviron, goGetwd, goErrnoText); no program reaches them, so they are not std binding Go
-	"type":        128, // NO-UNREACHABLE: +1 (http.Started: the second answer's typed failure, from runtime/v1/http HTTPStarted); NB-PROFILER: +6 (profile.Failed, NoCounter, NotOnThisOs, Off, Reading, Run: the values those leaves return); NOU/PROC-RUN/CAP/I22/NET1/STD-COPY/UC1/Unix/PTY/FS-ENTRY: 107; PROCESS-CHILD: +4; FS-SCAN: +1 (fs.rawDirEntry); http.Denied/prelude.TestDirectory/task.Defect/sql.*: +7; FS-OWN: +1 (fs.rawOwnership); FS-PAGE: +1 (fs.rawDirPage)
+// readStdGoShareCeiling reads sorted `class<TAB>count` lines from file.
+func readStdGoShareCeiling(t *testing.T, file string) map[string]int {
+	t.Helper()
+	f, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	out := map[string]int{}
+	prev := ""
+	sc := bufio.NewScanner(f)
+	for n := 1; sc.Scan(); n++ {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		p := strings.Fields(line)
+		if len(p) != 2 {
+			t.Errorf("%s:%d: want `class<TAB>count`, got %q", file, n, line)
+			continue
+		}
+		class := p[0]
+		if _, dup := out[class]; dup {
+			t.Errorf("%s:%d: duplicate class %q", file, n, class)
+		}
+		if prev != "" && class < prev {
+			t.Errorf("%s:%d: class %q is out of order after %q", file, n, class, prev)
+		}
+		prev = class
+		v, err := strconv.Atoi(p[1])
+		if err != nil || v < 0 {
+			t.Errorf("%s:%d: invalid ceiling %q", file, n, p[1])
+			continue
+		}
+		out[class] = v
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // stdGoShareClasses are the classes a row may name; the true ones need a
@@ -198,12 +229,12 @@ func stdGoShareProblems(externs []string, rows map[string]stdGoShareRow, ceiling
 		case n > most:
 			out = append(out, fmt.Sprintf("std binds %d %s externs in the Ergo runtime, over the ceiling %d: the Go share of std only falls", n, class, most))
 		case n < most:
-			out = append(out, fmt.Sprintf("std binds %d %s externs in the Ergo runtime now; lower stdGoShareCeiling[%q] from %d to %d", n, class, class, most, n))
+			out = append(out, fmt.Sprintf("std binds %d %s externs in the Ergo runtime now; lower %s in testdata/goshare.ratchet from %d to %d", n, class, class, most, n))
 		}
 	}
 	for class := range count {
 		if _, ok := ceiling[class]; !ok {
-			out = append(out, fmt.Sprintf("the class %s has no ceiling in stdGoShareCeiling", class))
+			out = append(out, fmt.Sprintf("the class %s has no ceiling in testdata/goshare.ratchet", class))
 		}
 	}
 	return out
@@ -242,7 +273,7 @@ func TestStdGoShareRule(t *testing.T) {
 		{"rises", append(slices.Clone(agree), "bits.Len64"), withRow("bits.Len64", stdGoShareRow{class: "library", unit: "NP4f-1", line: 3}), ceiling, "over the ceiling"},
 		{"stale", []string{"actor.Self"}, rows, map[string]int{"library": 0, "provider": 1}, "delete its row"},
 		{"no unit", append(slices.Clone(agree), "cmp.Less"), withRow("cmp.Less", stdGoShareRow{class: "computation", line: 3}), map[string]int{"library": 1, "provider": 1, "computation": 1}, "names no unit"},
-		{"falls", []string{"actor.Self"}, map[string]stdGoShareRow{"actor.Self": rows["actor.Self"]}, ceiling, "lower stdGoShareCeiling"},
+		{"falls", []string{"actor.Self"}, map[string]stdGoShareRow{"actor.Self": rows["actor.Self"]}, ceiling, "in testdata/goshare.ratchet"},
 		{"unknown class", agree, withRow("x.Y", stdGoShareRow{class: "misc", line: 3}), ceiling, "has the class"},
 	} {
 		p := stdGoShareProblems(c.externs, c.rows, c.ceiling)

@@ -12,7 +12,7 @@
 # computation or language row names the unit that moves it. The test reads
 # the checked std packages: every such extern has a row and every row an
 # extern, and no class may hold more rows than its ceiling in
-# stdGoShareCeiling, which only falls.
+# testdata/goshare.ratchet, which only falls.
 
 actor	Actor	type
 actor	Ended	provider

@@ -448,7 +448,7 @@ func CheckDomainImportsImplementation(inp Input, g ProgramGraph, sev uint8, out 
 			continue
 		}
 		let msg = "domain package \(fromPath) imports implementation \(toPath)"
-		*out = (*out).Append(graphFinding("domain-imports-implementation", sev, span, msg, []Related{}))
+		*out = (*out).Append(Finding{..graphFinding("domain-imports-implementation", sev, span, msg, []Related{}), Module: inp.Units[uIdx].Module})
 	}
 }
 
