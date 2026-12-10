@@ -695,6 +695,9 @@ func emission(a Analysis, req BuildRequest) (lower.Unit, func(lower.Unit) ([]low
 	unit.NoViews = req.NoViews
 	unit.NoFallback = req.NoFallback
 	unit.Rewrites = req.Rewrites
+	// The build's Go release, which the fold passes decide by, is the
+	// toolchain's own (no go command asked to learn it; ir_constfold.go).
+	unit.BuildGo = req.Toolchain.Release
 	how := buildLowering(req, func() string {
 		in, err := unitInput(unit, analysisDependencies(a), req)
 		if err != nil {
