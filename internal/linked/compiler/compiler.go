@@ -1178,7 +1178,7 @@ func ergo__compiler_ssyntax__tabopLenFill(i int, a0 uint8) int {
 }
 
 func strconv__Quote(s string) string {
-	/*line std/strconv/strconv.ergo:110:30*/ return strconv.Quote(s)
+	/*line std/strconv/strconv.ergo:114:30*/ return strconv.Quote(s)
 }
 
 //line compiler.go:1065
@@ -9123,13 +9123,13 @@ func slices__WithCapacityMono_i1194556821(n int) []compiler_slint__caughtType {
 //line compiler.go:3799
 
 func strconv__AppendUint(out []uint8, n uint64, base strconv__Base) []uint8 {
-	/*line std/strconv/strconv.ergo:104:58*/ return ergo.StrconvAppendUint(slices.Clip[[]uint8, uint8](out), n, int(base))
+	/*line std/strconv/strconv.ergo:108:58*/ return ergo.StrconvAppendUint(slices.Clip[[]uint8, uint8](out), n, int(base))
 }
 
 //line compiler.go:3801
 
 func strconv__AppendInt(out []uint8, n int64, base strconv__Base) []uint8 {
-	/*line std/strconv/strconv.ergo:98:56*/ return ergo.StrconvAppendInt(slices.Clip[[]uint8, uint8](out), n, int(base))
+	/*line std/strconv/strconv.ergo:102:56*/ return ergo.StrconvAppendInt(slices.Clip[[]uint8, uint8](out), n, int(base))
 }
 
 //line compiler.go:3803
