@@ -407,6 +407,9 @@ int64_t ergo_queue_len(void *h);
 void ergo_queue_drain(ErgoSlice *out, void *h);
 void ergo_queue_drop_payload(void *h);
 
+/* The native test runner's TestDirectory of a case's folder (ergo_tokens.c). */
+void *ergo_testdir_open(ErgoStr path);
+
 /* std/config's Redacted[T]: a sync.Ref cell nothing writes after new. */
 void *ergo_redacted_new(const ErgoTypeDesc *desc, const void *v);
 void ergo_redacted_reveal(void *out, void *h);
