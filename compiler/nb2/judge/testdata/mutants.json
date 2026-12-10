@@ -1,0 +1,35 @@
+{
+  "about": "compiler/nb2/judge: pure-Ergo parse of the nb2 oracle excuse-row lists and the interpreter-bound list, as scripts/agreejudge parses them.",
+  "mutants": [
+    {
+      "name": "judge-rows-text-ends-at-last-separator",
+      "origin": "judge",
+      "file": "compiler/nb2/judge/rows.ergo",
+      "decl": "ParseRows",
+      "from": "\t\tlet cut = strings.Index(line, \" -- \")\n",
+      "to": "\t\tlet cut = strings.LastIndex(line, \" -- \")\n",
+      "rule": "TEXT ends at the first \" -- \"; a REASON holding \" -- \" is kept whole.",
+      "killers": ["compiler/nb2/judge:law:RowsParseAsTheGoJudge"]
+    },
+    {
+      "name": "judge-rows-seen-not-carried",
+      "origin": "judge",
+      "file": "compiler/nb2/judge/rows.ergo",
+      "decl": "ParseRows",
+      "from": "\tlet mut grown = seen\n",
+      "to": "\tlet mut grown = Map[string, bool]{}\n",
+      "rule": "A (NAME, tier) pair named by an earlier list is refused a second row in a later list parsed through the grown seen.",
+      "killers": ["compiler/nb2/judge:law:RowsParseAsTheGoJudge"]
+    },
+    {
+      "name": "judge-rows-leak-on-any-tier",
+      "origin": "judge",
+      "file": "compiler/nb2/judge/rows.ergo",
+      "decl": "tierHasKind",
+      "from": "\tif tier == \"interp\" || tier == \"native\" {\n\t\treturn kind == \"disagree\"\n\t}\n",
+      "to": "\tif tier == \"interp\" || tier == \"native\" {\n\t\treturn kind == \"disagree\" || kind == \"leak\" || kind == \"crash\"\n\t}\n",
+      "rule": "leak and crash are failures of rcnative only; interp and native carry disagree alone.",
+      "killers": ["compiler/nb2/judge:law:RowsParseAsTheGoJudge"]
+    }
+  ]
+}
