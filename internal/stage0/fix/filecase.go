@@ -462,7 +462,7 @@ func inspectPackages(
 	}
 	// Check deeper/consumer packages first or use DiscoverPackages order reversed.
 	if sc.hasMod {
-		targets, err := stage0front.DiscoverPackages(sc.root)
+		targets, err := discoverPackages(s, sc.root)
 		if err == nil && len(targets) > 0 {
 			checked := map[string]bool{}
 			for i := len(targets) - 1; i >= 0; i-- {

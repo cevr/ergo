@@ -228,7 +228,7 @@ func RunLen(opts Options) (LenReport, error) {
 		if err != nil {
 			return rep, err
 		}
-		if err := walkLen(abs, oneFile, func(mod string) error {
+		if err := walkLen(opts.Session, abs, oneFile, func(mod string) error {
 			if stdRoot != "" && mod == stdRoot {
 				return nil
 			}
@@ -241,7 +241,7 @@ func RunLen(opts Options) (LenReport, error) {
 				}
 				return runLenStd(&rep, stdRoot, opts.Session)
 			}
-			targets, err := stage0front.DiscoverPackages(mod)
+			targets, err := discoverPackages(opts.Session, mod)
 			if err != nil {
 				return err
 			}
@@ -409,7 +409,7 @@ func diagKeys(ds []check.Diagnostic) []string {
 
 // walkLen walks root like walk in fix.go, additionally skipping unadmitted
 // folders (e.g. testdata) and generated folders when descending from a parent.
-func walkLen(root string, file func(string) error, module func(string) error) error {
+func walkLen(s *stage0front.CheckSession, root string, file func(string) error, module func(string) error) error {
 	info, err := os.Stat(root)
 	if err != nil {
 		return err
@@ -437,7 +437,7 @@ func walkLen(root string, file func(string) error, module func(string) error) er
 				if err := module(path); err != nil {
 					return err
 				}
-				if targets, err := stage0front.DiscoverPackages(path); err == nil {
+				if targets, err := discoverPackages(s, path); err == nil {
 					for _, t := range targets {
 						packaged[t.Dir] = true
 					}

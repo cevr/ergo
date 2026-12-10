@@ -256,7 +256,7 @@ func Run(opts Options) (Report, error) {
 				return rep, err
 			}
 		}
-		if err := walk(root, func(file string) {
+		if err := walk(opts.Session, root, func(file string) {
 			if stdRoot != "" && stdFile(stdRoot, file) {
 				// A std package's file is checked with its package
 				// (check.Std above), never as a program of its own.
@@ -270,7 +270,7 @@ func Run(opts Options) (Report, error) {
 			stage0front.Check(string(src))
 			where, alone = "", false
 		}, func(module string) {
-			targets, err := stage0front.DiscoverPackages(module)
+			targets, err := discoverPackages(opts.Session, module)
 			if err != nil {
 				return
 			}
@@ -476,7 +476,7 @@ func skipDir(root, path, name string) bool {
 // walk calls file for each .ergo file under root that no module holds, and
 // module for each module folder. A folder named testdata or gostd, or
 // starting with a dot, is skipped (skipDir).
-func walk(root string, file func(string), module func(string)) error {
+func walk(s *stage0front.CheckSession, root string, file func(string), module func(string)) error {
 	info, err := os.Stat(root)
 	if err != nil {
 		return err
@@ -498,7 +498,7 @@ func walk(root string, file func(string), module func(string)) error {
 			}
 			if _, err := os.Stat(filepath.Join(path, stage0front.ModFile)); err == nil {
 				module(path)
-				if targets, err := stage0front.DiscoverPackages(path); err == nil {
+				if targets, err := discoverPackages(s, path); err == nil {
 					for _, t := range targets {
 						packaged[t.Dir] = true
 					}

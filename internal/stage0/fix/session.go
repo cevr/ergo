@@ -23,3 +23,13 @@ func checkDirOptions(s *stage0front.CheckSession, dir string, texts map[string]s
 	}
 	return stage0front.CheckDirOptions(dir, texts, opts)
 }
+
+// discoverPackages is stage0front.DiscoverPackages through the run's
+// shared session when there is one: the discovery reads the trees the
+// session parsed (ergo fix parses each file once).
+func discoverPackages(s *stage0front.CheckSession, dir string) ([]stage0front.PackageTarget, error) {
+	if s != nil {
+		return s.DiscoverPackages(dir)
+	}
+	return stage0front.DiscoverPackages(dir)
+}

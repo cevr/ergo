@@ -279,7 +279,7 @@ func runStdTypesWith(opts Options, lookup func(string) (stdTypeSpec, bool)) (Std
 		if err != nil {
 			return rep, err
 		}
-		if err := walkGlobalFuncs(abs, oneFile, func(mod string) error {
+		if err := walkGlobalFuncs(opts.Session, abs, oneFile, func(mod string) error {
 			if stdRoot != "" && mod == stdRoot {
 				return nil
 			}
@@ -291,7 +291,7 @@ func runStdTypesWith(opts Options, lookup func(string) (stdTypeSpec, bool)) (Std
 				}
 				return runStdTypesStd(&rep, stdRoot, lookup, opts.Session)
 			}
-			targets, err := stage0front.DiscoverPackages(mod)
+			targets, err := discoverPackages(opts.Session, mod)
 			if err != nil {
 				return err
 			}

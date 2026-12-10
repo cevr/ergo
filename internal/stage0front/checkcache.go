@@ -51,6 +51,15 @@ type CheckCache struct {
 	// set made, and the loader checking the next folder must see the same
 	// identities, or the checker refuses one type as another.
 	gobind map[string]*goBindingSet
+	// parsed keeps each source file's decoded syntax a session's loaders
+	// read, by absolute path and text, for the session's life (one run of
+	// ergo fix): a later folder's check that reaches a file reads the tree
+	// the first parse left instead of parsing it again, as the loaders get
+	// the session's Go packages (goBindings). A rewritten text is another
+	// text, so a check of an edited file parses it. A check outside a
+	// session parses its files.
+	parsedMu sync.Mutex
+	parsed   map[string]parsedFile
 	// generation names the std the entries were checked against: an
 	// entry made before std was checked again (a --std respell) is not
 	// taken after (Reset).
@@ -65,39 +74,12 @@ type parsedFile struct {
 	err  error
 }
 
-// parsedFiles keeps each source file's decoded syntax, by absolute path
-// and text, for the life of the process: every loader reads it, whether it
-// is a check through a session's cache or a package discovery with no
-// cache, so a file is parsed once while its text is unchanged (ergo fix:
-// a folder's check, and each discovery the run makes, reads the trees the
-// first parse left instead of parsing the same files again). A rewritten
-// text is another text, so a check of an edited file parses it; an entry
-// per path, so a long-lived process holds the tree of the text it last
-// parsed, not one per version.
-//
-// The cache holds at most parsedSourceLimit bytes of source text and drops
-// the trees kept earliest when a new text would exceed it: a process that
-// reads many folders (a test suite, a server over time) does not keep every
-// tree it ever parsed. A dropped file is parsed again, which is only work;
-// the limit is above the whole repository's source (41 MB at this change),
-// so a command there parses each file once.
-var parsedFiles = struct {
-	mu    sync.Mutex
-	m     map[string]parsedFile
-	order []string // the paths in the order kept; a re-inserted path repeats
-	bytes int64    // the text bytes the entries hold
-}{}
-
-// parsedSourceLimit is the source text the parsed-file cache holds, in
-// bytes.
-const parsedSourceLimit = 64 << 20
-
-// parsedSource returns the tree or parse error this process read for the
+// parsedSource returns the tree or parse error this session read for the
 // file at abs when its text was what it is now.
-func parsedSource(abs, text string) (parsedFile, bool) {
-	parsedFiles.mu.Lock()
-	defer parsedFiles.mu.Unlock()
-	e, ok := parsedFiles.m[abs]
+func (c *CheckCache) parsedSource(abs, text string) (parsedFile, bool) {
+	c.parsedMu.Lock()
+	defer c.parsedMu.Unlock()
+	e, ok := c.parsed[abs]
 	if !ok || e.text != text {
 		return parsedFile{}, false
 	}
@@ -109,47 +91,16 @@ func parsedSource(abs, text string) (parsedFile, bool) {
 // harness and provider-Map rewrites of internal/stage0/check), and a later
 // check meets the rewritten program as the checker would have made it:
 // those rewrites are the checker's own second check, and it meets a tree
-// they made again as it meets a cached tree (harness.go, mapprovider.go).
-func keepParsedSource(abs, text string, file *syntax.File, err error) {
-	parsedFiles.mu.Lock()
-	defer parsedFiles.mu.Unlock()
-	if parsedFiles.m == nil {
-		parsedFiles.m = map[string]parsedFile{}
+// they made again as it meets a cached tree (harness.go, mapprovider.go;
+// TestCheckOfACachedTreeEqualsAFreshCheck). An entry per path: an edited
+// file's new text replaces the tree of its old one.
+func (c *CheckCache) keepParsedSource(abs, text string, file *syntax.File, err error) {
+	c.parsedMu.Lock()
+	defer c.parsedMu.Unlock()
+	if c.parsed == nil {
+		c.parsed = map[string]parsedFile{}
 	}
-	if old, ok := parsedFiles.m[abs]; ok {
-		parsedFiles.bytes -= int64(len(old.text))
-	}
-	parsedFiles.m[abs] = parsedFile{text: text, file: file, err: err}
-	parsedFiles.bytes += int64(len(text))
-	parsedFiles.order = append(parsedFiles.order, abs)
-	for parsedFiles.bytes > parsedSourceLimit && len(parsedFiles.order) > 0 {
-		key := parsedFiles.order[0]
-		parsedFiles.order = parsedFiles.order[1:]
-		if e, ok := parsedFiles.m[key]; ok {
-			parsedFiles.bytes -= int64(len(e.text))
-			delete(parsedFiles.m, key)
-		}
-	}
-	// A path re-inserted many times (an edited file checked again) leaves
-	// stale entries in order: drop them when they outnumber the trees.
-	if len(parsedFiles.order) > 4*len(parsedFiles.m)+1024 {
-		parsedFiles.order = parsedFiles.order[:0]
-		for path := range parsedFiles.m {
-			parsedFiles.order = append(parsedFiles.order, path)
-		}
-	}
-}
-
-// resetParsedSourceForTest drops every parsed file, so the next check
-// parses its sources: a test that compares a check of a cached tree with a
-// check of a fresh parse (cachedtree_test.go) starts the second from no tree
-// at all.
-func resetParsedSourceForTest() {
-	parsedFiles.mu.Lock()
-	parsedFiles.m = nil
-	parsedFiles.order = nil
-	parsedFiles.bytes = 0
-	parsedFiles.mu.Unlock()
+	c.parsed[abs] = parsedFile{text: text, file: file, err: err}
 }
 
 // Reset drops every entry: the caller checked std again from other
@@ -491,6 +442,14 @@ func (s *CheckSession) Reset() {
 	s.mu.Lock()
 	s.dirs = map[string]sessionResult{}
 	s.mu.Unlock()
+}
+
+// DiscoverPackages is DiscoverPackages in the session: the discovery
+// reads each file's tree from the session's parsed files and keeps the
+// ones it parses, so a run that discovers a module's packages and checks
+// them parses each file once.
+func (s *CheckSession) DiscoverPackages(dir string) ([]PackageTarget, error) {
+	return discoverPackages(nil, dir, s.c)
 }
 
 // CheckDir checks the package in the folder dir, and the local packages

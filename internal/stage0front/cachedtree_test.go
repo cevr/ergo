@@ -18,12 +18,16 @@ import (
 // The checker writes into a package's syntax in two rewrites that it then
 // checks again: the provider-Map forms (mapprovider.go: len(m), a for over
 // the Map, a store, == and !=, a literal) and a test body the harness
-// rewrites (harness.go). parsedFiles keeps the decoded tree by path and
-// text, so a later check of the same text reads the rewritten tree, not a
-// fresh parse. The law runs, for each fixture, every sequence of two and of
-// three checks in the modes the tools check a folder with, and requires the
-// last check's result to equal the same mode run alone on an emptied cache:
-// the same diagnostics (text and position) and the same lowered Go.
+// rewrites (harness.go). A session keeps the decoded tree by path and text
+// (CheckCache.parsed), so a later check of the same text in that session
+// reads the rewritten tree, not a fresh parse. The law runs, for each
+// fixture, every sequence of two and of three checks in the modes the tools
+// check a folder with, all in one session, and requires the last check's
+// result to equal the same mode run alone in a new session: the same
+// diagnostics (text and position) and the same lowered Go. The modes with
+// no session (check, test) parse their files; a sequence that ends in a
+// session mode after another session mode reads the trees the earlier one
+// left.
 //
 // The fixtures assert their own premise: each one's first check really
 // leaves the rewritten form at its site, so the law cannot pass on a
@@ -41,7 +45,6 @@ func TestCheckOfACachedTreeEqualsAFreshCheck(t *testing.T) {
 
 			// The premise: a check of a fresh parse rewrites the tree at
 			// the fixture's site.
-			resetParsedSourceForTest()
 			a, err := CheckDir(dir)
 			if err != nil {
 				t.Fatalf("the premise: %v", err)
@@ -51,11 +54,10 @@ func TestCheckOfACachedTreeEqualsAFreshCheck(t *testing.T) {
 			}
 			fx.rewritten(t, a)
 
-			// The reference: each mode alone on an emptied parse cache.
+			// The reference: each mode alone in a new session.
 			ref := make([]string, len(modes))
 			for i, m := range modes {
-				resetParsedSourceForTest()
-				a, err := m.check(dir)
+				a, err := m.check(NewCheckSession(), dir)
 				if err != nil {
 					t.Fatalf("%s alone: %v", m.name, err)
 				}
@@ -68,8 +70,9 @@ func TestCheckOfACachedTreeEqualsAFreshCheck(t *testing.T) {
 			for n := 2; n <= 3; n++ {
 				for _, seq := range cachedTreeSequences(len(modes), n) {
 					var last Analysis
+					s := NewCheckSession()
 					for _, i := range seq {
-						a, err := modes[i].check(dir)
+						a, err := modes[i].check(s, dir)
 						if err != nil {
 							t.Fatalf("sequence %s: %s: %v", cachedTreeSeqNames(modes, seq), modes[i].name, err)
 						}
@@ -77,19 +80,81 @@ func TestCheckOfACachedTreeEqualsAFreshCheck(t *testing.T) {
 					}
 					lastMode := seq[len(seq)-1]
 					if got := cachedTreeResult(last); got != ref[lastMode] {
-						t.Fatalf("fixture %s, modes %s: the cached tree gives what a fresh parse does not:\n-- read\n%s\n-- %s alone on a fresh parse\n%s",
+						t.Fatalf("fixture %s, modes %s in one session: the cached tree gives what a fresh parse does not:\n-- read\n%s\n-- %s alone in a new session\n%s",
 							fx.name, cachedTreeSeqNames(modes, seq), got, modes[lastMode].name, ref[lastMode])
 					}
 				}
 			}
 		})
 	}
+	t.Run("write-between", cachedTreeWriteSequence)
 }
 
-// cachedTreeMode is one way the tools check a folder in process.
+// cachedTreeWriteSequence is the law's write sequence: a fix
+// pass writes files between a discovery and the next check, so the
+// session answers a parsed file by its text, never by its path alone. In
+// one session: discover the module's packages and check the folder; write
+// a file of it; discover and check again. Both must equal a fresh
+// DiscoverPackages and a check in a new session of the written files: a
+// discovery loader and a check loader share the trees, and the written
+// file is parsed again.
+func cachedTreeWriteSequence(t *testing.T) {
+	fx := cachedTreeFixtures[0]
+	root := t.TempDir()
+	fx.write(t, root)
+	dir := filepath.Join(root, filepath.FromSlash(fx.dir))
+	s := NewCheckSession()
+	if _, err := s.DiscoverPackages(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CheckDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	// The write: a function that uses an import of its own, so the
+	// discovery reads one more package and the check lowers one more
+	// function.
+	if err := os.MkdirAll(filepath.Join(root, "q"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "q", "q.ergo"), []byte("func Two() int { 2 }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	written := "import example/maps/q\n" + providerMapSource + "\nfunc Twice() int { q.Two() + q.Two() }\n"
+	if err := os.WriteFile(filepath.Join(dir, "p.ergo"), []byte(written), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gotTargets, err := s.DiscoverPackages(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.CheckDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTargets, err := DiscoverPackages(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := NewCheckSession().CheckDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(want.Diagnostics) > 0 || !strings.Contains(cachedTreeResult(want), "Twice") {
+		t.Fatalf("the premise: the written fixture checks clean and lowers Twice:\n%s", cachedTreeResult(want))
+	}
+	if g, w := fmt.Sprint(gotTargets), fmt.Sprint(wantTargets); g != w {
+		t.Fatalf("the session's discovery after a write differs from a fresh one:\n got %s\nwant %s", g, w)
+	}
+	if g, w := cachedTreeResult(got), cachedTreeResult(want); g != w {
+		t.Fatalf("the session's check after a write differs from a check in a new session:\n-- got\n%s\n-- want\n%s", g, w)
+	}
+}
+
+// cachedTreeMode is one way the tools check a folder in process; a mode
+// of ergo fix checks it through the run's session s.
 type cachedTreeMode struct {
 	name  string
-	check func(dir string) (Analysis, error)
+	check func(s *CheckSession, dir string) (Analysis, error)
 }
 
 // cachedTreeModes are the modes: the plain check (ergo check, code, inspect),
@@ -99,25 +164,24 @@ type cachedTreeMode struct {
 // writer's (check.Options.Infer).
 func cachedTreeModes() []cachedTreeMode {
 	return []cachedTreeMode{
-		{"check", CheckDir},
-		{"test", func(dir string) (Analysis, error) {
+		{"check", func(_ *CheckSession, dir string) (Analysis, error) { return CheckDir(dir) }},
+		{"test", func(_ *CheckSession, dir string) (Analysis, error) {
 			as, err := CheckPackages([]string{dir}, hostPlatform())
 			if err != nil {
 				return Analysis{}, err
 			}
 			return as[0], nil
 		}},
-		{"session", func(dir string) (Analysis, error) {
-			return NewCheckSession().CheckDir(dir)
+		{"session", func(s *CheckSession, dir string) (Analysis, error) {
+			return s.CheckDir(dir)
 		}},
-		{"session-probe", func(dir string) (Analysis, error) {
-			s := NewCheckSession()
+		{"session-probe", func(s *CheckSession, dir string) (Analysis, error) {
 			restore := s.RecordLegacy(func(check.LegacyPair, string) {})
 			defer restore()
 			return s.CheckDir(dir)
 		}},
-		{"session-infer", func(dir string) (Analysis, error) {
-			return NewCheckSession().CheckDirOptions(dir, nil, check.Options{Infer: true})
+		{"session-infer", func(s *CheckSession, dir string) (Analysis, error) {
+			return s.CheckDirOptions(dir, nil, check.Options{Infer: true})
 		}},
 	}
 }

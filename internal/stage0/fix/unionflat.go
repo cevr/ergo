@@ -665,12 +665,12 @@ func RunUnionFlat(opts Options) (UnionFlatReport, error) {
 		if abs, err := filepath.Abs(root); err == nil {
 			root = abs
 		}
-		err := walk(root, func(file string) {
+		err := walk(opts.Session, root, func(file string) {
 			if werr == nil {
 				werr = one("", []string{file})
 			}
 		}, func(mod string) {
-			targets, err := stage0front.DiscoverPackages(mod)
+			targets, err := discoverPackages(opts.Session, mod)
 			if err != nil {
 				return
 			}

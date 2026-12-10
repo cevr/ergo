@@ -207,6 +207,9 @@ type loader struct {
 	diags   []report.Diagnostic
 	texts   map[string]string
 	gobind  *check.GoBindings
+	// parsed, when set, is the session whose parsed files a loader with
+	// no cache of its own reads and keeps (CheckSession.DiscoverPackages).
+	parsed *CheckCache
 	// goMod is the go.mod beside ergo.mod, nil with none; goSum its go.sum.
 	goMod *goMod
 	goSum string
@@ -773,18 +776,18 @@ func (l *loader) read(path, dir string, mod *depModule) (*loadedPackage, error) 
 	seen := map[string]bool{}
 	// The files are read first, then parsed together, each on a task of
 	// its own (syntax.ParseFiles); the results are taken in name order.
-	// A file this process already parsed at this text is not parsed
-	// again: a later folder's check, or a discovery, that reaches it
-	// reads the tree the first parse left (parsedFiles).
-	//
-	// Only a loader that writes no user segment shares the trees: a
-	// cache's segment form (CheckCache without live) names each package's
-	// syntax nodes by identity across segments and releases a replaced
-	// segment, so a tree two packages of the cache shared would name a
-	// released segment's node (snapshot.Release); its packages keep their
-	// own trees (adopt). A live session hands a package back whole, and a
-	// loader with no cache writes no user segment: both share.
-	shared := l.cache == nil || l.cache.live
+	// A file this run's session already parsed at this text is not parsed
+	// again: a later folder's check that reaches it reads the tree the
+	// first parse left (CheckCache.parsed). Only a live session shares its
+	// trees: a cache's segment form (CheckCache without live) names each
+	// package's syntax nodes by identity across segments and releases a
+	// replaced segment, so its packages keep their own trees (adopt); a
+	// check with no session parses its files. A session's package
+	// discovery reads them too (loader.parsed).
+	shared := l.parsed
+	if l.cache != nil && l.cache.live {
+		shared = l.cache
+	}
 	files := make([]loadedFile, len(names))
 	parsed := make([]*syntax.File, len(names))
 	errs := make([]error, len(names))
@@ -797,8 +800,8 @@ func (l *loader) read(path, dir string, mod *depModule) (*loadedPackage, error) 
 			return nil, err
 		}
 		files[i] = loadedFile{rel: l.relIn(mod, abs), abs: abs, text: string(data)}
-		if shared {
-			if e, ok := parsedSource(files[i].abs, files[i].text); ok {
+		if shared != nil {
+			if e, ok := shared.parsedSource(files[i].abs, files[i].text); ok {
 				parsed[i], errs[i] = e.file, e.err
 				continue
 			}
@@ -812,8 +815,8 @@ func (l *loader) read(path, dir string, mod *depModule) (*loadedPackage, error) 
 			parsed[i], errs[i] = missParsed[j], missErrs[j]
 			stage.Add(stage.FilesParsed, 1)
 			stage.Add(stage.BytesParsed, int64(len(files[i].text)))
-			if shared {
-				keepParsedSource(files[i].abs, files[i].text, parsed[i], errs[i])
+			if shared != nil {
+				shared.keepParsedSource(files[i].abs, files[i].text, parsed[i], errs[i])
 			}
 		}
 	}

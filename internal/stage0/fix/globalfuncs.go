@@ -264,7 +264,7 @@ func RunGlobalFuncs(opts Options) (GlobalFuncsReport, error) {
 		if err != nil {
 			return rep, err
 		}
-		if err := walkGlobalFuncs(abs, oneFile, func(mod string) error {
+		if err := walkGlobalFuncs(opts.Session, abs, oneFile, func(mod string) error {
 			if stdRoot != "" && mod == stdRoot {
 				return nil
 			}
@@ -276,7 +276,7 @@ func RunGlobalFuncs(opts Options) (GlobalFuncsReport, error) {
 				}
 				return runGlobalFuncsStd(&rep, stdRoot, opts.Session)
 			}
-			targets, err := stage0front.DiscoverPackages(mod)
+			targets, err := discoverPackages(opts.Session, mod)
 			if err != nil {
 				return err
 			}
@@ -435,7 +435,7 @@ func globalFuncDiagKeys(ds []check.Diagnostic) []string {
 	return out
 }
 
-func walkGlobalFuncs(root string, file func(string) error, module func(string) error) error {
+func walkGlobalFuncs(s *stage0front.CheckSession, root string, file func(string) error, module func(string) error) error {
 	info, err := os.Stat(root)
 	if err != nil {
 		return err
@@ -463,7 +463,7 @@ func walkGlobalFuncs(root string, file func(string) error, module func(string) e
 				if err := module(path); err != nil {
 					return err
 				}
-				if targets, err := stage0front.DiscoverPackages(path); err == nil {
+				if targets, err := discoverPackages(s, path); err == nil {
 					for _, t := range targets {
 						packaged[t.Dir] = true
 					}

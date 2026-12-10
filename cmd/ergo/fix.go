@@ -264,7 +264,7 @@ func fixCommand(args []string) error {
 	if rep.Unwritten == nil {
 		rep.Unwritten = []fix.Unwritten{}
 	}
-	targetPaths := expandFixTargets(lawPaths, withLint)
+	targetPaths := expandFixTargets(session, lawPaths, withLint)
 	seenChanged := map[string]bool{}
 	seenLinted := map[fix.Linted]bool{}
 	for _, path := range targetPaths {
@@ -362,7 +362,7 @@ func fixCommand(args []string) error {
 	return nil
 }
 
-func expandFixTargets(paths []string, withLint bool) []string {
+func expandFixTargets(session *stage0front.CheckSession, paths []string, withLint bool) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(p string) {
@@ -379,7 +379,7 @@ func expandFixTargets(paths []string, withLint bool) []string {
 		if recursivePattern(path) {
 			// DIR/... is every package DiscoverPackages selects there:
 			// at a workspace root, every member's.
-			if targets, err := stage0front.DiscoverPackages(filepath.Dir(filepath.Clean(path))); err == nil {
+			if targets, err := discoverFixPackages(session, filepath.Dir(filepath.Clean(path))); err == nil {
 				for _, tgt := range targets {
 					add(tgt.Dir)
 				}
@@ -397,13 +397,23 @@ func expandFixTargets(paths []string, withLint bool) []string {
 		if err != nil || !info.IsDir() {
 			continue
 		}
-		if targets, err := stage0front.DiscoverPackages(path); err == nil {
+		if targets, err := discoverFixPackages(session, path); err == nil {
 			for _, tgt := range targets {
 				add(tgt.Dir)
 			}
 		}
 	}
 	return out
+}
+
+// discoverFixPackages is stage0front.DiscoverPackages through the run's
+// session when there is one: the discovery reads the trees the session
+// parsed (ergo fix parses each file once).
+func discoverFixPackages(session *stage0front.CheckSession, dir string) ([]stage0front.PackageTarget, error) {
+	if session != nil {
+		return session.DiscoverPackages(dir)
+	}
+	return stage0front.DiscoverPackages(dir)
 }
 
 // fixProgram reports whether path is a program the clause pass reads: a
