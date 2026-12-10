@@ -1,0 +1,3 @@
+# Ember batch 32, 2026-12-10T19:49:52Z: FOR THE MAC'S BOARD LANE (1 unit; Opus; the owner's reserved lane)
+
+1. BOARD-WAIT-ON-THE-API.md: board.Api gains Wait(query, after, timeout): it blocks on the server and answers the same rows Events answers (law WaitCursorStreamMatchesEvents: push equals pull), over CLI, MCP and RPC. Base 83c804c95f39a72159517ab22474ef1c7dd72c2e (origin ember/board-query-and-events, the lane's own head), branch ember/board-wait-on-the-api. Not a bump (modules/board, one line of examples/board). About 90 min. The waiting contract is an operation type the domain declares and serve provides over WaitHub: no callback hook, no second constructor without asking.
