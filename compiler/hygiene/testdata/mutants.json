@@ -276,6 +276,42 @@
       "killers": [
         "compiler/hygiene:law:GlossaryStatusLabelsFound"
       ]
+    },
+    {
+      "name": "hygiene-driver-table-class-order-ignored",
+      "origin": "wf10 HYGIENE-DRIVER-TABLE-IS-WORKS-ERGO-TWIN",
+      "file": "compiler/hygiene/driver_table.ergo",
+      "decl": "DriverTableFindings",
+      "from": "\tif !slices.Equal(header, work) {",
+      "to": "\tif !slices.Equal(header, header) {",
+      "rule": "The header loop must name work's classes in order: ignoring the comparison lets a swapped or missing class pass.",
+      "killers": [
+        "compiler/hygiene:law:DriverTableMatchesWorkClasses"
+      ]
+    },
+    {
+      "name": "hygiene-driver-table-placeholder-unsubstituted",
+      "origin": "wf10 HYGIENE-DRIVER-TABLE-IS-WORKS-ERGO-TWIN",
+      "file": "compiler/hygiene/driver_table.ergo",
+      "decl": "driverTableAttrsLine",
+      "from": "\t(strings.ReplaceAll(line[start:end], \"$c\", \"CLASS\"), true)",
+      "to": "\t(strings.ReplaceAll(line[start:end], \"$c\", \"$c\"), true)",
+      "rule": "The header's $c placeholder becomes CLASS, as work's placeholder does: left standing, the clean table's settings disagree.",
+      "killers": [
+        "compiler/hygiene:law:DriverTableMatchesWorkClasses"
+      ]
+    },
+    {
+      "name": "hygiene-driver-table-comment-line-scanned",
+      "origin": "wf10 HYGIENE-DRIVER-TABLE-IS-WORKS-ERGO-TWIN",
+      "file": "compiler/hygiene/driver_table.ergo",
+      "decl": "driverTablePatternClass",
+      "from": "\tif n == 0 || line[0] == byte(35) || isSpaceByte(line[0]) {",
+      "to": "\tif n == 0 || isSpaceByte(line[0]) {",
+      "rule": "A comment line gives no file a merge driver: scanning it reports its merge=ergo-rogue as an unknown class.",
+      "killers": [
+        "compiler/hygiene:law:DriverTableMatchesWorkClasses"
+      ]
     }
   ]
 }
