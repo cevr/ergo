@@ -48,6 +48,54 @@
       "killers": [
         "compiler/unitjudge:law:UnitAcceptJudgesDiffAndReceiptsAsGo"
       ]
+    },
+    {
+      "name": "unitjudge-run-plan-skip-run-inverted",
+      "origin": "UNITJUDGE-COMMAND-ENTRY-IN-ERGO",
+      "file": "compiler/unitjudge/run.ergo",
+      "decl": "runPlan",
+      "from": "\tlet skipRun = flagHas(flags, \"skip-run\")",
+      "to": "\tlet skipRun = !flagHas(flags, \"skip-run\")",
+      "rule": "plan -skip-run does not run done_cmd at the base: skipping is honoured, not inverted.",
+      "killers": [
+        "compiler/unitjudge:law:UnitJudgeCommandRunsPlanDoneAndAccept"
+      ]
+    },
+    {
+      "name": "unitjudge-run-accept-ok-prints-blocked",
+      "origin": "UNITJUDGE-COMMAND-ENTRY-IN-ERGO",
+      "file": "compiler/unitjudge/run.ergo",
+      "decl": "runAcceptSub",
+      "from": "\tio.Stdout.Println(\"accept: OK \" + spec.Id)",
+      "to": "\tio.Stdout.Println(\"accept: BLOCKED \" + spec.Id)",
+      "rule": "a clean accept prints accept: OK <ID>.",
+      "killers": [
+        "compiler/unitjudge:law:UnitJudgeCommandRunsPlanDoneAndAccept"
+      ]
+    },
+    {
+      "name": "unitjudge-run-done-returns-zero",
+      "origin": "UNITJUDGE-COMMAND-ENTRY-IN-ERGO",
+      "file": "compiler/unitjudge/run.ergo",
+      "decl": "runDoneSub",
+      "from": "\treturn doneResult.Status",
+      "to": "\treturn 0",
+      "rule": "done returns the done line's own exit status, not zero.",
+      "killers": [
+        "compiler/unitjudge:law:UnitJudgeCommandRunsPlanDoneAndAccept"
+      ]
+    },
+    {
+      "name": "unitjudge-run-load-bump-check-inverted",
+      "origin": "UNITJUDGE-COMMAND-ENTRY-IN-ERGO",
+      "file": "compiler/unitjudge/run.ergo",
+      "decl": "specFromObject",
+      "from": "\tif bump != needLags {",
+      "to": "\tif bump == needLags {",
+      "rule": "LoadUnit requires bump to agree with whether any writable path lags the generation.",
+      "killers": [
+        "compiler/unitjudge:law:UnitJudgeCommandRunsPlanDoneAndAccept"
+      ]
     }
   ]
 }
