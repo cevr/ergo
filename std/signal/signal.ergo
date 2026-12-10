@@ -234,6 +234,36 @@ law StatusIsTheShells(pick int) {
 
 extern go github.com/cevr/ergo/runtime/v1/signal.SignalNumber func hostNumber(code int) int
 
+// SignalNumberAgreesWithGo: the host's number of a stop code's signal is
+// the one StatusOf reports past 128, for a code of 1..5 and for any other
+// code, which names SIGUSR2 as Go's signalOfCode does. The native route's
+// ergo_signal_number (compiler/nativert ergo_os.c) is held to the same
+// numbers by ergo_signal_test.c.
+law SignalNumberAgreesWithGo(code int) {
+	let c = (code%5+5)%5 + 1
+	hostNumber(c) == int(StatusOf(stopOf(c)))-128 && hostNumber(code) == int(StatusOf(stopOf(code)))-128
+}
+
+// WatchIsQuietAndUnwatchOnce: a watch no signal reached gives its queue
+// no stop, two watches have distinct numbers, and a second unwatch of one
+// does nothing. The native route's ergo_signal_watch and
+// ergo_signal_unwatch are held to Go's delivery (a SIGUSR1 the process
+// sends itself reaches a watch of User1, and none after its unwatch) by
+// ergo_signal_test.c, which can send signals; a law cannot.
+law WatchIsQuietAndUnwatchOnce(picks []int) {
+	let mut codes = []int{}
+	for p in picks {
+		codes = codes.Append((p%5+5)%5 + 1)
+	}
+	let q = queue.NewOpen[int](8)
+	let a = hostWatch(q, codes)
+	let b = hostWatch(q, []int{})
+	hostUnwatch(a)
+	hostUnwatch(a)
+	hostUnwatch(b)
+	a != b && q.Poll() == option.None
+}
+
 func nextOf(q queue.OpenQueue[int]) Stop {
 	stopOf(q.Pop())
 }
