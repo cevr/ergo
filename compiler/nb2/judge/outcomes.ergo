@@ -1,0 +1,464 @@
+// Package judge reads the outcome files compiler/nb2's oracle runs
+// write, in Ergo: the parser scripts/agreejudge (main.go parseOutcomes
+// and parseCost) already is, with the same acceptance and the same error
+// texts. The Go program keeps judging until the last JUDGE unit switches
+// compiler/nb2/nb2agree.sh and compiler/nb2/nb2laws.sh to this package.
+
+import option
+import strconv
+import strings
+
+// Outcome is one NAME TIER KIND DETAIL line's KIND and DETAIL (DETAIL to
+// the end of the line, or "" on a three-field line).
+type Outcome { Kind string, Detail string }
+
+// Cost is one NAME rccost line's counts: nb2rccost's static dups, drops
+// and ins for the code the program emitted.
+type Cost { Name string, Dups int, Drops int, Ins int }
+
+// BadInput is an outcomes file ParseOutcomes refuses, with the Go judge's
+// error text.
+type BadInput { Message string }
+
+// Outcomes is one parsed outcomes file. Got holds the outcome of each
+// (name, tier) under the key name + " " + tier (a name holds no space: it
+// is one field of its line). Totals holds each tier's @count line as its
+// three counts, holds, refused and total.
+type Outcomes {
+	Laws   bool,
+	Names  []string,
+	Got    Map[string, Outcome],
+	Scope  []string,
+	Totals Map[string, [3]int],
+	Costs  []Cost,
+}
+
+// judgeTiers are the judged tiers, in the Go judge's order.
+let judgeTiers = []string{"interp", "native", "rcnative"}
+
+// judgeTiersWithGo are the tiers a program-mode file holds per name, the
+// oracle first.
+let judgeTiersWithGo = []string{"go", "interp", "native", "rcnative"}
+
+// interpBounds are the interpreter's own bounds: a program they refuse
+// runs on the Go route and the native tiers.
+let interpBounds = []string{
+	"interp: the call stack passes the interpreter's bound",
+	"nb2 interp: step budget spent",
+}
+
+// hasStr reports whether xs holds x.
+func hasStr(xs []string, x string) bool {
+	for y in xs {
+		if y == x {
+			return true
+		}
+	}
+	false
+}
+
+// failing reports whether kind counts as a failure in its tier.
+func failing(kind string) bool {
+	kind == "disagree" || kind == "leak" || kind == "crash"
+}
+
+// allowsKind reports whether tier admits kind beyond agree and refused:
+// interp and native admit disagree; rcnative admits disagree, leak and
+// crash.
+func allowsKind(tier string, kind string) bool {
+	if tier == "rcnative" {
+		return kind == "disagree" || kind == "leak" || kind == "crash"
+	}
+	if tier == "interp" || tier == "native" {
+		return kind == "disagree"
+	}
+	false
+}
+
+// atoiOk is strconv.Atoi with its failure as a flag: the value, and
+// whether s parsed.
+func atoiOk(s string) (int, bool) {
+	let v = strconv.Atoi(s) catch {
+	case _:
+		return (0, false)
+	}
+	(v, true)
+}
+
+// InterpBound reports whether o is an interpreter-bound refusal: an interp
+// refusal whose detail holds one of the interpreter's own bounds.
+func InterpBound(o Outcome) bool {
+	if o.Kind != "refused" {
+		return false
+	}
+	for b in interpBounds {
+		if strings.Contains(o.Detail, b) {
+			return true
+		}
+	}
+	false
+}
+
+// InScope reports whether name is in v's scope: always in program mode;
+// in laws mode, when one of v's @scope targets covers name's package (the
+// text before its last dot), as the Go judge's inScope decides.
+func InScope(v Outcomes, name string) bool {
+	if !v.Laws {
+		return true
+	}
+	let mut pkg = name
+	let dot = strings.LastIndex(name, ".")
+	if dot > 0 {
+		pkg = name[0:dot]
+	}
+	for t0 in v.Scope {
+		let t = strings.TrimPrefix(t0, "./")
+		let tree = strings.TrimSuffix(t, "/...")
+		let isTree = strings.HasSuffix(t, "/...")
+		if t == "all" || t == pkg || t == "std/"+pkg {
+			return true
+		}
+		if t == "std/..." && !strings.Contains(pkg, "/") {
+			return true
+		}
+		if isTree && (pkg == tree || strings.HasPrefix(pkg, tree+"/")) {
+			return true
+		}
+	}
+	false
+}
+
+// parseCost reads a cost row's tail, "dups=D drops=R ins=I": all three
+// counts, in that order, each a non-negative integer.
+func parseCost(name string, tail string) Cost fails BadInput {
+	let f = strings.Fields(tail)
+	if f.Len() != 3 {
+		return BadInput{Message: "rccost row wants dups=D drops=R ins=I, not \(strconv.Quote(tail))"}
+	}
+	let mut nums = []int{}
+	for j, key in []string{"dups=", "drops=", "ins="} {
+		if !strings.HasPrefix(f[j], key) {
+			return BadInput{Message: "rccost row wants dups=D drops=R ins=I, not \(strconv.Quote(tail))"}
+		}
+		let (v, good) = atoiOk(strings.TrimPrefix(f[j], key))
+		if !good || v < 0 {
+			return BadInput{Message: "rccost \(strings.TrimSuffix(key, "=")) is not a count: \(strconv.Quote(f[j]))"}
+		}
+		nums = nums.Append(v)
+	}
+	Cost{Name: name, Dups: nums[0], Drops: nums[1], Ins: nums[2]}
+}
+
+// ParseOutcomes reads one outcomes file (scripts/agreejudge's
+// parseOutcomes): an outcome line is "NAME TIER KIND DETAIL"; in laws
+// mode the file also holds "@scope TARGET" lines and one "@count TIER
+// HOLDS REFUSED TOTAL" line per judged tier; in program mode it may hold
+// "NAME rccost dups=D drops=R ins=I" rows, and every name needs a line
+// per tier, the oracle first. It refuses exactly what the Go judge
+// refuses, with the Go judge's texts.
+func ParseOutcomes(data string, laws bool) Outcomes fails BadInput {
+	let mut names = []string{}
+	let mut got = Map[string, Outcome]{}
+	let mut scope = []string{}
+	let mut totals = Map[string, [3]int]{}
+	let mut costs = []Cost{}
+	for i, line in strings.Split(strings.TrimSuffix(data, "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		let f = strings.SplitN(line, " ", 4)
+		if laws && f[0] == "@scope" && f.Len() == 2 {
+			scope = scope.Append(f[1])
+			continue
+		}
+		if laws && f[0] == "@count" && f.Len() == 4 {
+			let fields = strings.Fields(f[2] + " " + f[3])
+			let mut n0 = 0
+			let mut n1 = 0
+			let mut n2 = 0
+			let mut badCount = false
+			for j, s in fields {
+				if j < 3 {
+					let (v, good) = atoiOk(s)
+					badCount = !good
+					if j == 0 {
+						n0 = v
+					} else if j == 1 {
+						n1 = v
+					} else {
+						n2 = v
+					}
+				}
+			}
+			if !hasStr(judgeTiers, f[1]) || badCount || fields.Len() != 3 {
+				return BadInput{Message: "outcomes line \(i + 1): want @count TIER HOLDS REFUSED TOTAL: \(strconv.Quote(line))"}
+			}
+			totals = totals.Put(f[1], [3]int{n0, n1, n2})
+			continue
+		}
+		if !laws && f.Len() >= 2 && f[1] == "rccost" {
+			let c = parseCost(f[0], strings.Join(f[2:], " ")) catch {
+			case BadInput as e:
+				return BadInput{Message: "outcomes line \(i + 1): \(e.Message): \(strconv.Quote(line))"}
+			}
+			for old in costs {
+				if old.Name == c.Name {
+					return BadInput{Message: "outcomes line \(i + 1): \(c.Name) rccost repeats"}
+				}
+			}
+			costs = costs.Append(c)
+			continue
+		}
+		if f.Len() < 3 {
+			return BadInput{Message: "outcomes line \(i + 1): want NAME TIER KIND DETAIL: \(strconv.Quote(line))"}
+		}
+		let name = f[0]
+		let tier = f[1]
+		let kind = f[2]
+		let detail = if f.Len() == 4 { f[3] } else { "" }
+		let ok = (!laws && tier == "go" && kind == "oracle") || (hasStr(judgeTiers, tier) && (kind == "agree" || kind == "refused" || allowsKind(tier, kind)))
+		if !ok || laws && !failing(kind) {
+			return BadInput{Message: "outcomes line \(i + 1): no \(tier) outcome \(kind)"}
+		}
+		if !hasStr(names, name) {
+			names = names.Append(name)
+		}
+		let key = name + " " + tier
+		if got.Get(key) != option.None {
+			return BadInput{Message: "outcomes line \(i + 1): \(name) \(tier) repeats"}
+		}
+		got = got.Put(key, Outcome{Kind: kind, Detail: detail})
+	}
+	if laws {
+		for tier in judgeTiers {
+			if totals.Get(tier) == option.None {
+				return BadInput{Message: "outcomes: no @count line for \(tier)"}
+			}
+		}
+	} else {
+		for name in names {
+			for tier in judgeTiersWithGo {
+				if got.Get(name+" "+tier) == option.None {
+					return BadInput{Message: "outcomes: \(name) has no \(tier) line"}
+				}
+			}
+		}
+	}
+	Outcomes{Laws: laws, Names: names, Got: got, Scope: scope, Totals: totals, Costs: costs}
+}
+
+// lawRngNext is the law's own generator step (a Knuth LCG), so the law's
+// model is pure arithmetic over its seed.
+func lawRngNext(state mut uint64) uint64 {
+	let mul uint64 = 6364136223846793005
+	let add uint64 = 1442695040888963407
+	*state = (*state * mul) + add
+	*state
+}
+
+// lawDraw is the next draw of rng in 0..n-1.
+func lawDraw(state mut uint64, n int) int {
+	int((lawRngNext(state) >> 16) % uint64(n))
+}
+
+// sameStrings reports whether a and b hold the same strings in order.
+func sameStrings(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for j in 0..a.Len() {
+		if a[j] != b[j] {
+			return false
+		}
+	}
+	true
+}
+
+// gotMatches reports whether got holds exactly want's outcomes.
+func gotMatches(got Map[string, Outcome], want Map[string, Outcome]) bool {
+	if got.Len() != want.Len() {
+		return false
+	}
+	for k, w in want {
+		let wantOpt = option.Some[Outcome]{Value: w}
+		if got.Get(k) != wantOpt {
+			return false
+		}
+	}
+	true
+}
+
+// totalsMatch reports whether got holds exactly want's @count triples.
+func totalsMatch(got Map[string, [3]int], want Map[string, [3]int]) bool {
+	if got.Len() != want.Len() {
+		return false
+	}
+	for k, w in want {
+		let wantOpt = option.Some[[3]int]{Value: w}
+		if got.Get(k) != wantOpt {
+			return false
+		}
+	}
+	true
+}
+
+// costsMatch reports whether got and want hold the same cost rows.
+func costsMatch(got []Cost, want []Cost) bool {
+	if got.Len() != want.Len() {
+		return false
+	}
+	for j in 0..got.Len() {
+		if got[j] != want[j] {
+			return false
+		}
+	}
+	true
+}
+
+// joinLines is lines as one file text (one trailing newline).
+func joinLines(lines []string) string {
+	strings.Join(lines, "\n") + "\n"
+}
+
+// dropLine is lines without its at-th line.
+func dropLine(lines []string, at int) []string {
+	let mut out = []string{}
+	for j, line in lines {
+		if j != at {
+			out = out.Append(line)
+		}
+	}
+	out
+}
+
+// setLine is lines with its at-th line replaced by line.
+func setLine(lines []string, at int, line string) []string {
+	let mut out = []string{}
+	for j, old in lines {
+		if j == at {
+			out = out.Append(line)
+		} else {
+			out = out.Append(old)
+		}
+	}
+	out
+}
+
+// parseFailsAs reports whether ParseOutcomes refuses data in the given
+// mode with exactly want.
+func parseFailsAs(data string, laws bool, want string) bool {
+	let v = ParseOutcomes(data, laws) catch {
+	case BadInput as e:
+		return e.Message == want
+	}
+	let _ = v
+	false
+}
+
+// OutcomesParseAsTheGoJudge: on a seeded model, ParseOutcomes returns the
+// model it was fed — in program mode (up to four names, a go oracle line
+// and one outcome per tier in the kinds that tier allows, details with
+// spaces, sometimes an rccost row) and in laws mode (only failing kinds,
+// one @scope line and three @count lines). Breaking the file — a dropped
+// tier line, a repeated line, a leak on native, a two-field line, a
+// missing @count, an agree line in laws mode — fails BadInput with the Go
+// judge's text for that break.
+law OutcomesParseAsTheGoJudge(seed uint64) {
+	let mut rng = seed
+	let tiers4 = []string{"go", "interp", "native", "rcnative"}
+	let nNames = 1 + lawDraw(&rng, 4)
+	let mut names = []string{}
+	let mut wantGot = Map[string, Outcome]{}
+	let mut lines = []string{}
+	let mut wantCosts = []Cost{}
+	let mut costLines = []string{}
+	for ni in 0..nNames {
+		let name = "p\(ni)"
+		names = names.Append(name)
+		for ti in 0..4 {
+			let tier = tiers4[ti]
+			let kinds = if ti == 0 {
+				[]string{"oracle"}
+			} else if ti == 3 {
+				[]string{"agree", "refused", "disagree", "leak", "crash"}
+			} else {
+				[]string{"agree", "refused", "disagree"}
+			}
+			let kind = kinds[lawDraw(&rng, kinds.Len())]
+			let detail = "d\(lawDraw(&rng, 1000)) extra words here"
+			lines = lines.Append(name + " " + tier + " " + kind + " " + detail)
+			wantGot = wantGot.Put(name+" "+tier, Outcome{Kind: kind, Detail: detail})
+		}
+		if lawDraw(&rng, 2) == 0 {
+			let dups = lawDraw(&rng, 1000)
+			let drops = lawDraw(&rng, 1000)
+			let ins = lawDraw(&rng, 1000)
+			costLines = costLines.Append(name + " rccost dups=\(dups) drops=\(drops) ins=\(ins)")
+			wantCosts = wantCosts.Append(Cost{Name: name, Dups: dups, Drops: drops, Ins: ins})
+		}
+	}
+	for cl in costLines {
+		lines = lines.Append(cl)
+	}
+	let prog = ParseOutcomes(joinLines(lines), false) catch {
+	case _:
+		return false
+	}
+	let mut ok = !prog.Laws && sameStrings(prog.Names, names) && gotMatches(prog.Got, wantGot) && costsMatch(prog.Costs, wantCosts)
+	let scopeOne = []string{"all", "std/...", "compiler/nb2/..."}[lawDraw(&rng, 3)]
+	let mut lawsLines = []string{"@scope " + scopeOne}
+	let mut wantTotals = Map[string, [3]int]{}
+	for tier in judgeTiers {
+		let holds = lawDraw(&rng, 100)
+		let refused = lawDraw(&rng, 100)
+		let total = lawDraw(&rng, 100)
+		lawsLines = lawsLines.Append("@count \(tier) \(holds) \(refused) \(total)")
+		wantTotals = wantTotals.Put(tier, [3]int{holds, refused, total})
+	}
+	let mut lawsNames = []string{}
+	let mut wantLawsGot = Map[string, Outcome]{}
+	for ni in 0..(1 + lawDraw(&rng, 4)) {
+		let name = "p\(ni).Law"
+		lawsNames = lawsNames.Append(name)
+		for ti in 1..4 {
+			let tier = tiers4[ti]
+			let kinds = if ti == 3 {
+				[]string{"disagree", "leak", "crash"}
+			} else {
+				[]string{"disagree"}
+			}
+			let kind = kinds[lawDraw(&rng, kinds.Len())]
+			let detail = "found \(lawDraw(&rng, 1000)) failure words"
+			lawsLines = lawsLines.Append(name + " " + tier + " " + kind + " " + detail)
+			wantLawsGot = wantLawsGot.Put(name+" "+tier, Outcome{Kind: kind, Detail: detail})
+		}
+	}
+	let parsedLaws = ParseOutcomes(joinLines(lawsLines), true) catch {
+	case _:
+		return false
+	}
+	ok = ok && parsedLaws.Laws && sameStrings(parsedLaws.Names, lawsNames) && gotMatches(parsedLaws.Got, wantLawsGot) && sameStrings(parsedLaws.Scope, []string{scopeOne}) && totalsMatch(parsedLaws.Totals, wantTotals) && parsedLaws.Costs.Len() == 0
+	let first = names[0]
+	ok = ok && parseFailsAs(joinLines(dropLine(lines, 2)), false, "outcomes: \(first) has no native line")
+	ok = ok && parseFailsAs(joinLines(lines.Append(lines[0])), false, "outcomes line \(lines.Len() + 1): \(first) go repeats")
+	ok = ok && parseFailsAs(joinLines(setLine(lines, 2, first+" native leak boom words")), false, "outcomes line 3: no native outcome leak")
+	let twoField = first + " interp"
+	ok = ok && parseFailsAs(joinLines(setLine(lines, 1, twoField)), false, "outcomes line 2: want NAME TIER KIND DETAIL: \(strconv.Quote(twoField))")
+	ok = ok && parseFailsAs(joinLines(dropLine(lawsLines, 2)), true, "outcomes: no @count line for native")
+	ok = ok && parseFailsAs(joinLines(setLine(lawsLines, 4, lawsNames[0]+" interp agree fine words")), true, "outcomes line 5: no interp outcome agree")
+	let empty = Outcomes{Laws: false, Names: []string{}, Got: Map[string, Outcome]{}, Scope: []string{}, Totals: Map[string, [3]int]{}, Costs: []Cost{}}
+	let scoped = func(scope []string) Outcomes {
+		Outcomes{Laws: true, Names: []string{}, Got: Map[string, Outcome]{}, Scope: scope, Totals: Map[string, [3]int]{}, Costs: []Cost{}}
+	}
+	ok = ok && InScope(empty, "anything")
+	ok = ok && InScope(scoped([]string{"all"}), "p0.Law")
+	ok = ok && InScope(scoped([]string{"std/..."}), "foo.Law")
+	ok = ok && !InScope(scoped([]string{"std/..."}), "compiler/nb2/x.Law")
+	ok = ok && InScope(scoped([]string{"compiler/nb2/..."}), "compiler/nb2/x.Law")
+	ok = ok && !InScope(scoped([]string{"compiler/nb2/..."}), "compiler/nb3/x.Law")
+	ok = ok && InterpBound(Outcome{Kind: "refused", Detail: "x nb2 interp: step budget spent y"})
+	ok = ok && InterpBound(Outcome{Kind: "refused", Detail: "interp: the call stack passes the interpreter's bound"})
+	ok = ok && !InterpBound(Outcome{Kind: "agree", Detail: "nb2 interp: step budget spent"})
+	ok = ok && !InterpBound(Outcome{Kind: "refused", Detail: "some other refusal"})
+	ok
+}

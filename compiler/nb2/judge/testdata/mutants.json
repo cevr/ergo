@@ -1,0 +1,45 @@
+{
+  "about": "compiler/nb2/judge: Ergo port of scripts/agreejudge's outcome parser (parseOutcomes and parseCost in Go), with the Go judge's acceptance and error texts.",
+  "mutants": [
+    {
+      "name": "judge-outcomes-native-accepts-leak",
+      "origin": "NB2-JUDGE-PARSES-OUTCOMES-IN-ERGO",
+      "file": "compiler/nb2/judge/outcomes.ergo",
+      "decl": "allowsKind",
+      "from": "\tif tier == \"interp\" || tier == \"native\" {\n\t\treturn kind == \"disagree\"\n\t}\n",
+      "to": "\tif tier == \"interp\" || tier == \"native\" {\n\t\treturn kind == \"disagree\" || tier == \"native\" && kind == \"leak\"\n\t}\n",
+      "rule": "ParseOutcomes refuses a leak outcome on native, as the Go judge does.",
+      "killers": ["compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"]
+    },
+    {
+      "name": "judge-outcomes-repeat-overwrites",
+      "origin": "NB2-JUDGE-PARSES-OUTCOMES-IN-ERGO",
+      "file": "compiler/nb2/judge/outcomes.ergo",
+      "decl": "ParseOutcomes",
+      "from": "\t\tif got.Get(key) != option.None {\n\t\t\treturn BadInput{Message: \"outcomes line \\(i + 1): \\(name) \\(tier) repeats\"}\n\t\t}\n",
+      "to": "\t\tif false && got.Get(key) != option.None {\n\t\t\treturn BadInput{Message: \"outcomes line \\(i + 1): \\(name) \\(tier) repeats\"}\n\t\t}\n",
+      "rule": "ParseOutcomes refuses a repeated (name, tier) line instead of letting it overwrite the first.",
+      "killers": ["compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"]
+    },
+    {
+      "name": "judge-outcomes-laws-accepts-agree",
+      "origin": "NB2-JUDGE-PARSES-OUTCOMES-IN-ERGO",
+      "file": "compiler/nb2/judge/outcomes.ergo",
+      "decl": "ParseOutcomes",
+      "from": "\t\tif !ok || laws && !failing(kind) {\n",
+      "to": "\t\tif !ok {\n",
+      "rule": "In laws mode ParseOutcomes refuses a non-failing kind such as agree, as the Go judge does.",
+      "killers": ["compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"]
+    },
+    {
+      "name": "judge-outcomes-detail-cut-at-space",
+      "origin": "NB2-JUDGE-PARSES-OUTCOMES-IN-ERGO",
+      "file": "compiler/nb2/judge/outcomes.ergo",
+      "decl": "ParseOutcomes",
+      "from": "\t\tlet f = strings.SplitN(line, \" \", 4)\n",
+      "to": "\t\tlet f = strings.Split(line, \" \")\n",
+      "rule": "ParseOutcomes keeps the whole detail to the end of the line, spaces included: only the first three fields split off.",
+      "killers": ["compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"]
+    }
+  ]
+}
