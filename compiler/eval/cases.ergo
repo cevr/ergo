@@ -1,6 +1,6 @@
 import bits
 import compiler/check/facts
-import go strconv
+import strconv
 import option
 import slices
 import strings
@@ -1494,4 +1494,22 @@ test NearVariantsFlipsBitsAndDropsDoublesBytes {
 	}
 	assert hasDropA && hasDropB
 	assert hasDblA && hasDblB
+}
+
+law FinSpanNumTextIsDecimal() {
+	let mut tab = NewRefinementTable()
+	tab.SpanStart = tab.SpanStart.Append(uint32(0))
+	tab.SpanCount = tab.SpanCount.Append(uint32(1))
+	tab.SpanLoMag = tab.SpanLoMag.Append(uint64(0))
+	tab.SpanLoNeg = tab.SpanLoNeg.Append(false)
+	tab.SpanLoInf = tab.SpanLoInf.Append(false)
+	tab.SpanHiMag = tab.SpanHiMag.Append(uint64(10))
+	tab.SpanHiNeg = tab.SpanHiNeg.Append(false)
+	tab.SpanHiInf = tab.SpanHiInf.Append(false)
+	let mut pool = NewFinPool()
+	let (ids, ok) = finSpansFiniteValues(&pool, tab, uint32(0), uint32(0))
+	assert ok && ids.Len() == 11
+	assert pool.NumText[int(ids[10])] == "10"
+	assert pool.NumText[int(ids[9])] == "9"
+	true
 }
