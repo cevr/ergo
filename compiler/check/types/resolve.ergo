@@ -159,13 +159,14 @@ type Env {
 	deps       []Iface,
 	selfArity  int, // arity + one inside an operation type; zero elsewhere
 	selfBounds []SelfBound,
+	inSig      bool, // true inside a function type literal/member/nested signature: fd.Own marks non-function params
 }
 
 // inFile is e's environment for a type expression of file p with no
 // parameters, at depth: a new Env that shares e's tables (a let mut copy
 // of e is cloned whole, its file included).
 func inFile(e Env, p syntax.Parsed, depth int) Env {
-	Env{..e, p: p, params: []string{}, depth: depth, selfArity: 0, selfBounds: []SelfBound{}}
+	Env{..e, p: p, params: []string{}, depth: depth, selfArity: 0, selfBounds: []SelfBound{}, inSig: true}
 }
 
 // NewEnv is the environment of one declaration of file p.
@@ -176,7 +177,7 @@ func NewEnv(s store.Store, files []syntax.Parsed, p syntax.Parsed, params []stri
 		own = store.KindName(int(store.DeclOf(s, d.Value).Kind)) == "type"
 	case option.None:
 	}
-	Env{p: p, params: params, kinds: kinds, ext: ext, foreign: foreign, ownMap: own, depth: 0, files: files, deps: deps, selfArity: 0, selfBounds: []SelfBound{}}
+	Env{p: p, params: params, kinds: kinds, ext: ext, foreign: foreign, ownMap: own, depth: 0, files: files, deps: deps, selfArity: 0, selfBounds: []SelfBound{}, inSig: false}
 }
 
 // WithSelf gives type positions in an operation or its member law a
@@ -187,6 +188,11 @@ func WithSelf(e Env, arity int) Env {
 
 func WithSelfBounds(e Env, bounds []SelfBound) Env {
 	Env{..e, selfBounds: bounds}
+}
+
+// WithOwnParams marks written own on non-function parameters in a resolved signature.
+func WithOwnParams(e Env) Env {
+	Env{..e, inSig: true}
 }
 
 // SelfSites returns 2 when a type expression re-applies Self, 1 when it
@@ -577,6 +583,20 @@ func instance(s mut store.Store, e Env, h head, indices []dense.ID[syntax.Node])
 // RowElems is the failures the error row xs writes, each union written
 // there replaced by its members (rowElems).
 func RowElems(s mut store.Store, e Env, xs []dense.ID[syntax.Node]) []dense.ID[store.TKey] { rowElems(s, e, xs, false) }
+
+// ResolveArg resolves an explicit type or row argument written in a call's
+// bracket list: a row slot resolves its `|` leaves into a row; a type slot
+// with multiple `|` leaves resolves to a row value.
+func ResolveArg(s mut store.Store, e Env, x dense.ID[syntax.Node], isRow bool, uses bool) dense.ID[store.TKey] {
+	let leaves = orLeaves(e.p, x)
+	if isRow {
+		return row(s, e, leaves, uses)
+	}
+	if leaves.Len() > 1 {
+		return rowValue(s, e, leaves)
+	}
+	Resolve(s, e, x)
+}
 
 func row(s mut store.Store, e Env, xs []dense.ID[syntax.Node], uses bool) dense.ID[store.TKey] {
 	store.TRow(s, rowElems(s, e, xs, uses))
@@ -1475,7 +1495,7 @@ func RefinedParse(s mut store.Store, e Env, base dense.ID[syntax.Node], name str
 // unmarked.
 func paramType(s mut store.Store, e Env, fd syntax.Field, x dense.ID[syntax.Node], r dense.ID[store.TKey]) dense.ID[store.TKey] {
 	if store.KindOfType(*s, r) != store.KSig {
-		return r
+		return if e.inSig && fd.Own >= 0 { store.TOwn(s, r) } else { r }
 	}
 	let ux = unparen(e.p, x)
 	if syntax.KindOf(e.p.Tree, ux) == syntax.KFuncType {
@@ -1491,6 +1511,7 @@ func paramType(s mut store.Store, e Env, fd syntax.Field, x dense.ID[syntax.Node
 // marked as paramType marks them), its result, its error row and its
 // capability row.
 func signature(s mut store.Store, e Env, ft syntax.FuncType) dense.ID[store.TKey] {
+	let inner = Env{..e, inSig: true}
 	let mut params = []dense.ID[store.TKey]{}
 	if syntax.KindOf(e.p.Tree, ft.Params) == syntax.KFieldList {
 		let fl = syntax.FieldListOf(e.p.Tree, ft.Params).List
@@ -1502,7 +1523,7 @@ func signature(s mut store.Store, e Env, ft syntax.FuncType) dense.ID[store.TKey
 			let fd = syntax.FieldOf(e.p.Tree, f)
 			let t = match dense.Unpack(fd.Type) {
 			case option.Some[dense.ID[syntax.Node]] as ty:
-				paramType(s, e, fd, ty.Value, Resolve(s, e, ty.Value))
+				paramType(s, e, fd, ty.Value, Resolve(s, inner, ty.Value))
 			case option.None:
 				invalidType(s)
 			}
@@ -1526,9 +1547,9 @@ func signature(s mut store.Store, e Env, ft syntax.FuncType) dense.ID[store.TKey
 				match dense.Unpack(syntax.FieldOf(e.p.Tree, f).Type) {
 				case option.Some[dense.ID[syntax.Node]] as ty:
 					if syntax.KindOf(e.p.Tree, ty.Value) == syntax.KErrorRow {
-						errs = row(s, e, listIDs(e.p, syntax.ErrorRowOf(e.p.Tree, ty.Value).Types), false)
+						errs = row(s, inner, listIDs(e.p, syntax.ErrorRowOf(e.p.Tree, ty.Value).Types), false)
 					} else {
-						result = Resolve(s, e, ty.Value)
+						result = Resolve(s, inner, ty.Value)
 					}
 				case option.None:
 				}
