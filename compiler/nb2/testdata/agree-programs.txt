@@ -292,3 +292,6 @@ duration_interp=compiler/nb2/testdata/refusals/duration_interp.ergo
 
 # NB2-BUILTIN-ENCODE-CALL-LOWERS: a record's codec write through encode(v, w)
 builtinencode=compiler/nb2/testdata/builtinencode.ergo
+
+# NB2-MACHINE-DECLARATION-VALUE-LOWERS: a machine declaration used as a value (Machine, InputMachine)
+machinevalue=compiler/nb2/testdata/machinevalue.ergo

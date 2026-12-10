@@ -2,6 +2,8 @@ import compiler/check/modcheck
 import compiler/syntax
 import compiler/check/store
 import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
 import fs
 import fstest
 
@@ -377,5 +379,48 @@ test TypedAtRetainsNoDepTrees {
 		}
 		assert depCount == 0
 		assert depTrees == 0
+	}
+}
+
+let machineValueSrc = "type Count { Value int }\n\ntype Inc {}\n\ntype Dec {}\n\ntype Op = Inc | Dec\n\nfunc step(c Count, op Op) Decision[Count, int] {\n\tmatch op {\n\tcase Inc:\n\t\tEnter[Count]{Next: Count{Value: c.Value + 1}}\n\tcase Dec:\n\t\tEnter[Count]{Next: Count{Value: c.Value - 1}}\n\t}\n}\n\nfunc tick(c Count) Option[Timeout[Op]] { Some{Timeout[Op]{In: 1s, Signal: Inc}} }\n\ntype Counter machine[Count, Op] {\n\tinitial: Count{Value: 7},\n\tstep:    step,\n\tafter:   tick,\n}\n\nfunc from(n int) Count { Count{Value: n} }\n\ntype Seeded machine[Count, Op] {\n\tinitial: from,\n\tstep:    step,\n}\n\nfunc initial[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) S { m.Initial }\n\nfunc start[I, S, E, O, F, R, W](m InputMachine[I, S, E, O, F, R, W], i I) Machine[S, E, O, F, R, W] {\n\tMachine[S, E, O, F, R, W]{Initial: m.Start(i), Step: m.Step, After: m.After, Work: m.Work, Exit: m.Exit}\n}\n\nfunc run[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], es []E) S fails F needs R {\n\tlet mut s = m.Initial\n\tfor e in es {\n\t\tmatch try m.Step(s, e) {\n\t\tcase Enter[S] as x:\n\t\t\ts = x.Next\n\t\tcase _:\n\t\t}\n\t}\n\ts\n}\n\nfunc timer[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) int {\n\tmatch m.After(m.Initial) {\n\tcase Some[Timeout[E]]:\n\t\t1\n\tcase None:\n\t\t0\n\t}\n}\n\nfunc Main(argc int) int {\n\tlet a = initial(Counter).Value\n\tlet b = initial(start(Seeded, argc)).Value\n\tlet c = run(start(Seeded, argc), []Op{Inc, Inc, Dec}).Value\n\ta*100000 + timer(Counter)*10000 + timer(start(Seeded, argc))*1000 + b*10 + c - b\n}\n"
+
+// MachineDeclarationValueLowers: a machine declaration used as a value
+// lowers to the prelude record Go's lowering converts it to: Counter (an
+// initial value and an after clause) to a Machine whose After is its
+// after function's, Seeded (an initial function) to an InputMachine whose
+// Start is that function; an omitted after gives every state None. The
+// program runs on the interpreter to the value Go gives for any argument.
+law MachineDeclarationValueLowers(n int) {
+	let k = ((n % 50) + 50) % 50
+	machineValueRun(k) == "\(7*100000 + 10000 + k*10 + 1)"
+}
+
+// machineValuePrelude is the prelude's declarations a machine value reads,
+// as std declares them, for machineValueRun's std.
+let machineValuePrelude = "type Closer {\n\town Close(),\n}\n\ntype Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n\ntype Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Done[O] { Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]\n\ntype Timeout[E] { In duration, Signal E }\n\ntype Machine[S, E, O, F, R, W] {\n\tInitial S,\n\tStep    func(s S, e E) Decision[S, O] fails F needs R,\n\tAfter   func(s S) Option[Timeout[E]],\n\tWork    func(s S) Option[func(send func(e E)) needs W],\n\tExit    func(s S) Option[func() needs W],\n}\n\ntype InputMachine[I, S, E, O, F, R, W] {\n\tStart func(input I) S,\n\tStep  func(s S, e E) Decision[S, O] fails F needs R,\n\tAfter func(s S) Option[Timeout[E]],\n\tWork  func(s S) Option[func(send func(e E)) needs W],\n\tExit  func(s S) Option[func() needs W],\n}\n"
+
+// machineValueRun is machineValueSrc's Main(n) on the interpreter, or why
+// it did not check, lower or give a value.
+func machineValueRun(n int) string {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write mod" }
+	mem.WriteFile("/m/p.ergo", machineValueSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write src" }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return "mkdir std" }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write builtin" }
+	mem.WriteFile("/std/prelude.ergo", machineValuePrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write prelude" }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: \(r.Diagnostics[0].Message)"
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return "refused: \(rf.Why)" }
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(n)})
+		if res.Kind != interp.RValue {
+			return "interp: \(res.Msg)"
+		}
+		"\(res.V.N)"
 	}
 }
