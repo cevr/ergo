@@ -1,0 +1,691 @@
+// Package judge, continued: Judge is the pure text half of
+// scripts/agreejudge judge (main.go:309-519): it takes one parsed run
+// (ParseOutcomes), the excuse rows (ParseRows, oracle-wrong first, then
+// known-found, as the Go program builds its list) and the
+// interpreter-bound names (ParseBound), and returns the verdict text the
+// Go judge writes plus whether the run passes. The Go program keeps
+// judging until the last JUDGE unit switches nb2agree.sh and
+// nb2laws.sh to this package.
+//
+// The output order is Go's: programs in first-seen order
+// (Outcomes.Names), tiers interp, native, rcnative, then the
+// interpreter-bound lines in bound order, then the stale-row lines in
+// row order, then the count lines and (program mode only) the rc cost
+// line. Map iteration reaches the output nowhere: the counts are named
+// variables, as Go counts them, and the by-name row lists keep row order.
+import option
+import rand
+import strconv
+import strings
+
+// judgeOutcomeAt is v's outcome for (name, tier), the zero outcome when
+// the run holds no such line, as Go's map index yields.
+func judgeOutcomeAt(v Outcomes, name string, tier string) Outcome {
+	let mut out = Outcome{Kind: "", Detail: ""}
+	match v.Got.Get(name + " " + tier) {
+	case option.Some as o:
+		out = o.Value
+	case option.None:
+	}
+	out
+}
+
+// judgeRanAt reports whether the run holds a (name, tier) line.
+func judgeRanAt(v Outcomes, name string, tier string) bool {
+	v.Got.Get(name+" "+tier) != option.None
+}
+
+// judgeTotalAt is v's @count triple for tier at at (0 holds, 1 refused,
+// 2 total), 0 when the run holds no such line.
+func judgeTotalAt(v Outcomes, tier string, at int) int {
+	let mut out = 0
+	match v.Totals.Get(tier) {
+	case option.Some as t:
+		out = t.Value[at]
+	case option.None:
+	}
+	out
+}
+
+// judgeExcuses reports whether row r excuses outcome o on tier: the row
+// names that tier and that kind, and r's text occurs in o's detail.
+func judgeExcuses(r Row, tier string, o Outcome) bool {
+	hasStr(r.Tiers, tier) && r.Kind == o.Kind && strings.Contains(o.Detail, r.Text)
+}
+
+// judgeExcusedWrong reports whether an oracle-wrong row excuses o.
+func judgeExcusedWrong(rows []Row, name string, tier string, o Outcome) bool {
+	for r in rows {
+		if r.Wrong && r.Name == name && judgeExcuses(r, tier, o) {
+			return true
+		}
+	}
+	false
+}
+
+// judgeFailLine is Go's failLine: the line printed for an unexcused
+// failure of (name, tier), with g the program's go outcome.
+func judgeFailLine(laws bool, name string, tier string, o Outcome, g Outcome) string {
+	if laws && tier == "rcnative" {
+		return "FOUND \(name) rc-native: \(o.Detail)"
+	}
+	if laws {
+		return "FOUND \(name) \(tier): \(o.Detail)"
+	}
+	if tier == "interp" {
+		return "DISAGREE \(name): nb2 [\(o.Detail)] go [\(g.Detail)]"
+	}
+	if tier == "native" {
+		return "NATIVE DISAGREE \(name): native [\(o.Detail)] go [\(g.Detail)]"
+	}
+	if o.Kind == "leak" {
+		return "RC NATIVE LEAK \(name): \(o.Detail)"
+	}
+	if o.Kind == "crash" {
+		return "RC NATIVE CRASH \(name): \(o.Detail)"
+	}
+	"RC NATIVE DISAGREE \(name): rc [\(o.Detail)] go [\(g.Detail)]"
+}
+
+// Judge judges one parsed run against its excuse rows and bound names,
+// returning the verdict text and whether the run passes (no counted
+// failure and no stale row), as Go's judge returns its bool. oracle is
+// the text of the program-mode count lines' parenthetical.
+func Judge(v Outcomes, rows []Row, bound []string, oracle string) (string, bool) {
+	let mut out = ""
+	let mut agreeI = 0
+	let mut agreeN = 0
+	let mut agreeRC = 0
+	let mut refI = 0
+	let mut refN = 0
+	let mut refRC = 0
+	let mut failI = 0
+	let mut failN = 0
+	let mut leak = 0
+	let mut crash = 0
+	let mut rcdis = 0
+	let mut wrongC = 0
+	let mut foundC = 0
+	let mut staleC = 0
+	for name in v.Names {
+		let mut byName = []Row{}
+		for r in rows {
+			if r.Name == name {
+				byName = byName.Append(r)
+			}
+		}
+		let g = judgeOutcomeAt(v, name, "go")
+		let pin = InterpBound(judgeOutcomeAt(v, name, "interp")) && hasStr(bound, name)
+		let mut excused = [][]string{}
+		for tier in judgeTiers {
+			if !judgeRanAt(v, name, tier) {
+				continue
+			}
+			let o = judgeOutcomeAt(v, name, tier)
+			if tier == "interp" && InterpBound(o) {
+				if !hasStr(bound, name) {
+					failI += 1
+					out = out + "FOUND \(name) interp: unlisted interpreter bound refusal: \(o.Detail)\n"
+				}
+				continue
+			}
+			if o.Kind == "agree" {
+				if tier == "interp" {
+					agreeI += 1
+				} else if tier == "native" {
+					agreeN += 1
+				} else {
+					agreeRC += 1
+				}
+				continue
+			}
+			if o.Kind == "refused" {
+				if pin {
+					continue
+				}
+				if tier == "interp" {
+					refI += 1
+					out = out + "REFUSED \(name): \(o.Detail)\n"
+				} else if tier == "native" {
+					refN += 1
+				} else {
+					refRC += 1
+				}
+				continue
+			}
+			let mut by = -1
+			for i, r in byName {
+				if judgeExcuses(r, tier, o) {
+					by = i
+				}
+			}
+			if by >= 0 {
+				for excused.Len() <= by {
+					excused = excused.Append([]string{})
+				}
+				excused[by] = excused[by].Append(tier)
+				continue
+			}
+			if pin {
+				continue
+			}
+			if o.Kind == "leak" {
+				leak += 1
+			} else if o.Kind == "crash" {
+				crash += 1
+			} else if tier == "rcnative" {
+				rcdis += 1
+			} else if tier == "interp" {
+				failI += 1
+			} else {
+				failN += 1
+			}
+			out = out + judgeFailLine(v.Laws, name, tier, o, g) + "\n"
+			for r in byName {
+				out = out + "  row \(r.List) excuses only \(strings.Join(r.Tiers, ",")) \(r.Kind) \(strconv.Quote(r.Text)): \(r.Line)\n"
+			}
+		}
+		let mut wrong = false
+		let mut found = false
+		for i, r in byName {
+			let mut ts = []string{}
+			if i < excused.Len() {
+				ts = excused[i]
+			}
+			if ts.Len() == 0 {
+				continue
+			}
+			if r.Wrong {
+				wrong = true
+				out = out + "ORACLE WRONG \(name) \(strings.Join(ts, ",")): \(r.Reason)\n"
+			} else {
+				found = true
+				out = out + "KNOWN FOUND \(name) \(strings.Join(ts, ",")) \(r.Kind) (\(r.Reason))\n"
+			}
+		}
+		if wrong {
+			wrongC += 1
+		}
+		if found {
+			foundC += 1
+		}
+	}
+	for name in bound {
+		if !InScope(v, name) {
+			continue
+		}
+		let o = judgeOutcomeAt(v, name, "interp")
+		if !InterpBound(o) {
+			staleC += 1
+			let mut state = o.Kind
+			if state == "" {
+				state = "not in the run"
+			}
+			out = out + "STALE ROW interp-bound \(name): its interp is \(state), not an interpreter bound refusal; delete its line\n"
+			continue
+		}
+		let mut bad = ""
+		for tier in []string{"native", "rcnative"} {
+			if bad != "" {
+				continue
+			}
+			let t = judgeOutcomeAt(v, name, tier)
+			if t.Kind == "agree" || judgeExcusedWrong(rows, name, tier, t) {
+				continue
+			}
+			let mut state = t.Kind
+			if state == "" {
+				state = "not in the run"
+			}
+			bad = "\(tier) is \(state) \(strings.TrimSpace(t.Detail))"
+		}
+		if bad != "" {
+			staleC += 1
+			out = out + "STALE ROW interp-bound \(name): \(bad); its line promises native and rcnative agree\n"
+			continue
+		}
+		out = out + "INTERP BOUND \(name): \(strings.TrimSpace(o.Detail))\n"
+	}
+	for r in rows {
+		for tier in r.Tiers {
+			let o = judgeOutcomeAt(v, r.Name, tier)
+			if !failing(o.Kind) && InScope(v, r.Name) {
+				staleC += 1
+				let mut state = o.Kind
+				if state == "" && v.Laws {
+					state = "holding or refused"
+				} else if state == "" {
+					state = "not in the run"
+				}
+				out = out + "STALE ROW \(r.Name) \(tier): \(r.List) names it but it is \(state); delete the tier from its row\n"
+			}
+		}
+	}
+	let mut rcfail = ""
+	if rcdis > 0 {
+		rcfail = " disagree \(rcdis)"
+	}
+	if v.Laws {
+		out = out + "laws holds \(judgeTotalAt(v, "interp", 0)) refused \(judgeTotalAt(v, "interp", 1)) disagree \(failI) of \(judgeTotalAt(v, "interp", 2))\n"
+		out = out + "native laws holds \(judgeTotalAt(v, "native", 0)) refused \(judgeTotalAt(v, "native", 1)) disagree \(failN) of \(judgeTotalAt(v, "native", 2))\n"
+		out = out + "rc native laws holds \(judgeTotalAt(v, "rcnative", 0)) leak \(leak) crash \(crash)\(rcfail) refused \(judgeTotalAt(v, "rcnative", 1)) of \(judgeTotalAt(v, "rcnative", 2))\n"
+		out = out + "known found \(foundC) stale rows \(staleC)\n"
+	} else {
+		let n = v.Names.Len()
+		out = out + "agree \(agreeI) refused \(refI) disagree \(failI) of \(n) (\(oracle))\n"
+		out = out + "native agree \(agreeN) refused \(refN) disagree \(failN) of \(n) (\(oracle))\n"
+		out = out + "rc native agree \(agreeRC) leak \(leak) crash \(crash)\(rcfail) refused \(refRC) of \(n) (\(oracle))\n"
+		out = out + "oracle wrong \(wrongC) known found \(foundC) stale rows \(staleC)\n"
+		if v.Costs.Len() > 0 {
+			let mut dups = 0
+			let mut drops = 0
+			let mut ins = 0
+			for x in v.Costs {
+				dups = dups + x.Dups
+				drops = drops + x.Drops
+				ins = ins + x.Ins
+			}
+			out = out + "rc cost dups \(dups) drops \(drops) ins \(ins)\n"
+		}
+	}
+	(out, failI == 0 && failN == 0 && leak == 0 && crash == 0 && rcdis == 0 && staleC == 0)
+}
+
+// judgeByText parses the four input texts as the Go program's run does
+// (oracle-wrong list first, so the seen pairs carry into known-found)
+// and judges them with oracle "o"; a refused parse yields ("", false).
+func judgeByText(outcomesData string, wrongData string, knownData string, boundData string, laws bool) (string, bool) {
+	let v = ParseOutcomes(outcomesData, laws) catch {
+	case BadInput:
+		return ("", false)
+	}
+	let (wrongRows, seen1) = ParseRows("oracle-wrong.txt", wrongData, true, Map[string, bool]{}) catch {
+	case BadRow:
+		return ("", false)
+	}
+	let (knownRows, _) = ParseRows("known-found.txt", knownData, false, seen1) catch {
+	case BadRow:
+		return ("", false)
+	}
+	let boundList = ParseBound("interp-bound.txt", boundData) catch {
+	case BadRow:
+		return ("", false)
+	}
+	let mut allRows = wrongRows
+	for r in knownRows {
+		allRows = allRows.Append(r)
+	}
+	Judge(v, allRows, boundList, "o")
+}
+
+// JudgeMatchesTheGoCases: the concrete cases of scripts/agreejudge
+// main_test.go, on the same input texts and with the same expected
+// substrings and pass/fail the Go tests assert (the taskheap crash, the
+// rc cost line, the stale row on an agreeing tier, and the six
+// interpreter-bound cases).
+test JudgeMatchesTheGoCases {
+	let (out1, pass1) = judgeByText(
+		"taskheap go oracle value p4\ntaskheap interp disagree overwrite live local\ntaskheap native agree \ntaskheap rcnative crash exit 139\n",
+		"",
+		"taskheap interp disagree overwrite live local -- found-task-rc-interp.md\n",
+		"", false)
+	assert !pass1 && strings.Contains(out1, "RC NATIVE CRASH taskheap: exit 139\n  row known-found.txt excuses only interp disagree")
+
+	let baseCost = "a go oracle value \na interp agree \na native agree \na rcnative agree \nb go oracle value \nb interp agree \nb native agree \nb rcnative agree \n"
+	let (out2, pass2) = judgeByText(baseCost+"a rccost dups=3 drops=7 ins=11\nb rccost dups=4 drops=5 ins=6\n", "", "", "", false)
+	assert pass2 && strings.Contains(out2, "rc cost dups 7 drops 12 ins 17\n")
+	let (out2b, pass2b) = judgeByText(baseCost, "", "", "", false)
+	assert pass2b && !strings.Contains(out2b, "rc cost")
+
+	let (out3, pass3) = judgeByText(
+		"taskheap go oracle value p4\ntaskheap interp agree \ntaskheap native agree \ntaskheap rcnative crash exit 139\n",
+		"",
+		"taskheap interp disagree overwrite live local -- found-task-rc-interp.md\ntaskheap rcnative crash exit 139 -- found-taskheap-rc-native-crash.md\n",
+		"", false)
+	assert !pass3 && strings.Contains(out3, "STALE ROW taskheap interp:")
+	assert strings.Contains(out3, "stale rows 1\n")
+
+	let (out4, pass4) = judgeByText(
+		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native agree \ndeep rcnative agree \nslow go oracle value g\nslow interp refused refused nb2 interp: step budget spent\nslow native agree \nslow rcnative agree \nplain go oracle value g\nplain interp agree \nplain native agree \nplain rcnative agree \n",
+		"", "", "# the interpreter's bounds\nslow\ndeep\n", false)
+	assert pass4
+	assert strings.Contains(out4, "INTERP BOUND deep: refused interp: the call stack passes the interpreter's bound\n")
+	assert strings.Contains(out4, "INTERP BOUND slow: refused nb2 interp: step budget spent\n")
+	assert strings.Count(out4, "INTERP BOUND ") == 2
+	assert strings.Contains(out4, "agree 1 refused 0 disagree 0 of 3 (o)\n")
+
+	let (out5, pass5) = judgeByText(
+		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native agree \ndeep rcnative agree \n",
+		"", "", "# no programs yet\n", false)
+	assert !pass5 && strings.Contains(out5, "FOUND deep interp: unlisted interpreter bound refusal:")
+
+	let (out6, pass6) = judgeByText(
+		"deep go oracle value g\ndeep interp agree \ndeep native agree \ndeep rcnative agree \n",
+		"", "", "deep\n", false)
+	assert !pass6 && strings.Contains(out6, "STALE ROW interp-bound deep: its interp is agree")
+	assert !strings.Contains(out6, "INTERP BOUND ")
+
+	let (out7, pass7) = judgeByText(
+		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native disagree value x\ndeep rcnative agree \n",
+		"", "", "deep\n", false)
+	assert !pass7 && strings.Contains(out7, "STALE ROW interp-bound deep: native is disagree value x")
+
+	let (out8, pass8) = judgeByText(
+		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native agree \ndeep rcnative crash exit 139\n",
+		"", "", "deep\n", false)
+	assert !pass8 && strings.Contains(out8, "STALE ROW interp-bound deep: rcnative is crash exit 139")
+
+	let (out9, pass9) = judgeByText(
+		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native disagree value x\ndeep rcnative agree \n",
+		"deep native disagree value x -- the Go route prints x; the language prints g\n", "", "deep\n", false)
+	assert pass9 && strings.Contains(out9, "INTERP BOUND deep:")
+}
+
+// judgeLawKinds are the kinds a tier's outcome may hold in the laws
+// below: agree and refused, plus the failures the tier carries.
+func judgeLawKinds(tier string) []string {
+	if tier == "rcnative" {
+		return []string{"agree", "refused", "disagree", "leak", "crash"}
+	}
+	[]string{"agree", "refused", "disagree"}
+}
+
+// judgeLawPkg is the package of a law name: the text before its last dot.
+func judgeLawPkg(name string) string {
+	let mut pkg = name
+	let dot = strings.LastIndex(name, ".")
+	if dot > 0 {
+		pkg = name[0:dot]
+	}
+	pkg
+}
+
+// JudgeExcusesOnlyWhatARowNames: a seeded run of up to four programs
+// with random outcomes per tier against random rows of both lists. The
+// verdict's pass flag and its count lines are the model's: a failure
+// counts unless a row names its program, tier, kind and a text its
+// detail contains; a row is stale on each tier it names that does not
+// fail. (The Go test it ports, TestJudgeExcusesOnlyWhatARowNames in
+// scripts/agreejudge/main_test.go, draws the same shapes from its seed.)
+law JudgeExcusesOnlyWhatARowNames(seed uint64) {
+	let r = rand.Seeded(seed)
+	let details = []string{"exit 139", "value a", "value b exit 2"}
+	let texts = []string{"139", "a", "b", "value"}
+	let mut outs = ""
+	let k = 1 + r.IntN(4)
+	for i in 0..k {
+		let name = "p\(i)"
+		outs = outs + "\(name) go oracle value g\n"
+		for tier in judgeTiers {
+			let kinds = judgeLawKinds(tier)
+			outs = outs + "\(name) \(tier) \(kinds[r.IntN(kinds.Len())]) \(details[r.IntN(details.Len())])\n"
+		}
+	}
+	let mut wrongData = ""
+	let mut knownData = ""
+	for i in 0..k+1 {
+		if r.IntN(3) == 0 {
+			continue
+		}
+		let name = "p\(i)"
+		let mut free = []int{0, 1, 2}
+		for j in 0..3 {
+			let s = r.IntN(3)
+			let tmp = free[j]
+			free[j] = free[s]
+			free[s] = tmp
+		}
+		let mut used = 0
+		for _ in 0..2 {
+			if used < free.Len() {
+				let m = 1 + r.IntN(free.Len()-used)
+				let mut ts = []string{}
+				for j in used..used+m {
+					ts = ts.Append(judgeTiers[free[j]])
+				}
+				let rcOnly = ts.Len() == 1 && ts[0] == "rcnative"
+				let list = r.IntN(2)
+				let mut kind = "disagree"
+				if rcOnly && list == 1 {
+					kind = []string{"disagree", "leak", "crash"}[r.IntN(3)]
+				}
+				let line = "\(name) \(strings.Join(ts, ",")) \(kind) \(texts[r.IntN(texts.Len())]) -- r\n"
+				if list == 0 {
+					wrongData = wrongData + line
+				} else {
+					knownData = knownData + line
+				}
+				used = used + m
+			}
+		}
+	}
+	let v = ParseOutcomes(outs, false) catch {
+	case BadInput:
+		return false
+	}
+	let (wrongRows, seen1) = ParseRows("oracle-wrong.txt", wrongData, true, Map[string, bool]{}) catch {
+	case BadRow:
+		return false
+	}
+	let (knownRows, _) = ParseRows("known-found.txt", knownData, false, seen1) catch {
+	case BadRow:
+		return false
+	}
+	let mut allRows = wrongRows
+	for row in knownRows {
+		allRows = allRows.Append(row)
+	}
+	let mut agreeI = 0
+	let mut agreeN = 0
+	let mut agreeRC = 0
+	let mut refI = 0
+	let mut refN = 0
+	let mut refRC = 0
+	let mut failI = 0
+	let mut failN = 0
+	let mut leak = 0
+	let mut crash = 0
+	let mut rcdis = 0
+	let mut wrongC = 0
+	let mut foundC = 0
+	let mut staleC = 0
+	for name in v.Names {
+		let mut w = false
+		let mut f = false
+		for tier in judgeTiers {
+			let o = judgeOutcomeAt(v, name, tier)
+			if o.Kind == "agree" {
+				if tier == "interp" {
+					agreeI += 1
+				} else if tier == "native" {
+					agreeN += 1
+				} else {
+					agreeRC += 1
+				}
+			}
+			if o.Kind == "refused" {
+				if tier == "interp" {
+					refI += 1
+				} else if tier == "native" {
+					refN += 1
+				} else {
+					refRC += 1
+				}
+			}
+			let mut excused = false
+			for row in allRows {
+				if row.Name == name && hasStr(row.Tiers, tier) && row.Kind == o.Kind && strings.Contains(o.Detail, row.Text) {
+					excused = true
+					if row.Wrong {
+						w = true
+					} else {
+						f = true
+					}
+				}
+			}
+			if failing(o.Kind) && !excused {
+				if o.Kind == "leak" {
+					leak += 1
+				} else if o.Kind == "crash" {
+					crash += 1
+				} else if tier == "rcnative" {
+					rcdis += 1
+				} else if tier == "interp" {
+					failI += 1
+				} else {
+					failN += 1
+				}
+			}
+		}
+		if w {
+			wrongC += 1
+		}
+		if f {
+			foundC += 1
+		}
+	}
+	for row in allRows {
+		for tier in row.Tiers {
+			if !failing(judgeOutcomeAt(v, row.Name, tier).Kind) {
+				staleC += 1
+			}
+		}
+	}
+	let (out, pass) = Judge(v, allRows, []string{}, "o")
+	let n = v.Names.Len()
+	let mut rcfail = ""
+	if rcdis > 0 {
+		rcfail = " disagree \(rcdis)"
+	}
+	let wantLines = "agree \(agreeI) refused \(refI) disagree \(failI) of \(n) (o)\n" +
+		"native agree \(agreeN) refused \(refN) disagree \(failN) of \(n) (o)\n" +
+		"rc native agree \(agreeRC) leak \(leak) crash \(crash)\(rcfail) refused \(refRC) of \(n) (o)\n" +
+		"oracle wrong \(wrongC) known found \(foundC) stale rows \(staleC)\n"
+	let wantPass = failI+failN+leak+crash+rcdis+staleC == 0
+	pass == wantPass && strings.HasSuffix(out, wantLines)
+}
+
+// JudgeLawsScopesStaleToTheRun: a seeded laws-mode run (the Go test
+// TestLawsJudgeScopesStaleToTheRun): random failing (law, tier) lines
+// over the packages its @scope lines cover, and random known-found
+// rows. The verdict's pass flag and count lines are the model's: a row
+// is stale only on a tier of a law the run covered that did not fail.
+law JudgeLawsScopesStaleToTheRun(seed uint64) {
+	let r = rand.Seeded(seed)
+	let details = []string{"exit 139", "value a", "value b exit 2"}
+	let texts = []string{"139", "a", "b", "value"}
+	let pkgs = []string{"json", "bits", "compiler/syntax"}
+	let mut outs = ""
+	let mut covered = []string{}
+	if r.IntN(4) == 0 {
+		outs = outs + "@scope all\n"
+		for p in pkgs {
+			covered = covered.Append(p)
+		}
+	}
+	for p in pkgs {
+		if !hasStr(covered, p) && r.IntN(2) == 0 {
+			covered = covered.Append(p)
+			let mut target = "./" + p
+			if !strings.Contains(p, "/") {
+				target = "./std/" + p
+			}
+			outs = outs + "@scope \(target)\n"
+		}
+	}
+	for tier in judgeTiers {
+		outs = outs + "@count \(tier) 3 1 9\n"
+	}
+	let mut lawNames = []string{}
+	for p in pkgs {
+		for j in 0..2 {
+			lawNames = lawNames.Append("\(p).Law\(j)")
+		}
+	}
+	for lawName in lawNames {
+		if hasStr(covered, judgeLawPkg(lawName)) {
+			for tier in judgeTiers {
+				if r.IntN(2) != 0 {
+					let mut kind = "disagree"
+					if tier == "rcnative" {
+						kind = []string{"leak", "crash"}[r.IntN(2)]
+					}
+					outs = outs + "\(lawName) \(tier) \(kind) \(details[r.IntN(details.Len())])\n"
+				}
+			}
+		}
+	}
+	let mut knownData = ""
+	for lawName in lawNames {
+		if r.IntN(2) != 0 {
+			let tier = judgeTiers[r.IntN(3)]
+			let mut kind = "disagree"
+			if tier == "rcnative" {
+				kind = []string{"disagree", "leak", "crash"}[r.IntN(3)]
+			}
+			knownData = knownData + "\(lawName) \(tier) \(kind) \(texts[r.IntN(texts.Len())]) -- r\n"
+		}
+	}
+	let v = ParseOutcomes(outs, true) catch {
+	case BadInput:
+		return false
+	}
+	let (knownRows, _) = ParseRows("known-found.txt", knownData, false, Map[string, bool]{}) catch {
+	case BadRow:
+		return false
+	}
+	let mut failI = 0
+	let mut failN = 0
+	let mut leak = 0
+	let mut crash = 0
+	let mut rcdis = 0
+	let mut foundC = 0
+	let mut staleC = 0
+	for name in v.Names {
+		let mut f = false
+		for tier in judgeTiers {
+			let o = judgeOutcomeAt(v, name, tier)
+			let mut excused = false
+			for row in knownRows {
+				if row.Name == name && hasStr(row.Tiers, tier) && row.Kind == o.Kind && strings.Contains(o.Detail, row.Text) {
+					excused = true
+					f = true
+				}
+			}
+			if failing(o.Kind) && !excused {
+				if o.Kind == "leak" {
+					leak += 1
+				} else if o.Kind == "crash" {
+					crash += 1
+				} else if tier == "rcnative" {
+					rcdis += 1
+				} else if tier == "interp" {
+					failI += 1
+				} else {
+					failN += 1
+				}
+			}
+		}
+		if f {
+			foundC += 1
+		}
+	}
+	for row in knownRows {
+		for tier in row.Tiers {
+			if !failing(judgeOutcomeAt(v, row.Name, tier).Kind) && hasStr(covered, judgeLawPkg(row.Name)) {
+				staleC += 1
+			}
+		}
+	}
+	let (out, pass) = Judge(v, knownRows, []string{}, "o")
+	let mut rcfail = ""
+	if rcdis > 0 {
+		rcfail = " disagree \(rcdis)"
+	}
+	let wantLines = "laws holds 3 refused 1 disagree \(failI) of 9\n" +
+		"native laws holds 3 refused 1 disagree \(failN) of 9\n" +
+		"rc native laws holds 3 leak \(leak) crash \(crash)\(rcfail) refused 1 of 9\n" +
+		"known found \(foundC) stale rows \(staleC)\n"
+	let wantPass = failI+failN+leak+crash+rcdis+staleC == 0
+	pass == wantPass && strings.HasSuffix(out, wantLines)
+}
