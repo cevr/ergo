@@ -2,7 +2,7 @@ import bits
 import math
 import option
 import slices
-import go strconv
+import strconv
 import strings
 import utf8
 
@@ -966,7 +966,10 @@ func Int64FromBits(bits uint64) int64 {
 }
 
 func formatFloat(f float64, width uint8) string {
-	strconv.FormatFloat(f, 'g', -1, int(width))
+	if width == uint8(32) {
+		return strconv.FormatFloat32(float32(f), 'g', -1)
+	}
+	strconv.FormatFloat(f, 'g', -1)
 }
 
 // StringifyVal formats a runtime value for string interpolation and user printing.
