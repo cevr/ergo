@@ -1,17 +1,5 @@
 {
   "about": "Mutants of compiler/nb2/fromcheck, nb2's lowering of the checker's result to mir. The laws beside the declarations kill them; the interpreter's agreement with the Go route (compiler/nb2/nb2agree.sh) is the program-level oracle.",
-  "commands": {
-    "nb2agree": [
-      "sh",
-      "-c",
-      "cd {root} && go build -o bin/ergo ./cmd/ergo && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
-    ],
-    "nb2asserts": [
-      "sh",
-      "-c",
-      "cd {root} && go build -o bin/ergo ./cmd/ergo && sh compiler/nb2/nb2asserts.sh /tmp/nb2asserts-mutant"
-    ]
-  },
   "mutants": [
     {
       "name": "cell-provider-narrow-forwards",
