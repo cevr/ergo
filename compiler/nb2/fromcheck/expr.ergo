@@ -633,6 +633,26 @@ func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 			}
 		}
 		-1
+	case syntax.IndexExpr as ie:
+		// An index expression the checker left untyped with its base (a
+		// local bound from a handle's operation, whose type lowering owes
+		// already: st.Data[idx] of s.env.state.Get()): the base type's
+		// element, a slice's or an array's (arrays lower as slices) or a
+		// map's value. Any other base, or none, stays untyped.
+		let bt = try optType(pb, fb, ie.X)
+		if bt < 0 {
+			return -1
+		}
+		let k = pb.tab.Types[bt].Kind
+		if k == mir.KSlice {
+			pb.owed = pb.owed + 1
+			return pb.tab.Types[bt].Elem
+		}
+		if k == mir.KMap {
+			pb.owed = pb.owed + 1
+			return pb.tab.Types[bt].Value
+		}
+		-1
 	case syntax.CallExpr as ce:
 		let fs = match syntax.ViewOf((try parsedOf(pb, fb)).Tree, ce.Fun) {
 		case syntax.SelectorExpr as s:
@@ -665,6 +685,106 @@ func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 	case _:
 		-1
 	}
+}
+
+// owedIndexStd is the std the laws mount: core's Lengthed (the Len of a
+// slice, a Map and a string, as std/core declares it) and sync's Ref, cut
+// to the declarations the programs use (blockexit_test's recipe: a checked
+// program binds only the runtime's real Go types).
+let owedIndexStdCore = "type Lengthed {\n\tLen() int,\n}\n\nextern go len func Len[T own](xs []T) int implements Lengthed\n\nextern go len func Len[K comparable, V own](m Map[K, V]) int implements Lengthed\n\nextern go len func Len(s string) int implements Lengthed\n"
+
+let owedIndexStdSync = "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tSet(v T),\n\tUpdate(f func(v T) T),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n"
+
+// owedIndexSrc is a function whose .Len() receivers are index expressions
+// the checker left untyped with their bases: Get() is a handle's
+// operation, so the local bound to it, a field of it and that field's
+// element are untyped too (checker ask 13 and 10), and no type is recorded
+// at st.data[n]. FromMut borrows its slice: a Go pointer receiver's
+// nearest Ergo form.
+let owedIndexSrc = "import sync\n\ntype rec {\n\tdata [][]byte,\n}\n\nfunc FromCell(n int) int {\n\tlet c = sync.NewRef(rec{data: [][]byte{[]byte{1, 2, 3}, []byte{9}}})\n\tlet st = c.Get()\n\tst.data[n].Len()\n}\n\nfunc FromMut(xs mut [][]byte, i int) int {\n\t(*xs)[i].Len()\n}\n\nfunc Words() [][]byte {\n\t[][]byte{[]byte{1, 2}, []byte{7}}\n}\n\nfunc Main(n int) int {\n\tlet mut xs [][]byte = Words()\n\tFromCell(n) + FromMut(&xs, n)\n}\n"
+
+// owedIndexMapSrc is the same over a map base. The checker refuses a Map
+// read (S108), so its program is lowered as gap lowers a refused package,
+// past the diagnostic.
+let owedIndexMapSrc = "import sync\n\nfunc Main() int {\n\tlet c = sync.NewRef(Map[string, []byte]{\"a\": []byte{1, 2, 3}})\n\tlet m = c.Get()\n\tm[\"a\"].Len()\n}\n"
+
+// owedIndexRows is sync.Ref's extern table, as std/native.externs has it.
+let owedIndexRows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\ngithub.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\ngithub.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\n"
+
+func owedIndexProg(src string, mustCheck bool) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/core") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir core") }
+	mem.MkdirAll("/std/sync") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir sync") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/core/core.ergo", owedIndexStdCore) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write core") }
+	mem.WriteFile("/std/sync/sync.ergo", owedIndexStdSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write sync") }
+	let rows = Rows(owedIndexRows) catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if mustCheck && !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// LenOnAnIndexReceiver: a .Len() whose receiver is an index expression the
+// checker left untyped with its base is the sequence's length: localType
+// gives the base type's element, and the interpreter gives Go's value (5
+// for data[0] + xs[0], 2 for data[1] + xs[1], 3 for a map's value). Its
+// bases are a handle operation's result (so a field of it and that field's
+// element are untyped too: compiler/build's Stat and ReadDir,
+// st.Data[idx].Len()), a borrowed slice, and a map (which the checker
+// refuses to read: S108). It was one of the self-build's "call:
+// unresolved selector Len" refusals.
+law LenOnAnIndexReceiver() {
+	let (mp, err) = owedIndexProg(owedIndexSrc, true)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 100000)
+	let r0 = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(0)})
+	assert r0.Kind == interp.RValue
+	assert r0.V.N == 5
+	let r1 = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(1)})
+	assert r1.Kind == interp.RValue
+	assert r1.V.N == 2
+	let (mm, merr) = owedIndexProg(owedIndexMapSrc, false)
+	assert merr == ""
+	let mprog = match mm {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut mm2 = interp.New(mprog, 100000)
+	let mr = interp.Call(&mm2, mprog.Entry, []interp.V{})
+	assert mr.Kind == interp.RValue
+	assert mr.V.N == 3
+	true
 }
 
 func interpolated(pb mut Pb, fb mut Fb, is syntax.InterpolatedString) int fails Refused {
