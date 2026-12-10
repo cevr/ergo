@@ -1,0 +1,25 @@
+{
+  "about": "compiler/nb2/cmd/nb2run: the run's exit status, mapped by exitCodeOf and failed as os.Exit by main.",
+  "mutants": [
+    {
+      "name": "nb2run-exit-range-accepts-126-to-128",
+      "origin": "nb2run-exits-through-os-exit",
+      "file": "compiler/nb2/cmd/nb2run/exit.ergo",
+      "decl": "exitCodeOf",
+      "from": "\t\tif code >= 1 && code <= 125 || code >= 129 && code <= 192 { code } else { 1 }\n",
+      "to": "\t\tif code >= 1 && code <= 192 { code } else { 1 }\n",
+      "rule": "An os.Exit code is passed through only in 1..125 and 129..192: 126, 127 and 128 map to 1.",
+      "killers": ["compiler/nb2/cmd/nb2run:law:ExitCodeOfARunIsTheOldOne"]
+    },
+    {
+      "name": "nb2run-exit-int-result-mask-dropped",
+      "origin": "nb2run-exits-through-os-exit",
+      "file": "compiler/nb2/cmd/nb2run/exit.ergo",
+      "decl": "exitCodeOf",
+      "from": "\t\tn & 255\n",
+      "to": "\t\tn\n",
+      "rule": "An int Main result is the exit status's low byte: n & 255, not n.",
+      "killers": ["compiler/nb2/cmd/nb2run:law:ExitCodeOfARunIsTheOldOne"]
+    }
+  ]
+}

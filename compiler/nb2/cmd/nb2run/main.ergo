@@ -32,14 +32,14 @@ import os
 import strings
 import go goos os
 
-func refuse(why string) needs io.Stderr | go.Foreign {
+func refuse(why string) fails os.Exit needs io.Stderr {
 	io.Stderr.Eprint("refused: " + why + "\n")
-	goos.Exit(1)
+	return os.Exit{Code: 1, Message: ""}
 }
 
-func fault(why string) needs io.Stderr | go.Foreign {
+func fault(why string) fails os.Exit needs io.Stderr {
 	io.Stderr.Eprint("nb2: " + why + "\n")
-	goos.Exit(3)
+	return os.Exit{Code: 3, Message: ""}
 }
 
 // stdAbove is the folder std in from or a folder above it ("": none).
@@ -113,11 +113,11 @@ func same(a outcome, b outcome) bool {
 	a.out == b.out && a.r.Kind == b.r.Kind && a.r.Msg == b.r.Msg && a.r.Fail == b.r.Fail && a.r.V.N == b.r.V.N && a.r.V.S == b.r.V.S
 }
 
-func main() needs os.Ambient | go.Foreign {
+func main() fails os.Exit needs os.Ambient | go.Foreign {
 	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), modcheck.Expander: contentmap.Expanding } {
 		let args = os.Process.Args()
 		if args.Len() == 0 {
-			refuse("usage: nb2run DIR [ARGS...]")
+			try refuse("usage: nb2run DIR [ARGS...]")
 			return
 		}
 		let dir = args[0]
@@ -131,28 +131,28 @@ func main() needs os.Ambient | go.Foreign {
 		}
 		let src = fs.Files.ReadFile(filepath.Join([]string{dir, "prog.ergo"})) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
-			refuse("cannot read \(dir)/prog.ergo")
+			try refuse("cannot read \(dir)/prog.ergo")
 			return
 		}
 		let isMain = strings.HasPrefix(src, "func main()") || strings.Contains(src, "\nfunc main()")
 		let prog = nb2.Compile(dir, std, packages(dir, "."), "prog", if isMain { "main" } else { "Main" }) catch {
 		case fromcheck.Refused as r:
-			refuse(r.Why)
+			try refuse(r.Why)
 			return
 		case nb2.CheckFailed as c:
-			refuse("by the checker: " + nb2.FindingLine(c.Findings[0]))
+			try refuse("by the checker: " + nb2.FindingLine(c.Findings[0]))
 			return
 		}
 		let bad = mir.ProgramLayoutErrs(prog)
 		if bad.Len() > 0 {
-			refuse("layout: " + bad[0])
+			try refuse("layout: " + bad[0])
 			return
 		}
 		let ssa = mir.ProgramToSSA(prog)
 		for fi in 0..ssa.Funcs.Len() {
 			let errs = mir.Verify(ssa, fi)
 			if errs.Len() > 0 {
-				fault("ssa invalid: " + errs[0])
+				try fault("ssa invalid: " + errs[0])
 				return
 			}
 		}
@@ -160,30 +160,33 @@ func main() needs os.Ambient | go.Foreign {
 		let pre = run(prog, entryArgs)
 		let post = run(ssa, entryArgs)
 		if !same(pre, post) {
-			fault("ssa differs from the plain form")
+			try fault("ssa differs from the plain form")
 			return
 		}
 		let r = post.r
 		if r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ") {
-			refuse(r.Msg)
+			try refuse(r.Msg)
 			return
 		}
 		io.Stdout.Print(post.out)
 		if r.Kind == interp.RDefect {
 			io.Stderr.Eprint(r.Msg + "\n")
-			goos.Exit(2)
+			try exitWith(exitCodeOf(0, r.V.N, exitDefect))
 			return
 		}
 		if !isMain {
 			if r.Kind == interp.RFail {
-				refuse("a failing Main")
+				try refuse("a failing Main")
 				return
 			}
 			if prog.Funcs[prog.Entry].Result == mir.TString {
 				io.Stdout.Print(r.V.S)
 				return
 			}
-			goos.Exit(r.V.N & 255)
+			// The one exit os.Exit cannot carry: an int result's low byte may be
+			// 126..128 or 193..255, outside os.Code, and the executable exits
+			// with it.
+			goos.Exit(exitCodeOf(0, r.V.N, exitIntResult))
 			return
 		}
 		if r.Kind == interp.RValue {
@@ -198,14 +201,13 @@ func main() needs os.Ambient | go.Foreign {
 				if msg != "" {
 					io.Stderr.Eprint(msg + "\n")
 				}
-				goos.Exit(code)
-				return
+			} else {
+				io.Stderr.Eprint((if msg != "" { msg } else { "error: os.Exit code \(code) is outside 1..125 and 129..192" }) + "\n")
 			}
-			io.Stderr.Eprint((if msg != "" { msg } else { "error: os.Exit code \(code) is outside 1..125 and 129..192" }) + "\n")
-			goos.Exit(1)
+			try exitWith(exitCodeOf(code, r.V.N, exitOsExit))
 			return
 		}
 		io.Stderr.Eprint("error: " + interp.TextOf(prog.Types, f.Fails[r.Fail], r.V, f.Name) + "\n")
-		goos.Exit(1)
+		try exitWith(exitCodeOf(0, r.V.N, exitOtherFailure))
 	}
 }
