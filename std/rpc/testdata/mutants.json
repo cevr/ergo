@@ -55,7 +55,7 @@
       "file": "std/rpc/exits.ergo",
       "decl": "runCalls",
       "from": "\t\t\tfail err\n",
-      "to": "\t\t\tlet _ = err\n",
+      "to": "\t\t\tlet _ = err\n\t\t\treturn\n",
       "rule": "emit's failure ends exitLines with that failure.",
       "killers": [
         "std/rpc:law:ExitsAgreesWithGo"

@@ -11,7 +11,6 @@ import strconv
 import strings
 import sync
 import task
-import tasks
 
 // exitsBody is exits: the json array of each Request's Exit, in the order
 // the calls end.
@@ -35,34 +34,42 @@ func exitLinesBody[R](envelopes []Envelope, handle own func(tag string, payload 
 
 // runCalls runs each Request of envelopes (Ack, Ping and Eof mean nothing
 // over HTTP) on a task of its own and gives each Exit line to each, on the
-// caller's task, as its call ends. each's failure ends runCalls: the calls
-// left are stopped through cancel, so each call's own task still contains
-// its defect, as runtime/v1's Guarded does, and waited for. A stop of the
-// caller ends it too: the frame's end stops the calls left and waits.
+// caller's task, as its call ends. The calls are the tasks of one starter,
+// which holds them until done ends: their releases (a stop of a call still
+// running) raise any defect in the starter, whose exit holds it, as
+// runtime/v1's Guarded holds a call's defect. each's failure ends runCalls
+// once the calls left have stopped; a stop of the caller stops them too.
 func runCalls[E, R](envelopes []Envelope, handle own func(tag string, payload string) string fails Failed needs R, each func(line string) fails E) fails E needs R {
 	let ended = queue.New[string](envelopes.Len())
-	let cancel = queue.New[bool](0)
-	let calls = tasks.NewSet[cannotFail](tasks.FailFast)
+	let done = queue.New[bool](0)
 	let mut n = 0
 	for e in envelopes {
-		if e.Tag != "Request" {
-			continue
+		if e.Tag == "Request" {
+			n = n + 1
 		}
-		let id = if e.ID == "" { "null" } else { e.ID }
-		let tag = e.RPC
-		let payload = if e.Payload == "" { "{}" } else { e.Payload }
-		tasks.Go(calls, func() fails cannotFail needs R {
-			let line = exitLine(id, callExit(handle, cancel, tag, payload))
-			ended.Push(line) catch {
-			case queue.Closed:
-				return
-			}
-		}) catch {
-		case tasks.Closed:
-			continue
-		}
-		n = n + 1
 	}
+	let starter = task.Go(func() bool fails cannotFail needs R defects {
+		let mut calls = []task.Task[bool, cannotFail]{}
+		for e in envelopes {
+			if e.Tag != "Request" {
+				continue
+			}
+			let id = if e.ID == "" { "null" } else { e.ID }
+			let tag = e.RPC
+			let payload = if e.Payload == "" { "{}" } else { e.Payload }
+			calls = calls.Append(task.Go(func() bool fails cannotFail needs R {
+				ended.Push(exitLine(id, callExit(handle, tag, payload))) catch {
+				case queue.Closed:
+					return false
+				}
+				true
+			}))
+		}
+		done.Pop() catch {
+		case queue.Closed:
+		}
+		true
+	})
 	for _ in 0..n {
 		let line = ended.Pop() catch {
 		case queue.Closed:
@@ -70,56 +77,37 @@ func runCalls[E, R](envelopes []Envelope, handle own func(tag string, payload st
 		}
 		each(line) catch {
 		case err:
-			cancel.End()
-			calls.Wait() catch {
-			case cannotFail:
-			}
+			done.End()
+			let _ = task.ExitOf(starter)
 			fail err
 		}
 	}
+	done.End()
+	let _ = task.ExitOf(starter)
 }
 
 // callExit runs one call on a task of its own and is its Exit's "exit"
-// member. The call races cancel's end: once runCalls ends early, the call
-// is stopped by its own task, whose exit holds any defect it raised.
-func callExit[R](handle own func(tag string, payload string) string fails Failed needs R, cancel queue.Queue[bool], tag string, payload string) string needs R {
-	let t = task.Go(func() option.Option[string] fails Failed needs R defects {
-		try tasks.Race([]func() option.Option[string] fails Failed needs R{
-			func() option.Option[string] fails Failed needs R { option.Some[string]{Value: try handle(tag, payload)} },
-			func() option.Option[string] fails Failed needs R {
-				cancel.Pop() catch {
-				case queue.Closed:
-				}
-				option.None
-			},
-		})
-	})
+// member.
+func callExit[R](handle own func(tag string, payload string) string fails Failed needs R, tag string, payload string) string needs R {
+	let t = task.Go(func() string fails Failed needs R defects { try handle(tag, payload) })
 	exitText(task.ExitOf(t))
 }
 
 // exitText is the Exit's "exit" member for how a call ended: a Success with
 // its value's text, a Fail with its error's text, a Die of its defect, or an
 // Interrupt.
-func exitText(x task.Exit[option.Option[string], Failed]) string {
+func exitText(x task.Exit[string, Failed]) string {
 	match x {
-	case task.Done[option.Option[string]] as d:
-		match d.Value {
-		case option.Some[string] as v:
-			"{\"_tag\":\"Success\",\"value\":" + v.Value + "}"
-		case option.None:
-			interruptExit
-		}
+	case task.Done[string] as d:
+		"{\"_tag\":\"Success\",\"value\":" + d.Value + "}"
 	case task.Failed[Failed] as f:
 		"{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":" + f.Error.Text + "}]}"
 	case task.Defected as d:
 		defectExit(d)
 	case task.Stopped:
-		interruptExit
+		"{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":null}]}"
 	}
 }
-
-// interruptExit is the Exit's "exit" member of a call a stop ended.
-let interruptExit = "{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":null}]}"
 
 // defectExit is the Die of a defect: a dieCause's {name, message}, with the
 // path and value of a refused int (refuseBody's), or any other defect's text
@@ -245,8 +233,8 @@ func diesAgree(name string, message string) bool {
 	let one = []Envelope{Envelope{Tag: "Request", ID: "7", RPC: "die", Payload: ""}}
 	let goDie = exits(one, func(tag string, payload string) string fails Failed { Die[string](name, message) })
 	let goRefuse = exits(one, func(tag string, payload string) string fails Failed { Refuse[string](u) })
-	let die = task.Go(func() option.Option[string] fails Failed defects { dieBody[option.Option[string]](name, message) })
-	let refuse = task.Go(func() option.Option[string] fails Failed defects { refuseBody[option.Option[string]](u) })
+	let die = task.Go(func() string fails Failed defects { dieBody[string](name, message) })
+	let refuse = task.Go(func() string fails Failed defects { refuseBody[string](u) })
 	goDie == "["+exitLine("7", exitText(task.ExitOf(die)))+"]" && goRefuse == "["+exitLine("7", exitText(task.ExitOf(refuse)))+"]"
 }
 
