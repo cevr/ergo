@@ -1,0 +1,234 @@
+// Package mesh3d is a 3D scene as data an agent writes and reads:
+// vertices, validated triangle indices into them, materials with a
+// base colour, a sampling filter and wrap and optional PNG texture,
+// one directional light and one camera, in one canonical JSON text
+// (Encode, Decode). Texture sampling (Sample) and Lambert shading
+// (ShadeLambert) are exact integer arithmetic: coordinates are Q16.16
+// and weights Q8, so the same bytes come out on every host.
+
+import codec
+import github.com/cevr/ergo/modules/image/png
+import github.com/cevr/ergo/modules/image/raster
+import json
+
+// Vec3 is a point or direction in scene space, each component Q16.16
+// (65536 is 1.0).
+type Vec3 { X int, Y int, Z int }
+
+// RGBA is straight-alpha 8-bit colour, each channel 0 to 255.
+type RGBA { R int, G int, B int, A int }
+
+// Nearest takes the texel the coordinate falls in.
+type Nearest {}
+
+// Bilinear blends the four texels around the texel centres.
+type Bilinear {}
+
+// Filter is how Sample picks texels.
+type Filter = Nearest | Bilinear
+
+// Repeat tiles a coordinate outside its texture.
+type Repeat {}
+
+// ClampToEdge pins a coordinate outside its texture to the edge.
+type ClampToEdge {}
+
+// Wrap is how Sample treats a coordinate outside its texture.
+type Wrap = Repeat | ClampToEdge
+
+// Triangle is three vertex indices A, B, C and the index Mat of its
+// material. Decode rejects any index outside the scene.
+type Triangle { A int, B int, C int, Mat int }
+
+// Material is a surface: Base straight colour, Filter and Wrap for
+// its texture, and TexPNG the texture's PNG bytes (empty: no texture).
+// DecodeTexturePNG turns TexPNG into the premultiplied RGBA8 Texture
+// Sample reads.
+type Material { Base RGBA, Filter Filter, Wrap Wrap, TexPNG []byte }
+
+// DirectionalLight shines from Dir (its direction of travel) in
+// Color at IntensityQ16 (65536 is full strength).
+type DirectionalLight { Dir Vec3, Color RGBA, IntensityQ16 int }
+
+// Camera looks from Eye toward Target with up Up, field of view
+// FovQ16 radians in Q16.16.
+type Camera { Eye Vec3, Target Vec3, Up Vec3, FovQ16 int }
+
+// Scene3D is the whole mesh: Vertices and Triangles, the Materials
+// triangles name, one Light and one Camera.
+type Scene3D {
+	Vertices  []Vec3,
+	Triangles []Triangle,
+	Materials []Material,
+	Light     DirectionalLight,
+	Camera    Camera,
+}
+
+// BadMesh is a text that is no scene, or a scene whose indices or
+// colour channels fall outside what they name: Reason says what to
+// write instead.
+type BadMesh { Reason string }
+
+// A mesh's text nests at most 64 deep.
+let wire = json.Codec[Scene3D]{MaxBytes: 0, MaxDepth: 64}
+
+let shape = "write {\"vertices\":[{\"x\":0,\"y\":0,\"z\":0}],\"triangles\":[{\"a\":0,\"b\":0,\"c\":0,\"mat\":0}],\"materials\":[{\"base\":{\"r\":255,\"g\":0,\"b\":0,\"a\":255},\"filter\":\"Nearest\",\"wrap\":\"Repeat\",\"texPNG\":\"\"}],\"light\":{\"dir\":{\"x\":0,\"y\":-65536,\"z\":0},\"color\":{\"r\":255,\"g\":255,\"b\":255,\"a\":255},\"intensityQ16\":65536},\"camera\":{\"eye\":{\"x\":0,\"y\":0,\"z\":0},\"target\":{\"x\":0,\"y\":0,\"z\":65536},\"up\":{\"x\":0,\"y\":65536,\"z\":0},\"fovQ16\":65536}}"
+
+// ChannelOK reports whether c is a byte channel value.
+func ChannelOK(c RGBA) bool { c.R >= 0 && c.R <= 255 && c.G >= 0 && c.G <= 255 && c.B >= 0 && c.B <= 255 && c.A >= 0 && c.A <= 255 }
+
+// Valid reports whether every triangle index names a vertex and a
+// material of s and every colour channel is a byte.
+func Valid(s Scene3D) bool {
+	if !ChannelOK(s.Light.Color) {
+		return false
+	}
+	for m in s.Materials {
+		if !ChannelOK(m.Base) {
+			return false
+		}
+	}
+	for t in s.Triangles {
+		if t.A < 0 || t.A >= s.Vertices.Len() || t.B < 0 || t.B >= s.Vertices.Len() || t.C < 0 || t.C >= s.Vertices.Len() {
+			return false
+		}
+		if t.Mat < 0 || t.Mat >= s.Materials.Len() {
+			return false
+		}
+	}
+	true
+}
+
+// Encode is the canonical JSON text of s: fields in declaration
+// order, a filter or wrap case as its name.
+func Encode(s Scene3D) string { json.Encode(wire, s) }
+
+// Decode is the scene a JSON text writes, or BadMesh when it is not
+// JSON, not a mesh, or its indices fall outside the scene.
+func Decode(text string) Scene3D fails BadMesh {
+	let back = json.Decode(wire, text) catch {
+	case json.Malformed as m:
+		return BadMesh{Reason: "not JSON at byte \(m.Offset): \(m.Reason)"}
+	case codec.WireMissingField as m:
+		return BadMesh{Reason: "\(m.Path).\(m.Field) is missing; " + shape}
+	case codec.WireWrongKind as w:
+		return BadMesh{Reason: "\(w.Path) is not \(w.Want); " + shape}
+	case _:
+		return BadMesh{Reason: shape}
+	}
+	if !Valid(back) {
+		return BadMesh{Reason: "an index or a channel is outside the scene; " + shape}
+	}
+	back
+}
+
+// Texture is premultiplied RGBA8: Width by Height pixels, row-major
+// in Pix, each pixel premultiplied red, green, blue, alpha.
+type Texture { Width int, Height int, Pix []byte }
+
+// BadTexture is bytes that are not a PNG texture.
+type BadTexture { Reason string }
+
+func sampleAt(img raster.Image, at int) int {
+	match img.Depth {
+	case raster.Bits8:
+		int(img.Pix[at])
+	case raster.Bits16:
+		let v = (int(img.Pix[at]) << 8) | int(img.Pix[at+1])
+		(v*255 + 32767) / 65535
+	}
+}
+
+func straightAt(img raster.Image, x int, y int) RGBA {
+	let sb = raster.SampleBytes(img.Depth)
+	let o = (y*img.Width + x) * raster.PixelBytes(img.Layout, img.Depth)
+	match img.Layout {
+	case raster.Gray:
+		let v = sampleAt(img, o)
+		RGBA{R: v, G: v, B: v, A: 255}
+	case raster.GrayAlpha:
+		let v = sampleAt(img, o)
+		RGBA{R: v, G: v, B: v, A: sampleAt(img, o+sb)}
+	case raster.RGB:
+		RGBA{R: sampleAt(img, o), G: sampleAt(img, o+sb), B: sampleAt(img, o+2*sb), A: 255}
+	case raster.RGBA:
+		RGBA{R: sampleAt(img, o), G: sampleAt(img, o+sb), B: sampleAt(img, o+2*sb), A: sampleAt(img, o+3*sb)}
+	}
+}
+
+func premultiply(c RGBA) RGBA {
+	RGBA{R: (c.R*c.A + 127) / 255, G: (c.G*c.A + 127) / 255, B: (c.B*c.A + 127) / 255, A: c.A}
+}
+
+// DecodeTexturePNG is data decoded as a premultiplied RGBA8 Texture:
+// every PNG layout and depth becomes straight RGBA8, then each colour
+// channel is multiplied by alpha over 255, rounded.
+func DecodeTexturePNG(data []byte) Texture fails BadTexture {
+	let img = png.Read(data, raster.DefaultLimits()) catch {
+	case _:
+		return BadTexture{Reason: "the texture is not a PNG"}
+	}
+	let mut pix = []byte{}
+	for y in 0..img.Height {
+		for x in 0..img.Width {
+			let p = premultiply(straightAt(img, x, y))
+			pix = pix.Append(byte(p.R))
+			pix = pix.Append(byte(p.G))
+			pix = pix.Append(byte(p.B))
+			pix = pix.Append(byte(p.A))
+		}
+	}
+	Texture{Width: img.Width, Height: img.Height, Pix: pix}
+}
+
+func posMod(a int, m int) int {
+	let r = a % m
+	if r < 0 { r + m } else { r }
+}
+
+func chanOf(a int) int { posMod(a, 256) }
+
+func filtersAll() []Filter { []Filter{Nearest, Bilinear} }
+
+func wrapsAll() []Wrap { []Wrap{Repeat, ClampToEdge} }
+
+func sampleScene(seed int, m int) Scene3D {
+	let mats = []Material{
+		Material{Base: RGBA{R: chanOf(seed), G: chanOf(seed + 1), B: chanOf(seed + 2), A: 255}, Filter: filtersAll()[posMod(m, 2)], Wrap: wrapsAll()[posMod(seed, 2)], TexPNG: []byte{byte(chanOf(seed)), byte(chanOf(seed + 7))}},
+		Material{Base: RGBA{R: chanOf(m), G: chanOf(m + 3), B: chanOf(m + 5), A: chanOf(m + 9)}, Filter: Bilinear, Wrap: ClampToEdge, TexPNG: []byte{0}},
+	}
+	Scene3D{
+		Vertices: []Vec3{
+			Vec3{X: posMod(seed, 1000) - 500, Y: posMod(m, 1000) - 500, Z: 0},
+			Vec3{X: 65536, Y: posMod(seed+m, 77), Z: posMod(m+1, 31)},
+			Vec3{X: posMod(seed*3, 91), Y: 65536, Z: posMod(m*7, 53)},
+		},
+		Triangles: []Triangle{
+			Triangle{A: 0, B: 1, C: 2, Mat: 0},
+			Triangle{A: 2, B: 1, C: 0, Mat: posMod(m, 2)},
+		},
+		Materials: mats,
+		Light:     DirectionalLight{Dir: Vec3{X: posMod(seed, 13) - 6, Y: -65536, Z: posMod(m, 17) - 8}, Color: RGBA{R: 255, G: chanOf(seed + 11), B: chanOf(m + 13), A: 255}, IntensityQ16: posMod(seed+m, 131072)},
+		Camera:    Camera{Eye: Vec3{X: 0, Y: 0, Z: posMod(seed, 100)}, Target: Vec3{X: posMod(m, 100), Y: 0, Z: 65536}, Up: Vec3{X: 0, Y: 65536, Z: 0}, FovQ16: 32768 + posMod(seed, 32768)},
+	}
+}
+
+// MeshRoundTrip: the text Encode writes decodes to the scene it was
+// written from, and a scene naming a vertex it does not have is
+// rejected.
+law MeshRoundTrip(seed int, m int) {
+	let s = sampleScene(seed, m)
+	let back = Decode(Encode(s)) catch {
+	case BadMesh:
+		return false
+	}
+	if back != s {
+		return false
+	}
+	let bad = Scene3D{Vertices: s.Vertices, Triangles: []Triangle{Triangle{A: s.Vertices.Len(), B: 0, C: 0, Mat: 0}}, Materials: s.Materials, Light: s.Light, Camera: s.Camera}
+	let _ = Decode(Encode(bad)) catch {
+	case BadMesh:
+		return true
+	}
+	false
+}
