@@ -1,0 +1,479 @@
+// Package npm is a pure-Ergo npm-style semver, resolver and lockfile:
+// Version and Range parsing and matching here follow npm's node-semver
+// rules (caret, tilde, comparators, x-ranges, ||-sets and the
+// pre-release same-tuple rule), the resolver in resolve.ergo picks the
+// highest satisfying release with npm-style nesting on conflict, and
+// lock.ergo writes the result as canonical JSON. No import go anywhere.
+
+import strconv
+import strings
+
+// Version is MAJOR.MINOR.PATCH with its pre-release text ("" when the
+// version has none; build metadata is not kept).
+type Version { Major int, Minor int, Patch int, Pre string }
+
+// BadSemver is a text that is not a version or not a range.
+type BadSemver { Text string, Reason string }
+
+// Comparator holds for the versions that compare to V as Op says; Op is
+// one of "=", "<", "<=", ">", ">=" after expansion.
+type Comparator { Op string, V Version }
+
+// Range is the union of its sets; a version keeps the range when it
+// keeps every comparator of some set.
+type Range { Sets [][]Comparator }
+
+func posMod(n int, k int) int {
+	let r = n % k
+	if r < 0 { k + r } else { r }
+}
+
+func isDigit(c byte) bool { c >= '0' && c <= '9' }
+
+func isIdentChar(c byte) bool {
+	isDigit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-'
+}
+
+func allDigits(s string) bool {
+	if s.Len() == 0 {
+		return false
+	}
+	for i in 0..s.Len() {
+		if !isDigit(s[i]) {
+			return false
+		}
+	}
+	true
+}
+
+func number(text string, whole string) int fails BadSemver {
+	if !allDigits(text) {
+		return BadSemver{Text: whole, Reason: "a version part is not a number"}
+	}
+	if text.Len() > 1 && text[0] == '0' {
+		return BadSemver{Text: whole, Reason: "a version part has a leading zero"}
+	}
+	strconv.Atoi(text) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return BadSemver{Text: whole, Reason: "a version part is not a number"}
+	}
+}
+
+func validPre(pre string, whole string) bool fails BadSemver {
+	if pre == "" {
+		return true
+	}
+	for id in strings.Split(pre, ".") {
+		if id.Len() == 0 {
+			return BadSemver{Text: whole, Reason: "an empty pre-release identifier"}
+		}
+		for i in 0..id.Len() {
+			if !isIdentChar(id[i]) {
+				return BadSemver{Text: whole, Reason: "a pre-release identifier has a bad character"}
+			}
+		}
+		if allDigits(id) && id.Len() > 1 && id[0] == '0' {
+			return BadSemver{Text: whole, Reason: "a numeric pre-release identifier has a leading zero"}
+		}
+	}
+	true
+}
+
+// ParseVersion reads MAJOR.MINOR.PATCH with an optional pre-release and
+// build metadata (dropped), as npm's semver.valid does.
+func ParseVersion(text string) Version fails BadSemver {
+	let whole = text
+	let mut s = strings.TrimSpace(text)
+	if strings.HasPrefix(s, "v") {
+		s = s.Slice(1, s.Len())
+	}
+	// Build metadata never changes precedence and is not kept.
+	let cut = strings.Index(s, "+")
+	if cut >= 0 {
+		s = s.Slice(0, cut)
+	}
+	let mut pre = ""
+	let dash = strings.Index(s, "-")
+	if dash >= 0 {
+		pre = s.Slice(dash+1, s.Len())
+		s = s.Slice(0, dash)
+	}
+	let parts = strings.Split(s, ".")
+	if parts.Len() != 3 {
+		return BadSemver{Text: whole, Reason: "a version is MAJOR.MINOR.PATCH"}
+	}
+	try validPre(pre, whole)
+	Version{Major: try number(parts[0], whole), Minor: try number(parts[1], whole), Patch: try number(parts[2], whole), Pre: pre}
+}
+
+// FormatVersion is v as npm writes it, without build metadata.
+func FormatVersion(v Version) string {
+	let main = "\(v.Major).\(v.Minor).\(v.Patch)"
+	if v.Pre == "" {
+		return main
+	}
+	main + "-" + v.Pre
+}
+
+func compareIdent(a string, b string) int {
+	let anum = allDigits(a)
+	let bnum = allDigits(b)
+	if anum && bnum {
+		if a.Len() != b.Len() {
+			return if a.Len() < b.Len() { -1 } else { 1 }
+		}
+		return strings.Compare(a, b)
+	}
+	if anum {
+		return -1
+	}
+	if bnum {
+		return 1
+	}
+	strings.Compare(a, b)
+}
+
+// CompareVersion is -1, 0 or 1 as a comes before, with, or after b, by
+// SemVer precedence: a pre-release sorts before the release itself.
+func CompareVersion(a Version, b Version) int {
+	if a.Major != b.Major {
+		return if a.Major < b.Major { -1 } else { 1 }
+	}
+	if a.Minor != b.Minor {
+		return if a.Minor < b.Minor { -1 } else { 1 }
+	}
+	if a.Patch != b.Patch {
+		return if a.Patch < b.Patch { -1 } else { 1 }
+	}
+	if a.Pre == "" || b.Pre == "" {
+		return if a.Pre == b.Pre { 0 } else if a.Pre == "" { 1 } else { -1 }
+	}
+	let aparts = strings.Split(a.Pre, ".")
+	let bparts = strings.Split(b.Pre, ".")
+	for i in 0..aparts.Len() {
+		if i >= bparts.Len() {
+			return 1
+		}
+		let c = compareIdent(aparts[i], bparts[i])
+		if c != 0 {
+			return c
+		}
+	}
+	if aparts.Len() < bparts.Len() { -1 } else { 0 }
+}
+
+// Partial is a comparator's version as written: parts may be missing or
+// wildcarded.
+type Partial { Major int, Minor int, Patch int, MinorGiven bool, PatchGiven bool, MajorWild bool, Pre string }
+
+func ver(major int, minor int, patch int) Version { Version{Major: major, Minor: minor, Patch: patch, Pre: ""} }
+
+func caretUpper(p Partial) Version {
+	if !p.MinorGiven {
+		return ver(p.Major+1, 0, 0)
+	}
+	if p.Major == 0 && p.Minor > 0 {
+		return Version{Major: 0, Minor: p.Minor + 1, Patch: 0, Pre: ""}
+	}
+	if p.Major == 0 && !p.PatchGiven {
+		return ver(0, 1, 0)
+	}
+	if p.Major == 0 {
+		return ver(0, 0, p.Patch+1)
+	}
+	ver(p.Major+1, 0, 0)
+}
+
+func tildeUpper(p Partial) Version {
+	if !p.MinorGiven {
+		return ver(p.Major+1, 0, 0)
+	}
+	ver(p.Major, p.Minor+1, 0)
+}
+
+func expand(op string, p Partial, whole string) []Comparator fails BadSemver {
+	if p.MajorWild {
+		if op == "" || op == "=" {
+			return []Comparator{}
+		}
+		return BadSemver{Text: whole, Reason: "a wildcard takes no operator here"}
+	}
+	let lo = Version{Major: p.Major, Minor: p.Minor, Patch: p.Patch, Pre: p.Pre}
+	if op == "^" {
+		return []Comparator{Comparator{Op: ">=", V: lo}, Comparator{Op: "<", V: caretUpper(p)}}
+	}
+	if op == "~" {
+		return []Comparator{Comparator{Op: ">=", V: lo}, Comparator{Op: "<", V: tildeUpper(p)}}
+	}
+	if op == "" || op == "=" {
+		if !p.MinorGiven {
+			return []Comparator{Comparator{Op: ">=", V: lo}, Comparator{Op: "<", V: ver(p.Major+1, 0, 0)}}
+		}
+		if !p.PatchGiven {
+			return []Comparator{Comparator{Op: ">=", V: lo}, Comparator{Op: "<", V: tildeUpper(p)}}
+		}
+		return []Comparator{Comparator{Op: "=", V: lo}}
+	}
+	if op == ">=" {
+		return []Comparator{Comparator{Op: ">=", V: lo}}
+	}
+	if op == "<" {
+		return []Comparator{Comparator{Op: "<", V: lo}}
+	}
+	if op == ">" {
+		if !p.MinorGiven {
+			return []Comparator{Comparator{Op: ">=", V: ver(p.Major+1, 0, 0)}}
+		}
+		if !p.PatchGiven {
+			return []Comparator{Comparator{Op: ">=", V: ver(p.Major, p.Minor+1, 0)}}
+		}
+		return []Comparator{Comparator{Op: ">", V: lo}}
+	}
+	// "<="
+	if !p.MinorGiven {
+		return []Comparator{Comparator{Op: "<", V: ver(p.Major+1, 0, 0)}}
+	}
+	if !p.PatchGiven {
+		return []Comparator{Comparator{Op: "<", V: ver(p.Major, p.Minor+1, 0)}}
+	}
+	[]Comparator{Comparator{Op: "<=", V: lo}}
+}
+
+func isWild(s string) bool { s == "x" || s == "X" || s == "*" }
+
+func parsePartial(text string, whole string) Partial fails BadSemver {
+	let mut s = text
+	let cut = strings.Index(s, "+")
+	if cut >= 0 {
+		s = s.Slice(0, cut)
+	}
+	let mut pre = ""
+	let dash = strings.Index(s, "-")
+	if dash >= 0 {
+		pre = s.Slice(dash+1, s.Len())
+		s = s.Slice(0, dash)
+	}
+	try validPre(pre, whole)
+	let parts = strings.Split(s, ".")
+	if parts.Len() > 3 || parts.Len() == 0 {
+		return BadSemver{Text: whole, Reason: "a partial version is MAJOR[.MINOR[.PATCH]]"}
+	}
+	let mut p = Partial{Major: 0, Minor: 0, Patch: 0, MinorGiven: false, PatchGiven: false, MajorWild: false, Pre: pre}
+	let mut seenWild = false
+	for i in 0..parts.Len() {
+		let part = parts[i]
+		if isWild(part) {
+			seenWild = true
+			if i == 0 {
+				p.MajorWild = true
+			}
+			continue
+		}
+		if seenWild {
+			return BadSemver{Text: whole, Reason: "a number follows a wildcard"}
+		}
+		let n = try number(part, whole)
+		if i == 0 {
+			p.Major = n
+		} else if i == 1 {
+			p.Minor = n
+			p.MinorGiven = true
+		} else {
+			p.Patch = n
+			p.PatchGiven = true
+		}
+	}
+	if pre != "" && !p.PatchGiven {
+		return BadSemver{Text: whole, Reason: "a pre-release needs a full version"}
+	}
+	p
+}
+
+func opPrefix(token string) (string, string) {
+	for op in []string{">=", "<=", ">", "<", "=", "^", "~"} {
+		if strings.HasPrefix(token, op) {
+			return (op, token.Slice(op.Len(), token.Len()))
+		}
+	}
+	("", token)
+}
+
+func isOpText(token string) bool {
+	token == ">=" || token == "<=" || token == ">" || token == "<" || token == "=" || token == "^" || token == "~"
+}
+
+func parseToken(token string) []Comparator fails BadSemver {
+	let (op, rest) = opPrefix(token)
+	if rest.Len() == 0 {
+		return BadSemver{Text: token, Reason: "a comparator needs a version"}
+	}
+	if isWild(rest) {
+		if op == "" || op == "=" {
+			return []Comparator{}
+		}
+		return BadSemver{Text: token, Reason: "a wildcard takes no operator here"}
+	}
+	let p = try parsePartial(rest, token)
+	try expand(op, p, token)
+}
+
+// ParseRange reads an npm range: comparators in one set are ANDed,
+// ||-sets are ORed, and an empty text is *.
+func ParseRange(text string) Range fails BadSemver {
+	let mut sets = [][]Comparator{}
+	for part in strings.Split(text, "||") {
+		let fields = strings.Fields(part)
+		let mut comparators = []Comparator{}
+		let mut i = 0
+		for i < fields.Len() {
+			let mut token = fields[i]
+			if isOpText(token) {
+				if i+1 >= fields.Len() {
+					return BadSemver{Text: text, Reason: "an operator with no version"}
+				}
+				token = token + fields[i+1]
+				i += 1
+			}
+			for c in try parseToken(token) {
+				comparators = comparators.Append(c)
+			}
+			i += 1
+		}
+		sets = sets.Append(comparators)
+	}
+	if sets.Len() == 0 {
+		return BadSemver{Text: text, Reason: "an empty range"}
+	}
+	Range{Sets: sets}
+}
+
+func holds(c Comparator, v Version) bool {
+	let k = CompareVersion(v, c.V)
+	if c.Op == "=" {
+		return k == 0
+	}
+	if c.Op == "<" {
+		return k < 0
+	}
+	if c.Op == "<=" {
+		return k <= 0
+	}
+	if c.Op == ">" {
+		return k > 0
+	}
+	k >= 0
+}
+
+// SatisfiesRange reports whether v keeps r, with npm's pre-release
+// rule: a version with a pre-release keeps a set only when one of the
+// set's comparators names a pre-release of the same tuple.
+func SatisfiesRange(r Range, v Version) bool {
+	for set in r.Sets {
+		let mut ok = true
+		for c in set {
+			if !holds(c, v) {
+				ok = false
+			}
+		}
+		if !ok {
+			continue
+		}
+		if v.Pre == "" {
+			return true
+		}
+		for c in set {
+			if c.V.Pre != "" && c.V.Major == v.Major && c.V.Minor == v.Minor && c.V.Patch == v.Patch {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// Matches is SatisfiesRange of the range text names, or false when the
+// text is not a range.
+func Matches(text string, v Version) bool {
+	let r = ParseRange(text) catch {
+	case BadSemver:
+		return false
+	}
+	SatisfiesRange(r, v)
+}
+
+func inInterval(v Version, lo Version, hi Version) bool {
+	CompareVersion(v, lo) >= 0 && CompareVersion(v, hi) < 0
+}
+
+// SemverRangeMatchesModel: the range text for kind over the base
+// version built from a and b keeps exactly the explicit interval (or,
+// for comparators, the explicit comparison) over a spread of
+// candidates around the base. Kinds: 0 caret full, 1 tilde full,
+// 2 tilde minor, 3 caret minor, 4 greater-than full, 5 at-most full.
+law SemverRangeMatchesModel(a int, b int, kind int) {
+	let major = posMod(a, 3)
+	let minor = posMod(b, 4)
+	let patch = posMod(a+b, 3)
+	let base = Version{Major: major, Minor: minor, Patch: patch, Pre: ""}
+	let text = match posMod(kind, 6) {
+	case 0:
+		"^" + FormatVersion(base)
+	case 1:
+		"~" + FormatVersion(base)
+	case 2:
+		"~\(major).\(minor)"
+	case 3:
+		"^\(major).\(minor)"
+	case 4:
+		">" + FormatVersion(base)
+	case _:
+		"<=" + FormatVersion(base)
+	}
+	let r = ParseRange(text) catch {
+	case BadSemver:
+		return false
+	}
+	let cands = []Version{
+		base,
+		Version{Major: major, Minor: minor, Patch: patch + 1, Pre: ""},
+		Version{Major: major, Minor: minor + 1, Patch: 0, Pre: ""},
+		Version{Major: major + 1, Minor: 0, Patch: 0, Pre: ""},
+		Version{Major: 0, Minor: minor + 1, Patch: 0, Pre: ""},
+		Version{Major: major, Minor: minor, Patch: patch, Pre: "rc.1"},
+	}
+	for v in cands {
+		let want = match posMod(kind, 6) {
+		case 0:
+			if major > 0 {
+				inInterval(v, base, ver(major+1, 0, 0))
+			} else if minor > 0 {
+				inInterval(v, base, ver(0, minor+1, 0))
+			} else {
+				inInterval(v, base, ver(0, 0, patch+1))
+			}
+		case 1:
+			inInterval(v, base, ver(major, minor+1, 0))
+		case 2:
+			inInterval(v, ver(major, minor, 0), ver(major, minor+1, 0))
+		case 3:
+			if major > 0 {
+				inInterval(v, ver(major, minor, 0), ver(major+1, 0, 0))
+			} else if minor > 0 {
+				inInterval(v, ver(major, minor, 0), ver(0, minor+1, 0))
+			} else {
+				inInterval(v, ver(major, minor, 0), ver(0, 1, 0))
+			}
+		case 4:
+			CompareVersion(v, base) > 0
+		case _:
+			CompareVersion(v, base) <= 0
+		}
+		// The pre-release candidate keeps a range only when a
+		// comparator names a pre-release of its tuple; the ranges
+		// here name none, so it never keeps one.
+		let wantFinal = if v.Pre != "" { false } else { want }
+		if SatisfiesRange(r, v) != wantFinal {
+			return false
+		}
+	}
+	true
+}
