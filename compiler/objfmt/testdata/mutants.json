@@ -774,13 +774,23 @@
       "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
     },
     {
-      "name": "elfarm64-reach-local-sections-not-marked",
+      "name": "elfarm64-reach-dispatch-to-x86-road",
       "origin": "objfmt",
-      "file": "compiler/objfmt/elf_arm64.ergo",
-      "decl": "linkArm64GC",
-      "from": "\t\t\t\t\tmarked[cur.input][sec] = true\n",
-      "to": "\t\t\t\t\tmarked[cur.input][sec] = false\n",
-      "rule": "linkArm64GC marks the section a kept relocation's same-input symbol names, so a section reached only through a local symbol is kept.",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkELF64",
+      "from": "\tif decoded.Len() > 0 && decoded[0].d.Machine == ElfMachineAArch64 {\n",
+      "to": "\tif decoded.Len() > 0 && decoded[0].d.Machine != ElfMachineAArch64 {\n",
+      "rule": "linkELF64 takes the arm64 GC path exactly when the first decoded input is AArch64; sending AArch64 inputs to the x86-64 object-reach road keeps unreached sections (and refuses the chain's dropped-section undefined symbols).",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
+    },
+    {
+      "name": "elfarm64-reach-mixed-set-links",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkDecode",
+      "from": "\t\tif i > 0 && d.Machine != ins[0].d.Machine {\n",
+      "to": "\t\tif false && i > 0 && d.Machine != ins[0].d.Machine {\n",
+      "rule": "linkDecode refuses an input whose machine differs from input 0's with kind machine, so a mixed x86_64+AArch64 set never links.",
       "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
     },
     {

@@ -226,6 +226,95 @@ func ea64Resolve(set mut ea64Set, defs Map[string, ea64Def]) fails NotLinked {
 	}
 }
 
+// reachSec and reachEdge are the rows of the one entry-reach walk: a
+// section of one input, whether a loaded subject section relocations
+// can reach, and a relocation edge from one section row to another
+// (to = -1 when the relocation resolves to no section). Both the ea64
+// set and the generic linkIn set build these rows from their decoded
+// sections, symbols and relocations, resolving symbols through their
+// own defs maps (ea64Def and linkDef carry different duplicate and
+// weak rules, so that resolution stays with each caller); the walk
+// itself, reachMarked, is written once below.
+type reachSec { input int, sec int, subject bool }
+
+type reachEdge { from int, to int }
+
+func reachRowOf(sections []reachSec, input int, sec int) int {
+	for i in 0..sections.Len() {
+		if sections[i].input == input && sections[i].sec == sec {
+			return i
+		}
+	}
+	-1
+}
+
+func reachSections(classes [][]uint8) []reachSec {
+	let mut sections = []reachSec{}
+	for i in 0..classes.Len() {
+		for s in 0..classes[i].Len() {
+			sections = sections.Append(reachSec{input: i, sec: s, subject: linkArm64Subject(classes[i][s])})
+		}
+	}
+	sections
+}
+
+// reachEdges resolves every relocation in ds to its target section
+// row: a same-input defined symbol names its own section, an undefined
+// global names its definition's section in defOf, and anything else
+// (absolute, common, reserve-shndx or undefined-local) resolves to -1.
+func reachEdges(sections []reachSec, ds []DecodedELF, defOf Map[string, reachSec]) []reachEdge {
+	let mut edges = []reachEdge{}
+	for i in 0..ds.Len() {
+		let d = ds[i]
+		for r in 0..d.RelocTypes.Len() {
+			let from = reachRowOf(sections, i, int(d.RelocSecIdx[r]))
+			let sym = int(d.RelocSyms[r])
+			let sh = d.SymShndx[sym]
+			let mut to = -1
+			if sh != uint32(0) && sh != shnAbs && sh < shnLoReserve {
+				to = reachRowOf(sections, i, int(sh))
+			} else if sh == uint32(0) && sym >= int(d.FirstGlobal) {
+				match defOf.Get(d.SymNames[sym]) {
+				case option.Some{Value: target}:
+					to = reachRowOf(sections, target.input, target.sec)
+				case option.None:
+				}
+			}
+			edges = edges.Append(reachEdge{from: from, to: to})
+		}
+	}
+	edges
+}
+
+// reachMarked is the entry-reach walk: root is the row of the section
+// defining entry; it marks root and every subject section reachable
+// from a marked section through edges, transitively.
+func reachMarked(sections []reachSec, edges []reachEdge, root int) []bool {
+	let mut marked = MakeSlice[bool](sections.Len())
+	for _ in 0..sections.Len() {
+		marked = marked.Append(false)
+	}
+	if root < 0 || root >= sections.Len() || !sections[root].subject {
+		return marked
+	}
+	marked[root] = true
+	let mut work = []int{root}
+	for work.Len() > 0 {
+		let cur = work[work.Len()-1]
+		work = work[:work.Len()-1]
+		for e in edges {
+			if e.from != cur || e.to < 0 {
+				continue
+			}
+			if !marked[e.to] && sections[e.to].subject {
+				marked[e.to] = true
+				work = work.Append(e.to)
+			}
+		}
+	}
+	marked
+}
+
 func ea64KeepAll(set mut ea64Set) {
 	for i in 0..set.ins.Len() {
 		for s in 0..set.ins[i].keep.Len() {
@@ -263,41 +352,35 @@ func ea64Reach(set mut ea64Set, defs Map[string, ea64Def], entry string) {
 		ea64KeepAll(&set)
 		return
 	}
-	set.ins[rootIn].keep[int(rsh)] = true
-	let mut work = []ea64SecRef{ea64SecRef{input: rootIn, sec: int(rsh)}}
-	for work.Len() > 0 {
-		let cur = work[work.Len()-1]
-		work = work[:work.Len()-1]
-		let d = set.ins[cur.input].d
-		for r in 0..d.RelocTypes.Len() {
-			if int(d.RelocSecIdx[r]) != cur.sec {
+	let mut classes = [][]uint8{}
+	let mut ds = []DecodedELF{}
+	for i in 0..set.ins.Len() {
+		classes = classes.Append(set.ins[i].class)
+		ds = ds.Append(set.ins[i].d)
+	}
+	let mut defOf = Map[string, reachSec]{}
+	for i in 0..set.ins.Len() {
+		let d = set.ins[i].d
+		for s in int(d.FirstGlobal)..d.SymNames.Len() {
+			let sh = d.SymShndx[s]
+			if sh == uint32(0) || sh == shnAbs || sh >= shnLoReserve {
 				continue
 			}
-			let sym = int(d.RelocSyms[r])
-			let sh = d.SymShndx[sym]
-			if sh != uint32(0) && sh != shnAbs && sh < shnLoReserve {
-				let sec = int(sh)
-				if sec < set.ins[cur.input].keep.Len() && !set.ins[cur.input].keep[sec] && set.ins[cur.input].class[sec] != lkSkip {
-					set.ins[cur.input].keep[sec] = true
-					work = work.Append(ea64SecRef{input: cur.input, sec: sec})
-				}
-				continue
-			}
-			if sh != uint32(0) || sym < int(d.FirstGlobal) {
-				continue
-			}
-			match defs.Get(d.SymNames[sym]) {
+			match defs.Get(d.SymNames[s]) {
 			case option.Some{Value: def}:
-				let dsh = set.ins[def.input].d.SymShndx[def.sym]
-				if dsh != uint32(0) && dsh != shnAbs && dsh < shnLoReserve {
-					let sec = int(dsh)
-					if sec < set.ins[def.input].keep.Len() && !set.ins[def.input].keep[sec] && set.ins[def.input].class[sec] != lkSkip {
-						set.ins[def.input].keep[sec] = true
-						work = work.Append(ea64SecRef{input: def.input, sec: sec})
-					}
+				if def.input == i && def.sym == s {
+					defOf[d.SymNames[s]] = reachSec{input: i, sec: int(sh), subject: linkArm64Subject(set.ins[i].class[int(sh)])}
 				}
 			case option.None:
 			}
+		}
+	}
+	let sections = reachSections(classes)
+	let edges = reachEdges(sections, ds, defOf)
+	let marked = reachMarked(sections, edges, reachRowOf(sections, rootIn, int(rsh)))
+	for i in 0..set.ins.Len() {
+		for s in 0..set.ins[i].keep.Len() {
+			set.ins[i].keep[s] = marked[reachRowOf(sections, i, s)]
 		}
 	}
 }
@@ -420,50 +503,39 @@ func linkArm64GC(ins []linkIn, entry string) []linkIn fails NotLinked {
 	if rsh == uint32(0) || rsh == shnAbs || rsh >= shnLoReserve || int(rsh) >= ins[rootIn].class.Len() || !linkArm64Subject(ins[rootIn].class[int(rsh)]) {
 		return ins
 	}
-	let mut marked = MakeSlice[[]bool](ins.Len())
+	let mut classes = [][]uint8{}
+	let mut ds = []DecodedELF{}
 	for i in 0..ins.Len() {
-		let mut m = MakeSlice[bool](ins[i].class.Len())
-		for _ in 0..ins[i].class.Len() {
-			m = m.Append(false)
-		}
-		marked = marked.Append(m)
+		classes = classes.Append(ins[i].class)
+		ds = ds.Append(ins[i].d)
 	}
-	marked[rootIn][int(rsh)] = true
-	let mut work = []ea64SecRef{ea64SecRef{input: rootIn, sec: int(rsh)}}
-	for work.Len() > 0 {
-		let cur = work[work.Len()-1]
-		work = work[:work.Len()-1]
-		let d = ins[cur.input].d
-		for r in 0..d.RelocTypes.Len() {
-			if int(d.RelocSecIdx[r]) != cur.sec {
+	let mut defOf = Map[string, reachSec]{}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for s in int(d.FirstGlobal)..d.SymNames.Len() {
+			let sh = d.SymShndx[s]
+			if sh == uint32(0) || sh == shnAbs || sh >= shnLoReserve {
 				continue
 			}
-			let sym = int(d.RelocSyms[r])
-			let sh = d.SymShndx[sym]
-			if sh != uint32(0) && sh != shnAbs && sh < shnLoReserve {
-				let sec = int(sh)
-				if sec < marked[cur.input].Len() && !marked[cur.input][sec] && linkArm64Subject(ins[cur.input].class[sec]) {
-					marked[cur.input][sec] = true
-					work = work.Append(ea64SecRef{input: cur.input, sec: sec})
-				}
-				continue
-			}
-			if sh != uint32(0) || sym < int(d.FirstGlobal) {
-				continue
-			}
-			match defs.Get(d.SymNames[sym]) {
+			match defs.Get(d.SymNames[s]) {
 			case option.Some{Value: def}:
-				let dsh = ins[def.input].d.SymShndx[def.sym]
-				if dsh != uint32(0) && dsh != shnAbs && dsh < shnLoReserve {
-					let sec = int(dsh)
-					if sec < marked[def.input].Len() && !marked[def.input][sec] && linkArm64Subject(ins[def.input].class[sec]) {
-						marked[def.input][sec] = true
-						work = work.Append(ea64SecRef{input: def.input, sec: sec})
-					}
+				if def.input == i && def.sym == s {
+					defOf[d.SymNames[s]] = reachSec{input: i, sec: int(sh), subject: linkArm64Subject(ins[i].class[int(sh)])}
 				}
 			case option.None:
 			}
 		}
+	}
+	let sections = reachSections(classes)
+	let edges = reachEdges(sections, ds, defOf)
+	let rows = reachMarked(sections, edges, reachRowOf(sections, rootIn, int(rsh)))
+	let mut marked = MakeSlice[[]bool](ins.Len())
+	for i in 0..ins.Len() {
+		let mut m = MakeSlice[bool](ins[i].class.Len())
+		for s in 0..ins[i].class.Len() {
+			m = m.Append(rows[reachRowOf(sections, i, s)])
+		}
+		marked = marked.Append(m)
 	}
 	let mut out = MakeSlice[linkIn](ins.Len())
 	for i in 0..ins.Len() {

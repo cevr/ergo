@@ -1344,6 +1344,77 @@ func linkImageHasText(img []byte, text string) bool {
 	false
 }
 
+// linkImageSymNamed is whether img's ELF symtab names name: a linked
+// ET_EXEC image is not a DecodeELF64 relocatable, so this reads the
+// section headers, the SHT_SYMTAB section and its linked strtab.
+func linkImageSymNamed(img []byte, name string) bool {
+	if img.Len() < 64 {
+		return false
+	}
+	let shoff = ReadU64At(img, 40) catch {
+	case Short:
+		return false
+	}
+	let shnum = ReadU16At(img, 60) catch {
+	case Short:
+		return false
+	}
+	for i in 0..int(shnum) {
+		let base = int(shoff) + i*64
+		let typ = ReadU32At(img, base+4) catch {
+		case Short:
+			return false
+		}
+		if typ != ShtSymtab {
+			continue
+		}
+		let symOff = ReadU64At(img, base+24) catch {
+		case Short:
+			return false
+		}
+		let symSize = ReadU64At(img, base+32) catch {
+		case Short:
+			return false
+		}
+		let link = ReadU32At(img, base+40) catch {
+		case Short:
+			return false
+		}
+		let strBase = int(shoff) + int(link)*64
+		let strOff = ReadU64At(img, strBase+24) catch {
+		case Short:
+			return false
+		}
+		let strSize = ReadU64At(img, strBase+32) catch {
+		case Short:
+			return false
+		}
+		if int(strOff+strSize) > img.Len() {
+			return false
+		}
+		let strtab = img[int(strOff):int(strOff+strSize)]
+		let mut at = int(symOff)
+		let end = int(symOff + symSize)
+		for at+24 <= end {
+			let noff = ReadU32At(img, at) catch {
+			case Short:
+				return false
+			}
+			if int(noff) < strtab.Len() {
+				let mut stop = int(noff)
+				for stop < strtab.Len() && strtab[stop] != byte(0) {
+					stop = stop + 1
+				}
+				if strings.FromBytes(strtab[int(noff):stop]) == name {
+					return true
+				}
+			}
+			at = at + 24
+		}
+	}
+	false
+}
+
 // linkA64GCEntry is the _start of the arm64 dispatch-and-reach chain: it
 // loads a local .rodata message (reached only through that local symbol)
 // and a global message in another object's .rodata, calls linkmid and a
@@ -1524,6 +1595,12 @@ law LinkExecutableDispatchesArm64AndKeepsWhatIsReached(seed uint32) {
 	assert linkSym(l, "linkunuseddata") == uint64(0)
 	assert linkSym(l, "linkunusedbss") == uint64(0)
 	assert linkSym(l, "linkdead0") == uint64(0)
+	assert linkImageSymNamed(l.Image, "_start")
+	assert linkImageSymNamed(l.Image, "linkmid")
+	assert linkImageSymNamed(l.Image, "linkpartmsg")
+	assert !linkImageSymNamed(l.Image, "linkpartfunc")
+	assert !linkImageSymNamed(l.Image, "linkdead0")
+	assert !linkImageSymNamed(l.Image, "linkunuseddata")
 	assert l.Stats.RelocsApplied > 0 && l.Stats.RelocsApplied <= l.Stats.InputRelocs
 	assert l.Stats.InputRelocs == lr.Stats.InputRelocs && l.Stats.RelocsApplied == lr.Stats.RelocsApplied
 	assert l.Stats.SectionsCopied == lr.Stats.SectionsCopied && l.Stats.BytesCopied == lr.Stats.BytesCopied
