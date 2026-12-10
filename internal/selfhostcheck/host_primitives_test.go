@@ -562,7 +562,6 @@ func seedHostTree(t *testing.T, root string, seed uint64) []string {
 	return all
 }
 
-
 // runHostDriver runs bin with args in dir (env, when given, its whole
 // environment), stdin in, under the kernel memory bound, and gives its
 // output's lines.
