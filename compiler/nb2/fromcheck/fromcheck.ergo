@@ -449,6 +449,20 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		return refuse("signature: none")
 	}
 	let n = ops.Len() - 3
+	let testKind = syntax.KindOf(p.Tree, f.Decl) == syntax.KTestDecl
+	let body = match dense.Unpack(f.Body) {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		return try externFunc(pb, pkg, fn, targs)
+	}
+	// A test body that withs a context whose header row lists the runner's
+	// TestAmbient keeps it as one more parameter, bound to the case's folder
+	// (rows.md, Capability rows: "TestAmbient in the row is the test
+	// runner's"; Test's ambient), and a body that withs no such context
+	// keeps its signature. The checker resolves each context's header row at
+	// its declaration and records it (expr/values.ergo, Typer.Provides), so
+	// the decision is read before the body lowers and the body lowers once.
 	let mut fb = try newFb(pb, pkg, f.File, targs, n)
 	fb.pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(p, f.Name))
 	let extra = bindBareSelf(pb.self, p, f, s, ops[0:n], &fb)
@@ -467,16 +481,15 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		}
 	}
 	try capParams(pb, &fb, ops[n+2])
+	if testKind {
+		if try testAmbientUsed(pb, &fb, body) {
+			try bindTestAmbient(pb, &fb)
+		}
+	}
 	try bindOwnerCap(pb, pkg, fn, f, &fb)
 	fb.result = try typeIn(pb, pkg, ops[n], targs)
 	fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
 	fb.open = syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl || syntax.KindOf(p.Tree, f.Decl) == syntax.KTestDecl
-	let body = match dense.Unpack(f.Body) {
-	case option.Some as b:
-		b.Value
-	case option.None:
-		return try externFunc(pb, pkg, fn, targs)
-	}
 	try lowerBody(pb, &fb, body)
 	mutsBack(&fb)
 	let mut muts = []bool{}

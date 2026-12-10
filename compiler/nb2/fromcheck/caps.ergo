@@ -1,3 +1,4 @@
+import compiler/check/bind
 import compiler/check/expr
 import compiler/check/footprint
 import compiler/check/load
@@ -290,6 +291,91 @@ func capParams(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) fails Refused {
 	}
 }
 
+// bindTestAmbient gives a test declaration's body the test runner's
+// TestAmbient as one more capability parameter: the case's folder, which
+// the runner binds (rows.md, Test's ambient; runtime.md, Tests 11). A
+// test body that withs a context whose header row lists TestAmbient builds
+// that context's providers in its own frame (withCall's provideAll), so
+// the capability has to be in scope there; a test that withs no such
+// context keeps its signature and is compiled and run without a folder.
+func bindTestAmbient(pb mut Pb, fb mut Fb) fails Refused {
+	let pre = try pkgIndex(pb, "prelude")
+	let c = capRef{key: "prelude.TestAmbient", at: pre, name: "TestAmbient", args: []int{}}
+	let l = newLocal(fb, try capType(pb, c))
+	fb.caps = fb.caps.Put(c.key, l)
+	fb.params = fb.params + 1
+}
+
+// testAmbientUsed is whether the test body withs a context whose header
+// row lists the runner's TestAmbient (rows.md, Capability rows: "TestAmbient
+// in the row is the test runner's"; Test's ambient 1 to 6). The checker
+// resolves the header row at the context's declaration and records it
+// (expr/values.ergo, Typer.Provides), so the answer is read from the
+// checked store before the body lowers; a with of any other context, a
+// context value or a literal adds nothing here (a literal's header is
+// refused, and a context value cannot carry TestAmbient).
+func testAmbientUsed(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) bool fails Refused {
+	let p = try parsedOf(pb, fb)
+	let tr = p.Tree
+	let mut stack = []uint32{}
+	stack = stack.Append(uint32(dense.Index(body)))
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		if syntax.KindOf(tr, x) == syntax.KCallExpr {
+			let ce = syntax.CallExprOf(tr, x)
+			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && syntax.NodeText(p, ce.Fun) == "with" && dense.Unpack(ce.Trailing) != option.None && syntax.Len(ce.Args) == 1 {
+				let arg = syntax.Item(tr, ce.Args, 0)
+				if syntax.KindOf(tr, arg) == syntax.KIdent {
+					match try namedContextOption(pb, fb, syntax.NodeText(p, arg)) {
+					case option.Some as nc:
+						let (file, cd) = nc.Value
+						if try contextNeedsTestAmbient(pb, fb, file, cd) {
+							return true
+						}
+					case option.None:
+					}
+				}
+			}
+		}
+		stack = syntax.Children(tr, x, stack)
+	}
+	false
+}
+
+// contextNeedsTestAmbient is whether the context declaration cd of file
+// lists the runner's TestAmbient in its header row, as the checker resolved
+// and recorded that row (Typer.Provides, by the needs clause's node).
+func contextNeedsTestAmbient(pb mut Pb, fb mut Fb, file int, cd syntax.ContextDecl) bool fails Refused {
+	let n = match dense.Unpack(cd.Needs) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return false
+	}
+	let d = try typedOf(pb, fb)
+	if syntax.KindOf(d.K.Parsed[file].Tree, n) != syntax.KNeedsClause {
+		return false
+	}
+	let at = bind.PNodeOf(d.K.Ps, file, n)
+	for pr in d.T.Provides {
+		if pr.Call == at {
+			for c in pr.Errs {
+				// A member of other kinds (a generic instance, a concrete
+				// wired) is no test ambient, and reading it is no refusal.
+				let cr = capOf(pb, fb.pkg, c) catch {
+				case Refused:
+					capRef{key: "", at: fb.pkg, name: "", args: []int{}}
+				}
+				if cr.key == "prelude.TestAmbient" {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
 // bundleType is, for a row variable t whose argument in subst
 // is a row of concrete capabilities (rowArg), the type of the bundle an
 // instance takes for it: a tuple of those capabilities, in rowArg's
@@ -567,18 +653,29 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 // namedContext is the package's context declaration name: its file and
 // declaration.
 func namedContext(pb mut Pb, fb mut Fb, name string) (int, syntax.ContextDecl) fails Refused {
+	match try namedContextOption(pb, fb, name) {
+	case option.Some as nc:
+		nc.Value
+	case option.None:
+		refuse("with: \(name) is no context of the package (a context value)")
+	}
+}
+
+// namedContextOption is namedContext as an option, for a reader that asks
+// whether a name is one of the package's context declarations.
+func namedContextOption(pb mut Pb, fb mut Fb, name string) option.Option[(int, syntax.ContextDecl)] fails Refused {
 	for f, p in (try typedOf(pb, fb)).K.Parsed {
 		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.ContextDecl as cd:
 				if syntax.NameText(p, cd.Name) == name {
-					return (f, cd)
+					return option.Some{Value: (f, cd)}
 				}
 			case _:
 			}
 		}
 	}
-	refuse("with: \(name) is no context of the package (a context value)")
+	option.None
 }
 
 // provideAll binds, in fb.caps, each entry of the context body (of fb's
