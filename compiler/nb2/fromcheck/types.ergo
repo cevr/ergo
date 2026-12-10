@@ -415,6 +415,71 @@ func variantsIn(pb mut Pb, at int, t dense.ID[store.TKey]) []dense.ID[store.TKey
 	vs
 }
 
+// importVariantUnion is the union instance the literal cl of the variant
+// type name name (Some of option.Some{...}, the qualifier qual the import
+// it reads) is a variant of: among the package's imports, a generic union
+// of one type parameter whose variants include name, instantiated at the
+// literal's element types. -1 when no imported union fits.
+// The checker types such a literal as an if's other arm record (None) and
+// leaves the union instance unbuilt when its join of the branches fails
+// (a generic union of a function type); the lowering builds it here from
+// the literal's own type name and its elements' checked types.
+func importVariantUnion(pb mut Pb, fb mut Fb, qual string, name string, cl syntax.CompositeLit) int fails Refused {
+	let d0 = try typedOf(pb, fb)
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut elems = []dense.ID[store.TKey]{}
+	for i in 0..syntax.Len(cl.Elts) {
+		let e = syntax.Item(tr, cl.Elts, i)
+		let at = match syntax.ViewOf(tr, e) {
+		case syntax.KeyValueExpr as kv:
+			kv.Value
+		case _:
+			e
+		}
+		match try checkedType(pb, fb, at) {
+		case option.Some as t:
+			elems = elems.Append(t.Value)
+		case option.None:
+			return -1
+		}
+	}
+	for j, dep in d0.K.Ifaces {
+		if dep.Name != qual {
+			continue
+		}
+		for i, dd in dep.Decls {
+			if !dd.Type || dd.Kinds.Len() != 1 || dd.Variants.Len() == 0 {
+				continue
+			}
+			let mut has = false
+			for vidx in dd.Variants {
+				if vidx >= 0 && vidx < dep.Decls.Len() && dep.Decls[vidx].Name == name {
+					has = true
+				}
+			}
+			if !has {
+				continue
+			}
+			for a in elems {
+				let d = try typedOf(pb, fb)
+				let mut sm = d.S
+				let inst = store.TInstance(&sm, store.XRef{Import: uint32(j + 1), Decl: uint32(i)}, []dense.ID[store.TKey]{a})
+				if store.TypeCount(sm) != store.TypeCount(d.S) {
+					pb.typed[fb.pkg] = load.Typed{..d, S: sm}
+				}
+				let u = typeIn(pb, fb.pkg, inst, fb.subst) catch {
+				case Refused:
+					-1
+				}
+				if u >= 0 && pb.tab.Types[u].Kind == mir.KUnion && variantIndex(pb, u, name) >= 0 && (try literalFits(pb, fb, u, name, cl)) {
+					return u
+				}
+			}
+		}
+	}
+	-1
+}
+
 // ownVariants is the variants of the generic union name of package at,
 // read in at's own pool at its n parameters (Param(0)…Param(n-1)), none
 // when name is no generic union there.

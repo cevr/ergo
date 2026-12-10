@@ -996,7 +996,7 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 		}
 		// The checker's record of the local (Go's Info.Defs): a written
 		// type, not the value's (let mut t Tree = Leaf is a Tree).
-		let want = match expr.DefType((try typedOf(pb, fb)).T, try pnode(pb, fb, nm)) {
+		let mut want = match expr.DefType((try typedOf(pb, fb)).T, try pnode(pb, fb, nm)) {
 		case option.Some as dt:
 			typeIn(pb, fb.pkg, dt.Value, fb.subst) catch {
 			case Refused:
@@ -1009,6 +1009,26 @@ func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
 				pb.owed = pb.owed + 1
 			}
 			try optType(pb, fb, nm)
+		}
+		// A let whose value is a branch the checker left untyped, or typed as
+		// its then arm's variant record, takes the union its arms spell:
+		// `let remap = if c { option.None } else { option.Some{x} }` is an
+		// option.Option[...] when the checker's join of the arms gave up
+		// (the then arm's None typed first). The join local is the union, so
+		// each arm's variant literal lowers against its own record.
+		match valOpt {
+		case option.Some as val:
+			match syntax.ViewOf(tr, val.Value) {
+			case syntax.IfStmt | syntax.SwitchStmt | syntax.TypeSwitchStmt | syntax.BlockStmt:
+				if want >= 0 && pb.tab.Types[want].Kind == mir.KRecord {
+					want = try branchJoin(pb, fb, val.Value, want)
+				}
+				if want < 0 {
+					want = try branchUnion(pb, fb, val.Value)
+				}
+			case _:
+			}
+		case option.None:
 		}
 		let v = match valOpt {
 		case option.Some as val:
