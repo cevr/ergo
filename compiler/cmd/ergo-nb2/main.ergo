@@ -255,8 +255,8 @@ func runTest(args []string, workDir string, home Home) int needs fs.Files | io.S
 // as each test's ambient folder.
 type NativeRunner {} implements backend.TestRunner
 
-// Run is every test, then every law, of root in prog.
-func Run(n NativeRunner, prog load.Program, root string, externs string) []backend.TestCase fails backend.Refused {
+// Judge is every test, then every law, of root in prog.
+func Judge(n NativeRunner, prog load.Program, root string, externs string) []backend.TestCase fails backend.Refused {
 	let rows = if externs != "" {
 		fromcheck.Rows(externs) catch {
 		case fromcheck.Refused as r:

@@ -113,11 +113,15 @@ func buildDirect(prog load.Program, root string, externs string) string fails Re
 // and none failed, the run is Refused, so an unsupported construct never
 // passes silently.
 func Test(d Direct, prog load.Program, root string, externs string, filter string, runner TestRunner) Tested fails Refused {
+	testDirect(prog, root, externs, filter, runner)
+}
+
+func testDirect(prog load.Program, root string, externs string, filter string, runner TestRunner) Tested fails Refused {
 	let keep = testexec.CompileRegex("-k", filter) catch {
 	case testexec.PatternError as e:
 		return Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
 	}
-	let cases = try runner.Run(prog, root, externs)
+	let cases = try runner.Judge(prog, root, externs)
 	let mut lines = []string{}
 	let mut total = 0
 	let mut passed = 0
@@ -156,15 +160,15 @@ func Test(d Direct, prog load.Program, root string, externs string, filter strin
 // direct backend: compiler/cmd/ergo-nb2 binds the one that judges them
 // with compiler/nb2/laws (mir-interp), which imports this package.
 type TestRunner {
-	// Run is every test and law of the package root of prog, lowered with
+	// Judge is every test and law of the package root of prog, lowered with
 	// externs (std's native.externs text, or ""), in declaration order.
-	Run(prog load.Program, root string, externs string) []TestCase fails Refused,
+	Judge(prog load.Program, root string, externs string) []TestCase fails Refused,
 
 	// ReportsEachCaseOnceWithItsOutcome: a runner names each test and law
 	// of the package once, a passing test as passed and a refuted law as
 	// failed.
 	law ReportsEachCaseOnceWithItsOutcome() {
-		let cases = Run(runnerProgram(), "p", "") catch {
+		let cases = Judge(runnerProgram(), "p", "") catch {
 		case Refused:
 			return false
 		}
@@ -221,8 +225,8 @@ func runnerProgram() load.Program {
 // named Fails... failed and one named Refused... was refused.
 type nameRunner {} implements TestRunner
 
-// Run is every test and law of root, judged by its name.
-func Run(n nameRunner, prog load.Program, root string, externs string) []TestCase fails Refused {
+// Judge is every test and law of root, judged by its name.
+func Judge(n nameRunner, prog load.Program, root string, externs string) []TestCase fails Refused {
 	let at = loadedIndex(prog, root)
 	if at < 0 {
 		return Refused{"package \(root) is not loaded"}
