@@ -22,6 +22,8 @@ type ReadRequest = boardapi.ReadRequest
 
 type SearchRequest = boardapi.SearchRequest
 
+type EventsRequest = boardapi.EventsRequest
+
 type PostRequest = boardapi.PostRequest
 
 type ThreadReplyRequest = boardapi.ThreadReplyRequest
@@ -91,6 +93,13 @@ func exactReadRequest(v ReadRequest) fails rpc.Unrepresentable {
 
 func exactSearchRequest(v SearchRequest) fails rpc.Unrepresentable {
 	exactBoardSearchInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactEventsRequest(v EventsRequest) fails rpc.Unrepresentable {
+	exactBoardEventsInput(v.Input) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("input", u)
 	}
@@ -200,6 +209,29 @@ func exactInt(v int) fails rpc.Unrepresentable {
 }
 
 func exactBoardSearchInput(v board.SearchInput) fails rpc.Unrepresentable {
+	exactOptionOptionInt(v.Limit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limit", u)
+	}
+}
+
+func exactBoardEventsInput(v board.EventsInput) fails rpc.Unrepresentable {
+	exactOptionOptionInt(v.After) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("after", u)
+	}
+	exactOptionOptionInt(v.Since) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("since", u)
+	}
+	exactOptionOptionInt(v.Until) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("until", u)
+	}
+	exactOptionOptionInt(v.WithinMs) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("withinMs", u)
+	}
 	exactOptionOptionInt(v.Limit) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("limit", u)
@@ -481,6 +513,37 @@ func exactBoardSearchHitView(v board.SearchHitView) fails rpc.Unrepresentable {
 	exactBoardMessageView(v.Message) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("message", u)
+	}
+}
+
+func exactBoardEventsReply(v board.EventsReply) fails rpc.Unrepresentable {
+	exactInt(v.Cursor) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("cursor", u)
+	}
+	exactSliceBoardEventRow(v.Rows) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("rows", u)
+	}
+}
+
+func exactSliceBoardEventRow(v []board.EventRow) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactBoardEventRow(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactBoardEventRow(v board.EventRow) fails rpc.Unrepresentable {
+	exactInt(v.Cursor) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("cursor", u)
+	}
+	exactInt(v.At) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("at", u)
 	}
 }
 
