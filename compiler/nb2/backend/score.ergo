@@ -295,6 +295,11 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		let dep = p.Loaded[at]
 		pkgOrder = pkgOrder.Append(dep.Path)
 		for fi, fnDecl in dep.K.Fns {
+			// An alias of a prelude function is the prelude's: not this
+			// package's to lower or count.
+			if fromcheck.IsPreludeAlias(&pb, at, fi) {
+				continue
+			}
 			let name = syntax.NameText(dep.K.Parsed[fnDecl.File], fnDecl.Name)
 			let isFunc = isNonExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
 			let isExtern = isExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
