@@ -60,7 +60,7 @@ func PrecisionOf(rule string) (int, bool) {
 	if rule == "halstead-difficulty" {
 		return (0, true)
 	}
-	if rule == "one-field-key" || rule == "redundant-type-args" || rule == "compact-catch" || rule == "worthless-test" || rule == "case-commas" {
+	if rule == "one-field-key" || rule == "redundant-type-args" || rule == "compact-catch" || rule == "worthless-test" || rule == "case-commas" || rule == "prefer-option-combinator" {
 		return (100, true)
 	}
 	if rule == "known-value-widening" {
@@ -131,6 +131,7 @@ func BuiltinRules() []RuleMeta {
 		ruleDef("option-fields-follow-variant", "L150", SeverityHint, "move the field into that variant's record and drop the Option", false, false),
 		ruleDef("parameter-clump", "L139", SeverityWarning, "name the group as a record and pass it, or pass the record that already holds these fields", false, false),
 		ruleDef("production-uses-test-support", "L168", SeverityHint, "move the fixture use into a test or law, or pass a capability provider bound at entry", false, true),
+		ruleDef("prefer-option-combinator", "L188", SeverityWarning, "use opt.IsSome() or opt.GetOr(default) instead of a two-arm match over Some and None", true, false),
 		ruleDef("quadratic-scan", "L146", SeverityHint, "build a map (or a set) from the collection once, before the loop, and look each value up in it", false, false),
 		ruleDef("race-for-timeout", "L106", SeverityHint, "write timeout.After(d, block) and catch timeout.Expired with the fallback", false, false),
 		ruleDef("repeated-case", "L154", SeverityHint, "delete the repeat, or assert the case it was meant to be", false, false),
@@ -215,7 +216,7 @@ let builtinPresetMap = Map[string, []string]{
 		"constant-argument", "long-parameter-list",
 		"derived-field", "option-fields-follow-variant", "constant-restated",
 		"repeated-case",
-		"self-assignment", "sign-decided-comparison", "wire-key-quote",
+		"self-assignment", "sign-decided-comparison", "wire-key-quote", "prefer-option-combinator",
 	},
 	Layout: []string{
 		"with-at-entry", "concept-file-names", "file-name-case",
