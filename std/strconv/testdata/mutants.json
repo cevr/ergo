@@ -149,6 +149,30 @@
       ]
     },
     {
+      "name": "strconv-format-uint-quote-rune-formatint",
+      "origin": "wf10 STD-STRCONV-EXPORTS-FORMAT-UINT-AND-QUOTE-RUNE",
+      "file": "std/strconv/strconv.ergo",
+      "decl": "FormatUint",
+      "from": "func FormatUint(n uint64, base Base) string { strconv.FormatUint(n, int(base)) }",
+      "to": "func FormatUint(n uint64, base Base) string { strconv.FormatInt(int64(n), int(base)) }",
+      "rule": "FormatUint writes n as an unsigned value, so the top bit carries no minus sign.",
+      "killers": [
+        "std/strconv:law:FormatUintAndQuoteRuneAreGos"
+      ]
+    },
+    {
+      "name": "strconv-format-uint-quote-rune-quote",
+      "origin": "wf10 STD-STRCONV-EXPORTS-FORMAT-UINT-AND-QUOTE-RUNE",
+      "file": "std/strconv/strconv.ergo",
+      "decl": "QuoteRune",
+      "from": "func QuoteRune(r rune) string { strconv.QuoteRune(r) }",
+      "to": "func QuoteRune(r rune) string { Quote(r.RuneText()) }",
+      "rule": "QuoteRune writes a single-quoted character literal, not a double-quoted string.",
+      "killers": [
+        "std/strconv:law:FormatUintAndQuoteRuneAreGos"
+      ]
+    },
+    {
       "name": "appendint-drops-shared-prefix",
       "origin": "CATALOG-RECEIPT-ENCODE-ALLOCATES-TWO",
       "file": "std/strconv/strconv.ergo",

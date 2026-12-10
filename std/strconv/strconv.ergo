@@ -63,6 +63,10 @@ type Base int where it >= 2 && it <= 36
 // a negative n: Go's strconv.FormatInt.
 func FormatInt(n int64, base Base) string { strconv.FormatInt(n, int(base)) }
 
+// FormatUint is n in base, with the digits 0-9 and then a-z, and no sign:
+// Go's strconv.FormatUint.
+func FormatUint(n uint64, base Base) string { strconv.FormatUint(n, int(base)) }
+
 // Atoi is the decimal int in s, with an optional sign. Text that is not
 // one fails Malformed; a number out of int's range fails OutOfRange.
 extern go github.com/cevr/ergo/runtime/v1.StrconvAtoi func Atoi(s string) int fails Malformed | OutOfRange
@@ -117,6 +121,10 @@ extern go github.com/cevr/ergo/runtime/v1.StrconvAppendUint func appendUint64(ou
 // Quote is s as a double-quoted Go string literal, with Go escapes.
 func Quote(s string) string { strconv.Quote(s) }
 
+// QuoteRune is r as a single-quoted Go character literal, with Go escapes:
+// Go's strconv.QuoteRune.
+func QuoteRune(r rune) string { strconv.QuoteRune(r) }
+
 // Unquote is the value of the Go string, rune or raw string literal s.
 // Text that is not one fails Malformed.
 extern go github.com/cevr/ergo/runtime/v1.StrconvUnquote func Unquote(s string) string fails Malformed
@@ -169,4 +177,12 @@ law AppendsFormat(n int64, u uint64, f float64, b int) {
 	let base = try ParseBase(2 + (b%35+35)%35)
 	let out = AppendInt(AppendFloat(AppendUint(AppendInt([]byte{}, n, base), u>>1, base), f, 'g', -1), n, base)
 	strings.FromBytes(out) == FormatInt(n, base)+FormatInt(int64(u>>1), base)+FormatFloat(f, 'g', -1)+FormatInt(n, base)
+}
+
+// FormatUintAndQuoteRuneAreGos: FormatUint and QuoteRune are Go's
+// strconv.FormatUint and strconv.QuoteRune, equal to the native bodies
+// formatUint and quoteRune, and FormatUint agrees with AppendUint.
+law FormatUintAndQuoteRuneAreGos(n uint64, k int, r rune) {
+	let base = try ParseBase(2 + ((k%35)+35)%35)
+	FormatUint(n, base) == formatUint(n, base) && FormatUint(n, 10) == strings.FromBytes(AppendUint([]byte{}, n, 10)) && FormatUint(255, 16) == "ff" && FormatUint(18446744073709551615, 10) == "18446744073709551615" && FormatUint(0, 2) == "0" && QuoteRune(r) == quoteRune(r) && QuoteRune('a') == "'a'" && QuoteRune('\n') == "'\\n'" && QuoteRune('\'') == "'\\''"
 }

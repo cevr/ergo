@@ -1,5 +1,5 @@
 import bits
-import go math
+import math
 import option
 import slices
 import go strconv
@@ -1265,4 +1265,15 @@ law SliceAppendLeavesOriginalUntouched(xs []int) {
 	let c = WriteSliceElemCOW(&arena, b, uint32(0), MakeIntVal(tp, TypeInt, uint64(777)))
 	let sizesOk = ReadSliceLen(arena, a) == uint32(xs.Len()) && ReadSliceLen(arena, b) == uint32(xs.Len()+1) && ReadSliceLen(arena, c) == uint32(xs.Len()+1)
 	sizesOk && ReadSliceElem(arena, b, uint32(0)).Data != uint64(777) && ReadSliceElem(arena, c, uint32(0)).Data == uint64(777)
+}
+
+law CompareValsNaNIsUnordered() {
+	let tp = NewTypePool()
+	let arena = NewValArena()
+	let nanVal = Val{Tag: TagFloat, Type: TypeFloat64, Aux: uint32(0), Data: uint64(0x7ff8000000000000)}
+	let oneVal = Val{Tag: TagFloat, Type: TypeFloat64, Aux: uint32(0), Data: math.Float64bits(1.0)}
+	let (cNaNOne, okNaNOne) = CompareVals(tp, arena, nanVal, oneVal)
+	let (cOneNaN, okOneNaN) = CompareVals(tp, arena, oneVal, nanVal)
+	let (cNaNNaN, okNaNNaN) = CompareVals(tp, arena, nanVal, nanVal)
+	!okNaNOne && cNaNOne == -1 && !okOneNaN && cOneNaN == 1 && !okNaNNaN && cNaNNaN == 0
 }

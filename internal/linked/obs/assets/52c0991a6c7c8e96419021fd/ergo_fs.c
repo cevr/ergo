@@ -23,7 +23,9 @@ enum {
     H_EINTR = 4,
     H_ENOTDIR = 20,
     H_EINVAL = 22,
+    H_ENOSYS = 38,
     H_ENAMETOOLONG = 36,
+    H_RENAME_EXCHANGE = 2,
     H_AT_FDCWD = -100,
     H_O_RDONLY_CLOEXEC = 02000000,
     H_O_DIRECTORY = 0200000,
@@ -73,6 +75,7 @@ int64_t ergo_sys_fsync(int32_t fd);
 int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags);
 int64_t ergo_sys_lseek(int32_t fd, int64_t off, int32_t whence);
 int64_t ergo_sys_symlinkat(const char *target, int32_t dirfd, const char *path);
+int64_t ergo_sys_linkat(int32_t olddirfd, const char *oldpath, int32_t newdirfd, const char *newpath, int32_t flags);
 int64_t ergo_sys_flock(int32_t fd, int32_t how);
 int64_t ergo_sys_nanosleep(void *req, void *rem);
 int64_t ergo_sys_clock_mono(void *ts);
@@ -1088,6 +1091,45 @@ int64_t ergo_fs_rename(const uint8_t *p, int64_t n, const uint8_t *q, int64_t m)
     do {
         e = ergo_sys_renameat2(H_AT_FDCWD, from, H_AT_FDCWD, to, 0u);
     } while (e == -H_EINTR);
+    return -e;
+}
+
+/* Go's os.Link on Unix: linkat(2) with no flags, so a name at to that
+   exists is EEXIST and two file systems are EXDEV, never a copy. */
+int64_t ergo_fs_link(const uint8_t *p, int64_t n, const uint8_t *q, int64_t m) {
+    char from[HOST_PATH_MAX], to[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, from);
+    if (e == 0) {
+        e = ergo_host_cpath(q, m, to);
+    }
+    if (e != 0) {
+        return -e;
+    }
+    do {
+        e = ergo_sys_linkat(H_AT_FDCWD, from, H_AT_FDCWD, to, 0);
+    } while (e == -H_EINTR);
+    return -e;
+}
+
+/* runtime/v1 FSHostExchange: renameat2 with RENAME_EXCHANGE trades the two
+   names' files in one call. A kernel without renameat2 (ENOSYS) or a pair
+   it refuses to exchange (EINVAL) is ENOSYS, as Go's exchangePaths answers
+   errNoExchange (runtime/v1 host.go). */
+int64_t ergo_fs_exchange(const uint8_t *p, int64_t n, const uint8_t *q, int64_t m) {
+    char a[HOST_PATH_MAX], b[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, a);
+    if (e == 0) {
+        e = ergo_host_cpath(q, m, b);
+    }
+    if (e != 0) {
+        return -e;
+    }
+    do {
+        e = ergo_sys_renameat2(H_AT_FDCWD, a, H_AT_FDCWD, b, H_RENAME_EXCHANGE);
+    } while (e == -H_EINTR);
+    if (e == -H_ENOSYS || e == -H_EINVAL) {
+        return H_ENOSYS;
+    }
     return -e;
 }
 

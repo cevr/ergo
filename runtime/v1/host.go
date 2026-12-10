@@ -1664,6 +1664,26 @@ func FSHostRemove(path string) int { return hostErrno(os.Remove(path)) }
 //ergo:wait none
 func FSHostRename(from string, to string) int { return hostErrno(os.Rename(from, to)) }
 
+// FSHostLink is os.Link(from, to)'s errno.
+//
+//ergo:host
+//ergo:wait none
+func FSHostLink(from string, to string) int { return hostErrno(os.Link(from, to)) }
+
+// FSHostExchange is exchangePaths(a, b)'s errno; a host or a file system
+// with no atomic exchange is ENOSYS, which FSExchange's Ergo body reads
+// as errNoExchange (host.go's FSExchange answers it for errNoExchange).
+//
+//ergo:host
+//ergo:wait none
+func FSHostExchange(a string, b string) int {
+	err := exchangePaths(a, b)
+	if errors.Is(err, errNoExchange) {
+		return int(syscall.ENOSYS)
+	}
+	return hostErrno(err)
+}
+
 // FSHostWriteFile is the errno of FSWriteFile's write (how 0),
 // FSWriteFileMode's with perm (how 1) or FSAppendFile's (how 2).
 //

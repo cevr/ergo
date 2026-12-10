@@ -247,6 +247,8 @@ var bodyTable = []bodyRow{
 	{"FSHostConfine", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "string"}}, Results: []string{"string", "bool"}, Host: true, Wait: "none", Package: Path}}},
 	{"FSHostConfineLast", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "string"}}, Results: []string{"string", "bool"}, Host: true, Wait: "none", Package: Path}}},
 	{"FSHostDirPage", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "int64"}, {Type: "int"}}, Results: []string{"[]string", "[]int", "int64", "bool", "int", "string", "string"}, Host: true, Wait: "none", Package: Path}}},
+	{"FSHostExchange", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "string"}}, Results: []string{"int"}, Host: true, Wait: "none", Package: Path}}},
+	{"FSHostLink", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "string"}}, Results: []string{"int"}, Host: true, Wait: "none", Package: Path}}},
 	{"FSHostLockFile", bodyFact{body: Body{Hidden: []Hidden{"task"}, Params: []Param{{Type: "string"}, {Type: "int64"}}, Results: []string{"int", "int", "bool", "string"}, Host: true, Wait: "caller", Package: Path}}},
 	{"FSHostLstat", bodyFact{body: Body{Params: []Param{{Type: "string"}}, Results: []string{"int", "int", "int", "int", "int"}, Host: true, Wait: "none", Package: Path}}},
 	{"FSHostLstatEntry", bodyFact{body: Body{Params: []Param{{Type: "string"}}, Results: []string{"[]int", "int", "string"}, Host: true, Wait: "none", Package: Path}}},

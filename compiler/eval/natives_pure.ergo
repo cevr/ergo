@@ -1,6 +1,6 @@
 import bits
 import filepath
-import go math
+import math
 import slices
 import go strconv
 import strings
