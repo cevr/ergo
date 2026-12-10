@@ -244,6 +244,30 @@
       "killers": [
         "std/fs:law:CloneFileMatchesCopyOrUnsupported"
       ]
+    },
+    {
+     "name": "fs-link-exchange-link-names-to-for-a-missing-from",
+     "origin": "wf10 STD-FS-LINK-AND-EXCHANGE-HAVE-NATIVE-ROWS",
+     "file": "std/fs/hostwrites.ergo",
+     "decl": "linkVia",
+     "from": "\tif e == 2 {\n\t\tlet (_, _, _, _, le) = o.lstat(from)\n\t\tif le == 0 {\n\t\t\tfail NotFound{Path: to}\n\t\t}\n\t\tfail NotFound{Path: from}\n\t}",
+     "to": "",
+     "rule": "Link's missing name is from when something is at from, else to (runtime/v1 FSLink checks from's Lstat), never always to. (law LinkAndExchangeAgreeWithGo)",
+     "killers": [
+      "std/fs:law:LinkAndExchangeAgreeWithGo"
+     ]
+    },
+    {
+     "name": "fs-link-exchange-exchange-names-the-wrong-path",
+     "origin": "wf10 STD-FS-LINK-AND-EXCHANGE-HAVE-NATIVE-ROWS",
+     "file": "std/fs/hostwrites.ergo",
+     "decl": "exchangeVia",
+     "from": "\tif e == 2 {\n\t\tlet (_, _, _, _, le) = o.lstat(a)\n\t\tif le == 0 {\n\t\t\tfail NotFound{Path: b}\n\t\t}\n\t\tfail NotFound{Path: a}\n\t}",
+     "to": "\tif e == 2 {\n\t\tlet (_, _, _, _, le) = o.lstat(a)\n\t\tif le == 0 {\n\t\t\tfail NotFound{Path: a}\n\t\t}\n\t\tfail NotFound{Path: b}\n\t}",
+     "rule": "Exchange's missing name is a when nothing is at a, else b (runtime/v1 FSExchange checks a's Lstat); a swap names the present path instead. (law LinkAndExchangeAgreeWithGo)",
+     "killers": [
+      "std/fs:law:LinkAndExchangeAgreeWithGo"
+     ]
     }
   ]
 }

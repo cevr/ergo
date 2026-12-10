@@ -437,6 +437,7 @@ fs Files.ReadIsRepeatable	TestFSMemoryAgreesWithHost
 fs HostBodiesAgreeWithGo	none
 fs MapBoundedAgreesWithGo	none
 fs EntriesAgreeWithGo	none
+fs LinkAndExchangeAgreeWithGo	none
 fs LocksAgreeWithGo	none
 fs rootAgreement.RootAgreesWithGo	none
 fs MapFileAgreesWithGo	none
