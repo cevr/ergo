@@ -22458,14 +22458,14 @@ func flag__defaultOf(f flag__Flag) string {
 var json__maxFinite float64 = float64((1.7976931348623157e+308))
 
 func ergo__strconv__AppendFloatOwned(out []uint8, f float64, fmt uint8, prec int) []uint8 {
-	/*line std/strconv/ftoa.ergo:100:69*/ return ergo__strconv__ftoaOwned(out, f, fmt, prec)
+	/*line std/strconv/ftoa.ergo:108:69*/ return ergo__strconv__ftoaOwned(out, f, fmt, prec)
 }
 
 //line obs.go:4823
 
 // strconv__AppendFloat copies its owned arguments into ergo__strconv__AppendFloatOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__AppendFloat(out []uint8, f float64, fmt uint8, prec int) []uint8 {
-	/*line std/strconv/ftoa.ergo:100:5*/ return ergo__strconv__AppendFloatOwned(slices.Clone[[]uint8, uint8](out), f, fmt, prec)
+	/*line std/strconv/ftoa.ergo:108:5*/ return ergo__strconv__AppendFloatOwned(slices.Clone[[]uint8, uint8](out), f, fmt, prec)
 }
 
 //line obs.go:4826
@@ -23249,136 +23249,136 @@ var zlib__distExtras []int = []int{int(0), int(0), int(0), int(0), int(1), int(1
 var zlib__distBases []int = []int{int(1), int(2), int(3), int(4), int(5), int(7), int(9), int(13), int(17), int(25), int(33), int(49), int(65), int(97), int(129), int(193), int(257), int(385), int(513), int(769), int(1025), int(1537), int(2049), int(3073), int(4097), int(6145), int(8193), int(12289), int(16385), int(24577)}
 
 func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uint8 {
-	/*line std/strconv/ftoa.ergo:105:1*/ b := go__math.Float64bits(f)
-	/*line std/strconv/ftoa.ergo:106:1*/ neg := b>>uint64(63) != uint64(0)
-	/*line std/strconv/ftoa.ergo:107:1*/ biased := int(b>>uint64(52)) & 2047
-	/*line std/strconv/ftoa.ergo:108:1*/ frac := b & uint64(4503599627370495)
-	/*line std/strconv/ftoa.ergo:109:11*/ var exp int
-	/*line std/strconv/ftoa.ergo:109:11*/ if biased == 0 {
-		/*line std/strconv/ftoa.ergo:109:28*/ exp = (-1022)
+	/*line std/strconv/ftoa.ergo:113:1*/ b := go__math.Float64bits(f)
+	/*line std/strconv/ftoa.ergo:114:1*/ neg := b>>uint64(63) != uint64(0)
+	/*line std/strconv/ftoa.ergo:115:1*/ biased := int(b>>uint64(52)) & 2047
+	/*line std/strconv/ftoa.ergo:116:1*/ frac := b & uint64(4503599627370495)
+	/*line std/strconv/ftoa.ergo:117:11*/ var exp int
+	/*line std/strconv/ftoa.ergo:117:11*/ if biased == 0 {
+		/*line std/strconv/ftoa.ergo:117:28*/ exp = (-1022)
 	} else {
-		/*line std/strconv/ftoa.ergo:109:46*/ exp = biased - 1023
+		/*line std/strconv/ftoa.ergo:117:46*/ exp = biased - 1023
 	}
-	/*line std/strconv/ftoa.ergo:110:12*/ var mant uint64
-	/*line std/strconv/ftoa.ergo:110:12*/ if biased == 0 {
-		/*line std/strconv/ftoa.ergo:110:29*/ mant = frac
+	/*line std/strconv/ftoa.ergo:118:12*/ var mant uint64
+	/*line std/strconv/ftoa.ergo:118:12*/ if biased == 0 {
+		/*line std/strconv/ftoa.ergo:118:29*/ mant = frac
 	} else {
-		/*line std/strconv/ftoa.ergo:110:43*/ mant = frac | uint64(4503599627370496)
+		/*line std/strconv/ftoa.ergo:118:43*/ mant = frac | uint64(4503599627370496)
 	}
-	/*line std/strconv/ftoa.ergo:111:1*/ if biased == 2047 {
-		/*line std/strconv/ftoa.ergo:112:13*/ arg := dst
-		/*line std/strconv/ftoa.ergo:112:18*/ var if12 string
-		/*line std/strconv/ftoa.ergo:112:18*/ if frac != uint64(0) {
-			/*line std/strconv/ftoa.ergo:112:41*/ if12 = "NaN"
+	/*line std/strconv/ftoa.ergo:119:1*/ if biased == 2047 {
+		/*line std/strconv/ftoa.ergo:120:13*/ arg := dst
+		/*line std/strconv/ftoa.ergo:120:18*/ var if12 string
+		/*line std/strconv/ftoa.ergo:120:18*/ if frac != uint64(0) {
+			/*line std/strconv/ftoa.ergo:120:41*/ if12 = "NaN"
 		} else {
-			/*line std/strconv/ftoa.ergo:112:54*/ if neg {
-				/*line std/strconv/ftoa.ergo:112:63*/ if12 = "-Inf"
+			/*line std/strconv/ftoa.ergo:120:54*/ if neg {
+				/*line std/strconv/ftoa.ergo:120:63*/ if12 = "-Inf"
 			} else {
-				/*line std/strconv/ftoa.ergo:112:79*/ if12 = "+Inf"
+				/*line std/strconv/ftoa.ergo:120:79*/ if12 = "+Inf"
 			}
 		}
-		/*line std/strconv/ftoa.ergo:112:2*/ return ergo__strconv__appendTextOwned(arg, if12)
+		/*line std/strconv/ftoa.ergo:120:2*/ return ergo__strconv__appendTextOwned(arg, if12)
 	} else {
-		/*line std/strconv/ftoa.ergo:113:8*/ if fmt == uint8(98) {
-			/*line std/strconv/ftoa.ergo:114:2*/ {
-				/*line std/strconv/ftoa.ergo:114:26*/ p3_inls0 := exp - 52
-				/*line std/strconv/ftoa.ergo:114:2*/ dst_inls0 := dst
-				/*line std/strconv/ftoa.ergo:114:2*/ if neg {
-					/*line std/strconv/ftoa.ergo:114:2*/ dst_inls0 = append(dst_inls0, uint8(45))
+		/*line std/strconv/ftoa.ergo:121:8*/ if fmt == uint8(98) {
+			/*line std/strconv/ftoa.ergo:122:2*/ {
+				/*line std/strconv/ftoa.ergo:122:26*/ p3_inls0 := exp - 52
+				/*line std/strconv/ftoa.ergo:122:2*/ dst_inls0 := dst
+				/*line std/strconv/ftoa.ergo:122:2*/ if neg {
+					/*line std/strconv/ftoa.ergo:122:2*/ dst_inls0 = append(dst_inls0, uint8(45))
 				}
-				/*line std/strconv/ftoa.ergo:114:2*/ dst_inls0 = append(slices.Clip[[]uint8, uint8](slices.Clone[[]uint8, uint8](strconv__AppendUint(dst_inls0, mant, strconv__Base(10)))), uint8(112))
-				/*line std/strconv/ftoa.ergo:114:2*/ if p3_inls0 >= 0 {
-					/*line std/strconv/ftoa.ergo:114:2*/ dst_inls0 = append(dst_inls0, uint8(43))
+				/*line std/strconv/ftoa.ergo:122:2*/ dst_inls0 = append(slices.Clip[[]uint8, uint8](slices.Clone[[]uint8, uint8](strconv__AppendUint(dst_inls0, mant, strconv__Base(10)))), uint8(112))
+				/*line std/strconv/ftoa.ergo:122:2*/ if p3_inls0 >= 0 {
+					/*line std/strconv/ftoa.ergo:122:2*/ dst_inls0 = append(dst_inls0, uint8(43))
 				}
-				/*line std/strconv/ftoa.ergo:114:2*/ return strconv__AppendInt(dst_inls0, int64(p3_inls0), strconv__Base(10))
+				/*line std/strconv/ftoa.ergo:122:2*/ return strconv__AppendInt(dst_inls0, int64(p3_inls0), strconv__Base(10))
 			}
 		} else {
-			/*line std/strconv/ftoa.ergo:115:8*/ if fmt == uint8(120) || fmt == uint8(88) {
-				/*line std/strconv/ftoa.ergo:116:2*/ return ergo__strconv__fmtXOwned(dst, prec, fmt, neg, mant, exp)
+			/*line std/strconv/ftoa.ergo:123:8*/ if fmt == uint8(120) || fmt == uint8(88) {
+				/*line std/strconv/ftoa.ergo:124:2*/ return ergo__strconv__fmtXOwned(dst, prec, fmt, neg, mant, exp)
 			} else {
-				/*line std/strconv/ftoa.ergo:117:8*/ if prec < 0 {
-					/*line std/strconv/ftoa.ergo:118:2*/ return ergo__strconv__shortestOwned(dst, neg, mant, exp, 52, (-1085), fmt)
+				/*line std/strconv/ftoa.ergo:125:8*/ if prec < 0 {
+					/*line std/strconv/ftoa.ergo:126:2*/ return ergo__strconv__shortestOwned(dst, neg, mant, exp, 52, (-1085), fmt)
 				} else {
-					/*line std/strconv/ftoa.ergo:122:2*/ fprec := prec
-					/*line std/strconv/ftoa.ergo:123:2*/ digits_1 := prec
-					/*line std/strconv/ftoa.ergo:124:2*/ if fmt == uint8(102) {
-						/*line std/strconv/ftoa.ergo:125:3*/ if exp >= 0 {
-							/*line std/strconv/ftoa.ergo:126:4*/ digits_1 = 1 + strconv__log10Pow2(1+exp) + prec
+					/*line std/strconv/ftoa.ergo:130:2*/ fprec := prec
+					/*line std/strconv/ftoa.ergo:131:2*/ digits_1 := prec
+					/*line std/strconv/ftoa.ergo:132:2*/ if fmt == uint8(102) {
+						/*line std/strconv/ftoa.ergo:133:3*/ if exp >= 0 {
+							/*line std/strconv/ftoa.ergo:134:4*/ digits_1 = 1 + strconv__log10Pow2(1+exp) + prec
 						} else {
-							/*line std/strconv/ftoa.ergo:128:4*/ digits_1 = 1 + prec - strconv__log10Pow2(-exp)
+							/*line std/strconv/ftoa.ergo:136:4*/ digits_1 = 1 + prec - strconv__log10Pow2(-exp)
 						}
 					} else {
-						/*line std/strconv/ftoa.ergo:130:9*/ if fmt == uint8(101) || fmt == uint8(69) {
-							/*line std/strconv/ftoa.ergo:131:3*/ digits_1 = digits_1 + 1
+						/*line std/strconv/ftoa.ergo:138:9*/ if fmt == uint8(101) || fmt == uint8(69) {
+							/*line std/strconv/ftoa.ergo:139:3*/ digits_1 = digits_1 + 1
 						} else {
-							/*line std/strconv/ftoa.ergo:132:9*/ if fmt == uint8(103) || fmt == uint8(71) {
-								/*line std/strconv/ftoa.ergo:133:3*/ if fprec == 0 {
-									/*line std/strconv/ftoa.ergo:134:4*/ fprec = 1
+							/*line std/strconv/ftoa.ergo:140:9*/ if fmt == uint8(103) || fmt == uint8(71) {
+								/*line std/strconv/ftoa.ergo:141:3*/ if fprec == 0 {
+									/*line std/strconv/ftoa.ergo:142:4*/ fprec = 1
 								}
-								/*line std/strconv/ftoa.ergo:136:3*/ digits_1 = fprec
+								/*line std/strconv/ftoa.ergo:144:3*/ digits_1 = fprec
 							} else {
-								/*line std/strconv/ftoa.ergo:138:3*/ digits_1 = 1
+								/*line std/strconv/ftoa.ergo:146:3*/ digits_1 = 1
 							}
 						}
 					}
-					/*line std/strconv/ftoa.ergo:140:2*/ if mant != uint64(0) && digits_1 > 18 {
-						/*line std/strconv/ftoa.ergo:141:3*/ {
-							/*line std/strconv/ftoa.ergo:141:31*/ p3_inls1 := exp - 52
-							/*line std/strconv/ftoa.ergo:141:3*/ d_inls1 := strconv__decimal{d: [800]uint8{}, nd: 0, dp: 0, neg: false, trunc: false}
-							/*line std/strconv/ftoa.ergo:141:3*/ (&d_inls1).assignDecimal(mant)
-							/*line std/strconv/ftoa.ergo:141:3*/ (&d_inls1).shiftDecimal(p3_inls1)
-							/*line std/strconv/ftoa.ergo:141:3*/ prec_inls1 := fprec
-							/*line std/strconv/ftoa.ergo:141:3*/ if fmt == uint8(101) || fmt == uint8(69) {
-								/*line std/strconv/ftoa.ergo:141:3*/ (&d_inls1).roundDecimal(prec_inls1 + 1)
+					/*line std/strconv/ftoa.ergo:148:2*/ if mant != uint64(0) && digits_1 > 18 {
+						/*line std/strconv/ftoa.ergo:149:3*/ {
+							/*line std/strconv/ftoa.ergo:149:31*/ p3_inls1 := exp - 52
+							/*line std/strconv/ftoa.ergo:149:3*/ d_inls1 := strconv__decimal{d: [800]uint8{}, nd: 0, dp: 0, neg: false, trunc: false}
+							/*line std/strconv/ftoa.ergo:149:3*/ (&d_inls1).assignDecimal(mant)
+							/*line std/strconv/ftoa.ergo:149:3*/ (&d_inls1).shiftDecimal(p3_inls1)
+							/*line std/strconv/ftoa.ergo:149:3*/ prec_inls1 := fprec
+							/*line std/strconv/ftoa.ergo:149:3*/ if fmt == uint8(101) || fmt == uint8(69) {
+								/*line std/strconv/ftoa.ergo:149:3*/ (&d_inls1).roundDecimal(prec_inls1 + 1)
 							} else {
-								/*line std/strconv/ftoa.ergo:141:3*/ if fmt == uint8(102) {
-									/*line std/strconv/ftoa.ergo:141:3*/ (&d_inls1).roundDecimal(d_inls1.dp + prec_inls1)
+								/*line std/strconv/ftoa.ergo:149:3*/ if fmt == uint8(102) {
+									/*line std/strconv/ftoa.ergo:149:3*/ (&d_inls1).roundDecimal(d_inls1.dp + prec_inls1)
 								} else {
-									/*line std/strconv/ftoa.ergo:141:3*/ if fmt == uint8(103) || fmt == uint8(71) {
-										/*line std/strconv/ftoa.ergo:141:3*/ if prec_inls1 == 0 {
-											/*line std/strconv/ftoa.ergo:141:3*/ prec_inls1 = 1
+									/*line std/strconv/ftoa.ergo:149:3*/ if fmt == uint8(103) || fmt == uint8(71) {
+										/*line std/strconv/ftoa.ergo:149:3*/ if prec_inls1 == 0 {
+											/*line std/strconv/ftoa.ergo:149:3*/ prec_inls1 = 1
 										}
-										/*line std/strconv/ftoa.ergo:141:3*/ (&d_inls1).roundDecimal(prec_inls1)
+										/*line std/strconv/ftoa.ergo:149:3*/ (&d_inls1).roundDecimal(prec_inls1)
 									}
 								}
 							}
-							/*line std/strconv/ftoa.ergo:141:3*/ return ergo__strconv__fmtEFGOwned(dst, neg, d_inls1.d[0:800], d_inls1.dp, d_inls1.nd, prec_inls1, fmt, false)
+							/*line std/strconv/ftoa.ergo:149:3*/ return ergo__strconv__fmtEFGOwned(dst, neg, d_inls1.d[0:800], d_inls1.dp, d_inls1.nd, prec_inls1, fmt, false)
 						}
 					} else {
-						/*line std/strconv/ftoa.ergo:143:3*/ buf := [32]uint8{}
-						/*line std/strconv/ftoa.ergo:144:3*/ arg_4 := 0
-						/*line std/strconv/ftoa.ergo:145:3*/ arg_5 := 0
-						/*line std/strconv/ftoa.ergo:146:3*/ if mant != uint64(0) && digits_1 > 0 {
-							/*line std/strconv/ftoa.ergo:147:4*/ s := 64 - bits__Len64(mant)
-							/*line std/strconv/ftoa.ergo:148:4*/ p_1 := strconv__fixedWidthFloat(mant<<ergo.Narrow[uint64, int](s, "uint64", "std/strconv/ftoa.ergo:148:40"), exp-s-52, digits_1, fprec, fmt)
-							/*line std/strconv/ftoa.ergo:148:4*/ d := p_1.F0
-							/*line std/strconv/ftoa.ergo:148:4*/ p := p_1.F1
-							/*line std/strconv/ftoa.ergo:149:4*/ if d != uint64(0) {
-								/*line std/strconv/ftoa.ergo:150:5*/ var n int
-								/*line std/strconv/ftoa.ergo:150:5*/ {
-									/*line std/strconv/ftoa.ergo:150:13*/ n = strconv__log10Pow2(bits__Len64(d))
-									/*line std/strconv/ftoa.ergo:150:13*/ if d >= strconv__uint64pow10[n] {
-										/*line std/strconv/ftoa.ergo:150:13*/ n = n + 1
-										/*line std/strconv/ftoa.ergo:150:13*/ goto inls2
+						/*line std/strconv/ftoa.ergo:151:3*/ buf := [32]uint8{}
+						/*line std/strconv/ftoa.ergo:152:3*/ arg_4 := 0
+						/*line std/strconv/ftoa.ergo:153:3*/ arg_5 := 0
+						/*line std/strconv/ftoa.ergo:154:3*/ if mant != uint64(0) && digits_1 > 0 {
+							/*line std/strconv/ftoa.ergo:155:4*/ s := 64 - bits__Len64(mant)
+							/*line std/strconv/ftoa.ergo:156:4*/ p_1 := strconv__fixedWidthFloat(mant<<ergo.Narrow[uint64, int](s, "uint64", "std/strconv/ftoa.ergo:156:40"), exp-s-52, digits_1, fprec, fmt)
+							/*line std/strconv/ftoa.ergo:156:4*/ d := p_1.F0
+							/*line std/strconv/ftoa.ergo:156:4*/ p := p_1.F1
+							/*line std/strconv/ftoa.ergo:157:4*/ if d != uint64(0) {
+								/*line std/strconv/ftoa.ergo:158:5*/ var n int
+								/*line std/strconv/ftoa.ergo:158:5*/ {
+									/*line std/strconv/ftoa.ergo:158:13*/ n = strconv__log10Pow2(bits__Len64(d))
+									/*line std/strconv/ftoa.ergo:158:13*/ if d >= strconv__uint64pow10[n] {
+										/*line std/strconv/ftoa.ergo:158:13*/ n = n + 1
+										/*line std/strconv/ftoa.ergo:158:13*/ goto inls2
 									}
 								}
-								/*line std/strconv/ftoa.ergo:150:13*/ inls2:
-								/*line std/strconv/ftoa.ergo:150:13*/ {
+								/*line std/strconv/ftoa.ergo:158:13*/ inls2:
+								/*line std/strconv/ftoa.ergo:158:13*/ {
 								}
-								/*line std/strconv/ftoa.ergo:151:5*/ arg_5 = strconv__putDigits(&buf, d, n)
-								/*line std/strconv/ftoa.ergo:152:5*/ arg_4 = n + p
+								/*line std/strconv/ftoa.ergo:159:5*/ arg_5 = strconv__putDigits(&buf, d, n)
+								/*line std/strconv/ftoa.ergo:160:5*/ arg_4 = n + p
 							}
 						}
-						/*line std/strconv/ftoa.ergo:155:10*/ arg_1 := dst
-						/*line std/strconv/ftoa.ergo:155:15*/ arg_2 := neg
-						/*line std/strconv/ftoa.ergo:155:20*/ arg_3 := buf[0:32]
-						/*line std/strconv/ftoa.ergo:155:39*/ var if24 int
-						/*line std/strconv/ftoa.ergo:155:39*/ if mant == uint64(0) {
-							/*line std/strconv/ftoa.ergo:155:62*/ if24 = prec
+						/*line std/strconv/ftoa.ergo:163:10*/ arg_1 := dst
+						/*line std/strconv/ftoa.ergo:163:15*/ arg_2 := neg
+						/*line std/strconv/ftoa.ergo:163:20*/ arg_3 := buf[0:32]
+						/*line std/strconv/ftoa.ergo:163:39*/ var if24 int
+						/*line std/strconv/ftoa.ergo:163:39*/ if mant == uint64(0) {
+							/*line std/strconv/ftoa.ergo:163:62*/ if24 = prec
 						} else {
-							/*line std/strconv/ftoa.ergo:155:76*/ if24 = fprec
+							/*line std/strconv/ftoa.ergo:163:76*/ if24 = fprec
 						}
-						/*line std/strconv/ftoa.ergo:155:3*/ return ergo__strconv__fmtEFGOwned(arg_1, arg_2, arg_3, arg_4, arg_5, if24, fmt, false)
+						/*line std/strconv/ftoa.ergo:163:3*/ return ergo__strconv__fmtEFGOwned(arg_1, arg_2, arg_3, arg_4, arg_5, if24, fmt, false)
 					}
 				}
 			}
@@ -23390,7 +23390,7 @@ func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uin
 
 // strconv__ftoa copies its owned arguments into ergo__strconv__ftoaOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__ftoa(dst []uint8, f float64, fmt uint8, prec int) []uint8 {
-	/*line std/strconv/ftoa.ergo:104:5*/ return ergo__strconv__ftoaOwned(slices.Clone[[]uint8, uint8](dst), f, fmt, prec)
+	/*line std/strconv/ftoa.ergo:112:5*/ return ergo__strconv__ftoaOwned(slices.Clone[[]uint8, uint8](dst), f, fmt, prec)
 }
 
 //line obs.go:5131
@@ -24831,181 +24831,181 @@ func ergo__compiler_sobjfmt__taba64NameFill(i int, a0 uint8) string {
 }
 
 func ergo__strconv__appendTextOwned(dst0 []uint8, s string) []uint8 {
-	/*line std/strconv/ftoa.ergo:162:1*/ dst := dst0
-	/*line std/strconv/ftoa.ergo:163:1*/ dst = ergo.StringsBuilderAppend(dst, s)
-	/*line std/strconv/ftoa.ergo:164:1*/ return dst
+	/*line std/strconv/ftoa.ergo:170:1*/ dst := dst0
+	/*line std/strconv/ftoa.ergo:171:1*/ dst = ergo.StringsBuilderAppend(dst, s)
+	/*line std/strconv/ftoa.ergo:172:1*/ return dst
 }
 
 //line obs.go:5563
 
 // strconv__appendText copies its owned arguments into ergo__strconv__appendTextOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__appendText(dst0 []uint8, s string) []uint8 {
-	/*line std/strconv/ftoa.ergo:161:5*/ return ergo__strconv__appendTextOwned(slices.Clone[[]uint8, uint8](dst0), s)
+	/*line std/strconv/ftoa.ergo:169:5*/ return ergo__strconv__appendTextOwned(slices.Clone[[]uint8, uint8](dst0), s)
 }
 
 //line obs.go:5566
 
 func ergo__strconv__fmtBOwned(dst0 []uint8, neg bool, mant uint64, exp int) []uint8 {
-	/*line std/strconv/ftoa.ergo:273:1*/ dst := dst0
-	/*line std/strconv/ftoa.ergo:274:1*/ if neg {
-		/*line std/strconv/ftoa.ergo:275:2*/ dst = append(dst, uint8(45))
+	/*line std/strconv/ftoa.ergo:281:1*/ dst := dst0
+	/*line std/strconv/ftoa.ergo:282:1*/ if neg {
+		/*line std/strconv/ftoa.ergo:283:2*/ dst = append(dst, uint8(45))
 	}
-	/*line std/strconv/ftoa.ergo:277:1*/ dst = append(slices.Clip[[]uint8, uint8](slices.Clone[[]uint8, uint8](strconv__AppendUint(dst, mant, strconv__Base(10)))), uint8(112))
-	/*line std/strconv/ftoa.ergo:278:1*/ if exp >= 0 {
-		/*line std/strconv/ftoa.ergo:279:2*/ dst = append(dst, uint8(43))
+	/*line std/strconv/ftoa.ergo:285:1*/ dst = append(slices.Clip[[]uint8, uint8](slices.Clone[[]uint8, uint8](strconv__AppendUint(dst, mant, strconv__Base(10)))), uint8(112))
+	/*line std/strconv/ftoa.ergo:286:1*/ if exp >= 0 {
+		/*line std/strconv/ftoa.ergo:287:2*/ dst = append(dst, uint8(43))
 	}
-	/*line std/strconv/ftoa.ergo:281:1*/ return strconv__AppendInt(dst, int64(exp), strconv__Base(10))
+	/*line std/strconv/ftoa.ergo:289:1*/ return strconv__AppendInt(dst, int64(exp), strconv__Base(10))
 }
 
 //line obs.go:5568
 
 // strconv__fmtB copies its owned arguments into ergo__strconv__fmtBOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__fmtB(dst0 []uint8, neg bool, mant uint64, exp int) []uint8 {
-	/*line std/strconv/ftoa.ergo:272:5*/ return ergo__strconv__fmtBOwned(slices.Clone[[]uint8, uint8](dst0), neg, mant, exp)
+	/*line std/strconv/ftoa.ergo:280:5*/ return ergo__strconv__fmtBOwned(slices.Clone[[]uint8, uint8](dst0), neg, mant, exp)
 }
 
 //line obs.go:5571
 
 func ergo__strconv__fmtXOwned(dst0 []uint8, prec int, fmt uint8, neg bool, mant0 uint64, exp0 int) []uint8 {
-	/*line std/strconv/ftoa.ergo:287:15*/ var if6 int
-	/*line std/strconv/ftoa.ergo:287:15*/ if mant0 == uint64(0) {
-		/*line std/strconv/ftoa.ergo:287:39*/ if6 = 0
+	/*line std/strconv/ftoa.ergo:295:15*/ var if6 int
+	/*line std/strconv/ftoa.ergo:295:15*/ if mant0 == uint64(0) {
+		/*line std/strconv/ftoa.ergo:295:39*/ if6 = 0
 	} else {
-		/*line std/strconv/ftoa.ergo:287:50*/ if6 = exp0
+		/*line std/strconv/ftoa.ergo:295:50*/ if6 = exp0
 	}
-	/*line std/strconv/ftoa.ergo:287:1*/ exp := if6
-	/*line std/strconv/ftoa.ergo:288:1*/ mant := mant0 << uint64(8)
-	/*line std/strconv/ftoa.ergo:289:1*/ for mant != uint64(0) && mant&uint64(1152921504606846976) == uint64(0) {
-		/*line std/strconv/ftoa.ergo:290:2*/ mant = mant << uint64(1)
-		/*line std/strconv/ftoa.ergo:291:2*/ exp = exp - 1
+	/*line std/strconv/ftoa.ergo:295:1*/ exp := if6
+	/*line std/strconv/ftoa.ergo:296:1*/ mant := mant0 << uint64(8)
+	/*line std/strconv/ftoa.ergo:297:1*/ for mant != uint64(0) && mant&uint64(1152921504606846976) == uint64(0) {
+		/*line std/strconv/ftoa.ergo:298:2*/ mant = mant << uint64(1)
+		/*line std/strconv/ftoa.ergo:299:2*/ exp = exp - 1
 	}
-	/*line std/strconv/ftoa.ergo:293:1*/ if prec >= 0 && prec < 15 {
-		/*line std/strconv/ftoa.ergo:294:2*/ shift := ergo.Narrow[uint64, int](prec*4, "uint64", "std/strconv/ftoa.ergo:294:15")
-		/*line std/strconv/ftoa.ergo:295:2*/ extra := mant << shift & uint64(1152921504606846975)
-		/*line std/strconv/ftoa.ergo:296:2*/ mant = mant >> (uint64(60) - shift)
-		/*line std/strconv/ftoa.ergo:297:2*/ if extra|mant&uint64(1) > uint64(576460752303423488) {
-			/*line std/strconv/ftoa.ergo:298:3*/ mant = mant + uint64(1)
+	/*line std/strconv/ftoa.ergo:301:1*/ if prec >= 0 && prec < 15 {
+		/*line std/strconv/ftoa.ergo:302:2*/ shift := ergo.Narrow[uint64, int](prec*4, "uint64", "std/strconv/ftoa.ergo:302:15")
+		/*line std/strconv/ftoa.ergo:303:2*/ extra := mant << shift & uint64(1152921504606846975)
+		/*line std/strconv/ftoa.ergo:304:2*/ mant = mant >> (uint64(60) - shift)
+		/*line std/strconv/ftoa.ergo:305:2*/ if extra|mant&uint64(1) > uint64(576460752303423488) {
+			/*line std/strconv/ftoa.ergo:306:3*/ mant = mant + uint64(1)
 		}
-		/*line std/strconv/ftoa.ergo:300:2*/ mant = mant << (uint64(60) - shift)
-		/*line std/strconv/ftoa.ergo:301:2*/ if mant&uint64(2305843009213693952) != uint64(0) {
-			/*line std/strconv/ftoa.ergo:302:3*/ mant = mant >> uint64(1)
-			/*line std/strconv/ftoa.ergo:303:3*/ exp = exp + 1
+		/*line std/strconv/ftoa.ergo:308:2*/ mant = mant << (uint64(60) - shift)
+		/*line std/strconv/ftoa.ergo:309:2*/ if mant&uint64(2305843009213693952) != uint64(0) {
+			/*line std/strconv/ftoa.ergo:310:3*/ mant = mant >> uint64(1)
+			/*line std/strconv/ftoa.ergo:311:3*/ exp = exp + 1
 		}
 	}
-	/*line std/strconv/ftoa.ergo:306:11*/ var if11 string
-	/*line std/strconv/ftoa.ergo:306:11*/ if fmt == uint8(88) {
-		/*line std/strconv/ftoa.ergo:306:27*/ if11 = "0123456789ABCDEF"
+	/*line std/strconv/ftoa.ergo:314:11*/ var if11 string
+	/*line std/strconv/ftoa.ergo:314:11*/ if fmt == uint8(88) {
+		/*line std/strconv/ftoa.ergo:314:27*/ if11 = "0123456789ABCDEF"
 	} else {
-		/*line std/strconv/ftoa.ergo:306:51*/ if11 = "0123456789abcdef"
+		/*line std/strconv/ftoa.ergo:314:51*/ if11 = "0123456789abcdef"
 	}
-	/*line std/strconv/ftoa.ergo:306:1*/ hex := if11
-	/*line std/strconv/ftoa.ergo:307:1*/ dst := dst0
-	/*line std/strconv/ftoa.ergo:308:1*/ if neg {
-		/*line std/strconv/ftoa.ergo:309:2*/ dst = append(dst, uint8(45))
+	/*line std/strconv/ftoa.ergo:314:1*/ hex := if11
+	/*line std/strconv/ftoa.ergo:315:1*/ dst := dst0
+	/*line std/strconv/ftoa.ergo:316:1*/ if neg {
+		/*line std/strconv/ftoa.ergo:317:2*/ dst = append(dst, uint8(45))
 	}
-	/*line std/strconv/ftoa.ergo:311:1*/ dst = append(append(append(dst, uint8(48)), fmt), uint8(48)+uint8(mant>>uint64(60)&uint64(1)))
-	/*line std/strconv/ftoa.ergo:312:1*/ mant = mant << uint64(4)
-	/*line std/strconv/ftoa.ergo:313:1*/ if prec < 0 && mant != uint64(0) {
-		/*line std/strconv/ftoa.ergo:314:2*/ dst = append(dst, uint8(46))
-		/*line std/strconv/ftoa.ergo:315:2*/ for mant != uint64(0) {
-			/*line std/strconv/ftoa.ergo:316:3*/ dst = append(dst, hex[int(mant>>uint64(60)&uint64(15))])
-			/*line std/strconv/ftoa.ergo:317:3*/ mant = mant << uint64(4)
+	/*line std/strconv/ftoa.ergo:319:1*/ dst = append(append(append(dst, uint8(48)), fmt), uint8(48)+uint8(mant>>uint64(60)&uint64(1)))
+	/*line std/strconv/ftoa.ergo:320:1*/ mant = mant << uint64(4)
+	/*line std/strconv/ftoa.ergo:321:1*/ if prec < 0 && mant != uint64(0) {
+		/*line std/strconv/ftoa.ergo:322:2*/ dst = append(dst, uint8(46))
+		/*line std/strconv/ftoa.ergo:323:2*/ for mant != uint64(0) {
+			/*line std/strconv/ftoa.ergo:324:3*/ dst = append(dst, hex[int(mant>>uint64(60)&uint64(15))])
+			/*line std/strconv/ftoa.ergo:325:3*/ mant = mant << uint64(4)
 		}
 	} else {
-		/*line std/strconv/ftoa.ergo:319:8*/ if prec > 0 {
-			/*line std/strconv/ftoa.ergo:320:2*/ dst = append(dst, uint8(46))
-			/*line std/strconv/ftoa.ergo:321:2*/ r := ergo__Range[int]{Start: 0, End: prec}
-			/*line std/strconv/ftoa.ergo:321:2*/ for i := r.Start; i < r.End; i++ {
-				/*line std/strconv/ftoa.ergo:322:3*/ dst = append(dst, hex[int(mant>>uint64(60)&uint64(15))])
-				/*line std/strconv/ftoa.ergo:323:3*/ mant = mant << uint64(4)
+		/*line std/strconv/ftoa.ergo:327:8*/ if prec > 0 {
+			/*line std/strconv/ftoa.ergo:328:2*/ dst = append(dst, uint8(46))
+			/*line std/strconv/ftoa.ergo:329:2*/ r := ergo__Range[int]{Start: 0, End: prec}
+			/*line std/strconv/ftoa.ergo:329:2*/ for i := r.Start; i < r.End; i++ {
+				/*line std/strconv/ftoa.ergo:330:3*/ dst = append(dst, hex[int(mant>>uint64(60)&uint64(15))])
+				/*line std/strconv/ftoa.ergo:331:3*/ mant = mant << uint64(4)
 			}
 		}
 	}
-	/*line std/strconv/ftoa.ergo:326:7*/ arg := dst
-	/*line std/strconv/ftoa.ergo:326:18*/ var if16 uint8
-	/*line std/strconv/ftoa.ergo:326:18*/ if fmt == fmt|uint8(32) {
-		/*line std/strconv/ftoa.ergo:326:49*/ if16 = uint8(112)
+	/*line std/strconv/ftoa.ergo:334:7*/ arg := dst
+	/*line std/strconv/ftoa.ergo:334:18*/ var if16 uint8
+	/*line std/strconv/ftoa.ergo:334:18*/ if fmt == fmt|uint8(32) {
+		/*line std/strconv/ftoa.ergo:334:49*/ if16 = uint8(112)
 	} else {
-		/*line std/strconv/ftoa.ergo:326:62*/ if16 = uint8(80)
+		/*line std/strconv/ftoa.ergo:334:62*/ if16 = uint8(80)
 	}
-	/*line std/strconv/ftoa.ergo:326:1*/ dst = append(arg, if16)
-	/*line std/strconv/ftoa.ergo:327:1*/ if exp < 0 {
-		/*line std/strconv/ftoa.ergo:328:2*/ dst = append(dst, uint8(45))
-		/*line std/strconv/ftoa.ergo:329:2*/ exp = -exp
+	/*line std/strconv/ftoa.ergo:334:1*/ dst = append(arg, if16)
+	/*line std/strconv/ftoa.ergo:335:1*/ if exp < 0 {
+		/*line std/strconv/ftoa.ergo:336:2*/ dst = append(dst, uint8(45))
+		/*line std/strconv/ftoa.ergo:337:2*/ exp = -exp
 	} else {
-		/*line std/strconv/ftoa.ergo:331:2*/ dst = append(dst, uint8(43))
+		/*line std/strconv/ftoa.ergo:339:2*/ dst = append(dst, uint8(43))
 	}
-	/*line std/strconv/ftoa.ergo:333:1*/ if exp < 100 {
-		/*line std/strconv/ftoa.ergo:334:2*/ return append(append(dst, ergo.Narrow[uint8, int](exp/10, "byte", "std/strconv/ftoa.ergo:334:21")+uint8(48)), ergo.Narrow[uint8, int](exp%10, "byte", "std/strconv/ftoa.ergo:334:48")+uint8(48))
+	/*line std/strconv/ftoa.ergo:341:1*/ if exp < 100 {
+		/*line std/strconv/ftoa.ergo:342:2*/ return append(append(dst, ergo.Narrow[uint8, int](exp/10, "byte", "std/strconv/ftoa.ergo:342:21")+uint8(48)), ergo.Narrow[uint8, int](exp%10, "byte", "std/strconv/ftoa.ergo:342:48")+uint8(48))
 	}
-	/*line std/strconv/ftoa.ergo:336:1*/ if exp < 1000 {
-		/*line std/strconv/ftoa.ergo:337:2*/ return append(append(append(dst, ergo.Narrow[uint8, int](exp/100, "byte", "std/strconv/ftoa.ergo:337:21")+uint8(48)), ergo.Narrow[uint8, int](exp/10%10, "byte", "std/strconv/ftoa.ergo:337:49")+uint8(48)), ergo.Narrow[uint8, int](exp%10, "byte", "std/strconv/ftoa.ergo:337:81")+uint8(48))
+	/*line std/strconv/ftoa.ergo:344:1*/ if exp < 1000 {
+		/*line std/strconv/ftoa.ergo:345:2*/ return append(append(append(dst, ergo.Narrow[uint8, int](exp/100, "byte", "std/strconv/ftoa.ergo:345:21")+uint8(48)), ergo.Narrow[uint8, int](exp/10%10, "byte", "std/strconv/ftoa.ergo:345:49")+uint8(48)), ergo.Narrow[uint8, int](exp%10, "byte", "std/strconv/ftoa.ergo:345:81")+uint8(48))
 	}
-	/*line std/strconv/ftoa.ergo:339:1*/ return append(append(append(append(dst, ergo.Narrow[uint8, int](exp/1000, "byte", "std/strconv/ftoa.ergo:339:13")+uint8(48)), ergo.Narrow[uint8, int](exp/100, "byte", "std/strconv/ftoa.ergo:339:42")%uint8(10)+uint8(48)), ergo.Narrow[uint8, int](exp/10%10, "byte", "std/strconv/ftoa.ergo:339:79")+uint8(48)), ergo.Narrow[uint8, int](exp%10, "byte", "std/strconv/ftoa.ergo:339:111")+uint8(48))
+	/*line std/strconv/ftoa.ergo:347:1*/ return append(append(append(append(dst, ergo.Narrow[uint8, int](exp/1000, "byte", "std/strconv/ftoa.ergo:347:13")+uint8(48)), ergo.Narrow[uint8, int](exp/100, "byte", "std/strconv/ftoa.ergo:347:42")%uint8(10)+uint8(48)), ergo.Narrow[uint8, int](exp/10%10, "byte", "std/strconv/ftoa.ergo:347:79")+uint8(48)), ergo.Narrow[uint8, int](exp%10, "byte", "std/strconv/ftoa.ergo:347:111")+uint8(48))
 }
 
 //line obs.go:5573
 
 // strconv__fmtX copies its owned arguments into ergo__strconv__fmtXOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__fmtX(dst0 []uint8, prec int, fmt uint8, neg bool, mant0 uint64, exp0 int) []uint8 {
-	/*line std/strconv/ftoa.ergo:286:5*/ return ergo__strconv__fmtXOwned(slices.Clone[[]uint8, uint8](dst0), prec, fmt, neg, mant0, exp0)
+	/*line std/strconv/ftoa.ergo:294:5*/ return ergo__strconv__fmtXOwned(slices.Clone[[]uint8, uint8](dst0), prec, fmt, neg, mant0, exp0)
 }
 
 //line obs.go:5576
 
 func ergo__strconv__shortestOwned(dst []uint8, neg bool, mant uint64, exp int, mantBits int, minExp int, fmt uint8) []uint8 {
-	/*line std/strconv/ftoa.ergo:28:1*/ buf := [32]uint8{}
-	/*line std/strconv/ftoa.ergo:29:1*/ dp := 0
-	/*line std/strconv/ftoa.ergo:30:1*/ nd := 0
-	/*line std/strconv/ftoa.ergo:31:1*/ digits_1 := (-1)
-	/*line std/strconv/ftoa.ergo:32:1*/ if mant != uint64(0) {
-		/*line std/strconv/ftoa.ergo:33:2*/ s := 64 - bits__Len64(mant)
-		/*line std/strconv/ftoa.ergo:34:2*/ p_1 := strconv__shortFloat(mant<<ergo.Narrow[uint64, int](s, "uint64", "std/strconv/ftoa.ergo:34:33"), exp-s-mantBits, mantBits, minExp)
-		/*line std/strconv/ftoa.ergo:34:2*/ d := p_1.F0
-		/*line std/strconv/ftoa.ergo:34:2*/ p := p_1.F1
-		/*line std/strconv/ftoa.ergo:35:2*/ var n int
-		/*line std/strconv/ftoa.ergo:35:2*/ {
-			/*line std/strconv/ftoa.ergo:35:10*/ n = strconv__log10Pow2(bits__Len64(d))
-			/*line std/strconv/ftoa.ergo:35:10*/ if d >= strconv__uint64pow10[n] {
-				/*line std/strconv/ftoa.ergo:35:10*/ n = n + 1
-				/*line std/strconv/ftoa.ergo:35:10*/ goto inls0
+	/*line std/strconv/ftoa.ergo:36:1*/ buf := [32]uint8{}
+	/*line std/strconv/ftoa.ergo:37:1*/ dp := 0
+	/*line std/strconv/ftoa.ergo:38:1*/ nd := 0
+	/*line std/strconv/ftoa.ergo:39:1*/ digits_1 := (-1)
+	/*line std/strconv/ftoa.ergo:40:1*/ if mant != uint64(0) {
+		/*line std/strconv/ftoa.ergo:41:2*/ s := 64 - bits__Len64(mant)
+		/*line std/strconv/ftoa.ergo:42:2*/ p_1 := strconv__shortFloat(mant<<ergo.Narrow[uint64, int](s, "uint64", "std/strconv/ftoa.ergo:42:33"), exp-s-mantBits, mantBits, minExp)
+		/*line std/strconv/ftoa.ergo:42:2*/ d := p_1.F0
+		/*line std/strconv/ftoa.ergo:42:2*/ p := p_1.F1
+		/*line std/strconv/ftoa.ergo:43:2*/ var n int
+		/*line std/strconv/ftoa.ergo:43:2*/ {
+			/*line std/strconv/ftoa.ergo:43:10*/ n = strconv__log10Pow2(bits__Len64(d))
+			/*line std/strconv/ftoa.ergo:43:10*/ if d >= strconv__uint64pow10[n] {
+				/*line std/strconv/ftoa.ergo:43:10*/ n = n + 1
+				/*line std/strconv/ftoa.ergo:43:10*/ goto inls0
 			}
 		}
-		/*line std/strconv/ftoa.ergo:35:10*/ inls0:
-		/*line std/strconv/ftoa.ergo:35:10*/ {
+		/*line std/strconv/ftoa.ergo:43:10*/ inls0:
+		/*line std/strconv/ftoa.ergo:43:10*/ {
 		}
-		/*line std/strconv/ftoa.ergo:36:2*/ nd = strconv__putDigits(&buf, d, n)
-		/*line std/strconv/ftoa.ergo:37:2*/ dp = n + p
-		/*line std/strconv/ftoa.ergo:38:2*/ if fmt == uint8(101) || fmt == uint8(69) {
-			/*line std/strconv/ftoa.ergo:39:12*/ digits_1 = 0
-			/*line std/strconv/ftoa.ergo:39:12*/ if nd > 1 {
-				/*line std/strconv/ftoa.ergo:39:24*/ digits_1 = nd - 1
+		/*line std/strconv/ftoa.ergo:44:2*/ nd = strconv__putDigits(&buf, d, n)
+		/*line std/strconv/ftoa.ergo:45:2*/ dp = n + p
+		/*line std/strconv/ftoa.ergo:46:2*/ if fmt == uint8(101) || fmt == uint8(69) {
+			/*line std/strconv/ftoa.ergo:47:12*/ digits_1 = 0
+			/*line std/strconv/ftoa.ergo:47:12*/ if nd > 1 {
+				/*line std/strconv/ftoa.ergo:47:24*/ digits_1 = nd - 1
 			} else {
-				/*line std/strconv/ftoa.ergo:39:40*/ digits_1 = 0
+				/*line std/strconv/ftoa.ergo:47:40*/ digits_1 = 0
 			}
 		} else {
-			/*line std/strconv/ftoa.ergo:40:9*/ if fmt == uint8(102) {
-				/*line std/strconv/ftoa.ergo:41:12*/ digits_1 = 0
-				/*line std/strconv/ftoa.ergo:41:12*/ if nd > dp {
-					/*line std/strconv/ftoa.ergo:41:25*/ digits_1 = nd - dp
+			/*line std/strconv/ftoa.ergo:48:9*/ if fmt == uint8(102) {
+				/*line std/strconv/ftoa.ergo:49:12*/ digits_1 = 0
+				/*line std/strconv/ftoa.ergo:49:12*/ if nd > dp {
+					/*line std/strconv/ftoa.ergo:49:25*/ digits_1 = nd - dp
 				} else {
-					/*line std/strconv/ftoa.ergo:41:42*/ digits_1 = 0
+					/*line std/strconv/ftoa.ergo:49:42*/ digits_1 = 0
 				}
 			} else {
-				/*line std/strconv/ftoa.ergo:42:9*/ if fmt == uint8(103) || fmt == uint8(71) {
-					/*line std/strconv/ftoa.ergo:43:3*/ digits_1 = nd
+				/*line std/strconv/ftoa.ergo:50:9*/ if fmt == uint8(103) || fmt == uint8(71) {
+					/*line std/strconv/ftoa.ergo:51:3*/ digits_1 = nd
 				}
 			}
 		}
 	}
-	/*line std/strconv/ftoa.ergo:46:1*/ return ergo__strconv__fmtEFGOwned(dst, neg, buf[0:32], dp, nd, digits_1, fmt, true)
+	/*line std/strconv/ftoa.ergo:54:1*/ return ergo__strconv__fmtEFGOwned(dst, neg, buf[0:32], dp, nd, digits_1, fmt, true)
 }
 
 //line obs.go:5578
 
 // strconv__shortest copies its owned arguments into ergo__strconv__shortestOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__shortest(dst []uint8, neg bool, mant uint64, exp int, mantBits int, minExp int, fmt uint8) []uint8 {
-	/*line std/strconv/ftoa.ergo:27:5*/ return ergo__strconv__shortestOwned(slices.Clone[[]uint8, uint8](dst), neg, mant, exp, mantBits, minExp, fmt)
+	/*line std/strconv/ftoa.ergo:35:5*/ return ergo__strconv__shortestOwned(slices.Clone[[]uint8, uint8](dst), neg, mant, exp, mantBits, minExp, fmt)
 }
 
 //line obs.go:5581
@@ -25145,173 +25145,173 @@ func strconv__putDigits(a *[32]uint8, d uint64, nd int) int {
 //line obs.go:5599
 
 func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd int, prec0 int, fmt0 uint8, shortest_1 bool) []uint8 {
-	/*line std/strconv/ftoa.ergo:174:1*/ dst := dst0
-	/*line std/strconv/ftoa.ergo:175:1*/ prec := prec0
-	/*line std/strconv/ftoa.ergo:176:1*/ fmt := fmt0
-	/*line std/strconv/ftoa.ergo:177:1*/ if fmt == uint8(103) || fmt == uint8(71) {
-		/*line std/strconv/ftoa.ergo:178:2*/ eprec := prec
-		/*line std/strconv/ftoa.ergo:179:2*/ if eprec > nd && nd >= dp {
-			/*line std/strconv/ftoa.ergo:180:3*/ eprec = nd
+	/*line std/strconv/ftoa.ergo:182:1*/ dst := dst0
+	/*line std/strconv/ftoa.ergo:183:1*/ prec := prec0
+	/*line std/strconv/ftoa.ergo:184:1*/ fmt := fmt0
+	/*line std/strconv/ftoa.ergo:185:1*/ if fmt == uint8(103) || fmt == uint8(71) {
+		/*line std/strconv/ftoa.ergo:186:2*/ eprec := prec
+		/*line std/strconv/ftoa.ergo:187:2*/ if eprec > nd && nd >= dp {
+			/*line std/strconv/ftoa.ergo:188:3*/ eprec = nd
 		}
-		/*line std/strconv/ftoa.ergo:182:2*/ if shortest_1 {
-			/*line std/strconv/ftoa.ergo:183:3*/ eprec = 6
+		/*line std/strconv/ftoa.ergo:190:2*/ if shortest_1 {
+			/*line std/strconv/ftoa.ergo:191:3*/ eprec = 6
 		}
-		/*line std/strconv/ftoa.ergo:185:2*/ exp := dp - 1
-		/*line std/strconv/ftoa.ergo:186:2*/ if exp < (-4) || exp >= eprec {
-			/*line std/strconv/ftoa.ergo:187:3*/ if prec > nd {
-				/*line std/strconv/ftoa.ergo:188:4*/ prec = nd
+		/*line std/strconv/ftoa.ergo:193:2*/ exp := dp - 1
+		/*line std/strconv/ftoa.ergo:194:2*/ if exp < (-4) || exp >= eprec {
+			/*line std/strconv/ftoa.ergo:195:3*/ if prec > nd {
+				/*line std/strconv/ftoa.ergo:196:4*/ prec = nd
 			}
-			/*line std/strconv/ftoa.ergo:190:3*/ prec = prec - 1
-			/*line std/strconv/ftoa.ergo:191:3*/ fmt = fmt + uint8(101) - uint8(103)
+			/*line std/strconv/ftoa.ergo:198:3*/ prec = prec - 1
+			/*line std/strconv/ftoa.ergo:199:3*/ fmt = fmt + uint8(101) - uint8(103)
 		} else {
-			/*line std/strconv/ftoa.ergo:193:3*/ if prec > dp {
-				/*line std/strconv/ftoa.ergo:194:4*/ prec = nd
+			/*line std/strconv/ftoa.ergo:201:3*/ if prec > dp {
+				/*line std/strconv/ftoa.ergo:202:4*/ prec = nd
 			}
-			/*line std/strconv/ftoa.ergo:196:10*/ var if13 int
-			/*line std/strconv/ftoa.ergo:196:10*/ if prec-dp > 0 {
-				/*line std/strconv/ftoa.ergo:196:27*/ if13 = prec - dp
+			/*line std/strconv/ftoa.ergo:204:10*/ var if13 int
+			/*line std/strconv/ftoa.ergo:204:10*/ if prec-dp > 0 {
+				/*line std/strconv/ftoa.ergo:204:27*/ if13 = prec - dp
 			} else {
-				/*line std/strconv/ftoa.ergo:196:46*/ if13 = 0
+				/*line std/strconv/ftoa.ergo:204:46*/ if13 = 0
 			}
-			/*line std/strconv/ftoa.ergo:196:3*/ prec = if13
-			/*line std/strconv/ftoa.ergo:197:3*/ fmt = uint8(102)
+			/*line std/strconv/ftoa.ergo:204:3*/ prec = if13
+			/*line std/strconv/ftoa.ergo:205:3*/ fmt = uint8(102)
 		}
 	}
-	/*line std/strconv/ftoa.ergo:200:1*/ if fmt == uint8(101) || fmt == uint8(69) {
-		/*line std/strconv/ftoa.ergo:202:2*/ if neg {
-			/*line std/strconv/ftoa.ergo:203:3*/ dst = append(dst, uint8(45))
+	/*line std/strconv/ftoa.ergo:208:1*/ if fmt == uint8(101) || fmt == uint8(69) {
+		/*line std/strconv/ftoa.ergo:210:2*/ if neg {
+			/*line std/strconv/ftoa.ergo:211:3*/ dst = append(dst, uint8(45))
 		}
-		/*line std/strconv/ftoa.ergo:205:8*/ arg := dst
-		/*line std/strconv/ftoa.ergo:205:19*/ var if14 uint8
-		/*line std/strconv/ftoa.ergo:205:19*/ if nd != 0 {
-			/*line std/strconv/ftoa.ergo:205:32*/ if14 = s[0]
+		/*line std/strconv/ftoa.ergo:213:8*/ arg := dst
+		/*line std/strconv/ftoa.ergo:213:19*/ var if14 uint8
+		/*line std/strconv/ftoa.ergo:213:19*/ if nd != 0 {
+			/*line std/strconv/ftoa.ergo:213:32*/ if14 = s[0]
 		} else {
-			/*line std/strconv/ftoa.ergo:205:46*/ if14 = uint8(48)
+			/*line std/strconv/ftoa.ergo:213:46*/ if14 = uint8(48)
 		}
-		/*line std/strconv/ftoa.ergo:205:2*/ dst = append(arg, if14)
-		/*line std/strconv/ftoa.ergo:206:2*/ if prec > 0 {
-			/*line std/strconv/ftoa.ergo:207:3*/ dst = append(dst, uint8(46))
-			/*line std/strconv/ftoa.ergo:208:11*/ var if16 int
-			/*line std/strconv/ftoa.ergo:208:11*/ if nd < prec+1 {
-				/*line std/strconv/ftoa.ergo:208:28*/ if16 = nd
+		/*line std/strconv/ftoa.ergo:213:2*/ dst = append(arg, if14)
+		/*line std/strconv/ftoa.ergo:214:2*/ if prec > 0 {
+			/*line std/strconv/ftoa.ergo:215:3*/ dst = append(dst, uint8(46))
+			/*line std/strconv/ftoa.ergo:216:11*/ var if16 int
+			/*line std/strconv/ftoa.ergo:216:11*/ if nd < prec+1 {
+				/*line std/strconv/ftoa.ergo:216:28*/ if16 = nd
 			} else {
-				/*line std/strconv/ftoa.ergo:208:40*/ if16 = prec + 1
+				/*line std/strconv/ftoa.ergo:216:40*/ if16 = prec + 1
 			}
-			/*line std/strconv/ftoa.ergo:208:3*/ m := if16
-			/*line std/strconv/ftoa.ergo:209:3*/ if m > 1 {
-				/*line std/strconv/ftoa.ergo:210:4*/ dst = append(dst, s[1:m]...)
+			/*line std/strconv/ftoa.ergo:216:3*/ m := if16
+			/*line std/strconv/ftoa.ergo:217:3*/ if m > 1 {
+				/*line std/strconv/ftoa.ergo:218:4*/ dst = append(dst, s[1:m]...)
 			}
-			/*line std/strconv/ftoa.ergo:212:13*/ var if18 int
-			/*line std/strconv/ftoa.ergo:212:13*/ if m > 1 {
-				/*line std/strconv/ftoa.ergo:212:24*/ if18 = m
+			/*line std/strconv/ftoa.ergo:220:13*/ var if18 int
+			/*line std/strconv/ftoa.ergo:220:13*/ if m > 1 {
+				/*line std/strconv/ftoa.ergo:220:24*/ if18 = m
 			} else {
-				/*line std/strconv/ftoa.ergo:212:35*/ if18 = 1
+				/*line std/strconv/ftoa.ergo:220:35*/ if18 = 1
 			}
-			/*line std/strconv/ftoa.ergo:212:3*/ r := ergo__Range[int]{Start: if18, End: prec + 1}
-			/*line std/strconv/ftoa.ergo:212:37*/ for i := r.Start; i < r.End; i++ {
-				/*line std/strconv/ftoa.ergo:213:4*/ dst = append(dst, uint8(48))
+			/*line std/strconv/ftoa.ergo:220:3*/ r := ergo__Range[int]{Start: if18, End: prec + 1}
+			/*line std/strconv/ftoa.ergo:220:37*/ for i := r.Start; i < r.End; i++ {
+				/*line std/strconv/ftoa.ergo:221:4*/ dst = append(dst, uint8(48))
 			}
 		}
-		/*line std/strconv/ftoa.ergo:216:2*/ dst = append(dst, fmt)
-		/*line std/strconv/ftoa.ergo:217:16*/ var if21 int
-		/*line std/strconv/ftoa.ergo:217:16*/ if nd == 0 {
-			/*line std/strconv/ftoa.ergo:217:29*/ if21 = 0
+		/*line std/strconv/ftoa.ergo:224:2*/ dst = append(dst, fmt)
+		/*line std/strconv/ftoa.ergo:225:16*/ var if21 int
+		/*line std/strconv/ftoa.ergo:225:16*/ if nd == 0 {
+			/*line std/strconv/ftoa.ergo:225:29*/ if21 = 0
 		} else {
-			/*line std/strconv/ftoa.ergo:217:40*/ if21 = dp - 1
+			/*line std/strconv/ftoa.ergo:225:40*/ if21 = dp - 1
 		}
-		/*line std/strconv/ftoa.ergo:217:2*/ exp_1 := if21
-		/*line std/strconv/ftoa.ergo:218:2*/ if exp_1 < 0 {
-			/*line std/strconv/ftoa.ergo:219:3*/ dst = append(dst, uint8(45))
-			/*line std/strconv/ftoa.ergo:220:3*/ exp_1 = -exp_1
+		/*line std/strconv/ftoa.ergo:225:2*/ exp_1 := if21
+		/*line std/strconv/ftoa.ergo:226:2*/ if exp_1 < 0 {
+			/*line std/strconv/ftoa.ergo:227:3*/ dst = append(dst, uint8(45))
+			/*line std/strconv/ftoa.ergo:228:3*/ exp_1 = -exp_1
 		} else {
-			/*line std/strconv/ftoa.ergo:222:3*/ dst = append(dst, uint8(43))
+			/*line std/strconv/ftoa.ergo:230:3*/ dst = append(dst, uint8(43))
 		}
-		/*line std/strconv/ftoa.ergo:224:2*/ if exp_1 < 10 {
-			/*line std/strconv/ftoa.ergo:225:3*/ dst = append(dst, []uint8{uint8(48), ergo.Narrow[uint8, int](exp_1, "byte", "std/strconv/ftoa.ergo:225:44") + uint8(48)}...)
+		/*line std/strconv/ftoa.ergo:232:2*/ if exp_1 < 10 {
+			/*line std/strconv/ftoa.ergo:233:3*/ dst = append(dst, []uint8{uint8(48), ergo.Narrow[uint8, int](exp_1, "byte", "std/strconv/ftoa.ergo:233:44") + uint8(48)}...)
 		} else {
-			/*line std/strconv/ftoa.ergo:226:9*/ if exp_1 < 100 {
-				/*line std/strconv/ftoa.ergo:227:3*/ dst = append(dst, []uint8{ergo.Narrow[uint8, int](exp_1/10, "byte", "std/strconv/ftoa.ergo:227:39") + uint8(48), ergo.Narrow[uint8, int](exp_1%10, "byte", "std/strconv/ftoa.ergo:227:59") + uint8(48)}...)
+			/*line std/strconv/ftoa.ergo:234:9*/ if exp_1 < 100 {
+				/*line std/strconv/ftoa.ergo:235:3*/ dst = append(dst, []uint8{ergo.Narrow[uint8, int](exp_1/10, "byte", "std/strconv/ftoa.ergo:235:39") + uint8(48), ergo.Narrow[uint8, int](exp_1%10, "byte", "std/strconv/ftoa.ergo:235:59") + uint8(48)}...)
 			} else {
-				/*line std/strconv/ftoa.ergo:229:3*/ dst = append(dst, []uint8{ergo.Narrow[uint8, int](exp_1/100, "byte", "std/strconv/ftoa.ergo:229:39") + uint8(48), ergo.Narrow[uint8, int](exp_1/10, "byte", "std/strconv/ftoa.ergo:229:60")%uint8(10) + uint8(48), ergo.Narrow[uint8, int](exp_1%10, "byte", "std/strconv/ftoa.ergo:229:89") + uint8(48)}...)
+				/*line std/strconv/ftoa.ergo:237:3*/ dst = append(dst, []uint8{ergo.Narrow[uint8, int](exp_1/100, "byte", "std/strconv/ftoa.ergo:237:39") + uint8(48), ergo.Narrow[uint8, int](exp_1/10, "byte", "std/strconv/ftoa.ergo:237:60")%uint8(10) + uint8(48), ergo.Narrow[uint8, int](exp_1%10, "byte", "std/strconv/ftoa.ergo:237:89") + uint8(48)}...)
 			}
 		}
 	} else {
-		/*line std/strconv/ftoa.ergo:231:8*/ if fmt == uint8(102) {
-			/*line std/strconv/ftoa.ergo:233:2*/ if neg {
-				/*line std/strconv/ftoa.ergo:234:3*/ dst = append(dst, uint8(45))
+		/*line std/strconv/ftoa.ergo:239:8*/ if fmt == uint8(102) {
+			/*line std/strconv/ftoa.ergo:241:2*/ if neg {
+				/*line std/strconv/ftoa.ergo:242:3*/ dst = append(dst, uint8(45))
 			}
-			/*line std/strconv/ftoa.ergo:236:2*/ if dp > 0 {
-				/*line std/strconv/ftoa.ergo:237:11*/ var if23 int
-				/*line std/strconv/ftoa.ergo:237:11*/ if nd < dp {
-					/*line std/strconv/ftoa.ergo:237:24*/ if23 = nd
+			/*line std/strconv/ftoa.ergo:244:2*/ if dp > 0 {
+				/*line std/strconv/ftoa.ergo:245:11*/ var if23 int
+				/*line std/strconv/ftoa.ergo:245:11*/ if nd < dp {
+					/*line std/strconv/ftoa.ergo:245:24*/ if23 = nd
 				} else {
-					/*line std/strconv/ftoa.ergo:237:36*/ if23 = dp
+					/*line std/strconv/ftoa.ergo:245:36*/ if23 = dp
 				}
-				/*line std/strconv/ftoa.ergo:237:3*/ m_1 := if23
-				/*line std/strconv/ftoa.ergo:238:3*/ for _, c := range s[0:m_1] {
-					/*line std/strconv/ftoa.ergo:239:4*/ dst = append(dst, c)
+				/*line std/strconv/ftoa.ergo:245:3*/ m_1 := if23
+				/*line std/strconv/ftoa.ergo:246:3*/ for _, c := range s[0:m_1] {
+					/*line std/strconv/ftoa.ergo:247:4*/ dst = append(dst, c)
 				}
-				/*line std/strconv/ftoa.ergo:241:3*/ r_1 := ergo__Range[int]{Start: m_1, End: dp}
-				/*line std/strconv/ftoa.ergo:241:3*/ for i_1 := r_1.Start; i_1 < r_1.End; i_1++ {
-					/*line std/strconv/ftoa.ergo:242:4*/ dst = append(dst, uint8(48))
+				/*line std/strconv/ftoa.ergo:249:3*/ r_1 := ergo__Range[int]{Start: m_1, End: dp}
+				/*line std/strconv/ftoa.ergo:249:3*/ for i_1 := r_1.Start; i_1 < r_1.End; i_1++ {
+					/*line std/strconv/ftoa.ergo:250:4*/ dst = append(dst, uint8(48))
 				}
 			} else {
-				/*line std/strconv/ftoa.ergo:245:3*/ dst = append(dst, uint8(48))
+				/*line std/strconv/ftoa.ergo:253:3*/ dst = append(dst, uint8(48))
 			}
-			/*line std/strconv/ftoa.ergo:247:2*/ if prec > 0 {
-				/*line std/strconv/ftoa.ergo:248:3*/ dst = append(dst, uint8(46))
-				/*line std/strconv/ftoa.ergo:249:12*/ var if28 int
-				/*line std/strconv/ftoa.ergo:249:12*/ if -dp > 0 {
-					/*line std/strconv/ftoa.ergo:249:25*/ if prec < -dp {
-						/*line std/strconv/ftoa.ergo:249:41*/ if28 = prec
+			/*line std/strconv/ftoa.ergo:255:2*/ if prec > 0 {
+				/*line std/strconv/ftoa.ergo:256:3*/ dst = append(dst, uint8(46))
+				/*line std/strconv/ftoa.ergo:257:12*/ var if28 int
+				/*line std/strconv/ftoa.ergo:257:12*/ if -dp > 0 {
+					/*line std/strconv/ftoa.ergo:257:25*/ if prec < -dp {
+						/*line std/strconv/ftoa.ergo:257:41*/ if28 = prec
 					} else {
-						/*line std/strconv/ftoa.ergo:249:55*/ if28 = -dp
+						/*line std/strconv/ftoa.ergo:257:55*/ if28 = -dp
 					}
 				} else {
-					/*line std/strconv/ftoa.ergo:249:70*/ if28 = 0
+					/*line std/strconv/ftoa.ergo:257:70*/ if28 = 0
 				}
-				/*line std/strconv/ftoa.ergo:249:3*/ lz := if28
-				/*line std/strconv/ftoa.ergo:250:3*/ off := dp + lz
-				/*line std/strconv/ftoa.ergo:251:14*/ var if31 int
-				/*line std/strconv/ftoa.ergo:251:14*/ if nd-off > 0 {
-					/*line std/strconv/ftoa.ergo:251:30*/ if31 = nd - off
+				/*line std/strconv/ftoa.ergo:257:3*/ lz := if28
+				/*line std/strconv/ftoa.ergo:258:3*/ off := dp + lz
+				/*line std/strconv/ftoa.ergo:259:14*/ var if31 int
+				/*line std/strconv/ftoa.ergo:259:14*/ if nd-off > 0 {
+					/*line std/strconv/ftoa.ergo:259:30*/ if31 = nd - off
 				} else {
-					/*line std/strconv/ftoa.ergo:251:48*/ if31 = 0
+					/*line std/strconv/ftoa.ergo:259:48*/ if31 = 0
 				}
-				/*line std/strconv/ftoa.ergo:251:3*/ left := if31
-				/*line std/strconv/ftoa.ergo:252:11*/ var if33 int
-				/*line std/strconv/ftoa.ergo:252:11*/ if prec-lz < left {
-					/*line std/strconv/ftoa.ergo:252:31*/ if33 = prec - lz
+				/*line std/strconv/ftoa.ergo:259:3*/ left := if31
+				/*line std/strconv/ftoa.ergo:260:11*/ var if33 int
+				/*line std/strconv/ftoa.ergo:260:11*/ if prec-lz < left {
+					/*line std/strconv/ftoa.ergo:260:31*/ if33 = prec - lz
 				} else {
-					/*line std/strconv/ftoa.ergo:252:50*/ if33 = left
+					/*line std/strconv/ftoa.ergo:260:50*/ if33 = left
 				}
-				/*line std/strconv/ftoa.ergo:252:3*/ m_2 := if33
-				/*line std/strconv/ftoa.ergo:253:3*/ r_2 := ergo__Range[int]{Start: 0, End: lz}
-				/*line std/strconv/ftoa.ergo:253:3*/ for i_2 := r_2.Start; i_2 < r_2.End; i_2++ {
-					/*line std/strconv/ftoa.ergo:254:4*/ dst = append(dst, uint8(48))
-				}
-				/*line std/strconv/ftoa.ergo:256:3*/ if m_2 > 0 {
-					/*line std/strconv/ftoa.ergo:257:4*/ for _, c_1 := range s[off : off+m_2] {
-						/*line std/strconv/ftoa.ergo:258:5*/ dst = append(dst, c_1)
-					}
-				}
-				/*line std/strconv/ftoa.ergo:261:3*/ r_3 := ergo__Range[int]{Start: lz + m_2, End: prec}
-				/*line std/strconv/ftoa.ergo:261:3*/ for i_3 := r_3.Start; i_3 < r_3.End; i_3++ {
+				/*line std/strconv/ftoa.ergo:260:3*/ m_2 := if33
+				/*line std/strconv/ftoa.ergo:261:3*/ r_2 := ergo__Range[int]{Start: 0, End: lz}
+				/*line std/strconv/ftoa.ergo:261:3*/ for i_2 := r_2.Start; i_2 < r_2.End; i_2++ {
 					/*line std/strconv/ftoa.ergo:262:4*/ dst = append(dst, uint8(48))
+				}
+				/*line std/strconv/ftoa.ergo:264:3*/ if m_2 > 0 {
+					/*line std/strconv/ftoa.ergo:265:4*/ for _, c_1 := range s[off : off+m_2] {
+						/*line std/strconv/ftoa.ergo:266:5*/ dst = append(dst, c_1)
+					}
+				}
+				/*line std/strconv/ftoa.ergo:269:3*/ r_3 := ergo__Range[int]{Start: lz + m_2, End: prec}
+				/*line std/strconv/ftoa.ergo:269:3*/ for i_3 := r_3.Start; i_3 < r_3.End; i_3++ {
+					/*line std/strconv/ftoa.ergo:270:4*/ dst = append(dst, uint8(48))
 				}
 			}
 		} else {
-			/*line std/strconv/ftoa.ergo:266:2*/ dst = append(append(dst, uint8(37)), fmt)
+			/*line std/strconv/ftoa.ergo:274:2*/ dst = append(append(dst, uint8(37)), fmt)
 		}
 	}
-	/*line std/strconv/ftoa.ergo:268:1*/ return dst
+	/*line std/strconv/ftoa.ergo:276:1*/ return dst
 }
 
 //line obs.go:5601
 
 // strconv__fmtEFG copies its owned arguments into ergo__strconv__fmtEFGOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__fmtEFG(dst0 []uint8, neg bool, s []uint8, dp int, nd int, prec0 int, fmt0 uint8, shortest_1 bool) []uint8 {
-	/*line std/strconv/ftoa.ergo:173:5*/ return ergo__strconv__fmtEFGOwned(slices.Clone[[]uint8, uint8](dst0), neg, s, dp, nd, prec0, fmt0, shortest_1)
+	/*line std/strconv/ftoa.ergo:181:5*/ return ergo__strconv__fmtEFGOwned(slices.Clone[[]uint8, uint8](dst0), neg, s, dp, nd, prec0, fmt0, shortest_1)
 }
 
 //line obs.go:5604
