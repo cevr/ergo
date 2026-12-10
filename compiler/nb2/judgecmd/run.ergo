@@ -12,15 +12,25 @@ import fs
 import fstest
 import io
 import rand
+import strconv
 import strings
 
 // usageLine is the Go command's usage text, printed to io.Stderr with
 // exit code 2 on a bad flag set.
 let usageLine = "usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]\n"
 
+// defaultUsage is Go's flag package default usage of the set ("Usage of
+// agreejudge:" and PrintDefaults' lines, in name order): the Go command
+// prints it to io.Stderr before usageLine when a flag is refused, and
+// before usageLine alone for -h and -help.
+let defaultUsage = "Usage of agreejudge:\n" + "  -interp-bound string\n    \tthe interpreter-bound list\n" + "  -known string\n    \tthe known-found list\n" + "  -laws\n    \tjudge an nb2laws.sh run\n" + "  -oracle string\n    \tthe oracle text of nb2agree's count lines (default \"oracle\")\n" + "  -outcomes string\n    \tthe run loop's outcome file\n" + "  -wrong string\n    \tthe oracle-wrong list\n"
+
 // cmdFlags is one parsed flag set: the values of -laws, -outcomes,
 // -wrong, -known, -interp-bound and -oracle (default "oracle"), and Ok,
-// false when the flag set was refused and the usage line is due.
+// false when the flag set was refused. Refusal is then the flag
+// package's error line ("" for the empty -outcomes refusal, which prints
+// the usage line alone), and Help is -h or -help, which prints
+// defaultUsage and no error line.
 type cmdFlags {
 	Laws     bool,
 	Outcomes string,
@@ -29,19 +39,42 @@ type cmdFlags {
 	Bound    string,
 	Oracle   string,
 	Ok       bool,
+	Refusal  string,
+	Help     bool,
 }
 
-// badFlags is the refused flag set.
-func badFlags() cmdFlags {
-	cmdFlags{Laws: false, Outcomes: "", Wrong: "", Known: "", Bound: "", Oracle: "oracle", Ok: false}
+// refusedFlags is the flag set the Go flag package refused with refusal
+// ("" for the empty -outcomes refusal, which prints the usage line
+// alone).
+func refusedFlags(refusal string) cmdFlags {
+	cmdFlags{Laws: false, Outcomes: "", Wrong: "", Known: "", Bound: "", Oracle: "oracle", Ok: false, Refusal: refusal, Help: false}
+}
+
+// helpFlags is the flag set -h or -help asked for.
+func helpFlags() cmdFlags {
+	cmdFlags{Laws: false, Outcomes: "", Wrong: "", Known: "", Bound: "", Oracle: "oracle", Ok: false, Refusal: "", Help: true}
+}
+
+// parseBool reads value as Go's strconv.ParseBool reads -laws' value.
+func parseBool(value string) (bool, bool) {
+	if value == "1" || value == "t" || value == "T" || value == "true" || value == "TRUE" || value == "True" {
+		return (true, true)
+	}
+	if value == "0" || value == "f" || value == "F" || value == "false" || value == "FALSE" || value == "False" {
+		return (false, true)
+	}
+	(false, false)
 }
 
 // parseFlags parses args as Go's flag.NewFlagSet("agreejudge",
 // flag.ContinueOnError) does for this command's string and boolean
 // flags: -name value and -name=value (one or two leading dashes) for the
-// string flags, and -laws with an optional =true or =false for the
-// boolean. An unknown flag, a missing flag argument, a positional
-// argument or an empty -outcomes refuses the set (Ok false).
+// string flags, -laws with an optional boolean value, and -h and -help
+// for the default usage. As the Go flag package does, parsing stops at
+// the first argument that is not a flag ("-", "--" or text not starting
+// with "-") and run ignores what follows; a bad flag syntax, an unknown
+// flag, a missing flag argument, an invalid boolean value or an empty
+// -outcomes refuses the set.
 func parseFlags(args []string) cmdFlags {
 	let mut laws = false
 	let mut outcomes = ""
@@ -55,99 +88,67 @@ func parseFlags(args []string) cmdFlags {
 			break
 		}
 		let arg = args[i]
-		i = i + 1
-		if arg == "--" {
-			if i < args.Len() {
-				return badFlags()
-			}
+		if !strings.HasPrefix(arg, "-") || arg == "-" || arg == "--" {
 			break
 		}
-		if !strings.HasPrefix(arg, "-") || arg == "-" {
-			return badFlags()
+		i = i + 1
+		let mut dashes = 1
+		if strings.HasPrefix(arg, "--") {
+			dashes = 2
 		}
-		let mut tok = arg
-		if strings.HasPrefix(tok, "--") {
-			tok = strings.Slice(tok, 2, tok.Len())
-		} else {
-			tok = strings.Slice(tok, 1, tok.Len())
+		let rest = strings.Slice(arg, dashes, arg.Len())
+		if strings.HasPrefix(rest, "-") || strings.HasPrefix(rest, "=") {
+			return refusedFlags("bad flag syntax: " + arg)
 		}
-		let eq = strings.Index(tok, "=")
-		let mut name = tok
+		let eq = strings.Index(rest, "=")
+		let mut name = rest
 		let mut value = ""
 		let mut hasValue = false
 		if eq >= 0 {
-			name = strings.Slice(tok, 0, eq)
-			value = strings.Slice(tok, eq+1, tok.Len())
+			name = strings.Slice(rest, 0, eq)
+			value = strings.Slice(rest, eq+1, rest.Len())
 			hasValue = true
 		}
-		if name == "" || strings.HasPrefix(name, "-") {
-			return badFlags()
+		if name == "" || name == "h" || name == "help" {
+			return helpFlags()
 		}
 		if name == "laws" {
 			if hasValue {
-				if value == "true" {
-					laws = true
-				} else if value == "false" {
-					laws = false
-				} else {
-					return badFlags()
+				let (b, ok) = parseBool(value)
+				if !ok {
+					return refusedFlags("invalid boolean value " + strconv.Quote(value) + " for -" + name + ": parse error")
 				}
+				laws = b
 			} else {
 				laws = true
 			}
-		} else if name == "outcomes" {
+		} else if name == "outcomes" || name == "wrong" || name == "known" || name == "interp-bound" || name == "oracle" {
 			if !hasValue {
 				if i >= args.Len() {
-					return badFlags()
+					return refusedFlags("flag needs an argument: -" + name)
 				}
 				value = args[i]
 				i = i + 1
 			}
-			outcomes = value
-		} else if name == "wrong" {
-			if !hasValue {
-				if i >= args.Len() {
-					return badFlags()
-				}
-				value = args[i]
-				i = i + 1
+			if name == "outcomes" {
+				outcomes = value
+			} else if name == "wrong" {
+				wrong = value
+			} else if name == "known" {
+				known = value
+			} else if name == "interp-bound" {
+				bound = value
+			} else {
+				oracle = value
 			}
-			wrong = value
-		} else if name == "known" {
-			if !hasValue {
-				if i >= args.Len() {
-					return badFlags()
-				}
-				value = args[i]
-				i = i + 1
-			}
-			known = value
-		} else if name == "interp-bound" {
-			if !hasValue {
-				if i >= args.Len() {
-					return badFlags()
-				}
-				value = args[i]
-				i = i + 1
-			}
-			bound = value
-		} else if name == "oracle" {
-			if !hasValue {
-				if i >= args.Len() {
-					return badFlags()
-				}
-				value = args[i]
-				i = i + 1
-			}
-			oracle = value
 		} else {
-			return badFlags()
+			return refusedFlags("flag provided but not defined: -" + name)
 		}
 	}
 	if outcomes == "" {
-		return badFlags()
+		return refusedFlags("")
 	}
-	cmdFlags{Laws: laws, Outcomes: outcomes, Wrong: wrong, Known: known, Bound: bound, Oracle: oracle, Ok: true}
+	cmdFlags{Laws: laws, Outcomes: outcomes, Wrong: wrong, Known: known, Bound: bound, Oracle: oracle, Ok: true, Refusal: "", Help: false}
 }
 
 // baseName is the text after the last "/": the list name judge.ParseRows
@@ -183,12 +184,20 @@ func readText(path string) (string, bool) needs fs.Files | io.Stderr {
 // args, reads the outcomes file, the oracle-wrong list (wrong = true)
 // and the known-found list (wrong = false) through one grown seen, and
 // the interpreter-bound list, then writes judge.Judge's verdict to
-// io.Stdout. Exit 2 (usage or "agreejudge: ..." on io.Stderr) on bad
-// flags, unreadable files or malformed inputs, else 0 when the judge
-// passes and 1 when it fails.
+// io.Stdout. Exit 2 (the flag package's error line and default usage
+// then the usage line, the default usage and the usage line for -h, the
+// usage line alone for an empty -outcomes, or an "agreejudge: ..." line,
+// on io.Stderr) on bad flags, unreadable files or malformed inputs, else
+// 0 when the judge passes and 1 when it fails.
 func Run(args []string) int needs fs.Files | io.Stdout | io.Stderr {
 	let flags = parseFlags(args)
 	if !flags.Ok {
+		if flags.Help {
+			io.Stderr.Eprint(defaultUsage)
+		} else if flags.Refusal != "" {
+			io.Stderr.Eprint(flags.Refusal + "\n")
+			io.Stderr.Eprint(defaultUsage)
+		}
 		io.Stderr.Eprint(usageLine)
 		return 2
 	}
@@ -275,33 +284,44 @@ type cmdCase {
 	BoundText     string,
 	WriteBound    bool,
 	BadFlag       bool,
+	FlagError     string,
+	Help          bool,
 }
 
-// expectedRun is Run's model over cmdCase's texts: a bad flag set exits
-// 2 with the usage line; a missing or malformed file, in the Go
-// command's order (outcomes, wrong, known, bound), exits 2 with an
-// "agreejudge: ..." line and no standard output; otherwise the exit
-// code is 0 or 1 as judge.Judge passes or fails the run.
-func expectedRun(c cmdCase) (int, string, int) {
+// expectedRun is Run's model over cmdCase's texts: -h and -help exit 2
+// with the default usage and the usage line; a flag the Go flag package
+// refused exits 2 with its error line, the default usage and the usage
+// line; an empty -outcomes exits 2 with the usage line alone; a missing
+// or malformed file, in the Go command's order (outcomes, wrong, known,
+// bound), exits 2 with an "agreejudge: " line (errPrefix) and no
+// standard output; otherwise the exit code is 0 or 1 as judge.Judge
+// passes or fails the run.
+func expectedRun(c cmdCase) (int, string, string, bool) {
+	if c.Help {
+		return (2, "", defaultUsage + usageLine, false)
+	}
+	if c.FlagError != "" {
+		return (2, "", c.FlagError + "\n" + defaultUsage + usageLine, false)
+	}
 	if c.BadFlag {
-		return (2, "", 1)
+		return (2, "", usageLine, false)
 	}
 	if !c.WriteOutcomes {
-		return (2, "", 2)
+		return (2, "", "agreejudge: ", true)
 	}
 	let v = judge.ParseOutcomes(c.OutcomesText, c.Laws) catch {
 	case judge.BadInput:
-		return (2, "", 2)
+		return (2, "", "agreejudge: ", true)
 	}
 	let mut allRows = []judge.Row{}
 	let mut seen = Map[string, bool]{}
 	if c.WrongFlag {
 		if !c.WriteWrong {
-			return (2, "", 2)
+			return (2, "", "agreejudge: ", true)
 		}
 		let (wrongRows, seenAfterWrong) = judge.ParseRows("oracle-wrong.txt", c.WrongText, true, seen) catch {
 		case judge.BadRow:
-			return (2, "", 2)
+			return (2, "", "agreejudge: ", true)
 		}
 		seen = seenAfterWrong
 		for row in wrongRows {
@@ -310,11 +330,11 @@ func expectedRun(c cmdCase) (int, string, int) {
 	}
 	if c.KnownFlag {
 		if !c.WriteKnown {
-			return (2, "", 2)
+			return (2, "", "agreejudge: ", true)
 		}
 		let (knownRows, seenAfterKnown) = judge.ParseRows("known-found.txt", c.KnownText, false, seen) catch {
 		case judge.BadRow:
-			return (2, "", 2)
+			return (2, "", "agreejudge: ", true)
 		}
 		seen = seenAfterKnown
 		for row in knownRows {
@@ -324,18 +344,18 @@ func expectedRun(c cmdCase) (int, string, int) {
 	let mut bound = []string{}
 	if c.BoundFlag {
 		if !c.WriteBound {
-			return (2, "", 2)
+			return (2, "", "agreejudge: ", true)
 		}
 		bound = judge.ParseBound("interp-bound.txt", c.BoundText) catch {
 		case judge.BadRow:
-			return (2, "", 2)
+			return (2, "", "agreejudge: ", true)
 		}
 	}
 	let (verdict, ok) = judge.Judge(v, allRows, bound, c.Oracle)
 	if ok {
-		return (0, verdict, 0)
+		return (0, verdict, "", false)
 	}
-	(1, verdict, 0)
+	(1, verdict, "", false)
 }
 
 // runWithFiles runs Run over an in-memory file system holding files and
@@ -463,8 +483,19 @@ law JudgeCommandExitsAndPrintsAsGo(seed uint64) {
 	if writeBound {
 		files["/interp-bound.txt"] = boundText
 	}
-	let mut args = []string{}
+	let mut flagError = ""
 	if badKind == 1 {
+		flagError = "flag provided but not defined: -bogus"
+	} else if badKind == 2 {
+		flagError = "flag needs an argument: -oracle"
+	} else if badKind == 5 {
+		flagError = "invalid boolean value \"maybe\" for -laws: parse error"
+	}
+	let help = badKind == 6
+	let mut args = []string{}
+	if badKind == 6 {
+		args = args.Append("-h")
+	} else if badKind == 1 {
 		args = args.Append("-bogus")
 		args = args.Append("-outcomes")
 		args = args.Append("/outcomes.txt")
@@ -525,11 +556,17 @@ law JudgeCommandExitsAndPrintsAsGo(seed uint64) {
 		BoundFlag:     boundFlag,
 		BoundText:     boundText,
 		WriteBound:    writeBound,
-		BadFlag:       badKind >= 1 && badKind <= 5,
+		BadFlag:       badKind == 4,
+		FlagError:     flagError,
+		Help:          help,
 	}
-	let (expCode, expOut, expErrStyle) = expectedRun(c)
+	let (expCode, expOut, expErr, expPrefix) = expectedRun(c)
 	let (code, out, errText) = runWithFiles(args, files)
-	let errOk = expErrStyle == 0 && errText == "" || expErrStyle == 1 && errText == usageLine || expErrStyle == 2 && strings.HasPrefix(errText, "agreejudge: ") && strings.HasSuffix(errText, "\n")
+	let errOk = if expPrefix {
+		strings.HasPrefix(errText, expErr) && strings.HasSuffix(errText, "\n")
+	} else {
+		errText == expErr
+	}
 	code == expCode && out == expOut && errOk
 }
 
@@ -543,7 +580,7 @@ test JudgeCommandMatchesGoCases {
 	let (code0, out0, err0) = runWithFiles([]string{}, files)
 	assert code0 == 2 && out0 == "" && err0 == usageLine
 	let (code0b, out0b, err0b) = runWithFiles([]string{"-bogus"}, files)
-	assert code0b == 2 && out0b == "" && err0b == usageLine
+	assert code0b == 2 && out0b == "" && err0b == "flag provided but not defined: -bogus\n"+defaultUsage+usageLine
 	let (code1, out1, err1) = runWithFiles([]string{"-outcomes", "/missing.txt"}, files)
 	assert code1 == 2 && out1 == "" && strings.HasPrefix(err1, "agreejudge: ")
 	let agreeP0 = "p0 go oracle value g\np0 interp agree \np0 native agree \np0 rcnative agree \n"
