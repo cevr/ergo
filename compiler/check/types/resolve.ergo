@@ -415,6 +415,33 @@ func NamesForeignType(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
 	}
 }
 
+// GoImportQualifierNamesGoTypes: in a file that imports Go's hash/crc32
+// (by its own name, or by an alias: 1 of 2 forms), a type written with
+// that qualifier (crc32.Table) is the foreign table's row, not an
+// invalid type: a Go import binds its qualifier in the file, as go/types
+// reads semaphore.Weighted under import go golang.org/x/sync/semaphore.
+law GoImportQualifierNamesGoTypes(n int) {
+	let aliased = n%2 != 0
+	let q = if aliased { "hc" } else { "crc32" }
+	let imp = if aliased { "import go hc hash/crc32" } else { "import go hash/crc32" }
+	let p = syntax.Parse(imp + "\n\ntype W = \(q).Table\n")
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("ex/app", []bind.File{bind.File{Name: "app.ergo", Parsed: p}})
+	let foreign = []Foreign{Foreign{Qual: q, Name: "Table", Arity: 0, Path: "hash/crc32", Print: "crc32.Table", Key: "hash/crc32.Table", Variants: []int{}}}
+	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, foreign, []Iface{})
+	match store.Lookup(s, "W") {
+	case option.Some[dense.ID[store.Decl]] as d:
+		match aliasTarget(s, d.Value, files) {
+		case option.Some[AliasOf] as a:
+			Resolve(&s, env, a.Value.x) == store.TForeign(&s, 0)
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
 func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 	let k = syntax.KindOf(e.p.Tree, x)
 	if k == syntax.KIdent {
