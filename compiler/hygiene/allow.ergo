@@ -1,0 +1,162 @@
+// Package hygiene holds the pure repository rules that survive Go's
+// removal (NB-7b), one file per rule: a pure function from text to
+// findings, each finding the exact text the Go rule prints, so the
+// units share no type. This file is the Ergo twin of
+// internal/residue/spec_text.go's readSpecAllow and specRuleProblems,
+// which stay the reference and keep judging the tree until NB-7b.
+
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// ParseSpecAllow reads a file<TAB>owner allowlist text: a comment row
+// (starting with #) and an empty row are skipped, and a row with no
+// tab, an empty file, or an owner of only spaces is malformed, named
+// as Go's readSpecAllow names it.
+func ParseSpecAllow(path string, text string) (Map[string, string], []string) {
+	let mut out = Map[string, string]{}
+	let mut problems = []string{}
+	let rows = strings.Split(text, "\n")
+	for i, row in rows {
+		if row == "" || strings.HasPrefix(row, "#") {
+			continue
+		}
+		match strings.Cut(row, "\t") {
+		case option.None:
+			problems = problems.Append("\(path):\(i + 1): want `file<TAB>owner`, got \(strconv.Quote(row))")
+		case option.Some{Value: h}:
+			if h.Before == "" || strings.TrimSpace(h.After) == "" {
+				problems = problems.Append("\(path):\(i + 1): want `file<TAB>owner`, got \(strconv.Quote(row))")
+			} else {
+				out[h.Before] = h.After
+			}
+		}
+	}
+	(out, problems)
+}
+
+// SpecRuleProblems is the exact-allowlist problems of one text rule:
+// names[i] has hits[i]. The files are judged in name order, then the
+// allowlist rows in file-name order (Go ranges over its map there, in
+// any order). An unlisted file with hits names the first five; a listed
+// name that is no file and a listed file with no hits are problems too.
+func SpecRuleProblems(names []string, hits [][]string, allow Map[string, string], allowPath string, what string) []string {
+	let mut idxOf = Map[string, int]{}
+	for i, name in names {
+		idxOf[name] = i
+	}
+	let mut problems = []string{}
+	for name in slices.Sort(slices.Clone(names)) {
+		let mut idx = -1
+		match idxOf.Get(name) {
+		case option.Some{Value: v}:
+			idx = v
+		case option.None:
+		}
+		let got = hits[idx]
+		if got.Len() > 0 && allow.Get(name) == option.None {
+			let upto = if got.Len() < 5 { got.Len() } else { 5 }
+			let first = slices.Slice(got, 0, upto)
+			problems = problems.Append("docs/spec/\(name): \(what) (\(got.Len())), first [\(strings.Join(first, " "))]")
+		}
+	}
+	let mut allowNames = []string{}
+	for k, _ in allow {
+		allowNames = allowNames.Append(k)
+	}
+	for name in slices.Sort(allowNames) {
+		let mut idx = -1
+		match idxOf.Get(name) {
+		case option.Some{Value: v}:
+			idx = v
+		case option.None:
+		}
+		if idx < 0 {
+			problems = problems.Append("\(allowPath) lists \(name), which is not a spec file")
+		} else if hits[idx].Len() == 0 {
+			let mut owner = ""
+			match allow.Get(name) {
+			case option.Some{Value: o}:
+				owner = o
+			case option.None:
+			}
+			problems = problems.Append("docs/spec/\(name) holds the rule now: delete its row from \(allowPath) (owner \(owner))")
+		}
+	}
+	problems
+}
+
+// AllowlistIsExact: the problems are exactly one per unlisted file with
+// hits (naming the first five), one per listed name that is no file and
+// one per listed file with no hits; an exact allowlist (the files with
+// hits) gives none. The fixed rows port internal/residue's allowlist
+// cases, and the seeded rows draw up to five files of zero to seven
+// hits against a random subset plus sometimes a name that is no file.
+law AllowlistIsExact(seed uint64) {
+	let fNames = []string{"a.md", "b.md", "c.md"}
+	let fHits = [][]string{[]string{"h1"}, []string{}, []string{"h2"}}
+	let exactFixed = SpecRuleProblems(fNames, fHits, Map[string, string]{"a.md": "U", "c.md": "U"}, "allow.txt", "history").Len() == 0
+	let unlistedFixed = SpecRuleProblems(fNames, fHits, Map[string, string]{"a.md": "U"}, "allow.txt", "history") == []string{"docs/spec/c.md: history (1), first [h2]"}
+	let cleanListedFixed = SpecRuleProblems(fNames, fHits, Map[string, string]{"a.md": "U", "b.md": "U", "c.md": "U"}, "allow.txt", "history") == []string{"docs/spec/b.md holds the rule now: delete its row from allow.txt (owner U)"}
+	let ghostFixed = SpecRuleProblems(fNames, fHits, Map[string, string]{"a.md": "U", "c.md": "U", "d.md": "U"}, "allow.txt", "history") == []string{"allow.txt lists d.md, which is not a spec file"}
+	let sixFixed = SpecRuleProblems([]string{"a.md"}, [][]string{[]string{"h0", "h1", "h2", "h3", "h4", "h5"}}, Map[string, string]{}, "allow.txt", "history") == []string{"docs/spec/a.md: history (6), first [h0 h1 h2 h3 h4]"}
+	let fixedOK = exactFixed && unlistedFixed && cleanListedFixed && ghostFixed && sixFixed
+	let (pAllow, pProblems) = ParseSpecAllow("allow.txt", "a.md\tU\nbad-row\nb.md\t   \n\towner\n# note\n\nc.md\t V \n")
+	let parseProblemsOK = pProblems == []string{"allow.txt:2: want `file<TAB>owner`, got \"bad-row\"", "allow.txt:3: want `file<TAB>owner`, got \"b.md\\t   \"", "allow.txt:4: want `file<TAB>owner`, got \"\\towner\""}
+	let parseMapOK = pAllow.Len() == 2 && pAllow.Get("a.md") == option.Some[string]{Value: "U"} && pAllow.Get("c.md") == option.Some[string]{Value: " V "} && pAllow.Get("b.md") == option.None
+	let mut m = rand.SplitMix(seed)
+	let nFiles = m.IntN(6)
+	let mut names = []string{}
+	let mut hits = [][]string{}
+	for r in 0..nFiles {
+		let name = "f\(nFiles - 1 - r).md"
+		let wantHits = m.IntN(8)
+		let mut hs = []string{}
+		for j in 0..wantHits {
+			hs = hs.Append("\(name)-h\(j)")
+		}
+		names = names.Append(name)
+		hits = hits.Append(hs)
+	}
+	let mut allow = Map[string, string]{}
+	for i in 0..nFiles {
+		if m.IntN(2) == 0 {
+			allow["f\(i).md"] = "owner-f\(i).md"
+		}
+	}
+	let mut hasGhost = false
+	if m.IntN(2) == 0 {
+		allow["z-no-file.md"] = "owner-z-no-file.md"
+		hasGhost = true
+	}
+	let problems = SpecRuleProblems(names, hits, allow, "allow.txt", "history")
+	let mut want = []string{}
+	for k in 0..nFiles {
+		let name = "f\(k).md"
+		let got = hits[nFiles-1-k]
+		if got.Len() > 0 && allow.Get(name) == option.None {
+			let upto = if got.Len() < 5 { got.Len() } else { 5 }
+			want = want.Append("docs/spec/\(name): history (\(got.Len())), first [\(strings.Join(slices.Slice(got, 0, upto), " "))]")
+		}
+	}
+	for k in 0..nFiles {
+		let name = "f\(k).md"
+		let got = hits[nFiles-1-k]
+		if got.Len() == 0 && allow.Get(name) != option.None {
+			want = want.Append("docs/spec/\(name) holds the rule now: delete its row from allow.txt (owner owner-\(name))")
+		}
+	}
+	if hasGhost {
+		want = want.Append("allow.txt lists z-no-file.md, which is not a spec file")
+	}
+	let mut exactAllow = Map[string, string]{}
+	for k in 0..nFiles {
+		if hits[nFiles-1-k].Len() > 0 {
+			exactAllow["f\(k).md"] = "owner-f\(k).md"
+		}
+	}
+	let exactOK = SpecRuleProblems(names, hits, exactAllow, "allow.txt", "history").Len() == 0
+	fixedOK && parseProblemsOK && parseMapOK && problems == want && exactOK
+}

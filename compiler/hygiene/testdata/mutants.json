@@ -1,5 +1,5 @@
 {
-  "about": "compiler/hygiene: SpecProse, the Ergo twin of internal/residue's specProse: the normative lines of a spec text, outside fences, headings, Status lines and Prior art sections, with inline code, link targets and inline prior art removed.",
+  "about": "compiler/hygiene: SpecProse, the Ergo twin of internal/residue's specProse: the normative lines of a spec text, outside fences, headings, Status lines and Prior art sections, with inline code, link targets and inline prior art removed. compiler/hygiene: the spec allowlist judge (ParseSpecAllow and SpecRuleProblems, the Ergo twins of internal/residue's readSpecAllow and specRuleProblems).",
   "mutants": [
     {
       "name": "hygiene-spec-prose-fence-never-closes",
@@ -35,6 +35,42 @@
       "rule": "Inline code is removed from prose, as Go's specCode regexp removes it.",
       "killers": [
         "compiler/hygiene:law:SpecProseKeepsOnlyNormativeLines"
+      ]
+    },
+    {
+      "name": "hygiene-spec-allow-clean-listed",
+      "origin": "wf10 HYGIENE-SPEC-ALLOWLIST-JUDGE-HAS-AN-ERGO-TWIN",
+      "file": "compiler/hygiene/allow.ergo",
+      "decl": "SpecRuleProblems",
+      "from": "\t\t} else if hits[idx].Len() == 0 {\n",
+      "to": "\t\t} else if false && hits[idx].Len() == 0 {\n",
+      "rule": "SpecRuleProblems must report a listed file with no hits (it holds the rule now).",
+      "killers": [
+        "compiler/hygiene:law:AllowlistIsExact"
+      ]
+    },
+    {
+      "name": "hygiene-spec-allow-first-five",
+      "origin": "wf10 HYGIENE-SPEC-ALLOWLIST-JUDGE-HAS-AN-ERGO-TWIN",
+      "file": "compiler/hygiene/allow.ergo",
+      "decl": "SpecRuleProblems",
+      "from": "\t\t\tlet upto = if got.Len() < 5 { got.Len() } else { 5 }\n",
+      "to": "\t\t\tlet upto = if got.Len() < 5 { got.Len() } else { got.Len() }\n",
+      "rule": "SpecRuleProblems must name only the first five hits of an unlisted file.",
+      "killers": [
+        "compiler/hygiene:law:AllowlistIsExact"
+      ]
+    },
+    {
+      "name": "hygiene-spec-allow-spaces-owner",
+      "origin": "wf10 HYGIENE-SPEC-ALLOWLIST-JUDGE-HAS-AN-ERGO-TWIN",
+      "file": "compiler/hygiene/allow.ergo",
+      "decl": "ParseSpecAllow",
+      "from": "\t\t\tif h.Before == \"\" || strings.TrimSpace(h.After) == \"\" {\n",
+      "to": "\t\t\tif h.Before == \"\" || false && strings.TrimSpace(h.After) == \"\" {\n",
+      "rule": "ParseSpecAllow must reject a row whose owner is only spaces.",
+      "killers": [
+        "compiler/hygiene:law:AllowlistIsExact"
       ]
     }
   ]
