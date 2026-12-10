@@ -1,0 +1,194 @@
+// Durable bucket alarms across epochs (wf10 FLEET-ALARMS): one cell has
+// one alarm. Setting the alarm is a step commit by the cell's owner:
+// SetAlarm names the alarm in the owner's volatile pending step,
+// WriteAlarmIndex puts that alarm in the durable bucket record, and
+// only then does AckAlarmCommit acknowledge the step as Committed. An
+// acknowledgement before the index is durable names nothing a later
+// owner can read: the crash that follows loses the pending step, and
+// the alarm is gone with it.
+//
+// The durable record is (AlarmEpoch, Due, Cancelled): the epoch the
+// alarm was set for, whether its time has come (TickDue), and its
+// tombstone (CancelAlarm). It survives the owner's crash. FireAlarm
+// fires it only in the hands of a live holder that owns the cell: at
+// the alarm's own epoch, or at the next epoch after a takeover has
+// claimed the dead owner's committed, due alarm. A deposed holder
+// that fires anyway, an alarm that fires after its cancellation, and
+// a second firing are all BadFire, recorded as a ghost at the firing.
+//
+// Laws of AlarmDesign:
+//   - CommittedAlarmFiresOrIsCancelled (leadsto, weak fairness on
+//     TickDue, AlarmTakeover and FireAlarm): a committed alarm is eventually
+//     fired once or cancelled, whatever crashes fall between;
+//   - StaleEpochAlarmIsNoOp (always): no bad firing ever happens and
+//     the alarm fires at most once.
+//
+// Faults, each a machine whose law Breaks shows the break:
+//   - AlarmAfterCommit: AckAlarmCommit acknowledges before
+//     WriteAlarmIndex, so a crash loses the only copy and the
+//     committed alarm neither fires nor is cancelled
+//     (CommittedAlarmFiresOrIsCancelled);
+//   - UnfencedAlarmFire: FireAlarm checks neither ownership nor epoch,
+//     so a deposed epoch-1 holder fires after its crash, or a
+//     cancelled alarm fires anyway (StaleEpochAlarmIsNoOp).
+//
+// The scope: one cell, epochs 1 and 2, one alarm, and one crash —
+// the epoch-1 owner's — with its takeover to epoch 2. Not in this
+// slice: any code in modules/fleet.
+//
+// AlarmWorld is the cell record's epoch, whether its owner is up, the
+// durable alarm record's epoch (0 none), whether it is due, whether it
+// is cancelled, the in-flight commit's phase (0 idle, 1 pending, 2
+// index written, 3 committed), the pending step's epoch (0 none,
+// volatile), whether a takeover claimed a durable alarm, the ghost
+// count of firings, the epoch the alarm fired for and the epoch of
+// the holder that fired it, whether a bad firing happened, whether
+// an alarm was ever committed (sticky ghost), whether an alarm was
+// ever cancelled (sticky ghost), and whether an alarm step was ever
+// begun (sticky ghost, so a lost step cannot be begun again).
+type AlarmWorld { Epoch int, OwnerUp bool, AlarmEpoch int, Due bool, Cancelled bool, Phase int, PendingEpoch int, Claimed bool, Fired int, FiredEpoch int, FiredBy int, BadFire bool, CommittedEver bool, CancelledEver bool, Begun bool }
+
+type AlarmAct = SetAlarm{} | WriteAlarmIndex{} | AckAlarmCommit{} | CancelAlarm{} | TickDue{} | OwnerCrash{} | AlarmTakeover{} | FireAlarm{}
+
+let AlarmSound = 0
+let AlarmAfterCommitFault = 1
+let UnfencedAlarmFault = 2
+
+func alarmStart() AlarmWorld {
+	AlarmWorld{Epoch: 1, OwnerUp: true, AlarmEpoch: 0, Due: false, Cancelled: false, Phase: 0, PendingEpoch: 0, Claimed: false, Fired: 0, FiredEpoch: 0, FiredBy: 0, BadFire: false, CommittedEver: false, CancelledEver: false, Begun: false}
+}
+
+func alarmNext(f int, w AlarmWorld, a AlarmAct) Option[AlarmWorld] {
+	match a {
+	case SetAlarm:
+		if !w.OwnerUp || w.Begun || w.Phase != 0 || w.PendingEpoch != 0 {
+			return None
+		}
+		Some[AlarmWorld]{Value: AlarmWorld{..w, Phase: 1, PendingEpoch: w.Epoch, Begun: true}}
+	case WriteAlarmIndex:
+		if !w.OwnerUp || w.Phase != 1 || w.PendingEpoch != w.Epoch {
+			return None
+		}
+		Some[AlarmWorld]{Value: AlarmWorld{..w, Phase: 2, AlarmEpoch: w.PendingEpoch, Due: false, Cancelled: false}}
+	case AckAlarmCommit:
+		if !w.OwnerUp || w.PendingEpoch != w.Epoch {
+			return None
+		}
+		if f == AlarmAfterCommitFault {
+			if w.Phase != 1 && w.Phase != 2 {
+				return None
+			}
+		} else if w.Phase != 2 {
+			return None
+		}
+		Some[AlarmWorld]{Value: AlarmWorld{..w, Phase: 3, CommittedEver: true}}
+	case CancelAlarm:
+		if !w.OwnerUp || w.AlarmEpoch == 0 || w.Cancelled || w.Fired != 0 {
+			return None
+		}
+		if w.AlarmEpoch != w.Epoch && !w.Claimed {
+			return None
+		}
+		Some[AlarmWorld]{Value: AlarmWorld{..w, Cancelled: true, CancelledEver: true}}
+	case TickDue:
+		if w.AlarmEpoch == 0 || w.Due || w.Cancelled || w.Fired != 0 {
+			return None
+		}
+		Some[AlarmWorld]{Value: AlarmWorld{..w, Due: true}}
+	case OwnerCrash:
+		if !w.OwnerUp || w.Epoch != 1 {
+			return None
+		}
+		Some[AlarmWorld]{Value: AlarmWorld{..w, OwnerUp: false, Phase: 0, PendingEpoch: 0}}
+	case AlarmTakeover:
+		if w.OwnerUp || w.Epoch >= 2 {
+			return None
+		}
+		Some[AlarmWorld]{Value: AlarmWorld{..w, Epoch: w.Epoch + 1, OwnerUp: true, Phase: 0, PendingEpoch: 0, Claimed: w.AlarmEpoch != 0}}
+	case FireAlarm:
+		if w.AlarmEpoch == 0 || !w.Due {
+			return None
+		}
+		let owns = w.AlarmEpoch == w.Epoch
+		let adopts = w.Claimed && w.AlarmEpoch < w.Epoch && w.CommittedEver
+		let legitimate = w.OwnerUp && !w.Cancelled && w.Fired == 0 && (owns || adopts)
+		if f == UnfencedAlarmFault {
+			if w.Fired >= 2 {
+				return None
+			}
+		} else {
+			if w.Cancelled || w.Fired != 0 || !w.OwnerUp {
+				return None
+			}
+			if !(owns || adopts) {
+				return None
+			}
+		}
+		let bad = w.BadFire || !legitimate
+		let by = if w.OwnerUp { w.Epoch } else { w.AlarmEpoch }
+		Some[AlarmWorld]{Value: AlarmWorld{..w, Fired: w.Fired + 1, FiredEpoch: w.AlarmEpoch, FiredBy: by, BadFire: bad}}
+	}
+}
+
+func alarmStep(f int, w AlarmWorld, a AlarmAct) Decision[AlarmWorld, string] {
+	match alarmNext(f, w, a) {
+	case None:
+		Ignore
+	case Some[AlarmWorld] as n:
+		Enter[AlarmWorld]{Next: n.Value}
+	}
+}
+
+func stepAlarmSound(s AlarmWorld, a AlarmAct) Decision[AlarmWorld, string] {
+	alarmStep(AlarmSound, s, a)
+}
+func stepAlarmAfterCommit(s AlarmWorld, a AlarmAct) Decision[AlarmWorld, string] {
+	alarmStep(AlarmAfterCommitFault, s, a)
+}
+func stepAlarmUnfenced(s AlarmWorld, a AlarmAct) Decision[AlarmWorld, string] {
+	alarmStep(UnfencedAlarmFault, s, a)
+}
+
+func alarmCommitted(w AlarmWorld) bool { w.CommittedEver }
+func alarmResolved(w AlarmWorld) bool  { w.Fired > 0 || w.CancelledEver }
+func alarmSafe(w AlarmWorld) bool      { !w.BadFire && w.Fired <= 1 }
+func alarmBad(w AlarmWorld) bool       { w.BadFire || w.Fired > 1 }
+func alarmFiredOnce(w AlarmWorld) bool { w.Fired == 1 }
+func alarmAdopted(w AlarmWorld) bool   { w.Fired == 1 && w.FiredEpoch == 1 && w.FiredBy == 2 }
+func alarmCancelled(w AlarmWorld) bool { w.CancelledEver }
+
+// AlarmDesign commits a durable alarm, then fires it once or cancels
+// it; no stale holder ever fires.
+type AlarmDesign machine[AlarmWorld, AlarmAct] {
+	initial: alarmStart(),
+	step:    stepAlarmSound,
+	fair weak TickDue,
+	fair weak AlarmTakeover,
+	fair weak FireAlarm,
+
+	law CommittedAlarmFiresOrIsCancelled leadsto alarmCommitted alarmResolved,
+	law StaleEpochAlarmIsNoOp always alarmSafe,
+	law FiredOnce sometimes alarmFiredOnce,
+	law AdoptedOnce sometimes alarmAdopted,
+	law CancelledOnce sometimes alarmCancelled,
+}
+
+type AlarmAfterCommit machine[AlarmWorld, AlarmAct] {
+	initial: alarmStart(),
+	step:    stepAlarmAfterCommit,
+	fair weak TickDue,
+	fair weak AlarmTakeover,
+	fair weak FireAlarm,
+
+	law Breaks never leadsto alarmCommitted alarmResolved,
+}
+
+type UnfencedAlarmFire machine[AlarmWorld, AlarmAct] {
+	initial: alarmStart(),
+	step:    stepAlarmUnfenced,
+	fair weak TickDue,
+	fair weak AlarmTakeover,
+	fair weak FireAlarm,
+
+	law Breaks sometimes alarmBad,
+}
