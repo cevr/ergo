@@ -668,7 +668,7 @@ func executeMutantPlan(
 						row.From,
 						row.To,
 						row.Gap,
-						row.Refused,
+						row.Refused != "",
 						lp,
 						workDir,
 					)
