@@ -138,7 +138,14 @@ func baseSurfaceScript() []surfaceStep {
 		surfaceStep{caller: surfaceAliceAgentCaller(), req: boardapi.TasksCompleteRequest{Input: board.TasksCompleteInput{Board: option.None, ID: "msg_5", Token: 1, Result: option.Some[string]{Value: "built"}}}},
 		surfaceStep{caller: surfaceAliceAgentCaller(), req: boardapi.BoardCreateRequest{Input: board.BoardCreateInput{Name: "blocked-by-profile"}}},
 		surfaceStep{caller: surfaceAdminCaller(), req: boardapi.GrantExplainRequest{Input: board.GrantExplainInput{Board: option.None, Channel: "dev", Principal: option.None}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.EventsRequest{Input: surfaceEventsInput("mention:@bob \"ship alpha\" kind:post,reply every:30m")}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.EventsRequest{Input: surfaceEventsInput("in:priv")}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.EventsRequest{Input: surfaceEventsInput("label: \"unclosed")}},
 	}
+}
+
+func surfaceEventsInput(query string) board.EventsInput {
+	board.EventsInput{Board: option.None, Query: query, After: option.None, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some[int]{Value: 20}}
 }
 
 func generatedSurfaceStep(k int, idx int) surfaceStep {
@@ -489,6 +496,36 @@ test TestReadRefusesPrivateChannel {
 	assert denied
 }
 
+func surfaceBobCaller() board.Caller {
+	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
+}
+
+// seedEventsFixture writes what alice did not: an admin's post mentioning
+// alice in a private channel she cannot read, bob's posts in dev and ops,
+// and bob's question to alice in team with his own reply in its thread
+// (board.Api.EventsMatchesReferenceFilter reads them).
+func seedEventsFixture(store memory.Store, clock time.Clock) fails board.Refusal | board.StoreFailed {
+	let admin = board.NewHandler(store, surfaceAdminCaller(), clock)
+	let bob = board.NewHandler(store, surfaceBobCaller(), clock)
+	try board.ChannelCreate(admin, board.ChannelCreateInput{Board: option.None, Path: "priv", Private: true})
+	try board.Post(admin, board.PostInput{Board: option.None, Channel: "priv", Text: "@alice deploy: ship it today", Labels: []string{"env=prod"}, NoSync: false, IdempotencyKey: option.None})
+	try board.Post(bob, board.PostInput{Board: option.None, Channel: "dev", Text: "dev is open @alice", Labels: []string{}, NoSync: false, IdempotencyKey: option.None})
+	try board.Post(bob, board.PostInput{Board: option.None, Channel: "ops", Text: "ops is open", Labels: []string{}, NoSync: false, IdempotencyKey: option.None})
+	let asked = try bob.Ask(board.AskInput{Board: option.None, Channel: option.Some[string]{Value: "team"}, Thread: option.None, Text: "can @alice review the deploy plan?", To: []board.ActorID{"google:alice"}, OnlyFromAsked: false, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None})
+	try board.ThreadReply(bob, board.ReplyInput{Board: option.None, ID: asked.ID, Text: "ship it after review", After: option.None, Labels: []string{}, NoSync: false, IdempotencyKey: option.None})
+}
+
+// seededMemoryApi is alice's board.Api over a memory store that holds
+// seedEventsFixture.
+func seededMemoryApi() board.Handler {
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let clock = time.NewManual(1000)
+	seedEventsFixture(store, clock) catch {
+	case _:
+	}
+	board.NewHandler(store, surfaceAliceCaller(), clock)
+}
+
 let memoryApi = context {
-	board.Api: board.NewHandler(memory.NewWithAdmins(board.SamplePrincipals(), 100), surfaceAliceCaller(), time.NewManual(1000)),
+	board.Api: seededMemoryApi(),
 }
