@@ -340,13 +340,11 @@
       "rule": "A box's classes are printed with no separator, so none matches a rule: SheetCoversEveryLook.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/web:law:SheetCoversEveryLook"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/web:law:SheetCoversEveryLook"
       ]
     },
     {
@@ -376,13 +374,11 @@
       "rule": "The sheet prints a wide viewport's and a state's rules before the rest rule they override: SheetOrderIsRankOrder.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/web:law:SheetOrderIsRankOrder"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/web:law:SheetOrderIsRankOrder"
       ]
     },
     {
@@ -394,13 +390,11 @@
       "rule": "An atom two looks share is printed twice: SheetIsOneRulePerDistinctDecl.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/web:law:SheetIsOneRulePerDistinctDecl"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/web:law:SheetIsOneRulePerDistinctDecl"
       ]
     },
     {
@@ -412,13 +406,11 @@
       "rule": "The sheet leaves out the atoms of a look that marks a group (a control's root): SheetCoversEveryLook over the module's looks, and the gallery's cases.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/web:law:SheetCoversEveryLook"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/web:law:SheetCoversEveryLook"
       ]
     },
     {
@@ -430,11 +422,11 @@
       "rule": "The components out of package order; at n = 1 the controls' declarations repeat little, so the sheet grows as fast as one class per look: SheetGrowsSlowerThanDeclarations.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:SheetGrowsSlowerThanDeclarations"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:SheetGrowsSlowerThanDeclarations"
       ]
     },
     {
@@ -446,13 +438,11 @@
       "rule": "A page's style element holds the reset and tokens but no rule: BuiltSheetIsSheet.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/web:law:BuiltSheetIsSheet"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/web:law:BuiltSheetIsSheet"
       ]
     },
     {
@@ -479,11 +469,11 @@
       "rule": "A theme other than the default adds a rule to the sheet: ThemeChangesNoAtom (every other law builds its sheet under the default theme).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:ThemeChangesNoAtom"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:ThemeChangesNoAtom"
       ]
     },
     {
@@ -655,11 +645,11 @@
       "rule": "Every link leads to the current state: LinkIsStep.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:LinkIsStep"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:LinkIsStep"
       ]
     },
     {
@@ -671,11 +661,11 @@
       "rule": "A press stated disabled that still sends is printed as a link: LinkIsStep (the laws' page's disabled tab), and AccessOfWebIsAccessOfPart when a seed draws one.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:LinkIsStep"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:LinkIsStep"
       ]
     },
     {
@@ -687,11 +677,11 @@
       "rule": "The selected tab's markup says it is not selected (aria-selected on the wrong tab): AccessOfWebIsAccessOfPart.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:AccessOfWebIsAccessOfPart"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:AccessOfWebIsAccessOfPart"
       ]
     },
     {
@@ -703,11 +693,11 @@
       "rule": "A state's URL is another page's (the state reads back, the path does not): StateRoundTrips.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:StateRoundTrips"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:StateRoundTrips"
       ]
     },
     {
@@ -719,13 +709,11 @@
       "rule": "Two atoms share a short name, so one rule styles both: NamesAreDistinct.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/web:law:NamesAreDistinct"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/web:law:NamesAreDistinct"
       ]
     },
     {
@@ -817,11 +805,11 @@
       "rule": "The island's table names a control root by another naming than the sheet's (renamed on one side only): TableNamesOnlySheetClasses.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:TableNamesOnlySheetClasses"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:TableNamesOnlySheetClasses"
       ]
     },
     {
@@ -833,11 +821,11 @@
       "rule": "The module's looks drop a tone, so the sheet lacks it while the island's table still offers it: TableNamesOnlySheetClasses.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:TableNamesOnlySheetClasses"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:TableNamesOnlySheetClasses"
       ]
     },
     {
