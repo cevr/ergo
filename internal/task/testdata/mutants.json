@@ -188,7 +188,7 @@
       "from": "\t\tif r.RunWrites == nil {\n\t\t\tbreak\n",
       "to": "\t\tif true {\n\t\t\tbreak\n",
       "rule": "A pass is kept again over the tree as the run left it when only the run's own writes (the law ledger) moved: a second run of an unchanged tree replays every step.",
-      "killers": ["cmd/ergo:TestTaskGateReplaysWhatHolds"]
+      "killers": ["cmd/ergo:TestTaskGateReplaysWhatHolds", "internal/task:TestVerdictsSettleRunWritesReplaysAfterWrite"]
     }
   ]
 }

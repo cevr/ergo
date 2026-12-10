@@ -344,6 +344,36 @@
       "killers": ["compiler/nb2/laws:law:LoadedProgramHoldsTargetAndImportedAssets"]
     },
     {
+      "name": "selflaws-cap-provider-rejects-owner-capability",
+      "origin": "wf10 X-NB2-LAW-RUNNER-RUNS-A-CAPABILITY-MEMBER-LAW-PER-PROVIDER",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "isEligibleMemberLaw",
+      "from": "\t\t\tif !memberLawCapIsOwner(d, ownerDecl, c) {\n",
+      "to": "\t\t\tif !memberLawCapIsOwner(d, ownerDecl+1, c) {\n",
+      "rule": "A member law whose footprint needs its own owner operation type's capability is eligible, so the native runner runs it once per provider; matching the capability against the wrong owner declaration leaves the law unrun.",
+      "killers": ["compiler/nb2/laws:law:CapabilityMemberLawRunsPerProvider"]
+    },
+    {
+      "name": "selflaws-cap-provider-accepts-foreign-capability",
+      "origin": "wf10 X-NB2-LAW-RUNNER-RUNS-A-CAPABILITY-MEMBER-LAW-PER-PROVIDER",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "isEligibleMemberLaw",
+      "from": "\t\t\tif !memberLawCapIsOwner(d, ownerDecl, c) {\n\t\t\t\treturn option.None\n\t\t\t}\n",
+      "to": "\t\t\tif false && !memberLawCapIsOwner(d, ownerDecl, c) {\n\t\t\t\treturn option.None\n\t\t\t}\n",
+      "rule": "A member law that needs a capability other than its own operation type has no provider bound for it, so it stays unrun rather than lowering into a capability-not-in-scope refusal.",
+      "killers": ["compiler/nb2/laws:law:CapabilityMemberLawRunsPerProvider"]
+    },
+    {
+      "name": "selflaws-cap-provider-accepts-self-law",
+      "origin": "wf10 X-NB2-LAW-RUNNER-RUNS-A-CAPABILITY-MEMBER-LAW-PER-PROVIDER",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "isEligibleMemberLaw",
+      "from": "\t\tif !hasOwner || memberLawUsesSelf(d.S, f.Sig) {\n\t\t\treturn option.None\n\t\t}\n",
+      "to": "\t\tif !hasOwner {\n\t\t\treturn option.None\n\t\t}\n",
+      "rule": "A law over x Self that also calls a helper needing the owner capability has no provider capability value bound for the helper, so it stays unrun instead of lowering into a refusal.",
+      "killers": ["compiler/nb2/laws:law:CapabilityMemberLawRunsPerProvider"]
+    },
+    {
       "name": "nb2laws-test-ambient-one-folder-for-all-cases",
       "origin": "wf10 NB2-TEST-DECLARATION-HAS-ITS-TEST-AMBIENT-IN-SCOPE",
       "file": "compiler/nb2/laws/asserts.ergo",

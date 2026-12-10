@@ -2,6 +2,7 @@ package residue
 
 import (
 	"fmt"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -207,9 +208,183 @@ func DocsAreListed(t TB) {
 	}
 }
 
+// docLinkPattern matches one Markdown link `[label](target)` in a line
+// whose inline-code spans blankInlineCode has already blanked.
+var docLinkPattern = regexp.MustCompile(`\[([^\]]*)\]\(([^)]*)\)`)
+
+// blankInlineCode blanks every inline-code span of a line (backticks and
+// their contents become spaces), keeping byte positions, so a link the
+// prose spells in code is not a link, while [`label`](target) still
+// matches: its brackets stand outside the span. An unmatched backtick
+// blanks nothing after it.
+func blankInlineCode(line string) string {
+	b := []byte(line)
+	for i := 0; i < len(b); {
+		if b[i] != '`' {
+			i++
+			continue
+		}
+		j := i
+		for j < len(b) && b[j] == '`' {
+			j++
+		}
+		rel := strings.Index(line[j:], line[i:j])
+		if rel < 0 {
+			break
+		}
+		end := j + rel + (j - i)
+		for k := i; k < end; k++ {
+			b[k] = ' '
+		}
+		i = end
+	}
+	return string(b)
+}
+
+// docLinkProblems lists the relative Markdown links of one document
+// that exists does not hold, as `file:line: [label](target) ...`. Links
+// in fenced code blocks and inline code are not links, nor is slice or
+// index notation spelled outside code (`name[n](x)`), nor a target with
+// a scheme, a mailto or only an anchor. A trailing `#anchor` never
+// names a file, so it is cut before the check.
+func docLinkProblems(file, text string, exists func(string) bool) []string {
+	var problems []string
+	inFence := false
+	for i, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		visible := blankInlineCode(line)
+		for _, m := range docLinkPattern.FindAllStringSubmatchIndex(visible, -1) {
+			if m[0] > 0 {
+				if prev := visible[m[0]-1]; prev == ']' || prev == ')' || prev == '_' ||
+					('0' <= prev && prev <= '9') || ('a' <= prev && prev <= 'z') || ('A' <= prev && prev <= 'Z') {
+					continue
+				}
+			}
+			target := strings.TrimSpace(visible[m[4]:m[5]])
+			if fields := strings.Fields(target); len(fields) > 0 {
+				target = fields[0]
+			}
+			if target == "" || strings.HasPrefix(target, "#") || strings.HasPrefix(target, "mailto:") || strings.Contains(target, "://") {
+				continue
+			}
+			dest := target
+			if at := strings.Index(dest, "#"); at >= 0 {
+				dest = dest[:at]
+			}
+			if dest == "" {
+				continue
+			}
+			resolved := path.Clean(path.Join(path.Dir(file), dest))
+			if !exists(resolved) {
+				problems = append(problems, fmt.Sprintf("%s:%d: [%s](%s) does not resolve to a file of the tree", file, i+1, line[m[2]:m[3]], target))
+			}
+		}
+	}
+	return problems
+}
+
+// topLevelDocFiles are the documents TopLevelDocLinksResolve holds to
+// resolving links: the tooling and design documents and the two specs
+// beside them.
+var topLevelDocFiles = []string{
+	"docs/tooling.md", "docs/design.md",
+	"docs/specs/custom-lint.md", "docs/specs/formatting.md",
+}
+
+// TopLevelDocLinksResolve: a relative Markdown link in a top-level
+// document resolves to a file or folder of the tree, so moving or
+// deleting the target breaks the build here, where the link is.
+func TopLevelDocLinksResolve(t TB) {
+	t.Helper()
+	repo := specRoot(t)
+	present := map[string]bool{}
+	for _, f := range gitFiles(t, repo) {
+		present[f] = true
+		for dir := path.Dir(f); dir != "." && dir != "/"; dir = path.Dir(dir) {
+			present[dir] = true
+		}
+	}
+	exists := func(p string) bool { return present[p] }
+	for _, f := range topLevelDocFiles {
+		data, err := readFile(filepath.Join(repo, filepath.FromSlash(f)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, problem := range docLinkProblems(f, string(data), exists) {
+			t.Error(problem)
+		}
+	}
+}
+
 // specCitation matches a citation of a numbered spec item in source:
-// "(rows.md, Totality 1)".
-var specCitation = regexp.MustCompile(`\b([a-z]+)\.md, ([A-Z][A-Za-z' -]*?) (\d+)\b`)
+// "(rows.md, Totality 1)". Its third group is the whole number list or
+// range the citation names ("1 and 5", "1, 6 and 7", "10-11",
+// "7 to 12", "6, 7, 11 to 18"); extractSpecCitations expands that list
+// into one citation per item. The spec name may carry digits and hyphens
+// ("content-mappers.md", "check-hierarchy.md").
+var specCitation = regexp.MustCompile(`\b([a-z][a-z0-9-]*)\.md, ([A-Z][A-Za-z' -]*?) (\d+(?:\s*(?:,|and|to|-)\s*\d+)*)\b`)
+
+// specItemToken is one number or separator of a citation's number list.
+var specItemToken = regexp.MustCompile(`\d+|,|and|to|-`)
+
+// extractSpecCitations is the one citation reader SpecCitationsResolve
+// and SpecItemsAreCited share: every citation in line, expanded to one
+// [full, spec, heading, number] tuple per item it names. A Markdown
+// link ([label](file.md)) is no citation: its whole span is blanked
+// before reading. A comma or "and" lists its numbers; "to" and "-"
+// range between them, bounded (a range wider than 64, or backwards,
+// names only its two ends, never an invented run).
+func extractSpecCitations(line string) [][]string {
+	if strings.Contains(line, "](") {
+		line = docLinkPattern.ReplaceAllStringFunc(line, func(m string) string {
+			return strings.Repeat(" ", len(m))
+		})
+	}
+	var out [][]string
+	for _, m := range specCitation.FindAllStringSubmatch(line, -1) {
+		for _, num := range expandSpecItemList(m[3]) {
+			out = append(out, []string{m[1] + ".md, " + m[2] + " " + num, m[1], m[2], num})
+		}
+	}
+	return out
+}
+
+// expandSpecItemList expands one citation's number list ("1, 6 and 7",
+// "11 to 18") into the numbers it names, in order.
+func expandSpecItemList(list string) []string {
+	var out []string
+	sep := ""
+	prev := 0
+	for _, tok := range specItemToken.FindAllString(list, -1) {
+		n, err := strconv.Atoi(tok)
+		if err != nil {
+			sep = tok
+			continue
+		}
+		switch sep {
+		case "to", "-":
+			if prev <= n && n-prev <= 64 {
+				for i := prev + 1; i <= n; i++ {
+					out = append(out, strconv.Itoa(i))
+				}
+			} else {
+				out = append(out, tok)
+			}
+		default:
+			out = append(out, tok)
+		}
+		sep = ""
+		prev = n
+	}
+	return out
+}
 
 var specItemLine = regexp.MustCompile(`^(\d+)\. `)
 
@@ -269,13 +444,13 @@ func citationKey(file, cite string) string { return file + "\t" + cite }
 func danglingCitations(sources, specs map[string]string) map[string]bool {
 	cites := map[string][][]string{}
 	for file, text := range sources {
-		cites[file] = specCitation.FindAllStringSubmatch(text, -1)
+		cites[file] = extractSpecCitations(text)
 	}
 	return danglingCites(cites, specs)
 }
 
 // danglingCites is danglingCitations on the citations of each source
-// (specCitation's submatches).
+// (extractSpecCitations' tuples).
 func danglingCites(cites map[string][][]string, specs map[string]string) map[string]bool {
 	items := map[string]map[string]map[string]bool{}
 	out := map[string]bool{}
@@ -347,7 +522,7 @@ func SpecCitationsResolve(t TB) {
 				var out [][]string
 				for line := range strings.SplitSeq(string(data), "\n") {
 					if strings.Contains(line, ".md, ") {
-						out = append(out, specCitation.FindAllStringSubmatch(line, -1)...)
+						out = append(out, extractSpecCitations(line)...)
 					}
 				}
 				return out

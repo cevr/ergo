@@ -1,0 +1,544 @@
+// Package path2d is vector paths in Q16.16 fixed point: MoveTo, LineTo,
+// QuadTo, CubicTo and Close verbs, deterministic recursive-midpoint
+// Bezier flattening, stroke outline expansion with butt, square and
+// round caps and bevel, miter and round joins, and rounded-rectangle
+// and circle builders. Every coordinate is an integer count of 1/65536
+// pixels, so flattening and stroking are the same arithmetic on every
+// host: no floats anywhere in the package.
+
+// Scale is one pixel in Q16.16 fixed point.
+let Scale = 65536
+
+// FlatTol is the Bezier flatness bound, a quarter of a pixel in Q16.16.
+let FlatTol = 16384
+
+// MaxDepth bounds recursive midpoint subdivision.
+let MaxDepth = 12
+
+// Point is a place in Q16.16 fixed point.
+type Point { X int, Y int }
+
+// Pt is the whole-pixel place x, y.
+func Pt(x int, y int) Point { Point{X: x * Scale, Y: y * Scale} }
+
+// Verb is one path command: VMove begins a subpath at To, VLine draws
+// to To, VQuad draws a quadratic Bezier through C to To, VCubic draws a
+// cubic Bezier through C1 and C2 to To, and VClose closes the subpath
+// back to its start.
+type Verb = VMove{To Point} | VLine{To Point} | VQuad{C Point, To Point} | VCubic{C1 Point, C2 Point, To Point} | VClose{}
+
+// Path2D is a path as its verbs, in order.
+type Path2D { Verbs []Verb }
+
+// New is the empty path.
+func New() Path2D { Path2D{Verbs: []Verb{}} }
+
+// MoveTo is p begun again at to.
+func MoveTo(p Path2D, to Point) Path2D { Path2D{Verbs: p.Verbs.Append(VMove{To: to})} }
+
+// LineTo is p drawn straight to to.
+func LineTo(p Path2D, to Point) Path2D { Path2D{Verbs: p.Verbs.Append(VLine{To: to})} }
+
+// QuadTo is p drawn through control c to to.
+func QuadTo(p Path2D, c Point, to Point) Path2D { Path2D{Verbs: p.Verbs.Append(VQuad{C: c, To: to})} }
+
+// CubicTo is p drawn through controls c1 and c2 to to.
+func CubicTo(p Path2D, c1 Point, c2 Point, to Point) Path2D { Path2D{Verbs: p.Verbs.Append(VCubic{C1: c1, C2: c2, To: to})} }
+
+// Close is p closed back to the start of its subpath.
+func Close(p Path2D) Path2D { Path2D{Verbs: p.Verbs.Append(VClose)} }
+
+// AppendVerbs is p followed by q's verbs: subpaths laid over subpaths.
+func AppendVerbs(p Path2D, q Path2D) Path2D {
+	let mut verbs = p.Verbs
+	for v in q.Verbs {
+		verbs = verbs.Append(v)
+	}
+	Path2D{Verbs: verbs}
+}
+
+// Contour is one flattened subpath: its points in order, Closed when
+// the subpath joins its last point back to its first.
+type Contour { Pts []Point, Closed bool }
+
+// Seg is one straight piece from A to B.
+type Seg { A Point, B Point }
+
+// Rect is the closed axis-aligned rectangle at whole pixels x, y with
+// width w and height h.
+func Rect(x int, y int, w int, h int) Path2D {
+	let x1 = (x + w) * Scale
+	let y1 = (y + h) * Scale
+	let mut q = MoveTo(New(), Point{X: x * Scale, Y: y * Scale})
+	q = LineTo(q, Point{X: x1, Y: y * Scale})
+	q = LineTo(q, Point{X: x1, Y: y1})
+	q = LineTo(q, Point{X: x * Scale, Y: y1})
+	Close(q)
+}
+
+// RoundedRect is the closed rectangle at whole pixels x, y, w, h with
+// corner radius rad pixels, clamped to half the smaller side and never
+// below zero.
+func RoundedRect(x int, y int, w int, h int, rad int) Path2D {
+	let mut r = rad
+	if r < 0 {
+		r = 0
+	}
+	let half = if w < h { w } else { h }
+	if r > half/2 {
+		r = half / 2
+	}
+	if r < 0 {
+		r = 0
+	}
+	let x1 = x + w
+	let y1 = y + h
+	let mut q = MoveTo(New(), Pt(x+r, y))
+	q = LineTo(q, Pt(x1-r, y))
+	q = QuadTo(q, Pt(x1, y), Pt(x1, y+r))
+	q = LineTo(q, Pt(x1, y1-r))
+	q = QuadTo(q, Pt(x1, y1), Pt(x1-r, y1))
+	q = LineTo(q, Pt(x+r, y1))
+	q = QuadTo(q, Pt(x, y1), Pt(x, y1-r))
+	q = LineTo(q, Pt(x, y+r))
+	q = QuadTo(q, Pt(x, y), Pt(x+r, y))
+	Close(q)
+}
+
+// Circle is the full circle of radius r pixels about whole-pixel centre
+// cx, cy, four cubic pieces with the usual kappa control offset.
+func Circle(cx int, cy int, r int) Path2D {
+	let k = (r * Scale * 552285) / 1000000
+	let sn = Pt(cx, cy-r)
+	let se = Pt(cx+r, cy)
+	let ss = Pt(cx, cy+r)
+	let sw = Pt(cx-r, cy)
+	let mut q = MoveTo(New(), sn)
+	q = CubicTo(q, Point{X: sn.X + k, Y: sn.Y}, Point{X: se.X, Y: se.Y - k}, se)
+	q = CubicTo(q, Point{X: se.X, Y: se.Y + k}, Point{X: ss.X + k, Y: ss.Y}, ss)
+	q = CubicTo(q, Point{X: ss.X - k, Y: ss.Y}, Point{X: sw.X, Y: sw.Y + k}, sw)
+	q = CubicTo(q, Point{X: sw.X, Y: sw.Y - k}, Point{X: sn.X - k, Y: sn.Y}, sn)
+	Close(q)
+}
+
+// Flatten is p as contours of straight pieces: curves subdivided by
+// recursive midpoints until the control points lie within FlatTol of
+// the chord or MaxDepth is reached, every step integer arithmetic.
+func Flatten(p Path2D) []Contour {
+	let mut contours = []Contour{}
+	let mut pts = []Point{}
+	let mut cur = Point{X: 0, Y: 0}
+	let mut start = Point{X: 0, Y: 0}
+	let mut has = false
+	let mut open = false
+	for v in p.Verbs {
+		match v {
+		case VMove as m:
+			if open {
+				contours = contours.Append(Contour{Pts: dedupePts(pts), Closed: false})
+			}
+			pts = []Point{m.To}
+			cur = m.To
+			start = m.To
+			has = true
+			open = true
+		case VLine as l:
+			if !has {
+				pts = []Point{l.To}
+				cur = l.To
+				start = l.To
+				has = true
+				open = true
+			} else if !open {
+				pts = []Point{cur, l.To}
+				open = true
+			} else {
+				pts = pts.Append(l.To)
+			}
+			cur = l.To
+		case VQuad as q:
+			if !has {
+				cur = Point{X: 0, Y: 0}
+				start = cur
+				has = true
+			}
+			if !open {
+				pts = []Point{cur}
+				open = true
+			}
+			quadRec(&pts, cur, q.C, q.To, 0)
+			cur = q.To
+		case VCubic as q:
+			if !has {
+				cur = Point{X: 0, Y: 0}
+				start = cur
+				has = true
+			}
+			if !open {
+				pts = []Point{cur}
+				open = true
+			}
+			cubicRec(&pts, cur, q.C1, q.C2, q.To, 0)
+			cur = q.To
+		case VClose:
+			if open {
+				contours = contours.Append(Contour{Pts: dedupePts(pts), Closed: true})
+				pts = []Point{}
+				open = false
+			}
+			cur = start
+		}
+	}
+	if open {
+		contours = contours.Append(Contour{Pts: dedupePts(pts), Closed: false})
+	}
+	contours
+}
+
+// Segments is the straight pieces of cs, each subpath joined back to
+// its start when Closed (and, for filling, whether marked closed or
+// not, the caller joins it: see strips).
+func Segments(cs []Contour) []Seg {
+	let mut segs = []Seg{}
+	for c in cs {
+		let n = c.Pts.Len()
+		let lim = if c.Closed { n } else { n - 1 }
+		for i in 0..lim {
+			let a = c.Pts[i]
+			let b = c.Pts[(i+1)%n]
+			if a != b {
+				segs = segs.Append(Seg{A: a, B: b})
+			}
+		}
+	}
+	segs
+}
+
+func dedupePts(pts []Point) []Point {
+	let mut out = []Point{}
+	for q in pts {
+		if out.Len() == 0 || out[out.Len()-1] != q {
+			out = out.Append(q)
+		}
+	}
+	out
+}
+
+func mid(a int, b int) int { (a + b) / 2 }
+
+func midPt(a Point, b Point) Point { Point{X: mid(a.X, b.X), Y: mid(a.Y, b.Y)} }
+
+// flatPt is whether control c lies within FlatTol of the chord a to b,
+// by squared distance in integers.
+func flatPt(a Point, b Point, c Point) bool {
+	let dx = b.X - a.X
+	let dy = b.Y - a.Y
+	if dx == 0 && dy == 0 {
+		let ex = c.X - a.X
+		let ey = c.Y - a.Y
+		return ex*ex+ey*ey <= FlatTol*FlatTol
+	}
+	let cross = (c.X-a.X)*dy - (c.Y-a.Y)*dx
+	cross*cross <= FlatTol*FlatTol*(dx*dx+dy*dy)
+}
+
+func quadRec(out mut []Point, a Point, c Point, b Point, depth int) {
+	if depth >= MaxDepth || flatPt(a, b, c) {
+		*out = (*out).Append(b)
+		return
+	}
+	let q0 = midPt(a, c)
+	let q1 = midPt(c, b)
+	let r = midPt(q0, q1)
+	quadRec(out, a, q0, r, depth+1)
+	quadRec(out, r, q1, b, depth+1)
+}
+
+func cubicRec(out mut []Point, a Point, c1 Point, c2 Point, b Point, depth int) {
+	if depth >= MaxDepth || (flatPt(a, b, c1) && flatPt(a, b, c2)) {
+		*out = (*out).Append(b)
+		return
+	}
+	let p0 = midPt(a, c1)
+	let p1 = midPt(c1, c2)
+	let p2 = midPt(c2, b)
+	let q0 = midPt(p0, p1)
+	let q1 = midPt(p1, p2)
+	let r = midPt(q0, q1)
+	cubicRec(out, a, p0, q0, r, depth+1)
+	cubicRec(out, r, q1, p2, b, depth+1)
+}
+
+// iabs is the absolute value.
+func iabs(v int) int { if v < 0 { 0 - v } else { v } }
+
+// isqrt is the integer square root of n, floored, by binary search.
+func isqrt(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	let mut hi = 1
+	for hi*hi <= n {
+		hi = hi * 2
+	}
+	let mut lo = hi / 2
+	for lo < hi {
+		let m = (lo + hi + 1) / 2
+		if m*m <= n {
+			lo = m
+		} else {
+			hi = m - 1
+		}
+	}
+	lo
+}
+
+// roundDiv is num/den rounded to nearest, halves away from zero; den
+// may be negative.
+func roundDiv(num int, den int) int {
+	let mut nn = num
+	let mut dd = den
+	if dd < 0 {
+		nn = 0 - nn
+		dd = 0 - dd
+	}
+	if nn >= 0 {
+		(nn + dd/2) / dd
+	} else {
+		0 - ((0 - nn + dd/2) / dd)
+	}
+}
+
+// Cap is how an open stroke ends.
+type Cap = ButtCap{} | SquareCap{} | RoundCap{}
+
+// Join is how a stroke turns at a vertex.
+type Join = BevelJoin{} | MiterJoin{} | RoundJoin{}
+
+// StrokeStyle is a stroke of Width in Q16.16 with its cap and join.
+type StrokeStyle { Width int, Cap Cap, Join Join }
+
+// edgeNormal is the offset vector of half-width hw to the left of the
+// directed edge a to b.
+func edgeNormal(a Point, b Point, hw int) Point {
+	let dx = b.X - a.X
+	let dy = b.Y - a.Y
+	let len = isqrt(dx*dx + dy*dy)
+	if len == 0 {
+		return Point{X: 0, Y: 0}
+	}
+	Point{X: roundDiv(0-dy*hw, len), Y: roundDiv(dx*hw, len)}
+}
+
+// unitQ is the unit vector along a to b scaled by Scale.
+func unitQ(a Point, b Point) Point {
+	let dx = b.X - a.X
+	let dy = b.Y - a.Y
+	let len = isqrt(dx*dx + dy*dy)
+	if len == 0 {
+		return Point{X: Scale, Y: 0}
+	}
+	Point{X: roundDiv(dx*Scale, len), Y: roundDiv(dy*Scale, len)}
+}
+
+func addPt(a Point, b Point) Point { Point{X: a.X + b.X, Y: a.Y + b.Y} }
+
+func negPt(a Point) Point { Point{X: 0 - a.X, Y: 0 - a.Y} }
+
+func scalePt(a Point, mag int) Point { Point{X: roundDiv(a.X*mag, Scale), Y: roundDiv(a.Y*mag, Scale)} }
+
+// arcPts is the round arc about centre from the offset fromVec to
+// toVec bulging through viaVec: three interior samples of the
+// quadratic through them, renormalised to the offset length.
+func arcPts(centre Point, fromVec Point, viaVec Point, toVec Point) []Point {
+	let hw = isqrt(fromVec.X*fromVec.X + fromVec.Y*fromVec.Y)
+	let mut out = []Point{}
+	for k in 1..4 {
+		let wa = (4 - k) * (4 - k)
+		let wb = 2 * k * (4 - k)
+		let wc = k * k
+		let vx = (wa*fromVec.X + wb*viaVec.X + wc*toVec.X) / 16
+		let vy = (wa*fromVec.Y + wb*viaVec.Y + wc*toVec.Y) / 16
+		let len = isqrt(vx*vx + vy*vy)
+		if len > 0 {
+			out = out.Append(Point{X: centre.X + roundDiv(vx*hw, len), Y: centre.Y + roundDiv(vy*hw, len)})
+		}
+	}
+	out
+}
+
+// joinPts is the offset points at vertex v between the edge normals
+// n1 (incoming) and n2 (outgoing) on one side, for the join j.
+func joinPts(v Point, n1 Point, n2 Point, j Join) []Point {
+	if n1 == n2 {
+		return []Point{addPt(v, n1)}
+	}
+	match j {
+	case BevelJoin:
+		return []Point{addPt(v, n1), addPt(v, n2)}
+	case RoundJoin:
+		let via = addPt(n1, n2)
+		if via == (Point{X: 0, Y: 0}) {
+			return []Point{addPt(v, n1), addPt(v, n2)}
+		}
+		let mut out = []Point{addPt(v, n1)}
+		for q in arcPts(v, n1, via, n2) {
+			out = out.Append(q)
+		}
+		out.Append(addPt(v, n2))
+	case MiterJoin:
+		let s = addPt(n1, n2)
+		if s == (Point{X: 0, Y: 0}) {
+			return []Point{addPt(v, n1), addPt(v, n2)}
+		}
+		let ls = isqrt(s.X*s.X + s.Y*s.Y)
+		let ln = isqrt(n1.X*n1.X + n1.Y*n1.Y)
+		if ls == 0 || ln == 0 {
+			return []Point{addPt(v, n1), addPt(v, n2)}
+		}
+		// cosQ is Scale times the cosine of the half-angle, Q16.16.
+		let cosQ = roundDiv((s.X*n1.X+s.Y*n1.Y)*Scale, ls*ln)
+		if cosQ < Scale/4 {
+			return []Point{addPt(v, n1), addPt(v, n2)}
+		}
+		let mx = roundDiv(s.X*ln*Scale, ls*cosQ)
+		let my = roundDiv(s.Y*ln*Scale, ls*cosQ)
+		[]Point{addPt(v, n1), Point{X: v.X + mx, Y: v.Y + my}, addPt(v, n2)}
+	}
+}
+
+// StrokeOutline is p stroked with style as a filled outline path: open
+// subpaths get the style's cap at both ends, closed subpaths become
+// the ring between their two offset loops. A width below one pixel
+// unit strokes nothing.
+func StrokeOutline(p Path2D, style StrokeStyle) Path2D {
+	if style.Width <= 0 {
+		return New()
+	}
+	let halfW = style.Width / 2
+	let mut out = New()
+	for c in Flatten(p) {
+		for oc in strokeContour(c, halfW, style) {
+			out = AppendVerbs(out, contourPath(oc))
+		}
+	}
+	out
+}
+
+func contourPath(c Contour) Path2D {
+	let mut p = New()
+	let mut first = true
+	for q in c.Pts {
+		if first {
+			p = MoveTo(p, q)
+			first = false
+		} else {
+			p = LineTo(p, q)
+		}
+	}
+	if c.Closed {
+		p = Close(p)
+	}
+	p
+}
+
+// strokeContour is one contour's stroke outline loops.
+func strokeContour(c Contour, hw int, style StrokeStyle) []Contour {
+	let pts = c.Pts
+	let n = pts.Len()
+	if n < 2 {
+		return []Contour{}
+	}
+	let ne = if c.Closed { n } else { n - 1 }
+	let mut ns = []Point{}
+	for i in 0..ne {
+		let a = pts[i]
+		let b = if c.Closed { pts[(i+1)%n] } else { pts[i+1] }
+		ns = ns.Append(edgeNormal(a, b, hw))
+	}
+	let normals = ns
+	// Left and right offset points at every vertex.
+	let mkSide = func(sign int) []Point {
+		let mut side = []Point{}
+		for i in 0..n {
+			let v = pts[i]
+			if c.Closed {
+				let prev = normals[(i-1+ne)%ne]
+				let next = normals[i]
+				let s1 = if sign < 0 { negPt(prev) } else { prev }
+				let s2 = if sign < 0 { negPt(next) } else { next }
+				for q in joinPts(v, s1, s2, style.Join) {
+					side = side.Append(q)
+				}
+			} else if i == 0 {
+				let nn = normals[0]
+				side = side.Append(addPt(v, if sign < 0 { negPt(nn) } else { nn }))
+			} else if i == n-1 {
+				let nn = normals[ne-1]
+				side = side.Append(addPt(v, if sign < 0 { negPt(nn) } else { nn }))
+			} else {
+				let s1 = if sign < 0 { negPt(normals[i-1]) } else { normals[i-1] }
+				let s2 = if sign < 0 { negPt(normals[i]) } else { normals[i] }
+				for q in joinPts(v, s1, s2, style.Join) {
+					side = side.Append(q)
+				}
+			}
+		}
+		side
+	}
+	let left = mkSide(1)
+	let right = mkSide(0 - 1)
+	if c.Closed {
+		let mut rev = []Point{}
+		for i in 0..right.Len() {
+			rev = rev.Append(right[right.Len()-1-i])
+		}
+		return []Contour{Contour{Pts: dedupePts(left), Closed: true}, Contour{Pts: dedupePts(rev), Closed: true}}
+	}
+	// Open: left forward, end cap, right backward, start cap.
+	let mut outline = left
+	let eN = normals[ne-1]
+	let eU = unitQ(pts[n-2], pts[n-1])
+	let eT = scalePt(eU, hw)
+	match style.Cap {
+	case ButtCap:
+	case SquareCap:
+		outline = outline.Append(addPt(addPt(pts[n-1], eN), eT))
+		outline = outline.Append(addPt(addPt(pts[n-1], negPt(eN)), eT))
+	case RoundCap:
+		for q in arcPts(pts[n-1], eN, eT, negPt(eN)) {
+			outline = outline.Append(q)
+		}
+		outline = outline.Append(addPt(pts[n-1], negPt(eN)))
+	}
+	for i in 0..right.Len() {
+		outline = outline.Append(right[right.Len()-1-i])
+	}
+	let sN = normals[0]
+	let sU = unitQ(pts[0], pts[1])
+	let sT = scalePt(sU, hw)
+	match style.Cap {
+	case ButtCap:
+	case SquareCap:
+		outline = outline.Append(addPt(addPt(pts[0], negPt(sN)), negPt(sT)))
+		outline = outline.Append(addPt(addPt(pts[0], sN), negPt(sT)))
+	case RoundCap:
+		for q in arcPts(pts[0], negPt(sN), negPt(sT), sN) {
+			outline = outline.Append(q)
+		}
+	}
+	[]Contour{Contour{Pts: dedupePts(outline), Closed: true}}
+}
+
+// StrokeMidlineCovered: the stroke outline of a horizontal segment
+// contains its centreline and the points a pixel and a half to either
+// side of it at width four pixels, and not the points three pixels
+// away.
+law StrokeMidlineCovered(x int, y int) {
+	let fx = (x%5 + 5) % 5
+	let fy = (y%8+8)%8 + 2
+	let p = LineTo(MoveTo(New(), Pt(fx, fy)), Pt(fx+8, fy))
+	let outline = StrokeOutline(p, StrokeStyle{Width: 4 * Scale, Cap: ButtCap, Join: BevelJoin})
+	let midY = fy * Scale
+	Contains(outline, NonZero, Point{X: (fx + 4) * Scale, Y: midY}) && Contains(outline, NonZero, Point{X: (fx + 4) * Scale, Y: midY - 3*Scale/2}) && Contains(outline, NonZero, Point{X: (fx + 4) * Scale, Y: midY + 3*Scale/2}) && !Contains(outline, NonZero, Point{X: (fx + 4) * Scale, Y: midY - 3*Scale}) && !Contains(outline, NonZero, Point{X: (fx + 4) * Scale, Y: midY + 3*Scale})
+}

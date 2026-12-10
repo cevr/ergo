@@ -1780,6 +1780,47 @@ func lookupVariantIndex(s mut store.Store, k Pkg, col mcColInfo, file int, x den
 	(-2, []int{}, pt, false)
 }
 
+// patternQualifier is the qualifier identifier's text and node of a
+// selector head x (a KSelectorExpr, or a KIndexExpr or KCompositeLit
+// over one, through parens): ("", x, false) when x has no qualifier.
+func patternQualifier(p syntax.Parsed, x dense.ID[syntax.Node]) (string, dense.ID[syntax.Node], bool) {
+	let mut h = x
+	for syntax.KindOf(p.Tree, h) == syntax.KParenExpr {
+		h = syntax.ParenExprOf(p.Tree, h).X
+	}
+	if syntax.KindOf(p.Tree, h) == syntax.KIndexExpr {
+		h = syntax.IndexExprOf(p.Tree, h).X
+		for syntax.KindOf(p.Tree, h) == syntax.KParenExpr {
+			h = syntax.ParenExprOf(p.Tree, h).X
+		}
+	}
+	if syntax.KindOf(p.Tree, h) == syntax.KCompositeLit {
+		h = match dense.Unpack(syntax.CompositeLitOf(p.Tree, h).Type) {
+		case option.Some{Value: tp}:
+			tp
+		case option.None:
+			return ("", x, false)
+		}
+		for syntax.KindOf(p.Tree, h) == syntax.KParenExpr {
+			h = syntax.ParenExprOf(p.Tree, h).X
+		}
+		if syntax.KindOf(p.Tree, h) == syntax.KIndexExpr {
+			h = syntax.IndexExprOf(p.Tree, h).X
+			for syntax.KindOf(p.Tree, h) == syntax.KParenExpr {
+				h = syntax.ParenExprOf(p.Tree, h).X
+			}
+		}
+	}
+	if syntax.KindOf(p.Tree, h) != syntax.KSelectorExpr {
+		return ("", x, false)
+	}
+	let se = syntax.SelectorExprOf(p.Tree, h)
+	if syntax.KindOf(p.Tree, se.X) != syntax.KIdent {
+		return ("", x, false)
+	}
+	(types.NameText(p, se.X), se.X, true)
+}
+
 func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x dense.ID[syntax.Node], subj dense.ID[store.TKey], colIdx int, nested int) (int, dense.ID[store.TKey], []int, bool) {
 	let col = sp.cols[colIdx]
 	if col.dom == mcDomUnknownUnion {
@@ -1788,6 +1829,26 @@ func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x den
 	if col.dom == mcDomUnion {
 		if syntax.KindOf(tree(k, t.file), x) == syntax.KIdent && types.NameText(k.Parsed[t.file], x) == "_" {
 			return (-1, subj, []int{}, true)
+		}
+		// A qualified pattern's qualifier resolves against this
+		// file's imports (the Go checker's file scope): unimported
+		// here, it is an unknown name here (S104), even when a
+		// sibling file imports it or its variant is elided from
+		// the subject's union. go is predeclared, no import.
+		let (qual, qualAt, qualified) = patternQualifier(k.Parsed[t.file], x)
+		if qualified && qual != "go" && !types.FileImports(k.Parsed[t.file], qual) {
+			// A composite head's type walk already refused the
+			// qualifier ("unknown package"): do not refuse it twice.
+			let mut dup = false
+			for d in t.LookupDiags {
+				if d.File == t.file && d.At == qualAt && d.Code == "S104" {
+					dup = true
+				}
+			}
+			if !dup {
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: qualAt, Code: "S104", Message: "unknown name \(qual)"})
+			}
+			return (0, subj, []int{}, false)
 		}
 		let ptOpt = resolvePatternTypeNode(s, k, *t, x, some(subj))
 		let pt = match ptOpt {

@@ -1,0 +1,97 @@
+// Package rig is deterministic animation: exact rational time, integer
+// keyframe tracks and a declarative animation state machine, each evaluated
+// as a pure function of a document and a time. A frame is the same on every
+// host and in any order of evaluation, because no evaluation reads a clock
+// and no value is a float.
+//
+// Time is a Rat, an exact fraction in canonical form: FrameTime(k, fps) is
+// the time of frame k. Values are integers or Q16.16 fixed point, so a pose
+// or a blend rounds once, the same way everywhere.
+
+// BadRat is a rational with a zero denominator.
+type BadRat { Num int64, Den int64 }
+
+// Rat is an exact time or weight: Num/Den with Den > 0, reduced so equal
+// values have one form. Its arithmetic is int64 arithmetic, so a value
+// whose products leave that range wraps; MinInt64 has no positive form.
+type Rat { Num int64, Den int64 }
+
+// Zero is 0.
+func Zero() Rat { Rat{Num: 0, Den: 1} }
+
+// Whole is the integer n as a rational.
+func Whole(n int64) Rat { Rat{Num: n, Den: 1} }
+
+// Ratio is num/den reduced; a zero denominator fails BadRat.
+func Ratio(num int64, den int64) Rat fails BadRat {
+	if den == 0 {
+		return BadRat{Num: num, Den: den}
+	}
+	reduce(num, den)
+}
+
+// FrameTime is the time of frame k at fps frames a second: k/fps.
+func FrameTime(k int64, fps int64) Rat fails BadRat { Ratio(k, fps) }
+
+// Add is a + b.
+func Add(a Rat, b Rat) Rat { reduce(a.Num*b.Den+b.Num*a.Den, a.Den*b.Den) }
+
+// Sub is a - b.
+func Sub(a Rat, b Rat) Rat { reduce(a.Num*b.Den-b.Num*a.Den, a.Den*b.Den) }
+
+// Mul is a times the integer n.
+func Mul(a Rat, n int64) Rat { reduce(a.Num*n, a.Den) }
+
+// Cmp is -1 when a is before b, 0 when the two are equal, and 1 when a is
+// after b.
+func Cmp(a Rat, b Rat) int {
+	let x = a.Num * b.Den
+	let y = b.Num * a.Den
+	if x < y {
+		-1
+	} else if x > y {
+		1
+	} else {
+		0
+	}
+}
+
+// Before is a < b.
+func Before(a Rat, b Rat) bool { Cmp(a, b) < 0 }
+
+// Since is t - from, or 0 when from is after t.
+func Since(t Rat, from Rat) Rat {
+	if Before(t, from) {
+		return Zero()
+	}
+	Sub(t, from)
+}
+
+// reduce is num/den in canonical form: a positive denominator and both
+// terms divided by their greatest common divisor.
+func reduce(num int64, den int64) Rat {
+	let mut n = num
+	let mut d = den
+	if d < 0 {
+		n = 0 - n
+		d = 0 - d
+	}
+	let g = gcd(mag(n), d)
+	Rat{Num: n / g, Den: d / g}
+}
+
+// mag is the magnitude of x.
+func mag(x int64) int64 { if x < 0 { 0 - x } else { x } }
+
+// gcd is the greatest common divisor of a and b, both non-negative, as a
+// non-negative number; a magnitude with no positive form gives 1.
+func gcd(a int64, b int64) int64 {
+	let mut x = a
+	let mut y = b
+	for y != 0 {
+		let t = x % y
+		x = y
+		y = t
+	}
+	if x < 0 { 1 } else { x }
+}

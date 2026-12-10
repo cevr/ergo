@@ -2,6 +2,8 @@ import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/sqlite/sqlite
+import filepath
+import go os
 import option
 import sql
 import sync
@@ -16,6 +18,7 @@ type Store {
 type WALStore {
 	db  option.Option[sqlite.DB],
 	err string,
+	dir string,
 } implements memory.Store
 
 func mapSQLOpenErr(prefix string, err sql.Failure) memory.StoreFailed {
@@ -56,11 +59,16 @@ func NewStore() Store needs go.Foreign {
 
 // NewWALStore opens a fresh file-backed WAL SQLite Store for native contract-law runs.
 func NewWALStore() WALStore needs go.Foreign {
-	let st = openLawFileWAL() catch {
-	case memory.StoreFailed as e:
-		Store{db: option.None, err: e.Reason}
+	let dir = os.MkdirTemp("", "atlas-sqlite-wal-*") catch {
+	case go.Error as e:
+		return WALStore{db: option.None, err: "mkdirtemp: " + e.Text, dir: ""}
 	}
-	WALStore{db: st.db, err: st.err}
+	let st = Open(dir + "/law.db") catch {
+	case memory.StoreFailed as e:
+		removeWALDir(dir)
+		return WALStore{db: option.None, err: e.Reason, dir: ""}
+	}
+	WALStore{db: st.db, err: st.err, dir: dir}
 }
 
 // Close closes the underlying SQLite connection pool of Store.
@@ -74,15 +82,97 @@ func Close(s Store) fails memory.StoreFailed needs go.Foreign {
 	}
 }
 
+// removeWALDir removes dir and everything in it through a root opened on its parent, so a WALStore's directory goes with the store that owns it.
+func removeWALDir(dir string) needs go.Foreign {
+	if dir == "" {
+		return
+	}
+	let root = os.OpenRoot(filepath.Dir(dir)) catch { case go.Error: return }
+	root.RemoveAll(filepath.Base(dir)) catch { case go.Error: }
+	root.Close() catch { case go.Error: }
+}
+
 // CloseWAL closes the underlying SQLite connection pool of WALStore.
 func CloseWAL(w WALStore) fails memory.StoreFailed needs go.Foreign {
 	let db = try openDB(w.db, w.err)
+	let mut reason = ""
 	db.Close() catch {
 	case sql.Closed as e:
-		return mapSQLOpenErr("close", e)
+		reason = mapSQLOpenErr("close", e).Reason
 	case sql.Other as e:
-		return mapSQLOpenErr("close", e)
+		reason = mapSQLOpenErr("close", e).Reason
 	}
+	if w.dir != "" {
+		removeWALDir(w.dir)
+	}
+	if reason != "" {
+		return memory.StoreFailed{Reason: reason}
+	}
+}
+
+// WalStoreChecks exposes the WALStore directory-cleanup law.
+type WalStoreChecks {
+	CheckCloseRemovesDir() bool,
+
+	// WalStoreCloseRemovesDir: a WALStore's own temporary directory is on disk while the store is open and is gone after CloseWAL, while a second store opened meanwhile keeps its own directory and stays readable until its own CloseWAL removes it.
+	law WalStoreCloseRemovesDir() {
+		CheckCloseRemovesDir()
+	},
+}
+
+type goWalStoreChecks {} implements WalStoreChecks
+
+// CheckCloseRemovesDir executes the WALStore directory-cleanup verification under go.Foreign.
+func CheckCloseRemovesDir(_ goWalStoreChecks) bool needs go.Foreign {
+	checkWalStoreCloseRemovesDir()
+}
+
+func walDirMissing(dir string) bool needs go.Foreign {
+	let root = os.OpenRoot(filepath.Dir(dir)) catch {
+	case go.Error as e:
+		return os.IsNotExist(e)
+	}
+	let _ = root.Lstat(filepath.Base(dir)) catch {
+	case go.Error as e:
+		root.Close() catch { case go.Error: }
+		return os.IsNotExist(e)
+	}
+	root.Close() catch { case go.Error: }
+	false
+}
+
+func checkWalStoreCloseRemovesDir() bool needs go.Foreign {
+	let wal = NewWALStore()
+	let other = NewWALStore()
+	let mut ok = wal.dir != "" && other.dir != "" && wal.dir != other.dir && !walDirMissing(wal.dir) && !walDirMissing(other.dir)
+	let hold memory.RefusalEntry = memory.RefusalHoldRecord{Scope: "model", Login: "L1", Model: "opus", UntilMs: int64(5000)}
+	let wrote = wal.Execute(refusalEnv("wal-close-dir", hold)) catch {
+	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
+		ok = false
+		memory.ExecuteResult{Seq: 0, Events: []memory.Event{}, Duplicate: false}
+	}
+	let pv = wal.GetPoolView(int64(100)) catch {
+	case memory.StoreFailed:
+		ok = false
+		memory.PoolView{Accounts: []memory.PoolAccount{}, ResetClaims: []memory.ResetClaim{}, ActivePushes: []memory.OwnerPush{}, DueHolds: []memory.PoolHold{}, AllHolds: []memory.PoolHold{}, Refusals: []memory.RefusalEntry{}}
+	}
+	ok = ok && !wrote.Duplicate && wrote.Seq > 0 && pv.Refusals == []memory.RefusalEntry{hold}
+	wal.CloseWAL() catch {
+	case memory.StoreFailed:
+		ok = false
+	}
+	ok = ok && walDirMissing(wal.dir)
+	let otherEvs = other.Events(0) catch {
+	case memory.StoreFailed:
+		ok = false
+		[]memory.StoredEvent{}
+	}
+	ok = ok && !walDirMissing(other.dir) && otherEvs.Len() == 0
+	other.CloseWAL() catch {
+	case memory.StoreFailed:
+		ok = false
+	}
+	ok && walDirMissing(other.dir)
 }
 
 func openDB(opt option.Option[sqlite.DB], err string) sqlite.DB fails memory.StoreFailed {
@@ -447,7 +537,6 @@ func GetLeaseAndBoot(w WALStore, query memory.BootQuery) memory.BootLeaseView fa
 }
 
 let lawWALDir = sync.NewRef("")
-let prevLawDB = sync.NewRef[option.Option[Store]](option.None)
 
 func freshWALDir() string fails memory.StoreFailed needs go.Foreign {
 	let existing = lawWALDir.Get()
@@ -511,18 +600,5 @@ func resetStoreData(st Store) Store fails memory.StoreFailed needs go.Foreign {
 	case sql.Other as e:
 		return mapSQLOpenErr("reset", e)
 	}
-	st
-}
-
-func openLawFileWAL() Store fails memory.StoreFailed needs go.Foreign {
-	match prevLawDB.Get() {
-	case option.Some[Store] as existing:
-		return try resetStoreData(existing.Value)
-	case option.None:
-	}
-	let dir = try freshWALDir()
-	sqlite.RemoveDatabase(dir, "law.db")
-	let st = try Open(dir + "/law.db")
-	prevLawDB.Set(option.Some[Store]{Value: st})
 	st
 }

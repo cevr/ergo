@@ -64,7 +64,7 @@ type View {
 	mapping  fs.Mapped,
 	path     string,
 	sections []sectionAt,
-}
+} implements Closer
 
 type sectionAt {
 	head     kindHead,
@@ -86,8 +86,8 @@ type Cursor {
 // Size is the size of the mapped image in bytes.
 func Size(v View) int { v.mapping.Size() }
 
-// Close unmaps the image.
-func Close(v own View) { v.mapping.Close() }
+// Close unmaps the image: a written Close runs first (R3), and the mapping field's own release follows it, so the body adds nothing.
+func Close(v View) {}
 
 // Kinds is the kind of each section, in the image's order.
 func Kinds(v View) []string {

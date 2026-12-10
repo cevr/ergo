@@ -95,13 +95,21 @@ func FormatBool(b bool) string { strconv.FormatBool(b) }
 // strconv.AppendInt. It appends in place when out has room, so a writer
 // that holds its buffer (`t.out = AppendInt(t.out, n, 10)`) writes a
 // number with no copy and no text between, as std json's does.
-func AppendInt(out []byte, n int64, base Base) []byte { appendInt64(out, n, int(base)) }
+func AppendInt(out0 []byte, n int64, base Base) []byte {
+	let mut out = out0
+	out = appendInt64(out, n, int(base))
+	out
+}
 
 // appendInt64 is AppendInt's Go body, which takes the base as an int.
 extern go github.com/cevr/ergo/runtime/v1.StrconvAppendInt func appendInt64(out []byte, n int64, base int) []byte
 
 // AppendUint is out with n in base appended, as AppendInt.
-func AppendUint(out []byte, n uint64, base Base) []byte { appendUint64(out, n, int(base)) }
+func AppendUint(out0 []byte, n uint64, base Base) []byte {
+	let mut out = out0
+	out = appendUint64(out, n, int(base))
+	out
+}
 
 // appendUint64 is AppendUint's Go body, which takes the base as an int.
 extern go github.com/cevr/ergo/runtime/v1.StrconvAppendUint func appendUint64(out []byte, n uint64, base int) []byte

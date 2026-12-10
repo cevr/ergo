@@ -4,7 +4,7 @@ A model of a request router: a route table that matches a method and a path to a
 
 Tag: `default`. It is an original program in a neutral domain. Its goldens were written by hand from the rules below.
 
-The point of the example is **check-time evaluation of a machine**: the server's step is pure, so `ergo check` searches the machine and runs its laws itself, with no Go build, and gives the same verdicts as `ergo test` ([testing](../../docs/testing.md#check-time-evaluation)).
+The point of the example is **check-time evaluation of a machine**: the server's step is pure, so `ergo check` searches the machine and runs its laws itself, with no Go build, and gives the same verdicts as `ergo test` (`TestTiersAgree`, `internal/stage0/eval`).
 
 ## Rules
 

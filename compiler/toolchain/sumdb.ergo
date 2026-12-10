@@ -1,9 +1,9 @@
 import base64
 import cmp
+import ed25519
 import hex
 import option
 import sha256
-import sha512
 import slices
 import strconv
 import strings
@@ -123,8 +123,14 @@ func VerifyNote(db SumDB, msg string) string fails ToolchainError {
 			continue
 		}
 		let keyTag = (uint32(sig[0]) << uint32(24)) | (uint32(sig[1]) << uint32(16)) | (uint32(sig[2]) << uint32(8)) | uint32(sig[3])
-		if keyTag == db.Hash && ed25519Verify(db.Key, text.Bytes(), sig[4:68]) {
-			return text
+		if keyTag == db.Hash {
+			let pub = ed25519.PublicKeyFromBytes(db.Key) catch {
+			case ed25519.BadKeyLength:
+				continue
+			}
+			if ed25519.Verify(pub, text.Bytes(), sig[4:68]) {
+				return text
+			}
 		}
 	}
 	ToolchainError{Message: "the signed tree head carries no valid signature of \(db.Name)"}
@@ -336,320 +342,6 @@ func bytesEq(a []byte, b []byte) bool {
 	true
 }
 
-type edPoint {
-	x []int,
-	y []int,
-	z []int,
-	t []int,
-}
-
-func ed25519Verify(pub []byte, msg []byte, sig []byte) bool {
-	if pub.Len() != 32 || sig.Len() != 64 {
-		return false
-	}
-	if !scalarLessThanL(sig[32:64]) {
-		return false
-	}
-	let (negA, okA) = unpackNeg(pub)
-	if !okA {
-		return false
-	}
-	let mut hInput = slices.WithCapacity[byte](64 + msg.Len())
-	hInput = hInput.AppendBytes(sig[0:32])
-	hInput = hInput.AppendBytes(pub)
-	hInput = hInput.AppendBytes(msg)
-	let hFull = sha512.Sum(hInput.Text()).Bytes()
-	let h = reduceModL(hFull)
-	let baseB = edBasePoint()
-	let sb = scalarMult(baseB, sig[32:64])
-	let ha = scalarMult(negA, h)
-	let checkR = packPoint(edAdd(sb, ha))
-	bytesEq(checkR, sig[0:32])
-}
-
-func scalarLessThanL(s []byte) bool {
-	let lBytes = []int{0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10}
-	let mut i = 31
-	for i >= 0 {
-		let sb = int(s[i])
-		let lb = lBytes[i]
-		if sb < lb {
-			return true
-		}
-		if sb > lb {
-			return false
-		}
-		i = i - 1
-	}
-	false
-}
-
-func gfZero() []int {
-	let mut r = slices.WithCapacity[int](16)
-	for _ in 0..16 {
-		r = r.Append(0)
-	}
-	r
-}
-
-func gfOne() []int {
-	let mut r = gfZero()
-	r[0] = 1
-	r
-}
-
-func gfAdd(a []int, b []int) []int {
-	let mut o = slices.WithCapacity[int](16)
-	for i in 0..16 {
-		o = o.Append(a[i] + b[i])
-	}
-	o
-}
-
-func gfSub(a []int, b []int) []int {
-	let mut o = slices.WithCapacity[int](16)
-	for i in 0..16 {
-		o = o.Append(a[i] - b[i])
-	}
-	o
-}
-
-func gfCarry(o []int) []int {
-	let mut r = slices.Clone(o)
-	for i in 0..16 {
-		r[i] = r[i] + 65536
-		let c = r[i] >> 16
-		r[i] = r[i] - (c << 16)
-		if i < 15 {
-			r[i+1] = r[i+1] + c - 1
-		} else {
-			r[0] = r[0] + 38*(c-1)
-		}
-	}
-	r
-}
-
-func gfMul(a []int, b []int) []int {
-	let mut t = slices.WithCapacity[int](31)
-	for _ in 0..31 {
-		t = t.Append(0)
-	}
-	for i in 0..16 {
-		for j in 0..16 {
-			t[i+j] = t[i+j] + a[i]*b[j]
-		}
-	}
-	for i in 0..15 {
-		t[i] = t[i] + 38*t[i+16]
-	}
-	gfCarry(gfCarry(t[0:16]))
-}
-
-func gfSq(a []int) []int { gfMul(a, a) }
-
-func gfInv(i []int) []int {
-	let mut c = slices.Clone(i)
-	let mut a = 253
-	for a >= 0 {
-		c = gfSq(c)
-		if a != 2 && a != 4 {
-			c = gfMul(c, i)
-		}
-		a = a - 1
-	}
-	c
-}
-
-func gfPow2523(i []int) []int {
-	let mut c = slices.Clone(i)
-	let mut a = 250
-	for a >= 0 {
-		c = gfSq(c)
-		if a != 1 {
-			c = gfMul(c, i)
-		}
-		a = a - 1
-	}
-	c
-}
-
-func gfPack(n []int) []byte {
-	let mut t = gfCarry(gfCarry(gfCarry(n)))
-	let mut m = gfZero()
-	for _ in 0..2 {
-		m[0] = t[0] - 0xffed
-		for i in 1..15 {
-			m[i] = t[i] - 0xffff - ((m[i-1] >> 16) & 1)
-			m[i-1] = m[i-1] & 0xffff
-		}
-		m[15] = t[15] - 0x7fff - ((m[14] >> 16) & 1)
-		let b = (m[15] >> 16) & 1
-		m[14] = m[14] & 0xffff
-		let mut nextT = slices.WithCapacity[int](16)
-		for i in 0..16 {
-			let sel = if b == 1 { t[i] } else { m[i] }
-			nextT = nextT.Append(sel)
-		}
-		t = nextT
-	}
-	let mut r = slices.WithCapacity[byte](32)
-	for i in 0..16 {
-		r = r.Append(uint8(t[i] & 0xff))
-		r = r.Append(uint8(t[i] >> 8))
-	}
-	r
-}
-
-func gfUnpack(n []byte) []int {
-	let mut o = slices.WithCapacity[int](16)
-	for i in 0..16 {
-		o = o.Append(int(n[2*i]) + (int(n[2*i+1]) << 8))
-	}
-	o[15] = o[15] & 0x7fff
-	o
-}
-
-func gfNeq(a []int, b []int) bool {
-	!bytesEq(gfPack(a), gfPack(b))
-}
-
-func edConstD() []int {
-	[]int{0x78a3, 0x1359, 0x4dca, 0x75eb, 0xd8ab, 0x4141, 0x0a4d, 0x0070, 0xe898, 0x7779, 0x4079, 0x8cc7, 0xfe73, 0x2b6f, 0x6cee, 0x5203}
-}
-
-func edConstD2() []int {
-	[]int{0xf159, 0x26b2, 0x9b94, 0xebd6, 0xb156, 0x8283, 0x149a, 0x00e0, 0xd130, 0xeef3, 0x80f2, 0x198e, 0xfce7, 0x56df, 0xd9dc, 0x2406}
-}
-
-func edConstI() []int {
-	[]int{0xa0b0, 0x4a0e, 0x1b27, 0xc4ee, 0xe478, 0xad2f, 0x1806, 0x2f43, 0xd7a7, 0x3dfb, 0x0099, 0x2b4d, 0xdf0b, 0x4fc1, 0x2480, 0x2b83}
-}
-
-func edBasePoint() edPoint {
-	let bx = []int{0xd51a, 0x8f25, 0x2d60, 0xc956, 0xa7b2, 0x9525, 0xc760, 0x692c, 0xdc5c, 0xfdd6, 0xe231, 0xc0a4, 0x53fe, 0xcd6e, 0x36d3, 0x2169}
-	let by = []int{0x6658, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666}
-	edPoint{x: bx, y: by, z: gfOne(), t: gfMul(bx, by)}
-}
-
-func edIdentity() edPoint {
-	edPoint{x: gfZero(), y: gfOne(), z: gfOne(), t: gfZero()}
-}
-
-func edAdd(p edPoint, q edPoint) edPoint {
-	let a = gfMul(gfSub(p.y, p.x), gfSub(q.y, q.x))
-	let b = gfMul(gfAdd(p.y, p.x), gfAdd(q.y, q.x))
-	let c = gfMul(gfMul(p.t, q.t), edConstD2())
-	let d = gfMul(gfAdd(p.z, p.z), q.z)
-	let e = gfSub(b, a)
-	let f = gfSub(d, c)
-	let g = gfAdd(d, c)
-	let h = gfAdd(b, a)
-	edPoint{
-		x: gfMul(e, f),
-		y: gfMul(g, h),
-		z: gfMul(f, g),
-		t: gfMul(e, h),
-	}
-}
-
-func edCSwap(p edPoint, q edPoint, b int) (edPoint, edPoint) {
-	if b == 1 { (q, p) } else { (p, q) }
-}
-
-func scalarMult(qBase edPoint, s []byte) edPoint {
-	let mut p = edIdentity()
-	let mut q = qBase
-	let mut i = 255
-	for i >= 0 {
-		let b = int((s[i/8] >> uint8(i&7)) & uint8(1))
-		let (p1, q1) = edCSwap(p, q, b)
-		q = edAdd(q1, p1)
-		p = edAdd(p1, p1)
-		let (p2, q2) = edCSwap(p, q, b)
-		p = p2
-		q = q2
-		i = i - 1
-	}
-	p
-}
-
-func packPoint(q edPoint) []byte {
-	let zi = gfInv(q.z)
-	let tx = gfMul(q.x, zi)
-	let ty = gfMul(q.y, zi)
-	let mut r = gfPack(ty)
-	let px = gfPack(tx)
-	r[31] = r[31] ^ ((px[0] & uint8(1)) << uint8(7))
-	r
-}
-
-func unpackNeg(p []byte) (edPoint, bool) {
-	let d = edConstD()
-	let y = gfUnpack(p)
-	let mut num = gfSub(gfSq(y), gfOne())
-	let den = gfAdd(gfMul(gfSq(y), d), gfOne())
-	let den2 = gfSq(den)
-	let den4 = gfSq(den2)
-	let mut t = gfMul(num, gfMul(den4, gfMul(den2, den)))
-	t = gfMul(num, gfMul(gfMul(den2, den), gfPow2523(t)))
-	let mut chk = gfMul(den, gfSq(t))
-	if gfNeq(chk, num) {
-		t = gfMul(t, edConstI())
-	}
-	chk = gfMul(den, gfSq(t))
-	if gfNeq(chk, num) {
-		return (edIdentity(), false)
-	}
-	let packedT = gfPack(t)
-	let parity = int(packedT[0] & uint8(1))
-	let sign = int(p[31] >> uint8(7))
-	if parity == sign {
-		t = gfSub(gfZero(), t)
-	}
-	let _ = &num
-	(edPoint{x: t, y: y, z: gfOne(), t: gfMul(t, y)}, true)
-}
-
-func reduceModL(r []byte) []byte {
-	let l = []int{0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10}
-	let mut x = slices.WithCapacity[int](64)
-	for b in r {
-		x = x.Append(int(b))
-	}
-	let mut i = 63
-	for i >= 32 {
-		let mut carry = 0
-		let mut j = i - 32
-		let k = i - 12
-		for j < k {
-			x[j] = x[j] + carry - 16*x[i]*l[j-(i-32)]
-			carry = (x[j] + 128) >> 8
-			x[j] = x[j] - carry*256
-			j = j + 1
-		}
-		x[j] = x[j] + carry
-		x[i] = 0
-		i = i - 1
-	}
-	let mut carry = 0
-	for j in 0..32 {
-		x[j] = x[j] + carry - (x[31]>>4)*l[j]
-		carry = x[j] >> 8
-		x[j] = x[j] & 255
-	}
-	for j in 0..32 {
-		x[j] = x[j] - carry*l[j]
-	}
-	let mut out = slices.WithCapacity[byte](32)
-	for j in 0..32 {
-		if j < 31 {
-			x[j+1] = x[j+1] + (x[j] >> 8)
-		}
-		out = out.Append(uint8(x[j] & 255))
-	}
-	out
-}
-
 // TilePathContainsWidthSuffix verifies TilePath appends partial suffix iff w < 2^height.
 law TilePathContainsWidthSuffix(n uint32, wRaw uint8) {
 	let w = (int(wRaw) % 256) + 1
@@ -676,10 +368,69 @@ test TestSumDBVerifyNoteAndProveRecord {
 		assert false
 		""
 	}
-	assert ed25519Verify(rfcPub.Bytes(), []byte{}, rfcSig.Bytes())
-	let mut badSig = rfcSig.Bytes()
-	badSig[0] = badSig[0] ^ uint8(1)
-	assert !ed25519Verify(rfcPub.Bytes(), []byte{}, badSig)
+	let publicKeyOf = func(b []byte) option.Option[ed25519.PublicKey] {
+		let key = ed25519.PublicKeyFromBytes(b) catch {
+		case ed25519.BadKeyLength:
+			return option.None
+		}
+		option.Some[ed25519.PublicKey]{Value: key}
+	}
+	let mut rfcVerified = false
+	let mut badSigVerified = true
+	match publicKeyOf(rfcPub.Bytes()) {
+	case option.Some{Value: rfcPubKey}:
+		rfcVerified = ed25519.Verify(rfcPubKey, []byte{}, rfcSig.Bytes())
+		let mut badSig = rfcSig.Bytes()
+		badSig[0] = badSig[0] ^ uint8(1)
+		badSigVerified = ed25519.Verify(rfcPubKey, []byte{}, badSig)
+	case option.None:
+		rfcVerified = false
+	}
+	assert rfcVerified && !badSigVerified
+
+	// VerifyNote heeds Verify: a note this key signs verifies, and the
+	// same note with one signature bit flipped is refused.
+	let seed1 = hex.Decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60") catch {
+	case hex.Malformed:
+		assert false
+		""
+	}
+	let privateKeyOf = func(b []byte) option.Option[ed25519.PrivateKey] {
+		let key = ed25519.NewKeyFromSeed(b) catch {
+		case ed25519.BadKeyLength:
+			return option.None
+		}
+		option.Some[ed25519.PrivateKey]{Value: key}
+	}
+	match privateKeyOf(seed1.Bytes()) {
+	case option.Some{Value: priv}:
+		let pubBytes = rfcPub.Bytes()
+		let mut keyBody = []byte{uint8(1)}
+		keyBody = keyBody.AppendBytes(pubBytes)
+		let hashVal = computeKeyHash("testdb.org", keyBody)
+		let mut sigInput = []byte{byte((hashVal >> uint32(24)) & uint32(0xff)), byte((hashVal >> uint32(16)) & uint32(0xff)), byte((hashVal >> uint32(8)) & uint32(0xff)), byte(hashVal & uint32(0xff))}
+		let noteText = "go.sum database tree\n10\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
+		sigInput = sigInput.AppendBytes(ed25519.Sign(priv, noteText.Bytes()))
+		let db2 = SumDB{Name: "testdb.org", Hash: hashVal, Key: pubBytes, URL: "", Height: 0}
+		let signedNote = noteText + "\ntestdb.org " + base64.Encode(base64.StdEncoding, sigInput.Text()) + "\n"
+		let got = VerifyNote(db2, signedNote) catch {
+		case ToolchainError:
+			assert false
+			""
+		}
+		assert got == noteText
+		let mut badSigInput = slices.Clone(sigInput)
+		badSigInput[10] = badSigInput[10] ^ uint8(1)
+		let badNote = noteText + "\ntestdb.org " + base64.Encode(base64.StdEncoding, badSigInput.Text()) + "\n"
+		let mut rejected = false
+		VerifyNote(db2, badNote) catch {
+		case ToolchainError:
+			rejected = true
+		}
+		assert rejected
+	case option.None:
+		assert false
+	}
 
 	assert TilePath(8, 0, uint64(1234567), 256) == "tile/8/0/x001/x234/567"
 	assert TilePath(8, 0, uint64(5), 7) == "tile/8/0/005.p/7"

@@ -202,7 +202,8 @@ type Typer {
 	// in, innermost last, the failures its `try`s raise (the Go
 	// checker's funcLit t.errors): a literal whose fails row its context
 	// leaves open infers it.
-	tries []tryRow,
+	tries     []tryRow,
+	usesStack []useRow,
 	// valueCalls is each call of a function value, and each generic call
 	// its trailing block instantiates, with its signature, read by noteTry.
 	valueCalls   []fnValueCall,
@@ -215,6 +216,9 @@ type fnValueCall { call dense.ID[store.PNode], sig dense.ID[store.TKey] }
 // tryRow is the failures a body's `try`s raise; known is false once one
 // raises what the typer does not read (a call of no resolved function).
 type tryRow { errs []dense.ID[store.TKey], known bool }
+
+// useRow is the capabilities a function literal's body charges.
+type useRow { uses []dense.ID[store.TKey], known bool }
 
 func markBadNode(k Pkg, t mut Typer, x dense.ID[syntax.Node], bit uint8) {
 	if !t.record {
@@ -450,7 +454,7 @@ func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, tries: []tryRow{}, usesStack: []useRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
 }
 
 func checkAll(s mut store.Store, k Pkg, record bool) Typer {
@@ -480,6 +484,10 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 		}
 		match dense.Unpack(f.Body) {
 		case option.Some[dense.ID[syntax.Node]] as b:
+			let prevRecord = t.record
+			if f.Alias {
+				t.record = false
+			}
 			t.file = f.File
 			t.fn = i
 			t.res = sigResult(*s, f.Sig)
@@ -487,6 +495,7 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 			params(s, k, &t, f.Names, f.Sig)
 			checkFrameCapShadows(k, &t, f, b.Value)
 			body(s, k, &t, b.Value)
+			t.record = prevRecord
 		case option.None:
 		}
 	}
@@ -715,21 +724,11 @@ func envOf(s store.Store, k Pkg, t Typer) types.Env {
 	if f.SelfArity > 0 { types.WithSelf(e, f.SelfArity-1) } else { e }
 }
 
-// valid is whether t names no invalid type, and no instance with an
-// empty row argument: a written row argument the resolver does not read
-// yet (a record written as an error row, S3t) resolves empty, so a type
-// that holds one is not trusted.
+// valid is whether t names no invalid type.
 func valid(s store.Store, t dense.ID[store.TKey]) bool {
 	let kind = store.KindOfType(s, t)
 	if kind == store.KBasic && store.ArgOf(s, t) == 0 {
 		return false
-	}
-	if kind == store.KInstance {
-		for o in store.OperandsOf(s, t) {
-			if store.KindOfType(s, o) == store.KRow && store.OperandsOf(s, o).Len() == 0 {
-				return false
-			}
-		}
 	}
 	for o in store.OperandsOf(s, t) {
 		if !valid(s, o) {
@@ -943,7 +942,7 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	case option.None:
 		false
 	}
-	let sig0 = types.Resolve(s, envOf(*s, k, *t), fl.Type)
+	let sig0 = types.Resolve(s, types.WithOwnParams(envOf(*s, k, *t)), fl.Type)
 	let (fillSig, omitted) = funcLitParamTypes(s, k, t, at, fl, w)
 	let sig = if (isInvalidT(*s, sig0) || byInference) && omitted {
 		match fillSig {
@@ -985,6 +984,7 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 		params(s, k, t, paramNames(k.Parsed[t.file], fl.Type), sig)
 	}
 	openTries(t)
+	openUses(t)
 	let mut kk = sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
 	if resultFree {
 		yieldBlock(s, k, t, fl.Body, &kk)
@@ -992,6 +992,7 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 		body(s, k, t, fl.Body)
 	}
 	let raised = closeTries(t)
+	let used = closeUses(t)
 	if (omitted || !ok) && tailExprBad(k, *t, fl.Body) {
 		markBadNode(k, t, at, uint8(1))
 	}
@@ -1019,8 +1020,9 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	}
 	let ops = store.OperandsOf(*s, sig)
 	let n = ops.Len()
-	let errs = if writesErrors(p, ft) { some(ops[n-2]) } else { closedRow(*s, expected, 2) }
-	let uses = if ft.Needs != dense.NoID[syntax.Node]() { some(ops[n-1]) } else { closedRow(*s, expected, 1) }
+	let base = ownParams(k, *t).Len()
+	let errs = if writesErrors(p, ft) { some(ops[n-2]) } else { closedRow(*s, base, expected, 2) }
+	let uses = if ft.Needs != dense.NoID[syntax.Node]() { some(ops[n-1]) } else { closedRow(*s, base, expected, 1) }
 	let inferred = if !isSome(errs) && raised.known { some(store.TRow(s, raised.errs)) } else { option.None }
 	t.Lits = t.Lits.Append(LitRows{At: pnode(k, t.file, at), Errs: errs, Uses: uses, Raised: inferred})
 	// A row the literal infers (its context's names a type parameter) is
@@ -1028,7 +1030,7 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	// raise and the capabilities it writes, so a generic callee's row
 	// parameters bind (call.go funcLit: Go types serve(func(…) { … }) for a
 	// serve[R] whose handler needs R).
-	if !isSome(errs) && !raised.known {
+	if !isSome(errs) && !raised.known || !isSome(uses) && !used.known {
 		return option.None
 	}
 	let errT = match errs {
@@ -1057,7 +1059,19 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	} else {
 		ops[n-3]
 	}
-	some(store.TSig(s, ops[0:n-3], res, errT, orRow(uses, ops[n-1])))
+	let useT = match uses {
+	case option.Some{Value: u}:
+		u
+	case option.None:
+		store.TRow(s, used.uses)
+	}
+	let defects = store.SigDefects(*s, sig) || match expected {
+	case option.Some{Value: exp}:
+		store.SigDefects(*s, exp)
+	case option.None:
+		false
+	}
+	some(store.TSigWith(s, ops[0:n-3], res, errT, useT, defects))
 }
 
 // expectedResult is the result of the function type w expects, none
@@ -1090,6 +1104,57 @@ func closeTries(t mut Typer) tryRow {
 	let r = t.tries[t.tries.Len()-1]
 	t.tries = t.tries[0 : t.tries.Len()-1]
 	r
+}
+
+func openUses(t mut Typer) { t.usesStack = t.usesStack.Append(useRow{uses: []dense.ID[store.TKey]{}, known: true}) }
+
+func closeUses(t mut Typer) useRow {
+	let r = t.usesStack[t.usesStack.Len()-1]
+	t.usesStack = t.usesStack[0 : t.usesStack.Len()-1]
+	r
+}
+
+func addUse(t mut Typer, cap dense.ID[store.TKey]) {
+	if t.usesStack.Len() == 0 {
+		return
+	}
+	let top = t.usesStack.Len() - 1
+	if !slices.Contains(t.usesStack[top].uses, cap) {
+		t.usesStack[top].uses = t.usesStack[top].uses.Append(cap)
+	}
+}
+
+func addUseElems(s store.Store, t mut Typer, r dense.ID[store.TKey], depth int) {
+	if t.usesStack.Len() == 0 {
+		return
+	}
+	let top = t.usesStack.Len() - 1
+	for e in store.OperandsOf(s, r) {
+		let ek = store.KindOfType(s, e)
+		if (ek == store.KRow || ek == store.KRowValue) && depth < 8 {
+			addUseElems(s, t, e, depth+1)
+		} else if ek == store.KWiredNeeds {
+			let inner = store.OperandsOf(s, e)
+			if inner.Len() > 0 && store.KindOfType(s, inner[0]) == store.KParam {
+				addUse(t, e)
+			} else {
+				t.usesStack[top].known = false
+			}
+		} else {
+			addUse(t, e)
+		}
+	}
+}
+
+func addUsedSig(s store.Store, t mut Typer, sig dense.ID[store.TKey]) {
+	if t.usesStack.Len() == 0 {
+		return
+	}
+	let ops = store.OperandsOf(s, sig)
+	if store.KindOfType(s, sig) != store.KSig || ops.Len() < 3 {
+		return
+	}
+	addUseElems(s, t, ops[ops.Len()-1], 0)
 }
 
 // noteTry adds the failures `try x` raises to the innermost body's: the
@@ -1210,25 +1275,25 @@ func writesErrors(p syntax.Parsed, ft syntax.FuncType) bool {
 }
 
 // closedRow is the row at back from the end of the expected signature's
-// operands (2 errors, 1 capabilities), when it names no type parameter.
-func closedRow(s store.Store, expected option.Option[dense.ID[store.TKey]], back int) option.Option[dense.ID[store.TKey]] {
+// operands (2 errors, 1 capabilities), when it names no free type parameter.
+func closedRow(s store.Store, base int, expected option.Option[dense.ID[store.TKey]], back int) option.Option[dense.ID[store.TKey]] {
 	match expected {
 	case option.Some[dense.ID[store.TKey]] as x:
 		let ops = store.OperandsOf(s, x.Value)
 		let r = ops[ops.Len()-back]
-		if closed(s, r) { some(r) } else { option.None }
+		if closed(s, base, r) { some(r) } else { option.None }
 	case option.None:
 		option.None
 	}
 }
 
-// closed is whether t names no type parameter.
-func closed(s store.Store, t dense.ID[store.TKey]) bool {
-	if store.KindOfType(s, t) == store.KParam {
+// closed is whether t names no parameter at or beyond base.
+func closed(s store.Store, base int, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) == store.KParam && store.ArgOf(s, t) >= base {
 		return false
 	}
 	for o in store.OperandsOf(s, t) {
-		if !closed(s, o) {
+		if !closed(s, base, o) {
 			return false
 		}
 	}

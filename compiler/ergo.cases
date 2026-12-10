@@ -5,6 +5,11 @@ property main.CheckErrorsEndTheRoute tape h1:YY6tiDMJL/br4yd5BQFlwuZBOPua4aGpyWY
 property main.FixHoistKeepsMeaning tape h1:Lg1qlW1pm8bwoHmDPQxrLpcN54vpMjxtkj90zi4HjeI= 0,8
 property main.FixHoistKeepsMeaning tape h1:+jkBV1fELzsg3kX0JYbTI9NZxXy8Edcf8T53bXXaU8Q= 1,3d8c0803447b9395
 property main.FixHoistKeepsMeaning tape h1:qFj1EgKgN/D2OJjQKVi/97Q/OWbKnVYUv0BFF4UaK+c= 1,19960bc1065b4191
+property main.GoImportQualifierNamesGoTypes tape h1:yRaqhw9hYw4uGf8DtvBIC/F2QcBoVz1HveIzBRAyN9A= -
+property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:HOQPKdADOk1p0FR6+YqPdBLibmAQRrFZsVQqdC5TcSw= -
+property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:cFfLcR+q0AXGw3NtoYxFqkTgRoz76EDYq0gp3Wxkl0M= -
+property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:u62lMEMLk3B+OgtObWgxgeBnsnKoIZo46OQn96m5DPU= 1,1
+property main.ImportedAliasIsItsTarget tape h1:rFwOHxKAup29L7/NlVMRtXMURFkeFmZvPuDGlohvtDw= -
 property main.OrphanPackageMatchesModel tape h1:mznDmbNcDmh0j9woKemNfU9FW32HrTd4AhevlwpaNp4= 5
 property main.OrphanPackageMatchesModel tape h1:aeKs8Wi4xx0nr7VcPl4Vf1zYAqFIivE9Umn9FFhvDVM= 5
 property main.OrphanPackageMatchesModel tape h1:z5OFXXqyhsGuwoT9c6Kfodko9lAlEAiCF4giI9FH71Q= 5
@@ -14,5 +19,6 @@ property main.RacingSavesLeaveOneWholeFile tape h1:bD6j3SEqmjEhHIaXQkQtaZ6PQSTLe
 property main.SelfInAMemberLawSatisfiesItsInterface tape h1:GbS6YOX/YFnhN1DcqTumoRGwEL6/zyg85N1bWdQ1/yE= -
 property main.TestBodyHasItsAmbientFolder tape h1:OSUTWXz4LojRQLge6p2jDs9bBhpFNn3BdGEYTrCzj+o= -
 property main.TestBodyHasItsAmbientFolder tape h1:aC1plMkqtO1UK9VcW/475whYuv90v8eBPl6ujehBchE= -
+property main.UnimportedPatternQualifierIsRefused tape h1:DIk8XUJ+z9El8IXMTBj8YEeUYJBvb9fcjQnEZdbgLGQ= -
 property main.WarmLintIsFreshLint tape h1:AENNVMi8Upzi+ULp/AaUGQdonlSNvQgeo1jQCNY9FVU= -
 property main.WarmLintIsFreshLint tape h1:Nok5M4sg6oIZTQE1Wiv8GS8sKm0KDIs7shd1OgBi2BE= 19bb8c7e0389b4,0,80,0,7

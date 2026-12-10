@@ -347,7 +347,7 @@ func TakenSignature(s mut store.Store, closers []string, p syntax.Parsed, name s
 				pt = store.TOwn(s, TakenSignature(s, []string{}, p, "", syntax.Unparen(p, fields[i]), store.OperandsOf(*s, pt)[0]))
 			}
 		}
-		params = params.Append(if taken[i] { store.TOwn(s, pt) } else { pt })
+		params = params.Append(if taken[i] && store.KindOfType(*s, pt) != store.KOwn { store.TOwn(s, pt) } else { pt })
 	}
 	store.TSigWith(s, params, ops[n], ops[n+1], ops[n+2], store.SigDefects(*s, sig))
 }
@@ -457,7 +457,7 @@ func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds t
 								case option.Some{Value: ft}:
 									if syntax.KindOf(p.Tree, ft) == syntax.KFuncType && syntax.Len(fd.Names) == 1 {
 										any = true
-										ops = ops.Append(Field{Name: types.NameText(p, syntax.Item(p.Tree, fd.Names, 0)), T: types.Resolve(s, env, ft)})
+										ops = ops.Append(Field{Name: types.NameText(p, syntax.Item(p.Tree, fd.Names, 0)), T: types.Resolve(s, types.WithOwnParams(env), ft)})
 									}
 								case option.None:
 								}

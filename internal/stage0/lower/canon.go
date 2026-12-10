@@ -105,6 +105,10 @@ type canonical struct {
 	lists   map[*check.Package]*declLists
 	// noViews is Unit.NoViews: the build takes no view (view.go).
 	noViews bool
+	// buildGo is Unit.BuildGo: the Go release the build selects for the
+	// program, which the fold passes compare with the pinned release
+	// (ir_constfold.go, ir_fold.go); "" asks the go command.
+	buildGo string
 	// funcRw is the rewrites over functions of the IR path (ir_rewrite.go):
 	// here, so a lowering that runs again from the start keeps them.
 	funcRw *funcRewrites
@@ -166,7 +170,7 @@ func withDerivedFiles(u Unit) Unit {
 // canonicalize converts u, which Validate admits, to its canonical form.
 func canonicalize(u Unit) *canonical {
 	u = withDerivedFiles(u)
-	c := &canonical{sourced: map[*check.Package]bool{}, lists: map[*check.Package]*declLists{}, noViews: u.NoViews}
+	c := &canonical{sourced: map[*check.Package]bool{}, lists: map[*check.Package]*declLists{}, noViews: u.NoViews, buildGo: u.BuildGo}
 	c.srcs = sources(u)
 	for _, s := range c.srcs {
 		c.sourced[s.pkg] = true

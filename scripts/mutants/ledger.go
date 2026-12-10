@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -31,9 +33,15 @@ type Ledger struct {
 	// words {root} and {bin:TOOL} as a suite's; a ledger's tool is one of
 	// its scope). A command that fails kills, as a test does: the closure
 	// sweep of cmd/ergo (rm-cgo-link-input) is one. A command runs only for
-	// the rows that name it, in phase A, never in the coverage pass.
+	// the rows that name it, in phase A, never in the coverage pass. The
+	// shared commands of scripts/mutants/commands.json are merged in by
+	// readLedger; a ledger that redeclares one is refused, and writeLedger
+	// strips the merged names again, so they live in that one table only.
 	Commands map[string][]string `json:"commands,omitempty"`
-	Mutants  []*Mutant           `json:"mutants"`
+	// sharedCommands are the names loadSharedCommands merged into
+	// Commands at read time, sorted; writeLedger removes them.
+	sharedCommands []string
+	Mutants        []*Mutant `json:"mutants"`
 }
 
 // Mutant is one edit of the package's source that some test must notice.
@@ -123,6 +131,25 @@ func readLedger(root, path string, notes io.Writer) (*Ledger, error) {
 			return nil, fmt.Errorf("%s: command %q needs a name without a colon or a space, and words", path, name)
 		}
 	}
+	shared, err := loadSharedCommands(root)
+	if err != nil {
+		return nil, err
+	}
+	for name := range l.Commands {
+		if _, ok := shared[name]; ok {
+			return nil, fmt.Errorf("%s: command %q redeclares the shared command in scripts/mutants/commands.json", path, name)
+		}
+	}
+	if len(shared) > 0 {
+		if l.Commands == nil {
+			l.Commands = map[string][]string{}
+		}
+		for name, words := range shared {
+			l.Commands[name] = words
+			l.sharedCommands = append(l.sharedCommands, name)
+		}
+		slices.Sort(l.sharedCommands)
+	}
 	names := suitename.At(root)
 	legacy := map[string]string{}
 	seen := map[string]bool{}
@@ -170,12 +197,50 @@ func anchorTests(m *Mutant) []string {
 	return m.Anchor.Tests
 }
 
+// loadSharedCommands reads the shared command table at
+// scripts/mutants/commands.json under root: a name-to-words map, the one
+// definition of the commands ledgers share (nb2agree, nb2asserts, residue,
+// nb2agree-prebuilt). A tree without the file (a test fixture's root) has
+// no shared commands; a malformed one is an error naming the file.
+func loadSharedCommands(root string) (map[string][]string, error) {
+	path := filepath.Join(root, "scripts", "mutants", "commands.json")
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var cmds map[string][]string
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if err := decoder.Decode(&cmds); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	for name, words := range cmds {
+		if name == "" || strings.ContainsAny(name, ": ") || len(words) == 0 {
+			return nil, fmt.Errorf("%s: command %q needs a name without a colon or a space, and words", path, name)
+		}
+	}
+	return cmds, nil
+}
+
 func writeLedger(path string, l *Ledger) error {
+	out := *l
+	if len(l.sharedCommands) > 0 {
+		cmds := maps.Clone(l.Commands)
+		for _, name := range l.sharedCommands {
+			delete(cmds, name)
+		}
+		if len(cmds) == 0 {
+			cmds = nil
+		}
+		out.Commands = cmds
+	}
 	var b bytes.Buffer
 	encoder := json.NewEncoder(&b)
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(l); err != nil {
+	if err := encoder.Encode(&out); err != nil {
 		return err
 	}
 	return os.WriteFile(path, b.Bytes(), 0o644)

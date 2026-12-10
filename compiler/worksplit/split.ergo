@@ -1,0 +1,830 @@
+// The Ergo Splitter (level 1): one .ergo file cut into units by
+// compiler/syntax.Parse, the answer work's plugin protocol carries as
+// UnitsAre (modules/work/work/plugin.ergo). A unit is one top-level
+// declaration, keyed by the names it declares, never by its offset; a
+// run of import declarations is one unit, "import", its paths its
+// members, so imports merge as a set. The members of a type are its
+// fields, operations, laws and variants; of a machine, its entries and
+// laws; of a context, its bindings. The texts join to the file: a unit
+// runs from the end of the declaration before it to the end of its own
+// line, so the comment above a declaration belongs to its unit and the
+// comment after it on its line stays with it; the first unit starts at
+// the file's first byte and the last runs to its end.
+
+import compiler/syntax
+import dense
+import option
+import slices
+import strconv
+import strings
+import utf8
+
+// Unit is one top-level piece of a file: its key (the names it
+// declares; unique in its file), its kind, its text (with its leading
+// comment), and whether it is exported. Members are the units inside
+// it (a type's fields or operations, a machine's entries, a context's
+// bindings, an import run's paths), none for most. It is work's Unit
+// (modules/work/work/language.ergo) written out, as the Go plugin
+// writes its own: the JSON lines are the contract.
+type Unit { Key string, Kind string, Text string, Exported bool, Members []Unit }
+
+// Unreadable is a file a Splitter cannot cut: it does not parse.
+type Unreadable { File string, Why string }
+
+// Unanswered is a provider that gave no answer.
+type Unanswered { Command string, Why string }
+
+// NotProvided is an operation of a level the provider does not have.
+type NotProvided { Op string }
+
+// ToolMissing is a Checker whose language tool is not there.
+type ToolMissing { Why string }
+
+// Splitter cuts one file at a time into units (level 1: a parser).
+type Splitter {
+	Units(file string, text string) []Unit fails Unreadable | Unanswered,
+}
+
+// ErgoSplitter is the Ergo Splitter: Split, over compiler/syntax.Parse.
+type ErgoSplitter {} implements Splitter
+
+func Units(s ErgoSplitter, file string, text string) []Unit fails Unreadable | Unanswered {
+	Split(file, text)
+}
+
+// Split is the units of file, whose text is text, in order. A file
+// syntax.Parse cannot read is Unreadable.
+func Split(file string, text string) []Unit fails Unreadable {
+	let p = syntax.Parse(text)
+	if p.Failed {
+		return Unreadable{File: file, Why: unreadableWhy(p)}
+	}
+	let decls = syntax.TopDecls(p)
+	if decls.Len() == 0 {
+		if text == "" {
+			return []Unit{}
+		}
+		return []Unit{fileUnit(text)}
+	}
+	let mut units = []Unit{}
+	let mut from = 0
+	let mut i = 0
+	for i < decls.Len() {
+		let d = decls[i]
+		if syntax.KindOf(p.Tree, d) == syntax.KImportDecl {
+			let mut j = i
+			let mut last = d
+			for j < decls.Len() && syntax.KindOf(p.Tree, decls[j]) == syntax.KImportDecl {
+				last = decls[j]
+				j = j + 1
+			}
+			let end = declEnd(p, text, last)
+			units = units.Append(importUnit(p, text, from, end, decls[i:j]))
+			from = end
+			i = j
+			continue
+		}
+		let end = declEnd(p, text, d)
+		units = units.Append(declUnit(p, text, from, end, d))
+		from = end
+		i = i + 1
+	}
+	let lastU = units[units.Len()-1]
+	units[units.Len()-1] = Unit{..lastU, Text: lastU.Text + text[from:text.Len()]}
+	uniqueUnits(units)
+}
+
+// fileUnit is the one unit of a file with no declaration: its text.
+func fileUnit(text string) Unit {
+	Unit{Key: "", Kind: "file", Text: text, Exported: false, Members: []Unit{}}
+}
+
+// unreadableWhy is why a failed parse failed.
+func unreadableWhy(p syntax.Parsed) string {
+	if p.Message != "" {
+		return p.Message
+	}
+	if p.Code != "" {
+		return p.Code
+	}
+	"syntax.Parse failed"
+}
+
+// declEnd is the end of declaration id's unit: the end of its line, a
+// comment on that line included, the newline included when nothing
+// else is on the line after it.
+func declEnd(p syntax.Parsed, text string, id dense.ID[syntax.Node]) int {
+	let e = commentEnd(p, text, syntax.NodeEnd(p, id))
+	lineEndAfter(text, e)
+}
+
+// commentEnd is the end of nodeEnd extended over a comment on its
+// line: the comment, and white space only, between nodeEnd and it.
+func commentEnd(p syntax.Parsed, text string, nodeEnd int) int {
+	let n = syntax.NumCommentsOf(p)
+	let mut lo = 0
+	let mut hi = n
+	for lo < hi {
+		let mid = (lo + hi) / 2
+		if syntax.CommentStartAt(p, mid) < nodeEnd {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo < n {
+		let at = syntax.CommentStartAt(p, lo)
+		if onlySpace(text, nodeEnd, at) {
+			return syntax.CommentEndAt(p, lo)
+		}
+	}
+	nodeEnd
+}
+
+// onlySpace reports whether text[lo:hi] is spaces, tabs and carriage
+// returns only (no newline: the comment is on node's own line).
+func onlySpace(text string, lo int, hi int) bool {
+	for i in lo..hi {
+		let c = text[i]
+		if c != ' ' && c != '\t' && c != '\r' {
+			return false
+		}
+	}
+	true
+}
+
+// lineEndAfter is the offset just past the newline that ends the line
+// of offset at, when only white space is between at and that newline;
+// at itself otherwise (and the file's end when there is no newline and
+// only white space is left).
+func lineEndAfter(text string, at int) int {
+	let mut i = at
+	for i < text.Len() {
+		let c = text[i]
+		if c == '\n' {
+			return i + 1
+		}
+		if c != ' ' && c != '\t' && c != '\r' {
+			return at
+		}
+		i = i + 1
+	}
+	text.Len()
+}
+
+// spanText is text[lo:hi] brought inside text.
+func spanText(text string, lo int, hi int) string {
+	let mut a = lo
+	let mut b = hi
+	if a < 0 {
+		a = 0
+	}
+	if b > text.Len() {
+		b = text.Len()
+	}
+	if b < a {
+		b = a
+	}
+	text[a:b]
+}
+
+// collapse is s with its white space runs one space, trimmed: a key
+// made from a node's text.
+func collapse(s string) string { strings.Join(strings.Fields(s), " ") }
+
+// isExported is whether name's first rune is an upper-case letter.
+func isExported(name string) bool {
+	if name == "" {
+		return false
+	}
+	let d = utf8.DecodeRuneInString(name)
+	let first = name[0:d.Size]
+	strings.ToUpper(first) == first && strings.ToLower(first) != first
+}
+
+// uniqueUnits keys the later of two units with one key "K #2", as the
+// Go Splitter does (plugins/go/split.go).
+func uniqueUnits(units []Unit) []Unit {
+	let mut out = units
+	let mut seen = Map[string, int]{}
+	for i, u in units {
+		let n = seen.Get(u.Key)
+		let mut count = 1
+		match n {
+		case option.Some[int] as s:
+			count = s.Value + 1
+		case option.None:
+		}
+		seen[u.Key] = count
+		if count > 1 {
+			out[i] = Unit{..u, Key: u.Key + " #" + strconv.Itoa(count)}
+		}
+	}
+	out
+}
+
+// namesOf is the names of list joined by commas, as written.
+func namesOf(p syntax.Parsed, list syntax.List) string {
+	let mut parts = []string{}
+	for i in 0..syntax.Len(list) {
+		parts = parts.Append(syntax.NameText(p, syntax.Item(p.Tree, list, i)))
+	}
+	strings.Join(parts, ",")
+}
+
+// firstNameOf is the first name of list, or "" for none.
+func firstNameOf(p syntax.Parsed, list syntax.List) string {
+	if syntax.Len(list) == 0 {
+		return ""
+	}
+	syntax.NameText(p, syntax.Item(p.Tree, list, 0))
+}
+
+// nodeKey is a node's text, its keys made from what it spans: the
+// slice of text from its first byte to its end, white space collapsed.
+func nodeKey(p syntax.Parsed, text string, id dense.ID[syntax.Node]) string {
+	collapse(spanText(text, syntax.NodePos(p, id), syntax.NodeEnd(p, id)))
+}
+
+// declUnit is the unit of declaration id, its text text[start:end].
+func declUnit(p syntax.Parsed, text string, start int, end int, id dense.ID[syntax.Node]) Unit {
+	let t = p.Tree
+	let slice = spanText(text, start, end)
+	let k = syntax.KindOf(t, id)
+	if k == syntax.KFuncDecl {
+		let fd = syntax.FuncDeclOf(t, id)
+		let name = syntax.NameText(p, fd.Name)
+		let mut key = name
+		let mut kind = "func"
+		match dense.Unpack(fd.Recv) {
+		case option.Some{Value: recv}:
+			key = receiverName(p, text, recv) + "." + name
+			kind = "method"
+		case option.None:
+		}
+		if kind == "func" && option.IsSome(dense.Unpack(fd.Extern)) {
+			kind = "extern"
+		}
+		return Unit{Key: key, Kind: kind, Text: slice, Exported: isExported(name), Members: []Unit{}}
+	}
+	if k == syntax.KTypeDecl {
+		let td = syntax.TypeDeclOf(t, id)
+		let name = syntax.NameText(p, td.Name)
+		let mut kind = "type"
+		if option.IsSome(dense.Unpack(td.Extern)) {
+			kind = "extern"
+		}
+		return Unit{Key: name, Kind: kind, Text: slice, Exported: isExported(name), Members: typeMembers(p, text, td)}
+	}
+	if k == syntax.KVarDecl {
+		let vd = syntax.VarDeclOf(t, id)
+		let spec = syntax.VarSpecOf(t, vd.Spec)
+		let mut key = firstNameOf(p, spec.Names)
+		if key == "" {
+			match dense.Unpack(spec.Pattern) {
+			case option.Some{Value: pat}:
+				key = nodeKey(p, text, pat)
+			case option.None:
+				key = ""
+			}
+		}
+		let mut kind = "let"
+		if option.IsSome(dense.Unpack(vd.Extern)) {
+			kind = "extern"
+		}
+		return Unit{Key: key, Kind: kind, Text: slice, Exported: isExported(key), Members: []Unit{}}
+	}
+	if k == syntax.KContextDecl {
+		let cd = syntax.ContextDeclOf(t, id)
+		let name = syntax.NameText(p, cd.Name)
+		return Unit{Key: name, Kind: "context", Text: slice, Exported: isExported(name), Members: contextMembers(p, text, cd)}
+	}
+	if k == syntax.KTestDecl {
+		let name = syntax.NameText(p, syntax.TestDeclOf(t, id).Name)
+		return Unit{Key: name, Kind: "test", Text: slice, Exported: isExported(name), Members: []Unit{}}
+	}
+	if k == syntax.KLawDecl {
+		let name = syntax.NameText(p, syntax.LawDeclOf(t, id).Name)
+		return Unit{Key: name, Kind: "law", Text: slice, Exported: isExported(name), Members: []Unit{}}
+	}
+	Unit{Key: nodeKey(p, text, id), Kind: "decl", Text: slice, Exported: false, Members: []Unit{}}
+}
+
+// receiverName is the receiver type's name: its text with any pointer,
+// type arguments and package qualifier dropped.
+func receiverName(p syntax.Parsed, text string, recv dense.ID[syntax.Node]) string {
+	let fl = syntax.FieldListOf(p.Tree, recv)
+	if syntax.Len(fl.List) == 0 {
+		return ""
+	}
+	let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl.List, 0))
+	match dense.Unpack(fd.Type) {
+	case option.Some{Value: ty}:
+		receiverText(spanText(text, syntax.NodePos(p, ty), syntax.NodeEnd(p, ty)))
+	case option.None:
+		""
+	}
+}
+
+// receiverText is receiverText's name: "(*pkg.T[P])" reads "T".
+func receiverText(s string) string {
+	let mut t = strings.TrimSpace(s)
+	if strings.HasPrefix(t, "*") {
+		t = strings.TrimSpace(t[1:t.Len()])
+	}
+	let at = strings.Index(t, "[")
+	if at >= 0 {
+		t = t[0:at]
+	}
+	let dot = strings.LastIndex(t, ".")
+	if dot >= 0 {
+		t = t[dot+1 : t.Len()]
+	}
+	strings.TrimSpace(t)
+}
+
+// importUnit is the unit of a run of import declarations: one unit,
+// "import", its members the declarations keyed by path, so concurrent
+// additions merge as a set.
+func importUnit(p syntax.Parsed, text string, start int, end int, decls []dense.ID[syntax.Node]) Unit {
+	let mut infos = []memberInfo{}
+	for d in decls {
+		let spec = syntax.ImportSpecOf(p.Tree, syntax.ImportDeclOf(p.Tree, d).Spec)
+		infos = infos.Append(memberInfo{Key: syntax.NodeText(p, spec.Path), Kind: "import", Exported: false, End: commentEnd(p, text, syntax.NodeEnd(p, d))})
+	}
+	Unit{Key: "import", Kind: "import", Text: spanText(text, start, end), Exported: false, Members: buildMembers(text, start, infos)}
+}
+
+// memberInfo is a member before its text is cut: its key, kind,
+// exported mark and the offset its text ends at.
+type memberInfo { Key string, Kind string, Exported bool, End int }
+
+// buildMembers cuts member texts: each runs from the end of the member
+// before it (or the container's opening) to its own end, so the
+// members are one run of their unit's text and a separator or the
+// comment above a member leads it.
+func buildMembers(text string, anchor int, infos []memberInfo) []Unit {
+	let mut prev = anchor
+	let mut out = []Unit{}
+	for info in infos {
+		let mut end = info.End
+		if end < prev {
+			end = prev
+		}
+		if end > text.Len() {
+			end = text.Len()
+		}
+		out = out.Append(Unit{Key: info.Key, Kind: info.Kind, Text: spanText(text, prev, end), Exported: info.Exported, Members: []Unit{}})
+		prev = end
+	}
+	uniqueUnits(out)
+}
+
+// fieldInfo is the memberInfo of a field or operation node.
+func fieldInfo(p syntax.Parsed, text string, id dense.ID[syntax.Node]) memberInfo {
+	let fd = syntax.FieldOf(p.Tree, id)
+	let mut key = namesOf(p, fd.Names)
+	if key == "" {
+		match dense.Unpack(fd.Type) {
+		case option.Some{Value: ty}:
+			key = nodeKey(p, text, ty)
+		case option.None:
+		}
+	}
+	memberInfo{Key: key, Kind: "field", Exported: isExported(firstNameOf(p, fd.Names)), End: commentEnd(p, text, syntax.NodeEnd(p, id))}
+}
+
+// braceAfter is the offset just after the first "{" at or after from,
+// or from when there is none.
+func braceAfter(text string, from int) int {
+	let at = strings.Index(text[from:text.Len()], "{")
+	if at < 0 {
+		return from
+	}
+	from + at + 1
+}
+
+// typeMembers is the members of a type declaration: a record's fields,
+// an operation type's operations, laws, tests and variants, a
+// machine's entries and laws.
+func typeMembers(p syntax.Parsed, text string, td syntax.TypeDecl) []Unit {
+	let spec = match dense.Unpack(td.Spec) {
+	case option.Some{Value: s}:
+		s
+	case option.None:
+		return []Unit{}
+	}
+	let k = syntax.KindOf(p.Tree, spec)
+	if k == syntax.KStructType {
+		let fl = syntax.FieldListOf(p.Tree, syntax.StructTypeOf(p.Tree, spec).Fields)
+		return fieldListMembers(p, text, fl)
+	}
+	if k == syntax.KInterfaceType {
+		return interfaceMembers(p, text, td, syntax.InterfaceTypeOf(p.Tree, spec))
+	}
+	if k == syntax.KMachineType {
+		return machineMembers(p, text, syntax.MachineTypeOf(p.Tree, spec))
+	}
+	[]Unit{}
+}
+
+// fieldListMembers is the members of a field list (a record's fields).
+func fieldListMembers(p syntax.Parsed, text string, fl syntax.FieldList) []Unit {
+	let mut anchor = -1
+	if fl.Opening >= 0 {
+		anchor = syntax.TokEnd(p, fl.Opening)
+	}
+	let mut infos = []memberInfo{}
+	for i in 0..syntax.Len(fl.List) {
+		let id = syntax.Item(p.Tree, fl.List, i)
+		if anchor < 0 {
+			anchor = syntax.NodePos(p, id)
+		}
+		infos = infos.Append(fieldInfo(p, text, id))
+	}
+	if anchor < 0 {
+		anchor = 0
+	}
+	buildMembers(text, anchor, infos)
+}
+
+// interfaceMembers is the members of an operation type.
+func interfaceMembers(p syntax.Parsed, text string, td syntax.TypeDecl, it syntax.InterfaceType) []Unit {
+	let mut anchor = -1
+	if it.Lbrace >= 0 {
+		anchor = syntax.TokEnd(p, it.Lbrace)
+	}
+	let mut infos = []memberInfo{}
+	for i in 0..syntax.Len(it.Members) {
+		let id = syntax.Item(p.Tree, it.Members, i)
+		if anchor < 0 {
+			anchor = unionAnchor(p, text, td, id)
+		}
+		infos = infos.Append(interfaceMemberInfo(p, text, id))
+	}
+	if anchor < 0 {
+		anchor = 0
+	}
+	buildMembers(text, anchor, infos)
+}
+
+// unionAnchor is the offset just after a union's "=": the last "="
+// between the type's name and its first variant.
+func unionAnchor(p syntax.Parsed, text string, td syntax.TypeDecl, first dense.ID[syntax.Node]) int {
+	let from = syntax.NodeEnd(p, td.Name)
+	let to = syntax.NodePos(p, first)
+	let at = strings.LastIndex(spanText(text, from, to), "=")
+	if at < 0 {
+		return to
+	}
+	from + at + 1
+}
+
+// interfaceMemberInfo is the memberInfo of one member of an operation
+// type or a union: an operation or field, a law, a test, a variant, or
+// a type-set term keyed by its text.
+func interfaceMemberInfo(p syntax.Parsed, text string, id dense.ID[syntax.Node]) memberInfo {
+	let k = syntax.KindOf(p.Tree, id)
+	if k == syntax.KField {
+		return fieldInfo(p, text, id)
+	}
+	if k == syntax.KLawDecl {
+		let name = syntax.NameText(p, syntax.LawDeclOf(p.Tree, id).Name)
+		return memberInfo{Key: name, Kind: "law", Exported: isExported(name), End: commentEnd(p, text, syntax.NodeEnd(p, id))}
+	}
+	if k == syntax.KTestDecl {
+		let name = syntax.NameText(p, syntax.TestDeclOf(p.Tree, id).Name)
+		return memberInfo{Key: name, Kind: "test", Exported: isExported(name), End: commentEnd(p, text, syntax.NodeEnd(p, id))}
+	}
+	if k == syntax.KVariantSpec {
+		let name = syntax.NameText(p, syntax.VariantSpecOf(p.Tree, id).Name)
+		return memberInfo{Key: name, Kind: "variant", Exported: isExported(name), End: commentEnd(p, text, syntax.NodeEnd(p, id))}
+	}
+	let key = nodeKey(p, text, id)
+	memberInfo{Key: key, Kind: "member", Exported: isExported(key), End: commentEnd(p, text, syntax.NodeEnd(p, id))}
+}
+
+// machineMembers is the members of a machine type: its entries
+// (initial, step, after, work, exit, fair) and its laws.
+func machineMembers(p syntax.Parsed, text string, mt syntax.MachineType) []Unit {
+	let anchor = braceAfter(text, syntax.TokEnd(p, mt.Rbrack))
+	let mut infos = []memberInfo{}
+	for i in 0..syntax.Len(mt.Members) {
+		let id = syntax.Item(p.Tree, mt.Members, i)
+		if syntax.KindOf(p.Tree, id) == syntax.KMachineEntry {
+			infos = infos.Append(memberInfo{Key: syntax.TokText(p, syntax.MachineEntryOf(p.Tree, id).Name), Kind: "entry", Exported: false, End: commentEnd(p, text, syntax.NodeEnd(p, id))})
+			continue
+		}
+		if syntax.KindOf(p.Tree, id) == syntax.KLawDecl {
+			let name = syntax.NameText(p, syntax.LawDeclOf(p.Tree, id).Name)
+			infos = infos.Append(memberInfo{Key: name, Kind: "law", Exported: isExported(name), End: commentEnd(p, text, syntax.NodeEnd(p, id))})
+			continue
+		}
+		let key = nodeKey(p, text, id)
+		infos = infos.Append(memberInfo{Key: key, Kind: "member", Exported: isExported(key), End: commentEnd(p, text, syntax.NodeEnd(p, id))})
+	}
+	buildMembers(text, anchor, infos)
+}
+
+// contextMembers is the members of a context declaration: its
+// bindings, keyed by their capability names.
+func contextMembers(p syntax.Parsed, text string, cd syntax.ContextDecl) []Unit {
+	let body = syntax.ContextBodyOf(p.Tree, cd.Body)
+	let mut anchor = -1
+	if body.Lbrace >= 0 {
+		anchor = syntax.TokEnd(p, body.Lbrace)
+	}
+	let mut infos = []memberInfo{}
+	for i in 0..syntax.Len(body.Entries) {
+		let id = syntax.Item(p.Tree, body.Entries, i)
+		if anchor < 0 {
+			anchor = syntax.NodePos(p, id)
+		}
+		let ce = syntax.ContextEntryOf(p.Tree, id)
+		let mut parts = []string{nodeKey(p, text, ce.Key)}
+		for j in 0..syntax.Len(ce.Keys) {
+			parts = parts.Append(nodeKey(p, text, syntax.Item(p.Tree, ce.Keys, j)))
+		}
+		infos = infos.Append(memberInfo{Key: strings.Join(parts, ","), Kind: "binding", Exported: isExported(parts[0]), End: commentEnd(p, text, syntax.NodeEnd(p, id))})
+	}
+	if anchor < 0 {
+		anchor = 0
+	}
+	buildMembers(text, anchor, infos)
+}
+
+// Comment is a comment of the language that holds text, a line of its
+// own with its newline: what an admission test adds to a file.
+func Comment(text string) string {
+	return "// " + oneLine(text) + "\n"
+}
+
+// oneLine is text with its newlines spaces.
+func oneLine(text string) string {
+	strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " ")
+}
+
+// JoinsToTheFile reports whether the units' texts, joined in order,
+// are text.
+func JoinsToTheFile(text string, units []Unit) bool {
+	let mut parts = []string{}
+	for u in units {
+		parts = parts.Append(u.Text)
+	}
+	strings.Join(parts, "") == text
+}
+
+// KeysUnique reports whether no two units have one key.
+func KeysUnique(units []Unit) bool {
+	let mut seen = Map[string, bool]{}
+	for u in units {
+		if seen.Get(u.Key) != option.None {
+			return false
+		}
+		seen[u.Key] = true
+	}
+	true
+}
+
+// membersKeysUnique reports whether every unit's members have unique
+// keys, recursively.
+func membersKeysUnique(units []Unit) bool {
+	for u in units {
+		if !KeysUnique(u.Members) || !membersKeysUnique(u.Members) {
+			return false
+		}
+	}
+	true
+}
+
+// keysOf is the units' keys in order.
+func keysOf(units []Unit) []string {
+	let mut keys = []string{}
+	for u in units {
+		keys = keys.Append(u.Key)
+	}
+	keys
+}
+
+// byKey is units by key.
+func byKey(units []Unit) Map[string, Unit] {
+	let mut out = Map[string, Unit]{}
+	for u in units {
+		out[u.Key] = u
+	}
+	out
+}
+
+// textAt is the text of the unit keyed key, or None.
+func textAt(units []Unit, key string) option.Option[string] {
+	match byKey(units).Get(key) {
+	case option.Some[Unit] as u:
+		option.Some[string]{Value: u.Value.Text}
+	case option.None:
+		option.None
+	}
+}
+
+// mergeByKey merges three runs of units by key, in ours' order, each
+// unit theirs alone added after the unit before it in theirs: the
+// side that changed a key takes it, and a key both changed apart is
+// not clean. It is the disjoint-edit case of work's MergeUnits.
+func mergeByKey(base []Unit, ours []Unit, theirs []Unit) (string, bool) {
+	let o = byKey(ours)
+	let mut order = []string{}
+	for u in ours {
+		order = order.Append(u.Key)
+	}
+	let mut after option.Option[string] = option.None
+	for u in theirs {
+		if o.Get(u.Key) == option.None {
+			let mut at = 0
+			match after {
+			case option.Some[string] as a:
+				at = order.Len()
+				for i, k in order {
+					if k == a.Value {
+						at = i + 1
+					}
+				}
+			case option.None:
+			}
+			order = joinAround(order, at, u.Key)
+		}
+		after = option.Some[string]{Value: u.Key}
+	}
+	let mut parts = []string{}
+	let mut clean = true
+	for key in order {
+		let bt = textAt(base, key)
+		let ot = textAt(ours, key)
+		let tt = textAt(theirs, key)
+		match (ot, tt) {
+		case (option.Some[string] as x, option.Some[string] as y):
+			if y.Value == btText(bt) {
+				parts = parts.Append(x.Value)
+			} else if x.Value == btText(bt) {
+				parts = parts.Append(y.Value)
+			} else if x.Value == y.Value {
+				parts = parts.Append(x.Value)
+			} else {
+				clean = false
+				parts = parts.Append(x.Value)
+			}
+		case (option.Some[string] as x, option.None):
+			if btText(bt) == x.Value {
+				parts = parts.Append(x.Value)
+			} else {
+				clean = false
+			}
+		case (option.None, option.Some[string] as y):
+			if btText(bt) == y.Value {
+				parts = parts.Append(y.Value)
+			} else {
+				clean = false
+			}
+		case (option.None, option.None):
+		}
+	}
+	(strings.Join(parts, ""), clean)
+}
+
+// btText is an option's text, "" for none.
+func btText(o option.Option[string]) string {
+	match o {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		""
+	}
+}
+
+// joinAround is order with key inserted at at.
+func joinAround(order []string, at int, key string) []string {
+	slices.Concat(slices.Concat(order[0:at], []string{key}), order[at:order.Len()])
+}
+
+// generated is a program of every declaration kind the Splitter
+// cuts, its Sum numbered by n: imports first, a trailing comment and
+// blank lines last, so the laws hold it to every byte.
+func generated(n int) string {
+	let k = ((n % 5) + 5) % 5
+		"// Generated is a generated file.\n" +
+		"import strings\n" +
+		"import option\n" +
+		"\n// Sum adds.\nfunc Sum(a int, b int) int {\n\ta + b + " + strconv.Itoa(k) + "\n}\n" +
+		"func Prod(a int, b int) int {\n\ta * b\n}\n" +
+		"let Answer = 42\n" +
+		"type Point { X int, Y int }\n" +
+		"type Adder {\n\tAdd(a int, b int) int,\n\tlaw AddCommutes(a int, b int) { Add(a, b) == Add(b, a) },\n}\n" +
+		"type Shape =\n\t| Circle { R int }\n\t| Square { S int }\n" +
+		"type Door machine[DoorState, DoorSignal] {\n\tinitial: closed,\n\tstep: stepDoor,\n\tlaw DoorNeverWrong never reaches broken,\n}\n" +
+		"let Ctx = context { io.Stdout: out, io.Stdin: inp }\n" +
+		"extern go math.Abs func Abs(x float64) float64\n" +
+		"extern go example.com/pkg.T.M func (r T) M() int\n" +
+		"extern go example.com/pkg.U.M func (r U) M() int\n" +
+		"test SumAdds {\n\tassert Sum(1, 2) == 3\n}\n" +
+		"law SumCommutes(a int, b int) { Sum(a, b) == Sum(b, a) }\n" +
+		"\n// the end\n\n"
+}
+
+// UnitsAreTheFile: the unit texts, joined in order, are the file: no
+// byte is lost or added, the trailing comment and blank lines of a
+// generated program included.
+law UnitsAreTheFile(n int) {
+	let text = generated(n)
+	let units = Split("generated.ergo", text) catch {
+	case Unreadable:
+		return false
+	}
+	JoinsToTheFile(text, units)
+}
+
+// KeysAreUnique: no two units of a file have one key, members
+// included.
+law KeysAreUnique(n int) {
+	let text = generated(n)
+	let units = Split("generated.ergo", text) catch {
+	case Unreadable:
+		return false
+	}
+	KeysUnique(units) && membersKeysUnique(units)
+}
+
+// CommentEditIsNoChange: a comment added at the end of a file changes
+// no declaration: the units' keys are the same before and after, and
+// the edited file's units still join to it.
+law CommentEditIsNoChange(n int) {
+	let text = generated(n)
+	let before = Split("generated.ergo", text) catch {
+	case Unreadable:
+		return false
+	}
+	let edited = text + Comment("note "+strconv.Itoa(n))
+	let after = Split("generated.ergo", edited) catch {
+	case Unreadable:
+		return false
+	}
+	keysOf(before) == keysOf(after) && JoinsToTheFile(edited, after)
+}
+
+// TwoDisjointErgoDeclsMergeClean: two edits of two declarations of
+// one file, made apart, merge by their units to a text holding both
+// edits and no conflict, and that text reads as the language again.
+law TwoDisjointErgoDeclsMergeClean(n int) {
+	let base = "func Left(x int) int {\n\tx + 1\n}\n\nfunc Right(x int) int {\n\tx + " + strconv.Itoa((n%3+3)%3+2) + "\n}\n"
+	let ours = strings.ReplaceAll(base, "x + 1", "x + 10")
+	let theirs = strings.ReplaceAll(base, "x + 2", "x + 20")
+	let b = Split("merge.ergo", base) catch {
+	case Unreadable:
+		return false
+	}
+	let o = Split("merge.ergo", ours) catch {
+	case Unreadable:
+		return false
+	}
+	let t = Split("merge.ergo", theirs) catch {
+	case Unreadable:
+		return false
+	}
+	let (merged, clean) = mergeByKey(b, o, t)
+	if !clean {
+		return false
+	}
+	let expected = strings.ReplaceAll(ours, "x + 2", "x + 20")
+	if merged != expected {
+		return false
+	}
+	let units = Split("merge.ergo", merged) catch {
+	case Unreadable:
+		return false
+	}
+	JoinsToTheFile(merged, units) && !strings.Contains(merged, "<<<<<<<")
+}
+
+// splitOK is Split's units and whether the text read, for a test's
+// assert: a text that does not read fails the assert, not the test.
+func splitOK(text string) ([]Unit, bool) {
+	let units = Split("test.ergo", text) catch {
+	case Unreadable:
+		return ([]Unit{}, false)
+	}
+	(units, true)
+}
+
+// ImportsAreOneUnitWithPathMembers: a run of imports is one unit
+// keyed "import", its members keyed by path, so concurrent additions
+// merge as a set.
+test ImportsAreOneUnitWithPathMembers {
+	let (units, ok) = splitOK("import strings\nimport option\nfunc F() int { 1 }\n")
+	assert ok && units.Len() == 2 && units[0].Key == "import" && units[0].Members.Len() == 2
+	assert units[0].Members[0].Key == "strings" && units[0].Members[1].Key == "option"
+}
+
+// MethodKeyKeepsItsReceiver: two methods of one name on two receivers
+// are two keys, each its receiver and its name.
+test MethodKeyKeepsItsReceiver {
+	let text = "extern go example.com/pkg.T.M func (r T) M() int\nextern go example.com/pkg.U.M func (r U) M() int\n"
+	let (units, ok) = splitOK(text)
+	assert ok && units.Len() == 2 && units[0].Key == "T.M" && units[1].Key == "U.M"
+}

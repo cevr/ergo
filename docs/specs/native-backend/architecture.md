@@ -396,7 +396,7 @@ The Go IR builder writes one IR file per package (`ergoir.json`): its `v`, `file
 
 An IR file has two forms: the JSON form (`ergoir.json`, which the Go IR builder writes; it goes away with Go at `NB-7`) and the binary form described here. In the binary form, the rows' columns are packed little-endian words and the texts sit in one string table. Reading it copies each column once and checks it. No text is scanned, and nothing is interned.
 
-- **Writer:** `compiler/ir`'s `WriteBinary(file)`. It takes the program's functions, each with its formals. A producer that builds rows with `ir.Builder` (the Ergo-written lowering front, once it replaces the Go builder) calls it directly, with no JSON in between. `irpack pack IN OUT` (`compiler/cmd/irpack`) is its first caller: it writes the binary form of an IR file of either form.
+- **Writer:** `compiler/ir`'s `WriteBinary(file)`. It takes the program's functions, each with its formals. A producer that builds rows with `ir.Builder` (the Ergo-written lowering front, once it replaces the Go builder) calls it directly, with no JSON in between.
 - **Reader:**
   - `ReadBinary(text)` is `Read` for this form, with the formals the file was written with.
   - `ir.ReadAny(text)` picks the form, and it is the one place that does: a text that starts with the magic is the binary form, anything else the JSON form (read with no formals). `irpack read` and `irpack agree` read through it.

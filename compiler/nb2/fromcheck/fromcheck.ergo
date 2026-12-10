@@ -2,7 +2,7 @@
 // compiler/check loaded and typed) to mir: each function straight from its
 // syntax tree, the types check/expr gave its expressions, the calls it
 // resolved and the instances it inferred. Nothing passes through
-// compiler/lower or compiler/ir. A form it does not lower
+// compiler/ir. A form it does not lower
 // yet is a typed refusal (Refused), never a guess.
 //
 // Files by construct family: types.ergo (checker types to layouts),
@@ -147,8 +147,9 @@ type Fb {
 	loops   []loop,
 	result  int,
 	failset []int,
-	// open is whether failset is unbounded (a law's, types.md Laws 7): a
-	// failure that escapes the body joins it and refutes the law.
+	// open is whether failset is unbounded (a law's or a test's, types.md
+	// Laws 7): a failure that escapes the body joins it, refuting a law or
+	// failing a test.
 	open     bool,
 	params   int,
 	handlers []handler,
@@ -488,7 +489,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	try bindOwnerCap(pb, pkg, fn, f, &fb)
 	fb.result = try typeIn(pb, pkg, ops[n], targs)
 	fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
-	fb.open = syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl
+	fb.open = syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl || syntax.KindOf(p.Tree, f.Decl) == syntax.KTestDecl
 	try lowerBody(pb, &fb, body)
 	mutsBack(&fb)
 	let mut muts = []bool{}

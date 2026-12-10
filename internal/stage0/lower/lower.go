@@ -48,6 +48,13 @@ type Unit struct {
 	Sources []Source
 	Imports []Unit
 	Go      GoModule
+	// BuildGo is the Go release the build selects for the program, such
+	// as "go1.27.4" (build.Toolchain.Release, the release's VERSION file);
+	// "" when the caller does not know it. The fold passes
+	// (ir_constfold.go, ir_fold.go) fold only when it is the pinned
+	// release (toolchain.Version), and ask the go command only when it is
+	// "".
+	BuildGo string
 	// Instances are the site instances of rewrite laws that the test
 	// build runs as cases of their own (rewritelaw.go); the run build
 	// ignores them.

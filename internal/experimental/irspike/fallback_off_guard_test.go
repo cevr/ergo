@@ -60,7 +60,7 @@ func TestFallbackOffCorpusPackages(t *testing.T) {
 		})
 	}
 
-	for _, rel := range []string{"compiler/format", "compiler/lower"} {
+	for _, rel := range []string{"compiler/format"} {
 		t.Run(rel, func(t *testing.T) {
 			a, err := stage0front.CheckDir(filepath.Join(root, rel))
 			if err != nil {

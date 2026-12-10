@@ -1,0 +1,103 @@
+{
+  "about": "scripts/nb2closure's mutant ledger: the build-closure reader (closure.go) that counts the packages and functions a command build compiles, the import edges and import go sites a reached declaration pulls in, and the kind filters the lean guard checks lean.allow against. Its tests run in process on synthetic trees and on the repository itself; they build nothing.",
+  "mutants": [
+    {
+      "name": "nb2closure-test-law-not-seeded",
+      "origin": "nb2closure-mutant-ledger",
+      "file": "scripts/nb2closure/closure.go",
+      "decl": "readPkg",
+      "from": "\t\tif isTest(d) {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif isTest(d) {\n\t\t\t_ = d\n\t\t}\n",
+      "rule": "A test or law declaration is never a seed: a build compiles exported and main declarations and what they reach, never a helper only a test or law names.",
+      "killers": [
+        "scripts/nb2closure:TestClosureReachMatchesGraphOracle",
+        "scripts/nb2closure:TestFuncsTableFixture"
+      ]
+    },
+    {
+      "name": "nb2closure-test-law-mention-not-reached",
+      "origin": "nb2closure-mutant-ledger",
+      "file": "scripts/nb2closure/closure.go",
+      "decl": "readPkg",
+      "from": "\t\t\t\tif !isTest(decls[j]) && !(m[1] == \".\" && isMethod[j]) {",
+      "to": "\t\t\t\tif !(m[1] == \".\" && isMethod[j]) {",
+      "rule": "A name a compiled body mentions reaches a declaration unless it is a test or law: naming a law or test pulls in neither it nor what only it names.",
+      "killers": [
+        "scripts/nb2closure:TestClosureReachMatchesGraphOracle"
+      ]
+    },
+    {
+      "name": "nb2closure-testonly-import-not-counted",
+      "origin": "nb2closure-mutant-ledger",
+      "file": "scripts/nb2closure/closure.go",
+      "decl": "readPkg",
+      "from": "\t\t\t\tif d.file != fi || !reached[i] || !use.MatchString(d.body) {",
+      "to": "\t\t\t\tif d.file != fi || !use.MatchString(d.body) || i < 0 {",
+      "rule": "An import edge or import go site counts only when a reached declaration of its file names the alias; a use by a test, law or dead declaration pulls in no package and no go site.",
+      "killers": [
+        "scripts/nb2closure:TestClosureReachMatchesGraphOracle",
+        "scripts/nb2closure:TestFuncsTableFixture"
+      ]
+    },
+    {
+      "name": "nb2closure-unexported-type-methods-not-reached",
+      "origin": "nb2closure-mutant-ledger",
+      "file": "scripts/nb2closure/closure.go",
+      "decl": "readPkg",
+      "from": "\t\tif d.kind == \"type\" {\n\t\t\tfor _, j := range methods[d.name] {\n\t\t\t\treach(j)\n\t\t\t}\n\t\t}\n",
+      "to": "\t\tif d.kind == \"type\" {\n\t\t\tfor _, j := range methods[d.name] {\n\t\t\t\t_ = j\n\t\t\t}\n\t\t}\n",
+      "rule": "A reached unexported type reaches its methods (a func whose first parameter has that type), and they reach what they name, though nothing names the methods.",
+      "killers": [
+        "scripts/nb2closure:TestClosureReachMatchesGraphOracle"
+      ]
+    },
+    {
+      "name": "nb2closure-method-on-exported-type-is-no-method",
+      "origin": "nb2closure-mutant-ledger",
+      "file": "scripts/nb2closure/closure.go",
+      "decl": "readPkg",
+      "from": "\t\t\tif m := recvOf.FindStringSubmatch(d.body); m != nil && types[m[1]] && !exported(m[1]) {",
+      "to": "\t\t\tif m := recvOf.FindStringSubmatch(d.body); m != nil && types[m[1]] && exported(m[1]) {",
+      "rule": "Only a func whose first-parameter type is an unexported declared type is that type's method: it is seeded by no name and reached through its type (or a plain mention), while a typed func on an exported type stands or falls by its own name.",
+      "killers": [
+        "scripts/nb2closure:TestClosureReachMatchesGraphOracle"
+      ]
+    },
+    {
+      "name": "nb2closure-dotted-method-mention-not-reached",
+      "origin": "nb2closure-mutant-ledger",
+      "file": "scripts/nb2closure/closure.go",
+      "decl": "readPkg",
+      "from": "\t\t\t\tif !isTest(decls[j]) && !(m[1] == \".\" && isMethod[j]) {",
+      "to": "\t\t\t\tif !isTest(decls[j]) {",
+      "rule": "A dotted mention x.meth does not reach a method of its own package: the method is reached through its type or a plain mention, so a dead unexported type's method and its helpers stay out.",
+      "killers": [
+        "scripts/nb2closure:TestClosureReachMatchesGraphOracle"
+      ]
+    },
+    {
+      "name": "nb2closure-goimports-kind-filter-inverted",
+      "origin": "nb2closure-mutant-ledger",
+      "file": "scripts/nb2closure/closure.go",
+      "decl": "Closure.GoImports",
+      "from": "\t\tif kind != \"\" && p.Kind != kind {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif kind != \"\" && p.Kind == kind {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "GoImports(kind) lists the import go sites of packages of that kind only: the lean guard reads the compiler sites, so another kind's sites are no substitute.",
+      "killers": [
+        "scripts/nb2closure:TestClosureReachMatchesGraphOracle"
+      ]
+    },
+    {
+      "name": "nb2closure-ofkind-kind-filter-inverted",
+      "origin": "nb2closure-mutant-ledger",
+      "file": "scripts/nb2closure/closure.go",
+      "decl": "Closure.OfKind",
+      "from": "\t\tif p.Kind == kind {\n\t\t\tout = append(out, p.Path)\n\t\t}\n",
+      "to": "\t\tif p.Kind != kind {\n\t\t\tout = append(out, p.Path)\n\t\t}\n",
+      "rule": "OfKind(kind) returns exactly the paths of the packages of that kind the closure holds, sorted: inverting the kind test drops the asked kind's packages and returns the other kinds' instead.",
+      "killers": [
+        "scripts/nb2closure:TestClosureReachMatchesGraphOracle"
+      ]
+    }
+  ]
+}
