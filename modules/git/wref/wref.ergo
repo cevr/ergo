@@ -494,11 +494,23 @@ func CommitBatch(batch mut PreparedBatch) fails LockHeld | LockFailed | IOFailed
 // UpdateRef atomically creates or updates refName to newOID using compare-and-set
 // against expected (None means create-only), verifying object existence and D/F
 // conflicts and optionally appending a reflog line.
-func UpdateRef(store refs.Store, refName string, newOID oid.OID, expected option.Option[oid.OID], log option.Option[ReflogSpec], mode locks.Durability) fails InvalidRefName | PathEscape | StaleExpected | ObjectMissing | DirectoryFileConflict | LockHeld | LockFailed | IOFailed needs locks.LockOps | pack.ObjectStore | fs.Files | fs.Writes {
+// UpdateRefOn is UpdateRef over explicitly passed providers: objects,
+// files, writes and lockOps bound lexically at entry for the batch.
+func UpdateRefOn(objects pack.ObjectStore, files fs.Files, writes fs.Writes, lockOps locks.LockOps, store refs.Store, refName string, newOID oid.OID, expected option.Option[oid.OID], log option.Option[ReflogSpec], mode locks.Durability) fails InvalidRefName | PathEscape | StaleExpected | ObjectMissing | DirectoryFileConflict | LockHeld | LockFailed | IOFailed {
+	with context { pack.ObjectStore: objects, fs.Files: files, fs.Writes: writes, locks.LockOps: lockOps } {
+		updateRefDirect(store, refName, newOID, expected, log, mode)
+	}
+}
+
+func updateRefDirect(store refs.Store, refName string, newOID oid.OID, expected option.Option[oid.OID], log option.Option[ReflogSpec], mode locks.Durability) fails InvalidRefName | PathEscape | StaleExpected | ObjectMissing | DirectoryFileConflict | LockHeld | LockFailed | IOFailed needs locks.LockOps | pack.ObjectStore | fs.Files | fs.Writes {
 	let mut batch = try PrepareBatch(store, []BatchOp{
 		BatchOp{RefName: refName, Kind: SetDirect{NewOID: newOID, Expected: expected}, Log: log},
 	}, mode)
 	try batch.CommitBatch()
+}
+
+func UpdateRef(store refs.Store, refName string, newOID oid.OID, expected option.Option[oid.OID], log option.Option[ReflogSpec], mode locks.Durability) fails InvalidRefName | PathEscape | StaleExpected | ObjectMissing | DirectoryFileConflict | LockHeld | LockFailed | IOFailed needs locks.LockOps | pack.ObjectStore | fs.Files | fs.Writes {
+	updateRefDirect(store, refName, newOID, expected, log, mode)
 }
 
 // DeleteRef atomically deletes refName (from loose and packed-refs storage)
