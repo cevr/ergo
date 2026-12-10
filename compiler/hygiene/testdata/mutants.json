@@ -1,0 +1,41 @@
+{
+  "about": "compiler/hygiene: the Ergo twins of the repository residue rules, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "hygiene-work-registry-home-in-xdg",
+      "origin": "wf10 HYGIENE-WORK-SCRIPTS-KEEP-THEIR-REGISTRY-ERGO-TWIN",
+      "file": "compiler/hygiene/work_registry.ergo",
+      "decl": "isSetterBoundary",
+      "from": "\tisSpaceByte(b) || b == byte(59) || b == byte(40)",
+      "to": "\tisSpaceByte(b) || b == byte(59) || b == byte(40) || b == byte(95)",
+      "rule": "HOME= is set only at a line start or after whitespace, ';' or '(' -- the HOME= inside XDG_DATA_HOME= (preceded by '_') does not count.",
+      "killers": [
+        "compiler/hygiene:law:WorkScriptNeedsBothHomes"
+      ]
+    },
+    {
+      "name": "hygiene-work-registry-list-registers",
+      "origin": "wf10 HYGIENE-WORK-SCRIPTS-KEEP-THEIR-REGISTRY-ERGO-TWIN",
+      "file": "compiler/hygiene/work_registry.ergo",
+      "decl": "workScriptRegisters",
+      "from": "\t\tfor cmd in []string{\"init\", \"new\", \"adopt\", \"adopt-rift\", \"import-rift\"} {",
+      "to": "\t\tfor cmd in []string{\"init\", \"new\", \"adopt\", \"adopt-rift\", \"import-rift\", \"list\"} {",
+      "rule": "Only init, new, adopt, adopt-rift and import-rift register a base; list does not.",
+      "killers": [
+        "compiler/hygiene:law:WorkScriptNeedsBothHomes"
+      ]
+    },
+    {
+      "name": "hygiene-work-registry-one-setter-enough",
+      "origin": "wf10 HYGIENE-WORK-SCRIPTS-KEEP-THEIR-REGISTRY-ERGO-TWIN",
+      "file": "compiler/hygiene/work_registry.ergo",
+      "decl": "WorkScriptRegistryFindings",
+      "from": "\tfor setter in []string{\"HOME=\", \"XDG_DATA_HOME=\"} {",
+      "to": "\tfor setter in []string{\"HOME=\"} {",
+      "rule": "A registering script needs both setters: setting only HOME= still reports XDG_DATA_HOME=.",
+      "killers": [
+        "compiler/hygiene:law:WorkScriptNeedsBothHomes"
+      ]
+    }
+  ]
+}
