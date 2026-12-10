@@ -3,7 +3,7 @@ Goal of the whole effort (owner, verbatim): "Yeah, I should say to restate our g
 # NB2-FROMCHECK-TYPEDOF-NO-COPY-LEDGER-ROW-REANCHOR (branch ember/nb2-fromcheck-typedof-no-copy-ledger-row-reanchor, base a7d3a2b95bcefe51704bef0fd149a4dfc24d6558 = origin wf10/g503-merge: main 502 with the accepted heads of Landing 503 merged, the tree main 503 will have)
 
 ## Why
-Row fromcheck-fb-reads-copy-its-typing in compiler/nb2/fromcheck/testdata/mutants.json (mutating typedOf in compiler/nb2/fromcheck/fromcheck.ergo:584, currently killed only by internal/selfhostcheck:TestNb2FbSharesItsPackage) names an Ergo killer of compiler/nb2/fromcheck (compiler/nb2/fromcheck:law:<Law> or :test:) and is killed fresh through it.
+Row fromcheck-fb-reads-copy-its-typing in compiler/nb2/fromcheck/testdata/mutants.json (mutating typedOf in compiler/nb2/fromcheck/fromcheck.ergo:584, currently killed only by internal/selfhostcheck:TestNb2FbSharesItsPackage) names an Ergo killer of compiler/nb2/fromcheck (compiler/nb2/fromcheck:law:<Law> or an existing Ergo test spelled DIR:TestName) and is killed fresh through it.
 
 ## Done (the law)
 From the repository root, after `go build -o bin/ergo ./cmd/ergo`, this line exits 0 (it was written for the Linux host; the memory scope and the timeout wrapper are removed here; a scratch path under /tmp may be any scratch directory of yours):

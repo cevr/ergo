@@ -3,7 +3,7 @@ Goal of the whole effort (owner, verbatim): "Yeah, I should say to restate our g
 # NB2-EMIT-ECTX-NO-COPY-LEDGER-ROWS-REANCHOR (branch ember/nb2-emit-ectx-no-copy-ledger-rows-reanchor, base a7d3a2b95bcefe51704bef0fd149a4dfc24d6558 = origin wf10/g503-merge: main 502 with the accepted heads of Landing 503 merged, the tree main 503 will have)
 
 ## Why
-Both Go-only rows of compiler/nb2/emit/testdata/mutants.json (ectx-emitbin-by-value in compiler/nb2/emit/core.ergo and ectx-reghome-type-bound in compiler/nb2/emit/ctx.ergo, currently killed only by internal/stage0front:TestNb2EmitCopiesNoContext) name an Ergo killer of compiler/nb2/emit (compiler/nb2/emit:law:<Law> or :test:) and are killed fresh through it without changing the mutants.
+Both Go-only rows of compiler/nb2/emit/testdata/mutants.json (ectx-emitbin-by-value in compiler/nb2/emit/core.ergo and ectx-reghome-type-bound in compiler/nb2/emit/ctx.ergo, currently killed only by internal/stage0front:TestNb2EmitCopiesNoContext) name an Ergo killer of compiler/nb2/emit (compiler/nb2/emit:law:<Law> or an existing Ergo test spelled DIR:TestName) and are killed fresh through it without changing the mutants.
 
 ## Done (the law)
 From the repository root, after `go build -o bin/ergo ./cmd/ergo`, this line exits 0 (it was written for the Linux host; the memory scope and the timeout wrapper are removed here; a scratch path under /tmp may be any scratch directory of yours):
