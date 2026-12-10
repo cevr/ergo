@@ -762,6 +762,46 @@
       "to": "\tout = out.Append(byte(14))\n",
       "rule": "The pageSize byte is log2(4096) = 12, the page the hashes are taken over.",
       "killers": ["compiler/objfmt:law:AdHocSignatureHashesEveryPage"]
+    },
+    {
+      "name": "objfmt-macho-executable-segments-aligned-4096",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\tlet page = uint64(16384)\n",
+      "to": "\tlet page = uint64(4096)\n",
+      "rule": "Mach-O executable segments align to the 16384-byte arm64 page (segment fileoff and vmaddr are multiples of 16384), not 4096.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-executable-entryoff-is-vmaddr",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\t\t\tentryOff = sc.fileOff + (entryAddr - sc.vmAddr)\n",
+      "to": "\t\t\tentryOff = entryAddr\n",
+      "rule": "LC_MAIN entryoff is a file offset from the __TEXT segment start, not the entry symbol's vmaddr.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-executable-signature-before-sizeofcmds",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\tw.Put32(20, uint32(sizeofcmds))\n\tlet sig = AdHocSignature(w.b, codeLimit, \"a.out\", uint64(0), textFileSize, true)\n",
+      "to": "\tlet sig = AdHocSignature(w.b, codeLimit, \"a.out\", uint64(0), textFileSize, true)\n\tw.Put32(20, uint32(sizeofcmds))\n",
+      "rule": "The ad-hoc signature is computed only after the header sizeofcmds field is final, so no hashed page is stale.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-executable-pagezero-omitted",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\tmachoExecSegCmd(&w, \"__PAGEZERO\", uint64(0), textBase, uint64(0), uint64(0), uint32(0), uint32(0), []machoExecSec{})\n",
+      "to": "",
+      "rule": "The executable carries a __PAGEZERO segment (vmaddr 0, vmsize 0x100000000, no file bytes) before __TEXT.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
     }
   ]
 }
