@@ -683,9 +683,9 @@ func modVerListField(obj json.Object, key string) []toolchain.ModVer fails runEr
 	out
 }
 
-func modReqsField(obj json.Object, key string) Map[toolchain.ModVer, []toolchain.ModVer] fails runErr {
+func modReqsField(obj json.Object, key string) Map[string, []toolchain.ModVer] fails runErr {
 	let raw = try strListField(obj, key)
-	let mut out = Map[toolchain.ModVer, []toolchain.ModVer]{}
+	let mut out = Map[string, []toolchain.ModVer]{}
 	for s in raw {
 		let eq = strings.Index(s, "=")
 		if eq <= 0 {
@@ -699,7 +699,7 @@ func modReqsField(obj json.Object, key string) Map[toolchain.ModVer, []toolchain
 			}
 			rs = rs.Append(try parseModVer(part))
 		}
-		out = out.Put(from, rs)
+		out = out.Put(toolchain.ModKey(from), rs)
 	}
 	out
 }

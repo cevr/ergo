@@ -15,6 +15,11 @@ type ModVer {
 	Version string,
 }
 
+// ModKey is the one-to-one text of mv, path + "@" + version ("@" occurs in
+// neither a module path nor a version), the key of ResolveMVS's requirement
+// table.
+func ModKey(mv ModVer) string { mv.Path + "@" + mv.Version }
+
 // CompareSemver is -1, 0 or 1 as a comes before, with, or after b in
 // semantic-version precedence, build metadata ignored (Go's
 // golang.org/x/mod/semver.Compare); a text that is not a version compares
@@ -42,8 +47,9 @@ func checkModVer(mv ModVer) fails ToolchainError {
 
 // ResolveMVS selects, for every module path that a requirement reaches from
 // roots, the maximum required semantic version, in sorted path order (Go's
-// Minimal Version Selection over the whole requirement closure).
-func ResolveMVS(roots []ModVer, reqs Map[ModVer, []ModVer]) []ModVer fails ToolchainError {
+// Minimal Version Selection over the whole requirement closure); reqs is
+// keyed by ModKey of the required version.
+func ResolveMVS(roots []ModVer, reqs Map[string, []ModVer]) []ModVer fails ToolchainError {
 	let mut nodes = []ModVer{}
 	for r in roots {
 		try checkModVer(r)
@@ -51,11 +57,7 @@ func ResolveMVS(roots []ModVer, reqs Map[ModVer, []ModVer]) []ModVer fails Toolc
 			nodes = nodes.Append(r)
 		}
 	}
-	for k, vs in reqs {
-		try checkModVer(k)
-		if !slices.Contains(nodes, k) {
-			nodes = nodes.Append(k)
-		}
+	for vs in reqs {
 		for v in vs {
 			try checkModVer(v)
 			if !slices.Contains(nodes, v) {
@@ -63,21 +65,25 @@ func ResolveMVS(roots []ModVer, reqs Map[ModVer, []ModVer]) []ModVer fails Toolc
 			}
 		}
 	}
-	let mut seen = Map[ModVer, bool]{}
+	let mut known = Map[string, ModVer]{}
+	for node in nodes {
+		known = known.Put(ModKey(node), node)
+	}
+	let mut seen = Map[string, bool]{}
 	for r in roots {
-		seen = seen.Put(r, true)
+		seen = seen.Put(ModKey(r), true)
 	}
 	for _ in 0..(nodes.Len() + 1) {
 		let mut grew = false
 		for node in nodes {
-			if seen.Get(node) == option.None {
+			if seen.Get(ModKey(node)) == option.None {
 				continue
 			}
-			match reqs.Get(node) {
+			match reqs.Get(ModKey(node)) {
 			case option.Some{Value: rs}:
 				for r in rs {
-					if seen.Get(r) == option.None {
-						seen = seen.Put(r, true)
+					if seen.Get(ModKey(r)) == option.None {
+						seen = seen.Put(ModKey(r), true)
 						grew = true
 					}
 				}
@@ -89,15 +95,18 @@ func ResolveMVS(roots []ModVer, reqs Map[ModVer, []ModVer]) []ModVer fails Toolc
 		}
 	}
 	let mut selected = Map[string, string]{}
-	for k, _ in seen {
-		let cur = match selected.Get(k.Path) {
+	for k, mv in known {
+		if seen.Get(k) == option.None {
+			continue
+		}
+		let cur = match selected.Get(mv.Path) {
 		case option.Some{Value: v}:
 			v
 		case option.None:
 			""
 		}
-		if cur == "" || CompareSemver(k.Version, cur) > 0 {
-			selected = selected.Put(k.Path, k.Version)
+		if cur == "" || CompareSemver(mv.Version, cur) > 0 {
+			selected = selected.Put(mv.Path, mv.Version)
 		}
 	}
 	let mut out = []ModVer{}
@@ -111,7 +120,7 @@ func ResolveMVS(roots []ModVer, reqs Map[ModVer, []ModVer]) []ModVer fails Toolc
 // oracleMVS is the definition of MVS in another shape than ResolveMVS's:
 // the whole requirement closure from roots, then the maximum version of
 // every path, folded out of the reachable nodes themselves.
-func oracleMVS(roots []ModVer, reqs Map[ModVer, []ModVer]) []ModVer {
+func oracleMVS(roots []ModVer, reqs Map[string, []ModVer]) []ModVer {
 	let mut work = roots
 	let mut at = 0
 	let mut reach = []ModVer{}
@@ -122,7 +131,7 @@ func oracleMVS(roots []ModVer, reqs Map[ModVer, []ModVer]) []ModVer {
 			continue
 		}
 		reach = reach.Append(mv)
-		match reqs.Get(mv) {
+		match reqs.Get(ModKey(mv)) {
 		case option.Some{Value: rs}:
 			for r in rs {
 				work = work.Append(r)
@@ -213,7 +222,7 @@ law MvsResolutionIsDeterministic(seed int) {
 	}
 	let base = (seed % 1000003) + 1000003
 	let mut st = uint64(base) ^ uint64(1469598103934665603)
-	let mut reqs = Map[ModVer, []ModVer]{}
+	let mut reqs = Map[string, []ModVer]{}
 	for nd in nodes {
 		st = mvsNext(st)
 		let count = mvsPick(st, 3)
@@ -223,7 +232,7 @@ law MvsResolutionIsDeterministic(seed int) {
 			rs = rs.Append(nodes[mvsPick(st, nodes.Len())])
 		}
 		if rs.Len() > 0 {
-			reqs = reqs.Put(nd, rs)
+			reqs = reqs.Put(ModKey(nd), rs)
 		}
 	}
 	st = mvsNext(st)
@@ -233,7 +242,7 @@ law MvsResolutionIsDeterministic(seed int) {
 		st = mvsNext(st)
 		roots = roots.Append(nodes[mvsPick(st, nodes.Len())])
 	}
-	let mut reversed = Map[ModVer, []ModVer]{}
+	let mut reversed = Map[string, []ModVer]{}
 	for k, vs in reqs {
 		reversed = reversed.Put(k, reverseModVers(vs))
 	}
@@ -255,7 +264,7 @@ law MvsResolutionIsDeterministic(seed int) {
 	let b100 = ModVer{Path: "example.com/b", Version: "v1.0.0"}
 	let b200 = ModVer{Path: "example.com/b", Version: "v2.0.0"}
 	let fixedRoots = []ModVer{a100, b200}
-	let fixedReqs = Map[ModVer, []ModVer]{a100: []ModVer{b100}, b100: []ModVer{ModVer{Path: "example.com/c", Version: "v1.0.0"}}}
+	let fixedReqs = Map[string, []ModVer]{"example.com/a@v1.0.0": []ModVer{b100}, "example.com/b@v1.0.0": []ModVer{ModVer{Path: "example.com/c", Version: "v1.0.0"}}}
 	let fixed = ResolveMVS(fixedRoots, fixedReqs) catch {
 	case ToolchainError:
 		return false
@@ -269,9 +278,9 @@ law MvsResolutionIsDeterministic(seed int) {
 	// closure even when nothing else names it.
 	let c200 = ModVer{Path: "example.com/c", Version: "v2.0.0"}
 	let chainRoots = []ModVer{a100}
-	let chainReqs = Map[ModVer, []ModVer]{
-		a100: []ModVer{ModVer{Path: "example.com/b", Version: "v1.2.0"}},
-		ModVer{Path: "example.com/b", Version: "v1.2.0"}: []ModVer{c200},
+	let chainReqs = Map[string, []ModVer]{
+		"example.com/a@v1.0.0": []ModVer{ModVer{Path: "example.com/b", Version: "v1.2.0"}},
+		"example.com/b@v1.2.0": []ModVer{c200},
 	}
 	let chain = ResolveMVS(chainRoots, chainReqs) catch {
 	case ToolchainError:
@@ -280,7 +289,7 @@ law MvsResolutionIsDeterministic(seed int) {
 	let chainWant = []ModVer{a100, ModVer{Path: "example.com/b", Version: "v1.2.0"}, c200}
 	// A version that is not semantic is refused rather than compared as text.
 	let mut refused = false
-	let bad = ResolveMVS([]ModVer{ModVer{Path: "example.com/a", Version: "1.0"}}, Map[ModVer, []ModVer]{}) catch {
+	let bad = ResolveMVS([]ModVer{ModVer{Path: "example.com/a", Version: "1.0"}}, Map[string, []ModVer]{}) catch {
 	case ToolchainError:
 		refused = true
 		[]ModVer{}

@@ -58,8 +58,8 @@
       "origin": "modfetch-native-get",
       "file": "compiler/toolchain/mvs.ergo",
       "decl": "ResolveMVS",
-      "from": "\t\tif cur == \"\" || CompareSemver(k.Version, cur) > 0 {",
-      "to": "\t\tif cur == \"\" || CompareSemver(k.Version, cur) < 0 {",
+      "from": "\t\tif cur == \"\" || CompareSemver(mv.Version, cur) > 0 {",
+      "to": "\t\tif cur == \"\" || CompareSemver(mv.Version, cur) < 0 {",
       "rule": "MVS selects the maximum required version of every reachable module path, never a lower one.",
       "killers": ["compiler/toolchain:law:MvsResolutionIsDeterministic"],
       "anchor": {
