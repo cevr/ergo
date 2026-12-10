@@ -202,6 +202,8 @@ fs	rawOpenBounded	host
 fs	rawReadDir	host
 fs	rawReadFile	host
 fs	rawCloneFile	host
+fs	rawLink	host
+fs	rawExchange	host
 fs	rawRemove	host
 fs	rawRename	host
 fs	rawStat	host

@@ -434,12 +434,16 @@ law LinkAndExchangeAgreeWithGo(k int) {
 			"differ"
 		}
 		let viaGo = linkExchangeScript(base+"/go", k, linkExchange{
+			mkdir:    func(p string, perm int) int { rawMkdir(p, perm) },
+			write:    func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
 			link:     func(p string, q string) fails NotFound | Denied | Failed | CrossDevice { try hostLink(p, q) },
 			exchange: func(p string, q string) fails NotFound | Denied | Failed { try hostExchange(p, q) },
 			look:     look,
 			same:     same,
 		})
 		let viaBody = linkExchangeScript(base+"/body", k, linkExchange{
+			mkdir:    func(p string, perm int) int { rawMkdir(p, perm) },
+			write:    func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
 			link:     func(p string, q string) fails NotFound | Denied | Failed | CrossDevice { try linkVia(p, q, o) },
 			exchange: func(p string, q string) fails NotFound | Denied | Failed { try exchangeVia(p, q, o) },
 			look:     look,
@@ -457,10 +461,14 @@ law LinkAndExchangeAgreeWithGo(k int) {
 	true
 }
 
-// linkExchange is Link and Exchange, the bodies' or Go's bindings', and
-// look and same: the listing, mode and text at a path, and whether two
-// paths name one file.
+// linkExchange is Link and Exchange, the bodies' or Go's bindings', with
+// the primitives the law's script sets its folder up by (mkdir and write,
+// as rawMkdir and rawWriteFile) and look and same: the listing, mode and
+// text at a path, and whether two paths name one file. A law holds no
+// Host, so it gives the script the primitives itself.
 type linkExchange {
+	mkdir    func(string, int) int,
+	write    func(string, string, int, int) int,
 	link     func(string, string) fails NotFound | Denied | Failed | CrossDevice,
 	exchange func(string, string) fails NotFound | Denied | Failed,
 	look     func(string) string,
@@ -475,18 +483,18 @@ func linkExchangeScript(root string, k int, l linkExchange) string {
 	let other = "u\(k % 7)"
 	let at = func(n string) string { root + "/" + n }
 	let mut out = []string{}
-	let _ = rawMkdir(root, 448)
-	let _ = rawMkdir(at("d"), 448)
-	let _ = rawWriteFile(at("f"), text, 420, 0)
-	let _ = rawWriteFile(at("g"), other, 420, 0)
-	let _ = rawWriteFile(at("h"), text+other, 420, 0)
-	let _ = rawWriteFile(at("u"), text, 420, 0)
+	let _ = l.mkdir(root, 448)
+	let _ = l.mkdir(at("d"), 448)
+	let _ = l.write(at("f"), text, 420, 0)
+	let _ = l.write(at("g"), other, 420, 0)
+	let _ = l.write(at("h"), text+other, 420, 0)
+	let _ = l.write(at("u"), text, 420, 0)
 	out = out.Append(stepRn(func() string fails NotFound | Denied | Failed | CrossDevice {
 		try l.link(at("f"), at("t"))
 		"ok"
 	}))
 	out = out.Append("t: " + l.look(at("t")) + " same ft: " + l.same(at("f"), at("t")))
-	let _ = rawWriteFile(at("t"), "w\(k)", 0, 2)
+	let _ = l.write(at("t"), "w\(k)", 0, 2)
 	out = out.Append("f after append t: " + l.look(at("f")) + " t: " + l.look(at("t")))
 	out = out.Append(stepRn(func() string fails NotFound | Denied | Failed | CrossDevice {
 		try l.link(at("f"), at("u"))
