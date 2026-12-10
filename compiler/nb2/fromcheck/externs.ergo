@@ -173,6 +173,14 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		}
 		return try taskFunc(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name), target, tps, caps, try typeIn(pb, pkg, ops[n0], targs), try failsOf(pb, pkg, ops[n0+1], targs))
 	}
+	if isTimeoutFunc(target) {
+		let n0 = ops.Len() - 3
+		let mut tps = []int{}
+		for i in 0..n0 {
+			tps = tps.Append(try typeIn(pb, pkg, ops[i], targs))
+		}
+		return try timeoutFunc(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(d.K.Parsed[f.File], f.Name), target, tps, targs, ops[n0+2], try typeIn(pb, pkg, ops[n0], targs), try failsOf(pb, pkg, ops[n0+1], targs))
+	}
 	let hrow = match pb.rows.Get(target) {
 	case option.Some as r:
 		r.Value

@@ -371,7 +371,8 @@ func Package(pb mut Pb, at int) Counts fails Refused {
 // targs, keyed by its type arguments' layouts (so two newtypes of one
 // layout share an instance), queued to lower when new.
 func funcRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
-	let key = instanceKey(pb.tab, pb.paths[pkg], fn, targs)
+	let rows = try sigRows(pb, pkg, fn, targs.Len())
+	let key = instanceKey(pb.tab, pb.paths[pkg], fn, targs, rows)
 	match pb.byKey.Get(key) {
 	case option.Some as i:
 		return i.Value
@@ -386,6 +387,33 @@ func funcRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
 		pb.pending = pb.pending.Append(want{pkg: pkg, fn: fn, targs: targs, at: at})
 	}
 	at
+}
+
+// sigRows marks which of fn's first n type parameters are fails/needs row
+// parameters (rowParam), so instanceKey keeps their exact type identity
+// rather than collapsing distinct empty or same-layout failures by layout.
+func sigRows(pb mut Pb, pkg int, fn int, n int) []bool fails Refused {
+	let mut out = []bool{}
+	for _ in 0..n {
+		out = out.Append(false)
+	}
+	if pkg < 0 || pkg >= pb.prog.Loaded.Len() || n == 0 {
+		return out
+	}
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	let s = d.S
+	if store.KindOfType(s, f.Sig) != store.KSig {
+		return out
+	}
+	let ops = store.OperandsOf(s, f.Sig)
+	if ops.Len() < 3 {
+		return out
+	}
+	for i in 0..n {
+		out[i] = rowParam(s, ops, i)
+	}
+	out
 }
 
 // sigMuts is the mut mask of function fn of package pkg read from its

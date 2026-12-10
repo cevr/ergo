@@ -137,6 +137,12 @@ extern go github.com/cevr/ergo/runtime/v1.Deadline type Deadline {
 // AlarmClock.
 extern go github.com/cevr/ergo/runtime/v1.NewDeadline func NewDeadline() Deadline needs time.Scheduler
 
+// alarmsOf is the Scheduler's AlarmClock: NewDeadline's native lowering
+// (compiler/nb2/fromcheck timeoutFunc) calls it to capture the token its
+// Deadline cell reads, as a body needing time.Scheduler cannot be an
+// Ergo row body (tokenCaps refuses it).
+func alarmsOf() time.AlarmClock needs time.Scheduler { time.Scheduler.Alarms() }
+
 // PopBefore takes the value at the front of q, waiting for one until dl
 // fires. It fails Expired when dl has fired, taking the fire, so dl is no
 // longer armed; Closed when q is closed and empty. A value there now is

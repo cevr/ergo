@@ -1,11 +1,15 @@
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
 import compiler/nativert
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import slices
 import strings
@@ -212,10 +216,16 @@ func typeParamCount(d load.Typed, f expr.Fn) int {
 
 // instanceKey is the key of function fn of the package at path
 // instantiated at targs: by its type arguments' layouts (mir.LayoutKey),
-// so two newtypes of one layout share one instance.
-func instanceKey(tab mir.Table, path string, fn int, targs []int) string {
+// so two newtypes of one layout share one instance, except for
+// fails/needs row parameters, whose type identity governs
+// failure tags and capability names.
+func instanceKey(tab mir.Table, path string, fn int, targs []int, rows []bool) string {
 	let mut ks = []string{}
-	for t in targs {
+	for i, t in targs {
+		if i < rows.Len() && rows[i] {
+			ks = ks.Append(tab.Types[t].Key)
+			continue
+		}
 		ks = ks.Append(mir.LayoutKey(tab, t))
 	}
 	path + "#\(fn)" + (if ks.Len() > 0 { "[" + strings.Join(ks, ",") + "]" } else { "" })
@@ -267,6 +277,33 @@ law TenNewtypesOneInstance() {
 		return false
 	}
 	same && other == 1 && pb.funcs.Len() == 2
+}
+
+// RowArgInstancesKeepTypeIdentity: a generic function with a fails-row
+// parameter instantiated with an empty row and with an empty record as
+// the failure gives two MIR instances, while two calls with the same
+// row share one.
+law RowArgInstancesKeepTypeIdentity() {
+	let src = "type Boom {}\n\nfunc boom() int fails Boom { fail Boom }\n\nfunc run[E](f func() int fails E) int fails E { try f() }\n\nfunc Main(argc int) int {\n\tlet a = run() { argc }\n\tlet b = run() { argc + 1 }\n\tlet c = run() { try boom() } catch {\n\tcase Boom:\n\t\t-1\n\t}\n\ta + b + c\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused: return false }
+		let mut runs = 0
+		for f in prog.Funcs {
+			if f.Name == "m.run" {
+				runs = runs + 1
+			}
+		}
+		runs == 2
+	}
 }
 
 // instanceOf is the declaration (its package's path and its name) and the
