@@ -34,7 +34,7 @@ func TestOnly(files []bind.File, u bind.Uses, ps bind.Parents, calls []expr.Call
 				}
 				let at = syntax.NodePos(p, x)
 				let name = syntax.NodeText(p, x)
-				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: "S104", Message: "\(name) is declared only in \(baseName(files[df].Name)), a test file, which the build without tests does not read: declare it in a file of the program"})
+				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: "S104", Message: "\(name) is declared only in \(strings.AfterLast(files[df].Name, "/")), a test file, which the build without tests does not read: declare it in a file of the program"})
 			case _:
 			}
 		}
@@ -55,16 +55,13 @@ func TestOnly(files []bind.File, u bind.Uses, ps bind.Parents, calls []expr.Call
 		}
 		let sel = syntax.SelectorExprOf(p.Tree, fun).Sel
 		let at = syntax.NodePos(p, sel)
-		out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, sel) - at, Code: "S104", Message: "\(syntax.NodeText(p, sel)) is declared only in \(baseName(files[c.Callee.File].Name)), a test file, which the build without tests does not read: declare it in a file of the program"})
+		out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, sel) - at, Code: "S104", Message: "\(syntax.NodeText(p, sel)) is declared only in \(strings.AfterLast(files[c.Callee.File].Name, "/")), a test file, which the build without tests does not read: declare it in a file of the program"})
 	}
 	out
 }
 
 // isTestFile is whether name is a test file's: it ends in _test.ergo.
 func isTestFile(name string) bool { strings.HasSuffix(name, "_test.ergo") }
-
-// baseName is the last element of the path name.
-func baseName(name string) string { name[strings.LastIndex(name, "/")+1 : name.Len()] }
 
 // inTestBody is whether x stands in a test or a law body.
 func inTestBody(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.Node]) bool {

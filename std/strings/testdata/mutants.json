@@ -25,6 +25,54 @@
       "killers": [
         "std/strings:law:SplitAgreesWithGo"
       ]
+    },
+    {
+      "name": "strings-afterlast-absent-returns-empty",
+      "origin": "W-STD-STRINGS-AFTERLAST",
+      "file": "std/strings/strings.ergo",
+      "decl": "AfterLast",
+      "from": "\tif sep == \"\" || i < 0 {\n\t\treturn s\n\t}\n",
+      "to": "\tif sep == \"\" || i < 0 {\n\t\treturn \"\"\n\t}\n",
+      "rule": "With no sep (or an empty sep) AfterLast is s itself, not empty.",
+      "killers": [
+        "std/strings:law:AfterLastAgreesWithLastIndex"
+      ]
+    },
+    {
+      "name": "strings-afterlast-ignores-empty-sep",
+      "origin": "W-STD-STRINGS-AFTERLAST",
+      "file": "std/strings/strings.ergo",
+      "decl": "AfterLast",
+      "from": "\tif sep == \"\" || i < 0 {\n",
+      "to": "\tif i < 0 {\n",
+      "rule": "An empty sep leaves s whole, instead of slicing at LastIndex(s, \"\") == len(s).",
+      "killers": [
+        "std/strings:law:AfterLastAgreesWithLastIndex"
+      ]
+    },
+    {
+      "name": "strings-afterlast-keeps-sep",
+      "origin": "W-STD-STRINGS-AFTERLAST",
+      "file": "std/strings/strings.ergo",
+      "decl": "AfterLast",
+      "from": "\ts[i+sep.Len() : s.Len()]\n",
+      "to": "\ts[i:s.Len()]\n",
+      "rule": "AfterLast drops the last sep itself.",
+      "killers": [
+        "std/strings:law:AfterLastAgreesWithLastIndex"
+      ]
+    },
+    {
+      "name": "strings-afterlast-first-not-last",
+      "origin": "W-STD-STRINGS-AFTERLAST",
+      "file": "std/strings/strings.ergo",
+      "decl": "AfterLast",
+      "from": "\tlet i = LastIndex(s, sep)\n",
+      "to": "\tlet i = Index(s, sep)\n",
+      "rule": "AfterLast is after the last sep, not the first.",
+      "killers": [
+        "std/strings:law:AfterLastAgreesWithLastIndex"
+      ]
     }
   ]
 }

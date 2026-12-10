@@ -21,6 +21,7 @@ import compiler/check/task
 import compiler/syntax
 import dense
 import option
+import strings
 
 // Read is one interface entry a declaration's check looked up. Via is
 // the import name of a selector, or empty for a name of the declaration's
@@ -51,21 +52,10 @@ func printText(p store.Print) string { "\(p.Hi).\(p.Lo)" }
 
 func exportedName(text string) bool { text.Len() > 0 && text[0] >= 65 && text[0] <= 90 }
 
-// lastSegment is an import path's last element, the name a selector uses.
-func lastSegment(path string) string {
-	let mut at = 0
-	for i in 0..path.Len() {
-		if path[i] == '/' {
-			at = i + 1
-		}
-	}
-	path[at:]
-}
-
 // importNamed is the import path whose name is via, or "".
 func importNamed(imports []string, via string) string {
 	for path in imports {
-		if lastSegment(path) == via {
+		if strings.AfterLast(path, "/") == via {
 			return path
 		}
 	}
