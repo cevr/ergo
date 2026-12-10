@@ -185,7 +185,8 @@ func ScopeLine(line string) string {
 	"systemd-run --user --scope -q -p MemoryMax=" + mem + " -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 " + line
 }
 
-// ShellQuote quotes s for sh only when it needs it, as the Go shellQuote.
+// ShellQuote is the Go shellQuote: s unchanged unless it holds a
+// character sh treats specially.
 func ShellQuote(s string) string {
 	if s == "" {
 		return "''"
