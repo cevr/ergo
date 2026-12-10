@@ -722,6 +722,46 @@
       "to": "\t\t\twriteMachoRelocEntry(w, off, uint32(addend)&uint32(0x00ffffff), uint32(0), uint32(2), uint32(0), Arm64RelocAddend)\n",
       "rule": "writeMachoSecRelocs masks a 64-bit ARM64 relocation addend with & 0x00ffffff before narrowing to uint32 so addends >= 2^32 do not fault.",
       "killers": ["compiler/objfmt:law:WriteMachO64EncodesWideArm64Addend"]
+    },
+    {
+      "name": "elfarm64-adrp-page-mask-dropped",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tlet pageDelta = bits.Signed64((target & ^uint64(0xfff)) - (p & ^uint64(0xfff)))\n",
+      "to": "\t\t\t\tlet pageDelta = bits.Signed64((target & ^uint64(0xfff)) - p)\n",
+      "rule": "LinkLinuxArm64 computes the ADRP page delta from the patched site's page (p & ^0xfff), not from p itself, so an ADRP at an unaligned address still reaches the target page.",
+      "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
+    },
+    {
+      "name": "elfarm64-add-lo12-shift-wrong",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tlet patched = (word & ^(uint32(0xfff) << uint32(10))) | (uint32(lo12) << uint32(10))\n",
+      "to": "\t\t\t\tlet patched = (word & ^(uint32(0xfff) << uint32(10))) | (uint32(lo12) << uint32(12))\n",
+      "rule": "LinkLinuxArm64 patches AddAbsLo12Nc into imm12 bits [21:10] (shift 10), so ADRP+ADD pairs reconstruct the exact symbol address.",
+      "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
+    },
+    {
+      "name": "elfarm64-call26-unscaled-bytes",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tlet imm26 = uint32(delta/int64(4)) & uint32(0x3ffffff)\n",
+      "to": "\t\t\t\tlet imm26 = uint32(delta) & uint32(0x3ffffff)\n",
+      "rule": "LinkLinuxArm64 scales a Call26/Jump26 byte delta by 4 into imm26, so BL and B decode to the target address.",
+      "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
+    },
+    {
+      "name": "elfarm64-rw-segment-congruence-broken",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Lay",
+      "from": "\t\tlet dataAddr = AlignUpUint64(LinkBase+rxEnd, uint32(ea64Page)) + (fileOff[int(lkData)] % ea64Page)\n",
+      "to": "\t\tlet dataAddr = AlignUpUint64(LinkBase+rxEnd, uint32(ea64Page)) + (fileOff[int(lkData)] % ea64Page) + uint64(8)\n",
+      "rule": "LinkLinuxArm64 keeps the RW PT_LOAD congruent modulo the 64 KiB page (vaddr % page == offset % page), so the kernel maps .data at the address the header names.",
+      "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
     }
   ]
 }
