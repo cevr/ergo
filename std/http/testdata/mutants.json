@@ -25,6 +25,42 @@
       "killers": [
         "std/http:law:CanonicalOriginNormalizesIPv6"
       ]
+    },
+    {
+      "name": "http-decode-path-plus-is-space",
+      "origin": "wf10 STD-HTTP-DECODE-PATH-HAS-AN-ERGO-ROW",
+      "file": "std/http/decodepath.ergo",
+      "decl": "decodePathBody",
+      "from": "\t\t} else {\n\t\t\tb.WriteByte(c)\n\t\t\ti = i + 1\n\t\t}",
+      "to": "\t\t} else if c == byte('+') {\n\t\t\tb.WriteByte(byte(' '))\n\t\t\ti = i + 1\n\t\t} else {\n\t\t\tb.WriteByte(c)\n\t\t\ti = i + 1\n\t\t}",
+      "rule": "A '+' in a path stays '+': decodePathBody decodes only %XX escapes, as Go's url.PathUnescape does.",
+      "killers": [
+        "std/http:law:DecodePathAgreesWithGo"
+      ]
+    },
+    {
+      "name": "http-decode-path-upper-hex-refused",
+      "origin": "wf10 STD-HTTP-DECODE-PATH-HAS-AN-ERGO-ROW",
+      "file": "std/http/decodepath.ergo",
+      "decl": "isHexByte",
+      "from": "\t(c >= byte('0') && c <= byte('9')) || (c >= byte('a') && c <= byte('f')) || (c >= byte('A') && c <= byte('F'))",
+      "to": "\t(c >= byte('0') && c <= byte('9')) || (c >= byte('a') && c <= byte('f'))",
+      "rule": "A hex digit after '%' is either case, as Go's ishex admits.",
+      "killers": [
+        "std/http:law:DecodePathAgreesWithGo"
+      ]
+    },
+    {
+      "name": "http-decode-path-broken-escape-copied",
+      "origin": "wf10 STD-HTTP-DECODE-PATH-HAS-AN-ERGO-ROW",
+      "file": "std/http/decodepath.ergo",
+      "decl": "decodePathBody",
+      "from": "\t\t} else if c == byte('%') {\n\t\t\treturn BadEscape{Raw: raw}\n\t\t} else {",
+      "to": "\t\t} else {",
+      "rule": "A '%' that two hex digits do not follow is BadEscape, not a copied byte.",
+      "killers": [
+        "std/http:law:DecodePathAgreesWithGo"
+      ]
     }
   ]
 }

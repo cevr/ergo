@@ -526,6 +526,7 @@ http CanonicalOriginNormalizesIPv6	none
 http ChunkingDoesNotMatter	TestStdHTTPLawsRun
 http CredentialPassesUnseen	none
 http CutIsNotAnEvent	TestStdHTTPLawsRun
+http DecodePathAgreesWithGo	none
 http FailureUsesTable	TestStdHTTPLawsRun
 http FeedEachMatchesModel	TestStdHTTPLawsRun
 http FeedMatchesModel	TestStdHTTPLawsRun
