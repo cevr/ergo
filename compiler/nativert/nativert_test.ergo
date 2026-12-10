@@ -38,27 +38,63 @@ func runTaskCtxSuite(onWorkers bool) string needs fs.Writes | exec.Runner | os.S
 	runFreestandingDriver("test_host.c", taskCtxTestC, dir, objs, []string{}, "--as=268435456", runs)
 }
 
-// PerTaskContextInheritsAndIsolatesSiblings builds C because the prebuilt
-// objects hide a source mutant: on four workers or on deterministic
-// schedules (onWorkers), a task starts with the context chain head
-// its spawner had, its own sets reach neither its spawner nor its siblings
-// running at once, and its run gives its spawner's head back
-// (test_host.c, linked with no libc, run under a kernel-enforced memory
-// bound waiting for process exit); the prebuilt runtime nb2 links defines
-// the head's accessors.
-law PerTaskContextInheritsAndIsolatesSiblings(onWorkers bool) {
-	let plat = os.Current()
-	if plat.OS != "linux" || plat.Arch != "amd64" {
-		return
-	}
-	let mut defined = Map[string, bool]{}
-	for obj in PrebuiltLinuxAmd64() {
-		for n in readElfSymbols(obj).Strong {
-			defined[n] = true
+// taskCtxSuite runs test_host.c's laws of the running task's context
+// chain head under the test ambient (onTaskCtxHost).
+type taskCtxSuite {
+	IsActive() bool,
+	Run(onWorkers bool) string,
+
+	// PerTaskContextInheritsAndIsolatesSiblings builds C because the
+	// prebuilt objects hide a source mutant: on four workers or on
+	// deterministic schedules (onWorkers), a task starts with the context
+	// chain head its spawner had, its own sets reach neither its spawner
+	// nor its siblings running at once, and its run gives its spawner's
+	// head back (test_host.c, linked with no libc, run under a
+	// kernel-enforced memory bound waiting for process exit); the prebuilt
+	// runtime nb2 links defines the head's accessors.
+	law PerTaskContextInheritsAndIsolatesSiblings(onWorkers bool) {
+		if !IsActive() {
+			return true
 		}
+		let plat = os.Current()
+		if plat.OS != "linux" || plat.Arch != "amd64" {
+			return true
+		}
+		let mut defined = Map[string, bool]{}
+		for obj in PrebuiltLinuxAmd64() {
+			for n in readElfSymbols(obj).Strong {
+				defined[n] = true
+			}
+		}
+		assert defined.Get("ergo_task_ctx_get") == option.Some{true}
+		assert defined.Get("ergo_task_ctx_set") == option.Some{true}
+		assert Run(onWorkers) == ""
+		true
+	},
+}
+
+type hostTaskCtxSuite {
+	valid  bool,
+	files  fs.Host,
+	writes fs.Host,
+	runner exec.Host,
+	self   os.Host,
+} implements taskCtxSuite
+
+func IsActive(h hostTaskCtxSuite) bool { h.valid }
+
+func Run(h hostTaskCtxSuite, onWorkers bool) string {
+	with context { fs.Files: h.files, fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		runTaskCtxSuite(onWorkers)
 	}
-	assert defined.Get("ergo_task_ctx_get") == option.Some{true}
-	assert defined.Get("ergo_task_ctx_set") == option.Some{true}
-	let rep = with onFreestandingHost { runTaskCtxSuite(onWorkers) }
-	assert rep == ""
+}
+
+let onTaskCtxHost = context needs os.TestAmbient {
+	taskCtxSuite: hostTaskCtxSuite{
+		valid:  true,
+		files:  fs.NewTestHost(),
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+		self:   os.NewTestHost(),
+	},
 }
