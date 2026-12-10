@@ -17,8 +17,8 @@
 // 1 for -1-n), a float the 8 bytes of its IEEE 754 bits, a string a text
 // string of its bytes.
 
-import go math
 import codec
+import math
 import strings
 import testing
 import utf8
