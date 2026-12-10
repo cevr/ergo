@@ -131,6 +131,22 @@ func take(q mut ready) int {
 	best
 }
 
+// ReadyStartsTheHeaviestChainFirst: on one task, of the jobs ready at
+// each start the one with the heaviest chain of jobs above it starts
+// first, the lowest index on a tie (take's rank): job 1's chain
+// 1 <- 3 <- 4 <- 5 outweighs job 0's 0 <- 2, so 1 starts before 0, and
+// the start order is 1, 3, 0, 4, 2, 5 whatever the program's order.
+law ReadyStartsTheHeaviestChainFirst() {
+	let inputs = [][]int{[]int{}, []int{}, []int{0}, []int{1}, []int{3}, []int{4}}
+	let weights = []int{1, 1, 1, 1, 1, 1}
+	let log = sync.NewRef[[]int]([]int{})
+	let got = Ready(inputs, weights, 1, Together, func(i int, ins []option.Option[int]) int {
+		log.Update(func(v []int) []int { v.Append(i) })
+		i
+	})
+	log.Get() == []int{1, 3, 0, 4, 2, 5} && got == []int{0, 1, 2, 3, 4, 5}
+}
+
 // finish ends package i: each importer that waited on it alone becomes
 // ready. A released package readies nothing: what imports it was
 // released with it.
@@ -177,6 +193,34 @@ func release(q mut ready, cycles Cycles) []int {
 		}
 	}
 	out
+}
+
+// OneAtATimeReleasesOnceAtEachStuckPoint: under OneAtATime a release
+// readies only the lowest job left and does not mark the queue released,
+// so the next stuck point releases the next lowest: two disjoint input
+// cycles release 0 at the first stuck point and 2 at the second, each
+// end readying its waiter as any end does.
+law OneAtATimeReleasesOnceAtEachStuckPoint() {
+	let inputs = [][]int{[]int{1}, []int{0}, []int{3}, []int{2}}
+	let weights = []int{1, 1, 1, 1}
+	let mut q = newReady(inputs, weights, 1)
+	let first = release(&q, OneAtATime)
+	let mut ok = first == []int{0} && !q.released
+	let i = take(&q)
+	ok = ok && i == 0
+	finish(&q, i)
+	let j = take(&q)
+	ok = ok && j == 1
+	finish(&q, j)
+	let second = release(&q, OneAtATime)
+	ok = ok && second == []int{2} && !q.released
+	let k = take(&q)
+	ok = ok && k == 2
+	finish(&q, k)
+	let m = take(&q)
+	ok = ok && m == 3
+	finish(&q, m)
+	ok && q.left == 0
 }
 
 // Together is the Cycles under which the jobs left on an input cycle run
