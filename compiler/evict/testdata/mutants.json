@@ -74,6 +74,36 @@
       "rule": "A store another process is evicting (it holds Root/store.lock) is left to it.",
       "killers": ["compiler/evict:law:WritersLoseNoLiveEntry"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "evict-ws8-live-before-unreachable",
+      "origin": "WS8-STORE-LIVE-HEADS-AND-BUDGETS",
+      "file": "compiler/evict/evict.ergo",
+      "decl": "manifestOrder",
+      "from": "\t\tif e.Live {\n\t\t\treachable = reachable.Append(e)\n\t\t} else {\n\t\t\tunreached = unreached.Append(e)\n\t\t}",
+      "to": "\t\tif e.Live {\n\t\t\tunreached = unreached.Append(e)\n\t\t} else {\n\t\t\treachable = reachable.Append(e)\n\t\t}",
+      "rule": "An eviction takes what no live head or workspace manifest reaches before it takes a reachable entry.",
+      "killers": ["compiler/evict:law:StoreEvictsUnreachableFirst"]
+    },
+    {
+      "name": "evict-ws8-removed-workspace-kept-live",
+      "origin": "WS8-STORE-LIVE-HEADS-AND-BUDGETS",
+      "file": "compiler/evict/manifests.ergo",
+      "decl": "ManifestLive",
+      "from": "\theld(d, path) || onDisk(d, m.Root)",
+      "to": "\ttrue",
+      "rule": "The manifest of a workspace whose folder left is dead: ShrinkIdle clears its record and every entry only it reached.",
+      "killers": ["compiler/evict:law:RemovedWorkspaceFreesItsExclusiveEntries"]
+    },
+    {
+      "name": "evict-ws8-ignores-repo-budget",
+      "origin": "WS8-STORE-LIVE-HEADS-AND-BUDGETS",
+      "file": "compiler/evict/evict.ergo",
+      "decl": "manifestOrder",
+      "from": "\tlet mut more = budget > int64(0)",
+      "to": "\tlet mut more = false",
+      "rule": "An eviction takes from a repository over its budget before it takes another repository's reachable entries.",
+      "killers": ["compiler/evict:law:RepoOverBudgetEvictedBeforeRepoUnderBudget"]
     }
   ]
 }

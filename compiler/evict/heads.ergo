@@ -10,17 +10,23 @@ type Head { Identity string, Exe string, Patches []string, Releases []string }
 
 // Heads is what an eviction reads liveness from: the identities of the
 // live heads, their folder tags (Tag), and the patches and releases their
-// locks port.
+// locks port; and the live workspace manifests, the entries they name
+// (Reach) and the repository of each (RepoOf). A manifest of a workspace
+// that left is dead: its record waits for ShrinkIdle (deadManifests).
 type Heads {
-	Identities Map[string, bool],
-	Tags       Map[string, bool],
-	Patches    Map[string, bool],
-	Releases   Map[string, bool],
-	dead       Map[string, bool],
+	Identities    Map[string, bool],
+	Tags          Map[string, bool],
+	Patches       Map[string, bool],
+	Releases      Map[string, bool],
+	dead          Map[string, bool],
+	Manifests     []WorkspaceManifest,
+	Reach         Map[string, bool],
+	RepoOf        Map[string, string],
+	deadManifests []string,
 }
 
 func noHeads() Heads {
-	Heads{Identities: Map[string, bool]{}, Tags: Map[string, bool]{}, Patches: Map[string, bool]{}, Releases: Map[string, bool]{}, dead: Map[string, bool]{}}
+	Heads{Identities: Map[string, bool]{}, Tags: Map[string, bool]{}, Patches: Map[string, bool]{}, Releases: Map[string, bool]{}, dead: Map[string, bool]{}, Manifests: []WorkspaceManifest{}, Reach: Map[string, bool]{}, RepoOf: Map[string, string]{}, deadManifests: []string{}}
 }
 
 // Add makes h a live head of hs.
@@ -40,7 +46,8 @@ func Add(hs Heads, h Head) Heads {
 // LoadHeads reads the head records of root on d: a record is live while a
 // process holds it or while its executable is the file it recorded (its
 // device, inode, size and modification time). The heads in extra are live
-// too. As Go's LoadHeads, the empty identity's tag counts as live.
+// too. As Go's LoadHeads, the empty identity's tag counts as live. It
+// reads the workspace manifests beside the records too (LoadManifests).
 func LoadHeads(d Disk, root string, extra []Head) Heads {
 	let mut hs = Add(noHeads(), Head{Identity: "", Exe: "", Patches: []string{}, Releases: []string{}})
 	for h in extra {
@@ -55,6 +62,7 @@ func LoadHeads(d Disk, root string, extra []Head) Heads {
 		}
 	}
 	hs.Identities = hs.Identities.Delete("")
+	LoadManifests(d, root, &hs)
 	hs
 }
 

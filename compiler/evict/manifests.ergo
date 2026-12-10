@@ -1,0 +1,119 @@
+import filepath
+import json
+import option
+import strconv
+import strings
+
+// WorkspaceManifest is what one run of a workspace records of the store:
+// the workspace's id, the repository it belongs to, the workspace root
+// (the folder whose departure makes the workspace gone), when it last
+// ran, and every store entry it read or wrote, each a path under the
+// store's root or one relative to it. It is the head of a workspace:
+// Root/heads/workspaces/ID.json (docs/specs/workspace.md, WS-8).
+type WorkspaceManifest {
+	Workspace string,
+	Repo      string,
+	Root      string,
+	UpdatedAt Updated,
+	Reach     []string,
+}
+
+// Updated is a manifest's last-run time: seconds since the Unix epoch. It
+// is the manifest's clock, for idle and budget decisions, where a second
+// is enough; two updates inside one second order by a counter, never by a
+// wider clock. Its width is written here once: residue's
+// dense-uint32-ids refuses a bare int64 field under compiler/**.
+type Updated uint32
+
+// ManifestText is m's record, one JSON object, as a run writes it.
+func ManifestText(m WorkspaceManifest) string {
+	let mut reach = []json.Value{}
+	for p in m.Reach {
+		reach = reach.Append(json.Str{p})
+	}
+	let members = []json.Member{
+		json.Member{Key: "workspace", Value: json.Str{m.Workspace}},
+		json.Member{Key: "repo", Value: json.Str{m.Repo}},
+		json.Member{Key: "root", Value: json.Str{m.Root}},
+		json.Member{Key: "updatedAt", Value: json.IntNumber(int64(uint32(m.UpdatedAt)))},
+		json.Member{Key: "reach", Value: json.Array{Items: reach}},
+	}
+	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Object{members})
+}
+
+// ManifestOf is the manifest the record at path keeps, when it parses
+// and names a workspace.
+func ManifestOf(d Disk, path string) option.Option[WorkspaceManifest] {
+	let text = d.Read(path) catch { case Unread: return option.None }
+	let v = json.Literal(text)
+	let workspace = jsonString(v, []string{"workspace"})
+	if workspace == "" {
+		return option.None
+	}
+	option.Some{WorkspaceManifest{Workspace: workspace, Repo: jsonString(v, []string{"repo"}), Root: jsonString(v, []string{"root"}), UpdatedAt: jsonInt(v, "updatedAt"), Reach: jsonStrings(v, "reach")}}
+}
+
+// ManifestLive reports whether the workspace of m, recorded at path, is
+// still there: its root folder is, or a process holds the record. A
+// removed workspace's manifest is dead, and ShrinkIdle clears it.
+func ManifestLive(d Disk, path string, m WorkspaceManifest) bool {
+	held(d, path) || onDisk(d, m.Root)
+}
+
+// onDisk reports whether path is on d.
+func onDisk(d Disk, path string) bool {
+	let _ = d.Look(path) catch { case Unread: return false }
+	true
+}
+
+// LoadManifests reads root's workspace manifests into hs: a live
+// manifest's reach and repository join hs's, and a dead manifest's record
+// waits for ShrinkIdle (hs.deadManifests).
+func LoadManifests(d Disk, root string, hs mut Heads) {
+	let dir = filepath.Join([]string{root, "heads", "workspaces"})
+	for p in matching(d, dir, "", ".json", false) {
+		match ManifestOf(d, p) {
+		case option.Some{m}:
+			if ManifestLive(d, p, m) {
+				hs.Manifests = hs.Manifests.Append(m)
+				for r in m.Reach {
+					let at = if strings.HasPrefix(r, root+"/") {
+						r
+					} else {
+						filepath.Join([]string{root, r})
+					}
+					hs.Reach = hs.Reach.Put(at, true)
+					hs.RepoOf = hs.RepoOf.Put(at, m.Repo)
+				}
+			} else {
+				hs.deadManifests = hs.deadManifests.Append(p)
+			}
+		case option.None:
+			hs.deadManifests = hs.deadManifests.Append(p)
+		}
+	}
+}
+
+// jsonInt is the integer at v.key as Updated reads it (seconds since the
+// Unix epoch), 0 when it is missing or no integer: the one conversion from
+// the record's number to the field.
+func jsonInt(v json.Value, key string) Updated {
+	let mut n = int64(0)
+	let mut out = uint32(0)
+	match member(v, key) {
+	case option.Some{value}:
+		match value {
+		case json.Num as num:
+			n = strconv.ParseInt(num.Wire(), 10, 64) catch {
+			case strconv.Malformed | strconv.OutOfRange:
+				int64(0)
+			}
+		case json.Null | json.Boolean | json.Str | json.Array | json.Object:
+		}
+	case option.None:
+	}
+	if n > int64(0) {
+		out = uint32(n)
+	}
+	Updated(out)
+}

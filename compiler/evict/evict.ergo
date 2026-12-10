@@ -13,6 +13,14 @@
 // live and the store is still over, it says so once (OverCap) and removes
 // nothing more.
 //
+// When workspace manifests are present (WS-8), an entry is live when a
+// live head or a live workspace manifest reaches it, and the order is:
+// every entry no live manifest reaches, oldest first; then the entries of
+// a repository over its budget (DefaultRepoBudget), the repository
+// furthest over first, oldest first; and only then the reachable entries,
+// least recently used first, until the store is under the cap. ShrinkIdle
+// trims the entries and manifests of workspaces that left, with no cap.
+//
 // A removal never corrupts a reader. A folder entry is renamed aside under
 // its exclusive flock, taken without waiting (fs.LockFile locks a folder),
 // so a folder a build of either tool holds is passed over; a file entry is
@@ -39,6 +47,14 @@ let CapVariable = "ERGO_CACHE_MAX"
 
 // DefaultCap is the cap when CapVariable is unset: 10 GiB.
 let DefaultCap = int64(10737418240)
+
+// DefaultCapBytes is the cap when CapVariable is unset: 10 GiB.
+let DefaultCapBytes = DefaultCap
+
+// DefaultRepoBudget is a repository's share of the store: 2 GiB, a fifth
+// of DefaultCapBytes. An eviction takes from a repository over its budget
+// before it takes another repository's live entries (WS-8).
+let DefaultRepoBudget = int64(2147483648)
 
 // BadCap is the refusal of a cap that is no size: the cap stays
 // DefaultCap.
@@ -135,7 +151,13 @@ let otherKind = "other"
 let headKind = "head"
 
 // Live reports whether e, of kind k, is reachable from a live head of h.
+// When workspace manifests are present, a manifest's reach is a head's
+// too, and the kinds whose rule made them always live are live only when
+// one reaches them.
 func Live(k Of, e Entry, h Heads) bool {
+	if h.Manifests.Len() > 0 && k != HeadRecord && reached(h, e) {
+		return true
+	}
 	match k {
 	case ToolchainCopy:
 		e.Meta != "" && h.Patches.Get(e.Meta) != option.None
@@ -151,10 +173,15 @@ func Live(k Of, e Entry, h Heads) bool {
 	case ToolchainRelease:
 		h.Releases.Get(e.Meta) != option.None
 	case Proof | Verdict | Download:
-		true
+		h.Manifests.Len() == 0
 	case HeadRecord:
 		e.Paths.Len() > 0 && h.dead.Get(e.Paths[0]) == option.None
 	}
+}
+
+// reached reports whether a live workspace manifest names one of e's paths.
+func reached(h Heads, e Entry) bool {
+	slices.Any(e.Paths, func(p string) bool { h.Reach.Get(p) != option.None })
 }
 
 func listOf(k Of, w mut walker) []Entry {
@@ -283,21 +310,60 @@ func Measure(d Disk, root string, h Heads) []Entry {
 // Plan is the eviction of root's entries to cap against h, without
 // removing anything: what Evict would remove, by kind, and the size after.
 func Plan(d Disk, root string, h Heads, cap int64) Result {
-	evictEntries(Measure(d, root, h), cap, func(_ Entry) bool { true })
+	evictEntries(Measure(d, root, h), cap, DefaultRepoBudget, h.RepoOf, h.Manifests.Len() > 0, func(_ Entry) bool { true })
 }
 
 // Evict removes, from root on d, the entries an eviction to cap against h
 // takes. An entry a build holds stays, and the next one in the order goes
 // in its place.
 func Evict(d Disk, root string, h Heads, cap int64) Result {
-	evictEntries(Measure(d, root, h), cap, func(e Entry) bool { remove(d, root, e) })
+	evictEntries(Measure(d, root, h), cap, DefaultRepoBudget, h.RepoOf, h.Manifests.Len() > 0, func(e Entry) bool { remove(d, root, e) })
 }
 
-// evictEntries is the eviction of entries to cap: it takes the non-live
-// ones, the kinds with the most non-live bytes first and the least
-// recently used first in a kind, while the total is over cap. take removes
-// one entry and reports whether it did; one it could not remove is held.
-func evictEntries(entries []Entry, cap int64, take func(e Entry) bool) Result {
+// ShrinkIdle trims an idle store without a build: it removes the records
+// of workspaces that left and every entry no live head or manifest
+// reaches, and keeps every reachable entry.
+func ShrinkIdle(d Disk, root string) Result {
+	let h = LoadHeads(d, root, []Head{})
+	for p in h.deadManifests {
+		let _ = removeRecord(d, p)
+	}
+	let entries = Measure(d, root, h)
+	let mut before = int64(0)
+	let mut after = int64(0)
+	let mut examined = 0
+	let mut held = 0
+	let mut removed = []string{}
+	for e in entries {
+		before = before + e.Bytes
+		if e.Live {
+			after = after + e.Bytes
+			continue
+		}
+		examined = examined + 1
+		if remove(d, root, e) {
+			removed = removed.Append(e.Paths[0])
+		} else {
+			held = held + 1
+			after = after + e.Bytes
+		}
+	}
+	Result{Cap: int64(0), Before: before, After: after, ByKind: []KindBytes{}, Removed: removed, Entries: entries.Len(), Examined: examined, Held: held, Over: option.None}
+}
+
+// step is one entry of an eviction's order: whether it is a step of the
+// per-repository budget's pass (taken only while its repository is over
+// budget) and that repository.
+type step { entry Entry, budgeted bool, repo string }
+
+// evictEntries is the eviction of entries to cap: with manifests it takes
+// the entries no manifest reaches, oldest first, then a repository's over
+// its budget, then the reachable ones least recently used first; without
+// them it takes the non-live ones, the kinds with the most non-live bytes
+// first and the least recently used first in a kind; while the total is
+// over cap. take removes one entry and reports whether it did; one it
+// could not remove is held.
+func evictEntries(entries []Entry, cap int64, budget int64, repos Map[string, string], byManifests bool, take func(e Entry) bool) Result {
 	let mut kinds = []KindBytes{}
 	let mut at = Map[string, int]{}
 	let mut dead = []Entry{}
@@ -328,25 +394,45 @@ func evictEntries(entries []Entry, cap int64, take func(e Entry) bool) Result {
 			int64(0)
 		}
 	}
-	let order = slices.SortStableFunc(dead, func(a Entry, b Entry) int {
-		let da = deadOf(a.Kind)
-		let db = deadOf(b.Kind)
-		if da != db {
-			return if db < da { -1 } else { 1 }
+	let mut repoLeft = Map[string, int64]{}
+	let mut order = []step{}
+	if byManifests {
+		let built, left = manifestOrder(entries, repos, budget)
+		order = built
+		repoLeft = left
+	} else {
+		for e in slices.SortStableFunc(dead, func(a Entry, b Entry) int {
+			let da = deadOf(a.Kind)
+			let db = deadOf(b.Kind)
+			if da != db {
+				return if db < da { -1 } else { 1 }
+			}
+			if a.Kind != b.Kind {
+				return strings.Compare(a.Kind, b.Kind)
+			}
+			if a.Used != b.Used {
+				return if a.Used < b.Used { -1 } else { 1 }
+			}
+			strings.Compare(a.Paths[0], b.Paths[0])
+		}) {
+			order = order.Append(step{entry: e, budgeted: false, repo: ""})
 		}
-		if a.Kind != b.Kind {
-			return strings.Compare(a.Kind, b.Kind)
-		}
-		if a.Used != b.Used {
-			return if a.Used < b.Used { -1 } else { 1 }
-		}
-		strings.Compare(a.Paths[0], b.Paths[0])
-	})
+	}
 	let mut after = before
 	let mut examined = entries.Len()
 	let mut held = 0
 	let mut removed = []string{}
-	for e in order {
+	for t in order {
+		let e = t.entry
+		if t.budgeted {
+			match repoLeft.Get(t.repo) {
+			case option.Some{n}:
+				if n <= int64(0) {
+					continue
+				}
+			case option.None:
+			}
+		}
 		if after <= cap {
 			break
 		}
@@ -357,6 +443,9 @@ func evictEntries(entries []Entry, cap int64, take func(e Entry) bool) Result {
 		}
 		removed = removed.Append(e.Paths[0])
 		after = after - e.Bytes
+		if t.repo != "" {
+			repoLeft = repoLeft.Put(t.repo, repoLeft.Get(t.repo).GetOr(int64(0))-e.Bytes)
+		}
 		match at.Get(e.Kind) {
 		case option.Some{i}:
 			kinds[i].Removed = kinds[i].Removed + 1
@@ -369,6 +458,87 @@ func evictEntries(entries []Entry, cap int64, take func(e Entry) bool) Result {
 	})
 	let over = if after > cap { option.Some{OverCap{Cap: cap, Bytes: after, ByKind: byKind}} } else { option.None }
 	Result{Cap: cap, Before: before, After: after, ByKind: byKind, Removed: removed, Entries: entries.Len(), Examined: examined, Held: held, Over: over}
+}
+
+// manifestOrder is the order an eviction takes a store's entries in when
+// workspace manifests are present: the entries no live head reaches,
+// oldest first; then the entries of every repository over its budget, the
+// repository furthest over first, oldest first; then the reachable
+// entries, least recently used first. repoLeft starts as each
+// repository's bytes, so the budget's steps stop once it is under.
+func manifestOrder(entries []Entry, repos Map[string, string], budget int64) ([]step, Map[string, int64]) {
+	let byAge = func(a Entry, b Entry) int {
+		if a.Used != b.Used {
+			return if a.Used < b.Used { -1 } else { 1 }
+		}
+		strings.Compare(a.Paths[0], b.Paths[0])
+	}
+	let mut unreached = []Entry{}
+	let mut reachable = []Entry{}
+	for e in entries {
+		if e.Live {
+			reachable = reachable.Append(e)
+		} else {
+			unreached = unreached.Append(e)
+		}
+	}
+	let mut out = []step{}
+	for e in slices.SortStableFunc(unreached, byAge) {
+		out = out.Append(step{entry: e, budgeted: false, repo: ""})
+	}
+	let aged = slices.SortStableFunc(reachable, byAge)
+	let mut taken = Map[string, bool]{}
+	let mut repoLeft = Map[string, int64]{}
+	for e in aged {
+		let r = repoOf(repos, e)
+		if r != "" {
+			repoLeft = repoLeft.Put(r, repoLeft.Get(r).GetOr(int64(0))+e.Bytes)
+		}
+	}
+	let start = repoLeft
+	let mut more = budget > int64(0)
+	for more {
+		let mut best = ""
+		let mut over = int64(0)
+		for r, n in repoLeft {
+			if n > budget && n > over {
+				best = r
+				over = n
+			}
+		}
+		if best == "" {
+			more = false
+			continue
+		}
+		let mut found = false
+		for e in aged {
+			if !found && taken.Get(e.Paths[0]) == option.None && repoOf(repos, e) == best {
+				out = out.Append(step{entry: e, budgeted: true, repo: best})
+				taken = taken.Put(e.Paths[0], true)
+				repoLeft = repoLeft.Put(best, repoLeft.Get(best).GetOr(int64(0))-e.Bytes)
+				found = true
+			}
+		}
+		if !found {
+			repoLeft = repoLeft.Put(best, budget)
+		}
+	}
+	for e in aged {
+		if taken.Get(e.Paths[0]) == option.None {
+			out = out.Append(step{entry: e, budgeted: false, repo: ""})
+		}
+	}
+	(out, start)
+}
+
+// repoOf is e's repository, "" when no live manifest names it.
+func repoOf(repos Map[string, string], e Entry) string {
+	match repos.Get(e.Paths[0]) {
+	case option.Some{r}:
+		r
+	case option.None:
+		""
+	}
 }
 
 // remove takes entry e out of root on d, and reports whether it did.
@@ -811,7 +981,7 @@ func uniqueBytes(d MemoryDisk, root string) int64 {
 	n
 }
 
-type modelEntry { path string, live bool, held bool }
+type modelEntry { path string, live bool, held bool, repo string }
 
 type model { disk MemoryDisk, root string, self Head, cap int64, entries []modelEntry }
 
@@ -861,7 +1031,7 @@ func seededStore(seed uint64) model {
 			d.Remove(exe) catch { case Unread: }
 		}
 		tools = tools.Append(tool{head: h, live: live})
-		entries = entries.Append(modelEntry{path: record, live: live, held: false})
+		entries = entries.Append(modelEntry{path: record, live: live, held: false, repo: ""})
 	}
 	tools = tools.Append(tool{head: Head{Identity: "sha256:unrecorded", Exe: "", Patches: []string{"patch-unrecorded"}, Releases: []string{}}, live: false})
 	let pick = func() tool { tools[r.IntN(tools.Len())] }
@@ -873,12 +1043,12 @@ func seededStore(seed uint64) model {
 		PutFile(d, dir+"/manifest.json", int64(manifest.Len()), manifest, at(), uint64(0))
 		PutFile(d, dir+"/goroot/compile", size(), "", at(), uint64(0))
 		PutFile(d, root+"/irc/toolchain/go1.27.4.linux-amd64/work/patched-\(i)/gocache/a", size(), "", at(), uint64(0))
-		entries = entries.Append(modelEntry{path: dir, live: t.live, held: false})
+		entries = entries.Append(modelEntry{path: dir, live: t.live, held: false, repo: ""})
 	}
 	for i in 0..(1 + r.IntN(4)) {
 		let dir = root + "/toolchain/go1.27.4.linux-amd64/patched-\(i)"
 		PutFile(d, dir+"/src/f.go", size(), "", at(), uint64(0))
-		entries = entries.Append(modelEntry{path: dir, live: false, held: false})
+		entries = entries.Append(modelEntry{path: dir, live: false, held: false, repo: ""})
 	}
 	// A snapshot is one content file under std/content, with a name in the
 	// tag of each tool that wrote it (WriteShared): the first two snapshots
@@ -941,7 +1111,7 @@ func seededStore(seed uint64) model {
 	// A snapshot's names are as live as the entry is: one live tag keeps
 	// every name of the shared inode, a dead tag's own name too.
 	for i in 0..names.Len() {
-		entries = entries.Append(modelEntry{path: names[i], live: liveIno.Get(inos[i]) != option.None, held: false})
+		entries = entries.Append(modelEntry{path: names[i], live: liveIno.Get(inos[i]) != option.None, held: false, repo: ""})
 	}
 	for i in 0..(1 + r.IntN(6)) {
 		let t = pick()
@@ -954,17 +1124,17 @@ func seededStore(seed uint64) model {
 		if held {
 			Hold(d, dir)
 		}
-		entries = entries.Append(modelEntry{path: dir, live: t.live, held: held})
+		entries = entries.Append(modelEntry{path: dir, live: t.live, held: held, repo: ""})
 	}
 	for i in 0..(2 + r.IntN(10)) {
 		let p = root + "/go/blobs/b\(i)"
 		PutFile(d, p, size(), "blob \(i)", at(), uint64(0))
-		entries = entries.Append(modelEntry{path: p, live: false, held: false})
+		entries = entries.Append(modelEntry{path: p, live: false, held: false, repo: ""})
 	}
 	for i in 0..(1 + r.IntN(3)) {
 		let p = root + "/laws/v\(i)"
 		PutFile(d, p, size(), "proof \(i)", at(), uint64(0))
-		entries = entries.Append(modelEntry{path: p, live: true, held: false})
+		entries = entries.Append(modelEntry{path: p, live: true, held: false, repo: ""})
 	}
 	let mut total = int64(0)
 	for p in Paths(d) {
@@ -974,4 +1144,141 @@ func seededStore(seed uint64) model {
 		}
 	}
 	model{disk: d, root: root, self: self, cap: int64(r.IntN(int(total) + 1)), entries: entries}
+}
+
+// StoreEvictsUnreachableFirst: on a store of live workspace manifests, an
+// eviction to a cap that only removing every unreached entry can meet
+// takes no entry a live head or manifest reaches while an unheld
+// unreached entry is left, keeps every held entry, and ends under the cap
+// or with every entry left live or held.
+law StoreEvictsUnreachableFirst(seed uint64) {
+	let m = seededWorkspaceStore(seed)
+	let h = LoadHeads(m.disk, m.root, []Head{m.self})
+	let entries = Measure(m.disk, m.root, h)
+	let total = sumBytes(entries)
+	let mut unreached = int64(0)
+	for e in entries {
+		if !e.Live {
+			unreached = unreached + e.Bytes
+		}
+	}
+	let r = Evict(m.disk, m.root, h, total-unreached)
+	let keptUnreached = slices.Any(m.entries, func(e modelEntry) bool { !e.live && !e.held && present(m.disk, e.path) })
+	let lostReached = slices.Any(m.entries, func(e modelEntry) bool { e.live && !present(m.disk, e.path) })
+	let heldKept = slices.All(m.entries, func(e modelEntry) bool { !e.held || present(m.disk, e.path) })
+	let under = r.After <= r.Cap || slices.All(m.entries, func(e modelEntry) bool { e.live || e.held || !present(m.disk, e.path) })
+	under && !(keptUnreached && lostReached) && heldKept
+}
+
+// RemovedWorkspaceFreesItsExclusiveEntries: the manifest of a workspace
+// whose folder left is dead: ShrinkIdle clears its record and every entry
+// only it reached, and keeps every entry a live workspace's manifest
+// reaches and every held entry.
+law RemovedWorkspaceFreesItsExclusiveEntries(seed uint64) {
+	let m = seededWorkspaceStore(seed)
+	let _ = ShrinkIdle(m.disk, m.root)
+	let goneGone = slices.All(m.entries, func(e modelEntry) bool { e.repo != "gone" || !present(m.disk, e.path) })
+	let liveKept = slices.All(m.entries, func(e modelEntry) bool { !e.live || present(m.disk, e.path) })
+	let heldKept = slices.All(m.entries, func(e modelEntry) bool { !e.held || present(m.disk, e.path) })
+	goneGone && liveKept && heldKept
+}
+
+// RepoOverBudgetEvictedBeforeRepoUnderBudget: alpha's entries are over
+// DefaultRepoBudget together and beta's under it, beta's older, and the
+// cap is met once alpha is under its budget: the eviction takes two of
+// alpha's entries before any of beta's, keeps every held entry, and ends
+// under the cap.
+law RepoOverBudgetEvictedBeforeRepoUnderBudget(seed uint64) {
+	let m = seededWorkspaceStore(seed)
+	let h = LoadHeads(m.disk, m.root, []Head{m.self})
+	let entries = Measure(m.disk, m.root, h)
+	let total = sumBytes(entries)
+	let mut unreached = int64(0)
+	for e in entries {
+		if !e.Live {
+			unreached = unreached + e.Bytes
+		}
+	}
+	let r = Evict(m.disk, m.root, h, total-unreached-DefaultRepoBudget)
+	let mut alphaBefore = 0
+	let mut betaBefore = 0
+	for p in r.Removed {
+		match h.RepoOf.Get(p) {
+		case option.Some{repo}:
+			if betaBefore == 0 && repo == "beta" {
+				betaBefore = alphaBefore + 1
+			}
+			if repo == "alpha" && betaBefore == 0 {
+				alphaBefore = alphaBefore + 1
+			}
+		case option.None:
+		}
+	}
+	let betaKept = slices.All(m.entries, func(e modelEntry) bool { e.repo != "beta" || present(m.disk, e.path) })
+	let heldKept = slices.All(m.entries, func(e modelEntry) bool { !e.held || present(m.disk, e.path) })
+	r.After <= r.Cap && betaKept && heldKept && alphaBefore >= 2
+}
+
+// seededWorkspaceStore is a store of two repositories' live workspaces, a
+// workspace that left, proofs no manifest reaches, and one held module:
+// each entry's liveness is what the manifests the generator wrote reach.
+// alpha's four proofs are over DefaultRepoBudget together, beta's two
+// proofs and held module are under it and older, so an eviction's budget
+// order is observable.
+func seededWorkspaceStore(seed uint64) model {
+	let r = rand.Seeded(seed)
+	let d = NewMemoryDisk()
+	let root = "/s"
+	PutDir(d, root, int64(1))
+	let self = Head{Identity: "sha256:ws", Exe: "", Patches: []string{}, Releases: []string{}}
+	let mut entries = []modelEntry{}
+	let mut alphaReach = []string{}
+	for i in 0..4 {
+		let p = root + "/laws/alpha\(i)"
+		PutFile(d, p, DefaultRepoBudget/int64(2), "alpha proof \(i)", int64(200+r.IntN(100))*int64(60000000000), uint64(0))
+		alphaReach = alphaReach.Append("laws/alpha\(i)")
+		entries = entries.Append(modelEntry{path: p, live: true, held: false, repo: "alpha"})
+	}
+	let mut betaReach = []string{}
+	for i in 0..2 {
+		let p = root + "/laws/beta\(i)"
+		PutFile(d, p, DefaultRepoBudget/int64(4), "beta proof \(i)", int64(1+r.IntN(100))*int64(60000000000), uint64(0))
+		betaReach = betaReach.Append("laws/beta\(i)")
+		entries = entries.Append(modelEntry{path: p, live: true, held: false, repo: "beta"})
+	}
+	let held = root + "/modules/held"
+	PutDir(d, held, int64(60000000000))
+	PutFile(d, held+"/ergo-manifest.json", int64(2), "{}", int64(60000000000), uint64(0))
+	Hold(d, held)
+	betaReach = betaReach.Append("modules/held")
+	entries = entries.Append(modelEntry{path: held, live: true, held: true, repo: "beta"})
+	PutDir(d, root+"/ws/alpha", int64(1))
+	PutDir(d, root+"/ws/beta", int64(1))
+	let mut goneReach = []string{}
+	for i in 0..2 {
+		let p = root + "/laws/gone\(i)"
+		PutFile(d, p, int64(1+r.IntN(4000)), "gone proof \(i)", int64(300+r.IntN(100))*int64(60000000000), uint64(0))
+		goneReach = goneReach.Append("laws/gone\(i)")
+		entries = entries.Append(modelEntry{path: p, live: false, held: false, repo: "gone"})
+	}
+	for i in 0..2 {
+		let p = root + "/laws/unreached\(i)"
+		PutFile(d, p, int64(1+r.IntN(4000)), "unreached proof \(i)", int64(300+r.IntN(100))*int64(60000000000), uint64(0))
+		entries = entries.Append(modelEntry{path: p, live: false, held: false, repo: ""})
+	}
+	let dir = root + "/heads/workspaces"
+	PutDir(d, dir, int64(1))
+	let alphaAt = dir + "/alpha.json"
+	let alphaText = ManifestText(WorkspaceManifest{Workspace: "alpha", Repo: "alpha", Root: root + "/ws/alpha", UpdatedAt: Updated(uint32(1)), Reach: alphaReach})
+	PutFile(d, alphaAt, int64(alphaText.Len()), alphaText, int64(1), uint64(0))
+	entries = entries.Append(modelEntry{path: alphaAt, live: true, held: false, repo: "alpha"})
+	let betaAt = dir + "/beta.json"
+	let betaText = ManifestText(WorkspaceManifest{Workspace: "beta", Repo: "beta", Root: root + "/ws/beta", UpdatedAt: Updated(uint32(1)), Reach: betaReach})
+	PutFile(d, betaAt, int64(betaText.Len()), betaText, int64(1), uint64(0))
+	entries = entries.Append(modelEntry{path: betaAt, live: true, held: false, repo: "beta"})
+	let goneAt = dir + "/gone.json"
+	let goneText = ManifestText(WorkspaceManifest{Workspace: "gone", Repo: "gone", Root: root + "/ws/gone", UpdatedAt: Updated(uint32(1)), Reach: goneReach})
+	PutFile(d, goneAt, int64(goneText.Len()), goneText, int64(1), uint64(0))
+	entries = entries.Append(modelEntry{path: goneAt, live: false, held: false, repo: "gone"})
+	model{disk: d, root: root, self: self, cap: int64(0), entries: entries}
 }
