@@ -520,6 +520,26 @@
       "to": "\t\tif false && filter != \"\" && !testexec.MatchRegex(keep, c.Name) && !testexec.MatchRegex(keep, c.Label) {\n",
       "rule": "-k keeps only the tests and laws whose name matches.",
       "killers": ["compiler/nb2/backend:law:DirectBackendTestRunsPassingAndFailingPackages"]
+    },
+    {
+      "name": "nb2-backend-prelude-callee-skips-prelude-metas",
+      "origin": "wf10 NB2-SELF-SCORE-INCLUDES-PRELUDE-BODY-CALLEES r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\t\tlet isPrelude = dep.Path == \"prelude\"\n\t\tif !isPrelude {\n\t\t\tpkgOrder = pkgOrder.Append(dep.Path)\n\t\t}\n",
+      "to": "\t\tlet isPrelude = dep.Path == \"prelude\"\n\t\tif isPrelude {\n\t\t\tcontinue\n\t\t}\n\t\tpkgOrder = pkgOrder.Append(dep.Path)\n",
+      "rule": "Score lowers prelude functions alongside non-prelude declarations so buildReach and probe links resolve prelude body callees instead of reporting missing prelude#N.",
+      "killers": ["compiler/nb2/backend:law:ScoreResolvesPreludeAliasCallees"]
+    },
+    {
+      "name": "nb2-backend-prelude-callee-counts-prelude-totals",
+      "origin": "wf10 NB2-SELF-SCORE-INCLUDES-PRELUDE-BODY-CALLEES r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\tfor oi, o in outcomes {\n\t\tif metas[oi].IsPrelude {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\tfor oi, o in outcomes {\n\t\tif false && metas[oi].IsPrelude {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "Wide scoreboard totals skip prelude outcomes so lowering prelude bodies into reachNode never distorts non-prelude function counts.",
+      "killers": ["compiler/nb2/backend:law:ScoreResolvesPreludeAliasCallees"]
     }
   ]
 }
