@@ -395,6 +395,51 @@ func instanceValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 	some(ownShown(s, f, store.TSubst(s, f.Sig, args)))
 }
 
+// bareGenericUnitVariant is the type of the value Name[Args] when Name
+// is a generic record of the package or of an import with no fields and
+// all its type arguments written (cmp.Natural[int] passed to
+// slices.SortBy): the instance, as the literal Name[Args]{} gets it (the
+// Go checker's needValue: a bare record with no fields is a value, D-B2);
+// none for any other index expression.
+func bareGenericUnitVariant(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ie syntax.IndexExpr) option.Option[dense.ID[store.TKey]] {
+	let tr = tree(k, t.file)
+	let head = unparen(tr, ie.X)
+	let hk = syntax.KindOf(tr, head)
+	let n = syntax.Len(ie.Indices)
+	let unit = if hk == syntax.KIdent {
+		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, head)) {
+		case bind.Declared:
+			let r = recOf(*s, k, types.NameText(k.Parsed[t.file], head))
+			r >= 0 && !k.Recs[r].Op && k.Recs[r].Fields.Len() == 0 && k.Recs[r].Params.Len() == n
+		case _:
+			false
+		}
+	} else if hk == syntax.KSelectorExpr && k.Deps.Len() > 0 {
+		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, syntax.SelectorExprOf(tr, head).Sel)) {
+		case bind.Imported as im:
+			let i = int(im.Ref.Import) - 1
+			let paths = store.ImportPaths(*s)
+			let di = if i >= 0 && i < paths.Len() { depOf(k, paths[i]) } else { -1 }
+			if di < 0 {
+				false
+			} else {
+				let d = k.Deps[di]
+				let r = recOf(d.S, d.K, store.DeclText(d.S, int(im.Ref.Decl)))
+				r >= 0 && !d.K.Recs[r].Op && d.K.Recs[r].Fields.Len() == 0 && d.K.Recs[r].Params.Len() == n
+			}
+		case _:
+			false
+		}
+	} else {
+		false
+	}
+	if n == 0 || !unit {
+		return option.None
+	}
+	let ty = types.Resolve(s, envOf(*s, k, *t), x)
+	if valid(*s, ty) { some(ty) } else { option.None }
+}
+
 func note(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 	t.typed = t.typed + 1
 	if t.record {
@@ -2161,6 +2206,13 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		noteTry(s, k, t, te.X)
 		out
 	case syntax.IndexExpr as ie:
+		match bareGenericUnitVariant(s, k, t, x, ie) {
+		case option.Some[dense.ID[store.TKey]] as b:
+			// Its head and type arguments are a type, typed as no
+			// expression, as the literal Name[Args]{}'s are.
+			return b
+		case option.None:
+		}
 		let xt = expr(s, k, t, ie.X, Free)
 		let mut out option.Option[dense.ID[store.TKey]] = option.None
 		match xt {
@@ -2860,6 +2912,64 @@ law TuplePatternsInFieldsAreTyped(n int) {
 		}
 	}
 	calls == 1
+}
+
+// BareGenericUnitVariantArgumentIsTyped: a generic record of no fields
+// written with its type arguments and no braces (cmp.Natural[int] passed
+// to slices.SortBy) is a value of its instance, the type a let written
+// Nat[int] declares, so the generic call that takes it records its
+// instance, its order parameter inferred; the Go checker types it so
+// (expr.go needValue, D-B2).
+law BareGenericUnitVariantArgumentIsTyped(n int) {
+	let src = "type Ord[T] {\n\tCompare(a T, b T) int,\n}\n\ntype Nat[T] {} implements Ord[T]\n\nfunc Compare[T](_ Nat[T], a T, b T) int { 0 }\n\nfunc pick[T any, O Ord[T]](o O, a T) T { a }\n\nfunc f(p int) int { pick(Nat[int], p + \(n % 7)) }\n\nfunc g(p int) int {\n\tlet o Nat[int] = Nat[int]\n\tpick(o, p)\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let p = files[0].Parsed
+	let tr = p.Tree
+	let mut bareAt option.Option[dense.ID[store.PNode]] = option.None
+	let mut callAt option.Option[dense.ID[store.PNode]] = option.None
+	let mut written option.Option[dense.ID[store.TKey]] = option.None
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let text = syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]
+		let kd = syntax.KindOf(tr, x)
+		let at = option.Some[dense.ID[store.PNode]]{Value: bind.PNodeOf(ps, 0, x)}
+		if kd == syntax.KIndexExpr && text == "Nat[int]" && !isSome(bareAt) {
+			bareAt = at
+		} else if kd == syntax.KCallExpr && text.Len() > 15 && text[0:15] == "pick(Nat[int], " {
+			callAt = at
+		} else if kd == syntax.KVarSpec {
+			written = DefType(t, bind.PNodeOf(ps, 0, syntax.Item(tr, syntax.VarSpecOf(tr, x).Names, 0)))
+		}
+	}
+	let mut bareT option.Option[dense.ID[store.TKey]] = option.None
+	for e in t.Entries {
+		let at = option.Some[dense.ID[store.PNode]]{Value: e.At}
+		if at == bareAt {
+			bareT = some(e.T)
+		}
+	}
+	let bt = match bareT {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return false
+	}
+	if t.LookupDiags.Len() > 0 || bareT != written || store.KindOfType(s, bt) != store.KInstance {
+		return false
+	}
+	let mut found = false
+	for e in t.Insts {
+		let call = option.Some[dense.ID[store.PNode]]{Value: e.Call}
+		if call == callAt && e.Args.Len() == 2 && e.Args[1] == bt && store.KindOfType(s, e.Args[0]) == store.KBasic {
+			found = true
+		}
+	}
+	found
 }
 
 // PositionalRecordPatternsAreTyped: the names an all-positional record
