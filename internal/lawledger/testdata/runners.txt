@@ -1057,6 +1057,7 @@ stream GroupedWithinMatchesModel	TestStdStreamLawsRun
 stream GroupedWithinStops	TestStdStreamLawsRun
 stream ThrottleMatchesModel	TestStdStreamLawsRun
 stream ThrottleStops	TestStdStreamLawsRun
+strings AfterLastAgreesWithLastIndex	none
 strings BuilderConcatenates	TestStdTextRuns2
 strings BytesRoundTrip	TestStdTextRuns2
 strings CompareIsAntisymmetric	none
