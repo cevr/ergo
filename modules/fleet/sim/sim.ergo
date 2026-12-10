@@ -1,7 +1,12 @@
 // Package sim runs N fleet nodes (2 to 5) in one process over one shared
 // object store, one manual clock and one seeded draw of fault events:
-// claims, restores, routed writes, renewals, partitions, pauses, crashes
-// and restarts. It is the fleet's end-to-end schedule in miniature: the
+// reads, claims, restores, routed writes, renewals, partitions, pauses,
+// crashes and restarts. Reads and claims are separate steps, so a claim
+// can land on a read another node has since superseded, as on the wire.
+// A claim does not restore: restore is its own step, so two claims at one
+// epoch can interleave their restores, as they would on the wire. The race
+// step reads at two nodes, claims at the second and then at the first, so a
+// claim on a superseded read is drawn as often as a claimable record arises. It is the fleet's end-to-end schedule in miniature: the
 // same owner and route steps the wire runs, with the faults a fleet
 // meets, drawn from the seed. Run(cfg) records a canonical trace, the
 // acknowledged writes and the committed chain of every cell, and checks
@@ -13,11 +18,12 @@
 // same trace (SimSameSeedSameTrace), and across faults every acked
 // write survives (SimLinearizableCommitsAcrossFaults). Nothing here
 // reads a socket or a wall clock: the store is memory behind a per-node
-// gate a partition closes, and time is time.Manual.
+// fault.Gate (modules/fleet/objstore/fault) a partition closes, and time is time.Manual.
 
 import bits
 import core
 import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/objstore/fault
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/fleet/route
 import github.com/cevr/ergo/modules/objstore/memory
@@ -27,7 +33,6 @@ import rand
 import slices
 import strconv
 import strings
-import sync
 import time
 
 let leaseCfg = owner.Config{TTL: 3s, Skew: 1s}
@@ -44,12 +49,14 @@ let kCrash = 6
 let kRestart = 7
 let kPause = 8
 let kRestore = 9
+let kRead = 10
+let kRace = 11
 
-// kinds is the event draw: routed writes and claims are the common
-// steps, advance moves every lease, and each fault is rare. The first
+// kinds is the event draw: routed writes, reads and claims are the
+// common steps, advance moves every lease, and each fault is rare. The first
 // entry is advance, the step a draw that lost its seed would always
 // take (fleet-sim-unseeded-step).
-let kinds = []int{kAdvance, kAdvance, kAdvance, kClaim, kClaim, kRestore, kRoute, kRoute, kRoute, kRoute, kRoute, kRenew, kRenew, kPartition, kHeal, kHeal, kCrash, kRestart, kRestart, kPause}
+let kinds = []int{kAdvance, kAdvance, kAdvance, kRead, kRead, kClaim, kClaim, kClaim, kRestore, kRoute, kRoute, kRoute, kRoute, kRoute, kRenew, kRenew, kPartition, kHeal, kHeal, kCrash, kRestart, kRestart, kPause, kRace, kRace}
 
 let nodeNames = []string{"a", "b", "c", "d", "e"}
 
@@ -67,53 +74,7 @@ type AckedWrite { Cell owner.Cell, Id string, Epoch int }
 // is one ("" when the run held).
 type SimResult { Trace string, Committed []string, Acked []AckedWrite, Violations []string, ReplayCmd string }
 
-// gate is one node's view of the shared store: it forwards every
-// operation to the one memory store until a drawn partition closes it,
-// when each operation fails Unavailable, as a severed node's would. The
-// flag is a shared Ref, so every copy of a gate (the node's bucket
-// included) sees the partition and the heal.
-type gate { inner memory.Store, down sync.Ref[bool] } implements objstore.Store
-
-// gateFresh is the context objstore's laws run gate under: an open gate
-// on an empty store, rebuilt for each run as package memory's fresh is.
-let gateFresh = context { objstore.Store: gate{inner: memory.New(), down: sync.NewRef[bool](false)}, objstore.Objects: gate{inner: memory.New(), down: sync.NewRef[bool](false)} }
-
-func Get(g gate, key objstore.Key, r objstore.Range) objstore.Object fails objstore.NotFound | objstore.Unavailable {
-	if g.down.Get() {
-		return objstore.Unavailable{Store: "sim-fault", Reason: "partition"}
-	}
-	try g.inner.Get(key, r)
-}
-
-func CreateIfAbsent(g gate, key objstore.Key, bytes string) objstore.Tag fails objstore.Exists | objstore.Unavailable {
-	if g.down.Get() {
-		return objstore.Unavailable{Store: "sim-fault", Reason: "partition"}
-	}
-	try g.inner.CreateIfAbsent(key, bytes)
-}
-
-func PutIfMatch(g gate, key objstore.Key, bytes string, tag objstore.Tag) objstore.Tag fails objstore.Stale | objstore.Unavailable {
-	if g.down.Get() {
-		return objstore.Unavailable{Store: "sim-fault", Reason: "partition"}
-	}
-	try g.inner.PutIfMatch(key, bytes, tag)
-}
-
-func Delete(g gate, key objstore.Key) fails objstore.Unavailable {
-	if g.down.Get() {
-		return objstore.Unavailable{Store: "sim-fault", Reason: "partition"}
-	}
-	try g.inner.Delete(key)
-}
-
-func List(g gate, prefix string) []objstore.Key fails objstore.Unavailable {
-	if g.down.Get() {
-		return objstore.Unavailable{Store: "sim-fault", Reason: "partition"}
-	}
-	try g.inner.List(prefix)
-}
-
-type simNode { Name owner.Name, Gate gate, Up bool, Paused bool, PauseLeft int, H owner.Holder, Rt route.Router }
+type simNode { Name owner.Name, Gate fault.Gate, Up bool, Paused bool, PauseLeft int, H owner.Holder, Rt route.Router }
 
 type simW {
 	Nodes      []simNode,
@@ -183,6 +144,12 @@ func kindName(k int) string {
 	if k == kAdvance {
 		return "advance"
 	}
+	if k == kRead {
+		return "read"
+	}
+	if k == kRace {
+		return "race"
+	}
 	if k == kClaim {
 		return "claim"
 	}
@@ -238,7 +205,7 @@ func placeholder(name owner.Name) owner.Holder {
 	owner.Holder{Name: name, Inc: 0, Config: leaseCfg, Lease: owner.Leased{Lease: owner.Lease{Inc: 0, Until: 0}, Tag: objstore.Tag("")}, Seen: Map[owner.Cell, owner.Stamped]{}, Cells: Map[owner.Cell, owner.Held]{}}
 }
 
-func startNode(name owner.Name, g gate, clock time.Manual, cells []owner.Cell) simNode {
+func startNode(name owner.Name, g fault.Gate, clock time.Manual, cells []owner.Cell) simNode {
 	let h = with context { owner.Ownership: bucket.New(g), time.Clock: clock } {
 		owner.Start(name, leaseCfg) catch {
 		case owner.StillLeased:
@@ -334,11 +301,11 @@ func step(w simW, k int, i int, j int, r rand.PCG) (simW, string) {
 		return (setNode(w, i, started), "started inc " + strconv.Itoa(started.H.Inc))
 	}
 	if k == kPartition {
-		n.Gate.down.Update(func(_ bool) bool { true })
+		fault.Partition(n.Gate)
 		return (w, "partitioned")
 	}
 	if k == kHeal {
-		n.Gate.down.Update(func(_ bool) bool { false })
+		fault.Heal(n.Gate)
 		return (w, "healed")
 	}
 	if !n.Up {
@@ -357,23 +324,59 @@ func step(w simW, k int, i int, j int, r rand.PCG) (simW, string) {
 	if k == kRenew {
 		tryRenew(w, i)
 	}
-	if k == kClaim {
-		let (h, ok) = with context { owner.Ownership: nodeBucket(n), time.Clock: w.Clock } {
-			owner.Serve(n.H, cell) catch {
+	if k == kRead {
+		let h = with context { owner.Ownership: nodeBucket(n), time.Clock: w.Clock } {
+			owner.Read(n.H, cell) catch {
 			case objstore.Unavailable:
 				return (w, "unavailable")
 			}
 		}
-		if !ok {
-			return (setNode(w, i, simNode{..n, H: h}), "not-claimed")
+		return (setNode(w, i, simNode{..n, H: h}), "read")
+	}
+	if k == kRace {
+		let bi = if i+1 < w.Nodes.Len() { i + 1 } else { 0 }
+		let b = w.Nodes[bi]
+		if b.Paused || !b.Up {
+			return (w, "race peer-down")
 		}
-		let rt = match h.Cells.Get(cell) {
-		case option.Some{x}:
-			route.Restored(n.Rt, cell, x.Base)
-		case option.None:
-			n.Rt
+		let ha = with context { owner.Ownership: nodeBucket(n), time.Clock: w.Clock } {
+			owner.Read(n.H, cell) catch {
+			case objstore.Unavailable:
+				return (w, "unavailable")
+			}
 		}
-		return (setNode(w, i, simNode{..n, H: h, Rt: rt}), "claimed e" + strconv.Itoa(owner.EpochOf(h, cell)))
+		let hb = with context { owner.Ownership: nodeBucket(b), time.Clock: w.Clock } {
+			owner.Read(b.H, cell) catch {
+			case objstore.Unavailable:
+				return (w, "unavailable")
+			}
+		}
+		let hb2 = with context { owner.Ownership: nodeBucket(b), time.Clock: w.Clock } {
+			owner.Claim(hb, cell) catch {
+			case objstore.Unavailable:
+				return (w, "unavailable")
+			}
+		}
+		let ha2 = with context { owner.Ownership: nodeBucket(n), time.Clock: w.Clock } {
+			owner.Claim(ha, cell) catch {
+			case objstore.Unavailable:
+				return (w, "unavailable")
+			}
+		}
+		let cur = setNode(w, i, simNode{..n, H: ha2})
+		return (setNode(cur, bi, simNode{..cur.Nodes[bi], H: hb2}), "raced e" + strconv.Itoa(owner.EpochOf(ha2, cell)))
+	}
+	if k == kClaim {
+		let claimed = with context { owner.Ownership: nodeBucket(n), time.Clock: w.Clock } {
+			owner.Claim(n.H, cell) catch {
+			case objstore.Unavailable:
+				return (w, "unavailable")
+			}
+		}
+		if !owner.Holds(claimed, cell) {
+			return (setNode(w, i, simNode{..n, H: claimed}), "not-claimed")
+		}
+		return (setNode(w, i, simNode{..n, H: claimed}), "claimed e" + strconv.Itoa(owner.EpochOf(claimed, cell)))
 	}
 	if k == kRestore {
 		if !owner.Holds(n.H, cell) {
@@ -458,6 +461,13 @@ func checkInvariants(w simW) simW {
 		if live.Len() > 1 {
 			out = simW{..out, Violations: out.Violations.Append("split-brain " + string(cell) + " " + strings.Join(live, "+") + " at s" + strconv.Itoa(out.Tick))}
 		}
+		for ai, a in out.Nodes {
+			for bi, b in out.Nodes {
+				if bi > ai && a.Up && b.Up && owner.Holds(a.H, cell) && owner.Holds(b.H, cell) && owner.EpochOf(a.H, cell) == owner.EpochOf(b.H, cell) {
+					out = simW{..out, Violations: out.Violations.Append("split-brain " + string(cell) + " " + string(a.Name) + "+" + string(b.Name) + " epoch " + strconv.Itoa(owner.EpochOf(a.H, cell)) + " at s" + strconv.Itoa(out.Tick))}
+				}
+			}
+		}
 	}
 	for _, a in out.Acked {
 		let e = epochOfStamped(recordOf(out, a.Cell))
@@ -514,7 +524,7 @@ func Run(cfg SimConfig) SimResult {
 		case core.Unsatisfied:
 			return SimResult{Trace: "", Committed: []string{}, Acked: []AckedWrite{}, Violations: []string{"bad node"}, ReplayCmd: replay}
 		}
-		let g = gate{inner: inner, down: sync.NewRef[bool](false)}
+		let g = fault.New(inner)
 		snodes = snodes.Append(startNode(name, g, clock, cells))
 	}
 	let mut w = simW{Nodes: snodes, Cells: cells, Clock: clock, Inner: inner, Acked: []AckedWrite{}, Violations: []string{}, MaxEpoch: []int{}, NextW: 1, Tick: -1}

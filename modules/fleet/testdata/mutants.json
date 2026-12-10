@@ -359,14 +359,6 @@
       "anchor": {"tests": ["modules/fleet/wire:law:RoundTrips"]}, "killers": ["modules/fleet/wire:law:RoundTrips", "modules/fleet/wire:law:AgreesWithJSON"]
     },
     {
-      "name": "fleet-sim-drops-acked-check", "origin": "wf10 W-FLEET-SIM-N-NODES-ONE-PROCESS",
-      "file": "modules/fleet/sim/sim.ergo", "decl": "checkInvariants",
-      "from": "\t\tlet lost = !slices.Contains(ids, a.Id)",
-      "to": "\t\tlet lost = slices.Contains(ids, a.Id)",
-      "rule": "The acked check is not dropped or negated: an acknowledged write whose id is absent from its cell's chain is a lost ack (law SimLinearizableCommitsAcrossFaults, whose violations must be empty while its acked writes are present).",
-      "anchor": {"tests": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]}, "killers": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]
-    },
-    {
       "name": "fleet-sim-unseeded-step", "origin": "wf10 W-FLEET-SIM-N-NODES-ONE-PROCESS",
       "file": "modules/fleet/sim/sim.ergo", "decl": "Run",
       "from": "\t\tlet k = kinds[r.IntN(kinds.Len())]",
@@ -374,6 +366,30 @@
       "rule": "Each step is drawn from the seeded PCG, not pinned to kinds[0] (advance): an unseeded draw never claims or writes, so no write is ever acked (law SimLinearizableCommitsAcrossFaults asserts a non-zero acked count, and SimSameSeedSameTrace would pass vacuously).",
       "anchor": {"tests": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]}, "killers": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]
     }
-
+,
+    {
+      "name": "fleet-sim-bucket-claim-ignores-stale", "origin": "wf10 W-FLEET-SIM-N-NODES-ONE-PROCESS r2",
+      "file": "modules/fleet/bucket/bucket.ergo", "decl": "Claim",
+      "from": "case objstore.Stale:\n\t\t\treturn false",
+      "to": "case objstore.Stale:\n\t\t\treturn true",
+      "rule": "Split brain: the lease write loses its PutIfMatch tag condition, so a claim on a stale read is taken as won and two nodes serve one cell at one epoch (law SimLinearizableCommitsAcrossFaults reports split-brain). The sim reads and claims in separate steps, so a superseded read can claim.",
+      "anchor": {"tests": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]}, "killers": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]
+    },
+    {
+      "name": "fleet-sim-claim-epoch-regresses", "origin": "wf10 W-FLEET-SIM-N-NODES-ONE-PROCESS r2",
+      "file": "modules/fleet/owner/claim.ergo", "decl": "Claim",
+      "from": "\t\tlet e = epochOf(s) + 1",
+      "to": "\t\tlet e = epochOf(s) - 1",
+      "rule": "Epoch regression: a claim steps the epoch down from the epoch it read, so the record falls below the epoch already seen (law SimLinearizableCommitsAcrossFaults reports epoch-regression).",
+      "anchor": {"tests": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]}, "killers": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]
+    },
+    {
+      "name": "fleet-sim-ack-without-segment", "origin": "wf10 W-FLEET-SIM-N-NODES-ONE-PROCESS r2",
+      "file": "modules/fleet/owner/write.ergo", "decl": "Put",
+      "from": "for !try Ownership.PutSegment(cell, x.Epoch, seq, a.W) {",
+      "to": "for false {",
+      "rule": "Lost ack: a write is proved and acknowledged with no segment put, so the acked id never lands in the committed chain a restorer reads (law SimLinearizableCommitsAcrossFaults reports lost-ack).",
+      "anchor": {"tests": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]}, "killers": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]
+    }
   ]
 }
