@@ -53,6 +53,7 @@ func TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths(t *testing.T) {
 	})
 
 	t.Run("plan", func(t *testing.T) {
+		ensureTimeout(t)
 		repo := newRepo(t, map[string]string{"present.txt": "present\n", "x.txt": "x\n"})
 		base := headOf(t, repo)
 
@@ -227,7 +228,7 @@ func TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths(t *testing.T) {
 		}
 
 		gitT(t, repo, "checkout", "-q", "main")
-		head := commitOn(t, repo, "head", map[string]string{"pkg/inside.go": "package pkg\n\ncase _:\n"}, "head")
+		head := commitOn(t, repo, "feature", map[string]string{"pkg/inside.go": "package pkg\n\ncase _:\n"}, "feature")
 		cw := with(baseUnit("CW", base), "done_cmd", "true", "accept_cmds", "true", "writable_paths", "pkg/inside.go")
 		if code, out = acceptArgs(t, repo, cw, head); code != 1 || !strings.Contains(out, "FAIL case-wildcard") {
 			t.Fatalf("unexcused case _: exit %d, output:\n%s", code, out)
@@ -245,7 +246,7 @@ func TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths(t *testing.T) {
 	t.Run("accept-bump", func(t *testing.T) {
 		repo := newRepo(t, map[string]string{"compiler/x.ergo": "x\n"})
 		base := headOf(t, repo)
-		head := commitOn(t, repo, "head", map[string]string{"compiler/x.ergo": "x\n// head\n"}, "head")
+		head := commitOn(t, repo, "feature", map[string]string{"compiler/x.ergo": "x\n// head\n"}, "feature")
 		u := with(baseUnit("B", base), "done_cmd", "true", "accept_cmds", "true", "writable_paths", "compiler/**")
 		code, out := acceptArgs(t, repo, u, head)
 		if code != 1 || !strings.Contains(out, "FAIL bump") {
@@ -260,7 +261,7 @@ func TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths(t *testing.T) {
 	t.Run("accept-mutants", func(t *testing.T) {
 		repo := newRepo(t, map[string]string{"pkg/inside.go": "package pkg\n"})
 		base := headOf(t, repo)
-		head := commitOn(t, repo, "head", map[string]string{"pkg/inside.go": "package pkg\n// head\n"}, "head")
+		head := commitOn(t, repo, "feature", map[string]string{"pkg/inside.go": "package pkg\n// head\n"}, "feature")
 		mk := func(seg string) map[string]any {
 			return with(baseUnit("M", base), "done_cmd", "true", "accept_cmds", seg, "writable_paths", "pkg/inside.go")
 		}
@@ -289,20 +290,20 @@ func TestUnitCheckSwarmJsonPlanDoneAcceptAndBlockedPaths(t *testing.T) {
 	t.Run("accept-merge", func(t *testing.T) {
 		repo := newRepo(t, map[string]string{"pkg/inside.go": "package pkg\n"})
 		base := headOf(t, repo)
-		head := commitOn(t, repo, "head", map[string]string{"pkg/inside.go": "package pkg\n// head\n"}, "head")
+		head := commitOn(t, repo, "feature", map[string]string{"pkg/inside.go": "package pkg\n// head\n"}, "feature")
 		gitT(t, repo, "checkout", "-q", "main")
 		writeFile(t, repo, "merged.txt", "merged\n")
 		gitT(t, repo, "add", "-A")
 		gitT(t, repo, "commit", "-q", "-m", "main moves")
-		gitT(t, repo, "checkout", "-q", "head")
+		gitT(t, repo, "checkout", "-q", "feature")
 		u := with(baseUnit("M", base), "done_cmd", "test -f merged.txt", "accept_cmds", "test -f merged.txt",
 			"writable_paths", "pkg/inside.go")
 		code, out := acceptArgs(t, repo, u, head, "-merge", "main")
 		if code != 0 || !strings.Contains(out, "accept: OK") {
 			t.Fatalf("merge: exit %d, output:\n%s", code, out)
 		}
-		if got := gitT(t, repo, "symbolic-ref", "--short", "HEAD"); got != "head" {
-			t.Fatalf("accept left HEAD on %q, want head", got)
+		if got := gitT(t, repo, "symbolic-ref", "--short", "HEAD"); got != "feature" {
+			t.Fatalf("accept left HEAD on %q, want feature", got)
 		}
 		if got := headOf(t, repo); got != head {
 			t.Fatalf("accept left HEAD at %s, want %s", got, head)
@@ -365,7 +366,7 @@ func TestPlanRefusesEmptyGoTestFilterAndNoTestsOutput(t *testing.T) {
 	if _, out = planArgs(t, repo, match); !strings.Contains(out, "OK test-filter") {
 		t.Fatalf("a matching filter must pass the list check, output:\n%s", out)
 	}
-	head := commitOn(t, repo, "head", map[string]string{"pkg/x.go": "package pkg\n\n// head\n"}, "head")
+	head := commitOn(t, repo, "feature", map[string]string{"pkg/x.go": "package pkg\n\n// head\n"}, "feature")
 	// A green done line that ran no test proves nothing at the accepted head.
 	green := with(baseUnit("G", base),
 		"done_cmd", "go test -run '^TestMissing$' ./pkg",
@@ -553,6 +554,62 @@ func runTool(t *testing.T, args ...string) (int, string) {
 	return code, out.String() + errb.String()
 }
 
+// ensureTimeout gives the plan fixtures a timeout command on hosts that
+// ship none (macOS has no timeout(1)): a small sh script, first on PATH for
+// this test only, that runs its arguments under the stated bound and exits
+// 124 when the bound fires, like GNU timeout. On a host with a real timeout
+// it does nothing, so those hosts run the system binary exactly as before.
+// The bounds the fixtures state (600s, 1800s) are the fixtures' own and are
+// never waited out: the commands they bound exit at once.
+func ensureTimeout(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("timeout"); err == nil {
+		return
+	}
+	dir := filepath.Join(t.TempDir(), "bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+d=$1
+shift
+raw=$d
+scale=1
+divisor=1
+case $d in
+*ms) raw=${d%ms}; divisor=1000 ;;
+*s) raw=${d%s} ;;
+*m) raw=${d%m}; scale=60 ;;
+*h) raw=${d%h}; scale=3600 ;;
+esac
+case $raw in
+''|*[!0-9]*)
+	echo "timeout: invalid duration $d" >&2
+	exit 125
+	;;
+esac
+n=$((raw * scale / divisor))
+"$@" &
+pid=$!
+(exec sleep "$n") &
+watcher=$!
+wait $pid
+rc=$?
+if kill -0 $watcher 2>/dev/null; then
+	kill $watcher 2>/dev/null
+	wait $watcher 2>/dev/null
+	exit $rc
+fi
+wait $watcher 2>/dev/null
+exit 124
+`
+	p := filepath.Join(dir, "timeout")
+	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
 func newRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -605,4 +662,49 @@ func gitT(t *testing.T, dir string, args ...string) string {
 		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// TestUnitFileNamesItsClassAsClassOrCls is the law over the one class field:
+// a unit loads its class from "class" (today's files) or "cls" (the older
+// files), a unit with neither loads with no class, a unit carrying both is
+// refused, and any other unknown key is still refused.
+func TestUnitFileNamesItsClassAsClassOrCls(t *testing.T) {
+	tests := []struct {
+		name string
+		kv   []any
+		want string
+		// wantErr holds the substrings the refusal must name.
+		wantErr []string
+	}{
+		{name: "class", kv: []any{"class", "hard"}, want: "hard"},
+		{name: "cls", kv: []any{"cls", "soft"}, want: "soft"},
+		{name: "neither", want: ""},
+		{name: "both", kv: []any{"class", "hard", "cls", "soft"},
+			wantErr: []string{"unit U", `"class"`, `"cls"`}},
+		{name: "another unknown key", kv: []any{"klass", "hard"},
+			wantErr: []string{"unit U", `unknown key "klass"`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			u := with(baseUnit("U", "base"), tt.kv...)
+			got, err := loadUnit(unitsFile(t, u), "U")
+			if len(tt.wantErr) > 0 {
+				if err == nil {
+					t.Fatalf("loadUnit accepted a unit that must be refused")
+				}
+				for _, want := range tt.wantErr {
+					if !strings.Contains(err.Error(), want) {
+						t.Fatalf("refusal %q does not name %s", err, want)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("loadUnit: %v", err)
+			}
+			if got.class() != tt.want {
+				t.Fatalf("class = %q, want %q", got.class(), tt.want)
+			}
+		})
+	}
 }
