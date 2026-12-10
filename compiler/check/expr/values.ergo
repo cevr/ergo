@@ -432,6 +432,55 @@ func joinBranch(s mut store.Store, k Pkg, t Typer, kk mut sink, ty option.Option
 	}
 }
 
+// branchJoinCheck is the type name of the first local named name in src's
+// first package, the way joinBranch leaves it, and the count of the
+// typer's diagnostics.
+func branchJoinCheck(src string, name string) (string, int) {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut out = "none"
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let node = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, node) == syntax.KIdent && syntax.NameText(files[0].Parsed, node) == name {
+			match DefType(t, bind.PNodeOf(ps, 0, node)) {
+			case option.Some as tk:
+				if seen == 0 {
+					out = types.Text(s, types.Names{Pkg: "", Deps: k.Ifaces, Foreign: k.Foreign, Params: []string{}}, tk.Value)
+				}
+				seen = seen + 1
+			case option.None:
+			}
+		}
+	}
+	(out, t.LookupDiags.Len() + t.ExactDiags.Len())
+}
+
+// BranchJoinOfAVariantAndASameUnionsLiteral: an if whose arms name a
+// variant and a positional or keyed literal of another variant of the one
+// union joins to the union's instance at the literal's element types
+// (types.Join, importJoin); two branches of unrelated types have no join,
+// and the checker reports the mismatch rather than typing the let.
+law BranchJoinOfAVariantAndASameUnionsLiteral(seed int) {
+	let _ = seed
+	let decls = "type Some[T own] { Value T }\ntype None {}\ntype Option[T own] = Some[T] | None\n\n"
+	let pos = decls + "func pick(pi int, xs []int) Option[int] {\n\tlet remap = if pi < 1 { None } else { Some{xs[pi-1]} }\n\tremap\n}\n"
+	let keyed = decls + "func keyed(pi int) Option[int] {\n\tlet remap = if pi < 1 { None } else { Some[int]{Value: pi} }\n\tremap\n}\n"
+	let (pt, pd) = branchJoinCheck(pos, "remap")
+	let (kt, kd) = branchJoinCheck(keyed, "remap")
+	assert pd == 0 && pt == "Option[int]"
+	assert kd == 0 && kt == "Option[int]"
+	let mixed = "func mixed(c bool) int {\n\tlet m = if c { 1 } else { \"x\" }\n\t0\n}\n"
+	let (mt, md) = branchJoinCheck(mixed, "m")
+	assert md > 0 && mt == "none"
+	true
+}
+
 // importJoin is the instance of an import's generic union whose variants
 // cur and next are (join.go unionJoin over the package of cur's record):
 // json.Present[int] and json.Absent join to json.Optional[int]. The

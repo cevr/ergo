@@ -95,6 +95,7 @@ mutparamslot=compiler/nb2/testdata/mutparamslot.ergo
 negshift=compiler/nb2/emit/testdata/negshift.ergo
 padeq=compiler/nb2/emit/testdata/padeq.ergo
 parserows=compiler/nb2/testdata/parserows.ergo
+posvariantbranch=compiler/nb2/testdata/posvariantbranch.ergo
 provider_cell_mut=compiler/nb2/testdata/refusals_t/provider_cell_mut.ergo
 ptr_provider=compiler/nb2/testdata/refusals/ptr_provider.ergo
 queue=compiler/nb2/testdata/queue.ergo
