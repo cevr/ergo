@@ -48,6 +48,54 @@
       "killers": [
         "compiler/landreach:law:GuardGlobsCaptureAndScopeAsReach"
       ]
+    },
+    {
+      "name": "landgraph-transitive-hop-stopped",
+      "origin": "LAND-REACH-PACKAGE-GRAPH-AND-CLOSURE-ERGO-TWIN",
+      "file": "compiler/landreach/graph.ergo",
+      "decl": "ImporterClosure",
+      "from": "\tfor head < queue.Len() {\n",
+      "to": "\tfor head < queue.Len() && head < seeds.Len() {\n",
+      "rule": "ImporterClosure reaches the fixpoint: importers of importers at every hop are included, not only the seeds and their direct importers.",
+      "killers": [
+        "compiler/landreach:law:ImporterClosureAndRecheckMatchReach"
+      ]
+    },
+    {
+      "name": "landgraph-module-batch-split",
+      "origin": "LAND-REACH-PACKAGE-GRAPH-AND-CLOSURE-ERGO-TWIN",
+      "file": "compiler/landreach/graph.ergo",
+      "decl": "PackageChecks",
+      "from": "\t\tlet mut key = lgModRoot(g, d)\n",
+      "to": "\t\tlet mut key = d\n",
+      "rule": "PackageChecks batches one check line per module root, so two packages of one module are checked together, not one line per folder.",
+      "killers": [
+        "compiler/landreach:law:ImporterClosureAndRecheckMatchReach"
+      ]
+    },
+    {
+      "name": "landgraph-recheck-uses-direct-not-closure",
+      "origin": "LAND-REACH-PACKAGE-GRAPH-AND-CLOSURE-ERGO-TWIN",
+      "file": "compiler/landreach/graph.ergo",
+      "decl": "RecheckDirs",
+      "from": "\tlet closure = ImporterClosure(g, TouchedDirs(headPaths))\n",
+      "to": "\tlet closure = TouchedDirs(headPaths)\n",
+      "rule": "RecheckDirs intersects the landed packages with the head's full importer closure, so a landed change to a transitive importer is not CLEAN.",
+      "killers": [
+        "compiler/landreach:law:ImporterClosureAndRecheckMatchReach"
+      ]
+    },
+    {
+      "name": "landgraph-std-import-unresolved",
+      "origin": "LAND-REACH-PACKAGE-GRAPH-AND-CLOSURE-ERGO-TWIN",
+      "file": "compiler/landreach/graph.ergo",
+      "decl": "lgResolve",
+      "from": "\tif containsStr(g.Dirs, \"std/\"+target) {\n",
+      "to": "\tif containsStr(g.Dirs, \"std/\"+target) && false {\n",
+      "rule": "A short std import path resolves to std/<target>, so an 'import strings' style import reaches the std package it names.",
+      "killers": [
+        "compiler/landreach:law:ImporterClosureAndRecheckMatchReach"
+      ]
     }
   ]
 }

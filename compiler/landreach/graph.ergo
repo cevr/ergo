@@ -1,0 +1,585 @@
+// Package landreach is the pure-Ergo twin of scripts/land/reach. This file
+// is its graph half: the package-import graph over compiler/, std/,
+// modules/ and examples/, the importer closure and recheck intersection,
+// and the per-module batched check lines, ported from
+// scripts/land/reach/main.go (scanGraph, moduleOf, importsIn, resolve,
+// touchedDirs, touchedPkgs, closure, packageChecks, recheckChecks). The Go
+// program stays the reference until the reach command's Ergo entry replaces
+// it; the law at the foot of this file holds the twin to the Go semantics.
+// Two deliberate tightenings over the Go importsIn: an 'import go ...' line
+// names a Go package, never an Ergo one, so it contributes no edge, and an
+// 'import ( ... )' block contributes one import per entry line.
+
+import slices
+import strings
+
+// SourceFile is one input file of BuildGraph: a slash Path relative to the
+// checkout root and its Text.
+type SourceFile { Path string, Text string }
+
+// nameEntry binds an import path to the package folder it resolves to.
+type nameEntry { Name string, Dir string }
+
+// modEntry records one package folder's module: Root is the nearest
+// enclosing ergo.mod folder ("" outside any module) and Name its module
+// name.
+type modEntry { Dir string, Root string, Name string }
+
+// edgeEntry is one reverse edge: Importer imports Pkg.
+type edgeEntry { Pkg string, Importer string }
+
+// lgBatch is one module root's packages awaiting a batched check.
+type lgBatch { Key string, Dirs []string }
+
+// Graph is the Ergo package-import graph: the package folders, the import
+// path of each, the module of each, and the reverse importer edges.
+type Graph { Dirs []string, Names []nameEntry, Mods []modEntry, Importers []edgeEntry }
+
+// sourceRoots are the four scanned roots, as scanGraph walks them.
+func underSourceRoot(dir string) bool {
+	let top = strings.Split(dir, "/")[0]
+	top == "compiler" || top == "std" || top == "modules" || top == "examples"
+}
+
+// dirOf is path.Dir: the folder of p, "." when p has none.
+func dirOf(p string) string {
+	if p == "" {
+		return "."
+	}
+	let mut end = p.Len()
+	for end > 0 && p[end-1] == byte('/') {
+		end = end - 1
+	}
+	if end == 0 {
+		return "/"
+	}
+	let s = strings.Slice(p, 0, end)
+	let i = strings.LastIndex(s, "/")
+	if i < 0 {
+		return "."
+	}
+	if i == 0 {
+		return "/"
+	}
+	cleanPath(strings.Slice(s, 0, i))
+}
+
+// cleanPath is path.Clean for slash paths.
+func cleanPath(p string) string {
+	if p == "" {
+		return "."
+	}
+	let rooted = strings.HasPrefix(p, "/")
+	let mut out = []string{}
+	for seg in strings.Split(p, "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if seg == ".." {
+			if out.Len() > 0 && out[out.Len()-1] != ".." {
+				out = out[0 : out.Len()-1]
+			} else if !rooted {
+				out = out.Append("..")
+			}
+			continue
+		}
+		out = out.Append(seg)
+	}
+	let joined = strings.Join(out, "/")
+	if rooted {
+		if joined == "" {
+			return "/"
+		}
+		return "/" + joined
+	}
+	if joined == "" {
+		return "."
+	}
+	joined
+}
+
+// joinPath is path.Join: a and b joined and cleaned.
+func joinPath(a string, b string) string {
+	if a == "" {
+		return cleanPath(b)
+	}
+	if b == "" {
+		return cleanPath(a)
+	}
+	cleanPath(a + "/" + b)
+}
+
+// containsStr reports whether xs holds x.
+func containsStr(xs []string, x string) bool {
+	for v in xs {
+		if v == x {
+			return true
+		}
+	}
+	false
+}
+
+// lgNameOf is the folder names binds name to, or "" when it binds none.
+func lgNameOf(names []nameEntry, name string) string {
+	for e in names {
+		if e.Name == name {
+			return e.Dir
+		}
+	}
+	""
+}
+
+// lgModRoot is dir's module root, "" outside any module.
+func lgModRoot(g Graph, dir string) string {
+	for e in g.Mods {
+		if e.Dir == dir {
+			return e.Root
+		}
+	}
+	""
+}
+
+// lgModName is dir's module name, "" outside any module.
+func lgModName(g Graph, dir string) string {
+	for e in g.Mods {
+		if e.Dir == dir {
+			return e.Name
+		}
+	}
+	""
+}
+
+// lgHasEdge reports whether edges already holds Pkg imported by Importer.
+func lgHasEdge(edges []edgeEntry, pkg string, importer string) bool {
+	for e in edges {
+		if e.Pkg == pkg && e.Importer == importer {
+			return true
+		}
+	}
+	false
+}
+
+// graphFileKept reports whether scanGraph would walk p: a .ergo file under
+// a source root, with no dot or underscore file or folder segment.
+func graphFileKept(p string) bool {
+	if !strings.HasSuffix(p, ".ergo") {
+		return false
+	}
+	let parts = strings.Split(p, "/")
+	if !underSourceRoot(parts[0]) {
+		return false
+	}
+	for seg in parts {
+		if strings.HasPrefix(seg, ".") || strings.HasPrefix(seg, "_") {
+			return false
+		}
+	}
+	true
+}
+
+// lgModuleName is the module line of an ergo.mod text: its name and whether
+// one was found, as moduleOf reads it.
+func lgModuleName(text string) (string, bool) {
+	for line in strings.Split(text, "\n") {
+		let t = strings.TrimSpace(line)
+		if strings.HasPrefix(t, "module ") {
+			return (strings.TrimSpace(strings.TrimPrefix(t, "module ")), true)
+		}
+	}
+	("", false)
+}
+
+// lgModuleOf finds the nearest ergo.mod above dir and reads its module
+// line: the module root, its name, and whether a module was found.
+func lgModuleOf(mods []SourceFile, dir string) (string, string, bool) {
+	let mut chain = []string{}
+	let mut cur = dir
+	for cur != "." && cur != "" && !strings.HasPrefix(cur, "..") {
+		chain = chain.Append(cur)
+		let nxt = dirOf(cur)
+		if nxt == cur {
+			break
+		}
+		cur = nxt
+	}
+	for anc in chain {
+		for m in mods {
+			if m.Path == anc+"/ergo.mod" {
+				let (name, ok) = lgModuleName(m.Text)
+				if ok {
+					return (anc, name, true)
+				}
+			}
+		}
+	}
+	("", "", false)
+}
+
+// lgTrimQuotes is strings.Trim(s, quotes): s without its leading or
+// trailing quote characters.
+func lgTrimQuotes(s string) string {
+	strings.TrimRight(strings.TrimLeft(s, "\"'"), "\"'")
+}
+
+// importsInText is importsIn over a file's text: the last field of each
+// import line, skipping 'import go ...' lines. An 'import (' block
+// contributes the last field of each of its entry lines.
+func importsInText(text string) []string {
+	let mut out = []string{}
+	let mut inBlock = false
+	for raw in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(raw)
+		if inBlock {
+			if line == ")" {
+				inBlock = false
+				continue
+			}
+			if line == "" {
+				continue
+			}
+			let fields = strings.Fields(line)
+			if fields.Len() > 0 && fields[0] != "go" {
+				let target = lgTrimQuotes(fields[fields.Len()-1])
+				if target != "" {
+					out = out.Append(target)
+				}
+			}
+			continue
+		}
+		if line == "import (" {
+			inBlock = true
+			continue
+		}
+		if strings.HasPrefix(line, "import ") {
+			let fields = strings.Fields(strings.TrimPrefix(line, "import "))
+			if fields.Len() == 0 || fields[0] == "go" {
+				continue
+			}
+			let target = lgTrimQuotes(fields[fields.Len()-1])
+			if target != "" {
+				out = out.Append(target)
+			}
+		}
+	}
+	out
+}
+
+// lgResolve maps an import path, as written in importer, to a package
+// folder, in resolve's order: the path itself under a source root, a std
+// name, the importer's module name or a package joined onto its module
+// root, a registered import path, or a package beside the importer's top
+// root. "" when nothing resolves.
+func lgResolve(g Graph, importer string, target string) string {
+	if containsStr(g.Dirs, target) || underSourceRoot(target) {
+		return target
+	}
+	if containsStr(g.Dirs, "std/"+target) {
+		return "std/" + target
+	}
+	let mr = lgModRoot(g, importer)
+	if mr != "" {
+		let mn = lgModName(g, importer)
+		if target == mn {
+			return mr
+		}
+		if strings.HasPrefix(target, mn+"/") {
+			let d = mr + "/" + strings.TrimPrefix(target, mn+"/")
+			if containsStr(g.Dirs, d) || underSourceRoot(d) {
+				return d
+			}
+		}
+		let joined = joinPath(mr, target)
+		if containsStr(g.Dirs, joined) || underSourceRoot(joined) {
+			return joined
+		}
+	}
+	let named = lgNameOf(g.Names, target)
+	if named != "" && containsStr(g.Dirs, named) {
+		return named
+	}
+	let top = strings.Split(importer, "/")[0]
+	if top != "" {
+		let d = top + "/" + target
+		if containsStr(g.Dirs, d) || underSourceRoot(d) {
+			return d
+		}
+	}
+	""
+}
+
+// BuildGraph builds the package-import graph from the checkout's ergo.mod
+// files and .ergo files, as scanGraph does over the tree: only files under
+// compiler/, std/, modules/ and examples/ with no dot or underscore
+// segment are packages, each folder's import path is its module name
+// joined with its path under the module root (its folder itself outside a
+// module), and every resolved import records a reverse edge importing
+// folder.
+func BuildGraph(mods []SourceFile, files []SourceFile) Graph {
+	let mut dirs = []string{}
+	for f in files {
+		if graphFileKept(f.Path) {
+			let d = dirOf(f.Path)
+			if !containsStr(dirs, d) {
+				dirs = dirs.Append(d)
+			}
+		}
+	}
+	let mut modEntries = []modEntry{}
+	let mut names = []nameEntry{}
+	for d in dirs {
+		let (root, mname, found) = lgModuleOf(mods, d)
+		modEntries = modEntries.Append(modEntry{Dir: d, Root: root, Name: mname})
+		let mut ip = d
+		if found && root != "" {
+			ip = mname
+			let rel = strings.TrimPrefix(d, root)
+			if rel != "" && rel != d {
+				ip = mname + rel
+			}
+		}
+		if lgNameOf(names, ip) == "" {
+			names = names.Append(nameEntry{Name: ip, Dir: d})
+		}
+	}
+	let partial = Graph{Dirs: dirs, Names: names, Mods: modEntries, Importers: []edgeEntry{}}
+	let mut edges = []edgeEntry{}
+	for f in files {
+		if !graphFileKept(f.Path) {
+			continue
+		}
+		let dir = dirOf(f.Path)
+		for target in importsInText(f.Text) {
+			let to = lgResolve(partial, dir, target)
+			if to != "" && to != dir && !lgHasEdge(edges, to, dir) {
+				edges = edges.Append(edgeEntry{Pkg: to, Importer: dir})
+			}
+		}
+	}
+	Graph{Dirs: dirs, Names: names, Mods: modEntries, Importers: edges}
+}
+
+// lgInTestdata reports whether dir or an ancestor of it is a testdata
+// folder, which the tools never build as a package.
+func lgInTestdata(dir string) bool {
+	for seg in strings.Split(dir, "/") {
+		if seg == "testdata" {
+			return true
+		}
+	}
+	false
+}
+
+// TouchedDirs is every folder the changed paths land in under a scanned
+// root, sorted: a folder a diff deletes or empties is still a start for
+// its importers' closure, but a testdata folder is never one.
+func TouchedDirs(paths []string) []string {
+	let mut out = []string{}
+	for p in paths {
+		let d = dirOf(p)
+		if d == "." || lgInTestdata(d) || !underSourceRoot(d) {
+			continue
+		}
+		if !containsStr(out, d) {
+			out = out.Append(d)
+		}
+	}
+	slices.Sort(out)
+}
+
+// TouchedPkgs is the touched folders that are packages at this tree: a
+// deleted folder, or one a diff leaves without .ergo files, is no package
+// and is never checked as one.
+func TouchedPkgs(g Graph, paths []string) []string {
+	let mut out = []string{}
+	for d in TouchedDirs(paths) {
+		if containsStr(g.Dirs, d) {
+			out = out.Append(d)
+		}
+	}
+	out
+}
+
+// ImporterClosure is the seeds and every package that imports one of
+// them, directly or transitively, sorted.
+func ImporterClosure(g Graph, seeds []string) []string {
+	let mut seen = []string{}
+	let mut queue = []string{}
+	for s in seeds {
+		if !containsStr(seen, s) {
+			seen = seen.Append(s)
+			queue = queue.Append(s)
+		}
+	}
+	queue = slices.Sort(queue)
+	let mut head = 0
+	for head < queue.Len() {
+		let p = queue[head]
+		head = head + 1
+		for e in g.Importers {
+			if e.Pkg == p && !containsStr(seen, e.Importer) {
+				seen = seen.Append(e.Importer)
+				queue = queue.Append(e.Importer)
+			}
+		}
+	}
+	slices.Sort(seen)
+}
+
+// RecheckDirs is the intersection of a head's read closure with a landed
+// diff's touched packages, sorted: empty means the landed diff is
+// disjoint from everything the head reads.
+func RecheckDirs(g Graph, headPaths []string, landedPaths []string) []string {
+	let closure = ImporterClosure(g, TouchedDirs(headPaths))
+	let landed = TouchedPkgs(g, landedPaths)
+	let mut out = []string{}
+	for d in closure {
+		if containsStr(landed, d) {
+			out = out.Append(d)
+		}
+	}
+	out
+}
+
+// PackageChecks is one batched check line per module root: the dirs
+// grouped by their module root (a folder outside any module is its own
+// check), keys and packages sorted, each line the 8G-scoped
+// 'env CI=1 <ergo> check <pkgs...>' of packageChecks.
+func PackageChecks(g Graph, dirs []string, ergoBin string) []string {
+	let mut batches = []lgBatch{}
+	for d in dirs {
+		let mut key = lgModRoot(g, d)
+		if key == "" {
+			key = d
+		}
+		let mut at = -1
+		for i in 0..batches.Len() {
+			if batches[i].Key == key {
+				at = i
+			}
+		}
+		if at >= 0 {
+			batches[at] = lgBatch{Key: key, Dirs: batches[at].Dirs.Append(d)}
+		} else {
+			batches = batches.Append(lgBatch{Key: key, Dirs: []string{d}})
+		}
+	}
+	let mut keys = []string{}
+	for b in batches {
+		keys = keys.Append(b.Key)
+	}
+	keys = slices.Sort(keys)
+	let mut out = []string{}
+	for key in keys {
+		for b in batches {
+			if b.Key == key {
+				let pkgs = slices.Sort(b.Dirs)
+				out = out.Append(ScopeLine("env CI=1 " + ShellQuote(ergoBin) + " check " + strings.Join(pkgs, " ")))
+			}
+		}
+	}
+	out
+}
+
+// sameStrings reports whether a and b hold the same strings in order.
+func sameStrings(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+// ImporterClosureAndRecheckMatchReach: the twin builds the Go graph's
+// edges over a seeded multi-module DAG (a std package imported by its
+// short name, a compiler chain importing it transitively three hops, a
+// module-qualified import inside one module, a registered module path
+// imported from outside any module, and an import block), keeps a deleted
+// package's importer edge, ignores 'import go', skips dot and underscore
+// folders and paths outside the roots, computes the touched folders and
+// packages as touchedDirs and touchedPkgs do, answers a disjoint recheck
+// with nothing and an intersecting one with the closure member the landed
+// diff touches, and batches one check line per module root.
+law ImporterClosureAndRecheckMatchReach(seed uint64) {
+	let names = []string{"aaa", "mid2", "zzz"}
+	let nm = names[int(seed%uint64(names.Len()))]
+	let mods = []SourceFile{
+		SourceFile{Path: "compiler/ergo.mod", Text: "module compiler\n"},
+		SourceFile{Path: "std/ergo.mod", Text: "module github.com/cevr/ergo/std\n"},
+		SourceFile{Path: "modules/m1/ergo.mod", Text: "module example.com/m1\n"},
+		SourceFile{Path: "examples/e1/ergo.mod", Text: "module e1\n"},
+	}
+	let files = []SourceFile{
+		SourceFile{Path: "std/widget/widget.ergo", Text: "func Widget() int { 0 }\n"},
+		SourceFile{Path: "compiler/mid/mid.ergo", Text: "import go math\nimport widget\n\nfunc Mid() int { 0 }\n"},
+		SourceFile{Path: "compiler/top/top.ergo", Text: "import midd mid\n\nfunc Top() int { 0 }\n"},
+		SourceFile{Path: "std/http/http.ergo", Text: "import compiler/top\n\nfunc Http() int { 0 }\n"},
+		SourceFile{Path: "examples/e1/block/block.ergo", Text: "import (\n\twidget\n)\n\nfunc Block() int { 0 }\n"},
+		SourceFile{Path: "examples/e1/app/app.ergo", Text: "func App() int { 0 }\n"},
+		SourceFile{Path: "examples/e2plain/plain/plain.ergo", Text: "import example.com/m1/alpha\n\nfunc Plain() int { 0 }\n"},
+		SourceFile{Path: "modules/m1/alpha/alpha.ergo", Text: "import example.com/m1/beta\n\nfunc Alpha() int { 0 }\n"},
+		SourceFile{Path: "modules/m1/beta/beta.ergo", Text: "func Beta() int { 0 }\n"},
+		SourceFile{Path: "compiler/other/other.ergo", Text: "func Other() int { 0 }\n"},
+		SourceFile{Path: "compiler/user/user.ergo", Text: "import compiler/dead\n\nfunc Use() int { 0 }\n"},
+		SourceFile{Path: "compiler/nb2/testdata/fixture.ergo", Text: "func Broken() int { 0 }\n"},
+		SourceFile{Path: "compiler/.hidden/h.ergo", Text: "import widget\n"},
+		SourceFile{Path: "compiler/_under/u.ergo", Text: "import widget\n"},
+		SourceFile{Path: "other/out/o.ergo", Text: "import widget\n"},
+		SourceFile{Path: "compiler/" + nm + "/" + nm + ".ergo", Text: "import widget\n\nfunc Extra() int { 0 }\n"},
+	}
+	let g = BuildGraph(mods, files)
+	let touchedPaths = []string{
+		"compiler/top/top.ergo",
+		"std/widget/widget.ergo",
+		"docs/dry.md",
+		"compiler/nb2/testdata/fixture.ergo",
+		"compiler/mid/mid.ergo",
+		"plain.ergo",
+		"compiler/dead/dead.ergo",
+	}
+	if !sameStrings(TouchedDirs(touchedPaths), []string{"compiler/dead", "compiler/mid", "compiler/top", "std/widget"}) {
+		return false
+	}
+	if !sameStrings(TouchedPkgs(g, touchedPaths), []string{"compiler/mid", "compiler/top", "std/widget"}) {
+		return false
+	}
+	let wantClosure = slices.Sort([]string{"std/widget", "compiler/mid", "compiler/top", "std/http", "examples/e1/block", "compiler/" + nm})
+	if !sameStrings(ImporterClosure(g, []string{"std/widget"}), wantClosure) {
+		return false
+	}
+	if !sameStrings(ImporterClosure(g, []string{"modules/m1/beta"}), []string{"examples/e2plain/plain", "modules/m1/alpha", "modules/m1/beta"}) {
+		return false
+	}
+	if !sameStrings(ImporterClosure(g, []string{"compiler/dead"}), []string{"compiler/dead", "compiler/user"}) {
+		return false
+	}
+	if !sameStrings(ImporterClosure(g, []string{"compiler/math"}), []string{"compiler/math"}) {
+		return false
+	}
+	let headPaths = []string{"std/widget/widget.ergo"}
+	if RecheckDirs(g, headPaths, []string{"compiler/other/other.ergo"}).Len() != 0 {
+		return false
+	}
+	if !sameStrings(RecheckDirs(g, headPaths, []string{"compiler/top/top.ergo"}), []string{"compiler/top"}) {
+		return false
+	}
+	if !sameStrings(RecheckDirs(g, headPaths, []string{"std/widget/widget.ergo"}), []string{"std/widget"}) {
+		return false
+	}
+	let scoped8 = "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 "
+	let wantChecks = []string{
+		scoped8 + "env CI=1 bin/ergo check compiler/mid compiler/top",
+		scoped8 + "env CI=1 bin/ergo check examples/e1/app",
+		scoped8 + "env CI=1 bin/ergo check examples/e2plain/plain",
+		scoped8 + "env CI=1 bin/ergo check modules/m1/alpha modules/m1/beta",
+		scoped8 + "env CI=1 bin/ergo check std/widget",
+	}
+	let checks = PackageChecks(g, []string{"modules/m1/beta", "compiler/top", "modules/m1/alpha", "std/widget", "compiler/mid", "examples/e1/app", "examples/e2plain/plain"}, "bin/ergo")
+	if !sameStrings(checks, wantChecks) {
+		return false
+	}
+	true
+}
