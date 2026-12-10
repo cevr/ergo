@@ -192,6 +192,18 @@
       "killers": [
         "compiler/objfmt/amd64model:law:objfmt.Emitter.UnplacedLabelRefused"
       ]
+    },
+    {
+      "name": "amd64model-std-math-low-single",
+      "origin": "amd64model",
+      "file": "compiler/objfmt/amd64model/decode_amd64.ergo",
+      "decl": "lowSingle",
+      "from": "func lowSingle(v uint64) float32 { math.Float32frombits(uint32(v & uint64(0xffffffff))) }",
+      "to": "func lowSingle(v uint64) float32 { float32(math.Float64frombits(v)) }",
+      "rule": "lowSingle reads bits 0-31 of v as a single, not the 64-bit pattern narrowed from a double.",
+      "killers": [
+        "compiler/objfmt/amd64model:law:Amd64EncodedBytesMatchModelStep"
+      ]
     }
   ]
 }

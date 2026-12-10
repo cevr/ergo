@@ -1,6 +1,6 @@
 import bits
 import compiler/objfmt
-import go math
+import math
 
 // The x86-64 side of the model: a decoder for the instructions
 // objfmt.Amd64Asm emits for the Emitter forms, and a machine that runs

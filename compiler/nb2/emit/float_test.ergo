@@ -1,4 +1,4 @@
-import go math
+import math
 
 // FloatBitsAreGos: floatBits gives the bits Go's math.Float64bits and
 // math.Float32bits give, so a float constant's bytes are the oracle's: on
