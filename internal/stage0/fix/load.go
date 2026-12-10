@@ -92,8 +92,15 @@ func LoadWith(s *stage0front.CheckSession, path string) (map[string]string, Chec
 	if err != nil {
 		return nil, nil, err
 	}
+	generated := a.FileAssetSources()
 	texts := map[string]string{}
 	for _, p := range a.SourcePaths() {
+		if generated[p] {
+			// The text a file asset's mapper generated is no file on
+			// disk (the asset's path with ".ergo" appended), so there is
+			// nothing here for a fix to read or rewrite.
+			continue
+		}
 		data, err := os.ReadFile(p)
 		if err != nil {
 			return nil, nil, err
