@@ -1,5 +1,6 @@
 import json
 import option
+import slices
 import strconv
 import strings
 import sync
@@ -33,6 +34,17 @@ type VM {
 		Cut(cell)
 		before && isFault(Resume(cell))
 	},
+
+	// ReplayDeterminism: two fresh VM sessions fed the same Open, Start,
+	// Settle, Resume, and Cut sequence produce identical Stop values,
+	// bindings, and function results.
+	law ReplayDeterminism(k int where 0 <= k && k <= 3, v int) {
+		let sess = "det-" + strconv.Itoa(k)
+		let val json.Value = json.IntNumber(int64(v))
+		let run1 = runVMSequence(sess, int64(k), int64(v), val)
+		let run2 = runVMSequence(sess, int64(k), int64(v), val)
+		sameStops(run1, run2)
+	},
 }
 
 // Stop is how a cell stopped and the text it printed before.
@@ -58,23 +70,143 @@ func isFault(st Stop) bool {
 	}
 }
 
+func firstCallN(st Stop) int {
+	match st.How {
+	case StopWaiting as w:
+		if w.Calls.Len() > 0 {
+			return w.Calls[0].N
+		}
+		0
+	case StopEnded, StopFailed, StopFault:
+		0
+	}
+}
+
+func runVMSequence(sess string, clock int64, seed int64, val json.Value) []Stop needs VM {
+	VM.Close()
+	VM.Open(sess, clock, seed)
+	let mut stops = []Stop{}
+	// Before any set or defun, reading them must fail on a fresh VM.
+	stops = stops.Append(VM.Start("c0", "get x"))
+	stops = stops.Append(VM.Start("c1", "apply fn"))
+	// Bind a data global and a callable function, then read and call both.
+	stops = stops.Append(VM.Start("c2", "set x "+Raw(val)))
+	stops = stops.Append(VM.Start("c3", "defun fn"))
+	stops = stops.Append(VM.Start("c4", "get x"))
+	stops = stops.Append(VM.Start("c5", "apply fn"))
+	// Start a host call, settle it, and resume.
+	let s6 = VM.Start("c6", "call t")
+	stops = stops.Append(s6)
+	let n6 = firstCallN(s6)
+	if n6 > 0 {
+		VM.Settle(n6, true, val)
+	}
+	stops = stops.Append(VM.Resume("c6"))
+	// Start another call, cut it, and confirm resuming it faults.
+	let s7 = VM.Start("c7", "call u")
+	stops = stops.Append(s7)
+	VM.Cut("c7")
+	stops = stops.Append(VM.Resume("c7"))
+	VM.Close()
+	stops
+}
+
+func sameStops(a []Stop, b []Stop) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if !sameStop(a[i], b[i]) {
+			return false
+		}
+	}
+	true
+}
+
+func sameStop(a Stop, b Stop) bool {
+	if !slices.Equal(a.Output, b.Output) {
+		return false
+	}
+	match a.How {
+	case StopEnded as ea:
+		match b.How {
+		case StopEnded as eb:
+			Raw(ea.Value) == Raw(eb.Value) && slices.Equal(ea.Bindings, eb.Bindings)
+		case StopFailed, StopWaiting, StopFault:
+			false
+		}
+	case StopFailed as fa:
+		match b.How {
+		case StopFailed as fb:
+			fa.Message == fb.Message && slices.Equal(fa.Bindings, fb.Bindings)
+		case StopEnded, StopWaiting, StopFault:
+			false
+		}
+	case StopWaiting as wa:
+		match b.How {
+		case StopWaiting as wb:
+			sameVMCalls(wa.Calls, wb.Calls)
+		case StopEnded, StopFailed, StopFault:
+			false
+		}
+	case StopFault as fa:
+		match b.How {
+		case StopFault as fb:
+			fa.State == fb.State
+		case StopEnded, StopFailed, StopWaiting:
+			false
+		}
+	}
+}
+
+func sameVMCalls(a []VMCall, b []VMCall) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i].N != b[i].N || a[i].Name != b[i].Name || Raw(a[i].Args) != Raw(b[i].Args) || a[i].Mode != b[i].Mode {
+			return false
+		}
+	}
+	true
+}
+
 // Scripted is a VM for the laws, whose cell language is one statement:
 // "call NAME" awaits a call of NAME and ends on its value, "start NAME K"
 // starts K calls of NAME and ends on their count once all settle, "fail M"
-// fails with M, "set NAME" binds NAME and ends on null; any other code ends
-// on itself as a string.
+// fails with M, "set NAME [VALUE]" binds data global NAME (to VALUE or
+// null), "get NAME" returns global NAME, "defun NAME [BODY]" binds a
+// callable function NAME, "apply NAME [ARG]" calls function NAME; any other
+// code ends on itself as a string.
 type Scripted {
-	Next  sync.Ref[int],
-	Cells sync.Ref[Map[string, []int]],
-	Done  sync.Ref[Map[int, (bool, json.Value)]],
+	Session sync.Ref[(string, int64, int64)],
+	Next    sync.Ref[int],
+	Cells   sync.Ref[Map[string, []int]],
+	Done    sync.Ref[Map[int, (bool, json.Value)]],
+	Globals sync.Ref[Map[string, json.Value]],
+	Funcs   sync.Ref[Map[string, string]],
 } implements VM
 
 // NewScripted is a scripted VM with no cell.
 func NewScripted() Scripted {
-	Scripted{Next: sync.NewRef(0), Cells: sync.NewRef(Map[string, []int]{}), Done: sync.NewRef(Map[int, (bool, json.Value)]{})}
+	Scripted{
+		Session: sync.NewRef(("", int64(0), int64(0))),
+		Next:    sync.NewRef(0),
+		Cells:   sync.NewRef(Map[string, []int]{}),
+		Done:    sync.NewRef(Map[int, (bool, json.Value)]{}),
+		Globals: sync.NewRef(Map[string, json.Value]{}),
+		Funcs:   sync.NewRef(Map[string, string]{}),
+	}
 }
 
-func Open(_ Scripted, _ string, _ int64, _ int64) {}
+func Open(v Scripted, session string, clock int64, seed int64) {
+	v.Session.Set((session, clock, seed))
+	v.Next.Set(0)
+	v.Cells.Set(Map[string, []int]{})
+	v.Done.Set(Map[int, (bool, json.Value)]{})
+	v.Globals.Set(Map[string, json.Value]{})
+	v.Funcs.Set(Map[string, string]{})
+}
 
 func Start(v Scripted, cell string, code string) Stop {
 	let words = strings.Fields(code)
@@ -91,8 +223,65 @@ func Start(v Scripted, cell string, code string) Stop {
 	if words.Len() == 2 && words[0] == "fail" {
 		return Stop{Output: []string{}, How: StopFailed{Message: words[1], Bindings: []string{}}}
 	}
-	if words.Len() == 2 && words[0] == "set" {
-		return Stop{Output: []string{}, How: StopEnded{Value: json.Null, Bindings: []string{words[1]}}}
+	if words.Len() >= 2 && words[0] == "set" {
+		let name = words[1]
+		let val json.Value = if words.Len() == 2 {
+			json.Null
+		} else {
+			let raw = strings.Join(slices.Slice(words, 2, words.Len()), " ")
+			json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
+			case _:
+				json.Str{Value: raw}
+			}
+		}
+		v.Globals.Set(v.Globals.Get().Put(name, val))
+		return Stop{Output: []string{}, How: StopEnded{Value: val, Bindings: []string{name}}}
+	}
+	if words.Len() == 2 && words[0] == "get" {
+		let name = words[1]
+		match v.Globals.Get().Get(name) {
+		case option.Some[json.Value] as g:
+			return Stop{Output: []string{}, How: StopEnded{Value: g.Value, Bindings: []string{}}}
+		case option.None:
+			return Stop{Output: []string{}, How: StopFailed{Message: "missing global: " + name, Bindings: []string{}}}
+		}
+	}
+	if words.Len() >= 2 && words[0] == "defun" {
+		let name = words[1]
+		let body = if words.Len() == 2 {
+			"fn:" + name
+		} else {
+			strings.Join(slices.Slice(words, 2, words.Len()), " ")
+		}
+		v.Funcs.Set(v.Funcs.Get().Put(name, body))
+		return Stop{Output: []string{}, How: StopEnded{Value: json.Null, Bindings: []string{name}}}
+	}
+	if words.Len() >= 2 && words[0] == "apply" {
+		let name = words[1]
+		match v.Funcs.Get().Get(name) {
+		case option.Some[string] as fn:
+			let body = fn.Value
+			let bwords = strings.Fields(body)
+			if bwords.Len() == 2 && bwords[0] == "get" {
+				match v.Globals.Get().Get(bwords[1]) {
+				case option.Some[json.Value] as g:
+					return Stop{Output: []string{}, How: StopEnded{Value: g.Value, Bindings: []string{}}}
+				case option.None:
+					return Stop{Output: []string{}, How: StopFailed{Message: "missing global: " + bwords[1], Bindings: []string{}}}
+				}
+			}
+			if bwords.Len() == 2 && bwords[0] == "call" {
+				return v.begin(cell, bwords[1], 1, "await")
+			}
+			let out = if words.Len() == 2 {
+				body
+			} else {
+				body + "(" + strings.Join(slices.Slice(words, 2, words.Len()), " ") + ")"
+			}
+			return Stop{Output: []string{}, How: StopEnded{Value: json.Str{Value: out}, Bindings: []string{}}}
+		case option.None:
+			return Stop{Output: []string{}, How: StopFailed{Message: "undefined function: " + name, Bindings: []string{}}}
+		}
 	}
 	Stop{Output: []string{}, How: StopEnded{Value: json.Str{Value: code}, Bindings: []string{}}}
 }
@@ -147,4 +336,11 @@ func Cut(v Scripted, cell string) {
 	v.Cells.Set(v.Cells.Get().Delete(cell))
 }
 
-func Close(_ Scripted) {}
+func Close(v Scripted) {
+	v.Session.Set(("", int64(0), int64(0)))
+	v.Next.Set(0)
+	v.Cells.Set(Map[string, []int]{})
+	v.Done.Set(Map[int, (bool, json.Value)]{})
+	v.Globals.Set(Map[string, json.Value]{})
+	v.Funcs.Set(Map[string, string]{})
+}

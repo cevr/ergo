@@ -10,15 +10,17 @@ import strconv
 import strings
 
 // HostFrame is one line the host writes: open a session, eval a cell, the
-// result of a host call, cut a cell, close; or a line the worker cannot read.
-type HostFrame = OpenFrame{Session string, Clock int64, Seed int64} | EvalFrame{Cell string, Code string, Tools []string} | ResultFrame{Call string, Ok bool, Value json.Value, Error string} | CutFrame{Cell string, Reason string} | CloseFrame{} | BadFrame{Reason string}
+// result of a host call, cut a cell, replay a recorded log, close; or a line
+// the worker cannot read.
+type HostFrame = OpenFrame{Session string, Clock int64, Seed int64} | EvalFrame{Cell string, Code string, Tools []string} | ResultFrame{Call string, Ok bool, Value json.Value, Error string} | CutFrame{Cell string, Reason string} | ReplayFrame{Frames []HostFrame} | CloseFrame{} | BadFrame{Reason string}
 
 // Event is what one frame the worker writes says about its cell (or, for
-// ready and a session error, the session): it is ready to serve the session,
-// it started, it printed text, it made a host call, a call settled, it waits on
-// its open calls, it ended (with its value or its error message, and the
-// bindings it wrote), it was cut, or the worker refused a frame.
-type Event = Ready{Session string} | Started{} | Output{Text string} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Bindings []string, Lost []string} | CutOut{Open []string} | Refused{Kind string, Message string}
+// ready, replayed, and a session error, the session): it is ready to serve
+// the session, it replayed a log, it started, it printed text, it made a host
+// call, a call settled, it waits on its open calls, it ended (with its value
+// or its error message, and the bindings it wrote), it was cut, or the worker
+// refused a frame.
+type Event = Ready{Session string} | Replayed{Session string, Bindings []string, Open []string} | Started{} | Output{Text string} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Bindings []string, Lost []string} | CutOut{Open []string} | Refused{Kind string, Message string}
 
 // Frame is one frame the worker writes: its sequence number (1, 2, 3, ... per
 // process, no gaps), its cell, and its event.
@@ -39,6 +41,10 @@ func ReadHost(line string) HostFrame {
 }
 
 func hostOf(o json.Object) HostFrame {
+	hostOfDepth(o, true)
+}
+
+func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 	let t = text(member(o, "type"))
 	let cell = text(member(o, "cell"))
 	if t == "open" {
@@ -53,6 +59,26 @@ func hostOf(o json.Object) HostFrame {
 	if t == "cut" {
 		return CutFrame{Cell: cell, Reason: text(member(o, "reason"))}
 	}
+	if t == "replay" {
+		if !allowReplay {
+			return BadFrame{Reason: "nested replay frame"}
+		}
+		match member(o, "frames") {
+		case json.Array as a:
+			let mut fs = []HostFrame{}
+			for item in a.Items {
+				match item {
+				case json.Object as fo:
+					fs = fs.Append(hostOfDepth(fo, false))
+				case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+					fs = fs.Append(BadFrame{Reason: "the line is not a JSON object"})
+				}
+			}
+			return ReplayFrame{Frames: fs}
+		case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+			return BadFrame{Reason: "replay frames must be an array"}
+		}
+	}
 	if t == "close" {
 		return CloseFrame
 	}
@@ -65,6 +91,8 @@ func Line(f Frame) string {
 	match f.Event {
 	case Ready as r:
 		head + "\"ready\",\"session\":" + Quote(r.Session) + "}"
+	case Replayed as r:
+		head + "\"replayed\",\"session\":" + Quote(r.Session) + ",\"bindings\":" + quoteAll(r.Bindings) + ",\"open\":" + quoteAll(r.Open) + "}"
 	case Started:
 		head + "\"started\"}"
 	case Output as o:
