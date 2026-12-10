@@ -18,6 +18,7 @@
 //	fleet loadcost STORE renew|report N
 //	fleet poolnode STORE NAME DIR POOL
 //	fleet trace SEED [route|pool]
+//	fleet sim SEED
 //
 // serve starts a node: a lease, then read, claim and restore of c (it
 // waits out a live owner's lease, renewing its own every third of its
@@ -147,6 +148,10 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		for l in lines {
 			io.Console.Println(l)
 		}
+		return
+	}
+	if args.Len() == 2 && args[0] == "sim" {
+		try simCase(args[1])
 		return
 	}
 	if args.Len() == 2 && args[0] == "route" {

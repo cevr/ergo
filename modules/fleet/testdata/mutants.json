@@ -357,6 +357,23 @@
       "to": "putVarint(o, uint64(n<<1)^uint64(n>>63))",
       "rule": "Zigzag encoding converts signed shifts to uint64 with bits.Unsigned64 rather than checked uint64(n<<1)^uint64(n>>63), which faults on negative int64 values (laws RoundTrips, AgreesWithJSON).",
       "anchor": {"tests": ["modules/fleet/wire:law:RoundTrips"]}, "killers": ["modules/fleet/wire:law:RoundTrips", "modules/fleet/wire:law:AgreesWithJSON"]
+    },
+    {
+      "name": "fleet-sim-drops-acked-check", "origin": "wf10 W-FLEET-SIM-N-NODES-ONE-PROCESS",
+      "file": "modules/fleet/sim/sim.ergo", "decl": "checkInvariants",
+      "from": "\t\tlet lost = !slices.Contains(ids, a.Id)",
+      "to": "\t\tlet lost = slices.Contains(ids, a.Id)",
+      "rule": "The acked check is not dropped or negated: an acknowledged write whose id is absent from its cell's chain is a lost ack (law SimLinearizableCommitsAcrossFaults, whose violations must be empty while its acked writes are present).",
+      "anchor": {"tests": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]}, "killers": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]
+    },
+    {
+      "name": "fleet-sim-unseeded-step", "origin": "wf10 W-FLEET-SIM-N-NODES-ONE-PROCESS",
+      "file": "modules/fleet/sim/sim.ergo", "decl": "Run",
+      "from": "\t\tlet k = kinds[r.IntN(kinds.Len())]",
+      "to": "\t\tlet k = kinds[0]",
+      "rule": "Each step is drawn from the seeded PCG, not pinned to kinds[0] (advance): an unseeded draw never claims or writes, so no write is ever acked (law SimLinearizableCommitsAcrossFaults asserts a non-zero acked count, and SimSameSeedSameTrace would pass vacuously).",
+      "anchor": {"tests": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]}, "killers": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]
     }
+
   ]
 }
