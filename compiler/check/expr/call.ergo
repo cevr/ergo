@@ -1470,8 +1470,16 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 				case option.Some{Value: e}:
 					some(e)
 				case option.None:
+					// Its type arguments bind from its elements where no
+					// type is expected, and where the expected type does
+					// not elide them: an if's else branch is typed against
+					// its then branch's None, and Some{x} there is still
+					// Some[int], which the branches join to Option[int]
+					// (joinBranch). Under an expectation the typer does not
+					// read it stays untyped: that expectation may fix other
+					// arguments.
 					match w {
-					case Free:
+					case Free, Exactly:
 						match inferable(s, k, *t, cl, tx) {
 						case option.Some{Value: g}:
 							return inferred(s, k, t, g)
