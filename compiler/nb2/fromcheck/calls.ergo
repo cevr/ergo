@@ -218,8 +218,11 @@ func typeParamCount(d load.Typed, f expr.Fn) int {
 func instanceKey(tab mir.Table, path string, fn int, targs []int, rows []bool) string {
 	let mut ks = []string{}
 	for i, t in targs {
-		let isRow = (i < rows.Len() && rows[i]) || strings.HasPrefix(tab.Types[t].Key, "row{")
-		ks = ks.Append(if isRow { tab.Types[t].Key } else { mir.LayoutKey(tab, t) })
+		if (i < rows.Len() && rows[i]) || strings.HasPrefix(tab.Types[t].Key, "row{") {
+			ks = ks.Append(tab.Types[t].Key)
+			continue
+		}
+		ks = ks.Append(mir.LayoutKey(tab, t))
 	}
 	path + "#\(fn)" + (if ks.Len() > 0 { "[" + strings.Join(ks, ",") + "]" } else { "" })
 }
