@@ -2091,6 +2091,18 @@
       "killers": [
         "compiler/nb2/emit:law:EmittedNativeImageMapsTextPcsToErgoLines"
       ]
+    },
+    {
+      "name": "nb2-dwarf-ignores-inst-codepos",
+      "origin": "NB2-MIR-INSTRUCTION-CARRIES-ITS-POSITION r1",
+      "file": "compiler/nb2/emit/func.ergo",
+      "decl": "emitFunc",
+      "from": "\t\tlet pos = mir.InsPos(f, at)\n",
+      "to": "\t\tlet pos = f.Pos\n",
+      "rule": "An instruction's own statement (mir.Func.CodePos, mir.InsPos) is what makes a body line a row of its own: reading the function's declaration at every instruction holds every PC of the body on the header line, so a stack trace, a profiler or a debugger names the declaration for all of the function's work.",
+      "killers": [
+        "compiler/nb2/emit:law:EmittedNativeImageMapsTextPcsToErgoLines"
+      ]
     }
   ]
 }

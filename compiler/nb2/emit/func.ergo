@@ -46,9 +46,21 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	saveCallee(*c, e, saved, bytes)
 	try arrive(c, e, f)
 	pinSlots(c, e, f) // touched for CALL: captured frame slots start at their zero value
+	// A row takes effect at the next instruction: the frame's own code
+	// carries the declaration (linePos above), and each instruction whose
+	// statement is another line carries that one (mir.InsPos), so a PC
+	// resolves to the Ergo line its instruction was lowered from.
+	let mut rowFile = f.Pos.File
+	let mut rowLine = f.Pos.Line
 	for at, ins in code {
 		if skip[at] {
 			continue
+		}
+		let pos = mir.InsPos(f, at)
+		if pos.File != rowFile || pos.Line != rowLine {
+			linePos(e, pos)
+			rowFile = pos.File
+			rowLine = pos.Line
 		}
 		if endsCallee(ins) {
 			restoreCallee(*c, e, saved, bytes)

@@ -199,9 +199,19 @@ func discardedWant(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) int fails Refu
 	}
 }
 
+// nodePos is n's source position in the file fb lowers: its Def (the
+// function's), the file's base name, and the line and byte column n
+// starts at. It is the row every instruction emitted from that statement
+// or expression carries (Fb.curPos, mir.Func.CodePos).
+func nodePos(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) mir.Pos fails Refused {
+	try declPos(pb, fb.pkg, fb.file, n, fb.pos.Def)
+}
+
 // stmt lowers the statement n, for its effect.
 func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
+	let np = try nodePos(pb, fb, n)
+	fb.curPos = np
 	match syntax.ViewOf(tr, n) {
 	case syntax.BlockStmt as b:
 		for i in 0..syntax.Len(b.List) {

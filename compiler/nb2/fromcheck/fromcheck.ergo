@@ -176,6 +176,14 @@ type Fb {
 	// the function's own declaration, and for a function the lowering
 	// makes from this one's body, the declaration that body is in.
 	pos mir.Pos,
+	// codePos is the position of each instruction of code
+	// (mir.Func.CodePos): curPos as it stood when emit appended it, or
+	// pos while no statement or expression has set one.
+	codePos []mir.Pos,
+	// curPos is the source position of the statement or expression being
+	// lowered (stmt, lowerExpr): every instruction emitted from here to
+	// the next carries it.
+	curPos mir.Pos,
 }
 
 // Snapshot is pb's type table, referenced function slots, strings, and
@@ -524,7 +532,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	for i in 0..fb.params {
 		muts = muts.Append(i >= extra && i-extra < n && store.KindOfType(s, ops[i-extra]) == store.KPointer)
 	}
-	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(p, f.Name), fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos}
+	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(p, f.Name), fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos, CodePos: fb.codePos}
 }
 
 // sides is a package's typing by node: each expression's type, and the
@@ -577,7 +585,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 // standing for subst, whose first params locals are its parameters.
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let _ = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}}
+	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, codePos: []mir.Pos{}, curPos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}}
 }
 
 // typedOf is the checker's typing of fb's package.
@@ -599,7 +607,12 @@ func newLabel(fb mut Fb) int {
 	fb.labels - 1
 }
 
-func emit(fb mut Fb, i mir.Ins) { fb.code = fb.code.Append(i) }
+// emit appends i, and its position: the statement curPos names, else the
+// function's declaration (a prologue, a synthesized close, an exit).
+func emit(fb mut Fb, i mir.Ins) {
+	fb.code = fb.code.Append(i)
+	fb.codePos = fb.codePos.Append(if fb.curPos.File != "" { fb.curPos } else { fb.pos })
+}
 
 func ins(op uint8, d int, a int, b int, c int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""} }
 
