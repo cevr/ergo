@@ -26,8 +26,10 @@ func TestNativeExternRowsResolve(t *testing.T) {
 	pkgText := map[string]string{}
 	externRe := regexp.MustCompile(`(?m)^extern go (\S+) func `)
 	// An extern go type is declared too, and so is each of its operations
-	// (TYPE.Op): a t row names the type, a handle's c row an operation.
-	typeRe := regexp.MustCompile(`(?m)^extern go (\S+) type (\w+)(?:\[[^\]]*\])? \{([^}]*)`)
+	// (TYPE.Op): a t row names the type, a handle's c row an operation. A
+	// type may give its fields or, as the binder writes a basic or array
+	// type, its representation on the same line.
+	typeRe := regexp.MustCompile(`(?m)^extern go (\S+) type (\w+)(?:\[[^\]]*\])?(?: \{([^}]*)\}| \S)`)
 	// A type's operations are its own and those of each type of its
 	// package it embeds (fs.HostRoot's ..Root).
 	localRe := regexp.MustCompile(`(?m)^type (\w+)(?:\[[^\]]*\])? \{([^}]*)`)

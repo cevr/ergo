@@ -1,0 +1,29 @@
+{
+  "about": "Mutants of std crc32, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "crc32-update-parts-ignores-crc",
+      "origin": "wf10 NB2-ROW-BODY-TAKES-A-FOREIGN-GO-TYPE-IT-NEVER-READS",
+      "file": "std/crc32/native.ergo",
+      "decl": "updateBody",
+      "from": "uint32 { updateIEEE(crc, p) }",
+      "to": "uint32 { updateIEEE(uint32(0), p) }",
+      "rule": "Update carries the checksum it is given; starting from zero loses the prefix it was carried over.",
+      "killers": [
+        "std/crc32:law:UpdateAgreesWithGoOverParts"
+      ]
+    },
+    {
+      "name": "crc32-update-parts-complement-dropped",
+      "origin": "wf10 NB2-ROW-BODY-TAKES-A-FOREIGN-GO-TYPE-IT-NEVER-READS",
+      "file": "std/crc32/native.ergo",
+      "decl": "updateIEEE",
+      "from": "\t^c\n}",
+      "to": "\tc\n}",
+      "rule": "The IEEE CRC is complemented at both ends: a table loop that returns the complemented working value is not Go's checksum.",
+      "killers": [
+        "std/crc32:law:UpdateAgreesWithGoOverParts"
+      ]
+    }
+  ]
+}

@@ -368,6 +368,7 @@ github.com/cevr/ergo/runtime/v1.TOMLParse	toml	parseBody
 github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256	hasher
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256	newHasher
 hash/crc32.Update	crc32	updateBody
+hash/crc32.Table	crc32	ieeeTableRef
 github.com/cevr/ergo/runtime/v1/digest.Base64StdEncode	base64	base64StdEncode
 github.com/cevr/ergo/runtime/v1/digest.Base64URLEncode	base64	base64URLEncode
 github.com/cevr/ergo/runtime/v1/digest.Base64StdDecode	base64	base64StdDecode
