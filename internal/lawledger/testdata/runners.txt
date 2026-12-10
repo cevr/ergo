@@ -819,6 +819,7 @@ os CodeWhere	TestStdLawsRun
 os EnvironAgreesWithGo	none
 os ErrnoTextIsGos	none
 os GetwdAgreesWithGo	none
+os NumCPUIsAtLeastOne	none
 os PidIsPositiveOnTheHost	none
 os Process.EnvironAgreesWithGetenv	none
 os Process.GetenvIsStable	TestStdHostLawsHold

@@ -26,6 +26,18 @@
       ]
     },
     {
+      "name": "os-num-cpu-floor-drops-to-zero",
+      "origin": "wf10 STD-OS-NUM-CPU-REPLACES-IMPORT-GO-RUNTIME r1",
+      "file": "std/os/os.ergo",
+      "decl": "numCPUFloor",
+      "from": "\tif n < 1 { 1 } else { n }\n",
+      "to": "\tif n < 1 { 0 } else { n }\n",
+      "rule": "NumCPU answers at least one processor: a failed or empty affinity mask counts none, and Go's runtime.NumCPU promises at least one.",
+      "killers": [
+        "std/os:law:NumCPUIsAtLeastOne"
+      ]
+    },
+    {
       "name": "os-home-body-ignores-home",
       "origin": "wf10 NB2-FRONT-POLY r4 (os native bodies)",
       "file": "std/os/self.ergo",

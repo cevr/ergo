@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -75,6 +76,13 @@ func OSHasEnv(key string) bool {
 //ergo:host
 //ergo:wait none
 func OSGetenv(key string) string { return os.Getenv(key) }
+
+// OSNumCPU is the body of os.NumCPU: the number of processors this
+// process may run on, at least 1 (Go's runtime.NumCPU).
+//
+//ergo:host
+//ergo:wait none
+func OSNumCPU() int { return runtime.NumCPU() }
 
 // OSEnviron is the body of os.Process.Environ on the host, the one place
 // a program reads this process's whole environment. It gives a fresh map
