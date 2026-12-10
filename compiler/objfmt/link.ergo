@@ -898,12 +898,13 @@ func linkDigest(image []byte) []byte {
 // so the link's work is linear in the inputs' bytes and relocations (see
 // LinkStats). ELF64 x86-64 and AArch64 are linked (an AArch64 image
 // aligns its segments to 64 KiB, the largest Linux arm64 page); a Mach-O64
-// executable, objects of two machines, thread-local storage, constructors and common symbols are a typed
-// NotLinked.
+// arm64 executable is linked dyld-loaded and ad hoc signed (see
+// machoexec.ergo); objects of two machines, thread-local storage,
+// constructors and common symbols are a typed NotLinked.
 func LinkExecutable(format LinkFormat, objs [][]byte, entry string) Linked fails NotLinked {
 	match format {
 	case LinkMachO64:
-		return linkRefuse("format", "Mach-O64 executables are not linked in process yet")
+		return try linkMachOExecutable(objs, entry)
 	case LinkELF64:
 		return try linkELF64(objs, entry)
 	}
@@ -1302,10 +1303,11 @@ test LinkRefusesWhatItDoesNotLink {
 	}
 	assert undef == "symbol: input 0: undefined symbol missing_main"
 	let mut macho = ""
-	let _ = LinkExecutable(LinkMachO64, [][]byte{raw}, DevStartSym) catch {
+	let undefObj = try WriteMachO64(try DevStartArm64("missing_main"))
+	let _ = LinkExecutable(LinkMachO64, [][]byte{undefObj}, DevStartSym) catch {
 	case NotLinked as n:
 		macho = n.Op
 		Linked{Image: []byte{}, Entry: uint64(0), Syms: Map[string, uint64]{}, Stats: LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}, BuildId: []byte{}}
 	}
-	assert macho == "format"
+	assert macho == "undefined"
 }
