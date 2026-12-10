@@ -234,7 +234,7 @@
       "origin": "wf10 HYGIENE-SPEC-USES-ONE-NAME-PER-FORM-ERGO-TWIN",
       "file": "compiler/hygiene/retired.ergo",
       "decl": "retiredBoundaries",
-      "from": "\t(start == 0 || !retiredWordByte(s[start-1])) && (end == s.Len() || !retiredWordByte(s[end]))",
+      "from": "\t(start == 0 || !isWordByte(s[start-1])) && (end == s.Len() || !isWordByte(s[end]))",
       "to": "\ttrue",
       "rule": "A retired name inside a longer word is not a retired name: the word boundaries keep variable and restructure out.",
       "killers": [

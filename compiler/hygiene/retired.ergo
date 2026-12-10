@@ -62,13 +62,7 @@ func retiredMatchLen(s string, i int) int {
 // retiredBoundaries reports whether the span s[start:end] sits at
 // ASCII word boundaries, as Go's \b does.
 func retiredBoundaries(s string, start int, end int) bool {
-	(start == 0 || !retiredWordByte(s[start-1])) && (end == s.Len() || !retiredWordByte(s[end]))
-}
-
-// retiredWordByte reports whether b is an ASCII word byte, as Go's
-// \w is: a letter, a digit, or underscore.
-func retiredWordByte(b byte) bool {
-	(b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+	(start == 0 || !isWordByte(s[start-1])) && (end == s.Len() || !isWordByte(s[end]))
 }
 
 // sameRetired reports whether a and b hold the same findings in order.

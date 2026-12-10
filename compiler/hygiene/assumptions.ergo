@@ -72,11 +72,6 @@ func hasAssumptionSuffix(b []byte, j int) bool {
 	matchAt(b, suffix, j)
 }
 
-// isDigitByte reports whether c is an ASCII digit, as \d reads it.
-func isDigitByte(c byte) bool {
-	c >= byte('0') && c <= byte('9')
-}
-
 // AssumptionNeedsItsDecision: a seeded spec text holds up to four
 // q<number> assumption mentions, some preceded by a letter (seq3
 // assumption, which is no match), and a decisions text holding a seeded
