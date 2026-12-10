@@ -296,6 +296,8 @@ func matchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ts syntax.TypeSwi
 	let tr = (try parsedOf(pb, fb)).Tree
 	let s = try subjectOf(pb, fb, ts.Subject)
 	let d = try joinLocal(pb, fb, n, want)
+	let open = fb.locals[d] < 0
+	let mut arms = []openJoinArm{}
 	let end = newLabel(fb)
 	for i in 0..syntax.Len(ts.Clauses) {
 		let cn = syntax.Item(tr, ts.Clauses, i)
@@ -321,11 +323,25 @@ func matchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ts syntax.TypeSwi
 			jump(fb, body)
 		}
 		label(fb, body)
-		try armList(pb, fb, d, cc.Body)
-		jump(fb, end)
+		if open {
+			let v = try listValue(pb, fb, cc.Body, -1)
+			if !diverged(fb) {
+				let w = newLabel(fb)
+				arms = arms.Append(openJoinArm{v: v, wrap: w})
+				jump(fb, w)
+			}
+		} else {
+			try armList(pb, fb, d, cc.Body)
+			jump(fb, end)
+		}
 		label(fb, next)
 	}
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: match: no case matched"), -1, -1))
+	if open {
+		let hint = if s.local >= 0 { fb.locals[s.local] } else { -1 }
+		try openJoinEmit(pb, fb, d, arms, hint, end)
+		return d
+	}
 	label(fb, end)
 	if fb.locals[d] < 0 {
 		fb.locals[d] = mir.TUnit
@@ -342,6 +358,8 @@ func switchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ss syntax.Switch
 	let tr = (try parsedOf(pb, fb)).Tree
 	let s = try lowerExpr(pb, fb, ss.Tag, -1)
 	let d = try joinLocal(pb, fb, n, want)
+	let open = fb.locals[d] < 0
+	let mut arms = []openJoinArm{}
 	let end = newLabel(fb)
 	let mut dflt = -1
 	for i in 0..syntax.Len(ss.Clauses) {
@@ -370,18 +388,47 @@ func switchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ss syntax.Switch
 			}
 		}
 		label(fb, body)
-		try armList(pb, fb, d, cc.Body)
-		jump(fb, end)
+		if open {
+			let v = try listValue(pb, fb, cc.Body, -1)
+			if !diverged(fb) {
+				let w = newLabel(fb)
+				arms = arms.Append(openJoinArm{v: v, wrap: w})
+				jump(fb, w)
+			}
+		} else {
+			try armList(pb, fb, d, cc.Body)
+			jump(fb, end)
+		}
 		label(fb, next)
 	}
 	if dflt >= 0 {
 		match syntax.ViewOf(tr, syntax.Item(tr, ss.Clauses, dflt)) {
 		case syntax.CaseClause as c:
-			try armList(pb, fb, d, c.Body)
+			if open {
+				let v = try listValue(pb, fb, c.Body, -1)
+				if !diverged(fb) {
+					let w = newLabel(fb)
+					arms = arms.Append(openJoinArm{v: v, wrap: w})
+					jump(fb, w)
+				}
+			} else {
+				try armList(pb, fb, d, c.Body)
+			}
 		case _:
+		}
+	} else if open {
+		let jt = openJoinType(pb, fb, arms, -1)
+		if jt != mir.TUnit {
+			emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: match: no case matched"), -1, -1))
+		} else {
+			jump(fb, end)
 		}
 	} else if fb.locals[d] >= 0 && fb.locals[d] != mir.TUnit {
 		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: match: no case matched"), -1, -1))
+	}
+	if open {
+		try openJoinEmit(pb, fb, d, arms, -1, end)
+		return d
 	}
 	label(fb, end)
 	if fb.locals[d] < 0 {
