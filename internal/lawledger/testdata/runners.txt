@@ -1605,3 +1605,5 @@ slices InsertBodyAgrees	none
 time DurationISONativeAgreesWithGo	none
 config NamesNativeAgreeWithGo	none
 toml FromJSONAgreesWithGo	none
+rpc ParseAgreesWithGo	none
+rpc ReadExitAgreesWithGo	none
