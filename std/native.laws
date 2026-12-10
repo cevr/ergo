@@ -313,6 +313,7 @@ github.com/cevr/ergo/runtime/v1.FSHostOpenBounded	fs.MapBoundedAgreesWithGo	ergo
 github.com/cevr/ergo/runtime/v1.FSHostMappedOf	fs.MapBoundedAgreesWithGo	ergo_mapped_of
 github.com/cevr/ergo/runtime/v1.FSHostMappedID	fs.MapBoundedAgreesWithGo	ergo_mapped_id
 github.com/cevr/ergo/runtime/v1.FSHostLstatEntry	fs.EntriesAgreeWithGo	ergo_fs_lstat_entry
+github.com/cevr/ergo/runtime/v1.FSHostOwnership	fs.OwnershipAgreesWithGo	ergo_fs_ownership
 github.com/cevr/ergo/runtime/v1.FSHostDirPage	fs.EntriesAgreeWithGo	ergo_fs_dir_page
 github.com/cevr/ergo/runtime/v1.FSHostResolve	fs.EntriesAgreeWithGo	ergo_fs_resolve
 github.com/cevr/ergo/runtime/v1.FSHostReadlink	fs.EntriesAgreeWithGo	ergo_fs_readlink
@@ -384,6 +385,7 @@ github.com/cevr/ergo/runtime/v1.FSRename	fs.WriteBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSRemove	fs.WriteBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSLink	fs.LinkAndExchangeAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSExchange	fs.LinkAndExchangeAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs.OwnershipAgreesWithGo
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	testing.SleepAdvancesExactly	ergo_timeline_new
 github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net.LoopbackAddressAgreesWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http.DecodePathAgreesWithGo

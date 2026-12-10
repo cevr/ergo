@@ -444,6 +444,7 @@ fs MapFileAgreesWithGo	none
 fs MapTextIsText	none
 fs MapTextSizesItsText	none
 fs Owns.OwnershipAgreesWithEntry	none
+fs OwnershipAgreesWithGo	none
 fs Pages.PagesCoverTheFolder	none
 fs Root.LeavingEscapes	TestFSRootTreeAgreesWithHost
 fs ScanBufferResetClearsState	TestStdFSScanLawsRun
