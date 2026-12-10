@@ -812,9 +812,11 @@ func patternType(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], sub
 }
 
 // recordPattern declares the names the record pattern x binds: each
-// keyed field whose pattern is a name takes the field's type, and a
-// field whose pattern is a record pattern binds within it, its field's
-// type its subject.
+// keyed field whose pattern is a name takes the field's type, a field
+// whose pattern is a record pattern binds within it, its field's type
+// its subject, and in an all-positional pattern the i-th element takes
+// the i-th field's type, as a positional composite literal's element
+// does (grammar.md Composite literals 4: all keyed or all positional).
 func recordPattern(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], subj option.Option[dense.ID[store.TKey]]) {
 	let tr = tree(k, t.file)
 	let cl = syntax.CompositeLitOf(tr, x)
@@ -830,13 +832,20 @@ func recordPattern(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 		return
 	}
 	let p = k.Parsed[t.file]
+	let mut positional = true
+	for j in 0..syntax.Len(cl.Elts) {
+		if syntax.KindOf(tr, syntax.Item(tr, cl.Elts, j)) == syntax.KKeyValueExpr {
+			positional = false
+		}
+	}
 	for i in 0..syntax.Len(cl.Elts) {
-		match syntax.ViewOf(tr, syntax.Item(tr, cl.Elts, i)) {
+		let el = syntax.Item(tr, cl.Elts, i)
+		let (value, ft) = match syntax.ViewOf(tr, el) {
 		case syntax.KeyValueExpr as kv:
 			if syntax.KindOf(tr, kv.Key) != syntax.KIdent {
 				continue
 			}
-			let ft = match fieldType(s, k, rt, types.NameText(p, kv.Key), -1) {
+			let kft = match fieldType(s, k, rt, types.NameText(p, kv.Key), -1) {
 			case option.Some{Value: f}:
 				infer.Unmarked(*s, f)
 			case option.None:
@@ -846,15 +855,25 @@ func recordPattern(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 				}
 				continue
 			}
-			let vk = syntax.KindOf(tr, kv.Value)
-			if vk == syntax.KIdent && types.NameText(p, kv.Value) != "_" {
-				def(k, t, kv.Value, ft)
-			} else if vk == syntax.KCompositeLit {
-				recordPattern(s, k, t, kv.Value, some(ft))
-			} else if vk == syntax.KTupleExpr {
-				tuplePattern(s, k, t, kv.Value, ft)
-			}
+			(kv.Value, kft)
 		case _:
+			if !positional {
+				continue
+			}
+			match fieldType(s, k, rt, "", i) {
+			case option.Some{Value: f}:
+				(el, infer.Unmarked(*s, f))
+			case option.None:
+				continue
+			}
+		}
+		let vk = syntax.KindOf(tr, value)
+		if vk == syntax.KIdent && types.NameText(p, value) != "_" {
+			def(k, t, value, ft)
+		} else if vk == syntax.KCompositeLit {
+			recordPattern(s, k, t, value, some(ft))
+		} else if vk == syntax.KTupleExpr {
+			tuplePattern(s, k, t, value, ft)
 		}
 	}
 }
@@ -2776,6 +2795,40 @@ law TuplePatternsInFieldsAreTyped(n int) {
 		}
 	}
 	calls == 1
+}
+
+// PositionalRecordPatternsAreTyped: the names an all-positional record
+// pattern binds (case Some{xs}, case Pair{a, b}) take their field's type
+// in declaration order, as a keyed element's name does, so a generic call
+// on one records its instance and a use that only its own field's type
+// admits (Shout(b), b a string) types without a diagnostic; the Go checker
+// types them so (match.go).
+law PositionalRecordPatternsAreTyped(n int) {
+	let src = "type Some[T] { Value T }\n\ntype None {}\n\ntype Opt[T] = Some[T] | None\n\nfunc Clone[T](xs []T) []T { xs }\n\nfunc Shout(s string) int { s.Len() }\n\ntype Pair { A []int, B string }\n\nfunc pick(p int) Opt[[]int] {\n\tif p > \(n % 3) { Some{Value: []int{p}} } else { None{} }\n}\n\nfunc pickPair(p int) Pair { Pair{A: []int{p}, B: \"x\"} }\n\nfunc f(p int) int {\n\tmatch pick(p) {\n\tcase Some{xs}:\n\t\tClone(xs).Len()\n\tcase None:\n\t\t0\n\t}\n}\n\nfunc g(p int) int {\n\tmatch pickPair(p) {\n\tcase Pair{a, b}:\n\t\tClone(a).Len() + Shout(b) + b.Len()\n\t}\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut calls = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let text = syntax.SourceOf(files[0].Parsed)[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)]
+		if syntax.KindOf(tr, x) == syntax.KCallExpr && (text == "Clone(xs)" || text == "Clone(a)") {
+			let at = bind.PNodeOf(ps, 0, x)
+			let mut found = false
+			for e in t.Insts {
+				found = found || e.Call == at
+			}
+			if !found {
+				return false
+			}
+			calls = calls + 1
+		}
+	}
+	calls == 2 && t.Diags.Len() == 0
 }
 
 // TupleSubjectCasesBindTyped: the names a case of a match on a tuple of
