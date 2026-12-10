@@ -153,6 +153,7 @@ github.com/cevr/ergo/runtime/v1/rpc.RPCTagged	rpc.WireAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCTagOf	rpc.TagOfAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCExact	rpc.WireAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCExactUint	rpc.WireAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rpc.RPCRequest	rpc.RequestAgreesWithGo
 github.com/cevr/ergo/runtime/v1.ConfigFlagKey	config.FlagKeyAgreesWithGo
 github.com/cevr/ergo/runtime/v1.BuildInFold	build.BuiltAnswersAgree
 github.com/cevr/ergo/runtime/v1.BuildKnown	build.BuiltAnswersAgree
@@ -341,6 +342,7 @@ github.com/cevr/ergo/runtime/v1.TzdataRelease	tz/iana.EveryNameLoads
 github.com/cevr/ergo/runtime/v1.TzdataNames	tz/iana.EveryNameLoads
 github.com/cevr/ergo/runtime/v1.TzdataZone	tz/iana.EveryNameLoads
 github.com/cevr/ergo/runtime/v1/csv.CSVReadAll	csv.RoundTrip
+github.com/cevr/ergo/runtime/v1/csv.CSVScan	csv.ScanAgreesWithGo
 github.com/cevr/ergo/runtime/v1.TOMLParse	toml.ReadsGeneratedRecord
 github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256.HasherAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256.HasherAgreesWithGo
@@ -377,3 +379,5 @@ github.com/cevr/ergo/runtime/v1.FSChmod	fs.WriteBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSRename	fs.WriteBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSRemove	fs.WriteBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	testing.SleepAdvancesExactly	ergo_timeline_new
+github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net.LoopbackAddressAgreesWithGo
+github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http.DecodePathAgreesWithGo

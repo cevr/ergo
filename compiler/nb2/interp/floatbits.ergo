@@ -1,9 +1,9 @@
 // The runtime's float bit conversions (ergo_std_float{32,64}_{bits,frombits}),
-// as Go's math computes them. In a file of their own: they need Go's math,
-// whose name the interpreter's Ergo math holds in poly.ergo.
+// over std math's bit casts. In a file of their own: the interpreter's
+// math is std math (poly.ergo), so this file imports it too.
 
 import bits
-import go math
+import math
 
 // float64Bits is f's IEEE 754 bits, as an int.
 func float64Bits(f float64) int { int(bits.Signed64(math.Float64bits(f))) }

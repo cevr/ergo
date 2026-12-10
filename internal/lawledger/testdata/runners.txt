@@ -317,6 +317,7 @@ csv LinesCount	TestStdCSVLawsRun
 csv PositionsPointAtFields	TestStdCSVLawsRun
 csv RoundTrip	TestStdCSVLawsRun
 csv RowsFollowReadAll	TestStdCSVLawsRun
+csv ScanAgreesWithGo	none
 csv RowsKeepTheRecordsBefore	TestStdCSVLawsRun
 csv RowsStops	TestStdCSVLawsRun
 decimal CmpIsSubSign	TestStdDecimalLawsRun
@@ -535,6 +536,7 @@ http CanonicalOriginNormalizesIPv6	none
 http ChunkingDoesNotMatter	TestStdHTTPLawsRun
 http CredentialPassesUnseen	none
 http CutIsNotAnEvent	TestStdHTTPLawsRun
+http DecodePathAgreesWithGo	none
 http FailureUsesTable	TestStdHTTPLawsRun
 http FeedEachMatchesModel	TestStdHTTPLawsRun
 http FeedMatchesModel	TestStdHTTPLawsRun
@@ -751,6 +753,7 @@ math CbrtOfCube	TestStdMathTrigLaws
 math CosIsEven	TestStdMathTrigLaws
 math FMARoundsOnce	none
 math FMAWithinTheUnfusedError	none
+math FloatBitCastsKeepEveryPattern	none
 math FloorCeilBracket	none
 math HypotIgnoresSignAndOrder	TestStdMathTrigLaws
 math Log10IsMonotonic	TestStdMathTrigLaws
@@ -814,6 +817,7 @@ net UnixNetwork.UnixAcceptsInDialOrder	TestNetLaws
 net UnixNetwork.WriteThenReadUnixRoundTrips	TestNetLaws
 net loopbackNetwork.OutsideIsDenied	none
 net unixConfinedNetwork.UnixOutsideIsDenied	none
+net LoopbackAddressAgreesWithGo	none
 nettest PipeTransfersTCPListenerFD	none
 option CatchUndoesOrFail	none
 option MapOrMatchesOption	none
@@ -1575,6 +1579,7 @@ ui/raster DamagePaintEqualsFullPaint	none
 ui/raster OpaqueRectIsExact	none
 ui/raster TilesEqualWhole	none
 rpc DieAgreesWithGo	none
+rpc RequestAgreesWithGo	none
 queue ValuesBodyAgreesWithGo	none
 sha512 SumAgreesWithGo	none
 hmac HmacAgreesWithGo	none

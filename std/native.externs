@@ -148,6 +148,7 @@ github.com/cevr/ergo/runtime/v1/rpc.RPCTagged	rpc	taggedBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCTagOf	rpc	tagOfBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCExact	rpc	exactBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCExactUint	rpc	exactUintBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCRequest	rpc	requestBody
 github.com/cevr/ergo/runtime/v1.ConfigFlagKey	config	flagKeyBody
 github.com/cevr/ergo/runtime/v1.BuildInFold	build	inFoldBody
 github.com/cevr/ergo/runtime/v1.BuildKnown	build	knownBody
@@ -364,6 +365,7 @@ github.com/cevr/ergo/runtime/v1.TzdataRelease	tz/iana	release
 github.com/cevr/ergo/runtime/v1.TzdataNames	tz/iana	names
 github.com/cevr/ergo/runtime/v1.TzdataZone	tz/iana	tzif
 github.com/cevr/ergo/runtime/v1/csv.CSVReadAll	csv	readAllBody
+github.com/cevr/ergo/runtime/v1/csv.CSVScan	csv	scanBody
 github.com/cevr/ergo/runtime/v1.TOMLParse	toml	parseBody
 github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256	hasher
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256	newHasher
@@ -400,3 +402,5 @@ github.com/cevr/ergo/runtime/v1.FSChmod	fs	chmodHost
 github.com/cevr/ergo/runtime/v1.FSRename	fs	renameHost
 github.com/cevr/ergo/runtime/v1.FSRemove	fs	removeHost
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	c	ergo_timeline_new	int64,int64	h
+github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net	loopbackAddressBody
+github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http	decodePathBody

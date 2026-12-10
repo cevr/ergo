@@ -89,6 +89,42 @@
       "killers": [
         "std/csv:law:RowsFollowReadAll"
       ]
+    },
+    {
+      "name": "csv-scan-body-ignores-stop",
+      "origin": "wf10 STD-CSV-SCAN-HAS-AN-ERGO-ROW",
+      "file": "std/csv/native.ergo",
+      "decl": "scanBody",
+      "from": "\t\t\tif !each(s.Value.Fields, s.Value.At) {",
+      "to": "\t\t\tif !each(s.Value.Fields, s.Value.At) && false {",
+      "rule": "scanBody ends the read when each returns false.",
+      "killers": [
+        "std/csv:law:ScanAgreesWithGo"
+      ]
+    },
+    {
+      "name": "csv-scan-body-empty-positions",
+      "origin": "wf10 STD-CSV-SCAN-HAS-AN-ERGO-ROW",
+      "file": "std/csv/native.ergo",
+      "decl": "scanBody",
+      "from": "\t\t\tif !each(s.Value.Fields, s.Value.At) {",
+      "to": "\t\t\tif !each(s.Value.Fields, []Position{}) {",
+      "rule": "scanBody gives each the position of every field of the record it passes.",
+      "killers": [
+        "std/csv:law:ScanAgreesWithGo"
+      ]
+    },
+    {
+      "name": "csv-scan-body-reports-error-after-stop",
+      "origin": "wf10 STD-CSV-SCAN-HAS-AN-ERGO-ROW",
+      "file": "std/csv/native.ergo",
+      "decl": "scanBody",
+      "from": "\t\t\tif !each(s.Value.Fields, s.Value.At) {\n\t\t\t\tbreak\n\t\t\t}",
+      "to": "\t\t\tif !each(s.Value.Fields, s.Value.At) {\n\t\t\t\tlet _ = readRecord(text, s.Value.Next, s.Value.Line, s.Value.Per) catch {\n\t\t\t\tcase ParseError as e:\n\t\t\t\t\treturn e\n\t\t\t\t}\n\t\t\t\tbreak\n\t\t\t}",
+      "rule": "A stop in scanBody reads no further record, so a malformed record after it is not reported.",
+      "killers": [
+        "std/csv:law:ScanAgreesWithGo"
+      ]
     }
   ]
 }
