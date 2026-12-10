@@ -58,6 +58,14 @@ var ArgClauses = []ArgClause{
 	{"actor.changesOf", "changed", "escaping", "ActorChanges keeps it in the Seq it returns and calls it on the iterating task for each state, after changesOf returned"},
 	{"actor.changesOf", "overflowed", "escaping", "ActorChanges keeps it in the Seq it returns and calls it on the iterating task before a state an overflow dropped others for, after changesOf returned"},
 	{"actor.feed", "run", "escaping", "ActorFeed admits it as a source that the actor's runner starts on a task of its own, after feed returned"},
+	// actor's reply hold: gated runs a durable step under ActorHeld, and
+	// pin arms one reply's gate with ActorHoldPin. The step's hold is bound
+	// to the step's task and inherited by the task it started, and the
+	// step's end on the step's task releases or refuses the pins.
+	{"actor.gated", "body", "non-escaping", "ActorHeld calls body(t) once, on the task it was given (the caller's), before it ends the hold by defer and returns; it keeps nothing"},
+	{"actor.pin", "mark", "escaping", "ActorHoldPin runs mark(t) under the hold's lock on the calling task before it returns and keeps nothing, but the hold's lock is shared by the step's end and by pins from tasks the step started, so a mark can run while the step's body runs on the actor's task"},
+	{"actor.pin", "release", "escaping", "ActorHoldPin keeps release in the hold's pins, and ActorHeld's defer runs it on the step's task after body returned, including a pin a task the step started took"},
+	{"actor.pin", "refuse", "escaping", "ActorHoldPin keeps refuse in the hold's pins, and ActorHeld's defer runs it on the step's task after body returned when the step failed, raised or its save failed, including a pin a task the step started took"},
 	// api: Transport is an operation type with no Go body; its providers
 	// are generated Ergo (each transport package's Wire). The clause is the
 	// declaration's own: a transport may hand answer to a server it starts
