@@ -23,7 +23,7 @@ func Build(b nb2TestFakeBackend, _ load.Program, root string, externs string) st
 	"ELF:" + root + ":" + strconv.Itoa(externs.Len())
 }
 
-func Test(b nb2TestFakeBackend, _ load.Program, _ string) backend.Tested fails backend.Refused {
+func Test(b nb2TestFakeBackend, _ load.Program, _ string, _ string, _ string, _ backend.TestRunner) backend.Tested fails backend.Refused {
 	if b.failTest {
 		return backend.Refused{"fake-test-refused"}
 	}
@@ -285,4 +285,28 @@ test TestRunSelfRejectsMissingClosureAndBadTargets {
 	assert nb2TestWrite(m, "/ws/badtype/bad.ergo", "func Broken() int {\n\tunknownIdent\n}\n")
 	let (cBadType, oBadType, _) = nb2TestRunIn(m, b, []string{"self", "./badtype"}, "/ws")
 	assert cBadType == 1 && strings.Contains(oBadType, "1 remaining")
+}
+
+// TestNativeRunnerJudgesARealPackage: ergo-nb2 test with the direct
+// backend and NativeRunner runs a real package's test and law on
+// mir-interp and prints the lines the Go route prints for it.
+test TestNativeRunnerJudgesARealPackage {
+	let m = nb2TestBaseFS()
+	assert nb2TestMkdir(m, "/ws/demo")
+	assert nb2TestWrite(m, "/ws/demo/demo.ergo", "test Passes {\n\tassert 1 == 1\n}\n\nlaw Wrong(b bool) { b && !b }\n")
+	let outRec = io.NewRecorder()
+	let errRec = io.NewRecorder()
+	let code = with context {
+		fs.Files:          m,
+		fs.Writes:         m,
+		io.Stdout:         outRec,
+		io.Stderr:         errRec,
+		backend.Backend:   backend.Direct,
+		modcheck.Expander: modcheck.NoDerives,
+	} {
+		Run([]string{"test", "./demo"}, "/ws", nb2TestHome())
+	}
+	assert errRec.Text() == ""
+	assert outRec.Text() == "ok Passes\nFAIL law Wrong (b=false): the law is false\nFAIL (1 of 2 tests)\n"
+	assert code == 1
 }
