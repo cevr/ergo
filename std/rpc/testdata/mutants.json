@@ -36,6 +36,42 @@
       "killers": [
         "std/rpc:law:RequestAgreesWithGo"
       ]
+    },
+    {
+      "name": "rpc-parse-id-unquoted",
+      "origin": "wf10 STD-RPC-PARSE-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/parse.ergo",
+      "decl": "envelopeValue",
+      "from": "\t\t\tid = t.Slice(v, ve)\n",
+      "to": "\t\t\tid = t.Slice(v+1, ve)\n",
+      "rule": "A message's id keeps its whole JSON token as sent, the opening quote included.",
+      "killers": [
+        "std/rpc:law:ParseAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-parse-framed-array-accepted",
+      "origin": "wf10 STD-RPC-PARSE-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/parse.ergo",
+      "decl": "parseBody",
+      "from": "\t\t\t\tenvs = envs.Append(try parseOne(t))\n",
+      "to": "\t\t\t\tenvs = envs.Concat(try parseBodyText(t))\n",
+      "rule": "A framed (ndjson) body's line is one envelope, never an array of them.",
+      "killers": [
+        "std/rpc:law:ParseAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-parse-syntax-error-named-malformed",
+      "origin": "wf10 STD-RPC-PARSE-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/parse.ergo",
+      "decl": "jsonValid",
+      "from": "\t\treturn Malformed{Name: \"SyntaxError\", Reason: \"rpc: the body is not one JSON value\"}\n",
+      "to": "\t\treturn Malformed{Name: \"Malformed\", Reason: \"rpc: the body is not one JSON value\"}\n",
+      "rule": "A body that is not JSON is a SyntaxError, not a Malformed envelope.",
+      "killers": [
+        "std/rpc:law:ParseAgreesWithGo"
+      ]
     }
   ]
 }
