@@ -723,8 +723,23 @@ func (l *loader) read(path, dir string, mod *depModule) (*loadedPackage, error) 
 	seen := map[string]bool{}
 	// The files are read first, then parsed together, each on a task of
 	// its own (syntax.ParseFiles); the results are taken in name order.
+	// A file this process already parsed at this text is not parsed
+	// again: a later folder's check, or a discovery, that reaches it
+	// reads the tree the first parse left (parsedFiles).
+	//
+	// Only a loader that writes no user segment shares the trees: a
+	// cache's segment form (CheckCache without live) names each package's
+	// syntax nodes by identity across segments and releases a replaced
+	// segment, so a tree two packages of the cache shared would name a
+	// released segment's node (snapshot.Release); its packages keep their
+	// own trees (adopt). A live session hands a package back whole, and a
+	// loader with no cache writes no user segment: both share.
+	shared := l.cache == nil || l.cache.live
 	files := make([]loadedFile, len(names))
-	texts := make([]string, len(names))
+	parsed := make([]*syntax.File, len(names))
+	errs := make([]error, len(names))
+	var missAt []int
+	var missTexts []string
 	for i, name := range names {
 		abs := filepath.Join(dir, name)
 		data, err := l.fsys.ReadFile(abs)
@@ -732,27 +747,42 @@ func (l *loader) read(path, dir string, mod *depModule) (*loadedPackage, error) 
 			return nil, err
 		}
 		files[i] = loadedFile{rel: l.relIn(mod, abs), abs: abs, text: string(data)}
-		texts[i] = files[i].text
+		if shared {
+			if e, ok := parsedSource(files[i].abs, files[i].text); ok {
+				parsed[i], errs[i] = e.file, e.err
+				continue
+			}
+		}
+		missAt = append(missAt, i)
+		missTexts = append(missTexts, files[i].text)
 	}
-	parsedAll, errsAll := syntax.ParseFiles(texts)
+	if len(missTexts) > 0 {
+		missParsed, missErrs := syntax.ParseFiles(missTexts)
+		for j, i := range missAt {
+			parsed[i], errs[i] = missParsed[j], missErrs[j]
+			stage.Add(stage.FilesParsed, 1)
+			stage.Add(stage.BytesParsed, int64(len(files[i].text)))
+			if shared {
+				keepParsedSource(files[i].abs, files[i].text, parsed[i], errs[i])
+			}
+		}
+	}
 	for i, name := range names {
 		f := files[i]
 		l.texts[f.rel] = f.text
-		parsed, err := parsedAll[i], errsAll[i]
-		stage.Add(stage.FilesParsed, 1)
-		stage.Add(stage.BytesParsed, int64(len(f.text)))
+		tree, err := parsed[i], errs[i]
 		if err != nil {
 			d := syntaxDiagnostic(err)
 			d.File = f.rel
 			l.diags = append(l.diags, d)
 			p.broken = true
 		} else {
-			parsed.Name = name
-			f.syntax = parsed
+			tree.Name = name
+			f.syntax = tree
 			if mod != nil {
-				l.trustGo(p, f, parsed)
+				l.trustGo(p, f, tree)
 			}
-			for _, spec := range importSpecs(parsed) {
+			for _, spec := range importSpecs(tree) {
 				// Every import of a module's package but std's is the
 				// loader's: its own module's, or a required module's.
 				target := importPath(spec)
