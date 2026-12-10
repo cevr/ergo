@@ -400,4 +400,5 @@ github.com/cevr/ergo/runtime/v1.FSChmod	fs	chmodHost
 github.com/cevr/ergo/runtime/v1.FSRename	fs	renameHost
 github.com/cevr/ergo/runtime/v1.FSRemove	fs	removeHost
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	c	ergo_timeline_new	int64,int64	h
+github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net	loopbackAddressBody
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http	decodePathBody
