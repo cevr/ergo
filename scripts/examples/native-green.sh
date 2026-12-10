@@ -1,0 +1,260 @@
+#!/bin/sh
+# native-green.sh OUT: holds the examples listed in
+# scripts/examples/native-green.txt equal to the Go route (bin/ergo run).
+# Builds ergo-nb2 once with the tree's bin/ergo, builds each listed
+# (example, command) natively with ERGO_STD=std, runs each listed row
+# natively and on the Go route (each under timeout 60), and prints
+# "ok EXAMPLE ARGS" when stdout, stderr and the exit code are equal, or
+# "FAIL EXAMPLE ARGS: <what differs>" otherwise. Exits 1 on any FAIL.
+#
+# --self-test runs no build and feeds the comparison function through two
+# tiny stub scripts in a mktemp directory that it removes before exiting.
+# Mutant rows the self-test checks:
+#   - comparison ignoring the exit code (native exit 3 against 0 must FAIL)
+#   - comparison ignoring stderr (stderr differing must FAIL)
+#   - comparison comparing lengths only (same-length byte diff must FAIL)
+#   - comparison missing a trailing byte on stdout (1 byte shorter must FAIL)
+# Run from the repository root.
+set -eu
+
+compare_run() {
+	cr_ex=$1
+	cr_args=$2
+	cr_stdin_label=$3
+	cr_work=$4
+	cr_nat=$5
+	cr_go=$6
+	cr_gocmd=$7
+	cr_in=$8
+	cr_tmp=$9
+
+	cr_label=$cr_ex
+	if [ -n "$cr_args" ]; then
+		cr_label="$cr_label $cr_args"
+	fi
+	if [ "$cr_stdin_label" != "-" ]; then
+		cr_label="$cr_label < $cr_stdin_label"
+	fi
+
+	cr_nat_out="$cr_tmp/nat.out"
+	cr_nat_err="$cr_tmp/nat.err"
+	cr_go_out="$cr_tmp/go.out"
+	cr_go_err="$cr_tmp/go.err"
+
+	eval "set -- $cr_args"
+
+	set +e
+	(cd "$cr_work" && timeout 60 "$cr_nat" "$@") <"$cr_in" >"$cr_nat_out" 2>"$cr_nat_err"
+	cr_nat_rc=$?
+	if [ -n "$cr_gocmd" ]; then
+		(cd "$cr_work" && timeout 60 "$cr_go" run "$cr_gocmd" -- "$@") <"$cr_in" >"$cr_go_out" 2>"$cr_go_err"
+	else
+		(cd "$cr_work" && timeout 60 "$cr_go" "$@") <"$cr_in" >"$cr_go_out" 2>"$cr_go_err"
+	fi
+	cr_go_rc=$?
+	set -e
+
+	cr_diff=""
+	if ! cmp -s "$cr_nat_out" "$cr_go_out"; then
+		cr_diff="stdout differs"
+	fi
+	if ! cmp -s "$cr_nat_err" "$cr_go_err"; then
+		if [ -n "$cr_diff" ]; then
+			cr_diff="$cr_diff, stderr differs"
+		else
+			cr_diff="stderr differs"
+		fi
+	fi
+	if [ "$cr_nat_rc" -ne "$cr_go_rc" ]; then
+		if [ -n "$cr_diff" ]; then
+			cr_diff="$cr_diff, exit $cr_nat_rc != $cr_go_rc"
+		else
+			cr_diff="exit $cr_nat_rc != $cr_go_rc"
+		fi
+	fi
+
+	if [ -z "$cr_diff" ]; then
+		printf 'ok %s\n' "$cr_label"
+		return 0
+	fi
+	printf 'FAIL %s: %s\n' "$cr_label" "$cr_diff"
+	return 1
+}
+
+run_self_test() {
+	st_dir=$(mktemp -d "${TMPDIR:-/tmp}/native-green-selftest.XXXXXX")
+	trap 'rm -rf "$st_dir"' EXIT INT TERM
+	st_nat="$st_dir/nat.sh"
+	st_go="$st_dir/go.sh"
+	st_run="$st_dir/run"
+	mkdir -p "$st_run"
+
+	# (i) equal output and codes: ok
+	printf '#!/bin/sh\nprintf "hello\\n"\nprintf "warn\\n" >&2\nexit 0\n' >"$st_nat"
+	printf '#!/bin/sh\nprintf "hello\\n"\nprintf "warn\\n" >&2\nexit 0\n' >"$st_go"
+	chmod +x "$st_nat" "$st_go"
+	set +e
+	st_out=$(compare_run stub "" "-" "$st_dir" "$st_nat" "$st_go" "" /dev/null "$st_run")
+	st_rc=$?
+	set -e
+	if [ "$st_rc" -ne 0 ] || ! printf '%s\n' "$st_out" | grep -q '^ok '; then
+		printf 'self-test (i) failed: rc=%s out=%s\n' "$st_rc" "$st_out" >&2
+		return 1
+	fi
+
+	# (ii) equal output, native exit 3 against 0: FAIL
+	printf '#!/bin/sh\nprintf "hello\\n"\nexit 3\n' >"$st_nat"
+	printf '#!/bin/sh\nprintf "hello\\n"\nexit 0\n' >"$st_go"
+	chmod +x "$st_nat" "$st_go"
+	set +e
+	st_out=$(compare_run stub "" "-" "$st_dir" "$st_nat" "$st_go" "" /dev/null "$st_run")
+	st_rc=$?
+	set -e
+	if [ "$st_rc" -eq 0 ] || ! printf '%s\n' "$st_out" | grep -q '^FAIL .*exit 3 != 0'; then
+		printf 'self-test (ii) failed: rc=%s out=%s\n' "$st_rc" "$st_out" >&2
+		return 1
+	fi
+
+	# (iii) native stdout one byte shorter: FAIL
+	printf '#!/bin/sh\nprintf "ab"\nexit 0\n' >"$st_nat"
+	printf '#!/bin/sh\nprintf "abc"\nexit 0\n' >"$st_go"
+	chmod +x "$st_nat" "$st_go"
+	set +e
+	st_out=$(compare_run stub "" "-" "$st_dir" "$st_nat" "$st_go" "" /dev/null "$st_run")
+	st_rc=$?
+	set -e
+	if [ "$st_rc" -eq 0 ] || ! printf '%s\n' "$st_out" | grep -q '^FAIL .*stdout differs'; then
+		printf 'self-test (iii) failed: rc=%s out=%s\n' "$st_rc" "$st_out" >&2
+		return 1
+	fi
+
+	# (iv) stderr differing: FAIL
+	printf '#!/bin/sh\nprintf "hello\\n"\nprintf "err-nat\\n" >&2\nexit 0\n' >"$st_nat"
+	printf '#!/bin/sh\nprintf "hello\\n"\nprintf "err-go\\n" >&2\nexit 0\n' >"$st_go"
+	chmod +x "$st_nat" "$st_go"
+	set +e
+	st_out=$(compare_run stub "" "-" "$st_dir" "$st_nat" "$st_go" "" /dev/null "$st_run")
+	st_rc=$?
+	set -e
+	if [ "$st_rc" -eq 0 ] || ! printf '%s\n' "$st_out" | grep -q '^FAIL .*stderr differs'; then
+		printf 'self-test (iv) failed: rc=%s out=%s\n' "$st_rc" "$st_out" >&2
+		return 1
+	fi
+
+	# (v) same-length stdout byte difference: FAIL (kills length-only comparison)
+	printf '#!/bin/sh\nprintf "abc"\nexit 0\n' >"$st_nat"
+	printf '#!/bin/sh\nprintf "abd"\nexit 0\n' >"$st_go"
+	chmod +x "$st_nat" "$st_go"
+	set +e
+	st_out=$(compare_run stub "" "-" "$st_dir" "$st_nat" "$st_go" "" /dev/null "$st_run")
+	st_rc=$?
+	set -e
+	if [ "$st_rc" -eq 0 ] || ! printf '%s\n' "$st_out" | grep -q '^FAIL .*stdout differs'; then
+		printf 'self-test (v) failed: rc=%s out=%s\n' "$st_rc" "$st_out" >&2
+		return 1
+	fi
+
+	rm -rf "$st_dir"
+	trap - EXIT INT TERM
+	printf 'self-test ok\n'
+	return 0
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+	run_self_test
+	exit $?
+fi
+
+out=${1:?usage: native-green.sh [--self-test | OUT]}
+root=$(pwd)
+case $out in /*) ;; *) out=$root/$out ;; esac
+
+list="$root/scripts/examples/native-green.txt"
+ergo="$root/bin/ergo"
+
+[ -x "$ergo" ] || { printf 'native-green: missing %s\n' "$ergo" >&2; exit 2; }
+[ -f "$list" ] || { printf 'native-green: missing %s\n' "$list" >&2; exit 2; }
+
+mkdir -p "$out/run"
+
+(cd "$root/compiler" && "$ergo" build -o "$out/ergo-nb2" ./cmd/ergo-nb2) >&2
+
+tab=$(printf '\t')
+seen_builds=" "
+failed_builds=" "
+fail=0
+
+while IFS= read -r line || [ -n "$line" ]; do
+	case $line in '' | '#'*) continue ;; esac
+	case $line in
+		*"$tab"*"$tab"*"$tab"*) ;;
+		*)
+			printf 'FAIL %s: malformed row (want 4 tab-separated columns)\n' "$line"
+			fail=1
+			continue
+			;;
+	esac
+	ex=${line%%"$tab"*}
+	r1=${line#*"$tab"}
+	cmd=${r1%%"$tab"*}
+	r2=${r1#*"$tab"}
+	args=${r2%%"$tab"*}
+	stdin=${r2#*"$tab"}
+	case $stdin in
+		*"$tab"*)
+			printf 'FAIL %s: malformed row (extra tab column)\n' "$line"
+			fail=1
+			continue
+			;;
+	esac
+
+	if [ "$stdin" = "-" ]; then
+		in_file="/dev/null"
+	else
+		case $stdin in
+			scripts/examples/testdata/native-green/*) ;;
+			*)
+				printf 'FAIL %s %s: stdin must be - or under scripts/examples/testdata/native-green/: %s\n' "$ex" "$args" "$stdin"
+				fail=1
+				continue
+				;;
+		esac
+		in_file="$root/$stdin"
+		if [ ! -f "$in_file" ]; then
+			printf 'FAIL %s %s: missing stdin file %s\n' "$ex" "$args" "$stdin"
+			fail=1
+			continue
+		fi
+	fi
+
+	pair="$ex/$cmd"
+	nat_bin="$out/$ex.$cmd"
+	case $seen_builds in
+		*" $pair "*) ;;
+		*)
+			seen_builds="$seen_builds$pair "
+			build_log="$out/build.$ex.$cmd.err"
+			set +e
+			(cd "$root/examples/$ex" && ERGO_STD="$root/std" "$out/ergo-nb2" build -o "$nat_bin" "./cmd/$cmd") >"$build_log" 2>&1
+			brc=$?
+			set -e
+			if [ "$brc" -ne 0 ]; then
+				first_line=$(head -n 1 "$build_log")
+				printf 'FAIL %s: native build: %s\n' "$ex" "$first_line"
+				failed_builds="$failed_builds$pair "
+				fail=1
+				continue
+			fi
+			;;
+	esac
+
+	case $failed_builds in
+		*" $pair "*) continue ;;
+	esac
+
+	if ! compare_run "$ex" "$args" "$stdin" "$root/examples/$ex" "$nat_bin" "$ergo" "./cmd/$cmd" "$in_file" "$out/run"; then
+		fail=1
+	fi
+done <"$list"
+
+exit "$fail"
