@@ -1,6 +1,7 @@
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/store
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
@@ -113,6 +114,169 @@ func Of(s store.Store, k expr.Pkg, t expr.Typer) Facts {
 	g.edgeStart = g.edgeStart.Append(g.edges.Len())
 	g.capStart = g.capStart.Append(g.caps.Len())
 	solve(g)
+}
+
+// lawFacts is Of's answer for the one-file package src, with the package
+// it read.
+func lawFacts(src string) (Facts, expr.Pkg) {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	(Of(s, k, t), k)
+}
+
+// lawFn is the index in k.Fns of the function named name, -1 for none.
+func lawFn(k expr.Pkg, name string) int {
+	for i in 0..k.Fns.Len() {
+		let f = k.Fns[i]
+		if syntax.NameText(k.Parsed[f.File], f.Name) == name {
+			return i
+		}
+	}
+	-1
+}
+
+// sameOneCap is whether a and b are each the same one capability: a
+// frame's footprint holds it exactly once, and both frames hold it.
+func sameOneCap(a []dense.ID[store.TKey], b []dense.ID[store.TKey]) bool {
+	a.Len() == 1 && b.Len() == 1 && a[0] == b[0]
+}
+
+// CapsAreTheFramesOwnAndThoseOfItsCallees: calling a capability's
+// operation puts that capability in the frame's footprint, and a caller's
+// footprint is its own capabilities and every cap of the frames it runs,
+// each once. Seed n picks the chain's length and whether its middle frames
+// charge a capability of their own.
+law CapsAreTheFramesOwnAndThoseOfItsCallees(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let depth = m%3 + 2
+	let middle = m/3%2 == 0
+	let mut src = "type Log { Put(s string) }\n\ntype Clock { Now() int }\n\n"
+	for i in 0..depth {
+		src = src + "func f\(i)() needs Log | Clock {\n"
+		if i == 0 {
+			src = src + "\tLog.Put(\"x\")\n"
+		} else if i < depth-1 && middle {
+			src = src + "\tlet _ = Clock.Now()\n"
+		}
+		if i < depth-1 {
+			src = src + "\tf\(i + 1)()\n"
+		} else {
+			src = src + "\tlet _ = Clock.Now()\n"
+		}
+		src = src + "}\n\n"
+	}
+	let (fs, k) = lawFacts(src)
+	let mut ids = []int{}
+	let mut found = true
+	for i in 0..depth {
+		ids = ids.Append(lawFn(k, "f\(i)"))
+		found = found && ids[i] >= 0
+	}
+	if !found {
+		false
+	} else {
+		let tailCaps = Caps(fs, ids[depth-1])
+		if tailCaps.Len() != 1 {
+			false
+		} else {
+			let tailCap = tailCaps[0]
+			let mut every = true
+			for i in 1..depth {
+				every = every && sameOneCap(Caps(fs, ids[i]), tailCaps)
+			}
+			let own = Caps(fs, ids[0])
+			every && !Empty(fs, ids[0]) && own.Len() == 2 && own[0] != own[1] && (own[0] == tailCap || own[1] == tailCap)
+		}
+	}
+}
+
+// MutuallyRecursiveFramesReadOneFootprint: frames that call each other are one
+// component and read one footprint, so a capability any member charges is
+// in every member's footprint once and a capability none charges is in no
+// member's. Seed n picks the cycle's length and which member charges which
+// capability.
+law MutuallyRecursiveFramesReadOneFootprint(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let k = m%4 + 2
+	let mut src = "type Log { Put(s string) }\n\ntype Clock { Now() int }\n\n"
+	for i in 0..k {
+		let next = (i + 1) % k
+		src = src + "func f\(i)() needs Log | Clock {\n"
+		if i%2 == 0 {
+			src = src + "\tlet _ = Clock.Now()\n"
+		} else {
+			src = src + "\tLog.Put(\"x\")\n"
+		}
+		src = src + "\tf\(next)()\n}\n\n"
+	}
+	let (fs, kp) = lawFacts(src)
+	let mut ids = []int{}
+	let mut found = true
+	for i in 0..k {
+		ids = ids.Append(lawFn(kp, "f\(i)"))
+		found = found && ids[i] >= 0
+	}
+	if !found {
+		false
+	} else {
+		let head = Caps(fs, ids[0])
+		let mut ok = head.Len() == 2 && head[0] != head[1] && !Empty(fs, ids[0])
+		for i in 1..k {
+			let ci = Caps(fs, ids[i])
+			ok = ok && ci.Len() == 2 && slices.Contains(ci, head[0]) && slices.Contains(ci, head[1]) && !Empty(fs, ids[i])
+		}
+		ok
+	}
+}
+
+// UnknownCodeMakesTheFramesThatRunItOpaque: a body that calls code whose
+// footprint is unknown (here a value of a function type) is opaque, and so
+// is every frame that runs one; a frame that runs only declared frames with
+// a body is neither. Seed n picks the chain's length.
+law UnknownCodeMakesTheFramesThatRunItOpaque(n int) {
+	let depth = (n%3+3)%3 + 1
+	let mut src = "func plain() int {\n\t1\n}\n\nfunc unknown() int {\n\tlet g = func() int { 1 }\n\tg()\n}\n\nfunc known() int {\n\tplain()\n}\n\n"
+	for i in 0..depth {
+		let prev = i - 1
+		let call = if i == 0 { "unknown()" } else { "f\(prev)()" }
+		src = src + "func f\(i)() int {\n\t" + call + "\n}\n\n"
+	}
+	let (fs, k) = lawFacts(src)
+	let unknown = lawFn(k, "unknown")
+	let plain = lawFn(k, "plain")
+	let known = lawFn(k, "known")
+	let mut ok = unknown >= 0 && plain >= 0 && known >= 0 && Opaque(fs, unknown) && !Empty(fs, unknown)
+	for i in 0..depth {
+		let fi = lawFn(k, "f\(i)")
+		ok = ok && fi >= 0 && Opaque(fs, fi) && !Empty(fs, fi)
+	}
+	ok && !Opaque(fs, plain) && Empty(fs, plain) && !Opaque(fs, known) && Empty(fs, known)
+}
+
+// DeclaredDefectsAndTheFramesThatRunThemDie: a frame that declares defects
+// dies, and so does a frame that runs one; a frame that declares none and
+// runs none does not. Seed n picks the chain's length.
+law DeclaredDefectsAndTheFramesThatRunThemDie(n int) {
+	let depth = (n%3+3)%3 + 1
+	let mut src = "type Bad { msg string }\n\nfunc must(x int) int defects {\n\tif x < 0 {\n\t\tdie Bad{msg: \"neg\"}\n\t}\n\tx\n}\n\nfunc plain(x int) int {\n\tx\n}\n\n"
+	for i in 0..depth {
+		let prev = i - 1
+		let call = if i == 0 { "must(x)" } else { "f\(prev)(x)" }
+		src = src + "func f\(i)(x int) int defects {\n\t" + call + "\n}\n\n"
+	}
+	let (fs, k) = lawFacts(src)
+	let must = lawFn(k, "must")
+	let plain = lawFn(k, "plain")
+	let mut ok = must >= 0 && plain >= 0 && Dies(fs, must)
+	for i in 0..depth {
+		let fi = lawFn(k, "f\(i)")
+		ok = ok && fi >= 0 && Dies(fs, fi)
+	}
+	ok && !Dies(fs, plain)
 }
 
 func declaresDefects(p syntax.Parsed, decl dense.ID[syntax.Node]) bool {
