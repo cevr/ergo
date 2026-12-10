@@ -43,7 +43,7 @@
       "file": "compiler/hygiene/glossary_status.ergo",
       "decl": "parenthesisedStatusEnd",
       "from": "\tlet w = statusWordLenAt(s, open+1)",
-      "to": "\tlet mut w = 0\n\tlet mut at = open+1\n\tfor at < s.Len() && s[at] != ')' {\n\t\tw = statusWordLenAt(s, at)\n\t\tif w > 0 {\n\t\t\tbreak\n\t\t}\n\t\tat += 1\n\t}",
+      "to": "\tlet mut w = 0\n\tlet mut at = open + 1\n\tfor at < s.Len() && s[at] != ')' {\n\t\tw = statusWordLenAt(s, at)\n\t\tif w > 0 {\n\t\t\tbreak\n\t\t}\n\t\tat += 1\n\t}",
       "rule": "A status label starts with its status word: '(a planned change)' is no label.",
       "killers": [
         "compiler/hygiene:law:GlossaryStatusLabelsFound"
@@ -67,7 +67,7 @@
       "file": "compiler/hygiene/glossary_status.ergo",
       "decl": "GlossaryStatusLabels",
       "from": "\tfor _, pl in SpecProse(text) {\n\t\tlet prose = pl.Prose",
-      "to": "\tfor i, prose in strings.Split(text, \"\\n\") {\n\t\tlet pl = ProseLine{Line: i + 1, Prose: prose}",
+      "to": "\tfor n, prose in strings.Split(text, \"\\n\") {\n\t\tlet pl = ProseLine{Line: n + 1, Prose: prose}",
       "rule": "Only normative prose is judged: a label in a fenced block is no label.",
       "killers": [
         "compiler/hygiene:law:GlossaryStatusLabelsFound"
