@@ -425,3 +425,4 @@ github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	c	ergo_vtimeline_new	int64,in
 github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs	ownershipHost
 github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net	loopbackAddressBody
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http	decodePathBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCParse	rpc	parseBody
