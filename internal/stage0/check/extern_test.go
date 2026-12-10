@@ -2378,9 +2378,9 @@ type Mine {} implements lsp.Transport
 
 func Read(_ Mine) option.Option[string] fails lsp.TransportError { option.None }
 func Send(_ Mine, payload string) fails lsp.TransportError {}
-func Close(_ Mine) {}
+func End(_ Mine) {}
 
-func use(t lsp.Transport) { t.Close() }
+func use(t lsp.Transport) { t.End() }
 
 func main() {
 	use(Mine)
