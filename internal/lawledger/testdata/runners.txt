@@ -313,6 +313,7 @@ csv LinesCount	TestStdCSVLawsRun
 csv PositionsPointAtFields	TestStdCSVLawsRun
 csv RoundTrip	TestStdCSVLawsRun
 csv RowsFollowReadAll	TestStdCSVLawsRun
+csv ScanAgreesWithGo	none
 csv RowsKeepTheRecordsBefore	TestStdCSVLawsRun
 csv RowsStops	TestStdCSVLawsRun
 decimal CmpIsSubSign	TestStdDecimalLawsRun

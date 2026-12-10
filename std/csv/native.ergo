@@ -9,6 +9,7 @@
 // record of the wrong field count is an error.
 
 import option
+import slices
 import strings
 
 // csvLine is one line as readLine gives it: Text with its newline (\r\n
@@ -195,4 +196,76 @@ func readAllBody(text string) [][]string fails ParseError {
 		}
 	}
 	rows
+}
+
+// scanBody is CSVScan's body: each record of text with where each of its
+// fields starts, in order, until each returns false or the text ends, and
+// the error the read stopped at, or a ParseError with no Reason when there
+// was none or each stopped. A stop reads no further record, so a text that
+// breaks the format after the stop gives no error.
+func scanBody(text string, each func(fields []string, at []Position) bool) ParseError {
+	let mut at = 0
+	let mut line = 0
+	let mut per = -1
+	for {
+		let rec = readRecord(text, at, line, per) catch {
+		case ParseError as e:
+			return e
+		}
+		match rec {
+		case option.None:
+			break
+		case option.Some as s:
+			if !each(s.Value.Fields, s.Value.At) {
+				break
+			}
+			at = s.Value.Next
+			line = s.Value.Line
+			per = s.Value.Per
+		}
+	}
+	ParseError{Line: 0, Column: 0, Reason: "", Message: ""}
+}
+
+// ScanAgreesWithGo: scanBody gives the records scan does, each field's
+// position with them, and the same ParseError, for the same stop and text.
+// The text is rows as ReadAll can give them, formatted; for k mod 4 == 3 it
+// ends in a bare quote in a field, which breaks the format, so a stop
+// before it reports the stop, not the error.
+law ScanAgreesWithGo(rows [][]string, stop int, k int) {
+	let kept = sample(rows)
+	let mut text = Format(kept)
+	if ((k%4)+4)%4 == 3 {
+		text = text + "x\"y\n"
+	}
+	let width = kept.Len() + 2
+	let limit = ((stop % width) + width) % width
+	let mut bodyFields = [][]string{}
+	let mut bodyAt = [][]Position{}
+	let mut goFields = [][]string{}
+	let mut goAt = [][]Position{}
+	let bodyErr = scanBody(text, func(fields []string, at []Position) bool {
+		bodyFields = bodyFields.Append(fields)
+		bodyAt = bodyAt.Append(at)
+		bodyFields.Len() < limit
+	})
+	let goErr = scan(text, func(fields []string, at []Position) bool {
+		goFields = goFields.Append(fields)
+		goAt = goAt.Append(at)
+		goFields.Len() < limit
+	})
+	if bodyErr != goErr || bodyFields.Len() != goFields.Len() || bodyAt.Len() != goAt.Len() {
+		return false
+	}
+	for i in 0..bodyFields.Len() {
+		if !slices.Equal(bodyFields[i], goFields[i]) {
+			return false
+		}
+	}
+	for i in 0..bodyAt.Len() {
+		if bodyAt[i] != goAt[i] {
+			return false
+		}
+	}
+	true
 }
