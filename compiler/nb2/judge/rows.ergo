@@ -1,0 +1,217 @@
+// Package judge is the pure text half of scripts/agreejudge: it parses the
+// excuse-row lists the nb2 oracle runs judge against (compiler/nb2/testdata/
+// known-found.txt and oracle-wrong.txt) and the interpreter-bound list
+// (compiler/nb2/testdata/interp-bound.txt), accepting and refusing exactly
+// what Go's parseRows and parseBound accept and refuse, with Go's error
+// texts, which are printed to the person who runs the oracle. The Go judge
+// keeps judging until the last JUDGE unit switches the two scripts.
+//
+// A row is "NAME TIERS KIND TEXT -- REASON": TIERS is a comma-separated set
+// of interp, native and rcnative; KIND is disagree, leak or crash (leak and
+// crash only on rcnative, an oracle-wrong row only disagree); TEXT, up to
+// the first " -- ", must occur in the DETAIL of the failure it excuses. A
+// (NAME, tier) pair has at most one row across the lists: ParseRows takes
+// the seen pairs of the lists before it and returns them grown, as Go's
+// judge mutates its seen map between the two lists.
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// Row is one excuse row of a list, as Go's row struct holds it.
+type Row {
+	List   string,
+	Line   string,
+	Name   string,
+	Kind   string,
+	Text   string,
+	Reason string,
+	Tiers  []string,
+	Wrong  bool,
+}
+
+// BadRow is a malformed list line, its message printed as Go prints it:
+// "<list>:<line>: ...".
+type BadRow { Message string }
+
+// tierHasKind reports whether tier carries a failure of kind here, as Go's
+// kinds table: disagree on every tier, leak and crash on rcnative only.
+func tierHasKind(tier string, kind string) bool {
+	if tier == "rcnative" {
+		return kind == "disagree" || kind == "leak" || kind == "crash"
+	}
+	if tier == "interp" || tier == "native" {
+		return kind == "disagree"
+	}
+	false
+}
+
+// ParseRows parses the excuse list named list from data: comment lines
+// (starting with #) and empty lines are skipped, every other line is
+// "NAME TIERS KIND TEXT -- REASON" with TEXT ending at the first " -- "
+// and REASON the rest of the line whole. wrong marks an oracle-wrong list,
+// whose rows excuse only disagree. seen holds the (NAME, tier) pairs the
+// lists before this one named; the returned map holds those and this
+// list's, each pair refused a second row. A malformed line fails BadRow
+// with Go's text and its 1-based line number.
+func ParseRows(list string, data string, wrong bool, seen Map[string, bool]) ([]Row, Map[string, bool]) fails BadRow {
+	let mut grown = seen
+	let mut rows = []Row{}
+	let lines = strings.Split(data, "\n")
+	for i in 0..lines.Len() {
+		let line = lines[i]
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let cut = strings.Index(line, " -- ")
+		let f = if cut < 0 {
+			[]string{}
+		} else {
+			strings.SplitN(strings.Slice(line, 0, cut), " ", 4)
+		}
+		let reason = if cut < 0 {
+			""
+		} else {
+			strings.Slice(line, cut+4, line.Len())
+		}
+		if cut < 0 || f.Len() < 4 || f[3] == "" || strings.TrimSpace(reason) == "" {
+			return BadRow{list + ":" + strconv.Itoa(i+1) + ": want NAME TIERS KIND TEXT -- REASON"}
+		}
+		let tiers = strings.Split(f[1], ",")
+		for tier in tiers {
+			if !tierHasKind(tier, f[2]) || wrong && f[2] != "disagree" {
+				return BadRow{list + ":" + strconv.Itoa(i+1) + ": tier " + tier + " has no failure " + f[2] + " here"}
+			}
+			let key = f[0] + " " + tier
+			if grown.Get(key) != option.None {
+				return BadRow{list + ":" + strconv.Itoa(i+1) + ": " + f[0] + " " + tier + " has another row"}
+			}
+			grown[key] = true
+		}
+		rows = rows.Append(Row{List: list, Line: line, Name: f[0], Kind: f[2], Text: f[3], Reason: reason, Tiers: tiers, Wrong: wrong})
+	}
+	(rows, grown)
+}
+
+// ParseBound parses the interpreter-bound list named list from data: one
+// program name per line, blank lines and # comments skipped, each line
+// trimmed as Go trims it. A line of more than one field or a repeated
+// name fails BadRow with Go's text.
+func ParseBound(list string, data string) []string fails BadRow {
+	let mut names = []string{}
+	let mut seen = Map[string, bool]{}
+	let lines = strings.Split(data, "\n")
+	for i in 0..lines.Len() {
+		let line = strings.TrimSpace(lines[i])
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.Fields(line).Len() != 1 {
+			return BadRow{list + ":" + strconv.Itoa(i+1) + ": want one program name per line: " + strconv.Quote(line)}
+		}
+		if seen.Get(line) != option.None {
+			return BadRow{list + ":" + strconv.Itoa(i+1) + ": " + line + " repeats"}
+		}
+		seen[line] = true
+		names = names.Append(line)
+	}
+	names
+}
+
+func rowsRefusal(list string, data string, wrong bool, seen Map[string, bool]) string {
+	let _ = ParseRows(list, data, wrong, seen) catch {
+	case BadRow as e:
+		return e.Message
+	}
+	""
+}
+
+func boundRefusal(list string, data string) string {
+	let _ = ParseBound(list, data) catch {
+	case BadRow as e:
+		return e.Message
+	}
+	""
+}
+
+func rowTextOf(r Row) string {
+	r.List + "|" + r.Line + "|" + r.Name + "|" + r.Kind + "|" + r.Text + "|" + r.Reason + "|" + strings.Join(r.Tiers, ",")
+}
+
+// RowsParseAsTheGoJudge: a list drawn from a seeded model of rows (unique
+// names, a non-empty tier subset, a kind every named tier carries, a TEXT
+// without " -- ", a REASON that may itself hold " -- ") parses back to the
+// model in order, reason kept whole; the same list parsed again through
+// the grown seen refuses its first pair, and one breakage at a time (a
+// leak on native, a repeated (name, tier) in one list, no " -- ", an
+// unknown tier, a crash on an oracle-wrong row) is refused with Go's text.
+// ParseBound reads its names in order past comments and blanks and refuses
+// a repeated name and a multi-field line as Go does.
+law RowsParseAsTheGoJudge(seed uint64) {
+	let r = rand.Seeded(seed)
+	let allTiers = []string{"interp", "native", "rcnative"}
+	let texts = []string{"exit 139", "value a b", "b", "139 more here"}
+	let mut data = "# a comment\n\n"
+	let mut want = []Row{}
+	let nRows = 1 + r.IntN(4)
+	for i in 0..nRows {
+		let mask = 1 + r.IntN(7)
+		let mut tiers = []string{}
+		for j in 0..3 {
+			if mask&(1<<j) != 0 {
+				tiers = tiers.Append(allTiers[j])
+			}
+		}
+		let rcOnly = tiers.Len() == 1 && tiers[0] == "rcnative"
+		let kind = if rcOnly {
+			[]string{"disagree", "leak", "crash"}[r.IntN(3)]
+		} else {
+			"disagree"
+		}
+		let name = "p\(i)"
+		let text = texts[r.IntN(texts.Len())]
+		let reason = if r.IntN(2) == 0 {
+			"reason \(i)"
+		} else {
+			"reason \(i) -- still reason -- end"
+		}
+		let line = name + " " + strings.Join(tiers, ",") + " " + kind + " " + text + " -- " + reason
+		data = data + line + "\n"
+		want = want.Append(Row{List: "known-found.txt", Line: line, Name: name, Kind: kind, Text: text, Reason: reason, Tiers: tiers, Wrong: false})
+	}
+	let (got, grown) = ParseRows("known-found.txt", data, false, Map[string, bool]{}) catch {
+	case BadRow:
+		return false
+	}
+	let mut same = got.Len() == want.Len()
+	for i in 0..want.Len() {
+		if i < got.Len() && rowTextOf(got[i]) != rowTextOf(want[i]) {
+			same = false
+		}
+	}
+	let again = rowsRefusal("known-found.txt", data, false, grown)
+	let againOk = again == "known-found.txt:3: p0 "+want[0].Tiers[0]+" has another row"
+	let mut brokenOk = true
+	match r.IntN(5) {
+	case 0:
+		brokenOk = rowsRefusal("known-found.txt", "px native leak exit 1 -- r\n", false, Map[string, bool]{}) == "known-found.txt:1: tier native has no failure leak here"
+	case 1:
+		brokenOk = rowsRefusal("known-found.txt", "px interp disagree a -- r\npx interp disagree b -- r\n", false, Map[string, bool]{}) == "known-found.txt:2: px interp has another row"
+	case 2:
+		brokenOk = rowsRefusal("known-found.txt", "px interp disagree a r\n", false, Map[string, bool]{}) == "known-found.txt:1: want NAME TIERS KIND TEXT -- REASON"
+	case 3:
+		brokenOk = rowsRefusal("known-found.txt", "px go disagree a -- r\n", false, Map[string, bool]{}) == "known-found.txt:1: tier go has no failure disagree here"
+	case _:
+		brokenOk = rowsRefusal("oracle-wrong.txt", "px rcnative crash exit 1 -- r\n", true, Map[string, bool]{}) == "oracle-wrong.txt:1: tier rcnative has no failure crash here"
+	}
+	let boundData = "# pinned\n\nbounda\n boundb \n"
+	let bound = ParseBound("interp-bound.txt", boundData) catch {
+	case BadRow:
+		return false
+	}
+	let boundOk = slices.Equal(bound, []string{"bounda", "boundb"})
+	let boundRepeatOk = boundRefusal("interp-bound.txt", "bounda\nbounda\n") == "interp-bound.txt:2: bounda repeats"
+	let boundFieldsOk = boundRefusal("interp-bound.txt", "a b\n") == "interp-bound.txt:1: want one program name per line: \"a b\""
+	same && againOk && brokenOk && boundOk && boundRepeatOk && boundFieldsOk
+}
