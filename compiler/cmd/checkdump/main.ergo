@@ -787,6 +787,59 @@ test CorpusOutsideAliasReadsHeldPackage {
 	assert out == "@pkg 0\n@pkg 1\n"
 }
 
+// CorpusHoldsOutsideResources: a package outside the manifest (held) that
+// holds a resource (a Closer, a record whose field is one, a slice of one)
+// is recorded as such when the wave path prepares it, so a reader's unread
+// locals of those types are held, not S110, as the whole path reads every
+// package's resources (the bug: no resDeps entry for the outside package,
+// so its reader's local read as plain data and was reported).
+law CorpusHoldsOutsideResources(n int) {
+	let s = (n%1000000 + 1000000) % 1000000
+	// The held type the reader leaves unread: the resource itself, a record
+	// of one, or a slice of one; and how many locals of it.
+	let shape = s % 3
+	let count = 1 + (s/3)%3
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/held", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let mut app = strings.NewBuilder()
+	app.WriteString("import held\n\nfunc F() {\n")
+	let call = match shape {
+	case 1:
+		"Boxed()"
+	case 2:
+		"All()"
+	case _:
+		"Make()"
+	}
+	for i in 0..count {
+		app.WriteString("\tlet a\(i) = held.\(call)\n")
+	}
+	app.WriteString("}\n")
+	let paths = []string{"/ws/ergo.mod", "/ws/ext", "/ws/foreign", "/std/builtin.ergo", "/std/prelude.ergo", "/std/held/held.ergo", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"",
+		"",
+		"",
+		"",
+		"type Closer { mut Close() }\n\ntype Res { n int } implements Closer\n\nfunc Close(r mut Res) {}\n\ntype Box { r Res }\n\nfunc Make() Res { Res{n: 1} }\n\nfunc Boxed() Box { Box{r: Make()} }\n\nfunc All() []Res { []Res{Make()} }\n",
+		app.String(),
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let sp = spec{path: "sample/app", ext: "/ws/ext", foreign: "/ws/foreign", files: []string{"/ws/app/a.ergo"}}
+	let out = with context { fs.Files: mem, modcheck.Expander: assetDeriver } {
+		checkCorpus([]spec{sp}, []string{sp.path}, "/std", 1, false, "") catch {
+		case os.Exit:
+			return false
+		}
+	}
+	out == "@pkg 0\n"
+}
+
 func main() fails os.Exit needs os.Ambient {
 	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost(), modcheck.Expander: contentmap.Expanding } {
 		try run(os.Process.Args())
