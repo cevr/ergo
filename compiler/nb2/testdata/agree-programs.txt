@@ -22,6 +22,7 @@ cellshare=compiler/nb2/testdata/cellshare.ergo
 celltuple=compiler/nb2/testdata/celltuple.ergo
 cloincl=compiler/nb2/testdata/cloincl.ergo
 closureloopcounter=compiler/nb2/testdata/closureloopcounter.ergo
+contextinclude=compiler/nb2/testdata/contextinclude.ergo
 convfault=compiler/nb2/testdata/convfault.ergo
 convkeep=compiler/nb2/testdata/convkeep.ergo
 convsign=compiler/nb2/testdata/convsign.ergo
