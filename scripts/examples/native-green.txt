@@ -1,0 +1,23 @@
+# Examples held equal to the Go route (bin/ergo run) by scripts/examples/native-green.sh.
+# Columns (TAB-separated): EXAMPLE<TAB>COMMAND<TAB>ARGS<TAB>STDIN
+# STDIN is '-' for empty or a path under scripts/examples/testdata/native-green/.
+calc	calc		-
+calc	calc	-e '1 + 2 * 3'	-
+calc	calc		scripts/examples/testdata/native-green/calc.in
+kmeans	kmeans		-
+kmeans	kmeans	gen 5 2	-
+kmeans	kmeans	run testdata/points.txt 4 50 2 3	-
+logstat	logstat		-
+logstat	logstat		scripts/examples/testdata/native-green/logstat.in
+logstat	logstat	--json -by addr -top=3	scripts/examples/testdata/native-green/logstat.in
+native-hello	native-hello		-
+native-hello	native-hello	ignored	-
+raytrace	raytrace		-
+raytrace	raytrace	12 8 2 3 10 1 12	-
+raytrace	raytrace	12 8 2 3 10 3 5	-
+regex	regex		-
+regex	regex	'(c|m)at|h[aeiou]t'	scripts/examples/testdata/native-green/regex-match.in
+regex	regex	-x -c '[a-z]+@[a-z]+\.(com|org)'	scripts/examples/testdata/native-green/regex-count.in
+sudoku	sudoku		-
+sudoku	sudoku		scripts/examples/testdata/native-green/sudoku-hard.in
+sudoku	sudoku	-p	scripts/examples/testdata/native-green/sudoku-picture.in
