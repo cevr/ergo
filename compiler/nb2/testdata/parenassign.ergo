@@ -1,0 +1,32 @@
+// package prog
+
+// parenassign: a parenthesized assignment target is its inner place, as
+// Go's ast.Unparen makes it: (*list) = (*list).Append(v) in a loop, (ys) =
+// ..., ((*r).count) += 1 and ((r.items))[0] += v -- the shapes
+// compiler/testexec.addEpsilonState writes: nb2 55, Go 55.
+type R { items []int, count int }
+
+func fill(list mut []int, v int) {
+	for i in 0..3 {
+		(*list) = (*list).Append(v + i)
+	}
+}
+
+func bump(r mut R, v int) int {
+	((*r).count) += 1
+	((r.items))[0] += v
+	r.count
+}
+
+func Main(argc int) int {
+	let mut xs = []int{}
+	let k = argc
+	fill(&xs, k)
+	let n = xs.Len()
+	let mut r = R{items: []int{1, 2}, count: 0}
+	let c = bump(&r, k+2)
+	let mut ys = []int{3}
+	(ys) = (ys).Append(k + 3)
+	(ys)[1] += 2
+	n*10 + c*10 + r.items[0] + r.items[1] + ys[0] + ys[1]
+}

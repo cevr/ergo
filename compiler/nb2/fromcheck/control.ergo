@@ -1130,18 +1130,21 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	let tk = syntax.TokKind(try parsedOf(pb, fb), a.Tok)
 	let op = if tk == syntax.Assign { 0 } else { binOp(tk) }
-	match syntax.ViewOf(tr, a.Lhs) {
+	// A parenthesized target, (*list) = ..., is its inner place (Go's
+	// ast.Unparen): lower it as that place.
+	let lhs = try unparen(pb, fb, a.Lhs)
+	match syntax.ViewOf(tr, lhs) {
 	case syntax.Name:
-		if try text(pb, fb, a.Lhs) == "_" {
+		if try text(pb, fb, lhs) == "_" {
 			let _ = try lowerExpr(pb, fb, a.Rhs, -1)
 			return
 		}
 		let mark = fb.backs.Len()
-		try assignLocal(pb, fb, try varOf(pb, fb, a.Lhs), a.Rhs, op)
+		try assignLocal(pb, fb, try varOf(pb, fb, lhs), a.Rhs, op)
 		storeBacks(fb, mark)
 	case syntax.StarExpr:
 		let mark = fb.backs.Len()
-		try assignLocal(pb, fb, try placeRead(pb, fb, a.Lhs), a.Rhs, op)
+		try assignLocal(pb, fb, try placeRead(pb, fb, lhs), a.Rhs, op)
 		storeBacks(fb, mark)
 	case syntax.SelectorExpr as se:
 		let mark = fb.backs.Len()
@@ -1149,7 +1152,7 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 		let fi = try fieldIndex(pb, fb, fb.locals[base], try text(pb, fb, se.Sel))
 		let ft = pb.tab.Types[fb.locals[base]].Fields[fi].T
 		if op == 0 {
-			fb.take = take{node: (try selfUpdate(pb, fb, a.Lhs, a.Rhs)), base: base, field: fi, cur: -1}
+			fb.take = take{node: (try selfUpdate(pb, fb, lhs, a.Rhs)), base: base, field: fi, cur: -1}
 		}
 		let mut v = try exprTo(pb, fb, a.Rhs, ft)
 		takeOut(fb, mark, v)
