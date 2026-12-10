@@ -95,3 +95,23 @@ law CatchOnGenericOperationCallLowers(n int) {
 	let want = p1*10000 + p2*10 + p3
 	mainRunsWithArgCheck(catchGenericOpSrc, k, want) == ""
 }
+
+let parenAssignHeadSrc = "type R { items []int, count int }\n\nfunc put(xs []int, v int) []int {\n\tlet mut out = xs\n\tout[1] = v\n\tout\n}\n\nfunc fill(list mut []int, v int) {\n\t(*list) = put(*list, v)\n}\n\nfunc bump(r mut R, v int) {\n\t((*r).count) += 1\n\t((r.items))[0] += v\n}\n\nfunc Main(argc int) int {\n\tlet mut xs = []int{7, 8, 9}\n\tlet k = "
+
+let parenAssignTailSrc = "\n\tfill(&xs, k)\n\tlet mut r = R{items: []int{1, 2}, count: 0}\n\tbump(&r, k)\n\tlet mut ys = []int{3, 0}\n\t(ys) = put(ys, k)\n\t(ys)[1] += 2\n\txs[0] + xs[2]*10 + r.count*10 + r.items[0] + ys[0] + ys[1]\n}\n"
+
+// ParenthesizedAssignTargetLowers: a parenthesized assignment target is its
+// inner place, as Go's ast.Unparen makes it -- (ys) = put(ys, k), and
+// through a mut parameter (*list) = put(*list, v), ((*r).count) += 1 and
+// ((r.items))[0] += v, the shapes compiler/testexec.addEpsilonState writes
+// (assign: target kind 29 on the base). Mutants
+// fromcheck-paren-assign-lhs-unwrapped and
+// fromcheck-paren-assign-placeread-unwrapped stop lowering the source or
+// stop reading the parenthesized base.
+law ParenthesizedAssignTargetLowers(n int) {
+	let k = n % 7
+	let src = parenAssignHeadSrc + "\(k)" + parenAssignTailSrc
+	// put fills index 1: xs = [7, k, 9]; r.items = [1+k, 2], count 1;
+	// ys = [3, k+2].
+	mainRunsTo(src, 113+2*k)
+}

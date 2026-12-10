@@ -292,3 +292,6 @@ duration_interp=compiler/nb2/testdata/refusals/duration_interp.ergo
 
 # NB2-BUILTIN-ENCODE-CALL-LOWERS: a record's codec write through encode(v, w)
 builtinencode=compiler/nb2/testdata/builtinencode.ergo
+
+# NB2-ASSIGN-PARENTHESIZED-TARGET-LOWERS: (*list) = (*list).Append(v) and (ys)[1] += 2
+parenassign=compiler/nb2/testdata/parenassign.ergo
