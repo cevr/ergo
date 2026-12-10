@@ -121,6 +121,125 @@
       ]
     },
     {
+      "name": "render-rig-track-last-key-step",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/track.ergo",
+      "decl": "At",
+      "from": "if Cmp(t, tr.Keys[n-1].At) >= 0 {",
+      "to": "if Cmp(t, tr.Keys[n-1].At) > 0 {",
+      "rule": "A Step track's value at its last key's time is the last key's, not the one before.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:TrackEndpointsExact"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:TrackEndpointsExact"
+      ]
+    },
+    {
+      "name": "render-rig-track-step-arm",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/track.ergo",
+      "decl": "evaluate",
+      "from": "case Step:\n\t\ta.Value",
+      "to": "case Step:\n\t\tb.Value",
+      "rule": "A Step track holds the value of the key it starts from until the next key's time.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:TrackEndpointsExact"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:TrackEndpointsExact"
+      ]
+    },
+    {
+      "name": "render-rig-track-left-writes-top",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/track.ergo",
+      "decl": "posedRect",
+      "from": "uiscene.Rect{X0: int(v), Y0: r.Y0, X1: r.X1, Y1: r.Y1}",
+      "to": "uiscene.Rect{X0: r.X0, Y0: int(v), X1: r.X1, Y1: r.Y1}",
+      "rule": "A Left pose moves the left side X0, not the top Y0.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:TrackEndpointsExact"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:TrackEndpointsExact"
+      ]
+    },
+    {
+      "name": "render-rig-machine-event-at-time",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/machine.ergo",
+      "decl": "fold",
+      "from": "if Cmp(e.At, t) > 0 {\n\t\t\tcontinue\n\t\t}\n\t\tvals = applied(vals, e.Signal)\n\t\tlet mut chose",
+      "to": "if Cmp(e.At, t) >= 0 {\n\t\t\tcontinue\n\t\t}\n\t\tvals = applied(vals, e.Signal)\n\t\tlet mut chose",
+      "rule": "An event at the frame's own time is folded before the frame is taken.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:Animator.MachineTransitionDeterministic"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:Animator.MachineTransitionDeterministic"
+      ]
+    },
+    {
+      "name": "render-rig-machine-transition-negated",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/machine.ergo",
+      "decl": "fold",
+      "from": "if chose || tr.From != state {",
+      "to": "if chose && tr.From != state {",
+      "rule": "A transition of the current state is taken when its guard holds, before any other.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:Animator.MachineTransitionDeterministic"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:Animator.MachineTransitionDeterministic"
+      ]
+    },
+    {
+      "name": "render-rig-machine-blend-saturates",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/machine.ergo",
+      "decl": "weightOf",
+      "from": "if blend.Num <= 0 || !Before(elapsed, blend) {",
+      "to": "if blend.Num <= 0 {",
+      "rule": "A blend ends at its duration: the snapshot mixes nothing after it.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:Animator.FrameOrderIndependent"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:Animator.FrameOrderIndependent"
+      ]
+    },
+    {
+      "name": "render-rig-machine-entered-at-event",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/machine.ergo",
+      "decl": "fold",
+      "from": "from = state\n\t\t\t\tblend = tr.Blend\n\t\t\t\tstate = tr.To\n\t\t\t\tentered = e.At",
+      "to": "from = state\n\t\t\t\tblend = tr.Blend\n\t\t\t\tstate = tr.To\n\t\t\t\tentered = Zero()",
+      "rule": "A transition is entered at its event's time, so its blend runs from there.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:Animator.MachineTransitionDeterministic"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:Animator.MachineTransitionDeterministic"
+      ]
+    },
+    {
       "name": "render-mesh3d-nearest-shifted-texel",
       "origin": "RENDER-W1-MESH3D",
       "file": "modules/render/mesh3d/sample.ergo",
