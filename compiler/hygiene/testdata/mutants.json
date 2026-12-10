@@ -1,0 +1,41 @@
+{
+  "about": "compiler/hygiene: SpecProse, the Ergo twin of internal/residue's specProse: the normative lines of a spec text, outside fences, headings, Status lines and Prior art sections, with inline code, link targets and inline prior art removed.",
+  "mutants": [
+    {
+      "name": "hygiene-spec-prose-fence-never-closes",
+      "origin": "wf10 HYGIENE-SPEC-PROSE-HAS-AN-ERGO-TWIN",
+      "file": "compiler/hygiene/prose.ergo",
+      "decl": "SpecProse",
+      "from": "\t\t\tfence = !fence",
+      "to": "\t\t\tfence = true",
+      "rule": "Prose after a closing fence is normative: a fence toggle that never closes loses it.",
+      "killers": [
+        "compiler/hygiene:law:SpecProseKeepsOnlyNormativeLines"
+      ]
+    },
+    {
+      "name": "hygiene-spec-prose-prior-art-never-ends",
+      "origin": "wf10 HYGIENE-SPEC-PROSE-HAS-AN-ERGO-TWIN",
+      "file": "compiler/hygiene/prose.ergo",
+      "decl": "SpecProse",
+      "from": "\t\t\tpriorArt = strings.Contains(strings.ToLower(trimmed), \"prior art\")",
+      "to": "\t\t\tpriorArt = priorArt || strings.Contains(strings.ToLower(trimmed), \"prior art\")",
+      "rule": "A Prior art section ends at the next heading: prose after that heading is normative.",
+      "killers": [
+        "compiler/hygiene:law:SpecProseKeepsOnlyNormativeLines"
+      ]
+    },
+    {
+      "name": "hygiene-spec-prose-keeps-inline-code",
+      "origin": "wf10 HYGIENE-SPEC-PROSE-HAS-AN-ERGO-TWIN",
+      "file": "compiler/hygiene/prose.ergo",
+      "decl": "SpecProse",
+      "from": "\t\tlet mut prose = stripInlineCode(line)",
+      "to": "\t\tlet mut prose = line",
+      "rule": "Inline code is removed from prose, as Go's specCode regexp removes it.",
+      "killers": [
+        "compiler/hygiene:law:SpecProseKeepsOnlyNormativeLines"
+      ]
+    }
+  ]
+}
