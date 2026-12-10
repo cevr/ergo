@@ -8,6 +8,7 @@ armjumps=compiler/nb2/testdata/armjumps.ergo
 arrays=compiler/nb2/testdata/arrays.ergo
 arraysoob=compiler/nb2/testdata/arraysoob.ergo
 backslash=compiler/nb2/testdata/backslash.ergo
+bareunitvariant=compiler/nb2/testdata/bareunitvariant.ergo
 atomiccell=compiler/nb2/testdata/atomiccell.ergo
 bigframe=compiler/nb2/emit/testdata/bigframe.ergo
 blockexit=compiler/nb2/testdata/blockexit.ergo
