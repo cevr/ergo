@@ -584,9 +584,9 @@ type BodyMetrics {
 	Cognitive int,
 	// Cyclomatic is the McCabe cyclomatic complexity (CyclomaticWith).
 	Cyclomatic int,
-	// NPath is the number of acyclic paths through the body, saturating at
-	// the largest int64.
-	NPath int64,
+	// NPath is the number of acyclic paths through the body, saturating one
+	// past the largest int64 so it stays exact in a float64.
+	NPath uint64,
 	// MaxNesting is the deepest control-flow nesting, the body at 0.
 	MaxNesting int,
 	// MaxMemberChain is the longest field or method chain, the import that
@@ -598,7 +598,7 @@ type BodyMetrics {
 	Lines int,
 }
 
-let maxNPath = int64(9223372036854775807)
+let maxNPath = uint64(1) << 63
 
 type bodyScan {
 	deepest int,
@@ -608,9 +608,9 @@ type bodyScan {
 	kids    []uint32,
 }
 
-func mulSat(a int64, b int64) int64 {
-	if a == int64(0) || b == int64(0) {
-		return int64(0)
+func mulSat(a uint64, b uint64) uint64 {
+	if a == uint64(0) || b == uint64(0) {
+		return uint64(0)
 	}
 	if a > maxNPath/b {
 		return maxNPath
@@ -663,8 +663,8 @@ func importNames(p syntax.Parsed) []string {
 func AnalyzeBodyWith(p syntax.Parsed, fi FileIndex, b Bindings, body dense.ID[syntax.Node], sc mut MetricsScratch) BodyMetrics {
 	let mut scan = bodyScan{deepest: 0, chain: 0, exits: 0, pkgs: importNames(p), kids: []uint32{}}
 	let mut npath = listNPath(p, syntax.BlockStmtOf(p.Tree, body).List, 0, &scan)
-	if npath < int64(1) {
-		npath = int64(1)
+	if npath < uint64(1) {
+		npath = uint64(1)
 	}
 	let first = syntax.PositionOf(fi.Lines, syntax.NodePos(p, body))
 	let last = syntax.PositionOf(fi.Lines, syntax.NodeEnd(p, body))
@@ -679,21 +679,21 @@ func AnalyzeBodyWith(p syntax.Parsed, fi FileIndex, b Bindings, body dense.ID[sy
 	}
 }
 
-func listNPath(p syntax.Parsed, list syntax.List, depth int, sc mut bodyScan) int64 {
+func listNPath(p syntax.Parsed, list syntax.List, depth int, sc mut bodyScan) uint64 {
 	let t = p.Tree
-	let mut total = int64(1)
+	let mut total = uint64(1)
 	for i in 0..syntax.Len(list) {
 		total = mulSat(total, stmtNPath(p, syntax.Item(t, list, i), depth, sc))
 	}
 	total
 }
 
-func nestBlock(p syntax.Parsed, block dense.ID[syntax.Node], depth int, sc mut bodyScan) int64 {
+func nestBlock(p syntax.Parsed, block dense.ID[syntax.Node], depth int, sc mut bodyScan) uint64 {
 	deepen(depth, sc)
 	listNPath(p, syntax.BlockStmtOf(p.Tree, block).List, depth, sc)
 }
 
-func stmtNPath(p syntax.Parsed, id dense.ID[syntax.Node], depth int, sc mut bodyScan) int64 {
+func stmtNPath(p syntax.Parsed, id dense.ID[syntax.Node], depth int, sc mut bodyScan) uint64 {
 	let t = p.Tree
 	let k = syntax.KindOf(t, id)
 	if k == syntax.KBlockStmt {
@@ -718,14 +718,14 @@ func stmtNPath(p syntax.Parsed, id dense.ID[syntax.Node], depth int, sc mut body
 		case option.Some{Value: c}:
 			condNPath(p, c, depth, sc)
 		case option.None:
-			int64(1)
+			uint64(1)
 		}
 		return cond + nestBlock(p, fs.Body, depth+1, sc)
 	}
 	if k == syntax.KRangeStmt {
 		let rs = syntax.RangeStmtOf(t, id)
 		scanExpr(p, rs.X, depth, sc)
-		return int64(1) + nestBlock(p, rs.Body, depth+1, sc)
+		return uint64(1) + nestBlock(p, rs.Body, depth+1, sc)
 	}
 	if k == syntax.KReturnStmt {
 		sc.exits = sc.exits + 1
@@ -734,75 +734,67 @@ func stmtNPath(p syntax.Parsed, id dense.ID[syntax.Node], depth int, sc mut body
 			scanExpr(p, r, depth, sc)
 		case option.None:
 		}
-		return int64(1)
+		return uint64(1)
 	}
 	if k == syntax.KCatchExpr {
 		return catchNPath(p, id, depth, sc)
 	}
 	scanExpr(p, id, depth, sc)
-	int64(1)
+	uint64(1)
 }
 
-func ifNPath(p syntax.Parsed, id dense.ID[syntax.Node], depth int, sc mut bodyScan) int64 {
+func ifNPath(p syntax.Parsed, id dense.ID[syntax.Node], depth int, sc mut bodyScan) uint64 {
 	let t = p.Tree
-	let level = depth
-	let mut total = int64(0)
-	let mut cur = id
-	for {
-		let s = syntax.IfStmtOf(t, cur)
-		let cond = condNPath(p, s.Cond, level, sc)
-		let then = nestBlock(p, s.Body, level+1, sc)
-		match dense.Unpack(s.Else) {
-		case option.Some{Value: e}:
-			let ek = syntax.KindOf(t, e)
-			if ek == syntax.KIfStmt {
-				total = total + then
-				cur = e
-				continue
-			}
-			if ek == syntax.KBlockStmt {
-				total = total + then + nestBlock(p, e, level+1, sc)
-			} else {
-				total = total + then + stmtNPath(p, e, level+1, sc)
-			}
-			break
-		case option.None:
-			return total + cond + then
+	let s = syntax.IfStmtOf(t, id)
+	let cond = condNPath(p, s.Cond, depth, sc)
+	let then = nestBlock(p, s.Body, depth+1, sc)
+	let mut total = then + cond
+	match dense.Unpack(s.Else) {
+	case option.Some{Value: e}:
+		let ek = syntax.KindOf(t, e)
+		let els = if ek == syntax.KIfStmt {
+			ifNPath(p, e, depth, sc)
+		} else if ek == syntax.KBlockStmt {
+			nestBlock(p, e, depth+1, sc)
+		} else {
+			stmtNPath(p, e, depth+1, sc)
 		}
+		total = then + els
+	case option.None:
 	}
 	total
 }
 
-func armSum(p syntax.Parsed, clauses syntax.List, depth int, sc mut bodyScan) int64 {
+func armSum(p syntax.Parsed, clauses syntax.List, depth int, sc mut bodyScan) uint64 {
 	let t = p.Tree
 	deepen(depth, sc)
-	let mut total = int64(0)
+	let mut total = uint64(0)
 	for i in 0..syntax.Len(clauses) {
 		total = total + listNPath(p, syntax.CaseClauseOf(t, syntax.Item(t, clauses, i)).Body, depth, sc)
 	}
-	if total < int64(1) {
-		return int64(1)
+	if total < uint64(1) {
+		return uint64(1)
 	}
 	total
 }
 
-func catchNPath(p syntax.Parsed, id dense.ID[syntax.Node], depth int, sc mut bodyScan) int64 {
+func catchNPath(p syntax.Parsed, id dense.ID[syntax.Node], depth int, sc mut bodyScan) uint64 {
 	let t = p.Tree
 	let ce = syntax.CatchExprOf(t, id)
 	scanExpr(p, ce.X, depth, sc)
 	deepen(depth+1, sc)
-	let mut total = int64(0)
+	let mut total = uint64(0)
 	for i in 0..syntax.Len(ce.Arms) {
 		total = total + listNPath(p, syntax.CatchArmOf(t, syntax.Item(t, ce.Arms, i)).Body, depth+1, sc)
 	}
-	if total < int64(1) {
-		return int64(1)
+	if total < uint64(1) {
+		return uint64(1)
 	}
 	total
 }
 
-func condNPath(p syntax.Parsed, root dense.ID[syntax.Node], depth int, sc mut bodyScan) int64 {
-	let paths = int64(1) + int64(shortCircuits(p, root))
+func condNPath(p syntax.Parsed, root dense.ID[syntax.Node], depth int, sc mut bodyScan) uint64 {
+	let paths = uint64(1) + uint64(shortCircuits(p, root))
 	scanExpr(p, root, depth, sc)
 	paths
 }
@@ -898,7 +890,7 @@ func chainHops(p syntax.Parsed, id dense.ID[syntax.Node], pkgs []string) int {
 }
 
 type bodySource {
-	npath int64,
+	npath uint64,
 	nest  int,
 }
 
@@ -906,14 +898,14 @@ func nestingOf(src string) int {
 	bodyOfSource(src).nest
 }
 
-func npathOf(src string) int64 {
+func npathOf(src string) uint64 {
 	bodyOfSource(src).npath
 }
 
 func bodyOfSource(src string) bodySource {
 	let p = syntax.Parse(src)
 	if p.Failed {
-		return bodySource{npath: int64(-1), nest: -1}
+		return bodySource{npath: uint64(0), nest: -1}
 	}
 	let fi = BuildFileIndex(p)
 	for dr in fi.Decls {
@@ -929,7 +921,7 @@ func bodyOfSource(src string) bodySource {
 		case option.None:
 		}
 	}
-	bodySource{npath: int64(-1), nest: -1}
+	bodySource{npath: uint64(0), nest: -1}
 }
 
 // FormatMetric formats a complexity or Halstead number matching Go fmt %v output.
@@ -1124,7 +1116,7 @@ law NPathMultipliesSequenceAndAddsMatch(seed int) {
 	}
 	let sequence = npathOf("func f(a bool) int {\n" + strings.Join(ifs, "") + "\t0\n}\n")
 	let matched = npathOf("func f(x int) int {\n\tmatch x {\n" + strings.Join(arms, "") + "\t}\n\t0\n}\n")
-	sequence == int64(1)<<k && matched == int64(k)
+	sequence == uint64(1)<<k && matched == uint64(k)
 }
 
 // EarlyReturnLowersNestingDepth is what a guard clause buys: the body a

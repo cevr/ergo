@@ -875,7 +875,7 @@ func decodeSeamOptions(v JVal) RuleOptions fails BadConfig {
 }
 
 func decodeRuleOptions(name string, v JVal) RuleOptions fails BadConfig {
-	if name == "cognitive-complexity" || name == "cyclomatic-complexity" || name == "halstead-difficulty" || name == "long-parameter-list" || name == "large-value-copy" {
+	if name == "cognitive-complexity" || name == "cyclomatic-complexity" || name == "halstead-difficulty" || name == "npath-complexity" || name == "nesting-depth" || name == "member-traversal-depth" || name == "long-parameter-list" || name == "large-value-copy" {
 		return try decodeMaxOptions(name, v)
 	}
 	if name == "banned-words" {
