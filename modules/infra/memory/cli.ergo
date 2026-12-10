@@ -61,6 +61,58 @@ test CommandLineSession {
 	assert infra.Exec(d, []string{"deploy"}).Code == 2
 }
 
+// twoObjects is a stack of two objects, a directory and a file, versions 1
+// or 2 from n: a plan over a world with no row lists two changes.
+func twoObjects(n int) Want {
+	let a = 1 + ((n%2)+2)%2
+	let b = 1 + ((n/2)%2+2)%2
+	Want{Of: []int{a, 0, 0, b, 0, 0}}
+}
+
+// ApplyNeedsYes: apply without -yes refuses, prints no step and changes
+// nothing (IA3).
+law ApplyNeedsYes(n int) {
+	let w = newWorld()
+	let disk = newDisk()
+	let d = deployment(w, wantOf(n), disk)
+	let o = infra.Exec(d, []string{"apply"})
+	o.Code == 2 && o.Out == "" && Objects(w.cloud) == 0 && readBack(disk) == option.None
+}
+
+// HeldIsStatusThree: an apply on a stage whose lock another holds is exit
+// status 3, apart from a failed run's 1 (IA3).
+law HeldIsStatusThree(n int) {
+	let w = newWorld()
+	let d = deployment(w, wantOf(n), newDisk())
+	w.lock.Acquire("other") catch {
+	case infra.Held:
+		return true
+	}
+	let o = infra.Exec(d, []string{"apply", "-yes"})
+	o.Code == 3 && Objects(w.cloud) == 0
+}
+
+// PlanTextEndsWithCount: the text of a plan ends with its count of
+// changes; the stack has two objects, so its count is the "n changes"
+// branch (IA3).
+law PlanTextEndsWithCount(n int) {
+	let want = twoObjects(n)
+	let w = newWorld()
+	let d = deployment(w, want, newDisk())
+	let o = infra.Exec(d, []string{"plan"})
+	o.Code == 0 && strings.HasSuffix(strings.TrimSpace(o.Out), "2 changes")
+}
+
+// DestroyRemovesOutputs: destroy -yes removes the stage's outputs, which
+// name objects that are gone (PX7).
+law DestroyRemovesOutputs(n int) {
+	let want = twoObjects(n)
+	let w = newWorld()
+	let disk = newDisk()
+	let d = deployment(w, want, disk)
+	infra.Exec(d, []string{"apply", "-yes"}).Code == 0 && readBack(disk) != option.None && infra.Exec(d, []string{"destroy", "-yes"}).Code == 0 && readBack(disk) == option.None
+}
+
 // idsOf is the ids of the objects the stack of want ensures, in the
 // stack's order.
 func idsOf(want Want) []string {
