@@ -1,0 +1,137 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import fs
+import fstest
+
+// The runner's TestAmbient for a test case (rows.md, Test's ambient;
+// runtime.md, Tests 11). fromcheck gives a test body whose calls reach
+// TestFolder() one more capability parameter, prelude.TestAmbient
+// (bindTestAmbient, fromcheck/caps.ergo), and the runner binds it here to
+// the case's folder: a folder under the run's temporary directory, made
+// before the case and removed when it ends, whatever its outcome
+// (asserts.ergo's RunAsserts).
+//
+// A TestDirectory is the interpreter's stand-in for the extern type
+// runtime/v1.TestDirectory (the t row kind testdir): a handle whose cell
+// holds the folder's path, which Name() answers with ergo_testdir_name.
+// Only the runner makes one. The plain interpreter reads the path from
+// the cell ergo_ref_new makes (tokens.ergo), as the Go route's harness
+// takes one from runtime/v1.OpenTestDirectory; the native backend's
+// runner gives it the C runtime's handle (ergo_tokens.c). The confinement
+// a TestDirectory promises (caseFolderOnly) is the confined providers'
+// and is not exercised by the interpreter route yet.
+
+// caseAmbient is prog with the runner's TestAmbient capability appended
+// for the case's folder, and the argument the test body's capability
+// parameter takes. The folder function is a fresh function of the program
+// returning a TestDirectory cell holding the path, an ordinary function
+// in the program's table so the interpreter and any native route call it
+// through the capability value like any provider. A program whose entry
+// needs no ambient keeps [] of arguments.
+func caseAmbient(prog mir.Program, folder string) (mir.Program, []interp.V) {
+	let t = prog.Funcs[prog.Entry]
+	if t.Params != 1 {
+		return (prog, []interp.V{})
+	}
+	let capTy = t.Locals[0]
+	if prog.Types.Types[capTy].Key != "cap:prelude.TestAmbient" {
+		return (prog, []interp.V{})
+	}
+	if prog.Types.Types[capTy].Fields.Len() != 1 {
+		return (prog, []interp.V{})
+	}
+	let tdTy = prog.Types.Types[prog.Types.Types[capTy].Fields[0].T].Elem
+	let strs = prog.Strs.Append(folder)
+	let code = []mir.Ins{
+		mir.Ins{..wbIns(mir.OTypeDesc, 1, -1, -1, -1), K: tdTy},
+		wbIns(mir.OStr, 2, strs.Len()-1, -1, -1),
+		mir.Ins{..wbIns(mir.OExt, 3, -1, -1, -1), Xs: []int{1, 2}, S: "ergo_ref_new"},
+		wbIns(mir.ORet, -1, 3, -1, -1),
+	}
+	let fn = mir.Func{..mir.NewFunc("nb2laws.caseFolder", 1, []int{mir.TUnit, mir.TInt, mir.TString, tdTy}, tdTy, []int{}, code, 0), MutArgs: []bool{false}}
+	let funcs = prog.Funcs.Append(fn)
+	let cap = interp.V{..unitV(), N: capTy, Xs: []interp.V{interp.IntV(0), interp.IntV(funcs.Len() - 1)}}
+	(mir.Program{..prog, Funcs: funcs, Strs: strs}, []interp.V{cap})
+}
+
+// ambientBody is the lowered shape of a test body that needs the test's
+// ambient and returns the name of the folder the runner gave it: func
+// body(TestAmbient) string { TestFolder() } as fromcheck lowers it, the
+// capability's folder operation and its TestDirectory's Name.
+func ambientBody() mir.Program {
+	let mut tab = mir.NewTable()
+	let td = mir.Handle(&tab, "testdir:github.com/cevr/ergo/runtime/v1.TestDirectory", mir.TUnit)
+	let folderTy = mir.FuncFails(&tab, []int{}, td, []int{})
+	let capTy = mir.Intern(&tab, mir.Type{Kind: mir.KCap, Name: "TestAmbient", Size: 8, Align: 8, Width: 8, Fields: []mir.Field{mir.Field{Name: "folder", T: folderTy, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:prelude.TestAmbient"})
+	let body = mir.Func{..mir.NewFunc("nb2laws.ambientBody", 1, []int{capTy, td, mir.TString}, mir.TString, []int{}, []mir.Ins{
+		mir.Ins{..wbIns(mir.OIfaceCall, 1, 0, -1, -1), S: "folder"},
+		mir.Ins{..wbIns(mir.OExt, 2, -1, -1, -1), Xs: []int{1}, S: "ergo_testdir_name"},
+		wbIns(mir.ORet, -1, 2, -1, -1),
+	}, 0), MutArgs: []bool{false}}
+	mir.Program{Types: tab, Funcs: []mir.Func{body}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// TestBodyHasItsAmbientFolder: the runner's TestAmbient is a capability
+// whose folder operation names the case's folder — two cases get two
+// empty folders under the run's base — and the runner removes every
+// case's folder when the case ends, a failed case's included. The shape
+// is the one fromcheck gives a test body that calls TestFolder()
+// (bindTestAmbient clears the gap's "capability: prelude.TestAmbient is
+// not in scope" for the compiler's own tests, whose bodies bind their
+// confined providers in a with of a context whose header names it).
+law TestBodyHasItsAmbientFolder(seed uint64) {
+	let base = "/cases-\(seed)"
+	let mem = fstest.NewMemory()
+	let f0 = with context { fs.Writes: mem } {
+		caseFolder(base, 0) catch {
+		case fs.Denied:
+			""
+		case fs.Failed:
+			""
+		}
+	}
+	let f1 = with context { fs.Writes: mem } {
+		caseFolder(base, 1) catch {
+		case fs.Denied:
+			""
+		case fs.Failed:
+			""
+		}
+	}
+	let prog = ambientBody()
+	let mut ok = true
+	if f0 == f1 || f0 == "" {
+		ok = false
+	}
+	if !folderExists(mem, f0) || !folderExists(mem, f1) {
+		ok = false
+	}
+	let (p0, a0) = caseAmbient(prog, f0)
+	let mut m0 = interp.New(p0, 10000)
+	let r0 = interp.Run(&m0, a0)
+	let (p1, a1) = caseAmbient(prog, f1)
+	let mut m1 = interp.New(p1, 10000)
+	let r1 = interp.Run(&m1, a1)
+	if r0.Kind != interp.RValue || r0.V.S != f0 {
+		ok = false
+	}
+	if r1.Kind != interp.RValue || r1.V.S != f1 {
+		ok = false
+	}
+	if !folderEnds(AssertFail) || !folderEnds(AssertPass) {
+		ok = false
+	}
+	ok
+}
+
+// folderExists is whether path names a directory in mem: the runner made
+// the case's folder.
+func folderExists(mem fstest.Memory, path string) bool {
+	let info = mem.Stat(path) catch {
+	case fs.NotFound:
+		return false
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	info.Dir
+}

@@ -448,41 +448,70 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		return refuse("signature: none")
 	}
 	let n = ops.Len() - 3
-	let mut fb = try newFb(pb, pkg, f.File, targs, n)
-	fb.pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(p, f.Name))
-	let extra = bindBareSelf(pb.self, p, f, s, ops[0:n], &fb)
-	for i in 0..n {
-		let t = try typeIn(pb, pkg, ops[i], targs)
-		let l = newLocal(&fb, t)
-		if store.KindOfType(s, ops[i]) == store.KPointer {
-			fb.muts = fb.muts.Put(l, true)
-		}
-		if i < f.Names.Len() {
-			match dense.Unpack(f.Names[i]) {
-			case option.Some as nm:
-				fb.vars = fb.vars.Put(try pnodeIx(pb, &fb, nm.Value), l)
-			case option.None:
-			}
-		}
-	}
-	try capParams(pb, &fb, ops[n+2])
-	try bindOwnerCap(pb, pkg, fn, f, &fb)
-	fb.result = try typeIn(pb, pkg, ops[n], targs)
-	fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
-	fb.open = syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl
+	let testKind = syntax.KindOf(p.Tree, f.Decl) == syntax.KTestDecl
 	let body = match dense.Unpack(f.Body) {
 	case option.Some as b:
 		b.Value
 	case option.None:
 		return try externFunc(pb, pkg, fn, targs)
 	}
-	try lowerBody(pb, &fb, body)
-	mutsBack(&fb)
-	let mut muts = []bool{}
-	for i in 0..fb.params {
-		muts = muts.Append(i >= extra && i-extra < n && store.KindOfType(s, ops[i-extra]) == store.KPointer)
+	// A test body that reaches the runner's TestAmbient keeps it as one more
+	// parameter, bound to the case's folder (rows.md, Test's ambient), and a
+	// body that never reaches it keeps its signature. Which one it is only
+	// the lowering knows: a with of a context whose header needs
+	// TestAmbient, a call to TestFolder(), and a provider's constructor ask
+	// for it through different paths. So a test body's first lowering that
+	// asks for exactly this capability is lowered again with it bound.
+	let mut ambient = false
+	let mut built option.Option[mir.Func] = option.None
+	for _ in 0..2 {
+		let mut fb = try newFb(pb, pkg, f.File, targs, n)
+		fb.pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(p, f.Name))
+		let extra = bindBareSelf(pb.self, p, f, s, ops[0:n], &fb)
+		for i in 0..n {
+			let t = try typeIn(pb, pkg, ops[i], targs)
+			let l = newLocal(&fb, t)
+			if store.KindOfType(s, ops[i]) == store.KPointer {
+				fb.muts = fb.muts.Put(l, true)
+			}
+			if i < f.Names.Len() {
+				match dense.Unpack(f.Names[i]) {
+				case option.Some as nm:
+					fb.vars = fb.vars.Put(try pnodeIx(pb, &fb, nm.Value), l)
+				case option.None:
+				}
+			}
+		}
+		try capParams(pb, &fb, ops[n+2])
+		if ambient {
+			try bindTestAmbient(pb, &fb)
+		}
+		try bindOwnerCap(pb, pkg, fn, f, &fb)
+		fb.result = try typeIn(pb, pkg, ops[n], targs)
+		fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
+		fb.open = syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl
+		lowerBody(pb, &fb, body) catch {
+		case Refused as rf:
+			if !ambient && testKind && rf.Why == "capability: prelude.TestAmbient is not in scope" {
+				ambient = true
+				continue
+			}
+			return rf
+		}
+		mutsBack(&fb)
+		let mut muts = []bool{}
+		for i in 0..fb.params {
+			muts = muts.Append(i >= extra && i-extra < n && store.KindOfType(s, ops[i-extra]) == store.KPointer)
+		}
+		built = option.Some{Value: mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(p, f.Name), fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos}}
+		break
 	}
-	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(p, f.Name), fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos}
+	match built {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		refuse("func: no lowering")
+	}
 }
 
 // sides is a package's typing by node: each expression's type, and the

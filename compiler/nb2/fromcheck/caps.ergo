@@ -290,6 +290,23 @@ func capParams(pb mut Pb, fb mut Fb, row dense.ID[store.TKey]) fails Refused {
 	}
 }
 
+// bindTestAmbient gives a test declaration's body the test runner's
+// TestAmbient as one more capability parameter: the case's folder, bound
+// by the runner, as a with of a context whose header needs it reads it
+// (rows.md, Test's ambient; runtime.md, Tests 11). A body that reaches
+// TestFolder() — directly, through such a with, or through a provider's
+// constructor (os.NewTestHost, fs.NewTestHost) — otherwise refuses
+// "capability: prelude.TestAmbient is not in scope" in capArgs. The caller
+// (Func) binds it only after the body's first lowering makes that refusal,
+// so a test that reaches no folder keeps its signature.
+func bindTestAmbient(pb mut Pb, fb mut Fb) fails Refused {
+	let pre = try pkgIndex(pb, "prelude")
+	let c = capRef{key: "prelude.TestAmbient", at: pre, name: "TestAmbient", args: []int{}}
+	let l = newLocal(fb, try capType(pb, c))
+	fb.caps = fb.caps.Put(c.key, l)
+	fb.params = fb.params + 1
+}
+
 // bundleType is, for a row variable t whose argument in subst
 // is a row of concrete capabilities (rowArg), the type of the bundle an
 // instance takes for it: a tuple of those capabilities, in rowArg's
