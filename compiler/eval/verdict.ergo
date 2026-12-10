@@ -1,4 +1,4 @@
-import go math
+import math
 import go strconv
 import slices
 import strings
@@ -539,6 +539,13 @@ test FormatArgumentMatchesReplayLiterals {
 	assert FormatArgument(prog, arena, TypeFloat64, f) == "3.0"
 	assert FormatArgument(prog, arena, TypeDuration, d) == "5s"
 	assert FormatArgument(prog, arena, TypeString, s) == "\"hi\\n\""
+}
+
+test FormatArgumentFloat32FromBits {
+	let prog = NewProgram()
+	let arena = NewValArena()
+	let v = Val{Tag: TagFloat, Type: TypeFloat32, Aux: uint32(0), Data: uint64(math.Float32bits(float32(1.5)))}
+	assert FormatArgument(prog, arena, TypeFloat32, v) == "1.5"
 }
 
 test VerdictLineAndSummaryFormatMatchesNativeRunner {

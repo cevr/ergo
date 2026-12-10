@@ -1,5 +1,5 @@
 import compiler/syntax
-import go math
+import math
 
 func minSignedBits(width uint8) uint64 {
 	if width == uint8(8) {
