@@ -785,8 +785,8 @@ func (l *loader) read(path, dir string, mod *depModule) (*loadedPackage, error) 
 	// check with no session parses its files. A session's package
 	// discovery reads them too (loader.parsed).
 	shared := l.parsed
-	if l.cache != nil && l.cache.live {
-		shared = l.cache
+	if c := l.cache; c != nil && c.live {
+		shared = c
 	}
 	files := make([]loadedFile, len(names))
 	parsed := make([]*syntax.File, len(names))
