@@ -266,6 +266,21 @@ test UndeclaredOrUndecidedIsRefused {
 	assert false
 }
 
+// DefectLineNamesTheFaultColumn: a test body's defect FAIL line names the
+// faulting expression's column in the source, whatever the indent; the
+// obligation after it still runs and the run exits 2.
+law DefectLineNamesTheFaultColumn(indent uint8) {
+	let pad = strings.Repeat(" ", int(indent)%8)
+	let line = "\t" + pad + "assert xs[1] == 0"
+	let src = "test First {\n\tlet xs = []int{}\n" + line + "\n}\n\ntest Second {\n\tassert 1 == 1\n}\n"
+	let a = evaluateSource(src, []string{"First", "Second"}, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided:
+		return false
+	}
+	let col = strings.Index(line, "xs") + 1
+	a.Exit == 2 && strings.HasPrefix(a.Stdout, "FAIL First: defect: runtime error: index out of range [1] with length 0 at p.ergo:3:"+strconv.Itoa(col)+" (evaluated)\nok Second (evaluated)\n")
+}
+
 // BodyDefectIsolatesAndReportsSite: a test whose body defects is a FAIL
 // verdict naming the faulting expression's site, the later tests and laws
 // run and are reported, and the run exits 2; a defect while the package
