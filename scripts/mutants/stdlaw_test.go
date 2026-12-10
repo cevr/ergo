@@ -65,9 +65,9 @@ func main() {
 // (testing's Script laws) left every row it kills unjudged. The law kills
 // the row it sees; a row only another test of the package sees survives,
 // since the run selects the law alone; a law ergo test does not run
-// ("PASS (0 tests)") leaves its row unjudged, with its reason. It builds
-// Go because the route is the ergo command's run of the law on the
-// mutated tree, which no check-time evaluation stands in for.
+// ("PASS (0 tests)") leaves its row unjudged, with its reason. It
+// builds Go because the route is the ergo command's run of the law on
+// the mutated tree, which no check-time evaluation stands in for.
 //
 // Mutants (testdata/mutants.json): mutants-std-law-skip-restored,
 // mutants-std-law-unselected, mutants-std-law-unrun-passes.
