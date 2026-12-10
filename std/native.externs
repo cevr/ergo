@@ -228,6 +228,8 @@ github.com/cevr/ergo/runtime/v1.FSHostWriteFile	c	ergo_fs_write_file	string,stri
 github.com/cevr/ergo/runtime/v1.FSHostMkdir	c	ergo_fs_mkdir	string,int	int
 github.com/cevr/ergo/runtime/v1.FSHostChmod	c	ergo_fs_chmod	string,int	int
 github.com/cevr/ergo/runtime/v1.FSHostRename	c	ergo_fs_rename	string,string	int
+github.com/cevr/ergo/runtime/v1.FSHostLink	c	ergo_fs_link	string,string	int
+github.com/cevr/ergo/runtime/v1.FSHostExchange	c	ergo_fs_exchange	string,string	int
 github.com/cevr/ergo/runtime/v1.FSHostCloneFile	c	ergo_fs_clone	string,string	int,int
 github.com/cevr/ergo/runtime/v1.FSHostRemove	c	ergo_fs_remove	string	int
 github.com/cevr/ergo/runtime/v1.IOEprint	c	ergo_io_eprint	string	
@@ -398,5 +400,7 @@ github.com/cevr/ergo/runtime/v1.FSMkdirAllMode	fs	mkdirAllModeHost
 github.com/cevr/ergo/runtime/v1.FSAppendFile	fs	appendFileHost
 github.com/cevr/ergo/runtime/v1.FSChmod	fs	chmodHost
 github.com/cevr/ergo/runtime/v1.FSRename	fs	renameHost
+github.com/cevr/ergo/runtime/v1.FSLink	fs	linkHost
+github.com/cevr/ergo/runtime/v1.FSExchange	fs	exchangeHost
 github.com/cevr/ergo/runtime/v1.FSRemove	fs	removeHost
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	c	ergo_timeline_new	int64,int64	h
