@@ -1,0 +1,53 @@
+{
+  "about": "compiler/unitjudge: the pure Ergo judges mirroring scripts/unitcheck's diff check, shell splitter and accept-output receipt check: writable globs, lagging paths, added case _ lines, top-level splitting, and mutants receipts.",
+  "mutants": [
+    {
+      "name": "unitjudge-std-go-lags",
+      "origin": "UNITCHECK-ACCEPT-DIFF-AND-RECEIPT-JUDGE-ERGO-TWIN",
+      "file": "compiler/unitjudge/accept.ergo",
+      "decl": "LinkedLags",
+      "from": "\t\treturn !strings.HasSuffix(rel, \".go\") && !strings.HasSuffix(rel, \".s\")",
+      "to": "\t\treturn !strings.HasSuffix(rel, \".s\")",
+      "rule": "LinkedLags is false for std Go sources: a std .go path does not lag the generation and needs no bump.",
+      "killers": [
+        "compiler/unitjudge:law:UnitAcceptJudgesDiffAndReceiptsAsGo"
+      ]
+    },
+    {
+      "name": "unitjudge-case-wildcard-plus-header",
+      "origin": "UNITCHECK-ACCEPT-DIFF-AND-RECEIPT-JUDGE-ERGO-TWIN",
+      "file": "compiler/unitjudge/accept.ergo",
+      "decl": "JudgeDiff",
+      "from": "\t\t\tif !strings.HasPrefix(line, \"+\") || strings.HasPrefix(line, \"+++\") {",
+      "to": "\t\t\tif !strings.HasPrefix(line, \"+\") {",
+      "rule": "JudgeDiff ignores +++ diff headers when scanning added lines for a wildcard case.",
+      "killers": [
+        "compiler/unitjudge:law:UnitAcceptJudgesDiffAndReceiptsAsGo"
+      ]
+    },
+    {
+      "name": "unitjudge-mutants-zero-judged-admitted",
+      "origin": "UNITCHECK-ACCEPT-DIFF-AND-RECEIPT-JUDGE-ERGO-TWIN",
+      "file": "compiler/unitjudge/accept.ergo",
+      "decl": "JudgeAcceptOutput",
+      "from": "\t\t} else if judged < 1 || killed != judged {",
+      "to": "\t\t} else if killed != judged {",
+      "rule": "JudgeAcceptOutput rejects a mutants receipt that judged zero mutants, even when killed equals judged.",
+      "killers": [
+        "compiler/unitjudge:law:UnitAcceptJudgesDiffAndReceiptsAsGo"
+      ]
+    },
+    {
+      "name": "unitjudge-splittop-quote-ignored",
+      "origin": "UNITCHECK-ACCEPT-DIFF-AND-RECEIPT-JUDGE-ERGO-TWIN",
+      "file": "compiler/unitjudge/accept.ergo",
+      "decl": "SplitTopShell",
+      "from": "\t\tif ch == '\\'' || ch == '\"' || ch == '`' {\n\t\t\tquote = ch",
+      "to": "\t\tif ch == '\\'' || ch == '\"' || ch == '`' {\n\t\t\tquote = byte(0)",
+      "rule": "SplitTopShell does not split on a separator inside quotes.",
+      "killers": [
+        "compiler/unitjudge:law:UnitAcceptJudgesDiffAndReceiptsAsGo"
+      ]
+    }
+  ]
+}
