@@ -498,6 +498,8 @@ case examples/relay/chat
 case examples/relay/cmd/relay
 case examples/relay/text
 case examples/render/cmd/render
+case examples/render/cmd/render-mcp
+case examples/render/cmd/render-server
 case examples/respd/cmd/respd
 case examples/respd/command
 case examples/respd/memory
@@ -2129,6 +2131,7 @@ case std/cron
 case std/csv
 case std/decimal
 case std/dense
+case std/ed25519
 case std/embed
 case std/exec
 case std/explore
@@ -2427,6 +2430,7 @@ case unused std/crc32/native.ergo
 case unused std/cron/expr.ergo
 case unused std/decimal/u128.ergo
 case unused std/dense/keys.ergo
+case unused std/ed25519/ed25519.ergo
 case unused std/fs/mapped/mapped.ergo
 case unused std/fstest/confined.ergo
 case unused std/fstest/memory.ergo
@@ -2504,8 +2508,6 @@ case unused std/workflow/store.ergo
 case unused std/yaml/scalar.ergo
 case unused std/zlib/adler32.ergo
 site S104 stage0-only in internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 11:1+45: S104 extern go strings/x.F: no binding for Go package "strings/x"; run ergo bind go strings/x (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
-site S108 extra in examples/atlas/cmd/atlas: main.ergo 295:20+30: S108 cannot use invalid type as api.Output in argument
-site S108 extra in examples/atlas/cmd/atlas: main.ergo 298:19+3: S108 cannot use invalid type as api.Output in argument
 site S108 extra in internal/selfhostcheck/testdata/agree/borrows2-invalidate-borrow-converted-op-inside/p: main.neg.ergo 56:15+2: S108 cannot use mut Entry as Cell in let c: mut Entry does not declare that it implements Cell: write implements Cell after mut Entry's body (types.md, Interface assignability 1)
 site S108 extra in internal/selfhostcheck/testdata/agree/borrows2-invalidate-borrow-converted-op-recv/p: main.neg.ergo 56:15+2: S108 cannot use mut Entry as Cell in let c: mut Entry does not declare that it implements Cell: write implements Cell after mut Entry's body (types.md, Interface assignability 1)
 site S108 extra in unused std/codec/codec.ergo: p.ergo 116:6+6: S108 ergo:builtin encode on main.Encode: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)
