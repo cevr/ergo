@@ -910,14 +910,14 @@
       "file": "modules/fluid/token/token.ergo",
       "from": "[]SpaceStep{P0, P4, P8, P12, P16,",
       "to": "[]SpaceStep{P0, P4, P8, P16,",
-      "rule": "A space step in the union is dropped from the list of steps, so a caller walking the scale never meets it: SpaceStepsAre4PxGrid.",
+      "rule": "A space step in the union is dropped from the list of steps, so a caller walking the scale never meets it: SpaceStepsSitOnTheGrid.",
       "anchor": {
         "tests": [
-          "modules/fluid/token:law:SpaceStepsAre4PxGrid"
+          "modules/fluid/token:law:SpaceStepsSitOnTheGrid"
         ]
       },
       "killers": [
-        "modules/fluid/token:law:SpaceStepsAre4PxGrid"
+        "modules/fluid/token:law:SpaceStepsSitOnTheGrid"
       ]
     },
     {
@@ -926,14 +926,14 @@
       "file": "modules/fluid/token/token.ergo",
       "from": "\tcase P20:\n\t\t20\n",
       "to": "\tcase P20:\n\t\t22\n",
-      "rule": "A space step off the 4px grid (still rising, so only the grid catches it): SpaceStepsAre4PxGrid.",
+      "rule": "A space step off the 4px grid (still rising, so only the grid catches it): SpaceStepsSitOnTheGrid.",
       "anchor": {
         "tests": [
-          "modules/fluid/token:law:SpaceStepsAre4PxGrid"
+          "modules/fluid/token:law:SpaceStepsSitOnTheGrid"
         ]
       },
       "killers": [
-        "modules/fluid/token:law:SpaceStepsAre4PxGrid"
+        "modules/fluid/token:law:SpaceStepsSitOnTheGrid"
       ]
     },
     {

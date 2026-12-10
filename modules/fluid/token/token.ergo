@@ -513,10 +513,10 @@ func SpacePx(s SpaceStep) int {
 // SpaceSteps is every space step, smallest first.
 func SpaceSteps() []SpaceStep { []SpaceStep{P0, P4, P8, P12, P16, P20, P24, P32, P40, P48, P64, P80, P96, P112} }
 
-// SpaceStepsAre4PxGrid: every step is a multiple of 4 pixels and is in the list, and the list
+// SpaceStepsSitOnTheGrid: every step is a multiple of 4 pixels and is in the list, and the list
 // strictly rises, so a step added to the union and left out of the list, or put off the grid,
 // fails.
-law SpaceStepsAre4PxGrid(s SpaceStep) {
+law SpaceStepsSitOnTheGrid(s SpaceStep) {
 	let all = SpaceSteps()
 	let mut listed = false
 	let mut rising = true
