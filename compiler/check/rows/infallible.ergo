@@ -72,7 +72,7 @@ func tryOf(k expr.Pkg, file int, x dense.ID[syntax.Node], y dense.ID[syntax.Node
 // expression is decided by what it covers to its right, so try on an
 // infallible call there is no S108 (tryOf's spine climb).
 law TryInLeftOperandIsNotPlain(n int) {
-	let src = "type A {}\nfunc ok(m int) int { m + 1 }\nfunc G() int {\n\tlet v = try ok(1) + 2\n\tv\n}\n"
+	let src = "type A {}\nfunc ok(m int) int { m + 1 }\nfunc G() int {\n\tlet v = (try ok(1)) + 2\n\tv\n}\n"
 	diagLines(src).Len() == 0
 }
 
