@@ -4966,6 +4966,40 @@
     }
 ,
     {
+      "name": "atlas-sqlite-law-dirs-verify-kept",
+      "origin": "ATLAS-SQLITE-LAW-DIRS",
+      "file": "modules/atlas/sqlite/verify.ergo",
+      "from": "\tremoveWALDir(dir)\n",
+      "to": "",
+      "rule": "cleanupVerifyDB removes the directory a verify law made through freshWALDir after removing its database, so a finished verify law leaves no atlas-sqlite-wal-* directory behind.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:WalStoreChecks.LawDirsAreRemoved"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:WalStoreChecks.LawDirsAreRemoved"
+      ]
+    }
+,
+    {
+      "name": "atlas-sqlite-law-dirs-paths-kept",
+      "origin": "ATLAS-SQLITE-LAW-DIRS",
+      "file": "modules/atlas/sqlite/paths_tests.ergo",
+      "from": "\tremoveWALDir(slot.dir)\n",
+      "to": "",
+      "rule": "CloseSession closes the session store and removes the directory OpenSession made for it through freshWALDir, so a closed paths-test session leaves no atlas-sqlite-wal-* directory behind.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:WalStoreChecks.LawDirsAreRemoved"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:WalStoreChecks.LawDirsAreRemoved"
+      ]
+    }
+,
+    {
       "name": "atlas-cache-cache-is-derived-never-copied",
       "origin": "ATLAS-CACHE-CONTRACT",
       "file": "modules/atlas/cache/cache.ergo",

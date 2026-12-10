@@ -111,9 +111,8 @@ type sqlSlot {
 	prefix string,
 	step   sync.Ref[int],
 	closed sync.Ref[bool],
+	dir    string,
 }
-
-let sqlCachedStore = sync.NewRef[option.Option[Store]](option.None)
 let sqlNextSlotID = sync.NewRef(0)
 let sqlSlots = sync.NewRef(Map[int, sqlSlot]{})
 let sqlOpens = sync.NewRef(0)
@@ -187,18 +186,6 @@ func Close(h sqlPathHandle) {
 type atlasSQLitePathProvider {} implements AtlasSQLitePaths
 
 func ClosePathCache(_ atlasSQLitePathProvider) needs go.Foreign {
-	let stOpt = sync.Modify(sqlCachedStore, func(cur option.Option[Store]) (option.Option[Store], option.Option[Store]) {
-		(cur, option.None)
-	})
-	match stOpt {
-	case option.Some[Store] as s:
-		closeSafe(s.Value)
-	case option.None:
-	}
-	let dir = lawWALDir.Get()
-	if dir != "" {
-		cleanupVerifyDB(dir, "atlas-paths.db")
-	}
 }
 
 func lookupSQLSlot(id int) sqlSlot fails SQLDriveErr {
@@ -216,28 +203,16 @@ func OpenSession(_ atlasSQLitePathProvider) int fails SQLDriveErr needs go.Forei
 		return SQLDriveErr{detail: e.Reason}
 	}
 	let name = "atlas-paths.db"
-	let cached = sync.Modify(sqlCachedStore, func(cur option.Option[Store]) (option.Option[Store], option.Option[Store]) {
-		(cur, option.None)
-	})
-	let st = match cached {
-	case option.Some[Store] as existing:
-		resetStoreData(existing.Value) catch {
-		case memory.StoreFailed as e:
-			return SQLDriveErr{detail: e.Reason}
-		}
-	case option.None:
+	let opened = Open("\(dir)/\(name)") catch {
+	case memory.StoreFailed as e:
 		cleanupVerifyDB(dir, name)
-		let opened = Open("\(dir)/\(name)") catch {
-		case memory.StoreFailed as e:
-			cleanupVerifyDB(dir, name)
-			return SQLDriveErr{detail: e.Reason}
-		}
-		resetStoreData(opened) catch {
-		case memory.StoreFailed as e:
-			closeSafe(opened)
-			cleanupVerifyDB(dir, name)
-			return SQLDriveErr{detail: e.Reason}
-		}
+		return SQLDriveErr{detail: e.Reason}
+	}
+	let st = resetStoreData(opened) catch {
+	case memory.StoreFailed as e:
+		closeSafe(opened)
+		cleanupVerifyDB(dir, name)
+		return SQLDriveErr{detail: e.Reason}
 	}
 	let id = sync.Modify(sqlNextSlotID, func(cur int) (int, int) { (cur + 1, cur + 1) })
 	sqlOpens.Update(func(cur int) int { cur + 1 })
@@ -246,6 +221,7 @@ func OpenSession(_ atlasSQLitePathProvider) int fails SQLDriveErr needs go.Forei
 		prefix: "sp-\(id)",
 		step:   sync.NewRef(0),
 		closed: sync.NewRef(false),
+		dir:    dir,
 	}
 	sqlSlots.Update(func(m Map[int, sqlSlot]) Map[int, sqlSlot] { m.Put(id, slot) })
 	id
@@ -301,7 +277,8 @@ func CloseSession(_ atlasSQLitePathProvider, id int) needs go.Foreign {
 	}
 	slot.closed.Set(true)
 	sqlCloses.Update(func(cur int) int { cur + 1 })
-	sqlCachedStore.Set(option.Some[Store]{Value: slot.store})
+	closeSafe(slot.store)
+	removeWALDir(slot.dir)
 }
 
 func Counts(_ atlasSQLitePathProvider) (int, int) {

@@ -37,6 +37,7 @@ func nextVerifyDBPath(prefix string) (string, string) fails memory.StoreFailed n
 
 func cleanupVerifyDB(dir string, name string) needs go.Foreign {
 	sqlite.RemoveDatabase(dir, name)
+	removeWALDir(dir)
 }
 
 func closeSafe(s Store) needs go.Foreign {
@@ -115,32 +116,25 @@ func crashThreadSpec(id handle.ThreadID, parent option.Option[handle.ThreadID]) 
 	}
 }
 
-let agreeCachedStore = sync.NewRef[option.Option[Store]](option.None)
-
 func runAgreesWithMemory(steps []int) bool fails memory.StoreFailed needs go.Foreign {
 	let dir = try freshWALDir()
+	runAgreesInDir(dir, steps)
+}
+
+func runAgreesInDir(dir string, steps []int) bool fails memory.StoreFailed needs go.Foreign {
 	let name = "agree.db"
 	let path = dir + "/" + name
 	let mem = memory.New()
-	let cached = sync.Modify(agreeCachedStore, func(cur option.Option[Store]) (option.Option[Store], option.Option[Store]) {
-		(cur, option.None)
-	})
-	let sqlStore = match cached {
-	case option.Some[Store] as existing:
-		resetStoreData(existing.Value) catch {
-		case e:
-			closeSafe(existing.Value)
-			cleanupVerifyDB(dir, name)
-			return e
-		}
-	case option.None:
-		let opened = try Open(path)
-		resetStoreData(opened) catch {
-		case e:
-			closeSafe(opened)
-			cleanupVerifyDB(dir, name)
-			return e
-		}
+	let opened = Open(path) catch {
+	case e:
+		cleanupVerifyDB(dir, name)
+		return e
+	}
+	let sqlStore = resetStoreData(opened) catch {
+	case e:
+		closeSafe(opened)
+		cleanupVerifyDB(dir, name)
+		return e
 	}
 	let limit = if steps.Len() > 16 { 16 } else { steps.Len() }
 	let prefix = "ag-\(steps.Len())"
@@ -178,21 +172,8 @@ func runAgreesWithMemory(steps []int) bool fails memory.StoreFailed needs go.For
 		cleanupVerifyDB(dir, name)
 		return e
 	}
-	if equal {
-		let kept = sync.Modify(agreeCachedStore, func(cur option.Option[Store]) (bool, option.Option[Store]) {
-			match cur {
-			case option.None:
-				(true, option.Some[Store]{Value: reopened})
-			case option.Some[Store]:
-				(false, cur)
-			}
-		})
-		if !kept {
-			closeSafe(reopened)
-		}
-	} else {
-		closeSafe(reopened)
-	}
+	closeSafe(reopened)
+	cleanupVerifyDB(dir, name)
 	equal
 }
 

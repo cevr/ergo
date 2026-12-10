@@ -6,7 +6,7 @@ import filepath
 import go os
 import option
 import sql
-import sync
+import strings
 
 // Store is a transactional SQLite provider of memory.Store executing Decide -> Commit -> Act in one BEGIN IMMEDIATE transaction.
 type Store {
@@ -57,9 +57,21 @@ func NewStore() Store needs go.Foreign {
 	}
 }
 
+// testBinaryDir is the directory of a running test binary (its name ends .test), or "" outside one. ergo test builds that binary in a scratch directory it removes when the run ends, so a law-run store's directory made there goes with the run even though no law case closes its provider; a production binary gets "" and the OS temp directory, whose WALStore directories CloseWAL removes.
+func testBinaryDir() string needs go.Foreign {
+	let exe = os.Executable() catch {
+	case go.Error:
+		return ""
+	}
+	if strings.HasSuffix(exe, ".test") || strings.HasSuffix(exe, ".test.exe") {
+		return filepath.Dir(exe)
+	}
+	""
+}
+
 // NewWALStore opens a fresh file-backed WAL SQLite Store for native contract-law runs.
 func NewWALStore() WALStore needs go.Foreign {
-	let dir = os.MkdirTemp("", "atlas-sqlite-wal-*") catch {
+	let dir = os.MkdirTemp(testBinaryDir(), "atlas-sqlite-wal-*") catch {
 	case go.Error as e:
 		return WALStore{db: option.None, err: "mkdirtemp: " + e.Text, dir: ""}
 	}
@@ -113,10 +125,16 @@ func CloseWAL(w WALStore) fails memory.StoreFailed needs go.Foreign {
 // WalStoreChecks exposes the WALStore directory-cleanup law.
 type WalStoreChecks {
 	CheckCloseRemovesDir() bool,
+	CheckLawDirsRemoved() bool,
 
 	// WalStoreCloseRemovesDir: a WALStore's own temporary directory is on disk while the store is open and is gone after CloseWAL, while a second store opened meanwhile keeps its own directory and stays readable until its own CloseWAL removes it.
 	law WalStoreCloseRemovesDir() {
 		CheckCloseRemovesDir()
+	},
+
+	// LawDirsAreRemoved: a directory a law makes through freshWALDir is gone once its last use ends, on each of the three paths that take one: the verify path (nextVerifyDBPath with cleanupVerifyDB), the agrees-with-memory path (runAgreesWithMemory), and the paths-test session path (OpenSession with CloseSession).
+	law LawDirsAreRemoved() {
+		CheckLawDirsRemoved()
 	},
 }
 
@@ -125,6 +143,11 @@ type goWalStoreChecks {} implements WalStoreChecks
 // CheckCloseRemovesDir executes the WALStore directory-cleanup verification under go.Foreign.
 func CheckCloseRemovesDir(_ goWalStoreChecks) bool needs go.Foreign {
 	checkWalStoreCloseRemovesDir()
+}
+
+// CheckLawDirsRemoved executes the law-directory cleanup verification under go.Foreign.
+func CheckLawDirsRemoved(_ goWalStoreChecks) bool needs go.Foreign {
+	checkLawDirsRemoved()
 }
 
 func walDirMissing(dir string) bool needs go.Foreign {
@@ -173,6 +196,41 @@ func checkWalStoreCloseRemovesDir() bool needs go.Foreign {
 		ok = false
 	}
 	ok && walDirMissing(other.dir)
+}
+
+func checkLawDirsRemoved() bool needs go.Foreign {
+	let (dir1, name1) = nextVerifyDBPath("lawdirs") catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let st1 = Open(dir1 + "/" + name1) catch {
+	case memory.StoreFailed:
+		cleanupVerifyDB(dir1, name1)
+		return false
+	}
+	closeSafe(st1)
+	cleanupVerifyDB(dir1, name1)
+	let ok1 = dir1 != "" && walDirMissing(dir1)
+	let dir2 = freshWALDir() catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let agrees = runAgreesInDir(dir2, []int{1, 2, 3}) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let ok2 = agrees && walDirMissing(dir2)
+	let id = OpenSession(atlasSQLitePathProvider) catch {
+	case SQLDriveErr:
+		return false
+	}
+	let slot = lookupSQLSlot(id) catch {
+	case SQLDriveErr:
+		return false
+	}
+	let dir3 = slot.dir
+	CloseSession(atlasSQLitePathProvider, id)
+	ok1 && ok2 && dir3 != "" && walDirMissing(dir3)
 }
 
 func openDB(opt option.Option[sqlite.DB], err string) sqlite.DB fails memory.StoreFailed {
@@ -536,18 +594,12 @@ func GetLeaseAndBoot(w WALStore, query memory.BootQuery) memory.BootLeaseView fa
 	try readOn(w.db, w.err, func() memory.BootLeaseView fails memory.StoreFailed needs sql.Tx { try queryLeaseAndBootTx(query) })
 }
 
-let lawWALDir = sync.NewRef("")
-
+// freshWALDir makes a new temporary directory for one law run: a case rebuilds its provider and environment, so a Ref cached here would not survive to the next case and bought nothing; the caller that made the directory removes it (cleanupVerifyDB, CloseSession) before its last use ends.
 func freshWALDir() string fails memory.StoreFailed needs go.Foreign {
-	let existing = lawWALDir.Get()
-	if existing != "" {
-		return existing
-	}
 	let dir = os.MkdirTemp("", "atlas-sqlite-wal-*") catch {
 	case go.Error as e:
 		return memory.StoreFailed{Reason: "mkdirtemp: " + e.Text}
 	}
-	lawWALDir.Set(dir)
 	dir
 }
 
