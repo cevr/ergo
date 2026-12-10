@@ -512,7 +512,7 @@ func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, 
 	let xt0 = try optType(pb, fb, b.X)
 	let yt0 = try optType(pb, fb, b.Y)
 	let shift = op == mir.BShl || op == mir.BShr
-	let xt1 = if xt0 >= 0 { xt0 } else if !cmp && !shift { rt } else { yt0 }
+	let xt1 = if xt0 >= 0 { xt0 } else if !cmp && !shift { if yt0 >= 0 { yt0 } else { rt } } else { yt0 }
 	let yt1 = if shift { if yt0 >= 0 { yt0 } else { mir.TInt } } else if yt0 >= 0 { yt0 } else { xt1 }
 	// A comparison of a union value with one of its variants compares
 	// union values: the variant side is widened to the union first.
@@ -524,7 +524,7 @@ func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, 
 	// has no native equality), and the variant side is not widened.
 	let vi = if (op == mir.BEq || op == mir.BNe) && wide >= 0 { bareVariant(pb, wide, if xt1 == wide { yt1 } else { xt1 }) } else { -1 }
 	let x = try exprTo(pb, fb, b.X, if vi >= 0 { xt1 } else { xt })
-	let y = try exprTo(pb, fb, b.Y, if vi >= 0 { yt1 } else { yt })
+	let y = try exprTo(pb, fb, b.Y, if vi >= 0 { yt1 } else if !cmp && !shift && yt < 0 { fb.locals[x] } else { yt })
 	if vi >= 0 {
 		let tag = newLocal(fb, mir.TInt)
 		emit(fb, ins(mir.OTag, tag, if xt1 == wide { x } else { y }, -1, -1))
@@ -533,7 +533,7 @@ func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, 
 		emit(fb, ins(mir.OBin, c, tag, at, op))
 		return c
 	}
-	let d = newLocal(fb, if cmp { mir.TBool } else if rt >= 0 { rt } else { fb.locals[x] })
+	let d = newLocal(fb, if cmp { mir.TBool } else if xt0 >= 0 || yt0 >= 0 { fb.locals[x] } else if rt >= 0 { rt } else { fb.locals[x] })
 	emit(fb, ins(mir.OBin, d, x, y, op))
 	d
 }
@@ -603,7 +603,8 @@ func optType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 // ask 10; Types the checker owes, fromcheck.ergo): a local a pattern or a
 // let of a match expression bound (its own mir type), a field of one, or
 // a call of a method whose declaration fixes its result as the receiver's
-// own type (a slice's Append, a slice's or string's Slice) or an interface
+// own type (a slice's Append, a slice's or string's Slice), a slice's,
+// string's or map's Len, or an interface
 // value's operation's (its signature's result); a refusal by
 // name for any other method on such a receiver, -1 for any other node.
 // Each type it gives counts in Owed.
@@ -677,6 +678,10 @@ func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 		if (k == mir.KSlice && name == "Append") || ((k == mir.KSlice || k == mir.KString) && name == "Slice") {
 			pb.owed = pb.owed + 1
 			return rt
+		}
+		if (k == mir.KSlice || k == mir.KString || k == mir.KMap) && name == "Len" {
+			pb.owed = pb.owed + 1
+			return mir.TInt
 		}
 		// An operation of an interface value (a generic operation type's
 		// instance, whose calls the checker leaves untyped): its result in
@@ -1178,5 +1183,87 @@ law DurationInterpolatesAsGoString() {
 		assert r.Msg == ""
 		assert r.V.S == want
 	}
+	true
+}
+
+let bitwisePeerSrc = "import sync\n\ntype pair { u64 uint64, u32 uint32 }\n\nfunc takeU64(v uint64) uint64 { v }\n\nfunc takeU32(v uint32) uint32 { v }\n\nfunc Main(x uint64, y uint32) (uint64, uint64, uint32, uint64, uint32, uint64, uint64, uint32, uint64, uint32) {\n\tlet ref = sync.NewRef(pair{u64: x, u32: y})\n\tlet st = ref.Get()\n\tlet a = x & 0xffffffff\n\tlet b = 0xffffffff & x\n\tlet c = y | 0xff\n\tlet d = x ^ 0xdeadbeef\n\tlet k = y &^ 0xff\n\tlet e0 = st.u64 & 0xffffffff\n\tlet f0 = 0xffffffff & st.u64\n\tlet g0 = st.u32 | 0xff\n\tlet h0 = st.u64 ^ 0xdeadbeef\n\tlet m0 = st.u32 &^ 0xff\n\tlet e = takeU64(e0)\n\tlet f = takeU64(f0)\n\tlet g = takeU32(g0)\n\tlet h = takeU64(h0)\n\tlet m = takeU32(m0)\n\t(a, b, c, d, k, e, f, g, h, m)\n}\n"
+
+func buildBitwisePeerProg(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/core") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir core") }
+	mem.MkdirAll("/std/sync") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir sync") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/core/core.ergo", owedIndexStdCore) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write core") }
+	mem.WriteFile("/std/sync/sync.ergo", owedIndexStdSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write sync") }
+	let rows = Rows(owedIndexRows) catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+law BitwiseWithUntypedLiteralMatchesPeerWidth(x uint64, y uint32) {
+	let (mp, err) = buildBitwisePeerProg(bitwisePeerSrc)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mainFn = prog.Funcs[prog.Entry]
+	let mut bins = 0
+	for ins in mainFn.Code {
+		if ins.Op == mir.OBin {
+			bins = bins + 1
+			let dt = mainFn.Locals[ins.D]
+			assert mainFn.Locals[ins.A] == dt
+			assert mainFn.Locals[ins.B] == dt
+			assert prog.Types.Types[dt].Kind == mir.KUint
+		}
+	}
+	assert bins == 10
+	let mut m = interp.New(prog, 100000)
+	let r = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(int(bits.Signed64(x))), interp.IntV(int(y))})
+	assert r.Kind == interp.RValue
+	assert r.Msg == ""
+	assert r.V.Xs.Len() == 10
+	let w0 = x & uint64(0xffffffff)
+	let w1 = uint64(0xffffffff) & x
+	let w2 = y | uint32(0xff)
+	let w3 = x ^ uint64(0xdeadbeef)
+	let w4 = y &^ uint32(0xff)
+	assert r.V.Xs[0].N == int(bits.Signed64(w0))
+	assert r.V.Xs[1].N == int(bits.Signed64(w1))
+	assert r.V.Xs[2].N == int(w2)
+	assert r.V.Xs[3].N == int(bits.Signed64(w3))
+	assert r.V.Xs[4].N == int(w4)
+	assert r.V.Xs[5].N == int(bits.Signed64(w0))
+	assert r.V.Xs[6].N == int(bits.Signed64(w1))
+	assert r.V.Xs[7].N == int(w2)
+	assert r.V.Xs[8].N == int(bits.Signed64(w3))
+	assert r.V.Xs[9].N == int(w4)
 	true
 }
