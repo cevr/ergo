@@ -618,6 +618,11 @@ func makeMemberCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[st
 		}
 	}
 	let sites = collectSometimesSites(p, lawD.K.Files[f.File].Name, body)
+	// A member law runs against a provider; only one with no capability
+	// footprint at all (the provider supplies none) and no context literal
+	// is pure enough for its verdict to be reused from the store.
+	let fpM = footprint.Of(lawD.S, lawD.K, lawD.T)
+	let pureMember = footprint.Caps(fpM, lawFnIdx).Len() == 0 && !hasContextInNode(p, body)
 	let mb = memberBinding{
 		lawPkgPath:   lawPkgPath,
 		lawPkgIdx:    lawPkgIdx,
@@ -648,6 +653,7 @@ func makeMemberCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[st
 		hasParamWhere:  hasWhere,
 		member:         option.Some{Value: mb},
 		sometimesSites: sites,
+		pure:           pureMember,
 	}
 }
 
