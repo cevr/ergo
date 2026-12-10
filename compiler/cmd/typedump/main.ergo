@@ -441,6 +441,31 @@ func directedNames(parsed []syntax.Parsed) []string {
 	out
 }
 
+// BuiltinIntbitsIsThePackagesOwn: a function an ergo:builtin intbits
+// directive marks is the package's own declaration, as the Go checker
+// declares it (std/bits), so typedump prints it; an alias names the
+// prelude's type and another builtin the builtin's.
+law BuiltinIntbitsIsThePackagesOwn() {
+	let p = syntax.Parse("// ergo:alias other.Thing\ntype Thing {}\n\n// ergo:builtin intbits\nfunc Bits(x int) int { x }\n\n// ergo:builtin hash\nfunc Other(x int) int { x }\n")
+	assert !p.Failed
+	assert directedNames([]syntax.Parsed{p}) == []string{"Thing", "func Other"}
+	true
+}
+
+// DirectedLinesAreAnotherDeclaration: a line about a type an ergo:alias
+// directive makes the prelude's, or a function an ergo:alias or
+// ergo:builtin directive makes another's, is not printed; a line about a
+// name of no directive is.
+law DirectedLinesAreAnotherDeclaration() {
+	let aside = []string{"Thing", "func Gen"}
+	assert directed("Thing [T] x T", aside)
+	assert directed("func Gen func(int) int", aside)
+	assert !directed("Other [T] x T", aside)
+	assert !directed("func Hash func(int) int", aside)
+	assert !directed("Thing [T] x T", []string{})
+	true
+}
+
 // directed is whether the line l is about a name of aside: "NAME …",
 // "NAME.FIELD …" or "func NAME …".
 func directed(l string, aside []string) bool {

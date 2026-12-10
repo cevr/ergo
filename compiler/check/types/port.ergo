@@ -124,6 +124,28 @@ func Port(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, pa
 
 type DeclIdentity { Path string, Name string }
 
+// ImportedReappliedSelfKeepsItsShape: a received generic result's Self
+// constraint and arguments survive intact in the importer's type pool
+// (Port, store.TReapplied): the reapplied type is the hint.
+law ImportedReappliedSelfKeepsItsShape() {
+	let mut ds = store.New("dep", []string{})
+	let recv = store.TBasic(&ds, 9)
+	let op = store.TBasic(&ds, 7)
+	let arg = store.TBasic(&ds, 3)
+	let dt = store.TReapplied(&ds, recv, op, []dense.ID[store.TKey]{arg})
+	let mut s = store.New("main", []string{"dep"})
+	match Port(&s, []Iface{}, []Foreign{}, ds, "dep", func(ref store.XRef) option.Option[DeclIdentity] { option.None }, []Foreign{}, dt) {
+	case option.Some{Value: t}:
+		assert store.KindOfType(s, t) == store.KReapplied
+		let ops = store.OperandsOf(s, t)
+		assert ops.Len() == 3
+		assert store.ArgOf(s, ops[0]) == 9 && store.ArgOf(s, ops[1]) == 7 && store.ArgOf(s, ops[2]) == 3
+		true
+	case option.None:
+		false
+	}
+}
+
 func DepIdentity(deps []Iface, ref store.XRef) option.Option[DeclIdentity] {
 	let i = int(ref.Import) - 1
 	if i >= 0 && i < deps.Len() && int(ref.Decl) < deps[i].Decls.Len() {

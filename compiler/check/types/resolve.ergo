@@ -70,6 +70,40 @@ func aliasTarget(s store.Store, d dense.ID[store.Decl], files []syntax.Parsed) o
 	}
 }
 
+// OneMemberUnionIsItsMember: a union of exactly one member that is a type
+// is that type (types.md, Unions 7; decl.go aliasTarget); one whose member
+// is an inline variant is not.
+law OneMemberUnionIsItsMember() {
+	let p = syntax.Parse("type Plain { X int }\ntype Al = Plain\ntype V = Only{ X int }\n")
+	assert !p.Failed
+	let files = []syntax.Parsed{p}
+	let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let mut got = []bool{}
+	for d in topDecls(p) {
+		match syntax.ViewOf(p.Tree, d) {
+		case syntax.TypeDecl as td:
+			let name = nameText(p, td.Name)
+			if name == "Plain" {
+				continue
+			}
+			match store.Lookup(s, name) {
+			case option.Some{Value: id}:
+				match aliasTarget(s, id, files) {
+				case option.Some[AliasOf]:
+					got = got.Append(true)
+				case option.None:
+					got = got.Append(false)
+				}
+			case option.None:
+				got = got.Append(false)
+			}
+		case _:
+		}
+	}
+	assert got == []bool{true, false}
+	true
+}
+
 // parentDecl is the top-level type declaration of p whose name row is
 // node (a declaration's Node is its name's row). The parser records a
 // node after its children and the declarations in order, so the
@@ -97,6 +131,29 @@ func parentDecl(p syntax.Parsed, node int) dense.Opt[syntax.Node] {
 	}
 	let d = syntax.Item(p.Tree, decls, lo)
 	if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl && dense.Index(syntax.TypeDeclOf(p.Tree, d).Name) == node { dense.OptOf(d) } else { dense.NoID[syntax.Node]() }
+}
+
+// ParentDeclIsTheFirstRowPast: the declaration that holds a name row is
+// the first whose row is past it (decl.go parentWalk; S3d13).
+law ParentDeclIsTheFirstRowPast() {
+	let p = syntax.Parse("type A int\ntype B int\ntype C int\nfunc F() int { 1 }\n")
+	assert !p.Failed
+	let mut got = 0
+	for d in topDecls(p) {
+		match syntax.ViewOf(p.Tree, d) {
+		case syntax.TypeDecl as td:
+			match dense.Unpack(parentDecl(p, dense.Index(td.Name))) {
+			case option.Some{Value: want}:
+				if want == d {
+					got = got + 1
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	assert got == 3
+	true
 }
 
 // Foreign is a type the package can name that is neither its own nor an
@@ -378,6 +435,34 @@ func basicOrdinal(name string) int {
 		}
 	}
 	0
+}
+
+// ByteAndRuneAreTheirBases: byte is the universe's uint8 and rune its
+// int32 (basicOrdinal; the Go checker's Universe).
+law ByteAndRuneAreTheirBases() {
+	let p = syntax.Parse("type B byte\ntype R rune\ntype I int\n")
+	assert !p.Failed
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let kinds = SolveKinds(s, files, []Ext{})
+	let env = NewEnv(s, files, p, []string{}, kinds, []Ext{}, []Foreign{}, []Iface{})
+	let names = Names{Params: []string{}, Foreign: []Foreign{}, Pkg: "main", Deps: []Iface{}}
+	let mut got = []string{}
+	for d in topDecls(p) {
+		match syntax.ViewOf(p.Tree, d) {
+		case syntax.TypeDecl as td:
+			match dense.Unpack(td.Spec) {
+			case option.Some{Value: sp}:
+				let t = Resolve(&s, env, sp)
+				got = got.Append(Text(s, names, t))
+			case option.None:
+			}
+		case _:
+		}
+	}
+	assert got.Len() == 3
+	assert got[0] == "uint8" && got[1] == "int32" && got[2] == "int"
+	true
 }
 
 func invalidType(s mut store.Store) dense.ID[store.TKey] { store.TBasic(s, 0) }
