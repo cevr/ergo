@@ -38,6 +38,42 @@
       ]
     },
     {
+      "name": "rpc-read-exit-status-200-ignored",
+      "origin": "wf10 STD-RPC-READ-EXIT-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/readexit.ergo",
+      "decl": "readExitBody",
+      "from": "\tif status != 200 {\n",
+      "to": "\tif status == 200 {\n",
+      "rule": "A status other than 200 is Transport; a 200 is read as the answer.",
+      "killers": [
+        "std/rpc:law:ReadExitAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-read-exit-quoted-id-mismatch",
+      "origin": "wf10 STD-RPC-READ-EXIT-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/readexit.ergo",
+      "decl": "readExitTrimQuotes",
+      "from": "\tfor i < j && s[i] == '\"' {\n",
+      "to": "\tfor i < j && s[i] == 'x' {\n",
+      "rule": "A quoted request id matches the id inside its quotes.",
+      "killers": [
+        "std/rpc:law:ReadExitAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-read-exit-fail-priority-after-interrupt",
+      "origin": "wf10 STD-RPC-READ-EXIT-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/readexit.ergo",
+      "decl": "readExitBody",
+      "from": "\t\t\t\tif c.Tag == \"Fail\" {\n",
+      "to": "\t\t\t\tif c.Tag == \"Interrupt\" {\n",
+      "rule": "A Fail cause decides over an Interrupt wherever the two stand.",
+      "killers": [
+        "std/rpc:law:ReadExitAgreesWithGo"
+      ]
+    },
+    {
       "name": "rpc-parse-id-unquoted",
       "origin": "wf10 STD-RPC-PARSE-HAS-AN-ERGO-ROW",
       "file": "std/rpc/parse.ergo",
