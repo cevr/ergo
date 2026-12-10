@@ -11,6 +11,7 @@
 // diagnostics of a where outside the fragment and of a constant outside
 // a refinement are its next part.
 
+import compiler/check/bind
 import compiler/check/diag
 import compiler/check/expr
 import compiler/check/store
@@ -430,6 +431,29 @@ func decide(s mut store.Store, w whereOf, t dense.ID[store.TKey]) (option.Option
 	}
 }
 
+// factsDiags is the diagnostics Diags reports on the package of the one
+// file src, each "OFFSET CODE MESSAGE", one per line.
+func factsDiags(src string) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut out = []string{}
+	for d in Diags(&s, k) {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// RefinedBeforeAndEmptyWheresRefused: a where over a type an earlier
+// declaration refined is refused (write one where that holds both), and
+// a where no value satisfies is refused and gives no refinement.
+law RefinedBeforeAndEmptyWheresRefused(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	strings.Contains(factsDiags(pad+"type P int where it > 0\ntype Q P where it < 9\n"), "P is refined already; write one where that holds both predicates (types.md, Refinements 3)") && strings.Contains(factsDiags(pad+"type P int where it > 9 && it < 3\n"), "no value of int satisfies this where (types.md, Refinements 2)")
+}
+
 // Domain is a refinement's subject range over a base type: its span and
 // whether the subject is len(it); NoDomain for a base no refinement
 // takes; Invalid for a base that does not resolve, which is reported
@@ -528,6 +552,13 @@ func patternDiags(w whereOf, r refiner, s store.Store, t dense.ID[store.TKey], s
 		}
 	}
 	option.None
+}
+
+// PatternSubjectShapeChecked: a pattern's first argument is the subject
+// it; matches on any other name is refused, matches(it, `…`) stands.
+law PatternSubjectShapeChecked(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	strings.Contains(factsDiags(pad+"type W string where matches(x, `[a-z]+`)\n"), "a pattern is matches(it,") && factsDiags(pad+"type W string where matches(it, `[a-z]+`)\n") == ""
 }
 
 // conjuncts are the operands of the top-level && chain of x.
@@ -668,6 +699,22 @@ func ParamWheres(s mut store.Store, k expr.Pkg, done []string) []diag.Diag {
 		}
 	}
 	out
+}
+
+// LawParamWhereStands: a where on a law's parameter stands, decided
+// over the parameter's type; on any other parameter it is S108.
+law LawParamWhereStands(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	factsDiags(pad+"law L(x int where x > 0) { x > 0 }\n") == "" && strings.Contains(factsDiags(pad+"func f(x int where x > 0) int { x }\n"), "a where on a parameter stands only in a law")
+}
+
+// ParamWhereAdmissionStands: a law parameter's where that names an
+// earlier parameter, or an operation its type includes (..T), is an
+// admission, not a refinement: no S108 (types.md, Laws 15).
+law ParamWhereAdmissionStands(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	let inc = pad + "type Same { Eq(a int, b int) bool }\n\ntype Eqs {\n\t..Same,\n\tlaw Rel2(a int, b int where Eq(b, 1)) { Eq(a, b) },\n}\n"
+	factsDiags(pad+"law Rel(a int, b int where a == b, c int where c > a && c < 9) { a == b }\n") == "" && factsDiags(inc) == ""
 }
 
 // opsOf is the operations of the operation type whose spec is the
@@ -959,6 +1006,14 @@ func compare(r refiner, x dense.ID[syntax.Node], b syntax.BinaryExpr, op0 uint8)
 	}}
 }
 
+// OutsideComparisonRefusedAtSide: a comparison whose other side is no
+// integer literal is refused at that side, not at the comparison.
+law OutsideComparisonRefusedAtSide(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	let src = pad + "type C int where it > 0 && it < it\n"
+	factsDiags(src) == "\(strings.Index(src, "it < it") + 5) S108 a where is decidable: comparisons of it with integer literals, joined by &&, || and !; this is outside it (types.md, Refinements 2)" && factsDiags(pad+"type C int where it > 0 && it < 9\n") == ""
+}
+
 // isSubject is whether x is the subject: it, or len(it) / it.Len() for a length.
 func isSubject(r refiner, x0 dense.ID[syntax.Node]) bool {
 	let x = syntax.Unparen(r.p, x0)
@@ -987,6 +1042,12 @@ func isSubject(r refiner, x0 dense.ID[syntax.Node]) bool {
 		return identIs(r.p, se.Sel, "Len") && identIs(r.p, syntax.Unparen(r.p, se.X), r.subject)
 	}
 	false
+}
+
+// LenMethodIsSubject: it.Len() is the length subject, as len(it) is.
+law LenMethodIsSubject(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	factsDiags(pad+"type W string where it.Len() > 0\n") == "" && factsDiags(pad+"type W string where len(it) > 0\n") == ""
 }
 
 // intLiteral is the value of an integer literal with optional signs.
