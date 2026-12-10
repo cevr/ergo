@@ -1,3 +1,12 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nb2/interp
+import compiler/nb2/mir
+import fs
+import fstest
+import option
+import strings
+
 let tailFailureSrc = "type E { N int }\n\nfunc f(n int) fails E { E{N: n} }\n\nfunc Main(argc int) int {\n\tlet mut out = 0\n\tf(argc + 6) catch { case E as e: out = e.N }\n\tout\n}\n"
 
 // TailFailureOfAUnitBodyFails: 2026-12-04, the tail E{N: n} of a function
@@ -38,6 +47,115 @@ test FieldWriteReadsItsOperandsFirst {
 }
 
 let fieldKeepSrc = "type S { xs []int }\n\nfunc f(xs mut []int, s S) int {\n\t(*xs)[0] = 9\n\ts.xs[0]\n}\n\nfunc Main(argc int) int {\n\tlet mut s = S{[]int{1, 2}}\n\tlet r = f(&s.xs, s)\n\tr*10 + s.xs[0]\n}\n"
+
+// asLitStd is the std the law mounts: the strconv.FormatFloat row's own
+// body (std/strconv/formatFloatGo), under Go's text of the values the
+// law asserts on. std/strconv's port has its own laws; what this law
+// holds is the assert's literal, so the body is the row's contract and
+// no more.
+let asLitStd = `func formatFloatGo(f float64, fmt byte, prec int, bitSize int) string defects {
+	if f == 2.0 {
+		return "2"
+	}
+	if f == 1.5 {
+		return "1.5"
+	}
+	if f == 2.5 {
+		return "2.5"
+	}
+	die "assert literal test: no text"
+}
+
+// FormatFloat is f in fmt, as std/strconv's.
+func FormatFloat(f float64, fmt byte, prec int) string {
+	formatFloatGo(f, fmt, prec, 64)
+}
+`
+
+// asLitRows is the one native.externs row the mounted std needs, as
+// std/native.externs has it.
+let asLitRows = "strconv.FormatFloat\tstrconv\tformatFloatGo\n"
+
+// asLitSrc is the law's program: three failing tests, a whole float, a
+// fractional float and a []uint8, each assert's operands names (a
+// literal operand is shown no text) and one test reading strconv so the
+// package asserting on floats loads it, as compiler/lint does.
+let asLitSrc = "import strconv\n\nfunc Main(argc int) int {\n\targc\n}\n\ntest WholeFloatFails {\n\tlet _ = strconv.FormatFloat(2.0, 'g', -1)\n\tlet a = 2.0\n\tlet b = 1.5\n\tassert a == b\n}\n\ntest FractionalFloatFails {\n\tlet a = 1.5\n\tlet b = 2.5\n\tassert a == b\n}\n\ntest ByteSliceFails {\n\tlet a = []uint8{1, 2}\n\tlet b = []uint8{3, 4}\n\tassert a == b\n}\n"
+
+// asLitLower lowers the test named entry of asLitSrc on the mounted std:
+// its program, or why it has none.
+func asLitLower(entry string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", asLitSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/strconv") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir strconv") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/strconv/strconv.ergo", asLitStd) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write strconv") }
+	let rows = Rows(asLitRows) catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return (option.None, "discover")
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return (option.None, "check")
+		}
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", entry, rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// asLitMsg is the defect message of a run of prog's entry, or "" when it
+// does not stop with a defect.
+func asLitMsg(prog mir.Program) string {
+	let mut m = interp.New(prog, 100000)
+	let r = interp.Call(&m, prog.Entry, []interp.V{})
+	if r.Kind == interp.RDefect {
+		return r.Msg
+	}
+	""
+}
+
+// AssertFloatAndByteSliceLiteralsLower: 2026-12-10, an assert whose
+// operand is a float or a []uint8 was refused ("an operand of float64,
+// whose literal nb2 does not write yet" in compiler/lint's
+// MetricsMatchKnownBodies, "a slice of uint8" in compiler/objfmt's
+// LinkKeepsWhatIsReached). The Go route's harness writes an integer's
+// digits, a float's $LitFloat (its shortest round-trip text plus ".0"
+// when no '.', 'e', 'E', 'n' or 'N' occurs) and a slice's []E{e0, e1},
+// so nb2 writes them too: 2 is "2.0", 1.5 stays "1.5", and a []uint8 is
+// "[]uint8{1, 2}".
+law AssertFloatAndByteSliceLiteralsLower(n int) {
+	let entries = []string{"WholeFloatFails", "FractionalFloatFails", "ByteSliceFails"}
+	let want = []string{"left 2.0, right 1.5", "left 1.5, right 2.5", "left []uint8{1, 2}, right []uint8{3, 4}"}
+	for i, entry in entries {
+		let (mp, err) = asLitLower(entry)
+		assert err == ""
+		let prog = match mp {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return false
+		}
+		let msg = asLitMsg(prog)
+		if !strings.Contains(msg, want[i]) {
+			return false
+		}
+	}
+	true
+}
 
 // MutFieldArgumentBesideItsRecord: f(&s.xs, s) passes s as it was: the
 // field a mut argument is read out of stays in its record when the record
