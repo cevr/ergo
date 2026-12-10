@@ -1,5 +1,5 @@
 {
-  "about": "compiler/hygiene: SpecProse, the Ergo twin of internal/residue's specProse: the normative lines of a spec text, outside fences, headings, Status lines and Prior art sections, with inline code, link targets and inline prior art removed. compiler/hygiene: the spec allowlist judge (ParseSpecAllow and SpecRuleProblems, the Ergo twins of internal/residue's readSpecAllow and specRuleProblems). Mutants of compiler/hygiene's glossary wire rule, each killed by the law beside the code it changes. compiler/hygiene: the Ergo twins of the repository residue rules, each killed by a law beside the code it changes.",
+  "about": "compiler/hygiene: SpecProse, the Ergo twin of internal/residue's specProse: the normative lines of a spec text, outside fences, headings, Status lines and Prior art sections, with inline code, link targets and inline prior art removed. compiler/hygiene: the spec allowlist judge (ParseSpecAllow and SpecRuleProblems, the Ergo twins of internal/residue's readSpecAllow and specRuleProblems). Mutants of compiler/hygiene's glossary wire rule, each killed by the law beside the code it changes. compiler/hygiene: the Ergo twins of the repository residue rules, each killed by a law beside the code it changes. Mutants of compiler/hygiene, each killed by a law beside the code it changes.",
   "mutants": [
     {
       "name": "hygiene-spec-prose-fence-never-closes",
@@ -143,6 +143,30 @@
       "rule": "A registering script needs both setters: setting only HOME= still reports XDG_DATA_HOME=.",
       "killers": [
         "compiler/hygiene:law:WorkScriptNeedsBothHomes"
+      ]
+    },
+    {
+      "name": "hygiene-spec-assumptions-decisions-substring",
+      "origin": "wf10 hygiene-spec-assumptions-are-decided-ergo-twin",
+      "file": "compiler/hygiene/assumptions.ergo",
+      "decl": "hasDecision",
+      "from": "\t\tif matchAt(b, t, start) && (start == 0 || !isWordByte(b[start-1])) && (start+t.Len() == b.Len() || !isWordByte(b[start+t.Len()])) {\n",
+      "to": "\t\tif matchAt(b, t, start) {\n",
+      "rule": "The decisions test is a whole-word test: q12 in decisions does not satisfy q1.",
+      "killers": [
+        "compiler/hygiene:law:AssumptionNeedsItsDecision"
+      ]
+    },
+    {
+      "name": "hygiene-spec-assumptions-left-boundary-dropped",
+      "origin": "wf10 hygiene-spec-assumptions-are-decided-ergo-twin",
+      "file": "compiler/hygiene/assumptions.ergo",
+      "decl": "UndecidedAssumptions",
+      "from": "\t\tif b[i] == byte('q') && (i == 0 || !isWordByte(b[i-1])) {\n",
+      "to": "\t\tif b[i] == byte('q') {\n",
+      "rule": "A q-number preceded by a letter (seq3 assumption) is no match: the left word boundary stands.",
+      "killers": [
+        "compiler/hygiene:law:AssumptionNeedsItsDecision"
       ]
     }
   ]
