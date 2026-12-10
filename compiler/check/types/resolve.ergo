@@ -445,8 +445,10 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 		// Imports are a file's (the Go checker's file scope): a
 		// qualifier this file does not import resolves to nothing,
 		// never to a sibling file's import of the same name. go is
-		// the predeclared qualifier, no import.
-		if !e.p.Failed && q != "go" && !FileImports(e.p, q) {
+		// the predeclared qualifier, no import. A Go import is the
+		// file's too: its qualifier names Go's types (the foreign
+		// table's), as go/types reads semaphore.Weighted.
+		if !e.p.Failed && q != "go" && !HasImport(e.p, q) {
 			return HNone
 		}
 		match importDep(s, e.p, e.deps, q) {
