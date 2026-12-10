@@ -105,8 +105,11 @@ func parentDecl(p syntax.Parsed, node int) dense.Opt[syntax.Node] {
 // name), with its arity and its package's path.
 // A non-generic one also has its text and its sort key as the Go
 // checker prints them (an alias's are its target's), and, when it is a
-// union, its variants, as indices of the table.
-type Foreign { Qual string, Name string, Arity int, Path string, Print string, Key string, Variants []int }
+// union, its variants, as indices of the table, and, when it is a
+// generic union and the table knows them, the union's parameter indexes
+// each variant takes (IfaceDecl's VarArgs; none when the table lists
+// only the variants that take its parameters in their order).
+type Foreign { Qual string, Name string, Arity int, Path string, Print string, Key string, Variants []int, VarArgs [][]int }
 
 // WithUnions is foreign with each union's variants, read from text's
 // "@union QUAL NAME VARIANT,…" lines: the indexes in foreign of the
@@ -137,6 +140,23 @@ func WithUnions(foreign []Foreign, text string) []Foreign {
 		}
 		if at >= 0 {
 			out[at].Variants = vs
+		}
+	}
+	out
+}
+
+// KeptParams is d's VarArgs for the variants a table keeps, where at
+// maps a declaration index to its row in the table (-1 for one it
+// drops), as the table's Variants are built from d's; none when d records
+// none.
+func KeptParams(d IfaceDecl, at []int) [][]int {
+	if d.VarArgs.Len() != d.Variants.Len() {
+		return [][]int{}
+	}
+	let mut out = [][]int{}
+	for j, v in d.Variants {
+		if v >= 0 && v < at.Len() && at[v] >= 0 {
+			out = out.Append(d.VarArgs[j])
 		}
 	}
 	out
@@ -427,7 +447,7 @@ law GoImportQualifierNamesGoTypes(n int) {
 	let p = syntax.Parse(imp + "\n\ntype W = \(q).Table\n")
 	let files = []syntax.Parsed{p}
 	let mut s = bind.Collect("ex/app", []bind.File{bind.File{Name: "app.ergo", Parsed: p}})
-	let foreign = []Foreign{Foreign{Qual: q, Name: "Table", Arity: 0, Path: "hash/crc32", Print: "crc32.Table", Key: "hash/crc32.Table", Variants: []int{}}}
+	let foreign = []Foreign{Foreign{Qual: q, Name: "Table", Arity: 0, Path: "hash/crc32", Print: "crc32.Table", Key: "hash/crc32.Table", Variants: []int{}, VarArgs: [][]int{}}}
 	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, foreign, []Iface{})
 	match store.Lookup(s, "W") {
 	case option.Some[dense.ID[store.Decl]] as d:
@@ -1298,6 +1318,47 @@ func unionMembers(s store.Store, files []syntax.Parsed, d dense.ID[store.Decl]) 
 	case option.None:
 		option.None
 	}
+}
+
+// VariantParams is, per member of the generic union d in its declared
+// order (variantDecls'), the union's parameter index of each type
+// argument the member takes: an inline variant takes the parameters its
+// fields mention, in the union's order (localVariant); a member written
+// as a bare name takes none; one written V[A, …] takes the union's
+// parameters it names (Decision[S, O]'s Done[O] is [1]), -1 for an
+// argument that is no bare parameter (V[int]). None for a union of no
+// parameters or a declaration that is no union.
+func VariantParams(s store.Store, files []syntax.Parsed, d dense.ID[store.Decl]) [][]int {
+	let u = match unionSpec(s, files, d) {
+	case option.Some{Value: u}:
+		u
+	case option.None:
+		return [][]int{}
+	}
+	if u.params.Len() == 0 {
+		return [][]int{}
+	}
+	let mut out = [][]int{}
+	for m in u.members {
+		let mut ix = []int{}
+		match syntax.ViewOf(u.p.Tree, m) {
+		case syntax.VariantSpec as vs:
+			let used = mentioned(u.p, vs.Fields)
+			for i, n in u.params {
+				if contains(used, n) {
+					ix = ix.Append(i)
+				}
+			}
+		case syntax.IndexExpr as ie:
+			for a in listIDs(u.p, ie.Indices) {
+				let at = if syntax.KindOf(u.p.Tree, a) == syntax.KIdent { slices.Index(u.params, nameText(u.p, a)) } else { -1 }
+				ix = ix.Append(at)
+			}
+		case _:
+		}
+		out = out.Append(ix)
+	}
+	out
 }
 
 // UnionSpec is a union declaration's file, members and its bracket
