@@ -1,9 +1,15 @@
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import slices
 import strings
@@ -698,8 +704,9 @@ func funcParam(s store.Store, sg dense.ID[store.TKey], i int) bool {
 type sigIn { s store.Store, t dense.ID[store.TKey] }
 
 // foreignSig is the declared signature of the function type t (of fb's
-// pool) when another package names it (collections.Seq[int]), in that
-// package's pool; none for any other type.
+// pool) that a type declaration names (collections.Seq[int], or this
+// package's own Seq[int]), in the declaring package's pool; none for any
+// other type. callSig reads this package's instance the same way.
 func foreignSig(pb mut Pb, fb mut Fb, t dense.ID[store.TKey]) option.Option[sigIn] fails Refused {
 	let k = store.KindOfType((try typedOf(pb, fb)).S, t)
 	if k != store.KForeign && k != store.KInstance {
@@ -710,15 +717,108 @@ func foreignSig(pb mut Pb, fb mut Fb, t dense.ID[store.TKey]) option.Option[sigI
 		return option.None
 	}
 	let dep = try pkgIndex(pb, path)
-	if dep == fb.pkg {
-		return option.None
-	}
 	match try declaredUnder(pb, dep, name) {
 	case option.Some as u:
 		option.Some{sigIn{s: (try typedAt(pb, dep)).S, t: u.Value}}
 	case option.None:
 		option.None
 	}
+}
+
+// closureLoopSrc is the law's program at loop counter n: a local value of
+// this package's own generic function type that calls its argument until
+// it answers false, handed a literal that reads the counter k the loop
+// writes after the call, and a loop whose literal is stored in a local
+// frame and read after k moved. Each counts its calls or reads into one
+// int, ten per step, so Main's string holds both.
+func closureLoopSrc(n int) string {
+	return "type Seq[T own] func(yield func(v T) bool)\n\nfunc fromSlice[T](xs []T) Seq[T] {\n\tSeq[T](func(yield func(v T) bool) {\n\t\tfor x in xs {\n\t\t\tif !yield(x) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\nfunc stops(n int) int {\n\tlet s = fromSlice([]int{1, 2, 3})\n\tlet mut k = 1\n\tlet mut h = 0\n\tfor k <= n+1 {\n\t\tlet mut c = 0\n\t\ts(func(v int) bool {\n\t\t\tlet _ = v\n\t\t\tc = c + 1\n\t\t\tc < k\n\t\t})\n\t\th = h*10 + c\n\t\tk = k + 1\n\t}\n\th\n}\n\nfunc late(n int) int {\n\tlet mut k = 0\n\tlet mut h = 0\n\tfor k < n {\n\t\tlet f = func(v int) bool {\n\t\t\tlet _ = v\n\t\t\th = h*10 + k\n\t\t\ttrue\n\t\t}\n\t\tk = k + 1\n\t\tlet _ = f(0)\n\t}\n\th\n}\n\nfunc Main(argc int) string {\n\tlet _ = argc\n\t\"\\(stops(\(n)));\\(late(\(n)))\"\n}\n"
+}
+
+// closureLoopWant is what closureLoopSrc(n) prints: per counter k from 1
+// to n+1 the calls the literal makes, k until the three elements run out
+// and three after; then the values the stored literal reads, 1 to n, the
+// counter at each call, each list read as an int ten per step.
+func closureLoopWant(n int) string {
+	let mut sh = 0
+	let mut k = 1
+	for k <= n+1 {
+		sh = sh*10 + (if k < 3 { k } else { 3 })
+		k = k + 1
+	}
+	let mut lh = 0
+	let mut j = 1
+	for j <= n {
+		lh = lh*10 + j
+		j = j + 1
+	}
+	"\(sh);\(lh)"
+}
+
+// closureLoopRun is what Main of src gives on the interpreter, its SSA
+// verified; a refusal or a failed run named instead.
+func closureLoopRun(src string) string {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		return "fs: mkdir"
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return "fs: ergo.mod"
+	}
+	mem.WriteFile("/m/p.ergo", src) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return "fs: p.ergo"
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			return "discover"
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			return "check: loaded"
+		}
+		if !r.Checked {
+			return "check: " + r.Diagnostics[0].Message
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return "refused: " + rf.Why
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return "verify: " + errs[0]
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return "run: " + res.Msg
+		}
+		res.V.S
+	}
+}
+
+// ClosureReadingALoopCounterSeesEachValue: a literal handed to a local
+// value of this package's generic function type Seq[int] (its yield
+// parameter is not own, so the literal stays) captures the loop counter
+// k, which the loop writes after the call: nb2 shares k's slot, so each
+// iteration's literal reads k when the Seq calls it. A literal stored in
+// a local frame and called after k moved reads the new k, Go's variable,
+// where a by-value capture would read it stale. 2026-12-10: useStays
+// proved a literal stayed only for another package's declared function
+// type, so this package's Seq[int] was no proof and captureGuard refused
+// ("a frame nb2 cannot prove non-escaping captures k, written after the
+// capture") for std/collections' FromSliceStops, SeqMapStops and
+// SeqThenStops.
+law ClosureReadingALoopCounterSeesEachValue(n int) {
+	let m = (n%3+3)%3 + 1
+	assert closureLoopRun(closureLoopSrc(m)) == closureLoopWant(m)
+	true
 }
 
 // loopAround is whether one of loops holds both the positions lit and
@@ -816,25 +916,28 @@ func callValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, sig dense.I
 func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at int, sig dense.ID[store.TKey], sub []int, argNodes []dense.ID[syntax.Node]) int fails Refused {
 	let td = if at == fb.pkg { (try typedOf(pb, fb)) } else { try typedAt(pb, at) }
 	let s = td.S
-	// A function type another package names (lib.Mapper) is its declared
-	// signature in that package's pool, its parameters standing for the
-	// instance's arguments.
+	// A function type a declaration names (lib.Mapper, collections.Seq, or
+	// this package's own Seq) is its declared signature in that package's
+	// pool, its parameters standing for the instance's arguments. This
+	// package's instance takes this path too: substituting the declaration's
+	// parameters at the instance's arguments interns, which declaredUnder
+	// saves, and sigOf refuses a store that grew under it.
 	let k = store.KindOfType(s, sig)
 	if k == store.KForeign || k == store.KInstance {
 		let (path, name, targs) = instanceOf(pb, at, td, sig)
 		let dep = if name == "" { fb.pkg } else { try pkgIndex(pb, path) }
-		// (fb's own package reads its pool from fb's view, which a
-		// declaredUnder that interns would leave behind: sigOf refuses.)
-		if dep != fb.pkg {
-			match try declaredUnder(pb, dep, name) {
-			case option.Some as u:
+		match try declaredUnder(pb, dep, name) {
+		case option.Some as u:
+			// A declaration whose underlying is no signature (an alias)
+			// keeps sigOf's own reading of its named type.
+			if store.KindOfType((try typedAt(pb, dep)).S, u.Value) == store.KSig {
 				let mut args = []int{}
 				for a in targs {
 					args = args.Append(try typeIn(pb, at, a, sub))
 				}
 				return try callSig(pb, fb, n, f, op, dep, u.Value, args, argNodes)
-			case option.None:
 			}
+		case option.None:
 		}
 	}
 	let sg = try sigOf(s, td.K, sig)
