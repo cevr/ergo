@@ -1,0 +1,34 @@
+// mapgetnoneeq: a map Get result compared with option.None, a variant
+// of the Option it returns, lowers to the variant's tag, so an Option
+// whose payload is a Map (which has no native equality) still compares;
+// a Get result compared with a Some widens to its Option.
+import option
+
+func Main(argc int) int {
+	let mut m = Map[string, Map[string, int]]{}
+	m["a"] = Map[string, int]{"x": 1}
+	m["b"] = Map[string, int]{"y": 2}
+	let absent = Map[string, Map[string, int]]{}
+	let mut n = 0
+	if m.Get("a") == option.None {
+		n = n + 100
+	}
+	if m.Get("a") != option.None {
+		n = n + 10
+	}
+	if option.None == m.Get("b") {
+		n = n + 1
+	}
+	if absent.Get("c") == option.None {
+		n = n + 2
+	}
+	if option.None == absent.Get("d") {
+		n = n + 4
+	}
+	let mut t = Map[string, string]{}
+	t["a"] = "x"
+	if t.Get("a") == (option.Some{Value: "x"}) {
+		n = n + 1000
+	}
+	n
+}
