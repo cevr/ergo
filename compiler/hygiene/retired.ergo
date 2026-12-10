@@ -1,0 +1,141 @@
+// One file per rule (see prose.ergo): this file is the retired-name
+// rule, the Ergo twin of internal/residue's retiredHits under
+// SpecUsesOneNamePerForm. std/regex has no matcher, only content
+// plans, so the pattern is matched by hand over the bytes of each
+// prose line, exactly as Go's regexp matches it: a retired name at
+// an ASCII word boundary, case-insensitively, := anywhere, leftmost
+// and non-overlapping.
+
+import rand
+import strings
+
+// RetiredHits lists the retired names a spec text's rule paragraphs
+// use, one `<line>: "<match>"` per match, as Go's retiredHits does:
+// the match is as written, and a match whose preceding text, with
+// trailing spaces removed, ends in Go or Go's is Go's own construct
+// keeping its name, so it is not reported.
+func RetiredHits(text string) []string {
+	let mut out = []string{}
+	for p in SpecProse(text) {
+		let prose = p.Prose
+		let mut i = 0
+		for i < prose.Len() {
+			let n = retiredMatchLen(prose, i)
+			if n > 0 {
+				let before = strings.TrimRight(prose[0:i], " ")
+				if !retiredExempt(before) {
+					out = out.Append("\(p.Line): \"\(prose[i : i+n])\"")
+				}
+				i += n
+				continue
+			}
+			i += 1
+		}
+	}
+	out
+}
+
+// retiredExempt reports whether before ends in Go or Go's.
+func retiredExempt(before string) bool {
+	strings.HasSuffix(before, "Go") || strings.HasSuffix(before, "Go's")
+}
+
+// retiredMatchLen is the length of the retired name Go's specRetired
+// regexp matches starting at i in s, or 0 when none starts there:
+// := counts anywhere; the words count only at ASCII word
+// boundaries, in either case, the plural form winning over the
+// singular as the regexp's greedy optional suffix does.
+func retiredMatchLen(s string, i int) int {
+	if i+1 < s.Len() && s[i] == ':' && s[i+1] == '=' {
+		return 2
+	}
+	let names = []string{"structs", "struct", "type switches", "type switch", "interfaces", "interface", "services", "service", "var"}
+	for name in names {
+		let n = name.Len()
+		if i+n <= s.Len() && strings.EqualFold(s[i:i+n], name) && retiredBoundaries(s, i, i+n) {
+			return n
+		}
+	}
+	0
+}
+
+// retiredBoundaries reports whether the span s[start:end] sits at
+// ASCII word boundaries, as Go's \b does.
+func retiredBoundaries(s string, start int, end int) bool {
+	(start == 0 || !retiredWordByte(s[start-1])) && (end == s.Len() || !retiredWordByte(s[end]))
+}
+
+// retiredWordByte reports whether b is an ASCII word byte, as Go's
+// \w is: a letter, a digit, or underscore.
+func retiredWordByte(b byte) bool {
+	(b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+// sameRetired reports whether a and b hold the same findings in order.
+func sameRetired(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+// retiredPlant builds one seeded prose line from retired names in
+// mixed case and plural, near misses, and filler, each retired name
+// planted bare, after Go, or after Go's, and returns the line with
+// the findings the planting itself knows: exactly the bare retired
+// names, as written, the trailing bare name standing after every
+// Go on the line. The planted line is plain prose, so SpecProse
+// keeps it whole.
+func retiredPlant(seed uint64) (string, []string) {
+	let r = rand.Seeded(seed)
+	let retired = []string{"Struct", "structs", "STRUCT", "type switch", "Type Switches", "type switches", "var", "Var", "Interfaces", "interface", "service", "services", ":="}
+	let near = []string{"variable", "restructure", "constructs", "servicing", "interfaced"}
+	let filler = []string{"holds", "rule", "form", "named", "answers"}
+	let kinds = []int{0, 1, 2, 3, 4, 5}
+	let start = r.IntN(kinds.Len())
+	let mut words = []string{}
+	let mut want = []string{}
+	for t in 0..kinds.Len() {
+		let kind = kinds[(start+t)%kinds.Len()]
+		let k = r.IntN(1000)
+		if kind == 0 {
+			let w = retired[r.IntN(retired.Len())]
+			words = words.Append(w)
+			want = want.Append("1: \"\(w)\"")
+		} else if kind == 1 {
+			let w = retired[r.IntN(retired.Len())]
+			words = words.Append("Go " + w)
+		} else if kind == 2 {
+			let w = retired[r.IntN(retired.Len())]
+			words = words.Append("Go's " + w)
+		} else if kind == 3 {
+			words = words.Append(near[r.IntN(near.Len())])
+		} else if kind == 4 {
+			words = words.Append(filler[r.IntN(filler.Len())] + "\(k)")
+			words = words.Append(filler[r.IntN(filler.Len())])
+		} else {
+			words = words.Append("Go " + near[r.IntN(near.Len())])
+		}
+	}
+	let last = retired[r.IntN(retired.Len())]
+	words = words.Append(last)
+	want = want.Append("1: \"\(last)\"")
+	words = words.Append(near[r.IntN(near.Len())])
+	(strings.Join(words, " "), want)
+}
+
+// RetiredNamesFoundExceptGos: on a seeded planted prose line (the
+// retired names bare, after Go and after Go's among near misses and
+// filler, kinds of internal/residue's TestSpecTextRules),
+// RetiredHits reports exactly the bare names, as written: Go's or
+// Go's own construct keeps its name, a near miss is not a retired
+// name, and an earlier Go does not exempt a later bare name.
+law RetiredNamesFoundExceptGos(seed uint64) {
+	let text, want = retiredPlant(seed)
+	sameRetired(RetiredHits(text), want)
+}
