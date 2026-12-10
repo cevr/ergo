@@ -121,6 +121,74 @@
       ]
     },
     {
+      "name": "render-dsp-warmup-skips-history",
+      "origin": "render-w1-audio-dsp",
+      "file": "modules/render/dsp/synth.ergo",
+      "decl": "renderBlock",
+      "from": "let warmStart = if n.StartSample > blockStart-WarmupSamples { n.StartSample } else { blockStart - WarmupSamples }",
+      "to": "let warmStart = blockStart",
+      "rule": "Block 1 rendered alone replays the note's biquad history from its start, so it equals the contiguous render.",
+      "anchor": {
+        "tests": [
+          "modules/render/dsp:law:Synthesizer.BlockOrderIndependent"
+        ]
+      },
+      "killers": [
+        "modules/render/dsp:law:Synthesizer.BlockOrderIndependent"
+      ]
+    },
+    {
+      "name": "render-dsp-mix-adds-one",
+      "origin": "render-w1-audio-dsp",
+      "file": "modules/render/dsp/synth.ergo",
+      "decl": "Mix",
+      "from": "clamp16(a.L + b.L)",
+      "to": "clamp16(a.L + b.L + 1)",
+      "rule": "Mixing silence into a sample changes nothing.",
+      "anchor": {
+        "tests": [
+          "modules/render/dsp:law:Synthesizer.MixCommutativeAndZeroIdentity"
+        ]
+      },
+      "killers": [
+        "modules/render/dsp:law:Synthesizer.MixCommutativeAndZeroIdentity"
+      ]
+    },
+    {
+      "name": "render-dsp-wav-riff-size-off-by-one",
+      "origin": "render-w1-audio-dsp",
+      "file": "modules/render/dsp/wav.ergo",
+      "decl": "Encode",
+      "from": "uint32(36+dataLen)",
+      "to": "uint32(36+dataLen+1)",
+      "rule": "The RIFF chunk size is the file length minus 8, so Encode's text decodes.",
+      "anchor": {
+        "tests": [
+          "modules/render/dsp:law:WavRoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/dsp:law:WavRoundTripExact"
+      ]
+    },
+    {
+      "name": "render-dsp-wav-channels-swapped",
+      "origin": "render-w1-audio-dsp",
+      "file": "modules/render/dsp/wav.ergo",
+      "decl": "Decode",
+      "from": "L: sampleAt(b, 44+4*i), R: sampleAt(b, 44+4*i+2)",
+      "to": "L: sampleAt(b, 44+4*i+2), R: sampleAt(b, 44+4*i)",
+      "rule": "Left and right frames survive the WAVE text in their own channels.",
+      "anchor": {
+        "tests": [
+          "modules/render/dsp:law:WavRoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/dsp:law:WavRoundTripExact"
+      ]
+    },
+    {
       "name": "render-rig-track-last-key-step",
       "origin": "wf10 RENDER-W1-RIG",
       "file": "modules/render/rig/track.ergo",
