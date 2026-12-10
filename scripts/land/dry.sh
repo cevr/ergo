@@ -141,6 +141,12 @@
 #  37  preflight runs the check ratchet on the trial tree: a head that changes
 #      what it reads gets the ratchet's command run in the lane before the
 #      Dones, the file it writes is in the trial lane and never in the hub
+#  38  preflight names every source conflict in one pass (heads 1 and 3
+#      conflict on different files) and runs its Dones up to
+#      LAND_PREFLIGHT_JOBS at once, printing them in input order and still
+#      recording a red one
+#  39  a head that changes std/native.externs runs the native row check in
+#      the candidate; a docs-only head runs none
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -156,7 +162,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -1553,9 +1559,89 @@ case37() {
   report 37 ok "pre-flight ran the check ratchet on the trial tree before the Done; the file it wrote is in the kept lane, never in the hub"
 }
 
+# case38: the pre-flight lists every source conflict in one pass — heads 1
+# and 3 conflict with main on different files, so both lines appear and the
+# clean head between them is still merged — and it runs its Dones up to
+# LAND_PREFLIGHT_JOBS at once: two Dones bar each other under 2 and both
+# finish, while a red Done is still recorded in the summary.
+case38() {
+  before=$(main_of)
+  a=$(mkhead dry-38-a "$before" README.md 'dry 38 a') || { report 38 fail 'mkhead a'; return; }
+  m=$(mkhead dry-38-main "$before" README.md 'dry 38 main' GLOSSARY.md 'dry 38 main glossary') ||
+    { report 38 fail 'mkhead main'; return; }
+  advance "$m" || { report 38 fail 'advance main'; return; }
+  b=$(mkhead dry-38-b "$(main_of)" docs/dry-38-b.md 'dry 38 b') || { report 38 fail 'mkhead b'; return; }
+  c=$(mkhead dry-38-c "$before" GLOSSARY.md 'dry 38 c') || { report 38 fail 'mkhead c'; return; }
+  moved=$(three)
+  out=$(sh "$LAND" preflight --group g38c --mode ordinary \
+    --head "dry-38-a=$a" --head "dry-38-b=$b" --head "dry-38-c=$c" 2>&1)
+  r=$?
+  [ "$r" != 0 ] || { report 38 fail "a batch with two source conflicts passed the pre-flight: $out"; return; }
+  printf '%s\n' "$out" | grep -qF 'CONFLICT in source (dry-38-a): README.md' ||
+    { report 38 fail "the first conflict is not named: $out"; return; }
+  printf '%s\n' "$out" | grep -qF 'CONFLICT in source (dry-38-c): GLOSSARY.md' ||
+    { report 38 fail "the pre-flight stopped at the first conflict, hiding the third head's: $out"; return; }
+  printf '%s\n' "$out" | grep -q 'trial merge of main' ||
+    { report 38 fail "no held trial merge line: $out"; return; }
+  [ ! -e "$T/logs/preflight-gg38c" ] ||
+    { report 38 fail 'a held batch made a trial lane'; return; }
+  d=$(mkhead dry-38-d "$(main_of)" docs/dry-38-d.md 'dry 38 d') || { report 38 fail 'mkhead d'; return; }
+  mark=$T/pf38
+  out=$(LAND_PREFLIGHT_JOBS=2 sh "$LAND" preflight --group g38d --mode ordinary --head "dry-38-d=$d" \
+    --done-for dry-38-p "touch $mark.p; i=0; until [ -f $mark.q ]; do i=\$((i+1)); [ \$i -lt 20000 ] || exit 1; done; touch $mark.p-saw-q" \
+    --done-for dry-38-q "touch $mark.q; i=0; until [ -f $mark.p ]; do i=\$((i+1)); [ \$i -lt 20000 ] || exit 1; done; touch $mark.q-saw-p" \
+    --done-for dry-38-red 'exit 3' 2>&1)
+  r=$?
+  [ "$r" != 0 ] || { report 38 fail "the red Done did not fail the pre-flight: $out"; return; }
+  [ -f "$mark.p-saw-q" ] && [ -f "$mark.q-saw-p" ] ||
+    { report 38 fail 'the two Dones did not run concurrently under LAND_PREFLIGHT_JOBS=2'; return; }
+  printf '%s\n' "$out" | grep -q '^PREFLIGHT RED (dry-38-red): exit 3: --done-for dry-38-red: exit 3$' ||
+    { report 38 fail "the red Done is not recorded with its branch: $out"; return; }
+  first=$(printf '%s\n' "$out" | grep -n '^== done-for dry-38-p: ' | head -n 1 | cut -d: -f1)
+  second=$(printf '%s\n' "$out" | grep -n '^== done-for dry-38-q: ' | head -n 1 | cut -d: -f1)
+  third=$(printf '%s\n' "$out" | grep -n '^== done-for dry-38-red: ' | head -n 1 | cut -d: -f1)
+  [ -n "$first" ] && [ -n "$second" ] && [ -n "$third" ] &&
+    [ "$first" -lt "$second" ] && [ "$second" -lt "$third" ] ||
+    { report 38 fail "the concurrent Dones' lines are not in input order: $out"; return; }
+  [ "$(three)" = "$moved" ] || { report 38 fail "origin, hub or base moved: $moved -> $(three)"; return; }
+  report 38 ok "one pass names both source conflicts and leaves no head out untested; two Dones bar each other under LAND_PREFLIGHT_JOBS=2 and both finish, a red Done is recorded, and their output reads in input order"
+}
+
+# case39: a head that changes std/native.externs runs the native row check
+# in the candidate (its seam here), and a docs-only head beside it does not.
+case39() {
+  before=$(three)
+  count=$T/native-39.count
+  seam=$T/native-39.sh
+  printf '%s\n' '#!/bin/sh' 'printf "%s\n" run >>"$LAND_DRY_ROOT/native-39.count"' >"$seam" ||
+    { report 39 fail 'writing the stand-in'; return; }
+  h=$(mkhead_edit dry-39-native "$(main_of)" std/native.externs) || { report 39 fail 'mkhead native'; return; }
+  out=$(LAND_NATIVE_EXTERNS="sh $seam" sh "$LAND" preflight --group g39 --mode ordinary \
+    --head "dry-39-native=$h" 2>&1)
+  r=$?
+  [ "$r" = 0 ] || { report 39 fail "exit $r: $out"; return; }
+  n=$(grep -c . "$count" 2>/dev/null || true)
+  [ "$n" = 1 ] || { report 39 fail "the native externs check ran $n time(s), want once: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^-- native externs: changed (std/native.externs' ||
+    { report 39 fail "the step does not name the changed input: $out"; return; }
+  printf '%s\n' "$out" | grep -qF "$seam" ||
+    { report 39 fail "the seam did not run: $out"; return; }
+  d=$(mkhead dry-39-docs "$(main_of)" docs/dry-39.md 'dry 39') || { report 39 fail 'mkhead docs'; return; }
+  out=$(LAND_NATIVE_EXTERNS="sh $seam" sh "$LAND" preflight --group g39b --mode ordinary \
+    --head "dry-39-docs=$d" 2>&1)
+  r=$?
+  [ "$r" = 0 ] || { report 39 fail "docs head exit $r: $out"; return; }
+  n=$(grep -c . "$count" 2>/dev/null || true)
+  [ "$n" = 1 ] || { report 39 fail "a docs-only head ran the native externs check: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^-- native externs: no input changed' ||
+    { report 39 fail "the step does not say nothing changed: $out"; return; }
+  [ "$(three)" = "$before" ] || { report 39 fail "origin, hub or base moved: $before -> $(three)"; return; }
+  report 39 ok "a head touching std/native.externs runs the native row check in the candidate; a docs-only head beside it runs none"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done
