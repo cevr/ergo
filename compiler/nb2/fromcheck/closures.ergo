@@ -112,8 +112,11 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 	let vrow = vops[vops.Len()-1]
 	let mut vmembers = []dense.ID[store.TKey]{}
 	if store.KindOfType(s, vrow) == store.KRow {
-		for t in rowMembers(pb, fb.pkg, s, vrow) {
-			if bundleType(pb, s, t, fb.subst) >= 0 {
+		let vall = rowMembers(pb, fb.pkg, s, vrow)
+		for t in vall {
+			// v takes the bundle as is when its row is the row variable
+			// alone; beside other members, v's bundle is repacked below.
+			if bundleType(pb, s, t, fb.subst) >= 0 && vall.Len() == 1 {
 				return v
 			}
 			if !wiredBound(s, t, []dense.ID[store.TKey]{}, fb.subst) {
@@ -134,7 +137,8 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 	}
 	let mut vkeys = []string{}
 	for t in vmembers {
-		vkeys = vkeys.Append((try capOf(pb, fb.pkg, t)).key)
+		let vb = bundleType(pb, s, t, fb.subst)
+		vkeys = vkeys.Append((try capOf(pb, fb.pkg, t)).key + (if vb >= 0 { "=" + pb.tab.Types[vb].Key } else { "" }))
 	}
 	let ct = pb.tab.Types[fb.locals[v]]
 	let mut key = "nb2.rebundle[" + ct.Key + ";"
@@ -175,7 +179,24 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 			}
 		}
 		let mut cs = []int{}
-		for k in vkeys {
+		for j, k in vkeys {
+			let vb = bundleType(pb, s, vmembers[j], fb.subst)
+			if vb >= 0 {
+				let mut parts = []int{}
+				for fd in pb.tab.Types[vb].Fields {
+					let fk = pb.tab.Types[fd.T].Key
+					match have.Get(fk[4:fk.Len()]) {
+					case option.Some as l:
+						parts = parts.Append(l.Value)
+					case option.None:
+						return refuse("capability: \(fk) is in no bundle the instance passes")
+					}
+				}
+				let b = newLocal(&af, vb)
+				emit(&af, mir.Ins{..ins(mir.ORec, b, -1, -1, -1), Xs: parts})
+				cs = cs.Append(b)
+				continue
+			}
 			match have.Get(k) {
 			case option.Some as l:
 				cs = cs.Append(l.Value)

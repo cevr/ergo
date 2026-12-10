@@ -2,11 +2,17 @@ import compiler/check/bind
 import compiler/check/expr
 import compiler/check/footprint
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
 import compiler/check/types
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import slices
 import strings
@@ -409,12 +415,19 @@ func packRow(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[store
 	let mut xs = []int{}
 	let mut ts = []int{}
 	for m in ms {
-		if store.KindOfType(s, m) == store.KParam || store.KindOfType(s, m) == store.KWiredNeeds {
-			if ms.Len() == 1 {
-				// The caller's own row variable: its bundle passes as is.
-				return -1
-			}
-			return refuse("capability: a row argument mixing a row variable and concrete capabilities")
+		if ms.Len() == 1 && (store.KindOfType(s, m) == store.KParam || store.KindOfType(s, m) == store.KWiredNeeds) {
+			// The caller's own row variable: its bundle passes as is.
+			return -1
+		}
+		if store.KindOfType(s, m) == store.KWiredNeeds {
+			return refuse("capability: a row argument mixing wired[T] and other members")
+		}
+		if store.KindOfType(s, m) == store.KParam {
+			// The caller's row variable beside concrete capabilities: the
+			// instance's row argument (typeIn of the row) is flat, so the
+			// caller's bundle passes its capabilities field by field.
+			try unpackRowVar(pb, fb, m, &xs, &ts)
+			continue
 		}
 		let c = try capOf(pb, fb.pkg, m)
 		let ct = try capType(pb, c)
@@ -1295,4 +1308,84 @@ func hasConv(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node]) bool fails Refused {
 		}
 	}
 	false
+}
+
+// unpackRowVar appends to xs, for the caller's row variable m standing in a
+// row argument beside concrete capabilities, each capability of its
+// bundle (an OField of the caller's bundle local), and its type to ts,
+// each type once, in the bundle's order: typeIn's of the row, which
+// expands the variable's argument (rowElems) in its place.
+func unpackRowVar(pb mut Pb, fb mut Fb, m dense.ID[store.TKey], xs mut []int, ts mut []int) fails Refused {
+	let c = try capOf(pb, fb.pkg, m)
+	let l = match fb.caps.Get(c.key) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return refuse("capability: \(c.key) is not in scope")
+	}
+	let b = fb.locals[l]
+	let bt = pb.tab.Types[b]
+	if bt.Kind != mir.KTuple || !strings.HasPrefix(bt.Key, "row{") {
+		return refuse("capability: a row argument mixing an uninstantiated row variable and concrete capabilities")
+	}
+	for k, f in bt.Fields {
+		if slices.Contains(*ts, f.T) {
+			continue
+		}
+		let part = newLocal(fb, f.T)
+		emit(fb, ins(mir.OField, part, l, k, -1))
+		*xs = (*xs).Append(part)
+		*ts = (*ts).Append(f.T)
+	}
+}
+
+// mixedRowSrc forwards Run's caller's row R, bound to two capabilities
+// and to one, beside Extra, which Run's closure provides, to apply's row
+// variable Q: a row argument mixing a row variable and a concrete
+// capability (as http.ObservedHandler[R] passes R | trace.Sink |
+// time.Clock).
+let mixedRowSrc = "type Outer {\n\tName() string,\n}\n\ntype Second {\n\tNum() int,\n}\n\ntype Extra {\n\tTag() string,\n}\n\ntype O { n string } implements Outer\n\nfunc Name(o O) string { o.n }\n\ntype S2 { k int } implements Second\n\nfunc Num(s S2) int { s.k }\n\ntype E { t string } implements Extra\n\nfunc Tag(e E) string { e.t }\n\nfunc apply[Q](f func() string needs Q) string needs Q { f() + \"!\" }\n\nfunc Run[R](tag string, f func() string needs R | Extra) string needs R {\n\tlet c = func() string needs R {\n\t\twith context { Extra: E{t: tag} } {\n\t\t\tapply(f)\n\t\t}\n\t}\n\tc()\n}\n\nfunc Main(n int, p string) string {\n\twith context { Outer: O{n: p}, Second: S2{k: n * 3} } {\n\t\tlet g = Run(p + \"t\", func() string needs Outer | Second | Extra { Outer.Name() + \"/\\(Second.Num())/\" + Extra.Tag() })\n\t\tg + \"|\" + Run(\"u\", func() string needs Outer | Extra { Extra.Tag() + Outer.Name() })\n\t}\n}\n"
+
+// MixedRowVariableAndConcreteCapLowers: a call whose row argument mixes
+// the caller's row variable and a concrete capability passes one flat
+// bundle, the caller's bundle's capabilities in place, and the callee
+// reads each from it: the program lowers and runs to Go's text for any
+// argument.
+//
+// Kills mutant 'fromcheck-mixed-row-cap-drops-row-var' (the caller's
+// row variable's capabilities left out of the bundle) and
+// 'fromcheck-mixed-row-cap-first-field' (each of them read from the
+// bundle's first field).
+law MixedRowVariableAndConcreteCapLowers(n int, prefix string) {
+	let k = n % 1000
+	let (out, err) = mixedRowRun(mixedRowSrc, k, prefix)
+	assert err == ""
+	assert out == prefix+"/\(k * 3)/"+prefix+"t!|u"+prefix+"!"
+	true
+}
+
+// mixedRowRun is the text Main(k, prefix) of the one-file package src
+// gives on the interpreter, or why there is none.
+func mixedRowRun(src string, k int, prefix string) (string, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return ("", "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return ("", "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return ("", "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return ("", "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return ("", "check") }
+		if !r.Checked {
+			return ("", "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return ("", "refused: " + rf.Why)
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(k), interp.V{..interp.IntV(0), S: prefix}})
+		if res.Kind != interp.RValue {
+			return ("", "run \(res.Kind): " + res.Msg)
+		}
+		(res.V.S, "")
+	}
 }
