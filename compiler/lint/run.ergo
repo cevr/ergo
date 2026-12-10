@@ -167,6 +167,7 @@ func ruleHasRunner(name string) bool {
 		name == "narration-comment" ||
 		name == "no-comments" ||
 		name == "orphan-package" ||
+		name == "polling-sleep-in-loop" ||
 		name == "production-uses-test-support" ||
 		name == "seam-entrypoints" ||
 		name == "self-assignment" ||
@@ -569,6 +570,11 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 	match RuleIndex("unbuilt-variant") {
 	case option.Some{Value: idx}:
 		CheckUnbuiltVariant(inp, g, conf.Severities[idx], &raw)
+	case option.None:
+	}
+	match RuleIndex("polling-sleep-in-loop") {
+	case option.Some{Value: idx}:
+		CheckPollingSleepInLoop(inp, g, conf.Severities[idx], &raw)
 	case option.None:
 	}
 	RunSemanticRules(conf, inp, g, &raw)
