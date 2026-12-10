@@ -463,6 +463,15 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 				if ab > 0 && e.deps[imp.Value-1].Decls[i].Key == e.deps[imp.Value-1].Decls[i].Print {
 					return HBasic{Ord: ab}
 				}
+				// An alias of a named type is that type, the declaration the
+				// importer names as Port names it (go/types: an alias denotes
+				// its target), so mid.U and the mid.Run() of type base.T are
+				// one type; else the alias's foreign entry.
+				match aliasHead(s, e, e.deps[imp.Value-1].Decls[i].Key) {
+				case option.Some[head] as h:
+					return h.Value
+				case option.None:
+				}
 				let f = foreignIndex(e, q, sel)
 				return if f >= 0 { HForeign{At: f, Text: q + "." + sel} } else { HNone }
 			}
@@ -512,6 +521,85 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 		return headOf(s, e, syntax.ParenExprOf(e.p.Tree, x).X)
 	}
 	HNone
+}
+
+// ImportedAliasIsItsTarget: a package that imports mid alone names mid's
+// alias of base.T (a chain of 1 to 3 aliases: type U0 = base.T, type U1 =
+// U0, …) as the type it gives mid.Run()'s result base.T (Port's
+// portNamed: the row of the package it reaches). It is one type, so the
+// arms of a match over mid.Run() and over a function returning mid.U
+// join (go/types: an alias denotes its target; render's apicli.Output).
+law ImportedAliasIsItsTarget(n int) {
+	let d0 = n % 3
+	let depth = 1 + (if d0 < 0 { -d0 } else { d0 })
+	let bp = syntax.Parse("type T { N int }\n")
+	let bfiles = []syntax.Parsed{bp}
+	let bs = bind.Collect("ex/base", []bind.File{bind.File{Name: "base.ergo", Parsed: bp}})
+	let base = Interface(bs, bfiles, SolveKinds(bs, bfiles, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let mut b = strings.NewBuilder()
+	b.WriteString("import ex/base\n\n")
+	for j in 0..depth {
+		b.WriteString(if j == 0 { "type U0 = base.T\n" } else { "type U\(j) = U\(j - 1)\n" })
+	}
+	let mp = syntax.Parse(b.String())
+	let mfiles = []syntax.Parsed{mp}
+	let ms = bind.Collect("ex/mid", []bind.File{bind.File{Name: "mid.ergo", Parsed: mp}})
+	let mid = Interface(ms, mfiles, SolveKinds(ms, mfiles, []Ext{}), []Ext{}, []Foreign{}, []Iface{base})
+	let p = syntax.Parse("import ex/mid\n\ntype W = mid.U\(depth - 1)\n")
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("ex/app", []bind.File{bind.File{Name: "app.ergo", Parsed: p}})
+	let deps = []Iface{mid}
+	let foreign = WithReach(WithAliases([]Foreign{}, s, deps), s, deps)
+	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, foreign, deps)
+	match portNamed(&s, deps, foreign, "ex/base", "T", []dense.ID[store.TKey]{}) {
+	case option.Some[dense.ID[store.TKey]] as want:
+		match store.Lookup(s, "W") {
+		case option.Some[dense.ID[store.Decl]] as d:
+			match aliasTarget(s, d.Value, files) {
+			case option.Some[AliasOf] as a:
+				Resolve(&s, env, a.Value.x) == want.Value
+			case option.None:
+				false
+			}
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+// aliasHead is the head of the named type of no type parameters whose
+// key (path.Name) an import's alias targets, found as Port's portNamed
+// finds it: this package's declaration, an import's, else the foreign
+// row of the package it reaches (WithReach); none for another target.
+func aliasHead(s store.Store, e Env, key string) option.Option[head] {
+	let dot = strings.LastIndex(key, ".")
+	if dot <= 0 || strings.Contains(key, "[") || strings.Contains(key, " ") {
+		return option.None
+	}
+	let path = key[0:dot]
+	let name = key[dot+1 : key.Len()]
+	if path == store.PathOf(s) {
+		match store.Lookup(s, name) {
+		case option.Some[dense.ID[store.Decl]] as d:
+			if store.KindName(int(store.DeclOf(s, d.Value).Kind)) == "type" && localKinds(e, d.Value).Len() == 0 {
+				return option.Some[head]{Value: HLocal{Decl: d.Value, Name: name}}
+			}
+		case option.None:
+		}
+		return option.None
+	}
+	match ImportRef(s, e.deps, path, name) {
+	case option.Some[store.XRef] as ref:
+		return if importDecl(e.deps, ref.Value).Kinds.Len() == 0 { option.Some[head]{Value: HImport{Ref: ref.Value}} } else { option.None }
+	case option.None:
+	}
+	let g = portForeign(e.foreign, path, name)
+	if g < 0 || e.foreign[g].Arity > 0 {
+		return option.None
+	}
+	option.Some[head]{Value: HForeign{At: g, Text: e.foreign[g].Print}}
 }
 
 // localKinds is the solved kinds of the package's generic type
