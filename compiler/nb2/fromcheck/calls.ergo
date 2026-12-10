@@ -212,11 +212,14 @@ func typeParamCount(d load.Typed, f expr.Fn) int {
 
 // instanceKey is the key of function fn of the package at path
 // instantiated at targs: by its type arguments' layouts (mir.LayoutKey),
-// so two newtypes of one layout share one instance.
-func instanceKey(tab mir.Table, path string, fn int, targs []int) string {
+// so two newtypes of one layout share one instance, except for row
+// arguments and fails/needs row parameters, whose type identity governs
+// failure tags and capability names.
+func instanceKey(tab mir.Table, path string, fn int, targs []int, rows []bool) string {
 	let mut ks = []string{}
-	for t in targs {
-		ks = ks.Append(mir.LayoutKey(tab, t))
+	for i, t in targs {
+		let isRow = (i < rows.Len() && rows[i]) || strings.HasPrefix(tab.Types[t].Key, "row{")
+		ks = ks.Append(if isRow { tab.Types[t].Key } else { mir.LayoutKey(tab, t) })
 	}
 	path + "#\(fn)" + (if ks.Len() > 0 { "[" + strings.Join(ks, ",") + "]" } else { "" })
 }
