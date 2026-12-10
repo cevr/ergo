@@ -177,6 +177,12 @@ func initFuncs(pb mut Pb) []int fails Refused {
 	let mut inits = []int{}
 	let mut s = 0
 	for s < pb.gdecls.Len() {
+		if isContextChainSlot(pb, s) {
+			// The context chain's slot has no let (context.ergo).
+			inits = inits.Append(try contextChainInit(pb))
+			s = s + 1
+			continue
+		}
 		let g = pb.gdecls[s]
 		let mut gfb = try letFb(pb, g)
 		gfb.result = pb.gtypes[s]
