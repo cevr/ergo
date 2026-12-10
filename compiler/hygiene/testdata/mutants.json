@@ -278,6 +278,42 @@
       ]
     },
     {
+      "name": "hygiene-atlas-keys-file-mismatch-admitted",
+      "origin": "wf10 HYGIENE-ATLAS-NEVER-PRINTS-A-KEY-ERGO-TWIN",
+      "file": "compiler/hygiene/atlas_keys.ergo",
+      "decl": "atlasKeyFindingsWith",
+      "from": "\t\t\t\tlet file = entry[0:at]\n\t\t\t\tlet frag = entry[at+1:]\n\t\t\t\tif file == name && strings.Contains(line, frag) {",
+      "to": "\t\t\t\tlet frag = entry[at+1:]\n\t\t\t\tif strings.Contains(line, frag) {",
+      "rule": "An allowed fragment in the wrong file is still an unlisted reveal: the entry's file must equal the source's name.",
+      "killers": [
+        "compiler/hygiene:law:AtlasKeyRevealsAreExact"
+      ]
+    },
+    {
+      "name": "hygiene-atlas-keys-stale-entry-ignored",
+      "origin": "wf10 HYGIENE-ATLAS-NEVER-PRINTS-A-KEY-ERGO-TWIN",
+      "file": "compiler/hygiene/atlas_keys.ergo",
+      "decl": "atlasKeyFindingsWith",
+      "from": "\t\tif !seen[k] {",
+      "to": "\t\tif false && !seen[k] {",
+      "rule": "An atlasReveals entry the source no longer has is reported stale, not silently dropped.",
+      "killers": [
+        "compiler/hygiene:law:AtlasKeyRevealsAreExact"
+      ]
+    },
+    {
+      "name": "hygiene-atlas-keys-line-number-zero-based",
+      "origin": "wf10 HYGIENE-ATLAS-NEVER-PRINTS-A-KEY-ERGO-TWIN",
+      "file": "compiler/hygiene/atlas_keys.ergo",
+      "decl": "atlasKeyFindingsWith",
+      "from": "\\(n + 1)",
+      "to": "\\(n)",
+      "rule": "An unlisted reveal names its 1-based line, as Go's %d over n+1 does.",
+      "killers": [
+        "compiler/hygiene:law:AtlasKeyRevealsAreExact"
+      ]
+    },
+    {
       "name": "hygiene-driver-table-class-order-ignored",
       "origin": "wf10 HYGIENE-DRIVER-TABLE-IS-WORKS-ERGO-TWIN",
       "file": "compiler/hygiene/driver_table.ergo",

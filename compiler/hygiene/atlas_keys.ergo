@@ -1,0 +1,136 @@
+// One file per rule (see allow.ergo): this file is the atlas-keys
+// rule, the Ergo twin of internal/residue/atlas_keys.go's
+// AtlasNeverPrintsAKey, which stays the reference and keeps judging
+// the tree until NB-7b. A key atlas stores or imports stays
+// config.Redacted: the source reveals it (a .Reveal() call) only at
+// the places atlasReveals lists, none of which is read by a printer,
+// so a new Reveal elsewhere fails here and a printer cannot show a
+// key by accident.
+
+import rand
+import slices
+import strconv
+import strings
+
+// atlasReveals are the places atlas's source reveals a key, each to
+// a place no printer reads: file<TAB>fragment pairs, exactly as
+// internal/residue/atlas_keys.go lists them.
+let atlasReveals = []string{
+	"modules/atlas/credential/keys.ergo\tentries = entries.Append(keyEntry{Family: fam, Key: k.Value.Reveal()})",
+	"modules/atlas/credential/keys.ergo\t\tv.Value.Reveal()",
+	"modules/atlas/credential/keys.ergo\tfunc sameKey(a config.Redacted[string], b config.Redacted[string]) bool { a.Reveal() == b.Reveal() }",
+	"modules/atlas/credential/opencode/opencode.ergo\tgot.Reveal() == key && oauth.Reveal() == \"\"",
+	"modules/atlas/providers/direct/policy.ergo\tlet raw = b.Token.Reveal()",
+	"modules/atlas/providers/direct/policy.ergo\tlet raw = k.Key.Reveal()",
+	"modules/atlas/termstatus/resume.ergo\thex.Encode(sha256.Sum(body+\":\"+t.secret.Reveal()))",
+}
+
+// AtlasKeyRevealFindings reports, in Go's exact words, every
+// .Reveal() line of the (name, text) pairs that atlasReveals does
+// not list for that file, and every atlasReveals entry the sources
+// no longer have.
+func AtlasKeyRevealFindings(names []string, texts []string) []string {
+	atlasKeyFindingsWith(names, texts, atlasReveals)
+}
+
+// atlasKeyFindingsWith is AtlasKeyRevealFindings over a given
+// reveals list, so the law can pin the entries it plants.
+func atlasKeyFindingsWith(names []string, texts []string, reveals []string) []string {
+	let mut findings = []string{}
+	let mut seen = []bool{}
+	for _ in reveals {
+		seen = seen.Append(false)
+	}
+	for i in 0..names.Len() {
+		if i >= texts.Len() {
+			continue
+		}
+		let name = names[i]
+		if name == "" {
+			continue
+		}
+		for n, line in strings.Split(texts[i], "\n") {
+			if !strings.Contains(line, ".Reveal()") {
+				continue
+			}
+			let mut matched = false
+			for k, entry in reveals {
+				let at = strings.Index(entry, "\t")
+				if at < 0 {
+					continue
+				}
+				let file = entry[0:at]
+				let frag = entry[at+1:]
+				if file == name && strings.Contains(line, frag) {
+					seen[k] = true
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				findings = findings.Append("\(name):\(n + 1): reveals a key where atlasReveals does not list it; keep it config.Redacted, or list a place no printer reads")
+			}
+		}
+	}
+	for k, entry in reveals {
+		if !seen[k] {
+			findings = findings.Append("atlasReveals lists \(strconv.Quote(entry)), which the source no longer has: drop it")
+		}
+	}
+	findings
+}
+
+// atlasKeyPlant builds seeded (names, texts, want) covering every
+// atlasReveals site, then by seed: drops one allowed site (the
+// stale finding), adds an unlisted secret.Reveal() in another file
+// or an allowed fragment in the wrong file (the unlisted finding),
+// puts a second .Reveal() line where only one matches, or keeps
+// all seven sites clean (no findings).
+func atlasKeyPlant(seed uint64) ([]string, []string, []string) {
+	let r = rand.Seeded(seed)
+	let mode = r.IntN(4)
+	let pick = r.IntN(7)
+	let mut names = []string{"modules/atlas/credential/keys.ergo", "modules/atlas/credential/opencode/opencode.ergo", "modules/atlas/providers/direct/policy.ergo", "modules/atlas/termstatus/resume.ergo"}
+	let table = [][]string{[]string{"\tentries = entries.Append(keyEntry{Family: fam, Key: k.Value.Reveal()})", "\t\tv.Value.Reveal()", "\tfunc sameKey(a config.Redacted[string], b config.Redacted[string]) bool { a.Reveal() == b.Reveal() }"}, []string{"\tgot.Reveal() == key && oauth.Reveal() == \"\""}, []string{"\tlet raw = b.Token.Reveal()", "\tlet raw = k.Key.Reveal()"}, []string{"\thex.Encode(sha256.Sum(body+\":\"+t.secret.Reveal()))"}}
+	let mut texts = []string{}
+	let mut g = 0
+	for f in table {
+		let mut lines = []string{}
+		for line in f {
+			if !(mode == 1 && g == pick) {
+				lines = lines.Append(line)
+			}
+			g += 1
+		}
+		texts = texts.Append(strings.Join(lines, "\n"))
+	}
+	let mut want = []string{}
+	if mode == 1 {
+		want = want.Append("atlasReveals lists \(strconv.Quote(atlasReveals[pick])), which the source no longer has: drop it")
+	} else if mode == 2 {
+		if pick%2 == 0 {
+			texts[3] = texts[3] + "\n\tlet raw = b.Token.Reveal()"
+			want = want.Append("modules/atlas/termstatus/resume.ergo:2: reveals a key where atlasReveals does not list it; keep it config.Redacted, or list a place no printer reads")
+		} else {
+			names = names.Append("modules/atlas/other.ergo")
+			texts = texts.Append("secret.Reveal()")
+			want = want.Append("modules/atlas/other.ergo:1: reveals a key where atlasReveals does not list it; keep it config.Redacted, or list a place no printer reads")
+		}
+	} else if mode == 3 {
+		texts[1] = texts[1] + "\n\tsecret.Reveal()"
+		want = want.Append("modules/atlas/credential/opencode/opencode.ergo:2: reveals a key where atlasReveals does not list it; keep it config.Redacted, or list a place no printer reads")
+	}
+	(names, texts, want)
+}
+
+// AtlasKeyRevealsAreExact: on seeded plants covering all seven
+// atlasReveals sites, AtlasKeyRevealFindings is exact: a dropped
+// allowed site is the one stale finding, an unlisted Reveal (in
+// another file, or an allowed fragment in the wrong file) is the
+// one unlisted finding at its 1-based line, a second Reveal line
+// where only one matches is reported, and the clean plant gives
+// none.
+law AtlasKeyRevealsAreExact(seed uint64) {
+	let names, texts, want = atlasKeyPlant(seed)
+	slices.Equal(AtlasKeyRevealFindings(names, texts), want)
+}
