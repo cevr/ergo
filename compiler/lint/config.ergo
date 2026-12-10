@@ -560,6 +560,15 @@ func defaultCapVal(name string) float64 {
 	if name == "halstead-difficulty" {
 		return 79.0
 	}
+	if name == "npath-complexity" {
+		return 256.0
+	}
+	if name == "nesting-depth" {
+		return 4.0
+	}
+	if name == "member-traversal-depth" {
+		return 3.0
+	}
 	if name == "long-parameter-list" {
 		return 5.0
 	}
