@@ -41,7 +41,7 @@ int64_t ergo_time_host_mono(void);
 void ergo_alarms_drop_payload(void *h) {
     ErgoAlarms *a = (ErgoAlarms *)h;
     if (a->tl != NULL) {
-        ergo_rc_drop(a->tl, NULL);
+        ergo_handle_drop(a->tl);
     }
 }
 
