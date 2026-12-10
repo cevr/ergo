@@ -139,7 +139,7 @@
       "decl": "PprofProto",
       "from": "\tout = msg(out, 1, field(field([]byte{}, 1, instrId), 2, countId))\n",
       "to": "\tout = msg(out, 1, field(field([]byte{}, 1, samplesId), 2, countId))\n",
-      "rule": "The export's second sample value is instructions, as pprof readers name it; compiler/obs's own reader skips the types, so only profmd's read catches it.",
+      "rule": "The export's second sample value is instructions, as pprof readers name it; compiler/obs's own reader skips the types, so the law reads the sample_type names from the string table.",
       "killers": ["compiler/obs:law:PprofProtoDeclaresSamplesAndInstructionsValueTypes"]
     },
     {
