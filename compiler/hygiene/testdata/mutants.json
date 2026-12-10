@@ -276,6 +276,42 @@
       "killers": [
         "compiler/hygiene:law:GlossaryStatusLabelsFound"
       ]
+    },
+    {
+      "name": "hygiene-atlas-mask-case-fold-dropped",
+      "origin": "wf10 HYGIENE-ATLAS-PRINTERS-MASK-LOGINS-ERGO-TWIN",
+      "file": "compiler/hygiene/atlas_mask.ergo",
+      "decl": "atlasMaskNamesLogin",
+      "from": "\tlet lower = strings.ToLower(e)",
+      "to": "\tlet lower = e",
+      "rule": "Login words match case-insensitively: LOGIN and Account.Id are logins too, not only the lower-case spellings.",
+      "killers": [
+        "compiler/hygiene:law:AtlasPrintersMaskEveryLogin"
+      ]
+    },
+    {
+      "name": "hygiene-atlas-mask-nested-paren-cut",
+      "origin": "wf10 HYGIENE-ATLAS-PRINTERS-MASK-LOGINS-ERGO-TWIN",
+      "file": "compiler/hygiene/atlas_mask.ergo",
+      "decl": "atlasMaskInterpolations",
+      "from": "\t\t\t\tdepth -= 1",
+      "to": "\t\t\t\tdepth = 0",
+      "rule": "An interpolation ends at the paren that balances it: wrap(login) is one unmasked login as written, and a mask after the nested close still masks it.",
+      "killers": [
+        "compiler/hygiene:law:AtlasPrintersMaskEveryLogin"
+      ]
+    },
+    {
+      "name": "hygiene-atlas-mask-word-boundary-dropped",
+      "origin": "wf10 HYGIENE-ATLAS-PRINTERS-MASK-LOGINS-ERGO-TWIN",
+      "file": "compiler/hygiene/atlas_mask.ergo",
+      "decl": "atlasMaskField",
+      "from": "\t\tif at > 0 && isWordByte(line[at-1]) {",
+      "to": "\t\tif false {",
+      "rule": "AccountID: counts only at a word boundary: MyAccountID: string(x) is no bare field.",
+      "killers": [
+        "compiler/hygiene:law:AtlasPrintersMaskEveryLogin"
+      ]
     }
   ]
 }
