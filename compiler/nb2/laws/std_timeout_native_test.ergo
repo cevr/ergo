@@ -215,8 +215,19 @@ func tmsNativeProgramSrc() string {
 		"}",
 	}, "\n")
 }
+func tmsNativeMemWith(dirs []string, paths []string, texts []string) (fstest.Memory, bool) {
+	let mem = fstest.NewMemory()
+	for d in dirs {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (mem, false) }
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (mem, false) }
+	}
+	(mem, true)
+}
+
 func tmsNativeStdMem() (fstest.Memory, bool) {
-	memWith([]string{
+	tmsNativeMemWith([]string{
 		"/std/bits",
 		"/std/cmp",
 		"/std/collections",
