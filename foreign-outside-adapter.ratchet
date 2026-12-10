@@ -4,4 +4,4 @@ site modules/board/sqlite/store_test.ergo
 site modules/git/locks/host.ergo
 site modules/git/locks/locks_test.ergo
 site modules/image/oracle/oracle.ergo
-site modules/sqlmap/sqlite/folding.ergo
+site modules/sqlmap/sqlite/folding_test.ergo
