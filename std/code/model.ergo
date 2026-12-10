@@ -62,6 +62,23 @@ type mline {
 	Text string,
 }
 
+// modelDigestOf is a declaration's digest and shape as Model builds
+// them: the words of its header and body lines before their comments,
+// joined by spaces, and the same with its own name's word blanked. It
+// is the one builder Model's declarations take their digests from, so
+// Model tables diff against Model tables (a rename keeps the shape).
+func modelDigestOf(d mdecl) (string, string) {
+	let mut words = []string{d.Kind, d.Name}
+	let mut shaped = []string{d.Kind, "_"}
+	for l in d.Lines {
+		for w in wordsOf(beforeComment(l.Text), l.At) {
+			words = words.Append(w.Text)
+			shaped = shaped.Append(w.Text)
+		}
+	}
+	(strings.Join(words, " "), strings.Join(shaped, " "))
+}
+
 // packageOf is the folder of a file path.
 func packageOf(file string) string {
 	let at = strings.LastIndex(file, "/")
@@ -205,7 +222,8 @@ func modelCheck(sources []Source) Report {
 			}
 			let name = if owner == "" { d.Name } else { strings.Slice(d.Name, owner.Len()+1, d.Name.Len()) }
 			let at = if owner == "" { col } else { col + owner.Len() + 1 }
-			pd = pd.Append(Decl{Handle: handle, Kind: d.Kind, Name: name, Package: p, Exported: exportedName(name), File: d.File, Line: d.Line, Column: at})
+			let (digest, shape) = modelDigestOf(d)
+			pd = pd.Append(Decl{Handle: handle, Kind: d.Kind, Name: name, Package: p, Exported: exportedName(name), File: d.File, Line: d.Line, Column: at, Digest: digest, Shape: shape})
 			ps = ps.Append(Site{Symbol: handle, Kind: "def", Package: p, File: d.File, Line: d.Line, Column: at, In: handle})
 			if owner != "" {
 				if maps.GetOr(names, owner, "") == "type" {
@@ -233,7 +251,13 @@ func modelCheck(sources []Source) Report {
 				if d.Kind == "type" && ws.Len() >= 2 && (first == "field" || first == "op") {
 					let mh = handle + "." + ws[1].Text
 					let mk = if first == "field" { "field" } else { "operation" }
-					pd = pd.Append(Decl{Handle: mh, Kind: mk, Name: ws[1].Text, Package: p, Exported: exportedName(ws[1].Text), File: d.File, Line: l.Line, Column: ws[1].Column})
+					let mut mwords = []string{}
+					let mut mshaped = []string{}
+					for k, w in ws {
+						mwords = mwords.Append(w.Text)
+						mshaped = mshaped.Append(if k == 1 { "_" } else { w.Text })
+					}
+					pd = pd.Append(Decl{Handle: mh, Kind: mk, Name: ws[1].Text, Package: p, Exported: exportedName(ws[1].Text), File: d.File, Line: l.Line, Column: ws[1].Column, Digest: strings.Join(mwords, " "), Shape: strings.Join(mshaped, " ")})
 					ps = ps.Append(Site{Symbol: mh, Kind: "def", Package: p, File: d.File, Line: l.Line, Column: ws[1].Column, In: handle})
 					continue
 				}

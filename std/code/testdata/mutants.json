@@ -1,0 +1,53 @@
+{
+  "about": "Mutants of std code's semantic diff (diff.ergo), each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "code-diff-rename-as-add-remove",
+      "origin": "CODE-SEMANTIC-DIFF",
+      "file": "std/code/diff.ergo",
+      "decl": "sdiffPairings",
+      "from": "\t\t\t\trenames = renames.Append(Renamed{Old: r, New: a})\n",
+      "to": "\t\t\t\trenames = renames.Append(Removed{Decl: r})\n\t\t\t\trenames = renames.Append(Added{Decl: a})\n",
+      "rule": "A pure rename pairs by shape into one Renamed row, never an Added beside a Removed.",
+      "killers": [
+        "std/code:law:RenameIsOneRow"
+      ]
+    },
+    {
+      "name": "code-diff-empty-row-chain",
+      "origin": "CODE-SEMANTIC-DIFF",
+      "file": "std/code/diff.ergo",
+      "decl": "sdiffContracts",
+      "from": "Witness{Capability: cap, Failure: false, Chain: sdiffChainFor(new, h, cap)}",
+      "to": "Witness{Capability: cap, Failure: false, Chain: []Call{}}",
+      "rule": "An added capability carries its witness chain of calls that bring it.",
+      "killers": [
+        "std/code:law:RowChangeHasAChain"
+      ]
+    },
+    {
+      "name": "code-diff-misses-transitive-law",
+      "origin": "CODE-SEMANTIC-DIFF",
+      "file": "std/code/diff.ergo",
+      "decl": "sdiffLaws",
+      "from": "\t\tfrontier = further\n\t}\n\tlet mut out = []AffectedLaw{}",
+      "to": "\t\tfrontier = []string{}\n\t}\n\tlet mut out = []AffectedLaw{}",
+      "rule": "LawsAffected reaches laws at every depth, not only direct dependents of a changed declaration.",
+      "killers": [
+        "std/code:law:AffectedLawsMatchGraphReach"
+      ]
+    },
+    {
+      "name": "code-diff-drops-resource-break",
+      "origin": "CODE-SEMANTIC-DIFF",
+      "file": "std/code/diff.ergo",
+      "decl": "sdiffBreaks",
+      "from": "\t\tfor t in y.Value.TakesParameters {\n\t\t\tif !slices.Contains(x.Value.TakesParameters, t) {",
+      "to": "\t\tfor t in y.Value.TakesParameters {\n\t\t\tif slices.Contains(x.Value.TakesParameters, t) {",
+      "rule": "A contract that newly takes a parameter breaks callers that pass a resource.",
+      "killers": [
+        "std/code:law:RowChangeHasAChain"
+      ]
+    }
+  ]
+}
