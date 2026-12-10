@@ -18,6 +18,7 @@ import compiler/syntax
 import dense
 import option
 import slices
+import strings
 
 // tparam is one bracket parameter as written: its name and its
 // constraint's text, "" for none.
@@ -432,6 +433,52 @@ func hasFailure(s store.Store, es []dense.ID[store.TKey], v option.Option[side])
 	false
 }
 
+// provBuilt loads src as package "p" (bodies bound, as the checker
+// pipeline binds them) and reads it with expr.Load: the store and the
+// loaded package the laws below read Check through.
+func provBuilt(src string) (store.Store, expr.Pkg) {
+	provBuiltF(src, []types.Foreign{})
+}
+
+// provBuiltF is provBuilt with foreign seeded for Load, as the prelude
+// seeds go.Foreign for a checked package.
+func provBuiltF(src string, foreign []types.Foreign) (store.Store, expr.Pkg) {
+	let parsed = syntax.Parse(src)
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: parsed}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false)
+	(s, k)
+}
+
+// provDiags is Check's diagnostics for src as package "p".
+func provDiags(src string) []diag.Diag {
+	let (s, k) = provBuilt(src)
+	Check(s, k)
+}
+
+// provHas is whether ds holds a diagnostic of code whose message
+// contains sub (any message, when sub is "").
+func provHas(ds []diag.Diag, code string, sub string) bool {
+	for g in ds {
+		if g.Code == code && (sub == "" || strings.Contains(g.Message, sub)) {
+			return true
+		}
+	}
+	false
+}
+
+// OpenRowOmittedProviderAccepted: a claimant claiming
+// Transport[string, int] (the failure-row parameter omitted, bound to
+// the empty row) is accepted with an infallible providing function:
+// fallibility is read at the bound row, not at its written slots.
+law OpenRowOmittedProviderAccepted() {
+	let src = "type Transport[C, O, F] {\n\tCarry(c C, answer own func(c C) O) O fails F,\n}\n\ntype Echo {} implements Transport[string, int]\n\nfunc Carry(t Echo, c string, answer own func(c string) int) int { answer(c) }\n"
+	let (s, k) = provBuilt(src)
+	k.Claims.Len() == 1 && !provHas(Check(s, k), "S106", "")
+}
+
 // shapeText is a signature's parameters and result as the Go checker's
 // shapeOf prints them: func(P, …) R, no rows.
 func shapeText(s store.Store, n types.Names, params []dense.ID[store.TKey], res dense.ID[store.TKey]) string {
@@ -612,6 +659,53 @@ func whyNot(s store.Store, k expr.Pkg, d typeDecl, op types.Role, args []dense.I
 	""
 }
 
+// MissingProviderMethodRefused: a claimant with no providing
+// function for an operation of the type it claims is refused at its
+// clause.
+law MissingProviderMethodRefused() {
+	let ds = provDiags("type R {\n\tOp(x int) int,\n}\n\ntype C {} implements R\n")
+	provHas(ds, "S106", "has no method Op")
+}
+
+// MutProviderForNonMutOperationRefused: a function on mut C provides
+// only an operation marked mut; against a non-mut operation it is
+// refused at the clause.
+law MutProviderForNonMutOperationRefused() {
+	let ds = provDiags("type R {\n\tOp(x int) int,\n}\n\ntype C {} implements R\n\nfunc Op(c mut C, x int) int { 0 }\n")
+	provHas(ds, "S106", "writes its receiver")
+}
+
+// ProviderOwnCountMismatchRefused: a providing function's type
+// parameters beyond its first parameter's match the operation's own
+// in count; one own parameter against two is refused at the clause.
+law ProviderOwnCountMismatchRefused() {
+	let ds = provDiags("type R {\n\tOp[A, B](x A) A,\n}\n\ntype C {} implements R\n\nfunc Op[A](c C, x A) A { x }\n")
+	provHas(ds, "S106", "type parameters beyond its first parameter's")
+}
+
+// ProviderOwnConstraintMismatchRefused: ... and in constraint; a
+// comparable own parameter against the operation's unconstrained one
+// is refused at the clause.
+law ProviderOwnConstraintMismatchRefused() {
+	let ds = provDiags("type R {\n\tOp[A](x A) A,\n}\n\ntype C {} implements R\n\nfunc Op[A comparable](c C, x A) A { x }\n")
+	provHas(ds, "S106", "type parameter A is comparable")
+}
+
+// MatchingErrorRowProviderAccepted: a providing function failing
+// with exactly the operation's error row is accepted at the clause.
+law MatchingErrorRowProviderAccepted() {
+	let (s, k) = provBuilt("type Bad {}\n\ntype R {\n\tOp(x int) int fails Bad,\n}\n\ntype C {} implements R\n\nfunc Op(c C, x int) int fails Bad { Bad }\n")
+	k.Claims.Len() == 1 && !provHas(Check(s, k), "S106", "")
+}
+
+// ProviderExtraCapabilityRefused: a providing function needing a
+// capability the operation's row does not hold is refused at the
+// clause.
+law ProviderExtraCapabilityRefused() {
+	let ds = provDiags("type Other {\n\tNeed() int,\n}\n\ntype R {\n\tOp(x int) int,\n}\n\ntype C {} implements R\n\nfunc Op(c C, x int) int needs Other { 0 }\n")
+	provHas(ds, "S106", "requires")
+}
+
 // selfWhy checks the claim's layout and each reapplication's promised
 // bounds. It never decides by the name of a contract or claimant.
 func selfWhy(s store.Store, k expr.Pkg, d typeDecl, op types.Role, x dense.ID[syntax.Node], args []dense.ID[store.TKey]) string {
@@ -695,6 +789,15 @@ func builtHeld(s store.Store, k expr.Pkg, more []dense.ID[store.TKey]) bool {
 	true
 }
 
+// BuiltHeldCapabilityProviderAccepted: a clause admits a providing
+// function whose needs row exceeds the operation's by go.Foreign
+// alone: the provider's build site holds it.
+law BuiltHeldCapabilityProviderAccepted() {
+	let src = "type R {\n\tOp(x int) int,\n}\n\ntype C {} implements R\n\nfunc Op(c C, x int) int needs go.Foreign { 0 }\n"
+	let (s, k) = provBuiltF(src, []types.Foreign{types.Foreign{Qual: "go", Name: "Foreign", Arity: 0, Path: "go", Print: "go.Foreign", Key: "go.Foreign", Variants: []int{}}})
+	k.Claims.Len() == 1 && !provHas(Check(s, k), "S106", "")
+}
+
 // clauses checks each implements clause of the package that names a
 // local operation type this pass reads.
 func clauses(s mut store.Store, k expr.Pkg, decls Map[string, typeDecl], order []string) []diag.Diag {
@@ -763,6 +866,39 @@ func clauses(s mut store.Store, k expr.Pkg, decls Map[string, typeDecl], order [
 	out
 }
 
+// provPairDiags is Check's diagnostics for mainSrc as package "main"
+// importing libSrc as package "lib": the two-package harness,
+// bind.Bind with the lib frozen into main, as the authority laws read
+// their pair.
+func provPairDiags(libSrc string, mainSrc string) []diag.Diag {
+	let libParsed = syntax.Parse(libSrc)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = expr.Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifcLib = types.Interface(sLib, []syntax.Parsed{libParsed}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
+	let libDep = expr.Dep{Path: "lib", S: sLib, K: kLib}
+	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let mainPs = bind.BuildParents(mainFiles)
+	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
+	let mut sMain = mainBound
+	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
+	let kMain = expr.WithDeps(k0, []expr.Dep{libDep})
+	Check(sMain, kMain)
+}
+
+// ImportedOperationClaimStillChecked: an imported operation type
+// without Self still checks its claimant's providing functions in
+// the importing package: a claimant with none is refused, one with
+// the operation's function is accepted.
+law ImportedOperationClaimStillChecked() {
+	let lib = "type Sized {\n\tSize() int,\n}\n"
+	let bare = provPairDiags(lib, "import lib\n\ntype NoSize {} implements lib.Sized\n")
+	let held = provPairDiags(lib, "import lib\n\ntype HasSize {} implements lib.Sized\n\nfunc Size(h HasSize) int { 1 }\n")
+	provHas(bare, "S106", "has no method Size") && !provHas(held, "S106", "")
+}
+
 // placedLits is the spans of p's context literals in their places: after
 // `let x =` (a body's or the package's) or as an operand of with
 // (grammar.md, Expressions 8; rows.md, Context 9). A literal anywhere else
@@ -811,6 +947,17 @@ func inSpans(spans [](int, int), at int) bool {
 		}
 	}
 	false
+}
+
+// MisplacedContextLiteralEntriesUnchecked: a context literal
+// outside its places (not a let's value, a with operand or a package
+// context declaration) is refused as misplaced elsewhere, and its
+// entries' providers are not checked here: an undeclared provider in
+// it draws no refusal from this check, even while a placed literal
+// stands in the package.
+law MisplacedContextLiteralEntriesUnchecked() {
+	let ds = provDiags("type R {\n\tOp() int,\n}\n\ntype D {} implements R\n\nfunc Op(d D) int { 1 }\n\ntype E {}\n\nlet Live = context {\n\tR: D,\n}\n\nfunc Sink(x int) int { x }\n\nfunc Show() int { Sink(context {\n\tR: E,\n}) }\n")
+	!provHas(ds, "S106", "cannot provide")
 }
 
 // entries checks each context entry whose capability is a local
@@ -883,6 +1030,14 @@ func entries(k expr.Pkg, decls Map[string, typeDecl]) []diag.Diag {
 		}
 	}
 	out
+}
+
+// UndeclaredContextEntryProviderRefused: a context entry whose
+// provider type declares no implements clause for the entry's
+// capability is refused at the entry.
+law UndeclaredContextEntryProviderRefused() {
+	let ds = provDiags("type R {\n\tOp() int,\n}\n\ntype D {}\n\nlet Live = context {\n\tR: D,\n}\n")
+	provHas(ds, "S106", "cannot provide R")
 }
 
 // shadowed is whether the name x (text name) of file f resolves to a
@@ -1002,6 +1157,14 @@ func noValue(d typeDecl, t string) string {
 		return "\(d.Name) has a generic operation, so it is a constraint and has no values; write [M \(t)] (types.md, Interface assignability, Generic operations)"
 	}
 	"\(d.Name) names Self, so it is a constraint and has no values; write [M \(t)] (types.md, Interface assignability, Self)"
+}
+
+// GenericOperationTypeAsValueRefused: an operation type with a
+// generic operation named where a value goes (a parameter) is
+// refused as a constraint with no values.
+law GenericOperationTypeAsValueRefused() {
+	let ds = provDiags("type R {\n\tOp[A](x A) A,\n}\n\nfunc Hold(r R) int { 0 }\n")
+	provHas(ds, "S108", "has a generic operation")
 }
 
 // typePlace walks the type expression x of a value's place.
@@ -1192,6 +1355,16 @@ func Quiet(s store.Store, k expr.Pkg, held own func(n dense.ID[store.PNode]) boo
 		return held
 	}
 	func(n dense.ID[store.PNode]) bool { held(n) || slices.Contains(refused, n) }
+}
+
+// RefusedLetIsQuiet: a local declared at a refused
+// constraint-only type is among RefusedLets, and Quiet holds it
+// (it is never reported unused) even when nothing else holds it.
+law RefusedLetIsQuiet() {
+	let (s, k) = provBuilt("type R {\n\tOp[A](x A) A,\n}\n\nfunc F(v int) int {\n\tlet x R = v\n\tv\n}\n")
+	let refused = RefusedLets(s, k)
+	let quiet = Quiet(s, k, diag.NoneHeld)
+	refused.Len() > 0 && quiet(refused[0])
 }
 
 func refusedLets(out mut []dense.ID[store.PNode], k expr.Pkg, decls Map[string, typeDecl], f int, p syntax.Parsed, hide []string, x dense.ID[syntax.Node]) {
