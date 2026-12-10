@@ -76,3 +76,95 @@ test CapabilityMemberLawRunsPerProviderNatively {
 	}
 	assert okGood && okBad && okStrictGood && okStrictBad
 }
+
+func fixtureCaseTag(tag string) string {
+	let hex = "0123456789abcdef"
+	let bs = tag.Bytes()
+	let lim = if bs.Len() < 8 { bs.Len() } else { 8 }
+	let mut out = "c"
+	for i in 0..lim {
+		let b = int(bs[i])
+		let hi = b / 16
+		let lo = b % 16
+		out = out + hex[hi:hi+1] + hex[lo:lo+1]
+	}
+	out
+}
+
+func fixtureAppSource() string {
+		"type Op {\n" +
+		"\tDir() string,\n" +
+		"}\n\n" +
+		"type Provider { dir string } implements Op\n\n" +
+		"func NewProvider(dir string) Provider { Provider{dir: dir} }\n\n" +
+		"func Dir(p Provider) string { p.dir }\n\n" +
+		"let amb = context needs TestAmbient { Op: NewProvider(TestFolder()) }\n\n" +
+		"test ChecksFolder {\n" +
+		"\twith amb { assert Op.Dir() != \"\" }\n" +
+		"}\n"
+}
+
+// FixtureWithStdRunsAmbientAssert checks that MountFixtureStd (both directly
+// and overlaid through OverlayFiles) allows LoadPackages + RunAsserts to
+// lower and execute a test declaration whose with-context needs TestAmbient.
+law FixtureWithStdRunsAmbientAssert(tag string) {
+	let mem = fstest.NewMemory()
+	if !MountFixtureStd(mem) {
+		return false
+	}
+	mem.MkdirAll("/ws/app") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/app/app.ergo", fixtureAppSource()) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./app"}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let sum = with context { fs.Files: mem, fs.Writes: mem } {
+		RunAsserts(loaded, Options{..DefaultOptions("/cases-" + fixtureCaseTag(tag)), RunNative: false})
+	}
+	if sum.Passed != 1 || sum.Failed != 0 || sum.Refused != 0 || sum.Disagree != 0 {
+		return false
+	}
+	if sum.Results.Len() != 1 || sum.Results[0].Name != "ChecksFolder" || sum.Results[0].Folder == "" {
+		return false
+	}
+	let wsMem = fstest.NewMemory()
+	wsMem.MkdirAll("/ws/app") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	wsMem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	wsMem.WriteFile("/ws/app/app.ergo", fixtureAppSource()) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let stdMem = fstest.NewMemory()
+	if !MountFixtureStd(stdMem) {
+		return false
+	}
+	let ov = OverlayFiles(wsMem, "/std", stdMem)
+	let ovLoaded = with context { fs.Files: ov, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./app"}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let ovSum = with context { fs.Files: ov, fs.Writes: wsMem } {
+		RunAsserts(ovLoaded, Options{..DefaultOptions(""), RunNative: false})
+	}
+	ovSum.Passed == 1 && ovSum.Failed == 0 && ovSum.Refused == 0 && ovSum.Disagree == 0
+}
