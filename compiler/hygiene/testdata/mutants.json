@@ -278,6 +278,42 @@
       ]
     },
     {
+      "name": "hygiene-rift-doc-only-check-on-scripts",
+      "origin": "wf10 HYGIENE-RUN-SCRIPTS-CALL-NO-RIFT-ERGO-TWIN",
+      "file": "compiler/hygiene/rift.ergo",
+      "decl": "RiftFindings",
+      "from": "\t\tlet doc = strings.HasSuffix(name, \".md\")",
+      "to": "\t\tlet doc = true",
+      "rule": "A use-Rift line is judged in a .md doc only: forcing doc true flags 'use rifts' in a script.",
+      "killers": [
+        "compiler/hygiene:law:RunScriptsAndDocsCallNoRift"
+      ]
+    },
+    {
+      "name": "hygiene-rift-stale-allow-ignored",
+      "origin": "wf10 HYGIENE-RUN-SCRIPTS-CALL-NO-RIFT-ERGO-TWIN",
+      "file": "compiler/hygiene/rift.ergo",
+      "decl": "RiftFindings",
+      "from": "\t\tif used.Get(name) == option.None {",
+      "to": "\t\tif false {",
+      "rule": "An unused allowlist row is reported: ignoring stale rows lets a dead row stand.",
+      "killers": [
+        "compiler/hygiene:law:RunScriptsAndDocsCallNoRift"
+      ]
+    },
+    {
+      "name": "hygiene-rift-boundary-dropped",
+      "origin": "wf10 HYGIENE-RUN-SCRIPTS-CALL-NO-RIFT-ERGO-TWIN",
+      "file": "compiler/hygiene/rift.ergo",
+      "decl": "riftCallMatches",
+      "from": "\t\t\t\tif after >= n || !isWordByte(line[after]) {",
+      "to": "\t\t\t\tif after >= n || true {",
+      "rule": "The lane command ends at a word boundary: 'rift statusx' is no call.",
+      "killers": [
+        "compiler/hygiene:law:RunScriptsAndDocsCallNoRift"
+      ]
+    },
+    {
       "name": "hygiene-work-seam-code-std-admitted",
       "origin": "wf10 HYGIENE-WORK-CORE-READS-NO-LANGUAGE-ERGO-TWIN",
       "file": "compiler/hygiene/language_seam.ergo",
