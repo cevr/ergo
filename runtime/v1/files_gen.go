@@ -257,6 +257,7 @@ var bodyTable = []bodyRow{
 	{"FSHostMkdir", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "int"}}, Results: []string{"int"}, Host: true, Wait: "none", Package: Path}}},
 	{"FSHostOpenBounded", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "int"}}, Results: []string{"string", "int", "int", "int", "int", "string", "int"}, Host: true, Wait: "none", Package: Path}}},
 	{"FSHostOpenRoot", bodyFact{body: Body{Params: []Param{{Type: "string"}}, Results: []string{"*HostRoot", "int", "string"}, Host: true, Wait: "none", Package: Path}}},
+	{"FSHostOwnership", bodyFact{body: Body{Params: []Param{{Type: "string"}}, Results: []string{"int", "int", "bool", "int"}, Host: true, Wait: "none", Package: Path}}},
 	{"FSHostReadDir", bodyFact{body: Body{Params: []Param{{Type: "string"}}, Results: []string{"[]string", "int"}, Host: true, Wait: "none", Package: Path}}},
 	{"FSHostReadFile", bodyFact{body: Body{Params: []Param{{Type: "string"}}, Results: []string{"string", "int"}, Host: true, Wait: "none", Package: Path}}},
 	{"FSHostReadlink", bodyFact{body: Body{Params: []Param{{Type: "string"}}, Results: []string{"string", "int", "string"}, Host: true, Wait: "none", Package: Path}}},

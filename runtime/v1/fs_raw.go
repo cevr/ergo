@@ -110,6 +110,30 @@ func FSHostSymlink(target, path string) (int, string) {
 	return 0, ""
 }
 
+// FSHostOwnership is FSReadOwnership(path)'s fields and its Lstat errno.
+//
+//ergo:host
+//ergo:wait none
+func FSHostOwnership(path string) (int, int, bool, int) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return 0, 0, false, hostErrno(err)
+	}
+	var e FSEntry
+	fillFSEntryStat(fi, &e)
+	allocated := e.AllocatedBytes
+	if !fi.Mode().IsRegular() {
+		return allocated, 0, false, 0
+	}
+	shared := 0
+	measured := false
+	if s, ok := sharedExtentBytes(path, e.Dev, e.Ino); ok {
+		shared = min(s, allocated)
+		measured = true
+	}
+	return allocated, shared, measured, 0
+}
+
 // FSHostLockFile is FSLockFile(path, wait nanoseconds) on t: the lock's
 // number, -1 for none; or its failure and whether it names the gate
 // (path + ".gate"). A stop of t ends the wait and raises rt.Interrupted,
