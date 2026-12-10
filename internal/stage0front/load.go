@@ -271,6 +271,12 @@ func newLoader(fsys FS, platform gobind.Platform, dir, modCache string) *loader 
 // GoBindings makes the loader a check.GoImporter: the program's packages
 // share one set of Go packages, so a host type has one identity.
 func (l *loader) GoBindings() *check.GoBindings {
+	if l.cache != nil && l.cache.live {
+		// A session's checks share one set per module: a package the
+		// session reuses holds the Go type identities the set made, and
+		// the loader checking the next folder must see the same ones.
+		return l.cache.goBindings(l)
+	}
 	if l.gobind == nil {
 		l.gobind = check.NewGoBindings(l.goBinding)
 		l.gobind.Stale = func(path string) string { return l.stale[path] }
@@ -286,29 +292,73 @@ func (l *loader) GoBindings() *check.GoBindings {
 // whose stamp does not match go.mod is stale (gomod.go): the checker
 // reports it at the import.
 func (l *loader) goBinding(path string) (string, bool) {
-	if src, ok := gostd.Binding(path); ok {
+	src, rel, ok := l.readBinding(path)
+	if !ok {
+		return "", false
+	}
+	if rel == "" {
+		// Std's bindings are embedded: no file of the program.
 		return src, true
 	}
-	if l.module == "" || check.GoImportPathError(path) != "" || strings.Contains(path, "..") {
-		return "", false
-	}
-	rel := bindingFile(path)
-	data, err := l.fsys.ReadFile(filepath.Join(l.root, filepath.FromSlash(rel)))
-	if err != nil {
-		return "", false
-	}
-	src := string(data)
 	l.texts[rel] = src
 	if l.bindings == nil {
 		l.bindings, l.stale = map[string]string{}, map[string]string{}
 	}
 	l.bindings[path] = src
+	l.noteStale(path, src)
+	return src, true
+}
+
+// noteStale records why the binding src of path does not match this
+// loader's go.mod, if it does not: the checker reports a stale import at
+// the import.
+func (l *loader) noteStale(path, src string) {
+	if l.stale == nil {
+		l.stale = map[string]string{}
+	}
 	if why := staleBinding(l.goMod, path, src); why != "" {
 		l.stale[path] = why
 	} else if why := bindingPlatform(path, src, l.platform); why != "" {
 		l.stale[path] = why
 	}
-	return src, true
+}
+
+// readBinding is goBinding without the recording: the binding source of a
+// Go import path, and the binding's file when it is the module's ("" for
+// std's embedded bindings). peekBinding asks whether it changed.
+func (l *loader) readBinding(path string) (src, rel string, ok bool) {
+	if src, ok := gostd.Binding(path); ok {
+		return src, "", true
+	}
+	if l.module == "" || check.GoImportPathError(path) != "" || strings.Contains(path, "..") {
+		return "", "", false
+	}
+	rel = bindingFile(path)
+	data, err := l.fsys.ReadFile(filepath.Join(l.root, filepath.FromSlash(rel)))
+	if err != nil {
+		return "", "", false
+	}
+	return string(data), rel, true
+}
+
+// peekBinding is the binding source of path, read without recording it as
+// an input of this loader: the session's Go binding set asks whether a
+// binding it already read still has the text it read.
+func (l *loader) peekBinding(path string) (string, bool) {
+	src, _, ok := l.readBinding(path)
+	return src, ok
+}
+
+// claimStale records why a binding the session's set already read does not
+// match this loader's go.mod, without adding the binding to the program's
+// texts or inputs: the checker reports a stale import at the import, in
+// every folder, as a fresh check does.
+func (l *loader) claimStale(path string) {
+	src, rel, ok := l.readBinding(path)
+	if !ok || rel == "" {
+		return
+	}
+	l.noteStale(path, src)
 }
 
 const (
