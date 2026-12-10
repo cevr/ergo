@@ -52,8 +52,7 @@ func fixtureHexTag(tag string) string {
 // TestFixtureWithStdBindsAmbientContext checks that a package checked
 // against the mounted fixture /std binds prelude.TestAmbient as the hidden
 // capability parameter of a test declaration whose with-context header
-// needs TestAmbient, and does not bind it when a with-context header needs
-// a different capability.
+// requires TestAmbient rather than another capability.
 //
 // Kills fromcheck-test-ambient-fact-ignored.
 law TestFixtureWithStdBindsAmbientContext(tag string) {
