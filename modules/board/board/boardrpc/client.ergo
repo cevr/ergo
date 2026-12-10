@@ -346,6 +346,49 @@ func Events(client Client, input board.EventsInput) board.EventsReply fails boar
 	}
 }
 
+// WaitChecked calls board.Api's Wait on the server; the wire's failures are
+// typed failures.
+func WaitChecked(client Client, input board.WaitInput) board.WaitReply fails board.Unauthenticated | board.Gone | board.BoardNotFound | board.StoreFailed | board.Invalid | rpc.Unrepresentable | rpc.Transport {
+	let p = boardapi.WaitRequest{Input: input}
+	try exactWaitRequest(p)
+	let text = try rpc.Call(client.conn, "Wait", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Unauthenticated":
+			let e = try rpc.Decode[board.Unauthenticated]("failure", f.Text)
+			return e
+		case "Gone":
+			let e = try rpc.Decode[board.Gone]("failure", f.Text)
+			return e
+		case "BoardNotFound":
+			let e = try rpc.Decode[board.BoardNotFound]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[board.StoreFailed]("failure", f.Text)
+			return e
+		case "Invalid":
+			let e = try rpc.Decode[board.Invalid]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Wait failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[board.WaitReply]("value", text)
+	try exactBoardWaitReply(v)
+	v
+}
+
+// Wait calls board.Api's Wait on the server, as WaitChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Wait(client Client, input board.WaitInput) board.WaitReply fails board.Unauthenticated | board.Gone | board.BoardNotFound | board.StoreFailed | board.Invalid {
+	try WaitChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[board.WaitReply](u)
+	case rpc.Transport as t:
+		return rpc.Lost[board.WaitReply](t)
+	}
+}
+
 // PostChecked calls board.Api's Post on the server; the wire's failures are
 // typed failures.
 func PostChecked(client Client, input board.PostInput) board.PostReply fails board.Unauthenticated | board.Gone | board.BoardNotFound | board.StoreFailed | board.Forbidden | board.Invalid | board.BoardArchived | board.NotFound | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.ReservedLabel | rpc.Unrepresentable | rpc.Transport {

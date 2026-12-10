@@ -24,6 +24,8 @@ type SearchRequest = boardapi.SearchRequest
 
 type EventsRequest = boardapi.EventsRequest
 
+type WaitRequest = boardapi.WaitRequest
+
 type PostRequest = boardapi.PostRequest
 
 type ThreadReplyRequest = boardapi.ThreadReplyRequest
@@ -100,6 +102,13 @@ func exactSearchRequest(v SearchRequest) fails rpc.Unrepresentable {
 
 func exactEventsRequest(v EventsRequest) fails rpc.Unrepresentable {
 	exactBoardEventsInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactWaitRequest(v WaitRequest) fails rpc.Unrepresentable {
+	exactBoardWaitInput(v.Input) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("input", u)
 	}
@@ -235,6 +244,17 @@ func exactBoardEventsInput(v board.EventsInput) fails rpc.Unrepresentable {
 	exactOptionOptionInt(v.Limit) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("limit", u)
+	}
+}
+
+func exactBoardWaitInput(v board.WaitInput) fails rpc.Unrepresentable {
+	exactOptionOptionInt(v.After) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("after", u)
+	}
+	exactOptionOptionInt(v.TimeoutMs) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("timeoutMs", u)
 	}
 }
 
@@ -544,6 +564,17 @@ func exactBoardEventRow(v board.EventRow) fails rpc.Unrepresentable {
 	exactInt(v.At) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("at", u)
+	}
+}
+
+func exactBoardWaitReply(v board.WaitReply) fails rpc.Unrepresentable {
+	exactInt(v.Cursor) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("cursor", u)
+	}
+	exactSliceBoardEventRow(v.Rows) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("rows", u)
 	}
 }
 

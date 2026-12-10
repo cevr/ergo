@@ -34,6 +34,11 @@ func handle[R](tag string, payload string, answer func(r Request) boardapi.Outco
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
+	case WaitRequest as r:
+		exactWaitRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
 	case EditRequest as r:
 		exactEditRequest(r) catch {
 		case rpc.Unrepresentable as u:
@@ -134,6 +139,13 @@ func handle[R](tag string, payload string, answer func(r Request) boardapi.Outco
 		case boardapi.EventsReply as reply:
 			let v = reply.Value
 			exactBoardEventsReply(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case boardapi.WaitReply as reply:
+			let v = reply.Value
+			exactBoardWaitReply(v) catch {
 			case rpc.Unrepresentable as u:
 				return rpc.Refuse[string](u)
 			}
@@ -444,6 +456,11 @@ func Fits(r Request, o boardapi.Outcome) bool {
 		case rpc.Unrepresentable:
 			return false
 		}
+	case boardapi.WaitRequest as x:
+		exactWaitRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
 	case boardapi.EditRequest as x:
 		exactEditRequest(x) catch {
 		case rpc.Unrepresentable:
@@ -529,6 +546,11 @@ func Fits(r Request, o boardapi.Outcome) bool {
 			}
 		case boardapi.EventsReply as reply:
 			exactBoardEventsReply(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case boardapi.WaitReply as reply:
+			exactBoardWaitReply(reply.Value) catch {
 			case rpc.Unrepresentable:
 				return false
 			}
