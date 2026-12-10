@@ -149,7 +149,6 @@ docs/specs/repo-layout.md	-	the repository's target layout and the paths the lay
 docs/specs/stage0-bump.md	-	Stage0 bump
 docs/specs/supported-backends.md	-	what a supported backend is: the contracts, their laws, and the qualification receipt a provider row needs
 docs/specs/workspace.md	-	workspace defaults: discovery with no configuration, affected across modules, the repository as its own monorepo, workspace observability, one store; units WS-1 to WS-8
-docs/testing.md	-	delete: TOOLING (merged into its home)
 docs/tooling.md	-	the repository's own tooling rules: gate tiers, mutant ledger, closure rule, toolchain pin, regeneration order
 docs/wayfinder/ARCHIVE.md	-	delete: DEL-DEAD
 docs/why.md	-	what the compiler checks, shown with programs: the old README's tour, to be rewritten as checked files (SITE-WHY)

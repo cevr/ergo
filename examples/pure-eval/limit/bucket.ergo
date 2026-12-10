@@ -2,7 +2,7 @@
 // over values. A bucket holds tokens up to its capacity; each request costs
 // tokens; time refills the bucket at its rate. No function here has a
 // capability, so `ergo check` runs this package's tests and laws itself,
-// with no Go build (docs/testing.md, Check-time evaluation).
+// with no Go build.
 
 // Bucket is a token bucket: it holds Tokens, at most Capacity, and gains
 // Rate tokens each tick.

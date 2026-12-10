@@ -7,7 +7,7 @@ func td(name string) string { return Dir + "/testdata/" + name }
 // the files each reads (Rule.Inputs). TestMemoKeepsWhatARuleReads holds
 // each list to what its rule reads.
 var Rules = []Rule{
-	{Name: "AnswerStoresHaveARow", Check: AnswerStoresHaveARow, Inputs: []string{"docs/testing.md", "*.go"}},
+	{Name: "AnswerStoresHaveARow", Check: AnswerStoresHaveARow, Inputs: []string{td("answer-stores.txt"), "*.go"}},
 	{Name: "AtlasNeverPrintsAKey", Check: AtlasNeverPrintsAKey, Inputs: []string{"modules/atlas/*.ergo", "examples/atlas/*.ergo"}},
 	{Name: "AtlasPrintersMaskLogins", Check: AtlasPrintersMaskLogins, Inputs: []string{"modules/atlas/*.ergo", "examples/atlas/*.ergo"}},
 	{Name: "CheckerNamesNoStdPackage", Check: CheckerNamesNoStdPackage, Inputs: []string{"internal/stage0/check/*.go", "!*_test.go", td("std-names-allow.txt")}},

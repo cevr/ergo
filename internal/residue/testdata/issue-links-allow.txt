@@ -8,5 +8,4 @@ docs/receipts/	RECEIPTS
 docs/research/	DEL-RESEARCH
 docs/specs/custom-lint.md	SPECS-CITED
 docs/specs/formatting.md	SPECS-CITED
-docs/testing.md	TOOLING
 docs/wayfinder/	WAYFINDER
