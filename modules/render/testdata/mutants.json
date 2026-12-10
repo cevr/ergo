@@ -119,6 +119,40 @@
       "killers": [
         "modules/render/query:law:HitAgreesWithPaint"
       ]
+    },
+    {
+      "name": "render-api-frame-sides-swapped",
+      "origin": "wf10 RENDER-W1-API",
+      "file": "modules/render/api/api.ergo",
+      "decl": "Frame",
+      "from": "Picture{W: f.W, H: f.H, Pix: f.Pix}",
+      "to": "Picture{W: f.H, H: f.W, Pix: f.Pix}",
+      "rule": "A frame is as wide and as high as asked.",
+      "anchor": {
+        "tests": [
+          "modules/render/api:law:Api.FrameIsTheSize"
+        ]
+      },
+      "killers": [
+        "modules/render/api:law:Api.FrameIsTheSize"
+      ]
+    },
+    {
+      "name": "render-api-tree-ignores-clip",
+      "origin": "wf10 RENDER-W1-API",
+      "file": "modules/render/api/api.ergo",
+      "decl": "walk",
+      "from": "Shown: scene.Cut(f.Bounds, clip)})",
+      "to": "Shown: f.Bounds})",
+      "rule": "A fill's shown bounds are cut by its clips and the frame, as the hit test cuts them.",
+      "anchor": {
+        "tests": [
+          "modules/render/api:law:Api.HitIsTheTreesLastFill"
+        ]
+      },
+      "killers": [
+        "modules/render/api:law:Api.HitIsTheTreesLastFill"
+      ]
     }
   ]
 }

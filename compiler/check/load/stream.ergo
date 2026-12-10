@@ -187,9 +187,15 @@ func artOf(u Unit, l loaded) Art {
 
 // prepare is u's Art as Step with keep makes it, binding against arts and
 // reading have0 for its imports' interfaces, without typing u: what an
-// importer reads of a package outside the run (OutsideArts).
+// importer reads of a package outside the run (Prepare).
 func prepare(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, threads int) Art {
 	artOf(u, loadOne(u, arts, have0, threads))
+}
+
+// Prepare is u's Art without typing u, for a package outside the corpus
+// whose imports are held in arts.
+func Prepare(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, threads int) Art {
+	prepare(u, arts, have0, threads)
 }
 
 // TypingPaths is the packages a package at path whose imports are imports
