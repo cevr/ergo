@@ -575,7 +575,9 @@ func machoExecSeededMain() Object fails UndefinedLabel | Unencodable {
 	let mut o = NewObject(ArchARM64)
 	let callee = o.EnsureUndefSym("macho_answer")
 	let mut a = NewArm64Asm()
+	a.a64Put(A64Inst{Form: A64StpPre, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: -16, Imm2: 0, Cond: uint8(0)})
 	a.Call(callee)
+	a.a64Put(A64Inst{Form: A64LdpPost, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: 16, Imm2: 0, Cond: uint8(0)})
 	a.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
 	let _ = try EmitFunc(&o, "main", BindGlobal, &a)
 	o
@@ -589,8 +591,10 @@ func machoExecSeededMain() Object fails UndefinedLabel | Unencodable {
 // sizeofcmds the sum of the cmdsize fields (each a multiple of 8),
 // segments 16384-aligned and disjoint in file and memory, __PAGEZERO
 // present, LC_MAIN's entryoff inside __text at the entry symbol (whose
-// BL lands on the callee, whose ADRP+ADD pair addresses the seeded
-// word), __LINKEDIT ending at the file's end, and the signature
+// first instruction stores x30 before its BL, a load of x30 sits
+// between that BL and its RET — so the RET cannot jump to itself —
+// the BL lands on the callee, whose ADRP+ADD pair addresses the
+// seeded word), __LINKEDIT ending at the file's end, and the signature
 // verifying over the final image.
 law MachOExecutableIsWellFormed(seed uint64) {
 	let want = uint64(1) + seed%uint64(1000)
@@ -755,7 +759,18 @@ law MachOExecutableIsWellFormed(seed uint64) {
 	case option.None:
 		return false
 	}
-	let blWord = ReadU32At(img, int(entryOff)) catch {
+	let stpWord = ReadU32At(img, int(entryOff)) catch {
+	case Short:
+		return false
+	}
+	let stp = DecodeA64(stpWord) catch {
+	case NotA64:
+		return false
+	}
+	if stp.Form != A64StpPre || stp.Ra != A64Lr {
+		return false
+	}
+	let blWord = ReadU32At(img, int(entryOff)+4) catch {
 	case Short:
 		return false
 	}
@@ -763,7 +778,29 @@ law MachOExecutableIsWellFormed(seed uint64) {
 	case NotA64:
 		return false
 	}
-	if bl.Form != A64Bl || l.Entry+bits.Unsigned64(int64(bl.Imm)) != ansAddr {
+	if bl.Form != A64Bl || l.Entry+uint64(4)+bits.Unsigned64(int64(bl.Imm)) != ansAddr {
+		return false
+	}
+	let ldpWord = ReadU32At(img, int(entryOff)+8) catch {
+	case Short:
+		return false
+	}
+	let ldp = DecodeA64(ldpWord) catch {
+	case NotA64:
+		return false
+	}
+	if ldp.Form != A64LdpPost || ldp.Ra != A64Lr {
+		return false
+	}
+	let retWord = ReadU32At(img, int(entryOff)+12) catch {
+	case Short:
+		return false
+	}
+	let ret = DecodeA64(retWord) catch {
+	case NotA64:
+		return false
+	}
+	if ret.Form != A64Ret {
 		return false
 	}
 	let ansOff = int(ansAddr - textVmAddr + textFileOff)

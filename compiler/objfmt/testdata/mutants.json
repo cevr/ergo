@@ -802,6 +802,16 @@
       "to": "",
       "rule": "The executable carries a __PAGEZERO segment (vmaddr 0, vmsize 0x100000000, no file bytes) before __TEXT.",
       "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-executable-main-saves-no-link-register",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "machoExecSeededMain",
+      "from": "\ta.a64Put(A64Inst{Form: A64StpPre, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: -16, Imm2: 0, Cond: uint8(0)})\n",
+      "to": "",
+      "rule": "The seeded main stores x30 before its BL (and loads it back before RET), so its RET does not jump to itself.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
     }
   ]
 }
