@@ -1,5 +1,5 @@
 {
-  "about": "compiler/hygiene: SpecProse, the Ergo twin of internal/residue's specProse: the normative lines of a spec text, outside fences, headings, Status lines and Prior art sections, with inline code, link targets and inline prior art removed. compiler/hygiene: the spec allowlist judge (ParseSpecAllow and SpecRuleProblems, the Ergo twins of internal/residue's readSpecAllow and specRuleProblems). Mutants of compiler/hygiene's glossary wire rule, each killed by the law beside the code it changes. compiler/hygiene: the Ergo twins of the repository residue rules, each killed by a law beside the code it changes. Mutants of compiler/hygiene, each killed by a law beside the code it changes.",
+  "about": "compiler/hygiene: the repository's own rules written in Ergo, each the twin of a rule of internal/residue; a row names the rule's function it mutates.",
   "mutants": [
     {
       "name": "hygiene-spec-prose-fence-never-closes",
