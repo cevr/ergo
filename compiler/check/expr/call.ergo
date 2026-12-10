@@ -245,6 +245,14 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: written[0], Code: "S108", Message: "decode takes a wire type: \(wr)"})
 		}
 		decodeCall(s, k, t, x, written[0])
+		// The call is a value of T (wirecall.go decodeCall: operand typ t),
+		// its reader typed on its own; a T that is no wire type leaves it
+		// untyped, as the Go checker's bad operand.
+		args(s, k, t, c, []dense.ID[store.TKey]{})
+		if wr != "" {
+			return option.None
+		}
+		return some(dt)
 	}
 	if isBuiltin(k, *t, fun, "wired") {
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "wired[T] is a row, not a function: write it in a fails or needs row (types.md, Codecs 2, 8)"})

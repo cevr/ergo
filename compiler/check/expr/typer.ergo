@@ -2862,6 +2862,53 @@ law TuplePatternsInFieldsAreTyped(n int) {
 	calls == 1
 }
 
+// BuiltinDecodeCallIsTyped: the call decode[T](r) in a builtin wrapper
+// (std codec's Decode) is a value of T, its written type argument, as
+// the Go checker types it (wirecall.go decodeCall), neither of the
+// reader's type nor untyped; so is decode[int](r) outside a wrapper.
+law BuiltinDecodeCallIsTyped(n int) {
+	let src = "type Src { At int }\n\ntype Pt { X int }\n\n// ergo:builtin decode\nfunc Decode[T wire](r Src) T fails wired[T] needs wired[T] { try decode[T](r) }\n\nfunc direct(r Src) int { decode[int](r) + \(n % 7) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut got = []string{}
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KCallExpr && syntax.KindOf(tr, syntax.CallExprOf(tr, x).Fun) == syntax.KIndexExpr {
+			let text = syntax.SourceOf(files[0].Parsed)[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)]
+			let at = bind.PNodeOf(ps, 0, x)
+			let mut kind = "untyped"
+			for e in t.Entries {
+				if e.At == at {
+					kind = builtinDecodeKind(s, e.T)
+				}
+			}
+			got = got.Append("\(text) \(kind)")
+		}
+	}
+	got == []string{"decode[T](r) param", "decode[int](r) basic"}
+}
+
+// builtinDecodeKind names ty for BuiltinDecodeCallIsTyped: a named
+// type's name, else its kind's word.
+func builtinDecodeKind(s store.Store, ty dense.ID[store.TKey]) string {
+	let u = infer.Unmarked(s, ty)
+	let kind = store.KindOfType(s, u)
+	if kind == store.KNamed {
+		store.TypeNameText(s, store.ArgOf(s, u))
+	} else if kind == store.KParam {
+		"param"
+	} else if kind == store.KBasic {
+		"basic"
+	} else {
+		"other"
+	}
+}
+
 // PositionalRecordPatternsAreTyped: the names an all-positional record
 // pattern binds (case Some{xs}, case Pair{a, b}) take their field's type
 // in declaration order, as a keyed element's name does, so a generic call
