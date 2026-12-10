@@ -164,7 +164,7 @@
       "name": "vr-backlog-scope-not-stopped",
       "origin": "wf10 V-VERIFY-RUNNER-BACKLOG-SCOPE-NAME r1",
       "file": "scripts/verify-runner/backlog.sh",
-      "from": "\tsystemctl --user stop \"$U.scope\" 2>/dev/null || :\n",
+      "from": "\tsystemctl --user kill -s KILL \"$U.scope\" 2>/dev/null || :\n\tsystemctl --user stop \"$U.scope\" 2>/dev/null || :\n\ti=0\n\twhile [ $i -lt 50 ] && systemctl --user is-active --quiet \"$U.scope\" 2>/dev/null; do\n\t\tsleep 0.1\n\t\ti=$((i + 1))\n\tdone\n",
       "to": "",
       "rule": "The item's scope is stopped after the item ends, so a process the item left behind no longer holds the scope active and refuses the fixed name to the next item.",
       "killers": [
@@ -180,6 +180,28 @@
       "rule": "An item's scope is collected when it ends, and a failed scope of the name is reset before the next start, so an item killed for memory no longer refuses the fixed name to the next item.",
       "killers": [
         "scripts/verify-runner:TestBacklogRunsTheItemAfterAScopeThatDidNotEnd"
+      ]
+    },
+    {
+      "name": "verify-runner-stopitem-no-sigkill",
+      "origin": "wf10 VERIFY-RUNNER-SIGKILLS-LINGERING-SCOPES-AND-UNIQUIFIES-STEP-UNITS r1",
+      "file": "scripts/verify-runner/backlog.sh",
+      "from": "\tsystemctl --user kill -s KILL \"$U.scope\" 2>/dev/null || :\n",
+      "to": "",
+      "rule": "stopitem sends SIGKILL before stopping the backlog item's scope so a lingering child cannot stall or handle SIGTERM.",
+      "killers": [
+        "scripts/verify-runner:TestBacklogRunsTheItemAfterAScopeThatDidNotEnd"
+      ]
+    },
+    {
+      "name": "verify-runner-step-no-cleanup",
+      "origin": "wf10 VERIFY-RUNNER-SIGKILLS-LINGERING-SCOPES-AND-UNIQUIFIES-STEP-UNITS r1",
+      "file": "scripts/verify-runner/run.sh",
+      "from": "\tsystemctl --user kill -s KILL \"$STEP.scope\" 2>/dev/null || :\n\tsystemctl --user stop \"$STEP.scope\" 2>/dev/null || :\n\ti=0\n\twhile [ $i -lt 50 ] && systemctl --user is-active --quiet \"$STEP.scope\" 2>/dev/null; do\n\t\tsleep 0.1\n\t\ti=$((i + 1))\n\tdone\n\tsystemctl --user reset-failed \"$STEP.scope\" 2>/dev/null || :\n",
+      "to": "",
+      "rule": "step SIGKILLs, stops, and resets its transient scope after each step so lingering children cannot leak or collide.",
+      "killers": [
+        "scripts/verify-runner:TestRunStepScopeDoesNotCollideOnLingeringChild"
       ]
     }
   ]
