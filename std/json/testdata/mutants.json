@@ -122,6 +122,54 @@
       "killers": [
         "std/json:law:CursorAgreesWithGo"
       ]
+    },
+    {
+      "name": "json-swar-misses-control-byte-0x1f",
+      "origin": "STD-JSON-SIMD-SKIP",
+      "file": "std/json/native.ergo",
+      "decl": "swarStrSpecialMask",
+      "from": "\tlet lo = ^((w & 0x7f7f7f7f7f7f7f7f) + 0x6060606060606060) & 0x8080808080808080",
+      "to": "\tlet lo = ^((w & 0x7f7f7f7f7f7f7f7f) + 0x6161616161616161) & 0x8080808080808080",
+      "rule": "A control byte 0x1f ends a clean string interior: the below-0x20 SWAR lanes flag it.",
+      "killers": [
+        "std/json:law:WordSkipAgreesWithByteSkip"
+      ]
+    },
+    {
+      "name": "json-swar-misses-backslash-lane7",
+      "origin": "STD-JSON-SIMD-SKIP",
+      "file": "std/json/native.ergo",
+      "decl": "swarStrSpecialMask",
+      "from": "\tlet slash = swarZeroMask(w ^ 0x5c5c5c5c5c5c5c5c)",
+      "to": "\tlet slash = swarZeroMask(w ^ 0x005c5c5c5c5c5c5c)",
+      "rule": "A backslash in lane 7 (the top byte) of a word ends a clean string interior.",
+      "killers": [
+        "std/json:law:WordSkipAgreesWithByteSkip"
+      ]
+    },
+    {
+      "name": "json-swar-off-by-one-tail",
+      "origin": "STD-JSON-SIMD-SKIP",
+      "file": "std/json/native.ergo",
+      "decl": "strInteriorWordEnd",
+      "from": "\tfor i < n {",
+      "to": "\tfor i < n-1 {",
+      "rule": "The scalar tail inspects the last byte: a special byte there is the word scan's end.",
+      "killers": [
+        "std/json:law:WordSkipAgreesWithByteSkip"
+      ]
+    },
+    {
+      "name": "json-swar-highbit-utf8-bypass",
+      "origin": "STD-JSON-SIMD-SKIP",
+      "file": "std/json/native.ergo",
+      "decl": "swarStrSpecialMask",
+      "from": "\tlet hi = w & 0x8080808080808080",
+      "to": "\tlet hi = uint64(0)",
+      "rule": "A byte at or above 0x80 (invalid UTF-8 or a multi-byte lead) ends a clean string interior and goes to the scalar loop.",
+      "killers": [
+        "std/json:law:WordSkipAgreesWithByteSkip"
+      ]
     }
   ]
 }
