@@ -612,6 +612,40 @@
       "killers": [
         "modules/render/api:law:Api.HitIsTheTreesLastFill"
       ]
+    },
+    {
+      "name": "render-mp4-drops-second-frame",
+      "origin": "RENDER-MP4-MULTI-FRAME-CLIP",
+      "file": "modules/render/mp4/mp4.ergo",
+      "decl": "Encode",
+      "from": "for i in 0..c.Frames.Len() {",
+      "to": "for i in 0..1 {",
+      "rule": "Every frame a clip holds is one video sample, so a file of only the first frame round-trips to a clip with fewer frames.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+      ]
+    },
+    {
+      "name": "render-mp4-wrong-fps-timescale",
+      "origin": "RENDER-MP4-MULTI-FRAME-CLIP",
+      "file": "modules/render/mp4/mp4.ergo",
+      "decl": "videoTrak",
+      "from": "let mdhd = fullBox(kindMdhd, 0, 0, mdhdBody(p.fps, p.sizes.Len()))",
+      "to": "let mdhd = fullBox(kindMdhd, 0, 0, mdhdBody(movieTimescale, p.sizes.Len()))",
+      "rule": "A video track's mdhd timescale is the clip's frame rate, so Decode gives back the same Fps.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+      ]
     }
   ]
 }
