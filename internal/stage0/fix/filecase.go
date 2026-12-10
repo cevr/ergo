@@ -33,6 +33,10 @@ type FileCaseOptions struct {
 	Paths  []string
 	Write  bool
 	Config *lint.Configuration
+	// Session, when set, is the run's shared check (stage0front.
+	// CheckSession): a package it already checked with the same texts
+	// and options is taken, not checked again.
+	Session *stage0front.CheckSession
 }
 
 // FileCaseRename describes one planned or applied file or directory rename.
@@ -232,7 +236,7 @@ func runFileCaseScope(sc *fileCaseScope, opts FileCaseOptions) (FileCaseReport, 
 		return rep, nil
 	}
 
-	filesRel, dirsRel, pkgByRelDir, suppressed, fileTexts, err := walkAndInspectScope(sc, conf)
+	filesRel, dirsRel, pkgByRelDir, suppressed, fileTexts, err := walkAndInspectScope(sc, conf, opts.Session)
 	if err != nil {
 		return rep, err
 	}
@@ -361,7 +365,7 @@ func targetCoversFile(targets []fileCaseTarget, absFile string) bool {
 	return false
 }
 
-func walkAndInspectScope(sc *fileCaseScope, conf *lint.Configuration) (
+func walkAndInspectScope(sc *fileCaseScope, conf *lint.Configuration, s *stage0front.CheckSession) (
 	filesRel []string,
 	dirsRel []string,
 	pkgByRelDir map[string]*packageInfo,
@@ -433,7 +437,7 @@ func walkAndInspectScope(sc *fileCaseScope, conf *lint.Configuration) (
 	})
 
 	// Check packages to resolve imports/uses for import rewriting and suppression evaluation.
-	if err := inspectPackages(sc, conf, filesRel, fileTexts, pkgByRelDir, suppressed); err != nil {
+	if err := inspectPackages(sc, conf, filesRel, fileTexts, pkgByRelDir, suppressed, s); err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
 	return filesRel, dirsRel, pkgByRelDir, suppressed, fileTexts, nil
@@ -446,6 +450,7 @@ func inspectPackages(
 	fileTexts map[string]string,
 	pkgByRelDir map[string]*packageInfo,
 	suppressed map[string]bool,
+	s *stage0front.CheckSession,
 ) error {
 	pkgDirsSet := map[string]bool{}
 	for _, rel := range filesRel {
@@ -465,7 +470,7 @@ func inspectPackages(
 				if checked[t.Dir] {
 					continue
 				}
-				a, cerr := stage0front.CheckDir(t.Dir)
+				a, cerr := checkDir(s, t.Dir)
 				if cerr != nil {
 					continue
 				}
@@ -481,7 +486,7 @@ func inspectPackages(
 		if d != "." {
 			absDir = filepath.Join(sc.root, filepath.FromSlash(d))
 		}
-		a, cerr := stage0front.CheckDir(absDir)
+		a, cerr := checkDir(s, absDir)
 		if cerr == nil {
 			recordCheckedAnalysis(sc, conf, a, pkgByRelDir, suppressed, nil)
 		}

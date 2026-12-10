@@ -125,15 +125,17 @@ func stdTypesSourceWith(src, name string, lookup func(string) (stdTypeSpec, bool
 // at dir over texts (keyed by absolute file path). Rewrites are kept only when
 // the rewritten package checks with the same diagnostics.
 func StdTypesPackage(dir string, texts map[string]string) (map[string]string, []StdTypeRewrite, error) {
-	return stdTypesPackageWith(dir, texts, stdTypeFor)
+	return stdTypesPackageWith(nil, dir, texts, stdTypeFor)
 }
 
-func stdTypesPackageWith(dir string, texts map[string]string, lookup func(string) (stdTypeSpec, bool)) (map[string]string, []StdTypeRewrite, error) {
+// stdTypesPackageWith is StdTypesPackage through the run's shared session
+// when there is one.
+func stdTypesPackageWith(s *stage0front.CheckSession, dir string, texts map[string]string, lookup func(string) (stdTypeSpec, bool)) (map[string]string, []StdTypeRewrite, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return texts, nil, err
 	}
-	a, err := stage0front.CheckDirOptions(abs, texts, check.Options{})
+	a, err := checkDirOptions(s, abs, texts, check.Options{})
 	if err != nil {
 		return texts, nil, err
 	}
@@ -149,11 +151,11 @@ func stdTypesPackageWith(dir string, texts map[string]string, lookup func(string
 	if err != nil || len(rewrites) == 0 {
 		return out, rewrites, err
 	}
-	before, err := flatVerdict(abs, texts)
+	before, err := flatVerdictIn(s, abs, texts)
 	if err != nil {
 		return texts, nil, err
 	}
-	after, err := flatVerdict(abs, out)
+	after, err := flatVerdictIn(s, abs, out)
 	if err != nil {
 		return texts, nil, err
 	}
@@ -180,7 +182,7 @@ func runStdTypesWith(opts Options, lookup func(string) (stdTypeSpec, bool)) (Std
 			return rep, err
 		}
 		stdRoot = abs
-		if err := runStdTypesStd(&rep, stdRoot, lookup); err != nil {
+		if err := runStdTypesStd(&rep, stdRoot, lookup, opts.Session); err != nil {
 			return rep, err
 		}
 	}
@@ -213,7 +215,7 @@ func runStdTypesWith(opts Options, lookup func(string) (stdTypeSpec, bool)) (Std
 			}
 			texts[f] = string(b)
 		}
-		out, rewrites, err := stdTypesPackageWith(abs, texts, lookup)
+		out, rewrites, err := stdTypesPackageWith(opts.Session, abs, texts, lookup)
 		if err != nil {
 			rep.Errs = append(rep.Errs, err.Error())
 			return nil
@@ -287,7 +289,7 @@ func runStdTypesWith(opts Options, lookup func(string) (stdTypeSpec, bool)) (Std
 				for _, p := range stdlib.Packages() {
 					doneDir[filepath.Join(stdRoot, filepath.FromSlash(p))] = true
 				}
-				return runStdTypesStd(&rep, stdRoot, lookup)
+				return runStdTypesStd(&rep, stdRoot, lookup, opts.Session)
 			}
 			targets, err := stage0front.DiscoverPackages(mod)
 			if err != nil {
@@ -317,7 +319,7 @@ func runStdTypesWith(opts Options, lookup func(string) (stdTypeSpec, bool)) (Std
 	return rep, nil
 }
 
-func runStdTypesStd(rep *StdTypesReport, stdRoot string, lookup func(string) (stdTypeSpec, bool)) error {
+func runStdTypesStd(rep *StdTypesReport, stdRoot string, lookup func(string) (stdTypeSpec, bool), s *stage0front.CheckSession) error {
 	for _, pkgPath := range stdlib.Packages() {
 		dir := filepath.Join(stdRoot, filepath.FromSlash(pkgPath))
 		if genmark.Held(dir) {
@@ -349,7 +351,7 @@ func runStdTypesStd(rep *StdTypesReport, stdRoot string, lookup func(string) (st
 			continue
 		}
 		if isBootstrapStdPath(pkgPath) {
-			a, err := stage0front.CheckDirOptions(dir, texts, check.Options{})
+			a, err := checkDirOptions(s, dir, texts, check.Options{})
 			if err != nil {
 				rep.Errs = append(rep.Errs, dir+": "+err.Error())
 				continue
@@ -367,11 +369,11 @@ func runStdTypesStd(rep *StdTypesReport, stdRoot string, lookup func(string) (st
 			if len(rewrites) == 0 {
 				continue
 			}
-			before, err := flatVerdict(dir, texts)
+			before, err := flatVerdictIn(s, dir, texts)
 			if err != nil {
 				return err
 			}
-			after, err := flatVerdict(dir, out)
+			after, err := flatVerdictIn(s, dir, out)
 			if err != nil {
 				return err
 			}

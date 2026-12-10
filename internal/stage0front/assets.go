@@ -505,8 +505,8 @@ func (l *loader) checkAssetPackage(p *loadedPackage) {
 		syntax: res.GenFile,
 	}}
 	if l.cache != nil {
-		if ckey, cacheable := l.cache.key(l, p, p.path); cacheable {
-			if pkg, ok := l.cache.reuse(l, p, ckey); ok {
+		if ckey, cacheable := l.cache.key(l, p, p.path, checkMode(l.opts, l.cache.legacyOn())); cacheable {
+			if pkg, _, ok := l.cache.reuse(l, p, ckey); ok {
 				pkg.Name = syntax.AssetStem(meta.relPath)
 				if pkg.Derive == nil {
 					pkg.Derive = &check.DeriveRecord{}

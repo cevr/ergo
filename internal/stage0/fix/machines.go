@@ -26,7 +26,7 @@ func MachinesSource(src, name string) (string, []StdTypeRewrite, error) {
 // in the package at dir over texts (keyed by absolute file path). Rewrites are
 // kept only when the rewritten package checks with the same diagnostics.
 func MachinesPackage(dir string, texts map[string]string) (map[string]string, []StdTypeRewrite, error) {
-	return stdTypesPackageWith(dir, texts, machineTypeFor)
+	return stdTypesPackageWith(nil, dir, texts, machineTypeFor)
 }
 
 // RunMachines rewrites Unit-9 prelude machine type/variant references across

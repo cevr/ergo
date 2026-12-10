@@ -2,7 +2,10 @@ package stage0front
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/cevr/ergo/internal/stage0/check"
@@ -34,6 +37,74 @@ type CheckCache struct {
 	mu      sync.Mutex
 	u       *snapshot.UserExport
 	entries map[string]cacheEntry // by key
+	// legacy, when non-nil, is the old rule's pair recorder of a shared
+	// session (CheckSession): each check's pairs are kept with its entry
+	// and reported, as the check reported them, when the entry is reused
+	// (ergo fix).
+	legacy *legacyHook
+	// live keeps checked packages as they are instead of writing
+	// segments (CheckSession): the session's checks are in this process,
+	// so a package is handed back, not exported and decoded.
+	live bool
+	// generation names the std the entries were checked against: an
+	// entry made before std was checked again (a --std respell) is not
+	// taken after (Reset).
+	generation uint64
+}
+
+// Reset drops every entry: the caller checked std again from other
+// sources, so no earlier result holds.
+func (c *CheckCache) Reset() {
+	c.mu.Lock()
+	c.u, c.entries = nil, map[string]cacheEntry{}
+	c.generation++
+	c.mu.Unlock()
+}
+
+// legacyHook holds the recorder of the old rule's pairs that one
+// CheckSession reports to while it is set (ergo fix's implements pass).
+type legacyHook struct {
+	mu sync.Mutex
+	fn func(p check.LegacyPair, sitePkg string)
+}
+
+// set replaces the hook, or clears it when f is nil.
+func (h *legacyHook) set(f func(p check.LegacyPair, sitePkg string)) {
+	h.mu.Lock()
+	h.fn = f
+	h.mu.Unlock()
+}
+
+// active reports whether a hook is set.
+func (h *legacyHook) active() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.fn != nil
+}
+
+// legacyOn reports whether a check now runs with the old rule's recorder
+// (ergo fix's implements pass): such a check is another mode
+// (sessionMode, checkMode).
+func (c *CheckCache) legacyOn() bool {
+	return c.legacy != nil && c.legacy.active()
+}
+
+// record reports a pair to the hook, when one is set.
+func (h *legacyHook) record(p check.LegacyPair, sitePkg string) {
+	h.mu.Lock()
+	f := h.fn
+	h.mu.Unlock()
+	if f != nil {
+		f(p, sitePkg)
+	}
+}
+
+// legacyPair is one pair the old rule admitted, with the import path of
+// the package whose text held its site, as the check that recorded it
+// passed them to check.RecordLegacyWithSite.
+type legacyPair struct {
+	p       check.LegacyPair
+	sitePkg string
 }
 
 // cacheEntry is one package's last clean check.
@@ -48,10 +119,245 @@ type cacheEntry struct {
 	// a superset as bindings are: an edit of a body checks it again.
 	goBodies map[string]string
 	files    int
+	// pairs are the old rule's pairs this check recorded, in order, with
+	// the package whose text held each site (legacy, CheckSession).
+	pairs []legacyPair
+	// pkg is the checked package itself, kept by a live cache
+	// (CheckSession): a session checks in this process and hands the
+	// package back whole, where a segment cache decodes it.
+	pkg *check.Package
 }
 
 // NewCheckCache returns an empty cache.
 func NewCheckCache() *CheckCache { return &CheckCache{entries: map[string]cacheEntry{}} }
+
+// CheckSession is one command's shared check (ergo fix): every package a
+// pass checks is kept in one CheckCache, so a later pass that checks the
+// same folder with the same texts and the same check options takes it
+// instead of checking again, and the old rule's pairs each check
+// recorded are reported as it reported them when the result is taken.
+// A package is identified by its folder, its files' bytes, the
+// environment, its imports' interfaces, the check options and the role
+// it is checked in (a program root is checked as main, an import under
+// its path): a result is reused while those are equal.
+type CheckSession struct {
+	c  *CheckCache
+	mu sync.Mutex
+	// dirs are whole results by folder and mode: a pass that checks the
+	// same folder again with the same texts reads this instead of
+	// loading and parsing the program again.
+	dirs map[string]sessionResult
+}
+
+// sessionResult is one folder's whole check.
+type sessionResult struct {
+	a     Analysis
+	texts map[string]string // absolute file → the text its check read
+	clean bool              // it has no diagnostics
+}
+
+// NewCheckSession returns an empty session.
+func NewCheckSession() *CheckSession {
+	return &CheckSession{
+		c:    &CheckCache{entries: map[string]cacheEntry{}, legacy: &legacyHook{}, live: true},
+		dirs: map[string]sessionResult{},
+	}
+}
+
+// sessionMode is the part of a folder's identity the check options
+// decide: the clause writer changes a check's diagnostics and clauses.
+// probe is set while the old rule's recorder is installed (ergo fix's
+// implements pass): recording a pair runs the old rule's probe, which
+// does type work a check without it does not, so a package at its type
+// budget can be refused only with the recorder on (type budget, D16).
+// The two are different checks, and only a clean probe check answers a
+// plain one.
+func sessionMode(opts check.Options, probe bool) string {
+	return fmt.Sprintf("infer=%t place=%t probe=%t", opts.Infer, opts.PlaceLaws, probe)
+}
+
+// sessionKey names one folder's result.
+func sessionKey(dir, mode string) string { return dir + "\x00" + mode }
+
+// analysisTexts is the text of every file an Analysis read, by absolute
+// path.
+func analysisTexts(a Analysis) map[string]string {
+	if a.program == nil {
+		return nil
+	}
+	paths := a.SourcePaths()
+	out := make(map[string]string, len(paths))
+	for rel, abs := range paths {
+		if text, ok := a.program.texts[rel]; ok {
+			out[abs] = text
+		}
+	}
+	return out
+}
+
+// lookup returns the folder's whole result kept under dir and mode.
+func (s *CheckSession) lookup(dir, mode string) (sessionResult, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.dirs[sessionKey(dir, mode)]
+	return e, ok
+}
+
+// matches reports whether e was made from contents (an overlay), or,
+// when contents is nil, from the files now on disk.
+func (e sessionResult) matches(contents map[string]string) bool {
+	if e.texts == nil {
+		return false
+	}
+	if contents == nil {
+		return sameDiskFiles(e.texts)
+	}
+	if len(contents) < len(e.texts) {
+		return false
+	}
+	for abs, text := range e.texts {
+		if contents[abs] != text {
+			return false
+		}
+	}
+	return true
+}
+
+// take returns the folder's whole result when it was made from the same
+// texts.
+func (s *CheckSession) take(dir, mode string, contents map[string]string) (Analysis, bool) {
+	e, ok := s.lookup(dir, mode)
+	if !ok {
+		return Analysis{}, false
+	}
+	if !e.matches(contents) {
+		return Analysis{}, false
+	}
+	return e.a, true
+}
+
+// takeCleanPlain returns the folder's clean result in the plain mode: a
+// clean check is the clause writer's too (plainMode), and a clean probe
+// check is a plain check's result too, since probing only adds work.
+func (s *CheckSession) takeCleanPlain(dir string, opts check.Options, contents map[string]string) (Analysis, bool) {
+	opts.Infer = false
+	for _, probe := range []bool{false, true} {
+		mode := sessionMode(opts, probe)
+		e, ok := s.lookup(dir, mode)
+		if !ok {
+			continue
+		}
+		if !e.clean {
+			continue
+		}
+		if !e.matches(contents) {
+			continue
+		}
+		return e.a, true
+	}
+	return Analysis{}, false
+}
+
+// sameDiskFiles reports whether the files a check read are still the
+// files on disk, with the folders' file lists unchanged.
+func sameDiskFiles(texts map[string]string) bool {
+	for abs, text := range texts {
+		data, err := os.ReadFile(abs)
+		if err != nil || string(data) != text {
+			return false
+		}
+	}
+	byDir := map[string][]string{}
+	for abs := range texts {
+		dir := filepath.Dir(abs)
+		byDir[dir] = append(byDir[dir], filepath.Base(abs))
+	}
+	for dir, names := range byDir {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return false
+		}
+		var now []string
+		for _, entry := range entries {
+			name := entry.Name()
+			if entry.IsDir() || !strings.HasSuffix(name, ".ergo") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+				continue
+			}
+			now = append(now, name)
+		}
+		slices.Sort(names)
+		slices.Sort(now)
+		if !slices.Equal(names, now) {
+			return false
+		}
+	}
+	return true
+}
+
+// put keeps the folder's whole result.
+func (s *CheckSession) put(dir, mode string, a Analysis) {
+	texts := analysisTexts(a)
+	if texts == nil {
+		return
+	}
+	s.mu.Lock()
+	s.dirs[sessionKey(dir, mode)] = sessionResult{a: a, texts: texts, clean: len(a.Diagnostics) == 0}
+	s.mu.Unlock()
+}
+
+// RecordLegacy sets the recorder of the old rule's pairs for the checks
+// this session runs and the results it takes, until restore is called.
+// A taken result reports the pairs its check recorded. It is for ergo
+// fix only, and not safe for concurrent checks.
+func (s *CheckSession) RecordLegacy(f func(p check.LegacyPair, sitePkg string)) (restore func()) {
+	s.c.legacy.set(f)
+	return func() { s.c.legacy.set(nil) }
+}
+
+// Reset drops every result the session holds: the caller checked std again
+// from other sources (ergo fix --std rewrote it), so no earlier result
+// holds.
+func (s *CheckSession) Reset() {
+	s.c.Reset()
+	s.mu.Lock()
+	s.dirs = map[string]sessionResult{}
+	s.mu.Unlock()
+}
+
+// CheckDir checks the package in the folder dir, and the local packages
+// it imports, through the session: a folder whose files are what its
+// earlier check read is taken, not loaded again.
+func (s *CheckSession) CheckDir(dir string) (Analysis, error) {
+	return s.CheckDirOptions(dir, nil, check.Options{})
+}
+
+// CheckDirOptions checks the package in the folder dir in the checker
+// modes opts selects, with contents replacing the text of existing files
+// (absolute, clean keys), through the session; it is CheckDirOptions with
+// the session's shared result. A folder whose check read the same texts is
+// taken, not loaded again; a clean check in the plain mode answers the
+// clause writer's (plainMode).
+func (s *CheckSession) CheckDirOptions(dir string, contents map[string]string, opts check.Options) (Analysis, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return Analysis{}, err
+	}
+	mode := sessionMode(opts, s.c.legacyOn())
+	if a, ok := s.take(abs, mode, contents); ok {
+		return a, nil
+	}
+	if opts.Infer {
+		if a, ok := s.takeCleanPlain(abs, opts, contents); ok {
+			return a, nil
+		}
+	}
+	a, err := checkDirSession(overlayFS{contents: contents}, abs, hostPlatform(), opts, s.c)
+	if err != nil {
+		return a, err
+	}
+	s.put(abs, mode, a)
+	return a, nil
+}
 
 // CheckDir is the package CheckDir with the cache: each package whose
 // check would be the one cached is taken from it (stage counter
@@ -63,11 +369,56 @@ func (c *CheckCache) CheckDir(dir string) (Analysis, error) {
 	return checkDirCached(hostFS{}, dir, hostPlatform(), c)
 }
 
-// key is the cache key of p checked as checkPath: its files' names and
-// bytes, the environment and the interface fingerprints of its imports.
-// ok is false when an import has no interface (it was not clean).
-func (c *CheckCache) key(l *loader, p *loadedPackage, checkPath string) (string, bool) {
-	parts := []string{"ergo-checkcache-1", p.path, checkPath, l.environment(p)}
+// checkMode is the part of the cache key the checker's options decide:
+// a package checked in another mode is another check (Options.Infer
+// writes the package's inferred clauses). The mapper cache itself is a
+// cache, not an input: its build id names its contents. probe is the old
+// rule's recorder (sessionMode): a probe check is another check.
+func checkMode(opts check.Options, probe bool) string {
+	return fmt.Sprintf("infer=%t place=%t probe=%t build=%q", opts.Infer, opts.PlaceLaws, probe, opts.MapperBuildID)
+}
+
+// plainMode is checkMode with the clause writer off. A clean check in the
+// plain mode is the check a clause-writer request would make: a clean
+// package has no site a clause would write (the checker reports each as
+// S101 or S102, or a hand-off as S108, under the plain mode), so it has
+// no inferred clause.
+func plainMode(opts check.Options, probe bool) string {
+	opts.Infer = false
+	return checkMode(opts, probe)
+}
+
+// stdIdentity names the std a check of this loader reads: std's one
+// checked graph, or the overlay a respell of std passes in.
+func (l *loader) stdIdentity() string {
+	if len(l.stdOverrides) == 0 {
+		return "std"
+	}
+	var b strings.Builder
+	paths := make([]string, 0, len(l.stdOverrides))
+	for path := range l.stdOverrides {
+		paths = append(paths, path)
+	}
+	slices.Sort(paths)
+	for _, path := range paths {
+		names := make([]string, 0, len(l.stdOverrides[path]))
+		for name := range l.stdOverrides[path] {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		for _, name := range names {
+			fmt.Fprintf(&b, "%q %q %q\n", path, name, l.stdOverrides[path][name])
+		}
+	}
+	return "std-overlay:" + fingerprint.Of(b.String())
+}
+
+// key is the cache key of p checked as checkPath in mode: its files'
+// names and bytes, the environment, and the interface fingerprints of its
+// imports. ok is false when an import has no interface (it was not
+// clean).
+func (c *CheckCache) key(l *loader, p *loadedPackage, checkPath, mode string) (string, bool) {
+	parts := []string{"ergo-checkcache-1", p.path, checkPath, mode, l.environment(p), l.stdIdentity(), fmt.Sprint(c.generation)}
 	for _, f := range p.files {
 		parts = append(parts, f.rel, f.text)
 	}
@@ -83,31 +434,48 @@ func (c *CheckCache) key(l *loader, p *loadedPackage, checkPath string) (string,
 	})
 	for _, imp := range imports {
 		fp, ok := l.fps[l.resolvedImportPath(p, imp.path)]
-		if !ok || fp.Interface == "" {
-			return "", false
+		if ok && c.live && fp.Implementation != "" {
+			parts = append(parts, imp.path, fp.Implementation)
+			continue
 		}
-		parts = append(parts, imp.path, fp.Interface)
+		if ok && !c.live && fp.Interface != "" {
+			parts = append(parts, imp.path, fp.Interface)
+			continue
+		}
+		return "", false
 	}
 	return fingerprint.Of(parts...), true
 }
 
 // reuse returns the cached check of p under key, decoded against the
-// current check of its imports, or false.
-func (c *CheckCache) reuse(l *loader, p *loadedPackage, key string) (*check.Package, bool) {
+// current check of its imports, with the old rule's pairs its check
+// recorded, or false.
+func (c *CheckCache) reuse(l *loader, p *loadedPackage, key string) (*check.Package, []legacyPair, bool) {
 	e, ok := c.entries[key]
-	if !ok || c.u == nil || e.files != len(p.files) {
-		return nil, false
+	if !ok || e.files != len(p.files) {
+		return nil, nil, false
+	}
+	if !c.live && c.u == nil {
+		return nil, nil, false
 	}
 	for path, text := range e.bindings {
 		if now, ok := l.goBinding(path); !ok || now != text {
-			return nil, false
+			return nil, nil, false
 		}
 	}
 	for path, digest := range e.goBodies {
 		l.GoPackage(path)
 		if l.goBodies[path] != digest {
-			return nil, false
+			return nil, nil, false
 		}
+	}
+	if c.live {
+		// The package was checked in this process: hand it back as it
+		// was, with its files' own syntax trees.
+		if e.pkg == nil || len(e.pkg.SourceFiles()) != len(p.files) {
+			return nil, nil, false
+		}
+		return e.pkg, e.pairs, true
 	}
 	c.u.SetImporter(l)
 	pkg, err := c.u.DecodeSegment(e.seg, func(path string) *check.Package {
@@ -117,15 +485,25 @@ func (c *CheckCache) reuse(l *loader, p *loadedPackage, key string) (*check.Pack
 		return nil
 	}, l)
 	if err != nil || pkg == nil || len(pkg.SourceFiles()) != len(p.files) {
-		return nil, false
+		return nil, nil, false
 	}
-	return pkg, true
+	return pkg, e.pairs, true
 }
 
 // store caches pkg, p's clean check, under key, and writes its segment so
 // later packages of this check name its objects by path. A package the
 // export cannot carry drops the export: the cache starts again empty.
-func (c *CheckCache) store(l *loader, p *loadedPackage, key string, pkg *check.Package) {
+func (c *CheckCache) store(l *loader, p *loadedPackage, key string, pkg *check.Package, pairs []legacyPair) {
+	if c.live {
+		c.entries[key] = cacheEntry{
+			bindings: copyBindings(l.bindings),
+			goBodies: copyBindings(l.goBodies),
+			files:    len(p.files),
+			pairs:    pairs,
+			pkg:      pkg,
+		}
+		return
+	}
 	if c.u == nil {
 		u, err := snapshot.NewUserExport(l)
 		if err != nil {
@@ -142,7 +520,7 @@ func (c *CheckCache) store(l *loader, p *loadedPackage, key string, pkg *check.P
 	if old, ok := c.entries[key]; ok && old.seg != seg {
 		c.u.Release(old.seg)
 	}
-	c.entries[key] = cacheEntry{seg: seg, bindings: copyBindings(l.bindings), goBodies: copyBindings(l.goBodies), files: len(p.files)}
+	c.entries[key] = cacheEntry{seg: seg, bindings: copyBindings(l.bindings), goBodies: copyBindings(l.goBodies), files: len(p.files), pairs: pairs}
 }
 
 func copyBindings(m map[string]string) map[string]string {
@@ -177,5 +555,40 @@ func (l *loader) fingerprintAfter(p *loadedPackage, checkPath string, files []*s
 	for _, imp := range p.imports {
 		imports = append(imports, l.fps[l.resolvedImportPath(p, imp.path)])
 	}
+	if l.cache != nil && l.cache.live {
+		// A live cache keys on the imports' implementation fingerprints:
+		// an interface change is a source change, so a package whose
+		// dependency changed is checked again. The type walk the
+		// interface fingerprint needs is not done: it is only sound to
+		// reuse a package whose dependency's interface did not change,
+		// which the source implies.
+		l.fps[p.path] = sourceFingerprint(p.path, checkPath, files, l.environment(p), imports)
+		return
+	}
 	l.fps[p.path] = check.FingerprintOf(p.path, checkPath, files, p.pkg, p.pkg != nil && !p.broken, l.environment(p), imports)
+}
+
+// sourceFingerprint is the fingerprint of a package by its files' token
+// text alone, with its imports' implementation fingerprints: the live
+// cache's key input (fingerprintAfter).
+func sourceFingerprint(path, checkPath string, files []*syntax.File, env string, imports []fingerprint.Package) fingerprint.Package {
+	fp := fingerprint.Package{Path: path, Source: check.SourceFingerprint(checkPath, files, env)}
+	if fp.Source == "" {
+		return fp
+	}
+	parts := []string{"implementation", fp.Source}
+	byPath := map[string]string{}
+	for _, q := range imports {
+		byPath[q.Path] = q.Implementation
+	}
+	names := make([]string, 0, len(byPath))
+	for name := range byPath {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		parts = append(parts, name, byPath[name])
+	}
+	fp.Implementation = fingerprint.Of(parts...)
+	return fp
 }

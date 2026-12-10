@@ -47,6 +47,11 @@ type Options struct {
 	// string literals (the compiler's tests and generators), each as a
 	// program of its own, and edits the literals in place.
 	Go bool
+	// Session, when set, is the run's shared check (stage0front.
+	// CheckSession): a package the run already checked with the same
+	// texts and options is taken, not checked again. nil checks each
+	// call alone.
+	Session *stage0front.CheckSession
 }
 
 // Written is one clause or include the fix writes.
@@ -166,7 +171,7 @@ func Run(opts Options) (Report, error) {
 	pkgMods := map[string]string{}
 	owns := map[ownKey]bool{}
 	var ownOrder []ownKey
-	restore := check.RecordLegacyWithSite(func(p check.LegacyPair, sitePkg string) {
+	record := func(p check.LegacyPair, sitePkg string) {
 		if !siteUnder(sitePkg) {
 			return
 		}
@@ -207,8 +212,14 @@ func Run(opts Options) (Report, error) {
 		if !slices.Contains(r.sites, p.Site) {
 			r.sites = append(r.sites, p.Site)
 		}
-	})
+	}
+	restore := check.RecordLegacyWithSite(record)
 	defer restore()
+	if s := opts.Session; s != nil {
+		// A package the session takes reports the pairs its check
+		// recorded, as that check reported them.
+		defer s.RecordLegacy(record)()
+	}
 	if stdRoot != "" {
 		for _, path := range stdlib.Packages() {
 			if _, err := check.Std.Import(path); err != nil {
@@ -270,7 +281,7 @@ func Run(opts Options) (Report, error) {
 			}
 			for _, t := range targets {
 				where, alone = t.Dir, false
-				a, err := stage0front.CheckDir(t.Dir)
+				a, err := checkDir(opts.Session, t.Dir)
 				where = ""
 				if err != nil {
 					continue

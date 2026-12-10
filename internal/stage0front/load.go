@@ -364,9 +364,20 @@ func hostPlatform() gobind.Platform {
 
 // checkDirCached checks the program at dir, taking packages from cache when
 // it is not nil (CheckCache). It checks in the default modes only: the
-// cache's key does not hold check.Options.
+// cache's key does not hold check.Options. A shared session that checks in
+// other modes uses checkDirSession.
 func checkDirCached(fsys FS, dir string, platform gobind.Platform, cache *CheckCache) (Analysis, error) {
 	return checkDirFull(fsys, dir, platform, moduleCache(), check.Options{}, cache)
+}
+
+// checkDirSession checks the program at dir in the checker modes opts,
+// taking packages from the shared session's cache when it is not nil
+// (CheckSession). The session holds its lock for the whole load, so one
+// check never runs beside another.
+func checkDirSession(fsys FS, dir string, platform gobind.Platform, opts check.Options, cache *CheckCache) (Analysis, error) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	return checkDirFull(fsys, dir, platform, moduleCache(), opts, cache)
 }
 
 func checkDirFull(fsys FS, dir string, platform gobind.Platform, modCache string, opts check.Options, cache *CheckCache) (Analysis, error) {
@@ -903,8 +914,8 @@ func (l *loader) checkAll() {
 			l.checkAssetPackage(p)
 			if !p.broken && p.pkg != nil && l.cache != nil {
 				l.fingerprintAfter(p, p.path, p.pkg.Files())
-				if ckey, cacheable := l.cache.key(l, p, p.path); cacheable {
-					l.cache.store(l, p, ckey, p.pkg)
+				if ckey, cacheable := l.cache.key(l, p, p.path, checkMode(l.opts, l.cache.legacyOn())); cacheable {
+					l.cache.store(l, p, ckey, p.pkg, nil)
 				}
 			}
 			continue
@@ -959,29 +970,86 @@ func (l *loader) checkPackage(p *loadedPackage, main bool, ds map[*loadedPackage
 	if main {
 		path = "main" // the root package is the program's main package
 	}
-	var ckey string
+	probe := l.cache != nil && l.cache.legacyOn()
+	var ckey, probeKey, plainKey, plainProbeKey string
 	cacheable := false
 	if l.cache != nil && !segment {
-		ckey, cacheable = l.cache.key(l, p, path)
-	}
-	if cacheable {
-		if pkg, ok := l.cache.reuse(l, p, ckey); ok {
-			p.pkg = pkg
-			// The decoded package holds its own syntax trees: the
-			// lowering and the evaluator read those.
-			for k, f := range pkg.SourceFiles() {
-				p.files[k].syntax = f
+		ckey, cacheable = l.cache.key(l, p, path, checkMode(l.opts, probe))
+		if cacheable && !probe {
+			// A clean probe check (the implements pass, with the old
+			// rule's recorder) is a check without it too: probing only
+			// adds work.
+			probeKey, _ = l.cache.key(l, p, path, checkMode(l.opts, true))
+		}
+		if cacheable && l.opts.Infer {
+			// A clean check in the plain mode is the clause writer's:
+			// a clean package has no site a clause would write
+			// (plainMode), so its inferred clauses are empty.
+			plainKey, _ = l.cache.key(l, p, path, plainMode(l.opts, probe))
+			if !probe {
+				plainProbeKey, _ = l.cache.key(l, p, path, plainMode(l.opts, true))
 			}
-			stage.Add(stage.PackagesReused, 1)
-			l.fingerprintAfter(p, path, pkg.Files())
-			l.cache.store(l, p, ckey, pkg)
-			if hook := checkedHook; hook != nil {
-				hook(l, path, pkg) // the census sees a reused package too
-			}
-			return false
 		}
 	}
+	take := func(pkg *check.Package, pairs []legacyPair) bool {
+		// The checked package holds its own syntax trees: the lowering
+		// and the evaluator read those. A package whose files are not
+		// these files, by name, is checked from source instead.
+		if !adopt(p, pkg) {
+			return false
+		}
+		stage.Add(stage.PackagesReused, 1)
+		l.fingerprintAfter(p, path, pkg.Files())
+		if l.cache.legacy != nil && l.cache.legacy.active() {
+			for _, rec := range pairs {
+				l.cache.legacy.record(rec.p, rec.sitePkg)
+			}
+		}
+		if hook := checkedHook; hook != nil {
+			hook(l, path, pkg) // the census sees a reused package too
+		}
+		return true
+	}
+	if cacheable {
+		if pkg, pairs, ok := l.cache.reuse(l, p, ckey); ok && take(pkg, pairs) {
+			l.cache.store(l, p, ckey, pkg, pairs)
+			return false
+		}
+		if probeKey != "" {
+			// A probe check records the old rule's pairs, so only it
+			// answers a probe request; a plain request takes a clean
+			// probe result.
+			if pkg, pairs, ok := l.cache.reuse(l, p, probeKey); ok && take(pkg, pairs) {
+				l.cache.store(l, p, ckey, pkg, pairs)
+				return false
+			}
+		}
+		if plainKey != "" {
+			if pkg, pairs, ok := l.cache.reuse(l, p, plainKey); ok && take(pkg, pairs) {
+				return false
+			}
+		}
+		if plainProbeKey != "" {
+			if pkg, pairs, ok := l.cache.reuse(l, p, plainProbeKey); ok && take(pkg, pairs) {
+				return false
+			}
+		}
+	}
+	var pairs []legacyPair
+	restore := func() {}
+	if probe {
+		// The session keeps the pairs this check records, so a later
+		// pass that takes the result reports them as this check did.
+		// Recording only runs while a hook is set (ergo fix's implements
+		// pass): a later pass would pay the old rule's probes for pairs
+		// no one reads.
+		restore = check.RecordLegacyWithSite(func(pr check.LegacyPair, sitePkg string) {
+			pairs = append(pairs, legacyPair{pr, sitePkg})
+			l.cache.legacy.record(pr, sitePkg)
+		})
+	}
 	pkg, found := check.CheckTestOptions(path, files, imp, l.testOf(p), l.opts)
+	restore()
 	stage.Add(stage.PackagesChecked, 1)
 	for _, f := range files {
 		stage.Add(stage.DeclsChecked, int64(len(f.Decls)))
@@ -997,7 +1065,7 @@ func (l *loader) checkPackage(p *loadedPackage, main bool, ds map[*loadedPackage
 	if l.cache != nil {
 		l.fingerprintAfter(p, path, files)
 		if cacheable && !p.broken {
-			l.cache.store(l, p, ckey, pkg)
+			l.cache.store(l, p, ckey, pkg, pairs)
 		}
 	}
 	return segment
