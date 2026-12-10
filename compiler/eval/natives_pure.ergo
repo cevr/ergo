@@ -2,7 +2,7 @@ import bits
 import filepath
 import math
 import slices
-import go strconv
+import strconv
 import strings
 import crc32
 import sha256
