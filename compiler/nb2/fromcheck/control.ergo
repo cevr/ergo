@@ -159,8 +159,122 @@ func armInto(pb mut Pb, fb mut Fb, d int, arm dense.ID[syntax.Node]) fails Refus
 	emit(fb, ins(mir.OMove, d, c, -1, -1))
 }
 
+// openJoinArm is one non-diverging arm of an open join (fb.locals[d] < 0):
+// its lowered local v and its wrap trampoline label wrap.
+type openJoinArm { v int, wrap int }
+
+// openJoinUnion finds the unique union containing both a and b (preferring
+// hint when hint >= 0 is a union containing both), or -1 if none/ambiguous.
+func openJoinUnion(pb mut Pb, a int, b int, hint int) int {
+	if a < 0 || b < 0 || a == b {
+		return -1
+	}
+	if hint >= 0 && pb.tab.Types[hint].Kind == mir.KUnion &&
+		slices.Contains(pb.tab.Types[hint].Variants, a) &&
+		slices.Contains(pb.tab.Types[hint].Variants, b) {
+		return hint
+	}
+	let mut found = -1
+	for i, tt in pb.tab.Types {
+		if tt.Kind == mir.KUnion && slices.Contains(tt.Variants, a) && slices.Contains(tt.Variants, b) {
+			if found >= 0 {
+				return -1
+			}
+			found = i
+		}
+	}
+	found
+}
+
+// openJoinType computes the joined mir type across non-diverging open-join
+// arms, widening a variant to its enclosing union (or sibling variants to
+// their enclosing union) when later arms require it.
+func openJoinType(pb mut Pb, fb mut Fb, arms []openJoinArm, hint int) int {
+	if arms.Len() == 0 {
+		return mir.TUnit
+	}
+	let mut jt = fb.locals[arms[0].v]
+	for i in 1..arms.Len() {
+		let t = fb.locals[arms[i].v]
+		if t == jt {
+			continue
+		}
+		let w = widerOf(pb, jt, t)
+		if w >= 0 {
+			jt = w
+			continue
+		}
+		let u = openJoinUnion(pb, jt, t, hint)
+		if u >= 0 {
+			jt = u
+			continue
+		}
+		for j in i..arms.Len() {
+			let cand = fb.locals[arms[j].v]
+			if widerOf(pb, cand, jt) >= 0 && widerOf(pb, cand, t) >= 0 {
+				jt = cand
+				break
+			}
+		}
+	}
+	if jt < 0 { mir.TUnit } else { jt }
+}
+
+// openJoinEmit sets d's joined type from arms, emits each arm's wrap
+// trampoline (coercing v_i to jt and moving into d before jumping to end),
+// and places end.
+func openJoinEmit(pb mut Pb, fb mut Fb, d int, arms []openJoinArm, hint int, end int) fails Refused {
+	let jt = openJoinType(pb, fb, arms, hint)
+	fb.locals[d] = jt
+	for a in arms {
+		label(fb, a.wrap)
+		if jt != mir.TUnit {
+			let c = try coerce(pb, fb, a.v, jt)
+			emit(fb, ins(mir.OMove, d, c, -1, -1))
+		}
+		jump(fb, end)
+	}
+	label(fb, end)
+}
+
+func ifValueOpen(pb mut Pb, fb mut Fb, is syntax.IfStmt, d int) int fails Refused {
+	let c = try exprTo(pb, fb, is.Cond, mir.TBool)
+	let th = newLabel(fb)
+	let el = newLabel(fb)
+	let end = newLabel(fb)
+	let mut arms = []openJoinArm{}
+	emit(fb, ins(mir.OBranch, -1, c, th, el))
+	label(fb, th)
+	let vTh = try valueOf(pb, fb, is.Body, -1)
+	if !diverged(fb) {
+		let wTh = newLabel(fb)
+		arms = arms.Append(openJoinArm{v: vTh, wrap: wTh})
+		jump(fb, wTh)
+	}
+	label(fb, el)
+	match dense.Unpack(is.Else) {
+	case option.Some as e:
+		let vEl = try valueOf(pb, fb, e.Value, -1)
+		if !diverged(fb) {
+			let wEl = newLabel(fb)
+			arms = arms.Append(openJoinArm{v: vEl, wrap: wEl})
+			jump(fb, wEl)
+		}
+	case option.None:
+		if arms.Len() > 0 && fb.locals[arms[0].v] != mir.TUnit {
+			return refuse("if: a value with no else")
+		}
+		jump(fb, end)
+	}
+	try openJoinEmit(pb, fb, d, arms, -1, end)
+	d
+}
+
 func ifValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], is syntax.IfStmt, want int) int fails Refused {
 	let d = try joinLocal(pb, fb, n, want)
+	if fb.locals[d] < 0 {
+		return try ifValueOpen(pb, fb, is, d)
+	}
 	let c = try exprTo(pb, fb, is.Cond, mir.TBool)
 	let th = newLabel(fb)
 	let el = newLabel(fb)

@@ -1,0 +1,50 @@
+// Untyped if-expression joins (including match subjects where the
+// checker leaves the if untyped) where an arm yields a variant and
+// another yields the enclosing union or a sibling variant widen the join
+// local to the union (including string payloads for Perceus RC leak checks).
+type U = V1{Tag string, N int} | V2{Label string, M int} | V3{Note string}
+
+func show(u U) string {
+	match u {
+	case V1 as a:
+		"V1:" + a.Tag + ":\(a.N)"
+	case V2 as b:
+		"V2:" + b.Label + ":\(b.M)"
+	case V3 as c:
+		"V3:" + c.Note
+	}
+}
+
+func run(k int, u U) string {
+	let s1 = match (if k == 0 { V1{Tag: "a", N: 1} } else { u }) {
+	case V1 as a:
+		"V1:" + a.Tag + ":\(a.N)"
+	case V2 as b:
+		"V2:" + b.Label + ":\(b.M)"
+	case V3 as c:
+		"V3:" + c.Note
+	}
+	let s2 = match (if k == 1 { u } else { V2{Label: "b", M: 2} }) {
+	case V1 as a:
+		"V1:" + a.Tag + ":\(a.N)"
+	case V2 as b:
+		"V2:" + b.Label + ":\(b.M)"
+	case V3 as c:
+		"V3:" + c.Note
+	}
+	let s3 = match (if k == 2 { V1{Tag: "c", N: 3} } else { V2{Label: "d", M: 4} }) {
+	case V1 as a:
+		"V1:" + a.Tag + ":\(a.N)"
+	case V2 as b:
+		"V2:" + b.Label + ":\(b.M)"
+	case V3 as c:
+		"V3:" + c.Note
+	}
+	let r4 = if k == 0 { V1{Tag: "e", N: 5} } else if k == 1 { V2{Label: "f", M: 6} } else { u }
+	s1 + "|" + s2 + "|" + s3 + "|" + show(r4)
+}
+
+func Main(argc int) string {
+	let u0 U = V3{Note: "base"}
+	run(0, u0) + "\n" + run(1, u0) + "\n" + run(2, u0) + "\n" + run(3, u0) + "\n"
+}
