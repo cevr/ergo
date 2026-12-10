@@ -790,8 +790,9 @@ func cat(fb mut Fb, a int, b int) int {
 }
 
 // litText is the Ergo literal of the value l, as the Go route's harness
-// writes an operand (literal.go litExpr): an integer's digits, a bool, a
-// string quoted by strconv.Quote, a record as T{F: v, …}.
+// writes an operand (literal.go litExpr): an integer's digits, a float's
+// literal, a bool, a string quoted by strconv.Quote, a slice as
+// []E{e0, e1, …}, a record as T{F: v, …}.
 func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 	let t = pb.tab.Types[fb.locals[l]]
 	if t.Name == "duration" {
@@ -799,6 +800,9 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 	}
 	if t.Kind == mir.KInt || t.Kind == mir.KUint || t.Kind == mir.KBool {
 		return try textOf(pb, fb, l)
+	}
+	if t.Kind == mir.KFloat {
+		return try floatLitText(pb, fb, l, t.Width)
 	}
 	if t.Kind == mir.KString {
 		let at = try pkgIndex(pb, "strconv")
@@ -826,6 +830,58 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 		return cat(fb, s, constStr(pb, fb, "}"))
 	}
 	refuse("assert: an operand of \(t.Name), whose literal nb2 does not write yet")
+}
+
+// floatLitText is the Ergo float literal of l, as the Go route's harness
+// writes an operand (literal.go litExpr, $LitFloat): floatText's shortest
+// round-trip text, with ".0" appended when it holds no '.', 'e', 'E', 'n'
+// or 'N' — so 2 writes "2.0", 1.5 stays "1.5", 1e+20 stays, and NaN and
+// the infinities keep their names. The five bytes are compared here, so a
+// program asserting on a float needs no strings import.
+func floatLitText(pb mut Pb, fb mut Fb, l int, width int) int fails Refused {
+	let raw = try floatText(pb, fb, l, width)
+	let res = newLocal(fb, mir.TString)
+	emit(fb, ins(mir.OMove, res, raw, -1, -1))
+	let bt = mir.Int(&pb.tab, 1, false)
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, raw, -1, -1))
+	let i = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OMove, i, constInt(fb, mir.TInt, 0), -1, -1))
+	let mark = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OMove, mark, constInt(fb, mir.TInt, 0), -1, -1))
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	label(fb, top)
+	let more = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, more, i, n, mir.BLt))
+	emit(fb, ins(mir.OBranch, -1, more, body, end))
+	label(fb, body)
+	let b = newLocal(fb, bt)
+	emit(fb, ins(mir.OIndex, b, raw, i, -1))
+	for ch in []int{46, 69, 78, 101, 110} {
+		let hit = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, hit, b, constInt(fb, bt, ch), mir.BEq))
+		let yes = newLabel(fb)
+		let next = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, hit, yes, next))
+		label(fb, yes)
+		emit(fb, ins(mir.OMove, mark, constInt(fb, mir.TInt, 1), -1, -1))
+		jump(fb, next)
+		label(fb, next)
+	}
+	emit(fb, ins(mir.OBin, i, i, constInt(fb, mir.TInt, 1), mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+	let plain = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, plain, mark, constInt(fb, mir.TInt, 0), mir.BEq))
+	let add = newLabel(fb)
+	let done = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, plain, add, done))
+	label(fb, add)
+	emit(fb, ins(mir.OMove, res, cat(fb, raw, constStr(pb, fb, ".0")), -1, -1))
+	label(fb, done)
+	res
 }
 
 // durationLitText is the literal of the duration l, as the Go route's
@@ -901,7 +957,7 @@ func itoaOf(fb mut Fb, n int) int {
 func sliceLitText(pb mut Pb, fb mut Fb, l int, t mir.Type) int fails Refused {
 	let e = pb.tab.Types[t.Elem]
 	let own = e.Kind == mir.KRecord && e.Key == pb.paths[fb.pkg]+"."+e.Name
-	let basic = e.Name == "int" || e.Name == "string" || e.Name == "bool"
+	let basic = e.Kind == mir.KInt || e.Kind == mir.KUint || e.Kind == mir.KFloat || e.Name == "string" || e.Name == "bool"
 	if !own && !basic {
 		return refuse("assert: a slice of \(e.Name), whose literal nb2 does not write yet")
 	}
