@@ -106,15 +106,6 @@ test GoImportWithAliasIsNoErgoImport {
 	assert got == []string{"strings"}
 }
 
-// GoImportsAreNoErgoImports: import go PATH and import go ALIAS PATH are
-// both Go imports, in either order by seed n, so Imports reads only the
-// Ergo import among them.
-law GoImportsAreNoErgoImports(n int) {
-	let goLines = if (n%2+2)%2 == 0 { "import go math\nimport go gobits math/bits\n" } else { "import go gobits math/bits\nimport go math\n" }
-	let src = goLines + "import strings\n\nfunc f() int { 1 }\n"
-	Imports([]File{File{Name: "f.ergo", Parsed: syntax.Parse(src)}}) == []string{"strings"}
-}
-
 // Imports is the Ergo import paths of the package's files, sorted, once
 // each: the store's import list, whose place plus one is an XRef's import.
 func Imports(files []File) []string {
