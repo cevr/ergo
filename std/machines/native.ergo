@@ -1,0 +1,8 @@
+import time
+
+// notPositiveBody is notPositive's native body: the same defect Go's
+// MachineTimerNotPositiveAt panics with, for a machine built from parts
+// (no name, no state text), at the run's time now.
+func notPositiveBody(now duration, wait duration) defects {
+	die "panic: a Machine built from parts: the timer armed at " + time.DurationText(now) + " has In " + time.DurationText(wait) + ", which is not positive; a timer waits a positive duration"
+}
