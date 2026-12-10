@@ -1,9 +1,9 @@
 Goal of the whole effort (owner, verbatim): "Yeah, I should say to restate our goal, we want to match go as the floor and then lower the floor wherever possible, without incorrectly changing semantics. If we can correctly change semantics, I mean, like introduce a better way, that's fine, but that's the goal. So Go acts as the initial oracle, and then we can move past it if possible"
 
-# MODULES-FLUID-WEB-LEDGER-ROWS-REANCHOR (branch ember/modules-fluid-web-ledger-rows-reanchor, base a7d3a2b95bcefe51704bef0fd149a4dfc24d6558 = origin wf10/g503-merge: main 502 with the accepted heads of Landing 503 merged, the tree main 503 will have)
+# MODULES-FLUID-WEB-LEDGER-ROWS-REANCHOR (branch ember/modules-fluid-web-ledger-rows-reanchor, base c1812b453b1ae70812bcb1b778ed694496dcb90a = the accepted head of BOARD-UI-FLUID-SCALE-BY-TYPE (origin wf10/board-ui-fluid-scale-by-type))
 
 ## Why
-Each of these 14 rows of modules/fluid/testdata/mutants.json names at least one Ergo law or test killer of modules/fluid (modules/fluid/...:law:<Law> or an existing Ergo test spelled DIR:TestName) and is killed fresh through it: fl1-sheet-rank-reversed, fl1-sheet-repeats-atoms, fl1-union-drops-group-looks, fl1-style-is-reset-only, fl2-short-names-collide, fl1-classes-run-together, fl1-theme-adds-rule, fl1-components-out-of-order, ts-tone-missing-from-sheet, fl2-disabled-press-links, fl2-selected-on-wrong-tab, fl2-state-href-other-page, fl2-link-to-current-state, ts-class-renamed-one-side. Today their only killers are examples:* harnesses. The mutant of each row does not change: only what kills it.
+Each of these 14 rows of modules/fluid/testdata/mutants.json names at least one Ergo law or test killer of modules/fluid (modules/fluid/...:law:<Law> or :test:) and is killed fresh through it: fl1-sheet-rank-reversed, fl1-sheet-repeats-atoms, fl1-union-drops-group-looks, fl1-style-is-reset-only, fl2-short-names-collide, fl1-classes-run-together, fl1-theme-adds-rule, fl1-components-out-of-order, ts-tone-missing-from-sheet, fl2-disabled-press-links, fl2-selected-on-wrong-tab, fl2-state-href-other-page, fl2-link-to-current-state, ts-class-renamed-one-side. Today their only killers are examples:* harnesses. The mutant of each row does not change: only what kills it.
 
 ## Done (the law)
 From the repository root, after `go build -o bin/ergo ./cmd/ergo`, this line exits 0 (it was written for the Linux host; the memory scope and the timeout wrapper are removed here; a scratch path under /tmp may be any scratch directory of yours):
@@ -13,13 +13,13 @@ python3 -c "import json,sys; d=json.load(open('modules/fluid/testdata/mutants.js
 Red at the base: RAN in the lane (a7d3a2b95b): all 14 named rows in modules/fluid/testdata/mutants.json list only examples:* killers.. Run it at the base first and quote its exit code and last line. If it is already green at the base, stop and say so.
 
 ## Method
-1. Read modules/fluid/testdata/mutants.json for the 14 named rows and list existing laws/tests with 'cd modules/fluid && ../../bin/ergo test --list . ./a11y ./gui ./look ./motion ./part ./token ./web'. 2. Try existing laws and tests of modules/fluid first (many rows are already covered by the module's existing laws and tests!). 3. Test existing laws in modules/fluid/web first (note ts-island-own-naming mutates examples/fluid-gallery and is excluded here), then add laws beside any uncovered declarations in web/{atom,module,node,page,ts}.ergo. Do NOT change production code or what any example prints. 4. Keep existing examples:* killers beside the new modules/fluid...:law:<Law> / DIR:TestName killers in testdata/mutants.json; run bin/ergo fmt on touched .ergo files, then run Done and accept lines.
+1. Read modules/fluid/testdata/mutants.json for the 14 named rows and list existing laws/tests with 'cd modules/fluid && ../../bin/ergo test --list . ./a11y ./gui ./look ./motion ./part ./token ./web'. 2. Try existing laws and tests of modules/fluid first (many rows are already covered by the module's existing laws and tests!). 3. Test existing laws in modules/fluid/web first (note ts-island-own-naming mutates examples/fluid-gallery and is excluded here), then add laws beside any uncovered declarations in web/{atom,module,node,page,ts}.ergo. Do NOT change production code or what any example prints. 4. Keep existing examples:* killers beside the new modules/fluid...:law:<Law> / :test: killers in testdata/mutants.json; run bin/ergo fmt on touched .ergo files, then run Done and accept lines.
 
 ## Read first
 modules/fluid/testdata/mutants.json; modules/fluid/web/
 
 ## From the root
-Other lanes may add rows at the END of this ledger and laws elsewhere in this package at the same time (MODULES-FLUID-A11Y-PAGE-PART-TOKEN-LEDGER-ROWS-REANCHOR and MODULES-FLUID-GUI-LOOK-MOTION-LEDGER-ROWS-REANCHOR (share modules/fluid/testdata/mutants.json on disjoint rows; disjoint subpackage directories)): change only the killers and anchors of your rows, add a new law beside the declaration it is about (not at the end of a file), move and reformat nothing.
+REBASED by the root (2026-12-10): this unit waited for the fluid scale unit, which moved lines its rows anchor to; its base is now that unit's accepted head. Its Done is unchanged and was probed at the new base: clause exit 1 at c1812b453b. check-apply passed there (0 rows do not apply). It shares only the ledger file with the units running beside it (the root merges ledgers by rows).
 
 ## Writable
 modules/fluid/testdata/mutants.json, modules/fluid/web/. Nothing else.
