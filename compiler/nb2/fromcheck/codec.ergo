@@ -551,42 +551,90 @@ func recordWireKeys(pb mut Pb, at int, name string) []string fails Refused {
 				continue
 			}
 			let td = syntax.TypeDeclOf(p.Tree, decl)
-			if syntax.NameText(p, td.Name) != name {
-				continue
-			}
 			let spec = match dense.Unpack(td.Spec) {
 			case option.Some as sp:
 				sp.Value
 			case option.None:
 				continue
 			}
-			if syntax.KindOf(p.Tree, spec) != syntax.KStructType {
-				continue
+			let sk = syntax.KindOf(p.Tree, spec)
+			if syntax.NameText(p, td.Name) == name && sk == syntax.KStructType {
+				return try fieldListWireKeys(p, syntax.StructTypeOf(p.Tree, spec).Fields)
 			}
-			let st = syntax.StructTypeOf(p.Tree, spec)
-			let fl = syntax.FieldListOf(p.Tree, st.Fields).List
-			let mut keys = []string{}
-			for i in 0..syntax.Len(fl) {
-				let f = syntax.Item(p.Tree, fl, i)
-				if syntax.KindOf(p.Tree, f) != syntax.KField {
-					continue
+			if sk == syntax.KInterfaceType {
+				let ms = syntax.InterfaceTypeOf(p.Tree, spec).Members
+				for i in 0..syntax.Len(ms) {
+					match try variantWireKeys(p, syntax.Item(p.Tree, ms, i), name) {
+					case option.Some as ks:
+						return ks.Value
+					case option.None:
+					}
 				}
-				let fd = syntax.FieldOf(p.Tree, f)
-				let mut explicit = ""
-				match dense.Unpack(fd.Key) {
-				case option.Some as kn:
-					explicit = try unquoteKey(syntax.SourceOf(p)[syntax.NodePos(p, kn.Value):syntax.NodeEnd(p, kn.Value)])
+			} else if sk == syntax.KErrorRow {
+				let ts = syntax.ErrorRowOf(p.Tree, spec).Types
+				for i in 0..syntax.Len(ts) {
+					match try variantWireKeys(p, syntax.Item(p.Tree, ts, i), name) {
+					case option.Some as ks:
+						return ks.Value
+					case option.None:
+					}
+				}
+			} else if sk == syntax.KVariantSpec {
+				match try variantWireKeys(p, spec, name) {
+				case option.Some as ks:
+					return ks.Value
 				case option.None:
 				}
-				for j in 0..syntax.Len(fd.Names) {
-					let fname = syntax.NameText(p, syntax.Item(p.Tree, fd.Names, j))
-					keys = keys.Append(if explicit != "" { explicit } else { implicitWireKey(fname) })
-				}
 			}
-			return keys
 		}
 	}
 	fail refuse("encode: the declaration of the record \(name)")
+}
+
+// variantWireKeys is the wire keys of node when it is an inline
+// KVariantSpec named name, or option.None otherwise.
+func variantWireKeys(p syntax.Parsed, node dense.ID[syntax.Node], name string) option.Option[[]string] fails Refused {
+	if syntax.KindOf(p.Tree, node) != syntax.KVariantSpec {
+		return option.None
+	}
+	let vs = syntax.VariantSpecOf(p.Tree, node)
+	if syntax.NameText(p, vs.Name) != name {
+		return option.None
+	}
+	option.Some{try fieldListWireKeys(p, vs.Fields)}
+}
+
+// fieldListWireKeys is the wire key of each field in the field list
+// fieldsNode of p, in declaration order: the field's explicit key, else
+// its name under implicitWireKey (or "_0", ... if unnamed).
+func fieldListWireKeys(p syntax.Parsed, fieldsNode dense.ID[syntax.Node]) []string fails Refused {
+	if syntax.KindOf(p.Tree, fieldsNode) != syntax.KFieldList {
+		return []string{}
+	}
+	let fl = syntax.FieldListOf(p.Tree, fieldsNode).List
+	let mut keys = []string{}
+	for i in 0..syntax.Len(fl) {
+		let f = syntax.Item(p.Tree, fl, i)
+		if syntax.KindOf(p.Tree, f) != syntax.KField {
+			continue
+		}
+		let fd = syntax.FieldOf(p.Tree, f)
+		let mut explicit = ""
+		match dense.Unpack(fd.Key) {
+		case option.Some as kn:
+			explicit = try unquoteKey(syntax.SourceOf(p)[syntax.NodePos(p, kn.Value):syntax.NodeEnd(p, kn.Value)])
+		case option.None:
+		}
+		if syntax.Len(fd.Names) == 0 && fd.Dots < 0 {
+			keys = keys.Append(if explicit != "" { explicit } else { "_\(keys.Len())" })
+			continue
+		}
+		for j in 0..syntax.Len(fd.Names) {
+			let fname = syntax.NameText(p, syntax.Item(p.Tree, fd.Names, j))
+			keys = keys.Append(if explicit != "" { explicit } else { implicitWireKey(fname) })
+		}
+	}
+	keys
 }
 
 // unquoteKey is the text of an explicit field key token.
@@ -901,4 +949,94 @@ law BuiltinEncodeWritesTheWiredRow(n int, s string, b bool) {
 	assert gotNone == wantNone
 	assert gotSome == wantSome
 	gotNone == wantNone && gotSome == wantSome
+}
+
+// builtinEncodeInlineSource is the inline-variant law's program: an inline
+// union with a field-bearing variant and an empty variant encoded into a
+// Writer.
+func builtinEncodeInlineSource(delta int, label string) string {
+	`import codec
+import sync
+
+type Req = AddReq{Delta int, Label string} | EmptyReq{}
+
+type Rec { log sync.Ref[string] }
+
+func push(r Rec, s string) { r.log.Update(func(x string) string { x + " " + s }) }
+
+func Bool(r Rec, b bool) {
+	if b {
+		push(r, "bool:true")
+	} else {
+		push(r, "bool:false")
+	}
+}
+
+func Int(r Rec, n int64) { push(r, "int:\(n)") }
+
+func Uint(r Rec, n uint64) { push(r, "uint:\(n)") }
+
+func Float(r Rec, f float64) { push(r, "float:\(f)") }
+
+func String(r Rec, s string) { push(r, "str:" + s) }
+
+func StringBytes(r Rec, b []byte) { push(r, "bytes") }
+
+func Null(r Rec) { push(r, "null") }
+
+func Number(r Rec, text string) { push(r, "num:" + text) }
+
+func BeginList(r Rec, n int) { push(r, "list:\(n)") }
+
+func EndList(r Rec) { push(r, "endlist") }
+
+func BeginObject(r Rec, n int) { push(r, "obj:\(n)") }
+
+func Tag(r Rec, name string) { push(r, "tag:" + name) }
+
+func Key(r Rec, k string) { push(r, "key:" + k) }
+
+func EndObject(r Rec) { push(r, "endobj") }
+
+func Main(argc int) string {
+	let r = Rec{log: sync.NewRef[string]("")}
+	let mut req Req = EmptyReq
+	if argc == 1 {
+		req = AddReq{Delta: ` + "\(delta)" + `, Label: ` + strconv.Quote(label) + `}
+	}
+	codec.Encode(req, r)
+	let xs = r.log.Get()
+	if len(xs) == 0 {
+		return ""
+	}
+	xs[1:len(xs)]
+}
+`
+}
+
+// BuiltinEncodeWritesInlineUnionVariants: a codec.Encode instance of an
+// inline union writes each inline variant's object, tag and field wire
+// keys (from its KVariantSpec declaration) on its Writer, for both
+// fieldless and field-bearing variants.
+law BuiltinEncodeWritesInlineUnionVariants(delta int, label string) {
+	let d = delta % 1000
+	let (mp, err) = builtinEncodeProg(builtinEncodeInlineSource(d, label))
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let wantEmpty = "obj:0 tag:EmptyReq endobj"
+	let wantAdd = "obj:2 tag:AddReq key:delta int:" + "\(d)" + " key:label str:" + label + " endobj"
+	let mut m0 = interp.New(prog, 100000)
+	let r0 = interp.Call(&m0, prog.Entry, []interp.V{interp.IntV(0)})
+	let mut m1 = interp.New(prog, 100000)
+	let r1 = interp.Call(&m1, prog.Entry, []interp.V{interp.IntV(1)})
+	let gotEmpty = builtinEncodeText(r0)
+	let gotAdd = builtinEncodeText(r1)
+	assert gotEmpty == wantEmpty
+	assert gotAdd == wantAdd
+	gotEmpty == wantEmpty && gotAdd == wantAdd
 }
