@@ -1409,34 +1409,50 @@ func machineEveryAfter(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], r int, own
 	if sigT.Kind != mir.KFunc || sigT.Params.Len() != 1 || tt.Fields.Len() != 2 {
 		return refuse("machine: \(name)'s after gives \(et.Name), no Every timer")
 	}
-	let clockKey = "time.Clock"
-	let clock = match fb.caps.Get(clockKey) {
-	case option.Some as c:
-		c.Value
+	// The clock is the capability the checker charged to the machine's
+	// runner row W for the Every timer (machineViewType appends it last).
+	let viewT = match try checkedType(pb, fb, n) {
+	case option.Some as v:
+		v.Value
 	case option.None:
-		return refuse("machine: \(name)'s Every timer reads time.Clock, which is not in scope where it converts")
+		return refuse("machine: \(name) is untyped")
+	}
+	let st = (try typedOf(pb, fb)).S
+	let view = store.OperandsOf(st, viewT)
+	if view.Len() == 0 || store.KindOfType(st, view[view.Len()-1]) != store.KRow || store.OperandsOf(st, view[view.Len()-1]).Len() == 0 {
+		return refuse("machine: \(name)'s Every timer charges no clock to its runner row")
+	}
+	let charged = store.OperandsOf(st, view[view.Len()-1])
+	let c = try capOf(pb, fb.pkg, charged[charged.Len()-1])
+	let clock = match fb.caps.Get(c.key) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		return refuse("machine: \(name)'s Every timer reads \(c.key), which is not in scope where it converts")
 	}
 	let key = "nb2.machine.every[" + pb.keys[r] + "|" + f.Key + "]"
 	let a = match pb.byKey.Get(key) {
 	case option.Some as i:
 		i.Value
 	case option.None:
-		let c = capRef{key: clockKey, at: try pkgIndex(pb, "time"), name: "Clock", args: []int{}}
+		// The reading is the clock's operation of no parameters that gives
+		// the Signal's parameter type.
 		let mut now = -1
 		for i, o in try capOps(pb, c) {
-			if o.Name == "Now" {
+			let ot2 = pb.tab.Types[try typeIn(pb, o.at, o.T, o.sub)]
+			if ot2.Kind == mir.KFunc && ot2.Params.Len() == 0 && ot2.Elem == sigT.Params[0] {
 				now = i
 			}
 		}
 		if now < 0 {
-			return refuse("machine: time.Clock has no Now")
+			return refuse("machine: \(c.key) has no reading of \(pb.tab.Types[sigT.Params[0]].Name)")
 		}
 		let op = (try capOps(pb, c))[now]
 		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, 2)
 		af.pos = fb.pos
 		let clk = newLocal(&af, fb.locals[clock])
 		let s = newLocal(&af, f.Params[0])
-		af.caps = af.caps.Put(clockKey, clk)
+		af.caps = af.caps.Put(c.key, clk)
 		af.result = f.Elem
 		af.failset = f.Variants
 		let o = newLocal(&af, ot.Elem)
@@ -1470,7 +1486,7 @@ func machineEveryAfter(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], r int, own
 		emit(&af, ins(mir.OBin, fires, firing, zero, mir.BNe))
 		emit(&af, ins(mir.OBranch, -1, fires, read, made))
 		label(&af, read)
-		let reading = try callSig(pb, &af, n, clk, "Now", op.at, op.T, op.sub, []dense.ID[syntax.Node]{})
+		let reading = try callSig(pb, &af, n, clk, op.Name, op.at, op.T, op.sub, []dense.ID[syntax.Node]{})
 		emit(&af, ins(mir.OMove, at, reading, -1, -1))
 		jump(&af, made)
 		label(&af, made)
