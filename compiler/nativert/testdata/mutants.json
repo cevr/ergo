@@ -5,6 +5,11 @@
       "sh",
       "-c",
       "cd {root}/compiler && {bin:ergo} test --fresh --run FreestandingCTests ./nativert"
+    ],
+    "task-ctx": [
+      "sh",
+      "-c",
+      "cd {root}/compiler && {bin:ergo} test --fresh --run PerTaskContextInheritsAndIsolatesSiblings ./nativert"
     ]
   },
   "mutants": [
@@ -878,6 +883,33 @@
       "to": "            return peeked(false, false);",
       "rule": "A peek at the input's end says so, and every later peek too (TermHostPeek's end): a pipe's peeks after its end answer end 1, as Go's.",
       "killers": ["runtime/v1/exec:TestNativeTermPrimitivesAgreeWithGo"]
+    },
+    {
+      "name": "nativert-task-ctx-spawn-inherits-nothing",
+      "origin": "wf10 NATIVERT-CONTEXT-CHAIN-IS-PER-TASK",
+      "file": "compiler/nativert/ergo_task.c",
+      "from": "    k->ctx_head = ergo_rc_dup(ergo_task_ctx_get());",
+      "to": "    k->ctx_head = NULL;",
+      "rule": "A task starts with the context chain head its spawner had when it was made (Go: the goroutine is handed its caller's context.Context), never with none. test_host.c's TaskStartsWithItsSpawnersHead and GrandchildStartsWithItsSpawnersHead.",
+      "killers": ["command:task-ctx"]
+    },
+    {
+      "name": "nativert-task-ctx-run-keeps-the-tasks-head",
+      "origin": "wf10 NATIVERT-CONTEXT-CHAIN-IS-PER-TASK",
+      "file": "compiler/nativert/ergo_task.c",
+      "from": "    x->ctx_head = saved;",
+      "to": "    (void)saved;",
+      "rule": "A task's run gives the record it ran on its earlier head back: a task run inline on its spawner's record leaves the spawner reading its own head, never the (dropped) head the task ended with. test_host.c's InlineTaskGivesItsSpawnersHeadBack.",
+      "killers": ["command:task-ctx"]
+    },
+    {
+      "name": "nativert-task-ctx-siblings-share-one-head",
+      "origin": "wf10 NATIVERT-CONTEXT-CHAIN-IS-PER-TASK",
+      "file": "compiler/nativert/ergo_task.c",
+      "from": "void ergo_task_ctx_set(void *head) {\n    ErgoExits *x = exits_now();",
+      "to": "void ergo_task_ctx_set(void *head) {\n    ErgoExits *x = &exit_main;",
+      "rule": "The head is a word per running task (its exit record), never one per process: tasks running at once each read the head their own set made. test_host.c's TaskReadsItsOwnHeadAcrossSiblings.",
+      "killers": ["command:task-ctx"]
     }
   ]
 }

@@ -1,0 +1,60 @@
+import embed
+import exec
+import fs
+import option
+import os
+
+let taskCtxTestC = embed.File[string]("test_host.c")
+
+// runTaskCtxSuite compiles the current Headers() and Freestanding() C
+// sources and runs test_host.c's laws of the running task's context
+// chain head on deterministic schedules of seeds 1 to 16, then on several
+// workers.
+func runTaskCtxSuite() string needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	for h in Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
+	}
+	let mut objs = []string{}
+	for s in Freestanding() {
+		let err = compileFreestandingUnit(s.Name, s.Bytes.Text(), dir, []string{})
+		if err != "" {
+			return err
+		}
+		objs = objs.Append(s.Name + ".o")
+	}
+	let serr = compileFreestandingUnit("free_start.c", freeStartC, dir, []string{})
+	if serr != "" {
+		return serr
+	}
+	objs = objs.Append("free_start.c.o")
+	let mut seeds = []string{}
+	for s in 1..17 {
+		seeds = seeds.Append("\(s)")
+	}
+	runFreestandingDriver("test_host.c", taskCtxTestC, dir, objs, []string{}, "--as=268435456", seeds)
+}
+
+// PerTaskContextInheritsAndIsolatesSiblings builds C because the prebuilt
+// objects hide a source mutant: a task starts with the context chain head
+// its spawner had, its own sets reach neither its spawner nor its siblings
+// running at once, and its run gives its spawner's head back
+// (test_host.c, linked with no libc, run under a kernel-enforced memory
+// bound waiting for process exit); the prebuilt runtime nb2 links defines
+// the head's accessors.
+test PerTaskContextInheritsAndIsolatesSiblings {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut defined = Map[string, bool]{}
+	for obj in PrebuiltLinuxAmd64() {
+		for n in readElfSymbols(obj).Strong {
+			defined[n] = true
+		}
+	}
+	assert defined.Get("ergo_task_ctx_get") == option.Some{true}
+	assert defined.Get("ergo_task_ctx_set") == option.Some{true}
+	let rep = with onFreestandingHost { runTaskCtxSuite() }
+	assert rep == ""
+}
