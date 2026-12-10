@@ -1875,8 +1875,7 @@
       "killers": [
         "modules/git/oid:law:DigestIsTheObjectHash"
       ]
-    }
-    ,
+    },
     {
       "name": "git-reftable-gap-ref-prefix-varint",
       "origin": "wf10 N-BEYOND-GIT-REFTABLE-GAPS",
@@ -2080,6 +2079,167 @@
       "killers": [
         "modules/git/index:law:ParseRejectsVarintOverflow"
       ]
+    },
+    {
+      "name": "git-source-local-append-drops-delete",
+      "origin": "SOURCE-LOCAL",
+      "file": "modules/git/source/gitrepo/objects.ergo",
+      "from": "out = out.Delete(d.Path)",
+      "to": "out = out.Delete(d.Path + \"/\")",
+      "rule": "A Delete recorded but not applied, so the log's files keep it: AppendIsTheReference.",
+      "anchor": {
+        "tests": [
+          "modules/git/source/gitrepo:law:source.Source.AppendIsTheReference"
+        ]
+      },
+      "killers": [
+        "modules/git/source/gitrepo:law:source.Source.AppendIsTheReference"
+      ]
+    },
+    {
+      "name": "git-source-local-keeps-unchanged-entry",
+      "origin": "SOURCE-LOCAL",
+      "file": "modules/git/source/gitrepo/objects.ergo",
+      "from": "if differs(base.Get(path), f.Value) {",
+      "to": "if differs(base.Get(path), f.Value) || path != \"\" {",
+      "rule": "A stored changeset keeps an entry for an unchanged file: ChangesAreTheDiff.",
+      "anchor": {
+        "tests": [
+          "modules/git/source/gitrepo:law:source.Source.ChangesAreTheDiff"
+        ]
+      },
+      "killers": [
+        "modules/git/source/gitrepo:law:source.Source.ChangesAreTheDiff"
+      ]
+    },
+    {
+      "name": "git-source-local-id-counts-the-appends",
+      "origin": "SOURCE-LOCAL",
+      "file": "modules/git/source/gitrepo/store.ergo",
+      "from": "let data = commitBytes(root, parents, meta)",
+      "to": "let data = commitBytes(root, parents, source.Meta{..meta, Message: meta.Message + \"\\(n)\"})",
+      "rule": "An id drawn from the provider's append count, so a retried append doubles the change: AppendTwiceIsOnce.",
+      "anchor": {
+        "tests": [
+          "modules/git/source/gitrepo:law:source.Source.AppendTwiceIsOnce"
+        ]
+      },
+      "killers": [
+        "modules/git/source/gitrepo:law:source.Source.AppendTwiceIsOnce"
+      ]
+    },
+    {
+      "name": "git-source-local-append-skips-blob-check",
+      "origin": "SOURCE-LOCAL",
+      "file": "modules/git/source/gitrepo/store.ergo",
+      "from": "if !s.objects.Contains(p.Blob) {",
+      "to": "if !s.objects.Contains(p.Blob) && p.Path == \"\" {",
+      "rule": "A change that points at a blob the repository lacks is recorded: BlobsBeforeChanges.",
+      "anchor": {
+        "tests": [
+          "modules/git/source/gitrepo:law:source.Source.BlobsBeforeChanges"
+        ]
+      },
+      "killers": [
+        "modules/git/source/gitrepo:law:source.Source.BlobsBeforeChanges"
+      ]
+    },
+    {
+      "name": "git-source-local-ref-reads-the-append-count",
+      "origin": "SOURCE-LOCAL",
+      "file": "modules/git/source/gitrepo/refs.ergo",
+      "from": "func Read(s Store, name string) option.Option[source.ChangeID] fails source.InvalidName | source.StoreFailed {\n\ttry checkName(name)",
+      "to": "func Read(s Store, name string) option.Option[source.ChangeID] fails source.InvalidName | source.StoreFailed {\n\ttry checkName(name)\n\tif name == \"refs/heads/main\" && s.appends.Get() > 0 {\n\t\treturn option.Some[source.ChangeID]{Value: source.ChangeID(\"\\(s.appends.Get())\")}\n\t}",
+      "rule": "A ref that reads differently once appends arrive, as an append that advances main for convenience: AppendMovesNoRef.",
+      "anchor": {
+        "tests": [
+          "modules/git/source/gitrepo:law:source.Source.AppendMovesNoRef"
+        ]
+      },
+      "killers": [
+        "modules/git/source/gitrepo:law:source.Source.AppendMovesNoRef"
+      ]
+    },
+    {
+      "name": "git-source-local-get-folds-the-append-count",
+      "origin": "SOURCE-LOCAL",
+      "file": "modules/git/source/gitrepo/store.ergo",
+      "from": "Message:   c.Message,",
+      "to": "Message:   c.Message + \"\\(s.appends.Get())\",",
+      "rule": "A stored change answered differently after later appends, as a rebase rewrites it in place: LogOnlyGrows.",
+      "anchor": {
+        "tests": [
+          "modules/git/source/gitrepo:law:source.Source.LogOnlyGrows"
+        ]
+      },
+      "killers": [
+        "modules/git/source/gitrepo:law:source.Source.LogOnlyGrows"
+      ]
+    },
+    {
+      "name": "git-source-local-ancestry-reflexive-miss",
+      "origin": "SOURCE-LOCAL",
+      "file": "modules/git/source/gitrepo/history.ergo",
+      "from": "if oid.Equal(from, to) {\n\t\treturn true\n\t}",
+      "to": "if oid.Equal(from, to) {\n\t\treturn false\n\t}",
+      "rule": "Ancestry answering false at the reflexive edge, as a generation index off by one would: MergeBaseIsTheReference.",
+      "anchor": {
+        "tests": [
+          "modules/git/source/gitrepo:law:source.Source.MergeBaseIsTheReference"
+        ]
+      },
+      "killers": [
+        "modules/git/source/gitrepo:law:source.Source.MergeBaseIsTheReference"
+      ]
+    },
+    {
+      "name": "git-source-local-diff-drops-mode-change",
+      "origin": "SOURCE-LOCAL",
+      "file": "modules/git/source/gitrepo/objects.ergo",
+      "from": "!oid.Equal(b.Value.blob, after.blob) || b.Value.mode != after.mode",
+      "to": "!oid.Equal(b.Value.blob, after.blob)",
+      "rule": "The file difference drops a mode-only change: DiffIsTheReference.",
+      "anchor": {
+        "tests": [
+          "modules/git/source/gitrepo:law:source.Source.DiffIsTheReference"
+        ]
+      },
+      "killers": [
+        "modules/git/source/gitrepo:law:source.Source.DiffIsTheReference"
+      ]
+    },
+    {
+      "name": "git-source-local-diff-reports-unchanged",
+      "origin": "SOURCE-LOCAL",
+      "file": "modules/git/source/gitrepo/history.ergo",
+      "from": "\tdiffFiles(try filesAt(s, before.Tree), try filesAt(s, after.Tree))\n}",
+      "to": "\tlet changes = diffFiles(try filesAt(s, before.Tree), try filesAt(s, after.Tree))\n\tlet files = try filesAt(s, after.Tree)\n\tlet mut out = changes\n\tfor path, f in files {\n\t\tout = out.Append(source.Put{Path: path, Blob: f.blob, Mode: f.mode})\n\t}\n\tout\n}",
+      "rule": "A tree diff that reports every file it did not change, so the two providers' Diff answers part: ProvidersAgreeMemoryAndLocal.",
+      "anchor": {
+        "tests": [
+          "modules/git/source/gitrepo:law:source.ProviderAgreement.ProvidersAgreeMemoryAndLocal"
+        ]
+      },
+      "killers": [
+        "modules/git/source/gitrepo:law:source.ProviderAgreement.ProvidersAgreeMemoryAndLocal"
+      ]
+    },
+    {
+      "name": "git-source-local-fixture-protects-main",
+      "origin": "SOURCE-LOCAL",
+      "file": "modules/git/source/gitrepo/oracle_test.ergo",
+      "from": "Protected: []string{\"refs/heads/main\"}",
+      "to": "Protected: []string{}",
+      "rule": "The oracle fixture builds its repository with no protected main, so the fixture is not the fresh bare repository the test reads: RepoIsFresh.",
+      "anchor": {
+        "tests": [
+          "modules/git/source/gitrepo:law:LawRepo.RepoIsFresh"
+        ]
+      },
+      "killers": [
+        "modules/git/source/gitrepo:law:LawRepo.RepoIsFresh"
+      ],
+      "decl": "makeOracleRepo"
     }
   ]
 }
