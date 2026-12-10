@@ -3,9 +3,12 @@
 # scripts/examples/native-green.txt equal to the Go route (bin/ergo run).
 # Builds ergo-nb2 once with the tree's bin/ergo, builds each listed
 # (example, command) natively with ERGO_STD=std, runs each listed row
-# natively and on the Go route (each under timeout 60), and prints
+# natively and on the Go route, and prints
 # "ok EXAMPLE ARGS" when stdout, stderr and the exit code are equal, or
 # "FAIL EXAMPLE ARGS: <what differs>" otherwise. Exits 1 on any FAIL.
+# A run is stopped only when it hangs: after NATIVE_GREEN_HANG seconds
+# (default 900), and a stopped run on either side is a FAIL that says so,
+# never an equal pair.
 #
 # --self-test runs no build and feeds the comparison function through two
 # tiny stub scripts in a mktemp directory that it removes before exiting.
@@ -14,8 +17,11 @@
 #   - comparison ignoring stderr (stderr differing must FAIL)
 #   - comparison comparing lengths only (same-length byte diff must FAIL)
 #   - comparison missing a trailing byte on stdout (1 byte shorter must FAIL)
+#   - two stopped runs read as equal (exit 124 on both sides must FAIL)
 # Run from the repository root.
 set -eu
+
+hang=${NATIVE_GREEN_HANG:-900}
 
 compare_run() {
 	cr_ex=$1
@@ -44,15 +50,20 @@ compare_run() {
 	eval "set -- $cr_args"
 
 	set +e
-	(cd "$cr_work" && timeout 60 "$cr_nat" "$@") <"$cr_in" >"$cr_nat_out" 2>"$cr_nat_err"
+	(cd "$cr_work" && timeout "$hang" "$cr_nat" "$@") <"$cr_in" >"$cr_nat_out" 2>"$cr_nat_err"
 	cr_nat_rc=$?
 	if [ -n "$cr_gocmd" ]; then
-		(cd "$cr_work" && timeout 60 "$cr_go" run "$cr_gocmd" -- "$@") <"$cr_in" >"$cr_go_out" 2>"$cr_go_err"
+		(cd "$cr_work" && timeout "$hang" "$cr_go" run "$cr_gocmd" -- "$@") <"$cr_in" >"$cr_go_out" 2>"$cr_go_err"
 	else
-		(cd "$cr_work" && timeout 60 "$cr_go" "$@") <"$cr_in" >"$cr_go_out" 2>"$cr_go_err"
+		(cd "$cr_work" && timeout "$hang" "$cr_go" "$@") <"$cr_in" >"$cr_go_out" 2>"$cr_go_err"
 	fi
 	cr_go_rc=$?
 	set -e
+
+	if [ "$cr_nat_rc" -eq 124 ] || [ "$cr_go_rc" -eq 124 ]; then
+		printf 'FAIL %s: stopped at the hang bound of %ss (native exit %s, Go route exit %s)\n' "$cr_label" "$hang" "$cr_nat_rc" "$cr_go_rc"
+		return 1
+	fi
 
 	cr_diff=""
 	if ! cmp -s "$cr_nat_out" "$cr_go_out"; then
@@ -151,6 +162,19 @@ run_self_test() {
 	set -e
 	if [ "$st_rc" -eq 0 ] || ! printf '%s\n' "$st_out" | grep -q '^FAIL .*stdout differs'; then
 		printf 'self-test (v) failed: rc=%s out=%s\n' "$st_rc" "$st_out" >&2
+		return 1
+	fi
+
+	# (vi) both runs stopped with equal output: FAIL, never an equal pair
+	printf '#!/bin/sh\nprintf "hello\\n"\nexit 124\n' >"$st_nat"
+	printf '#!/bin/sh\nprintf "hello\\n"\nexit 124\n' >"$st_go"
+	chmod +x "$st_nat" "$st_go"
+	set +e
+	st_out=$(compare_run stub "" "-" "$st_dir" "$st_nat" "$st_go" "" /dev/null "$st_run")
+	st_rc=$?
+	set -e
+	if [ "$st_rc" -eq 0 ] || ! printf '%s\n' "$st_out" | grep -q '^FAIL .*stopped at the hang bound'; then
+		printf 'self-test (vi) failed: rc=%s out=%s\n' "$st_rc" "$st_out" >&2
 		return 1
 	fi
 
