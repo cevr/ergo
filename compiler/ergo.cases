@@ -1,4 +1,6 @@
 property main.AllocationRespectsInterference tape h1:nDhBj0LSI6jEnkMaSG4beoRIG98Jphs3R21P7KqoV8E= 1,0,42fa440f7520c79b
+property main.BuiltinDecodeReadsTheWiredRow tape h1:mkue+g48XRabjK5SsIBBRnW280sZvL8UYHoqjFO7fpY= -
+property main.BuiltinDecodeReadsTheWiredRow tape h1:XBSaiBksjmTrI2RwI4OF6z4rQ2aS9XiqwXg9wCII6o0= -
 property main.BuiltinEncodeWritesTheWiredRow tape h1:ZC3hMrt0bMxbiAxRiGvTiZ0twzykhttVNFYJbB6DTzY= -
 property main.CatchOnGenericOperationCallLowers tape h1:ZeVHu1u+QET4PofmV8KaYmR0TTmdLxOIW4gCoibzdU0= -
 property main.CatchOnGenericOperationCallLowers tape h1:NIj/ANa0WIowAbsGcWvFMl9403m8uZ08XR7/7efMr0s= -
