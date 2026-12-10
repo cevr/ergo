@@ -112,3 +112,62 @@ func TestApply(t *testing.T) {
 		t.Errorf("Apply edited the wrong occurrence:\n%s", out)
 	}
 }
+
+// stepSrc and stepMinusSrc hold the same two line-wrapped bodies, one with
+// a + b twice and one with a - b on the second line.
+const stepSrc = `package p
+
+func step(a int, b int) int {
+	let x = a + b
+	let y = a +
+		b
+	x * y
+}
+`
+
+const stepMinusSrc = `package p
+
+func step(a int, b int) int {
+	let x = a + b
+	let y = a -
+		b
+	x * y
+}
+`
+
+// TestLocateSpanRespacedRefusesAmbiguousMatchInDecl: a declaration-anchored
+// from whose exact text a formatter's rewrap or respace moved is recovered
+// by its lexemes, with runs of whitespace between them equal, but only when
+// they match once: two matches are ambiguous and are refused, never anchored
+// on the first. The file-wide rule, a literal's own text and two fused
+// identifier characters are never relaxed. Mutants (testdata/mutants.json):
+// anchor-respaced-picks-first-match, anchor-respaced-relaxes-string-literal.
+func TestLocateSpanRespacedRefusesAmbiguousMatchInDecl(t *testing.T) {
+	if _, _, err := LocateSpan("p.ergo", []byte(stepSrc), "step", "a  +  b"); err == nil || err.Error() != "its from occurs 2 times in step of p.ergo" {
+		t.Errorf("LocateSpan(step, %q) = %v; want its from occurs 2 times in step of p.ergo", "a  +  b", err)
+	}
+	// The one match that wraps is applied over its whole span, the
+	// whitespace between its lexemes included.
+	from, to := "a - b", "a * b"
+	out, err := Apply("p.ergo", []byte(stepMinusSrc), "step", from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Replace(stepMinusSrc, "a -\n\t\tb", to, 1); string(out) != want {
+		t.Errorf("Apply did not replace the wrapped span:\n%s", out)
+	}
+	// A literal's own spacing is its text, not whitespace between lexemes.
+	const litSrc = "package p\n\nfunc lit() string {\n\t\"a  +  b\"\n}\n"
+	if _, _, err := LocateSpan("p.ergo", []byte(litSrc), "lit", "\"a + b\""); err == nil {
+		t.Errorf("LocateSpan(lit) recovered across a literal's spacing")
+	}
+	// Two fused identifier characters are one lexeme, not two.
+	const fusedSrc = "package p\n\nfunc fused() int {\n\treturnx := 1\n\treturn returnx\n}\n"
+	if _, _, err := LocateSpan("p.ergo", []byte(fusedSrc), "fused", "return x"); err == nil {
+		t.Errorf("LocateSpan(fused) matched a fused identifier")
+	}
+	// Without a declaration there is no second pass.
+	if _, _, err := LocateSpan("p.ergo", []byte(stepMinusSrc), "", from); err == nil {
+		t.Errorf("LocateSpan(no decl) relaxed whitespace across the file")
+	}
+}
