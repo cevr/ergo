@@ -631,6 +631,11 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 				fb.caps = saved
 				return r
 			}
+			match try withContextValue(pb, fb, n, arg, block, want) {
+			case option.Some as cv:
+				return cv.Value
+			case option.None:
+			}
 			let (file, cd) = try namedContext(pb, fb, try text(pb, fb, arg))
 			if dense.Unpack(cd.Fails) != option.None {
 				return refuse("with: a named context whose header fails")
@@ -648,6 +653,11 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 		let t = try optType(pb, fb, arg)
 		if isCtxBundle(pb, t) {
 			return try installContext(pb, fb, try lowerExpr(pb, fb, arg, t), t, block, want)
+		}
+		match try withContextValue(pb, fb, n, arg, block, want) {
+		case option.Some as cv:
+			return cv.Value
+		case option.None:
 		}
 		return refuse("with: a context of kind \(try kindName(pb, fb, arg))")
 	}

@@ -294,4 +294,5 @@ duration_interp=compiler/nb2/testdata/refusals/duration_interp.ergo
 
 # NB2-BUILTIN-ENCODE-CALL-LOWERS: a record's codec write through encode(v, w)
 builtinencode=compiler/nb2/testdata/builtinencode.ergo
+withcontextvalue=compiler/nb2/testdata/withcontextvalue.ergo
 matchvariantunionjoin=compiler/nb2/testdata/matchvariantunionjoin.ergo

@@ -593,6 +593,7 @@ func closeOwned(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) fails Refused
 		case option.None:
 		}
 	}
+	try contextWithEnd(pb, fb, block) // a with of a context value restores its chain (context.ergo)
 }
 
 // closeEnclosing emits what the blocks that a return or fail at site
