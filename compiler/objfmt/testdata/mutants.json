@@ -722,6 +722,46 @@
       "to": "\t\t\twriteMachoRelocEntry(w, off, uint32(addend)&uint32(0x00ffffff), uint32(0), uint32(2), uint32(0), Arm64RelocAddend)\n",
       "rule": "writeMachoSecRelocs masks a 64-bit ARM64 relocation addend with & 0x00ffffff before narrowing to uint32 so addends >= 2^32 do not fault.",
       "killers": ["compiler/objfmt:law:WriteMachO64EncodesWideArm64Addend"]
+    },
+    {
+      "name": "arm64-words-adrp-immlo-shift",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64ReferenceWord",
+      "from": "\t\treturn (uint32(1) << uint32(31)) | (refImmLo << uint32(29)) | (uint32(16) << uint32(24)) | (refImmHi << uint32(5)) | try a64Reg(op, \"Rd\", i.Rd)\n",
+      "to": "\t\treturn (uint32(1) << uint32(31)) | (refImmLo << uint32(28)) | (uint32(16) << uint32(24)) | (refImmHi << uint32(5)) | try a64Reg(op, \"Rd\", i.Rd)\n",
+      "rule": "ADRP immlo occupies bits [30:29] and immhi bits [23:5]; shifting immlo to bit 28 encodes a different page.",
+      "killers": ["compiler/objfmt:law:A64FormsMatchArchitecturalWords"]
+    },
+    {
+      "name": "arm64-words-stp-imm7-scale",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64ReferenceWord",
+      "from": "\t\tlet refImm7 = try a64S(op, \"offset\", i.Imm/8, 7)\n",
+      "to": "\t\tlet refImm7 = try a64S(op, \"offset\", i.Imm/4, 7)\n",
+      "rule": "STP pre-index and LDP post-index imm7 is the signed byte offset divided by 8, placed at bits [21:15].",
+      "killers": ["compiler/objfmt:law:A64FormsMatchArchitecturalWords"]
+    },
+    {
+      "name": "arm64-words-bcond-imm19-shift",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64ReferenceWord",
+      "from": "\t\treturn (uint32(84) << uint32(24)) | (refImm19 << uint32(5)) | refCond\n",
+      "to": "\t\treturn (uint32(84) << uint32(24)) | (refImm19 << uint32(4)) | refCond\n",
+      "rule": "B.cond imm19 occupies bits [23:5] above cond [3:0] with bit 4 zero; shifting it to bit 4 encodes a different displacement.",
+      "killers": ["compiler/objfmt:law:A64FormsMatchArchitecturalWords"]
+    },
+    {
+      "name": "arm64-words-ubfm-n-bit",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64ReferenceWord",
+      "from": "\t\tlet refN = uint32(1) << uint32(22)\n",
+      "to": "\t\tlet refN = uint32(1) << uint32(21)\n",
+      "rule": "UBFM and SBFM set N=1 at bit 22 for a 64-bit bitfield move; placing N at bit 21 corrupts immr's top bit.",
+      "killers": ["compiler/objfmt:law:A64FormsMatchArchitecturalWords"]
     }
   ]
 }
