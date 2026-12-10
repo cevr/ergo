@@ -365,6 +365,17 @@ func yieldStmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], k
 	}
 }
 
+// LeavingBranchesYieldAnyType: an if whose branch leaves by return with
+// no value joins the other branch's type, and so does one that calls
+// Unreachable, whose call is not typed (tails.go branches; yieldStmt).
+law LeavingBranchesYieldAnyType(n int) {
+	let ret = "func f(p int) int {\n\tlet x = if p > \(n % 5) {\n\t\treturn 1\n\t} else {\n\t\t2\n\t}\n\tx\n}\n"
+	let never = "func f(p int) int {\n\tlet x = if p > \(n % 5) {\n\t\tUnreachable(\"why\")\n\t} else {\n\t\t2\n\t}\n\tx\n}\n"
+	let (rt, rd) = branchJoinCheck(ret, "x")
+	let (ut, ud) = branchJoinCheck(never, "x")
+	rt == "int" && rd == 0 && ut == "int" && ud == 0
+}
+
 // yieldBlock types a branch's block.
 func yieldBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node], kk mut sink) {
 	let tr = tree(k, t.file)
@@ -430,6 +441,15 @@ func joinBranch(s mut store.Store, k Pkg, t Typer, kk mut sink, ty option.Option
 	case option.None:
 		kk.bad = true
 	}
+}
+
+// UnionBranchesJoinToTheUnion: an if whose arms name variants of one
+// declared union joins to that union, and a later arm that is one of its
+// variants keeps the join (join.go unionJoin; yieldStmt joinBranch).
+law UnionBranchesJoinToTheUnion(n int) {
+	let src = "type A {}\ntype B {}\ntype U = A | B\n\nfunc f(p int) U {\n\tlet x = if p == \(n % 2) {\n\t\tA\n\t} else if p > 3 {\n\t\tB\n\t} else {\n\t\tA\n\t}\n\tx\n}\n"
+	let (ty, ds) = branchJoinCheck(src, "x")
+	ty == "U" && ds == 0
 }
 
 // branchJoinCheck is the type name of the first local named name in src's
@@ -582,6 +602,61 @@ func optionJoin(s mut store.Store, k Pkg, cur dense.ID[store.TKey], next dense.I
 		return some(cur)
 	}
 	option.None
+}
+
+// lawImportedJoinType is the type name of the first local named name in
+// src's first package, checked against a package at path with depSrc:
+// attach holds it as a parsed dependency too (a generic union's join reads
+// its declarations). The count is the typer's diagnostics.
+func lawImportedJoinType(path string, depSrc string, src string, attach bool, name string) (string, int) {
+	let depParsed = syntax.Parse(depSrc)
+	let depFiles = []bind.File{bind.File{Name: path + ".ergo", Parsed: depParsed}}
+	let depPs = bind.BuildParents(depFiles)
+	let (depBound, depU) = bind.Bind(bind.Collect(path, depFiles), []store.Frozen{}, depPs, depFiles, 1)
+	let mut sDep = depBound
+	let kDep = Load(&sDep, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifc = types.Interface(sDep, []syntax.Parsed{depParsed}, kDep.Kinds, kDep.Ext, kDep.Foreign, []types.Iface{})
+	let dep = Dep{Path: path, S: sDep, K: kDep}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(sDep)}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{ifc}), []types.Foreign{}, []types.Iface{ifc}, false)
+	let k = if attach { WithDeps(k0, []Dep{dep}) } else { k0 }
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut out = "none"
+	for i in 0..syntax.NumNodes(tr) {
+		let node = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, node) == syntax.KIdent && syntax.NameText(files[0].Parsed, node) == name {
+			match DefType(t, bind.PNodeOf(ps, 0, node)) {
+			case option.Some as tk:
+				out = types.Text(s, types.Names{Pkg: "", Deps: k.Ifaces, Foreign: k.Foreign, Params: []string{}}, tk.Value)
+			case option.None:
+			}
+		}
+	}
+	(out, t.LookupDiags.Len() + t.ExactDiags.Len() + t.Diags.Len())
+}
+
+// OptionBranchesJoinToTheOption: an import's Some[T] and None branches
+// join to its option.Option[T], read through the import's interface
+// (check/join.go joinInstance; optionJoin).
+law OptionBranchesJoinToTheOption(n int) {
+	let dep = "type Some[T own] { Value T }\ntype None {}\ntype Option[T own] = Some[T] | None\n"
+	let src = "import option\n\nfunc f(p int) int {\n\tlet o = if p > \(n % 5) {\n\t\toption.Some[int]{Value: 1}\n\t} else {\n\t\toption.None\n\t}\n\tmatch o {\n\tcase option.Some as s:\n\t\ts.Value\n\tcase option.None:\n\t\t0\n\t}\n}\n"
+	let (ty, ds) = lawImportedJoinType("option", dep, src, true, "o")
+	ty == "Option[int]" && ds == 0
+}
+
+// ImportedUnionBranchesJoinToTheUnion: an import's generic union joins
+// its variants, Present[int] and Absent to Optional[int], read from the
+// import's package (check/join.go unionJoin; importJoin).
+law ImportedUnionBranchesJoinToTheUnion(n int) {
+	let dep = "type Present[T own] { Value T }\ntype Absent {}\ntype Optional[T own] = Absent | Present[T]\n"
+	let src = "import json\n\nfunc f(p int) int {\n\tlet o = if p > \(n % 5) {\n\t\tjson.Present[int]{Value: 1}\n\t} else {\n\t\tjson.Absent\n\t}\n\tmatch o {\n\tcase json.Present as r:\n\t\tr.Value\n\tcase json.Absent:\n\t\t0\n\t}\n}\n"
+	let (ty, ds) = lawImportedJoinType("json", dep, src, true, "o")
+	ty == "json.Optional[int]" && ds == 0
 }
 
 // unreachableCall is whether x is a call of the prelude's Unreachable.

@@ -2417,6 +2417,26 @@ func index(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	}
 }
 
+// lawDiagTotal is the number of diagnostics the typer reports for src:
+// a mismatched operand (Diags), a lookup or an exact diagnostic.
+func lawDiagTotal(src string) int {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	t.Diags.Len() + t.LookupDiags.Len() + t.ExactDiags.Len()
+}
+
+// IndexesAreIntegers: a slice's index takes any integer type, and a typed
+// index of another basic type is a diagnostic (expr.go intIndex).
+law IndexesAreIntegers(n int) {
+	let ok = "func f(xs []int, i uint8, u uint64, p int) int {\n\txs[i] + xs[u] + xs[p] + xs[\(n%3 + 3)]\n}\n"
+	let bad = "func f(xs []int, b bool) int { xs[b] }\n"
+	lawDiagTotal(ok) == 0 && lawDiagTotal(bad) == 1
+}
+
 // constParts records the parts of a constant operation with its type.
 func constParts(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty option.Option[dense.ID[store.TKey]]) {
 	match ty {
@@ -2609,6 +2629,42 @@ func operandPair(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node],
 	ft
 }
 
+// TwoLiteralOperandsTakeTheirDefaults: two basic literal operands of a
+// comparison each take their default type, so int and float64 are a
+// diagnostic, not a converted pair (expr.go operands;
+// fixtures/equality-mismatch).
+law TwoLiteralOperandsTakeTheirDefaults(n int) {
+	let bad = "func f() bool {\n\tlet b = 1 == 2.5\n\tb\n}\n"
+	let ok = "func f() bool {\n\tlet b = 1 == 2\n\tb\n}\n"
+	lawDiagTotal(bad) == 2 && lawDiagTotal(ok) == 0
+}
+
+// ArithmeticMismatchDoesNotCascade: an arithmetic binary operand mismatch
+// leaves the pair untyped, so the enclosing return reports one diagnostic,
+// not two.
+law ArithmeticMismatchDoesNotCascade(n int) {
+	lawDiagTotal("func f(s string, p int) int {\n\treturn p + s\n}\n") == 2
+}
+
+// ComparedBareGenericTakesItsFieldValues: beside a first operand the
+// typer leaves untyped, a comparison's bare generic literal binds its
+// arguments from its field values (expr.go operands; the elided literal
+// corpus).
+law ComparedBareGenericTakesItsFieldValues(n int) {
+	let src = "type Some[T] { Value T }\ntype None {}\ntype Option[T] = Some[T] | None\n\ntype Shelf[K comparable, V] { key K, item V }\n\nfunc Take[K comparable, V](s mut Shelf[K, V], k K) Option[V] {\n\tif s.key == k {\n\t\tSome{Value: s.item}\n\t} else {\n\t\tNone\n\t}\n}\n\nfunc taken(n int) bool {\n\tlet mut s = Shelf[string, int]{key: \"a\", item: n}\n\ts.Take(\"a\") == Some{n}\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut found = false
+	for e in t.Entries {
+		found = found || typeText(s, k, t, e.T) == "Some[int]"
+	}
+	found && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+}
+
 // sameDefType is whether the typed expression st has exactly the type f:
 // a defined type's arithmetic needs both operands of that defined type.
 func sameDefType(st option.Option[dense.ID[store.TKey]], f dense.ID[store.TKey]) bool {
@@ -2755,6 +2811,24 @@ func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) optio
 	case _:
 		option.None
 	}
+}
+
+// BareRecordsAreTheirValues: a record of the package with no fields and
+// no type parameters written bare is its value, typed as its declaration
+// names (expr.go ident; types.md, Structs 2).
+law BareRecordsAreTheirValues(n int) {
+	let src = "type Shape {}\n\nfunc f() Shape {\n\tlet x = Shape\n\tx\n}\n"
+	let (ty, ds) = branchJoinCheck(src, "x")
+	ty == "Shape" && ds == 0
+}
+
+// CapabilitiesAndRecordsAreNotBareValues: a capability written as a value
+// is S104, and a record with fields written bare is S108 (expr.go ident;
+// fixtures/capability-as-value).
+law CapabilitiesAndRecordsAreNotBareValues(n int) {
+	let cap = "type Store { Get() string }\n\nfunc keep(s Store) string {\n\ts.Get()\n}\n\nfunc run() string needs Store {\n\tkeep(Store)\n}\n"
+	let rec = "type Mem { N int }\n\nfunc f() Mem {\n\tMem\n}\n"
+	typerDiags(cap).Len() > 0 && typerDiags(rec).Len() > 0 && typerDiags("type Free {}\n\nfunc f() Free {\n\tFree\n}\n") == ""
 }
 
 // isMapType is whether ty is a Map (the prelude's hashTable instance) or
