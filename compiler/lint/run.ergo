@@ -87,6 +87,17 @@ func runComplexityRules(conf Configuration, p syntax.Parsed, b Bindings, fi File
 	}
 }
 
+func runStringlyErrorRules(conf Configuration, p syntax.Parsed, fi FileIndex, rel string, out mut []Finding) {
+	match RuleIndex("stringly-error-branch") {
+	case option.Some{Value: idx}:
+		let sev = conf.Severities[idx]
+		if sev != SeverityOff {
+			CheckStringlyErrorBranch(p, fi, rel, sev, out)
+		}
+	case option.None:
+	}
+}
+
 func runFileCaseRules(conf Configuration, inp Input, f FileInput, fi FileIndex, out mut []Finding) {
 	if conf.FileNameCaseActive {
 		match RuleIndex("file-name-case") {
@@ -172,6 +183,7 @@ func ruleHasRunner(name string) bool {
 		name == "self-assignment" ||
 		name == "sibling-folder-cycle" ||
 		name == "silent-catch" ||
+		name == "stringly-error-branch" ||
 		name == "test-reads-unexported" ||
 		name == "unbuilt-variant" ||
 		name == "unused-declaration" ||
@@ -545,6 +557,7 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 			runFileCaseRules(conf, inp, f, fi, &fileFinds)
 			runCommentRules(conf, f.Parsed, fi, f.Rel, &fileFinds)
 			runComplexityRules(conf, f.Parsed, Bindings{..unitBindings, File: fIdx}, fi, f.Rel, &fileFinds)
+			runStringlyErrorRules(conf, f.Parsed, fi, f.Rel, &fileFinds)
 			for ff in fileFinds {
 				raw = raw.Append(Finding{..ff, Module: u.Module})
 			}
