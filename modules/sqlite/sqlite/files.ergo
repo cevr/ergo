@@ -40,3 +40,20 @@ func RemoveTempDir(dir string) needs go.Foreign {
 	root.RemoveAll(filepath.Base(dir)) catch { case go.Error: }
 	root.Close() catch { case go.Error: }
 }
+
+// TempDirMissing reports whether dir is not there, looking it up by base
+// name through a root opened on its parent. A parent that cannot be opened
+// counts as missing only when Go says the error is a not-exist error.
+func TempDirMissing(dir string) bool needs go.Foreign {
+	let root = os.OpenRoot(filepath.Dir(dir)) catch {
+	case go.Error as e:
+		return os.IsNotExist(e)
+	}
+	let _ = root.Lstat(filepath.Base(dir)) catch {
+	case go.Error as e:
+		root.Close() catch { case go.Error: }
+		return os.IsNotExist(e)
+	}
+	root.Close() catch { case go.Error: }
+	false
+}
