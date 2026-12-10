@@ -39,6 +39,30 @@
         "std/math:law:FloorDivModSplitA"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "math-float-bit-casts-frombits-converts-number",
+      "origin": "wf10 STD-MATH-EXPORTS-THE-FLOAT-BIT-CASTS",
+      "file": "std/math/math.ergo",
+      "decl": "Float64frombits",
+      "from": "func Float64frombits(b uint64) float64 { math.Float64frombits(b) }",
+      "to": "func Float64frombits(b uint64) float64 { float64(b) }",
+      "rule": "Float64frombits reads the bits as a float, not the number b as a float.",
+      "killers": [
+        "std/math:law:FloatBitCastsKeepEveryPattern"
+      ]
+    },
+    {
+      "name": "math-float-bit-casts-float32-bits-high-half",
+      "origin": "wf10 STD-MATH-EXPORTS-THE-FLOAT-BIT-CASTS",
+      "file": "std/math/math.ergo",
+      "decl": "Float32bits",
+      "from": "func Float32bits(f float32) uint32 { math.Float32bits(f) }",
+      "to": "func Float32bits(f float32) uint32 { uint32(Float64bits(float64(f)) >> 32) }",
+      "rule": "Float32bits is the 32-bit pattern, not the high half of the widened 64-bit one.",
+      "killers": [
+        "std/math:law:FloatBitCastsKeepEveryPattern"
+      ]
     }
   ]
 }

@@ -744,6 +744,7 @@ math CbrtOfCube	TestStdMathTrigLaws
 math CosIsEven	TestStdMathTrigLaws
 math FMARoundsOnce	none
 math FMAWithinTheUnfusedError	none
+math FloatBitCastsKeepEveryPattern	none
 math FloorCeilBracket	none
 math HypotIgnoresSignAndOrder	TestStdMathTrigLaws
 math Log10IsMonotonic	TestStdMathTrigLaws
