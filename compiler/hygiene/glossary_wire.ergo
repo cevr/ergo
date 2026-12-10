@@ -1,0 +1,125 @@
+// Package hygiene holds the repository rules ported from internal/residue
+// to Ergo, one file per rule: each rule is a pure function from text to
+// findings, every finding the exact text the Go rule prints.
+
+import rand
+import slices
+import strconv
+import strings
+
+// GlossaryWireTerms answers, for a GLOSSARY.md text, one finding per line
+// that starts with a bold term whose term holds the word wire or wires
+// as a whole word, in the Go rule's words. The Go patterns (a leading
+// **term** with no * inside it, then a case-insensitive whole-word wire)
+// are matched by hand over the string: std/regex exports no matcher, so
+// there is no pattern to run. A word character is an ASCII letter, a
+// digit or _, as in Go's \b.
+func GlossaryWireTerms(text string) []string {
+	let lines = strings.Split(text, "\n")
+	let mut findings = []string{}
+	for n in 0..lines.Len() {
+		let (term, ok) = leadingTerm(lines[n])
+		if ok && termHasWireWord(term) {
+			findings = findings.Append("GLOSSARY.md:\(n + 1): the term " + strconv.Quote(term) + " names the construct by its old word; it is context")
+		}
+	}
+	findings
+}
+
+// leadingTerm is the term of a line starting with **term**, the term
+// holding no *: ("", false) when the line does not start with a bold term.
+func leadingTerm(line string) (string, bool) {
+	let at = strings.Index(line, "**")
+	if at != 0 {
+		return ("", false)
+	}
+	let mut i = at + 2
+	for i < line.Len() && line[i] != '*' {
+		i = i + 1
+	}
+	if i == at+2 || i+1 >= line.Len() || line[i+1] != '*' {
+		return ("", false)
+	}
+	(line[at+2 : i], true)
+}
+
+// termHasWireWord reports whether term, lower-cased, holds wire or wires
+// bounded by a non-word character or the ends of the term.
+func termHasWireWord(term string) bool {
+	let lower = strings.ToLower(term)
+	let mut i = 0
+	for i+4 <= lower.Len() {
+		if lower[i] == 'w' && lower[i+1] == 'i' && lower[i+2] == 'r' && lower[i+3] == 'e' {
+			let mut end = i + 4
+			if end < lower.Len() && lower[end] == 's' {
+				end = end + 1
+			}
+			if (i == 0 || !isWordByte(lower[i-1])) && (end == lower.Len() || !isWordByte(lower[end])) {
+				return true
+			}
+		}
+		i = i + 1
+	}
+	false
+}
+
+// isWordByte reports whether c is an ASCII letter, a digit or _.
+func isWordByte(c byte) bool {
+	(c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+// GlossaryWireTermsFindsEachTerm: on a seeded text planted from terms
+// with wire, terms without it (Wired, Rewire), prose mentioning wire,
+// and a ** opening mid-line, the findings are exactly the wire-term
+// lines, in order. Kills the substring mutant (Wired and Rewire
+// reported), the term-anywhere mutant, and the case-fold mutant.
+law GlossaryWireTermsFindsEachTerm(seed uint64) {
+	let r = rand.Seeded(seed)
+	let wireLines = []string{
+		"**Wire exposure**: capabilities bind here.",
+		"**Named wires**: several bindings share a block.",
+		"**WIRE**: the old spelling of the construct.",
+	}
+	let wireTerms = []string{"Wire exposure", "Named wires", "WIRE"}
+	let plainLines = []string{
+		"**Wired codec**: encodes a value in its wire form.",
+		"**Rewire**: joining two parts again.",
+		"**Context**: binds capabilities for a block.",
+	}
+	let proseLines = []string{
+		"The wire format carries the bytes.",
+		"A wire carries this value to its reader.",
+		"Nothing here is a term at all.",
+	}
+	let midLines = []string{
+		"See **Wire exposure** for the old term.",
+		"The term **WIRE** appears mid-line.",
+		"Mention **Named wires** in prose.",
+	}
+	let count = 8 + r.IntN(8)
+	let mut lines = []string{}
+	let mut expected = []string{}
+	for n in 0..count {
+		let kind = r.IntN(4)
+		let pick = r.IntN(3)
+		let mut line = ""
+		let mut term = ""
+		let mut hit = false
+		if kind == 0 {
+			line = wireLines[pick]
+			term = wireTerms[pick]
+			hit = true
+		} else if kind == 1 {
+			line = plainLines[pick]
+		} else if kind == 2 {
+			line = proseLines[pick]
+		} else {
+			line = midLines[pick]
+		}
+		lines = lines.Append(line)
+		if hit {
+			expected = expected.Append("GLOSSARY.md:\(n + 1): the term " + strconv.Quote(term) + " names the construct by its old word; it is context")
+		}
+	}
+	slices.Equal(GlossaryWireTerms(strings.Join(lines, "\n")), expected)
+}
