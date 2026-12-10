@@ -66,6 +66,7 @@ char **ergo_rt_argv(void);
 char **ergo_rt_envp(void);
 int64_t ergo_sys_getcwd(char *buf, size_t n);
 int64_t ergo_sys_readlinkat(int32_t dirfd, const char *path, char *buf, size_t n);
+int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags);
 uint8_t *ergo_host_block(int64_t cap);
 ErgoStr ergo_host_text(const uint8_t *p, int64_t n);
 
@@ -77,6 +78,8 @@ ErgoHostText ergo_os_getcwd(void);
 ErgoHostText ergo_io_read_all(void);
 ErgoHostLine ergo_io_line(void);
 ErgoHostText ergo_io_read_chunk(int64_t max);
+uint64_t ergo_rand_u64(void);
+ErgoStr ergo_rand_bytes(int64_t n);
 
 static _Noreturn void os_oom(void) {
     static const char msg[] = "fatal error: runtime: out of memory\n";
@@ -864,4 +867,51 @@ ErgoReading ergo_time_host_now(void) {
     r.sec = ts[0];
     r.nsec = ts[1];
     return r;
+}
+
+static void rand_fill(uint8_t *buf, int64_t n) {
+    int64_t done = 0;
+    while (done < n) {
+        int64_t chunk = n - done;
+        if (chunk > 256) {
+            chunk = 256;
+        }
+        int64_t r = ergo_sys_getrandom(buf + done, (size_t)chunk, 0u);
+        if (r == -H_EINTR) {
+            continue;
+        }
+        if (r <= 0) {
+            static const char msg[] = "fatal error: crypto/rand: failed to read random data (see https://go.dev/issue/66821)\n";
+            (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
+            ergo_sys_exit(2);
+        }
+        done += r;
+    }
+}
+
+/* rand.Host's 64-bit kernel draw (runtime/v1/rand RandHostUint64). */
+uint64_t ergo_rand_u64(void) {
+    uint64_t v = 0;
+    rand_fill((uint8_t *)&v, (int64_t)sizeof v);
+    return v;
+}
+
+/* rand.SecureHost's n bytes of kernel randomness (runtime/v1/rand
+   RandSecureBytes): filled in chunks of at most 256 bytes, matching Go's
+   makeslice panic on a negative count. */
+ErgoStr ergo_rand_bytes(int64_t n) {
+    if (n < 0) {
+        static const char msg[] = "panic: runtime error: makeslice: len out of range\n";
+        (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
+        ergo_sys_exit(2);
+    }
+    if (n == 0) {
+        return ergo_host_text((const uint8_t *)"", 0);
+    }
+    uint8_t *q = ergo_host_block(n);
+    rand_fill(q, n);
+    ErgoStr s;
+    s.ptr = q;
+    s.len = n;
+    return s;
 }
