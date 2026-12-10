@@ -23,7 +23,7 @@ The binary holds these packages through `internal/linked` (`docs/tooling.md`, Li
 - `lower/` (pure): the IR builder of capstone S4 (S4c), ported from the Go builder slice by slice. `Package` builds each function of a checked package (the store, bind's uses, check/expr's types) into an `ir.File` through `ir.Builder`, or stops at it with a cause: an expression check/expr left untyped, or a form or decider not ported yet. S4c2 builds leaf bodies (a pure function of basic parameters and result whose body is one tail expression of parameters, literals and operators).
 - `cmd/irdump`: builds the IR of each package of exprdump's corpus manifest with `lower` and prints the IR file's paths (`P`), each built function's IR (`F`, `ir.WriteFunc`) and each stop with its cause (`S`); the Ergo side of `TestCompilerIRAgreesWithBuilder`, which compares each built function with the Go builder's at the same declaration and logs the reach by cause.
 - `cmd/binddump`: prints bind's declarations, uses (`-uses`), declarations with locals (`-locals`) or locals' name ids (`-names`) of the named files, the agreement test's dump; `-threads N` binds on up to N tasks; `-std DIR` loads the imports (the module's folders, its go.mod's local replaces, then DIR).
-- `cmd/parsedump`, `cmd/scandump`: print the dumps of the named files, one `F path` line before each, and with `-n` the counts the receipts use.
+- `cmd/scandump`: print the dumps of the named files, one `F path` line before each, and with `-n` the counts the receipts use.
 
 ## Run
 
