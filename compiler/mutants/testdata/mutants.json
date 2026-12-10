@@ -228,6 +228,36 @@
       "anchor": {
         "tests": ["compiler/mutants:TestDropFailsDropsOnlyUnreturnedErrors"]
       }
+    },
+    {
+      "name": "mutants-shared-cmds-redeclare-allowed",
+      "origin": "mutants-shared-commands-table-merge-ergo-twin",
+      "file": "compiler/mutants/shared_cmds.ergo",
+      "decl": "MergeSharedCommands",
+      "from": "\t\t\tif c.Name == s.Name {\n",
+      "to": "\t\t\tif false && c.Name == s.Name {\n",
+      "rule": "MergeSharedCommands refuses a ledger that redeclares a shared command (scripts/mutants readLedger)",
+      "killers": ["compiler/mutants:law:SharedCommandsMergeRejectRedeclareAndStrip"]
+    },
+    {
+      "name": "mutants-shared-cmds-strip-drops-local",
+      "origin": "mutants-shared-commands-table-merge-ergo-twin",
+      "file": "compiler/mutants/shared_cmds.ergo",
+      "decl": "StripSharedCommands",
+      "from": "\t\tif !sharedHasName(shared, c.Name) {\n",
+      "to": "\t\tif sharedHasName(shared, c.Name) {\n",
+      "rule": "StripSharedCommands keeps the ledger's own commands and removes only shared names (scripts/mutants writeLedger)",
+      "killers": ["compiler/mutants:law:SharedCommandsMergeRejectRedeclareAndStrip"]
+    },
+    {
+      "name": "mutants-shared-cmds-colon-name-allowed",
+      "origin": "mutants-shared-commands-table-merge-ergo-twin",
+      "file": "compiler/mutants/shared_cmds.ergo",
+      "decl": "ParseSharedCommands",
+      "from": "\t\tif c.Name == \"\" || strings.IndexAny(c.Name, \" \\t\\n:\") >= 0 {\n",
+      "to": "\t\tif c.Name == \"\" || strings.IndexAny(c.Name, \" \\t\\n\") >= 0 {\n",
+      "rule": "ParseSharedCommands rejects a shared command name holding a colon (scripts/mutants loadSharedCommands)",
+      "killers": ["compiler/mutants:law:SharedCommandsMergeRejectRedeclareAndStrip"]
     }
   ]
 }
