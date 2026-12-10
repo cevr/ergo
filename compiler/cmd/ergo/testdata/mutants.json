@@ -765,6 +765,42 @@
       "to": "\tif false && f.Rule == \"with-at-entry\" {\n",
       "rule": "with-at-entry sites carry canonical <file>:<DeclName> keys without line numbers.",
       "killers": ["compiler/cmd/ergo:NamedSiteRatchetReportsAddedSiteAndAllowsShrink"]
+    },
+    {
+      "name": "cli-std-flag-unified-ignores-std",
+      "origin": "wf10 CLI-SUBCOMMANDS-AND-NB2-ACCEPT-STD-FLAG-THROUGH-STDROOT",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "ParseUnifiedOptions",
+      "from": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = val\n",
+      "to": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = \"\"\n",
+      "rule": "Every unified subcommand takes --std DIR: with std only at that folder, a lint of a program that imports std passes.",
+      "killers": [
+        "compiler/cmd/ergo:law:UnifiedSubcommandsHonorStdFlagAndInstalledLayout"
+      ]
+    },
+    {
+      "name": "cli-std-flag-build-ignores-std",
+      "origin": "wf10 CLI-SUBCOMMANDS-AND-NB2-ACCEPT-STD-FLAG-THROUGH-STDROOT",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "ParseBuildOptions",
+      "from": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = val\n",
+      "to": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = \"\"\n",
+      "rule": "ergo build takes --std DIR: with std only at that folder, a build of a program that imports std passes.",
+      "killers": [
+        "compiler/cmd/ergo:law:UnifiedSubcommandsHonorStdFlagAndInstalledLayout"
+      ]
+    },
+    {
+      "name": "cli-std-flag-test-ignores-std",
+      "origin": "wf10 CLI-SUBCOMMANDS-AND-NB2-ACCEPT-STD-FLAG-THROUGH-STDROOT",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "ParseTestOptions",
+      "from": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = val\n",
+      "to": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = \"\"\n",
+      "rule": "ergo test takes --std DIR: with std only at that folder, a test of a program that imports std passes.",
+      "killers": [
+        "compiler/cmd/ergo:law:UnifiedSubcommandsHonorStdFlagAndInstalledLayout"
+      ]
     }
   ]
 }

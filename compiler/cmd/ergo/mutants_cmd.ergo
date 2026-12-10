@@ -34,6 +34,7 @@ type MutantsOptions {
 	Jobs    int,
 	Seed    int,
 	States  int,
+	StdDir  string,
 	Help    bool,
 	HelpAll bool,
 }
@@ -82,6 +83,7 @@ func ParseMutantsOptions(args []string) MutantsOptions fails FlagError {
 		Jobs:    u.Jobs,
 		Seed:    u.Seed,
 		States:  u.States,
+		StdDir:  u.StdDir,
 		Help:    u.Help,
 		HelpAll: u.HelpAll,
 	}
@@ -164,7 +166,8 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		return 2
 	}
 
-	let (pkgInputs, loadedPkgs, oblSpecs) = prepareMutantInputs(store, obStore, workDir, stdroot.Find("", envListToMap(environ), exe, store.Root, workDir), opts.Derived) catch {
+	let stdDir = stdroot.Find(opts.StdDir, envListToMap(environ), exe, store.Root, workDir)
+	let (pkgInputs, loadedPkgs, oblSpecs) = prepareMutantInputs(store, obStore, workDir, stdDir, opts.Derived) catch {
 	case mutantsFail as mf:
 		emitMutantsError(opts.Json, mf.Message)
 		return mf.Code
@@ -189,7 +192,7 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 			Jobs:      opts.Jobs,
 			JobsSet:   true,
 			Seed:      opts.Seed,
-			StdDir:    "",
+			StdDir:    stdDir,
 			SelfExe:   exe,
 			EvalSteps: 0,
 			EvalBytes: 0,

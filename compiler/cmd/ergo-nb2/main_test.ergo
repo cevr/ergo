@@ -42,7 +42,7 @@ func nb2TestWrite(m fstest.Memory, path string, text string) bool {
 
 // nb2TestHome finds std by the folders above alone: no ERGO_STD, no
 // executable.
-func nb2TestHome() Home { Home{Env: Map[string, string]{}, Exe: ""} }
+func nb2TestHome() Home { Home{Env: Map[string, string]{}, Exe: "", StdFlag: ""} }
 
 // nb2TestStd makes dir a std: a folder whose ergo.mod names std's module.
 func nb2TestStd(m fstest.Memory, dir string) bool {
@@ -131,6 +131,32 @@ law StdDirOfPrefersWorkDirAndRequiresDir(depth int) {
 	}
 	let preferWork = with context { fs.Files: m } { stdDirOf(nb2TestHome(), "/r/sub", "/w2/sub") }
 	preferWork == "/w2/std"
+}
+
+// StdFlagNamesStdOutsideTheTree: --std DIR, -std DIR and --std=DIR name
+// std's folder where none sits above the command's work directory, and a
+// --std with no value is refused with exit 2.
+test StdFlagNamesStdOutsideTheTree {
+	let m = fstest.NewMemory()
+	assert nb2TestStd(m, "/custom/std")
+	assert nb2TestMkdir(m, "/custom/std/greet")
+	assert nb2TestWrite(m, "/custom/std/builtin.ergo", "")
+	assert nb2TestWrite(m, "/custom/std/prelude.ergo", "")
+	assert nb2TestWrite(m, "/custom/std/greet/greet.ergo", "func N() int {\n\t1\n}\n")
+	assert nb2TestMkdir(m, "/ws/app")
+	assert nb2TestWrite(m, "/ws/ergo.mod", "module sample\n")
+	assert nb2TestWrite(m, "/ws/app/app.ergo", "import greet\n\nfunc Main(argc int) int {\n\tgreet.N() + argc\n}\n")
+	let b = nb2TestFakeBackend{failBuild: false, failTest: false, testPassed: true, testOutput: ""}
+	let (none, _, _) = nb2TestRunIn(m, b, []string{"check", "./app"}, "/ws")
+	assert none != 0
+	let (withLong, _, _) = nb2TestRunIn(m, b, []string{"check", "--std", "/custom/std", "./app"}, "/ws")
+	let (withShort, _, _) = nb2TestRunIn(m, b, []string{"check", "-std", "/custom/std", "./app"}, "/ws")
+	let (withEquals, _, _) = nb2TestRunIn(m, b, []string{"check", "--std=/custom/std", "./app"}, "/ws")
+	assert withLong == 0 && withShort == 0 && withEquals == 0
+	let (built, _, _) = nb2TestRunIn(m, b, []string{"build", "-o", "/ws/app.bin", "--std", "/custom/std", "./app"}, "/ws")
+	assert built == 0
+	let (dangling, _, danglingErr) = nb2TestRunIn(m, b, []string{"check", "--std"}, "/ws")
+	assert dangling == 2 && strings.Contains(danglingErr, "--std requires a value")
 }
 
 // BuildAndSelfFlagValidationRejectsBadFlags: unknown flags, dangling flag
