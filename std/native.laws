@@ -342,6 +342,7 @@ github.com/cevr/ergo/runtime/v1.TzdataRelease	tz/iana.EveryNameLoads
 github.com/cevr/ergo/runtime/v1.TzdataNames	tz/iana.EveryNameLoads
 github.com/cevr/ergo/runtime/v1.TzdataZone	tz/iana.EveryNameLoads
 github.com/cevr/ergo/runtime/v1/csv.CSVReadAll	csv.RoundTrip
+github.com/cevr/ergo/runtime/v1/csv.CSVScan	csv.ScanAgreesWithGo
 github.com/cevr/ergo/runtime/v1.TOMLParse	toml.ReadsGeneratedRecord
 github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256.HasherAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256.HasherAgreesWithGo

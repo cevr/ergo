@@ -365,6 +365,7 @@ github.com/cevr/ergo/runtime/v1.TzdataRelease	tz/iana	release
 github.com/cevr/ergo/runtime/v1.TzdataNames	tz/iana	names
 github.com/cevr/ergo/runtime/v1.TzdataZone	tz/iana	tzif
 github.com/cevr/ergo/runtime/v1/csv.CSVReadAll	csv	readAllBody
+github.com/cevr/ergo/runtime/v1/csv.CSVScan	csv	scanBody
 github.com/cevr/ergo/runtime/v1.TOMLParse	toml	parseBody
 github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256	hasher
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256	newHasher
