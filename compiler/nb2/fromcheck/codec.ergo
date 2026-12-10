@@ -74,7 +74,18 @@ func encodeValue(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Re
 		let (at, name) = try wireOwner(pb, t)
 		match try wireFormName(pb, at, name) {
 		case option.Some as form:
-			fail refuse("encode: the wire form \(form.Value) of \(name)")
+			if form.Value == "WireNullable" && tt.Kind == mir.KUnion {
+				if slices.Contains(seen, t) {
+					fail refuse("encode: the recursive type \(tt.Name)")
+				}
+				try encodeNullable(pb, fb, v, t, w, seen.Append(t))
+				return
+			}
+			// A standalone omittable value is its union's object, as the Go
+			// route's wireEncodeBody writes it: only a record field omits.
+			if form.Value != "WireOmittable" || tt.Kind != mir.KUnion {
+				fail refuse("encode: the wire form \(form.Value) of \(name)")
+			}
 		case option.None:
 		}
 		if try hasWirePair(pb, at, name) {
@@ -107,6 +118,220 @@ func encodeValue(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Re
 		return
 	}
 	fail refuse("encode: a value of \(tt.Name)")
+}
+
+// encodeNullable writes a WireNullable union (the Go route's
+// wireNullableEncode): Null for its empty variant, its payload variant's
+// one field's events for the other.
+func encodeNullable(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Refused {
+	let (empty, present) = try wrapperParts(pb, t)
+	let null = newLabel(fb)
+	let some = newLabel(fb)
+	let end = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, holdsVariant(fb, v, empty), null, some))
+	label(fb, null)
+	try writerOp(pb, fb, w, "Null", []int{})
+	jump(fb, end)
+	label(fb, some)
+	try encodePayload(pb, fb, v, pb.tab.Types[t].Variants[present], w, seen)
+	jump(fb, end)
+	label(fb, end)
+}
+
+// encodePayload writes the one field of v's payload variant vt (an
+// omittable or nullable union's present value).
+func encodePayload(pb mut Pb, fb mut Fb, v int, vt int, w int, seen []int) fails Refused {
+	let p = newLocal(fb, vt)
+	emit(fb, ins(mir.OPayload, p, v, -1, -1))
+	let ft = pb.tab.Types[vt].Fields[0].T
+	let fv = newLocal(fb, ft)
+	emit(fb, ins(mir.OField, fv, p, 0, -1))
+	try encodeValue(pb, fb, fv, ft, w, seen)
+}
+
+// holdsVariant is whether the union value v holds its variant k.
+func holdsVariant(fb mut Fb, v int, k int) int {
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, v, -1, -1))
+	let c = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, c, tag, constInt(fb, mir.TInt, k), mir.BEq))
+	c
+}
+
+// wrapperParts is the index of the empty variant and of the one-field
+// variant of an omittable or nullable union t (check.wireFormShape
+// admits only that shape).
+func wrapperParts(pb mut Pb, t int) (int, int) fails Refused {
+	let tt = pb.tab.Types[t]
+	let mut empty = -1
+	let mut present = -1
+	for i, vt in tt.Variants {
+		let n = pb.tab.Types[vt].Fields.Len()
+		if n == 0 {
+			empty = i
+		} else if n == 1 {
+			present = i
+		}
+	}
+	if tt.Variants.Len() != 2 || empty < 0 || present < 0 {
+		fail refuse("encode: the wrapper \(tt.Name) without an empty and a one-field variant")
+	}
+	(empty, present)
+}
+
+// isOmittable is whether a record field of type t is omitted while it
+// holds its empty variant: a union whose wire form is WireOmittable.
+func isOmittable(pb mut Pb, t int) bool fails Refused {
+	if pb.tab.Types[t].Kind != mir.KUnion {
+		return false
+	}
+	let (at, name) = try wireOwner(pb, t)
+	match try wireFormName(pb, at, name) {
+	case option.Some as form:
+		form.Value == "WireOmittable"
+	case option.None:
+		false
+	}
+}
+
+// fieldCount is the count BeginObject writes for the record (or union
+// variant) v holds: its fields less each omittable field that is absent,
+// as the Go route's wireFieldCount counts.
+func fieldCount(pb mut Pb, fb mut Fb, v int, tt mir.Type) int fails Refused {
+	let n = constInt(fb, mir.TInt, tt.Fields.Len())
+	for i, f in tt.Fields {
+		if !(try isOmittable(pb, f.T)) {
+			continue
+		}
+		let (empty, _) = try wrapperParts(pb, f.T)
+		let fv = newLocal(fb, f.T)
+		emit(fb, ins(mir.OField, fv, v, i, -1))
+		let absent = newLabel(fb)
+		let next = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, holdsVariant(fb, fv, empty), absent, next))
+		label(fb, absent)
+		emit(fb, ins(mir.OBin, n, n, constInt(fb, mir.TInt, 1), mir.BSub))
+		jump(fb, next)
+		label(fb, next)
+	}
+	n
+}
+
+// builtinEncodeWrapperSource is BuiltinEncodeOmittableAndNullableAgree's
+// program: a record of an int, an omittable int, a nullable string and an
+// omittable nullable int (std/json's Optional and Nullable shapes, each
+// paired with its marker by WireForm), then a nullable and an omittable
+// value standalone; present picks each wrapper's payload variant, k is
+// the int and s the string.
+func builtinEncodeWrapperSource(present bool, k int, s string) string {
+	let pick = if present { "true" } else { "false" }
+	`import codec
+import sync
+
+type WireOmittable {}
+
+type WireNullable {}
+
+type Absent {}
+
+type Present[T] { Value T }
+
+type Optional[T] = Absent | Present[T]
+
+func WireForm[T](x Optional[T]) WireOmittable { WireOmittable }
+
+type Nil {}
+
+type NonNull[T] { Value T }
+
+type Nullable[T] = Nil | NonNull[T]
+
+func WireForm[T](x Nullable[T]) WireNullable { WireNullable }
+
+type Doc { A int, B Optional[int], C Nullable[string], D Optional[Nullable[int]] }
+
+type Rec { log sync.Ref[string] }
+
+func push(r Rec, s string) { r.log.Update(func(x string) string { x + " " + s }) }
+
+func Bool(r Rec, b bool) { push(r, "bool") }
+
+func Int(r Rec, n int64) { push(r, "int:\(n)") }
+
+func Uint(r Rec, n uint64) { push(r, "uint:\(n)") }
+
+func Float(r Rec, f float64) { push(r, "float") }
+
+func String(r Rec, s string) { push(r, "str:" + s) }
+
+func StringBytes(r Rec, b []byte) { push(r, "bytes") }
+
+func Null(r Rec) { push(r, "null") }
+
+func Number(r Rec, text string) { push(r, "num:" + text) }
+
+func BeginList(r Rec, n int) { push(r, "list:\(n)") }
+
+func EndList(r Rec) { push(r, "endlist") }
+
+func BeginObject(r Rec, n int) { push(r, "obj:\(n)") }
+
+func Tag(r Rec, name string) { push(r, "tag:" + name) }
+
+func Key(r Rec, k string) { push(r, "key:" + k) }
+
+func EndObject(r Rec) { push(r, "endobj") }
+
+func Main(argc int) string {
+	let r = Rec{log: sync.NewRef[string]("")}
+	let k = argc + (` + "\(k)" + `)
+	let mut b Optional[int] = Absent
+	let mut c Nullable[string] = Nil
+	let mut d Nullable[int] = Nil
+	if ` + pick + ` {
+		b = Present[int]{Value: k}
+		c = NonNull[string]{Value: ` + strconv.Quote(s) + `}
+		d = NonNull[int]{Value: k}
+	}
+	codec.Encode(Doc{A: k, B: b, C: c, D: Present[Nullable[int]]{Value: d}}, r)
+	codec.Encode(d, r)
+	codec.Encode(b, r)
+	let xs = r.log.Get()
+	if len(xs) == 0 {
+		return ""
+	}
+	xs[1:len(xs)]
+}
+`
+}
+
+// BuiltinEncodeOmittableAndNullableAgree: a record's omittable field
+// (WireOmittable) writes no key and no events while it holds its empty
+// variant, and BeginObject counts only the fields written; a nullable
+// value (WireNullable), field or standalone, writes Null or its payload's
+// events; a standalone omittable value is its union's object — each the
+// events the Go route's wireFieldCount, wireFields and wireNullableEncode
+// write, on the interpreter's run.
+law BuiltinEncodeOmittableAndNullableAgree(present bool, n int, s string) {
+	let k = n % 100
+	let (mp, err) = builtinEncodeProg(builtinEncodeWrapperSource(present, k, s))
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let ks = "\(k)"
+	let want = if present {
+		"obj:4 key:a int:" + ks + " key:b int:" + ks + " key:c str:" + s + " key:d int:" + ks + " endobj int:" + ks + " obj:1 tag:Present key:value int:" + ks + " endobj"
+	} else {
+		"obj:3 key:a int:" + ks + " key:c null key:d null endobj null obj:0 tag:Absent endobj"
+	}
+	let mut m = interp.New(prog, 100000)
+	let got = builtinEncodeText(interp.Call(&m, prog.Entry, []interp.V{interp.IntV(0)}))
+	assert got == want
+	got == want
 }
 
 // encodeBasic writes the one event of a scalar: Bool, Int, Uint, Float or
@@ -143,18 +368,32 @@ func encodeRecord(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails R
 	if keys.Len() != tt.Fields.Len() {
 		fail refuse("encode: \(keys.Len()) wire keys for the \(tt.Fields.Len()) fields of \(name)")
 	}
-	try writerOp(pb, fb, w, "BeginObject", []int{constInt(fb, mir.TInt, tt.Fields.Len())})
+	try writerOp(pb, fb, w, "BeginObject", []int{try fieldCount(pb, fb, v, tt)})
 	try encodeFields(pb, fb, v, tt, keys, w, seen)
 	try writerOp(pb, fb, w, "EndObject", []int{})
 }
 
 // encodeFields writes each field's key and events of the record (or the
-// union variant) the local v holds.
+// union variant) the local v holds. An omittable field writes its key and
+// its present value's events only while it holds its present variant (the
+// Go route's wireFields).
 func encodeFields(pb mut Pb, fb mut Fb, v int, tt mir.Type, keys []string, w int, seen []int) fails Refused {
 	for i, f in tt.Fields {
-		try writerOp(pb, fb, w, "Key", []int{constStr(pb, fb, keys[i])})
 		let fv = newLocal(fb, f.T)
 		emit(fb, ins(mir.OField, fv, v, i, -1))
+		if try isOmittable(pb, f.T) {
+			let (_, present) = try wrapperParts(pb, f.T)
+			let has = newLabel(fb)
+			let skip = newLabel(fb)
+			emit(fb, ins(mir.OBranch, -1, holdsVariant(fb, fv, present), has, skip))
+			label(fb, has)
+			try writerOp(pb, fb, w, "Key", []int{constStr(pb, fb, keys[i])})
+			try encodePayload(pb, fb, fv, pb.tab.Types[f.T].Variants[present], w, seen)
+			jump(fb, skip)
+			label(fb, skip)
+			continue
+		}
+		try writerOp(pb, fb, w, "Key", []int{constStr(pb, fb, keys[i])})
 		try encodeValue(pb, fb, fv, f.T, w, seen)
 	}
 }
@@ -217,7 +456,7 @@ func encodeVariant(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails 
 	if keys.Len() != tt.Fields.Len() {
 		fail refuse("encode: \(keys.Len()) wire keys for the \(tt.Fields.Len()) fields of \(name)")
 	}
-	try writerOp(pb, fb, w, "BeginObject", []int{constInt(fb, mir.TInt, tt.Fields.Len())})
+	try writerOp(pb, fb, w, "BeginObject", []int{try fieldCount(pb, fb, v, tt)})
 	try writerOp(pb, fb, w, "Tag", []int{constStr(pb, fb, name)})
 	try encodeFields(pb, fb, v, tt, keys, w, seen)
 	try writerOp(pb, fb, w, "EndObject", []int{})
