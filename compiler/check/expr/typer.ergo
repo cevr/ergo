@@ -129,9 +129,9 @@ type Typer {
 	// (rows.md, Error rows 2).
 	BlockRows []BlockRow,
 	// Decodes is each decode[T](r) whose row this typer reads: a T whose
-	// wire form reaches only the package's records, unions, refined types
-	// and by-name pairs, Go's basic types, slices, maps and tuples
-	// (compiler/check/rows).
+	// wire form reaches only records, unions, refined types and by-name
+	// pairs of the package or of an import it holds, Go's basic types,
+	// slices, maps and tuples (compiler/check/rows).
 	Decodes []DecodeRow,
 	// Wired is each call of a generic function whose error row writes
 	// wired[P], with that row instantiated: each wired[P] replaced by the
@@ -144,6 +144,11 @@ type Typer {
 	// for each type parameter U it reaches, A the argument for P
 	// (wirecall.go wireNeedsRow), when A's wire form is one Decodes reads.
 	WiredNeeds []DecodeRow,
+	// WiredDecodeByNeeds is each call of a generic function whose needs
+	// row writes wired[P] and whose fails row does not, with the row of
+	// decode[A], A the argument for P: the decode the instance's body
+	// makes and handles (wire.ergo wiredDecodeByNeedsCall).
+	WiredDecodeByNeeds []DecodeRow,
 	// Builds is each with try C of a named context C whose header lists
 	// failures, with that fails row: the build's failures escape at the
 	// try (rows.md, With 6; contextneeds.go withBuildFails).
@@ -454,7 +459,7 @@ func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, tries: []tryRow{}, usesStack: []useRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, WiredDecodeByNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, tries: []tryRow{}, usesStack: []useRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
 }
 
 func checkAll(s mut store.Store, k Pkg, record bool) Typer {
