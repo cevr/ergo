@@ -1,5 +1,5 @@
 {
-  "about": "compiler/hygiene: SpecProse, the Ergo twin of internal/residue's specProse: the normative lines of a spec text, outside fences, headings, Status lines and Prior art sections, with inline code, link targets and inline prior art removed. compiler/hygiene: the spec allowlist judge (ParseSpecAllow and SpecRuleProblems, the Ergo twins of internal/residue's readSpecAllow and specRuleProblems).",
+  "about": "compiler/hygiene: SpecProse, the Ergo twin of internal/residue's specProse: the normative lines of a spec text, outside fences, headings, Status lines and Prior art sections, with inline code, link targets and inline prior art removed. compiler/hygiene: the spec allowlist judge (ParseSpecAllow and SpecRuleProblems, the Ergo twins of internal/residue's readSpecAllow and specRuleProblems). Mutants of compiler/hygiene's glossary wire rule, each killed by the law beside the code it changes.",
   "mutants": [
     {
       "name": "hygiene-spec-prose-fence-never-closes",
@@ -71,6 +71,42 @@
       "rule": "ParseSpecAllow must reject a row whose owner is only spaces.",
       "killers": [
         "compiler/hygiene:law:AllowlistIsExact"
+      ]
+    },
+    {
+      "name": "hygiene-glossary-wire-substring",
+      "origin": "wf10 HYGIENE-GLOSSARY-HAS-NO-WIRE-CONSTRUCT-ERGO-TWIN",
+      "file": "compiler/hygiene/glossary_wire.ergo",
+      "decl": "termHasWireWord",
+      "from": "\t\t\tif (i == 0 || !isWordByte(lower[i-1])) && (end == lower.Len() || !isWordByte(lower[end])) {\n",
+      "to": "\t\t\tif i >= 0 && end >= i {\n",
+      "rule": "GlossaryWireTerms reports only a whole-word wire in the term, not Wired or Rewire where wire is part of a longer word.",
+      "killers": [
+        "compiler/hygiene:law:GlossaryWireTermsFindsEachTerm"
+      ]
+    },
+    {
+      "name": "hygiene-glossary-wire-term-anywhere",
+      "origin": "wf10 HYGIENE-GLOSSARY-HAS-NO-WIRE-CONSTRUCT-ERGO-TWIN",
+      "file": "compiler/hygiene/glossary_wire.ergo",
+      "decl": "leadingTerm",
+      "from": "\tif at != 0 {\n",
+      "to": "\tif at < 0 {\n",
+      "rule": "GlossaryWireTerms counts only a term at the start of the line, not a bold term opening mid-line.",
+      "killers": [
+        "compiler/hygiene:law:GlossaryWireTermsFindsEachTerm"
+      ]
+    },
+    {
+      "name": "hygiene-glossary-wire-case-fold-dropped",
+      "origin": "wf10 HYGIENE-GLOSSARY-HAS-NO-WIRE-CONSTRUCT-ERGO-TWIN",
+      "file": "compiler/hygiene/glossary_wire.ergo",
+      "decl": "termHasWireWord",
+      "from": "\tlet lower = strings.ToLower(term)\n",
+      "to": "\tlet lower = term\n",
+      "rule": "GlossaryWireTerms folds case, so Wire and WIRE in a term name the construct by its old word.",
+      "killers": [
+        "compiler/hygiene:law:GlossaryWireTermsFindsEachTerm"
       ]
     }
   ]
