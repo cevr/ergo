@@ -3024,6 +3024,67 @@ law BareGenericUnitVariantArgumentIsTyped(n int) {
 	found
 }
 
+// GenericCallOnAHandleResultFieldHasAnInstance: a generic call whose
+// argument is read out of the result of an operation of a generic
+// operation type's instance (a field of c.Get() for a Cell[St] or an
+// extern handle Hold[St], the Cell[int] that c.Get() of a
+// Cell[Cell[int]] gives, the int that Wait() of the prelude's Tk[int,
+// Oops] gives, a type the foreign table holds) records its instance, as
+// the Go checker types it (std task.ExitOfAnywhere,
+// compiler/build.ReadBytes).
+law GenericCallOnAHandleResultFieldHasAnInstance(n int) {
+	let src = "type Cell[T] { Get() T }\n\ntype St { Data [][]byte }\n\nfunc dup[T](xs []T) []T { xs }\n\nfunc one[T](x T) T { x }\n\nfunc viaLet(c Cell[St], i int) []byte {\n\tlet st = c.Get()\n\tdup(st.Data[i + \(n % 3)])\n}\n\nfunc direct(c Cell[St], i int) []byte { dup(c.Get().Data[i]) }\n\nfunc nested(c Cell[Cell[int]]) int { one(c.Get().Get()) }\n\nextern go github.com/cevr/ergo/runtime/v1.Ref type Hold[T] {\n\truntimeOnly(),\n\tGet() T,\n}\n\nfunc held(c Hold[St], i int) []byte {\n\tlet st = c.Get()\n\tdup(st.Data[i])\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	// The prelude's handle: a type of another package the foreign table
+	// holds, its operations that package's role.
+	let lsrc = "extern go github.com/cevr/ergo/runtime/v1.Task type Tk[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n}\n"
+	let lfiles = []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(lsrc)}}
+	let lps = bind.BuildParents(lfiles)
+	let (lbound, lu) = bind.Bind(bind.Collect("prelude", lfiles), []store.Frozen{}, lps, lfiles, 1)
+	let mut ls = lbound
+	let lk = Load(&ls, lfiles, lu, lps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let wsrc = "type Oops {}\n\nfunc one[T](x T) T { x }\n\nfunc waited(t own Tk[int, Oops]) int fails Oops {\n\tlet v = try t.Wait()\n\tone(v + \(n % 3))\n}\n"
+	let wfiles = []bind.File{bind.File{Name: "w.ergo", Parsed: syntax.Parse(wsrc)}}
+	let wps = bind.BuildParents(wfiles)
+	let (wbound, wu) = bind.Bind(bind.Collect("w", wfiles), []store.Frozen{}, wps, wfiles, 1)
+	let mut ws = wbound
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Tk", Arity: 2, Path: "prelude", Print: "Tk", Key: "Tk", Variants: []int{}}}
+	let wk = WithDeps(Load(&ws, wfiles, wu, wps, []types.Ext{}, foreign, []types.Iface{}, false), []Dep{Dep{Path: "prelude", S: ls, K: lk}})
+	let wt = Check(&ws, wk)
+	handleResultInstances(&s, files[0], ps, t) == 4 && handleResultInstances(&ws, wfiles[0], wps, wt) == 1
+}
+
+// handleResultInstances is the number of calls dup(…) and one(…) in f,
+// -1 when one of them has no instance at byte (dup) or int (one).
+func handleResultInstances(s mut store.Store, f bind.File, ps bind.Parents, t Typer) int {
+	let tr = f.Parsed.Tree
+	let byteT = store.TBasic(s, bUint8)
+	let intT = store.TBasic(s, bInt)
+	let mut calls = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let text = syntax.SourceOf(f.Parsed)[syntax.NodePos(f.Parsed, x):syntax.NodeEnd(f.Parsed, x)]
+		if syntax.KindOf(tr, x) == syntax.KCallExpr && text.Len() > 4 && (text[0:4] == "dup(" || text[0:4] == "one(") {
+			let want = if text[0:4] == "dup(" { byteT } else { intT }
+			let at = bind.PNodeOf(ps, 0, x)
+			let mut found = false
+			for e in t.Insts {
+				found = found || e.Call == at && e.Args.Len() == 1 && e.Args[0] == want
+			}
+			if !found {
+				return -1
+			}
+			calls = calls + 1
+		}
+	}
+	calls
+}
+
 // PositionalRecordPatternsAreTyped: the names an all-positional record
 // pattern binds (case Some{xs}, case Pair{a, b}) take their field's type
 // in declaration order, as a keyed element's name does, so a generic call
