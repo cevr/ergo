@@ -2,11 +2,17 @@ import compiler/check/bind
 import compiler/check/expr
 import compiler/check/footprint
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
 import compiler/check/types
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import slices
 import strings
@@ -681,8 +687,106 @@ func namedContextOption(pb mut Pb, fb mut Fb, name string) option.Option[(int, s
 // provideAll binds, in fb.caps, each entry of the context body (of fb's
 // file): its provider made the capability of each of its keys, read from
 // the checker's Provides (named, a named context's) or from the
-// conversion it recorded at the provider (a literal's).
+// conversion it recorded at the provider (a literal's). An entry with
+// no value includes a named context of the package (provided first, in
+// order); replace entries override the included capability without
+// building the replaced provider.
 func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fails Refused {
+	let add = try provideContextBody(pb, fb, body, named, Map[string, bool]{}, []string{})
+	for k, l in add {
+		fb.caps = fb.caps.Put(k, l)
+	}
+}
+
+// contextEntryReplacedKeys adds to skip the capability keys bound by
+// replace entries of entries, so included contexts skip building
+// overridden providers.
+func contextEntryReplacedKeys(pb mut Pb, fb mut Fb, tr syntax.Tree, entries syntax.List, named bool, skip Map[string, bool]) Map[string, bool] fails Refused {
+	let mut out = skip
+	for i in 0..syntax.Len(entries) {
+		let e = match syntax.ViewOf(tr, syntax.Item(tr, entries, i)) {
+		case syntax.ContextEntry as x:
+			x
+		case _:
+			return refuse("with: an entry of kind \(try kindName(pb, fb, syntax.Item(tr, entries, i)))")
+		}
+		if e.Replace < 0 {
+			continue
+		}
+		let v = match dense.Unpack(e.Value) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			continue
+		}
+		if named {
+			for t in try providesAt(pb, fb, e.Key) {
+				let c = try capOf(pb, fb.pkg, t)
+				out = out.Put(c.key, true)
+			}
+			continue
+		}
+		if syntax.Len(e.Keys) > 0 {
+			return refuse("with: a context literal's entry of several keys")
+		}
+		if try hasConv(pb, fb, v) {
+			let c = try capOf(pb, fb.pkg, (try convAt(pb, fb, v)).To)
+			out = out.Put(c.key, true)
+			continue
+		}
+		let vt = try optType(pb, fb, v)
+		if vt >= 0 && pb.tab.Types[vt].Kind == mir.KCap && strings.HasPrefix(pb.tab.Types[vt].Key, "cap:") {
+			out = out.Put(pb.tab.Types[vt].Key[4:pb.tab.Types[vt].Key.Len()], true)
+		}
+	}
+	out
+}
+
+// provideContextIncludes lowers every included named context entry in
+// entries in order, passing skip so overridden capabilities are not
+// built.
+func provideContextIncludes(pb mut Pb, fb mut Fb, tr syntax.Tree, entries syntax.List, skip Map[string, bool], seen []string) Map[string, int] fails Refused {
+	let mut add = Map[string, int]{}
+	for i in 0..syntax.Len(entries) {
+		let e = match syntax.ViewOf(tr, syntax.Item(tr, entries, i)) {
+		case syntax.ContextEntry as x:
+			x
+		case _:
+			return refuse("with: an entry of kind \(try kindName(pb, fb, syntax.Item(tr, entries, i)))")
+		}
+		if dense.Unpack(e.Value) != option.None {
+			continue
+		}
+		if syntax.KindOf(tr, e.Key) != syntax.KIdent {
+			return refuse("with: an entry of no value")
+		}
+		let name = try text(pb, fb, e.Key)
+		if slices.Contains(seen, name) {
+			return refuse("with: context inclusion cycle at \(name)")
+		}
+		let (file, cd) = try namedContext(pb, fb, name)
+		if dense.Unpack(cd.Fails) != option.None {
+			return refuse("with: a named context whose header fails")
+		}
+		let sf = fb.file
+		fb.file = file
+		let inc = provideContextBody(pb, fb, cd.Body, true, skip, seen.Append(name)) catch {
+		case Refused as err:
+			fb.file = sf
+			return err
+		}
+		fb.file = sf
+		for k, l in inc {
+			add = add.Put(k, l)
+		}
+	}
+	add
+}
+
+// provideContextBody builds the capability map for a context body:
+// included contexts' un-replaced entries first in order, then this
+// body's own un-skipped entries in order.
+func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool, skip Map[string, bool], seen []string) Map[string, int] fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	let entries = match syntax.ViewOf(tr, body) {
 	case syntax.ContextBody as b:
@@ -690,7 +794,12 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 	case _:
 		return refuse("with: a context body of kind \(try kindName(pb, fb, body))")
 	}
+	let innerSkip = try contextEntryReplacedKeys(pb, fb, tr, entries, named, skip)
+	let inc = try provideContextIncludes(pb, fb, tr, entries, innerSkip, seen)
 	let mut add = Map[string, int]{}
+	for k, l in inc {
+		add = add.Put(k, l)
+	}
 	for i in 0..syntax.Len(entries) {
 		let e = match syntax.ViewOf(tr, syntax.Item(tr, entries, i)) {
 		case syntax.ContextEntry as x:
@@ -702,36 +811,94 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 		case option.Some as x:
 			x.Value
 		case option.None:
-			return refuse("with: an entry of no value")
+			continue
+		}
+		if !named && syntax.Len(e.Keys) > 0 {
+			return refuse("with: a context literal's entry of several keys")
+		}
+		if !named && !(try hasConv(pb, fb, v)) {
+			// A capability value itself (with context { Writes:
+			// writes }): no conversion, it is bound as it is.
+			let vt = try optType(pb, fb, v)
+			if vt >= 0 && pb.tab.Types[vt].Kind == mir.KCap && strings.HasPrefix(pb.tab.Types[vt].Key, "cap:") {
+				let ck = pb.tab.Types[vt].Key[4:pb.tab.Types[vt].Key.Len()]
+				if skip.Get(ck) != option.None {
+					continue
+				}
+			}
+			let c = try lowerExpr(pb, fb, v, -1)
+			let ct = pb.tab.Types[fb.locals[c]]
+			if ct.Kind != mir.KCap || !strings.HasPrefix(ct.Key, "cap:") {
+				return refuse("with: no conversion recorded at the provider (checker)")
+			}
+			let ck = ct.Key[4:ct.Key.Len()]
+			if skip.Get(ck) == option.None {
+				add = add.Put(ck, c)
+			}
+			continue
 		}
 		let keys = if named {
 			try providesAt(pb, fb, e.Key)
 		} else {
-			if syntax.Len(e.Keys) > 0 {
-				return refuse("with: a context literal's entry of several keys")
-			}
-			if !(try hasConv(pb, fb, v)) {
-				// A capability value itself (with context { Writes:
-				// writes }): no conversion, it is bound as it is.
-				let c = try lowerExpr(pb, fb, v, -1)
-				let ct = pb.tab.Types[fb.locals[c]]
-				if ct.Kind != mir.KCap || !strings.HasPrefix(ct.Key, "cap:") {
-					return refuse("with: no conversion recorded at the provider (checker)")
-				}
-				add = add.Put(ct.Key[4:ct.Key.Len()], c)
-				continue
-			}
 			[]dense.ID[store.TKey]{(try convAt(pb, fb, v)).To}
 		}
-		let prov = try lowerExpr(pb, fb, v, -1)
+		let mut needed = []capRef{}
 		for t in keys {
 			let c = try capOf(pb, fb.pkg, t)
+			if skip.Get(c.key) == option.None {
+				needed = needed.Append(c)
+			}
+		}
+		if needed.Len() == 0 {
+			continue
+		}
+		let prov = try lowerExpr(pb, fb, v, -1)
+		for c in needed {
 			add = add.Put(c.key, try provide(pb, fb, c, prov))
 		}
 	}
-	for k, l in add {
-		fb.caps = fb.caps.Put(k, l)
+	add
+}
+
+func contextIncludeProg(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		(option.Some{prog}, "")
 	}
+}
+
+// ContextLiteralIncludesAndReplaces: a context literal (local, inline, or
+// named) including a named context Base and replacing one of Base's
+// capabilities binds the replacement for that capability and keeps
+// Base's other capabilities.
+law ContextLiteralIncludesAndReplaces(a int, b int) {
+	let oneVal = a
+	let twoVal = if a == 0 { 1 } else { 0 }
+	let otherVal = b
+	let src = "type Cap { Get() int }\ntype Extra { Read() int }\n\ntype One { n int } implements Cap\ntype Two { n int } implements Cap\ntype Keep { n int } implements Extra\n\nfunc Get(p One) int { p.n }\nfunc Get(p Two) int { p.n }\nfunc Read(p Keep) int { p.n }\n\nlet Base = context { Cap: One{n: \(oneVal)}, Extra: Keep{n: \(otherVal)} }\nlet NamedOver = context { Base, replace Cap: Two{n: \(twoVal)} }\n\nfunc checkBoth(wantCap int, wantExtra int) bool needs Cap | Extra {\n\tCap.Get() == wantCap && Extra.Read() == wantExtra\n}\n\nfunc Main() int {\n\tlet Over = context { Base, replace Cap: Two{n: \(twoVal)} }\n\tlet okLocal = with Over { checkBoth(\(twoVal), \(otherVal)) }\n\tlet okInline = with context { Base, replace Cap: Two{n: \(twoVal)} } { checkBoth(\(twoVal), \(otherVal)) }\n\tlet okNamed = with NamedOver { checkBoth(\(twoVal), \(otherVal)) }\n\tlet okBase = with Base { checkBoth(\(oneVal), \(otherVal)) }\n\tif okLocal && okInline && okNamed && okBase { 1 } else { 0 }\n}\n"
+	let (mp, err) = contextIncludeProg(src)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 100000)
+	let r = interp.Call(&m, prog.Entry, []interp.V{})
+	r.Kind == interp.RValue && r.V.N == 1
 }
 
 // providesAt is the capabilities the named context's entry whose first
