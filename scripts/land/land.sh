@@ -811,11 +811,19 @@ vline() {
   [ "$VERIFY_STOP" != 1 ]
 }
 
+# STD_RUN names the stdlib tests the std line runs; SEAL_RUN the check
+# package's. They are kept as one name list each, printed by the LAND_TOOLS=skip
+# line, so what the lander runs is what it says it runs: the tests that
+# enumerate what std exports and seals, which a head can break without failing
+# any law it runs itself.
+STD_RUN='TestStdGoShareOnlyFalls|TestStdSnapshotIsCurrent|TestStdExternCallersHoldAuthority|TestStdLawLedger|TestStdHostProvidersHaveAuthority|TestStdCoverageIsTotal|TestExternArgumentClauses'
+SEAL_RUN='TestSealingIsTheVisibilityRule'
+
 # lander_cheap runs the lander's own checks of under about a minute, before
 # the heads' lines: residue (its -fix pass first, whose fixes are committed
 # and whose exit is recorded; then residue alone, a line: a finding left
 # fails the landing), the Unreachable ratchet, the format fixpoint, the std
-# checks.
+# checks and the sealing check (the check package's: its own line).
 lander_cheap() {
   if [ "$TOOLS" = skip ] && [ -z "${LAND_RESIDUE:-}" ]; then
     echo "-- $RESIDUE (skipped: LAND_TOOLS=skip)"
@@ -830,13 +838,16 @@ lander_cheap() {
   vline "$(unreachable_line "$have" "$max")" [ "$have" -le "$max" ] || return 1
   if [ "$TOOLS" = skip ]; then
     echo "-- go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax (skipped: LAND_TOOLS=skip)"
-    echo "-- the std checks (skipped: LAND_TOOLS=skip)"
+    echo "-- the std checks (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '$STD_RUN' ./internal/stage0/stdlib"
+    echo "-- the sealing check (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '^$SEAL_RUN$' ./internal/stage0/check"
     return 0
   fi
   vline "go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax" \
     bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax || return 1
   vline "the std checks" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
-    -run 'TestStdGoShareOnlyFalls|TestStdSnapshotIsCurrent|TestStdExternCallersHoldAuthority|TestStdLawLedger|TestStdHostProvidersHaveAuthority' ./internal/stage0/stdlib
+    -run "$STD_RUN" ./internal/stage0/stdlib || return 1
+  vline "the sealing check" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
+    -run "^$SEAL_RUN\$" ./internal/stage0/check
 }
 
 # filter_verify writes to $3 the lines of $2 owned by a branch in $1 plus

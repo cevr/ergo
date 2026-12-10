@@ -1089,6 +1089,39 @@
       "killers": [
         "command:dry-35"
       ]
+    },
+    {
+      "name": "land-std-surface-coverage-not-run",
+      "origin": "wf10 LAND-STD-CHECKS-RUN-THE-SURFACE-ENUMERATIONS r1 (TestStdCoverageIsTotal was red on main after Landing 502: no landing ran it)",
+      "file": "scripts/land/land.sh",
+      "from": "|TestStdCoverageIsTotal|",
+      "to": "|",
+      "rule": "The std line's -run names TestStdCoverageIsTotal: a head that changes what std exports lands only after the test that enumerates that surface passes.",
+      "killers": [
+        "command:dry-9"
+      ]
+    },
+    {
+      "name": "land-std-surface-clauses-not-run",
+      "origin": "wf10 LAND-STD-CHECKS-RUN-THE-SURFACE-ENUMERATIONS r1 (TestExternArgumentClauses was red on main after Landing 501: no landing ran it)",
+      "file": "scripts/land/land.sh",
+      "from": "|TestExternArgumentClauses'",
+      "to": "'",
+      "rule": "The std line's -run names TestExternArgumentClauses: a head that changes a std extern's clauses lands only after the test that enumerates them passes.",
+      "killers": [
+        "command:dry-9"
+      ]
+    },
+    {
+      "name": "land-std-surface-sealing-not-run",
+      "origin": "wf10 LAND-STD-CHECKS-RUN-THE-SURFACE-ENUMERATIONS r1 (TestSealingIsTheVisibilityRule was red on main after Landing 502: no landing ran it)",
+      "file": "scripts/land/land.sh",
+      "from": "SEAL_RUN='TestSealingIsTheVisibilityRule'",
+      "to": "SEAL_RUN=''",
+      "rule": "The lander runs TestSealingIsTheVisibilityRule in the check package on its own line: a head that changes what std seals lands only after the sealing enumeration passes.",
+      "killers": [
+        "command:dry-9"
+      ]
     }
   ]
 }
