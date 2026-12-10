@@ -5279,6 +5279,38 @@
       "killers": [
         "modules/atlas/meter:law:CacheWriteBreakEvenTTLSelectsCheaperWindow"
       ]
+    },
+    {
+      "name": "atlas-kernel-luau-replay-skipped-on-restart",
+      "origin": "ATLAS-KERNEL-LUAU-RESTART-REPLAYS-THE-LOG",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tlet (n, _) = replayInto(history)\n\t\ts = n\n",
+      "to": "\t\tlet (n, _) = replayInto([]HostFrame{})\n\t\ts = n\n",
+      "rule": "A worker restarted after an exit or cut replays its recorded history into the fresh VM before the next turn, so globals derived from settled host calls survive with no host call re-issued.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:RestartedLuauWorkerRestoresDataGlobalsWithoutHostCalls"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:RestartedLuauWorkerRestoresDataGlobalsWithoutHostCalls"
+      ]
+    },
+    {
+      "name": "atlas-kernel-luau-replay-leaks-closed-history",
+      "origin": "ATLAS-KERNEL-LUAU-RESTART-REPLAYS-THE-LOG",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\tvm.Close()\n\tlet _ = s\n\tNewState()\n",
+      "to": "\tvm.Close()\n\tlet _ = s\n\ts\n",
+      "rule": "Closing a session drops its recorded history instead of retaining a dead session's frames, so the next open restores nothing.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:RestartedLuauWorkerRestoresDataGlobalsWithoutHostCalls"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:RestartedLuauWorkerRestoresDataGlobalsWithoutHostCalls"
+      ]
     }
   ]
 }

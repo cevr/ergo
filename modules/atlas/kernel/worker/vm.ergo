@@ -344,3 +344,53 @@ func Close(v Scripted) {
 	v.Globals.Set(Map[string, json.Value]{})
 	v.Funcs.Set(Map[string, string]{})
 }
+
+// LuauScripted is a Scripted VM behind the small Luau subset the replay laws
+// feed it: "NAME = VALUE" binds a data global, "NAME = function() return X
+// end" binds a function returning global X, "return NAME" reads a global,
+// "return NAME()" calls it, and "return tools.NAME()" awaits a host call.
+// Code outside the subset reaches Scripted unchanged. It keeps
+// ReplayDeterminism honest on valid Luau statements instead of only on
+// Scripted's own shorthand, which the Luau VM reads as failures.
+type LuauScripted { Inner Scripted } implements VM
+
+// NewLuauScripted is a LuauScripted VM with no session.
+func NewLuauScripted() LuauScripted { LuauScripted{Inner: NewScripted()} }
+
+func Open(v LuauScripted, session string, clock int64, seed int64) {
+	v.Inner.Open(session, clock, seed)
+}
+
+func Start(v LuauScripted, cell string, code string) Stop {
+	v.Inner.Start(cell, luauToScripted(code))
+}
+
+func Settle(v LuauScripted, n int, ok bool, value json.Value) {
+	v.Inner.Settle(n, ok, value)
+}
+
+func Resume(v LuauScripted, cell string) Stop { v.Inner.Resume(cell) }
+
+func Cut(v LuauScripted, cell string) { v.Inner.Cut(cell) }
+
+func Close(v LuauScripted) { v.Inner.Close() }
+
+func luauToScripted(code string) string {
+	let words = strings.Fields(code)
+	if words.Len() == 6 && words[1] == "=" && words[2] == "function()" && words[3] == "return" && words[5] == "end" {
+		return "defun " + words[0] + " get " + words[4]
+	}
+	if words.Len() >= 3 && words[1] == "=" {
+		return "set " + words[0] + " " + strings.Join(slices.Slice(words, 2, words.Len()), " ")
+	}
+	if words.Len() == 2 && words[0] == "return" && strings.HasPrefix(words[1], "tools.") && strings.HasSuffix(words[1], "()") {
+		return "call " + strings.TrimSuffix(strings.TrimPrefix(words[1], "tools."), "()")
+	}
+	if words.Len() == 2 && words[0] == "return" && strings.HasSuffix(words[1], "()") {
+		return "apply " + strings.TrimSuffix(words[1], "()")
+	}
+	if words.Len() == 2 && words[0] == "return" {
+		return "get " + words[1]
+	}
+	code
+}

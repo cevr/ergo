@@ -831,3 +831,95 @@ func sameState(a State, b State) bool {
 	}
 	true
 }
+
+// RestartWorker replays a dead worker's recorded History into a fresh VM
+// before the next cell turn runs on it, so data globals and pure definitions
+// from committed cells are restored without re-issuing settled host calls:
+// the only frame it writes is the single replayed frame. It's the in-process
+// restart entry the host calls after a worker exits or is cut unexpectedly;
+// a restarted process reaches the same state through a ReplayFrame.
+func RestartWorker(vm VM, history []HostFrame) (State, []Frame) {
+	vm.Close()
+	let mut sess = ""
+	for f in history {
+		match f {
+		case OpenFrame as o:
+			sess = o.Session
+		case EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame:
+		}
+	}
+	let mut s = NewState()
+	with context { VM: vm } {
+		let (n, _) = replayInto(history)
+		s = n
+	}
+	let mut out = []Frame{}
+	if s.Opened {
+		out = out.Append(Frame{Seq: s.Seq, Cell: "", Event: Replayed{Session: sess, Bindings: s.Bindings, Open: openIDs(s)}})
+	}
+	(s, out)
+}
+
+// CloseWorker ends a session for good: it closes the VM and drops the
+// recorded history, so a dead session's frames are not retained for a later
+// replay and the next open starts a fresh session.
+func CloseWorker(vm VM, s State) State {
+	vm.Close()
+	let _ = s
+	NewState()
+}
+
+// RestartedLuauWorkerRestoresDataGlobalsWithoutHostCalls: a first turn awaits
+// a mocked host call, settles it, and binds globals (one derived from the
+// call's value) plus a pure function. The worker is then restarted from the
+// dead worker's History into a fresh VM. The restart writes no host call for
+// the settled call, and the second turn reads and combines the restored
+// globals exactly as the uninterrupted session does. Closing the restarted
+// session drops its history: a fresh open reads no restored global.
+law RestartedLuauWorkerRestoresDataGlobalsWithoutHostCalls(a int, b int) {
+	let turn1 = []HostFrame{
+		OpenFrame{Session: "s-restart", Clock: 1000, Seed: 42},
+		EvalFrame{Cell: "c1", Code: "return tools.fetch()", Tools: []string{"fetch"}},
+		ResultFrame{Call: "k1", Ok: true, Value: json.IntNumber(int64(a)), Error: ""},
+		EvalFrame{Cell: "c2", Code: "derived = " + strconv.Itoa(a), Tools: []string{}},
+		EvalFrame{Cell: "c3", Code: "bonus = " + strconv.Itoa(b), Tools: []string{}},
+		EvalFrame{Cell: "c4", Code: "combiner = function() return derived end", Tools: []string{}},
+	}
+	let turn2 = []HostFrame{
+		EvalFrame{Cell: "p1", Code: "return derived", Tools: []string{}},
+		EvalFrame{Cell: "p2", Code: "return bonus", Tools: []string{}},
+		EvalFrame{Cell: "p3", Code: "return combiner()", Tools: []string{}},
+	}
+
+	// The uninterrupted session.
+	let vm1 = NewLuauScripted()
+	let (sMid1, _) = runFrames(vm1, NewState(), turn1)
+	let (sEnd1, out1) = runFrames(vm1, sMid1, turn2)
+
+	// The dead session, restarted from its recorded history into a fresh VM.
+	let vmDead = NewLuauScripted()
+	let (sDead, _) = runFrames(vmDead, NewState(), turn1)
+	let vm2 = NewLuauScripted()
+	let (sRe, restartOut) = RestartWorker(vm2, sDead.History)
+	let wantReplay = Frame{Seq: sDead.Seq, Cell: "", Event: Replayed{Session: "s-restart", Bindings: sDead.Bindings, Open: openIDs(sDead)}}
+	let replayedOnce = restartOut.Len() == 1 && Line(restartOut[0]) == Line(wantReplay)
+	let (sEnd2, out2) = runFrames(vm2, sRe, turn2)
+	let noHostCalls = callOutIDs(restartOut).Len() == 0 && callOutIDs(out2).Len() == 0
+	let valuesOk = endedValueOK(out2, "p1", strconv.Itoa(a)) && endedValueOK(out2, "p2", strconv.Itoa(b)) && endedValueOK(out2, "p3", strconv.Itoa(a))
+
+	// Closing drops the recorded history and the VM: nothing is restored.
+	let (sClosed0, _) = runFrames(vm2, sEnd2, []HostFrame{CloseFrame})
+	let sClosed = CloseWorker(vm2, sClosed0)
+	let closedClean = sClosed.History.Len() == 0 && !sClosed.Opened && sClosed.Seq == 0 && sClosed.Bindings.Len() == 0
+	let (sFresh, _) = runFrames(vm2, sClosed, []HostFrame{OpenFrame{Session: "s-fresh", Clock: 1000, Seed: 42}})
+	let (_, freshOut) = runFrames(vm2, sFresh, []HostFrame{EvalFrame{Cell: "f1", Code: "return derived", Tools: []string{}}})
+	let freshLost = endedFailed(freshOut, "f1")
+
+		replayedOnce &&
+		noHostCalls &&
+		valuesOk &&
+		sameFrames(out1, out2) &&
+		sameState(sEnd1, sEnd2) &&
+		closedClean &&
+		freshLost
+}
