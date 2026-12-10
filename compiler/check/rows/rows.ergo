@@ -263,6 +263,67 @@ func RowsAndWiths(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads
 	rowsPass(s, k, t, limit, threads, true)
 }
 
+// rowsLines is the rows pass's diagnostics of src, one "OFFSET CODE
+// MESSAGE" line each, the offset in src.
+func rowsLines(src string) []string {
+	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
+	let mut out = []string{}
+	for d in ds {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	out
+}
+
+// runRowsAndWithsSrc is runRowsSrc but for RowsAndWiths: the pass's with
+// facts of src, in declaration order.
+func runRowsAndWithsSrc(src string) []WithFact {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let (_, _, withs) = RowsAndWiths(s, k, t, uint32(4294967295), 1)
+	withs
+}
+
+// TypeBudgetCountsPoolAndSuppressesAfter: the verdict's base counts the
+// pool's spent steps, so a limit at the floor (pool spent plus typer
+// steps) is already passed before extra, the first function, and refuses
+// there with one S108; a limit just under the whole refuses at overflow
+// with one S108, and no declaration after it speaks.
+law TypeBudgetCountsPoolAndSuppressesAfter(n int) {
+	let reps = 20 + ((n%4+4)%4)*5
+	let src = overflowShapeSrc(20, reps)
+	let (_, floor, fullDs, fullV) = runRowsSrc(src, uint32(4294967295), 1)
+	let (_, _, cutDs, cutV) = runRowsSrc(src, fullV.Total-uint32(200), 1)
+	let (_, _, baseDs, baseV) = runRowsSrc(src, floor, 1)
+	let naturalOk = !fullV.Refused && fullDs.Len() == 2 && fullDs[0].Code == "S101" && fullDs[1].Code == "S101"
+	let cutOk = cutV.Refused && cutDs.Len() == 1 && cutDs[0].Code == "S108" && strings.Contains(cutDs[0].Message, "function overflow")
+	let baseOk = baseV.Refused && baseDs.Len() == 1 && baseDs[0].Code == "S108" && strings.Contains(baseDs[0].Message, "function extra")
+	naturalOk && cutOk && baseOk
+}
+
+// CapabilityReceiverIsCharged: an operation called on a capability named
+// as the receiver charges that capability (rowsPass's caps table), so
+// Read, which names no needs, is S102 at the call.
+law CapabilityReceiverIsCharged(n int) {
+	let pad = if (n%2+2)%2 == 0 { "" } else { "\n" }
+	let src = "type Store { Get() string }\n\nfunc Read() string {\n\treturn Store.Get()\n}\n" + pad
+	let got = rowsLines(src)
+	got == []string{"\(strings.Index(src, "Store.Get")) S102 this call requires Store, which is not in the capability row of function Read and no with provides it; write: func Read() string needs Store"}
+}
+
+// LawWithsAreFacts: a law's withs are facts too (rowsPass collects law
+// declarations among its items when facts are recorded), so the with in
+// law W binds Store as the one in G does.
+law LawWithsAreFacts(n int) {
+	let pad = if (n%2+2)%2 == 0 { "" } else { "\n" }
+	let src = "type Store { Get() int }\ntype Memory {} implements Store\nfunc Get(_ Memory) int { 1 }\nlet Live = context { Store: Memory }\n\nfunc G() int {\n\twith Live { Store.Get() }\n}\n\nlaw W(x int) {\n\twith Live { Store.Get() == 1 }\n}\n" + pad
+	let withs = runRowsAndWithsSrc(src)
+	withs.Len() == 2 && withs[0].Caps.Len() == 1 && withs[1].Caps.Len() == 1
+}
+
 func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int, facts bool) ([]diag.Diag, store.BudgetVerdict, []WithFact) {
 	let rows = packageNodes(k)
 	let mut ts = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows)
@@ -583,6 +644,17 @@ func checkBody(env rowEnv, w mut walker, s store.Store, k expr.Pkg, item declIte
 	bodyResult{decl: item.decl, diags: ds, meter: store.BodyMeter{Decl: item.decl, Spent: w.meter.Spent, Out: w.meter.Out}, withs: if w.meter.Out { []WithFact{} } else { w.withs }}
 }
 
+// TestCapabilityRowIsEmpty: a test's capability row is empty
+// (checkBody's test branch), so a capability it charges outside a with
+// is S102 at the call, with no clause to write; inside a with the
+// context discharges it.
+law TestCapabilityRowIsEmpty(n int) {
+	let pad = if (n%2+2)%2 == 0 { "" } else { "\n" }
+	let src = "type Store { Get() int }\ntype Memory {} implements Store\nfunc Get(_ Memory) int { 1 }\nlet Live = context { Store: Memory }\n\ntest Unwired {\n\tassert Store.Get() == 1\n}\n\ntest Wired {\n\tassert with Live { Store.Get() } == 1\n}\n" + pad
+	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
+	ds.Len() == 1 && ds[0].Code == "S102" && ds[0].Offset == strings.Index(src, "Store.Get() == 1") && strings.Contains(ds[0].Message, "capability row of test Unwired")
+}
+
 func prepareRow(w mut walker, s store.Store, row []dense.ID[store.TKey]) (bool, []uint32) {
 	if !step(w, uint32(row.Len())) {
 		return (false, []uint32{})
@@ -643,6 +715,19 @@ func simple(s store.Store, row []dense.ID[store.TKey]) bool {
 	true
 }
 
+// WiredRowIsSimple: a row writing wired[P] is checked like any other
+// row (simple): wired[P] of a parameter is a simple row's element.
+law WiredRowIsSimple(n int) {
+	let pad = if (n%2+2)%2 == 0 { "" } else { "\n" }
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("type Bad {}\n" + pad)}}
+	let ps = bind.BuildParents(files)
+	let (bound, _) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let w = store.TWired(&s, store.TParam(&s, 0), false)
+	let row = []dense.ID[store.TKey]{w}
+	store.KindOfType(s, w) == store.KWired && simple(s, row)
+}
+
 func un(tr syntax.Tree, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
 	if syntax.KindOf(tr, x) == syntax.KParenExpr { un(tr, syntax.ParenExprOf(tr, x).X) } else { x }
 }
@@ -667,6 +752,16 @@ func body(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[syntax
 			walk(env, w, s, k, x)
 		}
 	}
+}
+
+// TailAndReturnFailuresEscape: a fallible call left as the body's
+// value, or a branch's that ends it, or returned, lets its failure
+// escape (body's tailStmt; walk's return): each is S101, not S105.
+law TailAndReturnFailuresEscape(n int) {
+	let pad = if (n%2+2)%2 == 0 { "" } else { "\n" }
+	let src = "type Bad {}\n\nfunc fail(n int) int fails Bad {\n\tif n > 5 {\n\t\treturn Bad\n\t}\n\tn\n}\n\nfunc tail(a int) int {\n\tfail(a)\n}\n\nfunc returned(b int) int {\n\tif b > 1 {\n\t\treturn fail(b)\n\t}\n\tb\n}\n\nfunc branch(c int) int {\n\tif c > 1 {\n\t\tfail(c)\n\t} else {\n\t\tc\n\t}\n}\n" + pad
+	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
+	ds.Len() == 3 && ds[0].Code == "S101" && ds[1].Code == "S101" && ds[2].Code == "S101" && ds[0].Offset == strings.Index(src, "fail(a)") && ds[1].Offset == strings.Index(src, "return fail(b)")+7 && ds[2].Offset == strings.Index(src, "fail(c)") && strings.Contains(ds[0].Message, "function tail") && strings.Contains(ds[1].Message, "function returned") && strings.Contains(ds[2].Message, "function branch")
 }
 
 // tailStmt walks the statement x that ends the body, or a branch of an
@@ -743,6 +838,28 @@ func valueAt(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syn
 		walk(env, w, s, k, x)
 		errorValue(env, w, s, k, x, at)
 	}
+}
+
+// LawFailuresAreReported: a failure a law neither tries nor catches
+// is S105 (checkBody's reportLaw), its tail's included; only the law's
+// own tail is its verdict, so a literal's tail fails through the
+// literal's row and Lifted is clean (valueAt at depth 0 only).
+law LawFailuresAreReported(n int) {
+	let pad = if (n%2+2)%2 == 0 { "" } else { "\n" }
+	let src = "type Malformed {}\n\nfunc Check(v int) bool fails Malformed {\n\tif v > 5 {\n\t\treturn Malformed\n\t}\n\tfalse\n}\n\nlaw Untried(v int) {\n\tCheck(v)\n}\n\nlaw Lifted(v int) {\n\tlet f = func() bool fails Malformed { Check(v) }\n\ttry f()\n}\n" + pad
+	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
+	ds.Len() == 1 && ds[0].Code == "S105" && ds[0].Offset == strings.Index(src, "\tCheck(v)\n}")+1 && strings.Contains(ds[0].Message, "is not handled")
+}
+
+// ErrorValuesEscape: a returned or tail value of an error type escapes
+// as a failure (errorValue) when it is not the result's type, and
+// always when the function has no result; a value of the result's own
+// type is the success value, never a failure.
+law ErrorValuesEscape(n int) {
+	let pad = if (n%2+2)%2 == 0 { "" } else { "\n" }
+	let src = "type Fault {}\n\nfunc mark() fails Fault { return Fault }\n\nfunc unit() {\n\treturn Fault\n}\n\nfunc tailv() int {\n\tFault\n}\n\nfunc itself() Fault {\n\tFault\n}\n" + pad
+	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
+	ds.Len() == 2 && ds[0].Code == "S101" && ds[1].Code == "S101" && ds[0].Offset == strings.Index(src, "\n\treturn Fault\n}")+9 && ds[1].Offset == strings.Index(src, "\n\tFault\n}")+2 && strings.Contains(ds[0].Message, "function unit") && strings.Contains(ds[1].Message, "function tailv")
 }
 
 // errorValue records the escape of x, a value that leaves the body at at,
@@ -914,6 +1031,43 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 	} else if kind == syntax.KCompositeLit {
 		replacedFields(env, w, s, k, x, syntax.CompositeLitOf(tr, x))
 	}
+}
+
+// TryPropagatesToArguments: under try every fallible argument
+// propagates, at the argument (walk's try count; call's argValue), so
+// Bad escapes args at the inner call as S101.
+law TryPropagatesToArguments(n int) {
+	let pad = if (n%2+2)%2 == 0 { "" } else { "\n" }
+	let src = "type Bad {}\n\ntype Worse {}\n\nfunc fail(n int) int fails Bad {\n\tif n > 5 {\n\t\treturn Bad\n\t}\n\tn\n}\n\nfunc failBW(n int) int fails Bad | Worse {\n\tif n > 5 {\n\t\treturn Bad\n\t}\n\tn\n}\n\nfunc args(n int) int fails Worse {\n\tlet m = try failBW(fail(n))\n\tm\n}\n" + pad
+	let got = rowsLines(src)
+	let urge = "S101 {Bad} escapes function args, whose error row {Worse} does not list it; write: func args(n int) int fails Worse | Bad"
+	got == []string{"\(strings.Index(src, "try failBW(")) \(urge)", "\(strings.Index(src, "failBW(fail(n))") + 7) \(urge)"}
+}
+
+// LiteralIsItsOwnTarget: a function literal's body is checked against
+// the rows it writes, never the enclosing function's (walk's funcLit):
+// written's literal fails Bad against its fails Worse, and inner's
+// literal, which lists Bad, is clean.
+law LiteralIsItsOwnTarget(n int) {
+	let pad = if (n%2+2)%2 == 0 { "" } else { "\n" }
+	let src = "type Bad {}\n\ntype Worse {}\n\nfunc fail(n int) int fails Bad {\n\tif n > 5 {\n\t\treturn Bad\n\t}\n\tn\n}\n\nfunc written(n int) int {\n\tlet f = func(m int) int fails Worse {\n\t\tlet r = try fail(m)\n\t\tr\n\t}\n\tn\n}\n\nfunc inner(n int) int {\n\tlet f = func(m int) int fails Bad { try fail(m) }\n\tn\n}\n" + pad
+	let got = rowsLines(src)
+	got.Len() == 1 && strings.HasPrefix(got[0], "\(strings.Index(src, "try fail(m)")) S101 {Bad} escapes this function literal")
+}
+
+// TryOnInfallibleIsS108: try keep(1) { 2 } is a try on a call that
+// cannot fail, its row bound empty by its block (walk's block seed),
+// and try run(func() int { 3 }) one whose literals bind its whole row
+// and raise nothing (walk's lit seed): each is S108.
+law TryOnInfallibleIsS108(n int) {
+	let pad = if (n%2+2)%2 == 0 { "" } else { "\n" }
+	let srcLit = "func run[E](f func() int fails E) int fails E {\n\ttry f()\n}\n\nfunc g() int {\n\ttry run(func() int { 3 })\n}\n" + pad
+	let srcBlk = "func keep[A, E](n int, f func() A fails E) A fails E {\n\ttry f()\n}\n\nfunc h() int {\n\ttry keep(1) { 2 }\n}\n" + pad
+	let (_, _, dsLit, _) = runRowsSrc(srcLit, uint32(4294967295), 1)
+	let litOk = dsLit.Len() == 1 && dsLit[0].Code == "S108" && dsLit[0].Offset == strings.Index(srcLit, "try run(") && strings.Contains(dsLit[0].Message, "cannot fail")
+	let (_, _, dsBlk, _) = runRowsSrc(srcBlk, uint32(4294967295), 1)
+	let blkOk = dsBlk.Len() == 1 && dsBlk[0].Code == "S108" && dsBlk[0].Offset == strings.Index(srcBlk, "try keep(") && strings.Contains(dsBlk[0].Message, "cannot fail")
+	litOk && blkOk
 }
 
 // funcLit walks the body of the function literal x, a target of its own
