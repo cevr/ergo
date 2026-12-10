@@ -3615,6 +3615,22 @@ func checkCallConstraints(s mut store.Store, k Pkg, t mut Typer, callNode dense.
 	}
 }
 
+// CallConstraintRefusalsAreAtTheCallee: a generic call whose type
+// argument breaks its parameter's constraint is S108 (types.md,
+// Generics 2), inferred or written, and a written argument's refusal
+// stands at the callee (Max[[]int]), not at the call (D6; call.go
+// instantiateValue).
+law CallConstraintRefusalsAreAtTheCallee(n int) {
+	let _ = n
+	let inferred = typerDiags("type Other {\n\tOther() int,\n}\n\nfunc viaOther[O Other](o O) int { o.Other() }\n\ntype Plain {\n\tBase int,\n}\n\nfunc g(p Plain) int { viaOther(p) }\n")
+	if !strings.Contains(inferred, "does not satisfy the constraint Other of viaOther's O") {
+		return false
+	}
+	let src = "func Max[T comparable](a T, b T) T { a }\nfunc g(a []int, b []int) []int { (Max[[]int])(a, b) }\n"
+	let at = strings.Index(src, "Max[")
+	strings.Contains(typerDiags(src), "\(at) S108 []int does not satisfy the constraint comparable of Max's T")
+}
+
 func checkInferFailure(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node], f Fn, unbound int, ins []infer.Arg, argOk []bool, argTypes []dense.ID[store.TKey]) {
 	if unbound < 0 || unbound >= f.Params.Len() {
 		return
@@ -3787,6 +3803,19 @@ func iterableBindings(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.N
 	(option.None, option.None)
 }
 
+// IterableBindingsAreKeyAndElement: a range over a slice binds an
+// int index, then the element, and a Seq[T] of function form is
+// directly iterable in a for (types.md, Generics 6; collections Seq).
+law IterableBindingsAreKeyAndElement(n int) {
+	let _ = n
+	let ranged = "func f(xs []string) int {\n\tfor i, x in xs {\n\t\tif x == \"\" {\n\t\t\treturn i\n\t\t}\n\t}\n\t0\n}\n"
+	if typerDiags(ranged) != "" {
+		return false
+	}
+	let seq = "type Seq[T own] func(yield func(v T) bool)\nfunc g(s Seq[int]) int {\n\tlet mut n = 0\n\tfor x in s {\n\t\tn = n + x\n\t}\n\tn\n}\n"
+	typerDiags(seq) == ""
+}
+
 func checkMultiLet(s mut store.Store, k Pkg, t mut Typer, v syntax.VarSpec, valNode dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 	if hasInvalidT(*s, ty, 0) {
 		return
@@ -3805,6 +3834,13 @@ func checkMultiLet(s mut store.Store, k Pkg, t mut Typer, v syntax.VarSpec, valN
 	}
 	let noun = if got == 1 { "value" } else { "values" }
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: valNode, Code: "S108", Message: "\(n) names for \(got) \(noun)"})
+}
+
+// MultiLetArityMismatchIsRefused: a multi-name let whose values'
+// tuple count differs from its names is S108.
+law MultiLetArityMismatchIsRefused(n int) {
+	let _ = n
+	diagAfterOffset(typerDiags("func f() (int, int) { (1, 2) }\nfunc g() int {\n\tlet a, b, c = f()\n\ta\n}\n")) == "S108 3 names for 2 values"
 }
 
 type patBinder { name string, node dense.ID[syntax.Node] }
@@ -4274,6 +4310,21 @@ func bareGeneric(s mut store.Store, k Pkg, t mut Typer, env types.Env, x dense.I
 	}
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "generic type \(written) needs type arguments: write \(written)[\(args)] (types.md, Generics 7)"})
 	markBadNode(k, t, x, uint8(1))
+}
+
+// BareGenericsAreRefusedButBareLiteralsAreNot: a generic type
+// written bare in a type position is S108 naming the form to use
+// (types.md, Generics 7), while a composite literal's bare type
+// takes its arguments from its values and is no diagnostic
+// (Generics 6).
+law BareGenericsAreRefusedButBareLiteralsAreNot(n int) {
+	let _ = n
+	let bare = diagAfterOffset(typerDiags("type Pair[T, E] { left T, fail func() fails E }\nfunc Bare(p Pair) int { 0 }\n"))
+	if bare != "S108 generic type Pair needs type arguments: write Pair[T] (types.md, Generics 7)" {
+		return false
+	}
+	let lit = "type Some[T] { Value T }\ntype None {}\ntype Opt[T] = Some[T] | None\nfunc f(v int) Opt[int] { Some{Value: v} }\n"
+	typerDiags(lit) == ""
 }
 
 func walkTypeAst(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, ownMap bool, env types.Env, pcons []paramCons, root dense.ID[syntax.Node], initInType bool) {
@@ -4826,6 +4877,49 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 	}
 }
 
+// TypeAstRefusalsAreDiagnosed: the type walk refuses a Map key that
+// is not comparable, a written type argument that breaks its
+// constraint, any as a type or as a bare parameter's constraint, an
+// unknown type, a needs row that names no capability, a fails row
+// that names no error type, a wired argument that is no wire type,
+// a context entry keyed by a row parameter, and - while never
+// reading a literal context's fails clause as types - still reads
+// its body's entry keys.
+law TypeAstRefusalsAreDiagnosed(n int) {
+	let _ = n
+	if diagAfterOffset(typerDiags("func g(m Map[[]int, int]) int { 0 }\n")) != "S108 map key type []int is not comparable" {
+		return false
+	}
+	if diagAfterOffset(typerDiags("type Pair[T comparable] { v T }\nfunc g(p Pair[[]int]) int { 0 }\n")) != "S108 []int does not satisfy comparable: []int is not comparable" {
+		return false
+	}
+	if diagAfterOffset(typerDiags("func f(x any) int { 0 }\n")) != "S104 Ergo has no any; use a type parameter or a union (types.md, Basic types)" {
+		return false
+	}
+	if diagAfterOffset(typerDiags("func f(x Nope) int { 0 }\n")) != "S104 unknown type Nope" {
+		return false
+	}
+	if diagAfterOffset(typerDiags("func f[T any](x T) int { 0 }\n")) != "S104 Ergo has no any; a parameter without a constraint is written bare, [T], and any only ends such a group before a constrained one, [E any, K comparable] (types.md, Generics 2)" {
+		return false
+	}
+	if diagAfterOffset(typerDiags("type NotCap { v int }\nfunc g() int needs NotCap { 0 }\n")) != "S104 NotCap is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)" {
+		return false
+	}
+	if diagAfterOffset(typerDiags("func g() int fails int { 0 }\n")) != "S104 int is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)" {
+		return false
+	}
+	if !strings.Contains(typerDiags("type Host { name string }\nfunc g() int needs wired[Host] { 0 }\n"), "wired takes a wire type:") {
+		return false
+	}
+	if !strings.Contains(typerDiags("type Host { name string }\nfunc g() int fails wired[Host] { 0 }\n"), "wired takes a wire type:") {
+		return false
+	}
+	if diagAfterOffset(typerDiags("func rowParam[R]() int needs R {\n\tlet c = context { R: 1 }\n\t0\n}\n")) != "S108 a context entry names a capability, not a row parameter" {
+		return false
+	}
+	diagAfterOffset(typerDiags("type S { G() int }\ntype NotCap { v int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc f() int {\n\tlet c = context fails S { NotCap: M }\n\t0\n}\n")) == "S104 NotCap is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)"
+}
+
 func isWiredNode(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 	let ux = unparenExpr(p.Tree, x)
 	if syntax.KindOf(p.Tree, ux) != syntax.KIndexExpr {
@@ -5056,6 +5150,38 @@ func typeDeclIdentity(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Optio
 	case option.None:
 	}
 	option.None
+}
+
+// ImportAliasDeclIdentityIsItsTarget: an import's alias type's
+// declaration identity is its target's (types.md, Unions 7): the
+// foreign row keyed by the target's path.Name, its own package's
+// declaration an alias.
+test ImportAliasDeclIdentityIsItsTarget {
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: syntax.Parse("func f() {}\n")}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let table = []types.Foreign{types.Foreign{Qual: "aliases", Name: "A", Arity: 0, Path: "aliases", Print: "aliases.A", Key: "somelib.N", Variants: []int{}}}
+	let mut dep = types.EmptyIface("aliases")
+	dep.Decls = []types.IfaceDecl{types.IfaceDecl{Name: "A", Type: true, Kinds: []int{}, Variants: []int{}, Alias: true, Print: "", Key: "", Harness: "", Extern: false, Generic: false}}
+	let mut k = Load(&s, files, u, ps, []types.Ext{}, table, []types.Iface{}, false)
+	k.Ifaces = []types.Iface{dep}
+	let imported = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{dep}, false)
+	let _ = imported
+	let mut at = -1
+	for i, f in k.Foreign {
+		if f.Key == "somelib.N" {
+			at = i
+		}
+	}
+	assert at >= 0
+	let ft = store.TForeign(&s, at)
+	match typeDeclIdentity(s, k, ft) {
+	case option.Some{Value: id}:
+		assert id.Path == "somelib" && id.Name == "N"
+	case option.None:
+		assert false
+	}
 }
 
 func isNeverType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
