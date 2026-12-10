@@ -148,6 +148,7 @@ github.com/cevr/ergo/runtime/v1/rpc.RPCTagged	rpc	taggedBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCTagOf	rpc	tagOfBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCExact	rpc	exactBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCExactUint	rpc	exactUintBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCRequest	rpc	requestBody
 github.com/cevr/ergo/runtime/v1.ConfigFlagKey	config	flagKeyBody
 github.com/cevr/ergo/runtime/v1.BuildInFold	build	inFoldBody
 github.com/cevr/ergo/runtime/v1.BuildKnown	build	knownBody

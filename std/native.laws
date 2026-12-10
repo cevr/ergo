@@ -153,6 +153,7 @@ github.com/cevr/ergo/runtime/v1/rpc.RPCTagged	rpc.WireAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCTagOf	rpc.TagOfAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCExact	rpc.WireAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCExactUint	rpc.WireAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rpc.RPCRequest	rpc.RequestAgreesWithGo
 github.com/cevr/ergo/runtime/v1.ConfigFlagKey	config.FlagKeyAgreesWithGo
 github.com/cevr/ergo/runtime/v1.BuildInFold	build.BuiltAnswersAgree
 github.com/cevr/ergo/runtime/v1.BuildKnown	build.BuiltAnswersAgree

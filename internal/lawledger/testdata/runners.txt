@@ -1563,6 +1563,7 @@ ui/raster DamagePaintEqualsFullPaint	none
 ui/raster OpaqueRectIsExact	none
 ui/raster TilesEqualWhole	none
 rpc DieAgreesWithGo	none
+rpc RequestAgreesWithGo	none
 queue ValuesBodyAgreesWithGo	none
 sha512 SumAgreesWithGo	none
 hmac HmacAgreesWithGo	none
