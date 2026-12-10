@@ -280,6 +280,20 @@ func inferIn(s mut store.Store, f mut Frame, u Unions, c Call, callee Callee, ex
 	Finish(s, f, c, callee.Params, args, all, unbound)
 }
 
+// InferKeepsWrittenTypeArguments: a written (explicit) type argument is
+// the binding it names, whatever the argument's own type.
+law InferKeepsWrittenTypeArguments(picks []int) {
+	let mut s = store.New("p", []string{})
+	let mut f = NewFrame()
+	let w = store.TBasic(&s, 18+at(picks, 0)%4)
+	let base = 1 + at(picks, 1)%3
+	let c = Begin(&f, []bool{false}, base)
+	let t = Param(&s, c, 0)
+	End(&f, c)
+	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{t}, Rows: []bool{false}, Base: base}, []dense.ID[store.TKey]{w}, []Arg{Typed{T: w}})
+	infers(got, w) && Depth(f) == 0
+}
+
 // Argument unifies a typed argument in source order. A fully written
 // instantiation, or a parameter with no variables of this call, needs
 // assignment only and binds nothing.
@@ -353,6 +367,20 @@ func Defaults(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TK
 		}
 	}
 	true
+}
+
+// InferBindsLiteralDefaults: a parameter only literals bind takes their
+// common default type.
+law InferBindsLiteralDefaults(picks []int) {
+	let mut s = store.New("p", []string{})
+	let mut f = NewFrame()
+	let d = store.TBasic(&s, 18+at(picks, 0)%4)
+	let base = 1 + at(picks, 1)%3
+	let c = Begin(&f, []bool{false}, base)
+	let t = Param(&s, c, 0)
+	End(&f, c)
+	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{t}, Rows: []bool{false}, Base: base}, []dense.ID[store.TKey]{}, []Arg{Literal{Default: d}})
+	infers(got, d) && Depth(f) == 0
 }
 
 // PartialExpected substitutes every bound type or row argument into
