@@ -765,6 +765,36 @@
       "to": "\tif false && f.Rule == \"with-at-entry\" {\n",
       "rule": "with-at-entry sites carry canonical <file>:<DeclName> keys without line numbers.",
       "killers": ["compiler/cmd/ergo:NamedSiteRatchetReportsAddedSiteAndAllowsShrink"]
+    },
+    {
+      "name": "cli-verify-cases-missing-cases-dir-accepted",
+      "origin": "ERGO-VERIFY-CASES-RUNS-GOLDEN-CASES-IN-ERGO",
+      "file": "compiler/cmd/ergo/cases_cmd.ergo",
+      "decl": "runVerifyCases",
+      "from": "\tif casesDir == \"\" {\n",
+      "to": "\tif false {\n",
+      "rule": "ergo verify cases with no --cases is a usage error (exit 2), never a run with an empty cases directory.",
+      "killers": ["compiler/cmd/ergo:law:VerifyCasesJudgesStdoutStderrAndStatus"]
+    },
+    {
+      "name": "cli-verify-cases-verdict-inverted",
+      "origin": "ERGO-VERIFY-CASES-RUNS-GOLDEN-CASES-IN-ERGO",
+      "file": "compiler/cmd/ergo/cases_cmd.ergo",
+      "decl": "runVerifyCases",
+      "from": "\t\tif !cases.VerdictPassed(v) {\n",
+      "to": "\t\tif cases.VerdictPassed(v) {\n",
+      "rule": "ergo verify cases returns 0 only when every case passes; a failed verdict fails the run and a passing verdict does not.",
+      "killers": ["compiler/cmd/ergo:law:VerifyCasesJudgesStdoutStderrAndStatus"]
+    },
+    {
+      "name": "cli-verify-cases-status-always-zero",
+      "origin": "ERGO-VERIFY-CASES-RUNS-GOLDEN-CASES-IN-ERGO",
+      "file": "compiler/cmd/ergo/cases_cmd.ergo",
+      "decl": "runVerifyCases",
+      "from": "Status: uint32(res.Status),",
+      "to": "Status: uint32(0),",
+      "rule": "ergo verify cases judges the built program's exit status against expected.status; a non-zero status is a status mismatch, not a pass.",
+      "killers": ["compiler/cmd/ergo:law:VerifyCasesJudgesStdoutStderrAndStatus"]
     }
   ]
 }
