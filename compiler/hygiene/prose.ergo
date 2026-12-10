@@ -1,0 +1,198 @@
+// Package hygiene holds the repository rules that survive Go's removal,
+// written in Ergo: the twins of the residue rules (M2). One file per
+// rule; this file is the spec-prose reader the history, retired-name and
+// glossary-status rules read through.
+
+import rand
+import strings
+
+// ProseLine is one normative line of a spec text: its one-based line
+// number and its prose, with inline code, link targets and inline prior
+// art removed.
+type ProseLine {
+	Line  int,
+	Prose string,
+}
+
+// SpecProse calls out each normative line of a spec text, as Go's
+// specProse does (internal/residue/spec_text.go): the lines outside
+// fenced blocks, headings, generated Status lines and Prior art
+// sections, with inline code, link targets, comments and inline prior
+// art removed. std/regex has no matcher, only content plans, so the
+// backquoted spans and link targets are matched by hand over the
+// string, exactly as Go's regexps match them: leftmost and
+// non-overlapping, and a span with no closer is kept.
+func SpecProse(text string) []ProseLine {
+	let mut fence = false
+	let mut priorArt = false
+	let mut out = []ProseLine{}
+	for i, line in strings.Split(text, "\n") {
+		let trimmed = strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			fence = !fence
+			continue
+		}
+		if fence {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "#") {
+			priorArt = strings.Contains(strings.ToLower(trimmed), "prior art")
+			continue
+		}
+		if priorArt || strings.HasPrefix(trimmed, "Status") || strings.HasPrefix(trimmed, "<!--") {
+			continue
+		}
+		let mut prose = stripInlineCode(line)
+		prose = stripLinkTargets(prose)
+		let at = strings.Index(prose, "*Prior art:*")
+		if at >= 0 {
+			prose = prose[0:at]
+		}
+		out = out.Append(ProseLine{Line: i + 1, Prose: prose})
+	}
+	out
+}
+
+// stripInlineCode is s with every backquoted span removed, as Go's
+// specCode regexp removes it: a span runs from a backquote to the
+// next one, and a backquote with no closer stays.
+func stripInlineCode(s string) string {
+	let mut out = ""
+	let mut i = 0
+	for i < s.Len() {
+		if s[i] == '`' {
+			let close = strings.Index(s[i+1:], "`")
+			if close < 0 {
+				out = out + s[i:]
+				i = s.Len()
+			} else {
+				i = i + close + 2
+			}
+			continue
+		}
+		out = out + s[i:i+1]
+		i += 1
+	}
+	out
+}
+
+// stripLinkTargets is s with every link target removed, as Go's
+// specLinkTarget regexp replaces it by "]": a target runs from "]("
+// to the next ")", and a "](" with no closer stays.
+func stripLinkTargets(s string) string {
+	let mut out = ""
+	let mut i = 0
+	for i < s.Len() {
+		if s[i] == ']' && i+1 < s.Len() && s[i+1] == '(' {
+			let mut j = i + 2
+			for j < s.Len() && s[j] != ')' {
+				j += 1
+			}
+			if j < s.Len() {
+				out = out + "]"
+				i = j + 1
+				continue
+			}
+		}
+		out = out + s[i:i+1]
+		i += 1
+	}
+	out
+}
+
+// sameProse reports whether a and b hold the same lines in order.
+func sameProse(a []ProseLine, b []ProseLine) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i].Line != b[i].Line || a[i].Prose != b[i].Prose {
+			return false
+		}
+	}
+	true
+}
+
+// specPlant builds a spec text from a seeded list of line kinds and
+// the normative lines the planting itself knows: each kind is planted
+// whole, starts and ends outside any fence or Prior art section, and
+// carries the cleaned text it expects, so the model is the planting's
+// own knowledge, not a second parser.
+func specPlant(seed uint64) (string, []ProseLine) {
+	let r = rand.Seeded(seed)
+	let levels = []string{"#", "##", "###"}
+	let mut lines = []string{}
+	let mut want = []ProseLine{}
+	let tick = "`"
+	let kinds = []int{0, 1, 2, 3, 4, 5, 6, 7}
+	let start = r.IntN(kinds.Len())
+	for t in 0..kinds.Len() {
+		let kind = kinds[(start+t)%kinds.Len()]
+		let k = r.IntN(1000)
+		if kind == 0 {
+			let raw = if r.IntN(2) == 0 { "A rule \(k) holds here." } else { "  An indented rule \(k) holds." }
+			want = want.Append(ProseLine{Line: lines.Len() + 1, Prose: raw})
+			lines = lines.Append(raw)
+		} else if kind == 1 {
+			let back = r.IntN(2) == 0
+			let pad = if r.IntN(2) == 0 { "  " } else { "" }
+			let open = pad + if back { "```go" } else { "~~~" }
+			let shut = if back { "```" } else { "~~~" }
+			lines = lines.Append(open)
+			lines = lines.Append("type T\(k) struct { x int }")
+			lines = lines.Append("var v = T\(k){}")
+			lines = lines.Append(shut)
+			let raw = "After the fenced block \(k) a rule holds."
+			want = want.Append(ProseLine{Line: lines.Len() + 1, Prose: raw})
+			lines = lines.Append(raw)
+		} else if kind == 2 {
+			lines = lines.Append(levels[r.IntN(levels.Len())] + " Rules \(k)")
+			let raw = "Under the heading \(k) a rule holds."
+			want = want.Append(ProseLine{Line: lines.Len() + 1, Prose: raw})
+			lines = lines.Append(raw)
+		} else if kind == 3 {
+			let heads = []string{"## Prior art", "## prior art", "# Prior art notes"}
+			lines = lines.Append(heads[r.IntN(heads.Len())])
+			lines = lines.Append("")
+			lines = lines.Append("Old history \(k) with (q\(k)).")
+			lines = lines.Append(levels[r.IntN(levels.Len())] + " Rules \(k)")
+			let raw = "After prior art \(k) a rule holds."
+			want = want.Append(ProseLine{Line: lines.Len() + 1, Prose: raw})
+			lines = lines.Append(raw)
+		} else if kind == 4 {
+			let pad = if r.IntN(2) == 0 { "  " } else { "" }
+			lines = lines.Append(pad + "Status: **implemented** (L8 B\(k)).")
+		} else if kind == 5 {
+			let pad = if r.IntN(2) == 0 { " " } else { "" }
+			lines = lines.Append(pad + "<!-- generator note \(k) -->")
+		} else if kind == 6 {
+			let raw = "Rule \(k) uses " + tick + "form\(k)" + tick + " and [names](names\(k).md) here."
+			let clean = "Rule \(k) uses  and [names] here."
+			want = want.Append(ProseLine{Line: lines.Len() + 1, Prose: clean})
+			lines = lines.Append(raw)
+		} else if kind == 7 {
+			let raw = "Rule \(k) holds. *Prior art:* retired " + tick + "form\(k)" + tick + " note."
+			let clean = "Rule \(k) holds. "
+			want = want.Append(ProseLine{Line: lines.Len() + 1, Prose: clean})
+			lines = lines.Append(raw)
+		}
+	}
+	for j in 0..r.IntN(4) {
+		let raw = "Extra rule \(j) of seed \(seed) holds."
+		want = want.Append(ProseLine{Line: lines.Len() + 1, Prose: raw})
+		lines = lines.Append(raw)
+	}
+	(strings.Join(lines, "\n"), want)
+}
+
+// SpecProseKeepsOnlyNormativeLines: on a seeded planted text (plain
+// prose, a fenced block with code inside, a heading, a Prior art
+// section ended by the next heading, a Status line, a comment line,
+// prose carrying a backquoted span and a link target, and prose cut
+// at an inline *Prior art:* --- the kinds of internal/residue's
+// TestSpecTextRules), SpecProse returns exactly the lines the planting
+// knows are prose, cleaned as the planting cleaned them.
+law SpecProseKeepsOnlyNormativeLines(seed uint64) {
+	let text, want = specPlant(seed)
+	sameProse(SpecProse(text), want)
+}
