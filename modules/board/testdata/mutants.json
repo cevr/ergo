@@ -722,7 +722,7 @@
       "origin": "BOARD-QUERY-AND-EVENTS",
       "file": "modules/board/board/api.ergo",
       "from": "\t\tif ch == \"\" || !Can(gs, s.caller, ch, PermRead) {\n",
-      "to": "\t\tif ch == \"\" {\n",
+      "to": "\t\tif ch == \"\" || (false && !Can(gs, s.caller, ch, PermRead)) {\n",
       "rule": "Events returns a row only if the caller may read its channel by the grants at the call.",
       "anchor": {
         "tests": [
@@ -738,7 +738,7 @@
       "origin": "BOARD-QUERY-AND-EVENTS",
       "file": "modules/board/board/query.ergo",
       "from": "\t\tstrings.Contains(lower, strings.ToLower(p.Text))\n",
-      "to": "\t\ttrue\n",
+      "to": "\t\tstrings.Contains(lower, strings.ToLower(p.Text)) || true\n",
       "rule": "A quoted phrase holds only on an event whose text contains it.",
       "anchor": {
         "tests": [
@@ -786,7 +786,7 @@
       "origin": "BOARD-QUERY-AND-EVENTS",
       "file": "modules/board/board/query.ergo",
       "from": "\t\t\tv.Value == k\n",
-      "to": "\t\t\tfalse\n",
+      "to": "\t\t\tv.Value == k && false\n",
       "rule": "kind:V for a name outside the event table holds on a post, reply or label change whose message carries board.kind=V (question).",
       "anchor": {
         "tests": [
@@ -818,7 +818,7 @@
       "origin": "BOARD-QUERY-AND-EVENTS",
       "file": "modules/board/board/query.ergo",
       "from": "\t\tif p.Message.Re == \"\" { \"post\" } else { \"reply\" }\n",
-      "to": "\t\t\"post\"\n",
+      "to": "\t\tif p.Message.Re == \"\" { \"post\" } else { \"post\" }\n",
       "rule": "A reply in a thread is kind reply, a root message kind post.",
       "anchor": {
         "tests": [

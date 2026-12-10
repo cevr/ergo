@@ -1781,7 +1781,8 @@ type eventsLawRec {
 }
 
 // eventsLawActs reads a plan as one to six acts, each 0..29 (the act is
-// its value mod 6, the text its value / 6).
+// its value mod 6, the text its value / 6), then a question and a task, so
+// every case holds each kind the seeded queries name.
 func eventsLawActs(plan int) []int {
 	let mut p = if plan < 0 { -(plan + 1) } else { plan }
 	let steps = 1 + p%6
@@ -1791,7 +1792,7 @@ func eventsLawActs(plan int) []int {
 		acts = acts.Append(p % 30)
 		p = p / 30
 	}
-	acts
+	acts.Append((p%5)*6 + 4).Append(((p/5)%5)*6 + 5)
 }
 
 func eventsLawTexts() []string {
@@ -1860,9 +1861,9 @@ func eventsLawClauses() []Clause {
 func eventsLawQuery(seed int, plan int) Query {
 	let menu = eventsLawClauses()
 	let s = if seed < 0 { -(seed + 1) } else { seed }
-	let n = s % 3
+	let n = 1 + s%2
 	let mut clauses = []Clause{}
-	let mut x = s / 3
+	let mut x = s / 2
 	for _ in 0..n {
 		clauses = clauses.Append(menu[x%menu.Len()])
 		x = x / menu.Len()
