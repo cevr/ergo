@@ -26,7 +26,7 @@ Every `ergo` command reads one `.ef` source through one front end, `internal/sta
 | `lint test PATH... [--update] (--lint-config FILE \| --rules MANIFEST...)` | Runs | Runs the selected packs over each `.ergo` fixture and compares with `NAME.lint.json` ([Lint](#lint)); exit 0, 1 for a fixture that does not check, a missing or invalid expectation or a mismatch, 2 for an invalid invocation |
 | `lint receipt` | Removed | `removed in v1; cost receipts return with rule packs`, exit 1 |
 | `explain` | Removed | `removed in v1; semantic tooling returns on the new front end`, exit 1 |
-| `lsp`, `mcp` | Dark | `unavailable until ported to the new front end`, exit 1 ([language server](lsp.md), [MCP](mcp.md)) |
+| `lsp`, `mcp` | Dark | `unavailable until ported to the new front end`, exit 1 ([language server](https://github.com/cevr/ergo/blob/dbf135bff09901e85385945593113f35b300199c/docs/lsp.md), [MCP](https://github.com/cevr/ergo/blob/dbf135bff09901e85385945593113f35b300199c/docs/mcp.md)) |
 
 A command that does not run prints one line to stderr, `ergo NAME: ` and the text in the table, prints nothing to stdout and exits 1, before it reads its arguments: `ergo explain --help` prints the stub too. `ergo --help` lists only the commands that run. An unknown word is `unknown command X; use ergo --help`, exit 1. The [retirement record](receipts/retire-ef.md) lists what semantic tooling restores.
 
