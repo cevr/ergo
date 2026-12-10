@@ -96,6 +96,54 @@
       "killers": [
         "compiler/landreach:law:ImporterClosureAndRecheckMatchReach"
       ]
+    },
+    {
+      "name": "landreach-run-trial-unscoped-guard",
+      "origin": "LAND-REACH-COMMAND-ENTRY-IN-ERGO",
+      "file": "compiler/landreach/run.ergo",
+      "decl": "TrialChecks",
+      "from": "\t\t\t\t\tlet line = ScopeLine(GuardCommand(gd, capture))\n",
+      "to": "\t\t\t\t\tlet line = GuardCommand(gd, capture)\n",
+      "rule": "A trial guard line runs in its memory scope like every reach line, so a matched guard is printed scoped, not bare.",
+      "killers": [
+        "compiler/landreach:law:ReachRunTrialAndRecheckMatchGo"
+      ]
+    },
+    {
+      "name": "landreach-run-recheck-inverts-head-hit",
+      "origin": "LAND-REACH-COMMAND-ENTRY-IN-ERGO",
+      "file": "compiler/landreach/run.ergo",
+      "decl": "RecheckChecks",
+      "from": "\t\tif headHit {\n",
+      "to": "\t\tif !headHit {\n",
+      "rule": "A recheck guard fires only when the head diff matches it, so a guard the head never read stays silent however the landed diff matches.",
+      "killers": [
+        "compiler/landreach:law:ReachRunTrialAndRecheckMatchGo"
+      ]
+    },
+    {
+      "name": "landreach-run-env-ergo-default-dropped",
+      "origin": "LAND-REACH-COMMAND-ENTRY-IN-ERGO",
+      "file": "compiler/landreach/run.ergo",
+      "decl": "Run",
+      "from": "\tlet mut ergoBin = lrEnvOr(env, \"REACH_ERGO\", \"bin/ergo\")\n",
+      "to": "\tlet mut ergoBin = lrEnvOr(env, \"REACH_ERGO\", \"\")\n",
+      "rule": "Without -ergo the invocation still checks packages with bin/ergo by default, so REACH_ERGO unset does not drop the package checks.",
+      "killers": [
+        "compiler/landreach:law:ReachRunTrialAndRecheckMatchGo"
+      ]
+    },
+    {
+      "name": "landreach-run-recheck-clean-word",
+      "origin": "LAND-REACH-COMMAND-ENTRY-IN-ERGO",
+      "file": "compiler/landreach/run.ergo",
+      "decl": "Run",
+      "from": "\t\t\tio.Stdout.Println(\"CLEAN\")\n",
+      "to": "\t\t\tio.Stdout.Println(\"clean\")\n",
+      "rule": "A disjoint recheck prints exactly CLEAN, the word land.sh greps for, not a lowercase variant.",
+      "killers": [
+        "compiler/landreach:law:ReachRunTrialAndRecheckMatchGo"
+      ]
     }
   ]
 }
