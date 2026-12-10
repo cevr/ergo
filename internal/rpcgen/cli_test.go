@@ -16,6 +16,7 @@ import (
 	"github.com/cevr/ergo/internal/proclimit"
 	"github.com/cevr/ergo/internal/rpcgen"
 	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/eval"
 	"github.com/cevr/ergo/internal/stage0front"
 )
 
@@ -60,6 +61,118 @@ func TestCliArgsRoundTrip(t *testing.T) {
 	cache := t.TempDir()
 	for _, seed := range seeds {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) { roundTrip(t, seed, cache) })
+	}
+}
+
+// cliOptSliceContract is the smallest contract with a
+// json.Optional[[]string] field: Deep.Tags, the shape records[1] and
+// records[3] of the drawn programs gain every seed, and that
+// TestCliArgsRoundTrip otherwise reaches only by a rare draw.
+const cliOptSliceContract = `import json
+
+type Leaf {
+	On bool,
+	Note string,
+}
+
+type Deep {
+	Leaf Leaf,
+	Count int,
+	Tags json.Optional[[]string],
+}
+
+type Svc {
+	Flat(opts Deep) int,
+}
+`
+
+// cliOptSliceProbe holds, over the generated cli package, that an absent
+// optional slice and a present empty one print and parse apart, and that
+// a present non-empty one round-trips too.
+const cliOptSliceProbe = `import json
+import loop/c0
+import loop/c0/c0api
+import loop/c0/c0cli
+import strings
+
+law EmptySliceStaysPresent() {
+	let leaf = c0.Leaf{On: true, Note: "n"}
+	let absent = c0api.FlatRequest{Opts: c0.Deep{Leaf: leaf, Count: 1, Tags: json.Absent}}
+	let empty = c0api.FlatRequest{Opts: c0.Deep{Leaf: leaf, Count: 1, Tags: json.Present[[]string]{Value: []string{}}}}
+	let full = c0api.FlatRequest{Opts: c0.Deep{Leaf: leaf, Count: 1, Tags: json.Present[[]string]{Value: []string{"a", "b"}}}}
+	c0cli.RoundTrips(absent) && c0cli.RoundTrips(empty) && c0cli.RoundTrips(full) &&
+		strings.Join(c0cli.Print(empty), " ") != strings.Join(c0cli.Print(absent), " ")
+}
+`
+
+// TestCliOptionalEmptySliceDistinguishedFromAbsent is the deterministic
+// killer of cli-optional-slice-as-repeated (internal/rpcgen's ledger),
+// which no existing test kills reliably: TestCliArgsRoundTrip draws
+// json.Optional[[]T] fields at random (a present empty slice is a 1/216
+// draw per field on seeds 1..3) and its fixed records pin only
+// json.Optional[string] and json.Optional[bool]. Reading an optional
+// slice as a repeated flag given no times cannot tell
+// json.Present[[]string]{} from json.Absent, so Print -> Parse collapses
+// them. Checked in process: the generated cli package checks, declares
+// the -tags-json flag that keeps them apart, and the probe's law over
+// the three concrete Requests holds at check time. It builds no Go
+// binary: the question is the generated Ergo source and a law over
+// concrete values, both of which check-time evaluation reaches.
+func TestCliOptionalEmptySliceDistinguishedFromAbsent(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "ergo.mod"), "module loop\n")
+	writeFile(t, filepath.Join(dir, "c0", "c0.ergo"), cliOptSliceContract)
+	a, err := stage0front.CheckDir(filepath.Join(dir, "c0"))
+	if err != nil || a.Root().Package == nil || len(a.Diagnostics) > 0 {
+		t.Fatalf("the contract does not check: %v %v\n%s", err, a.Diagnostics, cliOptSliceContract)
+	}
+	hub, err := rpcgen.GenerateAPI(a.Root().Package, "loop/c0", "Svc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range hub.Files {
+		writeFile(t, filepath.Join(dir, "c0", hub.Dir, name), src)
+	}
+	out, err := cligen.Generate(a.Root().Package, "loop/c0", "Svc", "loop/c0/"+hub.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var generated strings.Builder
+	for name, src := range out.Files {
+		writeFile(t, filepath.Join(dir, "c0", out.Dir, name), src)
+		generated.WriteString(src)
+	}
+	if src := generated.String(); !strings.Contains(src, "OptionalString(\"tags-json\"") {
+		t.Errorf("the generated cli does not declare the -tags-json flag:\n%s", src)
+	}
+	writeFile(t, filepath.Join(dir, "probe", "probe.ergo"), cliOptSliceProbe)
+	for _, c := range []struct{ pkg, law string }{
+		{filepath.Join("c0", out.Dir), ""},
+		{"probe", "law EmptySliceStaysPresent"},
+	} {
+		pa, err := stage0front.CheckDir(filepath.Join(dir, c.pkg))
+		if err != nil || len(pa.Diagnostics) > 0 {
+			t.Fatalf("%s does not check: %v %v\n%s\n--- generated\n%s", c.pkg, err, pa.Diagnostics, cliOptSliceProbe, generated.String())
+		}
+		if c.law == "" {
+			continue
+		}
+		rep, err := pa.Evaluate(eval.DefaultBudget())
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, r := range rep.Results {
+			if r.Name == c.law {
+				found = true
+				if r.Status != eval.Passed {
+					t.Errorf("%s: %s is %s: %s\n%s\n--- generated\n%s", c.pkg, c.law, r.Status, r.Reason, cliOptSliceProbe, generated.String())
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: no %s among %+v", c.pkg, c.law, rep.Results)
+		}
 	}
 }
 
@@ -381,10 +494,18 @@ func (p *program) contract(i int) *contract {
 			leaf.fields = append(leaf.fields, field{"Extra", &ty{kind: "jsonopt", elem: &ty{kind: "string"}}})
 		}
 		deep := &ty{kind: "record", name: "Deep", fields: []field{{"Leaf", leaf}, {"Count", &ty{kind: "int"}}}}
+		if p.optional {
+			// An optional slice present-but-empty, every seed: reading it
+			// as a repeated flag collapses it into absent (the mutant
+			// cli-optional-slice-as-repeated), which a draw hits only
+			// rarely (TestCliOptionalEmptySliceDistinguishedFromAbsent).
+			deep.fields = append(deep.fields, field{"Tags", &ty{kind: "jsonopt", elem: &ty{kind: "slice", elem: &ty{kind: "string"}}}})
+		}
 		mixedSub := &ty{kind: "record", name: "MixedSub", fields: []field{{"Tag", &ty{kind: "string"}}, {"Weights", mapType}}}
 		mixed := &ty{kind: "record", name: "MixedIn", fields: []field{{"Label", &ty{kind: "string"}}, {"Counts", mapType}, {"Sub", mixedSub}}}
 		if p.optional {
 			mixed.fields = append(mixed.fields, field{"Flag", &ty{kind: "jsonopt", elem: &ty{kind: "bool"}}})
+			mixed.fields = append(mixed.fields, field{"Tags", &ty{kind: "jsonopt", elem: &ty{kind: "slice", elem: &ty{kind: "string"}}}})
 		}
 		c.records = append(c.records, leaf, deep, mixedSub, mixed)
 	}
@@ -765,7 +886,7 @@ test C0PipeNeedsYes {
 }
 
 test C0MixedSpreadsRecordFields {
-	let req = c0api.MixedRequest{Input: c0.MixedIn{Label: "a", Counts: Map[string, int]{"k": 1}, Sub: c0.MixedSub{Tag: "t", Weights: Map[string, int]{}}, Flag: json.Absent}}
+	let req = c0api.MixedRequest{Input: c0.MixedIn{Label: "a", Counts: Map[string, int]{"k": 1}, Sub: c0.MixedSub{Tag: "t", Weights: Map[string, int]{}}, Flag: json.Absent, Tags: json.Absent}}
 	let printed = c0cli.Print(req)
 	let joined = strings.Join(printed, " ")
 	assert strings.Contains(joined, "-label=")
