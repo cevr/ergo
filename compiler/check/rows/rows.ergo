@@ -1114,6 +1114,21 @@ func isCatching(w walker, x dense.ID[syntax.Node]) bool {
 	}
 }
 
+// CatchOperandFailuresAreHandled: a catch's operand is handled by the
+// catch, so a fallible call in a non-call operand is no S105 there
+// (walkNoEscape's quiet walk).
+law CatchOperandFailuresAreHandled(n int) {
+	let src = "type A {}\nfunc fall() int fails A { fail A{} }\nfunc G() int {\n\tlet v = try (fall() + 1) catch {\n\tcase A: 1\n\t}\n\tv\n}\n"
+	diagLines(src).Len() == 0
+}
+
+// UnhandledCallIsReported: a fallible call not under try, catch or a
+// returned value is S105 (call's ownerless branch).
+law UnhandledCallIsReported(n int) {
+	let src = "type A {}\nfunc fall() int fails A { fail A{} }\nfunc G() int {\n\tlet v = fall()\n\tv\n}\n"
+	diagLines(src) == []string{"\(strings.Index(src, "let v = fall()") + 8) S105"}
+}
+
 // call walks the call x: its callee and arguments, then what it charges
 // and, when esc is set, its failure escaping at esc.
 func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], esc option.Option[dense.ID[syntax.Node]]) {
@@ -1428,6 +1443,17 @@ func runRowsSrc(src string, limit uint32, threads int) (int, uint32, []diag.Diag
 	let (ds, verdict) = RowsWithLimit(s, k, t, limit, threads)
 	let floor = addSat(store.PoolSpent(s), uint32(expr.Steps(t)))
 	(packageNodes(k), floor, ds, verdict)
+}
+
+// diagLines is the rows diagnostics of src as "offset code" lines, the
+// shape the laws beside the declarations they guard assert on.
+func diagLines(src string) []string {
+	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
+	let mut got = []string{}
+	for d in ds {
+		got = got.Append("\(d.Offset) \(d.Code)")
+	}
+	got
 }
 
 func rowShapeSrc(m int) string {

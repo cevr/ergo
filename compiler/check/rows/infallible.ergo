@@ -5,6 +5,7 @@ import compiler/check/store
 import compiler/syntax
 import dense
 import option
+import strings
 
 // plainTry is whether `try y` at x is one the Go checker's try decides by
 // y alone (handlers.go try): y calls a function of the package or of an
@@ -67,6 +68,28 @@ func tryOf(k expr.Pkg, file int, x dense.ID[syntax.Node], y dense.ID[syntax.Node
 	true
 }
 
+// TryInLeftOperandIsNotPlain: a try in a left operand of a binary
+// expression is decided by what it covers to its right, so try on an
+// infallible call there is no S108 (tryOf's spine climb).
+law TryInLeftOperandIsNotPlain(n int) {
+	let src = "type A {}\nfunc ok(m int) int { m + 1 }\nfunc G() int {\n\tlet v = try ok(1) + 2\n\tv\n}\n"
+	diagLines(src).Len() == 0
+}
+
+// TryAsRightOperandIsPlain: a try as a right operand covers nothing to
+// its right and is plain, so try on an infallible call there is S108.
+law TryAsRightOperandIsPlain(n int) {
+	let src = "type A {}\nfunc ok(m int) int { m + 1 }\nfunc G() int {\n\tlet v = 1 + try ok(1)\n\tv\n}\n"
+	diagLines(src) == []string{"\(strings.Index(src, "try ok")) S108"}
+}
+
+// TryOnTrailingBlockCall: try on a trailing-block call of an
+// infallible function is redundant, S108 (tryOf's trailing block).
+law TryOnTrailingBlockCall(n int) {
+	let src = "func plain(m int, f func() int) int { f() + m }\nfunc G() int {\n\tlet v = try plain(1) { 2 }\n\tv\n}\n"
+	diagLines(src) == []string{"\(strings.Index(src, "try plain")) S108"}
+}
+
 func namedFn(k expr.Pkg, file int, fun dense.ID[syntax.Node]) bool {
 	let p = k.Parsed[file]
 	match syntax.ViewOf(p.Tree, fun) {
@@ -100,6 +123,14 @@ func leafOperand(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 		}
 	}
 	true
+}
+
+// CallOperandIsNotLeaf: a call among a try's operands may fail, so the
+// try covers it and is not plain: try on an infallible call of one is
+// no S108 (leafOperand).
+law CallOperandIsNotLeaf(n int) {
+	let src = "type A {}\nfunc fall() int fails A { fail A{} }\nfunc ok(m int) int { m + 1 }\nfunc G() int fails A {\n\tlet v = try ok(fall())\n\tv\n}\n"
+	diagLines(src).Len() == 0
 }
 
 // litInfallible is whether `try y` at x tries a call that cannot fail
@@ -194,4 +225,11 @@ func infallibleCall(env rowEnv, w mut walker, s store.Store, k expr.Pkg, y dense
 	case option.None:
 		false
 	}
+}
+
+// TryOnFallibleCallIsNotInfallible: try is S108 only on a call whose
+// error row is empty (infallibleCall).
+law TryOnFallibleCallIsNotInfallible(n int) {
+	let src = "type A {}\nfunc fall() int fails A { fail A{} }\nfunc G() int fails A {\n\tlet v = try fall()\n\tv\n}\n"
+	diagLines(src).Len() == 0
 }
