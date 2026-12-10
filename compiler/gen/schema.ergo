@@ -376,6 +376,97 @@ func FailureSchema(tp TypePool, ft FieldTable, st SpecTable, sid uint32, ftid ui
 	GenError{Reason: scopeName + "." + where + ": the failure " + name + " is not a record or a union of records"}
 }
 
+// SchemaDefsFieldDocAndFailureTagHold: a recursive type's "$defs" entry is
+// its whole schema under its package-qualified key, referred to with the
+// key as an escaped JSON pointer token; a field's own doc replaces its
+// type's doc; a record failure's "_tag" is its type name.
+law SchemaDefsFieldDocAndFailureTagHold(seed bool) {
+	let mut st = NewSpecTable()
+	let mut ft = NewFieldTable()
+	let mut tp = NewTypePool()
+	let sid = AddSpec(&st, "app/svc", "svc", "Svc")
+	let tidStr = AllocType(&tp, TypeBasic)
+	tp.BasicOrd[tidStr] = uint8(2)
+	tp.ExprText[tidStr] = "string"
+	tp.PrintText[tidStr] = "string"
+	tp.UnderlyingText[tidStr] = "string"
+	let tidNode = AllocType(&tp, TypeStruct)
+	tp.PkgPath[tidNode] = "app/svc"
+	tp.PkgName[tidNode] = "svc"
+	tp.TypeName[tidNode] = "Node"
+	tp.ExprPkgPath[tidNode] = "app/svc"
+	tp.ExprPkgName[tidNode] = "svc"
+	tp.ExprText[tidNode] = "svc.Node"
+	tp.PrintText[tidNode] = "svc.Node"
+	tp.UnderlyingText[tidNode] = "svc.Node"
+	let nodeSt = ft.Count
+	let _ = AddField(&ft, FieldRecord, tidNode, "Next", "Next", "next", false, tidNode, true, false, false, "")
+	let _ = AddField(&ft, FieldRecord, tidNode, "Label", "Label", "label", false, tidStr, true, false, false, "")
+	tp.FieldStart[tidNode] = nodeSt
+	tp.FieldLen[tidNode] = uint32(2)
+	let tidInner = AllocType(&tp, TypeStruct)
+	tp.PkgPath[tidInner] = "app/svc"
+	tp.PkgName[tidInner] = "svc"
+	tp.TypeName[tidInner] = "Inner"
+	tp.ExprPkgPath[tidInner] = "app/svc"
+	tp.ExprPkgName[tidInner] = "svc"
+	tp.ExprText[tidInner] = "svc.Inner"
+	tp.PrintText[tidInner] = "svc.Inner"
+	tp.UnderlyingText[tidInner] = "svc.Inner"
+	tp.Doc[tidInner] = "inner type doc"
+	let innerSt = ft.Count
+	let _ = AddField(&ft, FieldRecord, tidInner, "Detail", "Detail", "detail", false, tidStr, true, false, false, "")
+	tp.FieldStart[tidInner] = innerSt
+	tp.FieldLen[tidInner] = uint32(1)
+	let tidParent = AllocType(&tp, TypeStruct)
+	tp.PkgPath[tidParent] = "app/svc"
+	tp.PkgName[tidParent] = "svc"
+	tp.TypeName[tidParent] = "Parent"
+	tp.ExprPkgPath[tidParent] = "app/svc"
+	tp.ExprPkgName[tidParent] = "svc"
+	tp.ExprText[tidParent] = "svc.Parent"
+	tp.PrintText[tidParent] = "svc.Parent"
+	tp.UnderlyingText[tidParent] = "svc.Parent"
+	let parentSt = ft.Count
+	let fidF = AddField(&ft, FieldRecord, tidParent, "F", "F", "f", false, tidInner, true, false, false, "")
+	ft.Doc[fidF] = "field doc"
+	tp.FieldStart[tidParent] = parentSt
+	tp.FieldLen[tidParent] = uint32(1)
+	let tidRejected = AllocType(&tp, TypeStruct)
+	tp.PkgPath[tidRejected] = "app/svc"
+	tp.PkgName[tidRejected] = "svc"
+	tp.TypeName[tidRejected] = "Rejected"
+	tp.ExprPkgPath[tidRejected] = "app/svc"
+	tp.ExprPkgName[tidRejected] = "svc"
+	tp.ExprText[tidRejected] = "svc.Rejected"
+	tp.PrintText[tidRejected] = "svc.Rejected"
+	tp.UnderlyingText[tidRejected] = "svc.Rejected"
+	let rejSt = ft.Count
+	let _ = AddField(&ft, FieldRecord, tidRejected, "Why", "Why", "why", false, tidStr, true, false, false, "")
+	tp.FieldStart[tidRejected] = rejSt
+	tp.FieldLen[tidRejected] = uint32(1)
+	let rec = TypeSchema(tp, ft, tidNode, "Node") catch {
+	case GenError:
+		""
+	}
+	assert strings.Contains(rec, "\"$defs\":{\"app/svc.Node\":{\"type\":\"object\"")
+	assert strings.Contains(rec, "\"$ref\":\"#/$defs/app~1svc.Node\"")
+	assert strings.Contains(rec, "\"label\":{\"type\":\"string\"}")
+	let docd = TypeSchema(tp, ft, tidParent, "Parent") catch {
+	case GenError:
+		""
+	}
+	assert strings.Contains(docd, "\"description\":\"field doc\"")
+	assert !strings.Contains(docd, "inner type doc")
+	let failSch = FailureSchema(tp, ft, st, sid, tidRejected) catch {
+	case GenError:
+		""
+	}
+	assert strings.Contains(failSch, "\"_tag\":{\"const\":\"Rejected\"}")
+	assert !strings.Contains(failSch, "RejectedFailure")
+	seed == seed
+}
+
 let jNull uint8 = uint8(1)
 let jBool uint8 = uint8(2)
 let jNum uint8 = uint8(3)
