@@ -1049,6 +1049,7 @@ strconv AppendsFormat	none
 strconv AtoiInvertsItoa	none
 strconv BaseWhere	none
 strconv FormatFloatRoundTrips	none
+strconv FormatUintAndQuoteRuneAreGos	none
 strconv ItoaInvertsAtoi	none
 strconv ParseBoolInvertsFormat	none
 strconv ParseIntInvertsFormat	none

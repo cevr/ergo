@@ -17004,11 +17004,11 @@ func flag__isSwitch(f flag__Flag) bool {
 //line obs.go:3199
 
 func strconv__ParseBool(s string) (bool, error) {
-	/*line std/strconv/strconv.ergo:80:1*/ var res ergoFlat[bool, ergo.Malformed]
-	/*line std/strconv/strconv.ergo:80:1*/ if strconv__ParseBoolFlat(s, &res) {
-		/*line std/strconv/strconv.ergo:80:1*/ return false, res.Err
+	/*line std/strconv/strconv.ergo:84:1*/ var res ergoFlat[bool, ergo.Malformed]
+	/*line std/strconv/strconv.ergo:84:1*/ if strconv__ParseBoolFlat(s, &res) {
+		/*line std/strconv/strconv.ergo:84:1*/ return false, res.Err
 	}
-	/*line std/strconv/strconv.ergo:89:1*/ return res.Val, nil
+	/*line std/strconv/strconv.ergo:93:1*/ return res.Val, nil
 }
 
 //line obs.go:3201
@@ -17288,7 +17288,7 @@ func ergo__textflag__UnknownCommand(v flag__UnknownCommand) string {
 }
 
 func strconv__Quote(s string) string {
-	/*line std/strconv/strconv.ergo:110:30*/ return strconv.Quote(s)
+	/*line std/strconv/strconv.ergo:114:30*/ return strconv.Quote(s)
 }
 
 //line obs.go:3245
@@ -26197,7 +26197,7 @@ func ergo__compiler_sobjfmt__tabx64ScalarFill(i int, a0 bool) uint32 {
 }
 
 func strconv__AppendUint(out []uint8, n uint64, base strconv__Base) []uint8 {
-	/*line std/strconv/strconv.ergo:104:58*/ return ergo.StrconvAppendUint(slices.Clip[[]uint8, uint8](out), n, int(base))
+	/*line std/strconv/strconv.ergo:108:58*/ return ergo.StrconvAppendUint(slices.Clip[[]uint8, uint8](out), n, int(base))
 }
 
 //line obs.go:5953
@@ -26205,7 +26205,7 @@ func strconv__AppendUint(out []uint8, n uint64, base strconv__Base) []uint8 {
 type strconv__Base int
 
 func strconv__AppendInt(out []uint8, n int64, base strconv__Base) []uint8 {
-	/*line std/strconv/strconv.ergo:98:56*/ return ergo.StrconvAppendInt(slices.Clip[[]uint8, uint8](out), n, int(base))
+	/*line std/strconv/strconv.ergo:102:56*/ return ergo.StrconvAppendInt(slices.Clip[[]uint8, uint8](out), n, int(base))
 }
 
 //line obs.go:5957
@@ -28396,16 +28396,16 @@ func fs__confinedOfFlat(path string, p string, ok bool, out *ergoFlat[string, er
 //line obs.go:6636
 
 func strconv__ParseBoolFlat(s string, out *ergoFlat[bool, ergo.Malformed]) bool {
-	/*line std/strconv/strconv.ergo:81:1*/ switch s {
+	/*line std/strconv/strconv.ergo:85:1*/ switch s {
 	case "1", "t", "T", "TRUE", "true", "True":
-		/*line std/strconv/strconv.ergo:83:2*/ out.Val = true
-		/*line std/strconv/strconv.ergo:83:2*/ return false
+		/*line std/strconv/strconv.ergo:87:2*/ out.Val = true
+		/*line std/strconv/strconv.ergo:87:2*/ return false
 	case "0", "f", "F", "FALSE", "false", "False":
-		/*line std/strconv/strconv.ergo:85:2*/ out.Val = false
-		/*line std/strconv/strconv.ergo:85:2*/ return false
+		/*line std/strconv/strconv.ergo:89:2*/ out.Val = false
+		/*line std/strconv/strconv.ergo:89:2*/ return false
 	default:
-		/*line std/strconv/strconv.ergo:87:2*/ out.Err = ergo.Malformed{Text: s}
-		/*line std/strconv/strconv.ergo:87:2*/ return true
+		/*line std/strconv/strconv.ergo:91:2*/ out.Err = ergo.Malformed{Text: s}
+		/*line std/strconv/strconv.ergo:91:2*/ return true
 	}
 }
 
