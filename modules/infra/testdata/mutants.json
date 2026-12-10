@@ -1,5 +1,5 @@
 {
-  "about": "module infra's mutants: the six of the design model models/infra, planted in the code, and the driver of d02; each is judged by the module's tests and laws (scripts/examples -modules infra). The law that kills each is named in its rule.",
+  "about": "module infra's mutants: the six of the design model models/infra, planted in the code, and the driver of d02; each is judged by the module's tests and laws. The law that kills each is named in its rule.",
   "mutants": [
     {
       "name": "nou-status-admits-unknown",
@@ -142,7 +142,7 @@
       "to": "\t\tif false && !a.Yes {\n",
       "rule": "apply refuses without -yes and changes nothing: memory's CommandLineSession.",
       "killers": [
-        "modules/infra/memory:law:ApplyNeedsYes"
+        "modules/infra/memory:CommandLineSession"
       ]
     },
     {
@@ -175,7 +175,7 @@
       "to": "\", 1)\n}",
       "rule": "a lock another holds is exit status 3, apart from a failed run's 1: memory's CommandLineSession.",
       "killers": [
-        "modules/infra/memory:law:HeldIsStatusThree"
+        "modules/infra/memory:CommandLineSession"
       ]
     },
     {
@@ -186,7 +186,7 @@
       "to": "\t\t\"\\(n) change(s)\"\n",
       "rule": "the plan's text ends with its count of changes: memory's CommandLineSession.",
       "killers": [
-        "modules/infra/memory:law:PlanTextEndsWithCount"
+        "modules/infra/memory:CommandLineSession"
       ]
     },
     {
@@ -197,7 +197,7 @@
       "to": "\t\td.Writes.Remove(path + \".kept\") catch {",
       "rule": "A destroy removes the stage's outputs: memory's CommandLineSession (readBack after destroy -yes).",
       "killers": [
-        "modules/infra/memory:law:DestroyRemovesOutputs"
+        "modules/infra/memory:CommandLineSession"
       ]
     },
     {
