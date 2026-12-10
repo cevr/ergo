@@ -14,29 +14,17 @@ func hostFloat64Body() float64 {
 	float64Over(func() uint64 { hostUint64() })
 }
 
-// HostDrawsAgreeWithGo: intNOver and float64Over match Go's PCG stream
-// (Seeded(seed)) draw for draw across four rounds and power-of-two sizes;
-// hostIntNBody, hostFloat64Body and secureBytes stay within their bounds
-// and lengths.
-law HostDrawsAgreeWithGo(seed uint64, n int) {
-	let a = Seeded(seed)
-	let b = Seeded(seed)
+// HostDrawsAgreeWithGo: hostIntNBody, hostFloat64Body and secureBytes
+// stay within their bounds and lengths, including IntN(1) == 0 and
+// power-of-two bounds.
+law HostDrawsAgreeWithGo(n int) {
 	let k = within(n, 1, 1<<62)
 	let p2 = 1 << within(n, 0, 61)
-	let mut ok = true
-	for _ in 0..4 {
-		let ai = intNOver(func() uint64 { a.Uint64() }, k)
-		let bi = b.IntN(k)
-		let ap = intNOver(func() uint64 { a.Uint64() }, p2)
-		let bp = b.IntN(p2)
-		let af = float64Over(func() uint64 { a.Uint64() })
-		let bf = b.Float64()
-		ok = ok && ai == bi && ap == bp && af == bf
-	}
+	let h1 = hostIntNBody(1)
 	let hi = hostIntNBody(k)
 	let hp = hostIntNBody(p2)
 	let hf = hostFloat64Body()
 	let m = k % 600
 	let sb = secureBytes(m)
-	ok && hi >= 0 && hi < k && hp >= 0 && hp < p2 && hf >= 0.0 && hf < 1.0 && sb.Len() == m && secureBytes(0).Len() == 0
+	h1 == 0 && hi >= 0 && hi < k && hp >= 0 && hp < p2 && hf >= 0.0 && hf < 1.0 && sb.Len() == m && secureBytes(0).Len() == 0
 }

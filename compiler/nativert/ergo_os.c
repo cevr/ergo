@@ -877,9 +877,15 @@ static void rand_fill(uint8_t *buf, int64_t n) {
             chunk = 256;
         }
         int64_t r = ergo_sys_getrandom(buf + done, (size_t)chunk, 0u);
-        if (r > 0) {
-            done += r;
+        if (r == -H_EINTR) {
+            continue;
         }
+        if (r <= 0) {
+            static const char msg[] = "fatal error: crypto/rand: failed to read random data (see https://go.dev/issue/66821)\n";
+            (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
+            ergo_sys_exit(2);
+        }
+        done += r;
     }
 }
 
