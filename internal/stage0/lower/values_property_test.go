@@ -162,8 +162,10 @@ type valueGen struct {
 	oturn   int      // the kMaps writes written so far, every third a move over a kept part (moveOver)
 	refs    []*vref
 	h       *rand.Rand // the draws of the hand-over statements (values_hand_test.go)
+	f       *rand.Rand // handFork's own draws, apart from g.h (values_hand_test.go)
 	hands   []handFn
 	boxes   []boxFn
+	forked  bool // handFork wrote its program
 }
 
 // vref is a sync.Ref[Map[int, int]] of main and the model of its value.
@@ -1633,10 +1635,11 @@ func valueProgram(seed uint64, shared bool, reached map[string]bool) (src, want 
 	if shared {
 		salt++
 	}
-	g := &valueGen{r: rand.New(rand.NewPCG(seed, salt)), shared: shared, reached: reached, h: rand.New(rand.NewPCG(seed, salt+0x68))}
+	g := &valueGen{r: rand.New(rand.NewPCG(seed, salt)), shared: shared, reached: reached, h: rand.New(rand.NewPCG(seed, salt+0x68)), f: rand.New(rand.NewPCG(seed, salt+0x66))}
 	hands := ""
 	if shared {
 		hands = g.handFuncs()
+		g.handFork()
 	}
 	for range 60 {
 		g.stmt()
@@ -1804,6 +1807,70 @@ func TestValueRuleAgrees(t *testing.T) {
 	}
 }
 
+// TestValueRuleForkedLiveSliceRefutesInPlaceReturn is the guard of
+// handFork (values_hand_test.go): the seeded program keeps two results of
+// one returned appender over one live slice with spare capacity and
+// prints both and the source, so the value rule, which clips the
+// appender, agrees with the value model, and the mutant
+// "return-appender-in-place", which marks it in place as the refused head
+// cc01ec6653 did, makes the second append write the spare slot the first
+// result holds. It builds Go because the difference is two results
+// sharing one array's spare slot at run time, which no in-process check of
+// the emitted text observes.
+func TestValueRuleForkedLiveSliceRefutesInPlaceReturn(t *testing.T) {
+	needsBuild(t)
+	seeds := []uint64{1, 2, 3, 4, 5, 6}
+	if *valueSeed != 0 {
+		seeds = []uint64{*valueSeed}
+	}
+	type run struct {
+		seed      uint64
+		name      string
+		src, want string
+	}
+	var rule []*lowered
+	var ruleRuns []run
+	reached := map[string]bool{}
+	for _, seed := range seeds {
+		src, want := valueProgram(seed, true, reached)
+		name := fmt.Sprintf("vfr%d", seed)
+		rule = append(rule, lowerValueMode(t, name, src, true))
+		ruleRuns = append(ruleRuns, run{seed, name, src, want})
+	}
+	if !reached["hand fork"] {
+		t.Fatalf("the generated programs never reach a hand fork: %v", reached)
+	}
+	exes := buildAll(t, rule, true)
+	if exes == nil {
+		t.Fatalf("the value rule's fork programs do not build (seeds %v)", seeds)
+	}
+	for _, r := range ruleRuns {
+		if out, stderr, code := runExe(t, exes[r.name]); out != r.want || code != 0 {
+			t.Errorf("seed %d, %s: the value rule and the value model differ (exit %d)\nReplay: go test -run '^TestValueRuleForkedLiveSliceRefutesInPlaceReturn$' ./internal/stage0/lower -args -value.seed=%d\n%s%s\n--- program\n%s\n--- model\n%s", r.seed, r.name, code, r.seed, out, stderr, r.src, r.want)
+		}
+	}
+	// The mutant is lowered from the same programs and must differ.
+	saved := valueMutant
+	valueMutant = "return-appender-in-place"
+	var mutant []*lowered
+	var mutantRuns []run
+	for _, r := range ruleRuns {
+		name := "vfm" + strings.TrimPrefix(r.name, "vfr")
+		mutant = append(mutant, lowerValueMode(t, name, r.src, true))
+		mutantRuns = append(mutantRuns, run{r.seed, name, r.src, r.want})
+	}
+	valueMutant = saved
+	mexes := buildAll(t, mutant, true)
+	if mexes == nil {
+		t.Fatalf("the mutant's fork programs do not build (seeds %v)", seeds)
+	}
+	for _, r := range mutantRuns {
+		if out, _, code := runExe(t, mexes[r.name]); out == r.want && code == 0 {
+			t.Errorf("seed %d, %s: the mutant return-appender-in-place prints the value model's output, so the fork did not refute it\n%s", r.seed, r.name, r.src)
+		}
+	}
+}
+
 // valuePaths are the paths the fixed seeds must reach.
 var valuePaths = []string{
 	"bind", "reassign", "source literal", "source binding", "source field", "source element", "source result", "source fresh result",
@@ -1820,7 +1887,7 @@ var valuePaths = []string{
 	"move take", "move kept", "move other place", "move reslice", "move take borrow", "move reslice borrow", "move reslice root",
 	"move over a kept part", "arms loop", "arms subject", "arms condition", "arms loop return", "arms move", "repeat literal", "repeat binding",
 	"keep none", "keep written in call", "keep held", "keep flush", "keep fn operand", "keep frame write", "keep held impure", "keep stashed", "keep alone",
-	"hand rebind", "hand field", "hand loop", "hand second", "sort live", "sort dead", "hand dot", "hand dot loop",
+	"hand rebind", "hand field", "hand loop", "hand second", "sort live", "sort dead", "hand dot", "hand dot loop", "hand fork",
 	"move take", "move kept", "move other place", "move reslice", "move take borrow", "move reslice borrow", "move reslice root",
 	"keep none", "keep written in call", "keep held", "keep flush", "keep fn operand", "keep frame write", "keep held impure", "keep stashed", "keep alone",
 }
