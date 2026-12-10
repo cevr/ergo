@@ -35,3 +35,7 @@ property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:gZz9ia8h+fdJ2ZJS6QpNPu
 property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:imk3yUoNLVsyKXRp5c/VSCn394XmyMXTyNZKJS3rGwM= -
 property main.WarmLintIsFreshLint tape h1:AENNVMi8Upzi+ULp/AaUGQdonlSNvQgeo1jQCNY9FVU= -
 property main.WarmLintIsFreshLint tape h1:Nok5M4sg6oIZTQE1Wiv8GS8sKm0KDIs7shd1OgBi2BE= 19bb8c7e0389b4,0,80,0,7
+property main.WiredCallRecordsItsDecodeRow tape h1:TttYGrWxnNqaSeOevomSxS5qPJiYA7BmfZJ4FZ2QqcI= -
+property main.WiredCallRecordsItsDecodeRow tape h1:AZrhaSXeov2LlrPrlK4UBmy38TjJJJqfCH5CPDBtOSQ= -
+property main.WiredCallRecordsItsDecodeRow tape h1:gGr/vzdeLPARjPKVlaPYcs29BLp1oeGsiREkYopIa/o= -
+property main.WiredCallRecordsItsDecodeRow tape h1:1j8afMXGqXoVFYH/pFb3lvQ2BwXnhQQOfeE821iHhZM= -
