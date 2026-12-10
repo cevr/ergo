@@ -722,6 +722,46 @@
       "to": "\t\t\twriteMachoRelocEntry(w, off, uint32(addend)&uint32(0x00ffffff), uint32(0), uint32(2), uint32(0), Arm64RelocAddend)\n",
       "rule": "writeMachoSecRelocs masks a 64-bit ARM64 relocation addend with & 0x00ffffff before narrowing to uint32 so addends >= 2^32 do not fault.",
       "killers": ["compiler/objfmt:law:WriteMachO64EncodesWideArm64Addend"]
+    },
+    {
+      "name": "objfmt-macho-adhoc-signature-last-page-floored",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machosign.ergo",
+      "decl": "AdHocSignatureSize",
+      "from": "\tlet nhashes = (codeLimit + 4095) / 4096\n",
+      "to": "\tlet nhashes = codeLimit / 4096\n",
+      "rule": "The signature sizes for the short last page too: ceil(codeLimit/4096) slots, not floored.",
+      "killers": ["compiler/objfmt:law:AdHocSignatureHashesEveryPage"]
+    },
+    {
+      "name": "objfmt-macho-adhoc-signature-magic-little-endian",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machosign.ergo",
+      "decl": "machoSignBE32",
+      "from": "\to = o.Append(byte((x >> uint32(24)) & uint32(0xff)))\n",
+      "to": "\to = o.Append(byte((x >> uint32(0)) & uint32(0xff)))\n",
+      "rule": "Every 32-bit signature field is big-endian, magic first: the top byte is written first.",
+      "killers": ["compiler/objfmt:law:AdHocSignatureHashesEveryPage"]
+    },
+    {
+      "name": "objfmt-macho-adhoc-signature-flags-no-linker-signed",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machosign.ergo",
+      "decl": "AdHocSignature",
+      "from": "\tout = machoSignBE32(out, uint32(0x20002))\n",
+      "to": "\tout = machoSignBE32(out, uint32(0x20000))\n",
+      "rule": "CodeDirectory flags are adhoc | linker-signed (0x20002), not adhoc alone.",
+      "killers": ["compiler/objfmt:AdHocSignatureMatchesAKnownOne"]
+    },
+    {
+      "name": "objfmt-macho-adhoc-signature-pagesize-14",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machosign.ergo",
+      "decl": "AdHocSignature",
+      "from": "\tout = out.Append(byte(12))\n",
+      "to": "\tout = out.Append(byte(14))\n",
+      "rule": "The pageSize byte is log2(4096) = 12, the page the hashes are taken over.",
+      "killers": ["compiler/objfmt:law:AdHocSignatureHashesEveryPage"]
     }
   ]
 }
