@@ -2,6 +2,30 @@
   "about": "compiler/nb2/emit: nb2's direct emitter (E1 frame and core, E2 aggregates and sequences). Rows written in the backend crunch (2026-12-02), each applied once by hand and killed.",
   "mutants": [
     {
+      "name": "cell-provider-plain-thunk-writes-back",
+      "origin": "NB2-CELL-PROVIDER-LAW-RUNS-PLAIN-NATIVE r2",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceMethodThunk",
+      "from": "\tif cell && st.Size > 0 {",
+      "to": "\tif c.rcMode && cell && st.Size > 0 {",
+      "rule": "A mut receiver's write-back into its cell is what every copy of the interface value sees, and it must not depend on the tier: gated to the counted tier it is lost in the uncounted image, whose copies keep the moved-out value, which only the plain-tier check can see.",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
+    {
+      "name": "cell-provider-plain-field-read",
+      "origin": "NB2-CELL-PROVIDER-LAW-RUNS-PLAIN-NATIVE r2",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitField",
+      "from": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, f.Off, ft.Size)",
+      "to": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, f.Off, if c.rcMode { ft.Size } else { 0 })",
+      "rule": "A field read copies the field's bytes in either tier: made counted-only it leaves the uncounted image reading a stale slot, so a provider's text() answers a string that was never written.",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
+    {
       "name": "cell-provider-narrow-boxes-forwarders",
       "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
       "file": "compiler/nb2/emit/iface.ergo",
