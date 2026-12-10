@@ -5089,8 +5089,8 @@
       "name": "atlas-kernel-worker-replay-frame-no-open-accepted",
       "origin": "ATLAS-KERNEL-A-RESTARTED-WORKER-REPLAYS-ITS-LOG",
       "file": "modules/atlas/kernel/worker/step.ergo",
-      "from": "\t\tif r.Frames.Len() == 0 {\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (withHistory(n, f), out, false)\n\t\t}\n\t\tlet sess = match r.Frames[0] {\n\t\tcase OpenFrame as o:\n\t\t\to.Session\n\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame:\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (withHistory(n, f), out, false)\n\t\t}\n",
-      "to": "\t\tlet sess = if r.Frames.Len() == 0 {\n\t\t\t\"\"\n\t\t} else {\n\t\t\tmatch r.Frames[0] {\n\t\t\tcase OpenFrame as o:\n\t\t\t\to.Session\n\t\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame:\n\t\t\t\t\"\"\n\t\t\t}\n\t\t}\n",
+      "from": "\t\tif r.Frames.Len() == 0 {\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (withHistory(n, f), out, false)\n\t\t}\n\t\tlet sess = match r.Frames[0] {\n\t\tcase OpenFrame as o:\n\t\t\to.Session\n\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame, SnapshotFrame, RestoreFrame:\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (withHistory(n, f), out, false)\n\t\t}\n",
+      "to": "\t\tlet sess = if r.Frames.Len() == 0 {\n\t\t\t\"\"\n\t\t} else {\n\t\t\tmatch r.Frames[0] {\n\t\t\tcase OpenFrame as o:\n\t\t\t\to.Session\n\t\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame, SnapshotFrame, RestoreFrame:\n\t\t\t\t\"\"\n\t\t\t}\n\t\t}\n",
       "rule": "A replay whose frames are empty or do not begin with an open is refused and changes nothing.",
       "anchor": {
         "tests": [
@@ -5278,6 +5278,134 @@
       },
       "killers": [
         "modules/atlas/meter:law:CacheWriteBreakEvenTTLSelectsCheaperWindow"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-table-held-twice-copied",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        out.obj[\"hash\"] = std::move(hash);\n        return true;\n",
+      "to": "        out.obj[\"hash\"] = std::move(hash);\n        ids.erase(ptr);\n        return true;\n",
+      "rule": "A table held twice in one binding is encoded once and then as a ref, so the restore gives back one table, not two.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-nan-stored-as-null",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if (d != d) word = \"nan\";\n",
+      "to": "    if (false) word = \"nan\";\n",
+      "rule": "NaN is stored as {\"t\":\"num\",\"v\":\"nan\"}, never as JSON null, so it comes back as NaN.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-function-stored",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "            case LUA_TFUNCTION:\n                why = \"function\";\n                return false;\n",
+      "to": "            case LUA_TFUNCTION:\n                out = JsonVal::make_null();\n                return true;\n",
+      "rule": "A global holding a function is omitted with the reason function, never stored.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-restore-reports-undefined",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "            if (!ok || lua_isnil(S, -1)) {\n                lua_settop(S, store);\n                continue;\n            }\n",
+      "to": "            if (!ok || lua_isnil(S, -1)) {\n                lua_settop(S, store);\n                names.arr.push_back(JsonVal::make_str(name->s));\n                continue;\n            }\n",
+      "rule": "A restore reports only the names it defined: a binding whose value it cannot read is not among them.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-restore-forgets-names",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "emit(addBindings(withHistory(s, f), names), []Frame{}, \"\", Restored{Names: names})",
+      "to": "emit(withHistory(s, f), []Frame{}, \"\", Restored{Names: names})",
+      "rule": "The names a restore defined are the session's bindings from then on, as a cell's are.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ASnapshotNamesEveryGlobalOnce"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ASnapshotNamesEveryGlobalOnce"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-omits-silently",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "Stored{Bindings: snap.Bindings, Omitted: snap.Omitted}",
+      "to": "Stored{Bindings: snap.Bindings, Omitted: []Omission{}}",
+      "rule": "A snapshot names every global of the session once: a global it cannot keep is named omitted, never dropped.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ASnapshotNamesEveryGlobalOnce"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ASnapshotNamesEveryGlobalOnce"
+      ]
+    },
+    {
+      "name": "atlas-kernel-values-trailing-nil-dropped",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    return table.unpack(r, 2, r.n)\n",
+      "to": "    return table.unpack(r, 2)\n",
+      "rule": "ended.values holds every value the cell returned, a trailing nil included.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+      ]
+    },
+    {
+      "name": "atlas-kernel-values-empty-for-one-nil",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        for (int i = 1; serial && i <= lua_gettop(T); ++i) {\n",
+      "to": "        for (int i = 1; serial && i <= lua_gettop(T) && !(lua_gettop(T) == 1 && lua_isnil(T, 1)); ++i) {\n",
+      "rule": "A cell that returned one nil ends with values [null], told apart from a cell that returned none ([]).",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
       ]
     }
   ]
