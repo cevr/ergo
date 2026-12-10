@@ -208,9 +208,6 @@ interop	go interop: import go, bindings and adapters / go any	4
 interop	go interop: import go, bindings and adapters / go calls ergo	3
 interop	go interop: import go, bindings and adapters / go calls ergo	4
 interop	go interop: import go, bindings and adapters / go calls ergo	5
-interop	go interop: import go, bindings and adapters / go errors	1
-interop	go interop: import go, bindings and adapters / go errors	2
-interop	go interop: import go, bindings and adapters / go errors	3
 interop	go interop: import go, bindings and adapters / go errors	4
 interop	go interop: import go, bindings and adapters / go errors	5
 interop	go interop: import go, bindings and adapters / go errors	6
