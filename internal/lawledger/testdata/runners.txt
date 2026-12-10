@@ -1497,6 +1497,7 @@ option GetOrIsMatch	none
 option IsSomeIsNotNone	none
 rand SplitMixMatchesTheReference	none
 rand StreamAgreesWithGo	none
+rand HostDrawsAgreeWithGo	none
 slices AppendUniqueKeepsOnce	none
 slices IsStrictlySortedIsSortedDeduped	none
 slices WithReplacesOne	none

@@ -350,6 +350,10 @@ github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256.HasherAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256.HasherAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rand.Stream	rand.StreamAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rand.NewStream	rand.StreamAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rand.RandHostUint64	rand.HostDrawsAgreeWithGo	ergo_rand_u64
+github.com/cevr/ergo/runtime/v1/rand.RandHostIntN	rand.HostDrawsAgreeWithGo
+github.com/cevr/ergo/runtime/v1/rand.RandHostFloat64	rand.HostDrawsAgreeWithGo
+github.com/cevr/ergo/runtime/v1/rand.RandSecureBytes	rand.HostDrawsAgreeWithGo	ergo_rand_bytes
 hash/crc32.Table	crc32.UpdateAgreesWithGoOverParts
 hash/crc32.Update	crc32.UpdateAgreesWithGoOverParts
 github.com/cevr/ergo/runtime/v1/digest.Base64StdEncode	base64.EncodeAgreesWithGo

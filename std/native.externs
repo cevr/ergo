@@ -373,6 +373,10 @@ github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256	hasher
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256	newHasher
 github.com/cevr/ergo/runtime/v1/rand.Stream	rand	stream
 github.com/cevr/ergo/runtime/v1/rand.NewStream	rand	newStreamBody
+github.com/cevr/ergo/runtime/v1/rand.RandHostUint64	c	ergo_rand_u64		uint64
+github.com/cevr/ergo/runtime/v1/rand.RandHostIntN	rand	hostIntNBody
+github.com/cevr/ergo/runtime/v1/rand.RandHostFloat64	rand	hostFloat64Body
+github.com/cevr/ergo/runtime/v1/rand.RandSecureBytes	c	ergo_rand_bytes	int	string
 hash/crc32.Update	crc32	updateBody
 hash/crc32.Table	crc32	ieeeTableRef
 github.com/cevr/ergo/runtime/v1/digest.Base64StdEncode	base64	base64StdEncode

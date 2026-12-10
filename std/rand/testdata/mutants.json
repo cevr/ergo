@@ -78,6 +78,42 @@
         "std/rand:law:StreamAgreesWithGo"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "rand-host-draw-intn-no-reject",
+      "origin": "wf10 STD-RAND-HOST-DRAWS-HAVE-NATIVE-ROWS",
+      "file": "std/rand/stream.ergo",
+      "decl": "intNOver",
+      "from": "\tif lo < un {\n\t\tlet thresh = (uint64(0) - un) % un\n\t\tfor lo < thresh {\n\t\t\tlet (rhi, rlo) = bits.Mul64(draw(), un)\n\t\t\thi = rhi\n\t\t\tlo = rlo\n\t\t}\n\t}",
+      "to": "\tif false && lo < un {\n\t\tlet thresh = (uint64(0) - un) % un\n\t\tfor lo < thresh {\n\t\t\tlet (rhi, rlo) = bits.Mul64(draw(), un)\n\t\t\thi = rhi\n\t\t\tlo = rlo\n\t\t}\n\t}",
+      "rule": "intNOver rejects biased low products instead of returning hi at once.",
+      "killers": [
+        "std/rand:law:HostDrawsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "rand-host-draw-pow2-mask",
+      "origin": "wf10 STD-RAND-HOST-DRAWS-HAVE-NATIVE-ROWS",
+      "file": "std/rand/stream.ergo",
+      "decl": "intNOver",
+      "from": "\t\treturn int(draw() & (un - uint64(1)))",
+      "to": "\t\treturn int(draw() & un)",
+      "rule": "Power-of-two IntN masks with n-1, not n.",
+      "killers": [
+        "std/rand:law:HostDrawsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "rand-host-draw-float64-shift",
+      "origin": "wf10 STD-RAND-HOST-DRAWS-HAVE-NATIVE-ROWS",
+      "file": "std/rand/stream.ergo",
+      "decl": "float64Over",
+      "from": "\tfloat64(draw()<<11>>11) / 9007199254740992.0",
+      "to": "\tfloat64(draw()<<10>>10) / 9007199254740992.0",
+      "rule": "float64Over shifts by 11 to keep the top 53 bits in [0, 1).",
+      "killers": [
+        "std/rand:law:HostDrawsAgreeWithGo"
+      ]
     }
   ]
 }
