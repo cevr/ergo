@@ -1,0 +1,482 @@
+// The audio and the RFC 9639 FLAC stream that carries it: a 34-byte
+// STREAMINFO block, then frames of SUBFRAME_CONSTANT for a silent channel
+// and SUBFRAME_VERBATIM otherwise, with the header's CRC-8 (polynomial
+// 0x07) and the frame's CRC-16 (polynomial 0x8005) checked. The subset
+// kept is the streamable one: fixed-blocksize frames, stereo, 16-bit
+// samples, a sample rate of 8, 16, 22.05, 24, 32, 44.1 or 48 kHz, and a
+// block of at most 1024 samples.
+
+import slices
+
+let flacBlock = 1024
+let flacRates = []int{8000, 16000, 22050, 24000, 32000, 44100, 48000}
+
+// Flac is the two halves of a FLAC stream a container keeps apart: Info is
+// the 34-byte STREAMINFO body (no block header), Frames the frame bytes.
+type Flac { Info []byte, Frames []byte }
+
+// Pcm is stereo 16-bit PCM: Samples holds a left and a right sample,
+// little-endian, for each frame, at Rate Hz.
+type Pcm { Rate int, Samples []byte }
+
+// EncodeFlac is pcm as a FLAC stream of streamable-subset frames. A rate
+// outside the subset, or a byte count that is not four bytes a frame,
+// fails BadClip.
+func EncodeFlac(rate int, pcm []byte) Flac fails BadClip {
+	let code = try rateCode(rate)
+	if pcm.Len()%4 != 0 {
+		return BadClip{Reason: "PCM is four bytes a frame: a left and a right sample"}
+	}
+	let total = pcm.Len() / 4
+	let block = if total > flacBlock { flacBlock } else { 16 }
+	let mut frames = []byte{}
+	let mut start = 0
+	let mut number = 0
+	for start < total {
+		let n = if total-start > block { block } else { total - start }
+		frames = frames.AppendBytes(encodeFrame(code, number, pcm, start, n))
+		start = start + n
+		number = number + 1
+	}
+	Flac{Info: streamInfo(rate, block, total), Frames: frames}
+}
+
+// DecodeFlac is the PCM the 34-byte STREAMINFO info and the frame bytes
+// describe.
+func DecodeFlac(info []byte, frames []byte) Pcm fails BadClip {
+	let (rate, channels, bits, total) = try parseStreamInfo(info)
+	if channels != 2 || bits != 16 {
+		return BadClip{Reason: "the stream is not stereo 16-bit"}
+	}
+	let mut out = slices.WithCapacity[byte](total * 4)
+	let mut at = 0
+	let mut number = 0
+	let mut got = 0
+	for at < frames.Len() {
+		let (next, block) = try decodeFrame(frames, at, rate, number)
+		out = out.AppendBytes(block)
+		got = got + block.Len()/4
+		at = next
+		number = number + 1
+	}
+	if total != 0 && got != total {
+		return BadClip{Reason: "the frames hold another number of samples than STREAMINFO declares"}
+	}
+	Pcm{Rate: rate, Samples: out}
+}
+
+// parseStreamInfo is rate, channel count, bits a sample and total samples
+// of a 34-byte STREAMINFO body.
+func parseStreamInfo(info []byte) (int, int, int, int) fails BadClip {
+	if info.Len() != 34 {
+		return BadClip{Reason: "STREAMINFO is 34 bytes"}
+	}
+	let packed = be64(info, 10)
+	let rate = (packed >> 44) & 0xfffff
+	let channels = ((packed >> 41) & 0x7) + 1
+	let bits = ((packed >> 36) & 0x1f) + 1
+	let total = packed & 0xfffffffff
+	(rate, channels, bits, total)
+}
+
+// pcmFor is a supported rate and stereo PCM drawn from seed: one to 24
+// frames, with one or both channels silent in some cases.
+func pcmFor(rate int, seed []byte) (int, []byte) {
+	let r = flacRates[((rate%flacRates.Len())+flacRates.Len())%flacRates.Len()]
+	let frames = 1 + int(seedAt(seed, 0))%24
+	let leftSilent = int(seedAt(seed, 1))%3 == 0
+	let bothSilent = int(seedAt(seed, 2))%5 == 0
+	let mut out = slices.WithCapacity[byte](4 * frames)
+	for i in 0..frames {
+		let l = if leftSilent || bothSilent { 0 } else { signedAt(seed, 3+i) }
+		let rr = if bothSilent { 0 } else { signedAt(seed, 9+i) }
+		out = out.AppendBytes(le16([]byte{}, l&0xffff))
+		out = out.AppendBytes(le16([]byte{}, rr&0xffff))
+	}
+	(r, out)
+}
+
+func signedAt(seed []byte, i int) int { ((int(seedAt(seed, i)) << 8) | int(seedAt(seed, i+11))) - 32768 }
+
+func rateCode(rate int) int fails BadClip {
+	for i in 0..flacRates.Len() {
+		if flacRates[i] == rate {
+			return rateCodeOf(i)
+		}
+	}
+	BadClip{Reason: "the sample rate is not one the streamable subset names"}
+}
+
+func rateCodeOf(i int) int {
+	match i {
+	case 0:
+		4
+	case 1:
+		5
+	case 2:
+		6
+	case 3:
+		7
+	case 4:
+		8
+	case 5:
+		9
+	case _:
+		10
+	}
+}
+
+func rateOfCode(code int) int {
+	match code {
+	case 4:
+		8000
+	case 5:
+		16000
+	case 6:
+		22050
+	case 7:
+		24000
+	case 8:
+		32000
+	case 9:
+		44100
+	case 10:
+		48000
+	case _:
+		0
+	}
+}
+
+func streamInfo(rate int, block int, total int) []byte {
+	let mut b = app16(app16([]byte{}, block), block)
+	b = b.Append(0).Append(0).Append(0)
+	b = b.Append(0).Append(0).Append(0)
+	let packed = (rate << 44) | (1 << 41) | (15 << 36) | total
+	b = app64(b, packed)
+	b.AppendBytes([]byte{0}.Repeat(16))
+}
+
+func encodeFrame(code int, number int, pcm []byte, start int, n int) []byte {
+	let mut head = []byte{0xff, 0xf8, byte((0x70 | code) & 0xff), 0x18}
+	head = head.AppendBytes(flacUint(number))
+	head = app16(head, n-1)
+	head = head.Append(byte(crc8(head)))
+	let mut body = subframe([]byte{}, channelVals(pcm, start, n, 0))
+	body = subframe(body, channelVals(pcm, start, n, 1))
+	let mut frame = head.AppendBytes(body)
+	frame = frame.AppendBytes(app16([]byte{}, crc16(frame)))
+	frame
+}
+
+func channelVals(pcm []byte, start int, n int, ch int) []int {
+	let mut out = slices.WithCapacity[int](n)
+	for i in 0..n {
+		let at = 4*(start+i) + 2*ch
+		let v = int(pcm[at]) | (int(pcm[at+1]) << 8)
+		out = out.Append(if v >= 32768 { v - 65536 } else { v })
+	}
+	out
+}
+
+func subframe(out []byte, vals []int) []byte {
+	let mut o = out
+	if allEqual(vals) {
+		o = o.Append(0x00)
+		return app16(o, vals[0]&0xffff)
+	}
+	o = o.Append(0x02)
+	for v in vals {
+		o = app16(o, v&0xffff)
+	}
+	o
+}
+
+func allEqual(vals []int) bool {
+	for i in 1..vals.Len() {
+		if vals[i] != vals[0] {
+			return false
+		}
+	}
+	true
+}
+
+func decodeFrame(frames []byte, start int, rate int, number int) (int, []byte) fails BadClip {
+	let mut at = start
+	if at+4 > frames.Len() {
+		return BadClip{Reason: "a frame header is cut short"}
+	}
+	if int(frames[at]) != 0xff || int(frames[at+1]) != 0xf8 {
+		return BadClip{Reason: "a frame does not start with a fixed-blocksize sync code"}
+	}
+	let b2 = int(frames[at+2])
+	let b3 = int(frames[at+3])
+	at = at + 4
+	let blockCode = b2 >> 4
+	let rateSampleCode = b2 & 0x0f
+	let channelCode = b3 >> 4
+	let sizeCode = (b3 >> 1) & 0x07
+	if channelCode != 1 || sizeCode != 4 || b3&1 != 0 {
+		return BadClip{Reason: "a frame is not stereo 16-bit without wasted bits"}
+	}
+	let (num, afterNum) = try flacUintAt(frames, at)
+	at = afterNum
+	if num != number {
+		return BadClip{Reason: "a frame's number is not its place in the stream"}
+	}
+	let (n, afterBlock) = try blockSizeAt(frames, at, blockCode)
+	at = afterBlock
+	let frameRate = try rateAt(frames, at, rateSampleCode, rate)
+	at = at + extraRateBytes(rateSampleCode)
+	if frameRate != rate {
+		return BadClip{Reason: "a frame's sample rate is not STREAMINFO's"}
+	}
+	if at >= frames.Len() {
+		return BadClip{Reason: "a frame header has no CRC-8"}
+	}
+	if crc8(frames[start:at]) != int(frames[at]) {
+		return BadClip{Reason: "a frame header's CRC-8 does not match"}
+	}
+	at = at + 1
+	let (left, afterLeft) = try subframeAt(frames, at, n)
+	at = afterLeft
+	let (right, afterRight) = try subframeAt(frames, at, n)
+	at = afterRight
+	if at+2 > frames.Len() {
+		return BadClip{Reason: "a frame has no CRC-16"}
+	}
+	let stored = (int(frames[at]) << 8) | int(frames[at+1])
+	if crc16(frames[start:at]) != stored {
+		return BadClip{Reason: "a frame's CRC-16 does not match"}
+	}
+	at = at + 2
+	let mut out = slices.WithCapacity[byte](4 * n)
+	for i in 0..n {
+		out = out.AppendBytes(le16([]byte{}, left[i]&0xffff))
+		out = out.AppendBytes(le16([]byte{}, right[i]&0xffff))
+	}
+	(at, out)
+}
+
+func subframeAt(frames []byte, at int, n int) ([]int, int) fails BadClip {
+	let mut p = at
+	if p >= frames.Len() {
+		return BadClip{Reason: "a frame ends before its subframes"}
+	}
+	let head = int(frames[p])
+	p = p + 1
+	if head&0x80 != 0 || head&0x01 != 0 {
+		return BadClip{Reason: "a subframe has padding or wasted bits"}
+	}
+	let kind = (head >> 1) & 0x3f
+	if kind == 0 {
+		if p+2 > frames.Len() {
+			return BadClip{Reason: "a CONSTANT subframe has no sample"}
+		}
+		let v = be16s(frames, p)
+		let mut out = slices.WithCapacity[int](n)
+		for _ in 0..n {
+			out = out.Append(v)
+		}
+		return (out, p + 2)
+	}
+	if kind != 1 {
+		return BadClip{Reason: "a subframe is neither CONSTANT nor VERBATIM"}
+	}
+	if p+2*n > frames.Len() {
+		return BadClip{Reason: "a VERBATIM subframe is cut short"}
+	}
+	let mut out = slices.WithCapacity[int](n)
+	for i in 0..n {
+		out = out.Append(be16s(frames, p+2*i))
+	}
+	(out, p + 2*n)
+}
+
+func blockSizeAt(frames []byte, at int, code int) (int, int) fails BadClip {
+	match code {
+	case 6:
+		if at >= frames.Len() {
+			return BadClip{Reason: "a block size byte is missing"}
+		}
+		return (int(frames[at]) + 1, at + 1)
+	case 7:
+		if at+2 > frames.Len() {
+			return BadClip{Reason: "a block size pair is missing"}
+		}
+		return (((int(frames[at]) << 8) | int(frames[at+1])) + 1, at + 2)
+	case 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15:
+		return (blockOfCode(code), at)
+	case _:
+		return BadClip{Reason: "a frame's block size code is reserved"}
+	}
+}
+
+func blockOfCode(code int) int {
+	match code {
+	case 1:
+		192
+	case 2, 8:
+		576
+	case 3, 9:
+		1152
+	case 4, 10:
+		2304
+	case 5, 11:
+		4608
+	case 12:
+		256
+	case 13:
+		512
+	case 14:
+		2048
+	case _:
+		4096
+	}
+}
+
+func rateAt(frames []byte, at int, code int, infoRate int) int fails BadClip {
+	match code {
+	case 0:
+		return infoRate
+	case 12:
+		if at >= frames.Len() {
+			return BadClip{Reason: "a sample rate byte is missing"}
+		}
+		return int(frames[at]) * 1000
+	case 13, 14:
+		if at+2 > frames.Len() {
+			return BadClip{Reason: "a sample rate pair is missing"}
+		}
+		let v = (int(frames[at]) << 8) | int(frames[at+1])
+		if code == 14 {
+			return v * 10
+		}
+		return v
+	case 15:
+		return BadClip{Reason: "a frame's sample rate code is invalid"}
+	case _:
+		return rateOfCode(code)
+	}
+}
+
+func extraRateBytes(code int) int {
+	match code {
+	case 12:
+		1
+	case 13, 14:
+		2
+	case _:
+		0
+	}
+}
+
+func flacUint(value int) []byte {
+	if value < 0x80 {
+		return []byte{byte(value & 0xff)}
+	}
+	let mut n = 2
+	for value >= (1<<(5*n+1)) && n < 6 {
+		n = n + 1
+	}
+	let mut tail = slices.WithCapacity[byte](n - 1)
+	let mut x = value
+	for _ in 0..n-1 {
+		tail = tail.Append(byte((0x80 | (x & 0x3f)) & 0xff))
+		x = x >> 6
+	}
+	let prefix = (0xff00 >> n) & 0xff
+	let lead = byte((prefix | (x & ((1 << (7 - n)) - 1))) & 0xff)
+	let mut out = []byte{lead}
+	for i in 0..n-1 {
+		out = out.Append(tail[n-2-i])
+	}
+	out
+}
+
+func flacUintAt(frames []byte, at int) (int, int) fails BadClip {
+	if at >= frames.Len() {
+		return BadClip{Reason: "a frame number is missing"}
+	}
+	let b = int(frames[at])
+	if b < 0x80 {
+		return (b, at + 1)
+	}
+	let mut n = 0
+	let mut x = b
+	for x&0x80 != 0 {
+		n = n + 1
+		x = x << 1
+	}
+	if n < 2 || n > 6 || at+n > frames.Len() {
+		return BadClip{Reason: "a frame number is not a FLAC UTF-8 integer"}
+	}
+	let mut v = b & ((1 << (7 - n)) - 1)
+	for i in 1..n {
+		let c = int(frames[at+i])
+		if c&0xc0 != 0x80 {
+			return BadClip{Reason: "a frame number's continuation byte is malformed"}
+		}
+		v = (v << 6) | (c & 0x3f)
+	}
+	(v, at + n)
+}
+
+func crc8(data []byte) int {
+	let mut c = 0
+	for b in data {
+		c = c ^ int(b)
+		for _ in 0..8 {
+			if c&0x80 != 0 {
+				c = ((c << 1) ^ 0x07) & 0xff
+			} else {
+				c = (c << 1) & 0xff
+			}
+		}
+	}
+	c
+}
+
+func crc16(data []byte) int {
+	let mut c = 0
+	for b in data {
+		c = c ^ (int(b) << 8)
+		for _ in 0..8 {
+			if c&0x8000 != 0 {
+				c = ((c << 1) ^ 0x8005) & 0xffff
+			} else {
+				c = (c << 1) & 0xffff
+			}
+		}
+	}
+	c
+}
+
+func le16(out []byte, v int) []byte { out.Append(byte(v & 0xff)).Append(byte(v >> 8 & 0xff)) }
+
+func app16(out []byte, v int) []byte { out.Append(byte(v >> 8 & 0xff)).Append(byte(v & 0xff)) }
+
+func app64(out []byte, v int) []byte {
+	let mut o = out
+	for i in 0..8 {
+		o = o.Append(byte((v >> (56 - 8*i)) & 0xff))
+	}
+	o
+}
+
+func be64(b []byte, at int) int {
+	let mut v = 0
+	for i in 0..8 {
+		v = (v << 8) | int(b[at+i])
+	}
+	v
+}
+
+func be16(b []byte, at int) int { (int(b[at]) << 8) | int(b[at+1]) }
+
+func be16s(b []byte, at int) int {
+	let v = be16(b, at)
+	if v >= 32768 {
+		return v - 65536
+	}
+	v
+}

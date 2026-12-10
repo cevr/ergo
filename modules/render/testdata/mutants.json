@@ -121,6 +121,142 @@
       ]
     },
     {
+      "name": "render-mp4-h264-escape-too-wide",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/h264.ergo",
+      "decl": "escape",
+      "from": "if zeros >= 2 && int(b) <= 3 {",
+      "to": "if zeros >= 2 {",
+      "rule": "Emulation prevention inserts 0x03 only before a byte of 0x03 or less, so the decoder's inverse removes exactly the bytes the encoder inserted.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+      ]
+    },
+    {
+      "name": "render-mp4-h264-crop-never",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/h264.ergo",
+      "decl": "spsRbsp",
+      "from": "if pw != w || ph != h {",
+      "to": "if false {",
+      "rule": "A picture whose sides are not multiples of 16 is cropped by the SPS frame_cropping offsets, so DecodeH264 gives back its size.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+      ]
+    },
+    {
+      "name": "render-mp4-flac-crc16-from-second-byte",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/flac.ergo",
+      "decl": "decodeFrame",
+      "from": "if crc16(frames[start:at]) != stored {",
+      "to": "if crc16(frames[start+1:at]) != stored {",
+      "rule": "A frame's CRC-16 covers the whole frame from its first sync byte through its last subframe byte.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+      ]
+    },
+    {
+      "name": "render-mp4-flac-frame-number-off",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/flac.ergo",
+      "decl": "encodeFrame",
+      "from": "head = head.AppendBytes(flacUint(number))",
+      "to": "head = head.AppendBytes(flacUint(number + 1))",
+      "rule": "A fixed-blocksize frame's number is its place in the stream, as DecodeFlac checks it.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+      ]
+    },
+    {
+      "name": "render-mp4-audio-chunk-at-video",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/mp4.ergo",
+      "decl": "Encode",
+      "from": "audioOff: base + sample.Len()",
+      "to": "audioOff: base",
+      "rule": "The audio chunk's stco offset follows the video sample in mdat, so the frames decode.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+      ]
+    },
+    {
+      "name": "render-mp4-avc1-width-off-by-one",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/mp4.ergo",
+      "decl": "avc1",
+      "from": "b = app16(b, p.w)",
+      "to": "b = app16(b, p.w+1)",
+      "rule": "The avc1 sample entry's width is the SPS's cropped width, as the moov parser checks.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.BoxesWellFormed"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.BoxesWellFormed"
+      ]
+    },
+    {
+      "name": "render-mp4-luma-bt601",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/h264.ergo",
+      "decl": "luma",
+      "from": "func luma(r int, g int, b int) int { ((47*r + 157*g + 16*b + 128) >> 8) + 16 }",
+      "to": "func luma(r int, g int, b int) int { ((66*r + 129*g + 25*b + 128) >> 8) + 16 }",
+      "rule": "RgbToYuv420 is BT.709 (0.2126 R, 0.7152 G, 0.0722 B) limited range, not BT.601, so a picture's luma is its BT.709 one.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:YuvIsBt709"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:YuvIsBt709"
+      ]
+    },
+    {
+      "name": "render-mp4-chroma-bt601",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/h264.ergo",
+      "decl": "chromaCb",
+      "from": "func chromaCb(r int, g int, b int) int { ((-26*r - 86*g + 112*b + 128) >> 8) + 128 }",
+      "to": "func chromaCb(r int, g int, b int) int { ((-38*r - 74*g + 112*b + 128) >> 8) + 128 }",
+      "rule": "RgbToYuv420's chroma is BT.709's (-0.1146 R, -0.3854 G, 0.5 B and 0.5 R, -0.4542 G, -0.0458 B), not BT.601's.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:YuvIsBt709"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:YuvIsBt709"
+      ]
+    },
+    {
       "name": "render-dsp-warmup-skips-history",
       "origin": "render-w1-audio-dsp",
       "file": "modules/render/dsp/synth.ergo",
