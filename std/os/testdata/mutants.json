@@ -36,6 +36,30 @@
       "killers": [
         "std/os:law:SelfAgreesWithGo"
       ]
+    },
+    {
+      "name": "os-exit-status-zero-fails",
+      "origin": "wf10 STD-OS-EXIT-STATUS-DROPS-IMPORT-GO-OS-IN-ENTRIES",
+      "file": "std/os/os.ergo",
+      "decl": "ExitStatus",
+      "from": "\tif code == 0 {\n",
+      "to": "\tif code != 0 {\n",
+      "rule": "ExitStatus returns for code 0 and fails Exit for every non-zero code (law ExitStatusReturnsZeroAndMapsNonZeroToCode).",
+      "killers": [
+        "std/os:law:ExitStatusReturnsZeroAndMapsNonZeroToCode"
+      ]
+    },
+    {
+      "name": "os-exit-status-out-of-range-clamps-wrong",
+      "origin": "wf10 STD-OS-EXIT-STATUS-DROPS-IMPORT-GO-OS-IN-ENTRIES",
+      "file": "std/os/os.ergo",
+      "decl": "ExitStatus",
+      "from": "\t\treturn Exit{Code: 1, Message: \"\"}\n",
+      "to": "\t\treturn Exit{Code: 2, Message: \"\"}\n",
+      "rule": "A computed status no Code admits (126, 127, 128, 193, 255, -5) fails Exit{Code: 1, Message: \"\"}, not another Code (law ExitStatusReturnsZeroAndMapsNonZeroToCode).",
+      "killers": [
+        "std/os:law:ExitStatusReturnsZeroAndMapsNonZeroToCode"
+      ]
     }
   ]
 }

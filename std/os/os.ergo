@@ -56,6 +56,57 @@ extern go github.com/cevr/ergo/runtime/v1.Exit type Exit { Code Code, Message st
 // found, an invalid exit). ParseCode checks a status computed at run time.
 extern go github.com/cevr/ergo/runtime/v1.Code type Code int where (1 <= it && it <= 125) || (129 <= it && it <= 192)
 
+// ExitStatus is the end of a program whose computed status is code: it
+// returns when code is 0, fails Exit{Code: parsed, Message: ""} when
+// code is a Code (1..125 or 129..192), and fails Exit{Code: 1, Message: ""}
+// otherwise. It is a failure, not a call, so every scope's cleanup runs
+// before the program ends (docs/spec/stdlib.md, os).
+func ExitStatus(code int) fails Exit {
+	if code == 0 {
+		return
+	}
+	let parsed = ParseCode(code) catch {
+	case Unsatisfied:
+		return Exit{Code: 1, Message: ""}
+	}
+	return Exit{Code: parsed, Message: ""}
+}
+
+// exitStatusOutcome is ExitStatus's outcome for code as a string a law
+// can compare: "ok" when it returns, else its Code and Message.
+func exitStatusOutcome(code int) string {
+	ExitStatus(code) catch {
+	case Exit as e:
+		return "\(int(e.Code))|\(e.Message)"
+	}
+	"ok"
+}
+
+// exitStatusWant is the outcome ExitStatus owes code: "ok" for 0, the
+// code and an empty message for a Code, and 1 for any other status.
+func exitStatusWant(code int) string {
+	if code == 0 {
+		return "ok"
+	}
+	if (1 <= code && code <= 125) || (129 <= code && code <= 192) {
+		return "\(code)|"
+	}
+	"1|"
+}
+
+// ExitStatusReturnsZeroAndMapsNonZeroToCode: ExitStatus returns for 0,
+// fails Exit{Code: code, Message: ""} for a Code (1..125, 129..192), and
+// fails Exit{Code: 1, Message: ""} for any other computed status (-5,
+// 126, 127, 128, 193, 255 among them).
+law ExitStatusReturnsZeroAndMapsNonZeroToCode(code int) {
+	assert exitStatusOutcome(code) == exitStatusWant(code)
+	for raw in 0..261 {
+		let c = raw - 5
+		assert exitStatusOutcome(c) == exitStatusWant(c)
+	}
+	true
+}
+
 // NoWorkdir is the failure of Getwd when the host cannot name the
 // process's working directory: it was removed, or a directory above it
 // cannot be read. Message is the host's reason. Getwd fails with NoWorkdir
