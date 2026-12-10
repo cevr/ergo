@@ -19,6 +19,13 @@ property main.OrphanPackageMatchesModel tape h1:z5OFXXqyhsGuwoT9c6Kfodko9lAlEAiC
 property main.OrphanPackageMatchesModel tape h1:68eLT+Gn7MnqS74pihtzcCK+zP8pAPVzVR6p8DxTfIA= 5
 property main.PerceusPreservesValueAndBalancesSeeded tape h1:RFkJBexonDQweCCrIVwhMuDg6TyoU5pMxizFcP2ONJg= 0,3
 property main.RacingSavesLeaveOneWholeFile tape h1:bD6j3SEqmjEhHIaXQkQtaZ6PQSTLe7DxXuyjpQUCi+4= 0,0,1,1,1
+property main.RunScriptsAndDocsCallNoRift tape h1:nlJqwxe6HG7szSAdtMX61cbrO5EwiTcI9XgDo6DsaAo= 0
+property main.RunScriptsAndDocsCallNoRift tape h1:MeuzKRtNkgR+mq31+CNTX9lWjIouv5KeC0jBp4xkyg4= -
+property main.RunScriptsAndDocsCallNoRift tape h1:hFuK/8HPZNNSxzFh06JL0rehnmH/CA+TcfrAYbWyoOE= -
+property main.RunScriptsAndDocsCallNoRift tape h1:7sYz6RGMkAwBYiGNOnFMpqTO0INqeDbtG70v3Rp17lU= -
+property main.RunScriptsAndDocsCallNoRift tape h1:Y7eG4pmjmm3L88sPvhDFmUOCWX6ZBOlaFPKFSlRB92M= -
+property main.RunScriptsAndDocsCallNoRift tape h1:GTZi9VGCUN0HTeArAj95QCVgR1+d2R123f45n5UyaUY= -
+property main.RunScriptsAndDocsCallNoRift tape h1:5ZJOAUN1fVMHZ3zVswkd6Xd+JAFILyiHQQXPzkRNHek= -
 property main.SelfInAMemberLawSatisfiesItsInterface tape h1:GbS6YOX/YFnhN1DcqTumoRGwEL6/zyg85N1bWdQ1/yE= -
 property main.TestBodyHasItsAmbientFolder tape h1:OSUTWXz4LojRQLge6p2jDs9bBhpFNn3BdGEYTrCzj+o= -
 property main.TestBodyHasItsAmbientFolder tape h1:aC1plMkqtO1UK9VcW/475whYuv90v8eBPl6ujehBchE= -
