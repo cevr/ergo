@@ -1,6 +1,8 @@
 #!/bin/sh
-# native-green.sh OUT: holds the examples listed in
+# native-green.sh [OUT]: holds the examples listed in
 # scripts/examples/native-green.txt equal to the Go route (bin/ergo run).
+# When OUT is omitted, creates a mktemp -d scratch directory and removes it
+# on exit.
 # Builds ergo-nb2 once with the tree's bin/ergo, builds each listed
 # (example, command) natively with ERGO_STD=std, runs each listed row
 # natively and on the Go route, and prints
@@ -18,6 +20,8 @@
 #   - comparison comparing lengths only (same-length byte diff must FAIL)
 #   - comparison missing a trailing byte on stdout (1 byte shorter must FAIL)
 #   - two stopped runs read as equal (exit 124 on both sides must FAIL)
+#   - omitting OUT creates and removes its mktemp scratch dir, and
+#     scripts/land/reach.tsv invokes sh scripts/examples/native-green.sh
 # Run from the repository root.
 set -eu
 
@@ -93,6 +97,7 @@ compare_run() {
 }
 
 run_self_test() {
+	st_self=$1
 	st_dir=$(mktemp -d "${TMPDIR:-/tmp}/native-green-selftest.XXXXXX")
 	trap 'rm -rf "$st_dir"' EXIT INT TERM
 	st_nat="$st_dir/nat.sh"
@@ -178,6 +183,63 @@ run_self_test() {
 		return 1
 	fi
 
+	# (vii) no-arg invocation creates and removes its mktemp scratch directory,
+	# and scripts/land/reach.tsv invokes sh scripts/examples/native-green.sh
+	st_reach="scripts/land/reach.tsv"
+	if [ ! -f "$st_reach" ]; then
+		st_reach="$(dirname -- "$st_self")/../land/reach.tsv"
+	fi
+	if ! grep -q 'sh scripts/examples/native-green.sh' "$st_reach"; then
+		printf 'self-test (vii) failed: missing sh scripts/examples/native-green.sh in %s\n' "$st_reach" >&2
+		return 1
+	fi
+
+	st_root="$st_dir/root"
+	st_tmp="$st_dir/tmp"
+	st_seen="$st_dir/seen.out"
+	mkdir -p "$st_root/bin" "$st_root/compiler" "$st_root/std" "$st_root/examples/stubex" "$st_root/scripts/examples" "$st_tmp"
+	printf 'stubex\tstubcmd\t\t-\n' >"$st_root/scripts/examples/native-green.txt"
+	st_nat_stub="$st_dir/stub-nat.sh"
+	st_nb2_stub="$st_dir/stub-nb2.sh"
+	printf '#!/bin/sh\nprintf "ok\\n"\n' >"$st_nat_stub"
+	printf '#!/bin/sh\nif [ "${1:-}" = "build" ]; then\n\tcp "%s" "$3"\n\tchmod +x "$3"\n\texit 0\nfi\nexit 1\n' "$st_nat_stub" >"$st_nb2_stub"
+	printf '#!/bin/sh\nif [ "${1:-}" = "build" ]; then\n\tprintf "%%s\\n" "$3" >>"%s"\n\tcp "%s" "$3"\n\tchmod +x "$3"\n\texit 0\nfi\nif [ "${1:-}" = "run" ]; then\n\tprintf "ok\\n"\n\texit 0\nfi\nexit 1\n' "$st_seen" "$st_nb2_stub" >"$st_root/bin/ergo"
+	chmod +x "$st_nat_stub" "$st_nb2_stub" "$st_root/bin/ergo"
+
+	set +e
+	st_out=$(cd "$st_root" && TMPDIR="$st_tmp" sh "$st_self" 2>"$st_dir/stub.err")
+	st_rc=$?
+	set -e
+	if [ "$st_rc" -ne 0 ] || ! printf '%s\n' "$st_out" | grep -q '^ok stubex$'; then
+		printf 'self-test (vii) failed: stub rc=%s out=%s err=%s\n' "$st_rc" "$st_out" "$(cat "$st_dir/stub.err")" >&2
+		return 1
+	fi
+	if ! grep -q '/ergo-native-green\.' "$st_seen"; then
+		printf 'self-test (vii) failed: scratch dir not created (%s)\n' "$(cat "$st_seen")" >&2
+		return 1
+	fi
+	st_left=$(ls -A "$st_tmp")
+	if [ -n "$st_left" ]; then
+		printf 'self-test (vii) failed: scratch residue left in %s: %s\n' "$st_tmp" "$st_left" >&2
+		return 1
+	fi
+
+	# Also verify scratch dir is removed when the comparison fails (non-zero exit).
+	printf '#!/bin/sh\nprintf "bad\\n"\n' >"$st_nat_stub"
+	set +e
+	st_out=$(cd "$st_root" && TMPDIR="$st_tmp" sh "$st_self" 2>"$st_dir/stub.err")
+	st_rc=$?
+	set -e
+	if [ "$st_rc" -eq 0 ]; then
+		printf 'self-test (vii) failed: failing stub exited 0\n' >&2
+		return 1
+	fi
+	st_left=$(ls -A "$st_tmp")
+	if [ -n "$st_left" ]; then
+		printf 'self-test (vii) failed: scratch residue left after fail in %s: %s\n' "$st_tmp" "$st_left" >&2
+		return 1
+	fi
+
 	rm -rf "$st_dir"
 	trap - EXIT INT TERM
 	printf 'self-test ok\n'
@@ -185,11 +247,29 @@ run_self_test() {
 }
 
 if [ "${1:-}" = "--self-test" ]; then
-	run_self_test
+	case $0 in
+		/*) st_self=$0 ;;
+		*) st_self=$(pwd)/$0 ;;
+	esac
+	if [ ! -f "$st_self" ]; then
+		st_self=$(command -v -- "$0")
+	fi
+	run_self_test "$st_self"
 	exit $?
 fi
 
-out=${1:?usage: native-green.sh [--self-test | OUT]}
+if [ "$#" -eq 0 ]; then
+	out=$(mktemp -d "${TMPDIR:-/tmp}/ergo-native-green.XXXXXX")
+	trap 'rm -rf "$out"' EXIT
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+elif [ "$#" -eq 1 ] && [ -n "$1" ]; then
+	out=$1
+else
+	printf 'usage: native-green.sh [--self-test | OUT]\n' >&2
+	exit 2
+fi
+
 root=$(pwd)
 case $out in /*) ;; *) out=$root/$out ;; esac
 
