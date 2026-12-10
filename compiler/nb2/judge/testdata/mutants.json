@@ -1,5 +1,5 @@
 {
-  "about": "compiler/nb2/judge: Ergo port of scripts/agreejudge's outcome parser (parseOutcomes and parseCost in Go), with the Go judge's acceptance and error texts, and the pure-Ergo parse of the nb2 oracle excuse-row lists and the interpreter-bound list, as scripts/agreejudge parses them.",
+  "about": "compiler/nb2/judge: Ergo port of scripts/agreejudge's outcome parser (parseOutcomes and parseCost in Go), with the Go judge's acceptance and error texts. compiler/nb2/judge: pure-Ergo parse of the nb2 oracle excuse-row lists and the interpreter-bound list, as scripts/agreejudge parses them.",
   "mutants": [
     {
       "name": "judge-outcomes-native-accepts-leak",
@@ -9,7 +9,9 @@
       "from": "\tif tier == \"interp\" || tier == \"native\" {\n\t\treturn kind == \"disagree\"\n\t}\n",
       "to": "\tif tier == \"interp\" || tier == \"native\" {\n\t\treturn kind == \"disagree\" || tier == \"native\" && kind == \"leak\"\n\t}\n",
       "rule": "ParseOutcomes refuses a leak outcome on native, as the Go judge does.",
-      "killers": ["compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"]
+      "killers": [
+        "compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"
+      ]
     },
     {
       "name": "judge-outcomes-repeat-overwrites",
@@ -19,7 +21,9 @@
       "from": "\t\tif got.Get(key) != option.None {\n\t\t\treturn BadInput{Message: \"outcomes line \\(i + 1): \\(name) \\(tier) repeats\"}\n\t\t}\n",
       "to": "\t\tif false && got.Get(key) != option.None {\n\t\t\treturn BadInput{Message: \"outcomes line \\(i + 1): \\(name) \\(tier) repeats\"}\n\t\t}\n",
       "rule": "ParseOutcomes refuses a repeated (name, tier) line instead of letting it overwrite the first.",
-      "killers": ["compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"]
+      "killers": [
+        "compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"
+      ]
     },
     {
       "name": "judge-outcomes-laws-accepts-agree",
@@ -29,7 +33,9 @@
       "from": "\t\tif !ok || laws && !failing(kind) {\n",
       "to": "\t\tif !ok {\n",
       "rule": "In laws mode ParseOutcomes refuses a non-failing kind such as agree, as the Go judge does.",
-      "killers": ["compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"]
+      "killers": [
+        "compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"
+      ]
     },
     {
       "name": "judge-outcomes-detail-cut-at-space",
@@ -39,7 +45,9 @@
       "from": "\t\tlet f = strings.SplitN(line, \" \", 4)\n",
       "to": "\t\tlet f = strings.Split(line, \" \")\n",
       "rule": "ParseOutcomes keeps the whole detail to the end of the line, spaces included: only the first three fields split off.",
-      "killers": ["compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"]
+      "killers": [
+        "compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"
+      ]
     },
     {
       "name": "judge-rows-text-ends-at-last-separator",
@@ -49,7 +57,9 @@
       "from": "\t\tlet cut = strings.Index(line, \" -- \")\n",
       "to": "\t\tlet cut = strings.LastIndex(line, \" -- \")\n",
       "rule": "TEXT ends at the first \" -- \"; a REASON holding \" -- \" is kept whole.",
-      "killers": ["compiler/nb2/judge:law:RowsParseAsTheGoJudge"]
+      "killers": [
+        "compiler/nb2/judge:law:RowsParseAsTheGoJudge"
+      ]
     },
     {
       "name": "judge-rows-seen-not-carried",
@@ -59,7 +69,9 @@
       "from": "\tlet mut grown = seen\n",
       "to": "\tlet mut grown = Map[string, bool]{}\n",
       "rule": "A (NAME, tier) pair named by an earlier list is refused a second row in a later list parsed through the grown seen.",
-      "killers": ["compiler/nb2/judge:law:RowsParseAsTheGoJudge"]
+      "killers": [
+        "compiler/nb2/judge:law:RowsParseAsTheGoJudge"
+      ]
     },
     {
       "name": "judge-rows-leak-on-any-tier",
@@ -69,7 +81,57 @@
       "from": "\tif tier == \"interp\" || tier == \"native\" {\n\t\treturn kind == \"disagree\"\n\t}\n",
       "to": "\tif tier == \"interp\" || tier == \"native\" {\n\t\treturn kind == \"disagree\" || kind == \"leak\" || kind == \"crash\"\n\t}\n",
       "rule": "leak and crash are failures of rcnative only; interp and native carry disagree alone.",
-      "killers": ["compiler/nb2/judge:law:RowsParseAsTheGoJudge"]
+      "killers": [
+        "compiler/nb2/judge:law:RowsParseAsTheGoJudge"
+      ]
+    },
+    {
+      "name": "judge-verdict-row-excuses-every-tier",
+      "origin": "NB2-JUDGE-JUDGES-A-RUN-IN-ERGO",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "judgeExcuses",
+      "from": "\thasStr(r.Tiers, tier) && r.Kind == o.Kind && strings.Contains(o.Detail, r.Text)\n",
+      "to": "\tr.Kind == o.Kind && strings.Contains(o.Detail, r.Text)\n",
+      "rule": "A row excuses a failure only on a tier it names; dropping the tier test lets one row hide every tier's failure of its kind.",
+      "killers": [
+        "compiler/nb2/judge:law:JudgeExcusesOnlyWhatARowNames"
+      ]
+    },
+    {
+      "name": "judge-verdict-stale-row-passes",
+      "origin": "NB2-JUDGE-JUDGES-A-RUN-IN-ERGO",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "Judge",
+      "from": "\t(out, failI == 0 && failN == 0 && leak == 0 && crash == 0 && rcdis == 0 && staleC == 0)\n",
+      "to": "\t(out, failI == 0 && failN == 0 && leak == 0 && crash == 0 && rcdis == 0)\n",
+      "rule": "A stale row fails the run even when no failure counts.",
+      "killers": [
+        "compiler/nb2/judge:law:JudgeExcusesOnlyWhatARowNames"
+      ]
+    },
+    {
+      "name": "judge-verdict-text-equality",
+      "origin": "NB2-JUDGE-JUDGES-A-RUN-IN-ERGO",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "judgeExcuses",
+      "from": "\thasStr(r.Tiers, tier) && r.Kind == o.Kind && strings.Contains(o.Detail, r.Text)\n",
+      "to": "\thasStr(r.Tiers, tier) && r.Kind == o.Kind && o.Detail == r.Text\n",
+      "rule": "A row's TEXT must occur in the failure's DETAIL, not equal it whole.",
+      "killers": [
+        "compiler/nb2/judge:law:JudgeExcusesOnlyWhatARowNames"
+      ]
+    },
+    {
+      "name": "judge-verdict-interp-row-hides-rcnative-crash",
+      "origin": "NB2-JUDGE-JUDGES-A-RUN-IN-ERGO",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "Judge",
+      "from": "\t\t\t\tif judgeExcuses(r, tier, o) {\n",
+      "to": "\t\t\t\tif r.Name == name {\n",
+      "rule": "The excuse search honors tier, kind and text: an interp row does not hide an rcnative crash (the taskheap bug).",
+      "killers": [
+        "compiler/nb2/judge:JudgeMatchesTheGoCases"
+      ]
     }
   ]
 }
