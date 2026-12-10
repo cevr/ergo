@@ -682,7 +682,7 @@ func recordWiredNeeds(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], row dense.I
 			rows = rows.Append(w.Errs)
 		}
 	}
-	// The checker records one row per wired[P] of the needs row, in its
+	// The checker records one row per wired[P] the callee needs, in that
 	// order, and none for a P whose wire form it does not read: matched
 	// by position only when it recorded each.
 	if rows.Len() != params.Len() {
