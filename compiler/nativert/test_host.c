@@ -1,9 +1,9 @@
 /* test_host.c: the laws of the running task's context chain head
    (ergo_task_ctx_get, ergo_task_ctx_set; ergo_task.c), freestanding: run
    by nativert_test.ergo's PerTaskContextInheritsAndIsolatesSiblings,
-   linked with every Freestanding() object and free_start.c, no libc. Its
-   arguments are the deterministic schedules' seeds to run (each a
-   decimal); one run on several workers follows them. Exit status 0 when
+   linked with every Freestanding() object and free_start.c, no libc. Each
+   argument is one scheduler run: "w" on four workers, else the seed (a
+   decimal) of a deterministic schedule. Exit status 0 when
    every law holds; a broken law writes its name to standard error. */
 #include "ergo_rt.h"
 #include "fiber.h"
@@ -178,14 +178,14 @@ int main(int argc, char **argv, char **envp) {
     for (int a = 1; a < argc; a++) {
         ErgoSchedConfig c;
         __builtin_memset(&c, 0, sizeof c);
-        c.deterministic = true;
-        c.seed = parse_seed(argv[a]);
+        if (argv[a][0] == 'w') {
+            c.workers = 4;
+        } else {
+            c.deterministic = true;
+            c.seed = parse_seed(argv[a]);
+        }
         LAW("SchedRuns", ergo_sched_run(&c, tasks_main, NULL, NULL) == 0);
     }
-    ErgoSchedConfig w;
-    __builtin_memset(&w, 0, sizeof w);
-    w.workers = 4;
-    LAW("SchedRunsOnWorkers", ergo_sched_run(&w, tasks_main, NULL, NULL) == 0);
     /* Every head was dropped by its last holder: the task cells' and the
        records' references all end. */
     LAW("NoHeadOutlivesItsHolders", ergo_alloc_stats().live_blocks == live);
