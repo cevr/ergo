@@ -1,5 +1,5 @@
-// Untyped if-expression joins (including match subjects where the
-// checker leaves the if untyped) where an arm yields a variant and
+// Untyped if, match, and value-switch joins (including match subjects where
+// the checker leaves the expression untyped) where an arm yields a variant and
 // another yields the enclosing union or a sibling variant widen the join
 // local to the union (including string payloads for Perceus RC leak checks).
 type U = V1{Tag string, N int} | V2{Label string, M int} | V3{Note string}
@@ -16,35 +16,58 @@ func show(u U) string {
 }
 
 func run(k int, u U) string {
-	let s1 = match (if k == 0 { V1{Tag: "a", N: 1} } else { u }) {
+	let s1 = show(match (if k == 0 { V1{Tag: "a", N: 1} } else { u }) {
 	case V1 as a:
-		"V1:" + a.Tag + ":\(a.N)"
-	case V2 as b:
-		"V2:" + b.Label + ":\(b.M)"
-	case V3 as c:
-		"V3:" + c.Note
-	}
-	let s2 = match (if k == 1 { u } else { V2{Label: "b", M: 2} }) {
+		V1{Tag: a.Tag + "!", N: a.N}
+	case _ as other:
+		other
+	})
+	let s2 = show(match (if k == 1 { u } else { V2{Label: "b", M: 2} }) {
 	case V1 as a:
-		"V1:" + a.Tag + ":\(a.N)"
+		a
 	case V2 as b:
-		"V2:" + b.Label + ":\(b.M)"
+		b
 	case V3 as c:
-		"V3:" + c.Note
-	}
-	let s3 = match (if k == 2 { V1{Tag: "c", N: 3} } else { V2{Label: "d", M: 4} }) {
+		c
+	})
+	let s3 = show(match (if k == 2 { V1{Tag: "c", N: 3} } else { V2{Label: "d", M: 4} }) {
 	case V1 as a:
-		"V1:" + a.Tag + ":\(a.N)"
+		a
+	case _ as other:
+		other
+	})
+	let s4 = show(match (match k {
+	case 0:
+		V1{Tag: "sw0", N: 7}
+	case _:
+		u
+	}) {
+	case V1 as a:
+		a
+	case _ as other:
+		other
+	})
+	let s5 = show(match (match k {
+	case 0:
+		V1{Tag: "sw1", N: 8}
+	case 1:
+		V2{Label: "sw2", M: 9}
+	case _:
+		V3{Note: "sw3"}
+	}) {
+	case V1 as a:
+		a
 	case V2 as b:
-		"V2:" + b.Label + ":\(b.M)"
+		b
 	case V3 as c:
-		"V3:" + c.Note
-	}
+		c
+	})
 	let r4 = if k == 0 { V1{Tag: "e", N: 5} } else if k == 1 { V2{Label: "f", M: 6} } else { u }
-	s1 + "|" + s2 + "|" + s3 + "|" + show(r4)
+	s1 + "|" + s2 + "|" + s3 + "|" + s4 + "|" + s5 + "|" + show(r4)
 }
 
 func Main(argc int) string {
 	let u0 U = V3{Note: "base"}
-	run(0, u0) + "\n" + run(1, u0) + "\n" + run(2, u0) + "\n" + run(3, u0) + "\n"
+	let u1 U = V1{Tag: "init", N: 11}
+	run(0, u0) + "\n" + run(1, u1) + "\n" + run(2, u0) + "\n" + run(3, u1) + "\n"
 }
