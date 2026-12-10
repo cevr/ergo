@@ -26,6 +26,28 @@ func taggedBody(tag string, object string) string {
 	b.Text()
 }
 
+// requestBody is Request: the body of one Request id for tag with
+// payload, a JSON text.
+func requestBody(id string, tag string, payload string) string {
+	let mut b = MakeSlice[byte](payload.Len() + tag.Len() + 64)
+	b = b.AppendString("{\"_tag\":\"Request\",\"id\":").AppendString(id)
+	b = b.AppendString(",\"tag\":")
+	b = json.AppendQuoted(b, tag, false)
+	b = b.AppendString(",\"payload\":").AppendString(payload)
+	b = b.AppendString(",\"headers\":[]}")
+	b.Text()
+}
+
+// RequestAgreesWithGo: requestBody equals runtime/v1's Request body on
+// drawn ids, tags and payloads, and on a tag drawing every quoting class
+// (quote, backslash, control byte, non-ASCII).
+law RequestAgreesWithGo(id string, tag string, payload string) {
+	assert requestBody(id, tag, payload) == request(id, tag, payload)
+	let odd = tag + "\"\\\n\u0001é"
+	assert requestBody(id, odd, payload) == request(id, odd, payload)
+	true
+}
+
 let maxSafe int64 = 9007199254740991
 
 func exactBody(path string, n int64) fails Unrepresentable {

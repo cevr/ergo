@@ -1,0 +1,41 @@
+{
+  "about": "Mutants of std net, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "net-loopback-address-port-unbounded",
+      "origin": "wf10 STD-NET-LOOPBACK-ADDRESS-HAS-AN-ERGO-ROW",
+      "file": "std/net/loopback.ergo",
+      "decl": "loopbackAddressBody",
+      "from": "\t\tif v > 65535 {",
+      "to": "\t\tif false {",
+      "rule": "A port is a 16-bit value: 65536 and above are not an address.",
+      "killers": [
+        "std/net:law:LoopbackAddressAgreesWithGo"
+      ]
+    },
+    {
+      "name": "net-loopback-address-bracket-separator",
+      "origin": "wf10 STD-NET-LOOPBACK-ADDRESS-HAS-AN-ERGO-ROW",
+      "file": "std/net/loopback.ergo",
+      "decl": "loopbackAddressBody",
+      "from": "\t\tlet (h, p) = strings.CutOrAll(addr.Slice(1, addr.Len()), \"]:\")",
+      "to": "\t\tlet (h, p) = strings.CutOrAll(addr.Slice(1, addr.Len()), \":\")",
+      "rule": "A bracketed host ends at ']:', not at ':' when the bracket was never closed.",
+      "killers": [
+        "std/net:law:LoopbackAddressAgreesWithGo"
+      ]
+    },
+    {
+      "name": "net-loopback-address-empty-port",
+      "origin": "wf10 STD-NET-LOOPBACK-ADDRESS-HAS-AN-ERGO-ROW",
+      "file": "std/net/loopback.ergo",
+      "decl": "loopbackAddressBody",
+      "from": "\tif port == \"\" {",
+      "to": "\tif false {",
+      "rule": "An empty port is not a port.",
+      "killers": [
+        "std/net:law:LoopbackAddressAgreesWithGo"
+      ]
+    }
+  ]
+}

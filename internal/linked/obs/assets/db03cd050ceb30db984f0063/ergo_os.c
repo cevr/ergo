@@ -33,7 +33,8 @@ enum {
     H_O_RDONLY_CLOEXEC = 02000000,
     H_O_DIRECTORY = 0200000,
     HOST_CWD_MAX = 4096,
-    HOST_READ_CHUNK = 65536
+    HOST_READ_CHUNK = 65536,
+    HOST_CPU_MASK_BYTES = 128
 };
 
 typedef struct ErgoHostStat {
@@ -66,6 +67,7 @@ char **ergo_rt_argv(void);
 char **ergo_rt_envp(void);
 int64_t ergo_sys_getcwd(char *buf, size_t n);
 int64_t ergo_sys_readlinkat(int32_t dirfd, const char *path, char *buf, size_t n);
+int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags);
 uint8_t *ergo_host_block(int64_t cap);
 ErgoStr ergo_host_text(const uint8_t *p, int64_t n);
 
@@ -77,6 +79,8 @@ ErgoHostText ergo_os_getcwd(void);
 ErgoHostText ergo_io_read_all(void);
 ErgoHostLine ergo_io_line(void);
 ErgoHostText ergo_io_read_chunk(int64_t max);
+uint64_t ergo_rand_u64(void);
+ErgoStr ergo_rand_bytes(int64_t n);
 
 static _Noreturn void os_oom(void) {
     static const char msg[] = "fatal error: runtime: out of memory\n";
@@ -792,6 +796,26 @@ ErgoTermPeek ergo_term_peek(int64_t have) {
 /* Go's os.Getpid (std os's hostPid; touched for CALL: POLY's rows). */
 int64_t ergo_os_getpid(void) { return ergo_sys_call6(ERGO_NR_GETPID, 0, 0, 0, 0, 0, 0); }
 
+/* The count of processors this process may run on, as std os's NumCPU
+   reads it: the set bits of the affinity mask sched_getaffinity writes,
+   which returns the mask's bytes. A failed call answers 0; std os's
+   numCPUFloor makes NumCPU's answer at least 1. */
+int64_t ergo_os_num_cpu(void) {
+    uint64_t m[HOST_CPU_MASK_BYTES / 8] = {0};
+    int64_t r = ergo_sys_call6(ERGO_NR_SCHED_GETAFFINITY, 0, HOST_CPU_MASK_BYTES, (int64_t)(uintptr_t)m, 0, 0, 0);
+    if (r <= 0) {
+        return 0;
+    }
+    int64_t n = 0;
+    for (int64_t i = 0; i < r / 8; i++) {
+        /* No __builtin_popcountll: without -mpopcnt it calls libgcc. */
+        for (uint64_t x = m[i]; x != 0u; x &= x - 1u) {
+            n++;
+        }
+    }
+    return n;
+}
+
 /* Go's os.Executable on Linux, raw, as runtime/v1's OSHostExecutable
    answers it for std os's executableBody: os.Readlink("/proc/self/exe")
    with a " (deleted)" suffix trimmed; a failure's v is the operation and
@@ -864,4 +888,51 @@ ErgoReading ergo_time_host_now(void) {
     r.sec = ts[0];
     r.nsec = ts[1];
     return r;
+}
+
+static void rand_fill(uint8_t *buf, int64_t n) {
+    int64_t done = 0;
+    while (done < n) {
+        int64_t chunk = n - done;
+        if (chunk > 256) {
+            chunk = 256;
+        }
+        int64_t r = ergo_sys_getrandom(buf + done, (size_t)chunk, 0u);
+        if (r == -H_EINTR) {
+            continue;
+        }
+        if (r <= 0) {
+            static const char msg[] = "fatal error: crypto/rand: failed to read random data (see https://go.dev/issue/66821)\n";
+            (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
+            ergo_sys_exit(2);
+        }
+        done += r;
+    }
+}
+
+/* rand.Host's 64-bit kernel draw (runtime/v1/rand RandHostUint64). */
+uint64_t ergo_rand_u64(void) {
+    uint64_t v = 0;
+    rand_fill((uint8_t *)&v, (int64_t)sizeof v);
+    return v;
+}
+
+/* rand.SecureHost's n bytes of kernel randomness (runtime/v1/rand
+   RandSecureBytes): filled in chunks of at most 256 bytes, matching Go's
+   makeslice panic on a negative count. */
+ErgoStr ergo_rand_bytes(int64_t n) {
+    if (n < 0) {
+        static const char msg[] = "panic: runtime error: makeslice: len out of range\n";
+        (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
+        ergo_sys_exit(2);
+    }
+    if (n == 0) {
+        return ergo_host_text((const uint8_t *)"", 0);
+    }
+    uint8_t *q = ergo_host_block(n);
+    rand_fill(q, n);
+    ErgoStr s;
+    s.ptr = q;
+    s.len = n;
+    return s;
 }

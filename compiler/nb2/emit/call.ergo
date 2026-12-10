@@ -535,6 +535,7 @@ func callClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 // fi with the closure's captures ahead of them, its result and failure
 // passed back as they came.
 func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitted {
+	linePos(e, c.P.Funcs[fi].Pos)
 	let tab = c.P.Types
 	let all = paramTypes(c.P.Funcs[fi])
 	if n > all.Len() {
@@ -684,6 +685,7 @@ func boxable(f mir.Func, n int) bool { n >= 0 && f.Params-n <= 1 }
 // the value. The runtime calls closures this way, knowing the values
 // only by address (ergo_call_closure).
 func boxedOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitted {
+	linePos(e, c.P.Funcs[fi].Pos)
 	// fi's record is read in place, field by field: binding it would copy
 	// its blocks and locals whole (the value rule's V2), once per thunk.
 	let tab = c.P.Types

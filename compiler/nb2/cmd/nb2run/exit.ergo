@@ -1,0 +1,63 @@
+// The exit status of a run, as a pure decision: main fails os.Exit with
+// this code (an empty Message, because nb2run prints every line itself),
+// and a code of 0 is main returning normally.
+
+import core
+import os
+
+// Kinds of run result exitCodeOf classifies.
+let exitValue = 0
+let exitIntResult = 1
+let exitDefect = 2
+let exitOsExit = 3
+let exitOtherFailure = 4
+
+// exitCodeOf is the status for a run of the given kind: exitValue (a main
+// that returned, or a Main that returned a string) is 0, exitIntResult
+// (a Main that returned an int) is its low byte, exitDefect (a panic) is
+// 2, exitOsExit (a main that failed os.Exit) is its code when the code is
+// in 1..125 or 129..192 and 1 otherwise, and exitOtherFailure is 1.
+func exitCodeOf(code int, n int, kind int) int {
+	if kind == exitDefect {
+		2
+	} else if kind == exitIntResult {
+		n & 255
+	} else if kind == exitOsExit {
+		if code >= 1 && code <= 125 || code >= 129 && code <= 192 { code } else { 1 }
+	} else if kind == exitValue {
+		0
+	} else {
+		1
+	}
+}
+
+// exitWith fails os.Exit with code, unless code is 0.
+func exitWith(code int) fails os.Exit {
+	if code != 0 {
+		let parsed = os.ParseCode(code) catch {
+		case core.Unsatisfied:
+			return os.Exit{Code: 1, Message: ""}
+		}
+		return os.Exit{Code: parsed, Message: ""}
+	}
+}
+
+// ExitCodeOfARunIsTheOldOne: exitCodeOf is the table its callers used when
+// each exit was a direct process exit: 2 for a defect, the low byte for an
+// int result, the os.Exit code itself in 1..125 and 129..192 (126, 127,
+// 128, 193 and 0 from an os.Exit are 1), and 1 for any other failure.
+law ExitCodeOfARunIsTheOldOne(code int, n int, kind int) {
+	let expected = match kind {
+	case 0:
+		0
+	case 1:
+		n & 255
+	case 2:
+		2
+	case 3:
+		if code >= 1 && code <= 125 || code >= 129 && code <= 192 { code } else { 1 }
+	case _:
+		1
+	}
+	exitCodeOf(code, n, kind) == expected && exitCodeOf(125, 0, 3) == 125 && exitCodeOf(129, 0, 3) == 129 && exitCodeOf(192, 0, 3) == 192 && exitCodeOf(126, 0, 3) == 1 && exitCodeOf(127, 0, 3) == 1 && exitCodeOf(128, 0, 3) == 1 && exitCodeOf(193, 0, 3) == 1 && exitCodeOf(0, 0, 3) == 1 && exitCodeOf(0, 256, 1) == 0 && exitCodeOf(0, 511, 1) == 255
+}

@@ -1,11 +1,15 @@
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
 import compiler/nativert
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import slices
 import strings
@@ -161,7 +165,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 			return try seqExtern(pb, fb, pb.paths[pkg], extName, args, rt)
 		}
 	}
-	let r = try funcRef(pb, pkg, fi, targs)
+	let r = if to.Callee.Builtin != "" { try builtinRef(pb, pkg, fi, targs) } else { try funcRef(pb, pkg, fi, targs) }
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
 	d
@@ -212,13 +216,44 @@ func typeParamCount(d load.Typed, f expr.Fn) int {
 
 // instanceKey is the key of function fn of the package at path
 // instantiated at targs: by its type arguments' layouts (mir.LayoutKey),
-// so two newtypes of one layout share one instance.
-func instanceKey(tab mir.Table, path string, fn int, targs []int) string {
+// so two newtypes of one layout share one instance, except for
+// fails/needs row parameters, whose type identity governs
+// failure tags and capability names.
+func instanceKey(tab mir.Table, path string, fn int, targs []int, rows []bool) string {
 	let mut ks = []string{}
-	for t in targs {
+	for i, t in targs {
+		if i < rows.Len() && rows[i] {
+			ks = ks.Append(tab.Types[t].Key)
+			continue
+		}
 		ks = ks.Append(mir.LayoutKey(tab, t))
 	}
 	path + "#\(fn)" + (if ks.Len() > 0 { "[" + strings.Join(ks, ",") + "]" } else { "" })
+}
+
+// builtinRef is funcRef for a builtin wrapper (embed.File, codec.Encode):
+// its body is written from the type's own shape, its keys and tags, so its
+// instance is keyed by the type's key, never by its layout, which two
+// records of one shape share (instanceKey). ByLayout stays false: the body
+// reads its argument at its own type, not up to a layout.
+func builtinRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
+	let mut key = pb.paths[pkg] + "#\(fn)type"
+	for t in targs {
+		key = key + "[" + pb.tab.Types[t].Key + "]"
+	}
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let at = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0), ByLayout: false, MutArgs: try sigMuts(pb, pkg, fn)})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, at)
+	if pb.follow {
+		pb.pending = pb.pending.Append(want{pkg: pkg, fn: fn, targs: targs, at: at})
+	}
+	at
 }
 
 // TenNewtypesOneInstance: ten records, each holding one uint32 under a
@@ -242,6 +277,33 @@ law TenNewtypesOneInstance() {
 		return false
 	}
 	same && other == 1 && pb.funcs.Len() == 2
+}
+
+// RowArgInstancesKeepTypeIdentity: a generic function with a fails-row
+// parameter instantiated with an empty row and with an empty record as
+// the failure gives two MIR instances, while two calls with the same
+// row share one.
+law RowArgInstancesKeepTypeIdentity() {
+	let src = "type Boom {}\n\nfunc boom() int fails Boom { fail Boom }\n\nfunc run[E](f func() int fails E) int fails E { try f() }\n\nfunc Main(argc int) int {\n\tlet a = run() { argc }\n\tlet b = run() { argc + 1 }\n\tlet c = run() { try boom() } catch {\n\tcase Boom:\n\t\t-1\n\t}\n\ta + b + c\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused: return false }
+		let mut runs = 0
+		for f in prog.Funcs {
+			if f.Name == "m.run" {
+				runs = runs + 1
+			}
+		}
+		runs == 2
+	}
 }
 
 // instanceOf is the declaration (its package's path and its name) and the
@@ -341,6 +403,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		}
 		if name == "len" && nargs == 1 {
 			return try lenOf(pb, fb, syntax.Item(tr, ce.Args, 0))
+		}
+		if name == "encode" && (try inEncodeWrapper(pb, fb)) {
+			// The builtin call in the body of a codec wrapper: the type's
+			// wire events (codec.ergo).
+			return try builtinEncode(pb, fb, n, ce)
 		}
 		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, ce.Fun)) {
 		case bind.Declared as dc:

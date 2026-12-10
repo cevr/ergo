@@ -1,8 +1,14 @@
 import slices
 import compiler/check/bind
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 
 // fieldIndex is the index of field name of the record or tuple type t.
@@ -115,6 +121,74 @@ func variantLit(pb mut Pb, fb mut Fb, u int, cl syntax.CompositeLit) int fails R
 	let d = newLocal(fb, u)
 	emit(fb, ins(mir.OVariant, d, r, vi, -1))
 	d
+}
+
+// posBranchSrc is the law's program: a bare positional variant literal
+// in an if's else branch with no written type, passed to an option.Option
+// parameter, in its int and function-element spellings, and the keyed
+// spelling of each, and beside it the package's own Option/Some/None, whose
+// variants spell the same simple names as the import's: each literal lands
+// in the union its type name resolves to. apply's result is 11*pi for pi
+// 1..4 and -1 for 0; applyLocal's is 100 + 11*pi and -100 for 0.
+let posBranchSrc = "import option\n\ntype Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n\nfunc apply(o option.Option[int]) int {\n\tmatch o {\n\tcase option.Some[int] as s:\n\t\ts.Value\n\tcase option.None:\n\t\t-1\n\t}\n}\n\nfunc applyLocal(o Option[int]) int {\n\tmatch o {\n\tcase Some[int] as s:\n\t\ts.Value + 100\n\tcase None:\n\t\t-100\n\t}\n}\n\nfunc pick(pi int) int {\n\tlet xs = []int{11, 22, 33, 44}\n\tlet remap = if pi < 1 { option.None } else { option.Some{xs[pi-1]} }\n\tapply(remap)\n}\n\nfunc keyed(pi int) int {\n\tlet xs = []int{11, 22, 33, 44}\n\tlet remap = if pi < 1 { option.None } else { option.Some[int]{Value: xs[pi-1]} }\n\tapply(remap)\n}\n\nfunc applyFun(o option.Option[func(int) int]) int {\n\tmatch o {\n\tcase option.Some[func(int) int] as f:\n\t\tf.Value(0)\n\tcase option.None:\n\t\t-1\n\t}\n}\n\nfunc pickFun(pi int) int {\n\tlet xs = []func(int) int{func(n int) int { n + 11 }, func(n int) int { n + 22 }, func(n int) int { n + 33 }, func(n int) int { n + 44 }}\n\tlet remap = if pi < 1 { option.None } else { option.Some{xs[pi-1]} }\n\tapplyFun(remap)\n}\n\nfunc pickLocal(pi int) int {\n\tlet xs = []int{11, 22, 33, 44}\n\tlet remap = if pi < 1 { None } else { Some{xs[pi-1]} }\n\tapplyLocal(remap)\n}\n\nfunc keyedLocal(pi int) int {\n\tlet xs = []int{11, 22, 33, 44}\n\tlet remap = if pi < 1 { None } else { Some[int]{Value: xs[pi-1]} }\n\tapplyLocal(remap)\n}\n\nfunc PickTag(pi int) int { pick(pi) }\n\nfunc KeyedTag(pi int) int { keyed(pi) }\n\nfunc PickFunTag(pi int) int { pickFun(pi) }\n\nfunc PickLocalTag(pi int) int { pickLocal(pi) }\n\nfunc KeyedLocalTag(pi int) int { keyedLocal(pi) }\n"
+
+// posBranchOption is the std option the law's program imports: the union
+// its branch joins.
+let posBranchOption = "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n"
+
+// posBranchTag is the law's program lowered and run with entry entry at
+// pi: the program's int, or -9999 when the program does not check, lower or
+// run.
+func posBranchTag(entry string, pi int) int {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/m/p.ergo", posBranchSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	mem.MkdirAll("/std/option") catch { case fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/std/option/option.ergo", posBranchOption) catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+		if !r.Checked {
+			return -9999
+		}
+		let prog = Program(p, "m", entry, []nativert.Row{}) catch {
+		case Refused:
+			return -9999
+		}
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(pi)})
+		if res.Kind != interp.RValue {
+			return -9999
+		}
+		res.V.N
+	}
+}
+
+// PositionalVariantLiteralInABranch: a positional literal of a union's
+// variant in an if's else branch, with no written type, is a value of its
+// own variant (Some[int]): the checker infers the literal's type arguments
+// from its elements (check/expr composite, inferred) and joins the branches
+// to the union (joinBranch), so the let holds the union and the lowering
+// reads both facts. apply gives 11*pi for pi 1..4 and -1 for 0, the keyed
+// spelling the same, and a package's own Option/Some/None beside the
+// import's the same names but its own union. The positional spelling was
+// one of the self-build's CORE refusals (compiler/check/modcheck.diagnoseWith).
+law PositionalVariantLiteralInABranch(seed int) {
+	let n = if seed < 0 { -seed } else { seed }
+	let pi = n % 5
+	let want = if pi < 1 { -1 } else { 11 * pi }
+	assert posBranchTag("PickTag", pi) == want
+	assert posBranchTag("KeyedTag", pi) == want
+	assert posBranchTag("PickFunTag", pi) == want
+	// The package declares its own Some/None beside the imported option's:
+	// each literal lands in the union its type name resolves to.
+	let lwant = if pi < 1 { -100 } else { 100 + 11*pi }
+	assert posBranchTag("PickLocalTag", pi) == lwant
+	assert posBranchTag("KeyedLocalTag", pi) == lwant
+	true
 }
 
 // recordLit is a literal of the record type t.

@@ -153,6 +153,7 @@ github.com/cevr/ergo/runtime/v1/rpc.RPCTagged	rpc.WireAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCTagOf	rpc.TagOfAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCExact	rpc.WireAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCExactUint	rpc.WireAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rpc.RPCRequest	rpc.RequestAgreesWithGo
 github.com/cevr/ergo/runtime/v1.ConfigFlagKey	config.FlagKeyAgreesWithGo
 github.com/cevr/ergo/runtime/v1.BuildInFold	build.BuiltAnswersAgree
 github.com/cevr/ergo/runtime/v1.BuildKnown	build.BuiltAnswersAgree
@@ -210,6 +211,7 @@ github.com/cevr/ergo/runtime/v1.FSHostConfineLast	fs.ConfineAgreesWithGo	ergo_fs
 github.com/cevr/ergo/runtime/v1.OSEnvEntries	os.EnvironAgreesWithGo	ergo_os_env_entries
 github.com/cevr/ergo/runtime/v1.OSHostGetwd	os.GetwdAgreesWithGo	ergo_os_getcwd
 github.com/cevr/ergo/runtime/v1.OSPid	os.PidIsPositiveOnTheHost	ergo_os_getpid
+github.com/cevr/ergo/runtime/v1.OSNumCPU	os.NumCPUIsAtLeastOne	ergo_os_num_cpu
 github.com/cevr/ergo/runtime/v1.OSHostExecutable	os.SelfAgreesWithGo	ergo_os_executable
 github.com/cevr/ergo/runtime/v1.TimeHostNow	time.HostClocksMoveForward	ergo_time_host_now
 github.com/cevr/ergo/runtime/v1.TimeHostMono	time.HostClocksMoveForward	ergo_time_host_mono
@@ -225,6 +227,8 @@ github.com/cevr/ergo/runtime/v1.FSHostWriteFile	go:internal/selfhostcheck.TestNa
 github.com/cevr/ergo/runtime/v1.FSHostMkdir	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_mkdir
 github.com/cevr/ergo/runtime/v1.FSHostChmod	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_chmod
 github.com/cevr/ergo/runtime/v1.FSHostRename	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_rename
+github.com/cevr/ergo/runtime/v1.FSHostLink	fs.LinkAndExchangeAgreeWithGo	ergo_fs_link
+github.com/cevr/ergo/runtime/v1.FSHostExchange	fs.LinkAndExchangeAgreeWithGo	ergo_fs_exchange
 github.com/cevr/ergo/runtime/v1.FSHostRemove	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_remove
 github.com/cevr/ergo/runtime/v1.FSHostCloneFile	fs.CloneFileMatchesCopyOrUnsupported	ergo_fs_clone
 github.com/cevr/ergo/runtime/v1.IOEprint	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_eprint
@@ -292,6 +296,12 @@ github.com/cevr/ergo/runtime/v1.OpenQueue.Cap	queue.OpenFirstInFirstOut	ergo_que
 github.com/cevr/ergo/runtime/v1.NewTimeline	time.ManualStartsAtItsSeconds	ergo_timeline_new
 github.com/cevr/ergo/runtime/v1.Timeline.Read	time.ManualStartsAtItsSeconds	ergo_timeline_read
 github.com/cevr/ergo/runtime/v1.Timeline.Alarms	time.ManualAlarmsArmNothing	ergo_timeline_alarms
+github.com/cevr/ergo/runtime/v1.Deadline.Arm	timeout.PopBeforeKeepsTheDeadline	ergo_deadline_arm
+github.com/cevr/ergo/runtime/v1.Deadline.Armed	timeout.PopBeforeKeepsTheDeadline	ergo_deadline_armed
+github.com/cevr/ergo/runtime/v1.Deadline.Stop	timeout.StopDisarms	ergo_deadline_stop
+github.com/cevr/ergo/runtime/v1.MachineFiringOn	machines.FiringMarksOnlyAfterFiring	ergo_machine_firing_on
+github.com/cevr/ergo/runtime/v1.MachineFiringOff	machines.FiringMarksOnlyAfterFiring	ergo_machine_firing_off
+github.com/cevr/ergo/runtime/v1.MachineTimerNotPositiveAt	machines.NotPositiveAgreesWithGo
 # HostAlarms needs a LiveScheduler, which needs Ambient: no law can make
 # one, so the nb2agree program hostalarms holds it.
 github.com/cevr/ergo/runtime/v1.HostAlarms	agree:hostalarms	ergo_alarms_host
@@ -309,6 +319,7 @@ github.com/cevr/ergo/runtime/v1.FSHostOpenBounded	fs.MapBoundedAgreesWithGo	ergo
 github.com/cevr/ergo/runtime/v1.FSHostMappedOf	fs.MapBoundedAgreesWithGo	ergo_mapped_of
 github.com/cevr/ergo/runtime/v1.FSHostMappedID	fs.MapBoundedAgreesWithGo	ergo_mapped_id
 github.com/cevr/ergo/runtime/v1.FSHostLstatEntry	fs.EntriesAgreeWithGo	ergo_fs_lstat_entry
+github.com/cevr/ergo/runtime/v1.FSHostOwnership	fs.OwnershipAgreesWithGo	ergo_fs_ownership
 github.com/cevr/ergo/runtime/v1.FSHostDirPage	fs.EntriesAgreeWithGo	ergo_fs_dir_page
 github.com/cevr/ergo/runtime/v1.FSHostResolve	fs.EntriesAgreeWithGo	ergo_fs_resolve
 github.com/cevr/ergo/runtime/v1.FSHostReadlink	fs.EntriesAgreeWithGo	ergo_fs_readlink
@@ -341,10 +352,18 @@ github.com/cevr/ergo/runtime/v1.TzdataRelease	tz/iana.EveryNameLoads
 github.com/cevr/ergo/runtime/v1.TzdataNames	tz/iana.EveryNameLoads
 github.com/cevr/ergo/runtime/v1.TzdataZone	tz/iana.EveryNameLoads
 github.com/cevr/ergo/runtime/v1/csv.CSVReadAll	csv.RoundTrip
+github.com/cevr/ergo/runtime/v1/csv.CSVScan	csv.ScanAgreesWithGo
 github.com/cevr/ergo/runtime/v1.TOMLParse	toml.ReadsGeneratedRecord
 github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256.HasherAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256.HasherAgreesWithGo
-hash/crc32.Update	crc32.ChecksumAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rand.Stream	rand.StreamAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rand.NewStream	rand.StreamAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rand.RandHostUint64	rand.HostDrawsAgreeWithGo	ergo_rand_u64
+github.com/cevr/ergo/runtime/v1/rand.RandHostIntN	rand.HostDrawsAgreeWithGo
+github.com/cevr/ergo/runtime/v1/rand.RandHostFloat64	rand.HostDrawsAgreeWithGo
+github.com/cevr/ergo/runtime/v1/rand.RandSecureBytes	rand.HostDrawsAgreeWithGo	ergo_rand_bytes
+hash/crc32.Table	crc32.UpdateAgreesWithGoOverParts
+hash/crc32.Update	crc32.UpdateAgreesWithGoOverParts
 github.com/cevr/ergo/runtime/v1/digest.Base64StdEncode	base64.EncodeAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Base64URLEncode	base64.EncodeAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Base64StdDecode	base64.DecodeAgreesWithGo
@@ -376,4 +395,9 @@ github.com/cevr/ergo/runtime/v1.FSAppendFile	fs.WriteBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSChmod	fs.WriteBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSRename	fs.WriteBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSRemove	fs.WriteBodiesAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSLink	fs.LinkAndExchangeAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSExchange	fs.LinkAndExchangeAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs.OwnershipAgreesWithGo
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	testing.SleepAdvancesExactly	ergo_timeline_new
+github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net.LoopbackAddressAgreesWithGo
+github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http.DecodePathAgreesWithGo

@@ -210,6 +210,17 @@ int64_t ergo_queue_len(void *h) {
     return n;
 }
 
+/* Ended(h): 1 when End closed admission. timeout's PopBefore and
+   PopWithin read it to order Closed before a fired deadline, as Go's
+   popBefore checks the close before the fire. It never waits. */
+int64_t ergo_qended(void *h) {
+    ErgoQueue *q = (ErgoQueue *)h;
+    ergo_lock(&q->lock);
+    int64_t ended = q->ended != 0u ? 1 : 0;
+    ergo_unlock(&q->lock);
+    return ended;
+}
+
 /* Ends the queue and moves its values, first to last, into a new slice. */
 void ergo_queue_drain(ErgoSlice *out, void *h) {
     ErgoQueue *q = (ErgoQueue *)h;

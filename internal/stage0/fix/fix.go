@@ -47,6 +47,11 @@ type Options struct {
 	// string literals (the compiler's tests and generators), each as a
 	// program of its own, and edits the literals in place.
 	Go bool
+	// Session, when set, is the run's shared check (stage0front.
+	// CheckSession): a package the run already checked with the same
+	// texts and options is taken, not checked again. nil checks each
+	// call alone.
+	Session *stage0front.CheckSession
 }
 
 // Written is one clause or include the fix writes.
@@ -166,7 +171,7 @@ func Run(opts Options) (Report, error) {
 	pkgMods := map[string]string{}
 	owns := map[ownKey]bool{}
 	var ownOrder []ownKey
-	restore := check.RecordLegacyWithSite(func(p check.LegacyPair, sitePkg string) {
+	record := func(p check.LegacyPair, sitePkg string) {
 		if !siteUnder(sitePkg) {
 			return
 		}
@@ -207,8 +212,14 @@ func Run(opts Options) (Report, error) {
 		if !slices.Contains(r.sites, p.Site) {
 			r.sites = append(r.sites, p.Site)
 		}
-	})
+	}
+	restore := check.RecordLegacyWithSite(record)
 	defer restore()
+	if s := opts.Session; s != nil {
+		// A package the session takes reports the pairs its check
+		// recorded, as that check reported them.
+		defer s.RecordLegacy(record)()
+	}
 	if stdRoot != "" {
 		for _, path := range stdlib.Packages() {
 			if _, err := check.Std.Import(path); err != nil {
@@ -245,7 +256,7 @@ func Run(opts Options) (Report, error) {
 				return rep, err
 			}
 		}
-		if err := walk(root, func(file string) {
+		if err := walk(opts.Session, root, func(file string) {
 			if stdRoot != "" && stdFile(stdRoot, file) {
 				// A std package's file is checked with its package
 				// (check.Std above), never as a program of its own.
@@ -259,7 +270,7 @@ func Run(opts Options) (Report, error) {
 			stage0front.Check(string(src))
 			where, alone = "", false
 		}, func(module string) {
-			targets, err := stage0front.DiscoverPackages(module)
+			targets, err := discoverPackages(opts.Session, module)
 			if err != nil {
 				return
 			}
@@ -270,7 +281,7 @@ func Run(opts Options) (Report, error) {
 			}
 			for _, t := range targets {
 				where, alone = t.Dir, false
-				a, err := stage0front.CheckDir(t.Dir)
+				a, err := checkDir(opts.Session, t.Dir)
 				where = ""
 				if err != nil {
 					continue
@@ -465,7 +476,7 @@ func skipDir(root, path, name string) bool {
 // walk calls file for each .ergo file under root that no module holds, and
 // module for each module folder. A folder named testdata or gostd, or
 // starting with a dot, is skipped (skipDir).
-func walk(root string, file func(string), module func(string)) error {
+func walk(s *stage0front.CheckSession, root string, file func(string), module func(string)) error {
 	info, err := os.Stat(root)
 	if err != nil {
 		return err
@@ -487,7 +498,7 @@ func walk(root string, file func(string), module func(string)) error {
 			}
 			if _, err := os.Stat(filepath.Join(path, stage0front.ModFile)); err == nil {
 				module(path)
-				if targets, err := stage0front.DiscoverPackages(path); err == nil {
+				if targets, err := discoverPackages(s, path); err == nil {
 					for _, t := range targets {
 						packaged[t.Dir] = true
 					}

@@ -41,6 +41,7 @@ var coverage = sync.OnceValue(func() map[string][]string {
 		"sha256":   {"crypto/sha256"},
 		"signal":   {"os/signal"},
 		"sha512":   {"crypto/sha512"},
+		"ed25519":  {"crypto/ed25519"},
 		"sql":      {"database/sql"},
 		"xml":      {"encoding/xml"},
 		"slices":   {"slices", "sort"},

@@ -2106,6 +2106,19 @@ func elidedIn(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], ctx de
 	}
 }
 
+// fixesNoArgs reports an expected type that can fix no bare generic
+// literal's type arguments: neither an instance with arguments nor a union.
+// Where it could (Decision[State, string] for Enter{s}) and elision did not,
+// the literal stays untyped rather than take its elements' arguments; the
+// Go checker takes the hint's instance first (instanceFromHint) and infers
+// from the elements only where the hint names none.
+func fixesNoArgs(s mut store.Store, k Pkg, t Typer, want dense.ID[store.TKey]) bool {
+	if store.KindOfType(*s, want) == store.KInstance && store.OperandsOf(*s, want).Len() > 0 {
+		return false
+	}
+	types.Variants(s, envOf(*s, k, t), want).Len() == 0
+}
+
 // BareLit is a generic literal written without its type arguments: the type
 // it names, and its elements' values with their fields' types in terms
 // of its type parameters.
@@ -2244,14 +2257,28 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 				case option.Some{Value: e}:
 					some(e)
 				case option.None:
-					match w {
+					// Its type arguments bind from its elements where no
+					// type is expected, and where the expected type cannot
+					// fix them (fixesNoArgs): an if's else branch is typed
+					// against its then branch's None, and Some{x} there is
+					// still Some[int], which the branches join to
+					// Option[int] (joinBranch). Under an expectation the
+					// typer does not read it stays untyped: that expectation
+					// may fix other arguments.
+					let open = match w {
 					case Free:
+						true
+					case Exactly as e:
+						fixesNoArgs(s, k, *t, e.T)
+					case Unsure:
+						false
+					}
+					if open {
 						match inferable(s, k, *t, cl, tx) {
 						case option.Some{Value: g}:
 							return inferred(s, k, t, g)
 						case option.None:
 						}
-					case _:
 					}
 					option.None
 				}

@@ -23,7 +23,9 @@ enum {
     H_EINTR = 4,
     H_ENOTDIR = 20,
     H_EINVAL = 22,
+    H_ENOSYS = 38,
     H_ENAMETOOLONG = 36,
+    H_RENAME_EXCHANGE = 2,
     H_AT_FDCWD = -100,
     H_O_RDONLY_CLOEXEC = 02000000,
     H_O_DIRECTORY = 0200000,
@@ -73,7 +75,9 @@ int64_t ergo_sys_fsync(int32_t fd);
 int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags);
 int64_t ergo_sys_lseek(int32_t fd, int64_t off, int32_t whence);
 int64_t ergo_sys_symlinkat(const char *target, int32_t dirfd, const char *path);
+int64_t ergo_sys_linkat(int32_t olddirfd, const char *oldpath, int32_t newdirfd, const char *newpath, int32_t flags);
 int64_t ergo_sys_flock(int32_t fd, int32_t how);
+int64_t ergo_sys_ioctl(int32_t fd, uint64_t req, void *arg);
 int64_t ergo_sys_nanosleep(void *req, void *rem);
 int64_t ergo_sys_clock_mono(void *ts);
 void *ergo_sys_map_anon(size_t n);
@@ -1091,6 +1095,45 @@ int64_t ergo_fs_rename(const uint8_t *p, int64_t n, const uint8_t *q, int64_t m)
     return -e;
 }
 
+/* Go's os.Link on Unix: linkat(2) with no flags, so a name at to that
+   exists is EEXIST and two file systems are EXDEV, never a copy. */
+int64_t ergo_fs_link(const uint8_t *p, int64_t n, const uint8_t *q, int64_t m) {
+    char from[HOST_PATH_MAX], to[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, from);
+    if (e == 0) {
+        e = ergo_host_cpath(q, m, to);
+    }
+    if (e != 0) {
+        return -e;
+    }
+    do {
+        e = ergo_sys_linkat(H_AT_FDCWD, from, H_AT_FDCWD, to, 0);
+    } while (e == -H_EINTR);
+    return -e;
+}
+
+/* runtime/v1 FSHostExchange: renameat2 with RENAME_EXCHANGE trades the two
+   names' files in one call. A kernel without renameat2 (ENOSYS) or a pair
+   it refuses to exchange (EINVAL) is ENOSYS, as Go's exchangePaths answers
+   errNoExchange (runtime/v1 host.go). */
+int64_t ergo_fs_exchange(const uint8_t *p, int64_t n, const uint8_t *q, int64_t m) {
+    char a[HOST_PATH_MAX], b[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, a);
+    if (e == 0) {
+        e = ergo_host_cpath(q, m, b);
+    }
+    if (e != 0) {
+        return -e;
+    }
+    do {
+        e = ergo_sys_renameat2(H_AT_FDCWD, a, H_AT_FDCWD, b, H_RENAME_EXCHANGE);
+    } while (e == -H_EINTR);
+    if (e == -H_ENOSYS || e == -H_EINVAL) {
+        return H_ENOSYS;
+    }
+    return -e;
+}
+
 static int64_t w_len(const char *c) {
     int64_t k = 0;
     while (c[k] != 0) {
@@ -1409,6 +1452,121 @@ ErgoHostEntry ergo_fs_lstat_entry(const uint8_t *p, int64_t n) {
     }
     entry_fields(&st, (int64_t *)r.f.ptr);
     r.f.len = ENTRY_FIELDS;
+    return r;
+}
+
+typedef struct ErgoHostOwnership {
+    int64_t allocated;
+    int64_t shared;
+    bool measured;
+    int64_t err;
+} ErgoHostOwnership;
+
+enum {
+    OWN_FIEMAP_LAST = 0x00000001u,
+    OWN_FIEMAP_SHARED = 0x00002000u,
+    OWN_FIEMAP_BATCH = 64,
+#if defined(__aarch64__)
+    OWN_O_NOFOLLOW = 0100000
+#else
+    OWN_O_NOFOLLOW = 0400000
+#endif
+};
+
+static const uint64_t OWN_FS_IOC_FIEMAP = 0xC020660Bu;
+
+typedef struct OwnFiemapExtent {
+    uint64_t logical;
+    uint64_t physical;
+    uint64_t length;
+    uint64_t reserved64[2];
+    uint32_t flags;
+    uint32_t reserved[3];
+} OwnFiemapExtent;
+
+typedef struct OwnFiemap {
+    uint64_t start;
+    uint64_t length;
+    uint32_t flags;
+    uint32_t mapped_extents;
+    uint32_t extent_count;
+    uint32_t reserved;
+    OwnFiemapExtent extents[OWN_FIEMAP_BATCH];
+} OwnFiemap;
+
+/* runtime/v1 FSHostOwnership (fs_own.go, fs_own_linux.go): lstat without
+   following a trailing link; for a regular file open O_NOFOLLOW and sum
+   extents flagged FIEMAP_EXTENT_SHARED via FS_IOC_FIEMAP, clamped to
+   allocated bytes; unmeasured if open, fstat identity check, or ioctl fails. */
+ErgoHostOwnership ergo_fs_ownership(const uint8_t *p, int64_t n) {
+    ErgoHostOwnership r = {0, 0, false, 0};
+    char c[HOST_PATH_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    HostKStat st;
+    if (e == 0) {
+        do {
+            e = ergo_sys_newfstatat(H_AT_FDCWD, c, &st, H_AT_SYMLINK_NOFOLLOW);
+        } while (e == -H_EINTR);
+    }
+    if (e < 0) {
+        r.err = -e;
+        return r;
+    }
+    int64_t allocated = st.rest[KST_BLOCKS] > 0 ? st.rest[KST_BLOCKS] * 512 : 0;
+    r.allocated = allocated;
+    if ((st.mode & H_S_IFMT) != H_S_IFREG) {
+        return r;
+    }
+    int64_t fd = host_open(c, OWN_O_NOFOLLOW | H_O_NONBLOCK);
+    if (fd < 0) {
+        return r;
+    }
+    HostKStat fst;
+    int64_t fe;
+    do {
+        fe = ergo_sys_fstat((int32_t)fd, &fst);
+    } while (fe == -H_EINTR);
+    if (fe < 0 || fst.dev != st.dev || fst.ino != st.ino || (fst.mode & H_S_IFMT) != H_S_IFREG) {
+        (void)ergo_sys_close((int32_t)fd);
+        return r;
+    }
+    uint64_t shared = 0;
+    uint64_t start = 0;
+    for (;;) {
+        OwnFiemap fm = {0};
+        fm.start = start;
+        fm.length = ~(uint64_t)0 - start;
+        fm.extent_count = OWN_FIEMAP_BATCH;
+        int64_t ir;
+        do {
+            ir = ergo_sys_ioctl((int32_t)fd, OWN_FS_IOC_FIEMAP, &fm);
+        } while (ir == -H_EINTR);
+        if (ir < 0) {
+            (void)ergo_sys_close((int32_t)fd);
+            return r;
+        }
+        uint32_t m = fm.mapped_extents;
+        if (m == 0) {
+            break;
+        }
+        if (m > OWN_FIEMAP_BATCH) {
+            m = OWN_FIEMAP_BATCH;
+        }
+        for (uint32_t i = 0; i < m; i++) {
+            if ((fm.extents[i].flags & OWN_FIEMAP_SHARED) != 0) {
+                shared += fm.extents[i].length;
+            }
+        }
+        OwnFiemapExtent last = fm.extents[m - 1];
+        uint64_t next = last.logical + last.length;
+        if ((last.flags & OWN_FIEMAP_LAST) != 0 || next <= start) {
+            break;
+        }
+        start = next;
+    }
+    (void)ergo_sys_close((int32_t)fd);
+    r.shared = (allocated > 0 && shared > (uint64_t)allocated) ? allocated : (allocated <= 0 ? 0 : (int64_t)shared);
+    r.measured = true;
     return r;
 }
 

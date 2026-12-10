@@ -572,10 +572,14 @@ func widerOf(pb mut Pb, a int, b int) int {
 func optType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 	match try checkedType(pb, fb, n) {
 	case option.Some as t:
-		typeIn(pb, fb.pkg, t.Value, fb.subst) catch {
+		let ct = typeIn(pb, fb.pkg, t.Value, fb.subst) catch {
 		case Refused:
 			-1
 		}
+		if ct < 0 {
+			return -1
+		}
+		ct
 	case option.None:
 		let h = handleCallType(pb, fb, n) catch {
 		case Refused:
@@ -584,10 +588,14 @@ func optType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 		if h >= 0 {
 			return h
 		}
-		localType(pb, fb, n) catch {
+		let lt = localType(pb, fb, n) catch {
 		case Refused:
 			-1
 		}
+		if lt >= 0 {
+			return lt
+		}
+		-1
 	}
 }
 

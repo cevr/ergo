@@ -78,11 +78,17 @@ func LenSource(src, name string) (string, []LenRewrite, error) {
 // texts (keyed by absolute file path). Rewrites are kept only when the
 // rewritten package checks with the same diagnostics as before.
 func LenPackage(dir string, texts map[string]string) (map[string]string, []LenRewrite, error) {
+	return lenPackageIn(nil, dir, texts)
+}
+
+// lenPackageIn is LenPackage through the run's shared session when there
+// is one.
+func lenPackageIn(s *stage0front.CheckSession, dir string, texts map[string]string) (map[string]string, []LenRewrite, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return texts, nil, err
 	}
-	a, err := stage0front.CheckDirOptions(abs, texts, check.Options{})
+	a, err := checkDirOptions(s, abs, texts, check.Options{})
 	if err != nil {
 		return texts, nil, err
 	}
@@ -98,11 +104,11 @@ func LenPackage(dir string, texts map[string]string) (map[string]string, []LenRe
 	if err != nil || len(rewrites) == 0 {
 		return out, rewrites, err
 	}
-	before, err := flatVerdict(abs, texts)
+	before, err := flatVerdictIn(s, abs, texts)
 	if err != nil {
 		return texts, nil, err
 	}
-	after, err := flatVerdict(abs, out)
+	after, err := flatVerdictIn(s, abs, out)
 	if err != nil {
 		return texts, nil, err
 	}
@@ -125,7 +131,7 @@ func RunLen(opts Options) (LenReport, error) {
 			return rep, err
 		}
 		stdRoot = abs
-		if err := runLenStd(&rep, stdRoot); err != nil {
+		if err := runLenStd(&rep, stdRoot, opts.Session); err != nil {
 			return rep, err
 		}
 	}
@@ -158,7 +164,7 @@ func RunLen(opts Options) (LenReport, error) {
 			}
 			texts[f] = string(b)
 		}
-		out, rewrites, err := LenPackage(abs, texts)
+		out, rewrites, err := lenPackageIn(opts.Session, abs, texts)
 		if err != nil {
 			rep.Errs = append(rep.Errs, err.Error())
 			return nil
@@ -222,7 +228,7 @@ func RunLen(opts Options) (LenReport, error) {
 		if err != nil {
 			return rep, err
 		}
-		if err := walkLen(abs, oneFile, func(mod string) error {
+		if err := walkLen(opts.Session, abs, oneFile, func(mod string) error {
 			if stdRoot != "" && mod == stdRoot {
 				return nil
 			}
@@ -233,9 +239,9 @@ func RunLen(opts Options) (LenReport, error) {
 				for _, p := range stdlib.Packages() {
 					doneDir[filepath.Join(stdRoot, filepath.FromSlash(p))] = true
 				}
-				return runLenStd(&rep, stdRoot)
+				return runLenStd(&rep, stdRoot, opts.Session)
 			}
-			targets, err := stage0front.DiscoverPackages(mod)
+			targets, err := discoverPackages(opts.Session, mod)
 			if err != nil {
 				return err
 			}
@@ -278,7 +284,7 @@ func isStdRoot(dir string) bool {
 // runLenStd rewrites universe len(e) calls in every stdlib package folder
 // under stdRoot (leaving prelude.ergo untouched, matching the other NO-PRELUDE
 // passes).
-func runLenStd(rep *LenReport, stdRoot string) error {
+func runLenStd(rep *LenReport, stdRoot string, s *stage0front.CheckSession) error {
 	for _, pkgPath := range stdlib.Packages() {
 		dir := filepath.Join(stdRoot, filepath.FromSlash(pkgPath))
 		if genmark.Held(dir) {
@@ -312,7 +318,7 @@ func runLenStd(rep *LenReport, stdRoot string) error {
 		var pkg *check.Package
 		var beforeDiags []check.Diagnostic
 		if pkgPath == "core" || pkgPath == "option" || pkgPath == "collections" {
-			a, err := stage0front.CheckDirOptions(dir, texts, check.Options{})
+			a, err := checkDirOptions(s, dir, texts, check.Options{})
 			if err != nil {
 				rep.Errs = append(rep.Errs, dir+": "+err.Error())
 				continue
@@ -331,11 +337,11 @@ func runLenStd(rep *LenReport, stdRoot string) error {
 			if len(rewrites) == 0 {
 				continue
 			}
-			before, err := flatVerdict(dir, texts)
+			before, err := flatVerdictIn(s, dir, texts)
 			if err != nil {
 				return err
 			}
-			after, err := flatVerdict(dir, out)
+			after, err := flatVerdictIn(s, dir, out)
 			if err != nil {
 				return err
 			}
@@ -403,7 +409,7 @@ func diagKeys(ds []check.Diagnostic) []string {
 
 // walkLen walks root like walk in fix.go, additionally skipping unadmitted
 // folders (e.g. testdata) and generated folders when descending from a parent.
-func walkLen(root string, file func(string) error, module func(string) error) error {
+func walkLen(s *stage0front.CheckSession, root string, file func(string) error, module func(string) error) error {
 	info, err := os.Stat(root)
 	if err != nil {
 		return err
@@ -431,7 +437,7 @@ func walkLen(root string, file func(string) error, module func(string) error) er
 				if err := module(path); err != nil {
 					return err
 				}
-				if targets, err := stage0front.DiscoverPackages(path); err == nil {
+				if targets, err := discoverPackages(s, path); err == nil {
 					for _, t := range targets {
 						packaged[t.Dir] = true
 					}

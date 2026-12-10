@@ -1,0 +1,183 @@
+import slices
+import strings
+
+// WorkScriptRegistryFindings is the Ergo twin of the Go residue rule
+// WorkScriptsKeepTheirRegistry (internal/residue/work_registry.go): for
+// one script's name and text, its findings. None when no line runs the
+// work binary as "$WORK" or "${WORK}" followed by init, new, adopt,
+// adopt-rift or import-rift; else one finding for each of HOME= and
+// XDG_DATA_HOME= that appears nowhere at a line start or after
+// whitespace, ';' or '(', HOME first.
+//
+// std/regex exposes a content mapper (Pattern and MapPattern), not a
+// string matcher, so the Go patterns are matched by hand over the
+// string here instead. The hand match mirrors the Go patterns exactly:
+// the optional braces of the WORK spelling are independent, as in the
+// Go pattern; whitespace is the \s class (tab, newline, form feed,
+// carriage return, space); and the command ends at a word boundary
+// (the next byte is no letter, digit or '_', or the text ends).
+func WorkScriptRegistryFindings(name string, text string) []string {
+	if !workScriptRegisters(text) {
+		return []string{}
+	}
+	let mut out = []string{}
+	for setter in []string{"HOME=", "XDG_DATA_HOME="} {
+		if !hasSetter(text, setter) {
+			let missing = strings.TrimSuffix(setter, "=")
+			out = out.Append(name + " runs work init, new or adopt but sets no " + missing + ": its scratch base lands in the user's list of bases")
+		}
+	}
+	out
+}
+
+// workScriptRegisters reports whether text runs the work binary with a
+// registering command, by hand for the Go pattern of a quoted $WORK
+// (either brace spelling) followed by whitespace and a command.
+func workScriptRegisters(text string) bool {
+	let n = text.Len()
+	for i in 0..n {
+		if text[i] != byte(34) {
+			continue
+		}
+		let mut j = i + 1
+		if j >= n || text[j] != byte(36) {
+			continue
+		}
+		j = j + 1
+		if j < n && text[j] == byte(123) {
+			j = j + 1
+		}
+		if !strings.HasPrefix(text[j:], "WORK") {
+			continue
+		}
+		j = j + 4
+		if j < n && text[j] == byte(125) {
+			j = j + 1
+		}
+		if j >= n || text[j] != byte(34) {
+			continue
+		}
+		j = j + 1
+		let spaceStart = j
+		for j < n && isSpaceByte(text[j]) {
+			j = j + 1
+		}
+		if j == spaceStart {
+			continue
+		}
+		for cmd in []string{"init", "new", "adopt", "adopt-rift", "import-rift"} {
+			if strings.HasPrefix(text[j:], cmd) {
+				let after = j + cmd.Len()
+				if after >= n || !isWordByte(text[after]) {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+// hasSetter reports whether setter (HOME= or XDG_DATA_HOME=) appears in
+// text at a line start or after whitespace, ';' or '('. The '_' before
+// the HOME= inside XDG_DATA_HOME= is none of those, so XDG_DATA_HOME=
+// alone never satisfies HOME=.
+func hasSetter(text string, setter string) bool {
+	for p in 0..text.Len() {
+		if strings.HasPrefix(text[p:], setter) && (p == 0 || isSetterBoundary(text[p-1])) {
+			return true
+		}
+	}
+	false
+}
+
+// isSetterBoundary reports whether b may precede a setter: whitespace,
+// ';' or '('.
+func isSetterBoundary(b byte) bool {
+	isSpaceByte(b) || b == byte(59) || b == byte(40)
+}
+
+// isSpaceByte reports whether b is Go's \s whitespace: tab, newline,
+// form feed, carriage return or space.
+func isSpaceByte(b byte) bool {
+	b == byte(9) || b == byte(10) || b == byte(12) || b == byte(13) || b == byte(32)
+}
+
+// workScriptStep advances a seeded stream by one draw.
+func workScriptStep(state mut uint64) uint64 {
+	let mul uint64 = 6364136223846793005
+	let add uint64 = 1442695040888963407
+	*state = (*state * mul) + add
+	*state
+}
+
+// workScriptDraw draws a number in 0..n-1 from the seeded stream.
+func workScriptDraw(state mut uint64, n uint64) int {
+	int((workScriptStep(state) >> 16) % n)
+}
+
+// workScriptSetterText plants setter ("HOME=" or "XDG_DATA_HOME=") by
+// placement: 1 at a line start, 2 right after ';', 3 right after '(';
+// any other placement (0) leaves it absent.
+func workScriptSetterText(setter string, placement int) string {
+	if placement == 1 {
+		return setter + "\"$d\"\n"
+	}
+	if placement == 2 {
+		return "seed=1;" + setter + "\"$d\"\n"
+	}
+	if placement == 3 {
+		return "(" + setter + "\"$d\")\n"
+	}
+	""
+}
+
+// workScriptSeededMatchesModel plants one seeded script -- a
+// registering line in one of the five commands under either WORK
+// spelling, or a non-registering list line, with each setter at a
+// drawn placement or absent -- and checks the findings are exactly
+// the missing setters, HOME first, or none without a registering line.
+func workScriptSeededMatchesModel(seed uint64) bool {
+	let name = "scripts/planted.sh"
+	let homeFinding = name + " runs work init, new or adopt but sets no HOME: its scratch base lands in the user's list of bases"
+	let xdgFinding = name + " runs work init, new or adopt but sets no XDG_DATA_HOME: its scratch base lands in the user's list of bases"
+	let mix uint64 = 11400714819323198485
+	let mut rng = seed ^ mix
+	if rng == uint64(0) {
+		rng = uint64(1)
+	}
+	let kind = workScriptDraw(&rng, uint64(6))
+	let spelling = workScriptDraw(&rng, uint64(2))
+	let homePlacement = workScriptDraw(&rng, uint64(4))
+	let xdgPlacement = workScriptDraw(&rng, uint64(4))
+	let commands = []string{"init", "new", "adopt", "adopt-rift", "import-rift"}
+	let workWord = if spelling == 0 { "\"$WORK\"" } else { "\"${WORK}\"" }
+	let command = if kind == 0 { "list" } else { commands[kind-1] }
+	let text = workScriptSetterText("HOME=", homePlacement) + workScriptSetterText("XDG_DATA_HOME=", xdgPlacement) + workWord + " " + command + " lane\n"
+	let mut want = []string{}
+	if kind != 0 {
+		if homePlacement == 0 {
+			want = want.Append(homeFinding)
+		}
+		if xdgPlacement == 0 {
+			want = want.Append(xdgFinding)
+		}
+	}
+	slices.Equal(WorkScriptRegistryFindings(name, text), want)
+}
+
+// WorkScriptNeedsBothHomes: a registering script needs both HOME= and
+// XDG_DATA_HOME= set at a setter boundary; the HOME= inside
+// XDG_DATA_HOME= alone does not count, and a non-registering command
+// (list) needs neither.
+law WorkScriptNeedsBothHomes(seed uint64) {
+	let seeded = workScriptSeededMatchesModel(seed)
+	let name = "scripts/planted.sh"
+	let homeFinding = name + " runs work init, new or adopt but sets no HOME: its scratch base lands in the user's list of bases"
+	let xdgFinding = name + " runs work init, new or adopt but sets no XDG_DATA_HOME: its scratch base lands in the user's list of bases"
+		seeded &&
+		slices.Equal(WorkScriptRegistryFindings(name, "XDG_DATA_HOME=\"$d\"\n\"$WORK\" new lane\n"), []string{homeFinding}) &&
+		slices.Equal(WorkScriptRegistryFindings(name, "HOME=\"$d\"\n\"$WORK\" new lane\n"), []string{xdgFinding}) &&
+		slices.Equal(WorkScriptRegistryFindings(name, "\"${WORK}\" adopt-rift lane\n"), []string{homeFinding, xdgFinding}) &&
+		slices.Equal(WorkScriptRegistryFindings(name, "\"$WORK\" list\n"), []string{}) &&
+		slices.Equal(WorkScriptRegistryFindings(name, "(HOME=\"$d\";XDG_DATA_HOME=\"$d\") \"$WORK\" import-rift lane\n"), []string{})
+}

@@ -56,8 +56,8 @@
       "origin": "wf10 NB2-LAWS",
       "file": "compiler/nb2/laws/asserts.ergo",
       "decl": "runOneAssert",
-      "from": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: msg}\n",
-      "to": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertPass, Msg: msg}\n",
+      "from": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: msg, Folder: folder}\n",
+      "to": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertPass, Msg: msg, Folder: folder}\n",
       "rule": "A failing assert defect from interp.Run must be reported as AssertFail, never as AssertPass.",
       "killers": ["compiler/nb2/laws:law:FailingAssertReportsFailLine"]
     },
@@ -372,6 +372,66 @@
       "to": "\t\tif !hasOwner {\n\t\t\treturn option.None\n\t\t}\n",
       "rule": "A law over x Self that also calls a helper needing the owner capability has no provider capability value bound for the helper, so it stays unrun instead of lowering into a refusal.",
       "killers": ["compiler/nb2/laws:law:CapabilityMemberLawRunsPerProvider"]
+    },
+    {
+      "name": "nb2laws-test-ambient-one-folder-for-all-cases",
+      "origin": "wf10 NB2-TEST-DECLARATION-HAS-ITS-TEST-AMBIENT-IN-SCOPE",
+      "file": "compiler/nb2/laws/asserts.ergo",
+      "decl": "caseFolder",
+      "from": "\tlet name = \"ergo-case-\" + strconv.Itoa(n+1)\n",
+      "to": "\tlet name = \"ergo-case-\" + strconv.Itoa(1+0*n)\n",
+      "rule": "caseFolder names each case's folder after the case, so two cases never share one folder; a case run in an earlier case's folder would see its files.",
+      "killers": ["compiler/nb2/laws:law:TestBodyHasItsAmbientFolder"]
+    },
+    {
+      "name": "nb2laws-test-ambient-failing-case-keeps-folder",
+      "origin": "wf10 NB2-TEST-DECLARATION-HAS-ITS-TEST-AMBIENT-IN-SCOPE",
+      "file": "compiler/nb2/laws/asserts.ergo",
+      "decl": "folderEnds",
+      "from": "\tcase AssertFail:\n\t\ttrue\n",
+      "to": "\tcase AssertFail:\n\t\tfalse\n",
+      "rule": "folderEnds is true on every outcome, a failed case's included: RunAsserts removes a failed case's folder too, so the next case never sees this one's files (runtime.md, Tests 11).",
+      "killers": ["compiler/nb2/laws:law:TestBodyHasItsAmbientFolder"]
+    },
+    {
+      "name": "nb2laws-cache-key-drops-callee",
+      "origin": "wf10 MEMO-W1-NB2-LAWCACHE",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "lawReachDigest",
+      "from": "\t\t\tif (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < prog.Funcs.Len() {\n",
+      "to": "\t\t\tif false && (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < prog.Funcs.Len() {\n",
+      "rule": "A law's verdict key digests its lowered declaration closure, so an edit of a callee the law calls invalidates the key and the law re-runs; digesting only the entry keeps a stale hold when the callee changes.",
+      "killers": ["compiler/nb2/laws:law:WarmLawVerdictsAgreeWithFresh"]
+    },
+    {
+      "name": "nb2laws-cache-records-failure",
+      "origin": "wf10 MEMO-W1-NB2-LAWCACHE",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "recordLawVerdict",
+      "from": "\tif !holds || r.InterpStatus != VHolds {\n",
+      "to": "\tif !holds && false && r.InterpStatus != VHolds {\n",
+      "rule": "A refusal or a disagreement is never recorded: only a run that held is stored, so a law a callee edit refutes reports its refutation on every run instead of a stale cached hold.",
+      "killers": ["compiler/nb2/laws:law:WarmLawVerdictsAgreeWithFresh"]
+    },
+    {
+      "name": "nb2laws-cache-ignores-fresh",
+      "origin": "wf10 MEMO-W1-NB2-LAWCACHE",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "lawCacheVerdict",
+      "from": "\tif !lawCacheable(opts, cand) || opts.Fresh {\n",
+      "to": "\tif !lawCacheable(opts, cand) || (opts.Fresh && false) {\n",
+      "rule": "Options.Fresh makes every law execute and hit nothing, so a fresh run re-judges what the store holds; ignoring it reports a cached hit as a fresh verdict.",
+      "killers": ["compiler/nb2/laws:law:WarmLawVerdictsAgreeWithFresh"]
+    },
+    {
+      "name": "nb2laws-cache-caches-impure-law",
+      "origin": "wf10 MEMO-W1-NB2-LAWCACHE",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "lawCacheable",
+      "from": "\tcase option.Some:\n\t\tcand.pure\n",
+      "to": "\tcase option.Some:\n\t\ttrue\n",
+      "rule": "Only a pure law (no capability footprint and no context in its body) reads or writes the store; a capability-using member law runs against its provider on every run.",
+      "killers": ["compiler/nb2/laws:law:WarmLawVerdictsAgreeWithFresh"]
     }
   ]
 }

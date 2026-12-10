@@ -1,0 +1,138 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/objfmt/debug
+import fs
+import fstest
+
+// dwarfImage is the linked ELF64 image of obsSource (obs_test.ergo) built
+// under root, with the mir.Program it was lowered from.
+func dwarfImage(root string) (mir.Program, []byte, bool) {
+	let empty = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: -1, Globals: []int{}, Inits: []int{}}
+	let mem = fstest.NewMemory()
+	mem.MkdirAll(root) catch {
+	case fs.Denied, fs.Failed:
+		return (empty, []byte{}, false)
+	}
+	mem.WriteFile(root+"/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return (empty, []byte{}, false)
+	}
+	mem.WriteFile(root+"/p.ergo", obsSource) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return (empty, []byte{}, false)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover(root, []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			return (empty, []byte{}, false)
+		}
+		let (r, prog) = modcheck.CheckLoaded(st, root, "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			return (empty, []byte{}, false)
+		}
+		if !r.Checked {
+			return (empty, []byte{}, false)
+		}
+		let mp = fromcheck.Program(prog, "m", "Main", []nativert.Row{}) catch {
+		case fromcheck.Refused:
+			return (empty, []byte{}, false)
+		}
+		let image = Linked(mp, [][]byte{}) catch {
+		case NotEmitted:
+			return (empty, []byte{}, false)
+		}
+		(mp, image, true)
+	}
+}
+
+func sameBytes(a []byte, b []byte) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+// EmittedNativeImageMapsTextPcsToErgoLines: every PC of every function a
+// linked native image emits from an Ergo declaration resolves in the
+// image's DWARF 5 .debug_line (read back with debug.DecodeLines by
+// debug.ReadImage) to that declaration's .ergo file and line -- its
+// Func.Pos, there being no finer position on a MIR instruction yet. A
+// function the lowering made with no declaration (the init aggregate)
+// has no file and is outside the claim. The expectations are the
+// declarations' own lines in obsSource: Spin at 7, Main (and closure
+// thunks and the entry wrapper main under it) at 13, the let's
+// initializer at 5. Building the same source under a second root gives
+// byte-identical images: line-table paths are relative to the module
+// root (p.ergo), never absolute, so stage2 == stage3 across directories.
+law EmittedNativeImageMapsTextPcsToErgoLines() {
+	let (mp, image, ok0) = dwarfImage("/m")
+	if !ok0 {
+		return false
+	}
+	let img = debug.ReadImage(image) catch {
+	case debug.BadTable:
+		return false
+	}
+	if img.Lines.Addr.Len() == 0 {
+		return false
+	}
+	let mut seenSpin = false
+	let mut seenBase = false
+	let mut seenMain = false
+	for i in 0..mp.Funcs.Len() {
+		let pos = mp.Funcs[i].Pos
+		if pos.File == "" {
+			continue
+		}
+		let (fi, found) = img.FuncNamed("nb2.\(i).\(mp.Funcs[i].Name)")
+		if !found || img.FuncSize[fi] == uint64(0) {
+			return false
+		}
+		for off in 0..int(img.FuncSize[fi]) {
+			let pc = img.FuncAddr[fi] + uint64(off)
+			let (r, has) = debug.RowAt(img.Lines, pc)
+			if !has || img.Lines.File[r] != pos.File || img.Lines.Line[r] != uint32(pos.Line) {
+				return false
+			}
+		}
+		if mp.Funcs[i].Name == "m.Spin" {
+			seenSpin = true
+			if pos.Line != 7 || pos.File != "p.ergo" {
+				return false
+			}
+		}
+		if mp.Funcs[i].Name == "m.base$init" {
+			seenBase = true
+			if pos.Line != 5 {
+				return false
+			}
+		}
+		if mp.Funcs[i].Name == "m.Main" {
+			seenMain = true
+			if pos.Line != 13 {
+				return false
+			}
+		}
+	}
+	if !seenSpin || !seenBase || !seenMain {
+		return false
+	}
+	let (mi, foundM) = img.FuncNamed("main")
+	if !foundM || img.FuncSize[mi] == uint64(0) {
+		return false
+	}
+	let (rm, hasM) = debug.RowAt(img.Lines, img.FuncAddr[mi])
+	if !hasM || img.Lines.File[rm] != "p.ergo" || img.Lines.Line[rm] != uint32(13) {
+		return false
+	}
+	let (_, image2, ok2) = dwarfImage("/n2")
+	ok2 && sameBytes(image, image2)
+}

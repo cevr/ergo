@@ -1,0 +1,11 @@
+// isWordByte reports whether c is a word byte: an ASCII letter, a digit
+// or '_', the class behind Go's \b and \w, which every rule here that
+// mirrors a Go pattern shares.
+func isWordByte(c byte) bool {
+	(c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+// isDigitByte reports whether c is an ASCII digit, as \d reads it.
+func isDigitByte(c byte) bool {
+	c >= byte('0') && c <= byte('9')
+}

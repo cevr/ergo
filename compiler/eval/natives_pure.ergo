@@ -1,12 +1,12 @@
 import bits
 import filepath
-import go math
+import math
 import slices
 import go strconv
 import strings
-import go crypto/sha256
-import go hash/crc32
-import go unicode
+import crc32
+import sha256
+import utf8
 
 // NatMathToInt8 converts float64 to checked int8 or OutOfRange.
 let NatMathToInt8 = uint32(240)
@@ -1187,12 +1187,31 @@ func sha512SumBytes(msg []byte) []byte {
 }
 
 func sha256SumBytes(msg []byte) []byte {
-	let arr = sha256.Sum256(msg)
-	let mut out = slices.WithCapacity[byte](32)
-	for i in 0..32 {
-		out = out.Append(arr[i])
-	}
-	out
+	strings.Bytes(sha256.Sum(strings.FromBytes(msg)))
+}
+
+func crc32UpdateBytes(crc uint32, bs []byte) uint32 {
+	crc32.UpdateBytes(crc, bs)
+}
+
+func crc32ChecksumBytes(bs []byte) uint32 {
+	crc32.ChecksumBytes(bs)
+}
+
+// EvalDigestNativesAgreeWithStd: the evaluator's digest helpers agree with
+// the std digests they wrap, on generated text and starting checksums.
+law EvalDigestNativesAgreeWithStd(s string, crc uint32) {
+	let bs = strings.Bytes(s)
+	let digest = sha256SumBytes(bs)
+	let empty = sha256SumBytes(strings.Bytes(""))
+	assert digest.Len() == 32
+	assert strings.FromBytes(digest) == sha256.Sum(s)
+	assert empty[0] == byte(0xe3) && empty[1] == byte(0xb0) && empty[2] == byte(0xc4) && empty[3] == byte(0x42)
+	assert crc32ChecksumBytes(bs) == crc32.Checksum(s)
+	assert crc32ChecksumBytes(bs) == crc32UpdateBytes(uint32(0), bs)
+	assert crc32UpdateBytes(crc, bs) == crc32.Update(crc, s)
+	assert crc32ChecksumBytes(strings.Bytes("123456789")) == uint32(0xCBF43926)
+	true
 }
 
 func hashByAlg(alg int64, msg []byte) []byte {
@@ -1530,16 +1549,16 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		return (MakeFloatVal(prog.Types, TypeFloat32, float64(f32)), UnitVal(), "", uint64(1))
 	}
 	if id == NatUnicodeIsLetter {
-		return (BoolVal(TypeBool, unicode.IsLetter(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, utf8.IsLetter(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUnicodeIsDigit {
-		return (BoolVal(TypeBool, unicode.IsDigit(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, utf8.IsDigit(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUnicodeIsSpace {
-		return (BoolVal(TypeBool, unicode.IsSpace(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, utf8.IsSpace(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUnicodeIsUpper {
-		return (BoolVal(TypeBool, unicode.IsUpper(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, utf8.IsUpper(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrconvQuoteRune {
 		return (AllocStrVal(&prog.Arena, TypeString, strconv.QuoteRune(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
@@ -1645,7 +1664,7 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		if !ok {
 			return (UnitVal(), UnitVal(), "crypto/sha256.Sum256 of bytes the evaluator does not hold", uint64(1))
 		}
-		let arr = sha256.Sum256(bs)
+		let arr = strings.Bytes(sha256.Sum(strings.FromBytes(bs)))
 		let mut elems = slices.WithCapacity[Val](32)
 		for i in 0..32 {
 			elems = elems.Append(MakeIntVal(prog.Types, TypeUint8, uint64(arr[i])))
@@ -1727,7 +1746,7 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		if !ok {
 			return (UnitVal(), UnitVal(), "hash/crc32.Update of unsupported table or bytes", uint64(1))
 		}
-		let next = crc32.Update(crc, crc32.IEEETable, bs)
+		let next = crc32UpdateBytes(crc, bs)
 		return (MakeIntVal(prog.Types, TypeUint32, uint64(next)), UnitVal(), "", uint64(1 + bs.Len()))
 	}
 	if id == NatCrc32ChecksumIEEE {
@@ -1735,7 +1754,7 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		if !ok {
 			return (UnitVal(), UnitVal(), "hash/crc32.ChecksumIEEE of unsupported bytes", uint64(1))
 		}
-		return (MakeIntVal(prog.Types, TypeUint32, uint64(crc32.ChecksumIEEE(bs))), UnitVal(), "", uint64(1 + bs.Len()))
+		return (MakeIntVal(prog.Types, TypeUint32, uint64(crc32ChecksumBytes(bs))), UnitVal(), "", uint64(1 + bs.Len()))
 	}
 	if id == NatFilepathJoin {
 		let n = int(ReadSliceLen(prog.Arena, args[0]))

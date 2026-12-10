@@ -26,8 +26,10 @@ func TestNativeExternRowsResolve(t *testing.T) {
 	pkgText := map[string]string{}
 	externRe := regexp.MustCompile(`(?m)^extern go (\S+) func `)
 	// An extern go type is declared too, and so is each of its operations
-	// (TYPE.Op): a t row names the type, a handle's c row an operation.
-	typeRe := regexp.MustCompile(`(?m)^extern go (\S+) type (\w+)(?:\[[^\]]*\])? \{([^}]*)`)
+	// (TYPE.Op): a t row names the type, a handle's c row an operation. A
+	// type may give its fields or, as the binder writes a basic or array
+	// type, its representation on the same line.
+	typeRe := regexp.MustCompile(`(?m)^extern go (\S+) type (\w+)(?:\[[^\]]*\])?(?: \{([^}]*)\}| \S)`)
 	// A type's operations are its own and those of each type of its
 	// package it embeds (fs.HostRoot's ..Root).
 	localRe := regexp.MustCompile(`(?m)^type (\w+)(?:\[[^\]]*\])? \{([^}]*)`)
@@ -121,7 +123,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 		switch {
 		case len(f) == 2 && f[0] == "t":
 			kinds[ext] = f[1]
-			if !map[string]bool{"cell": true, "secret": true, "queue": true, "openqueue": true, "exit": true, "taskset": true, "timeline": true, "mapped": true, "alarms": true, "testdir": true, "root": true}[f[1]] {
+			if !map[string]bool{"cell": true, "secret": true, "queue": true, "openqueue": true, "exit": true, "taskset": true, "timeline": true, "mapped": true, "alarms": true, "testdir": true, "root": true, "deadline": true}[f[1]] {
 				t.Errorf("native.externs:%d: t row kind %q is no runtime kind", r.line, f[1])
 			}
 		case len(f) == 4 && f[0] == "c":

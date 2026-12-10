@@ -389,6 +389,18 @@ void *ergo_mapped_of(const uint8_t *p, int64_t n, int64_t dev, int64_t ino, cons
 void ergo_alarms_drop_payload(void *h);
 void *ergo_alarms_host(void);
 void *ergo_timeline_alarms(void *tl);
+int64_t ergo_alarms_now(void *h);
+void *ergo_vtimeline_new(int64_t sec, int64_t nsec);
+void ergo_deadline_drop_payload(void *h);
+void *ergo_deadline_new(void *alarms);
+void ergo_deadline_arm(void *h, int64_t d);
+int64_t ergo_deadline_armed(void *h);
+void ergo_deadline_stop(void *h);
+int64_t ergo_deadline_take_fired(void *h);
+void ergo_machine_firing_on(void);
+void ergo_machine_firing_off(void);
+int64_t ergo_machine_firing_now(void);
+int64_t ergo_qended(void *h);
 void ergo_testdir_drop_payload(void *h);
 ErgoStr ergo_testdir_name(void *h);
 int64_t ergo_queue_len(void *h);

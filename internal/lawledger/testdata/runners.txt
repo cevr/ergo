@@ -317,6 +317,7 @@ csv LinesCount	TestStdCSVLawsRun
 csv PositionsPointAtFields	TestStdCSVLawsRun
 csv RoundTrip	TestStdCSVLawsRun
 csv RowsFollowReadAll	TestStdCSVLawsRun
+csv ScanAgreesWithGo	none
 csv RowsKeepTheRecordsBefore	TestStdCSVLawsRun
 csv RowsStops	TestStdCSVLawsRun
 decimal CmpIsSubSign	TestStdDecimalLawsRun
@@ -445,12 +446,14 @@ fs Files.ReadIsRepeatable	TestFSMemoryAgreesWithHost
 fs HostBodiesAgreeWithGo	none
 fs MapBoundedAgreesWithGo	none
 fs EntriesAgreeWithGo	none
+fs LinkAndExchangeAgreeWithGo	none
 fs LocksAgreeWithGo	none
 fs rootAgreement.RootAgreesWithGo	none
 fs MapFileAgreesWithGo	none
 fs MapTextIsText	none
 fs MapTextSizesItsText	none
 fs Owns.OwnershipAgreesWithEntry	none
+fs OwnershipAgreesWithGo	none
 fs Pages.PagesCoverTheFolder	none
 fs Root.LeavingEscapes	TestFSRootTreeAgreesWithHost
 fs ScanBufferResetClearsState	TestStdFSScanLawsRun
@@ -535,6 +538,7 @@ http CanonicalOriginNormalizesIPv6	none
 http ChunkingDoesNotMatter	TestStdHTTPLawsRun
 http CredentialPassesUnseen	none
 http CutIsNotAnEvent	TestStdHTTPLawsRun
+http DecodePathAgreesWithGo	none
 http FailureUsesTable	TestStdHTTPLawsRun
 http FeedEachMatchesModel	TestStdHTTPLawsRun
 http FeedMatchesModel	TestStdHTTPLawsRun
@@ -718,7 +722,9 @@ lsp StdioFramesChunkInvariant	TestStdLSPLawsRun
 lsp Transport.DrainsToEOF	TestStdLSPLawsRun
 machines EnterAndEmitRestartTheTimer	TestStdMachinesLawsRun
 machines EveryCarriesTheReading	TestStdMachinesLawsRun
+machines FiringMarksOnlyAfterFiring	none
 machines NextTakesItsState	TestStdMachinesLawsRun
+machines NotPositiveAgreesWithGo	none
 machines RunSplits	TestStdMachinesLawsRun
 machines StayAndTellKeepTheTimer	TestStdMachinesLawsRun
 machines UntimedRunsAsRun	TestStdMachinesLawsRun
@@ -751,6 +757,7 @@ math CbrtOfCube	TestStdMathTrigLaws
 math CosIsEven	TestStdMathTrigLaws
 math FMARoundsOnce	none
 math FMAWithinTheUnfusedError	none
+math FloatBitCastsKeepEveryPattern	none
 math FloorCeilBracket	none
 math HypotIgnoresSignAndOrder	TestStdMathTrigLaws
 math Log10IsMonotonic	TestStdMathTrigLaws
@@ -814,6 +821,7 @@ net UnixNetwork.UnixAcceptsInDialOrder	TestNetLaws
 net UnixNetwork.WriteThenReadUnixRoundTrips	TestNetLaws
 net loopbackNetwork.OutsideIsDenied	none
 net unixConfinedNetwork.UnixOutsideIsDenied	none
+net LoopbackAddressAgreesWithGo	none
 nettest PipeTransfersTCPListenerFD	none
 option CatchUndoesOrFail	none
 option MapOrMatchesOption	none
@@ -823,6 +831,7 @@ os CodeWhere	TestStdLawsRun
 os EnvironAgreesWithGo	none
 os ErrnoTextIsGos	none
 os GetwdAgreesWithGo	none
+os NumCPUIsAtLeastOne	none
 os PidIsPositiveOnTheHost	none
 os Process.EnvironAgreesWithGetenv	none
 os Process.GetenvIsStable	TestStdHostLawsHold
@@ -1053,6 +1062,7 @@ strconv AppendsFormat	none
 strconv AtoiInvertsItoa	none
 strconv BaseWhere	none
 strconv FormatFloatRoundTrips	none
+strconv FormatUintAndQuoteRuneAreGos	none
 strconv ItoaInvertsAtoi	none
 strconv ParseBoolInvertsFormat	none
 strconv ParseIntInvertsFormat	none
@@ -1252,6 +1262,7 @@ timeout PopBeforeKeepsTheDeadline	TestStdLawsRun
 timeout PopWithinTakesWhatIsThere	TestStdLawsRun
 timeout PopWithinWaitsUpToD	TestStdLawsRun
 timeout QuickBodyWins	TestStdLawsRun
+timeout StopDisarms	none
 toml EncodeRoundTrips	TestTOMLDecode
 toml ReadsGeneratedRecord	TestTOMLDecode
 totp MatchesRFC6238	TestStdProofLawsRun
@@ -1500,6 +1511,8 @@ mcp PullStepEndsAfterEveryPending	none
 option GetOrIsMatch	none
 option IsSomeIsNotNone	none
 rand SplitMixMatchesTheReference	none
+rand StreamAgreesWithGo	none
+rand HostDrawsAgreeWithGo	none
 slices AppendUniqueKeepsOnce	none
 slices IsStrictlySortedIsSortedDeduped	none
 slices WithReplacesOne	none
@@ -1520,6 +1533,7 @@ build BuiltAnswersAgree	none
 cmp MaxMinAreGoBuiltins	none
 config FlagKeyAgreesWithGo	none
 crc32 ChecksumAgreesWithGo	none
+crc32 UpdateAgreesWithGoOverParts	none
 json AppendAgreesWithGo	none
 json CursorAgreesWithGo	none
 math BitCastsRoundTrip	none
@@ -1575,6 +1589,7 @@ ui/raster DamagePaintEqualsFullPaint	none
 ui/raster OpaqueRectIsExact	none
 ui/raster TilesEqualWhole	none
 rpc DieAgreesWithGo	none
+rpc RequestAgreesWithGo	none
 queue ValuesBodyAgreesWithGo	none
 sha512 SumAgreesWithGo	none
 hmac HmacAgreesWithGo	none

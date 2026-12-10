@@ -271,6 +271,12 @@ func place[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32) fails NotEmitted {
 	for r in rels {
 		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecText, Off: off + r.Off, Kind: r.Kind, Sym: r.Sym, Addend: r.Addend})
 	}
+	// The positions e recorded (linePos) become the object's line rows at
+	// their text offsets, which debug.WriteELF64 encodes as .debug_line.
+	let dbg = e.Debug()
+	for i in 0..dbg.PosPc.Len() {
+		c.Obj.AddLine(off+dbg.PosPc[i], dbg.PosFile[i], dbg.PosLine[i], dbg.PosCol[i], dbg.PosStmt[i])
+	}
 }
 
 // mainOnStack is the C-ABI main(argc, argv, envp) of a program linked
@@ -282,6 +288,7 @@ func place[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32) fails NotEmitted {
 // nb2's code gives every callee-saved register back as it found it).
 // NB2-MAIN-STACK.
 func mainOnStack(c mut Ctx, a mut objfmt.Amd64Asm, body uint32) {
+	linePos(a, c.P.Funcs[c.P.Entry].Pos)
 	let here = a.Label()
 	a.PushReg(objfmt.X64Rbx)
 	a.PushReg(objfmt.X64R12)
@@ -331,6 +338,7 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 	}
 	let s = shapeOf(c.P.Types, f.Result, f.Fails)
 	let frame = if checkLeak { uint32(96) } else { uint32(48) }
+	linePos(e, f.Pos)
 	stackGuard(c, e, 16+int(frame)+bufBytes(s)+helperArea)
 	e.Enter(frame)
 	try callInits(c, e)
@@ -445,6 +453,7 @@ func entryNeedsHostConsole(p mir.Program) bool {
 // writes the line and a line feed through the runtime's held standard
 // output (ergo_io_print), as io.Host's Println does on the Go route.
 func hostConsolePrintln(c mut Ctx, a mut objfmt.Amd64Asm) {
+	linePos(a, c.P.Funcs[c.P.Entry].Pos)
 	let print = rtSym(c, "ergo_io_print")
 	a.PushReg(objfmt.X64Rsi)
 	a.PushReg(objfmt.X64Rdx)

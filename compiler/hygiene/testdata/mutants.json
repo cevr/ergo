@@ -1,0 +1,281 @@
+{
+  "about": "compiler/hygiene: the repository's own rules written in Ergo, each the twin of a rule of internal/residue; a row names the rule's function it mutates.",
+  "mutants": [
+    {
+      "name": "hygiene-spec-prose-fence-never-closes",
+      "origin": "wf10 HYGIENE-SPEC-PROSE-HAS-AN-ERGO-TWIN",
+      "file": "compiler/hygiene/prose.ergo",
+      "decl": "SpecProse",
+      "from": "\t\t\tfence = !fence",
+      "to": "\t\t\tfence = true",
+      "rule": "Prose after a closing fence is normative: a fence toggle that never closes loses it.",
+      "killers": [
+        "compiler/hygiene:law:SpecProseKeepsOnlyNormativeLines"
+      ]
+    },
+    {
+      "name": "hygiene-spec-prose-prior-art-never-ends",
+      "origin": "wf10 HYGIENE-SPEC-PROSE-HAS-AN-ERGO-TWIN",
+      "file": "compiler/hygiene/prose.ergo",
+      "decl": "SpecProse",
+      "from": "\t\t\tpriorArt = strings.Contains(strings.ToLower(trimmed), \"prior art\")",
+      "to": "\t\t\tpriorArt = priorArt || strings.Contains(strings.ToLower(trimmed), \"prior art\")",
+      "rule": "A Prior art section ends at the next heading: prose after that heading is normative.",
+      "killers": [
+        "compiler/hygiene:law:SpecProseKeepsOnlyNormativeLines"
+      ]
+    },
+    {
+      "name": "hygiene-spec-prose-keeps-inline-code",
+      "origin": "wf10 HYGIENE-SPEC-PROSE-HAS-AN-ERGO-TWIN",
+      "file": "compiler/hygiene/prose.ergo",
+      "decl": "SpecProse",
+      "from": "\t\tlet mut prose = stripInlineCode(line)",
+      "to": "\t\tlet mut prose = line",
+      "rule": "Inline code is removed from prose, as Go's specCode regexp removes it.",
+      "killers": [
+        "compiler/hygiene:law:SpecProseKeepsOnlyNormativeLines"
+      ]
+    },
+    {
+      "name": "hygiene-spec-allow-clean-listed",
+      "origin": "wf10 HYGIENE-SPEC-ALLOWLIST-JUDGE-HAS-AN-ERGO-TWIN",
+      "file": "compiler/hygiene/allow.ergo",
+      "decl": "SpecRuleProblems",
+      "from": "\t\t} else if hits[idx].Len() == 0 {\n",
+      "to": "\t\t} else if false && hits[idx].Len() == 0 {\n",
+      "rule": "SpecRuleProblems must report a listed file with no hits (it holds the rule now).",
+      "killers": [
+        "compiler/hygiene:law:AllowlistIsExact"
+      ]
+    },
+    {
+      "name": "hygiene-spec-allow-first-five",
+      "origin": "wf10 HYGIENE-SPEC-ALLOWLIST-JUDGE-HAS-AN-ERGO-TWIN",
+      "file": "compiler/hygiene/allow.ergo",
+      "decl": "SpecRuleProblems",
+      "from": "\t\t\tlet upto = if got.Len() < 5 { got.Len() } else { 5 }\n",
+      "to": "\t\t\tlet upto = if got.Len() < 5 { got.Len() } else { got.Len() }\n",
+      "rule": "SpecRuleProblems must name only the first five hits of an unlisted file.",
+      "killers": [
+        "compiler/hygiene:law:AllowlistIsExact"
+      ]
+    },
+    {
+      "name": "hygiene-spec-allow-spaces-owner",
+      "origin": "wf10 HYGIENE-SPEC-ALLOWLIST-JUDGE-HAS-AN-ERGO-TWIN",
+      "file": "compiler/hygiene/allow.ergo",
+      "decl": "ParseSpecAllow",
+      "from": "\t\t\tif h.Before == \"\" || strings.TrimSpace(h.After) == \"\" {\n",
+      "to": "\t\t\tif h.Before == \"\" || false && strings.TrimSpace(h.After) == \"\" {\n",
+      "rule": "ParseSpecAllow must reject a row whose owner is only spaces.",
+      "killers": [
+        "compiler/hygiene:law:AllowlistIsExact"
+      ]
+    },
+    {
+      "name": "hygiene-glossary-wire-substring",
+      "origin": "wf10 HYGIENE-GLOSSARY-HAS-NO-WIRE-CONSTRUCT-ERGO-TWIN",
+      "file": "compiler/hygiene/glossary_wire.ergo",
+      "decl": "termHasWireWord",
+      "from": "\t\t\tif (i == 0 || !isWordByte(lower[i-1])) && (end == lower.Len() || !isWordByte(lower[end])) {\n",
+      "to": "\t\t\tif i >= 0 && end >= i {\n",
+      "rule": "GlossaryWireTerms reports only a whole-word wire in the term, not Wired or Rewire where wire is part of a longer word.",
+      "killers": [
+        "compiler/hygiene:law:GlossaryWireTermsFindsEachTerm"
+      ]
+    },
+    {
+      "name": "hygiene-glossary-wire-term-anywhere",
+      "origin": "wf10 HYGIENE-GLOSSARY-HAS-NO-WIRE-CONSTRUCT-ERGO-TWIN",
+      "file": "compiler/hygiene/glossary_wire.ergo",
+      "decl": "leadingTerm",
+      "from": "\tif at != 0 {\n",
+      "to": "\tif at < 0 {\n",
+      "rule": "GlossaryWireTerms counts only a term at the start of the line, not a bold term opening mid-line.",
+      "killers": [
+        "compiler/hygiene:law:GlossaryWireTermsFindsEachTerm"
+      ]
+    },
+    {
+      "name": "hygiene-glossary-wire-case-fold-dropped",
+      "origin": "wf10 HYGIENE-GLOSSARY-HAS-NO-WIRE-CONSTRUCT-ERGO-TWIN",
+      "file": "compiler/hygiene/glossary_wire.ergo",
+      "decl": "termHasWireWord",
+      "from": "\tlet lower = strings.ToLower(term)\n",
+      "to": "\tlet lower = term\n",
+      "rule": "GlossaryWireTerms folds case, so Wire and WIRE in a term name the construct by its old word.",
+      "killers": [
+        "compiler/hygiene:law:GlossaryWireTermsFindsEachTerm"
+      ]
+    },
+    {
+      "name": "hygiene-work-registry-home-in-xdg",
+      "origin": "wf10 HYGIENE-WORK-SCRIPTS-KEEP-THEIR-REGISTRY-ERGO-TWIN",
+      "file": "compiler/hygiene/work_registry.ergo",
+      "decl": "isSetterBoundary",
+      "from": "\tisSpaceByte(b) || b == byte(59) || b == byte(40)",
+      "to": "\tisSpaceByte(b) || b == byte(59) || b == byte(40) || b == byte(95)",
+      "rule": "HOME= is set only at a line start or after whitespace, ';' or '(' -- the HOME= inside XDG_DATA_HOME= (preceded by '_') does not count.",
+      "killers": [
+        "compiler/hygiene:law:WorkScriptNeedsBothHomes"
+      ]
+    },
+    {
+      "name": "hygiene-work-registry-list-registers",
+      "origin": "wf10 HYGIENE-WORK-SCRIPTS-KEEP-THEIR-REGISTRY-ERGO-TWIN",
+      "file": "compiler/hygiene/work_registry.ergo",
+      "decl": "workScriptRegisters",
+      "from": "\t\tfor cmd in []string{\"init\", \"new\", \"adopt\", \"adopt-rift\", \"import-rift\"} {",
+      "to": "\t\tfor cmd in []string{\"init\", \"new\", \"adopt\", \"adopt-rift\", \"import-rift\", \"list\"} {",
+      "rule": "Only init, new, adopt, adopt-rift and import-rift register a base; list does not.",
+      "killers": [
+        "compiler/hygiene:law:WorkScriptNeedsBothHomes"
+      ]
+    },
+    {
+      "name": "hygiene-work-registry-one-setter-enough",
+      "origin": "wf10 HYGIENE-WORK-SCRIPTS-KEEP-THEIR-REGISTRY-ERGO-TWIN",
+      "file": "compiler/hygiene/work_registry.ergo",
+      "decl": "WorkScriptRegistryFindings",
+      "from": "\tfor setter in []string{\"HOME=\", \"XDG_DATA_HOME=\"} {",
+      "to": "\tfor setter in []string{\"HOME=\"} {",
+      "rule": "A registering script needs both setters: setting only HOME= still reports XDG_DATA_HOME=.",
+      "killers": [
+        "compiler/hygiene:law:WorkScriptNeedsBothHomes"
+      ]
+    },
+    {
+      "name": "hygiene-spec-assumptions-decisions-substring",
+      "origin": "wf10 hygiene-spec-assumptions-are-decided-ergo-twin",
+      "file": "compiler/hygiene/assumptions.ergo",
+      "decl": "hasDecision",
+      "from": "\t\tif matchAt(b, t, start) && (start == 0 || !isWordByte(b[start-1])) && (start+t.Len() == b.Len() || !isWordByte(b[start+t.Len()])) {\n",
+      "to": "\t\tif matchAt(b, t, start) {\n",
+      "rule": "The decisions test is a whole-word test: q12 in decisions does not satisfy q1.",
+      "killers": [
+        "compiler/hygiene:law:AssumptionNeedsItsDecision"
+      ]
+    },
+    {
+      "name": "hygiene-spec-assumptions-left-boundary-dropped",
+      "origin": "wf10 hygiene-spec-assumptions-are-decided-ergo-twin",
+      "file": "compiler/hygiene/assumptions.ergo",
+      "decl": "UndecidedAssumptions",
+      "from": "\t\tif b[i] == byte('q') && (i == 0 || !isWordByte(b[i-1])) {\n",
+      "to": "\t\tif b[i] == byte('q') {\n",
+      "rule": "A q-number preceded by a letter (seq3 assumption) is no match: the left word boundary stands.",
+      "killers": [
+        "compiler/hygiene:law:AssumptionNeedsItsDecision"
+      ]
+    },
+    {
+      "name": "hygiene-spec-history-case-fold-uppercase",
+      "origin": "wf10 HYGIENE-SPEC-RULES-CARRY-NO-HISTORY-ERGO-TWIN",
+      "file": "compiler/hygiene/history.ergo",
+      "decl": "isUpperByte",
+      "from": "\treturn b >= 'A' && b <= 'Z'",
+      "to": "\treturn (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')",
+      "rule": "Uppercase classes are case-sensitive: l3 and d-abc are not history, as Go's pattern has no case fold there.",
+      "killers": [
+        "compiler/hygiene:law:HistoryHitsFindEachForm"
+      ]
+    },
+    {
+      "name": "hygiene-spec-history-unit-id-no-right-boundary",
+      "origin": "wf10 HYGIENE-SPEC-RULES-CARRY-NO-HISTORY-ERGO-TWIN",
+      "file": "compiler/hygiene/history.ergo",
+      "decl": "matchUnitId",
+      "from": "\tlet rightBounded = atWordEnd(s, i+5)",
+      "to": "\tlet rightBounded = true",
+      "rule": "The unit-id form ends on a word boundary: 123abc is not history, as Go's pattern requires the boundary after its letters.",
+      "killers": [
+        "compiler/hygiene:law:HistoryHitsFindEachForm"
+      ]
+    },
+    {
+      "name": "hygiene-spec-history-raw-text-not-prose",
+      "origin": "wf10 HYGIENE-SPEC-RULES-CARRY-NO-HISTORY-ERGO-TWIN",
+      "file": "compiler/hygiene/history.ergo",
+      "decl": "HistoryHits",
+      "from": "\t\tfor m in historyMatches(pl.Prose) {",
+      "to": "\t\tfor m in historyMatches(text) {",
+      "rule": "Hits are read over SpecProse, not the raw text: a hit inside a fence is not reported.",
+      "killers": [
+        "compiler/hygiene:law:HistoryHitsFindEachForm"
+      ]
+    },
+    {
+      "name": "hygiene-spec-retired-go-exemption-dropped",
+      "origin": "wf10 HYGIENE-SPEC-USES-ONE-NAME-PER-FORM-ERGO-TWIN",
+      "file": "compiler/hygiene/retired.ergo",
+      "decl": "retiredExempt",
+      "from": "\tstrings.HasSuffix(before, \"Go\") || strings.HasSuffix(before, \"Go's\")",
+      "to": "\tfalse",
+      "rule": "A retired name that is Go's own construct keeps its name after Go or Go's: dropping the exemption reports it.",
+      "killers": [
+        "compiler/hygiene:law:RetiredNamesFoundExceptGos"
+      ]
+    },
+    {
+      "name": "hygiene-spec-retired-go-anywhere-before",
+      "origin": "wf10 HYGIENE-SPEC-USES-ONE-NAME-PER-FORM-ERGO-TWIN",
+      "file": "compiler/hygiene/retired.ergo",
+      "decl": "retiredExempt",
+      "from": "\tstrings.HasSuffix(before, \"Go\") || strings.HasSuffix(before, \"Go's\")",
+      "to": "\tstrings.Contains(before, \"Go\")",
+      "rule": "Only a Go or Go's immediately before the name exempts it: a Go earlier on the line does not exempt a later bare name.",
+      "killers": [
+        "compiler/hygiene:law:RetiredNamesFoundExceptGos"
+      ]
+    },
+    {
+      "name": "hygiene-spec-retired-word-boundaries-dropped",
+      "origin": "wf10 HYGIENE-SPEC-USES-ONE-NAME-PER-FORM-ERGO-TWIN",
+      "file": "compiler/hygiene/retired.ergo",
+      "decl": "retiredBoundaries",
+      "from": "\t(start == 0 || !isWordByte(s[start-1])) && (end == s.Len() || !isWordByte(s[end]))",
+      "to": "\ttrue",
+      "rule": "A retired name inside a longer word is not a retired name: the word boundaries keep variable and restructure out.",
+      "killers": [
+        "compiler/hygiene:law:RetiredNamesFoundExceptGos"
+      ]
+    },
+    {
+      "name": "hygiene-glossary-status-word-anywhere",
+      "origin": "wf10 HYGIENE-GLOSSARY-CARRIES-NO-STATUS-ERGO-TWIN",
+      "file": "compiler/hygiene/glossary_status.ergo",
+      "decl": "parenthesisedStatusEnd",
+      "from": "\tlet w = statusWordLenAt(s, open+1)",
+      "to": "\tlet mut w = 0\n\tlet mut at = open + 1\n\tfor at < s.Len() && s[at] != ')' {\n\t\tw = statusWordLenAt(s, at)\n\t\tif w > 0 {\n\t\t\tbreak\n\t\t}\n\t\tat += 1\n\t}",
+      "rule": "A status label starts with its status word: '(a planned change)' is no label.",
+      "killers": [
+        "compiler/hygiene:law:GlossaryStatusLabelsFound"
+      ]
+    },
+    {
+      "name": "hygiene-glossary-status-boundary-dropped",
+      "origin": "wf10 HYGIENE-GLOSSARY-CARRIES-NO-STATUS-ERGO-TWIN",
+      "file": "compiler/hygiene/glossary_status.ergo",
+      "decl": "statusWordLenAt",
+      "from": "\t\tif hasFoldAt(s, at, w) && isWordBoundaryAt(s, at+w.Len()) {",
+      "to": "\t\tif hasFoldAt(s, at, w) {",
+      "rule": "The status word ends at a word boundary: '(checkedness)' is no label.",
+      "killers": [
+        "compiler/hygiene:law:GlossaryStatusLabelsFound"
+      ]
+    },
+    {
+      "name": "hygiene-glossary-status-raw-text",
+      "origin": "wf10 HYGIENE-GLOSSARY-CARRIES-NO-STATUS-ERGO-TWIN",
+      "file": "compiler/hygiene/glossary_status.ergo",
+      "decl": "GlossaryStatusLabels",
+      "from": "\tfor _, pl in SpecProse(text) {\n\t\tlet prose = pl.Prose",
+      "to": "\tfor n, prose in strings.Split(text, \"\\n\") {\n\t\tlet pl = ProseLine{Line: n + 1, Prose: prose}",
+      "rule": "Only normative prose is judged: a label in a fenced block is no label.",
+      "killers": [
+        "compiler/hygiene:law:GlossaryStatusLabelsFound"
+      ]
+    }
+  ]
+}

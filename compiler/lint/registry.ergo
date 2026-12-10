@@ -75,7 +75,7 @@ func PrecisionOf(rule string) (int, bool) {
 	(0, false)
 }
 
-// BuiltinRules returns all 73 built-in rules ordered by rule name.
+// BuiltinRules returns all built-in rules ordered by rule name.
 func BuiltinRules() []RuleMeta {
 	[]RuleMeta{
 		ruleDef("added-clone", "L130", SeverityWarning, "call the existing function", false, false),
@@ -245,11 +245,18 @@ func PresetRuleNames(name string) ([]string, bool) {
 	}
 }
 
-test RegistryHasAll73BuiltinsAnd7Presets {
+test RegistryBuiltinsAndPresetsAreConsistent {
 	let mut codes = Map[string, bool]{}
+	let mut names = Map[string, bool]{}
 	for r in allRulesList {
 		assert ValidKebabName(r.Name)
 		assert r.Instead != ""
+		match names.Get(r.Name) {
+		case option.Some:
+			assert false
+		case option.None:
+			names[r.Name] = true
+		}
 		match codes.Get(r.Code) {
 		case option.Some:
 			assert false

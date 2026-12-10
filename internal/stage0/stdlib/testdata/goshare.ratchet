@@ -1,0 +1,9 @@
+# Maximum std-go-share.txt rows per class (TestStdGoShareOnlyFalls); sorted by class, counts only fall.
+computation	46
+# host 113 -> 117 in Landing 503: fs.raw{Link,Exchange} (STD-FS-LINK-AND-EXCHANGE-HAVE-NATIVE-ROWS), fs.rawOwnership4 (STD-FS-OWNERSHIP-HAS-A-NATIVE-ROW) and os.hostNumCPU (STD-OS-NUM-CPU-REPLACES-IMPORT-GO-RUNTIME): each the Go route twin of a native row, deleted with the Go route (NB-7b).
+host	117
+language	12
+library	76
+oracle	23
+provider	108
+type	128

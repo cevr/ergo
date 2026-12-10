@@ -1,6 +1,6 @@
 import bits
 import compiler/objfmt
-import go math
+import math
 
 // ModelEmitter is an objfmt.Emitter that records the forms it is told, as
 // ops, and runs them (Run): sixteen integer registers by amd64's numbers

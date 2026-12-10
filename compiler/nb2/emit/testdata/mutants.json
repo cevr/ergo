@@ -2,6 +2,30 @@
   "about": "compiler/nb2/emit: nb2's direct emitter (E1 frame and core, E2 aggregates and sequences). Rows written in the backend crunch (2026-12-02), each applied once by hand and killed.",
   "mutants": [
     {
+      "name": "cell-provider-plain-thunk-writes-back",
+      "origin": "NB2-CELL-PROVIDER-LAW-RUNS-PLAIN-NATIVE r2",
+      "file": "compiler/nb2/emit/iface.ergo",
+      "decl": "ifaceMethodThunk",
+      "from": "\tif cell && st.Size > 0 {",
+      "to": "\tif c.rcMode && cell && st.Size > 0 {",
+      "rule": "A mut receiver's write-back into its cell is what every copy of the interface value sees, and it must not depend on the tier: gated to the counted tier it is lost in the uncounted image, whose copies keep the moved-out value, which only the plain-tier check can see.",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
+    {
+      "name": "cell-provider-plain-field-read",
+      "origin": "NB2-CELL-PROVIDER-LAW-RUNS-PLAIN-NATIVE r2",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitField",
+      "from": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, f.Off, ft.Size)",
+      "to": "\tcopyLocalSlice(*c, e, ins.D, 0, ins.A, f.Off, if c.rcMode { ft.Size } else { 0 })",
+      "rule": "A field read copies the field's bytes in either tier: made counted-only it leaves the uncounted image reading a stale slot, so a provider's text() answers a string that was never written.",
+      "killers": [
+        "compiler/nb2/emit:CellProvidersShareTheirWrites"
+      ]
+    },
+    {
       "name": "cell-provider-narrow-boxes-forwarders",
       "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
       "file": "compiler/nb2/emit/iface.ergo",
@@ -2030,6 +2054,42 @@
       "rule": "The prologue saves exactly the callee-saved registers the homes name (savedUse), no more: a saved register no local lives in is a frame slot and two instructions the function never needs.",
       "killers": [
         "compiler/nb2/emit:law:SavedRegistersAreExactlyTheUsedOnes"
+      ]
+    },
+    {
+      "name": "nb2-emit-dwarf-linepos-never-records",
+      "origin": "NB2-EMIT-WRITES-DWARF-LINES r1",
+      "file": "compiler/nb2/emit/obs.ergo",
+      "decl": "linePos",
+      "from": "\tif pos.File != \"\" && pos.Line > 0 {\n",
+      "to": "\tif false {\n",
+      "rule": "linePos is the only recording of a function's declaration position: never recording it leaves .debug_line empty, so no text PC resolves to an Ergo file and line.",
+      "killers": [
+        "compiler/nb2/emit:law:EmittedNativeImageMapsTextPcsToErgoLines"
+      ]
+    },
+    {
+      "name": "nb2-emit-dwarf-place-drops-line-rows",
+      "origin": "NB2-EMIT-WRITES-DWARF-LINES r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "place",
+      "from": "\tfor i in 0..dbg.PosPc.Len() {\n",
+      "to": "\tfor i in 0..0 {\n",
+      "rule": "place transfers the assembler's recorded positions into the object's line rows at their text offsets: dropping the transfer leaves the object with no rows for debug.WriteELF64 to encode as .debug_line.",
+      "killers": [
+        "compiler/nb2/emit:law:EmittedNativeImageMapsTextPcsToErgoLines"
+      ]
+    },
+    {
+      "name": "nb2-emit-dwarf-entry-main-has-no-line",
+      "origin": "NB2-EMIT-WRITES-DWARF-LINES r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "entryMainWith",
+      "from": "\tlinePos(e, f.Pos)\n",
+      "to": "\t// linePos dropped\n",
+      "rule": "The C-ABI main wrapper is emitted under the entry function's declaration: without its linePos its PCs resolve to no Ergo file and line (or the previous function's).",
+      "killers": [
+        "compiler/nb2/emit:law:EmittedNativeImageMapsTextPcsToErgoLines"
       ]
     }
   ]

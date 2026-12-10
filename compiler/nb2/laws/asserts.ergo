@@ -12,6 +12,7 @@ import exec
 import fs
 import fstest
 import option
+import strconv
 import strings
 
 // AssertStatus classifies one test body's execution under mir-interp.
@@ -30,12 +31,15 @@ type AssertRefused {}
 type AssertDisagree {}
 
 // AssertResult is the outcome of running one top-level test body through
-// fromcheck, mir, and interp.Run.
+// fromcheck, mir, and interp.Run. Folder is the case's folder, the
+// TestAmbient the runner bound ("" when it gave none), which the runner
+// removed when the case ended.
 type AssertResult {
 	Pkg    string,
 	Name   string,
 	Status AssertStatus,
 	Msg    string,
+	Folder string,
 }
 
 // AssertSummary aggregates outcomes across all selected top-level tests.
@@ -79,48 +83,53 @@ func selectTests(d load.Typed, pkgPath string) []assertCandidate {
 	out
 }
 
-func runOneAssert(loaded Loaded, trimmed load.Program, c assertCandidate, steps int) AssertResult {
-	let prog = fromcheck.Program(trimmed, c.pkg, c.name, loaded.Rows) catch {
+func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder string) AssertResult {
+	let prog0 = fromcheck.ProgramOn(pb, c.pkg, c.name) catch {
 	case fromcheck.Refused as rf:
-		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: rf.Why}
+		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: rf.Why, Folder: folder}
 	}
-	let preR = callInterp(prog, []interp.V{}, steps)
+	let (prog, args) = caseAmbient(prog0, folder)
+	let preR = callInterp(prog, args, steps)
 	let ssa = mir.ProgramToSSA(prog)
 	for fi in 0..ssa.Funcs.Len() {
 		let errs = mir.Verify(ssa, fi)
 		if errs.Len() > 0 {
-			return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertDisagree, Msg: "ssa verify: " + errs[0]}
+			return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertDisagree, Msg: "ssa verify: " + errs[0], Folder: folder}
 		}
 	}
-	let ssaR = callInterp(ssa, []interp.V{}, steps)
+	let ssaR = callInterp(ssa, args, steps)
 	if ssaR.Kind != preR.Kind || ssaR.Msg != preR.Msg {
 		return AssertResult{
 			Pkg:    c.pkg,
 			Name:   c.name,
 			Status: AssertDisagree,
 			Msg:    "ssa differs from pre-ssa: ssa=\(ssaR.Msg) pre=\(preR.Msg)",
+			Folder: folder,
 		}
 	}
 	if preR.Kind == interp.RValue {
-		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertPass, Msg: ""}
+		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertPass, Msg: "", Folder: folder}
 	}
 	if preR.Kind == interp.RDefect {
 		if strings.HasPrefix(preR.Msg, "nb2: ") || strings.HasPrefix(preR.Msg, "nb2 interp: ") || strings.HasPrefix(preR.Msg, "step limit") {
-			return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: preR.Msg}
+			return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: preR.Msg, Folder: folder}
 		}
 		let msg = if strings.HasPrefix(preR.Msg, "panic: assert failed at ") {
 			preR.Msg[7:preR.Msg.Len()]
 		} else {
 			preR.Msg
 		}
-		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: msg}
+		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: msg, Folder: folder}
 	}
-	AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: "unexpected failure"}
+	AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: "unexpected failure", Folder: folder}
 }
 
 // RunAsserts runs every zero-argument top-level test body in loaded's target
-// packages through fromcheck, SSA verification, and interp.Run.
-func RunAsserts(loaded Loaded, opts Options) AssertSummary {
+// packages through fromcheck, SSA verification, and interp.Run. Each case
+// gets a fresh folder as its TestAmbient (the Go route's TestFolderOpen)
+// under opts.NativeDir, and the runner removes it when the case ends,
+// whatever its outcome.
+func RunAsserts(loaded Loaded, opts Options) AssertSummary needs fs.Files | fs.Writes {
 	let mut targetSet = Map[string, bool]{}
 	for t in loaded.Targets {
 		targetSet = targetSet.Put(t, true)
@@ -130,6 +139,8 @@ func RunAsserts(loaded Loaded, opts Options) AssertSummary {
 	let mut failed = 0
 	let mut refused = 0
 	let mut disagree = 0
+	let mut pb = fromcheck.NewPb(loaded.Program, false)
+	fromcheck.SetRows(&pb, loaded.Rows)
 	for i, dep in loaded.Program.Loaded {
 		if targetSet.Get(dep.Path) == option.None {
 			continue
@@ -139,9 +150,28 @@ func RunAsserts(loaded Loaded, opts Options) AssertSummary {
 		if cands.Len() == 0 {
 			continue
 		}
-		let trimmed = trimProgram(loaded, dep.Path)
 		for c in cands {
-			let r = runOneAssert(loaded, trimmed, c, opts.StepBudget)
+			let mut folderFailure = ""
+			let folder = caseFolder(opts.NativeDir, results.Len()) catch {
+			case fs.Denied as d:
+				folderFailure = "case folder: denied " + d.Path
+				""
+			case fs.Failed as f:
+				folderFailure = "case folder: failed " + f.Path
+				""
+			}
+			if folderFailure != "" {
+				refused = refused + 1
+				results = results.Append(AssertResult{Pkg: dep.Path, Name: c.name, Status: AssertRefused, Msg: folderFailure, Folder: ""})
+				continue
+			}
+			let r = runOneAssert(&pb, c, opts.StepBudget, folder)
+			if opts.NativeDir != "" && folderEnds(r.Status) {
+				fs.RemoveAll(folder) catch {
+				case fs.Denied:
+				case fs.Failed:
+				}
+			}
 			match r.Status {
 			case AssertPass:
 				passed = passed + 1
@@ -162,6 +192,32 @@ func RunAsserts(loaded Loaded, opts Options) AssertSummary {
 		Refused:  refused,
 		Disagree: disagree,
 	}
+}
+
+// folderEnds is whether the runner removes a case's folder when the case
+// ends: every outcome removes it, a failed case's included, so the next
+// case never sees this one's files (runtime.md, Tests 11).
+func folderEnds(s AssertStatus) bool {
+	match s {
+	case AssertFail:
+		true
+	case _:
+		true
+	}
+}
+
+// caseFolder is the case's TestAmbient folder: base/ergo-case-N, made
+// empty here so the case starts with one (the Go route's TestFolderOpen).
+// Without a base the interpreter has no host to make one and the name
+// alone is the folder.
+func caseFolder(base string, n int) string fails fs.Denied | fs.Failed needs fs.Writes {
+	let name = "ergo-case-" + strconv.Itoa(n+1)
+	if base == "" {
+		return name
+	}
+	let path = base + "/" + name
+	try fs.Writes.MkdirAll(path)
+	path
 }
 
 // FormatAssertReport prints each test's outcome in the Go route's harness
@@ -206,7 +262,9 @@ law FailingAssertReportsFailLine() {
 	case LoadError:
 		return false
 	}
-	let sum = RunAsserts(loaded, DefaultOptions(""))
+	let sum = with context { fs.Files: mem, fs.Writes: mem } {
+		RunAsserts(loaded, DefaultOptions(""))
+	}
 	let rep = FormatAssertReport(sum)
 	if sum.Passed != 1 || sum.Failed != 1 || sum.Refused != 0 || sum.Disagree != 0 {
 		return false
@@ -238,7 +296,7 @@ law FailingAssertReportsFailLine() {
 // first line on standard error, that report after "panic: ", as the Go
 // route's panic of the assertion. A difference is a disagree; a native
 // refusal keeps the interpreter's result.
-func RunAssertsNative(loaded Loaded, opts Options) AssertSummary needs fs.Writes | exec.Runner {
+func RunAssertsNative(loaded Loaded, opts Options) AssertSummary needs fs.Files | fs.Writes | exec.Runner {
 	let s = RunAsserts(loaded, opts)
 	let mut out = []AssertResult{}
 	let mut disagree = s.Disagree
