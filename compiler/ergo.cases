@@ -1,5 +1,9 @@
 property main.AllocationRespectsInterference tape h1:nDhBj0LSI6jEnkMaSG4beoRIG98Jphs3R21P7KqoV8E= 1,0,42fa440f7520c79b
 property main.BuiltinEncodeWritesTheWiredRow tape h1:ZC3hMrt0bMxbiAxRiGvTiZ0twzykhttVNFYJbB6DTzY= -
+property main.CatchOnGenericOperationCallLowers tape h1:ZeVHu1u+QET4PofmV8KaYmR0TTmdLxOIW4gCoibzdU0= -
+property main.CatchOnGenericOperationCallLowers tape h1:NIj/ANa0WIowAbsGcWvFMl9403m8uZ08XR7/7efMr0s= -
+property main.CatchOnGenericOperationCallLowers tape h1:BY0f2UAbWz1WbJd1fb772tQFOdHKeuljqzbW7IQxZLI= -
+property main.CatchOnGenericOperationCallLowers tape h1:3tw9/L5fzwM5kjCzIVfRL1cFNjb26TN8oodAHwl+uq8= -
 property main.CheckAllAgreesWithParts tape h1:HD3cM0YWKstfoMEdyThG7lw5zXdxdGmtHqNNfjBsy8Q= -
 property main.CheckAllLintParsesOnlyWhatAnEditReaches tape h1:7iQiyECgyVkJGAvWVpB6DP7mkh4csBV3zMIna9xG9zs= -
 property main.CheckErrorsEndTheRoute tape h1:YY6tiDMJL/br4yd5BQFlwuZBOPua4aGpyWY0Ldafk6I= 1,8000000000000000

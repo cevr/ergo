@@ -325,7 +325,7 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 			}
 			continue
 		}
-		if try catchUnionArm(pb, fb, h, tag, &caught, arm, d, end) {
+		if try catchUnionArm(pb, fb, h, tag, &caught, arm, d, end, ce.X) {
 			continue
 		}
 		let body = newLabel(fb)
@@ -334,7 +334,7 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 		for j in 0..k {
 			let p = syntax.Item(tr, arm.Types, j)
 			let miss = if j == k-1 { next } else { newLabel(fb) }
-			try failTest(pb, fb, p, h, tag, miss, &caught)
+			try failTest(pb, fb, p, h, tag, miss, &caught, ce.X)
 			jump(fb, body)
 			if j < k-1 {
 				label(fb, miss)
@@ -380,10 +380,15 @@ func catchRest(pb mut Pb, fb mut Fb, arm syntax.CatchArm) bool fails Refused {
 // failTest tests a catch arm's pattern (T, T as e, _, a | list) against
 // the caught failure: falls through on a match, else jumps to no; it
 // marks in caught each failure the pattern takes.
-func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int, no int, caught mut []bool) fails Refused {
+func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int, no int, caught mut []bool, ceX dense.ID[syntax.Node]) fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	match syntax.ViewOf(tr, p) {
 	case syntax.AsPattern as ap:
+		let name = try patName(pb, fb, ap.X)
+		if !holdsFailure(pb, h, name) {
+			try unreachedCatchAs(pb, fb, h, ap, name, no, ceX)
+			return
+		}
 		let i = try failIndex(pb, fb, h, try patName(pb, fb, ap.X))
 		(*caught)[i] = true
 		try tagIs(fb, tag, i, no)
@@ -397,7 +402,7 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 		let k = syntax.Len(op.Alts)
 		for j in 0..k {
 			let miss = if j == k-1 { no } else { newLabel(fb) }
-			try failTest(pb, fb, syntax.Item(tr, op.Alts, j), h, tag, miss, caught)
+			try failTest(pb, fb, syntax.Item(tr, op.Alts, j), h, tag, miss, caught, ceX)
 			jump(fb, hit)
 			if j < k-1 {
 				label(fb, miss)
@@ -414,6 +419,10 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 			}
 			return
 		}
+		if !holdsFailure(pb, h, name) {
+			try unreachedCatchName(pb, fb, h, name, no, ceX)
+			return
+		}
 		let i = try failIndex(pb, fb, h, name)
 		(*caught)[i] = true
 		try tagIs(fb, tag, i, no)
@@ -425,7 +434,7 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 // variant of U the call can fail with and binds the failure at U
 // (rows.md, Catch 9). It emits the arm's tests, bodies and the label an
 // unmatched failure goes on at.
-func catchUnionArm(pb mut Pb, fb mut Fb, h handler, tag int, caught mut []bool, arm syntax.CatchArm, d int, end int) bool fails Refused {
+func catchUnionArm(pb mut Pb, fb mut Fb, h handler, tag int, caught mut []bool, arm syntax.CatchArm, d int, end int, ceX dense.ID[syntax.Node]) bool fails Refused {
 	if syntax.Len(arm.Types) != 1 {
 		return false
 	}
@@ -441,6 +450,12 @@ func catchUnionArm(pb mut Pb, fb mut Fb, h handler, tag int, caught mut []bool, 
 		}
 	}
 	if todo.Len() == 0 {
+		let decl = try genericCallFailset(pb, fb, ceX, h.failset)
+		for f in decl {
+			if f == u || variantIndexOf(pb, u, f) >= 0 {
+				return true
+			}
+		}
 		return false
 	}
 	let mut bind = -1
@@ -573,6 +588,137 @@ func failIndex(pb mut Pb, fb mut Fb, h handler, name string) int fails Refused {
 		}
 	}
 	refuse("catch: \(name) is not a failure of the call")
+}
+
+// genericCallFailset is the declared, substituted and union-expanded
+// failure set of the call expression x (a bare/Self operation call in a
+// member law or a constraint-parameter method call whose concrete provider
+// fails a narrower row than the operation's declared row).
+func genericCallFailset(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], concrete []int) []int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let c = try unparen(pb, fb, x)
+	let ce = match syntax.ViewOf(tr, c) {
+	case syntax.CallExpr as call:
+		call
+	case _:
+		return []int{}
+	}
+	let pn = try pnode(pb, fb, c)
+	let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, pn)
+	if ix > 0 {
+		let d = try typedOf(pb, fb)
+		let to = d.T.Calls[ix-1]
+		let ops = store.OperandsOf(d.S, to.Callee.Sig)
+		if store.KindOfType(d.S, to.Callee.Sig) == store.KSig && ops.Len() >= 3 {
+			let ii = dense.SideOf((try sidesFb(pb, fb)).instAt, pn)
+			if ii > 0 {
+				let mut targs = []int{}
+				for a in d.T.Insts[ii-1].Args {
+					targs = targs.Append(try typeIn(pb, fb.pkg, a, fb.subst))
+				}
+				let raw = try failsOf(pb, fb.pkg, ops[ops.Len()-2], targs)
+				return expandUnionFailures(pb, raw)
+			}
+			if to.Callee.Params.Len() == 0 {
+				let raw = try failsOf(pb, fb.pkg, ops[ops.Len()-2], fb.subst)
+				return expandUnionFailures(pb, raw)
+			}
+		}
+		return expandUnionFailures(pb, concrete)
+	}
+	let sigOpt = match try checkedType(pb, fb, ce.Fun) {
+	case option.Some as t:
+		option.Some{Value: t.Value}
+	case option.None:
+		match syntax.ViewOf(tr, ce.Fun) {
+		case syntax.IndexExpr as idx:
+			try checkedType(pb, fb, idx.X)
+		case _:
+			option.None
+		}
+	}
+	match sigOpt {
+	case option.Some as sig:
+		let s = (try typedOf(pb, fb)).S
+		if store.KindOfType(s, sig.Value) == store.KSig {
+			let ops = store.OperandsOf(s, sig.Value)
+			if ops.Len() >= 3 {
+				let raw = try failsOf(pb, fb.pkg, ops[ops.Len()-2], fb.subst)
+				return expandUnionFailures(pb, raw)
+			}
+		}
+	case option.None:
+	}
+	[]int{}
+}
+
+func expandUnionFailures(pb mut Pb, fs []int) []int {
+	let mut out = []int{}
+	let mut work = []int{}
+	for f in fs {
+		work = work.Append(f)
+	}
+	for work.Len() > 0 {
+		let cur = work[work.Len()-1]
+		work = work[0 : work.Len()-1]
+		if !slices.Contains(out, cur) {
+			out = out.Append(cur)
+			if cur >= 0 && cur < pb.tab.Types.Len() && pb.tab.Types[cur].Kind == mir.KUnion {
+				for v in pb.tab.Types[cur].Variants {
+					work = work.Append(v)
+				}
+			}
+		}
+	}
+	out
+}
+
+func catchBindType(pb mut Pb, fb mut Fb, ap syntax.AsPattern) int fails Refused {
+	match expr.DefType((try typedOf(pb, fb)).T, try pnode(pb, fb, ap.Name)) {
+	case option.Some as t:
+		try typeIn(pb, fb.pkg, t.Value, fb.subst)
+	case option.None:
+		-1
+	}
+}
+
+func findDeclaredFail(pb mut Pb, decl []int, name string, want int) option.Option[int] {
+	for f in decl {
+		if want >= 0 {
+			if f == want {
+				return option.Some{Value: f}
+			}
+		} else if pb.tab.Types[f].Name == name {
+			return option.Some{Value: f}
+		}
+	}
+	option.None
+}
+
+func unreachedCatchAs(pb mut Pb, fb mut Fb, h handler, ap syntax.AsPattern, name string, no int, ceX dense.ID[syntax.Node]) fails Refused {
+	let decl = try genericCallFailset(pb, fb, ceX, h.failset)
+	let bt = try catchBindType(pb, fb, ap)
+	match findDeclaredFail(pb, decl, name, bt) {
+	case option.Some as ft:
+		if try text(pb, fb, ap.Name) != "_" {
+			let b = newLocal(fb, ft.Value)
+			emit(fb, ins(mir.OZero, b, -1, -1, -1))
+			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, ap.Name), b)
+		}
+		jump(fb, no)
+	case option.None:
+		refuse("catch: \(name) is not a failure of the call")
+	}
+}
+
+func unreachedCatchName(pb mut Pb, fb mut Fb, h handler, name string, no int, ceX dense.ID[syntax.Node]) fails Refused {
+	let decl = try genericCallFailset(pb, fb, ceX, h.failset)
+	match findDeclaredFail(pb, decl, name, -1) {
+	case option.Some:
+		jump(fb, no)
+	case option.None:
+		refuse("catch: \(name) is not a failure of the call")
+	}
 }
 
 func tagIs(fb mut Fb, tag int, i int, no int) fails Refused {
