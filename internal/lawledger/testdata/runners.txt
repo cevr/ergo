@@ -1514,6 +1514,7 @@ build BuiltAnswersAgree	none
 cmp MaxMinAreGoBuiltins	none
 config FlagKeyAgreesWithGo	none
 crc32 ChecksumAgreesWithGo	none
+crc32 UpdateAgreesWithGoOverParts	none
 json AppendAgreesWithGo	none
 json CursorAgreesWithGo	none
 math BitCastsRoundTrip	none

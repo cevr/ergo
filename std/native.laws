@@ -346,7 +346,8 @@ github.com/cevr/ergo/runtime/v1/csv.CSVScan	csv.ScanAgreesWithGo
 github.com/cevr/ergo/runtime/v1.TOMLParse	toml.ReadsGeneratedRecord
 github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256.HasherAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256.HasherAgreesWithGo
-hash/crc32.Update	crc32.ChecksumAgreesWithGo
+hash/crc32.Table	crc32.UpdateAgreesWithGoOverParts
+hash/crc32.Update	crc32.UpdateAgreesWithGoOverParts
 github.com/cevr/ergo/runtime/v1/digest.Base64StdEncode	base64.EncodeAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Base64URLEncode	base64.EncodeAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Base64StdDecode	base64.DecodeAgreesWithGo
