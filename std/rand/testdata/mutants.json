@@ -26,6 +26,82 @@
         "std/rand:law:SplitMixMatchesTheReference"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "rand-stream-carry",
+      "origin": "wf10 STD-RAND-STREAM-HAS-AN-ERGO-BODY",
+      "file": "std/rand/stream.ergo",
+      "decl": "Uint64",
+      "from": "\tlet (nhi, _) = bits.Add64(hi, uint64(6364136223846793005), c)",
+      "to": "\tlet (nhi, _) = bits.Add64(hi, uint64(6364136223846793005), c&uint64(0))", 
+      "rule": "The 128-bit add carries from lo into hi, as Go's pcg next does.",
+      "killers": [
+        "std/rand:law:StreamAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "rand-stream-dxsm-shift",
+      "origin": "wf10 STD-RAND-STREAM-HAS-AN-ERGO-BODY",
+      "file": "std/rand/stream.ergo",
+      "decl": "Uint64",
+      "from": "\tx = x ^ (x >> 48)",
+      "to": "\tx = x ^ (x >> 32)",
+      "rule": "DXSM's second xorshift is by 48, as Go's pcg Uint64 does.",
+      "killers": [
+        "std/rand:law:StreamAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "rand-stream-intn-threshold",
+      "origin": "wf10 STD-RAND-STREAM-HAS-AN-ERGO-BODY",
+      "file": "std/rand/stream.ergo",
+      "decl": "intNOver",
+      "from": "\t\tfor lo < thresh {",
+      "to": "\t\tfor lo < thresh&uint64(0) {",
+      "rule": "uint64n rejects a low half below thresh, as Go's does.",
+      "killers": [
+        "std/rand:law:StreamAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "rand-stream-bytes-order",
+      "origin": "wf10 STD-RAND-STREAM-HAS-AN-ERGO-BODY",
+      "file": "std/rand/stream.ergo",
+      "decl": "Bytes",
+      "from": "\t\t\tout = out.Append(byte((v >> uint64(8*j)) & uint64(0xff)))",
+      "to": "\t\t\tout = out.Append(byte((v >> uint64(56-8*j)) & uint64(0xff)))",
+      "rule": "Bytes takes each draw low byte first, as Go's does.",
+      "killers": [
+        "std/rand:law:StreamAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "rand-host-draw-intn-body-bounds",
+      "origin": "wf10 STD-RAND-HOST-DRAWS-HAVE-NATIVE-ROWS",
+      "file": "std/rand/hostdraws.ergo",
+      "decl": "hostIntNVia",
+      "from": "\tintNOver(draw, n)",
+      "to": "\tintNOver(draw, n) + 1",
+      "rule": "hostIntNVia (hostIntNBody) returns a value in 0..n-1 (including 0 for IntN(1)).",
+      "killers": [
+        "std/rand:law:HostDrawsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "rand-host-draw-float64-body-bounds",
+      "origin": "wf10 STD-RAND-HOST-DRAWS-HAVE-NATIVE-ROWS",
+      "file": "std/rand/hostdraws.ergo",
+      "decl": "hostFloat64Via",
+      "from": "\tfloat64Over(draw)",
+      "to": "\tfloat64Over(draw) + 1.0",
+      "rule": "hostFloat64Via (hostFloat64Body) returns a value in [0, 1).",
+      "killers": [
+        "std/rand:law:HostDrawsAgreeWithGo"
+      ]
     }
   ]
 }
