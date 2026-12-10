@@ -56,6 +56,27 @@ test SemanticRuleBannedWords {
 	assert semRuleLines(cleanOut, "banned-words") == []int{}
 }
 
+// Catches mutant lint-agree-positional-pattern-binder: a positional
+// element of a case pattern's composite literal binds, so its name is a
+// definition the banned-words check flags by that name.
+law SemanticRuleBannedWordsPositionalBinder() {
+	let opts = WordOptions{
+		Words:    []string{"shape"},
+		Verbs:    DefaultGenericVerbs(),
+		Glossary: "",
+		Avoid:    []AvoidTerm{},
+	}
+	let src = "import option\nfunc g(o option.Option[int]) int {\n\tmatch o {\n\tcase option.Some{shape}:\n\t\t0\n\tcase option.None:\n\t\t1\n\t}\n}\n"
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", src)}},
+	}, false)
+	assert !inp.Units[0].Files[0].Parsed.Failed
+	let mut out = []Finding{}
+	CheckBannedWords(inp, BuildProgramGraph(inp), SeverityWarning, opts, &out)
+	assert semRuleLines(out, "banned-words") == []int{4}
+	true
+}
+
 test SemanticRuleDeprecated {
 	// Catches mutant lint-sem-deprecated-cross-pkg.
 	let aDepSrc = "// Old computes n.\n//\n// Deprecated: use Current instead.\nfunc Old(n int) int { n }\n"
@@ -143,6 +164,46 @@ test SemanticRuleWithAtEntry {
 	let mut cleanOut = []Finding{}
 	CheckWithAtEntry(cleanInp, BuildProgramGraph(cleanInp), SeverityWarning, opts, &cleanOut)
 	assert semRuleLines(cleanOut, "with-at-entry") == []int{}
+}
+
+// Catches mutant lint-agree-fieldless-record-value-in-with: an imported
+// record of no fields given bare as a context value (mem.Expanding) is
+// the program implementation the entry picks away from the entry.
+law SemanticRuleWithAtEntryFieldlessImportedValue() {
+	let opts = FunctionOptions{[]string{}}
+	let domSrc = "type Store { Get() int }\n"
+	let memSrc = "import m/dom\ntype Expanding {} implements dom.Store\nfunc Get(x Expanding) int { 1 }\n"
+	let pSrc = "import m/dom\nimport m/mem\nfunc run() int needs dom.Store { dom.Store.Get() }\nfunc Bad() int {\n\twith context { dom.Store: mem.Expanding } { run() }\n}\n"
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/dom", dir: "dom", name: "dom", isEntry: false, isDep: false, files: [](string, string){("dom/dom.ergo", domSrc)}},
+		semUnitSpec{path: "m/mem", dir: "mem", name: "mem", isEntry: false, isDep: false, files: [](string, string){("mem/mem.ergo", memSrc)}},
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", pSrc)}},
+	}, true)
+	assert !inp.Units[0].Files[0].Parsed.Failed && !inp.Units[1].Files[0].Parsed.Failed && !inp.Units[2].Files[0].Parsed.Failed
+	let mut out = []Finding{}
+	CheckWithAtEntry(inp, BuildProgramGraph(inp), SeverityWarning, opts, &out)
+	assert semRuleLines(out, "with-at-entry") == []int{5}
+	true
+}
+
+// Catches mutant lint-agree-dotless-program-package: a dotless program
+// package (m/mem) is no std package, so picking its implementation away
+// from the entry is reported.
+law SemanticRuleWithAtEntryDotlessProgramType() {
+	let opts = FunctionOptions{[]string{}}
+	let domSrc = "type Store { Get() int }\n"
+	let memSrc = "import m/dom\ntype FakeStore {} implements dom.Store\nfunc Get(x FakeStore) int { 1 }\n"
+	let pSrc = "import m/dom\nimport m/mem\nfunc run() int needs dom.Store { dom.Store.Get() }\nfunc Bad() int {\n\twith context { dom.Store: mem.FakeStore{} } { run() }\n}\n"
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/dom", dir: "dom", name: "dom", isEntry: false, isDep: false, files: [](string, string){("dom/dom.ergo", domSrc)}},
+		semUnitSpec{path: "m/mem", dir: "mem", name: "mem", isEntry: false, isDep: false, files: [](string, string){("mem/mem.ergo", memSrc)}},
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", pSrc)}},
+	}, true)
+	assert !inp.Units[0].Files[0].Parsed.Failed && !inp.Units[1].Files[0].Parsed.Failed && !inp.Units[2].Files[0].Parsed.Failed
+	let mut out = []Finding{}
+	CheckWithAtEntry(inp, BuildProgramGraph(inp), SeverityWarning, opts, &out)
+	assert semRuleLines(out, "with-at-entry") == []int{5}
+	true
 }
 
 test SemanticRuleCapabilityOutsideOwner {

@@ -1642,6 +1642,44 @@ func inferContextExprOwner(
 	("", "", false)
 }
 
+// ImportedFieldlessRecordSelectorResolvesToItsPackage: an imported record
+// of no fields given bare as a value (mem.Expanding) resolves to its
+// owning package and name, with no typed entry to read. Catches mutant
+// lint-agree-fieldless-record-value-in-with.
+law ImportedFieldlessRecordSelectorResolvesToItsPackage() {
+	let domSrc = "type Store { Get() int }\n"
+	let memSrc = "import m/dom\ntype Expanding {} implements dom.Store\nfunc Get(x Expanding) int { 1 }\n"
+	let pSrc = "import m/dom\nimport m/mem\nfunc run() int needs dom.Store { dom.Store.Get() }\nfunc Bad() int {\n\twith context { dom.Store: mem.Expanding } { run() }\n}\n"
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/dom", dir: "dom", name: "dom", isEntry: false, isDep: false, files: [](string, string){("dom/dom.ergo", domSrc)}},
+		semUnitSpec{path: "m/mem", dir: "mem", name: "mem", isEntry: false, isDep: false, files: [](string, string){("mem/mem.ergo", memSrc)}},
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", pSrc)}},
+	}, true)
+	assert !inp.Units[2].Files[0].Parsed.Failed
+	let unitByPkg = Map[string, int]{"m/dom": 0, "m/mem": 1, "m/p": 2}
+	let unitAliases = []Map[string, string]{Map[string, string]{"dom": "m/dom", "mem": "m/mem"}}
+	let f = inp.Units[2].Files[0]
+	let t = f.Parsed.Tree
+	let mut selIdx = -1
+	for i in 0..syntax.NumNodes(t) {
+		let n = syntax.NodeAt(t, i)
+		if syntax.KindOf(t, n) == syntax.KSelectorExpr && NodeText(f.Parsed, syntax.SelectorExprOf(t, n).Sel) == "Expanding" {
+			selIdx = i
+		}
+	}
+	assert selIdx >= 0
+	let selNode = syntax.NodeAt(t, selIdx)
+	let mut ok = false
+	match inp.Units[2].Typed {
+	case option.Some{Value: td}:
+		let pnodeTypes = slices.Repeat([]dense.Opt[store.TKey]{dense.NoID[store.TKey]()}, bind.Written(td.K.Ps)+1)
+		let (ownerPkg, ownerName, ownerForeign) = inferContextExprOwner(inp, unitByPkg, 2, 0, td, pnodeTypes, unitAliases, selNode, 0)
+		ok = ownerPkg == "m/mem" && ownerName == "Expanding" && !ownerForeign
+	case option.None:
+	}
+	ok
+}
+
 // programUnitPkg reports whether path names a package of the program's
 // own modules: a module path need not hold a dot (the compiler module's
 // compiler/check/contentmap), so a dotless path is std only when no
