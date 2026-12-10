@@ -612,6 +612,57 @@
       "killers": [
         "modules/render/api:law:Api.HitIsTheTreesLastFill"
       ]
+    },
+    {
+      "name": "render-pace-due-skips-future-event",
+      "origin": "RENDER-FRAME-NEXT-DUE-AND-REASONS",
+      "file": "modules/render/pace/pace.ergo",
+      "decl": "NextDueAt",
+      "from": "if rig.Before(now, e.At) && (!found || rig.Before(e.At, best)) {",
+      "to": "if rig.Before(now, e.At) && (!found || rig.Before(best, e.At)) {",
+      "rule": "The earliest future change owes the next frame: after the step key at frame 26 the jump event at frame 34, not the step key at frame 46, wakes the loop.",
+      "anchor": {
+        "tests": [
+          "modules/render/pace:law:DueIsEnough"
+        ]
+      },
+      "killers": [
+        "modules/render/pace:law:DueIsEnough"
+      ]
+    },
+    {
+      "name": "render-pace-blend-reports-idle",
+      "origin": "RENDER-FRAME-NEXT-DUE-AND-REASONS",
+      "file": "modules/render/pace/pace.ergo",
+      "decl": "NextDueAt",
+      "from": "if blending(snap) {\n\t\treturn (EveryFrame, []Reason{Timeline})\n\t}",
+      "to": "if blending(snap) {\n\t\treturn (Idle, []Reason{Timeline})\n\t}",
+      "rule": "An active blend owes a frame every tick: during the walk blend the mixing pose changes each tick.",
+      "anchor": {
+        "tests": [
+          "modules/render/pace:law:DueIsEnough"
+        ]
+      },
+      "killers": [
+        "modules/render/pace:law:DueIsEnough"
+      ]
+    },
+    {
+      "name": "render-pace-drops-reason-count",
+      "origin": "RENDER-FRAME-NEXT-DUE-AND-REASONS",
+      "file": "modules/render/pace/pace.ergo",
+      "decl": "CountReasons",
+      "from": "Timeline: out.Reasons.Timeline + 1",
+      "to": "Timeline: out.Reasons.Timeline",
+      "rule": "A timeline-drawn frame records its Timeline reason: the tallies cover every drawn frame.",
+      "anchor": {
+        "tests": [
+          "modules/render/pace:law:ReasonsAccountForFrames"
+        ]
+      },
+      "killers": [
+        "modules/render/pace:law:ReasonsAccountForFrames"
+      ]
     }
   ]
 }
