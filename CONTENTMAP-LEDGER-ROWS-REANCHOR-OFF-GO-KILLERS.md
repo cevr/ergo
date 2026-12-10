@@ -3,7 +3,7 @@ Goal of the whole effort (owner, verbatim): "Yeah, I should say to restate our g
 # CONTENTMAP-LEDGER-ROWS-REANCHOR-OFF-GO-KILLERS (branch ember/contentmap-ledger-rows-reanchor-off-go-killers, base a7d3a2b95bcefe51704bef0fd149a4dfc24d6558 = origin wf10/g503-merge: main 502 with the accepted heads of Landing 503 merged, the tree main 503 will have)
 
 ## Why
-Each of these 1 rows of compiler/contentmap/testdata/mutants.json names at least one Ergo killer of its own package (`compiler/contentmap:law:<Law>` or `compiler/contentmap:test:<Name>`) and is killed fresh through it: derive-expand-vm-budget-unscaled. Today their only killers are Go tests (internal/selfhostcheck:TestCompilerCheckAgrees), so the rows die with the Go tree. The mutant of a row does not change (same file, from, to): only what kills it.
+Each of these 1 rows of compiler/contentmap/testdata/mutants.json names at least one Ergo killer of its own package (`compiler/contentmap:law:<Law>` or `compiler/contentmap:<TestName>`) and is killed fresh through it: derive-expand-vm-budget-unscaled. Today their only killers are Go tests (internal/selfhostcheck:TestCompilerCheckAgrees), so the rows die with the Go tree. The mutant of a row does not change (same file, from, to): only what kills it.
 
 ## Done (the law)
 From the repository root, after `go build -o bin/ergo ./cmd/ergo`, this line exits 0 (it was written for the Linux host; the memory scope and the timeout wrapper are removed here; a scratch path under /tmp may be any scratch directory of yours):

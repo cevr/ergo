@@ -3,7 +3,7 @@ Goal of the whole effort (owner, verbatim): "Yeah, I should say to restate our g
 # EVAL-LEDGER-ROWS-REANCHOR-OFF-GO-KILLERS (branch ember/eval-ledger-rows-reanchor-off-go-killers, base a7d3a2b95bcefe51704bef0fd149a4dfc24d6558 = origin wf10/g503-merge: main 502 with the accepted heads of Landing 503 merged, the tree main 503 will have)
 
 ## Why
-Each of these 3 rows of compiler/eval/testdata/mutants.json names at least one Ergo killer of its own package (`compiler/eval:law:<Law>` or `compiler/eval:test:<Name>`) and is killed fresh through it: derive-expand-native-frombytes, derive-expand-native-package-regex, testexec-runs-bodies-kinds-uncounted. Today their only killers are Go tests (internal/selfhostcheck:TestDeriveExpandAgreesWithGo, internal/selfhostcheck:TestSelfHostedTestAgreesWithErgo), so the rows die with the Go tree. The mutant of a row does not change (same file, from, to): only what kills it.
+Each of these 3 rows of compiler/eval/testdata/mutants.json names at least one Ergo killer of its own package (`compiler/eval:law:<Law>` or `compiler/eval:<TestName>`) and is killed fresh through it: derive-expand-native-frombytes, derive-expand-native-package-regex, testexec-runs-bodies-kinds-uncounted. Today their only killers are Go tests (internal/selfhostcheck:TestDeriveExpandAgreesWithGo, internal/selfhostcheck:TestSelfHostedTestAgreesWithErgo), so the rows die with the Go tree. The mutant of a row does not change (same file, from, to): only what kills it.
 
 ## Done (the law)
 From the repository root, after `go build -o bin/ergo ./cmd/ergo`, this line exits 0 (it was written for the Linux host; the memory scope and the timeout wrapper are removed here; a scratch path under /tmp may be any scratch directory of yours):
