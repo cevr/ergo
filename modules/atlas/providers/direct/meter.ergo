@@ -197,6 +197,29 @@ func CacheReadPermilleOf(driver adapter.DriverKind) memory.MeterReading {
 	}
 }
 
+// CacheWritePermilleOf is what driver's provider charges to write an input token into the cache the request body asked for, per 1000 uncached ones: Anthropic's write price is the one its declared lifetime names; OpenAI's write price is not reported.
+func CacheWritePermilleOf(driver adapter.DriverKind, body string) memory.MeterReading {
+	match driver {
+	case adapter.AnthropicDirect:
+		match CacheWindowOf(driver, body) {
+		case memory.MeterReported as w:
+			let mut price memory.MeterReading = memory.MeterUnreported{Why: "a cache window the adapter has no write price for"}
+			for _, l in AnthropicCachePolicy().Lifetimes {
+				if l.WindowMs == int(w.N) {
+					price = memory.MeterReported{N: l.WritePermille}
+				}
+			}
+			price
+		case memory.MeterUnreported as u:
+			memory.MeterUnreported{Why: u.Why}
+		}
+	case adapter.CodexDirect, adapter.OpenCodeConsoleDirect, adapter.OpenCodeGoDirect, adapter.AntigravityDirect:
+		memory.MeterUnreported{Why: "the provider's cache-write price varies by model"}
+	case adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
+		memory.MeterUnreported{Why: "a meta driver reports no provider usage"}
+	}
+}
+
 // ResultCapOf is the most bytes of one tool result driver's adapter delivers inline: 8192 on every direct path, the rest spilled to a file the worker can read; a meta driver's agent delivers its own results.
 func ResultCapOf(driver adapter.DriverKind) direct.ResultCap {
 	match driver {
@@ -225,16 +248,23 @@ func RemoveRunSpills(spec DirectLoopRunSpec) fails fs.NotFound | fs.Denied | fs.
 	try direct.RemoveSpills(SpillDirOf(spec))
 }
 
-// UsageOf is one turn's usage as driver's provider reported it: Anthropic counts cached input as cache reads and uncached input as plain plus cache-written input; OpenAI's prompt tokens include its cached ones. A field the reply did not carry is unreported, never zero.
+// UsageOf is one turn's usage as driver's provider reported it: Anthropic counts cached input as cache reads, cache-written input as cache creations and plain input as input_tokens; OpenAI's prompt tokens include its cached ones. A field the reply did not carry is unreported, never zero. Reasoning is what a provider bills outside its output count, which both drivers include in that count, so it is zero here until one reports it apart.
 func UsageOf(driver adapter.DriverKind, u llm.Usage, seen UsageSeen, body string) meter.ProviderUsage {
 	let provider = DriverPoolProviderName(driver)
 	let cached = reading(seen.CacheRead, u.CacheRead, "cached input count")
+	let cacheWrite = reading(seen.CacheWrite, u.CacheWrite, "cache creation input count")
 	let uncached = if driver == adapter.AnthropicDirect {
-		if seen.Input && seen.CacheWrite { memory.MeterReported{N: u.Input + u.CacheWrite} } else if seen.Input { memory.MeterUnreported{Why: "the reply carried no cache_creation_input_tokens"} } else { memory.MeterUnreported{Why: "the reply carried no input_tokens"} }
+		reading(seen.Input, u.Input, "input count")
 	} else {
 		if seen.Input && seen.CacheRead { memory.MeterReported{N: u.Input - u.CacheRead} } else { memory.MeterUnreported{Why: "the reply's input count includes cached tokens it did not count"} }
 	}
-	meter.ProviderUsage{Provider: provider, Cached: cached, Uncached: uncached, Output: reading(seen.Output, u.Output, "output count"), CacheWindowMs: CacheWindowOf(driver, body), CacheReadPermille: CacheReadPermilleOf(driver)}
+	meter.ProviderUsage{Provider: provider, Cached: cached, CacheWrite: cacheWrite, Uncached: uncached, Output: reading(seen.Output, u.Output, "output count"), Reasoning: memory.MeterReported{N: 0}, DurationMs: memory.MeterUnreported{Why: "the adapter measures no turn duration"}, PrevGapMs: memory.MeterUnreported{Why: "the ledger computes the gap from the turn times"}, CacheWindowMs: CacheWindowOf(driver, body), CacheReadPermille: CacheReadPermilleOf(driver), CacheWritePermille: CacheWritePermilleOf(driver, body), SlotID: ""}
+}
+
+// UnreportedUsage is one turn's usage the client holds no report for: every count unreported with why, the cache read price the adapter knows, and nothing claimed otherwise.
+func UnreportedUsage(driver adapter.DriverKind, why string) meter.ProviderUsage {
+	let none = memory.MeterUnreported{Why: why}
+	meter.ProviderUsage{Provider: DriverPoolProviderName(driver), Cached: none, CacheWrite: none, Uncached: none, Output: none, Reasoning: none, DurationMs: none, PrevGapMs: none, CacheWindowMs: none, CacheReadPermille: CacheReadPermilleOf(driver), CacheWritePermille: none, SlotID: ""}
 }
 
 func noteUsage(c DirectClient, t llm.Turn, seen UsageSeen, body string) {
@@ -267,8 +297,7 @@ func MeterOfRun(c DirectClient, spec DirectLoopRunSpec, from int, res direct.Dir
 		let usage = if from+i < reports.Len() {
 			reports[from+i]
 		} else {
-			let none = memory.MeterUnreported{Why: "the client holds no report of this turn"}
-			meter.ProviderUsage{Provider: DriverPoolProviderName(c.policy.Driver), Cached: none, Uncached: none, Output: none, CacheWindowMs: none, CacheReadPermille: CacheReadPermilleOf(c.policy.Driver)}
+			UnreportedUsage(c.policy.Driver, "the client holds no report of this turn")
 		}
 		turns = turns.Append(meter.TurnSample{Unit: unit, Session: session, AtMs: at, Model: string(c.model), Usage: usage})
 	}
@@ -401,8 +430,7 @@ func MeterOfFailedRun(c DirectClient, spec DirectLoopRunSpec, from int, reason s
 		turns = turns.Append(meter.TurnSample{Unit: unit, Session: session, AtMs: c.nowMs, Model: string(c.model), Usage: reports[i]})
 		i = i + 1
 	}
-	let none = memory.MeterUnreported{Why: "the turn failed: " + reason}
-	turns = turns.Append(meter.TurnSample{Unit: unit, Session: session, AtMs: c.nowMs, Model: string(c.model), Usage: meter.ProviderUsage{Provider: DriverPoolProviderName(c.policy.Driver), Cached: none, Uncached: none, Output: none, CacheWindowMs: none, CacheReadPermille: CacheReadPermilleOf(c.policy.Driver)}})
+	turns = turns.Append(meter.TurnSample{Unit: unit, Session: session, AtMs: c.nowMs, Model: string(c.model), Usage: UnreportedUsage(c.policy.Driver, "the turn failed: "+reason)})
 	RunMeter{RunID: "\(session)-\(from)-failed-\(c.nowMs)", Turns: turns, Tools: []meter.ToolSample{}, ToolTurns: []int{}, Cuts: []meter.CompactionSample{}, CutTurns: []int{}}
 }
 
@@ -464,7 +492,7 @@ func usageField(on bool, key string, n int) string { if on { ",\"\(key)\":\(n)" 
 
 func bit(mask int, i int) bool { (mask>>i)%2 == 1 }
 
-// AMissingCountIsUnreported: whichever usage fields an Anthropic or OpenAI reply leaves out, the adapter reports those counts unreported, with why, and every count it was given as given: a missing count is never a zero. The cache window is the one the request asked for (Anthropic's cache_control ttl, OpenAI's prompt_cache_retention), unreported when it asked for none.
+// AMissingCountIsUnreported: whichever usage fields an Anthropic or OpenAI reply leaves out, the adapter reports those counts unreported, with why, and every count it was given as given: a missing count is never a zero. Anthropic's plain input and its cache creation are kept apart, and the cache window and write price are the ones the request asked for (Anthropic's cache_control ttl, OpenAI's prompt_cache_retention), unreported when it asked for none.
 law AMissingCountIsUnreported(mask int) {
 	let m = ((mask % 256) + 256) % 256
 	let anthBody = "{\"x\":0\(usageField(bit(m, 0), "input_tokens", 7))\(usageField(bit(m, 1), "output_tokens", 3))\(usageField(bit(m, 2), "cache_read_input_tokens", 11))\(usageField(bit(m, 3), "cache_creation_input_tokens", 5))}"
@@ -476,7 +504,8 @@ law AMissingCountIsUnreported(mask int) {
 	let anthReq = if bit(m, 0) { "{\"system\":[{\"type\":\"text\",\"text\":\"s\",\"cache_control\":{\"type\":\"ephemeral\"\(ttl)}}]}" } else { "{\"system\":\"s\"}" }
 	let a = UsageOf(adapter.AnthropicDirect, parseAnthropicUsage(au, llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}), seenAnthropicUsage(au, noUsageSeen()), anthReq)
 	let window = if !bit(m, 0) { unreported(a.CacheWindowMs) } else if bit(m, 7) { reported(a.CacheWindowMs, 3600000) } else { reported(a.CacheWindowMs, 300000) }
-	let anthOk = (if bit(m, 2) { reported(a.Cached, 11) } else { unreported(a.Cached) }) && (if bit(m, 0) && bit(m, 3) { reported(a.Uncached, 12) } else { unreported(a.Uncached) }) && (if bit(m, 1) { reported(a.Output, 3) } else { unreported(a.Output) }) && window && reported(a.CacheReadPermille, 100)
+	let writePrice = if !bit(m, 0) { unreported(a.CacheWritePermille) } else if bit(m, 7) { reported(a.CacheWritePermille, 2000) } else { reported(a.CacheWritePermille, 1250) }
+	let anthOk = (if bit(m, 2) { reported(a.Cached, 11) } else { unreported(a.Cached) }) && (if bit(m, 0) { reported(a.Uncached, 7) } else { unreported(a.Uncached) }) && (if bit(m, 3) { reported(a.CacheWrite, 5) } else { unreported(a.CacheWrite) }) && (if bit(m, 1) { reported(a.Output, 3) } else { unreported(a.Output) }) && reported(a.Reasoning, 0) && window && writePrice && reported(a.CacheReadPermille, 100)
 	let details = if bit(m, 6) { ",\"prompt_tokens_details\":{\"cached_tokens\":4}" } else { "" }
 	let oaBody = "{\"x\":0\(usageField(bit(m, 4), "prompt_tokens", 9))\(usageField(bit(m, 5), "completion_tokens", 2))\(details)}"
 	let ou = DecodeJSONObject(oaBody) catch {
@@ -486,7 +515,7 @@ law AMissingCountIsUnreported(mask int) {
 	let oaReq = if bit(m, 7) { "{\"prompt_cache_retention\":\"24h\"}" } else { "{}" }
 	let o = UsageOf(adapter.OpenCodeGoDirect, parseOpenAIChatUsage(ou, llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}), seenOpenAIChatUsage(ou, noUsageSeen()), oaReq)
 	let oaWindow = if bit(m, 7) { reported(o.CacheWindowMs, 86400000) } else { unreported(o.CacheWindowMs) }
-	let oaOk = (if bit(m, 6) { reported(o.Cached, 4) } else { unreported(o.Cached) }) && (if bit(m, 4) && bit(m, 6) { reported(o.Uncached, 5) } else { unreported(o.Uncached) }) && (if bit(m, 5) { reported(o.Output, 2) } else { unreported(o.Output) }) && oaWindow && unreported(o.CacheReadPermille)
+	let oaOk = (if bit(m, 6) { reported(o.Cached, 4) } else { unreported(o.Cached) }) && (if bit(m, 4) && bit(m, 6) { reported(o.Uncached, 5) } else { unreported(o.Uncached) }) && unreported(o.CacheWrite) && (if bit(m, 5) { reported(o.Output, 2) } else { unreported(o.Output) }) && reported(o.Reasoning, 0) && oaWindow && unreported(o.CacheReadPermille) && unreported(o.CacheWritePermille)
 	anthOk && oaOk
 }
 
