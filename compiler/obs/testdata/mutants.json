@@ -108,8 +108,7 @@
       "from": "\t\tlet leaf = slot(s.Chain[0].Fn, n)\n",
       "to": "\t\tlet leaf = slot(s.Chain[s.Chain.Len()-1].Fn, n)\n",
       "rule": "A sample's instructions are its leaf's own (Self), so hotspots names the function that ran them, never the entry that called it.",
-      "killers": ["cmd/ergo:TestRecordExportsPprof"],
-      "gap": "not-run-crunch"
+      "killers": ["compiler/obs:law:HotspotsAttributesSelfToChainLeaf"]
     },
     {
       "name": "obs-hotspots-least-first",
@@ -141,8 +140,7 @@
       "from": "\tout = msg(out, 1, field(field([]byte{}, 1, instrId), 2, countId))\n",
       "to": "\tout = msg(out, 1, field(field([]byte{}, 1, samplesId), 2, countId))\n",
       "rule": "The export's second sample value is instructions, as pprof readers name it; compiler/obs's own reader skips the types, so only profmd's read catches it.",
-      "killers": ["cmd/ergo:TestRecordExportsPprof"],
-      "gap": "not-run-crunch"
+      "killers": ["compiler/obs:law:PprofProtoDeclaresSamplesAndInstructionsValueTypes"]
     },
     {
       "name": "obs-regions-count-backwards",
