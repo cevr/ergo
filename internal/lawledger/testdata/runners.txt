@@ -805,6 +805,7 @@ net UnixNetwork.UnixAcceptsInDialOrder	TestNetLaws
 net UnixNetwork.WriteThenReadUnixRoundTrips	TestNetLaws
 net loopbackNetwork.OutsideIsDenied	none
 net unixConfinedNetwork.UnixOutsideIsDenied	none
+net LoopbackAddressAgreesWithGo	none
 nettest PipeTransfersTCPListenerFD	none
 option CatchUndoesOrFail	none
 option MapOrMatchesOption	none
