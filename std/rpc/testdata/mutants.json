@@ -1,0 +1,41 @@
+{
+  "about": "Mutants of std rpc, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "rpc-request-body-tag-unquoted",
+      "origin": "wf10 STD-RPC-REQUEST-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/native.ergo",
+      "decl": "requestBody",
+      "from": "\tb = json.AppendQuoted(b, tag, false)\n",
+      "to": "\tb = b.AppendString(tag)\n",
+      "rule": "The Request body's tag is a JSON string, quoted as runtime/v1 quotes it.",
+      "killers": [
+        "std/rpc:law:RequestAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-request-body-no-headers",
+      "origin": "wf10 STD-RPC-REQUEST-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/native.ergo",
+      "decl": "requestBody",
+      "from": "\tb = b.AppendString(\",\\\"headers\\\":[]}\")\n",
+      "to": "\tb = b.AppendString(\"}\")\n",
+      "rule": "The Request body ends with an empty headers array.",
+      "killers": [
+        "std/rpc:law:RequestAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-request-body-id-tag-swapped",
+      "origin": "wf10 STD-RPC-REQUEST-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/native.ergo",
+      "decl": "requestBody",
+      "from": "\tb = b.AppendString(\"{\\\"_tag\\\":\\\"Request\\\",\\\"id\\\":\").AppendString(id)\n\tb = b.AppendString(\",\\\"tag\\\":\")\n\tb = json.AppendQuoted(b, tag, false)\n",
+      "to": "\tb = b.AppendString(\"{\\\"_tag\\\":\\\"Request\\\",\\\"id\\\":\").AppendString(tag)\n\tb = b.AppendString(\",\\\"tag\\\":\")\n\tb = json.AppendQuoted(b, id, false)\n",
+      "rule": "The id field carries the id and the tag field the tag.",
+      "killers": [
+        "std/rpc:law:RequestAgreesWithGo"
+      ]
+    }
+  ]
+}
