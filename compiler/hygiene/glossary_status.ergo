@@ -1,0 +1,183 @@
+// GlossaryStatusLabels lists the status labels a glossary text
+// carries, one finding for each match of Go's glossaryStatus
+// pattern (internal/residue/spec_text.go, GlossaryCarriesNoStatus)
+// over the normative lines SpecProse keeps: a parenthetical that
+// starts with a status word, and the words "status in parentheses".
+// Each finding names GLOSSARY.md and the label's line, and sends
+// the status to docs/spec/status.json, exactly as the Go rule
+// prints it.
+//
+// std/regex has no matcher, only content plans, so the pattern is
+// matched by hand over each prose line, exactly as Go's regexp
+// matches it: leftmost and non-overlapping, case-insensitive, and
+// with Go's ASCII meaning of \b (a word byte is [0-9A-Za-z_]).
+
+import rand
+import strconv
+import strings
+
+// GlossaryStatusLabels returns one finding per status label in
+// the normative prose of text, in the order the labels appear.
+func GlossaryStatusLabels(text string) []string {
+	let mut out = []string{}
+	for _, pl in SpecProse(text) {
+		let prose = pl.Prose
+		let phrase = "status in parentheses"
+		let mut i = 0
+		for i < prose.Len() {
+			if prose[i] == '(' {
+				let parEnd = parenthesisedStatusEnd(prose, i)
+				if parEnd >= 0 {
+					out = out.Append(glossaryFinding(pl.Line, prose[i:parEnd+1]))
+					i = parEnd + 1
+					continue
+				}
+			}
+			if isWordBoundaryAt(prose, i) && hasFoldAt(prose, i, phrase) && isWordBoundaryAt(prose, i+phrase.Len()) {
+				out = out.Append(glossaryFinding(pl.Line, prose[i:i+phrase.Len()]))
+				i += phrase.Len()
+				continue
+			}
+			i += 1
+		}
+	}
+	out
+}
+
+// glossaryFinding is the one finding the Go rule prints for a
+// label match on a line.
+func glossaryFinding(line int, label string) string {
+	"GLOSSARY.md:\(line): a status label \(strconv.Quote(label)); the status goes in docs/spec/status.json"
+}
+
+// parenthesisedStatusEnd is the index of the closing parenthesis
+// of the status label that opens at s[open], or -1 when the text
+// at open is no label: a status word must start right after the
+// opening parenthesis and end at a word boundary, and a closing
+// parenthesis must follow it.
+func parenthesisedStatusEnd(s string, open int) int {
+	let w = statusWordLenAt(s, open+1)
+	if w == 0 {
+		return -1
+	}
+	let rel = strings.Index(s[open+w+1:], ")")
+	if rel < 0 {
+		return -1
+	}
+	open + w + 1 + rel
+}
+
+// statusWordLenAt is the length of the status word starting at
+// at and ending at a word boundary, or 0 when no status word
+// starts there.
+func statusWordLenAt(s string, at int) int {
+	let words = []string{"checked", "designed", "implemented", "planned", "proposed", "prototype", "prototyped"}
+	for _, w in words {
+		if hasFoldAt(s, at, w) && isWordBoundaryAt(s, at+w.Len()) {
+			return w.Len()
+		}
+	}
+	0
+}
+
+// hasFoldAt reports whether word occurs at s[at:], case-insensitively.
+func hasFoldAt(s string, at int, word string) bool {
+	at+word.Len() <= s.Len() && strings.EqualFold(s[at:at+word.Len()], word)
+}
+
+// isWordBoundaryAt reports whether at is a word boundary in s,
+// with Go's ASCII meaning of \b: exactly one side of at is a
+// word byte ([0-9A-Za-z_]).
+func isWordBoundaryAt(s string, at int) bool {
+	let before = at > 0 && isWordByte(s[at-1])
+	let after = at < s.Len() && isWordByte(s[at])
+	(before && !after) || (!before && after)
+}
+
+// isWordByte reports whether b is an ASCII word byte.
+func isWordByte(b byte) bool {
+	(b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || b == '_'
+}
+
+// sameFindings reports whether a and b hold the same findings
+// in order.
+func sameFindings(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+// glossaryPlant builds a glossary text from a seeded list of
+// line kinds and the findings the planting itself knows: labels
+// a glossary entry must not carry, near misses that are no
+// labels, and a fenced block whose label no finding names.
+func glossaryPlant(seed uint64) (string, []string) {
+	let r = rand.Seeded(seed)
+	let mut lines = []string{}
+	let mut want = []string{}
+	let tick = "`"
+	let kinds = []int{0, 1, 2, 3, 4, 5, 6, 7}
+	let start = r.IntN(kinds.Len())
+	for t in 0..kinds.Len() {
+		let kind = kinds[(start+t)%kinds.Len()]
+		let k = r.IntN(1000)
+		if kind == 0 {
+			let raw = "A term \(k) (designed) holds here."
+			want = want.Append(glossaryFinding(lines.Len()+1, "(designed)"))
+			lines = lines.Append(raw)
+		} else if kind == 1 {
+			let raw = "A term \(k) (Implemented for structural JSON) holds."
+			want = want.Append(glossaryFinding(lines.Len()+1, "(Implemented for structural JSON)"))
+			lines = lines.Append(raw)
+		} else if kind == 2 {
+			let mut label = "(prototype)"
+			if r.IntN(2) != 0 {
+				label = "(prototyped in stage0)"
+			}
+			let raw = "A term \(k) \(label) holds."
+			want = want.Append(glossaryFinding(lines.Len()+1, label))
+			lines = lines.Append(raw)
+		} else if kind == 3 {
+			let raw = "A term \(k) carries no status in parentheses here."
+			want = want.Append(glossaryFinding(lines.Len()+1, "status in parentheses"))
+			lines = lines.Append(raw)
+		} else if kind == 4 {
+			lines = lines.Append("A term \(k) with (design notes) holds.")
+		} else if kind == 5 {
+			lines = lines.Append("A term \(k) with (a planned change) holds.")
+		} else if kind == 6 {
+			lines = lines.Append("A term \(k) with (checkedness) holds.")
+		} else if kind == 7 {
+			lines = lines.Append(tick + tick + tick + "go")
+			lines = lines.Append("A term \(k) (designed) in code.")
+			lines = lines.Append(tick + tick + tick)
+			let raw = "After the fenced block \(k) a term holds."
+			lines = lines.Append(raw)
+		}
+	}
+	for j in 0..r.IntN(4) {
+		let raw = "Extra term \(j) of seed \(seed) holds."
+		lines = lines.Append(raw)
+	}
+	(strings.Join(lines, "\n"), want)
+}
+
+// GlossaryStatusLabelsFound: on a seeded planted text (prose
+// lines carrying the labels (designed), (Implemented for
+// structural JSON), (prototype) or (prototyped in stage0), or
+// the words status in parentheses, near misses --- (design
+// notes), (a planned change) with the status word not first,
+// (checkedness) with no word boundary after the status word ---
+// and a label inside a fenced block, GlossaryStatusLabels
+// returns exactly the labels the planting knows, with their
+// lines.
+law GlossaryStatusLabelsFound(seed uint64) {
+	let text, want = glossaryPlant(seed)
+	sameFindings(GlossaryStatusLabels(text), want)
+}

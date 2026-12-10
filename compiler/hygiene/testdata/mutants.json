@@ -36,6 +36,42 @@
       "killers": [
         "compiler/hygiene:law:SpecProseKeepsOnlyNormativeLines"
       ]
+    },
+    {
+      "name": "hygiene-glossary-status-word-anywhere",
+      "origin": "wf10 HYGIENE-GLOSSARY-CARRIES-NO-STATUS-ERGO-TWIN",
+      "file": "compiler/hygiene/glossary_status.ergo",
+      "decl": "parenthesisedStatusEnd",
+      "from": "\tlet w = statusWordLenAt(s, open+1)",
+      "to": "\tlet mut w = 0\n\tlet mut at = open+1\n\tfor at < s.Len() && s[at] != ')' {\n\t\tw = statusWordLenAt(s, at)\n\t\tif w > 0 {\n\t\t\tbreak\n\t\t}\n\t\tat += 1\n\t}",
+      "rule": "A status label starts with its status word: '(a planned change)' is no label.",
+      "killers": [
+        "compiler/hygiene:law:GlossaryStatusLabelsFound"
+      ]
+    },
+    {
+      "name": "hygiene-glossary-status-boundary-dropped",
+      "origin": "wf10 HYGIENE-GLOSSARY-CARRIES-NO-STATUS-ERGO-TWIN",
+      "file": "compiler/hygiene/glossary_status.ergo",
+      "decl": "statusWordLenAt",
+      "from": "\t\tif hasFoldAt(s, at, w) && isWordBoundaryAt(s, at+w.Len()) {",
+      "to": "\t\tif hasFoldAt(s, at, w) {",
+      "rule": "The status word ends at a word boundary: '(checkedness)' is no label.",
+      "killers": [
+        "compiler/hygiene:law:GlossaryStatusLabelsFound"
+      ]
+    },
+    {
+      "name": "hygiene-glossary-status-raw-text",
+      "origin": "wf10 HYGIENE-GLOSSARY-CARRIES-NO-STATUS-ERGO-TWIN",
+      "file": "compiler/hygiene/glossary_status.ergo",
+      "decl": "GlossaryStatusLabels",
+      "from": "\tfor _, pl in SpecProse(text) {\n\t\tlet prose = pl.Prose",
+      "to": "\tfor i, prose in strings.Split(text, \"\\n\") {\n\t\tlet pl = ProseLine{Line: i + 1, Prose: prose}",
+      "rule": "Only normative prose is judged: a label in a fenced block is no label.",
+      "killers": [
+        "compiler/hygiene:law:GlossaryStatusLabelsFound"
+      ]
     }
   ]
 }
