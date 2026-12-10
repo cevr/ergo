@@ -36,6 +36,42 @@
       "killers": [
         "compiler/hygiene:law:SpecProseKeepsOnlyNormativeLines"
       ]
+    },
+    {
+      "name": "hygiene-spec-history-case-fold-uppercase",
+      "origin": "wf10 HYGIENE-SPEC-RULES-CARRY-NO-HISTORY-ERGO-TWIN",
+      "file": "compiler/hygiene/history.ergo",
+      "decl": "isUpperByte",
+      "from": "\treturn b >= 'A' && b <= 'Z'",
+      "to": "\treturn (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')",
+      "rule": "Uppercase classes are case-sensitive: l3 and d-abc are not history, as Go's pattern has no case fold there.",
+      "killers": [
+        "compiler/hygiene:law:HistoryHitsFindEachForm"
+      ]
+    },
+    {
+      "name": "hygiene-spec-history-unit-id-no-right-boundary",
+      "origin": "wf10 HYGIENE-SPEC-RULES-CARRY-NO-HISTORY-ERGO-TWIN",
+      "file": "compiler/hygiene/history.ergo",
+      "decl": "matchUnitId",
+      "from": "\tlet rightBounded = atWordEnd(s, i+5)",
+      "to": "\tlet rightBounded = true",
+      "rule": "The unit-id form ends on a word boundary: 123abc is not history, as Go's pattern requires the boundary after its letters.",
+      "killers": [
+        "compiler/hygiene:law:HistoryHitsFindEachForm"
+      ]
+    },
+    {
+      "name": "hygiene-spec-history-raw-text-not-prose",
+      "origin": "wf10 HYGIENE-SPEC-RULES-CARRY-NO-HISTORY-ERGO-TWIN",
+      "file": "compiler/hygiene/history.ergo",
+      "decl": "HistoryHits",
+      "from": "\t\tfor m in historyMatches(pl.Prose) {",
+      "to": "\t\tfor m in historyMatches(text) {",
+      "rule": "Hits are read over SpecProse, not the raw text: a hit inside a fence is not reported.",
+      "killers": [
+        "compiler/hygiene:law:HistoryHitsFindEachForm"
+      ]
     }
   ]
 }

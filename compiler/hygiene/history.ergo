@@ -1,0 +1,419 @@
+// HistoryHits is the Ergo twin of internal/residue's historyHits: the
+// history a spec text's rule paragraphs carry, one finding per match
+// of Go's specHistory pattern over SpecProse(text), in order, each
+// finding the exact text the Go rule prints. std/regex has no matcher,
+// so the pattern is matched by hand over the string, alternatives
+// tried at each position in the Go order (leftmost match, first
+// alternative that matches at that position, then continue after the
+// match), with Go's ASCII meaning of word boundaries, digits and
+// letters.
+
+import rand
+import strings
+
+// HistoryHits lists the history a spec text's rule paragraphs carry:
+// one "<line>: \"<match>\"" per match of the spec-history pattern
+// over the normative lines SpecProse gives, in order.
+func HistoryHits(text string) []string {
+	let mut out = []string{}
+	for pl in SpecProse(text) {
+		for m in historyMatches(pl.Prose) {
+			out = out.Append("\(pl.Line): \"\(m)\"")
+		}
+	}
+	out
+}
+
+// historyMatches is every match of the spec-history pattern in one
+// prose line, in order, scanning left to right.
+func historyMatches(s string) []string {
+	let mut out = []string{}
+	let mut i = 0
+	for i < s.Len() {
+		let end = matchHistoryAt(s, i)
+		if end > i {
+			out = out.Append(s[i:end])
+			i = end
+		} else {
+			i += 1
+		}
+	}
+	out
+}
+
+// matchHistoryAt is the end of the first spec-history alternative
+// that matches at i, in the Go pattern's order, or -1 when none does.
+func matchHistoryAt(s string, i int) int {
+	if !atWordStart(s, i) {
+		return -1
+	}
+	let mut end = matchQuestion(s, i)
+	if end > i {
+		return end
+	}
+	end = matchReviewRound(s, i)
+	if end > i {
+		return end
+	}
+	end = matchUnitId(s, i)
+	if end > i {
+		return end
+	}
+	end = matchCheckLower(s, i)
+	if end > i {
+		return end
+	}
+	end = matchLevel(s, i)
+	if end > i {
+		return end
+	}
+	end = matchDecision(s, i)
+	if end > i {
+		return end
+	}
+	end = matchStage(s, i)
+	if end > i {
+		return end
+	}
+	end = matchBatch(s, i)
+	if end > i {
+		return end
+	}
+	-1
+}
+
+// matchQuestion is the (?i:\bq\d+\b) alternative at i.
+func matchQuestion(s string, i int) int {
+	if lowerByte(s[i]) != 'q' {
+		return -1
+	}
+	digitsThenBoundary(s, i+1)
+}
+
+// matchReviewRound is the case-insensitive group of review rounds:
+// review, round with a hyphen or space, an ordinal round, and fix-r,
+// each followed by its number, in the Go order.
+func matchReviewRound(s string, i int) int {
+	if hasFoldPrefix(s, i, "review ") {
+		let end = digitsThenBoundary(s, i+7)
+		if end > i {
+			return end
+		}
+	}
+	if hasFoldPrefix(s, i, "round") && i+5 < s.Len() && (s[i+5] == '-' || s[i+5] == ' ') {
+		let end = digitsThenBoundary(s, i+6)
+		if end > i {
+			return end
+		}
+	}
+	let ordinals = []string{"first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"}
+	for word in ordinals {
+		let phrase = word + " round"
+		if hasFoldPrefix(s, i, phrase) {
+			let end = i + phrase.Len()
+			if atWordEnd(s, end) {
+				return end
+			}
+		}
+	}
+	if hasFoldPrefix(s, i, "fix-r") {
+		let end = digitsThenBoundary(s, i+5)
+		if end > i {
+			return end
+		}
+	}
+	-1
+}
+
+// matchUnitId is the \b\d{3}[a-z]{1,2}\b alternative at i: three
+// digits and one or two lowercase letters, greedily, ending on a
+// word boundary.
+func matchUnitId(s string, i int) int {
+	if i+2 >= s.Len() || !isDigitByte(s[i]) || !isDigitByte(s[i+1]) || !isDigitByte(s[i+2]) {
+		return -1
+	}
+	let mut run = 0
+	for i+3+run < s.Len() && isLowerByte(s[i+3+run]) {
+		run += 1
+	}
+	if run == 0 {
+		return -1
+	}
+	let rightBounded = atWordEnd(s, i+5)
+	if run >= 2 && rightBounded {
+		return i + 5
+	}
+	if run == 1 && atWordEnd(s, i+4) {
+		return i + 4
+	}
+	-1
+}
+
+// matchCheckLower is the \b(?:check|lower)-v1\b alternative at i.
+func matchCheckLower(s string, i int) int {
+	let forms = []string{"check-v1", "lower-v1"}
+	for form in forms {
+		if hasExactPrefix(s, i, form) {
+			let end = i + form.Len()
+			if atWordEnd(s, end) {
+				return end
+			}
+		}
+	}
+	-1
+}
+
+// matchLevel is the \bL\d+(?: [A-Z]\d+[a-z]?)?\b alternative at i.
+func matchLevel(s string, i int) int {
+	if !startsUpper(s, i, 'L') {
+		return -1
+	}
+	let end = digitsEnd(s, i+1)
+	if end < 0 {
+		return -1
+	}
+	if end < s.Len() && s[end] == ' ' && end+1 < s.Len() && isUpperByte(s[end+1]) {
+		let inner = digitsEnd(s, end+2)
+		if inner > 0 {
+			let mut optEnd = inner
+			if optEnd < s.Len() && isLowerByte(s[optEnd]) {
+				optEnd += 1
+			}
+			if atWordEnd(s, optEnd) {
+				return optEnd
+			}
+			if atWordEnd(s, inner) {
+				return inner
+			}
+		}
+	}
+	if atWordEnd(s, end) {
+		return end
+	}
+	-1
+}
+
+// matchDecision is the \bD-[A-Z]+\d*(?:-\d+)?\b alternative at i.
+func matchDecision(s string, i int) int {
+	if !startsUpper(s, i, 'D') || i+2 >= s.Len() || s[i+1] != '-' || !isUpperByte(s[i+2]) {
+		return -1
+	}
+	let mut j = i + 2
+	for j < s.Len() && isUpperByte(s[j]) {
+		j += 1
+	}
+	for j < s.Len() && isDigitByte(s[j]) {
+		j += 1
+	}
+	if j < s.Len() && s[j] == '-' {
+		let tail = digitsEnd(s, j+1)
+		if tail > 0 && atWordEnd(s, tail) {
+			return tail
+		}
+		return j
+	}
+	if atWordEnd(s, j) {
+		return j
+	}
+	-1
+}
+
+// matchStage is the \bstage \d+[a-z]?\b alternative at i.
+func matchStage(s string, i int) int {
+	if !hasExactPrefix(s, i, "stage ") {
+		return -1
+	}
+	let inner = digitsEnd(s, i+6)
+	if inner < 0 {
+		return -1
+	}
+	let mut end = inner
+	if end < s.Len() && isLowerByte(s[end]) {
+		end += 1
+	}
+	if atWordEnd(s, end) {
+		return end
+	}
+	if atWordEnd(s, inner) {
+		return inner
+	}
+	-1
+}
+
+// matchBatch is the \bbatch \d+\b alternative at i.
+func matchBatch(s string, i int) int {
+	if !hasExactPrefix(s, i, "batch ") {
+		return -1
+	}
+	digitsThenBoundary(s, i+6)
+}
+
+// digitsEnd is the end of the digit run starting at j, or -1 when no
+// digit starts there.
+func digitsEnd(s string, j int) int {
+	if j >= s.Len() || !isDigitByte(s[j]) {
+		return -1
+	}
+	let mut end = j
+	for end < s.Len() && isDigitByte(s[end]) {
+		end += 1
+	}
+	end
+}
+
+// digitsThenBoundary is the end of the digit run starting at j when
+// it ends on a word boundary, or -1 otherwise.
+func digitsThenBoundary(s string, j int) int {
+	let end = digitsEnd(s, j)
+	if end < 0 || !atWordEnd(s, end) {
+		return -1
+	}
+	end
+}
+
+// hasFoldPrefix reports whether s at i starts with prefix, letters
+// folded to lowercase, as Go's (?i:...) groups do.
+func hasFoldPrefix(s string, i int, prefix string) bool {
+	if i+prefix.Len() > s.Len() {
+		return false
+	}
+	for k in 0..prefix.Len() {
+		if lowerByte(s[i+k]) != lowerByte(prefix[k]) {
+			return false
+		}
+	}
+	true
+}
+
+// hasExactPrefix reports whether s at i starts with prefix exactly.
+func hasExactPrefix(s string, i int, prefix string) bool {
+	if i+prefix.Len() > s.Len() {
+		return false
+	}
+	for k in 0..prefix.Len() {
+		if s[i+k] != prefix[k] {
+			return false
+		}
+	}
+	true
+}
+
+// atWordStart reports whether i is at a Go ASCII word boundary on
+// its left: the start of the string, or a non-word byte before it.
+func atWordStart(s string, i int) bool {
+	i == 0 || !isWordByte(s[i-1])
+}
+
+// atWordEnd reports whether j is at a Go ASCII word boundary on its
+// right: the end of the string, or a non-word byte at it.
+func atWordEnd(s string, j int) bool {
+	j >= s.Len() || !isWordByte(s[j])
+}
+
+// startsUpper reports whether s at i is the uppercase letter c.
+func startsUpper(s string, i int, c byte) bool {
+	isUpperByte(s[i]) && lowerByte(s[i]) == lowerByte(c)
+}
+
+// isWordByte reports whether b is a Go ASCII word byte.
+func isWordByte(b byte) bool {
+	isDigitByte(b) || isLowerByte(b) || isUpperByte(b) || b == '_'
+}
+
+// isDigitByte reports whether b is an ASCII digit.
+func isDigitByte(b byte) bool {
+	b >= '0' && b <= '9'
+}
+
+// isLowerByte reports whether b is a lowercase ASCII letter.
+func isLowerByte(b byte) bool {
+	b >= 'a' && b <= 'z'
+}
+
+// isUpperByte reports whether b is an uppercase ASCII letter.
+func isUpperByte(b byte) bool {
+	return b >= 'A' && b <= 'Z'
+}
+
+// lowerByte is b folded to lowercase when it is an uppercase letter.
+func lowerByte(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return byte(int(b) + 32)
+	}
+	b
+}
+
+// sameHits reports whether a and b hold the same findings in order.
+func sameHits(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+// historyPlant builds a spec text from a seeded shuffle of one
+// example per spec-history alternative and of near misses, with
+// filler words, a fenced block carrying examples that must not be
+// reported, and a prose line after the fence: the findings are the
+// examples in the order the shuffle planted them, at the line
+// numbers SpecProse gives, which the planting itself knows.
+func historyPlant(seed uint64) (string, []string) {
+	let r = rand.Seeded(seed)
+	let examples = []string{"q7", "Q12", "review 3", "round-2", "round 4", "third round", "fix-r2", "501a", "123ab", "check-v1", "lower-v1", "L3", "L3 A2b", "D-ABC", "D-AB12-3", "stage 2", "stage 3a", "batch 4"}
+	let nearMisses = []string{"R1", "G1", "Gap 25", "I2", "1234a", "123abc", "stage two", "around 3", "L", "squ7", "l3", "d-abc"}
+	let mut tokens = []string{}
+	let mut isHit = []bool{}
+	for k in 0..examples.Len() {
+		tokens = tokens.Append(examples[k])
+		isHit = isHit.Append(true)
+		tokens = tokens.Append(nearMisses[k%nearMisses.Len()])
+		isHit = isHit.Append(false)
+	}
+	for idx in 0..tokens.Len() {
+		let j = idx + r.IntN(tokens.Len()-idx)
+		let tok = tokens[idx]
+		tokens[idx] = tokens[j]
+		tokens[j] = tok
+		let hit = isHit[idx]
+		isHit[idx] = isHit[j]
+		isHit[j] = hit
+	}
+	let fillers = []string{"the", "form", "rule", "name"}
+	let mut lines = []string{}
+	let mut want = []string{}
+	lines = lines.Append("# Rules \(seed)")
+	let lineNo = lines.Len() + 1
+	let mut raw = "A rule holds here"
+	for t in 0..tokens.Len() {
+		raw = raw + " " + fillers[r.IntN(fillers.Len())] + " " + tokens[t]
+		if isHit[t] {
+			want = want.Append("\(lineNo): \"\(tokens[t])\"")
+		}
+	}
+	raw = raw + " today."
+	lines = lines.Append(raw)
+	lines = lines.Append("```")
+	lines = lines.Append("A fenced q7 and round-2 and D-ABC here.")
+	lines = lines.Append("```")
+	let afterNo = lines.Len() + 1
+	want = want.Append("\(afterNo): \"L3\"")
+	want = want.Append("\(afterNo): \"stage 2\"")
+	lines = lines.Append("After the fence L3 and stage 2 hold, but l3 and 1234a do not.")
+	(strings.Join(lines, "\n"), want)
+}
+
+// HistoryHitsFindEachForm: on a seeded planted text (one example per
+// spec-history alternative and near misses shuffled with filler
+// words in a prose line, examples inside a fenced block, and prose
+// after the fence --- the forms of internal/residue's
+// TestSpecTextRules), HistoryHits returns exactly the examples in
+// order, at the line numbers SpecProse gives.
+law HistoryHitsFindEachForm(seed uint64) {
+	let text, want = historyPlant(seed)
+	sameHits(HistoryHits(text), want)
+}
