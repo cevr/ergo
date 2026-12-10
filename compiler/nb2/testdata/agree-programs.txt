@@ -58,6 +58,7 @@ fsignbit=compiler/nb2/emit/testdata/fsignbit.ergo
 sha256hasher=compiler/nb2/testdata/stdcorpus/j/sha256hasher.ergo
 jsoncursor=compiler/nb2/testdata/stdcorpus/j/jsoncursor.ergo
 fslocks=compiler/nb2/testdata/fslocks.ergo
+fsownership=compiler/nb2/testdata/fsownership.ergo
 fsroot=compiler/nb2/testdata/fsroot.ergo
 fstally=compiler/nb2/testdata/fstally.ergo
 fuint64=compiler/nb2/emit/testdata/fuint64.ergo
