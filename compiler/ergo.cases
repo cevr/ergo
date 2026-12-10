@@ -1,3 +1,4 @@
+property main.AliasesHaveTheirUnderlyings tape h1:9W1cZHZxHcUKvgXkOVnprY5+uPFxViH/pfLBOD9UxO4= -
 property main.AllocationRespectsInterference tape h1:nDhBj0LSI6jEnkMaSG4beoRIG98Jphs3R21P7KqoV8E= 1,0,42fa440f7520c79b
 property main.BuiltinEncodeWritesTheWiredRow tape h1:ZC3hMrt0bMxbiAxRiGvTiZ0twzykhttVNFYJbB6DTzY= -
 property main.CheckAllAgreesWithParts tape h1:HD3cM0YWKstfoMEdyThG7lw5zXdxdGmtHqNNfjBsy8Q= -
@@ -11,6 +12,7 @@ property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:HOQPKdADOk1p0FR6
 property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:cFfLcR+q0AXGw3NtoYxFqkTgRoz76EDYq0gp3Wxkl0M= -
 property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:u62lMEMLk3B+OgtObWgxgeBnsnKoIZo46OQn96m5DPU= 1,1
 property main.ImportedAliasIsItsTarget tape h1:rFwOHxKAup29L7/NlVMRtXMURFkeFmZvPuDGlohvtDw= -
+property main.NestedUnionsExpandTransitively tape h1:r7nL8N/kASbKAbvexWja6aAVZ9RI/hoNe5JxY+EjcrA= -
 property main.OrphanPackageMatchesModel tape h1:mznDmbNcDmh0j9woKemNfU9FW32HrTd4AhevlwpaNp4= 5
 property main.OrphanPackageMatchesModel tape h1:aeKs8Wi4xx0nr7VcPl4Vf1zYAqFIivE9Umn9FFhvDVM= 5
 property main.OrphanPackageMatchesModel tape h1:z5OFXXqyhsGuwoT9c6Kfodko9lAlEAiCF4giI9FH71Q= 5

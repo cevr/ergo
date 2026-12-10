@@ -217,6 +217,27 @@ func isRoleType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
 	isSome(resolveRole(s, k, t)) || reachedRole(s, k, t)
 }
 
+// DepRolesComeFromDeps: a foreign type with no role in k's own tables
+// (time.Manual) reads its role from its package's roles (depRole through
+// resolveRole).
+law DepRolesComeFromDeps(n int) {
+	let src = "func f() int { 0 }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let fr = k.Foreign.Append(types.Foreign{Qual: "", Name: "Manual", Arity: 0, Path: "time", Print: "", Key: "", Variants: []int{}})
+	let dk = Pkg{..k, Foreign: fr, Roles: []types.Role{}, Ifaces: []types.Iface{}, Deps: []Dep{Dep{Path: "time", S: s, K: Pkg{..k, Roles: []types.Role{types.Role{Name: "Manual", Params: []types.Bracket{}, Members: []types.RoleMember{}, Self: 0, Includes: []dense.ID[store.TKey]{}}}}}}}
+	let t = store.TForeign(&s, fr.Len()-1)
+	match resolveRole(s, dk, t) {
+	case option.Some{Value: r}:
+		r.Name == "Manual"
+	case option.None:
+		false
+	}
+}
+
 // reachedRole is whether t is an operation type the package meets only
 // through its imports' imports (types.WithReach): its row names no role,
 // the importing package's ReachRoles does (infra.Driver[P, A] through
@@ -797,6 +818,12 @@ func checkLawResult(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Nod
 	}
 }
 
+// LawResultsAreBool: a non-equational law whose body ends in a non-bool
+// is S108 (checkLawResult); a bool body is clean.
+law LawResultsAreBool(n int) {
+	diagAfterOffset(typerDiags("law Bad(k int) {\n\tk + \(n % 7)\n}\n")) == "S108 a law's body ends in a bool, not int" && typerDiags("law Ok(k int) {\n\tk == k\n}\n") == ""
+}
+
 func isBoolType(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKey]) bool {
 	let u = underType(s, k, k.facts, ty)
 	basicOrdOf(*s, u) == bBool
@@ -1047,6 +1074,13 @@ law NewtypesHaveTheirUnderlyingType(n int) {
 	}
 	let want = []string{"a:\(store.KBasic)", "b:\(store.KBasic)", "c:\(store.KBasic)", "d:\(store.KSlice)", "e:none", "g:none", "h:none"}
 	got == want
+}
+
+// AliasesHaveTheirUnderlyings: a type alias (type Alias = Rec, type
+// Count = int) answers its target as its underlying (underType through
+// buildTypeFacts).
+law AliasesHaveTheirUnderlyings(n int) {
+	typerDiags("type Rec { A int }\n\ntype Alias = Rec\n\nfunc f(x Alias) Rec { x }\n") == "" && typerDiags("type Rec { A int }\n\ntype Alias = Rec\n\nfunc f(x Rec) Alias { x }\n") == "" && typerDiags("type Count = int\n\nfunc f(x int) Count { x }\n") == "" && typerDiags("type Box[T] { V T }\n\ntype Alias[T] = Box[T]\n\nfunc f(x Alias[int]) Box[int] { x }\n") == "" && typerDiags("type Box[T] []T\n\ntype Alias[T] = Box[T]\n\nfunc f(x Alias[int]) []int { x }\n") == ""
 }
 
 func hasName(s store.Store, t dense.ID[store.TKey]) bool {
@@ -1443,6 +1477,39 @@ func unionVariantsOf(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[store
 		}
 	}
 	out
+}
+
+// DecisionVariantsComeFromTheForeignTable: prelude.Decision[S, O]
+// expands its variants from the foreign table even when the table lacks
+// one (Done beside a local Done): the six present are the union's
+// (directUnionVariants).
+law DecisionVariantsComeFromTheForeignTable(n int) {
+	let src = "func f() int { 0 }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let fr = []types.Foreign{
+		types.Foreign{Qual: "", Name: "Enter", Arity: 1, Path: "prelude", Print: "", Key: "", Variants: []int{}},
+		types.Foreign{Qual: "", Name: "Stay", Arity: 1, Path: "prelude", Print: "", Key: "", Variants: []int{}},
+		types.Foreign{Qual: "", Name: "Emit", Arity: 2, Path: "prelude", Print: "", Key: "", Variants: []int{}},
+		types.Foreign{Qual: "", Name: "Ignore", Arity: 0, Path: "prelude", Print: "", Key: "", Variants: []int{}},
+		types.Foreign{Qual: "", Name: "Reject", Arity: 0, Path: "prelude", Print: "", Key: "", Variants: []int{}},
+		types.Foreign{Qual: "", Name: "Tell", Arity: 2, Path: "prelude", Print: "", Key: "", Variants: []int{}},
+		types.Foreign{Qual: "", Name: "Decision", Arity: 2, Path: "prelude", Print: "", Key: "", Variants: []int{}},
+	}
+	let dk = Pkg{..k, Foreign: fr, Ifaces: []types.Iface{}}
+	let it = store.TBasic(&s, bInt)
+	let du = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(6)}, []dense.ID[store.TKey]{it, it})
+	directUnionVariants(&s, dk, dk.facts, du).Len() == 6
+}
+
+// NestedUnionsExpandTransitively: union variant lookup expands nested
+// union members (unionVariantsOf): a variant of an inner union is a
+// variant of the outer one.
+law NestedUnionsExpandTransitively(n int) {
+	typerDiags("type A { V int }\n\ntype B { V int }\n\ntype C { V int }\n\ntype Inner = A | B\n\ntype Outer = Inner | C\n\nfunc f(x A) Outer { x }\n\nfunc g(x Outer) int {\n\tmatch x {\n\tcase A as a:\n\t\ta.V\n\tcase B as b:\n\t\tb.V\n\tcase C as c:\n\t\tc.V\n\t}\n}\n") == "" && typerDiags("type A[T] { V T }\n\ntype B[T] { V T }\n\ntype C[T] { V T }\n\ntype Inner[T] = A[T] | B[T]\n\ntype Outer[T] = Inner[T] | C[T]\n\nfunc f(x A[int]) Outer[int] { x }\n") == ""
 }
 
 func matchClaimPat(s store.Store, k Pkg, pat dense.ID[store.TKey], act dense.ID[store.TKey], binds mut []option.Option[dense.ID[store.TKey]]) bool {
@@ -2289,6 +2356,30 @@ func isTypeExpr(s mut store.Store, k Pkg, t mut Typer, u dense.ID[syntax.Node]) 
 	}
 }
 
+// DerivedLocalCallsAreNoConversions: the package's own derived type
+// with written arguments (W[Store](x)) is no type expression, so it is
+// no conversion (isTypeExpr through derivedLocal).
+law DerivedLocalCallsAreNoConversions(n int) {
+	let src = "type Of[T] {}\n\ntype Op[A, F] {}\n\ntype NoArgs {}\n\ntype Store {\n\tCount() int,\n}\n\ntype W[S] derive Provider(Of[S](), Of[Op](), Of[NoArgs]())\n\nfunc f(n int) int {\n\tlet w = W[Store](n + \(n % 5))\n\tlet _ = w\n\t0\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut seen = false
+	let mut ok = false
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KIndexExpr {
+			seen = true
+			ok = !isTypeExpr(&s, k, &t, x)
+		}
+	}
+	seen && ok && t.LookupDiags.Len() == 0
+}
+
 func basicOrdByName(name string) int {
 	if name == "byte" {
 		return 9
@@ -2447,6 +2538,12 @@ func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[sy
 	let gs = typePrint(*s, k, *t, g)
 	let ws = typePrint(*s, k, *t, target)
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: callNode, Code: "S108", Message: "cannot convert \(gs) to \(ws): a conversion is between numeric types, between duration and int64, or between a defined type and the type it is defined over (types.md, Conversions)"})
+}
+
+// BadConversionsAreRefused: an int does not convert to string, and
+// incompatible types do not convert, each S108 (checkConversion).
+law BadConversionsAreRefused(n int) {
+	diagAfterOffset(typerDiags("func f(x int) string { string(x) }\n")) == "S108 an integer does not convert to string; write \"\\(x)\" for its decimal text (types.md, Conversions)" && diagAfterOffset(typerDiags("func f(x bool) int { int(x) }\n")) == "S108 cannot convert bool to int: a conversion is between numeric types, between duration and int64, or between a defined type and the type it is defined over (types.md, Conversions)"
 }
 
 func digitVal(ch int, base int) int {
@@ -2883,6 +2980,20 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 			}
 		}
 	}
+}
+
+// OperationConversionsAreRecorded: a value of a type implementing an
+// operation type, put where that type is wanted, is recorded as an
+// operations conversion (checkExprExpect through noteConv).
+law OperationConversionsAreRecorded(n int) {
+	let src = "type Store {\n\tGet() int,\n}\n\ntype Free { n int } implements Store\n\nfunc Get(f Free) int { f.n }\n\nfunc f() Store { Free{n: 1} }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	t.Convs.Len() == 1 && t.LookupDiags.Len() == 0
 }
 
 func checkShiftBinary(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], b syntax.BinaryExpr, op uint8, w Want) option.Option[dense.ID[store.TKey]] {
@@ -3326,6 +3437,13 @@ func checkBinaryOp(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "operator \(opTxt) is not defined on \(typePrint(*s, k, *t, u))"})
 		}
 	}
+}
+
+// ShiftAndCompareMisusesAreRefused: a constant shift in a float context
+// and comparisons of functions or slices report S108 (checkShiftBinary,
+// checkBinaryOp).
+law ShiftAndCompareMisusesAreRefused(n int) {
+	strings.Contains(diagAfterOffset(typerDiags("func f() float64 { 1 << 2 }\n")), "the left operand of a shift is an integer, and float64 is expected here; write int(1) << 2, then convert the result") && strings.Contains(diagAfterOffset(typerDiags("func f(g func() int) bool { g == g }\n")), "values cannot be compared with ==") && strings.Contains(diagAfterOffset(typerDiags("func f(xs []int) bool { xs < xs }\n")), "operator < is not defined on []int")
 }
 
 func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCons, arg dense.ID[store.TKey], req paramCons) string {
