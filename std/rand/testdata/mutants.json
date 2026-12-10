@@ -83,10 +83,10 @@
       "name": "rand-host-draw-intn-body-bounds",
       "origin": "wf10 STD-RAND-HOST-DRAWS-HAVE-NATIVE-ROWS",
       "file": "std/rand/hostdraws.ergo",
-      "decl": "hostIntNBody",
-      "from": "\tintNOver(func() uint64 { hostUint64() }, n)",
-      "to": "\tintNOver(func() uint64 { hostUint64() }, n) + 1",
-      "rule": "hostIntNBody returns a value in 0..n-1 (including 0 for IntN(1)).",
+      "decl": "hostIntNVia",
+      "from": "\tintNOver(draw, n)",
+      "to": "\tintNOver(draw, n) + 1",
+      "rule": "hostIntNVia (hostIntNBody) returns a value in 0..n-1 (including 0 for IntN(1)).",
       "killers": [
         "std/rand:law:HostDrawsAgreeWithGo"
       ]
@@ -95,10 +95,10 @@
       "name": "rand-host-draw-float64-body-bounds",
       "origin": "wf10 STD-RAND-HOST-DRAWS-HAVE-NATIVE-ROWS",
       "file": "std/rand/hostdraws.ergo",
-      "decl": "hostFloat64Body",
-      "from": "\tfloat64Over(func() uint64 { hostUint64() })",
-      "to": "\tfloat64Over(func() uint64 { hostUint64() }) + 1.0",
-      "rule": "hostFloat64Body returns a value in [0, 1).",
+      "decl": "hostFloat64Via",
+      "from": "\tfloat64Over(draw)",
+      "to": "\tfloat64Over(draw) + 1.0",
+      "rule": "hostFloat64Via (hostFloat64Body) returns a value in [0, 1).",
       "killers": [
         "std/rand:law:HostDrawsAgreeWithGo"
       ]

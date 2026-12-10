@@ -1,29 +1,44 @@
+import os
+
 // The native bodies of rand.Host's IntN and Float64 (std/native.externs):
 // intNOver and float64Over from stream.ergo over hostUint64 (ergo_rand_u64,
 // kernel getrandom).
 
 // hostIntNBody is the native body of hostIntN: Lemire's multiply-and-reject
 // over the host's 64-bit kernel draw.
-func hostIntNBody(n int) int {
-	intNOver(func() uint64 { hostUint64() }, n)
+func hostIntNBody(n int) int needs os.Ambient {
+	hostIntNVia(func() uint64 { hostUint64() }, n)
 }
 
 // hostFloat64Body is the native body of hostFloat64: the top 53 bits over
 // 2^53 over the host's 64-bit kernel draw.
-func hostFloat64Body() float64 {
-	float64Over(func() uint64 { hostUint64() })
+func hostFloat64Body() float64 needs os.Ambient {
+	hostFloat64Via(func() uint64 { hostUint64() })
 }
 
-// HostDrawsAgreeWithGo: hostIntNBody, hostFloat64Body and secureBytes
-// stay within their bounds and lengths, including IntN(1) == 0 and
-// power-of-two bounds.
+// hostIntNVia is hostIntNBody over the 64-bit draw operation; the law,
+// which holds no Ambient, passes hostUint64 itself.
+func hostIntNVia(draw func() uint64, n int) int {
+	intNOver(draw, n)
+}
+
+// hostFloat64Via is hostFloat64Body over the 64-bit draw operation; the
+// law, which holds no Ambient, passes hostUint64 itself.
+func hostFloat64Via(draw func() uint64) float64 {
+	float64Over(draw)
+}
+
+// HostDrawsAgreeWithGo: hostIntNVia and hostFloat64Via over hostUint64,
+// and secureBytes stay within their bounds and lengths, including
+// IntN(1) == 0 and power-of-two bounds.
 law HostDrawsAgreeWithGo(n int) {
 	let k = within(n, 1, 1<<62)
 	let p2 = 1 << within(n, 0, 61)
-	let h1 = hostIntNBody(1)
-	let hi = hostIntNBody(k)
-	let hp = hostIntNBody(p2)
-	let hf = hostFloat64Body()
+	let draw = func() uint64 { hostUint64() }
+	let h1 = hostIntNVia(draw, 1)
+	let hi = hostIntNVia(draw, k)
+	let hp = hostIntNVia(draw, p2)
+	let hf = hostFloat64Via(draw)
 	let m = k % 600
 	let sb = secureBytes(m)
 	h1 == 0 && hi >= 0 && hi < k && hp >= 0 && hp < p2 && hf >= 0.0 && hf < 1.0 && sb.Len() == m && secureBytes(0).Len() == 0
