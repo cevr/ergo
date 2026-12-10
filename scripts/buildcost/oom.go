@@ -135,9 +135,11 @@ type oomTable struct {
 }
 
 // ratio is Go / native: how many times the native number is smaller. It is
-// "-" whenever either side has no number, so a refusal is never a zero.
+// "-" whenever either side has no number or the sides count different
+// units (an objects cell against an ops cell), so a refusal is never a zero
+// and two counts of different things are never divided.
 func ratio(g, n oomCell) string {
-	if g.Value == nil || n.Value == nil || *n.Value == 0 {
+	if g.Value == nil || n.Value == nil || *n.Value == 0 || g.Unit == "" || g.Unit != n.Unit {
 		return "-"
 	}
 	return fmt.Sprintf("%.2fx", float64(*g.Value)/float64(*n.Value))
@@ -259,10 +261,11 @@ func instructionCell(c oomCommand) oomCell {
 	return measuredCell(c.run.Instructions, "instructions")
 }
 
-// peakCell is a run's largest resident set (wait4 Maxrss, in bytes).
+// peakCell is a run's largest resident set (the program's own VmHWM after
+// its exec, in bytes; 0 when the host could not trace it).
 func peakCell(c oomCommand) oomCell {
 	if c.run.MaxRSSKiB <= 0 {
-		return oomCell{Missing: "the run has no peak RSS"}
+		return oomCell{Missing: "the run's peak RSS was not measured"}
 	}
 	return measuredCell(uint64(c.run.MaxRSSKiB)*1024, "bytes")
 }

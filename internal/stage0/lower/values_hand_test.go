@@ -59,6 +59,15 @@ var handShapes = []handShape{
 	{"let c = s\n\tc.Append(k)", func(s, t []int, k int) []int { return append(slices.Clone(s), k) }},
 }
 
+// handForkShapes are the appender bodies handFork calls twice over one
+// live slice: the tail form and the return form of the returned appender.
+// Each writes its parameter's array at index len(s) when it has spare
+// capacity, so marking it in place makes two kept results share that slot.
+var handForkShapes = []handShape{
+	handShapes[0],
+	{"return s.Append(k)", func(s, t []int, k int) []int { return append(slices.Clone(s), k) }},
+}
+
 // boxShape is a body of a generated function of (b Box, k int) Box, which
 // a program calls with a dot (p = p.bN(k)), and its model. Its receiver is
 // the first operand the rebinding hands over (types.md, Bindings 2).
@@ -109,6 +118,11 @@ func (g *valueGen) handFuncs() string {
 		f := boxFn{name: fmt.Sprintf("b%d", i+1), shape: boxShapes[g.h.IntN(len(boxShapes))]}
 		g.boxes = append(g.boxes, f)
 		fmt.Fprintf(&b, "func %s(b Box, k int) Box {\n\t%s\n}\n\n", f.name, f.shape.body)
+	}
+	// handFork's functions are fixed, not drawn: they take no g.h draw, so
+	// the fixed seeds keep the hand paths they drew before.
+	for i, sh := range handForkShapes {
+		fmt.Fprintf(&b, "func fork%d(s []int, t []int, k int) []int {\n\t%s\n}\n\n", i, sh.body)
 	}
 	return b.String()
 }
@@ -257,4 +271,38 @@ func (g *valueGen) hand() {
 		g.print(other.name, other.kind, other.val.digest(other.kind))
 	}
 	g.print(b.name, b.kind, b.val.digest(b.kind))
+}
+
+// handFork writes two kept results of one appender over one live slice
+// with spare capacity: src holds xs at len(xs) in an array with room for
+// four more, r1 = fork(src, …) and r2 = fork(src, …) stay live together,
+// and the program prints both results and src. Under the value rule the
+// returned appender is clipped, so each result has its own array; the
+// refused head cc01ec6653 marked it in place, so both appends wrote index
+// len(src) of src's array and r1 kept r2's element. It draws from its own
+// generator (g.f) and adds no binding to g.binds, so the fixed seeds keep
+// the paths they drew before. It runs once per shared program.
+func (g *valueGen) handFork() {
+	if !g.shared || g.forked {
+		return
+	}
+	g.forked = true
+	xs := []int{g.f.IntN(9), g.f.IntN(9), g.f.IntN(9)}
+	src := g.fresh()
+	g.line(fmt.Sprintf("let mut %s = slices.WithCapacity[int](%d)", src, len(xs)+4))
+	for _, x := range xs {
+		g.line(fmt.Sprintf("%s = %s.Append(%d)", src, src, x))
+	}
+	i := g.f.IntN(len(handForkShapes))
+	fn := fmt.Sprintf("fork%d", i)
+	k1 := g.f.IntN(9)
+	k2 := (k1 + 1 + g.f.IntN(8)) % 9
+	other := fmt.Sprintf("[]int{%d, %d}", g.f.IntN(9), g.f.IntN(9))
+	r1, r2 := g.fresh(), g.fresh()
+	g.line(fmt.Sprintf("let %s = %s(%s, %s, %d)", r1, fn, src, other, k1))
+	g.line(fmt.Sprintf("let %s = %s(%s, %s, %d)", r2, fn, src, other, k2))
+	g.print(r1, kSlice, dsModel(append(slices.Clone(xs), k1)))
+	g.print(r2, kSlice, dsModel(append(slices.Clone(xs), k2)))
+	g.print(src, kSlice, dsModel(xs))
+	g.reached["hand fork"] = true
 }

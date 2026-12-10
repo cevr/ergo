@@ -293,6 +293,7 @@ func BuildTests(analyses []Analysis, req BuildRequest) (build.Module, error) {
 		}
 		unit := a.program.unit()
 		unit.NoFallback = req.NoFallback
+		unit.BuildGo = req.Toolchain.Release
 		if err := unit.Validate(); err != nil {
 			return build.Module{}, err
 		}

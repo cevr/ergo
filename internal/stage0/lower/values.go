@@ -869,6 +869,56 @@ func (w *valueWalk) recvOf(call *syntax.CallExpr) syntax.Expr {
 	return nil
 }
 
+// appendsResult reports x, a call of an appender, whose value is its
+// frame's result: the value of one of its return statements, or its tail
+// expression. The refused head cc01ec6653 marked it in place on its
+// operand; the mutant "return-appender-in-place" restores that, and the
+// hand fork program (values_hand_test.go) refutes it, since the operand
+// may stay live with spare capacity.
+func (w *valueWalk) appendsResult(x *syntax.CallExpr) bool {
+	if w.root == nil || w.inNestedFrame(x) || !w.sourceIsParam(x) {
+		return false
+	}
+	if w.root.tails[x] {
+		return true
+	}
+	parent, child := w.unparenParent(x)
+	r, ok := parent.(*syntax.ReturnStmt)
+	return ok && len(r.Results) == 1 && syntax.Expr(r.Results[0]) == child && !w.inNestedFrame(r)
+}
+
+// sourceIsParam reports the appender call x's source as one of the root
+// function's parameters, the value the function returns in place of it.
+func (w *valueWalk) sourceIsParam(x *syntax.CallExpr) bool {
+	id, ok := unparen(w.recvOf(x)).(*syntax.Ident)
+	if !ok {
+		return false
+	}
+	use, ok := w.info.Uses[id].(*check.Var)
+	if !ok {
+		return false
+	}
+	d, ok := w.root.node.(*syntax.FuncDecl)
+	if !ok || d.Type == nil || d.Type.Params == nil {
+		return false
+	}
+	for _, f := range d.Type.Params.List {
+		for _, name := range f.Names {
+			if w.info.Defs[name] == use {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// inNestedFrame reports a node inside a function literal or task frame of
+// the walk's root; a node of the root's own frame has no frame of its own.
+func (w *valueWalk) inNestedFrame(n syntax.Node) bool {
+	f := w.frameOf[n]
+	return f != nil && f != w.root
+}
+
 // decide classifies every use, then marks the copies, the in-place calls
 // and the snapshots.
 func (w *valueWalk) decide() {
@@ -1039,6 +1089,19 @@ func (w *valueWalk) decide() {
 	for _, call := range w.calls {
 		if !vf.inPlace[call] && w.inPlaceChain(call) {
 			vf.inPlace[call] = true
+		}
+	}
+	// The refused head cc01ec6653 marked a returned appender in place on
+	// a root parameter without asking whether the source is live: its
+	// call site may keep two results over one slice with spare capacity,
+	// and the second append then rewrites the first result's element. The
+	// mutant restores exactly that, so the generated hand fork program
+	// refutes it (TestValueRuleForkedLiveSliceRefutesInPlaceReturn).
+	if valueMutant == "return-appender-in-place" {
+		for _, call := range w.calls {
+			if c := w.info.Calls[call]; c != nil && appendsSource(c.Func) && w.appendsResult(call) {
+				vf.inPlace[call] = true
+			}
 		}
 	}
 	// An appender in place takes its owned form (handover.go).

@@ -18370,13 +18370,13 @@ func ergo__strconv__fmtBOwned(dst0 []uint8, neg bool, mant uint64, exp int) []ui
 	if neg {
 		dst = ergo__Append[uint8](dst, uint8(45))
 	}
-	v_1 := strconv__AppendUint(dst, mant, strconv__Base(10))
-	v_2 := ergo__Append[uint8](slices.Clip(slices.Clone(v_1)), uint8(112))
+	v_1 := ergo__strconv__AppendUintOwned(slices.Clone(dst), mant, strconv__Base(10))
+	v_2 := ergo__Append[uint8](slices.Clip(v_1), uint8(112))
 	dst = v_2
 	if exp >= int(0) {
 		dst = ergo__Append[uint8](dst, uint8(43))
 	}
-	v_4 := strconv__AppendInt(dst, int64(exp), strconv__Base(10))
+	v_4 := ergo__strconv__AppendIntOwned(dst, int64(exp), strconv__Base(10))
 	return v_4
 }
 
@@ -18858,16 +18858,26 @@ func (s *json__scan) digitRun() int {
 	}
 }
 
-func strconv__AppendUint(out []uint8, n uint64, base strconv__Base) []uint8 {
-	v := ergo.StrconvAppendUint(slices.Clip(out), n, int(base))
-	return v
+func ergo__strconv__AppendUintOwned(out0 []uint8, n uint64, base strconv__Base) []uint8 {
+	var out []uint8 = out0
+	out = ergo.StrconvAppendUint(out, n, int(base))
+	return out
+}
+
+func strconv__AppendUint(out0 []uint8, n uint64, base strconv__Base) []uint8 {
+	return ergo__strconv__AppendUintOwned(slices.Clone(out0), n, base)
 }
 
 type strconv__Base int
 
-func strconv__AppendInt(out []uint8, n int64, base strconv__Base) []uint8 {
-	v := ergo.StrconvAppendInt(slices.Clip(out), n, int(base))
-	return v
+func ergo__strconv__AppendIntOwned(out0 []uint8, n int64, base strconv__Base) []uint8 {
+	var out []uint8 = out0
+	out = ergo.StrconvAppendInt(out, n, int(base))
+	return out
+}
+
+func strconv__AppendInt(out0 []uint8, n int64, base strconv__Base) []uint8 {
+	return ergo__strconv__AppendIntOwned(slices.Clone(out0), n, base)
 }
 
 const strconv__upperHexDigits string = "0123456789ABCDEF"

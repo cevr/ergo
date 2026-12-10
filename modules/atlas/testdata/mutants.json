@@ -2282,6 +2282,23 @@
       }
     },
     {
+      "name": "stateimage-view-not-a-closer",
+      "origin": "STD-CLOSE-IS-A-RELEASE-OR-ANOTHER-NAME",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "View",
+      "from": "} implements Closer",
+      "to": "}",
+      "rule": "View implements Closer, so Close on a View releases the mapping field it holds and a caller sharing the mapping then reads it empty (resources R1, R3); without the clause Close runs only the written body, which adds nothing, and the mapping stays mapped.",
+      "killers": [
+        "modules/atlas/stateimage:law:Images.ViewCloseUnmapsItsMapping"
+      ],
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.ViewCloseUnmapsItsMapping"
+        ]
+      }
+    },
+    {
       "name": "atlas-serve-core-window-holds-pool",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/refusal/scope.ergo",
@@ -2696,9 +2713,9 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/providers/direct/meter.ergo",
       "decl": "UsageOf",
-      "from": "if seen.Input && seen.CacheWrite { memory.MeterReported{N: u.Input + u.CacheWrite} }",
-      "to": "if seen.Input { memory.MeterReported{N: u.Input + u.CacheWrite} }",
-      "rule": "Anthropic's uncached input is plain plus cache-written input; without the written count it is unreported.",
+      "from": "reading(seen.Input, u.Input, \"input count\")",
+      "to": "reading(seen.CacheWrite, u.Input, \"input count\")",
+      "rule": "Anthropic's plain input is reported exactly when the reply carried input_tokens; cache-written input is its own count.",
       "killers": [
         "modules/atlas/providers/direct:law:AMissingCountIsUnreported"
       ]
@@ -2744,9 +2761,9 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/memory/meter.ergo",
       "decl": "residentOf",
-      "from": "MeterReported{N: c.N + u.N}",
-      "to": "MeterReported{N: c.N + u.N*0}",
-      "rule": "A turn's resident context is its cached plus its uncached input.",
+      "from": "sumReadings(sumReadings(cached, cacheWrite), uncached)",
+      "to": "sumReadings(cached, uncached)",
+      "rule": "A turn's resident context is its cached, cache-written and uncached input.",
       "killers": [
         "modules/atlas/meter:law:ALineIsNumberedAgainstItsSession"
       ]
@@ -2948,8 +2965,8 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/providers/direct/meter.ergo",
       "decl": "MeterOfFailedRun",
-      "from": "turns = turns.Append(meter.TurnSample{Unit: unit, Session: session, AtMs: c.nowMs, Model: string(c.model), Usage: meter.ProviderUsage{Provider: DriverPoolProviderName(c.policy.Driver), Cached: none, Uncached: none, Output: none, CacheWindowMs: none, CacheReadPermille: CacheReadPermilleOf(c.policy.Driver)}})",
-      "to": "let _ = none",
+      "from": "turns = turns.Append(meter.TurnSample{Unit: unit, Session: session, AtMs: c.nowMs, Model: string(c.model), Usage: UnreportedUsage(c.policy.Driver, \"the turn failed: \"+reason)})",
+      "to": "let _ = reason",
       "rule": "The turn that failed has its line, unreported.",
       "killers": [
         "modules/atlas/providers/direct:AFailedAdmittedTurnIsMetered"
@@ -4970,6 +4987,297 @@
       },
       "killers": [
         "modules/atlas/kernel/worker:law:AnOpenAnswersWithReadyFirst"
+      ]
+    },
+    {
+      "name": "atlas-sqlite-wal-dir-kept",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/sqlite/store.ergo",
+      "from": "\tif w.dir != \"\" {\n\t\tremoveWALDir(w.dir)\n\t}\n",
+      "to": "",
+      "rule": "CloseWAL removes the WALStore's own temporary directory after closing the database, so a closed store leaves no atlas-sqlite-wal-* directory behind.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:WalStoreChecks.WalStoreCloseRemovesDir"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:WalStoreChecks.WalStoreCloseRemovesDir"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-replay-drops-open-calls",
+      "origin": "ATLAS-KERNEL-VM-REPLAY-LOG-IS-THE-STATE",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\t\tlet (n, _, quit) = OnHost(s, f)\n\t\t\ts = n\n",
+      "to": "\t\t\tlet (n, _, quit) = OnHost(s, f)\n\t\t\ts = State{..n, Open: Map[int, OpenCall]{}}\n",
+      "rule": "Replaying a mid-stream prefix of HostFrames reconstructs open calls, bindings, and state so remaining ResultFrames settle without re-issuing work.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ReplayRebuildsStateWithoutHostCalls"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ReplayRebuildsStateWithoutHostCalls"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-replay-frame-emits-replayed-cells",
+      "origin": "ATLAS-KERNEL-A-RESTARTED-WORKER-REPLAYS-ITS-LOG",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tlet (n, _) = replayInto(r.Frames)\n\t\tlet out = []Frame{Frame{Seq: n.Seq, Cell: \"\", Event: Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)}}}\n\t\t(n, out, false)\n",
+      "to": "\t\tlet (n, replayedOut) = replayInto(r.Frames)\n\t\tlet out = replayedOut.Append(Frame{Seq: n.Seq, Cell: \"\", Event: Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)}})\n\t\t(n, out, false)\n",
+      "rule": "A replay frame writes exactly one replayed frame and writes no started, output, call, settled, or ended frame for the replayed cells.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-replay-frame-accepted-after-open",
+      "origin": "ATLAS-KERNEL-A-RESTARTED-WORKER-REPLAYS-ITS-LOG",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\tcase ReplayFrame as r:\n\t\tif s.Opened || s.Seq != 0 {\n",
+      "to": "\tcase ReplayFrame as r:\n\t\tif false && (s.Opened || s.Seq != 0) {\n",
+      "rule": "A replay frame after an open is refused and leaves the state as it was.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-replay-frame-advances-seq",
+      "origin": "ATLAS-KERNEL-A-RESTARTED-WORKER-REPLAYS-ITS-LOG",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tlet out = []Frame{Frame{Seq: n.Seq, Cell: \"\", Event: Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)}}}\n\t\t(n, out, false)\n",
+      "to": "\t\tlet (n2, out) = emit(n, []Frame{}, \"\", Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)})\n\t\t(n2, out, false)\n",
+      "rule": "After a replay frame, the worker's next sequence number continues as if the worker had never died.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-replay-frame-nested-accepted",
+      "origin": "ATLAS-KERNEL-A-RESTARTED-WORKER-REPLAYS-ITS-LOG",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "\t\tif !allowReplay {\n\t\t\treturn BadFrame{Reason: \"nested replay frame\"}\n\t\t}\n",
+      "to": "\t\tif false && !allowReplay {\n\t\t\treturn BadFrame{Reason: \"nested replay frame\"}\n\t\t}\n",
+      "rule": "hostOf reads replay frames one level only: a replay inside a replay is a BadFrame.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-replay-frame-no-open-accepted",
+      "origin": "ATLAS-KERNEL-A-RESTARTED-WORKER-REPLAYS-ITS-LOG",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tif r.Frames.Len() == 0 {\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (withHistory(n, f), out, false)\n\t\t}\n\t\tlet sess = match r.Frames[0] {\n\t\tcase OpenFrame as o:\n\t\t\to.Session\n\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame:\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (withHistory(n, f), out, false)\n\t\t}\n",
+      "to": "\t\tlet sess = if r.Frames.Len() == 0 {\n\t\t\t\"\"\n\t\t} else {\n\t\t\tmatch r.Frames[0] {\n\t\t\tcase OpenFrame as o:\n\t\t\t\to.Session\n\t\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame:\n\t\t\t\t\"\"\n\t\t\t}\n\t\t}\n",
+      "rule": "A replay whose frames are empty or do not begin with an open is refused and changes nothing.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AReplayFrameAnswersOnceAndRebuildsTheWorker"
+      ]
+    },
+    {
+      "name": "atlas-unit-claims-root-holder-never-recorded",
+      "origin": "ATLAS-UNIT-CLAIMS-AND-ROOT-IMPLEMENTOR-LAW",
+      "file": "modules/atlas/subagent/unit.ergo",
+      "from": "\tw.ImplementingHolder = holder\n",
+      "to": "\tw.ImplementingHolder = ChildImplements\n",
+      "rule": "A unit made with the root as its implementing holder records RootImplements, so HolderOfPhase in the implementing phase is RoleRoot.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/subagent:law:MayLandHoldsForRootAndChildHolderAlike"
+        ]
+      },
+      "killers": [
+        "modules/atlas/subagent:law:MayLandHoldsForRootAndChildHolderAlike"
+      ]
+    },
+    {
+      "name": "atlas-unit-claims-held-path-taken-by-other",
+      "origin": "ATLAS-UNIT-CLAIMS-AND-ROOT-IMPLEMENTOR-LAW",
+      "file": "modules/atlas/unitrun/claims.ergo",
+      "from": "\t\tif h.Value == unit {\n",
+      "to": "\t\tif true {\n",
+      "rule": "A path held by another open unit conflicts, naming the holder: claim and expansion by a different unit never take a held path.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:PathClaims.TwoOpenUnitsNeverHoldOnePath"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:PathClaims.TwoOpenUnitsNeverHoldOnePath"
+      ]
+    },
+    {
+      "name": "atlas-cache-cache-is-derived-never-copied",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "decl": "RowsAt",
+      "from": "\t\tif e.Seq <= cursor {\n\t\t\tupto = upto.Append(e)\n\t\t}",
+      "to": "\t\tif e.Seq > 0 {\n\t\t\tupto = upto.Append(e)\n\t\t}",
+      "rule": "The cache is derived at every boundary from the log through the cursor alone; events after the cursor never contribute.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:CacheIsDerivedNeverCopied"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:CacheIsDerivedNeverCopied"
+      ]
+    },
+    {
+      "name": "atlas-cache-derive-is-deterministic",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "from": "\tlet sorted = slices.SortFunc(cites, compareRows)",
+      "to": "\tlet sorted = cites",
+      "rule": "The same rows in any order give the same cache bytes.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:DeriveIsDeterministic"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:DeriveIsDeterministic"
+      ]
+    },
+    {
+      "name": "atlas-cache-every-line-cites-a-live-event",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "from": "\t\tif r.CitedSeq > 0 && r.CitedSeq <= cursor {",
+      "to": "\t\tif r.CitedSeq > 0 {",
+      "rule": "Every cache line cites a live event at or before the cursor; a row citing the future or seq 0 never shows.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:EveryLineCitesALiveEvent"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:EveryLineCitesALiveEvent"
+      ]
+    },
+    {
+      "name": "atlas-cache-no-superseded-line",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "decl": "RowsAt",
+      "from": "\t\tif e.Seq <= cursor {",
+      "to": "\t\tif e.Seq < cursor {",
+      "rule": "A fact's superseding or retracting event takes effect at its own cursor; the stale row is gone from that boundary on.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:NoSupersededLine"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:NoSupersededLine"
+      ]
+    },
+    {
+      "name": "atlas-cache-within-budget",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "from": "\tstrconv.Itoa(dropped) + \" more: cursor \" + strconv.Itoa(cursor)",
+      "to": "\tstrconv.Itoa(dropped+1) + \" more: cursor \" + strconv.Itoa(cursor)",
+      "rule": "The one N-more line names exactly the number of whole rows the budget dropped.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:WithinBudget"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:WithinBudget"
+      ]
+    },
+    {
+      "name": "atlas-cache-larger-budget-keeps-the-smaller",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "from": "\t\tout = out.Append(lines[i])",
+      "to": "\t\tout = out.Append(lines[found-1-i])",
+      "rule": "A larger budget keeps every line a smaller budget keeps, newest-cited first, in the same order.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:LargerBudgetKeepsTheSmaller"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:LargerBudgetKeepsTheSmaller"
+      ]
+    },
+    {
+      "name": "atlas-cache-live-facts-say-re-read",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "from": "\t\thead + \" live \" + r.Key + \": re-read from the log\"",
+      "to": "\t\thead + \" live \" + r.Key + \" = \" + oneLine(r.Value)",
+      "rule": "A live row renders as an instruction to re-read its source, never its value.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:LiveFactsSayReRead"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:LiveFactsSayReRead"
+      ]
+    },
+    {
+      "name": "atlas-cache-open-questions-carry-their-age",
+      "origin": "ATLAS-CACHE-CONTRACT",
+      "file": "modules/atlas/cache/cache.ergo",
+      "from": "\t\tlet ask = if age >= ReAskAfter() { \": re-ask\" } else { \"\" }",
+      "to": "\t\tlet ask = if age > ReAskAfter() { \": re-ask\" } else { \"\" }",
+      "rule": "An open question says re-ask exactly from ReAskAfter events after it was asked.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cache:law:OpenQuestionsCarryTheirAge"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cache:law:OpenQuestionsCarryTheirAge"
+      ]
+    },
+    {
+      "name": "atlas-meter-cachewrite-flips-breakeven",
+      "origin": "ATLAS-METER-CACHE-WRITE",
+      "file": "modules/atlas/meter/ttl.ergo",
+      "decl": "ChooseCacheTTL",
+      "from": "\tif long < short {",
+      "to": "\tif long <= short {",
+      "rule": "The longer cache window is chosen only for a strict break-even win; an equal cost keeps the short window, so the write premium is never paid for a tie.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/meter:law:CacheWriteBreakEvenTTLSelectsCheaperWindow"
+        ]
+      },
+      "killers": [
+        "modules/atlas/meter:law:CacheWriteBreakEvenTTLSelectsCheaperWindow"
       ]
     }
   ]

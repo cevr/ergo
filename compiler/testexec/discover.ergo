@@ -349,14 +349,6 @@ func nodeTextName(p syntax.Parsed, id dense.ID[syntax.Node]) string {
 	}
 }
 
-func baseIdent(s string) string {
-	let i = strings.LastIndex(s, ".")
-	if i < 0 {
-		return s
-	}
-	s[i+1 : s.Len()]
-}
-
 func scanLawParams(p syntax.Parsed, params dense.Opt[syntax.Node]) (bool, bool, []string, []string) {
 	let fl = match dense.Unpack(params) {
 	case option.Some[dense.ID[syntax.Node]] as node:
@@ -384,7 +376,7 @@ func scanLawParams(p syntax.Parsed, params dense.Opt[syntax.Node]) (bool, bool, 
 					hasFunc = true
 					""
 				case _:
-					baseIdent(nodeTextName(p, tn.Value))
+					strings.AfterLast(nodeTextName(p, tn.Value), ".")
 				}
 			case option.None:
 				""
@@ -572,7 +564,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage) fails ParseFa
 			case syntax.TypeDecl as td:
 				let tName = nodeTextName(parsed, td.Name)
 				for k in 0..syntax.Len(td.Implements) {
-					let capName = baseIdent(nodeTextName(parsed, syntax.Item(parsed.Tree, td.Implements, k)))
+					let capName = strings.AfterLast(nodeTextName(parsed, syntax.Item(parsed.Tree, td.Implements, k)), ".")
 					if capName != "" {
 						impls = impls.Append(rawImplClaim{Provider: tName, Iface: capName})
 					}
@@ -637,12 +629,12 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage) fails ParseFa
 						match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, cb.Entries, k)) {
 						case syntax.ContextEntry as ce:
 							if ce.Replace < 0 {
-								let keyCap = baseIdent(nodeTextName(parsed, ce.Key))
+								let keyCap = strings.AfterLast(nodeTextName(parsed, ce.Key), ".")
 								if keyCap != "" {
 									ctxs = ctxs.Append(rawContextClaim{Harness: hName, Iface: keyCap})
 								}
 								for m in 0..syntax.Len(ce.Keys) {
-									let mCap = baseIdent(nodeTextName(parsed, syntax.Item(parsed.Tree, ce.Keys, m)))
+									let mCap = strings.AfterLast(nodeTextName(parsed, syntax.Item(parsed.Tree, ce.Keys, m)), ".")
 									if mCap != "" {
 										ctxs = ctxs.Append(rawContextClaim{Harness: hName, Iface: mCap})
 									}

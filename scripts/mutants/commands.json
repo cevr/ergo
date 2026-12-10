@@ -1,0 +1,22 @@
+{
+  "nb2agree": [
+    "sh",
+    "-c",
+    "cd {root} && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && out=$(mktemp -d /tmp/nb2agree-mutant-XXXXXX) && sh compiler/nb2/nb2agree.sh \"$out\""
+  ],
+  "nb2agree-prebuilt": [
+    "sh",
+    "-c",
+    "cd {root} && go run ./scripts/nativert-prebuilt && go build -o bin/ergo ./cmd/ergo && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
+  ],
+  "nb2asserts": [
+    "sh",
+    "-c",
+    "cd {root} && go build -o bin/ergo ./cmd/ergo && sh compiler/nb2/nb2asserts.sh /tmp/nb2asserts-mutant"
+  ],
+  "residue": [
+    "go",
+    "run",
+    "./scripts/residue"
+  ]
+}

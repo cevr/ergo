@@ -8,6 +8,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"hash"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -273,5 +277,102 @@ func TestCodeSignatureRefusesMalformedImages(t *testing.T) {
 	}
 	if verifies(image, cdhash[:19]) == nil {
 		t.Error("a short cdhash verified the image")
+	}
+}
+
+// TestVerifyCodeSignatureRejectsTamperedPagesAndSlots is a seeded property
+// over multi-page signed images whose code ends partway through its last
+// page: the intact image verifies and keeps artifact scope, and every seeded
+// tamper -- a code byte (including the last byte of the partial tail page),
+// a cdhash byte (including its last), the SuperBlob directory slot, a page
+// hash slot, a code limit short of or beyond the signature, and a hash-type
+// tag of 3 carrying full-size hashes -- is rejected and falls back to
+// process scope. The mutants it kills that the fixed rows above do not are
+// named in testdata/mutants.json (producer-*).
+func TestVerifyCodeSignatureRejectsTamperedPagesAndSlots(t *testing.T) {
+	rng := rand.New(rand.NewSource(20261209))
+	for iter := range 16 {
+		// The code ends partway through a page after one to three full
+		// pages, so the last page is partial and is never 0x1000-aligned.
+		codeEndWanted := (1+rng.Intn(3))*4096 + 1 + rng.Intn(4000)
+		code := make([]byte, codeEndWanted-(machoHeaderSize64+16))
+		for i := range code {
+			code[i] = byte(rng.Intn(256))
+		}
+		image, cdhashes := signedImage(code, 12, sha256Directory)
+		cdhash := cdhashes[0]
+		codeEnd := machoHeaderSize64 + 16 + len(code)
+		slots := (codeEnd + 4095) / 4096
+		gotCode, err := verifyCodeSignature(image, cdhash)
+		if err != nil || !bytes.Equal(gotCode, image[:codeEnd]) {
+			t.Fatalf("iter %d: intact image: code=%d bytes err=%v", iter, len(gotCode), err)
+		}
+		if id := darwinIdentity(image, cdhash); id.ReuseScope != "artifact" || id.Digest != codeDigest(image, codeEnd) {
+			t.Fatalf("iter %d: intact identity %+v", iter, id)
+		}
+		reject := func(name string, candidate, hash []byte) {
+			if verifies(candidate, hash) == nil {
+				t.Errorf("iter %d: %s verified", iter, name)
+			}
+			if id := darwinIdentity(candidate, hash); id.ReuseScope != "process" || id.Digest != "" {
+				t.Errorf("iter %d: %s identity %+v, want process scope and no digest", iter, name, id)
+			}
+		}
+		for _, at := range []int{machoHeaderSize64 + 16 + rng.Intn(len(code)), codeEnd - 1} {
+			tampered := bytes.Clone(image)
+			tampered[at] ^= 0xff
+			reject("a flipped code byte", tampered, cdhash)
+		}
+		for _, at := range []int{cdhashSize - 1, rng.Intn(cdhashSize)} {
+			bad := bytes.Clone(cdhash)
+			bad[at] ^= 0xff
+			reject("a flipped cdhash byte", image, bad)
+		}
+		slotFlip := bytes.Clone(image)
+		binary.BigEndian.PutUint32(slotFlip[codeEnd+12:], 2) // the requirements slot, not a directory
+		reject("a directory named in an ignored slot", slotFlip, cdhash)
+		hashFlip := bytes.Clone(image)
+		hashFlip[codeEnd+20+94+(slots-1)*sha256.Size] ^= 0xff
+		reject("a flipped last page-hash slot", hashFlip, cdhash)
+		short, shortHashes := signedImage(code, 12, signedDirectory{slot: csSlotCodeDirectory, hashType: 2, newHash: sha256.New, limit: codeEnd - 1})
+		reject("a code limit short of the signature", short, shortHashes[0])
+		// A code limit one byte beyond the signature, made consistent:
+		// the last page hash covers that byte and the cdhash is recomputed,
+		// so only the limit's disagreement with the signature refuses it.
+		over := bytes.Clone(image)
+		dirAt, dirSize := codeEnd+20, 94+slots*sha256.Size
+		lastHash := sha256.Sum256(over[(slots-1)*4096 : codeEnd+1])
+		copy(over[dirAt+94+(slots-1)*sha256.Size:], lastHash[:])
+		binary.BigEndian.PutUint32(over[dirAt+32:], uint32(codeEnd+1))
+		overHash := sha256.Sum256(over[dirAt : dirAt+dirSize])
+		reject("a code limit beyond the signature", over, overHash[:cdhashSize])
+		// Hash type 3 (SHA-256 truncated) carrying full-size hashes: the
+		// directory matches its own cdhash, but is not full SHA-256.
+		weakImage, weakHashes := signedImage(code, 12, signedDirectory{slot: csSlotCodeDirectory, hashType: 3, newHash: sha256.New})
+		if err := verifies(weakImage, weakHashes[0]); !errors.Is(err, errWeakDirectory) {
+			t.Errorf("iter %d: hash type 3 with full hashes: %v, want errWeakDirectory", iter, err)
+		}
+		if id := darwinIdentity(weakImage, weakHashes[0]); id.ReuseScope != "process" || id.Digest != "" {
+			t.Errorf("iter %d: hash type 3 identity %+v, want process scope", iter, id)
+		}
+	}
+}
+
+// TestImageMemoRecallIsKeyed is the cross-platform killer of
+// producer-memo-recall-ignores-key: memo_test.go is linux-only, so a recalled
+// digest must be shown keyed on every host in a file that builds everywhere.
+func TestImageMemoRecallIsKeyed(t *testing.T) {
+	digestA := "sha256:" + strings.Repeat("a", 64)
+	digestB := "sha256:" + strings.Repeat("b", 64)
+	path := filepath.Join(t.TempDir(), memoFile)
+	if err := os.WriteFile(path, []byte("key-a "+digestA+"\nkey-b "+digestB+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := &imageMemo{path: path}
+	if got, ok := m.recall("key-b"); !ok || got != digestB {
+		t.Fatalf("recall key-b = %q, %v; want its own digest", got, ok)
+	}
+	if got, ok := m.recall("key-c"); ok {
+		t.Fatalf("recall key-c = %q, true; want a miss", got)
 	}
 }

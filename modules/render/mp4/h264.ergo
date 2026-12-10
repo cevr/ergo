@@ -1,0 +1,616 @@
+// The picture and the H.264 stream that carries it: BT.709 YUV 4:2:0 in
+// integer fixed point, and a Constrained Baseline (profile_idc 66,
+// level_idc 52) IDR slice whose every macroblock is I_PCM, so a decoded
+// picture is the one the encoder was handed, bit for bit. RBSP bytes pass
+// through the 0x000003 emulation-prevention escape, and a picture whose
+// sides are not multiples of 16 is padded to whole macroblocks and cropped
+// by the SPS frame_cropping offsets (H.264 ISO/IEC 14496-10, 7.3.2.1.1,
+// 7.3.3 and 7.4.3).
+
+import slices
+
+let maxFrameSide = 4096
+let mbSize = 16
+let pcmSamples = 384
+
+// Frame is a picture in YUV 4:2:0: Y has W*H bytes in rows of W, Cb and Cr
+// (W/2)*(H/2) bytes each in rows of W/2. W and H are even.
+type Frame { W int, H int, Y []byte, Cb []byte, Cr []byte }
+
+// BadClip is a clip or a stream that is not one: Reason says what to write
+// instead.
+type BadClip { Reason string }
+
+// H264 is one picture as an access unit: the sequence parameter set and
+// picture parameter set that describe it and the IDR slice that carries
+// it, each a NAL unit with its header byte and emulation-prevention bytes.
+type H264 { Sps []byte, Pps []byte, Slice []byte }
+
+// RgbToYuv420 is rgb (W*H pixels, three bytes a pixel) as YUV 4:2:0: BT.709
+// coefficients in 8-bit fixed point, limited range, chroma from the 2x2
+// block's average colour. A side that is odd, below 2, over 4096 or not the
+// pixel count's fails BadClip.
+func RgbToYuv420(w int, h int, rgb []byte) Frame fails BadClip {
+	if w < 2 || h < 2 || w > maxFrameSide || h > maxFrameSide {
+		return BadClip{Reason: "a picture is 2 to 4096 pixels a side"}
+	}
+	if w%2 != 0 || h%2 != 0 {
+		return BadClip{Reason: "a YUV 4:2:0 picture has even sides"}
+	}
+	if rgb.Len() != 3*w*h {
+		return BadClip{Reason: "the pixels are 3*W*H bytes"}
+	}
+	let mut y = slices.WithCapacity[byte](w * h)
+	for i in 0..w*h {
+		y = y.Append(byte(clamp8(luma(int(rgb[3*i]), int(rgb[3*i+1]), int(rgb[3*i+2])))))
+	}
+	let mut cb = slices.WithCapacity[byte](w * h / 4)
+	let mut cr = slices.WithCapacity[byte](w * h / 4)
+	for by in 0..h/2 {
+		for bx in 0..w/2 {
+			let p = 2*by*w + 2*bx
+			let r = (int(rgb[3*p]) + int(rgb[3*p+3]) + int(rgb[3*p+3*w]) + int(rgb[3*p+3*w+3]) + 2) >> 2
+			let g = (int(rgb[3*p+1]) + int(rgb[3*p+4]) + int(rgb[3*p+3*w+1]) + int(rgb[3*p+3*w+4]) + 2) >> 2
+			let b = (int(rgb[3*p+2]) + int(rgb[3*p+5]) + int(rgb[3*p+3*w+2]) + int(rgb[3*p+3*w+5]) + 2) >> 2
+			cb = cb.Append(byte(clamp8(chromaCb(r, g, b))))
+			cr = cr.Append(byte(clamp8(chromaCr(r, g, b))))
+		}
+	}
+	Frame{W: w, H: h, Y: y, Cb: cb, Cr: cr}
+}
+
+func luma(r int, g int, b int) int { ((47*r + 157*g + 16*b + 128) >> 8) + 16 }
+
+func chromaCb(r int, g int, b int) int { ((-26*r - 86*g + 112*b + 128) >> 8) + 128 }
+
+func chromaCr(r int, g int, b int) int { ((112*r - 102*g - 10*b + 128) >> 8) + 128 }
+
+func clamp8(v int) int {
+	if v < 0 {
+		return 0
+	}
+	if v > 255 {
+		return 255
+	}
+	v
+}
+
+// YuvIsBt709 pins the conversion's BT.709 coefficients: black and white
+// land on the limited-range ends and each primary on its matrix row, so a
+// BT.601 or transposed coefficient fails here (no round-trip law can see
+// it: both sides of a round trip share the conversion).
+test YuvIsBt709 {
+	let black = yuvOf(0, 0, 0)
+	assert black.Y == []byte{16, 16, 16, 16}
+	assert black.Cb == []byte{128}
+	assert black.Cr == []byte{128}
+	let white = yuvOf(255, 255, 255)
+	assert white.Y == []byte{235, 235, 235, 235}
+	assert white.Cb == []byte{128}
+	assert white.Cr == []byte{128}
+	let red = yuvOf(255, 0, 0)
+	assert red.Y == []byte{63, 63, 63, 63}
+	assert red.Cb == []byte{102}
+	assert red.Cr == []byte{240}
+	let green = yuvOf(0, 255, 0)
+	assert green.Y == []byte{172, 172, 172, 172}
+	assert green.Cb == []byte{42}
+	assert green.Cr == []byte{26}
+	let blue = yuvOf(0, 0, 255)
+	assert blue.Y == []byte{32, 32, 32, 32}
+	assert blue.Cb == []byte{240}
+	assert blue.Cr == []byte{118}
+}
+
+// yuvOf is a 2x2 picture of one colour, the smallest a YUV 4:2:0 picture is.
+func yuvOf(r int, g int, b int) Frame {
+	let mut rgb = []byte{}
+	for _ in 0..4 {
+		rgb = rgb.Append(byte(r)).Append(byte(g)).Append(byte(b))
+	}
+	RgbToYuv420(2, 2, rgb) catch {
+	case BadClip:
+		Frame{W: 0, H: 0, Y: []byte{}, Cb: []byte{}, Cr: []byte{}}
+	}
+}
+
+// rgbPixels is w*h pixels of three bytes drawn from seed.
+func rgbPixels(seed []byte, w int, h int) []byte {
+	let mut out = slices.WithCapacity[byte](3 * w * h)
+	for i in 0..3*w*h {
+		out = out.Append(seedAt(seed, i))
+	}
+	out
+}
+
+func seedAt(seed []byte, i int) byte {
+	if seed.Len() == 0 {
+		return byte(i * 13 & 0xff)
+	}
+	seed[i%seed.Len()] ^ byte(i&0xff)
+}
+
+// EncodeH264 is f as an access unit: an SPS (profile_idc 66 with both
+// constraint_set flags, level_idc 52), a PPS (CAVLC, no deblocking control
+// omitted) and one IDR slice of I_PCM macroblocks, cropped to f's size.
+func EncodeH264(f Frame) H264 fails BadClip {
+	if f.W < 2 || f.H < 2 || f.W > maxFrameSide || f.H > maxFrameSide || f.W%2 != 0 || f.H%2 != 0 {
+		return BadClip{Reason: "a picture is 2 to 4096 pixels a side and even"}
+	}
+	if f.Y.Len() != f.W*f.H || f.Cb.Len() != f.W*f.H/4 || f.Cr.Len() != f.W*f.H/4 {
+		return BadClip{Reason: "the planes are W*H, and (W/2)*(H/2) twice"}
+	}
+	let pw = padded(f.W)
+	let ph = padded(f.H)
+	H264{Sps: nalUnit(3, 7, spsRbsp(f.W, f.H)), Pps: nalUnit(3, 8, ppsRbsp()), Slice: nalUnit(3, 5, sliceRbsp(f, pw, ph))}
+}
+
+func padded(n int) int {
+	let m = (n + mbSize - 1) / mbSize
+	m * mbSize
+}
+
+func spsRbsp(w int, h int) []byte {
+	let pw = padded(w)
+	let ph = padded(h)
+	let mut bw = newBitWriter()
+	bw = putBits(bw, 66, 8)
+	bw = putBits(bw, 0xc0, 8)
+	bw = putBits(bw, 52, 8)
+	bw = putUe(bw, 0)
+	bw = putUe(bw, 0)
+	bw = putUe(bw, 2)
+	bw = putUe(bw, 1)
+	bw = putBits(bw, 0, 1)
+	bw = putUe(bw, pw/mbSize-1)
+	bw = putUe(bw, ph/mbSize-1)
+	bw = putBits(bw, 1, 1)
+	bw = putBits(bw, 1, 1)
+	if pw != w || ph != h {
+		bw = putBits(bw, 1, 1)
+		bw = putUe(bw, 0)
+		bw = putUe(bw, (pw-w)/2)
+		bw = putUe(bw, 0)
+		bw = putUe(bw, (ph-h)/2)
+	} else {
+		bw = putBits(bw, 0, 1)
+	}
+	bw = putBits(bw, 0, 1)
+	putTrailing(bw)
+}
+
+func ppsRbsp() []byte {
+	let mut bw = newBitWriter()
+	bw = putUe(bw, 0)
+	bw = putUe(bw, 0)
+	bw = putBits(bw, 0, 1)
+	bw = putBits(bw, 0, 1)
+	bw = putUe(bw, 0)
+	bw = putUe(bw, 0)
+	bw = putUe(bw, 0)
+	bw = putBits(bw, 0, 1)
+	bw = putBits(bw, 0, 2)
+	bw = putSe(bw, 0)
+	bw = putSe(bw, 0)
+	bw = putSe(bw, 0)
+	bw = putBits(bw, 1, 1)
+	bw = putBits(bw, 0, 1)
+	bw = putBits(bw, 0, 1)
+	putTrailing(bw)
+}
+
+func sliceRbsp(f Frame, pw int, ph int) []byte {
+	let mbCols = pw / mbSize
+	let mbRows = ph / mbSize
+	let cw = f.W / 2
+	let ch = f.H / 2
+	let mut bw = newBitWriter()
+	bw = putUe(bw, 0)
+	bw = putUe(bw, 2)
+	bw = putUe(bw, 0)
+	bw = putBits(bw, 0, 4)
+	bw = putUe(bw, 0)
+	bw = putBits(bw, 0, 1)
+	bw = putBits(bw, 0, 1)
+	bw = putSe(bw, 0)
+	bw = putUe(bw, 1)
+	for my in 0..mbRows {
+		for mx in 0..mbCols {
+			bw = putUe(bw, 25)
+			bw = alignZero(bw)
+			for y in 0..mbSize {
+				for x in 0..mbSize {
+					bw = putByte(bw, planeAt(f.Y, f.W, f.H, mx*mbSize+x, my*mbSize+y))
+				}
+			}
+			for y in 0..mbSize/2 {
+				for x in 0..mbSize/2 {
+					bw = putByte(bw, planeAt(f.Cb, cw, ch, mx*8+x, my*8+y))
+				}
+			}
+			for y in 0..mbSize/2 {
+				for x in 0..mbSize/2 {
+					bw = putByte(bw, planeAt(f.Cr, cw, ch, mx*8+x, my*8+y))
+				}
+			}
+		}
+	}
+	putTrailing(bw)
+}
+
+func planeAt(plane []byte, w int, h int, x int, y int) byte {
+	if x < 0 || y < 0 || x >= w || y >= h {
+		return 0
+	}
+	plane[y*w+x]
+}
+
+// DecodeH264 is the picture the access unit h codes, its planes cropped to
+// the size the SPS declares.
+func DecodeH264(h H264) Frame fails BadClip {
+	let sps = try nalBody(h.Sps, 7)
+	let info = try parseSps(sps)
+	let pps = try nalBody(h.Pps, 8)
+	try parsePps(pps)
+	let slice = try nalBody(h.Slice, 5)
+	decodeSlice(slice, info)
+}
+
+// nalBody is nal's RBSP: the NAL header must name kind, and the payload's
+// emulation-prevention bytes are removed.
+func nalBody(nal []byte, kind int) []byte fails BadClip {
+	if nal.Len() < 2 {
+		return BadClip{Reason: "a NAL unit is a header byte and a payload"}
+	}
+	let head = int(nal[0])
+	if head&0x80 != 0 {
+		return BadClip{Reason: "a NAL unit's forbidden_zero_bit is set"}
+	}
+	if head&0x1f != kind {
+		return BadClip{Reason: "a NAL unit of another type stands where the stream needs this one"}
+	}
+	unescape(nal[1:])
+}
+
+func nalUnit(refIdc int, kind int, rbsp []byte) []byte {
+	[]byte{byte(((refIdc << 5) | kind) & 0xff)}.AppendBytes(escape(rbsp))
+}
+
+func escape(rbsp []byte) []byte {
+	let mut out = slices.WithCapacity[byte](rbsp.Len() + rbsp.Len()/8 + 4)
+	let mut zeros = 0
+	for i in 0..rbsp.Len() {
+		let b = rbsp[i]
+		if zeros >= 2 && int(b) <= 3 {
+			out = out.Append(0x03)
+			zeros = 0
+		}
+		out = out.Append(b)
+		if b == 0 {
+			zeros = zeros + 1
+		} else {
+			zeros = 0
+		}
+	}
+	out
+}
+
+func unescape(payload []byte) []byte fails BadClip {
+	let mut out = slices.WithCapacity[byte](payload.Len())
+	let mut zeros = 0
+	for i in 0..payload.Len() {
+		let b = payload[i]
+		if zeros >= 2 && b == 0x03 {
+			if i+1 >= payload.Len() || int(payload[i+1]) > 3 {
+				return BadClip{Reason: "an emulation-prevention byte precedes a byte above 0x03"}
+			}
+			zeros = 0
+			continue
+		}
+		out = out.Append(b)
+		if b == 0 {
+			zeros = zeros + 1
+		} else {
+			zeros = 0
+		}
+	}
+	out
+}
+
+type bitWriter {
+	out   []byte,
+	bits  int,
+	nbits int,
+}
+
+func newBitWriter() bitWriter { bitWriter{out: []byte{}, bits: 0, nbits: 0} }
+
+// putBits appends the n low bits of v, most significant first, as H.264
+// writes them.
+func putBits(w bitWriter, v int, n int) bitWriter {
+	let mut bw = w
+	let mask = (1 << n) - 1
+	bw.bits = (bw.bits << n) | (v & mask)
+	bw.nbits = bw.nbits + n
+	for bw.nbits >= 8 {
+		let shift = bw.nbits - 8
+		bw.out = bw.out.Append(byte((bw.bits >> shift) & 0xff))
+		bw.bits = bw.bits & ((1 << shift) - 1)
+		bw.nbits = shift
+	}
+	bw
+}
+
+func putUe(w bitWriter, v int) bitWriter {
+	let n = bitLen(v + 1)
+	let mut bw = putBits(w, 0, n-1)
+	bw = putBits(bw, v+1, n)
+	bw
+}
+
+func putSe(w bitWriter, v int) bitWriter {
+	if v <= 0 {
+		return putUe(w, -2*v)
+	}
+	putUe(w, 2*v-1)
+}
+
+func bitLen(v int) int {
+	let mut n = 1
+	let mut x = v
+	for x > 1 {
+		x = x >> 1
+		n = n + 1
+	}
+	n
+}
+
+func alignZero(w bitWriter) bitWriter {
+	if w.nbits == 0 {
+		return w
+	}
+	putBits(w, 0, 8-w.nbits)
+}
+
+func putByte(w bitWriter, b byte) bitWriter {
+	bitWriter{out: w.out.Append(b), bits: w.bits, nbits: w.nbits}
+}
+
+func putTrailing(w bitWriter) []byte {
+	let bw = alignZero(putBits(w, 1, 1))
+	bw.out
+}
+
+type bitReader {
+	buf []byte,
+	pos int,
+	bit int,
+}
+
+func newBitReader(buf []byte) bitReader { bitReader{buf: buf, pos: 0, bit: 0} }
+
+func bitsLeft(r mut bitReader) int { r.buf.Len()*8 - r.pos*8 - r.bit }
+
+func readBits(r mut bitReader, n int) int fails BadClip {
+	if n < 0 || bitsLeft(r) < n {
+		return BadClip{Reason: "the stream ends inside a field"}
+	}
+	let mut v = 0
+	for _ in 0..n {
+		let at = (int(r.buf[r.pos]) >> (7 - r.bit)) & 1
+		v = (v << 1) | at
+		r.bit = r.bit + 1
+		if r.bit == 8 {
+			r.bit = 0
+			r.pos = r.pos + 1
+		}
+	}
+	v
+}
+
+func readUe(r mut bitReader) int fails BadClip {
+	let mut zeros = 0
+	let mut more = true
+	for more {
+		let b = try readBits(r, 1)
+		if b == 0 {
+			zeros = zeros + 1
+			if zeros > 20 {
+				return BadClip{Reason: "a ue(v) code is longer than its value fits"}
+			}
+		} else {
+			more = false
+		}
+	}
+	let suffix = try readBits(r, zeros)
+	((1 << zeros) - 1) + suffix
+}
+
+func readSe(r mut bitReader) int fails BadClip {
+	let k = try readUe(r)
+	if k%2 == 1 {
+		return (k + 1) / 2
+	}
+	-(k / 2)
+}
+
+func readTrailing(r mut bitReader) fails BadClip {
+	if try readBits(r, 1) != 1 {
+		return BadClip{Reason: "the stream does not end with rbsp_stop_one_bit"}
+	}
+	for bitsLeft(r) > 0 {
+		if try readBits(r, 1) != 0 {
+			return BadClip{Reason: "a trailing alignment bit is not zero"}
+		}
+	}
+}
+
+type spsInfo {
+	w  int,
+	h  int,
+	pw int,
+	ph int,
+}
+
+func parseSps(rbsp []byte) spsInfo fails BadClip {
+	let mut r = newBitReader(rbsp)
+	if try readBits(&r, 8) != 66 {
+		return BadClip{Reason: "the SPS is not baseline (profile_idc 66)"}
+	}
+	if try readBits(&r, 8) != 0xc0 {
+		return BadClip{Reason: "the SPS is not constrained baseline (constraint_set0 and constraint_set1)"}
+	}
+	let _ = try readBits(&r, 8)
+	if try readUe(&r) != 0 {
+		return BadClip{Reason: "the SPS id is not 0"}
+	}
+	if try readUe(&r) != 0 {
+		return BadClip{Reason: "log2_max_frame_num_minus4 is not 0"}
+	}
+	if try readUe(&r) != 2 {
+		return BadClip{Reason: "pic_order_cnt_type is not 2"}
+	}
+	let _ = try readUe(&r)
+	if try readBits(&r, 1) != 0 {
+		return BadClip{Reason: "gaps_in_frame_num_value_allowed_flag is set"}
+	}
+	let wMbs = try readUe(&r) + 1
+	let hMbs = try readUe(&r) + 1
+	if wMbs < 1 || hMbs < 1 || wMbs > 256 || hMbs > 256 {
+		return BadClip{Reason: "the SPS names a picture of over 4096 pixels a side"}
+	}
+	if try readBits(&r, 1) != 1 {
+		return BadClip{Reason: "frame_mbs_only_flag is not 1"}
+	}
+	let _ = try readBits(&r, 1)
+	let mut w = wMbs * mbSize
+	let mut h = hMbs * mbSize
+	if try readBits(&r, 1) == 1 {
+		let left = try readUe(&r)
+		let right = try readUe(&r)
+		let top = try readUe(&r)
+		let bottom = try readUe(&r)
+		w = w - 2*(left+right)
+		h = h - 2*(top+bottom)
+		if w < 2 || h < 2 || w%2 != 0 || h%2 != 0 {
+			return BadClip{Reason: "the SPS frame_cropping offsets leave no even-sided picture"}
+		}
+	}
+	if try readBits(&r, 1) != 0 {
+		return BadClip{Reason: "vui_parameters_present_flag is set"}
+	}
+	try readTrailing(&r)
+	spsInfo{w: w, h: h, pw: wMbs * mbSize, ph: hMbs * mbSize}
+}
+
+func parsePps(rbsp []byte) fails BadClip {
+	let mut r = newBitReader(rbsp)
+	if try readUe(&r) != 0 {
+		return BadClip{Reason: "the PPS id is not 0"}
+	}
+	if try readUe(&r) != 0 {
+		return BadClip{Reason: "the PPS names another SPS"}
+	}
+	if try readBits(&r, 1) != 0 {
+		return BadClip{Reason: "the PPS uses CABAC, and this stream is CAVLC"}
+	}
+	if try readBits(&r, 1) != 0 {
+		return BadClip{Reason: "bottom_field_pic_order_in_frame_present_flag is set"}
+	}
+	if try readUe(&r) != 0 {
+		return BadClip{Reason: "the PPS slices the picture into groups"}
+	}
+	if try readUe(&r) != 0 || try readUe(&r) != 0 {
+		return BadClip{Reason: "the PPS overrides the reference index counts"}
+	}
+	if try readBits(&r, 1) != 0 {
+		return BadClip{Reason: "weighted_pred_flag is set"}
+	}
+	if try readBits(&r, 2) != 0 {
+		return BadClip{Reason: "weighted_bipred_idc is not 0"}
+	}
+	let _ = try readSe(&r)
+	let _ = try readSe(&r)
+	let _ = try readSe(&r)
+	if try readBits(&r, 1) != 1 {
+		return BadClip{Reason: "the PPS omits deblocking_filter_control_present_flag"}
+	}
+	let _ = try readBits(&r, 1)
+	if try readBits(&r, 1) != 0 {
+		return BadClip{Reason: "redundant_pic_cnt_present_flag is set"}
+	}
+	readTrailing(&r)
+}
+
+func decodeSlice(slice []byte, info spsInfo) Frame fails BadClip {
+	let mut r = newBitReader(slice)
+	if try readUe(&r) != 0 {
+		return BadClip{Reason: "the slice does not start at macroblock 0"}
+	}
+	let sliceType = try readUe(&r)
+	if sliceType != 2 && sliceType != 7 {
+		return BadClip{Reason: "the slice is not an I slice"}
+	}
+	if try readUe(&r) != 0 {
+		return BadClip{Reason: "the slice names another PPS"}
+	}
+	let _ = try readBits(&r, 4)
+	let _ = try readUe(&r)
+	let _ = try readBits(&r, 1)
+	let _ = try readBits(&r, 1)
+	let _ = try readSe(&r)
+	if try readUe(&r) != 1 {
+		return BadClip{Reason: "the slice leaves the deblocking filter on"}
+	}
+	let pw = info.pw
+	let ph = info.ph
+	let mbCols = pw / mbSize
+	let mbCount = mbCols * (ph / mbSize)
+	let cw = pw / 2
+	let mut y = []byte{0}.Repeat(pw * ph)
+	let mut cb = []byte{0}.Repeat(cw * (ph / 2))
+	let mut cr = []byte{0}.Repeat(cw * (ph / 2))
+	for i in 0..mbCount {
+		let mx = i % mbCols
+		let my = i / mbCols
+		if try readUe(&r) != 25 {
+			return BadClip{Reason: "a macroblock is not I_PCM"}
+		}
+		for r.bit != 0 {
+			if try readBits(&r, 1) != 0 {
+				return BadClip{Reason: "a pcm_alignment_zero_bit is not zero"}
+			}
+		}
+		if r.pos+pcmSamples > r.buf.Len() {
+			return BadClip{Reason: "the slice ends inside an I_PCM macroblock"}
+		}
+		for yy in 0..mbSize {
+			for xx in 0..mbSize {
+				y[(my*mbSize+yy)*pw+mx*mbSize+xx] = r.buf[r.pos+yy*mbSize+xx]
+			}
+		}
+		for yy in 0..mbSize/2 {
+			for xx in 0..mbSize/2 {
+				cb[(my*8+yy)*cw+mx*8+xx] = r.buf[r.pos+256+yy*8+xx]
+			}
+		}
+		for yy in 0..mbSize/2 {
+			for xx in 0..mbSize/2 {
+				cr[(my*8+yy)*cw+mx*8+xx] = r.buf[r.pos+320+yy*8+xx]
+			}
+		}
+		r.pos = r.pos + pcmSamples
+	}
+	try readTrailing(&r)
+	let mut outY = slices.WithCapacity[byte](info.w * info.h)
+	for yy in 0..info.h {
+		outY = outY.AppendBytes(y[yy*pw : yy*pw+info.w])
+	}
+	let mut outCb = slices.WithCapacity[byte](info.w * info.h / 4)
+	let mut outCr = slices.WithCapacity[byte](info.w * info.h / 4)
+	for yy in 0..info.h/2 {
+		outCb = outCb.AppendBytes(cb[yy*cw : yy*cw+info.w/2])
+		outCr = outCr.AppendBytes(cr[yy*cw : yy*cw+info.w/2])
+	}
+	Frame{W: info.w, H: info.h, Y: outY, Cb: outCb, Cr: outCr}
+}

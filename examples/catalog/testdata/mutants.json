@@ -32,6 +32,22 @@
       "killers": [
         "examples:catalog"
       ]
+    },
+    {
+      "name": "catalog-receipt-appendint-clips",
+      "origin": "CATALOG-RECEIPT-ENCODE-ALLOCATES-TWO",
+      "file": "std/strconv/strconv.ergo",
+      "from": "func AppendInt(out0 []byte, n int64, base Base) []byte {\n\tlet mut out = out0\n\tout = appendInt64(out, n, int(base))\n\tout\n}",
+      "to": "func AppendInt(out0 []byte, n int64, base Base) []byte { appendInt64(out0, n, int(base)) }",
+      "rule": "The receipt encodes in 2 allocations: AppendInt takes out into a let mut, so a writer holding its buffer appends in place instead of clipping it on every integer field.",
+      "anchor": {
+        "tests": [
+          "examples:catalog"
+        ]
+      },
+      "killers": [
+        "examples:catalog"
+      ]
     }
   ]
 }

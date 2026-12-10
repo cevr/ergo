@@ -475,8 +475,11 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 		heldSet[p] = true
 	}
 	let mut imports = [][]string{}
-	let mut outside = []types.Iface{}
-	let mut outsideArts = Map[string, option.Option[load.Art]]{}
+	// The packages outside the manifest that the specs read, prepared in
+	// the plan's waves after the packages they import, manifest packages
+	// included (load.OutsideUnitsOne).
+	let mut outUnits = []load.Unit{}
+	let mut planImports = [][]string{}
 	let mut cached = []option.Option[expandedSpec]{}
 	let mut mappedKnown = Map[string, bool]{}
 	let mut mappedPaths = []string{}
@@ -518,6 +521,7 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 			cached = cached.Append(option.None)
 		}
 		imports = imports.Append(ims)
+		planImports = planImports.Append(ims.Concat(extraReads))
 		// The prelude and the bases are read as every package is typed,
 		// whether the manifest names them or not (load.TypingPaths).
 		let reads = load.TypingPaths(sp.path, ims).Concat(extraReads)
@@ -525,10 +529,9 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 			let tab = load.TablesOf(try read(sp.ext), try read(sp.foreign))
 			let outTab = if tab.Ext.Len() == 0 && tab.Foreign.Len() == 0 { getBoot(std, threads, &boot) } else { tab }
 			let prev = held.Len()
-			let (h, o, a) = load.OutsideArts(reads, dir, outTab, held, outside, outsideArts, std, threads)
+			let (h, us) = load.OutsideUnitsOne(reads, dir, outTab, held, std)
 			held = h
-			outside = o
-			outsideArts = a
+			outUnits = outUnits.Concat(us)
 			for k in prev..held.Len() {
 				heldSet[held[k]] = true
 			}
@@ -538,13 +541,18 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 	for p in paths {
 		known[p] = true
 	}
-	for x in outside {
-		known[x.Path] = true
+	for u in outUnits {
+		known[u.Path] = true
 	}
 	for p in mappedPaths {
 		known[p] = true
 	}
-	let plan = load.PlanOf(paths, imports)
+	let mut allPaths = paths
+	for u in outUnits {
+		allPaths = allPaths.Append(u.Path)
+		planImports = planImports.Append(bind.Imports(u.Files))
+	}
+	let plan = load.PlanOf(allPaths, planImports)
 	if plan.Whole {
 		let mut units = []load.Unit{}
 		let mut xs = []modcheck.Expanded{}
@@ -602,22 +610,16 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 	let dropAt = dropSchedule(plan.Waves, plan.Last)
 	let mut arts = Map[string, option.Option[load.Art]]{}
 	let mut resDeps = Map[string, Map[string, bool]]{}
-	let mut grew = true
-	for grew {
-		grew = false
-		for path, o in outsideArts {
-			match o {
-			case option.Some{a}:
-				let r = diag.Resources(a.Dep.S, a.Dep.K, resDeps)
-				grew = grew || r.Len() != option.GetOr(resDeps.Get(path), Map[string, bool]{}).Len()
-				resDeps[path] = r
-			case option.None:
-			}
-		}
-	}
 	let mut blocks = slices.Repeat([]string{""}, specs.Len())
 	for w, wave in plan.Waves {
 		for i in wave {
+			if i >= specs.Len() {
+				let ou = outUnits[i-specs.Len()]
+				let a = load.Prepare(ou, arts, []types.Iface{}, threads)
+				arts[ou.Path] = option.Some[load.Art]{Value: a}
+				resDeps[ou.Path] = diag.Resources(a.Dep.S, a.Dep.K, resDeps)
+				continue
+			}
 			let es = match cached[i] {
 			case option.Some{v}:
 				v
@@ -631,11 +633,11 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 			let mut stepArts = arts
 			let mut stepDeps = resDeps
 			for mu in es.mapped {
-				let mst = load.Step(mu, load.WithOutside(mu.Path, mu.Files, stepArts, outsideArts), outside, threads, true)
+				let mst = load.Step(mu, stepArts, []types.Iface{}, threads, true)
 				stepArts[mu.Path] = mst.A
 				stepDeps[mu.Path] = diag.Resources(mst.T.S, mst.T.K, stepDeps)
 			}
-			let st = load.Step(u, load.WithOutside(u.Path, u.Files, stepArts, outsideArts), outside, threads, keep)
+			let st = load.Step(u, stepArts, []types.Iface{}, threads, keep)
 			blocks[i] = dumpOne(i, x, missingOf(imports[i], known), st.T, stepDeps)
 			match st.A {
 			case option.Some{Value: a}:
@@ -647,9 +649,9 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 			}
 		}
 		for j in dropAt[w] {
-			arts[paths[j]] = option.None
-			if paths[j] != "main" {
-				resDeps[paths[j]] = Map[string, bool]{}
+			arts[allPaths[j]] = option.None
+			if allPaths[j] != "main" {
+				resDeps[allPaths[j]] = Map[string, bool]{}
 			}
 		}
 	}
@@ -747,6 +749,42 @@ test CorpusChecksMappedAssetClean {
 		}
 	}
 	assert out == "@pkg 0\n"
+}
+
+// CorpusOutsideAliasReadsHeldPackage: a package outside the manifest
+// (mid) that aliases a type of a manifest package (base) is prepared
+// after base, so an importer returning base's value as mid's alias type
+// checks clean (the bug: mid was prepared before base was typed, so the
+// alias named an invalid type and the return was S108).
+test CorpusOutsideAliasReadsHeldPackage {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/base", "/std/mid", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: assert false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/ws/ext", "/ws/foreign", "/std/builtin.ergo", "/std/prelude.ergo", "/std/base/base.ergo", "/std/mid/mid.ergo", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"",
+		"",
+		"",
+		"",
+		"type T { N int }\n\nfunc Make() T { T{N: 1} }\n",
+		"import base\n\ntype U = base.T\n",
+		"import base\nimport mid\n\nfunc F() mid.U { base.Make() }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	let held = spec{path: "base", ext: "/ws/ext", foreign: "/ws/foreign", files: []string{"/std/base/base.ergo"}}
+	let app = spec{path: "sample/app", ext: "/ws/ext", foreign: "/ws/foreign", files: []string{"/ws/app/a.ergo"}}
+	let out = with context { fs.Files: mem, modcheck.Expander: assetDeriver } {
+		checkCorpus([]spec{held, app}, []string{held.path, app.path}, "/std", 1, false, "") catch {
+		case os.Exit:
+			assert false
+			""
+		}
+	}
+	assert out == "@pkg 0\n@pkg 1\n"
 }
 
 func main() fails os.Exit needs os.Ambient {

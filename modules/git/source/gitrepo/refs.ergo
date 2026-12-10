@@ -1,0 +1,84 @@
+import fs
+import option
+import strings
+import github.com/cevr/ergo/modules/git/locks
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/pack
+import github.com/cevr/ergo/modules/git/refs
+import github.com/cevr/ergo/modules/git/source
+import github.com/cevr/ergo/modules/git/wref
+
+// Read returns the change name points at, if any.
+func Read(s Store, name string) option.Option[source.ChangeID] fails source.InvalidName | source.StoreFailed {
+	try checkName(name)
+	let at = s.refReader.Resolve(name) catch {
+	case refs.NotFound:
+		return option.None
+	case refs.InvalidRefName as e:
+		return source.InvalidName{Name: e.Name, Why: "not a Git ref name"}
+	case refs.CyclicSymref:
+		return source.StoreFailed{Why: "ref cycle under " + name}
+	case refs.CorruptRef as e:
+		return source.StoreFailed{Why: "corrupt ref " + e.Name}
+	case refs.PathEscape as e:
+		return source.StoreFailed{Why: "ref path escape " + e.Name}
+	case refs.IOFailed as e:
+		return source.StoreFailed{Why: e.Op + ": " + e.Detail}
+	}
+	option.Some[source.ChangeID]{Value: source.ChangeID(oid.Hex(at.OID))}
+}
+
+// Set points name at to when name now points at expected.
+func Set(s Store, name string, to source.ChangeID, expected option.Option[source.ChangeID]) fails source.Stale | source.Protected | source.InvalidName | source.Unknown | source.Denied | source.StoreFailed {
+	try checkName(name)
+	for protected in s.policy.Protected {
+		if protected == name {
+			return source.Protected{Name: name}
+		}
+	}
+	let toOID = try changeOIDAt(s, to)
+	let expectedOID option.Option[oid.OID] = match expected {
+	case option.Some[source.ChangeID] as e:
+		let parsed = oid.ParseHex(s.policy.Format, string(e.Value)) catch {
+		case oid.BadHex, oid.WrongLength:
+			return source.Stale{Name: name}
+		}
+		option.Some{Value: parsed}
+	case option.None:
+		option.None
+	}
+	with context { pack.ObjectStore: s.objects, fs.Files: s.host, fs.Writes: s.host, locks.LockOps: s.lockOps } {
+		wref.UpdateRef(s.refStore, name, toOID, expectedOID, option.None, locks.Atomic) catch {
+		case wref.StaleExpected:
+			return source.Stale{Name: name}
+		case wref.ObjectMissing:
+			return source.Unknown{ID: to}
+		case wref.InvalidRefName as e:
+			return source.InvalidName{Name: e.Name, Why: "not a Git ref name"}
+		case wref.PathEscape as e:
+			return source.StoreFailed{Why: "ref path escape " + e.Name}
+		case wref.DirectoryFileConflict as e:
+			return source.StoreFailed{Why: "ref file conflict " + e.Conflicting}
+		case wref.LockHeld as e:
+			return source.StoreFailed{Why: "ref lock held " + e.Path}
+		case wref.LockFailed as e:
+			return source.StoreFailed{Why: "ref lock failed " + e.Detail}
+		case wref.IOFailed as e:
+			return source.StoreFailed{Why: e.Op + ": " + e.Detail}
+		}
+	}
+}
+
+// ProtectedNames lists the names only a land may move.
+func ProtectedNames(s Store) []string {
+	s.policy.Protected
+}
+
+func checkName(name string) fails source.InvalidName {
+	if name == "" || strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".") || strings.HasSuffix(name, ".lock") {
+		return source.InvalidName{Name: name, Why: "a ref name neither starts nor ends with / and ends neither with . nor .lock"}
+	}
+	if strings.Contains(name, "..") || strings.Contains(name, "//") || strings.Contains(name, "@{") || strings.IndexAny(name, " ~^:?*[\\\t\n") >= 0 {
+		return source.InvalidName{Name: name, Why: "a ref name holds no .., //, @{, space, control or ~^:?*[\\"}
+	}
+}

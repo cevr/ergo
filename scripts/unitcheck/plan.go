@@ -23,11 +23,14 @@ import (
 )
 
 // unit is one element of a swarm unit file. The field names are the JSON
-// keys the planners write; cls is absent in the older files.
+// keys the planners write; set class's value with class() rather than
+// reading either field, because today's files write "class" and the older
+// ones "cls".
 type unit struct {
 	ID            string   `json:"id"`
 	Who           string   `json:"who"`
 	Cls           string   `json:"cls"`
+	Class         string   `json:"class"`
 	Wave          int      `json:"wave"`
 	DependsOn     []string `json:"depends_on"`
 	Base          string   `json:"base"`
@@ -47,15 +50,15 @@ type unit struct {
 	Minutes       int      `json:"minutes"`
 }
 
-// requiredKeys are the 19 keys every unit file carries; cls is the
-// twentieth and optional (the older files predate it).
+// requiredKeys are the 19 keys every unit file carries; class and cls are
+// the optional class keys (today's files write class, the older ones cls).
 var requiredKeys = []string{
 	"id", "who", "wave", "depends_on", "base", "bump", "ergo", "goal",
 	"red", "done_cmd", "done_at_base", "accept_cmds", "writable_paths",
 	"read", "method", "ask", "short", "screen", "minutes",
 }
 
-var optionalKeys = []string{"cls"}
+var optionalKeys = []string{"cls", "class"}
 
 func allowedKey(k string) bool {
 	for _, want := range requiredKeys {
@@ -107,6 +110,11 @@ func loadUnit(file, id string) (unit, error) {
 				return unit{}, fmt.Errorf("%s: unit %s: unknown key %q", file, id, k)
 			}
 		}
+		if _, hasClass := keys["class"]; hasClass {
+			if _, hasCls := keys["cls"]; hasCls {
+				return unit{}, fmt.Errorf("%s: unit %s: carries both \"class\" and \"cls\"", file, id)
+			}
+		}
 		var u unit
 		if err := json.Unmarshal(raw, &u); err != nil {
 			return unit{}, fmt.Errorf("%s: unit %s: %v", file, id, err)
@@ -117,6 +125,15 @@ func loadUnit(file, id string) (unit, error) {
 		return u, nil
 	}
 	return unit{}, fmt.Errorf("%s: unit %q not found", file, id)
+}
+
+// class is the unit's class, read from "class" (today's files) or "cls"
+// (the older files); loadUnit refuses a unit carrying both.
+func (u unit) class() string {
+	if u.Class != "" {
+		return u.Class
+	}
+	return u.Cls
 }
 
 // writable is the unit's writable_paths as trimmed patterns.

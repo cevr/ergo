@@ -11,7 +11,6 @@ internal/stage0/check/context.go	rows.md, Entry 4	SPEC-ROWS-RES
 internal/stage0/check/context_local_test.go	rows.md, Composition law 9	SPEC-ROWS-RES
 internal/stage0/check/decl.go	grammar.md, Lexical 6	SPEC-GRAMMAR-DIAG
 internal/stage0/check/expr.go	grammar.md, Lexical 5	SPEC-GRAMMAR-DIAG
-internal/stage0/check/expr.go	interop.md, Errors 1	SPEC-INTEROP-SMALL
 internal/stage0/check/expr.go	rows.md, Entry 4	SPEC-ROWS-RES
 internal/stage0/check/expr.go	rows.md, Inference 6	SPEC-ROWS-RES
 internal/stage0/check/import_go_test.go	rows.md, Entry 4	SPEC-ROWS-RES

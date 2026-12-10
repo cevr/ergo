@@ -36,7 +36,7 @@ The CLI admits at most 100 files, 2 MiB per file and 8 MiB aggregate input, with
 
 MCP `code.format` returns formatted content or a bounded whole-document edit preview plus input digest and explicit source origin. It never writes source. Accept an explicit buffer or a guarded disk snapshot and reject a mismatched expected digest. Limits fail explicitly; no truncated replacement text. The caller applies the edit only to that same snapshot.
 
-The [language server](semantic-tooling.md) supports `textDocument/formatting` using its current versioned buffer and the same formatter. Advertise document formatting only when implemented. Capture document version/content and reject a result invalidated during computation. Return no edits for already formatted source, a whole-document UTF-16 edit for changed valid syntax, and an explicit request error for unformattable syntax. Editor indentation options do not override the canonical style. Range/on-type formatting and lint code actions remain separate future contracts.
+The [language server](https://github.com/cevr/ergo/blob/dbf135bff09901e85385945593113f35b300199c/docs/lsp.md) supports `textDocument/formatting` using its current versioned buffer and the same formatter. Advertise document formatting only when implemented. Capture document version/content and reject a result invalidated during computation. Return no edits for already formatted source, a whole-document UTF-16 edit for changed valid syntax, and an explicit request error for unformattable syntax. Editor indentation options do not override the canonical style. Range/on-type formatting and lint code actions remain separate future contracts.
 
 ## 2026 edition
 

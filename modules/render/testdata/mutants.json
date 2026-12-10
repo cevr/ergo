@@ -119,6 +119,499 @@
       "killers": [
         "modules/render/query:law:HitAgreesWithPaint"
       ]
+    },
+    {
+      "name": "render-mp4-h264-escape-too-wide",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/h264.ergo",
+      "decl": "escape",
+      "from": "if zeros >= 2 && int(b) <= 3 {",
+      "to": "if zeros >= 2 {",
+      "rule": "Emulation prevention inserts 0x03 only before a byte of 0x03 or less, so the decoder's inverse removes exactly the bytes the encoder inserted.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+      ]
+    },
+    {
+      "name": "render-mp4-h264-crop-never",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/h264.ergo",
+      "decl": "spsRbsp",
+      "from": "if pw != w || ph != h {",
+      "to": "if false {",
+      "rule": "A picture whose sides are not multiples of 16 is cropped by the SPS frame_cropping offsets, so DecodeH264 gives back its size.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+      ]
+    },
+    {
+      "name": "render-mp4-flac-crc16-from-second-byte",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/flac.ergo",
+      "decl": "decodeFrame",
+      "from": "if crc16(frames[start:at]) != stored {",
+      "to": "if crc16(frames[start+1:at]) != stored {",
+      "rule": "A frame's CRC-16 covers the whole frame from its first sync byte through its last subframe byte.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+      ]
+    },
+    {
+      "name": "render-mp4-flac-frame-number-off",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/flac.ergo",
+      "decl": "encodeFrame",
+      "from": "head = head.AppendBytes(flacUint(number))",
+      "to": "head = head.AppendBytes(flacUint(number + 1))",
+      "rule": "A fixed-blocksize frame's number is its place in the stream, as DecodeFlac checks it.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+      ]
+    },
+    {
+      "name": "render-mp4-audio-chunk-at-video",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/mp4.ergo",
+      "decl": "Encode",
+      "from": "audioOff: base + sample.Len()",
+      "to": "audioOff: base",
+      "rule": "The audio chunk's stco offset follows the video sample in mdat, so the frames decode.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+      ]
+    },
+    {
+      "name": "render-mp4-avc1-width-off-by-one",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/mp4.ergo",
+      "decl": "avc1",
+      "from": "b = app16(b, p.w)",
+      "to": "b = app16(b, p.w+1)",
+      "rule": "The avc1 sample entry's width is the SPS's cropped width, as the moov parser checks.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.BoxesWellFormed"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.BoxesWellFormed"
+      ]
+    },
+    {
+      "name": "render-mp4-luma-bt601",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/h264.ergo",
+      "decl": "luma",
+      "from": "func luma(r int, g int, b int) int { ((47*r + 157*g + 16*b + 128) >> 8) + 16 }",
+      "to": "func luma(r int, g int, b int) int { ((66*r + 129*g + 25*b + 128) >> 8) + 16 }",
+      "rule": "RgbToYuv420 is BT.709 (0.2126 R, 0.7152 G, 0.0722 B) limited range, not BT.601, so a picture's luma is its BT.709 one.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:YuvIsBt709"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:YuvIsBt709"
+      ]
+    },
+    {
+      "name": "render-mp4-chroma-bt601",
+      "origin": "RENDER-W1-MP4",
+      "file": "modules/render/mp4/h264.ergo",
+      "decl": "chromaCb",
+      "from": "func chromaCb(r int, g int, b int) int { ((-26*r - 86*g + 112*b + 128) >> 8) + 128 }",
+      "to": "func chromaCb(r int, g int, b int) int { ((-38*r - 74*g + 112*b + 128) >> 8) + 128 }",
+      "rule": "RgbToYuv420's chroma is BT.709's (-0.1146 R, -0.3854 G, 0.5 B and 0.5 R, -0.4542 G, -0.0458 B), not BT.601's.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:YuvIsBt709"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:YuvIsBt709"
+      ]
+    },
+    {
+      "name": "render-dsp-warmup-skips-history",
+      "origin": "render-w1-audio-dsp",
+      "file": "modules/render/dsp/synth.ergo",
+      "decl": "renderBlock",
+      "from": "let warmStart = if n.StartSample > blockStart-WarmupSamples { n.StartSample } else { blockStart - WarmupSamples }",
+      "to": "let warmStart = blockStart",
+      "rule": "Block 1 rendered alone replays the note's biquad history from its start, so it equals the contiguous render.",
+      "anchor": {
+        "tests": [
+          "modules/render/dsp:law:Synthesizer.BlockOrderIndependent"
+        ]
+      },
+      "killers": [
+        "modules/render/dsp:law:Synthesizer.BlockOrderIndependent"
+      ]
+    },
+    {
+      "name": "render-dsp-mix-adds-one",
+      "origin": "render-w1-audio-dsp",
+      "file": "modules/render/dsp/synth.ergo",
+      "decl": "Mix",
+      "from": "clamp16(a.L + b.L)",
+      "to": "clamp16(a.L + b.L + 1)",
+      "rule": "Mixing silence into a sample changes nothing.",
+      "anchor": {
+        "tests": [
+          "modules/render/dsp:law:Synthesizer.MixCommutativeAndZeroIdentity"
+        ]
+      },
+      "killers": [
+        "modules/render/dsp:law:Synthesizer.MixCommutativeAndZeroIdentity"
+      ]
+    },
+    {
+      "name": "render-dsp-wav-riff-size-off-by-one",
+      "origin": "render-w1-audio-dsp",
+      "file": "modules/render/dsp/wav.ergo",
+      "decl": "Encode",
+      "from": "uint32(36+dataLen)",
+      "to": "uint32(36+dataLen+1)",
+      "rule": "The RIFF chunk size is the file length minus 8, so Encode's text decodes.",
+      "anchor": {
+        "tests": [
+          "modules/render/dsp:law:WavRoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/dsp:law:WavRoundTripExact"
+      ]
+    },
+    {
+      "name": "render-dsp-wav-channels-swapped",
+      "origin": "render-w1-audio-dsp",
+      "file": "modules/render/dsp/wav.ergo",
+      "decl": "Decode",
+      "from": "L: sampleAt(b, 44+4*i), R: sampleAt(b, 44+4*i+2)",
+      "to": "L: sampleAt(b, 44+4*i+2), R: sampleAt(b, 44+4*i)",
+      "rule": "Left and right frames survive the WAVE text in their own channels.",
+      "anchor": {
+        "tests": [
+          "modules/render/dsp:law:WavRoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/dsp:law:WavRoundTripExact"
+      ]
+    },
+    {
+      "name": "render-rig-track-last-key-step",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/track.ergo",
+      "decl": "At",
+      "from": "if Cmp(t, tr.Keys[n-1].At) >= 0 {",
+      "to": "if Cmp(t, tr.Keys[n-1].At) > 0 {",
+      "rule": "A Step track's value at its last key's time is the last key's, not the one before.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:TrackEndpointsExact"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:TrackEndpointsExact"
+      ]
+    },
+    {
+      "name": "render-rig-track-step-arm",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/track.ergo",
+      "decl": "evaluate",
+      "from": "case Step:\n\t\ta.Value",
+      "to": "case Step:\n\t\tb.Value",
+      "rule": "A Step track holds the value of the key it starts from until the next key's time.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:TrackEndpointsExact"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:TrackEndpointsExact"
+      ]
+    },
+    {
+      "name": "render-rig-track-left-writes-top",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/track.ergo",
+      "decl": "posedRect",
+      "from": "uiscene.Rect{X0: int(v), Y0: r.Y0, X1: r.X1, Y1: r.Y1}",
+      "to": "uiscene.Rect{X0: r.X0, Y0: int(v), X1: r.X1, Y1: r.Y1}",
+      "rule": "A Left pose moves the left side X0, not the top Y0.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:TrackEndpointsExact"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:TrackEndpointsExact"
+      ]
+    },
+    {
+      "name": "render-rig-machine-event-at-time",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/machine.ergo",
+      "decl": "fold",
+      "from": "if Cmp(e.At, t) > 0 {\n\t\t\tcontinue\n\t\t}\n\t\tvals = applied(vals, e.Signal)\n\t\tlet mut chose",
+      "to": "if Cmp(e.At, t) >= 0 {\n\t\t\tcontinue\n\t\t}\n\t\tvals = applied(vals, e.Signal)\n\t\tlet mut chose",
+      "rule": "An event at the frame's own time is folded before the frame is taken.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:Animator.MachineTransitionDeterministic"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:Animator.MachineTransitionDeterministic"
+      ]
+    },
+    {
+      "name": "render-rig-machine-transition-negated",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/machine.ergo",
+      "decl": "fold",
+      "from": "if chose || tr.From != state {",
+      "to": "if chose && tr.From != state {",
+      "rule": "A transition of the current state is taken when its guard holds, before any other.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:Animator.MachineTransitionDeterministic"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:Animator.MachineTransitionDeterministic"
+      ]
+    },
+    {
+      "name": "render-rig-machine-blend-saturates",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/machine.ergo",
+      "decl": "weightOf",
+      "from": "if blend.Num <= 0 || !Before(elapsed, blend) {",
+      "to": "if blend.Num <= 0 {",
+      "rule": "A blend ends at its duration: the snapshot mixes nothing after it.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:Animator.FrameOrderIndependent"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:Animator.FrameOrderIndependent"
+      ]
+    },
+    {
+      "name": "render-rig-machine-entered-at-event",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/machine.ergo",
+      "decl": "fold",
+      "from": "from = state\n\t\t\t\tblend = tr.Blend\n\t\t\t\tstate = tr.To\n\t\t\t\tentered = e.At",
+      "to": "from = state\n\t\t\t\tblend = tr.Blend\n\t\t\t\tstate = tr.To\n\t\t\t\tentered = Zero()",
+      "rule": "A transition is entered at its event's time, so its blend runs from there.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:Animator.MachineTransitionDeterministic"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:Animator.MachineTransitionDeterministic"
+      ]
+    },
+    {
+      "name": "render-mesh3d-nearest-shifted-texel",
+      "origin": "RENDER-W1-MESH3D",
+      "file": "modules/render/mesh3d/sample.ergo",
+      "decl": "Sample",
+      "from": "let x = clampInt((u*tex.Width)>>16, 0, tex.Width-1)",
+      "to": "let x = clampInt(((u*tex.Width)>>16)+1, 0, tex.Width-1)",
+      "rule": "Nearest at a texel centre returns that texel, not its neighbour.",
+      "anchor": {
+        "tests": [
+          "modules/render/mesh3d:law:BilinearMatchesNearestAtTexelCenters"
+        ]
+      },
+      "killers": [
+        "modules/render/mesh3d:law:BilinearMatchesNearestAtTexelCenters"
+      ]
+    },
+    {
+      "name": "render-mesh3d-bilinear-uncentred",
+      "origin": "RENDER-W1-MESH3D",
+      "file": "modules/render/mesh3d/sample.ergo",
+      "decl": "Sample",
+      "from": "let sx = u*tex.Width - 32768",
+      "to": "let sx = u * tex.Width",
+      "rule": "Bilinear is half-texel centred, so at a centre it returns that texel.",
+      "anchor": {
+        "tests": [
+          "modules/render/mesh3d:law:BilinearMatchesNearestAtTexelCenters"
+        ]
+      },
+      "killers": [
+        "modules/render/mesh3d:law:BilinearMatchesNearestAtTexelCenters"
+      ]
+    },
+    {
+      "name": "render-mesh3d-lambert-inverse-cosine",
+      "origin": "RENDER-W1-MESH3D",
+      "file": "modules/render/mesh3d/sample.ergo",
+      "decl": "ShadeLambert",
+      "from": "amb+((inten*cos)>>16)",
+      "to": "amb+((inten*(65536-cos))>>16)",
+      "rule": "Shading grows with the cosine: a larger cosine never darkens a channel.",
+      "anchor": {
+        "tests": [
+          "modules/render/mesh3d:law:LambertMonotoneInCosineAndBounded"
+        ]
+      },
+      "killers": [
+        "modules/render/mesh3d:law:LambertMonotoneInCosineAndBounded"
+      ]
+    },
+    {
+      "name": "render-mesh3d-decode-accepts-past-end",
+      "origin": "RENDER-W1-MESH3D",
+      "file": "modules/render/mesh3d/scene3d.ergo",
+      "decl": "Valid",
+      "from": "if t.A < 0 || t.A >= s.Vertices.Len() || t.B < 0 || t.B >= s.Vertices.Len() || t.C < 0 || t.C >= s.Vertices.Len() {",
+      "to": "if t.A < 0 || t.A > s.Vertices.Len() || t.B < 0 || t.B >= s.Vertices.Len() || t.C < 0 || t.C >= s.Vertices.Len() {",
+      "rule": "A triangle naming the vertex one past the end is rejected, so a mesh round-trips only inside its bounds.",
+      "anchor": {
+        "tests": [
+          "modules/render/mesh3d:law:MeshRoundTrip"
+        ]
+      },
+      "killers": [
+        "modules/render/mesh3d:law:MeshRoundTrip"
+      ]
+    },
+    {
+      "name": "render-paths2d-rect-width-minus-one",
+      "origin": "RENDER-W1-PATHS2D",
+      "file": "modules/render/path2d/path.ergo",
+      "decl": "Rect",
+      "from": "(x + w) * Scale",
+      "to": "(x + w - 1) * Scale",
+      "rule": "Rect(x, y, w, h) ends at x+w: one pixel narrower fills one pixel fewer.",
+      "anchor": {
+        "tests": [
+          "modules/render/path2d:law:PathRasterizer.AxisAlignedRectPathMatchesFillExact"
+        ]
+      },
+      "killers": [
+        "modules/render/path2d:law:PathRasterizer.AxisAlignedRectPathMatchesFillExact"
+      ]
+    },
+    {
+      "name": "render-paths2d-alpha-div-256",
+      "origin": "RENDER-W1-PATHS2D",
+      "file": "modules/render/path2d/strips.ergo",
+      "decl": "Fill",
+      "from": "(pa*cov + 127) / 255",
+      "to": "(pa*cov + 127) / 256",
+      "rule": "A wholly covered opaque pixel has source alpha 255, so it paints alpha 255.",
+      "anchor": {
+        "tests": [
+          "modules/render/path2d:law:PathRasterizer.AxisAlignedRectPathMatchesFillExact"
+        ]
+      },
+      "killers": [
+        "modules/render/path2d:law:PathRasterizer.AxisAlignedRectPathMatchesFillExact"
+      ]
+    },
+    {
+      "name": "render-paths2d-evenodd-no-toggle",
+      "origin": "RENDER-W1-PATHS2D",
+      "file": "modules/render/path2d/strips.ergo",
+      "decl": "Contains",
+      "from": "inside = !inside",
+      "to": "inside = inside",
+      "rule": "EvenOdd contains a point under two nested rectangles toggles twice, to outside.",
+      "anchor": {
+        "tests": [
+          "modules/render/path2d:law:PathRasterizer.PathHitAgreesWithSolidFill"
+        ]
+      },
+      "killers": [
+        "modules/render/path2d:law:PathRasterizer.PathHitAgreesWithSolidFill"
+      ]
+    },
+    {
+      "name": "render-paths2d-stroke-halfwidth-minus-one",
+      "origin": "RENDER-W1-PATHS2D",
+      "file": "modules/render/path2d/path.ergo",
+      "decl": "StrokeOutline",
+      "from": "let halfW = style.Width / 2",
+      "to": "let halfW = style.Width/2 - Scale",
+      "rule": "A width-4 stroke reaches two pixels from its centreline, past a point a pixel and a half away.",
+      "anchor": {
+        "tests": [
+          "modules/render/path2d:law:StrokeMidlineCovered"
+        ]
+      },
+      "killers": [
+        "modules/render/path2d:law:StrokeMidlineCovered"
+      ]
+    },
+    {
+      "name": "render-api-frame-sides-swapped",
+      "origin": "wf10 RENDER-W1-API",
+      "file": "modules/render/api/api.ergo",
+      "decl": "Frame",
+      "from": "Picture{W: f.W, H: f.H, Pix: f.Pix}",
+      "to": "Picture{W: f.H, H: f.W, Pix: f.Pix}",
+      "rule": "A frame is as wide and as high as asked.",
+      "anchor": {
+        "tests": [
+          "modules/render/api:law:Api.FrameIsTheSize"
+        ]
+      },
+      "killers": [
+        "modules/render/api:law:Api.FrameIsTheSize"
+      ]
+    },
+    {
+      "name": "render-api-tree-ignores-clip",
+      "origin": "wf10 RENDER-W1-API",
+      "file": "modules/render/api/api.ergo",
+      "decl": "walk",
+      "from": "Shown: scene.Cut(f.Bounds, clip)})",
+      "to": "Shown: f.Bounds})",
+      "rule": "A fill's shown bounds are cut by its clips and the frame, as the hit test cuts them.",
+      "anchor": {
+        "tests": [
+          "modules/render/api:law:Api.HitIsTheTreesLastFill"
+        ]
+      },
+      "killers": [
+        "modules/render/api:law:Api.HitIsTheTreesLastFill"
+      ]
     }
   ]
 }
