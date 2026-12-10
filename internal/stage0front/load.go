@@ -207,6 +207,9 @@ type loader struct {
 	diags   []report.Diagnostic
 	texts   map[string]string
 	gobind  *check.GoBindings
+	// parsed, when set, is the session whose parsed files a loader with
+	// no cache of its own reads and keeps (CheckSession.DiscoverPackages).
+	parsed *CheckCache
 	// goMod is the go.mod beside ergo.mod, nil with none; goSum its go.sum.
 	goMod *goMod
 	goSum string
@@ -271,6 +274,12 @@ func newLoader(fsys FS, platform gobind.Platform, dir, modCache string) *loader 
 // GoBindings makes the loader a check.GoImporter: the program's packages
 // share one set of Go packages, so a host type has one identity.
 func (l *loader) GoBindings() *check.GoBindings {
+	if l.cache != nil && l.cache.live {
+		// A session's checks share one set per module: a package the
+		// session reuses holds the Go type identities the set made, and
+		// the loader checking the next folder must see the same ones.
+		return l.cache.goBindings(l)
+	}
 	if l.gobind == nil {
 		l.gobind = check.NewGoBindings(l.goBinding)
 		l.gobind.Stale = func(path string) string { return l.stale[path] }
@@ -286,29 +295,73 @@ func (l *loader) GoBindings() *check.GoBindings {
 // whose stamp does not match go.mod is stale (gomod.go): the checker
 // reports it at the import.
 func (l *loader) goBinding(path string) (string, bool) {
-	if src, ok := gostd.Binding(path); ok {
+	src, rel, ok := l.readBinding(path)
+	if !ok {
+		return "", false
+	}
+	if rel == "" {
+		// Std's bindings are embedded: no file of the program.
 		return src, true
 	}
-	if l.module == "" || check.GoImportPathError(path) != "" || strings.Contains(path, "..") {
-		return "", false
-	}
-	rel := bindingFile(path)
-	data, err := l.fsys.ReadFile(filepath.Join(l.root, filepath.FromSlash(rel)))
-	if err != nil {
-		return "", false
-	}
-	src := string(data)
 	l.texts[rel] = src
 	if l.bindings == nil {
 		l.bindings, l.stale = map[string]string{}, map[string]string{}
 	}
 	l.bindings[path] = src
+	l.noteStale(path, src)
+	return src, true
+}
+
+// noteStale records why the binding src of path does not match this
+// loader's go.mod, if it does not: the checker reports a stale import at
+// the import.
+func (l *loader) noteStale(path, src string) {
+	if l.stale == nil {
+		l.stale = map[string]string{}
+	}
 	if why := staleBinding(l.goMod, path, src); why != "" {
 		l.stale[path] = why
 	} else if why := bindingPlatform(path, src, l.platform); why != "" {
 		l.stale[path] = why
 	}
-	return src, true
+}
+
+// readBinding is goBinding without the recording: the binding source of a
+// Go import path, and the binding's file when it is the module's ("" for
+// std's embedded bindings). peekBinding asks whether it changed.
+func (l *loader) readBinding(path string) (src, rel string, ok bool) {
+	if src, ok := gostd.Binding(path); ok {
+		return src, "", true
+	}
+	if l.module == "" || check.GoImportPathError(path) != "" || strings.Contains(path, "..") {
+		return "", "", false
+	}
+	rel = bindingFile(path)
+	data, err := l.fsys.ReadFile(filepath.Join(l.root, filepath.FromSlash(rel)))
+	if err != nil {
+		return "", "", false
+	}
+	return string(data), rel, true
+}
+
+// peekBinding is the binding source of path, read without recording it as
+// an input of this loader: the session's Go binding set asks whether a
+// binding it already read still has the text it read.
+func (l *loader) peekBinding(path string) (string, bool) {
+	src, _, ok := l.readBinding(path)
+	return src, ok
+}
+
+// claimStale records why a binding the session's set already read does not
+// match this loader's go.mod, without adding the binding to the program's
+// texts or inputs: the checker reports a stale import at the import, in
+// every folder, as a fresh check does.
+func (l *loader) claimStale(path string) {
+	src, rel, ok := l.readBinding(path)
+	if !ok || rel == "" {
+		return
+	}
+	l.noteStale(path, src)
 }
 
 const (
@@ -364,9 +417,20 @@ func hostPlatform() gobind.Platform {
 
 // checkDirCached checks the program at dir, taking packages from cache when
 // it is not nil (CheckCache). It checks in the default modes only: the
-// cache's key does not hold check.Options.
+// cache's key does not hold check.Options. A shared session that checks in
+// other modes uses checkDirSession.
 func checkDirCached(fsys FS, dir string, platform gobind.Platform, cache *CheckCache) (Analysis, error) {
 	return checkDirFull(fsys, dir, platform, moduleCache(), check.Options{}, cache)
+}
+
+// checkDirSession checks the program at dir in the checker modes opts,
+// taking packages from the shared session's cache when it is not nil
+// (CheckSession). The session holds its lock for the whole load, so one
+// check never runs beside another.
+func checkDirSession(fsys FS, dir string, platform gobind.Platform, opts check.Options, cache *CheckCache) (Analysis, error) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	return checkDirFull(fsys, dir, platform, moduleCache(), opts, cache)
 }
 
 func checkDirFull(fsys FS, dir string, platform gobind.Platform, modCache string, opts check.Options, cache *CheckCache) (Analysis, error) {
@@ -712,8 +776,23 @@ func (l *loader) read(path, dir string, mod *depModule) (*loadedPackage, error) 
 	seen := map[string]bool{}
 	// The files are read first, then parsed together, each on a task of
 	// its own (syntax.ParseFiles); the results are taken in name order.
+	// A file this run's session already parsed at this text is not parsed
+	// again: a later folder's check that reaches it reads the tree the
+	// first parse left (CheckCache.parsed). Only a live session shares its
+	// trees: a cache's segment form (CheckCache without live) names each
+	// package's syntax nodes by identity across segments and releases a
+	// replaced segment, so its packages keep their own trees (adopt); a
+	// check with no session parses its files. A session's package
+	// discovery reads them too (loader.parsed).
+	shared := l.parsed
+	if c := l.cache; c != nil && c.live {
+		shared = c
+	}
 	files := make([]loadedFile, len(names))
-	texts := make([]string, len(names))
+	parsed := make([]*syntax.File, len(names))
+	errs := make([]error, len(names))
+	var missAt []int
+	var missTexts []string
 	for i, name := range names {
 		abs := filepath.Join(dir, name)
 		data, err := l.fsys.ReadFile(abs)
@@ -721,27 +800,42 @@ func (l *loader) read(path, dir string, mod *depModule) (*loadedPackage, error) 
 			return nil, err
 		}
 		files[i] = loadedFile{rel: l.relIn(mod, abs), abs: abs, text: string(data)}
-		texts[i] = files[i].text
+		if shared != nil {
+			if e, ok := shared.parsedSource(files[i].abs, files[i].text); ok {
+				parsed[i], errs[i] = e.file, e.err
+				continue
+			}
+		}
+		missAt = append(missAt, i)
+		missTexts = append(missTexts, files[i].text)
 	}
-	parsedAll, errsAll := syntax.ParseFiles(texts)
+	if len(missTexts) > 0 {
+		missParsed, missErrs := syntax.ParseFiles(missTexts)
+		for j, i := range missAt {
+			parsed[i], errs[i] = missParsed[j], missErrs[j]
+			stage.Add(stage.FilesParsed, 1)
+			stage.Add(stage.BytesParsed, int64(len(files[i].text)))
+			if shared != nil {
+				shared.keepParsedSource(files[i].abs, files[i].text, parsed[i], errs[i])
+			}
+		}
+	}
 	for i, name := range names {
 		f := files[i]
 		l.texts[f.rel] = f.text
-		parsed, err := parsedAll[i], errsAll[i]
-		stage.Add(stage.FilesParsed, 1)
-		stage.Add(stage.BytesParsed, int64(len(f.text)))
+		tree, err := parsed[i], errs[i]
 		if err != nil {
 			d := syntaxDiagnostic(err)
 			d.File = f.rel
 			l.diags = append(l.diags, d)
 			p.broken = true
 		} else {
-			parsed.Name = name
-			f.syntax = parsed
+			tree.Name = name
+			f.syntax = tree
 			if mod != nil {
-				l.trustGo(p, f, parsed)
+				l.trustGo(p, f, tree)
 			}
-			for _, spec := range importSpecs(parsed) {
+			for _, spec := range importSpecs(tree) {
 				// Every import of a module's package but std's is the
 				// loader's: its own module's, or a required module's.
 				target := importPath(spec)
@@ -903,8 +997,8 @@ func (l *loader) checkAll() {
 			l.checkAssetPackage(p)
 			if !p.broken && p.pkg != nil && l.cache != nil {
 				l.fingerprintAfter(p, p.path, p.pkg.Files())
-				if ckey, cacheable := l.cache.key(l, p, p.path); cacheable {
-					l.cache.store(l, p, ckey, p.pkg)
+				if ckey, cacheable := l.cache.key(l, p, p.path, checkMode(l.opts, l.cache.legacyOn())); cacheable {
+					l.cache.store(l, p, ckey, p.pkg, nil)
 				}
 			}
 			continue
@@ -959,29 +1053,86 @@ func (l *loader) checkPackage(p *loadedPackage, main bool, ds map[*loadedPackage
 	if main {
 		path = "main" // the root package is the program's main package
 	}
-	var ckey string
+	probe := l.cache != nil && l.cache.legacyOn()
+	var ckey, probeKey, plainKey, plainProbeKey string
 	cacheable := false
 	if l.cache != nil && !segment {
-		ckey, cacheable = l.cache.key(l, p, path)
-	}
-	if cacheable {
-		if pkg, ok := l.cache.reuse(l, p, ckey); ok {
-			p.pkg = pkg
-			// The decoded package holds its own syntax trees: the
-			// lowering and the evaluator read those.
-			for k, f := range pkg.SourceFiles() {
-				p.files[k].syntax = f
+		ckey, cacheable = l.cache.key(l, p, path, checkMode(l.opts, probe))
+		if cacheable && !probe {
+			// A clean probe check (the implements pass, with the old
+			// rule's recorder) is a check without it too: probing only
+			// adds work.
+			probeKey, _ = l.cache.key(l, p, path, checkMode(l.opts, true))
+		}
+		if cacheable && l.opts.Infer {
+			// A clean check in the plain mode is the clause writer's:
+			// a clean package has no site a clause would write
+			// (plainMode), so its inferred clauses are empty.
+			plainKey, _ = l.cache.key(l, p, path, plainMode(l.opts, probe))
+			if !probe {
+				plainProbeKey, _ = l.cache.key(l, p, path, plainMode(l.opts, true))
 			}
-			stage.Add(stage.PackagesReused, 1)
-			l.fingerprintAfter(p, path, pkg.Files())
-			l.cache.store(l, p, ckey, pkg)
-			if hook := checkedHook; hook != nil {
-				hook(l, path, pkg) // the census sees a reused package too
-			}
-			return false
 		}
 	}
+	take := func(pkg *check.Package, pairs []legacyPair) bool {
+		// The checked package holds its own syntax trees: the lowering
+		// and the evaluator read those. A package whose files are not
+		// these files, by name, is checked from source instead.
+		if !adopt(p, pkg) {
+			return false
+		}
+		stage.Add(stage.PackagesReused, 1)
+		l.fingerprintAfter(p, path, pkg.Files())
+		if l.cache.legacy != nil && l.cache.legacy.active() {
+			for _, rec := range pairs {
+				l.cache.legacy.record(rec.p, rec.sitePkg)
+			}
+		}
+		if hook := checkedHook; hook != nil {
+			hook(l, path, pkg) // the census sees a reused package too
+		}
+		return true
+	}
+	if cacheable {
+		if pkg, pairs, ok := l.cache.reuse(l, p, ckey); ok && take(pkg, pairs) {
+			l.cache.store(l, p, ckey, pkg, pairs)
+			return false
+		}
+		if probeKey != "" {
+			// A probe check records the old rule's pairs, so only it
+			// answers a probe request; a plain request takes a clean
+			// probe result.
+			if pkg, pairs, ok := l.cache.reuse(l, p, probeKey); ok && take(pkg, pairs) {
+				l.cache.store(l, p, ckey, pkg, pairs)
+				return false
+			}
+		}
+		if plainKey != "" {
+			if pkg, pairs, ok := l.cache.reuse(l, p, plainKey); ok && take(pkg, pairs) {
+				return false
+			}
+		}
+		if plainProbeKey != "" {
+			if pkg, pairs, ok := l.cache.reuse(l, p, plainProbeKey); ok && take(pkg, pairs) {
+				return false
+			}
+		}
+	}
+	var pairs []legacyPair
+	restore := func() {}
+	if probe {
+		// The session keeps the pairs this check records, so a later
+		// pass that takes the result reports them as this check did.
+		// Recording only runs while a hook is set (ergo fix's implements
+		// pass): a later pass would pay the old rule's probes for pairs
+		// no one reads.
+		restore = check.RecordLegacyWithSite(func(pr check.LegacyPair, sitePkg string) {
+			pairs = append(pairs, legacyPair{pr, sitePkg})
+			l.cache.legacy.record(pr, sitePkg)
+		})
+	}
 	pkg, found := check.CheckTestOptions(path, files, imp, l.testOf(p), l.opts)
+	restore()
 	stage.Add(stage.PackagesChecked, 1)
 	for _, f := range files {
 		stage.Add(stage.DeclsChecked, int64(len(f.Decls)))
@@ -997,7 +1148,7 @@ func (l *loader) checkPackage(p *loadedPackage, main bool, ds map[*loadedPackage
 	if l.cache != nil {
 		l.fingerprintAfter(p, path, files)
 		if cacheable && !p.broken {
-			l.cache.store(l, p, ckey, pkg)
+			l.cache.store(l, p, ckey, pkg, pairs)
 		}
 	}
 	return segment

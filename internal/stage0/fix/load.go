@@ -30,9 +30,14 @@ func Source(key string) Checker {
 
 // Dir is the Checker of the program in the folder dir (absolute): the
 // package and the local packages it imports, keyed by absolute path.
-func Dir(dir string) Checker {
+func Dir(dir string) Checker { return DirWith(nil, dir) }
+
+// DirWith is Dir through the run's shared session (Options.Session) when
+// there is one: a package it already checked with these texts and options
+// is taken, not checked again.
+func DirWith(s *stage0front.CheckSession, dir string) Checker {
 	return func(texts map[string]string, opts check.Options) (Outcome, error) {
-		a, err := stage0front.CheckDirOptions(dir, texts, opts)
+		a, err := checkDirOptions(s, dir, texts, opts)
 		if err != nil {
 			return Outcome{}, err
 		}
@@ -63,7 +68,11 @@ func clause(key string, c stage0front.Clause) Diagnostic {
 
 // Load reads the program at path, a source file or a package folder: its
 // texts by key and its Checker.
-func Load(path string) (map[string]string, Checker, error) {
+func Load(path string) (map[string]string, Checker, error) { return LoadWith(nil, path) }
+
+// LoadWith is Load reading a folder through the run's shared session
+// (Options.Session) when there is one.
+func LoadWith(s *stage0front.CheckSession, path string) (map[string]string, Checker, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, nil, err
@@ -79,17 +88,24 @@ func Load(path string) (map[string]string, Checker, error) {
 		}
 		return map[string]string{abs: string(data)}, Source(abs), nil
 	}
-	a, err := stage0front.CheckDir(abs)
+	a, err := checkDir(s, abs)
 	if err != nil {
 		return nil, nil, err
 	}
+	generated := a.FileAssetSources()
 	texts := map[string]string{}
 	for _, p := range a.SourcePaths() {
+		if generated[p] {
+			// The text a file asset's mapper generated is no file on
+			// disk (the asset's path with ".ergo" appended), so there is
+			// nothing here for a fix to read or rewrite.
+			continue
+		}
 		data, err := os.ReadFile(p)
 		if err != nil {
 			return nil, nil, err
 		}
 		texts[p] = string(data)
 	}
-	return texts, Dir(abs), nil
+	return texts, DirWith(s, abs), nil
 }

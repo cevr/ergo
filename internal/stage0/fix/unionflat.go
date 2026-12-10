@@ -637,11 +637,11 @@ func RunUnionFlat(opts Options) (UnionFlatReport, error) {
 		if len(changes) == 0 {
 			return nil
 		}
-		before, err := flatVerdict(dir, texts)
+		before, err := flatVerdictIn(opts.Session, dir, texts)
 		if err != nil {
 			return err
 		}
-		after, err := flatVerdict(dir, out)
+		after, err := flatVerdictIn(opts.Session, dir, out)
 		if err != nil {
 			return err
 		}
@@ -665,12 +665,12 @@ func RunUnionFlat(opts Options) (UnionFlatReport, error) {
 		if abs, err := filepath.Abs(root); err == nil {
 			root = abs
 		}
-		err := walk(root, func(file string) {
+		err := walk(opts.Session, root, func(file string) {
 			if werr == nil {
 				werr = one("", []string{file})
 			}
 		}, func(mod string) {
-			targets, err := stage0front.DiscoverPackages(mod)
+			targets, err := discoverPackages(opts.Session, mod)
 			if err != nil {
 				return
 			}
@@ -705,6 +705,12 @@ func RunUnionFlat(opts Options) (UnionFlatReport, error) {
 // flatVerdict is the diagnostics of the package in dir over texts (or of
 // the one file of texts, for no dir), each as code and message, sorted.
 func flatVerdict(dir string, texts map[string]string) ([]string, error) {
+	return flatVerdictIn(nil, dir, texts)
+}
+
+// flatVerdictIn is flatVerdict through the run's shared session when
+// there is one.
+func flatVerdictIn(s *stage0front.CheckSession, dir string, texts map[string]string) ([]string, error) {
 	var ds []report.Diagnostic
 	if dir == "" {
 		for _, text := range texts {
@@ -715,7 +721,7 @@ func flatVerdict(dir string, texts map[string]string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		a, err := stage0front.CheckDirOptions(abs, texts, check.Options{})
+		a, err := checkDirOptions(s, abs, texts, check.Options{})
 		if err != nil {
 			return nil, err
 		}

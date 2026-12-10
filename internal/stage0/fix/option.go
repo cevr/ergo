@@ -25,7 +25,7 @@ func OptionSource(src, name string) (string, []StdTypeRewrite, error) {
 // the package at dir over texts (keyed by absolute file path). Rewrites are
 // kept only when the rewritten package checks with the same diagnostics.
 func OptionPackage(dir string, texts map[string]string) (map[string]string, []StdTypeRewrite, error) {
-	return stdTypesPackageWith(dir, texts, optionTypeFor)
+	return stdTypesPackageWith(nil, dir, texts, optionTypeFor)
 }
 
 // RunOption rewrites Unit-10 prelude Option/Some/None references across
