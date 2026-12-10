@@ -412,7 +412,9 @@ func ctxLawProg() (option.Option[mir.Program], string) {
 // another key's and another package's leave it be, and every way out of
 // the block (its end, a failure passed on, a return, a failure the with's
 // catch takes) gives the binding in force before it back. The program,
-// lowered and interpreted, gives Go's text (runtime/v1, context.go).
+// lowered once and interpreted on a few keys and texts (an empty one, a
+// key the other package binds too, texts equal to the key), gives Go's
+// text (runtime/v1, context.go).
 //
 // Kills mutant 'fromcheck-with-context-value-not-restored-on-exit' (no
 // restore on a return or fail that leaves the block), 'fromcheck-with-
@@ -420,7 +422,7 @@ func ctxLawProg() (option.Option[mir.Program], string) {
 // 'fromcheck-with-context-value-catch-keeps-binding' (a failure the with's
 // catch takes leaves its binding) and 'fromcheck-with-context-value-one-
 // namespace' (every package reads one namespace).
-law WithOfAContextValueBindsForTheBody(k string, a string, b string) {
+law WithOfAContextValueBindsForTheBody() {
 	let (mp, err) = ctxLawProg()
 	assert err == ""
 	let prog = match mp {
@@ -429,10 +431,14 @@ law WithOfAContextValueBindsForTheBody(k string, a string, b string) {
 	case option.None:
 		return false
 	}
-	let mut m = interp.New(prog, 1000000)
 	let s = func(x string) interp.V { interp.V{..interp.IntV(0), S: x} }
-	let r = interp.Run(&m, []interp.V{s(k), s(a), s(b)})
-	assert r.Kind == interp.RValue
-	let want = "-|" + a + "|" + a + ",other|" + b + "|" + k + "," + b + ",|" + a + "|" + k + "," + a + "," + k + "2," + b + ",|" + a + "r" + a + "|" + a + "0|-"
-	r.V.S == want
+	for kab in [][]string{[]string{"req", "a1", "b2"}, []string{"", "", ""}, []string{"k", "k", "other"}, []string{"x2", "f", "r"}} {
+		let (k, a, b) = (kab[0], kab[1], kab[2])
+		let mut m = interp.New(prog, 1000000)
+		let r = interp.Run(&m, []interp.V{s(k), s(a), s(b)})
+		assert r.Kind == interp.RValue
+		let want = "-|" + a + "|" + a + ",other|" + b + "|" + k + "," + b + ",|" + a + "|" + k + "," + a + "," + k + "2," + b + ",|" + a + "r" + a + "|" + a + "0|-"
+		assert r.V.S == want
+	}
+	true
 }
