@@ -282,3 +282,6 @@ copyparam=compiler/nb2/testdata/copyparam.ergo
 eqnone=compiler/nb2/testdata/eqnone.ergo
 layoutkeysign=compiler/nb2/testdata/layoutkeysign.ergo
 duration_interp=compiler/nb2/testdata/refusals/duration_interp.ergo
+
+# NB2-BUILTIN-ENCODE-CALL-LOWERS: a record's codec write through encode(v, w)
+builtinencode=compiler/nb2/testdata/builtinencode.ergo

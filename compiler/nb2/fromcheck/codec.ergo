@@ -1,0 +1,665 @@
+// The codec builtin: encode(v, w) inside a wrapper the checker marks
+// `// ergo:builtin encode` (std codec's Encode). The call becomes the
+// Writer operations the type's wire form names (types.md, Codecs; the Go
+// route's wireEncodeBody): a scalar its one event, a record BeginObject,
+// its fields' keys and events and EndObject, a slice BeginList, its
+// elements and EndList, a union the object of the variant's tag and
+// fields. The field wire names come from the record's own declaration
+// (its explicit key, else the one implicit-key rule), never from the
+// source text of a use.
+//
+// The body of a builtin wrapper is the one body the checker never types:
+// the value's type is its parameter's, from the instance's type argument.
+// A shape this file does not lower is refused by name — a Map (whose
+// entries need the Go route's sorted keys), a type parameter, a by-name
+// pair, another wire form, a recursive type — never lowered wrong.
+
+import compiler/check/modcheck
+import compiler/driver
+import compiler/syntax
+import compiler/nb2/interp
+import compiler/nb2/mir
+import dense
+import fs
+import fstest
+import option
+import slices
+import strconv
+import strings
+
+// inEncodeWrapper is whether fb lowers the body of the function the
+// checker marked `// ergo:builtin encode` (std codec's Encode): its
+// position names that declaration of its file.
+func inEncodeWrapper(pb mut Pb, fb mut Fb) bool fails Refused {
+	let d = try typedOf(pb, fb)
+	let p = d.K.Parsed[fb.file]
+	for f in d.K.Fns {
+		if f.File != fb.file || f.Builtin != "encode" {
+			continue
+		}
+		if pb.paths[fb.pkg]+"."+syntax.NameText(p, f.Name) == fb.pos.Def {
+			return true
+		}
+	}
+	false
+}
+
+// builtinEncode lowers encode(v, w), the builtin call n of a codec
+// wrapper: v's wire events, written on w by the Writer's operations.
+func builtinEncode(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	if syntax.Len(ce.Args) != 2 {
+		fail refuse("encode: \(syntax.Len(ce.Args)) arguments")
+	}
+	let v = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), -1)
+	let w = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 1), -1)
+	let wt = fb.locals[w]
+	if pb.tab.Types[wt].Kind != mir.KCap {
+		fail refuse("encode: a writer of type \(pb.tab.Types[wt].Name)")
+	}
+	try encodeValue(pb, fb, v, fb.locals[v], w, []int{})
+	unitLocal(fb)
+}
+
+// encodeValue writes v, a value of type t, on the Writer w: the events of
+// t's wire form. seen holds the records and unions this walk entered, so
+// a type that holds itself is refused by name, never lowered as a walk
+// that never ends.
+func encodeValue(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Refused {
+	let tt = pb.tab.Types[t]
+	if tt.Kind == mir.KParam {
+		fail refuse("encode: the type parameter \(tt.Name) (a codec witness's)")
+	}
+	if tt.Kind == mir.KRecord || tt.Kind == mir.KUnion {
+		let (at, name) = try wireOwner(pb, t)
+		match try wireFormName(pb, at, name) {
+		case option.Some as form:
+			fail refuse("encode: the wire form \(form.Value) of \(name)")
+		case option.None:
+		}
+		if try hasWirePair(pb, at, name) {
+			fail refuse("encode: the by-name pair of \(name)")
+		}
+	}
+	if tt.Kind == mir.KBool || tt.Kind == mir.KInt || tt.Kind == mir.KUint || tt.Kind == mir.KFloat || tt.Kind == mir.KString {
+		try encodeBasic(pb, fb, v, t, w)
+		return
+	}
+	if tt.Kind == mir.KSlice {
+		try encodeSlice(pb, fb, v, t, w, seen)
+		return
+	}
+	if tt.Kind == mir.KMap {
+		fail refuse("encode: a map (its entries need the sorted keys)")
+	}
+	if tt.Kind == mir.KRecord {
+		if slices.Contains(seen, t) {
+			fail refuse("encode: the recursive type \(tt.Name)")
+		}
+		try encodeRecord(pb, fb, v, t, w, seen.Append(t))
+		return
+	}
+	if tt.Kind == mir.KUnion {
+		if slices.Contains(seen, t) {
+			fail refuse("encode: the recursive type \(tt.Name)")
+		}
+		try encodeUnion(pb, fb, v, t, w, seen.Append(t))
+		return
+	}
+	fail refuse("encode: a value of \(tt.Name)")
+}
+
+// encodeBasic writes the one event of a scalar: Bool, Int, Uint, Float or
+// String, the Writer's operation of its kind, the value converted to the
+// operation's type (int64, uint64, float64).
+func encodeBasic(pb mut Pb, fb mut Fb, v int, t int, w int) fails Refused {
+	let tt = pb.tab.Types[t]
+	if tt.Kind == mir.KBool {
+		try writerOp(pb, fb, w, "Bool", []int{v})
+		return
+	}
+	if tt.Kind == mir.KString {
+		try writerOp(pb, fb, w, "String", []int{v})
+		return
+	}
+	if tt.Kind == mir.KFloat {
+		try writerOp(pb, fb, w, "Float", []int{v})
+		return
+	}
+	if tt.Kind == mir.KUint {
+		try writerOp(pb, fb, w, "Uint", []int{v})
+		return
+	}
+	try writerOp(pb, fb, w, "Int", []int{v})
+}
+
+// encodeRecord writes the object of a record: BeginObject with its
+// field count, each field's key and events in declaration order, and
+// EndObject.
+func encodeRecord(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Refused {
+	let tt = pb.tab.Types[t]
+	let (at, name) = try wireOwner(pb, t)
+	let keys = try recordWireKeys(pb, at, name)
+	if keys.Len() != tt.Fields.Len() {
+		fail refuse("encode: \(keys.Len()) wire keys for the \(tt.Fields.Len()) fields of \(name)")
+	}
+	try writerOp(pb, fb, w, "BeginObject", []int{constInt(fb, mir.TInt, tt.Fields.Len())})
+	try encodeFields(pb, fb, v, tt, keys, w, seen)
+	try writerOp(pb, fb, w, "EndObject", []int{})
+}
+
+// encodeFields writes each field's key and events of the record (or the
+// union variant) the local v holds.
+func encodeFields(pb mut Pb, fb mut Fb, v int, tt mir.Type, keys []string, w int, seen []int) fails Refused {
+	for i, f in tt.Fields {
+		try writerOp(pb, fb, w, "Key", []int{constStr(pb, fb, keys[i])})
+		let fv = newLocal(fb, f.T)
+		emit(fb, ins(mir.OField, fv, v, i, -1))
+		try encodeValue(pb, fb, fv, f.T, w, seen)
+	}
+}
+
+// encodeSlice writes the array of a slice: BeginList with its length, each
+// element's events, and EndList. An array lowers as a slice (arrayOf), so
+// it is the same walk.
+func encodeSlice(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Refused {
+	let tt = pb.tab.Types[t]
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, v, -1, -1))
+	try writerOp(pb, fb, w, "BeginList", []int{n})
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	let i = constInt(fb, mir.TInt, 0)
+	let one = constInt(fb, mir.TInt, 1)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, i, n, mir.BLt), body, end))
+	label(fb, body)
+	let e = newLocal(fb, tt.Elem)
+	emit(fb, ins(mir.OIndex, e, v, i, -1))
+	try encodeValue(pb, fb, e, tt.Elem, w, seen)
+	emit(fb, ins(mir.OBin, i, i, one, mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+	try writerOp(pb, fb, w, "EndList", []int{})
+}
+
+// encodeUnion writes the object of a union value: BeginObject with the
+// variant's field count, its Tag, its fields' keys and events, EndObject.
+func encodeUnion(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Refused {
+	let tt = pb.tab.Types[t]
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, v, -1, -1))
+	let end = newLabel(fb)
+	for i, vt in tt.Variants {
+		let arm = newLabel(fb)
+		let miss = newLabel(fb)
+		let c = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, c, tag, constInt(fb, mir.TInt, i), mir.BEq))
+		emit(fb, ins(mir.OBranch, -1, c, arm, miss))
+		label(fb, arm)
+		let p = newLocal(fb, vt)
+		emit(fb, ins(mir.OPayload, p, v, -1, -1))
+		try encodeVariant(pb, fb, p, vt, w, seen)
+		jump(fb, end)
+		label(fb, miss)
+	}
+	label(fb, end)
+}
+
+// encodeVariant writes the object of one union variant: its field count,
+// its tag (the variant's declared name), its fields' keys and events, and
+// EndObject.
+func encodeVariant(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Refused {
+	let tt = pb.tab.Types[t]
+	let (at, name) = try wireOwner(pb, t)
+	let keys = try recordWireKeys(pb, at, name)
+	if keys.Len() != tt.Fields.Len() {
+		fail refuse("encode: \(keys.Len()) wire keys for the \(tt.Fields.Len()) fields of \(name)")
+	}
+	try writerOp(pb, fb, w, "BeginObject", []int{constInt(fb, mir.TInt, tt.Fields.Len())})
+	try writerOp(pb, fb, w, "Tag", []int{constStr(pb, fb, name)})
+	try encodeFields(pb, fb, v, tt, keys, w, seen)
+	try writerOp(pb, fb, w, "EndObject", []int{})
+}
+
+// writerOp calls the Writer's operation op on w with args, each converted
+// to the operation's parameter type, and keeps the operation in w's type
+// (callOp: the provider function is lowered and no later pass drops the
+// operation).
+func writerOp(pb mut Pb, fb mut Fb, w int, op string, args []int) fails Refused {
+	let wt = fb.locals[w]
+	try callOp(pb, pb.tab.Types[wt].Key+"\t"+op)
+	let ft = try writerOpType(pb, fb, w, op)
+	let sig = pb.tab.Types[ft]
+	if sig.Kind != mir.KFunc {
+		fail refuse("encode: the Writer's \(op) is no function")
+	}
+	if sig.Variants.Len() > 0 {
+		fail refuse("encode: the fallible Writer operation \(op)")
+	}
+	if sig.Params.Len() != args.Len() {
+		fail refuse("encode: \(args.Len()) arguments to the Writer's \(op) of \(sig.Params.Len())")
+	}
+	let mut xs = []int{}
+	for i, a in args {
+		xs = xs.Append(convertTo(pb, fb, a, sig.Params[i]))
+	}
+	let d = newLocal(fb, sig.Elem)
+	emit(fb, mir.Ins{..ins(mir.OIfaceCall, d, w, -1, -1), Xs: xs, S: op})
+}
+
+// writerOpType is the function type of the Writer operation op.
+func writerOpType(pb mut Pb, fb mut Fb, w int, op string) int fails Refused {
+	for f in pb.tab.Types[fb.locals[w]].Fields {
+		if f.Name == op {
+			return f.T
+		}
+	}
+	refuse("encode: the Writer has no operation \(op)")
+}
+
+// convertTo is x as a value of type want: itself when it is one, a plain
+// conversion otherwise (the Go route converts an int to the Writer's
+// int64, a uint to its uint64, a float to its float64).
+func convertTo(pb mut Pb, fb mut Fb, x int, want int) int {
+	if fb.locals[x] == want {
+		return x
+	}
+	let d = newLocal(fb, want)
+	emit(fb, ins(mir.OConv, d, x, -1, -1))
+	d
+}
+
+// wireOwner is the package declaring t (a record or union) and its
+// declared name: the type's key starts with the package's path and names
+// the type (the longest matching path wins).
+func wireOwner(pb mut Pb, t int) (int, string) fails Refused {
+	let tt = pb.tab.Types[t]
+	let mut best = -1
+	for at in 0..pb.paths.Len() {
+		let pre = pb.paths[at] + "."
+		if !strings.HasPrefix(tt.Key, pre) {
+			continue
+		}
+		let rest = tt.Key[pre.Len():tt.Key.Len()]
+		if rest != tt.Name && !strings.HasPrefix(rest, tt.Name+"[") {
+			continue
+		}
+		if best < 0 || pb.paths[at].Len() > pb.paths[best].Len() {
+			best = at
+		}
+	}
+	if best < 0 {
+		fail refuse("encode: the declaration of the \(tt.Name) type")
+	}
+	(best, tt.Name)
+}
+
+// recordWireKeys is the wire key of each field of the record (or union
+// variant) name declared in package at, in declaration order: the field's
+// explicit key, else its name under the one implicit-key rule
+// (check.WireFieldName: the leading capitals lowered, the run's last
+// capital kept before a lowercase letter).
+func recordWireKeys(pb mut Pb, at int, name string) []string fails Refused {
+	let d = try typedAt(pb, at)
+	for p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		for decl in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, decl) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, decl)
+			if syntax.NameText(p, td.Name) != name {
+				continue
+			}
+			let spec = match dense.Unpack(td.Spec) {
+			case option.Some as sp:
+				sp.Value
+			case option.None:
+				continue
+			}
+			if syntax.KindOf(p.Tree, spec) != syntax.KStructType {
+				continue
+			}
+			let st = syntax.StructTypeOf(p.Tree, spec)
+			let fl = syntax.FieldListOf(p.Tree, st.Fields).List
+			let mut keys = []string{}
+			for i in 0..syntax.Len(fl) {
+				let f = syntax.Item(p.Tree, fl, i)
+				if syntax.KindOf(p.Tree, f) != syntax.KField {
+					continue
+				}
+				let fd = syntax.FieldOf(p.Tree, f)
+				let mut explicit = ""
+				match dense.Unpack(fd.Key) {
+				case option.Some as kn:
+					explicit = try unquoteKey(syntax.SourceOf(p)[syntax.NodePos(p, kn.Value):syntax.NodeEnd(p, kn.Value)])
+				case option.None:
+				}
+				for j in 0..syntax.Len(fd.Names) {
+					let fname = syntax.NameText(p, syntax.Item(p.Tree, fd.Names, j))
+					keys = keys.Append(if explicit != "" { explicit } else { implicitWireKey(fname) })
+				}
+			}
+			return keys
+		}
+	}
+	fail refuse("encode: the declaration of the record \(name)")
+}
+
+// unquoteKey is the text of an explicit field key token.
+func unquoteKey(raw string) string fails Refused {
+	strconv.Unquote(raw) catch {
+	case strconv.Malformed:
+		fail refuse("encode: a field key that does not unquote")
+	}
+}
+
+// implicitWireKey is check.WireFieldName's implicit key: the leading run of
+// capitals lowered, its last capital kept when a lowercase letter follows
+// (Port as port, ID as id, HTTPStatus as httpStatus).
+func implicitWireKey(name string) string {
+	let mut n = 0
+	for n < name.Len() && name[n] >= 'A' && name[n] <= 'Z' {
+		n = n + 1
+	}
+	if n > 1 && n < name.Len() && name[n] >= 'a' && name[n] <= 'z' {
+		n = n - 1
+	}
+	let mut bs = strings.Bytes(name)
+	for i in 0..n {
+		bs[i] = bs[i] + ('a' - 'A')
+	}
+	strings.FromBytes(bs)
+}
+
+// wireFormName is the wire form the type name of package at declares
+// (WireOmittable, WireNullable, WireBare, WireNumberText or WireMembers),
+// None for the structural form.
+func wireFormName(pb mut Pb, at int, name string) option.Option[string] fails Refused {
+	let d = try typedAt(pb, at)
+	for f in d.K.Fns {
+		let p = d.K.Parsed[f.File]
+		if syntax.NameText(p, f.Name) != "WireForm" {
+			continue
+		}
+		let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
+		let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+		let params = syntax.FieldListOf(p.Tree, ft.Params).List
+		if syntax.Len(params) == 0 {
+			continue
+		}
+		let first = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, params, 0))
+		let pt = match dense.Unpack(first.Type) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			continue
+		}
+		if typeBaseName(p, pt) != name {
+			continue
+		}
+		match dense.Unpack(ft.Results) {
+		case option.Some as rs:
+			let rf = syntax.FieldListOf(p.Tree, rs.Value).List
+			if syntax.Len(rf) == 0 {
+				continue
+			}
+			let r = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, rf, 0))
+			match dense.Unpack(r.Type) {
+			case option.Some as rt:
+				return option.Some{Value: typeBaseName(p, rt.Value)}
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// hasWirePair is whether package at pairs the type name with a Wire
+// function: its wire form is that function's text, not its structure.
+func hasWirePair(pb mut Pb, at int, name string) bool fails Refused {
+	let d = try typedAt(pb, at)
+	for f in d.K.Fns {
+		let p = d.K.Parsed[f.File]
+		if syntax.NameText(p, f.Name) != "Wire" {
+			continue
+		}
+		let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
+		let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+		let params = syntax.FieldListOf(p.Tree, ft.Params).List
+		if syntax.Len(params) == 0 {
+			continue
+		}
+		let first = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, params, 0))
+		match dense.Unpack(first.Type) {
+		case option.Some as x:
+			if typeBaseName(p, x.Value) == name {
+				return true
+			}
+		case option.None:
+		}
+	}
+	false
+}
+
+// typeBaseName is the name a written type names, its bare name for an
+// instance (Optional[T] is Optional) and its selector's for an import's
+// (stdcodec.WireBare is WireBare).
+func typeBaseName(p syntax.Parsed, n dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, n) {
+	case syntax.Name:
+		syntax.NameText(p, n)
+	case syntax.IndexExpr as ie:
+		typeBaseName(p, ie.X)
+	case syntax.SelectorExpr as se:
+		syntax.NameText(p, se.Sel)
+	case _:
+		""
+	}
+}
+
+// The std the law mounts (blockexit_test's recipe: a checked program binds
+// only the declarations it uses): the prelude's Writer, codec's Encode
+// wrapper, option's Option and sync's Ref.
+let builtinEncodeStdPrelude = `// law-exempt: Writer has no read operation.
+type Writer {
+	mut Null(),
+	mut Number(text string),
+	mut Bool(b bool),
+	mut Int(n int64),
+	mut Uint(n uint64),
+	mut Float(f float64),
+	mut String(s string),
+	mut StringBytes(b []byte),
+	mut BeginList(n int),
+	mut EndList(),
+	mut BeginObject(n int),
+	mut Tag(name string),
+	mut Key(k string),
+	mut EndObject(),
+}
+`
+
+let builtinEncodeStdOption = `type Some[T own] { Value T }
+
+type None {}
+
+type Option[T own] = Some[T] | None
+`
+
+let builtinEncodeStdCodec = `// Encode writes the wire representation of v to w.
+//
+// ergo:builtin encode
+func Encode[T wire](v T, w Writer) needs wired[T] { encode(v, w) }
+`
+
+let builtinEncodeStdSync = `extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {
+	runtimeOnly(),
+	Get() T,
+	Set(v T),
+	Update(f func(v T) T),
+}
+
+extern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]
+`
+
+// builtinEncodeRows is sync.Ref's extern table, as std/native.externs has
+// it.
+let builtinEncodeRows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\n" + "github.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\n" + "github.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\n" + "github.com/cevr/ergo/runtime/v1.Ref.Set\tc\tergo_ref_set\th,T\t\n" + "github.com/cevr/ergo/runtime/v1.Ref.Update\tc\tergo_ref_update\th,func(T)T\t\n"
+
+// builtinEncodeSource is the law's program: a record of a scalar, a
+// string, a slice and an option encoded into a Writer whose operations
+// append a text of the event to a list; k is the record's int and s its
+// string.
+func builtinEncodeSource(k int, s string) string {
+	let head = `import codec
+import option
+import sync
+
+type Config { A int, B string, C []bool, D option.Option[int] }
+
+type Twin { P int, R string, S []bool, T option.Option[int] }
+
+type Rec { log sync.Ref[string] }
+
+func push(r Rec, s string) { r.log.Update(func(x string) string { x + " " + s }) }
+
+func Bool(r Rec, b bool) {
+	if b {
+		push(r, "bool:true")
+	} else {
+		push(r, "bool:false")
+	}
+}
+
+func Int(r Rec, n int64) { push(r, "int:\(n)") }
+
+func Uint(r Rec, n uint64) { push(r, "uint:\(n)") }
+
+func Float(r Rec, f float64) { push(r, "float:\(f)") }
+
+func String(r Rec, s string) { push(r, "str:" + s) }
+
+func StringBytes(r Rec, b []byte) { push(r, "bytes") }
+
+func Null(r Rec) { push(r, "null") }
+
+func Number(r Rec, text string) { push(r, "num:" + text) }
+
+func BeginList(r Rec, n int) { push(r, "list:\(n)") }
+
+func EndList(r Rec) { push(r, "endlist") }
+
+func BeginObject(r Rec, n int) { push(r, "obj:\(n)") }
+
+func Tag(r Rec, name string) { push(r, "tag:" + name) }
+
+func Key(r Rec, k string) { push(r, "key:" + k) }
+
+func EndObject(r Rec) { push(r, "endobj") }
+
+func Main(argc int) string {
+	let r = Rec{log: sync.NewRef[string]("")}
+	let mut d option.Option[int] = option.None{}
+	if argc == 1 {
+		d = option.Some[int]{Value: 7}
+	}
+	codec.Encode(Config{A: ` + "\(k)" + `, B: ` + strconv.Quote(s) + `, C: []bool{true, false}, D: d}, r)
+	codec.Encode(Twin{P: 3, R: "t", S: []bool{false}, T: d}, r)
+	let xs = r.log.Get()
+	if len(xs) == 0 {
+		return ""
+	}
+	xs[1:len(xs)]
+}
+`
+	head
+}
+
+// builtinEncodeProg lowers a program on the mounted std, checks it and
+// verifies every function's IR: its program, or why it has none.
+func builtinEncodeProg(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/option") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir option") }
+	mem.MkdirAll("/std/codec") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir codec") }
+	mem.MkdirAll("/std/sync") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir sync") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", builtinEncodeStdPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/option/option.ergo", builtinEncodeStdOption) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write option") }
+	mem.WriteFile("/std/codec/codec.ergo", builtinEncodeStdCodec) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write codec") }
+	mem.WriteFile("/std/sync/sync.ergo", builtinEncodeStdSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write sync") }
+	let rows = Rows(builtinEncodeRows) catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// builtinEncodeText is a run's recorded events, one space between them.
+func builtinEncodeText(res interp.Result) string {
+	if res.Kind != interp.RValue {
+		return ""
+	}
+	res.V.S
+}
+
+// BuiltinEncodeWritesTheWiredRow: a codec.Encode instance of a record
+// writes the events of its type's wired row on its Writer — the object,
+// each field's key and events, the array of a slice and the object of an
+// option's tag and payload — and nothing else. The record's int and string
+// are the law's, the option's variant is its bool, and the run is the
+// interpreter's (so the lowering's control flow, not a text).
+law BuiltinEncodeWritesTheWiredRow(n int, s string, b bool) {
+	let k = n % 100
+	let (mp, err) = builtinEncodeProg(builtinEncodeSource(k, s))
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let cfgNone = "obj:4 key:a int:" + "\(k)" + " key:b str:" + s + " key:c list:2 bool:true bool:false endlist key:d "
+	let cfgSome = "obj:4 key:a int:" + "\(k)" + " key:b str:" + s + " key:c list:2 bool:true bool:false endlist key:d "
+	let twinNone = "obj:4 key:p int:3 key:r str:t key:s list:1 bool:false endlist key:t "
+	let twinSome = "obj:4 key:p int:3 key:r str:t key:s list:1 bool:false endlist key:t "
+	let none = "obj:0 tag:None endobj endobj"
+	let some = "obj:1 tag:Some key:value int:7 endobj endobj"
+	let wantNone = cfgNone + none + " " + twinNone + none
+	let wantSome = cfgSome + some + " " + twinSome + some
+	let mut m = interp.New(prog, 100000)
+	let r0 = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(0)})
+	let mut m2 = interp.New(prog, 100000)
+	let r1 = interp.Call(&m2, prog.Entry, []interp.V{interp.IntV(1)})
+	let gotNone = builtinEncodeText(r0)
+	let gotSome = builtinEncodeText(r1)
+	assert gotNone == wantNone
+	assert gotSome == wantSome
+	gotNone == wantNone && gotSome == wantSome
+}
