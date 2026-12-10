@@ -812,6 +812,46 @@
       "to": "",
       "rule": "The seeded main stores x30 before its BL (and loads it back before RET), so its RET does not jump to itself.",
       "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-imports-stub-br-is-blr",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\t\t\tlet br = A64Encode(A64Inst{Form: A64Br, Rd: uint8(0), Rn: A64X16, Rm: uint8(0), Ra: uint8(0), Imm: 0, Imm2: 0, Cond: uint8(0)}) catch {\n",
+      "to": "\t\t\tlet br = A64Encode(A64Inst{Form: A64Blr, Rd: uint8(0), Rn: A64X16, Rm: uint8(0), Ra: uint8(0), Imm: 0, Imm2: 0, Cond: uint8(0)}) catch {\n",
+      "rule": "Each import stub ends in BR x16 (tail-transfer through the GOT slot), not BLR, so a call into the stub reaches libSystem with x30 intact.",
+      "killers": ["compiler/objfmt:law:MachOExecutableBindsLibSystemImports"]
+    },
+    {
+      "name": "objfmt-macho-imports-bind-do-bind-skipped",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\t\t\tw.U8(uint32(0x90))\n",
+      "to": "\t\t\tw.U8(uint32(0x00))\n",
+      "rule": "Each GOT slot bind ends with BIND_OPCODE_DO_BIND (0x90), so dyld writes the imported address into the slot.",
+      "killers": ["compiler/objfmt:law:MachOExecutableBindsLibSystemImports"]
+    },
+    {
+      "name": "objfmt-macho-imports-symtab-ordinal-zero",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\t\t\tw.U16(uint32(0x0100))\n",
+      "to": "\t\t\tw.U16(uint32(0x0000))\n",
+      "rule": "Undefined symtab entries carry n_desc 0x0100 (dylib ordinal 1, libSystem), not ordinal 0.",
+      "killers": ["compiler/objfmt:law:MachOExecutableBindsLibSystemImports"]
+    },
+    {
+      "name": "objfmt-macho-imports-unsigned-holds-stub-not-got",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "machoExecApplyRelocs",
+      "from": "\t\t\t\t\t\tlet gv = gotAddrs[impK] + addend\n",
+      "to": "\t\t\t\t\t\tlet gv = t\n",
+      "rule": "An 8-byte unsigned relocation against an imported symbol writes its GOT slot address (where dyld binds the pointer), not the stub address its branch target resolves to.",
+      "killers": ["compiler/objfmt:law:MachOExecutableBindsLibSystemImports"]
     }
   ]
 }
