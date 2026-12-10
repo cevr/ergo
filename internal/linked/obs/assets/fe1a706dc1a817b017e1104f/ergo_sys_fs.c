@@ -29,6 +29,7 @@ int64_t ergo_sys_lseek(int32_t fd, int64_t off, int32_t whence);
 int64_t ergo_sys_symlinkat(const char *target, int32_t dirfd, const char *path);
 int64_t ergo_sys_linkat(int32_t olddirfd, const char *oldpath, int32_t newdirfd, const char *newpath, int32_t flags);
 int64_t ergo_sys_flock(int32_t fd, int32_t how);
+int64_t ergo_sys_ioctl(int32_t fd, uint64_t req, void *arg);
 int64_t ergo_sys_nanosleep(void *req, void *rem);
 int64_t ergo_sys_clock_mono(void *ts);
 void *ergo_sys_map_anon(size_t n);
@@ -53,6 +54,7 @@ enum {
     NR_SYMLINKAT = 266,
     NR_LINKAT = 265,
     NR_FLOCK = 73,
+    NR_IOCTL = 16,
     NR_NANOSLEEP = 35,
     NR_CLOCK_GETTIME = 228,
     NR_MMAP = 9,
@@ -77,6 +79,7 @@ enum {
     NR_SYMLINKAT = 36,
     NR_LINKAT = 37,
     NR_FLOCK = 32,
+    NR_IOCTL = 29,
     NR_NANOSLEEP = 101,
     NR_CLOCK_GETTIME = 113,
     NR_MMAP = 222,
@@ -152,6 +155,10 @@ int64_t ergo_sys_symlinkat(const char *target, int32_t dirfd, const char *path) 
 
 int64_t ergo_sys_flock(int32_t fd, int32_t how) {
     return ergo_sys_call6(NR_FLOCK, fd, how, 0, 0, 0, 0);
+}
+
+int64_t ergo_sys_ioctl(int32_t fd, uint64_t req, void *arg) {
+    return ergo_sys_call6(NR_IOCTL, fd, (int64_t)req, (int64_t)(uintptr_t)arg, 0, 0, 0);
 }
 
 int64_t ergo_sys_nanosleep(void *req, void *rem) {

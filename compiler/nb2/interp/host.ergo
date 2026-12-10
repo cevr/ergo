@@ -35,7 +35,7 @@ let hostMissing = "nb2 interp: missing host tape entry for "
 // isHostOp reports whether name is a runtime symbol answered via the host tape.
 func isHostOp(name string) bool {
 	match name {
-	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_io_eprint" | "ergo_os_args" | "ergo_os_has_env" | "ergo_os_getenv" | "ergo_os_env_entries" | "ergo_os_getcwd" | "ergo_os_getpid" | "ergo_os_executable" | "ergo_time_host_now" | "ergo_time_host_mono":
+	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_io_eprint" | "ergo_os_args" | "ergo_os_has_env" | "ergo_os_getenv" | "ergo_os_env_entries" | "ergo_os_getcwd" | "ergo_os_getpid" | "ergo_os_num_cpu" | "ergo_os_executable" | "ergo_time_host_now" | "ergo_time_host_mono":
 		true
 	case _:
 		false
@@ -81,7 +81,7 @@ func hostValue(op HostOp) V {
 	match op.Op {
 	case "ergo_io_eprint":
 		unit()
-	case "ergo_os_getpid" | "ergo_os_has_env" | "ergo_time_host_mono":
+	case "ergo_os_getpid" | "ergo_os_has_env" | "ergo_os_num_cpu" | "ergo_time_host_mono":
 		IntV(op.Ints[0])
 	case "ergo_os_getenv":
 		V{..unit(), S: op.Str}
@@ -184,8 +184,10 @@ func runHostWith(p mir.Program, args []V, steps int, initialTape []HostOp, ask f
 
 // RunHost is Run of p on args with the host's capabilities: each host
 // operation suspends the running fiber, is performed once in program order,
-// and is recorded on Machine.Tape.
-func RunHost(p mir.Program, args []V, steps int) (Machine, Result) needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
+// and is recorded on Machine.Tape. cores is the host's processor count for
+// ergo_os_num_cpu: the entry holds Ambient, so it reads os.NumCPU once and
+// passes it down.
+func RunHost(p mir.Program, args []V, steps int, cores int) (Machine, Result) needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
 	let mut m = New(p, steps)
 	m.hostWait = true
 	initHostGlobals(&m)
@@ -196,7 +198,7 @@ func RunHost(p mir.Program, args []V, steps int) (Machine, Result) needs fs.File
 			match stepUntilHost(&m, &fb) {
 			case option.Some as req:
 				let (op, opArgs) = req.Value
-				resumeHost(&m, &fb, performHostOp(&st, op, opArgs))
+				resumeHost(&m, &fb, performHostOp(&st, op, opArgs, cores))
 			case option.None:
 			}
 		}
@@ -209,14 +211,14 @@ func RunHost(p mir.Program, args []V, steps int) (Machine, Result) needs fs.File
 		match stepUntilHost(&m, &fb) {
 		case option.Some as req:
 			let (op, opArgs) = req.Value
-			resumeHost(&m, &fb, performHostOp(&st, op, opArgs))
+			resumeHost(&m, &fb, performHostOp(&st, op, opArgs, cores))
 		case option.None:
 		}
 	}
 	(m, flatResult(fb.r))
 }
 
-func performHostOp(st mut hostState, op string, args []V) HostOp needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
+func performHostOp(st mut hostState, op string, args []V, cores int) HostOp needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
 	let at = hostArgsText(op, args)
 	match op {
 	case "ergo_fs_read_file":
@@ -228,6 +230,8 @@ func performHostOp(st mut hostState, op string, args []V) HostOp needs fs.Files 
 		HostOp{Op: op, Args: at, Ints: []int{}, Str: args[0].S, Strs: []string{}}
 	case "ergo_os_getpid":
 		HostOp{Op: op, Args: at, Ints: []int{os.Self.Pid()}, Str: "", Strs: []string{}}
+	case "ergo_os_num_cpu":
+		HostOp{Op: op, Args: at, Ints: []int{cores}, Str: "", Strs: []string{}}
 	case "ergo_os_has_env":
 		let has = match os.Process.Getenv(args[0].S) {
 		case option.Some:

@@ -453,6 +453,7 @@ fs MapFileAgreesWithGo	none
 fs MapTextIsText	none
 fs MapTextSizesItsText	none
 fs Owns.OwnershipAgreesWithEntry	none
+fs OwnershipAgreesWithGo	none
 fs Pages.PagesCoverTheFolder	none
 fs Root.LeavingEscapes	TestFSRootTreeAgreesWithHost
 fs ScanBufferResetClearsState	TestStdFSScanLawsRun
@@ -828,6 +829,7 @@ os CodeWhere	TestStdLawsRun
 os EnvironAgreesWithGo	none
 os ErrnoTextIsGos	none
 os GetwdAgreesWithGo	none
+os NumCPUIsAtLeastOne	none
 os PidIsPositiveOnTheHost	none
 os Process.EnvironAgreesWithGetenv	none
 os Process.GetenvIsStable	TestStdHostLawsHold

@@ -280,3 +280,29 @@ extern go github.com/cevr/ergo/runtime/v1.OSArgs func hostArgs() []string
 
 extern go github.com/cevr/ergo/runtime/v1.OSHasEnv func hostHasEnv(key string) bool
 extern go github.com/cevr/ergo/runtime/v1.OSGetenv func hostGetenv(key string) string
+
+extern go github.com/cevr/ergo/runtime/v1.OSNumCPU func hostNumCPU() int
+
+// NumCPU is the number of processors this process may run on, at least 1
+// (Go's runtime.NumCPU).
+func NumCPU() int needs Ambient { numCPUFloor(hostNumCPU()) }
+
+// numCPUFloor is NumCPU's floor: n, or 1 when the host counts no
+// processor. sched_getaffinity can fail or find an empty mask, and Go's
+// runtime.NumCPU promises at least one.
+func numCPUFloor(n int) int {
+	if n < 1 { 1 } else { n }
+}
+
+// NumCPUIsAtLeastOne: NumCPU's floor answers at least one for any count
+// the host gives, the count itself when it is positive, and two reads of
+// the host's count agree (std os has no operation that changes a
+// process's affinity).
+law NumCPUIsAtLeastOne() {
+	for n in []int{-9, -1, 0, 1, 5} {
+		assert numCPUFloor(n) >= 1
+	}
+	assert numCPUFloor(7) == 7
+	assert hostNumCPU() == hostNumCPU()
+	true
+}

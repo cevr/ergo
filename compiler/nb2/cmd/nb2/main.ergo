@@ -142,13 +142,14 @@ func lowered(root string, std string, pkgs []Source, result string, file string)
 
 // observe is the interpreter's observation of prog (Main(1) for an int or
 // string result, func main otherwise), in both forms: the SSA form must
-// verify and observe the same.
-func observe(prog mir.Program, result string) string needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
+// verify and observe the same. cores is the host's processor count for the
+// interpreter's ergo_os_num_cpu.
+func observe(prog mir.Program, result string, cores int) string needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
 	let bad = mir.ProgramLayoutErrs(prog)
 	if bad.Len() > 0 {
 		return "refused layout: " + bad[0]
 	}
-	let pre = run(prog, result)
+	let pre = run(prog, result, cores)
 	if strings.HasPrefix(pre, "refused ") {
 		return pre
 	}
@@ -160,7 +161,7 @@ func observe(prog mir.Program, result string) string needs fs.Files | io.Stderr 
 			return "ssa invalid: " + errs[0]
 		}
 	}
-	let post = run(ssa, result)
+	let post = run(ssa, result, cores)
 	if post != pre {
 		return "ssa differs: [" + post + "] from [" + pre + "]"
 	}
@@ -217,19 +218,20 @@ let onNb2Test = context needs os.TestAmbient {
 // operation the program calls is refused by name, never read past its
 // empty value (the panic it replaces).
 test StageRefusesAMainWhoseCapabilitiesItCalls {
-	let why = with onNb2Test { run(consoleMain(), "main") }
+	let why = with onNb2Test { run(consoleMain(), "main", 1) }
 	assert why == "refused func main takes Console, which the interpreter does not provide"
 }
 
-// run is the interpreter's observation of prog.
-func run(prog mir.Program, result string) string needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
+// run is the interpreter's observation of prog; cores answers its
+// ergo_os_num_cpu.
+func run(prog mir.Program, result string, cores int) string needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
 	let why = entryRefused(prog, result)
 	if why != "" {
 		return why
 	}
 	let args = if result == "main" { []interp.V{} } else { []interp.V{interp.IntV(1)} }
 	// touched for POLY: the host entry answers the program's host reads.
-	let (m, r) = interp.RunHost(prog, args, 100000000)
+	let (m, r) = interp.RunHost(prog, args, 100000000, cores)
 	let out = m.Out.String()
 	if !(r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ")) {
 		let rcp = rc.Insert(prog)
@@ -591,7 +593,7 @@ func pkgDirEntry(name string, dir string) entry fails os.Exit needs fs.Files {
 	entry{name: name, kind: "pkg-dir", seed: 0, result: result, pkgs: pkgs}
 }
 
-func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander | io.Stderr | os.Process | os.Self | time.Clock {
+func corpus(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander | io.Stderr | os.Process | os.Self | time.Clock {
 	let mut dir = ""
 	let mut extra = []entry{}
 	let mut std = ""
@@ -719,7 +721,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.E
 			continue
 		}
 		kept = kept.Append(e)
-		try write(dir+"/"+e.name+".nb2", observe(prog, e.result)+"\n")
+		try write(dir+"/"+e.name+".nb2", observe(prog, e.result, cores)+"\n")
 		let _ = try native(dir+"/"+e.name+".native", prog, rt)
 		let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt)
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
@@ -1173,7 +1175,7 @@ func main() fails os.Exit needs os.Ambient {
 			return usage()
 		}
 		if args[0] == "corpus" {
-			try corpus(args[1:args.Len()])
+			try corpus(args[1:args.Len()], os.NumCPU())
 		} else if args[0] == "build" {
 			try build(args[1:args.Len()])
 		} else if args[0] == "gap" {
@@ -1190,7 +1192,7 @@ func main() fails os.Exit needs os.Ambient {
 			case fromcheck.Refused as r:
 				return os.Exit{Code: 1, Message: "nb2 stage: refused: " + r.Why}
 			}
-			io.Stdout.Println(observe(prog, "main"))
+			io.Stdout.Println(observe(prog, "main", os.NumCPU()))
 		} else if args[0] == "laws" {
 			try runLaws(args[1:args.Len()])
 		} else if args[0] == "asserts" {

@@ -3103,7 +3103,7 @@ func hostValueRC(h mut rcHeap, op HostOp) rv {
 	case "ergo_io_eprint":
 		(*h).err.WriteString(op.Str)
 		rvZero()
-	case "ergo_os_getpid" | "ergo_os_has_env" | "ergo_time_host_mono":
+	case "ergo_os_getpid" | "ergo_os_has_env" | "ergo_os_num_cpu" | "ergo_time_host_mono":
 		rvInt(op.Ints[0])
 	case "ergo_os_getenv":
 		allocStr(h, op.Str)

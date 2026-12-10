@@ -1,0 +1,12 @@
+// package prog
+import io
+import os
+
+// numcpu: std os's NumCPU through the host provider on the native route
+// (its c row, ergo_os_num_cpu, over sched_getaffinity): both routes run
+// in the same affinity, so they print the same count.
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("numcpu \(os.NumCPU())\n")
+	}
+}

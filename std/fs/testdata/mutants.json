@@ -268,6 +268,30 @@
      "killers": [
       "std/fs:law:LinkAndExchangeAgreeWithGo"
      ]
+    },
+    {
+      "name": "fs-ownership-dir-measured-true",
+      "origin": "wf10 STD-FS-OWNERSHIP-HAS-A-NATIVE-ROW",
+      "file": "std/fs/ownership.ergo",
+      "decl": "ownershipOf",
+      "from": "\t\tMeasured:  measured,\n",
+      "to": "\t\tMeasured:  true,\n",
+      "rule": "A directory, symlink or non-regular entry is Unmeasured (Measured false), never Measured true. (law OwnershipAgreesWithGo)",
+      "killers": [
+        "std/fs:law:OwnershipAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-ownership-missing-is-failed",
+      "origin": "wf10 STD-FS-OWNERSHIP-HAS-A-NATIVE-ROW",
+      "file": "std/fs/ownership.ergo",
+      "decl": "ownershipOf",
+      "from": "\ttry errnoFails(path, e)\n",
+      "to": "\tif e != 0 {\n\t\tfail Failed{Path: path, Reason: os.ErrnoText(e)}\n\t}\n",
+      "rule": "A missing path (ENOENT) fails NotFound via errnoFails, never Failed. (law OwnershipAgreesWithGo)",
+      "killers": [
+        "std/fs:law:OwnershipAgreesWithGo"
+      ]
     }
   ]
 }
