@@ -247,6 +247,30 @@
       "killers": [
         "compiler/nb2/cmd/nb2:StageRefusesAMainWhoseCapabilitiesItCalls"
       ]
+    },
+    {
+      "name": "nb2-judge-command-fail-exits-zero",
+      "origin": "wf10 NB2-ORACLE-SCRIPTS-JUDGE-WITH-NB2-NOT-GO r1",
+      "file": "compiler/nb2/cmd/nb2/judge_cmd.ergo",
+      "decl": "judgeCommand",
+      "from": "\tif code == 1 {\n\t\treturn os.Exit{Code: 1, Message: \"\"}\n\t}\n\tif code != 0 {\n",
+      "to": "\tif code == 2 {\n",
+      "rule": "nb2 judge exits 1 when judgecmd.Run fails the run, never 0: nb2laws.sh and nb2agree.sh exit with it, so a failing oracle run must fail the script.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:JudgeCommandExitsAsTheGoJudge"
+      ]
+    },
+    {
+      "name": "nb2-judge-command-keeps-subcommand-word",
+      "origin": "wf10 NB2-ORACLE-SCRIPTS-JUDGE-WITH-NB2-NOT-GO r1",
+      "file": "compiler/nb2/cmd/nb2/judge_cmd.ergo",
+      "decl": "judgeCommand",
+      "from": "\tlet code = judgecmd.Run(args[1:args.Len()])\n",
+      "to": "\tlet code = judgecmd.Run(args)\n",
+      "rule": "nb2 judge passes judgecmd.Run the arguments after the word judge: the word itself is a positional argument the Go flag set refuses (exit 2 on every run).",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:JudgeCommandExitsAsTheGoJudge"
+      ]
     }
   ]
 }
