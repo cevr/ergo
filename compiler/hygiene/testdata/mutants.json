@@ -278,6 +278,42 @@
       ]
     },
     {
+      "name": "hygiene-nb2-std-extern-decl-missed",
+      "origin": "wf10 HYGIENE-NB2-NAMES-NO-STD-TYPE-ERGO-TWIN",
+      "file": "compiler/hygiene/nb2_std_names.ergo",
+      "decl": "nb2StdDeclType",
+      "from": "\tif strings.HasPrefix(rest, \"extern go \") {",
+      "to": "\tif false {",
+      "rule": "An extern go declaration declares its type too: dropping it misses runtime.File and every other extern-declared std type.",
+      "killers": [
+        "compiler/hygiene:law:Nb2LiteralsNameNoStdType"
+      ]
+    },
+    {
+      "name": "hygiene-nb2-std-generic-bracket-missed",
+      "origin": "wf10 HYGIENE-NB2-NAMES-NO-STD-TYPE-ERGO-TWIN",
+      "file": "compiler/hygiene/nb2_std_names.ergo",
+      "decl": "nb2StdLitAt",
+      "from": "\tif j < n && line[j] == byte(91) {",
+      "to": "\tif false {",
+      "rule": "A generic literal naming a std type is flagged whole: dropping the bracket branch misses \"sync.Ref[int]\".",
+      "killers": [
+        "compiler/hygiene:law:Nb2LiteralsNameNoStdType"
+      ]
+    },
+    {
+      "name": "hygiene-nb2-std-test-file-flagged",
+      "origin": "wf10 HYGIENE-NB2-NAMES-NO-STD-TYPE-ERGO-TWIN",
+      "file": "compiler/hygiene/nb2_std_names.ergo",
+      "decl": "Nb2StdTypeFindings",
+      "from": "\tif !strings.HasSuffix(name, \".ergo\") || strings.HasSuffix(name, \"_test.ergo\") || strings.Contains(\"/\"+name, \"/testdata/\") {",
+      "to": "\tif !strings.HasSuffix(name, \".ergo\") || strings.Contains(\"/\"+name, \"/testdata/\") {",
+      "rule": "A _test.ergo file is never flagged: dropping the suffix check reports its literals.",
+      "killers": [
+        "compiler/hygiene:law:Nb2LiteralsNameNoStdType"
+      ]
+    },
+    {
       "name": "hygiene-rift-doc-only-check-on-scripts",
       "origin": "wf10 HYGIENE-RUN-SCRIPTS-CALL-NO-RIFT-ERGO-TWIN",
       "file": "compiler/hygiene/rift.ergo",
