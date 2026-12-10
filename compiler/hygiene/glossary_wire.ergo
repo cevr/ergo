@@ -63,11 +63,6 @@ func termHasWireWord(term string) bool {
 	false
 }
 
-// isWordByte reports whether c is an ASCII letter, a digit or _.
-func isWordByte(c byte) bool {
-	(c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
-}
-
 // GlossaryWireTermsFindsEachTerm: on a seeded text planted from terms
 // with wire, terms without it (Wired, Rewire), prose mentioning wire,
 // and a ** opening mid-line, the findings are exactly the wire-term

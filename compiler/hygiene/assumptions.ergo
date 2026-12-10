@@ -72,11 +72,6 @@ func hasAssumptionSuffix(b []byte, j int) bool {
 	matchAt(b, suffix, j)
 }
 
-// isWordByte reports whether c is an ASCII word byte, as \b reads it.
-func isWordByte(c byte) bool {
-	(c >= byte('0') && c <= byte('9')) || (c >= byte('A') && c <= byte('Z')) || (c >= byte('a') && c <= byte('z')) || c == byte('_')
-}
-
 // isDigitByte reports whether c is an ASCII digit, as \d reads it.
 func isDigitByte(c byte) bool {
 	c >= byte('0') && c <= byte('9')

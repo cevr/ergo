@@ -102,12 +102,6 @@ func isSpaceByte(b byte) bool {
 	b == byte(9) || b == byte(10) || b == byte(12) || b == byte(13) || b == byte(32)
 }
 
-// isWordByte reports whether b is a word byte (a letter, a digit or
-// '_'), the test behind Go's word boundary.
-func isWordByte(b byte) bool {
-	(b >= byte(48) && b <= byte(57)) || (b >= byte(65) && b <= byte(90)) || (b >= byte(97) && b <= byte(122)) || b == byte(95)
-}
-
 // workScriptStep advances a seeded stream by one draw.
 func workScriptStep(state mut uint64) uint64 {
 	let mul uint64 = 6364136223846793005
