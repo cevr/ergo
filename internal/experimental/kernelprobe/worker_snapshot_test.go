@@ -143,10 +143,17 @@ func buildWorker(src, dir string) (string, error) {
 	return filepath.Join(dir, "atlas-kernel"), nil
 }
 
+// runBounded runs cmd under the memory bound the environment names, else
+// def, never above the bound this process runs under (a mutants run bounds
+// its tests, and a bound cannot be raised).
 func runBounded(cmd *exec.Cmd, def uint64) error {
 	limit, err := proclimit.Limit(os.Environ(), def)
 	if err != nil {
 		return err
+	}
+	var own syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_DATA, &own); err == nil && own.Max > 0 && (limit == 0 || uint64(own.Max) < limit) {
+		limit = uint64(own.Max)
 	}
 	return proclimit.Run(cmd, limit)
 }
