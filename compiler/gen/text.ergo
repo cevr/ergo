@@ -471,6 +471,18 @@ func ResolveImportSet(s mut ImportSet) {
 	*s = ImportSet{..*s, Paths: paths, Names: names}
 }
 
+// ImportClashAliasIsDeterministic: two dependency packages of one name keep
+// the first name and give the second a deterministic alias from its path.
+law ImportClashAliasIsDeterministic(seed bool) {
+	let mut s = NewImportSet()
+	s.DepPaths = []string{"a/tag", "b/tag"}
+	s.DepNames = []string{"tag", "tag"}
+	ResolveImportSet(&s)
+	assert s.Paths == []string{"a/tag", "b/tag"}
+	assert s.Names == []string{"tag", "b_tag"}
+	seed == seed
+}
+
 func ImportOf(s ImportSet, path string) string {
 	for i in 0..s.Paths.Len() {
 		if s.Paths[i] == path {
