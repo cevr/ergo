@@ -1008,6 +1008,11 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		return roleCall(s, k, t, x, c, fun, written, xt, op, name)
 	case option.None:
 	}
+	match handleResultOperation(s, k, xt, name) {
+	case option.Some{Value: m}:
+		return callMember(s, k, t, x, c, fun, written, xt, infer.ReceiverBase(*s, xt), m)
+	case option.None:
+	}
 	if written.Len() != 0 {
 		args(s, k, t, c, []dense.ID[store.TKey]{})
 		return option.None
@@ -1103,6 +1108,49 @@ func roleOf(s mut store.Store, k Pkg, t Typer, recv dense.ID[store.TKey]) option
 				let args = store.OperandsOf(*s, recv)
 				return option.Some{Value: if args.Len() == 0 { op } else { store.TInstance(s, store.OriginOfType(*s, op), args) }}
 			case option.None:
+			}
+		}
+	}
+	option.None
+}
+
+// handleResultOperation is the operation called name of a receiver that is an
+// instance of a generic operation type (a sync.Ref[St]; the prelude's
+// Task[int, E] that a Task[Task[int, E], E].Wait() gives, a type the
+// foreign table holds), its signature in s's pool: the call reads it at
+// the instance's arguments, as the Go checker's methodOf reads the
+// instantiated interface's method, so a field of its result has a type.
+func handleResultOperation(s mut store.Store, k Pkg, xt dense.ID[store.TKey], name string) option.Option[types.RoleMember] {
+	let base = infer.ReceiverBase(*s, xt)
+	if store.KindOfType(*s, base) != store.KInstance {
+		return option.None
+	}
+	match roleMember(s, k, base, name, false) {
+	case option.Some{Value: selected}:
+		return option.Some{Value: selected.Member}
+	case option.None:
+	}
+	let o = store.OriginOfType(*s, base)
+	if int(o.Import) != store.ForeignBit || int(o.Decl) >= k.Foreign.Len() {
+		return option.None
+	}
+	let f = k.Foreign[int(o.Decl)]
+	let di = depOf(k, f.Path)
+	if di < 0 {
+		return option.None
+	}
+	let d = k.Deps[di]
+	for role in d.K.Roles {
+		if role.Name == f.Name && role.Params.Len() == store.OperandsOf(*s, base).Len() {
+			for m in role.Members {
+				if m.Name == name {
+					return match port(s, k, d, m.Sig) {
+					case option.Some{Value: sig}:
+						option.Some{Value: types.RoleMember{..m, Sig: sig}}
+					case option.None:
+						option.None
+					}
+				}
 			}
 		}
 	}
