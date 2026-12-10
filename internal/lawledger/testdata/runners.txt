@@ -1490,6 +1490,7 @@ mcp PullStepEndsAfterEveryPending	none
 option GetOrIsMatch	none
 option IsSomeIsNotNone	none
 rand SplitMixMatchesTheReference	none
+rand StreamAgreesWithGo	none
 slices AppendUniqueKeepsOnce	none
 slices IsStrictlySortedIsSortedDeduped	none
 slices WithReplacesOne	none
