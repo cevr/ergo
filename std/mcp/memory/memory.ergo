@@ -94,8 +94,8 @@ func CloseClient(t LiveTransport) { t.inbound.End() }
 // CloseServer closes the server-to-client stream after pending writes drain.
 func CloseServer(t LiveTransport) { t.outbound.End() }
 
-// Close ends both directions of t.
-func Close(t LiveTransport) {
+// End ends both directions of t.
+func End(t LiveTransport) {
 	t.inbound.End()
 	t.outbound.End()
 }
