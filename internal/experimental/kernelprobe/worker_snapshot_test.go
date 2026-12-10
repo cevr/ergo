@@ -43,9 +43,15 @@ func builtWorker(t *testing.T) string {
 		}
 		var src string
 		if src, built.err = luauSource(); built.err != nil {
+			os.RemoveAll(built.dir)
+			built.dir = ""
 			return
 		}
 		built.bin, built.err = buildWorker(src, built.dir)
+		if built.err != nil {
+			os.RemoveAll(built.dir)
+			built.dir = ""
+		}
 	})
 	if built.err != nil {
 		t.Fatalf("the worker does not build: %v", built.err)
@@ -53,7 +59,8 @@ func builtWorker(t *testing.T) string {
 	return built.bin
 }
 
-// removeBuilt removes the worker builtWorker made; TestMain calls it.
+// removeBuilt removes the worker builtWorker made (builtWorker removes it
+// itself when the build fails); TestMain calls it.
 func removeBuilt() {
 	if built.dir != "" {
 		os.RemoveAll(built.dir)
@@ -120,7 +127,7 @@ func luauSource() (string, error) {
 }
 
 func headOf(clone string) string {
-	out, err := exec.Command("git", "-C", clone, "rev-parse", "HEAD").Output()
+	out, err := exec.Command("git", "--no-optional-locks", "-C", clone, "rev-parse", "HEAD").Output()
 	if err != nil {
 		return ""
 	}
