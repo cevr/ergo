@@ -921,6 +921,16 @@
       "to": "\tfor name in hygieneFiles(root, \"scripts\", \".zzz\", false) {\n",
       "rule": "every scripts/*.sh file is judged by the work-registry rule, so a script that registers a work base without HOME fails the run.",
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cmd-ergo-mutants-refused-nonzero-kills",
+      "origin": "wf10 GOFREE-MUTANTS-REFUSED-KILLER-IS-NOT-A-KILL",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\t\tlet killed = if runRes.Status == 0 {\n\t\t\tfalse\n\t\t} else if runRes.Status == 1 {\n\t\t\ttrue\n\t\t} else {\n\t\t\tcleanupMutantScratch(scratchDir)\n\t\t\treturn mutantsFail{Code: 2, Message: \"killer run did not judge \" + killer + \": \" + mutantRefusalReason(runRes.Stderr)}\n\t\t}\n",
+      "to": "\t\tlet killed = runRes.Status != 0\n",
+      "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
+      "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
     }
   ]
 }
