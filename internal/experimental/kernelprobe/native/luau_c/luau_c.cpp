@@ -2099,6 +2099,20 @@ char* state_only(const char* state) {
 
 } // namespace
 
+#if defined(__GLIBC__)
+#include <malloc.h>
+
+// The worker makes one VM call at a time, so one malloc arena costs it no
+// contention; with glibc's default, every thread that ran a VM call got its
+// own arena, and each kept the peak of the largest snapshot its thread ever
+// ran. A constructor runs from the init array, before Go's runtime starts a
+// thread; kp_session_new runs too late (threads that made cgo calls already
+// own arenas). macOS's allocator has no such arenas.
+__attribute__((constructor)) static void kp_malloc_one_arena() {
+    mallopt(M_ARENA_MAX, 1);
+}
+#endif
+
 extern "C" {
 
 kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t seed) {
