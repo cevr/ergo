@@ -64,21 +64,6 @@ func Read(d Dirs, id string) option.Option[Dir] fails infra.Failed {
 	option.Some[Dir]{Value: Dir{Path: path}}
 }
 
-// AppliedDirIsFound: an Apply records the directory in the ledger, so
-// Read finds it by its id.
-law AppliedDirIsFound(id string, p DirProps) {
-	let d = NewDirs()
-	let made = d.Apply(id, p) catch {
-	case infra.Failed:
-		return true
-	}
-	let found = d.Read(id) catch {
-	case infra.Failed:
-		return false
-	}
-	found == option.Some[Dir]{Value: made}
-}
-
 func Delete(d Dirs, id string) fails infra.Failed {
 	match try get(d.ledger, "dir", id) {
 	case option.None:

@@ -90,11 +90,11 @@
       "rule": "An Apply records the directory in the ledger, so Read finds it by its id: Driver.ReadAfterApply for Dirs.",
       "anchor": {
         "tests": [
-          "modules/infra-local/local:law:AppliedDirIsFound"
+          "examples:modules/infra-local"
         ]
       },
       "killers": [
-        "modules/infra-local/local:law:AppliedDirIsFound"
+        "examples:modules/infra-local"
       ]
     },
     {
@@ -106,11 +106,11 @@
       "rule": "A row keeps its status, so a run finds the work a crash left: State.PutThenGet for IntRows.",
       "anchor": {
         "tests": [
-          "modules/infra-local/local:law:ARowKeepsItsStatus"
+          "examples:modules/infra-local"
         ]
       },
       "killers": [
-        "modules/infra-local/local:law:ARowKeepsItsStatus"
+        "examples:modules/infra-local"
       ]
     },
     {
@@ -122,11 +122,11 @@
       "rule": "One run at a time holds the file lock: Lock.LockExcludes for FileLock.",
       "anchor": {
         "tests": [
-          "modules/infra-local/local:law:AnotherHolderCannotTakeTheLock"
+          "examples:modules/infra-local"
         ]
       },
       "killers": [
-        "modules/infra-local/local:law:AnotherHolderCannotTakeTheLock"
+        "examples:modules/infra-local"
       ]
     }
   ]

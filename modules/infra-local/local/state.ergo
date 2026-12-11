@@ -87,17 +87,6 @@ func Put[P comparable](s Rows[P], row infra.Row[P]) fails infra.Failed {
 	try put(s.ledger, "row", row.ID, []string{row.ID, statusWord(row.Status), strconv.Itoa(row.Seq), s.show(row.Props)})
 }
 
-// ARowKeepsItsStatus: a Put row reads back with the status it was stored
-// with, so a run finds the work a crash left.
-law ARowKeepsItsStatus(row infra.Row[int]) {
-	let s = NewIntRows()
-	s.Put(row) catch {
-	case infra.Failed:
-		return true
-	}
-	s.Get(row.ID) == option.Some[infra.Row[int]]{Value: row}
-}
-
 func Remove[P comparable](s Rows[P], id string) fails infra.Failed {
 	try drop(s.ledger, "row", id)
 }
@@ -200,24 +189,6 @@ func Acquire(l FileLock, holder string) fails infra.Held {
 	case fs.Failed as e:
 		return infra.Held{Holder: "(the lock's file \(l.path): \(e.Reason))"}
 	}
-}
-
-// AnotherHolderCannotTakeTheLock: one run at a time holds the file lock.
-law AnotherHolderCannotTakeTheLock(a string, b string) {
-	if a == b {
-		return true
-	}
-	let l = NewFileLock()
-	l.Acquire(a) catch {
-	case infra.Held:
-		return true
-	}
-	let mut excluded = false
-	l.Acquire(b) catch {
-	case infra.Held:
-		excluded = true
-	}
-	excluded
 }
 
 func Release(l FileLock, holder string) {
