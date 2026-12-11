@@ -53,3 +53,30 @@ func TestHeapFloorRaisesTheGoal(t *testing.T) {
 		t.Fatalf("heap goal after a collection: %d bytes, want at least %d", got, 2*heapFloorBytes)
 	}
 }
+
+// TestHeapFloorIsReleased: a main that releases the heap floor
+// (ReleaseHeapFloor) leaves no ballast, and after a collection the
+// collector's own goal is back under the floor. It reads the goal from
+// runtime/metrics: a count, not a time.
+//
+// Mutant it kills (testdata/mutants.json): gx7-floor-release-keeps-the-ballast
+// (the release keeps the ballast live).
+func TestHeapFloorIsReleased(t *testing.T) {
+	saved := ballast
+	defer func() { ballast = saved }()
+	ballast = nil
+	if !heapFloor(func(string) string { return "" }) {
+		t.Fatal("no policy in the environment: no heap floor installed")
+	}
+	ReleaseHeapFloor()
+	ReleaseHeapFloor()
+	if ballast != nil {
+		t.Fatal("ReleaseHeapFloor keeps the ballast")
+	}
+	runtime.GC()
+	goal := []metrics.Sample{{Name: "/gc/heap/goal:bytes"}}
+	metrics.Read(goal)
+	if got := goal[0].Value.Uint64(); got >= heapFloorBytes {
+		t.Fatalf("heap goal after the release and a collection: %d bytes, want under the floor's %d", got, heapFloorBytes)
+	}
+}

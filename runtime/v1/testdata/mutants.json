@@ -888,6 +888,17 @@
       ]
     },
     {
+      "name": "gx7-floor-release-keeps-the-ballast",
+      "origin": "wf10 ATLAS-KERNEL-WORKER-MAIN-CHOOSES-NO-HEAP-FLOOR",
+      "file": "runtime/v1/heap.go",
+      "from": "\tballast = nil\n",
+      "to": "",
+      "rule": "runtime.md Entry 6: a main that chooses its own pace releases the ballast, so the collector's goal is Go's own.",
+      "killers": [
+        "runtime/v1:TestHeapFloorIsReleased"
+      ]
+    },
+    {
       "name": "gx7-floor-ignores-gogc",
       "origin": "wf10 GX7",
       "file": "runtime/v1/heap.go",

@@ -35,3 +35,14 @@ func heapFloor(getenv func(string) string) bool {
 	ballast = make([]byte, heapFloorBytes)
 	return true
 }
+
+// ReleaseHeapFloor gives the heap floor's ballast back: a program whose
+// main chooses its own pace (std pace's NewUnfloored) collects at Go's own
+// goal, with none of the ballast's room. It is idempotent, and the floor
+// is not installed again.
+//
+//ergo:host
+//ergo:wait none
+func ReleaseHeapFloor() {
+	ballast = nil
+}

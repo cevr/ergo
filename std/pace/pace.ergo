@@ -198,6 +198,22 @@ func NewPercent(n int) Percent needs go.Foreign {
 	Percent{percent: n}
 }
 
+// NewUnfloored is Go's GOGC=n with neither of the runtime's floors: it
+// releases the heap floor's ballast (runtime.md, Entry 6), sets the
+// collector's percent to n, and is the provider that keeps it, so the
+// runtime's pacing floor (rt.Pace) stops at the next cycle too. It is for
+// a process that is one of many and mostly idle, such as a worker per
+// session: its cost is Go's own minimum goal (4 MiB at 100), so a small
+// heap collects often.
+func NewUnfloored(n int) Percent needs go.Foreign {
+	releaseHeapFloor()
+	let _ = debug.SetGCPercent(n)
+	Percent{percent: n}
+}
+
+// releaseHeapFloor gives the runtime's heap floor's ballast back.
+extern go github.com/cevr/ergo/runtime/v1.ReleaseHeapFloor func releaseHeapFloor()
+
 // Edge does nothing: Go's own pace runs at the percent set.
 func Edge(_ Percent) {}
 
