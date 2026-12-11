@@ -130,8 +130,10 @@ func TestWorkerCellReadsItsCutRecord(t *testing.T) {
 	if len(calls) != 2 {
 		t.Fatalf("cell d's first stop made calls %+v, want p and q", calls)
 	}
+	// The cell runs on at the settled frame and makes no call, so no
+	// yielded frame follows; the worker reads the cut after it is done.
 	w.send(result(calls[0], `"ok":false,"error":"tools.echo is still running","handle":"h_p"`))
-	until("yielded", &calls)
+	until("settled", &calls)
 	held := `[{"items":2,"finished":[],"pending":[2],"started":[{"index":1,"handle":"h_p"}],"notStarted":[],"remaining":["q"]}]`
 	if got := cut("d"); !sameJSON(got, held) {
 		t.Fatalf("cut d wrote maps %s, want %s", got, held)
