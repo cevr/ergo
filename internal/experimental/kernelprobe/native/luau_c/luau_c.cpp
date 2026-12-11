@@ -1536,6 +1536,7 @@ struct kp_session {
     uint64_t heard_gen = 0;
     bool heard_cut = false;
     bool heard_acted = false;
+    bool heard_failed = false; // it acted where the cell could not yield: the cell ends with the error
     std::set<std::string> interrupted;
 };
 
@@ -2797,6 +2798,7 @@ void session_interrupt(lua_State* L, int gc) {
         if (lua_isyieldable(L)) {
             lua_break(L);
         } else {
+            s->heard_failed = true;
             luaL_error(L, "Interrupted: the host cut the cell");
         }
         return;
@@ -2849,6 +2851,7 @@ char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
     s->heard_gen = 0; // the first safepoint reads the heard cuts afresh
     s->heard_cut = false;
     s->heard_acted = false;
+    s->heard_failed = false;
     const auto began = std::chrono::steady_clock::now();
     if (s->bounded) s->deadline = began + std::chrono::nanoseconds(c.left);
     int rc = lua_resume(T, nullptr, nargs);
@@ -2858,14 +2861,14 @@ char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
     if (s->spent) {
         // The thread is dropped here, never resumed, whatever rc is.
         r = ended_error(s, cell, "ComputeLimit: the cell used its " + std::to_string(c.ms) + " ms of compute");
-    } else if (s->heard_acted && rc == LUA_BREAK) {
+    } else if (s->heard_acted && !s->heard_failed && rc == LUA_BREAK) {
         // The host cut the cell: it stays, open and stopped, its globals
         // kept, until the cut the host queued drops it.
         s->interrupted.insert(cell);
         r.obj["state"] = JsonVal::make_str("interrupted");
     } else if (s->heard_acted) {
-        // It could not yield where it heard the cut: the error ended it,
-        // whatever lua_resume answers.
+        // It could not yield where it heard the cut: the error ends it,
+        // whatever lua_resume answers (a later break included).
         r = ended_error(s, cell, "Interrupted: the host cut the cell");
     } else if (rc == LUA_YIELD && s->waiting) {
         r.obj["state"] = JsonVal::make_str("waiting");
