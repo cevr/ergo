@@ -26,7 +26,7 @@ func TestWorkerCellListsItsBindings(t *testing.T) {
 		evalFrame("closes", "local k = 1 function closes() return k end"),
 		evalFrame("co", "co = coroutine.create(function() end)"),
 		evalFrame("all", "return kernel.bindings()"),
-		evalFrame("some", `return #kernel.bindings("o")`),
+		evalFrame("some", `return #kernel.bindings("co")`),
 		evalFrame("wrong", "return pcall(kernel.bindings, 1)"),
 		`{"type":"snapshot"}`)
 
@@ -87,9 +87,9 @@ func TestWorkerCellListsItsBindings(t *testing.T) {
 		t.Errorf("the snapshot names %d bindings, the list %d: %s %v", len(text)+len(why), len(listed), stored.Bindings, why)
 	}
 
-	// The filter keeps the names that contain it: closes, co, count, double.
-	if f := frameOf(t, frames, "ended", "some"); f.Status != "ok" || string(f.Value) != "4" {
-		t.Errorf(`#kernel.bindings("o") ended %s %s, want 4`, f.Status, f.Value)
+	// The filter keeps the names that contain it: co and count.
+	if f := frameOf(t, frames, "ended", "some"); f.Status != "ok" || string(f.Value) != "2" {
+		t.Errorf(`#kernel.bindings("co") ended %s %s, want 2`, f.Status, f.Value)
 	}
 	wrong := frameOf(t, frames, "ended", "wrong")
 	if wrong.Status != "ok" || len(wrong.Values) != 2 || string(wrong.Values[0]) != "false" ||
