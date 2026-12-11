@@ -10,11 +10,11 @@
       "rule": "Two components share a slug, so one has no page of its own: SlugParses (ParseComponent finds checkbox for checkbox-group's slug).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid:law:SlugParses"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid:law:SlugParses"
       ]
     },
     {
@@ -26,11 +26,13 @@
       "rule": "The list names a component twice and drops another, so a page per entry renders one component twice and misses one: ListedOnce (and SlugParses for the dropped Card).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid:law:ListedOnce",
+          "modules/fluid:law:SlugParses"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid:law:ListedOnce",
+        "modules/fluid:law:SlugParses"
       ]
     },
     {
@@ -42,11 +44,11 @@
       "rule": "The list names a component twice and drops none: ListedOnce alone (SlugParses still finds every component).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid:law:ListedOnce"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid:law:ListedOnce"
       ]
     },
     {
@@ -58,11 +60,11 @@
       "rule": "Two foundation pages share a slug: FoundationSlugParses.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid:law:FoundationSlugParses"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid:law:FoundationSlugParses"
       ]
     },
     {
@@ -186,11 +188,11 @@
       "rule": "A compact control as tall as a comfortable one: CompactIsSmaller.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/token:law:CompactIsSmaller"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/token:law:CompactIsSmaller"
       ]
     },
     {
@@ -202,11 +204,11 @@
       "rule": "A floating layer's shadow reaches no further than a raised one's, so a menu reads as a card: SurfacesRise.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/token:law:SurfacesRise"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/token:law:SurfacesRise"
       ]
     },
     {
@@ -218,13 +220,11 @@
       "rule": "The dark page is the light page's value copied: EveryTokenHasBothSchemes.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/token:law:EveryTokenHasBothSchemes"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/token:law:EveryTokenHasBothSchemes"
       ]
     },
     {
@@ -236,11 +236,11 @@
       "rule": "An override changes every token, not the one it names: ThemeIsTotal.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/token:law:ThemeIsTotal"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/token:law:ThemeIsTotal"
       ]
     },
     {
@@ -345,16 +345,14 @@
       "file": "modules/fluid/token/token.ergo",
       "from": "\t\tb.WriteString(\"--f-\")\n",
       "to": "\t\tb.WriteString(\"--t-\")\n",
-      "rule": "The token block defines properties the rules do not read: SheetNamesOnlyTokens.",
+      "rule": "The token block defines properties under a prefix the rules do not read (--t- instead of --f-), so var(--f-…) reads nothing: SheetDefinesEveryVar.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/token:law:SheetDefinesEveryVar"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/token:law:SheetDefinesEveryVar"
       ]
     },
     {
@@ -477,11 +475,11 @@
       "rule": "A name's dot is not escaped, so the name \"a.b\" and the path a, b give one key: KeysAreUnique.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/part:law:KeysAreUnique"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/part:law:KeysAreUnique"
       ]
     },
     {
@@ -493,11 +491,11 @@
       "rule": "A press with no name and no text is not reported: EveryControlHasAName.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/part:law:EveryControlHasAName"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/part:law:EveryControlHasAName"
       ]
     },
     {
@@ -509,11 +507,11 @@
       "rule": "A tab need not state whether it is selected: RolesHaveRequiredStates.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:RolesHaveRequiredStates"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:RolesHaveRequiredStates"
       ]
     },
     {
@@ -525,11 +523,11 @@
       "rule": "aria-selected is allowed on a button: StatesAreSupportedByRole.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:StatesAreSupportedByRole"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:StatesAreSupportedByRole"
       ]
     },
     {
@@ -541,11 +539,11 @@
       "rule": "A native slider is flagged for having no keyboard map of its own: KeyedRolesHaveKeys.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:KeyedRolesHaveKeys"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:KeyedRolesHaveKeys"
       ]
     },
     {
@@ -557,11 +555,11 @@
       "rule": "A button no focus reaches is not flagged: FocusKindIsStated.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:FocusKindIsStated"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:FocusKindIsStated"
       ]
     },
     {
@@ -573,11 +571,11 @@
       "rule": "A generic box with a name is not flagged: NamelessRolesHaveNoName.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:NamelessRolesHaveNoName"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:NamelessRolesHaveNoName"
       ]
     },
     {
@@ -589,11 +587,11 @@
       "rule": "A relation to a dropped key is not flagged: RelationsResolve.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:RelationsResolve"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:RelationsResolve"
       ]
     },
     {
@@ -605,11 +603,11 @@
       "rule": "A tab list no Tab reaches is not flagged: OneTabStopPerComposite.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:OneTabStopPerComposite"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:OneTabStopPerComposite"
       ]
     },
     {
@@ -621,11 +619,11 @@
       "rule": "The page behind a modal layer stays reachable (projector and Of agree, so only this law sees it): ModalHidesTheRest.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:ModalHidesTheRest"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:ModalHidesTheRest"
       ]
     },
     {
@@ -954,14 +952,14 @@
       "file": "modules/fluid/token/token.ergo",
       "from": "\tcase Emphasis:\n\t\t500\n",
       "to": "\tcase Emphasis:\n\t\t400\n",
-      "rule": "WeightOf answers 400 for both Regular and Emphasis, so a tab label loses its weight: the fluid-gallery button case (the tab labels print wght 500).",
+      "rule": "WeightOf answers 400 for both Regular and Emphasis, so a tab label loses its weight: EmphasisWeightExceedsRegular (the tab labels print wght 500).",
       "anchor": {
         "tests": [
-          "examples:fluid-gallery"
+          "modules/fluid/token:EmphasisWeightExceedsRegular"
         ]
       },
       "killers": [
-        "examples:fluid-gallery"
+        "modules/fluid/token:EmphasisWeightExceedsRegular"
       ]
     },
     {
@@ -1005,11 +1003,13 @@
       "rule": "ColumnHeader maps to ui's Generic, so a table header reads as a generic box and its header role is lost: DrawProjectsLooksAndLayout (the semantic node's role is Generic, not ColumnHeader) and AccessOfGuiIsAccessOfPart.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/gui:law:DrawProjectsLooksAndLayout",
+          "modules/fluid/gui:law:AccessOfGuiIsAccessOfPart"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/gui:law:DrawProjectsLooksAndLayout",
+        "modules/fluid/gui:law:AccessOfGuiIsAccessOfPart"
       ]
     }
   ]
