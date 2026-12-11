@@ -35,7 +35,7 @@ func Run[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped | ui
 	}
 }
 
-// PatchIsOneFrame: on a fake terminal, a run of drawn keys over a
+// PatchIsOneFrame: on a term.Script, a run of drawn keys over a
 // generated view writes each frame whole (one write, the update marks at
 // its two ends only), no more frames than the patches and the host's own
 // redraws, so no draw falls between two ops of one patch; and a terminal
@@ -55,13 +55,13 @@ func oneFramePerPatch(seed int) bool needs time.Scheduler {
 	for _ in 0..r.IntN(12) {
 		keys = keys.Append(choices[r.IntN(choices.Len())])
 	}
-	let fake = NewFake(keys, 140, 40)
+	let script = term.NewScript(keys, term.Window{Cols: 140, Rows: 40})
 	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
 	let mut h = New(a, 140, 40, 4, SampleView) catch {
 	case ui.BadPatch:
 		return false
 	}
-	with context { term.Terminal: fake, io.Stdout: fake } {
+	with context { term.Terminal: script, io.Stdout: script } {
 		Run(&h) catch {
 		case ui.BadPatch | actor.Stopped:
 			return false
@@ -69,16 +69,12 @@ func oneFramePerPatch(seed int) bool needs time.Scheduler {
 	}
 	let mut screen = grid.New(140, 40)
 	let mut writes = 0
-	for l in Log(fake) {
-		match l {
-		case Wrote as w:
-			if !strings.HasPrefix(w.Text, grid.Begin) || !strings.HasSuffix(w.Text, grid.End) || strings.Count(w.Text, grid.Begin) != 1 {
-				return false
-			}
-			screen = grid.Replay(screen, w.Text)
-			writes = writes + 1
-		case Read:
+	for text in script.Writes() {
+		if !strings.HasPrefix(text, grid.Begin) || !strings.HasSuffix(text, grid.End) || strings.Count(text, grid.Begin) != 1 {
+			return false
 		}
+		screen = grid.Replay(screen, text)
+		writes = writes + 1
 	}
 	writes <= Patches(&h)+Redraws(&h) && screen == Grid(&h)
 }
