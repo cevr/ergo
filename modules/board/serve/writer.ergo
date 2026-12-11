@@ -36,6 +36,10 @@ type writerState {
 	generation int,
 	inbox      option.Option[queue.Queue[writerWork]],
 	committed  int,
+	// up is the latch the current (or next) incarnation opens once it
+	// runs; an incarnation puts a fresh one in as it ends, before its
+	// task ends and so before supervision can start another.
+	up sync.Latch,
 }
 
 // Writer serializes all board.Store mutations through one supervised actor,
@@ -61,6 +65,7 @@ func NewWriter(store board.Store, hub WaitHub, trace option.Option[TraceRecorder
 			generation: 0,
 			inbox:      option.None,
 			committed:  0,
+			up:         sync.NewLatch(),
 		}),
 		faultLatch: sync.NewRef(false),
 	}
@@ -71,6 +76,10 @@ func WriterActive(w Writer) bool { w.state.Get().active }
 
 // WriterGeneration returns the number of writer incarnations started.
 func WriterGeneration(w Writer) int { w.state.Get().generation }
+
+// writerUp is the latch the writer's current (or next) incarnation opens
+// once it runs.
+func writerUp(w Writer) sync.Latch { w.state.Get().up }
 
 // WriterCommittedCount returns the number of commits acknowledged by w.
 func WriterCommittedCount(w Writer) int { w.state.Get().committed }
@@ -195,18 +204,20 @@ func lastBoardOf(events []board.Event) string {
 func RunWriter(w Writer, ready sync.Latch) defects {
 	let inbox = queue.New[writerWork](64)
 	let activeReply = sync.NewRef[option.Option[queue.Queue[WriterOutcome]]](option.None)
-	w.state.Update(func(st writerState) writerState {
-		writerState{
+	let up = sync.Modify(w.state, func(st writerState) (sync.Latch, writerState) {
+		(st.up, writerState{
 			active:     true,
 			generation: st.generation + 1,
 			inbox:      option.Some[queue.Queue[writerWork]]{Value: inbox},
 			committed:  st.committed,
-		}
+			up:         st.up,
+		})
 	})
 	scope.OnExit() {
 		w.state.Update(func(st writerState) writerState {
 			writerState{..st, active: false, inbox: option.None}
 		})
+		w.state.Update(func(st writerState) writerState { writerState{..st, up: sync.NewLatch()} })
 		match activeReply.Get() {
 		case option.Some[queue.Queue[WriterOutcome]] as q:
 			activeReply.Set(option.None)
@@ -216,6 +227,7 @@ func RunWriter(w Writer, ready sync.Latch) defects {
 		answerAllPending(inbox, "writer stopped")
 	}
 	let _ = sync.Open(ready)
+	let _ = sync.Open(up)
 
 	for {
 		let work = inbox.Pop() catch {

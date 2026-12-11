@@ -471,6 +471,74 @@
       ]
     },
     {
+      "name": "board-serve-listener-skips-writer-await",
+      "origin": "BOARD-SERVE-CONFORMANCE-SCENARIO-HOLDS-UNDER-LOAD",
+      "file": "modules/board/serve/server.ergo",
+      "decl": "Serve",
+      "from": "\t\tawaitUp(s, false)\n\t\tawaitUp(s, true)\n",
+      "to": "\t\tawaitUp(s, true)\n",
+      "rule": "The HTTP listener opens only once the current writer incarnation runs.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+      ]
+    },
+    {
+      "name": "board-serve-listener-skips-hub-await",
+      "origin": "BOARD-SERVE-CONFORMANCE-SCENARIO-HOLDS-UNDER-LOAD",
+      "file": "modules/board/serve/server.ergo",
+      "decl": "Serve",
+      "from": "\t\tawaitUp(s, true)\n\t\tlet l = ListenAllowed(netw, addr) catch {\n",
+      "to": "\t\tlet l = ListenAllowed(netw, addr) catch {\n",
+      "rule": "The HTTP listener opens only once the current wait hub incarnation runs.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+      ]
+    },
+    {
+      "name": "board-serve-writer-keeps-open-latch-at-exit",
+      "origin": "BOARD-SERVE-CONFORMANCE-SCENARIO-HOLDS-UNDER-LOAD",
+      "file": "modules/board/serve/writer.ergo",
+      "decl": "RunWriter",
+      "from": "\t\t})\n\t\tw.state.Update(func(st writerState) writerState { writerState{..st, up: sync.NewLatch()} })\n",
+      "to": "\t\t})\n",
+      "rule": "An ending writer incarnation puts a fresh readiness latch in, so a restarted listener waits for the next writer instead of finding the old one open.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+      ]
+    },
+    {
+      "name": "board-serve-hub-keeps-open-latch-at-exit",
+      "origin": "BOARD-SERVE-CONFORMANCE-SCENARIO-HOLDS-UNDER-LOAD",
+      "file": "modules/board/serve/waithub.ergo",
+      "decl": "RunWaitHub",
+      "from": "\t\tstopAllWaiters(h)\n\t\th.state.Update(func(st hubState) hubState { hubState{..st, up: sync.NewLatch()} })\n",
+      "to": "\t\tstopAllWaiters(h)\n",
+      "rule": "An ending wait hub incarnation puts a fresh readiness latch in, so a restarted listener waits for the next hub instead of finding the old one open.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+      ]
+    },
+    {
       "name": "board-serve-mcp-dispatch-404",
       "origin": "BOARD-6",
       "file": "modules/board/serve/server.ergo",

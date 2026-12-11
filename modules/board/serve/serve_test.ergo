@@ -811,9 +811,27 @@ law HttpMcpAndRpcOverPipe() {
 	}
 }
 
+// outcomeText names a writer outcome for a scenario step's failure line.
+func outcomeText(o WriterOutcome) string {
+	match o {
+	case WriterCommitted as c:
+		"committed at head \(c.Head)"
+	case WriterRefused:
+		"refused"
+	case WriterStale:
+		"stale position"
+	case WriterStoreErr as e:
+		"store failed: \(e.Err.Reason)"
+	case WriterClosed as c:
+		"writer closed: \(c.Reason)"
+	}
+}
+
 // RunServeConformanceScenario drives a supervised Server through task, ask,
 // wait, and crash-recovery operations while recording conformance traces.
-func RunServeConformanceScenario(trace TraceRecorder) bool {
+// It answers "" when every step holds, else the step that refused and
+// what it saw.
+func RunServeConformanceScenario(trace TraceRecorder) string {
 	let boardClock = newManualClock(1000)
 	let sched = time.NewManual(1000)
 	let admins = board.SamplePrincipals()
@@ -851,7 +869,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		}
 		if !WaitServerGeneration(srv, 1) {
 			st.Stop()
-			return false
+			return "serve gen 1: listener closed"
 		}
 		let mut ackedCursors = []board.Cursor{}
 		let w = ServerWriter(srv)
@@ -871,7 +889,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "planOut: " + outcomeText(planOut)
 		}
 		let claimA = WriterExecute(w, board.ClaimTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_1", LeaseMs: board.MaxLeaseMs}, 100)
 		match claimA {
@@ -879,25 +897,25 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "claimA: " + outcomeText(claimA)
 		}
 		let claimB = WriterExecute(w, board.ClaimTask{Caller: testWorker("b"), Board: board.DefaultBoard, ID: "msg_1", LeaseMs: board.MaxLeaseMs}, 100)
 		match claimB {
 		case WriterRefused as r:
 			if r.Err != board.TaskClaimedRefusal {
 				st.Stop()
-				return false
+				return "claimB: refused, not TaskClaimedRefusal"
 			}
 		case _:
 			st.Stop()
-			return false
+			return "claimB: " + outcomeText(claimB)
 		}
 
 		let _ = sync.Open(workerCrash)
 		sync.Await(workerBack)
 		if WriterGeneration(w) != 1 || HubGeneration(h) != 1 {
 			st.Stop()
-			return false
+			return "after worker crash: writer gen \(WriterGeneration(w)), hub gen \(HubGeneration(h))"
 		}
 
 		InjectInvariantFault(w)
@@ -913,7 +931,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		}, 120)
 		if !WaitServerGeneration(srv, 2) {
 			st.Stop()
-			return false
+			return "serve gen 2: listener closed"
 		}
 
 		advanceManualClock(boardClock, 3601s)
@@ -923,7 +941,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "expOut: " + outcomeText(expOut)
 		}
 
 		let staleOut = WriterExecute(w, board.CompleteTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_1", Token: 1, Result: "stale"}, 100+board.MaxLeaseMs+2)
@@ -931,11 +949,11 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		case WriterRefused as r:
 			if r.Err != board.ClaimLost {
 				st.Stop()
-				return false
+				return "staleOut: refused, not ClaimLost"
 			}
 		case _:
 			st.Stop()
-			return false
+			return "staleOut: " + outcomeText(staleOut)
 		}
 		let claimB2 = WriterExecute(w, board.ClaimTask{Caller: testWorker("b"), Board: board.DefaultBoard, ID: "msg_1", LeaseMs: board.MaxLeaseMs}, 100+board.MaxLeaseMs+3)
 		match claimB2 {
@@ -943,7 +961,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "claimB2: " + outcomeText(claimB2)
 		}
 		let comp0 = WriterExecute(w, board.CompleteTask{Caller: testWorker("b"), Board: board.DefaultBoard, ID: "msg_1", Token: 2, Result: "ok"}, 100+board.MaxLeaseMs+4)
 		match comp0 {
@@ -951,7 +969,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "comp0: " + outcomeText(comp0)
 		}
 		let claim1 = WriterExecute(w, board.ClaimTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_2", LeaseMs: board.MaxLeaseMs}, 100+board.MaxLeaseMs+5)
 		match claim1 {
@@ -959,7 +977,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "claim1: " + outcomeText(claim1)
 		}
 		let comp1 = WriterExecute(w, board.CompleteTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_2", Token: 1, Result: "ok"}, 100+board.MaxLeaseMs+6)
 		match comp1 {
@@ -967,18 +985,18 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "comp1: " + outcomeText(comp1)
 		}
 
 		let writerBeforeHubCrash = WriterGeneration(w)
 		CrashWaitHub(h)
 		if !WaitServerGeneration(srv, 3) {
 			st.Stop()
-			return false
+			return "serve gen 3: listener closed"
 		}
 		if WriterGeneration(w) != writerBeforeHubCrash || HubGeneration(h) < 3 {
 			st.Stop()
-			return false
+			return "after hub crash: writer gen \(WriterGeneration(w)) (was \(writerBeforeHubCrash)), hub gen \(HubGeneration(h))"
 		}
 
 		let openAsk = WriterExecute(w, board.OpenAsk{
@@ -1006,11 +1024,11 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			found
 		case _:
 			st.Stop()
-			return false
+			return "openAsk: " + outcomeText(openAsk)
 		}
 		if askID == "" {
 			st.Stop()
-			return false
+			return "openAsk: no AskOpened event"
 		}
 		let rep1 = WriterExecute(w, board.ReplyMessage{
 			Caller:         testBob(),
@@ -1028,7 +1046,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "rep1: " + outcomeText(rep1)
 		}
 		let adminCaller = board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
 		let rep2 = WriterExecute(w, board.ReplyMessage{
@@ -1047,7 +1065,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "rep2: " + outcomeText(rep2)
 		}
 		let addr3 = ServerBoundAddr(srv)
 		let (rc, rb) = sendPipeHTTP(pipe, addr3, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n", mcpReadBody("rask", "dev")) catch {
@@ -1056,7 +1074,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		}
 		if rc != 200 || !strings.Contains(rb, "Ship release?") {
 			st.Stop()
-			return false
+			return "read over http: status \(rc)"
 		}
 
 		let mkBoard = WriterExecute(w, board.CreateBoard{Caller: adminCaller, Name: "waitlog"}, 100+board.MaxLeaseMs+20)
@@ -1069,7 +1087,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			}
 		case _:
 			st.Stop()
-			return false
+			return "mkBoard: " + outcomeText(mkBoard)
 		}
 		let firstWaitPost = WriterExecute(w, board.PostMessage{
 			Caller:         adminCaller,
@@ -1089,7 +1107,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			c.Head
 		case _:
 			st.Stop()
-			return false
+			return "firstWaitPost: " + outcomeText(firstWaitPost)
 		}
 		let beforeWaitLen = EventLogLineCount(trace)
 		let waitStep = task.Go() {
@@ -1100,10 +1118,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 				WaitStopped{Cursor: 0}
 			}
 		}
-		for EventLogLineCount(trace) < beforeWaitLen+2 {
-			let yield = task.Go() { 0 }
-			let _ = yield.Wait()
-		}
+		AwaitEventLogLines(trace, beforeWaitLen+2)
 		let mut wantCursor = initialWaitHead + 1
 		if initialWaitHead <= 2 {
 			RecordEventLogLine(trace, FormatEventLogAppend(false))
@@ -1118,10 +1133,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 				From:           "",
 				IdempotencyKey: "",
 			}, 100+board.MaxLeaseMs+22)
-			for EventLogLineCount(trace) < beforeNotify1+1 {
-				let yield = task.Go() { 0 }
-				let _ = yield.Wait()
-			}
+			AwaitEventLogLines(trace, beforeNotify1+1)
 			wantCursor = initialWaitHead + 2
 		}
 		RecordEventLogLine(trace, FormatEventLogAppend(true))
@@ -1144,7 +1156,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		}
 		if hitCursor != wantCursor {
 			st.Stop()
-			return false
+			return "wait hit at cursor \(hitCursor), want \(wantCursor)"
 		}
 
 		let toRes = WaitFor(h, store, "waitlog", hitCursor, 0ns, func(_ board.State, ev board.Event) bool {
@@ -1161,28 +1173,28 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		}
 		if !toOK {
 			st.Stop()
-			return false
+			return "zero-timeout wait did not time out at \(hitCursor)"
 		}
 
 		let snap = store.Snapshot() catch {
 		case board.StoreFailed:
 			st.Stop()
-			return false
+			return "snapshot: store failed"
 		}
 		let genEvts = store.ReadEvents(board.DefaultBoard, 0) catch {
 		case board.StoreFailed:
 			st.Stop()
-			return false
+			return "read default board: store failed"
 		}
 		let waitEvts = store.ReadEvents("waitlog", 0) catch {
 		case board.StoreFailed:
 			st.Stop()
-			return false
+			return "read waitlog: store failed"
 		}
 		for cur in ackedCursors {
 			if cur > genEvts.Len() {
 				st.Stop()
-				return false
+				return "acked cursor \(cur) past the log (\(genEvts.Len()))"
 			}
 		}
 		let mut all = []board.Event{}
@@ -1194,13 +1206,13 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		}
 		let folded = board.Fold(initial, all)
 		st.Stop()
-		snap == folded
+		if snap == folded { "" } else { "fold of the logs differs from the snapshot" }
 	}
 	ok
 }
 
 test TestServeAgreesWithModel {
 	let trace = NewTraceRecorder()
-	assert RunServeConformanceScenario(trace)
+	assert RunServeConformanceScenario(trace) == ""
 	assert EventLogLineCount(trace) >= 8
 }
