@@ -55,7 +55,6 @@ var (
 	_ = declarePrograms("TestMethodValueRuns", testBuildProgram("methodvalue", methodValueProbe))
 	_ = declarePrograms("TestGoSeqCrossesTheBoundary", testBuildProgram("goseq", goSeqProbe))
 	_ = declarePrograms("TestStdAscendingMatchesGo", entryProgram("ascending", ascendingProgram))
-	_ = declarePrograms("TestInputLinesMatchesModel", entryProgram("inputlines", inputLinesProgram))
 	_ = declarePrograms("TestFSWritesRuns", entryProgram("fsWrites", fsWritesProgram))
 	_ = declarePrograms("TestFSSafeRuns", entryProgram("fsSafe", fsSafeProgram))
 	_ = declarePrograms("TestFSMemoryAgreesWithHost", entryProgram("fsMemory", fsMemoryProgram))

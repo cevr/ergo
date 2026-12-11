@@ -544,7 +544,6 @@
       "lower": 1,
       "lowerer": 1
     },
-    "TestInputLinesMatchesModel": {},
     "TestIntegerShrinksReachBoundary": {},
     "TestInterpolationText": {},
     "TestInvoicesAgree": {},

@@ -24,6 +24,22 @@
       "killers": [
         "std/io:law:HostReadsFollowTheirRaw"
       ]
+    },
+    {
+      "name": "ss1-input-lines-feed",
+      "origin": "wf10 std-speed-1",
+      "file": "std/io/io.ergo",
+      "from": "strings.IndexByte(rest, '\\n')",
+      "to": "strings.IndexByte(rest, ' ')",
+      "rule": "stdlib.md io: Input's Lines splits at each line feed.",
+      "killers": [
+        "std/io:law:InputLinesMatchModel"
+      ],
+      "anchor": {
+        "tests": [
+          "std/io:law:InputLinesMatchModel"
+        ]
+      }
     }
   ]
 }
