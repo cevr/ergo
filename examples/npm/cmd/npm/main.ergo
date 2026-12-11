@@ -20,15 +20,6 @@ import os
 // reads.
 type BadInput { Reason string }
 
-func member(o json.Object, key string) json.Value {
-	for m in o.Members {
-		if m.Key == key {
-			return m.Value
-		}
-	}
-	json.Null
-}
-
 func asObject(v json.Value) json.Object fails BadInput {
 	match v {
 	case json.Object as o:
@@ -94,14 +85,14 @@ func registryOf(text string) npm.MemoryRegistry fails BadInput {
 	for m in top.Members {
 		for item in try asList(m.Value) {
 			let body = try asObject(item)
-			let verText = try asText(member(body, "version"))
+			let verText = try asText(json.Get(body, "version"))
 			let version = npm.ParseVersion(verText) catch {
 			case npm.BadSemver as b:
 				return BadInput{Reason: b.Reason}
 			}
-			let integrity = try optText(member(body, "integrity"))
+			let integrity = try optText(json.Get(body, "integrity"))
 			let mut deps = Map[string, string]{}
-			let depObj = try optObject(member(body, "dependencies"))
+			let depObj = try optObject(json.Get(body, "dependencies"))
 			match depObj {
 			case option.Some[json.Object] as some:
 				for dm in some.Value.Members {

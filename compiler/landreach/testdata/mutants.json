@@ -90,8 +90,8 @@
       "origin": "LAND-REACH-PACKAGE-GRAPH-AND-CLOSURE-ERGO-TWIN",
       "file": "compiler/landreach/graph.ergo",
       "decl": "lgResolve",
-      "from": "\tif containsStr(g.Dirs, \"std/\"+target) {\n",
-      "to": "\tif containsStr(g.Dirs, \"std/\"+target) && false {\n",
+      "from": "\tif slices.Contains(g.Dirs, \"std/\"+target) {\n",
+      "to": "\tif slices.Contains(g.Dirs, \"std/\"+target) && false {\n",
       "rule": "A short std import path resolves to std/<target>, so an 'import strings' style import reaches the std package it names.",
       "killers": [
         "compiler/landreach:law:ImporterClosureAndRecheckMatchReach"

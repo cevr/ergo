@@ -135,12 +135,6 @@ func validateIdxAndPackBytes(format oid.Format, idxPath string, idxRaw []byte, p
 	}
 }
 
-func removeQuietly(path string) needs fs.Writes {
-	fs.Writes.Remove(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-	}
-}
-
 func corruptLastByte(src []byte) []byte {
 	let mut out = []byte{}
 	for i in 0..src.Len() {
@@ -210,7 +204,7 @@ func PublishPackWithFault(objectsDir string, built BuiltPack, fault PublishFault
 		try writeFileChecked(tmpPackPath, built.PackBytes, "write-tmp-pack")
 		match fault {
 		case FaultBeforePackRename:
-			removeQuietly(tmpPackPath)
+			fs.RemoveQuietly(tmpPackPath)
 			return FaultInjected{Stage: "before-pack-rename"}
 		case FaultNone, FaultBeforeIdxRename, FaultInvalidIdx:
 		}
@@ -219,34 +213,34 @@ func PublishPackWithFault(objectsDir string, built BuiltPack, fault PublishFault
 		try writeFileChecked(tmpIdxPath, idxPayload, "write-tmp-idx")
 		let diskPack = fs.Files.ReadFile(finalPackPath) catch {
 		case fs.NotFound as e:
-			removeQuietly(tmpIdxPath)
+			fs.RemoveQuietly(tmpIdxPath)
 			return IOFailed{Op: "verify-disk-pack", Detail: e.Path}
 		case fs.Denied as e:
-			removeQuietly(tmpIdxPath)
+			fs.RemoveQuietly(tmpIdxPath)
 			return IOFailed{Op: "verify-disk-pack", Detail: e.Path}
 		case fs.Failed as e:
-			removeQuietly(tmpIdxPath)
+			fs.RemoveQuietly(tmpIdxPath)
 			return IOFailed{Op: "verify-disk-pack", Detail: e.Reason}
 		}
 		let diskIdx = fs.Files.ReadFile(tmpIdxPath) catch {
 		case fs.NotFound as e:
-			removeQuietly(tmpIdxPath)
+			fs.RemoveQuietly(tmpIdxPath)
 			return IOFailed{Op: "verify-disk-idx", Detail: e.Path}
 		case fs.Denied as e:
-			removeQuietly(tmpIdxPath)
+			fs.RemoveQuietly(tmpIdxPath)
 			return IOFailed{Op: "verify-disk-idx", Detail: e.Path}
 		case fs.Failed as e:
-			removeQuietly(tmpIdxPath)
+			fs.RemoveQuietly(tmpIdxPath)
 			return IOFailed{Op: "verify-disk-idx", Detail: e.Reason}
 		}
 		validateIdxAndPackBytes(built.Format, tmpIdxPath, diskIdx.Bytes(), finalPackPath, diskPack.Bytes()) catch {
 		case InvalidPack as e:
-			removeQuietly(tmpIdxPath)
+			fs.RemoveQuietly(tmpIdxPath)
 			return e
 		}
 		match fault {
 		case FaultBeforeIdxRename:
-			removeQuietly(tmpIdxPath)
+			fs.RemoveQuietly(tmpIdxPath)
 			return FaultInjected{Stage: "before-idx-rename"}
 		case FaultNone, FaultBeforePackRename, FaultInvalidIdx:
 		}
@@ -257,7 +251,7 @@ func PublishPackWithFault(objectsDir string, built BuiltPack, fault PublishFault
 		try writeFileChecked(tmpPackPath, built.PackBytes, "write-tmp-pack")
 		match fault {
 		case FaultBeforePackRename:
-			removeQuietly(tmpPackPath)
+			fs.RemoveQuietly(tmpPackPath)
 			return FaultInjected{Stage: "before-pack-rename"}
 		case FaultNone, FaultBeforeIdxRename, FaultInvalidIdx:
 		}
@@ -282,12 +276,12 @@ func PublishPack(objectsDir string, built BuiltPack) PublishedPack fails Invalid
 func cleanQuarantineDir(quarantineDir string, published option.Option[PublishedPack]) needs fs.Writes {
 	match published {
 	case option.Some[PublishedPack] as p:
-		removeQuietly(p.Value.IdxPath)
-		removeQuietly(p.Value.PackPath)
+		fs.RemoveQuietly(p.Value.IdxPath)
+		fs.RemoveQuietly(p.Value.PackPath)
 	case option.None:
 	}
-	removeQuietly(filepath.Join([]string{quarantineDir, "pack"}))
-	removeQuietly(quarantineDir)
+	fs.RemoveQuietly(filepath.Join([]string{quarantineDir, "pack"}))
+	fs.RemoveQuietly(quarantineDir)
 }
 
 // PublishQuarantinedPack stages incoming objects into a temporary quarantine

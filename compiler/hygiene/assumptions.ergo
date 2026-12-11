@@ -101,7 +101,7 @@ func assumptionLawCase(seed uint64) (string, string, []string) {
 	let mut prefixes = []int{}
 	for i in 0..k {
 		let mut num = 1 + assumptionDraw(&rng, uint64(99))
-		for containsInt(nums, num) {
+		for slices.Contains(nums, num) {
 			num = 1 + assumptionDraw(&rng, uint64(99))
 		}
 		nums = nums.Append(num)
@@ -154,22 +154,13 @@ func assumptionLawCase(seed uint64) (string, string, []string) {
 // mention as a whole word.
 func assumptionPrefix(rng mut uint64, nums []int, num int) int {
 	let mut extra = assumptionDraw(rng, uint64(10))
-	for containsInt(nums, num*10+extra) {
+	for slices.Contains(nums, num*10+extra) {
 		extra = (extra + 1) % 10
 	}
 	num*10 + extra
 }
 
 // containsInt reports whether xs holds v.
-func containsInt(xs []int, v int) bool {
-	for x in xs {
-		if x == v {
-			return true
-		}
-	}
-	false
-}
-
 // assumptionDraw steps the seeded generator (the LCG compiler/lint's
 // law cases use) and draws a number in 0..mod-1.
 func assumptionDraw(state mut uint64, mod uint64) int {

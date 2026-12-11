@@ -47,7 +47,7 @@ func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[stor
 		if at < 0 {
 			return option.None
 		}
-		let ps = if u.VarArgs.Len() == u.Variants.Len() { u.VarArgs[at] } else { inOrder(args.Len()) }
+		let ps = if u.VarArgs.Len() == u.Variants.Len() { u.VarArgs[at] } else { slices.Iota(args.Len()) }
 		variantOf(s, ref, args, ps, e.foreign[f.At].Arity)
 	case HLocal as l:
 		let ref = store.XRef{Import: uint32(0), Decl: uint32(dense.Index(l.Decl))}
@@ -81,7 +81,7 @@ func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[stor
 		if ud.Kinds.Len() != args.Len() || at < 0 {
 			return option.None
 		}
-		let ps = if ud.VarArgs.Len() == ud.Variants.Len() { ud.VarArgs[at] } else { inOrder(args.Len()) }
+		let ps = if ud.VarArgs.Len() == ud.Variants.Len() { ud.VarArgs[at] } else { slices.Iota(args.Len()) }
 		variantOf(s, hi.Ref, args, ps, ds[vi].Kinds.Len())
 	case _:
 		option.None
@@ -256,14 +256,6 @@ func variantOf(s mut store.Store, ref store.XRef, args []dense.ID[store.TKey], p
 }
 
 // inOrder is the indexes of n parameters in their order.
-func inOrder(n int) []int {
-	let mut out = []int{}
-	for i in 0..n {
-		out = out.Append(i)
-	}
-	out
-}
-
 // localVariant is the instance of the package's variant l in the package's
 // generic union whose declaration index is union, instantiated with args:
 // an inline variant takes the union's parameters its fields mention, in

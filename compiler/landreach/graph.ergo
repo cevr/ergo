@@ -110,14 +110,9 @@ func joinPath(a string, b string) string {
 }
 
 // containsStr reports whether xs holds x.
-func containsStr(xs []string, x string) bool {
-	for v in xs {
-		if v == x {
-			return true
-		}
-	}
-	false
-}
+// containsStr reports whether x is in xs: slices.Contains, under the name
+// this package's other files call (run.ergo).
+func containsStr(xs []string, x string) bool { slices.Contains(xs, x) }
 
 // lgNameOf is the folder names binds name to, or "" when it binds none.
 func lgNameOf(names []nameEntry, name string) string {
@@ -270,10 +265,10 @@ func importsInText(text string) []string {
 // root, a registered import path, or a package beside the importer's top
 // root. "" when nothing resolves.
 func lgResolve(g Graph, importer string, target string) string {
-	if containsStr(g.Dirs, target) || underSourceRoot(target) {
+	if slices.Contains(g.Dirs, target) || underSourceRoot(target) {
 		return target
 	}
-	if containsStr(g.Dirs, "std/"+target) {
+	if slices.Contains(g.Dirs, "std/"+target) {
 		return "std/" + target
 	}
 	let mr = lgModRoot(g, importer)
@@ -284,23 +279,23 @@ func lgResolve(g Graph, importer string, target string) string {
 		}
 		if strings.HasPrefix(target, mn+"/") {
 			let d = mr + "/" + strings.TrimPrefix(target, mn+"/")
-			if containsStr(g.Dirs, d) || underSourceRoot(d) {
+			if slices.Contains(g.Dirs, d) || underSourceRoot(d) {
 				return d
 			}
 		}
 		let joined = joinPath(mr, target)
-		if containsStr(g.Dirs, joined) || underSourceRoot(joined) {
+		if slices.Contains(g.Dirs, joined) || underSourceRoot(joined) {
 			return joined
 		}
 	}
 	let named = lgNameOf(g.Names, target)
-	if named != "" && containsStr(g.Dirs, named) {
+	if named != "" && slices.Contains(g.Dirs, named) {
 		return named
 	}
 	let top = strings.Split(importer, "/")[0]
 	if top != "" {
 		let d = top + "/" + target
-		if containsStr(g.Dirs, d) || underSourceRoot(d) {
+		if slices.Contains(g.Dirs, d) || underSourceRoot(d) {
 			return d
 		}
 	}
@@ -319,7 +314,7 @@ func BuildGraph(mods []SourceFile, files []SourceFile) Graph {
 	for f in files {
 		if graphFileKept(f.Path) {
 			let d = dirOf(f.Path)
-			if !containsStr(dirs, d) {
+			if !slices.Contains(dirs, d) {
 				dirs = dirs.Append(d)
 			}
 		}
@@ -379,7 +374,7 @@ func TouchedDirs(paths []string) []string {
 		if d == "." || lgInTestdata(d) || !underSourceRoot(d) {
 			continue
 		}
-		if !containsStr(out, d) {
+		if !slices.Contains(out, d) {
 			out = out.Append(d)
 		}
 	}
@@ -392,7 +387,7 @@ func TouchedDirs(paths []string) []string {
 func TouchedPkgs(g Graph, paths []string) []string {
 	let mut out = []string{}
 	for d in TouchedDirs(paths) {
-		if containsStr(g.Dirs, d) {
+		if slices.Contains(g.Dirs, d) {
 			out = out.Append(d)
 		}
 	}
@@ -405,7 +400,7 @@ func ImporterClosure(g Graph, seeds []string) []string {
 	let mut seen = []string{}
 	let mut queue = []string{}
 	for s in seeds {
-		if !containsStr(seen, s) {
+		if !slices.Contains(seen, s) {
 			seen = seen.Append(s)
 			queue = queue.Append(s)
 		}
@@ -416,7 +411,7 @@ func ImporterClosure(g Graph, seeds []string) []string {
 		let p = queue[head]
 		head = head + 1
 		for e in g.Importers {
-			if e.Pkg == p && !containsStr(seen, e.Importer) {
+			if e.Pkg == p && !slices.Contains(seen, e.Importer) {
 				seen = seen.Append(e.Importer)
 				queue = queue.Append(e.Importer)
 			}
@@ -433,7 +428,7 @@ func RecheckDirs(g Graph, headPaths []string, landedPaths []string) []string {
 	let landed = TouchedPkgs(g, landedPaths)
 	let mut out = []string{}
 	for d in closure {
-		if containsStr(landed, d) {
+		if slices.Contains(landed, d) {
 			out = out.Append(d)
 		}
 	}

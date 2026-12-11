@@ -82,7 +82,7 @@ func uniquePrefixes(headers []string) bool needs Store {
 			let want = slices.Sort(starting(ids, p))
 			let got = ResolveIn(p) catch {
 			case Ambiguous as a:
-				if !sameStrings(slices.Sort(a.Candidates), want) || want.Len() < 2 {
+				if !slices.Equal(slices.Sort(a.Candidates), want) || want.Len() < 2 {
 					return false
 				}
 				continue
@@ -105,18 +105,6 @@ func starting(ids []string, p string) []string {
 		}
 	}
 	out
-}
-
-func sameStrings(a []string, b []string) bool {
-	if a.Len() != b.Len() {
-		return false
-	}
-	for i, x in a {
-		if x != b[i] {
-			return false
-		}
-	}
-	true
 }
 
 func readBack(header string, segs []Segment) bool needs Store {

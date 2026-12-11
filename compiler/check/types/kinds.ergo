@@ -570,7 +570,7 @@ func gensOf(files []syntax.Parsed) []gen {
 								let mut vnames = []string{}
 								let mut vtyped = []bool{}
 								for i, n in names {
-									if contains(used, n) {
+									if slices.Contains(used, n) {
 										vnames = vnames.Append(n)
 										vtyped = vtyped.Append(typed[i])
 									}
@@ -785,14 +785,9 @@ func fieldNames(p syntax.Parsed, l dense.ID[syntax.Node], out mut []string) {
 	}
 }
 
-func contains(xs []string, x string) bool {
-	for y in xs {
-		if y == x {
-			return true
-		}
-	}
-	false
-}
+// contains reports whether x is in xs: slices.Contains, under the name
+// this package's other files call (resolve, records, join, cycles).
+func contains(xs []string, x string) bool { slices.Contains(xs, x) }
 
 func topDecls(p syntax.Parsed) []dense.ID[syntax.Node] {
 	match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
@@ -871,7 +866,7 @@ func receiverKinds(st mut solve, p syntax.Parsed, fd syntax.FuncDecl) {
 	let mut vars = []int{}
 	for i, a in indices {
 		let t = nameText(p, unparen(p, a))
-		if t == "" || t == "_" || !contains(own, t) || i >= st.gens[g].params.Len() {
+		if t == "" || t == "_" || !slices.Contains(own, t) || i >= st.gens[g].params.Len() {
 			continue
 		}
 		// A name written twice unifies its positions when the receiver's

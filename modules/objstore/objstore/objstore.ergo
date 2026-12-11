@@ -174,14 +174,6 @@ func quote(s string) string {
 	if s.Len() > 40 { "\"" + s[0:40] + "\"..." } else { "\"" + s + "\"" }
 }
 
-func upTo(n int) []int {
-	let mut ids = []int{}
-	for i in 0..n {
-		ids = ids.Append(i)
-	}
-	ids
-}
-
 // CreateIfAbsentRefusesSecondHolds is the check of the law
 // CreateIfAbsentRefusesSecond, from no object at key.
 func CreateIfAbsentRefusesSecondHolds(key Key, a string, b string) Verdict fails Unavailable needs Objects {
@@ -274,7 +266,7 @@ type attempt { Won bool, Tag Tag, Bytes string }
 // CreateHasOneWinnerHolds is the check of the law CreateHasOneWinner,
 // from no object at key: n tasks at once, each with its own bytes.
 func CreateHasOneWinnerHolds(key Key, n int) Verdict fails Unavailable needs Objects {
-	let ids = upTo(n)
+	let ids = slices.Iota(n)
 	let got = try tasks.Transform(ids, n, func(i int) attempt fails Unavailable needs Objects {
 		let bytes = "writer \(i)"
 		let t = try Objects.CreateIfAbsent(key, bytes) catch {
@@ -294,7 +286,7 @@ func PutIfMatchHasOneWinnerHolds(key Key, n int) Verdict fails Unavailable needs
 	case Exists:
 		return broke("the first CreateIfAbsent of \(key) failed Exists")
 	}
-	let ids = upTo(n)
+	let ids = slices.Iota(n)
 	let got = try tasks.Transform(ids, n, func(i int) attempt fails Unavailable needs Objects {
 		let bytes = "writer \(i)"
 		let t = try Objects.PutIfMatch(key, bytes, base) catch {

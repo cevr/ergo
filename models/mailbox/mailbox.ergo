@@ -142,13 +142,9 @@ func rx(r Rn) int {
 	}
 }
 
-func setI(xs []int, i int, v int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		out = out.Append(if j == i { v } else { x })
-	}
-	out
-}
+// setI is xs with the element at i replaced by v: slices.With, under the
+// name admission.ergo calls.
+func setI(xs []int, i int, v int) []int { slices.With(xs, i, v) }
 
 func rest(xs []int) []int {
 	let mut out = []int{}
@@ -172,13 +168,13 @@ func concat(a []int, b []int) []int {
 // Scheduled starts it on a pooled stack).
 func activate(w World) World {
 	if w.RPc[0] == Off {
-		return World{..w, Status: Scheduled, RPc: setI(w.RPc, 0, Loop)}
+		return World{..w, Status: Scheduled, RPc: slices.With(w.RPc, 0, Loop)}
 	}
 	if w.RPc[1] == Off {
-		return World{..w, Status: Scheduled, RPc: setI(w.RPc, 1, Loop)}
+		return World{..w, Status: Scheduled, RPc: slices.With(w.RPc, 1, Loop)}
 	}
 	if w.RPc[2] == Off {
-		return World{..w, Status: Scheduled, RPc: setI(w.RPc, 2, Loop)}
+		return World{..w, Status: Scheduled, RPc: slices.With(w.RPc, 2, Loop)}
 	}
 	World{..w, Status: Scheduled}
 }
@@ -191,15 +187,15 @@ func send(fault int, w World, s int) Option[World] {
 		}
 		let id = s*Msgs + w.SNext[s]
 		if w.Closed {
-			return Some[World]{Value: World{..w, Out: setI(w.Out, id, StoppedOut), SNext: setI(w.SNext, s, w.SNext[s]+1)}}
+			return Some[World]{Value: World{..w, Out: slices.With(w.Out, id, StoppedOut), SNext: slices.With(w.SNext, s, w.SNext[s]+1)}}
 		}
-		return Some[World]{Value: World{..w, Gate: w.Gate + 1, SPc: setI(w.SPc, s, 1)}}
+		return Some[World]{Value: World{..w, Gate: w.Gate + 1, SPc: slices.With(w.SPc, s, 1)}}
 	}
 	if pc == 1 {
 		let id = s*Msgs + w.SNext[s]
-		return Some[World]{Value: World{..w, Mail: w.Mail.Append(id), Out: setI(w.Out, id, Accepted), Gate: w.Gate - 1, SPc: setI(w.SPc, s, 2)}}
+		return Some[World]{Value: World{..w, Mail: w.Mail.Append(id), Out: slices.With(w.Out, id, Accepted), Gate: w.Gate - 1, SPc: slices.With(w.SPc, s, 2)}}
 	}
-	let w1 = World{..w, SPc: setI(w.SPc, s, 0), SNext: setI(w.SNext, s, w.SNext[s]+1)}
+	let w1 = World{..w, SPc: slices.With(w.SPc, s, 0), SNext: slices.With(w.SNext, s, w.SNext[s]+1)}
 	if fault == DoubleDeliveryFault {
 		if w.Status != Dead {
 			return Some[World]{Value: activate(w1)}
@@ -221,51 +217,51 @@ func run(fault int, w World, r int) Option[World] {
 	}
 	if pc == Loop {
 		if w.Stop || w.Recv >= K {
-			return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, Close)}}
+			return Some[World]{Value: World{..w, RPc: slices.With(w.RPc, r, Close)}}
 		}
 		if len(w.Mail) > 0 {
-			return Some[World]{Value: World{..w, Cur: setI(w.Cur, r, w.Mail[0]), RPc: setI(w.RPc, r, Got)}}
+			return Some[World]{Value: World{..w, Cur: slices.With(w.Cur, r, w.Mail[0]), RPc: slices.With(w.RPc, r, Got)}}
 		}
-		return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, SetIdle)}}
+		return Some[World]{Value: World{..w, RPc: slices.With(w.RPc, r, SetIdle)}}
 	}
 	if pc == SetIdle {
 		// The inbox looked empty; a send may come before this store.
 		if fault == LostWakeFault {
-			return Some[World]{Value: World{..w, Status: Idle, RPc: setI(w.RPc, r, Off)}}
+			return Some[World]{Value: World{..w, Status: Idle, RPc: slices.With(w.RPc, r, Off)}}
 		}
-		return Some[World]{Value: World{..w, Status: Idle, RPc: setI(w.RPc, r, Recheck)}}
+		return Some[World]{Value: World{..w, Status: Idle, RPc: slices.With(w.RPc, r, Recheck)}}
 	}
 	if pc == Got {
 		let c = w.Cur[r]
 		let m = if len(w.Mail) > 0 && w.Mail[0] == c { rest(w.Mail) } else { w.Mail }
-		return Some[World]{Value: World{..w, Delivered: w.Delivered.Append(c), Mail: m, Recv: w.Recv + 1, Bad: w.Bad || w.Status == Dead, RPc: setI(w.RPc, r, Loop)}}
+		return Some[World]{Value: World{..w, Delivered: w.Delivered.Append(c), Mail: m, Recv: w.Recv + 1, Bad: w.Bad || w.Status == Dead, RPc: slices.With(w.RPc, r, Loop)}}
 	}
 	if pc == Recheck {
 		if (len(w.Mail) > 0 || w.Stop) && w.Status == Idle {
-			return Some[World]{Value: World{..w, Status: Scheduled, RPc: setI(w.RPc, r, Loop)}}
+			return Some[World]{Value: World{..w, Status: Scheduled, RPc: slices.With(w.RPc, r, Loop)}}
 		}
-		return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, Off)}}
+		return Some[World]{Value: World{..w, RPc: slices.With(w.RPc, r, Off)}}
 	}
 	if pc == Close {
-		return Some[World]{Value: World{..w, Closed: true, RPc: setI(w.RPc, r, WaitGate)}}
+		return Some[World]{Value: World{..w, Closed: true, RPc: slices.With(w.RPc, r, WaitGate)}}
 	}
 	if pc == WaitGate {
 		if w.Gate != 0 {
 			return None
 		}
-		return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, Drop)}}
+		return Some[World]{Value: World{..w, RPc: slices.With(w.RPc, r, Drop)}}
 	}
 	if pc == Drop {
 		let w1 = World{..w, Dropped: concat(w.Dropped, w.Mail), Mail: []int{}, Status: Dead}
 		if fault == MonitorTwiceFault {
-			return Some[World]{Value: World{..w1, RPc: setI(w.RPc, r, Notify)}}
+			return Some[World]{Value: World{..w1, RPc: slices.With(w.RPc, r, Notify)}}
 		}
 		let n = if w.Watched { w.Notified + 1 } else { w.Notified }
-		return Some[World]{Value: World{..w1, Notified: n, Watched: false, RPc: setI(w.RPc, r, Off)}}
+		return Some[World]{Value: World{..w1, Notified: n, Watched: false, RPc: slices.With(w.RPc, r, Off)}}
 	}
 	// Notify (MonitorTwice only): the watchers are taken after the death.
 	let n = if w.Watched { w.Notified + 1 } else { w.Notified }
-	Some[World]{Value: World{..w, Notified: n, RPc: setI(w.RPc, r, Off)}}
+	Some[World]{Value: World{..w, Notified: n, RPc: slices.With(w.RPc, r, Off)}}
 }
 
 func watch(fault int, w World) Option[World] {
@@ -353,7 +349,7 @@ func perSenderOrder(w World) bool {
 		if x <= last[s] {
 			return false
 		}
-		last = setI(last, s, x)
+		last = slices.With(last, s, x)
 	}
 	true
 }

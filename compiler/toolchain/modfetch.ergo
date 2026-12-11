@@ -287,12 +287,6 @@ func stageReadOnly(staging string, arc archive.Archive, plans []ZipEntryPlan) fa
 	}
 }
 
-func removeQuietly(path string) needs fs.Writes {
-	fs.Writes.Remove(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-	}
-}
-
 // FetchModule verifies mv through the bound ProxySource and sumdb, unpacks
 // its zip read-only under <cache>/staging, and renames that directory to
 // <cache>/pkgs/mods/<escaped>@<ver>-<h1hex>; the store is untouched unless
@@ -334,15 +328,15 @@ func FetchModule(cache string, mv ModVer, db SumDB, expected string) string fail
 		return ToolchainError{Message: "\(mv.Path)@\(mv.Version): cannot make the module store"}
 	}
 	let staging = filepath.Join([]string{cache, "staging", CacheDirName(mv, computed)})
-	removeQuietly(staging)
+	fs.RemoveQuietly(staging)
 	stageReadOnly(staging, arc, plans) catch {
 	case ToolchainError as e:
-		removeQuietly(staging)
+		fs.RemoveQuietly(staging)
 		return e
 	}
 	fs.Writes.Rename(staging, dir) catch {
 	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
-		removeQuietly(staging)
+		fs.RemoveQuietly(staging)
 		return ToolchainError{Message: "\(mv.Path)@\(mv.Version): cannot place the verified module in the store"}
 	}
 	dir

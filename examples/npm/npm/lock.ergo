@@ -60,15 +60,6 @@ func FormatLock(g LockGraph) string {
 	t.Written()
 }
 
-func member(o json.Object, key string) json.Value {
-	for m in o.Members {
-		if m.Key == key {
-			return m.Value
-		}
-	}
-	json.Null
-}
-
 func asObject(v json.Value, whole string) json.Object fails BadLock {
 	match v {
 	case json.Object as o:
@@ -106,28 +97,28 @@ func ParseLock(text string) LockGraph fails BadLock {
 		return BadLock{Text: text, Reason: "not a lockfile"}
 	}
 	let top = try asObject(root, text)
-	let packages = try asObject(member(top, "packages"), text)
+	let packages = try asObject(json.Get(top, "packages"), text)
 	let mut entries = []LockEntry{}
 	for m in packages.Members {
 		let body = try asObject(m.Value, text)
-		let verText = try asText(member(body, "version"), text)
-		let integrity = try asText(member(body, "integrity"), text)
+		let verText = try asText(json.Get(body, "version"), text)
+		let integrity = try asText(json.Get(body, "integrity"), text)
 		let version = ParseVersion(verText) catch {
 		case BadSemver as b:
 			return BadLock{Text: text, Reason: b.Reason}
 		}
 		let mut deps = []LockDep{}
-		for item in try asList(member(body, "dependencies"), text) {
+		for item in try asList(json.Get(body, "dependencies"), text) {
 			let dobj = try asObject(item, text)
-			let dverText = try asText(member(dobj, "version"), text)
+			let dverText = try asText(json.Get(dobj, "version"), text)
 			let dver = ParseVersion(dverText) catch {
 			case BadSemver as b:
 				return BadLock{Text: text, Reason: b.Reason}
 			}
 			deps = deps.Append(LockDep{
-				Name:    try asText(member(dobj, "name"), text),
-				Range:   try asText(member(dobj, "range"), text),
-				Key:     try asText(member(dobj, "key"), text),
+				Name:    try asText(json.Get(dobj, "name"), text),
+				Range:   try asText(json.Get(dobj, "range"), text),
+				Key:     try asText(json.Get(dobj, "key"), text),
 				Version: dver,
 			})
 		}

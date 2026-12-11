@@ -6,6 +6,7 @@ import compiler/nb2/mir
 import compiler/objfmt/debug
 import fs
 import fstest
+import slices
 
 // dwarfImage is the linked ELF64 images of obsSource (obs_test.ergo) built
 // under root -- the plain lowering and its SSA form -- with the
@@ -105,7 +106,7 @@ func imageLinesAreErgoLines(mp mir.Program, image []byte) bool {
 		// statement of each of its instructions.
 		let mut lines = []int{pos.Line}
 		for q in f.CodePos {
-			if q.File == pos.File && q.Line > 0 && !hasLine(lines, q.Line) {
+			if q.File == pos.File && q.Line > 0 && !slices.Contains(lines, q.Line) {
 				lines = lines.Append(q.Line)
 			}
 		}
@@ -116,18 +117,18 @@ func imageLinesAreErgoLines(mp mir.Program, image []byte) bool {
 				return false
 			}
 			let line = int(img.Lines.Line[r])
-			if !hasLine(lines, line) {
+			if !slices.Contains(lines, line) {
 				return false
 			}
-			if f.Name == "m.Spin" && !hasLine(spinLines, line) {
+			if f.Name == "m.Spin" && !slices.Contains(spinLines, line) {
 				spinLines = spinLines.Append(line)
 			}
-			if f.Name == "m.Main" && !hasLine(mainLines, line) {
+			if f.Name == "m.Main" && !slices.Contains(mainLines, line) {
 				mainLines = mainLines.Append(line)
 			}
 		}
 		if f.Name == "m.Spin" {
-			seenSpin = pos.Line == 7 && hasLine(spinLines, 7)
+			seenSpin = pos.Line == 7 && slices.Contains(spinLines, 7)
 		} else if f.Name == "m.base$init" {
 			seenBase = pos.Line == 5
 		} else if f.Name == "m.Main" {
@@ -137,7 +138,7 @@ func imageLinesAreErgoLines(mp mir.Program, image []byte) bool {
 	if !seenSpin || !seenBase || !seenMain {
 		return false
 	}
-	if !hasLine(spinLines, 8) || !hasLine(spinLines, 9) || !hasLine(spinLines, 10) || !hasLine(mainLines, 14) {
+	if !slices.Contains(spinLines, 8) || !slices.Contains(spinLines, 9) || !slices.Contains(spinLines, 10) || !slices.Contains(mainLines, 14) {
 		return false
 	}
 	let (mi, foundM) = img.FuncNamed("main")
@@ -146,15 +147,6 @@ func imageLinesAreErgoLines(mp mir.Program, image []byte) bool {
 	}
 	let (rm, hasM) = debug.RowAt(img.Lines, img.FuncAddr[mi])
 	hasM && img.Lines.File[rm] == "p.ergo" && img.Lines.Line[rm] == uint32(13)
-}
-
-func hasLine(lines []int, n int) bool {
-	for l in lines {
-		if l == n {
-			return true
-		}
-	}
-	false
 }
 
 // EmittedNativeImageMapsTextPcsToErgoLines: every PC of every function a

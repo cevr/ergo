@@ -109,7 +109,7 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string)
 		if buildRes.Stderr != "" {
 			io.Stderr.Eprint(buildRes.Stderr)
 		}
-		removeQuietly(scratchBin)
+		fs.RemoveQuietly(scratchBin)
 		return 1
 	}
 	let mut allPassed = true
@@ -151,17 +151,11 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string)
 			allPassed = false
 		}
 	}
-	removeQuietly(scratchBin)
+	fs.RemoveQuietly(scratchBin)
 	if allPassed {
 		return 0
 	}
 	return 1
-}
-
-func removeQuietly(path string) needs fs.Writes {
-	fs.Writes.Remove(path) catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-	}
 }
 
 func recordCase(c cases.Case, o cases.Outcome) needs fs.Writes {
@@ -169,12 +163,12 @@ func recordCase(c cases.Case, o cases.Outcome) needs fs.Writes {
 	if o.Stderr != "" {
 		writeQuietly(filepath.Join([]string{c.Dir, "expected.err"}), o.Stderr)
 	} else {
-		removeQuietly(filepath.Join([]string{c.Dir, "expected.err"}))
+		fs.RemoveQuietly(filepath.Join([]string{c.Dir, "expected.err"}))
 	}
 	if o.Status != uint32(0) {
 		writeQuietly(filepath.Join([]string{c.Dir, "expected.status"}), strconv.Itoa(int(o.Status))+"\n")
 	} else {
-		removeQuietly(filepath.Join([]string{c.Dir, "expected.status"}))
+		fs.RemoveQuietly(filepath.Join([]string{c.Dir, "expected.status"}))
 	}
 }
 

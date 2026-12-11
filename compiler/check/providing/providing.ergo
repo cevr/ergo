@@ -1124,15 +1124,6 @@ func reapplyArity(k expr.Pkg, f int, p syntax.Parsed, x dense.ID[syntax.Node], n
 	-1
 }
 
-func hidden(hide []string, name string) bool {
-	for h in hide {
-		if h == name {
-			return true
-		}
-	}
-	false
-}
-
 // constraintOnly is the declaration the name x writes when it is an
 // operation type with a generic operation.
 func constraintOnly(decls Map[string, typeDecl], p syntax.Parsed, hide []string, x dense.ID[syntax.Node]) option.Option[typeDecl] {
@@ -1141,7 +1132,7 @@ func constraintOnly(decls Map[string, typeDecl], p syntax.Parsed, hide []string,
 		return option.None
 	}
 	let name = textOf(p, x)
-	if hidden(hide, name) {
+	if slices.Contains(hide, name) {
 		return option.None
 	}
 	match decls.Get(name) {
@@ -1171,7 +1162,7 @@ law GenericOperationTypeAsValueRefused() {
 func typePlace(out mut []diag.Diag, k expr.Pkg, decls Map[string, typeDecl], f int, p syntax.Parsed, hide []string, x dense.ID[syntax.Node]) {
 	let kind = syntax.KindOf(p.Tree, x)
 	if kind == syntax.KIdent {
-		if textOf(p, x) == "Self" && !hidden(hide, "Self") && !isSome(decls.Get("Self")) {
+		if textOf(p, x) == "Self" && !slices.Contains(hide, "Self") && !isSome(decls.Get("Self")) {
 			*out = (*out).Append(at(k, f, x, "S104", "unknown type Self; Self names the claiming type, inside an operation type"))
 			return
 		}
@@ -1193,11 +1184,11 @@ func typePlace(out mut []diag.Diag, k expr.Pkg, decls Map[string, typeDecl], f i
 	if kind == syntax.KIndexExpr {
 		let ix = syntax.IndexExprOf(p.Tree, x)
 		let head = textOf(p, ix.X)
-		if head == "Self" && !hidden(hide, head) && !isSome(decls.Get(head)) {
+		if head == "Self" && !slices.Contains(hide, head) && !isSome(decls.Get(head)) {
 			typePlace(out, k, decls, f, p, hide, ix.X)
 			return
 		}
-		if hidden(hide, head) {
+		if slices.Contains(hide, head) {
 			let arity = reapplyArity(k, f, p, x, head)
 			if arity < 0 {
 				*out = (*out).Append(at(k, f, x, "S108", "\(head) is not a generic type; only a parameter constrained by an operation type that re-applies Self is re-applied"))

@@ -34,20 +34,10 @@ func stringlyAddNames(list []string, names []string) []string {
 	out
 }
 
-func stringlyRemoveName(list []string, name string) []string {
-	let mut out = []string{}
-	for s in list {
-		if s != name {
-			out = out.Append(s)
-		}
-	}
-	out
-}
-
 func stringlyRemoveNames(list []string, names []string) []string {
 	let mut out = list
 	for name in names {
-		out = stringlyRemoveName(out, name)
+		out = slices.Without(out, name)
 	}
 	out
 }

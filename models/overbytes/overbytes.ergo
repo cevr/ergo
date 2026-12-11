@@ -56,6 +56,7 @@
 
 import machines
 import option
+import slices
 
 // Tasks.
 let TP = 0
@@ -155,14 +156,6 @@ func units(n Size) int {
 	}
 }
 
-func setI(xs []int, i int, v int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		out = out.Append(if j == i { v } else { x })
-	}
-	out
-}
-
 func setB(xs []bool, i int, v bool) []bool {
 	let mut out = []bool{}
 	for j, x in xs {
@@ -200,7 +193,7 @@ func charge(fault int, w World, t int, n int, ring bool) World {
 	let ch = chain(fault, w, t)
 	let mut live = w.Live
 	for b in ch {
-		live = setI(live, b, live[b]+n)
+		live = slices.With(live, b, live[b]+n)
 	}
 	World{..w, Live: live, Cells: w.Cells.Append(Cell{Size: n, By: t, Holder: t, Chain: ch, Ring: ring})}
 }
@@ -212,7 +205,7 @@ func freeCell(fault int, w World, i int, freer int) World {
 	let mut live = w.Live
 	if !(fault == RemoteFreeFault && freer != c.By) {
 		for b in c.Chain {
-			live = setI(live, b, live[b]-c.Size)
+			live = slices.With(live, b, live[b]-c.Size)
 		}
 	}
 	let mut cells = []Cell{}
@@ -247,13 +240,13 @@ func dropHeld(fault int, w World, t int) World {
 
 func endTask(fault int, w World, t int, out int, lim int) World {
 	let v = dropHeld(fault, w, t)
-	World{..v, St: setI(v.St, t, Ended), Out: setI(v.Out, t, out), OutLim: setI(v.OutLim, t, lim)}
+	World{..v, St: slices.With(v.St, t, Ended), Out: slices.With(v.Out, t, out), OutLim: slices.With(v.OutLim, t, lim)}
 }
 
 // allocBy is an unmasked allocation of n units by t: charged, or refused
 // with the budget it would pass tripped and its owner unwinding.
 func allocBy(fault int, w World, t int, n int, ring bool) World {
-	let w1 = World{..w, Allocs: setI(w.Allocs, t, w.Allocs[t]+1)}
+	let w1 = World{..w, Allocs: slices.With(w.Allocs, t, w.Allocs[t]+1)}
 	let b = firstOver(fault, w1, t, n, 0)
 	if b < 0 {
 		return charge(fault, w1, t, n, ring)
@@ -308,7 +301,7 @@ func stepC(fault int, w World) option.Option[World] {
 		}
 		if w.PC == 0 {
 			let c = if w.Nested { TI } else { TG }
-			return option.Some{World{..w, PC: 1, St: setI(w.St, c, Running)}}
+			return option.Some{World{..w, PC: 1, St: slices.With(w.St, c, Running)}}
 		}
 		if w.PC == 1 && w.Nested {
 			if w.St[TI] != Ended {
@@ -337,7 +330,7 @@ func stepC(fault int, w World) option.Option[World] {
 			return option.None
 		}
 		let crash = firstOver(fault, w, TC, 1, reserve(fault, w)) >= 0
-		return option.Some{World{..w, Ran: true, Runs: setI(w.Runs, w.K, w.Runs[w.K]+1), Crashed: w.Crashed || crash}}
+		return option.Some{World{..w, Ran: true, Runs: slices.With(w.Runs, w.K, w.Runs[w.K]+1), Crashed: w.Crashed || crash}}
 	}
 	let out = finalOut(fault, w)
 	option.Some{endTask(fault, w, TC, out, if out == OverBytesOut { w.Lim[0] } else { 0 })}
@@ -431,7 +424,7 @@ func next(fault int, w World, e Sig) option.Option[World] {
 			return option.None
 		}
 		if firstOver(fault, w, TC, 2, reserve(fault, w)) >= 0 {
-			return option.Some{World{..w, Hogged: true, Crashed: true, Ran: true, Runs: setI(w.Runs, w.K, w.Runs[w.K]+1)}}
+			return option.Some{World{..w, Hogged: true, Crashed: true, Ran: true, Runs: slices.With(w.Runs, w.K, w.Runs[w.K]+1)}}
 		}
 		option.Some{World{..charge(fault, w, TC, 2, false), Hogged: true}}
 	case StopParent:

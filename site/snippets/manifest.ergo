@@ -1,6 +1,7 @@
 import exec
 import json
 import option
+import slices
 import strings
 
 // The manifest, site/examples/planned.tsv, lists every planned snippet:
@@ -51,7 +52,7 @@ func JudgeManifest(file string, m Manifest, files []string) []string {
 		}
 		if !strings.HasPrefix(r.Path, "planned/") {
 			problems = problems.Append("\(file): \(r.Path) is not under planned/: a checked snippet has no row and no badge")
-		} else if !holds(files, r.Path) {
+		} else if !slices.Contains(files, r.Path) {
 			problems = problems.Append("\(file): \(r.Path) has a row and no file")
 		}
 	}
@@ -129,14 +130,9 @@ func count(m Map[string, int], k string) int {
 }
 
 // holds reports whether xs holds x.
-func holds(xs []string, x string) bool {
-	for y in xs {
-		if y == x {
-			return true
-		}
-	}
-	false
-}
+// holds reports whether x is in xs: slices.Contains, under the name this
+// package's other files call (marks.ergo, guard.ergo).
+func holds(xs []string, x string) bool { slices.Contains(xs, x) }
 
 // indent is text with each line indented, for a problem's detail.
 func indent(text string) string {

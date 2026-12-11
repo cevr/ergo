@@ -26,16 +26,6 @@ func poolOf(r Runners, pool infra.Pool) pooled {
 
 func setPool(r Runners, pool infra.Pool, p pooled) { r.pools.Update(func(m Map[infra.Pool, pooled]) Map[infra.Pool, pooled] { m.Put(pool, p) }) }
 
-func without(xs []string, x string) []string {
-	let mut out = []string{}
-	for y in xs {
-		if y != x {
-			out = out.Append(y)
-		}
-	}
-	out
-}
-
 func Start(r Runners, pool infra.Pool, _ infra.Launch) string fails infra.Failed {
 	let p = poolOf(r, pool)
 	let name = "r\(p.Next + 1)"
@@ -47,7 +37,7 @@ func Start(r Runners, pool infra.Pool, _ infra.Launch) string fails infra.Failed
 func end(r Runners, pool infra.Pool, name string, stopped bool) {
 	let p = poolOf(r, pool)
 	if slices.Contains(p.Live, name) {
-		setPool(r, pool, pooled{..p, Live: without(p.Live, name), Ended: p.Ended.Append(infra.End{Name: name, Stopped: stopped})})
+		setPool(r, pool, pooled{..p, Live: slices.Without(p.Live, name), Ended: p.Ended.Append(infra.End{Name: name, Stopped: stopped})})
 	}
 }
 

@@ -64,7 +64,7 @@ func mapFilePlan(input content.ContentInput) filePlan fails Refused {
 	for q in queries {
 		let body = src[q.BodyStart:q.BodyEnd]
 		let t = TypeQuery(tables, body) catch { case Refused as r: return shiftRefused(r, q.BodyStart) }
-		if nameInList(emittedNames, q.Name) {
+		if slices.Contains(emittedNames, q.Name) {
 			return Refused{Step: None, Offset: uint32(q.HeaderStart), Length: uint32(q.HeaderEnd - q.HeaderStart), Code: "SQ010", Message: "query name " + q.Name + " collides with an emitted declaration"}
 		}
 		emittedNames = emittedNames.Append(q.Name)
@@ -76,7 +76,7 @@ func mapFilePlan(input content.ContentInput) filePlan fails Refused {
 		}
 		if reads {
 			let rowName = q.Name + "Row"
-			if nameInList(emittedNames, rowName) {
+			if slices.Contains(emittedNames, rowName) {
 				return Refused{Step: None, Offset: uint32(q.HeaderStart), Length: uint32(q.HeaderEnd - q.HeaderStart), Code: "SQ010", Message: "row type " + rowName + " collides with an emitted declaration"}
 			}
 			emittedNames = emittedNames.Append(rowName)
@@ -304,7 +304,7 @@ func splitQueries(src string) []namedQuery fails Refused {
 		if rawName == "Migrations" {
 			return Refused{Step: None, Offset: uint32(lineStart), Length: uint32(lineEnd - lineStart), Code: "SQ010", Message: "query name Migrations is reserved for the emitted migration steps"}
 		}
-		if nameInList(seen, rawName) {
+		if slices.Contains(seen, rawName) {
 			return Refused{Step: None, Offset: uint32(lineStart), Length: uint32(lineEnd - lineStart), Code: "SQ010", Message: "duplicate query name " + rawName}
 		}
 		if !hasCur {
@@ -361,15 +361,6 @@ func isExportedErgoIdent(s string) bool {
 		}
 	}
 	true
-}
-
-func nameInList(xs []string, target string) bool {
-	for x in xs {
-		if x == target {
-			return true
-		}
-	}
-	false
 }
 
 func shiftRefused(r Refused, base int) Refused {

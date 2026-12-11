@@ -281,38 +281,6 @@ func folderOf(pkgs []modcheck.Pkg, path string, module option.Option[load.Module
 	load.FolderOf(path, module, stdDir)
 }
 
-// MountFixtureStd mounts a minimal bootstrap /std tree in mem
-// (/std/ergo.mod, /std/builtin.ergo, /std/prelude.ergo with TestAmbient,
-// TestDirectory, TestFolderHandle, and TestFolder, and /std/native.externs
-// with the testdir handle and TestDirectory.Name rows).
-func MountFixtureStd(mem fstest.Memory) bool {
-	mem.MkdirAll("/std/strconv") catch {
-	case fs.Denied | fs.Failed:
-		return false
-	}
-	let prelude = "type TestAmbient {\n" +
-		"\tfolder() TestDirectory,\n" +
-		"}\n\n" +
-		"extern go github.com/cevr/ergo/runtime/v1.TestDirectory type TestDirectory {\n" +
-		"\tName() string,\n" +
-		"\tcaseFolderOnly(),\n" +
-		"}\n\n" +
-		"func TestFolderHandle() TestDirectory needs TestAmbient { TestAmbient.folder() }\n\n" +
-		"func TestFolder() string needs TestAmbient { TestFolderHandle().Name() }\n"
-	let strconvSrc = "func Quote(s string) string { quote(s) }\n\nfunc quote(s string) string { s }\n"
-	let externs = "github.com/cevr/ergo/runtime/v1.TestDirectory\tt\ttestdir\n" +
-		"github.com/cevr/ergo/runtime/v1.TestDirectory.Name\tc\tergo_testdir_name\th\tstring\n"
-	let paths = []string{"/std/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/std/strconv/strconv.ergo", "/std/native.externs"}
-	let bodies = []string{"module github.com/cevr/ergo/std\n", "", prelude, strconvSrc, externs}
-	for i, path in paths {
-		mem.WriteFile(path, bodies[i]) catch {
-		case fs.NotFound | fs.Denied | fs.Failed:
-			return false
-		}
-	}
-	true
-}
-
 // Overlay is an fs.Files provider that routes reads under stdRoot (and
 // /std when stdRoot differs) to hostStd, and all other paths to primary,
 // so callers with a real std directory overlay it seamlessly onto

@@ -3,52 +3,6 @@ import compiler/syntax
 import fs
 import fstest
 
-// mountFixtureStd mounts a minimal bootstrap /std tree in mem
-// (/std/ergo.mod, /std/builtin.ergo, /std/prelude.ergo with TestAmbient,
-// TestDirectory, TestFolderHandle, and TestFolder, /std/strconv/strconv.ergo,
-// and /std/native.externs with the testdir handle and TestDirectory.Name rows).
-func mountFixtureStd(mem fstest.Memory) bool {
-	mem.MkdirAll("/std/strconv") catch {
-	case fs.Denied | fs.Failed:
-		return false
-	}
-	let prelude = "type TestAmbient {\n" +
-		"\tfolder() TestDirectory,\n" +
-		"}\n\n" +
-		"extern go github.com/cevr/ergo/runtime/v1.TestDirectory type TestDirectory {\n" +
-		"\tName() string,\n" +
-		"\tcaseFolderOnly(),\n" +
-		"}\n\n" +
-		"func TestFolderHandle() TestDirectory needs TestAmbient { TestAmbient.folder() }\n\n" +
-		"func TestFolder() string needs TestAmbient { TestFolderHandle().Name() }\n"
-	let strconvSrc = "func Quote(s string) string { quote(s) }\n\nfunc quote(s string) string { s }\n"
-	let externs = "github.com/cevr/ergo/runtime/v1.TestDirectory\tt\ttestdir\n" +
-		"github.com/cevr/ergo/runtime/v1.TestDirectory.Name\tc\tergo_testdir_name\th\tstring\n"
-	let paths = []string{"/std/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/std/strconv/strconv.ergo", "/std/native.externs"}
-	let bodies = []string{"module github.com/cevr/ergo/std\n", "", prelude, strconvSrc, externs}
-	for i, path in paths {
-		mem.WriteFile(path, bodies[i]) catch {
-		case fs.NotFound | fs.Denied | fs.Failed:
-			return false
-		}
-	}
-	true
-}
-
-func fixtureHexTag(tag string) string {
-	let hex = "0123456789abcdef"
-	let bs = tag.Bytes()
-	let lim = if bs.Len() < 8 { bs.Len() } else { 8 }
-	let mut out = "m"
-	for i in 0..lim {
-		let b = int(bs[i])
-		let hi = b / 16
-		let lo = b % 16
-		out = out + hex[hi:hi+1] + hex[lo:lo+1]
-	}
-	out
-}
-
 // TestFixtureWithStdBindsAmbientContext checks that a package checked
 // against the mounted fixture /std binds prelude.TestAmbient as the hidden
 // capability parameter of a test declaration whose with-context header
@@ -56,10 +10,10 @@ func fixtureHexTag(tag string) string {
 //
 // Kills fromcheck-test-ambient-fact-ignored.
 law TestFixtureWithStdBindsAmbientContext(tag string) {
-	let modName = fixtureHexTag(tag)
+	let modName = fstest.HexCaseTag("m", tag)
 	let modDir = "/" + modName
 	let mem = fstest.NewMemory()
-	if !mountFixtureStd(mem) {
+	if !fstest.MountMinimalStd(mem) {
 		return false
 	}
 	mem.MkdirAll(modDir) catch {

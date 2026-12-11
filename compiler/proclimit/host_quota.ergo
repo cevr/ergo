@@ -198,11 +198,11 @@ func DeriveGoEnv(q HostQuota) []string {
 
 // DetectHostQuota reads Linux /proc and /sys/fs/cgroup limits to derive current HostQuota.
 func DetectHostQuota(capWorkers uint32, perWorkerRAM uint64) HostQuota needs fs.Files {
-	let onlineText = readOptionalFile("/sys/devices/system/cpu/online")
+	let onlineText = fs.ReadOrEmpty("/sys/devices/system/cpu/online")
 	let hostCPUs = ParseCPUOnline(onlineText)
-	let memText = readOptionalFile("/proc/meminfo")
+	let memText = fs.ReadOrEmpty("/proc/meminfo")
 	let (hostRAM, hostAvail) = ParseProcMeminfoBytes(memText)
-	let cgRel = ParseSelfCgroup(readOptionalFile("/proc/self/cgroup"))
+	let cgRel = ParseSelfCgroup(fs.ReadOrEmpty("/proc/self/cgroup"))
 	let (cgCPUs, cgRAM) = readCgroupLimits(cgRel)
 	DeriveQuota(hostCPUs, cgCPUs, hostRAM, hostAvail, cgRAM, perWorkerRAM, capWorkers)
 }
@@ -287,13 +287,6 @@ func QuotaAt(t QuotaTable, id dense.ID[QuotaTag]) HostQuota {
 	}
 }
 
-func readOptionalFile(path string) string needs fs.Files {
-	fs.Files.ReadFile(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		""
-	}
-}
-
 func readCgroupLimits(rel string) (uint32, uint64) needs fs.Files {
 	let mut minCPUs = uint32(0)
 	let mut minRAM = uint64(0)
@@ -304,11 +297,11 @@ func readCgroupLimits(rel string) (uint32, uint64) needs fs.Files {
 		} else {
 			"/sys/fs/cgroup/" + strings.Join(parts, "/")
 		}
-		let c = ParseCPUMax(readOptionalFile(prefix + "/cpu.max"))
+		let c = ParseCPUMax(fs.ReadOrEmpty(prefix + "/cpu.max"))
 		if c > uint32(0) && (minCPUs == uint32(0) || c < minCPUs) {
 			minCPUs = c
 		}
-		let m = ParseMemoryMax(readOptionalFile(prefix + "/memory.max"))
+		let m = ParseMemoryMax(fs.ReadOrEmpty(prefix + "/memory.max"))
 		if m > uint64(0) && (minRAM == uint64(0) || m < minRAM) {
 			minRAM = m
 		}

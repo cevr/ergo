@@ -64,6 +64,8 @@
 // none (absent, sealed, or a dead owner's: each is claimable; the epoch
 // and the lease are Design's).
 
+import slices
+
 // PSlot names a runner slot of the pool's scope.
 type PSlot = R0{} | R1{} | R2{}
 
@@ -162,14 +164,6 @@ func setRunner(rs []PRunner, i int, v PRunner) []PRunner {
 	out
 }
 
-func setAt(xs []int, i int, v int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		out = out.Append(if j == i { v } else { x })
-	}
-	out
-}
-
 func setHold(hs []bool, i int, v bool) []bool {
 	let mut out = []bool{}
 	for j, h in hs {
@@ -250,10 +244,10 @@ func gone(w PoolWorld, i int) PoolWorld {
 	let mut wr = w.Wr
 	for c in 0..Cells {
 		if owner[c] == i {
-			owner = setAt(owner, c, -1)
+			owner = slices.With(owner, c, -1)
 		}
 		if wr[c] == i {
-			wr = setAt(wr, c, -1)
+			wr = slices.With(wr, c, -1)
 		}
 	}
 	PoolWorld{..w, Rs: setRunner(w.Rs, i, idleRunner()), Owner: owner, Wr: wr}
@@ -300,7 +294,7 @@ func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
 		let mut owner = w.Owner
 		for c in 0..Cells {
 			if owner[c] == i {
-				owner = setAt(owner, c, -1)
+				owner = slices.With(owner, c, -1)
 			}
 		}
 		let holds = if f == LateWriteFault { r.Holds } else { []bool{false, false, false} }
@@ -327,7 +321,7 @@ func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
 		if (r.St != Up && r.St != Sealed) || !r.Holds[c] {
 			return None
 		}
-		Some[PoolWorld]{Value: PoolWorld{..w, Wr: setAt(w.Wr, c, holder)}}
+		Some[PoolWorld]{Value: PoolWorld{..w, Wr: slices.With(w.Wr, c, holder)}}
 	case PClaim as x:
 		// The ingress that took a request for a cell no live runner owns
 		// claims it (at the record's next epoch) and restores it.
@@ -343,7 +337,7 @@ func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
 			}
 		}
 		rs = setRunner(rs, i, PRunner{..rs[i], Holds: setHold(rs[i].Holds, c, true)})
-		Some[PoolWorld]{Value: PoolWorld{..w, Rs: rs, Owner: setAt(w.Owner, c, i), Sealing: false}}
+		Some[PoolWorld]{Value: PoolWorld{..w, Rs: rs, Owner: slices.With(w.Owner, c, i), Sealing: false}}
 	case PAck as x:
 		// Put, reread and acknowledgement: the reread finds the record the
 		// writer's, or the write fails unacknowledged. LateWriteFault
@@ -353,7 +347,7 @@ func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
 		if i < 0 {
 			return None
 		}
-		let w2 = PoolWorld{..w, Wr: setAt(w.Wr, c, -1)}
+		let w2 = PoolWorld{..w, Wr: slices.With(w.Wr, c, -1)}
 		let mine = w.Owner[c] == i
 		if !mine && f != LateWriteFault {
 			return Some[PoolWorld]{Value: w2}

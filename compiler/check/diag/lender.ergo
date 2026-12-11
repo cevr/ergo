@@ -4,6 +4,7 @@ import compiler/check/store
 import compiler/syntax
 import dense
 import option
+import slices
 
 // Lenders is S108 at lender exclusivity across callbacks, the second half
 // of Borrows 2 (types.md, Borrows 2; the Go checker's borrows.go): while a
@@ -814,16 +815,7 @@ func receives(cb wSig, callee wSig) bool {
 	}
 	let theirs = needsOf(callee)
 	for n in mine {
-		if !hasText(theirs, n) {
-			return true
-		}
-	}
-	false
-}
-
-func hasText(xs []string, s string) bool {
-	for x in xs {
-		if x == s {
+		if !slices.Contains(theirs, n) {
 			return true
 		}
 	}
@@ -1300,7 +1292,7 @@ func closureParam(lf lendFile, st mut cbState, site lendSite, gp dense.ID[store.
 		}
 		if rFrame < gpFrame || (rFrame == gpFrame && isParam(c, bp.decl)) {
 			let key = "\(lineOf(lf, at)):\(bp.b.root)"
-			if hasText(st.reported, key) {
+			if slices.Contains(st.reported, key) {
 				continue
 			}
 			st.reported = st.reported.Append(key)
@@ -1346,7 +1338,7 @@ func reportOverlap(lf lendFile, st mut cbState, site lendSite, a lendPlace, b le
 	}
 	let at = orNode(reportAt, b.b.at)
 	let key = "\(lineOf(lf, at)):\(a.b.root)"
-	if hasText(st.reported, key) {
+	if slices.Contains(st.reported, key) {
 		return true
 	}
 	st.reported = st.reported.Append(key)

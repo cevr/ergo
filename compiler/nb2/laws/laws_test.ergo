@@ -77,20 +77,6 @@ test CapabilityMemberLawRunsPerProviderNatively {
 	assert okGood && okBad && okStrictGood && okStrictBad
 }
 
-func fixtureCaseTag(tag string) string {
-	let hex = "0123456789abcdef"
-	let bs = tag.Bytes()
-	let lim = if bs.Len() < 8 { bs.Len() } else { 8 }
-	let mut out = "c"
-	for i in 0..lim {
-		let b = int(bs[i])
-		let hi = b / 16
-		let lo = b % 16
-		out = out + hex[hi:hi+1] + hex[lo:lo+1]
-	}
-	out
-}
-
 func fixtureAppSource() string {
 		"type Op {\n" +
 		"\tDir() string,\n" +
@@ -104,12 +90,12 @@ func fixtureAppSource() string {
 		"}\n"
 }
 
-// FixtureWithStdRunsAmbientAssert checks that MountFixtureStd (both directly
+// FixtureWithStdRunsAmbientAssert checks that fstest.MountMinimalStd (both directly
 // and overlaid through OverlayFiles) allows LoadPackages + RunAsserts to
 // lower and execute a test declaration whose with-context needs TestAmbient.
 law FixtureWithStdRunsAmbientAssert(tag string) {
 	let mem = fstest.NewMemory()
-	if !MountFixtureStd(mem) {
+	if !fstest.MountMinimalStd(mem) {
 		return false
 	}
 	mem.MkdirAll("/ws/app") catch {
@@ -131,7 +117,7 @@ law FixtureWithStdRunsAmbientAssert(tag string) {
 		}
 	}
 	let sum = with context { fs.Files: mem, fs.Writes: mem } {
-		RunAsserts(loaded, Options{..DefaultOptions("/cases-" + fixtureCaseTag(tag)), RunNative: false})
+		RunAsserts(loaded, Options{..DefaultOptions("/cases-" + fstest.HexCaseTag("c", tag)), RunNative: false})
 	}
 	if sum.Passed != 1 || sum.Failed != 0 || sum.Refused != 0 || sum.Disagree != 0 {
 		return false
@@ -153,7 +139,7 @@ law FixtureWithStdRunsAmbientAssert(tag string) {
 		return false
 	}
 	let stdMem = fstest.NewMemory()
-	if !MountFixtureStd(stdMem) {
+	if !fstest.MountMinimalStd(stdMem) {
 		return false
 	}
 	let ov = OverlayFiles(wsMem, "/std", stdMem)

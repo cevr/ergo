@@ -127,13 +127,6 @@ func hygieneAt(root string, rel string) string {
 
 // hygieneRead is a file's text, "" when it cannot be read: a rule whose
 // file a checkout does not hold judges nothing.
-func hygieneRead(path string) string needs fs.Files {
-	fs.Files.ReadFile(path) catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		""
-	}
-}
-
 // hygieneMaybe is a file's text, none when it cannot be read.
 func hygieneMaybe(path string) option.Option[string] needs fs.Files {
 	let text = fs.Files.ReadFile(path) catch {
@@ -240,7 +233,7 @@ func CheckRepoHygiene(root string) ([]string, string) needs fs.Files {
 	let mut findings = []string{}
 
 	let histAllowPath = "testdata/spec-history-allow.txt"
-	let (histAllow, histProblems) = hygiene.ParseSpecAllow(histAllowPath, hygieneRead(hygieneAt(root, "internal/residue/"+histAllowPath)))
+	let (histAllow, histProblems) = hygiene.ParseSpecAllow(histAllowPath, fs.ReadOrEmpty(hygieneAt(root, "internal/residue/"+histAllowPath)))
 	hygieneAppendAll(&findings, histProblems)
 	let mut histHits = [][]string{}
 	for text in specTexts {
@@ -249,7 +242,7 @@ func CheckRepoHygiene(root string) ([]string, string) needs fs.Files {
 	hygieneAppendAll(&findings, hygiene.SpecRuleProblems(specNames, histHits, histAllow, histAllowPath, "history in a rule paragraph"))
 
 	let namesAllowPath = "testdata/spec-names-allow.txt"
-	let (namesAllow, namesProblems) = hygiene.ParseSpecAllow(namesAllowPath, hygieneRead(hygieneAt(root, "internal/residue/"+namesAllowPath)))
+	let (namesAllow, namesProblems) = hygiene.ParseSpecAllow(namesAllowPath, fs.ReadOrEmpty(hygieneAt(root, "internal/residue/"+namesAllowPath)))
 	hygieneAppendAll(&findings, namesProblems)
 	let mut retiredHits = [][]string{}
 	for text in specTexts {
@@ -257,17 +250,17 @@ func CheckRepoHygiene(root string) ([]string, string) needs fs.Files {
 	}
 	hygieneAppendAll(&findings, hygiene.SpecRuleProblems(specNames, retiredHits, namesAllow, namesAllowPath, "a retired name"))
 
-	let decisions = hygieneRead(hygieneAt(root, "docs/decisions.md"))
+	let decisions = fs.ReadOrEmpty(hygieneAt(root, "docs/decisions.md"))
 	for i, name in specNames {
 		hygieneAppendAll(&findings, hygiene.UndecidedAssumptions(name, specTexts[i], decisions))
 	}
 
-	let glossary = hygieneRead(hygieneAt(root, "GLOSSARY.md"))
+	let glossary = fs.ReadOrEmpty(hygieneAt(root, "GLOSSARY.md"))
 	hygieneAppendAll(&findings, hygiene.GlossaryStatusLabels(glossary))
 	hygieneAppendAll(&findings, hygiene.GlossaryWireTerms(glossary))
 
 	for name in hygieneFiles(root, "scripts", ".sh", false) {
-		hygieneAppendAll(&findings, hygiene.WorkScriptRegistryFindings(name, hygieneRead(hygieneAt(root, name))))
+		hygieneAppendAll(&findings, hygiene.WorkScriptRegistryFindings(name, fs.ReadOrEmpty(hygieneAt(root, name))))
 	}
 
 	let (classes, merge, attrs, haveDriverTable) = hygieneTriple(
@@ -283,7 +276,7 @@ func CheckRepoHygiene(root string) ([]string, string) needs fs.Files {
 	atlasNames = slices.Sort(slices.AppendAll(atlasNames, hygieneFiles(root, "examples/atlas", ".ergo", false)))
 	let mut atlasTexts = []string{}
 	for name in atlasNames {
-		atlasTexts = atlasTexts.Append(hygieneRead(hygieneAt(root, name)))
+		atlasTexts = atlasTexts.Append(fs.ReadOrEmpty(hygieneAt(root, name)))
 	}
 	hygieneAppendAll(&findings, hygiene.AtlasKeyRevealFindings(atlasNames, atlasTexts))
 	for i, name in atlasNames {
@@ -292,11 +285,11 @@ func CheckRepoHygiene(root string) ([]string, string) needs fs.Files {
 
 	let stdDirs = hygieneDirNames(root, "std")
 	for name in hygieneFiles(root, "modules/work/work", ".ergo", false) {
-		hygieneAppendAll(&findings, hygiene.WorkCoreLanguageFindings(name, hygieneRead(hygieneAt(root, name)), stdDirs))
+		hygieneAppendAll(&findings, hygiene.WorkCoreLanguageFindings(name, fs.ReadOrEmpty(hygieneAt(root, name)), stdDirs))
 	}
 
 	let riftAllowPath = "testdata/rift-allow.txt"
-	let (riftAllow, riftProblems) = hygiene.ParseRiftAllow(riftAllowPath, hygieneRead(hygieneAt(root, "internal/residue/"+riftAllowPath)))
+	let (riftAllow, riftProblems) = hygiene.ParseRiftAllow(riftAllowPath, fs.ReadOrEmpty(hygieneAt(root, "internal/residue/"+riftAllowPath)))
 	hygieneAppendAll(&findings, riftProblems)
 	let mut riftNames = hygieneFiles(root, "scripts", "", false)
 	for doc in []string{"AGENTS.md", "NORTH_STAR.md", "README.md"} {
@@ -311,14 +304,14 @@ func CheckRepoHygiene(root string) ([]string, string) needs fs.Files {
 	riftNames = slices.Sort(slices.AppendAll(riftNames, hygieneFiles(root, "docs", ".md", false)))
 	let mut riftTexts = []string{}
 	for name in riftNames {
-		riftTexts = riftTexts.Append(hygieneRead(hygieneAt(root, name)))
+		riftTexts = riftTexts.Append(fs.ReadOrEmpty(hygieneAt(root, name)))
 	}
 	hygieneAppendAll(&findings, hygiene.RiftFindings(riftNames, riftTexts, riftAllow, riftAllowPath))
 
 	let mut stdTypes = Map[string, bool]{}
 	for pkg in stdDirs {
 		for file in hygieneFiles(root, "std/"+pkg, ".ergo", false) {
-			for decl in hygiene.StdDeclaredTypes(pkg, hygieneRead(hygieneAt(root, file))) {
+			for decl in hygiene.StdDeclaredTypes(pkg, fs.ReadOrEmpty(hygieneAt(root, file))) {
 				stdTypes[decl] = true
 			}
 		}
@@ -327,7 +320,7 @@ func CheckRepoHygiene(root string) ([]string, string) needs fs.Files {
 		if strings.HasSuffix(name, "_test.ergo") {
 			continue
 		}
-		hygieneAppendAll(&findings, hygiene.Nb2StdTypeFindings(name, hygieneRead(hygieneAt(root, name)), stdTypes))
+		hygieneAppendAll(&findings, hygiene.Nb2StdTypeFindings(name, fs.ReadOrEmpty(hygieneAt(root, name)), stdTypes))
 	}
 
 	(findings, "")

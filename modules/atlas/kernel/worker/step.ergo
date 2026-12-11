@@ -974,7 +974,7 @@ law ASnapshotNamesEveryGlobalOnce(picks []int) {
 	}
 	let mut once = named.Len() == s1.Bindings.Len()
 	for g in s1.Bindings {
-		once = once && countOf(named, g) == 1
+		once = once && slices.Count(named, g) == 1
 	}
 	let bogus = Binding{Name: "bogus", Value: json.ParseRaw(json.Str{Value: "not the VM's encoding"})}
 	let fresh = NewScripted()
@@ -1038,16 +1038,6 @@ func restoredIn(frames []Frame) []string {
 		}
 	}
 	[]string{"no restored frame"}
-}
-
-func countOf(list []string, s string) int {
-	let mut n = 0
-	for x in list {
-		if x == s {
-			n = n + 1
-		}
-	}
-	n
 }
 
 // numbered reports whether frames are numbered 1, 2, 3, ... with no gap.

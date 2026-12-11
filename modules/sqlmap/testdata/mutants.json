@@ -117,8 +117,8 @@
       "name": "sqlmap-file-name-reused-accepted",
       "origin": "wf10 SQL-FILE-FORM",
       "file": "modules/sqlmap/sqlmap/file.ergo",
-      "from": "\t\tif nameInList(seen, rawName) {\n",
-      "to": "\t\tif false && nameInList(seen, rawName) {\n",
+      "from": "\t\tif slices.Contains(seen, rawName) {\n",
+      "to": "\t\tif false && slices.Contains(seen, rawName) {\n",
       "rule": "Reusing a -- name: identifier in a .sql query file is refused at the second header.",
       "anchor": {
         "tests": [

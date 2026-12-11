@@ -1,4 +1,5 @@
 import sha256
+import slices
 import strings
 
 // Kind is the kind of an object of the store: a recording, an experiment
@@ -55,7 +56,7 @@ func IdOf(k Kind, header string) Id {
 func Resolve(ids []Id, prefix string) Id fails Ambiguous | NoObject {
 	let mut found = []string{}
 	for id in ids {
-		if strings.HasPrefix(string(id), prefix) && !has(found, string(id)) {
+		if strings.HasPrefix(string(id), prefix) && !slices.Contains(found, string(id)) {
 			found = found.Append(string(id))
 		}
 	}
@@ -68,11 +69,6 @@ func Resolve(ids []Id, prefix string) Id fails Ambiguous | NoObject {
 	Ambiguous{Prefix: prefix, Candidates: found, Reason: "\(found.Len()) objects have an id that starts " + prefix, Fix: "give more characters of the id"}
 }
 
-func has(xs []string, x string) bool {
-	for y in xs {
-		if y == x {
-			return true
-		}
-	}
-	false
-}
+// has reports whether x is in xs: slices.Contains, under the name this
+// package's other file calls (store.ergo).
+func has(xs []string, x string) bool { slices.Contains(xs, x) }

@@ -62,13 +62,13 @@ func ParseTokens(file string, body string) Tokens {
 		return Tokens{..none, Problems: []string{"\(file): not a JSON object"}}
 	}
 	let mut problems = []string{}
-	let source = stringOf(member(o, "source"))
-	let digest = stringOf(member(o, "sha256"))
+	let source = stringOf(json.Get(o, "source"))
+	let digest = stringOf(json.Get(o, "sha256"))
 	if source == "" || digest == "" {
 		problems = problems.Append("\(file): \"source\" and \"sha256\" are strings that are not empty")
 	}
 	let mut out = []TokenRow{}
-	match member(o, "tokens") {
+	match json.Get(o, "tokens") {
 	case json.Array as a:
 		for i in 0..a.Items.Len() {
 			let r = row(a.Items[i])
@@ -147,14 +147,9 @@ func isWord(c byte) bool {
 }
 
 // member is the value of the first member key of o, or null.
-func member(o json.Object, key string) json.Value {
-	for m in o.Members {
-		if m.Key == key {
-			return m.Value
-		}
-	}
-	json.Null
-}
+// member is the value of o's first member named key, or Null: json.Get,
+// under the name this package's other file calls (receipts.ergo).
+func member(o json.Object, key string) json.Value { json.Get(o, key) }
 
 // stringOf is the string v, or "" when v is not one.
 func stringOf(v json.Value) string {

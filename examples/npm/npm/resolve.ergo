@@ -136,15 +136,6 @@ type work { Scope string, Chain []string, Name string, RangeText string }
 
 func sortedNames(m Map[string, string]) []string { slices.Sorted(maps.Keys(m)) }
 
-func chainHas(chain []string, name string) bool {
-	for c in chain {
-		if c == name {
-			return true
-		}
-	}
-	false
-}
-
 func depLess(a LockDep, b LockDep) int {
 	let c = strings.Compare(a.Name, b.Name)
 	if c != 0 {
@@ -176,7 +167,7 @@ func Resolve(rootDeps Map[string, string]) LockGraph fails Unsolvable | BadSemve
 	for i < queue.Len() {
 		let w = queue[i]
 		i += 1
-		if chainHas(w.Chain, w.Name) {
+		if slices.Contains(w.Chain, w.Name) {
 			return Unsolvable{Package: w.Name, Reason: "a dependency cycle through " + w.Name}
 		}
 		let rng = try ParseRange(w.RangeText)
