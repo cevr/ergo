@@ -150,19 +150,28 @@ func buildWorker(src, dir string) (string, error) {
 	return filepath.Join(dir, "atlas-kernel"), nil
 }
 
-// runBounded runs cmd under the memory bound the environment names, else
-// def, never above the bound this process runs under (a mutants run bounds
-// its tests, and a bound cannot be raised).
+// runBounded runs cmd under the memory bound boundOf computes.
 func runBounded(cmd *exec.Cmd, def uint64) error {
-	limit, err := proclimit.Limit(os.Environ(), def)
+	limit, err := boundOf(def)
 	if err != nil {
 		return err
+	}
+	return proclimit.Run(cmd, limit)
+}
+
+// boundOf is the memory bound the environment names, else def, never above
+// the bound this process runs under (a mutants run bounds its tests, and a
+// bound cannot be raised).
+func boundOf(def uint64) (uint64, error) {
+	limit, err := proclimit.Limit(os.Environ(), def)
+	if err != nil {
+		return 0, err
 	}
 	var own syscall.Rlimit
 	if err := syscall.Getrlimit(syscall.RLIMIT_DATA, &own); err == nil && own.Max > 0 && (limit == 0 || uint64(own.Max) < limit) {
 		limit = uint64(own.Max)
 	}
-	return proclimit.Run(cmd, limit)
+	return limit, nil
 }
 
 func tail(s string) string {
@@ -184,8 +193,11 @@ type workerFrame struct {
 		Name   string `json:"name"`
 		Reason string `json:"reason"`
 	} `json:"omitted"`
-	Names   []string `json:"names"`
-	Message string   `json:"message"`
+	Names   []string        `json:"names"`
+	Message string          `json:"message"`
+	Call    string          `json:"call"`
+	Name    string          `json:"name"`
+	Args    json.RawMessage `json:"args"`
 }
 
 // session runs one worker process over the host frames and returns its frames.

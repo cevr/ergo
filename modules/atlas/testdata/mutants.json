@@ -5089,7 +5089,7 @@
       "name": "atlas-kernel-worker-replay-frame-no-open-accepted",
       "origin": "ATLAS-KERNEL-A-RESTARTED-WORKER-REPLAYS-ITS-LOG",
       "file": "modules/atlas/kernel/worker/step.ergo",
-      "from": "\t\tif r.Frames.Len() == 0 {\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (withHistory(n, f), out, false)\n\t\t}\n\t\tlet sess = match r.Frames[0] {\n\t\tcase OpenFrame as o:\n\t\t\to.Session\n\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame, SnapshotFrame, RestoreFrame:\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (withHistory(n, f), out, false)\n\t\t}\n",
+      "from": "\t\tif r.Frames.Len() == 0 {\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (n, out, false)\n\t\t}\n\t\tlet sess = match r.Frames[0] {\n\t\tcase OpenFrame as o:\n\t\t\to.Session\n\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame, SnapshotFrame, RestoreFrame:\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (n, out, false)\n\t\t}\n",
       "to": "\t\tlet sess = if r.Frames.Len() == 0 {\n\t\t\t\"\"\n\t\t} else {\n\t\t\tmatch r.Frames[0] {\n\t\t\tcase OpenFrame as o:\n\t\t\t\to.Session\n\t\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame, SnapshotFrame, RestoreFrame:\n\t\t\t\t\"\"\n\t\t\t}\n\t\t}\n",
       "rule": "A replay whose frames are empty or do not begin with an open is refused and changes nothing.",
       "anchor": {
@@ -5348,8 +5348,8 @@
       "name": "atlas-kernel-snapshot-restore-forgets-names",
       "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
       "file": "modules/atlas/kernel/worker/step.ergo",
-      "from": "emit(addBindings(withHistory(s, f), names), []Frame{}, \"\", Restored{Names: names})",
-      "to": "emit(withHistory(s, f), []Frame{}, \"\", Restored{Names: names})",
+      "from": "emit(addBindings(s, names), []Frame{}, \"\", Restored{Names: names})",
+      "to": "emit(s, []Frame{}, \"\", Restored{Names: names})",
       "rule": "The names a restore defined are the session's bindings from then on, as a cell's are.",
       "anchor": {
         "tests": [
@@ -5406,6 +5406,38 @@
       },
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-ran-never-set",
+      "origin": "ATLAS-KERNEL-WORKER-KEEPS-NO-HOST-FRAME",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tn.Ran = true\n",
+      "to": "\t\tn.Ran = false\n",
+      "rule": "A restore comes only between ready and the first cell.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ARestoreComesOnlyBeforeTheFirstCell"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ARestoreComesOnlyBeforeTheFirstCell"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-settled-result-kept",
+      "origin": "ATLAS-KERNEL-WORKER-KEEPS-NO-HOST-FRAME",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    s->results.erase(it);\n    return 2;\n",
+      "to": "    return 2;\n",
+      "rule": "The worker keeps nothing of a host frame it has answered: a settled result is dropped once its cell took it.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerKeepsNoHostFrame"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerKeepsNoHostFrame"
       ]
     },
     {
