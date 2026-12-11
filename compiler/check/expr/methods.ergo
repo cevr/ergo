@@ -449,31 +449,40 @@ func bareRecord(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	}
 }
 
-// BareRecordNameIsItsValue: a fieldless record's name, declared and
-// written bare (Dot), is its one value, of the record's type
-// (bare-record-untyped).
-test BareRecordNameIsItsValue {
-	let (t, k, s, _) = checkedSrc("type Dot {}\nfunc f() Dot { Dot }\n", "p.ergo")
-	let mut ss = s
-	let mut tt = Typer{..t, file: 0}
-	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
-	let tr = k.Parsed[0].Tree
-	let mut found = ""
+// typedNames is each type t records at a name text of file, in source
+// order: the checker's result the tests below read.
+func typedNames(t Typer, k Pkg, ps bind.Parents, file int, text string) []dense.ID[store.TKey] {
+	let tr = k.Parsed[file].Tree
+	let mut out = []dense.ID[store.TKey]{}
 	for i in 0..syntax.NumNodes(tr) {
 		let x = syntax.NodeAt(tr, i)
-		if syntax.KindOf(tr, x) == syntax.KIdent && types.NameText(k.Parsed[0], x) == "Dot" {
-			match bind.ResolutionOf(k.U, k.Ps, pnode(k, 0, x)) {
-			case bind.Declared as d:
-				match bareRecord(&ss, k, &tt, x, d.At) {
-				case option.Some{Value: ty}:
-					found = types.Text(ss, names, ty)
-				case option.None:
+		if syntax.KindOf(tr, x) == syntax.KIdent && types.NameText(k.Parsed[file], x) == text {
+			let at = bind.PNodeOf(ps, file, x)
+			for e in t.Entries {
+				if e.At == at {
+					out = out.Append(e.T)
 				}
-			case _:
 			}
 		}
 	}
-	assert found == "Dot"
+	out
+}
+
+// FieldlessRecordIndexIsNotTyped: a fieldless record's name (Dot) is its
+// one value and a type at once, so as the index of a value whose type
+// gives the index no element type (m[Dot] of a Map, n[Dot] of an int) it
+// is not typed, while written bare elsewhere it is a Dot
+// (bare-record-untyped: namesBare reads bareRecord).
+test FieldlessRecordIndexIsNotTyped {
+	for src in []string{"type Dot {}\n\nfunc f(m Map[Dot, int]) int { m[Dot] }\n", "type Dot {}\n\nfunc f(n int) int { n[Dot] }\n"} {
+		let (t, k, _, ps) = checkedSrc(src, "p.ergo")
+		assert typedNames(t, k, ps, 0, "Dot").Len() == 0
+	}
+	let (t, k, s, ps) = checkedSrc("type Dot {}\n\nfunc f() Dot { Dot }\n", "p.ergo")
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let dots = typedNames(t, k, ps, 0, "Dot")
+	assert dots.Len() == 1
+	assert types.Text(s, names, dots[0]) == "Dot"
 }
 
 // namesBare is whether x is a name, or an import's selector, of a record
@@ -583,45 +592,22 @@ func preludeBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node])
 	option.None
 }
 
-// PreludeNameIsAValueOnlyWhenBare: a prelude name is a value of
-// its record's type only when the record has no fields (None); a
-// prelude record with fields (Pair) its name is no value
-// (prelude-bare-any-record). Prelude and option are fake deps.
-test PreludeNameIsAValueOnlyWhenBare {
-	let pre = depPkg("prelude", "type Pair { A int }\n")
-	let opt = depPkg("option", "type None {}\n")
-	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("func f() int { let _ = Pair\n\tlet _ = None\n\t0 }\n")}}
+// PreludeUnionNameIsNoValue: a name of the prelude or option is a value
+// only when it names a record with no fields (None); the union Option's
+// name is no value and is not typed (prelude-bare-any-record). Option
+// is a fake dep.
+test PreludeUnionNameIsNoValue {
+	let opt = depPkg("option", "type Some[T] { Value T }\n\ntype None {}\n\ntype Option[T] = Some[T] | None\n")
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("func f() int {\n\tlet _ = Option\n\tlet _ = None\n\t0\n}\n")}}
 	let ps = bind.BuildParents(files)
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
-	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Pair", Arity: 0, Path: "prelude", Print: "Pair", Key: "prelude.Pair", Variants: []int{}}, types.Foreign{Qual: "-", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}}}
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}}, types.Foreign{Qual: "-", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}}}
 	let k0 = Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false)
-	let k = WithDeps(k0, []Dep{pre, opt})
+	let k = WithDeps(k0, []Dep{opt})
 	let t = Check(&s, k)
-	let mut ss = s
-	let mut tt = Typer{..t, file: 0}
-	let tr = k.Parsed[0].Tree
-	let mut pairSeen = false
-	let mut noneSeen = false
-	let mut pairSome = false
-	let mut noneSome = false
-	for i in 0..syntax.NumNodes(tr) {
-		let x = syntax.NodeAt(tr, i)
-		if syntax.KindOf(tr, x) == syntax.KIdent {
-			let txt = types.NameText(k.Parsed[0], x)
-			if txt == "Pair" || txt == "None" {
-				let has = isSome(preludeBare(&ss, k, &tt, x))
-				if txt == "Pair" {
-					pairSeen = true
-					pairSome = has
-				} else {
-					noneSeen = true
-					noneSome = has
-				}
-			}
-		}
-	}
-	assert pairSeen && noneSeen && !pairSome && noneSome
+	assert typedNames(t, k, ps, 0, "Option").Len() == 0
+	assert typedNames(t, k, ps, 0, "None").Len() == 1
 }
 
 // preludeOp is the type of the name x when it names an operation type of
@@ -714,26 +700,14 @@ func ownShown(s mut store.Store, f Fn, sig dense.ID[store.TKey]) dense.ID[store.
 	store.TSigWith(s, params, ops[n], ops[n+1], ops[n+2], store.SigDefects(*s, sig))
 }
 
-// OwnParametersShowAsOwnInTheCalleeType: a call's callee type
+// OwnParameterShowsAsOwnAtTheCall: the callee type a call records
 // shows each parameter written own as own T (r9-own-shown).
-test OwnParametersShowAsOwnInTheCalleeType {
-	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("func Append(xs []int, x own int) []int { xs }\n")}}
-	let ps = bind.BuildParents(files)
-	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
-	let mut s = bound
-	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
-	let _ = Check(&s, k)
-	let mut shown = ""
-	for f in k.Fns {
-		if types.NameText(k.Parsed[f.File], f.Name) == "Append" {
-			let shownSig = ownShown(&s, f, f.Sig)
-			let ops = store.OperandsOf(s, shownSig)
-			if ops.Len() > 1 {
-				shown = if store.KindOfType(s, ops[1]) == store.KOwn { "own" } else { "plain" }
-			}
-		}
-	}
-	assert shown == "own"
+test OwnParameterShowsAsOwnAtTheCall {
+	let (t, k, s, ps) = checkedSrc("func Append(xs []int, x own int) []int { xs }\n\nfunc f(xs []int) []int { Append(xs, 1) }\n", "p.ergo")
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let callee = typedNames(t, k, ps, 0, "Append")
+	assert callee.Len() == 1
+	assert types.Text(s, names, callee[0]) == "func([]int, own int) []int"
 }
 
 func ownTakes(s mut store.Store, takes []bool, sig dense.ID[store.TKey]) dense.ID[store.TKey] {
