@@ -1,0 +1,15 @@
+{
+  "about": "examples/stack-builder's mutants: each row is judged by the named test (scripts/mutants).",
+  "mutants": [
+    {
+      "name": "editor-less-at-one-goes-to-zero",
+      "origin": "modules-and-tools-laws-ignoring-parameters-become-tests (r19): the mutant examples/stack-builder/README.md records for CountStaysPositive, now spelled as a test killer",
+      "file": "examples/stack-builder/stack/editor.ergo",
+      "decl": "editStep",
+      "from": "\t\tif c.Count > 1 {\n",
+      "to": "\t\tif c.Count > 0 {\n",
+      "rule": "Less at a quantity of one is refused: the guard is Count > 1, so at Count 1 the step rejects instead of staying at Count 0. CountStaysPositive (a test since r19, was a law ignoring its n).",
+      "killers": ["examples/stack-builder/stack:CountStaysPositive"]
+    }
+  ]
+}
