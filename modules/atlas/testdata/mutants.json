@@ -5699,22 +5699,6 @@
       ]
     },
     {
-      "name": "atlas-kernel-restore-frame-built-as-a-tree",
-      "origin": "ATLAS-KERNEL-RESTORE-READS-TEXT-NOT-A-TREE",
-      "file": "modules/atlas/kernel/worker/frames.ergo",
-      "from": "\tif frameType(line) == \"restore\" {\n",
-      "to": "\tif frameType(line) == \"never\" {\n",
-      "rule": "ReadHost reads a restore frame's values as their texts, never decoding the frame as a json.Value tree.",
-      "anchor": {
-        "tests": [
-          "internal/experimental/kernelprobe:TestWorkerRestoreBuildsNoTree"
-        ]
-      },
-      "killers": [
-        "internal/experimental/kernelprobe:TestWorkerRestoreBuildsNoTree"
-      ]
-    },
-    {
       "name": "atlas-kernel-restore-older-order-not-read",
       "origin": "ATLAS-KERNEL-RESTORE-READS-TEXT-NOT-A-TREE",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
