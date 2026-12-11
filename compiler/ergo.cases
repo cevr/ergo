@@ -8,6 +8,7 @@ property main.BlockSitesNameThisBlock tape h1:O+q4v5KFcwQUqJSc6NTFOAxSqOIyqlKTgY
 property main.BorrowsOfValuesArePointers tape h1:YuIbjxl4Cu28xcqp+XLX8Kmb6Na91m0MaJc0HHkuvGA= 1,1
 property main.BuiltinDecodeReadsTheWiredRow tape h1:mkue+g48XRabjK5SsIBBRnW280sZvL8UYHoqjFO7fpY= -
 property main.BuiltinDecodeReadsTheWiredRow tape h1:XBSaiBksjmTrI2RwI4OF6z4rQ2aS9XiqwXg9wCII6o0= -
+property main.BuiltinDecodeWireBareValueAgrees tape h1:xnvpguVuxfteUeBxLWKy/t6zyXX9I48k2eTDaqyegfI= -
 property main.BuiltinEncodeOmittableAndNullableAgree tape h1:aZ1FgXTs5h8zthPObv5qdIG2lxbAZ8am36WjNke8+xc= -
 property main.BuiltinEncodeWireBareValueAgrees tape h1:PPLExkyVQxeCMw7HwvfUcWFsKhaVReoqT/PByYPWYWQ= -
 property main.BuiltinEncodeWritesTheWiredRow tape h1:ZC3hMrt0bMxbiAxRiGvTiZ0twzykhttVNFYJbB6DTzY= -

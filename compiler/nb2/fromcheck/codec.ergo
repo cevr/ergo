@@ -2245,7 +2245,9 @@ func wireUnknownTag(e WireUnknownTag) fails WireUnknownTag       { e }
 // builtinDecodeBareSource is BuiltinDecodeWireBareValueAgrees's program:
 // std/json's Value shape (the encode law's, whose ParseNum fails
 // Malformed on the spelling "bad"), decoded from the events of case c by
-// a Reader over an event list and rendered, or its failure. Cases 0 and 1
+// a Reader over an event list through jdecode, whose row names Malformed
+// beside wired[T] as std/json's Decode does, and rendered, or its
+// failure. Cases 0 and 1
 // are an object of a number k and a list of the string s, null, the bool
 // (c == 1) and an empty list; case 2 is the end of a list where a value
 // should be; case 3 a number spelled "bad".
@@ -2425,9 +2427,11 @@ func show(v Value) string {
 	}
 }
 
+func jdecode[T wire](r Rd) T fails Malformed | wired[T] needs wired[T] { try codec.Decode[T](r) }
+
 func Main(c int) string {
 	let r = Rd{ev: events(c), at: sync.NewRef[int](0)}
-	let v = codec.Decode[Value](r) catch {
+	let v = jdecode[Value](r) catch {
 	case WireWrongKind as e:
 		return "kind:" + e.Want
 	case Malformed as e:
