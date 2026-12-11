@@ -885,6 +885,28 @@
       "killers": ["runtime/v1/exec:TestNativeTermPrimitivesAgreeWithGo"]
     },
     {
+      "name": "signal-watch-usr1-wrong-number",
+      "origin": "wf10 STD-SIGNAL-NUMBER-AND-WATCH-HAVE-NATIVE-C-ROWS",
+      "file": "compiler/nativert/ergo_os.c",
+      "from": "        return SIG_USR1;",
+      "to": "        return SIG_USR2;",
+      "rule": "Stop code 4 is SIGUSR1, number 10 on Linux (Go's signalOfCode, SignalNumber): ergo_signal_number(4) is 10 and a watch of User1 gets the SIGUSR1 the process sends itself (ergo_signal_test.c).",
+      "killers": [
+        "command:freestanding-c"
+      ]
+    },
+    {
+      "name": "signal-watch-unwatch-noop",
+      "origin": "wf10 STD-SIGNAL-NUMBER-AND-WATCH-HAVE-NATIVE-C-ROWS",
+      "file": "compiler/nativert/ergo_os.c",
+      "from": "    SigWatch *w = *at;\n    if (w != NULL) {",
+      "to": "    SigWatch *w = NULL;\n    if (w != NULL) {",
+      "rule": "An unwatch ends the watch (Go's SignalUnwatch: signal.Stop): its queue gets no later SIGUSR1, and SIGTERM's action is the default again once no watch takes it (ergo_signal_test.c).",
+      "killers": [
+        "command:freestanding-c"
+      ]
+    },
+    {
       "name": "nativert-task-ctx-spawn-inherits-nothing",
       "origin": "wf10 NATIVERT-CONTEXT-CHAIN-IS-PER-TASK",
       "file": "compiler/nativert/ergo_task.c",

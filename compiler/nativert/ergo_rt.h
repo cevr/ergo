@@ -830,6 +830,14 @@ int64_t ergo_stdout_over_budget(void);
 /* Thread-local current isolated actor context (internal linkage hook between actor and die) */
 ErgoActorContext *ergo_actor_tls_get(void);
 
+/* std signal's host provider (ergo_os.c; runtime/v1/signal SignalNumber,
+   SignalWatch, SignalUnwatch): a stop code's host signal number; a watch
+   offering each signal of kinds (codes, a []int's three words) to the
+   OpenQueue[int] q until its unwatch; the unwatch (a second does nothing). */
+int64_t ergo_signal_number(int64_t code);
+int64_t ergo_signal_watch(void *q, const int64_t *kinds, int64_t n, int64_t cap);
+void ergo_signal_unwatch(int64_t id);
+
 #ifdef __cplusplus
 }
 #endif

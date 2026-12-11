@@ -1003,6 +1003,8 @@ signal QuietRunsBody	TestStdLawsRun
 signal RaisedInOrder	TestStdLawsRun
 signal StatusIsTheShells	TestStdLawsRun
 signal StopEndsBody	TestStdLawsRun
+signal SignalNumberAgreesWithGo	none
+signal WatchIsQuietAndUnwatchOnce	none
 slices AscendLeavesItsArgument	TestStdSlicesLawsRun
 slices AscendOrders	TestStdSlicesLawsRun
 slices AscendPermutes	TestStdSlicesLawsRun
