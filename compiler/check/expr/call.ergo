@@ -120,6 +120,141 @@ func hasWired(s store.Store, t dense.ID[store.TKey]) bool {
 // empty tuple) when it has none, as the Go checker's NoValue.
 func resultOf(s store.Store, r dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] { some(r) }
 
+// probeEntry is the recorded type text at the first node of src starting
+// at marker: the call itself when atCall, its callee name otherwise; ""
+// when no entry is recorded there. It types the one-file package src.
+func probeEntry(src string, marker string, atCall bool) string {
+	let want = strings.Index(src, marker)
+	if want < 0 {
+		return ""
+	}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let tr = files[0].Parsed.Tree
+	let mut found = ""
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.NodePos(files[0].Parsed, x) != want {
+			continue
+		}
+		let ok = if atCall { syntax.KindOf(tr, x) == syntax.KCallExpr } else { syntax.KindOf(tr, x) == syntax.KIdent || syntax.KindOf(tr, x) == syntax.KIndexExpr }
+		if !ok {
+			continue
+		}
+		for e in t.Entries {
+			if e.At == bind.PNodeOf(ps, 0, x) {
+				found = types.Text(s, names, e.T)
+			}
+		}
+	}
+	found
+}
+
+// probeRecv is whether the call of src starting at marker is recorded
+// with a receiver (1), without one (0), or not recorded (-1).
+func probeRecv(src string, marker string) int {
+	let want = strings.Index(src, marker)
+	if want < 0 {
+		return -1
+	}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut out = -1
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.NodePos(files[0].Parsed, x) == want && syntax.KindOf(tr, x) == syntax.KCallExpr {
+			for c in t.Calls {
+				if c.Call == bind.PNodeOf(ps, 0, x) {
+					out = if c.Recv { 1 } else { 0 }
+				}
+			}
+		}
+	}
+	out
+}
+
+// probeBlocks is how many trailing blocks of src the typer records a row
+// for, and probeBlockErrs how many failures those rows hold in all.
+func probeBlocks(src string) int {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	t.BlockRows.Len()
+}
+
+func probeBlockErrs(src string) int {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut n = 0
+	for r in t.BlockRows {
+		n = n + r.Errs.Len()
+	}
+	n
+}
+
+// probeSig is the instantiated signature text the typer records for
+// the call of src starting at marker; "" when none is recorded.
+func probeSig(src string, marker string) string {
+	let want = strings.Index(src, marker)
+	if want < 0 {
+		return ""
+	}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let tr = files[0].Parsed.Tree
+	let mut found = ""
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.NodePos(files[0].Parsed, x) == want && syntax.KindOf(tr, x) == syntax.KCallExpr {
+			for vc in t.valueCalls {
+				if vc.call == bind.PNodeOf(ps, 0, x) {
+					found = types.Text(s, names, vc.sig)
+				}
+			}
+		}
+	}
+	found
+}
+
+// VoidCallCatchIsTyped: a call of a function with no result has a
+// value (the empty tuple), so a catch of it is typed and silent; a
+// call returning int is typed int in the same place.
+law VoidCallCatchIsTyped(n int) {
+	let src = "type ErrA { Code int }\n\nfunc sink(x int) {}\n\nfunc voidHelper(n int) fails ErrA {\n\tif n > 0 {\n\t\tfail ErrA{Code: n}\n\t}\n}\n\nfunc use(n int) {\n\tvoidHelper(n + \(n % 5)) catch {\n\tcase ErrA:\n\t\tsink(1)\n\t}\n}\n"
+	let twin = "type ErrA { Code int }\n\nfunc helper(n int) int fails ErrA {\n\tif n > 0 {\n\t\tfail ErrA{Code: n}\n\t}\n\t0\n}\n\nfunc use(n int) int {\n\thelper(n) catch {\n\tcase ErrA:\n\t\t1\n\t}\n}\n"
+	typerDiags(src) == "" && probeEntry(src, "voidHelper(n +", true) != "" && probeEntry(twin, "helper(n)", true) == "int" && typerDiags(twin) == ""
+}
+
+// DerivedParseCallsAreTyped: a refined type's derived parse function
+// (ParseSmall) is a function of its signature, so the call records
+// that signature at its name, not the refined type alone.
+law DerivedParseCallsAreTyped(n int) {
+	let src = "type Small int where it < 10\n\nfunc use(p int) Small fails Unsatisfied {\n\tParseSmall(p + \(n % 5))\n}\n"
+	probeEntry(src, "ParseSmall(", false) == "func(int) Small"
+}
+
 // derivesParse is whether the name x is a refined type's parse function's
 // (ParsePort, parsePort), which bind declares at the type's name: the
 // type's own name there is a conversion.
@@ -157,6 +292,79 @@ func namesValue(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 	case _:
 		false
 	}
+}
+
+// SitelessSignatureDropsItsSite: a signature whose final parameter is
+// the prelude's CallSite is left out by a call passing one fewer
+// argument, and kept when the call passes it.
+law SitelessSignatureDropsItsSite(n int) {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("func f(p int) int { p }\n")}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let k = Pkg{..k0, Foreign: []types.Foreign{types.Foreign{Qual: "", Name: "CallSite", Arity: 0, Path: "prelude", Print: "", Key: "", Variants: []int{}}}}
+	let row = store.TRow(&s, []dense.ID[store.TKey]{})
+	let sig = store.TSig(&s, []dense.ID[store.TKey]{store.TBasic(&s, bInt), store.TForeign(&s, 0)}, store.TBasic(&s, bInt), row, row)
+	dropsSite(s, k, sig, 1) && !dropsSite(s, k, sig, 2)
+}
+
+// NonGenericCallRecordsOwn: a non-generic call records its callee's
+// type with own shown for a parameter written own.
+law NonGenericCallRecordsOwn(n int) {
+	let own = "func take(x own int) int { x }\n\nfunc use(p int) int {\n\ttake(3 + \(n % 5))\n}\n"
+	probeEntry(own, "take(3", false) == "func(own int) int"
+}
+
+// WiredGenericCalleeNotRecorded: a generic call whose instance holds
+// wired[T] records no callee type, where a plain generic call does.
+law WiredGenericCalleeNotRecorded(n int) {
+	let through = "type Clock {\n\tNow() int,\n}\n\ntype Host { name string }\n\ntype BadHost { Text string }\n\nfunc ParseHost(s string) Host fails BadHost needs Clock {\n\tif s == \"\" { return BadHost{Text: s} }\n\tHost{name: s}\n}\n\nfunc Wire(h Host) string { h.name }\n\ntype Up { At Host, Port int }\n\nfunc generic[T wire](x int) []T needs wired[T] { []T{} }\n\nfunc plain[T](x T) T { x }\n\nfunc pass[U wire]() int needs wired[U] { generic[U](\(n % 5)).Len() }\n\nfunc plainUse(n int) int {\n\tplain(n)\n}\n"
+	let concrete = "type Clock {\n\tNow() int,\n}\n\ntype Host { name string }\n\ntype BadHost { Text string }\n\nfunc ParseHost(s string) Host fails BadHost needs Clock {\n\tif s == \"\" { return BadHost{Text: s} }\n\tHost{name: s}\n}\n\nfunc Wire(h Host) string { h.name }\n\ntype Up { At Host, Port int }\n\nfunc generic[T wire](x int) []T needs wired[T] { []T{} }\n\nfunc use(n int) int {\n\tgeneric[Up](\(n % 5)).Len()\n}\n"
+	let inferred = "type Clock {\n\tNow() int,\n}\n\ntype Host { name string }\n\ntype BadHost { Text string }\n\nfunc ParseHost(s string) Host fails BadHost needs Clock {\n\tif s == \"\" { return BadHost{Text: s} }\n\tHost{name: s}\n}\n\nfunc Wire(h Host) string { h.name }\n\ntype Up { At Host, Port int }\n\nfunc generic[T wire](x T) []T needs wired[T] { []T{x} }\n\nfunc pass[U wire](u U) int needs wired[U] { generic(u).Len() }\n"
+	probeEntry(through, "generic[U](", false) == "" && probeEntry(through, "plain(n)", false) != "" && probeEntry(concrete, "generic[Up](", false) == "" && probeEntry(inferred, "generic(u", false) == ""
+}
+
+// MemberLawBareOperations: inside a member law a bare operation call
+// takes the owner's operation scope, direct or inherited through an
+// included operation type: the bare call records the operation's
+// signature and result, and is silent.
+law MemberLawBareOperations(n int) {
+	let direct = "type Src {\n\tNext() int,\n\n\tlaw NextIsNext() {\n\t\tNext() == Next()\n\t},\n}\n"
+	let inherited = "type Base {\n\tGet() int,\n}\n\ntype Ext {\n\t..Base,\n\n\tlaw GetIsGet() {\n\t\tGet() == Get()\n\t},\n}\n"
+	let twoLevel = "type Grand {\n\tGet() int,\n}\n\ntype Base {\n\t..Grand,\n}\n\ntype Ext {\n\t..Base,\n\n\tlaw GetIsGet() {\n\t\tGet() == Get()\n\t},\n}\n"
+	probeEntry(direct, "Next() == Next", false) == "func() int" && probeEntry(direct, "Next() == Next", true) == "int" && typerDiags(direct) == "" && probeEntry(inherited, "Get() == Get", false) == "func() int" && typerDiags(inherited) == "" && probeEntry(twoLevel, "Get() == Get", false) == "func() int" && probeEntry(twoLevel, "Get() == Get", true) == "int" && typerDiags(twoLevel) == ""
+}
+
+// PlainCallNamesThePlainFunction: of two functions sharing a name, a
+// plain call names the plain one, not the one on a local type.
+law PlainCallNamesThePlainFunction(n int) {
+	let src = "type Dest = Moving{At int} | Gone{}\n\nfunc counted(p mut Moving, of int) int { p.At + of }\n\nfunc counted(times int, of int) string { \"x\" }\n\nfunc use() string {\n\tcounted(3 + \(n % 5), 4)\n}\n"
+	typerDiags(src) == "" && probeEntry(src, "counted(3", false) == "func(int, int) string" && probeEntry(src, "counted(3", true) == "string"
+}
+
+// NamedCallsRecordNoReceiver: the typer records a named call's callee
+// with no receiver, as the flow reads its takes in order.
+law NamedCallsRecordNoReceiver(n int) {
+	let src = "func one(x int) int { x }\n\nfunc use(p int) int {\n\tone(p + \(n % 5))\n}\n"
+	typerDiags(src) == "" && probeRecv(src, "one(p") == 0
+}
+
+// CodecCallRefusals: encode takes a value and a Writer, and a wire
+// type; decode takes the type it builds. Each misuse is S108.
+law CodecCallRefusals(n int) {
+	let arity = "func use() int {\n\tlet _ = encode(1 + \(n % 5)) { 2 }\n\t0\n}\n"
+	let badWire = "type Bad { x int }\n\nfunc use() int {\n\tlet _ = encode(Bad{x: 1}, 1)\n\t0\n}\n"
+	let dec = "func use(s string) int {\n\tlet _ = decode(s)\n\t0\n}\n"
+	strings.Contains(typerDiags(arity), "encode takes a value and a Writer") && strings.Contains(typerDiags(badWire), "encode takes a wire type") && strings.Contains(typerDiags(dec), "decode takes the type it builds")
+}
+
+// WithOperandRefusals: a with operand that is no context and of no
+// named type is S108, and an unknown context name is S104.
+law WithOperandRefusals(n int) {
+	let unknown = "func use() int {\n\twith Nope {\n\t\t1 + \(n % 5)\n\t}\n}\n"
+	let value = "func use() int {\n\tlet n = 3\n\twith n {\n\t\t1\n\t}\n}\n"
+	strings.Contains(typerDiags(unknown), "unknown context Nope") && strings.Contains(typerDiags(value), "with takes a context or a context value")
 }
 
 // call types a call: to a function of the package by name (a generic one
@@ -651,6 +859,26 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		return (true, some(r))
 	}
 	(true, blockResult(s, k, t, pnode(k, t.file, x), f, b, bsig, r))
+}
+
+// TrailingBlockCallsAreTyped: a call with a trailing block has its
+// callee's result type, plain or with type parameters the result
+// does not name; the latter also records its block's row.
+law TrailingBlockCallsAreTyped(n int) {
+	let plain = "func apply(f func() int) int { try f() }\n\nfunc use() int {\n\tapply() { \(3 + n%5) }\n}\n"
+	let retry = "type ErrB { Code int }\n\nfunc retry[E](n int, f func() int fails E) int fails E | ErrB { try f() + n }\n\nfunc use() int fails ErrB {\n\tretry(\(n % 5)) { 1 }\n}\n"
+	probeEntry(plain, "apply() {", true) == "int" && typerDiags(plain) == "" && probeEntry(retry, "retry(", true) == "int" && typerDiags(retry) == "" && probeBlocks(retry) == 1
+}
+
+// GenericBlockBindsItsFailsRow: a generic callee's trailing block
+// binds its fails parameter to the failures its trys raise and to
+// its fallible tail's, in the call's instantiated signature.
+law GenericBlockBindsItsFailsRow(n int) {
+	let pre = "type ErrA { Code int }\n\nfunc failA() int fails ErrA { fail ErrA{Code: 1} }\n\nfunc keep[T, E](n int, f func() T fails E) T fails E { try f() }\n\nfunc use() int {\n\ttry keep(\(3 + n%5)) { "
+	let tried = pre + "try failA() }\n}\n"
+	let tail = pre + "failA() }\n}\n"
+	let want = "func(int, func() int fails ErrA) int fails ErrA"
+	probeSig(tried, "keep(") == want && probeSig(tail, "keep(") == want && probeBlockErrs(tail) == 1
 }
 
 // blockResult is the result r of a generic callee f whose type
