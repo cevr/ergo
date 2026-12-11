@@ -8,6 +8,7 @@ import fs
 import fstest
 import io
 import option
+import slices
 import strconv
 import strings
 
@@ -526,71 +527,108 @@ func storedName(w string) string {
 	strings.ReplaceAll(strings.TrimPrefix(w, "law "), " ", "/")
 }
 
-// decodeTapeWords decodes one ergo.cases tape ("-" is none, else comma
-// separated hexadecimal choice words) with the case ledger's decoder.
-func decodeTapeWords(words string) option.Option[[]uint64] {
-	let mut sc = lawledger.NewScratch()
-	let tape = lawledger.DecodeTape(words, &sc) catch {
-	case lawledger.CaseFormatError:
-		return option.None
-	}
-	option.Some{Value: tape}
-}
-
-// storedCasesOf parses the stored property tapes of ergo.cases at path for the
-// obligations want names, keyed by their verdict names, in stored order. A
-// tape under its package key ("<pkgPath>.<name>") is w's; failing that, the
-// tapes whose key is <name> or ends in ".<name>" are, as the file records the
-// package its writer compiled for ("main.X" for every stored package). A
-// malformed line is bad, naming its line; a missing file has no tapes and is
-// not bad.
+// storedCasesOf reads the stored property tapes of ergo.cases at path for the
+// obligations want names, keyed by their verdict names, in stored order, with
+// the case ledger's own parser (a malformed line is its CaseFormatError; a
+// missing file has no tapes and is not bad). A tape is the obligation's only
+// under an exact key: the package under test's PropertyKey(pkgPath, name), or
+// failing that PropertyKey("main", name), the key bin/ergo's writer gives
+// every tape it stores for the package it tests. No other name's tape is read.
 func storedCasesOf(path string, pkgPath string, want []string) (Map[string, []eval.StoredCase], string) needs fs.Files {
 	let mut out = Map[string, []eval.StoredCase]{}
-	let text = fs.Files.ReadFile(path) catch {
+	let mut sc = lawledger.NewScratch()
+	let table = lawledger.ReadCasesFile(path, &sc) catch {
+	case lawledger.CaseFormatError as ce:
+		return (out, ce.Message)
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return (out, "")
 	}
-	let mut keys = []string{}
-	let mut tapes = [][]uint64{}
-	let mut lines = []uint32{}
-	for i, line in strings.Split(text, "\n") {
-		let words = strings.Fields(line)
-		if words.Len() == 0 || words[0] != "property" {
-			continue
-		}
-		if words.Len() != 5 || words[1] == "" || words[2] != "tape" {
-			return (out, "ergo.cases:" + strconv.Itoa(i+1) + ": not a property tape line: \"" + strings.TrimSpace(line) + "\"")
-		}
-		match decodeTapeWords(words[4]) {
-		case option.Some{Value: tape}:
-			keys = keys.Append(words[1])
-			tapes = tapes.Append(tape)
-			lines = lines.Append(uint32(i + 1))
-		case option.None:
-			return (out, "ergo.cases:" + strconv.Itoa(i+1) + ": not a hex tape: \"" + words[4] + "\"")
-		}
-	}
 	for w in want {
 		let name = storedName(w)
-		let exact = if pkgPath != "" { pkgPath + "." + name } else { name }
+		let mut samples = lawledger.ForProperty(table, lawledger.PropertyKey(pkgPath, name))
+		if samples.Len() == 0 {
+			samples = lawledger.ForProperty(table, lawledger.PropertyKey("main", name))
+		}
+		if samples.Len() == 0 {
+			continue
+		}
 		let mut list = []eval.StoredCase{}
-		for r, key in keys {
-			if key == exact {
-				list = list.Append(eval.StoredCase{Tape: tapes[r], Stale: false, Line: lines[r]})
-			}
+		for s in samples {
+			// Stale is bin/ergo's "stored digest != the obligation's digest";
+			// with no reach digest here a stale tape's text differs, not its verdict.
+			list = list.Append(eval.StoredCase{Tape: s.Tape, Stale: false, Line: s.Line})
 		}
-		if list.Len() == 0 {
-			for r, key in keys {
-				if key == name || strings.HasSuffix(key, "."+name) {
-					list = list.Append(eval.StoredCase{Tape: tapes[r], Stale: false, Line: lines[r]})
-				}
-			}
-		}
-		if list.Len() > 0 {
-			out[w] = list
-		}
+		out[w] = list
 	}
 	(out, "")
+}
+
+// storedTapeName is a drawn string as a case-key name: its letters, digits and
+// underscores, after "L" (an empty draw is still a name, and no drawn space or
+// dot can split an ergo.cases line's fields).
+func storedTapeName(drawn string) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("L")
+	for i in 0..drawn.Len() {
+		let c = drawn[i]
+		if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 {
+			b.WriteString(drawn[i : i+1])
+		}
+	}
+	b.String()
+}
+
+// storedTapeIs reports whether cases is exactly the one stored case whose tape
+// is tape.
+func storedTapeIs(cases []eval.StoredCase, tape []uint64) bool {
+	cases.Len() == 1 && slices.Equal(cases[0].Tape, tape)
+}
+
+// StoredTapesBelongToTheirObligation: storedCasesOf reads a tape only under the
+// obligation's own exact key, so a file holding tapes for a top-level law N, a
+// suite member S.N and another package q's N hands each obligation its own tape
+// and never another's (a bare <name> or a .<name> suffix would).
+law StoredTapesBelongToTheirObligation(drawn string) {
+	let n = storedTapeName(drawn)
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+	}
+	let text = "property main." + n + " tape h1:AAAA 0,1\n" + "property main.S." + n + " tape h1:AAAA 0,2\n" + "property q." + n + " tape h1:AAAA 0,3\n"
+	mem.WriteFile("/ws/ergo.cases", text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	let (top, member, other, q, fallback, bad) = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+	} {
+		let (t, bt) = storedCasesOf("/ws/ergo.cases", "main", []string{"law " + n})
+		let (m, bm) = storedCasesOf("/ws/ergo.cases", "main", []string{"law S." + n})
+		let (o, bo) = storedCasesOf("/ws/ergo.cases", "main", []string{"law q." + n})
+		let (qq, bq) = storedCasesOf("/ws/ergo.cases", "q", []string{"law " + n})
+		let (f, bf) = storedCasesOf("/ws/ergo.cases", "sample/stored", []string{"law " + n})
+		(t, m, o, qq, f, bt + bm + bo + bq + bf)
+	}
+	assert bad == ""
+	assert storedTapeIs(storedCasesFor(top, "law "+n), []uint64{uint64(0), uint64(1)})
+	assert storedTapeIs(storedCasesFor(member, "law S."+n), []uint64{uint64(0), uint64(2)})
+	assert storedCasesFor(other, "law q."+n).Len() == 0
+	assert storedTapeIs(storedCasesFor(q, "law "+n), []uint64{uint64(0), uint64(3)})
+	assert storedTapeIs(storedCasesFor(fallback, "law "+n), []uint64{uint64(0), uint64(1)})
+	true
+}
+
+// storedCasesFor is the stored cases m keeps for the obligation w, none when it
+// keeps none.
+func storedCasesFor(m Map[string, []eval.StoredCase], w string) []eval.StoredCase {
+	match m.Get(w) {
+	case option.Some{Value: list}:
+		list
+	case option.None:
+		[]eval.StoredCase{}
+	}
 }
 
 func refusedOutcome(label string, timingKey string, u testexec.Undecided) testexec.PackageOutcome {
