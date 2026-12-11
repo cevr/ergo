@@ -7,7 +7,6 @@ row	std/option	sh2-getor-always-fallback	from	a8d8dd0a57
 row	modules/qualify	under-lists-the-whole-store	killer	-
 row	runtime	bs1-missing-import	from	aa8dfb4473
 row	runtime	fusion-embed-drops-fuse	from	aa8dfb4473
-row	runtime/rt	virtual-alarm-now-never-runs	from	f2bdb3b535
 row	runtime/v1/exec	cu4-no-group-wait	from	db9707ef3d
 row	runtime/v1/exec	cu4b-checks-stopped-caller	from	db9707ef3d
 row	runtime/v1/exec	cu4b-invented-status	from	db9707ef3d
