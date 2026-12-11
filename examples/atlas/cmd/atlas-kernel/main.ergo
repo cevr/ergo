@@ -4,9 +4,9 @@
 // frames and every decision); standard error is for a person. A host call
 // never blocks the worker: the cell waits in the VM while the worker reads
 // the next frame. This binary is the one place that chooses the VM: Luau,
-// package kernel/luauvm; and its pace: Go's GOGC=100 with neither of the
-// runtime's heap floors (pace.NewUnfloored), since a worker per session is
-// one of many processes and mostly idle.
+// package kernel/luauvm; and its pace: Go's GOGC=100 (pace.NewPercent),
+// which drops both of the runtime's heap floors, since a worker per
+// session is one of many processes and mostly idle.
 //
 // Build: internal/experimental/kernelprobe/native/build_worker.sh OUT.
 
@@ -17,7 +17,7 @@ import os
 import pace
 
 func main() needs io.Console | os.Ambient | go.Foreign {
-	with context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.NewUnfloored(100) } {
+	with context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.NewPercent(100) } {
 		worker.Serve()
 	}
 }

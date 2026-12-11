@@ -54,13 +54,14 @@ func TestHeapFloorRaisesTheGoal(t *testing.T) {
 	}
 }
 
-// TestHeapFloorIsReleased: a main that releases the heap floor
-// (ReleaseHeapFloor) leaves no ballast, and after a collection the
-// collector's own goal is back under the floor. It reads the goal from
-// runtime/metrics: a count, not a time.
+// TestHeapFloorIsReleased: the hook the pacer runs when a program sets its
+// own percent (rt.OwnPace) is the heap floor's release: it leaves no
+// ballast, and after a collection the collector's own goal is back under
+// the floor. It reads the goal from runtime/metrics: a count, not a time.
 //
-// Mutant it kills (testdata/mutants.json): gx7-floor-release-keeps-the-ballast
-// (the release keeps the ballast live).
+// Mutants it kills (testdata/mutants.json): gx7-floor-release-keeps-the-ballast
+// (the release keeps the ballast live), gx7-own-pace-not-wired (the pacer's
+// stop releases nothing).
 func TestHeapFloorIsReleased(t *testing.T) {
 	saved := ballast
 	defer func() { ballast = saved }()
@@ -68,10 +69,13 @@ func TestHeapFloorIsReleased(t *testing.T) {
 	if !heapFloor(func(string) string { return "" }) {
 		t.Fatal("no policy in the environment: no heap floor installed")
 	}
-	ReleaseHeapFloor()
-	ReleaseHeapFloor()
+	if rt.OwnPace == nil {
+		t.Fatal("the pacer's stop releases nothing: rt.OwnPace is not set")
+	}
+	rt.OwnPace()
+	rt.OwnPace()
 	if ballast != nil {
-		t.Fatal("ReleaseHeapFloor keeps the ballast")
+		t.Fatal("the pacer's stop keeps the ballast")
 	}
 	runtime.GC()
 	goal := []metrics.Sample{{Name: "/gc/heap/goal:bytes"}}

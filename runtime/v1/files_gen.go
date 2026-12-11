@@ -678,7 +678,6 @@ var bodyTable = []bodyRow{
 	{"RegisterTypeNames", bodyFact{body: Body{Params: []Param{{Type: "string"}, {Type: "...string"}}, Package: Path}}},
 	{"RegisteredGraph", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "S", Constraint: "any"}, {Name: "E", Constraint: "any"}}, Results: []string{"*MachineGraph"}, Package: Path}}},
 	{"Release", bodyFact{body: Body{Hidden: []Hidden{"task"}, Params: []Param{{Type: "func()", Func: &Body{}}}, Wait: "none", Release: "caller", Package: Path}}},
-	{"ReleaseHeapFloor", bodyFact{body: Body{Host: true, Wait: "none", Package: Path}}},
 	{"ReleaseLatestFirst", bodyFact{body: Body{Params: []Param{{Type: "...*Owned"}}, Wait: "none", Package: Path}}},
 	{"ReleaseTask", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "*Task[T]"}}, Wait: "none", Package: Path}}},
 	{"Reserve", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "[]T"}, {Type: "int"}}, Results: []string{"[]T"}, Pure: true, Wait: "none", Package: Path}}},

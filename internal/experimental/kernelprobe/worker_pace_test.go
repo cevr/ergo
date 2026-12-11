@@ -9,11 +9,11 @@ import (
 	"testing"
 )
 
-// TestWorkerCollectsBelowTheHeapFloors: the worker's main chooses Go's own
-// pace with neither of the runtime's heap floors (pace.NewUnfloored), so
-// with no GOGC or GOMEMLIMIT in its environment, cells that keep no
-// global, each given one 20 kB result, leave its private memory less than
-// 16 MiB (the ballast's size) above its reading at ready. It builds and
+// TestWorkerCollectsBelowTheHeapFloors: the worker's main chooses its own
+// percent (pace.NewPercent(100)), so the runtime drops both of its heap
+// floors: with no GOGC or GOMEMLIMIT in its environment, cells that keep
+// no global, each given one 20 kB result, leave its private memory less
+// than 16 MiB (the ballast's size) above its reading at ready. It builds and
 // runs the worker because the question is the resident memory of the real
 // process under the pace its own main chose, which no in-process check
 // reaches.

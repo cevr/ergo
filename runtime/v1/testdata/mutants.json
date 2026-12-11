@@ -893,7 +893,18 @@
       "file": "runtime/v1/heap.go",
       "from": "\tballast = nil\n",
       "to": "",
-      "rule": "runtime.md Entry 6: a main that chooses its own pace releases the ballast, so the collector's goal is Go's own.",
+      "rule": "runtime.md Exit causes 6: a main that chooses its own percent gets no ballast, so the collector's goal is Go's own.",
+      "killers": [
+        "runtime/v1:TestHeapFloorIsReleased"
+      ]
+    },
+    {
+      "name": "gx7-own-pace-not-wired",
+      "origin": "wf10 ATLAS-KERNEL-WORKER-MAIN-CHOOSES-NO-HEAP-FLOOR",
+      "file": "runtime/v1/heap.go",
+      "from": "func init() { rt.OwnPace = releaseHeapFloor }\n",
+      "to": "",
+      "rule": "runtime.md Exit causes 6: a main that sets its own percent gets no ballast: the pacer's stop releases it.",
       "killers": [
         "runtime/v1:TestHeapFloorIsReleased"
       ]
