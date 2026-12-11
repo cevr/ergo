@@ -542,6 +542,16 @@
       "killers": ["compiler/nb2/backend:law:ScoreResolvesPreludeAliasCallees"]
     },
     {
+      "name": "backend-native-bodies-extern-type-methods",
+      "origin": "wf10 NB2-SELF-SCORE-NATIVE-BODIES-WALKS-ERGO-EXTERN-TYPE-METHODS r1",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "nativeBodies",
+      "from": "\t\tlet at = loadedIndex(p, n[0:dot])\n\t\tif at < 0 {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tlet at = loadedIndex(p, n[0:dot])\n\t\tif at >= 0 {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "An Ergo-bodied extern type row seeds its type's member methods (and their callees) as native bodies.",
+      "killers": ["compiler/nb2/backend:law:NativeBodiesIncludesExternTypeMethods"]
+    },
+    {
       "name": "backend-closure-prelude-alias-kept",
       "origin": "wf10 NB2-BUILD-CLOSURE-OMITS-PRELUDE-ALIAS-FUNCTIONS r1",
       "file": "compiler/nb2/backend/closure.ergo",
