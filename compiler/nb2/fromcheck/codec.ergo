@@ -1124,6 +1124,589 @@ law BuiltinEncodeWritesTheWiredRow(n int, s string, b bool) {
 	gotNone == wantNone && gotSome == wantSome
 }
 
+// inDecodeWrapper is whether fb lowers the body of the function the
+// checker marked `// ergo:builtin decode` (std codec's Decode): its
+// position names that declaration of its file.
+func inDecodeWrapper(pb mut Pb, fb mut Fb) bool fails Refused {
+	let d = try typedOf(pb, fb)
+	let p = d.K.Parsed[fb.file]
+	for f in d.K.Fns {
+		if f.File != fb.file || f.Builtin != "decode" {
+			continue
+		}
+		if pb.paths[fb.pkg]+"."+syntax.NameText(p, f.Name) == fb.pos.Def {
+			return true
+		}
+	}
+	false
+}
+
+// builtinDecode lowers decode[T](r), the builtin call n of a codec
+// wrapper: a value of T (the instance's type argument) read from the
+// Reader r by its operations, in the order the Go route's wireDecodeBody
+// reads them, failing with the wrapper's wired[T] row (the Reader's own
+// failures, WireWrongKind of an integer out of its type's range or a tuple
+// of another length, WireMissingField of a record field the object lacks,
+// WireUnknownTag of a union's tag that names no variant). The body of a
+// builtin wrapper is the one body the checker never types, so T is the
+// substitution's. A shape this file does not read is refused by name.
+func builtinDecode(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	if syntax.Len(ce.Args) != 1 {
+		fail refuse("decode: \(syntax.Len(ce.Args)) arguments")
+	}
+	if fb.subst.Len() != 1 {
+		fail refuse("decode: a wrapper of \(fb.subst.Len()) type arguments")
+	}
+	let r = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), -1)
+	let rt = fb.locals[r]
+	if pb.tab.Types[rt].Kind != mir.KCap {
+		fail refuse("decode: a reader of type \(pb.tab.Types[rt].Name)")
+	}
+	try decodeValue(pb, fb, fb.subst[0], r, []int{})
+}
+
+// decodeValue reads a value of type t from the Reader r: the events of
+// t's wire form. seen holds the records and unions this walk entered, so
+// a type that holds itself is refused by name.
+func decodeValue(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refused {
+	let tt = pb.tab.Types[t]
+	if tt.Kind == mir.KParam {
+		fail refuse("decode: the type parameter \(tt.Name) (a codec witness's)")
+	}
+	if tt.Kind == mir.KRecord || tt.Kind == mir.KUnion {
+		let (at, name) = try wireOwner(pb, t)
+		match try wireFormName(pb, at, name) {
+		case option.Some as form:
+			fail refuse("decode: the wire form \(form.Value) of \(name)")
+		case option.None:
+		}
+		if try hasWirePair(pb, at, name) {
+			fail refuse("decode: the by-name pair of \(name)")
+		}
+		if slices.Contains(seen, t) {
+			fail refuse("decode: the recursive type \(tt.Name)")
+		}
+	}
+	if tt.Kind == mir.KBool || tt.Kind == mir.KInt || tt.Kind == mir.KUint || tt.Kind == mir.KFloat || tt.Kind == mir.KString {
+		return try decodeBasic(pb, fb, t, r)
+	}
+	if tt.Kind == mir.KSlice {
+		if arrayLen(pb.tab, t) >= 0 {
+			fail refuse("decode: an array \(tt.Name)")
+		}
+		return try decodeSlice(pb, fb, t, r, seen)
+	}
+	if tt.Kind == mir.KMap {
+		return try decodeMap(pb, fb, t, r, seen)
+	}
+	if tt.Kind == mir.KTuple {
+		return try decodeTuple(pb, fb, t, r, seen)
+	}
+	if tt.Kind == mir.KRecord {
+		let _ = try readerOp(pb, fb, r, "BeginObject", []int{})
+		let (at, name) = try wireOwner(pb, t)
+		return try decodeFields(pb, fb, t, try recordWireKeys(pb, at, name), r, seen.Append(t))
+	}
+	if tt.Kind == mir.KUnion {
+		return try decodeUnion(pb, fb, t, r, seen.Append(t))
+	}
+	fail refuse("decode: a value of \(tt.Name)")
+}
+
+// decodeBasic reads a scalar by the Reader's operation of its kind (Bool,
+// Int, Uint, Float, String); an integer narrower than 64 bits outside its
+// type's range is WireWrongKind wanting the type (the Go route's intRange
+// and uintMax), and the value is converted to t.
+func decodeBasic(pb mut Pb, fb mut Fb, t int, r int) int fails Refused {
+	let tt = pb.tab.Types[t]
+	let op = if tt.Kind == mir.KBool { "Bool" } else if tt.Kind == mir.KString { "String" } else if tt.Kind == mir.KFloat { "Float" } else if tt.Kind == mir.KUint { "Uint" } else { "Int" }
+	let raw = try readerOp(pb, fb, r, op, []int{})
+	let want = constStr(pb, fb, tt.Name)
+	if tt.Kind == mir.KInt && tt.Size < 8 {
+		let half = 1 << (8*tt.Size - 1)
+		let rawT = fb.locals[raw]
+		try wireFailIf(pb, fb, cmpTo(fb, raw, constInt(fb, rawT, 0-half), mir.BLt), r, "WireWrongKind", "Want", want)
+		try wireFailIf(pb, fb, cmpTo(fb, raw, constInt(fb, rawT, half-1), mir.BGt), r, "WireWrongKind", "Want", want)
+	}
+	if tt.Kind == mir.KUint && tt.Size < 8 {
+		let max = (1 << (8 * tt.Size)) - 1
+		try wireFailIf(pb, fb, cmpTo(fb, raw, constInt(fb, fb.locals[raw], max), mir.BGt), r, "WireWrongKind", "Want", want)
+	}
+	convertTo(pb, fb, raw, t)
+}
+
+// decodeSlice reads the array of a slice: BeginList, an element while
+// More, and End.
+func decodeSlice(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refused {
+	let _ = try readerOp(pb, fb, r, "BeginList", []int{})
+	let out = try zeroOf(pb, fb, t)
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, try readerOp(pb, fb, r, "More", []int{}), body, end))
+	label(fb, body)
+	let e = try decodeValue(pb, fb, pb.tab.Types[t].Elem, r, seen)
+	let d = newLocal(fb, t)
+	emit(fb, ins(mir.OAppend, d, out, e, -1))
+	emit(fb, ins(mir.OMove, out, d, -1, -1))
+	jump(fb, top)
+	label(fb, end)
+	let _ = try readerOp(pb, fb, r, "End", []int{})
+	out
+}
+
+// decodeMap reads the object of a Map of string keys: BeginObject, a key
+// and its element while More, each put (a repeated key's last element
+// stays, as the Go route's out[k] = e), and End.
+func decodeMap(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refused {
+	let tt = pb.tab.Types[t]
+	if pb.tab.Types[tt.Elem].Kind != mir.KString {
+		fail refuse("decode: a Map of \(pb.tab.Types[tt.Elem].Name) keys")
+	}
+	let _ = try readerOp(pb, fb, r, "BeginObject", []int{})
+	let out = mapZero(fb, t)
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, try readerOp(pb, fb, r, "More", []int{}), body, end))
+	label(fb, body)
+	let k = convertTo(pb, fb, try readerOp(pb, fb, r, "Key", []int{}), tt.Elem)
+	let e = try decodeValue(pb, fb, tt.Value, r, seen)
+	let d = newLocal(fb, t)
+	emit(fb, ins(mir.OMapPut, d, out, k, e))
+	emit(fb, ins(mir.OMove, out, d, -1, -1))
+	jump(fb, top)
+	label(fb, end)
+	let _ = try readerOp(pb, fb, r, "End", []int{})
+	out
+}
+
+// decodeTuple reads the array of a tuple: BeginList, each element after a
+// More that holds, a More that does not, and End; a list of another
+// length is WireWrongKind wanting "a list of N" (the Go route's).
+func decodeTuple(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refused {
+	let tt = pb.tab.Types[t]
+	let _ = try readerOp(pb, fb, r, "BeginList", []int{})
+	let want = "a list of \(tt.Fields.Len())"
+	let mut xs = []int{}
+	for f in tt.Fields {
+		let more = try readerOp(pb, fb, r, "More", []int{})
+		let no = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OUn, no, more, -1, mir.UNot))
+		try wireFailIf(pb, fb, no, r, "WireWrongKind", "Want", constStr(pb, fb, want))
+		xs = xs.Append(try decodeValue(pb, fb, f.T, r, seen))
+	}
+	try wireFailIf(pb, fb, try readerOp(pb, fb, r, "More", []int{}), r, "WireWrongKind", "Want", constStr(pb, fb, want))
+	let _ = try readerOp(pb, fb, r, "End", []int{})
+	let d = newLocal(fb, t)
+	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: xs})
+	d
+}
+
+// decodeFields reads the members of the object of a record (or a union
+// variant), after its BeginObject (and Tag): while More, the key's field
+// read (a repeated key's last value stays) or an unknown key's value
+// skipped; End; then WireMissingField for the first field (in declaration
+// order) no key named.
+func decodeFields(pb mut Pb, fb mut Fb, t int, keys []string, r int, seen []int) int fails Refused {
+	let tt = pb.tab.Types[t]
+	if keys.Len() != tt.Fields.Len() {
+		fail refuse("decode: \(keys.Len()) wire keys for the \(tt.Fields.Len()) fields of \(tt.Name)")
+	}
+	let mut vals = []int{}
+	let mut got = []int{}
+	for f in tt.Fields {
+		let z = newLocal(fb, f.T)
+		emit(fb, ins(mir.OZero, z, -1, -1, -1))
+		vals = vals.Append(z)
+		got = got.Append(constInt(fb, mir.TBool, 0))
+	}
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, try readerOp(pb, fb, r, "More", []int{}), body, end))
+	label(fb, body)
+	let k = try readerOp(pb, fb, r, "Key", []int{})
+	for i, f in tt.Fields {
+		let arm = newLabel(fb)
+		let miss = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, cmpTo(fb, k, constStr(pb, fb, keys[i]), mir.BEq), arm, miss))
+		label(fb, arm)
+		let v = try decodeValue(pb, fb, f.T, r, seen)
+		emit(fb, ins(mir.OMove, vals[i], v, -1, -1))
+		emit(fb, ins(mir.OMove, got[i], constInt(fb, mir.TBool, 1), -1, -1))
+		jump(fb, top)
+		label(fb, miss)
+	}
+	let _ = try readerOp(pb, fb, r, "Skip", []int{})
+	jump(fb, top)
+	label(fb, end)
+	let _ = try readerOp(pb, fb, r, "End", []int{})
+	for i in 0..tt.Fields.Len() {
+		let no = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OUn, no, got[i], -1, mir.UNot))
+		try wireFailIf(pb, fb, no, r, "WireMissingField", "Field", constStr(pb, fb, keys[i]))
+	}
+	let d = newLocal(fb, t)
+	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: vals})
+	d
+}
+
+// decodeUnion reads the object of a union: BeginObject, its Tag, and the
+// members of the variant the tag names (its declared name); a tag that
+// names none is WireUnknownTag.
+func decodeUnion(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refused {
+	let tt = pb.tab.Types[t]
+	let _ = try readerOp(pb, fb, r, "BeginObject", []int{})
+	let tag = try readerOp(pb, fb, r, "Tag", []int{})
+	let out = newLocal(fb, t)
+	emit(fb, ins(mir.OZero, out, -1, -1, -1))
+	let end = newLabel(fb)
+	for i, vt in tt.Variants {
+		if pb.tab.Types[vt].Kind != mir.KRecord {
+			fail refuse("decode: the variant \(pb.tab.Types[vt].Name) of \(tt.Name), no record")
+		}
+		let (at, name) = try wireOwner(pb, vt)
+		let arm = newLabel(fb)
+		let miss = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, cmpTo(fb, tag, constStr(pb, fb, name), mir.BEq), arm, miss))
+		label(fb, arm)
+		let v = try decodeFields(pb, fb, vt, try recordWireKeys(pb, at, name), r, seen)
+		emit(fb, ins(mir.OVariant, out, v, i, -1))
+		jump(fb, end)
+		label(fb, miss)
+	}
+	let path = try readerOp(pb, fb, r, "Path", []int{})
+	try wireFail(pb, fb, "WireUnknownTag", path, "Tag", tag)
+	label(fb, end)
+	out
+}
+
+// readerOp calls the Reader's operation op on r with args, each
+// converted to the operation's parameter type, and keeps the operation in
+// r's type (callOp); a failure of the operation is the wrapper's own,
+// passed on as try passes one.
+func readerOp(pb mut Pb, fb mut Fb, r int, op string, args []int) int fails Refused {
+	let rt = fb.locals[r]
+	try callOp(pb, pb.tab.Types[rt].Key+"\t"+op)
+	let mut ft = -1
+	for f in pb.tab.Types[rt].Fields {
+		if f.Name == op {
+			ft = f.T
+		}
+	}
+	if ft < 0 {
+		fail refuse("decode: the Reader has no operation \(op)")
+	}
+	let sig = pb.tab.Types[ft]
+	if sig.Kind != mir.KFunc || sig.Params.Len() != args.Len() {
+		fail refuse("decode: the Reader's \(op) is no function of \(args.Len()) parameters")
+	}
+	let mut xs = []int{}
+	for i, a in args {
+		xs = xs.Append(convertTo(pb, fb, a, sig.Params[i]))
+	}
+	let d = newLocal(fb, sig.Elem)
+	let call = mir.Ins{..ins(mir.OIfaceCall, d, r, -1, -1), Xs: xs, S: op}
+	if sig.Variants.Len() == 0 {
+		emit(fb, call)
+		return d
+	}
+	let h = handler{node: -1, label: newLabel(fb), local: newLocal(fb, failUnion(pb, sig.Variants)), failset: sig.Variants, viaWith: false}
+	emit(fb, mir.Ins{..call, B: h.label, C: h.local})
+	try passOn(pb, fb, h, option.None)
+	d
+}
+
+// wireFailIf fails with the prelude failure name, its Path r's and its
+// field other v, when the bool c holds; else it goes on.
+func wireFailIf(pb mut Pb, fb mut Fb, c int, r int, name string, other string, v int) fails Refused {
+	let bad = newLabel(fb)
+	let ok = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, c, bad, ok))
+	label(fb, bad)
+	let path = try readerOp(pb, fb, r, "Path", []int{})
+	try wireFail(pb, fb, name, path, other, v)
+	label(fb, ok)
+}
+
+// wireFail fails with the prelude failure name of the wrapper's fails
+// row, its Path path and its field other v.
+func wireFail(pb mut Pb, fb mut Fb, name string, path int, other string, v int) fails Refused {
+	for j, f in fb.failset {
+		let ft = pb.tab.Types[f]
+		if ft.Kind != mir.KRecord || ft.Name != name {
+			continue
+		}
+		let mut xs = []int{}
+		for fd in ft.Fields {
+			if fd.Name == "Path" {
+				xs = xs.Append(path)
+			} else if fd.Name == other {
+				xs = xs.Append(v)
+			} else {
+				fail refuse("decode: the field \(fd.Name) of \(name)")
+			}
+		}
+		let l = newLocal(fb, f)
+		emit(fb, mir.Ins{..ins(mir.ORec, l, -1, -1, -1), Xs: xs})
+		emit(fb, ins(mir.OFail, -1, l, j, -1))
+		return
+	}
+	fail refuse("decode: \(name) is not in the wrapper's fails row")
+}
+
+// The std the decode law mounts: the prelude's Reader (the operations a
+// decode reads) and the shape failures, codec's Decode wrapper, option's
+// Option and sync's Ref.
+let builtinDecodeStdPrelude = `// law-exempt: a law over Reader alone has no events to read.
+type Reader {
+	mut Path() string,
+	mut Bool() bool fails WireWrongKind,
+	mut Int() int64 fails WireWrongKind,
+	mut Uint() uint64 fails WireWrongKind,
+	mut Float() float64 fails WireWrongKind,
+	mut String() string fails WireWrongKind,
+	mut BeginList() fails WireWrongKind,
+	mut BeginObject() fails WireWrongKind,
+	mut Tag() string fails WireMissingField,
+	mut More() bool,
+	mut Key() string,
+	mut Skip(),
+	mut End(),
+}
+
+type WireWrongKind { Path string, Want string }
+
+type WireMissingField { Path string, Field string }
+
+type WireUnknownTag { Path string, Tag string }
+
+func wireWrongKind(e WireWrongKind) fails WireWrongKind          { e }
+func wireMissingField(e WireMissingField) fails WireMissingField { e }
+func wireUnknownTag(e WireUnknownTag) fails WireUnknownTag       { e }
+`
+
+let builtinDecodeStdCodec = `// Decode reads a value of type T from r.
+//
+// ergo:builtin decode
+func Decode[T wire](r Reader) T fails wired[T] needs wired[T] { try decode[T](r) }
+`
+
+// builtinDecodeSource is the decode law's program: Main(c) decodes a
+// record of an int, a string, a slice, an option, an int8, a Map and a
+// tuple from the events of case c, read by a Reader over an event list,
+// and renders the value or the failure. k is the int and s the string.
+// Case 0 has its keys out of order, an unknown key whose value is an
+// object holding a list (skipped), and a Map key twice (the last stays);
+// case 1 an unknown key for b and no b (WireMissingField); case 2 an
+// option tag that names no variant (WireUnknownTag); case 3 an int8 of
+// 300; case 4 a Map element of 256 for a uint8; case 5 a tuple of 3.
+func builtinDecodeSource(k int, s string) string {
+	let head = `import codec
+import option
+import sync
+
+type Config { A int, B string, C []bool, D option.Option[int], E int8, F Map[string, uint8], G (string, float64) }
+
+type Ev { K string, S string, N int64 }
+
+type Rd { ev []Ev, tail []Ev, at sync.Ref[int] }
+
+func ev(k string, s string, n int64) Ev { Ev{K: k, S: s, N: n} }
+
+func at(r Rd, i int) Ev {
+	if i < len(r.ev) {
+		return r.ev[i]
+	}
+	if i < len(r.ev)+len(r.tail) {
+		return r.tail[i-len(r.ev)]
+	}
+	ev("end", "", 0)
+}
+
+func next(r Rd) Ev {
+	let i = r.at.Get()
+	r.at.Set(i + 1)
+	at(r, i)
+}
+
+func peek(r Rd) Ev { at(r, r.at.Get()) }
+
+func Path(r Rd) string { "@\(r.at.Get())" }
+
+func take(r Rd, k string) Ev fails WireWrongKind {
+	let e = next(r)
+	if e.K != k {
+		fail WireWrongKind{Path: Path(r), Want: k}
+	}
+	e
+}
+
+func Bool(r Rd) bool fails WireWrongKind { (try take(r, "bool")).N == 1 }
+
+func Int(r Rd) int64 fails WireWrongKind { (try take(r, "int")).N }
+
+func Uint(r Rd) uint64 fails WireWrongKind { uint64((try take(r, "int")).N) }
+
+func Float(r Rd) float64 fails WireWrongKind { float64((try take(r, "float")).N) }
+
+func String(r Rd) string fails WireWrongKind { (try take(r, "str")).S }
+
+func BeginList(r Rd) fails WireWrongKind { let _ = try take(r, "list") }
+
+func BeginObject(r Rd) fails WireWrongKind { let _ = try take(r, "obj") }
+
+func Tag(r Rd) string fails WireMissingField {
+	let e = peek(r)
+	if e.K != "tag" {
+		fail WireMissingField{Path: Path(r), Field: "_tag"}
+	}
+	let _ = next(r)
+	e.S
+}
+
+func More(r Rd) bool { peek(r).K != "end" }
+
+func Key(r Rd) string { next(r).S }
+
+func Skip(r Rd) {
+	let e = next(r)
+	let mut d = if e.K == "obj" || e.K == "list" { 1 } else { 0 }
+	for d > 0 {
+		let x = next(r)
+		if x.K == "obj" || x.K == "list" {
+			d = d + 1
+		} else if x.K == "end" {
+			d = d - 1
+		}
+	}
+}
+
+func End(r Rd) { let _ = next(r) }
+
+func events(c int) []Ev {
+	let bkey = if c == 1 { "bb" } else { "b" }
+	let tag = if c == 2 { "Maybe" } else { "Some" }
+	let e = int64(if c == 3 { 300 } else { -3 })
+	let y = int64(if c == 4 { 256 } else { 3 })
+	[]Ev{ev("obj", "", 0), ev("key", "e", 0), ev("int", "", e), ev("key", "zz", 0), ev("obj", "", 0), ev("key", "q", 0), ev("list", "", 0), ev("int", "", 1), ev("end", "", 0), ev("end", "", 0), ev("key", bkey, 0), ev("str", ` + strconv.Quote(s) + `, 0), ev("key", "a", 0), ev("int", "", ` + "\(k)" + `), ev("key", "c", 0), ev("list", "", 0), ev("bool", "", 1), ev("bool", "", 0), ev("end", "", 0), ev("key", "d", 0), ev("obj", "", 0), ev("tag", tag, 0), ev("key", "value", 0), ev("int", "", 7), ev("end", "", 0), ev("key", "f", 0), ev("obj", "", 0), ev("key", "x", 0), ev("int", "", 200), ev("key", "y", 0), ev("int", "", y), ev("key", "x", 0), ev("int", "", 9), ev("end", "", 0), ev("key", "g", 0), ev("list", "", 0), ev("str", "p", 0), ev("float", "", 2)}
+}
+
+// tail is the events after the tuple's second element: a third in case 5.
+func tail(c int) []Ev {
+	if c == 5 {
+		return []Ev{ev("int", "", 0), ev("end", "", 0), ev("end", "", 0)}
+	}
+	[]Ev{ev("end", "", 0), ev("end", "", 0)}
+}
+
+func flag(b bool) string { if b { "T" } else { "F" } }
+
+func Main(c int) string {
+	let r = Rd{ev: events(c), tail: tail(c), at: sync.NewRef[int](0)}
+	let v = codec.Decode[Config](r) catch {
+	case WireMissingField as e:
+		return "missing:" + e.Field
+	case WireUnknownTag as e:
+		return "tag:" + e.Tag
+	case WireWrongKind as e:
+		return "kind:" + e.Want
+	}
+	let d = match v.D {
+	case option.Some as x:
+		"some:\(x.Value)"
+	case option.None:
+		"none"
+	}
+	let mut fx = -1
+	for key, x in v.F {
+		if key == "x" {
+			fx = int(x)
+		}
+	}
+	let (gs, gf) = v.G
+	"\(v.A)|" + v.B + "|\(len(v.C))" + flag(v.C[0]) + flag(v.C[1]) + "|" + d + "|\(int(v.E))|\(len(v.F)):\(fx)|" + gs + ":\(int(gf))"
+}
+`
+	head
+}
+
+// builtinDecodeProg lowers the decode law's program on its mounted std,
+// checks it and verifies every function's IR: its program, or why it has
+// none.
+func builtinDecodeProg(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/option") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir option") }
+	mem.MkdirAll("/std/codec") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir codec") }
+	mem.MkdirAll("/std/sync") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir sync") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", builtinDecodeStdPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/option/option.ergo", builtinEncodeStdOption) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write option") }
+	mem.WriteFile("/std/codec/codec.ergo", builtinDecodeStdCodec) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write codec") }
+	mem.WriteFile("/std/sync/sync.ergo", builtinEncodeStdSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write sync") }
+	let rows = Rows(builtinEncodeRows) catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// BuiltinDecodeReadsTheWiredRow: a codec.Decode instance of a record reads
+// the value its type's wired row names from a Reader's events, as the Go
+// route's wireDecodeBody reads them — fields by key in any order, an
+// unknown key's value skipped, a slice, an option's tag and payload, a Map
+// whose repeated key keeps its last element and a tuple — and fails with
+// the row's failures: WireMissingField for a field no key names,
+// WireUnknownTag for a tag that names no variant, WireWrongKind for an
+// int8 or a uint8 out of range and a tuple list of another length. The int
+// and string are the law's; the run is the interpreter's.
+law BuiltinDecodeReadsTheWiredRow(n int, s string) {
+	let k = n % 100
+	let (mp, err) = builtinDecodeProg(builtinDecodeSource(k, s))
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let want = []string{"\(k)|" + s + "|2TF|some:7|-3|2:9|p:2", "missing:b", "tag:Maybe", "kind:int8", "kind:uint8", "kind:a list of 2"}
+	let mut ok = true
+	for c, w in want {
+		let mut m = interp.New(prog, 1000000)
+		let got = builtinEncodeText(interp.Call(&m, prog.Entry, []interp.V{interp.IntV(c)}))
+		assert got == w
+		ok = ok && got == w
+	}
+	ok
+}
+
 // builtinEncodeInlineSource is the inline-variant law's program: an inline
 // union with a field-bearing variant and an empty variant encoded into a
 // Writer.

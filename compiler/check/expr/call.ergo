@@ -1826,6 +1826,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 				let argForInfer = if i+m < params.Len() && machineView(s, k, at.Value, params[i+m]) {
 					match machineViewType(s, k, at.Value) {
 					case option.Some{Value: mv}:
+						machineValueEntry(k, t, a, mv)
 						mv
 					case option.None:
 						at.Value
@@ -2388,6 +2389,28 @@ func recordOf(s store.Store, k Pkg, ty dense.ID[store.TKey]) (int, []dense.ID[st
 // admits it, never refused.
 func machineView(s mut store.Store, k Pkg, arg dense.ID[store.TKey], param dense.ID[store.TKey]) bool {
 	isMachineDeclType(*s, k, k.facts, infer.Unmarked(*s, arg)) && isPreludeMachineType(*s, k, param)
+}
+
+// machineValueEntry records the machine declaration value at (an
+// argument machineView admits) as the Machine or InputMachine view it
+// converts to there, mv: the conversion Go's lowering makes at the site
+// (ConvMachine), so a lowering reads the record the callee receives.
+func machineValueEntry(k Pkg, t mut Typer, at dense.ID[syntax.Node], mv dense.ID[store.TKey]) {
+	if !t.record {
+		return
+	}
+	let tr = tree(k, t.file)
+	let outer = pnode(k, t.file, at)
+	let inner = pnode(k, t.file, unparen(tr, at))
+	for i in 0..t.Entries.Len() {
+		let j = t.Entries.Len() - 1 - i
+		if t.Entries[j].At == outer || t.Entries[j].At == inner {
+			t.Entries[j] = Entry{..t.Entries[j], T: mv}
+		}
+		if t.Entries[j].At == inner {
+			return
+		}
+	}
 }
 
 func machineEntrySig(s mut store.Store, k Pkg, ds store.Store, dk Pkg, df declFact, depIdx int, targs []dense.ID[store.TKey], x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {

@@ -496,6 +496,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		}
 		fail refuse("call: unresolved selector \(name)")
 	case syntax.IndexExpr as ix:
+		if syntax.KindOf(tr, ix.X) == syntax.KIdent && try text(pb, fb, ix.X) == "decode" && (try inDecodeWrapper(pb, fb)) {
+			// The builtin call in the body of a codec wrapper, which the
+			// checker leaves untyped: the type's wire read (codec.ergo).
+			return try builtinDecode(pb, fb, n, ce)
+		}
 		if syntax.KindOf(tr, ix.X) == syntax.KIdent && try text(pb, fb, ix.X) == "MakeSlice" {
 			return try makeSliceCall(pb, fb, n, ce, ix)
 		}

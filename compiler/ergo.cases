@@ -7,9 +7,15 @@ property main.AllocationRespectsInterference tape h1:nDhBj0LSI6jEnkMaSG4beoRIG98
 property main.BorrowsOfValuesArePointers tape h1:YuIbjxl4Cu28xcqp+XLX8Kmb6Na91m0MaJc0HHkuvGA= 1,1
 property main.BuiltinEncodeOmittableAndNullableAgree tape h1:aZ1FgXTs5h8zthPObv5qdIG2lxbAZ8am36WjNke8+xc= -
 property main.BuiltinEncodeWireBareValueAgrees tape h1:PPLExkyVQxeCMw7HwvfUcWFsKhaVReoqT/PByYPWYWQ= -
+property main.BuiltinDecodeReadsTheWiredRow tape h1:mkue+g48XRabjK5SsIBBRnW280sZvL8UYHoqjFO7fpY= -
+property main.BuiltinDecodeReadsTheWiredRow tape h1:XBSaiBksjmTrI2RwI4OF6z4rQ2aS9XiqwXg9wCII6o0= -
 property main.BuiltinEncodeWritesTheWiredRow tape h1:ZC3hMrt0bMxbiAxRiGvTiZ0twzykhttVNFYJbB6DTzY= -
 property main.CallConstraintRefusalsAreAtTheCallee tape h1:AOdQubARjoydneGhgEYK5y5beYJ9w7OxQh1dpFjREGs= -
 property main.CallConstraintRefusalsAreAtTheCallee tape h1:rlnomDBv2YRwZdG0nnW72C0byaXRgQAGqK53ACsXlDg= -
+property main.CatchOnGenericOperationCallLowers tape h1:ZeVHu1u+QET4PofmV8KaYmR0TTmdLxOIW4gCoibzdU0= -
+property main.CatchOnGenericOperationCallLowers tape h1:NIj/ANa0WIowAbsGcWvFMl9403m8uZ08XR7/7efMr0s= -
+property main.CatchOnGenericOperationCallLowers tape h1:BY0f2UAbWz1WbJd1fb772tQFOdHKeuljqzbW7IQxZLI= -
+property main.CatchOnGenericOperationCallLowers tape h1:3tw9/L5fzwM5kjCzIVfRL1cFNjb26TN8oodAHwl+uq8= -
 property main.CheckAllAgreesWithParts tape h1:HD3cM0YWKstfoMEdyThG7lw5zXdxdGmtHqNNfjBsy8Q= -
 property main.CheckAllLintParsesOnlyWhatAnEditReaches tape h1:7iQiyECgyVkJGAvWVpB6DP7mkh4csBV3zMIna9xG9zs= -
 property main.CheckErrorsEndTheRoute tape h1:YY6tiDMJL/br4yd5BQFlwuZBOPua4aGpyWY0Ldafk6I= 1,8000000000000000
@@ -45,6 +51,10 @@ property main.NestedUnionsExpandTransitively tape h1:r7nL8N/kASbKAbvexWja6aAVZ9R
 property main.LinkExecutableDispatchesArm64AndKeepsWhatIsReached tape h1:qBYw3+vigveoOy2ZYbc4xryGMlTeKXhskUbObCSLDiY= -
 property main.LinkExecutableDispatchesArm64AndKeepsWhatIsReached tape h1:x6ESB63RDxAsaMseYQsTUklJ77HEyLPBKNvtK6UQroc= -
 property main.MatchArmsWidenVariantToUnion tape h1:DHCayME90a8nAhp3aNwWc+KUIjkMxP7tzgXpYyIRmSY= -
+property main.MapGetEqualsNoneLowers tape h1:p87EuGB1oFfMRB+AwsXEmWd5BWzV+PKc8NkxIM3G0q0= -
+property main.MapGetEqualsNoneLowers tape h1:agNTNpFGfK9O10QyAa4uvZEh46Kg03vFhanEmJ/wTZU= -
+property main.MapGetEqualsNoneLowers tape h1:ttbUZqTXY0vMlfpu5L9RSO1F6Y46I2B2+YDxxywB1aE= -
+property main.MapGetEqualsNoneLowers tape h1:v8zfsW37/VfPNKTVNIkdf8/O/8hgUddMFZTZ4JGJMYE= -
 property main.OrphanPackageMatchesModel tape h1:mznDmbNcDmh0j9woKemNfU9FW32HrTd4AhevlwpaNp4= 5
 property main.OrphanPackageMatchesModel tape h1:aeKs8Wi4xx0nr7VcPl4Vf1zYAqFIivE9Umn9FFhvDVM= 5
 property main.OrphanPackageMatchesModel tape h1:z5OFXXqyhsGuwoT9c6Kfodko9lAlEAiCF4giI9FH71Q= 5

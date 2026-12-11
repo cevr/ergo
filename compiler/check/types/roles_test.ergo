@@ -1,6 +1,7 @@
 import compiler/check/bind
 import compiler/check/store
 import compiler/syntax
+import dense
 import option
 
 func typesLcgNext(s int) int { (s*1103515245 + 12345) % 2147483648 }
@@ -186,4 +187,54 @@ law GoImportAliasAndRoleShapesHold(n int) {
 
 func cycParsedFiles(p syntax.Parsed) []bind.File {
 	[]bind.File{bind.File{Name: "c.ergo", Parsed: p}}
+}
+
+// ReadRoleResolvesForeignOperationTypes: a foreign-table operation type
+// (a prelude PlainOp as KForeign, a generic GenOp[string] as a
+// ForeignBit KInstance) reads its role from the prelude interface deps
+// hold, porting member signatures and substituting the instance's
+// arguments; a foreign index past the table reads no role.
+law ReadRoleResolvesForeignOperationTypes(seed int) {
+	let _ = typesLcgNext(seed)
+	let preSrc = "type PlainOp { Ping(x int) int }\ntype GenOp[T] { Get() T, Put(v T) }\n"
+	let (_, _, _, _, preIface) = buildIface("prelude", []string{preSrc}, []Iface{})
+	let plainIdx = declIndexByName(preIface, "PlainOp")
+	let genIdx = declIndexByName(preIface, "GenOp")
+	assert plainIdx >= 0 && genIdx >= 0 && plainIdx < preIface.Roles.Len() && preIface.Roles[plainIdx].Name == "PlainOp"
+	assert genIdx < preIface.Roles.Len() && preIface.Roles[genIdx].Name == "GenOp" && preIface.Roles[genIdx].Members.Len() == 2
+	let foreign = []Foreign{
+		Foreign{Qual: "-", Name: "PlainOp", Arity: 0, Path: "prelude", Print: "PlainOp", Key: "prelude.PlainOp", Variants: []int{}, VarArgs: [][]int{}},
+		Foreign{Qual: "-", Name: "GenOp", Arity: 1, Path: "prelude", Print: "GenOp", Key: "prelude.GenOp", Variants: []int{}, VarArgs: [][]int{}},
+	}
+	let mut s = store.New("main", []string{})
+	let intT = store.TBasic(&s, 3)
+	let plainT = store.TForeign(&s, 0)
+	match ReadRole(&s, []Iface{preIface}, foreign, []Role{}, plainT) {
+	case option.Some{Value: plain}:
+		assert plain.Name == "PlainOp" && plain.Members.Len() == 1 && plain.Members[0].Name == "Ping"
+		let ops = store.OperandsOf(s, plain.Members[0].Sig)
+		assert ops.Len() >= 3 && ops[0] == intT && ops[1] == intT
+	case option.None:
+		assert false
+	}
+	let strT = store.TBasic(&s, 2)
+	let genType = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(1)}, []dense.ID[store.TKey]{strT})
+	match ReadRole(&s, []Iface{preIface}, foreign, []Role{}, genType) {
+	case option.Some{Value: grole}:
+		assert grole.Name == "GenOp" && grole.Members.Len() == 2
+		assert grole.Members[0].Name == "Get" && grole.Members[1].Name == "Put"
+		let gops = store.OperandsOf(s, grole.Members[0].Sig)
+		assert gops.Len() >= 3 && gops[0] == strT
+		let pops = store.OperandsOf(s, grole.Members[1].Sig)
+		assert pops.Len() >= 3 && pops[0] == strT
+	case option.None:
+		assert false
+	}
+	let bogusT = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(9)}, []dense.ID[store.TKey]{strT})
+	match ReadRole(&s, []Iface{preIface}, foreign, []Role{}, bogusT) {
+	case option.Some{Value: _}:
+		assert false
+	case option.None:
+	}
+	true
 }
