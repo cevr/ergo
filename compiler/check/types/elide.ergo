@@ -5,6 +5,7 @@
 // Option[int] subject, are Some[int] (the Go checker's elided-argument
 // inference, literal.go and patterns.go).
 
+import compiler/check/bind
 import compiler/check/store
 import compiler/syntax
 import dense
@@ -75,6 +76,76 @@ func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[stor
 	case _:
 		option.None
 	}
+}
+
+func elideTestOperandCount(s store.Store, got option.Option[dense.ID[store.TKey]]) int {
+	match got {
+	case option.Some{Value: v}:
+		store.OperandsOf(s, v).Len()
+	case option.None:
+		-1
+	}
+}
+
+func elideTestIs(got option.Option[dense.ID[store.TKey]], want dense.ID[store.TKey]) bool {
+	match got {
+	case option.Some{Value: v}:
+		v == want
+	case option.None:
+		false
+	}
+}
+
+test BareLocalRecordTakesContextArgs {
+	let src = "type Box[T] { V T }\ntype Use Box[int8]\n"
+	let p = syntax.Parse(src)
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let e = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let defs = Defined(p)
+	let ctx = Resolve(&s, e, defs[0].Base)
+	let got = Elided(&s, e, syntax.IndexExprOf(p.Tree, defs[0].Base).X, ctx)
+	assert elideTestIs(got, ctx)
+}
+
+test BareRecordInOpenContextTakesContextArgs {
+	let src = "type Box[T] { V T }\ntype Use Box[E]\n"
+	let p = syntax.Parse(src)
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let e = NewEnv(s, files, p, []string{"E"}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let defs = Defined(p)
+	let ctx = Resolve(&s, e, defs[0].Base)
+	let got = Elided(&s, e, syntax.IndexExprOf(p.Tree, defs[0].Base).X, ctx)
+	assert elideTestIs(got, ctx)
+}
+
+test BareForeignVariantTakesUnionArgs {
+	let src = "type Ctx Option[int]\ntype Use Some\n"
+	let p = syntax.Parse(src)
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let foreign = []Foreign{
+		Foreign{Qual: "-", Name: "Option", Arity: 1, Path: "", Print: "Option", Key: "Option", Variants: []int{1}},
+		Foreign{Qual: "-", Name: "Some", Arity: 1, Path: "", Print: "Some", Key: "Some", Variants: []int{}},
+	}
+	let e = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, foreign, []Iface{})
+	let defs = Defined(p)
+	let ctx = Resolve(&s, e, defs[0].Base)
+	let got = Elided(&s, e, defs[1].Base, ctx)
+	assert isSome(got)
+}
+
+test BareLocalVariantTakesOnlyMentionedArgs {
+	let src = "type U[A, B] = VA[A]{x A} | VB[B]{y B}\ntype Use U[int8, string]\ntype UseV VA\n"
+	let p = syntax.Parse(src)
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let e = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let defs = Defined(p)
+	let ctx = Resolve(&s, e, defs[0].Base)
+	let got = Elided(&s, e, defs[1].Base, ctx)
+	assert elideTestOperandCount(s, got) == 1
 }
 
 // localVariant is the instance of the package's variant l in the package's

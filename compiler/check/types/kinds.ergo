@@ -437,6 +437,90 @@ func class(seen int) int {
 	if s == 0 { kindType } else if s == kindType || s == kindErrors || s == kindUses { s } else { KindConflict }
 }
 
+// kindTestKinds is the solved declaration kinds of src under ext.
+func kindTestKinds(src string, ext []Ext) Kinds {
+	let p = syntax.Parse(src)
+	let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	SolveKinds(s, []syntax.Parsed{p}, ext)
+}
+
+func kindTestOf(k Kinds, name string, i int) int {
+	for j, n in k.Names {
+		if n == name && i < k.Of[j].Len() {
+			return k.Of[j][i]
+		}
+	}
+	-1
+}
+
+// kindTestFnKind is the i-th solved kind of function fname in src.
+func kindTestFnKind(src string, ext []Ext, fname string, i int) int {
+	let p = syntax.Parse(src)
+	let files = []syntax.Parsed{p}
+	let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let fks = SolveFuncKinds(s, files, ext, SolveKinds(s, files, ext))
+	for fk in fks {
+		if fk.Name == fname && i < fk.Kinds.Len() {
+			return fk.Kinds[i]
+		}
+	}
+	-1
+}
+
+test UnionKeepsSeenPositions {
+	assert kindTestOf(kindTestKinds("type G[A] { f func() int needs A }\ntype H[B] { g B, f G[B] }\n", []Ext{}), "H", 0) == KindConflict
+}
+
+test TypeAndErrorsCollapsesToErrors {
+	assert kindTestOf(kindTestKinds("type G[A] { x A, f func() int fails A }\n", []Ext{}), "G", 0) == kindErrors
+}
+
+test NeedsNameIsUsesKind {
+	assert kindTestOf(kindTestKinds("type G[A] { f func() int needs A }\n", []Ext{}), "G", 0) == kindUses
+}
+
+test FailsNameIsErrorsKind {
+	assert kindTestOf(kindTestKinds("type G[A] { f func() int fails A }\n", []Ext{}), "G", 0) == kindErrors
+}
+
+test LocalGenericArgTakesSlotKind {
+	assert kindTestOf(kindTestKinds("type G[A] { f func() int fails A }\ntype H[B] { f G[B] }\n", []Ext{}), "H", 0) == kindErrors
+}
+
+test OrLeavesLinkEveryLeaf {
+	let k = kindTestKinds("type G[T] { f func() int fails T }\ntype H[A, B] { f G[A | B] }\n", []Ext{})
+	assert kindTestOf(k, "H", 0) == kindErrors && kindTestOf(k, "H", 1) == kindErrors
+}
+
+test ExtSlotKindsGiveArgKinds {
+	assert kindTestOf(kindTestKinds("type H[A] { f F[A] }\n", []Ext{Ext{Head: "F", Kinds: []int{kindErrors}}}), "H", 0) == kindErrors
+}
+
+test IncludeIsNoTypePosition {
+	assert kindTestOf(kindTestKinds("type Base[T] { Get() T }\ntype Op[A] { ..Base[A], M() int needs A }\n", []Ext{}), "Op", 0) == kindUses
+}
+
+test LoneGenericArgIsWalked {
+	assert kindTestOf(kindTestKinds("type G[T] { f T }\ntype H[A] { f G[func() int fails A] }\n", []Ext{}), "H", 0) == kindErrors
+}
+
+test UnconstrainedParamDefaultsType {
+	assert kindTestOf(kindTestKinds("type G[A] { x int }\n", []Ext{}), "G", 0) == kindType
+}
+
+test FnParamTakesLocalSlotKind {
+	assert kindTestFnKind("type G[A] { f func() int needs A }\nfunc use[X](g G[X]) int { 0 }\n", []Ext{}, "use", 0) == kindUses
+}
+
+test FnParamOfConflictedSlotResolvesNothing {
+	assert kindTestFnKind("type G[A] { x A, f func() int needs A }\nfunc use[X](g G[X]) int { 0 }\n", []Ext{}, "use", 0) == KindConflict
+}
+
+test ConflictedSlotWalksArgAsType {
+	let src = "type G[A] { x A, f func() int needs A }\nfunc use[X, Y](g G[X | Y]) int { 0 }\n"
+	assert kindTestFnKind(src, []Ext{}, "use", 0) == kindType && kindTestFnKind(src, []Ext{}, "use", 1) == kindType
+}
+
 // gensOf is the package's generic type declarations in collect order,
 // each inline variant of a generic union after its union, with the place
 // of its first parameter among all of them (gen.base).
