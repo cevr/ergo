@@ -565,8 +565,8 @@
         "scripts/mutants:TestRunnerMatchesModel"
       ]
     },
-    {"name":"gt8b-red-judged","origin":"wf10 GATE2 GT8b (FT11b)","file":"scripts/mutants/judge.go","from":"\tif red := w.e.red(ids); len(red) > 0 {","to":"\tif red := w.e.red(ids); len(red) > 99 {","rule":"A row that a test failing on the unmutated tree covers or names gets no verdict.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
-    {"name":"gt8b-unjudged-exit","origin":"wf10 GATE2 GT8b (FT11b)","file":"scripts/mutants/main.go","from":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || len(hung) > 0 || invalid > 0 {","to":"\tif len(newSurvivors) > 0 || len(hung) > 0 || invalid > 0 {","rule":"An unjudged row fails the run.","killers":["scripts/mutants:TestUnjudgedFailsTheRun"]},
+    {"name":"gt8b-red-judged","origin":"wf10 GATE2 GT8b (FT11b)","file":"scripts/mutants/judge.go","from":"\tif red := w.e.redOpen(ids, r); len(red) > 0 {","to":"\tif red := w.e.redOpen(ids, r); len(red) > 99 {","rule":"A row that a test failing on the unmutated tree covers or names gets no verdict.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
+    {"name":"gt8b-unjudged-exit","origin":"wf10 GATE2 GT8b (FT11b)","file":"scripts/mutants/main.go","from":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || len(hung) > 0 || invalid > 0 || len(broken) > 0 {","to":"\tif len(newSurvivors) > 0 || len(hung) > 0 || invalid > 0 || len(broken) > 0 {","rule":"An unjudged row fails the run.","killers":["scripts/mutants:TestUnjudgedFailsTheRun"]},
     {
       "name": "gtc-compile-counted",
       "origin": "wf10 GATE2 GT-COMPILE",
@@ -578,7 +578,7 @@
         "scripts/mutants:TestRunnerMatchesModel"
       ]
     },
-    {"name":"gtc-invalid-exit","origin":"wf10 GATE2 GT-COMPILE","file":"scripts/mutants/main.go","from":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || len(hung) > 0 || invalid > 0 {","to":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || len(hung) > 0 {","rule":"An invalid row fails the run.","killers":["scripts/mutants:TestUnjudgedFailsTheRun"]},
+    {"name":"gtc-invalid-exit","origin":"wf10 GATE2 GT-COMPILE","file":"scripts/mutants/main.go","from":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || len(hung) > 0 || invalid > 0 || len(broken) > 0 {","to":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || len(hung) > 0 || len(broken) > 0 {","rule":"An invalid row fails the run.","killers":["scripts/mutants:TestUnjudgedFailsTheRun"]},
     {
       "name": "gtc-baseline-ignored",
       "origin": "wf10 GATE2 GT-COMPILE",
@@ -589,7 +589,9 @@
       "gap": "No fixture of the fake module fails to compile unmutated; the sweep over every ledger would list such rows invalid.",
       "killers": []
     },
-    {"name":"gtb-hung-exit","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/main.go","from":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || len(hung) > 0 || invalid > 0 {","to":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || invalid > 0 {","rule":"A hung row fails the run, as an invalid one does.","killers":["scripts/mutants:TestUnjudgedFailsTheRun"]},
+    {"name":"gtb-hung-exit","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/main.go","from":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || len(hung) > 0 || invalid > 0 || len(broken) > 0 {","to":"\tif len(newSurvivors) > 0 || len(unjudged) > 0 || invalid > 0 || len(broken) > 0 {","rule":"A hung row fails the run, as an invalid one does.","killers":["scripts/mutants:TestUnjudgedFailsTheRun"]},
+    {"name":"redopen-ignores-phase-a-runs","origin":"wf10 MUTANTS-COVERAGE-BUILD-OF-AN-ERGO-TEST-MEETS-NO-IR-BODY","file":"scripts/mutants/judge.go","decl":"engine.redOpen","from":"\treturn e.red(slices.Concat(ids, r.Ran))\n","to":"\treturn e.red(ids)\n","rule":"A row whose phase-A killer fails in the coverage pass is unjudged, never survived on that run.","killers":["scripts/mutants:TestKillerRedInTheCoveragePassLeavesItsRowUnjudged"]},
+    {"name":"red-test-exits-zero","origin":"wf10 MUTANTS-COVERAGE-BUILD-OF-AN-ERGO-TEST-MEETS-NO-IR-BODY","file":"scripts/mutants/main.go","from":" || invalid > 0 || len(broken) > 0 {","to":" || invalid > 0 {","rule":"A test red on the unmutated tree fails the run.","killers":["scripts/mutants:TestKillerRedInTheCoveragePassLeavesItsRowUnjudged"]},
     {"name":"gtb-panic-ignored","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/runner.go","from":"\to.timeout = o.reason == \"deadline\" || o.reason == \"fail\" && out.saw(0)","to":"\to.timeout = o.reason == \"deadline\"","rule":"A go test that fails only by its own -test.timeout panic kills nothing: its row is hung.","killers":["scripts/mutants:TestRunnerMatchesModel"]},
     {"name":"gtb-named-skipped","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/judge.go","from":"\tif len(named) == 0 {\n\t\treturn r, true\n\t}\n\tr.Covering = len(named)","to":"\tif len(named) >= 0 {\n\t\treturn r, true\n\t}\n\tr.Covering = len(named)","rule":"A row its named tests kill is judged before any coverage pass (phase A).","killers":["scripts/mutants:TestRunnerMatchesModel"]},
     {"name":"gtb-red-named-run","origin":"wf10 GATE2 GT-BOUND","file":"scripts/mutants/judge.go","from":"\tif red := w.e.red(named); len(red) > 0 {","to":"\tif red := w.e.red(named); len(red) > 99 {","rule":"A named test that fails on the unmutated tree leaves its row unjudged.","killers":["scripts/mutants:TestRunnerMatchesModel"]},

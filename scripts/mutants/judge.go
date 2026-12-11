@@ -590,6 +590,17 @@ func (w *worker) judgeNamed(ctx context.Context, m *Mutant) (r Result, more bool
 	return r, true
 }
 
+// redOpen are the tests that fail on the unmutated tree among a row's
+// covering tests not yet run on it (ids) and those that ran on it in
+// phase A (r.Ran). A named killer passes phase A's plain baseline and
+// may still fail when the coverage pass runs it (an Ergo test whose
+// coverage build does not build: MUTANTS-COVERAGE-BUILD-OF-AN-ERGO-TEST-
+// MEETS-NO-IR-BODY); its run on the mutant is then no verdict, and the
+// row is unjudged, as a red baseline leaves it, never survived.
+func (e *engine) redOpen(ids []string, r Result) []string {
+	return e.red(slices.Concat(ids, r.Ran))
+}
+
 // red are the tests of ids that fail on the unmutated tree.
 func (e *engine) red(ids []string) []string {
 	var out []string
@@ -636,7 +647,7 @@ func (w *worker) judgeCovered(ctx context.Context, m *Mutant, r Result) Result {
 			ids = append(ids, id)
 		}
 	}
-	if red := w.e.red(ids); len(red) > 0 {
+	if red := w.e.redOpen(ids, r); len(red) > 0 {
 		if r.Killer == "" {
 			r.Status, r.Detail = Unjudged, w.e.redDetail(red)
 			return r
