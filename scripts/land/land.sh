@@ -946,8 +946,9 @@ lander_agree() {
 # lander_fixpoint runs nb2fixpoint after nb2agree, on its trigger: ergo-nb2
 # built by the Go route, then by itself twice, and stage 2 must equal stage 3
 # (NB-7a), so a head that makes the native self-build fail or drift is red.
+# Its trigger lists lander_agree's paths (dry.sh case 29 holds both).
 lander_fixpoint() {
-  [ -n "$(git diff --name-only "$P" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)" ] || return 0
+  git diff --name-only "$P" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi | grep -q . || return 0
   a='GOMAXPROCS=4 sh compiler/nb2/nb2fixpoint.sh (compiler/nb2, std, or front/runtime touched)'
   if [ "$TOOLS" = skip ]; then
     echo "-- $a (skipped: LAND_TOOLS=skip)"
