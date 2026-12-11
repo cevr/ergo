@@ -678,6 +678,20 @@ func SolveKinds(s store.Store, files []syntax.Parsed, ext []Ext) Kinds {
 	out
 }
 
+// ConstrainedParameterIsAType: a type declaration's constrained bracket
+// parameter is a type whatever its positions: G[A Words] with A only in
+// an error row solves A as a type, its raw kind the error row's.
+test ConstrainedParameterIsAType {
+	let p = syntax.Parse("type Words { ~string }\ntype G[A Words] { f func() int fails A }\n")
+	assert !p.Failed
+	let files = []syntax.Parsed{p}
+	let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let k = SolveKinds(s, files, []Ext{})
+	assert k.Names == []string{"G"}
+	assert k.Of.Len() == 1 && k.Of[0] == []int{kindType}
+	assert k.Raw.Len() == 1 && k.Raw[0] == []int{kindErrors}
+}
+
 // mentioned is the names in type positions of a variant's field list,
 // at any depth (walkTypePositions).
 func mentioned(p syntax.Parsed, l dense.ID[syntax.Node]) []string {
@@ -869,6 +883,46 @@ func receiverKinds(st mut solve, p syntax.Parsed, fd syntax.FuncDecl) {
 	walk(st, walker{p: p, names: names, vars: vars}, fd.Type, kindType)
 }
 
+// ReceiverSignatureConstrainsItsGenericType: a function whose first
+// parameter is a local generic type binds that type's parameters by
+// position, and its signature constrains them: Use[X](g G[X]) failing X
+// makes G's A an error row.
+test ReceiverSignatureConstrainsItsGenericType {
+	let p = syntax.Parse("type G[A] { f A }\nfunc Use[X](g G[X]) int fails X { 0 }\n")
+	assert !p.Failed
+	let files = []syntax.Parsed{p}
+	let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let k = SolveKinds(s, files, []Ext{})
+	assert k.Names == []string{"G"}
+	assert k.Of.Len() == 1 && k.Of[0] == []int{kindErrors}
+}
+
+// OperationReceiverBindsNothing: an operation type's functions are not
+// its methods: Use[X](o Op[X]) failing X constrains none of Op's
+// parameters, so Op's T stays the type its method's position gives.
+test OperationReceiverBindsNothing {
+	let p = syntax.Parse("type Op[T] { M(x T) int }\nfunc Use[X](o Op[X]) int fails X { 0 }\n")
+	assert !p.Failed
+	let files = []syntax.Parsed{p}
+	let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let k = SolveKinds(s, files, []Ext{})
+	assert k.Names == []string{"Op"}
+	assert k.Of.Len() == 1 && k.Of[0] == []int{kindType}
+}
+
+// OwnMapReceiverBindsItsParameters: the package's own Map makes
+// Map[K, V] its instance: a receiver written Map[X, Y] binds X and Y to
+// K and V, so Use[X, Y](m Map[X, Y]) failing X makes K an error row.
+test OwnMapReceiverBindsItsParameters {
+	let p = syntax.Parse("type Map[K, V] { k K, v V }\nfunc Use[X, Y](m Map[X, Y]) int fails X { 0 }\n")
+	assert !p.Failed
+	let files = []syntax.Parsed{p}
+	let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let k = SolveKinds(s, files, []Ext{})
+	assert k.Names == []string{"Map"}
+	assert k.Of.Len() == 1 && k.Of[0] == []int{kindErrors, kindType}
+}
+
 // FuncKinds is the kinds of one function declaration's bracket
 // parameters (none for a function with no brackets): its file, its
 // declaration row, its name, its parameter names and their kinds.
@@ -883,6 +937,20 @@ type FuncKinds { File int, Decl dense.ID[syntax.Node], Name string, Params []str
 func SolveFuncKinds(s store.Store, files []syntax.Parsed, ext []Ext, decls Kinds) []FuncKinds {
 	let (out, _) = solveFuncs(s, files, ext, decls)
 	out
+}
+
+// ConstrainedFunctionParameterIsAType: a function's constrained bracket
+// parameter is a type: Use[T Words](x T) failing T solves T as a type,
+// not the error row its fails position gives.
+test ConstrainedFunctionParameterIsAType {
+	let p = syntax.Parse("type Words { ~string }\nfunc Use[T Words](x T) int fails T { 0 }\n")
+	assert !p.Failed
+	let files = []syntax.Parsed{p}
+	let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let kinds = SolveKinds(s, files, []Ext{})
+	let fks = SolveFuncKinds(s, files, []Ext{}, kinds)
+	assert fks.Len() == 1
+	assert fks[0].Kinds == []int{kindType}
 }
 
 // solveFuncs is SolveFuncKinds and the number of solves it set up: one,
