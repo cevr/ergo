@@ -90,6 +90,33 @@ static int64_t body(void *clo, const void *arg, void *out) {
 
 enum { TASKS = 16 };
 
+/* Transform's f: the element, or a failure carrying it when it is 1. */
+static int64_t one_fails(void *clo, const void *arg, void *out) {
+    (void)clo;
+    int64_t x = *(const int64_t *)arg;
+    *(int64_t *)out = x;
+    return x == 1 ? 1 : 0;
+}
+
+typedef struct TransformOut {
+    int64_t st;
+    ErgoSlice s;
+    int64_t e;
+} TransformOut;
+
+/* Transform over xs into out, stale bytes there first: the counted caller
+   drops the whole triple, so the part Transform does not give must be
+   zero. */
+static void transform_into(TransformOut *out, int64_t a, int64_t b) {
+    int64_t two[2] = {a, b};
+    ErgoSlice xs = ergo_slice_append((ErgoSlice){NULL, 0, 0}, &ergo_desc_int64, two, 2);
+    Clo *f = clo_new(one_fails, 0, NULL, NULL);
+    __builtin_memset(out, 0xAA, sizeof *out);
+    ergo_tasks_transform(out, &ergo_desc_int64, &ergo_desc_int64, &xs, 2, f, 8u, 32u, 8u, 0u, -1);
+    ergo_closure_drop(f);
+    ergo_rc_drop(xs.ptr, NULL);
+}
+
 static int64_t run_log[4 * TASKS];
 static int64_t run_len;
 
@@ -174,6 +201,13 @@ int main(int argc, char **argv, char **envp) {
     ergo_task_value(&v, k);
     LAW("InlineValue", v == 4);
     ergo_handle_drop(k);
+
+    TransformOut tr;
+    transform_into(&tr, 0, 1);
+    LAW("TransformFailureGivesNoSlice", tr.st == 1 && tr.e == 1 && tr.s.ptr == NULL && tr.s.len == 0 && tr.s.cap == 0);
+    transform_into(&tr, 0, 2);
+    LAW("TransformValueGivesNoFailure", tr.st == 0 && tr.s.len == 2 && tr.e == 0);
+    ergo_rc_drop(tr.s.ptr, NULL);
 
     uint64_t live = ergo_alloc_stats().live_blocks;
     for (uint64_t seed = 1; seed <= 8; seed++) {

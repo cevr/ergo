@@ -287,6 +287,8 @@ void ergo_task_value(void *out, void *h) {
    at out the triple (int, []B, E): the status at byte 0 (0, or f's
    failure tag), the slice at s_off, the first failure (fail_size bytes) at
    e_off, after which no call starts and the values made so far are
+   dropped. The part it does not give is zero, as ergo_task_exit's: the
+   counted caller drops the whole triple, so stale words there would be
    dropped. An element is f's to take over, so it is dup'd from xs. */
 void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xsp, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff) {
     if (limit < 1) {
@@ -333,6 +335,7 @@ void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *
                 ergo_rc_drop_elems(acc.ptr, b);
             }
             task_fail_as((uint8_t *)out + e_off, buf, tag, tags, poff, fail_size);
+            task_zero((uint8_t *)out + s_off, sizeof(ErgoSlice));
             *(int64_t *)out = tag;
             ergo_free(arg);
             ergo_free(buf);
@@ -343,6 +346,7 @@ void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *
     ergo_free(arg);
     ergo_free(buf);
     *(ErgoSlice *)((uint8_t *)out + s_off) = acc;
+    task_zero((uint8_t *)out + e_off, fail_size);
     *(int64_t *)out = 0;
 }
 /* scope.OnExit (touched for CALL). The exit stack holds the live frames'
