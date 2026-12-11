@@ -263,7 +263,7 @@ kept = { text = table.concat(bytes), utf = "h\u{e9}llo \u{1F600}", integer = 42,
   buf = buffer.fromstring("raw\0"), empty = buffer.create(0), v = vector.create(1, 2, 3), vw = vector.create(0 / 0, -0, math.huge),
   a = shared, b = shared, ring = ring }
 kept.self = kept
-fn = function() end
+local up = {} fn = function() return up end
 co = coroutine.create(function() end)
 meta = setmetatable({}, {})
 deep = {} local t = deep for i = 1, 200 do t[1] = {} t = t[1] end

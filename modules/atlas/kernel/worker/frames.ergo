@@ -22,10 +22,11 @@ type HostFrame = OpenFrame{Session string, Clock int64, Seed int64, HeapBytes in
 // is ready to serve the session (and keeps its globals across a restart), it
 // replayed a log, it started, it printed text, it made a host call, a call
 // settled, it waits on its open calls, it ended (with its first value, every
-// value it returned, or its error message, and the bindings it wrote), it
+// value it returned, or its error message, the bindings it wrote, and the
+// files it attached, each an absolute path), it
 // was cut, it stored the session's globals, it restored globals, or the
 // worker refused a frame.
-type Event = Ready{Session string} | Replayed{Session string, Bindings []string, Open []string} | Started{} | Output{Text string} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Values []json.Value, Bindings []string, Lost []string} | CutOut{Open []string, Maps []json.Raw} | Stored{Bindings []Binding, Omitted []Omission} | Restored{Names []string} | Refused{Kind string, Message string}
+type Event = Ready{Session string} | Replayed{Session string, Bindings []string, Open []string} | Started{} | Output{Text string, Omitted int} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Values []json.Value, Bindings []string, Lost []string, Attached []string} | CutOut{Open []string, Maps []json.Raw} | Stored{Bindings []Binding, Omitted []Omission} | Restored{Names []string} | Refused{Kind string, Message string}
 
 // Frame is one frame the worker writes: its sequence number (1, 2, 3, ... per
 // process, no gaps), its cell, and its event.
@@ -86,7 +87,7 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 		return OpenFrame{Session: text(member(o, "session")), Clock: integer(member(o, "clock")), Seed: integer(member(o, "seed")), HeapBytes: heapLimit(member(o, "limits"))}
 	}
 	if t == "eval" {
-		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools")), Given: Given{ComputeMs: computeLimit(member(o, "limits")), Tools: listingOf(member(o, "tools")), Withheld: withheldOf(member(o, "withheld")), Cut: cutOf(o)}}
+		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools")), Given: Given{ComputeMs: computeLimit(member(o, "limits")), OutputChars: outputLimit(member(o, "limits")), Tools: listingOf(member(o, "tools")), Withheld: withheldOf(member(o, "withheld")), Clock: clockOf(member(o, "clock")), Cut: cutOf(o)}}
 	}
 	if t == "result" {
 		return ResultFrame{Call: text(member(o, "call")), Ok: truth(member(o, "ok")), Value: member(o, "value"), Error: text(member(o, "error")), Handle: text(member(o, "handle"))}
@@ -154,6 +155,38 @@ func computeLimit(limits json.Value) int {
 	}
 }
 
+// outputLimit is the characters of output an eval's limits let the host
+// show of its cell (limits.outputChars, a whole number above 0); 0, no
+// bound, for any other.
+func outputLimit(limits json.Value) int {
+	match limits {
+	case json.Object as o:
+		let n = integer(member(o, "outputChars"))
+		if n > 0 { int(n) } else { 0 }
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		0
+	}
+}
+
+// clockOf is the host's clock an eval carries (clock, milliseconds since
+// the epoch, a whole number above 0); 0, none given, for any other.
+func clockOf(v json.Value) int64 {
+	let ms = integer(v)
+	if ms > 0 { ms } else { int64(0) }
+}
+
+// AnEvalCarriesItsClock: an eval line's clock reaches its frame, and an eval
+// without one gives none (0), so the cell keeps the clock it had.
+law AnEvalCarriesItsClock(ms int where 1 <= ms, given bool) {
+	let clock = if given { ",\"clock\":" + strconv.Itoa(ms) } else { "" }
+	match ReadHost("{\"type\":\"eval\",\"cell\":\"c\",\"code\":\"return kernel.clock\",\"tools\":[]" + clock + "}") {
+	case EvalFrame as e:
+		e.Given.Clock == (if given { int64(ms) } else { int64(0) })
+	case OpenFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
+		false
+	}
+}
+
 // heapLimit is the most bytes an open's limits give the session's VM
 // (limits.heapBytes, a whole number above 0); 0, the VM's default, for any
 // other. It is the session's, for its life, never one eval's.
@@ -179,18 +212,28 @@ law AnEvalCarriesItsComputeLimit(ms int where 0 <= ms && ms <= 86400000, withLim
 	}
 }
 
+// attachedMember is an ended frame's `attached` member: the absolute paths
+// the cell attached, written only when it attached one, so every other
+// ended line is as it was.
+func attachedMember(paths []string) string {
+	if paths.Len() == 0 {
+		return ""
+	}
+	",\"attached\":" + quoteAll(paths)
+}
+
 // Line is the frame's text: one JSON object, its members in a fixed order.
 func Line(f Frame) string {
 	let head = "{\"seq\":" + strconv.Itoa(f.Seq) + ",\"cell\":" + Quote(f.Cell) + ",\"type\":"
 	match f.Event {
 	case Ready as r:
-		head + "\"ready\",\"session\":" + Quote(r.Session) + ",\"snapshot\":true}"
+		head + "\"ready\",\"session\":" + Quote(r.Session) + ",\"snapshot\":true,\"attach\":true}"
 	case Replayed as r:
 		head + "\"replayed\",\"session\":" + Quote(r.Session) + ",\"bindings\":" + quoteAll(r.Bindings) + ",\"open\":" + quoteAll(r.Open) + "}"
 	case Started:
 		head + "\"started\"}"
 	case Output as o:
-		head + "\"output\",\"text\":" + Quote(o.Text) + "}"
+		head + "\"output\",\"text\":" + Quote(o.Text) + (if o.Omitted > 0 { ",\"omitted\":" + strconv.Itoa(o.Omitted) } else { "" }) + "}"
 	case CallOut as c:
 		head + "\"call\",\"call\":" + Quote(c.ID) + ",\"name\":" + Quote(c.Name) + ",\"args\":" + Raw(c.Args) + ",\"mode\":" + Quote(c.Mode) + "}"
 	case Settled as s:
@@ -199,7 +242,7 @@ func Line(f Frame) string {
 		head + "\"yielded\",\"open\":" + quoteAll(y.Open) + "}"
 	case Ended as e:
 		let status = if e.Ok { "ok" } else { "error" }
-		head + "\"ended\",\"status\":" + Quote(status) + ",\"value\":" + Raw(e.Value) + ",\"values\":" + rawAll(e.Values) + ",\"bindings\":" + quoteAll(e.Bindings) + ",\"lost\":" + quoteAll(e.Lost) + "}"
+		head + "\"ended\",\"status\":" + Quote(status) + ",\"value\":" + Raw(e.Value) + ",\"values\":" + rawAll(e.Values) + ",\"bindings\":" + quoteAll(e.Bindings) + ",\"lost\":" + quoteAll(e.Lost) + attachedMember(e.Attached) + "}"
 	case CutOut as c:
 		head + "\"cut\",\"open\":" + quoteAll(c.Open) + ",\"maps\":[" + strings.Join(rawTexts(c.Maps), ",") + "]}"
 	case Stored as st:
