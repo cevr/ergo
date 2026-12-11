@@ -63,6 +63,18 @@
       ]
     },
     {
+      "name": "http-observe-request-status-zero",
+      "origin": "std-concurrency-and-wire-generics-have-in-package-laws",
+      "file": "std/http/observed.ergo",
+      "decl": "observeRequestWithGen",
+      "from": "\t\ttrace.SetInt(\"http.status\", resp.Status)\n",
+      "to": "\t\ttrace.SetInt(\"http.status\", 0)\n",
+      "rule": "ObserveRequest records the handler's actual status on the span.",
+      "killers": [
+        "std/http:law:ObserveRequestRecordsSpanAndStatus"
+      ]
+    },
+    {
       "name": "arity-serve-handler-short",
       "origin": "wf10 NATIVES-ARITY (NS lane)",
       "file": "std/http/http.ergo",

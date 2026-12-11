@@ -649,3 +649,72 @@ law LinearizableRejectsLostUpdateAndRespectsRealTimeOrder(v1Raw int, v2Raw int) 
 
 	true
 }
+
+// FormatHistoryRendersTaskActResultAndSpan: FormatHistory renders each
+// operation as one line naming its task, act, result and [call..return]
+// span, with a pending operation shown without a return time.
+law FormatHistoryRendersTaskActResultAndSpan(aRaw int, vRaw int) {
+	let a = 1 + modPos(aRaw, 40)
+	let v = 1 + modPos(vRaw, 40)
+	let history = []HistoryOp[regAct, int]{
+		HistoryOp[regAct, int]{Task: 1, Act: RegWrite{Key: 0, Val: a}, Result: 0, CallTime: 1, ReturnTime: 3, Completed: true},
+		HistoryOp[regAct, int]{Task: 2, Act: RegRead{Key: 0}, Result: v, CallTime: 4, ReturnTime: 0, Completed: false},
+	}
+	let showAct = func(act regAct) string {
+		match act {
+		case RegWrite as w:
+			"write\(w.Key)=\(w.Val)"
+		case RegAdd as d:
+			"add\(d.Key)+\(d.Delta)"
+		case RegRead as r:
+			"read\(r.Key)"
+		}
+	}
+	let rendered = FormatHistory(history, showAct, func(r int) string { "\(r)" })
+	rendered == "task 1: write0=\(a) -> 0 [1..3]\ntask 2: read0 -> \(v) [4..pending]"
+}
+
+// AgreesConcurrentModelAgreesWithAtomicRun: acts drawn from a Model run
+// concurrently against an atomic stage applying the same step hold: the
+// recorded history linearizes against the model.
+law AgreesConcurrentModelAgreesWithAtomicRun(tasksRaw int, opsRaw int) {
+	let tasks = 1 + modPos(tasksRaw, 3)
+	let ops = 1 + modPos(opsRaw, 3)
+	let m = Model[regPair, regAct, int]{
+		Start: regPair{k0: 0, k1: 0},
+		Offer: func(s regPair) regAct needs gen.Draws {
+			let _ = s
+			let k = gen.IntIn(0, 1)
+			let val = gen.IntIn(1, 9)
+			if k == 0 {
+				RegWrite{Key: 0, Val: val}
+			} else {
+				RegWrite{Key: 1, Val: val}
+			}
+		},
+		Step: regStep,
+	}
+	let cfg = gen.Config{Seed: uint64(1), Cases: 1, Shrinks: 0, MaxDraws: 512, MaxRejected: 10}
+	let calls = sync.NewRef(0)
+	let cell = sync.NewRef(regPair{k0: 0, k1: 0})
+	let o = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
+		AgreesConcurrentModel(m, tasks, ops, func(act regAct) int {
+			calls.Set(calls.Get() + 1)
+			sync.Modify(cell) func(s regPair) (int, regPair) {
+				let (ns, r) = regStep(s, act)
+				(r, ns)
+			}
+		}) catch {
+		case NotLinearizable[regAct, int]:
+			return false
+		}
+		true
+	})
+	let held = match o {
+	case gen.Held:
+		true
+	case gen.Refuted, gen.GaveUp:
+		false
+	}
+	held && calls.Get() == tasks*ops
+}

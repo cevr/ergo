@@ -640,3 +640,72 @@ law CheckpointsStopAtFirstDivergingStep(firstDiffers bool, secondDiffers bool) {
 	sometimes !firstDiffers && !secondDiffers
 	ok
 }
+
+// DifferentialMatchesOnlyWhenIdentical: Differential reports Matched with
+// no fingerprint exactly when baseline and candidate record the same
+// checkpoints and outputs, and otherwise reports the divergence with both
+// outputs preserved.
+law DifferentialMatchesOnlyWhenIdentical(v int, differs bool) {
+	sometimes differs
+	sometimes !differs
+	let baseline = func(input int, log CheckpointLog) int {
+		RecordText(log, "step", 0, strconv.Itoa(input))
+		input
+	}
+	let candidate = func(input int, log CheckpointLog) int {
+		if differs {
+			RecordText(log, "step", 0, strconv.Itoa(input+1))
+			input + 1
+		} else {
+			RecordText(log, "step", 0, strconv.Itoa(input))
+			input
+		}
+	}
+	let encode = func(out int) []byte { strconv.Itoa(out).Bytes() }
+	let res = Differential(v, []string{"shadow"}, baseline, candidate, encode)
+	always res.BaselineOut == v
+	always res.CandidateOut == (if differs { v + 1 } else { v })
+	let diffOk = match res.FirstDiff {
+	case option.None:
+		!differs
+	case option.Some[DiffFingerprint]:
+		differs
+	}
+	always diffOk
+	always res.Matched == !differs
+	true
+}
+
+// RunShadowPreservesBaselineAndCandidate: RunShadow is Differential with
+// the baseline output first and the candidate output second, matching
+// exactly when both record and return the same.
+law RunShadowPreservesBaselineAndCandidate(v int, differs bool) {
+	sometimes differs
+	sometimes !differs
+	let baseline = func(input int, log CheckpointLog) int {
+		RecordText(log, "step", 0, strconv.Itoa(input))
+		input
+	}
+	let candidate = func(input int, log CheckpointLog) int {
+		if differs {
+			RecordText(log, "step", 0, strconv.Itoa(input+1))
+			input + 1
+		} else {
+			RecordText(log, "step", 0, strconv.Itoa(input))
+			input
+		}
+	}
+	let encode = func(out int) []byte { strconv.Itoa(out).Bytes() }
+	let res = RunShadow(v, []string{"shadow"}, baseline, candidate, encode)
+	always res.BaselineOut == v
+	always res.CandidateOut == (if differs { v + 1 } else { v })
+	always res.Matched == !differs
+	let diffOk = match res.FirstDiff {
+	case option.None:
+		!differs
+	case option.Some[DiffFingerprint]:
+		differs
+	}
+	always diffOk
+	true
+}
