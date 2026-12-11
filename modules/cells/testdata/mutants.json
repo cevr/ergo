@@ -257,9 +257,9 @@
       "name": "cells-style-table-ragged-columns",
       "origin": "wf10 BOARD-UI-CELLS-TABLE-AND-CONTAINERS",
       "file": "modules/cells/host/host.ergo",
-      "from": "\t\t\t\t\t\ts.Width = layout.Px{Value: option.GetOr(widest.Get(j), float32(0))}\n",
-      "to": "\t\t\t\t\t\ts.Width = layout.Px{Value: boxOf(t, l.Value).W}\n",
-      "rule": "TableColumnsAlign: a table cell is as wide as its column's widest cell, so column j starts and ends on the same cells in every row (a cell kept at its own width leaves the columns ragged).",
+      "from": "\t\t\t\t\t\tlayout.SetStyle(t, l.Value, s) catch {\n\t\t\t\t\t\tcase arena.Stale:\n\t\t\t\t\t\t}\n\t\t\t\t\t\tchanged = true\n",
+      "to": "\t\t\t\t\t\tlayout.SetStyle(t, l.Value, s) catch {\n\t\t\t\t\t\tcase arena.Stale:\n\t\t\t\t\t\t}\n\t\t\t\t\t\tchanged = false\n",
+      "rule": "TableColumnsAlign: a table whose cells were set to their column's widest is laid out again, so column j starts and ends on the same cells in every row (cells left at their first layout leave the columns ragged).",
       "killers": [
         "modules/cells/host:law:TableColumnsAlign"
       ]
