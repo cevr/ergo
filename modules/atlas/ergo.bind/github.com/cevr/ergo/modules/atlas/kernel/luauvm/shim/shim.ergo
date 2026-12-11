@@ -10,9 +10,9 @@ extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Close func Close
 // ergo:total
 extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Cut func Cut(cell string) string needs go.Foreign
 
-// ergo:go func Open(id string, clock int64, seed int64)
+// ergo:go func Open(id string, clock int64, seed int64, heapBytes int64)
 // ergo:total
-extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Open func Open(id string, clock int64, seed int64) needs go.Foreign
+extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Open func Open(id string, clock int64, seed int64, heapBytes int64) needs go.Foreign
 
 // ergo:go func Restore(bindings string) string
 // ergo:total

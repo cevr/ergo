@@ -16,7 +16,7 @@ type Luau {} implements worker.VM
 // New is the process's Luau VM; Open makes its session.
 func New() Luau { Luau }
 
-func Open(_ Luau, session string, clock int64, seed int64) needs go.Foreign { shim.Open(session, clock, seed) }
+func Open(_ Luau, session string, clock int64, seed int64, heapBytes int64) needs go.Foreign { shim.Open(session, clock, seed, heapBytes) }
 
 func Start(_ Luau, cell string, code string, given worker.Given) worker.Stop needs go.Foreign {
 	ReadStop(shim.Start(cell, code, GivenText(given)))

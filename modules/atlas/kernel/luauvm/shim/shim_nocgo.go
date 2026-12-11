@@ -9,7 +9,7 @@ const noVM = `{"state":"refused","output":[]}`
 // Open does nothing: there is no VM without cgo.
 //
 //ergo:wait none
-func Open(id string, clock int64, seed int64) {}
+func Open(id string, clock int64, seed int64, heapBytes int64) {}
 
 // Start reports that there is no VM.
 //
