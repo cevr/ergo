@@ -96,6 +96,18 @@
       "killers": [
         "compiler/report:law:RangesRunForward"
       ]
+    },
+    {
+      "name": "report-crlf-two-lines",
+      "origin": "wf10/selfhost/S5-PURE",
+      "file": "compiler/report/report.ergo",
+      "decl": "NewIndex",
+      "from": "if text[i] == '\\r' && i+1 < n && text[i+1] == '\\n' {",
+      "to": "if false {",
+      "rule": "A CRLF ends one line, not two (internal/report sourcePositionIndex).",
+      "killers": [
+        "compiler/report:law:NewIndexAgreesWithByteScan"
+      ]
     }
   ]
 }
