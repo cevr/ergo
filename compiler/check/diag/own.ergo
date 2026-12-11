@@ -161,8 +161,8 @@ test LanguageOptionHoldingAResourceIsAResource {
 	case option.None:
 		store.TBasic(&s, 0)
 	}
-	let optRes = store.TInstance(&s, store.XRef{Import: store.ForeignBit, Decl: 0}, []dense.ID[store.TKey]{resTy})
-	let optPlain = store.TInstance(&s, store.XRef{Import: store.ForeignBit, Decl: 0}, []dense.ID[store.TKey]{plainTy})
+	let optRes = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: 0}, []dense.ID[store.TKey]{resTy})
+	let optPlain = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: 0}, []dense.ID[store.TKey]{plainTy})
 	assert holds(s, k, res, []bool{}, optRes) && !holds(s, k, res, []bool{}, optPlain)
 }
 
