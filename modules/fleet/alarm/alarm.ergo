@@ -276,11 +276,6 @@ func Due(store objstore.Store, nowMs int64) []Alarm fails objstore.Unavailable {
 	out
 }
 
-// PollDue is Due: the alarms a node polls for at nowMs.
-func PollDue(store objstore.Store, nowMs int64) []Alarm fails objstore.Unavailable {
-	try Due(store, nowMs)
-}
-
 // Adopt fires a if it is due, active and h's to fire, claiming cell
 // first when h does not hold it. The claim goes through owner.Read,
 // owner.Claim and owner.Restore, so it waits out the previous owner's

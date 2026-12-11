@@ -7,9 +7,11 @@
         "roots": [
           "github.com/cevr/ergo/std/...",
           "github.com/cevr/ergo/modules/render/api/surfaces",
+          "github.com/cevr/ergo/modules/render/deferq",
           "github.com/cevr/ergo/modules/render/dsp",
           "github.com/cevr/ergo/modules/render/mesh3d",
           "github.com/cevr/ergo/modules/render/mp4",
+          "github.com/cevr/ergo/modules/render/pace",
           "github.com/cevr/ergo/modules/render/path2d",
           "github.com/cevr/ergo/modules/render/rig",
           "github.com/cevr/ergo/modules/atlas/cache",

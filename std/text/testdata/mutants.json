@@ -154,6 +154,90 @@
           "std/text:WideRunesTakeTwoCells"
         ]
       }
+    },
+    {
+      "name": "sq2-c1-csi-counted",
+      "origin": "wf10 SQ2 (NS lane)",
+      "file": "std/text/width.ergo",
+      "decl": "step",
+      "from": "\tif c == 0x9b {\n\t\treturn cellState{..st, esc: 2}\n\t}\n",
+      "to": "",
+      "rule": "stdlib.md Text width: the C1 CSI U+009B starts an escape that takes no cells (StylingTakesNoCells).",
+      "killers": [
+        "std/text:law:StylingTakesNoCells"
+      ]
+    },
+    {
+      "name": "sq2-pad-one-over",
+      "origin": "wf10 SQ2 (NS lane)",
+      "file": "std/text/width.ergo",
+      "decl": "Pad",
+      "from": "\ts + strings.Repeat(\" \", w-n)",
+      "to": "\ts + strings.Repeat(\" \", w-n+1)",
+      "rule": "stdlib.md Text width: Pad(s, w) takes w cells (PadIsWidth).",
+      "killers": [
+        "std/text:law:PadIsWidth"
+      ]
+    },
+    {
+      "name": "sq2-truncate-no-room",
+      "origin": "wf10 SQ2 (NS lane)",
+      "file": "std/text/width.ergo",
+      "decl": "Truncate",
+      "from": "\tlet room = w - Cells(tail)",
+      "to": "\tlet room = w - Cells(tail) + 1",
+      "rule": "stdlib.md Text width: Truncate(s, w, tail) takes at most w cells (TruncateFits).",
+      "killers": [
+        "std/text:law:TruncateFits"
+      ]
+    },
+    {
+      "name": "sq2-cut-in-cluster",
+      "origin": "wf10 SQ2 (NS lane)",
+      "file": "std/text/width.ergo",
+      "decl": "fit",
+      "from": "\t\tlet opens = next.n > st.n && opensCluster(st, int(r))",
+      "to": "\t\tlet opens = next.n > st.n",
+      "rule": "stdlib.md Text width: a cut falls between clusters, never inside one (TruncateFits).",
+      "killers": [
+        "std/text:law:TruncateFits"
+      ]
+    },
+    {
+      "name": "sq2-wrap-no-space",
+      "origin": "wf10 SQ2 (NS lane)",
+      "file": "std/text/width.ergo",
+      "decl": "Wrap",
+      "from": "\t\t\t\tif line != \"\" && used+1+n <= w {",
+      "to": "\t\t\t\tif line != \"\" && used+n <= w {",
+      "rule": "stdlib.md Text width: every line of Wrap(s, w) takes at most w cells (WrapFits).",
+      "killers": [
+        "std/text:law:WrapFits"
+      ]
+    },
+    {
+      "name": "sq2-wrap-drops-line",
+      "origin": "wf10 SQ2 (NS lane)",
+      "file": "std/text/width.ergo",
+      "decl": "Wrap",
+      "from": "\t\t\t\t\tif line != \"\" {\n\t\t\t\t\t\tout = out.Append(line)",
+      "to": "\t\t\t\t\tif false {\n\t\t\t\t\t\tout = out.Append(line)",
+      "rule": "stdlib.md Text width: Wrap loses no rune but spaces and newlines (WrapLosesNoRune).",
+      "killers": [
+        "std/text:law:WrapLosesNoRune"
+      ]
+    },
+    {
+      "name": "sq2-columns-by-bytes",
+      "origin": "wf10 SQ2 (NS lane)",
+      "file": "std/text/width.ergo",
+      "decl": "Columns",
+      "from": "\t\t\tlet n = Cells(cell)",
+      "to": "\t\t\tlet n = len(cell)",
+      "rule": "stdlib.md Text width: Columns pads each cell to its column's widest in cells (ColumnsAlign).",
+      "killers": [
+        "std/text:law:ColumnsAlign"
+      ]
     }
   ]
 }

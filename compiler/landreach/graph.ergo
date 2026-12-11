@@ -473,7 +473,7 @@ func PackageChecks(g Graph, dirs []string, ergoBin string) []string {
 		for b in batches {
 			if b.Key == key {
 				let pkgs = slices.Sort(b.Dirs)
-				out = out.Append(ScopeLine("env CI=1 " + ShellQuote(ergoBin) + " check " + strings.Join(pkgs, " ")))
+				out = out.Append(ScopeLine("env CI=1 " + strings.ShellQuote(ergoBin) + " check " + strings.Join(pkgs, " ")))
 			}
 		}
 	}

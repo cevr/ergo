@@ -20,20 +20,93 @@ type ModVer {
 // table.
 func ModKey(mv ModVer) string { mv.Path + "@" + mv.Version }
 
+// parsesVersion is whether text is a semantic version that semver.Parse
+// reads.
+func parsesVersion(text string) bool {
+	let _ = semver.Parse(text) catch {
+	case semver.Malformed:
+		return false
+	}
+	true
+}
+
 // CompareSemver is -1, 0 or 1 as a comes before, with, or after b in
 // semantic-version precedence, build metadata ignored (Go's
-// golang.org/x/mod/semver.Compare); a text that is not a version compares
-// by its bytes, so the order is total.
+// golang.org/x/mod/semver.Compare); a text that is not a version sorts
+// after every version and, among non-versions, by its bytes, so the order
+// is total.
 func CompareSemver(a string, b string) int {
 	let av = semver.Parse(a) catch {
 	case semver.Malformed:
+		if parsesVersion(b) {
+			return 1
+		}
 		return strings.Compare(a, b)
 	}
 	let bv = semver.Parse(b) catch {
 	case semver.Malformed:
-		return strings.Compare(a, b)
+		return -1
 	}
 	semver.Compare(av, bv)
+}
+
+// semverOrderText is a drawn text: valid versions with multi-digit parts, a
+// pre-release or build metadata, and non-versions of several shapes.
+func semverOrderText(seed int) string {
+	let pool = []string{
+		"v0.0.0",
+		"v1.2.0",
+		"v1.2.0-rc.1",
+		"v1.2.0+build.5",
+		"v1.10.0",
+		"1.2.0",
+		"v1.15",
+		"v1.2",
+		"v1.2.3.4",
+		"main",
+		"latest",
+		"",
+	}
+	let n = pool.Len()
+	pool[((seed%n)+n)%n]
+}
+
+// CompareSemverIsTotalAndTransitive: CompareSemver is a total order with
+// reflexivity, antisymmetry, and transitivity both ways, every valid
+// version before every non-version, over a text sample that mixes them.
+// The fixed triple is the text fallback's 3-cycle: v1.2.0 < v1.10.0 <
+// v1.15 by bytes < v1.2.0.
+law CompareSemverIsTotalAndTransitive(s1 int, s2 int, s3 int) {
+	let fixed = []string{"v1.2.0", "v1.10.0", "v1.15"}
+	// Pinned: a valid version sorts before a non-version, whichever side
+	// the text fallback would pick.
+	if CompareSemver(fixed[0], fixed[2]) != -1 || CompareSemver(fixed[2], fixed[0]) != 1 {
+		return false
+	}
+	let xs = []string{fixed[0], fixed[1], fixed[2], semverOrderText(s1), semverOrderText(s2), semverOrderText(s3)}
+	for a in xs {
+		if CompareSemver(a, a) != 0 {
+			return false
+		}
+		for b in xs {
+			if CompareSemver(a, b) != -CompareSemver(b, a) {
+				return false
+			}
+		}
+	}
+	for a in xs {
+		for b in xs {
+			for c in xs {
+				if CompareSemver(a, b) <= 0 && CompareSemver(b, c) <= 0 && CompareSemver(a, c) > 0 {
+					return false
+				}
+				if CompareSemver(a, b) < 0 && CompareSemver(b, c) <= 0 && CompareSemver(a, c) >= 0 {
+					return false
+				}
+			}
+		}
+	}
+	true
 }
 
 // checkModVer refuses a version that is not semantic, so ResolveMVS never

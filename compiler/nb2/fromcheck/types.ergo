@@ -196,7 +196,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			return defectView(pb)
 		}
 		if vs.Len() > 0 {
-			return try unionOf(pb, at, key, name, vs, subst)
+			return heldArgs(pb, try unionOf(pb, at, key, name, vs, subst), args)
 		}
 		let dep = try pkgIndex(pb, path)
 		// A generic union whose variants take its parameters in another
@@ -204,7 +204,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		// …): the importer's table skips it, its own package's holds it.
 		let ovs = try ownVariants(pb, dep, name, args.Len())
 		if ovs.Len() > 0 {
-			return try unionOf(pb, dep, key, name, ovs, args)
+			return heldArgs(pb, try unionOf(pb, dep, key, name, ovs, args), args)
 		}
 		let dd = try typedAt(pb, dep)
 		for r in dd.K.Recs {
@@ -474,6 +474,9 @@ func recordOf(pb mut Pb, at int, key0 string, name string, fields []expr.Field, 
 	case option.None:
 	}
 	let i = mir.Reserve(&pb.tab, key)
+	if subst.Len() > 0 {
+		pb.instArgs = pb.instArgs.Put(i, subst)
+	}
 	let mut fs = []mir.Field{}
 	for f in fields {
 		let ft = typeIn(pb, at, f.T, subst) catch {
@@ -483,6 +486,15 @@ func recordOf(pb mut Pb, at int, key0 string, name string, fields []expr.Field, 
 		fs = fs.Append(mir.Field{Name: f.Name, T: ft, Off: 0})
 	}
 	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KRecord, Name: name, Fields: fs})
+	i
+}
+
+// heldArgs is the instance type i of a generic union, its type
+// arguments args noted in pb.instArgs.
+func heldArgs(pb mut Pb, i int, args []int) int {
+	if args.Len() > 0 {
+		pb.instArgs = pb.instArgs.Put(i, args)
+	}
 	i
 }
 

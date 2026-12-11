@@ -5364,8 +5364,8 @@
       "name": "atlas-kernel-snapshot-omits-silently",
       "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
       "file": "modules/atlas/kernel/worker/step.ergo",
-      "from": "Stored{Bindings: snap.Bindings, Omitted: snap.Omitted}",
-      "to": "Stored{Bindings: snap.Bindings, Omitted: []Omission{}}",
+      "from": "Stored{Bindings: snap.Bindings, Omitted: snap.Omitted, Same: snap.Same}",
+      "to": "Stored{Bindings: snap.Bindings, Omitted: []Omission{}, Same: snap.Same}",
       "rule": "A snapshot names every global of the session once: a global it cannot keep is named omitted, never dropped.",
       "anchor": {
         "tests": [
@@ -6352,6 +6352,102 @@
       },
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerCellReadsItsCutRecord"
+      ]
+    },
+    {
+      "name": "atlas-kernel-restore-frame-built-as-a-tree",
+      "origin": "ATLAS-KERNEL-RESTORE-READS-TEXT-NOT-A-TREE",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "\tif frameType(line) == \"restore\" {\n",
+      "to": "\tif frameType(line) == \"never\" {\n",
+      "rule": "ReadHost reads a restore frame's values as their texts, never decoding the frame as a json.Value tree.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:RestoreFrameAllocationsDoNotScaleWithValueMembers"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:RestoreFrameAllocationsDoNotScaleWithValueMembers"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-since-sends-everything",
+      "origin": "ATLAS-KERNEL-SNAPSHOT-NAMES-UNCHANGED-GLOBALS",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tlet snap = VM.Snapshot(sf.Since != 0 && sf.Since == s.StoredSeq)\n",
+      "to": "\t\tlet snap = VM.Snapshot(false && sf.Since == s.StoredSeq)\n",
+      "rule": "A snapshot asked since the worker's last stored frame sends only the globals that changed and names the rest same.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotSinceSendsOnlyWhatChanged"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotSinceSendsOnlyWhatChanged"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-since-trusts-a-stale-seq",
+      "origin": "ATLAS-KERNEL-SNAPSHOT-NAMES-UNCHANGED-GLOBALS",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tlet snap = VM.Snapshot(sf.Since != 0 && sf.Since == s.StoredSeq)\n",
+      "to": "\t\tlet snap = VM.Snapshot(sf.Since != 0)\n",
+      "rule": "A snapshot asked since a seq that is not the worker's last stored frame is answered whole.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ASnapshotSinceMergesToTheFullOne"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ASnapshotSinceMergesToTheFullOne"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-since-misses-an-in-place-change",
+      "origin": "ATLAS-KERNEL-SNAPSHOT-NAMES-UNCHANGED-GLOBALS",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        bool operator==(const Digest& o) const { return len == o.len && fnv == o.fnv && murmur == o.murmur; }\n",
+      "to": "        bool operator==(const Digest& o) const { return len == o.len; }\n",
+      "rule": "A global changed in place keeps no name in same, even when its text keeps its length: the digest is compared, not the length.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotSinceSendsOnlyWhatChanged"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotSinceSendsOnlyWhatChanged"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-since-digests-survive-a-restore",
+      "origin": "ATLAS-KERNEL-SNAPSHOT-NAMES-UNCHANGED-GLOBALS",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    // is forgotten.\n    s->answered.clear();\n",
+      "to": "    // is forgotten.\n",
+      "rule": "A restored session's first snapshot is whole, though the host asks since the last stored frame.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotSinceSendsOnlyWhatChanged"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotSinceSendsOnlyWhatChanged"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-since-scripted-digests-survive-a-restore",
+      "origin": "ATLAS-KERNEL-SNAPSHOT-NAMES-UNCHANGED-GLOBALS",
+      "file": "modules/atlas/kernel/worker/vm.ergo",
+      "from": "\t// A restored VM's next snapshot is whole: it forgets what it answered.\n\tv.Answered.Set(Map[string, string]{})\n",
+      "to": "\t// A restored VM's next snapshot is whole: it forgets what it answered.\n",
+      "rule": "The scripted VM's first snapshot after a restore is whole, as the Luau VM's is.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ASnapshotSinceMergesToTheFullOne"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ASnapshotSinceMergesToTheFullOne"
       ]
     }
   ]

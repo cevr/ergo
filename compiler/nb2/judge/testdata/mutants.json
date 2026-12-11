@@ -102,8 +102,8 @@
       "origin": "NB2-JUDGE-JUDGES-A-RUN-IN-ERGO",
       "file": "compiler/nb2/judge/judge.ergo",
       "decl": "Judge",
-      "from": "\t(out, failI == 0 && failN == 0 && leak == 0 && crash == 0 && rcdis == 0 && staleC == 0)\n",
-      "to": "\t(out, failI == 0 && failN == 0 && leak == 0 && crash == 0 && rcdis == 0)\n",
+      "from": "\tif failI == 0 && failN == 0 && leak == 0 && crash == 0 && rcdis == 0 && staleC == 0 {\n",
+      "to": "\tif failI == 0 && failN == 0 && leak == 0 && crash == 0 && rcdis == 0 {\n",
       "rule": "A stale row fails the run even when no failure counts.",
       "killers": [
         "compiler/nb2/judge:law:JudgeExcusesOnlyWhatARowNames"
