@@ -1,8 +1,11 @@
+import bits
 import compiler/nb2/mir
+import exec
 import fs
 import io
 import option
 import os
+import rand
 import strconv
 import strings
 import time
@@ -35,7 +38,7 @@ let hostMissing = "nb2 interp: missing host tape entry for "
 // isHostOp reports whether name is a runtime symbol answered via the host tape.
 func isHostOp(name string) bool {
 	match name {
-	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_io_eprint" | "ergo_os_args" | "ergo_os_has_env" | "ergo_os_getenv" | "ergo_os_env_entries" | "ergo_os_getcwd" | "ergo_os_getpid" | "ergo_os_num_cpu" | "ergo_os_executable" | "ergo_time_host_now" | "ergo_time_host_mono":
+	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_io_eprint" | "ergo_os_args" | "ergo_os_has_env" | "ergo_os_getenv" | "ergo_os_env_entries" | "ergo_os_getcwd" | "ergo_os_getpid" | "ergo_os_num_cpu" | "ergo_os_executable" | "ergo_time_host_now" | "ergo_time_host_mono" | "ergo_rand_u64" | "ergo_rand_bytes" | "ergo_exec_run" | "ergo_exec_run_in":
 		true
 	case _:
 		false
@@ -63,6 +66,12 @@ func hostArgsText(name string, args []V) string {
 	match name {
 	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_io_eprint" | "ergo_os_has_env" | "ergo_os_getenv":
 		hostArgsFromStrings([]string{args[0].S})
+	case "ergo_rand_bytes":
+		hostArgsFromStrings([]string{"\(args[0].N)"})
+	case "ergo_exec_run":
+		hostArgsFromStrings([]string{args[0].S})
+	case "ergo_exec_run_in":
+		hostArgsFromStrings([]string{args[0].S, args[1].S})
 	case _:
 		""
 	}
@@ -81,10 +90,12 @@ func hostValue(op HostOp) V {
 	match op.Op {
 	case "ergo_io_eprint":
 		unit()
-	case "ergo_os_getpid" | "ergo_os_has_env" | "ergo_os_num_cpu" | "ergo_time_host_mono":
+	case "ergo_os_getpid" | "ergo_os_has_env" | "ergo_os_num_cpu" | "ergo_time_host_mono" | "ergo_rand_u64":
 		IntV(op.Ints[0])
-	case "ergo_os_getenv":
+	case "ergo_os_getenv" | "ergo_rand_bytes":
 		V{..unit(), S: op.Str}
+	case "ergo_exec_run" | "ergo_exec_run_in":
+		V{..unit(), Xs: []V{IntV(op.Ints[0]), V{..unit(), S: op.Strs[0]}, V{..unit(), S: op.Strs[1]}, IntV(op.Ints[1]), IntV(op.Ints[2])}}
 	case "ergo_os_args" | "ergo_os_env_entries":
 		strsToV(op.Strs)
 	case "ergo_fs_read_file" | "ergo_os_getcwd" | "ergo_os_executable":
@@ -113,7 +124,20 @@ func hostTake(m mut Machine, name string, args []V) HostOp fails Defect {
 	if entry.Op == "ergo_io_eprint" {
 		(*m).Err.WriteString(entry.Str)
 	}
+	if hostPanics(entry) {
+		return Defect{makesliceRange}
+	}
 	entry
+}
+
+// makesliceRange is the runtime's panic for ergo_rand_bytes of a negative
+// length (Go's make, ergo_os.c's ergo_rand_bytes).
+let makesliceRange = "panic: runtime error: makeslice: len out of range"
+
+// hostPanics reports whether entry is an operation the runtime ends in a
+// panic: ergo_rand_bytes of a negative length, recorded with Ints [1].
+func hostPanics(entry HostOp) bool {
+	entry.Op == "ergo_rand_bytes" && entry.Ints.Len() > 0 && entry.Ints[0] != 0
 }
 
 type hostState { clock0 option.Option[time.Time] }
@@ -138,7 +162,7 @@ func resumeHost(m mut Machine, fb mut fiber, entry HostOp) {
 	}
 	(*m).Tape = (*m).Tape.Append(entry)
 	(*m).tapeAt = (*m).Tape.Len()
-	(*fb).r = valueOf(hostValue(entry))
+	(*fb).r = if hostPanics(entry) { defect(makesliceRange) } else { valueOf(hostValue(entry)) }
 }
 
 func initHostGlobals(m mut Machine) {
@@ -187,7 +211,7 @@ func runHostWith(p mir.Program, args []V, steps int, initialTape []HostOp, ask f
 // and is recorded on Machine.Tape. cores is the host's processor count for
 // ergo_os_num_cpu: the entry holds Ambient, so it reads os.NumCPU once and
 // passes it down.
-func RunHost(p mir.Program, args []V, steps int, cores int) (Machine, Result) needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
+func RunHost(p mir.Program, args []V, steps int, cores int) (Machine, Result) needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	let mut m = New(p, steps)
 	m.hostWait = true
 	initHostGlobals(&m)
@@ -218,7 +242,7 @@ func RunHost(p mir.Program, args []V, steps int, cores int) (Machine, Result) ne
 	(m, flatResult(fb.r))
 }
 
-func performHostOp(st mut hostState, op string, args []V, cores int) HostOp needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
+func performHostOp(st mut hostState, op string, args []V, cores int) HostOp needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	let at = hostArgsText(op, args)
 	match op {
 	case "ergo_fs_read_file":
@@ -279,8 +303,112 @@ func performHostOp(st mut hostState, op string, args []V, cores int) HostOp need
 			int64(0)
 		}
 		HostOp{Op: op, Args: at, Ints: []int{int(mono)}, Str: "", Strs: []string{}}
+	case "ergo_rand_u64":
+		HostOp{Op: op, Args: at, Ints: []int{int(bits.Signed64(rand.Random.Uint64()))}, Str: "", Strs: []string{}}
+	case "ergo_rand_bytes":
+		let n = args[0].N
+		if n < 0 {
+			return HostOp{Op: op, Args: at, Ints: []int{1}, Str: "", Strs: []string{}}
+		}
+		HostOp{Op: op, Args: at, Ints: []int{0}, Str: if n == 0 { "" } else { rand.Secure.Bytes(n) }, Strs: []string{}}
+	case "ergo_exec_run" | "ergo_exec_run_in":
+		execHostOp(op, args, at)
 	case _:
 		HostOp{Op: op, Args: at, Ints: []int{}, Str: "", Strs: []string{}}
+	}
+}
+
+// execHostOp is ergo_exec_run or ergo_exec_run_in of args on the
+// interpreter's host. ergo_exec_run_in never runs its command
+// (execRunInHost).
+func execHostOp(op string, args []V, at string) HostOp needs exec.Runner {
+	if op == "ergo_exec_run_in" {
+		return execRunInHost(args[0].S, at)
+	}
+	execRunHost(args[0].S, at)
+}
+
+// ExecRunInRunsNothing: the interpreter's host answers ergo_exec_run_in as
+// a host with no folder sandbox, kind 5 naming root, and its Runner is
+// never asked (a Script holding the command would answer status 7);
+// ergo_exec_run of the same request asks it once and answers its Result.
+law ExecRunInRunsNothing(root string, t string) {
+	let req = "4:true0:0:0:1:1" + "\(t.Len()):" + t
+	let c = exec.New("true", []string{t})
+	let script = exec.Script{Results: Map[string, exec.Result]{exec.Key(c): exec.Result{Status: 7, Stdout: "o", Stderr: "e"}}}
+	with context { exec.Runner: script } {
+		let at = hostArgsFromStrings([]string{root, req})
+		let inRoot = execHostOp("ergo_exec_run_in", []V{V{..unit(), S: root}, V{..unit(), S: req}}, at)
+		assert inRoot.Ints[1] == 5 && inRoot.Ints[0] == 0 && strings.HasSuffix(inRoot.Strs[0], " sandbox of "+root)
+		let ran = execHostOp("ergo_exec_run", []V{V{..unit(), S: req}}, at)
+		assert ran.Ints[0] == 7 && ran.Ints[1] == 0 && ran.Strs[0] == "o" && ran.Strs[1] == "e"
+	}
+	true
+}
+
+// execRunHost is ergo_exec_run of the request spec (std exec's
+// hostRequest) run once through exec.Runner, answered as ergo_exec.c
+// answers: Ints [status, kind, errno] and Strs [stdout, stderr], kind 1 no
+// program found, 2 one that may not run, 3 the directory (errno 0: not a
+// directory), 4 the start (std exec's commandFailed inverted).
+func execRunHost(spec string, at string) HostOp needs exec.Runner {
+	let none = HostOp{Op: "ergo_exec_run", Args: at, Ints: []int{0, 0, 0}, Str: "", Strs: []string{"", ""}}
+	let c = execCommandOf(spec)
+	let r = exec.Runner.Run(c) catch {
+	case exec.NotFound:
+		return HostOp{..none, Ints: []int{0, 1, 0}}
+	case exec.Denied:
+		return HostOp{..none, Ints: []int{0, 2, 0}}
+	case exec.Failed as f:
+		let dirAt = "dir " + c.Dir + ": "
+		if strings.HasPrefix(f.Reason, dirAt) {
+			let why = f.Reason[dirAt.Len():f.Reason.Len()]
+			return HostOp{..none, Ints: []int{0, 3, if why == "not a directory" { 0 } else { errnoOf(why) }}}
+		}
+		return HostOp{..none, Ints: []int{0, 4, errnoOf(f.Reason)}}
+	}
+	HostOp{..none, Ints: []int{r.Status, 0, 0}, Strs: []string{r.Stdout, r.Stderr}}
+}
+
+// execRunInHost is ergo_exec_run_in of root and spec on the interpreter's
+// host, which gives no folder sandbox of an arbitrary root: its exec.Runner
+// holds its own root. It answers as a host with no user namespace answers
+// (std exec's confined.ergo): kind 5, the sandbox's own failure with its
+// reason as the output text, and runs nothing, never unconfined.
+func execRunInHost(root string, at string) HostOp {
+	HostOp{Op: "ergo_exec_run_in", Args: at, Ints: []int{0, 5, 0}, Str: "", Strs: []string{"the test's folder sandbox: the nb2 interpreter's host gives no sandbox of " + root, ""}}
+}
+
+// execCommandOf is the command of std exec's hostRequest text spec: each
+// field its length in decimal, ":" and its bytes; the name, the directory,
+// the standard input, the PATH (the entries hold it too), the count of
+// arguments, the arguments, then the entries "k=v".
+func execCommandOf(spec string) exec.Command {
+	let mut fields = []string{}
+	let mut i = 0
+	for i < spec.Len() {
+		let mut j = i
+		for j < spec.Len() && spec[j] != byte(58) {
+			j = j + 1
+		}
+		let n = decimalOf(spec[i:j])
+		fields = fields.Append(spec[j+1 : j+1+n])
+		i = j + 1 + n
+	}
+	let argc = decimalOf(fields[4])
+	let mut c = exec.New(fields[0], fields[5:5+argc]).WithDir(fields[1]).WithStdin(fields[2])
+	for kv in fields[5+argc : fields.Len()] {
+		let eq = strings.Index(kv, "=")
+		c = c.WithEnv(kv[0:eq], kv[eq+1:kv.Len()])
+	}
+	c
+}
+
+// decimalOf is the decimal text s as an int, 0 when it is not one.
+func decimalOf(s string) int {
+	strconv.Atoi(s) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return 0
 	}
 }
 
@@ -415,5 +543,82 @@ law HostOpsRunOnceInOrder() {
 	assert br.Kind == RDefect && strings.HasPrefix(br.Msg, "panic: ")
 	let (rcBad, _, _) = CallCheckedTape(getEnvProg, 0, []V{}, 100000, bad.Tape)
 	assert rcBad.Kind == RDefect && strings.HasPrefix(rcBad.Msg, "panic: ")
+	true
+}
+
+// randExecProgram is Main printing ergo_rand_bytes(3), then the stdout and
+// stderr of ergo_exec_run(Strs[0]), then the ergo_rand_u64 word, the kind
+// and the errno, and returning the status: each field of the answers
+// reaches the result or the output.
+func randExecProgram(spec string) mir.Program {
+	let mut t = mir.NewTable()
+	let tup = mir.TupleOf(&t, []int{mir.TInt, mir.TString, mir.TString, mir.TInt, mir.TInt})
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	let drop = func(a int) mir.Ins { mir.Ins{Op: mir.ODrop, D: -1, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let field = func(d int, b int) mir.Ins { mir.Ins{Op: mir.OField, D: d, A: 4, B: b, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let mut code = []mir.Ins{
+		ext(0, []int{}, "ergo_rand_u64"),
+		mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 3, F: 0.0, Xs: []int{}, S: ""},
+		ext(2, []int{1}, "ergo_rand_bytes"),
+		ext(-1, []int{2}, "ergo_io_print"),
+		drop(2),
+		mir.Ins{Op: mir.OStr, D: 3, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		ext(4, []int{3}, "ergo_exec_run"),
+		drop(3),
+		field(5, 0),
+		field(6, 1),
+		field(7, 2),
+		field(8, 3),
+		field(9, 4),
+		drop(4),
+		ext(-1, []int{6}, "ergo_io_print"),
+		drop(6),
+		ext(-1, []int{7}, "ergo_io_print"),
+		drop(7),
+	}
+	for x in []int{0, 8, 9} {
+		code = code.Append(ext(10, []int{x}, "itoa"))
+		code = code.Append(ext(-1, []int{10}, "ergo_io_print"))
+		code = code.Append(drop(10))
+	}
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let f = mir.NewFunc("Main", 0, []int{mir.TInt, mir.TInt, mir.TString, mir.TString, tup, mir.TInt, mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TString}, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{spec}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// HostTapeReplaysRandAndExecRunInRC: a program drawing ergo_rand_u64 and
+// ergo_rand_bytes and running ergo_exec_run reads each answer of a tape in
+// order, as the host entry resumes it (runHostWith) and as a run given the
+// whole tape replays it, and the counted replay (CheckRCHost) gives the same
+// result and output with no leak; ergo_rand_bytes of a negative length is
+// the runtime's panic in both.
+law HostTapeReplaysRandAndExecRunInRC(u int, out string, errText string, code int) {
+	let spec = "4:true0:0:0:1:0"
+	let p = randExecProgram(spec)
+	let tape = []HostOp{
+		HostOp{Op: "ergo_rand_u64", Args: "", Ints: []int{u}, Str: "", Strs: []string{}},
+		HostOp{Op: "ergo_rand_bytes", Args: hostArgsFromStrings([]string{"3"}), Ints: []int{0}, Str: "r\x00\xff", Strs: []string{}},
+		HostOp{Op: "ergo_exec_run", Args: hostArgsFromStrings([]string{spec}), Ints: []int{code, 4, 13}, Str: "", Strs: []string{"o" + out, "e" + errText}},
+	}
+	let want = "r\x00\xff" + "o" + out + "e" + errText + "\(u)" + "4" + "13"
+	let mut given = New(p, 1000000)
+	given.Tape = tape
+	let r = Run(&given, []V{})
+	assert r.Kind == RValue && r.V.N == code
+	assert given.Out.String() == want
+	let mut at = 0
+	let (m, r2) = runHostWith(p, []V{}, 1000000, []HostOp{}, func(_ string, _ []V) HostOp {
+		at = at + 1
+		tape[at-1]
+	})
+	assert at == 3 && r2.Kind == RValue && r2.V.N == code && m.Out.String() == want
+	assert CheckRCHost(p, []V{}, r, want, tape) == ""
+	let neg = []HostOp{tape[0], HostOp{..tape[1], Ints: []int{1}, Str: ""}}
+	let mut panics = New(p, 1000000)
+	panics.Tape = neg
+	let pr = Run(&panics, []V{})
+	assert pr.Kind == RDefect && pr.Msg == makesliceRange
+	let (rcNeg, _, _) = CallCheckedTape(p, 0, []V{}, 1000000, neg)
+	assert rcNeg.Kind == RDefect && rcNeg.Msg == makesliceRange
 	true
 }
