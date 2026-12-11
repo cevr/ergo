@@ -412,8 +412,7 @@ law StopIsIdempotent() {
 // task sleeps; the queue woke tells it when the task got past the sleep
 // with no Advance, so a sleep that returns at once makes the law false.
 // The law is in task, not time: task imports time, so time cannot import
-// task (std/core's CoreDoesNotImportCollectionsDirectly holds the
-// core -> option -> collections graph with no direct edge).
+// task (TestStdImportsAreAcyclic).
 law SleepAdvancesNow(n int64) {
 	let m = time.NewManual(0)
 	let d = duration(1 + (n%1099511627775+1099511627775)%1099511627775)
