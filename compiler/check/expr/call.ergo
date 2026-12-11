@@ -1826,7 +1826,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 				let argForInfer = if i+m < params.Len() && machineView(s, k, at.Value, params[i+m]) {
 					match machineViewType(s, k, at.Value) {
 					case option.Some{Value: mv}:
-						machineValueEntry(k, t, a, mv)
+						machineValueConv(k, t, a, at.Value, mv)
 						mv
 					case option.None:
 						at.Value
@@ -2391,26 +2391,17 @@ func machineView(s mut store.Store, k Pkg, arg dense.ID[store.TKey], param dense
 	isMachineDeclType(*s, k, k.facts, infer.Unmarked(*s, arg)) && isPreludeMachineType(*s, k, param)
 }
 
-// machineValueEntry records the machine declaration value at (an
-// argument machineView admits) as the Machine or InputMachine view it
-// converts to there, mv: the conversion Go's lowering makes at the site
-// (ConvMachine), so a lowering reads the record the callee receives.
-func machineValueEntry(k Pkg, t mut Typer, at dense.ID[syntax.Node], mv dense.ID[store.TKey]) {
+// machineValueConv records the machine declaration value at (an
+// argument machineView admits), of its declared type from, as converting
+// to the Machine or InputMachine view mv there: the conversion Go's
+// checker records apart from the expression's type (ConvMachine), so the
+// value keeps its declared name as its type and a lowering reads the
+// record the callee receives from MachineConvs.
+func machineValueConv(k Pkg, t mut Typer, at dense.ID[syntax.Node], from dense.ID[store.TKey], mv dense.ID[store.TKey]) {
 	if !t.record {
 		return
 	}
-	let tr = tree(k, t.file)
-	let outer = pnode(k, t.file, at)
-	let inner = pnode(k, t.file, unparen(tr, at))
-	for i in 0..t.Entries.Len() {
-		let j = t.Entries.Len() - 1 - i
-		if t.Entries[j].At == outer || t.Entries[j].At == inner {
-			t.Entries[j] = Entry{..t.Entries[j], T: mv}
-		}
-		if t.Entries[j].At == inner {
-			return
-		}
-	}
+	t.MachineConvs = t.MachineConvs.Append(Conv{At: pnode(k, t.file, unparen(tree(k, t.file), at)), From: from, To: mv, Cell: false})
 }
 
 func machineEntrySig(s mut store.Store, k Pkg, ds store.Store, dk Pkg, df declFact, depIdx int, targs []dense.ID[store.TKey], x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
