@@ -542,6 +542,16 @@
       "killers": ["compiler/nb2/backend:law:ScoreResolvesPreludeAliasCallees"]
     },
     {
+      "name": "backend-native-bodies-extern-type-methods",
+      "origin": "wf10 NB2-SELF-SCORE-NATIVE-BODIES-WALKS-ERGO-EXTERN-TYPE-METHODS r1",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "nativeBodies",
+      "from": "\t\tlet at = loadedIndex(p, n[0:dot])\n\t\tif at < 0 {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tlet at = loadedIndex(p, n[0:dot])\n\t\tif at >= 0 {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "An Ergo-bodied extern type row seeds its type's member methods (and their callees) as native bodies.",
+      "killers": ["compiler/nb2/backend:law:NativeBodiesIncludesExternTypeMethods"]
+    },
+    {
       "name": "backend-closure-prelude-alias-kept",
       "origin": "wf10 NB2-BUILD-CLOSURE-OMITS-PRELUDE-ALIAS-FUNCTIONS r1",
       "file": "compiler/nb2/backend/closure.ergo",
@@ -550,6 +560,16 @@
       "to": "\ttarget != \"\" && maps.GetOr(preludeFns, target, 0) == 0\n",
       "rule": "The build closure omits a function that re-exports a prelude function (an ergo:alias of a prelude function), as a score does.",
       "killers": ["compiler/nb2/backend:law:BuildClosureOmitsPreludeAliases"]
+    },
+    {
+      "name": "backend-score-inline-intrinsic-keeps-ordinary-generic",
+      "origin": "wf10 NB2-SCORE-EXCLUDES-INLINE-INTRINSICS-FROM-UNINSTANTIATED r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "isInlineIntrinsic",
+      "from": "\tif dep.Path == \"core\" && isCoreIntrinsic(name) {\n\t\treturn true\n\t}\n",
+      "to": "\tif dep.Path == \"core\" {\n\t\treturn true\n\t}\n",
+      "rule": "The inline-intrinsic exclusion keeps an ordinary core generic (core.UnusedCore) in Uninstantiated: only the named slice and map intrinsics are skipped.",
+      "killers": ["compiler/nb2/backend:law:ScoreOmitsInlineIntrinsicsFromUninstantiated"]
     }
   ]
 }
