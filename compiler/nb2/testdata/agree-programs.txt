@@ -301,3 +301,13 @@ taskjoinlater=compiler/nb2/testdata/taskjoinlater.ergo
 tasksetlater=compiler/nb2/testdata/tasksetlater.ergo
 taskspin=compiler/nb2/testdata/taskspin.ergo
 taskspinstarter=compiler/nb2/testdata/taskspinstarter.ergo
+# Queues on fibers: a Push on a full queue and a Pop on an open, empty
+# one park and the other side wakes them; capacity 0 is a rendezvous; a
+# run whose tasks all wait ends with Go's deadlock report.
+queuepc=compiler/nb2/testdata/queuepc.ergo
+queuepingpong=compiler/nb2/testdata/queuepingpong.ergo
+queuesetpc=compiler/nb2/testdata/queuesetpc.ergo
+queuedeadlock=compiler/nb2/testdata/queuedeadlock.ergo
+schedbackpressure=compiler/nb2/testdata/schedcorpus/queues/queue_backpressure.ergo
+schedendwake=compiler/nb2/testdata/schedcorpus/queues/queue_end_wake.ergo
+schedrendezvous=compiler/nb2/testdata/schedcorpus/queues/queue_rendezvous0.ergo

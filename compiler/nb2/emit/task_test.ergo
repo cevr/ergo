@@ -850,3 +850,422 @@ let onSpawnHost = context needs os.TestAmbient {
 		self:   os.NewTestHost(),
 	},
 }
+
+// qTypes is the types a queue program names.
+type qTypes { busy int, q int, pair int, ft int, tk int }
+
+func qTypesOf(t mut mir.Table) qTypes {
+	let busy = mkRecType(t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let q = mir.Handle(t, "queue:t.Queue", mir.TInt)
+	qTypes{busy: busy, q: q, pair: mir.TupleOf(t, []int{mir.TInt, mir.TInt}), ft: mir.FuncFails(t, []int{}, mir.TInt, []int{busy}), tk: mir.Handle(t, "task.Task", mir.TInt)}
+}
+
+// qValue is producer p's j-th value: drawn (below 1000) times 4096, then
+// p's weight 8^p times 8, then j, so a taker reads its producer and rank.
+func qValue(drawn int, p int, j int) int {
+	let mut w = 1
+	for _ in 0..p {
+		w = w * 8
+	}
+	drawn*4096 + w*8 + j
+}
+
+// qProducer Pushes vals in order on its queue (its capture) and gives
+// the sum of the values that entered times 64 plus their count.
+func qProducer(ty qTypes, name string, vals []int) mir.Func {
+	let mut a = tAsm{code: []mir.Ins{}, locals: []int{ty.q}}
+	let mut cnt = tK(&a, 0)
+	let mut sum = tK(&a, 0)
+	for v in vals {
+		let k = tK(&a, v)
+		let st = tLoc(&a, mir.TInt)
+		tPut(&a, tRow(st, []int{0, k}, "ergo_queue_push"))
+		let ok = tBin(&a, tK(&a, 1), st, mir.BSub)
+		cnt = tBin(&a, cnt, ok, mir.BAdd)
+		sum = tBin(&a, sum, tBin(&a, k, ok, mir.BMul), mir.BAdd)
+	}
+	tPut(&a, mkIns(mir.ORet, -1, tBin(&a, tBin(&a, sum, tK(&a, 64), mir.BMul), cnt, mir.BAdd), -1, -1))
+	fn(name, 1, a.locals, mir.TInt, []int{ty.busy}, 0, a.code)
+}
+
+// qConsume is consume(q, seen, acc), function self: it Pops until
+// Closed and gives acc plus, for each value v taken, v times 1024 and 1,
+// and 32 for each value that comes before a value of the same producer
+// it took earlier (seen holds, in base 8 at the producer's weight, the
+// last rank plus 1 it took of each).
+func qConsume(ty qTypes, self int) mir.Func {
+	let mut a = tAsm{code: []mir.Ins{}, locals: []int{ty.q, mir.TInt, mir.TInt}}
+	let r = tLoc(&a, ty.pair)
+	tPut(&a, tRow(r, []int{0}, "ergo_queue_pop"))
+	let st = tLoc(&a, mir.TInt)
+	tPut(&a, mkIns(mir.OField, st, r, 0, -1))
+	let got = tLoc(&a, mir.TBool)
+	tPut(&a, mkIns(mir.OBin, got, st, tK(&a, 0), mir.BEq))
+	tPut(&a, mkIns(mir.OBranch, -1, got, 0, 1))
+	tPut(&a, mkIns(mir.OLabel, -1, 1, -1, -1))
+	tPut(&a, mkIns(mir.ORet, -1, 2, -1, -1))
+	tPut(&a, mkIns(mir.OLabel, -1, 0, -1, -1))
+	let v = tLoc(&a, mir.TInt)
+	tPut(&a, mkIns(mir.OField, v, r, 1, -1))
+	let j1 = tBin(&a, tBin(&a, v, tK(&a, 8), mir.BRem), tK(&a, 1), mir.BAdd)
+	let w = tBin(&a, tBin(&a, v, tK(&a, 8), mir.BDiv), tK(&a, 512), mir.BRem)
+	let digit = tBin(&a, tBin(&a, 1, w, mir.BDiv), tK(&a, 8), mir.BRem)
+	let bad = tK(&a, 0)
+	let inOrder = tLoc(&a, mir.TBool)
+	tPut(&a, mkIns(mir.OBin, inOrder, digit, j1, mir.BLt))
+	tPut(&a, mkIns(mir.OBranch, -1, inOrder, 2, 3))
+	tPut(&a, mkIns(mir.OLabel, -1, 3, -1, -1))
+	tPut(&a, kIns(bad, 32))
+	tPut(&a, mkIns(mir.OJump, -1, 4, -1, -1))
+	tPut(&a, mkIns(mir.OLabel, -1, 2, -1, -1))
+	let up = tBin(&a, tBin(&a, j1, digit, mir.BSub), w, mir.BMul)
+	tPut(&a, mkIns(mir.OBin, 1, 1, up, mir.BAdd))
+	tPut(&a, mkIns(mir.OJump, -1, 4, -1, -1))
+	tPut(&a, mkIns(mir.OLabel, -1, 4, -1, -1))
+	let acc = tBin(&a, tBin(&a, tBin(&a, 2, tBin(&a, v, tK(&a, 1024), mir.BMul), mir.BAdd), bad, mir.BAdd), tK(&a, 1), mir.BAdd)
+	let res = tLoc(&a, mir.TInt)
+	tPut(&a, xsIns(mir.OCall, res, self, []int{0, 1, acc}))
+	tPut(&a, mkIns(mir.ORet, -1, res, -1, -1))
+	fn("consume", 3, a.locals, mir.TInt, []int{}, 5, a.code)
+}
+
+// qConsumer is a consumer task's body over its queue: consume(q, 0, 0).
+func qConsumer(ty qTypes, consume int) mir.Func {
+	let mut a = tAsm{code: []mir.Ins{}, locals: []int{ty.q}}
+	let res = tLoc(&a, mir.TInt)
+	tPut(&a, xsIns(mir.OCall, res, consume, []int{0, tK(&a, 0), tK(&a, 0)}))
+	tPut(&a, mkIns(mir.ORet, -1, res, -1, -1))
+	fn("consumer", 1, a.locals, mir.TInt, []int{ty.busy}, 0, a.code)
+}
+
+// qStart is Main's start: argc, the two descriptors and a queue of
+// capacity cap.
+type qStart { a tAsm, dT int, dE int, q int }
+
+func qMainStart(ty qTypes, cap int) qStart {
+	let mut a = tAsm{code: []mir.Ins{}, locals: []int{mir.TInt}}
+	let dT = tLoc(&a, mir.TInt)
+	tPut(&a, mir.Ins{..mkIns(mir.OTypeDesc, dT, -1, -1, -1), K: mir.TInt})
+	let dE = tLoc(&a, mir.TInt)
+	tPut(&a, mir.Ins{..mkIns(mir.OTypeDesc, dE, -1, -1, -1), K: ty.busy})
+	let q = tLoc(&a, ty.q)
+	tPut(&a, tRow(q, []int{dT, tK(&a, cap)}, "ergo_queue_new"))
+	qStart{a: a, dT: dT, dE: dE, q: q}
+}
+
+// qSpawn starts function f over the queue as a task: its handle.
+func qSpawn(ty qTypes, s mut qStart, f int) int {
+	let c = tLoc(&s.a, ty.ft)
+	tPut(&s.a, xsIns(mir.OClosure, c, f, []int{s.q}))
+	let h = tLoc(&s.a, ty.tk)
+	tPut(&s.a, tRow(h, []int{c, s.dT, s.dE}, "ergo_task_spawn"))
+	h
+}
+
+// qJoinValue joins task h and gives its value.
+func qJoinValue(s mut qStart, h int) int {
+	tPut(&s.a, tRow(-1, []int{h}, "ergo_task_join"))
+	let v = tLoc(&s.a, mir.TInt)
+	tPut(&s.a, tRow(v, []int{h}, "ergo_task_value"))
+	v
+}
+
+// qFuncs is consume, consumer and one producer per row of vals (functions
+// 0, 1 and 2 on).
+func qFuncs(ty qTypes, vals [][]int) []mir.Func {
+	let mut out = []mir.Func{qConsume(ty, 0), qConsumer(ty, 0)}
+	for p, vs in vals {
+		out = out.Append(qProducer(ty, "produce\(p)", vs))
+	}
+	out
+}
+
+// qFlow: Main makes a queue of capacity cap, starts one producer task per
+// row of vals and consumers consumer tasks, joins the producers, reads Len
+// when cap is 0, Ends the queue and joins the consumers. It gives the
+// consumers' sum (consume's) plus the count of Pushes that entered times
+// 2^40 plus that Len times 2^46. By Queues 2, 3, 5 and 7 every value is
+// taken once, each producer's in its order: qFlowWant, whatever the
+// schedule.
+func qFlow(cap int, vals [][]int, consumers int) mir.Program {
+	let mut t = mir.NewTable()
+	let ty = qTypesOf(&t)
+	let funcs = qFuncs(ty, vals)
+	let mut s = qMainStart(ty, cap)
+	let mut ps = []int{}
+	for p in 0..vals.Len() {
+		ps = ps.Append(qSpawn(ty, &s, 2+p))
+	}
+	let mut cs = []int{}
+	for _ in 0..consumers {
+		cs = cs.Append(qSpawn(ty, &s, 1))
+	}
+	let mut pushed = tK(&s.a, 0)
+	for h in ps {
+		pushed = tBin(&s.a, pushed, qJoinValue(&s, h), mir.BAdd)
+	}
+	let mut ln = tK(&s.a, 0)
+	if cap == 0 {
+		ln = tLoc(&s.a, mir.TInt)
+		tPut(&s.a, tRow(ln, []int{s.q}, "ergo_queue_len"))
+	}
+	tPut(&s.a, tRow(-1, []int{s.q}, "ergo_queue_end"))
+	let mut acc = tBin(&s.a, tBin(&s.a, pushed, tK(&s.a, 64), mir.BRem), tK(&s.a, 1099511627776), mir.BMul)
+	acc = tBin(&s.a, acc, tBin(&s.a, ln, tK(&s.a, 70368744177664), mir.BMul), mir.BAdd)
+	for h in cs {
+		acc = tBin(&s.a, acc, qJoinValue(&s, h), mir.BAdd)
+	}
+	tPut(&s.a, mkIns(mir.ORet, -1, acc, -1, -1))
+	mir.Program{Types: t, Funcs: funcs.Append(fn("Main", 1, s.a.locals, mir.TInt, []int{}, 0, s.a.code)), Strs: []string{}, Entry: funcs.Len(), Globals: []int{}, Inits: []int{}}
+}
+
+func qFlowWant(vals [][]int) int {
+	let mut sum = 0
+	let mut n = 0
+	for vs in vals {
+		for v in vs {
+			sum = sum + v
+			n = n + 1
+		}
+	}
+	sum*1024 + n + n*1099511627776
+}
+
+// qEnd: Main starts one producer task per row of vals, Pops endAfter
+// values itself, Ends the queue while Pushes may still wait, joins the
+// producers and takes what the queue still holds (consume). Every Push
+// that entered is taken once, by those Pops or after End, and every other
+// Push fails Closed (Queues 5, 7): it gives 64 when the counts and the
+// sums of the two sides agree, no Pop before End failed and no producer's
+// values came out of order.
+func qEnd(cap int, vals [][]int, endAfter int) mir.Program {
+	let mut t = mir.NewTable()
+	let ty = qTypesOf(&t)
+	let funcs = qFuncs(ty, vals)
+	let mut s = qMainStart(ty, cap)
+	let mut ps = []int{}
+	for p in 0..vals.Len() {
+		ps = ps.Append(qSpawn(ty, &s, 2+p))
+	}
+	let mut popFails = tK(&s.a, 0)
+	let mut taken = tK(&s.a, 0)
+	for _ in 0..endAfter {
+		let r = tLoc(&s.a, ty.pair)
+		tPut(&s.a, tRow(r, []int{s.q}, "ergo_queue_pop"))
+		let st = tLoc(&s.a, mir.TInt)
+		tPut(&s.a, mkIns(mir.OField, st, r, 0, -1))
+		let v = tLoc(&s.a, mir.TInt)
+		tPut(&s.a, mkIns(mir.OField, v, r, 1, -1))
+		popFails = tBin(&s.a, popFails, st, mir.BAdd)
+		taken = tBin(&s.a, taken, v, mir.BAdd)
+	}
+	tPut(&s.a, tRow(-1, []int{s.q}, "ergo_queue_end"))
+	let mut pushed = tK(&s.a, 0)
+	for h in ps {
+		pushed = tBin(&s.a, pushed, qJoinValue(&s, h), mir.BAdd)
+	}
+	let rest = tLoc(&s.a, mir.TInt)
+	tPut(&s.a, xsIns(mir.OCall, rest, 0, []int{s.q, tK(&s.a, 0), tK(&s.a, 0)}))
+	let k32 = tK(&s.a, 32)
+	let k1024 = tK(&s.a, 1024)
+	let restN = tBin(&s.a, rest, k32, mir.BRem)
+	let restBad = tBin(&s.a, tBin(&s.a, rest, k1024, mir.BRem), k32, mir.BDiv)
+	let restSum = tBin(&s.a, rest, k1024, mir.BDiv)
+	let k64 = tK(&s.a, 64)
+	let d1 = tBin(&s.a, tBin(&s.a, tBin(&s.a, tBin(&s.a, pushed, k64, mir.BRem), tK(&s.a, endAfter), mir.BSub), restN, mir.BSub), k64, mir.BAdd)
+	let d2 = tBin(&s.a, tBin(&s.a, tBin(&s.a, pushed, k64, mir.BDiv), taken, mir.BSub), restSum, mir.BSub)
+	let acc = tBin(&s.a, tBin(&s.a, d1, tBin(&s.a, tBin(&s.a, popFails, restBad, mir.BAdd), tK(&s.a, 128), mir.BMul), mir.BAdd), tBin(&s.a, d2, tK(&s.a, 4096), mir.BMul), mir.BAdd)
+	tPut(&s.a, mkIns(mir.ORet, -1, acc, -1, -1))
+	mir.Program{Types: t, Funcs: funcs.Append(fn("Main", 1, s.a.locals, mir.TInt, []int{}, 0, s.a.code)), Strs: []string{}, Entry: funcs.Len(), Globals: []int{}, Inits: []int{}}
+}
+
+// qAsleep: Main Pops an empty queue of capacity cap, after its only task
+// (when withTask) has ended: nothing can wake it.
+func qAsleep(cap int, withTask bool) mir.Program {
+	let mut t = mir.NewTable()
+	let ty = qTypesOf(&t)
+	let funcs = qFuncs(ty, [][]int{[]int{}})
+	let mut s = qMainStart(ty, cap)
+	if withTask {
+		let _ = qJoinValue(&s, qSpawn(ty, &s, 2))
+	}
+	let r = tLoc(&s.a, ty.pair)
+	tPut(&s.a, tRow(r, []int{s.q}, "ergo_queue_pop"))
+	let v = tLoc(&s.a, mir.TInt)
+	tPut(&s.a, mkIns(mir.OField, v, r, 1, -1))
+	tPut(&s.a, mkIns(mir.ORet, -1, v, -1, -1))
+	mir.Program{Types: t, Funcs: funcs.Append(fn("Main", 1, s.a.locals, mir.TInt, []int{}, 0, s.a.code)), Strs: []string{}, Entry: funcs.Len(), Globals: []int{}, Inits: []int{}}
+}
+
+// strongUndef is the names of names obj leaves unresolved and not weak.
+func strongUndef(obj []byte, names []string) []string {
+	let d = objfmt.DecodeELF64(obj) catch {
+	case objfmt.DecodeError:
+		return []string{"undecodable"}
+	}
+	let mut out = []string{}
+	for i, s in d.SymNames {
+		if d.SymShndx[i] != uint32(0) || d.SymBinds[i] == objfmt.BindWeak {
+			continue
+		}
+		for m in names {
+			if m == s {
+				out = out.Append(s)
+			}
+		}
+	}
+	out
+}
+
+// defines is whether obj defines name.
+func defines(obj []byte, name string) bool {
+	let d = objfmt.DecodeELF64(obj) catch {
+	case objfmt.DecodeError:
+		return false
+	}
+	for i, s in d.SymNames {
+		if s == name && d.SymShndx[i] != uint32(0) {
+			return true
+		}
+	}
+	false
+}
+
+let goDeadlock = "fatal error: all goroutines are asleep - deadlock!\n"
+
+// queueLawFault is QueuesParkAndWakeAsGo's case, "" when it holds: cap in
+// 0..3, producers and consumers in 1..3, each in 1..6, endAfter below
+// producers times each.
+func queueLawFault(cap int, producers int, each int, consumers int, endAfter int, seed int, rt [][]byte) string fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
+	let mut x = seed
+	let mut vals = [][]int{}
+	for p in 0..producers {
+		let mut vs = []int{}
+		for j in 0..each {
+			x = lcg(x)
+			vs = vs.Append(qValue(x%1000, p, j))
+		}
+		vals = vals.Append(vs)
+	}
+	let mut rows = []string{}
+	for vs in vals {
+		rows = rows.Append(intsText(vs))
+	}
+	let shape = "cap \(cap), \(consumers) consumers, values \(strings.Join(rows, " "))"
+	// 1: producers and consumers that wait on each other: every value is
+	// taken once, each producer's in order; a rendezvous holds nothing.
+	let want = "int:\(qFlowWant(vals))"
+	let name = "qflow_\(cap)_\(producers)_\(each)_\(consumers)_\(seed)"
+	let (s1, o1, e1) = try runNativeRt(name, qFlow(cap, vals, consumers), rt)
+	if nativeObs(s1, o1, e1, false) != want {
+		return "flow, \(shape): \(nativeObs(s1, o1, e1, false)), want \(want)"
+	}
+	let (s2, o2, e2) = try runNativeRC("rc_"+name, rc.Insert(qFlow(cap, vals, consumers)), rt, true)
+	if nativeObs(s2, o2, e2, false) != want {
+		return "counted flow, \(shape): \(nativeObs(s2, o2, e2, false)), want \(want)"
+	}
+	// 2: End reaches the Pushes that wait: they fail Closed, and no value
+	// is lost or taken twice.
+	let en = "qend_\(cap)_\(producers)_\(each)_\(endAfter)_\(seed)"
+	let (s3, o3, e3) = try runNativeRt(en, qEnd(cap, vals, endAfter), rt)
+	if nativeObs(s3, o3, e3, false) != "int:64" {
+		return "end after \(endAfter), \(shape): \(nativeObs(s3, o3, e3, false)), want int:64"
+	}
+	let (s4, o4, e4) = try runNativeRC("rc_"+en, rc.Insert(qEnd(cap, vals, endAfter)), rt, true)
+	if nativeObs(s4, o4, e4, false) != "int:64" {
+		return "counted end after \(endAfter), \(shape): \(nativeObs(s4, o4, e4, false)), want int:64"
+	}
+	// 3: a Pop nothing can wake, after the only task ended or with none:
+	// Go's report alone, status 2.
+	for withTask in []bool{true, false} {
+		let (s5, o5, e5) = try runNativeRt("qasleep_\(cap)_\(withTask)", qAsleep(cap, withTask), rt)
+		if (s5, o5, e5) != (2, "", goDeadlock) {
+			return "asleep (task \(withTask)), cap \(cap): status \(s5), stdout \(o5), stderr \(e5)"
+		}
+	}
+	// 4: a program with a queue and no task names no scheduler routine,
+	// and the queue's runtime object names them only weakly.
+	let sched = []string{"ergo_park", "ergo_wake", "ergo_fiber_self", "ergo_sched_run", "ergo_main_on_fiber"}
+	let named = undefSyms(try objectWith(qAsleep(cap, false), true, false, false), sched)
+	if named.Len() > 0 {
+		return "a queue program with no task names \(strings.Join(named, ", "))"
+	}
+	for o in rt {
+		if defines(o, "ergo_queue_pop") {
+			let strong = strongUndef(o, sched)
+			if strong.Len() > 0 {
+				return "the queue's runtime object needs \(strings.Join(strong, ", "))"
+			}
+		}
+	}
+	""
+}
+
+// queueSuite runs nb2's queue-on-fibers law under the test ambient
+// (onQueueHost), with the runtime compiled from its C sources once.
+type queueSuite {
+	IsActive() bool,
+	Queue(cap int, producers int, each int, consumers int, endAfter int, seed int) string,
+
+	// QueuesParkAndWakeAsGo builds and runs Go because the claim is the
+	// native run's waits (a Push on a full queue and a Pop on an open,
+	// empty one park their fibers on the runtime's scheduler), never seen
+	// in process: with a queue of capacity 0 to 3, 1 to 3 producer tasks
+	// that each Push 1 to 6 drawn values and 1 to 3 consumer tasks that
+	// Pop until Closed, natively and counted with the leak check, every
+	// value is taken once and each producer's in the order it pushed them
+	// (a rendezvous's Len is 0), the Go route's value; Main Popping some
+	// and Ending the queue while Pushes wait fails them Closed and loses
+	// no value; a Pop nothing can wake ends with Go's deadlock report and
+	// status 2; and a program with a queue and no task links no scheduler.
+	// It waits for each process's exit.
+	law QueuesParkAndWakeAsGo(cap int, producers int, each int, consumers int, endAfter int, seed int) {
+		if !IsActive() {
+			return true
+		}
+		let plat = os.Current()
+		if plat.OS != "linux" || plat.Arch != "amd64" {
+			return true
+		}
+		let p = 1 + (producers%3+3)%3
+		let e = 1 + (each%6+6)%6
+		assert Queue((cap%4+4)%4, p, e, 1+(consumers%3+3)%3, (endAfter%(p*e)+p*e)%(p*e), (seed%2147483648+2147483648)%2147483648) == ""
+		true
+	},
+}
+
+type hostQueueSuite {
+	valid  bool,
+	rt     [][]byte,
+	writes fs.Host,
+	runner exec.Host,
+	self   os.Host,
+} implements queueSuite
+
+func IsActive(h hostQueueSuite) bool { h.valid }
+
+func Queue(h hostQueueSuite, cap int, producers int, each int, consumers int, endAfter int, seed int) string {
+	if h.rt.Len() == 0 {
+		return "the runtime did not compile"
+	}
+	with context { fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		queueLawFault(cap, producers, each, consumers, endAfter, seed, h.rt) catch {
+		case NotEmitted as e:
+			"not emitted: \(e.Func) \(e.Op) \(e.Why)"
+		case fs.NotFound | fs.Denied | fs.Failed | os.NoDir:
+			"a file of the run"
+		case exec.NotFound | exec.Denied | exec.Failed:
+			"a process of the run"
+		}
+	}
+}
+
+let onQueueHost = context needs os.TestAmbient {
+	queueSuite: hostQueueSuite{
+		valid:  true,
+		rt:     stackLimitRuntime(fs.NewTestHost(), fs.NewTestHost(), exec.NewTestHost()),
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+		self:   os.NewTestHost(),
+	},
+}
