@@ -1375,7 +1375,7 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	let (params, result) = sigParts(*s, k, sig, n)
 	arity(k, t, x, n, params.Len(), 0)
 	if m.Own.Len() == 0 {
-		note(k, t, fun, ownTakes(s, m.Takes, sig))
+		note(k, t, fun, derivedProviderOwnFuncArgs(s, m.Sig, ownTakes(s, m.Takes, sig)))
 		addUsedSig(*s, t, sig)
 		args(s, k, t, c, params)
 		return some(result)
@@ -1407,6 +1407,33 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	case option.None:
 		return option.None
 	}
+}
+
+// derivedProviderOwnFuncArgs is sig, the signature declared as declared at
+// its instance's arguments, with each parameter declared as a type
+// parameter and bound to a function type written own: a function type
+// written as a type argument escapes (s.Get.Answer(f) of a derived
+// provider's Op[A, F], whose F the Go checker makes escaping in
+// scriptUnder), and the Go checker prints such a parameter own
+// (Signature.String).
+func derivedProviderOwnFuncArgs(s mut store.Store, declared dense.ID[store.TKey], sig dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let ds = store.OperandsOf(*s, declared)
+	let ops = store.OperandsOf(*s, sig)
+	let n = ops.Len() - 3
+	if store.KindOfType(*s, declared) != store.KSig || ds.Len() != ops.Len() {
+		return sig
+	}
+	let mut params = []dense.ID[store.TKey]{}
+	let mut changed = false
+	for i in 0..n {
+		let own = store.KindOfType(*s, ds[i]) == store.KParam && store.KindOfType(*s, ops[i]) == store.KSig
+		changed = changed || own
+		params = params.Append(if own { store.TOwn(s, ops[i]) } else { ops[i] })
+	}
+	if !changed {
+		return sig
+	}
+	store.TSigWith(s, params, ops[n], ops[n+1], ops[n+2], store.SigDefects(*s, sig))
 }
 
 func hasParamCheck(s store.Store, rows []bool, t dense.ID[store.TKey], onlyRow bool, depth int) bool {
