@@ -14,7 +14,6 @@ import compiler/nb2/fromcheck
 import compiler/syntax
 import filepath
 import fs
-import fstest
 import option
 import slices
 import strings
