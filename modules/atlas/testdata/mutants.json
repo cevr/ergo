@@ -5654,8 +5654,8 @@
       "name": "atlas-kernel-heap-error-keeps-the-garbage",
       "origin": "ATLAS-KERNEL-SESSION-VM-HAS-A-HEAP-LIMIT",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "        // The cell's thread is dropped first, then the garbage it left.\n        r = ended_error(s, cell, heap_limit_message(s));\n        collect(s);\n",
-      "to": "        // The cell's thread is dropped first, then the garbage it left.\n        r = ended_error(s, cell, heap_limit_message(s));\n",
+      "from": "        // The cell's thread is dropped (ended_error), then the garbage it left.\n        if (heap) collect(s);\n",
+      "to": "        // The cell's thread is dropped (ended_error), then the garbage it left.\n",
       "rule": "A cell that reached the heap limit is followed by a full collection, so the next cell does not start at the limit.",
       "anchor": {
         "tests": [

@@ -2312,21 +2312,17 @@ char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
             r.obj["bindings"] = bound_of(s, cell);
             drop_cell(s, cell);
         }
-    } else if (rc == LUA_ERRMEM) {
-        // The cell's thread is dropped first, then the garbage it left.
-        r = ended_error(s, cell, heap_limit_message(s));
-        collect(s);
     } else {
         // The error's text may run a __tostring and allocate: it is read on
-        // the session thread, protected (the cell's thread is dead).
+        // the session thread, protected (the cell's thread is dead). Luau's
+        // memory error reaches here as LUA_ERRMEM, or as its text when the
+        // cell's runner caught it and raised it again.
         ErrText e{T, "", false};
-        int prc = protect(s->S, l_error_text, &e);
-        if (prc == LUA_ERRMEM || e.text == "not enough memory") {
-            r = ended_error(s, cell, heap_limit_message(s));
-            collect(s);
-        } else {
-            r = ended_error(s, cell, e.has ? e.text : "runtime error");
-        }
+        int prc = rc == LUA_ERRMEM ? LUA_ERRMEM : protect(s->S, l_error_text, &e);
+        bool heap = prc == LUA_ERRMEM || e.text == "not enough memory";
+        r = ended_error(s, cell, heap ? heap_limit_message(s) : e.has ? e.text : "runtime error");
+        // The cell's thread is dropped (ended_error), then the garbage it left.
+        if (heap) collect(s);
     }
     s->outbox = JsonVal::make_arr();
     r.obj["output"] = take_output(s);
