@@ -930,11 +930,17 @@ caller_lines() {
   done <"$cl_vf"
 }
 
-# lander_agree runs nb2agree, after the caller's lines, when compiler/nb2, std,
-# compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, or
-# compiler/nativeabi changed.
+# native_changed holds when compiler/nb2, std, compiler/check, compiler/eval,
+# compiler/nativert, compiler/objfmt, or compiler/nativeabi changed: the
+# trigger of both native lines, nb2agree and nb2fixpoint.
+native_changed() {
+  [ -n "$(git diff --name-only "$P" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)" ]
+}
+
+# lander_agree runs nb2agree, after the caller's lines, when native code
+# changed.
 lander_agree() {
-  [ -n "$(git diff --name-only "$P" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)" ] || return 0
+  native_changed || return 0
   a='GOMAXPROCS=4 sh compiler/nb2/nb2agree.sh (compiler/nb2, std, or front/runtime touched)'
   if [ "$TOOLS" = skip ]; then
     echo "-- $a (skipped: LAND_TOOLS=skip)"
@@ -946,9 +952,8 @@ lander_agree() {
 # lander_fixpoint runs nb2fixpoint after nb2agree, on its trigger: ergo-nb2
 # built by the Go route, then by itself twice, and stage 2 must equal stage 3
 # (NB-7a), so a head that makes the native self-build fail or drift is red.
-# Its trigger lists lander_agree's paths (dry.sh case 29 holds both).
 lander_fixpoint() {
-  git diff --name-only "$P" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi | grep -q . || return 0
+  native_changed || return 0
   a='GOMAXPROCS=4 sh compiler/nb2/nb2fixpoint.sh (compiler/nb2, std, or front/runtime touched)'
   if [ "$TOOLS" = skip ]; then
     echo "-- $a (skipped: LAND_TOOLS=skip)"
@@ -969,8 +974,7 @@ light_verify() {
   NFAIL=0
   FAILS=
   CURRENT_OWNER=
-  lander_cheap && caller_lines && lander_agree
-  [ $? != 0 ] || lander_fixpoint
+  lander_cheap && caller_lines && lander_agree && lander_fixpoint
   if [ "$NFAIL" = 0 ]; then
     echo "VERIFY OK"
     return 0
