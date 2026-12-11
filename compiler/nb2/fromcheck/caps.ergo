@@ -2127,13 +2127,16 @@ let unheldOpHead = "extern go example.com/h.H type H {\n\tClose(),\n}\n\nextern 
 // unheldOpRoutes are the routes of UnheldOperationRefusesOnlyWhenCalled:
 // the first calls no unheld operation; the others call Open on the
 // capability, on an interface value, in a function the capability is
-// passed to, and through a narrowing of Cap to Small (a forwarder).
+// passed to, and through a narrowing of Cap to Small (a forwarder), whose
+// receiver calls Open or not: the forwarder that would call Cap's Open is
+// itself refused, so the provider's Open is never reached.
 let unheldOpRoutes = []string{
 	"func route() int needs Cap { 0 }\n",
 	"func route() int needs Cap {\n\tlet _ = Cap.Open()\n\t0\n}\n",
 	"func via(c Cap) int {\n\tlet _ = c.Open()\n\t0\n}\n\nfunc route() int { via(Impl{n: 1}) }\n",
 	"func inner() int needs Cap {\n\tlet _ = Cap.Open()\n\t0\n}\n\nfunc route() int needs Cap { inner() }\n",
 	"func small(s Small) int {\n\tlet _ = s.Open()\n\t0\n}\n\nfunc narrow(c Cap) int { small(c) }\n\nfunc route() int { narrow(Impl{n: 1}) }\n",
+	"func small(s Small) int { 0 }\n\nfunc narrow(c Cap) int { small(c) }\n\nfunc route() int { narrow(Impl{n: 1}) }\n",
 }
 
 // unheldOpWhy is the reason capType records for Open, which every call of
