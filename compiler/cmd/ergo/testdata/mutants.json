@@ -176,6 +176,16 @@
       "killers": ["compiler/cmd/ergo:law:StoredTapesBelongToTheirObligation"]
     },
     {
+      "name": "selfhost-test-runner-cmd-stored-read-error-silent",
+      "origin": "CMD-STORED-CASES-UNREADABLE-FILE-REFUSES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "storedCasesOf",
+      "from": "\tcase fs.NotFound:\n\t\treturn (out, \"\")\n\tcase fs.Denied as dn:\n\t\treturn (out, \"ergo.cases: cannot read \" + dn.Path + \": permission denied\")\n\tcase fs.Failed as ff:\n\t\treturn (out, \"ergo.cases: cannot read \" + ff.Path + \": \" + ff.Reason)\n",
+      "to": "\tcase fs.NotFound | fs.Denied | fs.Failed:\n\t\treturn (out, \"\")\n",
+      "rule": "Only a missing ergo.cases is no store; a store that exists and cannot be read (Denied or Failed) refuses the package naming the path and the failure, never passing its stored counterexamples over as if it held none.",
+      "killers": ["compiler/cmd/ergo:law:UnreadableStoredCasesRefuse"]
+    },
+    {
       "name": "selfhost-test-runner-cmd-stored-name-keeps-law-prefix",
       "origin": "V-RIFF-EVAL-REPLAYS-STORED-CASES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
