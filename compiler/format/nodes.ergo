@@ -574,6 +574,24 @@ func fieldMember(p mut Printer, id dense.ID[syntax.Node], aligned bool) {
 	}
 }
 
+// FieldKeysPreserved: a field's explicit wire key (the string literal
+// after its type) prints exactly as written, in a one-line record and in
+// a multi-line one alike, for drawn field names, types and keys
+// (renamed keys, initialisms, keys with spaces or escapes); every source
+// law holds. Dropping the key changes the formatted tree.
+law FieldKeysPreserved(n int) {
+	let names = []string{"Value", "HTTPStatus", "ID", "URLValue", "Ai", "Value1"}
+	let keys = []string{"\"renamed\"", "\"id\"", "\"x-key\"", "\"with space\"", "\"a\\\"b\"", "\"a\\\\b\""}
+	let types = []string{"string", "int"}
+	let name = names[((n%6)+6)%6]
+	let key = keys[(((n/6)%6)+6)%6]
+	let field = name + " " + types[((n%2)+2)%2] + " " + key
+	let single = "type R { " + field + " }\n"
+	let multi = "type R {\n\t" + field + "\n\tOther int\n}\n"
+	let got = Source(single, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == single && CheckLaws(single) == "ok\n" && CheckLaws(multi) == "ok\n"
+}
+
 func fieldMembers(p mut Printer, list dense.ID[syntax.Node], tight bool) {
 	let fl = syntax.FieldListOf(p.P.Tree, list)
 	let lbrace = p.tp(fl.Opening)
