@@ -921,6 +921,16 @@
       "to": "\tfor name in hygieneFiles(root, \"scripts\", \".zzz\", false) {\n",
       "rule": "every scripts/*.sh file is judged by the work-registry rule, so a script that registers a work base without HOME fails the run.",
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cli-verify-hygiene-skips-worksplit-wire",
+      "origin": "WORKSPLIT-WIRE-IS-HELD-EQUAL-TO-WORK-LANGUAGE",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\t\thygieneAppendAll(&findings, hygiene.CheckWorksplitWire([]string{\"compiler/worksplit/wire.ergo\", \"compiler/worksplit/split.ergo\"}, []string{wsWire, wsSplit}, []string{\"modules/work/work/language.ergo\", \"modules/work/work/plugin.ergo\"}, []string{wkLang, wkPlugin}))\n",
+      "to": "\t\thygieneAppendAll(&findings, hygiene.GlossaryWireTerms(glossary))\n",
+      "rule": "ergo verify hygiene runs the worksplit/work wire equality check, so a drifted shared type on either side fails the run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
     }
   ]
 }

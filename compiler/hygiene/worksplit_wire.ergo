@@ -1,0 +1,291 @@
+// Package hygiene holds the repository rules ported from internal/residue
+// to Ergo, one file per rule: each rule is a pure function from text to
+// findings, every finding the exact text the Go rule prints.
+
+import compiler/syntax
+import dense
+import option
+import rand
+import slices
+import strings
+
+// wireTypeNames is the 13 wire types compiler/worksplit restates from
+// modules/work/work: seven of the plugin protocol in wire.ergo and
+// plugin.ergo, five of the language seam in split.ergo and
+// language.ergo, and Splitter itself.
+func wireTypeNames() []string {
+	[]string{
+		"Snapshot",
+		"FileEdit",
+		"Change",
+		"Site",
+		"Diagnostic",
+		"Request",
+		"Answer",
+		"Unit",
+		"Unreadable",
+		"Unanswered",
+		"NotProvided",
+		"ToolMissing",
+		"Splitter",
+	}
+}
+
+// CheckWorksplitWire holds compiler/worksplit's restated wire types
+// equal to modules/work/work's: for each of the 13 shared types, both
+// sides must declare it and the declarations must agree in kind, in
+// record field names, types and order, and in union variants and
+// operation signatures and order. A type declared in
+// compiler/worksplit/wire.ergo with no counterpart in
+// modules/work/work is refused. worksplitNames and worksplitTexts are
+// parallel (compiler/worksplit/wire.ergo and split.ergo); workNames
+// and workTexts are parallel (modules/work/work/language.ergo and
+// plugin.ergo).
+func CheckWorksplitWire(worksplitNames []string, worksplitTexts []string, workNames []string, workTexts []string) []string {
+	let (wsShapes, wsProblems) = wireShapes(worksplitNames, worksplitTexts)
+	let (workShapes, workProblems) = wireShapes(workNames, workTexts)
+	let mut findings = []string{}
+	for f in wsProblems {
+		findings = findings.Append(f)
+	}
+	for f in workProblems {
+		findings = findings.Append(f)
+	}
+	for name in slices.Sort(wireTypeNames()) {
+		let mut wsVal = ""
+		let mut workVal = ""
+		match wsShapes.Get(name) {
+		case option.Some[string] as s:
+			wsVal = s.Value
+		case option.None:
+		}
+		match workShapes.Get(name) {
+		case option.Some[string] as s:
+			workVal = s.Value
+		case option.None:
+		}
+		let missing = wsShapes.Get(name) == option.None || workShapes.Get(name) == option.None
+		if missing {
+			findings = findings.Append("compiler/worksplit and modules/work/work disagree on " + name + ": the type is missing from one side")
+		} else if !missing && wsVal != workVal {
+			findings = findings.Append("compiler/worksplit and modules/work/work disagree on " + name + ": " + wsVal + " is not " + workVal)
+		}
+	}
+	for i in 0..worksplitNames.Len() {
+		let file = wireFileName(worksplitNames, i)
+		if strings.HasSuffix(file, "worksplit/wire.ergo") || file == "wire.ergo" {
+			for tn in wireTypeNamesOf(worksplitTexts[i]) {
+				let workHas = workShapes.Get(tn) != option.None
+				if !workHas {
+					findings = findings.Append(file + " declares " + tn + " with no counterpart in modules/work/work")
+				}
+			}
+		}
+	}
+	findings
+}
+
+// wireFileName is worksplitNames[i], or the wire file's path when the
+// parallel lists disagree in length.
+func wireFileName(names []string, i int) string {
+	if i < names.Len() {
+		return names[i]
+	}
+	"compiler/worksplit/wire.ergo"
+}
+
+// wireShapes is every top-level type declaration of the files, by
+// name, with its normalized shape, and one finding per file that does
+// not parse.
+func wireShapes(names []string, texts []string) (Map[string, string], []string) {
+	let mut out = Map[string, string]{}
+	let mut findings = []string{}
+	for i in 0..texts.Len() {
+		let text = texts[i]
+		let label = if i < names.Len() { names[i] } else { "compiler/worksplit/wire.ergo" }
+		let p = syntax.Parse(text)
+		if p.Failed {
+			findings = findings.Append(label + ": does not parse, so its wire types cannot be held equal")
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			out[syntax.NameText(p, td.Name)] = wireShapeOf(p, text, td)
+		}
+	}
+	(out, findings)
+}
+
+// wireTypeNamesOf is the names of the type declarations of one text.
+func wireTypeNamesOf(text string) []string {
+	let mut out = []string{}
+	let p = syntax.Parse(text)
+	if p.Failed {
+		return out
+	}
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
+			out = out.Append(syntax.NameText(p, syntax.TypeDeclOf(p.Tree, d).Name))
+		}
+	}
+	out
+}
+
+// wireShapeOf is the normalized shape of one type declaration: a
+// record's fields in order as name:type, an operation type's or
+// union's field and variant members in order (laws and tests are no
+// part of the wire: Splitter carries laws on work's side alone), and
+// any other declaration's collapsed text.
+func wireShapeOf(p syntax.Parsed, text string, td syntax.TypeDecl) string {
+	match dense.Unpack(td.Spec) {
+	case option.Some{Value: s}:
+		return wireShapeOfSpec(p, text, s)
+	case option.None:
+		return "nospec:" + syntax.NameText(p, td.Name)
+	}
+}
+
+// wireShapeOfSpec is wireShapeOf for a declaration with a spec.
+func wireShapeOfSpec(p syntax.Parsed, text string, spec dense.ID[syntax.Node]) string {
+	let k = syntax.KindOf(p.Tree, spec)
+	if k == syntax.KStructType {
+		let fl = syntax.FieldListOf(p.Tree, syntax.StructTypeOf(p.Tree, spec).Fields)
+		let mut parts = []string{}
+		for i in 0..syntax.Len(fl.List) {
+			let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl.List, i))
+			let mut names = ""
+			for j in 0..syntax.Len(fd.Names) {
+				if j > 0 {
+					names = names + "+"
+				}
+				names = names + syntax.NameText(p, syntax.Item(p.Tree, fd.Names, j))
+			}
+			let mut ty = ""
+			match dense.Unpack(fd.Type) {
+			case option.Some{Value: t}:
+				ty = wireCollapse(text, syntax.NodePos(p, t), syntax.NodeEnd(p, t))
+			case option.None:
+			}
+			let part = names + ":" + ty
+			parts = parts.Append(part)
+		}
+		return "record:" + strings.Join(parts, ",")
+	}
+	if k == syntax.KInterfaceType {
+		let it = syntax.InterfaceTypeOf(p.Tree, spec)
+		let mut parts = []string{}
+		for i in 0..syntax.Len(it.Members) {
+			let id = syntax.Item(p.Tree, it.Members, i)
+			let mk = syntax.KindOf(p.Tree, id)
+			if mk != syntax.KLawDecl && mk != syntax.KTestDecl {
+				let mut member = wireCollapse(text, syntax.NodePos(p, id), syntax.NodeEnd(p, id))
+				if member == "" {
+					member = syntax.NodeText(p, id)
+				}
+				parts = parts.Append(member)
+			}
+		}
+		return "iface:" + strings.Join(parts, ";")
+	}
+	"other:" + wireCollapse(text, syntax.NodePos(p, spec), syntax.NodeEnd(p, spec))
+}
+
+// wireCollapse is the text in [lo, hi) with its white space collapsed
+// to single spaces: the spelling a wire type is compared by.
+func wireCollapse(text string, lo int, hi int) string {
+	let mut a = lo
+	let mut b = hi
+	if a < 0 {
+		a = 0
+	}
+	if b > text.Len() {
+		b = text.Len()
+	}
+	if b < a {
+		b = a
+	}
+	strings.Join(strings.Fields(text[a:b]), " ")
+}
+
+// wireCanon is the 13 shared types written once, each on its own
+// line: the canonical pair the law mutates.
+func wireCanon() string {
+	strings.Join([]string{
+		"type Snapshot { Root string, Layer []FileEdit }",
+		"type FileEdit { Path string, Text option.Option[string] }",
+		"type Change { Key string, File string, Kind string }",
+		"type Site { File string, Line int, Column int }",
+		"type Diagnostic { File string, Line int, Column int, Message string }",
+		"type Request =",
+		"\t| UnitsOf{File string, Text string}",
+		"\t| ChangesOf{Base Snapshot, Head Snapshot}",
+		"\t| SitesOf{Snap Snapshot, Of string}",
+		"\t| CheckOf{Base Snapshot, Layer []FileEdit}",
+		"\t| CommentOf{Text string}",
+		"type Answer =",
+		"\t| UnitsAre{Units []Unit}",
+		"\t| ChangesAre{Changes []Change}",
+		"\t| SitesAre{Sites []Site}",
+		"\t| CheckIs{Diagnostics []Diagnostic}",
+		"\t| CommentIs{Text string}",
+		"\t| Unreadable",
+		"\t| NotProvided",
+		"\t| ToolMissing",
+		"\t| Unanswered",
+		"type Unit { Key string, Kind string, Text string, Exported bool, Members []Unit }",
+		"type Unreadable { File string, Why string }",
+		"type Unanswered { Command string, Why string }",
+		"type NotProvided { Op string }",
+		"type ToolMissing { Why string }",
+		"type Splitter {",
+		"\tUnits(file string, text string) []Unit fails Unreadable | Unanswered,",
+		"}",
+	}, "\n")
+}
+
+// wireFinds reports whether the pair (ws, wk) draws a finding.
+func wireFinds(ws string, wk string) bool {
+	CheckWorksplitWire([]string{"compiler/worksplit/wire.ergo"}, []string{ws}, []string{"modules/work/work/language.ergo"}, []string{wk}).Len() > 0
+}
+
+// WorksplitWireMatchesWorkLanguage: the canonical 13-type pair passes
+// with no findings, and a drawn single mutation on either side -- a
+// field's name, a field's type, field order, a missing type, a union
+// variant, the kind of a declaration, or a new wire type with no
+// counterpart -- always draws a finding.
+law WorksplitWireMatchesWorkLanguage(seed uint64) {
+	let r = rand.Seeded(seed)
+	let canon = wireCanon()
+	let mut ok = !wireFinds(canon, canon)
+	for kind in 0..7 {
+		let mut pairs = [][]string{[]string{"", ""}}
+		if kind == 0 {
+			pairs = [][]string{[]string{"Root string", "Roots string"}, []string{"Key string", "Keys string"}, []string{"Op string", "Ops string"}}
+		} else if kind == 1 {
+			pairs = [][]string{[]string{"Line int", "Line string"}, []string{"Root string", "Root int"}, []string{"Op string", "Op int"}}
+		} else if kind == 2 {
+			pairs = [][]string{[]string{"Root string, Layer []FileEdit", "Layer []FileEdit, Root string"}, []string{"Key string, File string, Kind string", "File string, Key string, Kind string"}}
+		} else if kind == 3 {
+			pairs = [][]string{[]string{"type Site { File string, Line int, Column int }\n", ""}, []string{"type ToolMissing { Why string }\n", ""}}
+		} else if kind == 4 {
+			pairs = [][]string{[]string{"UnitsOf", "UnitsOff"}, []string{"\t| ToolMissing\n", ""}}
+		} else if kind == 5 {
+			pairs = [][]string{[]string{"type Snapshot { Root string, Layer []FileEdit }", "type Snapshot =\n\t| Only{Root string, Layer []FileEdit}"}}
+		} else {
+			pairs = [][]string{[]string{"type ToolMissing { Why string }", "type ToolMissing { Why string }\ntype ExtraWire { X string }"}}
+		}
+		let pair = pairs[r.IntN(pairs.Len())]
+		let mut onWork = r.IntN(2) == 1
+		if kind == 6 {
+			onWork = false
+		}
+		let mutated = strings.ReplaceAll(canon, pair[0], pair[1])
+		let wsText = if onWork { canon } else { mutated }
+		let wkText = if onWork { mutated } else { canon }
+		ok = ok && wireFinds(wsText, wkText)
+	}
+	ok
+}

@@ -492,6 +492,90 @@
       "killers": [
         "compiler/hygiene:law:DriverTableMatchesWorkClasses"
       ]
+    },
+    {
+      "name": "hygiene-worksplit-wire-field-name-ignored",
+      "origin": "WORKSPLIT-WIRE-IS-HELD-EQUAL-TO-WORK-LANGUAGE",
+      "file": "compiler/hygiene/worksplit_wire.ergo",
+      "decl": "wireShapeOfSpec",
+      "from": "\t\t\tlet part = names + \":\" + ty\n",
+      "to": "\t\t\tlet part = ty\n",
+      "rule": "A record field renamed on one side is a finding: the shape carries field names.",
+      "killers": [
+        "compiler/hygiene:law:WorksplitWireMatchesWorkLanguage"
+      ]
+    },
+    {
+      "name": "hygiene-worksplit-wire-field-type-ignored",
+      "origin": "WORKSPLIT-WIRE-IS-HELD-EQUAL-TO-WORK-LANGUAGE",
+      "file": "compiler/hygiene/worksplit_wire.ergo",
+      "decl": "wireShapeOfSpec",
+      "from": "\t\t\tparts = parts.Append(part)\n",
+      "to": "\t\t\tparts = parts.Append(names)\n",
+      "rule": "A record field retyped on one side is a finding: the shape carries field types.",
+      "killers": [
+        "compiler/hygiene:law:WorksplitWireMatchesWorkLanguage"
+      ]
+    },
+    {
+      "name": "hygiene-worksplit-wire-field-order-ignored",
+      "origin": "WORKSPLIT-WIRE-IS-HELD-EQUAL-TO-WORK-LANGUAGE",
+      "file": "compiler/hygiene/worksplit_wire.ergo",
+      "decl": "wireShapeOfSpec",
+      "from": "\t\treturn \"record:\" + strings.Join(parts, \",\")\n",
+      "to": "\t\treturn \"record:\" + strings.Join(slices.Sort(parts), \",\")\n",
+      "rule": "Record fields swapped on one side is a finding: the shape keeps field order.",
+      "killers": [
+        "compiler/hygiene:law:WorksplitWireMatchesWorkLanguage"
+      ]
+    },
+    {
+      "name": "hygiene-worksplit-wire-missing-type-ignored",
+      "origin": "WORKSPLIT-WIRE-IS-HELD-EQUAL-TO-WORK-LANGUAGE",
+      "file": "compiler/hygiene/worksplit_wire.ergo",
+      "decl": "CheckWorksplitWire",
+      "from": "\t\tif missing {\n",
+      "to": "\t\tif false && missing {\n",
+      "rule": "A shared type missing from one side is a finding.",
+      "killers": [
+        "compiler/hygiene:law:WorksplitWireMatchesWorkLanguage"
+      ]
+    },
+    {
+      "name": "hygiene-worksplit-wire-shape-difference-ignored",
+      "origin": "WORKSPLIT-WIRE-IS-HELD-EQUAL-TO-WORK-LANGUAGE",
+      "file": "compiler/hygiene/worksplit_wire.ergo",
+      "decl": "CheckWorksplitWire",
+      "from": "\t\t} else if !missing && wsVal != workVal {\n",
+      "to": "\t\t} else if false && wsVal != workVal {\n",
+      "rule": "A shared type whose shape differs between the sides is a finding.",
+      "killers": [
+        "compiler/hygiene:law:WorksplitWireMatchesWorkLanguage"
+      ]
+    },
+    {
+      "name": "hygiene-worksplit-wire-variant-ignored",
+      "origin": "WORKSPLIT-WIRE-IS-HELD-EQUAL-TO-WORK-LANGUAGE",
+      "file": "compiler/hygiene/worksplit_wire.ergo",
+      "decl": "wireShapeOfSpec",
+      "from": "\t\t\tif mk != syntax.KLawDecl && mk != syntax.KTestDecl {\n",
+      "to": "\t\t\tif mk != syntax.KLawDecl && mk != syntax.KTestDecl && mk != syntax.KVariantSpec {\n",
+      "rule": "A union variant renamed or removed on one side is a finding: variants are shape members.",
+      "killers": [
+        "compiler/hygiene:law:WorksplitWireMatchesWorkLanguage"
+      ]
+    },
+    {
+      "name": "hygiene-worksplit-wire-extra-type-accepted",
+      "origin": "WORKSPLIT-WIRE-IS-HELD-EQUAL-TO-WORK-LANGUAGE",
+      "file": "compiler/hygiene/worksplit_wire.ergo",
+      "decl": "CheckWorksplitWire",
+      "from": "\t\t\t\tif !workHas {\n",
+      "to": "\t\t\t\tif false && !workHas {\n",
+      "rule": "A new type in compiler/worksplit/wire.ergo with no counterpart in modules/work/work is refused.",
+      "killers": [
+        "compiler/hygiene:law:WorksplitWireMatchesWorkLanguage"
+      ]
     }
   ]
 }

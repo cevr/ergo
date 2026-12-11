@@ -295,6 +295,14 @@ func CheckRepoHygiene(root string) ([]string, string) needs fs.Files {
 		hygieneAppendAll(&findings, hygiene.WorkCoreLanguageFindings(name, hygieneRead(hygieneAt(root, name)), stdDirs))
 	}
 
+	let wsWire = hygieneRead(hygieneAt(root, "compiler/worksplit/wire.ergo"))
+	let wsSplit = hygieneRead(hygieneAt(root, "compiler/worksplit/split.ergo"))
+	let wkLang = hygieneRead(hygieneAt(root, "modules/work/work/language.ergo"))
+	let wkPlugin = hygieneRead(hygieneAt(root, "modules/work/work/plugin.ergo"))
+	if wsWire != "" && wsSplit != "" && wkLang != "" && wkPlugin != "" {
+		hygieneAppendAll(&findings, hygiene.CheckWorksplitWire([]string{"compiler/worksplit/wire.ergo", "compiler/worksplit/split.ergo"}, []string{wsWire, wsSplit}, []string{"modules/work/work/language.ergo", "modules/work/work/plugin.ergo"}, []string{wkLang, wkPlugin}))
+	}
+
 	let riftAllowPath = "testdata/rift-allow.txt"
 	let (riftAllow, riftProblems) = hygiene.ParseRiftAllow(riftAllowPath, hygieneRead(hygieneAt(root, "internal/residue/"+riftAllowPath)))
 	hygieneAppendAll(&findings, riftProblems)
@@ -387,7 +395,7 @@ func hygienePut(mem fstest.Memory, path string, text string, ok mut bool) {
 	}
 }
 
-// hygieneFixture is a checkout the twelve rule families judge clean: every
+// hygieneFixture is a checkout the thirteen rule families judge clean: every
 // file a rule reads is there, holding nothing a rule reports.
 func hygieneFixture(ok mut bool) fstest.Memory {
 	let mem = fstest.NewMemory()
@@ -415,6 +423,11 @@ func hygieneFixture(ok mut bool) fstest.Memory {
 	hygienePut(mem, "/repo/modules/work/work/core.ergo", "import strings\n\nfunc Name() string {\n\tstrings.ToLower(\"A\")\n}\n", ok)
 	hygienePut(mem, "/repo/std/strings/strings.ergo", "type Builder { Text string }\n", ok)
 	hygienePut(mem, "/repo/compiler/nb2/emit/emit.ergo", "// Emit writes a program.\nfunc Emit() string {\n\t\"text\"\n}\n", ok)
+	// The worksplit wire and work's language restate one another.
+	hygienePut(mem, "/repo/compiler/worksplit/wire.ergo", "type Snapshot { Root string, Layer []FileEdit }\ntype FileEdit { Path string, Text option.Option[string] }\ntype Change { Key string, File string, Kind string }\ntype Site { File string, Line int, Column int }\ntype Diagnostic { File string, Line int, Column int, Message string }\ntype Request =\n\t| UnitsOf{File string, Text string}\n\t| ChangesOf{Base Snapshot, Head Snapshot}\n\t| SitesOf{Snap Snapshot, Of string}\n\t| CheckOf{Base Snapshot, Layer []FileEdit}\n\t| CommentOf{Text string}\ntype Answer =\n\t| UnitsAre{Units []Unit}\n\t| ChangesAre{Changes []Change}\n\t| SitesAre{Sites []Site}\n\t| CheckIs{Diagnostics []Diagnostic}\n\t| CommentIs{Text string}\n\t| Unreadable\n\t| NotProvided\n\t| ToolMissing\n\t| Unanswered\n", ok)
+	hygienePut(mem, "/repo/compiler/worksplit/split.ergo", "type Unit { Key string, Kind string, Text string, Exported bool, Members []Unit }\ntype Unreadable { File string, Why string }\ntype Unanswered { Command string, Why string }\ntype NotProvided { Op string }\ntype ToolMissing { Why string }\ntype Splitter {\n\tUnits(file string, text string) []Unit fails Unreadable | Unanswered,\n}\n", ok)
+	hygienePut(mem, "/repo/modules/work/work/language.ergo", "type Unit { Key string, Kind string, Text string, Exported bool, Members []Unit }\ntype Unreadable { File string, Why string }\ntype Unanswered { Command string, Why string }\ntype NotProvided { Op string }\ntype ToolMissing { Why string }\ntype Splitter {\n\tUnits(file string, text string) []Unit fails Unreadable | Unanswered,\n}\n", ok)
+	hygienePut(mem, "/repo/modules/work/work/plugin.ergo", "type Snapshot { Root string, Layer []FileEdit }\ntype FileEdit { Path string, Text option.Option[string] }\ntype Change { Key string, File string, Kind string }\ntype Site { File string, Line int, Column int }\ntype Diagnostic { File string, Line int, Column int, Message string }\ntype Request =\n\t| UnitsOf{File string, Text string}\n\t| ChangesOf{Base Snapshot, Head Snapshot}\n\t| SitesOf{Snap Snapshot, Of string}\n\t| CheckOf{Base Snapshot, Layer []FileEdit}\n\t| CommentOf{Text string}\ntype Answer =\n\t| UnitsAre{Units []Unit}\n\t| ChangesAre{Changes []Change}\n\t| SitesAre{Sites []Site}\n\t| CheckIs{Diagnostics []Diagnostic}\n\t| CommentIs{Text string}\n\t| Unreadable\n\t| NotProvided\n\t| ToolMissing\n\t| Unanswered\n", ok)
 	mem
 }
 
@@ -427,7 +440,7 @@ func hygienePlanted(path string, text string) (fstest.Memory, bool) {
 }
 
 // VerifyHygieneMatchesRulesAndPassesRepo: `ergo verify hygiene` runs the
-// twelve compiler/hygiene rule families over a checkout and exits 0 on a
+// thirteen compiler/hygiene rule families over a checkout and exits 0 on a
 // clean one with nothing printed; a file that breaks a rule makes it print
 // that rule's finding and exit 1; a bad flag and a folder that is no
 // repository root exit 2; and without --root it finds the root by walking
@@ -542,6 +555,13 @@ law VerifyHygieneMatchesRulesAndPassesRepo(seed int) {
 	let (seamCode, seamOut) = hygieneRun(seamMem, []string{"--root", "/repo"}, "/repo")
 	assert seamCode == 1
 	assert strings.Contains(seamOut, "modules/work/work/api.ergo:1 imports compiler/check")
+
+	// The worksplit wire is held equal to work's language.
+	let (wireDriftMem, wireDriftOK) = hygienePlanted("/repo/modules/work/work/language.ergo", "type Unit { Keys string, Kind string, Text string, Exported bool, Members []Unit }\ntype Unreadable { File string, Why string }\ntype Unanswered { Command string, Why string }\ntype NotProvided { Op string }\ntype ToolMissing { Why string }\ntype Splitter {\n\tUnits(file string, text string) []Unit fails Unreadable | Unanswered,\n}\n")
+	assert wireDriftOK
+	let (wireDriftCode, wireDriftOut) = hygieneRun(wireDriftMem, []string{"--root", "/repo"}, "/repo")
+	assert wireDriftCode == 1
+	assert strings.Contains(wireDriftOut, "compiler/worksplit and modules/work/work disagree on Unit")
 
 	// No script runs Rift for the run.
 	let (riftMem, riftOK) = hygienePlanted("/repo/scripts/plant.sh", "#!/bin/sh\nrift create lane\n")
