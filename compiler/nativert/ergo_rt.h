@@ -801,6 +801,35 @@ typedef struct {
 } ErgoExecReplace;
 ErgoExecReplace ergo_exec_replace(const uint8_t *p, int64_t n);
 
+/* std exec's Running (ergo_exec.c; the t row kind running): a started
+   program's handle and its operations (runtime/v1/exec's Running and the
+   ExecHost twins). */
+typedef struct {
+    void *h;
+    int64_t kind, errnum, which;
+    ErgoStr text;
+} ErgoExecStart;
+ErgoExecStart ergo_exec_start(const uint8_t *root, int64_t rn, bool interactive, int64_t grace, const uint8_t *p, int64_t n);
+void *ergo_exec_replay(const ErgoStr *texts, int64_t tn, int64_t tc, const int64_t *errs, int64_t en, int64_t ec, int64_t status, bool caller);
+typedef struct {
+    ErgoStr text;
+    bool stderr_, ok;
+} ErgoExecNext;
+ErgoExecNext ergo_exec_running_next(void *h);
+void *ergo_exec_running_reader(void *h);
+void ergo_exec_running_unread(void *h, const uint8_t *p, int64_t n, bool stderr_);
+int64_t ergo_exec_running_pid(void *h);
+int64_t ergo_exec_running_wait(void *h);
+int64_t ergo_exec_running_stop(void *h);
+void ergo_exec_running_close(void *h);
+typedef struct {
+    int64_t kind, errnum;
+    ErgoStr name, reason;
+} ErgoExecStdin;
+ErgoExecStdin ergo_exec_running_write_stdin(void *h, const uint8_t *p, int64_t n);
+ErgoExecStdin ergo_exec_running_close_stdin(void *h);
+void ergo_exec_running_drop_payload(void *h);
+
 /* std term's host primitives (ergo_os.c; runtime/v1 term.go and
    runtime/v1/signal term.go have their Go twins). */
 int64_t ergo_term_enter(int64_t mode);
