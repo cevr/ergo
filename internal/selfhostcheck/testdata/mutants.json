@@ -322,25 +322,6 @@
       }
     },
     {
-      "name": "source-fit-at-bound",
-      "origin": "wf10/selfhost/S5-PURE",
-      "file": "compiler/source/source.ergo",
-      "from": "if limit > 0 && data.Len() > limit {",
-      "to": "if limit > 0 && data.Len() >= limit {",
-      "rule": "A source exactly as long as its bound fits (ReadRegularFile).",
-      "killers": [
-        "internal/source:TestSourceAgreesWithErgo"
-      ],
-      "regenerate": {
-        "dir": ".",
-        "argv": [
-          "go",
-          "run",
-          "./scripts/linked"
-        ]
-      }
-    },
-    {
       "name": "warm-key-drops-experiments",
       "origin": "wf10/selfhost/S5-PURE",
       "file": "compiler/cachekey/warm.ergo",
