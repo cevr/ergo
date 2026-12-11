@@ -1,4 +1,7 @@
 property main.AllocationRespectsInterference tape h1:nDhBj0LSI6jEnkMaSG4beoRIG98Jphs3R21P7KqoV8E= 1,0,42fa440f7520c79b
+property main.BareLiteralInfersFromValues tape h1:6YiuZtnO374UZKcgd7hAku+wekg031l4a1E1Udjuau8= -
+property main.BareLiteralInfersFromValues tape h1:knHaZDncUjDcEcKAx1kxx54KL7uIALp6Z2kZqU86dfo= -
+property main.BareLiteralUnderGenericHintStaysUntyped tape h1:1hP0zZnxgvxQQnpn+54bGGkZAq+NHcfLKknK7IGxnN0= -
 property main.BuiltinEncodeWritesTheWiredRow tape h1:ZC3hMrt0bMxbiAxRiGvTiZ0twzykhttVNFYJbB6DTzY= -
 property main.CheckAllAgreesWithParts tape h1:HD3cM0YWKstfoMEdyThG7lw5zXdxdGmtHqNNfjBsy8Q= -
 property main.CheckAllLintParsesOnlyWhatAnEditReaches tape h1:7iQiyECgyVkJGAvWVpB6DP7mkh4csBV3zMIna9xG9zs= -

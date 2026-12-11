@@ -2043,6 +2043,45 @@ func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, a
 	option.None
 }
 
+// firstTypedText is the type text of the first node of kind kind in the
+// package of the one file src, or "" when that node has no typed entry.
+func firstTypedText(src string, kind uint8) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let tr = files[0].Parsed.Tree
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == kind {
+			for e in t.Entries {
+				if e.At == bind.PNodeOf(ps, 0, x) {
+					return types.Text(s, names, e.T)
+				}
+			}
+			return ""
+		}
+	}
+	""
+}
+
+// PointerFieldTakesThePointedType: a field of *T is T's field (Go's
+// selector dereferences), so q.X for q *R is the int X, with no diagnostic.
+law PointerFieldTakesThePointedType(n int) {
+	let src = "type R { X int }\n\nfunc f(p int) int { let mut r = R{X: p + \(n % 3)}\n\tlet q = &r\n\tq.X }\n"
+	firstTypedText(src, syntax.KSelectorExpr) == "int" && typerDiags(src) == ""
+}
+
+// GenericRecordFieldIsSubstituted: a generic record's field has its type
+// with the record's type arguments, so b.V for b Box[int8] is int8.
+law GenericRecordFieldIsSubstituted(n int) {
+	let src = "type Box[T] { V T }\n\nfunc f(b Box[int8]) int8 { b.V + int8(\(n % 2)) }\n"
+	firstTypedText(src, syntax.KSelectorExpr) == "int8" && typerDiags(src) == ""
+}
+
 // resultRows binds a row parameter of f that the arguments leave unbound
 // from the call's expected type w, when w is one and every type parameter
 // is bound: tasks.NewSet[E]'s arm newSetPolicy(…) is a Set[E] at E, not at
@@ -2448,6 +2487,204 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 	ty
 }
 
+// depTyper types mainSrc as a package importing lib (libSrc), with lib
+// among its deps when withDep holds, else held only as its interface.
+func depTyper(libSrc string, mainSrc string, withDep bool) Typer {
+	let libParsed = syntax.Parse(libSrc)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifcLib = types.Interface(sLib, []syntax.Parsed{libParsed}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
+	let libDep = Dep{Path: "lib", S: sLib, K: kLib}
+	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let mainPs = bind.BuildParents(mainFiles)
+	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
+	let mut sMain = mainBound
+	let k0 = Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
+	let kMain = if withDep { WithDeps(k0, []Dep{libDep}) } else { k0 }
+	Check(&sMain, kMain)
+}
+
+// depDiagText is the typer's own diagnostics on mainSrc in depTyper,
+// each "CODE MESSAGE", one per line.
+func depDiagText(libSrc string, mainSrc string, withDep bool) string {
+	let t = depTyper(libSrc, mainSrc, withDep)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// preludeMapDiags is the typer's diagnostics on mainSrc checked with a
+// fake prelude dep (preSrc, declaring hashTable) and a foreign table
+// holding hashTable at "@prelude", as a full run holds them: a
+// Map[K, V, H] literal is then the prelude's hashTable instance.
+func preludeMapDiags(preSrc string, mainSrc string) string {
+	let preParsed = syntax.Parse(preSrc)
+	let preFiles = []bind.File{bind.File{Name: "prelude.ergo", Parsed: preParsed}}
+	let prePs = bind.BuildParents(preFiles)
+	let (preBound, preU) = bind.Bind(bind.Collect("prelude", preFiles), []store.Frozen{}, prePs, preFiles, 1)
+	let mut sPre = preBound
+	let kPre = Load(&sPre, preFiles, preU, prePs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let preDep = Dep{Path: "prelude", S: sPre, K: kPre}
+	let foreign = []types.Foreign{types.Foreign{Qual: "@prelude", Name: "hashTable", Arity: 3, Path: "prelude", Print: "hashTable", Key: "prelude.hashTable", Variants: []int{}}}
+	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let mainPs = bind.BuildParents(mainFiles)
+	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{}, mainPs, mainFiles, 1)
+	let mut sMain = mainBound
+	let k0 = Load(&sMain, mainFiles, mainU, mainPs, []types.Ext{}, foreign, []types.Iface{}, false)
+	let kMain = WithDeps(k0, []Dep{preDep})
+	let t = Check(&sMain, kMain)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// depFirstTypedText is the type text of the first node of kind kind in
+// mainSrc typed in depTyper, or "" when it has no typed entry.
+func depFirstTypedText(libSrc string, mainSrc string, withDep bool, kind uint8) string {
+	let libParsed = syntax.Parse(libSrc)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifcLib = types.Interface(sLib, []syntax.Parsed{libParsed}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
+	let libDep = Dep{Path: "lib", S: sLib, K: kLib}
+	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let mainPs = bind.BuildParents(mainFiles)
+	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
+	let mut sMain = mainBound
+	let k0 = Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
+	let kMain = if withDep { WithDeps(k0, []Dep{libDep}) } else { k0 }
+	let t = Check(&sMain, kMain)
+	let names = types.Names{Params: []string{}, Foreign: kMain.Foreign, Pkg: "", Deps: kMain.Ifaces}
+	let tr = mainFiles[0].Parsed.Tree
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == kind {
+			for e in t.Entries {
+				if e.At == bind.PNodeOf(mainPs, 0, x) {
+					return types.Text(sMain, names, e.T)
+				}
+			}
+			return ""
+		}
+	}
+	""
+}
+// BareLiteralInfersFromValues: a bare generic literal where nothing is
+// expected takes the arguments its field values bind, so Some{Value: p}
+// with p int is Some[int].
+law BareLiteralInfersFromValues(n int) {
+	let src = "type Some[T] { Value T }\ntype None {}\ntype Opt[T] = Some[T] | None\nfunc f(p int) int { let v = Some{Value: p + \(n % 3)}\n\tv.Value }\n"
+	firstTypedText(src, syntax.KCompositeLit) == "Some[int]" && typerDiags(src) == ""
+}
+
+// BareLiteralTakesExpectedArguments: a bare generic literal takes the
+// arguments its expected type fixes, so Some{Value: 1} where an
+// Opt[int8] is expected is Some[int8].
+law BareLiteralTakesExpectedArguments(n int) {
+	let src = "type Some[T] { Value T }\ntype None {}\ntype Opt[T] = Some[T] | None\nfunc f() Opt[int8] { Some{Value: 1 + \(n % 2)} }\n"
+	firstTypedText(src, syntax.KCompositeLit) == "Some[int8]" && typerDiags(src) == ""
+}
+
+// BareLiteralUnderUnreadExpectationStaysUntyped: a bare generic literal
+// under an expectation the typer does not read (a match subject) is
+// left untyped, never typed by its values.
+law BareLiteralUnderUnreadExpectationStaysUntyped(n int) {
+	let src = "type Some[T] { Value T }\ntype None {}\ntype Opt[T] = Some[T] | None\nfunc f(p int) int { match (Some{Value: p + \(n % 3)}) {\n\tcase Some{Value: x}:\n\t\tx\n\tcase None:\n\t\t0\n\t} }\n"
+	firstTypedText(src, syntax.KCompositeLit) == ""
+}
+
+// BareLiteralUnderGenericHintStaysUntyped: a bare generic literal under
+// an expected generic instance that elision does not resolve
+// (lib.Enter{Next: p} where a lib.Dec[int, string] is expected) stays
+// never typed by its elements.
+law BareLiteralUnderGenericHintStaysUntyped(n int) {
+	let lib = "type Enter[S] { Next S }\ntype Done[O] { Output O }\ntype Dec[S, O] = Enter[S] | Done[O]\n"
+	let main = "import lib\nfunc f(p string) lib.Dec[int, string] { let _ = \(n % 3)\n\tlib.Enter{Next: p} }\n"
+	depFirstTypedText(lib, main, true, syntax.KCompositeLit) == ""
+}
+
+// RecordPositionalValuesTakeFieldTypes: a record's values written in
+// order take its fields' types, so the if in Some{if c { 200 } else { 2 }}
+// is an int8 if and 200 overflows it.
+law RecordPositionalValuesTakeFieldTypes(n int) {
+	let src = "type Some[T] { Value T }\ntype None {}\ntype Opt[T] = Some[T] | None\nfunc f(c bool) Opt[int8] { let _ = \(n % 3)\n\tSome{if c { 200 } else { 2 }} }\n"
+	strings.Contains(typerDiags(src), "200 overflows int8")
+}
+
+// HiddenMapLiteralIsNotARecord: an import's record no importer can
+// name (an unexported one, as the prelude's hashTable) is never
+// treated as a record literal here: no field is reported unset for
+// it, though an exported record's unset field is.
+law HiddenMapLiteralIsNotARecord(n int) {
+	let pre = "type hashTable[K, H, V] { by H, norm int, slots int, count int }\n"
+	let main = "type myHash int\nfunc f() Map[int, int, myHash] { return Map[int, int, myHash]{1: \(n % 3), 2: 2} }\n"
+	let lib = "type Req { A int, B int }\n"
+	let mainReq = "import lib\nfunc f() lib.Req { lib.Req{A: \(n % 3)} }\n"
+	!strings.Contains(preludeMapDiags(pre, main), "does not set") && strings.Contains(depDiagText(lib, mainReq, true), "does not set B")
+}
+
+// EmptyRecordIsWrittenBare: a record with no fields is written bare,
+// so Empty{} is S108 (types.md, Structs 2).
+law EmptyRecordIsWrittenBare(n int) {
+	let src = "type Empty {}\nfunc f() Empty { let _ = \(n % 3)\n\tEmpty{} }\n"
+	let d = typerDiags(src)
+	strings.Contains(d, "S108") && strings.Contains(d, "a record with no fields is written bare: Empty")
+}
+
+// PositionalLiteralListsAllFields: a positional literal lists all
+// fields, so One{1, 2} for a one-field record is S108 (types.md,
+// Structs 2).
+law PositionalLiteralListsAllFields(n int) {
+	let src = "type One { A int }\nfunc f() One { let _ = \(n % 3)\n\tOne{1, 2} }\n"
+	let d = typerDiags(src)
+	strings.Contains(d, "lists all 1 fields, not 2")
+}
+
+// LiteralOfUnexportedFieldRecordIsRefused: a literal of an imported
+// type with unexported fields is built only by its package, so
+// lib.Q{...} outside lib is S114.
+law LiteralOfUnexportedFieldRecordIsRefused(n int) {
+	let lib = "type Q { N int, units int }\nfunc ParseQ(n int) Q { Q{N: n, units: 1} }\n"
+	let main = "import lib\nfunc f() lib.Q { lib.Q{N: 1 + \(n % 2), units: 2} }\n"
+	let d = depDiagText(lib, main, true)
+	strings.Contains(d, "S114") && strings.Contains(d, "only package lib builds it")
+}
+
+// ImportRecordLiteralNamesEveryField: a keyed literal of an import's
+// record names every field, so lib.Req{A: 1} is S108 for B (types.md,
+// Zero values 2).
+law ImportRecordLiteralNamesEveryField(n int) {
+	let lib = "type Req { A int, B int }\n"
+	let main = "import lib\nfunc f() lib.Req { lib.Req{A: \(n % 3)} }\n"
+	strings.Contains(depDiagText(lib, main, true), "does not set B")
+}
+
+// KeyedLiteralNamesRecordField: a keyed literal names fields of its
+// record, so R{B: 1} is S104 (R has no field B).
+law KeyedLiteralNamesRecordField(n int) {
+	let src = "type R { A int }\nfunc f() R { let _ = \(n % 3)\n\tR{B: 1} }\n"
+	let d = typerDiags(src)
+	strings.Contains(d, "S104") && strings.Contains(d, "has no field B")
+}
+
+// OutsideRecordFieldValuesAreListed: the values of a record literal of
+// an import outside the run (held only as its interface) are listed in
+// Outside, whose field types the typer cannot read.
+law OutsideRecordFieldValuesAreListed(n int) {
+	let lib = "type Req { A int, B int }\n"
+	let main = "import lib\nfunc f() lib.Req { lib.Req{A: \(n % 3)} }\n"
+	depTyper(lib, main, false).Outside.Len() == 1
+}
+
 // unread records the value x of a literal of the record type ty when ty
 // is an outside import's, whose field types the typer cannot read.
 func unread(s store.Store, k Pkg, t mut Typer, ty dense.ID[store.TKey], x dense.ID[syntax.Node]) {
@@ -2513,6 +2750,14 @@ func selector(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr) opt
 	}
 }
 
+// SelectorNamesFieldOrMethod: a selector names a field or method of its
+// operand, so r.B for an R without B is S104.
+law SelectorNamesFieldOrMethod(n int) {
+	let src = "type R { A int }\nfunc f(r R) int { let _ = \(n % 3)\n\tr.B }\n"
+	let d = typerDiags(src)
+	strings.Contains(d, "S104") && strings.Contains(d, "B")
+}
+
 // namesParam is whether t names a type parameter.
 func namesParam(s store.Store, t dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, t) == store.KParam {
@@ -2561,6 +2806,14 @@ func unsetFields(p syntax.Parsed, cl syntax.CompositeLit, names []string) []stri
 	missing
 }
 
+// UnknownFieldLiteralHasItsS104Only: a literal that names a field the
+// record lacks has its S104 only, never also an unset-field S108.
+law UnknownFieldLiteralHasItsS104Only(n int) {
+	let src = "type R { A int }\nfunc f() R { let _ = \(n % 3)\n\tR{B: 1} }\n"
+	let d = typerDiags(src)
+	strings.Contains(d, "S104") && !strings.Contains(d, "does not set")
+}
+
 // unsetDiag reports the literal x of the record rt that leaves missing
 // unset.
 func unsetDiag(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], missing []string, rt dense.ID[store.TKey]) {
@@ -2570,6 +2823,14 @@ func unsetDiag(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], m
 	let rtStr = typeText(*s, k, *t, rt)
 	let them = if missing.Len() == 1 { "it" } else { "them" }
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(rtStr){…} does not set \(joinAndNames(missing)): a record literal names every field; write \(missing[0]): …, or copy \(them) from a value with \(rtStr){..v, …} (types.md, Zero values 2)"})
+}
+
+// RecordLiteralNamesEveryField: a record literal names every field, so
+// R{A: 1} for a two-field R is S108 for B (types.md, Zero values 2).
+law RecordLiteralNamesEveryField(n int) {
+	let src = "type R { A int, B int }\nfunc f() R { let _ = \(n % 3)\n\tR{A: 1} }\n"
+	let d = typerDiags(src)
+	strings.Contains(d, "S108") && strings.Contains(d, "does not set B")
 }
 
 // WithBodiesHaveTheirValue: with context { … } { body } is its body's
