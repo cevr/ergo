@@ -203,8 +203,8 @@ law ReadRoleResolvesForeignOperationTypes(seed int) {
 	assert plainIdx >= 0 && genIdx >= 0 && plainIdx < preIface.Roles.Len() && preIface.Roles[plainIdx].Name == "PlainOp"
 	assert genIdx < preIface.Roles.Len() && preIface.Roles[genIdx].Name == "GenOp" && preIface.Roles[genIdx].Members.Len() == 2
 	let foreign = []Foreign{
-		Foreign{Qual: "-", Name: "PlainOp", Arity: 0, Path: "prelude", Print: "PlainOp", Key: "prelude.PlainOp", Variants: []int{}},
-		Foreign{Qual: "-", Name: "GenOp", Arity: 1, Path: "prelude", Print: "GenOp", Key: "prelude.GenOp", Variants: []int{}},
+		Foreign{Qual: "-", Name: "PlainOp", Arity: 0, Path: "prelude", Print: "PlainOp", Key: "prelude.PlainOp", Variants: []int{}, VarArgs: [][]int{}},
+		Foreign{Qual: "-", Name: "GenOp", Arity: 1, Path: "prelude", Print: "GenOp", Key: "prelude.GenOp", Variants: []int{}, VarArgs: [][]int{}},
 	}
 	let mut s = store.New("main", []string{})
 	let intT = store.TBasic(&s, 3)
