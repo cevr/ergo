@@ -26,8 +26,12 @@ type VM {
 	SettleHeld(n int, handle string, tool string, message string),
 	// Resume runs a cell that waits on its calls until it stops again.
 	Resume(cell string) Stop,
-	// Cut drops the cell: it is never resumed.
-	Cut(cell string),
+	// Cut drops the cell: it is never resumed. It returns the record of
+	// each tools.map of the cell that had not returned, one JSON text each
+	// (the cut frame's maps): its items, the indexes (from 1) finished with
+	// their values, pending, started with their handles and not started,
+	// and the items left to run, in order.
+	Cut(cell string) []json.Raw,
 	// Snapshot is every global of the session, each once: data by value in
 	// the VM's own encoding, anything else omitted with why.
 	Snapshot() Snapshot,
@@ -43,7 +47,7 @@ type VM {
 		let cell = "c" + strconv.Itoa(k)
 		let before = isFault(Resume(cell))
 		let _ = Start(cell, "call t", NothingGiven())
-		Cut(cell)
+		let _ = Cut(cell)
 		before && isFault(Resume(cell))
 	},
 
@@ -62,8 +66,10 @@ type VM {
 // Given is what the host gives a cell with its eval, one record so that a
 // later bound is a member, never a parameter: the milliseconds of compute it
 // may use (0: no bound), charged only while it runs; the tools it may call,
-// in the host's order; and the tools its agent is denied, each with why.
-type Given { ComputeMs int, Tools []Tool, Withheld []Withheld }
+// in the host's order; the tools its agent is denied, each with why; and the
+// host's record of the session's last cut, as its eval gave it, which the
+// cell reads as kernel.cut (none: the eval gave none).
+type Given { ComputeMs int, Tools []Tool, Withheld []Withheld, Cut option.Option[json.Raw] }
 
 // Tool is one tool of a cell's listing: its id, its words and, when the host
 // gave it, its input's JSON Schema as the text it came in.
@@ -74,7 +80,7 @@ type Tool { ID string, Description string, Input option.Option[json.Raw] }
 type Withheld { ID string, Reason string }
 
 // NothingGiven is a cell given no bound and no tool.
-func NothingGiven() Given { Given{ComputeMs: 0, Tools: []Tool{}, Withheld: []Withheld{}} }
+func NothingGiven() Given { Given{ComputeMs: 0, Tools: []Tool{}, Withheld: []Withheld{}, Cut: option.None} }
 
 // Stop is how a cell stopped and the text it printed before.
 type Stop { Output []string, How Stopped }
@@ -177,7 +183,7 @@ func runVMSequence(sess string, clock int64, seed int64, val json.Value) []Stop 
 	// Start another call, cut it, and confirm resuming it faults.
 	let s7 = VM.Start("c7", "call u", NothingGiven())
 	stops = stops.Append(s7)
-	VM.Cut("c7")
+	let _ = VM.Cut("c7")
 	stops = stops.Append(VM.Resume("c7"))
 	VM.Close()
 	stops
@@ -250,7 +256,9 @@ func sameVMCalls(a []VMCall, b []VMCall) bool {
 // null), "get NAME" returns global NAME, "defun NAME [BODY]" binds a
 // callable function NAME, "apply NAME [ARG]" calls function NAME, "hold
 // NAME" binds NAME to a live handle, "return LIST" ends on the values of a
-// JSON list; any other code ends on itself as a string. Its snapshot keeps a
+// JSON list, "map K F" runs a map of the K items 1..K one at a time that
+// finished F of them (F at most K) and waits on a call of t; any other code
+// ends on itself as a string. Its snapshot keeps a
 // data global as {"v": VALUE} and omits a function, a live handle, a value
 // nested deeper than ScriptedDepth, and one whose text is over
 // ScriptedBytes.
@@ -263,6 +271,7 @@ type Scripted {
 	Funcs   sync.Ref[Map[string, string]],
 	Held    sync.Ref[[]string],
 	Kept    sync.Ref[[]string],
+	Maps    sync.Ref[Map[string, (int, int)]],
 } implements VM
 
 // NewScripted is a scripted VM with no cell.
@@ -276,6 +285,7 @@ func NewScripted() Scripted {
 		Funcs:   sync.NewRef(Map[string, string]{}),
 		Held:    sync.NewRef([]string{}),
 		Kept:    sync.NewRef([]string{}),
+		Maps:    sync.NewRef(Map[string, (int, int)]{}),
 	}
 }
 
@@ -288,6 +298,7 @@ func Open(v Scripted, session string, clock int64, seed int64, _ int64) {
 	v.Funcs.Set(Map[string, string]{})
 	v.Held.Set([]string{})
 	v.Kept.Set([]string{})
+	v.Maps.Set(Map[string, (int, int)]{})
 }
 
 // Start runs the script's cell; it ignores given: a script does no compute
@@ -303,6 +314,18 @@ func Start(v Scripted, cell string, code string, _ Given) Stop {
 			1
 		}
 		return v.begin(cell, words[1], k, "start")
+	}
+	if words.Len() == 3 && words[0] == "map" {
+		let k = strconv.Atoi(words[1]) catch {
+		case _:
+			0
+		}
+		let f = strconv.Atoi(words[2]) catch {
+		case _:
+			0
+		}
+		v.Maps.Set(v.Maps.Get().Put(cell, (k, if f > k { k } else { f })))
+		return v.begin(cell, "t", 1, "await")
 	}
 	if words.Len() == 2 && words[0] == "fail" {
 		return Stop{Output: []string{}, How: StopFailed{Message: words[1], Bindings: []string{}}}
@@ -444,8 +467,41 @@ func Resume(v Scripted, cell string) Stop {
 	}
 }
 
-func Cut(v Scripted, cell string) {
+// Cut drops the cell and returns the record of its map, if it ran one:
+// items 1..K, F finished (each with its item as value), the next one
+// pending, the rest not started.
+func Cut(v Scripted, cell string) []json.Raw {
 	v.Cells.Set(v.Cells.Get().Delete(cell))
+	let m = v.Maps.Get().Get(cell)
+	v.Maps.Set(v.Maps.Get().Delete(cell))
+	match m {
+	case option.Some[(int, int)] as kf:
+		let (k, f) = kf.Value
+		let mut finished = []string{}
+		let mut pending = []string{}
+		let mut notStarted = []string{}
+		let mut remaining = []string{}
+		for i in 1..k+1 {
+			let n = strconv.Itoa(i)
+			if i <= f {
+				finished = finished.Append("{\"index\":" + n + ",\"value\":" + n + "}")
+			} else if i == f+1 {
+				pending = pending.Append(n)
+				remaining = remaining.Append(n)
+			} else {
+				notStarted = notStarted.Append(n)
+				remaining = remaining.Append(n)
+			}
+		}
+		let text = "{\"items\":" + strconv.Itoa(k) + ",\"finished\":[" + strings.Join(finished, ",") + "],\"pending\":[" + strings.Join(pending, ",") + "],\"started\":[],\"notStarted\":[" + strings.Join(notStarted, ",") + "],\"remaining\":[" + strings.Join(remaining, ",") + "]}"
+		let raw = json.RawOf(text) catch {
+		case _:
+			return []json.Raw{}
+		}
+		[]json.Raw{raw}
+	case option.None:
+		[]json.Raw{}
+	}
 }
 
 func Close(v Scripted) {
@@ -456,6 +512,7 @@ func Close(v Scripted) {
 	v.Globals.Set(Map[string, json.Value]{})
 	v.Funcs.Set(Map[string, string]{})
 	v.Held.Set([]string{})
+	v.Maps.Set(Map[string, (int, int)]{})
 }
 
 // ScriptedDepth is the deepest nesting of a value the scripted VM keeps.

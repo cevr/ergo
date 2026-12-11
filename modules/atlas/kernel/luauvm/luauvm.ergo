@@ -24,8 +24,8 @@ func Start(_ Luau, cell string, code string, given worker.Given) worker.Stop nee
 }
 
 // GivenText is what the host gives a cell, as the ABI's JSON text: its
-// compute, its listing (each tool's input as the text it came in) and the
-// tools its agent is denied.
+// compute, its listing (each tool's input as the text it came in), the
+// tools its agent is denied and the last cut's record (as it came in).
 func GivenText(given worker.Given) string {
 	let mut tools = []string{}
 	for t in given.Tools {
@@ -41,7 +41,13 @@ func GivenText(given worker.Given) string {
 	for w in given.Withheld {
 		withheld = withheld.Append("{\"id\":" + worker.Quote(w.ID) + ",\"reason\":" + worker.Quote(w.Reason) + "}")
 	}
-	"{\"computeMs\":" + strconv.Itoa(given.ComputeMs) + ",\"tools\":[" + strings.Join(tools, ",") + "],\"withheld\":[" + strings.Join(withheld, ",") + "]}"
+	let cut = match given.Cut {
+	case option.Some[json.Raw] as raw:
+		",\"cut\":" + raw.Value.String()
+	case option.None:
+		""
+	}
+	"{\"computeMs\":" + strconv.Itoa(given.ComputeMs) + ",\"tools\":[" + strings.Join(tools, ",") + "],\"withheld\":[" + strings.Join(withheld, ",") + "]" + cut + "}"
 }
 
 func Settle(_ Luau, n int, ok bool, value json.Value) needs go.Foreign {
@@ -54,9 +60,18 @@ func SettleHeld(_ Luau, n int, handle string, tool string, message string) needs
 
 func Resume(_ Luau, cell string) worker.Stop needs go.Foreign { ReadStop(shim.Resume(cell)) }
 
-func Cut(_ Luau, cell string) needs go.Foreign {
-	let _ = shim.Cut(cell)
+// Cut drops the cell and returns its maps in flight, as the ABI's cut
+// answer writes them: each record's text, none when it reads no list.
+func Cut(_ Luau, cell string) []json.Raw needs go.Foreign {
+	let t = json.Decode(json.Codec[cutText]{MaxBytes: 0, MaxDepth: 0}, shim.Cut(cell)) catch {
+	case _:
+		return []json.Raw{}
+	}
+	t.Maps
 }
+
+// cutText is the ABI's cut answer: each map record as its text.
+type cutText { Maps []json.Raw }
 
 func Close(_ Luau) needs go.Foreign { shim.Close() }
 
