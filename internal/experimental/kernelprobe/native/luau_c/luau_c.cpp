@@ -1432,8 +1432,10 @@ void kp_kill(kp_engine* e) {
 // cell starts calls (each a number of the session) and waits on them by
 // yielding; the caller learns of both only when the cell stops, settles each
 // call's result with kp_cell_settle and resumes the cell with kp_cell_resume.
-// Nothing here waits on the host, reads a clock, or prints an address: what a
-// cell sees comes from kp_session_new's arguments and the settled results.
+// Nothing here waits on the host or prints an address: what a cell sees comes
+// from kp_session_new's arguments and the settled results. The one clock read
+// is the monotonic one that bounds a cell's compute (session_interrupt): it
+// decides when a cell ends, never what it sees.
 // ---------------------------------------------------------------------------
 
 struct kp_session {
@@ -1446,11 +1448,18 @@ struct kp_session {
     int store_ref = 0;           // the cells' global store
     int next_id = 0;
     int64_t next_call = 0;
-    struct Cell { lua_State* T; int ref; std::vector<std::string> bound; };
+    // left is the nanoseconds of compute the cell has left (-1: no bound),
+    // ms the bound its start was given.
+    struct Cell { lua_State* T; int ref; std::vector<std::string> bound; int64_t left = -1; int64_t ms = 0; };
     std::map<std::string, Cell> cells;
     lua_State* running = nullptr; // the cell thread being resumed, if any
     std::string running_cell;
     bool waiting = false;         // the running cell yielded to wait on its calls
+    bool bounded = false;         // the running cell has a compute bound
+    std::chrono::steady_clock::time_point deadline; // when the running cell's compute runs out
+    uint32_t ticks = 0;           // safepoints of this stretch: the clock is read once in 1024
+    bool spent = false;           // the running cell used its compute: it ends
+    int64_t bound_ms = 0;         // the running cell's bound, for the words that end it
     JsonVal outbox = JsonVal::make_arr(); // calls the running cell started since it last stopped
     std::map<int64_t, std::pair<bool, JsonVal>> results;
     std::vector<std::string> output;
@@ -2047,15 +2056,52 @@ JsonVal ended_error(kp_session* s, const std::string& cell, const std::string& m
     return r;
 }
 
-// run resumes the cell's thread with nargs values on its stack and reports how it stopped.
+// session_interrupt ends a cell that has used its compute. Luau calls it at
+// its safepoints (loop back edges, calls, returns) on the running thread: the
+// cell's, or a coroutine the cell made. The clock is read at the first
+// safepoint of a stretch and then once in 1024. Where the thread can yield the
+// cell breaks, which no pcall catches (a break in a coroutine breaks the
+// thread that resumed it); where it cannot (inside a C call, such as a sort's
+// comparator) it raises an error, and every later safepoint acts again. run
+// ends a spent cell whatever lua_resume answers.
+void session_interrupt(lua_State* L, int gc) {
+    if (gc >= 0) return; // never during a GC step
+    kp_session* s = session_of(L);
+    if (!s || !s->running || !s->bounded) return;
+    if (!s->spent) {
+        if ((s->ticks++ & 1023u) != 0) return;
+        if (std::chrono::steady_clock::now() < s->deadline) return;
+        s->spent = true;
+    }
+    if (lua_isyieldable(L)) {
+        lua_break(L);
+    } else {
+        luaL_error(L, "ComputeLimit: the cell used its %lld ms of compute", static_cast<long long>(s->bound_ms));
+    }
+}
+
+// run resumes the cell's thread with nargs values on its stack and reports how
+// it stopped. A cell with a bound is charged for this stretch only: the time
+// it waited on its calls between two stretches is not compute.
 char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
+    kp_session::Cell& c = s->cells.at(cell);
     s->running = T;
     s->running_cell = cell;
     s->waiting = false;
+    s->bounded = c.left >= 0;
+    s->spent = false;
+    s->bound_ms = c.ms;
+    s->ticks = 0;
+    const auto began = std::chrono::steady_clock::now();
+    if (s->bounded) s->deadline = began + std::chrono::nanoseconds(c.left);
     int rc = lua_resume(T, nullptr, nargs);
     s->running = nullptr;
+    if (s->bounded) c.left = std::max<int64_t>(0, c.left - std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - began).count());
     JsonVal r = JsonVal::make_obj();
-    if (rc == LUA_YIELD && s->waiting) {
+    if (s->spent) {
+        // The thread is dropped here, never resumed, whatever rc is.
+        r = ended_error(s, cell, "ComputeLimit: the cell used its " + std::to_string(c.ms) + " ms of compute");
+    } else if (rc == LUA_YIELD && s->waiting) {
         r.obj["state"] = JsonVal::make_str("waiting");
         r.obj["calls"] = std::move(s->outbox);
     } else if (rc == LUA_YIELD || rc == LUA_BREAK) {
@@ -2106,6 +2152,7 @@ kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t see
     lua_State* L = luaL_newstate();
     s->L = L;
     lua_callbacks(L)->userdata = s;
+    lua_callbacks(L)->interrupt = session_interrupt;
 
     luaopen_base(L); lua_pop(L, 1);
     luaopen_table(L); lua_pop(L, 1);
@@ -2205,7 +2252,7 @@ void kp_session_free(kp_session* s) {
     delete s;
 }
 
-char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t code_len) {
+char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t code_len, const char* given_json) {
     std::string id = cell ? cell : "";
     if (!s || s->running || s->cells.count(id)) return state_only("refused");
     std::string src = code ? std::string(code, code_len) : "";
@@ -2218,6 +2265,22 @@ char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t co
     int ref = lua_ref(s->S, -1);
     lua_pop(s->S, 1);
     s->cells[id] = kp_session::Cell{T, ref, {}};
+    // What the host gives the cell: {"computeMs":N}, a whole N above 0 (and
+    // at most 9e12, so its nanoseconds fit) the milliseconds of compute it
+    // may use; any other N, or none, is no bound; a member it does not know
+    // is ignored.
+    JsonVal given = JsonVal::make_null();
+    if (given_json && *given_json) {
+        JsonParser p(given_json);
+        if (!p.parse(given)) given = JsonVal::make_null();
+    }
+    if (given.kind == JsonVal::JObj) {
+        auto ms = given.obj.find("computeMs");
+        if (ms != given.obj.end() && ms->second.kind == JsonVal::JNum && ms->second.n >= 1 && ms->second.n <= 9e12 && std::floor(ms->second.n) == ms->second.n) {
+            s->cells[id].ms = static_cast<int64_t>(ms->second.n);
+            s->cells[id].left = s->cells[id].ms * 1000000;
+        }
+    }
     lua_getref(T, s->runner_ref);
     int load_rc = bc ? luau_load(T, "=cell", bc, bc_size, 0) : 1;
     std::free(bc);

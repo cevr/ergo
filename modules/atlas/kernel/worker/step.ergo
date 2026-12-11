@@ -143,7 +143,7 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 		n.Ran = true
 		n.Cells = s.Cells.Put(e.Cell, e.Tools)
 		let (n2, out) = emit(n, []Frame{}, e.Cell, Started)
-		let (n3, out2) = onStop(n2, out, e.Cell, VM.Start(e.Cell, e.Code))
+		let (n3, out2) = onStop(n2, out, e.Cell, VM.Start(e.Cell, e.Code, e.Given))
 		(n3, out2, false)
 	case ResultFrame as r:
 		let k = callNumber(r.Call)
@@ -302,7 +302,7 @@ law ARestoreComesOnlyBeforeTheFirstCell(k int where 0 <= k && k <= 3, p int) {
 	let (s1, _) = runFrames(vm, NewState(), cells)
 	let value = json.Object{Members: []json.Member{json.Member{Key: "v", Value: json.Str{Value: "kept"}}}}
 	let (s2, out) = runFrames(vm, s1, []HostFrame{RestoreFrame{Bindings: []Binding{Binding{Name: "restored", Value: value}}}})
-	let (_, probe) = runFrames(vm, s2, []HostFrame{EvalFrame{Cell: "probe", Code: "get restored", Tools: []string{}}})
+	let (_, probe) = runFrames(vm, s2, []HostFrame{EvalFrame{Cell: "probe", Code: "get restored", Tools: []string{}, Given: NothingGiven()}})
 	if out.Len() != 1 {
 		return false
 	}
@@ -405,7 +405,7 @@ func openOf(s State, cell string) []string {
 law ACallIsWrittenBeforeTheCellCanEnd(k int where 0 <= k && k <= 3, v int) {
 	with context { VM: NewScripted() } {
 		let tool = "t" + strconv.Itoa(k)
-		let (s1, f1) = feed(opened(), EvalFrame{Cell: "c", Code: "call " + tool, Tools: []string{"x", tool}})
+		let (s1, f1) = feed(opened(), EvalFrame{Cell: "c", Code: "call " + tool, Tools: []string{"x", tool}, Given: NothingGiven()})
 		let id = callOf(f1, "c")
 		let waits = id != "" && !endsIn(f1, "c") && isOpenCell(s1, "c")
 		let value json.Value = json.IntNumber(int64(v))
@@ -418,7 +418,7 @@ law ACallIsWrittenBeforeTheCellCanEnd(k int where 0 <= k && k <= 3, v int) {
 // leaves as a call frame: the cell sees it fail, and ends.
 law ACallIsOnlyForAListedTool(k int where 0 <= k && k <= 3) {
 	with context { VM: NewScripted() } {
-		let (s1, f1) = feed(opened(), EvalFrame{Cell: "c", Code: "call t" + strconv.Itoa(k), Tools: []string{"echo"}})
+		let (s1, f1) = feed(opened(), EvalFrame{Cell: "c", Code: "call t" + strconv.Itoa(k), Tools: []string{"echo"}, Given: NothingGiven()})
 		callOf(f1, "c") == "" && endsIn(f1, "c") && s1.Open.Len() == 0
 	}
 }
@@ -428,7 +428,7 @@ law ACallIsOnlyForAListedTool(k int where 0 <= k && k <= 3) {
 // it was.
 law AResultForAnUnknownCallChangesNothing(k int where 0 <= k && k <= 5, ok bool) {
 	with context { VM: NewScripted() } {
-		let (s1, _) = feed(opened(), EvalFrame{Cell: "c", Code: "call t", Tools: []string{"t"}})
+		let (s1, _) = feed(opened(), EvalFrame{Cell: "c", Code: "call t", Tools: []string{"t"}, Given: NothingGiven()})
 		let unknown = if k%2 == 0 { "k" + strconv.Itoa(k+2) } else { "x" + strconv.Itoa(k) }
 		let (s2, f2) = feed(s1, ResultFrame{Call: unknown, Ok: ok, Value: json.Null, Error: "e"})
 		f2.Len() == 0 && sameState(s1, s2)
@@ -441,8 +441,8 @@ law AResultForAnUnknownCallChangesNothing(k int where 0 <= k && k <= 5, ok bool)
 // other cell.
 law ACutEndsExactlyTheCellItNames(which int where 0 <= which && which <= 1) {
 	with context { VM: NewScripted() } {
-		let (sa, fa) = feed(opened(), EvalFrame{Cell: "a", Code: "call t", Tools: []string{"t"}})
-		let (sb, fb) = feed(sa, EvalFrame{Cell: "b", Code: "call t", Tools: []string{"t"}})
+		let (sa, fa) = feed(opened(), EvalFrame{Cell: "a", Code: "call t", Tools: []string{"t"}, Given: NothingGiven()})
+		let (sb, fb) = feed(sa, EvalFrame{Cell: "b", Code: "call t", Tools: []string{"t"}, Given: NothingGiven()})
 		let cut = if which == 0 { "a" } else { "b" }
 		let other = if which == 0 { "b" } else { "a" }
 		let cutCall = if which == 0 { callOf(fa, "a") } else { callOf(fb, "b") }
@@ -469,7 +469,7 @@ law AnOpenAnswersWithReadyFirst(k int where 0 <= k && k <= 3, before int where 0
 		case 0:
 			BadFrame{Reason: "bad"}
 		case 1:
-			EvalFrame{Cell: "c", Code: "1", Tools: []string{}}
+			EvalFrame{Cell: "c", Code: "1", Tools: []string{}, Given: NothingGiven()}
 		case _:
 			CutFrame{Cell: "c", Reason: "waiting"}
 		}
@@ -541,10 +541,10 @@ law ASnapshotNamesEveryGlobalOnce(picks []int) {
 	let mut same = slices.Equal(reported, kept) && slices.Equal(s2.Bindings, kept)
 	let mut probes = []HostFrame{}
 	for i in 0..kept.Len() {
-		probes = probes.Append(EvalFrame{Cell: "p" + strconv.Itoa(i), Code: "get " + kept[i], Tools: []string{}})
+		probes = probes.Append(EvalFrame{Cell: "p" + strconv.Itoa(i), Code: "get " + kept[i], Tools: []string{}, Given: NothingGiven()})
 	}
 	let (_, before) = runFrames(vm, s1, probes)
-	let (s4, after) = runFrames(fresh, s2, probes.Append(EvalFrame{Cell: "pb", Code: "get bogus", Tools: []string{}}))
+	let (s4, after) = runFrames(fresh, s2, probes.Append(EvalFrame{Cell: "pb", Code: "get bogus", Tools: []string{}, Given: NothingGiven()}))
 	for i in 0..kept.Len() {
 		let cell = "p" + strconv.Itoa(i)
 		same = same && endedValueOK(after, cell, endedRaw(before, cell))
@@ -573,7 +573,7 @@ func globalCell(p int, cell string) HostFrame {
 	case _:
 		"fail boom"
 	}
-	EvalFrame{Cell: cell, Code: code, Tools: []string{}}
+	EvalFrame{Cell: cell, Code: code, Tools: []string{}, Given: NothingGiven()}
 }
 
 func storedIn(frames []Frame) Stored {
@@ -642,17 +642,17 @@ func pickFrame(p int) HostFrame {
 	case 7:
 		RestoreFrame{Bindings: []Binding{Binding{Name: "r" + strconv.Itoa(k%3), Value: json.Object{Members: []json.Member{json.Member{Key: "v", Value: json.IntNumber(int64(k))}}}}}}
 	case 1:
-		EvalFrame{Cell: cell, Code: "call t", Tools: []string{"t"}}
+		EvalFrame{Cell: cell, Code: "call t", Tools: []string{"t"}, Given: NothingGiven()}
 	case 2:
-		EvalFrame{Cell: cell, Code: "start t 3", Tools: []string{"t"}}
+		EvalFrame{Cell: cell, Code: "start t 3", Tools: []string{"t"}, Given: NothingGiven()}
 	case 3:
-		EvalFrame{Cell: cell, Code: "fail boom", Tools: []string{}}
+		EvalFrame{Cell: cell, Code: "fail boom", Tools: []string{}, Given: NothingGiven()}
 	case 4:
 		ResultFrame{Call: callID(k%5 + 1), Ok: k%2 == 0, Value: json.Null, Error: "e"}
 	case 5:
 		CutFrame{Cell: cell, Reason: "waiting"}
 	case _:
-		EvalFrame{Cell: cell, Code: "call missing", Tools: []string{"t"}}
+		EvalFrame{Cell: cell, Code: "call missing", Tools: []string{"t"}, Given: NothingGiven()}
 	}
 }
 
@@ -710,20 +710,20 @@ func replayScript(v int) []HostFrame {
 	let tableCode = "set data {\"items\":[1,2,3],\"n\":" + strconv.Itoa(v) + "}"
 	[]HostFrame{
 		OpenFrame{Session: "s-replay", Clock: 1000, Seed: 42},
-		EvalFrame{Cell: "c1", Code: tableCode, Tools: []string{}},
-		EvalFrame{Cell: "c2", Code: "set count " + strconv.Itoa(v), Tools: []string{}},
-		EvalFrame{Cell: "c3", Code: "defun helper get data", Tools: []string{}},
-		EvalFrame{Cell: "c4", Code: "defun greeter", Tools: []string{}},
-		EvalFrame{Cell: "c5", Code: "call fetch", Tools: []string{"fetch"}},
+		EvalFrame{Cell: "c1", Code: tableCode, Tools: []string{}, Given: NothingGiven()},
+		EvalFrame{Cell: "c2", Code: "set count " + strconv.Itoa(v), Tools: []string{}, Given: NothingGiven()},
+		EvalFrame{Cell: "c3", Code: "defun helper get data", Tools: []string{}, Given: NothingGiven()},
+		EvalFrame{Cell: "c4", Code: "defun greeter", Tools: []string{}, Given: NothingGiven()},
+		EvalFrame{Cell: "c5", Code: "call fetch", Tools: []string{"fetch"}, Given: NothingGiven()},
 		ResultFrame{Call: "k1", Ok: true, Value: json.IntNumber(int64(v)), Error: ""},
-		EvalFrame{Cell: "c6", Code: "start ping 2", Tools: []string{"ping"}},
+		EvalFrame{Cell: "c6", Code: "start ping 2", Tools: []string{"ping"}, Given: NothingGiven()},
 		ResultFrame{Call: "k2", Ok: true, Value: json.Str{Value: "pong"}, Error: ""},
-		EvalFrame{Cell: "c7", Code: "call ping", Tools: []string{"ping"}},
+		EvalFrame{Cell: "c7", Code: "call ping", Tools: []string{"ping"}, Given: NothingGiven()},
 		CutFrame{Cell: "c7", Reason: "cancelled"},
 		ResultFrame{Call: "k3", Ok: true, Value: json.Str{Value: "done"}, Error: ""},
-		EvalFrame{Cell: "c8", Code: "get data", Tools: []string{}},
-		EvalFrame{Cell: "c9", Code: "apply helper", Tools: []string{}},
-		EvalFrame{Cell: "c10", Code: "apply greeter", Tools: []string{}},
+		EvalFrame{Cell: "c8", Code: "get data", Tools: []string{}, Given: NothingGiven()},
+		EvalFrame{Cell: "c9", Code: "apply helper", Tools: []string{}, Given: NothingGiven()},
+		EvalFrame{Cell: "c10", Code: "apply greeter", Tools: []string{}, Given: NothingGiven()},
 	}
 }
 
@@ -758,10 +758,10 @@ law ReplayRebuildsStateWithoutHostCalls(k int where 0 <= k && k <= 14, v int) {
 	// Both uninterrupted and replayed runs preserve exact data global values
 	// and declared functions on subsequent cells.
 	let probes = []HostFrame{
-		EvalFrame{Cell: "p1", Code: "get data", Tools: []string{}},
-		EvalFrame{Cell: "p2", Code: "get count", Tools: []string{}},
-		EvalFrame{Cell: "p3", Code: "apply helper", Tools: []string{}},
-		EvalFrame{Cell: "p4", Code: "apply greeter", Tools: []string{}},
+		EvalFrame{Cell: "p1", Code: "get data", Tools: []string{}, Given: NothingGiven()},
+		EvalFrame{Cell: "p2", Code: "get count", Tools: []string{}, Given: NothingGiven()},
+		EvalFrame{Cell: "p3", Code: "apply helper", Tools: []string{}, Given: NothingGiven()},
+		EvalFrame{Cell: "p4", Code: "apply greeter", Tools: []string{}, Given: NothingGiven()},
 	}
 	let (sProbe1, pFrames1) = runFrames(vm1, sEnd1, probes)
 	let (sProbe2, pFrames2) = runFrames(vm2, sEnd2, probes)
@@ -772,8 +772,8 @@ law ReplayRebuildsStateWithoutHostCalls(k int where 0 <= k && k <= 14, v int) {
 	let vmFresh = NewScripted()
 	let (sFresh0, _) = runFrames(vmFresh, NewState(), []HostFrame{OpenFrame{Session: "s-fresh", Clock: 1000, Seed: 42}})
 	let (_, freshOut) = runFrames(vmFresh, sFresh0, []HostFrame{
-		EvalFrame{Cell: "f1", Code: "get data", Tools: []string{}},
-		EvalFrame{Cell: "f2", Code: "apply helper", Tools: []string{}},
+		EvalFrame{Cell: "f1", Code: "get data", Tools: []string{}, Given: NothingGiven()},
+		EvalFrame{Cell: "f2", Code: "apply helper", Tools: []string{}, Given: NothingGiven()},
 	})
 	let freshLost = endedFailed(freshOut, "f1") && endedFailed(freshOut, "f2")
 
@@ -781,8 +781,8 @@ law ReplayRebuildsStateWithoutHostCalls(k int where 0 <= k && k <= 14, v int) {
 	let sReset = Reset(vm2)
 	let (sAfterReset, _) = runFrames(vm2, sReset, []HostFrame{OpenFrame{Session: "s-reset", Clock: 1000, Seed: 42}})
 	let (_, resetOut) = runFrames(vm2, sAfterReset, []HostFrame{
-		EvalFrame{Cell: "r1", Code: "get data", Tools: []string{}},
-		EvalFrame{Cell: "r2", Code: "apply greeter", Tools: []string{}},
+		EvalFrame{Cell: "r1", Code: "get data", Tools: []string{}, Given: NothingGiven()},
+		EvalFrame{Cell: "r2", Code: "apply greeter", Tools: []string{}, Given: NothingGiven()},
 	})
 	let resetOk = !sReset.Opened && sReset.Seq == 0 && sReset.Calls == 0 && sReset.Open.Len() == 0 && sReset.Cells.Len() == 0 && !sReset.Ran && endedFailed(resetOut, "r1") && endedFailed(resetOut, "r2")
 
@@ -823,10 +823,10 @@ law AReplayFrameAnswersOnceAndRebuildsTheWorker(k int where 0 <= k && k <= 14, v
 	let (sEnd2, tail2) = runFrames(vm2, sReplay, tail)
 
 	let probes = []HostFrame{
-		EvalFrame{Cell: "p1", Code: "get data", Tools: []string{}},
-		EvalFrame{Cell: "p2", Code: "get count", Tools: []string{}},
-		EvalFrame{Cell: "p3", Code: "apply helper", Tools: []string{}},
-		EvalFrame{Cell: "p4", Code: "apply greeter", Tools: []string{}},
+		EvalFrame{Cell: "p1", Code: "get data", Tools: []string{}, Given: NothingGiven()},
+		EvalFrame{Cell: "p2", Code: "get count", Tools: []string{}, Given: NothingGiven()},
+		EvalFrame{Cell: "p3", Code: "apply helper", Tools: []string{}, Given: NothingGiven()},
+		EvalFrame{Cell: "p4", Code: "apply greeter", Tools: []string{}, Given: NothingGiven()},
 	}
 	let (sProbe1, pFrames1) = runFrames(vm1, sEnd1, probes)
 	let (sProbe2, pFrames2) = runFrames(vm2, sEnd2, probes)
@@ -845,7 +845,7 @@ law AReplayFrameAnswersOnceAndRebuildsTheWorker(k int where 0 <= k && k <= 14, v
 	// A replay whose first frame is not an open (or empty, or nested) is refused.
 	let (sEmpty, outEmpty) = runFrames(NewScripted(), NewState(), []HostFrame{ReplayFrame{Frames: []HostFrame{}}})
 	let emptyRefused = outEmpty.Len() == 1 && isRefusal(outEmpty[0]) && !sEmpty.Opened && sEmpty.Bindings.Len() == 0
-	let (sNoOpen, outNoOpen) = runFrames(NewScripted(), NewState(), []HostFrame{ReplayFrame{Frames: []HostFrame{EvalFrame{Cell: "x", Code: "set x 1", Tools: []string{}}}}})
+	let (sNoOpen, outNoOpen) = runFrames(NewScripted(), NewState(), []HostFrame{ReplayFrame{Frames: []HostFrame{EvalFrame{Cell: "x", Code: "set x 1", Tools: []string{}, Given: NothingGiven()}}}})
 	let noOpenRefused = outNoOpen.Len() == 1 && isRefusal(outNoOpen[0]) && !sNoOpen.Opened && sNoOpen.Bindings.Len() == 0
 	let nestedFrame = ReadHost("{\"type\":\"replay\",\"frames\":[{\"type\":\"open\",\"session\":\"s\",\"clock\":0,\"seed\":1},{\"type\":\"replay\",\"frames\":[]}]}")
 	let nestedIsBad = match nestedFrame {
@@ -870,7 +870,7 @@ law AReplayFrameAnswersOnceAndRebuildsTheWorker(k int where 0 <= k && k <= 14, v
 	let wireFrame = ReadHost("{\"type\":\"replay\",\"frames\":[{\"type\":\"open\",\"session\":\"s-wire\",\"clock\":0,\"seed\":1},{\"type\":\"eval\",\"cell\":\"w1\",\"code\":\"set w " + strconv.Itoa(v) + "\",\"tools\":[]}]}")
 	let vmWire = NewScripted()
 	let (sWire, outWire) = runFrames(vmWire, NewState(), []HostFrame{wireFrame})
-	let (_, outWireProbe) = runFrames(vmWire, sWire, []HostFrame{EvalFrame{Cell: "w2", Code: "get w", Tools: []string{}}})
+	let (_, outWireProbe) = runFrames(vmWire, sWire, []HostFrame{EvalFrame{Cell: "w2", Code: "get w", Tools: []string{}, Given: NothingGiven()}})
 	let wireOk = outWire.Len() == 1 && Line(outWire[0]) == Line(Frame{Seq: 3, Cell: "", Event: Replayed{Session: "s-wire", Bindings: []string{"w"}, Open: []string{}}}) && endedValueOK(outWireProbe, "w2", strconv.Itoa(v))
 
 		replayOnce &&

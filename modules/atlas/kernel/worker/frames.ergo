@@ -13,7 +13,7 @@ import strings
 // result of a host call, cut a cell, replay a recorded log, ask for the
 // session's globals, give a fresh worker the globals another stored, close;
 // or a line the worker cannot read.
-type HostFrame = OpenFrame{Session string, Clock int64, Seed int64} | EvalFrame{Cell string, Code string, Tools []string} | ResultFrame{Call string, Ok bool, Value json.Value, Error string} | CutFrame{Cell string, Reason string} | ReplayFrame{Frames []HostFrame} | SnapshotFrame{} | RestoreFrame{Bindings []Binding} | CloseFrame{} | BadFrame{Reason string}
+type HostFrame = OpenFrame{Session string, Clock int64, Seed int64} | EvalFrame{Cell string, Code string, Tools []string, Given Given} | ResultFrame{Call string, Ok bool, Value json.Value, Error string} | CutFrame{Cell string, Reason string} | ReplayFrame{Frames []HostFrame} | SnapshotFrame{} | RestoreFrame{Bindings []Binding} | CloseFrame{} | BadFrame{Reason string}
 
 // Event is what one frame the worker writes says about its cell (or, for
 // ready, replayed, stored, restored, and a session error, the session): it
@@ -54,7 +54,7 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 		return OpenFrame{Session: text(member(o, "session")), Clock: integer(member(o, "clock")), Seed: integer(member(o, "seed"))}
 	}
 	if t == "eval" {
-		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools"))}
+		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools")), Given: Given{ComputeMs: computeLimit(member(o, "limits"))}}
 	}
 	if t == "result" {
 		return ResultFrame{Call: text(member(o, "call")), Ok: truth(member(o, "ok")), Value: member(o, "value"), Error: text(member(o, "error"))}
@@ -106,6 +106,30 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 		return CloseFrame
 	}
 	BadFrame{Reason: "unknown frame type: " + t}
+}
+
+// computeLimit is the milliseconds of compute an eval's limits give its cell
+// (limits.computeMs, a whole number above 0); 0, no bound, for any other.
+func computeLimit(limits json.Value) int {
+	match limits {
+	case json.Object as o:
+		let ms = integer(member(o, "computeMs"))
+		if ms > 0 { int(ms) } else { 0 }
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		0
+	}
+}
+
+// AnEvalCarriesItsComputeLimit: an eval line's limits.computeMs reaches its
+// frame, and an eval without limits has no bound.
+law AnEvalCarriesItsComputeLimit(ms int where 0 <= ms && ms <= 86400000, withLimits bool) {
+	let limits = if withLimits { ",\"limits\":{\"computeMs\":" + strconv.Itoa(ms) + ",\"outputChars\":65536}" } else { "" }
+	match ReadHost("{\"type\":\"eval\",\"cell\":\"c\",\"code\":\"return 1\",\"tools\":[]" + limits + "}") {
+	case EvalFrame as e:
+		e.Given.ComputeMs == (if withLimits { ms } else { 0 })
+	case OpenFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
+		false
+	}
 }
 
 // Line is the frame's text: one JSON object, its members in a fixed order.
