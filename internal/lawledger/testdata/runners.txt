@@ -823,6 +823,7 @@ os Self.DirsAreAbsolute	TestStdHostLawsHold
 os Self.PidIsPositive	TestStdHostLawsHold
 os SelfAgreesWithGo	none
 os UserDirFollowsGo	none
+os ExitStatusReturnsZeroAndMapsNonZeroToCode	none
 os/host CPUPercentInvariants	TestStdHostLawsRun
 os/host CmdlineParsing	TestStdHostLawsRun
 os/host FindProcessFindsOrFails	TestStdHostLawsRun
