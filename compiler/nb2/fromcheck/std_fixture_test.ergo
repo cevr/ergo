@@ -206,6 +206,10 @@ func Lower(l realStdLowering, src string) (option.Option[mir.Program], string) {
 	with context { fs.Files: files, modcheck.Expander: modcheck.NoDerives } { builtinCheckedProg(rows) }
 }
 
+// newRealStdLowering is the one realStdLowering: the real std's folder,
+// so no law case draws one over another Files.
+func newRealStdLowering() realStdLowering needs TestAmbient { realStdLowering{std: fs.NewTestStd()} }
+
 let onRealStd = context needs TestAmbient {
-	realStd: realStdLowering{std: fs.NewTestStd()},
+	realStd: newRealStdLowering(),
 }
