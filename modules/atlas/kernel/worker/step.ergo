@@ -196,11 +196,12 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 		}
 		let open = openOf(s, c.Cell)
 		let mut n = s
+		let mut maps = []json.Raw{}
 		if isOpenCell(s, c.Cell) {
-			VM.Cut(c.Cell)
+			maps = VM.Cut(c.Cell)
 			n = dropCell(s, c.Cell)
 		}
-		let (n2, out) = emit(n, []Frame{}, c.Cell, CutOut{Open: open})
+		let (n2, out) = emit(n, []Frame{}, c.Cell, CutOut{Open: open, Maps: maps})
 		(n2, out, false)
 	case ReplayFrame as r:
 		if s.Opened || s.Seq != 0 {
@@ -526,7 +527,7 @@ law AToolNotListedFailsWithItsReason(k int where 0 <= k && k <= 4, w int where 0
 	let name = if choice == 2 && k > 0 { listing[0] } else if choice == 0 && w > 0 { withheld[0].ID } else { "missing" }
 	let vm = NewScripted()
 	with context { VM: vm } {
-		let given = Given{ComputeMs: 0, OutputChars: 0, Tools: tools, Withheld: withheld, Clock: 0}
+		let given = Given{ComputeMs: 0, OutputChars: 0, Tools: tools, Withheld: withheld, Clock: 0, Cut: option.None}
 		let (_, out) = feed(opened(), EvalFrame{Cell: "c", Code: "call " + name, Tools: listing, Given: given})
 		if slices.Contains(listing, name) {
 			return callOutIDs(out).Len() == 1 && callOf(out, "c") != ""
@@ -787,11 +788,113 @@ law ACutEndsExactlyTheCellItNames(which int where 0 <= which && which <= 1) {
 		let cutCall = if which == 0 { callOf(fa, "a") } else { callOf(fb, "b") }
 		let otherCall = if which == 0 { callOf(fb, "b") } else { callOf(fa, "a") }
 		let (s1, f1) = feed(sb, CutFrame{Cell: cut, Reason: "waiting"})
-		let one = f1.Len() == 1 && Line(f1[0]) == Line(Frame{Seq: f1[0].Seq, Cell: cut, Event: CutOut{Open: []string{cutCall}}})
+		let one = f1.Len() == 1 && Line(f1[0]) == Line(Frame{Seq: f1[0].Seq, Cell: cut, Event: CutOut{Open: []string{cutCall}, Maps: []json.Raw{}}})
 		let (s2, f2) = feed(s1, ResultFrame{Call: cutCall, Ok: true, Value: json.Null, Error: "", Handle: ""})
 		let (s3, f3) = feed(s2, ResultFrame{Call: otherCall, Ok: true, Value: json.Null, Error: "", Handle: ""})
 		one && f2.Len() == 0 && sameState(s1, s2) && endsIn(f3, other) && !endsIn(f3, cut) && !isOpenCell(s3, other)
 	}
+}
+
+// ACutNamesTheMapsItStopped: a cut of a cell whose tools.map had not
+// returned writes one cut frame whose maps hold that map's record: its items,
+// the f it finished, and every index from 1 to k in exactly one of
+// finished, pending, started and notStarted, with remaining one item for
+// each pending or not started index, in order; a cut of a cell with no map
+// writes no record.
+law ACutNamesTheMapsItStopped(k int where 1 <= k && k <= 6, f int where 0 <= f && f <= 6) {
+	with context { VM: NewScripted() } {
+		let done = if f > k { k } else { f }
+		let (s1, _) = feed(opened(), EvalFrame{Cell: "m", Code: "map " + strconv.Itoa(k) + " " + strconv.Itoa(f), Tools: []string{"t"}, Given: NothingGiven()})
+		let (s2, f2) = feed(s1, CutFrame{Cell: "m", Reason: "waiting"})
+		let (s3, _) = feed(s2, EvalFrame{Cell: "c", Code: "call t", Tools: []string{"t"}, Given: NothingGiven()})
+		let (_, f4) = feed(s3, CutFrame{Cell: "c", Reason: "waiting"})
+		let records = cutMaps(f2)
+		let one = records.Len() == 1 && mapRecordHolds(records[0], k, done)
+		let none = f4.Len() == 1 && strings.HasSuffix(Line(f4[0]), ",\"maps\":[]}")
+		f2.Len() == 1 && one && none
+	}
+}
+
+// cutFrameText is a cut frame's maps as the law reads them back.
+type cutFrameText { Maps []mapRecordText }
+
+// mapRecordText is one map record of a cut frame.
+type mapRecordText {
+	Items      int,
+	Finished   []finishedText,
+	Pending    []int,
+	Started    []startedText,
+	NotStarted []int,
+	Remaining  []int,
+}
+
+type finishedText { Index int, Value json.Value }
+
+type startedText { Index int, Handle string }
+
+// cutMaps is the map records of the one cut frame in fs, or none.
+func cutMaps(fs []Frame) []mapRecordText {
+	if fs.Len() != 1 {
+		return []mapRecordText{}
+	}
+	let t = json.Decode(json.Codec[cutFrameText]{MaxBytes: 0, MaxDepth: 0}, Line(fs[0])) catch {
+	case _:
+		return []mapRecordText{}
+	}
+	t.Maps
+}
+
+// mapRecordHolds: the record has k items, f of them finished, every index
+// from 1 to k in exactly one of its four lists, and the scripted map's items
+// (item i is i) left to run in remaining, in order.
+func mapRecordHolds(r mapRecordText, k int, f int) bool {
+	let mut seen = []int{}
+	let mut isLeft = []bool{}
+	for _ in 0..k+1 {
+		seen = seen.Append(0)
+		isLeft = isLeft.Append(false)
+	}
+	let mut indexes = []int{}
+	for x in r.Finished {
+		indexes = indexes.Append(x.Index)
+	}
+	for x in r.Started {
+		indexes = indexes.Append(x.Index)
+	}
+	let mut left = []int{}
+	for i in r.Pending {
+		left = left.Append(i)
+	}
+	for i in r.NotStarted {
+		left = left.Append(i)
+	}
+	for i in indexes.Concat(left) {
+		if i < 1 || i > k {
+			return false
+		}
+		seen[i] = seen[i] + 1
+	}
+	for i in left {
+		isLeft[i] = true
+	}
+	let mut order = []int{}
+	for i in 1..k+1 {
+		if seen[i] != 1 {
+			return false
+		}
+		if isLeft[i] {
+			order = order.Append(i)
+		}
+	}
+	if r.Remaining.Len() != order.Len() {
+		return false
+	}
+	for j in 0..order.Len() {
+		if r.Remaining[j] != order[j] {
+			return false
+		}
+	}
+	r.Items == k && r.Finished.Len() == f
 }
 
 // AnOpenAnswersWithReadyFirst: the first open writes ready with seq 1 and the
