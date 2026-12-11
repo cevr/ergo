@@ -826,6 +826,28 @@
       ]
     },
     {
+      "name": "land-reach-check-names-testdata",
+      "origin": "wf10 LAND-REACH-LINE-NAMES-NO-TESTDATA-FOLDER-AND-FITS-ITS-BOUND r1 (Landings 503 and 504: the compiler check line named 29 compiler/nb2 testdata folders, reached as importers)",
+      "file": "scripts/land/reach/main.go",
+      "from": "\t\t\tif !seen[importer] && !inTestdata(importer) {",
+      "to": "\t\t\tif !seen[importer] {",
+      "rule": "A fixture folder under testdata that imports a touched package is no importer: the closure never adds it, so no reach check line names a testdata folder.",
+      "killers": [
+        "scripts/land/reach:TestReachBigCheckNoFixtureImporter"
+      ]
+    },
+    {
+      "name": "land-reach-big-check-in-check-memory",
+      "origin": "wf10 LAND-REACH-LINE-NAMES-NO-TESTDATA-FOLDER-AND-FITS-ITS-BOUND r1 (Landing 503: the compiler check line killed at 8G, exit 137; its 123 packages peak at 13.06 GB cold)",
+      "file": "scripts/land/reach/main.go",
+      "from": "\t\tif len(pkgs) > bigCheck {\n\t\t\tmem = heavyMemory",
+      "to": "\t\tif false {\n\t\t\tmem = heavyMemory",
+      "rule": "A package check of more than bigCheck packages runs in the 24G scope: one ergo check holds every package it checks, and the compiler's 123 peak at 13.06 GB cold.",
+      "killers": [
+        "scripts/land/reach:TestReachBigCheckNoFixtureImporter"
+      ]
+    },
+    {
       "name": "land-reach-base-red-held",
       "origin": "wf10 LAND-REACH-THREE-DEFECTS r1",
       "file": "scripts/land/land.sh",
