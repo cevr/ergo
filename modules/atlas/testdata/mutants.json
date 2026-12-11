@@ -6291,6 +6291,70 @@
       ]
     },
     {
+      "name": "atlas-kernel-cut-maps-always-empty",
+      "origin": "ATLAS-KERNEL-CELL-READS-ITS-CUT-RECORD",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "\t\thead + \"\\\"cut\\\",\\\"open\\\":\" + quoteAll(c.Open) + \",\\\"maps\\\":[\" + strings.Join(rawTexts(c.Maps), \",\") + \"]}\"\n",
+      "to": "\t\thead + \"\\\"cut\\\",\\\"open\\\":\" + quoteAll(c.Open) + \",\\\"maps\\\":[]}\"\n",
+      "rule": "A cut frame's maps hold the record of each tools.map the cut cell had not finished.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ACutNamesTheMapsItStopped"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ACutNamesTheMapsItStopped"
+      ]
+    },
+    {
+      "name": "atlas-kernel-cut-remaining-holds-a-finished-item",
+      "origin": "ATLAS-KERNEL-CELL-READS-ITS-CUT-RECORD",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "                    finished[#finished + 1] = '{\"index\":' .. i .. ',\"value\":' .. jsonOfValue(v) .. \"}\"\n",
+      "to": "                    finished[#finished + 1] = '{\"index\":' .. i .. ',\"value\":' .. jsonOfValue(v) .. \"}\"\n                    remaining[#remaining + 1] = jsonOfValue(m.list[i])\n",
+      "rule": "A map record's remaining holds the pending and not started items only, so a map of it runs nothing that finished.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellReadsItsCutRecord"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellReadsItsCutRecord"
+      ]
+    },
+    {
+      "name": "atlas-kernel-cut-record-never-reaches-the-cell",
+      "origin": "ATLAS-KERNEL-CELL-READS-ITS-CUT-RECORD",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if (protect(s->L, l_set_kernel_cut, const_cast<JsonVal*>(cut)) != 0) collect(s);\n",
+      "to": "    (void)cut;\n",
+      "rule": "The cut record an eval carries is the cell's kernel.cut.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellReadsItsCutRecord"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellReadsItsCutRecord"
+      ]
+    },
+    {
+      "name": "atlas-kernel-cut-record-outlives-its-eval",
+      "origin": "ATLAS-KERNEL-CELL-READS-ITS-CUT-RECORD",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if (cut && cut->kind != JsonVal::JNull) {\n        push_json(L, *cut);\n    } else {\n        lua_pushnil(L);\n    }\n",
+      "to": "    if (!(cut && cut->kind != JsonVal::JNull)) return 0;\n    push_json(L, *cut);\n",
+      "rule": "An eval without a cut record leaves kernel.cut nil, not the last eval's.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellReadsItsCutRecord"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellReadsItsCutRecord"
+      ]
+    },
+    {
       "name": "atlas-kernel-snapshot-since-sends-everything",
       "origin": "ATLAS-KERNEL-SNAPSHOT-NAMES-UNCHANGED-GLOBALS",
       "file": "modules/atlas/kernel/worker/step.ergo",

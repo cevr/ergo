@@ -29,7 +29,7 @@ type HostFrame = OpenFrame{Session string, Clock int64, Seed int64, HeapBytes in
 // since the stored frame the host named, every one when it named none; same:
 // the other kept ones, unchanged since then), it restored globals, or the
 // worker refused a frame.
-type Event = Ready{Session string} | Replayed{Session string, Bindings []string, Open []string} | Started{} | Output{Text string, Omitted int} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Values []json.Value, Bindings []string, Lost []string, Attached []string} | CutOut{Open []string} | Stored{Bindings []Binding, Omitted []Omission, Same []string} | Restored{Names []string} | Refused{Kind string, Message string}
+type Event = Ready{Session string} | Replayed{Session string, Bindings []string, Open []string} | Started{} | Output{Text string, Omitted int} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Values []json.Value, Bindings []string, Lost []string, Attached []string} | CutOut{Open []string, Maps []json.Raw} | Stored{Bindings []Binding, Omitted []Omission, Same []string} | Restored{Names []string} | Refused{Kind string, Message string}
 
 // Frame is one frame the worker writes: its sequence number (1, 2, 3, ... per
 // process, no gaps), its cell, and its event.
@@ -90,7 +90,7 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 		return OpenFrame{Session: text(member(o, "session")), Clock: integer(member(o, "clock")), Seed: integer(member(o, "seed")), HeapBytes: heapLimit(member(o, "limits"))}
 	}
 	if t == "eval" {
-		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools")), Given: Given{ComputeMs: computeLimit(member(o, "limits")), OutputChars: outputLimit(member(o, "limits")), Tools: listingOf(member(o, "tools")), Withheld: withheldOf(member(o, "withheld")), Clock: clockOf(member(o, "clock"))}}
+		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools")), Given: Given{ComputeMs: computeLimit(member(o, "limits")), OutputChars: outputLimit(member(o, "limits")), Tools: listingOf(member(o, "tools")), Withheld: withheldOf(member(o, "withheld")), Clock: clockOf(member(o, "clock")), Cut: cutOf(o)}}
 	}
 	if t == "result" {
 		return ResultFrame{Call: text(member(o, "call")), Ok: truth(member(o, "ok")), Value: member(o, "value"), Error: text(member(o, "error")), Handle: text(member(o, "handle"))}
@@ -247,7 +247,7 @@ func Line(f Frame) string {
 		let status = if e.Ok { "ok" } else { "error" }
 		head + "\"ended\",\"status\":" + Quote(status) + ",\"value\":" + Raw(e.Value) + ",\"values\":" + rawAll(e.Values) + ",\"bindings\":" + quoteAll(e.Bindings) + ",\"lost\":" + quoteAll(e.Lost) + attachedMember(e.Attached) + "}"
 	case CutOut as c:
-		head + "\"cut\",\"open\":" + quoteAll(c.Open) + ",\"maps\":[]}"
+		head + "\"cut\",\"open\":" + quoteAll(c.Open) + ",\"maps\":[" + strings.Join(rawTexts(c.Maps), ",") + "]}"
 	case Stored as st:
 		let mut kept = []string{}
 		for b in st.Bindings {
@@ -291,6 +291,27 @@ func quoteAll(list []string) string {
 }
 
 // member is the value of o's last member named key, or null.
+// cutOf is the record of the last cut an eval gives, as its text; none
+// when the eval has no cut member or a null one.
+func cutOf(o json.Object) option.Option[json.Raw] {
+	let v = member(o, "cut")
+	match v {
+	case json.Null:
+		option.None
+	case json.Boolean, json.Num, json.Str, json.Array, json.Object:
+		option.Some[json.Raw]{Value: json.ParseRaw(v)}
+	}
+}
+
+// rawTexts is the text of each raw value, in order.
+func rawTexts(rs []json.Raw) []string {
+	let mut out = []string{}
+	for r in rs {
+		out = out.Append(r.String())
+	}
+	out
+}
+
 func member(o json.Object, key string) json.Value {
 	let mut out json.Value = json.Null
 	for m in o.Members {

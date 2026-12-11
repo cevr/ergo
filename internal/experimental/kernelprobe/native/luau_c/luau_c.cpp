@@ -1502,6 +1502,7 @@ struct kp_session {
     int handle_ref = 0;          // the prelude's call handle metatable
     int call_handle_ref = LUA_NOREF; // the prelude's CallHandle: a held call's live handle
     int data_handles_ref = LUA_NOREF; // the prelude's set of handle metatables a snapshot stores as data (CallHandle, ShellHandle, SubagentHandle)
+    int ledgers_ref = LUA_NOREF; // the prelude's ledgers: a cut cell's maps in flight, as text
     int store_ref = 0;           // the cells' global store
     int kernel_ref = LUA_NOREF;  // the kernel table, whose clock an eval may give
     int next_id = 0;
@@ -2579,7 +2580,7 @@ local function map(items, fn, opts)
         limit = c or limit
     end
     local key = cellkey()
-    local ledger = { items = n, state = {} }
+    local ledger = { items = n, state = {}, list = items, held = {} }
     local maps = mapsByCell[key]
     if not maps then
         maps = {}
@@ -2606,6 +2607,7 @@ local function map(items, fn, opts)
                 local r = if ok then { ok = true, value = v } else { ok = false, error = tostring(v) }
                 out[a.i] = r
                 ledger.state[a.i] = r
+                if not ok and getmetatable(v) == StillRunning then ledger.held[a.i] = v.handle.id end
                 again = true
             else
                 if v ~= WAIT then again = true end
@@ -2615,9 +2617,49 @@ local function map(items, fn, opts)
         active = still
         if not again and #active > 0 then waitOnce() end
     end
+    ledger.done = true
     return out
 end
 rawset(tools, "map", map)
+-- ledgers(key) is the record of each map of the cell key that had not
+-- returned, as the cut frame's maps write them (Bun's MapRecord), one JSON
+-- text each, and forgets the cell's ledgers: an item's index is the one fn
+-- saw, from 1; finished holds an item's value (a failure's text), started
+-- an item whose call the host keeps as a handle (its fn failed with
+-- StillRunning), and remaining the items pending or not started, in order.
+-- A value that is not data is written as its tostring.
+local function jsonOfValue(v)
+    local ok, t = pcall(jsontext, v)
+    if ok then return t end
+    return jsontext(tostring(v))
+end
+local function ledgers(key)
+    local maps = mapsByCell[key] or {}
+    mapsByCell[key] = nil
+    local out = {}
+    for _, m in ipairs(maps) do
+        if not m.done then
+            local finished, pending, started, notStarted, remaining = {}, {}, {}, {}, {}
+            for i = 1, m.items do
+                local st = m.state[i]
+                if m.held[i] ~= nil then
+                    started[#started + 1] = '{"index":' .. i .. ',"handle":' .. jsontext(tostring(m.held[i])) .. "}"
+                elseif st == nil then
+                    notStarted[#notStarted + 1] = tostring(i)
+                    remaining[#remaining + 1] = jsonOfValue(m.list[i])
+                elseif st == "started" then
+                    pending[#pending + 1] = tostring(i)
+                    remaining[#remaining + 1] = jsonOfValue(m.list[i])
+                else
+                    local v = if st.ok then st.value else st.error
+                    finished[#finished + 1] = '{"index":' .. i .. ',"value":' .. jsonOfValue(v) .. "}"
+                end
+            end
+            out[#out + 1] = '{"items":' .. m.items .. ',"finished":[' .. table.concat(finished, ",") .. '],"pending":[' .. table.concat(pending, ",") .. '],"started":[' .. table.concat(started, ",") .. '],"notStarted":[' .. table.concat(notStarted, ",") .. '],"remaining":[' .. table.concat(remaining, ",") .. "]}"
+        end
+    end
+    return "[" .. table.concat(out, ",") .. "]"
+end
 local function resolve(v, seen)
     if getmetatable(v) == Handle then return v.value end
     if type(v) ~= "table" or seen[v] then return v end
@@ -2637,7 +2679,7 @@ local function runner(fn)
     for i = 2, r.n do r[i] = resolve(r[i], {}) end
     return table.unpack(r, 2, r.n)
 end
-return tools, runner, Handle, CallHandle, dataHandles
+return tools, runner, Handle, CallHandle, dataHandles, ledgers
 )lua";
 
 
@@ -3546,7 +3588,9 @@ int l_session_init(lua_State* L) {
         lua_pushcfunction(L, l_cellkey, "cellkey");
         lua_pushcfunction(L, l_listing, "listing");
         lua_pushcfunction(L, l_json_encode, "jsontext");
-        lua_call(L, 6, 5);
+        lua_call(L, 6, 6);
+        s->ledgers_ref = lua_ref(L, -1);
+        lua_pop(L, 1);
         s->data_handles_ref = lua_ref(L, -1);
         lua_pop(L, 1);
         s->call_handle_ref = lua_ref(L, -1);
@@ -3590,6 +3634,26 @@ int l_session_init(lua_State* L) {
     lua_setfield(S, -2, "json");
     lua_pop(S, 1);
     lua_setsafeenv(S, LUA_GLOBALSINDEX, false);
+    return 0;
+}
+
+// l_set_kernel_cut sets kernel.cut to the JSON value ud points at, or to
+// nil when it points at none or at null. The kernel table is read-only to
+// cells, so it is writable only for this write.
+int l_set_kernel_cut(lua_State* L) {
+    const auto* cut = static_cast<const JsonVal*>(lua_touserdata(L, 1));
+    lua_pop(L, 1);
+    lua_getglobal(L, "kernel");
+    if (!lua_istable(L, -1)) return 0;
+    if (cut && cut->kind != JsonVal::JNull) {
+        push_json(L, *cut);
+    } else {
+        lua_pushnil(L);
+    }
+    bool ro = lua_getreadonly(L, -2) != 0;
+    lua_setreadonly(L, -2, false);
+    lua_setfield(L, -2, "cut");
+    lua_setreadonly(L, -1, ro);
     return 0;
 }
 
@@ -3675,6 +3739,10 @@ char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t co
             s->kept[id] = std::move(k);
         }
     }
+    // kernel.cut is the host's record of the session's last cut, as its eval
+    // gave it ("cut"), or nil when the eval gave none.
+    const JsonVal* cut = given.kind == JsonVal::JObj ? given.get("cut") : nullptr;
+    if (protect(s->L, l_set_kernel_cut, const_cast<JsonVal*>(cut)) != 0) collect(s);
     lua_getref(T, s->runner_ref);
     lua_getref(T, prep.chunk_ref);
     lua_unref(s->S, prep.chunk_ref);
@@ -3716,9 +3784,32 @@ char* kp_cell_cut(kp_session* s, const char* cell) {
     std::string id = cell ? cell : "";
     if (!s || s->running) return state_only("refused");
     if (!s->cells.count(id)) return state_only("unknown");
+    // The cell's maps that had not returned, as the prelude's ledgers write
+    // them: one JSON text, a list; a ledger that cannot be read is none.
+    std::string maps = "[]";
+    if (s->ledgers_ref != LUA_NOREF) {
+        lua_State* S = s->S;
+        int top = lua_gettop(S);
+        lua_getref(S, s->ledgers_ref);
+        lua_pushlstring(S, id.data(), id.size());
+        if (lua_pcall(S, 1, 1, 0) == 0 && lua_type(S, -1) == LUA_TSTRING) {
+            size_t len = 0;
+            const char* text = lua_tolstring(S, -1, &len);
+            maps.assign(text, len);
+        }
+        lua_settop(S, top);
+    }
     drop_cell(s, id);
     s->kept.erase(id);
-    return state_only("cut");
+    JsonVal r = JsonVal::make_obj();
+    r.obj["state"] = JsonVal::make_str("cut");
+    r.obj["output"] = JsonVal::make_arr();
+    std::string answer = dump_json(r);
+    answer.pop_back();
+    answer += ",\"maps\":";
+    answer += maps;
+    answer.push_back('}');
+    return alloc_c_str(answer);
 }
 
 char* kp_session_snapshot(kp_session* s, int delta) {
