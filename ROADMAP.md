@@ -35,6 +35,11 @@ Tasks on fibers (planner F, /home/exedev/Developer/personal/ergo/tmp/orchestrate
 | 7 | NB2-CONTEXT-CHAIN-IS-THE-TASKS-WORD | nb2's context chain is the running task's word | NATIVERT-CONTEXT-CHAIN-IS-PER-TASK, NB2-TASK-GO-AND-SET-GO-SPAWN-FIBERS-AND-WAIT-JOINS, NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER, NB2-INTERP-RUNS-TASKS-ON-ITS-RUN-QUEUE | OPUS | 75 | brief written, not started |
 Owed, in planner H's slice: exec.Running as a native handle (handle row in native.externs, C rows in ergo_exec.c for Start, Lines, Chunks, Wait, Write, Close, Detach; ExecStartIn, ExecReplay, ExecWaitFor); the allocator family as its own translation unit in compiler/nativert; derivedCaps reads a callee's row members by the callee's keys.
 
+## R4, units found by the slices (not yet in a planner's table)
+| id | what | found by | depends on | state |
+|---|---|---|---|---|
+| ERGO-TEST-READS-A-LAW-RUNS-VERDICT | An Ergo test can run a named law of an operation type against a named provider and read its verdict (tested, refuted with the counterexample, skipped), so a row that weakens a law's body is killed from Ergo by a test that hands the law a law-breaking provider and expects "refuted". Today only Go can ask (TestOrderLawsRefuteBrokenOrders, internal/stage0/stdlib/order_laws_test.go). Nearest existing to read first: the law receipt (GLOSSARY "Law receipt", "Satisfaction"), the evaluation JSON's obligations of ergo check, the code API in std. | the Mac slice, 12-11 15:0xZ: OFF-GO-STD-CMP-ORDER-LAWS handed back blocked (rows c3-transitive-true, c3-reflexive-true) | - | no brief yet: MY red; every member-law row of the Mac slice is blocked on it |
+
 ## Beside the road (directive work; it takes a lane only when no road unit is startable)
 Luau as the only kernel (/home/exedev/Developer/personal/ergo/tmp/orchestrate/wf10/research/ATLAS/LUAU-ONLY-1211/units.json):
 | # | id | what | depends on | who | min | state |
