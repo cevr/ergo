@@ -1422,15 +1422,26 @@ func importedMachineValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ref sto
 	option.None
 }
 
-// machineConvTo is the mir type of the Machine or InputMachine the
-// checker converted the machine declaration value n to (its MachineConvs
-// row at n), refused when it converted n to none.
-func machineConvTo(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string) int fails Refused {
+// machineConv is the Machine or InputMachine the checker converted the
+// machine declaration value n to (its MachineConvs row at n), None when
+// it converted n to none.
+func machineConv(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] fails Refused {
 	let at = try pnode(pb, fb, n)
 	for c in (try typedOf(pb, fb)).T.MachineConvs {
 		if c.At == at {
-			return try typeIn(pb, fb.pkg, c.To, fb.subst)
+			return option.Some{Value: c.To}
 		}
+	}
+	option.None
+}
+
+// machineConvTo is machineConv's view as a mir type, refused when the
+// checker converted n to none.
+func machineConvTo(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string) int fails Refused {
+	match try machineConv(pb, fb, n) {
+	case option.Some as v:
+		return try typeIn(pb, fb.pkg, v.Value, fb.subst)
+	case option.None:
 	}
 	refuse("machine: \(name) is a machine declaration's value the checker converted to no Machine (only an argument of a generic call is)")
 }
@@ -1570,11 +1581,11 @@ func machineEveryAfter(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], r int, own
 	}
 	// The clock is the capability the checker charged to the machine's
 	// runner row W for the Every timer (machineViewType appends it last).
-	let viewT = match try checkedType(pb, fb, n) {
+	let viewT = match try machineConv(pb, fb, n) {
 	case option.Some as v:
 		v.Value
 	case option.None:
-		return refuse("machine: \(name) is untyped")
+		return refuse("machine: \(name) is a machine declaration's value the checker converted to no Machine")
 	}
 	let st = (try typedOf(pb, fb)).S
 	let view = store.OperandsOf(st, viewT)
