@@ -544,7 +544,7 @@ func loadLintWorkspace(
 	}
 	let memo = if copiesOnly { copystore.Load(copies, store.Root) } else { copystore.NoMemo() }
 	let mut kept = copystore.Begin(memo)
-	let mut read = []lintPackageRead{}
+	let mut reads = []lintPackageRead{}
 	for u in ids {
 		let none option.Option[copystore.Entry] = option.None
 		let (r, entry) = match done.Get(driver.PackageDir(store, u)) {
@@ -558,8 +558,11 @@ func loadLintWorkspace(
 			copystore.Put(&kept, e)
 		case option.None:
 		}
-		read = read.Append(r)
+		reads = reads.Append(r)
 	}
+	// Read immutably from here: a closure handed an element of a let mut
+	// copies it, its trees with it.
+	let read = reads
 	let graph = driver.BuildCSRFromEdges(store.PkgPaths, slices.Transform(read, func(r lintPackageRead) []uint32 { r.Deps }))
 	let sched = try driver.ScheduleWaves(graph)
 	let stdDir = stdroot.Find(opts.StdDir, envListToMap(environ), opts.SelfExe, store.Root, workDir)
@@ -572,8 +575,8 @@ func loadLintWorkspace(
 		}
 	}
 
-	let mut units = []load.Unit{}
-	let mut allSrcs = [][]string{}
+	let mut bootUnits = []load.Unit{}
+	let mut bootSrcs = [][]string{}
 	let mut userSet = Map[string, bool]{}
 	for uid in sched.Order {
 		userSet = userSet.Put(driver.PackagePath(store, uid), true)
@@ -585,93 +588,60 @@ func loadLintWorkspace(
 			}
 			match modcheck.BootstrapUnit(stdDir, bPath) {
 			case option.Some{bu}:
-				units = units.Append(bu)
-				allSrcs = allSrcs.Append([]string{})
+				bootUnits = bootUnits.Append(bu)
+				bootSrcs = bootSrcs.Append([]string{})
 			case option.None:
 			}
 		}
 	}
-	let bootstrapCount = units.Len()
-	let (boot, pext, pforeign) = modcheck.Bootstrapped(units, if opts.Jobs > 0 { opts.Jobs } else { 1 })
-	units = boot
+	let bootstrapCount = bootUnits.Len()
+	let (boot, pext, pforeign) = modcheck.Bootstrapped(bootUnits, if opts.Jobs > 0 { opts.Jobs } else { 1 })
 
-	let mut pkgFiles = [][]lint.FileInput{}
-	let mut pkgBinds = [][]bind.File{}
-	let mut pkgModules = []string{}
-	let mut pkgPaths = []string{}
-	let mut pkgDirs = []string{}
-	let mut pkgNames = []string{}
-	let mut pkgHasEntry = []bool{}
-	let mut pkgDisp = [][]string{}
+	// Each package's trees reach the program and the lint input without a
+	// copy: built by a Transform and a function, not appended to a let
+	// mut, where each append copied every tree (types.md, Bindings 2): the
+	// root's run held the trees five times over.
+	let built = slices.Transform(sched.Order, func(uid uint32) lintPackageBuilt { buildLintPackage(store, uid, workDir, read[int(uid)]) })
 	let mut anyParseErr = false
 	let mut checkDiags = []CheckFinding{}
-
-	for uid in sched.Order {
-		let pkgPath = driver.PackagePath(store, uid)
-		let pkgDir = driver.PackageDir(store, uid)
-		let modID = store.PkgModID[int(uid)]
-		let modName = if modID != driver.NoIndex() { store.ModNames[int(modID)] } else { "" }
-		let modDir = if modID != driver.NoIndex() { store.ModDirs[int(modID)] } else { "" }
-		let filePaths = driver.PackageFiles(store, uid)
-		let mut bFiles = []bind.File{}
-		let mut lFiles = []lint.FileInput{}
-		let mut srcs = []string{}
-		let mut disps = []string{}
-		let mut hasEntry = false
-		for fi, fp in filePaths {
-			let src = read[int(uid)].Srcs[fi]
-			let rel = lintFileRelPath(workDir, modDir, fp)
-			if lint.IsEntryFile(rel) || filePaths.Len() == 1 && modName == "" {
-				hasEntry = true
-			}
-			let parsed = read[int(uid)].Parsed[fi]
-			if parsed.Failed {
-				anyParseErr = true
-				checkDiags = checkDiags.Append(CheckFinding{
-					Code:    parsed.Code,
-					File:    modcheck.DisplayPath(workDir, fp),
-					Line:    parsed.Line,
-					Column:  parsed.Column,
-					Message: parsed.Message,
-				})
-			}
-			let disp = modcheck.DisplayPath(workDir, fp)
-			disps = disps.Append(disp)
-			bFiles = bFiles.Append(bind.File{Name: disp, Parsed: parsed})
-			lFiles = lFiles.Append(lint.FileInput{Rel: rel, Src: src, Parsed: parsed})
-			srcs = srcs.Append(src)
+	for b in built {
+		for d in b.parseDiags {
+			anyParseErr = true
+			checkDiags = checkDiags.Append(d)
 		}
-		if needsProgram {
-			units = units.Append(load.Unit{
-				Tab:   load.Tables{Ext: pext, Foreign: pforeign, PkgName: modcheck.PkgName(pkgPath), PkgPath: pkgPath},
-				Files: bFiles,
-				Paths: filePaths,
-				Path:  pkgPath,
-				Dir:   pkgDir,
-			})
-			allSrcs = allSrcs.Append(srcs)
-		}
-		pkgFiles = pkgFiles.Append(lFiles)
-		pkgBinds = pkgBinds.Append(bFiles)
-		pkgModules = pkgModules.Append(modName)
-		pkgPaths = pkgPaths.Append(pkgPath)
-		pkgDirs = pkgDirs.Append(pkgDir)
-		pkgNames = pkgNames.Append(modcheck.PkgName(pkgPath))
-		pkgHasEntry = pkgHasEntry.Append(hasEntry)
-		pkgDisp = pkgDisp.Append(disps)
 	}
+	let userUnits = if !needsProgram {
+		[]load.Unit{}
+	} else {
+		slices.Transform(built, func(b lintPackageBuilt) load.Unit {
+			load.Unit{
+				Tab:   load.Tables{Ext: pext, Foreign: pforeign, PkgName: b.name, PkgPath: b.path},
+				Files: b.binds,
+				Paths: b.filePaths,
+				Path:  b.path,
+				Dir:   b.dir,
+			}
+		})
+	}
+	let checkedUnits = slices.Concat(boot, userUnits)
+	let allSrcs = slices.Concat(bootSrcs, if needsProgram { slices.Transform(built, func(b lintPackageBuilt) []string { b.srcs }) } else { [][]string{} })
+	let pkgModules = slices.Transform(built, func(b lintPackageBuilt) string { b.module })
+	let pkgHasEntry = slices.Transform(built, func(b lintPackageBuilt) bool { b.hasEntry })
+	let pkgDisp = slices.Transform(built, func(b lintPackageBuilt) []string { b.disps })
 
 	let nUser = sched.Order.Len()
-	let mut unitInputs = slices.WithCapacity[lint.UnitInput](nUser)
-	if needsProgram && !anyParseErr && nUser > 0 {
-		let checkedEnd = units.Len()
+	let typesProgram = needsProgram && !anyParseErr && nUser > 0
+	// The units the program loads: the checked ones, then the packages
+	// outside them they import.
+	let outside = if typesProgram { load.OutsideUnits(checkedUnits, stdDir) } else { []load.Unit{} }
+	let units = slices.Concat(checkedUnits, outside)
+	let typedOf = if !typesProgram {
+		slices.Repeat([]option.Option[load.Typed]{option.None}, nUser)
+	} else {
+		let checkedEnd = bootstrapCount + nUser
 		let mut known = Map[string, bool]{}
-		for u in units {
-			known = known.Put(u.Path, true)
-		}
-		for u in load.OutsideUnits(units, stdDir) {
-			units = units.Append(u)
-			known = known.Put(u.Path, true)
+		for i in 0..units.Len() {
+			known = known.Put(units[i].Path, true)
 		}
 		let threads = if opts.Jobs > 0 { opts.Jobs } else { 1 }
 		let prog = load.LoadAll(units, []types.Iface{}, threads)
@@ -680,14 +650,22 @@ func loadLintWorkspace(
 			let r = diag.Resources(e.S, e.K, deps)
 			deps = deps.Put(e.Path, r)
 		}
+		// Each checked unit typed once, for its check and its rules, the
+		// packages below the imports shared (lint.TypedOnce).
 		let mut typedByUnit = slices.Repeat([]int{-1}, units.Len())
-		let mut refused = slices.Repeat([]bool{false}, units.Len())
+		let mut at = []int{}
 		for li, uIdx in prog.Units {
-			typedByUnit[uIdx] = li
 			if uIdx < bootstrapCount || uIdx >= checkedEnd {
 				continue
 			}
-			let typed = load.TypeAt(prog, li)
+			typedByUnit[uIdx] = at.Len()
+			at = at.Append(li)
+		}
+		let typings = lint.TypedOnce(prog, at)
+		let mut refused = slices.Repeat([]bool{false}, units.Len())
+		for k, li in at {
+			let uIdx = prog.Units[li]
+			let typed = typings.Typed[k]
 			let mut miss = []string{}
 			for imp in bind.Imports(typed.K.Files) {
 				if known.Get(imp) == option.None {
@@ -722,40 +700,14 @@ func loadLintWorkspace(
 				})
 			}
 		}
-		for pi in 0..nUser {
+		let typedAt = typedByUnit
+		let checked = slices.Transform(refused, func(r bool) bool { !r })
+		slices.Transform(lintIndices(nUser), func(pi int) option.Option[load.Typed] {
 			let ui = bootstrapCount + pi
-			let typedOpt = if typedByUnit[ui] >= 0 && !refused[ui] {
-				option.Some[load.Typed]{load.TypeAt(prog, typedByUnit[ui])}
-			} else {
-				option.None
-			}
-			unitInputs = unitInputs.Append(lint.UnitInput{
-				Module:     pkgModules[pi],
-				Path:       pkgPaths[pi],
-				Dir:        pkgDirs[pi],
-				Name:       pkgNames[pi],
-				Dependency: false,
-				HasEntry:   pkgHasEntry[pi],
-				Files:      pkgFiles[pi],
-				BindFiles:  pkgBinds[pi],
-				Typed:      typedOpt,
-			})
-		}
-	} else {
-		for pi in 0..nUser {
-			unitInputs = unitInputs.Append(lint.UnitInput{
-				Module:     pkgModules[pi],
-				Path:       pkgPaths[pi],
-				Dir:        pkgDirs[pi],
-				Name:       pkgNames[pi],
-				Dependency: false,
-				HasEntry:   pkgHasEntry[pi],
-				Files:      pkgFiles[pi],
-				BindFiles:  pkgBinds[pi],
-				Typed:      option.None,
-			})
-		}
+			if typedAt[ui] >= 0 && checked[ui] { option.Some[load.Typed]{typings.Typed[typedAt[ui]]} } else { option.None }
+		})
 	}
+	let unitInputs = lintUnitInputs(built, typedOf)
 
 	let _ = environ
 	let ws = if wantWorkspace {
@@ -763,12 +715,12 @@ func loadLintWorkspace(
 		if stdDir != "" {
 			stdPackages(stdDir, "", &std)
 		}
-		let imports = slices.Transform(sched.Order, func(uid uint32) []string {
-			match read[int(uid)].Copies {
+		let imports = slices.Transform(built, func(b lintPackageBuilt) []string {
+			match read[int(b.uid)].Copies {
 			case option.Some{c}:
 				c.Imports
 			case option.None:
-				bind.Imports(slices.Transform(read[int(uid)].Parsed, func(p syntax.Parsed) bind.File { bind.File{Name: "", Parsed: p} }))
+				bind.Imports(b.binds)
 			}
 		})
 		let imported = try importedStd(stdDir, imports, userSet, std, copies, memo, opts.Fresh, &kept)
@@ -794,6 +746,106 @@ func loadLintWorkspace(
 		AnyParseErr: anyParseErr,
 		Parses:      slices.Fold(read, 0, func(n int, r lintPackageRead) int { n + r.Parses }),
 	}
+}
+
+// lintPackageBuilt is package uid as a lint run reads it, built from
+// its lintPackageRead (buildLintPackage): its files named for the binder
+// and for the rules, the trees shared between them, and its parse
+// failures.
+type lintPackageBuilt {
+	uid        uint32,
+	module     string,
+	path       string,
+	dir        string,
+	name       string,
+	filePaths  []string,
+	srcs       []string,
+	disps      []string,
+	hasEntry   bool,
+	binds      []bind.File,
+	files      []lint.FileInput,
+	parseDiags []CheckFinding,
+}
+
+func buildLintPackage(store driver.PkgStore, uid uint32, workDir string, rd lintPackageRead) lintPackageBuilt {
+	let pkgPath = driver.PackagePath(store, uid)
+	let modID = store.PkgModID[int(uid)]
+	let modName = if modID != driver.NoIndex() { store.ModNames[int(modID)] } else { "" }
+	let modDir = if modID != driver.NoIndex() { store.ModDirs[int(modID)] } else { "" }
+	let filePaths = driver.PackageFiles(store, uid)
+	let mut rels = []string{}
+	let mut disps = []string{}
+	let mut hasEntry = false
+	let mut parseDiags = []CheckFinding{}
+	for fi, fp in filePaths {
+		let rel = lintFileRelPath(workDir, modDir, fp)
+		if lint.IsEntryFile(rel) || filePaths.Len() == 1 && modName == "" {
+			hasEntry = true
+		}
+		let disp = modcheck.DisplayPath(workDir, fp)
+		let parsed = rd.Parsed[fi]
+		if parsed.Failed {
+			parseDiags = parseDiags.Append(CheckFinding{
+				Code:    parsed.Code,
+				File:    disp,
+				Line:    parsed.Line,
+				Column:  parsed.Column,
+				Message: parsed.Message,
+			})
+		}
+		rels = rels.Append(rel)
+		disps = disps.Append(disp)
+	}
+	lintPackageBuilt{
+		uid:        uid,
+		module:     modName,
+		path:       pkgPath,
+		dir:        driver.PackageDir(store, uid),
+		name:       modcheck.PkgName(pkgPath),
+		filePaths:  filePaths,
+		srcs:       rd.Srcs,
+		disps:      disps,
+		hasEntry:   hasEntry,
+		binds:      lintBindFiles(disps, rd.Parsed),
+		files:      lintFileInputs(rels, rd.Srcs, rd.Parsed),
+		parseDiags: parseDiags,
+	}
+}
+
+// lintBindFiles is the trees parsed, each named by names.
+func lintBindFiles(names []string, parsed []syntax.Parsed) []bind.File {
+	slices.Transform(lintIndices(parsed.Len()), func(i int) bind.File { bind.File{Name: names[i], Parsed: parsed[i]} })
+}
+
+// lintFileInputs is the files of texts srcs and trees parsed, at rels.
+func lintFileInputs(rels []string, srcs []string, parsed []syntax.Parsed) []lint.FileInput {
+	slices.Transform(lintIndices(parsed.Len()), func(i int) lint.FileInput { lint.FileInput{Rel: rels[i], Src: srcs[i], Parsed: parsed[i]} })
+}
+
+// lintUnitInputs is the lint input of each package built, typed[i] the
+// typed program of built[i].
+func lintUnitInputs(built []lintPackageBuilt, typed []option.Option[load.Typed]) []lint.UnitInput {
+	slices.Transform(lintIndices(built.Len()), func(i int) lint.UnitInput {
+		lint.UnitInput{
+			Module:     built[i].module,
+			Path:       built[i].path,
+			Dir:        built[i].dir,
+			Name:       built[i].name,
+			Dependency: false,
+			HasEntry:   built[i].hasEntry,
+			Files:      built[i].files,
+			BindFiles:  built[i].binds,
+			Typed:      typed[i],
+		}
+	})
+}
+
+func lintIndices(n int) []int {
+	let mut out = slices.WithCapacity[int](n)
+	for i in 0..n {
+		out = out.Append(i)
+	}
+	out
 }
 
 // lintPackageRead is one package as the loader read it: its files' text
