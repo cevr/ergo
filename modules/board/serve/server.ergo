@@ -11,6 +11,7 @@ import process
 import queue
 import rpc
 import schedule
+import scope
 import strings
 import supervise
 import sync
@@ -80,6 +81,11 @@ type Server {
 	boundAddr sync.Ref[string],
 	httpGen   sync.Ref[int],
 	httpReady queue.Queue[int],
+	// writerUp and hubUp hold the latch the writer's and the hub's
+	// current (or next) incarnation opens once it runs; an incarnation
+	// that ends puts a fresh one in before supervision restarts anything.
+	writerUp  sync.Ref[sync.Latch],
+	hubUp     sync.Ref[sync.Latch],
 }
 
 // NewServer constructs a Server over any provider-neutral board.Store, whose
@@ -98,6 +104,8 @@ func NewServer(cfg Config, store board.Store, ident identity.Identity, clock tim
 		boundAddr: sync.NewRef(""),
 		httpGen:   sync.NewRef(0),
 		httpReady: queue.New[int](32),
+		writerUp:  sync.NewRef(sync.NewLatch()),
+		hubUp:     sync.NewRef(sync.NewLatch()),
 	}
 }
 
@@ -244,10 +252,12 @@ func Serve(
 	case identity.ListenerRefused as e:
 		return ServeBindRefused{BindRefused{Addr: e.Addr, Reason: e.Reason}}
 	}
-	let writerReady = sync.NewLatch()
-	let hubReady = sync.NewLatch()
-
 	let httpWorker = func() fails ServeError needs time.Scheduler {
+		// The listener opens only once this incarnation's writer and hub
+		// run, so a request (and a caller of WaitServerGeneration) never
+		// meets a writer or hub that has not started yet.
+		sync.Await(s.writerUp.Get())
+		sync.Await(s.hubUp.Get())
 		let l = ListenAllowed(netw, addr) catch {
 		case BindRefused as e:
 			return ServeBindRefused{Err: e}
@@ -294,15 +304,19 @@ func Serve(
 
 	let members = []func() fails ServeError needs time.Scheduler | time.Clock{
 		func() fails ServeError needs time.Scheduler | time.Clock {
+			let up = s.writerUp.Get()
+			scope.OnExit() { s.writerUp.Set(sync.NewLatch()) }
 			let t = task.Go() {
-				RunWriter(s.writer, writerReady)
+				RunWriter(s.writer, up)
 				0
 			}
 			let _ = t.Wait()
 		},
 		func() fails ServeError needs time.Scheduler | time.Clock {
+			let up = s.hubUp.Get()
+			scope.OnExit() { s.hubUp.Set(sync.NewLatch()) }
 			let t = task.Go() {
-				RunWaitHub(s.hub, hubReady)
+				RunWaitHub(s.hub, up)
 				0
 			}
 			let _ = t.Wait()
