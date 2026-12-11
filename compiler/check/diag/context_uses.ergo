@@ -1,4 +1,7 @@
 import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
@@ -46,6 +49,36 @@ func ContextUses(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 		}
 	}
 	out
+}
+
+// contextUseDiags is ContextUses' lines on the one-file package src,
+// as "CODE:Message".
+func contextUseDiags(src string) []string {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut out = []string{}
+	for d in ContextUses(files, k.U, k.Ps) {
+		out = out.Append("\(d.Code):\(d.Message)")
+	}
+	out
+}
+
+// ContextMayGoWhereContextExpected: a named context passed where a
+// Context[R] is expected is no S108 (Context 9; r4-context-arg-type).
+test ContextMayGoWhereContextExpected {
+	let got = contextUseDiags("type S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nlet W = context { S: M }\nfunc take(c Context[int]) int { 1 }\nfunc f() int { take(W) }\n")
+	assert got.Len() == 0
+}
+
+// ContextOnlyLiteralLetIsContext: a let of a context literal passed
+// where no Context[R] is expected is S108, and a plain let of a value
+// passed there is not (Context 9; r4-context-is-local).
+test ContextOnlyLiteralLetIsContext {
+	let got = contextUseDiags("type S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc takeInt(n int) int { n }\nfunc f() int {\n\tlet w = context { S: M }\n\tlet n = 3\n\ttakeInt(w)\n\ttakeInt(n)\n}\n")
+	assert got.Len() == 1 && authHas(got, "S108", "a context is used only by with")
 }
 
 func funcParams(c overlapCtx, fun dense.ID[syntax.Node]) option.Option[[]string] {
