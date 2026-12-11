@@ -1436,6 +1436,7 @@ url QueryRoundTrips	TestStdURLLawsRun
 utf8 DecodeInvertsRuneText	none
 utf8 DecodeMovesOn	none
 utf8 InvalidRuneTextIsReplacement	none
+utf8 IsPunctAndIsSymbolAreGos	none
 utf8 RuneCountAddsRune	none
 utf8 RuneCountAtMostLen	none
 utf8 RuneCountOfConcat	none
