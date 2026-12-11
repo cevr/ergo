@@ -1,3 +1,4 @@
+import filepath
 import io
 import json
 import maps
@@ -24,7 +25,9 @@ func MaxCallsPerCell() int { 4096 }
 // may call, the calls each open cell has made, the bindings defined so far,
 // whether a cell has run in this session, and the seq of the last stored
 // frame it wrote (0 before any, and after a replay: a snapshot since it is
-// the only one answered by what changed).
+// the only one answered by what changed); and the worker's directory and
+// home, which a cell's attached paths are resolved against (empty when main
+// could not read one).
 // It keeps no host frame once it has answered it: the log a restart replays
 // is the host's (a replay frame's frames, or Replay's history).
 type State {
@@ -39,6 +42,8 @@ type State {
 	Bindings  []string,
 	Ran       bool,
 	StoredSeq int,
+	Dir       string,
+	Home      string,
 }
 
 // OpenCall is an open call's cell, the VM's number for it and its tool.
@@ -49,8 +54,12 @@ type Pending { Cell string, Call VMCall }
 
 // NewState is the worker before its first frame.
 func NewState() State {
-	State{Opened: false, Seq: 0, Calls: 0, Open: Map[int, OpenCall]{}, Queue: []Pending{}, Cells: Map[string, []string]{}, Denied: Map[string, []Withheld]{}, Made: Map[string, int]{}, Bindings: []string{}, Ran: false, StoredSeq: 0}
+	State{Opened: false, Seq: 0, Calls: 0, Open: Map[int, OpenCall]{}, Queue: []Pending{}, Cells: Map[string, []string]{}, Denied: Map[string, []Withheld]{}, Made: Map[string, int]{}, Bindings: []string{}, Ran: false, StoredSeq: 0, Dir: "", Home: ""}
 }
+
+// stateIn is the worker before its first frame, started in dir with home
+// as its home directory.
+func stateIn(dir string, home string) State { State{..NewState(), Dir: dir, Home: home} }
 
 func addBindings(s State, names []string) State {
 	let mut out = s.Bindings
@@ -62,9 +71,9 @@ func addBindings(s State, names []string) State {
 	State{..s, Bindings: out}
 }
 
-func replayInto(history []HostFrame) (State, []Frame) needs VM {
+func replayInto(dir string, home string, history []HostFrame) (State, []Frame) needs VM {
 	VM.Close()
-	let mut s = NewState()
+	let mut s = stateIn(dir, home)
 	let mut emitted = []Frame{}
 	for f in history {
 		let (n, out, quit) = OnHost(s, f)
@@ -108,8 +117,10 @@ func Reset(vm VM) State {
 // of the input, writing each frame on standard output. Once a host frame is
 // answered, Serve marks a pacing edge, where the frame's own garbage is
 // dead, so the provider main chose may collect between frames (std pace).
-func Serve() needs io.Stdin | io.Stdout | VM | pace.Pacing {
-	let mut s = NewState()
+// dir and home are the worker's directory and home, which main read once at
+// start: a cell's attached paths are made absolute against them.
+func Serve(dir string, home string) needs io.Stdin | io.Stdout | VM | pace.Pacing {
+	let mut s = stateIn(dir, home)
 	for line in io.Stdin.Lines() {
 		let (n, out, quit) = OnHost(s, ReadHost(line))
 		for f in out {
@@ -224,7 +235,7 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 			case OpenFrame, EvalFrame, ResultFrame, CutFrame, CloseFrame, SnapshotFrame, RestoreFrame:
 			}
 		}
-		let (n, _) = replayInto(r.Frames)
+		let (n, _) = replayInto(s.Dir, s.Home, r.Frames)
 		let out = []Frame{Frame{Seq: n.Seq, Cell: "", Event: Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)}}}
 		(n, out, false)
 	case SnapshotFrame as sf:
@@ -318,8 +329,9 @@ func endedFailedWith(fs []Frame, cell string, wantJSON string) bool {
 func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) needs VM {
 	let mut n = s
 	let mut out = frames
-	for t in st.Output {
-		let (n2, o2) = emit(n, out, cell, Output{Text: t})
+	for i, t in st.Output {
+		// The first line after the bytes the VM dropped says how many.
+		let (n2, o2) = emit(n, out, cell, Output{Text: t, Omitted: if i == st.OmittedAt { st.Omitted } else { 0 }})
 		n = n2
 		out = o2
 	}
@@ -359,11 +371,75 @@ func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) need
 		(n, out)
 	case StopEnded as e:
 		let first = if e.Values.Len() > 0 { e.Values[0] } else { json.Null }
-		emit(dropCell(addBindings(n, e.Bindings), cell), out, cell, Ended{Ok: true, Value: first, Values: e.Values, Bindings: e.Bindings, Lost: []string{}})
+		emit(dropCell(addBindings(n, e.Bindings), cell), out, cell, Ended{Ok: true, Value: first, Values: e.Values, Bindings: e.Bindings, Lost: []string{}, Attached: attachedPaths(n, e.Attached)})
 	case StopFailed as e:
-		emit(dropCell(addBindings(n, e.Bindings), cell), out, cell, Ended{Ok: false, Value: json.Str{Value: e.Message}, Values: []json.Value{}, Bindings: e.Bindings, Lost: []string{}})
+		emit(dropCell(addBindings(n, e.Bindings), cell), out, cell, Ended{Ok: false, Value: json.Str{Value: e.Message}, Values: []json.Value{}, Bindings: e.Bindings, Lost: []string{}, Attached: attachedPaths(n, e.Attached)})
 	case StopFault as f:
-		emit(dropCell(n, cell), out, cell, Ended{Ok: false, Value: json.Str{Value: "WorkerFault: the VM answered " + f.State}, Values: []json.Value{}, Bindings: []string{}, Lost: []string{}})
+		emit(dropCell(n, cell), out, cell, Ended{Ok: false, Value: json.Str{Value: "WorkerFault: the VM answered " + f.State}, Values: []json.Value{}, Bindings: []string{}, Lost: []string{}, Attached: []string{}})
+	}
+}
+
+// attachedPaths is the files a cell attached as the ended frame names them:
+// each made absolute (attachedPath), each once, in the order first named.
+func attachedPaths(s State, named []string) []string {
+	let mut out = []string{}
+	for p in named {
+		let abs = attachedPath(s.Dir, s.Home, p)
+		if !slices.Contains(out, abs) {
+			out = out.Append(abs)
+		}
+	}
+	out
+}
+
+// attachedPath is path made absolute as Bun's absolutePath does: `~` and
+// `~/x` under home, a relative path under dir, an absolute one cleaned. A
+// path whose base main could not read (dir or home empty) stays as named.
+func attachedPath(dir string, home string, path string) string {
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		if home == "" {
+			return path
+		}
+		return filepath.AbsFrom(home, "."+strings.TrimPrefix(path, "~"))
+	}
+	if dir == "" && !filepath.IsAbs(path) {
+		return path
+	}
+	filepath.AbsFrom(dir, path)
+}
+
+// AttachedPathsAreAbsoluteEachOnceInOrder: a cell that attaches paths ends
+// naming each distinct resolved path once, in the order first named, every
+// one absolute: a relative one under the worker's directory, a `~/` one
+// under its home, an absolute one cleaned.
+law AttachedPathsAreAbsoluteEachOnceInOrder(picks []int where picks.Len() <= 8) {
+	let pool = []string{"a.png", "./a.png", "b/c.png", "~/x.png", "~", "/abs/y.png", "/abs/../abs/y.png", "~/b/../x.png"}
+	let resolved = []string{"/w/a.png", "/w/a.png", "/w/b/c.png", "/h/x.png", "/h", "/abs/y.png", "/abs/y.png", "/h/x.png"}
+	let mut named = []string{}
+	let mut want = []string{}
+	for k in picks {
+		let i = if k < 0 { -(k % pool.Len()) } else { k % pool.Len() }
+		named = named.Append(pool[i])
+		if !slices.Contains(want, resolved[i]) {
+			want = want.Append(resolved[i])
+		}
+	}
+	if named.Len() == 0 {
+		named = named.Append("a.png")
+		want = want.Append("/w/a.png")
+	}
+	with context { VM: NewScripted() } {
+		let (s0, _) = feed(stateIn("/w", "/h"), OpenFrame{Session: "s", Clock: 0, Seed: 1, HeapBytes: 0})
+		let (_, f1) = feed(s0, EvalFrame{Cell: "c", Code: "attach " + strings.Join(named, " "), Tools: []string{}, Given: NothingGiven()})
+		let mut got = []string{}
+		for f in f1 {
+			match f.Event {
+			case Ended as e:
+				got = e.Attached
+			case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, CutOut, Stored, Restored, Refused:
+			}
+		}
+		got == want
 	}
 }
 
@@ -455,7 +531,7 @@ law AToolNotListedFailsWithItsReason(k int where 0 <= k && k <= 4, w int where 0
 	let name = if choice == 2 && k > 0 { listing[0] } else if choice == 0 && w > 0 { withheld[0].ID } else { "missing" }
 	let vm = NewScripted()
 	with context { VM: vm } {
-		let given = Given{ComputeMs: 0, Tools: tools, Withheld: withheld}
+		let given = Given{ComputeMs: 0, OutputChars: 0, Tools: tools, Withheld: withheld, Clock: 0}
 		let (_, out) = feed(opened(), EvalFrame{Cell: "c", Code: "call " + name, Tools: listing, Given: given})
 		if slices.Contains(listing, name) {
 			return callOutIDs(out).Len() == 1 && callOf(out, "c") != ""
@@ -678,7 +754,7 @@ law ACallIsWrittenBeforeTheCellCanEnd(k int where 0 <= k && k <= 3, v int) {
 		let waits = id != "" && !endsIn(f1, "c") && isOpenCell(s1, "c")
 		let value json.Value = json.IntNumber(int64(v))
 		let (s2, f2) = feed(s1, ResultFrame{Call: id, Ok: true, Value: value, Error: "", Handle: ""})
-		waits && f2.Len() == 2 && f2[0].Seq > f1[f1.Len()-1].Seq && Line(f2[1]) == Line(Frame{Seq: f2[1].Seq, Cell: "c", Event: Ended{Ok: true, Value: value, Values: []json.Value{value}, Bindings: []string{}, Lost: []string{}}}) && !isOpenCell(s2, "c")
+		waits && f2.Len() == 2 && f2[0].Seq > f1[f1.Len()-1].Seq && Line(f2[1]) == Line(Frame{Seq: f2[1].Seq, Cell: "c", Event: Ended{Ok: true, Value: value, Values: []json.Value{value}, Bindings: []string{}, Lost: []string{}, Attached: []string{}}}) && !isOpenCell(s2, "c")
 	}
 }
 
