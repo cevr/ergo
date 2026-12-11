@@ -2,6 +2,7 @@ import compiler/check/expr
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
+import compiler/nativert
 import dense
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
@@ -331,8 +332,13 @@ func RunAssertsNative(loaded Loaded, opts Options) AssertSummary needs fs.Files 
 
 // assertNative runs test r natively: "" when it ends as the interpreter's
 // run did (pass: exit 0; else exit 2 with "panic: " and r.Msg's report)
-// or when it is refused natively, else the difference.
-func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag string) string needs fs.Writes | exec.Runner {
+// or when it is refused natively, else the difference. A body that needs
+// the test's ambient gets its case folder afresh: the path the
+// interpreter's run had (r.Folder, so a report naming it reads the same
+// on both routes; opts.NativeDir/TAG.dir without one), made empty before
+// the binary runs and removed when it ends, whatever its outcome
+// (nativeMain binds it).
+func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag string) string needs fs.Files | fs.Writes | exec.Runner {
 	if opts.NativeDir == "" || opts.RuntimeObjs.Len() == 0 {
 		return ""
 	}
@@ -340,16 +346,11 @@ func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag st
 	case fromcheck.Refused:
 		return ""
 	}
-	let t = prog.Funcs[prog.Entry]
-	if t.Params != 0 || t.Fails.Len() != 0 {
+	if !ambientEntry(prog) || prog.Funcs[prog.Entry].Fails.Len() != 0 {
 		return ""
 	}
-	let main = mir.Func{
-		..mir.NewFunc("nb2asserts.Main", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{mir.Ins{Op: mir.OCall, D: -1, A: prog.Entry, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}, mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}, mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, 0),
-		MutArgs: []bool{false},
-	}
-	let funcs = prog.Funcs.Append(main)
-	let image = emit.Linked(mir.Program{..prog, Funcs: funcs, Entry: funcs.Len() - 1}, opts.RuntimeObjs) catch {
+	let folder = if r.Folder != "" { r.Folder } else { opts.NativeDir + "/" + tag + ".dir" }
+	let image = emit.Linked(nativeMain(prog, folder), opts.RuntimeObjs) catch {
 	case emit.NotEmitted:
 		return ""
 	}
@@ -362,8 +363,21 @@ func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag st
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return ""
 	}
+	fs.Writes.MkdirAll(folder) catch {
+	case fs.Denied | fs.Failed:
+		return ""
+	}
+	let mut ran = true
 	let x = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", bin}).WithEnv("PATH", "/usr/bin:/bin")) catch {
 	case exec.NotFound | exec.Denied | exec.Failed:
+		ran = false
+		exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	}
+	fs.RemoveAll(folder) catch {
+	case fs.Denied:
+	case fs.Failed:
+	}
+	if !ran {
 		return ""
 	}
 	let first, _ = strings.CutOrAll(x.Stderr, "\n")
@@ -375,4 +389,67 @@ func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag st
 		return ""
 	}
 	"native: exit \(x.Status): \(first); interp: \(r.Msg)"
+}
+
+// NativeAssertRunnerBindsAndRemovesCaseFolder: the native runner runs a
+// test body that needs the test's ambient (a with of a context whose
+// header needs TestAmbient) instead of skipping it: its binary links
+// nativeMain's TestAmbient over the C runtime's ergo_testdir_open, its
+// exit is judged against the interpreter's outcome (exit 0 agrees with a
+// pass and disagrees with a failure, a panic the other way round), and
+// the case folder it made is gone when the run ends, whatever its
+// outcome. The run is a Script, so the seed picks the binary's tag and
+// its outcome; the std is the least the body needs (the prelude's
+// TestAmbient and the testdir rows).
+law NativeAssertRunnerBindsAndRemovesCaseFolder(seed int) {
+	let mem = fstest.NewMemory()
+	let prelude = "type TestAmbient {\n\tfolder() TestDirectory,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TestDirectory type TestDirectory {\n\tName() string,\n\tcaseFolderOnly(),\n}\n\nfunc TestFolder() string needs TestAmbient { TestAmbient.folder().Name() }\n"
+	let rows = "github.com/cevr/ergo/runtime/v1.TestDirectory\tt\ttestdir\ngithub.com/cevr/ergo/runtime/v1.TestDirectory.Name\tc\tergo_testdir_name\th\tstring\n"
+	let src = "type Folders {\n\tPath() string,\n}\n\ntype Probe { dir string } implements Folders\n\nfunc Path(p Probe) string { p.dir }\n\nfunc newProbe() Probe needs TestAmbient { Probe{dir: TestFolder()} }\n\nlet host = context needs TestAmbient {\n\tFolders: newProbe(),\n}\n\ntest Folder {\n\tlet d = with host {\n\t\tFolders.Path()\n\t}\n\tif d == \"\" {\n\t\tUnreachable(\"no folder\")\n\t}\n}\n"
+	let paths = []string{"/std/builtin.ergo", "/std/prelude.ergo", "/std/native.externs", "/ws/ergo.mod", "/ws/demo/demo.ergo"}
+	let bodies = []string{"", prelude, rows, "module demo\n", src}
+	for d in []string{"/std", "/ws/demo"} {
+		mem.MkdirAll(d) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "/std", []string{"./demo"})
+	} catch {
+	case LoadError:
+		return false
+	}
+	let dir = "/native"
+	let sum = with context { fs.Files: mem, fs.Writes: mem } {
+		RunAsserts(loaded, DefaultOptions(dir))
+	}
+	if sum.Passed != 1 || sum.Results.Len() != 1 {
+		return false
+	}
+	let r = sum.Results[0]
+	let n = if seed < 0 { -(seed % 1000) } else { seed % 1000 }
+	let tag = "assert_\(n)"
+	let exits = n%2 == 0
+	let res = if exits { exec.Result{Status: 0, Stdout: "", Stderr: ""} } else { exec.Result{Status: 2, Stdout: "", Stderr: "panic: \(r.Msg)\n"} }
+	let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", dir + "/" + tag}).WithEnv("PATH", "/usr/bin:/bin")
+	let mut results = Map[string, exec.Result]{}
+	results[exec.Key(cmd)] = res
+	let opts = Options{..DefaultOptions(dir), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
+	let (asPass, asFail) = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
+		(assertNative(loaded, r, true, opts, tag), assertNative(loaded, r, false, opts, tag))
+	}
+	let mut gone = false
+	mem.Stat(r.Folder) catch {
+	case fs.NotFound:
+		gone = true
+	case fs.Denied | fs.Failed:
+	}
+	gone && r.Folder != "" && (asPass == "") == exits && (asFail == "") != exits
 }
