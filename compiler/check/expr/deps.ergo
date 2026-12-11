@@ -119,7 +119,7 @@ test ImportedPortsTypeArguments {
 	let (s0, k0) = loadSrc("import a\nfunc f() int { 1 }\n")
 	let mut s = s0
 	let mut k = k0
-	k.Ifaces = []types.Iface{types.Iface{Name: "", Path: "a", Decls: []types.IfaceDecl{types.IfaceDecl{Name: "Box", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false}}, Types: s0, Roles: []types.Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []types.Foreign{}, Refs: []types.RoleRef{}, Reexports: []types.Reexport{}, Reach: []types.Foreign{}, ReachRoles: []string{}}}
+	k.Ifaces = []types.Iface{types.Iface{Name: "", Path: "a", Decls: []types.IfaceDecl{types.IfaceDecl{Name: "Box", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false, VarArgs: [][]int{}}}, Types: s0, Roles: []types.Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []types.Foreign{}, Refs: []types.RoleRef{}, Reexports: []types.Reexport{}, Reach: []types.Foreign{}, ReachRoles: []string{}}}
 	k.Deps = []Dep{}
 	let t = store.TBasic(&s, bBool)
 	let args = []dense.ID[store.TKey]{t, t}
@@ -302,7 +302,7 @@ test ImportedFieldSubstitutesArgs {
 	let (s0, k0) = loadSrc("import a\nfunc f() int { 1 }\n")
 	let mut s = s0
 	let mut k = k0
-	k.Ifaces = []types.Iface{types.Iface{Name: "", Path: "a", Decls: []types.IfaceDecl{types.IfaceDecl{Name: "Box", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false}}, Types: s0, Roles: []types.Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []types.Foreign{}, Refs: []types.RoleRef{}, Reexports: []types.Reexport{}, Reach: []types.Foreign{}, ReachRoles: []string{}}}
+	k.Ifaces = []types.Iface{types.Iface{Name: "", Path: "a", Decls: []types.IfaceDecl{types.IfaceDecl{Name: "Box", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false, VarArgs: [][]int{}}}, Types: s0, Roles: []types.Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []types.Foreign{}, Refs: []types.RoleRef{}, Reexports: []types.Reexport{}, Reach: []types.Foreign{}, ReachRoles: []string{}}}
 	k.Deps = []Dep{Dep{Path: "a", S: ds, K: ka}}
 	let t = store.TBasic(&s, bBool)
 	let sentinel = store.TParam(&s, 0)
