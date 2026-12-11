@@ -1245,6 +1245,47 @@ func rowSubset(s store.Store, k Pkg, sub dense.ID[store.TKey], sup dense.ID[stor
 	true
 }
 
+// RowSubsetAgreesWithMembership: rowSubset of two rows is whether every
+// element of the first is an element of the second, for empty, single and
+// drawn rows whose elements include a nested row (Lynx L1).
+law RowSubsetAgreesWithMembership(a []uint8, b []uint8) {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("func f() {}\n")}}
+	let ps = bind.BuildParents(files)
+	let (bound, us) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, us, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut u = []dense.ID[store.TKey]{}
+	for i in 0..9 {
+		u = u.Append(store.TBasic(&s, 2+i))
+	}
+	u = u.Append(store.TSlice(&s, u[0]))
+	u = u.Append(store.TRow(&s, []dense.ID[store.TKey]{u[0], u[1]}))
+	let mut ea = []dense.ID[store.TKey]{}
+	for x in a {
+		ea = ea.Append(u[int(x)%u.Len()])
+	}
+	let mut eb = []dense.ID[store.TKey]{}
+	for x in b {
+		eb = eb.Append(u[int(x)%u.Len()])
+	}
+	let rs = []dense.ID[store.TKey]{store.TRow(&s, []dense.ID[store.TKey]{}), store.TRow(&s, []dense.ID[store.TKey]{u[a.Len()%u.Len()]}), store.TRow(&s, ea), store.TRow(&s, eb)}
+	for sub in rs {
+		for sup in rs {
+			let po = store.OperandsOf(s, sup)
+			let mut want = true
+			for x in store.OperandsOf(s, sub) {
+				if !slices.Contains(po, x) {
+					want = false
+				}
+			}
+			if rowSubset(s, k, sub, sup) != want {
+				return false
+			}
+		}
+	}
+	true
+}
+
 func sigParamMatches(s store.Store, k Pkg, g dense.ID[store.TKey], w dense.ID[store.TKey]) bool {
 	let gk = store.KindOfType(s, g)
 	let wk = store.KindOfType(s, w)

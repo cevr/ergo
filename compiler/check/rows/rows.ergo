@@ -227,6 +227,36 @@ func hasRowID(sorted []uint32, id dense.ID[store.TKey]) bool {
 	false
 }
 
+// HasRowIDAgreesWithScan: hasRowID over sortRowIDs of a row answers what a
+// linear scan of the row answers, for every id of the universe the row is
+// drawn from (below, inside, between and above its ids), at sizes 0, 1, 2
+// in both orders, and drawn up to 12 (Lynx L1).
+law HasRowIDAgreesWithScan(xs []uint8, probes []uint8) {
+	let mut c = dense.NewCount[store.TKey]()
+	let mut u = []dense.ID[store.TKey]{}
+	for _ in 0..32 {
+		u = u.Append(dense.Next(&c))
+	}
+	let p = if probes.Len() == 0 { 0 } else { int(probes[0]) % 30 }
+	let mut rows = [][]dense.ID[store.TKey]{[]dense.ID[store.TKey]{}, []dense.ID[store.TKey]{u[p+1]}, []dense.ID[store.TKey]{u[p], u[p+2]}, []dense.ID[store.TKey]{u[p+2], u[p]}}
+	let mut drawn = []dense.ID[store.TKey]{}
+	for x in xs {
+		if drawn.Len() < 12 {
+			drawn = drawn.Append(u[int(x)%32])
+		}
+	}
+	rows = rows.Append(drawn)
+	for row in rows {
+		let sorted = sortRowIDs(row)
+		for q in u {
+			if hasRowID(sorted, q) != slices.Contains(row, q) {
+				return false
+			}
+		}
+	}
+	true
+}
+
 func packageNodes(k expr.Pkg) int {
 	let mut rows = 0
 	for p in k.Parsed {

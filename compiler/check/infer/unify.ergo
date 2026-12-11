@@ -22,6 +22,7 @@
 import compiler/check/store
 import dense
 import option
+import slices
 
 // depthLimit stops unification on a recursive type, as unify.go's
 // unifyDepthLimit does.
@@ -514,6 +515,59 @@ func minus(s store.Store, a []dense.ID[store.TKey], b []dense.ID[store.TKey]) []
 		out = out.Append(x)
 	}
 	out
+}
+
+// RowUnionAndMinusAreSetOps: over sorted runs drawn from a universe of 16
+// ids, union and minus answer strictly ascending runs holding exactly the
+// ids of a or b, and of a and not b; and minus of the union by b is minus
+// of a by b (Lynx L2).
+law RowUnionAndMinusAreSetOps(a []uint8, b []uint8) {
+	let s = store.New("p", []string{})
+	let mut c = dense.NewCount[store.TKey]()
+	let mut u = []dense.ID[store.TKey]{}
+	for _ in 0..16 {
+		u = u.Append(dense.Next(&c))
+	}
+	let ra = drawnRun(u, a)
+	let rb = drawnRun(u, b)
+	let un = union(s, ra, rb)
+	let mi = minus(s, ra, rb)
+	if !ascending(un) || !ascending(mi) || minus(s, un, rb) != mi {
+		return false
+	}
+	for id in u {
+		let ia = slices.Contains(ra, id)
+		let ib = slices.Contains(rb, id)
+		if slices.Contains(un, id) != (ia || ib) || slices.Contains(mi, id) != (ia && !ib) {
+			return false
+		}
+	}
+	true
+}
+
+// drawnRun is the sorted run of the ids of u that some byte of xs picks.
+func drawnRun(u []dense.ID[store.TKey], xs []uint8) []dense.ID[store.TKey] {
+	let mut out = []dense.ID[store.TKey]{}
+	for id in u {
+		let mut hit = false
+		for x in xs {
+			hit = hit || int(x)%u.Len() == dense.Index(id)
+		}
+		if hit {
+			out = out.Append(id)
+		}
+	}
+	out
+}
+
+// ascending is whether the ids of xs rise strictly.
+func ascending(xs []dense.ID[store.TKey]) bool {
+	for i in 1..xs.Len() {
+		if dense.Index(xs[i-1]) >= dense.Index(xs[i]) {
+			return false
+		}
+	}
+	true
 }
 
 // mentions is whether t mentions a parameter of c, bound or free (go/types
