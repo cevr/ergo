@@ -17,6 +17,30 @@
 #include "ergo_rt.h"
 #include "fiber.h"
 
+/* The task and Set member fibers that have not ended, and the fiber
+   parked in ergo_task_drain until none has (one worker: plain words). */
+static int64_t live_tasks;
+static ErgoFiber *drainer;
+
+static void task_fiber_ended(void) {
+    live_tasks -= 1;
+    if (live_tasks == 0 && drainer != NULL) {
+        ErgoFiber *d = drainer;
+        drainer = NULL;
+        ergo_wake(d);
+    }
+}
+
+void ergo_task_drain(void) {
+    if (ergo_fiber_self() == NULL) {
+        return;
+    }
+    while (live_tasks > 0) {
+        drainer = ergo_fiber_self();
+        ergo_park();
+    }
+}
+
 typedef struct TaskRun {
     ErgoExits exits;
     void *cell;
@@ -32,6 +56,7 @@ void ergo_task_fiber_main(void *arg) {
     ergo_closure_drop(r->body);
     ergo_handle_drop(r->cell);
     ergo_free(r);
+    task_fiber_ended();
 }
 
 void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff) {
@@ -51,6 +76,7 @@ void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, 
         static const uint8_t text[] = "fatal error: nb2: cannot map a task's stack\n";
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
     }
+    live_tasks += 1;
     *ergo_task_fiber_word(k) = f;
     return k;
 }
@@ -90,6 +116,92 @@ int64_t ergo_main_on_fiber(int64_t (*body)(int64_t), int64_t argc) {
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
     }
     return m.status;
+}
+
+/* A Set's member on its own fiber: the body runs with its own exit stack
+   and the context chain head its starter had at Go, its end is recorded
+   as ergo_set_go's (ergo_set_member_end), and the last member to end wakes
+   every fiber parked in ergo_set_join. The fiber is detached: the Set's
+   running count, not a join, says when its members have ended. */
+typedef struct SetRun {
+    ErgoExits exits;
+    void *set;
+    void *body;
+    uint64_t tags;
+} SetRun;
+
+/* A fiber parked in ergo_set_join, on its own stack, listed in the Set's
+   waiters word until the last member's end wakes it. */
+typedef struct SetWaiter {
+    ErgoFiber *fiber;
+    struct SetWaiter *next;
+    int listed;
+} SetWaiter;
+
+void ergo_set_fiber_main(void *arg) {
+    SetRun *r = (SetRun *)arg;
+    uint8_t *buf = ergo_set_member_buf(r->set);
+    int64_t tag = ergo_call_closure(r->body, NULL, buf);
+    if (r->exits.ctx_head != NULL) {
+        ergo_handle_drop(r->exits.ctx_head);
+        r->exits.ctx_head = NULL;
+    }
+    ergo_set_member_end(r->set, buf, tag, r->tags);
+    ergo_exit_unwind();
+    int64_t *running = ergo_set_running_word(r->set);
+    *running -= 1;
+    if (*running == 0) {
+        void **w = ergo_set_waiters_word(r->set);
+        SetWaiter *n = (SetWaiter *)*w;
+        *w = NULL;
+        while (n != NULL) {
+            SetWaiter *next = n->next;
+            n->listed = 0;
+            ergo_wake(n->fiber);
+            n = next;
+        }
+    }
+    ergo_closure_drop(r->body);
+    ergo_handle_drop(r->set);
+    ergo_free(r);
+    task_fiber_ended();
+}
+
+int64_t ergo_set_spawn(void *h, void *body, uint64_t tags) {
+    if (ergo_set_closed(h)) {
+        return 1;
+    }
+    if (ergo_fiber_self() == NULL) {
+        return ergo_set_go(h, body, tags);
+    }
+    SetRun *r = (SetRun *)ergo_alloc(sizeof(SetRun));
+    r->exits = (ErgoExits){ NULL, 0u, 0u, 0, ergo_rc_dup(ergo_task_ctx_get()) };
+    r->set = ergo_rc_dup(h);
+    r->body = ergo_rc_dup(body);
+    r->tags = tags;
+    *ergo_set_running_word(h) += 1;
+    ErgoFiber *f = ergo_spawn(ergo_set_fiber_main, r);
+    if (f == NULL) {
+        static const uint8_t text[] = "fatal error: nb2: cannot map a task's stack\n";
+        ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
+    }
+    live_tasks += 1;
+    ergo_detach(f);
+    return 0;
+}
+
+void ergo_set_join(void *h) {
+    int64_t *running = ergo_set_running_word(h);
+    SetWaiter me = { ergo_fiber_self(), NULL, 0 };
+    while (*running > 0) {
+        if (me.listed == 0) {
+            void **w = ergo_set_waiters_word(h);
+            me.next = (SetWaiter *)*w;
+            me.listed = 1;
+            *w = &me;
+        }
+        ergo_park();
+    }
 }
 
 void ergo_task_join(void *h) {

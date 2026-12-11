@@ -4,11 +4,17 @@
    progress only through queues, Refs and Wait), so a program whose result
    does not depend on the schedule gives the Go route's result.
 
-   INTERIM LIMIT (not a difference from Go on purpose): one task runs, so
-   an operation that would park is a defect (ergo_queue.c), and a member's
-   defect ends the run at once with its own text, where the Go route
-   raises it at the owner's Wait. The scheduler that runs tasks in parallel
-   is owed after NB-7a.
+   Under the scheduler (a program that spawns: ergo_task_fiber.c), task.Go
+   and a Set's Go start their body on a fiber of its own and the starter
+   goes on; every read of how a task or a Set ended (Wait, ExitOf, a Set's
+   Wait) first waits for it (ergo_task_join, ergo_set_join).
+
+   INTERIM LIMIT (not a difference from Go on purpose): a member's defect
+   ends the run at once with its own text, where the Go route raises it at
+   the owner's Wait; and until tasks can be stopped, Stop and Close of a
+   Task or a Set wait for what still runs to end on its own (a task only a
+   stop would end is the run's deadlock report), and FailFast's first
+   failure closes admission while the other members run to their own end.
 
    A Set is a handle (mir KHandle) like sync.Ref's: a counted cell, shared
    from its birth, its payload starting with its drop routine. Its policy
@@ -27,6 +33,10 @@ typedef struct ErgoSet {
     int64_t poff;
     uint32_t closed;
     uint32_t failed;
+    /* The members started on a fiber that have not ended, and the list
+       of fibers parked until none runs (ergo_task_fiber.c's SetWaiter). */
+    int64_t running;
+    void *waiters;
 } ErgoSet;
 
 #define SET_FAIL ((sizeof(ErgoSet) + 15u) & ~(size_t)15u)
@@ -101,6 +111,8 @@ void *ergo_set_new(const ErgoTypeDesc *fail, int64_t kind, int64_t poff) {
     s->poff = poff;
     s->closed = 0u;
     s->failed = 0u;
+    s->running = 0;
+    s->waiters = NULL;
     return s;
 }
 
@@ -109,8 +121,16 @@ int64_t ergo_set_go(void *h, void *body, uint64_t tags) {
     if (s->closed != 0u) {
         return 1;
     }
-    uint8_t *buf = task_buf(s->fail->size);
+    uint8_t *buf = ergo_set_member_buf(h);
     int64_t tag = ergo_call_closure(body, NULL, buf);
+    ergo_set_member_end(h, buf, tag, tags);
+    return 0;
+}
+
+uint8_t *ergo_set_member_buf(void *h) { return task_buf(((ErgoSet *)h)->fail->size); }
+
+void ergo_set_member_end(void *h, uint8_t *buf, int64_t tag, uint64_t tags) {
+    ErgoSet *s = (ErgoSet *)h;
     if (tag != 0) {
         s->closed = 1u;
         if (s->failed == 0u) {
@@ -125,8 +145,13 @@ int64_t ergo_set_go(void *h, void *body, uint64_t tags) {
         }
     }
     ergo_free(buf);
-    return 0;
 }
+
+int32_t ergo_set_closed(void *h) { return ((ErgoSet *)h)->closed != 0u; }
+
+int64_t *ergo_set_running_word(void *h) { return &((ErgoSet *)h)->running; }
+
+void **ergo_set_waiters_word(void *h) { return &((ErgoSet *)h)->waiters; }
 
 void ergo_set_wait(void *out, void *h, uint64_t e_off) {
     ErgoSet *s = (ErgoSet *)h;
@@ -146,8 +171,7 @@ void ergo_set_wait(void *out, void *h, uint64_t e_off) {
 void ergo_set_stop(void *h) { ((ErgoSet *)h)->closed = 1u; }
 
 int64_t ergo_set_len(void *h) {
-    (void)h;
-    return 0;
+    return ((ErgoSet *)h)->running;
 }
 
 /* A std/task Task (task.Go) runs its body inline at Go and keeps how it
@@ -327,8 +351,8 @@ void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *
    before it runs, so a defect inside one (which unwinds) runs the others
    once. The stack's block is freed when it empties: a program that ends
    leaves no live block.
-   Each task fiber (ergo_task_fiber.c) has its own stack, the first word
-   of its run record; Main's, and a fiber's that is no task's, is the one
+   Each task fiber and Set member fiber (ergo_task_fiber.c) has its own
+   stack, the first word of its run record; Main's, and a fiber's that is no task's, is the one
    below. A defect unwinds only the running fiber's, as Go runs only the
    panicking goroutine's deferred calls. */
 static ErgoExits exit_main;
@@ -338,12 +362,16 @@ static ErgoExits exit_main;
 /* Weak: a reference that pulls in no fiber code (objfmt's archive rule),
    NULL in a program that spawns no task. */
 __attribute__((weak)) void ergo_task_fiber_main(void *arg);
+__attribute__((weak)) void ergo_set_fiber_main(void *arg);
 #endif
 
 static ErgoExits *exits_now(void) {
 #if defined(ERGO_FREESTANDING)
     ErgoFiber *f = ERGO_TB_FIELD(sched).fiber;
     if (f != NULL && ergo_task_fiber_main != NULL && f->fn == ergo_task_fiber_main) {
+        return (ErgoExits *)f->arg;
+    }
+    if (f != NULL && ergo_set_fiber_main != NULL && f->fn == ergo_set_fiber_main) {
         return (ErgoExits *)f->arg;
     }
 #endif

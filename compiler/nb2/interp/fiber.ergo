@@ -299,9 +299,9 @@ func extKind(name string) int {
 		kYield
 	} else if name == "ergo_ref_update" || name == "ergo_ref_modify" {
 		kRef
-	} else if name == "ergo_task_go" {
+	} else if name == "ergo_task_go" || name == "ergo_task_spawn" {
 		kTaskGo
-	} else if name == "ergo_set_go" {
+	} else if name == "ergo_set_go" || name == "ergo_set_spawn" {
 		kSetGo
 	} else if name == "ergo_tasks_transform" {
 		kTransform

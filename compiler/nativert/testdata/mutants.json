@@ -23,6 +23,8 @@
     ]
   },
   "mutants": [
+    {"name":"nativert-set-spawn-runs-inline","origin":"wf10 NB2-TASK-GO-AND-SET-GO-SPAWN-FIBERS-AND-WAIT-JOINS r1","file":"compiler/nativert/ergo_task_fiber.c","from":"    if (ergo_fiber_self() == NULL) {\n        return ergo_set_go(h, body, tags);","to":"    if (1) {\n        return ergo_set_go(h, body, tags);","rule":"A Set's member starts on its own fiber when its starter goes on (SetMemberRunsOnAFiber: counted running when its Go returns).","killers":["command:freestanding-c"]},
+    {"name":"nativert-set-spawn-join-returns-at-once","origin":"wf10 NB2-TASK-GO-AND-SET-GO-SPAWN-FIBERS-AND-WAIT-JOINS r1","file":"compiler/nativert/ergo_task_fiber.c","from":"    while (*running > 0) {\n        if (me.listed == 0) {","to":"    while (*running < 0) {\n        if (me.listed == 0) {","rule":"A Set's Wait waits until no member runs (SetJoinWaitsForEveryMember).","killers":["command:freestanding-c"]},
     {
       "name": "host-root-closed-still-reads",
       "origin": "wf10 NB2-FRONT-CORE fs HostRoot head",
@@ -721,8 +723,8 @@
       "name": "nativert-fiber-bridge-leaks-body",
       "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
       "file": "compiler/nativert/ergo_task_fiber.c",
-      "from": "    ergo_closure_drop(r->body);\n",
-      "to": "",
+      "from": "    ergo_closure_drop(r->body);\n    ergo_handle_drop(r->cell);\n",
+      "to": "    ergo_handle_drop(r->cell);\n",
       "rule": "A task fiber's end drops the reference to its body it took at spawn. ergo_task_fiber_test.c's NoBlockOutlivesTheTasks, freestanding.",
       "killers": [
         "command:freestanding-c"

@@ -293,3 +293,11 @@ duration_interp=compiler/nb2/testdata/refusals/duration_interp.ergo
 # NB2-BUILTIN-ENCODE-CALL-LOWERS: a record's codec write through encode(v, w)
 builtinencode=compiler/nb2/testdata/builtinencode.ergo
 withcontextvalue=compiler/nb2/testdata/withcontextvalue.ergo
+
+# NB2-TASK-GO-AND-SET-GO-SPAWN-FIBERS-AND-WAIT-JOINS: a task, or a Set's
+# member, takes what its starter gives after Go; a task spins until its
+# starter has gone on; a starter spins until its task has run.
+taskjoinlater=compiler/nb2/testdata/taskjoinlater.ergo
+tasksetlater=compiler/nb2/testdata/tasksetlater.ergo
+taskspin=compiler/nb2/testdata/taskspin.ergo
+taskspinstarter=compiler/nb2/testdata/taskspinstarter.ergo

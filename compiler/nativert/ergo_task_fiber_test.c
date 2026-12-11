@@ -126,6 +126,38 @@ static void tasks_main(void *arg) {
     }
 }
 
+static int64_t set_log[4 * TASKS];
+static int64_t set_len;
+
+/* A Set's members (indices TASKS to 2 * TASKS - 1, the odd ones failing)
+   started under the scheduler: each is counted running when its Go
+   returns, and the join returns when none runs, every member's exit
+   action having run on its own fiber. */
+static void set_main(void *arg) {
+    (void)arg;
+    main_fiber = ergo_fiber_self();
+    void *s = ergo_set_new(&ergo_desc_int64, 0, -1);
+    for (int64_t i = 0; i < TASKS; i++) {
+        Clo *b = clo_new(body, TASKS + i, set_log, &set_len);
+        int64_t st = ergo_set_spawn(s, b, 0u);
+        ergo_closure_drop(b);
+        LAW("SetMemberRunsOnAFiber", st == 0 && ergo_set_len(s) == i + 1 && set_len == 0);
+    }
+    ergo_set_join(s);
+    LAW("SetJoinWaitsForEveryMember", ergo_set_len(s) == 0 && set_len == TASKS);
+    for (int64_t i = 0; i < set_len && i < 4 * TASKS; i++) {
+        LAW("SetMemberOnItsFiber", set_log[i] >= TASKS);
+    }
+    ExitOut ex = {7, 7};
+    ergo_set_wait(&ex, s, 8u);
+    LAW("SetKeepsItsFirstFailure", ex.st == 1 && ex.e % 2 == 1);
+    Clo *late = clo_new(body, TASKS, set_log, &set_len);
+    LAW("FailedSetIsClosed", ergo_set_spawn(s, late, 0u) == 1);
+    ergo_closure_drop(late);
+    ergo_set_join(s);
+    ergo_handle_drop(s);
+}
+
 int main(int argc, char **argv, char **envp) {
     (void)argc;
     (void)argv;
@@ -168,6 +200,14 @@ int main(int argc, char **argv, char **envp) {
         for (int64_t i = 0; i < TASKS; i++) {
             LAW("ActionOfItsOwnTask", seen[i] == 1);
         }
+    }
+    for (uint64_t seed = 1; seed <= 8; seed++) {
+        set_len = 0;
+        ErgoSchedConfig c;
+        __builtin_memset(&c, 0, sizeof c);
+        c.deterministic = true;
+        c.seed = seed;
+        LAW("SetSchedRuns", ergo_sched_run(&c, set_main, NULL, NULL) == 0);
     }
     /* The fiber's end dropped the body, its run record and its reference
        to the cell; the joins and handle drops the rest. */

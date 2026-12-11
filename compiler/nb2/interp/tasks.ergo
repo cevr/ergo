@@ -14,6 +14,10 @@ import strconv
 //   ergo_set_new(descE, kind) h      ergo_set_go(h, body) int: 0 ran, 1 Closed
 //   ergo_set_wait(h) (int, E)        ergo_set_stop(h)     ergo_set_len(h) int
 //   ergo_task_go(body, descT, descE) h
+//   ergo_task_spawn and ergo_set_spawn: ergo_task_go's and ergo_set_go's
+//   words, run here as those (the body where it starts, until the
+//   interpreter runs tasks on its run queue); ergo_task_join(h) and
+//   ergo_set_join(h) do nothing, as every body has ended at its Go.
 //   ergo_task_exit(h) (int, E)       ergo_task_value(h) T
 //   ergo_tasks_transform(descA, descB, xs, limit, f) (int, []B, E)
 
@@ -37,6 +41,9 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	let c = try refCell(*m, args[0], name)
 	let k = m.cells[c]
+	if name == "ergo_task_join" || name == "ergo_set_join" {
+		return unit()
+	}
 	if name == "ergo_set_wait" {
 		return if xsOf(k).Len() == 0 { pair(0, unit()) } else { pair(1, xsOf(k)[0]) }
 	}
@@ -82,6 +89,9 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 		fail Defect{Msg: "nb2 interp: \(name) of no task cell"}
 	}
 	let c = h.cells[id]
+	if name == "ergo_task_join" || name == "ergo_set_join" {
+		return rvZero()
+	}
 	if name == "ergo_set_wait" {
 		return if c.elems.Len() == 0 { pair(0, zeroRV(h.p.Types, field(1))) } else { pair(1, dupVal(h, c.elemTy, c.elems[0], name)) }
 	}

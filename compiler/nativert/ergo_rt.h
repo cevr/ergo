@@ -445,6 +445,31 @@ void ergo_call_closure1(void *clo, const void *arg, void *out);
    else (poff -1) E is the closure's one failure. */
 void *ergo_set_new(const ErgoTypeDesc *fail, int64_t kind, int64_t poff);
 int64_t ergo_set_go(void *h, void *body, uint64_t tags);
+/* The parts of a Set's Go (ergo_task.c): the zeroed buffer a member's
+   value or failure is written in, and the record of the member's end
+   (its closure tag; the buffer is freed), which closes admission at a
+   failure and keeps the first; whether the Set is closed; the word of
+   its members running on a fiber and of the fibers waiting for none
+   (ergo_task_fiber.c). ergo_set_len is that count. */
+uint8_t *ergo_set_member_buf(void *h);
+void ergo_set_member_end(void *h, uint8_t *buf, int64_t tag, uint64_t tags);
+int32_t ergo_set_closed(void *h);
+int64_t *ergo_set_running_word(void *h);
+void **ergo_set_waiters_word(void *h);
+/* A Set's member on its own fiber (ergo_task_fiber.c): spawn is Go's twin
+   (1 Closed, 0 started), inline when no scheduler runs; join parks until
+   no member runs, after which ergo_set_wait reads the Set as Go's. */
+int64_t ergo_set_spawn(void *h, void *body, uint64_t tags);
+void ergo_set_join(void *h);
+/* Parks until every task and Set member started on a fiber has ended
+   (nothing outside the scheduler): a counted program's Main calls it
+   before it drops its globals and counts the blocks still live, as
+   tasks nothing joined may still run (INTERIM, until an owner's return
+   stops its unconsumed tasks). */
+void ergo_task_drain(void);
+/* A Set member fiber's entry; its argument's first word is its exit
+   stack. */
+void ergo_set_fiber_main(void *arg);
 void ergo_set_wait(void *out, void *h, uint64_t e_off);
 void ergo_set_stop(void *h);
 int64_t ergo_set_len(void *h);

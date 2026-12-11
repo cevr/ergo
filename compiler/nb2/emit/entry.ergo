@@ -329,13 +329,22 @@ func mainOnFiber(c mut Ctx, a mut objfmt.Amd64Asm, body uint32) {
 	a.Ret()
 }
 
-// spawns is whether some function of p starts a task on its own fiber
-// (ergo_task_spawn); a program that does not keeps the entry of
+// drainTasks waits, in a counted program that spawns, until every task
+// nothing joined has ended (ergo_task_drain), so the drop of Main's
+// globals and the count of live blocks come after the tasks' own drops.
+func drainTasks[E objfmt.Emitter](c mut Ctx, e mut E) {
+	if spawns(c.P) {
+		e.Call(rtSym(c, "ergo_task_drain"))
+	}
+}
+
+// spawns is whether some function of p starts a task or a Set's member
+// on its own fiber (ergo_task_spawn, ergo_set_spawn); a program that does not keeps the entry of
 // mainOnStack and names no scheduler symbol.
 func spawns(p mir.Program) bool {
 	for f in p.Funcs {
 		for x in f.Code {
-			if x.Op == mir.OExt && x.S == "ergo_task_spawn" {
+			if x.Op == mir.OExt && (x.S == "ergo_task_spawn" || x.S == "ergo_set_spawn") {
 				return true
 			}
 		}
@@ -430,6 +439,7 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 	}
 	if c.rcMode {
 		// touched for NB2-RC-NATIVE: drop Main's result and counted globals, then check live_blocks == 0.
+		drainTasks(c, e)
 		if isStr {
 			e.Load(c.regs.args[0], c.regs.frame, -40, 8, false)
 			e.MoveImm(c.regs.args[1], uint64(0))
@@ -637,6 +647,7 @@ func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, wr
 		if c.rcMode {
 			// touched for DESC: drop main's failure payload and counted globals, then check live_blocks == 0.
 			e.Store(r.rets[0], r.frame, -40, 8)
+			drainTasks(c, e)
 			try rcEmitDropAtBase(c, e, ft, base, at)
 			try rcEmitExitGlobalsAndLeakCheck(c, e, checkLeak)
 			e.Load(r.rets[0], r.frame, -40, 8, false)

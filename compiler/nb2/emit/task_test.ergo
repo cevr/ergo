@@ -289,6 +289,80 @@ func spawnJoin(vals []int, order []int, deep int) mir.Program {
 	mir.Program{Types: t, Funcs: []mir.Func{base.Funcs[0], take, fn("Main", 1, a.locals, mir.TInt, []int{}, 0, a.code)}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
 }
 
+// spawnSetJoin is spawnJoin's tasks as the members of a FailFast Set:
+// member i adds take(q, i) to a Ref r; Main pushes vals after it started
+// them all, joins the Set (ergo_set_join), and gives r plus deep's down
+// value, the Wait's status times 10^15 and the members still running
+// (ergo_set_len) times 10^14.
+func spawnSetJoin(vals []int, deep int) mir.Program {
+	let base = genDown(1, if deep > 0 { deep } else { 1 })
+	let mut t = base.Types
+	let n = vals.Len()
+	let busy = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let q = mir.Handle(&t, "queue:t.Queue", mir.TInt)
+	let ref = mir.Handle(&t, "cell:t.Ref", mir.TInt)
+	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let mt = mir.FuncFails(&t, []int{}, mir.TUnit, []int{busy})
+	let set = mir.Handle(&t, "tasks.Set", busy)
+	let wp = mir.TupleOf(&t, []int{mir.TInt, busy})
+	// put(q, i, r): 3 pop, 4 its value, 5 sixteen, 6 times, 7 plus i, 8 r's, 9 sum.
+	let put = fn("put", 3, []int{q, mir.TInt, ref, pair, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TUnit, []int{busy}, 0, []mir.Ins{tRow(3, []int{0}, "ergo_queue_pop"), mkIns(mir.OField, 4, 3, 1, -1), kIns(5, 16), mkIns(mir.OBin, 6, 4, 5, mir.BMul), mkIns(mir.OBin, 7, 6, 1, mir.BAdd), tRow(8, []int{2}, "ergo_ref_get"), mkIns(mir.OBin, 9, 8, 7, mir.BAdd), tRow(-1, []int{2, 9}, "ergo_ref_set"), mkIns(mir.ORet, -1, -1, -1, -1)})
+	let mut a = tAsm{code: []mir.Ins{}, locals: []int{mir.TInt}}
+	let mut acc = tK(&a, 0)
+	if deep > 0 {
+		let d = tLoc(&a, mir.TInt)
+		tPut(&a, xsIns(mir.OCall, d, 0, []int{tK(&a, deep)}))
+		acc = d
+	}
+	let dT = tLoc(&a, mir.TInt)
+	tPut(&a, mir.Ins{..mkIns(mir.OTypeDesc, dT, -1, -1, -1), K: mir.TInt})
+	let dE = tLoc(&a, mir.TInt)
+	tPut(&a, mir.Ins{..mkIns(mir.OTypeDesc, dE, -1, -1, -1), K: busy})
+	let qq = tLoc(&a, q)
+	tPut(&a, tRow(qq, []int{dT, tK(&a, n)}, "ergo_queue_new"))
+	let r = tLoc(&a, ref)
+	tPut(&a, tRow(r, []int{dT, tK(&a, 0)}, "ergo_ref_new"))
+	let s = tLoc(&a, set)
+	tPut(&a, tRow(s, []int{dE, tK(&a, 0)}, "ergo_set_new"))
+	for i in 0..n {
+		let c = tLoc(&a, mt)
+		tPut(&a, xsIns(mir.OClosure, c, 1, []int{qq, tK(&a, i), r}))
+		let st = tLoc(&a, mir.TInt)
+		tPut(&a, tRow(st, []int{s, c}, "ergo_set_spawn"))
+	}
+	for v in vals {
+		let st = tLoc(&a, mir.TInt)
+		tPut(&a, tRow(st, []int{qq, tK(&a, v)}, "ergo_queue_push"))
+	}
+	tPut(&a, tRow(-1, []int{s}, "ergo_set_join"))
+	let w = tLoc(&a, wp)
+	tPut(&a, tRow(w, []int{s}, "ergo_set_wait"))
+	let st = tLoc(&a, mir.TInt)
+	tPut(&a, mkIns(mir.OField, st, w, 0, -1))
+	let left = tLoc(&a, mir.TInt)
+	tPut(&a, tRow(left, []int{s}, "ergo_set_len"))
+	let got = tLoc(&a, mir.TInt)
+	tPut(&a, tRow(got, []int{r}, "ergo_ref_get"))
+	acc = tBin(&a, acc, got, mir.BAdd)
+	acc = tBin(&a, acc, tBin(&a, st, tK(&a, 1000000000000000), mir.BMul), mir.BAdd)
+	acc = tBin(&a, acc, tBin(&a, left, tK(&a, 100000000000000), mir.BMul), mir.BAdd)
+	tPut(&a, mkIns(mir.ORet, -1, acc, -1, -1))
+	mir.Program{Types: t, Funcs: []mir.Func{base.Funcs[0], put, fn("Main", 1, a.locals, mir.TInt, []int{}, 0, a.code)}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// spawnShape is the program spawnLawFault runs: spawnJoin, or when inSet
+// spawnSetJoin, and the Go route's value of it.
+func spawnShape(vals []int, order []int, deep int, inSet bool) (mir.Program, int) {
+	if inSet {
+		let mut v = deep
+		for i, x in vals {
+			v = v + 16*x + i
+		}
+		return (spawnSetJoin(vals, deep), v)
+	}
+	(spawnJoin(vals, order, deep), spawnJoinValue(vals, order, deep))
+}
+
 // spawnJoinValue is the Go route's value of spawnJoin(vals, order, deep):
 // the queue is FIFO and each task takes one value, so whichever task took
 // which, the values add 16 * sum(vals) + sum(i) and the j-th join's
@@ -393,8 +467,9 @@ func intsText(xs []int) string {
 func lcg(x int) int { (x*1103515245 + 12345) % 2147483648 }
 
 // spawnLawFault is SpawnedTasksRunAfterTheirStarterGoesOn's case, "" when
-// it holds: n in 1..8, seed in [0, 2^31).
-func spawnLawFault(n int, seed int, rt [][]byte) string fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
+// it holds: n in 1..8, seed in [0, 2^31), the tasks a Set's members when
+// inSet.
+func spawnLawFault(n int, seed int, inSet bool, rt [][]byte) string fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
 	let mut x = seed
 	let mut vals = []int{}
 	let mut order = []int{}
@@ -412,21 +487,23 @@ func spawnLawFault(n int, seed int, rt [][]byte) string fails NotEmitted | fs.No
 	}
 	// 1: tasks take what their starter gives after spawning them, joined
 	// in a drawn order, natively and counted with the leak check.
-	let want = "int:\(spawnJoinValue(vals, order, 0))"
-	let (s1, o1, e1) = try runNativeRt("spawn_\(n)_\(seed)", spawnJoin(vals, order, 0), rt)
+	let (p1, v1) = spawnShape(vals, order, 0, inSet)
+	let want = "int:\(v1)"
+	let (s1, o1, e1) = try runNativeRt("spawn_\(n)_\(seed)_\(inSet)", p1, rt)
 	if nativeObs(s1, o1, e1, false) != want {
-		return "spawnJoin(\(intsText(vals)), \(intsText(order))): \(nativeObs(s1, o1, e1, false)), want \(want)"
+		return "spawn (set \(inSet)) \(intsText(vals)), \(intsText(order)): \(nativeObs(s1, o1, e1, false)), want \(want)"
 	}
-	let (s2, o2, e2) = try runNativeRC("rc_spawn_\(n)_\(seed)", rc.Insert(spawnJoin(vals, order, 0)), rt, true)
+	let (s2, o2, e2) = try runNativeRC("rc_spawn_\(n)_\(seed)_\(inSet)", rc.Insert(p1), rt, true)
 	if nativeObs(s2, o2, e2, false) != want {
-		return "counted spawnJoin(\(intsText(vals)), \(intsText(order))): \(nativeObs(s2, o2, e2, false)), want \(want)"
+		return "counted spawn (set \(inSet)) \(intsText(vals)), \(intsText(order)): \(nativeObs(s2, o2, e2, false)), want \(want)"
 	}
 	// 2: Main keeps the stack ergo_stack_start maps: deep levels before
 	// it spawns give their value.
 	x = lcg(x)
 	let deep = 100000 + x%100000
-	let wd = "int:\(spawnJoinValue(vals, order, deep))"
-	let (s3, o3, e3) = try runNativeRt("spawn_deep_\(deep)", spawnJoin(vals, order, deep), rt)
+	let (p3, v3) = spawnShape(vals, order, deep, inSet)
+	let wd = "int:\(v3)"
+	let (s3, o3, e3) = try runNativeRt("spawn_deep_\(deep)", p3, rt)
 	if nativeObs(s3, o3, e3, false) != wd {
 		return "spawnJoin after down(\(deep)): \(nativeObs(s3, o3, e3, false)), want \(wd)"
 	}
@@ -458,9 +535,9 @@ func spawnLawFault(n int, seed int, rt [][]byte) string fails NotEmitted | fs.No
 	if none.Len() > 0 {
 		return "taskEdges names \(strings.Join(none, ", "))"
 	}
-	let some = undefSyms(try objectWith(spawnJoin(vals, order, 0), true, false, false), sched)
+	let some = undefSyms(try objectWith(p1, true, false, false), sched)
 	if !strings.Contains(strings.Join(some, " "), "ergo_main_on_fiber") {
-		return "spawnJoin names \(strings.Join(some, ", ")), not ergo_main_on_fiber"
+		return "spawn (set \(inSet)) names \(strings.Join(some, ", ")), not ergo_main_on_fiber"
 	}
 	""
 }
@@ -671,21 +748,22 @@ func spinLawFault(k int, loops int, byCall bool, rt [][]byte) string fails NotEm
 // (onSpawnHost), with the runtime compiled from its C sources once.
 type spawnSuite {
 	IsActive() bool,
-	Run(n int, seed int) string,
+	Run(n int, seed int, inSet bool) string,
 	Spin(k int, loops int, byCall bool) string,
 
 	// SpawnedTasksRunAfterTheirStarterGoesOn builds and runs Go because
 	// the claim is the native run's schedule (tasks on fibers of the
 	// runtime's scheduler, Main its root fiber), never seen in process:
 	// for 1 to 8 tasks that each Pop a queue their starter fills after
-	// spawning them, values and a join order drawn from seed, the native
+	// spawning them, values and a join order drawn from seed (when inSet,
+	// the members of a Set, joined by its join: ergo_set_join), the native
 	// and counted runs give the Go route's value (and leak nothing); Main
 	// recursing 100,000 to 199,999 levels before it spawns keeps its own
 	// stack; a task's recursion that fits its 256 KiB slot gives its value
 	// and an unbounded one Go's stack-overflow report with status 2; and a
 	// program that spawns nothing names no scheduler symbol. It waits for
 	// each process's exit.
-	law SpawnedTasksRunAfterTheirStarterGoesOn(n int, seed int) {
+	law SpawnedTasksRunAfterTheirStarterGoesOn(n int, seed int, inSet bool) {
 		if !IsActive() {
 			return true
 		}
@@ -693,7 +771,7 @@ type spawnSuite {
 		if plat.OS != "linux" || plat.Arch != "amd64" {
 			return true
 		}
-		assert Run(1+(n%8+8)%8, (seed%2147483648+2147483648)%2147483648) == ""
+		assert Run(1+(n%8+8)%8, (seed%2147483648+2147483648)%2147483648, inSet) == ""
 		true
 	},
 
@@ -731,12 +809,12 @@ type hostSpawnSuite {
 
 func IsActive(h hostSpawnSuite) bool { h.valid }
 
-func Run(h hostSpawnSuite, n int, seed int) string {
+func Run(h hostSpawnSuite, n int, seed int, inSet bool) string {
 	if h.rt.Len() == 0 {
 		return "the runtime did not compile"
 	}
 	with context { fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
-		spawnLawFault(n, seed, h.rt) catch {
+		spawnLawFault(n, seed, inSet, h.rt) catch {
 		case NotEmitted:
 			"not emitted"
 		case fs.NotFound | fs.Denied | fs.Failed | os.NoDir:

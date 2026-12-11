@@ -5,11 +5,18 @@ import option
 import strings
 
 // Tasks (NB2-TASKS, units/NB2-TASKS/call-abi.md): std/tasks' Set and
-// Transform and std/task's Task on the single-task runtime, where a body
-// runs inline, to completion, where it is started. A Set and a Task are
-// handles; their operations are runtime symbols called with OExt, a
-// status word turned into the function's failure by the small functions
-// below, as the queue's operations are (handles.ergo).
+// Transform and std/task's Task. task.Go and a Set's Go start their body
+// on a fiber of its own (ergo_task_spawn, ergo_set_spawn) and return to
+// the starter; every read of how a task or a Set ended (Wait, ExitOf,
+// OutcomeOf, a Set's Wait) first waits for it (ergo_task_join,
+// ergo_set_join). Transform runs inline, one legal schedule. A Set and a
+// Task are handles; their operations are runtime symbols called with
+// OExt, a status word turned into the function's failure by the small
+// functions below, as the queue's operations are (handles.ergo).
+//
+// INTERIM LIMIT until tasks can be stopped: Stop and Close of a Task or a
+// Set wait for what still runs to end on its own, so a task only a stop
+// would end is the run's deadlock report.
 
 let taskV1 = "github.com/cevr/ergo/runtime/v1."
 
@@ -92,7 +99,7 @@ func taskFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name str
 		emit(&fb, ins(mir.ORet, -1, h, -1, -1))
 	} else if target == taskV1+"TasksGo" {
 		let st = newLocal(&fb, mir.TInt)
-		emit(&fb, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{0, 1}, S: "ergo_set_go"})
+		emit(&fb, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{0, 1}, S: "ergo_set_spawn"})
 		let closed = newLabel(&fb)
 		statusIs(&fb, st, 0, closed)
 		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
@@ -103,7 +110,7 @@ func taskFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name str
 		let dt = descOf(&fb, tt.Elem)
 		let de = descOf(&fb, try failOf(pb, tt.Value))
 		let h = newLocal(&fb, result)
-		emit(&fb, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{0, dt, de}, S: "ergo_task_go"})
+		emit(&fb, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{0, dt, de}, S: "ergo_task_spawn"})
 		emit(&fb, ins(mir.ORet, -1, h, -1, -1))
 	} else if target == taskV1+"OnExit" {
 		// scope.OnExit (touched for CALL): the action goes on the exit
@@ -112,6 +119,7 @@ func taskFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name str
 		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
 	} else if target == taskV1+"TaskExit" {
 		let ef = try failOf(pb, pb.tab.Types[ps[0]].Value)
+		joinOf(&fb, false, 0)
 		let (st, r) = statusPair(pb, &fb, ef, "ergo_task_exit", []int{0})
 		let failed = newLabel(&fb)
 		statusIs(&fb, st, 0, failed)
@@ -249,6 +257,12 @@ func failOrDefect(pb mut Pb, fb mut Fb, e int, what string) {
 	emit(fb, ins(mir.OFail, -1, e, 0, -1))
 }
 
+// joinOf waits until the Task (or, when set, every member of the Set)
+// held by local h has ended: ergo_task_join, ergo_set_join.
+func joinOf(fb mut Fb, set bool, h int) {
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h}, S: if set { "ergo_set_join" } else { "ergo_task_join" }})
+}
+
 // taskMethod is x.name() on a Set or Task handle h of type rt.
 func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, h int, rt int, name string) int fails Refused {
 	let ht = pb.tab.Types[rt]
@@ -262,10 +276,12 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 		return d
 	}
 	if name == "Stop" || name == "Close" {
-		// A Task's body ended at Go, so stopping it changes nothing.
+		// INTERIM LIMIT until tasks can be stopped: a Set closes its
+		// admission, and both wait for what still runs to end on its own.
 		if set {
 			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h}, S: "ergo_set_stop"})
 		}
+		joinOf(fb, set, h)
 		return unitLocal(fb)
 	}
 	if name != "Wait" {
@@ -284,6 +300,7 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 		let _ = newLocal(&wf, rt)
 		wf.result = result
 		wf.failset = failset
+		joinOf(&wf, set, 0)
 		let (st, r) = statusPair(pb, &wf, ef, if set { "ergo_set_wait" } else { "ergo_task_exit" }, []int{0})
 		let failed = newLabel(&wf)
 		statusIs(&wf, st, 0, failed)
