@@ -487,7 +487,9 @@ func TestNativeExecRunningAgreesWithGo(t *testing.T) {
 	s.WriteString("drain\nstop\n")
 	s.WriteString(start("", "0", "0", "2", "1", sink, runReq("sh", "", "", "-c", "echo to file; exit 2")))
 	s.WriteString("next\nwait\nclose\n")
-	s.WriteString(start("", "1", "0", "3", "3", "", runReq("cat", "", "")))
+	// standard error discarded: the order of two streams' chunks is the
+	// readers' timing in Go, not the primitive's answer.
+	s.WriteString(start("", "1", "0", "3", "1", "", runReq("cat", "", "")))
 	s.WriteString(line("write", "hello\nworld"))
 	s.WriteString("closein\nreader\nnext\n")
 	s.WriteString(line("unread", "x", "1"))

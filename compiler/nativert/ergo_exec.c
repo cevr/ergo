@@ -1831,7 +1831,7 @@ void *ergo_exec_replay(const ErgoStr *texts, int64_t tn, int64_t tc, const int64
     r->exited = true;
     r->status = status;
     r->caller = caller;
-    for (int64_t i = 0; caller && i < tn; i++) {
+    for (int64_t i = 0; i < tn; i++) { /* next gives none unless caller */
         XChunk c = {ergo_host_text(texts[i].ptr, texts[i].len), i < en && errs[i] != 0};
         back_push(r, c);
     }
