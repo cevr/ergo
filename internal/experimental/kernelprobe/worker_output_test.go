@@ -37,22 +37,30 @@ func outputOf(w *liveWorker, id, frame string) ([]outputFrame, workerFrame) {
 	var out []outputFrame
 	for {
 		line := w.nextLine()
-		var f workerFrame
 		var o struct {
+			Type    string `json:"type"`
+			Cell    string `json:"cell"`
 			Text    string `json:"text"`
 			Omitted *int   `json:"omitted"`
 		}
-		if err := json.Unmarshal(line, &f); err != nil {
+		if err := json.Unmarshal(line, &o); err != nil {
 			w.t.Fatalf("a frame is not JSON: %v: %.200s", err, line)
 		}
-		_ = json.Unmarshal(line, &o)
-		switch f.Type {
+		// An output frame's omitted is a number; workerFrame reads a
+		// snapshot's, so it reads every other frame.
+		var f workerFrame
+		if o.Type != "output" {
+			if err := json.Unmarshal(line, &f); err != nil {
+				w.t.Fatalf("a frame is not JSON: %v: %.200s", err, line)
+			}
+		}
+		switch o.Type {
 		case "error":
 			w.t.Fatalf("cell %s: the worker refused: %s", id, f.Message)
 		case "call":
 			w.t.Fatalf("cell %s made a call: %s", id, f.Name)
 		case "output":
-			if f.Cell == id {
+			if o.Cell == id {
 				out = append(out, outputFrame{Text: o.Text, Omitted: o.Omitted, Raw: string(line)})
 			}
 		case "ended":
