@@ -1501,6 +1501,7 @@ struct kp_session {
     int handle_ref = 0;          // the prelude's call handle metatable
     int call_handle_ref = LUA_NOREF; // the prelude's CallHandle: a held call's live handle
     int store_ref = 0;           // the cells' global store
+    int kernel_ref = LUA_NOREF;  // the kernel table, whose clock an eval may give
     int next_id = 0;
     int64_t next_call = 0;
     // left is the nanoseconds of compute the cell has left (-1: no bound),
@@ -2950,6 +2951,16 @@ kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t see
 
 namespace {
 
+// l_os_time is the session's os.time: the whole seconds of kernel.clock
+// (its upvalue) as the VM holds it now. An argument, a date to convert, is
+// refused: no time zone is read, and the time is the host's word.
+int l_os_time(lua_State* L) {
+    if (lua_gettop(L) > 0) luaL_error(L, "os.time takes no argument here: the time is kernel.clock, given by the host");
+    lua_getfield(L, lua_upvalueindex(1), "clock");
+    lua_pushnumber(L, std::floor(lua_tonumber(L, -1) / 1000.0));
+    return 1;
+}
+
 int l_session_init(lua_State* L) {
     const SessionInit& a = *static_cast<SessionInit*>(lua_touserdata(L, 1));
     lua_pop(L, 1);
@@ -2995,6 +3006,14 @@ int l_session_init(lua_State* L) {
     lua_setfield(L, -2, "clock");
     lua_pushnumber(L, static_cast<double>(seed));
     lua_setfield(L, -2, "seed");
+    s->kernel_ref = lua_ref(L, -1);
+    // The session's os: time alone, read from the kernel table's clock,
+    // which open and each eval give; nothing is read from the process.
+    lua_newtable(L);
+    lua_pushvalue(L, -2);
+    lua_pushcclosure(L, l_os_time, "time", 1);
+    lua_setfield(L, -2, "time");
+    lua_setglobal(L, "os");
     lua_setglobal(L, "kernel");
 
     size_t bc_size = 0;
@@ -3115,6 +3134,18 @@ char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t co
         // Its output bound: {"outputChars":N}, a whole N above 0 (at most
         // 2^50): print keeps a head and a tail of 4N bytes each (a character
         // the host counts is at most 4 bytes); any other N, or none, keeps all.
+        // The host's clock: {"clock":N}, a whole N above 0 (at most 2^53,
+        // so a double holds it), milliseconds since the epoch, is kernel.clock
+        // from this cell on; any other N, or none, keeps the clock it had.
+        auto clock = given.obj.find("clock");
+        if (clock != given.obj.end() && clock->second.kind == JsonVal::JNum && clock->second.n >= 1 && clock->second.n <= 9007199254740992.0 && std::floor(clock->second.n) == clock->second.n) {
+            lua_getref(s->S, s->kernel_ref);
+            lua_setreadonly(s->S, -1, false);
+            lua_pushnumber(s->S, clock->second.n);
+            lua_setfield(s->S, -2, "clock");
+            lua_setreadonly(s->S, -1, true);
+            lua_pop(s->S, 1);
+        }
         auto chars = given.obj.find("outputChars");
         if (chars != given.obj.end() && chars->second.kind == JsonVal::JNum && chars->second.n >= 1 && chars->second.n <= 1125899906842624.0 && std::floor(chars->second.n) == chars->second.n) {
             kp_session::Kept k;
