@@ -74,17 +74,6 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 	out
 }
 
-// rowsLines is the rows pass's diagnostics of src, one "OFFSET CODE
-// MESSAGE" line each (runRowsSrc, rows.ergo).
-func rowsLines(src string) []string {
-	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
-	let mut out = []string{}
-	for d in ds {
-		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
-	}
-	out
-}
-
 // LiteralSitesNameNoClause: a literal's escaping failure or unlisted
 // charge is reported as the literal's, with no clause to write.
 law LiteralSitesNameNoClause(n int) {
