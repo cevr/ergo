@@ -31,7 +31,7 @@ func fleetCells() []owner.Cell fails os.Exit {
 	out
 }
 
-let httpLimits = http.Limits{MaxBodyBytes: 65536, MaxHeaderBytes: 16384, IdleTimeout: 5s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
+let httpLimits = http.Limits{MaxBodyBytes: 65536, MaxHeaderBytes: 16384, IdleTimeout: 60s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
 
 // A node of the case checkpoints a cell's log past this many frames (the
 // restart rule, modules/fleet/wal), as fleet serve does.
