@@ -39,7 +39,7 @@ void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, 
         return k;
     }
     TaskRun *r = (TaskRun *)ergo_alloc(sizeof(TaskRun));
-    r->exits = (ErgoExits){ NULL, 0u, 0u, 0 };
+    r->exits = (ErgoExits){ NULL, 0u, 0u, 0, NULL };
     r->cell = ergo_rc_dup(k);
     r->body = ergo_rc_dup(body);
     r->tags = tags;

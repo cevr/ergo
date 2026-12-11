@@ -1,0 +1,357 @@
+// Package pace is demand-driven frame scheduling over a rig document:
+// NextDue says when the next frame is owed (never, every tick, or at a
+// time), Reason says why, and StepLoop draws only the ticks NextDue owes,
+// counting every drawn frame and its reasons. Everything is a pure
+// function of the document and the tick times: no clock is read and no
+// value is a float, so the same document asks for the same frames on
+// every host.
+
+import color
+import github.com/cevr/ergo/modules/render/rig
+import github.com/cevr/ergo/modules/render/scene
+import uiscene ui/scene
+
+// Input is a frame owed for the document's input events.
+type Input {}
+
+// Timeline is a frame owed for a track, keyframe or blend in time.
+type Timeline {}
+
+// Scroll is a frame owed for a scroll.
+type Scroll {}
+
+// Commit is a frame owed for a commit.
+type Commit {}
+
+// Layout is a frame owed for a layout.
+type Layout {}
+
+// Paint is a frame owed for a paint.
+type Paint {}
+
+// External is a frame owed by the caller outside the document.
+type External {}
+
+// Reason is why a frame is owed.
+type Reason = Input | Timeline | Scroll | Commit | Layout | Paint | External
+
+// Idle is no frame owed: the document is settled.
+type Idle {}
+
+// EveryFrame is a frame owed at every tick until re-evaluated.
+type EveryFrame {}
+
+// At is the next frame owed at Time.
+type At { Time rig.Rat }
+
+// NextDue is when the next frame is owed.
+type NextDue = Idle | EveryFrame | At
+
+// ReasonCounts is how many drawn frames each reason was counted for.
+type ReasonCounts { Input int, Timeline int, Scroll int, Commit int, Layout int, Paint int, External int }
+
+// FrameStats counts a loop's drawn frames: DrawnFrames frames drawn,
+// FramesWithReason of them recorded at least one reason, and Reasons
+// the per-reason tallies.
+type FrameStats { DrawnFrames int, FramesWithReason int, Reasons ReasonCounts }
+
+// LoopRun is StepLoop's scenes, one per tick: tick 0 is the opening
+// frame mirroring the one already presented, and a tick StepLoop did
+// not draw holds the last drawn scene.
+type LoopRun { Scenes []scene.Scene }
+
+// storedDue is a due kept between ticks with the reasons that owe it.
+type storedDue { Due NextDue, Why []Reason }
+
+// NextDueAt is when the next frame is owed after the frame at now: a
+// pending reason owes a frame at once; an active blend or a running
+// non-Step keyframe interval owes every frame for Timeline; otherwise
+// the earliest future Step keyframe, first keyframe or document event
+// owes a frame at its time for Timeline or Input; nothing owed is
+// Idle. A document rig cannot evaluate, or a frame step that cannot
+// advance the clock, owes no frame.
+func NextDueAt(doc rig.Doc, now rig.Rat, frameStep rig.Rat, pending []Reason) (NextDue, []Reason) {
+	if pending.Len() > 0 {
+		return (EveryFrame, pending)
+	}
+	if frameStep.Num <= 0 {
+		return (Idle, []Reason{})
+	}
+	let (_, snap) = rig.EvalAt(rig.RefAnimator, doc, now) catch {
+	case rig.BadDoc:
+		return (Idle, []Reason{})
+	}
+	if blending(snap) {
+		return (EveryFrame, []Reason{Timeline})
+	}
+	let clip = tracksOf(doc.Machine, snap.State)
+	let elapsed = rig.Since(now, snap.Entered)
+	if activeInterval(clip, elapsed) {
+		return (EveryFrame, []Reason{Timeline})
+	}
+	let mut found = false
+	let mut best = rig.Zero()
+	let mut why = []Reason{Timeline}
+	for tr in clip {
+		for idx in 0..tr.Keys.Len() {
+			if !isStep(tr.Curve) && idx != 0 {
+				continue
+			}
+			let key = tr.Keys[idx]
+			let t = rig.Add(snap.Entered, key.At)
+			if rig.Before(now, t) && (!found || rig.Before(t, best)) {
+				best = t
+				found = true
+				why = []Reason{Timeline}
+			}
+		}
+	}
+	for e in doc.Events {
+		if rig.Before(now, e.At) && (!found || rig.Before(e.At, best)) {
+			best = e.At
+			found = true
+			why = []Reason{Input}
+		}
+	}
+	if found {
+		return (At{Time: best}, why)
+	}
+	(Idle, []Reason{})
+}
+
+// CountReasons is stats with reasons counted, and FramesWithReason
+// raised by one when reasons is non-empty: one frame's reasons, however
+// many, make one frame with a reason.
+func CountReasons(stats FrameStats, reasons []Reason) FrameStats {
+	let mut out = stats
+	for r in reasons {
+		match r {
+		case Input:
+			out = FrameStats{..out, Reasons: ReasonCounts{..out.Reasons, Input: out.Reasons.Input + 1}}
+		case Timeline:
+			out = FrameStats{..out, Reasons: ReasonCounts{..out.Reasons, Timeline: out.Reasons.Timeline + 1}}
+		case Scroll:
+			out = FrameStats{..out, Reasons: ReasonCounts{..out.Reasons, Scroll: out.Reasons.Scroll + 1}}
+		case Commit:
+			out = FrameStats{..out, Reasons: ReasonCounts{..out.Reasons, Commit: out.Reasons.Commit + 1}}
+		case Layout:
+			out = FrameStats{..out, Reasons: ReasonCounts{..out.Reasons, Layout: out.Reasons.Layout + 1}}
+		case Paint:
+			out = FrameStats{..out, Reasons: ReasonCounts{..out.Reasons, Paint: out.Reasons.Paint + 1}}
+		case External:
+			out = FrameStats{..out, Reasons: ReasonCounts{..out.Reasons, External: out.Reasons.External + 1}}
+		}
+	}
+	if reasons.Len() > 0 {
+		out = FrameStats{..out, FramesWithReason: out.FramesWithReason + 1}
+	}
+	out
+}
+
+// StepLoop advances ticks ticks from start, one scene per tick, drawing
+// only when the due stored from the last drawn frame falls due: every
+// tick under EveryFrame, or the first tick at or after an At time.
+// Tick 0 mirrors the frame already presented at start and is not
+// counted; pending reasons are owed at the first advanced tick.
+func StepLoop(anim rig.Animator, doc rig.Doc, start rig.Rat, ticks int, frameStep rig.Rat, pending []Reason) (LoopRun, FrameStats) fails rig.BadDoc {
+	if ticks <= 0 {
+		return (LoopRun{Scenes: []scene.Scene{}}, emptyStats())
+	}
+	let (opening, _) = try anim.EvalAt(doc, start)
+	let (due0, why0) = NextDueAt(doc, start, frameStep, pending)
+	let mut sched = storedDue{Due: due0, Why: why0}
+	let mut held = opening
+	let mut stats = emptyStats()
+	let mut scenes = []scene.Scene{opening}
+	for i in 1..ticks {
+		let now = rig.Add(start, rig.Mul(frameStep, int64(i)))
+		if dueNow(sched, now) {
+			let (drawn, _) = try anim.EvalAt(doc, now)
+			held = drawn
+			stats = FrameStats{..stats, DrawnFrames: stats.DrawnFrames + 1}
+			stats = CountReasons(stats, sched.Why)
+			let (nextDue, nextWhy) = NextDueAt(doc, now, frameStep, []Reason{})
+			sched = storedDue{Due: nextDue, Why: nextWhy}
+		}
+		scenes = scenes.Append(held)
+	}
+	(LoopRun{Scenes: scenes}, stats)
+}
+
+// blending is whether snap is mixing two states: it left a state and
+// its weight has not reached the new state.
+func blending(snap rig.MachineSnapshot) bool {
+	snap.From != "" && snap.Weight >= 0 && snap.Weight < rig.Q16One
+}
+
+// activeInterval is whether a non-Step track of tracks is between two
+// keys at elapsed, where its value still moves with time.
+func activeInterval(tracks []rig.Track, elapsed rig.Rat) bool {
+	for tr in tracks {
+		if isStep(tr.Curve) {
+			continue
+		}
+		for i in 0..tr.Keys.Len()-1 {
+			if !rig.Before(elapsed, tr.Keys[i].At) && rig.Before(elapsed, tr.Keys[i+1].At) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// isStep is whether c holds a key's value until the next key's time.
+func isStep(c rig.Curve) bool {
+	match c {
+	case rig.Step:
+		true
+	case rig.Linear, rig.CubicBezier, rig.Spring:
+		false
+	}
+}
+
+// tracksOf is the tracks of the state named name, empty when there is
+// none.
+func tracksOf(m rig.RigMachine, name string) []rig.Track {
+	for s in m.States {
+		if s.Name == name {
+			return s.Tracks
+		}
+	}
+	[]rig.Track{}
+}
+
+// dueNow is whether sched falls due at now.
+func dueNow(sched storedDue, now rig.Rat) bool {
+	match sched.Due {
+	case EveryFrame:
+		true
+	case At as a:
+		!rig.Before(now, a.Time)
+	case Idle:
+		false
+	}
+}
+
+// emptyStats is no frames drawn and no reasons counted.
+func emptyStats() FrameStats {
+	FrameStats{DrawnFrames: 0, FramesWithReason: 0, Reasons: ReasonCounts{Input: 0, Timeline: 0, Scroll: 0, Commit: 0, Layout: 0, Paint: 0, External: 0}}
+}
+
+// totalReasons is every reason in c counted together.
+func totalReasons(c ReasonCounts) int {
+	c.Input + c.Timeline + c.Scroll + c.Commit + c.Layout + c.Paint + c.External
+}
+
+// IdleAsksNoFrame: a settled document, its step key already passed and
+// no event ahead, advanced N ticks past the frame already presented
+// draws 0 frames.
+law IdleAsksNoFrame(n int) {
+	let advanced = pickN(n, 19) + 1
+	let (_, stats) = StepLoop(rig.RefAnimator, settledDoc(), frames(40), advanced+1, frames(1), []Reason{}) catch {
+	case rig.BadDoc:
+		return false
+	}
+	stats.DrawnFrames == 0 && stats.FramesWithReason == 0 && totalReasons(stats.Reasons) == 0
+}
+
+// DueIsEnough: a demand-driven loop over 0..45 ticks, drawing only
+// when its stored due falls due, holds the exact scene drawing every
+// tick holds at every tick. The document blends, moves on linear
+// tracks, holds on step keys and is driven by events at frames 6
+// and 34, with settled stretches (frames 19..25 and 27..33) where
+// only the next due can wake it.
+law DueIsEnough(a int, b int) {
+	let doc = paceDoc(a, b)
+	let (run, _) = StepLoop(rig.RefAnimator, doc, rig.Zero(), 46, frames(1), []Reason{}) catch {
+	case rig.BadDoc:
+		return false
+	}
+	if run.Scenes.Len() != 46 {
+		return false
+	}
+	let mut ok = true
+	for i in 0..46 {
+		let (want, _) = rig.EvalAt(rig.RefAnimator, doc, frames(int64(i))) catch {
+		case rig.BadDoc:
+			return false
+		}
+		ok = ok && run.Scenes[i] == want
+	}
+	ok
+}
+
+// ReasonsAccountForFrames: every frame the loop draws records at least
+// one reason, so FramesWithReason covers DrawnFrames and the reason
+// tallies cover both; and a scroll-and-external wake on a settled
+// document records no Commit frame.
+law ReasonsAccountForFrames(a int, b int) {
+	let doc = paceDoc(a, b)
+	let (_, stats) = StepLoop(rig.RefAnimator, doc, rig.Zero(), 46, frames(1), []Reason{}) catch {
+	case rig.BadDoc:
+		return false
+	}
+	let (_, wake) = StepLoop(rig.RefAnimator, settledDoc(), frames(40), 4, frames(1), []Reason{Scroll, External}) catch {
+	case rig.BadDoc:
+		return false
+	}
+	stats.DrawnFrames > 0 && stats.FramesWithReason == stats.DrawnFrames && totalReasons(stats.Reasons) >= stats.DrawnFrames && stats.Reasons.Input > 0 && stats.Reasons.Timeline > 0 && wake.DrawnFrames == 1 && wake.FramesWithReason == 1 && wake.Reasons.Scroll == 1 && wake.Reasons.External == 1 && wake.Reasons.Commit == 0
+}
+
+// paceScene is the one fill every pace document poses.
+let paceScene = scene.Scene{Clear: color.RGB(0, 0, 0), Nodes: []scene.Node{
+	scene.Node{Id: "a", Prim: scene.Fill{Bounds: uiscene.Rect{X0: 0, Y0: 0, X1: 32, Y1: 32}, Color: color.RGBA{R: 90, G: 40, B: 10, A: 255}}},
+}}
+
+// paceDoc is a document whose scene changes by blend, by linear
+// movement, by a step key at frame 26 and by the jump event at frame
+// 34, and stands still between frame 18 and 26 apart from step and
+// event times. Its values are picked by a and b; its times are not.
+func paceDoc(a int, b int) rig.Doc {
+	let shift = int64(pickN(a, 5))
+	let jumpShift = int64(pickN(b, 4))
+	let idleLeft = rig.Track{Node: "a", Channel: rig.Left, Curve: rig.Linear, Keys: []rig.Key{rig.Key{At: frames(0), Value: 2 + shift}, rig.Key{At: frames(6), Value: 20 + shift}}}
+	let idleTop = rig.Track{Node: "a", Channel: rig.Top, Curve: rig.Step, Keys: []rig.Key{rig.Key{At: frames(0), Value: 8}, rig.Key{At: frames(30), Value: 28}}}
+	let walkLeft = rig.Track{Node: "a", Channel: rig.Left, Curve: rig.Linear, Keys: []rig.Key{rig.Key{At: frames(0), Value: 4 + shift}, rig.Key{At: frames(8), Value: 24 + shift}}}
+	let walkTop = rig.Track{Node: "a", Channel: rig.Top, Curve: rig.Step, Keys: []rig.Key{rig.Key{At: frames(0), Value: 10}, rig.Key{At: frames(20), Value: 26}, rig.Key{At: frames(40), Value: 12}}}
+	let jumpLeft = rig.Track{Node: "a", Channel: rig.Left, Curve: rig.Linear, Keys: []rig.Key{rig.Key{At: frames(0), Value: 6 + jumpShift}, rig.Key{At: frames(10), Value: 30 + jumpShift}}}
+	let jumpTop = rig.Track{Node: "a", Channel: rig.Top, Curve: rig.Step, Keys: []rig.Key{rig.Key{At: frames(0), Value: 2}, rig.Key{At: frames(30), Value: 34}}}
+	let mach = rig.RigMachine{Initial: "idle", Inputs: []rig.Input{
+		rig.Input{Name: "walk", Type: rig.BoolInput},
+		rig.Input{Name: "jump", Type: rig.TriggerInput},
+	}, States: []rig.State{
+		rig.State{Name: "idle", Tracks: []rig.Track{idleLeft, idleTop}},
+		rig.State{Name: "walk", Tracks: []rig.Track{walkLeft, walkTop}},
+		rig.State{Name: "jump", Tracks: []rig.Track{jumpLeft, jumpTop}},
+	}, Transitions: []rig.Transition{
+		rig.Transition{From: "idle", To: "walk", When: rig.IsSet{Name: "walk", Value: true}, Blend: frames(12)},
+		rig.Transition{From: "walk", To: "jump", When: rig.Fired{Name: "jump"}, Blend: frames(6)},
+	}}
+	let events = []rig.Event{
+		rig.Event{At: frames(6), Signal: rig.SetBool{Name: "walk", Value: true}},
+		rig.Event{At: frames(34), Signal: rig.Fire{Name: "jump"}},
+	}
+	rig.Doc{Scene: paceScene, Machine: mach, Events: events}
+}
+
+// settledDoc is a document with no events whose only track is a step
+// key at frame 30: past it, nothing ever changes again.
+func settledDoc() rig.Doc {
+	let track = rig.Track{Node: "a", Channel: rig.Left, Curve: rig.Step, Keys: []rig.Key{rig.Key{At: frames(0), Value: 8}, rig.Key{At: frames(30), Value: 28}}}
+	let mach = rig.RigMachine{Initial: "idle", Inputs: []rig.Input{}, States: []rig.State{
+		rig.State{Name: "idle", Tracks: []rig.Track{track}},
+	}, Transitions: []rig.Transition{}}
+	rig.Doc{Scene: paceScene, Machine: mach, Events: []rig.Event{}}
+}
+
+// pickN is n inside [0, count).
+func pickN(n int, count int) int { ((n % count) + count) % count }
+
+// frames is the time of frame k at 60 frames a second.
+func frames(k int64) rig.Rat {
+	let t = rig.FrameTime(k, 60) catch {
+	case rig.BadRat:
+		return rig.Zero()
+	}
+	t
+}

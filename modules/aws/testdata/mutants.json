@@ -7,7 +7,7 @@
       "from": "Method: \"HEAD\", Path: \"/\" + r.Bucket + \"/\" + r.Key, RawPath: \"/\" + wire.Label(r.Bucket, false) + \"/\" + wire.Label(r.Key, true),",
       "to": "Method: \"HEAD\", Path: \"/\" + r.Bucket + \"/\" + r.Key, RawPath: \"/\" + wire.Label(r.Bucket, false) + \"/\" + wire.Label(r.Key, false),",
       "rule": "A {Key+} label keeps each '/' as a path separator, each segment escaped once: SlashesStayInThePath (drawn keys hold '/'). S3 decodes %2F to the same key, so ApiIsTheFake cannot see it; SigV4 signs the path as sent.",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:SlashesStayInThePath"]}, "killers": ["modules/aws/memory:law:SlashesStayInThePath"]
     },
     {
       "name": "emit-header-dropped", "origin": "wf10 GEN-EMIT",
@@ -15,7 +15,7 @@
       "from": "\t\tETag:                             aws.TextIn(h, \"ETag\"),\n\t\tChecksumCRC32:",
       "to": "\t\tETag:                             None,\n\t\tChecksumCRC32:",
       "rule": "Each output header is read: ApiIsTheFake (the fake's GetObject gives an ETag; the Api read over the handler must too).",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:ApiIsTheFake"]}, "killers": ["modules/aws/memory:law:ApiIsTheFake"]
     },
     {
       "name": "emit-error-code-swapped", "origin": "wf10 GEN-EMIT",
@@ -23,7 +23,7 @@
       "from": "\tcase \"NoSuchKey\":\n\t\treturn noSuchKey(e)\n",
       "to": "\tcase \"NoSuchKey\":\n\t\treturn invalidObjectState(e)\n",
       "rule": "Each error code is read as its own failure: ApiIsTheFake (the fake fails GetObject with NoSuchKey for a missing key and InvalidObjectState for an archived one).",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:ApiIsTheFake"]}, "killers": ["modules/aws/memory:law:ApiIsTheFake"]
     },
     {
       "name": "emit-prefix-headers-lost", "origin": "wf10 GEN-EMIT",
@@ -31,7 +31,7 @@
       "from": "\taws.PutPrefixed(&h, \"x-amz-meta-\", r.Metadata)\n",
       "to": "",
       "rule": "PutObject sends its x-amz-meta-* headers: PutThenGetIsThePayload over the Api (and ApiIsTheFake).",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:PutThenGetIsThePayload"]}, "killers": ["modules/aws/memory:law:PutThenGetIsThePayload"]
     },
     {
       "name": "aws-signer-skipped", "origin": "wf10 GEN-EMIT",
@@ -39,7 +39,7 @@
       "from": "\tlet resp = try a.net.Send(a.signer.Sign(req))\n\tif resp.Status < 200 || resp.Status > 299 {\n\t\treturn try headObjectFailed(",
       "to": "\tlet resp = try a.net.Send(req)\n\tif resp.Status < 200 || resp.Status > 299 {\n\t\treturn try headObjectFailed(",
       "rule": "Every request the net gets went through the signer once: KeyOnlyInTheNet (here HeadObject sends its request unsigned). The key itself never reaches the Api: it is an http.Credential of the Net (std http's own law CredentialPassesUnseen).",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:KeyOnlyInTheNet"]}, "killers": ["modules/aws/memory:law:KeyOnlyInTheNet"]
     },
     {
       "name": "aws-head-404-unnamed", "origin": "wf10 GEN-EMIT",
@@ -47,7 +47,7 @@
       "from": "\tif status == 404 {\n\t\treturn \"NotFound\"\n",
       "to": "\tif status == 404 {\n\t\treturn \"Status404\"\n",
       "rule": "An error answer with no body (a HEAD) gets its status's name as its code, so HeadObject's 404 is NotFound: ApiIsTheFake.",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:ApiIsTheFake"]}, "killers": ["modules/aws/memory:law:ApiIsTheFake"]
     },
     {
       "name": "aws-recording-below-signer", "origin": "wf10 GEN-EMIT (q20)",
@@ -55,7 +55,7 @@
       "from": "\tr.log.Update(func(rs []http.Request) []http.Request { rs.Append(q) })\n\tr.inner.Sign(q)\n",
       "to": "\tlet signed = r.inner.Sign(q)\n\tr.log.Update(func(rs []http.Request) []http.Request { rs.Append(signed) })\n\tsigned\n",
       "rule": "A recording sits above the signer, so it holds no signature: RecordingSitsAboveTheSigner (here the recording keeps the signed request).",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:RecordingSitsAboveTheSigner"]}, "killers": ["modules/aws/memory:law:RecordingSitsAboveTheSigner"]
     },
     {
       "name": "aws-wire-unknown-storage-class-dropped", "origin": "wf10 PROPERTY-TESTING P7",
@@ -63,7 +63,7 @@
       "from": "\t\tStorageClassOther{Value: s}",
       "to": "\t\tStorageClassStandard",
       "rule": "An unknown x-amz-storage-class wire value is kept as StorageClassOther as declared; dropping it to StorageClassStandard fails S3ClientWireLaws.",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:S3ClientWireLaws"]}, "killers": ["modules/aws/memory:law:S3ClientWireLaws"]
     },
     {
       "name": "aws-put-by-drops-value", "origin": "wf10 RSI-CLIENTGEN-S3-CLEANUP",
@@ -71,7 +71,7 @@
       "from": "\t\t*h = (*h).Append(http.Field{Name: name, Value: text(x)})\n",
       "to": "\t\t*h = (*h).Append(http.Field{Name: name + \"-bad\", Value: text(x)})\n",
       "rule": "PutBy writes under exact field name when present: PutRoundTrips and S3ClientOptionalWireMembers catch corrupting the field name.",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/aws:law:PutRoundTrips"]}, "killers": ["modules/aws/aws:law:PutRoundTrips"]
     },
     {
       "name": "aws-put-text-appends-on-none", "origin": "wf10 RSI-CLIENTGEN-S3-CLEANUP",
@@ -79,7 +79,7 @@
       "from": "\tcase option.Some{x}:\n\t\t*h = (*h).Append(http.Field{Name: name, Value: x})\n\tcase option.None:\n\t}\n}",
       "to": "\tcase option.Some{x}:\n\t\t*h = (*h).Append(http.Field{Name: name, Value: x})\n\tcase option.None:\n\t\t*h = (*h).Append(http.Field{Name: name, Value: \"\"})\n\t}\n}",
       "rule": "PutText must append nothing when v is None: PutRoundTrips verifies field count stays unchanged on None.",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/aws:law:PutRoundTrips"]}, "killers": ["modules/aws/aws:law:PutRoundTrips"]
     },
     {
       "name": "aws-put-int-dropped", "origin": "wf10 RSI-CLIENTGEN-S3-CLEANUP",
@@ -87,7 +87,7 @@
       "from": "\tPutBy(h, name, v, IntText)\n",
       "to": "\tPutBy(h, name, option.None, IntText)\n",
       "rule": "PutInt encodes integer header/query options via IntText: PutRoundTrips and S3ClientOptionalWireMembers catch dropping it.",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/aws:law:PutRoundTrips"]}, "killers": ["modules/aws/aws:law:PutRoundTrips"]
     },
     {
       "name": "aws-put-time-wrong-format", "origin": "wf10 RSI-CLIENTGEN-S3-CLEANUP",
@@ -95,7 +95,7 @@
       "from": "\t\t*h = (*h).Append(http.Field{Name: name, Value: TimeText(t, f)})\n",
       "to": "\t\t*h = (*h).Append(http.Field{Name: name, Value: TimeText(t, HTTPDate)})\n",
       "rule": "PutTime must respect the Format f (HTTPDate, DateTime, EpochSeconds): PutRoundTrips and S3ClientOptionalWireMembers fail if f is ignored.",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/aws:law:PutRoundTrips"]}, "killers": ["modules/aws/aws:law:PutRoundTrips"]
     },
     {
       "name": "aws-put-mut-drops-append", "origin": "RIFF-AWS-CLIENTGEN-MUT-BUILDERS",
@@ -111,7 +111,7 @@
       "from": "\taws.PutInt(&h, \"Content-Length\", r.ContentLength)\n",
       "to": "",
       "rule": "PutObject sends optional Content-Length via aws.PutInt: S3ClientOptionalWireMembers inspects the outgoing HTTP request headers.",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:S3ClientOptionalWireMembers"]}, "killers": ["modules/aws/memory:law:S3ClientOptionalWireMembers"]
     },
     {
       "name": "emit-continuation-token-dropped", "origin": "wf10 CLIENTGEN-XML-LIST",
@@ -119,7 +119,7 @@
       "from": "\taws.PutText(&q, \"continuation-token\", r.ContinuationToken)\n",
       "to": "",
       "rule": "ListObjectsV2 sends its continuation token, so the next page follows the last: PagesListEveryKeyOnce (over the Api and the fake's handler; with the token dropped the first page repeats and no page count ends the listing).",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:PagesListEveryKeyOnce"]}, "killers": ["modules/aws/memory:law:PagesListEveryKeyOnce"]
     },
     {
       "name": "emit-next-token-not-read", "origin": "wf10 CLIENTGEN-XML-LIST",
@@ -127,7 +127,7 @@
       "from": "\t\tNextContinuationToken: try aws.Read(n, \"NextContinuationToken\", aws.TextOf),\n",
       "to": "\t\tNextContinuationToken: option.None,\n",
       "rule": "The listing's NextContinuationToken is read from the body: ListingRoundTrips (a drawn Some token) and PagesListEveryKeyOnce.",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:ListingRoundTrips"]}, "killers": ["modules/aws/memory:law:ListingRoundTrips"]
     },
     {
       "name": "aws-wrapped-list-read-flat", "origin": "wf10 CLIENTGEN-XML-LIST",
@@ -135,7 +135,7 @@
       "from": "\t\t\tif flat {\n\t\t\t\tout = out.Append(try read(c))\n",
       "to": "\t\t\tif true {\n\t\t\t\tout = out.Append(try read(c))\n",
       "rule": "A wrapped list's items are the member elements inside its element, not the element itself: ListsReadBack (drawn lists, flat and wrapped).",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/aws:law:ListsReadBack"]}, "killers": ["modules/aws/aws:law:ListsReadBack"]
     },
     {
       "name": "aws-body-text-not-escaped", "origin": "wf10 CLIENTGEN-XML-LIST",
@@ -143,7 +143,7 @@
       "from": "\tb = b + aws.Optional(\"Key\", v.Key, xml.Escape)\n",
       "to": "\tb = b + aws.Optional(\"Key\", v.Key, func(s string) string { s })\n",
       "rule": "Body text is escaped: ListingRoundTrips draws keys holding & and <, which unescaped make the body not XML.",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:ListingRoundTrips"]}, "killers": ["modules/aws/memory:law:ListingRoundTrips"]
     },
     {
       "name": "fake-ignores-if-none-match", "origin": "wf10 OBJSTORE-CAS",
@@ -151,7 +151,7 @@
       "from": "if ifNoneMatch == (option.Some[string]{\"*\"}) {",
       "to": "if false {",
       "rule": "The fake refuses If-None-Match \"*\" on a present key 412: ConditionalPutRefuses sees the second create write. (Judging owed: written under the wf10 backend crunch.)",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:ConditionalPutRefuses"]}, "killers": ["modules/aws/memory:law:ConditionalPutRefuses"]
     },
     {
       "name": "handler-drops-if-match", "origin": "wf10 OBJSTORE-CAS",
@@ -159,7 +159,7 @@
       "from": "IfMatch: http.Header(r.Header, \"If-Match\"), IfNoneMatch:",
       "to": "IfMatch: option.None, IfNoneMatch:",
       "rule": "The handler passes If-Match to the fake: ConditionalPutRefuses over the Api sees a put on a replaced ETag write. (Judging owed.)",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:ConditionalPutRefuses"]}, "killers": ["modules/aws/memory:law:ConditionalPutRefuses"]
     },
     {
       "name": "handler-drops-range", "origin": "wf10 OBJSTORE-CAS",
@@ -167,7 +167,7 @@
       "from": "Range: http.Header(r.Header, \"Range\")}",
       "to": "Range: option.None}",
       "rule": "The handler passes Range to the fake: RangeIsTheSlice over the Api sees the whole body. (Judging owed.)",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:RangeIsTheSlice"]}, "killers": ["modules/aws/memory:law:RangeIsTheSlice"]
     },
     {
       "name": "fake-list-keys-not-url-encoded", "origin": "wf10 OBJSTORE-CAS",
@@ -175,7 +175,7 @@
       "from": "contents.Append(entryOf(shown(key), o))",
       "to": "contents.Append(entryOf(key, o))",
       "rule": "With encoding-type=url the listed keys are escaped: UrlEncodedKeysListBack's keys hold control characters, which do not cross XML 1.0 unescaped. (Judging owed.)",
-      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+      "anchor": {"tests": ["modules/aws/memory:law:UrlEncodedKeysListBack"]}, "killers": ["modules/aws/memory:law:UrlEncodedKeysListBack"]
     },
     {
       "name": "aws-sigv4-header-not-sorted", "origin": "wf10 V-DISTILLED-AWS-SIGV4",

@@ -1,3 +1,5 @@
+import strings
+
 // ---------------------------------------------------------------- names
 
 // parseIdent parses a name. A keyword is never a name.
@@ -135,6 +137,27 @@ func parseFactClause(p mut parser) uint32 {
 	mkFactClause(&p.t, mark(p.t), fk, word, cond, whenPos, wh)
 }
 
+// firstRowOf is the row index of the first row of kind k in p, or -1.
+func firstRowOf(p Parsed, k uint8) int {
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == k {
+			return i
+		}
+	}
+	-1
+}
+
+// KeepsClauseKeepsItsWhen: a keeps clause preserves its optional when guard.
+test KeepsClauseKeepsItsWhen {
+	let src = "func f(a int) int keeps Live(a) when a > 0 { a }\n"
+	let p = Parse(src)
+	let i = firstRowOf(p, KFactClause)
+	assert !p.Failed && i >= 0
+	let id = NodeAt(p.Tree, i)
+	assert fixed(p.Tree, uint32(i), 4, 3) != uint32(0)
+	assert src[NodePos(p, id):NodeEnd(p, id)] == "keeps Live(a) when a > 0"
+}
+
 // parseSignatureWith is parseSignature with tps, an operation's own type
 // parameters already parsed (some of a KFieldList), or none; they become
 // word 8 of the signature's row (GENERIC-OP).
@@ -178,6 +201,32 @@ func parseSignatureWith(p mut parser, funcPos uint32, ctx int, lit bool, tps uin
 		pushW(&p.t, parseFactClause(p))
 	}
 	mkFuncType(&p.t, m, none, funcPos, params, results, nd, def, tps)
+}
+
+// FactClausesParseInSignature: given, gives and keeps are parsed in a signature.
+test FactClausesParseInSignature {
+	let p = Parse("func f(a int) int given a > 0 gives a >= 0 keeps a != 0 { a }\n")
+	let i = firstRowOf(p, KFuncType)
+	assert !p.Failed && i >= 0 && items(p.Tree, uint32(i), 9) == 3
+	let ft = FuncTypeOf(p.Tree, NodeAt(p.Tree, i))
+	assert FactClauseOf(p.Tree, Item(p.Tree, ft.Facts, 0)).Kind == FactGiven
+	assert FactClauseOf(p.Tree, Item(p.Tree, ft.Facts, 1)).Kind == FactGives
+	assert FactClauseOf(p.Tree, Item(p.Tree, ft.Facts, 2)).Kind == FactKeeps
+}
+
+// FactWordsAreResultTypes: given, gives and keeps stay legal result type
+// names unless followed by a fact clause expression.
+test FactWordsAreResultTypes {
+	for w in []string{"given", "gives", "keeps"} {
+		let p = Parse("func f() " + w + " { " + w + "{} }\n")
+		let i = firstRowOf(p, KFuncType)
+		assert !p.Failed && i >= 0 && rowsOf(p, KFactClause) == 0
+		let res = fixed(p.Tree, uint32(i), 9, 4)
+		assert res != uint32(0)
+		let field = int(item(p.Tree, res-uint32(1), 0))
+		let ty = fixed(p.Tree, uint32(field), 11, 1)
+		assert ty != uint32(0) && NameText(p, NodeAt(p.Tree, int(ty)-1)) == w
+	}
 }
 
 func atOldTakes(p mut parser, ctx int) bool {
@@ -414,6 +463,15 @@ func parseParameters(p mut parser, decl bool, lit bool) uint32 {
 // parameter list, `f func() needs A, B`: the entries from at on (of the
 // list's entries from base) have no type, and the one before them is a
 // named parameter whose type ends in a needs row.
+// OwnAsParameterName: in a named list, own T is a parameter named own (q168).
+test OwnAsParameterName {
+	let p = Parse("func f(own Holder, x int) int { x }\n")
+	let i = firstRowOf(p, KField)
+	assert !p.Failed && i >= 0 && otok(fixed(p.Tree, uint32(i), 11, 9)) == -1
+	let fd = FieldOf(p.Tree, NodeAt(p.Tree, i))
+	assert Len(fd.Names) == 1 && NameText(p, Item(p.Tree, fd.Names, 0)) == "own"
+}
+
 func needsComma(p mut parser, base int, at int) {
 	if at == base {
 		return
@@ -541,6 +599,18 @@ func pureClause(p mut parser) int {
 	at
 }
 
+// PureClauseBeforeParameterType: pure between a name and its type is the clause.
+test PureClauseBeforeParameterType {
+	let p = Parse("func Apply(f pure func(x int) int, h int) int { h }\n")
+	let mut pureFields = 0
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KField && fixed(p.Tree, uint32(i), 11, 8) != uint32(0) {
+			pureFields = pureFields + 1
+		}
+	}
+	assert !p.Failed && pureFields == 1
+}
+
 // ---------------------------------------------------------------- types
 
 // parseType parses a type.
@@ -657,9 +727,42 @@ func parseType1(p mut parser, ctx int) uint32 {
 	noNode
 }
 
+// EntryPrefixBeforeFunc: entry before func is the entry type's prefix.
+test EntryPrefixBeforeFunc {
+	let p = Parse("func f(g func(send entry func(int))) {}\n")
+	let mut entries = 0
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KFuncType && fixed(p.Tree, uint32(i), 9, 1) != uint32(0) {
+			entries = entries + 1
+		}
+	}
+	assert !p.Failed && entries == 1
+}
+
+// MutTypeKeepsItsToken: mut T is the borrow spelled mut, kept as written (q169).
+test MutTypeKeepsItsToken {
+	let p = Parse("func f(x mut Holder) int { 0 }\n")
+	let i = firstRowOf(p, KStarExpr)
+	assert !p.Failed && i >= 0 && TokText(p, int(p.Tree.tok[i])) == "mut"
+}
+
 // typeStarts reports whether a type may start with k: a name, a slice or
 // array, a pointer, or a function type (the Go parser's startsType).
 func typeStarts(k uint8) bool { k == Ident || k == LBrack || k == Mul || k == Mut || k == Func }
+
+// KeywordParameterSaysKeyword: a keyword where a parameter names itself is
+// reported as a keyword, not only as a missing type (PKG G5).
+test KeywordParameterSaysKeyword {
+	let out = lexOutcome("func count(in []int) int { 0 }\n", true)
+	assert strings.Contains(out, "\"in\"") && strings.Contains(out, "in is a keyword and is not a name; choose another name")
+}
+
+// KeywordBeforeMutSaysKeyword: a keyword before a mut type is still reported
+// as a keyword: mut starts a type, so own reads as the mode before mut T.
+test KeywordBeforeMutSaysKeyword {
+	let out = lexOutcome("func count(in mut Holder) int { 0 }\n", true)
+	assert strings.Contains(out, "\"in\"") && strings.Contains(out, "in is a keyword and is not a name; choose another name")
+}
 
 func parseFuncType(p mut parser, ctx int) uint32 {
 	let fn = want(p, Func)
@@ -787,6 +890,14 @@ func parseContextLit(p mut parser) uint32 {
 	}
 	let body = parseContextBody(p)
 	mkContextLit(&p.t, mark(p.t), c, fl, nd, body)
+}
+
+// ContextLiteralParsesFails: a context literal's fails row parses, before needs.
+test ContextLiteralParsesFails {
+	let p = Parse("func f() {\n\tlet c = context fails Missing needs Clock { Clock: Fixed{} }\n\t_ = c\n}\n")
+	let i = firstRowOf(p, KContextLit)
+	assert !p.Failed && i >= 0
+	assert fixed(p.Tree, uint32(i), 4, 1) != uint32(0) && fixed(p.Tree, uint32(i), 4, 2) != uint32(0)
 }
 
 // parseContextBody parses `{ entry, … }`.

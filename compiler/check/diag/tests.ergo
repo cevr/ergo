@@ -25,6 +25,45 @@ func StrayAsserts(files []bind.File, ps bind.Parents) []Diag {
 	out
 }
 
+// AStrayAssertIsRefusedOutsideTestsAndLaws: seed n places an assert in a
+// function body, a function literal's, or a function literal inside a
+// test body, and (n's pick) a second one in a test or a law body:
+// StrayAsserts reports the program one only, at the assert.
+law AStrayAssertIsRefusedOutsideTestsAndLaws(n int) {
+	let place = (n%3 + 3) % 3
+	let src = if place == 0 {
+		"func f() {\n\tassert true\n}\n"
+	} else if place == 1 {
+		"func f() {\n\tlet g = func() {\n\t\tassert true\n\t}\n\tg()\n}\n"
+	} else {
+		"test T {\n\tlet g = func() {\n\t\tassert true\n\t}\n\tg()\n}\n"
+	}
+	let quiet = if n/3%2 == 0 { "" } else if n/6%2 == 0 { "\ntest Q {\n\tassert true\n}\n" } else { "\nlaw Q(x int) {\n\tassert x == x\n}\n" }
+	let all = src + quiet
+	let p = syntax.Parse(all)
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: p}}
+	let ps = bind.BuildParents(files)
+	let want = []Diag{diag9Span(all, "assert true", CodeType, "assert stands only in a test or law body")}
+	!p.Failed && StrayAsserts(files, ps) == want
+}
+
+// AssertIsAdmittedInALawBody: seed n's top-level law body holds an assert
+// (n's pick of its shape, and whether a test body asserts too):
+// StrayAsserts admits both and reports nothing.
+law AssertIsAdmittedInALawBody(n int) {
+	let src = if n%2 == 0 {
+		"law Holds(x int) {\n\tassert x == x\n}\n"
+	} else {
+		"law Holds(seed int) {\n\tlet x = seed + 1\n\tassert x == x\n}\n"
+	}
+	let quiet = if n/2%2 == 0 { "" } else { "\ntest AlsoHolds {\n\tassert true\n}\n" }
+	let all = src + quiet
+	let p = syntax.Parse(all)
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: p}}
+	let ps = bind.BuildParents(files)
+	!p.Failed && StrayAsserts(files, ps) == []Diag{}
+}
+
 func assertAdmitted(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.Node]) bool {
 	let mut cur = bind.PNodeOf(ps, f, x)
 	for {
@@ -74,4 +113,24 @@ func TestNames(k []syntax.Parsed) []Diag {
 		}
 	}
 	out
+}
+
+// TestAndLawNamesShareOneNamespace: seed n's second declaration of Add (a
+// test after a test, a law after a test, a test after a law) is S108 at
+// its name, in one namespace, declaration order.
+law TestAndLawNamesShareOneNamespace(n int) {
+	let pick = (n%3 + 3) % 3
+	let a = if pick == 2 { "law Add() {\n\ttrue\n}\n" } else { "test Add {\n\tassert 1 == 1\n}\n" }
+	let b = if pick == 1 { "law Add() {\n\ttrue\n}\n" } else { "test Add {\n\tassert 2 == 2\n}\n" }
+	let src = a + "\n" + b
+	let p = syntax.Parse(src)
+	let msg = if pick == 0 {
+		"test Add is declared twice"
+	} else if pick == 1 {
+		"law Add is named like test Add"
+	} else {
+		"test Add is named like law Add"
+	}
+	let want = []Diag{diag9SpanLast(src, "Add", CodeType, msg)}
+	!p.Failed && TestNames([]syntax.Parsed{p}) == want
 }

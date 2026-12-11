@@ -1,0 +1,31 @@
+// A machine's decision returned as its variants of no fields, written bare
+// through the package that re-exports them (machines.Ignore,
+// machines.Reject): the k-th step's decision, matched and printed.
+import machines
+
+func step(k int) machines.Decision[int, int] {
+	if k == 0 {
+		return machines.Ignore
+	}
+	if k == 1 {
+		return machines.Reject
+	}
+	machines.Stay[int]{Next: k}
+}
+
+func tag(d machines.Decision[int, int]) string {
+	match d {
+	case machines.Ignore:
+		"ignore"
+	case machines.Reject:
+		"reject"
+	case machines.Stay[int] as s:
+		"stay:\(s.Next)"
+	case _:
+		"other"
+	}
+}
+
+func Main(argc int) string {
+	tag(step(0)) + " " + tag(step(1)) + " " + tag(step(2)) + "\n"
+}

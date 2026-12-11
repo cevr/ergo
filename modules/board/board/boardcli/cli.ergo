@@ -20,7 +20,7 @@ type Output = api.Output
 
 // Commands are the commands of board.Api, one per operation, in its order.
 func Commands() []flag.Command[Request] {
-	[]flag.Command[Request]{commandWhoami(), commandBoards(), commandChannels(), commandChannelCreate(), commandActors(), commandRead(), commandSearch(), commandPost(), commandThreadReply(), commandEdit(), commandDelete(), commandReact(), commandLabel(), commandAsk(), commandAskWithdraw(), commandTasksList(), commandTasksCreate(), commandTasksPlan(), commandTasksClaim(), commandTasksRenew(), commandTasksRelease(), commandTasksComplete(), commandTasksFail(), commandTasksBlock(), commandTasksUnblock(), commandTasksReopen(), commandTasksAssign(), commandTasksNeeds(), commandTasksCancel(), commandGrants(), commandGrantExplain(), commandGrantCreate(), commandGrantRevoke(), commandBoardCreate(), commandBoardRename(), commandBoardArchive(), commandTrustUpdate()}
+	[]flag.Command[Request]{commandWhoami(), commandBoards(), commandChannels(), commandChannelCreate(), commandActors(), commandRead(), commandSearch(), commandEvents(), commandWait(), commandPost(), commandThreadReply(), commandEdit(), commandDelete(), commandReact(), commandLabel(), commandAsk(), commandAskWithdraw(), commandTasksList(), commandTasksCreate(), commandTasksPlan(), commandTasksClaim(), commandTasksRenew(), commandTasksRelease(), commandTasksComplete(), commandTasksFail(), commandTasksBlock(), commandTasksUnblock(), commandTasksReopen(), commandTasksAssign(), commandTasksNeeds(), commandTasksCancel(), commandGrants(), commandGrantExplain(), commandGrantCreate(), commandGrantRevoke(), commandBoardCreate(), commandBoardRename(), commandBoardArchive(), commandTrustUpdate()}
 }
 
 func commandWhoami() flag.Command[Request] {
@@ -89,6 +89,31 @@ func commandSearch() flag.Command[Request] {
 	let usage = boardapi.Doc(boardapi.SearchOp)
 	flag.Command[Request]{Name: "search", Usage: usage, Set: flag.Set{Name: "search", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
 		boardapi.SearchRequest{Input: board.SearchInput{Board: f0.Get(v), Query: f1.Get(v), Channel: f2.Get(v), Limit: f3.Get(v)}}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandEvents() flag.Command[Request] {
+	let f0 = flag.OptionalString("board", "input.Board (option.Option[string])")
+	let f1 = flag.RequiredString("query", "input.Query (string)")
+	let f2 = flag.OptionalInt("after", "input.After (option.Option[int])")
+	let f3 = flag.OptionalInt("since", "input.Since (option.Option[int])")
+	let f4 = flag.OptionalInt("until", "input.Until (option.Option[int])")
+	let f5 = flag.OptionalInt("within-ms", "input.WithinMs (option.Option[int])")
+	let f6 = flag.OptionalInt("limit", "input.Limit (option.Option[int])")
+	let usage = boardapi.Doc(boardapi.EventsOp)
+	flag.Command[Request]{Name: "events", Usage: usage, Set: flag.Set{Name: "events", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		boardapi.EventsRequest{Input: board.EventsInput{Board: f0.Get(v), Query: f1.Get(v), After: f2.Get(v), Since: f3.Get(v), Until: f4.Get(v), WithinMs: f5.Get(v), Limit: f6.Get(v)}}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandWait() flag.Command[Request] {
+	let f0 = flag.OptionalString("board", "input.Board (option.Option[string])")
+	let f1 = flag.RequiredString("query", "input.Query (string)")
+	let f2 = flag.OptionalInt("after", "input.After (option.Option[int])")
+	let f3 = flag.OptionalInt("timeout-ms", "input.TimeoutMs (option.Option[int])")
+	let usage = boardapi.Doc(boardapi.WaitOp)
+	flag.Command[Request]{Name: "wait", Usage: usage, Set: flag.Set{Name: "wait", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		boardapi.WaitRequest{Input: board.WaitInput{Board: f0.Get(v), Query: f1.Get(v), After: f2.Get(v), TimeoutMs: f3.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -465,6 +490,14 @@ func Parse(args []string) Request fails flag.Failure {
 		let c = commandSearch()
 		let v = try flag.Parse(flag.Set{..c.Set, Name: "board search"}, slices.Slice(args, 1, args.Len()))
 		try c.Build(v)
+	case "events":
+		let c = commandEvents()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "board events"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "wait":
+		let c = commandWait()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "board wait"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
 	case "post":
 		let c = commandPost()
 		let v = try flag.Parse(flag.Set{..c.Set, Name: "board post"}, slices.Slice(args, 1, args.Len()))
@@ -697,6 +730,59 @@ func Print(r Request) []string {
 		match x.Input.Limit {
 		case option.Some[int] as s:
 			out = out.Append("-limit=\(s.Value)")
+		case option.None:
+		}
+		out
+	case boardapi.EventsRequest as x:
+		let mut out = []string{"events"}
+		match x.Input.Board {
+		case option.Some[string] as s:
+			out = out.Append("-board=\(s.Value)")
+		case option.None:
+		}
+		out = out.Append("-query=\(x.Input.Query)")
+		match x.Input.After {
+		case option.Some[int] as s:
+			out = out.Append("-after=\(s.Value)")
+		case option.None:
+		}
+		match x.Input.Since {
+		case option.Some[int] as s:
+			out = out.Append("-since=\(s.Value)")
+		case option.None:
+		}
+		match x.Input.Until {
+		case option.Some[int] as s:
+			out = out.Append("-until=\(s.Value)")
+		case option.None:
+		}
+		match x.Input.WithinMs {
+		case option.Some[int] as s:
+			out = out.Append("-within-ms=\(s.Value)")
+		case option.None:
+		}
+		match x.Input.Limit {
+		case option.Some[int] as s:
+			out = out.Append("-limit=\(s.Value)")
+		case option.None:
+		}
+		out
+	case boardapi.WaitRequest as x:
+		let mut out = []string{"wait"}
+		match x.Input.Board {
+		case option.Some[string] as s:
+			out = out.Append("-board=\(s.Value)")
+		case option.None:
+		}
+		out = out.Append("-query=\(x.Input.Query)")
+		match x.Input.After {
+		case option.Some[int] as s:
+			out = out.Append("-after=\(s.Value)")
+		case option.None:
+		}
+		match x.Input.TimeoutMs {
+		case option.Some[int] as s:
+			out = out.Append("-timeout-ms=\(s.Value)")
 		case option.None:
 		}
 		out
@@ -1227,6 +1313,14 @@ func Show(o boardapi.Outcome, asJSON bool, p Policy) Output {
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
 			api.Answer(asJSON, encoded, encoded)
+		case boardapi.EventsReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			api.Answer(asJSON, encoded, encoded)
+		case boardapi.WaitReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.PostReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
@@ -1454,6 +1548,12 @@ func Read(r Request, out Output) boardapi.Outcome fails rpc.Transport {
 		case boardapi.SearchRequest:
 			let v = try rpc.Decode[board.SearchReply]("value", text)
 			boardapi.Done{Reply: boardapi.SearchReply{Value: v}}
+		case boardapi.EventsRequest:
+			let v = try rpc.Decode[board.EventsReply]("value", text)
+			boardapi.Done{Reply: boardapi.EventsReply{Value: v}}
+		case boardapi.WaitRequest:
+			let v = try rpc.Decode[board.WaitReply]("value", text)
+			boardapi.Done{Reply: boardapi.WaitReply{Value: v}}
 		case boardapi.PostRequest:
 			let v = try rpc.Decode[board.PostReply]("value", text)
 			boardapi.Done{Reply: boardapi.PostReply{Value: v}}
@@ -1683,6 +1783,46 @@ func Read(r Request, out Output) boardapi.Outcome fails rpc.Transport {
 				boardapi.Rejected{Failure: boardapi.Invalid{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the command line answered Search with an undeclared failure: " + text}
+			}
+		case boardapi.EventsRequest:
+			match rpc.TagOf(text) {
+			case "Unauthenticated":
+				let e = try rpc.Decode[board.Unauthenticated]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Unauthenticated{E: e}}
+			case "Gone":
+				let e = try rpc.Decode[board.Gone]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Gone{E: e}}
+			case "BoardNotFound":
+				let e = try rpc.Decode[board.BoardNotFound]("failure", text)
+				boardapi.Rejected{Failure: boardapi.BoardNotFound{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[board.StoreFailed]("failure", text)
+				boardapi.Rejected{Failure: boardapi.StoreFailed{E: e}}
+			case "Invalid":
+				let e = try rpc.Decode[board.Invalid]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Invalid{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered Events with an undeclared failure: " + text}
+			}
+		case boardapi.WaitRequest:
+			match rpc.TagOf(text) {
+			case "Unauthenticated":
+				let e = try rpc.Decode[board.Unauthenticated]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Unauthenticated{E: e}}
+			case "Gone":
+				let e = try rpc.Decode[board.Gone]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Gone{E: e}}
+			case "BoardNotFound":
+				let e = try rpc.Decode[board.BoardNotFound]("failure", text)
+				boardapi.Rejected{Failure: boardapi.BoardNotFound{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[board.StoreFailed]("failure", text)
+				boardapi.Rejected{Failure: boardapi.StoreFailed{E: e}}
+			case "Invalid":
+				let e = try rpc.Decode[board.Invalid]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Invalid{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered Wait with an undeclared failure: " + text}
 			}
 		case boardapi.PostRequest:
 			match rpc.TagOf(text) {
@@ -2799,7 +2939,7 @@ func RunOnTerminal(args []string, p Policy) Output needs board.Api | term.Termin
 
 // Completion is the script that completes board's commands in shell.
 func Completion(shell api.Shell) string {
-	api.Completion("board", shell, []api.Entry{api.Entry{Name: boardapi.Name(boardapi.WhoamiOp), Doc: boardapi.Doc(boardapi.WhoamiOp)}, api.Entry{Name: boardapi.Name(boardapi.BoardsOp), Doc: boardapi.Doc(boardapi.BoardsOp)}, api.Entry{Name: boardapi.Name(boardapi.ChannelsOp), Doc: boardapi.Doc(boardapi.ChannelsOp)}, api.Entry{Name: boardapi.Name(boardapi.ChannelCreateOp), Doc: boardapi.Doc(boardapi.ChannelCreateOp)}, api.Entry{Name: boardapi.Name(boardapi.ActorsOp), Doc: boardapi.Doc(boardapi.ActorsOp)}, api.Entry{Name: boardapi.Name(boardapi.ReadOp), Doc: boardapi.Doc(boardapi.ReadOp)}, api.Entry{Name: boardapi.Name(boardapi.SearchOp), Doc: boardapi.Doc(boardapi.SearchOp)}, api.Entry{Name: boardapi.Name(boardapi.PostOp), Doc: boardapi.Doc(boardapi.PostOp)}, api.Entry{Name: boardapi.Name(boardapi.ThreadReplyOp), Doc: boardapi.Doc(boardapi.ThreadReplyOp)}, api.Entry{Name: boardapi.Name(boardapi.EditOp), Doc: boardapi.Doc(boardapi.EditOp)}, api.Entry{Name: boardapi.Name(boardapi.DeleteOp), Doc: boardapi.Doc(boardapi.DeleteOp)}, api.Entry{Name: boardapi.Name(boardapi.ReactOp), Doc: boardapi.Doc(boardapi.ReactOp)}, api.Entry{Name: boardapi.Name(boardapi.LabelOp), Doc: boardapi.Doc(boardapi.LabelOp)}, api.Entry{Name: boardapi.Name(boardapi.AskOp), Doc: boardapi.Doc(boardapi.AskOp)}, api.Entry{Name: boardapi.Name(boardapi.AskWithdrawOp), Doc: boardapi.Doc(boardapi.AskWithdrawOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksListOp), Doc: boardapi.Doc(boardapi.TasksListOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksCreateOp), Doc: boardapi.Doc(boardapi.TasksCreateOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksPlanOp), Doc: boardapi.Doc(boardapi.TasksPlanOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksClaimOp), Doc: boardapi.Doc(boardapi.TasksClaimOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksRenewOp), Doc: boardapi.Doc(boardapi.TasksRenewOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksReleaseOp), Doc: boardapi.Doc(boardapi.TasksReleaseOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksCompleteOp), Doc: boardapi.Doc(boardapi.TasksCompleteOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksFailOp), Doc: boardapi.Doc(boardapi.TasksFailOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksBlockOp), Doc: boardapi.Doc(boardapi.TasksBlockOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksUnblockOp), Doc: boardapi.Doc(boardapi.TasksUnblockOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksReopenOp), Doc: boardapi.Doc(boardapi.TasksReopenOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksAssignOp), Doc: boardapi.Doc(boardapi.TasksAssignOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksNeedsOp), Doc: boardapi.Doc(boardapi.TasksNeedsOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksCancelOp), Doc: boardapi.Doc(boardapi.TasksCancelOp)}, api.Entry{Name: boardapi.Name(boardapi.GrantsOp), Doc: boardapi.Doc(boardapi.GrantsOp)}, api.Entry{Name: boardapi.Name(boardapi.GrantExplainOp), Doc: boardapi.Doc(boardapi.GrantExplainOp)}, api.Entry{Name: boardapi.Name(boardapi.GrantCreateOp), Doc: boardapi.Doc(boardapi.GrantCreateOp)}, api.Entry{Name: boardapi.Name(boardapi.GrantRevokeOp), Doc: boardapi.Doc(boardapi.GrantRevokeOp)}, api.Entry{Name: boardapi.Name(boardapi.BoardCreateOp), Doc: boardapi.Doc(boardapi.BoardCreateOp)}, api.Entry{Name: boardapi.Name(boardapi.BoardRenameOp), Doc: boardapi.Doc(boardapi.BoardRenameOp)}, api.Entry{Name: boardapi.Name(boardapi.BoardArchiveOp), Doc: boardapi.Doc(boardapi.BoardArchiveOp)}, api.Entry{Name: boardapi.Name(boardapi.TrustUpdateOp), Doc: boardapi.Doc(boardapi.TrustUpdateOp)}})
+	api.Completion("board", shell, []api.Entry{api.Entry{Name: boardapi.Name(boardapi.WhoamiOp), Doc: boardapi.Doc(boardapi.WhoamiOp)}, api.Entry{Name: boardapi.Name(boardapi.BoardsOp), Doc: boardapi.Doc(boardapi.BoardsOp)}, api.Entry{Name: boardapi.Name(boardapi.ChannelsOp), Doc: boardapi.Doc(boardapi.ChannelsOp)}, api.Entry{Name: boardapi.Name(boardapi.ChannelCreateOp), Doc: boardapi.Doc(boardapi.ChannelCreateOp)}, api.Entry{Name: boardapi.Name(boardapi.ActorsOp), Doc: boardapi.Doc(boardapi.ActorsOp)}, api.Entry{Name: boardapi.Name(boardapi.ReadOp), Doc: boardapi.Doc(boardapi.ReadOp)}, api.Entry{Name: boardapi.Name(boardapi.SearchOp), Doc: boardapi.Doc(boardapi.SearchOp)}, api.Entry{Name: boardapi.Name(boardapi.EventsOp), Doc: boardapi.Doc(boardapi.EventsOp)}, api.Entry{Name: boardapi.Name(boardapi.WaitOp), Doc: boardapi.Doc(boardapi.WaitOp)}, api.Entry{Name: boardapi.Name(boardapi.PostOp), Doc: boardapi.Doc(boardapi.PostOp)}, api.Entry{Name: boardapi.Name(boardapi.ThreadReplyOp), Doc: boardapi.Doc(boardapi.ThreadReplyOp)}, api.Entry{Name: boardapi.Name(boardapi.EditOp), Doc: boardapi.Doc(boardapi.EditOp)}, api.Entry{Name: boardapi.Name(boardapi.DeleteOp), Doc: boardapi.Doc(boardapi.DeleteOp)}, api.Entry{Name: boardapi.Name(boardapi.ReactOp), Doc: boardapi.Doc(boardapi.ReactOp)}, api.Entry{Name: boardapi.Name(boardapi.LabelOp), Doc: boardapi.Doc(boardapi.LabelOp)}, api.Entry{Name: boardapi.Name(boardapi.AskOp), Doc: boardapi.Doc(boardapi.AskOp)}, api.Entry{Name: boardapi.Name(boardapi.AskWithdrawOp), Doc: boardapi.Doc(boardapi.AskWithdrawOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksListOp), Doc: boardapi.Doc(boardapi.TasksListOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksCreateOp), Doc: boardapi.Doc(boardapi.TasksCreateOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksPlanOp), Doc: boardapi.Doc(boardapi.TasksPlanOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksClaimOp), Doc: boardapi.Doc(boardapi.TasksClaimOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksRenewOp), Doc: boardapi.Doc(boardapi.TasksRenewOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksReleaseOp), Doc: boardapi.Doc(boardapi.TasksReleaseOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksCompleteOp), Doc: boardapi.Doc(boardapi.TasksCompleteOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksFailOp), Doc: boardapi.Doc(boardapi.TasksFailOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksBlockOp), Doc: boardapi.Doc(boardapi.TasksBlockOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksUnblockOp), Doc: boardapi.Doc(boardapi.TasksUnblockOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksReopenOp), Doc: boardapi.Doc(boardapi.TasksReopenOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksAssignOp), Doc: boardapi.Doc(boardapi.TasksAssignOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksNeedsOp), Doc: boardapi.Doc(boardapi.TasksNeedsOp)}, api.Entry{Name: boardapi.Name(boardapi.TasksCancelOp), Doc: boardapi.Doc(boardapi.TasksCancelOp)}, api.Entry{Name: boardapi.Name(boardapi.GrantsOp), Doc: boardapi.Doc(boardapi.GrantsOp)}, api.Entry{Name: boardapi.Name(boardapi.GrantExplainOp), Doc: boardapi.Doc(boardapi.GrantExplainOp)}, api.Entry{Name: boardapi.Name(boardapi.GrantCreateOp), Doc: boardapi.Doc(boardapi.GrantCreateOp)}, api.Entry{Name: boardapi.Name(boardapi.GrantRevokeOp), Doc: boardapi.Doc(boardapi.GrantRevokeOp)}, api.Entry{Name: boardapi.Name(boardapi.BoardCreateOp), Doc: boardapi.Doc(boardapi.BoardCreateOp)}, api.Entry{Name: boardapi.Name(boardapi.BoardRenameOp), Doc: boardapi.Doc(boardapi.BoardRenameOp)}, api.Entry{Name: boardapi.Name(boardapi.BoardArchiveOp), Doc: boardapi.Doc(boardapi.BoardArchiveOp)}, api.Entry{Name: boardapi.Name(boardapi.TrustUpdateOp), Doc: boardapi.Doc(boardapi.TrustUpdateOp)}})
 }
 
 // Wire is the command line as a transport of the hub's calls.

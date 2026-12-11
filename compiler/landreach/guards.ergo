@@ -1,0 +1,514 @@
+// Package landreach is the pure-Ergo twin of scripts/land/reach's guard
+// table (scripts/land/reach.tsv), its path-glob matcher and the memory
+// scope every emitted check line runs in. The Go program stays the
+// reference until the reach command's Ergo entry replaces it; the law at
+// the foot of this file holds the twin to the Go semantics and to the
+// checked rows of the real table.
+
+import strconv
+import strings
+
+// BadGuard is a malformed guard-table row; Message is the Go loader's
+// error text for the row.
+type BadGuard { Message string }
+
+// Guard is one reach.tsv row: a path GLOB and the cross-tree COMMAND a
+// changed path matching it reaches. A '*' in Glob captures (see
+// MatchGuard) and {1} in Cmd is replaced by that capture.
+type Guard { Glob string, Cmd string }
+
+// globCaptures reports whether glob has a single-segment '*' capture: a
+// segment equal to "**" is not a capture (the Go compileGlob compiles it
+// to a non-capturing folder match), every other '*' captures.
+func globCaptures(glob string) bool {
+	for seg in strings.Split(glob, "/") {
+		if seg != "**" && strings.Contains(seg, "*") {
+			return true
+		}
+	}
+	false
+}
+
+// ParseGuards parses a guard table's text. Blank lines and lines whose
+// trimmed text starts with '#' are skipped; every other line must be
+// exactly GLOB<TAB>COMMAND with both fields non-blank, and a COMMAND
+// naming {1} needs a '*' capture in its GLOB. The first bad row fails
+// with its 1-based line number, as the Go loader does.
+func ParseGuards(file string, text string) []Guard fails BadGuard {
+	let mut out = []Guard{}
+	let lines = strings.Split(text, "\n")
+	for idx in 0..lines.Len() {
+		let n = idx + 1
+		let line = strings.TrimSuffix(lines[idx], "\r")
+		let trimmed = strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		let fields = strings.Split(line, "\t")
+		if fields.Len() != 2 || strings.TrimSpace(fields[0]) == "" || strings.TrimSpace(fields[1]) == "" {
+			return BadGuard{Message: "\(file):\(n): want GLOB\tCOMMAND"}
+		}
+		if strings.Contains(fields[1], "{1}") && !globCaptures(fields[0]) {
+			return BadGuard{Message: "\(file):\(n): command names {1} but \(strconv.Quote(fields[0])) captures nothing"}
+		}
+		out = out.Append(Guard{Glob: fields[0], Cmd: fields[1]})
+	}
+	out
+}
+
+// hit is one matcher attempt: Ok is the match, and Cap is the first '*'
+// capture when Has says one was recorded on this path.
+type hit { Ok bool, Has bool, Cap string }
+
+// MatchGuard reports whether p matches g's glob, under the Go
+// compileGlob semantics: '**' matches zero or more folders, '*' matches
+// within one folder and captures, '?' matches one non-'/' byte, every
+// other byte matches literally. It returns the first '*' capture, or ""
+// when the glob captures nothing or p does not match.
+func MatchGuard(g Guard, p string) (bool, string) {
+	let r = matchSegs(strings.Split(g.Glob, "/"), 0, p, 0, false, "")
+	if r.Ok {
+		return (true, r.Cap)
+	}
+	(false, "")
+}
+
+// matchSegs matches pattern segments segs[i:] against p[pos:], trying
+// the Go regexp's greedy alternatives first (a non-final '**' eats as
+// many folders as it can, so the first '*' capture is the one the
+// leftmost-first search finds).
+func matchSegs(segs []string, i int, p string, pos int, has bool, cap string) hit {
+	if i >= segs.Len() {
+		return hit{Ok: pos == p.Len(), Has: has, Cap: cap}
+	}
+	let seg = segs[i]
+	if seg == "**" {
+		if i == segs.Len()-1 {
+			if i == 0 {
+				return hit{Ok: true, Has: has, Cap: cap}
+			}
+			let ok = pos == p.Len() || (pos < p.Len() && p[pos] == byte('/'))
+			return hit{Ok: ok, Has: has, Cap: cap}
+		}
+		let mut ends = []int{}
+		let mut start = pos
+		for start < p.Len() {
+			let rel = strings.IndexByte(strings.Slice(p, start, p.Len()), byte('/'))
+			if rel < 0 {
+				break
+			}
+			let slash = start + rel
+			if slash == start {
+				break
+			}
+			ends = ends.Append(slash + 1)
+			start = slash + 1
+		}
+		let mut j = ends.Len() - 1
+		for j >= 0 {
+			let r = matchSegs(segs, i+1, p, ends[j], has, cap)
+			if r.Ok {
+				return r
+			}
+			j = j - 1
+		}
+		return matchSegs(segs, i+1, p, pos, has, cap)
+	}
+	let mut start = pos
+	if i > 0 && segs[i-1] != "**" {
+		if pos >= p.Len() || p[pos] != byte('/') {
+			return hit{Ok: false, Has: has, Cap: cap}
+		}
+		start = pos + 1
+	}
+	matchInSeg(segs, i, 0, p, start, has, cap)
+}
+
+// matchInSeg matches segment segs[i] at pattern byte j against p[pos:],
+// then continues with the next segment. A '*' tries its longest
+// within-folder take first and records the capture when it is the
+// glob's first '*'.
+func matchInSeg(segs []string, i int, j int, p string, pos int, has bool, cap string) hit {
+	let seg = segs[i]
+	if j >= seg.Len() {
+		return matchSegs(segs, i+1, p, pos, has, cap)
+	}
+	let c = seg[j]
+	if c == byte('*') {
+		let mut max = 0
+		for pos+max < p.Len() && p[pos+max] != byte('/') {
+			max = max + 1
+		}
+		let mut take = max
+		for take >= 0 {
+			let mut nhas = has
+			let mut ncap = cap
+			if !has {
+				nhas = true
+				ncap = strings.Slice(p, pos, pos+take)
+			}
+			let r = matchInSeg(segs, i, j+1, p, pos+take, nhas, ncap)
+			if r.Ok {
+				return r
+			}
+			take = take - 1
+		}
+		return hit{Ok: false, Has: has, Cap: cap}
+	}
+	if c == byte('?') {
+		if pos < p.Len() && p[pos] != byte('/') {
+			return matchInSeg(segs, i, j+1, p, pos+1, has, cap)
+		}
+		return hit{Ok: false, Has: has, Cap: cap}
+	}
+	if pos < p.Len() && p[pos] == c {
+		return matchInSeg(segs, i, j+1, p, pos+1, has, cap)
+	}
+	hit{Ok: false, Has: has, Cap: cap}
+}
+
+// GuardCommand is g's command with every {1} replaced by capture.
+func GuardCommand(g Guard, capture string) string { strings.ReplaceAll(g.Cmd, "{1}", capture) }
+
+// ScopeLine wraps a check line in the systemd memory scope every reach
+// line runs in: 24G for the heavy selfhostcheck and nb2agree checks, 8G
+// otherwise. A line already naming MemoryMax= is already scoped and is
+// returned unchanged.
+func ScopeLine(line string) string {
+	if strings.Contains(line, "MemoryMax=") {
+		return line
+	}
+	let mut mem = "8G"
+	if strings.Contains(line, "selfhostcheck") || strings.Contains(line, "nb2agree") {
+		mem = "24G"
+	}
+	"systemd-run --user --scope -q -p MemoryMax=" + mem + " -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 " + line
+}
+
+// ShellQuote is the Go shellQuote: s unchanged unless it holds a
+// character sh treats specially.
+func ShellQuote(s string) string {
+	if s == "" {
+		return "''"
+	}
+	if strings.IndexAny(s, " \t\"'\\$%;|&<>#~*?[](){}!") < 0 {
+		return s
+	}
+	"'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
+}
+
+// matchIs is MatchGuard(glob, p) == (wantOK, wantCap).
+func matchIs(glob string, p string, wantOK bool, wantCap string) bool {
+	let (ok, capture) = MatchGuard(Guard{Glob: glob, Cmd: ""}, p)
+	ok == wantOK && capture == wantCap
+}
+
+// badGuardRow is the BadGuard message ParseGuards gives text, or "" when
+// the text parses.
+func badGuardRow(text string) string {
+	let mut msg = ""
+	let _ = ParseGuards("f", text) catch {
+	case BadGuard as e:
+		msg = e.Message
+		[]Guard{}
+	}
+	msg
+}
+
+// GuardGlobsCaptureAndScopeAsReach: the twin parses the real
+// scripts/land/reach.tsv rows (skipping its comments and blanks),
+// refuses bad tab counts and a {1} with no '*' capture (a '**' is not
+// one), matches globs as the Go compileGlob does (first '*' capture
+// greedy, '**' folders greedy, '*' never crossing '/'), substitutes
+// {1}, wraps check lines in the 8G/24G scope exactly once, and quotes
+// shell words only when they need it.
+law GuardGlobsCaptureAndScopeAsReach(seed uint64) {
+	let rows = []Guard{
+		Guard{Glob: "compiler/nb2/emit/**", Cmd: "go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front"},
+		Guard{Glob: "compiler/nb2/mir/**", Cmd: "go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front"},
+		Guard{Glob: "compiler/nb2/cmd/nb2/**", Cmd: "go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front"},
+		Guard{Glob: "compiler/nb2/fromcheck/**", Cmd: "go test -count=1 -timeout 1800s -run '^(TestNb2FbSharesItsPackage|TestNb2FbTransitiveCloneReach)$' ./internal/selfhostcheck"},
+		Guard{Glob: "std/**", Cmd: "go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib"},
+		Guard{Glob: "modules/*/**", Cmd: "go run ./scripts/examples -modules {1}"},
+		Guard{Glob: "**/testdata/mutants.json", Cmd: "go run ./scripts/residue"},
+		Guard{Glob: "cmd/ergo/test*", Cmd: "go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo"},
+		Guard{Glob: "compiler/testexec/**", Cmd: "go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo"},
+		Guard{Glob: "runtime/v1/**", Cmd: "go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo"},
+	}
+	let mut text = "# scripts/land/reach.tsv: the checked rows\n\n"
+	for r in rows {
+		text = text + r.Glob + "\t" + r.Cmd + "\n"
+	}
+	let guards = ParseGuards("scripts/land/reach.tsv", text) catch {
+	case BadGuard:
+		return false
+	}
+	if guards.Len() != rows.Len() {
+		return false
+	}
+	for i in 0..rows.Len() {
+		if guards[i].Glob != rows[i].Glob || guards[i].Cmd != rows[i].Cmd {
+			return false
+		}
+	}
+	let commented = ParseGuards("f", "# a comment\n\n   \n   # indented comment\na/**\tcheck a\n") catch {
+	case BadGuard:
+		return false
+	}
+	if commented.Len() != 1 || commented[0].Glob != "a/**" || commented[0].Cmd != "check a" {
+		return false
+	}
+	if badGuardRow("no-tab-here\n") != "f:1: want GLOB\tCOMMAND" {
+		return false
+	}
+	if badGuardRow("a\tb\tc\n") != "f:1: want GLOB\tCOMMAND" {
+		return false
+	}
+	if badGuardRow("# c\n\nglob\t\n") != "f:3: want GLOB\tCOMMAND" {
+		return false
+	}
+	if badGuardRow("\tcmd\n") != "f:1: want GLOB\tCOMMAND" {
+		return false
+	}
+	if badGuardRow("**\tcheck {1}\n") != "f:1: command names {1} but \"**\" captures nothing" {
+		return false
+	}
+	if badGuardRow("a/**\tcheck {1}\n") != "f:1: command names {1} but \"a/**\" captures nothing" {
+		return false
+	}
+	let withCap = ParseGuards("f", "modules/*/**\tgo -modules {1} again {1}\n") catch {
+	case BadGuard:
+		return false
+	}
+	if withCap.Len() != 1 || GuardCommand(withCap[0], "git") != "go -modules git again git" {
+		return false
+	}
+	if GuardCommand(Guard{Glob: "a/**", Cmd: "check a"}, "git") != "check a" {
+		return false
+	}
+	let starStarA = ParseGuards("f", "**a\tcheck {1}\n") catch {
+	case BadGuard:
+		return false
+	}
+	if starStarA.Len() != 1 {
+		return false
+	}
+	if !matchIs("compiler/nb2/emit/**", "compiler/nb2/emit/emit.ergo", true, "") {
+		return false
+	}
+	if !matchIs("compiler/nb2/emit/**", "compiler/nb2/emit", true, "") {
+		return false
+	}
+	if !matchIs("compiler/nb2/emit/**", "compiler/nb2/emitx/e.ergo", false, "") {
+		return false
+	}
+	if !matchIs("compiler/nb2/emit/**", "compiler/nb2/mir/mir.ergo", false, "") {
+		return false
+	}
+	if !matchIs("modules/*/**", "modules/git/locks/locks.ergo", true, "git") {
+		return false
+	}
+	if !matchIs("modules/*/**", "modules/git", true, "git") {
+		return false
+	}
+	if !matchIs("modules/*/**", "modules//locks", true, "") {
+		return false
+	}
+	if !matchIs("modules/*/x", "modules/git/x", true, "git") {
+		return false
+	}
+	if !matchIs("modules/*/x", "modules/git/y", false, "") {
+		return false
+	}
+	if !matchIs("modules/*/x", "modules/git/x/y", false, "") {
+		return false
+	}
+	if !matchIs("**/testdata/mutants.json", "scripts/land/testdata/mutants.json", true, "") {
+		return false
+	}
+	if !matchIs("**/testdata/mutants.json", "testdata/mutants.json", true, "") {
+		return false
+	}
+	if !matchIs("**/testdata/mutants.json", "a/testdata/mutants.json.bak", false, "") {
+		return false
+	}
+	if !matchIs("**/testdata/mutants.json", "/testdata/mutants.json", false, "") {
+		return false
+	}
+	if !matchIs("cmd/ergo/test*", "cmd/ergo/test.go", true, ".go") {
+		return false
+	}
+	if !matchIs("cmd/ergo/test*", "cmd/ergo/test", true, "") {
+		return false
+	}
+	if !matchIs("cmd/ergo/test*", "cmd/ergo/test/a", false, "") {
+		return false
+	}
+	if !matchIs("cmd/ergo/test*", "cmd/ergo/testing", true, "ing") {
+		return false
+	}
+	if !matchIs("*.txt", "a/b.txt", false, "") {
+		return false
+	}
+	if !matchIs("*.txt", "b.txt", true, "b") {
+		return false
+	}
+	if !matchIs("a*c", "a/bc", false, "") {
+		return false
+	}
+	if !matchIs("a?c", "abc", true, "") {
+		return false
+	}
+	if !matchIs("a?c", "ac", false, "") {
+		return false
+	}
+	if !matchIs("a?c", "a/c", false, "") {
+		return false
+	}
+	if !matchIs("compiler/?/x", "compiler/a/x", true, "") {
+		return false
+	}
+	if !matchIs("compiler/?/x", "compiler/ab/x", false, "") {
+		return false
+	}
+	if !matchIs("compiler/?/x", "compiler//x", false, "") {
+		return false
+	}
+	if !matchIs("**", "a/b/c", true, "") {
+		return false
+	}
+	if !matchIs("**", "", true, "") {
+		return false
+	}
+	if !matchIs("a/**", "a", true, "") {
+		return false
+	}
+	if !matchIs("a/**", "a/", true, "") {
+		return false
+	}
+	if !matchIs("a/**", "a/b/c", true, "") {
+		return false
+	}
+	if !matchIs("a/**", "ab", false, "") {
+		return false
+	}
+	if !matchIs("a/**", "a-b", false, "") {
+		return false
+	}
+	if !matchIs("**/*/**", "a/b/c/d", true, "d") {
+		return false
+	}
+	if !matchIs("**/*/**", "a", true, "a") {
+		return false
+	}
+	if !matchIs("**/*/**", "", true, "") {
+		return false
+	}
+	if !matchIs("a/**/b", "ab", true, "") {
+		return false
+	}
+	if !matchIs("a/**/b", "ax/b", true, "") {
+		return false
+	}
+	if !matchIs("a/**/b", "a/b", false, "") {
+		return false
+	}
+	if !matchIs("a/**/b", "a/x/b", false, "") {
+		return false
+	}
+	if !matchIs("*a*", "xaYaa", true, "xaYa") {
+		return false
+	}
+	if !matchIs("a*b*c", "aXbYbc", true, "XbY") {
+		return false
+	}
+	if !matchIs("*/**", "a", true, "a") {
+		return false
+	}
+	if !matchIs("*/**", "a/b", true, "a") {
+		return false
+	}
+	if !matchIs("*/**", "", true, "") {
+		return false
+	}
+	if !matchIs("std/**", "std/http/http.ergo", true, "") {
+		return false
+	}
+	if !matchIs("std/**", "stdx/a", false, "") {
+		return false
+	}
+	if !matchIs("", "", true, "") {
+		return false
+	}
+	if !matchIs("", "a", false, "") {
+		return false
+	}
+	if !matchIs("a//b", "a//b", true, "") {
+		return false
+	}
+	if !matchIs("a//b", "a/b", false, "") {
+		return false
+	}
+	if !matchIs("**a", "xxa", true, "xx") {
+		return false
+	}
+	if !matchIs("a**b", "aXYb", true, "XY") {
+		return false
+	}
+	let names = []string{"git", "locks", "nb2", "stdx", "amod", "emit"}
+	for k in 0..6 {
+		let nm = names[int((seed+uint64(k))%uint64(names.Len()))]
+		if !matchIs("modules/"+nm+"/**", "modules/"+nm+"/locks/locks.ergo", true, "") {
+			return false
+		}
+		if !matchIs("modules/"+nm+"/**", "modules/other/locks.ergo", false, "") {
+			return false
+		}
+		if !matchIs("modules/*/x", "modules/"+nm+"/x", true, nm) {
+			return false
+		}
+		if !matchIs("modules/*/x", "modules/"+nm+"/y", false, "") {
+			return false
+		}
+	}
+	let scoped8 = "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 "
+	let scoped24 = "systemd-run --user --scope -q -p MemoryMax=24G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 "
+	if ScopeLine("go test ./foo") != scoped8+"go test ./foo" {
+		return false
+	}
+	if ScopeLine("go test ./internal/selfhostcheck") != scoped24+"go test ./internal/selfhostcheck" {
+		return false
+	}
+	if ScopeLine("go run ./scripts/nb2agree -x") != scoped24+"go run ./scripts/nb2agree -x" {
+		return false
+	}
+	let pre = scoped8 + "go test ./foo"
+	if ScopeLine(pre) != pre {
+		return false
+	}
+	if ScopeLine(ScopeLine("go test ./foo")) != pre {
+		return false
+	}
+	if ShellQuote("") != "''" {
+		return false
+	}
+	if ShellQuote("abc-1/x.y") != "abc-1/x.y" {
+		return false
+	}
+	if ShellQuote("a b") != "'a b'" {
+		return false
+	}
+	if ShellQuote("a;b") != "'a;b'" {
+		return false
+	}
+	if ShellQuote("a*b") != "'a*b'" {
+		return false
+	}
+	if ShellQuote("a'b") != "'"+"a"+"'\\''"+"b"+"'" {
+		return false
+	}
+	if ShellQuote("$HOME") != "'$HOME'" {
+		return false
+	}
+	true
+}

@@ -1,4 +1,5 @@
 #include "ergo_rt.h"
+#include "ergo_os.h"
 
 /* Main's stack (NB2-MAIN-STACK; docs/specs/native-backend/architecture.md,
    "Fiber stacks and actor density"). Main runs on one region the entry
@@ -6,7 +7,9 @@
    Its size: 1 GiB (Go's goroutine limit, 1e9 bytes, rounded to a power
    of two), or a quarter of RLIMIT_AS when that is smaller, so the heap
    keeps the rest; below 8 MiB no region is mapped and Main stays on the
-   kernel's stack, its limit taken from RLIMIT_STACK. Overflow is caught by
+   kernel's stack, its limit taken from RLIMIT_STACK. The limit is the
+   thread block's ErgoSchedTLS.stack_limit, the word every prologue reads
+   (%fs:16; a fiber's is set at each switch). Overflow is caught by
    the limit compare in the prologue of every comparing function (no guard
    page, no signal handler): the limit sits STACK_MARGIN above the low end,
    which holds the exempt leaves, the overflow report and the deepest
@@ -29,8 +32,6 @@ enum {
    RLIMIT_STACK counts. */
 #define STACK_ABOVE ((uint64_t)256 << 10)
 
-uint64_t ergo_stack_limit;
-
 static uint64_t stack_reserve(void) {
     uint64_t as = ergo_sys_rlimit(RLIMIT_AS_ID);
     uint64_t r = STACK_RESERVE;
@@ -49,7 +50,7 @@ void *ergo_stack_start(void) {
             lim = r * 4u;
         }
         uint64_t low = sp > lim ? sp - lim : 0u;
-        ergo_stack_limit = low + STACK_ABOVE + STACK_MARGIN;
+        ERGO_TB_FIELD(sched).stack_limit = (uintptr_t)(low + STACK_ABOVE + STACK_MARGIN);
         return NULL;
     }
     uint8_t *base = (uint8_t *)ergo_sys_mmap_reserve((size_t)r);
@@ -58,7 +59,7 @@ void *ergo_stack_start(void) {
         (void)ergo_write(2, (const uint8_t *)text, (int64_t)(sizeof(text) - 1u));
         ergo_sys_exit(2);
     }
-    ergo_stack_limit = (uint64_t)(uintptr_t)base + STACK_MARGIN;
+    ERGO_TB_FIELD(sched).stack_limit = (uintptr_t)base + (uintptr_t)STACK_MARGIN;
     return base + r;
 }
 

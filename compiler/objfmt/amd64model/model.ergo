@@ -13,7 +13,7 @@ import math
 // Anything the model does not run is a typed refusal, never a guess: a
 // form Amd64Asm cannot encode is the same Unencodable, a memory access
 // outside the open frame is a FrameFault, a Call with no hook, a CallReg,
-// an AddrSym, a branch on flags an arithmetic form clobbered, a return
+// an AddrSym, a LoadThread (it has no thread block), a branch on flags an arithmetic form clobbered, a return
 // with the frame open or a callee-saved register changed is NotRun, and
 // a Trap or a Divide amd64 faults on is Trapped. Registers and frame
 // bytes start as poison, never as zero, so a read of one never written
@@ -80,6 +80,7 @@ let kFloatJumpIf = 30
 let kIntToFloat = 31
 let kFloatToInt = 32
 let kFloatResize = 33
+let kLoadThread = 34
 
 let noReg uint8 = uint8(255)
 
@@ -394,6 +395,8 @@ func step(c mut cpu, o mop, at int) bool fails FrameFault | NotRun | Trapped {
 		return Trapped{Pc: at, Why: "Trap"}
 	} else if k == kFloatFMA && !o.alt {
 		return NotRun{Pc: at, Op: "FloatFMA", Why: "a single's fused multiply-add: a double FMA rounded to a single rounds twice"}
+	} else if k == kLoadThread {
+		return NotRun{Pc: at, Op: "LoadThread", Why: "the model has no thread block"}
 	} else if k >= kFloatFromBits {
 		c.float(o)
 	} else {
@@ -629,7 +632,7 @@ func truncBits(f float64) uint64 {
 	bits.Unsigned64(int64(f))
 }
 
-let opNames = []string{"Move", "MoveImm", "Load", "Store", "LoadIndex", "AddrOf", "AddrSym", "Arith", "ArithImm", "Unary", "Divide", "Shift", "ShiftImm", "Extend", "Compare", "CompareImm", "SetIf", "Jump", "JumpIf", "Call", "CallReg", "Enter", "Leave", "Return", "Trap", "FloatFromBits", "FloatToBits", "FloatArith", "FloatSqrt", "FloatFMA", "FloatJumpIf", "IntToFloat", "FloatToInt", "FloatResize"}
+let opNames = []string{"Move", "MoveImm", "Load", "Store", "LoadIndex", "AddrOf", "AddrSym", "Arith", "ArithImm", "Unary", "Divide", "Shift", "ShiftImm", "Extend", "Compare", "CompareImm", "SetIf", "Jump", "JumpIf", "Call", "CallReg", "Enter", "Leave", "Return", "Trap", "FloatFromBits", "FloatToBits", "FloatArith", "FloatSqrt", "FloatFMA", "FloatJumpIf", "IntToFloat", "FloatToInt", "FloatResize", "LoadThread"}
 
 func opName(k int) string {
 	if k >= 0 && k < opNames.Len() { opNames[k] } else { "op" }

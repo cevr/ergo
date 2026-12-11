@@ -23,6 +23,41 @@ func WireReasonNamed(s mut store.Store, k Pkg, pnames []string, pcons []paramCon
 	wireFault(s, k, pnames, pcons, rootStr, u, "", &seen)
 }
 
+// WireReasonNamesTheFault: a type that does not satisfy wire says why
+// at its use (Codecs 1; S108): here a function encoded as a wire type.
+law WireReasonNamesTheFault(n int) {
+	let at = ((n % 3) + 3) % 3
+	let param = []string{"int", "string", "bool"}[at]
+	let src = "type W {}\n\nfunc encBad(g func(\(param)) int, w W) { encode(g, w) }\n\nfunc drawn() int { \(n) }\n"
+	let (_, _, t) = wireCheckedTypes(src)
+	let mut found = false
+	for d in t.LookupDiags {
+		found = found || d.Message == "encode takes a wire type: func(\(param)) int does not satisfy wire: it is a function (types.md, Codecs 1)"
+	}
+	found
+}
+
+// RowParametersInTypePositionsStayUninferred: a row parameter met in a
+// type position leaves the call uninferred, binding nothing.
+law RowParametersInTypePositionsStayUninferred(n int) {
+	let mut s = store.New("p", []string{})
+	let mut f = infer.NewFrame()
+	let base = 1 + ((n%3)+3)%3
+	let c = infer.Begin(&f, []bool{true}, base)
+	let p = infer.Param(&s, c, 0)
+	let arg = store.TBasic(&s, 20+((n%10)+10)%10)
+	let direct = infer.Unify(&s, &f, infer.NoUnions(), c, p, arg)
+	let inSlice = infer.Unify(&s, &f, infer.NoUnions(), c, store.TSlice(&s, p), store.TSlice(&s, arg))
+	let bound = infer.Binding(f, c, 0)
+	infer.End(&f, c)
+	!direct && !inSlice && infer.Depth(f) == 0 && match bound {
+	case option.Some[dense.ID[store.TKey]]:
+		false
+	case option.None:
+		true
+	}
+}
+
 func wireTypeStr(s store.Store, k Pkg, pnames []string, ty dense.ID[store.TKey]) string {
 	types.Text(s, types.Names{Params: pnames, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, ty)
 }

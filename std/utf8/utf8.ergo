@@ -59,6 +59,22 @@ func IsUpper(r rune) bool { unicode.IsUpper(r) }
 // the Unicode class Z beyond Latin-1.
 func IsSpace(r rune) bool { unicode.IsSpace(r) }
 
+// IsPunct reports whether r is a punctuation character (Unicode
+// category P), as Go's unicode.IsPunct defines it.
+func IsPunct(r rune) bool { unicode.IsPunct(r) }
+
+// IsSymbol reports whether r is a symbol character (Unicode category
+// S), as Go's unicode.IsSymbol defines it.
+func IsSymbol(r rune) bool { unicode.IsSymbol(r) }
+
+// IsPunctAndIsSymbolAreGos: the exported punct and symbol tests equal
+// the native tables on runes of every drawn class, and on anchors that
+// separate the two categories.
+law IsPunctAndIsSymbolAreGos(r rune, k int) {
+	let c = classRune(r, k)
+	IsPunct(c) == isPunct(c) && IsSymbol(c) == isSymbol(c) && IsPunct('!') && IsPunct('\u2014') && !IsPunct('a') && !IsPunct('+') && IsSymbol('+') && IsSymbol('\u20ac') && !IsSymbol('!') && !IsSymbol('a')
+}
+
 // RuneCountAtMostLen: a rune takes at least one byte.
 law RuneCountAtMostLen(s string) { RuneCount(s) <= s.Len() && RuneCount(s) >= 0 }
 

@@ -209,6 +209,11 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		let dd = try typedAt(pb, dep)
 		for r in dd.K.Recs {
 			if r.Name == name && !r.Op {
+				// A derived provider's instance has the fields its plan
+				// derives, not its declaration's none (caps.ergo).
+				if r.Provider {
+					return try derivedProviderType(pb, dep, key, name, args)
+				}
 				return try recordOf(pb, dep, key, name, r.Fields, args)
 			}
 			if r.Name == name && r.Op {

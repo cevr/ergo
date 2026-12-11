@@ -5,6 +5,16 @@
       "sh",
       "-c",
       "cd {root}/compiler && {bin:ergo} test --fresh --run FreestandingCTests ./nativert"
+    ],
+    "task-ctx": [
+      "sh",
+      "-c",
+      "cd {root}/compiler && {bin:ergo} test --fresh --run taskCtxSuite.PerTaskContextInheritsAndIsolatesSiblings ./nativert"
+    ],
+    "stack-limit": [
+      "sh",
+      "-c",
+      "cd {root}/compiler && {bin:ergo} test --fresh --run stackLimitSuite.PrologueComparesTheThreadBlocksLimit ./nb2/emit"
     ]
   },
   "mutants": [
@@ -629,11 +639,22 @@
       "name": "nativert-stack-limit-no-margin",
       "origin": "wf10 NB2-MAIN-STACK r15",
       "file": "compiler/nativert/ergo_stack.c",
-      "from": "    ergo_stack_limit = (uint64_t)(uintptr_t)base + STACK_MARGIN;\n",
-      "to": "    ergo_stack_limit = (uint64_t)(uintptr_t)base;\n",
+      "from": "    ERGO_TB_FIELD(sched).stack_limit = (uintptr_t)base + (uintptr_t)STACK_MARGIN;\n",
+      "to": "    ERGO_TB_FIELD(sched).stack_limit = (uintptr_t)base;\n",
       "rule": "The limit sits STACK_MARGIN above the mapped region's low end: the overflow report and the runtime's C run below the limit, inside the region (ruling 3).",
       "killers": [
         "make:compiler/nativert:test-stack"
+      ]
+    },
+    {
+      "name": "nativert-stack-limit-main-region-not-written",
+      "origin": "wf10 NB2-PROLOGUE-READS-STACK-LIMIT-FROM-THE-THREAD-BLOCK r1",
+      "file": "compiler/nativert/ergo_stack.c",
+      "from": "    ERGO_TB_FIELD(sched).stack_limit = (uintptr_t)base + (uintptr_t)STACK_MARGIN;\n",
+      "to": "    ERGO_TB_FIELD(sched).stack_limit = 0;\n",
+      "rule": "Main's limit is in its thread block before Main's first frame, so its overflow is Go's report and never a fault.",
+      "killers": [
+        "command:stack-limit"
       ]
     },
     {
@@ -878,6 +899,55 @@
       "to": "            return peeked(false, false);",
       "rule": "A peek at the input's end says so, and every later peek too (TermHostPeek's end): a pipe's peeks after its end answer end 1, as Go's.",
       "killers": ["runtime/v1/exec:TestNativeTermPrimitivesAgreeWithGo"]
+    },
+    {
+      "name": "signal-watch-usr1-wrong-number",
+      "origin": "wf10 STD-SIGNAL-NUMBER-AND-WATCH-HAVE-NATIVE-C-ROWS",
+      "file": "compiler/nativert/ergo_os.c",
+      "from": "        return SIG_USR1;",
+      "to": "        return SIG_USR2;",
+      "rule": "Stop code 4 is SIGUSR1, number 10 on Linux (Go's signalOfCode, SignalNumber): ergo_signal_number(4) is 10 and a watch of User1 gets the SIGUSR1 the process sends itself (ergo_signal_test.c).",
+      "killers": [
+        "command:freestanding-c"
+      ]
+    },
+    {
+      "name": "signal-watch-unwatch-noop",
+      "origin": "wf10 STD-SIGNAL-NUMBER-AND-WATCH-HAVE-NATIVE-C-ROWS",
+      "file": "compiler/nativert/ergo_os.c",
+      "from": "    SigWatch *w = *at;\n    if (w != NULL) {",
+      "to": "    SigWatch *w = NULL;\n    if (w != NULL) {",
+      "rule": "An unwatch ends the watch (Go's SignalUnwatch: signal.Stop): its queue gets no later SIGUSR1, and SIGTERM's action is the default again once no watch takes it (ergo_signal_test.c).",
+      "killers": [
+        "command:freestanding-c"
+      ]
+    },
+    {
+      "name": "nativert-task-ctx-spawn-inherits-nothing",
+      "origin": "wf10 NATIVERT-CONTEXT-CHAIN-IS-PER-TASK",
+      "file": "compiler/nativert/ergo_task.c",
+      "from": "    k->ctx_head = ergo_rc_dup(ergo_task_ctx_get());",
+      "to": "    k->ctx_head = NULL;",
+      "rule": "A task starts with the context chain head its spawner had when it was made (Go: the goroutine is handed its caller's context.Context), never with none. test_host.c's TaskStartsWithItsSpawnersHead and GrandchildStartsWithItsSpawnersHead.",
+      "killers": ["command:task-ctx"]
+    },
+    {
+      "name": "nativert-task-ctx-run-keeps-the-tasks-head",
+      "origin": "wf10 NATIVERT-CONTEXT-CHAIN-IS-PER-TASK",
+      "file": "compiler/nativert/ergo_task.c",
+      "from": "    x->ctx_head = saved;",
+      "to": "    (void)saved;",
+      "rule": "A task's run gives the record it ran on its earlier head back: a task run inline on its spawner's record leaves the spawner reading its own head, never the (dropped) head the task ended with. test_host.c's InlineTaskGivesItsSpawnersHeadBack.",
+      "killers": ["command:task-ctx"]
+    },
+    {
+      "name": "nativert-task-ctx-siblings-share-one-head",
+      "origin": "wf10 NATIVERT-CONTEXT-CHAIN-IS-PER-TASK",
+      "file": "compiler/nativert/ergo_task.c",
+      "from": "void ergo_task_ctx_set(void *head) {\n    ErgoExits *x = exits_now();",
+      "to": "void ergo_task_ctx_set(void *head) {\n    ErgoExits *x = &exit_main;",
+      "rule": "The head is a word per running task (its exit record), never one per process: tasks running at once each read the head their own set made. test_host.c's TaskReadsItsOwnHeadAcrossSiblings.",
+      "killers": ["command:task-ctx"]
     }
   ]
 }

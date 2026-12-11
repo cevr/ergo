@@ -42,7 +42,7 @@
       "from": "let k = inodeKey(it)\n\t\tmatch groups.Get(k) {",
       "to": "let k = p\n\t\tmatch groups.Get(k) {",
       "rule": "A snapshot's inode counts once across the store, as Go's walker counts it: the plans of both tools agree.",
-      "killers": ["internal/store:TestPlanAgreesWithErgo"]
+      "killers": ["compiler/evict:law:SharedSnapshotInodeCountsOnce"]
     },
     {
       "name": "evict-std-inode-recounted",

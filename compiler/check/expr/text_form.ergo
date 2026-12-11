@@ -1,5 +1,6 @@
 import compiler/check/store
 import dense
+import strings
 
 // noTextForm is whether an interpolated part of type ty is data with no
 // text form in v1 (the Go checker's textForm, D-E6): a record of the
@@ -15,4 +16,18 @@ func noTextForm(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 	}
 	let r = recOf(s, k, store.TypeNameText(s, store.ArgOf(s, ty)))
 	r >= 0 && !k.Recs[r].Op && !k.Recs[r].Derived && k.Recs[r].Fields.Len() > 0
+}
+
+// SliceHasNoTextForm: a slice has no text form in v1, so interpolating
+// one is S109 at the part (D-E6).
+test SliceHasNoTextForm {
+	let src = "func f(xs []int) string { \"\\(xs)\" }\n"
+	assert typerDiags(src) == "\(strings.Index(src, "\\(xs)") + 2) S109 a value of type []int has no text form yet; interpolate one of its fields, or wait for derived text forms"
+}
+
+// RecordHasNoTextForm: a record of the package has no text form in
+// v1, so interpolating one is S109 at the part (D-E6).
+test RecordHasNoTextForm {
+	let src = "type Rec { V int }\nfunc f(r Rec) string { \"\\(r)\" }\n"
+	assert typerDiags(src) == "\(strings.Index(src, "\\(r)") + 2) S109 a value of type Rec has no text form yet; interpolate one of its fields, or wait for derived text forms"
 }

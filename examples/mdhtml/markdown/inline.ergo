@@ -2,7 +2,6 @@
 // inlines, held in one slice and linked by ids, with CommonMark's
 // delimiter stack for emphasis and its bracket stack for links.
 
-import go unicode
 import option
 import slices
 import strings
@@ -298,7 +297,18 @@ func UnicodeSpace(r rune) bool {
 }
 
 // Punctuation is CommonMark's Unicode punctuation: categories P and S.
-func Punctuation(r rune) bool { unicode.IsPunct(r) || unicode.IsSymbol(r) }
+func Punctuation(r rune) bool { utf8.IsPunct(r) || utf8.IsSymbol(r) }
+
+// PunctuationCoversUnicodePunctAndSymbol: a mark of category P and one of
+// category S both count as punctuation, and a letter and a space do not
+// (0.31; spec example 354).
+test PunctuationCoversUnicodePunctAndSymbol {
+	assert Punctuation('!')
+	assert Punctuation('+')
+	assert Punctuation('\u20ac')
+	assert !Punctuation('a')
+	assert !Punctuation(' ')
+}
 
 // Flanks is what a run of * or _ may do, from the characters around it.
 type Flanks { Open bool, Close bool }

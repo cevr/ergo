@@ -1,0 +1,1469 @@
+import bits
+import option
+import sha256
+import strings
+
+// Mach-O64 executable linking: relocatable arm64 objects become an
+// MH_EXECUTE image in the layout Go's linker writes for darwin/arm64
+// (cmd/link/internal/ld macho.go): __PAGEZERO, __TEXT at 0x100000000
+// holding header, load commands and code, __DATA when there is data
+// or bss, and __LINKEDIT holding the symbol table and the ad-hoc
+// signature. Undefined external symbols (other than the entry symbol
+// and weak references, which stay zero) are imported from libSystem
+// (dylib ordinal 1 of the LC_LOAD_DYLIB already carried): each gets
+// a 12-byte __TEXT,__stubs thunk (ADRP/LDR/BR through its GOT slot)
+// and an 8-byte __DATA,__got slot filled by non-lazy dyld binds.
+// Apple Silicon refuses a static or
+// unsigned arm64 executable, so the image loads through dyld
+// (LC_LOAD_DYLINKER, LC_MAIN) and is signed ad hoc over everything
+// before the signature, with every header field final first.
+
+let lcDysymtab uint32 = uint32(0x0b)
+let lcLoadDylib uint32 = uint32(0x0c)
+let lcLoadDylinker uint32 = uint32(0x0e)
+let lcCodeSignature uint32 = uint32(0x1d)
+let lcBuildVersion uint32 = uint32(0x32)
+let lcUuid uint32 = uint32(0x1b)
+let lcDyldInfoOnly uint32 = uint32(0x80000022)
+let lcMain uint32 = uint32(0x80000028)
+
+type machoExecIn {
+	raw   []byte,
+	d     DecodedMachO,
+	off   []uint64,
+	symAt []uint64,
+}
+
+type machoExecSec {
+	segName  string,
+	sectName string,
+	flags    uint32,
+	align    uint64,
+	isBss    bool,
+	fileSize uint64,
+	vmSize   uint64,
+	fileOff  uint64,
+	vmAddr   uint64,
+	res1     uint32,
+	res2     uint32,
+}
+
+type machoExecDef {
+	input int,
+	sym   int,
+	weak  bool,
+}
+
+func machoExecMax(a uint64, b uint64) uint64 {
+	if a > b {
+		a
+	} else {
+		b
+	}
+}
+
+func machoExecFindSec(secs []machoExecSec, seg string, sect string) int {
+	for k in 0..secs.Len() {
+		if secs[k].segName == seg && secs[k].sectName == sect {
+			return k
+		}
+	}
+	-1
+}
+
+func machoExecSecOf(textSecs []machoExecSec, dataSecs []machoExecSec, seg string, sect string) (machoExecSec, bool) {
+	for sc in textSecs {
+		if sc.segName == seg && sc.sectName == sect {
+			return (sc, true)
+		}
+	}
+	for sc in dataSecs {
+		if sc.segName == seg && sc.sectName == sect {
+			return (sc, true)
+		}
+	}
+	(machoExecSec{segName: "", sectName: "", flags: uint32(0), align: uint64(0), isBss: false, fileSize: uint64(0), vmSize: uint64(0), fileOff: uint64(0), vmAddr: uint64(0), res1: uint32(0), res2: uint32(0)}, false)
+}
+
+func machoExecSegVmAddr(textSecs []machoExecSec, dataSecs []machoExecSec, seg string, sect string) uint64 {
+	let (sc, ok) = machoExecSecOf(textSecs, dataSecs, seg, sect)
+	if ok {
+		return sc.vmAddr
+	}
+	uint64(0)
+}
+
+func machoImpLess(a string, b string) bool {
+	let n = if a.Len() < b.Len() { a.Len() } else { b.Len() }
+	for i in 0..n {
+		if a[i] != b[i] {
+			return a[i] < b[i]
+		}
+	}
+	a.Len() < b.Len()
+}
+
+func machoImpIndex(imps []string, name string) int {
+	for k in 0..imps.Len() {
+		if imps[k] == name {
+			return k
+		}
+	}
+	-1
+}
+
+func machoImpUlebLen(v uint64) int {
+	let mut n = 1
+	let mut x = v
+	for x >= uint64(128) {
+		x = x >> uint64(7)
+		n = n + 1
+	}
+	n
+}
+
+func machoImpWriteUleb(w mut Buf, v uint64) {
+	let mut x = v
+	for x >= uint64(128) {
+		w.U8(uint32(x&uint64(0x7f)) | uint32(128))
+		x = x >> uint64(7)
+	}
+	w.U8(uint32(x))
+}
+
+func machoImpBindSize(name string, off uint64) int {
+	1 + 1 + (1 + name.Len() + 1) + (1 + machoImpUlebLen(off)) + 1
+}
+
+func machoExecSegCmd(w mut Buf, name string, vmAddr uint64, vmSize uint64, fileOff uint64, fileSize uint64, maxProt uint32, initProt uint32, secs []machoExecSec) {
+	w.U32(LcSegment64)
+	w.U32(uint32(72) + uint32(secs.Len())*uint32(80))
+	w.FixedString(name, 16)
+	w.U64(vmAddr)
+	w.U64(vmSize)
+	w.U64(fileOff)
+	w.U64(fileSize)
+	w.U32(maxProt)
+	w.U32(initProt)
+	w.U32(uint32(secs.Len()))
+	w.U32(uint32(0))
+	for sc in secs {
+		w.FixedString(sc.sectName, 16)
+		w.FixedString(sc.segName, 16)
+		w.U64(sc.vmAddr)
+		w.U64(sc.vmSize)
+		w.U32(uint32(sc.fileOff))
+		w.U32(machoLog2(uint32(sc.align)))
+		w.U32(uint32(0))
+		w.U32(uint32(0))
+		w.U32(sc.flags)
+		w.U32(sc.res1)
+		w.U32(sc.res2)
+		w.U32(uint32(0))
+	}
+}
+
+func machoExecHeader(w mut Buf, ncmds uint32, sizeofcmds uint32) {
+	w.U32(MachoMagic64)
+	w.U32(MachoCpuTypeArm64)
+	w.U32(MachoCpuSubtypeArm64All)
+	w.U32(uint32(2))
+	w.U32(ncmds)
+	w.U32(sizeofcmds)
+	w.U32(uint32(0x200005))
+	w.U32(uint32(0))
+}
+
+func machoExecWriteSecs(w mut Buf, ins []machoExecIn, secs []machoExecSec, st mut LinkStats) {
+	for sc in secs {
+		if sc.isBss {
+			continue
+		}
+		for i in 0..ins.Len() {
+			let d = ins[i].d
+			for s in 0..d.SecNames.Len() {
+				if d.SegNames[s] != sc.segName || d.SecNames[s] != sc.sectName {
+					continue
+				}
+				let size = int(d.SecSizes[s])
+				if size == 0 {
+					continue
+				}
+				let to = int(sc.fileOff + ins[i].off[s])
+				w.Zeros(to - w.Size())
+				let start = int(d.SecOffsets[s])
+				w.RawBytes(ins[i].raw[start : start+size])
+				st.SectionsCopied = st.SectionsCopied + 1
+				st.BytesCopied = st.BytesCopied + uint64(size)
+			}
+		}
+	}
+}
+
+func machoExecApplyA64(w mut Buf, at int, kind uint8, target uint64, place uint64, input int, r int, symName string) fails NotLinked {
+	let word = ReadU32At(w.b, at) catch {
+	case Short:
+		return linkRefuse("reloc", "input \(input): relocation \(r) is past its section")
+	}
+	let patched = A64Resolve(kind, word, target, place) catch {
+	case Unencodable as u:
+		return linkRefuse("reloc", "input \(input): relocation \(r) to \(symName) does not fit: \(u.Field) \(u.Value)")
+	case NotA64 as n:
+		return linkRefuse("reloc", "input \(input): relocation \(r) patches \(n.Word), not an instruction of its kind")
+	}
+	w.Put32(at, patched)
+}
+
+func machoExecApplyRelocs(w mut Buf, ins []machoExecIn, textSecs []machoExecSec, dataSecs []machoExecSec, imps []string, gotAddrs []uint64, st mut LinkStats) fails NotLinked {
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		let mut addend = uint64(0)
+		for r in 0..d.RelocTypes.Len() {
+			let ty = uint32(d.RelocTypes[r])
+			if ty == Arm64RelocAddend {
+				addend = uint64(int64(d.RelocSymNums[r]<<uint32(8)) >> uint64(8))
+				continue
+			}
+			let secIdx = int(d.RelocSecIdx[r])
+			let segName = d.SegNames[secIdx]
+			let sectName = d.SecNames[secIdx]
+			let (sc, found) = machoExecSecOf(textSecs, dataSecs, segName, sectName)
+			if !found {
+				return linkRefuse("reloc", "input \(i): relocation \(r) is in a section the link does not carry")
+			}
+			if !sc.isBss {
+				let place = sc.vmAddr + ins[i].off[secIdx] + uint64(d.RelocAddrs[r])
+				let at = int(sc.fileOff + ins[i].off[secIdx] + uint64(d.RelocAddrs[r]))
+				let mut target = uint64(0)
+				let mut symName = ""
+				if d.RelocExtern[r] {
+					let sym = int(d.RelocSymNums[r])
+					target = ins[i].symAt[sym]
+					symName = d.SymNames[sym]
+				} else {
+					let tSec = int(d.RelocSymNums[r]) - 1
+					target = machoExecSegVmAddr(textSecs, dataSecs, d.SegNames[tSec], d.SecNames[tSec])
+					symName = d.SecNames[tSec]
+				}
+				if target == linkUnplaced {
+					return linkRefuse("reloc", "input \(i): relocation \(r) refers to \(symName), which is not loaded")
+				}
+				let impK = machoImpIndex(imps, symName)
+				let t = target + addend
+				if ty == Arm64RelocBranch26 {
+					let word = ReadU32At(w.b, at) catch {
+					case Short:
+						return linkRefuse("reloc", "input \(i): relocation \(r) is past its section")
+					}
+					let inst = DecodeA64(word) catch {
+					case NotA64 as n:
+						return linkRefuse("reloc", "input \(i): relocation \(r) patches \(n.Word), not a branch")
+					}
+					let kind = if inst.Form == A64B { RelocJump } else { RelocCall }
+					try machoExecApplyA64(w, at, kind, t, place, i, r, symName)
+				} else if ty == Arm64RelocGotLoadPage21 {
+					if impK < 0 {
+						return linkRefuse("reloc", "input \(i): relocation \(r) GOT-loads \(symName), which is not an imported symbol")
+					}
+					try machoExecApplyA64(w, at, RelocArm64Page21, gotAddrs[impK]+addend, place, i, r, symName)
+					st.GotSlots = st.GotSlots + 1
+				} else if ty == Arm64RelocGotLoadPageOff12 {
+					if impK < 0 {
+						return linkRefuse("reloc", "input \(i): relocation \(r) GOT-loads \(symName), which is not an imported symbol")
+					}
+					try machoExecApplyA64(w, at, RelocArm64PageOff12, gotAddrs[impK]+addend, place, i, r, symName)
+					st.GotSlots = st.GotSlots + 1
+				} else if ty == Arm64RelocPage21 {
+					try machoExecApplyA64(w, at, RelocArm64Page21, t, place, i, r, symName)
+				} else if ty == Arm64RelocPageOff12 {
+					try machoExecApplyA64(w, at, RelocArm64PageOff12, t, place, i, r, symName)
+				} else if ty == Arm64RelocUnsigned {
+					let width = int(uint64(1) << uint64(d.RelocLens[r]))
+					if impK >= 0 {
+						if width != 8 {
+							return linkRefuse("reloc", "input \(i): relocation \(r) writes \(symName) at width \(width), not as an 8-byte GOT pointer")
+						}
+						let gv = gotAddrs[impK] + addend
+						for k in 0..width {
+							w.b[at+k] = byte((gv >> uint64(8*k)) & uint64(0xff))
+						}
+						st.GotSlots = st.GotSlots + 1
+					} else {
+						for k in 0..width {
+							w.b[at+k] = byte((t >> uint64(8*k)) & uint64(0xff))
+						}
+					}
+				} else {
+					return linkRefuse("reloc", "input \(i): relocation type \(ty) is not linked in process yet")
+				}
+				st.RelocsApplied = st.RelocsApplied + 1
+			}
+			addend = uint64(0)
+		}
+	}
+}
+
+func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
+	let page = uint64(16384)
+	let textBase = uint64(0x100000000)
+	let dyldName = "/usr/lib/dyld"
+	let dyldCmdSize = uint32(AlignUpUint64(uint64(12)+uint64(dyldName.Len())+uint64(1), uint32(8)))
+	let dylibName = "/usr/lib/libSystem.B.dylib"
+	let dylibCmdSize = uint32(AlignUpUint64(uint64(24)+uint64(dylibName.Len())+uint64(1), uint32(8)))
+	let mut ins = MakeSlice[machoExecIn](objs.Len())
+	for i, raw in objs {
+		let d = DecodeMachO64(raw) catch {
+		case DecodeError as e:
+			return linkRefuse("decode", "input \(i): \(e.Reason) at offset \(e.Offset)")
+		}
+		if d.CpuType != MachoCpuTypeArm64 {
+			return linkRefuse("machine", "input \(i): Mach-O cputype \(d.CpuType) is not linked in process (arm64 only)")
+		}
+		let n = d.SecNames.Len()
+		let mut off = MakeSlice[uint64](n)
+		for _ in 0..n {
+			off = off.Append(uint64(0))
+		}
+		let mut symAt = MakeSlice[uint64](d.SymNames.Len())
+		for _ in 0..d.SymNames.Len() {
+			symAt = symAt.Append(linkUnplaced)
+		}
+		ins = ins.Append(machoExecIn{raw: raw, d: d, off: off, symAt: symAt})
+	}
+	let mut st = LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}
+	let mut textSecs = []machoExecSec{}
+	let mut dataSecs = []machoExecSec{}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		st.InputRelocs = st.InputRelocs + d.RelocTypes.Len()
+		for s in 0..d.SecNames.Len() {
+			let seg = d.SegNames[s]
+			let sect = d.SecNames[s]
+			let isBss = (d.SecFlags[s] & uint32(0xff)) == MachoSecZerofill
+			let align = uint64(1) << uint64(d.SecAlignLog2[s])
+			if align > page {
+				return linkRefuse("section", "input \(i): section \(sect) asks for alignment \(align), above the arm64 page")
+			}
+			let size = d.SecSizes[s]
+			if seg == "__TEXT" {
+				let k = machoExecFindSec(textSecs, seg, sect)
+				let at = if k < 0 { uint64(0) } else { AlignUpUint64(textSecs[k].vmSize, uint32(align)) }
+				ins[i].off[s] = at
+				if k < 0 {
+					let alm = machoExecMax(align, uint64(1))
+					textSecs = textSecs.Append(machoExecSec{segName: seg, sectName: sect, flags: d.SecFlags[s], align: alm, isBss: isBss, fileSize: if isBss { uint64(0) } else { at + size }, vmSize: at + size, fileOff: uint64(0), vmAddr: uint64(0), res1: uint32(0), res2: uint32(0)})
+				} else {
+					textSecs[k] = machoExecSec{..textSecs[k], align: machoExecMax(textSecs[k].align, align), fileSize: if isBss { textSecs[k].fileSize } else { at + size }, vmSize: at + size}
+				}
+				if !isBss {
+					st.InputSections = st.InputSections + 1
+					st.InputBytes = st.InputBytes + size
+				}
+			} else if seg == "__DATA" {
+				let k = machoExecFindSec(dataSecs, seg, sect)
+				let at = if k < 0 { uint64(0) } else { AlignUpUint64(dataSecs[k].vmSize, uint32(align)) }
+				ins[i].off[s] = at
+				if k < 0 {
+					dataSecs = dataSecs.Append(machoExecSec{segName: seg, sectName: sect, flags: d.SecFlags[s], align: align, isBss: isBss, fileSize: if isBss { uint64(0) } else { at + size }, vmSize: at + size, fileOff: uint64(0), vmAddr: uint64(0), res1: uint32(0), res2: uint32(0)})
+				} else {
+					dataSecs[k] = machoExecSec{..dataSecs[k], align: machoExecMax(dataSecs[k].align, align), fileSize: if isBss { dataSecs[k].fileSize } else { at + size }, vmSize: at + size}
+				}
+				if !isBss {
+					st.InputSections = st.InputSections + 1
+					st.InputBytes = st.InputBytes + size
+				}
+			} else {
+				return linkRefuse("section", "input \(i): section \(sect) of segment \(seg) is not linked in process")
+			}
+		}
+	}
+	let mut definedNames = Map[string, bool]{}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for s in 0..d.SymNames.Len() {
+			let ty = d.SymTypes[s]
+			let kind = ty & NListTypeMask
+			if (ty&NListExt) != uint8(0) && (kind == NListSect || kind == NListAbs) {
+				definedNames[d.SymNames[s]] = true
+			}
+		}
+	}
+	let mut imps = []string{}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for s in 0..d.SymNames.Len() {
+			let ty = d.SymTypes[s]
+			let kind = ty & NListTypeMask
+			if (ty&NListExt) == uint8(0) || kind != NListUndf {
+				continue
+			}
+			if (d.SymDescs[s] & uint16(MachoWeakRef)) != uint16(0) {
+				continue
+			}
+			let name = d.SymNames[s]
+			if name == entry {
+				continue
+			}
+			let mut isDef = false
+			match definedNames.Get(name) {
+			case option.Some{Value: v}:
+				isDef = v
+			case option.None:
+			}
+			if isDef {
+				continue
+			}
+			if machoImpIndex(imps, name) < 0 {
+				imps = imps.Append(name)
+			}
+		}
+	}
+	for _ in 0..imps.Len() {
+		for j in 0..imps.Len() {
+			if j+1 < imps.Len() && machoImpLess(imps[j+1], imps[j]) {
+				let tmp = imps[j]
+				imps[j] = imps[j+1]
+				imps[j+1] = tmp
+			}
+		}
+	}
+	if imps.Len() > 0 {
+		if machoExecFindSec(textSecs, "__TEXT", "__stubs") >= 0 || machoExecFindSec(dataSecs, "__DATA", "__got") >= 0 {
+			return linkRefuse("section", "an input already carries __stubs or __got, which the import binding also synthesizes")
+		}
+		let nImp = imps.Len()
+		textSecs = textSecs.Append(machoExecSec{segName: "__TEXT", sectName: "__stubs", flags: uint32(0x80000408), align: uint64(4), isBss: false, fileSize: uint64(12 * nImp), vmSize: uint64(12 * nImp), fileOff: uint64(0), vmAddr: uint64(0), res1: uint32(0), res2: uint32(12)})
+		dataSecs = dataSecs.Append(machoExecSec{segName: "__DATA", sectName: "__got", flags: uint32(0x06), align: uint64(8), isBss: false, fileSize: uint64(8 * nImp), vmSize: uint64(8 * nImp), fileOff: uint64(0), vmAddr: uint64(0), res1: uint32(nImp), res2: uint32(0)})
+	}
+	let mut hasData = false
+	for sc in dataSecs {
+		if sc.vmSize > uint64(0) {
+			hasData = true
+		}
+	}
+	let nTextSecs = uint32(textSecs.Len())
+	let mut sizeofcmds = uint32(72) + uint32(72) + nTextSecs*uint32(80)
+	if hasData {
+		sizeofcmds = sizeofcmds + uint32(72) + uint32(dataSecs.Len())*uint32(80)
+	}
+	sizeofcmds = sizeofcmds + uint32(72) + LcSymtabSize + uint32(80) + dyldCmdSize + uint32(24) + uint32(24) + dylibCmdSize + uint32(24) + uint32(48) + uint32(16)
+	let ncmds = if hasData { uint32(13) } else { uint32(12) }
+	let mut cursor = uint64(32) + uint64(sizeofcmds)
+	for k in 0..textSecs.Len() {
+		let sc = textSecs[k]
+		cursor = AlignUpUint64(cursor, uint32(sc.align))
+		textSecs[k] = machoExecSec{..sc, fileOff: cursor, vmAddr: textBase + cursor}
+		if !sc.isBss {
+			cursor = cursor + sc.fileSize
+		}
+	}
+	let textFileSize = AlignUpUint64(cursor, uint32(page))
+	let dataFileOff = textFileSize
+	let dataVmAddr = textBase + textFileSize
+	let mut fileRel = uint64(0)
+	let mut vmRel = uint64(0)
+	for k in 0..dataSecs.Len() {
+		let sc = dataSecs[k]
+		vmRel = AlignUpUint64(vmRel, uint32(sc.align))
+		if sc.isBss {
+			dataSecs[k] = machoExecSec{..sc, vmAddr: dataVmAddr + vmRel, fileOff: uint64(0)}
+			vmRel = vmRel + sc.vmSize
+		} else {
+			fileRel = AlignUpUint64(fileRel, uint32(sc.align))
+			dataSecs[k] = machoExecSec{..sc, fileOff: dataFileOff + fileRel, vmAddr: dataVmAddr + vmRel}
+			fileRel = fileRel + sc.fileSize
+			vmRel = vmRel + sc.fileSize
+		}
+	}
+	let dataFileSize = fileRel
+	let dataVmSize = vmRel
+	let prevFileEnd = if hasData { dataFileOff + dataFileSize } else { textFileSize }
+	let prevVmEnd = if hasData { dataVmAddr + dataVmSize } else { textBase + textFileSize }
+	let linkeditFileOff = AlignUpUint64(prevFileEnd, uint32(page))
+	let linkeditVmAddr = AlignUpUint64(prevVmEnd, uint32(page))
+	let mut stubAddrs = []uint64{}
+	let mut gotAddrs = []uint64{}
+	let mut stubsFileOff = uint64(0)
+	let mut bindOff64 = uint64(0)
+	let mut symoff64 = linkeditFileOff
+	let mut stroff64 = linkeditFileOff
+	let mut indirectOff64 = linkeditFileOff
+	let mut bindSize = 0
+	let mut strSize = 0
+	if imps.Len() > 0 {
+		let (stubsSc, okStubs) = machoExecSecOf(textSecs, dataSecs, "__TEXT", "__stubs")
+		let (gotSc, okGot) = machoExecSecOf(textSecs, dataSecs, "__DATA", "__got")
+		if !okStubs || !okGot {
+			return linkRefuse("section", "the synthesized __stubs or __got section was lost in layout")
+		}
+		stubsFileOff = stubsSc.fileOff
+		bindOff64 = linkeditFileOff
+		for k in 0..imps.Len() {
+			stubAddrs = stubAddrs.Append(stubsSc.vmAddr + uint64(12*k))
+			gotAddrs = gotAddrs.Append(gotSc.vmAddr + uint64(8*k))
+			bindSize = bindSize + machoImpBindSize(imps[k], gotSc.vmAddr+uint64(8*k)-dataVmAddr)
+		}
+		bindSize = bindSize + 1
+		strSize = 1
+		for n in imps {
+			strSize = strSize + n.Len() + 1
+		}
+		symoff64 = linkeditFileOff + uint64(bindSize)
+		stroff64 = symoff64 + uint64(16*imps.Len())
+		indirectOff64 = AlignUpUint64(stroff64+uint64(strSize), uint32(8))
+	}
+	let linkeditEnd = if imps.Len() > 0 { indirectOff64 + uint64(8*imps.Len()) } else { linkeditFileOff }
+	let codeLimit = int(AlignUpUint64(linkeditEnd, uint32(16)))
+	let sigSize = AdHocSignatureSize(codeLimit, "a.out")
+	let linkeditFileSize = uint64(codeLimit) + uint64(sigSize) - linkeditFileOff
+	let mut defs = Map[string, machoExecDef]{}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for s in 0..d.SymNames.Len() {
+			let ty = d.SymTypes[s]
+			let kind = ty & NListTypeMask
+			let ext = (ty & NListExt) != uint8(0)
+			if kind == NListSect {
+				let sec = int(d.SymSects[s]) - 1
+				let base = machoExecSegVmAddr(textSecs, dataSecs, d.SegNames[sec], d.SecNames[sec])
+				ins[i].symAt[s] = base + ins[i].off[sec] + (d.SymValues[s] - d.SecAddrs[sec])
+			} else if kind == NListAbs {
+				ins[i].symAt[s] = d.SymValues[s]
+			}
+			if ext && (kind == NListSect || kind == NListAbs) {
+				let name = d.SymNames[s]
+				let weak = (d.SymDescs[s] & uint16(MachoWeakDef)) != uint16(0)
+				match defs.Get(name) {
+				case option.Some{Value: prev}:
+					if !prev.weak && !weak {
+						return linkRefuse("symbol", "\(name) is defined twice: inputs \(prev.input) and \(i)")
+					}
+					if prev.weak && !weak {
+						defs[name] = machoExecDef{input: i, sym: s, weak: false}
+					}
+				case option.None:
+					defs[name] = machoExecDef{input: i, sym: s, weak: weak}
+				}
+			}
+		}
+	}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for s in 0..d.SymNames.Len() {
+			let ty = d.SymTypes[s]
+			let kind = ty & NListTypeMask
+			let ext = (ty & NListExt) != uint8(0)
+			if !ext {
+				continue
+			}
+			let name = d.SymNames[s]
+			if kind == NListUndf {
+				match defs.Get(name) {
+				case option.Some{Value: def}:
+					ins[i].symAt[s] = ins[def.input].symAt[def.sym]
+				case option.None:
+					if (d.SymDescs[s] & uint16(MachoWeakRef)) != uint16(0) {
+						ins[i].symAt[s] = uint64(0)
+					} else {
+						let impK2 = machoImpIndex(imps, name)
+						if impK2 >= 0 {
+							ins[i].symAt[s] = stubAddrs[impK2]
+						} else {
+							return linkRefuse("undefined", "input \(i): undefined symbol \(name)")
+						}
+					}
+				}
+			} else if kind == NListSect || kind == NListAbs {
+				match defs.Get(name) {
+				case option.Some{Value: def}:
+					if def.input != i || def.sym != s {
+						ins[i].symAt[s] = ins[def.input].symAt[def.sym]
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+	let mut entryAddr = uint64(0)
+	match defs.Get(entry) {
+	case option.Some{Value: def}:
+		entryAddr = ins[def.input].symAt[def.sym]
+	case option.None:
+		return linkRefuse("undefined", "entry symbol \(entry) is not defined")
+	}
+	let mut entryOff = uint64(0)
+	let mut entryFound = false
+	for sc in textSecs {
+		if entryAddr >= sc.vmAddr && entryAddr < sc.vmAddr+sc.vmSize {
+			entryOff = sc.fileOff + (entryAddr - sc.vmAddr)
+			entryFound = true
+		}
+	}
+	if !entryFound {
+		return linkRefuse("symbol", "entry symbol \(entry) is not in __TEXT")
+	}
+	let mut syms = Map[string, uint64]{}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for s in 0..d.SymNames.Len() {
+			let ty = d.SymTypes[s]
+			let kind = ty & NListTypeMask
+			if (ty&NListExt) == uint8(0) || (kind != NListSect && kind != NListAbs) {
+				continue
+			}
+			let name = d.SymNames[s]
+			match defs.Get(name) {
+			case option.Some{Value: def}:
+				if def.input == i && def.sym == s {
+					syms[name] = ins[i].symAt[s]
+				}
+			case option.None:
+			}
+		}
+	}
+	let mut seedBytes = []byte{}
+	for raw in objs {
+		seedBytes = seedBytes.AppendBytes(raw)
+	}
+	let uuidDigest = strings.Bytes(sha256.Sum(strings.FromBytes(seedBytes)))
+	let mut w = NewBufCap(codeLimit + sigSize)
+	machoExecHeader(&w, ncmds, uint32(0))
+	machoExecSegCmd(&w, "__PAGEZERO", uint64(0), textBase, uint64(0), uint64(0), uint32(0), uint32(0), []machoExecSec{})
+	machoExecSegCmd(&w, "__TEXT", textBase, textFileSize, uint64(0), textFileSize, uint32(7), uint32(5), textSecs)
+	if hasData {
+		machoExecSegCmd(&w, "__DATA", dataVmAddr, dataVmSize, dataFileOff, dataFileSize, uint32(3), uint32(3), dataSecs)
+	}
+	machoExecSegCmd(&w, "__LINKEDIT", linkeditVmAddr, linkeditFileSize, linkeditFileOff, linkeditFileSize, uint32(1), uint32(1), []machoExecSec{})
+	w.U32(LcSymtab)
+	w.U32(uint32(24))
+	w.U32(uint32(symoff64))
+	w.U32(uint32(imps.Len()))
+	w.U32(uint32(stroff64))
+	w.U32(uint32(strSize))
+	w.U32(lcDysymtab)
+	w.U32(uint32(80))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(imps.Len()))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(indirectOff64))
+	w.U32(uint32(2 * imps.Len()))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	let dyldStart = w.Size()
+	w.U32(lcLoadDylinker)
+	w.U32(dyldCmdSize)
+	w.U32(uint32(12))
+	w.RawText(dyldName)
+	w.Zeros(dyldStart + int(dyldCmdSize) - w.Size())
+	w.U32(lcBuildVersion)
+	w.U32(uint32(24))
+	w.U32(uint32(1))
+	w.U32(uint32(0x000b0000))
+	w.U32(uint32(0x000b0000))
+	w.U32(uint32(0))
+	w.U32(lcMain)
+	w.U32(uint32(24))
+	w.U64(entryOff)
+	w.U64(uint64(0))
+	let dylibStart = w.Size()
+	w.U32(lcLoadDylib)
+	w.U32(dylibCmdSize)
+	w.U32(uint32(24))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.RawText(dylibName)
+	w.Zeros(dylibStart + int(dylibCmdSize) - w.Size())
+	w.U32(lcDyldInfoOnly)
+	w.U32(uint32(48))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(bindOff64))
+	w.U32(uint32(bindSize))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(uint32(0))
+	w.U32(lcUuid)
+	w.U32(uint32(24))
+	for k in 0..16 {
+		w.U8(uint32(uuidDigest[k]))
+	}
+	w.U32(lcCodeSignature)
+	w.U32(uint32(16))
+	w.U32(uint32(codeLimit))
+	w.U32(uint32(sigSize))
+	machoExecWriteSecs(&w, ins, textSecs, &st)
+	machoExecWriteSecs(&w, ins, dataSecs, &st)
+	if imps.Len() > 0 {
+		w.Zeros(int(linkeditFileOff) - w.Size())
+		for k in 0..imps.Len() {
+			w.U8(uint32(0x11))
+			w.U8(uint32(0x51))
+			w.U8(uint32(0x40))
+			w.RawText(imps[k])
+			w.U8(uint32(0))
+			w.U8(uint32(0x72))
+			machoImpWriteUleb(&w, gotAddrs[k]-dataVmAddr)
+			w.U8(uint32(0x90))
+		}
+		w.U8(uint32(0))
+		let mut strx = uint32(1)
+		for k in 0..imps.Len() {
+			w.U32(strx)
+			w.U8(uint32(1))
+			w.U8(uint32(0))
+			w.U16(uint32(0x0100))
+			w.U64(uint64(0))
+			strx = strx + uint32(imps[k].Len()) + uint32(1)
+		}
+		w.U8(uint32(0))
+		for n in imps {
+			w.RawText(n)
+			w.U8(uint32(0))
+		}
+		w.Zeros(int(indirectOff64) - w.Size())
+		for k in 0..imps.Len() {
+			w.U32(uint32(k))
+		}
+		for k in 0..imps.Len() {
+			w.U32(uint32(k))
+		}
+	}
+	w.Zeros(codeLimit - w.Size())
+	if imps.Len() > 0 {
+		for k in 0..imps.Len() {
+			let stubAt = int(stubsFileOff) + 12*k
+			let adrp = A64Encode(A64Inst{Form: A64Adrp, Rd: A64X16, Rn: uint8(0), Rm: uint8(0), Ra: uint8(0), Imm: int(gotAddrs[k]>>uint64(12)) - int(stubAddrs[k]>>uint64(12)), Imm2: 0, Cond: uint8(0)}) catch {
+			case Unencodable as u:
+				return linkRefuse("import", "stub for \(imps[k]): ADRP \(u.Field) \(u.Value) does not fit")
+			}
+			let ldr = A64Encode(A64Inst{Form: A64LdrOff, Rd: A64X16, Rn: A64X16, Rm: uint8(0), Ra: uint8(0), Imm: int(gotAddrs[k] & uint64(0xfff)), Imm2: 3, Cond: uint8(0)}) catch {
+			case Unencodable as u:
+				return linkRefuse("import", "stub for \(imps[k]): LDR \(u.Field) \(u.Value) does not fit")
+			}
+			let br = A64Encode(A64Inst{Form: A64Br, Rd: uint8(0), Rn: A64X16, Rm: uint8(0), Ra: uint8(0), Imm: 0, Imm2: 0, Cond: uint8(0)}) catch {
+			case Unencodable as u:
+				return linkRefuse("import", "stub for \(imps[k]): BR \(u.Field) \(u.Value) does not fit")
+			}
+			w.Put32(stubAt, adrp)
+			w.Put32(stubAt+4, ldr)
+			w.Put32(stubAt+8, br)
+		}
+	}
+	try machoExecApplyRelocs(&w, ins, textSecs, dataSecs, imps, gotAddrs, &st)
+	w.Put32(20, uint32(sizeofcmds))
+	let sig = AdHocSignature(w.b, codeLimit, "a.out", uint64(0), textFileSize, true)
+	w.RawBytes(sig)
+	Linked{Image: w.Bytes(), Entry: entryAddr, Syms: syms, Stats: st, BuildId: []byte{}}
+}
+
+let LcSymtabSize uint32 = uint32(24)
+
+func machoExecU32(img []byte, at int) (uint32, bool) {
+	let v = ReadU32At(img, at) catch {
+	case Short:
+		return (uint32(0), false)
+	}
+	(v, true)
+}
+
+func machoExecU64(img []byte, at int) (uint64, bool) {
+	let v = ReadU64At(img, at) catch {
+	case Short:
+		return (uint64(0), false)
+	}
+	(v, true)
+}
+
+func machoExecFixed16(img []byte, at int) string {
+	let mut bs = []byte{}
+	for k in 0..16 {
+		let b = img[at+k]
+		if b == byte(0) {
+			break
+		}
+		bs = bs.Append(b)
+	}
+	bs.Text()
+}
+
+func machoExecSeededLib(want uint64) Object fails UndefinedLabel | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let mut bs = []byte{}
+	for k in 0..8 {
+		bs = bs.Append(byte((want >> uint64(8*k)) & uint64(0xff)))
+	}
+	let off = o.AppendDataBytes(bs, uint32(8))
+	let dataSym = o.AddLocalData("seeded_word", uint64(off), uint64(8))
+	let mut a = NewArm64Asm()
+	a.AddrSym(A64X1, dataSym, uint64(0))
+	a.Load(A64X0, A64X1, 0, 8, false)
+	a.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(&o, "macho_answer", BindGlobal, &a)
+	o
+}
+
+func machoExecSeededMain() Object fails UndefinedLabel | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let callee = o.EnsureUndefSym("macho_answer")
+	let mut a = NewArm64Asm()
+	a.a64Put(A64Inst{Form: A64StpPre, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: -16, Imm2: 0, Cond: uint8(0)})
+	a.Call(callee)
+	a.a64Put(A64Inst{Form: A64LdpPost, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: 16, Imm2: 0, Cond: uint8(0)})
+	a.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(&o, "main", BindGlobal, &a)
+	o
+}
+
+// MachOExecutableIsWellFormed: a seeded pair of arm64 Mach-O objects (a
+// main that returns through one call the word a callee loads from its
+// data through one ADRP+ADD reference) links into an MH_EXECUTE image
+// whose header, load commands, segments, entry point and ad-hoc
+// signature all read back well-formed: magic, arm64 cpu, filetype 2,
+// sizeofcmds the sum of the cmdsize fields (each a multiple of 8),
+// segments 16384-aligned and disjoint in file and memory, __PAGEZERO
+// present, LC_MAIN's entryoff inside __text at the entry symbol (whose
+// first instruction stores x30 before its BL, a load of x30 sits
+// between that BL and its RET — so the RET cannot jump to itself —
+// the BL lands on the callee, whose ADRP+ADD pair addresses the
+// seeded word), __LINKEDIT ending at the file's end, and the signature
+// verifying over the final image.
+law MachOExecutableIsWellFormed(seed uint64) {
+	let want = uint64(1) + seed%uint64(1000)
+	let lib = machoExecSeededLib(want) catch {
+	case UndefinedLabel:
+		return false
+	case Unencodable:
+		return false
+	}
+	let mainObj = machoExecSeededMain() catch {
+	case UndefinedLabel:
+		return false
+	case Unencodable:
+		return false
+	}
+	let rawLib = WriteMachO64(lib) catch {
+	case ObjError:
+		return false
+	}
+	let rawMain = WriteMachO64(mainObj) catch {
+	case ObjError:
+		return false
+	}
+	let l = LinkExecutable(LinkMachO64, [][]byte{rawMain, rawLib}, "main") catch {
+	case NotLinked:
+		return false
+	}
+	let img = l.Image
+	let (magic, okMagic) = machoExecU32(img, 0)
+	let (cpu, okCpu) = machoExecU32(img, 4)
+	let (filetype, okType) = machoExecU32(img, 12)
+	let (ncmds, okN) = machoExecU32(img, 16)
+	let (sizeofcmds, okSize) = machoExecU32(img, 20)
+	if !okMagic || !okCpu || !okType || !okN || !okSize {
+		return false
+	}
+	if magic != MachoMagic64 || cpu != MachoCpuTypeArm64 || filetype != uint32(2) {
+		return false
+	}
+	let mut segNames = []string{}
+	let mut segVmAddr = []uint64{}
+	let mut segVmSize = []uint64{}
+	let mut segFileOff = []uint64{}
+	let mut segFileSize = []uint64{}
+	let mut textVmAddr = uint64(0)
+	let mut textFileOff = uint64(0)
+	let mut textSegFileSize = uint64(0)
+	let mut textAddr = uint64(0)
+	let mut textSize = uint64(0)
+	let mut textOff = uint64(0)
+	let mut entryOff = uint64(0)
+	let mut hasEntry = false
+	let mut sigOff = uint64(0)
+	let mut sigSize = uint64(0)
+	let mut hasSig = false
+	let mut hasPagezero = false
+	let mut off = 32
+	let mut cmdSum = uint32(0)
+	for _ in 0..int(ncmds) {
+		let (cmd, okCmd) = machoExecU32(img, off)
+		let (cmdsize, okCs) = machoExecU32(img, off+4)
+		if !okCmd || !okCs || cmdsize < uint32(8) || cmdsize%uint32(8) != uint32(0) {
+			return false
+		}
+		cmdSum = cmdSum + cmdsize
+		if cmd == LcSegment64 {
+			let name = machoExecFixed16(img, off+8)
+			let (vmaddr, okVa) = machoExecU64(img, off+24)
+			let (vmsize, okVs) = machoExecU64(img, off+32)
+			let (fileoff, okFo) = machoExecU64(img, off+40)
+			let (filesize, okFs) = machoExecU64(img, off+48)
+			let (nsects, okNs) = machoExecU32(img, off+64)
+			if !okVa || !okVs || !okFo || !okFs || !okNs {
+				return false
+			}
+			segNames = segNames.Append(name)
+			segVmAddr = segVmAddr.Append(vmaddr)
+			segVmSize = segVmSize.Append(vmsize)
+			segFileOff = segFileOff.Append(fileoff)
+			segFileSize = segFileSize.Append(filesize)
+			if name == "__PAGEZERO" {
+				hasPagezero = true
+				if vmaddr != uint64(0) || vmsize != uint64(0x100000000) || fileoff != uint64(0) || filesize != uint64(0) {
+					return false
+				}
+			}
+			if name == "__TEXT" {
+				textVmAddr = vmaddr
+				textFileOff = fileoff
+				textSegFileSize = filesize
+			}
+			for s in 0..int(nsects) {
+				let base = off + 72 + s*80
+				let sect = machoExecFixed16(img, base)
+				let seg = machoExecFixed16(img, base+16)
+				if seg == "__TEXT" && sect == "__text" {
+					let (a, okA) = machoExecU64(img, base+32)
+					let (z, okZ) = machoExecU64(img, base+40)
+					let (o2, okO) = machoExecU32(img, base+48)
+					if !okA || !okZ || !okO {
+						return false
+					}
+					textAddr = a
+					textSize = z
+					textOff = uint64(o2)
+				}
+			}
+		} else if cmd == lcMain {
+			let (e, okE) = machoExecU64(img, off+8)
+			if !okE {
+				return false
+			}
+			entryOff = e
+			hasEntry = true
+		} else if cmd == lcCodeSignature {
+			let (dOff, okOff) = machoExecU32(img, off+8)
+			let (dSize, okDSize) = machoExecU32(img, off+12)
+			if !okOff || !okDSize {
+				return false
+			}
+			sigOff = uint64(dOff)
+			sigSize = uint64(dSize)
+			hasSig = true
+		}
+		off = off + int(cmdsize)
+	}
+	if cmdSum != sizeofcmds || off != 32+int(sizeofcmds) || !hasPagezero || !hasEntry || !hasSig {
+		return false
+	}
+	for k in 0..segNames.Len() {
+		if segFileOff[k]%uint64(16384) != uint64(0) || segVmAddr[k]%uint64(16384) != uint64(0) {
+			return false
+		}
+		for j in k+1..segNames.Len() {
+			if segFileSize[k] > uint64(0) && segFileSize[j] > uint64(0) && segFileOff[k] < segFileOff[j]+segFileSize[j] && segFileOff[j] < segFileOff[k]+segFileSize[k] {
+				return false
+			}
+			if segVmSize[k] > uint64(0) && segVmSize[j] > uint64(0) && segVmAddr[k] < segVmAddr[j]+segVmSize[j] && segVmAddr[j] < segVmAddr[k]+segVmSize[k] {
+				return false
+			}
+		}
+	}
+	let mut linkeditEnd = uint64(0)
+	for k in 0..segNames.Len() {
+		if segNames[k] == "__LINKEDIT" {
+			linkeditEnd = segFileOff[k] + segFileSize[k]
+		}
+	}
+	if linkeditEnd != uint64(img.Len()) {
+		return false
+	}
+	if entryOff < textOff || entryOff >= textOff+textSize {
+		return false
+	}
+	if l.Entry != textVmAddr+entryOff-textFileOff {
+		return false
+	}
+	let mut ansAddr = uint64(0)
+	match l.Syms.Get("macho_answer") {
+	case option.Some{Value: v}:
+		ansAddr = v
+	case option.None:
+		return false
+	}
+	let stpWord = ReadU32At(img, int(entryOff)) catch {
+	case Short:
+		return false
+	}
+	let stp = DecodeA64(stpWord) catch {
+	case NotA64:
+		return false
+	}
+	if stp.Form != A64StpPre || stp.Ra != A64Lr {
+		return false
+	}
+	let blWord = ReadU32At(img, int(entryOff)+4) catch {
+	case Short:
+		return false
+	}
+	let bl = DecodeA64(blWord) catch {
+	case NotA64:
+		return false
+	}
+	if bl.Form != A64Bl || l.Entry+uint64(4)+bits.Unsigned64(int64(bl.Imm)) != ansAddr {
+		return false
+	}
+	let ldpWord = ReadU32At(img, int(entryOff)+8) catch {
+	case Short:
+		return false
+	}
+	let ldp = DecodeA64(ldpWord) catch {
+	case NotA64:
+		return false
+	}
+	if ldp.Form != A64LdpPost || ldp.Ra != A64Lr {
+		return false
+	}
+	let retWord = ReadU32At(img, int(entryOff)+12) catch {
+	case Short:
+		return false
+	}
+	let ret = DecodeA64(retWord) catch {
+	case NotA64:
+		return false
+	}
+	if ret.Form != A64Ret {
+		return false
+	}
+	let ansOff = int(ansAddr - textVmAddr + textFileOff)
+	let hiWord = ReadU32At(img, ansOff) catch {
+	case Short:
+		return false
+	}
+	let loWord = ReadU32At(img, ansOff+4) catch {
+	case Short:
+		return false
+	}
+	let hi = DecodeA64(hiWord) catch {
+	case NotA64:
+		return false
+	}
+	let lo = DecodeA64(loWord) catch {
+	case NotA64:
+		return false
+	}
+	if hi.Form != A64Adrp || lo.Form != A64AddImm || lo.Rn != hi.Rd {
+		return false
+	}
+	let wordAddr = (ansAddr & ^uint64(0xfff)) + bits.Unsigned64(int64(hi.Imm*4096)) + uint64(lo.Imm)
+	let got = ReadU64At(img, int(wordAddr-textVmAddr+textFileOff)) catch {
+	case Short:
+		return false
+	}
+	if got != want {
+		return false
+	}
+	if textAddr != textVmAddr+(textOff-textFileOff) {
+		return false
+	}
+	if sigOff+sigSize != uint64(img.Len()) {
+		return false
+	}
+	let wantSig = AdHocSignature(img, int(sigOff), "a.out", uint64(0), textSegFileSize, true)
+	if uint64(wantSig.Len()) != sigSize {
+		return false
+	}
+	for k in 0..wantSig.Len() {
+		if img[int(sigOff)+k] != wantSig[k] {
+			return false
+		}
+	}
+	true
+}
+
+func machoImpSeededMain(code uint64) Object fails UndefinedLabel | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let msg = "macho-imports ok\n"
+	let msgOff = o.AppendRodataCString(msg)
+	let msgSym = o.AddLocalRodata(".L.msg", uint64(msgOff), uint64(msg.Len()))
+	let writeSym = o.EnsureUndefSym("_write")
+	let exitSym = o.EnsureUndefSym("_exit")
+	let ptrOff = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	o.AddReloc(RelocSpec{Sec: SecData, Off: ptrOff, Kind: RelocAbs64, Sym: exitSym, Addend: uint64(0)})
+	let mut a = NewArm64Asm()
+	a.AddrSym(A64X1, msgSym, uint64(0))
+	a.MoveImm(A64X0, uint64(1))
+	a.MoveImm(A64X2, uint64(msg.Len()))
+	a.Call(writeSym)
+	a.MoveImm(A64X0, code)
+	a.Call(exitSym)
+	a.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(&o, "main", BindGlobal, &a)
+	o
+}
+
+// MachOExecutableBindsLibSystemImports: a seeded arm64 Mach-O object
+// whose main calls _write(1, msg, len) and _exit(code) and whose data
+// word points at _exit links into an MH_EXECUTE image that binds both
+// imports from libSystem (dylib ordinal 1): sorted __TEXT,__stubs
+// thunks (ADRP/LDR/BR through the GOT slot, 12 bytes each, reserved2
+// 12) and __DATA,__got pointer slots (8 bytes each, reserved1 the
+// count), LC_DYLD_INFO_ONLY non-lazy bind opcodes for each slot,
+// LC_SYMTAB undefined entries (n_type 1, n_desc ordinal 1) with their
+// strings, LC_DYSYMTAB indirect tables ([0 1] stubs, [0 1] got), the
+// BLs landing on the stubs, the data word holding _exit's GOT slot
+// address (one GOT slot counted), and the ad-hoc signature verifying
+// over the final image including the bind tables in __LINKEDIT.
+law MachOExecutableBindsLibSystemImports(seed uint32) {
+	let code = uint64(1) + uint64(seed%uint32(200))
+	let obj = machoImpSeededMain(code) catch {
+	case UndefinedLabel:
+		return false
+	case Unencodable:
+		return false
+	}
+	let raw = WriteMachO64(obj) catch {
+	case ObjError:
+		return false
+	}
+	let dec = DecodeMachO64(raw) catch {
+	case DecodeError:
+		return false
+	}
+	let mut hasWrite = false
+	for n in dec.SymNames {
+		if n == "_write" {
+			hasWrite = true
+		}
+	}
+	if !hasWrite {
+		return false
+	}
+	let l = LinkExecutable(LinkMachO64, [][]byte{raw}, "main") catch {
+	case NotLinked:
+		return false
+	}
+	if l.Stats.GotSlots != 1 {
+		return false
+	}
+	let img = l.Image
+	let names = []string{"_exit", "_write"}
+	let (ncmds, okN) = machoExecU32(img, 16)
+	let (_, okSize) = machoExecU32(img, 20)
+	if !okN || !okSize {
+		return false
+	}
+	let mut stubsAddr = uint64(0)
+	let mut stubsOff = uint64(0)
+	let mut stubsSize = uint64(0)
+	let mut stubsFlags = uint32(0)
+	let mut stubsRes2 = uint32(0)
+	let mut gotAddr = uint64(0)
+	let mut gotSize = uint64(0)
+	let mut gotFlags = uint32(0)
+	let mut gotRes1 = uint32(0)
+	let mut dataWordOff = uint64(0)
+	let mut dataVmAddr = uint64(0)
+	let mut textVmAddr = uint64(0)
+	let mut textFileOff = uint64(0)
+	let mut textSegFileSize = uint64(0)
+	let mut entryOff = uint64(0)
+	let mut hasEntry = false
+	let mut bindOff = uint64(0)
+	let mut bindSize = uint64(0)
+	let mut symOff = uint64(0)
+	let mut nSyms = uint32(0)
+	let mut strOff = uint64(0)
+	let mut strSize = uint32(0)
+	let mut iundef = uint32(0)
+	let mut nundef = uint32(0)
+	let mut indirectOff = uint64(0)
+	let mut nIndirect = uint32(0)
+	let mut sigOff = uint64(0)
+	let mut sigSize = uint64(0)
+	let mut hasSig = false
+	let mut off = 32
+	for _ in 0..int(ncmds) {
+		let (cmd, okCmd) = machoExecU32(img, off)
+		let (cmdsize, okCs) = machoExecU32(img, off+4)
+		if !okCmd || !okCs || cmdsize < uint32(8) {
+			return false
+		}
+		if cmd == LcSegment64 {
+			let name = machoExecFixed16(img, off+8)
+			let (vmaddr, okVa) = machoExecU64(img, off+24)
+			let (fileoff, okFo) = machoExecU64(img, off+40)
+			let (filesize, okFs) = machoExecU64(img, off+48)
+			let (nsects, okNs) = machoExecU32(img, off+64)
+			if !okVa || !okFo || !okFs || !okNs {
+				return false
+			}
+			if name == "__TEXT" {
+				textVmAddr = vmaddr
+				textFileOff = fileoff
+				textSegFileSize = filesize
+			}
+			if name == "__DATA" {
+				dataVmAddr = vmaddr
+			}
+			for s in 0..int(nsects) {
+				let base = off + 72 + s*80
+				let sect = machoExecFixed16(img, base)
+				let seg = machoExecFixed16(img, base+16)
+				let (a, okA) = machoExecU64(img, base+32)
+				let (z, okZ) = machoExecU64(img, base+40)
+				let (o2, okO) = machoExecU32(img, base+48)
+				let (fl, okFl) = machoExecU32(img, base+64)
+				let (r1, okR1) = machoExecU32(img, base+68)
+				let (r2, okR2) = machoExecU32(img, base+72)
+				if !okA || !okZ || !okO || !okFl || !okR1 || !okR2 {
+					return false
+				}
+				if seg == "__TEXT" && sect == "__stubs" {
+					stubsAddr = a
+					stubsSize = z
+					stubsOff = uint64(o2)
+					stubsFlags = fl
+					stubsRes2 = r2
+				}
+				if seg == "__DATA" && sect == "__got" {
+					gotAddr = a
+					gotSize = z
+					gotFlags = fl
+					gotRes1 = r1
+				}
+				if seg == "__DATA" && sect == "__data" {
+					dataWordOff = uint64(o2)
+				}
+			}
+		} else if cmd == lcMain {
+			let (e, okE) = machoExecU64(img, off+8)
+			if !okE {
+				return false
+			}
+			entryOff = e
+			hasEntry = true
+		} else if cmd == lcDyldInfoOnly {
+			let (bo, okBo) = machoExecU32(img, off+16)
+			let (bs, okBs) = machoExecU32(img, off+20)
+			if !okBo || !okBs {
+				return false
+			}
+			bindOff = uint64(bo)
+			bindSize = uint64(bs)
+		} else if cmd == LcSymtab {
+			let (so, okSo) = machoExecU32(img, off+8)
+			let (ns, okNs2) = machoExecU32(img, off+12)
+			let (sto, okSto) = machoExecU32(img, off+16)
+			let (sts, okSts) = machoExecU32(img, off+20)
+			if !okSo || !okNs2 || !okSto || !okSts {
+				return false
+			}
+			symOff = uint64(so)
+			nSyms = ns
+			strOff = uint64(sto)
+			strSize = sts
+		} else if cmd == lcDysymtab {
+			let (iu, okIu) = machoExecU32(img, off+24)
+			let (nu, okNu) = machoExecU32(img, off+28)
+			let (io, okIo) = machoExecU32(img, off+56)
+			let (ni, okNi) = machoExecU32(img, off+60)
+			if !okIu || !okNu || !okIo || !okNi {
+				return false
+			}
+			iundef = iu
+			nundef = nu
+			indirectOff = uint64(io)
+			nIndirect = ni
+		} else if cmd == lcCodeSignature {
+			let (dOff, okOff) = machoExecU32(img, off+8)
+			let (dSize, okDSize) = machoExecU32(img, off+12)
+			if !okOff || !okDSize {
+				return false
+			}
+			sigOff = uint64(dOff)
+			sigSize = uint64(dSize)
+			hasSig = true
+		}
+		off = off + int(cmdsize)
+	}
+	if !hasEntry || !hasSig {
+		return false
+	}
+	if stubsSize != uint64(24) || stubsFlags != uint32(0x80000408) || stubsRes2 != uint32(12) {
+		return false
+	}
+	if gotSize != uint64(16) || gotFlags != uint32(0x06) || gotRes1 != uint32(2) {
+		return false
+	}
+	for k in 0..2 {
+		let stubAddr = stubsAddr + uint64(12*k)
+		let gotSlot = gotAddr + uint64(8*k)
+		let w0 = ReadU32At(img, int(stubsOff)+12*k) catch {
+		case Short:
+			return false
+		}
+		let w1 = ReadU32At(img, int(stubsOff)+12*k+4) catch {
+		case Short:
+			return false
+		}
+		let w2 = ReadU32At(img, int(stubsOff)+12*k+8) catch {
+		case Short:
+			return false
+		}
+		let adrp = DecodeA64(w0) catch {
+		case NotA64:
+			return false
+		}
+		let ldr = DecodeA64(w1) catch {
+		case NotA64:
+			return false
+		}
+		let br = DecodeA64(w2) catch {
+		case NotA64:
+			return false
+		}
+		if adrp.Form != A64Adrp || adrp.Rd != A64X16 {
+			return false
+		}
+		if ldr.Form != A64LdrOff || ldr.Rd != A64X16 || ldr.Rn != A64X16 || ldr.Imm2 != 3 {
+			return false
+		}
+		if br.Form != A64Br || br.Rn != A64X16 {
+			return false
+		}
+		let pageBase = (stubAddr & ^uint64(0xfff)) + bits.Unsigned64(int64(adrp.Imm*4096))
+		if pageBase+uint64(ldr.Imm) != gotSlot {
+			return false
+		}
+	}
+	let mut blTargets = []uint64{}
+	let entryVm = textVmAddr + (entryOff - textFileOff)
+	for rel in 0..16 {
+		let word = ReadU32At(img, int(entryOff)+4*rel) catch {
+		case Short:
+			return false
+		}
+		let inst = DecodeA64(word) catch {
+		case NotA64:
+			A64Inst{Form: A64Movz, Rd: uint8(0), Rn: uint8(0), Rm: uint8(0), Ra: uint8(0), Imm: 0, Imm2: 0, Cond: uint8(0)}
+		}
+		if inst.Form == A64Bl {
+			blTargets = blTargets.Append(entryVm + uint64(4*rel) + bits.Unsigned64(int64(inst.Imm)))
+		}
+	}
+	if blTargets.Len() < 2 {
+		return false
+	}
+	if blTargets[0] != stubsAddr+uint64(12) || blTargets[1] != stubsAddr {
+		return false
+	}
+	let mut wantBind = []byte{}
+	for k in 0..2 {
+		wantBind = wantBind.Append(byte(0x11))
+		wantBind = wantBind.Append(byte(0x51))
+		wantBind = wantBind.Append(byte(0x40))
+		for j in 0..names[k].Len() {
+			wantBind = wantBind.Append(names[k][j])
+		}
+		wantBind = wantBind.Append(byte(0))
+		wantBind = wantBind.Append(byte(0x72))
+		let mut x = gotAddr + uint64(8*k) - dataVmAddr
+		for x >= uint64(128) {
+			wantBind = wantBind.Append(byte((x & uint64(0x7f)) | uint64(128)))
+			x = x >> uint64(7)
+		}
+		wantBind = wantBind.Append(byte(x))
+		wantBind = wantBind.Append(byte(0x90))
+	}
+	wantBind = wantBind.Append(byte(0))
+	if bindSize != uint64(wantBind.Len()) {
+		return false
+	}
+	for k in 0..wantBind.Len() {
+		if img[int(bindOff)+k] != wantBind[k] {
+			return false
+		}
+	}
+	if nSyms != uint32(2) || strSize == uint32(0) {
+		return false
+	}
+	for k in 0..2 {
+		let base = int(symOff) + 16*k
+		let (strx, okX) = machoExecU32(img, base)
+		if !okX {
+			return false
+		}
+		let mut nm = []byte{}
+		let mut at = int(strOff) + int(strx)
+		for at < int(strOff)+int(strSize) {
+			let b = img[at]
+			if b == byte(0) {
+				break
+			}
+			nm = nm.Append(b)
+			at = at + 1
+		}
+		if nm.Text() != names[k] {
+			return false
+		}
+		if img[base+4] != byte(1) {
+			return false
+		}
+		let desc = ReadU16At(img, base+6) catch {
+		case Short:
+			return false
+		}
+		if desc != uint16(0x0100) {
+			return false
+		}
+		let (val, okV) = machoExecU64(img, base+8)
+		if !okV || val != uint64(0) {
+			return false
+		}
+	}
+	if iundef != uint32(0) || nundef != uint32(2) || nIndirect != uint32(4) {
+		return false
+	}
+	let wantIndirect = []uint32{uint32(0), uint32(1), uint32(0), uint32(1)}
+	for k in 0..4 {
+		let (v, okV2) = machoExecU32(img, int(indirectOff)+4*k)
+		if !okV2 || v != wantIndirect[k] {
+			return false
+		}
+	}
+	let ptr = ReadU64At(img, int(dataWordOff)) catch {
+	case Short:
+		return false
+	}
+	if ptr != gotAddr {
+		return false
+	}
+	if sigOff+sigSize != uint64(img.Len()) {
+		return false
+	}
+	let wantSig = AdHocSignature(img, int(sigOff), "a.out", uint64(0), textSegFileSize, true)
+	if uint64(wantSig.Len()) != sigSize {
+		return false
+	}
+	for k in 0..wantSig.Len() {
+		if img[int(sigOff)+k] != wantSig[k] {
+			return false
+		}
+	}
+	true
+}

@@ -7,44 +7,51 @@ import compiler/objfmt/debug
 import fs
 import fstest
 
-// dwarfImage is the linked ELF64 image of obsSource (obs_test.ergo) built
-// under root, with the mir.Program it was lowered from.
-func dwarfImage(root string) (mir.Program, []byte, bool) {
+// dwarfImage is the linked ELF64 images of obsSource (obs_test.ergo) built
+// under root -- the plain lowering and its SSA form -- with the
+// mir.Program they were lowered from.
+func dwarfImage(root string) (mir.Program, []byte, []byte, bool) {
 	let empty = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: -1, Globals: []int{}, Inits: []int{}}
 	let mem = fstest.NewMemory()
 	mem.MkdirAll(root) catch {
 	case fs.Denied, fs.Failed:
-		return (empty, []byte{}, false)
+		return (empty, []byte{}, []byte{}, false)
 	}
 	mem.WriteFile(root+"/ergo.mod", "module m\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return (empty, []byte{}, false)
+		return (empty, []byte{}, []byte{}, false)
 	}
 	mem.WriteFile(root+"/p.ergo", obsSource) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return (empty, []byte{}, false)
+		return (empty, []byte{}, []byte{}, false)
 	}
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
 		let st = driver.Discover(root, []string{"."}) catch {
 		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
-			return (empty, []byte{}, false)
+			return (empty, []byte{}, []byte{}, false)
 		}
 		let (r, prog) = modcheck.CheckLoaded(st, root, "", false, []string{}, 1) catch {
 		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
-			return (empty, []byte{}, false)
+			return (empty, []byte{}, []byte{}, false)
 		}
 		if !r.Checked {
-			return (empty, []byte{}, false)
+			return (empty, []byte{}, []byte{}, false)
 		}
 		let mp = fromcheck.Program(prog, "m", "Main", []nativert.Row{}) catch {
 		case fromcheck.Refused:
-			return (empty, []byte{}, false)
+			return (empty, []byte{}, []byte{}, false)
 		}
 		let image = Linked(mp, [][]byte{}) catch {
 		case NotEmitted:
-			return (empty, []byte{}, false)
+			return (empty, []byte{}, []byte{}, false)
 		}
-		(mp, image, true)
+		// The form a native build emits (cmd/nb2 runs ProgramToSSA): its
+		// instructions must carry their positions through SSA too.
+		let ssa = Linked(mir.ProgramToSSA(mp), [][]byte{}) catch {
+		case NotEmitted:
+			return (empty, []byte{}, []byte{}, false)
+		}
+		(mp, image, ssa, true)
 	}
 }
 
@@ -60,23 +67,18 @@ func sameBytes(a []byte, b []byte) bool {
 	true
 }
 
-// EmittedNativeImageMapsTextPcsToErgoLines: every PC of every function a
-// linked native image emits from an Ergo declaration resolves in the
+// imageLinesAreErgoLines is the claim for one linked image of mp: every PC
+// of every function it emits from an Ergo declaration resolves in the
 // image's DWARF 5 .debug_line (read back with debug.DecodeLines by
-// debug.ReadImage) to that declaration's .ergo file and line -- its
-// Func.Pos, there being no finer position on a MIR instruction yet. A
-// function the lowering made with no declaration (the init aggregate)
-// has no file and is outside the claim. The expectations are the
-// declarations' own lines in obsSource: Spin at 7, Main (and closure
-// thunks and the entry wrapper main under it) at 13, the let's
-// initializer at 5. Building the same source under a second root gives
-// byte-identical images: line-table paths are relative to the module
-// root (p.ergo), never absolute, so stage2 == stage3 across directories.
-law EmittedNativeImageMapsTextPcsToErgoLines() {
-	let (mp, image, ok0) = dwarfImage("/m")
-	if !ok0 {
-		return false
-	}
+// debug.ReadImage) to that function's .ergo file and to one of its own
+// lines -- the declaration (Func.Pos) or the statement an instruction was
+// lowered from (Func.CodePos, mir.InsPos). A function the lowering made
+// with no declaration (the init aggregate) has no file and is outside the
+// claim. The declaration lines are obsSource's: Spin at 7, Main (and the
+// entry wrapper main under it) at 13, the let's initializer at 5; the body
+// lines are the statements inside them, Spin's 8, 9 and 10 and Main's 14,
+// which a table carrying only the header line never has.
+func imageLinesAreErgoLines(mp mir.Program, image []byte) bool {
 	let img = debug.ReadImage(image) catch {
 	case debug.BadTable:
 		return false
@@ -87,42 +89,55 @@ law EmittedNativeImageMapsTextPcsToErgoLines() {
 	let mut seenSpin = false
 	let mut seenBase = false
 	let mut seenMain = false
+	let mut spinLines = []int{}
+	let mut mainLines = []int{}
 	for i in 0..mp.Funcs.Len() {
-		let pos = mp.Funcs[i].Pos
+		let f = mp.Funcs[i]
+		let pos = f.Pos
 		if pos.File == "" {
 			continue
 		}
-		let (fi, found) = img.FuncNamed("nb2.\(i).\(mp.Funcs[i].Name)")
+		let (fi, found) = img.FuncNamed("nb2.\(i).\(f.Name)")
 		if !found || img.FuncSize[fi] == uint64(0) {
 			return false
+		}
+		// The lines this function owns: its declaration, and the
+		// statement of each of its instructions.
+		let mut lines = []int{pos.Line}
+		for q in f.CodePos {
+			if q.File == pos.File && q.Line > 0 && !hasLine(lines, q.Line) {
+				lines = lines.Append(q.Line)
+			}
 		}
 		for off in 0..int(img.FuncSize[fi]) {
 			let pc = img.FuncAddr[fi] + uint64(off)
 			let (r, has) = debug.RowAt(img.Lines, pc)
-			if !has || img.Lines.File[r] != pos.File || img.Lines.Line[r] != uint32(pos.Line) {
+			if !has || img.Lines.File[r] != pos.File {
 				return false
+			}
+			let line = int(img.Lines.Line[r])
+			if !hasLine(lines, line) {
+				return false
+			}
+			if f.Name == "m.Spin" && !hasLine(spinLines, line) {
+				spinLines = spinLines.Append(line)
+			}
+			if f.Name == "m.Main" && !hasLine(mainLines, line) {
+				mainLines = mainLines.Append(line)
 			}
 		}
-		if mp.Funcs[i].Name == "m.Spin" {
-			seenSpin = true
-			if pos.Line != 7 || pos.File != "p.ergo" {
-				return false
-			}
-		}
-		if mp.Funcs[i].Name == "m.base$init" {
-			seenBase = true
-			if pos.Line != 5 {
-				return false
-			}
-		}
-		if mp.Funcs[i].Name == "m.Main" {
-			seenMain = true
-			if pos.Line != 13 {
-				return false
-			}
+		if f.Name == "m.Spin" {
+			seenSpin = pos.Line == 7 && hasLine(spinLines, 7)
+		} else if f.Name == "m.base$init" {
+			seenBase = pos.Line == 5
+		} else if f.Name == "m.Main" {
+			seenMain = pos.Line == 13
 		}
 	}
 	if !seenSpin || !seenBase || !seenMain {
+		return false
+	}
+	if !hasLine(spinLines, 8) || !hasLine(spinLines, 9) || !hasLine(spinLines, 10) || !hasLine(mainLines, 14) {
 		return false
 	}
 	let (mi, foundM) = img.FuncNamed("main")
@@ -130,9 +145,37 @@ law EmittedNativeImageMapsTextPcsToErgoLines() {
 		return false
 	}
 	let (rm, hasM) = debug.RowAt(img.Lines, img.FuncAddr[mi])
-	if !hasM || img.Lines.File[rm] != "p.ergo" || img.Lines.Line[rm] != uint32(13) {
+	hasM && img.Lines.File[rm] == "p.ergo" && img.Lines.Line[rm] == uint32(13)
+}
+
+func hasLine(lines []int, n int) bool {
+	for l in lines {
+		if l == n {
+			return true
+		}
+	}
+	false
+}
+
+// EmittedNativeImageMapsTextPcsToErgoLines: every PC of every function a
+// linked native image emits from an Ergo declaration resolves in the
+// image's .debug_line to that function's .ergo file and line, and the
+// statements of a function -- not only its declaration -- are rows of
+// their own (imageLinesAreErgoLines). Both forms of the lowering's
+// program, plain and SSA, are held to it: a native build emits the SSA
+// form (cmd/nb2 runs ProgramToSSA), whose block parameters, zeros and
+// joins must carry the position of the instruction they came from.
+// Building the same source under a second root gives byte-identical
+// images: line-table paths are relative to the module root (p.ergo),
+// never absolute, so stage2 == stage3 across directories.
+law EmittedNativeImageMapsTextPcsToErgoLines() {
+	let (mp, image, ssa, ok0) = dwarfImage("/m")
+	if !ok0 {
 		return false
 	}
-	let (_, image2, ok2) = dwarfImage("/n2")
-	ok2 && sameBytes(image, image2)
+	if !imageLinesAreErgoLines(mp, image) || !imageLinesAreErgoLines(mp, ssa) {
+		return false
+	}
+	let (_, image2, ssa2, ok2) = dwarfImage("/n2")
+	ok2 && sameBytes(image, image2) && sameBytes(ssa, ssa2)
 }

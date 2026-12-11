@@ -729,7 +729,7 @@ func GenerateRPC(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	}
 }
 
-test RpcGeneratesWireServerAndClient {
+law RpcGeneratesWireServerAndClient(seed bool) {
 	let mut st = NewSpecTable()
 	let mut ot = NewOpTable()
 	let mut ft = NewFieldTable()
@@ -765,4 +765,5 @@ test RpcGeneratesWireServerAndClient {
 	assert strings.Contains(g.FileTexts[2], "exactAddRequest")
 	assert strings.Contains(g.FileTexts[1], "func Handle(")
 	assert strings.Contains(g.FileTexts[0], "func AddChecked(")
+	seed == seed
 }

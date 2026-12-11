@@ -1,4 +1,3 @@
-import core
 import exec
 import fs
 import io
@@ -28,14 +27,7 @@ func RunHost(cores int, files fs.Host) fails os.Exit needs os.Process | os.Self 
 	}
 	envList = slices.Sort(envList)
 	let code = DispatchExec(args, workDir, envList, HostTooling(envMap, cores, files))
-	if code == 0 {
-		return
-	}
-	let parsed = os.ParseCode(code) catch {
-	case core.Unsatisfied:
-		return os.Exit{Code: 1, Message: ""}
-	}
-	os.Exit{Code: parsed, Message: ""}
+	try os.ExitStatus(code)
 }
 
 // HostTooling is the running ergo's tooling: its identity is the digest of
@@ -68,14 +60,7 @@ func main() fails os.Exit needs os.Ambient {
 			io.Stderr.Eprint(out[2])
 		}
 		let code = strconv.Atoi(out[0]) catch { case strconv.Malformed | strconv.OutOfRange: 1 }
-		if code == 0 {
-			return
-		}
-		let parsed = os.ParseCode(code) catch {
-		case core.Unsatisfied:
-			return os.Exit{Code: 1, Message: ""}
-		}
-		return os.Exit{Code: parsed, Message: ""}
+		try os.ExitStatus(code)
 	}
 	let envMap = with context { os.Process: proc } { os.Process.Environ() }
 	with context {

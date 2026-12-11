@@ -23,3 +23,8 @@ modules/*/**	go run ./scripts/examples -modules {1}
 cmd/ergo/test*	go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo
 compiler/testexec/**	go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo
 runtime/v1/**	go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo
+# native-green: hold all natively-green examples equal to the Go route.
+compiler/nb2/emit/**	sh scripts/examples/native-green.sh
+compiler/nb2/fromcheck/**	sh scripts/examples/native-green.sh
+compiler/nativert/**	sh scripts/examples/native-green.sh
+scripts/examples/native-green*	sh scripts/examples/native-green.sh

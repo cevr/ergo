@@ -10,6 +10,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strings
 
 // noteConv records the conversion of x, of type got, accepted where want
 // is wanted, when want is an operation type and got a type other than it
@@ -40,6 +41,15 @@ func noteConv(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], wa
 		return
 	}
 	t.Convs = t.Convs.Append(Conv{At: pnode(k, t.file, x), From: ug, To: uw, Cell: cellOf(s, k, role, ug)})
+}
+
+// ErrorReturnIsNoConversion: return e fails with e, an error type;
+// it is no conversion to the result's operation type, where the
+// same value at a let is one (r8-conv-return-error).
+test ErrorReturnIsNoConversion {
+	let src = "type Op { M() int, }\ntype E { N int } implements Op\nfunc boom() int fails E { fail E{N: 1} }\nfunc M(e E) int { e.N }\nfunc letE(e E) Op fails E { let o Op = e\n\to }\nfunc retE(e E) Op fails E { return e }\n"
+	let (t, _, _, _) = checkedSrc(src, "p.ergo")
+	assert t.Convs.Len() == 1
 }
 
 // returned is whether x of file is a return statement's result.
@@ -74,6 +84,32 @@ func depRole(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[types.R
 		}
 	}
 	option.None
+}
+
+// MutReceiverProviderMovesIntoCell: a value whose provider takes a
+// mut receiver moves into a cell where the operation type is
+// wanted; one whose provider takes it by value does not
+// (r8-conv-cell).
+test MutReceiverProviderMovesIntoCell {
+	let src = "type Op { M() int, }\ntype MutE { N int } implements Op\ntype ValE { N int } implements Op\nfunc M(e mut MutE) int { e.N }\nfunc M(v ValE) int { v.N }\nfunc useMut(e MutE) Op { let o Op = e\n\to }\nfunc useVal(v ValE) Op { let o Op = v\n\to }\n"
+	let (t, k, s, _) = checkedSrc(src, "p.ergo")
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut mutCell = false
+	let mut valCell = true
+	let mut seenMut = false
+	let mut seenVal = false
+	for c in t.Convs {
+		let from = types.Text(s, names, c.From)
+		if strings.Contains(from, "MutE") {
+			mutCell = c.Cell
+			seenMut = true
+		}
+		if strings.Contains(from, "ValE") {
+			valCell = c.Cell
+			seenVal = true
+		}
+	}
+	assert t.Convs.Len() == 2 && seenMut && seenVal && mutCell && !valCell
 }
 
 // cellOf is whether a function of the package that implements one of

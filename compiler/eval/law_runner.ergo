@@ -5,7 +5,7 @@ import compiler/syntax
 import dense
 import option
 import slices
-import go strconv
+import strconv
 import strings
 
 // LawRunConfig controls law and test execution, seeding, replay source naming, and budgets.

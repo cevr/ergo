@@ -10,6 +10,7 @@ let stdTestC = embed.File[string]("ergo_std_test.c")
 let mapTestC = embed.File[string]("ergo_map_test.c")
 let refTestC = embed.File[string]("ergo_ref_test.c")
 let taskFiberTestC = embed.File[string]("ergo_task_fiber_test.c")
+let signalTestC = embed.File[string]("ergo_signal_test.c")
 
 let onFreestandingHost = context needs os.TestAmbient {
 	fs.Files:    fs.NewTestHost(),
@@ -85,6 +86,10 @@ func runFreestandingCSuite() string needs fs.Writes | exec.Runner | os.Self {
 	let r3 = runFreestandingDriver("ergo_ref_test.c", refTestC, dir, objs, []string{}, "--as=268435456", []string{})
 	if r3 != "" {
 		return r3
+	}
+	let r4 = runFreestandingDriver("ergo_signal_test.c", signalTestC, dir, objs, []string{}, "--as=268435456", []string{})
+	if r4 != "" {
+		return r4
 	}
 	runFreestandingDriver("ergo_task_fiber_test.c", taskFiberTestC, dir, objs, []string{}, "--as=268435456", []string{})
 }

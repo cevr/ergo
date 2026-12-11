@@ -125,6 +125,21 @@ func unionMatch(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[sto
 // with no result: the empty tuple, a signature's absent result.
 func NoValue(s mut store.Store) dense.ID[store.TKey] { store.TTuple(s, []dense.ID[store.TKey]{}) }
 
+// InferBindsAbsentResultsToNoValue: a result parameter matched against
+// a signature with no result binds to no value (the empty tuple).
+law InferBindsAbsentResultsToNoValue(picks []int) {
+	let mut s = store.New("p", []string{})
+	let mut f = NewFrame()
+	let base = 1 + at(picks, 0)%3
+	let c = Begin(&f, []bool{false}, base)
+	let t = Param(&s, c, 0)
+	End(&f, c)
+	let none = store.TRow(&s, []dense.ID[store.TKey]{})
+	let paramSig = store.TSig(&s, []dense.ID[store.TKey]{}, t, none, none)
+	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{paramSig}, Rows: []bool{false}, Base: base}, []dense.ID[store.TKey]{}, []Arg{Typed{T: store.TSig(&s, []dense.ID[store.TKey]{}, store.TTuple(&s, []dense.ID[store.TKey]{}), none, none)}})
+	infers(got, NoValue(&s)) && Depth(f) == 0
+}
+
 // Unmarked is t without an own or entry mark: the Go checker's signature
 // unification reads a parameter's type with its marks ignored.
 func Unmarked(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
@@ -441,6 +456,27 @@ func unifyRow(s mut store.Store, f mut Frame, c Call, p dense.ID[store.TKey], a 
 		case option.None:
 		}
 	}
+}
+
+// InferWidensJoinedRowParameters: a row parameter an earlier argument
+// bound is widened to the union of every argument's row, never narrowed
+// to the latest alone.
+law InferWidensJoinedRowParameters(picks []int) {
+	let mut s = store.New("p", []string{})
+	let mut f = NewFrame()
+	let e1 = store.TBasic(&s, 30+at(picks, 0)%3)
+	let e2 = store.TBasic(&s, 34+at(picks, 1)%2)
+	let b = store.TBasic(&s, 2+at(picks, 2)%5)
+	let origin = store.XRef{Import: uint32(0), Decl: uint32(7)}
+	let base = 1 + at(picks, 3)%3
+	let c = Begin(&f, []bool{true}, base)
+	let rowParam = Param(&s, c, 0)
+	End(&f, c)
+	let p = store.TInstance(&s, origin, []dense.ID[store.TKey]{b, store.TRow(&s, []dense.ID[store.TKey]{rowParam})})
+	let a1 = store.TInstance(&s, origin, []dense.ID[store.TKey]{b, store.TRow(&s, []dense.ID[store.TKey]{e1})})
+	let a2 = store.TInstance(&s, origin, []dense.ID[store.TKey]{b, store.TRow(&s, []dense.ID[store.TKey]{e2})})
+	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{p, p}, Rows: []bool{true}, Base: base}, []dense.ID[store.TKey]{}, []Arg{Typed{T: a1}, Typed{T: a2}})
+	infers(got, store.TRow(&s, []dense.ID[store.TKey]{e1, e2})) && Depth(f) == 0
 }
 
 // union is the sorted union of two sorted runs of ids.

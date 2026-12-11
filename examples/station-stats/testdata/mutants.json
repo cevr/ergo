@@ -44,6 +44,18 @@
       "killers": [
         "cmd/ergo:TestStationStatsAgrees"
       ]
+    },
+    {
+      "name": "station-stats-parse-ignores-cores",
+      "origin": "wf10 EXAMPLES-STATION-STATS-DROPS-IMPORT-GO-RUNTIME",
+      "file": "examples/station-stats/cmd/station-stats/main.ergo",
+      "decl": "Parse",
+      "from": "\t\tCommand{Path: args[0], Workers: cores}\n",
+      "to": "\t\tCommand{Path: args[0], Workers: 1}\n",
+      "rule": "Parse uses the caller's default core count when WORKERS is omitted.",
+      "killers": [
+        "examples/station-stats/cmd/station-stats:law:ParseDefaultsToCores"
+      ]
     }
   ]
 }

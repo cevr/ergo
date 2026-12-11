@@ -52,7 +52,11 @@ func Port(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, pa
 		// declaration it names: the importer's own import of it when it
 		// has one, so option.Option[T] and the prelude's Option[T] are
 		// one type, as in the Go checker; else its foreign entry.
-		let f = sourceForeign[store.ArgOf(ds, dt)]
+		let i = store.ArgOf(ds, dt)
+		if i >= sourceForeign.Len() {
+			return option.None
+		}
+		let f = sourceForeign[i]
 		return portNamed(s, deps, foreign, f.Path, f.Name, []dense.ID[store.TKey]{})
 	}
 	let mut ops = []dense.ID[store.TKey]{}
@@ -107,6 +111,9 @@ func Port(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, pa
 	if kind == store.KInstance {
 		let o = store.OriginOfType(ds, dt)
 		if int(o.Import) == store.ForeignBit {
+			if int(o.Decl) >= sourceForeign.Len() {
+				return option.None
+			}
 			let f = sourceForeign[int(o.Decl)]
 			return portNamed(s, deps, foreign, f.Path, f.Name, ops)
 		}
@@ -122,7 +129,59 @@ func Port(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, pa
 	option.None
 }
 
+// PortOfAForeignOutsideItsTableIsNone: a dependency's foreign type, and
+// its foreign instance, whose index its source table does not hold port
+// to None (not portable), never a defect; one the table holds is the
+// importer's foreign of the same name.
+law PortOfAForeignOutsideItsTableIsNone(n int, size int) {
+	let i = (n%6 + 6) % 6
+	let l = (size%5 + 5) % 5
+	let mut table = []Foreign{}
+	for k in 0..l {
+		table = table.Append(Foreign{Qual: "p", Name: "F\(k)", Arity: 0, Path: "p", Print: "p.F\(k)", Key: "p.F\(k)", Variants: []int{}, VarArgs: [][]int{}})
+	}
+	let mut ds = store.New("dep", []string{})
+	let ft = store.TForeign(&ds, i)
+	let fi = store.TInstance(&ds, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(i)}, []dense.ID[store.TKey]{store.TBasic(&ds, 1)})
+	let mut s = store.New("main", []string{})
+	let none = func(ref store.XRef) option.Option[DeclIdentity] { option.None }
+	let plain = Port(&s, []Iface{}, table, ds, "dep", none, table, ft)
+	let inst = Port(&s, []Iface{}, table, ds, "dep", none, table, fi)
+	if i >= l {
+		assert plain == option.None
+		assert inst == option.None
+	} else {
+		let want = store.TForeign(&s, i)
+		let wantInst = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(i)}, []dense.ID[store.TKey]{store.TBasic(&s, 1)})
+		assert plain == option.Some{Value: want}
+		assert inst == option.Some{Value: wantInst}
+	}
+	true
+}
+
 type DeclIdentity { Path string, Name string }
+
+// ImportedReappliedSelfKeepsItsShape: a received generic result's Self
+// constraint and arguments survive intact in the importer's type pool
+// (Port, store.TReapplied): the reapplied type is the hint.
+law ImportedReappliedSelfKeepsItsShape() {
+	let mut ds = store.New("dep", []string{})
+	let recv = store.TBasic(&ds, 9)
+	let op = store.TBasic(&ds, 7)
+	let arg = store.TBasic(&ds, 3)
+	let dt = store.TReapplied(&ds, recv, op, []dense.ID[store.TKey]{arg})
+	let mut s = store.New("main", []string{"dep"})
+	match Port(&s, []Iface{}, []Foreign{}, ds, "dep", func(ref store.XRef) option.Option[DeclIdentity] { option.None }, []Foreign{}, dt) {
+	case option.Some{Value: t}:
+		assert store.KindOfType(s, t) == store.KReapplied
+		let ops = store.OperandsOf(s, t)
+		assert ops.Len() == 3
+		assert store.ArgOf(s, ops[0]) == 9 && store.ArgOf(s, ops[1]) == 7 && store.ArgOf(s, ops[2]) == 3
+		true
+	case option.None:
+		false
+	}
+}
 
 func DepIdentity(deps []Iface, ref store.XRef) option.Option[DeclIdentity] {
 	let i = int(ref.Import) - 1

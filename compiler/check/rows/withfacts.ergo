@@ -3,6 +3,7 @@
 // the capabilities its block charges that the operand's context binds,
 // each with the context entry that binds it.
 
+import compiler/check/bind
 import compiler/check/expr
 import compiler/check/store
 import compiler/check/types
@@ -110,6 +111,42 @@ func addCharge(w mut walker, cap dense.ID[store.TKey]) {
 	w.frames[top] = w.frames[top].Append(cap)
 }
 
+// runFactsSrc is the with facts of src, as RowsAndWiths records them.
+func runFactsSrc(src string) []WithFact {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let (_, _, facts) = RowsAndWiths(s, k, t, uint32(4294967295), 1)
+	facts
+}
+
+// LastOperandBindsFirst: the last operand of a with binds first; what
+// it does not bind goes on to the operand before it.
+law LastOperandBindsFirst(n int) {
+	let m = (n%3 + 3) % 3
+	let head = "type S { G() int }\ntype M1 {} implements S\ntype M2 {} implements S\ntype M3 {} implements S\nfunc G(m M1) int { 1 }\nlet A = context { S: M1 }\nlet B = context { S: M2 }\nlet C = context { S: M3 }\n"
+	let (ops, last) = match m {
+	case 1:
+		("A, B", "B")
+	case 2:
+		("A, B, C", "C")
+	case _:
+		("A", "A")
+	}
+	let src = head + "func F() int {\n\twith \(ops) { S.G() }\n}\n"
+	let facts = runFactsSrc(src)
+	let mut ok = false
+	for f in facts {
+		if f.Operand == m && f.Caps.Len() == 1 && f.Entries.Len() == 1 {
+			ok = f.Entries[0] == EntryRef{Context: last, Index: 0}
+		}
+	}
+	ok && facts.Len() == m+1
+}
+
 // operandBinds is what the context the with operand a names binds: an
 // inline context, a local context's let, a context of the package or one
 // of an import; none for another operand.
@@ -165,6 +202,22 @@ func declBinds(k expr.Pkg, name string, depth int) option.Option[[]binding] {
 		}
 	}
 	option.None
+}
+
+// ReplaceEntryBindsOverEmbedded: a replace entry binds over the
+// binding it replaces, an embedded context entry or an own entry.
+law ReplaceEntryBindsOverEmbedded(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type S { G() int }\ntype M1 {} implements S\ntype M2 {} implements S\nfunc G(m M1) int { 1 }\nlet A = context { S: M1 }\n"
+	let src = head + if m == 0 { "let W = context { S: M1, replace S: M2 }\nfunc F() int {\n\twith W { S.G() }\n}\n" } else { "let W = context { A, replace S: M2 }\nfunc F() int {\n\twith W { S.G() }\n}\n" }
+	let facts = runFactsSrc(src)
+	let mut ok = false
+	for f in facts {
+		if f.Entries.Len() == 1 {
+			ok = f.Entries[0] == EntryRef{Context: "W", Index: 1}
+		}
+	}
+	ok
 }
 
 // bodyBinds is what the context body b, the context named name of k,

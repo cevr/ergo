@@ -96,28 +96,38 @@ func plain(op uint8, d int, a int) Ins { Ins{Op: op, D: d, A: a, B: -1, C: -1, K
 // dropped.
 func normalize(f Func) Func {
 	let mut code = []Ins{}
+	// cps is code's positions: each instruction carries the position of
+	// the one it was made from (InsPos), so the column stays parallel.
+	let mut cps = []Pos{}
 	let mut labels = f.Labels
 	let mut open = true
 	for i, x in f.Code {
+		let xp = InsPos(f, i)
 		if x.Op == OLabel {
 			if open {
 				code = code.Append(plain(OJump, -1, x.A))
+				cps = cps.Append(xp)
 			}
 			code = code.Append(x)
+			cps = cps.Append(xp)
 			open = true
 		} else if !open {
 			continue
 		} else if twoExit(x) {
 			if i+1 < f.Code.Len() && f.Code[i+1].Op == OLabel {
 				code = code.Append(Ins{..x, K: f.Code[i+1].A})
+				cps = cps.Append(xp)
 				open = false
 			} else {
 				code = code.Append(Ins{..x, K: labels})
+				cps = cps.Append(xp)
 				code = code.Append(plain(OLabel, -1, labels))
+				cps = cps.Append(xp)
 				labels = labels + 1
 			}
 		} else {
 			code = code.Append(x)
+			cps = cps.Append(xp)
 			if IsTerm(x) {
 				open = false
 			}
@@ -125,8 +135,9 @@ func normalize(f Func) Func {
 	}
 	if open {
 		code = code.Append(plain(ORet, -1, -1))
+		cps = cps.Append(f.Pos)
 	}
-	Func{..f, Code: code, Labels: labels}
+	Func{..f, Code: code, Labels: labels, CodePos: cps}
 }
 
 // Block is a block of a function in a block-ended code: its label (-1:
@@ -337,6 +348,9 @@ func toSSA(funcs []Func, f Func) Func {
 		}
 	}
 	let mut code = []Ins{}
+	// cps is code's positions, parallel (CodePos): the position normalize
+	// gave the instruction each one comes from.
+	let mut cps = []Pos{}
 	let mut ea = [][]int{}
 	let mut eb = [][]int{}
 	let mut outs = [][]int{}
@@ -351,6 +365,7 @@ func toSSA(funcs []Func, f Func) Func {
 				cur[x] = params[blk.Label][j]
 			}
 			code = code.Append(g.Code[i])
+			cps = cps.Append(InsPos(g, i))
 			ea = ea.Append([]int{})
 			eb = eb.Append([]int{})
 			outs = outs.Append([]int{})
@@ -363,6 +378,7 @@ func toSSA(funcs []Func, f Func) Func {
 					cur[x] = locals.Len()
 					locals = locals.Append(g.Locals[x])
 					code = code.Append(plain(OZero, cur[x], -1))
+					cps = cps.Append(g.Pos)
 					ea = ea.Append([]int{})
 					eb = eb.Append([]int{})
 					outs = outs.Append([]int{})
@@ -421,13 +437,14 @@ func toSSA(funcs []Func, f Func) Func {
 				}
 			}
 			code = code.Append(r)
+			cps = cps.Append(InsPos(g, i))
 			ea = ea.Append(a)
 			eb = eb.Append(e2)
 			outs = outs.Append(out)
 			i = i + 1
 		}
 	}
-	Func{..g, Locals: locals, Code: code, SSA: true, LabelParams: params, EdgeA: ea, EdgeB: eb, Outs: outs}
+	Func{..g, CodePos: cps, Locals: locals, Code: code, SSA: true, LabelParams: params, EdgeA: ea, EdgeB: eb, Outs: outs}
 }
 
 // ProgramToSSA is p with every function in SSA form.

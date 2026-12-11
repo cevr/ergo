@@ -101,6 +101,14 @@ func rpcReadBody(id string, channel string) string {
 	"{\"_tag\":\"Request\",\"id\":\"" + id + "\",\"tag\":\"Read\",\"payload\":{\"input\":{\"board\":{\"_tag\":\"None\"},\"channel\":{\"_tag\":\"Some\",\"value\":\"" + channel + "\"},\"id\":{\"_tag\":\"None\"},\"by\":{\"_tag\":\"None\"},\"mentions\":{\"_tag\":\"None\"},\"label\":[],\"text\":{\"_tag\":\"None\"},\"after\":{\"_tag\":\"None\"},\"limit\":{\"_tag\":\"None\"}}}}"
 }
 
+func rpcWaitBody(id string, query string) string {
+	"{\"_tag\":\"Request\",\"id\":\"" + id + "\",\"tag\":\"Wait\",\"payload\":{\"input\":{\"board\":{\"_tag\":\"None\"},\"query\":\"" + query + "\",\"after\":{\"_tag\":\"None\"},\"timeoutMs\":{\"_tag\":\"Some\",\"value\":60000}}}}"
+}
+
+func mcpWaitBody(id string, query string) string {
+	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"wait\",\"arguments\":{\"board\":{\"_tag\":\"None\"},\"query\":\"" + query + "\",\"after\":{\"_tag\":\"None\"},\"timeoutMs\":{\"_tag\":\"Some\",\"value\":60000}}}}"
+}
+
 type workerBoom { Reason string }
 
 func crashWorker(reason string) defects {
@@ -607,6 +615,76 @@ test TestWorkerCrashKeepsWaitsAndWriter {
 		}
 
 		st.Stop()
+	}
+}
+
+// ApiWaitWakesOnAMatchingPost: a Wait over /rpc and one over /mcp, started
+// with nothing matching, park on the server's wait hub (read from its own
+// counters, WaiterCount and the registrations, not from a sleep); a post
+// that does not match wakes them, and they register again without
+// answering; a matching post answers both with its row. Every wait for a
+// counter also ends once a Wait answers, so no mutant hangs it.
+test ApiWaitWakesOnAMatchingPost {
+	let clock = time.NewManual(1000)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let pipe = nettest.NewPipe()
+	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None)
+	let ready = sync.NewLatch()
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let st = task.Go() {
+			Serve(srv, pipe, ready, []func() needs time.Scheduler{}) catch {
+			case ServeBindRefused | ServeListenFailed | ServeInvalidLimits | ServeGaveUp:
+			}
+			0
+		}
+		assert WaitServerGeneration(srv, 1)
+		let addr = ServerBoundAddr(srv)
+		let hub = ServerWaitHub(srv)
+		let rpcHdr = "Content-Type: application/json\r\nTailscale-User-Login: alice@example.com\r\n"
+		let mcpHdr = "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n"
+		let answered = sync.NewRef(0)
+		let viaRpc = task.Go() {
+			let (code, body) = sendPipeHTTP(pipe, addr, "POST", "/rpc", rpcHdr, rpcWaitBody("w1", "in:ops")) catch {
+			case net.DialFailed | net.Failed:
+				(0, "")
+			}
+			answered.Update(func(n int) int { n + 1 })
+			"\(code) \(body)"
+		}
+		let viaMcp = task.Go() {
+			let (code, body) = sendPipeHTTP(pipe, addr, "POST", "/mcp", mcpHdr, mcpWaitBody("w2", "in:ops")) catch {
+			case net.DialFailed | net.Failed:
+				(0, "")
+			}
+			answered.Update(func(n int) int { n + 1 })
+			"\(code) \(body)"
+		}
+		for WaiterCount(hub) < 2 && answered.Get() == 0 {
+		}
+		assert WaiterCount(hub) == 2
+		assert answered.Get() == 0
+		let parked = waiterRegistrations(hub)
+
+		let (pc, pb) = sendPipeHTTP(pipe, addr, "POST", "/rpc", rpcHdr, rpcPostBody("p1", "dev", "not for the waits")) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		assert pc == 200 && strings.Contains(pb, "msg_1")
+		for (waiterRegistrations(hub) < parked+2 || WaiterCount(hub) < 2) && answered.Get() == 0 {
+		}
+		assert WaiterCount(hub) == 2
+		assert answered.Get() == 0
+
+		let (mc, mb) = sendPipeHTTP(pipe, addr, "POST", "/rpc", rpcHdr, rpcPostBody("p2", "ops", "wakes the waits")) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		assert mc == 200 && strings.Contains(mb, "msg_2")
+		let rb = viaRpc.Wait()
+		let mcb = viaMcp.Wait()
+		st.Stop()
+		assert strings.HasPrefix(rb, "200 ") && strings.Contains(rb, "wakes the waits") && !strings.Contains(rb, "not for the waits")
+		assert strings.HasPrefix(mcb, "200 ") && strings.Contains(mcb, "wakes the waits") && !strings.Contains(mcb, "not for the waits")
 	}
 }
 

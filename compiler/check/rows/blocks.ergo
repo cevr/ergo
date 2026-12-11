@@ -5,6 +5,7 @@ import compiler/syntax
 import dense
 import option
 import slices
+import strings
 
 // blockParam is whether the call x, c its view, with a trailing block, has
 // a signature whose parameter after the written arguments is a function
@@ -19,6 +20,23 @@ func blockParam(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[
 	case option.None:
 		false
 	}
+}
+
+// TrailingBlockIsWalked: a call with a trailing block is walked as a
+// call, the block its final argument: a failure in the block of a
+// plain(n, f func() int) is reported in the block (blockParam).
+law TrailingBlockIsWalked(n int) {
+	let head = "type A {}\ntype B {}\ntype C {}\nfunc failA() int fails A { A }\nfunc failB() int fails B { B }\nfunc failC() int fails C { C }\nfunc each(n int, f func() int fails A) int fails A { try f() + n }\nfunc plain(n int, f func() int) int { f() + n }\nfunc keep[T, E](n int, f func() T fails E) T fails E { try f() }\n"
+	let src = head + "func G() int {\n\tplain(1) { failB() }\n}\n"
+	diagLines(src) == []string{"\(strings.Index(src, "plain(1) { failB() }") + 11) S101"}
+}
+
+// OwnBlockParamIsWalked: an own function parameter takes a trailing
+// block too, read through its mark (blockParam's Unmarked).
+law OwnBlockParamIsWalked(n int) {
+	let head = "type A {}\ntype B {}\ntype C {}\nfunc failA() int fails A { A }\nfunc failB() int fails B { B }\nfunc failC() int fails C { C }\nfunc each(n int, f func() int fails A) int fails A { try f() + n }\nfunc plain(n int, f func() int) int { f() + n }\nfunc keep[T, E](n int, f func() T fails E) T fails E { try f() }\n"
+	let src = head + "func ownBlk(n int, f own func() int fails A) int fails A { try f() + n }\nfunc G() int fails A {\n\townBlk(1) { failB() }\n}\n"
+	diagLines(src) == []string{"\(strings.Index(src, "ownBlk(1) { failB() }") + 12) S101"}
 }
 
 // blockBound is whether the call y's trailing block binds its whole error
@@ -86,6 +104,51 @@ func blockArg(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[sy
 		walkBlock(env, w, s, k, b, prow, puses)
 	}
 	row
+}
+
+// BlockFailuresBindRowParam: the failures that escape a trailing block
+// bind its parameter's row parameter, so the call's row reads them in
+// its place (blockArg's infer branch and substitution).
+law BlockFailuresBindRowParam(n int) {
+	let head = "type A {}\ntype B {}\ntype C {}\nfunc failA() int fails A { A }\nfunc failB() int fails B { B }\nfunc failC() int fails C { C }\nfunc each(n int, f func() int fails A) int fails A { try f() + n }\nfunc plain(n int, f func() int) int { f() + n }\nfunc keep[T, E](n int, f func() T fails E) T fails E { try f() }\n"
+	let src = head + "func G() int fails B {\n\tkeep(1) { failC() }\n}\n"
+	diagLines(src) == []string{"\(strings.Index(src, "keep(1)")) S101"}
+}
+
+// BlockRowSubstitutesRowParameter: the call's row reads the block's
+// row in place of its row parameter, so keep's result here fails C
+// and is unhandled in a let (blockArg's substitution loop).
+law BlockRowSubstitutesRowParameter(n int) {
+	let head = "type A {}\ntype B {}\ntype C {}\nfunc failA() int fails A { A }\nfunc failB() int fails B { B }\nfunc failC() int fails C { C }\nfunc each(n int, f func() int fails A) int fails A { try f() + n }\nfunc plain(n int, f func() int) int { f() + n }\nfunc keep[T, E](n int, f func() T fails E) T fails E { try f() }\n"
+	let src = head + "func G() int fails B {\n\tlet v = keep(1) { failC() }\n\tv\n}\n"
+	diagLines(src) == []string{"\(strings.Index(src, "keep(1)")) S105"}
+}
+
+// NestedBlockFailuresAreNotOuterBound: a nested block's failures are its
+// own row's, not the enclosing block's: they do not bind the outer
+// block's row parameter (blockArg's depth check).
+law NestedBlockFailuresAreNotOuterBound(n int) {
+	let head = "type A {}\ntype B {}\ntype C {}\nfunc failA() int fails A { A }\nfunc failB() int fails B { B }\nfunc failC() int fails C { C }\nfunc each(n int, f func() int fails A) int fails A { try f() + n }\nfunc plain(n int, f func() int) int { f() + n }\nfunc keep[T, E](n int, f func() T fails E) T fails E { try f() }\n"
+	let src = head + "func G() int {\n\tkeep(1) { each(1) { failC() } }\n}\n"
+	diagLines(src) == []string{"\(strings.Index(src, "keep(1)")) S101", "\(strings.Index(src, "each(1) { failC() }") + 10) S101"}
+}
+
+// ClosedBlockRowChecksBlock: a trailing block's failures are checked
+// against its parameter's closed row (blockArg): failB in the block of
+// each's func() int fails A escapes it.
+law ClosedBlockRowChecksBlock(n int) {
+	let head = "type A {}\ntype B {}\ntype C {}\nfunc failA() int fails A { A }\nfunc failB() int fails B { B }\nfunc failC() int fails C { C }\nfunc each(n int, f func() int fails A) int fails A { try f() + n }\nfunc plain(n int, f func() int) int { f() + n }\nfunc keep[T, E](n int, f func() T fails E) T fails E { try f() }\n"
+	let src = head + "func G() int fails A {\n\teach(1) { failB() }\n}\n"
+	diagLines(src) == []string{"\(strings.Index(src, "each(1) { failB() }") + 10) S101"}
+}
+
+// OwnBlockRowIsReadThroughMark: an own block parameter's row is read
+// through its mark, so a row-parameter own block binds as any other
+// (blockArg's Unmarked).
+law OwnBlockRowIsReadThroughMark(n int) {
+	let head = "type A {}\ntype B {}\ntype C {}\nfunc failA() int fails A { A }\nfunc failB() int fails B { B }\nfunc failC() int fails C { C }\nfunc each(n int, f func() int fails A) int fails A { try f() + n }\nfunc plain(n int, f func() int) int { f() + n }\nfunc keep[T, E](n int, f func() T fails E) T fails E { try f() }\n"
+	let src = head + "func ownKeep[T, E](n int, f own func() T fails E) T fails E { try f() }\nfunc G() int fails B {\n\townKeep(1) { failC() }\n}\n"
+	diagLines(src) == []string{"\(strings.Index(src, "ownKeep(1)")) S101"}
 }
 
 // walkBlock walks the block b's body with errs its error row and uses its

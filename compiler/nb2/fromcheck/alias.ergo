@@ -1,0 +1,50 @@
+import compiler/syntax
+import option
+
+// preludeAliasFn is the index in the prelude's functions of the function
+// the function fi of the package at pkg re-exports by an
+// `// ergo:alias NAME` directive (os.TestFolder is the prelude's
+// TestFolder), -1 when it re-exports none or the prelude declares no one
+// function of that name. Stage 0 declares such a function as the
+// prelude's (decl.go: the alias's name binds the parent scope's Func) and
+// never checks its body, so the checker records nothing in it: a call of
+// it is a call of the prelude's function, and its body is never lowered.
+func preludeAliasFn(pb mut Pb, pkg int, fi int) int fails Refused {
+	if pb.paths[pkg] == "prelude" {
+		return -1
+	}
+	let d = try typedAt(pb, pkg)
+	let target = funcAliasOf(d, d.K.Fns[fi])
+	if target == "" {
+		return -1
+	}
+	let at = match pb.index.Get("prelude") {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		return -1
+	}
+	let pd = try typedAt(pb, at)
+	let mut found = -1
+	for j, f in pd.K.Fns {
+		let p = pd.K.Parsed[f.File]
+		if syntax.KindOf(p.Tree, f.Decl) == syntax.KFuncDecl && syntax.NameText(p, f.Name) == target {
+			if found >= 0 {
+				return -1
+			}
+			found = j
+		}
+	}
+	found
+}
+
+// IsPreludeAlias is whether the function fi of the package at pkg is an
+// alias of a prelude function (preludeAliasFn): the prelude's function,
+// which a score neither lowers nor counts in that package.
+func IsPreludeAlias(pb mut Pb, pkg int, fi int) bool {
+	let f = preludeAliasFn(pb, pkg, fi) catch {
+	case Refused:
+		return false
+	}
+	f >= 0
+}

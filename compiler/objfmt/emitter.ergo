@@ -39,6 +39,10 @@ type Emitter {
 	mut MoveImm(dst uint8, v uint64),
 	// Load reads width (1, 2, 4 or 8) bytes at base+disp into dst, sign- or zero-extended.
 	mut Load(dst uint8, base uint8, disp int, width int, signed bool),
+	// LoadThread reads the 8-byte word at the thread pointer + off into dst:
+	// a word of the running thread's block (compiler/nativeabi/thread.ergo),
+	// %fs:off on amd64, TPIDR_EL0 + off on arm64.
+	mut LoadThread(dst uint8, off int),
 	// Store writes the low width (1, 2, 4 or 8) bytes of src at base+disp.
 	mut Store(src uint8, base uint8, disp int, width int),
 	// LoadIndex reads width bytes at base+idx*width into dst, zero-extended.

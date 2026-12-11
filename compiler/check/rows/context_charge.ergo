@@ -5,6 +5,7 @@ import compiler/syntax
 import dense
 import option
 import slices
+import strings
 
 // chargeContext charges, at the with operand a, what the providers of the
 // local context a names need (the Go checker's chargeLocal; rows.md,
@@ -52,6 +53,33 @@ func chargeContext(env rowEnv, w mut walker, s store.Store, k expr.Pkg, a dense.
 	if need.Len() > 0 {
 		w.sites = w.sites.Append(site{at: a, kind: kUsesAt, extra: need, lit: w.lit, block: w.block, depth: w.depth, decl: w.uses, what: ""})
 	}
+}
+
+// KnownRowCapabilityChargedSilently: a capability a local context's
+// providers need that the function's row declares is charged silently.
+law KnownRowCapabilityChargedSilently(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type Cap { M() }\ntype S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc makeM() M needs Cap { M }\n"
+	let src = head + if m == 0 { "func F() int needs Cap {\n\tlet c = context { S: makeM() }\n\twith c { S.G() }\n}\n" } else { "func F() int {\n\tlet c = context { S: makeM() }\n\twith c { S.G() }\n}\n" }
+	let lines = rowsLines(src)
+	if m == 0 {
+		return lines.Len() == 0
+	}
+	lines.Len() == 1 && strings.Contains(lines[0], "requires Cap")
+}
+
+// LocalContextProvidersChargedAtWith: a local context's providers are
+// charged at the with that names it.
+law LocalContextProvidersChargedAtWith(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type Cap { M() }\ntype S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc makeM() M needs Cap { M }\n"
+	let src = head + if m == 0 { "func F() int {\n\tlet c = context { S: makeM() }\n\twith c { S.G() }\n}\n" } else { "func F() int needs Cap {\n\tlet c = context { S: makeM() }\n\twith c { S.G() }\n}\n" }
+	let lines = rowsLines(src)
+	let at = strings.Index(src, "with c") + 5
+	if m == 0 {
+		return lines.Len() == 1 && strings.HasPrefix(lines[0], "\(at) S102") && strings.Contains(lines[0], "this expression requires Cap")
+	}
+	lines.Len() == 0
 }
 
 func localContext(k expr.Pkg, file int, a dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {

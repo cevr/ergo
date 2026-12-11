@@ -158,8 +158,8 @@
       "decl": "runSingleLawCase",
       "from": "\"defect: \" + vm.Reason + \" at \" + NativeSiteText(faultSite)",
       "to": "\"defect: \" + vm.Reason + \" at \" + NativeSiteText(Site{File: faultSite.File, Line: faultSite.Line, Col: uint32(0)})",
-      "rule": "A body defect's FAIL line names the faulting expression's column, as bin/ergo's evaluator prints it; the column drifting to 0 is caught by the two-run agreement (TestSelfHostedTestAgreesWithErgo), which compares the self-hosted runner's verdict lines with bin/ergo's over the fixed defect program and the seeds.",
-      "killers": ["internal/selfhostcheck:TestSelfHostedTestAgreesWithErgo"]
+      "rule": "A body defect's FAIL line names the faulting expression's column, as bin/ergo's evaluator prints it; the column drifting to 0 is caught by the package's own test BodyDefectIsolatesAndReportsSite, which holds the defect line's site, later obligations and exit status.",
+      "killers": ["compiler/testexec:BodyDefectIsolatesAndReportsSite"]
     }
   ]
 }

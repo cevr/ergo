@@ -5089,8 +5089,8 @@
       "name": "atlas-kernel-worker-replay-frame-no-open-accepted",
       "origin": "ATLAS-KERNEL-A-RESTARTED-WORKER-REPLAYS-ITS-LOG",
       "file": "modules/atlas/kernel/worker/step.ergo",
-      "from": "\t\tif r.Frames.Len() == 0 {\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (withHistory(n, f), out, false)\n\t\t}\n\t\tlet sess = match r.Frames[0] {\n\t\tcase OpenFrame as o:\n\t\t\to.Session\n\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame:\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (withHistory(n, f), out, false)\n\t\t}\n",
-      "to": "\t\tlet sess = if r.Frames.Len() == 0 {\n\t\t\t\"\"\n\t\t} else {\n\t\t\tmatch r.Frames[0] {\n\t\t\tcase OpenFrame as o:\n\t\t\t\to.Session\n\t\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame:\n\t\t\t\t\"\"\n\t\t\t}\n\t\t}\n",
+      "from": "\t\tif r.Frames.Len() == 0 {\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (n, out, false)\n\t\t}\n\t\tlet sess = match r.Frames[0] {\n\t\tcase OpenFrame as o:\n\t\t\to.Session\n\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame, SnapshotFrame, RestoreFrame:\n\t\t\tlet (n, out) = emit(s, []Frame{}, \"\", Refused{Kind: \"frame\", Message: \"replay frames must begin with open\"})\n\t\t\treturn (n, out, false)\n\t\t}\n",
+      "to": "\t\tlet sess = if r.Frames.Len() == 0 {\n\t\t\t\"\"\n\t\t} else {\n\t\t\tmatch r.Frames[0] {\n\t\t\tcase OpenFrame as o:\n\t\t\t\to.Session\n\t\t\tcase EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame, SnapshotFrame, RestoreFrame:\n\t\t\t\t\"\"\n\t\t\t}\n\t\t}\n",
       "rule": "A replay whose frames are empty or do not begin with an open is refused and changes nothing.",
       "anchor": {
         "tests": [
@@ -5278,6 +5278,328 @@
       },
       "killers": [
         "modules/atlas/meter:law:CacheWriteBreakEvenTTLSelectsCheaperWindow"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-table-held-twice-copied",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        out += \"],\\\"id\\\":\" + std::to_string(id) + \",\\\"t\\\":\\\"table\\\"}\";\n        return true;\n",
+      "to": "        out += \"],\\\"id\\\":\" + std::to_string(id) + \",\\\"t\\\":\\\"table\\\"}\";\n        ids.erase(ptr);\n        return true;\n",
+      "rule": "A table held twice in one binding is encoded once and then as a ref, so the restore gives back one table, not two.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-nan-stored-as-null",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if (d != d) word = \"nan\";\n",
+      "to": "    if (false) word = \"nan\";\n",
+      "rule": "NaN is stored as {\"t\":\"num\",\"v\":\"nan\"}, never as JSON null, so it comes back as NaN.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-function-stored",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "            case LUA_TFUNCTION:\n                why = \"function\";\n                return false;\n",
+      "to": "            case LUA_TFUNCTION:\n                out += \"null\";\n                return true;\n",
+      "rule": "A global holding a function is omitted with the reason function, never stored.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-restore-reports-undefined",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "            if (!ok || lua_isnil(S, -1)) {\n                lua_settop(S, store);\n                continue;\n            }\n",
+      "to": "            if (!ok || lua_isnil(S, -1)) {\n                lua_settop(S, store);\n                names.arr.push_back(JsonVal::make_str(name->s));\n                continue;\n            }\n",
+      "rule": "A restore reports only the names it defined: a binding whose value it cannot read is not among them.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-restore-forgets-names",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "emit(addBindings(s, names), []Frame{}, \"\", Restored{Names: names})",
+      "to": "emit(s, []Frame{}, \"\", Restored{Names: names})",
+      "rule": "The names a restore defined are the session's bindings from then on, as a cell's are.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ASnapshotNamesEveryGlobalOnce"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ASnapshotNamesEveryGlobalOnce"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-omits-silently",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "Stored{Bindings: snap.Bindings, Omitted: snap.Omitted}",
+      "to": "Stored{Bindings: snap.Bindings, Omitted: []Omission{}}",
+      "rule": "A snapshot names every global of the session once: a global it cannot keep is named omitted, never dropped.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ASnapshotNamesEveryGlobalOnce"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ASnapshotNamesEveryGlobalOnce"
+      ]
+    },
+    {
+      "name": "atlas-kernel-values-trailing-nil-dropped",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    return table.unpack(r, 2, r.n)\n",
+      "to": "    return table.unpack(r, 2)\n",
+      "rule": "ended.values holds every value the cell returned, a trailing nil included.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+      ]
+    },
+    {
+      "name": "atlas-kernel-values-empty-for-one-nil",
+      "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        for (int i = 1; serial && i <= lua_gettop(T); ++i) {\n",
+      "to": "        for (int i = 1; serial && i <= lua_gettop(T) && !(lua_gettop(T) == 1 && lua_isnil(T, 1)); ++i) {\n",
+      "rule": "A cell that returned one nil ends with values [null], told apart from a cell that returned none ([]).",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-ran-never-set",
+      "origin": "ATLAS-KERNEL-WORKER-KEEPS-NO-HOST-FRAME",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tn.Ran = true\n",
+      "to": "\t\tn.Ran = false\n",
+      "rule": "A restore comes only between ready and the first cell.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ARestoreComesOnlyBeforeTheFirstCell"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ARestoreComesOnlyBeforeTheFirstCell"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-settled-result-kept",
+      "origin": "ATLAS-KERNEL-WORKER-KEEPS-NO-HOST-FRAME",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    s->results.erase(it);\n    return 2;\n",
+      "to": "    return 2;\n",
+      "rule": "The worker keeps nothing of a host frame it has answered: a settled result is dropped once its cell took it.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerKeepsNoHostFrame"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerKeepsNoHostFrame"
+      ]
+    },
+    {
+      "name": "atlas-kernel-eval-drops-its-compute-limit",
+      "origin": "ATLAS-KERNEL-CELL-ENDS-AT-ITS-COMPUTE-LIMIT",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "Given: Given{ComputeMs: computeLimit(member(o, \"limits\"))}}",
+      "to": "Given: Given{ComputeMs: 0}}",
+      "rule": "An eval frame's limits.computeMs reaches the cell's Given: the eval carries its compute limit.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AnEvalCarriesItsComputeLimit"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AnEvalCarriesItsComputeLimit"
+      ]
+    },
+    {
+      "name": "atlas-kernel-session-vm-has-no-interrupt",
+      "origin": "ATLAS-KERNEL-CELL-ENDS-AT-ITS-COMPUTE-LIMIT",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    lua_callbacks(L)->interrupt = session_interrupt;\n",
+      "to": "",
+      "rule": "The session VM is interruptible: a cell past its compute limit ends with ComputeLimit and the worker answers the next cell.",
+      "hangs": "without the interrupt a cell that loops forever never ends, so cell b never sends its ended frame",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellEndsAtItsComputeLimit"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellEndsAtItsComputeLimit"
+      ]
+    },
+    {
+      "name": "atlas-kernel-compute-limit-is-catchable",
+      "origin": "ATLAS-KERNEL-CELL-ENDS-AT-ITS-COMPUTE-LIMIT",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if (lua_isyieldable(L)) {\n        lua_break(L);\n",
+      "to": "    if (false) {\n        lua_break(L);\n",
+      "rule": "No pcall keeps a cell past its compute limit alive: where the thread can yield the cell breaks, which no pcall catches.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellEndsAtItsComputeLimit"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellEndsAtItsComputeLimit"
+      ]
+    },
+    {
+      "name": "atlas-kernel-compute-limit-counts-the-wait",
+      "origin": "ATLAS-KERNEL-CELL-ENDS-AT-ITS-COMPUTE-LIMIT",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if (s->bounded) s->deadline = began + std::chrono::nanoseconds(c.left);\n",
+      "to": "    if (s->bounded && nargs == 1) s->deadline = began + std::chrono::nanoseconds(c.left);\n",
+      "rule": "A cell is charged for the stretches it runs, never for the time it waits on its calls: its deadline is set again at each resume from the compute it has left.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellEndsAtItsComputeLimit"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellEndsAtItsComputeLimit"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-value-built-as-a-tree-in-the-worker",
+      "origin": "ATLAS-KERNEL-SNAPSHOT-WRITES-TEXT-NOT-A-TREE",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "kept = kept.Append(\"{\\\"name\\\":\" + Quote(b.Name) + \",\\\"value\\\":\" + b.Value.String() + \"}\")",
+      "to": "kept = kept.Append(\"{\\\"name\\\":\" + Quote(b.Name) + \",\\\"value\\\":\" + Raw(b.Value.Wire()) + \"}\")",
+      "rule": "A snapshot writes each kept value's text as the VM gave it: the worker builds no json.Value tree of a stored global on its way out.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-value-built-as-a-tree-in-the-shim",
+      "origin": "ATLAS-KERNEL-SNAPSHOT-WRITES-TEXT-NOT-A-TREE",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        bool ok = e.enc(-1, 0) && !e.too_large();\n",
+      "to": "        bool ok = e.enc(-1, 0) && !e.too_large();\n        if (ok) {\n            JsonVal tree;\n            JsonParser(answer.substr(e.start)).parse(tree);\n            answer.resize(e.start);\n            answer += dump_json(tree);\n        }\n",
+      "rule": "The shim writes each binding's encoding as text once, into the answer: it builds no JsonVal tree of a global.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"
+      ]
+    },
+    {
+      "name": "atlas-kernel-cell-calls-have-no-limit",
+      "origin": "ATLAS-KERNEL-CELL-MAKES-AT-MOST-4096-CALLS",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\t\t} else if maps.GetOr(n.Made, cell, 0) >= MaxCallsPerCell() {\n",
+      "to": "\t\t\t} else if false {\n",
+      "rule": "A cell makes at most MaxCallsPerCell (4096) calls; a call past them is settled as a failure in the cell and never reaches the host.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ACellMakesAtMostMaxCallsPerCell"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ACellMakesAtMostMaxCallsPerCell"
+      ]
+    },
+    {
+      "name": "atlas-kernel-cell-call-count-outlives-its-cell",
+      "origin": "ATLAS-KERNEL-CELL-MAKES-AT-MOST-4096-CALLS",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\tn.Made = s.Made.Delete(cell)\n",
+      "to": "",
+      "rule": "A cell's count of calls goes with the cell: a new cell of the same name starts at zero.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ACellMakesAtMostMaxCallsPerCell"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ACellMakesAtMostMaxCallsPerCell"
+      ]
+    },
+    {
+      "name": "atlas-kernel-worker-malloc-arena-per-thread",
+      "origin": "ATLAS-KERNEL-WORKER-MALLOC-HAS-ONE-ARENA",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    mallopt(M_ARENA_MAX, 1);\n",
+      "to": "    ;\n",
+      "rule": "The worker's C side has one malloc arena.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerMallocHasOneArena"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerMallocHasOneArena"
+      ]
+    },
+    {
+      "name": "atlas-meter-resident-drops-cache-write",
+      "origin": "ATLAS-METER-CACHE-WRITE",
+      "file": "modules/atlas/meter/report.ergo",
+      "decl": "UsageOf",
+      "from": "\t\t\tuncached = addReading(uncached, sumOf(t.CacheWriteInput, t.UncachedInput))",
+      "to": "\t\t\tuncached = addReading(uncached, t.UncachedInput)",
+      "rule": "The report's uncached input is the cache-written plus plain input it did not serve from cache; dropping the cache-written part undercounts it and breaks Resident = Cached + Uncached.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/meter:law:ResidentIsCachedPlusUncached"
+        ]
+      },
+      "killers": [
+        "modules/atlas/meter:law:ResidentIsCachedPlusUncached"
       ]
     }
   ]

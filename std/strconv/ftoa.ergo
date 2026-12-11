@@ -21,6 +21,14 @@ func FormatFloat(f float64, fmt byte, prec int) string {
 	utf8.String(ftoa(MakeSlice[byte](room), f, fmt, prec))
 }
 
+// FormatFloat32 is f in the format fmt with prec digits, at 32 bits:
+// Go's strconv.FormatFloat(float64(f), fmt, prec, 32), byte for byte.
+// The shortest text is the fewest digits that read back as the float32,
+// not as its widening to float64.
+func FormatFloat32(f float32, fmt byte, prec int) string {
+	formatFloat32(float64(f), fmt, prec)
+}
+
 // shortest is dst with the fewest digits that read back as
 // mant * 2^(exp-mantBits) appended in format fmt, for a float of mantBits
 // mantissa bits whose least normal exponent is minExp (shortFloat).

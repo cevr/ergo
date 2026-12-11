@@ -99,6 +99,35 @@ func parseUnary(p mut parser) uint32 {
 	parsePrimaryExpr(p)
 }
 
+// TryWrapsItsOperand: a try in operand position wraps the operand written
+// next to it only, so in `a + try b * c` the try's operand is b alone,
+// as `a + (try b) * c` writes it: the operators after the try keep
+// their own sides (grammar.md, Expressions 1, q105).
+law TryWrapsItsOperand(n int) {
+	let ops = []string{"*", "+", "-", "&"}
+	let k = 1 + ((n%3)+3)%3
+	let mut src = "func f() int { a0 " + ops[(((n/7)%4)+4)%4] + " try a1"
+	for i in 0..k {
+		src = src + " " + ops[(((n/7+i+1)%4)+4)%4] + " a" + itoa(i+2)
+	}
+	src = src + " }\n"
+	let p = Parse(src)
+	if p.Failed {
+		return false
+	}
+	let t = p.Tree
+	let mut tries = 0
+	let mut ok = true
+	for i in 0..t.n {
+		if t.kind[i] != KTryExpr {
+			continue
+		}
+		tries = tries + 1
+		ok = ok && t.kind[int(t.a[i])] == KIdent
+	}
+	ok && tries == 1
+}
+
 // parseCatch parses `catch { case P, Q: … }`.
 func parseCatch(p mut parser, x uint32) uint32 {
 	let c = want(p, Catch)
@@ -761,6 +790,25 @@ func boundAlternatives(p mut parser, m int, top int, what string, split string) 
 	}
 }
 
+// AlternativesExpansionIsBounded: a case, a let pattern or a for pattern
+// expands to at most 64 patterns: one of 64 stands, one of 128 is S001
+// saying how many it expands to (FK7a, FK7b).
+law AlternativesExpansionIsBounded(n int) {
+	let k = 6 + ((n%2)+2)%2
+	let mut tuple = ""
+	for i in 0..k {
+		tuple = tuple + (if i > 0 { ", " } else { "" }) + "V" + itoa(i) + " | W" + itoa(i)
+	}
+	let src = "func f(u U) int {\n\tmatch u {\n\tcase (" + tuple + "):\n\t\t0\n\t}\n}\n"
+	let p = Parse(src)
+	let total = 2 * 2 * 2 * 2 * 2 * 2 * (if k == 7 { 2 } else { 1 })
+	if total > maxAlternatives {
+		p.Failed && p.Code == CodeSyntax && p.Message == "this case expands to "+itoa(total)+" patterns, more than "+itoa(maxAlternatives)+": split it into several cases"
+	} else {
+		!p.Failed
+	}
+}
+
 // boundPattern refuses one let or for pattern whose nested alternatives
 // expand to more than maxAlternatives patterns.
 func boundPattern(p mut parser, x uint32, what string) {
@@ -943,6 +991,37 @@ func parseSkip(p mut parser) uint32 {
 	let r = p.i
 	next(p)
 	row(&p.t, KSkipStmt, uint32(s), uint32(r), none)
+}
+
+// SkipStartsOnlyBeforeALiteral: a statement that starts with skip is the
+// skip statement only when a string literal follows the word directly;
+// skip(x), a field and a binding keep the name (runtime.md, Tests 4).
+law SkipStartsOnlyBeforeALiteral(n int) {
+	let arg = []string{"x", "1", "\"a\"", "f()", "m[k]"}[(n%5+5)%5]
+	let count = func(p Parsed, k uint8) int {
+		let mut c = 0
+		for i in 0..p.Tree.n {
+			if p.Tree.kind[i] == k {
+				c = c + 1
+			}
+		}
+		c
+	}
+	let call = Parse("func f(x int, m M, k K) { skip(" + arg + ") }\n")
+	let bind = Parse("func f() { let skip = 1 }\n")
+	let stmt = Parse("func f() { skip \"no host\" }\n")
+	!call.Failed && !bind.Failed && !stmt.Failed && count(call, KSkipStmt) == 0 && count(call, KCallExpr) >= 1 && count(bind, KSkipStmt) == 0 && count(stmt, KSkipStmt) == 1
+}
+
+// SkipReasonIsWrittenInTheSource: a skip's reason is a string literal with
+// no interpolation: an interpolated one is S001 at the literal and says so,
+// while the plain spelling is the statement (runtime.md, Tests 4).
+law SkipReasonIsWrittenInTheSource(n int) {
+	let v = "v" + itoa(((n%9)+9)%9)
+	let src = "func f(" + v + " int) {\n\tskip \"no host \\(" + v + ")\"\n}\n"
+	let p = Parse(src)
+	let plain = Parse("func f() { skip \"no host\" }\n")
+	p.Failed && p.Code == CodeSyntax && p.Message == "skip takes a string literal with no interpolation: its reason is written in the source" && p.Offset < src.Len() && src[p.Offset] == '"' && !plain.Failed
 }
 
 func startsDie(p mut parser) bool {
@@ -1325,6 +1404,19 @@ func parseForStmt(p mut parser) uint32 {
 	row(&p.t, KForStmt, uint32(f), some(cond), body)
 }
 
+// ForIndexBindsOneShape: a for's index or key binds one shape: a `|` there
+// is S001 saying so, while one index and one element parse (RSI-MUT, FK7b).
+law ForIndexBindsOneShape(n int) {
+	let k = 2 + ((n%2)+2)%2
+	let mut alts = ""
+	for i in 0..k {
+		alts = alts + (if i > 0 { " | " } else { "" }) + "V" + itoa(i)
+	}
+	let p = Parse("func f(xs []E) {\n\tfor " + alts + ", v in xs {\n\t\tg(v)\n\t}\n}\n")
+	let one = Parse("func f(xs []E) {\n\tfor i, v in xs {\n\t\tg(v)\n\t}\n}\n")
+	p.Failed && p.Code == CodeSyntax && p.Message == "a for's index or key binds one shape; match on it in the body" && !one.Failed
+}
+
 // ---------------------------------------------------------------- patterns
 
 func parsePatternList(p mut parser) {
@@ -1438,6 +1530,21 @@ func parseRecordPattern(p mut parser, typ uint32) uint32 {
 	let rb = p.i
 	next(p)
 	mkCompositeLit(&p.t, m, some(typ), lb, none, none, rb)
+}
+
+// PackageLetPatternIsOneShape: a package let's pattern is one shape: a |
+// there is S001 saying where alternatives stand, while a local let's, a
+// case's and a for's patterns take them (FK7a, FK7b).
+law PackageLetPatternIsOneShape(n int) {
+	let k = 2 + ((n%3)+3)%3
+	let mut alts = ""
+	for i in 0..k {
+		alts = alts + (if i > 0 { " | " } else { "" }) + "V" + itoa(i)
+	}
+	let top = Parse("let " + alts + " = 1\n")
+	let local = Parse("func f(u U) int {\n\tlet " + alts + " = u\n\t0\n}\n")
+	let cs = Parse("func f(u U) int {\n\tmatch u {\n\tcase " + alts + ":\n\t\t0\n\t}\n}\n")
+	top.Failed && top.Code == CodeSyntax && top.Message == "alternatives with | stand in a case's, a local let's and a for's patterns; a package let's pattern matches one shape" && !local.Failed && !cs.Failed
 }
 
 // parseAlternatives parses `Pattern { "|" Pattern }` where a pattern

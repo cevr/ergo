@@ -1,0 +1,5 @@
+resolve
+--registry-json
+{"alpha":[{"version":"1.0.0","integrity":"sha512-alpha-1.0.0","dependencies":{"beta":"^9.0.0"}}],"beta":[{"version":"1.0.0","integrity":"sha512-beta-1.0.0","dependencies":{}}]}
+--deps-json
+{"alpha":"*"}

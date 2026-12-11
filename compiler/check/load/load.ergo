@@ -103,6 +103,14 @@ func FolderOf(path string, m option.Option[Module], std string) string {
 	std + "/" + path
 }
 
+// FolderOfPreludeIsStd: the prelude is std's own folder (builtin.ergo and
+// prelude.ergo there), whether or not a module is in hand, so a manifest
+// naming no prelude still reads its names (types.md,
+// Methods 7).
+law FolderOfPreludeIsStd() {
+	FolderOf("prelude", option.None, "stdroot") == "stdroot" && FolderOf("prelude", option.Some[Module]{Value: Module{Path: "m", Dir: "mdir", Replaces: []Replace{}}}, "stdroot") == "stdroot"
+}
+
 // LoadDir is the package at import path in folder d, its .ergo files in
 // the folder's order; none when d holds no .ergo file or cannot be read.
 func LoadDir(path string, d string) option.Option[task.Package] needs fs.Files {
@@ -191,6 +199,16 @@ func depOf(path string, have []types.Iface) types.Iface {
 		}
 	}
 	types.EmptyIface(path)
+}
+
+// DepsReadsItsHeldInterface: an import the program holds reads its
+// computed interface from have by path, decls and all, not an empty one;
+// an import it does not hold reads empty.
+law DepsReadsItsHeldInterface() {
+	let s = bind.Collect("m/app", []bind.File{parseBindFile("app.ergo", "import m/dep\n\nfunc App() int { 1 }\n")})
+	let have = []types.Iface{types.Iface{Path: "m/dep", Name: "dep", Decls: []types.IfaceDecl{types.IfaceDecl{Name: "Box", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "Box", Key: "m/dep.Box", Harness: "", Extern: false, Generic: false, VarArgs: [][]int{}}}, Types: store.New("m/dep", []string{}), Roles: []types.Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []types.Foreign{}, Refs: []types.RoleRef{}, Reexports: []types.Reexport{}, Reach: []types.Foreign{}, ReachRoles: []string{}}}
+	let got = Deps(s, have)
+	got.Len() == 1 && got[0].Path == "m/dep" && got[0].Decls.Len() == 1 && got[0].Decls[0].Name == "Box" && depOf("m/absent", have).Decls.Len() == 0
 }
 
 // Interfaces is the interfaces of pkgs, in an order where a package's
