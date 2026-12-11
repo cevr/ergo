@@ -781,3 +781,50 @@ func TestConfinedInteractiveRefusesDetach(t *testing.T) {
 		t.Fatalf("confined output = %q, want %q", got.String(), "sandboxed")
 	}
 }
+
+// TestPollDetachedOfAnEndedChildIsItsExit: a poll of a child this process
+// started that has ended answers its exit status, not Running, even
+// before the goroutine that reaps it has recorded that. Bug (2026-12-10,
+// verify 501 step 126): the detached kill row read O 0 0 0 0 0 for the Go
+// oracle where ergo_exec.c read O 1 143 15 0 0; ergo_exec_poll_detached
+// sweeps ended children before it looks, so an ended child is always its
+// exit there. No law covers this: the primitive acts on a real child
+// process, and the race is between two goroutines of this process. The
+// poll must not reap by itself (a second wait4 would steal the status
+// from the reap's cmd.Wait), so it waits for the record.
+func TestPollDetachedOfAnEndedChildIsItsExit(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "exit 3")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start sh: %v", err)
+	}
+	pid := cmd.Process.Pid
+	start := execStartTime(pid)
+	reg := registerDetachedChild(pid, start)
+	if !testwait.Until(t, func() bool { return !execRunning(pid, start) }) {
+		t.Fatalf("child %d has not ended", pid)
+	}
+	type outcome struct {
+		kind, status, signal int
+		err                  error
+	}
+	polled := make(chan outcome, 1)
+	polling := make(chan struct{})
+	go func() {
+		close(polling)
+		kind, status, signal, _, _, err := execPollDetachedOS(pid, start)
+		polled <- outcome{kind, status, signal, err}
+	}()
+	<-polling
+	runtime.Gosched() // let the poll reach the ended, unrecorded child before the record is made
+	_ = cmd.Wait()
+	status, signal := execStatusSignal(cmd.ProcessState)
+	reg.complete(status, signal)
+	select {
+	case o := <-polled:
+		if o.kind != execOutcomeExited || o.status != 3 || o.signal != 0 || o.err != nil {
+			t.Fatalf("poll of an ended child (not yet recorded) = O %d %d %d, %v; want O 1 3 0", o.kind, o.status, o.signal, o.err)
+		}
+	case <-testwait.After(t):
+		t.Fatal("poll of an ended child did not answer after its record")
+	}
+}
