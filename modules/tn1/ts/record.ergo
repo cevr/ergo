@@ -47,6 +47,19 @@ let directives = []string{
 	"biome-ignore", "ergo-lint-", "traits-ignore",
 }
 
+// DirectiveFormsLeadTheirLines: a comment whose body opens with one of
+// directives is a Directive line, and a comment that only names one later
+// in its prose stays CommentOnly (LM-DIRECTIVES, vector directives.ts.txt).
+law DirectiveFormsLeadTheirLines() {
+	let src = "// oxfmt-ignore\n// c8 ignore next\n// v8 ignore next\n/* v8 ignore other */\n// istanbul ignore next\n// !\n/*! MIT */\n// @license MIT\n/* SPDX-License-Identifier: MIT */\n// nosemgrep\n//# sourceMappingURL=x.map\n// this prose mentions nosemgrep and a licence in passing\n"
+	let lines = FromSource(src).Lines
+	let mut ok = true
+	for l in 0..11 {
+		ok = ok && lines[l].Kind == tn1.Directive
+	}
+	ok && lines[11].Kind == tn1.CommentOnly
+}
+
 // control reports a word before "(" that is not a call.
 func control(s string) bool {
 	match s {
@@ -111,6 +124,13 @@ func lineFrom(starts []int, l int, p int) int {
 	k
 }
 
+// LineStartTokenStaysOnItsLine: a token at a line's first byte is on that
+// line, so its comment's span is the line's and the line before has none.
+law LineStartTokenStaysOnItsLine() {
+	let linted = ForLint("const a = 1\n// hi\nconst b = 2\n")
+	linted.Spans[1].From == 12 && linted.Spans[1].To == 17 && linted.Spans[0].From == linted.Spans[0].To
+}
+
 // lineOf is the 0-based line of offset p.
 func lineOf(starts []int, p int) int {
 	let mut lo = 0
@@ -168,6 +188,13 @@ func imports(code []Token) Imports {
 		i += 1
 	}
 	Imports{Names: names, Clause: clause}
+}
+
+// ImportedNamesAreBlanked: a name an import binds is left out of the code
+// words wherever the file uses it, not only inside the import clause.
+law ImportedNamesAreBlanked() {
+	let src = "import { zebra } from \"zoo\"\nzebra()\n"
+	FromSource(src).Lines[1].CodeWords == 0
 }
 
 // Scanned is what the record's lines and nodes read of a source: its
@@ -361,6 +388,28 @@ func linesOf(src string, s Scanned) []tn1.Line {
 	lines
 }
 
+// CatchStartsAHandler: a catch, or a call of a name catchX, starts a
+// handler on its line (TS2-HANDLER).
+law CatchStartsAHandler() {
+	let lines = FromSource("try { f() } catch (e) { g() }\ncatchX(f)\n").Lines
+	lines[0].Starts&16 != 0 && lines[1].Starts&16 != 0
+}
+
+// CodeSketchSkipsNonCode: code words are the words outside comments and
+// literals, so a literal's and a comment's words are not code words.
+law CodeSketchSkipsNonCode() {
+	let line = FromSource("const a = \"hello\" // world\n").Lines[0]
+	line.CodeWords&tn1.WordBit("hello") == 0 && line.CodeWords&tn1.WordBit("world") == 0
+}
+
+// LastLineEndsBeforeItsNewline: the file's last line ends before its
+// newline, so a file-ending comment is a comment, not code
+// (LMD-LAST-LINE-NEWLINE).
+law LastLineEndsBeforeItsNewline() {
+	let lines = FromSource("// hi\n").Lines
+	lines.Len() == 1 && lines[0].Kind == tn1.CommentOnly
+}
+
 // CommentSpans is, for each line of src, the bytes of the comments on
 // it, from the first comment byte on the line to the last; From == To at
 // the line's start when it has none. A finding of a local network points
@@ -397,6 +446,13 @@ func spansOf(src string, starts []int, toks []Token) []Span {
 		}
 	}
 	out
+}
+
+// LintSpansAreCommentSpans: a lint finding's span is its line's comment,
+// read from the tokens with the comments (TSF-LINT-SPANS).
+law LintSpansAreCommentSpans() {
+	let linted = ForLint("const a = 1 // hi\n")
+	linted.Spans[0].From == 12 && linted.Spans[0].To == 17
 }
 
 // codeSketch is tn1.SketchOf of src[from:to] with every byte outside

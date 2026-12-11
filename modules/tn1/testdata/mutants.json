@@ -10,11 +10,11 @@
       "rule": "A hidden unit adds OutScale times its out trit times its excess over its bias.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -26,11 +26,11 @@
       "rule": "A hidden unit reads the lines i-1, i, i+1 and i+2.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -42,11 +42,11 @@
       "rule": "A conv window fires when its sum is at least the filter's bias.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -58,11 +58,11 @@
       "rule": "The filters read the comment with A to Z lowered.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -74,11 +74,11 @@
       "rule": "A score under -8 has the probability of -8 (law PermilleRises reaches it).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:law:PermilleRises"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:law:PermilleRises"
       ]
     },
     {
@@ -90,11 +90,11 @@
       "rule": "A packed -1 trit is the base-3 digit 2, so the model id names the weights.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -170,11 +170,11 @@
       "rule": "A name an import binds is not a code word wherever it is used.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:ImportedNamesAreBlanked"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:ImportedNamesAreBlanked"
       ]
     },
     {
@@ -186,11 +186,11 @@
       "rule": "A catch, or a call of catchX, starts a handler on its line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:CatchStartsAHandler"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:CatchStartsAHandler"
       ]
     },
     {
@@ -218,11 +218,11 @@
       "rule": "Code words read only code bytes: a literal, a comment or an imported name is a space.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:CodeSketchSkipsNonCode"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:CodeSketchSkipsNonCode"
       ]
     },
     {
@@ -298,11 +298,11 @@
       "rule": "A token at a line's first byte is on that line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:LineStartTokenStaysOnItsLine"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:LineStartTokenStaysOnItsLine"
       ]
     },
     {
@@ -314,11 +314,11 @@
       "rule": "A lint finding's span is its line's comment, read from the tokens with the comments.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:LintSpansAreCommentSpans"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:LintSpansAreCommentSpans"
       ]
     },
     {
@@ -330,11 +330,11 @@
       "rule": "A net that reads `words stop` sees the comment's words without StopWords.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -346,11 +346,11 @@
       "rule": "`words stop` is part of the packed bytes, so the model's id tells the two controls apart.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -362,11 +362,11 @@
       "rule": "ContentSketchOf leaves out the words of StopWords.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -522,11 +522,11 @@
       "rule": "EncodeRecord writes a version 3 N item's caller fields (law RecordRoundTrips3).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:law:RecordRoundTrips3"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:law:RecordRoundTrips3"
       ]
     },
     {
@@ -538,11 +538,11 @@
       "rule": "A /*! comment is a licence a bundler keeps: a Directive line (vector directives.ts.txt).",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -554,11 +554,11 @@
       "rule": "A comment that opens with @license is a Directive line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -570,11 +570,11 @@
       "rule": "An SPDX-License-Identifier: comment is a Directive line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -586,11 +586,11 @@
       "rule": "A nosemgrep comment is a Directive line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -602,11 +602,11 @@
       "rule": "A //# sourceMappingURL= comment is a Directive line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -618,11 +618,11 @@
       "rule": "A v8 ignore comment is a Directive line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -634,11 +634,11 @@
       "rule": "A c8 ignore comment is a Directive line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -650,11 +650,11 @@
       "rule": "An oxfmt-ignore comment is a Directive line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -666,11 +666,11 @@
       "rule": "A directive opens the comment's body: prose that names nosemgrep or a licence later is a CommentOnly line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -682,11 +682,11 @@
       "rule": "The file's last line ends before its newline: a closing comment (a source map URL) is not Code.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:LastLineEndsBeforeItsNewline"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:LastLineEndsBeforeItsNewline"
       ]
     },
     {
