@@ -12,6 +12,9 @@ type PatternError {
 	Reason  string,
 }
 
+// noState is an absent NFA edge (a state's unused Out1 or Out2).
+let noState = uint32(4294967295)
+
 let nfaSplit = uint8(1)
 let nfaMatch = uint8(2)
 let nfaLit = uint8(3)
@@ -238,7 +241,7 @@ func parseCharClass(p mut rxParser) uint32 fails PatternError {
 			(*p).RangeHi = (*p).RangeHi.Append(loByte)
 		}
 	}
-	let sid = addRxState(p, nfaClass, byte(0), NoObligation(), NoObligation())
+	let sid = addRxState(p, nfaClass, byte(0), noState, noState)
 	let rLen = uint32((*p).RangeLo.Len()) - rStart
 	(*p).CStart[int(sid)] = rStart
 	(*p).CLen[int(sid)] = rLen
@@ -273,17 +276,17 @@ func parseAtom(p mut rxParser) option.Option[nfaFrag] fails PatternError {
 	}
 	if ch == '^' {
 		(*p).Pos = (*p).Pos + 1
-		let sid = addRxState(p, nfaStart, byte(0), NoObligation(), NoObligation())
+		let sid = addRxState(p, nfaStart, byte(0), noState, noState)
 		return option.Some[nfaFrag]{Value: nfaFrag{Start: sid, Outs: []uint32{addOutRef(sid, false)}}}
 	}
 	if ch == '$' {
 		(*p).Pos = (*p).Pos + 1
-		let sid = addRxState(p, nfaEnd, byte(0), NoObligation(), NoObligation())
+		let sid = addRxState(p, nfaEnd, byte(0), noState, noState)
 		return option.Some[nfaFrag]{Value: nfaFrag{Start: sid, Outs: []uint32{addOutRef(sid, false)}}}
 	}
 	if ch == '.' {
 		(*p).Pos = (*p).Pos + 1
-		let sid = addRxState(p, nfaAny, byte(0), NoObligation(), NoObligation())
+		let sid = addRxState(p, nfaAny, byte(0), noState, noState)
 		return option.Some[nfaFrag]{Value: nfaFrag{Start: sid, Outs: []uint32{addOutRef(sid, false)}}}
 	}
 	if ch == '\\' {
@@ -297,17 +300,17 @@ func parseAtom(p mut rxParser) option.Option[nfaFrag] fails PatternError {
 		let (isCls, val) = addEscapeClass(p, esc)
 		if isCls {
 			let neg = val == 'D' || val == 'W' || val == 'S'
-			let sid = addRxState(p, nfaClass, byte(0), NoObligation(), NoObligation())
+			let sid = addRxState(p, nfaClass, byte(0), noState, noState)
 			(*p).CStart[int(sid)] = rStart
 			(*p).CLen[int(sid)] = uint32((*p).RangeLo.Len()) - rStart
 			(*p).CNeg[int(sid)] = neg
 			return option.Some[nfaFrag]{Value: nfaFrag{Start: sid, Outs: []uint32{addOutRef(sid, false)}}}
 		}
-		let sid = addRxState(p, nfaLit, val, NoObligation(), NoObligation())
+		let sid = addRxState(p, nfaLit, val, noState, noState)
 		return option.Some[nfaFrag]{Value: nfaFrag{Start: sid, Outs: []uint32{addOutRef(sid, false)}}}
 	}
 	(*p).Pos = (*p).Pos + 1
-	let sid = addRxState(p, nfaLit, ch, NoObligation(), NoObligation())
+	let sid = addRxState(p, nfaLit, ch, noState, noState)
 	option.Some[nfaFrag]{Value: nfaFrag{Start: sid, Outs: []uint32{addOutRef(sid, false)}}}
 }
 
@@ -323,17 +326,17 @@ func parseQuant(p mut rxParser) option.Option[nfaFrag] fails PatternError {
 		let q = (*p).Src[(*p).Pos]
 		if q == '*' {
 			(*p).Pos = (*p).Pos + 1
-			let sp = addRxState(p, nfaSplit, byte(0), frag.Start, NoObligation())
+			let sp = addRxState(p, nfaSplit, byte(0), frag.Start, noState)
 			patchOuts(p, frag.Outs, sp)
 			frag = nfaFrag{Start: sp, Outs: []uint32{addOutRef(sp, true)}}
 		} else if q == '+' {
 			(*p).Pos = (*p).Pos + 1
-			let sp = addRxState(p, nfaSplit, byte(0), frag.Start, NoObligation())
+			let sp = addRxState(p, nfaSplit, byte(0), frag.Start, noState)
 			patchOuts(p, frag.Outs, sp)
 			frag = nfaFrag{Start: frag.Start, Outs: []uint32{addOutRef(sp, true)}}
 		} else if q == '?' {
 			(*p).Pos = (*p).Pos + 1
-			let sp = addRxState(p, nfaSplit, byte(0), frag.Start, NoObligation())
+			let sp = addRxState(p, nfaSplit, byte(0), frag.Start, noState)
 			frag = nfaFrag{Start: sp, Outs: appendOuts(frag.Outs, []uint32{addOutRef(sp, true)})}
 		} else {
 			return option.Some[nfaFrag]{Value: frag}
@@ -346,7 +349,7 @@ func parseQuant(p mut rxParser) option.Option[nfaFrag] fails PatternError {
 }
 
 func emptyFrag(p mut rxParser) nfaFrag {
-	let sp = addRxState(p, nfaSplit, byte(0), NoObligation(), NoObligation())
+	let sp = addRxState(p, nfaSplit, byte(0), noState, noState)
 	nfaFrag{Start: sp, Outs: []uint32{addOutRef(sp, false)}}
 }
 
@@ -389,7 +392,7 @@ func CompileRegex(flag string, pattern string) RegexProg fails PatternError {
 	if p.Pos < p.Src.Len() {
 		return PatternError{Flag: flag, Pattern: pattern, Reason: "unexpected character " + pattern[p.Pos:p.Pos+1]}
 	}
-	let mState = addRxState(&p, nfaMatch, byte(0), NoObligation(), NoObligation())
+	let mState = addRxState(&p, nfaMatch, byte(0), noState, noState)
 	patchOuts(&p, frag.Outs, mState)
 	RegexProg{
 		Kind:       p.Kind,
@@ -406,7 +409,7 @@ func CompileRegex(flag string, pattern string) RegexProg fails PatternError {
 }
 
 func addEpsilonState(prog RegexProg, sid uint32, pos int, textLen int, stepGen uint32, seen mut []uint32, list mut []uint32) bool {
-	if sid == NoObligation() {
+	if sid == noState {
 		return false
 	}
 	let mut stack = []uint32{sid}
@@ -414,7 +417,7 @@ func addEpsilonState(prog RegexProg, sid uint32, pos int, textLen int, stepGen u
 	for stack.Len() > 0 {
 		let cur = stack[stack.Len()-1]
 		stack = stack[0 : stack.Len()-1]
-		if cur == NoObligation() {
+		if cur == noState {
 			continue
 		}
 		if (*seen)[int(cur)] == stepGen {
@@ -425,10 +428,10 @@ func addEpsilonState(prog RegexProg, sid uint32, pos int, textLen int, stepGen u
 		if k == nfaMatch {
 			matched = true
 		} else if k == nfaSplit {
-			if prog.Out2[int(cur)] != NoObligation() {
+			if prog.Out2[int(cur)] != noState {
 				stack = stack.Append(prog.Out2[int(cur)])
 			}
-			if prog.Out1[int(cur)] != NoObligation() {
+			if prog.Out1[int(cur)] != noState {
 				stack = stack.Append(prog.Out1[int(cur)])
 			}
 		} else if k == nfaStart {
