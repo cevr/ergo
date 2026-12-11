@@ -765,6 +765,36 @@
       "to": "\tif false && f.Rule == \"with-at-entry\" {\n",
       "rule": "with-at-entry sites carry canonical <file>:<DeclName> keys without line numbers.",
       "killers": ["compiler/cmd/ergo:NamedSiteRatchetReportsAddedSiteAndAllowsShrink"]
+    },
+    {
+      "name": "cli-verify-hygiene-exit-zero-on-finding",
+      "origin": "LANG-COMPLETE-1209 LC-PORT-RESIDUE-AND-AGREEJUDGE-TO-ERGO",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "runVerifyHygiene",
+      "from": "\t\treturn 1\n",
+      "to": "\t\treturn 0\n",
+      "rule": "a checkout with a hygiene finding prints it and exits 1; a clean one prints nothing and exits 0.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cli-verify-hygiene-skips-glossary-wire",
+      "origin": "LANG-COMPLETE-1209 LC-PORT-RESIDUE-AND-AGREEJUDGE-TO-ERGO",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.GlossaryWireTerms(glossary))\n",
+      "to": "\thygieneAppendAll(&findings, hygiene.GlossaryStatusLabels(glossary))\n",
+      "rule": "the glossary's old wire terms are reported, so a term naming the construct by its old word fails the run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cli-verify-hygiene-skips-work-scripts",
+      "origin": "LANG-COMPLETE-1209 LC-PORT-RESIDUE-AND-AGREEJUDGE-TO-ERGO",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\tfor name in hygieneFiles(root, \"scripts\", \".sh\", false) {\n",
+      "to": "\tfor name in hygieneFiles(root, \"scripts\", \".zzz\", false) {\n",
+      "rule": "every scripts/*.sh file is judged by the work-registry rule, so a script that registers a work base without HOME fails the run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
     }
   ]
 }
