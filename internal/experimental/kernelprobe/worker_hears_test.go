@@ -23,9 +23,9 @@ const notHeard = "a computing cell did not hear its host: the worker reads stand
 // comparator, ends with an Interrupted error first); frames sent before the
 // cut are answered before it, in order (the worker answers each frame once
 // the VM stops, so the test sends the cut without waiting for the cell's
-// started frame); a close, or the end of the input,
-// ends the worker with status 0 though its cell never yields. It builds and
-// runs the worker because the question is two OS threads, the reader task
+// started frame); a close is answered in its turn, after every cell queued
+// before it; the end of the input ends the worker with status 0 though its
+// cell never yields. It builds and runs the worker because the question is two OS threads, the reader task
 // and the VM in its cgo call, over a real pipe: the laws' scripted VM
 // computes nothing and takes its frames in the order a law gives them, so no
 // Ergo test holds a cell computing while the host writes.
@@ -95,11 +95,37 @@ func TestWorkerComputingCellHearsItsHost(t *testing.T) {
 	gone.stdin.Close()
 	exitsZero(t, gone, "its input ended")
 
-	// (e) So does a close.
+	// (e) A close is answered in its turn: cells queued before it, the
+	// first computing when the close is read, are each answered, then the
+	// worker exits 0.
+	queued := openWorker(t, bin)
+	var batch strings.Builder
+	for _, id := range []string{"q1", "q2", "q3"} {
+		batch.WriteString(limitedEval(id, "local n = 0 for i = 1, 3000000 do n = n + 1 end return n", 3600000) + "\n")
+	}
+	batch.WriteString(`{"type":"close"}` + "\n")
+	if _, err := io.WriteString(queued.stdin, batch.String()); err != nil {
+		t.Fatalf("write to the worker: %v", err)
+	}
+	for _, id := range []string{"q1", "q2", "q3"} {
+		queued.waiting = "the end of cell " + id + ", queued before a close"
+		for {
+			f := queued.next()
+			if f.Type == "ended" && f.Cell == id {
+				endsOk(t, id, f, "3000000")
+				break
+			}
+		}
+	}
+	exitsZero(t, queued, "the host sent close after its cells")
+
+	// (f) A close does not end a cell that never ends; the end of the input
+	// that follows does.
 	closed := openWorker(t, bin)
 	closed.send(limitedEval("forever", "while true do end", 3600000))
 	closed.send(`{"type":"close"}`)
-	exitsZero(t, closed, "the host sent close")
+	closed.stdin.Close()
+	exitsZero(t, closed, "the host sent close and its input ended")
 }
 
 // started reads the started frame of cell id. The worker writes a host

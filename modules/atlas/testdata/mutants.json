@@ -6033,6 +6033,22 @@
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
       ]
+    },
+    {
+      "name": "atlas-kernel-close-interrupts-the-running-cell",
+      "origin": "ATLAS-KERNEL-COMPUTING-CELL-HEARS-ITS-HOST",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tif closing {\n\t\t\tframes.End()\n",
+      "to": "\t\tif closing {\n\t\t\tVM.Interrupt(\"\")\n\t\t\tframes.End()\n",
+      "rule": "A close is answered in its turn: the cells queued before it are answered, never ended by it.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+      ]
     }
   ]
 }
