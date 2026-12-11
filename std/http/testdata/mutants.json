@@ -62,5 +62,150 @@
         "std/http:law:DecodePathAgreesWithGo"
       ]
     }
+,
+    {
+      "name": "cu6-into-hops-lost",
+      "origin": "wf10 CU6",
+      "file": "std/http/network.ergo",
+      "from": "try fetchInto(n.origins, n.anyOrigin, n.loopback, n.limits, n.hops,",
+      "to": "try fetchInto(n.origins, n.anyOrigin, n.loopback, n.limits, -1,",
+      "rule": "The streamed provider keeps the Network's redirect policy.",
+      "killers": [
+        "std/http:RemoteStreamKeepsRedirectPolicy"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:RemoteStreamKeepsRedirectPolicy"
+        ]
+      }
+    },
+    {
+      "name": "cu6-file-parts-dropped",
+      "origin": "wf10 CU6",
+      "file": "std/http/network.ergo",
+      "from": "{ try file.Put(part) }",
+      "to": "{}",
+      "rule": "FetchFile writes every part of the body to its file.",
+      "killers": [
+        "std/http:RemoteFetchFileWritesEveryPart"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:RemoteFetchFileWritesEveryPart"
+        ]
+      }
+    },
+    {
+      "name": "cu6b-success-wide",
+      "origin": "wf10 CU6b",
+      "file": "std/http/client.ergo",
+      "from": "status >= 200 && status < 300\n\tc",
+      "to": "status >= 200 && status < 500\n\tc",
+      "rule": "The default rule takes exactly 200 to 299.",
+      "killers": [
+        "std/http:AcceptTakesExactlySuccess"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:AcceptTakesExactlySuccess"
+        ]
+      }
+    },
+    {
+      "name": "cu6b-remote-accept-lost",
+      "origin": "wf10 CU6b",
+      "file": "std/http/network.ergo",
+      "from": "func(status int) bool { Accepts(accept, status) }, put)",
+      "to": "func(status int) bool { true }, put)",
+      "rule": "Remote hands the caller's rule to the streamed exchange.",
+      "killers": [
+        "std/http:RemoteStreamUsesThe2xxRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:RemoteStreamUsesThe2xxRule"
+        ]
+      }
+    },
+    {
+      "name": "cu6b-client-accept-lost",
+      "origin": "wf10 CU6b",
+      "file": "std/http/client.ergo",
+      "from": "func(status int) bool { Accepts(accept, status) }, put)",
+      "to": "func(status int) bool { true }, put)",
+      "rule": "Client hands the caller's rule to the streamed exchange.",
+      "killers": [
+        "std/http:ClientStreamUsesThe2xxRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:ClientStreamUsesThe2xxRule"
+        ]
+      }
+    },
+    {
+      "name": "hs-client-send-plain",
+      "origin": "wf10 CASSETTE HTTP-SECRET",
+      "file": "std/http/client.ergo",
+      "from": "r.Query, sent(r.Header, c.credentials), text) catch {",
+      "to": "r.Query, r.Header, text) catch {",
+      "rule": "stdlib.md http 10: Client's Send sends its credentials after the request's header.",
+      "killers": [
+        "std/http:ClientSendsItsCredential"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:ClientSendsItsCredential"
+        ]
+      }
+    },
+    {
+      "name": "hs-client-into-plain",
+      "origin": "wf10 CASSETTE HTTP-SECRET",
+      "file": "std/http/client.ergo",
+      "from": "sent(r.Header, c.credentials), text, func(status int)",
+      "to": "r.Header, text, func(status int)",
+      "rule": "stdlib.md http 10: Client's SendInto sends its credentials after the request's header.",
+      "killers": [
+        "std/http:ClientStreamSendsItsCredential"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:ClientStreamSendsItsCredential"
+        ]
+      }
+    },
+    {
+      "name": "cu6b-dofile-parts-dropped",
+      "origin": "wf10 CU6b",
+      "file": "std/http/client.ergo",
+      "from": "{ try file.Put(part) }",
+      "to": "{}",
+      "rule": "DoFile writes every part of an accepted body to its file.",
+      "killers": [
+        "std/http:ClientDoFileWritesEveryPart"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:ClientDoFileWritesEveryPart"
+        ]
+      }
+    },
+    {
+      "name": "cu5-credential-owner-lost",
+      "origin": "wf10 CU5",
+      "file": "std/http/network.ergo",
+      "from": "owners = owners.Append(c.origin)\n\t\tfields = fields.Append(revealed(c))\n\t}\n\ttry fetch(",
+      "to": "owners = owners.Append(r.URL)\n\t\tfields = fields.Append(revealed(c))\n\t}\n\ttry fetch(",
+      "rule": "The std provider passes each credential's declared owner to the runtime, not the request URL.",
+      "killers": [
+        "std/http:RemoteSendsEachCredentialToItsOwner"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:RemoteSendsEachCredentialToItsOwner"
+        ]
+      }
+    }
   ]
 }
