@@ -1,0 +1,35 @@
+import embed
+import strings
+
+// CoreDoesNotImportCollectionsDirectly: core reaches collections only
+// through option (core -> option -> collections), so no production file
+// of core imports collections directly. The test reads core's own
+// sources as embedded assets, as modules/board's boundary test reads
+// its packages', and holds every leading import line short of that edge.
+let coreSource = embed.File[string]("core.ergo")
+
+let typesSource = embed.File[string]("types.ergo")
+
+// importsCollections is whether source's leading import block names
+// collections directly.
+func importsCollections(source string) bool {
+	for line in strings.Split(source, "\n") {
+		let trimmed = strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "//") {
+			continue
+		}
+		if !strings.HasPrefix(trimmed, "import ") {
+			break
+		}
+		let rest = strings.TrimSpace(strings.TrimPrefix(trimmed, "import "))
+		if rest == "collections" || strings.HasPrefix(rest, "collections ") || strings.HasPrefix(rest, "collections\t") {
+			return true
+		}
+	}
+	false
+}
+
+test CoreDoesNotImportCollectionsDirectly {
+	assert !importsCollections(coreSource)
+	assert !importsCollections(typesSource)
+}

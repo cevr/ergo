@@ -1157,7 +1157,9 @@ func PreludePackage() *Package { return prelude().pkg }
 // once per process. A std package may import another (io imports strings),
 // so the lock guards only the table: each package is checked inside its own
 // sync.Once, which a nested import of another path does not hold. The std
-// has no import cycle (a cycle would wait on its own Once; TestStdImportsAreAcyclic).
+// has no import cycle (a cycle would wait on its own Once; std/core's
+// CoreDoesNotImportCollectionsDirectly holds core -> option -> collections
+// with no direct core -> collections edge).
 //
 // With an installed snapshot (InstallBase; snapshot.InstallStd), a
 // package's first import decodes it from the snapshot instead.
