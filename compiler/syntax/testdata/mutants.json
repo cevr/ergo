@@ -270,7 +270,7 @@
       "to": "\t\tout = out.Append(uint32(p.gFirst[g]))",
       "rule": "A comment group carries its last comment: a doc of several lines is every line.",
       "killers": [
-        "internal/stage0/syntax:TestFormatIsTheCorpusFixpoint"
+        "compiler/syntax:ColumnsGroupCarriesItsLast"
       ]
     },
     {
@@ -292,7 +292,7 @@
       "to": "\tif isWord(p, \"entry\") && peek(p, 1) == Func && p.i < 0 {",
       "rule": "grammar.md Declarations 17: entry before func is the entry type's prefix.",
       "killers": [
-        "internal/stage0/syntax:TestDecidedFixtures"
+        "compiler/syntax:EntryPrefixBeforeFunc"
       ]
     },
     {
@@ -303,7 +303,7 @@
       "to": "\tif !isWord(p, \"pure\") || p.i >= 0 {\n\t\treturn -1",
       "rule": "grammar.md Declarations 16: pure between a parameter's name and its type is the clause.",
       "killers": [
-        "internal/stage0/syntax:TestDecidedFixtures"
+        "compiler/syntax:PureClauseBeforeParameterType"
       ]
     },
     {
@@ -347,8 +347,7 @@
       "to": "\t\tlet own = e.own",
       "rule": "own is contextual: in a named list, own T is a parameter named own (q168).",
       "killers": [
-        "internal/stage0/check:TestOwnModeFacts",
-        "internal/stage0/syntax:TestFormatIsTheCorpusFixpoint"
+        "compiler/syntax:OwnAsParameterName"
       ]
     },
     {
@@ -702,20 +701,20 @@
       "to": "\tif false && isKeyword(k) && typeStarts(peek(p, 1)) {",
       "rule": "A keyword where a parameter or field names itself is reported as a keyword, not only as a missing type (PKG G5).",
       "killers": [
-        "internal/stage0/check:TestDiagnosticMessagesSayWhatHappened"
+        "compiler/syntax:KeywordParameterSaysKeyword"
       ],
       "anchor": {
         "tests": [
-          "internal/stage0/check:TestDiagnosticMessagesSayWhatHappened"
+          "compiler/syntax:KeywordParameterSaysKeyword"
         ]
       }
     },
     {"name":"modes4-self-mut-op-dropped","origin":"wf10 MODES-4/5 self","file":"compiler/syntax/parse_decl.ergo","from":"\t\t\t\tmutW = someTok(p.i) // `mut Bump()`","to":"\t\t\t\tmutW = none // `mut Bump()`","rule":"`mut Bump()` records the mode word on the operation (types.md Generics 2; MODES-4).","killers":["compiler/syntax:MutOperationIsMarked"]},
     {"name":"modes5-self-tparam-own-dropped","origin":"wf10 MODES-4/5 self","file":"compiler/syntax/parse_decl.ergo","from":"\t\t\t\townW = someTok(int(p.t.tok[int(ty)]))","to":"\t\t\t\townW = none","rule":"`[T own]` records the mark on the type parameter's field (types.md Generics 9; MODES-5).","killers":["compiler/syntax:OwnTypeParamIsMarked"]},
-    {"name":"modes1-parse-mut-unmarked","origin":"wf10 SIMPLIFY MODES-1; SELFHOST-MERGE r2: on compiler/syntax","file":"compiler/syntax/parse_type.ergo","from":"\tif k == Mul || k == Mut {\n\t\tlet star = p.i","to":"\tif k == Mul {\n\t\tlet star = p.i","rule":"mut T is the borrow spelled as the write-in-place mode, kept as written (q169; SIMPLIFY U2).","killers":["internal/stage0/fix:TestMutSpellsTheBorrow"]},
-    {"name":"modes1-own-before-mut","origin":"wf10 SIMPLIFY MODES-1; SELFHOST-MERGE r2: on compiler/syntax","file":"compiler/syntax/parse_type.ergo","from":"func typeStarts(k uint8) bool { k == Ident || k == LBrack || k == Mul || k == Mut || k == Func }","to":"func typeStarts(k uint8) bool { k == Ident || k == LBrack || k == Mul || k == Func }","rule":"own reads as the mode word before mut T (q168, q169).","killers":["internal/stage0/fix:TestMutSpellsTheBorrow"]},
+    {"name":"modes1-parse-mut-unmarked","origin":"wf10 SIMPLIFY MODES-1; SELFHOST-MERGE r2: on compiler/syntax","file":"compiler/syntax/parse_type.ergo","from":"\tif k == Mul || k == Mut {\n\t\tlet star = p.i","to":"\tif k == Mul {\n\t\tlet star = p.i","rule":"mut T is the borrow spelled as the write-in-place mode, kept as written (q169; SIMPLIFY U2).","killers":["compiler/syntax:MutTypeKeepsItsToken"]},
+    {"name":"modes1-own-before-mut","origin":"wf10 SIMPLIFY MODES-1; SELFHOST-MERGE r2: on compiler/syntax","file":"compiler/syntax/parse_type.ergo","from":"func typeStarts(k uint8) bool { k == Ident || k == LBrack || k == Mul || k == Mut || k == Func }","to":"func typeStarts(k uint8) bool { k == Ident || k == LBrack || k == Mul || k == Func }","rule":"own reads as the mode word before mut T (q168, q169).","killers":["compiler/syntax:KeywordBeforeMutSaysKeyword"]},
     {"name":"modes1-format-mut-star","origin":"wf10 SIMPLIFY MODES-1; SELFHOST-MERGE r2: on compiler/format","file":"compiler/format/nodes.ergo","from":"\t\t\tp.token(p.tp(s.Star), \"mut\")\n\t\t\tp.space()\n","to":"\t\t\tp.token(p.tp(s.Star), \"*\")\n","rule":"format writes mut T as written (q169).","killers":["compiler/format:law:MutSpellsTheBorrow"]},
-    {"name":"ctxf-parse-fails-skipped","origin":"wf10 CTX-ROWS-1b","file":"compiler/syntax/parse_type.ergo","from":"\tlet mut fl = none\n\tif p.tk == Fails {","to":"\tlet mut fl = none\n\tif false && p.tk == Fails {","rule":"grammar.md, Context literals 8: a context header's fails row parses, before needs.","regenerate":{"dir":".","argv":["go","run","./scripts/linked"]},"killers":["internal/stage0/syntax:TestDecidedFixtures"]},
+    {"name":"ctxf-parse-fails-skipped","origin":"wf10 CTX-ROWS-1b","file":"compiler/syntax/parse_type.ergo","from":"\tlet mut fl = none\n\tif p.tk == Fails {","to":"\tlet mut fl = none\n\tif false && p.tk == Fails {","rule":"grammar.md, Context literals 8: a context header's fails row parses, before needs.","killers":["compiler/syntax:ContextLiteralParsesFails"]},
     {"name":"ctxf-format-fails-dropped","origin":"wf10 CTX-ROWS-1b","file":"compiler/format/nodes.ergo","from":"\tif some(failRow) {\n\t\tp.space()\n\t\tp.typ(the(failRow))\n\t}","to":"\tif false {\n\t\tp.space()\n\t\tp.typ(the(failRow))\n\t}","rule":"format prints a context header's fails row where it stands.","killers":["compiler/format:law:ContextFailsRowPrints"]},
     {"name":"typeset-tilde-illegal","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/scan.ergo","from":"\tif c == '~' {\n\t\treturn Tilde\n\t}","to":"\tif c == '~' {\n\t\treturn Illegal\n\t}","rule":"`~` scans as its own token, the mark of a type-set term (grammar.md, Declarations 4).","killers": ["compiler/syntax:TypeSetTildeTerms"]},
     {"name":"typeset-never-starts","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_decl.ergo","from":"\tif p.tk == Tilde {\n\t\treturn true\n\t}","to":"\tif p.tk == Tilde {\n\t\treturn false\n\t}","rule":"A member that starts with `~` is a type-set member.","killers":["compiler/syntax:TypeSetTildeTerms"]},
@@ -723,11 +722,11 @@
     {"name":"typeset-one-member-unchecked","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_decl.ergo","from":"\t\t\tif r.terms > 0 {\n\t\t\t\terrorAt(p, pos(p), 1, \"an operation type has one","to":"\t\t\tif false {\n\t\t\t\terrorAt(p, pos(p), 1, \"an operation type has one","rule":"An operation type has at most one type-set member (S001).","killers":["compiler/syntax:OneTypeSetMember"]},
     {"name":"typeset-terms-uncounted","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_decl.ergo","from":"\tif r.ops > 0 || r.laws > 0 || r.terms > 0 {\n\t\treturn mkInterface","to":"\tif r.ops > 0 || r.laws > 0 {\n\t\treturn mkInterface","rule":"A type set makes the body an operation type, not a record.","killers":["compiler/syntax:TypeSetTildeTerms"]},
     {"name":"typeset-variant-admitted","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_decl.ergo","from":"\tif r.ops > 0 || r.laws > 0 || r.terms > 0 {\n\t\tlet at","to":"\tif r.ops > 0 || r.laws > 0 {\n\t\tlet at","rule":"A variant holds fields only: no type set (S001).","killers":["compiler/syntax:VariantHoldsNoTypeSet"]},
-    {"name":"map-hashing-not-a-map","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_type.ergo","from":"(items(p.t, x, 2) == 2 || items(p.t, x, 2) == 3)","to":"items(p.t, x, 2) == 2","rule":"`Map[K, V, H]` is the map type with its Hashing provider (CONSTRAINTS C5), not a generic type applied to three arguments.","killers":["internal/stage0/syntax:TestCompilerSyntaxTestsPass"]},
+    {"name":"map-hashing-not-a-map","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_type.ergo","from":"(items(p.t, x, 2) == 2 || items(p.t, x, 2) == 3)","to":"items(p.t, x, 2) == 2","rule":"`Map[K, V, H]` is the map type with its Hashing provider (CONSTRAINTS C5), not a generic type applied to three arguments.","killers":["compiler/syntax:MapTakesItsHashing"]},
     {"name":"view-hashing-off-by-one","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/view.ergo","from":"\t\t\tpushW(t, h-uint32(1))\n","to":"\t\t\tpushW(t, h)\n","rule":"Put of a MapType's view writes its Hashing's own id again (View(t, Put(&t, v)) == v), not the optional word.","killers":["compiler/syntax:law:ViewRoundTrips"],"regenerate":{"dir":".","argv":["go","run","./scripts/linked"]}},
-    {"name":"facts-syntax-drop-sig-clauses","origin":"wf10 lang VF-1-FACTS-CHECK r1","file":"compiler/syntax/parse_type.ergo","from":"\tfor factWordKind(p, p.i) != 0 {\n\t\tpushW(&p.t, parseFactClause(p))\n\t}","to":"\tfor false && factWordKind(p, p.i) != 0 {\n\t\tpushW(&p.t, parseFactClause(p))\n\t}","rule":"Signature fact clauses (given/gives/keeps) are parsed in parseSignatureWith.","killers":["internal/stage0/syntax:TestFactClausesParseAndFormatRoundTrip"],"regenerate":{"dir":".","argv":["go","run","./scripts/linked"]}},
-    {"name":"facts-syntax-drop-keeps-when","origin":"wf10 lang VF-1-FACTS-CHECK r1","file":"compiler/syntax/parse_type.ergo","from":"\tif fk == FactKeeps && isWord(p, \"when\") {","to":"\tif false && fk == FactKeeps && isWord(p, \"when\") {","rule":"A keeps clause preserves its optional when guard.","killers":["internal/stage0/syntax:TestFactClausesParseAndFormatRoundTrip"],"regenerate":{"dir":".","argv":["go","run","./scripts/linked"]}},
-    {"name":"facts-syntax-clobber-contextual-result","origin":"wf10 lang VF-1-FACTS-CHECK r1","file":"compiler/syntax/parse_type.ergo","from":"\tif startsType(p) && !claim && !atDefects(p) && !atFactClause(p) {","to":"\tif startsType(p) && !claim && !atDefects(p) && factWordKind(p, p.i) == 0 {","rule":"given, gives and keeps stay legal result type names unless followed by a fact clause expression.","killers":["internal/stage0/syntax:TestFactWordsStayIdentifiersEverywhereElse"],"regenerate":{"dir":".","argv":["go","run","./scripts/linked"]}},
+    {"name":"facts-syntax-drop-sig-clauses","origin":"wf10 lang VF-1-FACTS-CHECK r1","file":"compiler/syntax/parse_type.ergo","from":"\tfor factWordKind(p, p.i) != 0 {\n\t\tpushW(&p.t, parseFactClause(p))\n\t}","to":"\tfor false && factWordKind(p, p.i) != 0 {\n\t\tpushW(&p.t, parseFactClause(p))\n\t}","rule":"Signature fact clauses (given/gives/keeps) are parsed in parseSignatureWith.","killers":["compiler/syntax:FactClausesParseInSignature"]},
+    {"name":"facts-syntax-drop-keeps-when","origin":"wf10 lang VF-1-FACTS-CHECK r1","file":"compiler/syntax/parse_type.ergo","from":"\tif fk == FactKeeps && isWord(p, \"when\") {","to":"\tif false && fk == FactKeeps && isWord(p, \"when\") {","rule":"A keeps clause preserves its optional when guard.","killers":["compiler/syntax:KeepsClauseKeepsItsWhen"]},
+    {"name":"facts-syntax-clobber-contextual-result","origin":"wf10 lang VF-1-FACTS-CHECK r1","file":"compiler/syntax/parse_type.ergo","from":"\tif startsType(p) && !claim && !atDefects(p) && !atFactClause(p) {","to":"\tif startsType(p) && !claim && !atDefects(p) && factWordKind(p, p.i) == 0 {","rule":"given, gives and keeps stay legal result type names unless followed by a fact clause expression.","killers":["compiler/syntax:FactWordsAreResultTypes"]},
     {"name":"facts-syntax-record-where-dropped","origin":"wf10 lang VF-1-FACTS-CHECK r1","file":"compiler/syntax/parse_decl.ergo","from":"\t\t\t} else {\n\t\t\t\twherePos = someTok(p.i)\n\t\t\t\tnext(p)\n\t\t\t\twh = some(parseExpr(p))\n\t\t\t}","to":"\t\t\t} else if false {\n\t\t\t\twherePos = someTok(p.i)\n\t\t\t\tnext(p)\n\t\t\t\twh = some(parseExpr(p))\n\t\t\t}","rule":"Record type declarations accept an optional contextual where invariant.","killers":["compiler/syntax:RecordWhereIsAccepted"]},
     {"name":"facts-syntax-view-facts-dropped","origin":"wf10 lang VF-1-FACTS-CHECK r1","file":"compiler/syntax/view.ergo","from":"\tcase FuncType as x:\n\t\tpushList(t, x.Facts)\n","to":"\tcase FuncType as x:\n","rule":"Put of a FuncType preserves its Facts list (ViewRoundTrips).","killers":["compiler/syntax:law:ViewRoundTrips"],"regenerate":{"dir":".","argv":["go","run","./scripts/linked"]}},
     {"name":"rsi-escaping-any-name","origin":"wf10 RSI-SURFACE-DIET-KEYWORDS","file":"compiler/syntax/parse_type.ergo","from":"\tif isWord(p, \"escaping\") && peek(p, 1) == Func {","to":"\tif isWord(p, \"escaping\") {","rule":"escaping left the keywords: it is a name everywhere but before func in a type.","killers":["compiler/syntax:RetiredWordsAreNames"]},
