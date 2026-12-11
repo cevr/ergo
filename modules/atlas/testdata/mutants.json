@@ -5959,7 +5959,7 @@
       "origin": "ATLAS-KERNEL-SNAPSHOT-NAMES-UNCHANGED-GLOBALS",
       "file": "modules/atlas/kernel/worker/step.ergo",
       "from": "\t\tlet snap = VM.Snapshot(sf.Since != 0 && sf.Since == s.StoredSeq)\n",
-      "to": "\t\tlet snap = VM.Snapshot(false)\n",
+      "to": "\t\tlet snap = VM.Snapshot(false && sf.Since == s.StoredSeq)\n",
       "rule": "A snapshot asked since the worker's last stored frame sends only the globals that changed and names the rest same.",
       "anchor": {
         "tests": [
