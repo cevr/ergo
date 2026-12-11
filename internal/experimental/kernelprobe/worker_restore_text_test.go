@@ -49,8 +49,10 @@ func TestWorkerRestoreBuildsNoTree(t *testing.T) {
 	first.close()
 
 	// Two bindings as an older worker may have spelled them: a table's
-	// members out of the encoder's order, and a binding's members swapped.
-	const older = `,{"name":"old","value":{"t":"table","id":1,"hash":[["k","v"]],"array":[7,{"t":"ref","id":1}]}},{"value":{"array":["w"],"hash":[],"id":1,"t":"table"},"name":"swapped"}`
+	// members out of the encoder's order (the text reader meets the id where
+	// it reads the hash, and the binding is read as a tree), and a binding's
+	// members swapped.
+	const older = `,{"name":"old","value":{"array":[7,{"t":"ref","id":1}],"id":1,"hash":[["k","v"]],"t":"table"}},{"value":{"array":["w"],"hash":[],"id":1,"t":"table"},"name":"swapped"}`
 	bindings := strings.TrimSuffix(string(stored.Bindings), "]") + older + "]"
 
 	second := startWorker(t, bin, env...)
