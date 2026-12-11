@@ -11,7 +11,6 @@ import process
 import queue
 import rpc
 import schedule
-import scope
 import strings
 import supervise
 import sync
@@ -81,11 +80,36 @@ type Server {
 	boundAddr sync.Ref[string],
 	httpGen   sync.Ref[int],
 	httpReady queue.Queue[int],
-	// writerUp and hubUp hold the latch the writer's and the hub's
-	// current (or next) incarnation opens once it runs; an incarnation
-	// that ends puts a fresh one in before supervision restarts anything.
-	writerUp sync.Ref[sync.Latch],
-	hubUp    sync.Ref[sync.Latch],
+	gate      startGate,
+}
+
+// startGate is passed by each start of the writer (hub false) or the hub
+// (hub true), and told by the listener before it waits on one of them.
+// The server's own gate (openGate) passes at once and is told nothing; a
+// test's holds a start, to show the listener opens only after it.
+type startGate {
+	// Begin returns when this start of the writer or the hub may run.
+	Begin(hub bool),
+
+	// Awaiting is told the latch the listener is about to wait on: the
+	// one the writer's or the hub's current incarnation opens once it
+	// runs. It never waits.
+	Awaiting(hub bool, up sync.Latch),
+}
+
+// openGate is the server's startGate: every start runs at once.
+type openGate {} implements startGate
+
+func Begin(_ openGate, _ bool) {}
+
+func Awaiting(_ openGate, _ bool, _ sync.Latch) {}
+
+// awaitUp returns once the current incarnation of the writer (hub false)
+// or the hub (hub true) runs.
+func awaitUp(s Server, hub bool) {
+	let up = if hub { hubUp(s.hub) } else { writerUp(s.writer) }
+	s.gate.Awaiting(hub, up)
+	sync.Await(up)
 }
 
 // NewServer constructs a Server over any provider-neutral board.Store, whose
@@ -104,8 +128,7 @@ func NewServer(cfg Config, store board.Store, ident identity.Identity, clock tim
 		boundAddr: sync.NewRef(""),
 		httpGen:   sync.NewRef(0),
 		httpReady: queue.New[int](32),
-		writerUp:  sync.NewRef(sync.NewLatch()),
-		hubUp:     sync.NewRef(sync.NewLatch()),
+		gate:      openGate,
 	}
 }
 
@@ -256,8 +279,8 @@ func Serve(
 		// The listener opens only once this incarnation's writer and hub
 		// run, so a request (and a caller of WaitServerGeneration) never
 		// meets a writer or hub that has not started yet.
-		sync.Await(s.writerUp.Get())
-		sync.Await(s.hubUp.Get())
+		awaitUp(s, false)
+		awaitUp(s, true)
 		let l = ListenAllowed(netw, addr) catch {
 		case BindRefused as e:
 			return ServeBindRefused{Err: e}
@@ -304,19 +327,17 @@ func Serve(
 
 	let members = []func() fails ServeError needs time.Scheduler | time.Clock{
 		func() fails ServeError needs time.Scheduler | time.Clock {
-			let up = s.writerUp.Get()
-			scope.OnExit() { s.writerUp.Set(sync.NewLatch()) }
+			s.gate.Begin(false)
 			let t = task.Go() {
-				RunWriter(s.writer, up)
+				RunWriter(s.writer, sync.NewLatch())
 				0
 			}
 			let _ = t.Wait()
 		},
 		func() fails ServeError needs time.Scheduler | time.Clock {
-			let up = s.hubUp.Get()
-			scope.OnExit() { s.hubUp.Set(sync.NewLatch()) }
+			s.gate.Begin(true)
 			let t = task.Go() {
-				RunWaitHub(s.hub, up)
+				RunWaitHub(s.hub, sync.NewLatch())
 				0
 			}
 			let _ = t.Wait()

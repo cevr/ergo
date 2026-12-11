@@ -28,6 +28,10 @@ type hubState {
 	waiters    []waiterSlot,
 	heads      Map[string, board.Cursor],
 	stopLatch  sync.Latch,
+	// up is the latch the current (or next) incarnation opens once it
+	// runs; an incarnation puts a fresh one in as it ends, before its
+	// task ends and so before supervision can start another.
+	up sync.Latch,
 }
 
 // WaitHub coordinates cursor-based waits over committed board events following
@@ -48,6 +52,7 @@ func NewWaitHub() WaitHub {
 			waiters:    []waiterSlot{},
 			heads:      Map[string, board.Cursor]{},
 			stopLatch:  sync.NewLatch(),
+			up:         sync.NewLatch(),
 		}),
 	}
 }
@@ -57,6 +62,10 @@ func HubActive(h WaitHub) bool { h.state.Get().active }
 
 // HubGeneration returns the number of times h has started.
 func HubGeneration(h WaitHub) int { h.state.Get().generation }
+
+// hubUp is the latch the hub's current (or next) incarnation opens once
+// it runs.
+func hubUp(h WaitHub) sync.Latch { h.state.Get().up }
 
 // WaiterCount returns the number of currently parked waiters in h.
 func WaiterCount(h WaitHub) int { h.state.Get().waiters.Len() }
@@ -91,13 +100,15 @@ type WaitHubBroken { Reason string }
 // parked waiter queues on exit so no waiter hangs across a restart.
 func RunWaitHub(h WaitHub, ready sync.Latch) defects {
 	let stop = sync.NewLatch()
-	h.state.Update(func(st hubState) hubState {
-		hubState{..st, active: true, generation: st.generation + 1, stopLatch: stop}
+	let up = sync.Modify(h.state, func(st hubState) (sync.Latch, hubState) {
+		(st.up, hubState{..st, active: true, generation: st.generation + 1, stopLatch: stop})
 	})
 	scope.OnExit() {
 		stopAllWaiters(h)
+		h.state.Update(func(st hubState) hubState { hubState{..st, up: sync.NewLatch()} })
 	}
 	let _ = sync.Open(ready)
+	let _ = sync.Open(up)
 	sync.Await(stop)
 	die WaitHubBroken{Reason: "wait hub crashed"}
 }
