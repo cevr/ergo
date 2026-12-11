@@ -86,7 +86,7 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 		return OpenFrame{Session: text(member(o, "session")), Clock: integer(member(o, "clock")), Seed: integer(member(o, "seed")), HeapBytes: heapLimit(member(o, "limits"))}
 	}
 	if t == "eval" {
-		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools")), Given: Given{ComputeMs: computeLimit(member(o, "limits")), OutputChars: outputLimit(member(o, "limits")), Tools: listingOf(member(o, "tools")), Withheld: withheldOf(member(o, "withheld"))}}
+		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools")), Given: Given{ComputeMs: computeLimit(member(o, "limits")), OutputChars: outputLimit(member(o, "limits")), Tools: listingOf(member(o, "tools")), Withheld: withheldOf(member(o, "withheld")), Clock: clockOf(member(o, "clock"))}}
 	}
 	if t == "result" {
 		return ResultFrame{Call: text(member(o, "call")), Ok: truth(member(o, "ok")), Value: member(o, "value"), Error: text(member(o, "error")), Handle: text(member(o, "handle"))}
@@ -164,6 +164,25 @@ func outputLimit(limits json.Value) int {
 		if n > 0 { int(n) } else { 0 }
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 		0
+	}
+}
+
+// clockOf is the host's clock an eval carries (clock, milliseconds since
+// the epoch, a whole number above 0); 0, none given, for any other.
+func clockOf(v json.Value) int64 {
+	let ms = integer(v)
+	if ms > 0 { ms } else { int64(0) }
+}
+
+// AnEvalCarriesItsClock: an eval line's clock reaches its frame, and an eval
+// without one gives none (0), so the cell keeps the clock it had.
+law AnEvalCarriesItsClock(ms int where 1 <= ms, given bool) {
+	let clock = if given { ",\"clock\":" + strconv.Itoa(ms) } else { "" }
+	match ReadHost("{\"type\":\"eval\",\"cell\":\"c\",\"code\":\"return kernel.clock\",\"tools\":[]" + clock + "}") {
+	case EvalFrame as e:
+		e.Given.Clock == (if given { int64(ms) } else { int64(0) })
+	case OpenFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
+		false
 	}
 }
 

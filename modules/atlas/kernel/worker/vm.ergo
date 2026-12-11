@@ -64,9 +64,11 @@ type VM {
 // may use (0: no bound), charged only while it runs; the characters of its
 // output the host shows (0: no bound; the VM keeps a head and a tail of what
 // it prints, each 4 bytes a character, and counts what it drops between);
-// the tools it may call, in the host's order; and the tools its agent is
-// denied, each with why.
-type Given { ComputeMs int, OutputChars int, Tools []Tool, Withheld []Withheld }
+// the tools it may call, in the host's order; the tools its agent is
+// denied, each with why; and the host's clock at the cell's start, in
+// milliseconds since the epoch (0: none given, the clock stays the one the
+// session had).
+type Given { ComputeMs int, OutputChars int, Tools []Tool, Withheld []Withheld, Clock int64 }
 
 // Tool is one tool of a cell's listing: its id, its words and, when the host
 // gave it, its input's JSON Schema as the text it came in.
@@ -77,7 +79,7 @@ type Tool { ID string, Description string, Input option.Option[json.Raw] }
 type Withheld { ID string, Reason string }
 
 // NothingGiven is a cell given no bound and no tool.
-func NothingGiven() Given { Given{ComputeMs: 0, OutputChars: 0, Tools: []Tool{}, Withheld: []Withheld{}} }
+func NothingGiven() Given { Given{ComputeMs: 0, OutputChars: 0, Tools: []Tool{}, Withheld: []Withheld{}, Clock: 0} }
 
 // Stop is how a cell stopped and the text it printed before. A cell that
 // ended under an output bound may have dropped Omitted bytes (0: none) of
