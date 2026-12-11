@@ -1239,6 +1239,12 @@ func canonicalSiteKey(
 		case option.None:
 		}
 	}
+	// An orphan package is the site: the rule anchors its finding at the
+	// package's first file, so a file key would rename the site whenever
+	// an added file sorted before the anchor.
+	if f.Rule == "orphan-package" && strings.HasSuffix(relFile, ".ergo") {
+		return lint.CleanSlashPath(filepath.Dir(relFile))
+	}
 	if f.Rule == "with-at-entry" {
 		let declName = findingEnclosingDecl(filepath.Join([]string{dir, relFile}), f.Offset, parsedCache)
 		if declName != "" {
@@ -1444,6 +1450,48 @@ test NamedSiteRatchetReportsAddedSiteAndAllowsShrink {
 	let (emptyOkText, emptyOkCode) = tryLint()
 	assert emptyOkCode == 0
 	assert strings.Contains(emptyOkText, "concept-file-names: 0 sites under the ratchet (ceiling 0, /ws/concept-file-names.ratchet)")
+}
+
+// OrphanPackageRatchetKeyIsThePackage: an orphan-package site is the
+// package's directory, not the file the rule anchored the finding at.
+// Adding a file to a ratcheted package keeps its site, and an
+// unratcheted package is named by its directory alone.
+// Catches mutant cmd-ergo-orphan-site-key-uses-file: with the file key
+// back, pkg/aaa.ergo sorts before pkg/zzz.ergo and the run fails naming a
+// site the ratchet already holds.
+law OrphanPackageRatchetKeyIsThePackage() {
+	let mem = memoryOf(Map[string, string]{
+		"/ws/ergo.mod":               "module m\n",
+		"/ws/cmd/app/main.ergo":      "func main() {\n\treturn\n}\n",
+		"/ws/pkg/zzz.ergo":           "func Value() int {\n\t1\n}\n",
+		"/ws/other/file.ergo":        "func Other() int {\n\t2\n}\n",
+		"/ws/orphan-package.ratchet": "site other\nsite pkg\n",
+	})
+	let writeFile = func(path string, text string) {
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: }
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	let tryLint = func() (string, int) {
+		let rec = io.NewRecorder()
+		let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
+			RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+		}
+		(rec.Text(), code)
+	}
+	let heldLine = "orphan-package: 2 sites under the ratchet (ceiling 2, /ws/orphan-package.ratchet)"
+	// Both orphan packages are held: the run passes.
+	let (heldText, heldCode) = tryLint()
+	assert heldCode == 0
+	assert strings.Contains(heldText, heldLine)
+	// A file sorting before the anchor keeps pkg's site: still 2 sites.
+	writeFile("/ws/pkg/aaa.ergo", "func Aaa() int {\n\t3\n}\n")
+	let (sortedText, sortedCode) = tryLint()
+	assert sortedCode == 0
+	assert strings.Contains(sortedText, heldLine)
+	// An unratcheted package fails named by its directory, not its file.
+	writeFile("/ws/newpg/x.ergo", "func X() int {\n\t4\n}\n")
+	let (newText, newCode) = tryLint()
+	newCode == 1 && strings.Contains(newText, "has unratcheted sites outside /ws/orphan-package.ratchet (3 sites, ceiling 2): newpg")
 }
 
 // LintCountsALawNamingATestDecl: the lint command counts, and fails on, a
