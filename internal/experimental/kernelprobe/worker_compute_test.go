@@ -91,8 +91,12 @@ func TestWorkerCellEndsAtItsComputeLimit(t *testing.T) {
 		t.Fatalf("cell b ended with bindings %s, want spun among them", b.Bindings)
 	}
 	endsOk(t, "c", ended(w, "c", limitedEval("c", "return kept + spun", ms), "the cell after a cell at its limit"), "42")
+	// d: no pcall keeps a cell alive: the code after the pcall that was
+	// running at the limit never runs, so rescued stays false.
+	atLimit(t, "d", ended(w, "d", limitedEval("d", "rescued = false pcall(function() while true do end end) rescued = true while true do end", ms), notAtLimit))
+	endsOk(t, "d2", ended(w, "d2", limitedEval("d2", "return rescued", ms), "the cell after a cell at its limit"), "false")
 	for _, c := range []struct{ id, code string }{
-		{"d", "while true do pcall(function() while true do end end) end"},
+		{"d3", "while true do pcall(function() while true do end end) end"},
 		{"e", "table.sort({ 3, 2, 1 }, function(a, b) while true do end end)"},
 		{"f", "coroutine.wrap(function() while true do end end)()"},
 	} {

@@ -5480,7 +5480,6 @@
       "from": "    if (lua_isyieldable(L)) {\n        lua_break(L);\n",
       "to": "    if (false) {\n        lua_break(L);\n",
       "rule": "No pcall keeps a cell past its compute limit alive: where the thread can yield the cell breaks, which no pcall catches.",
-      "hangs": "an error at the limit is caught by the cell's pcall at every safepoint, so cell d loops forever",
       "anchor": {
         "tests": [
           "internal/experimental/kernelprobe:TestWorkerCellEndsAtItsComputeLimit"
