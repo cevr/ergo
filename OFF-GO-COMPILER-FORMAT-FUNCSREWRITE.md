@@ -10,13 +10,13 @@
 ## Done (the law)
 From the repository root, after `go build -o bin/ergo ./cmd/ergo`, this line exits 0 (a scratch path under /tmp may be any scratch directory of yours):
 ```
-{ for f in internal/stage0/check/funcsrewrite_test.go; do test ! -e "$f" || { echo "the Go twin is still here: $f"; exit 1; }; done && ! git grep -n -w -E 'TestRewriteOverFunctions|TestRewriteOverFunctionsRows' -- internal/lawledger/testdata/runners.txt internal/stage0/lower/table_programs_test.go scripts/gate/test-work.json || { echo 'a registry still names a deleted Go test'; exit 1; } && python3 -c "import json,sys
+{ python3 -c "import json,sys
 E=json.loads(sys.argv[1]);dl=set(E['del']);bad=[]
 def nk(k):
   p,_,t=k.partition(':');return p+':'+t.split('/')[0]
 def ergo(k):
   p=k.split(':')[0];return ':law:' in k or (p!='examples' and not p.startswith(('internal/','cmd/','scripts/','runtime')))
-for L,n,m in E['rows']:
+for L,n,m,*x in E['rows']:
   try:
     d=json.load(open(L))
   except Exception:
@@ -26,26 +26,34 @@ for L,n,m in E['rows']:
     bad+=[L+': '+n+' still here'] if rs else [];continue
   if len(rs)!=1:
     bad.append(L+': no row '+n);continue
+  if m=='gap':
+    r=rs[0];bad+=[L+': '+n+' is not the go-tree gap row'] if r.get('killers') or r.get('gap')!='go-tree: '+x[0]+'; goes with the Go' or any(nk(k) in dl for k in r.get('anchor',{}).get('tests',[])) else [];continue
   ks=rs[0].get('killers',[])+rs[0].get('anchor',{}).get('tests',[])
   if any(nk(k) in dl for k in ks) or (m=='ergo' and not (rs[0].get('killers') and all(ergo(k) for k in ks))):
     bad.append(L+': '+n+' still names a Go killer')
-print('\n'.join(bad)) if bad else None;sys.exit(1 if bad else 0)" '{"del":["internal/stage0/check:TestRewriteOverFunctions","internal/stage0/check:TestRewriteOverFunctionsRows"],"rows":[["internal/stage0/check/testdata/mutants.json","fusion-format-drops-tparams","gone"],["compiler/format/testdata/mutants.json","fusion-format-drops-tparams","ergo"],["internal/stage0/check/testdata/mutants.json","fusion-generic-runs","nodel"],["internal/stage0/check/testdata/mutants.json","fusion-left-literal-admitted","nodel"],["internal/stage0/check/testdata/mutants.json","fusion-impure-param-admitted","nodel"],["internal/stage0/check/testdata/mutants.json","fusion-tparam-value-class","nodel"],["internal/stage0/check/testdata/mutants.json","fusion-pure-args-refused","nodel"],["internal/stage0/check/testdata/mutants.json","fusion-overfuncs-unmarked","nodel"]]}' && m=$(mktemp /tmp/gf-compiler-format-funcsre.XXXXXX) && go run ./scripts/mutants -fresh -workers 2 -memory 8GiB -run '^(fusion-format-drops-tparams)$' compiler/format 2>&1 | tee "$m" && grep -E '^mutants: ([1-9][0-9]*) judged: \1 killed$' "$m" && rm -f "$m"; }
+print('\n'.join(bad)) if bad else None;sys.exit(1 if bad else 0)" '{"del":[],"rows":[["internal/stage0/check/testdata/mutants.json","fusion-format-drops-tparams","gone"],["compiler/format/testdata/mutants.json","fusion-format-drops-tparams","ergo"],["internal/stage0/check/testdata/mutants.json","fusion-generic-runs","nodel"],["internal/stage0/check/testdata/mutants.json","fusion-left-literal-admitted","nodel"],["internal/stage0/check/testdata/mutants.json","fusion-impure-param-admitted","nodel"],["internal/stage0/check/testdata/mutants.json","fusion-tparam-value-class","nodel"],["internal/stage0/check/testdata/mutants.json","fusion-pure-args-refused","nodel"],["internal/stage0/check/testdata/mutants.json","fusion-overfuncs-unmarked","nodel"]]}' && m=$(mktemp /tmp/gf-compiler-format-funcsre.XXXXXX) && go run ./scripts/mutants -fresh -workers 2 -memory 8GiB -run '^(fusion-format-drops-tparams)$' compiler/format 2>&1 | tee "$m" && grep -E '^mutants: ([1-9][0-9]*) judged: \1 killed$' "$m" && rm -f "$m"; }
 ```
-Red at the base: RAN by the planner at bd51a4b560: exit 1, last line `the Go twin is still here: internal/stage0/check/funcsrewrite_test.go`; its rows clause alone (the python3 line) exits 1 with `internal/stage0/check/testdata/mutants.json: fusion-format-drops-tparams still here`. Run it at the base first and quote its exit code and last line. If it is already green at the base, stop and say so.
+Red at the base: RAN by the planner at bd51a4b560: exit 1, last line `compiler/format/testdata/mutants.json: no row fusion-format-drops-tparams`. Run it at the base first and quote its exit code and last line. If it is already green at the base, stop and say so.
 
 ## Method
 1. Read the Go tests above, the rows in their ledger, and compiler/format's .ergo files and laws.
 2. Write in compiler/format the Ergo law (a property over drawn inputs) or test (fixed cases; one test per rule) that states what the Go test holds and kills each row, beside the declaration it is about (not at the end of a file); prefer one law per behaviour that kills several rows over one per row. Name it as the rows' killer and anchor.tests (`compiler/format:law:<Law>` or `compiler/format:<TestName>`). Each row is then killed fresh by its Ergo killer alone.
 3. Move the 1 row out of the shared Go ledger into compiler/format/testdata/mutants.json (create it if absent, in the shape of a neighbouring std ledger: {"about": ..., "mutants": [...]}): delete only these rows from internal/stage0/check/testdata/mutants.json (by name: fusion-format-drops-tparams), touch no other row, reorder and reformat nothing in that file; add each to the package's ledger unchanged except its killers and anchor.
 4. Delete internal/stage0/check/funcsrewrite_test.go. In each shared registry change only the lines listed under "Registry lines".
+4d. Oracle exception (the ruling below): `internal/stage0/check:TestRewriteOverFunctions`, `internal/stage0/check:TestRewriteOverFunctionsRows` kill rows whose mutant sits in internal/stage0/lower or internal/stage0/check (`fusion-generic-runs`, `fusion-left-literal-admitted`, `fusion-impure-param-admitted`, `fusion-tparam-value-class`, `fusion-pure-args-refused`, `fusion-overfuncs-unmarked`). Leave these tests, the declarations they use, their registry lines and those rows alone, and say so in your report. This unit deletes no Go: skip step 4 and the Registry lines; drop the kept Go test only from the Ergo rows it re-points.
 5. `bin/ergo fmt` on every .ergo file touched; run the Done and the accept lines.
 
 ## Registry lines (shared files: change only these lines; reorder and reformat nothing)
 - none
 
 
+## Ruling of the Ergo root (verbatim; it governs the rows below)
+RULE: such a row STAYS, with killers [] and a gap text that says its code is Go the roadmap's last milestone deletes ("go-tree: <file>; goes with the Go") ... It is not deleted alone, because that would hide that the code is no longer judged, and the Go test is not kept for it. Each head's report lists these rows, so planner K's deletion units take row and code out together. ONE EXCEPTION: when the mutant sits in the oracle, internal/stage0/lower or internal/stage0/check, the Go test stays (the unit leaves that test alone and says so) until the agreement run stops reading the Go route.
+
 ## From the root
-The Go ledgers the rows leave (under internal/, cmd/ or scripts/), the docs sentences and the registries above are the only files units share; each unit deletes or edits only its own rows and lines, and the root joins them at its merge. Siblings that share a file with this unit: OFF-GO-STD-OS-STD-RULES, OFF-GO-COMPILER-FORMAT-WIREKEYS.
+The Go ledgers the rows leave (under internal/, cmd/ or scripts/), the docs sentences and the registries above are the only files units share; each unit deletes or edits only its own rows and lines, and the root joins them at its merge. Siblings that share a file with this unit: OFF-GO-STD-OS-STD-RULES, OFF-GO-COMPILER-FORMAT-WIREKEYS, OFF-GO-STD-CONTEXTVALUES, OFF-GO-COMPILER-SYNTAX-LAWS-TOP, OFF-GO-STD-CODEC-STD-CODEC, OFF-GO-STD-TYPESET.
+
+Units of the same package work on it at the same time (OFF-GO-COMPILER-FORMAT-COMMENTS, OFF-GO-COMPILER-FORMAT-WIREKEYS, OFF-GO-COMPILER-FORMAT-FACTS-SYNTAX, OFF-GO-COMPILER-FORMAT-ORPATTERN, OFF-GO-COMPILER-FORMAT-ROUNDTRIP): add new rows at the END of compiler/format/testdata/mutants.json (create it only if absent at your base; if a sibling created it first, the root joins both), put a new law beside the declaration it is about (not at the end of a file), move and reformat nothing.
 
 ## Writable
 compiler/format/ (its .ergo files and testdata/), internal/stage0/check/testdata/mutants.json, compiler/format/testdata/mutants.json, internal/stage0/check/funcsrewrite_test.go, compiler/ergo.cases. Nothing else.
@@ -74,6 +82,6 @@ A new ledger row is run fresh once: `go run ./scripts/mutants -fresh -workers 2 
 - Write nothing outside the writable paths. Tighten only: weaken no check, raise no limit, add no allow-list entry.
 
 ## Hand back (as your last message, plain text)
-Push your head to origin as wf10/mac/off-go-compiler-format-funcsrewrite (that ref only, no force) and report (OFF-GO-COMPILER-FORMAT-FUNCSREWRITE, head40). Then: the Done line's exit code at the base and at your head, each with its last output line; each "also green" line with its exit code; each row's new killer and its fresh run; the Go file deleted; what you assumed; Left (exact) if anything is.
+Push your head to origin as ember/off-go-compiler-format-funcsrewrite (that ref only, no force; the root's monitor fetches heads from there; on a conflict merge origin wf10-keep/trial and go on) and report (OFF-GO-COMPILER-FORMAT-FUNCSREWRITE, head40), with the go-tree gap rows of your head listed (ledger, name, file) or "none". Then: the Done line's exit code at the base and at your head, each with its last output line; each "also green" line with its exit code; each row's new killer and its fresh run; the Go file deleted; what you assumed; Left (exact) if anything is.
 
 Finish the whole list; be economical.

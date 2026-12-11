@@ -15,7 +15,7 @@ def nk(k):
   p,_,t=k.partition(':');return p+':'+t.split('/')[0]
 def ergo(k):
   p=k.split(':')[0];return ':law:' in k or (p!='examples' and not p.startswith(('internal/','cmd/','scripts/','runtime')))
-for L,n,m in E['rows']:
+for L,n,m,*x in E['rows']:
   try:
     d=json.load(open(L))
   except Exception:
@@ -25,26 +25,32 @@ for L,n,m in E['rows']:
     bad+=[L+': '+n+' still here'] if rs else [];continue
   if len(rs)!=1:
     bad.append(L+': no row '+n);continue
+  if m=='gap':
+    r=rs[0];bad+=[L+': '+n+' is not the go-tree gap row'] if r.get('killers') or r.get('gap')!='go-tree: '+x[0]+'; goes with the Go' or any(nk(k) in dl for k in r.get('anchor',{}).get('tests',[])) else [];continue
   ks=rs[0].get('killers',[])+rs[0].get('anchor',{}).get('tests',[])
   if any(nk(k) in dl for k in ks) or (m=='ergo' and not (rs[0].get('killers') and all(ergo(k) for k in ks))):
     bad.append(L+': '+n+' still names a Go killer')
-print('\n'.join(bad)) if bad else None;sys.exit(1 if bad else 0)" '{"del":["internal/stage0/syntax:TestFixLinesRoundTrip"],"rows":[["internal/stage0/syntax/testdata/mutants.json","fixlines-class-dropped","gone"],["compiler/syntax/dump/testdata/mutants.json","fixlines-class-dropped","ergo"],["internal/stage0/syntax/testdata/mutants.json","fixlines-edits-one","nodel"]]}' && m=$(mktemp /tmp/gf-compiler-syntax-dump-fi.XXXXXX) && go run ./scripts/mutants -fresh -workers 2 -memory 8GiB -run '^(fixlines-class-dropped)$' compiler/syntax/dump 2>&1 | tee "$m" && grep -E '^mutants: ([1-9][0-9]*) judged: \1 killed$' "$m" && rm -f "$m"; }
+print('\n'.join(bad)) if bad else None;sys.exit(1 if bad else 0)" '{"del":["internal/stage0/syntax:TestFixLinesRoundTrip"],"rows":[["internal/stage0/syntax/testdata/mutants.json","fixlines-class-dropped","gone"],["compiler/syntax/dump/testdata/mutants.json","fixlines-class-dropped","ergo"],["internal/stage0/syntax/testdata/mutants.json","fixlines-edits-one","gap","internal/stage0/syntax/decode.go"]]}' && m=$(mktemp /tmp/gf-compiler-syntax-dump-fi.XXXXXX) && go run ./scripts/mutants -fresh -workers 2 -memory 8GiB -run '^(fixlines-class-dropped)$' compiler/syntax/dump 2>&1 | tee "$m" && grep -E '^mutants: ([1-9][0-9]*) judged: \1 killed$' "$m" && rm -f "$m"; }
 ```
-Red at the base: RAN by the planner at bd51a4b560: exit 1, last line `the Go twin is still here: internal/stage0/syntax/fixlines_test.go`; its rows clause alone (the python3 line) exits 1 with `internal/stage0/syntax/testdata/mutants.json: fixlines-class-dropped still here`. Run it at the base first and quote its exit code and last line. If it is already green at the base, stop and say so.
+Red at the base: RAN by the planner at bd51a4b560: exit 1, last line `the Go twin is still here: internal/stage0/syntax/fixlines_test.go`. Run it at the base first and quote its exit code and last line. If it is already green at the base, stop and say so.
 
 ## Method
 1. Read the Go test above, the rows in their ledger, and compiler/syntax/dump's .ergo files and laws.
 2. Write in compiler/syntax/dump the Ergo law (a property over drawn inputs) or test (fixed cases; one test per rule) that states what the Go test holds and kills each row, beside the declaration it is about (not at the end of a file); prefer one law per behaviour that kills several rows over one per row. Name it as the rows' killer and anchor.tests (`compiler/syntax/dump:law:<Law>` or `compiler/syntax/dump:<TestName>`). Each row is then killed fresh by its Ergo killer alone.
 3. Move the 1 row out of the shared Go ledger into compiler/syntax/dump/testdata/mutants.json (create it if absent, in the shape of a neighbouring std ledger: {"about": ..., "mutants": [...]}): delete only these rows from internal/stage0/syntax/testdata/mutants.json (by name: fixlines-class-dropped), touch no other row, reorder and reformat nothing in that file; add each to the package's ledger unchanged except its killers and anchor.
 4. Delete internal/stage0/syntax/fixlines_test.go. In each shared registry change only the lines listed under "Registry lines".
+4c. Go-tree rows: these rows' mutants sit in Go code that only the deleted tests kill. Per the ruling below each row STAYS: set its killers to [] , drop the deleted tests from its anchor.tests, and set "gap" to exactly the text given: `fixlines-edits-one` (internal/stage0/syntax/testdata/mutants.json; gap `go-tree: internal/stage0/syntax/decode.go; goes with the Go`). List them in your report.
 5. `bin/ergo fmt` on every .ergo file touched; run the Done and the accept lines.
 
 ## Registry lines (shared files: change only these lines; reorder and reformat nothing)
 - none
 
 
+## Ruling of the Ergo root (verbatim; it governs the rows below)
+RULE: such a row STAYS, with killers [] and a gap text that says its code is Go the roadmap's last milestone deletes ("go-tree: <file>; goes with the Go") ... It is not deleted alone, because that would hide that the code is no longer judged, and the Go test is not kept for it. Each head's report lists these rows, so planner K's deletion units take row and code out together. ONE EXCEPTION: when the mutant sits in the oracle, internal/stage0/lower or internal/stage0/check, the Go test stays (the unit leaves that test alone and says so) until the agreement run stops reading the Go route.
+
 ## From the root
-The Go ledgers the rows leave (under internal/, cmd/ or scripts/), the docs sentences and the registries above are the only files units share; each unit deletes or edits only its own rows and lines, and the root joins them at its merge. Siblings that share a file with this unit: OFF-GO-COMPILER-FORMAT-COMMENTS, OFF-GO-COMPILER-FORMAT-FACTS-SYNTAX, OFF-GO-COMPILER-FORMAT-ORPATTERN.
+The Go ledgers the rows leave (under internal/, cmd/ or scripts/), the docs sentences and the registries above are the only files units share; each unit deletes or edits only its own rows and lines, and the root joins them at its merge. Siblings that share a file with this unit: OFF-GO-COMPILER-FORMAT-COMMENTS, OFF-GO-COMPILER-FORMAT-FACTS-SYNTAX, OFF-GO-COMPILER-FORMAT-ORPATTERN, OFF-GO-COMPILER-SYNTAX-LAWS-TOP, OFF-GO-COMPILER-FORMAT-ROUNDTRIP.
 
 ## Writable
 compiler/syntax/dump/ (its .ergo files and testdata/), internal/stage0/syntax/testdata/mutants.json, compiler/syntax/dump/testdata/mutants.json, internal/stage0/syntax/fixlines_test.go, compiler/ergo.cases. Nothing else.
@@ -62,7 +68,7 @@ A new ledger row is run fresh once: `go run ./scripts/mutants -fresh -workers 2 
 - ERGO-ONLY rows: a row the package's Ergo law or test kills alone lists ONLY Ergo killers in killers and anchor.tests; drop the Go killer and any regenerate step that served only the Go route.
 - A row whose mutant is INVALID fresh (does not compile, or its "to" is not as `bin/ergo fmt` prints it): never set the ledger's refused string. You MAY re-shape it: same name, file and rule; the new from/to breaks the SAME behaviour at the same declaration, compiles, is fmt-printed, and is killed fresh by an Ergo killer of the package; quote the old and new from/to side by side. If no compiling mutant breaks that behaviour, the row goes under Left with the reason.
 - A port deletes the Go it replaces in the same unit: no Go twin stays behind. If some row cannot be killed by any Ergo law or test, do NOT delete the Go test for the rest: change nothing, hand back blocked with each such row and why.
-- If the mutant runner cannot build this package's Ergo tests in its coverage copy (the defect MUTANTS-COVERAGE-BUILD-OF-AN-ERGO-TEST-MEETS-NO-IR-BODY), stop and hand back blocked with the exact error line; that unit is being fixed elsewhere.
+- If the mutant runner's coverage copy fails with "has a Go body as well as an IR body", merge origin wf10/mutants-coverage-build-of-an-ergo-test-meets-no-ir-body (c379e3b325, on main with Landing 507) into your branch and go on.
 
 ## Rules of this repository (they hold on any host)
 - Read AGENTS.md "Tests" before you write a test: before you add a test, name the mutant it kills that no existing law, property or test kills, and put that row in the package's ledger (testdata/mutants.json; copy the shape of a neighbouring row; a row of an .ergo file has its from and to written as `bin/ergo fmt` prints them). Prefer a law, then a seeded property. No fixed waits, no wall-clock bounds, no pinned counts of generated data.
@@ -73,6 +79,6 @@ A new ledger row is run fresh once: `go run ./scripts/mutants -fresh -workers 2 
 - Write nothing outside the writable paths. Tighten only: weaken no check, raise no limit, add no allow-list entry.
 
 ## Hand back (as your last message, plain text)
-This is a BUMP head (it touches std or a stage0 Go ledger): its acceptance run is the Ergo root's on Linux. Push your head to origin as wf10/mac/off-go-compiler-syntax-dump-fixlines (that ref only, no force) and report (OFF-GO-COMPILER-SYNTAX-DUMP-FIXLINES, head40); run the Done and the accept lines here but claim no acceptance. Then: the Done line's exit code at the base and at your head, each with its last output line; each "also green" line with its exit code; each row's new killer and its fresh run; the Go file deleted; what you assumed; Left (exact) if anything is.
+Push your head to origin as ember/off-go-compiler-syntax-dump-fixlines (that ref only, no force; the root's monitor fetches heads from there; on a conflict merge origin wf10-keep/trial and go on) and report (OFF-GO-COMPILER-SYNTAX-DUMP-FIXLINES, head40), with the go-tree gap rows of your head listed (ledger, name, file) or "none". Then: the Done line's exit code at the base and at your head, each with its last output line; each "also green" line with its exit code; each row's new killer and its fresh run; the Go file deleted; what you assumed; Left (exact) if anything is.
 
 Finish the whole list; be economical.

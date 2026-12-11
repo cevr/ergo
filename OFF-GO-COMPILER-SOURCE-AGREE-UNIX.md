@@ -15,7 +15,7 @@ def nk(k):
   p,_,t=k.partition(':');return p+':'+t.split('/')[0]
 def ergo(k):
   p=k.split(':')[0];return ':law:' in k or (p!='examples' and not p.startswith(('internal/','cmd/','scripts/','runtime')))
-for L,n,m in E['rows']:
+for L,n,m,*x in E['rows']:
   try:
     d=json.load(open(L))
   except Exception:
@@ -25,12 +25,14 @@ for L,n,m in E['rows']:
     bad+=[L+': '+n+' still here'] if rs else [];continue
   if len(rs)!=1:
     bad.append(L+': no row '+n);continue
+  if m=='gap':
+    r=rs[0];bad+=[L+': '+n+' is not the go-tree gap row'] if r.get('killers') or r.get('gap')!='go-tree: '+x[0]+'; goes with the Go' or any(nk(k) in dl for k in r.get('anchor',{}).get('tests',[])) else [];continue
   ks=rs[0].get('killers',[])+rs[0].get('anchor',{}).get('tests',[])
   if any(nk(k) in dl for k in ks) or (m=='ergo' and not (rs[0].get('killers') and all(ergo(k) for k in ks))):
     bad.append(L+': '+n+' still names a Go killer')
-print('\n'.join(bad)) if bad else None;sys.exit(1 if bad else 0)" '{"del":["internal/source:TestSourceAgreesWithErgo"],"rows":[["internal/selfhostcheck/testdata/mutants.json","source-fit-at-bound","gone"],["compiler/source/testdata/mutants.json","source-fit-at-bound","ergo"],["internal/source/testdata/mutants.json","source-negative-limit-admitted","nodel"],["internal/source/testdata/mutants.json","source-zero-limit-bounded","nodel"],["internal/source/testdata/mutants.json","source-exact-limit-rejected","nodel"]]}' && m=$(mktemp /tmp/gf-compiler-source-agree-u.XXXXXX) && go run ./scripts/mutants -fresh -workers 2 -memory 8GiB -run '^(source-fit-at-bound)$' compiler/source 2>&1 | tee "$m" && grep -E '^mutants: ([1-9][0-9]*) judged: \1 killed$' "$m" && rm -f "$m"; }
+print('\n'.join(bad)) if bad else None;sys.exit(1 if bad else 0)" '{"del":["internal/source:TestSourceAgreesWithErgo"],"rows":[["internal/selfhostcheck/testdata/mutants.json","source-fit-at-bound","gone"],["compiler/source/testdata/mutants.json","source-fit-at-bound","ergo"],["internal/source/testdata/mutants.json","source-negative-limit-admitted","gap","internal/source/source.go"],["internal/source/testdata/mutants.json","source-zero-limit-bounded","gap","internal/source/source.go"],["internal/source/testdata/mutants.json","source-exact-limit-rejected","gap","internal/source/source.go"]]}' && m=$(mktemp /tmp/gf-compiler-source-agree-u.XXXXXX) && go run ./scripts/mutants -fresh -workers 2 -memory 8GiB -run '^(source-fit-at-bound)$' compiler/source 2>&1 | tee "$m" && grep -E '^mutants: ([1-9][0-9]*) judged: \1 killed$' "$m" && rm -f "$m"; }
 ```
-Red at the base: RAN by the planner at bd51a4b560: exit 1, last line `the Go twin is still here: internal/source/agree_unix_test.go`; its rows clause alone (the python3 line) exits 1 with `internal/selfhostcheck/testdata/mutants.json: source-fit-at-bound still here`. Run it at the base first and quote its exit code and last line. If it is already green at the base, stop and say so.
+Red at the base: RAN by the planner at bd51a4b560: exit 1, last line `the Go twin is still here: internal/source/agree_unix_test.go`. Run it at the base first and quote its exit code and last line. If it is already green at the base, stop and say so.
 
 ## Method
 1. Read the Go test above, the rows in their ledger, and compiler/source's .ergo files and laws.
@@ -38,11 +40,15 @@ Red at the base: RAN by the planner at bd51a4b560: exit 1, last line `the Go twi
 3. Move the 1 row out of the shared Go ledger into compiler/source/testdata/mutants.json (create it if absent, in the shape of a neighbouring std ledger: {"about": ..., "mutants": [...]}): delete only these rows from internal/selfhostcheck/testdata/mutants.json (by name: source-fit-at-bound), touch no other row, reorder and reformat nothing in that file; add each to the package's ledger unchanged except its killers and anchor.
 4. Delete internal/source/agree_unix_test.go. In each shared registry change only the lines listed under "Registry lines".
 4b. source-fit-at-bound already exists in the package's ledger with an Ergo killer (the Go ledger's row is a duplicate of it): delete the Go ledger's copy and add nothing; the Done holds the package's row.
+4c. Go-tree rows: these rows' mutants sit in Go code that only the deleted tests kill. Per the ruling below each row STAYS: set its killers to [] , drop the deleted tests from its anchor.tests, and set "gap" to exactly the text given: `source-negative-limit-admitted` (internal/source/testdata/mutants.json; gap `go-tree: internal/source/source.go; goes with the Go`), `source-zero-limit-bounded` (internal/source/testdata/mutants.json; gap `go-tree: internal/source/source.go; goes with the Go`), `source-exact-limit-rejected` (internal/source/testdata/mutants.json; gap `go-tree: internal/source/source.go; goes with the Go`). List them in your report.
 5. `bin/ergo fmt` on every .ergo file touched; run the Done and the accept lines.
 
 ## Registry lines (shared files: change only these lines; reorder and reformat nothing)
 - none
 - compiler/api/source.ergo: line 7: reword only the sentence that names the deleted test (name the Ergo law or test that now holds it), nothing else
+
+## Ruling of the Ergo root (verbatim; it governs the rows below)
+RULE: such a row STAYS, with killers [] and a gap text that says its code is Go the roadmap's last milestone deletes ("go-tree: <file>; goes with the Go") ... It is not deleted alone, because that would hide that the code is no longer judged, and the Go test is not kept for it. Each head's report lists these rows, so planner K's deletion units take row and code out together. ONE EXCEPTION: when the mutant sits in the oracle, internal/stage0/lower or internal/stage0/check, the Go test stays (the unit leaves that test alone and says so) until the agreement run stops reading the Go route.
 
 ## From the root
 The Go ledgers the rows leave (under internal/, cmd/ or scripts/), the docs sentences and the registries above are the only files units share; each unit deletes or edits only its own rows and lines, and the root joins them at its merge. Siblings that share a file with this unit: OFF-GO-COMPILER-CACHEKEY-KEYS-AGREE, OFF-GO-COMPILER-CACHEKEY-WARMKEY-AGREE.
@@ -74,6 +80,6 @@ A new ledger row is run fresh once: `go run ./scripts/mutants -fresh -workers 2 
 - Write nothing outside the writable paths. Tighten only: weaken no check, raise no limit, add no allow-list entry.
 
 ## Hand back (as your last message, plain text)
-Push your head to origin as wf10/mac/off-go-compiler-source-agree-unix (that ref only, no force) and report (OFF-GO-COMPILER-SOURCE-AGREE-UNIX, head40). Then: the Done line's exit code at the base and at your head, each with its last output line; each "also green" line with its exit code; each row's new killer and its fresh run; the Go file deleted; what you assumed; Left (exact) if anything is.
+Push your head to origin as ember/off-go-compiler-source-agree-unix (that ref only, no force; the root's monitor fetches heads from there; on a conflict merge origin wf10-keep/trial and go on) and report (OFF-GO-COMPILER-SOURCE-AGREE-UNIX, head40), with the go-tree gap rows of your head listed (ledger, name, file) or "none". Then: the Done line's exit code at the base and at your head, each with its last output line; each "also green" line with its exit code; each row's new killer and its fresh run; the Go file deleted; what you assumed; Left (exact) if anything is.
 
 Finish the whole list; be economical.

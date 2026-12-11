@@ -15,7 +15,7 @@ def nk(k):
   p,_,t=k.partition(':');return p+':'+t.split('/')[0]
 def ergo(k):
   p=k.split(':')[0];return ':law:' in k or (p!='examples' and not p.startswith(('internal/','cmd/','scripts/','runtime')))
-for L,n,m in E['rows']:
+for L,n,m,*x in E['rows']:
   try:
     d=json.load(open(L))
   except Exception:
@@ -25,23 +25,29 @@ for L,n,m in E['rows']:
     bad+=[L+': '+n+' still here'] if rs else [];continue
   if len(rs)!=1:
     bad.append(L+': no row '+n);continue
+  if m=='gap':
+    r=rs[0];bad+=[L+': '+n+' is not the go-tree gap row'] if r.get('killers') or r.get('gap')!='go-tree: '+x[0]+'; goes with the Go' or any(nk(k) in dl for k in r.get('anchor',{}).get('tests',[])) else [];continue
   ks=rs[0].get('killers',[])+rs[0].get('anchor',{}).get('tests',[])
   if any(nk(k) in dl for k in ks) or (m=='ergo' and not (rs[0].get('killers') and all(ergo(k) for k in ks))):
     bad.append(L+': '+n+' still names a Go killer')
-print('\n'.join(bad)) if bad else None;sys.exit(1 if bad else 0)" '{"del":["internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"],"rows":[["modules/atlas/testdata/mutants.json","atlas-kernel-snapshot-value-built-as-a-tree-in-the-worker","ergo"],["modules/atlas/testdata/mutants.json","atlas-kernel-snapshot-value-built-as-a-tree-in-the-shim","nodel"]]}' && m=$(mktemp /tmp/gf-modules-atlas-kernel-wo.XXXXXX) && go run ./scripts/mutants -fresh -workers 2 -memory 8GiB -run '^(atlas-kernel-snapshot-value-built-as-a-tree-in-the-worker)$' modules/atlas 2>&1 | tee "$m" && grep -E '^mutants: ([1-9][0-9]*) judged: \1 killed$' "$m" && rm -f "$m"; }
+print('\n'.join(bad)) if bad else None;sys.exit(1 if bad else 0)" '{"del":["internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"],"rows":[["modules/atlas/testdata/mutants.json","atlas-kernel-snapshot-value-built-as-a-tree-in-the-worker","ergo"],["modules/atlas/testdata/mutants.json","atlas-kernel-snapshot-value-built-as-a-tree-in-the-shim","gap","internal/experimental/kernelprobe/native/luau_c/luau_c.cpp"]]}' && m=$(mktemp /tmp/gf-modules-atlas-kernel-wo.XXXXXX) && go run ./scripts/mutants -fresh -workers 2 -memory 8GiB -run '^(atlas-kernel-snapshot-value-built-as-a-tree-in-the-worker)$' modules/atlas 2>&1 | tee "$m" && grep -E '^mutants: ([1-9][0-9]*) judged: \1 killed$' "$m" && rm -f "$m"; }
 ```
-Red at the base: RAN by the planner at bd51a4b560: exit 1, last line `the Go twin is still here: internal/experimental/kernelprobe/worker_snapshot_text_test.go`; its rows clause alone (the python3 line) exits 1 with `modules/atlas/testdata/mutants.json: atlas-kernel-snapshot-value-built-as-a-tree-in-the-worker still names a Go killer`. Run it at the base first and quote its exit code and last line. If it is already green at the base, stop and say so.
+Red at the base: RAN by the planner at bd51a4b560: exit 1, last line `the Go twin is still here: internal/experimental/kernelprobe/worker_snapshot_text_test.go`. Run it at the base first and quote its exit code and last line. If it is already green at the base, stop and say so.
 
 ## Method
 1. Read the Go test above, the rows in their ledger, and modules/atlas/kernel/worker's .ergo files and laws.
 2. Write in modules/atlas/kernel/worker the Ergo law (a property over drawn inputs) or test (fixed cases; one test per rule) that states what the Go test holds and kills each row, beside the declaration it is about (not at the end of a file); prefer one law per behaviour that kills several rows over one per row. Name it as the rows' killer and anchor.tests (`modules/atlas/kernel/worker:law:<Law>` or `modules/atlas/kernel/worker:<TestName>`). Each row is then killed fresh by its Ergo killer alone.
 3. Re-point the rows in place (killers and anchor only).
 4. Delete internal/experimental/kernelprobe/worker_snapshot_text_test.go. In each shared registry change only the lines listed under "Registry lines".
+4c. Go-tree rows: these rows' mutants sit in Go code that only the deleted tests kill. Per the ruling below each row STAYS: set its killers to [] , drop the deleted tests from its anchor.tests, and set "gap" to exactly the text given: `atlas-kernel-snapshot-value-built-as-a-tree-in-the-shim` (modules/atlas/testdata/mutants.json; gap `go-tree: internal/experimental/kernelprobe/native/luau_c/luau_c.cpp; goes with the Go`). List them in your report.
 5. `bin/ergo fmt` on every .ergo file touched; run the Done and the accept lines.
 
 ## Registry lines (shared files: change only these lines; reorder and reformat nothing)
 - none
 
+
+## Ruling of the Ergo root (verbatim; it governs the rows below)
+RULE: such a row STAYS, with killers [] and a gap text that says its code is Go the roadmap's last milestone deletes ("go-tree: <file>; goes with the Go") ... It is not deleted alone, because that would hide that the code is no longer judged, and the Go test is not kept for it. Each head's report lists these rows, so planner K's deletion units take row and code out together. ONE EXCEPTION: when the mutant sits in the oracle, internal/stage0/lower or internal/stage0/check, the Go test stays (the unit leaves that test alone and says so) until the agreement run stops reading the Go route.
 
 ## From the root
 The Go ledgers the rows leave (under internal/, cmd/ or scripts/), the docs sentences and the registries above are the only files units share; each unit deletes or edits only its own rows and lines, and the root joins them at its merge. Siblings that share a file with this unit: none in this run.
@@ -73,6 +79,6 @@ A new ledger row is run fresh once: `go run ./scripts/mutants -fresh -workers 2 
 - Write nothing outside the writable paths. Tighten only: weaken no check, raise no limit, add no allow-list entry.
 
 ## Hand back (as your last message, plain text)
-Push your head to origin as wf10/mac/off-go-modules-atlas-kernel-worker-worker-snapshot-text (that ref only, no force) and report (OFF-GO-MODULES-ATLAS-KERNEL-WORKER-WORKER-SNAPSHOT-TEXT, head40). Then: the Done line's exit code at the base and at your head, each with its last output line; each "also green" line with its exit code; each row's new killer and its fresh run; the Go file deleted; what you assumed; Left (exact) if anything is.
+Push your head to origin as ember/off-go-modules-atlas-kernel-worker-worker-snapshot-text (that ref only, no force; the root's monitor fetches heads from there; on a conflict merge origin wf10-keep/trial and go on) and report (OFF-GO-MODULES-ATLAS-KERNEL-WORKER-WORKER-SNAPSHOT-TEXT, head40), with the go-tree gap rows of your head listed (ledger, name, file) or "none". Then: the Done line's exit code at the base and at your head, each with its last output line; each "also green" line with its exit code; each row's new killer and its fresh run; the Go file deleted; what you assumed; Left (exact) if anything is.
 
 Finish the whole list; be economical.
