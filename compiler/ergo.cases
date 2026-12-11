@@ -2,6 +2,7 @@ property main.AliasesHaveTheirUnderlyings tape h1:9W1cZHZxHcUKvgXkOVnprY5+uPFxVi
 property main.A64FormsMatchArchitecturalWords tape h1:US11ASb9tF7Wv3rczk1vc8u7RgvFw0RSVoiqJzhCa+Q= -
 property main.A64FormsMatchArchitecturalWords tape h1:1WOYIU0a4hOjZvqyHm961Kj/1Y29a4QlqngmYWEs8Uc= -
 property main.AllocationRespectsInterference tape h1:nDhBj0LSI6jEnkMaSG4beoRIG98Jphs3R21P7KqoV8E= 1,0,42fa440f7520c79b
+property main.BorrowsOfValuesArePointers tape h1:YuIbjxl4Cu28xcqp+XLX8Kmb6Na91m0MaJc0HHkuvGA= 1,1
 property main.BuiltinEncodeOmittableAndNullableAgree tape h1:aZ1FgXTs5h8zthPObv5qdIG2lxbAZ8am36WjNke8+xc= -
 property main.BuiltinEncodeWireBareValueAgrees tape h1:PPLExkyVQxeCMw7HwvfUcWFsKhaVReoqT/PByYPWYWQ= -
 property main.BuiltinEncodeWritesTheWiredRow tape h1:ZC3hMrt0bMxbiAxRiGvTiZ0twzykhttVNFYJbB6DTzY= -
@@ -10,6 +11,7 @@ property main.CallConstraintRefusalsAreAtTheCallee tape h1:rlnomDBv2YRwZdG0nnW72
 property main.CheckAllAgreesWithParts tape h1:HD3cM0YWKstfoMEdyThG7lw5zXdxdGmtHqNNfjBsy8Q= -
 property main.CheckAllLintParsesOnlyWhatAnEditReaches tape h1:7iQiyECgyVkJGAvWVpB6DP7mkh4csBV3zMIna9xG9zs= -
 property main.CheckErrorsEndTheRoute tape h1:YY6tiDMJL/br4yd5BQFlwuZBOPua4aGpyWY0Ldafk6I= 1,8000000000000000
+property main.ConstInContextTakesItsType tape h1:pCLPElOBilZ+MZtpkZQkE8vDW5waIb4QEWvxwNwXAjg= 1,1
 property main.ClosureReturnedOverARowVariableRuns tape h1:hB5eMwRoEyv2fFrshWd4jWdkTgoiWkdCGaue6aB+bSY= 0,0,1
 property main.DerivedParseCallsAreTyped tape h1:GYIvACj2B7ck5aPRPO10zE2QRbDqyKH30d6omIPbkC4= -
 property main.ErrorValuesEscape tape h1:34IRPM8h9aDX9LQhGAQYi1kQr6fBiYjPstya49A4qgo= -
@@ -56,6 +58,7 @@ property main.RunScriptsAndDocsCallNoRift tape h1:Y7eG4pmjmm3L88sPvhDFmUOCWX6ZBO
 property main.RunScriptsAndDocsCallNoRift tape h1:GTZi9VGCUN0HTeArAj95QCVgR1+d2R123f45n5UyaUY= -
 property main.RunScriptsAndDocsCallNoRift tape h1:5ZJOAUN1fVMHZ3zVswkd6Xd+JAFILyiHQQXPzkRNHek= -
 property main.SelfInAMemberLawSatisfiesItsInterface tape h1:GbS6YOX/YFnhN1DcqTumoRGwEL6/zyg85N1bWdQ1/yE= -
+property main.SignedLiteralsAreOneConstant tape h1:dhvQTOLvf3Isf7dNi6R8KNDqjACLDYbIjb1AOm/ecJM= 1,2
 property main.TestBodyHasItsAmbientFolder tape h1:OSUTWXz4LojRQLge6p2jDs9bBhpFNn3BdGEYTrCzj+o= -
 property main.TestBodyHasItsAmbientFolder tape h1:aC1plMkqtO1UK9VcW/475whYuv90v8eBPl6ujehBchE= -
 property main.TryPropagatesToArguments tape h1:MPm9SHwSrEIqBhA+E/mbWaKpSEGwoOw9IdVtknxMLWM= -
