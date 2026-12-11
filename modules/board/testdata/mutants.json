@@ -716,6 +716,182 @@
       "killers": [
         "modules/board/sqlite:law:board.Store.SnapshotAgreesWithFold"
       ]
+    },
+    {
+      "name": "board-query-grant-check-skipped",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\tif ch == \"\" || !Can(gs, s.caller, ch, PermRead) {\n",
+      "to": "\t\tif ch == \"\" || (false && !Can(gs, s.caller, ch, PermRead)) {\n",
+      "rule": "Events returns a row only if the caller may read its channel by the grants at the call.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-phrase-dropped",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\tstrings.Contains(lower, strings.ToLower(p.Text))\n",
+      "to": "\t\tstrings.Contains(lower, strings.ToLower(p.Text)) || true\n",
+      "rule": "A quoted phrase holds only on an event whose text contains it.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-thread-judged-on-whole-log",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/api.ergo",
+      "from": "\tlet mut log = NewQueryLog()\n",
+      "to": "\tlet mut log = NewQueryLog()\n\tfor e0 in evts {\n\t\tlog = Observe(log, redactGone(snap, e0))\n\t}\n",
+      "rule": "thread:me is judged on the log up to the event: a later reply does not make earlier messages of the thread match.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-cursor-not-advanced",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\tnext = e.Seq\n",
+      "to": "\t\tnext = after\n",
+      "rule": "Events' reply cursor advances past what it scanned, so pages concatenated equal the one answer.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-label-kind-ignored",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t\tv.Value == k\n",
+      "to": "\t\t\tv.Value == k && false\n",
+      "rule": "kind:V for a name outside the event table holds on a post, reply or label change whose message carries board.kind=V (question).",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-task-kind-not-grouped",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\tif name == k || (k == \"task\" && isTaskKind(name)) {\n",
+      "to": "\tif name == k {\n",
+      "rule": "kind:task holds on every task state change.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-reply-named-post",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\tif p.Message.Re == \"\" { \"post\" } else { \"reply\" }\n",
+      "to": "\t\tif p.Message.Re == \"\" { \"post\" } else { \"post\" }\n",
+      "rule": "A reply in a thread is kind reply, a root message kind post.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-completed-named-claimed",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t\"task-completed\"\n",
+      "to": "\t\t\"task-claimed\"\n",
+      "rule": "A task's completion is kind task-completed.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-answer-misnamed",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t\"answer\"\n",
+      "to": "\t\t\"ask-answered\"\n",
+      "rule": "A question's answer is kind answer.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-format-drops-alternative",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t\"kind:\\(strings.Join(k.Kinds, \",\"))\"\n",
+      "to": "\t\t\"kind:\\(k.Kinds[0])\"\n",
+      "rule": "FormatQuery writes every alternative of a clause.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:QueryParseRoundTrips"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:QueryParseRoundTrips"
+      ]
+    },
+    {
+      "name": "board-query-split-ignores-quotes",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t} else if bs[i] == 44 && !quoted {\n",
+      "to": "\t\t} else if bs[i] == 44 {\n",
+      "rule": "A comma inside a quoted phrase does not split a clause's alternatives.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:QueryParseRoundTrips"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:QueryParseRoundTrips"
+      ]
     }
   ]
 }
