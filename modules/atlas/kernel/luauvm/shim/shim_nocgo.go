@@ -14,7 +14,7 @@ func Open(id string, clock int64, seed int64) {}
 // Start reports that there is no VM.
 //
 //ergo:wait none
-func Start(cell string, code string) string { return noVM }
+func Start(cell string, code string, given string) string { return noVM }
 
 // Settle does nothing: there is no VM without cgo.
 //

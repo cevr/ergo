@@ -15,8 +15,9 @@ import sync
 type VM {
 	// Open makes the session's VM with its clock and its random seed.
 	Open(session string, clock int64, seed int64),
-	// Start compiles code as the cell's chunk and runs it until it stops.
-	Start(cell string, code string) Stop,
+	// Start compiles code as the cell's chunk and runs it until it stops,
+	// with what the host gives the cell.
+	Start(cell string, code string, given Given) Stop,
 	// Settle records call n's value (ok) or its error message (a json.Str).
 	Settle(n int, ok bool, value json.Value),
 	// Resume runs a cell that waits on its calls until it stops again.
@@ -37,7 +38,7 @@ type VM {
 	law AResumeOfAnUnknownCellIsAFault(k int where 0 <= k && k <= 3) {
 		let cell = "c" + strconv.Itoa(k)
 		let before = isFault(Resume(cell))
-		let _ = Start(cell, "call t")
+		let _ = Start(cell, "call t", NothingGiven())
 		Cut(cell)
 		before && isFault(Resume(cell))
 	},
@@ -53,6 +54,14 @@ type VM {
 		sameStops(run1, run2)
 	},
 }
+
+// Given is what the host gives a cell with its eval, one record so that a
+// later bound is a member, never a parameter: the milliseconds of compute it
+// may use (0: no bound), charged only while it runs.
+type Given { ComputeMs int }
+
+// NothingGiven is a cell given no bound.
+func NothingGiven() Given { Given{ComputeMs: 0} }
 
 // Stop is how a cell stopped and the text it printed before.
 type Stop { Output []string, How Stopped }
@@ -137,15 +146,15 @@ func runVMSequence(sess string, clock int64, seed int64, val json.Value) []Stop 
 	VM.Open(sess, clock, seed)
 	let mut stops = []Stop{}
 	// Before any set or defun, reading them must fail on a fresh VM.
-	stops = stops.Append(VM.Start("c0", "get x"))
-	stops = stops.Append(VM.Start("c1", "apply fn"))
+	stops = stops.Append(VM.Start("c0", "get x", NothingGiven()))
+	stops = stops.Append(VM.Start("c1", "apply fn", NothingGiven()))
 	// Bind a data global and a callable function, then read and call both.
-	stops = stops.Append(VM.Start("c2", "set x "+Raw(val)))
-	stops = stops.Append(VM.Start("c3", "defun fn"))
-	stops = stops.Append(VM.Start("c4", "get x"))
-	stops = stops.Append(VM.Start("c5", "apply fn"))
+	stops = stops.Append(VM.Start("c2", "set x "+Raw(val), NothingGiven()))
+	stops = stops.Append(VM.Start("c3", "defun fn", NothingGiven()))
+	stops = stops.Append(VM.Start("c4", "get x", NothingGiven()))
+	stops = stops.Append(VM.Start("c5", "apply fn", NothingGiven()))
 	// Start a host call, settle it, and resume.
-	let s6 = VM.Start("c6", "call t")
+	let s6 = VM.Start("c6", "call t", NothingGiven())
 	stops = stops.Append(s6)
 	let n6 = firstCallN(s6)
 	if n6 > 0 {
@@ -153,7 +162,7 @@ func runVMSequence(sess string, clock int64, seed int64, val json.Value) []Stop 
 	}
 	stops = stops.Append(VM.Resume("c6"))
 	// Start another call, cut it, and confirm resuming it faults.
-	let s7 = VM.Start("c7", "call u")
+	let s7 = VM.Start("c7", "call u", NothingGiven())
 	stops = stops.Append(s7)
 	VM.Cut("c7")
 	stops = stops.Append(VM.Resume("c7"))
@@ -265,7 +274,9 @@ func Open(v Scripted, session string, clock int64, seed int64) {
 	v.Held.Set([]string{})
 }
 
-func Start(v Scripted, cell string, code string) Stop {
+// Start runs the script's cell; it ignores given: a script does no compute
+// to bound.
+func Start(v Scripted, cell string, code string, _ Given) Stop {
 	let words = strings.Fields(code)
 	if words.Len() == 2 && words[0] == "call" {
 		return v.begin(cell, words[1], 1, "await")

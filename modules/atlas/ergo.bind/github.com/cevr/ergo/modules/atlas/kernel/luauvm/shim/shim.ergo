@@ -30,6 +30,6 @@ extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Settle func Sett
 // ergo:total
 extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Snapshot func Snapshot() string needs go.Foreign
 
-// ergo:go func Start(cell string, code string) string
+// ergo:go func Start(cell string, code string, given string) string
 // ergo:total
-extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Start func Start(cell string, code string) string needs go.Foreign
+extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Start func Start(cell string, code string, given string) string needs go.Foreign

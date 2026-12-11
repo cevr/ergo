@@ -18,7 +18,12 @@ func New() Luau { Luau }
 
 func Open(_ Luau, session string, clock int64, seed int64) needs go.Foreign { shim.Open(session, clock, seed) }
 
-func Start(_ Luau, cell string, code string) worker.Stop needs go.Foreign { ReadStop(shim.Start(cell, code)) }
+func Start(_ Luau, cell string, code string, given worker.Given) worker.Stop needs go.Foreign {
+	ReadStop(shim.Start(cell, code, GivenText(given)))
+}
+
+// GivenText is what the host gives a cell, as the ABI's JSON text.
+func GivenText(given worker.Given) string { "{\"computeMs\":" + strconv.Itoa(given.ComputeMs) + "}" }
 
 func Settle(_ Luau, n int, ok bool, value json.Value) needs go.Foreign {
 	shim.Settle(int64(n), ok, worker.Raw(value))
