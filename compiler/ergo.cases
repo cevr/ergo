@@ -47,6 +47,8 @@ property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:u62lMEMLk3B+OgtO
 property main.ImportedAliasIsItsTarget tape h1:rFwOHxKAup29L7/NlVMRtXMURFkeFmZvPuDGlohvtDw= -
 property main.ImportedErrorTailIsAFailure tape h1:8daWNSuVEHYT+0Ffoa8By/cnPjd4C3LdGGBnS7bDK+w= 0,1
 property main.KnownRowCapabilityChargedSilently tape h1:itqbIlXWipK2iU1ynojzV6dfyIGftdM5KiiEPx5tLMw= -
+property main.LawIgnoresParameterFindsUnusedAndAdmitsReads tape h1:GTExjmLZQNgegR30tcW0vOCbC8BmmZrRWjV0YsVKrzk= 0,2,52f469e6c805d7b
+property main.LawIgnoresParameterFindsUnusedAndAdmitsReads tape h1:inmCLH6sV+WzkFSzmKCMTZbbZbX4+f1dn8ra68Sx9SQ= 0,2,4171dc90dc5c48bc
 property main.LinkExecutableDispatchesArm64AndKeepsWhatIsReached tape h1:qBYw3+vigveoOy2ZYbc4xryGMlTeKXhskUbObCSLDiY= -
 property main.LinkExecutableDispatchesArm64AndKeepsWhatIsReached tape h1:x6ESB63RDxAsaMseYQsTUklJ77HEyLPBKNvtK6UQroc= -
 property main.LiteralSitesNameNoClause tape h1:6PoayoiqExMlibNzXPIEy4f39R1UIDA9P6hpKUZxoPg= -
