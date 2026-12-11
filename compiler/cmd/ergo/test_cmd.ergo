@@ -633,7 +633,7 @@ law UnreadableStoredCasesRefuse(denied bool) {
 	let path = "/ws/ergo.cases"
 	let kind = if denied { "permission denied" } else { "is a directory" }
 	let (tapes, bad) = with context {
-		fs.Files: NewUnreadableCases(denied, "is a directory"),
+		fs.Files: unreadableCases{denied: denied, reason: "is a directory"},
 	} {
 		storedCasesOf(path, "main", []string{"law Small"})
 	}

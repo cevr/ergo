@@ -2,18 +2,12 @@ import fs
 
 // unreadableCases is an fs.Files provider whose every operation fails at the
 // path it is given: with fs.Denied when denied is true, else fs.Failed carrying
-// reason. A test binds `context { fs.Files: NewUnreadableCases(...) }` to hold
+// reason. A test binds `context { fs.Files: unreadableCases{...} }` to hold
 // what reading an ergo.cases that exists and cannot be read does, with no disk.
 type unreadableCases {
 	denied bool,
 	reason string,
 } implements fs.Files
-
-// NewUnreadableCases is the provider that fails Denied when denied is true and
-// Failed with reason otherwise.
-func NewUnreadableCases(denied bool, reason string) unreadableCases {
-	unreadableCases{denied: denied, reason: reason}
-}
 
 func ReadFile(s unreadableCases, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
 	if s.denied {
