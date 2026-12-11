@@ -1,0 +1,38 @@
+{
+  "about": "npm example mutants: each row is killed by the law named in killers, run by ergo test of examples/npm/npm.",
+  "mutants": [
+    {
+      "name": "examples-npm-semver-caret-zero-major",
+      "origin": "EXAMPLES-NPM-SEMVER-RESOLVE-AND-LOCK",
+      "file": "examples/npm/npm/semver.ergo",
+      "from": "\t\treturn Version{Major: 0, Minor: p.Minor + 1, Patch: 0, Pre: \"\"}\n",
+      "to": "\t\treturn Version{Major: 1, Minor: 0, Patch: 0, Pre: \"\"}\n",
+      "rule": "Caret over a zero-major version with a minor keeps the minor's line only (^0.2.3 is <0.3.0), as SemverRangeMatchesModel checks against its explicit interval.",
+      "killers": [
+        "examples/npm/npm:law:SemverRangeMatchesModel"
+      ]
+    },
+    {
+      "name": "examples-npm-resolve-picks-incompatible",
+      "origin": "EXAMPLES-NPM-SEMVER-RESOLVE-AND-LOCK",
+      "file": "examples/npm/npm/resolve.ergo",
+      "from": "\t\t\t\tif SatisfiesRange(rng, rel.V) {\n",
+      "to": "\t\t\t\tif true {\n",
+      "rule": "Resolve only places a release that satisfies the edge's range, as ResolvedGraphSatisfiesEveryRange checks on every graph edge.",
+      "killers": [
+        "examples/npm/npm:law:ResolvedGraphSatisfiesEveryRange"
+      ]
+    },
+    {
+      "name": "examples-npm-lock-drops-integrity",
+      "origin": "EXAMPLES-NPM-SEMVER-RESOLVE-AND-LOCK",
+      "file": "examples/npm/npm/lock.ergo",
+      "from": "\t\tt.String(e.Integrity)\n",
+      "to": "\t\tt.String(\"\")\n",
+      "rule": "FormatLock writes each entry's integrity, so a lock reads back identical, as LockIsAFixedPoint checks.",
+      "killers": [
+        "examples/npm/npm:law:LockIsAFixedPoint"
+      ]
+    }
+  ]
+}
