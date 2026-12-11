@@ -199,7 +199,7 @@ func NewPercent(n int) Percent needs go.Foreign {
 }
 
 // NewUnfloored is Go's GOGC=n with neither of the runtime's floors: it
-// releases the heap floor's ballast (runtime.md, Entry 6), sets the
+// releases the heap floor's ballast (runtime.md, Exit causes), sets the
 // collector's percent to n, and is the provider that keeps it, so the
 // runtime's pacing floor (rt.Pace) stops at the next cycle too. It is for
 // a process that is one of many and mostly idle, such as a worker per
