@@ -138,6 +138,60 @@ public:
         skip_ws();
         return pos_ == src_.size();
     }
+
+    // The cursor: a reader that walks the text a value at a time and builds
+    // no tree of what it passes (a restore's bindings, SnapReader).
+    size_t pos() const { return pos_; }
+    void seek(size_t at) { pos_ = at; }
+    char peek() {
+        skip_ws();
+        return pos_ < src_.size() ? src_[pos_] : '\0';
+    }
+    bool eat(char c) {
+        if (peek() != c) return false;
+        ++pos_;
+        return true;
+    }
+    bool string(std::string& out) {
+        skip_ws();
+        return parse_string(out);
+    }
+    // key reads a member's key and its colon.
+    bool key(std::string& out) { return string(out) && eat(':'); }
+    bool value(JsonVal& out) { return parse_value(out); }
+    // skip passes one value as parse_value would read it, building nothing.
+    bool skip() {
+        char c = peek();
+        if (c == '[' || c == '{') {
+            char close = c == '[' ? ']' : '}';
+            ++pos_;
+            if (eat(close)) return true;
+            for (;;) {
+                if (c == '{') {
+                    std::string k;
+                    if (!key(k)) return false;
+                }
+                if (!skip()) return false;
+                if (eat(close)) return true;
+                if (!eat(',')) return false;
+            }
+        }
+        if (c == '"') {
+            std::string s;
+            return parse_string(s);
+        }
+        JsonVal v;
+        return parse_value(v);
+    }
+    // whole says the text is one value and nothing after it, as parse
+    // would read it, building nothing.
+    bool whole() {
+        size_t at = pos_;
+        pos_ = 0;
+        bool ok = skip() && peek() == '\0' && pos_ == src_.size();
+        pos_ = at;
+        return ok;
+    }
 private:
     std::string src_;
     size_t pos_;
@@ -1557,11 +1611,14 @@ struct SnapOne {
 int l_snapshot_one(lua_State* L);
 
 // RestoreOne is one binding of a restore: l_restore_one defines it in the
-// store when it can read its value (ok).
+// store when it can read its value (ok). The value is a tree (value) or the
+// text in at from (value null).
 struct RestoreOne {
     kp_session* s;
     const std::string* name;
     const JsonVal* value;
+    JsonParser* in;
+    size_t from;
     bool ok;
 };
 
@@ -2515,6 +2572,77 @@ struct SnapDecoder {
     }
 };
 
+// SnapReader pushes the value a binding's encoding spells, reading its text
+// with in's cursor and building no tree of a table: SnapDecoder's values
+// from the text the encoder writes. A table is read in the encoder's member
+// order (array, hash, id, t) with the ids the encoder gives, one more for
+// each table in the order it meets them; any other object is read by
+// SnapDecoder as a tree, and a text it cannot read fails, so the caller
+// reads the binding as a tree (a frame an older worker stored). On failure
+// it pushes nothing.
+struct SnapReader {
+    lua_State* L;
+    int tables;
+    JsonParser& in;
+    int next;
+
+    bool dec(int depth) {
+        if (depth > SNAP_DEPTH + 1) return false;
+        luaL_checkstack(L, 6, "restore: the stack cannot grow");
+        int top = lua_gettop(L);
+        char c = in.peek();
+        if (c == '[' || c == 'n') return false;
+        size_t at = in.pos();
+        if (c == '{') {
+            std::string k;
+            in.eat('{');
+            if (in.key(k) && k == "array") return table(depth, top);
+            in.seek(at);
+        }
+        JsonVal v;
+        SnapDecoder d{L, tables};
+        return in.value(v) && d.dec(v, depth);
+    }
+
+    bool table(int depth, int top) {
+        int id = ++next;
+        lua_rawgeti(L, tables, id);
+        bool taken = !lua_isnil(L, -1);
+        lua_pop(L, 1);
+        if (taken || !in.eat('[')) return false;
+        lua_newtable(L);
+        lua_pushvalue(L, -1);
+        lua_rawseti(L, tables, id);
+        int t = lua_gettop(L);
+        std::string k;
+        if (!in.eat(']')) {
+            for (int i = 1;; ++i) {
+                if (!dec(depth + 1)) { lua_settop(L, top); return false; }
+                lua_rawseti(L, t, i);
+                if (in.eat(']')) break;
+                if (!in.eat(',')) { lua_settop(L, top); return false; }
+            }
+        }
+        if (!in.eat(',') || !in.key(k) || k != "hash" || !in.eat('[')) { lua_settop(L, top); return false; }
+        if (!in.eat(']')) {
+            for (;;) {
+                if (!in.eat('[') || !dec(depth + 1)) { lua_settop(L, top); return false; }
+                bool bad = lua_type(L, -1) == LUA_TNUMBER && lua_tonumber(L, -1) != lua_tonumber(L, -1);
+                if (bad || !in.eat(',') || !dec(depth + 1) || !in.eat(']')) { lua_settop(L, top); return false; }
+                lua_rawset(L, t);
+                if (in.eat(']')) break;
+                if (!in.eat(',')) { lua_settop(L, top); return false; }
+            }
+        }
+        JsonVal n;
+        std::string word;
+        bool tail = in.eat(',') && in.key(k) && k == "id" && in.value(n) && n.kind == JsonVal::JNum && static_cast<int>(n.n) == id &&
+                    in.eat(',') && in.key(k) && k == "t" && in.string(word) && word == "table" && in.eat('}');
+        if (!tail) { lua_settop(L, top); return false; }
+        return true;
+    }
+};
+
 int l_snapshot_one(lua_State* L) {
     auto* o = static_cast<SnapOne*>(lua_touserdata(L, 1));
     lua_pop(L, 1);
@@ -2533,8 +2661,29 @@ int l_restore_one(lua_State* L) {
     lua_getref(L, o->s->store_ref);
     int store = lua_gettop(L);
     lua_newtable(L);
-    SnapDecoder d{L, lua_gettop(L)};
-    if (!d.dec(*o->value, 0) || lua_isnil(L, -1)) return 0;
+    int tables = lua_gettop(L);
+    bool read = false;
+    if (!o->value) {
+        SnapReader r{L, tables, *o->in, 0};
+        o->in->seek(o->from);
+        read = r.dec(0);
+    }
+    if (!read) {
+        // The tree path: a binding given as a tree, or one whose text the
+        // reader does not expect (a frame an older worker stored).
+        lua_settop(L, store);
+        lua_newtable(L);
+        JsonVal tree;
+        const JsonVal* value = o->value;
+        if (!value) {
+            o->in->seek(o->from);
+            if (!o->in->value(tree)) return 0;
+            value = &tree;
+        }
+        SnapDecoder d{L, lua_gettop(L)};
+        read = d.dec(*value, 0);
+    }
+    if (!read || lua_isnil(L, -1)) return 0;
     lua_pushlstring(L, o->name->data(), o->name->size());
     lua_insert(L, -2);
     lua_rawset(L, store);
@@ -3000,26 +3149,50 @@ char* kp_session_snapshot(kp_session* s) {
 
 char* kp_session_restore(kp_session* s, const char* bindings_json) {
     if (!s || s->running) return state_only("refused");
-    JsonVal list;
-    JsonParser p(bindings_json ? bindings_json : "");
+    // The list is read a binding at a time with the parser's cursor, after
+    // one pass that checks it is one JSON value and builds nothing: each
+    // value goes to the VM from its text, and no tree of the list is made.
+    JsonParser in(bindings_json ? bindings_json : "");
     JsonVal names = JsonVal::make_arr();
-    if (p.parse(list) && list.kind == JsonVal::JArr) {
+    if (in.whole() && in.eat('[')) {
         lua_State* S = s->S;
         int top = lua_gettop(S);
         std::set<std::string> defined;
         bool short_of_memory = false;
-        for (const JsonVal& b : list.arr) {
-            const JsonVal* name = b.get("name");
-            const JsonVal* value = b.get("value");
-            if (!name || name->kind != JsonVal::JStr || name->s == "json" || !value) continue;
+        bool more = !in.eat(']');
+        while (more) {
+            // A binding as Restore writes it, {"name":...,"value":...}, is read
+            // from its text; one spelled otherwise is read as a tree.
+            size_t at = in.pos();
+            std::string k, name;
+            size_t from = 0;
+            bool text = in.eat('{') && in.key(k) && k == "name" && in.string(name) && in.eat(',') && in.key(k) && k == "value";
+            if (text) {
+                from = in.pos();
+                text = in.skip() && in.eat('}');
+            }
+            JsonVal b;
+            const JsonVal* value = nullptr;
+            if (!text) {
+                in.seek(at);
+                in.value(b);
+                const JsonVal* n = b.get("name");
+                value = b.get("value");
+                if (n && n->kind == JsonVal::JStr) name = n->s; else value = nullptr;
+            }
+            size_t end = in.pos();
+            more = in.eat(',');
+            if (name == "json" || (!text && !value)) continue;
             // Each binding is built protected: one the VM has no room for is
             // skipped like one it cannot read, and is not named.
-            RestoreOne one{s, &name->s, value, false};
+            RestoreOne one{s, &name, value, &in, from, false};
             int rc = protect(S, l_restore_one, &one);
             lua_settop(S, top);
+            in.seek(end);
+            more = in.eat(',');
             if (rc != 0) short_of_memory = true;
             if (rc != 0 || !one.ok) continue;
-            if (defined.insert(name->s).second) names.arr.push_back(JsonVal::make_str(name->s));
+            if (defined.insert(name).second) names.arr.push_back(JsonVal::make_str(name));
         }
         if (short_of_memory) collect(s);
     }
