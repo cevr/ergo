@@ -40,13 +40,14 @@ func Close(_ Luau) needs go.Foreign { shim.Close() }
 func Snapshot(_ Luau) worker.Snapshot needs go.Foreign { ReadSnapshot(shim.Snapshot()) }
 
 func Restore(_ Luau, bindings []worker.Binding) []string needs go.Foreign {
-	let mut parts = []string{}
-	for b in bindings {
-		// The restore keeps its cost for now: the frame's values were decoded
-		// as trees and written back to text before they reach here.
-		parts = parts.Append("{\"name\":" + worker.Quote(b.Name) + ",\"value\":" + b.Value.String() + "}")
+	// Each value goes as the text it came in, and the list is joined once:
+	// one copy of the values' text, no tree.
+	let mut parts = []string{"["}
+	for i, b in bindings {
+		let sep = if i == 0 { "" } else { "," }
+		parts = parts.Append(sep + "{\"name\":" + worker.Quote(b.Name) + ",\"value\":").Append(b.Value.String()).Append("}")
 	}
-	texts(member(object(shim.Restore("["+strings.Join(parts, ",")+"]")), "names"))
+	texts(member(object(shim.Restore(strings.Join(parts.Append("]"), ""))), "names"))
 }
 
 // ReadSnapshot is the snapshot the ABI's JSON text reports; a text it cannot
