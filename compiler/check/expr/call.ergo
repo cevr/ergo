@@ -319,8 +319,8 @@ law NonGenericCallRecordsOwn(n int) {
 // WiredGenericCalleeNotRecorded: a generic call whose instance holds
 // wired[T] records no callee type, where a plain generic call does.
 law WiredGenericCalleeNotRecorded(n int) {
-	let src = "type Clock {\n\tNow() int,\n}\n\ntype Up { Port int }\n\nfunc generic[T wire](x int) []T needs wired[T] { []T{} }\n\nfunc plain[T](x T) T { x }\n\nfunc uses(n int) int needs Clock {\n\tgeneric[Up](n + \(n % 5)).Len()\n}\n\nfunc plainUse(n int) int {\n\tplain(n)\n}\n"
-	probeEntry(src, "generic[Up](", false) == "" && probeEntry(src, "plain(n)", false) != ""
+	let src = "type Clock {\n\tNow() int,\n}\n\ntype Host { name string }\n\ntype BadHost { Text string }\n\nfunc ParseHost(s string) Host fails BadHost needs Clock {\n\tif s == \"\" { return BadHost{Text: s} }\n\tHost{name: s}\n}\n\nfunc Wire(h Host) string { h.name }\n\ntype Up { At Host, Port int }\n\nfunc generic[T wire](x int) []T needs wired[T] { []T{} }\n\nfunc plain[T](x T) T { x }\n\nfunc pass[U wire]() int needs wired[U] { generic[U](\(n % 5)).Len() }\n\nfunc plainUse(n int) int {\n\tplain(n)\n}\n"
+	probeEntry(src, "generic[U](", false) == "" && probeEntry(src, "plain(n)", false) != ""
 }
 
 // MemberLawBareOperations: inside a member law a bare operation call
@@ -336,7 +336,7 @@ law MemberLawBareOperations(n int) {
 // PlainCallNamesThePlainFunction: of two functions sharing a name, a
 // plain call names the plain one, not the one on a local type.
 law PlainCallNamesThePlainFunction(n int) {
-	let src = "type Parser { n int }\n\nfunc counted(p mut Parser, of int) int { p.n + of }\n\nfunc counted(times int, of int) string { \"x\" }\n\nfunc use() string {\n\tcounted(3 + \(n % 5), 4)\n}\n"
+	let src = "type Parser { n int }\n\nfunc counted(times int, of int) string { \"x\" }\n\nfunc counted(p mut Parser, of int) int { p.n + of }\n\nfunc use() string {\n\tcounted(3 + \(n % 5), 4)\n}\n"
 	typerDiags(src) == "" && probeEntry(src, "counted(3", true) == "string"
 }
 
@@ -350,7 +350,7 @@ law NamedCallsRecordNoReceiver(n int) {
 // CodecCallRefusals: encode takes a value and a Writer, and a wire
 // type; decode takes the type it builds. Each misuse is S108.
 law CodecCallRefusals(n int) {
-	let arity = "func use() int {\n\tlet _ = encode(1 + \(n % 5))\n\t0\n}\n"
+	let arity = "func use() int {\n\tlet _ = encode(1 + \(n % 5)) { 2 }\n\t0\n}\n"
 	let badWire = "type Bad { x int }\n\nfunc use() int {\n\tlet _ = encode(Bad{x: 1}, 1)\n\t0\n}\n"
 	let dec = "func use(s string) int {\n\tlet _ = decode(s)\n\t0\n}\n"
 	strings.Contains(typerDiags(arity), "encode takes a value and a Writer") && strings.Contains(typerDiags(badWire), "encode takes a wire type") && strings.Contains(typerDiags(dec), "decode takes the type it builds")
