@@ -30,8 +30,38 @@ type Event = Ready{Session string} | Replayed{Session string, Bindings []string,
 // process, no gaps), its cell, and its event.
 type Frame { Seq int, Cell string, Event Event }
 
-// ReadHost is the host frame a line spells.
+// ReadHost is the host frame a line spells. A restore's values are read
+// as the text they came in (restoreText), not built as trees; a restore
+// that does not read so, and every other frame, is read as a tree.
 func ReadHost(line string) HostFrame {
+	if frameType(line) == "restore" {
+		let r = json.Decode(json.Codec[restoreText]{MaxBytes: 0, MaxDepth: 0}, line) catch {
+		case _:
+			return readTree(line)
+		}
+		return RestoreFrame{Bindings: r.Bindings}
+	}
+	readTree(line)
+}
+
+// frameKind is a frame's type alone: a decode of it skips the other
+// members and builds none of them.
+type frameKind { Type string }
+
+// restoreText is a restore frame whose bindings' values are their texts.
+type restoreText { Bindings []Binding }
+
+// frameType is the type a line's frame names, or "" when the line names none.
+func frameType(line string) string {
+	let k = json.Decode(json.Codec[frameKind]{MaxBytes: 0, MaxDepth: 0}, line) catch {
+	case _:
+		return ""
+	}
+	k.Type
+}
+
+// readTree is the host frame a line spells, read as a tree.
+func readTree(line string) HostFrame {
 	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, line) catch {
 	case _:
 		return BadFrame{Reason: "the line is not one JSON value"}
@@ -93,9 +123,8 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 			for item in a.Items {
 				match item {
 				case json.Object as bo:
-					// The restore keeps its cost: the frame is decoded as a tree and
-					// each value is written back to text here (until a restore reads
-					// the frame's spans).
+					// A restore ReadHost could not read as text: its values are
+					// written back from the tree.
 					bs = bs.Append(Binding{Name: text(member(bo, "name")), Value: json.ParseRaw(member(bo, "value"))})
 				case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 					return BadFrame{Reason: "a restore binding must be an object"}
