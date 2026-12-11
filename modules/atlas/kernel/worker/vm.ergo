@@ -28,6 +28,13 @@ type VM {
 	Resume(cell string) Stop,
 	// Cut drops the cell: it is never resumed.
 	Cut(cell string),
+	// Interrupt asks the VM to stop cell at its next interrupt point: a cell
+	// that can stop there stops as StopInterrupted, open, until its Cut, and
+	// one that cannot ends with an error; an empty cell means any cell and
+	// that the host is gone, and the process ends there. Each cut it hears
+	// stands until a Cut of that cell. It is safe to call from another task
+	// while Start or Resume runs: the worker's reader calls it.
+	Interrupt(cell string),
 	// Snapshot is every global of the session, each once: data by value in
 	// the VM's own encoding, anything else omitted with why.
 	Snapshot() Snapshot,
@@ -82,8 +89,10 @@ type Stop { Output []string, How Stopped }
 // Stopped is how a cell stopped in the VM: it ended with every value it
 // returned, in order (nil as null), or an error message (with the globals it
 // wrote), or it waits on its calls (with the calls it started since it last
-// stopped); Fault is any other answer (the VM has no such cell, or refused).
-type Stopped = StopEnded{Values []json.Value, Bindings []string} | StopFailed{Message string, Bindings []string} | StopWaiting{Calls []VMCall} | StopFault{State string}
+// stopped); Interrupted is a cell the host cut while it ran, stopped and
+// open until its cut (Interrupt); Fault is any other answer (the VM has no
+// such cell, or refused).
+type Stopped = StopEnded{Values []json.Value, Bindings []string} | StopFailed{Message string, Bindings []string} | StopWaiting{Calls []VMCall} | StopFault{State string} | StopInterrupted{}
 
 // Snapshot is the session's globals: those that hold data, by value, and
 // every other one with why it is not kept.
@@ -137,7 +146,7 @@ func isFault(st Stop) bool {
 	match st.How {
 	case StopFault:
 		true
-	case StopEnded, StopFailed, StopWaiting:
+	case StopEnded, StopFailed, StopWaiting, StopInterrupted:
 		false
 	}
 }
@@ -149,7 +158,7 @@ func firstCallN(st Stop) int {
 			return w.Calls[0].N
 		}
 		0
-	case StopEnded, StopFailed, StopFault:
+	case StopEnded, StopFailed, StopFault, StopInterrupted:
 		0
 	}
 }
@@ -204,28 +213,35 @@ func sameStop(a Stop, b Stop) bool {
 		match b.How {
 		case StopEnded as eb:
 			rawAll(ea.Values) == rawAll(eb.Values) && slices.Equal(ea.Bindings, eb.Bindings)
-		case StopFailed, StopWaiting, StopFault:
+		case StopFailed, StopWaiting, StopFault, StopInterrupted:
 			false
 		}
 	case StopFailed as fa:
 		match b.How {
 		case StopFailed as fb:
 			fa.Message == fb.Message && slices.Equal(fa.Bindings, fb.Bindings)
-		case StopEnded, StopWaiting, StopFault:
+		case StopEnded, StopWaiting, StopFault, StopInterrupted:
 			false
 		}
 	case StopWaiting as wa:
 		match b.How {
 		case StopWaiting as wb:
 			sameVMCalls(wa.Calls, wb.Calls)
-		case StopEnded, StopFailed, StopFault:
+		case StopEnded, StopFailed, StopFault, StopInterrupted:
 			false
 		}
 	case StopFault as fa:
 		match b.How {
 		case StopFault as fb:
 			fa.State == fb.State
-		case StopEnded, StopFailed, StopWaiting:
+		case StopEnded, StopFailed, StopWaiting, StopInterrupted:
+			false
+		}
+	case StopInterrupted:
+		match b.How {
+		case StopInterrupted:
+			true
+		case StopEnded, StopFailed, StopWaiting, StopFault:
 			false
 		}
 	}
@@ -250,7 +266,10 @@ func sameVMCalls(a []VMCall, b []VMCall) bool {
 // null), "get NAME" returns global NAME, "defun NAME [BODY]" binds a
 // callable function NAME, "apply NAME [ARG]" calls function NAME, "hold
 // NAME" binds NAME to a live handle, "return LIST" ends on the values of a
-// JSON list; any other code ends on itself as a string. Its snapshot keeps a
+// JSON list; "spin" computes until the host cuts it: it stops interrupted,
+// and so does each Resume of it until its Cut (the reader that interrupts
+// it is not modelled: a law gives the frames in the order the worker's
+// queue would); any other code ends on itself as a string. Its snapshot keeps a
 // data global as {"v": VALUE} and omits a function, a live handle, a value
 // nested deeper than ScriptedDepth, and one whose text is over
 // ScriptedBytes.
@@ -263,6 +282,7 @@ type Scripted {
 	Funcs   sync.Ref[Map[string, string]],
 	Held    sync.Ref[[]string],
 	Kept    sync.Ref[[]string],
+	Spun    sync.Ref[[]string],
 } implements VM
 
 // NewScripted is a scripted VM with no cell.
@@ -276,6 +296,7 @@ func NewScripted() Scripted {
 		Funcs:   sync.NewRef(Map[string, string]{}),
 		Held:    sync.NewRef([]string{}),
 		Kept:    sync.NewRef([]string{}),
+		Spun:    sync.NewRef([]string{}),
 	}
 }
 
@@ -288,12 +309,17 @@ func Open(v Scripted, session string, clock int64, seed int64, _ int64) {
 	v.Funcs.Set(Map[string, string]{})
 	v.Held.Set([]string{})
 	v.Kept.Set([]string{})
+	v.Spun.Set([]string{})
 }
 
 // Start runs the script's cell; it ignores given: a script does no compute
 // to bound.
 func Start(v Scripted, cell string, code string, _ Given) Stop {
 	let words = strings.Fields(code)
+	if code == "spin" {
+		v.Spun.Set(v.Spun.Get().Append(cell))
+		return Stop{Output: []string{}, How: StopInterrupted}
+	}
 	if words.Len() == 2 && words[0] == "call" {
 		return v.begin(cell, words[1], 1, "await")
 	}
@@ -416,6 +442,9 @@ func SettleHeld(v Scripted, n int, handle string, tool string, _ string) {
 }
 
 func Resume(v Scripted, cell string) Stop {
+	if slices.Contains(v.Spun.Get(), cell) {
+		return Stop{Output: []string{}, How: StopInterrupted}
+	}
 	match v.Cells.Get().Get(cell) {
 	case option.Some[[]int] as ns:
 		let done = v.Done.Get()
@@ -446,7 +475,11 @@ func Resume(v Scripted, cell string) Stop {
 
 func Cut(v Scripted, cell string) {
 	v.Cells.Set(v.Cells.Get().Delete(cell))
+	v.Spun.Set(slices.Filter(v.Spun.Get(), func(c string) bool { c != cell }))
 }
+
+// Interrupt does nothing: a script computes nothing to stop.
+func Interrupt(_ Scripted, _ string) {}
 
 func Close(v Scripted) {
 	v.Session.Set(("", int64(0), int64(0)))
@@ -456,6 +489,7 @@ func Close(v Scripted) {
 	v.Globals.Set(Map[string, json.Value]{})
 	v.Funcs.Set(Map[string, string]{})
 	v.Held.Set([]string{})
+	v.Spun.Set([]string{})
 }
 
 // ScriptedDepth is the deepest nesting of a value the scripted VM keeps.

@@ -36,6 +36,11 @@ func Resume(cell string) string { return noVM }
 //ergo:wait none
 func Cut(cell string) string { return noVM }
 
+// Interrupt does nothing: there is no VM without cgo.
+//
+//ergo:wait none
+func Interrupt(cell string) {}
+
 // Snapshot reports no globals: there is no VM without cgo.
 //
 //ergo:wait none

@@ -58,6 +58,8 @@ func Cut(_ Luau, cell string) needs go.Foreign {
 	let _ = shim.Cut(cell)
 }
 
+func Interrupt(_ Luau, cell string) needs go.Foreign { shim.Interrupt(cell) }
+
 func Close(_ Luau) needs go.Foreign { shim.Close() }
 
 func Snapshot(_ Luau) worker.Snapshot needs go.Foreign { ReadSnapshot(shim.Snapshot()) }
@@ -137,6 +139,9 @@ func ReadStop(body string) worker.Stop {
 		}
 		if state == "ended" {
 			return worker.Stop{Output: out, How: worker.StopFailed{Message: text(member(o, "message")), Bindings: bound}}
+		}
+		if state == "interrupted" {
+			return worker.Stop{Output: out, How: worker.StopInterrupted}
 		}
 		worker.Stop{Output: out, How: worker.StopFault{State: state}}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
