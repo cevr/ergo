@@ -747,6 +747,36 @@
       "killers": ["compiler/cmd/ergo:law:LintCountsALawNamingATestDecl"]
     },
     {
+      "name": "cli-mutants-shared-cmds-merge-dropped",
+      "origin": "wf10 MUTANTS-READS-AND-MERGES-SHARED-COMMANDS",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "prepareMutantInputs",
+      "from": "\t\t\t\tledger = try mergeSharedOrFail(ledgerPath, ledger, shared)\n",
+      "to": "\t\t\t\tledger = mutants.StripSharedCommands(ledger, shared)\n",
+      "rule": "prepareMutantInputs merges the shared command table into every package ledger, so a shared command resolves there and a ledger redeclaring one fails exit 2.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCmdLoadsAndMergesSharedCommands"]
+    },
+    {
+      "name": "cli-mutants-shared-cmds-load-dropped",
+      "origin": "wf10 MUTANTS-READS-AND-MERGES-SHARED-COMMANDS",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "prepareMutantInputs",
+      "from": "\tlet shared = try loadSharedMutantCommands(workDir, store.Root)\n",
+      "to": "\tlet shared = []mutants.NamedCommand{}\n",
+      "rule": "prepareMutantInputs loads scripts/mutants/commands.json once at the top, so a malformed shared table fails exit 2 naming that file.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCmdLoadsAndMergesSharedCommands"]
+    },
+    {
+      "name": "cli-mutants-shared-cmds-upward-walk-dropped",
+      "origin": "wf10 MUTANTS-READS-AND-MERGES-SHARED-COMMANDS",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "findSharedAbove",
+      "from": "\t\tif parent == dir {\n\t\t\tdir = \"\"\n\t\t} else {\n\t\t\tdir = parent\n\t\t}\n",
+      "to": "\t\tif parent == dir {\n\t\t\tdir = \"\"\n\t\t} else {\n\t\t\tdir = \"\"\n\t\t}\n",
+      "rule": "The shared table is found at or above the working directory, so running from a package subdirectory still merges the repo's shared commands.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCmdLoadsAndMergesSharedCommands"]
+    },
+    {
       "name": "lint-site-ratchet-count-only",
       "origin": "wf10 MERGE-HOTSPOTS-LINT-CODES-AND-NAMED-RATCHETS",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
