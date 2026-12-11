@@ -1458,7 +1458,7 @@ func rowLinesWire(src string) []string {
 	let ps = bind.BuildParents(files)
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
-	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "WireWrongKind", Arity: 0, Path: "", Print: "WireWrongKind", Key: "WireWrongKind", Variants: []int{}}}
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "WireWrongKind", Arity: 0, Path: "", Print: "WireWrongKind", Key: "WireWrongKind", Variants: []int{}, VarArgs: [][]int{}}}
 	let k = expr.Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false)
 	let t = expr.Check(&s, k)
 	let (ds, _) = RowsWithLimit(s, k, t, uint32(4294967295), 1)

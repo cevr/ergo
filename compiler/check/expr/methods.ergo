@@ -398,7 +398,7 @@ test PreludeCapabilityNamedAsReceiverIsTyped {
 	let ps = bind.BuildParents(files)
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
-	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Scheduler", Arity: 0, Path: "prelude", Print: "Scheduler", Key: "prelude.Scheduler", Variants: []int{}}}
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Scheduler", Arity: 0, Path: "prelude", Print: "Scheduler", Key: "prelude.Scheduler", Variants: []int{}, VarArgs: [][]int{}}}
 	let k0 = Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false)
 	let k = WithDeps(k0, []Dep{pre})
 	let t = Check(&s, k)
@@ -602,7 +602,7 @@ test PreludeUnionNameIsNoValue {
 	let ps = bind.BuildParents(files)
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
-	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}}, types.Foreign{Qual: "-", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}}}
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}, VarArgs: [][]int{}}, types.Foreign{Qual: "-", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}, VarArgs: [][]int{}}}
 	let k0 = Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false)
 	let k = WithDeps(k0, []Dep{opt})
 	let t = Check(&s, k)
