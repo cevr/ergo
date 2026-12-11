@@ -5955,6 +5955,70 @@
       ]
     },
     {
+      "name": "atlas-kernel-declared-function-is-omitted",
+      "origin": "ATLAS-KERNEL-FUNCTIONS-RETURN-AFTER-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if (snap_declared(L, o)) return 0;\n",
+      "to": "",
+      "rule": "A global whose value is still the function its cell's declaration made is stored as that declaration's source.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-declared-closure-is-stored",
+      "origin": "ATLAS-KERNEL-FUNCTIONS-RETURN-AFTER-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        if (outer.found) continue;\n",
+      "to": "",
+      "rule": "A function that reads a local of its cell is no declaration: its text does not hold the local, so it stays omitted.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-declared-source-outlives-a-rebind",
+      "origin": "ATLAS-KERNEL-FUNCTIONS-RETURN-AFTER-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    forget_declared(L, s, name);\n    if (!s->running",
+      "to": "    if (!s->running",
+      "rule": "Any write of a global other than its declaration's own drops the declaration's source.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-declared-restore-forgets-the-source",
+      "origin": "ATLAS-KERNEL-FUNCTIONS-RETURN-AFTER-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        o->s->declared[*o->name] = kp_session::Declared{code->s, lua_ref(L, -1)};\n",
+      "to": "",
+      "rule": "A restored declaration keeps its source, so the restored session stores it again.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+      ]
+    },
+    {
       "name": "atlas-kernel-eval-drops-its-output-limit",
       "origin": "ATLAS-KERNEL-CELL-OUTPUT-KEEPS-HEAD-AND-TAIL",
       "file": "modules/atlas/kernel/worker/frames.ergo",

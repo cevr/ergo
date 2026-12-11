@@ -2,6 +2,7 @@
 #include "lua.h"
 #include "lualib.h"
 #include "luacode.h"
+#include "Luau/Parser.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1542,6 +1543,17 @@ struct kp_session {
     // most it may hold: the session's heap limit.
     size_t heap_used = 0;
     size_t heap_limit = 0;
+    // The declarations of each cell (kp_cell_start): its top-level
+    // `function NAME(...) ... end` and `NAME = function(...) ... end` of a
+    // global NAME whose function reads no local of the cell, each with its
+    // source text and the line its function starts on (a declaration is used
+    // by the first write of NAME it made). declared holds the globals whose
+    // value is still the function a declaration made, with its source (and a
+    // reference to the function): every other write of the name drops it.
+    struct Declaration { std::string name; int line; std::string code; bool used; };
+    std::map<std::string, std::vector<Declaration>> declarations;
+    struct Declared { std::string code; int ref; };
+    std::map<std::string, Declared> declared;
 };
 
 namespace {
@@ -1769,6 +1781,88 @@ int l_session_print(lua_State* L) {
     return 0;
 }
 
+// forget_declared drops the declaration a global's value was made by.
+void forget_declared(lua_State* L, kp_session* s, const std::string& name) {
+    auto d = s->declared.find(name);
+    if (d == s->declared.end()) return;
+    lua_unref(L, d->second.ref);
+    s->declared.erase(d);
+}
+
+// note_declared records the write of global name (the value at index value):
+// a function the running cell's declaration of name made, at the line its
+// function starts on, keeps that declaration's source; any other value
+// drops the name's record.
+void note_declared(lua_State* L, kp_session* s, const std::string& name, int value) {
+    forget_declared(L, s, name);
+    if (!s->running || !lua_isLfunction(L, value)) return;
+    auto cell = s->declarations.find(s->running_cell);
+    if (cell == s->declarations.end()) return;
+    lua_Debug ar;
+    lua_pushvalue(L, value);
+    int known = lua_getinfo(L, -1, "s", &ar);
+    lua_pop(L, 1);
+    if (!known) return;
+    for (auto& d : cell->second) {
+        if (d.used || d.name != name || d.line != ar.linedefined) continue;
+        d.used = true;
+        lua_pushvalue(L, value);
+        s->declared[name] = kp_session::Declared{d.code, lua_ref(L, -1)};
+        lua_pop(L, 1);
+        return;
+    }
+}
+
+// OuterLocals finds a read or write of a local of an enclosing function
+// (functionDepth below depth) in a function's body.
+struct OuterLocals : Luau::AstVisitor {
+    size_t depth;
+    bool found = false;
+    explicit OuterLocals(size_t d) : depth(d) {}
+    bool visit(Luau::AstExprLocal* e) override {
+        if (e->local->functionDepth < depth) found = true;
+        return false;
+    }
+};
+
+// declarations_of collects a cell's declarations (kp_session::declarations)
+// with Luau's own parser; a chunk that does not parse declares nothing. A
+// function that reads a local of its cell is no declaration: its text does
+// not hold that local (whether the compiler made it an upvalue or folded it
+// as a constant).
+std::vector<kp_session::Declaration> declarations_of(const std::string& src) {
+    std::vector<kp_session::Declaration> out;
+    Luau::Allocator alloc;
+    Luau::AstNameTable names(alloc);
+    Luau::ParseResult r = Luau::Parser::parse(src.data(), src.size(), names, alloc);
+    if (!r.errors.empty() || !r.root) return out;
+    std::vector<size_t> lines{0};
+    for (size_t i = 0; i < src.size(); ++i) {
+        if (src[i] == '\n') lines.push_back(i + 1);
+    }
+    auto offset = [&](const Luau::Position& p) {
+        return p.line < lines.size() ? std::min(lines[p.line] + p.column, src.size()) : src.size();
+    };
+    for (Luau::AstStat* st : r.root->body) {
+        Luau::AstExprGlobal* g = nullptr;
+        Luau::AstExprFunction* f = nullptr;
+        if (auto* fs = st->as<Luau::AstStatFunction>()) {
+            g = fs->name->as<Luau::AstExprGlobal>();
+            f = fs->func;
+        } else if (auto* as = st->as<Luau::AstStatAssign>(); as && as->vars.size == 1 && as->values.size == 1) {
+            g = as->vars.data[0]->as<Luau::AstExprGlobal>();
+            f = as->values.data[0]->as<Luau::AstExprFunction>();
+        }
+        if (!g || !f) continue;
+        OuterLocals outer{f->functionDepth};
+        f->visit(&outer);
+        if (outer.found) continue;
+        size_t from = offset(st->location.begin), to = offset(st->location.end);
+        out.push_back(kp_session::Declaration{g->name.value, static_cast<int>(f->location.begin.line + 1), src.substr(from, to - from), false});
+    }
+    return out;
+}
+
 // l_global_newindex stores a global the cells write and names it as a binding
 // of the cell that wrote it (upvalue 1: the session's global store).
 int l_global_newindex(lua_State* L) {
@@ -1792,6 +1886,7 @@ int l_global_newindex(lua_State* L) {
             if (!known) bound.push_back(name);
         }
     }
+    if (lua_type(L, 2) == LUA_TSTRING) note_declared(L, s, lua_tostring(L, 2), 3);
     return 0;
 }
 
@@ -2480,6 +2575,11 @@ return tools, runner, Handle, CallHandle, dataHandles
 //       the tables of one binding in the order the encoder meets them
 //   {"t":"ref","id":N}          a table met before in the same binding (a
 //       table held twice, or a cycle)
+//   {"t":"fn","code":SOURCE}    a global whose value is still the function
+//       its cell's declaration made (kp_session::declared), by that
+//       declaration's source; a restore runs the source again (only as a
+//       whole binding: nested in a table it is not read). A worker that
+//       does not know the tag skips the binding as one it cannot read.
 // A binding that holds a function anywhere is omitted as "function"; a
 // thread, a userdata or a call handle "live"; a table with another metatable
 // "unsupported" (a held call's CallHandle, a shell's ShellHandle and a subagent's SubagentHandle are their fields, as a table); nesting past SNAP_DEPTH "too-deep"; a value whose text is
@@ -2887,12 +2987,76 @@ struct SnapReader {
     }
 };
 
+// snap_declared writes the binding at the top of L's stack as its
+// declaration's source when it is a function a declaration made
+// (kp_session::declared): {"code":SOURCE,"t":"fn"}.
+bool snap_declared(lua_State* L, SnapOne* o) {
+    if (!lua_isfunction(L, -1)) return false;
+    auto d = o->s->declared.find(*o->name);
+    if (d == o->s->declared.end()) return false;
+    const std::string& code = d->second.code;
+    if (!utf8_valid(reinterpret_cast<const unsigned char*>(code.data()), code.size())) return false;
+    *o->out += "{\"code\":";
+    escape_json_str(code, *o->out);
+    *o->out += ",\"t\":\"fn\"}";
+    o->ok = true;
+    return true;
+}
+
+// restore_declared defines a binding spelled {"t":"fn","code":SOURCE}
+// (answers false for any other): the source runs as a chunk on the session
+// thread, and when the global is then a function it is the binding (ok),
+// declared by that source; else the global keeps the value it had.
+bool restore_declared(lua_State* L, RestoreOne* o, int store) {
+    JsonVal tree;
+    const JsonVal* v = o->value;
+    if (!v) {
+        o->in->seek(o->from);
+        if (o->in->peek() != '{') return false;
+        std::string k;
+        o->in->eat('{');
+        bool table = o->in->key(k) && k == "array";
+        o->in->seek(o->from);
+        if (table || !o->in->value(tree)) return false;
+        v = &tree;
+    }
+    const JsonVal* t = v->get("t");
+    const JsonVal* code = v->get("code");
+    if (!t || t->as_str() != "fn") return false;
+    if (!code || code->kind != JsonVal::JStr) return true;
+    lua_pushlstring(L, o->name->data(), o->name->size());
+    lua_rawget(L, store);
+    int before = lua_gettop(L);
+    size_t bc_size = 0;
+    lua_CompileOptions copts{};
+    copts.optimizationLevel = 1;
+    copts.debugLevel = 1;
+    char* bc = luau_compile(code->s.data(), code->s.size(), &copts, &bc_size);
+    std::string bytes = bc ? std::string(bc, bc_size) : std::string();
+    std::free(bc);
+    if (luau_load(L, "=restore", bytes.data(), bytes.size(), 0) == 0) lua_pcall(L, 0, 0, 0);
+    lua_settop(L, before);
+    lua_pushlstring(L, o->name->data(), o->name->size());
+    lua_rawget(L, store);
+    if (lua_isLfunction(L, -1)) {
+        forget_declared(L, o->s, *o->name);
+        o->s->declared[*o->name] = kp_session::Declared{code->s, lua_ref(L, -1)};
+        o->ok = true;
+        return true;
+    }
+    lua_pushlstring(L, o->name->data(), o->name->size());
+    lua_pushvalue(L, before);
+    lua_rawset(L, store);
+    return true;
+}
+
 int l_snapshot_one(lua_State* L) {
     auto* o = static_cast<SnapOne*>(lua_touserdata(L, 1));
     lua_pop(L, 1);
     lua_getref(L, o->s->store_ref);
     lua_pushlstring(L, o->name->data(), o->name->size());
     lua_rawget(L, -2);
+    if (snap_declared(L, o)) return 0;
     SnapEncoder e{L, o->s->handle_ref, *o->out, o->out->size(), {}, ""};
     o->ok = e.enc(-1, 0) && !e.too_large();
     o->why = e.why;
@@ -2904,6 +3068,7 @@ int l_restore_one(lua_State* L) {
     lua_pop(L, 1);
     lua_getref(L, o->s->store_ref);
     int store = lua_gettop(L);
+    if (restore_declared(L, o, store)) return 0;
     lua_newtable(L);
     int tables = lua_gettop(L);
     bool read = false;
@@ -2941,6 +3106,7 @@ void drop_cell(kp_session* s, const std::string& cell) {
     lua_unref(s->L, it->second.ref);
     if (it->second.listing_ref != LUA_NOREF) lua_unref(s->L, it->second.listing_ref);
     s->cells.erase(it);
+    s->declarations.erase(cell);
 }
 
 JsonVal take_output(kp_session* s) {
@@ -3280,6 +3446,7 @@ char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t co
     }
     lua_State* T = prep.T;
     s->cells[id] = kp_session::Cell{T, prep.ref, {}};
+    s->declarations[id] = declarations_of(src);
     // What the host gives the cell: {"computeMs":N}, a whole N above 0 (and
     // at most 9e12, so its nanoseconds fit) the milliseconds of compute it
     // may use; any other N, or none, is no bound; a member it does not know
