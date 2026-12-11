@@ -1162,7 +1162,7 @@ test CloudflareEmitIsDeterministic {
 
 // CloudflareRefusesUnwritten: a body member of a type the v4Json target
 // does not write is a typed refusal naming it, never a skip.
-law CloudflareRefusesUnwritten(seed int) {
+test CloudflareRefusesUnwritten {
 	let m = cfDrawn()
 	let mut shapes = []smithy.Shape{}
 	for s in m.Shapes {
@@ -1180,8 +1180,8 @@ law CloudflareRefusesUnwritten(seed int) {
 	let model = smithy.Model{..m, Shapes: extra}
 	let r = EmitCloudflare(model, cfDrawnProvider) catch {
 	case Refused as e:
-		return strings.Contains(e.Reason, "smithy.api#Timestamp") && e.Operation == "t#Op"
+		assert strings.Contains(e.Reason, "smithy.api#Timestamp") && e.Operation == "t#Op"
+		return
 	}
-	let _ = r
-	false
+	assert r.Len() < 0
 }

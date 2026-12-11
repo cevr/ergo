@@ -185,13 +185,10 @@ func writeQuietly(path string, text string) needs fs.Writes {
 }
 
 // VerifyCasesJudgesStdoutStderrAndStatus exercises `ergo verify cases` flag errors, a passing golden run, and stdout, stderr and status mismatches through a scripted runner.
-law VerifyCasesJudgesStdoutStderrAndStatus(seed int) {
-	let _ = seed
+test VerifyCasesJudgesStdoutStderrAndStatus {
 	let mem = fstest.NewMemory()
 	let setupOK = writeCasesFixture(mem)
-	if !setupOK {
-		return false
-	}
+	assert setupOK
 	let scratchBin = "/ws/.ergo-cases-bin"
 	let mut results = Map[string, exec.Result]{}
 	results = results.Put(exec.Key(exec.New("ergo", []string{"build", "-o", scratchBin, "."})), exec.Result{Status: 0, Stdout: "", Stderr: ""})
@@ -211,9 +208,7 @@ law VerifyCasesJudgesStdoutStderrAndStatus(seed int) {
 	} {
 		RunVerifyExec([]string{"cases"}, "/ws", []string{}, "ergo")
 	}
-	if codeMissing != 2 || !strings.Contains(recFlags.Text(), "ergo verify cases: --cases DIR is required") {
-		return false
-	}
+	assert codeMissing == 2 && strings.Contains(recFlags.Text(), "ergo verify cases: --cases DIR is required")
 
 	let recDup = io.NewRecorder()
 	let codeDup = with context {
@@ -225,9 +220,7 @@ law VerifyCasesJudgesStdoutStderrAndStatus(seed int) {
 	} {
 		RunVerifyExec([]string{"cases", "--cases", "cases", "--cases=cases"}, "/ws", []string{}, "ergo")
 	}
-	if codeDup != 2 || !strings.Contains(recDup.Text(), "ergo verify cases: --cases is given twice") {
-		return false
-	}
+	assert codeDup == 2 && strings.Contains(recDup.Text(), "ergo verify cases: --cases is given twice")
 
 	let recMixed = io.NewRecorder()
 	let codeMixed = with context {
@@ -240,26 +233,14 @@ law VerifyCasesJudgesStdoutStderrAndStatus(seed int) {
 		RunVerifyExec([]string{"cases", "--cases", "cases"}, "/ws", []string{}, "ergo")
 	}
 	let mixed = recMixed.Text()
-	if codeMixed != 1 {
-		return false
-	}
-	if !strings.Contains(mixed, "ok good") {
-		return false
-	}
-	if !strings.Contains(mixed, "FAIL badout: stdout differs") {
-		return false
-	}
-	if !strings.Contains(mixed, "FAIL baderr: stderr differs") {
-		return false
-	}
-	if !strings.Contains(mixed, "status differs: got 3, want 0") {
-		return false
-	}
+	assert codeMixed == 1
+	assert strings.Contains(mixed, "ok good")
+	assert strings.Contains(mixed, "FAIL badout: stdout differs")
+	assert strings.Contains(mixed, "FAIL baderr: stderr differs")
+	assert strings.Contains(mixed, "status differs: got 3, want 0")
 
 	let memGood = fstest.NewMemory()
-	if !writeOneCaseFixture(memGood) {
-		return false
-	}
+	assert writeOneCaseFixture(memGood)
 	let recGood = io.NewRecorder()
 	let codeGood = with context {
 		exec.Runner: script,
@@ -270,7 +251,7 @@ law VerifyCasesJudgesStdoutStderrAndStatus(seed int) {
 	} {
 		RunVerifyExec([]string{"cases", "--cases=cases"}, "/ws", []string{}, "ergo")
 	}
-	codeGood == 0 && strings.Contains(recGood.Text(), "ok good")
+	assert codeGood == 0 && strings.Contains(recGood.Text(), "ok good")
 }
 
 func writeCasesFixture(mem fstest.Memory) bool {

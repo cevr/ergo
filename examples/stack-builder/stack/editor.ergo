@@ -73,13 +73,12 @@ type Edit =
 	| Nested{Part Part, Count int, Subs []Unit, Choice Part, Sub actor.Host[EditActor]}
 
 // CountStaysPositive: Less at a quantity of one is refused.
-law CountStaysPositive(n int) {
+test CountStaysPositive {
 	let s = Choosing{Part: fixture().Pages[0][0], Count: 1, Subs: []Unit{}}
 	match editStep(s, Less) {
 	case machines.Reject:
-		true
 	case _:
-		false
+		assert false
 	}
 }
 

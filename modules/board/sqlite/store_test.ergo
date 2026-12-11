@@ -174,7 +174,6 @@ func writeWithRetry(st Store, caller board.Caller, text string, now board.Timest
 	false
 }
 
-let crashSlotCounter = sync.NewRef(0)
 let suiteRunCounter = sync.NewRef(0)
 
 // SqliteSuite defines the file-backed SQLite provider verification harness:
@@ -317,8 +316,7 @@ type SqliteSuite {
 	// across every statement index (1..15) and at Commit (0), reopens from disk,
 	// and proves zero partial writes and full log/projection agreement.
 	law TestSqliteCrashAtomicity(seed int) {
-		let _ = seed
-		let slot = sync.Modify(crashSlotCounter, func(cur int) (int, int) { (cur + 1, cur % 16) })
+		let slot = ((seed % 16) + 16) % 16
 		let admins = board.SamplePrincipals()
 		let initial = board.InitialState(admins, 100)
 		let st0 = OpenAt("crash", admins, 100) catch {
@@ -407,8 +405,7 @@ type SqliteSuite {
 	// TestSqliteConcurrentWriters runs two independent WAL store handles on
 	// the same SQLite file concurrently and proves every write lands via
 	// expected-position serialization with zero lost writes.
-	law TestSqliteConcurrentWriters(round int) {
-		let _ = round
+	law TestSqliteConcurrentWriters() {
 		let admins = board.SamplePrincipals()
 		let initial = board.InitialState(admins, 100)
 		let stA = OpenAt("concurrent", admins, 100) catch {

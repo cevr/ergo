@@ -138,24 +138,19 @@ func asLitMsg(prog mir.Program) string {
 // when no '.', 'e', 'E', 'n' or 'N' occurs) and a slice's []E{e0, e1},
 // so nb2 writes them too: 2 is "2.0", 1.5 stays "1.5", and a []uint8 is
 // "[]uint8{1, 2}".
-law AssertFloatAndByteSliceLiteralsLower(n int) {
+test AssertFloatAndByteSliceLiteralsLower {
 	let entries = []string{"WholeFloatFails", "FractionalFloatFails", "ByteSliceFails"}
 	let want = []string{"left 2.0, right 1.5", "left 1.5, right 2.5", "left []uint8{1, 2}, right []uint8{3, 4}"}
 	for i, entry in entries {
 		let (mp, err) = asLitLower(entry)
 		assert err == ""
-		let prog = match mp {
+		match mp {
 		case option.Some as p:
-			p.Value
+			assert strings.Contains(asLitMsg(p.Value), want[i])
 		case option.None:
-			return false
-		}
-		let msg = asLitMsg(prog)
-		if !strings.Contains(msg, want[i]) {
-			return false
+			assert false
 		}
 	}
-	true
 }
 
 // MutFieldArgumentBesideItsRecord: f(&s.xs, s) passes s as it was: the
