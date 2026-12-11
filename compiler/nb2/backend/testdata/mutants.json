@@ -540,6 +540,16 @@
       "to": "\tfor oi, o in outcomes {\n\t\tif false && metas[oi].IsPrelude {\n\t\t\tcontinue\n\t\t}\n",
       "rule": "Wide scoreboard totals skip prelude outcomes so lowering prelude bodies into reachNode never distorts non-prelude function counts.",
       "killers": ["compiler/nb2/backend:law:ScoreResolvesPreludeAliasCallees"]
+    },
+    {
+      "name": "backend-score-inline-intrinsic-keeps-ordinary-generic",
+      "origin": "wf10 NB2-SCORE-EXCLUDES-INLINE-INTRINSICS-FROM-UNINSTANTIATED r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "isInlineIntrinsic",
+      "from": "\tif dep.Path == \"core\" && isCoreIntrinsic(name) {\n\t\treturn true\n\t}\n",
+      "to": "\tif dep.Path == \"core\" {\n\t\treturn true\n\t}\n",
+      "rule": "The inline-intrinsic exclusion keeps an ordinary core generic (core.UnusedCore) in Uninstantiated: only the named slice and map intrinsics are skipped.",
+      "killers": ["compiler/nb2/backend:law:ScoreOmitsInlineIntrinsicsFromUninstantiated"]
     }
   ]
 }

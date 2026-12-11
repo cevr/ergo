@@ -1,5 +1,9 @@
+import compiler/check/bind
+import compiler/check/load
 import compiler/check/modcheck
+import compiler/check/types
 import compiler/driver
+import compiler/syntax
 import fs
 import fstest
 import slices
@@ -133,4 +137,70 @@ test CausesSortedDescending {
 	assert iKind >= 0 && iSmall > iKind
 	assert iCall >= 0 && iRec > iCall
 	assert causeTablesSum(md)
+}
+
+// ScoreOmitsInlineIntrinsicsFromUninstantiated: the scoreboard does not
+// report as uninstantiated the generic declarations fromcheck lowers
+// inline at every call site and never queues a mir.Func body for: core's
+// slice and map intrinsics, the hash and embedded builtins, and the
+// WireOmittable and WireNullable WireForm claim markers. An ordinary
+// uncalled generic (the app's and core's own) is still reported.
+law ScoreOmitsInlineIntrinsicsFromUninstantiated(n int) {
+	let coreSrc = strings.Join([]string{
+		"extern go github.com/cevr/ergo/runtime/v1.Reserve func reserveSlice[T own](xs own []T, extra int) []T",
+		"extern go append func Append[T own](xs own []T, e own T) []T",
+		"extern go github.com/cevr/ergo/runtime/v1.Reserve func Reserve[T own](xs own []T, extra int) []T",
+		"extern go github.com/cevr/ergo/runtime/v1.SlicesSlice func sliceWindow[T](xs []T, i int, j int) []T",
+		"extern go github.com/cevr/ergo/runtime/v1.SlicesSlice func Slice[T](xs []T, i int, j int) []T",
+		"extern go github.com/cevr/ergo/runtime/v1.SlicesTake func sliceTakeAt[T](xs []T, i int) (T, []T)",
+		"extern go github.com/cevr/ergo/runtime/v1.SlicesTake func TakeAt[T](xs []T, i int) (T, []T)",
+		"extern go github.com/cevr/ergo/runtime/v1.SlicesConcat func sliceConcat[T](xs []T, ys []T) []T",
+		"extern go github.com/cevr/ergo/runtime/v1.SlicesRepeat func sliceRepeat[T](xs []T, n int) []T",
+		"extern go github.com/cevr/ergo/runtime/v1.Get func mapGet[K comparable, V](m Map[K, V], k K) (V, bool)",
+		"extern go github.com/cevr/ergo/runtime/v1.Get func Get[K comparable, V](m Map[K, V], k K) (V, bool)",
+		"extern go github.com/cevr/ergo/runtime/v1.Put func mapPut[K comparable, V](m Map[K, V], k K, v V) Map[K, V]",
+		"extern go github.com/cevr/ergo/runtime/v1.Put func Put[K comparable, V](m Map[K, V], k K, v V) Map[K, V]",
+		"extern go delete func Delete[K comparable, V](m Map[K, V], k K) Map[K, V]",
+		"extern go github.com/cevr/ergo/runtime/v1.MapTake func mapTake[K comparable, V](m Map[K, V], k K) (V, bool, Map[K, V])",
+		"extern go github.com/cevr/ergo/runtime/v1.MapTake func Take[K comparable, V](m Map[K, V], k K) (V, bool, Map[K, V])",
+		"extern go github.com/cevr/ergo/runtime/v1.MapsClone func mapClone[K comparable, V](m Map[K, V]) Map[K, V]",
+		"extern go github.com/cevr/ergo/runtime/v1.MapsClone func Clone[K comparable, V](m Map[K, V]) Map[K, V]",
+		"func UnusedCore[T](x T) T { x }",
+	}, "\n") + "\n"
+	let mapsSrc = "// Hash returns the hash of k.\n//\n// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n"
+	let embedSrc = "// File embeds the asset matched by pattern as type T.\n//\n// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n"
+	let codecSrc = "// WireOmittable marks an omittable field.\n//\n// ergo:alias WireOmittable\ntype WireOmittable {}\n\n// WireNullable marks a nullable field.\n//\n// ergo:alias WireNullable\ntype WireNullable {}\n"
+	let jsonSrc = strings.Join([]string{
+		"import codec",
+		"type Absent {}",
+		"type Present[T] { Value T }",
+		"type Optional[T] = Absent | Present[T]",
+		"type Null {}",
+		"type NonNull[T] { Value T }",
+		"type Nullable[T] = Null | NonNull[T]",
+		"func WireForm[T](x Optional[T]) codec.WireOmittable { codec.WireOmittable }",
+		"func WireForm[T](x Nullable[T]) codec.WireNullable { codec.WireNullable }",
+	}, "\n") + "\n"
+	let appSrc = strings.Join([]string{
+		"import core",
+		"import maps",
+		"import embed",
+		"import json",
+		"type Msg { Tag json.Optional[string], Maybe json.Nullable[int] }",
+		"func UseAppend(xs []int) []int { core.Append(xs, \(n % 7)) }",
+		"func UseHashing(_ maps.Hashing[string]) int { 0 }",
+		"func UseFS(_ embed.FS) int { 0 }",
+		"func Unused[T](x T) T { x }",
+	}, "\n") + "\n"
+	let uCore = load.UnitOf(load.TablesOf("", "@pkg core core 1\n"), []bind.File{bind.File{Name: "core.ergo", Parsed: syntax.Parse(coreSrc)}}, []string{"core/core.ergo"})
+	let uMaps = load.UnitOf(load.TablesOf("", "@pkg maps maps 1\n"), []bind.File{bind.File{Name: "maps.ergo", Parsed: syntax.Parse(mapsSrc)}}, []string{"maps/maps.ergo"})
+	let uEmbed = load.UnitOf(load.TablesOf("", "@pkg embed embed 1\n"), []bind.File{bind.File{Name: "embed.ergo", Parsed: syntax.Parse(embedSrc)}}, []string{"embed/embed.ergo"})
+	let uCodec = load.UnitOf(load.TablesOf("", "@pkg codec codec 1\n"), []bind.File{bind.File{Name: "codec.ergo", Parsed: syntax.Parse(codecSrc)}}, []string{"codec/codec.ergo"})
+	let uJson = load.UnitOf(load.TablesOf("", "@pkg json json 1\n"), []bind.File{bind.File{Name: "json.ergo", Parsed: syntax.Parse(jsonSrc)}}, []string{"json/json.ergo"})
+	let uApp = load.UnitOf(load.TablesOf("", "@pkg app app 1\n"), []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}}, []string{"app/app.ergo"})
+	let prog = load.LoadAll([]load.Unit{uCore, uMaps, uEmbed, uCodec, uJson, uApp}, []types.Iface{}, 1)
+	let cl = BuildClosureOf(prog, "app")
+	let (build, wide) = SelfScorePair(prog, "", cl)
+	let want = []string{"app.Unused", "core.UnusedCore"}
+	build.Uninstantiated.Len() == want.Len() && wide.Uninstantiated.Len() == want.Len() && slices.Contains(build.Uninstantiated, want[0]) && slices.Contains(build.Uninstantiated, want[1]) && slices.Contains(wide.Uninstantiated, want[0]) && slices.Contains(wide.Uninstantiated, want[1])
 }

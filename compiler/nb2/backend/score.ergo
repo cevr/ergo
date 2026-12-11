@@ -100,6 +100,9 @@ type declMeta {
 	IsExtern    bool,
 	IsBuiltin   bool,
 	IsPrelude   bool,
+	// InlineIntrinsic marks a generic declaration fromcheck lowers inline
+	// at every call site and never queues a mir.Func body for.
+	InlineIntrinsic bool,
 }
 
 type memberOpSpec {
@@ -305,6 +308,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 			let isFunc = isNonExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
 			let isExtern = isExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
 			let isBuiltin = isBuiltinWrapper(dep.K.Parsed[fnDecl.File], fnDecl.Decl)
+			let inlineIntrinsic = isInlineIntrinsic(dep, fnDecl, name)
 			let isGeneric = fnDecl.Params.Len() > 0
 			let (roleIdx, roleName, isMemberLaw) = if isPrelude { (-1, "", false) } else { scoreMemberLawOwner(dep, fnDecl) }
 			let roleKey = if isMemberLaw { dep.Path + "." + roleName } else { "" }
@@ -327,7 +331,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 			}
 			let dKey = "\(at)#\(fi)"
 			metaByKey = metaByKey.Put(dKey, metas.Len())
-			metas = metas.Append(declMeta{At: at, Fi: fi, Pkg: dep.Path, Name: name, DeclKey: dKey, IsFunc: isFunc, IsGeneric: isGeneric, IsMemberLaw: isMemberLaw, RoleKey: roleKey, InBuild: inBuild, IsExtern: isExtern, IsBuiltin: isBuiltin, IsPrelude: isPrelude})
+			metas = metas.Append(declMeta{At: at, Fi: fi, Pkg: dep.Path, Name: name, DeclKey: dKey, IsFunc: isFunc, IsGeneric: isGeneric, IsMemberLaw: isMemberLaw, RoleKey: roleKey, InBuild: inBuild, IsExtern: isExtern, IsBuiltin: isBuiltin, IsPrelude: isPrelude, InlineIntrinsic: inlineIntrinsic})
 		}
 	}
 	let providersByRole = collectMemberProviders(p, byPath, roleByKey)
@@ -548,7 +552,9 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				[]int{}
 			}
 			if is.Len() == 0 {
-				uninst = uninst.Append(o.Pkg + "." + o.Name)
+				if !metas[oi].InlineIntrinsic {
+					uninst = uninst.Append(o.Pkg + "." + o.Name)
+				}
 				continue
 			}
 			total = total + 1
@@ -624,8 +630,14 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		Reach:          emptyReach(),
 		Tier:           emptyTier(),
 	}
+	let mut inlineKeys = Map[string, bool]{}
+	for m in metas {
+		if m.IsGeneric && m.InlineIntrinsic {
+			inlineKeys = inlineKeys.Put(m.DeclKey, true)
+		}
+	}
 	let mut build = if hasCl {
-		filterScoreboard(outcomes, insts, instByDecl, cl, pkgErrs)
+		filterScoreboard(outcomes, insts, instByDecl, cl, pkgErrs, inlineKeys)
 	} else {
 		wide
 	}
@@ -760,7 +772,7 @@ func instDisplayName(pb mut fromcheck.Pb, metas []declMeta, metaByKey Map[string
 	base + "[" + strings.Join(parts, ", ") + "]"
 }
 
-func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[string, []int], cl ClosureFilter, pkgErrs []string) Scoreboard {
+func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[string, []int], cl ClosureFilter, pkgErrs []string, inline Map[string, bool]) Scoreboard {
 	let mut bTotal = 0
 	let mut bLowered = 0
 	let mut bEmitted = 0
@@ -804,7 +816,9 @@ func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[
 				}
 			}
 			if buildIs.Len() == 0 {
-				bUninst = bUninst.Append(o.Pkg + "." + o.Name)
+				if inline.Get(o.DeclKey) == option.None {
+					bUninst = bUninst.Append(o.Pkg + "." + o.Name)
+				}
 				continue
 			}
 			bTotal = bTotal + 1
@@ -1299,6 +1313,106 @@ func isBuiltinWrapper(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
 	case _:
 		false
 	}
+}
+
+// builtinKindText is the NAME of the declaration d's "// ergo:builtin
+// NAME" doc line, "" when it carries none.
+func builtinKindText(p syntax.Parsed, d dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, d) {
+	case syntax.FuncDecl as fd:
+		if fd.Doc < 0 {
+			return ""
+		}
+		let text = syntax.SourceOf(p)[syntax.GroupPos(p, fd.Doc):syntax.GroupEnd(p, fd.Doc)]
+		for l in strings.Split(text, "\n") {
+			let t = strings.TrimSpace(l)
+			if strings.HasPrefix(t, "// ergo:builtin ") {
+				return strings.TrimSpace(t[16:])
+			}
+		}
+		""
+	case _:
+		""
+	}
+}
+
+// isCoreIntrinsic reports the name of one of core's generic slice and map
+// functions: fromcheck's seqs.ergo lowers every call of them to a MIR
+// OSlice*/OMap* instruction and never queues a mir.Func body.
+func isCoreIntrinsic(name string) bool {
+	match name {
+	case "Append" | "Clone" | "Delete" | "Get" | "Put" | "Reserve" | "Slice" | "Take" | "TakeAt":
+		true
+	case "mapClone" | "mapGet" | "mapPut" | "mapTake" | "reserveSlice" | "sliceConcat" | "sliceRepeat" | "sliceTakeAt" | "sliceWindow":
+		true
+	case _:
+		false
+	}
+}
+
+// isWireMarker reports d as a WireForm claim whose single result is
+// WireOmittable or WireNullable: the checker's codec protocol reads it for
+// the type it is declared on, and fromcheck encodes and decodes that type
+// from its wire facts, so no call ever reaches the marker.
+func isWireMarker(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+		return false
+	}
+	match syntax.ViewOf(p.Tree, d) {
+	case syntax.FuncDecl as fd:
+		if syntax.KindOf(p.Tree, fd.Type) != syntax.KFuncType {
+			return false
+		}
+		let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+		match dense.Unpack(ft.Results) {
+		case option.Some{Value: rs}:
+			if syntax.KindOf(p.Tree, rs) != syntax.KFieldList {
+				return false
+			}
+			let fields = syntax.FieldListOf(p.Tree, rs).List
+			if syntax.Len(fields) != 1 {
+				return false
+			}
+			let f0 = syntax.Item(p.Tree, fields, 0)
+			if syntax.KindOf(p.Tree, f0) != syntax.KField {
+				return false
+			}
+			match dense.Unpack(syntax.FieldOf(p.Tree, f0).Type) {
+			case option.Some{Value: rt}:
+				let nm = match syntax.ViewOf(p.Tree, rt) {
+				case syntax.SelectorExpr as se:
+					syntax.NameText(p, se.Sel)
+				case syntax.Name:
+					syntax.NameText(p, rt)
+				case _:
+					""
+				}
+				nm == "WireOmittable" || nm == "WireNullable"
+			case option.None:
+				false
+			}
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// isInlineIntrinsic reports a generic declaration fromcheck lowers inline
+// at every call site and never queues a mir.Func body for: core's slice
+// and map intrinsics, the hash and embedded builtins, and the WireForm
+// claim markers. It has no instance to count, so it is not an
+// uninstantiated generic.
+func isInlineIntrinsic(dep expr.Dep, fnDecl expr.Fn, name string) bool {
+	if dep.Path == "core" && isCoreIntrinsic(name) {
+		return true
+	}
+	let kind = builtinKindText(dep.K.Parsed[fnDecl.File], fnDecl.Decl)
+	if kind == "hash" || kind == "embedded" {
+		return true
+	}
+	name == "WireForm" && isWireMarker(dep.K.Parsed[fnDecl.File], fnDecl.Decl)
 }
 
 // builtinBody is r, or when the refused function is a builtin wrapper
