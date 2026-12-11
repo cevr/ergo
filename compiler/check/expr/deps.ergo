@@ -113,6 +113,25 @@ func imported(s mut store.Store, k Pkg, path string, name string, args []dense.I
 	if f >= 0 { some(store.TForeign(s, f)) } else { option.None }
 }
 
+// ImportedPortsTypeArguments: a dependency's instance of an Ergo
+// import's generic type ports with its type arguments (imported).
+test ImportedPortsTypeArguments {
+	let (s0, k0) = loadSrc("import a\nfunc f() int { 1 }\n")
+	let mut s = s0
+	let mut k = k0
+	k.Ifaces = []types.Iface{types.Iface{Name: "", Path: "a", Decls: []types.IfaceDecl{types.IfaceDecl{Name: "Box", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false}}, Types: s0, Roles: []types.Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []types.Foreign{}, Refs: []types.RoleRef{}, Reexports: []types.Reexport{}, Reach: []types.Foreign{}, ReachRoles: []string{}}}
+	k.Deps = []Dep{}
+	let t = store.TBasic(&s, bBool)
+	let args = []dense.ID[store.TKey]{t, t}
+	let got = match imported(&s, k, "a", "Box", args) {
+	case option.Some[dense.ID[store.TKey]] as v:
+		store.OperandsOf(s, v.Value)
+	case option.None:
+		[]dense.ID[store.TKey]{}
+	}
+	assert got == args
+}
+
 // port is the type dt of the dependency d's pool as a type of s's pool:
 // a type d declares, or reads from one of its Ergo imports, is k's
 // reference into that package's interface (imported); one d reads from
@@ -274,6 +293,32 @@ func importedField(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name strin
 		}
 	}
 	option.None
+}
+
+// ImportedFieldSubstitutesArgs: an import's generic record's field has
+// its type with the record's type arguments (importedField).
+test ImportedFieldSubstitutesArgs {
+	let (ds, ka) = loadSrc("type Box[T] { v T }\n")
+	let (s0, k0) = loadSrc("import a\nfunc f() int { 1 }\n")
+	let mut s = s0
+	let mut k = k0
+	k.Ifaces = []types.Iface{types.Iface{Name: "", Path: "a", Decls: []types.IfaceDecl{types.IfaceDecl{Name: "Box", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false}}, Types: s0, Roles: []types.Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []types.Foreign{}, Refs: []types.RoleRef{}, Reexports: []types.Reexport{}, Reach: []types.Foreign{}, ReachRoles: []string{}}}
+	k.Deps = []Dep{Dep{Path: "a", S: ds, K: ka}}
+	let t = store.TBasic(&s, bBool)
+	let sentinel = store.TParam(&s, 0)
+	let ty = match imported(&s, k, "a", "Box", []dense.ID[store.TKey]{t}) {
+	case option.Some[dense.ID[store.TKey]] as v:
+		v.Value
+	case option.None:
+		sentinel
+	}
+	let got = match importedField(&s, k, ty, "v", -1) {
+	case option.Some[dense.ID[store.TKey]] as v:
+		v.Value
+	case option.None:
+		sentinel
+	}
+	assert got == t
 }
 
 // portFn is fn, a function of k's dep di, with its signature and its
