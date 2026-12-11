@@ -470,7 +470,9 @@ fs/mapped Maps.DescriptorMapsTheFile	TestStdMappedLawsRun
 fs/mapped Maps.DirIsNotRegular	TestStdMappedLawsRun
 fs/mapped Maps.OverLimitIsTooLarge	TestStdMappedLawsRun
 fs/mapped Maps.ReplacedIsNotSame	TestStdMappedLawsRun
+fstest AppendAddsOnePart	none
 fstest AppendConcatenates	TestFSMemoryAgreesWithHost
+fstest AppendsKeepOrder	none
 fstest Confined.EachCaseStartsEmpty	TestFSConfinedLaws
 fstest Confined.InsideIsWritten	TestFSConfinedLaws
 fstest Confined.OutsideIsDenied	TestFSConfinedLaws
@@ -842,6 +844,7 @@ os Self.PidIsPositive	TestStdHostLawsHold
 os SelfAgreesWithGo	none
 os UserDirFollowsGo	none
 os ExitStatusReturnsZeroAndMapsNonZeroToCode	none
+os ExitCodeIsRefined	none
 os/host CPUPercentInvariants	TestStdHostLawsRun
 os/host CmdlineParsing	TestStdHostLawsRun
 os/host FindProcessFindsOrFails	TestStdHostLawsRun
@@ -1612,4 +1615,5 @@ toml FromJSONAgreesWithGo	none
 rpc ExitsAgreesWithGo	none
 rpc ParseAgreesWithGo	none
 rpc ReadExitAgreesWithGo	none
+rpc FramedAnswerStreamsExitLines	none
 log ContextBodiesReadTheTask	none
