@@ -5958,8 +5958,8 @@
       "name": "atlas-kernel-reader-does-not-interrupt-a-cut",
       "origin": "ATLAS-KERNEL-COMPUTING-CELL-HEARS-ITS-HOST",
       "file": "modules/atlas/kernel/worker/step.ergo",
-      "from": "\t\t\tif c.Cell != \"\" {\n\t\t\t\tVM.Interrupt(c.Cell)\n\t\t\t}\n",
-      "to": "",
+      "from": "\t\t\tif c.Cell != \"\" {\n\t\t\t\tVM.Interrupt(c.Cell)\n",
+      "to": "\t\t\tif false && c.Cell != \"\" {\n\t\t\t\tVM.Interrupt(c.Cell)\n",
       "rule": "The worker's reader tells the VM of a cut as it reads it, so a computing cell stops and the cut is answered.",
       "anchor": {
         "tests": [
