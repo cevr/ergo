@@ -345,6 +345,12 @@
       "lowerer": 1,
       "typecheck": 7
     },
+    "TestFileStatNeedsOnlyAmbient": {
+      "body": 4,
+      "lower": 1,
+      "lowerer": 2,
+      "typecheck": 7
+    },
     "TestFilepathRuns": {},
     "TestFlagForeignHandle": {},
     "TestFlagLaws": {},
