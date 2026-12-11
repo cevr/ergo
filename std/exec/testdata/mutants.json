@@ -1,0 +1,21 @@
+{
+  "about": "Mutants of std exec, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "exec-withenvfrom-inherited-wins",
+      "origin": "wf10 STD-EXEC-ENV",
+      "file": "std/exec/exec.ergo",
+      "from": "\tfor k, v in env {\n\t\tout[k] = v\n\t}\n\tfor k, v in c.Env {\n\t\tout[k] = v\n\t}\n\tCommand{..c, Env: out}",
+      "to": "\tfor k, v in c.Env {\n\t\tout[k] = v\n\t}\n\tfor k, v in env {\n\t\tout[k] = v\n\t}\n\tCommand{..c, Env: out}",
+      "rule": "WithEnvFrom keeps a Command's own entry over an inherited one (law WithEnvFromKeepsOwn, run in place by the std laws step).",
+      "killers": [
+        "std/exec:law:WithEnvFromKeepsOwn"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:WithEnvFromKeepsOwn"
+        ]
+      }
+    }
+  ]
+}
