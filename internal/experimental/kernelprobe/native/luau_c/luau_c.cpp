@@ -1587,9 +1587,14 @@ int protect(lua_State* L, lua_CFunction f, void* ud) {
 
 // collect runs a full collection, so the next cell does not start at the
 // limit after one that reached it. A collection may itself allocate (a
-// shrunk string table), so it runs protected too.
+// shrunk string table), so it runs protected too, with the limit lifted for
+// its run: the protected call allocates its closure, and a VM left at its
+// limit could otherwise never collect.
 void collect(kp_session* s) {
+    size_t limit = s->heap_limit;
+    s->heap_limit = SIZE_MAX;
     protect(s->L, l_full_collect, nullptr);
+    s->heap_limit = limit;
 }
 
 kp_session* session_of(lua_State* L) {
