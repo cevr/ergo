@@ -24,8 +24,8 @@ func Start(_ Luau, cell string, code string, given worker.Given) worker.Stop nee
 }
 
 // GivenText is what the host gives a cell, as the ABI's JSON text: its
-// compute, its listing (each tool's input as the text it came in) and the
-// tools its agent is denied.
+// compute, its listing (each tool's input as the text it came in), the
+// tools its agent is denied and the host's clock (0: none given).
 func GivenText(given worker.Given) string {
 	let mut tools = []string{}
 	for t in given.Tools {
@@ -41,7 +41,7 @@ func GivenText(given worker.Given) string {
 	for w in given.Withheld {
 		withheld = withheld.Append("{\"id\":" + worker.Quote(w.ID) + ",\"reason\":" + worker.Quote(w.Reason) + "}")
 	}
-	"{\"computeMs\":" + strconv.Itoa(given.ComputeMs) + ",\"outputChars\":" + strconv.Itoa(given.OutputChars) + ",\"tools\":[" + strings.Join(tools, ",") + "],\"withheld\":[" + strings.Join(withheld, ",") + "]}"
+	"{\"computeMs\":" + strconv.Itoa(given.ComputeMs) + ",\"outputChars\":" + strconv.Itoa(given.OutputChars) + ",\"tools\":[" + strings.Join(tools, ",") + "],\"withheld\":[" + strings.Join(withheld, ",") + "],\"clock\":" + strconv.FormatInt(given.Clock, 10) + "}"
 }
 
 func Settle(_ Luau, n int, ok bool, value json.Value) needs go.Foreign {

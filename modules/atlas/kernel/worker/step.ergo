@@ -451,7 +451,7 @@ law AToolNotListedFailsWithItsReason(k int where 0 <= k && k <= 4, w int where 0
 	let name = if choice == 2 && k > 0 { listing[0] } else if choice == 0 && w > 0 { withheld[0].ID } else { "missing" }
 	let vm = NewScripted()
 	with context { VM: vm } {
-		let given = Given{ComputeMs: 0, OutputChars: 0, Tools: tools, Withheld: withheld}
+		let given = Given{ComputeMs: 0, OutputChars: 0, Tools: tools, Withheld: withheld, Clock: 0}
 		let (_, out) = feed(opened(), EvalFrame{Cell: "c", Code: "call " + name, Tools: listing, Given: given})
 		if slices.Contains(listing, name) {
 			return callOutIDs(out).Len() == 1 && callOf(out, "c") != ""
