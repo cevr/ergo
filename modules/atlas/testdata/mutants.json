@@ -5974,7 +5974,7 @@
       "name": "atlas-kernel-reader-does-not-interrupt-the-end-of-input",
       "origin": "ATLAS-KERNEL-COMPUTING-CELL-HEARS-ITS-HOST",
       "file": "modules/atlas/kernel/worker/step.ergo",
-      "from": "\tVM.Interrupt(\"\")\n\tframes.End()\n}\n\n// ACutEndsACellTheHostInterrupted",
+      "from": "\tif !closed {\n\t\tVM.Interrupt(\"\")\n\t}\n\tframes.End()\n}\n\n// ACutEndsACellTheHostInterrupted",
       "to": "\tframes.End()\n}\n\n// ACutEndsACellTheHostInterrupted",
       "rule": "At the end of its input the worker tells the VM the host is gone, so it exits 0 though its cell never yields (W17, W18).",
       "anchor": {

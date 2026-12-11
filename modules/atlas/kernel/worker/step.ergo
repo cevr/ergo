@@ -139,9 +139,11 @@ func HeardFrames() int { 4096 }
 // point and the cut, answered in its turn, finds it open (a cut heard while
 // the cell waits is answered as before). A close is answered in its turn,
 // as every frame is: the frames before it are answered first, so a close
-// does not end a cell that never ends (the host sends it when no cell runs).
-// The end of the input tells the VM the host is gone, and a computing cell
-// ends the process with 0 at its next interrupt point (W18).
+// does not end a cell that never ends (the host sends it when no cell runs),
+// and the end of the input after it is the host's close of the pipe, not
+// its death. The end of the input with no close before it tells the VM the
+// host is gone, and a computing cell ends the process with 0 at its next
+// interrupt point (W18).
 func hear(frames queue.Queue[HostFrame]) needs io.Stdin | VM {
 	let mut closed = false
 	for line in io.Stdin.Lines() {
@@ -169,7 +171,9 @@ func hear(frames queue.Queue[HostFrame]) needs io.Stdin | VM {
 			closed = true
 		}
 	}
-	VM.Interrupt("")
+	if !closed {
+		VM.Interrupt("")
+	}
 	frames.End()
 }
 

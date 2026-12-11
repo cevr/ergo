@@ -24,8 +24,9 @@ const notHeard = "a computing cell did not hear its host: the worker reads stand
 // cut are answered before it, in order (the worker answers each frame once
 // the VM stops, so the test sends the cut without waiting for the cell's
 // started frame); a close is answered in its turn, after every cell queued
-// before it; the end of the input ends the worker with status 0 though its
-// cell never yields. It builds and runs the worker because the question is two OS threads, the reader task
+// before it (the end of the input after a close is the host's close of
+// the pipe); the end of the input with no close ends the worker with
+// status 0 though its cell never yields. It builds and runs the worker because the question is two OS threads, the reader task
 // and the VM in its cgo call, over a real pipe: the laws' scripted VM
 // computes nothing and takes its frames in the order a law gives them, so no
 // Ergo test holds a cell computing while the host writes.
@@ -119,13 +120,6 @@ func TestWorkerComputingCellHearsItsHost(t *testing.T) {
 	}
 	exitsZero(t, queued, "the host sent close after its cells")
 
-	// (f) A close does not end a cell that never ends; the end of the input
-	// that follows does.
-	closed := openWorker(t, bin)
-	closed.send(limitedEval("forever", "while true do end", 3600000))
-	closed.send(`{"type":"close"}`)
-	closed.stdin.Close()
-	exitsZero(t, closed, "the host sent close and its input ended")
 }
 
 // started reads the started frame of cell id. The worker writes a host
