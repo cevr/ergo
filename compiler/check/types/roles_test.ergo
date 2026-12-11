@@ -122,7 +122,7 @@ law GoImportAliasAndRoleShapesHold(n int) {
 	let mut resS = bind.Collect("res", []bind.File{bind.File{Name: "r.ergo", Parsed: resP}})
 	let resExt = ExtOf(resS, []Iface{depIface})
 	let resKinds = SolveKinds(resS, resParsed, resExt)
-	let resForeign = []Foreign{Foreign{Qual: "-", Name: "WireWrongKind", Arity: 0, Path: "", Print: "WireWrongKind", Key: "WireWrongKind", Variants: []int{}}}
+	let resForeign = []Foreign{Foreign{Qual: "-", Name: "WireWrongKind", Arity: 0, Path: "", Print: "WireWrongKind", Key: "WireWrongKind", Variants: []int{}, VarArgs: [][]int{}}}
 	let resEnv = NewEnv(resS, resParsed, resP, []string{}, resKinds, resExt, resForeign, []Iface{depIface})
 	let resEnvT = NewEnv(resS, resParsed, resP, []string{"T"}, resKinds, resExt, resForeign, []Iface{depIface})
 	let resNames = Names{Params: []string{"T"}, Foreign: resForeign, Pkg: "", Deps: []Iface{depIface}}

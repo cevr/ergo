@@ -12,7 +12,7 @@ type Request = boardapi.Request
 func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
 
 // Names are the tools' names, one per operation of board.Api, in its order.
-let Names = []string{"whoami", "boards", "channels", "channel-create", "actors", "read", "search", "post", "thread-reply", "edit", "delete", "react", "label", "ask", "ask-withdraw", "tasks-list", "tasks-create", "tasks-plan", "tasks-claim", "tasks-renew", "tasks-release", "tasks-complete", "tasks-fail", "tasks-block", "tasks-unblock", "tasks-reopen", "tasks-assign", "tasks-needs", "tasks-cancel", "grants", "grant-explain", "grant-create", "grant-revoke", "board-create", "board-rename", "board-archive", "trust-update"}
+let Names = []string{"whoami", "boards", "channels", "channel-create", "actors", "read", "search", "events", "wait", "post", "thread-reply", "edit", "delete", "react", "label", "ask", "ask-withdraw", "tasks-list", "tasks-create", "tasks-plan", "tasks-claim", "tasks-renew", "tasks-release", "tasks-complete", "tasks-fail", "tasks-block", "tasks-unblock", "tasks-reopen", "tasks-assign", "tasks-needs", "tasks-cancel", "grants", "grant-explain", "grant-create", "grant-revoke", "board-create", "board-rename", "board-archive", "trust-update"}
 
 // Description is what the tool name does: its operation's doc comment,
 // or its signature (the hub's Doc).
@@ -32,6 +32,10 @@ func Description(name string) string {
 		boardapi.Doc(boardapi.ReadOp)
 	case "search":
 		boardapi.Doc(boardapi.SearchOp)
+	case "events":
+		boardapi.Doc(boardapi.EventsOp)
+	case "wait":
+		boardapi.Doc(boardapi.WaitOp)
 	case "post":
 		boardapi.Doc(boardapi.PostOp)
 	case "thread-reply":
@@ -116,6 +120,10 @@ func Input(name string) json.Value {
 		boardapi.Schema(boardapi.ReadOp)
 	case "search":
 		boardapi.Schema(boardapi.SearchOp)
+	case "events":
+		boardapi.Schema(boardapi.EventsOp)
+	case "wait":
+		boardapi.Schema(boardapi.WaitOp)
 	case "post":
 		boardapi.Schema(boardapi.PostOp)
 	case "thread-reply":
@@ -200,6 +208,10 @@ func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.U
 		rpc.Tagged("ReadRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "search":
 		rpc.Tagged("SearchRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "events":
+		rpc.Tagged("EventsRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "wait":
+		rpc.Tagged("WaitRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "post":
 		rpc.Tagged("PostRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "thread-reply":
@@ -287,6 +299,10 @@ func Arguments(r Request) (string, json.Value) {
 		("read", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.SearchRequest as x:
 		("search", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case boardapi.EventsRequest as x:
+		("events", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case boardapi.WaitRequest as x:
+		("wait", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.PostRequest as x:
 		("post", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.ThreadReplyRequest as x:
@@ -370,6 +386,10 @@ func Show(o boardapi.Outcome) json.Value fails mcp.ToolError {
 		case boardapi.ReadReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.SearchReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case boardapi.EventsReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case boardapi.WaitReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.PostReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
@@ -544,6 +564,12 @@ func ReadAnswer(r Request, result mcp.Called) boardapi.Outcome fails rpc.Transpo
 		case boardapi.SearchRequest:
 			let v = try rpc.Decode[board.SearchReply]("value", text)
 			boardapi.Done{Reply: boardapi.SearchReply{Value: v}}
+		case boardapi.EventsRequest:
+			let v = try rpc.Decode[board.EventsReply]("value", text)
+			boardapi.Done{Reply: boardapi.EventsReply{Value: v}}
+		case boardapi.WaitRequest:
+			let v = try rpc.Decode[board.WaitReply]("value", text)
+			boardapi.Done{Reply: boardapi.WaitReply{Value: v}}
 		case boardapi.PostRequest:
 			let v = try rpc.Decode[board.PostReply]("value", text)
 			boardapi.Done{Reply: boardapi.PostReply{Value: v}}
@@ -773,6 +799,46 @@ func ReadAnswer(r Request, result mcp.Called) boardapi.Outcome fails rpc.Transpo
 				boardapi.Rejected{Failure: boardapi.Invalid{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the tool search answered an undeclared failure: " + text}
+			}
+		case boardapi.EventsRequest:
+			match rpc.TagOf(text) {
+			case "Unauthenticated":
+				let e = try rpc.Decode[board.Unauthenticated]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Unauthenticated{E: e}}
+			case "Gone":
+				let e = try rpc.Decode[board.Gone]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Gone{E: e}}
+			case "BoardNotFound":
+				let e = try rpc.Decode[board.BoardNotFound]("failure", text)
+				boardapi.Rejected{Failure: boardapi.BoardNotFound{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[board.StoreFailed]("failure", text)
+				boardapi.Rejected{Failure: boardapi.StoreFailed{E: e}}
+			case "Invalid":
+				let e = try rpc.Decode[board.Invalid]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Invalid{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool events answered an undeclared failure: " + text}
+			}
+		case boardapi.WaitRequest:
+			match rpc.TagOf(text) {
+			case "Unauthenticated":
+				let e = try rpc.Decode[board.Unauthenticated]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Unauthenticated{E: e}}
+			case "Gone":
+				let e = try rpc.Decode[board.Gone]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Gone{E: e}}
+			case "BoardNotFound":
+				let e = try rpc.Decode[board.BoardNotFound]("failure", text)
+				boardapi.Rejected{Failure: boardapi.BoardNotFound{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[board.StoreFailed]("failure", text)
+				boardapi.Rejected{Failure: boardapi.StoreFailed{E: e}}
+			case "Invalid":
+				let e = try rpc.Decode[board.Invalid]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Invalid{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool wait answered an undeclared failure: " + text}
 			}
 		case boardapi.PostRequest:
 			match rpc.TagOf(text) {

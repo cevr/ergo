@@ -48,8 +48,9 @@ func defRow(o objfmt.Object, sym uint32, pos mir.Pos) debug.Def {
 // place carries it into the object's line rows and debug.WriteELF64 writes
 // it to .debug_line: every PC from here to the next recorded position
 // resolves to pos.File:pos.Line. A function with no declaration in hand
-// (an empty file) records nothing. MIR instructions carry no position of
-// their own yet, so pos is the function's declaration (mir.Func.Pos).
+// (an empty file) records nothing. emitFunc records the declaration for
+// the prologue and each instruction's own statement where it differs
+// (mir.InsPos, mir.Func.CodePos).
 func linePos[E objfmt.Emitter](e mut E, pos mir.Pos) {
 	if pos.File != "" && pos.Line > 0 {
 		e.Pos(pos.File, uint32(pos.Line), uint32(pos.Col), true)

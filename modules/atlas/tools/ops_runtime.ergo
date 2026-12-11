@@ -211,39 +211,6 @@ func KillCell(p ScriptedKernelPort, cellID string) fails kernel.KernelError {
 	p.Engine.Kill(cellID)
 }
 
-// LuauKernelPort adapts kernel.LuauEngine to the KernelPort capability.
-type LuauKernelPort {
-	Engine kernel.LuauEngine,
-} implements KernelPort
-
-// Name returns the underlying Luau engine name.
-func Name(p LuauKernelPort) string { p.Engine.EngineName() }
-
-// RunCell executes one cell via kernel.RunCellWithEngine on the Luau engine.
-func RunCell(p LuauKernelPort, reg handles.Registry, req kernel.EvalRequest) (handles.Registry, kernel.EvalResult) fails kernel.KernelError {
-	kernel.RunCellWithEngine(p.Engine, reg, req)
-}
-
-// SnapshotSession captures bindings from the Luau engine.
-func SnapshotSession(p LuauKernelPort, sessionID handle.SessionID) kernel.SnapshotBlob fails kernel.KernelError {
-	p.Engine.Snapshot(sessionID)
-}
-
-// RestoreSession restores a snapshot on the Luau engine.
-func RestoreSession(p LuauKernelPort, sessionID handle.SessionID, blob kernel.SnapshotBlob) kernel.RestoreResult fails kernel.KernelError {
-	p.Engine.Restore(sessionID, blob)
-}
-
-// CutCell triggers a cut on the Luau engine.
-func CutCell(p LuauKernelPort, cellID string, reason kernel.CutReason) kernel.CutReport fails kernel.KernelError {
-	p.Engine.Cut(cellID, reason)
-}
-
-// KillCell kills a running cell on the Luau engine.
-func KillCell(p LuauKernelPort, cellID string) fails kernel.KernelError {
-	p.Engine.Kill(cellID)
-}
-
 type kernelEnv {
 	Args    KernelArgs,
 	State   ToolState,

@@ -1,3 +1,4 @@
+import compiler/check/bind
 import compiler/check/expr
 import compiler/check/types
 import compiler/syntax
@@ -33,7 +34,7 @@ func Prelude(p Program) ([]types.Ext, []types.Foreign) {
 				at = at.Append(foreign.Len())
 				let print = if dc.Alias { dc.Print } else { dc.Name }
 				let key = if dc.Alias { dc.Key } else { path + "." + dc.Name }
-				foreign = foreign.Append(types.Foreign{Qual: if hidden { "@prelude" } else { "-" }, Name: dc.Name, Arity: dc.Kinds.Len(), Path: path, Print: print, Key: key, Variants: []int{}})
+				foreign = foreign.Append(types.Foreign{Qual: if hidden { "@prelude" } else { "-" }, Name: dc.Name, Arity: dc.Kinds.Len(), Path: path, Print: print, Key: key, Variants: []int{}, VarArgs: [][]int{}})
 				if dc.Kinds.Len() > 0 {
 					ext = ext.Append(types.Ext{Head: if hidden { "@prelude." + dc.Name } else { dc.Name }, Kinds: dc.Kinds})
 				}
@@ -48,7 +49,7 @@ func Prelude(p Program) ([]types.Ext, []types.Foreign) {
 						vs = vs.Append(at[v])
 					}
 				}
-				foreign[at[i]] = types.Foreign{..foreign[at[i]], Variants: vs}
+				foreign[at[i]] = types.Foreign{..foreign[at[i]], Variants: vs, VarArgs: types.KeptParams(dc, at)}
 			}
 			break
 		}
@@ -57,10 +58,32 @@ func Prelude(p Program) ([]types.Ext, []types.Foreign) {
 	// go.Ref[T]): no import declares it.
 	for name in []string{"Any", "Error", "Foreign", "Ref"} {
 		let arity = if name == "Ref" { 1 } else { 0 }
-		foreign = foreign.Append(types.Foreign{Qual: "go", Name: name, Arity: arity, Path: "go", Print: "go." + name, Key: "go." + name, Variants: []int{}})
+		foreign = foreign.Append(types.Foreign{Qual: "go", Name: name, Arity: arity, Path: "go", Print: "go." + name, Key: "go." + name, Variants: []int{}, VarArgs: [][]int{}})
 	}
 	ext = ext.Append(types.Ext{Head: "go.Ref", Kinds: []int{bit("type")}})
 	(ext, foreign)
+}
+
+// PreludeHoldsTablesAndGoQualifier: the foreign tables hold option's
+// Option, collections' Seq and the prelude's own exported types from the
+// loaded bootstrap packages, and the universe's go qualifier (Any, Error,
+// Foreign, Ref) whether or not they are loaded.
+law PreludeHoldsTablesAndGoQualifier() {
+	let opt = UnitOf(TablesOf("", "@pkg option option 1\n"), []bind.File{parseBindFile("option.ergo", "type Option { V int }\n")}, []string{"std/option/option.ergo"})
+	let col = UnitOf(TablesOf("", "@pkg collections collections 1\n"), []bind.File{parseBindFile("collections.ergo", "type Seq { V int }\n")}, []string{"std/collections/collections.ergo"})
+	let pre = UnitOf(TablesOf("", "@pkg prelude prelude 1\n"), []bind.File{parseBindFile("prelude.ergo", "type Thing { V int }\n")}, []string{"std/prelude/prelude.ergo"})
+	let p = LoadAll([]Unit{opt, col, pre}, []types.Iface{}, 1)
+	let (_, foreign) = Prelude(p)
+	hasForeign(foreign, "-", "Option", "option") && hasForeign(foreign, "-", "Seq", "collections") && hasForeign(foreign, "-", "Thing", "prelude") && hasForeign(foreign, "go", "Foreign", "go") && hasForeign(foreign, "go", "Error", "go") && hasForeign(foreign, "go", "Any", "go") && hasForeign(foreign, "go", "Ref", "go")
+}
+
+func hasForeign(foreign []types.Foreign, qual string, name string, path string) bool {
+	for f in foreign {
+		if f.Qual == qual && f.Name == name && f.Path == path {
+			return true
+		}
+	}
+	false
 }
 
 func exported(name string) bool { name.Len() > 0 && name[0] >= 65 && name[0] <= 90 }

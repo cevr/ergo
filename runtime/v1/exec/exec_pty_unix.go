@@ -487,7 +487,16 @@ func execPollDetachedOS(pid int, start int64) (int, int, int, bool, string, erro
 		if execRunning(pid, start) {
 			return execOutcomeRunning, 0, 0, false, "", nil
 		}
-		return execOutcomeRunning, 0, 0, false, "", nil
+		// The child has ended (a zombie or already reaped by its reap
+		// goroutine), which closes entry.done right after the kernel reap.
+		// Poll does not reap by itself (a second wait4 would steal the
+		// status from that goroutine's cmd.Wait), so it answers the record,
+		// as ergo_exec_poll_detached sweeps an ended child before it looks.
+		<-entry.done
+		entry.mu.Lock()
+		st, sg = entry.status, entry.signal
+		entry.mu.Unlock()
+		return execOutcomeExited, st, sg, false, "", nil
 	}
 	if st, sg, reaped := tryReapChildIfMatch(pid, start); reaped {
 		return execOutcomeExited, st, sg, false, "", nil

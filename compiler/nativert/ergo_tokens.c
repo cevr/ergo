@@ -15,7 +15,8 @@
    it names: 0 for the host, 1 for a timeline.
 
    A TestDirectory is the test runner's folder (prelude.TestAmbient's
-   folder()): only the runner makes one, so no row here makes one and a
+   folder()): only the runner makes one (ergo_testdir_open, which the
+   native test runner's case folder calls), so no row makes one and a
    native program holds one only where a runner gives it; Name is its
    absolute path. */
 
@@ -81,6 +82,19 @@ typedef struct ErgoTestDir {
 void ergo_testdir_drop_payload(void *h) {
     ErgoTestDir *d = (ErgoTestDir *)h;
     ergo_rc_drop((void *)d->dir, NULL);
+}
+
+/* ergo_testdir_open(path): a TestDirectory naming the folder at path, as
+   the test runner makes one for a case (runtime/v1.OpenTestDirectory).
+   The cell owns a counted copy of path's bytes, so a path that is a
+   static literal (the native runner's) is never dropped as a block. */
+void *ergo_testdir_open(ErgoStr path) {
+    ErgoStr own = ergo_host_text(path.ptr, path.len);
+    ErgoTestDir *d = (ErgoTestDir *)ergo_rc_alloc((uint64_t)sizeof(ErgoTestDir), 0u, ERGO_RC_FLAG_SHARED);
+    d->drop = ergo_testdir_drop_payload;
+    d->dir = own.ptr;
+    d->len = own.len;
+    return d;
 }
 
 /* TestDirectory.Name(): the folder's absolute path, as a string of its

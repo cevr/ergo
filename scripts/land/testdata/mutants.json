@@ -189,6 +189,16 @@
       "sh",
       "{root}/scripts/land/dry.sh",
       "37"
+    ],
+    "dry-38": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "38"
+    ],
+    "dry-39": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "39"
     ]
   },
   "mutants": [
@@ -374,8 +384,8 @@
       "name": "land-cheap-last",
       "origin": "wf10 HOST-SCRIPTS r2 (Landing 441 failed at minute 73 on a 21-second check)",
       "file": "scripts/land/land.sh",
-      "from": "  lander_cheap && caller_lines && lander_agree\n",
-      "to": "  caller_lines && lander_cheap && lander_agree\n",
+      "from": "  lander_cheap && caller_lines && lander_agree && lander_fixpoint\n",
+      "to": "  caller_lines && lander_cheap && lander_agree && lander_fixpoint\n",
       "rule": "The lander's cheap checks run before the heads' lines; nb2agree runs last.",
       "killers": [
         "command:dry-9"
@@ -385,8 +395,8 @@
       "name": "land-agree-first",
       "origin": "wf10 HOST-SCRIPTS r2 (nb2agree is the longest check)",
       "file": "scripts/land/land.sh",
-      "from": "  lander_cheap && caller_lines && lander_agree\n",
-      "to": "  lander_cheap && lander_agree && caller_lines\n",
+      "from": "  lander_cheap && caller_lines && lander_agree && lander_fixpoint\n",
+      "to": "  lander_cheap && lander_agree && caller_lines && lander_fixpoint\n",
       "rule": "nb2agree runs after the heads' lines.",
       "killers": [
         "command:dry-9"
@@ -852,9 +862,31 @@
       "name": "land-agree-trigger-narrows-to-nb2-std",
       "origin": "wf10 X-LAND-AGREE-TRIGGER-AND-BASE-FF r1",
       "file": "scripts/land/land.sh",
-      "from": "  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)\" ] || return 0\n",
-      "to": "  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std)\" ] || return 0\n",
-      "rule": "lander_agree runs nb2agree whenever a candidate diff touches compiler/nb2, std, compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, or compiler/nativeabi.",
+      "from": "  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)\" ]\n",
+      "to": "  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std)\" ]\n",
+      "rule": "native_changed, the trigger of lander_agree and lander_fixpoint, holds whenever a candidate diff touches compiler/nb2, std, compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, or compiler/nativeabi.",
+      "killers": [
+        "command:dry-29"
+      ]
+    },
+    {
+      "name": "land-fixpoint-dropped-from-the-chain",
+      "origin": "wf10 NB2-STAGE2-SELF-BUILD-FIXPOINT-IS-HELD-BY-THE-LANDER r2",
+      "file": "scripts/land/land.sh",
+      "from": "  lander_cheap && caller_lines && lander_agree && lander_fixpoint\n",
+      "to": "  lander_cheap && caller_lines && lander_agree\n",
+      "rule": "light_verify runs nb2fixpoint (stage 2 == stage 3) after nb2agree.",
+      "killers": [
+        "command:dry-9"
+      ]
+    },
+    {
+      "name": "land-fixpoint-trigger-narrowed",
+      "origin": "wf10 NB2-STAGE2-SELF-BUILD-FIXPOINT-IS-HELD-BY-THE-LANDER r2",
+      "file": "scripts/land/land.sh",
+      "from": "lander_fixpoint() {\n  native_changed || return 0\n",
+      "to": "lander_fixpoint() {\n  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std)\" ] || return 0\n",
+      "rule": "lander_fixpoint runs on native_changed, the same trigger as nb2agree's, so compiler/check, compiler/eval, compiler/nativert, compiler/objfmt and compiler/nativeabi each trigger it.",
       "killers": [
         "command:dry-29"
       ]
@@ -1088,6 +1120,72 @@
       "rule": "A pre-flight runs the candidate's steps and every Done in its trial lane, never in the hub's checkout.",
       "killers": [
         "command:dry-35"
+      ]
+    },
+    {
+      "name": "land-preflight-stops-at-first-conflict",
+      "origin": "wf10 LAND-PREFLIGHT-ALL-CONFLICTS-PARALLEL-DONES-AND-NATIVE-EXTERNS r1 (a batch's second source conflict waited a whole pre-flight; state.md:4463)",
+      "file": "scripts/land/land.sh",
+      "from": "        if [ -n \"$bt_src\" ]; then\n          echo \"CONFLICT in source ($bt_b): $bt_src\" >&2\n          bt_bad=1\n          continue\n        fi\n",
+      "to": "        if [ -n \"$bt_src\" ]; then\n          echo \"CONFLICT in source ($bt_b): $bt_src\" >&2\n          return 2\n        fi\n",
+      "rule": "A strict pre-flight inspects every head in one pass: it names each source conflict, leaves each conflicting head out of the running trial tree, tests the rest, and returns 2 once.",
+      "killers": [
+        "command:dry-38"
+      ]
+    },
+    {
+      "name": "land-preflight-dones-drop-red",
+      "origin": "wf10 LAND-PREFLIGHT-ALL-CONFLICTS-PARALLEL-DONES-AND-NATIVE-EXTERNS r1 (the Dones run concurrently; each red must still be recorded in input order)",
+      "file": "scripts/land/land.sh",
+      "from": "    pd_r=2\n    [ ! -f \"$PF_DONE_FILE.$pd_i.rc\" ] || pd_r=$(cat \"$PF_DONE_FILE.$pd_i.rc\")\n    echo \"exit $pd_r $(now)\"\n    [ \"$pd_r\" = 0 ] || pf_red \"$pd_r\" \"--done-for $pd_b: $pd_c\" \"$pd_b\"\n",
+      "to": "    pd_r=2\n    [ ! -f \"$PF_DONE_FILE.$pd_i.rc\" ] || pd_r=$(cat \"$PF_DONE_FILE.$pd_i.rc\")\n    echo \"exit $pd_r $(now)\"\n",
+      "rule": "A pre-flight's concurrent Dones keep their exit codes: a red one is still recorded with its branch and fails the pre-flight.",
+      "killers": [
+        "command:dry-38"
+      ]
+    },
+    {
+      "name": "land-native-externs-check-skipped",
+      "origin": "wf10 LAND-PREFLIGHT-ALL-CONFLICTS-PARALLEL-DONES-AND-NATIVE-EXTERNS r1 (an invalid std/native.externs row stopped Landing 503 in pre-flight, state.md:4463)",
+      "file": "scripts/land/land.sh",
+      "from": "  echo \"-- native externs: changed ($(printf '%s\\n' \"$ne_changed\" | tr '\\n' ' '))\"\n  seamed \"${LAND_NATIVE_EXTERNS:-}\" \"$NATIVE_EXTERNS\"\n",
+      "to": "  echo \"-- native externs: changed ($(printf '%s\\n' \"$ne_changed\" | tr '\\n' ' '))\"\n",
+      "rule": "A landing that changes std/native.externs or std/native.laws runs TestNativeExternRowsResolve in the candidate, so an invalid row fails before the hub or origin moves.",
+      "killers": [
+        "command:dry-39"
+      ]
+    },
+    {
+      "name": "land-std-surface-coverage-not-run",
+      "origin": "wf10 LAND-STD-CHECKS-RUN-THE-SURFACE-ENUMERATIONS r1 (TestStdCoverageIsTotal was red on main after Landing 502: no landing ran it)",
+      "file": "scripts/land/land.sh",
+      "from": "|TestStdCoverageIsTotal|",
+      "to": "|",
+      "rule": "The std line's -run names TestStdCoverageIsTotal: a head that changes what std exports lands only after the test that enumerates that surface passes.",
+      "killers": [
+        "command:dry-9"
+      ]
+    },
+    {
+      "name": "land-std-surface-clauses-not-run",
+      "origin": "wf10 LAND-STD-CHECKS-RUN-THE-SURFACE-ENUMERATIONS r1 (TestExternArgumentClauses was red on main after Landing 501: no landing ran it)",
+      "file": "scripts/land/land.sh",
+      "from": "|TestExternArgumentClauses'",
+      "to": "'",
+      "rule": "The std line's -run names TestExternArgumentClauses: a head that changes a std extern's clauses lands only after the test that enumerates them passes.",
+      "killers": [
+        "command:dry-9"
+      ]
+    },
+    {
+      "name": "land-std-surface-sealing-not-run",
+      "origin": "wf10 LAND-STD-CHECKS-RUN-THE-SURFACE-ENUMERATIONS r1 (TestSealingIsTheVisibilityRule was red on main after Landing 502: no landing ran it)",
+      "file": "scripts/land/land.sh",
+      "from": "SEAL_RUN='TestSealingIsTheVisibilityRule'",
+      "to": "SEAL_RUN=''",
+      "rule": "The lander runs TestSealingIsTheVisibilityRule in the check package on its own line: a head that changes what std seals lands only after the sealing enumeration passes.",
+      "killers": [
+        "command:dry-9"
       ]
     }
   ]

@@ -8,5 +8,6 @@ models/grants    # exhaustive BFS state-machine model search
 models/retry     # exhaustive BFS state-machine model search
 models/schedule  # exhaustive BFS state-machine model search
 models/signin    # exhaustive BFS state-machine model search
+models/subscriptions # exhaustive BFS state-machine model search
 models/syncflow  # exhaustive BFS state-machine model search
 models/tasks     # exhaustive BFS state-machine model search

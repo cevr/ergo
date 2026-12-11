@@ -1,10 +1,15 @@
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
+import compiler/nativert
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import slices
 import strings
@@ -796,6 +801,108 @@ func recordWired(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], row dense.ID[sto
 		return
 	}
 	fail refuse("fails: no decode row recorded at a call whose row writes wired[T] (checker)")
+}
+
+// recordWiredNeeds keeps, for the call n of a callee whose needs row is
+// row (its type parameters standing for sub) and writes wired[P] while
+// its fails row does not (the callee decodes P itself and catches the
+// failures, as testing.WireRoundTrips and rpc.Decode do), the row of
+// decode[A] the checker recorded at n (Typer.WiredDecodeByNeeds), A sub's
+// argument for P: wiredFails reads it in the instance's body.
+func recordWiredNeeds(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], row dense.ID[store.TKey], sub []int) fails Refused {
+	let s = (try typedOf(pb, fb)).S
+	let mut params = []int{}
+	for m in store.OperandsOf(s, row) {
+		if store.KindOfType(s, m) == store.KWiredNeeds {
+			let p = store.OperandsOf(s, m)[0]
+			params = params.Append(if store.KindOfType(s, p) == store.KParam && store.ArgOf(s, p) < sub.Len() { sub[store.ArgOf(s, p)] } else { -1 })
+		}
+	}
+	if params.Len() == 0 {
+		return
+	}
+	let at = try pnode(pb, fb, n)
+	let mut rows = [][]dense.ID[store.TKey]{}
+	for w in (try typedOf(pb, fb)).T.WiredDecodeByNeeds {
+		if w.Call == at {
+			rows = rows.Append(w.Errs)
+		}
+	}
+	// The checker records one row per wired[P] the callee needs, in that
+	// order, and none for a P whose wire form it does not read: matched
+	// by position only when it recorded each.
+	if rows.Len() != params.Len() {
+		return
+	}
+	for i in 0..params.Len() {
+		let a = params[i]
+		if a < 0 || pb.wired.Get(pb.tab.Types[a].Key) != option.None {
+			continue
+		}
+		let mut exp = []int{}
+		for e in rows[i] {
+			let xs = if store.KindOfType(s, e) == store.KWired { try wiredFails(pb, s, e, fb.subst) } else { rowElems(pb, try typeIn(pb, fb.pkg, e, fb.subst)) }
+			for x in xs {
+				if !slices.Contains(exp, x) {
+					exp = exp.Append(x)
+				}
+			}
+		}
+		pb.wired = pb.wired.Put(pb.tab.Types[a].Key, exp)
+		wireParts(pb, a, exp, []int{})
+	}
+}
+
+// wiredNeedsPrelude is the prelude WiredNeedsOnlyCallerRecordsDecodeRow
+// mounts: the shape failures a decode row names.
+let wiredNeedsPrelude = `type WireWrongKind { Path string, Want string }
+type WireMissingField { Path string, Field string }
+type WireUnknownTag { Path string, Tag string }
+
+func wireWrongKind(e WireWrongKind) fails WireWrongKind          { e }
+func wireMissingField(e WireMissingField) fails WireMissingField { e }
+func wireUnknownTag(e WireUnknownTag) fails WireUnknownTag       { e }
+`
+
+// WiredNeedsOnlyCallerRecordsDecodeRow: g only needs wired[T] and catches
+// the failures of dec[T], whose row is wired[T]; a call g[A] records the
+// row of decode[A] (recordWiredNeeds), so the instance dec[A] fails
+// exactly that row: WireWrongKind for an int, and WireMissingField for a
+// record, and WireUnknownTag for a union of records, the seed's choice.
+law WiredNeedsOnlyCallerRecordsDecodeRow(seed int) {
+	let k = (seed%3 + 3) % 3
+	let arg = []string{"int", "Pair", "Req"}[k]
+	let want = []string{"WireWrongKind", "WireMissingField WireWrongKind", "WireMissingField WireUnknownTag WireWrongKind"}[k]
+	let src = "type Pair { A int, B string }\n\ntype Add { Delta int }\n\ntype Read {}\n\ntype Req = Add | Read\n\nfunc dec[T wire](n int) int fails wired[T] needs wired[T] { n }\n\nfunc g[T wire](n int) int needs wired[T] {\n\tdec[T](n) catch {\n\tcase _:\n\t\t-1\n\t}\n}\n\nfunc Main(argc int) int { g[" + arg + "](argc) }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", wiredNeedsPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		assert r.Checked
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let mut got = []string{}
+		for f in prog.Funcs {
+			if strings.HasPrefix(f.Name, "m.dec") {
+				let mut names = []string{}
+				for t in f.Fails {
+					names = names.Append(prog.Types.Types[t].Name)
+				}
+				got = got.Append(strings.Join(slices.Sort(names), " "))
+			}
+		}
+		assert got == []string{want}
+		got == []string{want}
+	}
 }
 
 // wireParts gives each type a value of t holds (its elements, fields,

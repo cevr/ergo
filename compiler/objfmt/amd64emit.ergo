@@ -121,6 +121,27 @@ func Load(a mut Amd64Asm, dst uint8, base uint8, disp int, width int, signed boo
 	emitMemDisp32(&a.Code, dst, base, d)
 }
 
+// LoadThread is mov dst, fs:[off]: the fs segment prefix (64), REX.W,
+// 8B /r with ModRM mod 00 rm 100 and SIB 25 (no base, no index), then off
+// as an absolute disp32.
+func LoadThread(a mut Amd64Asm, dst uint8, off int) {
+	if !a.x64Ok("LoadThread", "dst", dst) {
+		return
+	}
+	let d = match a.x64Disp32("LoadThread", "off", off) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return
+	}
+	a.Code.U8(uint32(0x64))
+	emitRex(&a.Code, true, dst, uint8(0), uint8(0))
+	a.Code.U8(uint32(0x8B))
+	emitModRM(&a.Code, uint32(0), dst, uint8(4))
+	a.Code.U8(uint32(0x25))
+	a.Code.U32(bits.Unsigned32(d))
+}
+
 func Store(a mut Amd64Asm, src uint8, base uint8, disp int, width int) {
 	if !a.x64Ok("Store", "src", src) || !a.x64Ok("Store", "base", base) {
 		return

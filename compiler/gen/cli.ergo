@@ -761,7 +761,81 @@ law GenCliMcpApiContractsHold(doc string) {
 	true
 }
 
-test CliGeneratesSingleAndMultiOp {
+law CliWordsAndJsonFallbackHold(seed bool) {
+	let mut st = NewSpecTable()
+	let mut ot = NewOpTable()
+	let mut ft = NewFieldTable()
+	let mut tp = NewTypePool()
+	let sid = AddSpec(&st, "example/svc", "svc", "Svc")
+	let tidStr = AllocType(&tp, TypeBasic)
+	tp.BasicOrd[tidStr] = uint8(2)
+	tp.ExprText[tidStr] = "string"
+	tp.PrintText[tidStr] = "string"
+	tp.UnderlyingText[tidStr] = "string"
+	let tidSlice = AllocType(&tp, TypeSlice)
+	tp.ElemType[tidSlice] = tidStr
+	tp.ExprText[tidSlice] = "[]string"
+	tp.PrintText[tidSlice] = "[]string"
+	tp.UnderlyingText[tidSlice] = "[]string"
+	let tidObj = AllocType(&tp, TypeStruct)
+	tp.PkgPath[tidObj] = "example/svc"
+	tp.PkgName[tidObj] = "svc"
+	tp.TypeName[tidObj] = "Obj"
+	tp.ExprPkgPath[tidObj] = "example/svc"
+	tp.ExprPkgName[tidObj] = "svc"
+	tp.ExprText[tidObj] = "svc.Obj"
+	tp.PrintText[tidObj] = "svc.Obj"
+	tp.UnderlyingText[tidObj] = "svc.Obj"
+	tp.WireForm[tidObj] = WireMembers
+	let objSt = ft.Count
+	let _ = AddField(&ft, FieldRecord, tidObj, "A", "A", "a", false, tidStr, true, false, false, "")
+	tp.FieldStart[tidObj] = objSt
+	tp.FieldLen[tidObj] = uint32(1)
+	let tidNote = AllocType(&tp, TypeStruct)
+	tp.PkgPath[tidNote] = "example/svc"
+	tp.PkgName[tidNote] = "svc"
+	tp.TypeName[tidNote] = "Note"
+	tp.ExprPkgPath[tidNote] = "example/svc"
+	tp.ExprPkgName[tidNote] = "svc"
+	tp.ExprText[tidNote] = "svc.Note"
+	tp.PrintText[tidNote] = "svc.Note"
+	tp.UnderlyingText[tidNote] = "svc.Note"
+	let noteSt = ft.Count
+	let _ = AddField(&ft, FieldRecord, tidNote, "Obj", "Obj", "obj", false, tidObj, true, false, false, "")
+	tp.FieldStart[tidNote] = noteSt
+	tp.FieldLen[tidNote] = uint32(1)
+	let oidQ = AddOp(&ot, sid, "Query", "query", "")
+	let qSt = ft.Count
+	let _ = AddField(&ft, FieldParam, oidQ, "id", "Id", "id", false, tidStr, true, false, false, "")
+	let _ = AddField(&ft, FieldParam, oidQ, "words", "Words", "words", false, tidSlice, true, false, false, "")
+	ot.ParamStart[oidQ] = qSt
+	ot.ParamLen[oidQ] = uint32(2)
+	ot.ResultType[oidQ] = tidSlice
+	let oidS = AddOp(&ot, sid, "Send", "send", "")
+	let sSt = ft.Count
+	let _ = AddField(&ft, FieldParam, oidS, "note", "Note", "note", false, tidNote, true, false, false, "")
+	ot.ParamStart[oidS] = sSt
+	ot.ParamLen[oidS] = uint32(1)
+	ot.ResultType[oidS] = tidStr
+	st.OpStart[sid] = uint32(0)
+	st.OpLen[sid] = uint32(2)
+	st.ContractDigest[sid] = "sha256:0000"
+	let mut sc = NewScratch()
+	let g = GenerateCLI(st, ot, ft, tp, sid, "example/svc/svcapi", &sc) catch {
+	case GenError:
+		assert false
+		GeneratedPkg{Dir: "", FileNames: []string{}, FileTexts: []string{}, Marker: GenMarker{Kind: "", Generator: "", Subjects: []string{}, Contract: "", Digest: ""}}
+	}
+	let text = g.FileTexts[0]
+	assert strings.Contains(text, "flag.Remaining(\"words\"")
+	assert strings.Contains(text, "slices.Concat(out, x.Words)")
+	assert strings.Contains(text, "flag.RequiredString(\"obj-json\"")
+	assert !strings.Contains(text, "flag.RequiredString(\"obj\"")
+	assert !strings.Contains(text, "\"obj.a\"")
+	seed == seed
+}
+
+law CliGeneratesSingleAndMultiOp(seed bool) {
 	let mut st = NewSpecTable()
 	let mut ot = NewOpTable()
 	let mut ft = NewFieldTable()
@@ -789,4 +863,5 @@ test CliGeneratesSingleAndMultiOp {
 	}
 	assert g.Dir == "svccli" && strings.Contains(g.FileTexts[0], "let c = commandPing()")
 	assert strings.Contains(g.FileTexts[0], "out = out.Append(\"--\")")
+	seed == seed
 }

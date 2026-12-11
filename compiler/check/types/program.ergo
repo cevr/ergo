@@ -13,7 +13,8 @@ import strings
 // IfaceDecl is one declaration of a package, by its index in the store:
 // its name, whether it is a type, the solved kinds of its bracket
 // parameters (none for a non-generic one), a union's variants (decl
-// indices; none for any other type), and, for an alias (types.md, Unions
+// indices; none for any other type), a generic union's VariantParams
+// (the parameter indexes each variant takes), and, for an alias (types.md, Unions
 // 7), its target's text and sort key as its package resolves it. An
 // importer reads an alias as that text: its target may name a package
 // the importer does not import, which no XRef of the importer names.
@@ -23,7 +24,7 @@ import strings
 // gives (an extern, on any host route): an importer reads whether a
 // reference to it may be a value (grammar.md, Extern). Generic is whether
 // the declaration is a function with bracket parameters.
-type IfaceDecl { Name string, Type bool, Kinds []int, Variants []int, Alias bool, Print string, Key string, Harness string, Extern bool, Generic bool }
+type IfaceDecl { Name string, Type bool, Kinds []int, Variants []int, VarArgs [][]int, Alias bool, Print string, Key string, Harness string, Extern bool, Generic bool }
 
 // Iface is a package's types as its importers read them: its path, the
 // name its types print with (its path's last element), and its
@@ -115,7 +116,7 @@ func IdentityIfaces(ifaces []Iface) []Iface {
 	for ifc in ifaces {
 		let mut ds = []IfaceDecl{}
 		for d in ifc.Decls {
-			ds = ds.Append(IfaceDecl{Name: d.Name, Type: false, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false})
+			ds = ds.Append(IfaceDecl{Name: d.Name, Type: false, Kinds: []int{}, Variants: []int{}, VarArgs: [][]int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false})
 		}
 		out = out.Append(Iface{Path: ifc.Path, Name: ifc.Name, Decls: ds, Types: empty, Roles: []Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []Foreign{}, Refs: []RoleRef{}, Reexports: []Reexport{}, Reach: []Foreign{}, ReachRoles: []string{}})
 	}
@@ -152,6 +153,7 @@ func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, for
 		let isType = store.KindName(int(store.DeclOf(s, d).Kind)) == "type"
 		let mut ks = []int{}
 		let mut vs = []int{}
+		let mut vps = [][]int{}
 		let mut alias = false
 		let mut print = ""
 		let mut key = ""
@@ -172,10 +174,11 @@ func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, for
 			case option.None:
 			}
 			vs = variantDecls(s, files, d)
+			vps = if vs.Len() > 0 { VariantParams(s, files, d) } else { [][]int{} }
 			harness = Harness(files, name)
 		}
 		let (hostBody, generic) = if isType { (false, false) } else { funcShape(s, d, files) }
-		ds = ds.Append(IfaceDecl{Name: name, Type: isType, Kinds: ks, Variants: vs, Alias: alias, Print: print, Key: key, Harness: harness, Extern: hostBody, Generic: generic})
+		ds = ds.Append(IfaceDecl{Name: name, Type: isType, Kinds: ks, Variants: vs, VarArgs: vps, Alias: alias, Print: print, Key: key, Harness: harness, Extern: hostBody, Generic: generic})
 	}
 	let mut roles = []Role{}
 	let mut claims = [][]store.ClaimLayout{}
@@ -299,7 +302,7 @@ func AliasEntries(s store.Store, deps []Iface) []Foreign {
 		let dep = deps[imp-1]
 		for x in dep.Decls {
 			if x.Alias && declOf(dep, x.Name) >= 0 {
-				out = out.Append(Foreign{Qual: store.DeclText(s, i), Name: x.Name, Arity: 0, Path: dep.Path, Print: x.Print, Key: x.Key, Variants: []int{}})
+				out = out.Append(Foreign{Qual: store.DeclText(s, i), Name: x.Name, Arity: 0, Path: dep.Path, Print: x.Print, Key: x.Key, Variants: []int{}, VarArgs: [][]int{}})
 			}
 		}
 	}
@@ -371,7 +374,7 @@ func reachOf(deps []Iface) []Foreign {
 					vs = vs.Append(at[v])
 				}
 			}
-			out = out.Append(Foreign{Qual: "@" + d.Path, Name: x.Name, Arity: x.Kinds.Len(), Path: d.Path, Print: d.Name + "." + x.Name, Key: d.Path + "." + x.Name, Variants: vs})
+			out = out.Append(Foreign{Qual: "@" + d.Path, Name: x.Name, Arity: x.Kinds.Len(), Path: d.Path, Print: d.Name + "." + x.Name, Key: d.Path + "." + x.Name, Variants: vs, VarArgs: KeptParams(x, at)})
 		}
 	}
 	// And what each dep reaches, block by block (its variants stay

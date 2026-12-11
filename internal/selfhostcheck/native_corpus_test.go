@@ -109,4 +109,3 @@ func goObserve(t *testing.T, ctx context.Context, bin string, e nativeEntry) nat
 	}
 	return nativeObs{Kind: "error", Text: fmt.Sprintf("status %d, stdout %q, stderr %q", status, stdout, stderr)}
 }
-

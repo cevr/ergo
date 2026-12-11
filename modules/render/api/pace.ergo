@@ -1,0 +1,12 @@
+// ScheduleOf is the pace due of a document at a time: the render Api's
+// door to demand-driven scheduling, with no reason pending.
+
+import github.com/cevr/ergo/modules/render/pace
+import github.com/cevr/ergo/modules/render/rig
+
+// ScheduleOf is pace.NextDueAt with nothing pending: when the next
+// frame of doc is owed after now, at a frame step of step.
+func ScheduleOf(doc rig.Doc, now rig.Rat, step rig.Rat) pace.NextDue {
+	let (due, _) = pace.NextDueAt(doc, now, step, []pace.Reason{})
+	due
+}

@@ -159,7 +159,7 @@ func unauthenticated(s Server) http.Response {
 	}
 }
 
-func dispatchRequest(s Server, req http.Request) http.Response fails http.Started needs http.Streaming {
+func dispatchRequest(s Server, req http.Request) http.Response fails http.Started needs http.Streaming | time.Scheduler {
 	if req.Path == "/healthz" && req.Method == "GET" {
 		if WriterActive(s.writer) {
 			return http.JSON(200, "{\"ok\":true}")
@@ -173,7 +173,7 @@ func dispatchRequest(s Server, req http.Request) http.Response fails http.Starte
 	case board.Unauthenticated:
 		return unauthenticated(s)
 	}
-	let handler = board.NewHandler(s.store, CallerOf(principal, req, s.identity.Name()), s.clock)
+	let handler = board.NewHandler(s.store, CallerOf(principal, req, s.identity.Name()), s.clock, newHubWaiter(s.hub, s.store, s.trace))
 	if req.Path == "/mcp" {
 		let opts = httpmcp.Options{
 			AllowedOrigins: []string{},
@@ -200,7 +200,7 @@ func HandleHTTP(s Server, req http.Request) http.Response needs time.Scheduler {
 		Steps: s.cfg.RequestStepLimit,
 		Bytes: 0,
 	}
-	process.Run(limits, func() http.Response {
+	process.Run(limits, func() http.Response needs time.Scheduler {
 		with context { http.Streaming: http.NewRecorder() } {
 			dispatchRequest(s, req) catch {
 			case http.Started:

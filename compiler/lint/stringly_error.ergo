@@ -1,0 +1,594 @@
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// stringlyPatternNames accumulates what a pattern binds: the failure
+// identifiers it binds as a whole failure (errs), the message-text
+// identifiers it binds from a Reason, Message or Text field (texts),
+// and every name it binds (bound), so a caller can stop the outer
+// bindings those names shadow.
+type stringlyPatternNames {
+	errs  []string,
+	texts []string,
+	bound []string,
+}
+
+func stringlyNameIn(list []string, name string) bool {
+	slices.Contains(list, name)
+}
+
+func stringlyAddName(list []string, name string) []string {
+	if name == "" || slices.Contains(list, name) {
+		return list
+	}
+	list.Append(name)
+}
+
+func stringlyAddNames(list []string, names []string) []string {
+	let mut out = list
+	for name in names {
+		out = stringlyAddName(out, name)
+	}
+	out
+}
+
+func stringlyRemoveName(list []string, name string) []string {
+	let mut out = []string{}
+	for s in list {
+		if s != name {
+			out = out.Append(s)
+		}
+	}
+	out
+}
+
+func stringlyRemoveNames(list []string, names []string) []string {
+	let mut out = list
+	for name in names {
+		out = stringlyRemoveName(out, name)
+	}
+	out
+}
+
+func stringlyIsFieldName(name string) bool {
+	name == "Reason" || name == "Message" || name == "Text"
+}
+
+func stringlyIsLowerName(name string) bool {
+	name.Len() > 0 && (ByteMask(name[0])&ByteLower) != 0
+}
+
+// stringlyPatternBindings reads the names the pattern node binds. A
+// binding `as e` binds the whole failure e; a bare lower-case name
+// (`case err:`) does the same, a type or variant name (upper case)
+// binds nothing. A record pattern's Reason, Message or Text field
+// binds its value as message text (`{Reason: r}` binds the text r);
+// any other field value binds its name without adding it as a failure
+// or as text. An or-pattern unions its alternatives' bindings.
+func stringlyPatternBindings(p syntax.Parsed, node dense.ID[syntax.Node], names stringlyPatternNames) stringlyPatternNames {
+	let t = p.Tree
+	let u = Unparen(t, node)
+	let k = syntax.KindOf(t, u)
+	if k == syntax.KAsPattern {
+		let ap = syntax.AsPatternOf(t, u)
+		let nm = syntax.NameText(p, ap.Name)
+		let mut out = names
+		if nm != "" && nm != "_" {
+			out.bound = stringlyAddName(out.bound, nm)
+			out.errs = stringlyAddName(out.errs, nm)
+		}
+		out = stringlyPatternBindings(p, ap.X, out)
+		return out
+	}
+	if k == syntax.KOrPattern {
+		let op = syntax.OrPatternOf(t, u)
+		let mut out = names
+		for i in 0..syntax.Len(op.Alts) {
+			out = stringlyPatternBindings(p, syntax.Item(t, op.Alts, i), out)
+		}
+		return out
+	}
+	if k == syntax.KTupleExpr {
+		let te = syntax.TupleExprOf(t, u)
+		let mut out = names
+		for i in 0..syntax.Len(te.Elts) {
+			out = stringlyPatternBindings(p, syntax.Item(t, te.Elts, i), out)
+		}
+		return out
+	}
+	if k == syntax.KCompositeLit {
+		let cl = syntax.CompositeLitOf(t, u)
+		let mut out = names
+		for i in 0..syntax.Len(cl.Elts) {
+			let elt = Unparen(t, syntax.Item(t, cl.Elts, i))
+			let ek = syntax.KindOf(t, elt)
+			if ek == syntax.KKeyValueExpr {
+				let kv = syntax.KeyValueExprOf(t, elt)
+				let key = syntax.NameText(p, kv.Key)
+				let val = Unparen(t, kv.Value)
+				if syntax.KindOf(t, val) == syntax.KIdent {
+					let vnm = syntax.NameText(p, val)
+					if vnm != "" && vnm != "_" {
+						out.bound = stringlyAddName(out.bound, vnm)
+						if stringlyIsFieldName(key) {
+							out.texts = stringlyAddName(out.texts, vnm)
+						}
+					}
+				} else {
+					out = stringlyPatternBindings(p, val, out)
+				}
+				continue
+			}
+			if ek == syntax.KIdent {
+				let nm = syntax.NameText(p, elt)
+				if nm != "" && nm != "_" && stringlyIsLowerName(nm) {
+					out.bound = stringlyAddName(out.bound, nm)
+					if stringlyIsFieldName(nm) {
+						out.texts = stringlyAddName(out.texts, nm)
+					}
+				}
+				continue
+			}
+			out = stringlyPatternBindings(p, elt, out)
+		}
+		return out
+	}
+	if k == syntax.KIdent {
+		let nm = syntax.NameText(p, u)
+		if nm != "" && nm != "_" && stringlyIsLowerName(nm) {
+			let mut out = names
+			out.bound = stringlyAddName(out.bound, nm)
+			out.errs = stringlyAddName(out.errs, nm)
+			return out
+		}
+		return names
+	}
+	return names
+}
+
+func stringlyArmPatternNames(p syntax.Parsed, types syntax.List) stringlyPatternNames {
+	let mut out = stringlyPatternNames{errs: []string{}, texts: []string{}, bound: []string{}}
+	for i in 0..syntax.Len(types) {
+		out = stringlyPatternBindings(p, syntax.Item(p.Tree, types, i), out)
+	}
+	out
+}
+
+func stringlyClauseBoundNames(p syntax.Parsed, list syntax.List) []string {
+	let names = stringlyArmPatternNames(p, list)
+	names.bound
+}
+
+func stringlyFuncParamNames(p syntax.Parsed, ft dense.ID[syntax.Node]) []string {
+	let t = p.Tree
+	let mut out = []string{}
+	if syntax.KindOf(t, ft) != syntax.KFuncType {
+		return out
+	}
+	let ps = syntax.FuncTypeOf(t, ft).Params
+	if syntax.KindOf(t, ps) != syntax.KFieldList {
+		return out
+	}
+	let fields = syntax.FieldListOf(t, ps).List
+	for i in 0..syntax.Len(fields) {
+		let field = syntax.FieldOf(t, syntax.Item(t, fields, i))
+		for j in 0..syntax.Len(field.Names) {
+			out = stringlyAddName(out, syntax.NameText(p, syntax.Item(t, field.Names, j)))
+		}
+	}
+	out
+}
+
+func stringlyDeclBoundNames(p syntax.Parsed, stmt dense.ID[syntax.Node]) []string {
+	let t = p.Tree
+	let mut out = []string{}
+	let u = Unparen(t, stmt)
+	if syntax.KindOf(t, u) != syntax.KDeclStmt {
+		return out
+	}
+	let decl = Unparen(t, syntax.DeclStmtOf(t, u).Decl)
+	if syntax.KindOf(t, decl) != syntax.KVarDecl {
+		return out
+	}
+	let spec = syntax.VarSpecOf(t, syntax.VarDeclOf(t, decl).Spec)
+	for i in 0..syntax.Len(spec.Names) {
+		let nm = syntax.NameText(p, syntax.Item(t, spec.Names, i))
+		if nm != "" && nm != "_" {
+			out = stringlyAddName(out, nm)
+		}
+	}
+	match dense.Unpack(spec.Pattern) {
+	case option.Some{Value: pat}:
+		let names = stringlyPatternBindings(p, pat, stringlyPatternNames{errs: []string{}, texts: []string{}, bound: out})
+		out = names.bound
+	case option.None:
+	}
+	return out
+}
+
+// stringlyIsErrorText reports whether node reads a bound failure's
+// message text: a destructured text binding, a Reason, Message or
+// Text projection of a bound failure, fmt.Sprint of a bound failure,
+// or a bound failure's String method.
+func stringlyIsErrorText(p syntax.Parsed, node dense.ID[syntax.Node], errs []string, texts []string) bool {
+	let t = p.Tree
+	let u = Unparen(t, node)
+	let k = syntax.KindOf(t, u)
+	if k == syntax.KIdent {
+		return stringlyNameIn(texts, syntax.NameText(p, u))
+	}
+	if k == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(t, u)
+		if !stringlyIsFieldName(syntax.NameText(p, se.Sel)) {
+			return false
+		}
+		return stringlyNameIn(errs, syntax.NameText(p, Unparen(t, se.X)))
+	}
+	if k == syntax.KCallExpr {
+		let fun = Unparen(t, syntax.CallExprOf(t, u).Fun)
+		if syntax.KindOf(t, fun) != syntax.KSelectorExpr {
+			return false
+		}
+		let se = syntax.SelectorExprOf(t, fun)
+		let qual = syntax.NameText(p, Unparen(t, se.X))
+		let sel = syntax.NameText(p, se.Sel)
+		if sel == "String" && stringlyNameIn(errs, qual) {
+			return true
+		}
+		if qual == "fmt" && (sel == "Sprint" || sel == "Sprintf" || sel == "Sprintln") {
+			let ce = syntax.CallExprOf(t, u)
+			for i in 0..syntax.Len(ce.Args) {
+				let arg = syntax.Item(t, ce.Args, i)
+				if stringlyNameIn(errs, syntax.NameText(p, Unparen(t, arg))) || stringlyIsErrorText(p, arg, errs, texts) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	false
+}
+
+func stringlyIsStringsCall(p syntax.Parsed, node dense.ID[syntax.Node], quals []string) bool {
+	let t = p.Tree
+	let u = Unparen(t, node)
+	if syntax.KindOf(t, u) != syntax.KCallExpr {
+		return false
+	}
+	let fun = Unparen(t, syntax.CallExprOf(t, u).Fun)
+	if syntax.KindOf(t, fun) != syntax.KSelectorExpr {
+		return false
+	}
+	let se = syntax.SelectorExprOf(t, fun)
+	let sel = syntax.NameText(p, se.Sel)
+	if sel != "Contains" && sel != "HasPrefix" && sel != "HasSuffix" && sel != "Index" && sel != "EqualFold" {
+		return false
+	}
+	stringlyNameIn(quals, syntax.NameText(p, Unparen(t, se.X)))
+}
+
+func stringlyIsNonemptyStringLit(p syntax.Parsed, node dense.ID[syntax.Node]) bool {
+	let t = p.Tree
+	let u = Unparen(t, node)
+	if syntax.KindOf(t, u) != syntax.KBasicLit {
+		return false
+	}
+	let tok = syntax.BasicLitOf(t, u).Tok
+	if syntax.TokKind(p, tok) != syntax.String {
+		return false
+	}
+	syntax.TokText(p, tok).Len() > 2
+}
+
+func stringlyIsTextComparison(p syntax.Parsed, node dense.ID[syntax.Node], errs []string, texts []string) bool {
+	let t = p.Tree
+	let u = Unparen(t, node)
+	if syntax.KindOf(t, u) != syntax.KBinaryExpr {
+		return false
+	}
+	let b = syntax.BinaryExprOf(t, u)
+	let op = syntax.TokKind(p, b.Op)
+	if op != syntax.Eql && op != syntax.Neq {
+		return false
+	}
+	(stringlyIsErrorText(p, b.X, errs, texts) && stringlyIsNonemptyStringLit(p, b.Y)) || (stringlyIsErrorText(p, b.Y, errs, texts) && stringlyIsNonemptyStringLit(p, b.X))
+}
+
+// stringlyExprHit reports whether the expression node decides on a
+// bound failure's message text: a strings search over that text, or
+// an equality against a non-empty string literal. A match on that
+// text itself is a hit. Nested catch arms, match cases and function
+// literals are read with the bindings they shadow.
+func stringlyExprHit(p syntax.Parsed, node dense.ID[syntax.Node], errs []string, texts []string, quals []string) bool {
+	let t = p.Tree
+	let u = Unparen(t, node)
+	let k = syntax.KindOf(t, u)
+	if k == syntax.KCallExpr && stringlyIsStringsCall(p, u, quals) {
+		let ce = syntax.CallExprOf(t, u)
+		for i in 0..syntax.Len(ce.Args) {
+			if stringlyIsErrorText(p, syntax.Item(t, ce.Args, i), errs, texts) {
+				return true
+			}
+		}
+	}
+	if k == syntax.KBinaryExpr && stringlyIsTextComparison(p, u, errs, texts) {
+		return true
+	}
+	if k == syntax.KFuncLit {
+		let fl = syntax.FuncLitOf(t, u)
+		let shadowed = stringlyFuncParamNames(p, fl.Type)
+		return stringlyExprHit(p, fl.Body, stringlyRemoveNames(errs, shadowed), stringlyRemoveNames(texts, shadowed), quals)
+	}
+	if k == syntax.KCatchExpr {
+		let ce = syntax.CatchExprOf(t, u)
+		if stringlyExprHit(p, ce.X, errs, texts, quals) {
+			return true
+		}
+		for ai in 0..syntax.Len(ce.Arms) {
+			let armNode = syntax.Item(t, ce.Arms, ai)
+			if syntax.KindOf(t, armNode) != syntax.KCatchArm {
+				continue
+			}
+			let arm = syntax.CatchArmOf(t, armNode)
+			let names = stringlyArmPatternNames(p, arm.Types)
+			let armErrs = stringlyAddNames(stringlyRemoveNames(errs, names.bound), names.errs)
+			let armTexts = stringlyAddNames(stringlyRemoveNames(texts, names.bound), names.texts)
+			for bi in 0..syntax.Len(arm.Body) {
+				if stringlyExprHit(p, syntax.Item(t, arm.Body, bi), armErrs, armTexts, quals) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if k == syntax.KSwitchStmt {
+		let sw = syntax.SwitchStmtOf(t, u)
+		if stringlyIsErrorText(p, sw.Tag, errs, texts) {
+			return true
+		}
+		if stringlyExprHit(p, sw.Tag, errs, texts, quals) {
+			return true
+		}
+		for ci in 0..syntax.Len(sw.Clauses) {
+			let clauseNode = syntax.Item(t, sw.Clauses, ci)
+			if syntax.KindOf(t, clauseNode) != syntax.KCaseClause {
+				continue
+			}
+			let cc = syntax.CaseClauseOf(t, clauseNode)
+			let bound = stringlyClauseBoundNames(p, cc.List)
+			let clauseErrs = stringlyRemoveNames(errs, bound)
+			let clauseTexts = stringlyRemoveNames(texts, bound)
+			for bi in 0..syntax.Len(cc.Body) {
+				if stringlyExprHit(p, syntax.Item(t, cc.Body, bi), clauseErrs, clauseTexts, quals) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if k == syntax.KCaseClause {
+		let cc = syntax.CaseClauseOf(t, u)
+		let bound = stringlyClauseBoundNames(p, cc.List)
+		let clauseErrs = stringlyRemoveNames(errs, bound)
+		let clauseTexts = stringlyRemoveNames(texts, bound)
+		for bi in 0..syntax.Len(cc.Body) {
+			if stringlyExprHit(p, syntax.Item(t, cc.Body, bi), clauseErrs, clauseTexts, quals) {
+				return true
+			}
+		}
+		return false
+	}
+	if k == syntax.KIfStmt {
+		let st = syntax.IfStmtOf(t, u)
+		if stringlyExprHit(p, st.Cond, errs, texts, quals) {
+			return true
+		}
+		if stringlyExprHit(p, st.Body, errs, texts, quals) {
+			return true
+		}
+		match dense.Unpack(st.Else) {
+		case option.Some{Value: els}:
+			return stringlyExprHit(p, els, errs, texts, quals)
+		case option.None:
+		}
+		return false
+	}
+	let kids = syntax.Children(t, u, []uint32{})
+	for c in kids {
+		if stringlyExprHit(p, syntax.NodeAt(t, int(c)), errs, texts, quals) {
+			return true
+		}
+	}
+	false
+}
+
+func stringlyEmit(p syntax.Parsed, fi FileIndex, rel string, sev uint8, node dense.ID[syntax.Node], out mut []Finding) {
+	let off = syntax.NodePos(p, node)
+	let endOff = syntax.NodeEnd(p, node)
+	let pos = syntax.PositionOf(fi.Lines, off)
+	let spanLen = if endOff > off { endOff - off } else { 1 }
+	*out = (*out).Append(stampFinding("stringly-error-branch", sev, Finding{
+		..EmptyFinding(),
+		File:    rel,
+		Offset:  off,
+		Length:  spanLen,
+		Line:    pos.Line,
+		Column:  pos.Column,
+		Message: "this branch decides on the failure's message text: split the failure into distinct typed variants in fails and match them by type instead of branching on its Reason, Message or Text",
+	}))
+}
+
+func stringlyVisitList(p syntax.Parsed, fi FileIndex, rel string, sev uint8, quals []string, list syntax.List, errs []string, texts []string, out mut []Finding) {
+	let mut curErrs = errs
+	let mut curTexts = texts
+	for i in 0..syntax.Len(list) {
+		let item = syntax.Item(p.Tree, list, i)
+		stringlyVisit(p, fi, rel, sev, quals, item, curErrs, curTexts, out)
+		let bound = stringlyDeclBoundNames(p, item)
+		curErrs = stringlyRemoveNames(curErrs, bound)
+		curTexts = stringlyRemoveNames(curTexts, bound)
+	}
+}
+
+func stringlyVisit(p syntax.Parsed, fi FileIndex, rel string, sev uint8, quals []string, node dense.ID[syntax.Node], errs []string, texts []string, out mut []Finding) {
+	let t = p.Tree
+	let u = Unparen(t, node)
+	let k = syntax.KindOf(t, u)
+	if k == syntax.KFuncLit {
+		let fl = syntax.FuncLitOf(t, u)
+		let shadowed = stringlyFuncParamNames(p, fl.Type)
+		stringlyVisit(p, fi, rel, sev, quals, fl.Body, stringlyRemoveNames(errs, shadowed), stringlyRemoveNames(texts, shadowed), out)
+		return
+	}
+	if k == syntax.KCatchExpr {
+		let ce = syntax.CatchExprOf(t, u)
+		stringlyVisit(p, fi, rel, sev, quals, ce.X, errs, texts, out)
+		for ai in 0..syntax.Len(ce.Arms) {
+			let armNode = syntax.Item(t, ce.Arms, ai)
+			if syntax.KindOf(t, armNode) != syntax.KCatchArm {
+				continue
+			}
+			let arm = syntax.CatchArmOf(t, armNode)
+			let names = stringlyArmPatternNames(p, arm.Types)
+			let armErrs = stringlyAddNames(stringlyRemoveNames(errs, names.bound), names.errs)
+			let armTexts = stringlyAddNames(stringlyRemoveNames(texts, names.bound), names.texts)
+			stringlyVisitList(p, fi, rel, sev, quals, arm.Body, armErrs, armTexts, out)
+		}
+		return
+	}
+	if k == syntax.KIfStmt {
+		let st = syntax.IfStmtOf(t, u)
+		if stringlyExprHit(p, st.Cond, errs, texts, quals) {
+			stringlyEmit(p, fi, rel, sev, st.Cond, out)
+		}
+		stringlyVisit(p, fi, rel, sev, quals, st.Cond, errs, texts, out)
+		stringlyVisit(p, fi, rel, sev, quals, st.Body, errs, texts, out)
+		match dense.Unpack(st.Else) {
+		case option.Some{Value: els}:
+			stringlyVisit(p, fi, rel, sev, quals, els, errs, texts, out)
+		case option.None:
+		}
+		return
+	}
+	if k == syntax.KSwitchStmt {
+		let sw = syntax.SwitchStmtOf(t, u)
+		if stringlyIsErrorText(p, sw.Tag, errs, texts) || stringlyExprHit(p, sw.Tag, errs, texts, quals) {
+			stringlyEmit(p, fi, rel, sev, sw.Tag, out)
+		}
+		stringlyVisit(p, fi, rel, sev, quals, sw.Tag, errs, texts, out)
+		for ci in 0..syntax.Len(sw.Clauses) {
+			let clauseNode = syntax.Item(t, sw.Clauses, ci)
+			if syntax.KindOf(t, clauseNode) != syntax.KCaseClause {
+				continue
+			}
+			let cc = syntax.CaseClauseOf(t, clauseNode)
+			let bound = stringlyClauseBoundNames(p, cc.List)
+			stringlyVisitList(p, fi, rel, sev, quals, cc.Body, stringlyRemoveNames(errs, bound), stringlyRemoveNames(texts, bound), out)
+		}
+		return
+	}
+	if k == syntax.KTypeSwitchStmt {
+		let ts = syntax.TypeSwitchStmtOf(t, u)
+		stringlyVisit(p, fi, rel, sev, quals, ts.Subject, errs, texts, out)
+		for ci in 0..syntax.Len(ts.Clauses) {
+			let clauseNode = syntax.Item(t, ts.Clauses, ci)
+			if syntax.KindOf(t, clauseNode) != syntax.KCaseClause {
+				continue
+			}
+			let cc = syntax.CaseClauseOf(t, clauseNode)
+			let bound = stringlyClauseBoundNames(p, cc.List)
+			stringlyVisitList(p, fi, rel, sev, quals, cc.Body, stringlyRemoveNames(errs, bound), stringlyRemoveNames(texts, bound), out)
+		}
+		return
+	}
+	if k == syntax.KCaseClause {
+		let cc = syntax.CaseClauseOf(t, u)
+		let bound = stringlyClauseBoundNames(p, cc.List)
+		stringlyVisitList(p, fi, rel, sev, quals, cc.Body, stringlyRemoveNames(errs, bound), stringlyRemoveNames(texts, bound), out)
+		return
+	}
+	if k == syntax.KBlockStmt {
+		stringlyVisitList(p, fi, rel, sev, quals, syntax.BlockStmtOf(t, u).List, errs, texts, out)
+		return
+	}
+	if k == syntax.KRangeStmt {
+		let rs = syntax.RangeStmtOf(t, u)
+		stringlyVisit(p, fi, rel, sev, quals, rs.X, errs, texts, out)
+		let mut bound = []string{}
+		match dense.Unpack(rs.Key) {
+		case option.Some{Value: keyNode}:
+			bound = stringlyAddName(bound, syntax.NameText(p, keyNode))
+		case option.None:
+		}
+		bound = stringlyAddName(bound, syntax.NameText(p, rs.Value))
+		stringlyVisit(p, fi, rel, sev, quals, rs.Body, stringlyRemoveNames(errs, bound), stringlyRemoveNames(texts, bound), out)
+		return
+	}
+	if k == syntax.KForStmt {
+		let fs = syntax.ForStmtOf(t, u)
+		match dense.Unpack(fs.Cond) {
+		case option.Some{Value: cond}:
+			stringlyVisit(p, fi, rel, sev, quals, cond, errs, texts, out)
+		case option.None:
+		}
+		stringlyVisit(p, fi, rel, sev, quals, fs.Body, errs, texts, out)
+		return
+	}
+	let kids = syntax.Children(t, u, []uint32{})
+	for c in kids {
+		stringlyVisit(p, fi, rel, sev, quals, syntax.NodeAt(t, int(c)), errs, texts, out)
+	}
+}
+
+// CheckStringlyErrorBranch emits stringly-error-branch (L190)
+// findings for p: inside a catch arm of a non-test func declaration,
+// an if condition or a match subject that decides on the bound
+// failure's message text -- its Reason, Message or Text (or a text
+// binding destructured from it, fmt.Sprint of the failure, or its
+// String method) by a strings search or by equality with a non-empty
+// string literal. Forwarding that text, logging it, or testing only
+// that it is non-empty decides nothing on it and is not flagged. The
+// bindings stop applying where a nested declaration shadows them.
+func CheckStringlyErrorBranch(p syntax.Parsed, fi FileIndex, rel string, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	let t = p.Tree
+	let aliases = unitFileImportAliases(p, fi)
+	let mut quals = []string{"strings"}
+	for alias, path in aliases {
+		if path == "strings" || strings.HasSuffix(path, "/strings") {
+			quals = stringlyAddName(quals, alias)
+		}
+	}
+	for dr in fi.Decls {
+		if dr.Kind != syntax.KFuncDecl {
+			continue
+		}
+		let fd = syntax.FuncDeclOf(t, syntax.NodeAt(t, int(dr.Node)))
+		match dense.Unpack(fd.Body) {
+		case option.Some{Value: body}:
+			stringlyVisit(p, fi, rel, sev, quals, body, []string{}, []string{}, out)
+		case option.None:
+		}
+	}
+}
+
+let stringlyErrorSource = "type Fail { Reason string, Message string, Text string }\ntype OuterFail { Why string }\nfunc failer() int fails Fail {\n\treturn Fail{Reason: \"x\", Message: \"y\", Text: \"z\"}\n}\nfunc a() int fails OuterFail {\n\tfailer() catch {\n\tcase _ as e:\n\t\tif strings.Contains(e.Reason, \"timeout\") {\n\t\t\treturn OuterFail{Why: \"slow\"}\n\t\t}\n\t\treturn OuterFail{Why: e.Reason}\n\t}\n}\nfunc b() int fails OuterFail {\n\tfailer() catch {\n\tcase _ as e:\n\t\tif e.Message == \"not found\" {\n\t\t\treturn OuterFail{Why: \"missing\"}\n\t\t}\n\t\treturn OuterFail{Why: e.Message}\n\t}\n}\nfunc c() int fails OuterFail {\n\tfailer() catch {\n\tcase _ as e:\n\t\tmatch e.Reason {\n\t\tcase \"eof\":\n\t\t\treturn OuterFail{Why: \"end\"}\n\t\tcase _:\n\t\t\treturn OuterFail{Why: e.Reason}\n\t\t}\n\t}\n}\nfunc d() int fails OuterFail {\n\tfailer() catch {\n\tcase _ as e:\n\t\tif e.Reason != \"\" {\n\t\t\treturn OuterFail{Why: e.Reason}\n\t\t}\n\t\treturn OuterFail{Why: \"empty\"}\n\t}\n}\nfunc fwd() int fails OuterFail {\n\tfailer() catch {\n\tcase _ as e:\n\t\treturn OuterFail{Why: e.Reason}\n\t}\n}\nfunc destr() int fails OuterFail {\n\tfailer() catch {\n\tcase Fail{Reason: r}:\n\t\tif strings.HasPrefix(r, \"bad\") {\n\t\t\treturn OuterFail{Why: r}\n\t\t}\n\t\treturn OuterFail{Why: r}\n\t}\n}\nfunc shaded() int fails OuterFail {\n\tfailer() catch {\n\tcase _ as e:\n\t\tlet e = \"plain\"\n\t\tif strings.Contains(e, \"x\") {\n\t\t\treturn OuterFail{Why: e}\n\t\t}\n\t\treturn OuterFail{Why: e}\n\t}\n}\nfunc sprinted() int fails OuterFail {\n\tfailer() catch {\n\tcase _ as e:\n\t\tif strings.Contains(fmt.Sprint(e), \"bad\") {\n\t\t\treturn OuterFail{Why: \"bad\"}\n\t\t}\n\t\treturn OuterFail{Why: e.Reason}\n\t}\n}\n"
+
+test StringlyErrorBranchFlagsReasonSubstringInCatchArm {
+	// Catches mutant lint-stringly-error-flags-non-branch-forward.
+	let p = syntax.Parse(stringlyErrorSource)
+	assert !p.Failed
+	let mut fs = []Finding{}
+	CheckStringlyErrorBranch(p, BuildFileIndex(p), "p/a.ergo", SeverityWarning, &fs)
+	let mut lines = []int{}
+	for f in SortFindings(fs) {
+		lines = lines.Append(f.Line)
+		assert f.Code == "L190"
+		assert f.Rule == "stringly-error-branch"
+	}
+	assert lines == []int{9, 18, 27, 53, 72}
+}

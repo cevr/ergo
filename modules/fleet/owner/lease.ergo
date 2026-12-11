@@ -31,6 +31,19 @@ func ms(d duration) int64 { int64(d) / 1000000 }
 
 func live(l Lease, now int64, c Config) bool { now < l.Until+ms(c.Skew) }
 
+// SkewExceeded is whether a store response stamped storeMs disagrees
+// with the local clock now by more than c's skew margin: the response
+// came from a clock past the bound the fleet tolerates, so a renewal
+// that trusted it could extend a lease other nodes already read as
+// dead. The route node records the observation (ObserveStoreTime) and
+// its renewal refuses while it stands (RenewDue, models/fleet
+// WatchdogRenewDesign's SkewedClockFences).
+func SkewExceeded(c Config, now int64, storeMs int64) bool {
+	let diff = now - storeMs
+	let skew = if diff < 0 { -diff } else { diff }
+	skew > ms(c.Skew)
+}
+
 // Start takes a fresh lease for the node name with the next incarnation,
 // once its last lease is no longer live; before then it fails
 // StillLeased. A second process of the same name that starts at once

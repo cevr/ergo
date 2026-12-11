@@ -260,6 +260,15 @@ func checkMatchTotalityAndControl(s mut store.Store, k Pkg, t mut Typer) {
 	t.fn = savedFn
 }
 
+// RefutableLetPatternIsRefused: a let pattern that does not match every
+// value of its type is S103, because a let pattern matches every value
+// (rows.md, Totality 6); checkVarSpecPattern via checkIrrefutablePattern.
+law RefutableLetPatternIsRefused(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	let src = pad + "type Payment = Pending{} | Authorized{AuthID string}\n\nfunc id(p Payment) string {\n\tlet Authorized{AuthID: a} = p\n\treturn a\n}\n"
+	assert typerDiags(src) == "\(strings.Index(src, "Authorized{AuthID: a}")) S103 this let pattern does not match Pending, a value of Payment: a let pattern matches every value; use match (rows.md, Totality 6)"
+	true
+}
 func checkVarSpecPattern(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, vs syntax.VarSpec) {
 	match dense.Unpack(vs.Pattern) {
 	case option.Some{Value: pat}:
@@ -536,6 +545,20 @@ func walkExprControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 	}
 }
 
+// BranchAndRangeRefusalsAreDiagnosed: break and continue stand only
+// inside a for, and no break leaves a trailing block to reach one
+// (checkBranchStmt); a for over a Range binds one name, the element
+// (checkRangeHeader).
+law BranchAndRangeRefusalsAreDiagnosed(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	let outside = pad + "func f(n int) int {\n\tmatch n {\n\tcase 0:\n\t\tbreak\n\tcase _:\n\t\tcontinue\n\t}\n\tn\n}\n"
+	let leaving = pad + "func apply(f func() int) int { f() }\n\nfunc f() int {\n\tfor i in 0..3 {\n\t\tapply() {\n\t\t\tbreak\n\t\t}\n\t\t_ = i\n\t}\n\t0\n}\n"
+	let ranged = pad + "func pairs() int {\n\tlet mut n = 0\n\tfor i, x in 0..3 {\n\t\tn += i + x\n\t}\n\tn\n}\n"
+	assert typerDiags(outside) == "\(strings.Index(outside, "break")) S108 break is not inside a for\n\(strings.Index(outside, "continue")) S108 continue is not inside a for"
+	assert typerDiags(leaving) == "\(strings.Index(leaving, "break")) S108 break cannot leave a with block or a block argument (grammar.md, Statements 5)"
+	assert typerDiags(ranged) == "\(strings.Index(ranged, "for i, x") + 4) S108 a for over Range[int] binds one name, the element: for x in …"
+	true
+}
 func checkBranchStmt(k Pkg, t mut Typer, x dense.ID[syntax.Node], tok int, br []int) {
 	let p = k.Parsed[t.file]
 	let word = syntax.TokText(p, tok)
@@ -863,6 +886,22 @@ func checkCatchArms(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 	}
 }
 
+// MatchProofBudgetIsTheFloor: a proof space's limits are the floor of
+// 200,000 steps and cells, or 512 and 1024 per written node when that
+// is larger (rows.md, Totality 5); charging past a limit is refused.
+law MatchProofBudgetIsTheFloor(n int) {
+	let w = 1 + ((n%3)+3)%3
+	let mut sp = newPatSpace(w)
+	let atSteps = chargeSteps(&sp, 200000)
+	let pastSteps = chargeSteps(&sp, 1)
+	let mut sc = newPatSpace(w)
+	let atCells = chargeCells(&sc, 200000)
+	let pastCells = chargeCells(&sc, 1)
+	let small = newPatSpace(100)
+	let large = newPatSpace(1000)
+	assert atSteps && !pastSteps && atCells && !pastCells && sp.maxSteps == 200000 && sp.maxCells == 200000 && small.maxSteps == 200000 && small.maxCells == 200000 && large.maxSteps == 512000 && large.maxCells == 1024000
+	true
+}
 // newPatSpace is the space of a match, catch or pattern of written
 // size w (W of rows.md, Totality 5).
 func newPatSpace(w int) mcPatSpace {
@@ -1032,6 +1071,16 @@ func inPlaceVariants(s mut store.Store, k Pkg, u dense.ID[store.TKey]) []dense.I
 	out
 }
 
+// InPlaceUnionVariantsCoverAMatch: a match on a union written in place
+// (Box[A | B]) has the union's members as its variants, so naming each
+// member is total and draws no diagnostic (rows.md, Totality 1;
+// inPlaceVariants, read by addCol).
+law InPlaceUnionVariantsCoverAMatch(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	let src = pad + "type A { X int }\ntype B { Y int }\ntype Box[T] { V T }\n\nfunc f(b Box[A | B]) int {\n\tmatch b.V {\n\tcase A:\n\t\t1\n\tcase B:\n\t\t2\n\t}\n}\n"
+	assert typerDiags(src) == ""
+	true
+}
 func addCol(sp mut mcPatSpace, s mut store.Store, k Pkg, ty dense.ID[store.TKey], parent int, field int) int {
 	let u = unwrapAlias(s, k, ty)
 	let never = isNeverType(*s, k, u)
@@ -2011,6 +2060,20 @@ func expandPatternAlts(tr syntax.Tree, x dense.ID[syntax.Node]) []dense.ID[synta
 	[]dense.ID[syntax.Node]{x}
 }
 
+// ForeignPatternTypesAreRefused: a type pattern names a variant of the
+// subject's union or the subject's own type, and a constant pattern has
+// the subject's type (rows.md, Totality 1; resolveHeadType and
+// resolveConstPattern).
+law ForeignPatternTypesAreRefused(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	let notVariant = pad + "type Card { Number string }\ntype Payment = Pending{} | Paid{ID string, Amount int}\n\nfunc label(p Payment) string {\n\tmatch p {\n\tcase Card:\n\t\treturn \"card\"\n\tcase _:\n\t\treturn \"other\"\n\t}\n}\n"
+	let foreign = pad + "type Card { Number string }\ntype Other { X int }\n\nfunc f(c Card) int {\n\tmatch c {\n\tcase Other:\n\t\t1\n\tcase _:\n\t\t0\n\t}\n}\n"
+	let constant = pad + "func kind(code int) int {\n\tmatch code {\n\tcase \"card\":\n\t\treturn 1\n\tcase _:\n\t\treturn 0\n\t}\n}\n"
+	assert typerDiags(notVariant) == "\(strings.Index(notVariant, "case Card") + 5) S108 Card is not a variant of Payment (rows.md, Totality 1)"
+	assert typerDiags(foreign) == "\(strings.Index(foreign, "case Other") + 5) S108 Other does not match a value of Card: a type in a pattern names a variant of the subject's union or the subject's own type (rows.md, Totality 1)"
+	assert typerDiags(constant) == "\(strings.Index(constant, "\"card\"")) S108 the constant \"card\" is string; the subject is int (rows.md, Totality 1)"
+	true
+}
 func resolveConstPattern(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace, x dense.ID[syntax.Node], subj dense.ID[store.TKey], colIdx int) mcResolved {
 	let p = k.Parsed[t.file]
 	let tr = p.Tree
@@ -2509,6 +2572,20 @@ func resolveMatchItem(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace, 
 	(out, true)
 }
 
+// NonTotalAndUnreachableMatchesAreDiagnosed: a match whose cases leave
+// a variant unhandled is S103, constant patterns never cover a basic
+// type (S103), and a case an earlier case covers is unreachable
+// (S108) (rows.md, Totality 2; checkMatchNode).
+law NonTotalAndUnreachableMatchesAreDiagnosed(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	let missing = pad + "type Payment = Pending{} | Authorized{AuthID string} | Declined{Reason string}\n\nfunc label(p Payment) string {\n\tmatch p {\n\tcase Pending:\n\t\treturn \"waiting\"\n\tcase Authorized:\n\t\treturn \"ok\"\n\t}\n}\n"
+	let constants = pad + "func status(code int) string {\n\tmatch code {\n\tcase 200:\n\t\treturn \"ok\"\n\tcase 404:\n\t\treturn \"missing\"\n\t}\n}\n"
+	let unreachable = pad + "type Payment = Pending{} | Paid{ID string, Amount int}\n\nfunc late(p Payment) string {\n\tmatch p {\n\tcase _:\n\t\treturn \"any\"\n\tcase Pending:\n\t\treturn \"waiting\"\n\t}\n}\n"
+	assert typerDiags(missing) == "\(strings.Index(missing, "match p")) S103 this match is not total: no case handles Declined; name every variant or add case _ (rows.md, Totality 2)"
+	assert typerDiags(constants) == "\(strings.Index(constants, "match code")) S103 this match is not total: constant patterns never cover int; add case _ (rows.md, Totality 2)"
+	assert typerDiags(unreachable) == "\(strings.Index(unreachable, "case Pending") + 5) S108 this case is already covered by the earlier case `_` (unreachable)"
+	true
+}
 func checkMatchNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, mNode dense.ID[syntax.Node], kwTok int, subjects []dense.ID[syntax.Node], clauses syntax.List, br mut []int) {
 	let p = k.Parsed[t.file]
 	let tr = p.Tree
@@ -2842,6 +2919,23 @@ func catchColIndex(s mut store.Store, k Pkg, sp mut mcPatSpace, cols mut []int, 
 	idx
 }
 
+// CatchRowRefusalsAreDiagnosed: a catch without try handles every error
+// of its row (S103); case err: stands alone in its arm, an arm after it
+// is unreachable, and an arm names an error of the caught row (S108)
+// (rows.md, Catch 2 and 4; checkCatchExpr).
+law CatchRowRefusalsAreDiagnosed(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	let fault = pad + "type NotFound { ID string }\ntype Declined { Reason string }\n\nfunc Fetch(id string) string fails NotFound | Declined {\n\tif id == \"\" {\n\t\treturn NotFound{ID: id}\n\t}\n\tid\n}\n\n"
+	let partial = fault + "func Missing(id string) string {\n\tFetch(id) catch {\n\tcase NotFound:\n\t\t\"missing\"\n\t}\n}\n"
+	let rest = fault + "func Rest(id string) string {\n\tFetch(id) catch {\n\tcase err, NotFound:\n\t\t\"rest\"\n\tcase _:\n\t\t\"other\"\n\t}\n}\n"
+	let late = fault + "func Late(id string) string fails NotFound | Declined {\n\tFetch(id) catch {\n\tcase err:\n\t\treturn err\n\tcase NotFound:\n\t\t\"missing\"\n\t}\n}\n"
+	let stranger = pad + "type NotFound { ID string }\ntype Declined { Reason string }\ntype Frozen {}\n\nfunc Fetch(id string) string fails NotFound | Declined {\n\tif id == \"\" {\n\t\treturn NotFound{ID: id}\n\t}\n\tid\n}\n\nfunc Stranger(id string) string {\n\tFetch(id) catch {\n\tcase NotFound, Declined:\n\t\t\"handled\"\n\tcase Frozen:\n\t\t\"frozen\"\n\t}\n}\n"
+	assert typerDiags(partial) == "\(strings.Index(partial, "catch")) S103 this catch does not handle {Declined}; a catch without try handles every error of the row (rows.md, Catch 4)"
+	assert typerDiags(rest) == "\(strings.Index(rest, "case err") + 5) S108 case err: handles the rest of the row and stands alone in its arm (rows.md, Catch 2)"
+	assert typerDiags(late) == "\(strings.LastIndex(late, "case NotFound") + 5) S108 this arm is unreachable: the case err: or case _ before it handles every failure (rows.md, Catch 2)"
+	assert typerDiags(stranger) == "\(strings.Index(stranger, "case Frozen") + 5) S108 Frozen is not in the caught row {Declined | NotFound} (rows.md, Catch 2)"
+	true
+}
 func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.ID[syntax.Node], partial bool, br mut []int) {
 	let p = k.Parsed[t.file]
 	let tr = p.Tree
@@ -3062,6 +3156,21 @@ func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 	}
 }
 
+// ReturnBarriersAreRespected: a return cannot leave a trailing block
+// (S108, grammar.md, Statements 5); a function literal's return leaves
+// only the literal, whatever block argument it is written in; and a
+// return in a package let's value is not the block-argument refusal
+// (crossesBarrier over the walk's branch stack).
+law ReturnBarriersAreRespected(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	let barrier = pad + "func apply(f func() int) int { f() }\n\nfunc g() int {\n\tapply() {\n\t\treturn 1\n\t}\n}\n"
+	let funclit = pad + "func apply(f func() int) int { f() }\n\nfunc g() int {\n\tapply() {\n\t\tlet h = func() int { return 1 }\n\t\th()\n\t}\n}\n"
+	let inLet = pad + "let v int = match true {\ncase true:\n\treturn 1\ncase false:\n\t2\n}\n\nfunc use() int { v }\n"
+	assert typerDiags(barrier) == "\(strings.Index(barrier, "return 1")) S108 return cannot leave a block argument; the block yields its last expression (grammar.md, Statements 5)"
+	assert typerDiags(funclit) == ""
+	assert !strings.Contains(typerDiags(inLet), "return cannot leave a block argument")
+	true
+}
 // crossesBarrier is whether a return at the top of br would leave a block
 // argument or a provider expression before it reaches its function: a
 // barrier above the nearest function literal (stmt.go returnStmt).

@@ -52,6 +52,58 @@
       "anchor": {
         "tests": ["compiler/toolchain:TestIRCInputsManifestEvictAndPinset"]
       }
+    },
+    {
+      "name": "selfhost-toolchain-mvs-picks-lower",
+      "origin": "modfetch-native-get",
+      "file": "compiler/toolchain/mvs.ergo",
+      "decl": "ResolveMVS",
+      "from": "\t\tif cur == \"\" || CompareSemver(mv.Version, cur) > 0 {",
+      "to": "\t\tif cur == \"\" || CompareSemver(mv.Version, cur) < 0 {",
+      "rule": "MVS selects the maximum required version of every reachable module path, never a lower one.",
+      "killers": ["compiler/toolchain:law:MvsResolutionIsDeterministic"],
+      "anchor": {
+        "tests": ["compiler/toolchain:law:MvsResolutionIsDeterministic"]
+      }
+    },
+    {
+      "name": "selfhost-toolchain-modfetch-skips-dirhash",
+      "origin": "modfetch-native-get",
+      "file": "compiler/toolchain/modfetch.ergo",
+      "decl": "recordNames",
+      "from": "\t\tif fields.Len() >= 3 && fields[0] == mv.Path && fields[1] == mv.Version && fields[2] == h1 {",
+      "to": "\t\tif fields.Len() >= 3 && fields[0] == mv.Path && fields[1] == mv.Version && fields[2] != \"\" {",
+      "rule": "A fetched module zip is stored only when the sumdb record names its own h1: dirhash.",
+      "killers": ["compiler/toolchain:law:TamperedZipOrNoteLeavesStoreUnchanged"],
+      "anchor": {
+        "tests": ["compiler/toolchain:law:TamperedZipOrNoteLeavesStoreUnchanged"]
+      }
+    },
+    {
+      "name": "selfhost-toolchain-modfetch-skips-sumdb",
+      "origin": "modfetch-native-get",
+      "file": "compiler/toolchain/modfetch.ergo",
+      "decl": "sumProofHolds",
+      "from": "\tif !signedAndTreeHeld(db, proof) {",
+      "to": "\tif !signedAndTreeHeld(db, proof) && false {",
+      "rule": "A fetched module is stored only after its sumdb note signature and Merkle inclusion proof verify.",
+      "killers": ["compiler/toolchain:law:TamperedZipOrNoteLeavesStoreUnchanged"],
+      "anchor": {
+        "tests": ["compiler/toolchain:law:TamperedZipOrNoteLeavesStoreUnchanged"]
+      }
+    },
+    {
+      "name": "selfhost-toolchain-modfetch-zip-prefix",
+      "origin": "modfetch-native-get",
+      "file": "compiler/toolchain/modfetch.ergo",
+      "decl": "PlanModuleZip",
+      "from": "\t\tif !strings.HasPrefix(ent.Path, prefix) {",
+      "to": "\t\tif !strings.HasPrefix(ent.Path, prefix) && false {",
+      "rule": "Every module zip entry is a regular file below <path>@<version>/.",
+      "killers": ["compiler/toolchain:law:TamperedZipOrNoteLeavesStoreUnchanged"],
+      "anchor": {
+        "tests": ["compiler/toolchain:law:TamperedZipOrNoteLeavesStoreUnchanged"]
+      }
     }
   ]
 }

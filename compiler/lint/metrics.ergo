@@ -4,6 +4,7 @@ import dense
 import option
 import slices
 import strconv
+import strings
 
 // MetricsScratch holds reusable buffers across complexity and Halstead checks.
 type MetricsScratch {
@@ -575,6 +576,354 @@ func HalsteadWith(p syntax.Parsed, body dense.ID[syntax.Node], declared Map[int,
 	float64(n1) / 2.0 * float64(total) / float64(distinct)
 }
 
+// BodyMetrics is what one walk of a function body measures: the two
+// complexity numbers, and NPath, the deepest control-flow nesting and the
+// longest member chain with the body's explicit exits and its lines.
+type BodyMetrics {
+	// Cognitive is the cognitive complexity (CognitiveWith).
+	Cognitive int,
+	// Cyclomatic is the McCabe cyclomatic complexity (CyclomaticWith).
+	Cyclomatic int,
+	// NPath is the number of acyclic paths through the body, saturating one
+	// past the largest int64 so it stays exact in a float64.
+	NPath uint64,
+	// MaxNesting is the deepest control-flow nesting, the body at 0.
+	MaxNesting int,
+	// MaxMemberChain is the longest field or method chain, the import that
+	// roots it not counted.
+	MaxMemberChain int,
+	// Exits is how many explicit returns the body writes.
+	Exits int,
+	// Lines is how many source lines the body spans.
+	Lines int,
+}
+
+let maxNPath = uint64(1) << 63
+
+type bodyScan {
+	deepest int,
+	chain   int,
+	exits   int,
+	pkgs    []string,
+	kids    []uint32,
+}
+
+func mulSat(a uint64, b uint64) uint64 {
+	if a == uint64(0) || b == uint64(0) {
+		return uint64(0)
+	}
+	if a > maxNPath/b {
+		return maxNPath
+	}
+	a * b
+}
+
+func deepen(depth int, sc mut bodyScan) {
+	if depth > sc.deepest {
+		sc.deepest = depth
+	}
+}
+
+func importNameOf(p syntax.Parsed, is syntax.ImportSpec) string {
+	let path = strings.TrimRight(strings.TrimLeft(syntax.NodeText(p, is.Path), "\""), "\"")
+	let base = path[strings.LastIndex(path, "/")+1 : path.Len()]
+	match dense.Unpack(is.Name) {
+	case option.Some{Value: n}:
+		let alias = syntax.NodeText(p, n)
+		if alias == "go" {
+			base
+		} else {
+			alias
+		}
+	case option.None:
+		base
+	}
+}
+
+func importNames(p syntax.Parsed) []string {
+	let t = p.Tree
+	let f = syntax.FileOf(t, syntax.Root(t))
+	let mut names = []string{}
+	for i in 0..syntax.Len(f.Decls) {
+		let d = syntax.Item(t, f.Decls, i)
+		if syntax.KindOf(t, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(t, d).Spec
+		if syntax.KindOf(t, spec) != syntax.KImportSpec {
+			continue
+		}
+		names = names.Append(importNameOf(p, syntax.ImportSpecOf(t, spec)))
+	}
+	names
+}
+
+// AnalyzeBodyWith measures the body of a function in one walk beside the
+// cognitive and cyclomatic numbers.
+func AnalyzeBodyWith(p syntax.Parsed, fi FileIndex, b Bindings, body dense.ID[syntax.Node], sc mut MetricsScratch) BodyMetrics {
+	let mut scan = bodyScan{deepest: 0, chain: 0, exits: 0, pkgs: importNames(p), kids: []uint32{}}
+	let mut npath = listNPath(p, syntax.BlockStmtOf(p.Tree, body).List, 0, &scan)
+	if npath < uint64(1) {
+		npath = uint64(1)
+	}
+	let first = syntax.PositionOf(fi.Lines, syntax.NodePos(p, body))
+	let last = syntax.PositionOf(fi.Lines, syntax.NodeEnd(p, body))
+	BodyMetrics{
+		Cognitive:      CognitiveWith(p, body, sc),
+		Cyclomatic:     CyclomaticWith(p, body, sc),
+		NPath:          npath,
+		MaxNesting:     scan.deepest,
+		MaxMemberChain: scan.chain,
+		Exits:          scan.exits,
+		Lines:          last.Line - first.Line + 1,
+	}
+}
+
+func listNPath(p syntax.Parsed, list syntax.List, depth int, sc mut bodyScan) uint64 {
+	let t = p.Tree
+	let mut total = uint64(1)
+	for i in 0..syntax.Len(list) {
+		total = mulSat(total, stmtNPath(p, syntax.Item(t, list, i), depth, sc))
+	}
+	total
+}
+
+func nestBlock(p syntax.Parsed, block dense.ID[syntax.Node], depth int, sc mut bodyScan) uint64 {
+	deepen(depth, sc)
+	listNPath(p, syntax.BlockStmtOf(p.Tree, block).List, depth, sc)
+}
+
+func stmtNPath(p syntax.Parsed, id dense.ID[syntax.Node], depth int, sc mut bodyScan) uint64 {
+	let t = p.Tree
+	let k = syntax.KindOf(t, id)
+	if k == syntax.KBlockStmt {
+		return listNPath(p, syntax.BlockStmtOf(t, id).List, depth, sc)
+	}
+	if k == syntax.KIfStmt {
+		return ifNPath(p, id, depth, sc)
+	}
+	if k == syntax.KSwitchStmt {
+		let sw = syntax.SwitchStmtOf(t, id)
+		scanExpr(p, sw.Tag, depth, sc)
+		return armSum(p, sw.Clauses, depth+1, sc)
+	}
+	if k == syntax.KTypeSwitchStmt {
+		let ts = syntax.TypeSwitchStmtOf(t, id)
+		scanExpr(p, ts.Subject, depth, sc)
+		return armSum(p, ts.Clauses, depth+1, sc)
+	}
+	if k == syntax.KForStmt {
+		let fs = syntax.ForStmtOf(t, id)
+		let cond = match dense.Unpack(fs.Cond) {
+		case option.Some{Value: c}:
+			condNPath(p, c, depth, sc)
+		case option.None:
+			uint64(1)
+		}
+		return cond + nestBlock(p, fs.Body, depth+1, sc)
+	}
+	if k == syntax.KRangeStmt {
+		let rs = syntax.RangeStmtOf(t, id)
+		scanExpr(p, rs.X, depth, sc)
+		return uint64(1) + nestBlock(p, rs.Body, depth+1, sc)
+	}
+	if k == syntax.KReturnStmt {
+		sc.exits = sc.exits + 1
+		match dense.Unpack(syntax.ReturnStmtOf(t, id).Result) {
+		case option.Some{Value: r}:
+			scanExpr(p, r, depth, sc)
+		case option.None:
+		}
+		return uint64(1)
+	}
+	if k == syntax.KCatchExpr {
+		return catchNPath(p, id, depth, sc)
+	}
+	scanExpr(p, id, depth, sc)
+	uint64(1)
+}
+
+func ifNPath(p syntax.Parsed, id dense.ID[syntax.Node], depth int, sc mut bodyScan) uint64 {
+	let t = p.Tree
+	let s = syntax.IfStmtOf(t, id)
+	let cond = condNPath(p, s.Cond, depth, sc)
+	let then = nestBlock(p, s.Body, depth+1, sc)
+	let mut total = then + cond
+	match dense.Unpack(s.Else) {
+	case option.Some{Value: e}:
+		let ek = syntax.KindOf(t, e)
+		let els = if ek == syntax.KIfStmt {
+			ifNPath(p, e, depth, sc)
+		} else if ek == syntax.KBlockStmt {
+			nestBlock(p, e, depth+1, sc)
+		} else {
+			stmtNPath(p, e, depth+1, sc)
+		}
+		total = then + els
+	case option.None:
+	}
+	total
+}
+
+func armSum(p syntax.Parsed, clauses syntax.List, depth int, sc mut bodyScan) uint64 {
+	let t = p.Tree
+	deepen(depth, sc)
+	let mut total = uint64(0)
+	for i in 0..syntax.Len(clauses) {
+		total = total + listNPath(p, syntax.CaseClauseOf(t, syntax.Item(t, clauses, i)).Body, depth, sc)
+	}
+	if total < uint64(1) {
+		return uint64(1)
+	}
+	total
+}
+
+func catchNPath(p syntax.Parsed, id dense.ID[syntax.Node], depth int, sc mut bodyScan) uint64 {
+	let t = p.Tree
+	let ce = syntax.CatchExprOf(t, id)
+	scanExpr(p, ce.X, depth, sc)
+	deepen(depth+1, sc)
+	let mut total = uint64(0)
+	for i in 0..syntax.Len(ce.Arms) {
+		total = total + listNPath(p, syntax.CatchArmOf(t, syntax.Item(t, ce.Arms, i)).Body, depth+1, sc)
+	}
+	if total < uint64(1) {
+		return uint64(1)
+	}
+	total
+}
+
+func condNPath(p syntax.Parsed, root dense.ID[syntax.Node], depth int, sc mut bodyScan) uint64 {
+	let paths = uint64(1) + uint64(shortCircuits(p, root))
+	scanExpr(p, root, depth, sc)
+	paths
+}
+
+func shortCircuits(p syntax.Parsed, root dense.ID[syntax.Node]) int {
+	let t = p.Tree
+	let mut count = 0
+	let mut stack = []uint32{uint32(dense.Index(root))}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[:stack.Len()-1]
+		let id = syntax.NodeAt(t, int(cur))
+		let k = syntax.KindOf(t, id)
+		if k == syntax.KFuncLit || k == syntax.KCatchExpr {
+			continue
+		}
+		if k == syntax.KBinaryExpr {
+			let b = syntax.BinaryExprOf(t, id)
+			let op = syntax.TokKind(p, b.Op)
+			if op == syntax.Land || op == syntax.Lor {
+				count += 1
+				stack = stack.Append(uint32(dense.Index(b.X)))
+				stack = stack.Append(uint32(dense.Index(b.Y)))
+				continue
+			}
+		}
+		let kids = syntax.Children(t, id, []uint32{})
+		let mut i = kids.Len() - 1
+		for i >= 0 {
+			stack = stack.Append(kids[i])
+			i -= 1
+		}
+	}
+	count
+}
+
+func scanExpr(p syntax.Parsed, root dense.ID[syntax.Node], depth int, sc mut bodyScan) {
+	let t = p.Tree
+	let mut stack = []uint32{uint32(dense.Index(root))}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[:stack.Len()-1]
+		let id = syntax.NodeAt(t, int(cur))
+		let k = syntax.KindOf(t, id)
+		if k == syntax.KSelectorExpr {
+			let hops = chainHops(p, id, sc.pkgs)
+			if hops > sc.chain {
+				sc.chain = hops
+			}
+			stack = stack.Append(uint32(dense.Index(syntax.SelectorExprOf(t, id).X)))
+			continue
+		}
+		if k == syntax.KFuncLit {
+			let outer = sc.exits
+			deepen(depth+1, sc)
+			listNPath(p, syntax.BlockStmtOf(t, syntax.FuncLitOf(t, id).Body).List, depth+1, sc)
+			sc.exits = outer
+			continue
+		}
+		if k == syntax.KCatchExpr {
+			let ce = syntax.CatchExprOf(t, id)
+			stack = stack.Append(uint32(dense.Index(ce.X)))
+			deepen(depth+1, sc)
+			for i in 0..syntax.Len(ce.Arms) {
+				listNPath(p, syntax.CatchArmOf(t, syntax.Item(t, ce.Arms, i)).Body, depth+1, sc)
+			}
+			continue
+		}
+		sc.kids = syntax.Children(t, id, sc.kids[:0])
+		let mut i = sc.kids.Len() - 1
+		for i >= 0 {
+			stack = stack.Append(sc.kids[i])
+			i -= 1
+		}
+	}
+}
+
+func chainHops(p syntax.Parsed, id dense.ID[syntax.Node], pkgs []string) int {
+	let t = p.Tree
+	let mut hops = 0
+	let mut cur = id
+	for {
+		if syntax.KindOf(t, cur) != syntax.KSelectorExpr {
+			break
+		}
+		hops += 1
+		cur = syntax.SelectorExprOf(t, cur).X
+	}
+	if hops > 0 && syntax.KindOf(t, cur) == syntax.KIdent && slices.Contains(pkgs, syntax.NodeText(p, cur)) {
+		return hops - 1
+	}
+	hops
+}
+
+type bodySource {
+	npath uint64,
+	nest  int,
+}
+
+func nestingOf(src string) int {
+	bodyOfSource(src).nest
+}
+
+func npathOf(src string) uint64 {
+	bodyOfSource(src).npath
+}
+
+func bodyOfSource(src string) bodySource {
+	let p = syntax.Parse(src)
+	if p.Failed {
+		return bodySource{npath: uint64(0), nest: -1}
+	}
+	let fi = BuildFileIndex(p)
+	for dr in fi.Decls {
+		if dr.Kind != syntax.KFuncDecl {
+			continue
+		}
+		let fd = syntax.FuncDeclOf(p.Tree, syntax.NodeAt(p.Tree, int(dr.Node)))
+		match dense.Unpack(fd.Body) {
+		case option.Some{Value: body}:
+			let mut sc = NewMetricsScratch()
+			let m = AnalyzeBodyWith(p, fi, NoBindings(), body, &sc)
+			return bodySource{npath: m.NPath, nest: m.MaxNesting}
+		case option.None:
+		}
+	}
+	bodySource{npath: uint64(0), nest: -1}
+}
+
 // FormatMetric formats a complexity or Halstead number matching Go fmt %v output.
 func FormatMetric(v float64) string {
 	strconv.FormatFloat(v, 'g', -1)
@@ -586,7 +935,67 @@ type MaxOptions {
 	Max float64,
 }
 
-// CheckComplexity runs cognitive, cyclomatic, or Halstead difficulty checks on parsed functions.
+type metricSite {
+	p   syntax.Parsed,
+	fi  FileIndex,
+	rel string,
+	fd  syntax.FuncDecl,
+}
+
+func metricLabel(rule string) string {
+	if rule == "cognitive-complexity" {
+		return "cognitive complexity"
+	}
+	if rule == "cyclomatic-complexity" {
+		return "cyclomatic complexity"
+	}
+	if rule == "npath-complexity" {
+		return "NPath complexity"
+	}
+	if rule == "nesting-depth" {
+		return "nesting depth"
+	}
+	if rule == "member-traversal-depth" {
+		return "member traversal depth"
+	}
+	"Halstead difficulty"
+}
+
+func metricValue(rule string, m BodyMetrics) float64 {
+	if rule == "cognitive-complexity" {
+		return float64(m.Cognitive)
+	}
+	if rule == "cyclomatic-complexity" {
+		return float64(m.Cyclomatic)
+	}
+	if rule == "npath-complexity" {
+		return float64(m.NPath)
+	}
+	if rule == "nesting-depth" {
+		return float64(m.MaxNesting)
+	}
+	float64(m.MaxMemberChain)
+}
+
+func emitMetric(rule string, val float64, maxVal float64, site metricSite, out mut []Finding) {
+	let off = syntax.NodePos(site.p, site.fd.Name)
+	let end = syntax.NodeEnd(site.p, site.fd.Name)
+	let pos = syntax.PositionOf(site.fi.Lines, off)
+	let msg = "\(metricLabel(rule)) of \(NodeText(site.p, site.fd.Name)) is \(FormatMetric(val)), more than \(FormatMetric(maxVal))"
+	*out = (*out).Append(Finding{
+		..EmptyFinding(),
+		Rule:    rule,
+		File:    site.rel,
+		Offset:  off,
+		Length:  end - off,
+		Line:    pos.Line,
+		Column:  pos.Column,
+		Message: msg,
+	})
+}
+
+// CheckComplexity runs one body metric or Halstead difficulty check on
+// parsed functions.
 func CheckComplexity(p syntax.Parsed, b Bindings, fi FileIndex, rel string, rule string, maxVal float64, out mut []Finding) {
 	let t = p.Tree
 	let mut sc = NewMetricsScratch()
@@ -598,35 +1007,62 @@ func CheckComplexity(p syntax.Parsed, b Bindings, fi FileIndex, rel string, rule
 		let fd = syntax.FuncDeclOf(t, fid)
 		match dense.Unpack(fd.Body) {
 		case option.Some{Value: body}:
-			let name = NodeText(p, fd.Name)
-			let val = if rule == "cognitive-complexity" {
-				float64(CognitiveWith(p, body, &sc))
-			} else if rule == "cyclomatic-complexity" {
-				float64(CyclomaticWith(p, body, &sc))
-			} else {
+			let val = if rule == "halstead-difficulty" {
 				HalsteadWith(p, body, DeclaredBindings(p, b, fd), &sc)
+			} else {
+				metricValue(rule, AnalyzeBodyWith(p, fi, b, body, &sc))
 			}
+			let site = metricSite{p: p, fi: fi, rel: rel, fd: fd}
 			if val > maxVal {
-				let off = syntax.NodePos(p, fd.Name)
-				let end = syntax.NodeEnd(p, fd.Name)
-				let pos = syntax.PositionOf(fi.Lines, off)
-				let label = if rule == "cognitive-complexity" {
-					"cognitive complexity"
-				} else if rule == "cyclomatic-complexity" {
-					"cyclomatic complexity"
-				} else {
-					"Halstead difficulty"
+				emitMetric(rule, val, maxVal, site, out)
+			}
+		case option.None:
+		}
+	}
+}
+
+let bodyMetricRules = []string{"cognitive-complexity", "cyclomatic-complexity", "member-traversal-depth", "nesting-depth", "npath-complexity"}
+
+// CheckBodyMetrics runs the five body metric rules from one AnalyzeBodyWith
+// walk of each function body.
+func CheckBodyMetrics(conf Configuration, p syntax.Parsed, b Bindings, fi FileIndex, rel string, out mut []Finding) {
+	let mut active = []string{}
+	let mut maxes = []float64{}
+	for rule in bodyMetricRules {
+		match RuleIndex(rule) {
+		case option.Some{Value: idx}:
+			if conf.Severities[idx] != SeverityOff {
+				active = active.Append(rule)
+				let maxVal = match conf.Options[idx] {
+				case OptMax as m:
+					m.V.Max
+				case _:
+					defaultCapVal(rule)
 				}
-				let msg = "\(label) of \(name) is \(FormatMetric(val)), more than \(FormatMetric(maxVal))"
-				*out = (*out).Append(Finding{
-					..EmptyFinding(),
-					File:    rel,
-					Offset:  off,
-					Length:  end - off,
-					Line:    pos.Line,
-					Column:  pos.Column,
-					Message: msg,
-				})
+				maxes = maxes.Append(maxVal)
+			}
+		case option.None:
+		}
+	}
+	if active.Len() == 0 {
+		return
+	}
+	let t = p.Tree
+	let mut sc = NewMetricsScratch()
+	for dr in fi.Decls {
+		if dr.Kind != syntax.KFuncDecl {
+			continue
+		}
+		let fd = syntax.FuncDeclOf(t, syntax.NodeAt(t, int(dr.Node)))
+		match dense.Unpack(fd.Body) {
+		case option.Some{Value: body}:
+			let m = AnalyzeBodyWith(p, fi, b, body, &sc)
+			let site = metricSite{p: p, fi: fi, rel: rel, fd: fd}
+			for i, rule in active {
+				let val = metricValue(rule, m)
+				if val > maxes[i] {
+					emitMetric(rule, val, maxes[i], site, out)
+				}
 			}
 		case option.None:
 		}
@@ -666,4 +1102,30 @@ test MetricsMatchKnownBodies {
 	case option.None:
 		assert false
 	}
+}
+
+// NPathMultipliesSequenceAndAddsMatch is NPath's arithmetic: sequential
+// branches multiply, while the arms of one match add.
+law NPathMultipliesSequenceAndAddsMatch(seed int) {
+	let k = ((seed%5)+5)%5 + 1
+	let mut ifs = []string{}
+	let mut arms = []string{}
+	for i in 0..k {
+		ifs = ifs.Append("\tif a {\n\t\treturn \(i)\n\t}\n")
+		arms = arms.Append("\tcase \(i):\n\t\treturn \(i)\n")
+	}
+	let sequence = npathOf("func f(a bool) int {\n" + strings.Join(ifs, "") + "\t0\n}\n")
+	let matched = npathOf("func f(x int) int {\n\tmatch x {\n" + strings.Join(arms, "") + "\t}\n\t0\n}\n")
+	sequence == uint64(1)<<k && matched == uint64(k)
+}
+
+// EarlyReturnLowersNestingDepth is what a guard clause buys: the body a
+// guard leaves nests one level shallower than the branch it replaces, and
+// an else-if arm stays at its if's depth.
+law EarlyReturnLowersNestingDepth() {
+	let body = "\t\tif c {\n\t\t\treturn 1\n\t\t}\n"
+	let guard = "func f(c bool, d int) int {\n\tif !c {\n\t\treturn d\n\t}\n" + body + "\t0\n}\n"
+	let branch = "func f(c bool, d int) int {\n\tif c {\n" + body + "\t} else {\n\t\td\n\t}\n}\n"
+	let chain = "func f(a bool, b bool) int {\n\tif a {\n\t\treturn 1\n\t} else if b {\n\t\treturn 2\n\t} else {\n\t\t3\n\t}\n}\n"
+	nestingOf(guard) < nestingOf(branch) && nestingOf(chain) == 1
 }

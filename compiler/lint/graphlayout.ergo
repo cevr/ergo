@@ -241,6 +241,16 @@ func cmpCycleEdge(a cycleEdgeRec, b cycleEdgeRec) int {
 	if a.ei < b.ei { -1 } else if a.ei > b.ei { 1 } else { 0 }
 }
 
+// CycleEdgeOrdersByFirstMet: a file's uses order by the target in the
+// order the walk first met it, before its node id, offset or edge.
+// Catches mutant lint-agree-file-cycle-walk-order.
+law CycleEdgeOrdersByFirstMet() {
+	let a = cycleEdgeRec{met: 1, to: 9, off: 7, ei: 3, bIdx: 0, b: 0}
+	let b = cycleEdgeRec{met: 2, to: 0, off: 0, ei: 0, bIdx: 0, b: 0}
+	let c = cycleEdgeRec{met: 1, to: 1, off: 9, ei: 9, bIdx: 0, b: 0}
+	cmpCycleEdge(a, b) < 0 && cmpCycleEdge(b, a) > 0 && cmpCycleEdge(a, c) > 0 && cmpCycleEdge(c, a) < 0
+}
+
 // firstMet is, for each node, the order in which the facts walk gives its
 // symbol an id, which orders a file's uses in the Go rule: every top-level
 // declaration first, by file and offset (the walk declares them before it
@@ -602,6 +612,30 @@ func CheckForeignRecordFieldWrite(inp Input, g ProgramGraph, sev uint8, out mut 
 		let msg = "outside updates of \(pkgPrefix)\(g.Rows.Nodes[w.Field].Name) reach a representation field of a record with a private field (\(w.Callers.Len()) \(callerWord) in \(callerPkgs.Len()) \(pkgWord))"
 		*out = (*out).Append(graphFinding("foreign-record-field-write", sev, span, msg, []Related{}))
 	}
+}
+
+// ForeignRecordFieldWriteSitsOnTheDeclaration: an outside write of a
+// representation field is reported on the field's declaration in the
+// record's package, not at the write site. Catches mutant
+// lint-agree-field-write-at-declaration.
+law ForeignRecordFieldWriteSitsOnTheDeclaration() {
+	let queueSrc = "type Queue { Items [1]int, head int }\nfunc New() Queue { Queue{Items: [1]int{0}, head: 0} }\n"
+	let schedSrc = "import m/queue\nfunc Bump(n int) int {\n\tlet mut q = queue.New()\n\tq.Items = [1]int{n}\n\tq.Items[0]\n}\n"
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/queue", dir: "queue", name: "queue", isEntry: false, isDep: false, files: [](string, string){("queue/queue.ergo", queueSrc)}},
+		semUnitSpec{path: "m/sched", dir: "sched", name: "sched", isEntry: false, isDep: false, files: [](string, string){("sched/sched.ergo", schedSrc)}},
+	}, true)
+	assert !inp.Units[0].Files[0].Parsed.Failed && !inp.Units[1].Files[0].Parsed.Failed
+	let mut out = []Finding{}
+	CheckForeignRecordFieldWrite(inp, BuildProgramGraph(inp), SeverityWarning, &out)
+	let mut lines = []int{}
+	for f in out {
+		if f.Rule == "foreign-record-field-write" {
+			lines = lines.Append(f.Line)
+		}
+	}
+	assert lines == []int{1}
+	true
 }
 
 // CheckProductionUsesTestSupport emits production-uses-test-support (L168) findings.
@@ -1052,4 +1086,23 @@ test GraphLayoutCatchesLongFileWideDirFolderCycleAndLayer {
 	}
 	let cmp = CompareGraphLayout(g, g, conf)
 	assert !cmp.Regressed
+}
+
+test WideObservedInterfaceCountsTypeParamOperationCalls {
+	// Catches mutant lint-graph-drops-typeparam-op-call: e.A() on e mut E
+	// with [E p.Emitter] calls Emitter.A, as the Go graph records it.
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){
+			("p/emit.ergo", "type Emitter {\n\tA(x int),\n\tB(x int),\n\tC(x int),\n}\n\ntype Asm { N int }\n\nfunc NewAsm() Asm { Asm{N: 0} }\n"),
+		}},
+		semUnitSpec{path: "m/q", dir: "q", name: "q", isEntry: false, isDep: false, files: [](string, string){
+			("q/use.ergo", "import m/p\n\nfunc Emit[E p.Emitter](e mut E) {\n\te.A(1)\n\te.B(2)\n\te.C(3)\n}\n\nfunc Start() p.Asm { p.NewAsm() }\n"),
+		}},
+	}, true)
+	let mut out = []Finding{}
+	CheckWideObservedInterface(inp, BuildProgramGraph(inp), SeverityHint, SurfaceOptions{MaxSurfaceList: 2}, &out)
+	assert out.Len() == 1
+	assert out[0].File == "p/emit.ergo" && out[0].Line == 1
+	assert strings.Contains(out[0].Message, "Emitter has 3 entries")
+	assert strings.Contains(out[0].Message, "3 entries with no func behind them")
 }

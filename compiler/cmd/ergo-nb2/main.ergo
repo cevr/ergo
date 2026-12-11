@@ -5,7 +5,7 @@
 //
 //	ergo-nb2 check [paths...]
 //	ergo-nb2 build [-o OUT] [path]
-//	ergo-nb2 test [path]
+//	ergo-nb2 test [-k PATTERN] [path]
 //	ergo-nb2 self [-by-cause] [-closure PATH] [path]
 //
 // check type-checks the packages as ergo check does and prints each
@@ -24,10 +24,14 @@ import compiler/check/modcheck
 import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/nb2
+import compiler/nativert
 import compiler/nb2/backend
+import compiler/nb2/fromcheck
+import compiler/nb2/laws
 import core
 import filepath
 import fs
+import fstest
 import io
 import os
 import strings
@@ -41,7 +45,7 @@ func main() fails os.Exit needs os.Ambient {
 		os.Process.Getwd() catch { case os.NoWorkdir: "." }
 	}
 	let home = with context { os.Process: proc, os.Self: proc } {
-		Home{Env: os.Process.Environ(), Exe: os.Self.Executable() catch { case os.NoDir: "" }}
+		Home{Env: os.Process.Environ(), Exe: os.Self.Executable() catch { case os.NoDir: "" }, StdFlag: ""}
 	}
 	let code = with context {
 		fs.Files:          fs.NewHost(),
@@ -64,9 +68,9 @@ func main() fails os.Exit needs os.Ambient {
 }
 
 // Home is where a run looks for std besides the folders above its work
-// directory: its environment (ERGO_STD) and its own executable, beside
-// which an installed std sits (stdroot.Find).
-type Home { Env Map[string, string], Exe string }
+// directory: the --std flag it was given, its environment (ERGO_STD) and
+// its own executable, beside which an installed std sits (stdroot.Find).
+type Home { Env Map[string, string], Exe string, StdFlag string }
 
 // Run is ergo-nb2 with args (the command first) in workDir, finding std
 // from home: its exit status.
@@ -74,23 +78,60 @@ func Run(args []string, workDir string, home Home) int needs fs.Files | fs.Write
 	if args.Len() == 0 {
 		return usage()
 	}
-	let rest = args[1:args.Len()]
+	let (rest, stdFlag, ok) = stripStdFlag(args[1:args.Len()])
+	if !ok {
+		io.Stderr.Eprintln("ergo-nb2: --std requires a value")
+		return 2
+	}
+	let flagged = Home{..home, StdFlag: stdFlag}
 	match args[0] {
 	case "check":
-		runCheck(rest, workDir, home)
+		runCheck(rest, workDir, flagged)
 	case "build":
-		runBuild(rest, workDir, home)
+		runBuild(rest, workDir, flagged)
 	case "test":
-		runTest(rest, workDir, home)
+		runTest(rest, workDir, flagged)
 	case "self":
-		runSelf(rest, workDir, home)
+		runSelf(rest, workDir, flagged)
 	case _:
 		usage()
 	}
 }
 
+// stripStdFlag takes the tokens that name std's folder (--std DIR,
+// -std DIR, --std=DIR) out of an argument list of a command, returning the
+// rest and the folder named; false when --std or -std ends the list with no
+// value.
+func stripStdFlag(args []string) ([]string, string, bool) {
+	let mut rest = []string{}
+	let mut flag = ""
+	let mut i = 0
+	for true {
+		if i >= args.Len() {
+			break
+		}
+		let arg = args[i]
+		if arg == "--std" || arg == "-std" {
+			if i+1 >= args.Len() {
+				return (rest, flag, false)
+			}
+			flag = args[i+1]
+			i = i + 2
+			continue
+		}
+		if strings.HasPrefix(arg, "--std=") {
+			flag = strings.TrimPrefix(arg, "--std=")
+			i = i + 1
+			continue
+		}
+		rest = rest.Append(arg)
+		i = i + 1
+	}
+	(rest, flag, true)
+}
+
 func usage() int needs io.Stderr {
-	io.Stderr.Eprintln("usage: ergo-nb2 check [paths...] | build [-o OUT] [path] | test [path] | self [-by-cause] [-closure PATH] [path]")
+	io.Stderr.Eprintln("usage: ergo-nb2 check [paths...] | build [-o OUT] [path] | test [-k PATTERN] [path] | self [-by-cause] [-closure PATH] [path]")
 	io.Stderr.Eprintln("  self: needed instances counts concrete generic instantiations demanded during lowering for generic declarations in the scored set (uninstantiated generics are outside the denominator).")
 	2
 }
@@ -142,11 +183,11 @@ func checkOf(targets []string, workDir string, home Home) checked fails Unchecke
 	checked{Report: r, Program: prog, Root: root, StdDir: stdDir}
 }
 
-// stdDirOf is the std folder ergo check reads (stdroot.Find): ERGO_STD,
-// else the std installed beside the executable, else the marked std at or
-// above workDir, then at or above the module root.
+// stdDirOf is the std folder ergo check reads (stdroot.Find): the --std
+// flag, else ERGO_STD, else the std installed beside the executable, else
+// the marked std at or above workDir, then at or above the module root.
 func stdDirOf(home Home, root string, workDir string) string needs fs.Files {
-	stdroot.Find("", home.Env, home.Exe, root, workDir)
+	stdroot.Find(home.StdFlag, home.Env, home.Exe, root, workDir)
 }
 
 // reported prints the check's findings and summary; it reports whether the
@@ -211,7 +252,22 @@ func runBuild(args []string, workDir string, home Home) int needs fs.Files | fs.
 	0
 }
 
-func runTest(targets []string, workDir string, home Home) int needs fs.Files | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
+func runTest(args []string, workDir string, home Home) int needs fs.Files | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
+	let mut filter = ""
+	let mut targets = []string{}
+	let mut i = 0
+	for i < args.Len() {
+		if args[i] == "-k" && i+1 < args.Len() {
+			filter = args[i+1]
+			i = i + 2
+			continue
+		}
+		if strings.HasPrefix(args[i], "-") {
+			return usage()
+		}
+		targets = targets.Append(args[i])
+		i = i + 1
+	}
 	let c = checkOf(targets, workDir, home) catch {
 	case Unchecked as u:
 		io.Stderr.Eprintln("ergo-nb2 test: " + u.Message)
@@ -221,13 +277,74 @@ func runTest(targets []string, workDir string, home Home) int needs fs.Files | i
 		reported(c)
 		return 1
 	}
-	let run = backend.Backend.Test(c.Program, c.Root) catch {
+	let run = backend.Backend.Test(c.Program, c.Root, readExterns(c.StdDir), filter, NativeRunner) catch {
 	case backend.Refused as r:
 		io.Stderr.Eprintln("ergo-nb2 test: " + r.Why)
 		return 1
 	}
 	io.Stdout.Print(run.Output)
 	if run.Passed { 0 } else { 1 }
+}
+
+// NativeRunner is the TestRunner ergo-nb2 binds: it judges a package's
+// top-level tests (laws.RunAsserts) and its top-level and member laws
+// (laws.RunLoadedInterp) on mir-interp, with a scratch in-memory folder
+// as each test's ambient folder.
+type NativeRunner {} implements backend.TestRunner
+
+// Judge is every test, then every law, of root in prog.
+func Judge(n NativeRunner, prog load.Program, root string, externs string) []backend.TestCase fails backend.Refused {
+	let rows = if externs != "" {
+		fromcheck.Rows(externs) catch {
+		case fromcheck.Refused as r:
+			return backend.Refused{"native.externs: " + r.Why}
+		}
+	} else {
+		[]nativert.Row{}
+	}
+	let loaded = laws.Loaded{Program: prog, Targets: []string{root}, Rows: rows, StdDir: ""}
+	let opts = laws.Options{..laws.DefaultOptions(""), RunNative: false}
+	let scratch = fstest.NewMemory()
+	let asserts = with context { fs.Files: scratch, fs.Writes: scratch } {
+		laws.RunAsserts(loaded, opts)
+	}
+	let mut out = []backend.TestCase{}
+	for r in asserts.Results {
+		let outcome = match r.Status {
+		case laws.AssertPass:
+			backend.CasePass{""}
+		case laws.AssertFail:
+			backend.CaseFail{Why: r.Msg, At: ""}
+		case laws.AssertRefused:
+			backend.CaseRefused{r.Msg}
+		case laws.AssertDisagree:
+			backend.CaseDisagree{r.Msg}
+		}
+		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Name, Outcome: outcome})
+	}
+	for r in laws.RunLoadedInterp(loaded, opts).Results {
+		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: lawOutcome(r)})
+	}
+	out
+}
+
+// lawOutcome is a law's interp verdict as the report prints it: the cases
+// a held law ran, or the smallest input a refuted one fails at.
+func lawOutcome(r laws.LawResult) backend.CaseOutcome {
+	if r.InterpStatus == laws.VHolds {
+		if !r.Exhaustive {
+			return backend.CasePass{"\(r.CasesRun) cases"}
+		}
+		return backend.CasePass{if r.CasesRun == 1 { "proved: 1 case" } else { "proved: all \(r.CasesRun) cases" }}
+	}
+	if r.InterpStatus == laws.VRefused {
+		return backend.CaseRefused{r.InterpWhy}
+	}
+	if strings.HasPrefix(r.InterpWhy, "ssa ") {
+		return backend.CaseDisagree{r.InterpWhy}
+	}
+	let why = if r.InterpWhy == "interp returned false" { "the law is false" } else { r.InterpWhy }
+	backend.CaseFail{Why: why, At: r.Input}
 }
 
 func runSelf(args []string, workDir string, home Home) int needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {

@@ -612,6 +612,176 @@
       "killers": [
         "modules/render/api:law:Api.HitIsTheTreesLastFill"
       ]
+    },
+    {
+      "name": "render-deferq-ties-break-lifo",
+      "origin": "RENDER-DEFERRED-WORK-COUNTED-QUEUE",
+      "file": "modules/render/deferq/deferq.ergo",
+      "decl": "compareItems",
+      "from": "a.Id < b.Id",
+      "to": "a.Id > b.Id",
+      "rule": "Equal-expiry items run in FIFO Id order, not last-in-first-out.",
+      "anchor": {
+        "tests": [
+          "modules/render/deferq:law:DeferredNeverStarves"
+        ]
+      },
+      "killers": [
+        "modules/render/deferq:law:DeferredNeverStarves"
+      ]
+    },
+    {
+      "name": "render-deferq-exceeds-budget-before-expiry",
+      "origin": "RENDER-DEFERRED-WORK-COUNTED-QUEUE",
+      "file": "modules/render/deferq/deferq.ergo",
+      "decl": "StepPass",
+      "from": "sorted[i].Cost <= budget-spent",
+      "to": "sorted[i].Cost >= 0",
+      "rule": "Non-expired items spend at most the pass budget in counted units.",
+      "anchor": {
+        "tests": [
+          "modules/render/deferq:law:UrgentFirst"
+        ]
+      },
+      "killers": [
+        "modules/render/deferq:law:UrgentFirst"
+      ]
+    },
+    {
+      "name": "render-deferq-starves-expired-item",
+      "origin": "RENDER-DEFERRED-WORK-COUNTED-QUEUE",
+      "file": "modules/render/deferq/deferq.ergo",
+      "decl": "StepPass",
+      "from": "sorted[i].ExpiryFrame <= frame",
+      "to": "false",
+      "rule": "A due item runs at its expiry frame even when its cost exceeds the budget.",
+      "anchor": {
+        "tests": [
+          "modules/render/deferq:law:DeferredNeverStarves"
+        ]
+      },
+      "killers": [
+        "modules/render/deferq:law:DeferredNeverStarves"
+      ]
+    },
+    {
+      "name": "render-pace-due-skips-future-event",
+      "origin": "RENDER-FRAME-NEXT-DUE-AND-REASONS",
+      "file": "modules/render/pace/pace.ergo",
+      "decl": "NextDueAt",
+      "from": "if rig.Before(now, e.At) && (!found || rig.Before(e.At, best)) {",
+      "to": "if rig.Before(now, e.At) && (!found || rig.Before(best, e.At)) {",
+      "rule": "The earliest future change owes the next frame: after the step key at frame 26 the jump event at frame 34, not the step key at frame 46, wakes the loop.",
+      "anchor": {
+        "tests": [
+          "modules/render/pace:law:DueIsEnough"
+        ]
+      },
+      "killers": [
+        "modules/render/pace:law:DueIsEnough"
+      ]
+    },
+    {
+      "name": "render-pace-blend-reports-idle",
+      "origin": "RENDER-FRAME-NEXT-DUE-AND-REASONS",
+      "file": "modules/render/pace/pace.ergo",
+      "decl": "NextDueAt",
+      "from": "if blending(snap) {\n\t\treturn (EveryFrame, []Reason{Timeline})\n\t}",
+      "to": "if blending(snap) {\n\t\treturn (Idle, []Reason{Timeline})\n\t}",
+      "rule": "An active blend owes a frame every tick: during the walk blend the mixing pose changes each tick.",
+      "anchor": {
+        "tests": [
+          "modules/render/pace:law:DueIsEnough"
+        ]
+      },
+      "killers": [
+        "modules/render/pace:law:DueIsEnough"
+      ]
+    },
+    {
+      "name": "render-pace-drops-reason-count",
+      "origin": "RENDER-FRAME-NEXT-DUE-AND-REASONS",
+      "file": "modules/render/pace/pace.ergo",
+      "decl": "CountReasons",
+      "from": "Timeline: out.Reasons.Timeline + 1",
+      "to": "Timeline: out.Reasons.Timeline",
+      "rule": "A timeline-drawn frame records its Timeline reason: the tallies cover every drawn frame.",
+      "anchor": {
+        "tests": [
+          "modules/render/pace:law:ReasonsAccountForFrames"
+        ]
+      },
+      "killers": [
+        "modules/render/pace:law:ReasonsAccountForFrames"
+      ]
+    },
+    {
+      "name": "render-mp4-drops-second-frame",
+      "origin": "RENDER-MP4-MULTI-FRAME-CLIP",
+      "file": "modules/render/mp4/mp4.ergo",
+      "decl": "Encode",
+      "from": "for i in 0..c.Frames.Len() {",
+      "to": "for i in 0..1 {",
+      "rule": "Every frame a clip holds is one video sample, so a file of only the first frame round-trips to a clip with fewer frames.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+      ]
+    },
+    {
+      "name": "render-mp4-wrong-fps-timescale",
+      "origin": "RENDER-MP4-MULTI-FRAME-CLIP",
+      "file": "modules/render/mp4/mp4.ergo",
+      "decl": "videoTrak",
+      "from": "let mdhd = fullBox(kindMdhd, 0, 0, mdhdBody(p.fps, p.sizes.Len()))",
+      "to": "let mdhd = fullBox(kindMdhd, 0, 0, mdhdBody(movieTimescale, p.sizes.Len()))",
+      "rule": "A video track's mdhd timescale is the clip's frame rate, so Decode gives back the same Fps.",
+      "anchor": {
+        "tests": [
+          "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+        ]
+      },
+      "killers": [
+        "modules/render/mp4:law:ClipCodec.Mp4RoundTripExact"
+      ]
+    },
+    {
+      "name": "render-rig-fold-model-mix-weight",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/machine.ergo",
+      "decl": "mixed",
+      "from": "value = mixValue(from[i].Value, to[i].Value, w)",
+      "to": "value = mixValue(from[i].Value, to[i].Value, Q16One-w)",
+      "rule": "A blend moves the state it left's pose toward the current one by the weight, not by its complement.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:Animator.FrameOrderIndependent"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:Animator.FrameOrderIndependent"
+      ]
+    },
+    {
+      "name": "render-rig-clip-color-allowed",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/machine.ergo",
+      "decl": "validate",
+      "from": "if isColor(tr.Channel) && isClip(doc.Scene.Nodes, tr.Node) {",
+      "to": "if isColor(tr.Channel) && isClip(doc.Scene.Nodes, \"\") {",
+      "rule": "A colour track of a node that is a clip is refused, not posed and dropped.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:ClipColorTrackIsRefused"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:ClipColorTrackIsRefused"
+      ]
     }
   ]
 }

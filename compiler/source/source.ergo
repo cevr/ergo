@@ -54,11 +54,34 @@ let NegativeLimitText = "source size limit must not be negative"
 let NotRegularText = "source must be a regular file"
 let TooLargeText = "source exceeds configured limit"
 
+// FailureTextsAreTheSentences: each admission failure prints the sentence
+// internal/source's ReadRegularFile writes, verbatim (a host prints the
+// constant through compiler/api's SourceAdmit). This pins them now that
+// the agreement test no longer holds them equal to the Go route.
+law FailureTextsAreTheSentences() {
+	NegativeLimitText == "source size limit must not be negative" && NotRegularText == "source must be a regular file" && TooLargeText == "source exceeds configured limit"
+}
+
 // CheckLimit refuses a negative bound. A bound of 0 means no bound.
 func CheckLimit(limit int) fails NegativeLimit {
 	if limit < 0 {
 		return NegativeLimit
 	}
+}
+
+func checkLimitRefused(limit int) bool {
+	CheckLimit(limit) catch {
+	case NegativeLimit:
+		return true
+	}
+	false
+}
+
+// CheckLimitIsTheBound: a bound of 0 means no bound and is admitted; a
+// bound below 0 is refused with NegativeLimit.
+law CheckLimitIsTheBound(k uint8) {
+	let n = int(k % 8)
+	!checkLimitRefused(0) && checkLimitRefused(-n-1) && !checkLimitRefused(n)
 }
 
 // Admit refuses a node that is not a regular file.
@@ -68,10 +91,33 @@ func Admit(n Node) fails NotRegular {
 	}
 }
 
+func admitRefused(n Node) bool {
+	Admit(n) catch {
+	case NotRegular:
+		return true
+	}
+	false
+}
+
+// AdmitIsTheRegularRule: a node is admitted exactly when it is regular: a
+// FIFO, a device or a folder is refused with NotRegular.
+law AdmitIsTheRegularRule(k uint8) {
+	let n = int(k % 4)
+	!admitRefused(Node{Regular: true, Size: n}) && admitRefused(Node{Regular: false, Size: n})
+}
+
 // ReadLimit is how much a bounded read takes: one byte past the bound, so
 // a source longer than the bound is seen to be, and 0 (all of it) when
 // there is no bound.
 func ReadLimit(limit int) int { if limit > 0 { limit + 1 } else { 0 } }
+
+// ReadLimitAsksOnePastTheBound: a positive bound asks for one byte past
+// it, so a source longer than the bound is told from one of exactly its
+// size; 0 and a bound below 0 ask for all of it (0).
+law ReadLimitAsksOnePastTheBound(k uint8) {
+	let n = int(k%8) + 1
+	ReadLimit(n) == n+1 && ReadLimit(0) == 0 && ReadLimit(-n) == 0
+}
 
 // Fit is data when it fits the bound: TooLarge when a positive limit is
 // exceeded.

@@ -5,6 +5,7 @@ import compiler/check/modcheck
 import compiler/check/store
 import compiler/driver
 import compiler/nativert
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
@@ -152,12 +153,13 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	let mut args = try callArgs(pb, fb, argNodes, ops, sub) // touched for NB2-SPIKE: a mut argument is read at the call (callargs.ergo)
 	match trailing {
 	case option.Some as b:
-		args = args.Append(try closureOf(pb, fb, b.Value, b.Value, []dense.ID[syntax.Node]{}, ops[np-1], sub))
+		args = args.Append(try closureOf(pb, fb, b.Value, b.Value, []dense.ID[syntax.Node]{}, ops[np-1], sub, false))
 	case option.None:
 	}
 	args = args.Concat(try capArgs(pb, fb, ops[np+2], inst))
 	let rt = try typeIn(pb, fb.pkg, ops[np], sub)
 	try recordWired(pb, fb, n, ops[np+1], sub)
+	try recordWiredNeeds(pb, fb, n, ops[np+2], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
 	if (pb.paths[pkg] == "prelude" || pb.paths[pkg] == "core") && dense.Unpack(cf.Body) == option.None {
 		let extName = syntax.NameText(cd.K.Parsed[cf.File], cf.Name)
@@ -168,7 +170,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	let r = if to.Callee.Builtin != "" { try builtinRef(pb, pkg, fi, targs) } else { try funcRef(pb, pkg, fi, targs) }
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
-	d
+	try unbundledResult(pb, fb, n, d, ops[np], sub)
 }
 
 // typeParamCount is how many type parameters the function f declares.
@@ -502,6 +504,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		if syntax.KindOf(tr, ix.X) == syntax.KIdent && try text(pb, fb, ix.X) == "MakeSlice" {
 			return try makeSliceCall(pb, fb, n, ce, ix)
 		}
+		match try derivedProviderCall(pb, fb, n, ce) {
+		case option.Some as d:
+			return d.Value
+		case option.None:
+		}
 		// A conversion to an instance of a generic newtype
 		// (collections.Seq[int](f), core.Seq[string](func…) in io.Lines and
 		// strings.Lines): the checker types the call and records its type
@@ -549,6 +556,146 @@ func namedConv(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr
 		return refuse("conversion: a \(pb.tab.Types[fb.locals[x]].Name) to a \(pb.tab.Types[to].Name)")
 	}
 	option.Some{x}
+}
+
+// derivedProviderCall is the call n when it makes a derived provider's
+// instance T[S](inner) (testing.Faulty[S](inner)): the record of inner as
+// S and, for each operation of S, NewF[A, G](its name, its failures'
+// names), as the Go route's wrapProviderLit builds it (no conversion: the
+// derive defines the construction); none when n makes none.
+func derivedProviderCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
+	if syntax.Len(ce.Args) != 1 {
+		return option.None
+	}
+	let t = match try checkedType(pb, fb, n) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	let to = try typeIn(pb, fb.pkg, t, fb.subst)
+	let (dep, name) = match try derivedProviderRec(pb, to) {
+	case option.Some as dp:
+		dp.Value
+	case option.None:
+		return option.None
+	}
+	let tt = pb.tab.Types[to]
+	if tt.Fields.Len() == 0 {
+		return refuse("derived provider: \(name) has no fields")
+	}
+	let plan = try derivedPlanOf(pb, dep, name)
+	let st = tt.Fields[0].T
+	let x = try lowerExpr(pb, fb, syntax.Item((try parsedOf(pb, fb)).Tree, ce.Args, 0), -1)
+	let inner = if fb.locals[x] == st { x } else { try provide(pb, fb, try capRefOf(pb, st), x) }
+	let mut xs = []int{inner}
+	for k, f in pb.tab.Types[st].Fields {
+		let mut names = []int{}
+		for e in try derivedWritten(pb, st, k) {
+			names = names.Append(constStr(pb, fb, pb.tab.Types[e].Name))
+		}
+		let faults = newLocal(fb, mir.SliceOf(&pb.tab, mir.TString))
+		emit(fb, mir.Ins{..ins(mir.OSlice, faults, -1, -1, -1), Xs: names})
+		let (a, g) = derivedArgs(pb, plan, f.T)
+		let r = try funcRef(pb, plan.fpkg, plan.newFn, []int{a, g})
+		let v = newLocal(fb, tt.Fields[k+1].T)
+		emit(fb, mir.Ins{..ins(mir.OCall, v, r, -1, -1), Xs: []int{constStr(pb, fb, f.Name), faults}.Concat(try derivedCaps(pb, fb, plan.fpkg, plan.newFn))})
+		xs = xs.Append(v)
+	}
+	let d = newLocal(fb, to)
+	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: xs})
+	option.Some{d}
+}
+
+// derivedProviderStd is the std testing the law mounts: a wrapping
+// derived provider's plan cut to its shape (std/testing/faulty.ergo), its
+// tape a capability the program provides: Wrap's first draw 0 (or none)
+// runs inner, k injects failure k-1; Draw takes the next draw below n.
+let derivedProviderStd = "import sync\n\ntype Of[T] {}\n\ntype NoArgs {}\n\ntype Tape {\n\tDraws() sync.Ref[[]uint64],\n}\n\ntype FaultOp[A, G] { op string, faults []string, draws sync.Ref[[]uint64] }\n\nfunc NewFaultOp[A, G](op string, faults []string) FaultOp[A, G] needs Tape {\n\tFaultOp[A, G]{op: op, faults: faults, draws: Tape.Draws()}\n}\n\nfunc Wrap[A, G, T, E](r FaultOp[A, G], inner func() T fails E, failWith func(idx int) T fails E) T fails E {\n\tlet ds = r.draws.Get()\n\tif ds.Len() == 0 || ds[0] == uint64(0) {\n\t\treturn try inner()\n\t}\n\tr.draws.Set(ds[1:ds.Len()])\n\ttry failWith(int(ds[0]) - 1)\n}\n\nfunc Draw[A, G](r FaultOp[A, G], n uint64) uint64 {\n\tlet ds = r.draws.Get()\n\tif ds.Len() == 0 {\n\t\treturn uint64(0)\n\t}\n\tr.draws.Set(ds[1:ds.Len()])\n\tds[0] % n\n}\n\ntype Faulty[S] derive Provider(Of[S](), Of[FaultOp](), Of[NoArgs]())\n"
+
+// derivedProviderSrc is a capability of a fallible and an infallible
+// operation, its memory provider, and Main(k, v): Put(v) and Count
+// through testing.Faulty[store](inner) bound in a context, on the tape k
+// names (0: none, 1: [2], 2: [1, 7]), or straight through inner (3).
+// Put's failures are written out of their key order.
+let derivedProviderSrc = "import sync\nimport testing\n\ntype full {}\n\ntype offline { Code int }\n\ntype store {\n\tPut(v int) int fails offline | full,\n\tCount() int,\n}\n\ntype mem { n sync.Ref[int] } implements store\n\nfunc Put(s mem, v int) int fails offline | full {\n\ts.n.Set(s.n.Get() + 1)\n\tv * 10\n}\n\nfunc Count(s mem) int {\n\ts.n.Get()\n}\n\ntype tape { draws sync.Ref[[]uint64] } implements testing.Tape\n\nfunc Draws(t tape) sync.Ref[[]uint64] {\n\tt.draws\n}\n\nfunc use() int needs store {\n\tlet r = store.Put(7) catch {\n\tcase full:\n\t\t-1\n\tcase offline as e:\n\t\t-100 - e.Code\n\t}\n\tr * 1000 + store.Count() * 10\n}\n\nfunc Main(k int, v int) int {\n\tlet inner = mem{n: sync.NewRef[int](v)}\n\tif k == 3 {\n\t\treturn with context { store: inner } {\n\t\t\tuse() + inner.n.Get()\n\t\t}\n\t}\n\tlet ds = if k == 0 { []uint64{} } else if k == 1 { []uint64{2} } else { []uint64{1, 7} }\n\tlet t = tape{draws: sync.NewRef[[]uint64](ds)}\n\twith context { testing.Tape: t } {\n\t\tlet f = testing.Faulty[store](inner)\n\t\twith context { store: f } {\n\t\t\tuse() + inner.n.Get()\n\t\t}\n\t}\n}\n"
+
+// derivedProviderProg is derivedProviderSrc lowered from Main, with the
+// std it mounts, verified; or why not.
+func derivedProviderProg() (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", derivedProviderSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	for d in []string{"/std/core", "/std/sync", "/std/testing"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir " + d) }
+	}
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/core/core.ergo", owedIndexStdCore) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write core") }
+	mem.WriteFile("/std/sync/sync.ergo", owedIndexStdSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write sync") }
+	mem.WriteFile("/std/testing/testing.ergo", derivedProviderStd) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write testing") }
+	let rows = Rows(owedIndexRows + "github.com/cevr/ergo/runtime/v1.Ref.Set\tc\tergo_ref_set\th,T\t\n") catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// derivedProviderRun is Main(k, v) of prog, interpreted.
+func derivedProviderRun(prog mir.Program, k int, v int) interp.Result {
+	let mut m = interp.New(prog, 1000000)
+	interp.Call(&m, prog.Entry, []interp.V{interp.IntV(k), interp.IntV(v)})
+}
+
+// DerivedProviderConstructionLowers: testing.Faulty[S](inner), a derived
+// provider made from its inner provider (std testing's Faulty laws, the
+// fault injection of every store law), is the construction its derive
+// defines, not a conversion: bound in a context, on a tape of no draws it
+// answers as inner does; a tape whose first draw is k injects the
+// failure k-1 in their declared order (offline, then full: the Go
+// route's), leaving inner untouched, and draws offline's Code (7 below
+// 5: 2).
+law DerivedProviderConstructionLowers(n int) {
+	let v = if n < 0 { -n % 1000 } else { n % 1000 }
+	let (mp, err) = derivedProviderProg()
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let direct = derivedProviderRun(prog, 3, v)
+	assert direct.Kind == interp.RValue
+	assert direct.V.N == 70011+v*11
+	let zero = derivedProviderRun(prog, 0, v)
+	assert zero.Kind == interp.RValue
+	assert zero.V.N == direct.V.N
+	let full = derivedProviderRun(prog, 1, v)
+	assert full.Kind == interp.RValue
+	assert full.V.N == -1000+v*11
+	let offline = derivedProviderRun(prog, 2, v)
+	assert offline.Kind == interp.RValue
+	offline.V.N == -102000+v*11
 }
 
 // funcField is whether the record type t has a field name of a function

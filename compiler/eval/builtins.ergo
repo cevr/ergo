@@ -533,6 +533,13 @@ func NativePackage(path string) bool {
 	p == "" || p == "prelude" || p == "core" || p == "collections" || p == "option" || p == "cmp" || p == "slices" || p == "strings" || p == "utf8" || p == "unicode/utf8" || p == "strconv" || p == "math" || p == "bits" || p == "math/bits" || p == "hex"
 }
 
+// NativePackageNamesOnlyVMBackedStdlib states what NativePackage answers: a
+// stdlib package the VM backs with natives (slices) is served, and one it
+// does not (regex) compiles with its bodies.
+law NativePackageNamesOnlyVMBackedStdlib() {
+	NativePackage("std/slices") && !NativePackage("std/regex")
+}
+
 // ResolveStdNativeID maps a standard library package path and symbol name to its NativeID.
 func ResolveStdNativeID(pkgPath string, name string) uint32 {
 	let basePkg = if strings.HasPrefix(pkgPath, "std/") { pkgPath[4:pkgPath.Len()] } else { pkgPath }
@@ -1848,5 +1855,5 @@ func invokeBitsNative(prog mut Program, id uint32, args []Val) (Val, Val, string
 }
 
 law StdNativeLookupRecognizesCoreAndStdlib() {
-	ResolveStdNativeID("strings", "Split") == NatStrSplit && ResolveStdNativeID("slices", "Sort") == NatSlicesSort && ResolveStdNativeID("math", "Sqrt") == NatMathSqrt && ResolveStdNativeID("strconv", "Atoi") == NatStrconvAtoi && ResolveStdNativeID("option", "Map") == NatCbOptionMap && ResolveStdNativeID("core", "Append") == NatAppend
+	ResolveStdNativeID("strings", "Split") == NatStrSplit && ResolveStdNativeID("slices", "Sort") == NatSlicesSort && ResolveStdNativeID("math", "Sqrt") == NatMathSqrt && ResolveStdNativeID("strconv", "Atoi") == NatStrconvAtoi && ResolveStdNativeID("option", "Map") == NatCbOptionMap && ResolveStdNativeID("core", "Append") == NatAppend && ResolveStdNativeID("strings", "FromBytes") == NatText
 }

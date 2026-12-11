@@ -9,6 +9,7 @@ import json
 import option
 import rpc
 import strings
+import sync
 import testing
 import time
 
@@ -138,7 +139,21 @@ func baseSurfaceScript() []surfaceStep {
 		surfaceStep{caller: surfaceAliceAgentCaller(), req: boardapi.TasksCompleteRequest{Input: board.TasksCompleteInput{Board: option.None, ID: "msg_5", Token: 1, Result: option.Some[string]{Value: "built"}}}},
 		surfaceStep{caller: surfaceAliceAgentCaller(), req: boardapi.BoardCreateRequest{Input: board.BoardCreateInput{Name: "blocked-by-profile"}}},
 		surfaceStep{caller: surfaceAdminCaller(), req: boardapi.GrantExplainRequest{Input: board.GrantExplainInput{Board: option.None, Channel: "dev", Principal: option.None}}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.EventsRequest{Input: surfaceEventsInput("mention:@bob \"ship alpha\" kind:post,reply every:30m")}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.EventsRequest{Input: surfaceEventsInput("in:priv")}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.EventsRequest{Input: surfaceEventsInput("label: \"unclosed")}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.WaitRequest{Input: surfaceWaitInput("mention:@bob \"ship alpha\"")}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.WaitRequest{Input: surfaceWaitInput("in:priv")}},
+		surfaceStep{caller: surfaceAliceCaller(), req: boardapi.WaitRequest{Input: surfaceWaitInput("label: \"unclosed")}},
 	}
+}
+
+func surfaceWaitInput(query string) board.WaitInput {
+	board.WaitInput{Board: option.None, Query: query, After: option.None, TimeoutMs: option.Some[int]{Value: 0}}
+}
+
+func surfaceEventsInput(query string) board.EventsInput {
+	board.EventsInput{Board: option.None, Query: query, After: option.None, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some[int]{Value: 20}}
 }
 
 func generatedSurfaceStep(k int, idx int) surfaceStep {
@@ -183,7 +198,7 @@ func playScriptOn(kind surfaceKind, script []surfaceStep) ([]string, board.State
 	let clock = time.NewManual(1000)
 	let mut outs = []string{}
 	for step in script {
-		let h = board.NewHandler(store, step.caller, clock)
+		let h = board.NewHandler(store, step.caller, clock, board.NewScanWaiter(store))
 		outs = outs.Append(try runThroughSurface(kind, step.req, h))
 	}
 	(outs, try store.Snapshot())
@@ -289,7 +304,7 @@ law SurfacesExploreMatchesFold(seed int) {
 			Fold: func(cur string, act boardExploreAct) (string, boardapi.Outcome) {
 				let _ = cur
 				let step = stepOfBoardAct(act)
-				let h = board.NewHandler(refStore, step.caller, refClock)
+				let h = board.NewHandler(refStore, step.caller, refClock, board.NewScanWaiter(refStore))
 				let out = with context { board.Api: h } { boardapi.Call(step.req) }
 				(snapDigest(refStore), out)
 			},
@@ -299,7 +314,7 @@ law SurfacesExploreMatchesFold(seed int) {
 				Name:  "cli",
 				Carry: func(act boardExploreAct) boardapi.Outcome fails testing.Refused {
 					let step = stepOfBoardAct(act)
-					let h = board.NewHandler(cliStore, step.caller, cliClock)
+					let h = board.NewHandler(cliStore, step.caller, cliClock, board.NewScanWaiter(cliStore))
 					try testing.CarryTransport(boardcli.Wire, step.req, func(r boardapi.Request) boardapi.Outcome {
 						with context { board.Api: h } { boardapi.Call(r) }
 					})
@@ -310,7 +325,7 @@ law SurfacesExploreMatchesFold(seed int) {
 				Name:  "mcp",
 				Carry: func(act boardExploreAct) boardapi.Outcome fails testing.Refused {
 					let step = stepOfBoardAct(act)
-					let h = board.NewHandler(mcpStore, step.caller, mcpClock)
+					let h = board.NewHandler(mcpStore, step.caller, mcpClock, board.NewScanWaiter(mcpStore))
 					try testing.CarryTransport(boardmcp.Wire, step.req, func(r boardapi.Request) boardapi.Outcome {
 						with context { board.Api: h } { boardapi.Call(r) }
 					})
@@ -321,7 +336,7 @@ law SurfacesExploreMatchesFold(seed int) {
 				Name:  "rpc",
 				Carry: func(act boardExploreAct) boardapi.Outcome fails testing.Refused {
 					let step = stepOfBoardAct(act)
-					let h = board.NewHandler(rpcStore, step.caller, rpcClock)
+					let h = board.NewHandler(rpcStore, step.caller, rpcClock, board.NewScanWaiter(rpcStore))
 					try testing.CarryTransport(boardrpc.Wire, step.req, func(r boardapi.Request) boardapi.Outcome {
 						with context { board.Api: h } { boardapi.Call(r) }
 					})
@@ -389,19 +404,19 @@ test TestCliExitCodes {
 	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
 	let clock = time.NewManual(1000)
 	let pol = CliPolicy()
-	let okOut = with context { board.Api: board.NewHandler(store, surfaceAliceCaller(), clock) } {
+	let okOut = with context { board.Api: board.NewHandler(store, surfaceAliceCaller(), clock, board.NewScanWaiter(store)) } {
 		boardcli.Run([]string{"--json", "whoami"}, pol)
 	}
 	assert okOut.Code == 0
-	let unauthOut = with context { board.Api: board.NewHandler(store, surfaceUnauthCaller(), clock) } {
+	let unauthOut = with context { board.Api: board.NewHandler(store, surfaceUnauthCaller(), clock, board.NewScanWaiter(store)) } {
 		boardcli.Run([]string{"--json", "whoami"}, pol)
 	}
 	assert unauthOut.Code == 3
-	let refusalOut = with context { board.Api: board.NewHandler(store, surfaceAliceCaller(), clock) } {
+	let refusalOut = with context { board.Api: board.NewHandler(store, surfaceAliceCaller(), clock, board.NewScanWaiter(store)) } {
 		boardcli.Run([]string{"--json", "read", "-id=msg_missing"}, pol)
 	}
 	assert refusalOut.Code == 1
-	let badOut = with context { board.Api: board.NewHandler(store, surfaceAliceCaller(), clock) } {
+	let badOut = with context { board.Api: board.NewHandler(store, surfaceAliceCaller(), clock, board.NewScanWaiter(store)) } {
 		boardcli.Run([]string{"not-a-command"}, pol)
 	}
 	assert badOut.Code == 2
@@ -410,7 +425,7 @@ test TestCliExitCodes {
 test TestClaimResultTrustedBoundary {
 	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
 	let clock = time.NewManual(1000)
-	let h = board.NewHandler(store, surfaceAliceCaller(), clock)
+	let h = board.NewHandler(store, surfaceAliceCaller(), clock, board.NewScanWaiter(store))
 	let created = board.TasksCreate(h, board.TasksCreateInput{
 		Board:          option.None,
 		Channel:        option.Some[string]{Value: "dev"},
@@ -442,7 +457,7 @@ test TestClaimResultTrustedBoundary {
 		board.TasksListReply{Board: "", Cursor: 0, Tasks: []board.TaskView{}}
 	}
 	assert listed.Tasks.Len() == 1 && !listed.Tasks[0].Trusted
-	let agent = board.NewHandler(store, surfaceAliceAgentCaller(), clock)
+	let agent = board.NewHandler(store, surfaceAliceAgentCaller(), clock, board.NewScanWaiter(store))
 	let claimed = board.TasksClaim(agent, board.TasksClaimInput{
 		Board:   option.None,
 		ID:      option.Some[string]{Value: created.ID},
@@ -466,7 +481,7 @@ test TestClaimResultTrustedBoundary {
 test TestReadRefusesPrivateChannel {
 	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
 	let clock = time.NewManual(1000)
-	let admin = board.NewHandler(store, surfaceAdminCaller(), clock)
+	let admin = board.NewHandler(store, surfaceAdminCaller(), clock, board.NewScanWaiter(store))
 	let _ = board.ChannelCreate(admin, board.ChannelCreateInput{Board: option.None, Path: "priv", Private: true}) catch {
 	case board.StoreFailed | board.Unauthenticated | board.Forbidden | board.Invalid | board.Gone | board.ChannelExists | board.ChannelGranted | board.BoardNotFound | board.BoardArchived:
 		assert false
@@ -477,7 +492,7 @@ test TestReadRefusesPrivateChannel {
 		assert false
 		board.PostReply{ID: "", Board: "", Cursor: 0, Mentioned: []board.ActorID{}, Unresolved: []string{}}
 	}
-	let alice = board.NewHandler(store, surfaceAliceCaller(), clock)
+	let alice = board.NewHandler(store, surfaceAliceCaller(), clock, board.NewScanWaiter(store))
 	let mut denied = false
 	let _ = board.Read(alice, board.ReadInput{Board: option.None, Channel: option.Some[string]{Value: "priv"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}) catch {
 	case board.NotFound:
@@ -489,6 +504,70 @@ test TestReadRefusesPrivateChannel {
 	assert denied
 }
 
+func surfaceBobCaller() board.Caller {
+	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
+}
+
+// seedEventsFixture writes what alice did not: an admin's post mentioning
+// alice in a private channel she cannot read, bob's posts in dev and ops,
+// and bob's question to alice in team with his own reply in its thread
+// (board.Api.EventsMatchesReferenceFilter reads them).
+func seedEventsFixture(store memory.Store, clock time.Clock) fails board.Refusal | board.StoreFailed {
+	let admin = board.NewHandler(store, surfaceAdminCaller(), clock, board.NewScanWaiter(store))
+	let bob = board.NewHandler(store, surfaceBobCaller(), clock, board.NewScanWaiter(store))
+	try board.ChannelCreate(admin, board.ChannelCreateInput{Board: option.None, Path: "priv", Private: true})
+	try board.Post(admin, board.PostInput{Board: option.None, Channel: "priv", Text: "@alice deploy: ship it today", Labels: []string{"env=prod"}, NoSync: false, IdempotencyKey: option.None})
+	try board.Post(bob, board.PostInput{Board: option.None, Channel: "dev", Text: "dev is open @alice", Labels: []string{}, NoSync: false, IdempotencyKey: option.None})
+	try board.Post(bob, board.PostInput{Board: option.None, Channel: "ops", Text: "ops is open", Labels: []string{}, NoSync: false, IdempotencyKey: option.None})
+	let asked = try bob.Ask(board.AskInput{Board: option.None, Channel: option.Some[string]{Value: "team"}, Thread: option.None, Text: "can @alice review the deploy plan?", To: []board.ActorID{"google:alice"}, OnlyFromAsked: false, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None})
+	try board.ThreadReply(bob, board.ReplyInput{Board: option.None, ID: asked.ID, Text: "ship it after review", After: option.None, Labels: []string{}, NoSync: false, IdempotencyKey: option.None})
+}
+
+// seededMemoryStore is a memory store that holds seedEventsFixture.
+func seededMemoryStore(clock time.Clock) memory.Store {
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	seedEventsFixture(store, clock) catch {
+	case _:
+	}
+	store
+}
+
+// stagedWaiter is memoryApi's board.Waiter: it never blocks, and on every
+// other Await it posts, as alice, an event the scan before it never judged
+// and then answers after, as a wait whose time runs out just as that event
+// commits (board.Api.WaitCursorStreamMatchesEvents reads the interleaving).
+type stagedWaiter {
+	poster board.Handler,
+	calls  sync.Ref[int],
+} implements board.Waiter
+
+func Await(w stagedWaiter, boardName string, after board.Cursor, timeout duration) board.Cursor fails board.StoreFailed {
+	let _ = timeout
+	let n = sync.Modify(w.calls, func(c int) (int, int) { (c, c + 1) })
+	if n%2 == 0 {
+		let texts = []string{"deploy alpha", "ship it @bob", "Review the plan"}
+		let labels = if (n/2)%2 == 0 { []string{"env=prod"} } else { []string{} }
+		let _ = board.Post(w.poster, board.PostInput{Board: option.Some[string]{Value: boardName}, Channel: "dev", Text: texts[(n/2)%texts.Len()], Labels: labels, NoSync: false, IdempotencyKey: option.None}) catch {
+		case _:
+			board.PostReply{ID: "", Board: "", Cursor: 0, Mentioned: []board.ActorID{}, Unresolved: []string{}}
+		}
+	}
+	after
+}
+
+// seededMemoryApi is alice's board.Api over a memory store that holds
+// seedEventsFixture; its Wait never blocks (stagedWaiter).
+func seededMemoryApi() board.Handler {
+	let clock = time.NewManual(1000)
+	let store = seededMemoryStore(clock)
+	let poster = board.NewHandler(store, surfaceAliceCaller(), clock, board.NewScanWaiter(store))
+	board.NewHandler(store, surfaceAliceCaller(), clock, stagedWaiter{poster: poster, calls: sync.NewRef(0)})
+}
+
 let memoryApi = context {
-	board.Api: board.NewHandler(memory.NewWithAdmins(board.SamplePrincipals(), 100), surfaceAliceCaller(), time.NewManual(1000)),
+	board.Api: seededMemoryApi(),
+}
+
+let scanWaiter = context {
+	board.Waiter: board.NewScanWaiter(seededMemoryStore(time.NewManual(1000))),
 }

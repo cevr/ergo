@@ -1,0 +1,357 @@
+// Package alarm is epoch-fenced, bucket-indexed durable cell alarms
+// over an objstore.Store, the fleet ownership protocol (package owner)
+// and its bucket (package bucket implements owner.Ownership on a
+// store). An alarm is one cell's wake-up: it is scheduled by the cell's
+// holder, committed to the bucket and reread-fenced against that
+// holder before the schedule is acknowledged, and it survives the
+// holder's crash. Whoever next owns the cell, once the previous
+// owner's lease and skew have expired, adopts the cell at the next
+// epoch and fires the committed alarm exactly once. An alarm of a
+// deposed epoch, superseded or cancelled, never fires.
+//
+// Layout, with each cell in hex so that no cell name is another's
+// prefix:
+//   - alarms/<dueMs zero-padded to 20>-<cell hex>-e<epoch>: the alarm
+//     object, "<cell hex> <epoch> <dueMs> <payload hex>". The padding
+//     makes the store's sorted listing the due order, so Due lists a
+//     prefix and keeps the keys due at or before now.
+//   - cells/<cell hex>/alarm: the cell's active alarm, the key of its
+//     alarm object. Scheduling replaces it; cancelling, firing and
+//     superseding delete it with its object. An alarm object the
+//     pointer does not name is superseded or cancelled and never
+//     fires; adoption cleans it up.
+//
+// Fencing is owner's reread rule in this package's shape: Schedule and
+// Cancel check that h holds the cell and that the cell's record still
+// names (h.Name, h.Inc, the held epoch) before writing, write, and
+// reread the record before acknowledging. Deposed is that reread
+// finding another holder; NotOwner is holding no such record at all.
+// Adopt claims the cell through owner.Read, owner.Claim and
+// owner.Restore, which refuse while the previous owner's lease plus
+// skew is live, and rereads the record again before firing.
+//
+// Time comes from a time.Clock capability, so the laws run on
+// time.Manual. There is no Go-runtime coupling: no import go and no
+// go.Foreign anywhere in the package.
+
+import core
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/objstore/objstore
+import hex
+import option
+import strconv
+import strings
+import time
+
+// Alarm is a durable wake-up of one cell: the epoch that scheduled it,
+// the time in Unix milliseconds it is due, and its payload.
+type Alarm { Cell owner.Cell, Epoch int, DueMs int64, Payload string }
+
+// Deposed is a schedule, cancel or firing whose reread found the
+// cell's record naming another holder or another epoch.
+type Deposed { Cell owner.Cell, Epoch int }
+
+// NotOwner is an operation by a holder that does not hold the cell, or
+// whose cell has no ownership record.
+type NotOwner { Cell owner.Cell }
+
+func nowMs() int64 needs time.Clock { time.Clock.Now().Milliseconds() }
+
+func unavailable(reason string) objstore.Unavailable {
+	objstore.Unavailable{Store: "fleet-alarm", Reason: reason}
+}
+
+func keyOf(text string) objstore.Key fails objstore.Unavailable {
+	objstore.ParseKey(text) catch {
+	case core.Unsatisfied:
+		return unavailable("no key " + text)
+	}
+}
+
+func padDue(dueMs int64) string {
+	let digits = "\(dueMs)"
+	if digits.Len() >= 20 {
+		return digits
+	}
+	strings.Repeat("0", 20-digits.Len()) + digits
+}
+
+func alarmKey(a Alarm) objstore.Key fails objstore.Unavailable {
+	try keyOf("alarms/" + padDue(a.DueMs) + "-" + hex.Encode(string(a.Cell)) + "-e\(a.Epoch)")
+}
+
+func pointerKey(cell owner.Cell) objstore.Key fails objstore.Unavailable {
+	try keyOf("cells/" + hex.Encode(string(cell)) + "/alarm")
+}
+
+func encode(a Alarm) string {
+	"\(hex.Encode(string(a.Cell))) \(a.Epoch) \(a.DueMs) \(hex.Encode(a.Payload))"
+}
+
+func parseAlarm(bytes string, k objstore.Key) Alarm fails objstore.Unavailable {
+	let parts = strings.Split(bytes, " ")
+	if parts.Len() < 3 || parts.Len() > 4 {
+		return unavailable("the alarm at " + string(k) + " is malformed")
+	}
+	let cellText = hex.Decode(parts[0]) catch {
+	case hex.Malformed:
+		return unavailable("the alarm at " + string(k) + " is malformed")
+	}
+	let cell = owner.ParseCell(cellText) catch {
+	case core.Unsatisfied:
+		return unavailable("the alarm at " + string(k) + " is malformed")
+	}
+	let epoch = strconv.Atoi(parts[1]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return unavailable("the alarm at " + string(k) + " is malformed")
+	}
+	let dueMs = strconv.Atoi(parts[2]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return unavailable("the alarm at " + string(k) + " is malformed")
+	}
+	let payloadText = if parts.Len() == 4 { parts[3] } else { "" }
+	let payload = hex.Decode(payloadText) catch {
+	case hex.Malformed:
+		return unavailable("the alarm at " + string(k) + " is malformed")
+	}
+	Alarm{Cell: cell, Epoch: epoch, DueMs: int64(dueMs), Payload: payload}
+}
+
+func readAlarm(store objstore.Store, k objstore.Key) option.Option[Alarm] fails objstore.Unavailable {
+	let got = try store.Get(k, objstore.Whole) catch {
+	case objstore.NotFound:
+		return option.None
+	}
+	option.Some[Alarm]{try parseAlarm(got.Bytes, k)}
+}
+
+// putObj writes bytes at k, replacing what is there. The caller fences
+// before and after it; a raced replace is caught by that reread.
+func putObj(store objstore.Store, k objstore.Key, bytes string) fails objstore.Unavailable {
+	try store.Delete(k)
+	try store.CreateIfAbsent(k, bytes) catch {
+	case objstore.Exists:
+		let got = try store.Get(k, objstore.Whole) catch {
+		case objstore.NotFound:
+			return unavailable("the object at " + string(k) + " vanished")
+		}
+		try store.PutIfMatch(k, bytes, got.Tag) catch {
+		case objstore.Stale:
+			return unavailable("the object at " + string(k) + " changed under the write")
+		}
+	}
+}
+
+func pointerOf(store objstore.Store, cell owner.Cell) option.Option[string] fails objstore.Unavailable {
+	let k = try pointerKey(cell)
+	let got = try store.Get(k, objstore.Whole) catch {
+	case objstore.NotFound:
+		return option.None
+	}
+	option.Some[string]{got.Bytes}
+}
+
+// deleteAlarm deletes a's object, and the cell's active pointer when
+// it names a's object: a live pointer to a newer alarm stays.
+func deleteAlarm(store objstore.Store, a Alarm) fails objstore.Unavailable {
+	try store.Delete(try alarmKey(a))
+	match try pointerOf(store, a.Cell) {
+	case option.Some{p}:
+		if p == string(try alarmKey(a)) {
+			try store.Delete(try pointerKey(a.Cell))
+		}
+	case option.None:
+	}
+}
+
+// fence is the epoch check: h holds cell, and cell's record still
+// names h at the held epoch. It gives the held epoch.
+func fence(h owner.Holder, cell owner.Cell) int fails Deposed | NotOwner | objstore.Unavailable needs owner.Ownership {
+	let epoch = owner.EpochOf(h, cell)
+	if epoch == 0 {
+		return NotOwner{Cell: cell}
+	}
+	match try owner.Ownership.Record(cell) {
+	case owner.Absent:
+		NotOwner{Cell: cell}
+	case owner.Present as p:
+		if p.Record.Owner == h.Name && p.Record.Inc == h.Inc && p.Record.Epoch == epoch {
+			epoch
+		} else {
+			Deposed{Cell: cell, Epoch: epoch}
+		}
+	}
+}
+
+// mineNow reports whether cell's record is still h's at the epoch h
+// holds it (0 when h holds nothing).
+func mineNow(h owner.Holder, cell owner.Cell) bool fails objstore.Unavailable needs owner.Ownership {
+	let epoch = owner.EpochOf(h, cell)
+	if epoch == 0 {
+		return false
+	}
+	match try owner.Ownership.Record(cell) {
+	case owner.Absent:
+		false
+	case owner.Present as p:
+		p.Record.Owner == h.Name && p.Record.Inc == h.Inc && p.Record.Epoch == epoch
+	}
+}
+
+// Schedule commits an alarm for cell, due at dueMs with payload, under
+// holder h: the alarm object and the cell's active pointer are written
+// and the record reread before the alarm is acknowledged. It fails
+// Deposed when the reread finds another holder, NotOwner when h does
+// not hold cell, and Unavailable when the store fails.
+func Schedule(store objstore.Store, h owner.Holder, cell owner.Cell, dueMs int64, payload string) Alarm fails Deposed | NotOwner | objstore.Unavailable needs owner.Ownership {
+	let epoch = try fence(h, cell)
+	let a = Alarm{Cell: cell, Epoch: epoch, DueMs: dueMs, Payload: payload}
+	try putObj(store, try alarmKey(a), encode(a))
+	try putObj(store, try pointerKey(cell), string(try alarmKey(a)))
+	try fence(h, cell) catch {
+	case Deposed as d:
+		try deleteAlarm(store, a)
+		return d
+	case NotOwner as n:
+		try deleteAlarm(store, a)
+		return n
+	}
+	a
+}
+
+// Cancel deletes the cell's active alarm under holder h, after the
+// same fence Schedule acknowledges under. It is true when an alarm was
+// cancelled, false when the cell had none active. An alarm of another
+// epoch than h's held epoch is Deposed, never deleted by this cancel.
+func Cancel(store objstore.Store, h owner.Holder, cell owner.Cell) bool fails Deposed | NotOwner | objstore.Unavailable needs owner.Ownership {
+	let epoch = try fence(h, cell)
+	match try pointerOf(store, cell) {
+	case option.None:
+		false
+	case option.Some{p}:
+		let k = try keyOf(p)
+		match try readAlarm(store, k) {
+		case option.None:
+			try fence(h, cell)
+			try store.Delete(try pointerKey(cell))
+			false
+		case option.Some{al}:
+			if al.Epoch != epoch {
+				return Deposed{Cell: cell, Epoch: epoch}
+			}
+			try fence(h, cell)
+			try deleteAlarm(store, al)
+			true
+		}
+	}
+}
+
+func dueOfKey(k objstore.Key) int64 {
+	let rest = strings.TrimPrefix(string(k), "alarms/")
+	if rest.Len() < 20 {
+		return 9223372036854775807
+	}
+	let due = strconv.Atoi(rest[0:20]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return 9223372036854775807
+	}
+	int64(due)
+}
+
+// Due lists the alarms due at or before nowMs, in due order: the
+// listing of the alarms/ prefix, whose keys carry the due time
+// zero-padded, gives that order. It names committed alarm objects; a
+// superseded or cancelled alarm has no object left to list.
+func Due(store objstore.Store, nowMs int64) []Alarm fails objstore.Unavailable {
+	let mut out = []Alarm{}
+	for k in try store.List("alarms/") {
+		if dueOfKey(k) <= nowMs {
+			match try readAlarm(store, k) {
+			case option.Some{a}:
+				out = out.Append(a)
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+// PollDue is Due: the alarms a node polls for at nowMs.
+func PollDue(store objstore.Store, nowMs int64) []Alarm fails objstore.Unavailable {
+	try Due(store, nowMs)
+}
+
+// Adopt fires a if it is due, active and h's to fire, claiming cell
+// first when h does not hold it. The claim goes through owner.Read,
+// owner.Claim and owner.Restore, so it waits out the previous owner's
+// lease plus skew: before then Adopt fires nothing and changes no live
+// cell state. A just-adopted cell fires the alarm its previous epoch
+// committed (a.Epoch one below the new epoch); a holder of the same
+// epoch fires its own active alarm. A stale-epoch, superseded or
+// cancelled alarm fires nothing and is cleaned up. Firing rereads the
+// record and the pointer and deletes both before returning the alarm,
+// so it fires exactly once. It returns the holder after any claim and
+// the fired alarm, if any.
+func Adopt(store objstore.Store, h owner.Holder, a Alarm) (owner.Holder, option.Option[Alarm]) fails Deposed | NotOwner | objstore.Unavailable needs owner.Ownership | time.Clock {
+	let mut cur = h
+	let mut justAdopted = false
+	if !try mineNow(cur, a.Cell) {
+		let claimed = try owner.Claim(try owner.Read(cur, a.Cell), a.Cell)
+		if !owner.Holds(claimed, a.Cell) {
+			return (claimed, option.None)
+		}
+		cur = try owner.Restore(claimed, a.Cell)
+		justAdopted = true
+	}
+	let held = owner.EpochOf(cur, a.Cell)
+	let eligible = if justAdopted {
+		a.Epoch == held || a.Epoch == held-1
+	} else {
+		a.Epoch == held
+	}
+	if !eligible {
+		if a.Epoch < held {
+			try deleteAlarm(store, a)
+		}
+		return (cur, option.None)
+	}
+	let k = string(try alarmKey(a))
+	match try pointerOf(store, a.Cell) {
+	case option.Some{p}:
+		if p != k {
+			try deleteAlarm(store, a)
+			return (cur, option.None)
+		}
+	case option.None:
+		try deleteAlarm(store, a)
+		return (cur, option.None)
+	}
+	if nowMs() < a.DueMs {
+		return (cur, option.None)
+	}
+	try fence(cur, a.Cell) catch {
+	case Deposed, NotOwner:
+		return (cur, option.None)
+	}
+	match try pointerOf(store, a.Cell) {
+	case option.Some{p}:
+		if p != k {
+			return (cur, option.None)
+		}
+	case option.None:
+		return (cur, option.None)
+	}
+	try deleteAlarm(store, a)
+	(cur, option.Some[Alarm]{a})
+}
+
+// AdoptAndFire polls the alarms due at nowMs and adopts the first due
+// alarm of cell, if any: the node's wake-up path.
+func AdoptAndFire(store objstore.Store, h owner.Holder, cell owner.Cell, nowMs int64) (owner.Holder, option.Option[Alarm]) fails Deposed | NotOwner | objstore.Unavailable needs owner.Ownership | time.Clock {
+	for a in try Due(store, nowMs) {
+		if a.Cell == cell {
+			return try Adopt(store, h, a)
+		}
+	}
+	(h, option.None)
+}

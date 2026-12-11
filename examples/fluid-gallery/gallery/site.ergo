@@ -105,7 +105,7 @@ func viewWith(r Route, draw func(p Press) html.Node) html.Node {
 		html.Lang("en"),
 		html.Class(kit.Html),
 		head,
-		html.Body([]html.Child{html.Div([]html.Child{html.Class(kit.Shell), html.Main([]html.Child{html.Class(kit.Main), html.Div(column), html.Div([]html.Child{html.Class(kit.Tail)})})})}),
+		html.Body([]html.Child{html.Div([]html.Child{html.Class(kit.Shell), html.Div([]html.Child{html.Class(kit.SideStart)}), html.Main([]html.Child{html.Class(kit.Main), html.Div(column), html.Div([]html.Child{html.Class(kit.Tail)})}), html.Div([]html.Child{html.Class(kit.SideEnd)})})}),
 	}))
 }
 

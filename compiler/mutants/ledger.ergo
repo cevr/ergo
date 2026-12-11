@@ -4,18 +4,18 @@ import option
 import slices
 import strings
 
-// AnchorSpec narrows where a hand mutant's edit applies or what obligations cover it.
+// AnchorSpec names the code that uses a mutated literal: the lines of Text
+// in File stand for the mutant's lines, and Tests cover it too.
 type AnchorSpec {
-	Files []string,
-	Decls []string,
+	File  string,
+	Text  string,
 	Tests []string,
 }
 
-// RegenerateSpec names the tool and arguments used to regenerate a row or ledger.
+// RegenerateSpec is a command run in Dir to regenerate a row's output.
 type RegenerateSpec {
-	Tool string,
-	Args []string,
-	Note string,
+	Dir  string,
+	Argv []string,
 }
 
 // MutantRow is one hand-authored or generated mutant entry in mutants.json.
@@ -31,7 +31,7 @@ type MutantRow {
 	Gap        string,
 	Hangs      string,
 	Anchor     AnchorSpec,
-	Refused    bool,
+	Refused    string,
 	Regenerate option.Option[RegenerateSpec],
 }
 
@@ -160,6 +160,16 @@ func validateLedger(about string, env []string, cmds []NamedCommand, rows []Muta
 		if r.From == r.To {
 			return InvalidField{Field: "\(r.Name).to", Reason: "to must differ from from"}
 		}
+		match r.Regenerate {
+		case option.Some[RegenerateSpec] as reg:
+			if reg.Value.Dir == "" {
+				return InvalidField{Field: "\(r.Name).regenerate.dir", Reason: "regenerate dir must not be empty"}
+			}
+			if reg.Value.Argv.Len() == 0 {
+				return InvalidField{Field: "\(r.Name).regenerate.argv", Reason: "regenerate argv must not be empty"}
+			}
+		case option.None:
+		}
 	}
 }
 
@@ -201,8 +211,8 @@ func parseOneRow(v json.Value, path string) MutantRow fails LedgerError {
 		Killers:    []string{},
 		Gap:        "",
 		Hangs:      "",
-		Anchor:     AnchorSpec{Files: []string{}, Decls: []string{}, Tests: []string{}},
-		Refused:    false,
+		Anchor:     AnchorSpec{File: "", Text: "", Tests: []string{}},
+		Refused:    "",
 		Regenerate: option.None,
 	}
 	let mut seen = dense.NewStrings()
@@ -239,7 +249,7 @@ func parseOneRow(v json.Value, path string) MutantRow fails LedgerError {
 				row.Anchor = try parseAnchorSpec(m.Value, "\(path).anchor")
 			}
 		} else if k == "refused" {
-			row.Refused = try asBool(m.Value, "\(path).refused")
+			row.Refused = try asString(m.Value, "\(path).refused")
 		} else if k == "regenerate" {
 			if !isNullValue(m.Value) {
 				let reg = try parseRegenerateSpec(m.Value, "\(path).regenerate")
@@ -254,17 +264,13 @@ func parseOneRow(v json.Value, path string) MutantRow fails LedgerError {
 
 func parseAnchorSpec(v json.Value, path string) AnchorSpec fails LedgerError {
 	let obj = try asObject(v, path)
-	let mut a = AnchorSpec{Files: []string{}, Decls: []string{}, Tests: []string{}}
+	let mut a = AnchorSpec{File: "", Text: "", Tests: []string{}}
 	for m in obj.Members {
 		let k = m.Key
-		if k == "files" {
-			if !isNullValue(m.Value) {
-				a.Files = try parseStringArray(m.Value, "\(path).files")
-			}
-		} else if k == "decls" {
-			if !isNullValue(m.Value) {
-				a.Decls = try parseStringArray(m.Value, "\(path).decls")
-			}
+		if k == "file" {
+			a.File = try asString(m.Value, "\(path).file")
+		} else if k == "text" {
+			a.Text = try asString(m.Value, "\(path).text")
 		} else if k == "tests" {
 			if !isNullValue(m.Value) {
 				a.Tests = try parseStringArray(m.Value, "\(path).tests")
@@ -278,17 +284,15 @@ func parseAnchorSpec(v json.Value, path string) AnchorSpec fails LedgerError {
 
 func parseRegenerateSpec(v json.Value, path string) RegenerateSpec fails LedgerError {
 	let obj = try asObject(v, path)
-	let mut r = RegenerateSpec{Tool: "", Args: []string{}, Note: ""}
+	let mut r = RegenerateSpec{Dir: "", Argv: []string{}}
 	for m in obj.Members {
 		let k = m.Key
-		if k == "tool" {
-			r.Tool = try asString(m.Value, "\(path).tool")
-		} else if k == "args" {
+		if k == "dir" {
+			r.Dir = try asString(m.Value, "\(path).dir")
+		} else if k == "argv" {
 			if !isNullValue(m.Value) {
-				r.Args = try parseStringArray(m.Value, "\(path).args")
+				r.Argv = try parseStringArray(m.Value, "\(path).argv")
 			}
-		} else if k == "note" {
-			r.Note = try asString(m.Value, "\(path).note")
 		} else {
 			return UnknownField{Path: path, Field: k}
 		}
@@ -330,15 +334,6 @@ func asString(v json.Value, path string) string fails WrongFieldType {
 		s.Value
 	case _:
 		return WrongFieldType{Path: path, Want: "string", Got: jsonKind(v)}
-	}
-}
-
-func asBool(v json.Value, path string) bool fails WrongFieldType {
-	match v {
-	case json.Boolean as b:
-		b.Value
-	case _:
-		return WrongFieldType{Path: path, Want: "boolean", Got: jsonKind(v)}
 	}
 }
 
@@ -391,7 +386,7 @@ func PopulateArena(a mut Arena, l LedgerData) []dense.ID[MutantTag] {
 		dense.Push(&a.MutantTo, Intern(a, r.To))
 		dense.Push(&a.MutantRule, Intern(a, r.Rule))
 		dense.Push(&a.MutantGap, Intern(a, r.Gap))
-		dense.Push(&a.MutantRefused, r.Refused)
+		dense.Push(&a.MutantRefused, r.Refused != "")
 		let m = dense.Mark(a.Scratch.Strs)
 		for k in r.Killers {
 			dense.StackPush(&a.Scratch.Strs, Intern(a, k))
@@ -462,7 +457,7 @@ func EncodeLedger(l LedgerData) string {
 }
 
 func encodeMutantRow(t json.Text, r MutantRow) {
-	let hasAnchor = r.Anchor.Files.Len() > 0 || r.Anchor.Decls.Len() > 0 || r.Anchor.Tests.Len() > 0
+	let hasAnchor = r.Anchor.File != "" || r.Anchor.Text != "" || r.Anchor.Tests.Len() > 0
 	let hasReg = isSomeOpt(r.Regenerate)
 	let mut n = 4
 	if r.Origin != "" {
@@ -486,7 +481,7 @@ func encodeMutantRow(t json.Text, r MutantRow) {
 	if hasAnchor {
 		n = n + 1
 	}
-	if r.Refused {
+	if r.Refused != "" {
 		n = n + 1
 	}
 	if hasReg {
@@ -531,10 +526,10 @@ func encodeMutantRow(t json.Text, r MutantRow) {
 	}
 	if hasAnchor {
 		let mut an = 0
-		if r.Anchor.Files.Len() > 0 {
+		if r.Anchor.File != "" {
 			an = an + 1
 		}
-		if r.Anchor.Decls.Len() > 0 {
+		if r.Anchor.Text != "" {
 			an = an + 1
 		}
 		if r.Anchor.Tests.Len() > 0 {
@@ -542,21 +537,13 @@ func encodeMutantRow(t json.Text, r MutantRow) {
 		}
 		t.Key("anchor")
 		t.BeginObject(an)
-		if r.Anchor.Files.Len() > 0 {
-			t.Key("files")
-			t.BeginList(r.Anchor.Files.Len())
-			for f in r.Anchor.Files {
-				t.String(f)
-			}
-			t.EndList()
+		if r.Anchor.File != "" {
+			t.Key("file")
+			t.String(r.Anchor.File)
 		}
-		if r.Anchor.Decls.Len() > 0 {
-			t.Key("decls")
-			t.BeginList(r.Anchor.Decls.Len())
-			for d in r.Anchor.Decls {
-				t.String(d)
-			}
-			t.EndList()
+		if r.Anchor.Text != "" {
+			t.Key("text")
+			t.String(r.Anchor.Text)
 		}
 		if r.Anchor.Tests.Len() > 0 {
 			t.Key("tests")
@@ -568,40 +555,33 @@ func encodeMutantRow(t json.Text, r MutantRow) {
 		}
 		t.EndObject()
 	}
-	if r.Refused {
+	if r.Refused != "" {
 		t.Key("refused")
-		t.Bool(true)
+		t.String(r.Refused)
 	}
 	match r.Regenerate {
 	case option.Some[RegenerateSpec] as reg:
 		let rv = reg.Value
 		let mut rn = 0
-		if rv.Tool != "" {
+		if rv.Dir != "" {
 			rn = rn + 1
 		}
-		if rv.Args.Len() > 0 {
-			rn = rn + 1
-		}
-		if rv.Note != "" {
+		if rv.Argv.Len() > 0 {
 			rn = rn + 1
 		}
 		t.Key("regenerate")
 		t.BeginObject(rn)
-		if rv.Tool != "" {
-			t.Key("tool")
-			t.String(rv.Tool)
+		if rv.Dir != "" {
+			t.Key("dir")
+			t.String(rv.Dir)
 		}
-		if rv.Args.Len() > 0 {
-			t.Key("args")
-			t.BeginList(rv.Args.Len())
-			for a in rv.Args {
+		if rv.Argv.Len() > 0 {
+			t.Key("argv")
+			t.BeginList(rv.Argv.Len())
+			for a in rv.Argv {
 				t.String(a)
 			}
 			t.EndList()
-		}
-		if rv.Note != "" {
-			t.Key("note")
-			t.String(rv.Note)
 		}
 		t.EndObject()
 	case option.None:
@@ -669,8 +649,8 @@ law LedgerRoundTripPreservesRows(about string, rowName string, file string, from
 				Killers:    []string{"pkg:TestOne"},
 				Gap:        "",
 				Hangs:      "its call is never answered",
-				Anchor:     AnchorSpec{Files: []string{file}, Decls: []string{"Fn"}, Tests: []string{"pkg:TestOne"}},
-				Refused:    false,
+				Anchor:     AnchorSpec{File: file, Text: "Fn", Tests: []string{"pkg:TestOne"}},
+				Refused:    "",
 				Regenerate: option.None,
 			},
 		},
@@ -717,8 +697,83 @@ func emptyLedger() LedgerData {
 	LedgerData{About: "", Env: []string{}, Commands: []NamedCommand{}, Rows: []MutantRow{}}
 }
 
+// LedgerSchemaMatchesGoAnchorRegenAndRefused checks that the Ergo ledger
+// schema matches scripts/mutants: Anchor carries file/text/tests,
+// Regenerate carries dir/argv, and Refused carries its reason text.
+law LedgerSchemaMatchesGoAnchorRegenAndRefused(seed uint64) {
+	let reason = "the formatter refuses seed \(int(seed % uint64(97)))"
+	let ledger = LedgerData{
+		About:    "schema",
+		Env:      []string{"FOO=bar"},
+		Commands: []NamedCommand{NamedCommand{Name: "unit", Words: []string{"ergo", "test"}}},
+		Rows:     []MutantRow{
+			MutantRow{
+				Name:       "r-schema",
+				Origin:     "test",
+				File:       "a.ergo",
+				Decl:       "Fn",
+				From:       "x + y",
+				To:         "x - y",
+				Rule:       "must kill",
+				Killers:    []string{"pkg:TestOne"},
+				Gap:        "",
+				Hangs:      "",
+				Anchor:     AnchorSpec{File: "tpl.go", Text: "func T() {}", Tests: []string{"pkg:TestOne"}},
+				Refused:    reason,
+				Regenerate: option.Some[RegenerateSpec]{Value: RegenerateSpec{Dir: "compiler/mutants", Argv: []string{"go", "generate", "./..."}}},
+			},
+		},
+	}
+	let encoded = EncodeLedger(ledger)
+	let decoded = ParseLedger(encoded) catch {
+	case LedgerError:
+		return false
+	}
+	if decoded.Rows.Len() != 1 {
+		return false
+	}
+	let r = decoded.Rows[0]
+	if r.Anchor.File != "tpl.go" || r.Anchor.Text != "func T() {}" || r.Anchor.Tests.Len() != 1 || r.Anchor.Tests[0] != "pkg:TestOne" {
+		return false
+	}
+	if r.Refused != reason {
+		return false
+	}
+	match r.Regenerate {
+	case option.Some[RegenerateSpec] as reg:
+		if reg.Value.Dir != "compiler/mutants" || reg.Value.Argv.Len() != 3 || reg.Value.Argv[0] != "go" || reg.Value.Argv[1] != "generate" || reg.Value.Argv[2] != "./..." {
+			return false
+		}
+	case option.None:
+		return false
+	}
+	let legacyFiles = "{\"about\":\"d\",\"mutants\":[{\"name\":\"x\",\"file\":\"a.ergo\",\"from\":\"1\",\"to\":\"2\",\"anchor\":{\"files\":[\"a.ergo\"]}}]}"
+	let mut filesHit = false
+	let _ = ParseLedger(legacyFiles) catch {
+	case LedgerError as e:
+		match e {
+		case UnknownField as u:
+			filesHit = u.Field == "files" && u.Path == "$.mutants[0].anchor"
+		case _:
+		}
+		emptyLedger()
+	}
+	let legacyTool = "{\"about\":\"d\",\"mutants\":[{\"name\":\"x\",\"file\":\"a.ergo\",\"from\":\"1\",\"to\":\"2\",\"regenerate\":{\"tool\":\"gen\",\"argv\":[\"gen\"]}}]}"
+	let mut toolHit = false
+	let _ = ParseLedger(legacyTool) catch {
+	case LedgerError as e:
+		match e {
+		case UnknownField as u:
+			toolHit = u.Field == "tool" && u.Path == "$.mutants[0].regenerate"
+		case _:
+		}
+		emptyLedger()
+	}
+	filesHit && toolHit
+}
+
 test TestParseAndValidateMutantsJSON {
-	let raw = "{\"about\":\"demo\",\"env\":[\"ERGO_TEST=1\"],\"commands\":{\"check\":[\"ergo\",\"test\"]},\"mutants\":[{\"name\":\"r1\",\"file\":\"a.ergo\",\"decl\":\"Add\",\"from\":\"a + b\",\"to\":\"a - b\",\"killers\":[\"p:TestAdd\"],\"anchor\":{\"tests\":[\"p:TestAdd\"]}},{\"name\":\"r2\",\"file\":\"a.ergo\",\"from\":\"a - b\",\"to\":\"a * b\",\"gap\":\"not covered\",\"refused\":true,\"regenerate\":{\"tool\":\"gen\",\"args\":[\"--all\"]}}]}"
+	let raw = "{\"about\":\"demo\",\"env\":[\"ERGO_TEST=1\"],\"commands\":{\"check\":[\"ergo\",\"test\"]},\"mutants\":[{\"name\":\"r1\",\"file\":\"a.ergo\",\"decl\":\"Add\",\"from\":\"a + b\",\"to\":\"a - b\",\"killers\":[\"p:TestAdd\"],\"anchor\":{\"tests\":[\"p:TestAdd\"]}},{\"name\":\"r2\",\"file\":\"a.ergo\",\"from\":\"a - b\",\"to\":\"a * b\",\"gap\":\"not covered\",\"refused\":\"formatter refuses it\",\"regenerate\":{\"dir\":\".\",\"argv\":[\"gen\",\"--all\"]}}]}"
 	let l = ParseLedger(raw) catch {
 	case LedgerError:
 		assert false
@@ -726,7 +781,7 @@ test TestParseAndValidateMutantsJSON {
 	}
 	assert l.Rows.Len() == 2
 	assert l.Rows[0].Name == "r1"
-	assert l.Rows[1].Refused == true
+	assert l.Rows[1].Refused == "formatter refuses it"
 	let mut arena = NewArena()
 	let ids = PopulateArena(&arena, l)
 	assert ids.Len() == 2

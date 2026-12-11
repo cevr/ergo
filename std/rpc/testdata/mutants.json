@@ -36,6 +36,102 @@
       "killers": [
         "std/rpc:law:RequestAgreesWithGo"
       ]
+    },
+    {
+      "name": "rpc-exits-drops-request-id",
+      "origin": "wf10 STD-RPC-EXITS-AND-EXIT-LINES-HAVE-ERGO-ROWS",
+      "file": "std/rpc/exits.ergo",
+      "decl": "exitLine",
+      "from": "\t\"{\\\"_tag\\\":\\\"Exit\\\",\\\"requestId\\\":\" + id + \",\\\"exit\\\":\" + exit + \"}\"\n",
+      "to": "\t\"{\\\"_tag\\\":\\\"Exit\\\",\\\"requestId\\\":null,\\\"exit\\\":\" + exit + \"}\"\n",
+      "rule": "Each Exit echoes its Request's id.",
+      "killers": [
+        "std/rpc:law:ExitsAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-exits-ignores-emit-failure",
+      "origin": "wf10 STD-RPC-EXITS-AND-EXIT-LINES-HAVE-ERGO-ROWS",
+      "file": "std/rpc/exits.ergo",
+      "decl": "runCalls",
+      "from": "\t\t\tfail err\n",
+      "to": "\t\t\tlet _ = err\n\t\t\treturn\n",
+      "rule": "emit's failure ends exitLines with that failure.",
+      "killers": [
+        "std/rpc:law:ExitsAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-read-exit-status-200-ignored",
+      "origin": "wf10 STD-RPC-READ-EXIT-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/readexit.ergo",
+      "decl": "readExitBody",
+      "from": "\tif status != 200 {\n",
+      "to": "\tif status == 200 {\n",
+      "rule": "A status other than 200 is Transport; a 200 is read as the answer.",
+      "killers": [
+        "std/rpc:law:ReadExitAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-read-exit-quoted-id-mismatch",
+      "origin": "wf10 STD-RPC-READ-EXIT-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/readexit.ergo",
+      "decl": "readExitTrimQuotes",
+      "from": "\tfor i < j && s[i] == '\"' {\n",
+      "to": "\tfor i < j && s[i] == 'x' {\n",
+      "rule": "A quoted request id matches the id inside its quotes.",
+      "killers": [
+        "std/rpc:law:ReadExitAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-read-exit-fail-priority-after-interrupt",
+      "origin": "wf10 STD-RPC-READ-EXIT-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/readexit.ergo",
+      "decl": "readExitBody",
+      "from": "\t\t\t\tif c.Tag == \"Fail\" {\n",
+      "to": "\t\t\t\tif c.Tag == \"Interrupt\" {\n",
+      "rule": "A Fail cause decides over an Interrupt wherever the two stand.",
+      "killers": [
+        "std/rpc:law:ReadExitAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-parse-id-unquoted",
+      "origin": "wf10 STD-RPC-PARSE-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/parse.ergo",
+      "decl": "envelopeValue",
+      "from": "\t\t\tid = t.Slice(v, ve)\n",
+      "to": "\t\t\tid = t.Slice(v+1, ve)\n",
+      "rule": "A message's id keeps its whole JSON token as sent, the opening quote included.",
+      "killers": [
+        "std/rpc:law:ParseAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-parse-framed-array-accepted",
+      "origin": "wf10 STD-RPC-PARSE-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/parse.ergo",
+      "decl": "parseBody",
+      "from": "\t\t\t\tenvs = envs.Append(try parseOne(t))\n",
+      "to": "\t\t\t\tenvs = envs.Concat(try parseBodyText(t))\n",
+      "rule": "A framed (ndjson) body's line is one envelope, never an array of them.",
+      "killers": [
+        "std/rpc:law:ParseAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-parse-syntax-error-named-malformed",
+      "origin": "wf10 STD-RPC-PARSE-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/parse.ergo",
+      "decl": "jsonValid",
+      "from": "\t\treturn Malformed{Name: \"SyntaxError\", Reason: \"rpc: the body is not one JSON value\"}\n",
+      "to": "\t\treturn Malformed{Name: \"Malformed\", Reason: \"rpc: the body is not one JSON value\"}\n",
+      "rule": "A body that is not JSON is a SyntaxError, not a Malformed envelope.",
+      "killers": [
+        "std/rpc:law:ParseAgreesWithGo"
+      ]
     }
   ]
 }

@@ -604,6 +604,13 @@ type encoder struct {
 	// slot existed.
 	checkImpType reflect.Type
 	checkImpSlot uint64
+	// hasCheckGo and checkGoSlot, when set (UserExport), name the check's
+	// Go bindings: a *check.GoBindings the export does not name is an
+	// earlier check's, left on a std package it completed (its goImp, its
+	// ownGo), and is written as this slot, since a decoded checker holds
+	// the current check's Go bindings; its Stale closure has no codec.
+	hasCheckGo  bool
+	checkGoSlot uint64
 }
 
 // checkImporter reports whether x is written as the check's importer slot:
@@ -674,6 +681,11 @@ func (e *encoder) ref(v any, isNil bool) bool {
 	if i, ok := e.ext[v]; ok {
 		e.uint(1)
 		e.uint(i)
+		return true
+	}
+	if _, ok := v.(*check.GoBindings); ok && e.hasCheckGo {
+		e.uint(1)
+		e.uint(e.checkGoSlot)
 		return true
 	}
 	if id, ok := e.ids[v]; ok {

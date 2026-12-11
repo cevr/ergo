@@ -47,6 +47,9 @@
 #   LAND_WORK         work, for the rows and lines merge drivers (work)
 #   LAND_BRANCH_PREFIX the hub's candidate branches (wf10/batch-)
 #   LAND_VERIFY_TIMEOUT, LAND_AGREE_TIMEOUT  seconds per Light verify command (600; nb2agree 1200)
+#   LAND_FIXPOINT_TIMEOUT seconds for nb2fixpoint, the native self-build's three
+#                     stages (3600; they took 2 m 46 s, 2 m 46 s and 6 m 52 s
+#                     at load 60, 2026-12-10)
 #   LAND_RATCHET_TIMEOUT seconds for the check ratchet's regeneration (2400; it took
 #                     893-910 s on this host, 2026-12-05)
 #   LAND_RESIDUE      the residue command (go run ./scripts/residue). The Light verify
@@ -67,6 +70,10 @@
 #   LAND_PREBUILT     run: the landing makes compiler/nativert's prebuilt runtime again
 #                     when its inputs changed; check: this host cannot, and such a
 #                     landing fails (run)
+#   LAND_NATIVE_EXTERNS the command that holds std/native.externs and std/native.laws to
+#                     what std declares (go test -run '^TestNativeExternRowsResolve$' ./std).
+#                     It runs in the candidate when the batch changes either file; none: nothing runs
+#   LAND_PREFLIGHT_JOBS how many --done-for commands a pre-flight runs at once (4)
 #   LAND_SURFACES     the command that writes every folder `ergo gen` wrote again (empty:
 #                     bin/ergo gen KIND DIR.TYPE in the folder's module, then --check; a dry
 #                     case names a stand-in)
@@ -81,7 +88,7 @@
 # every path above and the origin: LAND_TOOLS=skip (tools and Go checks are
 # logged, not run) and LAND_KILL_AT=STEP (the lander kills itself there).
 # Under LAND_TOOLS=skip a command named by LAND_RESIDUE, LAND_RATCHET,
-# LAND_BODIES, LAND_STDSNAP, LAND_DODFLOOR or LAND_SURFACES still runs: each
+# LAND_BODIES, LAND_STDSNAP, LAND_DODFLOOR, LAND_NATIVE_EXTERNS or LAND_SURFACES still runs: each
 # variable is a dry case's seam, as LAND_AFTER is.
 #   LAND_ERGO         the checker the reach importer lines run (empty: bin/ergo
 #                     built in the trial's scratch checkout, never the hub's)
@@ -128,12 +135,14 @@ setup() {
   PREFIX=${LAND_BRANCH_PREFIX:-wf10/batch-}
   VERIFY_TIMEOUT=${LAND_VERIFY_TIMEOUT:-600}
   AGREE_TIMEOUT=${LAND_AGREE_TIMEOUT:-1200}
+  FIXPOINT_TIMEOUT=${LAND_FIXPOINT_TIMEOUT:-3600}
   RATCHET_TIMEOUT=${LAND_RATCHET_TIMEOUT:-2400}
   RESIDUE=${LAND_RESIDUE:-go run ./scripts/residue}
   RATCHET=${LAND_RATCHET:-ERGO_WRITE_RATCHET=1 go test -count=1 -timeout ${RATCHET_TIMEOUT}s -run '^TestCompilerCheckAgrees$' ./internal/selfhostcheck}
   BODIES=${LAND_BODIES:-go run ./scripts/exportgen && sh scripts/land/update-bodies.sh}
   STDSNAP=${LAND_STDSNAP:-go run ./scripts/stdlaws && go test -count=1 ./internal/stage0front -run '^TestStdSnapshotIsCurrent$' -update-std-snapshot}
   DODFLOOR=${LAND_DODFLOOR:-go run ./scripts/dodfloor -check}
+  NATIVE_EXTERNS=${LAND_NATIVE_EXTERNS:-go test -count=1 -run '^TestNativeExternRowsResolve$' ./std}
   REGEN=${LAND_DERIVED_REGEN:-go run ./scripts/linked}
   SURFACES=${LAND_SURFACES:-}
   UNREACHABLE_MAX=${LAND_UNREACHABLE_MAX:-}
@@ -411,6 +420,7 @@ precheck_drop_bad() {
 batch_tree() {
   bt_c=$1
   bt_strict=${3:-}
+  bt_bad=0
   bt_t=$(git -C "$HUB" rev-parse --verify --quiet "$1^{tree}") || return 2
   while read -r bt_b bt_h bt_s; do
     bt_side=$bt_c
@@ -423,13 +433,18 @@ batch_tree() {
       bt_files=$(printf '%s\n' "$bt_out" | sed 1d | sort -u)
       if [ -n "$bt_strict" ]; then
         bt_src=$(sources "$bt_files")
-        [ -z "$bt_src" ] || { echo "CONFLICT in source: $bt_src" >&2; return 2; }
+        if [ -n "$bt_src" ]; then
+          echo "CONFLICT in source ($bt_b): $bt_src" >&2
+          bt_bad=1
+          continue
+        fi
       fi
       bt_t=$(side_tree "$bt_t" "$bt_side" "$bt_files") || return 2
     fi
     bt_c=$(GIT_AUTHOR_NAME=land GIT_AUTHOR_EMAIL=land@localhost GIT_COMMITTER_NAME=land GIT_COMMITTER_EMAIL=land@localhost \
       git -C "$HUB" commit-tree "$bt_t" -p "$bt_c" -p "$bt_h" -m "land: pre-check trial merge of $bt_b") || return 2
   done <"$2"
+  [ "$bt_bad" = 0 ] || return 2
   echo "$bt_c"
 }
 
@@ -665,14 +680,14 @@ finish_state() {
 # lease_lifetime prints the lease's seconds: LAND_LEASE_SECONDS, else the
 # longest landing the timeouts allow, since the ledger renews no lease: an
 # hour for the merges, tools and builds, each line of $VF at its timeout,
-# the lander's three bounded checks at LAND_VERIFY_TIMEOUT and nb2agree at
-# LAND_AGREE_TIMEOUT.
+# the lander's three bounded checks at LAND_VERIFY_TIMEOUT, nb2agree at
+# LAND_AGREE_TIMEOUT and nb2fixpoint at LAND_FIXPOINT_TIMEOUT.
 lease_lifetime() {
   if [ -n "$LEASE_SECONDS" ]; then
     echo "$LEASE_SECONDS"
     return
   fi
-  s=$((3600 + 3 * VERIFY_TIMEOUT + AGREE_TIMEOUT + RATCHET_TIMEOUT))
+  s=$((3600 + 3 * VERIFY_TIMEOUT + AGREE_TIMEOUT + FIXPOINT_TIMEOUT + RATCHET_TIMEOUT))
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     case $c in *nb2agree.sh*) s=$((s + AGREE_TIMEOUT)) ;; *) s=$((s + VERIFY_TIMEOUT)) ;; esac
@@ -811,11 +826,19 @@ vline() {
   [ "$VERIFY_STOP" != 1 ]
 }
 
+# STD_RUN names the stdlib tests the std line runs; SEAL_RUN the check
+# package's. They are kept as one name list each, printed by the LAND_TOOLS=skip
+# line, so what the lander runs is what it says it runs: the tests that
+# enumerate what std exports and seals, which a head can break without failing
+# any law it runs itself.
+STD_RUN='TestStdGoShareOnlyFalls|TestStdSnapshotIsCurrent|TestStdExternCallersHoldAuthority|TestStdLawLedger|TestStdHostProvidersHaveAuthority|TestStdCoverageIsTotal|TestExternArgumentClauses'
+SEAL_RUN='TestSealingIsTheVisibilityRule'
+
 # lander_cheap runs the lander's own checks of under about a minute, before
 # the heads' lines: residue (its -fix pass first, whose fixes are committed
 # and whose exit is recorded; then residue alone, a line: a finding left
 # fails the landing), the Unreachable ratchet, the format fixpoint, the std
-# checks.
+# checks and the sealing check (the check package's: its own line).
 lander_cheap() {
   if [ "$TOOLS" = skip ] && [ -z "${LAND_RESIDUE:-}" ]; then
     echo "-- $RESIDUE (skipped: LAND_TOOLS=skip)"
@@ -830,13 +853,16 @@ lander_cheap() {
   vline "$(unreachable_line "$have" "$max")" [ "$have" -le "$max" ] || return 1
   if [ "$TOOLS" = skip ]; then
     echo "-- go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax (skipped: LAND_TOOLS=skip)"
-    echo "-- the std checks (skipped: LAND_TOOLS=skip)"
+    echo "-- the std checks (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '$STD_RUN' ./internal/stage0/stdlib"
+    echo "-- the sealing check (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '^$SEAL_RUN$' ./internal/stage0/check"
     return 0
   fi
   vline "go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax" \
     bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax || return 1
   vline "the std checks" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
-    -run 'TestStdGoShareOnlyFalls|TestStdSnapshotIsCurrent|TestStdExternCallersHoldAuthority|TestStdLawLedger|TestStdHostProvidersHaveAuthority' ./internal/stage0/stdlib
+    -run "$STD_RUN" ./internal/stage0/stdlib || return 1
+  vline "the sealing check" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
+    -run "^$SEAL_RUN\$" ./internal/stage0/check
 }
 
 # filter_verify writes to $3 the lines of $2 owned by a branch in $1 plus
@@ -904,11 +930,17 @@ caller_lines() {
   done <"$cl_vf"
 }
 
-# lander_agree runs nb2agree, the longest check, last, when compiler/nb2, std,
-# compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, or
-# compiler/nativeabi changed.
+# native_changed holds when compiler/nb2, std, compiler/check, compiler/eval,
+# compiler/nativert, compiler/objfmt, or compiler/nativeabi changed: the
+# trigger of both native lines, nb2agree and nb2fixpoint.
+native_changed() {
+  [ -n "$(git diff --name-only "$P" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)" ]
+}
+
+# lander_agree runs nb2agree, after the caller's lines, when native code
+# changed.
 lander_agree() {
-  [ -n "$(git diff --name-only "$P" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)" ] || return 0
+  native_changed || return 0
   a='GOMAXPROCS=4 sh compiler/nb2/nb2agree.sh (compiler/nb2, std, or front/runtime touched)'
   if [ "$TOOLS" = skip ]; then
     echo "-- $a (skipped: LAND_TOOLS=skip)"
@@ -917,8 +949,21 @@ lander_agree() {
   vline "$a" bounded env GOMAXPROCS=4 timeout "$AGREE_TIMEOUT" sh compiler/nb2/nb2agree.sh "${TMPDIR:-/tmp}/nb2agree-g$G"
 }
 
+# lander_fixpoint runs nb2fixpoint after nb2agree, on its trigger: ergo-nb2
+# built by the Go route, then by itself twice, and stage 2 must equal stage 3
+# (NB-7a), so a head that makes the native self-build fail or drift is red.
+lander_fixpoint() {
+  native_changed || return 0
+  a='GOMAXPROCS=4 sh compiler/nb2/nb2fixpoint.sh (compiler/nb2, std, or front/runtime touched)'
+  if [ "$TOOLS" = skip ]; then
+    echo "-- $a (skipped: LAND_TOOLS=skip)"
+    return 0
+  fi
+  vline "$a" bounded env GOMAXPROCS=4 timeout "$FIXPOINT_TIMEOUT" sh compiler/nb2/nb2fixpoint.sh "${TMPDIR:-/tmp}/nb2fixpoint-g$G"
+}
+
 # light_verify runs the lander's cheap checks, the heads' Light verify
-# commands and nb2agree, in both modes, and names every failed line at the
+# commands, nb2agree and nb2fixpoint, in both modes, and names every failed line at the
 # end. A failed build of bin/ergo before it stops the landing at the build.
 light_verify() {
   [ -z "$PREFLIGHT" ] || PF_STEP="the Light verify"
@@ -929,7 +974,7 @@ light_verify() {
   NFAIL=0
   FAILS=
   CURRENT_OWNER=
-  lander_cheap && caller_lines && lander_agree
+  lander_cheap && caller_lines && lander_agree && lander_fixpoint
   if [ "$NFAIL" = 0 ]; then
     echo "VERIFY OK"
     return 0
@@ -1328,6 +1373,21 @@ dodfloor_make() {
   seamed "${LAND_DODFLOOR:-}" "$DODFLOOR"
 }
 
+# native_externs_check runs std's native row check when the batch changes
+# std/native.externs or std/native.laws: an invalid row there fails the
+# candidate in pre-flight, before the hub or origin moves (Landing 503).
+native_externs_check() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the native externs check"
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  ne_changed=$(git -C "$LANE" diff --name-only "$P" HEAD -- std/native.externs std/native.laws) || return 2
+  if [ -z "$ne_changed" ]; then
+    echo "-- native externs: no input changed"
+    return 0
+  fi
+  echo "-- native externs: changed ($(printf '%s\n' "$ne_changed" | tr '\n' ' '))"
+  seamed "${LAND_NATIVE_EXTERNS:-}" "$NATIVE_EXTERNS"
+}
+
 # gen_module DIR prints the root folder of the module holding DIR: the
 # nearest ancestor (itself included) with ergo.mod or go.mod, else '.'.
 gen_module() {
@@ -1449,6 +1509,7 @@ run_candidate() {
     tool go test -count=1 -run '^TestBodyTableIsCurrent$' ./runtime/v1
   fi
   tool go test -count=1 -run '^TestLinkedGoIsFresh$' ./cmd/ergo
+  native_externs_check
   dodfloor_make
   [ "$MODE" = bump ] || tool go build -o bin/ergo ./cmd/ergo
   surfaces_make
@@ -1696,15 +1757,50 @@ preflight_lane() {
 
 # preflight_dones runs each --done-for command in the trial lane, with LANE
 # exported and VERIFY_STOP=0, and never stops at a red: one Done that fails
-# hides no Done after it.
+# hides no Done after it. Up to LAND_PREFLIGHT_JOBS (4) run at once; each
+# one's output and exit code are kept per index, then printed in the order
+# the Dones were given, so a concurrent run reads as a serial one.
 preflight_dones() {
   [ -n "$PF_DONES" ] || return 0
   printf '%s' "$PF_DONES" >"$PF_DONE_FILE" || fail "cannot write $PF_DONE_FILE"
+  pd_jobs=${LAND_PREFLIGHT_JOBS:-4}
+  case $pd_jobs in '' | *[!0-9]* | 0) pd_jobs=4 ;; esac
+  pd_n=0
+  pd_act=0
+  pd_pids=
   while IFS="$TAB" read -r pd_b pd_c; do
     [ -n "$pd_b" ] || continue
+    pd_n=$((pd_n + 1))
+    (
+      if cd "$LANE"; then
+        export LANE="$LANE" VERIFY_STOP=0
+        bounded timeout "$VERIFY_TIMEOUT" sh -c "$pd_c" </dev/null
+      else
+        echo "land: no trial lane at $LANE" >&2
+        false
+      fi
+      printf '%s\n' "$?" >"$PF_DONE_FILE.$pd_n.rc"
+    ) >"$PF_DONE_FILE.$pd_n.out" 2>&1 &
+    pd_pids="$pd_pids $!"
+    pd_act=$((pd_act + 1))
+    if [ "$pd_act" -ge "$pd_jobs" ]; then
+      # shellcheck disable=SC2086
+      set -- $pd_pids
+      wait "$1"
+      shift
+      pd_pids=$*
+      pd_act=$((pd_act - 1))
+    fi
+  done <"$PF_DONE_FILE"
+  for pd_p in $pd_pids; do wait "$pd_p"; done
+  pd_i=0
+  while IFS="$TAB" read -r pd_b pd_c; do
+    [ -n "$pd_b" ] || continue
+    pd_i=$((pd_i + 1))
     echo "== done-for $pd_b: $pd_c"
-    ( cd "$LANE" && export LANE="$LANE" VERIFY_STOP=0 && bounded timeout "$VERIFY_TIMEOUT" sh -c "$pd_c" </dev/null )
-    pd_r=$?
+    [ ! -f "$PF_DONE_FILE.$pd_i.out" ] || cat "$PF_DONE_FILE.$pd_i.out"
+    pd_r=2
+    [ ! -f "$PF_DONE_FILE.$pd_i.rc" ] || pd_r=$(cat "$PF_DONE_FILE.$pd_i.rc")
     echo "exit $pd_r $(now)"
     [ "$pd_r" = 0 ] || pf_red "$pd_r" "--done-for $pd_b: $pd_c" "$pd_b"
   done <"$PF_DONE_FILE"

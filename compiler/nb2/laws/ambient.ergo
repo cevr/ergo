@@ -54,6 +54,60 @@ func caseAmbient(prog mir.Program, folder string) (mir.Program, []interp.V) {
 	(mir.Program{..prog, Funcs: funcs, Strs: strs}, []interp.V{cap})
 }
 
+// ambientEntry is whether the runner can call prog's entry: a test body
+// of no parameters, or of the one capability parameter TestAmbient
+// fromcheck gives a body that reaches TestFolder().
+func ambientEntry(prog mir.Program) bool {
+	let t = prog.Funcs[prog.Entry]
+	if t.Params == 0 {
+		return true
+	}
+	t.Params == 1 && prog.Types.Types[t.Locals[0]].Key == "cap:prelude.TestAmbient" && prog.Types.Types[t.Locals[0]].Fields.Len() == 1
+}
+
+// nativeMain is prog with the native runner's main, nb2asserts.Main, as
+// its entry: it calls the test body and returns 1. A body that needs the
+// test's ambient gets the runner's TestAmbient for the case's folder: a
+// fresh function nb2laws.caseFolder returning the C runtime's
+// TestDirectory of folder (ergo_testdir_open, ergo_tokens.c), which main
+// makes the capability's folder operation of (OIfaceMake over a unit
+// provider) and passes to the body, as caseAmbient's argument does on
+// the interpreter.
+func nativeMain(prog mir.Program, folder string) mir.Program {
+	let t = prog.Funcs[prog.Entry]
+	let mut funcs = prog.Funcs
+	let mut strs = prog.Strs
+	let mut locals = []int{mir.TInt, mir.TInt}
+	let mut code = []mir.Ins{}
+	let mut args = []int{}
+	if t.Params == 1 {
+		let capTy = t.Locals[0]
+		let opTy = prog.Types.Types[capTy].Fields[0].T
+		let tdTy = prog.Types.Types[opTy].Elem
+		strs = strs.Append(folder)
+		let open = []mir.Ins{
+			wbIns(mir.OStr, 1, strs.Len()-1, -1, -1),
+			mir.Ins{..wbIns(mir.OExt, 2, -1, -1, -1), Xs: []int{1}, S: "ergo_testdir_open"},
+			wbIns(mir.ORet, -1, 2, -1, -1),
+		}
+		funcs = funcs.Append(mir.Func{..mir.NewFunc("nb2laws.caseFolder", 1, []int{mir.TUnit, mir.TString, tdTy}, tdTy, []int{}, open, 0), MutArgs: []bool{false}})
+		locals = locals.Concat([]int{mir.TUnit, opTy, capTy})
+		code = []mir.Ins{
+			wbIns(mir.OZero, 2, -1, -1, -1),
+			wbIns(mir.OFuncRef, 3, funcs.Len()-1, -1, -1),
+			mir.Ins{..wbIns(mir.OIfaceMake, 4, 2, -1, -1), Xs: []int{3}},
+		}
+		args = []int{4}
+	}
+	code = code.Concat([]mir.Ins{
+		mir.Ins{..wbIns(mir.OCall, -1, prog.Entry, -1, -1), Xs: args},
+		wbIns(mir.OConst, 1, -1, -1, -1),
+		wbIns(mir.ORet, -1, 1, -1, -1),
+	})
+	funcs = funcs.Append(mir.Func{..mir.NewFunc("nb2asserts.Main", 1, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}})
+	mir.Program{..prog, Funcs: funcs, Strs: strs, Entry: funcs.Len() - 1}
+}
+
 // ambientBody is the lowered shape of a test body that needs the test's
 // ambient and returns the name of the folder the runner gave it: func
 // body(TestAmbient) string { TestFolder() } as fromcheck lowers it, the

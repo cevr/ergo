@@ -31,6 +31,16 @@ func Resume(cell string) string { return noVM }
 //ergo:wait none
 func Cut(cell string) string { return noVM }
 
+// Snapshot reports no globals: there is no VM without cgo.
+//
+//ergo:wait none
+func Snapshot() string { return `{"bindings":[],"omitted":[]}` }
+
+// Restore defines nothing: there is no VM without cgo.
+//
+//ergo:wait none
+func Restore(bindings string) string { return `{"names":[]}` }
+
 // Close does nothing: there is no VM without cgo.
 //
 //ergo:wait none

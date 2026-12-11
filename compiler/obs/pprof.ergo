@@ -62,6 +62,27 @@ func PprofProto(p Profile) []byte {
 	out
 }
 
+// PprofProtoDeclaresSamplesAndInstructionsValueTypes: the export's two
+// sample values are named in its string table as pprof readers name them,
+// samples and instructions, never the same name twice.
+law PprofProtoDeclaresSamplesAndInstructionsValueTypes() {
+	let p = Profile{Exe: "", Route: "", Status: 0, Instructions: uint64(0), CacheMisses: uint64(0), Lost: uint64(0), Throttled: uint64(0), Funcs: []Fn{}, Samples: []Sample{}, Regions: []Region{}}
+	let mut types = []int{}
+	let mut strs = []string{}
+	for f in fields(PprofProto(p)) {
+		if f.n == 1 {
+			for g in fields(f.body) {
+				if g.n == 1 {
+					types = types.Append(int(g.v))
+				}
+			}
+		} else if f.n == 6 {
+			strs = strs.Append(strings.FromBytes(f.body))
+		}
+	}
+	types.Len() == 2 && types[0] < strs.Len() && types[1] < strs.Len() && strs[types[0]] == "samples" && strs[types[1]] == "instructions"
+}
+
 func varint(b []byte, v uint64) []byte {
 	let mut out = b
 	let mut x = v
