@@ -547,6 +547,28 @@ func importSpecInfo(p syntax.Parsed, is syntax.ImportSpec) (string, bool) {
 	(path, is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go)
 }
 
+// ImportSpecInfoReadsTheGoKeyword: an aliased Go import (import go goos
+// os) is a Go import, and a plain import, aliased or not, is not one.
+// Catches mutant lint-agree-aliased-go-import.
+law ImportSpecInfoReadsTheGoKeyword() {
+	let p = syntax.Parse("import go goos os\nimport go net/http\nimport stdstrings strings\nimport slices\n")
+	assert !p.Failed
+	let mut byPath = Map[string, bool]{}
+	let t = p.Tree
+	for i in 0..syntax.NumNodes(t) {
+		let n = syntax.NodeAt(t, i)
+		if syntax.KindOf(t, n) == syntax.KImportDecl {
+			let (path, isGo) = importSpecInfo(p, syntax.ImportSpecOf(t, syntax.ImportDeclOf(t, n).Spec))
+			byPath[path] = isGo
+		}
+	}
+	assert byPath.Get("os") == option.Some{Value: true}
+	assert byPath.Get("net/http") == option.Some{Value: true}
+	assert byPath.Get("strings") == option.Some{Value: false}
+	assert byPath.Get("slices") == option.Some{Value: false}
+	true
+}
+
 func typeNodeLastIdent(p syntax.Parsed, t syntax.Tree, node dense.ID[syntax.Node]) string {
 	let mut cur = node
 	for {
@@ -1069,6 +1091,26 @@ func emitImplementsTarget(b mut graphBuilder, ctx edgeCtx, typed load.Typed, uId
 			(*b).implPkgs[uPath] = true
 		}
 	}
+}
+
+// GraphDependencyImplementationIsNotAnImplementation: only a program
+// package implementing a program package's operation type is an
+// implementation; a required module's package implementing one is not.
+// Catches mutant lint-agree-implementation-of-program-contract.
+law GraphDependencyImplementationIsNotAnImplementation() {
+	let domSrc = "type Store { Get() int }\n"
+	let depSrc = "import m/dom\ntype Impl {} implements dom.Store\nfunc Get(x Impl) int { 1 }\n"
+	let appSrc = "import m/dom\ntype Mine {} implements dom.Store\nfunc Get(x Mine) int { 2 }\n"
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/dom", dir: "dom", name: "dom", isEntry: false, isDep: false, files: [](string, string){("dom/dom.ergo", domSrc)}},
+		semUnitSpec{path: "m/dep", dir: "dep", name: "dep", isEntry: false, isDep: true, files: [](string, string){("dep/dep.ergo", depSrc)}},
+		semUnitSpec{path: "m/app", dir: "app", name: "app", isEntry: false, isDep: false, files: [](string, string){("app/app.ergo", appSrc)}},
+	}, true)
+	assert !inp.Units[0].Files[0].Parsed.Failed && !inp.Units[1].Files[0].Parsed.Failed && !inp.Units[2].Files[0].Parsed.Failed
+	let g = BuildProgramGraph(inp)
+	assert g.ImplPkgs.Get("m/app") == option.Some{Value: true}
+	assert g.ImplPkgs.Get("m/dep") == option.None
+	true
 }
 
 func validTreeNode(p syntax.Parsed, node dense.ID[syntax.Node]) bool {

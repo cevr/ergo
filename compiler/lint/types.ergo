@@ -2,6 +2,7 @@ import cmp
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
+import compiler/check/types
 import compiler/syntax
 import option
 import slices
@@ -305,6 +306,32 @@ type FileInput {
 func TypedForLint(prog load.Program, i int) load.Typed {
 	let t = load.TypeAt(prog, i)
 	load.Typed{S: t.S, K: expr.WithDeps(t.K, []expr.Dep{}), T: t.T}
+}
+
+// TypedForLintDropsDependencyCopies: the lint copy of a package keeps no
+// dependency copies: typing read each dependency per importer, and a run
+// holding them all would exceed its memory. Catches mutant
+// lint-agree-typed-without-dep-copies.
+law TypedForLintDropsDependencyCopies() {
+	let pParsed = syntax.Parse("import m/q\ntype P { Q q.Q }\n")
+	let qParsed = syntax.Parse("type Q { N int }\n")
+	assert !pParsed.Failed && !qParsed.Failed
+	let pFiles = []bind.File{bind.File{Name: "p.ergo", Parsed: pParsed}}
+	let qFiles = []bind.File{bind.File{Name: "q.ergo", Parsed: qParsed}}
+	let mut pUnit = load.UnitOf(load.TablesOf("", "@pkg p m/p 1\n"), pFiles, []string{"p/p.ergo"})
+	pUnit.Path = "m/p"
+	let mut qUnit = load.UnitOf(load.TablesOf("", "@pkg q m/q 1\n"), qFiles, []string{"q/q.ergo"})
+	qUnit.Path = "m/q"
+	let prog = load.LoadAll([]load.Unit{pUnit, qUnit}, []types.Iface{}, 1)
+	let mut pi = -1
+	for k, ui in prog.Units {
+		if ui == 0 {
+			pi = k
+		}
+	}
+	assert pi >= 0
+	assert load.TypeAt(prog, pi).K.Deps.Len() > 0
+	TypedForLint(prog, pi).K.Deps.Len() == 0
 }
 
 type UnitInput {
