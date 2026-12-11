@@ -60,6 +60,16 @@
       "to": "\tfor d in k.Deps {\n",
       "rule": "depFrozen orders a package's deps by the store's import list, because store.Canon names a type's origin at the import place the store bound it with; the typing deps put the prelude and the bases first, so an imported package's type reads a prelude declaration as its origin.",
       "killers": ["compiler/testplan:law:PlanReadsOriginsByImportIndex", "internal/selfhostcheck:TestCompilerTestplanAgrees"]
+    },
+    {
+      "name": "selfhost-test-runner-select-allows-bad-quantifier",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/testplan/select.ergo",
+      "decl": "parseAtom",
+      "from": "\tif ch == '*' || ch == '+' || ch == '?' {\n\t\treturn PatternError{Flag: (*p).Flag, Pattern: (*p).Src, Reason: \"unexpected quantifier \" + (*p).Src[(*p).Pos:(*p).Pos+1]}\n\t}\n",
+      "to": "\tif false && (ch == '*' || ch == '+' || ch == '?') {\n\t\treturn PatternError{Flag: (*p).Flag, Pattern: (*p).Src, Reason: \"unexpected quantifier \" + (*p).Src[(*p).Pos:(*p).Pos+1]}\n\t}\n",
+      "rule": "Unattached and stacked repetition quantifiers (*leading, a++) are rejected with PatternError.",
+      "killers": ["compiler/testexec:law:InvalidRegexReturnsError"]
     }
   ]
 }
