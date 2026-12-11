@@ -1062,6 +1062,31 @@ func tryCatch(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[sy
 	}
 }
 
+// rowLines is the rows pass's diagnostics of src, one "OFFSET CODE
+// MESSAGE" line each, the offset in src.
+func rowLines(src string) []string {
+	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
+	let mut out = []string{}
+	for d in ds {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	out
+}
+
+// CatchRestEscapes: a partial catch's rest, the failures no arm names,
+// escapes through the try at the try, unless the function's error row
+// lists it (tryCatch; rows.md Catch 7's escape).
+law CatchRestEscapes(n int) {
+	let odd = (n%2+2)%2 == 1
+	let listed = if odd { " fails E2" } else { "" }
+	let src = "type E1 {}\ntype E2 {}\nfunc g12() int fails E1 | E2 { 1 }\nfunc CatchRest()\(listed) {\n\ttry g12() catch {\n\tcase E1:\n\t}\n}\n"
+	let got = rowLines(src)
+	if odd {
+		return got.Len() == 0
+	}
+	got == []string{"\(strings.Index(src, "try g12()")) S101 {E2} escapes function CatchRest, whose error row {} does not list it; write: func CatchRest() fails E2"}
+}
+
 // walkNoEscape walks a catch's operand: its calls charge, and its
 // failures are the catch's, so a call there escapes nothing. When the
 // operand is a call, its arguments' failures are not the catch's: the
@@ -1102,6 +1127,23 @@ func walkNoEscape(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.I
 	}
 	w.catching = catching
 	w.catchFails = catchFails
+}
+
+// CatchArgumentsAreNotCaught: a catch handles the failures of the call
+// it catches, not of its arguments: the first argument whose failure is not the catch's is
+// reported at the argument, naming both calls, or, when the caught
+// call itself cannot fail, as "catch g(…) first" (walkNoEscape;
+// rows.md, Catch 5).
+law CatchArgumentsAreNotCaught(n int) {
+	let infallible = (n%2+2)%2 == 1
+	let h = if infallible { "hOK" } else { "hFail" }
+	let src = "type Eh {}\ntype Eg {}\nfunc hFail(v int) int fails Eh { v }\nfunc hOK(v int) int { v }\nfunc gFail() int fails Eg { 1 }\nfunc CatchArg() int {\n\t" + h + "(gFail()) catch { case Eh: 0 }\n}\n"
+	let got = rowLines(src)
+	let at = strings.Index(src, h+"(gFail())") + h.Len() + 1
+	if infallible {
+		return got == []string{"\(at) S105 a catch handles the failures of hOK(…), not of its argument gFail(…); catch gFail(…) first (rows.md, Catch 5)"}
+	}
+	got == []string{"\(at) S105 the failure {Eg} of this expression is not handled: use try, catch or return; the catch handles the failures of hFail(…), not of its argument gFail(…) (rows.md, Error rows 3; Catch 5)"}
 }
 
 // isCatching is whether x is the call a catch catches (walkNoEscape).
@@ -1240,6 +1282,38 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 	}
 }
 
+// rowLinesWire is rowLines with the prelude's WireWrongKind among the
+// foreign names, which decodeCall reads (expr/wire.go prelude).
+func rowLinesWire(src string) []string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "WireWrongKind", Arity: 0, Path: "", Print: "WireWrongKind", Key: "WireWrongKind", Variants: []int{}}}
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let (ds, _) = RowsWithLimit(s, k, t, uint32(4294967295), 1)
+	let mut out = []string{}
+	for d in ds {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	out
+}
+
+// DecodeRowEscapes: decode[T](r) under a try fails its codec's row at
+// the decode, unless the function's error row lists it (call; types.md,
+// Codecs 2).
+law DecodeRowEscapes(n int) {
+	let odd = (n%2+2)%2 == 1
+	let listed = if odd { " fails Bad | WireWrongKind" } else { "" }
+	let src = "type Bad { Text string }\ntype Lv { Name string }\ntype Reader {}\nfunc ParseLv(s string) Lv fails Bad { Lv{Name: s} }\nfunc Wire(l Lv) string { l.Name }\nfunc DecArg(v Lv) Lv { v }\nfunc DecUse(r Reader) Lv\(listed) {\n\ttry DecArg(decode[Lv](r))\n}\n"
+	let got = rowLinesWire(src)
+	if odd {
+		return got.Len() == 0
+	}
+	got == []string{"\(strings.Index(src, "decode[Lv](r)")) S101 {WireWrongKind | Bad} escapes function DecUse, whose error row {} does not list it; write: func DecUse(r Reader) Lv fails Bad | WireWrongKind"}
+}
+
 // ownRowParams is whether the call x of a function value fun, a name the
 // typer resolved to no package function, needs only uses that are named
 // types or row parameters of the function walked: a parameter's type
@@ -1268,6 +1342,23 @@ func ownRowParams(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.I
 		}
 	}
 	param
+}
+
+// RowParametersChargeOnlyTheirOwner: a call of a parameter whose
+// function type needs the walked function's row parameter R charges R,
+// which that function's row must list; a package function's own R is
+// bound at its call, never the caller's (ownRowParams; rows.md,
+// Capability rows 2).
+law RowParametersChargeOnlyTheirOwner(n int) {
+	let own = (n%2+2)%2 == 0
+	let head = "type Cap { M() }\nfunc work() needs Cap { Cap.M() }\n"
+	if own {
+		let src = head + "func pass[R](f func() needs R) { f() }\n"
+		let got = rowLines(src)
+		return got == []string{"\(strings.Index(src, "{ f() }") + 2) S102 this call requires R, which is not in the capability row of function pass and no with provides it; write: func pass[R](f func() needs R) needs R"}
+	}
+	let src = head + "func passOK[R](f func() needs R) needs R { f() }\nfunc CalleeOK[R](f func() needs R) needs Cap {\n\tpassOK(work)\n\t_ = f\n}\n"
+	rowLines(src).Len() == 0
 }
 
 func checkSimple(w mut walker, s store.Store, row []dense.ID[store.TKey]) bool {
@@ -1311,6 +1402,70 @@ func withBlock(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[s
 	w.tries = tries
 }
 
+// WithBlockFailuresEscape: a try in a with's block lets its failure
+// escape the target, as anywhere in the body, and the block's last
+// value leaves through the with: its failure is the with's, not
+// unhandled (withBlock; rows.md, With 6).
+law WithBlockFailuresEscape(n int) {
+	let tail = (n%2+2)%2 == 1
+	let head = "type Svc { Use() int }\ntype Impl { id int } implements Svc\nfunc Use(i Impl) int { i.id }\nlet Ctx = context { Svc: Impl{id: 1} }\ntype E1 {}\nfunc g1() int fails E1 { 1 }\n"
+	if tail {
+		let src = head + "func WithTail() int {\n\twith Ctx {\n\t\tg1()\n\t}\n}\n"
+		let got = rowLines(src)
+		return got.Len() == 0
+	}
+	let src = head + "func WithTry() int {\n\twith Ctx {\n\t\ttry g1()\n\t\t1\n\t}\n}\n"
+	let got = rowLines(src)
+	got == []string{"\(strings.Index(src, "try g1()")) S101 {E1} escapes function WithTry, whose error row {} does not list it; write: func WithTry() int fails E1"}
+}
+
+// rowsFactLines is the with facts of src, one "OPERAND:CAPS" line each:
+// what each with operand's context binds of what its block charges.
+func rowsFactLines(src string) []string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let (_, _, withs) = RowsAndWiths(s, k, t, uint32(4294967295), 1)
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut out = []string{}
+	for f in withs {
+		out = out.Append("\(f.Operand):\(types.RowText(s, names, f.Caps))")
+	}
+	out
+}
+
+// WithDischarge: inside a with the context discharges what it binds:
+// this pass charges nothing there, so a call needing what the operand
+// binds is no S102, and the operand's fact binds what its block
+// charges (withFacts via charge; rows.md, With 2).
+law WithDischarge(n int) {
+	let leftover = (n%2+2)%2 == 1
+	let head = "type Cap { M() }\nfunc work() needs Cap { Cap.M() }\ntype Svc { Use() int }\ntype Impl { id int } implements Svc\nfunc Use(i Impl) int { i.id }\nlet Ctx = context { Svc: Impl{id: 1} }\ntype ImplCap { id int } implements Cap\nfunc M(i ImplCap) {}\nlet CtxCap = context { Cap: ImplCap{id: 1} }\n"
+	if leftover {
+		let src = head + "func WithCap() int {\n\twith CtxCap {\n\t\twork()\n\t\t1\n\t}\n}\n"
+		return rowsFactLines(src) == []string{"0:Cap"}
+	}
+	let src = head + "func WithCap() int {\n\twith CtxCap {\n\t\twork()\n\t\t1\n\t}\n}\n"
+	rowLines(src).Len() == 0
+}
+
+// ContextBuildFailureEscapes: with try C escapes C's header row from
+// the function, S101 when its row does not list it (call's buildFails;
+// rows.md, With 6).
+law ContextBuildFailureEscapes(n int) {
+	let odd = (n%2+2)%2 == 1
+	let listed = if odd { " fails Ea" } else { "" }
+	let src = "type Svc { Use() int }\ntype MM { id int } implements Svc\nfunc Use(m MM) int { m.id }\ntype Ea {}\nfunc makeA() MM fails Ea { MM{id: 1} }\nlet failing = context fails Ea { Svc: try makeA() }\nfunc CtxBuild() int\(listed) {\n\twith try failing {\n\t\t1\n\t}\n}\n"
+	let got = rowLines(src)
+	if odd {
+		return got.Len() == 0
+	}
+	got == []string{"\(strings.Index(src, "try failing")) S101 {Ea} escapes function CtxBuild, whose error row {} does not list it; write: func CtxBuild() int fails Ea"}
+}
+
 // sigOf is the signature the typer gave the callee of the call x: the
 // package function it resolved, else the type of the callee expression.
 func sigOf(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], fun dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
@@ -1340,6 +1495,21 @@ func sigOf(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[synta
 	case option.None:
 		option.None
 	}
+}
+
+// MachineEntryDeclaredSig: a call in a machine's entry, of a declared
+// function, fails as that function's row says (sigOf; rows.md, Error
+// rows 3).
+law MachineEntryDeclaredSig(n int) {
+	let odd = (n%2+2)%2 == 1
+	let init = if odd { "func InitOK() St { St{N: 1} }" } else { "func Init() St fails Eg { St{N: 1} }" }
+	let call = if odd { "InitOK()" } else { "Init()" }
+	let src = "type Eg {}\ntype St { N int }\ntype Sig {}\n\(init)\nfunc Step(c St, o Sig) Decision[St, int] { Enter{St{N: c.N}} }\ntype Mach machine[St, Sig] {\n\tinitial: \(call),\n\tstep:    Step,\n}\n"
+	let got = rowLines(src)
+	if odd {
+		return got.Len() == 0
+	}
+	got == []string{"\(strings.Index(src, "initial: Init()") + 9) S105 the failure {Eg} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)"}
 }
 
 // instCharges adds to what the innermost with's block charges the
@@ -1399,6 +1569,21 @@ func escape(w mut walker, x dense.ID[syntax.Node], errs []dense.ID[store.TKey]) 
 	if extra.Len() > 0 {
 		w.sites = w.sites.Append(site{at: x, kind: kErrors, extra: extra, lit: w.lit, block: w.block, depth: w.depth, decl: w.errs, what: ""})
 	}
+}
+
+// ListedRowsAreNotReported: a capability the written row holds is no
+// S102, and only the failures the written error row does not list are
+// S101; unlisted, each is reported at its call (charge, escape).
+law ListedRowsAreNotReported(n int) {
+	let odd = (n%2+2)%2 == 1
+	let head = "type Cap { M() }\nfunc work() needs Cap { Cap.M() }\ntype E1 {}\nfunc g1() int fails E1 { 1 }\n"
+	if odd {
+		let src = head + "func UsesNeg() { work() }\nfunc ErrsNeg() {\n\ttry g1()\n}\n"
+		let got = rowLines(src)
+		return got == []string{"\(strings.Index(src, "{ work() }") + 2) S102 this call requires Cap, which is not in the capability row of function UsesNeg and no with provides it; write: func UsesNeg() needs Cap", "\(strings.Index(src, "try g1()")) S101 {E1} escapes function ErrsNeg, whose error row {} does not list it; write: func ErrsNeg() fails E1"}
+	}
+	let src = head + "func UsesOK() needs Cap { work() }\nfunc ErrsOK() fails E1 {\n\ttry g1()\n}\n"
+	rowLines(src).Len() == 0
 }
 
 // WiredNeedsAreCharged: a call of a generic function whose needs row
