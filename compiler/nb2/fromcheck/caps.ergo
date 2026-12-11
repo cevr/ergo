@@ -2206,3 +2206,95 @@ law UnheldOperationRefusesOnlyWhenCalled(n int) {
 	assert flat == "refused: "+unheldOpWhy
 	got == want && flat == "refused: "+unheldOpWhy
 }
+
+// testHarnessCap is the capability with a test harness (runtime.md, Tests:
+// harnesses 2; the checker's rows/clause.ergo harnessOf) that the body of a
+// test of no parameters charges: a call of one of its operations, or of a
+// function whose needs row lists it, outside any function literal (a
+// literal's charges are its own). The checker admits the charge, and the
+// test runs under the harness: the capability is one more parameter of
+// the lowered test, which the harness binds (harnessEntry). None when the
+// body charges no such capability.
+func testHarnessCap(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) option.Option[capRef] fails Refused {
+	let p = try parsedOf(pb, fb)
+	let tr = p.Tree
+	let d = try typedOf(pb, fb)
+	let sd = try sidesFb(pb, fb)
+	let mut stack = []uint32{}
+	stack = stack.Append(uint32(dense.Index(body)))
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		let k = syntax.KindOf(tr, x)
+		if k == syntax.KFuncLit {
+			continue
+		}
+		if k == syntax.KCallExpr {
+			let pn = try pnode(pb, fb, x)
+			let mut cands = []dense.ID[store.TKey]{}
+			let ci = dense.SideOf(sd.capAt, pn)
+			if ci > 0 {
+				cands = cands.Append(d.T.Caps[ci-1].T)
+			}
+			let ix = dense.SideOf(sd.callAt, pn)
+			if ix > 0 {
+				let sig = d.T.Calls[ix-1].Callee.Sig
+				let ops = store.OperandsOf(d.S, sig)
+				if store.KindOfType(d.S, sig) == store.KSig && ops.Len() >= 3 && store.KindOfType(d.S, ops[ops.Len()-1]) == store.KRow {
+					cands = cands.Concat(store.OperandsOf(d.S, ops[ops.Len()-1]))
+				}
+			}
+			for t in cands {
+				// A member of other kinds (a row variable, a generic
+				// instance) has no harness, and reading it is no refusal.
+				let c = capOf(pb, fb.pkg, t) catch {
+				case Refused:
+					capRef{key: "", at: fb.pkg, name: "", args: []int{}}
+				}
+				if c.name == "" || fb.caps.Get(c.key) != option.None {
+					continue
+				}
+				if types.Harness((try typedAt(pb, c.at)).K.Parsed, c.name) != "" {
+					return option.Some{Value: c}
+				}
+			}
+		}
+		stack = syntax.Children(tr, x, stack)
+	}
+	option.None
+}
+
+// bindTestHarness gives a test body that charges the harnessed capability
+// c (testHarnessCap) that capability as one more parameter, and the
+// harness's failure (its F, the failure row of func H(run R, body func()
+// fails F needs D) fails F) as its one failure: a failed assert in the
+// body fails it with F{Message} (assertStmt), as the Go route's rewrite
+// returns F from the body's literal (check harness.go rewriteHarnessed).
+func bindTestHarness(pb mut Pb, fb mut Fb, c capRef) fails Refused {
+	let l = newLocal(fb, try capType(pb, c))
+	fb.caps = fb.caps.Put(c.key, l)
+	fb.params = fb.params + 1
+	let (hd, hf) = try harnessFn(pb, c)
+	let ops = store.OperandsOf(hd.S, hd.K.Fns[hf].Sig)
+	let fs = try failsOf(pb, c.at, ops[ops.Len()-2], []int{})
+	if fs.Len() != 1 {
+		return refuse("test: harness of \(c.key) of \(fs.Len()) failures")
+	}
+	fb.harnessFail = fs[0]
+}
+
+// harnessFn is the typing of c's package and the index of its harness
+// function H (types.Harness) among the package's functions.
+func harnessFn(pb mut Pb, c capRef) (load.Typed, int) fails Refused {
+	let hd = try typedAt(pb, c.at)
+	let h = types.Harness(hd.K.Parsed, c.name)
+	for i, f in hd.K.Fns {
+		if f.SelfArity == 0 && syntax.KindOf(hd.K.Parsed[f.File].Tree, f.Decl) == syntax.KFuncDecl && syntax.NameText(hd.K.Parsed[f.File], f.Name) == h {
+			let ops = store.OperandsOf(hd.S, f.Sig)
+			if store.KindOfType(hd.S, f.Sig) == store.KSig && ops.Len() == 5 {
+				return (hd, i)
+			}
+		}
+	}
+	refuse("test: no harness function \(h) of \(c.key)")
+}
