@@ -64,26 +64,32 @@ func runCommentRules(conf Configuration, p syntax.Parsed, fi FileIndex, rel stri
 }
 
 func runComplexityRules(conf Configuration, p syntax.Parsed, b Bindings, fi FileIndex, rel string, out mut []Finding) {
-	let rules = []string{"cognitive-complexity", "cyclomatic-complexity", "halstead-difficulty"}
-	for rule in rules {
-		match RuleIndex(rule) {
+	let mut measured = []Finding{}
+	CheckBodyMetrics(conf, p, b, fi, rel, &measured)
+	for f in measured {
+		match RuleIndex(f.Rule) {
 		case option.Some{Value: idx}:
-			let sev = conf.Severities[idx]
-			if sev != SeverityOff {
-				let maxVal = match conf.Options[idx] {
-				case OptMax as m:
-					m.V.Max
-				case _:
-					defaultCapVal(rule)
-				}
-				let mut tmp = []Finding{}
-				CheckComplexity(p, b, fi, rel, rule, maxVal, &tmp)
-				for f in tmp {
-					*out = (*out).Append(stampFinding(rule, sev, f))
-				}
-			}
+			*out = (*out).Append(stampFinding(f.Rule, conf.Severities[idx], f))
 		case option.None:
 		}
+	}
+	match RuleIndex("halstead-difficulty") {
+	case option.Some{Value: idx}:
+		let sev = conf.Severities[idx]
+		if sev != SeverityOff {
+			let maxVal = match conf.Options[idx] {
+			case OptMax as m:
+				m.V.Max
+			case _:
+				defaultCapVal("halstead-difficulty")
+			}
+			let mut tmp = []Finding{}
+			CheckComplexity(p, b, fi, rel, "halstead-difficulty", maxVal, &tmp)
+			for f in tmp {
+				*out = (*out).Append(stampFinding("halstead-difficulty", sev, f))
+			}
+		}
+	case option.None:
 	}
 }
 
@@ -175,8 +181,11 @@ func ruleHasRunner(name string) bool {
 		name == "layer" ||
 		name == "long-file" ||
 		name == "long-parameter-list" ||
+		name == "member-traversal-depth" ||
 		name == "narration-comment" ||
+		name == "nesting-depth" ||
 		name == "no-comments" ||
+		name == "npath-complexity" ||
 		name == "orphan-package" ||
 		name == "production-uses-test-support" ||
 		name == "seam-entrypoints" ||
