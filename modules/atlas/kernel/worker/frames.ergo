@@ -214,7 +214,10 @@ func Line(f Frame) string {
 		for o in st.Omitted {
 			omitted = omitted.Append("{\"name\":" + Quote(o.Name) + ",\"reason\":" + Quote(ReasonWord(o.Reason)) + "}")
 		}
-		head + "\"stored\",\"bindings\":[" + strings.Join(kept, ",") + "],\"omitted\":[" + strings.Join(omitted, ",") + "],\"same\":" + quoteAll(st.Same) + "}"
+		// The names come first, so the frame's text is one concatenation:
+		// a call after the kept values would copy them once more.
+		let same = quoteAll(st.Same)
+		head + "\"stored\",\"bindings\":[" + strings.Join(kept, ",") + "],\"omitted\":[" + strings.Join(omitted, ",") + "],\"same\":" + same + "}"
 	case Restored as r:
 		head + "\"restored\",\"names\":" + quoteAll(r.Names) + "}"
 	case Refused as r:
