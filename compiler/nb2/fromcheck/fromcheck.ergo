@@ -36,13 +36,19 @@
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
 import compiler/nativert
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
+import os
 import strings
+import testing
 
 // Refused is a form fromcheck does not lower: why, in words.
 type Refused { Why string }
@@ -582,6 +588,76 @@ func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refus
 
 // typedOf is the checker's typing of fb's package.
 func typedOf(pb mut Pb, fb mut Fb) load.Typed fails Refused { try typedAt(pb, fb.pkg) }
+
+// TypedOfReadsItsTypingWithoutCopy: an Fb reads its package's typing
+// from pb's cached entry (typedAt) with no copy: once the typing is
+// cached, a read allocates nothing of it, however many expressions the
+// package holds (a let mut copy of the typing would clone its store,
+// AST and tables at every read).
+let typedOfCounted = context needs os.TestAmbient { testing.Allocs: testing.NewAllocCounter() }
+
+test TypedOfReadsItsTypingWithoutCopy {
+	let count = 40
+	let mut body = "func Main(argc int) int {\n\tlet mut a = argc\n"
+	for _ in 0..count {
+		body += "\ta = a + 1\n"
+	}
+	body += "\ta\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/m/p.ergo", body) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			assert false
+			return
+		}
+		assert r.Checked
+		let mut paths = []string{}
+		let mut index = Map[string, int]{}
+		let mut ls = []option.Option[Map[string, letDecl]]{}
+		let mut dp = [][]string{}
+		for i, d in p.Loaded {
+			paths = paths.Append(d.Path)
+			if index.Get(d.Path) == option.None {
+				index = index.Put(d.Path, i)
+			}
+			ls = ls.Append(option.None)
+			dp = dp.Append([]string{})
+		}
+		let mut pb = Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: true, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: true, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
+		let pkg = pkgIndex(&pb, "m") catch {
+		case Refused:
+			assert false
+			return
+		}
+		let mut fb = newFb(&pb, pkg, 0, []int{}, 0) catch {
+		case Refused:
+			assert false
+			return
+		}
+		let warm = typedOf(&pb, &fb) catch {
+		case Refused:
+			assert false
+			return
+		}
+		assert warm.T.Entries.Len() > 0
+		let mut seen = 0
+		let allocs = with typedOfCounted {
+			testing.Allocs.PerRun(10, func() {
+				let d = typedOf(&pb, &fb) catch { case Refused: return }
+				seen = d.T.Entries.Len()
+			})
+		}
+		assert seen > 0 && allocs == 0
+	}
+}
 
 // parsedOf is the parsed file fb lowers in.
 func parsedOf(pb mut Pb, fb mut Fb) syntax.Parsed fails Refused { (try typedAt(pb, fb.pkg)).K.Parsed[fb.file] }
