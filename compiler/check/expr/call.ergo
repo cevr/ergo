@@ -2102,6 +2102,224 @@ func instTexts(src string) (string, string, string) {
 	(strings.Join(out, ","), call, strings.Join(diags, "\n"))
 }
 
+// diagTextOf is typerDiags for a package at path: a builtin wrapper is
+// named by its package's path, so its call is typed at that path.
+func diagTextOf(path string, src string) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect(path, files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// entryTextOf is the type recorded at the first node of src whose source
+// text is needle and that typing recorded an entry at, "" when none: the
+// callee entry a call records at its fun node is read so.
+func entryTextOf(path string, src string, needle string) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect(path, files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let text = syntax.SourceOf(files[0].Parsed)
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if text[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)] != needle {
+			continue
+		}
+		for e in t.Entries {
+			if e.At == bind.PNodeOf(ps, 0, x) {
+				return types.Text(s, names, e.T)
+			}
+		}
+	}
+	""
+}
+
+// LenOfContainersIsInt: len of a drawn slice, array, map or string is an
+// int, and unrefused.
+law LenOfContainersIsInt(n int) {
+	let elems = []string{"int", "string", "bool"}
+	let elem = elems[((n%3)+3)%3]
+	let kind = ((n/3)%4 + 4) % 4
+	let ty = if kind == 0 {
+		"[]\(elem)"
+	} else if kind == 1 {
+		"[3]\(elem)"
+	} else if kind == 2 {
+		"Map[string, \(elem)]"
+	} else {
+		"string"
+	}
+	let src = "func use(x \(ty)) int { len(x) }\n"
+	let (_, call, diags) = instTexts(src)
+	call == "int" && diags == ""
+}
+
+// ArgumentMismatchAfterBindingIsS108: an argument typed after an earlier
+// argument bound the parameter is refused S108 at the argument (D6).
+test ArgumentMismatchAfterBindingIsS108 {
+	let src = "func Pair[T](x T, y T) int { 0 }\n\nfunc use(p int, s string) int { Pair(p, s) }\n"
+	let okSrc = "func Pair[T](x T, y T) int { 0 }\n\nfunc use(p int) int { Pair(p, p) }\n"
+	assert strings.Contains(typerDiags(src), "S108")
+	assert strings.Contains(typerDiags(src), "does not match")
+	assert typerDiags(okSrc) == ""
+}
+
+// SelectorTypeDropsTheReceiver: the selector x.f of a call is typed by
+// f's signature without its first (receiver) parameter.
+test SelectorTypeDropsTheReceiver {
+	let src = "type Box { v int }\n\nfunc Get(b Box, k int) int { b.v + k }\n\nfunc use(b Box) int { b.Get(3) }\n"
+	assert entryTextOf("p", src, "b.Get") == "func(int) int"
+}
+
+// GenericMethodInfersFromReceiver: a generic method's type arguments are
+// inferred from its receiver as from its other arguments.
+test GenericMethodInfersFromReceiver {
+	let src = "type Box[T] { v T }\n\nfunc Apply[T, U](b Box[T], f func(T) U) U { f(b.v) }\n\nfunc use(b Box[int]) string { b.Apply(func(n int) string { \"x\" }) }\n"
+	let (args, call, diags) = instTexts(src)
+	assert args == "int,string" && call == "string" && diags == ""
+}
+
+// ArrayReceiverCoercesToSliceElement: an [N]T array coerced to []T for a
+// generic slice method infers T from the array's element type.
+test ArrayReceiverCoercesToSliceElement {
+	let src = "type Lengthed {\n\tLen() int,\n}\n\nextern go len func Len[T](xs []T) int implements Lengthed\n\nfunc use(a [3]string) int { a.Len() }\n"
+	let (args, call, diags) = instTexts(src)
+	assert diags == ""
+	assert args == "string"
+	assert call == "int"
+}
+
+// FuncTypedArgumentKeepsItsMark: a generic call whose type argument is a
+// function type records no entry at its callee; with an int argument it
+// records the callee's instance.
+test FuncTypedArgumentKeepsItsMark {
+	let decl = "func Id[T](x T) T { x }\n\n"
+	let funcSrc = decl + "func use(f func() int) func() int { Id(f) }\n"
+	let intSrc = decl + "func use(n int) int { Id(n) }\n"
+	assert entryTextOf("p", funcSrc, "Id") == ""
+	assert entryTextOf("p", intSrc, "Id") == "func(int) int"
+}
+
+// UnindexedBuiltinRecordsNoCallee: a builtin wrapper called without
+// explicit type arguments records no entry at its callee, while the
+// indexed call records its instance there.
+test UnindexedBuiltinRecordsNoCallee {
+	let decl = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\n"
+	let plain = decl + "func use(n int) uint64 { Hash(n) }\n"
+	let indexedSrc = decl + "func use[K comparable](k K) uint64 { Hash[K](k) }\n"
+	assert entryTextOf("maps", plain, "Hash") == ""
+	assert entryTextOf("maps", indexedSrc, "Hash[K]") == "func(P0) uint64"
+}
+
+// BuiltinWrapperArityIsItsOwn: a builtin wrapper called with a count its
+// builtin does not take draws no arity diagnostic of the wrapper's.
+test BuiltinWrapperArityIsItsOwn {
+	let src = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\nfunc use(n int) uint64 { Hash(n, n) }\n"
+	assert diagTextOf("maps", src) == ""
+}
+
+// BuiltinArgsAreNotTheSignatures: an argument a builtin wrapper's
+// signature would refuse is checked by its builtin's rule, so the
+// signature's mismatch at it is dropped.
+test BuiltinArgsAreNotTheSignatures {
+	let src = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\nfunc use(s string) uint64 { Hash[int](s) }\n"
+	assert diagTextOf("maps", src) == ""
+}
+
+// ExplicitRowArgumentResolvesAsRow: an explicit row argument of a
+// generic call resolves its leaves as a row.
+test ExplicitRowArgumentResolvesAsRow {
+	let src = "type A { Amt() int }\n\ntype W { Amt2() int }\n\nfunc Row[R]() int needs R { 0 }\n\nfunc use() int needs A | W { Row[A | W]() }\n"
+	let (args, call, diags) = instTexts(src)
+	assert args == "A | W" && call == "int" && diags == ""
+}
+
+// TypedLiteralWidensEarlierBinding: a function literal with written
+// parameter types is typed by its own text and then unified, so the row
+// an earlier argument bound widens to cover its written row.
+test TypedLiteralWidensEarlierBinding {
+	let src = "type A { Amt() int }\n\ntype W { Amt2() int }\n\nfunc Both[R](a func() needs R, b func() needs R) int needs R { 0 }\n\nfunc use() int needs A | W { Both(func() needs A { 1 }, func() needs W { 2 }) }\n"
+	let (args, call, diags) = instTexts(src)
+	assert args == "A | W" && call == "int" && diags == ""
+}
+
+// MachineValueIsAdmittedByInference: a machine declaration's value
+// passed where a generic function takes the prelude Machine is admitted
+// with no mismatch at the argument.
+test MachineValueIsAdmittedByInference {
+	let pfiles = []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse("type Machine[S, E, O] { Initial S }\n")}}
+	let pps = bind.BuildParents(pfiles)
+	let (pbound, pu) = bind.Bind(bind.Collect("prelude", pfiles), []store.Frozen{}, pps, pfiles, 1)
+	let mut ps = pbound
+	let kp = Load(&ps, pfiles, pu, pps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let piface = types.Interface(pbound, kp.Parsed, kp.Kinds, kp.Ext, []types.Foreign{}, []types.Iface{})
+	let src = "import prelude\n\ntype St { V int }\n\ntype Sig { V int }\n\nfunc initSt() St { St{V: 0} }\n\nfunc stepSt(s St, e Sig) int { 0 }\n\ntype M machine[St, Sig] { initial: initSt, step: stepSt }\n\nfunc Take[S, E, O](m prelude.Machine[S, E, O]) int { 0 }\n\nfunc use() int { Take(M) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps2 = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(pbound)}, ps2, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps2, []types.Ext{}, []types.Foreign{}, []types.Iface{piface}, false)
+	let t = Check(&s, WithDeps(k, []Dep{Dep{Path: "prelude", S: ps, K: kp}}))
+	let mut ds = []string{}
+	for d in t.LookupDiags {
+		ds = ds.Append("\(d.Code) \(d.Message)")
+	}
+	assert !strings.Contains(strings.Join(ds, "\n"), "does not match")
+}
+
+// ImportedGenericCallNamedBySelector: a call of an import's generic
+// function records its instance at the selector's name, not at the
+// import's name before the dot.
+test ImportedGenericCallNamedBySelector {
+	let qfiles = []bind.File{bind.File{Name: "q.ergo", Parsed: syntax.Parse("func Id[T](x T) T { x }\n")}}
+	let qps = bind.BuildParents(qfiles)
+	let (qbound, qu) = bind.Bind(bind.Collect("q", qfiles), []store.Frozen{}, qps, qfiles, 1)
+	let mut qs = qbound
+	let kq = Load(&qs, qfiles, qu, qps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let qiface = types.Interface(qbound, kq.Parsed, kq.Kinds, kq.Ext, []types.Foreign{}, []types.Iface{})
+	let src = "import q\n\nfunc use(n int) int { q.Id(n) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(qbound)}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{qiface}, false)
+	let t = Check(&s, WithDeps(k, []Dep{Dep{Path: "q", S: qs, K: kq}}))
+	let tr = files[0].Parsed.Tree
+	let text = syntax.SourceOf(files[0].Parsed)
+	let mut named = false
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KCallExpr || text[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)] != "q.Id(n)" {
+			continue
+		}
+		let se = syntax.SelectorExprOf(tr, syntax.CallExprOf(tr, x).Fun)
+		for inst in t.Insts {
+			named = inst.Call == bind.PNodeOf(ps, 0, x) && inst.At == bind.PNodeOf(ps, 0, se.Sel) && inst.At != bind.PNodeOf(ps, 0, se.X)
+		}
+	}
+	let mut ds = []string{}
+	for d in t.LookupDiags {
+		ds = ds.Append("\(d.Code) \(d.Message)")
+	}
+	assert strings.Join(ds, "\n") == ""
+	assert "\(t.Insts.Len())/\(t.Calls.Len())/\(t.Diags.Len())/\(t.SelfInference.Len())" == "1/1/0/0"
+	assert named
+}
+
 // argMismatch reports a typed argument of type gt that does not unify with
 // its parameter pt (call.go mismatch): when it is no assignment either,
 // S108 at the argument a, naming the parameter instantiated with what the
