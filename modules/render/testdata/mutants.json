@@ -612,6 +612,40 @@
       "killers": [
         "modules/render/api:law:Api.HitIsTheTreesLastFill"
       ]
+    },
+    {
+      "name": "render-rig-fold-model-mix-weight",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/machine.ergo",
+      "decl": "mixed",
+      "from": "value = mixValue(from[i].Value, to[i].Value, w)",
+      "to": "value = mixValue(from[i].Value, to[i].Value, Q16One-w)",
+      "rule": "A blend moves the state it left's pose toward the current one by the weight, not by its complement.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:Animator.FrameOrderIndependent"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:Animator.FrameOrderIndependent"
+      ]
+    },
+    {
+      "name": "render-rig-clip-color-allowed",
+      "origin": "wf10 RENDER-W1-RIG",
+      "file": "modules/render/rig/machine.ergo",
+      "decl": "validate",
+      "from": "if isColor(tr.Channel) && isClip(doc.Scene.Nodes, tr.Node) {",
+      "to": "if isColor(tr.Channel) && isClip(doc.Scene.Nodes, \"\") {",
+      "rule": "A colour track of a node that is a clip is refused, not posed and dropped.",
+      "anchor": {
+        "tests": [
+          "modules/render/rig:law:ClipColorTrackIsRefused"
+        ]
+      },
+      "killers": [
+        "modules/render/rig:law:ClipColorTrackIsRefused"
+      ]
     }
   ]
 }

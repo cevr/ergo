@@ -11,6 +11,7 @@
 
 import color
 import github.com/cevr/ergo/modules/render/scene
+import option
 import uiscene ui/scene
 
 // BadDoc is a document a machine cannot evaluate: Reason says what to fix.
@@ -77,25 +78,38 @@ type Animator {
 	// function of doc and t: nothing it reads survives from another frame.
 	EvalAt(doc Doc, t Rat) (scene.Scene, MachineSnapshot) fails BadDoc,
 
-	// FrameOrderIndependent: the frame at a time is the same whatever other
-	// frames were asked for before it, in any order; and a frame at the
-	// instant of a transition is the pose the state it left held then.
+	// FrameOrderIndependent: at any frame of the clip, not only at an event's
+	// instant, the frame and the snapshot are the independent reference
+	// fold's; they are the same whatever other frames were asked for before,
+	// in any order; and a frame at the instant of a transition is the pose
+	// the state it left held then.
 	law FrameOrderIndependent(a int, b int) {
 		let doc = docOf(a, b)
-		let t = doc.Events[pick(b, doc.Events.Len())].At
+		let t = frames(int64(pick(a*7+b, 41)))
 		let (frame, snap) = EvalAt(doc, t) catch {
 		case BadDoc:
 			return false
 		}
-		let _ = EvalAt(doc, Sub(t, stepBack)) catch {
+		let (want, wantSnap) = referenceFrameAt(doc, t) catch {
 		case BadDoc:
 			return false
 		}
-		let (again, same) = EvalAt(doc, t) catch {
-		case BadDoc:
+		if frame != want || snap != wantSnap {
 			return false
 		}
-		frame == again && snap == same && snap.Weight >= 0 && snap.Weight <= Q16One && (snap.From == "" || holdsStart(clipOf(doc.Machine, snap.From), frame))
+		let mut ok = snap.Weight >= 0 && snap.Weight <= Q16One && (snap.From == "" || snap.Weight != 0 || holdsStart(clipOf(doc.Machine, snap.From), frame))
+		for u in 0..41 {
+			let _ = EvalAt(doc, frames(int64(u))) catch {
+			case BadDoc:
+				return false
+			}
+			let (again, same) = EvalAt(doc, t) catch {
+			case BadDoc:
+				return false
+			}
+			ok = ok && again == frame && same == snap
+		}
+		ok
 	},
 
 	// MachineTransitionDeterministic: the snapshot at a time is the model's
@@ -170,6 +184,116 @@ func fold(doc Doc, t Rat) MachineSnapshot {
 	let weight = if from == "" { int64(0) } else { weightOf(Sub(t, entered), blend) }
 	let mixing = if weight >= Q16One { "" } else { from }
 	MachineSnapshot{State: state, From: mixing, Weight: weight, Entered: entered, Taken: taken, Inputs: vals}
+}
+
+// referenceFrameAt is an independent model of EvalAt, calling neither fold
+// nor Poses nor mixed: the ordered events at or before t are folded by hand
+// into a state, the state it mixed from and the blend's weight in Q16.16,
+// and the scene is then posed channel by channel from the tracks of those
+// two states.
+func referenceFrameAt(doc Doc, t Rat) (scene.Scene, MachineSnapshot) fails BadDoc {
+	try validate(doc)
+	let m = doc.Machine
+	let mut state = m.Initial
+	let mut prev = ""
+	let mut blend = Zero()
+	let mut entered = Zero()
+	let mut taken = 0
+	let mut vals = startValues(m.Inputs)
+	for e in ordered(doc.Events) {
+		if Cmp(e.At, t) > 0 {
+			continue
+		}
+		vals = applied(vals, e.Signal)
+		let mut chose = false
+		for tr in m.Transitions {
+			if chose || tr.From != state {
+				continue
+			}
+			if holds(tr.When, vals, e.Signal) {
+				prev = state
+				blend = tr.Blend
+				state = tr.To
+				entered = e.At
+				taken = taken + 1
+				chose = true
+			}
+		}
+	}
+	let weight = if prev == "" { int64(0) } else { weightOf(Sub(t, entered), blend) }
+	let from = if prev != "" && weight < Q16One { prev } else { "" }
+	let snap = MachineSnapshot{State: state, From: from, Weight: weight, Entered: entered, Taken: taken, Inputs: vals}
+	let before = if from == "" { []Track{} } else { clipOf(m, from) }
+	(refPosed(doc.Scene, refPoses(clipOf(m, state), before, weight, Sub(t, entered))), snap)
+}
+
+// refPoses is the current state's tracks' values at elapsed, each mixed from
+// the track in the same position of before at time zero when the two pose
+// the same channel of the same node.
+func refPoses(cur []Track, before []Track, weight int64, elapsed Rat) []Pose {
+	let mut out = []Pose{}
+	for i in 0..cur.Len() {
+		let mut v = At(cur[i], elapsed)
+		if i < before.Len() && before[i].Node == cur[i].Node && before[i].Channel == cur[i].Channel {
+			v = mixValue(At(before[i], Zero()), v, weight)
+		}
+		out = out.Append(Pose{Node: cur[i].Node, Channel: cur[i].Channel, Value: v})
+	}
+	out
+}
+
+// refPosed is base with the poses set on their nodes' channels in order: a
+// colour is clamped to 0..255 and a clip's colour is left alone.
+func refPosed(base scene.Scene, ps []Pose) scene.Scene {
+	scene.Scene{Clear: base.Clear, Nodes: refNodes(base.Nodes, ps)}
+}
+
+func refNodes(nodes []scene.Node, ps []Pose) []scene.Node {
+	let mut out = []scene.Node{}
+	for n in nodes {
+		out = out.Append(scene.Node{Id: n.Id, Prim: refNode(n, ps)})
+	}
+	out
+}
+
+func refNode(n scene.Node, ps []Pose) scene.Primitive {
+	match n.Prim {
+	case scene.Fill as f:
+		scene.Fill{Bounds: refRect(f.Bounds, n.Id, ps), Color: refColor(f.Color, n.Id, ps)}
+	case scene.Clip as c:
+		scene.Clip{Bounds: refRect(c.Bounds, n.Id, ps), Children: refNodes(c.Children, ps)}
+	}
+}
+
+// refRect is r with each side set to the last pose of that channel of id.
+func refRect(r uiscene.Rect, id string, ps []Pose) uiscene.Rect {
+	let x0 = int(refChannel(int64(r.X0), id, Left, ps))
+	let y0 = int(refChannel(int64(r.Y0), id, Top, ps))
+	let x1 = int(refChannel(int64(r.X1), id, Right, ps))
+	let y1 = int(refChannel(int64(r.Y1), id, Bottom, ps))
+	uiscene.Rect{X0: x0, Y0: y0, X1: x1, Y1: y1}
+}
+
+// refColor is c with each channel set to the last pose of that channel of id
+// and clamped to 0..255.
+func refColor(c color.RGBA, id string, ps []Pose) color.RGBA {
+	let r = uint8(clampOf(refChannel(int64(c.R), id, Red, ps)))
+	let g = uint8(clampOf(refChannel(int64(c.G), id, Green, ps)))
+	let b = uint8(clampOf(refChannel(int64(c.B), id, Blue, ps)))
+	let a = uint8(clampOf(refChannel(int64(c.A), id, Alpha, ps)))
+	color.RGBA{R: r, G: g, B: b, A: a}
+}
+
+// refChannel is v unless poses set id's channel ch, then the last such
+// value.
+func refChannel(v int64, id string, ch Channel, ps []Pose) int64 {
+	let mut out = v
+	for p in ps {
+		if p.Node == id && p.Channel == ch {
+			out = p.Value
+		}
+	}
+	out
 }
 
 // modelAt is the model MachineTransitionDeterministic compares a snapshot
@@ -407,6 +531,125 @@ func validate(doc Doc) fails BadDoc {
 			return BadDoc{Reason: "an event names an input of another type or none"}
 		}
 	}
+	for s in m.States {
+		for tr in s.Tracks {
+			if isColor(tr.Channel) && isClip(doc.Scene.Nodes, tr.Node) {
+				return BadDoc{Reason: "a clip node has no colour channel"}
+			}
+		}
+	}
+}
+
+// ClipColorTrackIsRefused: a state's track of a colour channel of a node
+// that is a clip, at the top of the scene or inside another clip, is a
+// BadDoc; a bounds track of that clip, and a colour track of a fill inside a
+// clip, are posed at the queried time.
+law ClipColorTrackIsRefused(ch int, v int) {
+	let col = colours[pick(ch, 4)]
+	let side = sides[pick(ch, 4)]
+	let value = int64(pick(ch+v, 400)) - 50
+	let at = frames(int64(pick(v, 41)))
+	let mut ok = true
+	for base in []scene.Scene{trackScene, nestedScene} {
+		for id in clipIds(base) {
+			let boxed = trackOn(id, side, value)
+			ok = ok && posedAt(clipDoc(base, boxed), at, id, side, At(boxed, at))
+			ok = ok && refusedAt(clipDoc(base, trackOn(id, col, value)), at)
+		}
+		for id in fillIds(base) {
+			let tinted = trackOn(id, col, value)
+			ok = ok && posedAt(clipDoc(base, tinted), at, id, col, clampOf(At(tinted, at)))
+		}
+	}
+	ok
+}
+
+// isColor is whether ch is one of the colour channels.
+func isColor(ch Channel) bool {
+	match ch {
+	case Left | Top | Right | Bottom:
+		false
+	case Red | Green | Blue | Alpha:
+		true
+	}
+}
+
+// isClip is whether the node named id in nodes, at any depth, is a clip.
+func isClip(nodes []scene.Node, id string) bool {
+	for n in nodes {
+		if n.Id == id {
+			match n.Prim {
+			case scene.Fill:
+				return false
+			case scene.Clip:
+				return true
+			}
+		}
+		match n.Prim {
+		case scene.Fill:
+		case scene.Clip as c:
+			if isClip(c.Children, id) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// clipIds is every node id of s whose primitive is a clip, at any depth;
+// fillIds is the same for fills.
+func clipIds(s scene.Scene) []string { idsOfKind(s.Nodes, true) }
+
+func fillIds(s scene.Scene) []string { idsOfKind(s.Nodes, false) }
+
+func idsOfKind(nodes []scene.Node, clip bool) []string {
+	let mut out = []string{}
+	for n in nodes {
+		match n.Prim {
+		case scene.Fill:
+			if !clip {
+				out = out.Append(n.Id)
+			}
+		case scene.Clip as c:
+			if clip {
+				out = out.Append(n.Id)
+			}
+			for id in idsOfKind(c.Children, clip) {
+				out = out.Append(id)
+			}
+		}
+	}
+	out
+}
+
+// trackOn is a linear track of node's channel ch from value at frame 0 to
+// value+7 at frame 30, so a query between the keys moves it.
+func trackOn(node string, ch Channel, value int64) Track {
+	Track{Node: node, Channel: ch, Curve: Linear, Keys: []Key{Key{At: clipStart, Value: value}, Key{At: clipEnd, Value: value + 7}}}
+}
+
+// clipDoc is a document whose one state poses the one track on base, with no
+// inputs and no events.
+func clipDoc(base scene.Scene, tr Track) Doc {
+	Doc{Scene: base, Machine: RigMachine{Initial: "only", Inputs: []Input{}, States: []State{State{Name: "only", Tracks: []Track{tr}}}, Transitions: []Transition{}}, Events: []Event{}}
+}
+
+// posedAt is whether EvalAt of doc at t poses value on id's channel ch.
+func posedAt(doc Doc, t Rat, id string, ch Channel, value int64) bool {
+	let (frame, _) = EvalAt(RefAnimator, doc, t) catch {
+	case BadDoc:
+		return false
+	}
+	channelAt(frame, id, ch) == option.Some[int64]{value}
+}
+
+// refusedAt is whether EvalAt of doc at t fails BadDoc.
+func refusedAt(doc Doc, t Rat) bool {
+	let _ = EvalAt(RefAnimator, doc, t) catch {
+	case BadDoc:
+		return true
+	}
+	false
 }
 
 // hasState is whether m declares the state named name.
@@ -476,7 +719,10 @@ let blendHold = frames(6)
 let atWalk = frames(6)
 let atSpeed = frames(20)
 let atJump = frames(34)
-let stepBack = frames(3)
+
+// colours and sides are the channels a law draws a track's channel from.
+let colours = []Channel{Red, Green, Blue, Alpha}
+let sides = []Channel{Left, Top, Right, Bottom}
 
 // machineScene is the scene the machine poses: one fill, "a".
 let machineScene = scene.Scene{Clear: color.RGB(0, 0, 0), Nodes: []scene.Node{
@@ -500,6 +746,16 @@ let rigMachine = RigMachine{Initial: "idle", Inputs: []Input{
 	Transition{From: "idle", To: "walk", When: IsSet{Name: "walk", Value: false}, Blend: blendWalk},
 	Transition{From: "walk", To: "jump", When: Fired{Name: "jump"}, Blend: blendHold},
 	Transition{From: "jump", To: "idle", When: Always, Blend: blendHold},
+}}
+
+// nestedScene is a clip inside a clip over a fill, so a law finds a clip
+// below the top of the scene too.
+let nestedScene = scene.Scene{Clear: color.RGB(0, 0, 0), Nodes: []scene.Node{
+	scene.Node{Id: "c", Prim: scene.Clip{Bounds: uiscene.Rect{X0: 2, Y0: 2, X1: 30, Y1: 30}, Children: []scene.Node{
+		scene.Node{Id: "d", Prim: scene.Clip{Bounds: uiscene.Rect{X0: 4, Y0: 4, X1: 28, Y1: 28}, Children: []scene.Node{
+			scene.Node{Id: "f", Prim: scene.Fill{Bounds: uiscene.Rect{X0: 6, Y0: 6, X1: 20, Y1: 20}, Color: color.RGBA{R: 40, G: 50, B: 60, A: 255}}},
+		}}},
+	}}},
 }}
 
 // docOf is a document of one shape, its input values picked by a and b: the
