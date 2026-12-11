@@ -2380,6 +2380,40 @@ law DerivedLocalCallsAreNoConversions(n int) {
 	seen && ok && t.LookupDiags.Len() == 0
 }
 
+// DerivedImportCallsAreNoConversions: an import's derived type with
+// written arguments (lib.W[Store](n)) is no type expression, so it is no
+// conversion (isTypeExpr through derivedImport), and the import's
+// ordinary generic type (lib.Box[int]) is one. The dependency is loaded
+// from its source and its interface built as the loader builds it.
+test DerivedImportCallsAreNoConversions {
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse("type Of[T] {}\n\ntype Op[A, F] {}\n\ntype NoArgs {}\n\ntype Box[T] []T\n\ntype W[S] derive Provider(Of[S](), Of[Op](), Of[NoArgs]())\n")}}
+	let libParsed = []syntax.Parsed{libFiles[0].Parsed}
+	let libCollected = bind.Collect("sample/lib", libFiles)
+	let libKinds = types.SolveKinds(libCollected, libParsed, []types.Ext{})
+	let libIface = types.Interface(libCollected, libParsed, libKinds, []types.Ext{}, []types.Foreign{}, []types.Iface{})
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(libCollected, []store.Frozen{}, libPs, libFiles, 1)
+	let mut ls = libBound
+	let libK = Load(&ls, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let files = []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse("import sample/lib\n\ntype Store {\n\tCount() int,\n}\n\nfunc f(n int) int {\n\tlet w = lib.W[Store](n)\n\tlet _ = w\n\t0\n}\n\nfunc g(xs []int) lib.Box[int] {\n\tlib.Box[int](xs)\n}\n")}}
+	let ps = bind.BuildParents(files)
+	let collected = bind.Collect("sample/app", files)
+	let (bound, u) = bind.Bind(collected, []store.Frozen{store.Freeze(ls)}, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, types.ExtOf(collected, []types.Iface{libIface}), []types.Foreign{}, []types.Iface{libIface}, false), []Dep{Dep{Path: "sample/lib", S: ls, K: libK}})
+	let mut t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut got = []bool{}
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KIndexExpr {
+			got = got.Append(isTypeExpr(&s, k, &t, x))
+		}
+	}
+	assert got == []bool{false, true, true}
+	assert t.LookupDiags.Len() == 0
+}
+
 func basicOrdByName(name string) int {
 	if name == "byte" {
 		return 9
