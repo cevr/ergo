@@ -175,22 +175,22 @@ func watchdogNext(f int, w WatchdogWorld, a WatchdogAct) Option[WatchdogWorld] {
 		if w.Fenced || w.Lock != 0 {
 			return None
 		}
-		Some[WatchdogWorld]{Value: WatchdogWorld{..w, Lock: 1, Waiter: false, Stall: 0, Progress: false}}
+		Some{Value: WatchdogWorld{..w, Lock: 1, Waiter: false, Stall: 0, Progress: false}}
 	case DropLock:
 		if w.Lock != 1 {
 			return None
 		}
-		Some[WatchdogWorld]{Value: WatchdogWorld{..w, Lock: 0, Waiter: false, Stall: 0, Progress: false}}
+		Some{Value: WatchdogWorld{..w, Lock: 0, Waiter: false, Stall: 0, Progress: false}}
 	case WaiterArrives:
 		if w.Fenced || w.Lock != 1 || w.Waiter {
 			return None
 		}
-		Some[WatchdogWorld]{Value: WatchdogWorld{..w, Waiter: true}}
+		Some{Value: WatchdogWorld{..w, Waiter: true}}
 	case Heartbeat:
 		if w.Fenced || w.Lock != 1 {
 			return None
 		}
-		Some[WatchdogWorld]{Value: WatchdogWorld{..w, Progress: true}}
+		Some{Value: WatchdogWorld{..w, Progress: true}}
 	case ThirdPasses:
 		if w.Fenced {
 			return None
@@ -198,14 +198,14 @@ func watchdogNext(f int, w WatchdogWorld, a WatchdogAct) Option[WatchdogWorld] {
 		if w.Lock == 1 && w.Waiter && !w.Progress {
 			let stall = if w.Stall < StallThirds { w.Stall + 1 } else { StallThirds }
 			let fences = f != WatchdogBlind && stall >= StallThirds
-			return Some[WatchdogWorld]{Value: WatchdogWorld{..w, Stall: stall, Progress: false, Fenced: w.Fenced || fences}}
+			return Some{Value: WatchdogWorld{..w, Stall: stall, Progress: false, Fenced: w.Fenced || fences}}
 		}
-		Some[WatchdogWorld]{Value: WatchdogWorld{..w, Stall: 0, Progress: false}}
+		Some{Value: WatchdogWorld{..w, Stall: 0, Progress: false}}
 	case ObserveSkew:
 		if w.Fenced {
 			return None
 		}
-		Some[WatchdogWorld]{Value: WatchdogWorld{..w, Skewed: true, Fenced: f != WatchdogBlind}}
+		Some{Value: WatchdogWorld{..w, Skewed: true, Fenced: f != WatchdogBlind}}
 	}
 }
 

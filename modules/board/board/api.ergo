@@ -852,7 +852,7 @@ type Api {
 			return false
 		}
 		let me = whoami.Actor
-		let bobs = Actors(ActorsInput{Query: option.Some[string]{Value: "bob"}}) catch {
+		let bobs = Actors(ActorsInput{Query: option.Some{Value: "bob"}}) catch {
 		case _:
 			return false
 		}
@@ -862,7 +862,7 @@ type Api {
 				bob = a.ID
 			}
 		}
-		let team = Read(ReadInput{Board: option.None, Channel: option.Some[string]{Value: "team"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}) catch {
+		let team = Read(ReadInput{Board: option.None, Channel: option.Some{Value: "team"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}) catch {
 		case _:
 			return false
 		}
@@ -932,7 +932,7 @@ type Api {
 				labelsOf = labelsOf.Put(lastMsg, labels)
 				record = record.Append(eventsLawRec{Kind: "label", ID: lastMsg, Channel: eventsLawChannelOf(record, lastMsg), Thread: eventsLawThreadOf(record, lastMsg), Text: "", Mentions: []ActorID{}, Labels: labels})
 			} else if k == 4 {
-				let asked = Ask(AskInput{Board: option.None, Channel: option.Some[string]{Value: "dev"}, Thread: option.None, Text: text, To: []ActorID{}, OnlyFromAsked: false, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
+				let asked = Ask(AskInput{Board: option.None, Channel: option.Some{Value: "dev"}, Thread: option.None, Text: text, To: []ActorID{}, OnlyFromAsked: false, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
 				case _:
 					return false
 				}
@@ -943,15 +943,15 @@ type Api {
 				lastRoot = asked.ID
 				lastMsg = asked.ID
 			} else {
-				let created = TasksCreate(TasksCreateInput{Board: option.None, Channel: option.Some[string]{Value: "dev"}, ID: option.None, Text: option.Some[string]{Value: text}, Labels: eventsLawLabelPairs("env=prod"), Needs: []MessageID{}, For: option.None, Claim: false, LeaseMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
+				let created = TasksCreate(TasksCreateInput{Board: option.None, Channel: option.Some{Value: "dev"}, ID: option.None, Text: option.Some[string]{Value: text}, Labels: eventsLawLabelPairs("env=prod"), Needs: []MessageID{}, For: option.None, Claim: false, LeaseMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
 				case _:
 					return false
 				}
-				let claimed = TasksClaim(TasksClaimInput{Board: option.None, ID: option.Some[string]{Value: created.ID}, Ready: option.None, Label: []string{}, LeaseMs: option.Some[int]{Value: 60000}}) catch {
+				let claimed = TasksClaim(TasksClaimInput{Board: option.None, ID: option.Some[string]{Value: created.ID}, Ready: option.None, Label: []string{}, LeaseMs: option.Some{Value: 60000}}) catch {
 				case _:
 					return false
 				}
-				TasksComplete(TasksCompleteInput{Board: option.None, ID: created.ID, Token: claimed.Token, Result: option.Some[string]{Value: "done"}}) catch {
+				TasksComplete(TasksCompleteInput{Board: option.None, ID: created.ID, Token: claimed.Token, Result: option.Some{Value: "done"}}) catch {
 				case _:
 					return false
 				}
@@ -974,7 +974,7 @@ type Api {
 				want = want.Append(eventsLawShow(r.Kind, r.ID, r.Channel, r.Text))
 			}
 		}
-		let one = Events(EventsInput{Board: option.None, Query: text, After: option.Some[int]{Value: c0}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some[int]{Value: 500}}) catch {
+		let one = Events(EventsInput{Board: option.None, Query: text, After: option.Some[int]{Value: c0}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some{Value: 500}}) catch {
 		case _:
 			return false
 		}
@@ -1014,7 +1014,7 @@ type Api {
 		for qt in eventsLawWideQueries() {
 			let mut from = 0
 			for _ in 0..1000 {
-				let p = Events(EventsInput{Board: option.None, Query: qt, After: option.Some[int]{Value: from}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some[int]{Value: 500}}) catch {
+				let p = Events(EventsInput{Board: option.None, Query: qt, After: option.Some[int]{Value: from}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some{Value: 500}}) catch {
 				case _:
 					return false
 				}
@@ -1087,26 +1087,26 @@ type Api {
 					return false
 				}
 			} else if k == 3 {
-				Ask(AskInput{Board: option.None, Channel: option.Some[string]{Value: "dev"}, Thread: option.None, Text: body, To: []ActorID{"google:bob"}, OnlyFromAsked: false, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
+				Ask(AskInput{Board: option.None, Channel: option.Some{Value: "dev"}, Thread: option.None, Text: body, To: []ActorID{"google:bob"}, OnlyFromAsked: false, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
 				case _:
 					return false
 				}
 			} else {
-				let created = TasksCreate(TasksCreateInput{Board: option.None, Channel: option.Some[string]{Value: "dev"}, ID: option.None, Text: option.Some[string]{Value: body}, Labels: eventsLawLabelPairs("env=prod"), Needs: []MessageID{}, For: option.None, Claim: false, LeaseMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
+				let created = TasksCreate(TasksCreateInput{Board: option.None, Channel: option.Some{Value: "dev"}, ID: option.None, Text: option.Some[string]{Value: body}, Labels: eventsLawLabelPairs("env=prod"), Needs: []MessageID{}, For: option.None, Claim: false, LeaseMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
 				case _:
 					return false
 				}
-				let claimed = TasksClaim(TasksClaimInput{Board: option.None, ID: option.Some[string]{Value: created.ID}, Ready: option.None, Label: []string{}, LeaseMs: option.Some[int]{Value: 60000}}) catch {
+				let claimed = TasksClaim(TasksClaimInput{Board: option.None, ID: option.Some[string]{Value: created.ID}, Ready: option.None, Label: []string{}, LeaseMs: option.Some{Value: 60000}}) catch {
 				case _:
 					return false
 				}
-				TasksComplete(TasksCompleteInput{Board: option.None, ID: created.ID, Token: claimed.Token, Result: option.Some[string]{Value: "done"}}) catch {
+				TasksComplete(TasksCompleteInput{Board: option.None, ID: created.ID, Token: claimed.Token, Result: option.Some{Value: "done"}}) catch {
 				case _:
 					return false
 				}
 			}
 			if (act/5)%2 == 0 {
-				let w = Wait(WaitInput{Board: option.None, Query: text, After: option.Some[int]{Value: cur}, TimeoutMs: option.Some[int]{Value: 0}}) catch {
+				let w = Wait(WaitInput{Board: option.None, Query: text, After: option.Some[int]{Value: cur}, TimeoutMs: option.Some{Value: 0}}) catch {
 				case _:
 					return false
 				}
@@ -1118,7 +1118,7 @@ type Api {
 			}
 		}
 		for _ in 0..1000 {
-			let w = Wait(WaitInput{Board: option.None, Query: text, After: option.Some[int]{Value: cur}, TimeoutMs: option.Some[int]{Value: 0}}) catch {
+			let w = Wait(WaitInput{Board: option.None, Query: text, After: option.Some[int]{Value: cur}, TimeoutMs: option.Some{Value: 0}}) catch {
 			case _:
 				return false
 			}
@@ -1134,7 +1134,7 @@ type Api {
 		let mut want = []string{}
 		let mut from = c0
 		for _ in 0..1000 {
-			let p = Events(EventsInput{Board: option.None, Query: text, After: option.Some[int]{Value: from}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some[int]{Value: 500}}) catch {
+			let p = Events(EventsInput{Board: option.None, Query: text, After: option.Some[int]{Value: from}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some{Value: 500}}) catch {
 			case _:
 				return false
 			}

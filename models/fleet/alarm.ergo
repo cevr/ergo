@@ -64,12 +64,12 @@ func alarmNext(f int, w AlarmWorld, a AlarmAct) Option[AlarmWorld] {
 		if !w.OwnerUp || w.Begun || w.Phase != 0 || w.PendingEpoch != 0 {
 			return None
 		}
-		Some[AlarmWorld]{Value: AlarmWorld{..w, Phase: 1, PendingEpoch: w.Epoch, Begun: true}}
+		Some{Value: AlarmWorld{..w, Phase: 1, PendingEpoch: w.Epoch, Begun: true}}
 	case WriteAlarmIndex:
 		if !w.OwnerUp || w.Phase != 1 || w.PendingEpoch != w.Epoch {
 			return None
 		}
-		Some[AlarmWorld]{Value: AlarmWorld{..w, Phase: 2, AlarmEpoch: w.PendingEpoch, Due: false, Cancelled: false}}
+		Some{Value: AlarmWorld{..w, Phase: 2, AlarmEpoch: w.PendingEpoch, Due: false, Cancelled: false}}
 	case AckAlarmCommit:
 		if !w.OwnerUp || w.PendingEpoch != w.Epoch {
 			return None
@@ -81,7 +81,7 @@ func alarmNext(f int, w AlarmWorld, a AlarmAct) Option[AlarmWorld] {
 		} else if w.Phase != 2 {
 			return None
 		}
-		Some[AlarmWorld]{Value: AlarmWorld{..w, Phase: 3, CommittedEver: true}}
+		Some{Value: AlarmWorld{..w, Phase: 3, CommittedEver: true}}
 	case CancelAlarm:
 		if !w.OwnerUp || w.AlarmEpoch == 0 || w.Cancelled || w.Fired != 0 {
 			return None
@@ -89,22 +89,22 @@ func alarmNext(f int, w AlarmWorld, a AlarmAct) Option[AlarmWorld] {
 		if w.AlarmEpoch != w.Epoch && !w.Claimed {
 			return None
 		}
-		Some[AlarmWorld]{Value: AlarmWorld{..w, Cancelled: true, CancelledEver: true}}
+		Some{Value: AlarmWorld{..w, Cancelled: true, CancelledEver: true}}
 	case TickDue:
 		if w.AlarmEpoch == 0 || w.Due || w.Cancelled || w.Fired != 0 {
 			return None
 		}
-		Some[AlarmWorld]{Value: AlarmWorld{..w, Due: true}}
+		Some{Value: AlarmWorld{..w, Due: true}}
 	case OwnerCrash:
 		if !w.OwnerUp || w.Epoch != 1 {
 			return None
 		}
-		Some[AlarmWorld]{Value: AlarmWorld{..w, OwnerUp: false, Phase: 0, PendingEpoch: 0}}
+		Some{Value: AlarmWorld{..w, OwnerUp: false, Phase: 0, PendingEpoch: 0}}
 	case AlarmTakeover:
 		if w.OwnerUp || w.Epoch >= 2 {
 			return None
 		}
-		Some[AlarmWorld]{Value: AlarmWorld{..w, Epoch: w.Epoch + 1, OwnerUp: true, Phase: 0, PendingEpoch: 0, Claimed: w.AlarmEpoch != 0}}
+		Some{Value: AlarmWorld{..w, Epoch: w.Epoch + 1, OwnerUp: true, Phase: 0, PendingEpoch: 0, Claimed: w.AlarmEpoch != 0}}
 	case FireAlarm:
 		if w.AlarmEpoch == 0 || !w.Due {
 			return None
@@ -126,7 +126,7 @@ func alarmNext(f int, w AlarmWorld, a AlarmAct) Option[AlarmWorld] {
 		}
 		let bad = w.BadFire || !legitimate
 		let by = if w.OwnerUp { w.Epoch } else { w.AlarmEpoch }
-		Some[AlarmWorld]{Value: AlarmWorld{..w, Fired: w.Fired + 1, FiredEpoch: w.AlarmEpoch, FiredBy: by, BadFire: bad}}
+		Some{Value: AlarmWorld{..w, Fired: w.Fired + 1, FiredEpoch: w.AlarmEpoch, FiredBy: by, BadFire: bad}}
 	}
 }
 

@@ -104,50 +104,50 @@ func supNext(f int, w SupWorld, a SupAct) Option[SupWorld] {
 			return None
 		}
 		if w.EdgeEpoch == w.ChildEpoch {
-			return Some[SupWorld]{Value: SupWorld{..w, ChildUp: false, LastDiedEpoch: w.ChildEpoch, PendingRestartEpoch: w.ChildEpoch, PendingNoticeEpoch: w.ChildEpoch, NoticeEpoch: w.ChildEpoch, LastObservedEpoch: w.ChildEpoch}}
+			return Some{Value: SupWorld{..w, ChildUp: false, LastDiedEpoch: w.ChildEpoch, PendingRestartEpoch: w.ChildEpoch, PendingNoticeEpoch: w.ChildEpoch, NoticeEpoch: w.ChildEpoch, LastObservedEpoch: w.ChildEpoch}}
 		}
-		Some[SupWorld]{Value: SupWorld{..w, ChildUp: false, LastDiedEpoch: w.ChildEpoch, Unregistered2Died: w.Unregistered2Died || w.ChildEpoch == 2}}
+		Some{Value: SupWorld{..w, ChildUp: false, LastDiedEpoch: w.ChildEpoch, Unregistered2Died: w.Unregistered2Died || w.ChildEpoch == 2}}
 	case SupRestartChild:
 		if !w.SupUp || w.ChildUp || w.PendingRestartEpoch != w.ChildEpoch || w.ChildEpoch >= 3 {
 			return None
 		}
 		if f == SupImplicitFault {
-			return Some[SupWorld]{Value: SupWorld{..w, ChildUp: true, ChildEpoch: w.ChildEpoch + 1, PendingRestartEpoch: 0, EdgeEpoch: w.ChildEpoch + 1, WatchRegEpoch: w.ChildEpoch + 1}}
+			return Some{Value: SupWorld{..w, ChildUp: true, ChildEpoch: w.ChildEpoch + 1, PendingRestartEpoch: 0, EdgeEpoch: w.ChildEpoch + 1, WatchRegEpoch: w.ChildEpoch + 1}}
 		}
-		Some[SupWorld]{Value: SupWorld{..w, ChildUp: true, ChildEpoch: w.ChildEpoch + 1, PendingRestartEpoch: 0}}
+		Some{Value: SupWorld{..w, ChildUp: true, ChildEpoch: w.ChildEpoch + 1, PendingRestartEpoch: 0}}
 	case SupReregister:
 		if !w.SupUp || w.EdgeEpoch >= w.ChildEpoch || w.PendingNoticeEpoch != 0 {
 			return None
 		}
-		Some[SupWorld]{Value: SupWorld{..w, EdgeEpoch: w.ChildEpoch, ExplicitRegEpoch: w.ChildEpoch, WatchRegEpoch: w.ChildEpoch}}
+		Some{Value: SupWorld{..w, EdgeEpoch: w.ChildEpoch, ExplicitRegEpoch: w.ChildEpoch, WatchRegEpoch: w.ChildEpoch}}
 	case SupNotify1:
 		if w.PendingNoticeEpoch == 0 || w.Recorded1 == w.PendingNoticeEpoch || w.WatchRegEpoch != w.PendingNoticeEpoch {
 			return None
 		}
-		Some[SupWorld]{Value: SupWorld{..w, Recorded1: w.PendingNoticeEpoch, Count1: supCountFor(w.PendingNoticeEpoch, w.Count1Epoch, w.Count1), Count1Epoch: w.PendingNoticeEpoch}}
+		Some{Value: SupWorld{..w, Recorded1: w.PendingNoticeEpoch, Count1: supCountFor(w.PendingNoticeEpoch, w.Count1Epoch, w.Count1), Count1Epoch: w.PendingNoticeEpoch}}
 	case SupNotify2:
 		if w.PendingNoticeEpoch == 0 || w.Recorded2 == w.PendingNoticeEpoch || w.WatchRegEpoch != w.PendingNoticeEpoch {
 			return None
 		}
-		Some[SupWorld]{Value: SupWorld{..w, Recorded2: w.PendingNoticeEpoch, Count2: supCountFor(w.PendingNoticeEpoch, w.Count2Epoch, w.Count2), Count2Epoch: w.PendingNoticeEpoch}}
+		Some{Value: SupWorld{..w, Recorded2: w.PendingNoticeEpoch, Count2: supCountFor(w.PendingNoticeEpoch, w.Count2Epoch, w.Count2), Count2Epoch: w.PendingNoticeEpoch}}
 	case SupAckNotice:
 		if w.PendingNoticeEpoch == 0 || w.Recorded1 != w.PendingNoticeEpoch || w.Recorded2 != w.PendingNoticeEpoch {
 			return None
 		}
-		Some[SupWorld]{Value: SupWorld{..w, PendingNoticeEpoch: 0}}
+		Some{Value: SupWorld{..w, PendingNoticeEpoch: 0}}
 	case SupCrash:
 		if !w.SupUp || w.SupEpoch >= 2 {
 			return None
 		}
-		Some[SupWorld]{Value: SupWorld{..w, SupUp: false}}
+		Some{Value: SupWorld{..w, SupUp: false}}
 	case SupSupervisorTakeover:
 		if w.SupUp || w.SupEpoch >= 2 {
 			return None
 		}
 		if f == SupVolatileFault {
-			return Some[SupWorld]{Value: SupWorld{..w, SupEpoch: w.SupEpoch + 1, SupUp: true, PendingRestartEpoch: 0, TakeoverIntentEpoch: w.PendingRestartEpoch, TakeoverWithIntent: w.TakeoverWithIntent || w.PendingRestartEpoch > 0}}
+			return Some{Value: SupWorld{..w, SupEpoch: w.SupEpoch + 1, SupUp: true, PendingRestartEpoch: 0, TakeoverIntentEpoch: w.PendingRestartEpoch, TakeoverWithIntent: w.TakeoverWithIntent || w.PendingRestartEpoch > 0}}
 		}
-		Some[SupWorld]{Value: SupWorld{..w, SupEpoch: w.SupEpoch + 1, SupUp: true, TakeoverIntentEpoch: w.PendingRestartEpoch, TakeoverWithIntent: w.TakeoverWithIntent || w.PendingRestartEpoch > 0}}
+		Some{Value: SupWorld{..w, SupEpoch: w.SupEpoch + 1, SupUp: true, TakeoverIntentEpoch: w.PendingRestartEpoch, TakeoverWithIntent: w.TakeoverWithIntent || w.PendingRestartEpoch > 0}}
 	}
 }
 

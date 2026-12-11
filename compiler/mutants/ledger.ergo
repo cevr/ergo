@@ -720,7 +720,7 @@ law LedgerSchemaMatchesGoAnchorRegenAndRefused(seed uint64) {
 				Hangs:      "",
 				Anchor:     AnchorSpec{File: "tpl.go", Text: "func T() {}", Tests: []string{"pkg:TestOne"}},
 				Refused:    reason,
-				Regenerate: option.Some[RegenerateSpec]{Value: RegenerateSpec{Dir: "compiler/mutants", Argv: []string{"go", "generate", "./..."}}},
+				Regenerate: option.Some{Value: RegenerateSpec{Dir: "compiler/mutants", Argv: []string{"go", "generate", "./..."}}},
 			},
 		},
 	}

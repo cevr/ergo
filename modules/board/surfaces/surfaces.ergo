@@ -149,11 +149,11 @@ func baseSurfaceScript() []surfaceStep {
 }
 
 func surfaceWaitInput(query string) board.WaitInput {
-	board.WaitInput{Board: option.None, Query: query, After: option.None, TimeoutMs: option.Some[int]{Value: 0}}
+	board.WaitInput{Board: option.None, Query: query, After: option.None, TimeoutMs: option.Some{Value: 0}}
 }
 
 func surfaceEventsInput(query string) board.EventsInput {
-	board.EventsInput{Board: option.None, Query: query, After: option.None, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some[int]{Value: 20}}
+	board.EventsInput{Board: option.None, Query: query, After: option.None, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some{Value: 20}}
 }
 
 func generatedSurfaceStep(k int, idx int) surfaceStep {
@@ -519,7 +519,7 @@ func seedEventsFixture(store memory.Store, clock time.Clock) fails board.Refusal
 	try board.Post(admin, board.PostInput{Board: option.None, Channel: "priv", Text: "@alice deploy: ship it today", Labels: []string{"env=prod"}, NoSync: false, IdempotencyKey: option.None})
 	try board.Post(bob, board.PostInput{Board: option.None, Channel: "dev", Text: "dev is open @alice", Labels: []string{}, NoSync: false, IdempotencyKey: option.None})
 	try board.Post(bob, board.PostInput{Board: option.None, Channel: "ops", Text: "ops is open", Labels: []string{}, NoSync: false, IdempotencyKey: option.None})
-	let asked = try bob.Ask(board.AskInput{Board: option.None, Channel: option.Some[string]{Value: "team"}, Thread: option.None, Text: "can @alice review the deploy plan?", To: []board.ActorID{"google:alice"}, OnlyFromAsked: false, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None})
+	let asked = try bob.Ask(board.AskInput{Board: option.None, Channel: option.Some{Value: "team"}, Thread: option.None, Text: "can @alice review the deploy plan?", To: []board.ActorID{"google:alice"}, OnlyFromAsked: false, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None})
 	try board.ThreadReply(bob, board.ReplyInput{Board: option.None, ID: asked.ID, Text: "ship it after review", After: option.None, Labels: []string{}, NoSync: false, IdempotencyKey: option.None})
 }
 
