@@ -8,7 +8,7 @@ Remove 3 of the 91 Wide uninstantiated generics (`compiler/nb2/emit.EmitGlobalAd
 ## Done (the law)
 From the repository root, after `go build -o bin/ergo ./cmd/ergo`, this line exits 0 (it was written for the Linux host; the memory scope and the timeout wrapper are removed here; a scratch path under /tmp may be any scratch directory of yours):
 ```
-! git grep -nE 'func (EmitGlobalAddr|EmitRcOp|callRt)\[' compiler/nb2/emit && ! git grep -nE 'type (RcOp|rtArg)\b' compiler/nb2/emit && if command -v sh -c 'cd compiler && ../bin/ergo check ./nb2/... ./cmd/...'; else GOMAXPROCS=6 nice -n 19 sh -c 'cd compiler && ../bin/ergo check ./nb2/... ./cmd/...'; fi && if command -v sh -c 'cd compiler && ../bin/ergo test --fresh -j 2 ./nb2/emit'; else GOMAXPROCS=6 nice -n 19 sh -c 'cd compiler && ../bin/ergo test --fresh -j 2 ./nb2/emit'; fi
+! git grep -nE 'func (EmitGlobalAddr|EmitRcOp|callRt)\[' compiler/nb2/emit && ! git grep -nE 'type (RcOp|rtArg)\b' compiler/nb2/emit && GOMAXPROCS=6 nice -n 19 sh -c 'cd compiler && ../bin/ergo check ./nb2/... ./cmd/...' && GOMAXPROCS=6 nice -n 19 sh -c 'cd compiler && ../bin/ergo test --fresh -j 2 ./nb2/emit'
 ```
 Red at the base: On bd51a4b560, `git grep -nE 'func (EmitGlobalAddr|EmitRcOp|callRt)\[' compiler/nb2/emit` finds `globals.ergo:116`, `rc.ergo:772`, and `seq.ergo:12` with zero call sites anywhere in the repository, and `"${TMPDIR:-/tmp}"/gap506/self.log` lines 599-601 report all three under `Wide uninstantiated generics`.. Run it at the base first and quote its exit code and last line. If it is already green at the base, stop and say so.
 
@@ -27,10 +27,10 @@ Base on origin wf10-keep/base (main 508). The planner saw the Done red at bd51a4
 compiler/nb2/emit/globals.ergo, compiler/nb2/emit/rc.ergo, compiler/nb2/emit/seq.ergo. Nothing else.
 
 ## Also green before you hand back (quote each exit code; a line that needs a tool this Mac lacks: quote the exact error and go on, the root runs every line on Linux)
-1. `if command -v sh -c 'cd compiler && ../bin/ergo lint ./nb2/emit && ../bin/ergo fmt --check ./nb2/emit'; else GOMAXPROCS=6 nice -n 19 sh -c 'cd compiler && ../bin/ergo lint ./nb2/emit && ../bin/ergo fmt --check ./nb2/emit'; fi`
-2. `if command -v sh -c 'cd compiler && ../bin/ergo test --fresh -j 2 ./nb2/emit'; else GOMAXPROCS=6 nice -n 19 sh -c 'cd compiler && ../bin/ergo test --fresh -j 2 ./nb2/emit'; fi`
-3. `if command -v go run ./scripts/mutants -check-apply compiler/nb2/emit; else GOMAXPROCS=6 nice -n 19 go run ./scripts/mutants -check-apply compiler/nb2/emit; fi`
-4. `if command -v go run ./scripts/residue; else GOMAXPROCS=6 nice -n 19 go run ./scripts/residue; fi`
+1. `GOMAXPROCS=6 nice -n 19 sh -c 'cd compiler && ../bin/ergo lint ./nb2/emit && ../bin/ergo fmt --check ./nb2/emit'`
+2. `GOMAXPROCS=6 nice -n 19 sh -c 'cd compiler && ../bin/ergo test --fresh -j 2 ./nb2/emit'`
+3. `GOMAXPROCS=6 nice -n 19 go run ./scripts/mutants -check-apply compiler/nb2/emit`
+4. `GOMAXPROCS=6 nice -n 19 go run ./scripts/residue`
 A new ledger row is run fresh once: `go run ./scripts/mutants -fresh -workers 2 -run '^<row>$' <package>` prints "1 judged: 1 killed".
 
 ## Rules of this repository (they hold on any host)
