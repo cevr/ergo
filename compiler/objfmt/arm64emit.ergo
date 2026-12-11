@@ -190,6 +190,16 @@ func Load(a mut Arm64Asm, dst uint8, base uint8, disp int, width int, signed boo
 	a.a64Mem("Load", dst, base, disp, width, signed, false)
 }
 
+// LoadThread is mrs dst, tpidr_el0 (op0 3, op1 3, CRn 13, CRm 0, op2 2)
+// then ldr dst, [dst, #off].
+func LoadThread(a mut Arm64Asm, dst uint8, off int) {
+	if !a.a64Ok("LoadThread", "dst", dst, false) {
+		return
+	}
+	a.Code.U32(uint32(0xD53BD040) | uint32(dst))
+	a.a64Mem("LoadThread", dst, dst, off, 8, false, false)
+}
+
 func Store(a mut Arm64Asm, src uint8, base uint8, disp int, width int) {
 	a.a64Mem("Store", src, base, disp, width, false, true)
 }
