@@ -153,6 +153,9 @@
 #      the candidate; a docs-only head runs none
 #  40  reach-a-killed-run-is-refused: a reach line killed in the trial (exit
 #      137) is REFUSED as killed, never KNOWN, whatever the base does
+#  41  unreachable-ratchet-counts-calls-not-text: a head that adds the text
+#      Unreachable( only in a comment and in strings (plain, raw,
+#      interpolated) adds no call and passes the pre-check
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -168,7 +171,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -604,7 +607,7 @@ case12() {
 case14() {
   before=$(main_of)
   b=$(three)
-  m=$(git -C "$T/hub" grep -F -e 'Unreachable(' "$before" -- 'std/*.ergo' 'compiler/*.ergo' 'modules/*.ergo' 'examples/*.ergo' 'hosts/*.ergo' | wc -l)
+  m=$(cd "$ROOT" && go run ./scripts/land/unreachable -C "$T/hub" "$before") || { report 14 fail 'unreachable-precheck: counting main'; return; }
   h=$(mkhead dry-14 "$before" compiler/dry14/dry14.ergo 'package dry14
 
 func dry14() {
@@ -1687,9 +1690,31 @@ case40() {
   report 40 ok "reach-a-killed-run-is-refused: a reach line killed in the trial (exit 137, the kernel's memory kill) is REFUSED, never KNOWN, whatever the base does"
 }
 
+case41() {
+  before=$(main_of)
+  m=$(cd "$ROOT" && go run ./scripts/land/unreachable -C "$T/hub" "$before") || { report 41 fail 'counting main'; return; }
+  # The call's text in a comment, in a string, a raw string and an
+  # interpolated one: no call, so the head passes main's ceiling.
+  h=$(mkhead dry-41 "$before" compiler/dry41/dry41.ergo 'package dry41
+
+// Unreachable("a comment")
+func dry41(n int) string {
+	let a = "Unreachable(\"a string\")"
+	let b = `Unreachable("a raw string")`
+	"\(a)\(b) Unreachable(\(n))"
+}') || { report 41 fail 'mkhead'; return; }
+  out=$(sh "$LAND" precheck --head "dry-41=$h" 2>&1)
+  [ $? = 0 ] || { report 41 fail "the text of a call in a comment or string was counted: $out"; return; }
+  printf '%s\n' "$out" | grep -q 'Unreachable ratchet' &&
+    { report 41 fail "the ratchet refused a head with no new call: $out"; return; }
+  have=$(cd "$ROOT" && go run ./scripts/land/unreachable -C "$T/hub" "$h") || { report 41 fail 'counting the head'; return; }
+  [ "$have" = "$m" ] || { report 41 fail "the head counts $have calls, main $m"; return; }
+  report 41 ok "unreachable-ratchet-counts-calls-not-text: a head that adds Unreachable( only in a comment and in strings (plain, raw, interpolated) counts main's $m calls and passes the pre-check"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

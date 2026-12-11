@@ -872,17 +872,16 @@ merge_tip() {
   git commit -q --no-edit
 }
 
-# unreachable_count counts the Unreachable( calls of the Ergo source at
+# unreachable_count counts the Unreachable calls of the Ergo source at
 # commit or tree $1, or in the worktree (untracked files too) when $1 is
-# empty, of the repository $2 (empty: the current directory).
+# empty, of the repository $2 (empty: the current directory). It counts
+# calls, not text: scripts/land/unreachable reads the tokens with the
+# repository's own scanner, so the text in a comment or a string literal
+# (group 505's pre-flight counted two law strings) is no call. It runs from
+# the checkout that holds this file, as reach runs from the hub's.
 unreachable_count() {
-  uc_dir=${2:-.}
-  if [ -n "$1" ]; then
-    set -- "$1"
-  else
-    set -- --untracked
-  fi
-  git -C "$uc_dir" grep -F -e 'Unreachable(' "$1" -- 'std/*.ergo' 'compiler/*.ergo' 'modules/*.ergo' 'examples/*.ergo' 'hosts/*.ergo' | wc -l
+  uc_dir=$(cd "${2:-.}" && pwd) || return 1
+  ( cd "$HERE/../.." && go run ./scripts/land/unreachable -C "$uc_dir" ${1:+"$1"} )
 }
 
 # unreachable_line is the Unreachable ratchet's line: $1 calls, at most $2.

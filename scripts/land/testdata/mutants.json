@@ -204,6 +204,11 @@
       "sh",
       "{root}/scripts/land/dry.sh",
       "40"
+    ],
+    "dry-41": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "41"
     ]
   },
   "mutants": [
@@ -872,6 +877,17 @@
       "rule": "A reach check line is KNOWN only when every package the trial's run names failed is named failed by the base's run too; a package failed in the trial alone is a new failure, REFUSED.",
       "killers": [
         "command:dry-27"
+      ]
+    },
+    {
+      "name": "land-unreachable-ratchet-counts-text",
+      "origin": "wf10 LAND-UNREACHABLE-RATCHET-COUNTS-CALLS-NOT-TEXT r1 (group 505's pre-flight: 'Unreachable ratchet: 16 calls, at most 14' for two law strings that quote the call)",
+      "file": "scripts/land/land.sh",
+      "from": "  ( cd \"$HERE/../..\" && go run ./scripts/land/unreachable -C \"$uc_dir\" ${1:+\"$1\"} )",
+      "to": "  git -C \"$uc_dir\" grep -F -e 'Unreachable(' ${1:-\"--untracked\"} -- 'std/*.ergo' 'compiler/*.ergo' 'modules/*.ergo' 'examples/*.ergo' 'hosts/*.ergo' | wc -l",
+      "rule": "The Unreachable ratchet counts calls read as tokens by the repository's scanner: the text in a comment or a string literal (plain, raw or interpolated) is no call.",
+      "killers": [
+        "command:dry-41"
       ]
     },
     {
