@@ -2,13 +2,16 @@
 // direct backend (compiler/nb2/fromcheck + compiler/nb2/emit), plus the
 // shared gap and self-build scoreboard counter.
 
+import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
+import compiler/check/types
 import compiler/nativert
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/syntax
+import compiler/testexec
 import option
 import strings
 
@@ -20,8 +23,11 @@ type Backend {
 	// native.externs text; empty when no std externs are present) and
 	// linked with compiler/nativert's prebuilt freestanding runtime.
 	Build(prog load.Program, root string, externs string) string fails Refused,
-	// Test runs the tests and laws of the package root of prog.
-	Test(prog load.Program, root string) Tested fails Refused,
+	// Test runs the tests and laws of the package root of prog, lowered
+	// with externs (as Build), keeping those whose name matches filter
+	// (a -k pattern; "" keeps every one), through runner (the binary's
+	// choice: the backend cannot import compiler/nb2/laws, which imports it).
+	Test(prog load.Program, root string, externs string, filter string, runner TestRunner) Tested fails Refused,
 
 	// RefusesWithAReason: a refusal always says why.
 	law RefusesWithAReason(root string) {
@@ -98,9 +104,180 @@ func buildDirect(prog load.Program, root string, externs string) string fails Re
 	image.Text()
 }
 
-// Test refuses until nb2's native test runner is wired.
-func Test(d Direct, prog load.Program, root string) Tested fails Refused {
-	Refused{FormatRefusal(Refusal{Func: root, Stage: "emit", Node: "test", Lane: "E3", Why: "native test runner not linked yet"})}
+// Test runs the tests and laws of the package root of prog through
+// runner, keeping those whose name matches filter (a -k
+// pattern; "" keeps every one), and prints each outcome as the Go route's
+// ergo test does: "ok NAME", "ok law NAME (N cases)", "FAIL NAME: WHY",
+// then "PASS (N tests)" or "FAIL (K of N tests)". A refused or
+// disagreeing case prints a REFUSED or DISAGREE line; when one is refused
+// and none failed, the run is Refused, so an unsupported construct never
+// passes silently.
+func Test(d Direct, prog load.Program, root string, externs string, filter string, runner TestRunner) Tested fails Refused {
+	testDirect(prog, root, externs, filter, runner)
+}
+
+func testDirect(prog load.Program, root string, externs string, filter string, runner TestRunner) Tested fails Refused {
+	let keep = testexec.CompileRegex("-k", filter) catch {
+	case testexec.PatternError as e:
+		return Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
+	}
+	let cases = try runner.Judge(prog, root, externs)
+	let mut lines = []string{}
+	let mut total = 0
+	let mut passed = 0
+	let mut failed = 0
+	let mut refused = 0
+	for c in cases {
+		if filter != "" && !testexec.MatchRegex(keep, c.Name) && !testexec.MatchRegex(keep, c.Label) {
+			continue
+		}
+		total = total + 1
+		match c.Outcome {
+		case CasePass as p:
+			passed = passed + 1
+			lines = lines.Append(if p.Note == "" { "ok \(c.Label)" } else { "ok \(c.Label) (\(p.Note))" })
+		case CaseFail as f:
+			failed = failed + 1
+			lines = lines.Append(if f.At == "" { "FAIL \(c.Label): \(f.Why)" } else { "FAIL \(c.Label) \(f.At): \(f.Why)" })
+		case CaseRefused as r:
+			refused = refused + 1
+			lines = lines.Append("REFUSED \(c.Label): \(r.Why)")
+		case CaseDisagree as g:
+			failed = failed + 1
+			lines = lines.Append("DISAGREE \(c.Label): \(g.Why)")
+		}
+	}
+	if refused > 0 && failed == 0 {
+		lines = lines.Append("nb2 refused \(refused) of \(total) tests")
+		return Refused{strings.Join(lines, "\n")}
+	}
+	let ok = failed == 0 && refused == 0
+	lines = lines.Append(if ok { "PASS (\(total) tests)" } else { "FAIL (\(total - passed) of \(total) tests)" })
+	Tested{Output: strings.Join(lines, "\n") + "\n", Passed: ok}
+}
+
+// TestRunner runs the top-level tests and the laws of one package on the
+// direct backend: compiler/cmd/ergo-nb2 binds the one that judges them
+// with compiler/nb2/laws (mir-interp), which imports this package.
+type TestRunner {
+	// Judge is every test and law of the package root of prog, lowered with
+	// externs (std's native.externs text, or ""), in declaration order.
+	Judge(prog load.Program, root string, externs string) []TestCase fails Refused,
+
+	// ReportsEachCaseOnceWithItsOutcome: a runner names each test and law
+	// of the package once, a passing test as passed and a refuted law as
+	// failed.
+	law ReportsEachCaseOnceWithItsOutcome() {
+		let cases = Judge(runnerProgram(), "p", "") catch {
+		case Refused:
+			return false
+		}
+		if cases.Len() != 2 {
+			return false
+		}
+		let testPassed = match cases[0].Outcome {
+		case CasePass:
+			true
+		case _:
+			false
+		}
+		let lawFailed = match cases[1].Outcome {
+		case CaseFail:
+			true
+		case _:
+			false
+		}
+		cases[0].Label == "Passes" && cases[1].Label == "law FailsAlways" && testPassed && lawFailed
+	},
+}
+
+// TestCase is one test or law a TestRunner ran: its name, the label the
+// report prints ("NAME" for a test, "law NAME" for a law), and its outcome.
+type TestCase { Name string, Label string, Outcome CaseOutcome }
+
+// CaseOutcome is how a test or law ended.
+type CaseOutcome = CasePass | CaseFail | CaseRefused | CaseDisagree
+
+// CasePass is a test that ended without a failing assert or a law that
+// held; Note is what the report prints after it ("100 cases"), or "".
+type CasePass { Note string }
+
+// CaseFail is a failing assert or a refuted law, and why; At is the input
+// a refuted law fails at ("(b=false)"), or "".
+type CaseFail { Why string, At string }
+
+// CaseRefused is a test or law the direct backend does not run yet, and why.
+type CaseRefused { Why string }
+
+// CaseDisagree is a run whose SSA and pre-SSA verdicts differ, and how.
+type CaseDisagree { Why string }
+
+// runnerProgram is the checked package p of ReportsEachCaseOnceWithItsOutcome:
+// a passing test, then a law false for every input.
+func runnerProgram() load.Program {
+	let src = "test Passes {\n\tassert 1 == 1\n}\n\nlaw FailsAlways(b bool) { b && !b }\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+}
+
+// nameRunner is the TestRunner of DirectBackendTestRunsPassingAndFailingPackages:
+// it runs nothing and reads each outcome from the name, so a test or law
+// named Fails... failed and one named Refused... was refused.
+type nameRunner {} implements TestRunner
+
+// Judge is every test and law of root, judged by its name.
+func Judge(n nameRunner, prog load.Program, root string, externs string) []TestCase fails Refused {
+	let at = loadedIndex(prog, root)
+	if at < 0 {
+		return Refused{"package \(root) is not loaded"}
+	}
+	let d = prog.Loaded[at]
+	let mut out = []TestCase{}
+	for f in d.K.Fns {
+		let p = d.K.Parsed[f.File]
+		let kind = syntax.KindOf(p.Tree, f.Decl)
+		if kind != syntax.KTestDecl && kind != syntax.KLawDecl {
+			continue
+		}
+		let name = syntax.NameText(p, f.Name)
+		let label = if kind == syntax.KLawDecl { "law " + name } else { name }
+		let outcome = if strings.HasPrefix(name, "Fails") {
+			CaseFail{Why: "\(name) is false", At: ""}
+		} else if strings.HasPrefix(name, "Refused") {
+			CaseRefused{"\(name) is not lowered"}
+		} else {
+			CasePass{""}
+		}
+		out = out.Append(TestCase{Name: name, Label: label, Outcome: outcome})
+	}
+	out
+}
+
+// testedOf is Direct.Test of the package p of src with filter, through
+// nameRunner: the run, or None when it was refused.
+func testedOf(src string, filter string) option.Option[Tested] {
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let t = Direct.Test(prog, "p", "", filter, nameRunner) catch {
+	case Refused:
+		return option.None
+	}
+	option.Some{Value: t}
+}
+
+// DirectBackendTestRunsPassingAndFailingPackages: Direct.Test prints the Go
+// route's lines; it passes a package whose tests and laws all pass, fails
+// one with a failing assert or a refuted law, refuses one whose only
+// trouble is a refused case, and keeps only the cases -k names.
+law DirectBackendTestRunsPassingAndFailingPackages() {
+	let good = "test Passes {\n\tassert 1 == 1\n}\n\nlaw Holds(b bool) { b || !b }\n"
+	let pass = testedOf(good, "")
+	let failAssert = testedOf(good+"\ntest FailsAssert {\n\tassert 1 == 2\n}\n", "")
+	let failLaw = testedOf(good+"\nlaw FailsLaw(b bool) { b && !b }\n", "")
+	let refusedOnly = testedOf(good+"\ntest RefusedX {\n\tassert 1 == 1\n}\n", "")
+	let refusedAndFailed = testedOf(good+"\ntest RefusedX {\n\tassert 1 == 1\n}\n\ntest FailsAssert {\n\tassert 1 == 2\n}\n", "")
+	let only = testedOf(good+"\ntest FailsAssert {\n\tassert 1 == 2\n}\n", "Holds$")
+	pass == option.Some{Value: Tested{Output: "ok Passes\nok law Holds\nPASS (2 tests)\n", Passed: true}} && failAssert == option.Some{Value: Tested{Output: "ok Passes\nok law Holds\nFAIL FailsAssert: FailsAssert is false\nFAIL (1 of 3 tests)\n", Passed: false}} && failLaw == option.Some{Value: Tested{Output: "ok Passes\nok law Holds\nFAIL law FailsLaw: FailsLaw is false\nFAIL (1 of 3 tests)\n", Passed: false}} && refusedOnly == option.None && refusedAndFailed == option.Some{Value: Tested{Output: "ok Passes\nok law Holds\nREFUSED RefusedX: RefusedX is not lowered\nFAIL FailsAssert: FailsAssert is false\nFAIL (2 of 4 tests)\n", Passed: false}} && only == option.Some{Value: Tested{Output: "ok law Holds\nPASS (1 tests)\n", Passed: true}}
 }
 
 // Unlinked is the refusing backend provider kept for testing the seam
@@ -113,7 +290,7 @@ func Build(u Unlinked, prog load.Program, root string, externs string) string fa
 }
 
 // Test refuses: nb2 is not linked.
-func Test(u Unlinked, prog load.Program, root string) Tested fails Refused {
+func Test(u Unlinked, prog load.Program, root string, externs string, filter string, runner TestRunner) Tested fails Refused {
 	Refused{notLinked}
 }
 

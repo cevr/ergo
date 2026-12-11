@@ -153,12 +153,13 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	let mut args = try callArgs(pb, fb, argNodes, ops, sub) // touched for NB2-SPIKE: a mut argument is read at the call (callargs.ergo)
 	match trailing {
 	case option.Some as b:
-		args = args.Append(try closureOf(pb, fb, b.Value, b.Value, []dense.ID[syntax.Node]{}, ops[np-1], sub))
+		args = args.Append(try closureOf(pb, fb, b.Value, b.Value, []dense.ID[syntax.Node]{}, ops[np-1], sub, false))
 	case option.None:
 	}
 	args = args.Concat(try capArgs(pb, fb, ops[np+2], inst))
 	let rt = try typeIn(pb, fb.pkg, ops[np], sub)
 	try recordWired(pb, fb, n, ops[np+1], sub)
+	try recordWiredNeeds(pb, fb, n, ops[np+2], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
 	if (pb.paths[pkg] == "prelude" || pb.paths[pkg] == "core") && dense.Unpack(cf.Body) == option.None {
 		let extName = syntax.NameText(cd.K.Parsed[cf.File], cf.Name)
@@ -169,7 +170,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	let r = if to.Callee.Builtin != "" { try builtinRef(pb, pkg, fi, targs) } else { try funcRef(pb, pkg, fi, targs) }
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
-	d
+	try unbundledResult(pb, fb, n, d, ops[np], sub)
 }
 
 // typeParamCount is how many type parameters the function f declares.
@@ -261,7 +262,7 @@ func builtinRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
 // name of its own, as the type argument of one generic function make one
 // mir function, and a record of an int makes another.
 law TenNewtypesOneInstance() {
-	let mut pb = Pb{prog: load.EmptyProgram(), paths: []string{"p"}, index: Map[string, int]{}, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
+	let mut pb = Pb{prog: load.EmptyProgram(), paths: []string{"p"}, index: Map[string, int]{}, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
 	let u = mir.Int(&pb.tab, 4, false)
 	let mut same = true
 	for i in 0..10 {
@@ -495,6 +496,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		}
 		fail refuse("call: unresolved selector \(name)")
 	case syntax.IndexExpr as ix:
+		if syntax.KindOf(tr, ix.X) == syntax.KIdent && try text(pb, fb, ix.X) == "decode" && (try inDecodeWrapper(pb, fb)) {
+			// The builtin call in the body of a codec wrapper, which the
+			// checker leaves untyped: the type's wire read (codec.ergo).
+			return try builtinDecode(pb, fb, n, ce)
+		}
 		if syntax.KindOf(tr, ix.X) == syntax.KIdent && try text(pb, fb, ix.X) == "MakeSlice" {
 			return try makeSliceCall(pb, fb, n, ce, ix)
 		}

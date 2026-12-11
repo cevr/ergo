@@ -1,0 +1,72 @@
+// Package fault is an objstore.Store that fails as unavailable: a gate
+// over another store which forwards every operation until Partition
+// closes it, when each operation fails objstore.Unavailable, as a
+// severed node's would. It is the fault side of objstore beside
+// modules/objstore/fault's condition-dropping store: where that store
+// silently ignores a condition, this one silently stops answering, and
+// the caller learns only Unavailable, never whether the operation took
+// effect. Heal opens it again. Every copy of a Gate shares its flag (a
+// sync.Ref), so the bucket built on one copy sees the partition and
+// the heal made through another. Package sim (modules/fleet/sim) runs
+// one gate per node over one shared memory store, so a drawn partition
+// severs exactly one node's view of the fleet's bucket.
+
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+import sync
+
+// Gate is a store behind a partition: open, it is its inner store;
+// partitioned, every operation fails Unavailable.
+type Gate { inner objstore.Store, down sync.Ref[bool] } implements objstore.Store
+
+// New is a gate on inner, open.
+func New(inner objstore.Store) Gate { Gate{inner: inner, down: sync.NewRef[bool](false)} }
+
+// Partition closes g: every operation on every copy of g fails
+// Unavailable until Heal.
+func Partition(g Gate) { g.down.Update(func(_ bool) bool { true }) }
+
+// Heal opens g again.
+func Heal(g Gate) { g.down.Update(func(_ bool) bool { false }) }
+
+// Closed reports whether g is partitioned.
+func Closed(g Gate) bool { g.down.Get() }
+
+func Get(g Gate, key objstore.Key, r objstore.Range) objstore.Object fails objstore.NotFound | objstore.Unavailable {
+	if g.down.Get() {
+		return objstore.Unavailable{Store: "fault", Reason: "partition"}
+	}
+	try g.inner.Get(key, r)
+}
+
+func CreateIfAbsent(g Gate, key objstore.Key, bytes string) objstore.Tag fails objstore.Exists | objstore.Unavailable {
+	if g.down.Get() {
+		return objstore.Unavailable{Store: "fault", Reason: "partition"}
+	}
+	try g.inner.CreateIfAbsent(key, bytes)
+}
+
+func PutIfMatch(g Gate, key objstore.Key, bytes string, tag objstore.Tag) objstore.Tag fails objstore.Stale | objstore.Unavailable {
+	if g.down.Get() {
+		return objstore.Unavailable{Store: "fault", Reason: "partition"}
+	}
+	try g.inner.PutIfMatch(key, bytes, tag)
+}
+
+func Delete(g Gate, key objstore.Key) fails objstore.Unavailable {
+	if g.down.Get() {
+		return objstore.Unavailable{Store: "fault", Reason: "partition"}
+	}
+	try g.inner.Delete(key)
+}
+
+func List(g Gate, prefix string) []objstore.Key fails objstore.Unavailable {
+	if g.down.Get() {
+		return objstore.Unavailable{Store: "fault", Reason: "partition"}
+	}
+	try g.inner.List(prefix)
+}
+
+// fresh is the context objstore's laws run Gate under: an open gate on
+// an empty store, rebuilt for each run as package memory's fresh is.
+let fresh = context { objstore.Store: New(memory.New()), objstore.Objects: New(memory.New()) }

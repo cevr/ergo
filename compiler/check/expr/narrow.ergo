@@ -7,9 +7,11 @@
 import compiler/check/bind
 import compiler/check/infer
 import compiler/check/store
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strings
 
 // Narrow is an integer conversion at At whose target does not hold every
 // value of its operand's type, or one of a type parameter (decided at
@@ -218,6 +220,301 @@ func spread(h uint64) uint64 {
 		m = m | (m >> (uint64(1) << uint64(i)))
 	}
 	m
+}
+
+// NonnegHiHoldsEveryValue: the interval of an integer expression holds
+// every value the expression can take. A program is drawn from shape (the
+// operators nonnegHi reads, & >> % / | ^ + *, and - << a conversion, a
+// constant, a parameter of the type) and typed from its source text; at
+// each subexpression where nonnegHi gives Some{h}, the value the reference
+// evaluator ivEval gives for the parameters' values leaves (wrapping, as
+// types.md, Basic types 2) is not negative and at most h, unless it faults.
+law NonnegHiHoldsEveryValue(shape []uint8, leaves []uint64, ord uint8) {
+	ivHolds(shape, leaves, 3+int(ord)%11, -1)
+}
+
+// ExpressionProofNeverLies: a conversion the checker marks ProofExpression,
+// which every backend lowers with no range check, has a value that fits its
+// target whenever its operand has one (types.md, Conversions 5).
+law ExpressionProofNeverLies(shape []uint8, leaves []uint64, from uint8, to uint8) {
+	ivHolds(shape, leaves, 3+int(from)%11, 3+int(to)%11)
+}
+
+// ivHolds types the program a draw of shape and leaves gives, up to 8
+// functions until ivBudget bytes are read, each of an expression of an integer
+// ordinal (ord, then 5 ordinals on each time, so one draw meets signed and
+// unsigned types), converted to the ordinal to when to is not -1, and
+// holds both laws on it: each interval holds its
+// subexpression's value, and each ProofExpression conversion fits.
+func ivHolds(shape []uint8, leaves []uint64, ord int, to int) bool {
+	let mut g = ivGen{shape: shape, at: 0, leaves: leaves, params: []string{}, vars: 0, entries: []ivEntry{}}
+	let mut src = ""
+	let mut j = 0
+	for j == 0 || g.at < ivBudget && j < 8 {
+		g.params = []string{}
+		let o = 3 + (ord-3+5*j)%11
+		let res = if to < 0 { ivName(o) } else { ivName(to) }
+		let e = ivDraw(&g, o, 0)
+		let body = if to < 0 { e.Text } else { ivConvert(&g, e, to).Text }
+		src = src + "func f\(j)(\(strings.Join(g.params, ", "))) \(res) {\n\t\(body)\n}\n"
+		j += 1
+	}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut t = Check(&s, k)
+	if t.Diags.Len() != 0 || t.LookupDiags.Len() != 0 || t.ExactDiags.Len() != 0 {
+		return false
+	}
+	let p = files[0].Parsed
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		// A binary expression's parentheses may be its own or a paren node's.
+		let text = nodeSrcText(p, x)
+		let found = if syntax.KindOf(p.Tree, x) == syntax.KBinaryExpr { ivFind(g.entries, "("+text+")") } else { ivFind(g.entries, text) }
+		match found {
+		case option.Some as f:
+			let en = f.Value
+			if to < 0 && !en.Fault {
+				match nonnegHi(&s, k, &t, x, en.Ord) {
+				case option.Some as h:
+					if ivNeg(en.Bits, en.Ord) || en.Bits > h.Value {
+						return false
+					}
+				case option.None:
+				}
+			}
+			if to >= 0 && en.Conv && !en.OperandFault {
+				for n in t.Narrows {
+					if n.At == bind.PNodeOf(ps, 0, x) && n.Proof == ProofExpression && en.Fault {
+						return false
+					}
+				}
+			}
+		case option.None:
+		}
+	}
+	true
+}
+
+// ivEntry is one drawn subexpression: its source text, its type's
+// ordinal, its value's bits (sign-extended to 64), whether evaluating it
+// faults, and for a conversion whether its operand faults.
+type ivEntry { Text string, Ord int, Bits uint64, Fault bool, Const bool, Conv bool, OperandFault bool }
+
+// ivGen is the draw's state: the shape read so far, the parameters'
+// declarations of the function drawn, the parameters named so far, and
+// every subexpression drawn.
+type ivGen { shape []uint8, at int, leaves []uint64, params []string, vars int, entries []ivEntry }
+
+// ivFind is the entry of text, none when no entry has it or two entries
+// with it differ in value (a constant of two types).
+func ivFind(es []ivEntry, text string) option.Option[ivEntry] {
+	let mut found option.Option[ivEntry] = option.None
+	for e in es {
+		if e.Text == text {
+			match found {
+			case option.Some as f:
+				if f.Value.Bits != e.Bits || f.Value.Fault != e.Fault || f.Value.Conv != e.Conv {
+					return option.None
+				}
+			case option.None:
+				found = option.Some[ivEntry]{Value: e}
+			}
+		}
+	}
+	found
+}
+
+// ivNext is the next byte of the shape, and past its end a byte mixed
+// from the shape's length, the first leaf and the position, so a short shape still draws
+// ivBudget bytes of structure.
+func ivNext(g mut ivGen) int {
+	g.at += 1
+	if g.at <= g.shape.Len() {
+		return int(g.shape[g.at-1])
+	}
+	let salt = if g.leaves.Len() == 0 { uint64(0) } else { g.leaves[0] }
+	int(ivMix(uint64(g.at)*uint64(131)+uint64(g.shape.Len())+salt) & uint64(255))
+}
+
+// ivBudget is the bytes of structure a draw reads before its functions
+// stop.
+let ivBudget = 96
+
+// ivNote records e and gives it back.
+func ivNote(g mut ivGen, e ivEntry) ivEntry {
+	g.entries = g.entries.Append(e)
+	e
+}
+
+// ivDraw draws an expression of the integer ordinal ord at depth d.
+func ivDraw(g mut ivGen, ord int, d int) ivEntry {
+	let pick = if g.at >= ivBudget || d >= 6 { 0 } else { ivNext(g) % 13 }
+	if pick == 0 {
+		return ivVar(g, ord)
+	}
+	if pick == 12 {
+		return ivNote(g, ivBinary(ivVar(g, ord), "&", ivConst(g, ord, false), ord))
+	}
+	if pick == 1 {
+		return ivConst(g, ord, false)
+	}
+	if pick == 10 {
+		let from = 3 + ivNext(g)%11
+		let inner = if ivNext(g)%4 == 0 { ivConst(g, 3, true) } else { ivDraw(g, from, d+1) }
+		return ivConvert(g, inner, ord)
+	}
+	let op = if pick == 11 { if ivNext(g)%2 == 0 { "-" } else { "<<" } } else { ivOps[pick] }
+	if op == ">>" || op == "<<" {
+		let x = ivDraw(g, ord, d+1)
+		let left = if x.Const { ivVar(g, ord) } else { x }
+		let c = ivNext(g)
+		let count = if c%3 == 0 { ivVar(g, 3+ivNext(g)%11) } else { ivNote(g, ivEntry{Text: "\(c % (ivWidth(ord) + 4))", Ord: 3, Bits: uint64(c % (ivWidth(ord) + 4)), Fault: false, Const: true, Conv: false, OperandFault: false}) }
+		return ivNote(g, ivBinary(left, op, count, ord))
+	}
+	let x = ivDraw(g, ord, d+1)
+	let y = if (op == "%" || op == "/" || op == "&") && ivNext(g)%2 == 0 { ivConst(g, ord, true) } else { ivDraw(g, ord, d+1) }
+	let left = if x.Const && y.Const { ivVar(g, ord) } else { x }
+	ivNote(g, ivBinary(left, op, y, ord))
+}
+
+// ivVar is a new parameter of the integer ordinal ord, its value drawn
+// from leaves: small, near the type's top, as given, or as given mixed
+// over all 64 bits.
+func ivVar(g mut ivGen, ord int) ivEntry {
+	let n = g.vars
+	g.vars += 1
+	let raw = if g.leaves.Len() == 0 { uint64(0) } else { g.leaves[n%g.leaves.Len()] }
+	let m = ivNext(g) % 4
+	let v = if m == 0 { raw % uint64(24) } else if m == 1 { ivMask(ord) - raw%uint64(4) } else if m == 2 { raw } else { ivMix(raw + uint64(n)) }
+	g.params = g.params.Append("a\(n) \(ivName(ord))")
+	ivNote(g, ivEntry{Text: "a\(n)", Ord: ord, Bits: ivNorm(v, ord), Fault: false, Const: false, Conv: false, OperandFault: false})
+}
+
+// ivMix spreads the bits of z over all 64 (SplitMix64's finalizer), so a
+// small drawn leaf gives a value of any size.
+func ivMix(z uint64) uint64 {
+	let k1 uint64 = 0xBF58476D1CE4E5B9
+	let k2 uint64 = 0x94D049BB133111EB
+	let a = (z ^ (z >> uint64(30))) * k1
+	let b = (a ^ (a >> uint64(27))) * k2
+	b ^ (b >> uint64(31))
+}
+
+// ivConst is a literal of the integer ordinal ord: small, the type's
+// largest value or a high mask below it, or (for a signed type) negative;
+// never 0 when nonzero.
+func ivConst(g mut ivGen, ord int, nonzero bool) ivEntry {
+	let c = ivNext(g)
+	let small = uint64(c%23) + if nonzero { uint64(1) } else { uint64(0) }
+	let high = ivMax(ord) >> uint64(c/8%4)
+	let e = if c%8 == 5 { ivEntry{Text: "\(high)", Ord: ord, Bits: high, Fault: false, Const: true, Conv: false, OperandFault: false} } else if c%8 == 7 { ivEntry{Text: "\(ivMax(ord))", Ord: ord, Bits: ivMax(ord), Fault: false, Const: true, Conv: false, OperandFault: false} } else if c%8 == 6 && ivSigned(ord) && !nonzero { ivEntry{Text: "(-\(small))", Ord: ord, Bits: ^small + uint64(1), Fault: false, Const: true, Conv: false, OperandFault: false} } else { ivEntry{Text: "\(small)", Ord: ord, Bits: small, Fault: false, Const: true, Conv: false, OperandFault: false} }
+	ivNote(g, e)
+}
+
+// ivConvert is the conversion of x to the integer ordinal to: it keeps
+// x's value or faults (types.md, Conversions 5). A constant that does not
+// fit (S108), or is not an int (a conversion's literal is one), is
+// replaced by a parameter.
+func ivConvert(g mut ivGen, x ivEntry, to int) ivEntry {
+	let fits = ivFits(x.Bits, x.Ord, to)
+	let y = if x.Const && (!fits || x.Ord != 3) { ivVar(g, x.Ord) } else { x }
+	let ok = ivFits(y.Bits, y.Ord, to)
+	ivNote(g, ivEntry{Text: "\(ivName(to))(\(y.Text))", Ord: to, Bits: ivNorm(y.Bits, to), Fault: y.Fault || !ok, Const: false, Conv: true, OperandFault: y.Fault})
+}
+
+// ivBinary is x op y of the integer ordinal ord by the reference
+// semantics: + - * << wrap, >> is arithmetic on a signed type, / and %
+// truncate toward zero and fault on a zero divisor, and a shift faults on
+// a negative count.
+func ivBinary(x ivEntry, op string, y ivEntry, ord int) ivEntry {
+	let a = x.Bits
+	let b = y.Bits
+	let mut fault = x.Fault || y.Fault
+	let mut v = uint64(0)
+	if op == "&" {
+		v = a & b
+	} else if op == "|" {
+		v = a | b
+	} else if op == "^" {
+		v = a ^ b
+	} else if op == "+" {
+		v = a + b
+	} else if op == "-" {
+		v = a - b
+	} else if op == "*" {
+		v = a * b
+	} else if op == ">>" || op == "<<" {
+		if ivNeg(b, y.Ord) {
+			fault = true
+		} else if op == "<<" {
+			v = if b >= uint64(64) { uint64(0) } else { a << b }
+		} else if ivNeg(a, ord) {
+			v = if b >= uint64(64) { ^uint64(0) } else { ^((^a) >> b) }
+		} else {
+			v = if b >= uint64(64) { uint64(0) } else { a >> b }
+		}
+	} else if b == uint64(0) {
+		fault = true
+	} else {
+		let na = ivNeg(a, ord)
+		let nb = ivNeg(b, ord)
+		let ma = if na { ^a + uint64(1) } else { a }
+		let mb = if nb { ^b + uint64(1) } else { b }
+		let m = if op == "/" { ma / mb } else { ma % mb }
+		let neg = if op == "/" { na != nb } else { na }
+		v = if neg { ^m + uint64(1) } else { m }
+	}
+	ivEntry{Text: "(\(x.Text) \(op) \(y.Text))", Ord: ord, Bits: ivNorm(v, ord), Fault: fault, Const: false, Conv: false, OperandFault: false}
+}
+
+// ivName is the name of the integer type of ordinal o, 3 (int) to 13
+// (uintptr).
+func ivName(o int) string { ivNames[o-3] }
+
+// ivNames are the integer types by ordinal, from 3 (int).
+let ivNames = []string{"int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr"}
+
+// ivOps are the binary operators a draw's pick names, 2 to 9.
+let ivOps = []string{"", "", "&", ">>", "%", "/", "|", "^", "+", "*"}
+
+// ivWidth is the bits of the integer type of ordinal o (Go's sizes on a
+// 64-bit target).
+func ivWidth(o int) int { ivWidths[o-3] }
+
+// ivWidths are the bits of the integer types by ordinal, from 3 (int).
+let ivWidths = []int{64, 8, 16, 32, 64, 64, 8, 16, 32, 64, 64}
+
+// ivSigned is whether the integer type of ordinal o is signed.
+func ivSigned(o int) bool { o <= 7 }
+
+// ivMask is the low ivWidth(o) bits set.
+func ivMask(o int) uint64 { if ivWidth(o) == 64 { ^uint64(0) } else { (uint64(1) << uint64(ivWidth(o))) - uint64(1) } }
+
+// ivMax is the largest value of the integer type of ordinal o.
+func ivMax(o int) uint64 { if ivSigned(o) { ivMask(o) >> uint64(1) } else { ivMask(o) } }
+
+// ivNorm is v cut to the width of o and, for a signed type, sign-extended
+// to 64 bits.
+func ivNorm(v uint64, o int) uint64 {
+	let m = v & ivMask(o)
+	if ivSigned(o) && ivWidth(o) < 64 && (m>>uint64(ivWidth(o)-1))&uint64(1) == uint64(1) { m | ^ivMask(o) } else { m }
+}
+
+// ivNeg is whether the bits v of a value of the type of ordinal o are a
+// negative value.
+func ivNeg(v uint64, o int) bool { ivSigned(o) && v>>uint64(63) == uint64(1) }
+
+// ivFits is whether the value with bits v of type from is one of type to.
+func ivFits(v uint64, from int, to int) bool {
+	if ivNeg(v, from) {
+		ivSigned(to) && ^v+uint64(1) <= ivMax(to)+uint64(1)
+	} else {
+		v <= ivMax(to)
+	}
 }
 
 // constNonneg is the value of the constant integer expression u (a

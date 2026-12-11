@@ -10,11 +10,11 @@
       "rule": "Two components share a slug, so one has no page of its own: SlugParses (ParseComponent finds checkbox for checkbox-group's slug).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid:law:SlugParses"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid:law:SlugParses"
       ]
     },
     {
@@ -26,11 +26,13 @@
       "rule": "The list names a component twice and drops another, so a page per entry renders one component twice and misses one: ListedOnce (and SlugParses for the dropped Card).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid:law:ListedOnce",
+          "modules/fluid:law:SlugParses"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid:law:ListedOnce",
+        "modules/fluid:law:SlugParses"
       ]
     },
     {
@@ -42,11 +44,11 @@
       "rule": "The list names a component twice and drops none: ListedOnce alone (SlugParses still finds every component).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid:law:ListedOnce"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid:law:ListedOnce"
       ]
     },
     {
@@ -58,11 +60,11 @@
       "rule": "Two foundation pages share a slug: FoundationSlugParses.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid:law:FoundationSlugParses"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid:law:FoundationSlugParses"
       ]
     },
     {
@@ -74,11 +76,11 @@
       "rule": "A clip at its end time is eased, not at its target (a spring is 0.001 short there): EndsAtTarget (the spec's mutant: a clip that ends short of its target).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:EndsAtTarget"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:EndsAtTarget"
       ]
     },
     {
@@ -90,11 +92,11 @@
       "rule": "Reduced motion still moves a repeating clip (the spec's mutant): ReducedIsStill.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:ReducedIsStill"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:ReducedIsStill"
       ]
     },
     {
@@ -106,11 +108,11 @@
       "rule": "A host keeps ticking for clips reduced motion holds still: ReducedIsStill and NoTickWhenSettled.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:ReducedIsStill"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:ReducedIsStill"
       ]
     },
     {
@@ -122,11 +124,11 @@
       "rule": "The printed linear() drops its last stop, so the browser's curve runs one step off (the spec's mutant): SheetCurveMatchesSpring.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:SheetCurveMatchesSpring"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:SheetCurveMatchesSpring"
       ]
     },
     {
@@ -138,11 +140,11 @@
       "rule": "Fewer stops put the browser's straight lines more than 0.002 off the spring: SheetCurveMatchesSpring (FL0's probe: 0.0026 at 60).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:SheetCurveMatchesSpring"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:SheetCurveMatchesSpring"
       ]
     },
     {
@@ -154,11 +156,11 @@
       "rule": "An exit slower than its entrance: ExitIsQuicker.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:ExitIsQuicker"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:ExitIsQuicker"
       ]
     },
     {
@@ -170,11 +172,11 @@
       "rule": "The closed form's decay drops the damping ratio, so it no longer solves the spring's equation: SpringSolvesItsEquation (and SettlesByItsDuration).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:SpringSolvesItsEquation"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:SpringSolvesItsEquation"
       ]
     },
     {
@@ -186,11 +188,11 @@
       "rule": "A compact control as tall as a comfortable one: CompactIsSmaller.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/token:law:CompactIsSmaller"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/token:law:CompactIsSmaller"
       ]
     },
     {
@@ -202,11 +204,11 @@
       "rule": "A floating layer's shadow reaches no further than a raised one's, so a menu reads as a card: SurfacesRise.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/token:law:SurfacesRise"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/token:law:SurfacesRise"
       ]
     },
     {
@@ -218,13 +220,11 @@
       "rule": "The dark page is the light page's value copied: EveryTokenHasBothSchemes.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/token:law:EveryTokenHasBothSchemes"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/token:law:EveryTokenHasBothSchemes"
       ]
     },
     {
@@ -236,11 +236,11 @@
       "rule": "An override changes every token, not the one it names: ThemeIsTotal.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/token:law:ThemeIsTotal"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/token:law:ThemeIsTotal"
       ]
     },
     {
@@ -252,13 +252,11 @@
       "rule": "A control's plate does not change under the pointer: LookIsTotal.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/look:law:LookIsTotal"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/look:law:LookIsTotal"
       ]
     },
     {
@@ -270,13 +268,11 @@
       "rule": "The keyboard focus ring is drawn in the edge colour, not the accent: FocusRingIsVisible.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/look:law:FocusRingIsVisible"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/look:law:FocusRingIsVisible"
       ]
     },
     {
@@ -288,13 +284,11 @@
       "rule": "A disabled control is drawn at full opacity: DisabledIsDimmed.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/look:law:DisabledIsDimmed"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/look:law:DisabledIsDimmed"
       ]
     },
     {
@@ -306,13 +300,11 @@
       "rule": "The first style's declaration wins a merge (still associative, so only LastWins sees it): LastWins.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/look:law:LastWins"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/look:law:LastWins"
       ]
     },
     {
@@ -324,11 +316,11 @@
       "rule": "Two overlays at one width stay apart, so a box prints two atoms for one property at that width and the cascade picks: OneAtomPerKey.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:OneAtomPerKey"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:OneAtomPerKey"
       ]
     },
     {
@@ -340,13 +332,11 @@
       "rule": "A box's classes are printed with no separator, so none matches a rule: SheetCoversEveryLook.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/web:law:SheetCoversEveryLook"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/web:law:SheetCoversEveryLook"
       ]
     },
     {
@@ -355,16 +345,14 @@
       "file": "modules/fluid/token/token.ergo",
       "from": "\t\tb.WriteString(\"--f-\")\n",
       "to": "\t\tb.WriteString(\"--t-\")\n",
-      "rule": "The token block defines properties the rules do not read: SheetNamesOnlyTokens.",
+      "rule": "The token block defines properties under a prefix the rules do not read (--t- instead of --f-), so var(--f-…) reads nothing: SheetDefinesEveryVar.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/token:law:SheetDefinesEveryVar"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/token:law:SheetDefinesEveryVar"
       ]
     },
     {
@@ -376,13 +364,11 @@
       "rule": "The sheet prints a wide viewport's and a state's rules before the rest rule they override: SheetOrderIsRankOrder.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/web:law:SheetOrderIsRankOrder"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/web:law:SheetOrderIsRankOrder"
       ]
     },
     {
@@ -394,13 +380,11 @@
       "rule": "An atom two looks share is printed twice: SheetIsOneRulePerDistinctDecl.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/web:law:SheetIsOneRulePerDistinctDecl"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/web:law:SheetIsOneRulePerDistinctDecl"
       ]
     },
     {
@@ -412,13 +396,11 @@
       "rule": "The sheet leaves out the atoms of a look that marks a group (a control's root): SheetCoversEveryLook over the module's looks, and the gallery's cases.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/web:law:SheetCoversEveryLook"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/web:law:SheetCoversEveryLook"
       ]
     },
     {
@@ -430,11 +412,11 @@
       "rule": "The components out of package order; at n = 1 the controls' declarations repeat little, so the sheet grows as fast as one class per look: SheetGrowsSlowerThanDeclarations.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:SheetGrowsSlowerThanDeclarations"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:SheetGrowsSlowerThanDeclarations"
       ]
     },
     {
@@ -446,13 +428,11 @@
       "rule": "A page's style element holds the reset and tokens but no rule: BuiltSheetIsSheet.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/web:law:BuiltSheetIsSheet"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/web:law:BuiltSheetIsSheet"
       ]
     },
     {
@@ -479,11 +459,11 @@
       "rule": "A theme other than the default adds a rule to the sheet: ThemeChangesNoAtom (every other law builds its sheet under the default theme).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:ThemeChangesNoAtom"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:ThemeChangesNoAtom"
       ]
     },
     {
@@ -495,11 +475,11 @@
       "rule": "A name's dot is not escaped, so the name \"a.b\" and the path a, b give one key: KeysAreUnique.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/part:law:KeysAreUnique"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/part:law:KeysAreUnique"
       ]
     },
     {
@@ -511,11 +491,11 @@
       "rule": "A press with no name and no text is not reported: EveryControlHasAName.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/part:law:EveryControlHasAName"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/part:law:EveryControlHasAName"
       ]
     },
     {
@@ -527,11 +507,11 @@
       "rule": "A tab need not state whether it is selected: RolesHaveRequiredStates.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:RolesHaveRequiredStates"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:RolesHaveRequiredStates"
       ]
     },
     {
@@ -543,11 +523,11 @@
       "rule": "aria-selected is allowed on a button: StatesAreSupportedByRole.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:StatesAreSupportedByRole"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:StatesAreSupportedByRole"
       ]
     },
     {
@@ -559,11 +539,11 @@
       "rule": "A native slider is flagged for having no keyboard map of its own: KeyedRolesHaveKeys.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:KeyedRolesHaveKeys"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:KeyedRolesHaveKeys"
       ]
     },
     {
@@ -575,11 +555,11 @@
       "rule": "A button no focus reaches is not flagged: FocusKindIsStated.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:FocusKindIsStated"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:FocusKindIsStated"
       ]
     },
     {
@@ -591,11 +571,11 @@
       "rule": "A generic box with a name is not flagged: NamelessRolesHaveNoName.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:NamelessRolesHaveNoName"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:NamelessRolesHaveNoName"
       ]
     },
     {
@@ -607,11 +587,11 @@
       "rule": "A relation to a dropped key is not flagged: RelationsResolve.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:RelationsResolve"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:RelationsResolve"
       ]
     },
     {
@@ -623,11 +603,11 @@
       "rule": "A tab list no Tab reaches is not flagged: OneTabStopPerComposite.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:OneTabStopPerComposite"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:OneTabStopPerComposite"
       ]
     },
     {
@@ -639,11 +619,11 @@
       "rule": "The page behind a modal layer stays reachable (projector and Of agree, so only this law sees it): ModalHidesTheRest.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/a11y:law:ModalHidesTheRest"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/a11y:law:ModalHidesTheRest"
       ]
     },
     {
@@ -655,11 +635,11 @@
       "rule": "Every link leads to the current state: LinkIsStep.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:LinkIsStep"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:LinkIsStep"
       ]
     },
     {
@@ -671,11 +651,11 @@
       "rule": "A press stated disabled that still sends is printed as a link: LinkIsStep (the laws' page's disabled tab), and AccessOfWebIsAccessOfPart when a seed draws one.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:LinkIsStep"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:LinkIsStep"
       ]
     },
     {
@@ -687,11 +667,11 @@
       "rule": "The selected tab's markup says it is not selected (aria-selected on the wrong tab): AccessOfWebIsAccessOfPart.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:AccessOfWebIsAccessOfPart"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:AccessOfWebIsAccessOfPart"
       ]
     },
     {
@@ -703,11 +683,11 @@
       "rule": "A state's URL is another page's (the state reads back, the path does not): StateRoundTrips.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:StateRoundTrips"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:StateRoundTrips"
       ]
     },
     {
@@ -719,29 +699,27 @@
       "rule": "Two atoms share a short name, so one rule styles both: NamesAreDistinct.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/web:law:NamesAreDistinct"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/web:law:NamesAreDistinct"
       ]
     },
     {
       "name": "fl4-press-takes-mirror-signal",
       "origin": "wf10/fl4 FL4",
       "file": "modules/fluid/gui/draw.ergo",
-      "from": "\t\t\tDraw[E](f, kids[i])",
-      "to": "\t\t\tDraw[E](f, kids[len(kids)-1-i])",
+      "from": "\t\t\tdraw[E](f, kids[i], ink)",
+      "to": "\t\t\tdraw[E](f, kids[len(kids)-1-i], ink)",
       "rule": "Kids are drawn in reverse, so the i-th button sends another press's signal: PressSendsItsSignal (and AccessOfGuiIsAccessOfPart, by order).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/gui:law:PressSendsItsSignal"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/gui:law:PressSendsItsSignal"
       ]
     },
     {
@@ -753,11 +731,11 @@
       "rule": "A keyed box's keyboard map sends nothing for a key it binds: PressSendsItsSignal.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/gui:law:PressSendsItsSignal"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/gui:law:PressSendsItsSignal"
       ]
     },
     {
@@ -769,11 +747,11 @@
       "rule": "A collapsed box is told to a reader as expanded in the window: AccessOfGuiIsAccessOfPart.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/gui:law:AccessOfGuiIsAccessOfPart"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/gui:law:AccessOfGuiIsAccessOfPart"
       ]
     },
     {
@@ -785,11 +763,11 @@
       "rule": "The paint is taken from the first of the two merged styles, the rest style, and the state's overlay is dropped: HostsResolveAlike.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/gui:law:HostsResolveAlike"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/gui:law:HostsResolveAlike"
       ]
     },
     {
@@ -801,11 +779,11 @@
       "rule": "A dark scheme is painted with the light value: HostsResolveAlike.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/gui:law:HostsResolveAlike"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/gui:law:HostsResolveAlike"
       ]
     },
     {
@@ -817,11 +795,11 @@
       "rule": "The island's table names a control root by another naming than the sheet's (renamed on one side only): TableNamesOnlySheetClasses.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:TableNamesOnlySheetClasses"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:TableNamesOnlySheetClasses"
       ]
     },
     {
@@ -833,11 +811,11 @@
       "rule": "The module's looks drop a tone, so the sheet lacks it while the island's table still offers it: TableNamesOnlySheetClasses.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:TableNamesOnlySheetClasses"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:TableNamesOnlySheetClasses"
       ]
     },
     {
@@ -865,11 +843,11 @@
       "rule": "A retarget resets velocity to 0, so a value turned mid-flight stops dead: TracesAreSmooth.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:TracesAreSmooth"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:TracesAreSmooth"
       ]
     },
     {
@@ -877,15 +855,15 @@
       "origin": "wf10/motion-gate MOTION-GATE",
       "file": "modules/fluid/motion/track.ergo",
       "from": "Target: to, X0: Pos(k, t), V0: Vel(k, t), Start: t}",
-      "to": "Target: to, X0: k.Target + 0.0 * Pos(k, t), V0: Vel(k, t), Start: t}",
+      "to": "Target: to, X0: k.Target, V0: Vel(k, t), Start: t}",
       "rule": "A retarget starts from the old target, not from where the value is (a jump): TracesAreSmooth.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:TracesAreSmooth"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:TracesAreSmooth"
       ]
     },
     {
@@ -897,11 +875,141 @@
       "rule": "A track's spring runs at twice the clip's frequency (still smooth and settled, but not the clip's motion): TrackIsTheClipSpring.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:TrackIsTheClipSpring"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:TrackIsTheClipSpring"
+      ]
+    },
+    {
+      "name": "fl-scale-step-unlisted",
+      "origin": "board-ui/fluid-scale-by-type",
+      "file": "modules/fluid/token/token.ergo",
+      "from": "[]SpaceStep{P0, P4, P8, P12, P16,",
+      "to": "[]SpaceStep{P0, P4, P8, P16,",
+      "rule": "A space step in the union is dropped from the list of steps, so a caller walking the scale never meets it: SpaceStepsSitOnTheGrid.",
+      "anchor": {
+        "tests": [
+          "modules/fluid/token:law:SpaceStepsSitOnTheGrid"
+        ]
+      },
+      "killers": [
+        "modules/fluid/token:law:SpaceStepsSitOnTheGrid"
+      ]
+    },
+    {
+      "name": "fl-scale-off-grid",
+      "origin": "board-ui/fluid-scale-by-type",
+      "file": "modules/fluid/token/token.ergo",
+      "from": "\tcase P20:\n\t\t20\n",
+      "to": "\tcase P20:\n\t\t22\n",
+      "rule": "A space step off the 4px grid (still rising, so only the grid catches it): SpaceStepsSitOnTheGrid.",
+      "anchor": {
+        "tests": [
+          "modules/fluid/token:law:SpaceStepsSitOnTheGrid"
+        ]
+      },
+      "killers": [
+        "modules/fluid/token:law:SpaceStepsSitOnTheGrid"
+      ]
+    },
+    {
+      "name": "fl-scale-loose-heading",
+      "origin": "board-ui/fluid-scale-by-type",
+      "file": "modules/fluid/token/token.ergo",
+      "from": "Text{Size: 20, Line: 26, Opsz: 22}",
+      "to": "Text{Size: 20, Line: 32, Opsz: 22}",
+      "rule": "A section heading with looser leading than the subsection below it (32/20 > 22/16), so a heading reads airier than prose: LeadingTightensUpTheLadder.",
+      "anchor": {
+        "tests": [
+          "modules/fluid/token:law:LeadingTightensUpTheLadder"
+        ]
+      },
+      "killers": [
+        "modules/fluid/token:law:LeadingTightensUpTheLadder"
+      ]
+    },
+    {
+      "name": "fl-scale-muted-light",
+      "origin": "board-ui/fluid-scale-by-type",
+      "file": "modules/fluid/token/token.ergo",
+      "from": "\tcase Muted:\n\t\tPair{Light: Rgba{V: n500}, Dark: Rgba{V: n400}}",
+      "to": "\tcase Muted:\n\t\tPair{Light: Rgba{V: 0x8a8a8aff}, Dark: Rgba{V: n400}}",
+      "rule": "Muted lightened to #8a8a8a on the light page, about 3.3:1: DefaultContrastMeetsAA.",
+      "anchor": {
+        "tests": [
+          "modules/fluid/token:law:DefaultContrastMeetsAA"
+        ]
+      },
+      "killers": [
+        "modules/fluid/token:law:DefaultContrastMeetsAA"
+      ]
+    },
+    {
+      "name": "fl-scale-weights-collide",
+      "origin": "board-ui/fluid-scale-by-type",
+      "file": "modules/fluid/token/token.ergo",
+      "from": "\tcase Emphasis:\n\t\t500\n",
+      "to": "\tcase Emphasis:\n\t\t400\n",
+      "rule": "WeightOf answers 400 for both Regular and Emphasis, so a tab label loses its weight: EmphasisWeightExceedsRegular (the tab labels print wght 500).",
+      "anchor": {
+        "tests": [
+          "modules/fluid/token:EmphasisWeightExceedsRegular"
+        ]
+      },
+      "killers": [
+        "modules/fluid/token:EmphasisWeightExceedsRegular"
+      ]
+    },
+    {
+      "name": "fl-gui-skin-drops-look",
+      "origin": "board-ui/fluid-gui-skin-and-roles",
+      "file": "modules/fluid/gui/draw.ergo",
+      "from": "\tst.Look = ui.LookFor(f, looksOf(skin.Look))\n",
+      "to": "\tst.Look = ui.BareId()\n",
+      "rule": "A styled box's look is dropped to Bare, so its fill, ink, border, corners, shadow and opacity never reach the frame: DrawProjectsLooksAndLayout (the row's looks are Bare, not the resolved paint).",
+      "anchor": {
+        "tests": [
+          "modules/fluid/gui:law:DrawProjectsLooksAndLayout"
+        ]
+      },
+      "killers": [
+        "modules/fluid/gui:law:DrawProjectsLooksAndLayout"
+      ]
+    },
+    {
+      "name": "fl-gui-skin-collapses-row-to-box",
+      "origin": "board-ui/fluid-gui-skin-and-roles",
+      "file": "modules/fluid/gui/draw.ergo",
+      "from": "\t\t\tui.Row(f, st) {\n",
+      "to": "\t\t\tui.Box(f, st) {\n",
+      "rule": "A box whose look's direction is across collapses to a plain Box, losing its row layout: DrawProjectsLooksAndLayout (the box node is a BoxNode, not a RowNode).",
+      "anchor": {
+        "tests": [
+          "modules/fluid/gui:law:DrawProjectsLooksAndLayout"
+        ]
+      },
+      "killers": [
+        "modules/fluid/gui:law:DrawProjectsLooksAndLayout"
+      ]
+    },
+    {
+      "name": "fl-gui-skin-drops-columnheader-role",
+      "origin": "board-ui/fluid-gui-skin-and-roles",
+      "file": "modules/fluid/a11y/ui.ergo",
+      "from": "\t\toption.Some[ui.Role]{Value: ui.ColumnHeader}\n",
+      "to": "\t\toption.Some[ui.Role]{Value: ui.Generic}\n",
+      "rule": "ColumnHeader maps to ui's Generic, so a table header reads as a generic box and its header role is lost: DrawProjectsLooksAndLayout (the semantic node's role is Generic, not ColumnHeader) and AccessOfGuiIsAccessOfPart.",
+      "anchor": {
+        "tests": [
+          "modules/fluid/gui:law:DrawProjectsLooksAndLayout",
+          "modules/fluid/gui:law:AccessOfGuiIsAccessOfPart"
+        ]
+      },
+      "killers": [
+        "modules/fluid/gui:law:DrawProjectsLooksAndLayout",
+        "modules/fluid/gui:law:AccessOfGuiIsAccessOfPart"
       ]
     }
   ]

@@ -841,6 +841,7 @@ os Self.DirsAreAbsolute	TestStdHostLawsHold
 os Self.PidIsPositive	TestStdHostLawsHold
 os SelfAgreesWithGo	none
 os UserDirFollowsGo	none
+os ExitStatusReturnsZeroAndMapsNonZeroToCode	none
 os/host CPUPercentInvariants	TestStdHostLawsRun
 os/host CmdlineParsing	TestStdHostLawsRun
 os/host FindProcessFindsOrFails	TestStdHostLawsRun
@@ -1002,6 +1003,8 @@ signal QuietRunsBody	TestStdLawsRun
 signal RaisedInOrder	TestStdLawsRun
 signal StatusIsTheShells	TestStdLawsRun
 signal StopEndsBody	TestStdLawsRun
+signal SignalNumberAgreesWithGo	none
+signal WatchIsQuietAndUnwatchOnce	none
 slices AscendLeavesItsArgument	TestStdSlicesLawsRun
 slices AscendOrders	TestStdSlicesLawsRun
 slices AscendPermutes	TestStdSlicesLawsRun
@@ -1439,6 +1442,7 @@ url QueryRoundTrips	TestStdURLLawsRun
 utf8 DecodeInvertsRuneText	none
 utf8 DecodeMovesOn	none
 utf8 InvalidRuneTextIsReplacement	none
+utf8 IsPunctAndIsSymbolAreGos	none
 utf8 RuneCountAddsRune	none
 utf8 RuneCountAtMostLen	none
 utf8 RuneCountOfConcat	none
@@ -1605,4 +1609,7 @@ slices InsertBodyAgrees	none
 time DurationISONativeAgreesWithGo	none
 config NamesNativeAgreeWithGo	none
 toml FromJSONAgreesWithGo	none
+rpc ExitsAgreesWithGo	none
+rpc ParseAgreesWithGo	none
+rpc ReadExitAgreesWithGo	none
 log ContextBodiesReadTheTask	none

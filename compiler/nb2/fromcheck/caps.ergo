@@ -225,7 +225,17 @@ func capType(pb mut Pb, c capRef) int fails Refused {
 	for op in ops {
 		let ft = opType(pb, op.at, op.T, op.sub) catch {
 		case Refused as r:
-			return spoil(pb, i, r)
+			// In lazy mode (Program, which sees every call) an operation
+			// whose type the tier cannot hold (exec.Runner's Start, whose
+			// Running is a host value) keeps a placeholder slot: no call
+			// of it lowers (callOp and opUnheld refuse with why), so
+			// dropUncalled drops the slot and its provider function is
+			// never lowered. Elsewhere the capability stays refused.
+			if !pb.lazy {
+				return spoil(pb, i, r)
+			}
+			pb.unheld = pb.unheld.Put(key+"\t"+op.Name, r.Why)
+			mir.FuncFails(&pb.tab, []int{}, mir.TUnit, []int{})
 		}
 		fs = fs.Append(mir.Field{Name: op.Name, T: ft, Off: 0})
 	}
@@ -415,12 +425,19 @@ func packRow(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[store
 	let mut xs = []int{}
 	let mut ts = []int{}
 	for m in ms {
-		if store.KindOfType(s, m) == store.KParam || store.KindOfType(s, m) == store.KWiredNeeds {
-			if ms.Len() == 1 {
-				// The caller's own row variable: its bundle passes as is.
-				return -1
-			}
-			return refuse("capability: a row argument mixing a row variable and concrete capabilities")
+		if ms.Len() == 1 && (store.KindOfType(s, m) == store.KParam || store.KindOfType(s, m) == store.KWiredNeeds) {
+			// The caller's own row variable: its bundle passes as is.
+			return -1
+		}
+		if store.KindOfType(s, m) == store.KWiredNeeds {
+			return refuse("capability: a row argument mixing wired[T] and other members")
+		}
+		if store.KindOfType(s, m) == store.KParam {
+			// The caller's row variable beside concrete capabilities: the
+			// instance's row argument (typeIn of the row) is flat, so the
+			// caller's bundle passes its capabilities field by field.
+			try unpackRowVar(pb, fb, m, &xs, &ts)
+			continue
 		}
 		let c = try capOf(pb, fb.pkg, m)
 		let ct = try capType(pb, c)
@@ -443,8 +460,9 @@ func packRow(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[store
 // closureCaps is capParams for a closure literal typed by a signature whose
 // type parameters stand for sub: a row variable bound to concrete
 // capabilities takes their bundle, and the literal's body reads each
-// capability from it (OField) under its own key.
-func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int) fails Refused {
+// capability from it (OField) under its own key. own: sig is the
+// literal's own type (fb's frame), not a callee's.
+func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int, own bool) fails Refused {
 	let s = (try typedOf(pb, fb)).S
 	if store.KindOfType(s, row) != store.KRow {
 		return
@@ -453,14 +471,24 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int) fail
 		let c = try capOf(pb, fb.pkg, t)
 		let b = bundleType(pb, s, t, sub)
 		if b < 0 {
+			// A callee's row variable or wired[P] with no row argument has
+			// the callee's positional key (capOf), which the literal's own
+			// frame may hold for another row: refused, never bound. The
+			// literal's own (own) is its frame's, under its own key.
+			let k = store.KindOfType(s, t)
+			if !own && (k == store.KParam || k == store.KWiredNeeds) {
+				return refuse("capability: a closure over a callee row parameter with no row argument")
+			}
 			let l = newLocal(fb, try capType(pb, c))
 			fb.caps = fb.caps.Put(c.key, l)
 			fb.params = fb.params + 1
 			continue
 		}
+		// The bundle is the signature's row variable's (sub's frame); its
+		// key, row:P<i>, names the literal's own frame (fb.subst) in the
+		// body, so only its capabilities are bound here (ownBundles).
 		let l = newLocal(fb, b)
 		fb.params = fb.params + 1
-		fb.caps = fb.caps.Put(c.key, l)
 		for k, f in pb.tab.Types[b].Fields {
 			let key = pb.tab.Types[f.T].Key
 			if !strings.HasPrefix(key, "cap:") {
@@ -471,6 +499,66 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int) fail
 			fb.caps = fb.caps.Put(key[4:key.Len()], part)
 		}
 	}
+	ownBundles(pb, fb, fb.subst)
+}
+
+// ownBundles binds, under row:P<i>, the bundle of each of fb's own row
+// variables bound to concrete capabilities (subst, fb's) whose capabilities
+// are all in scope, packed from them (ORec, in the bundle's order): a
+// literal lowered against a generic callee's signature takes the callee's
+// bundle, whose row variable may share the index of the literal's own.
+func ownBundles(pb mut Pb, fb mut Fb, subst []int) {
+	for i, a in subst {
+		let at = pb.tab.Types[a]
+		if !strings.HasPrefix(at.Key, "row{") {
+			continue
+		}
+		let mut parts = []int{}
+		for f in at.Fields {
+			let fk = pb.tab.Types[f.T].Key
+			if !strings.HasPrefix(fk, "cap:") {
+				continue
+			}
+			match fb.caps.Get(fk[4:fk.Len()]) {
+			case option.Some as l:
+				parts = parts.Append(l.Value)
+			case option.None:
+			}
+		}
+		if parts.Len() == at.Fields.Len() {
+			let d = newLocal(fb, a)
+			emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: parts})
+			fb.caps = fb.caps.Put("row:P\(i)", d)
+		}
+	}
+}
+
+// ownRowSrc passes, inside the instance Mix[Q], one literal needing
+// Q | Second straight to apply[P] (P bound to Q's capabilities and
+// Second) and the same literal bound by a let first; the literal calls f,
+// which takes Q's bundle (Q bound to two capabilities); Mix2[T, Q] passes
+// the direct form where its row variable is its second type parameter
+// and apply's is its first.
+let ownRowSrc = "type Outer {\n\tName() string,\n}\n\ntype Second {\n\tNum() int,\n}\n\ntype O { n string } implements Outer\n\nfunc Name(o O) string { o.n }\n\ntype S2 { k int } implements Second\n\nfunc Num(s S2) int { s.k }\n\nfunc apply[P](g func() string needs P) string needs P { g() + \"!\" }\n\nfunc Mix[Q](f func() string needs Q) string needs Q | Second {\n\tlet k = func() string needs Q | Second { f() + \"/\\(Second.Num())\" }\n\tapply(func() string needs Q | Second { f() + \"/\\(Second.Num())\" }) + \"|\" + apply(k)\n}\n\nfunc Mix2[T, Q](t T, f func() string needs Q) string needs Q | Second {\n\tapply(func() string needs Q | Second { f() + \"/\\(Second.Num())\" })\n}\n\nfunc Main(n int, p string) string {\n\twith context { Outer: O{n: p}, Second: S2{k: n * 3} } {\n\t\tMix(func() string needs Outer | Second { Outer.Name() + \"m\\(Second.Num())\" }) + \"|\" + Mix2(n, func() string needs Outer | Second { Outer.Name() + \"x\\(Second.Num())\" })\n\t}\n}\n"
+
+// LiteralArgumentInAnInstanceReadsItsOwnRow: a function literal passed
+// straight to a generic callee inside an instance reads its own row
+// variable's bundle, not the callee's of the same index: the direct form
+// and the let-bound form run to Go's text for any argument.
+//
+// Kills mutant 'fromcheck-literal-argument-row-not-repacked' (the
+// literal's own bundle left unbound: its row key reads nothing) and
+// 'fromcheck-literal-argument-row-first-capability' (every field of the
+// literal's own bundle packed from its first capability) and
+// 'fromcheck-literal-argument-row-callee-subst' (the own bundles packed
+// from the callee's arguments, not the literal's frame's).
+law LiteralArgumentInAnInstanceReadsItsOwnRow(n int, prefix string) {
+	let k = n % 1000
+	let (out, err) = mixedRowRun(ownRowSrc, k, prefix)
+	assert err == ""
+	let w = "\(k * 3)/\(k * 3)!"
+	assert out == prefix+"m"+w+"|"+prefix+"m"+w+"|"+prefix+"x"+w
+	true
 }
 
 // capMembers is the members of the row, a nested row's (an alias of a
@@ -566,6 +654,7 @@ func capCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, 
 	if k < 0 {
 		return refuse("capability: \(c.key) has no operation \(op)")
 	}
+	try opUnheld(pb, pb.tab.Types[fb.locals[l]].Key+"\t"+op)
 	let tr = (try parsedOf(pb, fb)).Tree
 	let mut argNodes = []dense.ID[syntax.Node]{}
 	for i in 0..syntax.Len(ce.Args) {
@@ -1204,6 +1293,7 @@ func ifaceCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr
 	for o in ops {
 		if o.Name == op {
 			let f = try lowerExpr(pb, fb, x, t)
+			try opUnheld(pb, pb.tab.Types[fb.locals[f]].Key+"\t"+op)
 			let tr = (try parsedOf(pb, fb)).Tree
 			let mut argNodes = []dense.ID[syntax.Node]{}
 			for i in 0..syntax.Len(ce.Args) {
@@ -1227,9 +1317,20 @@ func slotRef(pb mut Pb, op string, pkg int, fn int) int fails Refused {
 	-1 - pb.slots.Len()
 }
 
+// opUnheld refuses the operation op ("cap:<key>\t<op>") with the reason
+// its type was refused, when capType held it as a placeholder.
+func opUnheld(pb mut Pb, op string) fails Refused {
+	match pb.unheld.Get(op) {
+	case option.Some as why:
+		fail refuse(why.Value)
+	case option.None:
+	}
+}
+
 // callOp records that a call names the operation op: the provider
 // functions of op in slots are lowered.
 func callOp(pb mut Pb, op string) fails Refused {
+	try opUnheld(pb, op)
 	if pb.called.Get(op) != option.None {
 		return
 	}
@@ -1465,6 +1566,86 @@ func hasConv(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node]) bool fails Refused {
 		}
 	}
 	false
+}
+
+// unpackRowVar appends to xs, for the caller's row variable m standing in a
+// row argument beside concrete capabilities, each capability of its
+// bundle (an OField of the caller's bundle local), and its type to ts,
+// each type once, in the bundle's order: typeIn's of the row, which
+// expands the variable's argument (rowElems) in its place.
+func unpackRowVar(pb mut Pb, fb mut Fb, m dense.ID[store.TKey], xs mut []int, ts mut []int) fails Refused {
+	let c = try capOf(pb, fb.pkg, m)
+	let l = match fb.caps.Get(c.key) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return refuse("capability: \(c.key) is not in scope")
+	}
+	let b = fb.locals[l]
+	let bt = pb.tab.Types[b]
+	if bt.Kind != mir.KTuple || !strings.HasPrefix(bt.Key, "row{") {
+		return refuse("capability: a row argument mixing an uninstantiated row variable and concrete capabilities")
+	}
+	for k, f in bt.Fields {
+		if slices.Contains(*ts, f.T) {
+			continue
+		}
+		let part = newLocal(fb, f.T)
+		emit(fb, ins(mir.OField, part, l, k, -1))
+		*xs = (*xs).Append(part)
+		*ts = (*ts).Append(f.T)
+	}
+}
+
+// mixedRowSrc forwards Run's caller's row R, bound to two capabilities
+// and to one, beside Extra, which Run's closure provides, to apply's row
+// variable Q: a row argument mixing a row variable and a concrete
+// capability (as http.ObservedHandler[R] passes R | trace.Sink |
+// time.Clock).
+let mixedRowSrc = "type Outer {\n\tName() string,\n}\n\ntype Second {\n\tNum() int,\n}\n\ntype Extra {\n\tTag() string,\n}\n\ntype O { n string } implements Outer\n\nfunc Name(o O) string { o.n }\n\ntype S2 { k int } implements Second\n\nfunc Num(s S2) int { s.k }\n\ntype E { t string } implements Extra\n\nfunc Tag(e E) string { e.t }\n\nfunc apply[Q](f func() string needs Q) string needs Q { f() + \"!\" }\n\nfunc Run[R](tag string, f func() string needs R | Extra) string needs R {\n\tlet c = func() string needs R {\n\t\twith context { Extra: E{t: tag} } {\n\t\t\tapply(f)\n\t\t}\n\t}\n\tc()\n}\n\nfunc Main(n int, p string) string {\n\twith context { Outer: O{n: p}, Second: S2{k: n * 3} } {\n\t\tlet g = Run(p + \"t\", func() string needs Outer | Second | Extra { Outer.Name() + \"/\\(Second.Num())/\" + Extra.Tag() })\n\t\tg + \"|\" + Run(\"u\", func() string needs Outer | Extra { Extra.Tag() + Outer.Name() })\n\t}\n}\n"
+
+// MixedRowVariableAndConcreteCapLowers: a call whose row argument mixes
+// the caller's row variable and a concrete capability passes one flat
+// bundle, the caller's bundle's capabilities in place, and the callee
+// reads each from it: the program lowers and runs to Go's text for any
+// argument.
+//
+// Kills mutant 'fromcheck-mixed-row-cap-drops-row-var' (the caller's
+// row variable's capabilities left out of the bundle) and
+// 'fromcheck-mixed-row-cap-first-field' (each of them read from the
+// bundle's first field).
+law MixedRowVariableAndConcreteCapLowers(n int, prefix string) {
+	let k = n % 1000
+	let (out, err) = mixedRowRun(mixedRowSrc, k, prefix)
+	assert err == ""
+	assert out == prefix+"/\(k * 3)/"+prefix+"t!|u"+prefix+"!"
+	true
+}
+
+// mixedRowRun is the text Main(k, prefix) of the one-file package src
+// gives on the interpreter, or why there is none.
+func mixedRowRun(src string, k int, prefix string) (string, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return ("", "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return ("", "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return ("", "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return ("", "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return ("", "check") }
+		if !r.Checked {
+			return ("", "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return ("", "refused: " + rf.Why)
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(k), interp.V{..interp.IntV(0), S: prefix}})
+		if res.Kind != interp.RValue {
+			return ("", "run \(res.Kind): " + res.Msg)
+		}
+		(res.V.S, "")
+	}
 }
 
 // A derived provider (patterns.md, Provider plans) whose field type's
@@ -1932,4 +2113,96 @@ func derivedDraw(pb mut Pb, fb mut Fb, plan derivedPlan, field int, a int, g int
 	let d = newLocal(fb, u64)
 	emit(fb, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: []int{field, constInt(fb, u64, n)}.Concat(try derivedCaps(pb, fb, plan.fpkg, plan.drawFn))})
 	d
+}
+
+// unheldOpHead is UnheldOperationRefusesOnlyWhenCalled's program before
+// its route: Cap holds Get, which the tier lowers, and Open, whose result
+// H is an extern go type of methods (a host value) the tier cannot hold;
+// Small is the operation type of Open alone, which Cap includes. Impl, a
+// test double, implements both: its Open calls an extern function no
+// native row gives, so lowering it would refuse. Main is use(argc) +
+// route(): use calls Get.
+let unheldOpHead = "extern go example.com/h.H type H {\n\tClose(),\n}\n\nextern go example.com/h.Make func makeH() H\n\ntype Small {\n\tOpen() H,\n}\n\ntype Cap {\n\t..Small,\n\tGet() int,\n}\n\ntype Impl { n int } implements Cap\n\nfunc Get(i Impl) int { i.n }\n\nfunc Open(i Impl) H { makeH() }\n\nfunc use(k int) int needs Cap { Cap.Get() + k }\n\nfunc Main(argc int) int {\n\twith context { Cap: Impl{n: 7} } { use(argc) + route() }\n}\n\n"
+
+// unheldOpRoutes are the routes of UnheldOperationRefusesOnlyWhenCalled:
+// the first calls no unheld operation; the others call Open on the
+// capability, on an interface value, in a function the capability is
+// passed to, and through a narrowing of Cap to Small (a forwarder), whose
+// receiver calls Open or not: the forwarder that would call Cap's Open is
+// itself refused, so the provider's Open is never reached.
+let unheldOpRoutes = []string{
+	"func route() int needs Cap { 0 }\n",
+	"func route() int needs Cap {\n\tlet _ = Cap.Open()\n\t0\n}\n",
+	"func via(c Cap) int {\n\tlet _ = c.Open()\n\t0\n}\n\nfunc route() int { via(Impl{n: 1}) }\n",
+	"func inner() int needs Cap {\n\tlet _ = Cap.Open()\n\t0\n}\n\nfunc route() int needs Cap { inner() }\n",
+	"func small(s Small) int {\n\tlet _ = s.Open()\n\t0\n}\n\nfunc narrow(c Cap) int { small(c) }\n\nfunc route() int { narrow(Impl{n: 1}) }\n",
+	"func small(s Small) int { 0 }\n\nfunc narrow(c Cap) int { small(c) }\n\nfunc route() int { narrow(Impl{n: 1}) }\n",
+}
+
+// unheldOpWhy is the reason capType records for Open, which every call of
+// it is refused with.
+let unheldOpWhy = "type: an extern go type (a host value): m.H = example.com/h.H"
+
+// unheldOpRun is route's program lowered by Program and run on argc in
+// the interpreter: "value N", or "refused: WHY", or why there is neither.
+// With lazy false it lowers use alone, as the per-function tier does.
+func unheldOpRun(route string, argc int, lazy bool) string {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "mod" }
+	mem.WriteFile("/m/p.ergo", unheldOpHead+route) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: " + r.Diagnostics[0].Message
+		}
+		if !lazy {
+			let mut pb = NewPb(p, false)
+			let at = pkgIndex(&pb, "m") catch { case Refused as rf: return "pkg: " + rf.Why }
+			let d = typedAt(&pb, at) catch { case Refused as rf: return "typed: " + rf.Why }
+			for fi, f in d.K.Fns {
+				if syntax.NameText(d.K.Parsed[f.File], f.Name) == "use" {
+					let _ = Func(&pb, at, fi, []int{}) catch {
+					case Refused as rf:
+						return "refused: " + rf.Why
+					}
+					return "lowered"
+				}
+			}
+			return "no use"
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return "refused: " + rf.Why
+		}
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(argc)})
+		if res.Kind != interp.RValue {
+			return "kind:\(res.Kind) msg:\(res.Msg)"
+		}
+		"value \(res.V.N)"
+	}
+}
+
+// UnheldOperationRefusesOnlyWhenCalled: a capability whose operation type
+// the tier cannot hold (a host value's result: exec.Runner's Start) is
+// lowered in Program with that operation as a placeholder
+// slot, so a program that never calls it builds and runs to the Go
+// route's value (7 + argc: Get, then route's 0), and its provider's
+// function for that operation (a test double whose Open calls an extern
+// with no native row) is never lowered. Every call of the operation is
+// refused at build with the reason its type was refused, word for word:
+// on the capability, on an interface value, in a function the capability
+// is passed to, and through a narrowing's forwarder. Outside Program (the
+// per-function tier, lazy false) the capability itself stays refused.
+law UnheldOperationRefusesOnlyWhenCalled(n int) {
+	let k = n % 50
+	let route = if n < 0 { 0 } else { n % unheldOpRoutes.Len() }
+	let want = if route == 0 { "value \(7 + k)" } else { "refused: " + unheldOpWhy }
+	let got = unheldOpRun(unheldOpRoutes[route], k, true)
+	assert got == want
+	let flat = unheldOpRun(unheldOpRoutes[0], k, false)
+	assert flat == "refused: "+unheldOpWhy
+	got == want && flat == "refused: "+unheldOpWhy
 }

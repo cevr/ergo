@@ -984,6 +984,14 @@ func printContext(p mut Printer, contextPos int, failRow dense.Opt[syntax.Node],
 	p.closeBody(rbrace, "}")
 }
 
+// ContextFailsRowPrints: a context header's fails row prints where it
+// stands, before its needs row (CTX).
+law ContextFailsRowPrints(n int) {
+	let src = if n%2 == 1 { "let Ctx=context fails E needs B {A:a}\n" } else { "let Ctx = context fails E needs B { A: a }\n" }
+	let got = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == "let Ctx = context fails E needs B { A: a }\n" && CheckLaws(src) == "ok\n"
+}
+
 func contextEntry(p mut Printer, entry dense.ID[syntax.Node], aligned bool) {
 	let e = syntax.ContextEntryOf(p.P.Tree, entry)
 	if e.Replace >= 0 {
@@ -1563,6 +1571,14 @@ func expr1(p mut Printer, x dense.ID[syntax.Node], depth int) {
 	} else if k == syntax.KTupleExpr {
 		p.tupleExpr(x, depth)
 	}
+}
+
+// MutSpellsTheBorrow: format writes a write-in-place mode, the mut T
+// spelling, as written, not as a plain indirection (MODES-1, q169).
+law MutSpellsTheBorrow(n int) {
+	let src = if n%2 == 1 { "func f(a mut Box){g(a)}\n" } else { "func f(a mut Box) { g(a) }\n" }
+	let got = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == "func f(a mut Box) { g(a) }\n" && CheckLaws(src) == "ok\n"
 }
 
 // NumberSelectorKeepsBlank: a selector on an integer or float literal keeps

@@ -10,17 +10,20 @@ import strconv
 import strings
 
 // HostFrame is one line the host writes: open a session, eval a cell, the
-// result of a host call, cut a cell, replay a recorded log, close; or a line
-// the worker cannot read.
-type HostFrame = OpenFrame{Session string, Clock int64, Seed int64} | EvalFrame{Cell string, Code string, Tools []string} | ResultFrame{Call string, Ok bool, Value json.Value, Error string} | CutFrame{Cell string, Reason string} | ReplayFrame{Frames []HostFrame} | CloseFrame{} | BadFrame{Reason string}
+// result of a host call, cut a cell, replay a recorded log, ask for the
+// session's globals, give a fresh worker the globals another stored, close;
+// or a line the worker cannot read.
+type HostFrame = OpenFrame{Session string, Clock int64, Seed int64} | EvalFrame{Cell string, Code string, Tools []string, Given Given} | ResultFrame{Call string, Ok bool, Value json.Value, Error string} | CutFrame{Cell string, Reason string} | ReplayFrame{Frames []HostFrame} | SnapshotFrame{} | RestoreFrame{Bindings []Binding} | CloseFrame{} | BadFrame{Reason string}
 
 // Event is what one frame the worker writes says about its cell (or, for
-// ready, replayed, and a session error, the session): it is ready to serve
-// the session, it replayed a log, it started, it printed text, it made a host
-// call, a call settled, it waits on its open calls, it ended (with its value
-// or its error message, and the bindings it wrote), it was cut, or the worker
-// refused a frame.
-type Event = Ready{Session string} | Replayed{Session string, Bindings []string, Open []string} | Started{} | Output{Text string} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Bindings []string, Lost []string} | CutOut{Open []string} | Refused{Kind string, Message string}
+// ready, replayed, stored, restored, and a session error, the session): it
+// is ready to serve the session (and keeps its globals across a restart), it
+// replayed a log, it started, it printed text, it made a host call, a call
+// settled, it waits on its open calls, it ended (with its first value, every
+// value it returned, or its error message, and the bindings it wrote), it
+// was cut, it stored the session's globals, it restored globals, or the
+// worker refused a frame.
+type Event = Ready{Session string} | Replayed{Session string, Bindings []string, Open []string} | Started{} | Output{Text string} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Values []json.Value, Bindings []string, Lost []string} | CutOut{Open []string} | Stored{Bindings []Binding, Omitted []Omission} | Restored{Names []string} | Refused{Kind string, Message string}
 
 // Frame is one frame the worker writes: its sequence number (1, 2, 3, ... per
 // process, no gaps), its cell, and its event.
@@ -51,7 +54,7 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 		return OpenFrame{Session: text(member(o, "session")), Clock: integer(member(o, "clock")), Seed: integer(member(o, "seed"))}
 	}
 	if t == "eval" {
-		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools"))}
+		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools")), Given: Given{ComputeMs: computeLimit(member(o, "limits"))}}
 	}
 	if t == "result" {
 		return ResultFrame{Call: text(member(o, "call")), Ok: truth(member(o, "ok")), Value: member(o, "value"), Error: text(member(o, "error"))}
@@ -79,10 +82,57 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 			return BadFrame{Reason: "replay frames must be an array"}
 		}
 	}
+	if t == "snapshot" {
+		return SnapshotFrame
+	}
+	if t == "restore" {
+		match member(o, "bindings") {
+		case json.Array as a:
+			let mut bs = []Binding{}
+			for item in a.Items {
+				match item {
+				case json.Object as bo:
+					// The restore keeps its cost: the frame is decoded as a tree and
+					// each value is written back to text here (until a restore reads
+					// the frame's spans).
+					bs = bs.Append(Binding{Name: text(member(bo, "name")), Value: json.ParseRaw(member(bo, "value"))})
+				case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+					return BadFrame{Reason: "a restore binding must be an object"}
+				}
+			}
+			return RestoreFrame{Bindings: bs}
+		case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+			return BadFrame{Reason: "restore bindings must be an array"}
+		}
+	}
 	if t == "close" {
 		return CloseFrame
 	}
 	BadFrame{Reason: "unknown frame type: " + t}
+}
+
+// computeLimit is the milliseconds of compute an eval's limits give its cell
+// (limits.computeMs, a whole number above 0); 0, no bound, for any other.
+func computeLimit(limits json.Value) int {
+	match limits {
+	case json.Object as o:
+		let ms = integer(member(o, "computeMs"))
+		if ms > 0 { int(ms) } else { 0 }
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		0
+	}
+}
+
+// AnEvalCarriesItsComputeLimit: an eval line's limits.computeMs reaches its
+// frame, and an eval without limits has no bound.
+law AnEvalCarriesItsComputeLimit(ms int where 0 <= ms && ms <= 86400000, withLimits bool) {
+	let limits = if withLimits { ",\"limits\":{\"computeMs\":" + strconv.Itoa(ms) + ",\"outputChars\":65536}" } else { "" }
+	match ReadHost("{\"type\":\"eval\",\"cell\":\"c\",\"code\":\"return 1\",\"tools\":[]" + limits + "}") {
+	case EvalFrame as e:
+		e.Given.ComputeMs == (if withLimits { ms } else { 0 })
+	case OpenFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
+		false
+	}
 }
 
 // Line is the frame's text: one JSON object, its members in a fixed order.
@@ -90,7 +140,7 @@ func Line(f Frame) string {
 	let head = "{\"seq\":" + strconv.Itoa(f.Seq) + ",\"cell\":" + Quote(f.Cell) + ",\"type\":"
 	match f.Event {
 	case Ready as r:
-		head + "\"ready\",\"session\":" + Quote(r.Session) + "}"
+		head + "\"ready\",\"session\":" + Quote(r.Session) + ",\"snapshot\":true}"
 	case Replayed as r:
 		head + "\"replayed\",\"session\":" + Quote(r.Session) + ",\"bindings\":" + quoteAll(r.Bindings) + ",\"open\":" + quoteAll(r.Open) + "}"
 	case Started:
@@ -105,9 +155,21 @@ func Line(f Frame) string {
 		head + "\"yielded\",\"open\":" + quoteAll(y.Open) + "}"
 	case Ended as e:
 		let status = if e.Ok { "ok" } else { "error" }
-		head + "\"ended\",\"status\":" + Quote(status) + ",\"value\":" + Raw(e.Value) + ",\"bindings\":" + quoteAll(e.Bindings) + ",\"lost\":" + quoteAll(e.Lost) + "}"
+		head + "\"ended\",\"status\":" + Quote(status) + ",\"value\":" + Raw(e.Value) + ",\"values\":" + rawAll(e.Values) + ",\"bindings\":" + quoteAll(e.Bindings) + ",\"lost\":" + quoteAll(e.Lost) + "}"
 	case CutOut as c:
 		head + "\"cut\",\"open\":" + quoteAll(c.Open) + ",\"maps\":[]}"
+	case Stored as st:
+		let mut kept = []string{}
+		for b in st.Bindings {
+			kept = kept.Append("{\"name\":" + Quote(b.Name) + ",\"value\":" + b.Value.String() + "}")
+		}
+		let mut omitted = []string{}
+		for o in st.Omitted {
+			omitted = omitted.Append("{\"name\":" + Quote(o.Name) + ",\"reason\":" + Quote(ReasonWord(o.Reason)) + "}")
+		}
+		head + "\"stored\",\"bindings\":[" + strings.Join(kept, ",") + "],\"omitted\":[" + strings.Join(omitted, ",") + "]}"
+	case Restored as r:
+		head + "\"restored\",\"names\":" + quoteAll(r.Names) + "}"
 	case Refused as r:
 		head + "\"error\",\"kind\":" + Quote(r.Kind) + ",\"message\":" + Quote(r.Message) + "}"
 	}
@@ -118,6 +180,14 @@ func Quote(s string) string { json.Encode(json.Codec[string]{MaxBytes: 0, MaxDep
 
 // Raw is v's JSON text.
 func Raw(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
+
+func rawAll(list []json.Value) string {
+	let mut parts = []string{}
+	for v in list {
+		parts = parts.Append(Raw(v))
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
 
 func quoteAll(list []string) string {
 	let mut parts = []string{}

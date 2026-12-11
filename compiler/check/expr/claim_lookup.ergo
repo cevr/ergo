@@ -1,3 +1,4 @@
+import compiler/check/bind
 import compiler/check/infer
 import compiler/check/store
 import compiler/check/types
@@ -224,6 +225,67 @@ func claimLookup(s mut store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], nam
 		}
 	}
 	ClaimAmbiguous{Labels: labels, UsedImports: used}
+}
+
+// ClaimLookupIgnoresSiblingImports: function-form claim lookup sees
+// only packages directly imported by the current file, never
+// sibling-file imports (NO-PRELUDE section 4 L3 (E)).
+test ClaimLookupIgnoresSiblingImports {
+	let exta = "type Summable { Sum() int }\nfunc Sum(xs []int) int implements Summable { 1 }\n"
+	let a = "import exta\nfunc FromA(xs []int) int { xs.Sum() }\n"
+	let b = "func FromB(xs []int) int { xs.Sum() }\n"
+	assert claimDiags([]string{a, b}, []string{"exta"}, []string{exta}) == "1 \(strings.Index(b, "Sum")) S104 []int has no field or method Sum"
+	assert claimDiags([]string{a}, []string{"exta"}, []string{exta}) == ""
+}
+
+// ClaimLookupAmbiguousIsDiagnosed: when two directly-imported
+// packages provide an applicable claim, the checker diagnoses
+// deterministic S108 rather than picking the first (NO-PRELUDE section 4
+// L3 (E)).
+test ClaimLookupAmbiguousIsDiagnosed {
+	let exta = "type Summable { Sum() int }\nfunc Sum(xs []int) int implements Summable { 1 }\n"
+	let extb = "type Totalable { Sum() int }\nfunc Sum(xs []int) int implements Totalable { 2 }\n"
+	let src = "import exta\nimport extb\nfunc AmbiguousSum(xs []int) int { xs.Sum() }\n"
+	let got = claimDiags([]string{src}, []string{"exta", "extb"}, []string{exta, extb})
+	assert strings.Contains(got, "S108") && strings.Contains(got, "exta.Sum") && strings.Contains(got, "extb.Sum")
+	assert claimDiags([]string{"import exta\nfunc OneSum(xs []int) int { xs.Sum() }\n"}, []string{"exta"}, []string{exta}) == ""
+}
+
+// claimDiags is the diagnostics Check finds in a package of mainSrcs
+// with the dep packages at depPaths built from depSrcs, each
+// "FILE OFFSET CODE MESSAGE", one per line.
+func claimDiags(mainSrcs []string, depPaths []string, depSrcs []string) string {
+	let mut ifaces = []types.Iface{}
+	let mut deps = []Dep{}
+	let mut frozen = []store.Frozen{}
+	for i, path in depPaths {
+		let files = []bind.File{bind.File{Name: "\(path).ergo", Parsed: syntax.Parse(depSrcs[i])}}
+		let ps = bind.BuildParents(files)
+		let (bound, u) = bind.Bind(bind.Collect(path, files), []store.Frozen{}, ps, files, 1)
+		let mut ds = bound
+		let dk = Load(&ds, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+		ifaces = ifaces.Append(types.Interface(ds, dk.Parsed, dk.Kinds, dk.Ext, dk.Foreign, []types.Iface{}))
+		deps = deps.Append(Dep{Path: path, S: ds, K: dk})
+		frozen = frozen.Append(store.Freeze(ds))
+	}
+	let mut files = []bind.File{}
+	for i, src in mainSrcs {
+		files = files.Append(bind.File{Name: "f\(i).ergo", Parsed: syntax.Parse(src)})
+	}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("main", files), frozen, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, ifaces), []types.Foreign{}, ifaces, false)
+	let k = WithDeps(k0, deps)
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(d.File) \(syntax.NodePos(files[d.File].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.File) \(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
 }
 
 func typeText(s store.Store, k Pkg, t Typer, ty dense.ID[store.TKey]) string {

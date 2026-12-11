@@ -818,7 +818,7 @@ func lintStoredOf(run CheckRun, key string) option.Option[lintRun] {
 // other from disk), whether each workspace rule's ratchet held, and the
 // fixes of SilentFixes' rules by the file (as lint names it) they edit.
 func lintCompute(run CheckRun, workDir string, environ []string, exe string, paths []string, conf lint.Configuration, glossaries Map[string, string], done Map[string, lintPackageRead]) (lintRun, bool, Map[string, []lint.Fix], []lint.Hoist) fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes | io.Stderr {
-	let opts = LintOptions{Paths: paths, Presets: []string{}, LintConfig: "", LintConfigSet: false, Rules: []string{}, Gate: 0.0, GateSet: false, Strict: false, Json: false, Fresh: false, Jobs: run.Workers, Help: false, HelpAll: false, SelfExe: exe}
+	let opts = LintOptions{Paths: paths, Presets: []string{}, LintConfig: "", LintConfigSet: false, Rules: []string{}, Gate: 0.0, GateSet: false, Strict: false, Json: false, Fresh: false, Jobs: run.Workers, StdDir: "", Help: false, HelpAll: false, SelfExe: exe}
 	let wantWorkspace = lint.WorkspaceRulesOn(conf)
 	let loaded = try loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf), copystore.None(), done)
 	let res = if wantWorkspace { lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace) } else { lint.Run(conf, loaded.Input) }

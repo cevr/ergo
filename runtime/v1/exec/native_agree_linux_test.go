@@ -39,7 +39,7 @@ import (
 
 // nativeHostSources are the C files of host_test.c's driver
 // (compiler/nativert's Makefile, HOST_SRCS and host_test.c).
-var nativeHostSources = []string{"ergo_sys.c", "ergo_thread.c", "ergo_alloc.c", "ergo_rc.c", "ergo_rc_alloc.c", "ergo_io.c", "ergo_sys_fs.c", "ergo_fs.c", "ergo_os.c", "ergo_exec.c", "host_test.c"}
+var nativeHostSources = []string{"ergo_sys.c", "ergo_thread.c", "ergo_alloc.c", "ergo_rc.c", "ergo_rc_alloc.c", "ergo_io.c", "ergo_sys_fs.c", "ergo_fs.c", "ergo_os.c", "ergo_exec.c", "ergo_queue.c", "ergo_desc.c", "ergo_task.c", "ergo_ref.c", "ergo_map.c", "ergo_std.c", "host_test.c"}
 
 // nativeHostDriver builds host_test.c's driver. It builds C because the
 // primitives make direct system calls: no in-process check reaches them.

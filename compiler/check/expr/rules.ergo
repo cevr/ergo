@@ -43,6 +43,24 @@ func predeclared(s store.Store, k Pkg, text string) bool {
 	p >= 0 && inScope(k.Deps[p].S, text) && !receiverOp(k.Deps[p], text)
 }
 
+// UniverseNamesAreDeclared: a universe name a package does not declare
+// (len) is no unknown name.
+test UniverseNamesAreDeclared {
+	assert typerDiags("func f(xs []int) int { len(xs) }\n") == ""
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("func f() int { 1 }\n")}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	assert predeclared(s, k, "len") && predeclared(s, k, "hash") && predeclared(s, k, "error") && predeclared(s, k, "MakeSlice") && !predeclared(s, k, "nosuchname")
+}
+
+// ImportNamesAreDeclared: an import's name is in the package's scope,
+// so a bare import name is no unknown name.
+test ImportNamesAreDeclared {
+	assert typerDiags("import option\nfunc f() int { let x = option; 1 }\n") == ""
+}
+
 // receiverOp is whether text names an operation of the language, a
 // function of the prelude's builtin.ergo, reached from a receiver
 // (xs.Append(x)) and not a name in scope. MakeSlice, the one called by
@@ -57,6 +75,41 @@ func receiverOp(d Dep, text string) bool {
 		i = d.K.sameName[i]
 	}
 	false
+}
+
+// ReceiverOperationIsNoNameInScope: a receiver operation of the
+// prelude's builtin.ergo (Append) is no name in scope: a bare Append
+// is S104 at the name, reached only by the dot form.
+test ReceiverOperationIsNoNameInScope {
+	let src = "import prelude\nfunc f(xs []int) []int { Append(xs, 1) }\n"
+	assert receiverOpDiags(src) == "\(strings.Index(src, "Append")) S104 unknown name Append; the prelude function Append is reached only by the dot form, xs.Append(x)"
+}
+
+// receiverOpDiags is typerDiags on src with a synthetic prelude dep
+// whose builtin.ergo declares Append, as the loaded prelude does.
+func receiverOpDiags(src string) string {
+	let depFiles = []bind.File{bind.File{Name: "builtin.ergo", Parsed: syntax.Parse("func Append(xs []int, x int) []int { xs }\n")}}
+	let depPs = bind.BuildParents(depFiles)
+	let (depBound, depU) = bind.Bind(bind.Collect("prelude", depFiles), []store.Frozen{}, depPs, depFiles, 1)
+	let mut ds = depBound
+	let dk = Load(&ds, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifc = types.Interface(ds, dk.Parsed, dk.Kinds, dk.Ext, dk.Foreign, []types.Iface{})
+	let dep = Dep{Path: "prelude", S: ds, K: dk}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(ds)}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{ifc}), []types.Foreign{}, []types.Iface{ifc}, false)
+	let k = WithDeps(k0, []Dep{dep})
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
 }
 
 // inScope is whether s's package scope declares text.
@@ -130,6 +183,25 @@ func assignsImmutable(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) bo
 	}
 }
 
+// AssignmentToImmutableLetIsRefused: an assignment rooted at a binder
+// no let mut declares is S108 at the target.
+test AssignmentToImmutableLetIsRefused {
+	let src = "func f() int { let x = 1; x = 2; x }\n"
+	assert typerDiags(src) == "\(strings.Index(src, "x = 2")) S108 x cannot be reassigned; declare x with let mut"
+}
+
+// LetMutLocalMayBeAssigned: a let mut local may be assigned.
+test LetMutLocalMayBeAssigned {
+	assert typerDiags("func f() int { let mut x = 1; x = 2; x }\n") == ""
+}
+
+// WriteThroughPointerIsAllowed: a write through a pointer changes the
+// pointee, not the binder, so a field of an immutable pointer parameter
+// may be written.
+test WriteThroughPointerIsAllowed {
+	assert typerDiags("type Rec { V int }\nfunc f(p *Rec) int { p.V = 2; p.V }\n") == ""
+}
+
 // assignRootOf is the expression the target y starts from, through
 // parentheses, fields and indexes (bindings.go assignRoot).
 func assignRootOf(tr syntax.Tree, y dense.ID[syntax.Node]) dense.ID[syntax.Node] {
@@ -145,6 +217,13 @@ func assignRootOf(tr syntax.Tree, y dense.ID[syntax.Node]) dense.ID[syntax.Node]
 		}
 	}
 	x
+}
+
+// DeepTargetIsRootedAtItsLet: a target is rooted through every field
+// and index, so p.A.B = 1 of an immutable p is S108 (D-D1).
+test DeepTargetIsRootedAtItsLet {
+	let src = "type Rec { V int }\ntype Outer { R Rec }\nfunc f() int { let o = Outer{R: Rec{V: 1}}; o.R.V = 2; o.R.V }\n"
+	assert typerDiags(src) == "\(strings.Index(src, "o.R.V = 2")) S108 o is immutable, and so are its fields and elements; declare o with let mut"
 }
 
 // rootOtherText names the root of an assignment target that is neither a
@@ -190,6 +269,16 @@ func immutableMessage(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
 	case _:
 		""
 	}
+}
+
+// WholeReassignmentIsNotAFieldWrite: reassigning the whole binder says
+// 'cannot be reassigned'; a field or element of an immutable root says
+// 'is immutable, and so are its fields and elements' (D9).
+test WholeReassignmentIsNotAFieldWrite {
+	let whole = "func f() int { let x = 1; x = 2; x }\n"
+	let field = "type Rec { V int }\nfunc f() int { let o = Rec{V: 1}; o.V = 2; o.V }\n"
+	assert typerDiags(whole) == "\(strings.Index(whole, "x = 2")) S108 x cannot be reassigned; declare x with let mut"
+	assert typerDiags(field) == "\(strings.Index(field, "o.V = 2")) S108 o is immutable, and so are its fields and elements; declare o with let mut"
 }
 
 func packageLetAssigned(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
@@ -256,6 +345,14 @@ func letMut(k Pkg, at dense.ID[store.PNode]) bool {
 	}
 }
 
+// LetWithoutMutIsImmutable: a let without mut is immutable, so its
+// reassignment is S108 and a let mut's is not.
+test LetWithoutMutIsImmutable {
+	let src = "func f() int { let x = 1; x = 2; x }\n"
+	assert typerDiags(src) == "\(strings.Index(src, "x = 2")) S108 x cannot be reassigned; declare x with let mut"
+	assert typerDiags("func f() int { let mut x = 1; x = 2; x }\n") == ""
+}
+
 // arity reports the call x when it passes n arguments to np parameters
 // (sigParts has already left out a CallSite the call does not pass).
 // arity reports a call x of n arguments to np parameters, recv of each
@@ -267,6 +364,20 @@ func arity(k Pkg, t mut Typer, x dense.ID[syntax.Node], n int, np int, recv int)
 		let few = if n < np { "not enough" } else { "too many" }
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(few) arguments: want \(np - recv), have \(n - recv)"})
 	}
+}
+
+// TooManyArgumentsAreRefused: a call passes its callee's count of
+// arguments; too many is S108 at the call.
+test TooManyArgumentsAreRefused {
+	let src = "func g(a int) int { a }\nfunc f() int { g(1, 2) }\n"
+	assert typerDiags(src) == "\(strings.Index(src, "g(1")) S108 too many arguments: want 1, have 2"
+}
+
+// TooFewArgumentsAreRefused: a call of too few arguments is S108 at
+// the call.
+test TooFewArgumentsAreRefused {
+	let src = "func g(a int) int { a }\nfunc f() int { g() }\n"
+	assert typerDiags(src) == "\(strings.Index(src, "g()")) S108 not enough arguments: want 1, have 0"
 }
 
 func removedBuiltinForm(name string) string {

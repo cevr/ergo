@@ -77,6 +77,51 @@ func SameNames(k []syntax.Parsed) []Diag {
 	out
 }
 
+func sameNamesOf(src string) []Diag {
+	SameNames([]syntax.Parsed{syntax.Parse(src)})
+}
+
+// DuplicatePlainFunctionNameIsRefused: later functions of a plain name
+// are S108, since functions share a name only as members of distinct
+// local types plus one plain function. Seed n picks the name.
+law DuplicatePlainFunctionNameIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = []string{"F", "Pick", "Go"}[m%3]
+	let src = "func \(name)() int { 1 }\n\nfunc \(name)() int { 2 }\n"
+	let got = sameNamesOf(src)
+	let mut ok = got.Len() == 1
+	for g in got {
+		ok = ok && g.Code == CodeType && g.Message == "\(name) is already declared in this package; functions share a name only when each one's first parameter is a distinct named type declared in this package, and one other may be a plain function (types.md, Methods 3)"
+	}
+	ok
+}
+
+// VariantOwnedFunctionsShareAName: a variant declared in a union is a
+// named type of the package, so functions first-parameterised by distinct
+// variants share a name validly. Seed n picks the variant names.
+law VariantOwnedFunctionsShareAName(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let pair = m % 2
+	let v1 = if pair == 0 { "Some" } else { "Left" }
+	let v2 = if pair == 0 { "None" } else { "Right" }
+	let src = "type U = \(v1){ n int } | \(v2){ n int }\n\nfunc Pick(p \(v1)) int { 1 }\n\nfunc Pick(p \(v2)) int { 2 }\n"
+	sameNamesOf(src).Len() == 0
+}
+
+// BuiltinOwnedFunctionsShareAName: built-in receiver kinds key their
+// operations apart, so functions first-parameterised by distinct builtin
+// types share a name validly. Seed n picks the builtin pair.
+law BuiltinOwnedFunctionsShareAName(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let w = m % 2
+	let src = if w == 0 {
+		"func Pick(p []int) int { 1 }\n\nfunc Pick(p Map[string, int]) int { 2 }\n"
+	} else {
+		"func Pick(p int) int { 1 }\n\nfunc Pick(p string) int { 2 }\n"
+	}
+	sameNamesOf(src).Len() == 0
+}
+
 func sameValid(gs []sameFunc) bool {
 	let mut keys = Map[string, bool]{}
 	let mut plains = 0

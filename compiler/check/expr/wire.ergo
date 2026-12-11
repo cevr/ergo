@@ -159,6 +159,161 @@ law WiredNeedsAreTheirArgumentsCapabilities(n int) {
 	got == []string{"\(store.KNamed) ", "", "\(store.KWiredNeeds) "}
 }
 
+// wireTestForeigns are the prelude codec errors a decode law's package
+// declares as its foreign types.
+func wireTestForeigns() []types.Foreign {
+	let mut out = []types.Foreign{}
+	for n in []string{"WireWrongKind", "WireMissingField", "WireUnknownTag", "Unsatisfied", "BadHost"} {
+		out = out.Append(types.Foreign{Qual: "-", Name: n, Arity: 0, Path: "prelude", Print: n, Key: n, Variants: []int{}, VarArgs: [][]int{}})
+	}
+	out
+}
+
+// wireRowNames is the text of each type in row, joined by commas.
+func wireRowNames(s store.Store, k Pkg, row []dense.ID[store.TKey]) string {
+	let mut out = ""
+	for e in row {
+		out = out + types.Text(s, types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, e) + ","
+	}
+	out
+}
+
+// wireCheckedTypes is src checked in a package declaring wireTestForeigns,
+// with its store, package and typer.
+func wireCheckedTypes(src string) (store.Store, Pkg, Typer) {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, wireTestForeigns(), []types.Iface{}, false)
+	let t = Check(&s, k)
+	(s, k, t)
+}
+
+// DecodeRowsAreTheirWireForms: decode[T](r)'s recorded row is WireWrongKind
+// always, WireMissingField for a record with fields or a union,
+// WireUnknownTag for a union, Unsatisfied for a refined type, and the
+// row of each by-name ParseX it reaches; an empty record misses nothing.
+law DecodeRowsAreTheirWireForms(n int) {
+	let src = "type Port int where 1 <= it && it <= 65535\n\ntype Host { name string }\n\ntype BadHost { Text string }\n\nfunc ParseHost(s string) Host fails BadHost {\n\tif s == \"\" { return BadHost{Text: s} }\n\tHost{name: s}\n}\n\nfunc Wire(h Host) string { h.name }\n\ntype Up { At Host, Port Port }\n\ntype Down {}\n\ntype State = Up | Down\n\ntype Flags { On bool }\n\ntype Empty {}\n\ntype Reader {}\n\nfunc flags(r Reader) Flags fails WireWrongKind { decode[Flags](r) }\n\nfunc portOf(r Reader) Port fails WireWrongKind { decode[Port](r) }\n\nfunc state(r Reader) State fails WireWrongKind | WireMissingField | WireUnknownTag | Unsatisfied | BadHost { decode[State](r) }\n\nfunc empty(r Reader) Empty fails WireWrongKind { decode[Empty](r) }\n\nfunc up(r Reader) Up fails WireWrongKind { decode[Up](r) }\n\nfunc drawn() int { \(n) }\n"
+	let (s, k, t) = wireCheckedTypes(src)
+	let mut got = []string{}
+	for r in t.Decodes {
+		got = got.Append(wireRowNames(s, k, r.Errs))
+	}
+	got == []string{"WireWrongKind,WireMissingField,", "WireWrongKind,Unsatisfied,", "WireWrongKind,WireMissingField,WireUnknownTag,BadHost,Unsatisfied,", "WireWrongKind,", "WireWrongKind,WireMissingField,BadHost,Unsatisfied,"}
+}
+
+// WiredParameterDecodesAsWired: decode[T](r) inside a generic whose
+// parameter is a wire type records wired[T] in its row (Codecs 2).
+law WiredParameterDecodesAsWired(n int) {
+	let src = "type Reader {}\n\nfunc gen[T wire](r Reader) T fails wired[T] { decode[T](r) }\n\nfunc drawn() int { \(n) }\n"
+	let (s, k, t) = wireCheckedTypes(src)
+	let mut got = []string{}
+	for r in t.Decodes {
+		got = got.Append(wireRowNames(s, k, r.Errs))
+	}
+	got == []string{"WireWrongKind,wired[P0],"}
+}
+
+// WiredCallTakesItsArgumentsRow: an instance of a generic whose fails
+// row writes wired[T] replaces wired[T] by the row of decode[A], A the
+// type argument (Codecs 2; q80).
+law WiredCallTakesItsArgumentsRow(n int) {
+	let src = "type Reader {}\n\ntype Flags { On bool }\n\nfunc gen[T wire](r Reader) T fails wired[T] { decode[T](r) }\n\nfunc useGen(r Reader) Flags fails WireWrongKind { gen[Flags](r) }\n\nfunc drawn() int { \(n) }\n"
+	let (s, k, t) = wireCheckedTypes(src)
+	let mut got = []string{}
+	for r in t.Wired {
+		got = got.Append(wireRowNames(s, k, r.Errs))
+	}
+	got == []string{"WireWrongKind,WireMissingField,"}
+}
+
+// WiredNameCalledIsNotAFunction: wired is a predeclared former that
+// records no use; wired(...) as a call is diagnosed (Codecs 2, 8).
+law WiredNameCalledIsNotAFunction(n int) {
+	let src = "func badWire() int { wired(\(n)) }\n"
+	let (_, _, t) = wireCheckedTypes(src)
+	let mut found = false
+	for d in t.LookupDiags {
+		found = found || d.Message == "wired[T] is a row, not a function: write it in a fails or needs row (types.md, Codecs 2, 8)"
+	}
+	found
+}
+
+// OptionDecodesAsAUnion: an Option is a union on the wire, so its
+// decode row holds WireMissingField and WireUnknownTag (Codecs 2).
+law OptionDecodesAsAUnion(n int) {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("func f() {}\n")}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let foreigns = wireTestForeigns().Append(types.Foreign{Qual: "option", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}, VarArgs: [][]int{}})
+	let k = Load(&s, files, u, ps, []types.Ext{}, foreigns, []types.Iface{}, false)
+	let mut optAt = -1
+	let mut wrongKind = store.TForeign(&s, 0)
+	for i, f in k.Foreign {
+		if f.Name == "Option" {
+			optAt = i
+		}
+		if f.Name == "WireWrongKind" {
+			wrongKind = store.TForeign(&s, i)
+		}
+	}
+	let pick = ((n % 5) + 5) % 5
+	let ty = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(optAt)}, []dense.ID[store.TKey]{store.TBasic(&s, 20+pick)})
+	let mut w = wireWalk{row: []dense.ID[store.TKey]{wrongKind}, seen: []dense.ID[store.TKey]{}, ok: true}
+	let t = Check(&s, k)
+	wireEach(&s, k, t, &w, ty)
+	w.ok && optAt >= 0 && wireRowNames(s, k, w.row) == "WireWrongKind,WireMissingField,WireUnknownTag,"
+}
+
+// OnlyBasicsHaveBasicOrdinals: a basic type's ordinal is its own, and
+// every other kind's is -1, whatever word its key holds.
+law OnlyBasicsHaveBasicOrdinals(n int) {
+	let mut s = store.New("p", []string{})
+	let pick = ((n % 20) + 20) % 20
+	let basic = store.TBasic(&s, pick)
+	store.BasicOrdinal(&s, basic) == pick && store.BasicOrdinal(&s, store.TSlice(&s, basic)) == -1 && store.BasicOrdinal(&s, store.TTuple(&s, []dense.ID[store.TKey]{basic})) == -1 && store.BasicOrdinal(&s, store.TRow(&s, []dense.ID[store.TKey]{basic})) == -1 && store.BasicOrdinal(&s, store.TParam(&s, 0)) == -1
+}
+
+// SubstSplicesBoundRows: a row parameter bound to a row splices its
+// elements into the row it stands in; rows do not nest.
+law SubstSplicesBoundRows(n int) {
+	let mut s = store.New("p", []string{})
+	let pick = ((n % 10) + 10) % 10
+	let a = store.TBasic(&s, 20+pick)
+	let b = store.TBasic(&s, 30+pick)
+	let c = store.TBasic(&s, 40+pick)
+	let bound = store.TRow(&s, []dense.ID[store.TKey]{a, b})
+	let t = store.TRow(&s, []dense.ID[store.TKey]{store.TParam(&s, 0), c})
+	let u = store.TSubst(&s, t, []dense.ID[store.TKey]{bound})
+	let ops = store.OperandsOf(s, u)
+	store.KindOfType(s, u) == store.KRow && ops.Len() == 3 && ops[0] == a && ops[1] == b && ops[2] == c
+}
+
+// PortKeepsFailsAndNeedsApart: a ported signature keeps its fails row
+// and its needs row apart, in their places.
+law PortKeepsFailsAndNeedsApart(n int) {
+	let mut ds = store.New("src", []string{})
+	let mut s = store.New("dst", []string{})
+	let pick = ((n % 10) + 10) % 10
+	let f1 = store.TBasic(&ds, 20+pick)
+	let f2 = store.TBasic(&ds, 30+pick)
+	let need = store.TBasic(&ds, 40+pick)
+	let sig = store.TSigWith(&ds, []dense.ID[store.TKey]{store.TBasic(&ds, 2)}, store.TBasic(&ds, 3), store.TRow(&ds, []dense.ID[store.TKey]{f1, f2}), store.TRow(&ds, []dense.ID[store.TKey]{need}), false)
+	let moved = types.Port(&s, []types.Iface{}, []types.Foreign{}, ds, "src", func(ref store.XRef) option.Option[types.DeclIdentity] { option.None }, []types.Foreign{}, sig)
+	match moved {
+	case option.Some[dense.ID[store.TKey]] as m:
+		let ops = store.OperandsOf(s, m.Value)
+		let errOps = store.OperandsOf(s, ops[ops.Len()-2])
+		let useOps = store.OperandsOf(s, ops[ops.Len()-1])
+		errOps.Len() == 2 && errOps[0] == store.TBasic(&s, 20+pick) && errOps[1] == store.TBasic(&s, 30+pick) && useOps.Len() == 1 && useOps[0] == store.TBasic(&s, 40+pick)
+	case option.None:
+		false
+	}
+}
+
 // WiredCallRecordsItsDecodeRow: a call of a generic function whose fails
 // row writes wired[T] records the row of decode[A] for its argument A,
 // whatever A's form (wirecall.go wireRow): an import's type has the row
@@ -184,7 +339,7 @@ law WiredCallRecordsItsDecodeRow(n int) {
 	let mut s = bound
 	let mut foreign = []types.Foreign{}
 	for name in []string{"WireWrongKind", "WireMissingField", "WireUnknownTag", "Unsatisfied"} {
-		foreign = foreign.Append(types.Foreign{Qual: "-", Name: name, Arity: 0, Path: "", Print: name, Key: name, Variants: []int{}})
+		foreign = foreign.Append(types.Foreign{Qual: "-", Name: name, Arity: 0, Path: "", Print: name, Key: name, Variants: []int{}, VarArgs: [][]int{}})
 	}
 	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{ifc}), foreign, []types.Iface{ifc}, false)
 	let k = WithDeps(k0, []Dep{Dep{Path: "lib", S: sLib, K: kLib}})

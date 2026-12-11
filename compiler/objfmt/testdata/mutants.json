@@ -764,6 +764,46 @@
       "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
     },
     {
+      "name": "elfarm64-reach-keeps-everything",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "linkArm64GC",
+      "from": "\t\t\tif linkArm64Subject(c) && !marked[i][s] {\n",
+      "to": "\t\t\tif false && linkArm64Subject(c) && !marked[i][s] {\n",
+      "rule": "linkArm64GC drops every unmarked loaded section, so unreached .text/.data relocations to undefined symbols never reach resolve or patching.",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
+    },
+    {
+      "name": "elfarm64-reach-dispatch-to-x86-road",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkELF64",
+      "from": "\tif decoded.Len() > 0 && decoded[0].d.Machine == ElfMachineAArch64 {\n",
+      "to": "\tif decoded.Len() > 0 && decoded[0].d.Machine != ElfMachineAArch64 {\n",
+      "rule": "linkELF64 takes the arm64 GC path exactly when the first decoded input is AArch64; sending AArch64 inputs to the x86-64 object-reach road keeps unreached sections (and refuses the chain's dropped-section undefined symbols).",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
+    },
+    {
+      "name": "elfarm64-reach-mixed-set-links",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkDecode",
+      "from": "\t\tif i > 0 && d.Machine != ins[0].d.Machine {\n",
+      "to": "\t\tif false && i > 0 && d.Machine != ins[0].d.Machine {\n",
+      "rule": "linkDecode refuses an input whose machine differs from input 0's with kind machine, so a mixed x86_64+AArch64 set never links.",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
+    },
+    {
+      "name": "elfarm64-reach-debug-outlives-subject",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "linkArm64GC",
+      "from": "\t\t\tif (c == lkEh || c == lkObs || linkIsDebug(c)) && !textKept {\n",
+      "to": "\t\t\tif false && (c == lkEh || c == lkObs || linkIsDebug(c)) && !textKept {\n",
+      "rule": ".eh_frame, debug and .ergo_obs sections follow their .text in linkArm64GC: dropped with it even when another section of the input is kept, kept with it otherwise.",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
+    },
+    {
       "name": "arm64-words-adrp-immlo-shift",
       "origin": "objfmt",
       "file": "compiler/objfmt/arm64.ergo",
@@ -892,6 +932,46 @@
       "to": "",
       "rule": "The seeded main stores x30 before its BL (and loads it back before RET), so its RET does not jump to itself.",
       "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-imports-stub-br-is-blr",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\t\t\tlet br = A64Encode(A64Inst{Form: A64Br, Rd: uint8(0), Rn: A64X16, Rm: uint8(0), Ra: uint8(0), Imm: 0, Imm2: 0, Cond: uint8(0)}) catch {\n",
+      "to": "\t\t\tlet br = A64Encode(A64Inst{Form: A64Blr, Rd: uint8(0), Rn: A64X16, Rm: uint8(0), Ra: uint8(0), Imm: 0, Imm2: 0, Cond: uint8(0)}) catch {\n",
+      "rule": "Each import stub ends in BR x16 (tail-transfer through the GOT slot), not BLR, so a call into the stub reaches libSystem with x30 intact.",
+      "killers": ["compiler/objfmt:law:MachOExecutableBindsLibSystemImports"]
+    },
+    {
+      "name": "objfmt-macho-imports-bind-do-bind-skipped",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\t\t\tw.U8(uint32(0x90))\n",
+      "to": "\t\t\tw.U8(uint32(0x00))\n",
+      "rule": "Each GOT slot bind ends with BIND_OPCODE_DO_BIND (0x90), so dyld writes the imported address into the slot.",
+      "killers": ["compiler/objfmt:law:MachOExecutableBindsLibSystemImports"]
+    },
+    {
+      "name": "objfmt-macho-imports-symtab-ordinal-zero",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\t\t\tw.U16(uint32(0x0100))\n",
+      "to": "\t\t\tw.U16(uint32(0x0000))\n",
+      "rule": "Undefined symtab entries carry n_desc 0x0100 (dylib ordinal 1, libSystem), not ordinal 0.",
+      "killers": ["compiler/objfmt:law:MachOExecutableBindsLibSystemImports"]
+    },
+    {
+      "name": "objfmt-macho-imports-unsigned-holds-stub-not-got",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "machoExecApplyRelocs",
+      "from": "\t\t\t\t\t\tlet gv = gotAddrs[impK] + addend\n",
+      "to": "\t\t\t\t\t\tlet gv = t\n",
+      "rule": "An 8-byte unsigned relocation against an imported symbol writes its GOT slot address (where dyld binds the pointer), not the stub address its branch target resolves to.",
+      "killers": ["compiler/objfmt:law:MachOExecutableBindsLibSystemImports"]
     }
   ]
 }

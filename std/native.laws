@@ -404,3 +404,10 @@ github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs.OwnershipAgreesWithGo
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	testing.SleepAdvancesExactly	ergo_timeline_new
 github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net.LoopbackAddressAgreesWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http.DecodePathAgreesWithGo
+github.com/cevr/ergo/runtime/v1/signal.SignalNumber	signal.SignalNumberAgreesWithGo	ergo_signal_number
+github.com/cevr/ergo/runtime/v1/signal.SignalWatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_watch
+github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_unwatch
+github.com/cevr/ergo/runtime/v1/rpc.RPCExits	rpc.ExitsAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rpc.RPCExitLines	rpc.ExitsAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rpc.RPCReadExit	rpc.ReadExitAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rpc.RPCParse	rpc.ParseAgreesWithGo

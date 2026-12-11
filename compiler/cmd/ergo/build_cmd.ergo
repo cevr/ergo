@@ -21,6 +21,7 @@ type BuildOptions {
 	Debug    bool,
 	Release  bool,
 	Platform string,
+	StdDir   string,
 	Fresh    bool,
 	Emitted  bool,
 	Work     bool,
@@ -37,6 +38,7 @@ type RunOptions {
 	Debug   bool,
 	Fresh   bool,
 	Json    bool,
+	StdDir  string,
 	Help    bool,
 	HelpAll bool,
 }
@@ -51,6 +53,7 @@ func ParseBuildOptions(args []string) BuildOptions fails FlagError {
 		Debug:    false,
 		Release:  false,
 		Platform: "",
+		StdDir:   "",
 		Fresh:    false,
 		Emitted:  false,
 		Work:     false,
@@ -118,7 +121,7 @@ func ParseBuildOptions(args []string) BuildOptions fails FlagError {
 				i = i + 1
 				continue
 			}
-			let valOpt = try consumeFlagValue(args, &i, arg, []string{"-o", "--output", "--platform"})
+			let valOpt = try consumeFlagValue(args, &i, arg, []string{"-o", "--output", "--platform", "--std"})
 			match valOpt {
 			case option.Some[FlagVal] as fv:
 				let name = fv.Value.Name
@@ -127,6 +130,8 @@ func ParseBuildOptions(args []string) BuildOptions fails FlagError {
 					opts.Output = val
 				} else if name == "--platform" {
 					opts.Platform = val
+				} else if name == "--std" {
+					opts.StdDir = val
 				}
 				continue
 			case option.None:
@@ -151,6 +156,7 @@ func ParseRunOptions(args []string) RunOptions fails FlagError {
 		Debug:   false,
 		Fresh:   false,
 		Json:    false,
+		StdDir:  "",
 		Help:    false,
 		HelpAll: false,
 	}
@@ -191,6 +197,13 @@ func ParseRunOptions(args []string) RunOptions fails FlagError {
 				opts.Json = true
 				i = i + 1
 				continue
+			}
+			let stdOpt = try consumeFlagValue(args, &i, arg, []string{"--std"})
+			match stdOpt {
+			case option.Some[FlagVal] as fv:
+				opts.StdDir = fv.Value.Value
+				continue
+			case option.None:
 			}
 			return FlagError{Code: 2, Message: "ergo run: unknown option " + arg}
 		}
@@ -252,7 +265,7 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 		return 2
 	}
 
-	let stdDir = stdroot.Find("", envListToMap(environ), self.Exe, store.Root, workDir)
+	let stdDir = stdroot.Find(opts.StdDir, envListToMap(environ), self.Exe, store.Root, workDir)
 	let pkgPath = if driver.PackageCount(store) > uint32(0) {
 		driver.PackagePath(store, uint32(0))
 	} else {
@@ -489,7 +502,7 @@ func RunRunExec(args []string, workDir string, environ []string, self HostSelf) 
 		return 2
 	}
 
-	let stdDir = stdroot.Find("", envListToMap(environ), self.Exe, store.Root, workDir)
+	let stdDir = stdroot.Find(opts.StdDir, envListToMap(environ), self.Exe, store.Root, workDir)
 	let pkgPath = if driver.PackageCount(store) > uint32(0) {
 		driver.PackagePath(store, uint32(0))
 	} else {
@@ -710,12 +723,12 @@ func nativeLawProgram(k uint32) string {
 // the executable image it makes and true, or the refusal's text as build
 // and run print it and false; ("", false) when the target does not load or
 // check.
-func nativeVerdictOf(workDir string, target string) (string, bool) needs fs.Files {
+func nativeVerdictOf(workDir string, target string, self HostSelf) (string, bool) needs fs.Files {
 	let store = driver.Discover(workDir, []string{target}) catch {
 	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
 		return ("", false)
 	}
-	let stdDir = stdroot.Find("", Map[string, string]{}, "", store.Root, workDir)
+	let stdDir = stdroot.Find("", Map[string, string]{}, self.Exe, store.Root, workDir)
 	let paths = programTargets(store, workDir, stdDir) catch { case NotBuilt: return ("", false) }
 	let (rep, loaded) = executeCheckLoaded(CheckOptions{Paths: paths, Strict: false, Json: false, Fresh: false, Jobs: 1, JobsSet: false, Seed: 1, StdDir: stdDir, SelfExe: "", EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}, workDir, []string{}) catch {
 	case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
@@ -748,7 +761,8 @@ law BuildWritesOnlyTheDirectBackendsImage(k uint32, run bool) {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let (want, built) = with context { fs.Files: mem } { nativeVerdictOf("/ws", "./app") }
+	let self = NoHostSelf()
+	let (want, built) = with context { fs.Files: mem } { nativeVerdictOf("/ws", "./app", self) }
 	if want == "" {
 		return false
 	}
@@ -761,9 +775,9 @@ law BuildWritesOnlyTheDirectBackendsImage(k uint32, run bool) {
 		io.Stderr:   rec,
 	} {
 		if run {
-			RunRunExec([]string{"./app"}, "/ws", []string{}, NoHostSelf())
+			RunRunExec([]string{"./app"}, "/ws", []string{}, self)
 		} else {
-			RunBuildExec([]string{"./app", "-o", "/ws/out/app"}, "/ws", []string{}, NoHostSelf())
+			RunBuildExec([]string{"./app", "-o", "/ws/out/app"}, "/ws", []string{}, self)
 		}
 	}
 	let out = if run { "/ws/.ergo-run/app.bin" } else { "/ws/out/app" }

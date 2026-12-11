@@ -12,4 +12,9 @@ import (
 
 // TestMain runs the tests under observation, so the files and variables
 // any process they start reads are inputs of Go's test cache.
-func TestMain(m *testing.M) { os.Exit(testinputs.Main(m)) }
+// It removes the worker builtWorker built once the tests end.
+func TestMain(m *testing.M) {
+	code := testinputs.Main(m)
+	removeBuilt()
+	os.Exit(code)
+}

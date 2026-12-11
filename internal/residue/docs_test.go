@@ -158,7 +158,9 @@ func TestSpecCitationRules(t *testing.T) {
 // target passes), residue-doclinks-fence-read (a fenced link counts),
 // residue-doclinks-inline-read (a link spelled in inline code counts),
 // residue-doclinks-external-checked (a web target is checked as a file)
-// and residue-doclinks-slice-read (slice notation counts as a link).
+// residue-doclinks-slice-read (slice notation counts as a link) and
+// residue-doclinks-skips-spec-subdirs (docs/spec/ and docs/specs/ are
+// not checked).
 func TestTopLevelDocLinksResolve(t *testing.T) {
 	present := map[string]bool{
 		"docs/spec/lsp.md": true, "docs/spec/runtime.md": true,
@@ -187,6 +189,19 @@ func TestTopLevelDocLinksResolve(t *testing.T) {
 		if got := docLinkProblems("docs/design.md", c.text, exists); len(got) != c.problems {
 			t.Errorf("%s: %v, want %d problems", c.name, got, c.problems)
 		}
+	}
+	checked := checkedDocLinkFiles([]string{
+		"README.md", "docs/tooling.md", "docs/spec/types.md",
+		"docs/specs/native-backend/architecture.md", "docs/receipts/check-speed.md",
+		"docs/research/traceability.md", "docs/research/actor-library.md",
+		"docs/spec/notes.txt",
+	})
+	wantChecked := "docs/tooling.md,docs/spec/types.md,docs/specs/native-backend/architecture.md,docs/receipts/check-speed.md,docs/research/traceability.md"
+	if got := strings.Join(checked, ","); got != wantChecked {
+		t.Errorf("checkedDocLinkFiles: %s, want %s", got, wantChecked)
+	}
+	if problems := docLinkProblems("docs/spec/types.md", "[broken](nope.md)", exists); len(problems) != 1 {
+		t.Errorf("a broken link in docs/spec/types.md: %v, want 1 problem", problems)
 	}
 	if _, err := exec.Command("git", "--no-optional-locks", "rev-parse", "--show-toplevel").Output(); err == nil {
 		TopLevelDocLinksResolve(t)

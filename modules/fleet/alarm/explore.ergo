@@ -1,0 +1,252 @@
+// The laws and Trace of package alarm: two nodes and one cell on the
+// memory store, on a time.Manual. Node a serves the cell and schedules
+// an alarm before its commit is acknowledged to anyone else, then
+// stops renewing (crashes). Node b, renewing its own lease, cannot
+// adopt the cell before a's lease plus skew expires; after that it
+// adopts the cell at the next epoch and fires the committed alarm
+// exactly once. In the stale law the cell has moved to epoch 2 under
+// b, whose new alarm supersedes a's; a's deposed holder and the
+// superseded or cancelled entries never fire and mutate no live cell
+// state. The seed chooses the due time and payload within the lease
+// margins, as the traces of the other fleet packages choose theirs.
+
+import core
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+import option
+import strings
+import time
+
+let alarmCfg = owner.Config{TTL: 3s, Skew: 1s}
+
+func seedN(seed int) int { ((seed % 97) + 97) % 97 }
+
+func nameOf(text string) owner.Name fails objstore.Unavailable {
+	owner.ParseName(text) catch {
+	case core.Unsatisfied:
+		return unavailable("no name " + text)
+	}
+}
+
+func cellOf(text string) owner.Cell fails objstore.Unavailable {
+	owner.ParseCell(text) catch {
+	case core.Unsatisfied:
+		return unavailable("no cell " + text)
+	}
+}
+
+func startNode(text string) owner.Holder fails owner.StillLeased | objstore.Unavailable needs owner.Ownership | time.Clock {
+	try owner.Start(try nameOf(text), alarmCfg)
+}
+
+func serveNode(text string, cell owner.Cell) owner.Holder fails owner.StillLeased | objstore.Unavailable needs owner.Ownership | time.Clock {
+	let (after, served) = try owner.Serve(try startNode(text), cell)
+	if !served {
+		return unavailable("the node " + text + " does not serve " + string(cell))
+	}
+	after
+}
+
+func recordIs(cell owner.Cell, who string, inc int, epoch int) bool fails objstore.Unavailable needs owner.Ownership {
+	match try owner.Ownership.Record(cell) {
+	case owner.Absent:
+		false
+	case owner.Present as p:
+		string(p.Record.Owner) == who && p.Record.Inc == inc && p.Record.Epoch == epoch
+	}
+}
+
+// committedHolds is the check of CommittedAlarmAdoptsAfterLeaseExpiry.
+func committedHolds(seed int) bool fails owner.StillLeased | objstore.Unavailable | Deposed | NotOwner | owner.LeaseExpired {
+	let store = memory.New()
+	let clock = time.NewManual(0)
+	with context { owner.Ownership: bucket.New(store), time.Clock: clock } {
+		let cell = try cellOf("alarmcell")
+		let n = seedN(seed)
+		let dueMs = int64(1000 + 10*n)
+		let payload = "tick-" + "\(n)"
+		let a = try serveNode("a", cell)
+		let mut b = try startNode("b")
+		let alarm = try Schedule(store, a, cell, dueMs, payload)
+		if alarm.Epoch != 1 || alarm.DueMs != dueMs || alarm.Payload != payload {
+			return false
+		}
+		clock.Advance(2s)
+		let (bEarly, early) = try Adopt(store, b, alarm)
+		b = bEarly
+		if early != option.None || owner.Holds(b, cell) {
+			return false
+		}
+		if !try recordIs(cell, "a", 0, 1) {
+			return false
+		}
+		b = try owner.Renew(b)
+		clock.Advance(2s)
+		let (bAfter, fired) = try Adopt(store, b, alarm)
+		b = bAfter
+		match fired {
+		case option.Some{f}:
+			if f.Payload != payload || f.Epoch != 1 || f.Cell != cell {
+				return false
+			}
+		case option.None:
+			return false
+		}
+		if owner.EpochOf(b, cell) != 2 {
+			return false
+		}
+		if (try Due(store, dueMs)).Len() != 0 {
+			return false
+		}
+		let (_, again) = try Adopt(store, b, alarm)
+		again == option.None && try recordIs(cell, "b", 0, 2)
+	}
+}
+
+// CommittedAlarmAdoptsAfterLeaseExpiry: a schedules an alarm before
+// commit ack and stops renewing; before TTL + Skew b cannot steal the
+// cell or fire it; once TTL + Skew passes b adopts the cell at epoch
+// 2, fires the alarm exactly once and cleans the due entry.
+law CommittedAlarmAdoptsAfterLeaseExpiry(seed int) {
+	committedHolds(seed) catch {
+	case owner.StillLeased, objstore.Unavailable, Deposed, NotOwner, owner.LeaseExpired:
+		false
+	}
+}
+
+// staleHolds is the check of StaleEpochAlarmCannotFire.
+func staleHolds(seed int) bool fails owner.StillLeased | objstore.Unavailable | Deposed | NotOwner | owner.LeaseExpired {
+	let store = memory.New()
+	let clock = time.NewManual(0)
+	with context { owner.Ownership: bucket.New(store), time.Clock: clock } {
+		let cell = try cellOf("alarmcell")
+		let n = seedN(seed)
+		let dueMs = int64(1000 + 10*n)
+		let a = try serveNode("a", cell)
+		let mut b = try startNode("b")
+		let old = try Schedule(store, a, cell, dueMs, "old-\(n)")
+		clock.Advance(2s)
+		b = try owner.Renew(b)
+		clock.Advance(2s)
+		let (bServed, served) = try owner.Serve(b, cell)
+		b = bServed
+		if !served || owner.EpochOf(b, cell) != 2 {
+			return false
+		}
+		let fresh = try Schedule(store, b, cell, dueMs, "new-\(n)")
+		if fresh.Epoch != 2 {
+			return false
+		}
+		let mut deposed = false
+		try Schedule(store, a, cell, dueMs, "stale-\(n)") catch {
+		case Deposed, NotOwner:
+			deposed = true
+		}
+		if !deposed {
+			return false
+		}
+		let mut ptr = ""
+		match try pointerOf(store, cell) {
+		case option.Some{p}:
+			ptr = p
+		case option.None:
+			return false
+		}
+		let (_, staleFired) = try Adopt(store, b, old)
+		if staleFired != option.None {
+			return false
+		}
+		match try pointerOf(store, cell) {
+		case option.Some{p}:
+			if p != ptr {
+				return false
+			}
+		case option.None:
+			return false
+		}
+		let due = try Due(store, dueMs)
+		if due.Len() != 1 || due[0].Payload != fresh.Payload || due[0].Epoch != 2 {
+			return false
+		}
+		let (_, deposedFired) = try Adopt(store, a, fresh)
+		if deposedFired != option.None || !try recordIs(cell, "b", 0, 2) {
+			return false
+		}
+		match try pointerOf(store, cell) {
+		case option.Some{p}:
+			if p != ptr {
+				return false
+			}
+		case option.None:
+			return false
+		}
+		if !try Cancel(store, b, cell) {
+			return false
+		}
+		if (try Due(store, dueMs)).Len() != 0 {
+			return false
+		}
+		let (_, cancelledFired) = try Adopt(store, b, fresh)
+		cancelledFired == option.None && try recordIs(cell, "b", 0, 2) && owner.EpochOf(b, cell) == 2
+	}
+}
+
+// StaleEpochAlarmCannotFire: a deposed epoch-1 holder cannot schedule
+// or fire, and an alarm superseded or cancelled in epoch 2 never
+// fires and mutates no live cell state (the record, the active
+// pointer and the due listing of the live alarm are unchanged by
+// every stale try).
+law StaleEpochAlarmCannotFire(seed int) {
+	staleHolds(seed) catch {
+	case owner.StillLeased, objstore.Unavailable, Deposed, NotOwner, owner.LeaseExpired:
+		false
+	}
+}
+
+// traceScenario is the committed scenario of the first law as text:
+// schedule under epoch 1, an early adopt that fires nothing, then
+// the adoption at epoch 2 after the lease plus skew, firing once.
+func traceScenario(seed int) string fails owner.StillLeased | objstore.Unavailable | Deposed | NotOwner | owner.LeaseExpired {
+	let store = memory.New()
+	let clock = time.NewManual(0)
+	with context { owner.Ownership: bucket.New(store), time.Clock: clock } {
+		let cell = try cellOf("alarmcell")
+		let n = seedN(seed)
+		let dueMs = int64(1000 + 10*n)
+		let payload = "tick-\(n)"
+		let a = try serveNode("a", cell)
+		let mut b = try startNode("b")
+		let alarm = try Schedule(store, a, cell, dueMs, payload)
+		let mut lines = []string{
+			"schedule cell=\(cell) epoch=\(alarm.Epoch) due=\(alarm.DueMs) payload=\(alarm.Payload)",
+		}
+		clock.Advance(2s)
+		let (bEarly, early) = try Adopt(store, b, alarm)
+		b = bEarly
+		lines = lines.Append("adopt-early fired=" + (if early == option.None { "none" } else { "yes" }))
+		b = try owner.Renew(b)
+		clock.Advance(2s)
+		let (bAfter, fired) = try Adopt(store, b, alarm)
+		b = bAfter
+		match fired {
+		case option.Some{f}:
+			lines = lines.Append("adopt epoch=\(owner.EpochOf(b, cell)) fired=\(f.Payload)")
+		case option.None:
+			lines = lines.Append("adopt epoch=\(owner.EpochOf(b, cell)) fired=none")
+		}
+		let dueAfter = try Due(store, dueMs)
+		lines = lines.Append("due-after=\(dueAfter.Len())")
+		strings.Join(lines, "\n")
+	}
+}
+
+// Trace is the deterministic trace of seed's committed-alarm
+// schedule, for fleet trace SEED alarm.
+func Trace(seed int) string {
+	traceScenario(seed) catch {
+	case owner.StillLeased, objstore.Unavailable, Deposed, NotOwner, owner.LeaseExpired:
+		"alarm trace unavailable"
+	}
+}

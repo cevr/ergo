@@ -7,7 +7,7 @@
       "from": "\t\tif slices.Contains(knownTraits, m.Key) {\n\t\t\tout = out.Append(Known{Id: m.Key, Value: m.Value})\n",
       "to": "\t\tif m.Key == \"smithy.api#paginated\" {\n\t\t} else if slices.Contains(knownTraits, m.Key) {\n\t\t\tout = out.Append(Known{Id: m.Key, Value: m.Value})\n",
       "rule": "No trait is dropped: each is read as Known or kept as Refused, by name: EveryTraitReadOrRefused.",
-      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+      "anchor": {"tests": ["modules/clientgen/smithy:law:EveryTraitReadOrRefused"]}, "killers": ["modules/clientgen/smithy:law:EveryTraitReadOrRefused"]
     },
     {
       "name": "smithy-prune-drops-error", "origin": "wf10 GEN-MODEL",
@@ -15,7 +15,7 @@
       "from": "\t\tlet mut out = o.Errors\n",
       "to": "\t\tlet mut out = []string{}\n",
       "rule": "Prune keeps an operation's error shapes and what they reach: PruneKeepsClosure.",
-      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+      "anchor": {"tests": ["modules/clientgen/smithy:law:PruneKeepsClosure"]}, "killers": ["modules/clientgen/smithy:law:PruneKeepsClosure"]
     },
     {
       "name": "smithy-prune-drops-map-value", "origin": "wf10 GEN-MODEL",
@@ -23,7 +23,7 @@
       "from": "\t\t[]Member{m.Key, m.Value}\n",
       "to": "\t\t[]Member{m.Key}\n",
       "rule": "Prune keeps a map's value target: PruneKeepsClosure; the member list also feeds WriteReadRoundTrips through Refusals' walk.",
-      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+      "anchor": {"tests": ["modules/clientgen/smithy:law:PruneKeepsClosure"]}, "killers": ["modules/clientgen/smithy:law:PruneKeepsClosure"]
     },
     {
       "name": "smithy-drop-misses-member", "origin": "wf10 GEN-MODEL (orchestrator q11)",
@@ -31,7 +31,7 @@
       "from": "\tMember{Name: m.Name, Target: m.Target, Traits: strippedTraits(m.Traits, drop)}\n",
       "to": "\tm\n",
       "rule": "A dropped trait appears nowhere in the slice, members included: PruneKeepsClosure (drawn members carry the droppable traits).",
-      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+      "anchor": {"tests": ["modules/clientgen/smithy:law:PruneKeepsClosure"]}, "killers": ["modules/clientgen/smithy:law:PruneKeepsClosure"]
     },
     {
       "name": "emit-member-dropped", "origin": "wf10 GEN-EMIT",
@@ -39,7 +39,7 @@
       "from": "\t\tout = out.Append(try fieldOf(index, m, op))\n",
       "to": "\t\tif input || out.Len() == 0 {\n\t\t\tout = out.Append(try fieldOf(index, m, op))\n\t\t}\n",
       "rule": "Each output member is read from exactly one place: EveryMemberIsBound (drawn outputs hold several members).",
-      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+      "anchor": {"tests": ["modules/clientgen/emit:law:EveryMemberIsBound"]}, "killers": ["modules/clientgen/emit:law:EveryMemberIsBound"]
     },
     {
       "name": "emit-optional-required", "origin": "wf10 GEN-EMIT",
@@ -47,7 +47,7 @@
       "from": "\t\tif f.Required { base } else { optionName + \"[\" + base + \"]\" }\n",
       "to": "\t\toptionName + \"[\" + base + \"]\"\n",
       "rule": "A required member that is not a label is written as its type, not an Option: the test RequiredIsPlain.",
-      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+      "anchor": {"tests": ["modules/clientgen/emit:RequiredIsPlain"]}, "killers": ["modules/clientgen/emit:RequiredIsPlain"]
     },
     {
       "name": "emit-label-never-greedy", "origin": "wf10 GEN-EMIT",
@@ -55,7 +55,7 @@
       "from": "\t\t\t\t\tif l.Member == f.Name && l.Greedy {\n",
       "to": "\t\t\t\t\tif l.Member == f.Name && l.Greedy && len(l.Member) < 0 {\n",
       "rule": "A {Key+} label is planned greedy: the test GreedyLabelIsGreedy, and the drift case examples/clientgen/cases/s3-current (the committed s3.ergo writes wire.Label(r.Key, true)); its effect on the client is modules/aws's emit-label-not-greedy, killed by SlashesStayInThePath.",
-      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+      "anchor": {"tests": ["modules/clientgen/emit:GreedyLabelIsGreedy"]}, "killers": ["modules/clientgen/emit:GreedyLabelIsGreedy"]
     },
     {
       "name": "emit-put-uses-wrong-helper", "origin": "wf10 RSI-CLIENTGEN-S3-CLEANUP",
@@ -63,7 +63,7 @@
       "from": "\tcase TInt:\n\t\t\"\\t\\(rt).PutInt(&\\(list), \\(k), \\(v))\"\n",
       "to": "\tcase TInt:\n\t\t\"\\t\\(rt).PutText(&\\(list), \\(k), \\(v))\"\n",
       "rule": "Optional int fields must emit PutInt rather than PutText: CleanEmissionShapes verifies emitted PutInt calls.",
-      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+      "anchor": {"tests": ["modules/clientgen/emit:CleanEmissionShapes"]}, "killers": ["modules/clientgen/emit:CleanEmissionShapes"]
     },
     {
       "name": "clientgen-put-mut-omits-query", "origin": "RIFF-AWS-CLIENTGEN-MUT-BUILDERS",
@@ -79,7 +79,7 @@
       "from": "\t\tcase TEnum{en}:\n\t\t\t\"\\(rt).TextIn(h, \\(quote(name))).Map(\\(lowerFirst(en))Of)\"\n",
       "to": "\t\tcase TEnum{en}:\n\t\t\t\"\\(lowerFirst(en))In(\\(rt).TextIn(h, \\(quote(name))))\"\n",
       "rule": "Output enum headers decode via Option.Map(<enum>Of) rather than removed <enum>In wrappers: CleanEmissionShapes catches reverting to <enum>In.",
-      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+      "anchor": {"tests": ["modules/clientgen/emit:CleanEmissionShapes"]}, "killers": ["modules/clientgen/emit:CleanEmissionShapes"]
     },
     {
       "name": "emit-same-outcome-not-checked", "origin": "wf10 RSI-CLIENTGEN-S3-CLEANUP",
@@ -87,7 +87,7 @@
       "from": "\t\t\"\\t\\t\\(rt).SameOutcome(func() \\(op.Output) { try \\(call) }, func(a, b) { a == b }, func(a, b) { a == b })\",\n",
       "to": "\t\t\"\\t\\t\\(rt).SameOutcome(func() \\(op.Output) { try \\(call) }, func(a, b) { a == a && b == b }, func(a, b) { a == b })\",\n",
       "rule": "Generated repeatable/idempotent laws must compare outcomes with a == b inside SameOutcome: CleanEmissionShapes verifies the emitted SameOutcome law.",
-      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+      "anchor": {"tests": ["modules/clientgen/emit:CleanEmissionShapes"]}, "killers": ["modules/clientgen/emit:CleanEmissionShapes"]
     },
     {
       "name": "emit-enum-wire-omitted", "origin": "wf10 RSI-CLIENTGEN-S3-CLEANUP",
@@ -95,7 +95,7 @@
       "from": "\tif wire {\n",
       "to": "\tif wire && false {\n",
       "rule": "Enums used on input must emit <enum>Wire: CleanEmissionShapes verifies func tierInWire is emitted.",
-      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+      "anchor": {"tests": ["modules/clientgen/emit:CleanEmissionShapes"]}, "killers": ["modules/clientgen/emit:CleanEmissionShapes"]
     },
     {
       "name": "emit-wrapped-list-planned-flat", "origin": "wf10 CLIENTGEN-XML-LIST",
@@ -103,7 +103,7 @@
       "from": "TList{Of: of, Flat: has(m.Traits, \"smithy.api#xmlFlattened\"), Member:",
       "to": "TList{Of: of, Flat: true, Member:",
       "rule": "A body list is flattened only when its member carries xmlFlattened; a wrapped list is read inside its element: BodyListsAreWritten (drawn lists with and without the trait).",
-      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+      "anchor": {"tests": ["modules/clientgen/emit:law:BodyListsAreWritten"]}, "killers": ["modules/clientgen/emit:law:BodyListsAreWritten"]
     },
     {
       "name": "emit-wrapped-list-read-flat", "origin": "wf10 CLIENTGEN-XML-LIST",
@@ -111,7 +111,7 @@
       "from": "\"try \\(rt).ReadList(n, \\(quote(name)), \\(quote(l.Member)), \\(l.Flat), \\(reader(l.Of, rt)))\"",
       "to": "\"try \\(rt).ReadList(n, \\(quote(name)), \\(quote(l.Member)), true, \\(reader(l.Of, rt)))\"",
       "rule": "The client reads a list as the plan says, flattened or wrapped: BodyListsAreWritten checks the written ReadList call of each drawn list.",
-      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+      "anchor": {"tests": ["modules/clientgen/emit:law:BodyListsAreWritten"]}, "killers": ["modules/clientgen/emit:law:BodyListsAreWritten"]
     },
     {
       "name": "emit-union-in-body-written", "origin": "wf10 CLIENTGEN-XML-LIST",
@@ -119,7 +119,7 @@
       "from": "\tcase smithy.IntEnum | smithy.Union | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:\n\t\tRefused{",
       "to": "\tcase smithy.Union:\n\t\tTString\n\tcase smithy.IntEnum | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:\n\t\tRefused{",
       "rule": "A shape the emitter cannot write stays a typed refusal naming it: UnionInBodyIsRefused, and case s3-union of examples/clientgen.",
-      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+      "anchor": {"tests": ["modules/clientgen/emit:UnionInBodyIsRefused"]}, "killers": ["modules/clientgen/emit:UnionInBodyIsRefused"]
     },
     {
       "name": "clientgen-streamed-identity-reraise", "origin": "wf10 GEN-CATCH-TRY-CLIENTGEN",

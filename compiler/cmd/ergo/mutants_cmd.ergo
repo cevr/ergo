@@ -34,6 +34,7 @@ type MutantsOptions {
 	Jobs    int,
 	Seed    int,
 	States  int,
+	StdDir  string,
 	Help    bool,
 	HelpAll bool,
 }
@@ -82,6 +83,7 @@ func ParseMutantsOptions(args []string) MutantsOptions fails FlagError {
 		Jobs:    u.Jobs,
 		Seed:    u.Seed,
 		States:  u.States,
+		StdDir:  u.StdDir,
 		Help:    u.Help,
 		HelpAll: u.HelpAll,
 	}
@@ -164,7 +166,8 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		return 2
 	}
 
-	let (pkgInputs, loadedPkgs, oblSpecs) = prepareMutantInputs(store, obStore, workDir, stdroot.Find("", envListToMap(environ), exe, store.Root, workDir), opts.Derived) catch {
+	let stdDir = stdroot.Find(opts.StdDir, envListToMap(environ), exe, store.Root, workDir)
+	let (pkgInputs, loadedPkgs, oblSpecs) = prepareMutantInputs(store, obStore, workDir, stdDir, opts.Derived) catch {
 	case mutantsFail as mf:
 		emitMutantsError(opts.Json, mf.Message)
 		return mf.Code
@@ -189,7 +192,7 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 			Jobs:      opts.Jobs,
 			JobsSet:   true,
 			Seed:      opts.Seed,
-			StdDir:    "",
+			StdDir:    stdDir,
 			SelfExe:   exe,
 			EvalSteps: 0,
 			EvalBytes: 0,
@@ -373,6 +376,80 @@ func mutantArtIface(path string, arts Map[string, option.Option[load.Art]]) type
 	}
 }
 
+// loadSharedMutantCommands reads the shared command table at
+// scripts/mutants/commands.json at or above workDir, then at or above
+// modRoot, as Go's loadSharedCommands reads it under the repo root. A tree
+// without the file has no shared commands; a malformed one fails exit 2
+// naming the file.
+func loadSharedMutantCommands(workDir string, modRoot string) []mutants.NamedCommand fails mutantsFail needs fs.Files {
+	let (fromWork, foundWork) = try findSharedAbove(workDir)
+	if foundWork {
+		return fromWork
+	}
+	let (fromRoot, foundRoot) = try findSharedAbove(modRoot)
+	if foundRoot {
+		return fromRoot
+	}
+	[]mutants.NamedCommand{}
+}
+
+// findSharedAbove walks upward from start looking for
+// scripts/mutants/commands.json and parses the first one found.
+func findSharedAbove(start string) ([]mutants.NamedCommand, bool) fails mutantsFail needs fs.Files {
+	let mut dir = start
+	for dir != "" {
+		let candidate = filepath.Join([]string{dir, "scripts", "mutants", "commands.json"})
+		if mutantRegularFile(candidate) {
+			let text = fs.Files.ReadFile(candidate) catch {
+			case fs.NotFound:
+				return mutantsFail{Code: 2, Message: candidate + ": not found"}
+			case fs.Denied:
+				return mutantsFail{Code: 2, Message: candidate + ": permission denied"}
+			case fs.Failed as ff:
+				return mutantsFail{Code: 2, Message: candidate + ": " + ff.Reason}
+			}
+			let cmds = mutants.ParseSharedCommands(text) catch {
+			case mutants.MalformedJSON as mj:
+				return mutantsFail{Code: 2, Message: candidate + ": " + mj.Reason}
+			case mutants.UnknownField as uf:
+				return mutantsFail{Code: 2, Message: candidate + ": unknown field " + uf.Field}
+			case mutants.WrongFieldType as wt:
+				return mutantsFail{Code: 2, Message: candidate + ": wrong type for " + wt.Path + ": want " + wt.Want}
+			case mutants.DuplicateRow as dr:
+				return mutantsFail{Code: 2, Message: candidate + ": duplicate row " + dr.Name}
+			case mutants.InvalidField as iv:
+				return mutantsFail{Code: 2, Message: candidate + ": " + iv.Field + ": " + iv.Reason}
+			}
+			return (cmds, true)
+		}
+		let parent = filepath.Dir(dir)
+		if parent == dir {
+			dir = ""
+		} else {
+			dir = parent
+		}
+	}
+	([]mutants.NamedCommand{}, false)
+}
+
+// mergeSharedOrFail merges the shared command table into one package's
+// ledger, failing exit 2 naming the ledger file when the ledger
+// redeclares a shared command.
+func mergeSharedOrFail(ledgerPath string, ledger mutants.LedgerData, shared []mutants.NamedCommand) mutants.LedgerData fails mutantsFail {
+	mutants.MergeSharedCommands(ledger, shared) catch {
+	case mutants.MalformedJSON as mj:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": " + mj.Reason}
+	case mutants.UnknownField as uf:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": unknown field " + uf.Field}
+	case mutants.WrongFieldType as wt:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": wrong type for " + wt.Path + ": want " + wt.Want}
+	case mutants.DuplicateRow as dr:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": duplicate row " + dr.Name}
+	case mutants.InvalidField as iv:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": " + iv.Field + ": " + iv.Reason}
+	}
+}
+
 func prepareMutantInputs(
 	store driver.PkgStore,
 	obStore testexec.ObligationStore,
@@ -380,6 +457,7 @@ func prepareMutantInputs(
 	stdDir string,
 	includeDerived bool,
 ) ([]mutants.PackageInput, []loadedMutantPackage, []mutants.ObligationSpec) fails mutantsFail needs fs.Files {
+	let shared = try loadSharedMutantCommands(workDir, store.Root)
 	let mut pkgInputs = []mutants.PackageInput{}
 	let mut loadedPkgs = []loadedMutantPackage{}
 	let mut oblSpecs = []mutants.ObligationSpec{}
@@ -452,6 +530,7 @@ func prepareMutantInputs(
 				case mutants.InvalidField as iv:
 					return mutantsFail{Code: 2, Message: ledgerPath + ": " + iv.Field + ": " + iv.Reason}
 				}
+				ledger = try mergeSharedOrFail(ledgerPath, ledger, shared)
 				hasLedger = true
 			}
 		}
@@ -668,7 +747,7 @@ func executeMutantPlan(
 						row.From,
 						row.To,
 						row.Gap,
-						row.Refused,
+						row.Refused != "",
 						lp,
 						workDir,
 					)
@@ -1100,4 +1179,136 @@ test MutantsCmdListAndScriptedKillAndSurvive {
 	}
 	assert codeDerived == 0
 	assert strings.Contains(recDerived.Text(), `"origin":"derived"`)
+}
+
+// sharedCmdFixture is a module at /ws whose package ledger is ledgerText
+// and whose shared command table is commandsText: an empty commandsText
+// leaves the table absent.
+func sharedCmdFixture(commandsText string, ledgerText string) fstest.Memory {
+	let mem = fstest.NewMemory()
+	for d in []string{"/ws/pkg/testdata", "/ws/scripts/mutants"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: }
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	mem.WriteFile("/ws/pkg/calc.ergo", "func Positive(n int) bool {\n\tn > 0\n}\n\ntest CheckPositive {\n\tassert Positive(1)\n\tassert !Positive(0)\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	if ledgerText != "" {
+		mem.WriteFile("/ws/pkg/testdata/mutants.json", ledgerText) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	if commandsText != "" {
+		mem.WriteFile("/ws/scripts/mutants/commands.json", commandsText) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	mem
+}
+
+// sharedLoad is loadSharedMutantCommands with its failure as a code and
+// message, for the law's exit-2 assertions.
+func sharedLoad(workDir string, modRoot string) ([]mutants.NamedCommand, int, string) needs fs.Files {
+	let cmds = loadSharedMutantCommands(workDir, modRoot) catch {
+	case mutantsFail as mf:
+		return ([]mutants.NamedCommand{}, mf.Code, mf.Message)
+	}
+	(cmds, 0, "")
+}
+
+// sharedCmdInputs is the fixture loaded through prepareMutantInputs at
+// /ws, or nothing when loading fails: the law asserts on what it holds.
+func sharedCmdInputs() ([]mutants.PackageInput, bool) needs fs.Files {
+	let store = driver.Discover("/ws", []string{"./pkg"}) catch {
+	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+		return ([]mutants.PackageInput{}, false)
+	}
+	let obStore = testexec.DiscoverFromDisk(store) catch {
+	case testexec.ParseFailure | fs.NotFound | fs.Denied | fs.Failed:
+		return ([]mutants.PackageInput{}, false)
+	}
+	let (inputs, _, _) = prepareMutantInputs(store, obStore, "/ws", "", false) catch {
+	case mutantsFail:
+		return ([]mutants.PackageInput{}, false)
+	}
+	(inputs, true)
+}
+
+// MutantsCmdLoadsAndMergesSharedCommands: the mutants command reads
+// scripts/mutants/commands.json at or above the working directory (then
+// the module root) and merges it into every package ledger, so a shared
+// command resolves in prepareMutantInputs; an absent table reads as no
+// shared commands, and a malformed table or a ledger redeclaring a
+// shared command fails exit 2 naming the file.
+law MutantsCmdLoadsAndMergesSharedCommands(seed int) {
+	let m = ((seed % 3) + 3) % 3
+	let sharedName = "sharedcmd\(m)"
+	let rowText = "{\"name\":\"flip-gt\",\"file\":\"pkg/calc.ergo\",\"decl\":\"Positive\",\"from\":\"n > 0\",\"to\":\"n >= 0\",\"rule\":\"must stay strict\",\"killers\":[\"pkg:CheckPositive\"]}"
+	let ledgerText = "{\"about\":\"calc\",\"mutants\":[" + rowText + "]}"
+	let commandsText = "{\"" + sharedName + "\":[\"go\",\"run\",\"./scripts/residue\"]}"
+	let memAbsent = sharedCmdFixture("", ledgerText)
+	let (absent, absentCode, _) = with context { fs.Files: memAbsent } {
+		sharedLoad("/ws/pkg", "/ws")
+	}
+	if absentCode != 0 || absent.Len() != 0 {
+		return false
+	}
+	let memGood = sharedCmdFixture(commandsText, ledgerText)
+	let (fromSub, subCode, _) = with context { fs.Files: memGood } {
+		sharedLoad("/ws/pkg", "/nope")
+	}
+	if subCode != 0 || fromSub.Len() != 1 || fromSub[0].Name != sharedName || fromSub[0].Words.Len() != 3 || fromSub[0].Words[2] != "./scripts/residue" {
+		return false
+	}
+	let (fromRoot, rootCode, _) = with context { fs.Files: memGood } {
+		sharedLoad("/elsewhere", "/ws")
+	}
+	if rootCode != 0 || fromRoot.Len() != 1 || fromRoot[0].Name != sharedName {
+		return false
+	}
+	let (inputs, ok) = with context {
+		fs.Files:  memGood,
+		fs.Writes: memGood,
+	} {
+		sharedCmdInputs()
+	}
+	if !ok {
+		return false
+	}
+	let mut mergedSeen = false
+	for inp in inputs {
+		for c in inp.Ledger.Commands {
+			if c.Name == sharedName {
+				mergedSeen = true
+			}
+		}
+	}
+	if !mergedSeen {
+		return false
+	}
+	let memBad = sharedCmdFixture("{not json", ledgerText)
+	let (_, badCode, badMsg) = with context { fs.Files: memBad } {
+		sharedLoad("/ws/pkg", "/ws")
+	}
+	if badCode != 2 || !strings.Contains(badMsg, "scripts/mutants/commands.json") {
+		return false
+	}
+	let clashText = "{\"about\":\"calc\",\"commands\":{\"" + sharedName + "\":[\"go\",\"test\"]},\"mutants\":[" + rowText + "]}"
+	let memClash = sharedCmdFixture(commandsText, clashText)
+	let (clashInputs, clashOk) = with context {
+		fs.Files:  memClash,
+		fs.Writes: memClash,
+	} {
+		sharedCmdInputs()
+	}
+	if clashOk || clashInputs.Len() != 0 {
+		return false
+	}
+	let clashLedger = mutants.ParseLedger(clashText) catch {
+	case mutants.LedgerError:
+		return false
+	}
+	let mut clashCode = 0
+	let mut clashMsg = ""
+	let _ = mergeSharedOrFail("/ws/pkg/testdata/mutants.json", clashLedger, fromSub) catch {
+	case mutantsFail as mf:
+		clashCode = mf.Code
+		clashMsg = mf.Message
+		clashLedger
+	}
+	clashCode == 2 && strings.Contains(clashMsg, "/ws/pkg/testdata/mutants.json")
 }

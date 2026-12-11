@@ -58,6 +58,15 @@ func Load(m mut ModelEmitter, dst uint8, base uint8, disp int, width int, signed
 	}
 }
 
+// LoadThread records the load of a thread block word (a stack guard's
+// limit); Run refuses it as NotRun, the model having no thread block, as
+// it does AddrSym.
+func LoadThread(m mut ModelEmitter, dst uint8, off int) {
+	if m.ok("LoadThread", "dst", dst) && m.fits("LoadThread", "off", off) {
+		m.put(kLoadThread, off, dst, noReg, uint64(0))
+	}
+}
+
 func Store(m mut ModelEmitter, src uint8, base uint8, disp int, width int) {
 	if m.ok("Store", "src", src) && m.ok("Store", "base", base) && m.fits("Store", "disp", disp) && m.width("Store", width) {
 		m.putMem(kStore, src, base, noReg, disp, width, false)

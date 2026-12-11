@@ -97,6 +97,11 @@ func NewUserExport(importers ...any) (u *UserExport, err error) {
 	for _, imp := range importers {
 		if set, ok := imp.(*check.GoBindings); ok {
 			u.sets = append(u.sets, set)
+			if !e.hasCheckGo {
+				// An earlier check's Go bindings are written as the
+				// check's own (snapshot.go, hasCheckGo).
+				e.hasCheckGo, e.checkGoSlot = true, e.ext[set]
+			}
 		}
 	}
 	u.segs = append(u.segs, e.segment("", func() { e.encPtrstdBase(base) }))

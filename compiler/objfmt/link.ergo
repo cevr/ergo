@@ -784,7 +784,13 @@ func linkReached(ins []linkIn, entry string) []linkIn fails NotLinked {
 }
 
 func linkELF64(objs [][]byte, entry string) Linked fails NotLinked {
-	let mut ins = try linkReached(try linkDecode(objs), entry)
+	let decoded = try linkDecode(objs)
+	let mut ins = decoded
+	if decoded.Len() > 0 && decoded[0].d.Machine == ElfMachineAArch64 {
+		ins = try linkArm64GC(decoded, entry)
+	} else {
+		ins = try linkReached(decoded, entry)
+	}
 	let mut st = LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}
 	for i in 0..ins.Len() {
 		st.InputRelocs = st.InputRelocs + ins[i].d.RelocTypes.Len()
@@ -806,7 +812,11 @@ func linkELF64(objs [][]byte, entry string) Linked fails NotLinked {
 	let lay = try linkLay(&ls, st.GotSlots, page)
 	linkDefined(&ls, lay)
 	let defs = try linkGlobals(ls.ins)
-	try linkResolve(&ls, defs)
+	if ls.ins[0].d.Machine == ElfMachineAArch64 {
+		try linkResolveArm64(&ls, defs)
+	} else {
+		try linkResolve(&ls, defs)
+	}
 	ins = ls.ins
 	let entryAt = match defs.Get(entry) {
 	case option.Some{Value: e}:
@@ -1304,10 +1314,321 @@ test LinkRefusesWhatItDoesNotLink {
 	assert undef == "symbol: input 0: undefined symbol missing_main"
 	let mut macho = ""
 	let undefObj = try WriteMachO64(try DevStartArm64("missing_main"))
-	let _ = LinkExecutable(LinkMachO64, [][]byte{undefObj}, DevStartSym) catch {
+	let _ = LinkExecutable(LinkMachO64, [][]byte{undefObj}, "missing_main") catch {
 	case NotLinked as n:
 		macho = n.Op
 		Linked{Image: []byte{}, Entry: uint64(0), Syms: Map[string, uint64]{}, Stats: LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}, BuildId: []byte{}}
 	}
 	assert macho == "undefined"
+}
+
+func linkGCExtra(name string, seg string, sect string, alloc bool, align uint32, text string) ExtraSection {
+	ExtraSection{Name: name, Seg: seg, Sect: sect, Alloc: alloc, Align: align, Data: strings.Bytes(text), RelOff: []uint32{}, RelKind: []uint8{}, RelTarget: []uint32{}, RelAddend: []uint64{}}
+}
+
+func linkImageHasText(img []byte, text string) bool {
+	let pat = strings.Bytes(text)
+	if pat.Len() == 0 {
+		return true
+	}
+	let n = img.Len() - pat.Len() + 1
+	for i in 0..n {
+		let mut ok = true
+		for j in 0..pat.Len() {
+			if img[i+j] != pat[j] {
+				ok = false
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	false
+}
+
+// linkImageSymNamed is whether img's ELF symtab names name: a linked
+// ET_EXEC image is not a DecodeELF64 relocatable, so this reads the
+// section headers, the SHT_SYMTAB section and its linked strtab.
+func linkImageSymNamed(img []byte, name string) bool {
+	if img.Len() < 64 {
+		return false
+	}
+	let shoff = ReadU64At(img, 40) catch {
+	case Short:
+		return false
+	}
+	let shnum = ReadU16At(img, 60) catch {
+	case Short:
+		return false
+	}
+	for i in 0..int(shnum) {
+		let base = int(shoff) + i*64
+		let typ = ReadU32At(img, base+4) catch {
+		case Short:
+			return false
+		}
+		if typ != ShtSymtab {
+			continue
+		}
+		let symOff = ReadU64At(img, base+24) catch {
+		case Short:
+			return false
+		}
+		let symSize = ReadU64At(img, base+32) catch {
+		case Short:
+			return false
+		}
+		let link = ReadU32At(img, base+40) catch {
+		case Short:
+			return false
+		}
+		let strBase = int(shoff) + int(link)*64
+		let strOff = ReadU64At(img, strBase+24) catch {
+		case Short:
+			return false
+		}
+		let strSize = ReadU64At(img, strBase+32) catch {
+		case Short:
+			return false
+		}
+		if int(strOff+strSize) > img.Len() {
+			return false
+		}
+		let strtab = img[int(strOff):int(strOff+strSize)]
+		let mut at = int(symOff)
+		let end = int(symOff + symSize)
+		for at+24 <= end {
+			let noff = ReadU32At(img, at) catch {
+			case Short:
+				return false
+			}
+			if int(noff) < strtab.Len() {
+				let mut stop = int(noff)
+				for stop < strtab.Len() && strtab[stop] != byte(0) {
+					stop = stop + 1
+				}
+				if strings.FromBytes(strtab[int(noff):stop]) == name {
+					return true
+				}
+			}
+			at = at + 24
+		}
+	}
+	false
+}
+
+// linkA64GCEntry is the _start of the arm64 dispatch-and-reach chain: it
+// loads a local .rodata message (reached only through that local symbol)
+// and a global message in another object's .rodata, calls linkmid and a
+// weak undefined symbol, and carries a .debug_abbrev extra its kept
+// .text keeps. Its global .data word (an Abs64 pointer to an undefined
+// symbol) and .bss buffer are referenced by no relocation.
+func linkA64GCEntry() []byte fails UndefinedLabel | ObjError | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let msgOff = o.AppendRodataBytes([]byte{byte(101), byte(97), byte(54), byte(52), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let msg = o.AddLocalRodata(".Llinkmsg", uint64(msgOff), uint64(8))
+	let dataOff = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let _ = o.AddSym(SymSpec{Name: "linkunuseddata", Bind: BindGlobal, Kind: SymObject, Sec: SecData, Value: uint64(dataOff), Size: uint64(8)})
+	let nowhere = o.EnsureUndefSym("linknowhere")
+	o.AddReloc(RelocSpec{Sec: SecData, Off: dataOff, Kind: RelocAbs64, Sym: nowhere, Addend: uint64(0)})
+	let bssOff = o.AllocBss(uint64(16), uint32(8))
+	let _ = o.AddSym(SymSpec{Name: "linkunusedbss", Bind: BindGlobal, Kind: SymObject, Sec: SecBss, Value: uint64(bssOff), Size: uint64(16)})
+	let mid = o.EnsureUndefSym("linkmid")
+	let part = o.EnsureUndefSym("linkpartmsg")
+	let weak = o.AddSym(SymSpec{Name: "linkweakmissing", Bind: BindWeak, Kind: SymNone, Sec: SecUndef, Value: uint64(0), Size: uint64(0)})
+	let mut a = NewArm64Asm()
+	a.AddrSym(A64X0, msg, uint64(0))
+	a.AddrSym(A64X1, part, uint64(0))
+	a.Call(mid)
+	a.Call(weak)
+	a.Return()
+	let _ = try EmitFunc(&o, "_start", BindGlobal, &a)
+	try WriteELF64With(o, []ExtraSection{linkGCExtra(".debug_abbrev", "__DWARF", "__debug_abbrev", false, uint32(1), "ARM64KEPTDBG")})
+}
+
+// linkA64GCMid loads its global .data slot, which holds the leaf's Abs64
+// address, and calls the leaf.
+func linkA64GCMid() []byte fails UndefinedLabel | ObjError | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let leaf = o.EnsureUndefSym("linkleaf")
+	let slotOff = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let slot = o.AddSym(SymSpec{Name: "linkslot", Bind: BindGlobal, Kind: SymObject, Sec: SecData, Value: uint64(slotOff), Size: uint64(8)})
+	o.AddReloc(RelocSpec{Sec: SecData, Off: slotOff, Kind: RelocAbs64, Sym: leaf, Addend: uint64(0)})
+	let mut a = NewArm64Asm()
+	a.AddrSym(A64X1, slot, uint64(0))
+	a.Call(leaf)
+	a.Return()
+	let _ = try EmitFunc(&o, "linkmid", BindGlobal, &a)
+	try WriteELF64(o)
+}
+
+// linkA64GCLeaf loads its global .rodata message and returns 0.
+func linkA64GCLeaf() []byte fails UndefinedLabel | ObjError | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let off = o.AppendRodataBytes([]byte{byte(101), byte(97), byte(54), byte(52), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let msg = o.AddSym(SymSpec{Name: "linkleafmsg", Bind: BindGlobal, Kind: SymObject, Sec: SecRodata, Value: uint64(off), Size: uint64(8)})
+	let mut a = NewArm64Asm()
+	a.AddrSym(A64X0, msg, uint64(0))
+	a.MoveImm(A64X0, uint64(0))
+	a.Return()
+	let _ = try EmitFunc(&o, "linkleaf", BindGlobal, &a)
+	try WriteELF64(o)
+}
+
+// linkA64GCPartial defines the .rodata message the entry references and
+// a function nothing reaches, which calls an undefined symbol; its
+// debug, eh_frame and obs extras describe that dropped .text.
+func linkA64GCPartial() []byte fails UndefinedLabel | ObjError | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let off = o.AppendRodataBytes([]byte{byte(101), byte(97), byte(54), byte(52), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let _ = o.AddSym(SymSpec{Name: "linkpartmsg", Bind: BindGlobal, Kind: SymObject, Sec: SecRodata, Value: uint64(off), Size: uint64(8)})
+	let miss = o.EnsureUndefSym("linkpartmissing")
+	let mut a = NewArm64Asm()
+	a.Call(miss)
+	a.Return()
+	let _ = try EmitFunc(&o, "linkpartfunc", BindGlobal, &a)
+	try WriteELF64With(o, []ExtraSection{
+		linkGCExtra(".debug_abbrev", "__DWARF", "__debug_abbrev", false, uint32(1), "ARM64DROPDBG"),
+		linkGCExtra(".eh_frame", "__TEXT", "__eh_frame", true, uint32(8), "ARM64DROPEH!"),
+		linkGCExtra(".ergo_obs", "__ERGO", "__obs", false, uint32(4), "ARM64DROPOBS"),
+	})
+}
+
+// linkA64GCDead is one dead arm64 chain object: its function calls
+// callee (the chain ends at an undefined symbol), its global .data word
+// holds callee's Abs64 address, and it carries a debug extra.
+func linkA64GCDead(name string, callee string) []byte fails UndefinedLabel | ObjError | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let target = o.EnsureUndefSym(callee)
+	let dataOff = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let _ = o.AddSym(SymSpec{Name: name + "ptr", Bind: BindGlobal, Kind: SymObject, Sec: SecData, Value: uint64(dataOff), Size: uint64(8)})
+	o.AddReloc(RelocSpec{Sec: SecData, Off: dataOff, Kind: RelocAbs64, Sym: target, Addend: uint64(0)})
+	let mut a = NewArm64Asm()
+	a.Call(target)
+	a.Return()
+	let _ = try EmitFunc(&o, name, BindGlobal, &a)
+	try WriteELF64With(o, []ExtraSection{linkGCExtra(".debug_abbrev", "__DWARF", "__debug_abbrev", false, uint32(1), "ARM64DEADDBG")})
+}
+
+// LinkExecutableDispatchesArm64AndKeepsWhatIsReached: an AArch64 input
+// set through LinkExecutable takes the generic pipeline's arm64 path
+// (its first input's machine selects entry-reach section GC), keeping
+// exactly the sections _start reaches transitively: its local .rodata
+// message, the partial object's referenced rodata (its unreached .text
+// resolves to nothing, and its debug/eh_frame/obs extras drop with it),
+// and the mid-to-leaf chain beyond it. The entry's debug extra stays
+// with its kept .text, its weak undefined call resolves to 0, a seeded
+// dead chain adds no byte, image section or symbol, and mixing an
+// x86-64 object with the arm64 set is refused with kind machine in
+// either order.
+law LinkExecutableDispatchesArm64AndKeepsWhatIsReached(seed uint32) {
+	let entry = linkA64GCEntry() catch {
+	case UndefinedLabel:
+		return false
+	case ObjError:
+		return false
+	case Unencodable:
+		return false
+	}
+	let mid = linkA64GCMid() catch {
+	case UndefinedLabel:
+		return false
+	case ObjError:
+		return false
+	case Unencodable:
+		return false
+	}
+	let leaf = linkA64GCLeaf() catch {
+	case UndefinedLabel:
+		return false
+	case ObjError:
+		return false
+	case Unencodable:
+		return false
+	}
+	let partial = linkA64GCPartial() catch {
+	case UndefinedLabel:
+		return false
+	case ObjError:
+		return false
+	case Unencodable:
+		return false
+	}
+	let ndead = 1 + int(seed%uint32(3))
+	let mut deads = [][]byte{}
+	for j in 0..ndead {
+		let next = if j+1 < ndead { "linkdead\(j + 1)" } else { "linkdeadmissing" }
+		let raw = linkA64GCDead("linkdead\(j)", next) catch {
+		case UndefinedLabel:
+			return false
+		case ObjError:
+			return false
+		case Unencodable:
+			return false
+		}
+		deads = deads.Append(raw)
+	}
+	let mut all = [][]byte{entry, deads[0], mid, partial, leaf}
+	for j in 1..ndead {
+		all = all.Append(deads[j])
+	}
+	let reached = [][]byte{entry, mid, partial, leaf}
+	let l = LinkExecutable(LinkELF64, all, "_start") catch {
+	case NotLinked:
+		return false
+	}
+	let lr = LinkExecutable(LinkELF64, reached, "_start") catch {
+	case NotLinked:
+		return false
+	}
+	assert l.Image == lr.Image
+	assert l.Entry != uint64(0) && l.Entry == linkSym(l, "_start")
+	let em = ReadU16At(l.Image, 18) catch {
+	case Short:
+		return false
+	}
+	assert em == uint16(ElfMachineAArch64)
+	assert linkSym(l, "linkmid") != uint64(0)
+	assert linkSym(l, "linkslot") != uint64(0)
+	assert linkSym(l, "linkleaf") != uint64(0)
+	assert linkSym(l, "linkleafmsg") != uint64(0)
+	assert linkSym(l, "linkpartmsg") != uint64(0)
+	assert linkSym(l, "linkpartfunc") == uint64(0)
+	assert linkSym(l, "linkunuseddata") == uint64(0)
+	assert linkSym(l, "linkunusedbss") == uint64(0)
+	assert linkSym(l, "linkdead0") == uint64(0)
+	assert linkImageSymNamed(l.Image, "_start")
+	assert linkImageSymNamed(l.Image, "linkmid")
+	assert linkImageSymNamed(l.Image, "linkpartmsg")
+	assert !linkImageSymNamed(l.Image, "linkpartfunc")
+	assert !linkImageSymNamed(l.Image, "linkdead0")
+	assert !linkImageSymNamed(l.Image, "linkunuseddata")
+	assert l.Stats.RelocsApplied > 0 && l.Stats.RelocsApplied <= l.Stats.InputRelocs
+	assert l.Stats.InputRelocs == lr.Stats.InputRelocs && l.Stats.RelocsApplied == lr.Stats.RelocsApplied
+	assert l.Stats.SectionsCopied == lr.Stats.SectionsCopied && l.Stats.BytesCopied == lr.Stats.BytesCopied
+	assert linkImageHasText(l.Image, "ARM64KEPTDBG")
+	assert !linkImageHasText(l.Image, "ARM64DROPDBG")
+	assert !linkImageHasText(l.Image, "ARM64DROPEH!")
+	assert !linkImageHasText(l.Image, "ARM64DROPOBS")
+	assert !linkImageHasText(l.Image, "ARM64DEADDBG")
+	let xraw = WriteELF64(DevStartX64("linkmain")) catch {
+	case ObjError:
+		return false
+	}
+	assert strings.HasPrefix(linkRefusal([][]byte{entry, xraw}), "machine:")
+	assert strings.HasPrefix(linkRefusal([][]byte{xraw, entry}), "machine:")
+	let (eimg, erep) = LinkLinuxArm64([][]byte{leaf}, "linkleaf") catch {
+	case NotLinked:
+		return false
+	}
+	let l2 = LinkExecutable(LinkELF64, [][]byte{leaf}, "linkleaf") catch {
+	case NotLinked:
+		return false
+	}
+	let (ementry, okEntry) = ea64SymAddr(erep.Syms, "linkleaf")
+	assert okEntry && erep.Entry == ementry && erep.Entry != uint64(0)
+	assert l2.Entry == linkSym(l2, "linkleaf") && l2.Entry != uint64(0)
+	assert l2.Image.Len() > eimg.Len()
+	assert l2.Image != eimg
+	true
 }

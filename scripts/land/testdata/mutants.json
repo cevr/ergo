@@ -384,8 +384,8 @@
       "name": "land-cheap-last",
       "origin": "wf10 HOST-SCRIPTS r2 (Landing 441 failed at minute 73 on a 21-second check)",
       "file": "scripts/land/land.sh",
-      "from": "  lander_cheap && caller_lines && lander_agree\n",
-      "to": "  caller_lines && lander_cheap && lander_agree\n",
+      "from": "  lander_cheap && caller_lines && lander_agree && lander_fixpoint\n",
+      "to": "  caller_lines && lander_cheap && lander_agree && lander_fixpoint\n",
       "rule": "The lander's cheap checks run before the heads' lines; nb2agree runs last.",
       "killers": [
         "command:dry-9"
@@ -395,8 +395,8 @@
       "name": "land-agree-first",
       "origin": "wf10 HOST-SCRIPTS r2 (nb2agree is the longest check)",
       "file": "scripts/land/land.sh",
-      "from": "  lander_cheap && caller_lines && lander_agree\n",
-      "to": "  lander_cheap && lander_agree && caller_lines\n",
+      "from": "  lander_cheap && caller_lines && lander_agree && lander_fixpoint\n",
+      "to": "  lander_cheap && lander_agree && caller_lines && lander_fixpoint\n",
       "rule": "nb2agree runs after the heads' lines.",
       "killers": [
         "command:dry-9"
@@ -862,9 +862,31 @@
       "name": "land-agree-trigger-narrows-to-nb2-std",
       "origin": "wf10 X-LAND-AGREE-TRIGGER-AND-BASE-FF r1",
       "file": "scripts/land/land.sh",
-      "from": "  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)\" ] || return 0\n",
-      "to": "  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std)\" ] || return 0\n",
-      "rule": "lander_agree runs nb2agree whenever a candidate diff touches compiler/nb2, std, compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, or compiler/nativeabi.",
+      "from": "  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)\" ]\n",
+      "to": "  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std)\" ]\n",
+      "rule": "native_changed, the trigger of lander_agree and lander_fixpoint, holds whenever a candidate diff touches compiler/nb2, std, compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, or compiler/nativeabi.",
+      "killers": [
+        "command:dry-29"
+      ]
+    },
+    {
+      "name": "land-fixpoint-dropped-from-the-chain",
+      "origin": "wf10 NB2-STAGE2-SELF-BUILD-FIXPOINT-IS-HELD-BY-THE-LANDER r2",
+      "file": "scripts/land/land.sh",
+      "from": "  lander_cheap && caller_lines && lander_agree && lander_fixpoint\n",
+      "to": "  lander_cheap && caller_lines && lander_agree\n",
+      "rule": "light_verify runs nb2fixpoint (stage 2 == stage 3) after nb2agree.",
+      "killers": [
+        "command:dry-9"
+      ]
+    },
+    {
+      "name": "land-fixpoint-trigger-narrowed",
+      "origin": "wf10 NB2-STAGE2-SELF-BUILD-FIXPOINT-IS-HELD-BY-THE-LANDER r2",
+      "file": "scripts/land/land.sh",
+      "from": "lander_fixpoint() {\n  native_changed || return 0\n",
+      "to": "lander_fixpoint() {\n  [ -n \"$(git diff --name-only \"$P\" HEAD -- compiler/nb2 std)\" ] || return 0\n",
+      "rule": "lander_fixpoint runs on native_changed, the same trigger as nb2agree's, so compiler/check, compiler/eval, compiler/nativert, compiler/objfmt and compiler/nativeabi each trigger it.",
       "killers": [
         "command:dry-29"
       ]

@@ -1,0 +1,51 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import fs
+import fstest
+
+// AliasOfAPreludeFunctionIsThePreludes: a std function that re-exports a
+// prelude function by `// ergo:alias` (os.TestFolder) is the prelude's,
+// as Stage 0 declares it (decl.go) and the Go route runs it: a call of it,
+// from an importer or from its own package, runs the prelude's function,
+// and its body, which the checker never types, is never lowered nor
+// scored. Main(n) is 2n + 10 * 4n on the interpreter.
+law AliasOfAPreludeFunctionIsThePreludes(n int) {
+	let x = n % 50
+	let mem = fstest.NewMemory()
+	for d in []string{"/m", "/std/tm"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/tm/tm.ergo"}
+	let texts = []string{
+		"module m\n",
+		"import tm\n\nfunc Main(n int) int { tm.Twice(n) + tm.Quad(n)*10 }\n",
+		"",
+		"// Twice is twice n.\nfunc Twice(n int) int { n * 2 }\n\n// Thrice is three times n.\nfunc Thrice(n int) int { n * 3 }\n",
+		"// Twice is the prelude's.\n//\n// ergo:alias Twice\nfunc Twice(n int) int { Twice(n) }\n\n// Quad is four times n.\nfunc Quad(n int) int { Twice(Twice(n)) }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let mut pb = NewPb(p, true)
+		let mut aliases = ""
+		for at, d in p.Loaded {
+			for fi in 0..d.K.Fns.Len() {
+				if IsPreludeAlias(&pb, at, fi) {
+					aliases = aliases + d.Path + " "
+				}
+			}
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused: return false }
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(x)})
+		aliases == "tm " && res.Kind == interp.RValue && res.V.N == 42*x
+	}
+}

@@ -357,6 +357,78 @@
       "to": "putVarint(o, uint64(n<<1)^uint64(n>>63))",
       "rule": "Zigzag encoding converts signed shifts to uint64 with bits.Unsigned64 rather than checked uint64(n<<1)^uint64(n>>63), which faults on negative int64 values (laws RoundTrips, AgreesWithJSON).",
       "anchor": {"tests": ["modules/fleet/wire:law:RoundTrips"]}, "killers": ["modules/fleet/wire:law:RoundTrips", "modules/fleet/wire:law:AgreesWithJSON"]
+    },
+    {
+      "name": "fleet-sim-unseeded-step", "origin": "wf10 W-FLEET-SIM-N-NODES-ONE-PROCESS",
+      "file": "modules/fleet/sim/sim.ergo", "decl": "Run",
+      "from": "\t\tlet k = kinds[r.IntN(kinds.Len())]",
+      "to": "\t\tlet k = kinds[0]",
+      "rule": "Each step is drawn from the seeded PCG, not pinned to kinds[0] (advance): an unseeded draw never claims or writes, so no write is ever acked (law SimLinearizableCommitsAcrossFaults asserts a non-zero acked count, and SimSameSeedSameTrace would pass vacuously).",
+      "anchor": {"tests": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]}, "killers": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]
+    },
+    {
+      "name": "fleet-sim-bucket-claim-ignores-stale", "origin": "wf10 W-FLEET-SIM-N-NODES-ONE-PROCESS r2",
+      "file": "modules/fleet/bucket/bucket.ergo", "decl": "Claim",
+      "from": "case objstore.Stale:\n\t\t\treturn false",
+      "to": "case objstore.Stale:\n\t\t\treturn true",
+      "rule": "Split brain: the lease write loses its PutIfMatch tag condition, so a claim on a stale read is taken as won and two nodes serve one cell at one epoch (law SimLinearizableCommitsAcrossFaults reports split-brain). The sim reads and claims in separate steps, so a superseded read can claim.",
+      "anchor": {"tests": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]}, "killers": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]
+    },
+    {
+      "name": "fleet-sim-claim-epoch-regresses", "origin": "wf10 W-FLEET-SIM-N-NODES-ONE-PROCESS r2",
+      "file": "modules/fleet/owner/claim.ergo", "decl": "Claim",
+      "from": "\t\tlet e = epochOf(s) + 1",
+      "to": "\t\tlet e = epochOf(s) - 1",
+      "rule": "Epoch regression: a claim steps the epoch down from the epoch it read, so the record falls below the epoch already seen (law SimLinearizableCommitsAcrossFaults reports epoch-regression).",
+      "anchor": {"tests": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]}, "killers": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]
+    },
+    {
+      "name": "fleet-sim-ack-without-segment", "origin": "wf10 W-FLEET-SIM-N-NODES-ONE-PROCESS r2",
+      "file": "modules/fleet/owner/write.ergo", "decl": "Put",
+      "from": "for !try Ownership.PutSegment(cell, x.Epoch, seq, a.W) {",
+      "to": "for false {",
+      "rule": "Lost ack: a write is proved and acknowledged with no segment put, so the acked id never lands in the committed chain a restorer reads (law SimLinearizableCommitsAcrossFaults reports lost-ack).",
+      "anchor": {"tests": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]}, "killers": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]
+    },
+    {
+      "name": "fleet-watchdog-ignores-wedged-waiter", "origin": "wf10 FLEET-LEASE-WATCHDOG",
+      "file": "modules/fleet/route/node.ergo", "decl": "watchdogStalled",
+      "from": "let stalled = n.lock.waiters.Load() > 0 && n.lock.permit.Len() > 0 && beats == seen",
+      "to": "let stalled = n.lock.waiters.Load() > 0 && n.lock.permit.Len() > 0 && beats == seen && false",
+      "rule": "The renewal watchdog fences a lock holder stalled past its bound with a waiter behind it and no heartbeat: ignoring the stall renews a wedged lock forever while work queues behind it (law WedgedLoopFences; models/fleet WatchdogRenewDesign).",
+      "anchor": {"tests": ["modules/fleet/route:law:WedgedLoopFences"]}, "killers": ["modules/fleet/route:law:WedgedLoopFences"]
+    },
+    {
+      "name": "fleet-watchdog-ignores-clock-skew", "origin": "wf10 FLEET-LEASE-WATCHDOG",
+      "file": "modules/fleet/route/node.ergo", "decl": "RenewDue",
+      "from": "\tif n.lock.skewed.Load() {",
+      "to": "\tif false {",
+      "rule": "A store response skewed past Config.Skew fences the renewal: ignoring the observed skew renews a lease other nodes read against a different clock (law SkewedClockFences; models/fleet WatchdogRenewDesign).",
+      "anchor": {"tests": ["modules/fleet/route:law:SkewedClockFences"]}, "killers": ["modules/fleet/route:law:SkewedClockFences"]
+    },
+    {
+      "name": "fleet-alarm-fires-before-lease-expiry", "origin": "FLEET-ALARMS-BUCKET-AND-TAKEOVER",
+      "file": "modules/fleet/alarm/alarm.ergo", "decl": "Adopt",
+      "from": "return (claimed, option.None)",
+      "to": "return (claimed, option.Some[Alarm]{a})",
+      "rule": "Adopt returns the alarm as fired when the claim is refused because the previous owner's lease plus skew is still live, so b fires a's alarm before TTL + Skew without owning the cell (law CommittedAlarmAdoptsAfterLeaseExpiry).",
+      "anchor": {"tests": ["modules/fleet/alarm:law:CommittedAlarmAdoptsAfterLeaseExpiry"]}, "killers": ["modules/fleet/alarm:law:CommittedAlarmAdoptsAfterLeaseExpiry"]
+    },
+    {
+      "name": "fleet-alarm-stale-epoch-fires", "origin": "FLEET-ALARMS-BUCKET-AND-TAKEOVER",
+      "file": "modules/fleet/alarm/alarm.ergo", "decl": "Adopt",
+      "from": "\t\t\ttry deleteAlarm(store, a)\n\t\t}\n\t\treturn (cur, option.None)",
+      "to": "\t\t\ttry deleteAlarm(store, a)\n\t\t}\n\t\treturn (cur, option.Some[Alarm]{a})",
+      "rule": "Adopt returns a stale-epoch or superseded alarm as fired in the ineligible branch, so an epoch-1 alarm fires under the epoch-2 holder (law StaleEpochAlarmCannotFire).",
+      "anchor": {"tests": ["modules/fleet/alarm:law:StaleEpochAlarmCannotFire"]}, "killers": ["modules/fleet/alarm:law:StaleEpochAlarmCannotFire", "modules/fleet/alarm:law:CommittedAlarmAdoptsAfterLeaseExpiry"]
+    },
+    {
+      "name": "fleet-alarm-cancel-leaves-due", "origin": "FLEET-ALARMS-BUCKET-AND-TAKEOVER",
+      "file": "modules/fleet/alarm/alarm.ergo", "decl": "Cancel",
+      "from": "try deleteAlarm(store, al)",
+      "to": "try deleteAlarm(store, Alarm{Cell: al.Cell, Epoch: al.Epoch + 1, DueMs: al.DueMs, Payload: al.Payload})",
+      "rule": "Cancel deletes the alarm object of the next epoch's key instead of the active alarm's, so the cancelled alarm object and the active pointer stay and Due keeps listing it (law StaleEpochAlarmCannotFire).",
+      "anchor": {"tests": ["modules/fleet/alarm:law:StaleEpochAlarmCannotFire"]}, "killers": ["modules/fleet/alarm:law:StaleEpochAlarmCannotFire"]
     }
   ]
 }

@@ -8,6 +8,7 @@
 // too (importJoin), from the import's package (GenericUnions, JoinArgs):
 // its interface does not say which parameters its variants take.
 
+import compiler/check/bind
 import compiler/check/store
 import compiler/syntax
 import dense
@@ -52,6 +53,27 @@ func Join(s mut store.Store, e Env, cur dense.ID[store.TKey], next dense.ID[stor
 	}
 	let cands = listing(s, e, cur, next)
 	if cands.Len() == 1 { option.Some[dense.ID[store.TKey]]{Value: cands[0]} } else { option.None }
+}
+
+test GenericInstanceHasItsVariants {
+	let src = "type U[T] = VA[T]{x T} | VB[T]{y T}\ntype Use U[int8]\n"
+	let p = syntax.Parse(src)
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let e = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let ctx = Resolve(&s, e, Defined(p)[0].Base)
+	assert Variants(&s, e, ctx).Len() == 2
+}
+
+test GenericUnionBranchesJoinToInstance {
+	let src = "type U[T] = VA[T]{x T} | VB[T]{y T}\ntype Use U[int8]\n"
+	let p = syntax.Parse(src)
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let e = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let ctx = Resolve(&s, e, Defined(p)[0].Base)
+	let vs = Variants(&s, e, ctx)
+	assert vs.Len() == 2 && isSome(Join(&s, e, vs[0], vs[1]))
 }
 
 // Has is whether ts holds t.

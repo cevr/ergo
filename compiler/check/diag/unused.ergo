@@ -263,6 +263,41 @@ func Held(s store.Store, k expr.Pkg, t expr.Typer, deps Map[string, Map[string, 
 	}
 }
 
+func unusedOf(src string) []Diag {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	Unused(files, bound, u, ps, []string{}, NoneHeld)
+}
+
+// CapitalisedArmBindingCarriesTheHint: an unread capitalised arm binding
+// is S110 and its message says no type is so named. Seed n picks the name.
+law CapitalisedArmBindingCarriesTheHint(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = []string{"Cap", "Value", "Item"}[m%3]
+	let src = "type Opt = Some{v int} | None{}\n\nfunc F(b Opt) int {\n\tlet m = match b {\n\tcase Some{\(name)}:\n\t\t1\n\tcase None:\n\t\t0\n\t}\n\tm\n}\n"
+	let got = unusedOf(src)
+	let mut ok = got.Len() == 1
+	for g in got {
+		ok = ok && g.Code == CodeUnused && g.Message == "the binding \(name) is read nowhere in its arm; write _ in its place; no type is named \(name), so the pattern binds a new name (rows.md, Totality 1)"
+	}
+	ok
+}
+
+// LowercaseArmBindingHasNoHint: only a capitalised binding's message
+// carries the no-type-so-named hint. Seed n picks the name.
+law LowercaseArmBindingHasNoHint(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = []string{"mv", "val", "item"}[m%3]
+	let src = "type Opt = Some{v int} | None{}\n\nfunc F(b Opt) int {\n\tlet m = match b {\n\tcase Some{\(name)}:\n\t\t1\n\tcase None:\n\t\t0\n\t}\n\tm\n}\n"
+	let got = unusedOf(src)
+	let mut ok = got.Len() == 1
+	for g in got {
+		ok = ok && g.Code == CodeUnused && g.Message == "the binding \(name) is read nowhere in its arm; write _ in its place (rows.md, Totality 1)"
+	}
+	ok
+}
+
 // hint is what a capitalised binding's message adds (match.go
 // capitalisedBinderHint): the name looks like a type's, but no type is
 // named so.

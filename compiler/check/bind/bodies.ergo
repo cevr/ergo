@@ -214,6 +214,44 @@ func nameID(b mut binder, text string) nm {
 	}
 }
 
+// OverlayTextsAreRecordedAndTagged: a local whose name the package's
+// frozen names lack is interned into the body overlay, recorded in the
+// body's texts in order, and tagged overlay, so the join maps it to the
+// package name interned for its text.
+law OverlayTextsAreRecordedAndTagged() {
+	let files = []File{File{Name: "f.ergo", Parsed: syntax.Parse("func f() int {\n\tlet zzq = 1\n\tzzq\n}\n")}}
+	let s = Collect("p", files)
+	let ps = BuildParents(files)
+	let tops = topsOf(files)
+	let body = bodyOf(s, []store.Frozen{}, ps, files, tops, 0, tops.Len())
+	let mut recorded = false
+	for t in body.texts {
+		if t == "zzq" {
+			recorded = true
+		}
+	}
+	let mut ok = !files[0].Parsed.Failed && recorded
+	let (s2, u) = bindIn(s, []store.Frozen{}, ps, files, 1, 1)
+	let p = files[0].Parsed
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, i)
+		if text(p, id) == "zzq" {
+			let at = PNodeOf(ps, 0, id)
+			match DefOf(u, at) {
+			case Local:
+				match LocalName(u, at) {
+				case option.Some{Value: n}:
+					ok = ok && store.Text(s2, n) == "zzq"
+				case option.None:
+					ok = false
+				}
+			case _:
+			}
+		}
+	}
+	ok
+}
+
 // innerOf is the innermost local of n (its place plus one), 0 for none.
 func innerOf(b binder, n nm) uint32 {
 	if n.over { dense.Of(b.innerO, n.id) } else { dense.Of(b.inner, n.id) }
@@ -283,6 +321,69 @@ func resolveText(b mut binder, t string) uint32 {
 	}
 }
 
+// ScopeRestoresShadowedLocals: the innermost local of a name wins, its
+// declaring row is a local Def, and a block's end gives the name back to
+// the binding it shadowed; a package declaration in a later file reads
+// at its file's base, and a bare name several package functions share
+// reads their one plain function.
+law ScopeRestoresShadowedLocals() {
+	let src0 = "func s(a int) int {\n\tif a > 0 {\n\t\tlet a = 2\n\t\treturn a\n\t}\n\ta\n}\n\ntype PlainBox {}\n\nfunc plainCount(_ PlainBox, n int) int { n }\n\nfunc plainCount(n int) int { n + 1 }\n\nfunc plainUse() int { plainCount(2) }\n\nfunc u() int { pkg() }\n"
+	let files = []File{File{Name: "f0.ergo", Parsed: syntax.Parse(src0)}, File{Name: "f1.ergo", Parsed: syntax.Parse("func pkg() int { 1 }\n")}}
+	let s = Collect("p", files)
+	let ps = BuildParents(files)
+	let u = BindUses(s, ps, files)
+	let ok = !files[0].Parsed.Failed && !files[1].Parsed.Failed
+	let mut arows = []int{}
+	let mut atgt = []int{}
+	let mut plains = []int{}
+	let mut ptgt = []int{}
+	let mut pkgTgt = -1
+	let mut pkgDecl = -1
+	for f, file in files {
+		let p = file.Parsed
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, i)
+			let t = text(p, id)
+			let at = PNodeOf(ps, f, id)
+			let mut tgt = -1
+			match ResolutionOf(u, ps, at) {
+			case Declared as d:
+				tgt = dense.Index(d.At)
+			case _:
+			}
+			if t == "a" && f == 0 {
+				arows = arows.Append(dense.Index(at))
+				atgt = atgt.Append(tgt)
+			}
+			if t == "plainCount" && f == 0 {
+				plains = plains.Append(dense.Index(at))
+				ptgt = ptgt.Append(tgt)
+			}
+			if t == "pkg" && f == 0 {
+				pkgTgt = tgt
+			}
+			if t == "pkg" && f == 1 && pkgDecl < 0 {
+				pkgDecl = dense.Index(at)
+			}
+		}
+	}
+	let mut def0 = false
+	let mut def2 = false
+	if arows.Len() == 5 {
+		match DefOf(u, dense.IDAt(ps.ids, arows[0])) {
+		case Local:
+			def0 = true
+		case _:
+		}
+		match DefOf(u, dense.IDAt(ps.ids, arows[2])) {
+		case Local:
+			def2 = true
+		case _:
+		}
+	}
+	ok && arows.Len() == 5 && atgt[1] == arows[0] && atgt[3] == arows[2] && atgt[4] == arows[0] && def0 && def2 && plains.Len() == 3 && ptgt[2] == plains[1] && pkgDecl >= 0 && pkgTgt == pkgDecl
+}
+
 // selector records sel as a use of an import's declaration when x is a
 // name of an import no local shadows, and the import's interface
 // declares sel's text, exported (C0/plan.md §4: an XRef names no other).
@@ -347,6 +448,37 @@ func importSelector(b mut binder, n nm, pkg string, sel dense.ID[syntax.Node]) {
 	}
 }
 
+// FileImportsResolveAndMissMembers: a selector reads the import its own
+// file binds to the qualifier's name: a member the import declares is an
+// imported use, and one it does not is a Missing member at its row.
+law FileImportsResolveAndMissMembers() {
+	let depFiles = []File{File{Name: "d.ergo", Parsed: syntax.Parse("func Hello() int { 1 }\n")}}
+	let dep = store.Freeze(Collect("lib", depFiles))
+	let src = "import lib\n\nfunc f() int { lib.Hello() }\n\nfunc g() int { lib.Nope() }\n"
+	let files = []File{File{Name: "f.ergo", Parsed: syntax.Parse(src)}}
+	let ps = BuildParents(files)
+	let (_, u) = Bind(Collect("p", files), []store.Frozen{dep}, ps, files, 1)
+	let p = files[0].Parsed
+	let mut hello = false
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, i)
+		if text(p, id) == "Hello" {
+			match ResolutionOf(u, ps, PNodeOf(ps, 0, id)) {
+			case Imported:
+				hello = true
+			case _:
+			}
+		}
+	}
+	let mut missed = false
+	for m in u.Missing {
+		if m.Name == "Nope" && m.Pkg == "lib" {
+			missed = true
+		}
+	}
+	!p.Failed && hello && missed
+}
+
 func depDecl(deps []store.Frozen, imp int, t string) option.Option[dense.ID[store.Decl]] {
 	let dep = store.Of(deps[imp-1])
 	match store.FindName(dep, t) {
@@ -371,6 +503,35 @@ func use(b mut binder, id dense.ID[syntax.Node]) {
 		return
 	}
 	b.body.uses = b.body.uses.Append(use32{at: pnode(*b, id), v: r})
+}
+
+// FormersAndSelfRecordNoUse: Map and Self name no declaration here (a
+// predeclared former and the type a member law is about), so no use is
+// recorded for them.
+law FormersAndSelfRecordNoUse() {
+	let src = "type Box {\n\tEq(x Self) bool,\n\tlaw Same(x Self) { true },\n}\n\nfunc f(m Map[string, int]) int { 0 }\n"
+	let files = []File{File{Name: "f.ergo", Parsed: syntax.Parse(src)}}
+	let ps = BuildParents(files)
+	let u = BindUses(Collect("p", files), ps, files)
+	let p = files[0].Parsed
+	let mut selfOk = false
+	let mut mapOk = false
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, i)
+		let t = text(p, id)
+		if t == "Self" || t == "Map" {
+			match ResolutionOf(u, ps, PNodeOf(ps, 0, id)) {
+			case NotUse:
+				if t == "Self" {
+					selfOk = true
+				} else {
+					mapOk = true
+				}
+			case _:
+			}
+		}
+	}
+	!p.Failed && selfOk && mapOk
 }
 
 // isType is whether text names a type here (a match pattern's name then
@@ -406,6 +567,28 @@ func qualifiers(b mut binder, x dense.ID[syntax.Node]) {
 			qualifiers(b, syntax.NodeAt(b.p.Tree, int(c)))
 		}
 	}
+}
+
+// DeriveQualifiersRecordUses: a derive clause's selector qualifier is a
+// use of the name it writes, as the Go checker records the imports a
+// derive clause names.
+law DeriveQualifiersRecordUses() {
+	let files = []File{File{Name: "f.ergo", Parsed: syntax.Parse("type T derive mappers.Json\n")}}
+	let ps = BuildParents(files)
+	let u = BindUses(Collect("p", files), ps, files)
+	let p = files[0].Parsed
+	let mut ok = false
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, i)
+		if text(p, id) == "mappers" {
+			match ResolutionOf(u, ps, PNodeOf(ps, 0, id)) {
+			case Outside:
+				ok = true
+			case _:
+			}
+		}
+	}
+	!p.Failed && ok
 }
 
 // includedOps puts in scope, for an operation type's laws, the operations
@@ -631,6 +814,13 @@ func universeType(t string) bool {
 	}
 }
 
+// PreludeTypesAreUniverseTypes: the prelude's exported types, Ignore
+// among them, are universe types, so a case name of one tests the value
+// as a package type's does.
+law PreludeTypesAreUniverseTypes() {
+	universeType("Ignore") && universeType("Option") && universeType("int") && !universeType("Nope")
+}
+
 // top is a top-level row: its file and its row.
 type top { file int, row dense.ID[syntax.Node] }
 
@@ -657,6 +847,24 @@ func split(n int, pieces int) []span {
 		out = out.Append(span{from: i * n / k, to: (i + 1) * n / k})
 	}
 	out
+}
+
+// SplitCoversEveryRow: the pieces of n rows are in order, none is
+// empty, and together they cover every row, the last included.
+law SplitCoversEveryRow() {
+	let ns = []int{1, 5, 10, 13}
+	let ks = []int{1, 3, 4, 20}
+	let mut ok = true
+	for n in ns {
+		for pieces in ks {
+			let spans = split(n, pieces)
+			ok = ok && spans.Len() > 0 && spans[0].from == 0 && spans[spans.Len()-1].to == n
+			for j, sp in spans {
+				ok = ok && sp.to > sp.from && (j == 0 || sp.from == spans[j-1].to)
+			}
+		}
+	}
+	ok
 }
 
 // fileImp is an import of file: the name it binds and its place in the
@@ -751,6 +959,43 @@ func Join(s mut store.Store, bodies []Body) Uses {
 	u
 }
 
+// JoinRemapsOverlayNamesInBodyOrder: the join takes bodies in the
+// order given, interning each body's overlay texts into the package's
+// names in that order and mapping its local names through the remap, so
+// a body's entries land as its own, in its place.
+law JoinRemapsOverlayNamesInBodyOrder() {
+	let files = []File{File{Name: "f.ergo", Parsed: syntax.Parse("func f() int { 1 }\n")}}
+	let ps = BuildParents(files)
+	let at1 = dense.IDAt(ps.ids, 0)
+	let at2 = dense.IDAt(ps.ids, 1)
+	let mut ov1 = dense.NewStrings()
+	let a1 = dense.InternText(&ov1, "alpha")
+	let mut ov2 = dense.NewStrings()
+	let a2 = dense.InternText(&ov2, "beta")
+	let b1 = Body{uses: []use32{}, defs: []def{}, names: []localName{localName{at: at1, name: nm{over: true, id: a1}}}, ext: []extUse{}, missing: []Missing{Missing{At: at1, Import: 1, Pkg: "p", Name: "first"}}, overlay: ov1, texts: []string{"alpha"}}
+	let b2 = Body{uses: []use32{}, defs: []def{}, names: []localName{localName{at: at2, name: nm{over: true, id: a2}}}, ext: []extUse{}, missing: []Missing{Missing{At: at2, Import: 1, Pkg: "p", Name: "second"}}, overlay: ov2, texts: []string{"beta"}}
+	let mut s = store.New("p", []string{})
+	let u = Join(&s, []Body{b1, b2})
+	let mut ok = u.Missing.Len() == 2 && u.Missing[0].Name == "first" && u.Missing[1].Name == "second"
+	let mut id1 = -1
+	let mut id2 = -1
+	match LocalName(u, at1) {
+	case option.Some{Value: n}:
+		id1 = dense.Index(n)
+		ok = ok && store.Text(s, n) == "alpha"
+	case option.None:
+		ok = false
+	}
+	match LocalName(u, at2) {
+	case option.Some{Value: n}:
+		id2 = dense.Index(n)
+		ok = ok && store.Text(s, n) == "beta"
+	case option.None:
+		ok = false
+	}
+	ok && id1 >= 0 && id2 > id1
+}
+
 // Bind resolves every identifier of the package's bodies and signatures
 // against the store's package scope and the locals in scope, as body tasks
 // (C0/plan.md §3): the top-level rows in pieces, at most threads tasks at
@@ -839,6 +1084,130 @@ func children(b mut binder, x dense.ID[syntax.Node]) {
 	let n = dense.Index(pnode(*b, x))
 	for i in 0..numKids(b.ps, n) {
 		walk(b, syntax.NodeAt(b.p.Tree, kidAt(b.ps, n, i)))
+	}
+}
+
+// bindSrc binds the one-file package src and gives its Uses, Parents and
+// parse, for the laws below that pin one declaration's binding rule.
+func bindSrc(src string) (Uses, Parents, syntax.Parsed) {
+	let files = []File{File{Name: "f.ergo", Parsed: syntax.Parse(src)}}
+	let ps = BuildParents(files)
+	let u = BindUses(Collect("p", files), ps, files)
+	(u, ps, files[0].Parsed)
+}
+
+// nthName is the row index of the nth Name row of text name in p, or -1.
+func nthName(p syntax.Parsed, name string, nth int) int {
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(p.Tree) {
+		if text(p, syntax.NodeAt(p.Tree, i)) == name {
+			if seen == nth {
+				return i
+			}
+			seen = seen + 1
+		}
+	}
+	-1
+}
+
+// localDefCount is how many Name rows of text name declare a local.
+func localDefCount(u Uses, ps Parents, p syntax.Parsed, name string) int {
+	let mut n = 0
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, i)
+		if text(p, id) == name {
+			match DefOf(u, PNodeOf(ps, 0, id)) {
+			case Local:
+				n = n + 1
+			case _:
+			}
+		}
+	}
+	n
+}
+
+// lawDefCount is how many Name rows of text name declare a law.
+func lawDefCount(u Uses, ps Parents, p syntax.Parsed, name string) int {
+	let mut n = 0
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, i)
+		if text(p, id) == name {
+			match DefOf(u, PNodeOf(ps, 0, id)) {
+			case Law:
+				n = n + 1
+			case _:
+			}
+		}
+	}
+	n
+}
+
+// useCount is how many Name rows of text name are uses of any resolution.
+func useCount(u Uses, ps Parents, p syntax.Parsed, name string) int {
+	let mut n = 0
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, i)
+		if text(p, id) == name {
+			match ResolutionOf(u, ps, PNodeOf(ps, 0, id)) {
+			case NotUse:
+			case _:
+				n = n + 1
+			}
+		}
+	}
+	n
+}
+
+// localUseCount is how many uses of text name resolve to a local.
+func localUseCount(u Uses, ps Parents, p syntax.Parsed, name string) int {
+	let mut n = 0
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, i)
+		if text(p, id) == name {
+			match ResolutionOf(u, ps, PNodeOf(ps, 0, id)) {
+			case Declared as d:
+				match DefOf(u, d.At) {
+				case Local:
+					n = n + 1
+				case _:
+				}
+			case _:
+			}
+		}
+	}
+	n
+}
+
+// outsideUseCount is how many uses of text name resolve outside the package.
+func outsideUseCount(u Uses, ps Parents, p syntax.Parsed, name string) int {
+	let mut n = 0
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, i)
+		if text(p, id) == name {
+			match ResolutionOf(u, ps, PNodeOf(ps, 0, id)) {
+			case Outside:
+				n = n + 1
+			case _:
+			}
+		}
+	}
+	n
+}
+
+// resolvesToNth is whether one occurrence of name uses another:
+// the useNth-th occurrence uses the targetNth-th.
+func resolvesToNth(u Uses, ps Parents, p syntax.Parsed, name string, useNth int, targetNth int) bool {
+	let ui = nthName(p, name, useNth)
+	let ti = nthName(p, name, targetNth)
+	if ui < 0 || ti < 0 {
+		return false
+	}
+	let want = PNodeOf(ps, 0, syntax.NodeAt(p.Tree, ti))
+	match ResolutionOf(u, ps, PNodeOf(ps, 0, syntax.NodeAt(p.Tree, ui))) {
+	case Declared as d:
+		dense.Index(d.At) == dense.Index(want)
+	case _:
+		false
 	}
 }
 
@@ -969,6 +1338,21 @@ func alternatives(b mut binder, l syntax.List) {
 			release(b, m)
 		}
 	}
+}
+
+// ParamsPatternsAndAlternativesBind: a function's parameters are locals
+// its body uses (params-not-declared); a parameter's where clause records
+// no use of its names (param-where-walked); in a case, a name that names
+// a type tests the value and binds nothing, while an as name binds
+// (case-name-always-binds); the alternatives of one case bind one set of
+// names, declared by the first alternative alone
+// (later-alternative-redeclares).
+law ParamsPatternsAndAlternativesBind() {
+	let (u1, ps1, p1) = bindSrc("func F902(aa902 int, bb902 string) int { aa902 }\n")
+	let (u2, ps2, p2) = bindSrc("func G902(aa902 int, bb902 int where bb902 > 0) int { aa902 + bb902 }\n")
+	let (u3, ps3, p3) = bindSrc("type T902 {}\n\nfunc F902(v902 int) int {\n\tmatch v902 {\n\tcase T902:\n\t\t0\n\tcase _:\n\t\tv902\n\t}\n}\n")
+	let (u4, ps4, p4) = bindSrc("func H902(v902 int) int {\n\tmatch v902 {\n\tcase 0 as x902 | 1 as x902:\n\t\tx902\n\tcase _:\n\t\t0\n\t}\n}\n")
+	!p1.Failed && localDefCount(u1, ps1, p1, "aa902") == 1 && localUseCount(u1, ps1, p1, "aa902") == 1 && localDefCount(u1, ps1, p1, "bb902") == 1 && !p2.Failed && localDefCount(u2, ps2, p2, "bb902") == 1 && useCount(u2, ps2, p2, "bb902") == 1 && localUseCount(u2, ps2, p2, "bb902") == 1 && !p3.Failed && localDefCount(u3, ps3, p3, "T902") == 0 && useCount(u3, ps3, p3, "T902") == 1 && !p4.Failed && localDefCount(u4, ps4, p4, "x902") == 2 && localUseCount(u4, ps4, p4, "x902") == 1 && resolvesToNth(u4, ps4, p4, "x902", 2, 0)
 }
 
 // walk resolves the uses of row x and declares the locals it binds.
@@ -1277,9 +1661,44 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 	}
 }
 
+// TopDeclsTypesAndImportsBind: a package-level pattern let's names are
+// the store's declarations, not locals (package-let-pattern-binds); in a
+// type position a qualifier sees through a same-named local to the
+// file's import and reads outside (r9-type-qualifier); go.New, go.Zero
+// and go.As record no use for go, where go.Foreign does (r9-bind-go-form);
+// an ergo:alias type re-export declares nothing, its type parameters
+// included, where an ordinary type's parameters are locals of its spec
+// (r9-bind-alias-params).
+law TopDeclsTypesAndImportsBind() {
+	let (u1, ps1, p1) = bindSrc("let (aa902, bb902) = (1, 2)\nfunc F902() int { aa902 + bb902 }\n")
+	let (u2, ps2, p2) = bindSrc("import foo/text\n\nfunc F902(text int, v902 int) int {\n\tmatch v902 {\n\tcase text.Malformed:\n\t\t0\n\tcase _:\n\t\ttext\n\t}\n}\n")
+	let (u3, ps3, p3) = bindSrc("func F902() int {\n\tlet x902 = go.New(1)\n\tlet y902 = go.Foreign\n\t0\n}\n")
+	let (u4, ps4, p4) = bindSrc("// ergo:alias Range902\ntype Alias902[Tp902] { X902 Tp902 }\n")
+	let (u5, ps5, p5) = bindSrc("type Ctrl902[Tc902] { X902 Tc902 }\n")
+	!p1.Failed && localDefCount(u1, ps1, p1, "aa902") == 0 && localUseCount(u1, ps1, p1, "aa902") == 0 && useCount(u1, ps1, p1, "aa902") == 1 && localDefCount(u1, ps1, p1, "bb902") == 0 && localUseCount(u1, ps1, p1, "bb902") == 0 && !p2.Failed && localDefCount(u2, ps2, p2, "text") == 1 && localUseCount(u2, ps2, p2, "text") == 1 && outsideUseCount(u2, ps2, p2, "text") == 1 && !p3.Failed && useCount(u3, ps3, p3, "go") == 1 && !p4.Failed && localDefCount(u4, ps4, p4, "Tp902") == 0 && !p5.Failed && localDefCount(u5, ps5, p5, "Tc902") == 1
+}
+
 // apart is whether walk treats a row of kind k other than as its children.
 func apart(k uint8) bool {
 	k == syntax.KImportDecl || k == syntax.KExternSpec || k == syntax.KSelectorExpr || k == syntax.KCompositeLit || k == syntax.KFuncDecl || k == syntax.KFuncLit || k == syntax.KTypeDecl || k == syntax.KStructType || k == syntax.KVariantSpec || k == syntax.KInterfaceType || k == syntax.KFuncType || k == syntax.KContextDecl || k == syntax.KCallExpr || k == syntax.KLawDecl || k == syntax.KTestDecl || k == syntax.KVarSpec || k == syntax.KRangeStmt || k == syntax.KCaseClause || k == syntax.KCatchArm || k == syntax.KContextEntry
+}
+
+// ContextAndOperationDeclsBind: a bare entry of a context includes
+// another context and records no use (context-entry-included-used); a
+// named context's fails row names types that are read
+// (context-decl-fails-unread); an operation's parameters are declared in
+// a scope with no body (operation-params-undeclared), as a function
+// type's are (functype-params-used); an operation type's laws call its
+// own operations (operations-out-of-law-scope) and the operations of
+// the operation types it includes, before a package function of the
+// same name (r9-bind-included-ops).
+law ContextAndOperationDeclsBind() {
+	let (u1, ps1, p1) = bindSrc("type I902 { M902() }\ntype S902 {} implements I902\nfunc M902(_ S902) {}\nlet Actx902 = context { I902: S902 }\nlet W902 = context { Actx902 }\n")
+	let (u2, ps2, p2) = bindSrc("type Err902 {}\ntype I902 { M902() }\ntype S902 {} implements I902\nfunc M902(_ S902) {}\nlet W902 = context fails Err902 { I902: S902 }\n")
+	let (u3, ps3, p3) = bindSrc("type Ops902 {\n\tGet902(kk902 string) int,\n\tlaw Same902(kk902 string) { Get902(kk902) == Get902(kk902) },\n}\n")
+	let (u4, ps4, p4) = bindSrc("type R902 { F902 func(kk902 int) int }\n")
+	let (u5, ps5, p5) = bindSrc("type Inc902 { IncSize902(path902 string) int }\n\ntype Scans902 {\n\t..Inc902,\n\tIncCount902(path902 string) int,\n\tlaw L902(path902 string) { IncCount902(path902) <= IncSize902(path902) },\n}\n\nfunc IncSize902(n902 int, path902 string) int { n902 }\n")
+	!p1.Failed && useCount(u1, ps1, p1, "Actx902") == 0 && !p2.Failed && useCount(u2, ps2, p2, "Err902") == 1 && !p3.Failed && localDefCount(u3, ps3, p3, "kk902") == 2 && resolvesToNth(u3, ps3, p3, "Get902", 1, 0) && !p4.Failed && localDefCount(u4, ps4, p4, "kk902") == 1 && useCount(u4, ps4, p4, "kk902") == 0 && !p5.Failed && resolvesToNth(u5, ps5, p5, "IncSize902", 1, 0)
 }
 
 // isWithCall is whether call row x may be with's or within's: its first
@@ -1291,6 +1710,19 @@ func isWithCall(b mut binder, x dense.ID[syntax.Node]) bool {
 	}
 	let t = syntax.TokText(b.p, j)
 	t == "with" || t == "within"
+}
+
+// WithHeadsAndLawNamesBind: a package context named bare in a with head
+// is the context pass's and records no use, for with as for within
+// (with-head-records-contexts, with-filter-misses-with), where a local
+// named in a with head is a use the checker records
+// (with-head-skips-locals); a law's name is a Def in no scope
+// (law-name-undeclared).
+law WithHeadsAndLawNamesBind() {
+	let (u1, ps1, p1) = bindSrc("type I902 { M902() }\ntype S902 {} implements I902\nfunc M902(_ S902) {}\nlet W902 = context { I902: S902 }\nfunc F902() int { with W902 { 0 } }\n")
+	let (u2, ps2, p2) = bindSrc("func F902(clock902 int) int { with clock902 { clock902 } }\n")
+	let (u3, ps3, p3) = bindSrc("law Law902(x902 int) { x902 == x902 }\n")
+	!p1.Failed && useCount(u1, ps1, p1, "W902") == 0 && !p2.Failed && localUseCount(u2, ps2, p2, "clock902") == 2 && !p3.Failed && lawDefCount(u3, ps3, p3, "Law902") == 1 && localDefCount(u3, ps3, p3, "x902") == 1
 }
 
 // patternUses walks a package-level pattern for its uses only: its names

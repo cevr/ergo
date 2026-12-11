@@ -2091,6 +2091,30 @@
       "killers": [
         "compiler/nb2/emit:law:EmittedNativeImageMapsTextPcsToErgoLines"
       ]
+    },
+    {
+      "name": "emit-stack-limit-reads-wrong-thread-word",
+      "origin": "wf10 NB2-PROLOGUE-READS-STACK-LIMIT-FROM-THE-THREAD-BLOCK r1",
+      "file": "compiler/nb2/emit/frame.ergo",
+      "decl": "limitInto",
+      "from": "\te.LoadThread(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff))\n",
+      "to": "\te.LoadThread(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStepsOff))\n",
+      "rule": "A routine compares its sp with the running thread block's stack limit, never another word of it: read from steps_remaining (%fs:8) the limit is no stack address, so Main's unbounded recursion runs past its stack and faults instead of ending with Go's stack-overflow report.",
+      "killers": [
+        "compiler/nb2/emit:law:stackLimitSuite.PrologueComparesTheThreadBlocksLimit"
+      ]
+    },
+    {
+      "name": "nb2-dwarf-ignores-inst-codepos",
+      "origin": "NB2-MIR-INSTRUCTION-CARRIES-ITS-POSITION r1",
+      "file": "compiler/nb2/emit/func.ergo",
+      "decl": "emitFunc",
+      "from": "\t\tlet pos = mir.InsPos(f, at)\n",
+      "to": "\t\tlet pos = f.Pos\n",
+      "rule": "An instruction's own statement (mir.Func.CodePos, mir.InsPos) is what makes a body line a row of its own: reading the function's declaration at every instruction holds every PC of the body on the header line, so a stack trace, a profiler or a debugger names the declaration for all of the function's work.",
+      "killers": [
+        "compiler/nb2/emit:law:EmittedNativeImageMapsTextPcsToErgoLines"
+      ]
     }
   ]
 }

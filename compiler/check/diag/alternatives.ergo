@@ -1,4 +1,5 @@
 import compiler/check/bind
+import compiler/check/store
 import compiler/syntax
 import dense
 import option
@@ -34,6 +35,42 @@ func Alternatives(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 		}
 	}
 	out
+}
+
+// AlternativesBindTheSameNames: a let's or-pattern whose later
+// alternative binds a drawn name the first does not gives that name's
+// S108 at the name, and the first alternative's drawn name it leaves
+// out gives its S108 at the alternative; a for's or-pattern leaving
+// the first name out of two later alternatives gives one at each.
+// Seed draws both names.
+law AlternativesBindTheSameNames(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let na = []string{"r", "n", "k"}[m%3]
+	let nb = []string{"q", "m", "s"}[m%3]
+	let src = "type Shape = Circle{R int} | Square{S int} | Dot{}\n\nfunc Names(sh Shape) int {\n\tlet Circle{\(na)} | Square{\(nb)} = sh\n\t\(na)\n}\n\nfunc Each(shs []Shape) int {\n\tlet mut t = 0\n\tfor Circle{\(na)} | Square{_} | Dot in shs {\n\t\tt = t + \(na)\n\t}\n\tt\n}\n"
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let laterMsg = "\(nb) is bound by this alternative and not by the first; every alternative of a let pattern binds the same names (rows.md, Totality 1)"
+	let missLet = "\(na) is bound by the first alternative and not by this one; every alternative of a let pattern binds the same names (rows.md, Totality 1)"
+	let missFor = "\(na) is bound by the first alternative and not by this one; every alternative of a for pattern binds the same names (rows.md, Totality 1)"
+	let mut later = 0
+	let mut missL = 0
+	let mut missF = 0
+	let mut other = 0
+	for d in Alternatives(files, u, ps) {
+		if d.Message == laterMsg {
+			later = later + 1
+		} else if d.Message == missLet {
+			missL = missL + 1
+		} else if d.Message == missFor {
+			missF = missF + 1
+		} else {
+			other = other + 1
+		}
+	}
+	let _ = bound
+	!files[0].Parsed.Failed && later == 1 && missL == 1 && missF == 2 && other == 0
 }
 
 type altCtx { p syntax.Parsed, f int, u bind.Uses, ps bind.Parents }

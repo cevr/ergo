@@ -1,5 +1,7 @@
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
@@ -103,6 +105,43 @@ func byImportName(k expr.Pkg, f int, p syntax.Parsed, x dense.ID[syntax.Node]) b
 	case _:
 		false
 	}
+}
+
+// AGenericExternOfAnImportIsCallOnly: a program of seed n reads q.New, a
+// generic extern of an import whose interface the check holds and whose
+// sources it does not, as a value, plain or with written type arguments
+// (n's pick): ExternValues reports it S108 at the reference.
+law AGenericExternOfAnImportIsCallOnly(n int) {
+	let use = if n%2 == 0 { "q.New" } else { "q.New[int]" }
+	let src = "import q\n\nfunc use() int {\n\t" + use + "\n}\n"
+	let depFiles = []bind.File{bind.File{Name: "q.ergo", Parsed: syntax.Parse("extern go example/q.New func New[T](x T) T\n")}}
+	let dps = bind.BuildParents(depFiles)
+	let (depBound, depU) = bind.Bind(bind.Collect("q", depFiles), []store.Frozen{}, dps, depFiles, 1)
+	let mut depS = depBound
+	let depK = expr.Load(&depS, depFiles, depU, dps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let iface = types.Interface(depS, depK.Parsed, depK.Kinds, depK.Ext, []types.Foreign{}, []types.Iface{})
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("main", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{iface}, false)
+	let want = []Diag{diag9Span(src, use, CodeType, "an extern function is called directly; wrap it in a literal: func() { f() }")}
+	ExternValues(k) == want
+}
+
+// ACallArgumentIsNoCallee: a generic extern of an import passed as a
+// call's argument (seed n: the only one, or the second of two) is no
+// callee, so ExternValues reports it S108 as a value use.
+law ACallArgumentIsNoCallee(n int) {
+	let src = if n%2 == 0 {
+		"import q\n\nfunc g(f func(int) int) int { f(0) }\n\nfunc use() int {\n\tg(q.New)\n}\n"
+	} else {
+		"import q\n\nfunc h(a int, f func(int) int) int { f(a) }\n\nfunc use() int {\n\th(0, q.New)\n}\n"
+	}
+	let rootFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let t = diag9WithDep("q", []bind.File{bind.File{Name: "q.ergo", Parsed: syntax.Parse("extern go example/q.New func New[T](x T) T\n")}}, rootFiles)
+	let want = []Diag{diag9Span(src, "q.New", CodeType, "an extern function is called directly; wrap it in a literal: func() { f() }")}
+	ExternValues(t.K) == want
 }
 
 func isCallee(c overlapCtx, x dense.ID[syntax.Node]) bool {

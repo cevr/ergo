@@ -206,7 +206,7 @@ func depOf(path string, have []types.Iface) types.Iface {
 // an import it does not hold reads empty.
 law DepsReadsItsHeldInterface() {
 	let s = bind.Collect("m/app", []bind.File{parseBindFile("app.ergo", "import m/dep\n\nfunc App() int { 1 }\n")})
-	let have = []types.Iface{types.Iface{Path: "m/dep", Name: "dep", Decls: []types.IfaceDecl{types.IfaceDecl{Name: "Box", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "Box", Key: "m/dep.Box", Harness: "", Extern: false, Generic: false}}, Types: store.New("m/dep", []string{}), Roles: []types.Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []types.Foreign{}, Refs: []types.RoleRef{}, Reexports: []types.Reexport{}, Reach: []types.Foreign{}, ReachRoles: []string{}}}
+	let have = []types.Iface{types.Iface{Path: "m/dep", Name: "dep", Decls: []types.IfaceDecl{types.IfaceDecl{Name: "Box", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "Box", Key: "m/dep.Box", Harness: "", Extern: false, Generic: false, VarArgs: [][]int{}}}, Types: store.New("m/dep", []string{}), Roles: []types.Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []types.Foreign{}, Refs: []types.RoleRef{}, Reexports: []types.Reexport{}, Reach: []types.Foreign{}, ReachRoles: []string{}}}
 	let got = Deps(s, have)
 	got.Len() == 1 && got[0].Path == "m/dep" && got[0].Decls.Len() == 1 && got[0].Decls[0].Name == "Box" && depOf("m/absent", have).Decls.Len() == 0
 }

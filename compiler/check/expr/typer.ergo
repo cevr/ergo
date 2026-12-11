@@ -112,6 +112,11 @@ type Typer {
 	// Convs is each operations conversion at an assignment site, in the
 	// order the typer meets them (compiler/check/lowerfacts).
 	Convs []Conv,
+	// MachineConvs is each machine declaration value converted to the
+	// prelude Machine or InputMachine a generic parameter wants, at the
+	// value's node (call.ergo, machineValueConv; the Go checker's
+	// ConvMachine): the value's Entry keeps the declared type.
+	MachineConvs []Conv,
 	// Narrows is each integer conversion that narrows, with its proof
 	// (narrow.ergo; types.md, Conversions 5).
 	Narrows []Narrow,
@@ -504,7 +509,48 @@ func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, WiredDecodeByNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, tries: []tryRow{}, usesStack: []useRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, MachineConvs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, WiredDecodeByNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, tries: []tryRow{}, usesStack: []useRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
+}
+
+// ComparisonsAndLogicalsAreBool: a comparison and a logical operation
+// are bool, the type interned once per check (newTyper's boolT), never
+// another basic type, as the Go checker types them (expr.go binary).
+law ComparisonsAndLogicalsAreBool(n int) {
+	let src = "func f(a int, b int) bool { a < b + \(n % 3) && a == b }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let text = syntax.SourceOf(files[0].Parsed)
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KBinaryExpr {
+			continue
+		}
+		let w = text[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)]
+		if w != "a < b + \(n % 3) && a == b" && w != "a < b + \(n % 3)" && w != "a == b" {
+			continue
+		}
+		let at = bind.PNodeOf(ps, 0, x)
+		let mut okk = false
+		for e in t.Entries {
+			if e.At == at {
+				okk = store.KindOfType(s, e.T) == store.KBasic && store.BasicOrdinal(&s, e.T) == bBool
+			}
+		}
+		if w == "b + \(n % 3)" {
+			continue
+		}
+		if !okk {
+			return false
+		}
+		seen = seen + 1
+	}
+	seen == 3 && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
 }
 
 func checkAll(s mut store.Store, k Pkg, record bool) Typer {
@@ -555,6 +601,122 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 		checkDieRules(s, k, &t)
 	}
 	t
+}
+
+// PackageLetsAreTypedWhenUnused: every package let is typed, used or
+// not, from its own declaration (checkAll's lets loop), so an unused
+// let's initializer is recorded and its name has its value's type.
+law PackageLetsAreTypedWhenUnused(n int) {
+	let src = "let unused = \(n % 5) + 1\n\nfunc f(p int) int { p }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut initTyped = false
+	let mut defOk = false
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KBinaryExpr {
+			initTyped = entryAt(t, bind.PNodeOf(ps, 0, x))
+		}
+		if syntax.KindOf(tr, x) == syntax.KVarSpec {
+			let v = syntax.VarSpecOf(tr, x)
+			match DefType(t, bind.PNodeOf(ps, 0, syntax.Item(tr, v.Names, 0))) {
+			case option.Some{Value: dt}:
+				defOk = store.KindOfType(s, dt) == store.KBasic && store.BasicOrdinal(&s, dt) == bInt
+			case option.None:
+			}
+		}
+	}
+	initTyped && defOk && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+}
+
+// PackageContextsAreTyped: a package context's providers are typed
+// (checkAll's packageContexts call; the conversion of a provider to its
+// capability, Info.Implicit at the provider of let Live = context { … }),
+// and the context's entry is recorded among the typer's provides.
+law PackageContextsAreTyped(n int) {
+	let src = "type Store { Get() int }\n\ntype Free { n int } implements Store\n\nfunc Get(f Free) int { f.n }\n\nlet Live = context { Store: Free{n: \(n % 3)} }\n\nfunc f() int { with Live { Store.Get() } }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let text = syntax.SourceOf(files[0].Parsed)
+	let mut provided = false
+	for r in t.Provides {
+		if r.Errs.Len() > 0 && store.KindOfType(s, r.Errs[0]) == store.KNamed && store.TypeNameText(s, store.ArgOf(s, r.Errs[0])) == "Store" {
+			provided = true
+		}
+	}
+	let mut entryTyped = false
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let w = text[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)]
+		if w == "Free{n: \(n % 3)}" {
+			entryTyped = entryAt(t, bind.PNodeOf(ps, 0, x))
+		}
+	}
+	provided && entryTyped && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+}
+
+// AliasFunctionBodiesAreNotRecorded: an ergo:alias function's body is
+// not recorded as expressions (checkAll sets record=false for it, as
+// the Go checker declares the function as the prelude's and skips its
+// body), while a call of it remains recorded.
+law AliasFunctionBodiesAreNotRecorded(n int) {
+	let src = "// ergo:alias Len\nfunc Old(s string) int { s.Len() + \(n % 3) }\n\nfunc use(s string) int { Old(s) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let text = syntax.SourceOf(files[0].Parsed)
+	let mut bodyTyped = false
+	let mut callTyped = false
+	let mut callFact = false
+	let mut oldAt = -1
+	let mut useAt = -1
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KFuncDecl {
+			let nm = types.NameText(files[0].Parsed, syntax.FuncDeclOf(tr, x).Name)
+			if nm == "Old" {
+				oldAt = syntax.NodePos(files[0].Parsed, x)
+			}
+			if nm == "use" {
+				useAt = syntax.NodePos(files[0].Parsed, x)
+			}
+		}
+	}
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let at = bind.PNodeOf(ps, 0, x)
+		let pos = syntax.NodePos(files[0].Parsed, x)
+		if pos > oldAt && pos < useAt && entryAt(t, at) {
+			bodyTyped = true
+		}
+		if syntax.KindOf(tr, x) != syntax.KCallExpr {
+			continue
+		}
+		let w = text[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)]
+		if w == "Old(s)" {
+			callTyped = entryAt(t, at)
+			for c in t.Calls {
+				if c.Call == at {
+					callFact = true
+				}
+			}
+		}
+	}
+	oldAt >= 0 && useAt > oldAt && !bodyTyped && callTyped && callFact
 }
 
 // checkDeclCycles reports the package's instantiation cycles, its types',
@@ -661,6 +823,26 @@ func checkPatCapShadows(k Pkg, t mut Typer, p syntax.Parsed, caps []string, x de
 	}
 }
 
+// CapRowLocalShadowIsRefused: a local cannot shadow a capability of
+// the function's capability row in the same frame (checkPatCapShadows):
+// S104 at the let's name, naming the row.
+law CapRowLocalShadowIsRefused(n int) {
+	let src = "type Store { Get() int }\n\nfunc f(p int) int needs Store {\n\tlet Store = p + \(n % 3)\n\tStore\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut refused = false
+	for d in t.LookupDiags {
+		if d.Code == "S104" && d.Message == "Store is in this function's capability row, so a local of that name in the same frame is an error; rename the local (rows-and-constraints §7 amendment 3)" {
+			refused = true
+		}
+	}
+	refused
+}
+
 func checkFrameCapShadows(k Pkg, t mut Typer, f Fn, bodyNode dense.ID[syntax.Node]) {
 	if !t.record {
 		return
@@ -727,6 +909,35 @@ func sigResult(s store.Store, sig dense.ID[store.TKey]) option.Option[dense.ID[s
 	if store.KindOfType(s, r) == store.KTuple && store.OperandsOf(s, r).Len() == 0 { option.None } else { some(r) }
 }
 
+// TupleResultTypesItsBody: a several-result signature's tuple is the
+// expected type of the body (sigResult's tuple, kept whole), so an
+// element of a returned tuple takes the part the signature names for
+// it, not the form it was written in alone.
+law TupleResultTypesItsBody(n int) {
+	let src = "type Leaf {}\n\ntype Node { L int }\n\ntype Tree = Leaf | Node\n\nfunc f(p int) (Tree, int) { (Node{L: p}, p + \(n % 3)) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut seen = false
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KTupleExpr {
+			continue
+		}
+		let at = bind.PNodeOf(ps, 0, x)
+		for e in t.Entries {
+			if e.At == at && store.KindOfType(s, e.T) == store.KTuple && store.OperandsOf(s, e.T).Len() == 2 && store.KindOfType(s, store.OperandsOf(s, e.T)[0]) == store.KNamed && store.TypeNameText(s, store.ArgOf(s, store.OperandsOf(s, e.T)[0])) == "Tree" {
+				seen = true
+			}
+		}
+	}
+	seen && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+}
+
 func sigErrors(s store.Store, sig dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	let ops = store.OperandsOf(s, sig)
 	if ops.Len() < 3 {
@@ -786,6 +997,38 @@ func valid(s store.Store, t dense.ID[store.TKey]) bool {
 		}
 	}
 	true
+}
+
+// ValidAcceptsAnElidedEmptyRow: a generic instance with an omitted
+// empty row argument is valid (valid), so a literal of a type like
+// Box[int] — its fails row parameter elided, as flag.Command[Cmd] —
+// types and supplies its expected rows.
+law ValidAcceptsAnElidedEmptyRow(n int) {
+	let src = "type Box[T, E] { V T, F func() int fails E }\n\nfunc f(p int) int {\n\tlet b Box[int] = Box[int]{V: p, F: func() int { p + \(n % 3) }}\n\tb.V\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut litTyped = false
+	let mut defOk = false
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KCompositeLit {
+			litTyped = entryAt(t, bind.PNodeOf(ps, 0, x))
+		}
+		if syntax.KindOf(tr, x) == syntax.KVarSpec {
+			let v = syntax.VarSpecOf(tr, x)
+			match DefType(t, bind.PNodeOf(ps, 0, syntax.Item(tr, v.Names, 0))) {
+			case option.Some{Value: dt}:
+				defOk = store.KindOfType(s, dt) == store.KInstance
+			case option.None:
+			}
+		}
+	}
+	litTyped && defOk && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
 }
 
 // patterns declares the names a case's or a catch arm's patterns bind:
@@ -925,6 +1168,40 @@ func recordPattern(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 			tuplePattern(s, k, t, value, ft)
 		}
 	}
+}
+
+// NestedRecordPatternsBindTyped: a record pattern nested in a field
+// pattern binds its names with its field's type (recordPattern's
+// composite-literal branch), so the name it binds is typed.
+law NestedRecordPatternsBindTyped(n int) {
+	let src = "type Inner { V int }\n\ntype Outer { In Inner }\n\nfunc f(o Outer) int {\n\tmatch o {\n\tcase Outer{In: Inner{V: v}}:\n\t\tv + \(n % 3)\n\t}\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let text = syntax.SourceOf(files[0].Parsed)
+	let mut boundOk = false
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KIdent {
+			continue
+		}
+		let w = text[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)]
+		if w != "v" {
+			continue
+		}
+		match DefType(t, bind.PNodeOf(ps, 0, x)) {
+		case option.Some{Value: dt}:
+			if store.KindOfType(s, dt) == store.KBasic && store.BasicOrdinal(&s, dt) == bInt {
+				boundOk = true
+			}
+		case option.None:
+		}
+	}
+	boundOk && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
 }
 
 // tuplePattern declares the names the tuple pattern x binds against a
@@ -1141,6 +1418,137 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 		false
 	}
 	some(store.TSigWith(s, ops[0:n-3], res, errT, useT, defects))
+}
+
+// LiteralFailsRowIsNotAssumed: a function literal's unwritten fails
+// row is its context's or its body's, never assumed empty (funcLit's
+// errs): where the context leaves it open, the row the literal records
+// is open and the failures its trys raise are its inferred row.
+law LiteralFailsRowIsNotAssumed(n int) {
+	let src = "type A {}\n\nfunc failA() int fails A { \(n % 3) }\n\nfunc run[E](f func() int fails E) int fails E { try f() }\n\n" + "func h() int fails A { run(func() int { try failA() }) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut okk = false
+	for r in t.Lits {
+		let raisedOne = match r.Raised {
+		case option.Some{Value: rv}:
+			store.OperandsOf(s, rv).Len() == 1
+		case option.None:
+			false
+		}
+		let errsOpen = match r.Errs {
+		case option.Some{Value: _}:
+			false
+		case option.None:
+			true
+		}
+		if errsOpen && raisedOne {
+			okk = true
+		}
+	}
+	okk
+}
+
+// LiteralFailsRowBindsTheCall: a function literal whose fails row its
+// context leaves open infers it from the failures its trys raise
+// (funcLit), so run[E](func() int { try failA() }) is typed, binds E,
+// and its int result is checked where it stands.
+law LiteralFailsRowBindsTheCall(n int) {
+	let src = "type A {}\n\nfunc failA() int fails A { \(n % 3) }\n\nfunc run[E](f func() int fails E) int fails E { try f() }\n\n" + "func h() int fails A { run(func() int { try failA() }) }\n\nfunc g() string fails A { run(func() int { try failA() }) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let text = syntax.SourceOf(files[0].Parsed)
+	let mut typed = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KCallExpr {
+			continue
+		}
+		let w = text[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)]
+		if w == "run(func() int { try failA() })" && entryAt(t, bind.PNodeOf(ps, 0, x)) {
+			typed = typed + 1
+		}
+	}
+	let mut refused = false
+	for d in t.LookupDiags {
+		if d.Code == "S108" {
+			refused = true
+		}
+	}
+	typed == 2 && refused
+}
+
+// LiteralNeedsRowBindsTheCall: a function literal whose needs row its
+// context leaves open (a generic callee's row parameter R) is typed
+// with the row it writes (funcLit), so the call binds R and its result
+// is checked: serve[R](func(n int) int { Store.Get() + n }) is an int,
+// not a string.
+law LiteralNeedsRowBindsTheCall(n int) {
+	let src = "type Store { Get() int }\n\ntype Free { n int } implements Store\n\nfunc Get(f Free) int { f.n }\n\nfunc serve[R](h func(n int) int needs R) int needs R { h(1) }\n\nfunc ok() int needs Store { serve(func(n int) int { Store.Get() + n + \(n % 3) }) }\n\nfunc bad() string needs Store { serve(func(n int) int { Store.Get() + n }) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let text = syntax.SourceOf(files[0].Parsed)
+	let mut typed = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KCallExpr {
+			continue
+		}
+		let w = text[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)]
+		if (w == "serve(func(n int) int { Store.Get() + n + \(n % 3) })" || w == "serve(func(n int) int { Store.Get() + n })") && entryAt(t, bind.PNodeOf(ps, 0, x)) {
+			typed = typed + 1
+		}
+	}
+	let mut refused = false
+	for d in t.LookupDiags {
+		if d.Code == "S108" {
+			refused = true
+		}
+	}
+	typed == 2 && refused
+}
+
+// LiteralPreservesItsDefectsMark: a function literal preserves its
+// own or its expected defects mark (funcLit's defects), never drops it.
+law LiteralPreservesItsDefectsMark(n int) {
+	let src = "func apply(g func() int defects) int defects { g() }\n\nfunc f(p int) int defects { apply(func() int { p + \(n % 3) }) }\n\nfunc h(p int) int defects {\n\tlet g = func() int defects { p }\n\tg()\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut seen = 0
+	let mut marked = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KFuncLit {
+			continue
+		}
+		seen = seen + 1
+		let at = bind.PNodeOf(ps, 0, x)
+		for e in t.Entries {
+			if e.At == at && store.SigDefects(s, e.T) {
+				marked = marked + 1
+			}
+		}
+	}
+	seen == 2 && marked == 2 && t.LookupDiags.Len() == 0
 }
 
 // expectedResult is the result of the function type w expects, none
@@ -2040,6 +2448,67 @@ func constType(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w Wan
 	}
 }
 
+// exprTypes is the text of the type the typer recorded at each node of kind
+// kd in src, in source order, joined by ","; "" when it recorded none.
+func exprTypes(src string, kd uint8) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut out = ""
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == kd {
+			let at = bind.PNodeOf(ps, 0, x)
+			for e in t.Entries {
+				if e.At == at {
+					let txt = typePrint(s, k, t, e.T)
+					out = if out == "" { txt } else { out + "," + txt }
+				}
+			}
+		}
+	}
+	out
+}
+
+// ConstInContextTakesItsType: a constant takes the type its context
+// assigns it, not its default's: a typed let, a call's argument and a
+// function's tail all hold the written type (constType; expr.go basicLit
+// takes its expected type).
+law ConstInContextTakesItsType(n int) {
+	let shape = ((n % 3) + 3) % 3
+	let d = 1 + ((n%7)+7)%7
+	let (want, lit) = if shape == 0 {
+		("int8", "\(d)")
+	} else if shape == 1 {
+		("uint16", "\(d * 3)")
+	} else {
+		("float32", "\(d).5")
+	}
+	let letSrc = "func f() \(want) {\n\tlet x \(want) = \(lit)\n\tx\n}\n"
+	let argSrc = "func g(x \(want)) \(want) { x }\n\nfunc f() \(want) {\n\tg(\(lit))\n}\n"
+	let tailSrc = "func f() \(want) {\n\t\(lit)\n}\n"
+	exprTypes(letSrc, syntax.KBasicLit) == want && exprTypes(argSrc, syntax.KBasicLit) == want && exprTypes(tailSrc, syntax.KBasicLit) == want && typerDiags(letSrc) == "" && typerDiags(argSrc) == "" && typerDiags(tailSrc) == ""
+}
+
+// SignedLiteralsAreOneConstant: -x of a constant is one constant: its
+// literal has no type of its own, and -x takes its context's type, in a
+// typed let and a free one (constParts; the Go checker folds the sign into
+// the literal).
+law SignedLiteralsAreOneConstant(n int) {
+	let m = 1 + ((n%9)+9)%9
+	let src = if n%2 == 0 {
+		"func f() int32 {\n\tlet x int32 = -\(m)\n\tx\n}\n"
+	} else {
+		"func f() int {\n\tlet x = -\(m)\n\tx\n}\n"
+	}
+	let want = if n%2 == 0 { "int32" } else { "int" }
+	exprTypes(src, syntax.KBasicLit) == "" && exprTypes(src, syntax.KUnaryExpr) == want && typerDiags(src) == ""
+}
+
 // expr types x in want, records its type when known, and returns it.
 func expr(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) option.Option[dense.ID[store.TKey]] {
 	let deferHere = t.deferBranchHint
@@ -2094,6 +2563,134 @@ func misfits(s mut store.Store, k Pkg, file int, x dense.ID[syntax.Node], want d
 	case option.None:
 		isConst(k, file, x) && constKind(k, file, x) >= 0
 	}
+}
+
+// MisfitOperandsOfAnotherBasicTypeAreDiagnosed: an operand of another
+// basic type than its pair's is a type error where it stands (misfits'
+// typed row; expr.go operand).
+law MisfitOperandsOfAnotherBasicTypeAreDiagnosed(n int) {
+	let (pre, body, msg) = if n%2 == 0 {
+		("func f(a int, s string) int", "a + s", "mismatched types int and string")
+	} else {
+		("func f(a float64, s string) float64", "a * s", "mismatched types float64 and string")
+	}
+	let src = "\(pre) {\n\t\(body)\n}\n"
+	diagAfterOffset(typerDiags(src)) == "S108 \(msg)"
+}
+
+// MisfitConstantsOfAnotherKindAreDiagnosed: a constant of a kind its
+// context's basic type does not take is a type error where it stands
+// (misfits' constant row).
+law MisfitConstantsOfAnotherKindAreDiagnosed(n int) {
+	let (lit, msg) = if n%2 == 0 {
+		("\"x\"", "a string literal takes only a string type, not int")
+	} else {
+		("2.5", "a float literal takes only a float type, not int; write an integer literal")
+	}
+	let src = "func f(a int) int {\n\ta + \(lit)\n}\n"
+	diagAfterOffset(typerDiags(src)) == "S108 \(msg)"
+}
+
+// AssignableNonBasicContextsAreNotJudged: only a basic context is judged:
+// a value assignable to a non-basic one (a slice named and raw) is no
+// misfit and reports nothing (misfits' want row).
+law AssignableNonBasicContextsAreNotJudged(n int) {
+	let src = if n%2 == 0 {
+		"type Ints []int\n\nfunc f(xs Ints) []int {\n\tlet raw []int = xs\n\traw\n}\n"
+	} else {
+		"type Ints []int\n\nfunc f(xs []int) Ints {\n\tlet out Ints = xs\n\tout\n}\n"
+	}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	t.Diags.Len() == 0 && t.LookupDiags.Len() == 0
+}
+
+// TyperMisfitsCarryTheirMessage: a misfit carries the Go checker's S108
+// message into checkdump, at a tail and at a typed let (misfit).
+law TyperMisfitsCarryTheirMessage(n int) {
+	let tail = "type Rec { A int }\n\nfunc f() Rec {\n\t\(n % 7)\n}\n"
+	let letSrc = "func f() string {\n\tlet s string = \(n % 7)\n\ts\n}\n"
+	diagAfterOffset(typerDiags(tail)) == "S108 cannot use int as Rec in the body's tail value" && diagAfterOffset(typerDiags(letSrc)) == "S108 cannot use int as string in let s"
+}
+
+// DefaultsThatDifferNeverFold: two literals of different defaults in a
+// free context mismatch, never fold to one constant: 1 + 2.5 is no
+// float constant.
+law DefaultsThatDifferNeverFold(n int) {
+	let want = if n%2 == 0 { "float64" } else { "float32" }
+	let src = "func f() \(want) {\n\tlet x = 1 + 2.5\n\tx\n}\n"
+	diagAfterOffset(typerDiags(src)) == "S108 mismatched types int and float64; write 1.0 + 2.5"
+}
+
+// BorrowsOfValuesArePointers: &x of a value is a pointer to its type
+// (expr.go unary: a borrow reads mut T).
+law BorrowsOfValuesArePointers(n int) {
+	let v0 = 1 + ((n%9)+9)%9
+	let src = "func f() int {\n\tlet mut v = \(v0)\n\tlet p = &v\n\t*p\n}\n"
+	exprTypes(src, syntax.KUnaryExpr) == "mut int"
+}
+
+// BorrowsOfBorrowsKeepTheBorrow: &x of a mut parameter passes its borrow
+// on: its type is x's mut T, not mut mut T (operators.go relend).
+law BorrowsOfBorrowsKeepTheBorrow(n int) {
+	let src = "func f(p mut int, v int) int {\n\tlet q = &p\n\t*q + v\n}\n"
+	exprTypes(src, syntax.KUnaryExpr) == "mut int"
+}
+
+// TupleExpressionsTakeTheirFixedTuple: a tuple expression its expected
+// tuple fixes has that tuple's type (expr.go tupleValue).
+law TupleExpressionsTakeTheirFixedTuple(n int) {
+	let src = "func f() (int, string) {\n\t(\(n % 7), \"s\")\n}\n"
+	exprTypes(src, syntax.KTupleExpr) == "(int, string)"
+}
+
+// ValueCatchesHaveTheirCallsType: a value catch has the type of the call
+// it catches (handlers.go catch).
+law ValueCatchesHaveTheirCallsType(n int) {
+	let src = "type Boom {}\n\nfunc g() int fails Boom { \(n % 7) }\n\nfunc f() int {\n\tlet v = g() catch {\n\tcase Boom:\n\t\t2\n\t}\n\tv\n}\n"
+	exprTypes(src, syntax.KCatchExpr) == "int" && typerDiags(src) == ""
+}
+
+// TypeArgumentIndexesAreNotTyped: an index of an untyped X that names a
+// type is a type argument, not typed as a value (rpc.Decode[Down]).
+law TypeArgumentIndexesAreNotTyped(n int) {
+	let decl = if n%2 == 0 { "type Down {}" } else { "type Down { N int }" }
+	let src = "\(decl)\n\nfunc f() int {\n\tlet x = rpc.Decode[Down]\n\t\(n % 7)\n}\n"
+	exprTypes(src, syntax.KIdent) == "" && diagAfterOffset(typerDiags(src)) == "S104 unknown name rpc"
+}
+
+// ContextLiteralsStandOnlyInTheirPlaces: S108: a context literal stands
+// only after let x =, as a with operand, or where a Context[R] is
+// expected.
+law ContextLiteralsStandOnlyInTheirPlaces(n int) {
+	let src = if n%2 == 0 {
+		"func f() int {\n\tcontext {}\n}\n"
+	} else {
+		"func g(x int) int { x }\n\nfunc f() int {\n\tg(context {})\n}\n"
+	}
+	diagAfterOffset(typerDiags(src)) == "S108 a context literal stands only after let x =, as a with operand, or where a Context[R] is expected"
+}
+
+// ATryIsCheckedOnceAtTheTry: a try is checked against its context where it
+// stands, its operand typed in that context but not checked again: one
+// S108, at the try (handlers.go try).
+law ATryIsCheckedOnceAtTheTry(n int) {
+	let (got, lit) = if n%2 == 0 { ("string", "\"x\"") } else { ("float64", "1.5") }
+	let src = "type Exit {}\n\nfunc g() \(got) fails Exit { \(lit) }\n\nfunc f() int fails Exit {\n\ttry g()\n}\n"
+	diagAfterOffset(typerDiags(src)) == "S108 cannot use \(got) as int in the body's tail value"
+}
+
+// AMapReadIsRefused: a Map read m[k] is S108 (it may miss; m.Get(k)
+// returns an Option), and a write m[k] = v is not (types.md, Loops;
+// expr.go index).
+law AMapReadIsRefused(n int) {
+	let read = "func f() int {\n\tlet mut m = Map[string, int]{}\n\tlet v = m[\"k\"]\n\t0\n}\n"
+	let write = "func f() int {\n\tlet mut m = Map[string, int]{}\n\tm[\"k\"] = \(n % 7)\n\t0\n}\n"
+	diagAfterOffset(typerDiags(read)) == "S108 a Map read may miss; write m.Get(k), which returns an Option" && typerDiags(write) == ""
 }
 
 func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) option.Option[dense.ID[store.TKey]] {
@@ -2486,6 +3083,26 @@ func index(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	}
 }
 
+// lawDiagTotal is the number of diagnostics the typer reports for src:
+// a mismatched operand (Diags), a lookup or an exact diagnostic.
+func lawDiagTotal(src string) int {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	t.Diags.Len() + t.LookupDiags.Len() + t.ExactDiags.Len()
+}
+
+// IndexesAreIntegers: a slice's index takes any integer type, and a typed
+// index of another basic type is a diagnostic (expr.go intIndex).
+law IndexesAreIntegers(n int) {
+	let ok = "func f(xs []int, i uint8, u uint64, p int) int {\n\txs[i] + xs[u] + xs[p] + xs[\(n%3 + 3)]\n}\n"
+	let bad = "func f(xs []int, b bool) int { xs[b] }\n"
+	lawDiagTotal(ok) == 0 && lawDiagTotal(bad) == 1
+}
+
 // constParts records the parts of a constant operation with its type.
 func constParts(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty option.Option[dense.ID[store.TKey]]) {
 	match ty {
@@ -2678,6 +3295,75 @@ func operandPair(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node],
 	ft
 }
 
+// TwoLiteralOperandsTakeTheirDefaults: two basic literal operands of a
+// comparison each take their default type, so int and float64 are a
+// diagnostic, not a converted pair (expr.go operands;
+// fixtures/equality-mismatch).
+law TwoLiteralOperandsTakeTheirDefaults(n int) {
+	let bad = "func f() bool {\n\tlet b = 1 == 2.5\n\tb\n}\n"
+	let ok = "func f() bool {\n\tlet b = 1 == 2\n\tb\n}\n"
+	lawDiagTotal(bad) == 2 && lawDiagTotal(ok) == 0
+}
+
+// ArithmeticMismatchDoesNotCascade: an arithmetic binary operand mismatch
+// leaves the pair untyped, so the enclosing return reports one diagnostic,
+// not two.
+law ArithmeticMismatchDoesNotCascade(n int) {
+	let src = "func f(s string, p int) int {\n\treturn p + s\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut typed = false
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KBinaryExpr {
+			let bx = syntax.BinaryExprOf(tr, x)
+			if syntax.TokKind(k.Parsed[0], bx.Op) == syntax.Add {
+				let at = bind.PNodeOf(ps, 0, x)
+				for e in t.Entries {
+					typed = typed || e.At == at
+				}
+			}
+		}
+	}
+	!typed && lawDiagTotal(src) == 2
+}
+
+// ComparedBareGenericTakesItsFieldValues: beside a first operand the
+// typer leaves untyped, a comparison's bare generic literal binds its
+// arguments from its field values (expr.go operands; the elided literal
+// corpus).
+law ComparedBareGenericTakesItsFieldValues(n int) {
+	let src = "type Some[T] { Value T }\ntype None {}\ntype Option[T] = Some[T] | None\n\nfunc f() bool {\n\tlet b = Some{} == Some{Value: 1}\n\tb\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut lastAt = bind.PNodeOf(ps, 0, syntax.Root(tr))
+	let mut seen = false
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KCompositeLit {
+			lastAt = bind.PNodeOf(ps, 0, x)
+			seen = true
+		}
+	}
+	let mut typed = false
+	if seen {
+		for e in t.Entries {
+			typed = typed || e.At == lastAt
+		}
+	}
+	typed
+}
+
 // sameDefType is whether the typed expression st has exactly the type f:
 // a defined type's arithmetic needs both operands of that defined type.
 func sameDefType(st option.Option[dense.ID[store.TKey]], f dense.ID[store.TKey]) bool {
@@ -2824,6 +3510,24 @@ func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) optio
 	case _:
 		option.None
 	}
+}
+
+// BareRecordsAreTheirValues: a record of the package with no fields and
+// no type parameters written bare is its value, typed as its declaration
+// names (expr.go ident; types.md, Structs 2).
+law BareRecordsAreTheirValues(n int) {
+	let src = "type Shape {}\n\nfunc f() Shape {\n\tlet x = Shape\n\tx\n}\n"
+	let (ty, ds) = branchJoinCheck(src, "x")
+	ty == "Shape" && ds == 0
+}
+
+// CapabilitiesAndRecordsAreNotBareValues: a capability written as a value
+// is S104, and a record with fields written bare is S108 (expr.go ident;
+// fixtures/capability-as-value).
+law CapabilitiesAndRecordsAreNotBareValues(n int) {
+	let cap = "type Store { Get() string }\n\nfunc keep(s Store) string {\n\ts.Get()\n}\n\nfunc run() string needs Store {\n\tkeep(Store)\n}\n"
+	let rec = "type Mem { N int }\n\nfunc f() Mem {\n\tMem\n}\n"
+	typerDiags(cap).Len() > 0 && typerDiags(rec).Len() > 0 && typerDiags("type Free {}\n\nfunc f() Free {\n\tFree\n}\n") == ""
 }
 
 // isMapType is whether ty is a Map (the prelude's hashTable instance) or
@@ -3065,7 +3769,7 @@ law GenericCallOnAHandleResultFieldHasAnInstance(n int) {
 	let wps = bind.BuildParents(wfiles)
 	let (wbound, wu) = bind.Bind(bind.Collect("w", wfiles), []store.Frozen{}, wps, wfiles, 1)
 	let mut ws = wbound
-	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Tk", Arity: 2, Path: "prelude", Print: "Tk", Key: "Tk", Variants: []int{}}}
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Tk", Arity: 2, Path: "prelude", Print: "Tk", Key: "Tk", Variants: []int{}, VarArgs: [][]int{}}}
 	let wk = WithDeps(Load(&ws, wfiles, wu, wps, []types.Ext{}, foreign, []types.Iface{}, false), []Dep{Dep{Path: "prelude", S: ls, K: lk}})
 	let wt = Check(&ws, wk)
 	handleResultInstances(&s, files[0], ps, t) == 4 && handleResultInstances(&ws, wfiles[0], wps, wt) == 1

@@ -708,8 +708,12 @@ func TestServerCutoverPTYAndPipeReattachCrossProcess(t *testing.T) {
 	sock := filepath.Join(dir, "cutover.sock")
 	waitFile := filepath.Join(dir, "server1.gone")
 
+	// The helpers name the socket by a relative path from dir: sun_path holds
+	// 108 bytes, less than a long temporary directory needs, and Go refuses a
+	// longer one with EINVAL. The parent watches the file by its absolute path.
 	server2 := exec.Command(os.Args[0], "-test.run=^TestCutoverHelperServer2$", "-test.count=1")
-	server2.Env = append(os.Environ(), "ERGO_CUTOVER_SERVER2_SOCK="+sock, "ERGO_CUTOVER_WAIT_FILE="+waitFile)
+	server2.Dir = dir
+	server2.Env = append(os.Environ(), "ERGO_CUTOVER_SERVER2_SOCK=cutover.sock", "ERGO_CUTOVER_WAIT_FILE="+waitFile)
 	s2Out := &strings.Builder{}
 	server2.Stdout = s2Out
 	server2.Stderr = s2Out
@@ -729,7 +733,8 @@ func TestServerCutoverPTYAndPipeReattachCrossProcess(t *testing.T) {
 	}
 
 	server1 := exec.Command(os.Args[0], "-test.run=^TestCutoverHelperServer1$", "-test.count=1")
-	server1.Env = append(os.Environ(), "ERGO_CUTOVER_SOCK="+sock)
+	server1.Dir = dir
+	server1.Env = append(os.Environ(), "ERGO_CUTOVER_SOCK=cutover.sock")
 	if out, err := server1.CombinedOutput(); err != nil {
 		t.Fatalf("server1 failed: %v\n%s", err, out)
 	}
@@ -779,5 +784,52 @@ func TestConfinedInteractiveRefusesDetach(t *testing.T) {
 	}
 	if got.String() != "sandboxed" {
 		t.Fatalf("confined output = %q, want %q", got.String(), "sandboxed")
+	}
+}
+
+// TestPollDetachedOfAnEndedChildIsItsExit: a poll of a child this process
+// started that has ended answers its exit status, not Running, even
+// before the goroutine that reaps it has recorded that. Bug (2026-12-10,
+// verify 501 step 126): the detached kill row read O 0 0 0 0 0 for the Go
+// oracle where ergo_exec.c read O 1 143 15 0 0; ergo_exec_poll_detached
+// sweeps ended children before it looks, so an ended child is always its
+// exit there. No law covers this: the primitive acts on a real child
+// process, and the race is between two goroutines of this process. The
+// poll must not reap by itself (a second wait4 would steal the status
+// from the reap's cmd.Wait), so it waits for the record.
+func TestPollDetachedOfAnEndedChildIsItsExit(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "exit 3")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start sh: %v", err)
+	}
+	pid := cmd.Process.Pid
+	start := execStartTime(pid)
+	reg := registerDetachedChild(pid, start)
+	if !testwait.Until(t, func() bool { return !execRunning(pid, start) }) {
+		t.Fatalf("child %d has not ended", pid)
+	}
+	type outcome struct {
+		kind, status, signal int
+		err                  error
+	}
+	polled := make(chan outcome, 1)
+	polling := make(chan struct{})
+	go func() {
+		close(polling)
+		kind, status, signal, _, _, err := execPollDetachedOS(pid, start)
+		polled <- outcome{kind, status, signal, err}
+	}()
+	<-polling
+	runtime.Gosched() // let the poll reach the ended, unrecorded child before the record is made
+	_ = cmd.Wait()
+	status, signal := execStatusSignal(cmd.ProcessState)
+	reg.complete(status, signal)
+	select {
+	case o := <-polled:
+		if o.kind != execOutcomeExited || o.status != 3 || o.signal != 0 || o.err != nil {
+			t.Fatalf("poll of an ended child (not yet recorded) = O %d %d %d, %v; want O 1 3 0", o.kind, o.status, o.signal, o.err)
+		}
+	case <-testwait.After(t):
+		t.Fatal("poll of an ended child did not answer after its record")
 	}
 }

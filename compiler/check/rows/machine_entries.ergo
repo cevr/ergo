@@ -70,6 +70,14 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 	out
 }
 
+// MachineEntryFailuresAreUnhandled: an entry is computed in a closed
+// context, so a failure in a computed initial entry is S105
+// (machineEntries).
+law MachineEntryFailuresAreUnhandled(n int) {
+	let src = "import machines\n\ntype A {}\ntype S { N int }\ntype E = Ping {}\n\nfunc boot() S fails A { fail A{} }\nfunc Step(s S, e E) machines.Decision[S, int] { machines.Enter[S]{Next: s} }\n\ntype M machine[S, E] {\n\tinitial: boot(),\n\tstep: Step,\n}\n"
+	diagLines(src) == []string{"\(strings.Index(src, "initial: boot()") + 9) S105"}
+}
+
 // stepMismatch is S108 at a computed step entry (a call) whose type is no
 // func(S, E) Decision[S, O] of the machine's state S and signal E (the Go
 // checker's checkMachineStep; runtime.md, Machines and actors 1), read by
@@ -117,6 +125,14 @@ func stepMismatch(env rowEnv, s store.Store, k expr.Pkg, f int, me syntax.Machin
 	}
 	let at = syntax.NodePos(p, me.Value)
 	option.Some{Value: diag.Diag{File: f, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, me.Value)), Code: "S108", Message: "the step of machine \(tname) must have the type func(\(state), \(signal)) Decision[\(state), O], with any error and capability rows; it has the type \(types.Text(s, names, ty)) (runtime.md, Machines and actors 1)"}}
+}
+
+// ComputedStepShapeIsChecked: a computed step has the type
+// func(S, E) Decision[S, O]; a step entry calling a function of a
+// wrong shape is S108 (stepMismatch).
+law ComputedStepShapeIsChecked(n int) {
+	let src = "import machines\n\ntype S { N int }\ntype E = Ping {}\n\nfunc Step2(s S, e E) int { s.N }\nfunc Mk() func(S, E) int { Step2 }\nfunc Step(s S, e E) machines.Decision[S, int] { machines.Enter[S]{Next: s} }\n\ntype M machine[S, E] {\n\tinitial: S{N: 0},\n\tstep: Mk(),\n}\n"
+	diagLines(src) == []string{"\(strings.Index(src, "step: Mk()") + 6) S108"}
 }
 
 func srcOf(p syntax.Parsed, x dense.ID[syntax.Node]) string { syntax.SourceOf(p).Slice(syntax.NodePos(p, x), syntax.NodeEnd(p, x)) }

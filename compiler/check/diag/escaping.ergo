@@ -4,6 +4,7 @@ import compiler/syntax
 import dense
 import option
 import slices
+import strings
 
 // EscapingParams is S108 at a use of a function's non-escaping parameter
 // (a function type written without own) that keeps it past the call: a
@@ -58,6 +59,37 @@ func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 	out
 }
 
+// escDiagsOf is the EscapingParams lines of the one-file package src.
+func escDiagsOf(src string) []Diag {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (_, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	EscapingParams(files, u, ps)
+}
+
+func escHas(ds []Diag, sub string) bool {
+	for d in ds {
+		if strings.Contains(d.Message, sub) {
+			return true
+		}
+	}
+	false
+}
+
+// NonEscapingReturnRefused: returning a non-escaping function parameter
+// keeps it past the call and is refused.
+test NonEscapingReturnRefused {
+	let src = "func u(f func(int) int) func(int) int {\n\treturn f\n}\n"
+	assert escHas(escDiagsOf(src), "is a non-escaping function value")
+}
+
+// OwnParamReturnStays: an own function parameter may be kept, so
+// returning it is not refused.
+test OwnParamReturnStays {
+	let src = "func u(f own func(int) int) func(int) int {\n\treturn f\n}\n"
+	assert escDiagsOf(src).Len() == 0
+}
+
 func nonEscapingParams(p syntax.Parsed, ps bind.Parents, f int, l dense.ID[syntax.Node]) []dense.ID[store.PNode] {
 	let mut out = []dense.ID[store.PNode]{}
 	match syntax.ViewOf(p.Tree, l) {
@@ -94,6 +126,13 @@ func bodyTail(p syntax.Parsed, body dense.ID[syntax.Node]) option.Option[dense.I
 	case _:
 		option.None
 	}
+}
+
+// NonEscapingTailRefused: a non-escaping parameter as the valued
+// body's tail value is returned and refused.
+test NonEscapingTailRefused {
+	let src = "func u(f func(int) int) func(int) int {\n\tf\n}\n"
+	assert escHas(escDiagsOf(src), "is a non-escaping function value")
 }
 
 func keeps(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.Node], tail option.Option[dense.ID[syntax.Node]], valued bool) bool {

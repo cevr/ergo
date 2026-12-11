@@ -183,6 +183,12 @@ func initFuncs(pb mut Pb) []int fails Refused {
 			s = s + 1
 			continue
 		}
+		if isWideSlot(pb, s) {
+			// A wide slot has no let either (externs.ergo, wideSlot).
+			inits = inits.Append(try wideSlotInit(pb, s))
+			s = s + 1
+			continue
+		}
 		let g = pb.gdecls[s]
 		let mut gfb = try letFb(pb, g)
 		gfb.result = pb.gtypes[s]

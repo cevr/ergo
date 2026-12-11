@@ -176,8 +176,6 @@ case examples/cborpack/cbor
 case examples/cborpack/cmd/cborpack
 case examples/cborpack/registry
 case examples/cells/cmd/cells
-case examples/cells/grid
-case examples/cells/host
 case examples/cells/scenes
 case examples/chat/cmd/chat
 case examples/chat/memory
@@ -421,6 +419,8 @@ case examples/native-hot/cmd/native-hot
 case examples/native-hot/hot
 case examples/native-rtlink/cmd/native-rtlink
 case examples/native-rtlink/tally
+case examples/npm/cmd/npm
+case examples/npm/npm
 case examples/objstore/cmd/objstore
 case examples/orchestrate/cmd/orchestrate
 case examples/orchestrate/server
@@ -1992,6 +1992,7 @@ case program examples/model-paths/probe/...
 case program examples/native-hello/...
 case program examples/native-hot/...
 case program examples/native-rtlink/...
+case program examples/npm/...
 case program examples/objstore/...
 case program examples/orchestrate/...
 case program examples/pager/...
@@ -2084,6 +2085,7 @@ case program models/workflow
 case program modules/atlas/...
 case program modules/aws/...
 case program modules/board/...
+case program modules/cells/...
 case program modules/clientgen/...
 case program modules/cloud/...
 case program modules/cloudflare/...
@@ -2257,9 +2259,6 @@ case unused examples/canvas-scenes/seed/seed.ergo
 case unused examples/catalog/catalog/catalog.ergo
 case unused examples/cborpack/cbor/cbor.ergo
 case unused examples/cborpack/registry/registry.ergo
-case unused examples/cells/grid/grid.ergo
-case unused examples/cells/host/measure.ergo
-case unused examples/cells/host/sample.ergo
 case unused examples/chat/room/room.ergo
 case unused examples/confparse/toml/doc.ergo
 case unused examples/counter-gui/counter/counter.ergo
@@ -2327,6 +2326,7 @@ case unused examples/model-paths/probe/session/session.ergo
 case unused examples/native-hello/hello/hello.ergo
 case unused examples/native-hot/hot/hot.ergo
 case unused examples/native-rtlink/tally/tally.ergo
+case unused examples/npm/npm/semver.ergo
 case unused examples/pager/screen/screen.ergo
 case unused examples/pairing/pad/pad.ergo
 case unused examples/pairing/pair/devices.ergo

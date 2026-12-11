@@ -1,5 +1,6 @@
 import compiler/check/modcheck
 import compiler/driver
+import compiler/nativert
 import compiler/nb2/interp
 import compiler/nb2/mir
 import fs
@@ -162,6 +163,69 @@ law AssertFloatAndByteSliceLiteralsLower(n int) {
 // is another argument of the call (releaseFields keep): Go 19.
 test MutFieldArgumentBesideItsRecord {
 	assert mainRunsTo(fieldKeepSrc, 19)
+}
+
+func mainRunsWithArgCheck(src string, arg int, want int) string {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "mod" }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag:" + r.Diagnostics[0].Message
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return "refused:" + rf.Why
+		}
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(arg)})
+		if res.Kind != interp.RValue {
+			return "kind:\(res.Kind) msg:\(res.Msg)"
+		}
+		if res.V.N != want {
+			return "got:\(res.V.N) want:\(want)"
+		}
+		""
+	}
+}
+
+let catchGenericOpSrc = "type NotFound[T] { Key T }\n\ntype Denied { Code int }\n\ntype Probe[T] {\n\tOpen(k T) int fails NotFound[T] | Denied,\n}\n\ntype OnlyDenied {} implements Probe[int]\n\nfunc Open(p OnlyDenied, k int) int fails Denied {\n\tif k < 0 {\n\t\tfail Denied{Code: -k}\n\t}\n\tk + 1\n}\n\ntype Both { Off int } implements Probe[int]\n\nfunc Open(p Both, k int) int fails NotFound[int] | Denied {\n\tif k == 0 {\n\t\tfail NotFound[int]{Key: 7}\n\t}\n\tif k < 0 {\n\t\tfail Denied{Code: -k}\n\t}\n\tk + p.Off\n}\n\ntype Missing { Path string }\n\ntype Expired { Path string }\n\ntype ReadErr = Missing | Expired\n\ntype Forbidden { Path string }\n\ntype Reader {\n\tRead(k int) int fails ReadErr | Forbidden,\n}\n\ntype OnlyForbidden {} implements Reader\n\nfunc Read(r OnlyForbidden, k int) int fails Forbidden {\n\tif k < 0 {\n\t\tfail Forbidden{Path: \"p\"}\n\t}\n\tk + 2\n}\n\nfunc readProbe[T any, P Probe[T]](p P, k T) int {\n\tp.Open(k) catch {\n\tcase NotFound[T] as nf:\n\t\tlet _ = nf.Key\n\t\t-100\n\tcase Denied as d:\n\t\t-d.Code\n\t}\n}\n\nfunc readUnion[R Reader](r R, k int) int {\n\tr.Read(k) catch {\n\tcase ReadErr:\n\t	-1\n\tcase Forbidden:\n\t	-3\n\t}\n}\n\nfunc Main(argc int) int {\n\treadProbe(OnlyDenied, argc)*10000 + readProbe(Both{Off: 10}, argc)*10 + readUnion(OnlyForbidden, argc)\n}\n"
+
+// CatchOnGenericOperationCallLowers: a generic function [T any, P Probe[T]]
+// calling p.Open(k) and catching NotFound[T] (and a union catch arm
+// ReadErr over [R Reader](r R)) when instantiated at a concrete provider
+// whose implementation fails a narrower row lowers and runs in interp to
+// the Go oracle's result.
+law CatchOnGenericOperationCallLowers(n int) {
+	let k = n % 10
+	let p1 = if k < 0 { k } else { k + 1 }
+	let p2 = if k < 0 { k } else if k == 0 { -100 } else { k + 10 }
+	let p3 = if k < 0 { -3 } else { k + 2 }
+	let want = p1*10000 + p2*10 + p3
+	mainRunsWithArgCheck(catchGenericOpSrc, k, want) == ""
+}
+
+let parenAssignHeadSrc = "type R { items []int, count int }\n\nfunc put(xs []int, v int) []int {\n\tlet mut out = xs\n\tout[1] = v\n\tout\n}\n\nfunc fill(list mut []int, v int) {\n\t(*list) = put(*list, v)\n}\n\nfunc bump(r mut R, v int) {\n\t((*r).count) += 1\n\t((r.items))[0] += v\n}\n\nfunc Main(argc int) int {\n\tlet mut xs = []int{7, 8, 9}\n\tlet k = "
+
+let parenAssignTailSrc = "\n\tfill(&xs, k)\n\tlet mut r = R{items: []int{1, 2}, count: 0}\n\tbump(&r, k)\n\tlet mut ys = []int{3, 0}\n\t(ys) = put(ys, k)\n\t(ys)[1] += 2\n\txs[0] + xs[2]*10 + r.count*10 + r.items[0] + ys[0] + ys[1]\n}\n"
+
+// ParenthesizedAssignTargetLowers: a parenthesized assignment target is its
+// inner place, as Go's ast.Unparen makes it -- (ys) = put(ys, k), and
+// through a mut parameter (*list) = put(*list, v), ((*r).count) += 1 and
+// ((r.items))[0] += v, the shapes compiler/testexec.addEpsilonState writes
+// (assign: target kind 29 on the base). Mutants
+// fromcheck-paren-assign-lhs-unwrapped and
+// fromcheck-paren-assign-placeread-unwrapped stop lowering the source or
+// stop reading the parenthesized base.
+law ParenthesizedAssignTargetLowers(n int) {
+	let k = n % 7
+	let src = parenAssignHeadSrc + "\(k)" + parenAssignTailSrc
+	// put fills index 1: xs = [7, k, 9]; r.items = [1+k, 2], count 1;
+	// ys = [3, k+2].
+	mainRunsTo(src, 113+2*k)
 }
 
 let openJoinUnionSrc = "type U = V1{X int} | V2{Y int} | V3{Z int}\n\nfunc val(u U) int {\n\tmatch u {\n\tcase V1 as a: a.X\n\tcase V2 as b: b.Y\n\tcase V3 as c: c.Z\n\t}\n}\n\nfunc pick(k int, u U) int {\n\tlet r1 = match (if k == 0 { V1{X: 10} } else { u }) {\n\tcase V1 as a: a.X\n\tcase V2 as b: b.Y\n\tcase V3 as c: c.Z\n\t}\n\tlet r2 = match (if k == 1 { u } else { V2{Y: 20} }) {\n\tcase V1 as a: a.X\n\tcase V2 as b: b.Y\n\tcase V3 as c: c.Z\n\t}\n\tlet r3 = match (if k == 2 { V1{X: 30} } else { V2{Y: 40} }) {\n\tcase V1 as a: a.X\n\tcase V2 as b: b.Y\n\tcase V3 as c: c.Z\n\t}\n\tlet r4 = match (if k == 0 { V1{X: 1} } else if k == 1 { V2{Y: 2} } else { u }) {\n\tcase V1 as a: a.X\n\tcase V2 as b: b.Y\n\tcase V3 as c: c.Z\n\t}\n\tlet m1 = match (match u {\n\tcase V1 as a:\n\t\tif k == 0 { V1{X: a.X + 7} } else { a }\n\tcase _ as other:\n\t\tother\n\t}) {\n\tcase V1 as a: a.X\n\tcase V2 as b: b.Y\n\tcase V3 as c: c.Z\n\t}\n\tlet m2 = match (match u {\n\tcase V1 as a: V1{X: a.X + 1}\n\tcase V2 as b: b\n\tcase V3 as c: c\n\t}) {\n\tcase V1 as a: a.X\n\tcase V2 as b: b.Y\n\tcase V3 as c: c.Z\n\t}\n\tlet s1 = match (match k {\n\tcase 0: V1{X: 9}\n\tcase _: u\n\t}) {\n\tcase V1 as a: a.X\n\tcase V2 as b: b.Y\n\tcase V3 as c: c.Z\n\t}\n\tlet s2 = match (match k {\n\tcase 0: V1{X: 4}\n\tcase 1: V2{Y: 5}\n\tcase _: V3{Z: 6}\n\t}) {\n\tcase V1 as a: a.X\n\tcase V2 as b: b.Y\n\tcase V3 as c: c.Z\n\t}\n\tr1*1000 + r2*100 + r3*10 + r4 + m1 + m2 + s1 + s2\n}\n\nfunc divPick(k int) int {\n\tlet r = if k == 3 { return 77 } else { V1{X: 5} }\n\tval(r)\n}\n\nfunc Main(argc int) int {\n\tlet k = "

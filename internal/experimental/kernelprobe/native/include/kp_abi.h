@@ -1,6 +1,7 @@
 #ifndef KP_ABI_H
 #define KP_ABI_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -32,11 +33,13 @@ void kp_free(char* s);
 // number of the session) and waits on them by yielding. kp_cell_start and
 // kp_cell_resume run a cell until it stops and return how, as JSON the caller
 // frees with kp_free:
-//   {"state":"ended","status":"ok","value":V,"bindings":[NAME...],"output":[TEXT...]}
+//   {"state":"ended","status":"ok","value":V,"values":[V...],"bindings":[NAME...],"output":[TEXT...]}
 //   {"state":"ended","status":"error","message":M,"bindings":[...],"output":[...]}
 //   {"state":"waiting","calls":[{"n":N,"name":TOOL,"args":ARGS,"mode":"await"|"start"}...],"output":[...]}
 //   {"state":"cut"|"unknown"|"refused","output":[]}
-// "calls" are the calls the cell started since it last stopped; "bindings" the
+// "values" are every value the cell returned, in order (nil as null), and
+// "value" the first (null for none); "calls" are the calls the cell started
+// since it last stopped; "bindings" the
 // globals the cell wrote. kp_cell_settle records call n's result (ok) or its
 // error (value a JSON string) without running anything; the next resume of
 // the call's cell sees it.
@@ -44,10 +47,26 @@ typedef struct kp_session kp_session;
 
 kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t seed);
 void kp_session_free(kp_session* s);
-char* kp_cell_start(kp_session* s, const char* cell, const char* code);
+// code is code_len bytes, which may hold a NUL (a Luau string may).
+// given_json is what the host gives the cell, one JSON object (a member the
+// ABI does not know is ignored): {"computeMs":N}, the milliseconds of compute
+// the cell may use, charged only while it runs, never while it waits on its
+// calls; absent, or not a whole number above 0, is no bound. A cell past its
+// bound ends with status error and the message "ComputeLimit: the cell used
+// its N ms of compute"; no pcall keeps it running, and the session goes on.
+char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t code_len, const char* given_json);
 void kp_cell_settle(kp_session* s, int64_t call, int ok, const char* value_json);
 char* kp_cell_resume(kp_session* s, const char* cell);
 char* kp_cell_cut(kp_session* s, const char* cell);
+// kp_session_snapshot is the session's globals (the store the cells write),
+// each once: {"bindings":[{"name":N,"value":V}...],"omitted":[{"name":N,
+// "reason":"function"|"live"|"unsupported"|"too-deep"|"too-large"}...]}, V in
+// the snapshot codec luau_c.cpp describes (lossless for every data kind).
+// kp_session_restore defines each binding of such a list (the JSON text of
+// its "bindings") whose value it can read, and answers {"names":[N...]}, the
+// names it defined. Either answers {"state":"refused"} while a cell runs.
+char* kp_session_snapshot(kp_session* s);
+char* kp_session_restore(kp_session* s, const char* bindings_json);
 
 #ifdef __cplusplus
 }

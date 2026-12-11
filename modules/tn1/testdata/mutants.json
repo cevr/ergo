@@ -10,11 +10,11 @@
       "rule": "A hidden unit adds OutScale times its out trit times its excess over its bias.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -26,11 +26,11 @@
       "rule": "A hidden unit reads the lines i-1, i, i+1 and i+2.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -42,11 +42,11 @@
       "rule": "A conv window fires when its sum is at least the filter's bias.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -58,11 +58,11 @@
       "rule": "The filters read the comment with A to Z lowered.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -74,11 +74,11 @@
       "rule": "A score under -8 has the probability of -8 (law PermilleRises reaches it).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:law:PermilleRises"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:law:PermilleRises"
       ]
     },
     {
@@ -90,11 +90,11 @@
       "rule": "A packed -1 trit is the base-3 digit 2, so the model id names the weights.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -106,11 +106,11 @@
       "rule": "A } that closes a template's ${ resumes the template and closes the substitution.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:ScanClosesTemplateSubstitution"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:ScanClosesTemplateSubstitution"
       ]
     },
     {
@@ -122,11 +122,11 @@
       "rule": "A slash where an expression starts opens a regular expression, whose } and / are not code.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:ScanOpensRegexWhereExpressionStarts"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:ScanOpensRegexWhereExpressionStarts"
       ]
     },
     {
@@ -138,11 +138,11 @@
       "rule": "A line that starts with ? or : continues the statement before it.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:StatementsContinueAtTernaryAndEndLabelledBlocks"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:StatementsContinueAtTernaryAndEndLabelledBlocks"
       ]
     },
     {
@@ -154,11 +154,11 @@
       "rule": "A labelled loop is a block statement: it ends at its closing brace.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:StatementsContinueAtTernaryAndEndLabelledBlocks"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:StatementsContinueAtTernaryAndEndLabelledBlocks"
       ]
     },
     {
@@ -170,11 +170,11 @@
       "rule": "A name an import binds is not a code word wherever it is used.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:ImportedNamesAreBlanked"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:ImportedNamesAreBlanked"
       ]
     },
     {
@@ -186,11 +186,11 @@
       "rule": "A catch, or a call of catchX, starts a handler on its line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:CatchStartsAHandler"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:CatchStartsAHandler"
       ]
     },
     {
@@ -202,11 +202,11 @@
       "rule": "The reference vote (shapeByBit) sets a shape bit only when more runs have it than not, a tie leaving it clear; law ShapeModel holds the bit-sliced majority to it (TS-FLOOR moved the vote there; the production tie is tsf-majority-tie).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:law:ShapeModel"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:law:ShapeModel"
       ]
     },
     {
@@ -218,11 +218,11 @@
       "rule": "Code words read only code bytes: a literal, a comment or an imported name is a space.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:CodeSketchSkipsNonCode"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:CodeSketchSkipsNonCode"
       ]
     },
     {
@@ -234,11 +234,11 @@
       "rule": "A shape bit is set when more runs have it than not; a tie leaves it clear.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:law:ShapeModel"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:law:ShapeModel"
       ]
     },
     {
@@ -250,11 +250,11 @@
       "rule": "Adding two bit-sliced counts carries out of a plane when two of the three bits are set.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:law:SplitVotes"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:law:SplitVotes"
       ]
     },
     {
@@ -266,11 +266,11 @@
       "rule": "The module's votes hold the runs between statements, not only the statements' runs.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:ModuleShapeCountsRunsBetweenStatements"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:ModuleShapeCountsRunsBetweenStatements"
       ]
     },
     {
@@ -282,11 +282,11 @@
       "rule": "?. is one punctuator.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:PunctLenIsTheListsLongest"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:PunctLenIsTheListsLongest"
       ]
     },
     {
@@ -298,11 +298,11 @@
       "rule": "A token at a line's first byte is on that line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:LineStartTokenStaysOnItsLine"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:LineStartTokenStaysOnItsLine"
       ]
     },
     {
@@ -314,11 +314,11 @@
       "rule": "A lint finding's span is its line's comment, read from the tokens with the comments.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:LintSpansAreCommentSpans"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:LintSpansAreCommentSpans"
       ]
     },
     {
@@ -330,11 +330,11 @@
       "rule": "A net that reads `words stop` sees the comment's words without StopWords.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -346,11 +346,11 @@
       "rule": "`words stop` is part of the packed bytes, so the model's id tells the two controls apart.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -362,11 +362,11 @@
       "rule": "ContentSketchOf leaves out the words of StopWords.",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:VectorsAreReproduced"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:VectorsAreReproduced"
       ]
     },
     {
@@ -378,11 +378,11 @@
       "rule": "Project counts a declaration's uses from other packages (law ProjectIsTheModel).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:law:ProjectIsTheModel"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:law:ProjectIsTheModel"
       ]
     },
     {
@@ -394,11 +394,11 @@
       "rule": "A file's best other package share is over all its uses, its own package's too (law ProjectIsTheModel).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:law:ProjectIsTheModel"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:law:ProjectIsTheModel"
       ]
     },
     {
@@ -410,11 +410,11 @@
       "rule": "A `.js` specifier names the project's `.ts` file (law ProjectIsTheModel).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:law:ProjectIsTheModel"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:law:ProjectIsTheModel"
       ]
     },
     {
@@ -426,11 +426,11 @@
       "rule": "`ns.a` is a use of a, for `import * as ns` (law ProjectIsTheModel).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:law:ProjectIsTheModel"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:law:ProjectIsTheModel"
       ]
     },
     {
@@ -442,11 +442,11 @@
       "rule": "A package's depth is its longest import chain, not one (law ProjectIsTheModel).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:law:ProjectIsTheModel"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:law:ProjectIsTheModel"
       ]
     },
     {
@@ -458,11 +458,11 @@
       "rule": "`import { a as b }` binds b (law ProjectIsTheModel).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:law:ProjectIsTheModel"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:law:ProjectIsTheModel"
       ]
     },
     {
@@ -474,11 +474,11 @@
       "rule": "A package's fan-in counts packages, not imports (law ProjectIsTheModel).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:law:ProjectIsTheModel"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:law:ProjectIsTheModel"
       ]
     },
     {
@@ -490,11 +490,11 @@
       "rule": "A default export is the declaration an `import x from` uses (case records: graph-core-util-round.record).",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:ProjectReexportAndDefaultExport"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:ProjectReexportAndDefaultExport"
       ]
     },
     {
@@ -506,11 +506,11 @@
       "rule": "`export { a } from` is a use of a (case records: graph-core-index.record).",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:ProjectReexportAndDefaultExport"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:ProjectReexportAndDefaultExport"
       ]
     },
     {
@@ -522,11 +522,11 @@
       "rule": "EncodeRecord writes a version 3 N item's caller fields (law RecordRoundTrips3).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1:law:RecordRoundTrips3"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1:law:RecordRoundTrips3"
       ]
     },
     {
@@ -538,11 +538,11 @@
       "rule": "A /*! comment is a licence a bundler keeps: a Directive line (vector directives.ts.txt).",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -554,11 +554,11 @@
       "rule": "A comment that opens with @license is a Directive line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -570,11 +570,11 @@
       "rule": "An SPDX-License-Identifier: comment is a Directive line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -586,11 +586,11 @@
       "rule": "A nosemgrep comment is a Directive line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -602,11 +602,11 @@
       "rule": "A //# sourceMappingURL= comment is a Directive line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -618,11 +618,11 @@
       "rule": "A v8 ignore comment is a Directive line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -634,11 +634,11 @@
       "rule": "A c8 ignore comment is a Directive line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -650,11 +650,11 @@
       "rule": "An oxfmt-ignore comment is a Directive line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -666,11 +666,11 @@
       "rule": "A directive opens the comment's body: prose that names nosemgrep or a licence later is a CommentOnly line.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:DirectiveFormsLeadTheirLines"
       ]
     },
     {
@@ -682,11 +682,11 @@
       "rule": "The file's last line ends before its newline: a closing comment (a source map URL) is not Code.",
       "anchor": {
         "tests": [
-          "examples:tn1-lint"
+          "modules/tn1/ts:law:LastLineEndsBeforeItsNewline"
         ]
       },
       "killers": [
-        "examples:tn1-lint"
+        "modules/tn1/ts:law:LastLineEndsBeforeItsNewline"
       ]
     },
     {
@@ -698,11 +698,11 @@
       "rule": "Removing prose inside a JSX child comment container deletes its surrounding braces too (TSXCommentsAndText).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:TSXCommentsAndText"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:TSXCommentsAndText"
       ]
     },
     {
@@ -714,11 +714,11 @@
       "rule": "A JSX child comment container holding a directive keeps its surrounding braces when sibling prose is removed (TSXCommentsAndText).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:TSXCommentsAndText"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:TSXCommentsAndText"
       ]
     },
     {
@@ -730,11 +730,11 @@
       "rule": "Spaces inside deleted comment bytes do not count as surrounding whitespace (BlockCommentAndInlineSpacing).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:TSXCommentsAndText"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:TSXCommentsAndText"
       ]
     },
     {
@@ -746,11 +746,11 @@
       "rule": "Deleting an inline comment between identifier or number bytes inserts one space so tokens do not glue (BlockCommentAndInlineSpacing).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:BlockCommentAndInlineSpacing"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:BlockCommentAndInlineSpacing"
       ]
     },
     {
@@ -762,11 +762,11 @@
       "rule": "Triple-slash directives match line comments only, never block comments (JSDocDirectivesVsProse).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:JSDocDirectivesVsProse"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:JSDocDirectivesVsProse"
       ]
     },
     {
@@ -778,11 +778,11 @@
       "rule": "Deleting a trailing comment on a CRLF line preserves the carriage return (CRLFEmptyAndCommentOnly).",
       "anchor": {
         "tests": [
-          "examples:modules/tn1"
+          "modules/tn1/ts:CRLFEmptyAndCommentOnly"
         ]
       },
       "killers": [
-        "examples:modules/tn1"
+        "modules/tn1/ts:CRLFEmptyAndCommentOnly"
       ]
     }
   ]
