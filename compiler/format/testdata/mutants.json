@@ -463,6 +463,23 @@
       "killers": ["compiler/format:law:FieldModesRoundTrip"]
     },
     {
+      "name": "tskip-format-drops-reason",
+      "origin": "wf10 TSKIP",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "stmt",
+      "from": "\t\tp.tokenEnd(p.tp(s.Reason), p.text(s.Reason), syntax.TokEnd(p.P, s.Reason))\n\t} else if k == syntax.KDieStmt {\n",
+      "to": "\t} else if k == syntax.KDieStmt {\n",
+      "rule": "The formatter prints a skip's reason, so formatting keeps the program.",
+      "killers": [
+        "compiler/format:CommentsAtEveryBoundary"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/format:CommentsAtEveryBoundary"
+        ]
+      }
+    },
+    {
       "name": "fusion-format-drops-tparams",
       "origin": "wf10 FUSION-CHECK (SELFHOST-MERGE x batch 23: on the self-hosted formatter)",
       "file": "compiler/format/nodes.ergo",
