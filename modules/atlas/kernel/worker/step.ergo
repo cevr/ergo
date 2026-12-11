@@ -2,6 +2,7 @@ import io
 import json
 import maps
 import option
+import pace
 import slices
 import strconv
 import strings
@@ -101,14 +102,17 @@ func Reset(vm VM) State {
 }
 
 // Serve answers the host's frames on standard input until close or the end
-// of the input, writing each frame on standard output.
-func Serve() needs io.Stdin | io.Stdout | VM {
+// of the input, writing each frame on standard output. Once a host frame is
+// answered, Serve marks a pacing edge, where the frame's own garbage is
+// dead, so the provider main chose may collect between frames (std pace).
+func Serve() needs io.Stdin | io.Stdout | VM | pace.Pacing {
 	let mut s = NewState()
 	for line in io.Stdin.Lines() {
 		let (n, out, quit) = OnHost(s, ReadHost(line))
 		for f in out {
 			io.Stdout.Println(Line(f))
 		}
+		pace.Pacing.Edge()
 		s = n
 		if quit {
 			break
