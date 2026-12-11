@@ -540,6 +540,16 @@
       "to": "\tfor oi, o in outcomes {\n\t\tif false && metas[oi].IsPrelude {\n\t\t\tcontinue\n\t\t}\n",
       "rule": "Wide scoreboard totals skip prelude outcomes so lowering prelude bodies into reachNode never distorts non-prelude function counts.",
       "killers": ["compiler/nb2/backend:law:ScoreResolvesPreludeAliasCallees"]
+    },
+    {
+      "name": "backend-closure-prelude-alias-kept",
+      "origin": "wf10 NB2-BUILD-CLOSURE-OMITS-PRELUDE-ALIAS-FUNCTIONS r1",
+      "file": "compiler/nb2/backend/closure.ergo",
+      "decl": "closurePreludeAlias",
+      "from": "\ttarget != \"\" && maps.GetOr(preludeFns, target, 0) == 1\n",
+      "to": "\ttarget != \"\" && maps.GetOr(preludeFns, target, 0) == 0\n",
+      "rule": "The build closure omits a function that re-exports a prelude function (an ergo:alias of a prelude function), as a score does.",
+      "killers": ["compiler/nb2/backend:law:BuildClosureOmitsPreludeAliases"]
     }
   ]
 }
