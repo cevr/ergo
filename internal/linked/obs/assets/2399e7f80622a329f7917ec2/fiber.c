@@ -33,6 +33,10 @@ ErgoFiber *ergo_slot_fiber(const ErgoStackPool *p, uint8_t *slot) {
     return (ErgoFiber *)(void *)(slot + p->reserve - RECORD_SPAN);
 }
 
+ErgoFiber *ergo_region_fiber(uint8_t *low, size_t size) {
+    return (ErgoFiber *)(void *)(low + size - RECORD_SPAN);
+}
+
 /* A free slot links to the next through the first word of its top page,
    which stays committed. */
 static uint8_t **slot_link(const ErgoStackPool *p, uint8_t *slot) {
