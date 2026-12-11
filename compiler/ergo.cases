@@ -2,6 +2,7 @@ property main.AliasesHaveTheirUnderlyings tape h1:9W1cZHZxHcUKvgXkOVnprY5+uPFxVi
 property main.A64FormsMatchArchitecturalWords tape h1:US11ASb9tF7Wv3rczk1vc8u7RgvFw0RSVoiqJzhCa+Q= -
 property main.A64FormsMatchArchitecturalWords tape h1:1WOYIU0a4hOjZvqyHm961Kj/1Y29a4QlqngmYWEs8Uc= -
 property main.AllocationRespectsInterference tape h1:nDhBj0LSI6jEnkMaSG4beoRIG98Jphs3R21P7KqoV8E= 1,0,42fa440f7520c79b
+property main.BuiltinEncodeOmittableAndNullableAgree tape h1:aZ1FgXTs5h8zthPObv5qdIG2lxbAZ8am36WjNke8+xc= -
 property main.BuiltinEncodeWritesTheWiredRow tape h1:ZC3hMrt0bMxbiAxRiGvTiZ0twzykhttVNFYJbB6DTzY= -
 property main.CallConstraintRefusalsAreAtTheCallee tape h1:AOdQubARjoydneGhgEYK5y5beYJ9w7OxQh1dpFjREGs= -
 property main.CallConstraintRefusalsAreAtTheCallee tape h1:rlnomDBv2YRwZdG0nnW72C0byaXRgQAGqK53ACsXlDg= -
