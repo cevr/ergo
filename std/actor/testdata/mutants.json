@@ -58,7 +58,7 @@
       "to": "\t\t\t\tcase machines.Stay[S] as st:\n\t\t\t\t\tlet forked = task.Go(func() { keep(save, s, st.Next, e) })",
       "rule": "A durable actor's save runs in its step, on the runner: while it waits, no Send, timer signal or Feed value steps (workerd's input gate).",
       "killers": [
-        "std/actor:law:SaveParkedAdmitsNoSignal"
+        "std/actor:SaveParkedAdmitsNoSignal"
       ]
     },
     {

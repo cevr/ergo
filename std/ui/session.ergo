@@ -51,10 +51,10 @@ type Session[S, E, D, F] {
 // Ended and shows the crash view. Each crash is reported once, the step's
 // on its signal and the work's on none, each with its defect's reason and
 // the state it crashed in (FK13-g1).
-law SessionCrashFollowsTheEnd(n int) {
+test SessionCrashFollowsTheEnd {
 	let m = time.NewManual(0)
 	with context { time.Scheduler: m } {
-		crashFollows()
+		assert crashFollows()
 	}
 }
 
