@@ -26,7 +26,8 @@
 #      timeout); a landing whose ledger head did not move says so, exits non-
 #      zero and names the command (land.sh observe) that records it; a start
 #      refused StaleHead prints the ledger's, hub's and origin's heads and it
-#   9  the lander's cheap checks run before the caller's lines, nb2agree last,
+#   9  the lander's cheap checks run before the caller's lines, nb2agree after
+#      them and nb2fixpoint (stage 2 == stage 3) after nb2agree, last,
 #      and the std line names the tests that enumerate std's surface (the std
 #      package's own two and the check package's sealing one), so a test a
 #      surface change breaks is run by the landing
@@ -109,9 +110,10 @@
 #      law-verdict store off), so the base rerun of a red trial line is a run
 #      made the same way as the trial's, never a replay; the pre-check passes
 #      with one KNOWN line and no REFUSED
-#  29  agree-trigger-on-compiler/check: a docs-only head lands without nb2agree;
-#      heads touching compiler/check, compiler/eval, compiler/nativert,
-#      compiler/objfmt, or compiler/nativeabi each trigger nb2agree
+#  29  agree-trigger-on-compiler/check: a docs-only head lands without nb2agree
+#      or nb2fixpoint; heads touching compiler/check, compiler/eval,
+#      compiler/nativert, compiler/objfmt, or compiler/nativeabi each trigger
+#      nb2agree and nb2fixpoint
 #  30  concurrent-fast-forward-during-land_base: a concurrent fast-forward of
 #      origin/main during land_base (and before resume after kill at origin)
 #      advances hub, base and ledger cleanly; a non-fast-forward history rewrite
@@ -529,7 +531,9 @@ case9() {
   done
   n=$(grep -n -F -- 'nb2agree' "$log" | head -n 1 | cut -d: -f1)
   [ -n "$n" ] && [ "$n" -gt "$caller" ] || { report 9 fail "nb2agree is not after the caller's lines"; return; }
-  report 9 ok "ratchet, format fixpoint, the std line naming the surface enumerations, the sealing check and residue before the caller's lines; nb2agree last"
+  f=$(grep -n -F -- 'nb2fixpoint' "$log" | head -n 1 | cut -d: -f1)
+  [ -n "$f" ] && [ "$f" -gt "$n" ] || { report 9 fail "nb2fixpoint is not after nb2agree"; return; }
+  report 9 ok "ratchet, format fixpoint, the std line naming the surface enumerations, the sealing check and residue before the caller's lines; nb2agree after them, nb2fixpoint last"
 }
 
 case10() {
@@ -1239,6 +1243,8 @@ case29() {
   got=$(landed_once "$before") || { report 29 fail "docs-only: $got"; return; }
   ! grep -q 'nb2agree' "$T/logs/gd29docs.log" ||
     { report 29 fail 'docs-only head unexpectedly ran nb2agree'; return; }
+  ! grep -q 'nb2fixpoint' "$T/logs/gd29docs.log" ||
+    { report 29 fail 'docs-only head unexpectedly ran nb2fixpoint'; return; }
 
   # Each widened front/runtime package must trigger nb2agree.
   for pkg in compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi; do
@@ -1251,8 +1257,10 @@ case29() {
     got=$(landed_once "$before") || { report 29 fail "$pkg: $got"; return; }
     grep -q 'nb2agree' "$T/logs/gd29-$tag.log" ||
       { report 29 fail "$pkg did not trigger nb2agree"; return; }
+    grep -q 'nb2fixpoint' "$T/logs/gd29-$tag.log" ||
+      { report 29 fail "$pkg did not trigger nb2fixpoint"; return; }
   done
-  report 29 ok "agree-trigger-on-compiler/check: docs-only skips nb2agree; compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, and compiler/nativeabi each trigger nb2agree"
+  report 29 ok "agree-trigger-on-compiler/check: docs-only skips nb2agree and nb2fixpoint; compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, and compiler/nativeabi each trigger nb2agree and nb2fixpoint"
 }
 
 case30() {

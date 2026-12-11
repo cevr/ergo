@@ -47,6 +47,9 @@
 #   LAND_WORK         work, for the rows and lines merge drivers (work)
 #   LAND_BRANCH_PREFIX the hub's candidate branches (wf10/batch-)
 #   LAND_VERIFY_TIMEOUT, LAND_AGREE_TIMEOUT  seconds per Light verify command (600; nb2agree 1200)
+#   LAND_FIXPOINT_TIMEOUT seconds for nb2fixpoint, the native self-build's three
+#                     stages (3600; they took 2 m 46 s, 2 m 46 s and 6 m 52 s
+#                     at load 60, 2026-12-10)
 #   LAND_RATCHET_TIMEOUT seconds for the check ratchet's regeneration (2400; it took
 #                     893-910 s on this host, 2026-12-05)
 #   LAND_RESIDUE      the residue command (go run ./scripts/residue). The Light verify
@@ -132,6 +135,7 @@ setup() {
   PREFIX=${LAND_BRANCH_PREFIX:-wf10/batch-}
   VERIFY_TIMEOUT=${LAND_VERIFY_TIMEOUT:-600}
   AGREE_TIMEOUT=${LAND_AGREE_TIMEOUT:-1200}
+  FIXPOINT_TIMEOUT=${LAND_FIXPOINT_TIMEOUT:-3600}
   RATCHET_TIMEOUT=${LAND_RATCHET_TIMEOUT:-2400}
   RESIDUE=${LAND_RESIDUE:-go run ./scripts/residue}
   RATCHET=${LAND_RATCHET:-ERGO_WRITE_RATCHET=1 go test -count=1 -timeout ${RATCHET_TIMEOUT}s -run '^TestCompilerCheckAgrees$' ./internal/selfhostcheck}
@@ -676,14 +680,14 @@ finish_state() {
 # lease_lifetime prints the lease's seconds: LAND_LEASE_SECONDS, else the
 # longest landing the timeouts allow, since the ledger renews no lease: an
 # hour for the merges, tools and builds, each line of $VF at its timeout,
-# the lander's three bounded checks at LAND_VERIFY_TIMEOUT and nb2agree at
-# LAND_AGREE_TIMEOUT.
+# the lander's three bounded checks at LAND_VERIFY_TIMEOUT, nb2agree at
+# LAND_AGREE_TIMEOUT and nb2fixpoint at LAND_FIXPOINT_TIMEOUT.
 lease_lifetime() {
   if [ -n "$LEASE_SECONDS" ]; then
     echo "$LEASE_SECONDS"
     return
   fi
-  s=$((3600 + 3 * VERIFY_TIMEOUT + AGREE_TIMEOUT + RATCHET_TIMEOUT))
+  s=$((3600 + 3 * VERIFY_TIMEOUT + AGREE_TIMEOUT + FIXPOINT_TIMEOUT + RATCHET_TIMEOUT))
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     case $c in *nb2agree.sh*) s=$((s + AGREE_TIMEOUT)) ;; *) s=$((s + VERIFY_TIMEOUT)) ;; esac
@@ -926,7 +930,7 @@ caller_lines() {
   done <"$cl_vf"
 }
 
-# lander_agree runs nb2agree, the longest check, last, when compiler/nb2, std,
+# lander_agree runs nb2agree, after the caller's lines, when compiler/nb2, std,
 # compiler/check, compiler/eval, compiler/nativert, compiler/objfmt, or
 # compiler/nativeabi changed.
 lander_agree() {
@@ -939,8 +943,21 @@ lander_agree() {
   vline "$a" bounded env GOMAXPROCS=4 timeout "$AGREE_TIMEOUT" sh compiler/nb2/nb2agree.sh "${TMPDIR:-/tmp}/nb2agree-g$G"
 }
 
+# lander_fixpoint runs nb2fixpoint after nb2agree, on its trigger: ergo-nb2
+# built by the Go route, then by itself twice, and stage 2 must equal stage 3
+# (NB-7a), so a head that makes the native self-build fail or drift is red.
+lander_fixpoint() {
+  [ -n "$(git diff --name-only "$P" HEAD -- compiler/nb2 std compiler/check compiler/eval compiler/nativert compiler/objfmt compiler/nativeabi)" ] || return 0
+  a='GOMAXPROCS=4 sh compiler/nb2/nb2fixpoint.sh (compiler/nb2, std, or front/runtime touched)'
+  if [ "$TOOLS" = skip ]; then
+    echo "-- $a (skipped: LAND_TOOLS=skip)"
+    return 0
+  fi
+  vline "$a" bounded env GOMAXPROCS=4 timeout "$FIXPOINT_TIMEOUT" sh compiler/nb2/nb2fixpoint.sh "${TMPDIR:-/tmp}/nb2fixpoint-g$G"
+}
+
 # light_verify runs the lander's cheap checks, the heads' Light verify
-# commands and nb2agree, in both modes, and names every failed line at the
+# commands, nb2agree and nb2fixpoint, in both modes, and names every failed line at the
 # end. A failed build of bin/ergo before it stops the landing at the build.
 light_verify() {
   [ -z "$PREFLIGHT" ] || PF_STEP="the Light verify"
@@ -951,7 +968,7 @@ light_verify() {
   NFAIL=0
   FAILS=
   CURRENT_OWNER=
-  lander_cheap && caller_lines && lander_agree
+  lander_cheap && caller_lines && lander_agree && lander_fixpoint
   if [ "$NFAIL" = 0 ]; then
     echo "VERIFY OK"
     return 0
