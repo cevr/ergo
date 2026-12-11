@@ -655,6 +655,40 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 	HNone
 }
 
+// ImportedReexportIsThePreludeType: io re-exports the prelude's Console
+// by an `// ergo:alias Console` directive, so io declares no Console of
+// its own (bind's collectDecl): a program's io.Console is that prelude
+// row, not a type of io (decl.go aliasDirective; decl.go rowMembers). The
+// row needs io.Console | os.Ambient holds Console and Ambient.
+test ImportedReexportIsThePreludeType {
+	let ip = syntax.Parse("// ergo:alias Console\ntype Console {}\n")
+	let ifiles = []syntax.Parsed{ip}
+	let is = bind.Collect("std/io", []bind.File{bind.File{Name: "io.ergo", Parsed: ip}})
+	let io = Interface(is, ifiles, SolveKinds(is, ifiles, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let p = syntax.Parse("import io std/io\n\ntype W io.Console\n")
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let foreign = []Foreign{Foreign{Qual: "-", Name: "Console", Arity: 0, Path: "std/io", Print: "Console", Key: "Console", Variants: []int{}}}
+	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, foreign, []Iface{io})
+	let defs = Defined(p)
+	assert io.Reexports.Len() == 1 && io.Reexports[0].Name == "Console" && io.Reexports[0].Target == "Console"
+	assert defs.Len() == 1
+	assert Resolve(&s, env, defs[0].Base) == store.TForeign(&s, 0)
+}
+
+// PredeclaredGoQualifierNamesGoTypes: go is the predeclared qualifier
+// of Go's types, no import and no declaration, so go.Error is the foreign
+// table's row, not the invalid type (headOf; types.md, Generics 7).
+test PredeclaredGoQualifierNamesGoTypes {
+	let p = syntax.Parse("type W go.Error\n")
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let foreign = []Foreign{Foreign{Qual: "go", Name: "Error", Arity: 0, Path: "", Print: "go.Error", Key: "go.Error", Variants: []int{}}}
+	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, foreign, []Iface{})
+	let defs = Defined(p)
+	assert defs.Len() == 1
+	assert Resolve(&s, env, defs[0].Base) == store.TForeign(&s, 0)
+}
 // ImportedAliasIsItsTarget: a package that imports mid alone names mid's
 // alias of base.T (a chain of 1 to 3 aliases: type U0 = base.T, type U1 =
 // U0, …) as the type it gives mid.Run()'s result base.T (Port's
@@ -797,6 +831,40 @@ func instance(s mut store.Store, e Env, h head, indices []dense.ID[syntax.Node])
 		args = args.Append(store.TRow(s, []dense.ID[store.TKey]{}))
 	}
 	store.TInstance(s, origin, args)
+}
+
+// RowSlotArgumentIsARow: an argument written for a row parameter of a
+// type (Box[R], R used in a fails clause) is the row of its `|` leaves,
+// A | B here, not a value type (instance; types.md, Generics 1, q47).
+test RowSlotArgumentIsARow {
+	let p = syntax.Parse("type A {}\ntype B {}\ntype Box[R] { f func() fails R }\ntype W Box[A | B]\n")
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let defs = Defined(p)
+	assert defs.Len() == 1
+	let t = Resolve(&s, env, defs[0].Base)
+	let ops = store.OperandsOf(s, t)
+	assert store.KindOfType(s, t) == store.KInstance && ops.Len() == 1
+	assert store.KindOfType(s, ops[0]) == store.KRow
+	assert RowText(s, Names{Params: []string{}, Foreign: []Foreign{}, Pkg: "", Deps: []Iface{}}, store.OperandsOf(s, ops[0])) == "A | B"
+}
+
+// RowValueForATypeParameter: a row written for a type parameter (C[T], T
+// a field's type) is the row's value type, A | B, not one type of it
+// (instance; decl.go instantiateExprs; Generics 1).
+test RowValueForATypeParameter {
+	let p = syntax.Parse("type A {}\ntype B {}\ntype C[T] { v T }\ntype W C[A | B]\n")
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let defs = Defined(p)
+	assert defs.Len() == 1
+	let t = Resolve(&s, env, defs[0].Base)
+	let ops = store.OperandsOf(s, t)
+	assert store.KindOfType(s, t) == store.KInstance && ops.Len() == 1
+	assert store.KindOfType(s, ops[0]) == store.KRowValue
+	assert RowText(s, Names{Params: []string{}, Foreign: []Foreign{}, Pkg: "", Deps: []Iface{}}, store.OperandsOf(s, ops[0])) == "A | B"
 }
 
 // row is the row the types xs write, in a capability row when uses: a
@@ -982,6 +1050,22 @@ func WiredOfType(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
 	case _:
 		false
 	}
+}
+
+// WiredOfConcreteTypeIsUnresolved: a signature's wired[T] of a
+// concrete T (wired[int]) is unresolved (both sides print ?), while
+// wired[P] of a bracket parameter P is its row (WiredOfType;
+// wirecall.go wiredElem).
+test WiredOfConcreteTypeIsUnresolved {
+	let p = syntax.Parse("type W wired[int]\ntype X wired[T]\n")
+	let files = []syntax.Parsed{p}
+	let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let envT = NewEnv(s, files, p, []string{"T"}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let defs = Defined(p)
+	assert defs.Len() == 2
+	assert WiredOfType(s, env, defs[0].Base)
+	assert !WiredOfType(s, envT, defs[1].Base)
 }
 
 func wiredFields(s store.Store, e Env, l dense.ID[syntax.Node]) bool {
@@ -1392,6 +1476,22 @@ law UnionsOfHoldsUnionsOnly(xs []int) {
 	let gen = []dense.ID[store.TKey]{instanceOf(&s, "GA", args), namedOf(&s, "GB"), instanceOf(&s, "Box", []dense.ID[store.TKey]{y})}
 	ok = ok && infer.VariantsOf(&s, u, instanceOf(&s, "G", args)) == gen
 	ok && infer.VariantsOf(&s, u, instanceOf(&s, "GA", args)).Len() == 0
+}
+
+// ForeignUnionsAreInTheTable: the foreign table's generic union (the
+// prelude's Option, with None and Some) is in the table, its variants
+// templates over its parameters, so []Option[int]{}.Append(Some{Value: 1})
+// has the union of None and Some[int] (UnionsOf; decl.go, WithUnions).
+test ForeignUnionsAreInTheTable {
+	let foreign = WithUnions([]Foreign{Foreign{Qual: "-", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}}, Foreign{Qual: "-", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}}, Foreign{Qual: "-", Name: "Some", Arity: 1, Path: "option", Print: "Some", Key: "option.Some", Variants: []int{}}}, "@union - Option None,Some")
+	let p = syntax.Parse("type W = int\n")
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, foreign, []Iface{})
+	let u = UnionsOf(&s, env)
+	let i = store.TBasic(&s, 3)
+	let want = []dense.ID[store.TKey]{store.TForeign(&s, 1), store.TInstance(&s, foreignRef(2), []dense.ID[store.TKey]{i})}
+	assert infer.VariantsOf(&s, u, store.TInstance(&s, foreignRef(0), []dense.ID[store.TKey]{i})) == want
 }
 
 // instanceOf is the package's generic type name at args.
