@@ -1,0 +1,67 @@
+{
+  "about": "compiler/nb2/judgecmd: Ergo port of scripts/agreejudge's run (main.go:521-582): flag parsing (-laws, -outcomes, -wrong, -known, -interp-bound, -oracle), reading the files through fs.Files, and printing judge.Judge's verdict, with the Go command's exit codes (2 usage or unreadable or malformed input, 1 a failed run, 0 a passing one) and usage and agreejudge: error lines.",
+  "mutants": [
+    {
+      "name": "judgecmd-wrong-flag-polarity",
+      "origin": "NB2-JUDGECMD-RUNS-AGREEJUDGE-FLAGS-AND-FILES-IN-ERGO",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\t\tlet wrong = true\n",
+      "to": "\t\tlet wrong = false\n",
+      "rule": "The -wrong list is parsed as oracle-wrong rows (wrong = true): only an oracle-wrong row keeps an interpreter-bound pin whose native tier disagrees.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandMatchesGoCases"
+      ]
+    },
+    {
+      "name": "judgecmd-shared-seen-dropped",
+      "origin": "NB2-JUDGECMD-RUNS-AGREEJUDGE-FLAGS-AND-FILES-IN-ERGO",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\t\tlet (knownRows, seenAfterKnown) = judge.ParseRows(baseName(flags.Known), knownData, wrong, seen) catch {\n",
+      "to": "\t\tlet (knownRows, seenAfterKnown) = judge.ParseRows(baseName(flags.Known), knownData, wrong, Map[string, bool]{}) catch {\n",
+      "rule": "The -known list is parsed through the seen pairs -wrong named: a (NAME, tier) pair with a row in both lists is refused.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandMatchesGoCases"
+      ]
+    },
+    {
+      "name": "judgecmd-fail-exits-zero",
+      "origin": "NB2-JUDGECMD-RUNS-AGREEJUDGE-FLAGS-AND-FILES-IN-ERGO",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\tio.Stdout.Print(verdict)\n\tif ok {\n\t\treturn 0\n\t}\n\treturn 1\n",
+      "to": "\tio.Stdout.Print(verdict)\n\tif ok {\n\t\treturn 0\n\t}\n\treturn 0\n",
+      "rule": "A run judge.Judge fails exits 1, not 0: the taskheap rcnative crash counts and fails the run.",
+      "killers": [
+        "compiler/nb2/judgecmd:law:JudgeCommandExitsAndPrintsAsGo",
+        "compiler/nb2/judgecmd:JudgeCommandMatchesGoCases"
+      ]
+    },
+    {
+      "name": "judgecmd-missing-outcomes-exits-one",
+      "origin": "NB2-JUDGECMD-RUNS-AGREEJUDGE-FLAGS-AND-FILES-IN-ERGO",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\tlet (outcomeData, okOutcomes) = readText(flags.Outcomes)\n\tif !okOutcomes {\n\t\treturn 2\n\t}\n",
+      "to": "\tlet (outcomeData, okOutcomes) = readText(flags.Outcomes)\n\tif !okOutcomes {\n\t\treturn 1\n\t}\n",
+      "rule": "An unreadable -outcomes file exits 2 with an agreejudge: line, not 1.",
+      "killers": [
+        "compiler/nb2/judgecmd:law:JudgeCommandExitsAndPrintsAsGo",
+        "compiler/nb2/judgecmd:JudgeCommandMatchesGoCases"
+      ]
+    },
+    {
+      "name": "judgecmd-usage-line-text",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "usageLine",
+      "from": "let usageLine = \"usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]\\n\"",
+      "to": "let usageLine = \"usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-interp-bound FILE] [-oracle TEXT]\\n\"",
+      "rule": "The usage line is scripts/agreejudge's exact text: the built command prints what the Go command prints, byte for byte, as scripts/agreejudge/ergo_parity_test.go compares them. The Ergo law compares the printed line to usageLine itself, so only the built binary against the Go command kills a text change.",
+      "killers": [
+        "scripts/agreejudge:TestBuiltErgoAgreejudgeMatchesGoOnRealTables"
+      ]
+    }
+  ]
+}

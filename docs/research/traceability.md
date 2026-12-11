@@ -36,7 +36,7 @@ Owner, 2026-10-26: "what I want as a North Star is traceability, you know, obser
 | P3 Go simplicity | Positive | The source has no `withSpan`. The emitted Go adds a `t__.TraceCall(...)` line before and a `t__.TraceCallExit(...)` line after each capability call, and a constant table. |
 | P4 Laws and proofs | Positive | The kinds are #124's vocabulary, so the law suite can read a real run. The trace states a partial order and never presents `seq` as a total order; the query validates each trace against the runtime's ordering rules before it answers. Nothing is proved. |
 | P5 Error and dependency tracking | Strong | A cause trace names the failure's definition, the occurrence the runtime recorded as its origin, and the row of that call or block, taken from the checked model. |
-| P6 Agent interpretability | Strong | The runtime and the checked model share one ID space per revision; `ef inspect` joins it with #203 (proposed). An agent answers "why did this time out" in the model's terms ([preview](../previews/2026-10-27-traceability.md)). |
+| P6 Agent interpretability | Strong | The runtime and the checked model share one ID space per revision; `ef inspect` joins it with #203 (proposed). An agent answers "why did this time out" in the model's terms ([preview](https://github.com/cevr/ergo/blob/3a8c5c31035cda68e1e4cb6904f962d6468241f2/docs/previews/2026-10-27-traceability.md)). |
 | P7 Performance | Positive | Off: no allocation and no measured time against base. On: about 60 to 130 ns an event. The switch adds about 58 to 63 KB per binary, after the writer dropped `encoding/json` (which cost 1.48 MB). |
 
 ## Event model
@@ -194,7 +194,7 @@ The query explains the root exit: each reason the root exits with, from that rea
 - **No link.** A failure that source code returns itself has no event. The answer then says "origin not recorded" and lists each event of a compatible type as "candidate by type only" (measured: `TestQueryTraceLabelsCandidates`). It never says "raised by" without a link.
 - **Call spans.** A call's duration is its `call-exit` time minus its `call` time, both read from the recorder's clock as each event arrives. A call with no `call-exit` in the trace is shown as open.
 
-Effect's `Cause.pretty` prints every reason of a cause with stack frames, and its spans come from `withSpan`, named `Effect.fn` or captured `Error` stacks. Here the frames are definition IDs and checked sites, and the links between occurrences are recorded by the runtime. Real output for the timeout example is in the [preview](../previews/2026-10-27-traceability.md).
+Effect's `Cause.pretty` prints every reason of a cause with stack frames, and its spans come from `withSpan`, named `Effect.fn` or captured `Error` stacks. Here the frames are definition IDs and checked sites, and the links between occurrences are recorded by the runtime. Real output for the timeout example is in the [preview](https://github.com/cevr/ergo/blob/3a8c5c31035cda68e1e4cb6904f962d6468241f2/docs/previews/2026-10-27-traceability.md).
 
 ## Privacy and budgets
 

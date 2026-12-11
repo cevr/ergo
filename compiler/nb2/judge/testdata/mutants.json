@@ -132,6 +132,18 @@
       "killers": [
         "compiler/nb2/judge:JudgeMatchesTheGoCases"
       ]
+    },
+    {
+      "name": "judge-verdict-detail-fields-only",
+      "origin": "wf10 NB2-JUDGE-LAW-DRAWS-ESCAPED-AND-PIPED-DETAILS",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "judgeExcuses",
+      "from": "\thasStr(r.Tiers, tier) && r.Kind == o.Kind && strings.Contains(o.Detail, r.Text)\n",
+      "to": "\thasStr(r.Tiers, tier) && r.Kind == o.Kind && hasStr(strings.Fields(o.Detail), r.Text)\n",
+      "rule": "A row's TEXT occurring anywhere in DETAIL excuses, even glued inside a whitespace-delimited field by an escaped newline.",
+      "killers": [
+        "compiler/nb2/judge:law:JudgeExcusesOnlyWhatARowNames"
+      ]
     }
   ]
 }

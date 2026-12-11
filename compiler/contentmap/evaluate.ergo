@@ -181,6 +181,27 @@ func vmBudget(b MapperBudget) eval.Budget {
 	eval.Budget{Steps: uint64(n.Steps) * vmStepsPerStep, Depth: n.Depth, Bytes: uint64(n.Bytes), CaseLimit: uint32(100)}
 }
 
+// vmProgramOf compiles src (one file, the package main) for runEntry.
+func vmProgramOf(src string) eval.Program {
+	let unit = load.Unit{Tab: load.TablesOf("", ""), Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, Paths: []string{"p.ergo"}, Path: "main", Dir: "."}
+	let (prog0, _) = eval.CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	prog0
+}
+
+// VmBudgetBuysSeveralInstructionsPerStep: a mapper that spends more VM
+// instructions than its MapperBudget has steps still runs, because one
+// step buys vmStepsPerStep instructions, as one Go-evaluator expression
+// does. The function ramps k times (k from the seed); the budget is the
+// steps its unbounded run of instructions rounds up to.
+law VmBudgetBuysSeveralInstructionsPerStep(n uint32) {
+	let k = int(uint32(4) + n%uint32(16))
+	let prog = vmProgramOf("func steps() int {\n\tlet mut i = 0\n\tlet mut s = 0\n\tfor i < \(k) {\n\t\ts = s + i\n\t\ti = i + 1\n\t}\n\ts\n}\n")
+	let wide = runEntry(prog, "steps", []eval.Val{}, eval.Budget{Steps: uint64(1000000), Depth: uint32(1024), Bytes: uint64(16777216), CaseLimit: uint32(100)})
+	let steps = uint32((wide.Steps + vmStepsPerStep - uint64(1)) / vmStepsPerStep)
+	let narrow = runEntry(prog, "steps", []eval.Val{}, vmBudget(MapperBudget{Steps: steps, Depth: uint32(0), Bytes: uint32(0), MaxInput: uint32(0), MaxOutput: uint32(0), MaxSpans: uint32(0), MaxDiags: uint32(0)}))
+	wide.Ok && narrow.Ok && wide.Steps > uint64(steps) && narrow.Steps == wide.Steps
+}
+
 // ran is one entry point run on the VM: its text, or why it has none.
 type ran { Ok bool, Text string, Kind EvalErrorKind, Reason string, Steps uint64, Bytes uint64 }
 

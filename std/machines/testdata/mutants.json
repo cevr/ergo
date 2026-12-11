@@ -1,0 +1,29 @@
+{
+  "about": "Mutants of std machines, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "machines-afterfiring-leaves-the-mark",
+      "origin": "wf10 FIX503-TIMEOUT-NATIVE-EXTERN-ROWS-RESOLVE",
+      "file": "std/machines/machines.ergo",
+      "decl": "AfterFiring",
+      "from": "\tlet timer = m.After(at)\n\tfiringOff()\n",
+      "to": "\tlet timer = m.After(at)\n",
+      "rule": "AfterFiring clears the firing mark it set, so a plain After outside a firing gives the zero reading.",
+      "killers": [
+        "std/machines:law:FiringMarksOnlyAfterFiring"
+      ]
+    },
+    {
+      "name": "machines-not-positive-body-text",
+      "origin": "wf10 FIX503-TIMEOUT-NATIVE-EXTERN-ROWS-RESOLVE",
+      "file": "std/machines/native.ergo",
+      "decl": "notPositiveBody",
+      "from": "\" has In \"",
+      "to": "\" has in \"",
+      "rule": "notPositiveBody raises the defect text Go's MachineTimerNotPositiveAt panics with.",
+      "killers": [
+        "std/machines:law:NotPositiveAgreesWithGo"
+      ]
+    }
+  ]
+}

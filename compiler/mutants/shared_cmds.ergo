@@ -1,0 +1,200 @@
+import json
+import slices
+import strings
+
+// ParseSharedCommands decodes the shared command table of
+// scripts/mutants/commands.json, a JSON object mapping each command name
+// to its words, as Go's loadSharedCommands does. An absent table passes
+// "" and reads as no shared commands. Every entry is validated as
+// validateLedger validates a ledger's own commands: a non-empty name
+// without whitespace or a colon, a non-empty word list without empty
+// words, and no duplicate keys.
+func ParseSharedCommands(text string) []NamedCommand fails LedgerError {
+	if strings.TrimSpace(text) == "" {
+		return []NamedCommand{}
+	}
+	let codec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	let root = json.Decode(codec, text) catch {
+	case json.Malformed as e:
+		return MalformedJSON{Reason: e.Reason}
+	case _:
+		return MalformedJSON{Reason: "failed to decode json value"}
+	}
+	let cmds = try parseCommands(root, "$")
+	for c in cmds {
+		if c.Name == "" || strings.IndexAny(c.Name, " \t\n:") >= 0 {
+			return InvalidField{Field: "commands", Reason: "invalid command name \(c.Name)"}
+		}
+		if c.Words.Len() == 0 {
+			return InvalidField{Field: "commands." + c.Name, Reason: "command word list must not be empty"}
+		}
+		for w in c.Words {
+			if w == "" {
+				return InvalidField{Field: "commands." + c.Name, Reason: "command word must not be empty"}
+			}
+		}
+	}
+	cmds
+}
+
+// MergeSharedCommands merges the shared command table into a ledger for
+// reading, as Go's readLedger does. A ledger that redeclares a shared
+// command under its own name is refused; otherwise the merged ledger
+// carries the ledger's own commands followed by the shared ones.
+func MergeSharedCommands(ledger LedgerData, shared []NamedCommand) LedgerData fails LedgerError {
+	for c in ledger.Commands {
+		for s in shared {
+			if c.Name == s.Name {
+				return InvalidField{Field: "commands." + c.Name, Reason: "redeclares shared command " + c.Name}
+			}
+		}
+	}
+	let mut merged = slices.WithCapacity[NamedCommand](ledger.Commands.Len() + shared.Len())
+	for c in ledger.Commands {
+		merged = merged.Append(c)
+	}
+	for s in shared {
+		merged = merged.Append(s)
+	}
+	LedgerData{..ledger, Commands: merged}
+}
+
+// StripSharedCommands removes every shared command from a ledger for
+// writing, as Go's writeLedger does, so the shared names live only in
+// scripts/mutants/commands.json. The ledger's own commands keep their
+// order.
+func StripSharedCommands(ledger LedgerData, shared []NamedCommand) LedgerData {
+	let mut kept = slices.WithCapacity[NamedCommand](ledger.Commands.Len())
+	for c in ledger.Commands {
+		if !sharedHasName(shared, c.Name) {
+			kept = kept.Append(c)
+		}
+	}
+	LedgerData{..ledger, Commands: kept}
+}
+
+func sharedHasName(shared []NamedCommand, name string) bool {
+	for s in shared {
+		if s.Name == name {
+			return true
+		}
+	}
+	false
+}
+
+func stringListsEqual(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+func commandsEqual(a []NamedCommand, b []NamedCommand) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i].Name != b[i].Name || !stringListsEqual(a[i].Words, b[i].Words) {
+			return false
+		}
+	}
+	true
+}
+
+// SharedCommandsMergeRejectRedeclareAndStrip: on seeded valid ledgers and
+// shared tables (the real nb2agree, nb2asserts and residue names among
+// them), merging and then stripping a disjoint pair returns the ledger's
+// own commands, merging a pair that shares a name fails InvalidField,
+// and the shared-table reader rejects malformed, non-object, colon- or
+// space-named and wordless tables while reading the real names.
+law SharedCommandsMergeRejectRedeclareAndStrip(seed uint64) {
+	let nLocal = 1 + int(seed%uint64(3))
+	let nShared = 1 + int((seed/uint64(3))%uint64(3))
+	let tag = int(seed % uint64(97))
+	let mut locals = []NamedCommand{}
+	for i in 0..nLocal {
+		locals = locals.Append(NamedCommand{Name: "local\(tag)-\(i)", Words: []string{"sh", "-c", "local-\(i)"}})
+	}
+	let mut shared = []NamedCommand{
+		NamedCommand{Name: "nb2agree", Words: []string{"sh", "-c", "agree"}},
+		NamedCommand{Name: "nb2asserts", Words: []string{"sh", "-c", "asserts"}},
+		NamedCommand{Name: "residue", Words: []string{"go", "run", "./scripts/residue"}},
+	}
+	for i in 0..nShared {
+		shared = shared.Append(NamedCommand{Name: "shared\(tag)-\(i)", Words: []string{"go", "run", "shared-\(i)"}})
+	}
+	let ledger = LedgerData{About: "seeded", Env: []string{}, Commands: locals, Rows: []MutantRow{}}
+	let merged = MergeSharedCommands(ledger, shared) catch {
+	case LedgerError:
+		return false
+	}
+	if merged.About != "seeded" || merged.Commands.Len() != locals.Len()+shared.Len() {
+		return false
+	}
+	let mut wantAll = locals
+	for s in shared {
+		wantAll = wantAll.Append(s)
+	}
+	if !commandsEqual(merged.Commands, wantAll) {
+		return false
+	}
+	let stripped = StripSharedCommands(merged, shared)
+	if stripped.About != "seeded" || !commandsEqual(stripped.Commands, locals) {
+		return false
+	}
+	for nm in []string{shared[0].Name, shared[shared.Len()-1].Name} {
+		let overlap = locals.Append(NamedCommand{Name: nm, Words: []string{"sh", "-c", "mine"}})
+		let clash = LedgerData{..ledger, Commands: overlap}
+		let mut redeclared = false
+		let mut fieldOK = false
+		let _ = MergeSharedCommands(clash, shared) catch {
+		case InvalidField as e:
+			redeclared = true
+			fieldOK = e.Field == "commands."+nm && e.Reason == "redeclares shared command "+nm
+			clash
+		case _:
+			clash
+		}
+		if !redeclared || !fieldOK {
+			return false
+		}
+	}
+	let absent = ParseSharedCommands("") catch {
+	case LedgerError:
+		return false
+	}
+	if absent.Len() != 0 {
+		return false
+	}
+	let blank = ParseSharedCommands("  \n ") catch {
+	case LedgerError:
+		return false
+	}
+	if blank.Len() != 0 {
+		return false
+	}
+	let real = ParseSharedCommands("{\"nb2agree\":[\"sh\",\"-c\",\"agree\"],\"residue\":[\"go\",\"run\",\"./scripts/residue\"]}") catch {
+	case LedgerError:
+		return false
+	}
+	if real.Len() != 2 || real[0].Name != "nb2agree" || !stringListsEqual(real[0].Words, []string{"sh", "-c", "agree"}) || real[1].Name != "residue" || !stringListsEqual(real[1].Words, []string{"go", "run", "./scripts/residue"}) {
+		return false
+	}
+	for bad in []string{"{not json", "[\"x\"]", "\"x\"", "{\"x\":[]}", "{\"bad:name\":[\"x\"]}", "{\"bad name\":[\"x\"]}", "{\"x\":[\"\"]}"} {
+		let mut rejected = false
+		let _ = ParseSharedCommands(bad) catch {
+		case LedgerError:
+			rejected = true
+			[]NamedCommand{}
+		}
+		if !rejected {
+			return false
+		}
+	}
+	true
+}

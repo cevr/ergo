@@ -10,8 +10,11 @@ toolchain go1.27.4
 require (
 	github.com/cevr/ergo/examples/countergui v0.0.0
 	github.com/cevr/ergo/examples/todogui v0.0.0
+	github.com/cevr/ergo/modules/cells v0.0.0
 )
 
 replace github.com/cevr/ergo/examples/countergui => ../counter-gui
 
 replace github.com/cevr/ergo/examples/todogui => ../todo-gui
+
+replace github.com/cevr/ergo/modules/cells => ../../modules/cells

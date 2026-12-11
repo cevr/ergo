@@ -1,0 +1,38 @@
+// landreach is the reach command's Ergo entry: it prints the checks a
+// landing's trial diff reaches (compiler/landreach's Run, the twin of
+// scripts/land/reach), exiting 0, 1 or 2 as that program does.
+//
+//	landreach -diff MAIN..TRIAL [-root DIR] [-tsv FILE] [-ergo BIN]
+//	landreach -recheck -head-diff BASE..HEAD -landed-diff MAIN..TRIAL ...
+//
+// land.sh's REACH_ROOT, REACH_DIFF, REACH_TSV and REACH_ERGO supply the
+// same defaults, so it runs landreach with no arguments.
+
+import compiler/landreach
+import core
+import exec
+import fs
+import io
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	let proc = os.NewHost()
+	let args = with context { os.Process: proc } { os.Process.Args() }
+	let env = with context { os.Process: proc } { os.Process.Environ() }
+	let code = with context {
+		exec.Runner: exec.NewHost().InheritEnv(env),
+		fs.Files:    fs.NewHost(),
+		io.Stdout:   io.NewHost(),
+		io.Stderr:   io.NewErrors(),
+	} {
+		landreach.Run(args, env)
+	}
+	if code == 0 {
+		return
+	}
+	let parsed = os.ParseCode(code) catch {
+	case core.Unsatisfied:
+		return os.Exit{Code: 1, Message: ""}
+	}
+	return os.Exit{Code: parsed, Message: ""}
+}

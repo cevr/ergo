@@ -78,10 +78,18 @@ init() {
 	echo "backlog: $(grep -c . "$ITEMS") items at $h"
 }
 
-# stopitem stops the item's scope: an item can leave a process behind, which keeps the scope
-# active after the item's command ends. Quiet when the scope is not there.
+# stopitem stops the item's scope: an item can leave a process behind (even one that ignores
+# SIGTERM), which keeps the scope active after the item's command ends. SIGKILL first avoids
+# waiting out systemd's stop timeout; then stop and wait briefly until inactive. Quiet when
+# the scope is not there.
 stopitem() {
+	systemctl --user kill -s KILL "$U.scope" 2>/dev/null || :
 	systemctl --user stop "$U.scope" 2>/dev/null || :
+	i=0
+	while [ $i -lt 50 ] && systemctl --user is-active --quiet "$U.scope" 2>/dev/null; do
+		sleep 0.1
+		i=$((i + 1))
+	done
 }
 
 # startitem runs the item in the scope. reset-failed unloads a scope of the name that ended failed

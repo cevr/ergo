@@ -142,10 +142,15 @@ type Suite struct {
 	// checkout's packages, which another module cannot cover, so only its
 	// named tests judge a mutant (killerIDs).
 	Module string
-	// Commands, set for the suite named command alone, are the ledgers'
-	// commands by name (Ledger.Commands): its tests, which run only where
-	// a row names them.
+	// Commands are the words of each test of a suite whose tests run
+	// only where a row names them: the ledgers' commands by name
+	// (Ledger.Commands) for the suite named command, the make targets
+	// (makeWords), and a std package's Ergo tests and laws (stdWords).
 	Commands map[string][]string
+	// ErgoTest, set for a std package's suite, says its tests are ergo
+	// test runs: one started its test when its summary counts a run
+	// (startLine).
+	ErgoTest bool
 	// Scoped, set for the make suite, runs each test in a memory scope
 	// rather than under RLIMIT_DATA (execTest).
 	Scoped bool
@@ -184,6 +189,21 @@ const commandSuite = "command"
 // (make:DIR:TARGET): a command suite whose test DIR:TARGET runs
 // make -C DIR TARGET in the copy, in a scope (Suite.Scoped).
 const makeSuite = "make"
+
+// stdWords are the words of test of the std package dir (std/PKG): ergo
+// test in the std module on the package, selected to the test, the law
+// L for law:L (--law), else the Ergo test NAME alone (-k ^NAME$), as
+// scripts/ergotests asks ergo of a compiler package's law. --fresh:
+// without it a pass ergo kept in the tree's cache could answer for the
+// law on a mutated tree whose input key misses the mutant (the schemata
+// tree's ERGO_MUTANT).
+func stdWords(dir, test string) []string {
+	sel := []string{"-k", "^" + regexp.QuoteMeta(test) + "$"}
+	if law, ok := strings.CutPrefix(test, "law:"); ok {
+		sel = []string{"--law", law}
+	}
+	return append(append([]string{"{bin:ergo}", "test", "--fresh"}, sel...), "{root}/"+dir)
+}
 
 // makeWords are the words of the make suite's test DIR:TARGET.
 func makeWords(test string) []string {
@@ -747,7 +767,7 @@ func lookPathIn(name string, env []string) string {
 // exec runs argv in dir as the leader of its own process group, under the
 // memory limit and the deadline, and stops the whole group when it ends.
 func (e *engine) exec(ctx context.Context, dir string, argv, env []string, deadline time.Duration) outcome {
-	return e.execStarted(ctx, dir, argv, env, deadline, "")
+	return e.execStarted(ctx, dir, argv, env, deadline, startCue{})
 }
 
 // execTokenVariable carries, to every process a child of exec starts, the
@@ -757,10 +777,11 @@ const execTokenVariable = "ERGO_MUTANTS_EXEC"
 
 var execTokens atomic.Uint64
 
-// execStarted is exec of a child that prints startLine when the test it
-// runs starts ("" for none): outcome.started says whether it did.
-func (e *engine) execStarted(ctx context.Context, dir string, argv, env []string, deadline time.Duration, startLine string) outcome {
-	return e.execLimited(ctx, dir, argv, env, deadline, startLine, e.cfg.Memory)
+// execStarted is exec of a child that shows by cue (startLine; the zero
+// cue for none) that the test it runs started: outcome.started says
+// whether it did.
+func (e *engine) execStarted(ctx context.Context, dir string, argv, env []string, deadline time.Duration, cue startCue) outcome {
+	return e.execLimited(ctx, dir, argv, env, deadline, cue, e.cfg.Memory)
 }
 
 // execTest runs test of suite s as execStarted does. A scoped suite's
@@ -771,22 +792,22 @@ func (e *engine) execStarted(ctx context.Context, dir string, argv, env []string
 // "ReserveShadowMemoryRange failed"). Where no scope can be made it runs
 // under RLIMIT_DATA, and a sanitizer target fails on the unmutated tree:
 // its rows are unjudged, never judged unbounded.
-func (e *engine) execTest(ctx context.Context, s *Suite, dir string, argv, env []string, deadline time.Duration, startLine string) outcome {
+func (e *engine) execTest(ctx context.Context, s *Suite, dir string, argv, env []string, deadline time.Duration, cue startCue) outcome {
 	if !s.Scoped {
-		return e.execStarted(ctx, dir, argv, env, deadline, startLine)
+		return e.execStarted(ctx, dir, argv, env, deadline, cue)
 	}
 	scope := scopeWords(e.cfg.Memory, env)
 	if scope == nil {
-		return e.execStarted(ctx, dir, argv, env, deadline, startLine)
+		return e.execStarted(ctx, dir, argv, env, deadline, cue)
 	}
-	return e.execLimited(ctx, dir, append(scope, argv...), env, deadline, startLine, 0)
+	return e.execLimited(ctx, dir, append(scope, argv...), env, deadline, cue, 0)
 }
 
 // execLimited is execStarted with the RLIMIT_DATA limit of the child (0:
 // none).
-func (e *engine) execLimited(ctx context.Context, dir string, argv, env []string, deadline time.Duration, startLine string, limit uint64) outcome {
+func (e *engine) execLimited(ctx context.Context, dir string, argv, env []string, deadline time.Duration, cue startCue, limit uint64) outcome {
 	start := time.Now()
-	out := &tail{needles: []string{timeoutPanic, startLine}}
+	out := &tail{needles: []string{timeoutPanic, cue.line}}
 	cmd := exec.Command(lookPathIn(argv[0], env), argv[1:]...)
 	cmd.Dir = dir
 	// The token marks every process the child starts, for reapAfter.
@@ -862,7 +883,10 @@ func (e *engine) execLimited(ctx context.Context, dir string, argv, env []string
 		// and the runner's deadline race under load (MUTANTS-MODEL-TIMING).
 		o.reason = "timeout"
 	}
-	o.started = startLine == "" || out.saw(1)
+	o.started = cue.line == "" || out.saw(1)
+	if cue.summary {
+		o.started = ergoRan(o.tail)
+	}
 	if ctx.Err() != nil && o.reason != "" {
 		o.reason, o.timeout = "interrupted", false
 	}
@@ -910,18 +934,42 @@ func keepRed(id string, o outcome) string {
 	return path
 }
 
-// startLine is what a test binary run with -test.v prints when the
-// top-level test starts: a Go test that fails without it never ran (a
-// usage error, a binary that died in its init, no test of that name), so
-// its failure kills nothing (GT-NOTESTS). A command suite prints none.
-func startLine(s *Suite, test string) string {
+// startCue is how a run shows that its test started. line is what a test
+// binary run with -test.v prints when the top-level test starts: a Go test
+// that fails without it never ran (a usage error, a binary that died in
+// its init, no test of that name), so its failure kills nothing
+// (GT-NOTESTS). summary is set for ergo test (Suite.ErgoTest), which
+// started its test when its last summary line counts one run: a law it
+// does not run (no provider of its operation type, a host law) prints
+// its reason and "PASS (0 tests)", which is no pass of the law. Another
+// command suite has no cue.
+type startCue struct {
+	line    string
+	summary bool
+}
+
+func startLine(s *Suite, test string) startCue {
+	if s.ErgoTest {
+		return startCue{summary: true}
+	}
 	if s.Package == "" {
-		return ""
+		return startCue{}
 	}
 	if slices.Contains(s.Families, test) {
-		return "=== RUN   " + test + "Part" // any part
+		return startCue{line: "=== RUN   " + test + "Part"} // any part
 	}
-	return "=== RUN   " + test + "\n"
+	return startCue{line: "=== RUN   " + test + "\n"}
+}
+
+// ergoSummary is ergo test's last line: PASS (N tests) or FAIL (K of N
+// tests).
+var ergoSummary = regexp.MustCompile(`(?m)^(?:PASS|FAIL) \((?:[0-9]+ of )?([0-9]+) tests?\)`)
+
+// ergoRan says whether the ergo test output out ends with a summary that
+// counts a test or law run.
+func ergoRan(out string) bool {
+	all := ergoSummary.FindAllStringSubmatch(out, -1)
+	return len(all) > 0 && all[len(all)-1][1] != "0"
 }
 
 // tail keeps the first and the last bytes a child wrote: a crash names its

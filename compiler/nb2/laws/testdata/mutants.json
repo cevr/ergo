@@ -432,6 +432,26 @@
       "to": "\tcase option.Some:\n\t\ttrue\n",
       "rule": "Only a pure law (no capability footprint and no context in its body) reads or writes the store; a capability-using member law runs against its provider on every run.",
       "killers": ["compiler/nb2/laws:law:WarmLawVerdictsAgreeWithFresh"]
+    },
+    {
+      "name": "nb2-laws-native-ambient-entry-skipped",
+      "origin": "wf10 NB2-LAWS-NATIVE-RUNNER-BINDS-THE-CASE-FOLDER r1",
+      "file": "compiler/nb2/laws/ambient.ergo",
+      "decl": "ambientEntry",
+      "from": "\tt.Params == 1 && prog.Types.Types[t.Locals[0]].Key == \"cap:prelude.TestAmbient\" && prog.Types.Types[t.Locals[0]].Fields.Len() == 1\n",
+      "to": "\tfalse && t.Params == 1 && prog.Types.Types[t.Locals[0]].Key == \"cap:prelude.TestAmbient\" && prog.Types.Types[t.Locals[0]].Fields.Len() == 1\n",
+      "rule": "The native runner runs a test body that takes the runner's TestAmbient (a with of a context needing it), binding the case folder through ergo_testdir_open; skipping it reports agreement for a run that never happened, so a native difference in such a body goes unseen.",
+      "killers": ["compiler/nb2/laws:law:NativeAssertRunnerBindsAndRemovesCaseFolder"]
+    },
+    {
+      "name": "nb2-laws-native-ambient-folder-kept",
+      "origin": "wf10 NB2-LAWS-NATIVE-RUNNER-BINDS-THE-CASE-FOLDER r1",
+      "file": "compiler/nb2/laws/asserts.ergo",
+      "decl": "assertNative",
+      "from": "\tfs.RemoveAll(folder) catch {\n\tcase fs.Denied:\n\tcase fs.Failed:\n\t}\n",
+      "to": "",
+      "rule": "The native run's case folder is removed when the run ends, whatever its outcome (runtime.md, Tests 11), so the next case never sees this one's files and a run leaves nothing behind.",
+      "killers": ["compiler/nb2/laws:law:NativeAssertRunnerBindsAndRemovesCaseFolder"]
     }
   ]
 }

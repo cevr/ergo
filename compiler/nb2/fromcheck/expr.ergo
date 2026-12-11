@@ -86,6 +86,8 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 // expects (-1: none), read only where the checker leaves a literal to it.
 func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
+	let np = try nodePos(pb, fb, n)
+	fb.curPos = np
 	if fb.take.node == dense.Index(n) {
 		return readTaken(pb, fb)
 	}
@@ -148,7 +150,7 @@ func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fail
 		}
 		try call(pb, fb, n, ce, want)
 	case syntax.SelectorExpr as se:
-		try selector(pb, fb, n, se)
+		try selector(pb, fb, n, se, want)
 	case syntax.CompositeLit as cl:
 		try composite(pb, fb, n, cl, want)
 	case syntax.ContextLit as cl:
@@ -361,14 +363,19 @@ func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want i
 		}
 	case _:
 	}
-	try unitValue(pb, fb, n, name)
+	try unitValue(pb, fb, n, name, want)
 }
 
 // unitValue is a name that is a value of a record of no fields (a variant
 // such as None), by its checked type.
-func unitValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string) int fails Refused {
+func unitValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want int) int fails Refused {
 	let t = typeOf(pb, fb, n) catch {
 	case Refused:
+		match try qualifiedBareUnitVariant(pb, fb, n, name, want) {
+		case option.Some as v:
+			return v.Value
+		case option.None:
+		}
 		return refuse("name: \(name) is no local, function or value the checker typed")
 	}
 	let tt = pb.tab.Types[t]
@@ -389,6 +396,128 @@ func unitValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string) int f
 		}
 	}
 	refuse("name: \(name) of type \(tt.Name) is no local or function (global?)")
+}
+
+// qualifiedBareUnitVariant is a qualified name's variant of no fields that
+// its package re-exports by an "// ergo:alias" directive (machines.Ignore,
+// codec.WireNull): the re-export declares nothing the name resolves to, so
+// the checker leaves the selector untyped (bind.Missing), and its interface
+// names the prelude's target (Reexports). The value is that target's
+// variant of no fields of want, wrapped in want, as pkg.Name{} takes
+// (composite: variantLit).
+func qualifiedBareUnitVariant(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want int) option.Option[int] fails Refused {
+	if want < 0 {
+		return option.None
+	}
+	let se = match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
+	case syntax.SelectorExpr as s:
+		s
+	case _:
+		return option.None
+	}
+	let at = try pnode(pb, fb, se.Sel)
+	let d = try typedOf(pb, fb)
+	for m in d.K.U.Missing {
+		if m.At != at || m.Name != name || m.Import < 1 || m.Import > d.K.Ifaces.Len() {
+			continue
+		}
+		for r in d.K.Ifaces[m.Import-1].Reexports {
+			if r.Name == name {
+				return try bareUnitVariantOf(pb, fb, want, r.Target)
+			}
+		}
+	}
+	option.None
+}
+
+// bareUnitVariantOf is the variant of no fields named target as a value of
+// want: want is the variant's own record (json.WireForm returns
+// stdcodec.WireBare) or a union it is a variant of (json.kind returns
+// stdcodec.WireKind); none when want holds no such variant.
+func bareUnitVariantOf(pb mut Pb, fb mut Fb, want int, target string) option.Option[int] fails Refused {
+	let wt = pb.tab.Types[want]
+	if wt.Kind == mir.KRecord && wt.Fields.Len() == 0 && wt.Name == target {
+		let out = newLocal(fb, want)
+		emit(fb, ins(mir.ORec, out, -1, -1, -1))
+		return option.Some{Value: out}
+	}
+	if wt.Kind == mir.KUnion {
+		for i, v in wt.Variants {
+			if pb.tab.Types[v].Name == target && pb.tab.Types[v].Fields.Len() == 0 {
+				let rec = newLocal(fb, v)
+				emit(fb, ins(mir.ORec, rec, -1, -1, -1))
+				let out = newLocal(fb, want)
+				emit(fb, ins(mir.OVariant, out, rec, i, -1))
+				return option.Some{Value: out}
+			}
+		}
+	}
+	option.None
+}
+
+// bareUnitVariantPrelude is the law's prelude: Decision, the union a
+// machine's step gives, as std/prelude.ergo declares it.
+let bareUnitVariantPrelude = "type Stay[S] { Next S }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Decision[S, O] = Stay[S] | Ignore | Reject\n"
+
+// bareUnitVariantMachines is the package that re-exports each prelude name
+// by an "// ergo:alias" directive, as std/machines/types.ergo does.
+let bareUnitVariantMachines = "// ergo:alias Stay\ntype Stay {}\n\n// ergo:alias Ignore\ntype Ignore {}\n\n// ergo:alias Reject\ntype Reject {}\n\n// ergo:alias Decision\ntype Decision {}\n"
+
+// bareUnitVariantSrc is the law's program: the import's variant of no
+// fields written bare (braced: written with its braces) in a return, a
+// tail and an argument, and the variant's own record as a result.
+func bareUnitVariantSrc(braced bool) string {
+	let b = if braced { "{}" } else { "" }
+	"import machines\n\nfunc viaReturn(k int) machines.Decision[int, int] {\n\tif k == 0 {\n\t\treturn machines.Ignore\(b)\n\t}\n\tif k == 1 {\n\t\treturn machines.Reject\(b)\n\t}\n\tmachines.Stay[int]{Next: k}\n}\n\nfunc viaTail(k int) machines.Decision[int, int] {\n\tif k == 0 {\n\t\tmachines.Ignore\(b)\n\t} else if k == 1 {\n\t\tmachines.Reject\(b)\n\t} else {\n\t\tmachines.Stay[int]{Next: k}\n\t}\n}\n\nfunc code(d machines.Decision[int, int]) int {\n\tmatch d {\n\tcase machines.Ignore:\n\t\t1\n\tcase machines.Reject:\n\t\t2\n\tcase machines.Stay[int] as s:\n\t\t100 + s.Next\n\t}\n}\n\nfunc apply(d machines.Decision[int, int]) int { code(d) }\n\nfunc argCode(k int) int {\n\tif k == 0 {\n\t\treturn apply(machines.Reject\(b))\n\t}\n\tapply(machines.Ignore\(b))\n}\n\nfunc record() machines.Ignore {\n\tmachines.Ignore\(b)\n}\n\nfunc Rec(k int) int {\n\tlet _ = record()\n\tlet _ = k\n\t7\n}\n\nfunc Main(k int) int {\n\tcode(viaReturn(k))*100 + code(viaTail(k))*10 + argCode(k)\n}\n"
+}
+
+// bareUnitVariantTag is the law's program lowered and run at k, -9999 when
+// it does not check, lower or run.
+func bareUnitVariantTag(entry string, braced bool, k int) int {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/m/p.ergo", bareUnitVariantSrc(braced)) catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	mem.MkdirAll("/std/machines") catch { case fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/std/prelude.ergo", bareUnitVariantPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/std/machines/machines.ergo", bareUnitVariantMachines) catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+		if !r.Checked {
+			return -9999
+		}
+		let prog = Program(p, "m", entry, []nativert.Row{}) catch {
+		case Refused:
+			return -9999
+		}
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(k)})
+		if res.Kind != interp.RValue {
+			return -9999
+		}
+		res.V.N
+	}
+}
+
+// QualifiedBareUnitVariantIsAValue: a variant of no fields that a package
+// re-exports by an "// ergo:alias" directive, written through that package
+// without braces (machines.Ignore, codec.WireNull), is the value pkg.Name{}
+// is: the target's variant of no fields of the union the context wants (a
+// return, a tail, an argument), or the target's own record when the result
+// is that record's type. It was one of the self-build's refusals ("name:
+// Ignore is no local, function or value the checker typed": std/json,
+// std/http, std/config, std/prompt, examples/todo-shell).
+law QualifiedBareUnitVariantIsAValue(k int) {
+	let m = ((k % 1000) + 1000) % 1000
+	let n = m % 3
+	let want = if n == 0 { 112 } else if n == 1 { 221 } else { 11221 }
+	assert bareUnitVariantTag("Main", false, n) == want
+	assert bareUnitVariantTag("Main", true, n) == want
+	assert bareUnitVariantTag("Rec", false, n) == 7
+	assert bareUnitVariantTag("Rec", true, n) == 7
+	true
 }
 
 func binOp(tk uint8) int {
@@ -512,7 +641,7 @@ func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, 
 	let xt0 = try optType(pb, fb, b.X)
 	let yt0 = try optType(pb, fb, b.Y)
 	let shift = op == mir.BShl || op == mir.BShr
-	let xt1 = if xt0 >= 0 { xt0 } else if !cmp && !shift { rt } else { yt0 }
+	let xt1 = if xt0 >= 0 { xt0 } else if !cmp && !shift { if yt0 >= 0 { yt0 } else { rt } } else { yt0 }
 	let yt1 = if shift { if yt0 >= 0 { yt0 } else { mir.TInt } } else if yt0 >= 0 { yt0 } else { xt1 }
 	// A comparison of a union value with one of its variants compares
 	// union values: the variant side is widened to the union first.
@@ -524,7 +653,7 @@ func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, 
 	// has no native equality), and the variant side is not widened.
 	let vi = if (op == mir.BEq || op == mir.BNe) && wide >= 0 { bareVariant(pb, wide, if xt1 == wide { yt1 } else { xt1 }) } else { -1 }
 	let x = try exprTo(pb, fb, b.X, if vi >= 0 { xt1 } else { xt })
-	let y = try exprTo(pb, fb, b.Y, if vi >= 0 { yt1 } else { yt })
+	let y = try exprTo(pb, fb, b.Y, if vi >= 0 { yt1 } else if !cmp && !shift && yt < 0 { fb.locals[x] } else { yt })
 	if vi >= 0 {
 		let tag = newLocal(fb, mir.TInt)
 		emit(fb, ins(mir.OTag, tag, if xt1 == wide { x } else { y }, -1, -1))
@@ -533,7 +662,7 @@ func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, 
 		emit(fb, ins(mir.OBin, c, tag, at, op))
 		return c
 	}
-	let d = newLocal(fb, if cmp { mir.TBool } else if rt >= 0 { rt } else { fb.locals[x] })
+	let d = newLocal(fb, if cmp { mir.TBool } else if xt0 >= 0 || yt0 >= 0 { fb.locals[x] } else if rt >= 0 { rt } else { fb.locals[x] })
 	emit(fb, ins(mir.OBin, d, x, y, op))
 	d
 }
@@ -581,13 +710,6 @@ func optType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 		}
 		ct
 	case option.None:
-		let h = handleCallType(pb, fb, n) catch {
-		case Refused:
-			-1
-		}
-		if h >= 0 {
-			return h
-		}
 		let lt = localType(pb, fb, n) catch {
 		case Refused:
 			-1
@@ -603,7 +725,8 @@ func optType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 // ask 10; Types the checker owes, fromcheck.ergo): a local a pattern or a
 // let of a match expression bound (its own mir type), a field of one, or
 // a call of a method whose declaration fixes its result as the receiver's
-// own type (a slice's Append, a slice's or string's Slice) or an interface
+// own type (a slice's Append, a slice's or string's Slice), a slice's,
+// string's or map's Len, or an interface
 // value's operation's (its signature's result); a refusal by
 // name for any other method on such a receiver, -1 for any other node.
 // Each type it gives counts in Owed.
@@ -677,6 +800,10 @@ func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 		if (k == mir.KSlice && name == "Append") || ((k == mir.KSlice || k == mir.KString) && name == "Slice") {
 			pb.owed = pb.owed + 1
 			return rt
+		}
+		if (k == mir.KSlice || k == mir.KString || k == mir.KMap) && name == "Len" {
+			pb.owed = pb.owed + 1
+			return mir.TInt
 		}
 		// An operation of an interface value (a generic operation type's
 		// instance, whose calls the checker leaves untyped): its result in
@@ -1178,5 +1305,87 @@ law DurationInterpolatesAsGoString() {
 		assert r.Msg == ""
 		assert r.V.S == want
 	}
+	true
+}
+
+let bitwisePeerSrc = "import sync\n\ntype pair { u64 uint64, u32 uint32 }\n\nfunc takeU64(v uint64) uint64 { v }\n\nfunc takeU32(v uint32) uint32 { v }\n\nfunc Main(x uint64, y uint32) (uint64, uint64, uint32, uint64, uint32, uint64, uint64, uint32, uint64, uint32) {\n\tlet ref = sync.NewRef(pair{u64: x, u32: y})\n\tlet st = ref.Get()\n\tlet a = x & 0xffffffff\n\tlet b = 0xffffffff & x\n\tlet c = y | 0xff\n\tlet d = x ^ 0xdeadbeef\n\tlet k = y &^ 0xff\n\tlet e0 = st.u64 & 0xffffffff\n\tlet f0 = 0xffffffff & st.u64\n\tlet g0 = st.u32 | 0xff\n\tlet h0 = st.u64 ^ 0xdeadbeef\n\tlet m0 = st.u32 &^ 0xff\n\tlet e = takeU64(e0)\n\tlet f = takeU64(f0)\n\tlet g = takeU32(g0)\n\tlet h = takeU64(h0)\n\tlet m = takeU32(m0)\n\t(a, b, c, d, k, e, f, g, h, m)\n}\n"
+
+func buildBitwisePeerProg(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/core") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir core") }
+	mem.MkdirAll("/std/sync") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir sync") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/core/core.ergo", owedIndexStdCore) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write core") }
+	mem.WriteFile("/std/sync/sync.ergo", owedIndexStdSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write sync") }
+	let rows = Rows(owedIndexRows) catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+law BitwiseWithUntypedLiteralMatchesPeerWidth(x uint64, y uint32) {
+	let (mp, err) = buildBitwisePeerProg(bitwisePeerSrc)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mainFn = prog.Funcs[prog.Entry]
+	let mut bins = 0
+	for ins in mainFn.Code {
+		if ins.Op == mir.OBin {
+			bins = bins + 1
+			let dt = mainFn.Locals[ins.D]
+			assert mainFn.Locals[ins.A] == dt
+			assert mainFn.Locals[ins.B] == dt
+			assert prog.Types.Types[dt].Kind == mir.KUint
+		}
+	}
+	assert bins == 10
+	let mut m = interp.New(prog, 100000)
+	let r = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(int(bits.Signed64(x))), interp.IntV(int(y))})
+	assert r.Kind == interp.RValue
+	assert r.Msg == ""
+	assert r.V.Xs.Len() == 10
+	let w0 = x & uint64(0xffffffff)
+	let w1 = uint64(0xffffffff) & x
+	let w2 = y | uint32(0xff)
+	let w3 = x ^ uint64(0xdeadbeef)
+	let w4 = y &^ uint32(0xff)
+	assert r.V.Xs[0].N == int(bits.Signed64(w0))
+	assert r.V.Xs[1].N == int(bits.Signed64(w1))
+	assert r.V.Xs[2].N == int(w2)
+	assert r.V.Xs[3].N == int(bits.Signed64(w3))
+	assert r.V.Xs[4].N == int(w4)
+	assert r.V.Xs[5].N == int(bits.Signed64(w0))
+	assert r.V.Xs[6].N == int(bits.Signed64(w1))
+	assert r.V.Xs[7].N == int(w2)
+	assert r.V.Xs[8].N == int(bits.Signed64(w3))
+	assert r.V.Xs[9].N == int(w4)
 	true
 }

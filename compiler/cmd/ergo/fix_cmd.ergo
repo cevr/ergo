@@ -386,6 +386,7 @@ func executeFix(opts FixOptions, workDir string, environ []string, exe string) f
 			Json:          opts.Json,
 			Fresh:         false,
 			Jobs:          1,
+			StdDir:        "",
 			Help:          false,
 			HelpAll:       false,
 			SelfExe:       exe,

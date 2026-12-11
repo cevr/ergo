@@ -1,0 +1,237 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/syntax
+import dense
+import option
+import strings
+
+// pollingEnv is what a Sleep call is resolved in: the parsed file, its
+// index, the unit's typed tables (None when the run read source alone),
+// and the file's import aliases.
+type pollingEnv {
+	p       syntax.Parsed,
+	fi      FileIndex,
+	typed   option.Option[load.Typed],
+	fIdx    int,
+	aliases Map[string, string],
+}
+
+// pollingPackageAlias reports whether id is a name the file imports from
+// the package path pkg, as time names std/time (a local def is not).
+func pollingPackageAlias(env pollingEnv, id dense.ID[syntax.Node], pkg string) bool {
+	if syntax.KindOf(env.p.Tree, id) != syntax.KIdent {
+		return false
+	}
+	match env.aliases.Get(NodeText(env.p, id)) {
+	case option.Some{Value: path}:
+		path == pkg || strings.HasSuffix(path, "/"+pkg)
+	case option.None:
+		false
+	}
+}
+
+// pollingLocalIdent reports whether id is a local binding, so a variable
+// named time or Scheduler is never read as the package or the capability.
+func pollingLocalIdent(env pollingEnv, id dense.ID[syntax.Node]) bool {
+	match env.typed {
+	case option.Some{Value: td}:
+		match bind.DefOf(td.K.U, bind.PNodeOf(td.K.Ps, env.fIdx, id)) {
+		case bind.Local:
+			true
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+// pollingSleepCall names the call whose callee fun is a Sleep that suspends
+// the calling task: time.Sleep, time.Scheduler.Sleep (the Scheduler
+// capability's Sleep), or Scheduler.Sleep. Any other call is "".
+func pollingSleepCall(env pollingEnv, fun dense.ID[syntax.Node]) string {
+	let t = env.p.Tree
+	let callee = Unparen(t, fun)
+	if syntax.KindOf(t, callee) != syntax.KSelectorExpr {
+		return ""
+	}
+	let se = syntax.SelectorExprOf(t, callee)
+	if NodeText(env.p, se.Sel) != "Sleep" {
+		return ""
+	}
+	if syntax.KindOf(t, se.X) == syntax.KIdent {
+		if pollingLocalIdent(env, se.X) {
+			return ""
+		}
+		if NodeText(env.p, se.X) == "Scheduler" {
+			return "Scheduler.Sleep"
+		}
+		if pollingPackageAlias(env, se.X, "time") {
+			return "time.Sleep"
+		}
+		return ""
+	}
+	if syntax.KindOf(t, se.X) == syntax.KSelectorExpr {
+		let inner = syntax.SelectorExprOf(t, se.X)
+		if NodeText(env.p, inner.Sel) == "Scheduler" && pollingPackageAlias(env, inner.X, "time") {
+			return "time.Scheduler.Sleep"
+		}
+	}
+	""
+}
+
+type pollingWalk {
+	node  uint32,
+	depth int,
+}
+
+// pollingSleepInBody emits polling-sleep-in-loop (L189) findings for Sleep
+// calls in body that run once per pass of a for or range loop. A func
+// literal starts again at depth 0, since the closure runs on its own
+// schedule, not once per pass of the loop that holds it; a loop inside
+// the closure counts as any other loop.
+func pollingSleepInBody(env pollingEnv, body dense.ID[syntax.Node], rel string, sev uint8, out mut []Finding) {
+	let t = env.p.Tree
+	let mut stack = []pollingWalk{pollingWalk{node: uint32(dense.Index(body)), depth: 0}}
+	let mut kids = []uint32{}
+	for stack.Len() > 0 {
+		let item = stack[stack.Len()-1]
+		stack = stack[:stack.Len()-1]
+		let id = syntax.NodeAt(t, int(item.node))
+		let k = syntax.KindOf(t, id)
+		if k == syntax.KCallExpr {
+			let name = pollingSleepCall(env, syntax.CallExprOf(t, id).Fun)
+			if name != "" && item.depth >= 1 {
+				let off = syntax.NodePos(env.p, id)
+				let spanLen = syntax.NodeEnd(env.p, id) - off
+				*out = (*out).Append(semFinding("polling-sleep-in-loop", sev, rel, env.fi, off, spanLen, "\(name) inside a loop sleeps between polls: wait on the event, the channel, or a deadline", []Related{}))
+			}
+		}
+		if k == syntax.KForStmt {
+			let fs = syntax.ForStmtOf(t, id)
+			match dense.Unpack(fs.Cond) {
+			case option.Some{Value: c}:
+				stack = stack.Append(pollingWalk{node: uint32(dense.Index(c)), depth: item.depth})
+			case option.None:
+			}
+			stack = stack.Append(pollingWalk{node: uint32(dense.Index(fs.Body)), depth: item.depth + 1})
+			continue
+		}
+		if k == syntax.KRangeStmt {
+			let rs = syntax.RangeStmtOf(t, id)
+			stack = stack.Append(pollingWalk{node: uint32(dense.Index(rs.X)), depth: item.depth})
+			stack = stack.Append(pollingWalk{node: uint32(dense.Index(rs.Value)), depth: item.depth})
+			match dense.Unpack(rs.Key) {
+			case option.Some{Value: key}:
+				stack = stack.Append(pollingWalk{node: uint32(dense.Index(key)), depth: item.depth})
+			case option.None:
+			}
+			stack = stack.Append(pollingWalk{node: uint32(dense.Index(rs.Body)), depth: item.depth + 1})
+			continue
+		}
+		if k == syntax.KFuncLit {
+			let fl = syntax.FuncLitOf(t, id)
+			stack = stack.Append(pollingWalk{node: uint32(dense.Index(fl.Body)), depth: 0})
+			continue
+		}
+		kids = syntax.Children(t, id, kids[:0])
+		for c in kids {
+			stack = stack.Append(pollingWalk{node: c, depth: item.depth})
+		}
+	}
+}
+
+// CheckPollingSleepInLoop emits polling-sleep-in-loop (L189) findings for
+// Sleep calls inside for and range loops of a production func declaration.
+// A test or law sleep is test-waits-on-time's (L125), so a _test.ergo file
+// and a test or law declaration are not read.
+func CheckPollingSleepInLoop(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	for uIdx, u in inp.Units {
+		if u.Dependency {
+			continue
+		}
+		for fIdx, f in u.Files {
+			if f.Parsed.Failed || strings.HasSuffix(f.Rel, "_test.ergo") {
+				continue
+			}
+			let fi = g.FileIndexes[uIdx][fIdx]
+			if fi.Generated || fi.TestFile {
+				continue
+			}
+			let env = pollingEnv{
+				p:       f.Parsed,
+				fi:      fi,
+				typed:   u.Typed,
+				fIdx:    fIdx,
+				aliases: unitFileImportAliases(f.Parsed, fi),
+			}
+			let t = f.Parsed.Tree
+			for dr in fi.Decls {
+				if dr.Kind != syntax.KFuncDecl {
+					continue
+				}
+				let fd = syntax.FuncDeclOf(t, syntax.NodeAt(t, int(dr.Node)))
+				match dense.Unpack(fd.Body) {
+				case option.Some{Value: body}:
+					pollingSleepInBody(env, body, f.Rel, sev, out)
+				case option.None:
+				}
+			}
+		}
+	}
+}
+
+let pollingSleepSource = "func heartbeat(n int) needs Scheduler {\n\tfor _ in 0..n {\n\t\tScheduler.Sleep(10ms)\n\t}\n}\n\nfunc nap() needs Scheduler {\n\tScheduler.Sleep(10ms)\n}\n\nfunc spawn(n int) needs Scheduler {\n\tfor _ in 0..n {\n\t\teach(func() needs Scheduler { Scheduler.Sleep(10ms) })\n\t}\n}\n\nfunc pulse(n int) needs Scheduler {\n\teach(func() needs Scheduler {\n\t\tfor _ in 0..n {\n\t\t\tScheduler.Sleep(10ms)\n\t\t}\n\t})\n}\n\nfunc drain(xs []int) needs Scheduler {\n\tfor _ in xs {\n\t\tScheduler.Sleep(10ms)\n\t}\n}\n\nfunc each(block func() needs Scheduler) needs Scheduler {\n\tblock()\n}\n"
+
+let pollingSleepTestFileSource = "func settle(n int) needs Scheduler {\n\tfor _ in 0..n {\n\t\tScheduler.Sleep(1ms)\n\t}\n}\n\ntest Settle {\n\tfor _ in 0..3 {\n\t\tScheduler.Sleep(1ms)\n\t}\n\tassert true\n}\n"
+
+let pollingSleepSuppressedSource = "func heartbeat(n int) needs Scheduler {\n\tfor _ in 0..n {\n\t\t// ergo-lint-disable-next-line polling-sleep-in-loop -- periodic heartbeat\n\t\tScheduler.Sleep(10ms)\n\t}\n}\n\nfunc pulse(n int) needs Scheduler {\n\tfor _ in 0..n {\n\t\tScheduler.Sleep(10ms)\n\t}\n}\n"
+
+test PollingSleepInLoopFlagsProdForLoopAndAllowsSingleSleep {
+	// Catches mutant lint-polling-sleep-ignores-closure-boundary.
+	let (_, inp, _) = sourceRuleInput(pollingSleepSource)
+	assert inp.Units.Len() == 1 && !inp.Units[0].Files[0].Parsed.Failed
+	let mut out = []Finding{}
+	CheckPollingSleepInLoop(inp, BuildProgramGraph(inp), SeverityWarning, &out)
+	let mut lines = []int{}
+	for f in SortFindings(out) {
+		assert f.Code == "L189"
+		lines = lines.Append(f.Line)
+	}
+	assert lines == []int{3, 20, 27}
+
+	let testInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){
+			("p/a.ergo", "func Nap(n int) needs Scheduler {\n\tScheduler.Sleep(10ms)\n}\n"),
+			("p/a_test.ergo", pollingSleepTestFileSource),
+		}},
+	}, true)
+	let mut testOut = []Finding{}
+	CheckPollingSleepInLoop(testInp, BuildProgramGraph(testInp), SeverityWarning, &testOut)
+	assert testOut.Len() == 0
+
+	let cfg = ParseConfig(`{"version":1,"extends":["strict"]}`) catch {
+	case _:
+		assert false
+		return
+	}
+	let conf = Configure(cfg, []string{}, Map[string, string]{}) catch {
+	case _:
+		assert false
+		return
+	}
+	let supInp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", pollingSleepSuppressedSource)}},
+	}, true)
+	let res = Run(conf, supInp)
+	let mut found = []int{}
+	for f in res.Findings {
+		if f.Code == "L189" {
+			found = found.Append(f.Line)
+		}
+	}
+	assert found == []int{10}
+}

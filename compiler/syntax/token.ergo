@@ -225,6 +225,11 @@ func segmentEnd(src string, start int) int {
 	i
 }
 
+// End steps over an escaped byte of a string: an escaped quote does not end it.
+test SegmentEndStepsOverEscapedQuote {
+	assert segmentEnd("\"a\\\"b\" c", 0) == 6 && End("\"a\\\"b\" c", String, 0) == 6
+}
+
 // numberEnd is the end of a number that starts at start: a prefixed
 // integer, or the digits, fraction and exponent of a decimal, then its
 // suffix (a duration's unit).

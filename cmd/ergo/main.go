@@ -1174,7 +1174,9 @@ func featuredEnvelope(r *report.Result) report.CheckEnvelope {
 
 // evalBudget is check's evaluation budget: the editor default
 // (eval.DefaultBudget) with --seed, --eval-steps and --eval-bytes over it.
-// parseFileOptions has validated each.
+// parseFileOptions has validated each. With --strict each obligation has
+// its own budget (eval.Budget.OwnBudgets), so no law is left undecided by
+// what an earlier law spent of the package pool.
 func evalBudget(opts fileOptions) eval.Budget {
 	b := eval.DefaultBudget()
 	if opts.seed != "" {
@@ -1186,6 +1188,7 @@ func evalBudget(opts fileOptions) eval.Budget {
 	if opts.evalBytes != "" {
 		b.Bytes, _ = strconv.ParseInt(opts.evalBytes, 10, 64)
 	}
+	b.OwnBudgets = opts.strict
 	return b
 }
 

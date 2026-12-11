@@ -55,6 +55,46 @@ func literalFault(tk uint8, value string) string {
 	""
 }
 
+// LeadingZeroIntegerIsRefused: an integer literal whose digits start with
+// 0 and have more than one digit is S108 (grammar.md, Literals 1), and a
+// base prefix or a single digit is not. Seed n picks the literal.
+law LeadingZeroIntegerIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let txt = []string{"08", "010", "0x1f", "8", "0b11", "0o7"}[m%6]
+	let want = m%6 < 2
+	(literalFault(syntax.Int, txt) != "") == want
+}
+
+// LeadingZeroDurationIsRefused: a duration literal whose digits start with
+// 0 and have more than one digit is S108 (grammar.md, Literals 1). Seed n
+// picks the literal.
+law LeadingZeroDurationIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let txt = []string{"01s", "00ms", "1s", "0s", "10s"}[m%5]
+	let want = m%5 < 2
+	(literalFault(syntax.Duration, txt) != "") == want
+}
+
+// InvalidEscapeIsRefused: a string literal strconv does not unquote is
+// S108 (grammar.md, Literals 3), and a valid one, a raw string included,
+// is not. Seed n picks the literal.
+law InvalidEscapeIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let txt = []string{"\"\\q\"", "\"\\400\"", "\"a\\n\"", "\"plain\"", "`\\q`"}[m%5]
+	let want = m%5 < 2
+	(literalFault(syntax.String, txt) != "") == want
+}
+
+// DurationOverflowIsRefused: a duration past int64 nanoseconds is S108,
+// never a wrapped value (grammar.md, Literals 2). Seed n picks the
+// literal and its unit.
+law DurationOverflowIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let txt = []string{"9223372036854775808ns", "10000000000s", "9223372036854775807ns", "1s"}[m%4]
+	let want = m%4 < 2
+	(literalFault(syntax.Duration, txt) != "") == want
+}
+
 // unquotes is whether value is a Go string literal strconv reads.
 func unquotes(value string) bool {
 	let _ = strconv.Unquote(value) catch {

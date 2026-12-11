@@ -1,0 +1,225 @@
+// Supervision across nodes (wf10 FLEET-SUPERVISE, second slice): the
+// supervisor restart strategy survives a takeover of the supervisor
+// itself. This extends monitor.ergo's cross-node monitor protocol:
+// that slice left the supervisor's restart strategy across nodes out
+// (monitor.ergo:59-64), and models/supervise/group.ergo's in-node
+// strategy is read but not imported (models in this package do not
+// import each other), so every identifier here carries a Sup/sup
+// prefix to stay clear of monitor.ergo's names.
+//
+// A parent supervisor cell (epochs 1..2, one crash and takeover)
+// supervises a child cell (epochs 1..3). Two durable tables live on
+// the supervisor's side:
+//
+//   - the restart intent (PendingRestartEpoch): the epoch of the dead
+//     child the strategy says to restart. It is durable, so a
+//     supervisor takeover mid-restart (SupCrash while the intent is
+//     pending, then SupSupervisorTakeover) loses only volatile
+//     knowledge; the new supervisor owner (epoch 2) completes the
+//     pending restart.
+//   - the monitor registration table: the supervisor's monitor edge
+//     (EdgeEpoch) and the two watchers' registration
+//     (WatchRegEpoch, Recorded1/Recorded2) name one epoch of the
+//     child at a time. The edge does not follow the child when the
+//     child moves: only SupReregister re-keys the edge and the
+//     watcher table onto the restarted epoch, and only deaths of the
+//     named epoch emit a notice (NoticeEpoch) or a restart intent.
+//
+// When the named epoch's child dies, both registered watchers are
+// notified of that epoch's death once each (SupNotify1/SupNotify2,
+// deduplicated by each watcher's durable Recorded epoch, then
+// SupAckNotice clears the pending notice), and the supervisor records
+// the restart intent that restarts the child at the next epoch.
+// SupReregister is the only step that follows the child to its new
+// epoch: without it, the new epoch's death emits no notice and no
+// intent; with it, the new epoch's death is notified and restarted
+// like the first.
+//
+// Laws of SuperviseDesign:
+//   - StrategySurvivesTakeover (leadsto, weak fairness on
+//     SupSupervisorTakeover, SupRestartChild and SupReregister): a
+//     takeover that inherits pending restart intent for epoch 1 or 2 (epoch 3's restart lands outside the scope) completes it -
+//     the child restarts past the intent's epoch and the edge is
+//     re-registered on the restarted epoch;
+//   - MonitorFollowsOnlyOnReregister (always): no notice is ever
+//     emitted for an epoch the edge never explicitly named
+//     (NoticeEpoch stays within ExplicitRegEpoch);
+//   - EachMonitorNotifiedOnce (always): no watcher is notified twice
+//     for one epoch (per-epoch counts Count1/Count2 stay at most 1);
+//   - BothWatchersNotified (leadsto): every observed death is
+//     eventually recorded by both watchers.
+//
+// Faults, each a machine whose Breaks law shows the break:
+//   - VolatileRestartLostOnSupervisorTakeover: the restart intent is
+//     volatile, cleared at takeover, so the inherited pending
+//     restart never completes (StrategySurvivesTakeover);
+//   - ImplicitFollowNotifiesUnregisteredEpoch: restarting the child
+//     moves the edge implicitly, so the new epoch's death emits a
+//     notice the edge never registered for
+//     (MonitorFollowsOnlyOnReregister).
+//
+// The scope: supervisor epochs 1..2 with one crash/takeover, child
+// epochs 1..3 (one death per epoch), two watchers, and re-register
+// only after the previous epoch's notice is acked. Not in this
+// slice: restart intensity windows (models/supervise/group.ergo),
+// and any code in modules/fleet.
+//
+// SupWorld is the supervisor epoch and whether it is up, the child
+// epoch and whether it is up, the epoch the monitor edge names, the
+// highest epoch explicitly registered (by SupReregister; the initial
+// epoch 1 counts), the watcher table's epoch, the durable pending
+// restart intent's epoch (0 none), the durable pending notice's
+// epoch (0 none), each watcher's durable recorded epoch, each
+// watcher's notification count for its counted epoch and that epoch,
+// the last notice epoch emitted (0 none), the last epoch whose child
+// died, the last observed death's epoch, the restart intent pending
+// at the supervisor's takeover (0 none), whether a takeover inherited
+// pending intent (sticky ghost), and whether epoch 2 ever died
+// unobserved (sticky ghost, so the unregistered witness is not
+// vacuous).
+type SupWorld { SupEpoch int, SupUp bool, ChildEpoch int, ChildUp bool, EdgeEpoch int, ExplicitRegEpoch int, WatchRegEpoch int, PendingRestartEpoch int, PendingNoticeEpoch int, Recorded1 int, Recorded2 int, Count1 int, Count1Epoch int, Count2 int, Count2Epoch int, NoticeEpoch int, LastDiedEpoch int, LastObservedEpoch int, TakeoverIntentEpoch int, TakeoverWithIntent bool, Unregistered2Died bool }
+
+type SupAct = SupChildDies{} | SupRestartChild{} | SupReregister{} | SupNotify1{} | SupNotify2{} | SupAckNotice{} | SupCrash{} | SupSupervisorTakeover{}
+
+let SupSound = 0
+let SupVolatileFault = 1
+let SupImplicitFault = 2
+
+func supStart() SupWorld {
+	SupWorld{SupEpoch: 1, SupUp: true, ChildEpoch: 1, ChildUp: true, EdgeEpoch: 1, ExplicitRegEpoch: 1, WatchRegEpoch: 1, PendingRestartEpoch: 0, PendingNoticeEpoch: 0, Recorded1: 0, Recorded2: 0, Count1: 0, Count1Epoch: 0, Count2: 0, Count2Epoch: 0, NoticeEpoch: 0, LastDiedEpoch: 0, LastObservedEpoch: 0, TakeoverIntentEpoch: 0, TakeoverWithIntent: false, Unregistered2Died: false}
+}
+
+func supCountFor(epoch int, countEpoch int, count int) int {
+	if epoch == countEpoch {
+		count + 1
+	} else {
+		1
+	}
+}
+
+func supNext(f int, w SupWorld, a SupAct) Option[SupWorld] {
+	match a {
+	case SupChildDies:
+		if !w.ChildUp {
+			return None
+		}
+		if w.EdgeEpoch == w.ChildEpoch {
+			return Some[SupWorld]{Value: SupWorld{..w, ChildUp: false, LastDiedEpoch: w.ChildEpoch, PendingRestartEpoch: w.ChildEpoch, PendingNoticeEpoch: w.ChildEpoch, NoticeEpoch: w.ChildEpoch, LastObservedEpoch: w.ChildEpoch}}
+		}
+		Some[SupWorld]{Value: SupWorld{..w, ChildUp: false, LastDiedEpoch: w.ChildEpoch, Unregistered2Died: w.Unregistered2Died || w.ChildEpoch == 2}}
+	case SupRestartChild:
+		if !w.SupUp || w.ChildUp || w.PendingRestartEpoch != w.ChildEpoch || w.ChildEpoch >= 3 {
+			return None
+		}
+		if f == SupImplicitFault {
+			return Some[SupWorld]{Value: SupWorld{..w, ChildUp: true, ChildEpoch: w.ChildEpoch + 1, PendingRestartEpoch: 0, EdgeEpoch: w.ChildEpoch + 1, WatchRegEpoch: w.ChildEpoch + 1}}
+		}
+		Some[SupWorld]{Value: SupWorld{..w, ChildUp: true, ChildEpoch: w.ChildEpoch + 1, PendingRestartEpoch: 0}}
+	case SupReregister:
+		if !w.SupUp || w.EdgeEpoch >= w.ChildEpoch || w.PendingNoticeEpoch != 0 {
+			return None
+		}
+		Some[SupWorld]{Value: SupWorld{..w, EdgeEpoch: w.ChildEpoch, ExplicitRegEpoch: w.ChildEpoch, WatchRegEpoch: w.ChildEpoch}}
+	case SupNotify1:
+		if w.PendingNoticeEpoch == 0 || w.Recorded1 == w.PendingNoticeEpoch || w.WatchRegEpoch != w.PendingNoticeEpoch {
+			return None
+		}
+		Some[SupWorld]{Value: SupWorld{..w, Recorded1: w.PendingNoticeEpoch, Count1: supCountFor(w.PendingNoticeEpoch, w.Count1Epoch, w.Count1), Count1Epoch: w.PendingNoticeEpoch}}
+	case SupNotify2:
+		if w.PendingNoticeEpoch == 0 || w.Recorded2 == w.PendingNoticeEpoch || w.WatchRegEpoch != w.PendingNoticeEpoch {
+			return None
+		}
+		Some[SupWorld]{Value: SupWorld{..w, Recorded2: w.PendingNoticeEpoch, Count2: supCountFor(w.PendingNoticeEpoch, w.Count2Epoch, w.Count2), Count2Epoch: w.PendingNoticeEpoch}}
+	case SupAckNotice:
+		if w.PendingNoticeEpoch == 0 || w.Recorded1 != w.PendingNoticeEpoch || w.Recorded2 != w.PendingNoticeEpoch {
+			return None
+		}
+		Some[SupWorld]{Value: SupWorld{..w, PendingNoticeEpoch: 0}}
+	case SupCrash:
+		if !w.SupUp || w.SupEpoch >= 2 {
+			return None
+		}
+		Some[SupWorld]{Value: SupWorld{..w, SupUp: false}}
+	case SupSupervisorTakeover:
+		if w.SupUp || w.SupEpoch >= 2 {
+			return None
+		}
+		if f == SupVolatileFault {
+			return Some[SupWorld]{Value: SupWorld{..w, SupEpoch: w.SupEpoch + 1, SupUp: true, PendingRestartEpoch: 0, TakeoverIntentEpoch: w.PendingRestartEpoch, TakeoverWithIntent: w.TakeoverWithIntent || w.PendingRestartEpoch > 0}}
+		}
+		Some[SupWorld]{Value: SupWorld{..w, SupEpoch: w.SupEpoch + 1, SupUp: true, TakeoverIntentEpoch: w.PendingRestartEpoch, TakeoverWithIntent: w.TakeoverWithIntent || w.PendingRestartEpoch > 0}}
+	}
+}
+
+func supStep(f int, w SupWorld, a SupAct) Decision[SupWorld, string] {
+	match supNext(f, w, a) {
+	case None:
+		Ignore
+	case Some[SupWorld] as n:
+		Enter[SupWorld]{Next: n.Value}
+	}
+}
+
+func stepSupervise(s SupWorld, a SupAct) Decision[SupWorld, string]   { supStep(SupSound, s, a) }
+func stepSupVolatile(s SupWorld, a SupAct) Decision[SupWorld, string] { supStep(SupVolatileFault, s, a) }
+func stepSupImplicit(s SupWorld, a SupAct) Decision[SupWorld, string] { supStep(SupImplicitFault, s, a) }
+
+func supTakeoverWithIntent(w SupWorld) bool {
+	w.TakeoverWithIntent && w.TakeoverIntentEpoch > 0 && w.TakeoverIntentEpoch < 3
+}
+func supCompletedRestart(w SupWorld) bool {
+	w.TakeoverWithIntent && w.TakeoverIntentEpoch > 0 && w.ChildEpoch > w.TakeoverIntentEpoch && w.EdgeEpoch == w.ChildEpoch
+}
+func supNoUnregisteredNotice(w SupWorld) bool {
+	w.NoticeEpoch == 0 || w.NoticeEpoch <= w.ExplicitRegEpoch
+}
+func supNotifiedUnregistered(w SupWorld) bool { !supNoUnregisteredNotice(w) }
+func supEachOnce(w SupWorld) bool             { w.Count1 <= 1 && w.Count2 <= 1 }
+func supObservedDeath(w SupWorld) bool        { w.LastObservedEpoch > 0 }
+func supBothNotifiedLast(w SupWorld) bool {
+	w.LastObservedEpoch > 0 && w.Recorded1 == w.LastObservedEpoch && w.Recorded2 == w.LastObservedEpoch
+}
+func supEpoch1BothNotified(w SupWorld) bool { w.Recorded1 == 1 && w.Recorded2 == 1 }
+func supEpoch2Notified(w SupWorld) bool     { w.Recorded1 == 2 && w.Recorded2 == 2 }
+func supUnregistered2Died(w SupWorld) bool  { w.Unregistered2Died }
+
+// SuperviseDesign keeps every law in the scope.
+type SuperviseDesign machine[SupWorld, SupAct] {
+	initial: supStart(),
+	step:    stepSupervise,
+	fair weak SupSupervisorTakeover,
+	fair weak SupRestartChild,
+	fair weak SupReregister,
+	fair weak SupNotify1,
+	fair weak SupNotify2,
+	fair weak SupAckNotice,
+
+	law StrategySurvivesTakeover leadsto supTakeoverWithIntent supCompletedRestart,
+	law MonitorFollowsOnlyOnReregister always supNoUnregisteredNotice,
+	law EachMonitorNotifiedOnce always supEachOnce,
+	law BothWatchersNotified leadsto supObservedDeath supBothNotifiedLast,
+	law TakeoverCompleted sometimes supCompletedRestart,
+	law Epoch1BothNotified sometimes supEpoch1BothNotified,
+	law Epoch2NotifiedAfterReregister sometimes supEpoch2Notified,
+	law Epoch2DiedUnregistered sometimes supUnregistered2Died,
+}
+
+type VolatileRestartLostOnSupervisorTakeover machine[SupWorld, SupAct] {
+	initial: supStart(),
+	step:    stepSupVolatile,
+	fair weak SupSupervisorTakeover,
+	fair weak SupRestartChild,
+	fair weak SupReregister,
+	fair weak SupNotify1,
+	fair weak SupNotify2,
+	fair weak SupAckNotice,
+
+	law Breaks never leadsto supTakeoverWithIntent supCompletedRestart,
+}
+
+type ImplicitFollowNotifiesUnregisteredEpoch machine[SupWorld, SupAct] {
+	initial: supStart(),
+	step:    stepSupImplicit,
+
+	law Breaks sometimes supNotifiedUnregistered,
+}

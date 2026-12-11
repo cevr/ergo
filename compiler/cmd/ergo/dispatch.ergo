@@ -1,3 +1,4 @@
+import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/evict
 import exec
@@ -25,6 +26,7 @@ type UnifiedOptions {
 	Paths         []string,
 	Filter        string,
 	Skip          string,
+	StdDir        string,
 	Fresh         bool,
 	Jobs          int,
 	Seed          int,
@@ -111,6 +113,7 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 		Paths:         []string{},
 		Filter:        "",
 		Skip:          "",
+		StdDir:        "",
 		Fresh:         false,
 		Jobs:          1,
 		Seed:          1,
@@ -229,7 +232,7 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 				i = i + 1
 				continue
 			}
-			let valNames = []string{"-k", "--filter", "--skip", "-j", "--jobs", "--seed", "--states", "-o", "--platform", "--lint-config", "--rules", "--preset", "--gate"}
+			let valNames = []string{"-k", "--filter", "--skip", "--std", "-j", "--jobs", "--seed", "--states", "-o", "--platform", "--lint-config", "--rules", "--preset", "--gate"}
 			let valOpt = try consumeFlagValue(args, &i, arg, valNames)
 			match valOpt {
 			case option.Some[FlagVal] as fv:
@@ -239,6 +242,8 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 					opts.Filter = val
 				} else if name == "--skip" {
 					opts.Skip = val
+				} else if name == "--std" {
+					opts.StdDir = val
 				} else if name == "-j" || name == "--jobs" {
 					opts.Jobs = try parsePositiveFlagInt(cmd, name, val)
 				} else if name == "--seed" {
@@ -458,6 +463,59 @@ law RetiredLeakageFlagsRejected(idx uint32, cmdIdx uint32) {
 		Dispatch([]string{cmd, flag}, "/ws", []string{})
 	}
 	code == 2 && strings.Contains(rec.Text(), "unknown option")
+}
+
+// UnifiedSubcommandsHonorStdFlagAndInstalledLayout: check, test, build and
+// lint each take --std DIR and each find the std installed beside the
+// running executable when no flag is given: with std only at the flag's
+// folder or only at <exe dir>/../share/ergo/std, a program outside any
+// repository that imports std's greet passes; with neither, the run reports
+// stdroot.Missing once.
+law UnifiedSubcommandsHonorStdFlagAndInstalledLayout(cmdIdx int, mode int) {
+	let cmds = []string{"check", "test", "build", "lint"}
+	let cmd = cmds[((cmdIdx%cmds.Len())+cmds.Len())%cmds.Len()]
+	let work = "/home/u/proj"
+	let exe = "/opt/ergo/bin/ergo"
+	let flagDir = "/custom/std"
+	let installedDir = "/opt/ergo/share/ergo/std"
+	let m = ((mode % 3) + 3) % 3
+	let mem = fstest.NewMemory()
+	let mut want = ""
+	let mut args = []string{cmd}
+	if m == 0 {
+		if !stdResolutionStd(mem, flagDir, true) {
+			return false
+		}
+		want = flagDir
+		args = args.Append("--std")
+		args = args.Append(flagDir)
+	} else if m == 1 {
+		if !stdResolutionStd(mem, installedDir, true) {
+			return false
+		}
+		want = installedDir
+	}
+	mem.MkdirAll(work + "/app") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile(work+"/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let probe = if want == "" { "" } else { "\ntest Where {\n\tassert greet.Where() == \"\(want)\"\n}\n" }
+	mem.WriteFile(work+"/app/main.ergo", "import greet\n\nfunc main() {\n\tif greet.Where() == \"\" {\n\t\treturn\n\t}\n}\n"+probe) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	args = args.Append("./app")
+	let self = HostSelf{..NoHostSelf(), Exe: exe}
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+		io.Stdin:    io.NewInput(""),
+	} {
+		DispatchExec(args, work, []string{}, Tooling{..MemoryTooling("process:dispatch"), Self: self})
+	}
+	if want == "" {
+		return code != 0 && strings.Count(rec.Text(), stdroot.Missing(exe)) == 1
+	}
+	code == 0
 }
 
 test DispatchRoutesFmtCheckHelpAndStubs {

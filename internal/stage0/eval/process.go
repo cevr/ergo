@@ -377,6 +377,13 @@ func registerProcess(t nativeTables) {
 	hostNative(t, "io.hostLines", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		return &stdinLines{h: h}, nil
 	})
+	// io's hostLinesFailed ends the run with a defect of text, as
+	// runtime/v1's IOLinesFailed panics: Lines' read failure, which a Seq's
+	// body cannot raise itself.
+	t.reads["io.hostLinesFailed"] = "string"
+	hostNative(t, "io.hostLinesFailed", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
+		return nil, fr.defect(at, "%s", args[0].(string))
+	})
 	t.reads["os.hostArgs"] = ""
 	hostNative(t, "os.hostArgs", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		return stringSlice(h.args), nil

@@ -1,4 +1,6 @@
 import utf8
+import dense
+import option
 
 // ---------------------------------------------------------------- file and declarations
 
@@ -162,6 +164,19 @@ func parseTypeDecl(p mut parser, doc uint32) uint32 {
 	mkTypeDecl(&p.t, m, doc, none, typ, name, tparams, spec, wherePos, wh, none, none, implPos)
 }
 
+// RecordWhereIsAccepted: a record type declaration takes an optional
+// contextual where invariant, recorded on the declaration.
+test RecordWhereIsAccepted {
+	let p = Parse("type Box { V int64 } where Box.V > 0\n")
+	let mut where = false
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KTypeDecl {
+			where = TypeDeclOf(p.Tree, NodeAt(p.Tree, i)).WherePos >= 0
+		}
+	}
+	assert !p.Failed && where
+}
+
 func atImplements(p mut parser) bool { isWord(p, "implements") }
 
 func atWhere(p mut parser) bool { isWord(p, "where") }
@@ -320,6 +335,32 @@ func parseTypeParams(p mut parser) uint32 {
 	mkFieldList(&p.t, lm, someTok(open), someTok(closing))
 }
 
+// LentTypeParamIsMarked: `lent` before a constraint marks the parameter
+// lent, as in [T lent Counter].
+test LentTypeParamIsMarked {
+	let p = Parse("type B[T lent Counter] {}\n")
+	let mut lent = 0
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KField && option.IsSome(dense.Unpack(FieldOf(p.Tree, NodeAt(p.Tree, i)).Lent)) {
+			lent = lent + 1
+		}
+	}
+	assert !p.Failed && lent == 1
+}
+
+// OwnTypeParamIsMarked: `[T own]` records the mark on the type parameter's
+// field (types.md, Generics 9; MODES-5).
+test OwnTypeParamIsMarked {
+	let p = Parse("type R[T own] { V T }\n")
+	let mut own = 0
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KField && FieldOf(p.Tree, NodeAt(p.Tree, i)).Own >= 0 {
+			own = own + 1
+		}
+	}
+	assert !p.Failed && own == 1
+}
+
 // members is what parseMembers found: the braces, and how many operations,
 // laws and type-set terms the members (on the stack) are, and the first of
 // them.
@@ -471,6 +512,19 @@ func memberList(p mut parser, lbrace int) members {
 		}
 	}
 	r
+}
+
+// MutOperationIsMarked: `mut Bump()` records the mode word on the operation
+// (types.md, Generics 2; MODES-4).
+test MutOperationIsMarked {
+	let p = Parse("type Ops { mut Bump() }\n")
+	let mut ops = 0
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KField && FieldOf(p.Tree, NodeAt(p.Tree, i)).Mut >= 0 {
+			ops = ops + 1
+		}
+	}
+	assert !p.Failed && ops == 1
 }
 
 // typeSetStarts reports whether the member at the current token is a
@@ -692,6 +746,12 @@ func parseFieldDecl(p mut parser, doc uint32) uint32 {
 	mkField(&p.t, fm, doc, some(ty), key, none, none, none, none, none, none, none, none)
 }
 
+// WireKeyNamesOneField: one explicit key belongs to one field, never a field
+// group.
+test WireKeyNamesOneField {
+	assert lexOutcome("type R { a, b int64 \"k\" }\n", true) == "S001 20 a wire key names one field; split the field group"
+}
+
 func groupsName(k uint8) bool {
 	k == Comma || k == Ident || k == LBrack || k == Mul || k == Func || k == LParen || k == Go
 }
@@ -869,6 +929,12 @@ func parseMachineType(p mut parser) uint32 {
 		errorAt(p, tpos(p, mach), 7, "a machine sets initial and step")
 	}
 	mkMachine(&p.t, m, mach, stateT, signal, rbrack, rbrace)
+}
+
+// MachineEntrySetTwice: each machine entry is set once; exit is set twice
+// is S001 (grammar.md, Declarations 6).
+test MachineEntrySetTwice {
+	assert lexOutcome("type M machine[A, B] { initial: a, step: f, exit: g, exit: h }\n", true) == "S001 53 exit is set twice"
 }
 
 // parseMachineLaw parses a law of a machine: a law as any law, or a
@@ -1085,6 +1151,14 @@ func parseExternDecl(p mut parser, doc uint32) uint32 {
 	mkFuncDecl(&p.t, mark(p.t), doc, some(spec), fn, recv, fname, tparams, ty, none, impl.Pos, impl.Type)
 }
 
+// ExternTargetNamesItsBuiltin: an extern target with no import path names a
+// Go builtin, and any other name without a path is refused.
+test ExternTargetNamesItsBuiltin {
+	let b = Parse("extern go len func Len(xs []int64) int64\n")
+	assert !b.Failed
+	assert lexOutcome("extern go grow func Grow() int64\n", true) == "S001 10 an extern target is an import path, a dot and a function name, or a Go builtin (append, len, cap, copy, clear, delete, min, max), found \"grow\""
+}
+
 // parseTestDecl parses `test Name { … }` or `test Name(x T) { … }`.
 func parseTestDecl(p mut parser, doc uint32) uint32 {
 	let testTok = want(p, Test)
@@ -1178,6 +1252,29 @@ func oneSide(p mut parser, b uint32) {
 	errorAt(p, tpos(p, int(p.t.tok[int(b)])), 1, "a top-level rewrite law has one expression on each side: law L(x T) { f(g(x)) } == { x }")
 }
 
+// RewriteLawTakesNoWhen: a top-level rewrite law takes no when (types.md, Laws 14).
+test RewriteLawTakesNoWhen {
+	assert lexOutcome("law L(x int64) when x == 0 { x } == { x }\n", true) == "S001 15 a top-level rewrite law takes no when: a law over functions has no guard in v1, and a law true only under a guard stays a property"
+}
+
+// RewriteLawIsAnEquation: a top-level rewrite law's rewrite word is 2, so
+// the tree reads it as an Equation, not a member's Rewrite (types.md, Laws 14).
+test RewriteLawIsAnEquation {
+	let p = Parse("law L(x int64) { f(x) } == { x }\n")
+	let mut equations = 0
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KLawDecl && LawDeclOf(p.Tree, NodeAt(p.Tree, i)).Equation {
+			equations = equations + 1
+		}
+	}
+	assert !p.Failed && equations == 1
+}
+
+// RewriteSideIsOneExpression: a top-level rewrite law has one expression on
+// each side.
+test RewriteSideIsOneExpression {
+	assert lexOutcome("law L(x int64) { f(x); g(x) } == { x }\n", true) == "S001 15 a top-level rewrite law has one expression on each side: law L(x T) { f(g(x)) } == { x }"
+}
 // parseLetDecl parses `let [mut] Pattern {, Pattern} [Type] [= e]`. At
 // package level, `let Name = context …` is a named context (ContextDecl).
 func parseLetDecl(p mut parser, doc uint32, top bool) uint32 {
@@ -1254,6 +1351,22 @@ func parseLetDecl(p mut parser, doc uint32, top bool) uint32 {
 	mkVarDecl(&p.t, mark(p.t), doc, none, letTok, mutTok, spec)
 }
 
+// LetMutBindsNoAlternatives: a let mut binds no alternatives (rows.md, Totality 6).
+test LetMutBindsNoAlternatives {
+	assert lexOutcome("func f() {\n\tlet mut a | b = g()\n}\n", true) == "S001 20 a let mut binds no alternatives: bind them with let, then copy into a let mut"
+}
+
+// LetAlternativesTakeNoType: a let with alternatives matches its value's
+// own type; a written type is refused.
+test LetAlternativesTakeNoType {
+	assert lexOutcome("func f() {\n\tlet a | b int64 = g()\n}\n", true) == "S001 22 a let with alternatives matches its value's own type: convert the value, not the pattern"
+}
+
+// LetPatternIsBounded: a let pattern that combines to more than 64 patterns
+// is S001.
+test LetPatternIsBounded {
+	assert lexOutcome("func f() {\n\tlet (a|b, c|d, e|f, g|h, i|j, k|l, m|n) = t\n}\n", true) == "S001 16 this let pattern expands to 128 patterns, more than 64: match on the value instead"
+}
 // parseLetPattern parses one pattern of a let, its alternatives separated
 // by | in a local let. A name followed by a slice or array type is the
 // name.

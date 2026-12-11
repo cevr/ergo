@@ -747,6 +747,36 @@
       "killers": ["compiler/cmd/ergo:law:LintCountsALawNamingATestDecl"]
     },
     {
+      "name": "cli-mutants-shared-cmds-merge-dropped",
+      "origin": "wf10 MUTANTS-READS-AND-MERGES-SHARED-COMMANDS",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "prepareMutantInputs",
+      "from": "\t\t\t\tledger = try mergeSharedOrFail(ledgerPath, ledger, shared)\n",
+      "to": "\t\t\t\tledger = mutants.StripSharedCommands(ledger, shared)\n",
+      "rule": "prepareMutantInputs merges the shared command table into every package ledger, so a shared command resolves there and a ledger redeclaring one fails exit 2.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCmdLoadsAndMergesSharedCommands"]
+    },
+    {
+      "name": "cli-mutants-shared-cmds-load-dropped",
+      "origin": "wf10 MUTANTS-READS-AND-MERGES-SHARED-COMMANDS",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "prepareMutantInputs",
+      "from": "\tlet shared = try loadSharedMutantCommands(workDir, store.Root)\n",
+      "to": "\tlet shared = []mutants.NamedCommand{}\n",
+      "rule": "prepareMutantInputs loads scripts/mutants/commands.json once at the top, so a malformed shared table fails exit 2 naming that file.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCmdLoadsAndMergesSharedCommands"]
+    },
+    {
+      "name": "cli-mutants-shared-cmds-upward-walk-dropped",
+      "origin": "wf10 MUTANTS-READS-AND-MERGES-SHARED-COMMANDS",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "findSharedAbove",
+      "from": "\t\tif parent == dir {\n\t\t\tdir = \"\"\n\t\t} else {\n\t\t\tdir = parent\n\t\t}\n",
+      "to": "\t\tif parent == dir {\n\t\t\tdir = \"\"\n\t\t} else {\n\t\t\tdir = \"\"\n\t\t}\n",
+      "rule": "The shared table is found at or above the working directory, so running from a package subdirectory still merges the repo's shared commands.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCmdLoadsAndMergesSharedCommands"]
+    },
+    {
       "name": "lint-site-ratchet-count-only",
       "origin": "wf10 MERGE-HOTSPOTS-LINT-CODES-AND-NAMED-RATCHETS",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
@@ -765,6 +795,112 @@
       "to": "\tif false && f.Rule == \"with-at-entry\" {\n",
       "rule": "with-at-entry sites carry canonical <file>:<DeclName> keys without line numbers.",
       "killers": ["compiler/cmd/ergo:NamedSiteRatchetReportsAddedSiteAndAllowsShrink"]
+    },
+    {
+      "name": "cli-verify-cases-missing-cases-dir-accepted",
+      "origin": "ERGO-VERIFY-CASES-RUNS-GOLDEN-CASES-IN-ERGO",
+      "file": "compiler/cmd/ergo/cases_cmd.ergo",
+      "decl": "runVerifyCases",
+      "from": "\tif casesDir == \"\" {\n",
+      "to": "\tif false {\n",
+      "rule": "ergo verify cases with no --cases is a usage error (exit 2), never a run with an empty cases directory.",
+      "killers": ["compiler/cmd/ergo:law:VerifyCasesJudgesStdoutStderrAndStatus"]
+    },
+    {
+      "name": "cli-verify-cases-verdict-inverted",
+      "origin": "ERGO-VERIFY-CASES-RUNS-GOLDEN-CASES-IN-ERGO",
+      "file": "compiler/cmd/ergo/cases_cmd.ergo",
+      "decl": "runVerifyCases",
+      "from": "\t\tif !cases.VerdictPassed(v) {\n",
+      "to": "\t\tif cases.VerdictPassed(v) {\n",
+      "rule": "ergo verify cases returns 0 only when every case passes; a failed verdict fails the run and a passing verdict does not.",
+      "killers": ["compiler/cmd/ergo:law:VerifyCasesJudgesStdoutStderrAndStatus"]
+    },
+    {
+      "name": "cli-verify-cases-status-always-zero",
+      "origin": "ERGO-VERIFY-CASES-RUNS-GOLDEN-CASES-IN-ERGO",
+      "file": "compiler/cmd/ergo/cases_cmd.ergo",
+      "decl": "runVerifyCases",
+      "from": "Status: uint32(res.Status),",
+      "to": "Status: uint32(0),",
+      "rule": "ergo verify cases judges the built program's exit status against expected.status; a non-zero status is a status mismatch, not a pass.",
+      "killers": ["compiler/cmd/ergo:law:VerifyCasesJudgesStdoutStderrAndStatus"]
+    },
+    {
+      "name": "cli-std-flag-unified-ignores-std",
+      "origin": "wf10 CLI-SUBCOMMANDS-AND-NB2-ACCEPT-STD-FLAG-THROUGH-STDROOT",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "ParseUnifiedOptions",
+      "from": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = val\n",
+      "to": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = \"\"\n",
+      "rule": "Every unified subcommand takes --std DIR: with std only at that folder, a lint of a program that imports std passes.",
+      "killers": [
+        "compiler/cmd/ergo:law:UnifiedSubcommandsHonorStdFlagAndInstalledLayout"
+      ]
+    },
+    {
+      "name": "cli-std-flag-build-ignores-std",
+      "origin": "wf10 CLI-SUBCOMMANDS-AND-NB2-ACCEPT-STD-FLAG-THROUGH-STDROOT",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "ParseBuildOptions",
+      "from": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = val\n",
+      "to": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = \"\"\n",
+      "rule": "ergo build takes --std DIR: with std only at that folder, a build of a program that imports std passes.",
+      "killers": [
+        "compiler/cmd/ergo:law:UnifiedSubcommandsHonorStdFlagAndInstalledLayout"
+      ]
+    },
+    {
+      "name": "cli-std-flag-test-ignores-std",
+      "origin": "wf10 CLI-SUBCOMMANDS-AND-NB2-ACCEPT-STD-FLAG-THROUGH-STDROOT",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "ParseTestOptions",
+      "from": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = val\n",
+      "to": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = \"\"\n",
+      "rule": "ergo test takes --std DIR: with std only at that folder, a test of a program that imports std passes.",
+      "killers": [
+        "compiler/cmd/ergo:law:UnifiedSubcommandsHonorStdFlagAndInstalledLayout"
+      ]
+    },
+    {
+      "name": "cmd-ergo-orphan-site-key-uses-file",
+      "origin": "wf10 DAILY-RIFF 2026-12-10 ORPHAN-PACKAGE-SITE-KEY-IS-THE-PACKAGE",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "canonicalSiteKey",
+      "from": "\tif f.Rule == \"orphan-package\" && strings.HasSuffix(relFile, \".ergo\") {\n",
+      "to": "\tif false && f.Rule == \"orphan-package\" && strings.HasSuffix(relFile, \".ergo\") {\n",
+      "rule": "An orphan-package site is the package's directory: the rule anchors the finding at the package's first file, so a file key renames the site whenever an added file sorts before that anchor.",
+      "killers": ["compiler/cmd/ergo:law:OrphanPackageRatchetKeyIsThePackage"]
+    },
+    {
+      "name": "cli-verify-hygiene-exit-zero-on-finding",
+      "origin": "LANG-COMPLETE-1209 LC-PORT-RESIDUE-AND-AGREEJUDGE-TO-ERGO",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "runVerifyHygiene",
+      "from": "\t\treturn 1\n",
+      "to": "\t\treturn 0\n",
+      "rule": "a checkout with a hygiene finding prints it and exits 1; a clean one prints nothing and exits 0.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cli-verify-hygiene-skips-glossary-wire",
+      "origin": "LANG-COMPLETE-1209 LC-PORT-RESIDUE-AND-AGREEJUDGE-TO-ERGO",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.GlossaryWireTerms(glossary))\n",
+      "to": "\thygieneAppendAll(&findings, hygiene.GlossaryStatusLabels(glossary))\n",
+      "rule": "the glossary's old wire terms are reported, so a term naming the construct by its old word fails the run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cli-verify-hygiene-skips-work-scripts",
+      "origin": "LANG-COMPLETE-1209 LC-PORT-RESIDUE-AND-AGREEJUDGE-TO-ERGO",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\tfor name in hygieneFiles(root, \"scripts\", \".sh\", false) {\n",
+      "to": "\tfor name in hygieneFiles(root, \"scripts\", \".zzz\", false) {\n",
+      "rule": "every scripts/*.sh file is judged by the work-registry rule, so a script that registers a work base without HOME fails the run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
     }
   ]
 }

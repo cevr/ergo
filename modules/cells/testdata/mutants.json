@@ -1,0 +1,313 @@
+{
+  "about": "Mutants of the terminal cell host (T1 and NS6, wf10/dod/NS6). Killers are the examples suite (examples:cells: the laws of grid, host and scenes, and the CLI cases); each rule names the law or case that kills it.",
+  "mutants": [
+    {
+      "name": "t1-diff-skips-line-end",
+      "origin": "wf10/dod/NS6",
+      "file": "modules/cells/grid/frame.ergo",
+      "from": "\t\tfor c in 0..next.Cols {\n",
+      "to": "\t\tfor c in 0..next.Cols-1 {\n",
+      "rule": "DiffReplaysToGrid: a frame writes a changed cell at a row's end too (T1's mutant: a cell skipped at a line end).",
+      "anchor": {
+        "tests": [
+          "examples:modules/cells",
+          "examples:cells"
+        ]
+      },
+      "killers": [
+        "examples:modules/cells",
+        "examples:cells"
+      ]
+    },
+    {
+      "name": "t1-frame-writes-through",
+      "origin": "wf10/dod/NS6",
+      "file": "modules/cells/grid/frame.ergo",
+      "from": "\t\t\tif cell == At(was, c, r) {\n",
+      "to": "\t\t\tif cell == At(was, c, r) && at != c {\n",
+      "rule": "FrameWritesTheChanges and PatchWritesItsChange (the counted guard): a frame writes only the cells that changed, not the unchanged cells after a run.",
+      "anchor": {
+        "tests": [
+          "examples:modules/cells",
+          "examples:cells"
+        ]
+      },
+      "killers": [
+        "examples:modules/cells",
+        "examples:cells"
+      ]
+    },
+    {
+      "name": "t1-frame-marks-per-run",
+      "origin": "wf10/dod/NS6",
+      "file": "modules/cells/grid/frame.ergo",
+      "from": "\t\t\t\tstrings.WriteString(&out, moveTo(c, r))\n",
+      "to": "\t\t\t\tstrings.WriteString(&out, End+Begin+moveTo(c, r))\n",
+      "rule": "FrameIsOneUpdate: a frame is one synchronized update, not one per run of cells.",
+      "anchor": {
+        "tests": [
+          "examples:modules/cells",
+          "examples:cells"
+        ]
+      },
+      "killers": [
+        "examples:modules/cells",
+        "examples:cells"
+      ]
+    },
+    {
+      "name": "ns6-draw-rounds-down",
+      "origin": "wf10/dod/NS6",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\tlet at = Span(b)\n",
+      "to": "\tlet at = Rect{C: floor(b.X / CellW), R: floor(b.Y / CellH), W: cellOf(b.X+b.W, CellW) - floor(b.X/CellW), H: cellOf(b.Y+b.H, CellH) - floor(b.Y/CellH)}\n",
+      "rule": "HitMatchesDraw (NS6 item 2's mutant): drawing rounds a box down while hit testing rounds to the nearest grid line; the cell a control is drawn in no longer hits it.",
+      "anchor": {
+        "tests": [
+          "examples:modules/cells",
+          "examples:cells"
+        ]
+      },
+      "killers": [
+        "examples:modules/cells",
+        "examples:cells"
+      ]
+    },
+    {
+      "name": "ns6-pressable-name-blank",
+      "origin": "wf10/dod/NS6",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\t\t\td = named(g, x.Label, at.C+1, mid, d, pen)\n",
+      "to": "\t\t\td = named(g, strings.Slice(x.Label, 0, 0), at.C+1, mid, d, pen)\n",
+      "rule": "CellsShowEveryName (NS6 item 1's mutant): a Pressable with only a Canvas (or nothing) inside is drawn as empty cells instead of its name.",
+      "anchor": {
+        "tests": [
+          "examples:modules/cells",
+          "examples:cells"
+        ]
+      },
+      "killers": [
+        "examples:modules/cells",
+        "examples:cells"
+      ]
+    },
+    {
+      "name": "ns6-flush-per-op",
+      "origin": "wf10/dod/NS6",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\tfor op in ops {\n\t\tapply(h, op)\n\t}\n",
+      "to": "\tfor op in ops {\n\t\tapply(h, op)\n\t\tdraw(h)\n\t}\n",
+      "rule": "PatchIsOneFrame (NS6 item 3's mutant): a frame after each op of a patch; the fake terminal's log holds more frames than patches.",
+      "anchor": {
+        "tests": [
+          "examples:modules/cells",
+          "examples:cells"
+        ]
+      },
+      "killers": [
+        "examples:modules/cells",
+        "examples:cells"
+      ]
+    },
+    {
+      "name": "ns6-check-mark-lost",
+      "origin": "wf10/dod/NS6",
+      "file": "modules/cells/host/look.ergo",
+      "from": "Checked: \"[x] \"",
+      "to": "Checked: \"[ ] \"",
+      "rule": "The marks table: a checked Check shows [x] (case counter-play).",
+      "anchor": {
+        "tests": [
+          "examples:modules/cells",
+          "examples:cells"
+        ]
+      },
+      "killers": [
+        "examples:modules/cells",
+        "examples:cells"
+      ]
+    },
+    {
+      "name": "ns6-tap-only-focuses",
+      "origin": "wf10/dod/NS6",
+      "file": "modules/cells/host/input.ergo",
+      "from": "\t\t\t\th.focus = option.Some{Value: id.Value}\n\t\t\t\tredraw(h)\n",
+      "to": "\t\t\t\th.focus = option.Some{Value: id.Value}\n\t\t\t\tredraw(h)\n\t\t\t\treturn\n",
+      "rule": "CounterAgrees and TodoAgrees: a tap on a control that takes the focus also presses it, as on the test host.",
+      "anchor": {
+        "tests": [
+          "examples:modules/cells",
+          "examples:cells"
+        ]
+      },
+      "killers": [
+        "examples:modules/cells",
+        "examples:cells"
+      ]
+    },
+    {
+      "name": "ns4-expanded-mark-lost",
+      "origin": "wf10/dod/NS6 (NS4 mapping)",
+      "file": "modules/cells/host/look.ergo",
+      "from": "out = out + if e.Value { m.Expanded } else { m.Collapsed }",
+      "to": "out = out + if e.Value { \"\" } else { \"\" }",
+      "rule": "CellsShowEveryName: a Semantic node's declared Expanded state shows its mark (▾ or ▸).",
+      "anchor": {
+        "tests": [
+          "examples:modules/cells",
+          "examples:cells"
+        ]
+      },
+      "killers": [
+        "examples:modules/cells",
+        "examples:cells"
+      ]
+    },
+    {
+      "name": "ns4-popup-mark-lost",
+      "origin": "wf10/dod/NS6 (NS4 mapping)",
+      "file": "modules/cells/host/look.ergo",
+      "from": "\tif a.HasPopup {\n\t\tout = out + m.Popup\n",
+      "to": "\tif false {\n\t\tout = out + m.Popup\n",
+      "rule": "CellsShowEveryName: a Semantic node that has a popup shows its mark.",
+      "anchor": {
+        "tests": [
+          "examples:modules/cells",
+          "examples:cells"
+        ]
+      },
+      "killers": [
+        "examples:modules/cells",
+        "examples:cells"
+      ]
+    },
+    {
+      "name": "ns4-semantic-press-lost",
+      "origin": "wf10/dod/NS6 (NS4 mapping)",
+      "file": "modules/cells/host/look.ergo",
+      "from": "\t\toption.IsSome(x.On)\n\tcase ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.InputNode",
+      "to": "\t\toption.IsSome(x.On) && false\n\tcase ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.InputNode",
+      "rule": "HitMatchesDraw: a tap on an enabled Semantic node that declares a press sends its signal.",
+      "anchor": {
+        "tests": [
+          "examples:modules/cells",
+          "examples:cells"
+        ]
+      },
+      "killers": [
+        "examples:modules/cells",
+        "examples:cells",
+        "modules/cells/host:law:HitMatchesDraw"
+      ]
+    },
+    {
+      "name": "ns4-zone-targeted",
+      "origin": "wf10/dod/NS6 (NS4 mapping)",
+      "file": "modules/cells/host/look.ergo",
+      "from": "\tcase ui.ScrollNode, ui.RowsNode, ui.ZoneNode:\n\t\tfalse",
+      "to": "\tcase ui.ScrollNode, ui.RowsNode:\n\t\tfalse\n\tcase ui.ZoneNode:\n\t\ttrue",
+      "rule": "HitMatchesDraw: the hit test names a zone's Area, not the zone, so a tap on a zone reaches the Area.",
+      "anchor": {
+        "tests": [
+          "examples:modules/cells",
+          "examples:cells"
+        ]
+      },
+      "killers": [
+        "examples:modules/cells",
+        "examples:cells"
+      ]
+    },
+    {
+      "name": "ns4-zone-over-none",
+      "origin": "wf10/dod/NS6 (NS4 mapping)",
+      "file": "modules/cells/host/input.ergo",
+      "from": "\ttopZone(h, area, func(b layout.Box) bool { holds(Span(b), c, r) })",
+      "to": "\tNone",
+      "rule": "HitMatchesDraw: a tap on an Area names the zone drawn in the tapped cell (Point.Over), so the Area's zone event comes.",
+      "anchor": {
+        "tests": [
+          "examples:modules/cells",
+          "examples:cells"
+        ]
+      },
+      "killers": [
+        "examples:modules/cells",
+        "examples:cells"
+      ]
+    },
+    {
+      "name": "ugb22-field-by-placeholder",
+      "origin": "wf10 UG-B22",
+      "file": "modules/cells/host/look.ergo",
+      "from": "Some{Value: if x.Label != \"\" { x.Label } else { x.Placeholder }}",
+      "to": "Some{Value: x.Placeholder}",
+      "rule": "A script names a labelled field by its label, as ui.Find does (law TodoAgrees; case todo-play).",
+      "anchor": {
+        "tests": [
+          "examples:modules/cells",
+          "examples:cells"
+        ]
+      },
+      "killers": [
+        "examples:modules/cells",
+        "examples:cells"
+      ]
+    },
+    {
+      "name": "cells-style-table-ragged-columns",
+      "origin": "wf10 BOARD-UI-CELLS-TABLE-AND-CONTAINERS",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\t\t\t\t\t\tlayout.SetStyle(t, l.Value, s) catch {\n\t\t\t\t\t\tcase arena.Stale:\n\t\t\t\t\t\t}\n\t\t\t\t\t\tchanged = true\n",
+      "to": "\t\t\t\t\t\tlayout.SetStyle(t, l.Value, s) catch {\n\t\t\t\t\t\tcase arena.Stale:\n\t\t\t\t\t\t}\n\t\t\t\t\t\tchanged = false\n",
+      "rule": "TableColumnsAlign: a table whose cells were set to their column's widest is laid out again, so column j starts and ends on the same cells in every row (cells left at their first layout leave the columns ragged).",
+      "killers": [
+        "modules/cells/host:law:TableColumnsAlign"
+      ]
+    },
+    {
+      "name": "cells-style-drops-field-in-region",
+      "origin": "wf10 BOARD-UI-CELLS-TABLE-AND-CONTAINERS",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\t\t\toption.IsSome(flowOf(x.Access.Role)) && kidsOf(h, id).Len() > 0\n",
+      "to": "\t\t\toption.IsSome(flowOf(x.Access.Role)) && holdsText(h, id)\n",
+      "rule": "ContainersDrawTheirFields: a container Semantic node lays out and draws any child, fields among them, not only when a Text is below it.",
+      "killers": [
+        "modules/cells/host:law:ContainersDrawTheirFields"
+      ]
+    },
+    {
+      "name": "cells-style-multiline-return-submits",
+      "origin": "wf10 BOARD-UI-CELLS-TABLE-AND-CONTAINERS",
+      "file": "modules/cells/host/input.ergo",
+      "from": "\t\t\tif linesOf(h, id.Value) > 1 {\n",
+      "to": "\t\t\tif linesOf(h, id.Value) > 99 {\n",
+      "rule": "MultilineReturnInsertsALine: Return in a field of more lines than one inserts a new line rather than pressing Enter.",
+      "killers": [
+        "modules/cells/host:law:MultilineReturnInsertsALine"
+      ]
+    },
+    {
+      "name": "cells-style-ignores-depth-quantize",
+      "origin": "wf10 BOARD-UI-CELLS-PEN-STYLE-AND-DEPTH",
+      "file": "modules/cells/host/look.ergo",
+      "from": "\t\ts.Bg = d.Quantize(l.Fill)\n\t}\n\tif l.Ink.Color.A != 0 {\n\t\ts.Fg = d.Quantize(l.Ink.Color)\n",
+      "to": "\t\ts.Bg = term.RGB{R: int(l.Fill.R), G: int(l.Fill.G), B: int(l.Fill.B)}\n\t}\n\tif l.Ink.Color.A != 0 {\n\t\ts.Fg = term.RGB{R: int(l.Ink.Color.R), G: int(l.Ink.Color.G), B: int(l.Ink.Color.B)}\n",
+      "rule": "LooksQuantizeAtDepth: the host writes a look's Fill and Ink as its depth quantizes them, not as their RGB (TrueColor, Palette256, Palette16, Uncolored).",
+      "killers": [
+        "modules/cells/host:law:LooksQuantizeAtDepth"
+      ]
+    },
+    {
+      "name": "cells-style-frame-drops-colour",
+      "origin": "wf10 BOARD-UI-CELLS-PEN-STYLE-AND-DEPTH",
+      "file": "modules/cells/grid/frame.ergo",
+      "from": "func sgr(p Pen) string { term.Reset + term.SGR(p.Style) }",
+      "to": "func sgr(p Pen) string { term.Reset + term.SGR(term.Style{..p.Style, Fg: term.DefaultColor, Bg: term.DefaultColor}) }",
+      "rule": "DiffReplaysToGrid: a frame writes a pen's colours with its attributes, and Replay reads them back.",
+      "killers": [
+        "modules/cells/grid:law:DiffReplaysToGrid"
+      ]
+    }
+  ]
+}

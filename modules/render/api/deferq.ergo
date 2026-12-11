@@ -1,0 +1,8 @@
+// Deferred work over the counted queue of package deferq (ONE-4): the
+// Api's surface onto expiry-ordered, budget-drained passes, so the
+// render examples reach modules/render/deferq.
+
+import github.com/cevr/ergo/modules/render/deferq
+
+// NewDeferredQueue is an empty deferred-work queue of T payloads.
+func NewDeferredQueue[T]() deferq.Queue[T] { deferq.New[T]() }

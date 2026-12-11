@@ -510,6 +510,24 @@ func identifier(s mut scanner, start int) {
 	s.offset = end
 }
 
+// An invalid UTF-8 byte is named by its own value, not the source's first byte.
+test InvalidUTF8ByteNamesItsValue {
+	let s = Scan("a \xff")
+	assert s.Failed && s.Offset == 2 && s.Message == "invalid UTF-8 byte 0xff"
+}
+
+// An unexpected character outside ASCII is named by its code point before its quoted form.
+test NBSPNamesItsCodePoint {
+	let s = Scan("\u00a0")
+	assert s.Failed && s.Offset == 0 && s.Message == "unexpected character U+00A0 '\\u00a0'"
+}
+
+// skip is a contextual keyword: the scanner reads it as a name, so no program loses the name.
+test SkipScansAsIdent {
+	let s = Scan("skip")
+	assert !s.Failed && NumToks(s.Toks) >= 1 && Kind(s.Toks, TokAt(s.Toks, 0)) == Ident && keyword("skip", 0, 4) == Ident
+}
+
 // keyword is the kind of the word src[start:end]: a keyword or reserved
 // word, or Ident. A hash of its length and first two bytes picks the one
 // keyword it can be (kwTable), and one comparison decides
@@ -713,6 +731,12 @@ func pathWord(s mut scanner, start int) {
 	emit(s, Path, start, end)
 }
 
+// An import path element starts with a letter or _, not a digit.
+test PathElementDoesNotStartWithDigit {
+	let s = Scan("import 9foo\n")
+	assert s.Failed && s.Offset == 7 && s.Message == "invalid character '9' in import path element"
+}
+
 // digits is the end of the decimal digits and separators from i.
 func digits(src string, i int) int {
 	let n = src.Len()
@@ -860,6 +884,18 @@ func raw(s mut scanner, start int) {
 	s.offset = start + close + 2
 }
 
+// A raw string ends after its closing backquote: the next token scans from there.
+test RawStringEndsPastBackquote {
+	let s = Scan("`a` b")
+	assert !s.Failed && NumToks(s.Toks) >= 2 && Kind(s.Toks, TokAt(s.Toks, 0)) == String && TokEndOf(s.Toks, TokAt(s.Toks, 0)) == 3 && Start(s.Toks, TokAt(s.Toks, 1)) == 4
+}
+
+// A raw string left open is reported at its opening backquote, not at the end of the source.
+test RawStringOpenReportedAtBackquote {
+	let s = Scan("`abc")
+	assert s.Failed && s.Offset == 0 && s.Message == "raw string literal not terminated"
+}
+
 // interpreted scans an interpreted string segment from segStart: the
 // opening quote of a string (String), or the `)` that closes an
 // interpolation (StringMid). quote is the string's opening quote. A `\(`
@@ -894,6 +930,19 @@ func interpreted(s mut scanner, quote int, segStart int, kind uint8) {
 		i = i + 1
 	}
 	fail(s, quote, 1, "string literal not terminated")
+}
+
+// A string left open at the end of the source, its interpolation too, is reported at its opening quote.
+test OpenInterpolationReportedAtOpeningQuote {
+	let s = Scan("\"a\\(x")
+	assert s.Failed && s.Offset == 0 && s.Message == "string literal not terminated"
+}
+
+// A newline inside an open interpolation's string is "newline in string", not an unterminated string.
+test NewlineInInterpolationIsNewlineInString {
+	let a = Scan("\"a\\(x\n\"")
+	let b = Scan("\"a\\\n\"")
+	assert a.Failed && a.Offset == 0 && a.Message == "newline in string" && b.Failed && b.Offset == 0 && b.Message == "newline in string"
 }
 
 func openInterpolation(s mut scanner, quote int) {
@@ -935,6 +984,12 @@ func runeLit(s mut scanner, start int) {
 		i = i + 1
 	}
 	fail(s, start, 1, "rune literal not terminated")
+}
+
+// The end stored for a rune token is past its closing quote.
+test RuneTokenEndsAtClosingQuote {
+	let s = Scan("'a' 'b'")
+	assert !s.Failed && NumToks(s.Toks) >= 2 && Kind(s.Toks, TokAt(s.Toks, 0)) == Rune && TokEndOf(s.Toks, TokAt(s.Toks, 0)) == 3
 }
 
 // oneRune reports whether the rune literal lit (from its opening quote to
@@ -981,6 +1036,29 @@ func oneRune(lit string) bool {
 		return n == 3
 	}
 	n == 2+utf8.DecodeRuneInString(lit[1:]).Size
+}
+
+// OneRuneOctalAgreesWithStrconv: for every three-digit octal escape, oneRune
+// agrees with strconv.Unquote: an escape over 255 (\\400 and up) is no rune
+// literal, and every escape up to \\377 is one.
+law OneRuneOctalAgreesWithStrconv(n int) {
+	let oct = "01234567"
+	let mut ok = true
+	for i in 0..512 {
+		let v = (((n + i) % 512) + 512) % 512
+		let lit = "'\\" + oct[v/64:v/64+1] + oct[(v/8)%8:(v/8)%8+1] + oct[v%8:v%8+1] + "'"
+		ok = ok && oneRune(lit) == runeLitUnquotes(lit)
+	}
+	ok
+}
+
+// runeLitUnquotes reports whether strconv.Unquote reads lit as one character.
+func runeLitUnquotes(lit string) bool {
+	let u = strconv.Unquote(lit) catch {
+	case _:
+		return false
+	}
+	u.Len() == 1 || utf8.DecodeRuneInString(u).Size == u.Len()
 }
 
 // hexDigits is the value of the k hex digits of s from i, or -1 when one

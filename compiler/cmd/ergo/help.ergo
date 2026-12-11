@@ -83,7 +83,7 @@ func FixAllHelp() string {
 
 // VerifyHelp returns primary help text for ergo verify.
 func VerifyHelp() string {
-	"usage: ergo verify [PATH...] [--json] | ergo verify SUBCOMMAND [OPTIONS]\n\nRun the verification pipeline (fmt --check, check, lint --strict, test)\nor specialized workflows: mutation testing, schedule exploration, trace\nconformance checking, and CLI golden cases.\n\nExamples:\n  ergo verify                            Run fmt, check, lint, and test\n  ergo verify mutants                    Verify mutant ledgers under .\n  ergo verify explore dfs ./pkg          Explore concurrent schedules with DFS\n  ergo verify conform --machine M --trace t.jsonl\n  ergo verify cases ./cmd/app --cases ./cases\n\nSubcommands:\n  mutants    verify hand and derived mutants against tests and laws\n  explore    search or replay concurrent task interleavings\n  conform    verify an execution trace conforms to a machine specification\n  cases      run black-box golden input/output cases against a built program\n\nExit codes: 0 passed; 1 verification failure; 2 usage error.\n"
+	"usage: ergo verify [PATH...] [--json] | ergo verify SUBCOMMAND [OPTIONS]\n\nRun the verification pipeline (fmt --check, check, lint --strict, test)\nor specialized workflows: mutation testing, schedule exploration, trace\nconformance checking, and CLI golden cases.\n\nExamples:\n  ergo verify                            Run fmt, check, lint, and test\n  ergo verify mutants                    Verify mutant ledgers under .\n  ergo verify explore dfs ./pkg          Explore concurrent schedules with DFS\n  ergo verify conform --machine M --trace t.jsonl\n  ergo verify cases ./cmd/app --cases ./cases\n\nSubcommands:\n  mutants    verify hand and derived mutants against tests and laws\n  explore    search or replay concurrent task interleavings\n  hygiene    run the repository hygiene rules of compiler/hygiene\n  conform    verify an execution trace conforms to a machine specification\n  cases      run black-box golden input/output cases against a built program\n\nExit codes: 0 passed; 1 verification failure; 2 usage error.\n"
 }
 
 // InspectHelp returns primary help text for ergo inspect.
@@ -106,7 +106,7 @@ func AllCommands() []CommandDesc {
 		CommandDesc{Name: "fmt", Fate: FateAvailable, Group: "core", Hidden: false, Usage: "fmt [PATH...] [--check] [--json] | fmt --stdin", Help: FmtHelp(), AllHelp: FmtHelp(), Reason: ""},
 		CommandDesc{Name: "lint", Fate: FateAvailable, Group: "core", Hidden: false, Usage: "lint [PATH...] [--strict] [--json] [--fresh]", Help: LintHelp(), AllHelp: LintHelp(), Reason: ""},
 		CommandDesc{Name: "fix", Fate: FateAvailable, Group: "core", Hidden: false, Usage: "fix [--check] [--json] [PATH...]", Help: FixHelp(), AllHelp: FixAllHelp(), Reason: ""},
-		CommandDesc{Name: "verify", Fate: FateAvailable, Group: "verify", Hidden: false, Usage: "verify mutants|explore|conform|cases ...", Help: VerifyHelp(), AllHelp: VerifyHelp(), Reason: ""},
+		CommandDesc{Name: "verify", Fate: FateAvailable, Group: "verify", Hidden: false, Usage: "verify mutants|explore|hygiene|conform|cases ...", Help: VerifyHelp(), AllHelp: VerifyHelp(), Reason: ""},
 		CommandDesc{Name: "inspect", Fate: FateAvailable, Group: "verify", Hidden: false, Usage: "inspect [api|machine|deps|facts|copies|forms|rewrites|graph] ...", Help: InspectHelp(), AllHelp: InspectHelp(), Reason: ""},
 		CommandDesc{Name: "code", Fate: FateAvailable, Group: "verify", Hidden: false, Usage: "code [--in DIR] [--json] COMMAND [ARGS...]", Help: WorkspaceSubHelp("code", "code [--in DIR] [--json] COMMAND [ARGS...]", "Query checked source structure."), AllHelp: "", Reason: ""},
 		CommandDesc{Name: "dev", Fate: FateAvailable, Group: "verify", Hidden: false, Usage: "dev [DIR] [--idle DURATION]", Help: WorkspaceSubHelp("dev", "dev [DIR] [--idle DURATION]", "Run interactive development watcher."), AllHelp: "", Reason: ""},
@@ -270,7 +270,7 @@ test HelpGroupedNoGoLeakage {
 		"Core:",
 		"Verify & Inspect:",
 		"Packages & Workspace:",
-		"verify mutants|explore|conform|cases",
+		"verify mutants|explore|hygiene|conform|cases",
 		"inspect [api|machine|deps|facts|copies|forms|rewrites|graph]",
 		"--help-all",
 	}

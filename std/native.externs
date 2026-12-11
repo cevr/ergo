@@ -262,6 +262,9 @@ github.com/cevr/ergo/runtime/v1.TermEnterRaw	term	enterRawBody
 github.com/cevr/ergo/runtime/v1.TermEnterNoEcho	term	enterNoEchoBody
 github.com/cevr/ergo/runtime/v1.TermGetSize	term	sizeBody
 github.com/cevr/ergo/runtime/v1/signal.TermPeek	term	peekBody
+github.com/cevr/ergo/runtime/v1.ContextBound	log	contextBoundBody
+github.com/cevr/ergo/runtime/v1.ContextValue	log	contextValueBody
+github.com/cevr/ergo/runtime/v1.ContextPairs	log	contextPairsBody
 # Runtime types (t rows: PATH.NAME, t, the runtime kind) and the handle
 # operations nb2 lowers by its handle contract (compiler/nb2/fromcheck
 # handles.ergo): a c row keyed by a handle type's Go target and an
@@ -425,3 +428,10 @@ github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	c	ergo_vtimeline_new	int64,in
 github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs	ownershipHost
 github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net	loopbackAddressBody
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http	decodePathBody
+github.com/cevr/ergo/runtime/v1/signal.SignalNumber	c	ergo_signal_number	int	int
+github.com/cevr/ergo/runtime/v1/signal.SignalWatch	c	ergo_signal_watch	h,[]int	int
+github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	c	ergo_signal_unwatch	int	
+github.com/cevr/ergo/runtime/v1/rpc.RPCExits	rpc	exitsBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCExitLines	rpc	exitLinesBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCReadExit	rpc	readExitBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCParse	rpc	parseBody

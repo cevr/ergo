@@ -203,11 +203,12 @@
       "name": "mdhtml-symbols-are-not-punctuation",
       "origin": "wf10 PA3",
       "file": "examples/mdhtml/markdown/inline.ergo",
-      "from": "unicode.IsPunct(r) || unicode.IsSymbol(r)",
-      "to": "unicode.IsPunct(r)",
+      "from": "utf8.IsPunct(r) || utf8.IsSymbol(r)",
+      "to": "utf8.IsPunct(r)",
       "rule": "A Unicode symbol counts as punctuation for flanking (0.31; spec example 354).",
       "killers": [
-        "cmd/ergo:TestMdhtmlAgreesWithControl"
+        "cmd/ergo:TestMdhtmlAgreesWithControl",
+        "examples/mdhtml/markdown:PunctuationCoversUnicodePunctAndSymbol"
       ]
     },
     {

@@ -228,6 +228,75 @@
       "anchor": {
         "tests": ["compiler/mutants:TestDropFailsDropsOnlyUnreturnedErrors"]
       }
+    },
+    {
+      "name": "mutants-shared-cmds-redeclare-allowed",
+      "origin": "mutants-shared-commands-table-merge-ergo-twin",
+      "file": "compiler/mutants/shared_cmds.ergo",
+      "decl": "MergeSharedCommands",
+      "from": "\t\t\tif c.Name == s.Name {\n",
+      "to": "\t\t\tif false && c.Name == s.Name {\n",
+      "rule": "MergeSharedCommands refuses a ledger that redeclares a shared command (scripts/mutants readLedger)",
+      "killers": ["compiler/mutants:law:SharedCommandsMergeRejectRedeclareAndStrip"]
+    },
+    {
+      "name": "mutants-shared-cmds-strip-drops-local",
+      "origin": "mutants-shared-commands-table-merge-ergo-twin",
+      "file": "compiler/mutants/shared_cmds.ergo",
+      "decl": "StripSharedCommands",
+      "from": "\t\tif !sharedHasName(shared, c.Name) {\n",
+      "to": "\t\tif sharedHasName(shared, c.Name) {\n",
+      "rule": "StripSharedCommands keeps the ledger's own commands and removes only shared names (scripts/mutants writeLedger)",
+      "killers": ["compiler/mutants:law:SharedCommandsMergeRejectRedeclareAndStrip"]
+    },
+    {
+      "name": "mutants-shared-cmds-colon-name-allowed",
+      "origin": "mutants-shared-commands-table-merge-ergo-twin",
+      "file": "compiler/mutants/shared_cmds.ergo",
+      "decl": "ParseSharedCommands",
+      "from": "\t\tif c.Name == \"\" || strings.IndexAny(c.Name, \" \\t\\n:\") >= 0 {\n",
+      "to": "\t\tif c.Name == \"\" || strings.IndexAny(c.Name, \" \\t\\n\") >= 0 {\n",
+      "rule": "ParseSharedCommands rejects a shared command name holding a colon (scripts/mutants loadSharedCommands)",
+      "killers": ["compiler/mutants:law:SharedCommandsMergeRejectRedeclareAndStrip"]
+    },
+    {
+      "name": "mutants-ledger-schema-anchor-file-key",
+      "origin": "mutants-ledger-schema-matches-scripts-mutants",
+      "file": "compiler/mutants/ledger.ergo",
+      "decl": "parseAnchorSpec",
+      "from": "\t\tif k == \"file\" {\n",
+      "to": "\t\tif k == \"text\" {\n",
+      "rule": "ParseLedger reads anchor.file into AnchorSpec.File (scripts/mutants Anchor.File)",
+      "killers": ["compiler/mutants:law:LedgerSchemaMatchesGoAnchorRegenAndRefused"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:LedgerSchemaMatchesGoAnchorRegenAndRefused"]
+      }
+    },
+    {
+      "name": "mutants-ledger-schema-regenerate-argv-key",
+      "origin": "mutants-ledger-schema-matches-scripts-mutants",
+      "file": "compiler/mutants/ledger.ergo",
+      "decl": "parseRegenerateSpec",
+      "from": "\t\t} else if k == \"argv\" {\n",
+      "to": "\t\t} else if k == \"argvs\" {\n",
+      "rule": "ParseLedger reads regenerate.argv into RegenerateSpec.Argv (scripts/mutants Regenerate.Argv)",
+      "killers": ["compiler/mutants:law:LedgerSchemaMatchesGoAnchorRegenAndRefused"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:LedgerSchemaMatchesGoAnchorRegenAndRefused"]
+      }
+    },
+    {
+      "name": "mutants-ledger-schema-refused-reason-encoded",
+      "origin": "mutants-ledger-schema-matches-scripts-mutants",
+      "file": "compiler/mutants/ledger.ergo",
+      "decl": "encodeMutantRow",
+      "from": "\t\tt.String(r.Refused)\n",
+      "to": "\t\tt.String(\"\")\n",
+      "rule": "EncodeLedger emits the Refused reason text, not an empty string (scripts/mutants Mutant.Refused)",
+      "killers": ["compiler/mutants:law:LedgerSchemaMatchesGoAnchorRegenAndRefused"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:LedgerSchemaMatchesGoAnchorRegenAndRefused"]
+      }
     }
   ]
 }

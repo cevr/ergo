@@ -20,7 +20,7 @@
       "to": "\t\t\tif src[i+1] == '(' {\n\t\t\t\treturn i + 2\n\t\t\t}\n",
       "rule": "End steps over an escaped byte of a string: an escaped quote does not end it.",
       "killers": [
-        "internal/stage0/syntax:TestFormatIsTheCorpusFixpoint"
+        "compiler/syntax:SegmentEndStepsOverEscapedQuote"
       ]
     },
     {
@@ -31,7 +31,7 @@
       "to": "\ts.offset = start + close + 1\n",
       "rule": "A raw string ends after its closing backquote.",
       "killers": [
-        "internal/stage0/syntax:TestDecidedFixtures"
+        "compiler/syntax:RawStringEndsPastBackquote"
       ]
     },
     {
@@ -62,7 +62,7 @@
       "to": "int(lit[4]-'0') <= 256",
       "rule": "An octal rune escape names a byte: '\\400' is not a rune literal (Go's strconv.Unquote, which oneRune reads without allocating).",
       "killers": [
-        "internal/stage0/syntax:TestRuneLiteralsAgreeWithStrconv"
+        "compiler/syntax:law:OneRuneOctalAgreesWithStrconv"
       ]
     },
     {
@@ -84,7 +84,7 @@
       "to": "let semiLo uint64 = 0x470000c0000013f0",
       "rule": "A newline after an identifier inserts a semicolon.",
       "killers": [
-        "internal/stage0/syntax:TestFormatIsTheCorpusFixpoint"
+        "compiler/syntax:law:SemiMasksAreTheRule"
       ]
     },
     {
@@ -95,7 +95,7 @@
       "to": "\\x00\\x51\\x00\\x65",
       "rule": "Each keyword hashes to its own kind.",
       "killers": [
-        "internal/stage0/syntax:TestDecidedFixtures"
+        "compiler/syntax:law:KeywordTableIsTheRule"
       ]
     },
     {
@@ -106,7 +106,7 @@
       "to": "\\x33\\x38\\x00\\x00\\x37",
       "rule": "A comma is Comma.",
       "killers": [
-        "internal/stage0/syntax:TestFormatIsTheCorpusFixpoint"
+        "compiler/syntax:law:PunctIsOperator"
       ]
     },
     {
@@ -117,7 +117,7 @@
       "to": "if elementStart && k&(clsLetter|clsDigit) == 0 ||",
       "rule": "An import path element starts with a letter or `_`, not a digit.",
       "killers": [
-        "internal/stage0/syntax:TestImportPathGrammar"
+        "compiler/syntax:PathElementDoesNotStartWithDigit"
       ]
     },
     {
@@ -128,7 +128,7 @@
       "to": "if k1&clsOpNext != 0 ||",
       "rule": "A doubled operator byte (`<<`, `&&`, `..`) is a longer token: run's arm leaves it to opKind.",
       "killers": [
-        "internal/stage0/syntax:TestFormatIsTheCorpusFixpoint"
+        "compiler/syntax:law:OpFastIsOpKind"
       ]
     },
     {
@@ -314,7 +314,7 @@
       "to": "\tif (path == \"\" && !isGoBuiltin(name) && p.i < 0) || !isIdentifier(name) {",
       "rule": "An extern target with no import path names a Go builtin.",
       "killers": [
-        "internal/stage0/check:TestBuiltinBindingShapes"
+        "compiler/syntax:ExternTargetNamesItsBuiltin"
       ]
     },
     {
@@ -325,7 +325,7 @@
       "to": "\t\t\tif identIs(p, ty, \"lent\") && p.tk != Comma && p.tk != RBrack && p.i < 0 {",
       "rule": "`lent` before a constraint marks the parameter lent: [T lent Counter] (types.md, Borrows 7).",
       "killers": [
-        "internal/stage0/syntax:TestDecidedFixtures"
+        "compiler/syntax:LentTypeParamIsMarked"
       ]
     },
     {
@@ -408,9 +408,8 @@
       "to": "\t\tif false {\n\t\t\terrorNode(",
       "rule": "A let mut binds no alternatives: its names are not a case's.",
       "killers": [
-        "internal/stage0/check:TestOrPatternMessages"
-      ],
-      "gap": "not-run-crunch"
+        "compiler/syntax:LetMutBindsNoAlternatives"
+      ]
     },
     {
       "name": "rsi-let-bar-typed",
@@ -420,9 +419,8 @@
       "to": "\t\t} else if false {\n\t\t\terrorNode(",
       "rule": "A let with alternatives matches its value's own type; a written type is refused.",
       "killers": [
-        "internal/stage0/check:TestOrPatternMessages"
-      ],
-      "gap": "not-run-crunch"
+        "compiler/syntax:LetAlternativesTakeNoType"
+      ]
     },
     {
       "name": "rsi-for-bar-key",
@@ -444,9 +442,8 @@
       "to": "",
       "rule": "A let pattern that combines to more than 64 patterns is S001.",
       "killers": [
-        "internal/stage0/check:TestOrPatternMessages"
-      ],
-      "gap": "not-run-crunch"
+        "compiler/syntax:LetPatternIsBounded"
+      ]
     },
     {
       "name": "orp-cap-missing",
@@ -478,7 +475,7 @@
       "to": "\t\treturn uint8(k)\n\t}\n\tif src[start:end] == \"skip\" {\n\t\treturn Assert\n\t}\n\tIdent\n}\n\n// kwTable",
       "rule": "skip is a contextual keyword: the scanner reads it as a name, so no program loses the name.",
       "killers": [
-        "internal/stage0/syntax:TestSkipIsAName"
+        "compiler/syntax:SkipScansAsIdent"
       ]
     },
     {
@@ -500,7 +497,7 @@
       "to": "\t\tif mark(p.t)-fm != 1 && p.i < 0 {\n\t\t\terrorNode(p, k, \"a wire key names one field",
       "rule": "One explicit key belongs to one field, never a field group.",
       "killers": [
-        "internal/stage0/check:TestWireKeyDiagnostics"
+        "compiler/syntax:WireKeyNamesOneField"
       ]
     },
     {
@@ -542,7 +539,7 @@
       "to": "\t\t\temit(s, Rune, start, i)\n",
       "rule": "The end the scan stores for a token is the token's whole span (law EndsAreStored).",
       "killers": [
-        "internal/stage0/syntax:TestGrammarFixtures"
+        "compiler/syntax:RuneTokenEndsAtClosingQuote"
       ]
     },
     {
@@ -565,7 +562,7 @@
       "to": "\ts.toks.end = s.toks.end.Append(uint32(0))\n\ts.toks.kind = s.toks.kind.Append(EOF)",
       "rule": "A failed scan's ILLEGAL carries its end in the ends column, which Columns copies whole.",
       "killers": [
-        "internal/stage0/syntax:TestCompilerSyntaxTestsPass"
+        "compiler/syntax:FailedScanIllegalCarriesEnd"
       ]
     },
     {
@@ -606,7 +603,7 @@
       "file": "compiler/syntax/scan.ergo",
       "from": "fail(s, int(s.quotes[s.open-1]), 1, \"string literal not terminated\")",
       "to": "fail(s, n, 1, \"string literal not terminated\")",
-      "killers": ["internal/stage0/syntax:TestCompilerSyntaxTestsPass"],
+      "killers": ["compiler/syntax:OpenInterpolationReportedAtOpeningQuote"],
       "rule": "A string left open at the end of the source, its interpolation too, is reported at its opening quote, not at the end."
     },
     {
@@ -615,7 +612,7 @@
       "file": "compiler/syntax/scan.ergo",
       "from": "fail(s, int(s.quotes[s.open-1]), 1, \"newline in string\")",
       "to": "fail(s, int(s.quotes[s.open-1]), 1, \"string literal not terminated\")",
-      "killers": ["internal/stage0/syntax:TestCompilerSyntaxTestsPass"],
+      "killers": ["compiler/syntax:NewlineInInterpolationIsNewlineInString"],
       "rule": "A newline inside an open interpolation's string is \"newline in string\", not an unterminated string."
     },
     {
@@ -624,7 +621,7 @@
       "file": "compiler/syntax/scan.ergo",
       "from": "hexByte(src[start])",
       "to": "hexByte(src[0])",
-      "killers": ["internal/stage0/syntax:TestCompilerSyntaxTestsPass"],
+      "killers": ["compiler/syntax:InvalidUTF8ByteNamesItsValue"],
       "rule": "An invalid UTF-8 byte is named by its own value."
     },
     {
@@ -633,7 +630,7 @@
       "file": "compiler/syntax/scan.ergo",
       "from": "uPlus(d.Rune)+\" \"+quoteRune(d.Rune)",
       "to": "quoteRune(d.Rune)",
-      "killers": ["internal/stage0/syntax:TestCompilerSyntaxTestsPass"],
+      "killers": ["compiler/syntax:NBSPNamesItsCodePoint"],
       "rule": "An unexpected character outside ASCII is named by its code point (U+00A0) before its quoted form."
     },
     {
@@ -642,7 +639,7 @@
       "file": "compiler/syntax/scan.ergo",
       "from": "fail(s, start, 1, \"raw string literal not terminated\")",
       "to": "fail(s, len(s.src), 1, \"raw string literal not terminated\")",
-      "killers": ["internal/stage0/syntax:TestCompilerSyntaxTestsPass"],
+      "killers": ["compiler/syntax:RawStringOpenReportedAtBackquote"],
       "rule": "A raw string left open is reported at its opening backquote, not at the end of the source."
     },
     {
@@ -661,13 +658,8 @@
       "from": " || (isExit && exit) {",
       "to": " || (isExit && exit && false) {",
       "rule": "grammar.md Declarations 6: each machine entry is set once; exit is set twice is S001.",
-      "anchor": {
-        "tests": [
-          "internal/stage0/check:TestMachineExitDiagnostics"
-        ]
-      },
       "killers": [
-        "internal/stage0/check:TestMachineExitDiagnostics"
+        "compiler/syntax:MachineEntrySetTwice"
       ]
     },
     {
@@ -678,7 +670,7 @@
       "to": "\tif false {\n\t\terrorAt(p, tpos(p, int(when)-1), 4,",
       "rule": "A top-level rewrite law takes no when.",
       "killers": [
-        "internal/stage0/check:TestFunctionRewriteRows"
+        "compiler/syntax:RewriteLawTakesNoWhen"
       ]
     },
     {
@@ -689,7 +681,7 @@
       "to": "uint32(1)",
       "rule": "types.md Laws 14: a top-level rewrite law is marked 2, so the Go tree reads it as an Equation, not a member's Rewrite.",
       "killers": [
-        "internal/stage0/check:TestFunctionRewriteRows"
+        "compiler/syntax:RewriteLawIsAnEquation"
       ]
     },
     {
@@ -700,7 +692,7 @@
       "to": "\tif Len(l) >= 0 {",
       "rule": "A top-level rewrite law has one expression on each side.",
       "killers": [
-        "internal/stage0/check:TestFunctionRewriteRows"
+        "compiler/syntax:RewriteSideIsOneExpression"
       ]
     },
     {
@@ -719,25 +711,25 @@
         ]
       }
     },
-    {"name":"modes4-self-mut-op-dropped","origin":"wf10 MODES-4/5 self","file":"compiler/syntax/parse_decl.ergo","from":"\t\t\t\tmutW = someTok(p.i) // `mut Bump()`","to":"\t\t\t\tmutW = none // `mut Bump()`","rule":"`mut Bump()` records the mode word on the operation (types.md Generics 2; MODES-4).","killers":["internal/stage0/syntax:TestFormatIsTheCorpusFixpoint"]},
-    {"name":"modes5-self-tparam-own-dropped","origin":"wf10 MODES-4/5 self","file":"compiler/syntax/parse_decl.ergo","from":"\t\t\t\townW = someTok(int(p.t.tok[int(ty)]))","to":"\t\t\t\townW = none","rule":"`[T own]` records the mark on the type parameter's field (types.md Generics 9; MODES-5).","killers":["internal/stage0/syntax:TestFormatIsTheCorpusFixpoint"]},
+    {"name":"modes4-self-mut-op-dropped","origin":"wf10 MODES-4/5 self","file":"compiler/syntax/parse_decl.ergo","from":"\t\t\t\tmutW = someTok(p.i) // `mut Bump()`","to":"\t\t\t\tmutW = none // `mut Bump()`","rule":"`mut Bump()` records the mode word on the operation (types.md Generics 2; MODES-4).","killers":["compiler/syntax:MutOperationIsMarked"]},
+    {"name":"modes5-self-tparam-own-dropped","origin":"wf10 MODES-4/5 self","file":"compiler/syntax/parse_decl.ergo","from":"\t\t\t\townW = someTok(int(p.t.tok[int(ty)]))","to":"\t\t\t\townW = none","rule":"`[T own]` records the mark on the type parameter's field (types.md Generics 9; MODES-5).","killers":["compiler/syntax:OwnTypeParamIsMarked"]},
     {"name":"modes1-parse-mut-unmarked","origin":"wf10 SIMPLIFY MODES-1; SELFHOST-MERGE r2: on compiler/syntax","file":"compiler/syntax/parse_type.ergo","from":"\tif k == Mul || k == Mut {\n\t\tlet star = p.i","to":"\tif k == Mul {\n\t\tlet star = p.i","rule":"mut T is the borrow spelled as the write-in-place mode, kept as written (q169; SIMPLIFY U2).","killers":["internal/stage0/fix:TestMutSpellsTheBorrow"]},
     {"name":"modes1-own-before-mut","origin":"wf10 SIMPLIFY MODES-1; SELFHOST-MERGE r2: on compiler/syntax","file":"compiler/syntax/parse_type.ergo","from":"func typeStarts(k uint8) bool { k == Ident || k == LBrack || k == Mul || k == Mut || k == Func }","to":"func typeStarts(k uint8) bool { k == Ident || k == LBrack || k == Mul || k == Func }","rule":"own reads as the mode word before mut T (q168, q169).","killers":["internal/stage0/fix:TestMutSpellsTheBorrow"]},
     {"name":"modes1-format-mut-star","origin":"wf10 SIMPLIFY MODES-1; SELFHOST-MERGE r2: on compiler/format","file":"compiler/format/nodes.ergo","from":"\t\t\tp.token(p.tp(s.Star), \"mut\")\n\t\t\tp.space()\n","to":"\t\t\tp.token(p.tp(s.Star), \"*\")\n","rule":"format writes mut T as written (q169).","killers":["internal/stage0/fix:TestMutSpellsTheBorrow"]},
     {"name":"ctxf-parse-fails-skipped","origin":"wf10 CTX-ROWS-1b","file":"compiler/syntax/parse_type.ergo","from":"\tlet mut fl = none\n\tif p.tk == Fails {","to":"\tlet mut fl = none\n\tif false && p.tk == Fails {","rule":"grammar.md, Context literals 8: a context header's fails row parses, before needs.","regenerate":{"dir":".","argv":["go","run","./scripts/linked"]},"killers":["internal/stage0/syntax:TestDecidedFixtures"]},
     {"name":"ctxf-format-fails-dropped","origin":"wf10 CTX-ROWS-1b","file":"compiler/format/nodes.ergo","from":"\tif some(failRow) {\n\t\tp.space()\n\t\tp.typ(the(failRow))\n\t}","to":"\tif false {\n\t\tp.space()\n\t\tp.typ(the(failRow))\n\t}","rule":"format prints a context header's fails row where it stands.","regenerate":{"dir":".","argv":["go","run","./scripts/linked"]},"killers":["internal/stage0/syntax:TestDecidedFixtures"]},
-    {"name":"typeset-tilde-illegal","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/scan.ergo","from":"\tif c == '~' {\n\t\treturn Tilde\n\t}","to":"\tif c == '~' {\n\t\treturn Illegal\n\t}","rule":"`~` scans as its own token, the mark of a type-set term (grammar.md, Declarations 4).","killers":["internal/stage0/syntax:TestCompilerSyntaxTestsPass"]},
-    {"name":"typeset-never-starts","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_decl.ergo","from":"\tif p.tk == Tilde {\n\t\treturn true\n\t}","to":"\tif p.tk == Tilde {\n\t\treturn false\n\t}","rule":"A member that starts with `~` is a type-set member.","killers":["internal/stage0/syntax:TestCompilerSyntaxTestsPass"]},
-    {"name":"typeset-comma-op-is-field","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_decl.ergo","from":"return true // `Name()`","to":"return false // `Name()`","rule":"`T, Name()` is a one-term type set and an operation, not a field group (grammar.md, Declarations 4).","killers":["internal/stage0/syntax:TestCompilerSyntaxTestsPass"]},
-    {"name":"typeset-one-member-unchecked","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_decl.ergo","from":"\t\t\tif r.terms > 0 {\n\t\t\t\terrorAt(p, pos(p), 1, \"an operation type has one","to":"\t\t\tif false {\n\t\t\t\terrorAt(p, pos(p), 1, \"an operation type has one","rule":"An operation type has at most one type-set member (S001).","killers":["internal/stage0/syntax:TestCompilerSyntaxTestsPass"]},
-    {"name":"typeset-terms-uncounted","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_decl.ergo","from":"\tif r.ops > 0 || r.laws > 0 || r.terms > 0 {\n\t\treturn mkInterface","to":"\tif r.ops > 0 || r.laws > 0 {\n\t\treturn mkInterface","rule":"A type set makes the body an operation type, not a record.","killers":["internal/stage0/syntax:TestCompilerSyntaxTestsPass"]},
-    {"name":"typeset-variant-admitted","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_decl.ergo","from":"\tif r.ops > 0 || r.laws > 0 || r.terms > 0 {\n\t\tlet at","to":"\tif r.ops > 0 || r.laws > 0 {\n\t\tlet at","rule":"A variant holds fields only: no type set (S001).","killers":["internal/stage0/syntax:TestCompilerSyntaxTestsPass"]},
+    {"name":"typeset-tilde-illegal","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/scan.ergo","from":"\tif c == '~' {\n\t\treturn Tilde\n\t}","to":"\tif c == '~' {\n\t\treturn Illegal\n\t}","rule":"`~` scans as its own token, the mark of a type-set term (grammar.md, Declarations 4).","killers": ["compiler/syntax:TypeSetTildeTerms"]},
+    {"name":"typeset-never-starts","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_decl.ergo","from":"\tif p.tk == Tilde {\n\t\treturn true\n\t}","to":"\tif p.tk == Tilde {\n\t\treturn false\n\t}","rule":"A member that starts with `~` is a type-set member.","killers":["compiler/syntax:TypeSetTildeTerms"]},
+    {"name":"typeset-comma-op-is-field","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_decl.ergo","from":"return true // `Name()`","to":"return false // `Name()`","rule":"`T, Name()` is a one-term type set and an operation, not a field group (grammar.md, Declarations 4).","killers":["compiler/syntax:TypeSetBeforeAnOperation"]},
+    {"name":"typeset-one-member-unchecked","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_decl.ergo","from":"\t\t\tif r.terms > 0 {\n\t\t\t\terrorAt(p, pos(p), 1, \"an operation type has one","to":"\t\t\tif false {\n\t\t\t\terrorAt(p, pos(p), 1, \"an operation type has one","rule":"An operation type has at most one type-set member (S001).","killers":["compiler/syntax:OneTypeSetMember"]},
+    {"name":"typeset-terms-uncounted","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_decl.ergo","from":"\tif r.ops > 0 || r.laws > 0 || r.terms > 0 {\n\t\treturn mkInterface","to":"\tif r.ops > 0 || r.laws > 0 {\n\t\treturn mkInterface","rule":"A type set makes the body an operation type, not a record.","killers":["compiler/syntax:TypeSetTildeTerms"]},
+    {"name":"typeset-variant-admitted","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_decl.ergo","from":"\tif r.ops > 0 || r.laws > 0 || r.terms > 0 {\n\t\tlet at","to":"\tif r.ops > 0 || r.laws > 0 {\n\t\tlet at","rule":"A variant holds fields only: no type set (S001).","killers":["compiler/syntax:VariantHoldsNoTypeSet"]},
     {"name":"map-hashing-not-a-map","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/parse_type.ergo","from":"(items(p.t, x, 2) == 2 || items(p.t, x, 2) == 3)","to":"items(p.t, x, 2) == 2","rule":"`Map[K, V, H]` is the map type with its Hashing provider (CONSTRAINTS C5), not a generic type applied to three arguments.","killers":["internal/stage0/syntax:TestCompilerSyntaxTestsPass"]},
     {"name":"view-hashing-off-by-one","origin":"wf10 CONSTRAINTS-SYNTAX-PORT","file":"compiler/syntax/view.ergo","from":"\t\t\tpushW(t, h-uint32(1))\n","to":"\t\t\tpushW(t, h)\n","rule":"Put of a MapType's view writes its Hashing's own id again (View(t, Put(&t, v)) == v), not the optional word.","killers":["compiler/syntax:law:ViewRoundTrips"],"regenerate":{"dir":".","argv":["go","run","./scripts/linked"]}},
     {"name":"facts-syntax-drop-sig-clauses","origin":"wf10 lang VF-1-FACTS-CHECK r1","file":"compiler/syntax/parse_type.ergo","from":"\tfor factWordKind(p, p.i) != 0 {\n\t\tpushW(&p.t, parseFactClause(p))\n\t}","to":"\tfor false && factWordKind(p, p.i) != 0 {\n\t\tpushW(&p.t, parseFactClause(p))\n\t}","rule":"Signature fact clauses (given/gives/keeps) are parsed in parseSignatureWith.","killers":["internal/stage0/syntax:TestFactClausesParseAndFormatRoundTrip"],"regenerate":{"dir":".","argv":["go","run","./scripts/linked"]}},
     {"name":"facts-syntax-drop-keeps-when","origin":"wf10 lang VF-1-FACTS-CHECK r1","file":"compiler/syntax/parse_type.ergo","from":"\tif fk == FactKeeps && isWord(p, \"when\") {","to":"\tif false && fk == FactKeeps && isWord(p, \"when\") {","rule":"A keeps clause preserves its optional when guard.","killers":["internal/stage0/syntax:TestFactClausesParseAndFormatRoundTrip"],"regenerate":{"dir":".","argv":["go","run","./scripts/linked"]}},
     {"name":"facts-syntax-clobber-contextual-result","origin":"wf10 lang VF-1-FACTS-CHECK r1","file":"compiler/syntax/parse_type.ergo","from":"\tif startsType(p) && !claim && !atDefects(p) && !atFactClause(p) {","to":"\tif startsType(p) && !claim && !atDefects(p) && factWordKind(p, p.i) == 0 {","rule":"given, gives and keeps stay legal result type names unless followed by a fact clause expression.","killers":["internal/stage0/syntax:TestFactWordsStayIdentifiersEverywhereElse"],"regenerate":{"dir":".","argv":["go","run","./scripts/linked"]}},
-    {"name":"facts-syntax-record-where-dropped","origin":"wf10 lang VF-1-FACTS-CHECK r1","file":"compiler/syntax/parse_decl.ergo","from":"\t\t\t} else {\n\t\t\t\twherePos = someTok(p.i)\n\t\t\t\tnext(p)\n\t\t\t\twh = some(parseExpr(p))\n\t\t\t}","to":"\t\t\t} else if false {\n\t\t\t\twherePos = someTok(p.i)\n\t\t\t\tnext(p)\n\t\t\t\twh = some(parseExpr(p))\n\t\t\t}","rule":"Record type declarations accept an optional contextual where invariant.","killers":["internal/stage0/syntax:TestFactClausesParseAndFormatRoundTrip"],"regenerate":{"dir":".","argv":["go","run","./scripts/linked"]}},
+    {"name":"facts-syntax-record-where-dropped","origin":"wf10 lang VF-1-FACTS-CHECK r1","file":"compiler/syntax/parse_decl.ergo","from":"\t\t\t} else {\n\t\t\t\twherePos = someTok(p.i)\n\t\t\t\tnext(p)\n\t\t\t\twh = some(parseExpr(p))\n\t\t\t}","to":"\t\t\t} else if false {\n\t\t\t\twherePos = someTok(p.i)\n\t\t\t\tnext(p)\n\t\t\t\twh = some(parseExpr(p))\n\t\t\t}","rule":"Record type declarations accept an optional contextual where invariant.","killers":["compiler/syntax:RecordWhereIsAccepted"]},
     {"name":"facts-syntax-view-facts-dropped","origin":"wf10 lang VF-1-FACTS-CHECK r1","file":"compiler/syntax/view.ergo","from":"\tcase FuncType as x:\n\t\tpushList(t, x.Facts)\n","to":"\tcase FuncType as x:\n","rule":"Put of a FuncType preserves its Facts list (ViewRoundTrips).","killers":["compiler/syntax:law:ViewRoundTrips"],"regenerate":{"dir":".","argv":["go","run","./scripts/linked"]}},
     {"name":"rsi-escaping-any-name","origin":"wf10 RSI-SURFACE-DIET-KEYWORDS","file":"compiler/syntax/parse_type.ergo","from":"\tif isWord(p, \"escaping\") && peek(p, 1) == Func {","to":"\tif isWord(p, \"escaping\") {","rule":"escaping left the keywords: it is a name everywhere but before func in a type.","killers":["compiler/syntax:RetiredWordsAreNames"]},
     {"name":"rsi-escaping-silent","origin":"wf10 RSI-SURFACE-DIET-KEYWORDS","file":"compiler/syntax/parse_type.ergo","from":"\tif isWord(p, \"escaping\") && peek(p, 1) == Func {","to":"\tif false {","rule":"escaping before func is one S001 naming own (q168).","killers":["compiler/syntax:OldEscapingNamesOwn"]},

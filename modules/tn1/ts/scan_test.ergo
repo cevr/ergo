@@ -42,3 +42,62 @@ test PunctLenIsTheListsLongest {
 	}
 	assert bad == ""
 }
+
+// StatementsContinueAtTernaryAndEndLabelledBlocks: a line starting with
+// ? or : continues the statement before it, and a labelled block
+// statement ends at its closing brace.
+test StatementsContinueAtTernaryAndEndLabelledBlocks {
+	let src = "const x = a\n? b\n: c\nconst y = 1\n"
+	let st = Statements(src)
+	assert st.Len() == 2
+	assert Text(src, st[0]) == "const x = a\n? b\n: c"
+	assert Text(src, st[1]) == "const y = 1"
+	let lab = "outer: for (;;) { break outer } const z = 2\n"
+	let ls = Statements(lab)
+	assert ls.Len() == 2
+	assert Text(lab, ls[0]) == "outer: for (;;) { break outer }"
+	assert Text(lab, ls[1]) == "const z = 2"
+}
+
+// ScanOpensRegexWhereExpressionStarts: a slash where an expression
+// starts opens a regular expression, whose } is not code.
+test ScanOpensRegexWhereExpressionStarts {
+	let src = "function f() { return /a}b/g }\n"
+	let mut found = false
+	for t in Scan(src) {
+		if t.Kind == Literal && strings.Slice(src, t.From, t.To) == "/a}b/g" {
+			found = true
+		}
+	}
+	assert found
+}
+
+// ScanClosesTemplateSubstitution: a } that closes a template's ${
+// resumes the template and closes the substitution, leaving the
+// enclosing block's } a punctuator.
+test ScanClosesTemplateSubstitution {
+	let src = "function f() { const s = `a ${x} b`; return s }\n"
+	let mut closes = 0
+	for t in Scan(src) {
+		if t.Kind == Punct && t.Text == "}" {
+			closes += 1
+		}
+	}
+	assert closes == 1
+}
+
+// ModuleShapeCountsRunsBetweenStatements: the module's shape votes
+// every run of the file, the runs between statements included.
+test ModuleShapeCountsRunsBetweenStatements {
+	let srcs = []string{
+		"const a = 1\nconst b = 2\nconst c = 3\n",
+		"x = 1 + 2\ny = 3 + 4\nz = 5 + 6\n",
+		"return a\nreturn b\nreturn c\nreturn d\n",
+		"alpha beta gamma\ndelta epsilon zeta\neta theta iota\n",
+	}
+	for src in srcs {
+		let code = Code(src, Scan(src))
+		let runs = trigrams(code)
+		assert FromSource(src).Nodes[0].Shape == shapeByBit(runs, 0, runs.Len()+2)
+	}
+}

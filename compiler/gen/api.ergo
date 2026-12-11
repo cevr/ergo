@@ -711,7 +711,31 @@ func GenerateAPI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	}
 }
 
-test HubGeneratesValidApiSource {
+law HubUnitReplySchemaIsNull(seed bool) {
+	let mut st = NewSpecTable()
+	let mut ot = NewOpTable()
+	let ft = NewFieldTable()
+	let tp = NewTypePool()
+	let sid = AddSpec(&st, "example/svc", "svc", "Svc")
+	let oid = AddOp(&ot, sid, "UnitCall", "unit-call", "")
+	ot.ParamStart[oid] = ft.Count
+	ot.ParamLen[oid] = uint32(0)
+	ot.ResultType[oid] = NoIndex()
+	st.OpStart[sid] = uint32(0)
+	st.OpLen[sid] = uint32(1)
+	st.ContractDigest[sid] = "sha256:0000"
+	let mut sc = NewScratch()
+	let g = GenerateAPI(st, ot, ft, tp, sid, &sc) catch {
+	case GenError:
+		assert false
+		GeneratedPkg{Dir: "", FileNames: []string{}, FileTexts: []string{}, Marker: GenMarker{Kind: "", Generator: "", Subjects: []string{}, Contract: "", Digest: ""}}
+	}
+	assert strings.Contains(g.FileTexts[0], "json.Literal(\"{\\\"type\\\":\\\"null\\\"}\")")
+	assert !strings.Contains(g.FileTexts[0], "json.Literal(\"{}\")")
+	seed == seed
+}
+
+law HubGeneratesValidApiSource(seed bool) {
 	let mut st = NewSpecTable()
 	let mut ot = NewOpTable()
 	let mut ft = NewFieldTable()
@@ -744,4 +768,5 @@ test HubGeneratesValidApiSource {
 	assert g.Dir == "svcapi" && g.FileNames == []string{"api.ergo"}
 	assert strings.Contains(g.FileTexts[0], "type Request = PingRequest{Msg string}")
 	assert strings.Contains(g.FileTexts[0], "law CallIsTheOperation")
+	seed == seed
 }

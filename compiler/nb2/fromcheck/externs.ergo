@@ -133,7 +133,10 @@ func externTarget(d load.Typed, f expr.Fn) string {
 
 // externFunc is the extern declaration fn of package pkg lowered: a body
 // that calls the Ergo function its native.externs row names with its
-// parameters and returns that call's result.
+// parameters and returns that call's result. A row function that takes two
+// parameters more than its extern takes the hidden context arguments
+// first: the running task's context chain and the extern's declaring
+// package's namespace (contextReadFunc).
 func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	let d = try typedAt(pb, pkg)
 	let f = d.K.Fns[fn]
@@ -154,6 +157,9 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	}
 	if target == cmpMinTarget || target == cmpMaxTarget {
 		return try cmpMinMaxFunc(pb, pkg, f, ops, targs, target == cmpMaxTarget)
+	}
+	if target == widePushTarget || target == wideGetTarget {
+		return try wideFunc(pb, pkg, f, ops, targs, target == widePushTarget)
 	}
 	if isTaskFunc(target) {
 		let n0 = ops.Len() - 3
@@ -245,6 +251,10 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	let rd = try typedAt(pb, at)
 	let rargs = if typeParamCount(rd, rd.K.Fns[fi]) > 0 { targs } else { []int{} }
 	let (ps, rt, cfails) = try signatureOf(pb, at, fi, rargs)
+	if ps.Len() == n+2 && cfails.Len() == 0 {
+		// The hidden context arguments (the doc comment above).
+		return try contextReadFunc(pb, pkg, f.File, f.Decl, name0, pos, locals, result, ps, rt, try funcRef(pb, at, fi, rargs))
+	}
 	if ps.Len() != n {
 		return refuse("extern: \(target) takes \(n) arguments, \(pb.paths[at]).\(name) \(ps.Len())")
 	}
@@ -926,6 +936,282 @@ law CmpMinMaxMatchesGoPerInstance() {
 		case _:
 			return false
 		}
+	}
+	true
+}
+
+// Wide slots (runtime/v1 wide.go; NB2-WIDE-PUSH-AND-WIDE-GET-LOWER-ON-
+// TASK-SLOTS). WidePush[T](slot, val) binds val under slot until its
+// caller's frame exits, on every path; WideGet[T](slot) reads the
+// innermost binding under slot, or (zero, false) when there is none or it
+// holds no T (Go's v.(T)).
+//
+// nb2 keeps the bindings as the context chain is kept (context.ergo): in
+// hidden program globals, a task's while tasks run inline where they
+// start. One global holds the chain of slot, type key pairs, outermost
+// first; one global per T holds the T values bound, in the same order. A
+// push appends to both and puts an exit action on its caller's frame
+// (registerExit, the OnExit machinery exitFrames brackets) that gives
+// both their saved slices back, as Go's saved.End() does.
+
+let widePushTarget = "github.com/cevr/ergo/runtime/v1.WidePush"
+let wideGetTarget = "github.com/cevr/ergo/runtime/v1.WideGet"
+
+// wideChainKey keys the slot chain's global in pb.gslot; wideValuesKey a
+// T's values' global: no package let's key ("pkg:file:node") has either
+// form.
+let wideChainKey = "wide chain"
+
+func wideValuesKey(pb mut Pb, t int) string { "wide values " + pb.tab.Types[t].Key }
+
+// wideZeroKey marks the global slot s as a hidden one whose initializer
+// is its type's zero (wideSlotInit).
+func wideZeroKey(s int) string { "wide zero \(s)" }
+
+// wideSlot is the hidden global keyed key of type t, made at its first
+// use, site the extern that first needs it.
+func wideSlot(pb mut Pb, key string, t int, site dense.ID[syntax.Node]) int {
+	match pb.gslot.Get(key) {
+	case option.Some as s:
+		return s.Value
+	case option.None:
+	}
+	let slot = pb.gtypes.Len()
+	pb.gtypes = pb.gtypes.Append(t)
+	pb.gdecls = pb.gdecls.Append(letDecl{pkg: 0, file: 0, name: site, value: site})
+	pb.gslot = pb.gslot.Put(key, slot).Put(wideZeroKey(slot), slot)
+	slot
+}
+
+// isWideSlot is whether the global slot s is a hidden wide slot.
+func isWideSlot(pb mut Pb, s int) bool { pb.gslot.Get(wideZeroKey(s)) != option.None }
+
+// wideSlotInit is the hidden slot s's initializer: no binding is in force
+// when main starts.
+func wideSlotInit(pb mut Pb, s int) int fails Refused {
+	let mut fb = try newFb(pb, 0, 0, []int{}, 0)
+	fb.result = pb.gtypes[s]
+	let d = newLocal(&fb, fb.result)
+	emit(&fb, ins(mir.OZero, d, -1, -1, -1))
+	emit(&fb, ins(mir.ORet, -1, d, -1, -1))
+	let key = "wide.slot\(s)$init"
+	pb.funcs = pb.funcs.Append(mir.NewFunc(key, 0, fb.locals, fb.result, []int{}, fb.code, fb.labels))
+	pb.keys = pb.keys.Append(key)
+	pb.funcs.Len() - 1
+}
+
+// wideRestore is the function an exit action of a push of a T calls: it
+// gives the chain and the T values the slices saved before the push.
+func wideRestore(pb mut Pb, cs int, vs int, t int, pos mir.Pos) int {
+	let key = "nb2.wide.restore[" + pb.tab.Types[t].Key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let code = []mir.Ins{ins(mir.OSetGlobal, -1, cs, 0, -1), ins(mir.OSetGlobal, -1, vs, 1, -1), ins(mir.ORet, -1, -1, -1, -1)}
+	let i = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 2, []int{pb.gtypes[cs], pb.gtypes[vs]}, mir.TUnit, []int{}, code, 0), MutArgs: []bool{false, false}, Pos: pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, i)
+	i
+}
+
+// wideFunc is the extern WidePush (push) or WideGet of package pkg at the
+// instance targs lowered.
+func wideFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey], targs []int, push bool) mir.Func fails Refused {
+	let d = try typedAt(pb, pkg)
+	let name = pb.paths[pkg] + "." + syntax.NameText(d.K.Parsed[f.File], f.Name)
+	let pos = try declPos(pb, pkg, f.File, f.Decl, name)
+	let n = ops.Len() - 3
+	if n != (if push { 2 } else { 1 }) {
+		return refuse("extern: \(name) of \(n) parameters")
+	}
+	let mut fb = try newFb(pb, pkg, f.File, targs, n)
+	fb.pos = pos
+	for i in 0..n {
+		let _ = newLocal(&fb, try typeIn(pb, pkg, ops[i], targs))
+	}
+	if fb.locals[0] != mir.TString {
+		return refuse("extern: \(name)'s slot is no string")
+	}
+	let rt = try typeIn(pb, pkg, ops[n], targs)
+	fb.result = rt
+	let t = if push { fb.locals[1] } else { pb.tab.Types[rt].Fields[0].T }
+	let ct = mir.SliceOf(&pb.tab, mir.TString)
+	let cs = wideSlot(pb, wideChainKey, ct, f.Decl)
+	let vs = wideSlot(pb, wideValuesKey(pb, t), mir.SliceOf(&pb.tab, t), f.Decl)
+	let c0 = newLocal(&fb, ct)
+	emit(&fb, ins(mir.OGlobal, c0, cs, -1, -1))
+	if push {
+		let v0 = newLocal(&fb, pb.gtypes[vs])
+		emit(&fb, ins(mir.OGlobal, v0, vs, -1, -1))
+		let c1 = newLocal(&fb, ct)
+		emit(&fb, ins(mir.OAppend, c1, c0, 0, -1))
+		let c2 = newLocal(&fb, ct)
+		emit(&fb, ins(mir.OAppend, c2, c1, constStr(pb, &fb, pb.tab.Types[t].Key), -1))
+		let v1 = newLocal(&fb, pb.gtypes[vs])
+		emit(&fb, ins(mir.OAppend, v1, v0, 1, -1))
+		emit(&fb, ins(mir.OSetGlobal, -1, cs, c2, -1))
+		emit(&fb, ins(mir.OSetGlobal, -1, vs, v1, -1))
+		let a = newLocal(&fb, mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false))
+		emit(&fb, mir.Ins{..ins(mir.OClosure, a, wideRestore(pb, cs, vs, t, pos), -1, -1), Xs: []int{c0, v0}})
+		registerExit(&fb, a)
+		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
+		return mir.Func{..mir.NewFunc(name, n, fb.locals, rt, []int{}, fb.code, fb.labels), MutArgs: []bool{false, false}, Pos: pos}
+	}
+	// Outside every span the chain is empty: one load, one length and one
+	// branch (wide.go's promise). Else i walks the chain's pairs from the
+	// innermost, comparing the slot first; at the innermost pair of the
+	// slot, its type key decides, and the T values of the pairs above it,
+	// counted, place its value in the T values.
+	let i = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OLen, i, c0, -1, -1))
+	let zero = constInt(&fb, mir.TInt, 0)
+	let top = newLabel(&fb)
+	let next = newLabel(&fb)
+	let hit = newLabel(&fb)
+	let found = newLabel(&fb)
+	let above = newLabel(&fb)
+	let more = newLabel(&fb)
+	let isT = newLabel(&fb)
+	let step = newLabel(&fb)
+	let take = newLabel(&fb)
+	let none = newLabel(&fb)
+	label(&fb, top)
+	let atEnd = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, atEnd, i, zero, mir.BEq))
+	emit(&fb, ins(mir.OBranch, -1, atEnd, none, next))
+	label(&fb, next)
+	let two = constInt(&fb, mir.TInt, 2)
+	emit(&fb, ins(mir.OBin, i, i, two, mir.BSub))
+	let s = newLocal(&fb, mir.TString)
+	emit(&fb, ins(mir.OIndex, s, c0, i, -1))
+	let mine = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, mine, s, 0, mir.BEq))
+	emit(&fb, ins(mir.OBranch, -1, mine, hit, top))
+	label(&fb, hit)
+	let one = constInt(&fb, mir.TInt, 1)
+	let tk = constStr(pb, &fb, pb.tab.Types[t].Key)
+	let i1 = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OBin, i1, i, one, mir.BAdd))
+	let sk = newLocal(&fb, mir.TString)
+	emit(&fb, ins(mir.OIndex, sk, c0, i1, -1))
+	let same = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, same, sk, tk, mir.BEq))
+	emit(&fb, ins(mir.OBranch, -1, same, found, none))
+	label(&fb, found)
+	let v0 = newLocal(&fb, pb.gtypes[vs])
+	emit(&fb, ins(mir.OGlobal, v0, vs, -1, -1))
+	let k = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OLen, k, v0, -1, -1))
+	emit(&fb, ins(mir.OBin, k, k, one, mir.BSub))
+	let n0 = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OLen, n0, c0, -1, -1))
+	let j = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OBin, j, i, two, mir.BAdd))
+	label(&fb, above)
+	let past = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, past, j, n0, mir.BGe))
+	emit(&fb, ins(mir.OBranch, -1, past, take, more))
+	label(&fb, more)
+	let j1 = newLocal(&fb, mir.TInt)
+	emit(&fb, ins(mir.OBin, j1, j, one, mir.BAdd))
+	let jk = newLocal(&fb, mir.TString)
+	emit(&fb, ins(mir.OIndex, jk, c0, j1, -1))
+	let jt = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, jt, jk, tk, mir.BEq))
+	emit(&fb, ins(mir.OBranch, -1, jt, isT, step))
+	label(&fb, isT)
+	emit(&fb, ins(mir.OBin, k, k, one, mir.BSub))
+	jump(&fb, step)
+	label(&fb, step)
+	emit(&fb, ins(mir.OBin, j, j, two, mir.BAdd))
+	jump(&fb, above)
+	label(&fb, take)
+	let v = newLocal(&fb, t)
+	emit(&fb, ins(mir.OIndex, v, v0, k, -1))
+	let yes = constInt(&fb, mir.TBool, 1)
+	let r = newLocal(&fb, rt)
+	emit(&fb, mir.Ins{..ins(mir.ORec, r, -1, -1, -1), Xs: []int{v, yes}})
+	emit(&fb, ins(mir.ORet, -1, r, -1, -1))
+	label(&fb, none)
+	let z = newLocal(&fb, t)
+	emit(&fb, ins(mir.OZero, z, -1, -1, -1))
+	let no = constInt(&fb, mir.TBool, 0)
+	let r0 = newLocal(&fb, rt)
+	emit(&fb, mir.Ins{..ins(mir.ORec, r0, -1, -1, -1), Xs: []int{z, no}})
+	emit(&fb, ins(mir.ORet, -1, r0, -1, -1))
+	mir.Func{..mir.NewFunc(name, n, fb.locals, rt, []int{}, fb.code, fb.labels), MutArgs: []bool{false}, Pos: pos}
+}
+
+let wideLawPrelude = "type Closer {\n\town Close(),\n}\n\ntype Keeping[T own] {\n\town drain() []T,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n\t..Closer,\n\t..Keeping[T],\n}\n"
+
+let wideLawStd = "extern go github.com/cevr/ergo/runtime/v1.WidePush func Push[T](slot string, val T)\n\nextern go github.com/cevr/ergo/runtime/v1.WideGet func Get[T](slot string) (T, bool)\n\nextern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R defects) Task[T, E] needs R\n"
+
+let wideLawSrc = "import w\n\ntype Boom {}\n\nfunc show() string {\n\tlet s, ok = w.Get[string](\"s\")\n\tlet k, okn = w.Get[int](\"n\")\n\t(if ok { \"T\" } else { \"F\" }) + s + (if okn { \"T\\(k)\" } else { \"F\\(k)\" })\n}\n\nfunc inner(b string, n int) string {\n\tw.Push[string](\"s\", b)\n\tw.Push[int](\"n\", n)\n\tlet r = show()\n\tif n > 5 {\n\t\treturn r\n\t}\n\tr + \".\"\n}\n\nfunc failing(n int) int fails Boom {\n\tw.Push[string](\"s\", \"f\")\n\tif n >= 0 {\n\t\tfail Boom\n\t}\n\tn\n}\n\nfunc child(b string) string {\n\tlet t = w.Go(func() string {\n\t\tlet before = show()\n\t\tw.Push[string](\"s\", b + \"c\")\n\t\tbefore + \"/\" + show()\n\t})\n\tlet mid = show()\n\tw.Push[string](\"s\", b + \"p\")\n\tlet got = t.Wait()\n\tgot + \"/\" + mid + \"/\" + show()\n}\n\nfunc Main(a string, b string, n int) string {\n\tlet mut out = show()\n\tw.Push[string](\"s\", a)\n\tout = out + \"|\" + show()\n\tout = out + \"|\" + inner(b, n)\n\tout = out + \"|\" + show()\n\tlet x = failing(n) catch {\n\tcase Boom:\n\t\t0\n\t}\n\tout = out + \"|\" + show() + \"\\(x)\"\n\tout = out + \"|\" + child(b)\n\tout = out + \"|\" + show()\n\tw.Push[int](\"s\", n)\n\tout + \"|\" + show()\n}\n"
+
+// wideLawProg is wideLawSrc lowered against a std whose package w
+// declares the wide externs and a task's Go, none and why when it is not.
+func wideLawProg() (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", wideLawSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/w") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir w") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", wideLawPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/w/w.ergo", wideLawStd) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write w") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// WidePushAndWideGetScopeAndShadow: WideGet finds nothing before any
+// push; a push binds its value until its caller's frame exits by its end,
+// a return or a failure; an inner push of the slot shadows the outer one
+// and another slot's leaves it be; a task reads the bindings in force
+// when it started and its own pushes, which it alone sees, and the task
+// that started it reads its own before and after; the innermost binding
+// of another type hides the slot (Go's v.(T)). The program, lowered once
+// and interpreted on a few slots' values, gives Go's text (runtime/v1,
+// wide.go; runtime/rt, values.go).
+//
+// Kills mutant 'fromcheck-wide-slot-shared-by-every-task' (no restore:
+// a push outlives its frame, so a task's push is the starter's too),
+// 'fromcheck-wide-slot-any-type' (a binding of another type is passed
+// over) and 'fromcheck-wide-slot-values-not-restored' (the restore gives
+// back the chain but not the values).
+law WidePushAndWideGetScopeAndShadow() {
+	let (mp, err) = wideLawProg()
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let s = func(x string) interp.V { interp.V{..interp.IntV(0), S: x} }
+	for c in [][]string{[]string{"req", "b2", "3"}, []string{"", "", "9"}, []string{"s", "s", "-4"}, []string{"x", "yy", "6"}} {
+		let (a, b) = (c[0], c[1])
+		let n = if c[2] == "3" { 3 } else if c[2] == "9" { 9 } else if c[2] == "6" { 6 } else { -4 }
+		let mut m = interp.New(prog, 1000000)
+		let r = interp.Run(&m, []interp.V{s(a), s(b), interp.IntV(n)})
+		assert r.Kind == interp.RValue
+		let e1 = "T" + a + "F0"
+		let inner = "T" + b + "T\(n)" + (if n > 5 { "" } else { "." })
+		let x = if n >= 0 { 0 } else { n }
+		let kid = e1 + "/T" + b + "cF0/" + e1 + "/T" + b + "pF0"
+		assert r.V.S == "FF0|"+e1+"|"+inner+"|"+e1+"|"+e1+"\(x)|"+kid+"|"+e1+"|FF0"
 	}
 	true
 }

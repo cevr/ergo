@@ -32,6 +32,7 @@ runtime/v1/exec/exec_pty_mem.go	memRunning.detachRunning	handshake: waits for en
 runtime/v1/exec/exec_pty_unix.go	execSpawnWithPTYOS	no task: reaper goroutine of a PTY-spawned detached program waits for exit status collection
 runtime/v1/exec/exec_pty_unix.go	execOnStop	no task: stop and close watcher goroutine interrupts pollable FD read with past deadline
 runtime/v1/exec/exec_pty_unix.go	execWaitDetachedOS	host: waits for tracked detached child exit or task stop
+runtime/v1/exec/exec_pty_unix.go	execPollDetachedOS	host: an ended tracked child's exit record, closed by its reap goroutine when cmd.Wait returns (at once for a PTY child; within WaitDelay for Detach; until the streams close for ExecSpawn: follow-up EXEC-REAPER-RECORDS-THE-EXIT-AT-THE-KERNEL-REAP)
 runtime/v1/exec/exec_pty_linux.go	awaitFDReadableOS	no task: stop and close watcher goroutine writes one byte to self-pipe to wake EpollWait
 runtime/v1/exec/exec_pty_linux.go	awaitPidfdLinux	no task: stop watcher goroutine writes one byte to self-pipe to wake EpollWait on pidfd
 runtime/v1/exec/exec_pty_linux.go	awaitDetachedPollFallback	host: bounded adaptive poll fallback when pidfd_open is unavailable

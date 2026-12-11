@@ -4,6 +4,7 @@ import compiler/check/store
 import compiler/syntax
 import dense
 import option
+import strings
 
 // boundRow is the error row errs of the call x's signature ops with each
 // row parameter E bound where an argument binds it (the Go checker's
@@ -52,4 +53,12 @@ func boundRow(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[sy
 		}
 	}
 	out
+}
+
+// ArgumentBindsRowParameter: an argument binds the row parameter its
+// parameter's error row is, so run(fb) fails B and is unhandled in a
+// let (boundRow).
+law ArgumentBindsRowParameter(n int) {
+	let src = "type B {}\nfunc fb() int fails B { fail B{} }\nfunc run[E](f func() int fails E) int fails E { try f() }\nfunc G() int {\n\tlet v = run(fb)\n\tv\n}\n"
+	diagLines(src) == []string{"\(strings.Index(src, "run(fb)")) S105"}
 }

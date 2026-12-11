@@ -1,0 +1,370 @@
+// The resolver: a deterministic highest-satisfying npm-style graph
+// resolution over a Registry. A package is placed at the root when its
+// key is free, reuses the highest compatible already-placed copy when
+// one satisfies a new edge, and is nested under its dependent (npm's
+// scoped key) when the root copy does not satisfy the edge.
+
+import maps
+import option
+import slices
+import strings
+
+// Release is one published version of a package: what it needs (range
+// texts by package name) and its integrity hash.
+type Release { Name string, V Version, Deps Map[string, string], Integrity string }
+
+// RegistryError is a package the registry does not know.
+type RegistryError { Pkg string, Reason string }
+
+// Registry is a registry of releases, newest first per package.
+type Registry {
+	Versions(pkg string) []Release fails RegistryError,
+
+	// ReleasesAreNewestFirst: a package's releases come back in
+	// non-increasing version order, each naming the package asked
+	// for, or the package is unknown.
+	law ReleasesAreNewestFirst(pkg string) {
+		let rs = Versions(pkg) catch {
+		case RegistryError:
+			return true
+		}
+		for i in 1..rs.Len() {
+			if CompareVersion(rs[i-1].V, rs[i].V) < 0 {
+				return false
+			}
+			if rs[i].Name != pkg {
+				return false
+			}
+		}
+		true
+	},
+}
+
+// MemoryRegistry is an in-memory Registry over held releases.
+type MemoryRegistry { ByName Map[string, []Release] } implements Registry
+
+// NewMemoryRegistry is the in-memory registry of releases, each
+// package's releases sorted newest first.
+func NewMemoryRegistry(releases []Release) MemoryRegistry {
+	let mut byName = Map[string, []Release]{}
+	for r in releases {
+		let have = match byName.Get(r.Name) {
+		case option.Some[[]Release] as rs:
+			rs.Value
+		case option.None:
+			[]Release{}
+		}
+		let mut grown = []Release{}
+		for x in have {
+			grown = grown.Append(x)
+		}
+		byName[r.Name] = grown.Append(r)
+	}
+	let mut sorted = Map[string, []Release]{}
+	for name, rs in byName {
+		sorted[name] = slices.SortFunc(rs, func(x Release, y Release) int { CompareVersion(y.V, x.V) })
+	}
+	MemoryRegistry{ByName: sorted}
+}
+
+// Versions is every release of pkg, newest first.
+func Versions(m MemoryRegistry, pkg string) []Release fails RegistryError {
+	match m.ByName.Get(pkg) {
+	case option.Some[[]Release] as rs:
+		rs.Value
+	case option.None:
+		RegistryError{Pkg: pkg, Reason: "no such package"}
+	}
+}
+
+// LockDep is one resolved dependency edge of an entry.
+type LockDep { Name string, Range string, Key string, Version Version }
+
+// LockEntry is one placed package, at its scoped key.
+type LockEntry { Key string, Name string, Version Version, Integrity string, Deps []LockDep }
+
+// LockGraph is a resolution: entries sorted by key, each entry's deps
+// sorted by name then key.
+type LockGraph { Entries []LockEntry }
+
+// Unsolvable is a package no placement keeps: the range names no
+// release, or the edge would close a cycle.
+type Unsolvable { Package string, Reason string }
+
+func keyFor(scope string, name string) string {
+	if scope == "" {
+		return "node_modules/" + name
+	}
+	scope + "/node_modules/" + name
+}
+
+func parentScope(scope string) string {
+	let at = strings.LastIndex(scope, "/node_modules/")
+	if at < 0 {
+		return ""
+	}
+	scope.Slice(0, at)
+}
+
+// nameOfKey is the package name a placed key holds.
+func nameOfKey(key string) string {
+	let at = strings.LastIndex(key, "/node_modules/")
+	if at >= 0 {
+		return key.Slice(at+14, key.Len())
+	}
+	if strings.HasPrefix(key, "node_modules/") {
+		return key.Slice(13, key.Len())
+	}
+	key
+}
+
+func scopesOf(scope string) []string {
+	let mut out = []string{}
+	let mut s = scope
+	for {
+		out = out.Append(s)
+		if s == "" {
+			return out
+		}
+		s = parentScope(s)
+	}
+}
+
+// work is one edge to place: the dependent's placed key ("" for the
+// root), the chain of package names above it, and the want.
+type work { Scope string, Chain []string, Name string, RangeText string }
+
+func sortedNames(m Map[string, string]) []string { slices.Sorted(maps.Keys(m)) }
+
+func chainHas(chain []string, name string) bool {
+	for c in chain {
+		if c == name {
+			return true
+		}
+	}
+	false
+}
+
+func depLess(a LockDep, b LockDep) int {
+	let c = strings.Compare(a.Name, b.Name)
+	if c != 0 {
+		return c
+	}
+	strings.Compare(a.Key, b.Key)
+}
+
+// Resolve chooses, for every root dependency and transitively for
+// every dependency of every chosen release, the highest release that
+// satisfies its range. Packages are taken in name order, so the graph
+// does not depend on map insertion order. A want already satisfied by
+// a placed copy on the way to the root reuses that copy; a want the
+// root copy cannot satisfy is nested under its dependent. A want that
+// would close a cycle, or that no release satisfies, fails
+// Unsolvable; an unknown package fails RegistryError.
+func Resolve(rootDeps Map[string, string]) LockGraph fails Unsolvable | BadSemver | RegistryError needs Registry {
+	let mut selected = Map[string, Release]{}
+	let mut edges = Map[string, []LockDep]{}
+	let mut queue = []work{}
+	for name in sortedNames(rootDeps) {
+		match rootDeps.Get(name) {
+		case option.Some[string] as r:
+			queue = queue.Append(work{Scope: "", Chain: []string{}, Name: name, RangeText: r.Value})
+		case option.None:
+		}
+	}
+	let mut i = 0
+	for i < queue.Len() {
+		let w = queue[i]
+		i += 1
+		if chainHas(w.Chain, w.Name) {
+			return Unsolvable{Package: w.Name, Reason: "a dependency cycle through " + w.Name}
+		}
+		let rng = try ParseRange(w.RangeText)
+		let mut placeKey = ""
+		let mut placed = Release{Name: "", V: Version{Major: 0, Minor: 0, Patch: 0, Pre: ""}, Deps: Map[string, string]{}, Integrity: ""}
+		let mut fresh = false
+		// Reuse a placed copy on the scopes from the dependent to
+		// the root that already satisfies this want.
+		for scope in scopesOf(w.Scope) {
+			let k = keyFor(scope, w.Name)
+			match selected.Get(k) {
+			case option.Some[Release] as hit:
+				if SatisfiesRange(rng, hit.Value.V) {
+					placeKey = k
+					placed = hit.Value
+				}
+			case option.None:
+			}
+			if placeKey != "" {
+				break
+			}
+		}
+		if placeKey == "" {
+			let releases = try Registry.Versions(w.Name)
+			let mut kept = []Release{}
+			for rel in releases {
+				if SatisfiesRange(rng, rel.V) {
+					kept = kept.Append(rel)
+				}
+			}
+			if kept.Len() == 0 {
+				return Unsolvable{Package: w.Name, Reason: "no version satisfies " + w.RangeText}
+			}
+			let best = slices.SortFunc(kept, func(x Release, y Release) int { CompareVersion(y.V, x.V) })[0]
+			let rootKey = keyFor("", w.Name)
+			match selected.Get(rootKey) {
+			case option.None:
+				placeKey = rootKey
+			case option.Some[Release]:
+				placeKey = keyFor(w.Scope, w.Name)
+				match selected.Get(placeKey) {
+				case option.Some[Release]:
+					return Unsolvable{Package: w.Name, Reason: "no place keeps " + w.RangeText}
+				case option.None:
+				}
+			}
+			placed = best
+			fresh = true
+			selected[placeKey] = best
+		}
+		if w.Scope != "" {
+			let have = match edges.Get(w.Scope) {
+			case option.Some[[]LockDep] as ds:
+				ds.Value
+			case option.None:
+				[]LockDep{}
+			}
+			edges[w.Scope] = have.Append(LockDep{Name: w.Name, Range: w.RangeText, Key: placeKey, Version: placed.V})
+		}
+		if fresh {
+			let mut chain = []string{}
+			for c in w.Chain {
+				chain = chain.Append(c)
+			}
+			chain = chain.Append(w.Name)
+			for depName in sortedNames(placed.Deps) {
+				match placed.Deps.Get(depName) {
+				case option.Some[string] as dr:
+					queue = queue.Append(work{Scope: placeKey, Chain: chain, Name: depName, RangeText: dr.Value})
+				case option.None:
+				}
+			}
+		}
+	}
+	let mut entries = []LockEntry{}
+	for key in slices.Sorted(maps.Keys(selected)) {
+		match selected.Get(key) {
+		case option.Some[Release] as hit:
+			let rel = hit.Value
+			let mut deps = []LockDep{}
+			match edges.Get(key) {
+			case option.Some[[]LockDep] as ds:
+				deps = slices.SortFunc(ds.Value, depLess)
+			case option.None:
+			}
+			entries = entries.Append(LockEntry{Key: key, Name: rel.Name, Version: rel.V, Integrity: rel.Integrity, Deps: deps})
+		case option.None:
+		}
+	}
+	LockGraph{Entries: entries}
+}
+
+let genNames = []string{"alpha", "beta", "gamma", "delta"}
+let genRanges = []string{"^1.0.0", "~1.2.0", ">=1.0.0 <2.0.0", "*", "^2.0.0", "1.x", ">=1.0.0"}
+let genVersions = []string{"1.0.0", "1.2.0", "2.0.0"}
+
+func versionOfText(text string) Version {
+	ParseVersion(text) catch {
+	case BadSemver:
+		Version{Major: 0, Minor: 0, Patch: 0, Pre: ""}
+	}
+}
+
+// genRegistry is a seeded registry: every package has the same three
+// versions; each release wants one other package at a seeded range.
+func genRegistry(seed int) MemoryRegistry {
+	let mut releases = []Release{}
+	for i in 0..genNames.Len() {
+		for j in 0..genVersions.Len() {
+			let name = genNames[i]
+			let target = genNames[posMod(i+1+j+seed, genNames.Len())]
+			let mut deps = Map[string, string]{}
+			if target != name {
+				deps[target] = genRanges[posMod(seed+i*2+j, genRanges.Len())]
+			}
+			let v = genVersions[j]
+			releases = releases.Append(Release{Name: name, V: versionOfText(v), Deps: deps, Integrity: "sha512-" + name + "-" + v})
+		}
+	}
+	NewMemoryRegistry(releases)
+}
+
+func genRoot(seed int, flip bool) Map[string, string] {
+	let want1 = genRanges[posMod(seed, genRanges.Len())]
+	let want2 = genRanges[posMod(seed+3, genRanges.Len())]
+	let mut m = Map[string, string]{}
+	if flip {
+		m["gamma"] = want2
+		m["alpha"] = want1
+		return m
+	}
+	m["alpha"] = want1
+	m["gamma"] = want2
+	m
+}
+
+// ResolvedGraphSatisfiesEveryRange: when Resolve succeeds over a
+// seeded registry, every edge of the graph (and every root want)
+// satisfies its range and names the placed version, and resolving the
+// same wants inserted in the other order gives the identical graph.
+// A clean Unsolvable, BadSemver or RegistryError is honest.
+law ResolvedGraphSatisfiesEveryRange(seed int) {
+	let reg = genRegistry(seed)
+	let root = genRoot(seed, false)
+	let g = with context { Registry: reg } {
+		Resolve(root) catch {
+		case Unsolvable | BadSemver | RegistryError:
+			return true
+		}
+	}
+	if FormatLock(g) == "" {
+		return false
+	}
+	let mut byKey = Map[string, Version]{}
+	for e in g.Entries {
+		byKey[e.Key] = e.Version
+	}
+	for name, want in root {
+		let rootKey = keyFor("", name)
+		match byKey.Get(rootKey) {
+		case option.Some[Version] as v:
+			if !Matches(want, v.Value) {
+				return false
+			}
+		case option.None:
+			return false
+		}
+	}
+	for e in g.Entries {
+		for d in e.Deps {
+			if !Matches(d.Range, d.Version) {
+				return false
+			}
+			match byKey.Get(d.Key) {
+			case option.Some[Version] as v:
+				if v.Value != d.Version {
+					return false
+				}
+			case option.None:
+				return false
+			}
+		}
+	}
+	let again = with context { Registry: reg } {
+		Resolve(genRoot(seed, true)) catch {
+		case Unsolvable | BadSemver | RegistryError:
+			return false
+		}
+	}
+	FormatLock(again) == FormatLock(g)
+}

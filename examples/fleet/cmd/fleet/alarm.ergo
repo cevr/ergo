@@ -1,0 +1,63 @@
+import fs
+import github.com/cevr/ergo/modules/fleet/alarm
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/objstore/file
+import github.com/cevr/ergo/modules/objstore/objstore
+import io
+import option
+import os
+import time
+
+// alarmCase is the case of one durable cell alarm on the file store in
+// dir: node a serves c, schedules an alarm due now and only then
+// acknowledges it, and the same holder adopts and fires it, once. It
+// prints the scheduled alarm, the due listing, and the fired payload.
+func alarmCase(files fs.Host, dir string) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let store = file.New(files, dir, 10s)
+	let cell = try cellC()
+	with context { owner.Ownership: bucket.New(store), time.Clock: time.NewHost() } {
+		let h0 = owner.Start("a", fleetConfig) catch {
+		case owner.StillLeased:
+			return fail("a is still leased on " + dir)
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		let (h, served) = owner.Serve(h0, cell) catch {
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		if !served {
+			return fail("a does not serve c on " + dir)
+		}
+		let dueMs = time.Clock.Now().Milliseconds()
+		let scheduled = alarm.Schedule(store, h, cell, dueMs, "wake") catch {
+		case alarm.Deposed:
+			return fenced("a was deposed before the alarm committed")
+		case alarm.NotOwner:
+			return fail("a does not own c")
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		io.Console.Println("scheduled cell=\(scheduled.Cell) epoch=\(scheduled.Epoch) due=\(scheduled.DueMs) payload=\(scheduled.Payload)")
+		let due = alarm.Due(store, dueMs) catch {
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		io.Console.Println("due=\(due.Len())")
+		let (_, fired) = alarm.AdoptAndFire(store, h, cell, dueMs) catch {
+		case alarm.Deposed:
+			return fenced("a was deposed before the alarm fired")
+		case alarm.NotOwner:
+			return fail("a does not own c")
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		match fired {
+		case option.Some{f}:
+			io.Console.Println("fired=\(f.Payload)")
+		case option.None:
+			io.Console.Println("fired=none")
+		}
+	}
+}

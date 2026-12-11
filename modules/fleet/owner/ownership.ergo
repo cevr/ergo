@@ -120,8 +120,11 @@ type Prefix { HasBase bool, Base State, Segs []Write }
 // StillLeased is a Start while the node's last lease is still live.
 type StillLeased { Name Name, Until int64 }
 
-// LeaseExpired is a Renew past the holder's own deadline, or after
-// another process took the node's name. The node self-fences.
+// LeaseExpired is a Renew past the holder's own deadline, after
+// another process took the node's name, or fenced by the node's renewal
+// watchdog: a write-lock holder stalled past its bound with a waiter
+// behind it, or a store response skewed past Config.Skew (route's
+// RenewDue). The node self-fences.
 type LeaseExpired { Name Name }
 
 // NotServing is a write on a cell the node does not serve, before its

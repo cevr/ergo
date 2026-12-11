@@ -68,6 +68,198 @@ func OwnMarks(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
 	Sorted(out)
 }
 
+// ownLines is OwnMarks' lines ("CODE MESSAGE") on the one-file package src.
+func ownLines(src string) []string {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let mut out = []string{}
+	for d in OwnMarks(s, k, t) {
+		out = out.Append(d.Code + " " + d.Message)
+	}
+	out
+}
+
+// OwnMarkedCalleeAdmitsAResource: [T own] admits a resource (tparam-own).
+test OwnMarkedCalleeAdmitsAResource {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc keep[T own](x own T) T { x }\n\nfunc f(r Res) { keep(r) }\n"
+	assert ownLines(src).Len() == 0
+}
+
+// CloserTypeIsAResourceToAnUnmarkedCallee: a type implementing Closer bound
+// to an unmarked parameter is S108 (R1).
+test CloserTypeIsAResourceToAnUnmarkedCallee {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc pass[T](x T) T { x }\n\nfunc f(r Res) { pass(r) }\n"
+	let lines = ownLines(src)
+	assert lines.Len() == 1 && strings.Contains(lines[0], "pass cannot take Res as its T")
+}
+
+// CallerOwnParameterIsAResourceToAnUnmarkedCallee: a value of the caller's
+// own parameter bound to an unmarked one is S108.
+test CallerOwnParameterIsAResourceToAnUnmarkedCallee {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc pass[T](x T) T { x }\n\nfunc give[T own](x own T) T { pass(x) }\n"
+	let lines = ownLines(src)
+	assert lines.Len() == 1 && strings.Contains(lines[0], "pass cannot take T as its T")
+}
+
+// RecordHoldingAResourceIsAResource: a record a field of which holds a
+// resource holds one (R13).
+test RecordHoldingAResourceIsAResource {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc pass[T](x T) T { x }\n\ntype Holder { r Res }\n\nfunc f(h Holder) { pass(h) }\n"
+	let lines = ownLines(src)
+	assert lines.Len() == 1 && strings.Contains(lines[0], "pass cannot take Holder as its T")
+}
+
+// UnionVariantHoldingAResourceIsAResource: a union a variant of which holds
+// a resource holds one (R13).
+test UnionVariantHoldingAResourceIsAResource {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc pass[T](x T) T { x }\n\ntype Either = Left { r Res } | Right { n int }\n\nfunc f(e Either) { pass(e) }\n"
+	let lines = ownLines(src)
+	assert lines.Len() == 1 && strings.Contains(lines[0], "pass cannot take Either as its T")
+}
+
+// UnionNamedMemberHoldingAResourceIsAResource: a union whose member is
+// named by its type (Res | Empty) holds one when that member does.
+test UnionNamedMemberHoldingAResourceIsAResource {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc pass[T](x T) T { x }\n\ntype Empty {}\n\ntype Held = Res | Empty\n\nfunc f(h Held) { pass(h) }\n"
+	let lines = ownLines(src)
+	assert lines.Len() == 1 && strings.Contains(lines[0], "pass cannot take Held as its T")
+}
+
+// CloserEmbeddingOperationTypeIsAResource: an operation type embedding
+// Closer ({ ..Closer }) has its Close, so it holds a resource.
+test CloserEmbeddingOperationTypeIsAResource {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc pass[T](x T) T { x }\n\ntype Closes { ..Closer }\n\nfunc f(c Closes) { pass(c) }\n"
+	let lines = ownLines(src)
+	assert lines.Len() == 1 && strings.Contains(lines[0], "pass cannot take Closes as its T")
+}
+
+// LanguageOptionHoldingAResourceIsAResource: option.Option and go.Ref of a
+// resource hold one, as their parameters are marked own (GEN9-GENERAL).
+test LanguageOptionHoldingAResourceIsAResource {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\ntype Plain { n int }\n"
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let table = []types.Foreign{types.Foreign{Qual: "option", Name: "Option", Arity: 1, Path: "option", Print: "option.Option", Key: "option.Option", Variants: []int{}}, types.Foreign{Qual: "go", Name: "Ref", Arity: 1, Path: "go", Print: "go.Ref", Key: "go.Ref", Variants: []int{}}}
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, table, []types.Iface{}, false)
+	let (infos, names) = typeInfos(k)
+	let res = resources(s, k, infos, names)
+	let resTy = match store.Lookup(s, "Res") {
+	case option.Some[dense.ID[store.Decl]] as d:
+		store.TNamed(&s, d.Value)
+	case option.None:
+		store.TBasic(&s, 0)
+	}
+	let plainTy = match store.Lookup(s, "Plain") {
+	case option.Some[dense.ID[store.Decl]] as d:
+		store.TNamed(&s, d.Value)
+	case option.None:
+		store.TBasic(&s, 0)
+	}
+	let optRes = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: 0}, []dense.ID[store.TKey]{resTy})
+	let optPlain = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: 0}, []dense.ID[store.TKey]{plainTy})
+	let refRes = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: 1}, []dense.ID[store.TKey]{resTy})
+	let refPlain = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: 1}, []dense.ID[store.TKey]{plainTy})
+	assert holds(s, k, res, []bool{}, optRes) && holds(s, k, res, []bool{}, refRes) && !holds(s, k, res, []bool{}, optPlain) && !holds(s, k, res, []bool{}, refPlain)
+}
+
+// InstanceArgumentHoldingAResourceIsAResource: an instance holds a resource
+// when a type argument does (Box[Res]).
+test InstanceArgumentHoldingAResourceIsAResource {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc pass[T](x T) T { x }\n\ntype Box[T own] { v T }\n\nfunc f(b Box[Res]) { pass(b) }\n"
+	let lines = ownLines(src)
+	assert lines.Len() == 1 && strings.Contains(lines[0], "pass cannot take Box[Res] as its T")
+}
+
+// CompositeHoldingAResourceIsAResource: a slice holding a resource holds
+// one when an element does.
+test CompositeHoldingAResourceIsAResource {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc pass[T](x T) T { x }\n\nfunc f(xs []Res) { pass(xs) }\n"
+	let lines = ownLines(src)
+	assert lines.Len() == 1 && strings.Contains(lines[0], "pass cannot take []Res as its T")
+}
+
+// UnmarkedTypeArgumentRefusesAResource: a resource as a written type
+// argument of an unmarked parameter is S108, as at a call (Cell[Res]).
+test UnmarkedTypeArgumentRefusesAResource {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\ntype Cell[T] { v T }\n\ntype Bad { a Cell[Res] }\n"
+	let lines = ownLines(src)
+	assert lines.Len() == 1 && strings.Contains(lines[0], "Cell cannot take Res as its T")
+}
+
+// OwnParameterAsUnmarkedTypeArgumentIsRefused: an own type parameter written
+// as an unmarked parameter's argument is S108 ([U own] Cell[U]).
+test OwnParameterAsUnmarkedTypeArgumentIsRefused {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\ntype Cell[T] { v T }\n\ntype Passed[U own] { c Cell[U] }\n"
+	let lines = ownLines(src)
+	assert lines.Len() == 1 && strings.Contains(lines[0], "Cell cannot take U as its T")
+}
+
+// MapTypeArgumentHoldingAResourceIsAResource: Map[K, V] written as a type
+// argument holds a resource when K or V does.
+test MapTypeArgumentHoldingAResourceIsAResource {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\ntype Cell[T] { v T }\n\ntype Keyed { a Cell[Map[string, Res]] }\n"
+	let lines = ownLines(src)
+	assert lines.Len() == 1 && strings.Contains(lines[0], "Cell cannot take Map[string, Res] as its T")
+}
+
+// MapKeyHoldingAResourceIsS112: a map key type that may hold a resource is
+// S112 (resources R40).
+test MapKeyHoldingAResourceIsS112 {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\ntype Box { r Res }\n\nfunc keyed(m Map[Box, int]) {}\n"
+	let lines = ownLines(src)
+	assert lines.Len() == 1 && strings.Contains(lines[0], "S112 map key type Box holds a resource")
+}
+
+// OwnMapKeyWithoutComparableConstraintIsNoS112: an own type parameter with
+// no comparable constraint as a map key is not S112, while the comparable
+// one is.
+test OwnMapKeyWithoutComparableConstraintIsNoS112 {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc keyed[T own comparable](x own T) T {\n\tlet m = Map[T, int]{}\n\tx\n}\n\nfunc keyedAny[T own](x own T) T {\n\tlet m = Map[T, int]{}\n\tx\n}\n"
+	let lines = ownLines(src)
+	assert lines.Len() == 1 && strings.Contains(lines[0], "S112 map key type T holds a resource")
+}
+
+// UnmarkedGenericUnionTypeArgumentRefusesAResource: an instance of an
+// unmarked generic union type that binds a resource is S108
+// (types.md Generics 9, PlainOpt[Res]).
+test UnmarkedGenericUnionTypeArgumentRefusesAResource {
+	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\ntype PlainSome[T] { Value T }\n\ntype MyNone {}\n\ntype PlainOpt[T] = PlainSome[T] | MyNone\n\ntype Bad { a PlainOpt[Res] }\n"
+	let lines = ownLines(src)
+	assert lines.Len() == 1 && strings.Contains(lines[0], "PlainOpt cannot take Res as its T")
+}
+
+// UnusedImportedResourceIsHeld: a let whose type is another package's
+// resource type is held for its release at scope end, not unused (R42),
+// while a plain unused let beside it is reported.
+test UnusedImportedResourceIsHeld {
+	let libSrc = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc Open() Res { Res{n: 1} }\n"
+	let libParsed = syntax.Parse(libSrc)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = expr.Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifcLib = types.Interface(sLib, []syntax.Parsed{libParsed}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
+	let libDep = expr.Dep{Path: "lib", S: sLib, K: kLib}
+	let deps = Map[string, Map[string, bool]]{"lib": Resources(sLib, kLib, Map[string, Map[string, bool]]{})}
+	let mainSrc = "import lib\n\nfunc f() int {\n\tlet r = lib.Open()\n\tlet plain = 1\n\t1\n}\n"
+	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let mainPs = bind.BuildParents(mainFiles)
+	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
+	let mut sMain = mainBound
+	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
+	let kMain = expr.WithDeps(k0, []expr.Dep{libDep})
+	let t = expr.Check(&sMain, kMain)
+	let got = Unused(mainFiles, sMain, mainU, mainPs, []string{}, Held(sMain, kMain, t, deps))
+	assert got.Len() == 1 && strings.Contains(got[0].Message, "plain")
+}
+
 // typeInfos is each type declaration of the package by its name, and the
 // names in declaration order.
 func typeInfos(k expr.Pkg) (Map[string, typeInfo], []string) {

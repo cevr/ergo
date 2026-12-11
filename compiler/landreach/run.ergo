@@ -1,0 +1,548 @@
+// Package landreach, run half: the reach command itself, the Ergo twin
+// of scripts/land/reach's run, trialChecks and recheckChecks. TrialChecks
+// and RecheckChecks are pure over a Graph, a guard table and changed
+// paths; Run binds them to a checkout on disk (the directory scanner
+// below), a git diff through exec.Runner and the reach flags and
+// REACH_* environment defaults, printing one scoped check line per
+// reach, CLEAN for a disjoint recheck, and exiting 0, 1 or 2 as the Go
+// program does. The law at the foot holds Run to that behaviour over an
+// in-memory tree and a scripted git.
+
+import exec
+import filepath
+import fs
+import fstest
+import io
+import maps
+import slices
+import strconv
+import strings
+
+// lrEnvOr is the Go envOr: env's value for name, or def when it is unset
+// or empty.
+func lrEnvOr(env Map[string, string], name string, def string) string {
+	let v = maps.GetOr(env, name, def)
+	if v == "" {
+		return def
+	}
+	v
+}
+
+// TrialChecks is trialChecks: every guard row a changed path matches, in
+// guard-then-path order with its first match's capture, deduplicated in
+// emission order, then one batched package check per module root over
+// the touched packages and their importers, unless ergoBin is "".
+func TrialChecks(g Graph, guards []Guard, paths []string, ergoBin string) []string {
+	let mut out = []string{}
+	for gd in guards {
+		let mut hit = false
+		for p in paths {
+			if !hit {
+				let (ok, capture) = MatchGuard(gd, p)
+				if ok {
+					hit = true
+					let line = ScopeLine(GuardCommand(gd, capture))
+					if !containsStr(out, line) {
+						out = out.Append(line)
+					}
+				}
+			}
+		}
+	}
+	if ergoBin != "" {
+		let mut dirs = []string{}
+		for d in ImporterClosure(g, TouchedDirs(paths)) {
+			if containsStr(g.Dirs, d) {
+				dirs = dirs.Append(d)
+			}
+		}
+		dirs = slices.Sort(dirs)
+		for line in PackageChecks(g, dirs, ergoBin) {
+			if !containsStr(out, line) {
+				out = out.Append(line)
+			}
+		}
+	}
+	out
+}
+
+// RecheckChecks is recheckChecks over already-listed paths: a guard row
+// fires only when both the head diff and the landed diff match it, with
+// the landed diff's first match supplying the capture, followed by the
+// package checks of RecheckDirs, unless ergoBin is "". Empty means the
+// landed diff is disjoint from the head's read closure: CLEAN.
+func RecheckChecks(g Graph, guards []Guard, headPaths []string, landedPaths []string, ergoBin string) []string {
+	let mut out = []string{}
+	for gd in guards {
+		let mut headHit = false
+		for p in headPaths {
+			if !headHit {
+				let (ok, _) = MatchGuard(gd, p)
+				if ok {
+					headHit = true
+				}
+			}
+		}
+		if headHit {
+			let mut hit = false
+			for p in landedPaths {
+				if !hit {
+					let (ok, capture) = MatchGuard(gd, p)
+					if ok {
+						hit = true
+						let line = ScopeLine(GuardCommand(gd, capture))
+						if !containsStr(out, line) {
+							out = out.Append(line)
+						}
+					}
+				}
+			}
+		}
+	}
+	if ergoBin == "" {
+		return out
+	}
+	for line in PackageChecks(g, RecheckDirs(g, headPaths, landedPaths), ergoBin) {
+		if !containsStr(out, line) {
+			out = out.Append(line)
+		}
+	}
+	out
+}
+
+// changedPaths is changed: the paths a git diff range changes, sorted,
+// or the Go error text for a failed git.
+func changedPaths(root string, rng string) ([]string, string) needs exec.Runner {
+	let cmd = exec.New("git", []string{"--no-optional-locks", "-C", root, "diff", "--name-only", "--no-renames", rng})
+	let res = exec.Runner.Run(cmd) catch {
+	case exec.NotFound as e:
+		return ([]string{}, "git diff " + rng + ": exec: " + strconv.Quote(e.Name) + ": executable file not found in $PATH")
+	case exec.Denied as e:
+		return ([]string{}, "git diff " + rng + ": exec: " + strconv.Quote(e.Name) + ": permission denied")
+	case exec.Failed as e:
+		return ([]string{}, "git diff " + rng + ": exec: " + strconv.Quote(e.Name) + ": " + e.Reason)
+	}
+	if res.Status != 0 {
+		return ([]string{}, "git diff " + rng + ": exit status " + strconv.Itoa(res.Status) + strings.TrimSpace(res.Stderr))
+	}
+	let mut paths = []string{}
+	for line in strings.Split(res.Stdout, "\n") {
+		let p = strings.TrimSpace(line)
+		if p != "" {
+			paths = paths.Append(p)
+		}
+	}
+	(slices.Sort(paths), "")
+}
+
+// lrScan is one scanGraph walk's harvest: the .ergo files and ergo.mod
+// files under the scanned roots, each a slash path relative to the
+// checkout root, and Err the first walk failure's text ("" when clean).
+type lrScan { Files []SourceFile, Mods []SourceFile, Err string }
+
+// lrSkippedDir reports whether scanGraph would not descend into name: a
+// .git, testdata, vendor or node_modules folder, or any dot or
+// underscore folder.
+func lrSkippedDir(name string) bool {
+	name == "testdata" || name == "vendor" || name == "node_modules" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
+}
+
+// lrScanDir walks one folder of the checkout at hostDir, whose path
+// relative to the root is relDir, collecting its .ergo and ergo.mod
+// files and recursing into subfolders scanGraph walks. A folder that
+// does not exist contributes nothing, as a missing source root does.
+func lrScanDir(hostDir string, relDir string) lrScan needs fs.Files {
+	let mut files = []SourceFile{}
+	let mut mods = []SourceFile{}
+	let names = fs.Files.ReadDir(hostDir) catch {
+	case fs.NotFound:
+		return lrScan{Files: files, Mods: mods, Err: ""}
+	case fs.Denied as e:
+		return lrScan{Files: files, Mods: mods, Err: e.Path + ": permission denied"}
+	case fs.Failed as e:
+		return lrScan{Files: files, Mods: mods, Err: e.Path + ": " + e.Reason}
+	}
+	for name in names {
+		if lrSkippedDir(name) {
+			continue
+		}
+		let hostPath = filepath.Join([]string{hostDir, name})
+		let relPath = relDir + "/" + name
+		if name == "ergo.mod" {
+			let text = fs.Files.ReadFile(hostPath) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				""
+			}
+			mods = mods.Append(SourceFile{Path: relPath, Text: text})
+			continue
+		}
+		if strings.HasSuffix(name, ".ergo") {
+			let text = fs.Files.ReadFile(hostPath) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				""
+			}
+			files = files.Append(SourceFile{Path: relPath, Text: text})
+			continue
+		}
+		let info = fs.Files.Stat(hostPath) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if info.Dir {
+			let child = lrScanDir(hostPath, relPath)
+			if child.Err != "" {
+				return lrScan{Files: files, Mods: mods, Err: child.Err}
+			}
+			for f in child.Files {
+				files = files.Append(f)
+			}
+			for m in child.Mods {
+				mods = mods.Append(m)
+			}
+		}
+	}
+	lrScan{Files: files, Mods: mods, Err: ""}
+}
+
+// lrScanGraph is scanGraph: the walks of compiler, std, modules and
+// examples under root, harvested as BuildGraph inputs.
+func lrScanGraph(root string) lrScan needs fs.Files {
+	let mut files = []SourceFile{}
+	let mut mods = []SourceFile{}
+	for top in []string{"compiler", "std", "modules", "examples"} {
+		let child = lrScanDir(filepath.Join([]string{root, top}), top)
+		if child.Err != "" {
+			return lrScan{Files: files, Mods: mods, Err: child.Err}
+		}
+		for f in child.Files {
+			files = files.Append(f)
+		}
+		for m in child.Mods {
+			mods = mods.Append(m)
+		}
+	}
+	lrScan{Files: files, Mods: mods, Err: ""}
+}
+
+// lrLoadGuards is loadGuards: the guard table at path, or the Go error
+// text for an unreadable or malformed table.
+func lrLoadGuards(path string) ([]Guard, string) needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound as e:
+		return ([]Guard{}, "open " + e.Path + ": no such file or directory")
+	case fs.Denied as e:
+		return ([]Guard{}, "open " + e.Path + ": permission denied")
+	case fs.Failed as e:
+		return ([]Guard{}, "open " + e.Path + ": " + e.Reason)
+	}
+	let guards = ParseGuards(path, text) catch {
+	case BadGuard as e:
+		return ([]Guard{}, e.Message)
+	}
+	(guards, "")
+}
+
+// lrUsage is the flag summary the Go program prints for a bad flag or
+// -h, on standard error.
+func lrUsage() string {
+		"Usage of reach:\n" +
+		"  -diff string\n" +
+		"\t\tthe trial diff BASE..HEAD\n" +
+		"  -ergo string\n" +
+		"\t\tthe ergo binary the importer checks run (default \"bin/ergo\")\n" +
+		"  -head-diff string\n" +
+		"\t\twith -recheck: the head's diff BASE..HEAD\n" +
+		"  -landed-diff string\n" +
+		"\t\twith -recheck: the landed diff MAIN..TRIAL\n" +
+		"  -recheck\n" +
+		"\t\tjudge a landed diff against a head's read closure\n" +
+		"  -root string\n" +
+		"\t\tthe checkout (default \".\")\n" +
+		"  -tsv string\n" +
+		"\t\tthe guard table (default <root>/scripts/land/reach.tsv)\n"
+}
+
+// Run is the reach command: args are its flags over env's REACH_*
+// defaults, and the result is its exit code. It prints the scoped
+// checks a trial diff reaches, or for -recheck the checks in the
+// intersection of a landed diff with a head's read closure and CLEAN
+// when that intersection is empty.
+func Run(args []string, env Map[string, string]) int needs exec.Runner | fs.Files | io.Stdout | io.Stderr {
+	let mut root = lrEnvOr(env, "REACH_ROOT", ".")
+	let mut tsv = maps.GetOr(env, "REACH_TSV", "")
+	let mut diff = maps.GetOr(env, "REACH_DIFF", "")
+	let mut ergoBin = lrEnvOr(env, "REACH_ERGO", "bin/ergo")
+	let mut recheck = false
+	let mut headDiff = ""
+	let mut landedDiff = ""
+	let mut parseErr = ""
+	let mut positional = ""
+	let mut stopped = false
+	let mut i = 0
+	for i < args.Len() && parseErr == "" && positional == "" {
+		let arg = args[i]
+		i = i + 1
+		if stopped {
+			positional = arg
+			continue
+		}
+		if arg == "--" {
+			stopped = true
+			continue
+		}
+		if arg == "-h" || arg == "--help" || arg == "-help" {
+			parseErr = "help"
+			continue
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			positional = arg
+			continue
+		}
+		let mut body = arg
+		if strings.HasPrefix(body, "--") {
+			body = strings.Slice(body, 2, body.Len())
+		} else {
+			body = strings.Slice(body, 1, body.Len())
+		}
+		let mut name = body
+		let mut value = ""
+		let mut hasValue = false
+		for j in 0..body.Len() {
+			if body[j] == byte('=') && !hasValue {
+				name = strings.Slice(body, 0, j)
+				value = strings.Slice(body, j+1, body.Len())
+				hasValue = true
+			}
+		}
+		if name == "recheck" {
+			if hasValue {
+				let parsed = strconv.ParseBool(value) catch {
+				case strconv.Malformed:
+					parseErr = "invalid value " + strconv.Quote(value) + " for flag -recheck: parse error"
+					false
+				}
+				recheck = parsed
+			} else {
+				recheck = true
+			}
+			continue
+		}
+		if name != "root" && name != "tsv" && name != "diff" && name != "ergo" && name != "head-diff" && name != "landed-diff" {
+			parseErr = "flag provided but not defined: -" + name
+			continue
+		}
+		if !hasValue {
+			if i < args.Len() {
+				value = args[i]
+				i = i + 1
+				hasValue = true
+			} else {
+				parseErr = "flag needs an argument: -" + name
+			}
+		}
+		if parseErr != "" {
+			continue
+		}
+		if name == "root" {
+			root = value
+		} else if name == "tsv" {
+			tsv = value
+		} else if name == "diff" {
+			diff = value
+		} else if name == "ergo" {
+			ergoBin = value
+		} else if name == "head-diff" {
+			headDiff = value
+		} else if name == "landed-diff" {
+			landedDiff = value
+		}
+	}
+	if parseErr == "help" {
+		io.Stderr.Eprint(lrUsage())
+		return 2
+	}
+	if parseErr != "" {
+		io.Stderr.Eprintln(parseErr)
+		io.Stderr.Eprint(lrUsage())
+		return 2
+	}
+	if positional != "" {
+		io.Stderr.Eprintln("reach: unexpected argument " + strconv.Quote(positional))
+		return 2
+	}
+	if tsv == "" {
+		tsv = filepath.Join([]string{root, "scripts/land/reach.tsv"})
+	}
+	let (guards, guardErr) = lrLoadGuards(tsv)
+	if guardErr != "" {
+		io.Stderr.Eprintln("reach: " + guardErr)
+		return 1
+	}
+	let scan = lrScanGraph(root)
+	if scan.Err != "" {
+		io.Stderr.Eprintln("reach: " + scan.Err)
+		return 1
+	}
+	let g = BuildGraph(scan.Mods, scan.Files)
+	if recheck {
+		if headDiff == "" || landedDiff == "" {
+			io.Stderr.Eprintln("reach: -recheck needs -head-diff BASE..HEAD and -landed-diff MAIN..TRIAL")
+			return 2
+		}
+		let (headPaths, headErr) = changedPaths(root, headDiff)
+		if headErr != "" {
+			io.Stderr.Eprintln("reach: " + headErr)
+			return 1
+		}
+		let (landedPaths, landedErr) = changedPaths(root, landedDiff)
+		if landedErr != "" {
+			io.Stderr.Eprintln("reach: " + landedErr)
+			return 1
+		}
+		let lines = RecheckChecks(g, guards, headPaths, landedPaths, ergoBin)
+		if lines.Len() == 0 {
+			io.Stdout.Println("CLEAN")
+			return 0
+		}
+		for line in lines {
+			io.Stdout.Println(line)
+		}
+		return 0
+	}
+	if diff == "" {
+		io.Stderr.Eprintln("reach: needs -diff BASE..HEAD (or -recheck)")
+		return 2
+	}
+	let (paths, pathsErr) = changedPaths(root, diff)
+	if pathsErr != "" {
+		io.Stderr.Eprintln("reach: " + pathsErr)
+		return 1
+	}
+	for line in TrialChecks(g, guards, paths, ergoBin) {
+		io.Stdout.Println(line)
+	}
+	0
+}
+
+// lrPut writes one fixture file into mem, making its folder first.
+func lrPut(mem fstest.Memory, path string, text string) bool {
+	mem.MkdirAll(dirOf(path)) catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile(path, text) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	true
+}
+
+// lrGitScript is the exec.Script whose git diff of each range in outputs
+// prints that range's text, as changed lists it.
+func lrGitScript(outputs Map[string, string]) exec.Script {
+	let mut results = Map[string, exec.Result]{}
+	for rng, out in outputs {
+		let cmd = exec.New("git", []string{"--no-optional-locks", "-C", "/ws", "diff", "--name-only", "--no-renames", rng})
+		results[exec.Key(cmd)] = exec.Result{Status: 0, Stdout: out, Stderr: ""}
+	}
+	exec.Script{Results: results}
+}
+
+// lrRun binds Run to mem, script and one Recorder over both streams and
+// returns its exit code and everything it wrote.
+func lrRun(args []string, env Map[string, string], mem fstest.Memory, script exec.Script) (int, string) {
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: script,
+		fs.Files:    mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+	} {
+		Run(args, env)
+	}
+	(code, rec.Text())
+}
+
+// lrExpectedTrial is the trial output over lrFixture's tree for a trial
+// diff touching the widget, seed and std/widget/gen paths: the two
+// guard lines (the duplicated third row deduplicated), then one scoped
+// package line per folder of the importer closure of the touched seeds.
+func lrExpectedTrial(nm string, ergoBin string) string {
+	let scoped8 = "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 "
+	let dirs = slices.Sort([]string{"compiler/mid", "compiler/" + nm, "compiler/seed", "compiler/top", "compiler/widget", "std/widget"})
+	let mut out = scoped8 + "go test ./compiler/widget/...\n"
+	out = out + scoped8 + "check-gen widget\n"
+	for d in dirs {
+		out = out + scoped8 + "env CI=1 " + ergoBin + " check " + d + "\n"
+	}
+	out
+}
+
+// ReachRunTrialAndRecheckMatchGo: Run over an in-memory checkout (a seed
+// package imported by a seeded extra package, a widget package the
+// trial touches, a std capture guard, and dot/underscore folders the
+// scanner skips) with a scripted git matches scripts/land/reach: trial
+// mode prints the guard rows then the closure's package checks, a
+// disjoint recheck prints CLEAN, an intersecting recheck prints only
+// the guards both diffs match and the packages they share, REACH_*
+// environment supplies every default, an empty -ergo drops the package
+// checks, and a usage error or a missing diff exits 2.
+law ReachRunTrialAndRecheckMatchGo(seed uint64) {
+	let names = []string{"aaa", "mid2", "zzz"}
+	let nm = names[int(seed%uint64(names.Len()))]
+	let mem = fstest.NewMemory()
+	let tsv = "# reaching guards\n\ncompiler/widget/**\tgo test ./compiler/widget/...\nstd/*/gen.ergo\tcheck-gen {1}\nstd/*/gen.ergo\tcheck-gen {1}\n"
+	let puts = []bool{
+		lrPut(mem, "/ws/scripts/land/reach.tsv", tsv),
+		lrPut(mem, "/ws/compiler/seed/seed.ergo", "func Seed() int { 0 }\n"),
+		lrPut(mem, "/ws/compiler/mid/mid.ergo", "import compiler/seed\n"),
+		lrPut(mem, "/ws/compiler/top/top.ergo", "import compiler/mid\n"),
+		lrPut(mem, "/ws/compiler/"+nm+"/"+nm+".ergo", "import compiler/seed\n"),
+		lrPut(mem, "/ws/compiler/widget/widget.ergo", "func Widget() int { 0 }\n"),
+		lrPut(mem, "/ws/compiler/other/other.ergo", "func Other() int { 0 }\n"),
+		lrPut(mem, "/ws/std/widget/gen.ergo", "func Gen() int { 0 }\n"),
+		lrPut(mem, "/ws/compiler/_under/u.ergo", "import compiler/seed\n"),
+		lrPut(mem, "/ws/compiler/.hidden/h.ergo", "import compiler/seed\n"),
+		lrPut(mem, "/ws/compiler/nb2/testdata/fixture.ergo", "import compiler/seed\n"),
+	}
+	for ok in puts {
+		if !ok {
+			return false
+		}
+	}
+	let trialOut = "compiler/widget/widget.ergo\nstd/widget/gen.ergo\ncompiler/seed/seed.ergo\n"
+	let trialScript = lrGitScript(Map[string, string]{"B..T": trialOut})
+	let (trialCode, trialText) = lrRun([]string{"-root", "/ws", "-diff", "B..T"}, Map[string, string]{}, mem, trialScript)
+	if trialCode != 0 || trialText != lrExpectedTrial(nm, "bin/ergo") {
+		return false
+	}
+	let scoped8 = "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 "
+	let (noPkgCode, noPkgText) = lrRun([]string{"-root", "/ws", "-diff", "B..T", "-ergo", ""}, Map[string, string]{}, mem, trialScript)
+	if noPkgCode != 0 || noPkgText != scoped8+"go test ./compiler/widget/...\n"+scoped8+"check-gen widget\n" {
+		return false
+	}
+	let (envCode, envText) = lrRun([]string{}, Map[string, string]{"REACH_ROOT": "/ws", "REACH_DIFF": "B..T", "REACH_ERGO": "/opt/ergo"}, mem, trialScript)
+	if envCode != 0 || envText != lrExpectedTrial(nm, "/opt/ergo") {
+		return false
+	}
+	let cleanScript = lrGitScript(Map[string, string]{"B..H": "compiler/seed/seed.ergo\n", "M..T": "compiler/other/other.ergo\n"})
+	let (cleanCode, cleanText) = lrRun([]string{"-root", "/ws", "-recheck", "-head-diff", "B..H", "-landed-diff", "M..T"}, Map[string, string]{}, mem, cleanScript)
+	if cleanCode != 0 || cleanText != "CLEAN\n" {
+		return false
+	}
+	let hitScript = lrGitScript(Map[string, string]{"B..H": "compiler/seed/seed.ergo\nstd/widget/gen.ergo\n", "M..T": "compiler/top/top.ergo\nstd/widget/gen.ergo\n"})
+	let (hitCode, hitText) = lrRun([]string{"-root", "/ws", "-recheck", "-head-diff", "B..H", "-landed-diff", "M..T"}, Map[string, string]{}, mem, hitScript)
+	let wantHit = scoped8 + "check-gen widget\n" + scoped8 + "env CI=1 bin/ergo check compiler/top\n" + scoped8 + "env CI=1 bin/ergo check std/widget\n"
+	if hitCode != 0 || hitText != wantHit {
+		return false
+	}
+	let (bogusCode, _) = lrRun([]string{"-bogus"}, Map[string, string]{"REACH_ROOT": "/ws"}, mem, trialScript)
+	if bogusCode != 2 {
+		return false
+	}
+	let (noDiffCode, _) = lrRun([]string{}, Map[string, string]{"REACH_ROOT": "/ws"}, mem, trialScript)
+	if noDiffCode != 2 {
+		return false
+	}
+	true
+}

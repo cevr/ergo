@@ -247,7 +247,7 @@ func gatherReuse(root string, jobs []Job) (*reuseInputs, error) {
 	_, tools, _ := ergoSuites()
 	for _, name := range slices.Sorted(maps.Keys(suites)) {
 		s, _, ok := namedSuite(root, name)
-		if !ok || s.Command != nil || s.Module != "" || s.Tags != "" {
+		if !ok || s.Command != nil || s.Commands != nil || s.Module != "" || s.Tags != "" {
 			continue // every file
 		}
 		c := listed.testClosure(strings.TrimPrefix(s.Package, "./"))

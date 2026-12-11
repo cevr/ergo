@@ -1,0 +1,149 @@
+{
+  "about": "compiler/landreach: guard-table parsing, glob matching with captures, memory-scope wrapping and shell quoting (the pure-Ergo twin of scripts/land/reach).",
+  "mutants": [
+    {
+      "name": "landreach-guards-double-star-captures",
+      "origin": "LAND-REACH-GUARD-TABLE-AND-GLOB-MATCHER-ERGO-TWIN",
+      "file": "compiler/landreach/guards.ergo",
+      "decl": "globCaptures",
+      "from": "\t\tif seg != \"**\" && strings.Contains(seg, \"*\") {\n",
+      "to": "\t\tif strings.Contains(seg, \"*\") {\n",
+      "rule": "A '**' segment captures nothing, so a command naming {1} against a '**'-only glob is refused.",
+      "killers": [
+        "compiler/landreach:law:GuardGlobsCaptureAndScopeAsReach"
+      ]
+    },
+    {
+      "name": "landreach-guards-scope-wraps-twice",
+      "origin": "LAND-REACH-GUARD-TABLE-AND-GLOB-MATCHER-ERGO-TWIN",
+      "file": "compiler/landreach/guards.ergo",
+      "decl": "ScopeLine",
+      "from": "\tif strings.Contains(line, \"MemoryMax=\") {\n",
+      "to": "\tif strings.Contains(line, \"MemoryMax=never\") {\n",
+      "rule": "An already-scoped line naming MemoryMax= is returned unchanged instead of being wrapped a second time.",
+      "killers": [
+        "compiler/landreach:law:GuardGlobsCaptureAndScopeAsReach"
+      ]
+    },
+    {
+      "name": "landreach-guards-heavy-8g",
+      "origin": "LAND-REACH-GUARD-TABLE-AND-GLOB-MATCHER-ERGO-TWIN",
+      "file": "compiler/landreach/guards.ergo",
+      "decl": "ScopeLine",
+      "from": "\t\tmem = \"24G\"\n",
+      "to": "\t\tmem = \"8G\"\n",
+      "rule": "selfhostcheck and nb2agree lines run in the 24G scope, not the 8G one.",
+      "killers": [
+        "compiler/landreach:law:GuardGlobsCaptureAndScopeAsReach"
+      ]
+    },
+    {
+      "name": "landreach-guards-star-crosses-slash",
+      "origin": "LAND-REACH-GUARD-TABLE-AND-GLOB-MATCHER-ERGO-TWIN",
+      "file": "compiler/landreach/guards.ergo",
+      "decl": "matchInSeg",
+      "from": "\t\tfor pos+max < p.Len() && p[pos+max] != byte('/') {\n",
+      "to": "\t\tfor pos+max < p.Len() {\n",
+      "rule": "A '*' matches within one path component only, never across '/'.",
+      "killers": [
+        "compiler/landreach:law:GuardGlobsCaptureAndScopeAsReach"
+      ]
+    },
+    {
+      "name": "landgraph-transitive-hop-stopped",
+      "origin": "LAND-REACH-PACKAGE-GRAPH-AND-CLOSURE-ERGO-TWIN",
+      "file": "compiler/landreach/graph.ergo",
+      "decl": "ImporterClosure",
+      "from": "\tfor head < queue.Len() {\n",
+      "to": "\tfor head < queue.Len() && head < seeds.Len() {\n",
+      "rule": "ImporterClosure reaches the fixpoint: importers of importers at every hop are included, not only the seeds and their direct importers.",
+      "killers": [
+        "compiler/landreach:law:ImporterClosureAndRecheckMatchReach"
+      ]
+    },
+    {
+      "name": "landgraph-module-batch-split",
+      "origin": "LAND-REACH-PACKAGE-GRAPH-AND-CLOSURE-ERGO-TWIN",
+      "file": "compiler/landreach/graph.ergo",
+      "decl": "PackageChecks",
+      "from": "\t\tlet mut key = lgModRoot(g, d)\n",
+      "to": "\t\tlet mut key = d\n",
+      "rule": "PackageChecks batches one check line per module root, so two packages of one module are checked together, not one line per folder.",
+      "killers": [
+        "compiler/landreach:law:ImporterClosureAndRecheckMatchReach"
+      ]
+    },
+    {
+      "name": "landgraph-recheck-uses-direct-not-closure",
+      "origin": "LAND-REACH-PACKAGE-GRAPH-AND-CLOSURE-ERGO-TWIN",
+      "file": "compiler/landreach/graph.ergo",
+      "decl": "RecheckDirs",
+      "from": "\tlet closure = ImporterClosure(g, TouchedDirs(headPaths))\n",
+      "to": "\tlet closure = TouchedDirs(headPaths)\n",
+      "rule": "RecheckDirs intersects the landed packages with the head's full importer closure, so a landed change to a transitive importer is not CLEAN.",
+      "killers": [
+        "compiler/landreach:law:ImporterClosureAndRecheckMatchReach"
+      ]
+    },
+    {
+      "name": "landgraph-std-import-unresolved",
+      "origin": "LAND-REACH-PACKAGE-GRAPH-AND-CLOSURE-ERGO-TWIN",
+      "file": "compiler/landreach/graph.ergo",
+      "decl": "lgResolve",
+      "from": "\tif containsStr(g.Dirs, \"std/\"+target) {\n",
+      "to": "\tif containsStr(g.Dirs, \"std/\"+target) && false {\n",
+      "rule": "A short std import path resolves to std/<target>, so an 'import strings' style import reaches the std package it names.",
+      "killers": [
+        "compiler/landreach:law:ImporterClosureAndRecheckMatchReach"
+      ]
+    },
+    {
+      "name": "landreach-run-trial-unscoped-guard",
+      "origin": "LAND-REACH-COMMAND-ENTRY-IN-ERGO",
+      "file": "compiler/landreach/run.ergo",
+      "decl": "TrialChecks",
+      "from": "\t\t\t\t\tlet line = ScopeLine(GuardCommand(gd, capture))\n",
+      "to": "\t\t\t\t\tlet line = GuardCommand(gd, capture)\n",
+      "rule": "A trial guard line runs in its memory scope like every reach line, so a matched guard is printed scoped, not bare.",
+      "killers": [
+        "compiler/landreach:law:ReachRunTrialAndRecheckMatchGo"
+      ]
+    },
+    {
+      "name": "landreach-run-recheck-inverts-head-hit",
+      "origin": "LAND-REACH-COMMAND-ENTRY-IN-ERGO",
+      "file": "compiler/landreach/run.ergo",
+      "decl": "RecheckChecks",
+      "from": "\t\tif headHit {\n",
+      "to": "\t\tif !headHit {\n",
+      "rule": "A recheck guard fires only when the head diff matches it, so a guard the head never read stays silent however the landed diff matches.",
+      "killers": [
+        "compiler/landreach:law:ReachRunTrialAndRecheckMatchGo"
+      ]
+    },
+    {
+      "name": "landreach-run-env-ergo-default-dropped",
+      "origin": "LAND-REACH-COMMAND-ENTRY-IN-ERGO",
+      "file": "compiler/landreach/run.ergo",
+      "decl": "Run",
+      "from": "\tlet mut ergoBin = lrEnvOr(env, \"REACH_ERGO\", \"bin/ergo\")\n",
+      "to": "\tlet mut ergoBin = lrEnvOr(env, \"REACH_ERGO\", \"\")\n",
+      "rule": "Without -ergo the invocation still checks packages with bin/ergo by default, so REACH_ERGO unset does not drop the package checks.",
+      "killers": [
+        "compiler/landreach:law:ReachRunTrialAndRecheckMatchGo"
+      ]
+    },
+    {
+      "name": "landreach-run-recheck-clean-word",
+      "origin": "LAND-REACH-COMMAND-ENTRY-IN-ERGO",
+      "file": "compiler/landreach/run.ergo",
+      "decl": "Run",
+      "from": "\t\t\tio.Stdout.Println(\"CLEAN\")\n",
+      "to": "\t\t\tio.Stdout.Println(\"clean\")\n",
+      "rule": "A disjoint recheck prints exactly CLEAN, the word land.sh greps for, not a lowercase variant.",
+      "killers": [
+        "compiler/landreach:law:ReachRunTrialAndRecheckMatchGo"
+      ]
+    }
+  ]
+}

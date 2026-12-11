@@ -2,8 +2,6 @@ import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/sqlite/sqlite
-import filepath
-import go os
 import option
 import sql
 import sync
@@ -59,9 +57,9 @@ func NewStore() Store needs go.Foreign {
 
 // NewWALStore opens a fresh file-backed WAL SQLite Store for native contract-law runs.
 func NewWALStore() WALStore needs go.Foreign {
-	let dir = os.MkdirTemp("", "atlas-sqlite-wal-*") catch {
-	case go.Error as e:
-		return WALStore{db: option.None, err: "mkdirtemp: " + e.Text, dir: ""}
+	let dir = sqlite.TempDir("atlas-sqlite-wal-*") catch {
+	case sql.Other as e:
+		return WALStore{db: option.None, err: "mkdirtemp: " + e.Message, dir: ""}
 	}
 	let st = Open(dir + "/law.db") catch {
 	case memory.StoreFailed as e:
@@ -84,12 +82,9 @@ func Close(s Store) fails memory.StoreFailed needs go.Foreign {
 
 // removeWALDir removes dir and everything in it through a root opened on its parent, so a WALStore's directory goes with the store that owns it.
 func removeWALDir(dir string) needs go.Foreign {
-	if dir == "" {
-		return
+	if dir != "" {
+		sqlite.RemoveTempDir(dir)
 	}
-	let root = os.OpenRoot(filepath.Dir(dir)) catch { case go.Error: return }
-	root.RemoveAll(filepath.Base(dir)) catch { case go.Error: }
-	root.Close() catch { case go.Error: }
 }
 
 // CloseWAL closes the underlying SQLite connection pool of WALStore.
@@ -128,17 +123,7 @@ func CheckCloseRemovesDir(_ goWalStoreChecks) bool needs go.Foreign {
 }
 
 func walDirMissing(dir string) bool needs go.Foreign {
-	let root = os.OpenRoot(filepath.Dir(dir)) catch {
-	case go.Error as e:
-		return os.IsNotExist(e)
-	}
-	let _ = root.Lstat(filepath.Base(dir)) catch {
-	case go.Error as e:
-		root.Close() catch { case go.Error: }
-		return os.IsNotExist(e)
-	}
-	root.Close() catch { case go.Error: }
-	false
+	sqlite.TempDirMissing(dir)
 }
 
 func checkWalStoreCloseRemovesDir() bool needs go.Foreign {

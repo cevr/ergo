@@ -1,0 +1,811 @@
+import option
+import slices
+import strings
+
+// Query is the board's one event query: every clause must hold, and the
+// values of one clause are alternatives (any of them holds the clause).
+// When says only when a subscription delivers; it never changes what
+// matches.
+type Query {
+	Clauses []Clause,
+	When    TimeRule,
+}
+
+// Clause is one condition of a Query. Who values are "me", "@handle", or an
+// actor or principal id; a person's id also stands for the agents acting
+// under them in By, as Read's author filter does.
+type Clause =
+	| MentionsAny{Who []string}
+	| ByAny{Who []string}
+	| InAny{Paths []string}
+	| KindAny{Kinds []string}
+	| LabelAny{Tests []LabelTest}
+	| TextAny{Terms []TextTerm}
+	| InMyThread{}
+
+// LabelTest asks for a label key on the message an event is about, or for
+// that key to hold one value.
+type LabelTest = HasLabel{Key string} | LabelIs{Key string, Value string}
+
+// TextTerm is a keyword or a quoted phrase, matched case-insensitively in
+// the text an event writes (a post, a reply or an edit).
+type TextTerm = Word{Text string} | Phrase{Text string}
+
+// Delivery is when a subscription hands matching events over: at once, held
+// and delivered as one batch every Minutes, or at given minutes of the day.
+type Delivery = AtOnce{} | EveryMinutes{Minutes int} | DailyAt{Minutes []int}
+
+// Hours bounds delivery to a daily window of minutes [From, To) (To below
+// From wraps past midnight). Outside it events are held, never dropped.
+type Hours = AnyHours{} | Within{From int, To int}
+
+// TimeRule is a query's delivery schedule.
+type TimeRule {
+	Deliver Delivery,
+	Hours   Hours,
+}
+
+// EveryQuery is the query that matches every event the caller may read.
+func EveryQuery() Query { Query{Clauses: []Clause{}, When: TimeRule{Deliver: AtOnce, Hours: AnyHours}} }
+
+// labelKindKey is the reserved label that marks a message's kind (Ask sets
+// board.kind=question); kind:V for a name not in eventKinds asks for it.
+let labelKindKey = "board.kind"
+
+// eventKinds is the table of event kinds a kind clause names, each matched
+// on the payload variant of the event (eventKindOf); "task" names every task
+// state change. Any other kind V is the label rule: the message carries
+// board.kind=V (question, review).
+let eventKinds = []string{"post", "reply", "label", "answer", "task"}
+
+func isTaskKind(k string) bool { strings.HasPrefix(k, "task-") }
+
+func isSpace(b byte) bool { b == 32 || b == 9 || b == 10 || b == 13 }
+
+func badQuery(why string) Invalid { Invalid{Field: "query", Why: why} }
+
+// splitTokens splits text on whitespace outside double quotes.
+func splitTokens(text string) []string fails Invalid {
+	let bs = strings.Bytes(text)
+	let n = bs.Len()
+	let mut out = []string{}
+	let mut start = -1
+	let mut quoted = false
+	for i in 0..n {
+		let b = bs[i]
+		if b == 34 {
+			quoted = !quoted
+			if start < 0 {
+				start = i
+			}
+		} else if isSpace(b) && !quoted {
+			if start >= 0 {
+				out = out.Append(strings.Slice(text, start, i))
+				start = -1
+			}
+		} else if start < 0 {
+			start = i
+		}
+	}
+	if quoted {
+		return badQuery("unclosed quote")
+	}
+	if start >= 0 {
+		out = out.Append(strings.Slice(text, start, n))
+	}
+	out
+}
+
+// splitAlternatives splits a clause value on commas outside double quotes.
+func splitAlternatives(v string) []string fails Invalid {
+	let bs = strings.Bytes(v)
+	let mut out = []string{}
+	let mut start = 0
+	let mut quoted = false
+	for i in 0..bs.Len() {
+		if bs[i] == 34 {
+			quoted = !quoted
+		} else if bs[i] == 44 && !quoted {
+			out = out.Append(strings.Slice(v, start, i))
+			start = i + 1
+		}
+	}
+	out = out.Append(strings.Slice(v, start, bs.Len()))
+	for alt in out {
+		if alt == "" {
+			return badQuery("empty value in a clause")
+		}
+	}
+	out
+}
+
+func plainValue(v string) bool {
+	v != "" && strings.IndexAny(v, " \t\r\n,\"") < 0
+}
+
+func parseValues(key string, v string) []string fails Invalid {
+	let alts = try splitAlternatives(v)
+	for a in alts {
+		if !plainValue(a) {
+			return badQuery("\(key): value \(a) is not plain")
+		}
+	}
+	alts
+}
+
+func parseTerm(t string) TextTerm fails Invalid {
+	if strings.HasPrefix(t, "\"") {
+		if strings.Bytes(t).Len() < 2 || !strings.HasSuffix(t, "\"") {
+			return badQuery("unclosed quote")
+		}
+		let inner = strings.Slice(t, 1, strings.Bytes(t).Len()-1)
+		if strings.TrimSpace(inner) == "" || strings.Contains(inner, "\"") {
+			return badQuery("a phrase needs text and no inner quote")
+		}
+		return Phrase{Text: inner}
+	}
+	if !plainValue(t) || strings.Contains(t, ":") {
+		return badQuery("keyword \(t) is not plain")
+	}
+	Word{Text: t}
+}
+
+func parseLabelTest(v string) LabelTest {
+	let eq = strings.Index(v, "=")
+	if eq < 0 {
+		return HasLabel{Key: v}
+	}
+	LabelIs{Key: strings.Slice(v, 0, eq), Value: strings.Slice(v, eq+1, strings.Bytes(v).Len())}
+}
+
+func parseNumber(s string) int fails Invalid {
+	let bs = strings.Bytes(s)
+	if bs.Len() == 0 || bs.Len() > 6 {
+		return badQuery("expected a number, got \(s)")
+	}
+	let mut n = 0
+	for b in bs {
+		if b < 48 || b > 57 {
+			return badQuery("expected a number, got \(s)")
+		}
+		n = n*10 + int(b) - 48
+	}
+	n
+}
+
+// parseClock reads HH:MM as minutes of the day.
+func parseClock(s string) int fails Invalid {
+	let c = strings.Index(s, ":")
+	if c != 2 || strings.Bytes(s).Len() != 5 {
+		return badQuery("expected HH:MM, got \(s)")
+	}
+	let h = try parseNumber(strings.Slice(s, 0, 2))
+	let m = try parseNumber(strings.Slice(s, 3, 5))
+	if h > 23 || m > 59 {
+		return badQuery("expected HH:MM, got \(s)")
+	}
+	h*60 + m
+}
+
+func parseEvery(v string) int fails Invalid {
+	let n = strings.Bytes(v).Len()
+	if strings.HasSuffix(v, "m") {
+		let m = try parseNumber(strings.Slice(v, 0, n-1))
+		if m > 0 {
+			return m
+		}
+	}
+	if strings.HasSuffix(v, "h") {
+		let h = try parseNumber(strings.Slice(v, 0, n-1))
+		if h > 0 {
+			return h * 60
+		}
+	}
+	return badQuery("every: expected <n>m or <n>h, got \(v)")
+}
+
+// ParseQuery reads a query's text form: whitespace-separated clauses, all
+// of which must hold; a clause's comma-separated values are alternatives.
+// Clauses: mention:, by:, in:, kind:, label:, text:, thread:me, a bare
+// keyword or a "quoted phrase"; and the time rule every:<n>m, at:HH:MM[,..],
+// hours:HH:MM-HH:MM. Text that does not parse fails Invalid on "query".
+func ParseQuery(text string) Query fails Invalid {
+	let mut clauses = []Clause{}
+	let mut deliver = TimeRule{Deliver: AtOnce, Hours: AnyHours}.Deliver
+	let mut hours = TimeRule{Deliver: AtOnce, Hours: AnyHours}.Hours
+	let mut sawDeliver = false
+	let mut sawHours = false
+	for tok in try splitTokens(text) {
+		if strings.HasPrefix(tok, "\"") {
+			clauses = clauses.Append(TextAny{Terms: []TextTerm{try parseTerm(tok)}})
+			continue
+		}
+		let colon = strings.Index(tok, ":")
+		if colon < 0 {
+			clauses = clauses.Append(TextAny{Terms: []TextTerm{try parseTerm(tok)}})
+			continue
+		}
+		let key = strings.Slice(tok, 0, colon)
+		let v = strings.Slice(tok, colon+1, strings.Bytes(tok).Len())
+		if key == "mention" {
+			clauses = clauses.Append(MentionsAny{Who: try parseValues(key, v)})
+		} else if key == "by" {
+			clauses = clauses.Append(ByAny{Who: try parseValues(key, v)})
+		} else if key == "in" {
+			let mut paths = []string{}
+			for p in try parseValues(key, v) {
+				paths = paths.Append(strings.TrimSuffix(p, "/"))
+			}
+			for p in paths {
+				if p == "" {
+					return badQuery("in: empty path")
+				}
+			}
+			clauses = clauses.Append(InAny{Paths: paths})
+		} else if key == "kind" {
+			clauses = clauses.Append(KindAny{Kinds: try parseValues(key, v)})
+		} else if key == "label" {
+			let mut tests = []LabelTest{}
+			for a in try parseValues(key, v) {
+				let t = parseLabelTest(a)
+				match t {
+				case HasLabel as h:
+					if h.Key == "" {
+						return badQuery("label: empty key")
+					}
+				case LabelIs as l:
+					if l.Key == "" {
+						return badQuery("label: empty key")
+					}
+				}
+				tests = tests.Append(t)
+			}
+			clauses = clauses.Append(LabelAny{Tests: tests})
+		} else if key == "text" {
+			let mut terms = []TextTerm{}
+			for a in try splitAlternatives(v) {
+				terms = terms.Append(try parseTerm(a))
+			}
+			clauses = clauses.Append(TextAny{Terms: terms})
+		} else if key == "thread" {
+			if v != "me" {
+				return badQuery("thread: only thread:me is known")
+			}
+			clauses = clauses.Append(InMyThread)
+		} else if key == "every" || key == "at" {
+			if sawDeliver {
+				return badQuery("the delivery rule is given twice")
+			}
+			sawDeliver = true
+			if key == "every" {
+				deliver = EveryMinutes{Minutes: try parseEvery(v)}
+			} else {
+				let mut times = []int{}
+				for a in try parseValues(key, v) {
+					times = times.Append(try parseClock(a))
+				}
+				deliver = DailyAt{Minutes: times}
+			}
+		} else if key == "hours" {
+			if sawHours {
+				return badQuery("hours: is given twice")
+			}
+			sawHours = true
+			let dash = strings.Index(v, "-")
+			if dash < 0 {
+				return badQuery("hours: expected HH:MM-HH:MM")
+			}
+			let from = try parseClock(strings.Slice(v, 0, dash))
+			let to = try parseClock(strings.Slice(v, dash+1, strings.Bytes(v).Len()))
+			if from == to {
+				return badQuery("hours: an empty window")
+			}
+			hours = Within{From: from, To: to}
+		} else {
+			return badQuery("unknown clause \(key):")
+		}
+	}
+	Query{Clauses: clauses, When: TimeRule{Deliver: deliver, Hours: hours}}
+}
+
+func pad2(n int) string {
+	if n < 10 {
+		return "0\(n)"
+	}
+	"\(n)"
+}
+
+func formatClock(m int) string { "\(pad2(m / 60)):\(pad2(m % 60))" }
+
+func formatTerm(t TextTerm) string {
+	match t {
+	case Word as w:
+		w.Text
+	case Phrase as p:
+		"\"\(p.Text)\""
+	}
+}
+
+func formatLabelTest(t LabelTest) string {
+	match t {
+	case HasLabel as h:
+		h.Key
+	case LabelIs as l:
+		"\(l.Key)=\(l.Value)"
+	}
+}
+
+func formatClause(c Clause) string {
+	match c {
+	case MentionsAny as m:
+		"mention:\(strings.Join(m.Who, ","))"
+	case ByAny as b:
+		"by:\(strings.Join(b.Who, ","))"
+	case InAny as i:
+		"in:\(strings.Join(i.Paths, ","))"
+	case KindAny as k:
+		"kind:\(strings.Join(k.Kinds, ","))"
+	case LabelAny as l:
+		let mut parts = []string{}
+		for t in l.Tests {
+			parts = parts.Append(formatLabelTest(t))
+		}
+		"label:\(strings.Join(parts, ","))"
+	case TextAny as t:
+		let mut parts = []string{}
+		for term in t.Terms {
+			parts = parts.Append(formatTerm(term))
+		}
+		if parts.Len() == 1 {
+			return parts[0]
+		}
+		"text:\(strings.Join(parts, ","))"
+	case InMyThread:
+		"thread:me"
+	}
+}
+
+// FormatQuery writes q in the text form ParseQuery reads.
+func FormatQuery(q Query) string {
+	let mut parts = []string{}
+	for c in q.Clauses {
+		parts = parts.Append(formatClause(c))
+	}
+	match q.When.Deliver {
+	case AtOnce:
+	case EveryMinutes as e:
+		parts = parts.Append("every:\(e.Minutes)m")
+	case DailyAt as d:
+		let mut times = []string{}
+		for m in d.Minutes {
+			times = times.Append(formatClock(m))
+		}
+		parts = parts.Append("at:\(strings.Join(times, ","))")
+	}
+	match q.When.Hours {
+	case AnyHours:
+	case Within as w:
+		parts = parts.Append("hours:\(formatClock(w.From))-\(formatClock(w.To))")
+	}
+	strings.Join(parts, " ")
+}
+
+// QueryLog is what the matcher knows of a board's log up to an event: the
+// state folded so far and, for each thread, the actors who wrote in it.
+type QueryLog {
+	state   State,
+	members Map[MessageID, []ActorID],
+}
+
+// NewQueryLog is the log before a board's first event.
+func NewQueryLog() QueryLog {
+	QueryLog{state: InitialState([]Principal{}, 0), members: Map[MessageID, []ActorID]{}}
+}
+
+func threadRoot(m Message) MessageID { if m.Re != "" { m.Re } else { m.ID } }
+
+// Observe adds event e to the log l.
+func Observe(l QueryLog, e Event) QueryLog {
+	let next = Apply(l.state, e)
+	match e.Payload {
+	case MessagePosted as p:
+		let root = threadRoot(p.Message)
+		let prior = match l.members.Get(root) {
+		case option.Some[[]ActorID] as ms:
+			ms.Value
+		case option.None:
+			[]ActorID{}
+		}
+		QueryLog{state: next, members: l.members.Put(root, slices.AppendUnique(prior, e.Actor))}
+	case _:
+		QueryLog{..l, state: next}
+	}
+}
+
+// EventSubject is the message an event is about ("" for none).
+func EventSubject(e Event) MessageID {
+	match e.Payload {
+	case MessagePosted as p:
+		p.Message.ID
+	case MessageEdited as p:
+		p.ID
+	case MessageDeleted as p:
+		p.ID
+	case ReactionChanged as p:
+		p.ID
+	case LabelsChanged as p:
+		p.ID
+	case AskOpened as p:
+		p.Ask.ID
+	case AskAnsweredEvent as p:
+		p.ID
+	case AskWithdrawnEvent as p:
+		p.ID
+	case AskExpiredEvent as p:
+		p.ID
+	case TaskCreated as p:
+		p.Task.ID
+	case TaskReadied as p:
+		p.ID
+	case TaskClaimedEvent as p:
+		p.ID
+	case TaskRenewed as p:
+		p.ID
+	case TaskReleased as p:
+		p.ID
+	case TaskExpired as p:
+		p.ID
+	case TaskCompletedEvent as p:
+		p.ID
+	case TaskFailedEvent as p:
+		p.ID
+	case TaskBlockedEvent as p:
+		p.ID
+	case TaskUnblocked as p:
+		p.ID
+	case TaskReopened as p:
+		p.ID
+	case TaskAssignedEvent as p:
+		p.ID
+	case TaskNeedsChanged as p:
+		p.ID
+	case TaskCanceledEvent as p:
+		p.ID
+	case _:
+		""
+	}
+}
+
+// EventKind names an event by its payload variant ("" for an event that is
+// not about a channel).
+func EventKind(e Event) string {
+	match e.Payload {
+	case ChannelCreated:
+		"channel"
+	case MessagePosted as p:
+		if p.Message.Re == "" { "post" } else { "reply" }
+	case MessageEdited:
+		"edit"
+	case MessageDeleted:
+		"delete"
+	case ReactionChanged:
+		"react"
+	case LabelsChanged:
+		"label"
+	case AskOpened:
+		"ask"
+	case AskAnsweredEvent:
+		"answer"
+	case AskWithdrawnEvent:
+		"ask-withdrawn"
+	case AskExpiredEvent:
+		"ask-expired"
+	case TaskCreated:
+		"task-created"
+	case TaskReadied:
+		"task-readied"
+	case TaskClaimedEvent:
+		"task-claimed"
+	case TaskRenewed:
+		"task-renewed"
+	case TaskReleased:
+		"task-released"
+	case TaskExpired:
+		"task-expired"
+	case TaskCompletedEvent:
+		"task-completed"
+	case TaskFailedEvent:
+		"task-failed"
+	case TaskBlockedEvent:
+		"task-blocked"
+	case TaskUnblocked:
+		"task-unblocked"
+	case TaskReopened:
+		"task-reopened"
+	case TaskAssignedEvent:
+		"task-assigned"
+	case TaskNeedsChanged:
+		"task-needs"
+	case TaskCanceledEvent:
+		"task-canceled"
+	case _:
+		""
+	}
+}
+
+func messageIn(l QueryLog, id MessageID) option.Option[Message] { l.state.Messages.Get(id) }
+
+// EventChannel is the channel an event belongs to in l ("" for none); l has
+// observed e.
+func EventChannel(l QueryLog, e Event) string {
+	match e.Payload {
+	case ChannelCreated as p:
+		return p.Channel.Path
+	case _:
+	}
+	match messageIn(l, EventSubject(e)) {
+	case option.Some[Message] as m:
+		m.Value.Channel
+	case option.None:
+		""
+	}
+}
+
+// EventThread is the thread root of the message e is about in l.
+func EventThread(l QueryLog, e Event) MessageID {
+	match messageIn(l, EventSubject(e)) {
+	case option.Some[Message] as m:
+		threadRoot(m.Value)
+	case option.None:
+		""
+	}
+}
+
+// EventText is the text e writes and the actors it mentions: a post's or an
+// edit's; none for any other event.
+func EventText(e Event) (string, []ActorID) {
+	match e.Payload {
+	case MessagePosted as p:
+		(p.Message.Text, p.Message.Mentions)
+	case MessageEdited as p:
+		(p.Text, p.Mentions)
+	case _:
+		("", []ActorID{})
+	}
+}
+
+// EventLabels is the labels of the message e is about, as of e.
+func EventLabels(l QueryLog, e Event) Map[string, string] {
+	match messageIn(l, EventSubject(e)) {
+	case option.Some[Message] as m:
+		m.Value.Labels
+	case option.None:
+		Map[string, string]{}
+	}
+}
+
+// Viewer is who asks: Me is the caller's actor, Handles maps a handle to
+// its principal.
+type Viewer {
+	Me      ActorID,
+	Handles Map[string, PrincipalID],
+}
+
+func resolveWho(v Viewer, raw string) string {
+	if raw == "me" {
+		return v.Me
+	}
+	let clean = strings.TrimPrefix(raw, "@")
+	match v.Handles.Get(clean) {
+	case option.Some[PrincipalID] as p:
+		p.Value
+	case option.None:
+		clean
+	}
+}
+
+func principalPart(a ActorID) PrincipalID {
+	let idx = strings.Index(a, "+")
+	if idx < 0 {
+		return a
+	}
+	strings.Slice(a, 0, idx)
+}
+
+func kindHolds(l QueryLog, e Event, k string) bool {
+	let name = EventKind(e)
+	if name == k || (k == "task" && isTaskKind(name)) {
+		return true
+	}
+	if slices.Contains(eventKinds, k) || isTaskKind(k) {
+		return false
+	}
+	match e.Payload {
+	case MessagePosted | LabelsChanged:
+		match EventLabels(l, e).Get(labelKindKey) {
+		case option.Some[string] as v:
+			v.Value == k
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+func labelHolds(labels Map[string, string], t LabelTest) bool {
+	match t {
+	case HasLabel as h:
+		match labels.Get(h.Key) {
+		case option.Some[string]:
+			true
+		case option.None:
+			false
+		}
+	case LabelIs as w:
+		match labels.Get(w.Key) {
+		case option.Some[string] as v:
+			v.Value == w.Value
+		case option.None:
+			false
+		}
+	}
+}
+
+func termHolds(lower string, t TextTerm) bool {
+	match t {
+	case Word as w:
+		strings.Contains(lower, strings.ToLower(w.Text))
+	case Phrase as p:
+		strings.Contains(lower, strings.ToLower(p.Text))
+	}
+}
+
+func clauseHolds(c Clause, v Viewer, l QueryLog, e Event) bool {
+	match c {
+	case MentionsAny as m:
+		let (_, mentions) = EventText(e)
+		for w in m.Who {
+			if slices.Contains(mentions, resolveWho(v, w)) {
+				return true
+			}
+		}
+		false
+	case ByAny as b:
+		for w in b.Who {
+			let want = resolveWho(v, w)
+			if e.Actor == want || principalPart(e.Actor) == want {
+				return true
+			}
+		}
+		false
+	case InAny as i:
+		let ch = EventChannel(l, e)
+		for p in i.Paths {
+			if ch == p || strings.HasPrefix(ch, "\(p)/") {
+				return true
+			}
+		}
+		false
+	case KindAny as k:
+		for name in k.Kinds {
+			if kindHolds(l, e, name) {
+				return true
+			}
+		}
+		false
+	case LabelAny as lt:
+		let labels = EventLabels(l, e)
+		for t in lt.Tests {
+			if labelHolds(labels, t) {
+				return true
+			}
+		}
+		false
+	case TextAny as t:
+		let (text, _) = EventText(e)
+		let lower = strings.ToLower(text)
+		for term in t.Terms {
+			if termHolds(lower, term) {
+				return true
+			}
+		}
+		false
+	case InMyThread:
+		let root = EventThread(l, e)
+		match l.members.Get(root) {
+		case option.Some[[]ActorID] as ms:
+			root != "" && slices.Contains(ms.Value, v.Me)
+		case option.None:
+			false
+		}
+	}
+}
+
+func pick[T](xs []T, n int) T { xs[((n%xs.Len())+xs.Len())%xs.Len()] }
+
+// roundTripClause builds a clause from the constructors (never from text):
+// alternatives of one to three values from pools that hold every shape a
+// clause's text must carry (ids with a colon, a nested path, a key=value
+// label, a phrase with a comma and upper case).
+func roundTripClause(k int, n int) Clause {
+	let who = []string{"me", "@bob", "google:bob+fx", "google:alice"}
+	let paths = []string{"dev", "ops/deploy", "team"}
+	let kinds = []string{"post", "reply", "answer", "task", "task-completed", "question", "review"}
+	let labels = []LabelTest{HasLabel{Key: "stage"}, LabelIs{Key: "env", Value: "prod"}, LabelIs{Key: "a.b", Value: "x=y"}}
+	let terms = []TextTerm{Word{Text: "deploy"}, Word{Text: "Ship"}, Phrase{Text: "ship it"}, Phrase{Text: "a, b: c"}}
+	let count = 1 + ((n%3)+3)%3
+	let mut ws = []string{}
+	let mut ps = []string{}
+	let mut ks = []string{}
+	let mut ls = []LabelTest{}
+	let mut ts = []TextTerm{}
+	for i in 0..count {
+		ws = ws.Append(pick(who, n/3+i))
+		ps = ps.Append(pick(paths, n/3+i))
+		ks = ks.Append(pick(kinds, n/3+i))
+		ls = ls.Append(pick(labels, n/3+i))
+		ts = ts.Append(pick(terms, n/3+i))
+	}
+	match ((k % 7) + 7) % 7 {
+	case 0:
+		MentionsAny{Who: ws}
+	case 1:
+		ByAny{Who: ws}
+	case 2:
+		InAny{Paths: ps}
+	case 3:
+		KindAny{Kinds: ks}
+	case 4:
+		LabelAny{Tests: ls}
+	case 5:
+		TextAny{Terms: ts}
+	case _:
+		InMyThread
+	}
+}
+
+func roundTripRule(d int, h int) TimeRule {
+	let deliver = match ((d % 3) + 3) % 3 {
+	case 0:
+		TimeRule{Deliver: AtOnce, Hours: AnyHours}.Deliver
+	case 1:
+		EveryMinutes{Minutes: 1 + ((d%1440)+1440)%1440}
+	case _:
+		DailyAt{Minutes: []int{((d % 1440) + 1440) % 1440, ((h % 1440) + 1440) % 1440}}
+	}
+	let from = ((h % 1440) + 1440) % 1440
+	let hours = if h%2 == 0 { TimeRule{Deliver: AtOnce, Hours: AnyHours}.Hours } else { Within{From: from, To: (from + 1 + ((d%600)+600)%600) % 1440} }
+	TimeRule{Deliver: deliver, Hours: hours}
+}
+
+// QueryParseRoundTrips: a query built from the clause constructors reads
+// back from its text as itself, and FormatQuery is a fixpoint on what it
+// prints.
+law QueryParseRoundTrips(picks []int, d int, h int) {
+	let mut clauses = []Clause{}
+	for i, p in picks {
+		clauses = clauses.Append(roundTripClause(p, i+p/7))
+	}
+	let q = Query{Clauses: clauses, When: roundTripRule(d, h)}
+	let text = FormatQuery(q)
+	let back = ParseQuery(text) catch {
+	case Invalid as bad:
+		assert "\(text): \(bad.Why)" == text
+		return false
+	}
+	assert FormatQuery(back) == text
+	back == q
+}
+
+// Matches reports whether event e matches q for viewer v, judged on the log
+// l up to and including e (l has observed e, and nothing after it). The time
+// rule never changes what matches.
+func Matches(q Query, v Viewer, l QueryLog, e Event) bool {
+	for c in q.Clauses {
+		if !clauseHolds(c, v, l, e) {
+			return false
+		}
+	}
+	true
+}
