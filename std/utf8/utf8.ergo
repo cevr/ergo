@@ -5,12 +5,26 @@
 // AppendRune until their import go form counts within 1.02 of the body
 // (std-go-share.txt names why).
 
+import go strings
 import go unicode
 import go unicode/utf8
 
 // RuneCount is the number of runes in s. Each byte of an invalid sequence
 // counts as one rune (U+FFFD), as in Go.
 func RuneCount(s string) int { utf8.RuneCountInString(s) }
+
+// RuneStrings is the text of each rune of s, in order: each part is the
+// bytes of one decoded rune, an invalid byte as its own part.
+func RuneStrings(s string) []string {
+	let mut out = []string{}
+	let mut at = 0
+	for at < s.Len() {
+		let d = DecodeRuneInString(s[at:])
+		out = out.Append(s.Slice(at, at+d.Size))
+		at = at + d.Size
+	}
+	out
+}
 
 // Decoded is the first rune of a text and its size in bytes: Go's two
 // results of DecodeRuneInString as one record.
@@ -86,6 +100,12 @@ law RuneCountOfConcat(a string, b string) { RuneCount(a+b) <= RuneCount(a)+RuneC
 // does not join a sequence before it, because its first byte is not a
 // continuation byte.
 law RuneCountAddsRune(s string) { RuneCount(s+"é") == RuneCount(s)+1 }
+
+// RuneStringsConcatenatesAndCounts: the rune texts of s join back to s,
+// and there is one part per rune RuneCount counts.
+law RuneStringsConcatenatesAndCounts(s string) {
+	strings.Join(RuneStrings(s), "") == s && RuneStrings(s).Len() == RuneCount(s)
+}
 
 // DecodeInvertsRuneText: decoding the text of a valid rune gives the rune
 // back, with its whole text as its size.

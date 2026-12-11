@@ -237,7 +237,7 @@ func layOutKept[S, E, D, F](d mut Driver[S, E, D, F], line float32) {
 // of its own fills the window under it. It is the style l had, when it
 // gave it room.
 func giveRoom(t mut layout.Tree, l layout.Id, height float32, row float32) option.Option[layout.Style] {
-	let b = boxOf(t, l)
+	let b = ui.BoxOf(t, l)
 	if b.H > 0 {
 		return option.None
 	}

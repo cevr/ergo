@@ -6,13 +6,13 @@
 
 import actor
 import machines
-import github.com/cevr/ergo/modules/cells/grid
 import option
 import queue
 import term
 import time
 import ui
 import ui/layout
+import utf8
 
 // Feed takes one key. It fails ui.Closed at the end of the input and on
 // Ctrl-C (Interrupt), which a raw terminal passes as a key.
@@ -102,7 +102,7 @@ func typed[E comparable, S, D, F](h mut Host[S, E, D, F], text string) fails act
 		return
 	case option.None:
 	}
-	for r in runesOf(text) {
+	for r in utf8.RuneStrings(text) {
 		if r == " " {
 			try press(h, " ")
 		} else {
@@ -390,12 +390,9 @@ func Settle[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped |
 	}
 }
 
-// runesOf is the text of each rune of s.
-func runesOf(s string) []string { grid.Runes(s) }
-
 // withoutLast is s without its last rune.
 func withoutLast(s string) string {
-	let rs = runesOf(s)
+	let rs = utf8.RuneStrings(s)
 	let mut out = ""
 	for i, r in rs {
 		if i < rs.Len()-1 {

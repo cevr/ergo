@@ -119,7 +119,7 @@ func LaidOf[S, E, D, F](d mut Driver[S, E, D, F], label string) option.Option[la
 	case option.Some[ui.Id[E]] as id:
 		match d.lids.Get(id.Value) {
 		case option.Some[layout.Id] as l:
-			option.Some{Value: boxOf(&d.tree, l.Value)}
+			option.Some{Value: ui.BoxOf(&d.tree, l.Value)}
 		case option.None:
 			option.None
 		}

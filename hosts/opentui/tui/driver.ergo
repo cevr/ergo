@@ -24,6 +24,7 @@ import queue
 import task
 import term
 import ui
+import utf8
 
 // Options are the host's choices: the cell (how many DIPs one cell is),
 // and whether Ctrl+C is a key the view takes (KeepInterrupt) instead of
@@ -541,7 +542,7 @@ func key[E comparable, S, D, F](d mut Driver[S, E, D, F], input screen.Input) fa
 
 // printable is whether a key name is a character a field takes: one
 // rune, not a functional key's name.
-func printable(name string) bool { runesOf(name).Len() == 1 && name != "\t" && name != "\r" }
+func printable(name string) bool { utf8.RuneStrings(name).Len() == 1 && name != "\t" && name != "\r" }
 
 // typed inserts text at the focused Input's caret, else gives each rune to OnKey.
 func typed[E comparable, S, D, F](d mut Driver[S, E, D, F], text string) fails actor.Stopped | ui.BadPatch | ScreenFailed needs go.Foreign {
@@ -555,7 +556,7 @@ func typed[E comparable, S, D, F](d mut Driver[S, E, D, F], text string) fails a
 		}
 	case _:
 	}
-	for r in runesOf(text) {
+	for r in utf8.RuneStrings(text) {
 		try step(d, ui.KeyDown{Press: ui.KeyPress{Name: r, Mods: modsOf(0)}})
 	}
 }
@@ -1010,7 +1011,7 @@ func serve[E comparable, S, D, F](d mut Driver[S, E, D, F]) fails actor.Stopped 
 // oneLine is text with its line breaks as spaces.
 func oneLine(text string) string {
 	let mut out = ""
-	for r in runesOf(text) {
+	for r in utf8.RuneStrings(text) {
 		out = out + (if r == "\n" || r == "\r" { " " } else { r })
 	}
 	out

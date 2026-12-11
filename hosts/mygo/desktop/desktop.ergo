@@ -23,6 +23,7 @@ import queue
 import task
 import ui
 import ui/layout
+import utf8
 
 // Driver is one view over one actor in one window.
 type Driver[S, E, D, F] {
@@ -732,7 +733,7 @@ func typed[E comparable, S, D, F](d mut Driver[S, E, D, F], text string, mods ui
 		}
 	case option.None:
 	}
-	for r in runesOf(text) {
+	for r in utf8.RuneStrings(text) {
 		try key(d, ui.KeyPress{Name: r, Mods: mods})
 	}
 }
@@ -1049,13 +1050,5 @@ func serve[E comparable, S, D, F](d mut Driver[S, E, D, F]) fails actor.Stopped 
 			return e
 		}
 		try Pump(d)
-	}
-}
-
-// layout's Box helpers.
-func boxOf(t mut layout.Tree, id layout.Id) layout.Box {
-	layout.BoxOf(t, id) catch {
-	case arena.Stale:
-		layout.Box{X: 0, Y: 0, W: 0, H: 0}
 	}
 }

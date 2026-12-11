@@ -44,65 +44,11 @@ let switchH = float32(20)
 // fieldW is an Input's width.
 let fieldW = float32(240)
 
-// edges is a ui Edges as the kernel's top, right, bottom, left.
-func edges(e ui.Edges) [4]float32 { [4]float32{dips(e.Top), dips(e.Right), dips(e.Bottom), dips(e.Left)} }
-
 // dips is a ui Length as the kernel's float32.
 func dips(n ui.Length) float32 { float32(float64(n)) }
 
-func length(s ui.Size) layout.Length {
-	match s {
-	case ui.Auto:
-		layout.Auto
-	case ui.Fixed as f:
-		layout.Px{Value: dips(f.Value)}
-	}
-}
-
-func items(a ui.Align) layout.Align {
-	match a {
-	case ui.AlignStart:
-		layout.Start
-	case ui.AlignCenter:
-		layout.Center
-	case ui.AlignEnd:
-		layout.End
-	case ui.AlignStretch:
-		layout.Stretch
-	}
-}
-
-func justify(j ui.Justify) layout.Justify {
-	match j {
-	case ui.JustifyStart:
-		layout.Start
-	case ui.JustifyCenter:
-		layout.Center
-	case ui.JustifyEnd:
-		layout.End
-	case ui.JustifyBetween:
-		layout.SpaceBetween
-	}
-}
-
-// boxStyle is a container's layout of a ui Style, in direction dir.
-func boxStyle(s ui.Style, dir layout.Direction) layout.Style {
-	let mut out = layout.Default()
-	out.Direction = dir
-	out.Width = length(s.Width)
-	out.Height = length(s.Height)
-	out.Grow = float32(s.Grow)
-	out.Shrink = float32(s.Shrink)
-	out.Padding = edges(s.Padding)
-	out.Margin = edges(s.Margin)
-	out.Gap = dips(s.Gap)
-	out.Items = items(s.Align)
-	out.Justify = justify(s.Justify)
-	out
-}
-
 // plainStyle is a node with no Style of its own.
-func plainStyle() layout.Style { boxStyle(ui.Plain(), layout.Column) }
+func plainStyle() layout.Style { ui.BoxStyle(ui.Plain(), layout.Column) }
 
 func noPadding(p [4]float32) bool { p[0] == 0 && p[1] == 0 && p[2] == 0 && p[3] == 0 }
 
@@ -110,25 +56,25 @@ func noPadding(p [4]float32) bool { p[0] == 0 && p[1] == 0 && p[2] == 0 && p[3] 
 func styleOf[E](n ui.Node[E], line float32) layout.Style {
 	match n {
 	case ui.BoxNode as x:
-		boxStyle(x.Style, layout.Column)
+		ui.BoxStyle(x.Style, layout.Column)
 	case ui.ZoneNode as x:
-		boxStyle(x.Style, layout.Column)
+		ui.BoxStyle(x.Style, layout.Column)
 	case ui.SemanticNode[E] as x:
-		boxStyle(x.Style, layout.Column)
+		ui.BoxStyle(x.Style, layout.Column)
 	case ui.LiveNode, ui.TransitionNode:
 		plainStyle()
 	case ui.RowNode as x:
-		boxStyle(x.Style, layout.Row)
+		ui.BoxStyle(x.Style, layout.Row)
 	case ui.ColumnNode as x:
-		boxStyle(x.Style, layout.Column)
+		ui.BoxStyle(x.Style, layout.Column)
 	case ui.ScrollNode as x:
-		boxStyle(x.Style, layout.Column)
+		ui.BoxStyle(x.Style, layout.Column)
 	case ui.AreaNode as x:
-		boxStyle(x.Style, layout.Column)
+		ui.BoxStyle(x.Style, layout.Column)
 	case ui.LayerNode[E] as x:
-		boxStyle(x.Style, layout.Column)
+		ui.BoxStyle(x.Style, layout.Column)
 	case ui.TrackNode as x:
-		boxStyle(x.Style, layout.Column)
+		ui.BoxStyle(x.Style, layout.Column)
 	case ui.FieldsetNode:
 		// A Fieldset shows nothing of its own: it stacks its children.
 		plainStyle()
@@ -148,17 +94,17 @@ func styleOf[E](n ui.Node[E], line float32) layout.Style {
 		s.Shrink = 0
 		s
 	case ui.TextNode as x:
-		let mut s = boxStyle(x.Style, layout.Column)
+		let mut s = ui.BoxStyle(x.Style, layout.Column)
 		s.Content = layout.Text{Value: x.Value, Size: textSize}
 		s
 	case ui.ReadoutNode as x:
 		// A readout lays out by its reserve, whatever it reads, so a new
 		// reading moves nothing.
-		let mut s = boxStyle(x.Style, layout.Column)
+		let mut s = ui.BoxStyle(x.Style, layout.Column)
 		s.Content = layout.Text{Value: x.Reserve, Size: textSize}
 		s
 	case ui.PressableNode[E] as x:
-		let mut s = boxStyle(x.Style, layout.Row)
+		let mut s = ui.BoxStyle(x.Style, layout.Row)
 		if noPadding(s.Padding) {
 			s.Padding = [4]float32{6, 12, 6, 12}
 		}
@@ -535,10 +481,10 @@ func checkKept[S, E, D, F](d mut Driver[S, E, D, F], line float32) {
 		return
 	}
 	for k, l in ids {
-		let want = boxOf(&ref, l)
+		let want = ui.BoxOf(&ref, l)
 		match d.lids.Get(k) {
 		case option.Some[layout.Id] as kl:
-			let got = boxOf(&d.tree, kl.Value)
+			let got = ui.BoxOf(&d.tree, kl.Value)
 			if got != want {
 				let what = match d.nodes.Get(k) {
 				case option.Some[held[E]] as h:
@@ -589,7 +535,7 @@ func build[S, E, D, F](d mut Driver[S, E, D, F], t mut layout.Tree, id ui.Id[E],
 func draw[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E], dx float32, dy float32, clip layout.Box, line float32, soiled Map[ui.Id[E], bool], again bool) needs go.Foreign {
 	let laid = match d.lids.Get(id) {
 	case option.Some[layout.Id] as l:
-		boxOf(&d.tree, l.Value)
+		ui.BoxOf(&d.tree, l.Value)
 	case option.None:
 		return
 	}
@@ -709,7 +655,7 @@ func drawNode[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E], laid layout.Box
 		for k in kidsOf(d, id) {
 			match d.lids.Get(k) {
 			case option.Some[layout.Id] as l:
-				let kb = boxOf(&d.tree, l.Value)
+				let kb = ui.BoxOf(&d.tree, l.Value)
 				reach = fmax(reach, kb.Y+kb.H-laid.Y)
 			case option.None:
 			}

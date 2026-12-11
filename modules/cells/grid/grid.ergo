@@ -5,7 +5,6 @@
 
 import strings
 import term
-import utf8
 
 // Pen is how a cell's rune shows: its colours and attributes, a
 // term.Style. A monochrome host draws in four: plainly (Normal), faint (a
@@ -63,18 +62,6 @@ func Put(g mut Grid, c int, r int, cell Cell) {
 	if inside(*g, c, r) {
 		g.Cells[r*g.Cols+c] = cell
 	}
-}
-
-// Runes is the text of each rune of s, in order.
-func Runes(s string) []string {
-	let mut out = []string{}
-	let mut at = 0
-	for at < s.Len() {
-		let d = utf8.DecodeRuneInString(strings.Slice(s, at, s.Len()))
-		out = out.Append(strings.Slice(s, at, at+d.Size))
-		at = at + d.Size
-	}
-	out
 }
 
 // Changed is how many cells differ between two grids of one size. When

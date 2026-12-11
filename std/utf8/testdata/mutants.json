@@ -24,6 +24,18 @@
       "killers": [
         "std/utf8:law:IsPunctAndIsSymbolAreGos"
       ]
+    },
+    {
+      "name": "utf8-rune-strings-byte-tail",
+      "origin": "HOIST-505-UI-AND-TEXT-DUPLICATE-FUNCS",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "RuneStrings",
+      "from": "out = out.Append(s.Slice(at, at+d.Size))",
+      "to": "out = out.Append(s.Slice(at, at+d.Size-1))",
+      "rule": "RuneStrings gives each rune's whole bytes: its parts join back to s and there is one part per rune RuneCount counts.",
+      "killers": [
+        "std/utf8:law:RuneStringsConcatenatesAndCounts"
+      ]
     }
   ]
 }

@@ -11,6 +11,7 @@ import rand
 import strconv
 import strings
 import term
+import utf8
 
 // Begin and End are the marks of a synchronized update: CSI ? 2026 h and
 // CSI ? 2026 l.
@@ -78,7 +79,7 @@ func Replay(g Grid, text string) Grid {
 	let mut col = 0
 	let mut row = 0
 	let mut pen Pen = Normal
-	let rs = Runes(text)
+	let rs = utf8.RuneStrings(text)
 	let mut i = 0
 	for i < rs.Len() {
 		if rs[i] != "\x1b" {

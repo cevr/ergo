@@ -189,7 +189,7 @@ func read[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], rows []string) op
 			return option.Some{Value: "the readout of reserve \"\(r.Reserve)\" is \(b.Width) cells wide, not its reserve's \(w)"}
 		}
 		let mut want = []string{}
-		for c in runes(r.Reading) {
+		for c in utf8.RuneStrings(r.Reading) {
 			if want.Len() < w {
 				want = want.Append(c)
 			}
@@ -197,24 +197,12 @@ func read[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], rows []string) op
 		for want.Len() < w {
 			want = want.Append(" ")
 		}
-		let row = if b.Y >= 0 && b.Y < rows.Len() { runes(rows[b.Y]) } else { []string{} }
+		let row = if b.Y >= 0 && b.Y < rows.Len() { utf8.RuneStrings(rows[b.Y]) } else { []string{} }
 		if b.X < 0 || b.X+w > row.Len() || strings.Join(slices.Slice(row, b.X, b.X+w), "") != strings.Join(want, "") {
 			return option.Some{Value: "the readout reading \"\(r.Reading)\" (reserve \"\(r.Reserve)\") at \(b.X),\(b.Y) shows row \"\(if b.Y >= 0 && b.Y < rows.Len() { rows[b.Y] } else { "" })\""}
 		}
 	}
 	option.None
-}
-
-// runes is the text of each rune of s.
-func runes(s string) []string {
-	let mut out = []string{}
-	let mut at = 0
-	for at < s.Len() {
-		let r = utf8.DecodeRuneInString(strings.Slice(s, at, s.Len()))
-		out = out.Append(strings.Slice(s, at, at+r.Size))
-		at = at + r.Size
-	}
-	out
 }
 
 // kept is why a list does not show the offset its pass chose, None when

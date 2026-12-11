@@ -155,7 +155,7 @@ func placeLayers[S, E, D, F](d mut Driver[S, E, D, F], t mut layout.Tree, ids Ma
 	for l in stacked(d) {
 		match (layerNode(d, l), ids.Get(l)) {
 		case (option.Some[ui.LayerNode[E]] as x, option.Some[layout.Id] as li):
-			let b = boxOf(t, li.Value)
+			let b = ui.BoxOf(t, li.Value)
 			let mut anchor option.Option[ui.Rect] = option.None
 			match x.Value.Anchor {
 			case option.Some[ui.Key] as k:
@@ -165,7 +165,7 @@ func placeLayers[S, E, D, F](d mut Driver[S, E, D, F], t mut layout.Tree, ids Ma
 					case option.Some[layout.Id] as ai:
 						// Where the anchor shows: lifted by the offsets of the
 						// Scrolls and lists it is in, as draw lifts it.
-						let laid = boxOf(t, ai.Value)
+						let laid = ui.BoxOf(t, ai.Value)
 						anchor = option.Some{Value: rectOf(layout.Box{X: laid.X, Y: laid.Y - liftOf(d, d.root, a.Value), W: laid.W, H: laid.H})}
 					case option.None:
 					}
@@ -218,7 +218,7 @@ func paintLayers[S, E, D, F](d mut Driver[S, E, D, F], line float32, soiled Map[
 			}
 			match d.lids.Get(l) {
 			case option.Some[layout.Id] as li:
-				d.covers = d.covers.Append(cover{box: boxOf(&d.tree, li.Value), looks: d.looked.Len(), spots: d.spots.Len()})
+				d.covers = d.covers.Append(cover{box: ui.BoxOf(&d.tree, li.Value), looks: d.looked.Len(), spots: d.spots.Len()})
 			case option.None:
 			}
 			draw(d, l, 0, 0, full, line, soiled, again)

@@ -3,21 +3,7 @@
 
 import actor
 import option
-import strings
 import ui
-import utf8
-
-// runesOf is the text of each rune of s, in order.
-func runesOf(s string) []string {
-	let mut out = []string{}
-	let mut at = 0
-	for at < s.Len() {
-		let r = utf8.DecodeRuneInString(strings.Slice(s, at, s.Len()))
-		out = out.Append(strings.Slice(s, at, at+r.Size))
-		at = at + r.Size
-	}
-	out
-}
 
 // takeEdited takes the window's Edited input number n: an input method
 // committed an edit, and the focused field's committed text is now text

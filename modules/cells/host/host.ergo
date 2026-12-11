@@ -25,6 +25,7 @@ import term
 import time
 import ui
 import ui/layout
+import utf8
 
 // Host is one view over one actor on a terminal of Cols by Rows cells.
 type Host[S, E, D, F] {
@@ -427,7 +428,7 @@ func roomForLists[S, E, D, F](h mut Host[S, E, D, F], t mut layout.Tree, ids Map
 		case ui.RowsNode as x:
 			match ids.Get(k) {
 			case option.Some[layout.Id] as l:
-				let b = boxOf(t, l.Value)
+				let b = ui.BoxOf(t, l.Value)
 				if b.H <= 0 {
 					let mut s = styleOf(n.node, false)
 					s.Height = layout.Px{Value: fmax(height-b.Y, dips(x.RowHeight))}
@@ -459,7 +460,7 @@ func alignTables[S, E, D, F](h mut Host[S, E, D, F], t mut layout.Tree, ids Map[
 				for j, c in kidsOf(h, r) {
 					let w = match ids.Get(c) {
 					case option.Some[layout.Id] as l:
-						boxOf(t, l.Value).W
+						ui.BoxOf(t, l.Value).W
 					case option.None:
 						0
 					}
@@ -609,18 +610,11 @@ func build[S, E, D, F](h mut Host[S, E, D, F], t mut layout.Tree, id ui.Id[E], i
 	out
 }
 
-func boxOf(t mut layout.Tree, id layout.Id) layout.Box {
-	layout.BoxOf(t, id) catch {
-	case arena.Stale:
-		layout.Box{X: 0, Y: 0, W: 0, H: 0}
-	}
-}
-
 // write puts text's runes from column c of row r in pen, in the cells of
 // vis; it is how many runes it put.
 func write(g mut grid.Grid, text string, c int, r int, vis Rect, pen grid.Pen) int {
 	let mut n = 0
-	for i, one in grid.Runes(text) {
+	for i, one in utf8.RuneStrings(text) {
 		if holds(vis, c+i, r) {
 			grid.Put(g, c+i, r, grid.Cell{Text: one, Pen: pen})
 			n = n + 1
@@ -650,7 +644,7 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, t mut layout.
 	}
 	let laid = match ids.Get(id) {
 	case option.Some[layout.Id] as l:
-		boxOf(t, l.Value)
+		ui.BoxOf(t, l.Value)
 	case option.None:
 		return
 	}
@@ -672,7 +666,7 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, t mut layout.
 		for k in kidsOf(h, id) {
 			match ids.Get(k) {
 			case option.Some[layout.Id] as l:
-				let kb = Span(boxOf(t, l.Value))
+				let kb = Span(ui.BoxOf(t, l.Value))
 				let r = kb.R + kb.H - Span(laid).R
 				if r > reach {
 					reach = r
