@@ -461,6 +461,32 @@
       "to": "",
       "rule": "The formatter keeps the lent mark before a constraint.",
       "killers": ["compiler/format:law:FieldModesRoundTrip"]
+    },
+    {
+      "name": "tskip-format-drops-reason",
+      "origin": "wf10 TSKIP",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "stmt",
+      "from": "\t\tp.tokenEnd(p.tp(s.Reason), p.text(s.Reason), syntax.TokEnd(p.P, s.Reason))\n\t} else if k == syntax.KDieStmt {\n",
+      "to": "\t} else if k == syntax.KDieStmt {\n",
+      "rule": "The formatter prints a skip's reason, so formatting keeps the program.",
+      "killers": [
+        "compiler/format:CommentsAtEveryBoundary"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/format:CommentsAtEveryBoundary"
+        ]
+      }
+    },
+    {
+      "name": "fusion-format-drops-tparams",
+      "origin": "wf10 FUSION-CHECK (SELFHOST-MERGE x batch 23: on the self-hosted formatter)",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tp.ident(x.Name)\n\t\tif some(x.TypeParams) {\n\t\t\tp.fieldList(the(x.TypeParams), \"[\", \"]\")\n\t\t}\n\t\tp.signature(x.Type)\n",
+      "to": "\t\tp.ident(x.Name)\n\t\tp.signature(x.Type)\n",
+      "rule": "The formatter keeps a law's type parameters.",
+      "killers": ["compiler/format:law:TypeParamsRoundTrip"]
     }
   ]
 }

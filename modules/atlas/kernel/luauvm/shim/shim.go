@@ -30,9 +30,9 @@ static char* kpw_dup(_GoString_ s) {
 	return p;
 }
 
-static kp_session* kpw_new(_GoString_ id, int64_t clock, int64_t seed) {
+static kp_session* kpw_new(_GoString_ id, int64_t clock, int64_t seed, int64_t heap) {
 	char* i = kpw_dup(id);
-	kp_session* s = kp_session_new(i, clock, seed);
+	kp_session* s = kp_session_new(i, clock, seed, heap);
 	free(i);
 	return s;
 }
@@ -52,6 +52,16 @@ static void kpw_settle(kp_session* s, int64_t call, int ok, _GoString_ value) {
 	char* v = kpw_dup(value);
 	kp_cell_settle(s, call, ok, v);
 	free(v);
+}
+
+static void kpw_settle_held(kp_session* s, int64_t call, _GoString_ handle, _GoString_ tool, _GoString_ message) {
+	char* h = kpw_dup(handle);
+	char* t = kpw_dup(tool);
+	char* m = kpw_dup(message);
+	kp_cell_settle_held(s, call, h, t, m);
+	free(h);
+	free(t);
+	free(m);
 }
 
 static char* kpw_resume(kp_session* s, _GoString_ cell) {
@@ -97,13 +107,15 @@ func take(p *C.char) string {
 	return C.GoString(p)
 }
 
-// Open makes the process's VM for the session, its clock and its seed; an
-// open VM is closed first.
+// Open makes the process's VM for the session, its clock, its seed and its
+// heap limit (heapBytes, the most bytes the VM may hold; 0 or less: the
+// ABI's default); an open VM is closed first. A VM that cannot be made under
+// the limit is no session.
 //
 //ergo:wait none
-func Open(id string, clock int64, seed int64) {
+func Open(id string, clock int64, seed int64, heapBytes int64) {
 	Close()
-	session = C.kpw_new(id, C.int64_t(clock), C.int64_t(seed))
+	session = C.kpw_new(id, C.int64_t(clock), C.int64_t(seed), C.int64_t(heapBytes))
 }
 
 // Start compiles code as the cell's chunk and runs it until it stops, with
@@ -130,6 +142,17 @@ func Settle(n int64, ok bool, value string) {
 		flag = 1
 	}
 	C.kpw_settle(session, C.int64_t(n), flag, value)
+}
+
+// SettleHeld records that call n of tool failed as still running: the host
+// keeps it going as handle, and message is what it answered.
+//
+//ergo:wait none
+func SettleHeld(n int64, handle string, tool string, message string) {
+	if session == nil {
+		return
+	}
+	C.kpw_settle_held(session, C.int64_t(n), handle, tool, message)
 }
 
 // Resume runs the cell, which waits on its calls, until it stops again.

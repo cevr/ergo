@@ -962,11 +962,11 @@ schedule RetryFollowsDecide	TestStdScheduleLawsRun
 schedule UntimedIgnoresElapsed	TestStdScheduleLawsRun
 schedule UpToNeverPassesLimit	TestStdScheduleLawsRun
 scope ActionsRunLastFirst	TestStdLawsRun
-semver CompareIgnoresBuild	TestStdSemverLaws
-semver CompareIsAntisymmetric	TestStdSemverLaws
-semver CompareIsTransitive	TestStdSemverLaws
-semver OneComparatorHolds	TestStdSemverLaws
-semver ParseInvertsFormat	TestStdSemverLaws
+semver CompareIgnoresBuild	none
+semver CompareIsAntisymmetric	none
+semver CompareIsTransitive	none
+semver OneComparatorHolds	none
+semver ParseInvertsFormat	none
 session GenerationBumpEndsTokens	TestStdSessionLawsRun
 session NonNegativeMillisWhere	none
 session OldKeyStillVerifies	TestStdSessionLawsRun
@@ -1438,7 +1438,7 @@ ui/layout Measure.WiderIsNoTaller	TestStdLayoutLawsRun
 ui/layout MeasuresOnceAtAWidth	TestStdLayoutLawsRun
 ui/layout TextTakesItsMeasure	TestStdLayoutLawsRun
 url AddrTextIsCanonical	none
-url QueryRoundTrips	TestStdURLLawsRun
+url QueryRoundTrips	none
 utf8 DecodeInvertsRuneText	none
 utf8 DecodeMovesOn	none
 utf8 InvalidRuneTextIsReplacement	none

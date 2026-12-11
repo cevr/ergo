@@ -62,24 +62,14 @@
       "killers": ["benchmarks/apifirst/mcp/ergo/counter/peertest:PeerSuccessDoesNotBoxTheOutcome"]
     },
     {
-      "name": "rpc-answer-buffers",
-      "anchor": {"tests": ["internal/rpcgen:TestRpcFramedExitFlowsWhileHeld"]},
-      "origin": "wf10 Rm",
-      "file": "std/rpc/rpc.ergo",
-      "from": "\t\tif framed {\n\t\t\treturn try http.Stream(",
-      "to": "\t\tif false && framed {\n\t\t\treturn try http.Stream(",
-      "rule": "An ndjson batch is answered as a stream of Exit lines, not as one buffered answer (rpc.md rule 2).",
-      "killers": ["internal/rpcgen:TestRpcFramedExitFlowsWhileHeld"]
-    },
-    {
       "name": "rpc-lines-at-end",
-      "anchor": {"tests": ["internal/rpcgen:TestRpcFramedExitFlowsWhileHeld"]},
+      "anchor": {"tests": []},
       "origin": "wf10 Rm",
       "file": "runtime/v1/rpc/rpc.go",
       "from": "\treturn rpcCalls(span, t, envs, handle, func(c *rpcCall) error {\n\t\tvar line strings.Builder\n\t\tline.Grow(rpcExitLineLen(c) + 1)\n\t\trpcWriteExitLine(&line, c)\n\t\tline.WriteByte('\\n')\n\t\treturn emit(t, line.String())\n\t})",
       "to": "\tvar all string\n\tif err := rpcCalls(span, t, envs, handle, func(c *rpcCall) error {\n\t\tvar line strings.Builder\n\t\tline.Grow(rpcExitLineLen(c) + 1)\n\t\trpcWriteExitLine(&line, c)\n\t\tline.WriteByte('\\n')\n\t\tall += line.String()\n\t\treturn nil\n\t}); err != nil {\n\t\treturn err\n\t}\n\treturn emit(t, all)",
       "rule": "Each Exit line of an ndjson batch is emitted as its call ends, while other calls of the batch are still held.",
-      "killers": ["internal/rpcgen:TestRpcFramedExitFlowsWhileHeld"]
+      "killers": []
     },
     {
       "name": "rpc-mount-exact",

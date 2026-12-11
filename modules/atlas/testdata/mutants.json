@@ -4945,8 +4945,8 @@
       "name": "atlas-kernel-worker-unlisted-call-leaves",
       "origin": "ATLAS-KERNEL-WORKER-SPEAKS-FRAMES",
       "file": "modules/atlas/kernel/worker/step.ergo",
-      "from": "\t\t\tif !slices.Contains(tools, c.Name) {\n",
-      "to": "\t\t\tif false && !slices.Contains(tools, c.Name) {\n",
+      "from": "\t\t\tif !slices.Contains(tools, c.Name) && !(c.Name == SearchCall() && tools.Len() > 0) {\n",
+      "to": "\t\t\tif false && !slices.Contains(tools, c.Name) && !(c.Name == SearchCall() && tools.Len() > 0) {\n",
       "rule": "A call to a tool the cell's listing lacks never leaves as a call frame.",
       "anchor": {
         "tests": [
@@ -5025,8 +5025,8 @@
       "name": "atlas-kernel-worker-replay-frame-emits-replayed-cells",
       "origin": "ATLAS-KERNEL-A-RESTARTED-WORKER-REPLAYS-ITS-LOG",
       "file": "modules/atlas/kernel/worker/step.ergo",
-      "from": "\t\tlet (n, _) = replayInto(r.Frames)\n\t\tlet out = []Frame{Frame{Seq: n.Seq, Cell: \"\", Event: Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)}}}\n\t\t(n, out, false)\n",
-      "to": "\t\tlet (n, replayedOut) = replayInto(r.Frames)\n\t\tlet out = replayedOut.Append(Frame{Seq: n.Seq, Cell: \"\", Event: Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)}})\n\t\t(n, out, false)\n",
+      "from": "\t\tlet (n, _) = replayInto(s.Dir, s.Home, r.Frames)\n\t\tlet out = []Frame{Frame{Seq: n.Seq, Cell: \"\", Event: Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)}}}\n\t\t(n, out, false)\n",
+      "to": "\t\tlet (n, replayedOut) = replayInto(s.Dir, s.Home, r.Frames)\n\t\tlet out = replayedOut.Append(Frame{Seq: n.Seq, Cell: \"\", Event: Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)}})\n\t\t(n, out, false)\n",
       "rule": "A replay frame writes exactly one replayed frame and writes no started, output, call, settled, or ended frame for the replayed cells.",
       "anchor": {
         "tests": [
@@ -5332,8 +5332,8 @@
       "name": "atlas-kernel-snapshot-restore-reports-undefined",
       "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "            if (!ok || lua_isnil(S, -1)) {\n                lua_settop(S, store);\n                continue;\n            }\n",
-      "to": "            if (!ok || lua_isnil(S, -1)) {\n                lua_settop(S, store);\n                names.arr.push_back(JsonVal::make_str(name->s));\n                continue;\n            }\n",
+      "from": "    if (!read || lua_isnil(L, -1)) return 0;\n",
+      "to": "    if (!read || lua_isnil(L, -1)) {\n        o->ok = true;\n        return 0;\n    }\n",
       "rule": "A restore reports only the names it defined: a binding whose value it cannot read is not among them.",
       "anchor": {
         "tests": [
@@ -5428,8 +5428,8 @@
       "name": "atlas-kernel-worker-settled-result-kept",
       "origin": "ATLAS-KERNEL-WORKER-KEEPS-NO-HOST-FRAME",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "    s->results.erase(it);\n    return 2;\n",
-      "to": "    return 2;\n",
+      "from": "    s->results.erase(it);\n    bool held = s->held.erase(n) > 0;\n",
+      "to": "    bool held = s->held.erase(n) > 0;\n",
       "rule": "The worker keeps nothing of a host frame it has answered: a settled result is dropped once its cell took it.",
       "anchor": {
         "tests": [
@@ -5441,11 +5441,27 @@
       ]
     },
     {
+      "name": "atlas-kernel-worker-main-keeps-the-heap-floor",
+      "origin": "ATLAS-KERNEL-WORKER-MAIN-CHOOSES-NO-HEAP-FLOOR",
+      "file": "examples/atlas/cmd/atlas-kernel/main.ergo",
+      "from": "\twith context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.NewPercent(100) } {\n",
+      "to": "\twith context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.Default } {\n",
+      "rule": "The worker's main chooses its own percent, so the runtime drops both heap floors: a per-session process collects at Go's own pace.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCollectsBelowTheHeapFloors"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCollectsBelowTheHeapFloors"
+      ]
+    },
+    {
       "name": "atlas-kernel-eval-drops-its-compute-limit",
       "origin": "ATLAS-KERNEL-CELL-ENDS-AT-ITS-COMPUTE-LIMIT",
       "file": "modules/atlas/kernel/worker/frames.ergo",
-      "from": "Given: Given{ComputeMs: computeLimit(member(o, \"limits\"))}}",
-      "to": "Given: Given{ComputeMs: 0}}",
+      "from": "Given: Given{ComputeMs: computeLimit(member(o, \"limits\")), OutputChars:",
+      "to": "Given: Given{ComputeMs: 0, OutputChars:",
       "rule": "An eval frame's limits.computeMs reaches the cell's Given: the eval carries its compute limit.",
       "anchor": {
         "tests": [
@@ -5525,8 +5541,8 @@
       "name": "atlas-kernel-snapshot-value-built-as-a-tree-in-the-shim",
       "origin": "ATLAS-KERNEL-SNAPSHOT-WRITES-TEXT-NOT-A-TREE",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "        bool ok = e.enc(-1, 0) && !e.too_large();\n",
-      "to": "        bool ok = e.enc(-1, 0) && !e.too_large();\n        if (ok) {\n            JsonVal tree;\n            JsonParser(answer.substr(e.start)).parse(tree);\n            answer.resize(e.start);\n            answer += dump_json(tree);\n        }\n",
+      "from": "    o->ok = e.enc(-1, 0) && !e.too_large();\n",
+      "to": "    o->ok = e.enc(-1, 0) && !e.too_large();\n    if (o->ok) {\n        JsonVal tree;\n        JsonParser(o->out->substr(e.start)).parse(tree);\n        o->out->resize(e.start);\n        *o->out += dump_json(tree);\n    }\n",
       "rule": "The shim writes each binding's encoding as text once, into the answer: it builds no JsonVal tree of a global.",
       "anchor": {
         "tests": [
@@ -5600,6 +5616,678 @@
       },
       "killers": [
         "modules/atlas/meter:law:ResidentIsCachedPlusUncached"
+      ]
+    },
+    {
+      "name": "atlas-kernel-session-vm-allocator-has-no-limit",
+      "origin": "ATLAS-KERNEL-SESSION-VM-HAS-A-HEAP-LIMIT",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if (nsize > osize && s->heap_used - osize + nsize > s->heap_limit) return nullptr;\n",
+      "to": "    if (false) return nullptr;\n",
+      "rule": "The session VM's allocator refuses a growth past the session's heap limit, so a cell that allocates without end ends with HeapLimit instead of taking the box's memory.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+      ]
+    },
+    {
+      "name": "atlas-kernel-open-drops-its-heap-limit",
+      "origin": "ATLAS-KERNEL-SESSION-VM-HAS-A-HEAP-LIMIT",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "HeapBytes: heapLimit(member(o, \"limits\"))}",
+      "to": "HeapBytes: 0}",
+      "rule": "An open frame's limits.heapBytes reaches the session's VM: the limit is the host's, not the 512 MiB default.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+      ]
+    },
+    {
+      "name": "atlas-kernel-heap-error-aborts-a-restore",
+      "origin": "ATLAS-KERNEL-SESSION-VM-HAS-A-HEAP-LIMIT",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "            int rc = protect(S, l_restore_one, &one);\n",
+      "to": "            lua_pushlightuserdata(S, &one);\n            int rc = l_restore_one(S);\n",
+      "rule": "A restore builds each binding protected: one the VM has no room for is skipped, never an abort of the worker.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+      ]
+    },
+    {
+      "name": "atlas-kernel-heap-error-keeps-the-garbage",
+      "origin": "ATLAS-KERNEL-SESSION-VM-HAS-A-HEAP-LIMIT",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        // The cell's thread is dropped (ended_error), then the garbage it left.\n        if (heap) collect(s);\n",
+      "to": "        // The cell's thread is dropped (ended_error), then the garbage it left.\n",
+      "rule": "A cell that reached the heap limit is followed by a full collection, so the next cell does not start at the limit.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+      ]
+    },
+    {
+      "name": "atlas-kernel-restore-value-built-as-a-tree-in-the-worker",
+      "origin": "ATLAS-KERNEL-RESTORE-READS-TEXT-NOT-A-TREE",
+      "file": "modules/atlas/kernel/luauvm/luauvm.ergo",
+      "from": ".Append(b.Value.String())",
+      "to": ".Append(worker.Raw(b.Value.Wire()))",
+      "rule": "A restore hands each binding's value to the shim as the text it came in, never built as a json.Value tree and written back.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerRestoreBuildsNoTree"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerRestoreBuildsNoTree"
+      ]
+    },
+    {
+      "name": "atlas-kernel-restore-value-built-as-a-tree-in-the-shim",
+      "origin": "ATLAS-KERNEL-RESTORE-READS-TEXT-NOT-A-TREE",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        read = r.dec(0);\n",
+      "to": "        read = false;\n",
+      "rule": "The shim reads a binding's value from its text with the parser's cursor, never parsing it into a JsonVal tree first.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerRestoreBuildsNoTree"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerRestoreBuildsNoTree"
+      ]
+    },
+    {
+      "name": "atlas-kernel-restore-older-order-not-read",
+      "origin": "ATLAS-KERNEL-RESTORE-READS-TEXT-NOT-A-TREE",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "            if (!o->in->value(tree)) return 0;\n",
+      "to": "            return 0;\n",
+      "rule": "A binding whose value spells a table in another member order than the encoder writes (a frame an older worker stored) is still restored, by the tree path.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerRestoreBuildsNoTree"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerRestoreBuildsNoTree"
+      ]
+    },
+    {
+      "name": "atlas-kernel-withheld-reason-not-told",
+      "origin": "ATLAS-KERNEL-CELL-SEES-ITS-TOOL-LISTING",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tif w.ID == id {\n\t\t\twords = ToolPath(id)",
+      "to": "\t\tif false {\n\t\t\twords = ToolPath(id)",
+      "rule": "A call of a tool the cell's agent is denied fails with the reason its rules give, in Bun's words.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AToolNotListedFailsWithItsReason"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AToolNotListedFailsWithItsReason"
+      ]
+    },
+    {
+      "name": "atlas-kernel-listing-names-a-withheld-tool",
+      "origin": "ATLAS-KERNEL-CELL-SEES-ITS-TOOL-LISTING",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\tfor t in listing {\n\t\tpaths = paths.Append(ToolPath(t))\n\t}\n",
+      "to": "\tfor t in listing {\n\t\tpaths = paths.Append(ToolPath(t))\n\t}\n\tfor h in withheld {\n\t\tpaths = paths.Append(ToolPath(h.ID))\n\t}\n",
+      "rule": "The tools a refused call names are the cell's listing only: a withheld tool is never named among them.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AToolNotListedFailsWithItsReason"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AToolNotListedFailsWithItsReason"
+      ]
+    },
+    {
+      "name": "atlas-kernel-listing-never-reaches-the-vm",
+      "origin": "ATLAS-KERNEL-CELL-SEES-ITS-TOOL-LISTING",
+      "file": "modules/atlas/kernel/luauvm/luauvm.ergo",
+      "from": "\",\\\"tools\\\":[\" + strings.Join(tools, \",\") + \"]",
+      "to": "\",\\\"tools\\\":[],\\\"dropped\\\":[\" + strings.Join(tools, \",\") + \"]",
+      "rule": "An eval's tool listing reaches the VM: tools.list() is the host's listing in its order.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+      ]
+    },
+    {
+      "name": "atlas-kernel-listing-dotted-id-is-one-name",
+      "origin": "ATLAS-KERNEL-CELL-SEES-ITS-TOOL-LISTING",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if L.prefix[path] then\n",
+      "to": "    if false then\n",
+      "rule": "A dotted id is a path: tools.handles.get calls the tool handles.get.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+      ]
+    },
+    {
+      "name": "atlas-kernel-docs-search-is-refused",
+      "origin": "ATLAS-KERNEL-CELL-SEES-ITS-TOOL-LISTING",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\t\tif !slices.Contains(tools, c.Name) && !(c.Name == SearchCall() && tools.Len() > 0) {\n",
+      "to": "\t\t\tif !slices.Contains(tools, c.Name) {\n",
+      "rule": "tools.docs.search leaves as the call docs.search when the cell has a listing, and the cell reads the host's answer.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+      ]
+    },
+    {
+      "name": "atlas-kernel-map-raises-the-first-failure",
+      "origin": "ATLAS-KERNEL-TOOLS-MAP-SETTLES-EACH-ITEM",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "                local r = if ok then { ok = true, value = v } else { ok = false, error = tostring(v) }\n",
+      "to": "                local r = if ok then { ok = true, value = v } else error(v, 0)\n",
+      "rule": "tools.map settles a failing item as { ok = false, error = TEXT }; one failure never raises.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+      ]
+    },
+    {
+      "name": "atlas-kernel-map-ignores-concurrency",
+      "origin": "ATLAS-KERNEL-TOOLS-MAP-SETTLES-EACH-ITEM",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        while #active < limit and nextItem <= n do\n",
+      "to": "        while nextItem <= n do\n",
+      "rule": "tools.map runs at most concurrency items at once: with concurrency = 1 each stop has one open call.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+      ]
+    },
+    {
+      "name": "atlas-kernel-map-settles-in-finish-order",
+      "origin": "ATLAS-KERNEL-TOOLS-MAP-SETTLES-EACH-ITEM",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "                out[a.i] = r\n",
+      "to": "                out[#out + 1] = r\n",
+      "rule": "tools.map gives each item's result in the items' order, whatever order the calls are answered in.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+      ]
+    },
+    {
+      "name": "atlas-kernel-map-item-waits-for-the-whole-cell",
+      "origin": "ATLAS-KERNEL-TOOLS-MAP-SETTLES-EACH-ITEM",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        waitOnce()\n",
+      "to": "        yieldwait()\n",
+      "rule": "An item of tools.map waits by yielding to its map, which waits with the cell; the VM refuses an item that waits with the cell itself.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+      ]
+    },
+    {
+      "name": "atlas-kernel-held-result-drops-its-handle",
+      "origin": "ATLAS-KERNEL-HELD-CALL-FAILS-WITH-ITS-HANDLE",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "\t\treturn ResultFrame{Call: text(member(o, \"call\")), Ok: truth(member(o, \"ok\")), Value: member(o, \"value\"), Error: text(member(o, \"error\")), Handle: text(member(o, \"handle\"))}\n",
+      "to": "\t\treturn ResultFrame{Call: text(member(o, \"call\")), Ok: truth(member(o, \"ok\")), Value: member(o, \"value\"), Error: text(member(o, \"error\")), Handle: \"\"}\n",
+      "rule": "A result frame's handle member is read: a failed result naming a handle settles its call as held.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AHeldResultFailsItsCallWithTheHandle"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AHeldResultFailsItsCallWithTheHandle"
+      ]
+    },
+    {
+      "name": "atlas-kernel-held-settles-as-words",
+      "origin": "ATLAS-KERNEL-HELD-CALL-FAILS-WITH-ITS-HANDLE",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\t\t\tVM.SettleHeld(oc.Value.N, r.Handle, oc.Value.Name, r.Error)\n",
+      "to": "\t\t\t\tVM.Settle(oc.Value.N, false, json.Str{Value: r.Error})\n",
+      "rule": "A failed result that names a handle settles its call as held, with the handle and the call's tool, not as a failure of words.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AHeldResultFailsItsCallWithTheHandle"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AHeldResultFailsItsCallWithTheHandle"
+      ]
+    },
+    {
+      "name": "atlas-kernel-held-handle-is-unsupported-data",
+      "origin": "ATLAS-KERNEL-HELD-CALL-FAILS-WITH-ITS-HANDLE",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "            if (!call) {\n",
+      "to": "            if (true) {\n",
+      "rule": "A snapshot stores a held call's handle (CallHandle) as its data; a restore gives the data without the methods.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerHeldCallFailsWithItsHandle"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerHeldCallFailsWithItsHandle"
+      ]
+    },
+    {
+      "name": "atlas-kernel-held-refresh-keeps-the-old-state",
+      "origin": "ATLAS-KERNEL-HELD-CALL-FAILS-WITH-ITS-HANDLE",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    return readInto(h, tools.handles[action](input))\n",
+      "to": "    tools.handles[action](input)\n    return h\n",
+      "rule": "A call handle's refresh, wait and stop write what tools.handles answers into the handle.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerHeldCallFailsWithItsHandle"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerHeldCallFailsWithItsHandle"
+      ]
+    },
+    {
+      "name": "atlas-kernel-heap-collect-under-the-limit",
+      "origin": "ATLAS-KERNEL-HELD-CALL-FAILS-WITH-ITS-HANDLE",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    s->heap_limit = SIZE_MAX;\n",
+      "to": "    s->heap_limit = limit;\n",
+      "rule": "A VM left at its heap limit (a restore that ran out of room) still collects, so the next cell runs.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+      ]
+    },
+    {
+      "name": "atlas-kernel-declared-function-is-omitted",
+      "origin": "ATLAS-KERNEL-FUNCTIONS-RETURN-AFTER-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if (snap_declared(L, o)) return 0;\n",
+      "to": "",
+      "rule": "A global whose value is still the function its cell's declaration made is stored as that declaration's source.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-declared-closure-is-stored",
+      "origin": "ATLAS-KERNEL-FUNCTIONS-RETURN-AFTER-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        if (outer.found) continue;\n",
+      "to": "",
+      "rule": "A function that reads a local of its cell is no declaration: its text does not hold the local, so it stays omitted.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-declared-source-outlives-a-rebind",
+      "origin": "ATLAS-KERNEL-FUNCTIONS-RETURN-AFTER-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    forget_declared(L, s, name);\n    if (!s->running",
+      "to": "    if (!s->running",
+      "rule": "Any write of a global other than its declaration's own drops the declaration's source.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-declared-restore-forgets-the-source",
+      "origin": "ATLAS-KERNEL-FUNCTIONS-RETURN-AFTER-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        o->s->declared[*o->name] = kp_session::Declared{code->s, lua_ref(L, -1)};\n",
+      "to": "",
+      "rule": "A restored declaration keeps its source, so the restored session stores it again.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-eval-drops-its-output-limit",
+      "origin": "ATLAS-KERNEL-CELL-OUTPUT-KEEPS-HEAD-AND-TAIL",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "OutputChars: outputLimit(member(o, \"limits\"))",
+      "to": "OutputChars: 0",
+      "rule": "An eval's limits.outputChars reaches the VM as the cell's output bound.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+      ]
+    },
+    {
+      "name": "atlas-kernel-output-keeps-the-middle",
+      "origin": "ATLAS-KERNEL-CELL-OUTPUT-KEEPS-HEAD-AND-TAIL",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    while (k.tail_bytes > k.bound && k.tail.size() - k.front > 1) {\n",
+      "to": "    while (false && k.tail_bytes > k.bound && k.tail.size() - k.front > 1) {\n",
+      "rule": "A bounded cell's tail drops whole lines from its front once over the bound: the worker never keeps the middle of what a cell prints.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+      ]
+    },
+    {
+      "name": "atlas-kernel-output-drops-uncounted",
+      "origin": "ATLAS-KERNEL-CELL-OUTPUT-KEEPS-HEAD-AND-TAIL",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        k.omitted += first.size();\n",
+      "to": "",
+      "rule": "Every byte the tail drops is counted in the omitted its first frame names.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+      ]
+    },
+    {
+      "name": "atlas-kernel-eval-drops-its-clock",
+      "origin": "ATLAS-KERNEL-EVAL-GIVES-THE-CELL-ITS-CLOCK",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "Clock: clockOf(member(o, \"clock\"))",
+      "to": "Clock: 0",
+      "rule": "An eval frame's clock reaches the cell's Given: the eval carries the host's clock.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AnEvalCarriesItsClock"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AnEvalCarriesItsClock"
+      ]
+    },
+    {
+      "name": "atlas-kernel-cell-clock-stays-the-opens",
+      "origin": "ATLAS-KERNEL-EVAL-GIVES-THE-CELL-ITS-CLOCK",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "            lua_pushnumber(s->S, clock->second.n);\n            lua_setfield(s->S, -2, \"clock\");\n",
+      "to": "",
+      "rule": "A cell reads the clock its eval gave as kernel.clock, not the one open gave.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellReadsItsEvalsClock"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellReadsItsEvalsClock"
+      ]
+    },
+    {
+      "name": "atlas-kernel-os-time-reads-the-process",
+      "origin": "ATLAS-KERNEL-EVAL-GIVES-THE-CELL-ITS-CLOCK",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    lua_pushnumber(L, std::floor(lua_tonumber(L, -1) / 1000.0));\n",
+      "to": "    lua_pushnumber(L, static_cast<double>(time(nullptr)));\n",
+      "rule": "os.time() is the whole seconds of kernel.clock, the host's word, never the process's clock.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellReadsItsEvalsClock"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellReadsItsEvalsClock"
+      ]
+    },
+    {
+      "name": "atlas-kernel-handle-shell-result-is-plain-data",
+      "origin": "ATLAS-KERNEL-SHELL-AND-SUBAGENT-CALLS-GIVE-HANDLES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if isShell(r) then setmetatable(r, ShellHandle) end\n",
+      "to": "    if false then setmetatable(r, ShellHandle) end\n",
+      "rule": "A shell call's answer of a handle's shape is a live ShellHandle: its methods are there.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+      ]
+    },
+    {
+      "name": "atlas-kernel-handle-method-keeps-the-old-fields",
+      "origin": "ATLAS-KERNEL-SHELL-AND-SUBAGENT-CALLS-GIVE-HANDLES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    for k, v in pairs(r) do h[k] = v end\n",
+      "to": "    for k, v in pairs({}) do h[k] = v end\n",
+      "rule": "A shell handle's method writes the handle the tool answers into this one.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+      ]
+    },
+    {
+      "name": "atlas-kernel-handle-is-omitted-from-the-snapshot",
+      "origin": "ATLAS-KERNEL-SHELL-AND-SUBAGENT-CALLS-GIVE-HANDLES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "                call = call || lua_toboolean(L, -1) != 0;\n",
+      "to": "                call = call || false;\n",
+      "rule": "A snapshot stores a shell's and a subagent's handle as their data, not omitted.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+      ]
+    },
+    {
+      "name": "atlas-kernel-handle-subagent-has-a-wait",
+      "origin": "ATLAS-KERNEL-SHELL-AND-SUBAGENT-CALLS-GIVE-HANDLES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    refresh = function(h) return subagentUpdate(h, \"get\") end,\n",
+      "to": "    refresh = function(h) return subagentUpdate(h, \"get\") end,\n    wait = function(h) return h end,\n",
+      "rule": "A subagent's handle has no wait: its report arrives as the session's next message.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+      ]
+    },
+    {
+      "name": "atlas-kernel-bindings-list-disagrees-with-the-snapshot",
+      "origin": "ATLAS-KERNEL-CELL-LISTS-ITS-BINDINGS",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        if (!one.ok) {\n            lua_pushlstring(L, one.why.data(), one.why.size());\n",
+      "to": "        if (!one.ok && one.why != \"live\") {\n            lua_pushlstring(L, one.why.data(), one.why.size());\n",
+      "rule": "kernel.bindings names each global a snapshot would omit with the snapshot's own reason: a thread is unkept as live.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellListsItsBindings"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellListsItsBindings"
+      ]
+    },
+    {
+      "name": "atlas-kernel-bindings-list-ignores-its-filter",
+      "origin": "ATLAS-KERNEL-CELL-LISTS-ITS-BINDINGS",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        if (name.find(filter) == std::string::npos) continue;\n",
+      "to": "",
+      "rule": "kernel.bindings(filter) lists only the globals whose name contains filter.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellListsItsBindings"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellListsItsBindings"
+      ]
+    },
+    {
+      "name": "atlas-kernel-bindings-list-calls-a-declaration-a-value",
+      "origin": "ATLAS-KERNEL-CELL-LISTS-ITS-BINDINGS",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        lua_pushstring(L, one.declared ? \"declaration\" : \"value\");\n",
+      "to": "        lua_pushstring(L, \"value\");\n",
+      "rule": "kernel.bindings calls a global stored as its declaration's source a declaration.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellListsItsBindings"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellListsItsBindings"
+      ]
+    },
+    {
+      "name": "atlas-kernel-attach-names-a-path-twice",
+      "origin": "ATLAS-KERNEL-CELL-ATTACHES-FILES",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tif !slices.Contains(out, abs) {\n\t\t\tout = out.Append(abs)\n\t\t}\n",
+      "to": "\t\tout = out.Append(abs)\n",
+      "rule": "A cell's ended frame names each file it attached once, in the order first named.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AttachedPathsAreAbsoluteEachOnceInOrder"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AttachedPathsAreAbsoluteEachOnceInOrder"
+      ]
+    },
+    {
+      "name": "atlas-kernel-attach-leaves-a-path-relative",
+      "origin": "ATLAS-KERNEL-CELL-ATTACHES-FILES",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\tfilepath.AbsFrom(dir, path)\n",
+      "to": "\tpath\n",
+      "rule": "A relative path a cell attached is named absolute, under the worker's directory.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AttachedPathsAreAbsoluteEachOnceInOrder"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AttachedPathsAreAbsoluteEachOnceInOrder"
+      ]
+    },
+    {
+      "name": "atlas-kernel-attach-has-no-limit",
+      "origin": "ATLAS-KERNEL-CELL-ATTACHES-FILES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        if (list.size() >= 32) luaL_error(L, \"More than 32 images attached in one cell\");\n",
+      "to": "",
+      "rule": "A cell attaches at most 32 files; the 33rd distinct path ends it with Bun's words.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellAttachesFiles"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellAttachesFiles"
+      ]
+    },
+    {
+      "name": "atlas-kernel-attach-is-written-when-empty",
+      "origin": "ATLAS-KERNEL-CELL-ATTACHES-FILES",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "\tif paths.Len() == 0 {\n\t\treturn \"\"\n\t}\n",
+      "to": "",
+      "rule": "An ended frame has an attached member only when its cell attached a file, so every other ended line is as before.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellAttachesFiles"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellAttachesFiles"
       ]
     }
   ]

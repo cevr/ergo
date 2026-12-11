@@ -1,0 +1,38 @@
+import fs
+
+// unreadableCases is an fs.Files provider whose every operation fails at the
+// path it is given: with fs.Denied when denied is true, else fs.Failed carrying
+// reason. A test binds `context { fs.Files: unreadableCases{...} }` to hold
+// what reading an ergo.cases that exists and cannot be read does, with no disk.
+type unreadableCases {
+	denied bool,
+	reason string,
+} implements fs.Files
+
+func ReadFile(s unreadableCases, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	if s.denied {
+		fail fs.Denied{Path: path}
+	}
+	fail fs.Failed{Path: path, Reason: s.reason}
+}
+
+func ReadDir(s unreadableCases, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	if s.denied {
+		fail fs.Denied{Path: path}
+	}
+	fail fs.Failed{Path: path, Reason: s.reason}
+}
+
+func Stat(s unreadableCases, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	if s.denied {
+		fail fs.Denied{Path: path}
+	}
+	fail fs.Failed{Path: path, Reason: s.reason}
+}
+
+func Lstat(s unreadableCases, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	if s.denied {
+		fail fs.Denied{Path: path}
+	}
+	fail fs.Failed{Path: path, Reason: s.reason}
+}

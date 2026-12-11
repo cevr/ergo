@@ -1151,6 +1151,28 @@ func parseExternDecl(p mut parser, doc uint32) uint32 {
 	mkFuncDecl(&p.t, mark(p.t), doc, some(spec), fn, recv, fname, tparams, ty, none, impl.Pos, impl.Type)
 }
 
+// ExternMethodTargetMayBeAGoFunction: an extern method's target may be
+// path.Func, a Go function that takes the receiver first (S2-FILE-B), as
+// well as path.Type.Method, and the parse keeps the target as written: so
+// os's Stat, ReadDir and Readdir bind *File's methods to hostfs's
+// FileStat, FileReadDir and FileReaddir, which take the handle first.
+test ExternMethodTargetMayBeAGoFunction {
+	let src = "extern go github.com/cevr/ergo/runtime/v1/hostfs.FileStat func (f *File) Stat() hostfs.Info fails go.Error needs core.Ambient\n\nextern go github.com/cevr/ergo/runtime/v1/hostfs.FileReadDir func (f *File) ReadDir(n int) []hostfs.Entry fails go.Error needs core.Ambient\n\nextern go github.com/cevr/ergo/runtime/v1/hostfs.FileReaddir func (f *File) Readdir(n int) []hostfs.Info fails go.Error needs core.Ambient\n\nextern go net/url.URL.Hostname func (u *URL) Hostname() string needs go.Foreign\n"
+	let p = Parse(src)
+	let mut targets = []string{}
+	for d in TopDecls(p) {
+		if KindOf(p.Tree, d) == KFuncDecl {
+			let fd = FuncDeclOf(p.Tree, d)
+			match dense.Unpack(fd.Extern) {
+			case option.Some{spec}:
+				targets = targets.Append(NodeText(p, ExternSpecOf(p.Tree, spec).Target))
+			case option.None:
+			}
+		}
+	}
+	assert !p.Failed && targets.Len() == 4 && targets[0] == "github.com/cevr/ergo/runtime/v1/hostfs.FileStat" && targets[1] == "github.com/cevr/ergo/runtime/v1/hostfs.FileReadDir" && targets[2] == "github.com/cevr/ergo/runtime/v1/hostfs.FileReaddir" && targets[3] == "net/url.URL.Hostname"
+}
+
 // ExternTargetNamesItsBuiltin: an extern target with no import path names a
 // Go builtin, and any other name without a path is refused.
 test ExternTargetNamesItsBuiltin {

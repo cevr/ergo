@@ -32,6 +32,16 @@ func fallbackKey(opts fileOptions) string {
 	return "off"
 }
 
+// irLowering is BuildRequest.IR of a build that tc links: every ergo
+// build lowers through IR but a coverage build (build.CoverVariable,
+// tc.Cover), which is the source lowering, the reference every IR body
+// agrees with. go build -cover counts only Go bodies: an IR body has none
+// (its function is bodiless in the Go, so its lines are never covered),
+// and the counter cover writes into a generic function's placeholder body
+// makes the patched compile refuse it ("has a Go body as well as an IR
+// body"). Every build request of this command takes IR from here.
+func irLowering(tc build.Toolchain) bool { return tc.Cover == "" }
+
 // emissionRequest is the part of a build request of the loaded package l
 // that decides the Go module a build of mode links: its mode, its source,
 // the IR lowering, and for a run build the rewrite-law ledger it lowers
@@ -43,7 +53,7 @@ func fallbackKey(opts fileOptions) string {
 // (gate-speed GS32c). The caller adds what only a build needs (output,
 // cache, toolchain, reuse).
 func emissionRequest(opts fileOptions, l loaded, mode build.Mode) stage0front.BuildRequest {
-	req := stage0front.BuildRequest{Mode: mode, Source: l.source.Admitted(), IR: true}
+	req := stage0front.BuildRequest{Mode: mode, Source: l.source.Admitted(), IR: irLowering(build.HostToolchain())}
 	req.NoViews, req.Rewrites = opts.noViews, opts.rewrites
 	req.NoFallback = fallbackOff(opts)
 	if mode == build.ModeBuild {

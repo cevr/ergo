@@ -1,0 +1,103 @@
+import compiler/nb2/mir
+import compiler/objfmt
+import os
+import testing
+
+// A law that counts heap allocations reads the host's counter, which only
+// the test's ambient makes (testing/allocs.ergo), and a law body opens no
+// with: so the law is a member of an operation type, and it runs under
+// onEmitCopyHost, the named context that builds its provider (rows.md,
+// Test's ambient 3; types.md, Laws 10).
+
+// emitCopiesProgram is a program of functions functions, each with two
+// locals of a width-byte type, signed or not, n binary adds into the
+// second local, and a return of it; the first is Main, and extra more
+// functions follow them, never emitted.
+func emitCopiesProgram(functions int, n int, extra int, width int, signed bool) mir.Program {
+	let mut t = mir.NewTable()
+	let ty = mir.Int(&t, width, signed)
+	let mut funcs = []mir.Func{}
+	for f in 0..functions {
+		let mut code = []mir.Ins{}
+		for _ in 0..n {
+			code = code.Append(mir.Ins{Op: mir.OBin, D: 1, A: 1, B: 0, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		}
+		code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		let name = if f == 0 { "Main" } else { "F\(f)" }
+		funcs = funcs.Append(mir.NewFunc(name, 2, []int{ty, ty, mir.TInt}, mir.TInt, []int{}, code, 0))
+	}
+	for i in 0..extra {
+		let mut body = []mir.Ins{}
+		body = body.Append(mir.Ins{Op: mir.OBin, D: 1, A: 1, B: 0, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		body = body.Append(mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		funcs = funcs.Append(mir.NewFunc("E\(i)", 2, []int{ty, ty, mir.TInt}, mir.TInt, []int{}, body, 0))
+	}
+	mir.Program{Types: t, Funcs: funcs, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// emitCopiesCount is the heap allocation count a law reads: its perRun is
+// the test's counter, which only the test's ambient makes.
+type emitCopiesCount {
+	perRun(runs int, f func()) int,
+
+	// EmitCopiesNoContext: emitting a function allocates with the function,
+	// never with the program it lives in. storeFrom and emitBin hand their
+	// Ctx to helpers that read it in place and keep no part of it
+	// (scalarOf); a helper that keeps it — typeOf's answer, or a second *c
+	// in one call — makes every storeFrom(*c, ...) copy the whole Ctx,
+	// program included, once per emitted instruction (V2;
+	// TestNb2EmitCopiesNoContext in internal/stage0front reads the
+	// checker's copy report of the same rule). Emitting one function of a
+	// program allocates exactly what emitting the same function alone does,
+	// however many functions the program holds; a per-instruction copy
+	// allocates once more for each of them, whatever the OS or arch.
+	law EmitCopiesNoContext(ops int, extra int, functions int, which int, width int) {
+		let n = 1 + (ops%64+64)%64
+		let more = (extra%64 + 64) % 64
+		let fn = 1 + (functions%4+4)%4
+		let fi = (which%fn + fn) % fn
+		let w = []int{1, 2, 4, 8}[(width%4+4)%4]
+		let alone = emitCopiesProgram(fn, n, 0, w, ops%2 == 0)
+		let crowded = emitCopiesProgram(fn, n, more, w, ops%2 == 0)
+		let mut fa = NewFuncEmitter(alone, false) catch {
+		case NotEmitted:
+			return false
+		}
+		let mut fc = NewFuncEmitter(crowded, false) catch {
+		case NotEmitted:
+			return false
+		}
+		let one = perRun(9, func() {
+			let mut a = objfmt.NewAmd64Asm()
+			EmitFuncIn(&fa, &a, fi) catch {
+			case NotEmitted:
+				return
+			}
+		})
+		let many = perRun(9, func() {
+			let mut a = objfmt.NewAmd64Asm()
+			EmitFuncIn(&fc, &a, fi) catch {
+			case NotEmitted:
+				return
+			}
+		})
+		many == one
+	},
+}
+
+// emitCopyHost is emitCopiesCount's provider: the test's counter.
+type emitCopyHost { allocs testing.Allocs } implements emitCopiesCount
+
+// newEmitCopyHost is the provider, made under the test's ambient, as
+// testing.NewAllocCounter is.
+func newEmitCopyHost() emitCopyHost needs os.TestAmbient {
+	emitCopyHost{allocs: testing.NewAllocCounter()}
+}
+
+// perRun is emitCopiesCount's count of the heap allocations of one call
+// of f.
+func perRun(h emitCopyHost, runs int, f func()) int { h.allocs.PerRun(runs, f) }
+
+// onEmitCopyHost builds the law's provider: EmitCopiesNoContext runs under
+// it (types.md, Laws 10).
+let onEmitCopyHost = context needs os.TestAmbient { emitCopiesCount: newEmitCopyHost() }

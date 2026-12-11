@@ -473,16 +473,47 @@ source_counts() {
 # merged inputs. Each line runs in that checkout with the trial's own checker:
 # bin/ergo built there once, before the first line, so a guard row finds it
 # and the importer checks run the trial's binary (LAND_ERGO overrides; the
-# hub's bin/ergo is never used). A failed line is judged once more on a
-# scratch checkout of the base $1, with the base's own checker: red there
-# too it is KNOWN (a red the landing did not bring, not a hold), while green
-# there it is REFUSED, before a group, log, state or lease exists. Every line
-# runs with the law-verdict store off (ERGO_LAWCACHE=off) in both arms, as
-# scripts/examples' check legs already run it, so no verdict a run kept — this
-# landing's own check leg, an earlier run, or the trial arm itself — can answer
-# for a line: the base arm is a run made the same way as the trial's, in the
-# base tree. Under LAND_TOOLS=skip the lines are logged, not run (a dry case
+# hub's bin/ergo is never used). A line killed in the trial (reach_killed:
+# a timeout, the kernel's memory kill, a termination) answered nothing and is
+# REFUSED. Any other failed line is judged once more on a scratch checkout of
+# the base $1, with the base's own checker, over the packages of a check line
+# the base has. It is KNOWN (a red the landing did not bring, not a hold) only
+# when the base fails the same way: the same exit status, and every package
+# the trial's run names failed named failed by the base's run too. A base run
+# that is killed, green, exits otherwise or misses a failed package REFUSES
+# the line, before a group, log, state or lease exists. Every line runs with
+# the law-verdict store off (ERGO_LAWCACHE=off) in both arms, as
+# scripts/examples' check legs already run it, and a check line with ergo's
+# warm answer off too (ERGO_BUILD=full): the warm store under the user's cache
+# keeps a checked package's answer keyed by its inputs and answered the
+# compiler line of Landing 504 in under a second. So no verdict a run kept —
+# this landing's own check leg, an earlier run, or the trial arm itself — can
+# answer for a line: the base arm is a run made the same way as the trial's,
+# in the base tree. A guard row's go test or scripts/examples run keeps its
+# own environment: they set their stores themselves. Under LAND_TOOLS=skip the lines are logged, not run (a dry case
 # names LAND_REACH to see them).
+# reach_killed says whether exit status $1 is a run stopped from outside:
+# 124 the timeout, 137 SIGKILL (the kernel's memory kill), 143 SIGTERM. A
+# killed run answered nothing, so it is never KNOWN, in either arm.
+reach_killed() {
+  case $1 in
+    124 | 137 | 143) return 0 ;;
+  esac
+  return 1
+}
+
+# reach_check_pkgs prints the packages of an 'env CI=1 BIN check PKG...'
+# line of reach, one a line; nothing for any other line.
+reach_check_pkgs() {
+  printf '%s\n' "$1" | sed -n 's/^.*env CI=1 [^ ]* check //p' | tr ' ' '\n' | sed '/^$/d'
+}
+
+# reach_failed prints the packages a check run's output ($1) names failed
+# ("PKG: check failed", ergo check's line on standard error), one a line.
+reach_failed() {
+  sed -n 's/^\([^ ]*\): check failed$/\1/p' "$1" | sort -u
+}
+
 reach_checks() {
   if [ "$TOOLS" = skip ] && [ -z "${LAND_REACH:-}" ]; then
     echo "-- reach: skipped (LAND_TOOLS=skip)"
@@ -590,10 +621,20 @@ reach_checks() {
       continue
     fi
     echo "== $rc_line"
-    ( cd "$rc_tree" && export ERGO_LAWCACHE=off && bounded timeout "$VERIFY_TIMEOUT" sh -c "$rc_line" </dev/null )
+    rc_pkgs=$(reach_check_pkgs "$rc_line")
+    rc_cold=
+    [ -z "$rc_pkgs" ] || rc_cold=full
+    ( cd "$rc_tree" && export ERGO_LAWCACHE=off && { [ -z "$rc_cold" ] || export ERGO_BUILD=full; } &&
+      bounded timeout "$VERIFY_TIMEOUT" sh -c "$rc_line" </dev/null ) >"$rc_dir/trial.out" 2>&1
     rc_line_r=$?
+    cat "$rc_dir/trial.out"
     echo "exit $rc_line_r $(now)"
     [ "$rc_line_r" = 0 ] && continue
+    if reach_killed "$rc_line_r"; then
+      echo "REFUSED reach (killed, exit $rc_line_r): $rc_line"
+      rc_fail=1
+      continue
+    fi
     if [ -z "$rc_base_tree" ]; then
       rc_base_dir=$(mktemp -d) || { echo "REFUSED reach: cannot make the base checkout"; rc_fail=1; break; }
       rc_base_tree=$rc_base_dir/tree
@@ -618,16 +659,57 @@ reach_checks() {
     if [ -n "$rc_own" ]; then
       rb_line=$(printf '%s\n' "$rc_line" | sed "s|$rc_tree|$rc_base_tree|g")
     fi
-    echo "== base: $rb_line"
-    ( cd "$rc_base_tree" && export ERGO_LAWCACHE=off && bounded timeout "$VERIFY_TIMEOUT" sh -c "$rb_line" </dev/null )
-    rb_r=$?
-    echo "exit $rb_r $(now) (base)"
-    if [ "$rb_r" != 0 ]; then
-      echo "KNOWN reach (red at the base too): $rb_line"
+    # A check line names the trial's packages; one the head adds is no
+    # folder at the base, where ergo check refuses the whole line (exit 2,
+    # "source file must have .ergo extension": Landings 503 and 504). The
+    # base checks the line's packages it has; a package only the trial has
+    # can fail only there, a new failure.
+    rb_r=0
+    : >"$rc_dir/base.out"
+    if [ -n "$rc_pkgs" ]; then
+      rb_keep=
+      for rb_p in $rc_pkgs; do
+        if ls "$rc_base_tree/$rb_p"/*.ergo >/dev/null 2>&1; then
+          rb_keep="$rb_keep $rb_p"
+        else
+          echo "-- base: no package $rb_p at the base"
+        fi
+      done
+      rb_line="${rb_line%% check *} check$rb_keep"
+      [ -n "$rb_keep" ] || rb_line=
+    fi
+    if [ -n "$rb_line" ]; then
+      echo "== base: $rb_line"
+      ( cd "$rc_base_tree" && export ERGO_LAWCACHE=off && { [ -z "$rc_cold" ] || export ERGO_BUILD=full; } &&
+        bounded timeout "$VERIFY_TIMEOUT" sh -c "$rb_line" </dev/null ) >"$rc_dir/base.out" 2>&1
+      rb_r=$?
+      cat "$rc_dir/base.out"
+      echo "exit $rb_r $(now) (base)"
+    else
+      echo "-- base: no package of the line is at the base"
+    fi
+    if reach_killed "$rb_r"; then
+      echo "REFUSED reach (base killed, exit $rb_r): $rc_line"
+      rc_fail=1
       continue
     fi
-    echo "REFUSED reach: $rc_line"
-    rc_fail=1
+    if [ "$rb_r" != "$rc_line_r" ]; then
+      echo "REFUSED reach (exit $rc_line_r, base exit $rb_r): $rc_line"
+      rc_fail=1
+      continue
+    fi
+    rc_new=
+    for rc_p in $(reach_failed "$rc_dir/trial.out"); do
+      reach_failed "$rc_dir/base.out" | grep -qxF -- "$rc_p" || rc_new="$rc_new $rc_p"
+    done
+    if [ -n "$rc_new" ]; then
+      for rc_p in $rc_new; do
+        echo "REFUSED reach (new failure $rc_p): $rc_line"
+      done
+      rc_fail=1
+      continue
+    fi
+    echo "KNOWN reach (red at the base too): $rb_line"
   done <"$rc_lines"
   rm -f "$rc_lines"
   [ -z "$rc_base_dir" ] || rm -rf "$rc_base_dir"
@@ -790,17 +872,16 @@ merge_tip() {
   git commit -q --no-edit
 }
 
-# unreachable_count counts the Unreachable( calls of the Ergo source at
+# unreachable_count counts the Unreachable calls of the Ergo source at
 # commit or tree $1, or in the worktree (untracked files too) when $1 is
-# empty, of the repository $2 (empty: the current directory).
+# empty, of the repository $2 (empty: the current directory). It counts
+# calls, not text: scripts/land/unreachable reads the tokens with the
+# repository's own scanner, so the text in a comment or a string literal
+# (group 505's pre-flight counted two law strings) is no call. It runs from
+# the checkout that holds this file, as reach runs from the hub's.
 unreachable_count() {
-  uc_dir=${2:-.}
-  if [ -n "$1" ]; then
-    set -- "$1"
-  else
-    set -- --untracked
-  fi
-  git -C "$uc_dir" grep -F -e 'Unreachable(' "$1" -- 'std/*.ergo' 'compiler/*.ergo' 'modules/*.ergo' 'examples/*.ergo' 'hosts/*.ergo' | wc -l
+  uc_dir=$(cd "${2:-.}" && pwd) || return 1
+  ( cd "$HERE/../.." && go run ./scripts/land/unreachable -C "$uc_dir" ${1:+"$1"} )
 }
 
 # unreachable_line is the Unreachable ratchet's line: $1 calls, at most $2.
