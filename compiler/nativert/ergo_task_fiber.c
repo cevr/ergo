@@ -68,19 +68,23 @@ static void main_fiber(void *arg) {
 
 /* One worker (values that cross tasks are not yet counted atomically),
    the real reactor and clock; the root fiber keeps Main's region and its
-   limit (ergo_stack_region), a task's limit sits Main's margin above its
+   limit (ergo_stack_start), a task's limit sits Main's margin above its
    slot's low end. Without a region (a small RLIMIT_AS) the root takes a
    pooled slot like a task, and its overflow is reported as a task's. */
 int64_t ergo_main_on_fiber(int64_t (*body)(int64_t), int64_t argc) {
     MainRun m = { body, argc, 0 };
-    uint64_t size = 0u;
-    uint64_t margin = 0u;
-    uint8_t *low = ergo_stack_region(&size, &margin);
+    /* ergo_stack_start maps Main's region and writes its limit, the margin
+       above the region's low end; the root fiber takes the region whole. */
+    uint8_t *top = (uint8_t *)ergo_stack_start();
+    uint8_t *low = NULL;
+    if (top != NULL) {
+        low = (uint8_t *)(ERGO_TB_FIELD(sched).stack_limit - (uintptr_t)ERGO_STACK_MARGIN);
+    }
     ErgoSchedConfig cfg = { 0 };
     cfg.workers = 1u;
     cfg.root_stack = low;
-    cfg.root_stack_size = (size_t)size;
-    cfg.stack_margin = (size_t)margin;
+    cfg.root_stack_size = low != NULL ? (size_t)(top - low) : 0u;
+    cfg.stack_margin = (size_t)ERGO_STACK_MARGIN;
     if (ergo_sched_run(&cfg, main_fiber, &m, NULL) != 0) {
         static const uint8_t text[] = "fatal error: nb2: cannot start the scheduler\n";
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));

@@ -529,7 +529,9 @@ _Noreturn void ergo_assert_failed(const uint8_t *msg, int64_t n);
    answers the stack's top, or NULL when Main stays on the kernel's stack
    (the limit then from RLIMIT_STACK). */
 void *ergo_stack_start(void);
-uint8_t *ergo_stack_region(uint64_t *size, uint64_t *margin);
+/* The bytes a stack's limit keeps above its low end (ergo_stack.c's
+   STACK_MARGIN): Main's, and every task fiber's under ergo_main_on_fiber. */
+#define ERGO_STACK_MARGIN (64u << 10)
 /* The C main of a program that spawns a task (nb2 emit's mainOnStack):
    body (the entry) runs on argc as the root fiber of a one-worker
    scheduler, on Main's region; its status is answered when every fiber

@@ -27,7 +27,7 @@ enum {
    code calls is ergo_os_getcwd > ergo_fs_stat > stat_of >
    ergo_sys_newfstatat > ergo_sys_call6, 20,288 bytes; doubled, 40,576,
    rounded up to a 64 KiB step. */
-#define STACK_MARGIN ((uint64_t)64 << 10)
+#define STACK_MARGIN ((uint64_t)ERGO_STACK_MARGIN)
 /* Above the kernel stack's sp: argv, envp and their strings, which
    RLIMIT_STACK counts. */
 #define STACK_ABOVE ((uint64_t)256 << 10)
@@ -61,23 +61,6 @@ void *ergo_stack_start(void) {
     }
     ERGO_TB_FIELD(sched).stack_limit = (uintptr_t)base + (uintptr_t)STACK_MARGIN;
     return base + r;
-}
-
-/* Main's region for the scheduler's root fiber (a program that spawns:
-   ergo_main_on_fiber): ergo_stack_start's mapping and limit, its low end
-   answered and its size at *size; NULL when no region is mapped. *margin
-   is the bytes a fiber's limit keeps above its stack's low end, the same
-   STACK_MARGIN for Main and for every task, mapped or not. */
-uint8_t *ergo_stack_region(uint64_t *size, uint64_t *margin) {
-    uint64_t r = stack_reserve();
-    uint8_t *top = (uint8_t *)ergo_stack_start();
-    *margin = STACK_MARGIN;
-    if (top == NULL) {
-        *size = 0u;
-        return NULL;
-    }
-    *size = r;
-    return top - r;
 }
 
 /* Go's report of a goroutine past its stack's limit is "runtime:
