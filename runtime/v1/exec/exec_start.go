@@ -839,7 +839,10 @@ func ExecReplay(chunks []ExecChunk, status int, caller bool) *Running {
 // kind: ExecHostSpawn's (1, 2, 3 the command; 4 the start's errno; 5 a
 // sink's file that would not open, with its errno and the sink; 7 ToStdout
 // for standard output), or 9 with Go's reason, which ergo_exec_start gives
-// as kind 4 and the errno, or kind 8 and the sandbox's step, instead.
+// as kind 4 and the errno, or kind 8 and the sandbox's step, instead. A
+// failed start gives a Running that has ended, as ergo_exec_start gives a
+// closed cell, so the body's release of it on the failure's path is a
+// no-op.
 //
 //ergo:host
 //ergo:wait caller
@@ -848,14 +851,14 @@ func ExecHostStart(t *rt.Task, root string, interactive bool, grace time.Duratio
 	fs := hostFields(req)
 	_, kind, e := hostCommand(fs[6:])
 	if kind != 0 {
-		return nil, kind, e, 0, ""
+		return ExecReplay(nil, 0, false), kind, e, 0, ""
 	}
 	var sinks [2]execSpawnSink
 	for i := range sinks {
 		k, _ := strconv.Atoi(fs[3*i])
 		sinks[i] = execSpawnSink{k, fs[3*i+1], fs[3*i+2] == "1"}
 		if k == execToStdout && i == 0 {
-			return nil, 7, 0, 0, ""
+			return ExecReplay(nil, 0, false), 7, 0, 0, ""
 		}
 		if k == execToFile {
 			// execStartCore opens it again: the same flags, so the same file.
@@ -865,7 +868,7 @@ func ExecHostStart(t *rt.Task, root string, interactive bool, grace time.Duratio
 			}
 			f, err := os.OpenFile(sinks[i].path, flags, 0o644)
 			if err != nil {
-				return nil, 5, errnoOf(err), i, ""
+				return ExecReplay(nil, 0, false), 5, errnoOf(err), i, ""
 			}
 			_ = f.Close()
 		}
@@ -881,11 +884,11 @@ func ExecHostStart(t *rt.Task, root string, interactive bool, grace time.Duratio
 	case nil:
 		return r, 0, 0, 0, ""
 	case ExecNotFound:
-		return nil, 4, int(syscall.ENOENT), 0, ""
+		return ExecReplay(nil, 0, false), 4, int(syscall.ENOENT), 0, ""
 	case ExecDenied:
-		return nil, 4, int(syscall.EACCES), 0, ""
+		return ExecReplay(nil, 0, false), 4, int(syscall.EACCES), 0, ""
 	case ExecFailed:
-		return nil, 9, 0, 0, f.Reason
+		return ExecReplay(nil, 0, false), 9, 0, 0, f.Reason
 	}
 	panic("exec: ExecHostStart: " + err.Error())
 }
