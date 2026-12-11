@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,13 +24,22 @@ import (
 type Live struct {
 	mu     sync.Mutex
 	closed bool // a signal stops the run: nothing more starts
-	groups map[*os.Process]bool
+	// groups maps each started group's leader to the scratch directory its
+	// descendants share, or "" when the command ran in no directory of this
+	// run (a compiler leg in the checkout: its folder is the host's too).
+	groups map[*os.Process]string
 	dirs   map[string]bool
 }
 
 func NewLive() *Live {
-	return &Live{groups: map[*os.Process]bool{}, dirs: map[string]bool{}}
+	return &Live{groups: map[*os.Process]string{}, dirs: map[string]bool{}}
 }
+
+// stopGroupDir stops the group of process and, when its command ran in a
+// directory of this run, the command's descendants that left the group.
+// process_unix.go's /proc scan installs the sweep; a host with no /proc
+// keeps only the group stop.
+var stopGroupDir = func(process *os.Process, _ string) { stopGroup(process) }
 
 // errStopping is why a command does not start once a signal stops the run.
 var errStopping = errors.New("the runner is stopping")
@@ -47,7 +57,7 @@ func (l *Live) start(command *exec.Cmd, memory uint64) error {
 	if err := proclimit.Start(command, memory); err != nil {
 		return err
 	}
-	l.groups[command.Process] = true
+	l.groups[command.Process] = l.sweepDir(command.Dir)
 	return nil
 }
 
@@ -57,20 +67,50 @@ func (l *Live) start(command *exec.Cmd, memory uint64) error {
 func (l *Live) stop(process *os.Process) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.groups[process] {
-		stopGroup(process)
+	if dir, ok := l.groups[process]; ok {
+		stopGroupDir(process, dir)
 	}
 }
 
-// release stops the group of process a last time and forgets it. A second
-// release does nothing.
-func (l *Live) release(process *os.Process) {
+// release stops the group of process a last time and forgets it. When
+// sweep is true it also reaps the command's descendants that left the
+// group: a command that failed or was stopped may have left them, and its
+// scratch folder is the only name they keep. A command that finished keeps
+// what it left outside the group; a runner that did not start it has no
+// claim on it. A second release does nothing.
+func (l *Live) release(process *os.Process, sweep bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.groups[process] {
-		stopGroup(process)
+	if dir, ok := l.groups[process]; ok {
+		if sweep {
+			stopGroupDir(process, dir)
+		} else {
+			stopGroup(process)
+		}
 		delete(l.groups, process)
 	}
+}
+
+// sweepDir returns the directory whose contents a command's descendants
+// share: the innermost directory MakeDir made that holds dir. A command
+// that runs elsewhere names none, so a stop sweeps nothing there; the
+// checkout belongs to every process on the host, not to the run.
+func (l *Live) sweepDir(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	best := ""
+	for made := range l.dirs {
+		if dir == made || strings.HasPrefix(dir, made+string(filepath.Separator)) {
+			if len(made) > len(best) {
+				best = made
+			}
+		}
+	}
+	return best
 }
 
 // MakeDir makes a fresh directory as os.MkdirTemp does and registers it. It
@@ -111,8 +151,8 @@ func (l *Live) Interrupt() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.closed = true
-	for process := range l.groups {
-		stopGroup(process)
+	for process, dir := range l.groups {
+		stopGroupDir(process, dir)
 	}
 	for dir := range l.dirs {
 		// A process the stop just killed can finish one last call, such as
