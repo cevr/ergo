@@ -132,6 +132,18 @@
       "killers": [
         "std/rpc:law:ParseAgreesWithGo"
       ]
+    },
+    {
+      "name": "rpc-answer-buffers",
+      "anchor": {"tests": ["std/rpc:law:FramedAnswerStreamsExitLines"]},
+      "origin": "wf10 Rm",
+      "file": "std/rpc/rpc.ergo",
+      "from": "\t\tif framed {\n\t\t\treturn try http.Stream(",
+      "to": "\t\tif false && framed {\n\t\t\treturn try http.Stream(",
+      "rule": "An ndjson batch is answered as a stream of Exit lines, not as one buffered answer (rpc.md rule 2).",
+      "killers": [
+        "std/rpc:law:FramedAnswerStreamsExitLines"
+      ]
     }
   ]
 }
