@@ -322,7 +322,7 @@
       "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
       "file": "std/fs/confined.ergo",
       "decl": "testStdAbove",
-      "from": "\t\tcur = parent\n",
+      "from": "\t\tup = parent\n",
       "to": "\t\tbreak\n",
       "rule": "NewTestStd looks for std at and above the work directory, not only beside it: a test run from inside the repository below its root finds std. (law TestStdConfinesToStdAndRefusesEscape)",
       "killers": [
