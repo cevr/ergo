@@ -136,8 +136,8 @@ test BareForeignVariantTakesUnionArgs {
 	let files = []syntax.Parsed{p}
 	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
 	let foreign = []Foreign{
-		Foreign{Qual: "-", Name: "Option", Arity: 1, Path: "", Print: "Option", Key: "Option", Variants: []int{1}},
-		Foreign{Qual: "-", Name: "Some", Arity: 1, Path: "", Print: "Some", Key: "Some", Variants: []int{}},
+		Foreign{Qual: "-", Name: "Option", Arity: 1, Path: "", Print: "Option", Key: "Option", Variants: []int{1}, VarArgs: [][]int{}},
+		Foreign{Qual: "-", Name: "Some", Arity: 1, Path: "", Print: "Some", Key: "Some", Variants: []int{}, VarArgs: [][]int{}},
 	}
 	let e = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, foreign, []Iface{})
 	let defs = Defined(p)
