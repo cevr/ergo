@@ -24,12 +24,12 @@
     "queue-park": [
       "sh",
       "-c",
-      "cd {root}/compiler && {bin:ergo} test --fresh --run QueuesParkAndWakeAsGo ./nb2/emit"
+      "cd {root}/compiler && {bin:ergo} test --fresh --run queueSuite.QueuesParkAndWakeAsGo ./nb2/emit"
     ],
     "queue-park-bounded": [
       "sh",
       "-c",
-      "cd {root}/compiler && timeout 600s {bin:ergo} test --fresh --run QueuesParkAndWakeAsGo ./nb2/emit"
+      "cd {root}/compiler && timeout 600s {bin:ergo} test --fresh --run queueSuite.QueuesParkAndWakeAsGo ./nb2/emit"
     ]
   },
   "mutants": [
@@ -975,7 +975,7 @@
     },
     {"name":"nativert-queue-park-end-leaves-takers-asleep","origin":"wf10 NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER r1","file":"compiler/nativert/ergo_queue.c","from":"    while (q->takers != NULL) {\n        q_release(q_delist(&q->takers, &q->takers_tail), Q_CLOSED);\n    }\n","to":"","rule":"End wakes every waiting Pop, which fails Closed: a consumer left asleep at End ends the law's flow in the all-asleep report (a definite exit 2, not a hang).","killers":["command:queue-park"]},
     {"name":"nativert-queue-park-end-leaves-senders-asleep","origin":"wf10 NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER r1","file":"compiler/nativert/ergo_queue.c","from":"    while (q->senders != NULL) {\n        q_release(q_delist(&q->senders, &q->senders_tail), Q_CLOSED);\n    }\n","to":"","rule":"A Push waiting when the queue is ended fails Closed without enqueueing: a producer left asleep at End ends the law's End clause in the all-asleep report.","killers":["command:queue-park"]},
-    {"name":"nativert-queue-park-pop-wakes-no-sender","origin":"wf10 NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER r1","file":"compiler/nativert/ergo_queue.c","from":"        if (q->senders != NULL) {\n            /* The room goes to the oldest waiting Push. */","to":"        if (0) {\n            /* The room goes to the oldest waiting Push. */","rule":"A Push waits only while the queue is full: a Pop that makes room moves the oldest waiting Push's value in and wakes it.","killers":["command:queue-park"]},
+    {"name":"nativert-queue-park-pop-wakes-no-sender","origin":"wf10 NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER r1","file":"compiler/nativert/ergo_queue.c","from":"        if (q->senders != NULL) {\n            /* The room goes to the oldest waiting Push. */\n            q_admit(q);","to":"        if (0) {\n            /* The room goes to the oldest waiting Push. */\n            q_admit(q);","rule":"A Push waits only while the queue is full: a Pop that makes room moves the oldest waiting Push's value in and wakes it.","killers":["command:queue-park"]},
     {"name":"nativert-queue-park-senders-are-last-in-first-out","origin":"wf10 NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER r1","file":"compiler/nativert/ergo_queue.c","from":"    uint32_t st = q_wait(q, &q->senders, &q->senders_tail, &me);\n","to":"    me.next = q->senders;\n    q->senders = &me;\n    if (q->senders_tail == NULL) {\n        q->senders_tail = &me;\n    }\n    while (me.state == Q_WAITING) {\n        ergo_unlock(&q->lock);\n        ergo_park();\n        ergo_lock(&q->lock);\n    }\n    uint32_t st = me.state;\n","rule":"Waiting Pushes are taken first-in first-out (WaitingPushesAreTakenFirstInFirstOut in ergo_task_fiber_test.c: three Pushes wait on a rendezvous in a known order; Go's schedule gives no order the Ergo law could read).","killers":["command:freestanding-c"]},
     {"name":"nativert-queue-park-rendezvous-keeps-the-value","origin":"wf10 NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER r1","file":"compiler/nativert/ergo_queue.c","from":"    q->cap = cap;\n","to":"    q->cap = cap == 0 ? 1 : cap;\n","rule":"A queue of capacity 0 holds nothing: Push returns when a Pop has its value, Len stays 0 and Offer fails Full (RendezvousHoldsNothing; ergo_ref_test.c's OfferStatus).","killers":["command:freestanding-c"]},
     {"name":"nativert-queue-park-all-asleep-waits-for-ever","origin":"wf10 NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER r1","file":"compiler/nativert/sched.c","from":"    s->all_asleep = cfg->all_asleep;\n","to":"    s->all_asleep = NULL;\n","rule":"A run in which every task waits and nothing can wake one ends with Go's line \"fatal error: all goroutines are asleep - deadlock!\" and status 2. Alive, the law's asleep program sleeps for ever: its command has a bound, timeout 600s, a deadline that only stops the hung run and names it.","killers":["command:queue-park-bounded"]}

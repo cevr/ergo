@@ -196,8 +196,10 @@ static void q_release(QWaiter *w, uint32_t state) {
 
 /* Parks the running fiber f as w on list (head, tail) until another side
    ends its wait; the lock is held on entry and on return. A wake may be
-   an older one (park keeps one permit), so the state is read again. */
-static uint32_t q_wait(ErgoQueue *q, QWaiter **head, QWaiter **tail, QWaiter *w) {
+   an older one (park keeps one permit), so the state is read again. Out
+   of line: w leaves the list (its waker takes it out) before this
+   returns, which a caller that inlined it could not show the compiler. */
+__attribute__((noinline)) static uint32_t q_wait(ErgoQueue *q, QWaiter **head, QWaiter **tail, QWaiter *w) {
     q_enlist(head, tail, w);
     while (w->state == Q_WAITING) {
         ergo_unlock(&q->lock);
@@ -207,36 +209,34 @@ static uint32_t q_wait(ErgoQueue *q, QWaiter **head, QWaiter **tail, QWaiter *w)
     return w->state;
 }
 
+/* Hands v to the oldest waiting Pop and wakes it (handTaker); unlocks.
+   Push's status: 0. */
+__attribute__((noinline)) static int64_t q_hand(ErgoQueue *q, const void *v) {
+    QWaiter *t = q_delist(&q->takers, &q->takers_tail);
+    q_copy(t->val, (const uint8_t *)v, q->desc->size);
+    ergo_desc_dup(q->desc, t->val);
+    (void)ergo_desc_share(q->desc, t->val);
+    q_release(t, Q_TAKEN);
+    ergo_unlock(&q->lock);
+    return 0;
+}
+
 /* v enters: to the oldest waiting Pop when one waits (the ring is then
-   empty), else into the ring, which has room. */
-static void q_enter(ErgoQueue *q, const void *v) {
+   empty), else into the ring, which has room. Inlined: a path that does
+   not wait pays one test of the takers. */
+__attribute__((always_inline)) static inline void q_enter(ErgoQueue *q, const void *v) {
     if (q->takers != NULL) {
-        QWaiter *t = q_delist(&q->takers, &q->takers_tail);
-        q_copy(t->val, (const uint8_t *)v, q->desc->size);
-        ergo_desc_dup(q->desc, t->val);
-        (void)ergo_desc_share(q->desc, t->val);
-        q_release(t, Q_TAKEN);
+        (void)q_hand(q, v);
+        ergo_lock(&q->lock);
         return;
     }
     q_put(q, v);
 }
 
-static int64_t q_in(void *h, const void *v, int offer) {
-    ErgoQueue *q = (ErgoQueue *)h;
-    ergo_lock(&q->lock);
-    if (q->ended != 0u) {
-        ergo_unlock(&q->lock);
-        return 1;
-    }
-    if (q->senders == NULL && (q->len < q->cap || (q->takers != NULL && !offer))) {
-        q_enter(q, v);
-        ergo_unlock(&q->lock);
-        return 0;
-    }
-    if (offer) {
-        ergo_unlock(&q->lock);
-        return 2;
-    }
+/* A Push that must wait: until a Pop takes its value (0) or End (1). The
+   lock is held and is released. Kept out of line: a Push that does not
+   wait saves no register for it. */
+__attribute__((noinline, cold)) static int64_t q_push_wait(ErgoQueue *q, const void *v) {
     ErgoFiber *f = q_fiber();
     if (f == NULL) {
         Q_DEFECT(q, q_deadlock);
@@ -247,10 +247,76 @@ static int64_t q_in(void *h, const void *v, int offer) {
     return st == Q_TAKEN ? 0 : 1;
 }
 
+/* The room a Pop made goes to the oldest waiting Push (front); unlocks. */
+__attribute__((noinline)) static void q_admit(ErgoQueue *q) {
+    QWaiter *s = q_delist(&q->senders, &q->senders_tail);
+    q_put(q, s->val);
+    q_release(s, Q_TAKEN);
+    ergo_unlock(&q->lock);
+}
+
+/* An empty ring with a waiting Push: capacity 0, a rendezvous; the
+   oldest Push's value is the Pop's, its pair written at o; unlocks. */
+__attribute__((noinline)) static void q_from_sender(ErgoQueue *q, uint8_t *o, uint64_t t_off) {
+    QWaiter *s = q_delist(&q->senders, &q->senders_tail);
+    uint8_t *to = o + t_off;
+    q_copy(to, s->val, q->desc->size);
+    ergo_desc_dup(q->desc, to);
+    (void)ergo_desc_share(q->desc, to);
+    q_release(s, Q_TAKEN);
+    *(int64_t *)o = 0;
+    ergo_unlock(&q->lock);
+}
+
+/* A Pop on an open, empty queue: waits until a Push hands it a value or
+   End closes the queue; writes the pair at o. The lock is held and is
+   released. */
+__attribute__((noinline, cold)) static void q_pop_wait(ErgoQueue *q, uint8_t *o, uint64_t t_off) {
+    ErgoFiber *f = q_fiber();
+    if (f == NULL) {
+        Q_DEFECT(q, q_deadlock);
+    }
+    QWaiter me = { f, o + t_off, NULL, Q_WAITING };
+    if (q_wait(q, &q->takers, &q->takers_tail, &me) == Q_TAKEN) {
+        *(int64_t *)o = 0;
+    } else {
+        q_zero(o + t_off, q->desc->size);
+        *(int64_t *)o = 1;
+    }
+    ergo_unlock(&q->lock);
+}
+
+static int64_t q_in(void *h, const void *v, int offer) {
+    ErgoQueue *q = (ErgoQueue *)h;
+    ergo_lock(&q->lock);
+    if (q->ended != 0u) {
+        ergo_unlock(&q->lock);
+        return 1;
+    }
+    if (q->senders == NULL) {
+        if (q->takers != NULL) {
+            if (!offer || q->len < q->cap) {
+                return q_hand(q, v);
+            }
+        } else if (q->len < q->cap) {
+            q_put(q, v);
+            ergo_unlock(&q->lock);
+            return 0;
+        }
+    }
+    if (offer) {
+        ergo_unlock(&q->lock);
+        return 2;
+    }
+    return q_push_wait(q, v);
+}
+
 int64_t ergo_queue_push(void *h, const void *v) { return q_in(h, v, 0); }
 
 int64_t ergo_queue_offer(void *h, const void *v) { return q_in(h, v, 1); }
 
+/* The paths that move a waiter's value or wait are out of line and end
+   with the unlock, so the ones that do not save no register for them. */
 static void q_out(void *out, void *h, uint64_t t_off, int poll) {
     ErgoQueue *q = (ErgoQueue *)h;
     uint8_t *o = (uint8_t *)out;
@@ -260,33 +326,18 @@ static void q_out(void *out, void *h, uint64_t t_off, int poll) {
         *(int64_t *)o = 0;
         if (q->senders != NULL) {
             /* The room goes to the oldest waiting Push. */
-            QWaiter *s = q_delist(&q->senders, &q->senders_tail);
-            q_put(q, s->val);
-            q_release(s, Q_TAKEN);
+            q_admit(q);
+            return;
         }
     } else if (q->senders != NULL) {
-        /* An empty ring with a waiting Push: capacity 0, a rendezvous. */
-        QWaiter *s = q_delist(&q->senders, &q->senders_tail);
-        q_copy(o + t_off, s->val, q->desc->size);
-        ergo_desc_dup(q->desc, o + t_off);
-        (void)ergo_desc_share(q->desc, o + t_off);
-        q_release(s, Q_TAKEN);
-        *(int64_t *)o = 0;
+        q_from_sender(q, o, t_off);
+        return;
     } else if (q->ended != 0u || poll) {
         q_zero(o + t_off, q->desc->size);
         *(int64_t *)o = 1;
     } else {
-        ErgoFiber *f = q_fiber();
-        if (f == NULL) {
-            Q_DEFECT(q, q_deadlock);
-        }
-        QWaiter me = { f, o + t_off, NULL, Q_WAITING };
-        if (q_wait(q, &q->takers, &q->takers_tail, &me) == Q_TAKEN) {
-            *(int64_t *)o = 0;
-        } else {
-            q_zero(o + t_off, q->desc->size);
-            *(int64_t *)o = 1;
-        }
+        q_pop_wait(q, o, t_off);
+        return;
     }
     ergo_unlock(&q->lock);
 }
