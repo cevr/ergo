@@ -37,7 +37,7 @@
       "name": "memory-put-ignores-tag", "origin": "wf10 OBJSTORE-CAS",
       "file": "modules/objstore/memory/memory.ergo",
       "from": "\t\t\tif e.Tag != tag {\n\t\t\t\treturn (option.None, st)\n\t\t\t}",
-      "to": "\t\t\tif e.Tag == tag {\n\t\t\t\treturn (option.None, st)\n\t\t\t}",
+      "to": "\t\t\tif e.Tag != tag && false {\n\t\t\t\treturn (option.None, st)\n\t\t\t}",
       "rule": "A put on a tag that is not the object's is Stale: PutIfMatchRefusesStale, and PutIfMatchHasOneWinner (every racer wins).",
       "anchor": {"tests": ["modules/objstore/memory:law:objstore.Objects.PutIfMatchRefusesStale"]}, "killers": ["modules/objstore/memory:law:objstore.Objects.PutIfMatchRefusesStale"]
     },
@@ -45,7 +45,7 @@
       "name": "fakegcs-ignores-generation-match", "origin": "wf10 OBJSTORE-CAS",
       "file": "modules/objstore/fakegcs/fakegcs.ergo",
       "from": "\t\t\t\tif n != now {\n\t\t\t\t\treturn (0, st)\n\t\t\t\t}",
-      "to": "\t\t\t\tif n == now {\n\t\t\t\t\treturn (0, st)\n\t\t\t\t}",
+      "to": "\t\t\t\tif n != now && false {\n\t\t\t\t\treturn (0, st)\n\t\t\t\t}",
       "rule": "The fake keeps x-goog-if-generation-match: CreateIfAbsentRefusesSecond and PutIfMatchRefusesStale under gcs's overFake see the write win.",
       "anchor": {"tests": ["modules/objstore/gcs:law:objstore.Objects.CreateIfAbsentRefusesSecond"]}, "killers": ["modules/objstore/gcs:law:objstore.Objects.CreateIfAbsentRefusesSecond"]
     },
