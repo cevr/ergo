@@ -1772,7 +1772,7 @@
       "origin": "wf10 NB2-MAIN-STACK r15",
       "file": "compiler/nb2/emit/func.ergo",
       "decl": "emitFunc",
-      "from": "\tif !exempt(c.P, f) {\n\t\tstackGuard(c, e, funcUse(c.P, f)+saveBytes)\n\t}\n",
+      "from": "\t\tstackGuard(c, e, funcUse(c.P, f)+saveBytes)\n",
       "to": "",
       "rule": "A function that is not exempt compares sp minus its whole use against the stack limit at its head, before it opens its frame (ruling 2).",
       "killers": [
