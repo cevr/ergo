@@ -303,7 +303,7 @@ law SitelessSignatureDropsItsSite(n int) {
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
 	let k0 = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
-	let k = Pkg{..k0, Foreign: []types.Foreign{types.Foreign{Qual: "", Name: "CallSite", Arity: 0, Path: "prelude", Print: "", Key: "", Variants: []int{}}}}
+	let k = Pkg{..k0, Foreign: []types.Foreign{types.Foreign{Qual: "", Name: "CallSite", Arity: 0, Path: "prelude", Print: "", Key: "", Variants: []int{}, VarArgs: [][]int{}}}}
 	let row = store.TRow(&s, []dense.ID[store.TKey]{})
 	let sig = store.TSig(&s, []dense.ID[store.TKey]{store.TBasic(&s, bInt), store.TForeign(&s, 0)}, store.TBasic(&s, bInt), row, row)
 	dropsSite(s, k, sig, 1) && !dropsSite(s, k, sig, 2)

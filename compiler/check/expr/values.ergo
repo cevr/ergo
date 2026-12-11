@@ -644,9 +644,9 @@ func lawImportedJoinType(path string, depSrc string, src string, attach bool, fo
 // the types of the package option, as the prelude's does).
 func lawPreludeForeign() []types.Foreign {
 	[]types.Foreign{
-		types.Foreign{Qual: "", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}},
-		types.Foreign{Qual: "", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}},
-		types.Foreign{Qual: "", Name: "Some", Arity: 1, Path: "option", Print: "Some", Key: "option.Some", Variants: []int{}},
+		types.Foreign{Qual: "", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}, VarArgs: [][]int{}},
+		types.Foreign{Qual: "", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}, VarArgs: [][]int{}},
+		types.Foreign{Qual: "", Name: "Some", Arity: 1, Path: "option", Print: "Some", Key: "option.Some", Variants: []int{}, VarArgs: [][]int{}},
 	}
 }
 
@@ -679,9 +679,9 @@ func lawPreludeCheck(src string) (store.Store, Pkg, Typer, []bind.File, bind.Par
 law OptionBranchesJoinToTheOption(n int) {
 	let dep = "type Some[T own] { Value T }\ntype None {}\n"
 	let foreign = []types.Foreign{
-		types.Foreign{Qual: "", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}},
-		types.Foreign{Qual: "", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}},
-		types.Foreign{Qual: "", Name: "Some", Arity: 1, Path: "option", Print: "Some", Key: "option.Some", Variants: []int{}},
+		types.Foreign{Qual: "", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}, VarArgs: [][]int{}},
+		types.Foreign{Qual: "", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}, VarArgs: [][]int{}},
+		types.Foreign{Qual: "", Name: "Some", Arity: 1, Path: "option", Print: "Some", Key: "option.Some", Variants: []int{}, VarArgs: [][]int{}},
 	}
 	let src = "import option\n\nfunc f(p int) int {\n\tlet o = if p > \(n % 5) {\n\t\toption.Some[int]{Value: 1}\n\t} else {\n\t\toption.None\n\t}\n\tmatch o {\n\tcase option.Some as s:\n\t\ts.Value\n\tcase option.None:\n\t\t0\n\t}\n}\n"
 	let (ty, ds) = lawImportedJoinType("option", dep, src, true, foreign, "o")

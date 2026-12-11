@@ -10,9 +10,11 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // liveWorker is a worker process that stays alive between frames, so a test
@@ -23,6 +25,10 @@ type liveWorker struct {
 	stdin io.WriteCloser
 	out   *bufio.Reader
 	done  bool
+	// waiting says which frame next waits for, for the failure of a hung
+	// test; next waits for "the next frame" when it is empty.
+	waiting string
+	hung    atomic.Bool
 }
 
 // startWorker starts bin under the bound runBounded computes, with the
@@ -72,10 +78,25 @@ func (w *liveWorker) send(line string) {
 }
 
 // next is the worker's next frame; the end of its output fails the test.
+// A frame that has not come by the test's deadline (testwait) kills the
+// worker, so a hung worker fails the test naming the frame it waited for
+// rather than running into the test's timeout.
 func (w *liveWorker) next() workerFrame {
 	w.t.Helper()
+	stop := testwait.AfterFunc(w.t, func() {
+		w.hung.Store(true)
+		_ = w.cmd.Process.Kill()
+	})
 	line, err := w.out.ReadBytes('\n')
+	stop()
 	if err != nil {
+		if w.hung.Load() {
+			waiting := w.waiting
+			if waiting == "" {
+				waiting = "the next frame"
+			}
+			w.t.Fatalf("hung: the worker sent no frame by the test's deadline; it was killed waiting for %s", waiting)
+		}
 		w.t.Fatalf("the worker's output ended: %v", err)
 	}
 	var f workerFrame
@@ -90,6 +111,8 @@ func (w *liveWorker) next() workerFrame {
 func (w *liveWorker) cell(id, code string, tools []string, answer func(workerFrame) string) workerFrame {
 	w.t.Helper()
 	w.send(evalFrame(id, code, tools...))
+	w.waiting = "the ended frame of cell " + id
+	defer func() { w.waiting = "" }()
 	for {
 		f := w.next()
 		switch f.Type {

@@ -794,7 +794,7 @@ func builtHeld(s store.Store, k expr.Pkg, more []dense.ID[store.TKey]) bool {
 // alone: the provider's build site holds it.
 law BuiltHeldCapabilityProviderAccepted() {
 	let src = "type R {\n\tOp(x int) int,\n}\n\ntype C {} implements R\n\nfunc Op(c C, x int) int needs go.Foreign { 0 }\n"
-	let (s, k) = provBuiltF(src, []types.Foreign{types.Foreign{Qual: "go", Name: "Foreign", Arity: 0, Path: "go", Print: "go.Foreign", Key: "go.Foreign", Variants: []int{}}})
+	let (s, k) = provBuiltF(src, []types.Foreign{types.Foreign{Qual: "go", Name: "Foreign", Arity: 0, Path: "go", Print: "go.Foreign", Key: "go.Foreign", Variants: []int{}, VarArgs: [][]int{}}})
 	k.Claims.Len() == 1 && !provHas(Check(s, k), "S106", "")
 }
 

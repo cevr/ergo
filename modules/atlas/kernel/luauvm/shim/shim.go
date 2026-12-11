@@ -37,12 +37,14 @@ static kp_session* kpw_new(_GoString_ id, int64_t clock, int64_t seed) {
 	return s;
 }
 
-static char* kpw_start(kp_session* s, _GoString_ cell, _GoString_ code) {
+static char* kpw_start(kp_session* s, _GoString_ cell, _GoString_ code, _GoString_ given) {
 	char* c = kpw_dup(cell);
 	char* k = kpw_dup(code);
-	char* r = kp_cell_start(s, c, k, _GoStringLen(code));
+	char* g = kpw_dup(given);
+	char* r = kp_cell_start(s, c, k, _GoStringLen(code), g);
 	free(c);
 	free(k);
+	free(g);
 	return r;
 }
 
@@ -104,14 +106,15 @@ func Open(id string, clock int64, seed int64) {
 	session = C.kpw_new(id, C.int64_t(clock), C.int64_t(seed))
 }
 
-// Start compiles code as the cell's chunk and runs it until it stops.
+// Start compiles code as the cell's chunk and runs it until it stops, with
+// what the host gives the cell (given, one JSON object: {"computeMs":N}).
 //
 //ergo:wait none
-func Start(cell string, code string) string {
+func Start(cell string, code string, given string) string {
 	if session == nil {
 		return noSession
 	}
-	return take(C.kpw_start(session, cell, code))
+	return take(C.kpw_start(session, cell, code, given))
 }
 
 // Settle records call n's result (ok, value a JSON text) or its error (value
