@@ -5747,6 +5747,70 @@
       ]
     },
     {
+      "name": "atlas-kernel-map-raises-the-first-failure",
+      "origin": "ATLAS-KERNEL-TOOLS-MAP-SETTLES-EACH-ITEM",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "                local r = if ok then { ok = true, value = v } else { ok = false, error = tostring(v) }\n",
+      "to": "                local r = if ok then { ok = true, value = v } else error(v, 0)\n",
+      "rule": "tools.map settles a failing item as { ok = false, error = TEXT }; one failure never raises.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+      ]
+    },
+    {
+      "name": "atlas-kernel-map-ignores-concurrency",
+      "origin": "ATLAS-KERNEL-TOOLS-MAP-SETTLES-EACH-ITEM",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        while #active < limit and nextItem <= n do\n",
+      "to": "        while nextItem <= n do\n",
+      "rule": "tools.map runs at most concurrency items at once: with concurrency = 1 each stop has one open call.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+      ]
+    },
+    {
+      "name": "atlas-kernel-map-settles-in-finish-order",
+      "origin": "ATLAS-KERNEL-TOOLS-MAP-SETTLES-EACH-ITEM",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "                out[a.i] = r\n",
+      "to": "                out[#out + 1] = r\n",
+      "rule": "tools.map gives each item's result in the items' order, whatever order the calls are answered in.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+      ]
+    },
+    {
+      "name": "atlas-kernel-map-item-waits-for-the-whole-cell",
+      "origin": "ATLAS-KERNEL-TOOLS-MAP-SETTLES-EACH-ITEM",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        waitOnce()\n",
+      "to": "        yieldwait()\n",
+      "rule": "An item of tools.map waits by yielding to its map, which waits with the cell; the VM refuses an item that waits with the cell itself.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerToolsMapSettlesEachItem"
+      ]
+    },
+    {
       "name": "atlas-kernel-held-result-drops-its-handle",
       "origin": "ATLAS-KERNEL-HELD-CALL-FAILS-WITH-ITS-HANDLE",
       "file": "modules/atlas/kernel/worker/frames.ergo",

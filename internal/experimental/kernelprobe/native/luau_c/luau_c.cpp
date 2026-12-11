@@ -1809,6 +1809,21 @@ local function settle(h)
         h.held = held
     end
 end
+-- tools.map's items each run in their own coroutine, and the map is their
+-- scheduler: mapTask[co] is the ledger of the map whose item co is. An
+-- item's wait yields WAIT to its map (a nested map's wait is its own item's,
+-- so it reaches the outer map); any other code waits with the cell
+-- (yieldwait, which a coroutine of the cell's own still may not call).
+local mapTask = setmetatable({}, { __mode = "k" })
+local WAIT = {}
+local running, yield = coroutine.running, coroutine.yield
+local function waitOnce()
+    if mapTask[running()] then
+        yield(WAIT)
+    else
+        yieldwait()
+    end
+end
 local function await(hs)
     while true do
         local all = true
@@ -1817,7 +1832,7 @@ local function await(hs)
             if not h.done then all = false end
         end
         if all then return end
-        yieldwait()
+        waitOnce()
     end
 end
 local stillRunning
@@ -2064,6 +2079,77 @@ toolsMeta.__index = function(t, name)
     if name == "handles" then return handlesNode end
     return toolsIndex(t, name)
 end
+-- tools.map(items, fn, { concurrency? }) calls fn(item, index) for each
+-- item of a list, at most concurrency at once (32 when left out, the
+-- worker's bound on open calls), and returns one { ok = true, value = V }
+-- or { ok = false, error = TEXT } an item, in the items' order: one failure
+-- never raises. Each map appends its ledger, { items = N, state = {...} }
+-- (state[i]: nil not started, "started", or the item's settled result), to
+-- mapsByCell[the cell], which the runner clears when the cell ends.
+local mapsByCell = {}
+local MAP_CONCURRENCY = 32
+local create, resume, status = coroutine.create, coroutine.resume, coroutine.status
+local function map(items, fn, opts)
+    local n = 0
+    local list = type(items) == "table" and getmetatable(items) ~= Handle and type(fn) == "function"
+    if list then
+        for k in pairs(items) do
+            n += 1
+            if type(k) ~= "number" or k ~= math.floor(k) or k < 1 then list = false break end
+        end
+        for i = 1, n do
+            if items[i] == nil then list = false break end
+        end
+    end
+    if not list then error("tools.map takes a list of items, then a function of one", 0) end
+    local limit = MAP_CONCURRENCY
+    if opts ~= nil then
+        local c = type(opts) == "table" and opts.concurrency
+        if type(opts) ~= "table" or (c ~= nil and (type(c) ~= "number" or c < 1 or c ~= math.floor(c) or c == math.huge)) then
+            error("tools.map's concurrency is a whole number of 1 or more", 0)
+        end
+        limit = c or limit
+    end
+    local key = cellkey()
+    local ledger = { items = n, state = {} }
+    local maps = mapsByCell[key]
+    if not maps then
+        maps = {}
+        mapsByCell[key] = maps
+    end
+    maps[#maps + 1] = ledger
+    local out, active, nextItem = {}, {}, 1
+    while nextItem <= n or #active > 0 do
+        while #active < limit and nextItem <= n do
+            local i = nextItem
+            nextItem += 1
+            local co = create(function() return fn(items[i], i) end)
+            mapTask[co] = ledger
+            ledger.state[i] = "started"
+            active[#active + 1] = { i = i, co = co }
+        end
+        -- Resume each running item once; one that ends is settled, and
+        -- the map waits with its caller only when every item waits.
+        local again, still = false, {}
+        for _, a in ipairs(active) do
+            local ok, v = resume(a.co)
+            if status(a.co) == "dead" then
+                mapTask[a.co] = nil
+                local r = if ok then { ok = true, value = v } else { ok = false, error = tostring(v) }
+                out[a.i] = r
+                ledger.state[a.i] = r
+                again = true
+            else
+                if v ~= WAIT then again = true end
+                still[#still + 1] = a
+            end
+        end
+        active = still
+        if not again and #active > 0 then waitOnce() end
+    end
+    return out
+end
+rawset(tools, "map", map)
 local function resolve(v, seen)
     if getmetatable(v) == Handle then return v.value end
     if type(v) ~= "table" or seen[v] then return v end
@@ -2077,6 +2163,7 @@ local function runner(fn)
     local r = table.pack(pcall(fn))
     local list = byCell[key] or {}
     byCell[key] = nil
+    mapsByCell[key] = nil
     if not r[1] then error(r[2], 0) end
     await(list)
     for i = 2, r.n do r[i] = resolve(r[i], {}) end
