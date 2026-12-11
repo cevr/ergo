@@ -2,7 +2,10 @@ package kernelprobe_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
+	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -50,9 +53,18 @@ func TestWorkerComputingCellHearsItsHost(t *testing.T) {
 	endsOk(t, "after2", ended(w, "after2", limitedEval("after2", "return 1", 3600000), notHeard), "1")
 
 	// (b) Where the cell cannot yield, the cut ends it with an error.
-	w.send(limitedEval("sorter", "table.sort({ 2, 1 }, function() while true do end end)", 3600000))
+	// The cut must come while the cell is in its comparator, not before:
+	// the test waits until the worker has computed for 20 ticks of CPU
+	// since the cell's call was answered (a counter /proc keeps; no clock
+	// is read), long past the cell's way into the sort.
+	call3 := waitsOnCall(t, w, "sorter", "tools.echo({}) table.sort({ 2, 1 }, function() while true do end end)")
+	before := cpuTicks(t, w)
+	w.send(resultOf(call3))
+	if !testwait.Until(t, func() bool { return cpuTicks(t, w) >= before+20 }) {
+		t.Fatalf("the cell sorter did not compute after its call was answered")
+	}
 	w.send(`{"type":"cut","cell":"sorter","reason":"idle"}`)
-	started(t, w, "sorter")
+	settled(t, w, call3)
 	w.waiting = "the end of cell sorter (" + notHeard + ")"
 	f := w.next()
 	var msg string
@@ -167,6 +179,27 @@ func cutAnswered(t *testing.T, w *liveWorker, id string) {
 	if f.Type != "cut" || f.Cell != id || len(cut.Open) != 0 {
 		t.Fatalf("cut of %s: got %.200s, want cut with no open call", id, w.last)
 	}
+}
+
+// cpuTicks is the worker's CPU time, user and system, in clock ticks
+// (/proc/<pid>/stat fields 14 and 15).
+func cpuTicks(t *testing.T, w *liveWorker) int {
+	t.Helper()
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", w.cmd.Process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	fs := strings.Fields(s[strings.LastIndexByte(s, ')')+1:])
+	if len(fs) < 13 {
+		t.Fatalf("/proc stat: %q", s)
+	}
+	user, err1 := strconv.Atoi(fs[11])
+	sys, err2 := strconv.Atoi(fs[12])
+	if err1 != nil || err2 != nil {
+		t.Fatalf("/proc stat: %q", s)
+	}
+	return user + sys
 }
 
 // exitsZero waits for the worker to exit, which must be with status 0; a
