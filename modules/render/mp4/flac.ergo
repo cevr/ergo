@@ -9,7 +9,7 @@
 import slices
 
 let flacBlock = 1024
-let flacRates = []int{8000, 16000, 22050, 24000, 32000, 44100, 48000}
+let flacRates = []int{8000, 16000, 22050, 24000, 32000, 44100, 48000, 96000}
 
 // Flac is the two halves of a FLAC stream a container keeps apart: Info is
 // the 34-byte STREAMINFO body (no block header), Frames the frame bytes.
@@ -121,8 +121,10 @@ func rateCodeOf(i int) int {
 		8
 	case 5:
 		9
-	case _:
+	case 6:
 		10
+	case _:
+		11
 	}
 }
 
@@ -142,6 +144,8 @@ func rateOfCode(code int) int {
 		44100
 	case 10:
 		48000
+	case 11:
+		96000
 	case _:
 		0
 	}
