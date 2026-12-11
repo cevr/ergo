@@ -5428,8 +5428,8 @@
       "name": "atlas-kernel-worker-settled-result-kept",
       "origin": "ATLAS-KERNEL-WORKER-KEEPS-NO-HOST-FRAME",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "    s->results.erase(it);\n    return 2;\n",
-      "to": "    return 2;\n",
+      "from": "    s->results.erase(it);\n    bool held = s->held.erase(n) > 0;\n",
+      "to": "    bool held = s->held.erase(n) > 0;\n",
       "rule": "The worker keeps nothing of a host frame it has answered: a settled result is dropped once its cell took it.",
       "anchor": {
         "tests": [
@@ -5808,6 +5808,22 @@
       },
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerHeldCallFailsWithItsHandle"
+      ]
+    },
+    {
+      "name": "atlas-kernel-heap-collect-under-the-limit",
+      "origin": "ATLAS-KERNEL-HELD-CALL-FAILS-WITH-ITS-HANDLE",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    s->heap_limit = SIZE_MAX;\n",
+      "to": "    s->heap_limit = limit;\n",
+      "rule": "A VM left at its heap limit (a restore that ran out of room) still collects, so the next cell runs.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
       ]
     }
   ]
