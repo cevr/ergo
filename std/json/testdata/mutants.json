@@ -170,6 +170,23 @@
       "killers": [
         "std/json:law:WordSkipAgreesWithByteSkip"
       ]
+    },
+    {
+      "name": "hoist-get-gives-null",
+      "origin": "HOIST-505-SLICE-FS-AND-FIXTURE-DUPLICATE-FUNCS",
+      "file": "std/json/value.ergo",
+      "decl": "Get",
+      "from": "\tlet at = slices.IndexFunc(o.Members, func(m Member) bool { m.Key == key })",
+      "to": "\tlet at = slices.IndexFunc(o.Members, func(m Member) bool { m.Key != key })",
+      "rule": "Get of a key the object holds is the value of its first member of that key.",
+      "killers": [
+        "std/json:law:GetReadsTheFirstMember"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:GetReadsTheFirstMember"
+        ]
+      }
     }
   ]
 }

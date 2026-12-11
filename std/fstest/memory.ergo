@@ -1126,3 +1126,146 @@ func move(t Map[string, entry], f string, g string) Map[string, entry] {
 	}
 	u
 }
+
+// MountMinimalStd mounts, in mem, the smallest bootstrap /std a package
+// checked under a test's ambient needs: /std/ergo.mod, /std/builtin.ergo,
+// /std/prelude.ergo with TestAmbient, TestDirectory, TestFolderHandle and
+// TestFolder, /std/strconv/strconv.ergo with Quote, and /std/native.externs
+// with the testdir handle and TestDirectory.Name rows. False is a write
+// that failed. It is one fixture, not a checker's own copy, so the checks
+// that mount a minimal std write the same tree.
+func MountMinimalStd(mem Memory) bool {
+	mem.MkdirAll("/std/strconv") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	let prelude = "type TestAmbient {\n" +
+		"\tfolder() TestDirectory,\n" +
+		"}\n\n" +
+		"extern go github.com/cevr/ergo/runtime/v1.TestDirectory type TestDirectory {\n" +
+		"\tName() string,\n" +
+		"\tcaseFolderOnly(),\n" +
+		"}\n\n" +
+		"func TestFolderHandle() TestDirectory needs TestAmbient { TestAmbient.folder() }\n\n" +
+		"func TestFolder() string needs TestAmbient { TestFolderHandle().Name() }\n"
+	let strconvSrc = "func Quote(s string) string { quote(s) }\n\nfunc quote(s string) string { s }\n"
+	let externs = "github.com/cevr/ergo/runtime/v1.TestDirectory\tt\ttestdir\n" +
+		"github.com/cevr/ergo/runtime/v1.TestDirectory.Name\tc\tergo_testdir_name\th\tstring\n"
+	let paths = []string{"/std/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/std/strconv/strconv.ergo", "/std/native.externs"}
+	let bodies = []string{"module github.com/cevr/ergo/std\n", "", prelude, strconvSrc, externs}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	true
+}
+
+// MountMinimalStdWritesTheTree: after MountMinimalStd(mem), each path the
+// fixture names is there, and the prelude and the externs rows hold the
+// declarations a checked package requires: TestFolder, caseFolderOnly and
+// the testdir handle.
+law MountMinimalStdWritesTheTree() {
+	let m = NewMemory()
+	if !MountMinimalStd(m) {
+		return false
+	}
+	let paths = []string{"/std/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/std/strconv/strconv.ergo", "/std/native.externs"}
+	for path in paths {
+		let _ = m.Stat(path) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+	}
+	let prelude = m.ReadFile("/std/prelude.ergo") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let externs = m.ReadFile("/std/native.externs") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	strings.Contains(prelude, "func TestFolder() string needs TestAmbient") && strings.Contains(prelude, "caseFolderOnly()") && strings.Contains(externs, "TestDirectory.Name")
+}
+
+// HexCaseTag is tag as a name after prefix: two lowercase hex digits for
+// each of the tag's first 8 bytes, and no more. A drawn string gives a
+// test case one word to name it, two tags that start alike only if their
+// bytes agree.
+func HexCaseTag(prefix string, tag string) string {
+	let hex = "0123456789abcdef"
+	let bs = tag.Bytes()
+	let lim = if bs.Len() < 8 { bs.Len() } else { 8 }
+	let mut out = prefix
+	for i in 0..lim {
+		let b = int(bs[i])
+		let hi = b / 16
+		let lo = b % 16
+		out = out + hex[hi:hi+1] + hex[lo:lo+1]
+	}
+	out
+}
+
+// HexCaseTagTakesTheFirstBytes: HexCaseTag keeps its prefix and spells the
+// tag's first 8 bytes, two hex digits each, no digit for the rest.
+law HexCaseTagTakesTheFirstBytes(prefix string, tag string) {
+	let bs = tag.Bytes()
+	let n = if bs.Len() < 8 { bs.Len() } else { 8 }
+	let digits = "0123456789abcdef"
+	let mut want = prefix
+	for i in 0..n {
+		let b = int(bs[i])
+		want = want + digits[b/16:b/16+1] + digits[b%16:b%16+1]
+	}
+	HexCaseTag(prefix, tag) == want
+}
+
+// RemoveQuietlyRemovesTheFile: after WriteFile(path, text) succeeds,
+// RemoveQuietly(path) leaves nothing at path, and a second one of the path
+// it removed is no less quiet (fs.RemoveQuietly).
+law RemoveQuietlyRemovesTheFile(path string, text string) {
+	let m = NewMemory()
+	m.MkdirAll(filepath.Dir(path)) catch {
+	case fs.Denied, fs.Failed:
+		return true
+	}
+	m.WriteFile(path, text) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return true
+	}
+	with context { fs.Files: m, fs.Writes: m } {
+		fs.RemoveQuietly(path)
+		fs.RemoveQuietly(path)
+		gone(m, path)
+	}
+}
+
+// gone reports whether nothing is at path in m.
+func gone(m Memory, path string) bool {
+	m.ReadFile(path) catch {
+	case fs.NotFound:
+		return true
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	false
+}
+
+// ReadOrEmptyReadsTheText: ReadOrEmpty(path) is "" with nothing at path,
+// and the text a WriteFile gave it once there is a file (fs.ReadOrEmpty).
+law ReadOrEmptyReadsTheText(path string, text string) {
+	let m = NewMemory()
+	m.MkdirAll(filepath.Dir(path)) catch {
+	case fs.Denied, fs.Failed:
+		return true
+	}
+	with context { fs.Files: m } {
+		let empty = fs.ReadOrEmpty(path) == ""
+		m.WriteFile(path, text) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return true
+		}
+		empty && fs.ReadOrEmpty(path) == text
+	}
+}

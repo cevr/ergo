@@ -1,3 +1,4 @@
+import slices
 import stdcodec codec
 import strconv
 
@@ -94,6 +95,51 @@ law OmitDropsOnlyTheKey(d doc, pick int) {
 		}
 	case Null, Boolean, Num, Str, Array:
 		Encode(c[Value](), Omit(v, "_tag")) == Encode(c[Value](), v)
+	}
+}
+
+// Get is the value of the first member of o named key, or Null when o has
+// no member of that key: a probe of a field a request may carry (Go's map
+// read's zero value, Effect's Struct.get None). A second member of the same
+// key is not read, as a reader of a record keeps the first.
+func Get(o Object, key string) Value {
+	let at = slices.IndexFunc(o.Members, func(m Member) bool { m.Key == key })
+	if at < 0 {
+		return Null
+	}
+	o.Members[at].Value
+}
+
+// GetReadsTheFirstMember: of an object, Get of a key it holds is its first
+// member of that key, and of a key it lacks is Null.
+law GetReadsTheFirstMember(d doc, pick int, missing string) {
+	match Literal(spell(d, "")) {
+	case Object as o:
+		if o.Members.Len() == 0 {
+			return isNull(Get(o, missing))
+		}
+		let key = o.Members[((pick%o.Members.Len())+o.Members.Len())%o.Members.Len()].Key
+		let mut first Value = Null
+		let mut found = false
+		for m in o.Members {
+			if m.Key == key && !found {
+				first = m.Value
+				found = true
+			}
+		}
+		Encode(c[Value](), Get(o, key)) == Encode(c[Value](), first)
+	case Null, Boolean, Num, Str, Array:
+		isNull(Get(Object{Members: []Member{}}, missing))
+	}
+}
+
+// isNull reports whether v is Null.
+func isNull(v Value) bool {
+	match v {
+	case Null:
+		true
+	case Boolean, Num, Str, Array, Object:
+		false
 	}
 }
 

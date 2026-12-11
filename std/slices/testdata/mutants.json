@@ -89,6 +89,57 @@
       "killers": [
         "std/slices:law:InsertBodyAgrees"
       ]
+    },
+    {
+      "name": "hoist-without-keeps-x",
+      "origin": "HOIST-505-SLICE-FS-AND-FIXTURE-DUPLICATE-FUNCS",
+      "file": "std/slices/select.ergo",
+      "decl": "Without",
+      "from": "\t\tif y != x {\n\t\t\tout = out.Append(y)\n\t\t}",
+      "to": "\t\tif y == x {\n\t\t\tout = out.Append(y)\n\t\t}",
+      "rule": "Without drops every x and keeps the rest, in order.",
+      "killers": [
+        "std/slices:law:WithoutIsFilter"
+      ],
+      "anchor": {
+        "tests": [
+          "std/slices:law:WithoutIsFilter"
+        ]
+      }
+    },
+    {
+      "name": "hoist-count-miscounts",
+      "origin": "HOIST-505-SLICE-FS-AND-FIXTURE-DUPLICATE-FUNCS",
+      "file": "std/slices/select.ergo",
+      "decl": "Count",
+      "from": "\tfor i in 0..xs.Len() {",
+      "to": "\tfor i in 0..xs.Len()-1 {",
+      "rule": "Count is how many elements of xs equal x.",
+      "killers": [
+        "std/slices:law:CountIsTheFilterLength"
+      ],
+      "anchor": {
+        "tests": [
+          "std/slices:law:CountIsTheFilterLength"
+        ]
+      }
+    },
+    {
+      "name": "hoist-iota-from-one",
+      "origin": "HOIST-505-SLICE-FS-AND-FIXTURE-DUPLICATE-FUNCS",
+      "file": "std/slices/slices.ergo",
+      "decl": "Iota",
+      "from": "\tfor i in 0..n {",
+      "to": "\tfor i in 1..n {",
+      "rule": "Iota is 0 up to n-1, its element at each index equal to that index.",
+      "killers": [
+        "std/slices:law:IotaCountsUp"
+      ],
+      "anchor": {
+        "tests": [
+          "std/slices:law:IotaCountsUp"
+        ]
+      }
     }
   ]
 }

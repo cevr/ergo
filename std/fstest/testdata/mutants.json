@@ -32,6 +32,40 @@
           "std/fstest:law:AppendsKeepOrder"
         ]
       }
+    },
+    {
+      "name": "hoist-mount-minimal-skips-strconv-dir",
+      "origin": "HOIST-505-SLICE-FS-AND-FIXTURE-DUPLICATE-FUNCS",
+      "file": "std/fstest/memory.ergo",
+      "decl": "MountMinimalStd",
+      "from": "\tmem.MkdirAll(\"/std/strconv\") catch {",
+      "to": "\tmem.MkdirAll(\"/std/other\") catch {",
+      "rule": "MountMinimalStd writes every fixture path, the strconv package under the directory it makes.",
+      "killers": [
+        "std/fstest:law:MountMinimalStdWritesTheTree"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:MountMinimalStdWritesTheTree"
+        ]
+      }
+    },
+    {
+      "name": "hoist-hex-case-tag-upper",
+      "origin": "HOIST-505-SLICE-FS-AND-FIXTURE-DUPLICATE-FUNCS",
+      "file": "std/fstest/memory.ergo",
+      "decl": "HexCaseTag",
+      "from": "\tlet hex = \"0123456789abcdef\"",
+      "to": "\tlet hex = \"0123456789ABCDEF\"",
+      "rule": "HexCaseTag spells its digits in lowercase hex.",
+      "killers": [
+        "std/fstest:law:HexCaseTagTakesTheFirstBytes"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:HexCaseTagTakesTheFirstBytes"
+        ]
+      }
     }
   ]
 }

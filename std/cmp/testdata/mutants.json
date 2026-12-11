@@ -1,0 +1,22 @@
+{
+  "about": "Mutants of std cmp, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "hoist-clamp-has-no-lower",
+      "origin": "HOIST-505-SLICE-FS-AND-FIXTURE-DUPLICATE-FUNCS",
+      "file": "std/cmp/cmp.ergo",
+      "decl": "Clamp",
+      "from": "func Clamp[T Ordered](x T, lo T, hi T) T { Max(lo, Min(x, hi)) }",
+      "to": "func Clamp[T Ordered](x T, lo T, hi T) T { Max(hi, Min(x, lo)) }",
+      "rule": "Clamp holds x in lo..hi: it is lo below the range, not x.",
+      "killers": [
+        "std/cmp:law:ClampHoldsTheRange"
+      ],
+      "anchor": {
+        "tests": [
+          "std/cmp:law:ClampHoldsTheRange"
+        ]
+      }
+    }
+  ]
+}

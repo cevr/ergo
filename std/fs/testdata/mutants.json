@@ -292,6 +292,40 @@
       "killers": [
         "std/fs:law:OwnershipAgreesWithGo"
       ]
+    },
+    {
+      "name": "hoist-remove-quietly-removes-nothing",
+      "origin": "HOIST-505-SLICE-FS-AND-FIXTURE-DUPLICATE-FUNCS",
+      "file": "std/fs/fs.ergo",
+      "decl": "RemoveQuietly",
+      "from": "\tWrites.Remove(path) catch {",
+      "to": "\tWrites.Remove(\"\") catch {",
+      "rule": "RemoveQuietly removes the path it is given, so nothing is left at it.",
+      "killers": [
+        "std/fstest:law:RemoveQuietlyRemovesTheFile"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:RemoveQuietlyRemovesTheFile"
+        ]
+      }
+    },
+    {
+      "name": "hoist-read-or-empty-wrong-path",
+      "origin": "HOIST-505-SLICE-FS-AND-FIXTURE-DUPLICATE-FUNCS",
+      "file": "std/fs/fs.ergo",
+      "decl": "ReadOrEmpty",
+      "from": "\tFiles.ReadFile(path) catch {",
+      "to": "\tFiles.ReadFile(\"\") catch {",
+      "rule": "ReadOrEmpty reads the path it is given, so a file's text is its text.",
+      "killers": [
+        "std/fstest:law:ReadOrEmptyReadsTheText"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:ReadOrEmptyReadsTheText"
+        ]
+      }
     }
   ]
 }

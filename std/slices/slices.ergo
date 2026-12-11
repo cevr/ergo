@@ -261,6 +261,30 @@ law ContainsIffIndex(xs []int, x int) {
 	Contains(xs, x) == (i >= 0) && (i < 0 || xs[i] == x)
 }
 
+// Iota is a new slice of the n numbers 0 up to n-1, in order: the indices
+// of an n-element slice, or a range's numbers collected (Effect
+// Array.range(0, n), Rust's (0..n).collect()). An n of 0 or less gives
+// the empty slice. Go has no slices.Iota; its iota counts constants.
+func Iota(n int) []int {
+	let mut out = []int{}
+	for i in 0..n {
+		out = out.Append(i)
+	}
+	out
+}
+
+// IotaCountsUp: Iota gives the elements i of 0..n, each at its own index,
+// so its length is n, and none of an n that is 0 or less.
+law IotaCountsUp(k int) {
+	let n = ((k%200)+200)%200 - 20
+	let out = Iota(n)
+	let mut ok = out.Len() == (if n < 0 { 0 } else { n })
+	for i, v in out {
+		ok = ok && v == i
+	}
+	ok
+}
+
 // IsStrictlySorted reports whether each element of xs is below the next:
 // ascending with no two equal, the order of a sorted set's keys.
 func IsStrictlySorted[T cmp.Ordered](xs []T) bool {

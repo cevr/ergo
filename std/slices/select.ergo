@@ -1,6 +1,6 @@
-// Selecting elements: FilterMap, Find, Any, All, Partition and Dedupe
-// (std-spike D1). Each takes its function's rows, as Transform does, and
-// its first failure ends the call with it.
+// Selecting elements: FilterMap, Find, Any, All, Partition, Dedupe,
+// Without and Count (std-spike D1). Each takes its function's rows, as
+// Transform does, and its first failure ends the call with it.
 
 import option
 
@@ -127,4 +127,48 @@ law DedupeKeepsFirst(xs []int) {
 		}
 	}
 	ok
+}
+
+// Without is xs with every element equal to x dropped, in order: what
+// Effect's Array.filter keeps of y != x, and Gleam's list.filter, in one
+// pass where a Filter then a closure takes two.
+func Without[T comparable](xs []T, x T) []T {
+	let mut out = []T{}
+	for y in xs {
+		if y != x {
+			out = out.Append(y)
+		}
+	}
+	out
+}
+
+// WithoutIsFilter: Without keeps exactly the elements Filter keeps of the
+// test y != x, so it holds no x and its length is xs's less x's count.
+law WithoutIsFilter(xs []int, x int) {
+	let out = Without(xs, x)
+	!Contains(out, x) && out.Len() == xs.Len()-Count(xs, x) && Equal(out, Filter(xs, func(y int) bool { y != x }))
+}
+
+// Count is how many elements of xs equal x (Go has no slices.Count): a
+// Filter's length, in one pass and with no slice made.
+func Count[T comparable](xs []T, x T) int {
+	let mut n = 0
+	for i in 0..xs.Len() {
+		if xs[i] == x {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// CountIsTheFilterLength: the elements Count counts are those Filter keeps
+// of the test y == x.
+law CountIsTheFilterLength(xs []int, x int) {
+	Count(xs, x) == Filter(xs, func(y int) bool { y == x }).Len()
+}
+
+// CountAddsOneForAnAppend: appending x raises x's count by one and leaves
+// every other element's count as it was.
+law CountAddsOneForAnAppend(xs []int, x int, y int) {
+	Count(xs.Append(x), x) == Count(xs, x)+1 && (y == x || Count(xs.Append(x), y) == Count(xs, y))
 }
