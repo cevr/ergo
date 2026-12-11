@@ -91,14 +91,17 @@ func TestWorkerFunctionsReturnAfterARestart(t *testing.T) {
 	again := frameOf(t, second, "stored", "")
 	var rebound []struct {
 		Name  string
-		Value struct{ T, Code string }
+		Value json.RawMessage
 	}
 	if err := json.Unmarshal(again.Bindings, &rebound); err != nil {
 		t.Fatal(err)
 	}
 	kept := false
 	for _, b := range rebound {
-		kept = kept || (b.Name == "scale" && b.Value.T == "fn" && b.Value.Code == code["scale"] && code["scale"] != "")
+		var v struct{ T, Code string }
+		if b.Name == "scale" && json.Unmarshal(b.Value, &v) == nil {
+			kept = v.T == "fn" && v.Code == code["scale"] && code["scale"] != ""
+		}
 	}
 	if !kept {
 		t.Errorf("the restored session stores %s, want scale again as %q", again.Bindings, code["scale"])
