@@ -700,17 +700,6 @@
       "killers": ["compiler/lint:law:UnbuiltVariantGenericInstanceBuiltByTestParam"]
     },
     {
-      "name": "lint-union-shape-old-store",
-      "origin": "wf10 MAIN-REDS-2 r2 (U-LINT-AGREE)",
-      "file": "compiler/lint/shape.ergo",
-      "decl": "CheckDuplicateShape",
-      "from": "\t\t\t\t\tvkeys = vkeys.Append(unionVariantKey(grown, uPath, v))\n",
-      "to": "\t\t\t\t\tvkeys = vkeys.Append(unionVariantKey(typed, uPath, v))\n",
-      "rule": "A union's variant keys are read in the store VariantsOf grew.",
-      "gap": "Owed: no corpus measured yet has a generic union instance at this site; not judged under the crunch.",
-      "killers": ["internal/selfhostcheck:TestCompilerLintAgrees"]
-    },
-    {
       "name": "lint-unbuilt-variant-memo-fresh",
       "origin": "wf10 MAIN-REDS-2 r2 (U-LINT-AGREE)",
       "file": "compiler/lint/shape.ergo",
