@@ -6001,6 +6001,54 @@
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
       ]
+    },
+    {
+      "name": "atlas-kernel-eval-drops-its-clock",
+      "origin": "ATLAS-KERNEL-EVAL-GIVES-THE-CELL-ITS-CLOCK",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "Clock: clockOf(member(o, \"clock\"))",
+      "to": "Clock: 0",
+      "rule": "An eval frame's clock reaches the cell's Given: the eval carries the host's clock.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:AnEvalCarriesItsClock"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:AnEvalCarriesItsClock"
+      ]
+    },
+    {
+      "name": "atlas-kernel-cell-clock-stays-the-opens",
+      "origin": "ATLAS-KERNEL-EVAL-GIVES-THE-CELL-ITS-CLOCK",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "            lua_pushnumber(s->S, clock->second.n);\n            lua_setfield(s->S, -2, \"clock\");\n",
+      "to": "",
+      "rule": "A cell reads the clock its eval gave as kernel.clock, not the one open gave.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellReadsItsEvalsClock"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellReadsItsEvalsClock"
+      ]
+    },
+    {
+      "name": "atlas-kernel-os-time-reads-the-process",
+      "origin": "ATLAS-KERNEL-EVAL-GIVES-THE-CELL-ITS-CLOCK",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    lua_pushnumber(L, std::floor(lua_tonumber(L, -1) / 1000.0));\n",
+      "to": "    lua_pushnumber(L, static_cast<double>(time(nullptr)));\n",
+      "rule": "os.time() is the whole seconds of kernel.clock, the host's word, never the process's clock.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellReadsItsEvalsClock"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellReadsItsEvalsClock"
+      ]
     }
   ]
 }
