@@ -74,6 +74,50 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 	out
 }
 
+// rowsLines is the rows pass's diagnostics of src, one "OFFSET CODE
+// MESSAGE" line each (runRowsSrc, rows.ergo).
+func rowsLines(src string) []string {
+	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
+	let mut out = []string{}
+	for d in ds {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	out
+}
+
+// LiteralSitesNameNoClause: a literal's escaping failure or unlisted
+// charge is reported as the literal's, with no clause to write.
+law LiteralSitesNameNoClause(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type Ea {}\ntype Cap { M() }\nfunc boom() int fails Ea { 1 }\nfunc work() int needs Cap { 1 }\nfunc run(f func() int) int { f() }\n"
+	let src = head + if m == 0 { "func G() int {\n\trun(func() int { try boom() })\n}\n" } else { "func G() int {\n\trun(func() int { work() })\n}\n" }
+	let lines = rowsLines(src)
+	if lines.Len() != 1 {
+		return false
+	}
+	if m == 0 {
+		strings.Contains(lines[0], "escapes this function literal") && !strings.Contains(lines[0], "write:")
+	} else {
+		strings.Contains(lines[0], "not in the capability row of this function literal") && !strings.Contains(lines[0], "write:")
+	}
+}
+
+// LiteralErrorRowMakesErrorType: a type a function literal's written
+// error row lists is an error type, so a value of it escaping a function
+// that does not list it is S101.
+law LiteralErrorRowMakesErrorType(n int) {
+	let m = (n%3 + 3) % 3
+	let lit = "let _ = func() fails Bang { return Bang }\n"
+	let named = "func mark() fails Bang { return Bang }\n"
+	let src = "type Bang {}\n" + (if m == 1 { named } else if m == 2 { lit + named } else { lit }) + "func Id(v Bang) int { return v }\n"
+	let lines = rowsLines(src)
+	let mut hit = false
+	for l in lines {
+		hit = hit || strings.Contains(l, "escapes function Id")
+	}
+	hit
+}
+
 // reportTest is the diagnostics of the sites of the test f's body: a test
 // has no clause to write (pend asks for one only of a function), so its
 // messages end at the row.
@@ -129,6 +173,19 @@ func reportTest(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag 
 		out = out.Append(diag.Diag{File: f.File, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, st.at)), Code: "S102", Message: msg})
 	}
 	out
+}
+
+// HarnessCapabilityAdmittedInTests: a test with no parameters may
+// charge a capability that has a harness; a test with parameters may not.
+law HarnessCapabilityAdmittedInTests(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type RunRec { Name string, Seed uint64, Site string, Source string }\ntype Err { Message string }\ntype GoodCap { test goodRun, Run() int }\nfunc goodRun(r RunRec, body func() fails Err needs GoodCap) fails Err {}\nfunc useIt() int needs GoodCap { GoodCap.Run() }\n"
+	let src = head + if m == 0 { "test Admits { useIt() }\n" } else { "test Admits(seed int) { useIt() }\n" }
+	let lines = rowsLines(src)
+	if m == 0 {
+		return lines.Len() == 0
+	}
+	lines.Len() == 1 && strings.Contains(lines[0], "not in the capability row of test Admits")
 }
 
 // reportLaw is the diagnostics of the sites of the law f's body: only its
@@ -212,6 +269,38 @@ func rowText(s store.Store, names types.Names, xs []dense.ID[store.TKey]) string
 		return "{}"
 	}
 	"{" + types.RowText(s, names, xs) + "}"
+}
+
+// ClauseFixSortsAddedElements: the elements a clause adds are sorted
+// by spelling, whatever their order of declaration.
+law ClauseFixSortsAddedElements(n int) {
+	let m = (n%4 + 4) % 4
+	let ehead = "type Zed {}\ntype Apple {}\nfunc mz() int fails Zed { 1 }\nfunc ma() int fails Apple { 1 }\n"
+	let chead = "type Zcap { M() }\ntype Acap { M() }\nfunc wz() int needs Zcap { 1 }\nfunc wa() int needs Acap { 1 }\n"
+	let swap = m%2 == 1
+	let tries = if swap { "try ma()\n\ttry mz()" } else { "try mz()\n\ttry ma()" }
+	let src = if m < 2 { ehead + "func G() int {\n\t\(tries)\n\t0\n}\n" } else { chead + "func G() int {\n\t\(if swap { "wa()\n\twz()" } else { "wz()\n\twa()" })\n\t0\n}\n" }
+	let want = if m < 2 { "write: func G() int fails Apple | Zed" } else { "write: func G() int needs Acap | Zcap" }
+	let lines = rowsLines(src)
+	let mut hit = false
+	for l in lines {
+		hit = hit || strings.Contains(l, want)
+	}
+	hit
+}
+
+// ClauseFixJoinsWrittenClause: elements missing from a written clause
+// are added to it, not written as a second clause.
+law ClauseFixJoinsWrittenClause(n int) {
+	let m = (n%2 + 2) % 2
+	let src = if m == 0 {
+		"type Zed {}\ntype Apple {}\nfunc mz() int fails Zed { 1 }\nfunc ma() int fails Apple { 1 }\nfunc G() int fails Apple {\n\ttry mz()\n\ttry ma()\n\t0\n}\n"
+	} else {
+		"type Zcap { M() }\ntype Acap { M() }\nfunc wz() int needs Zcap { 1 }\nfunc G() int needs Acap {\n\twz()\n\t0\n}\n"
+	}
+	let want = if m == 0 { "write: func G() int fails Apple | Zed" } else { "write: func G() int needs Acap | Zcap" }
+	let lines = rowsLines(src)
+	lines.Len() == 1 && strings.Contains(lines[0], want)
 }
 
 // signature is the header of fd with the elements missing of the clause
@@ -304,6 +393,25 @@ func harnessOf(s store.Store, k expr.Pkg, c dense.ID[store.TKey]) (string, strin
 // chargeSubject is the subject of a charge site's message: a release's
 // Close (releases.ergo), else plain, the site's own.
 func chargeSubject(st site, plain string) string { if st.what != "" { st.what } else { plain } }
+
+// BlockSitesNameThisBlock: a trailing block's sites name it this block.
+law BlockSitesNameThisBlock(n int) {
+	let m = (n%2 + 2) % 2
+	let src = if m == 0 {
+		"type Ea {}\nfunc boom() int fails Ea { 1 }\nfunc run(f func() int) int { f() }\nfunc G() int {\n\trun() { try boom() }\n}\n"
+	} else {
+		"type Cap { M() }\nfunc work() int needs Cap { 1 }\nfunc run(f func() int) int { f() }\nfunc G() int {\n\trun() { work() }\n}\n"
+	}
+	let lines = rowsLines(src)
+	if lines.Len() != 1 {
+		return false
+	}
+	if m == 0 {
+		strings.Contains(lines[0], "escapes this block")
+	} else {
+		strings.Contains(lines[0], "not in the capability row of this block")
+	}
+}
 
 // litName is how a site's literal is named: a trailing block is "this
 // block" (call.go blockLit's target).

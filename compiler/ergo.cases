@@ -4,6 +4,7 @@ property main.AliasesHaveTheirUnderlyings tape h1:9W1cZHZxHcUKvgXkOVnprY5+uPFxVi
 property main.A64FormsMatchArchitecturalWords tape h1:US11ASb9tF7Wv3rczk1vc8u7RgvFw0RSVoiqJzhCa+Q= -
 property main.A64FormsMatchArchitecturalWords tape h1:1WOYIU0a4hOjZvqyHm961Kj/1Y29a4QlqngmYWEs8Uc= -
 property main.AllocationRespectsInterference tape h1:nDhBj0LSI6jEnkMaSG4beoRIG98Jphs3R21P7KqoV8E= 1,0,42fa440f7520c79b
+property main.BlockSitesNameThisBlock tape h1:O+q4v5KFcwQUqJSc6NTFOAxSqOIyqlKTgYdo7pIB69U= -
 property main.BorrowsOfValuesArePointers tape h1:YuIbjxl4Cu28xcqp+XLX8Kmb6Na91m0MaJc0HHkuvGA= 1,1
 property main.BuiltinEncodeOmittableAndNullableAgree tape h1:aZ1FgXTs5h8zthPObv5qdIG2lxbAZ8am36WjNke8+xc= -
 property main.BuiltinEncodeWireBareValueAgrees tape h1:PPLExkyVQxeCMw7HwvfUcWFsKhaVReoqT/PByYPWYWQ= -
@@ -45,6 +46,10 @@ property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:HOQPKdADOk1p0FR6
 property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:cFfLcR+q0AXGw3NtoYxFqkTgRoz76EDYq0gp3Wxkl0M= -
 property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:u62lMEMLk3B+OgtObWgxgeBnsnKoIZo46OQn96m5DPU= 1,1
 property main.ImportedAliasIsItsTarget tape h1:rFwOHxKAup29L7/NlVMRtXMURFkeFmZvPuDGlohvtDw= -
+property main.KnownRowCapabilityChargedSilently tape h1:itqbIlXWipK2iU1ynojzV6dfyIGftdM5KiiEPx5tLMw= -
+property main.LiteralSitesNameNoClause tape h1:6PoayoiqExMlibNzXPIEy4f39R1UIDA9P6hpKUZxoPg= -
+property main.LiteralSitesNameNoClause tape h1:dXqzDet5YDLS2LUlo5fBX474nhrSsy0J9fh2EzV/9is= -
+property main.LocalContextProvidersChargedAtWith tape h1:2goStmDWicWeTaSN+9pvjR52C3DQuJa8M6UzgyH7z9s= -
 property main.MemberLawBareOperations tape h1:QQHP8vp4Eqh5LFB1YgN/sGM/qUslCjL5kPNXkndWeH4= -
 property main.ImportedErrorTailIsAFailure tape h1:8daWNSuVEHYT+0Ffoa8By/cnPjd4C3LdGGBnS7bDK+w= 0,1
 property main.NestedUnionsExpandTransitively tape h1:r7nL8N/kASbKAbvexWja6aAVZ9RI/hoNe5JxY+EjcrA= -
