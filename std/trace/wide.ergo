@@ -601,6 +601,30 @@ func WithIncomingSpan[T, E, R](name string, service ServiceMeta, parent TraceCon
 	try runSpan(name, service, option.Some[TraceContext]{Value: parent}, option.Some[IDGenerator]{Value: gen}, parent.Sampled, fn)
 }
 
+// WithIncomingSpanPropagatesContext: a span opened with WithIncomingSpan
+// continues the incoming trace: its event carries the parent's TraceID,
+// its ParentSpanID is the parent's SpanID, and fn's value is the result.
+law WithIncomingSpanPropagatesContext(name string, v int) {
+	let parent = TraceContext{TraceID: "0123456789abcdef0123456789abcdef", SpanID: "0123456789abcdef", Sampled: true}
+	let svc = ServiceMeta{Service: "api", Version: "", DeploymentID: "", Region: ""}
+	let rec = NewRecorder()
+	let clk = time.NewManual(0)
+	let gen = NewIDGenerator(7)
+	let out = with context { Sink: rec, time.Clock: clk } {
+		WithIncomingSpan(name, svc, parent, gen, func() int {
+			SetStr("k", "v")
+			v
+		})
+	}
+	let events = rec.Events()
+	always out == v
+	always events.Len() == 1
+	always events[0].TraceID == parent.TraceID
+	always events[0].ParentSpanID == option.Some[string]{Value: parent.SpanID}
+	always events[0].Name == name
+	true
+}
+
 // WithServiceSpan runs fn inside a named wide-event span for service,
 // continuing from incoming when present or starting a fresh root trace
 // otherwise, emitting exactly one canonical WideEvent to Sink on exit.

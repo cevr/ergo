@@ -3,6 +3,7 @@
 // equal to its runtime/v1 binding on the Go route.
 
 import json
+import option
 import strconv
 import strings
 import task
@@ -404,4 +405,35 @@ func defected(f own func() defects) bool {
 law DieAgreesWithGo(name string, message string) {
 	let u = Unrepresentable{Path: "p", Value: "9007199254740992"}
 	defected(func() defects { let _ = dieBody[string](name, message) }) && defected(func() defects { let _ = Die[string](name, message) }) && defected(func() defects { let _ = refuseBody[string](u) }) && defected(func() defects { let _ = Refuse[string](u) })
+}
+
+type rpcEcho { Id int, Msg string }
+
+// RpcDecodeAndLostRoundTrip: Decode reads back the record Encode wrote,
+// a text that is not that record fails Transport naming what was expected,
+// and Lost defects with RpcClientError carrying the transport's reason.
+law RpcDecodeAndLostRoundTrip(id int, msg string) {
+	let want = rpcEcho{Id: id, Msg: msg}
+	let got = Decode[rpcEcho]("rpcEcho", Encode(want)) catch {
+	case Transport:
+		return false
+	}
+	let mut badReason = ""
+	Decode[rpcEcho]("rpcEcho", "not json {") catch {
+	case Transport as tr:
+		badReason = tr.Reason
+	}
+	let lostTask = task.Go(func() int defects { Lost[int](Transport{Reason: msg}) })
+	let lostOk = match task.ExitOf(lostTask) {
+	case task.Defected as d:
+		match task.ReasonAs[dieCause](d) {
+		case option.Some[dieCause] as c:
+			c.Value.Name == "RpcClientError" && c.Value.Message == msg
+		case option.None:
+			strings.Contains(d.Reason, msg)
+		}
+	case _:
+		false
+	}
+	got == want && badReason == "the rpcEcho is not the contract's: not json {" && lostOk
 }
