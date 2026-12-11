@@ -74,11 +74,11 @@
       "rule": "A clip at its end time is eased, not at its target (a spring is 0.001 short there): EndsAtTarget (the spec's mutant: a clip that ends short of its target).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:EndsAtTarget"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:EndsAtTarget"
       ]
     },
     {
@@ -90,11 +90,11 @@
       "rule": "Reduced motion still moves a repeating clip (the spec's mutant): ReducedIsStill.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:ReducedIsStill"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:ReducedIsStill"
       ]
     },
     {
@@ -106,11 +106,11 @@
       "rule": "A host keeps ticking for clips reduced motion holds still: ReducedIsStill and NoTickWhenSettled.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:ReducedIsStill"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:ReducedIsStill"
       ]
     },
     {
@@ -122,11 +122,11 @@
       "rule": "The printed linear() drops its last stop, so the browser's curve runs one step off (the spec's mutant): SheetCurveMatchesSpring.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:SheetCurveMatchesSpring"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:SheetCurveMatchesSpring"
       ]
     },
     {
@@ -138,11 +138,11 @@
       "rule": "Fewer stops put the browser's straight lines more than 0.002 off the spring: SheetCurveMatchesSpring (FL0's probe: 0.0026 at 60).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:SheetCurveMatchesSpring"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:SheetCurveMatchesSpring"
       ]
     },
     {
@@ -154,11 +154,11 @@
       "rule": "An exit slower than its entrance: ExitIsQuicker.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:ExitIsQuicker"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:ExitIsQuicker"
       ]
     },
     {
@@ -170,11 +170,11 @@
       "rule": "The closed form's decay drops the damping ratio, so it no longer solves the spring's equation: SpringSolvesItsEquation (and SettlesByItsDuration).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:SpringSolvesItsEquation"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:SpringSolvesItsEquation"
       ]
     },
     {
@@ -252,13 +252,11 @@
       "rule": "A control's plate does not change under the pointer: LookIsTotal.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/look:law:LookIsTotal"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/look:law:LookIsTotal"
       ]
     },
     {
@@ -270,13 +268,11 @@
       "rule": "The keyboard focus ring is drawn in the edge colour, not the accent: FocusRingIsVisible.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/look:law:FocusRingIsVisible"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/look:law:FocusRingIsVisible"
       ]
     },
     {
@@ -288,13 +284,11 @@
       "rule": "A disabled control is drawn at full opacity: DisabledIsDimmed.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/look:law:DisabledIsDimmed"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/look:law:DisabledIsDimmed"
       ]
     },
     {
@@ -306,13 +300,11 @@
       "rule": "The first style's declaration wins a merge (still associative, so only LastWins sees it): LastWins.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid",
-          "examples:fluid-gallery"
+          "modules/fluid/look:law:LastWins"
         ]
       },
       "killers": [
-        "examples:modules/fluid",
-        "examples:fluid-gallery"
+        "modules/fluid/look:law:LastWins"
       ]
     },
     {
@@ -324,11 +316,11 @@
       "rule": "Two overlays at one width stay apart, so a box prints two atoms for one property at that width and the cascade picks: OneAtomPerKey.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/web:law:OneAtomPerKey"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/web:law:OneAtomPerKey"
       ]
     },
     {
@@ -725,11 +717,11 @@
       "rule": "Kids are drawn in reverse, so the i-th button sends another press's signal: PressSendsItsSignal (and AccessOfGuiIsAccessOfPart, by order).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/gui:law:PressSendsItsSignal"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/gui:law:PressSendsItsSignal"
       ]
     },
     {
@@ -741,11 +733,11 @@
       "rule": "A keyed box's keyboard map sends nothing for a key it binds: PressSendsItsSignal.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/gui:law:PressSendsItsSignal"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/gui:law:PressSendsItsSignal"
       ]
     },
     {
@@ -757,11 +749,11 @@
       "rule": "A collapsed box is told to a reader as expanded in the window: AccessOfGuiIsAccessOfPart.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/gui:law:AccessOfGuiIsAccessOfPart"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/gui:law:AccessOfGuiIsAccessOfPart"
       ]
     },
     {
@@ -773,11 +765,11 @@
       "rule": "The paint is taken from the first of the two merged styles, the rest style, and the state's overlay is dropped: HostsResolveAlike.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/gui:law:HostsResolveAlike"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/gui:law:HostsResolveAlike"
       ]
     },
     {
@@ -789,11 +781,11 @@
       "rule": "A dark scheme is painted with the light value: HostsResolveAlike.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/gui:law:HostsResolveAlike"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/gui:law:HostsResolveAlike"
       ]
     },
     {
@@ -853,11 +845,11 @@
       "rule": "A retarget resets velocity to 0, so a value turned mid-flight stops dead: TracesAreSmooth.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:TracesAreSmooth"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:TracesAreSmooth"
       ]
     },
     {
@@ -865,15 +857,15 @@
       "origin": "wf10/motion-gate MOTION-GATE",
       "file": "modules/fluid/motion/track.ergo",
       "from": "Target: to, X0: Pos(k, t), V0: Vel(k, t), Start: t}",
-      "to": "Target: to, X0: k.Target + 0.0 * Pos(k, t), V0: Vel(k, t), Start: t}",
+      "to": "Target: to, X0: k.Target, V0: Vel(k, t), Start: t}",
       "rule": "A retarget starts from the old target, not from where the value is (a jump): TracesAreSmooth.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:TracesAreSmooth"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:TracesAreSmooth"
       ]
     },
     {
@@ -885,11 +877,11 @@
       "rule": "A track's spring runs at twice the clip's frequency (still smooth and settled, but not the clip's motion): TrackIsTheClipSpring.",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/motion:law:TrackIsTheClipSpring"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/motion:law:TrackIsTheClipSpring"
       ]
     },
     {
@@ -981,11 +973,11 @@
       "rule": "A styled box's look is dropped to Bare, so its fill, ink, border, corners, shadow and opacity never reach the frame: DrawProjectsLooksAndLayout (the row's looks are Bare, not the resolved paint).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/gui:law:DrawProjectsLooksAndLayout"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/gui:law:DrawProjectsLooksAndLayout"
       ]
     },
     {
@@ -997,11 +989,11 @@
       "rule": "A box whose look's direction is across collapses to a plain Box, losing its row layout: DrawProjectsLooksAndLayout (the box node is a BoxNode, not a RowNode).",
       "anchor": {
         "tests": [
-          "examples:modules/fluid"
+          "modules/fluid/gui:law:DrawProjectsLooksAndLayout"
         ]
       },
       "killers": [
-        "examples:modules/fluid"
+        "modules/fluid/gui:law:DrawProjectsLooksAndLayout"
       ]
     },
     {
