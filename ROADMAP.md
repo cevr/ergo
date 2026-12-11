@@ -35,6 +35,9 @@ Tasks on fibers (planner F, /home/exedev/Developer/personal/ergo/tmp/orchestrate
 | 7 | NB2-CONTEXT-CHAIN-IS-THE-TASKS-WORD | nb2's context chain is the running task's word | NATIVERT-CONTEXT-CHAIN-IS-PER-TASK, NB2-TASK-GO-AND-SET-GO-SPAWN-FIBERS-AND-WAIT-JOINS, NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER, NB2-INTERP-RUNS-TASKS-ON-ITS-RUN-QUEUE | OPUS | 75 | brief written, not started |
 Owed, in planner H's slice: exec.Running as a native handle (handle row in native.externs, C rows in ergo_exec.c for Start, Lines, Chunks, Wait, Write, Close, Detach; ExecStartIn, ExecReplay, ExecWaitFor); the allocator family as its own translation unit in compiler/nativert; derivedCaps reads a callee's row members by the callee's keys.
 
+## R4, the Mac planner's slice (Go-only killer rows)
+Its table is ROADMAP-GO-KILLERS.md on origin wf10/mac-briefs (ca10d18df7 at 2026-12-11T15:18:36Z; the tip holds the current text of every brief): PORT units M1 to M10 (M27 re-issues 27 of M1 to M8 under ruling 23 and the intake's exact rule), 139 REPOINT (M11 to M20), 73 DELETE (M21 to M26); 10 DELETE units are held unpublished (every test they would delete kills an oracle row: they go with the oracle); 142 go-tree rows are listed in its report for R5. Run by the Mac root's swarm (75 queued at 2026-12-11T15:18:36Z); heads arrive on origin ember/<id> and merge into the trial by mac-intake.sh. Member-law rows are blocked on ERGO-TEST-READS-A-LAW-RUNS-VERDICT below.
+
 ## R4, units found by the slices (not yet in a planner's table)
 | id | what | found by | depends on | state |
 |---|---|---|---|---|
