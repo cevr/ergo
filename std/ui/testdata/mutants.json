@@ -10,7 +10,7 @@
       "to": "\t\t\tif true {\n",
       "rule": "OffersIn excludes disabled controls under disabled Fieldsets or disabled Semantic nodes (OffersArePlayable).",
       "killers": [
-        "internal/stage0/stdlib/pkgs:TestStdUIExploreOffersArePlayable"
+        "std/ui:law:OffersArePlayable"
       ]
     },
     {
@@ -22,7 +22,7 @@
       "to": "\ttry Play(h, []Act{act})\n",
       "rule": "Explore calls Settle(h) after playing each act before snapshotting state and stepping temporal properties (ExploreSettlesBeforeChecking).",
       "killers": [
-        "internal/stage0/stdlib/pkgs:TestStdUIExploreSettlesBeforeChecking"
+        "std/ui:law:ExploreSettlesBeforeChecking"
       ]
     },
     {
@@ -34,7 +34,7 @@
       "to": "\t\treturn temporal.Cut\n",
       "rule": "When no offers remain and nothing is pending, Explore closes temporal residuals with temporal.Idle rather than temporal.Cut (ExploreEndsIdleWhenExhausted).",
       "killers": [
-        "internal/stage0/stdlib/pkgs:TestStdUIExploreEndsIdleWhenExhausted"
+        "std/ui:law:ExploreEndsIdleWhenExhausted"
       ]
     },
     {
@@ -46,7 +46,7 @@
       "to": "\t\tFillIn{At: x.At, Text: \"\"}\n",
       "rule": "Found.Script preserves the exact drawn Text of every played FillIn act so findings replay identically (FindingsReplay).",
       "killers": [
-        "internal/stage0/stdlib/pkgs:TestStdUIExploreFindingsReplay"
+        "std/ui:law:FindingsReplay"
       ]
     },
     {
@@ -58,7 +58,7 @@
       "to": "\tlet _ = offersOfKind(offers, offers[0].Kind)\n",
       "rule": "Swarm subsetting never leaves zero offers when the screen has at least one actionable offer (SwarmNeverLeavesNone).",
       "killers": [
-        "internal/stage0/stdlib/pkgs:TestStdUIExploreSwarmNeverLeavesNone"
+        "std/ui:law:SwarmNeverLeavesNone"
       ]
     },
     {
@@ -70,7 +70,7 @@
       "to": "\t\tif existing == \"\" {\n\t\t\treturn seen\n\t\t}\n",
       "rule": "Covered (state, act) pairs are deduplicated so repeated transitions never overcount Clean.Covered (CoveredPairsNeverOvercount).",
       "killers": [
-        "internal/stage0/stdlib/pkgs:TestStdUIExploreCoveredPairsNeverOvercount"
+        "std/ui:law:CoveredPairsNeverOvercount"
       ]
     },
     {
