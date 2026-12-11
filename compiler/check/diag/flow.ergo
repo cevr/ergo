@@ -494,8 +494,7 @@ func flowHas(ds []Diag, sub string) bool {
 // path, a try does not leak into a block passed to a call, and a
 // diagnostic's span stays on its first line. An empty want is a
 // source Flow admits clean.
-law FlowTrackingAndMovesHold(n int) {
-	let _ = n
+test FlowTrackingAndMovesHold {
 	let pre = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc take(r own Res) int { 0 }\n\nfunc both(r Res, n int) {}\n\nfunc cond(n int) bool { n > 2 }\n\nfunc run(f func()) { f() }\n\n"
 	let boxPre = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\ntype Box { r Res, n int }\n\nfunc Close(r Res) {}\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc lend(r Res) {}\n\nfunc lendBox(b Box) {}\n\n"
 	let heldPre = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\ntype Empty {}\n\ntype Held = Res | Empty\n\nfunc Close(r Res) {}\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc run(f func()) { f() }\n\n"
@@ -531,7 +530,7 @@ law FlowTrackingAndMovesHold(n int) {
 	for d in spanDs {
 		spanOk = spanOk || (d.Length == 5 && strings.Contains(d.Message, "discarded"))
 	}
-	ok && spanOk
+	assert ok && spanOk
 }
 
 // flowCase is one source and the message fragment Flow must report on

@@ -2636,9 +2636,9 @@ law BorrowsOfValuesArePointers(n int) {
 
 // BorrowsOfBorrowsKeepTheBorrow: &x of a mut parameter passes its borrow
 // on: its type is x's mut T, not mut mut T (operators.go relend).
-law BorrowsOfBorrowsKeepTheBorrow(n int) {
+test BorrowsOfBorrowsKeepTheBorrow {
 	let src = "func f(p mut int, v int) int {\n\tlet q = &p\n\t*q + v\n}\n"
-	exprTypes(src, syntax.KUnaryExpr) == "mut int"
+	assert exprTypes(src, syntax.KUnaryExpr) == "mut int"
 }
 
 // TupleExpressionsTakeTheirFixedTuple: a tuple expression its expected
@@ -3299,16 +3299,16 @@ func operandPair(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node],
 // comparison each take their default type, so int and float64 are a
 // diagnostic, not a converted pair (expr.go operands;
 // fixtures/equality-mismatch).
-law TwoLiteralOperandsTakeTheirDefaults(n int) {
+test TwoLiteralOperandsTakeTheirDefaults {
 	let bad = "func f() bool {\n\tlet b = 1 == 2.5\n\tb\n}\n"
 	let ok = "func f() bool {\n\tlet b = 1 == 2\n\tb\n}\n"
-	lawDiagTotal(bad) == 2 && lawDiagTotal(ok) == 0
+	assert lawDiagTotal(bad) == 2 && lawDiagTotal(ok) == 0
 }
 
 // ArithmeticMismatchDoesNotCascade: an arithmetic binary operand mismatch
 // leaves the pair untyped, so the enclosing return reports one diagnostic,
 // not two.
-law ArithmeticMismatchDoesNotCascade(n int) {
+test ArithmeticMismatchDoesNotCascade {
 	let src = "func f(s string, p int) int {\n\treturn p + s\n}\n"
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
@@ -3330,14 +3330,14 @@ law ArithmeticMismatchDoesNotCascade(n int) {
 			}
 		}
 	}
-	!typed && lawDiagTotal(src) == 2
+	assert !typed && lawDiagTotal(src) == 2
 }
 
 // ComparedBareGenericTakesItsFieldValues: beside a first operand the
 // typer leaves untyped, a comparison's bare generic literal binds its
 // arguments from its field values (expr.go operands; the elided literal
 // corpus).
-law ComparedBareGenericTakesItsFieldValues(n int) {
+test ComparedBareGenericTakesItsFieldValues {
 	let src = "type Some[T] { Value T }\ntype None {}\ntype Option[T] = Some[T] | None\n\nfunc f() bool {\n\tlet b = Some{} == Some{Value: 1}\n\tb\n}\n"
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
@@ -3361,7 +3361,7 @@ law ComparedBareGenericTakesItsFieldValues(n int) {
 			typed = typed || e.At == lastAt
 		}
 	}
-	typed
+	assert typed
 }
 
 // sameDefType is whether the typed expression st has exactly the type f:
@@ -3515,19 +3515,19 @@ func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) optio
 // BareRecordsAreTheirValues: a record of the package with no fields and
 // no type parameters written bare is its value, typed as its declaration
 // names (expr.go ident; types.md, Structs 2).
-law BareRecordsAreTheirValues(n int) {
+test BareRecordsAreTheirValues {
 	let src = "type Shape {}\n\nfunc f() Shape {\n\tlet x = Shape\n\tx\n}\n"
 	let (ty, ds) = branchJoinCheck(src, "x")
-	ty == "Shape" && ds == 0
+	assert ty == "Shape" && ds == 0
 }
 
 // CapabilitiesAndRecordsAreNotBareValues: a capability written as a value
 // is S104, and a record with fields written bare is S108 (expr.go ident;
 // fixtures/capability-as-value).
-law CapabilitiesAndRecordsAreNotBareValues(n int) {
+test CapabilitiesAndRecordsAreNotBareValues {
 	let cap = "type Store { Get() string }\n\nfunc keep(s Store) string {\n\ts.Get()\n}\n\nfunc run() string needs Store {\n\tkeep(Store)\n}\n"
 	let rec = "type Mem { N int }\n\nfunc f() Mem {\n\tMem\n}\n"
-	typerDiags(cap).Len() > 0 && typerDiags(rec).Len() > 0 && typerDiags("type Free {}\n\nfunc f() Free {\n\tFree\n}\n") == ""
+	assert typerDiags(cap).Len() > 0 && typerDiags(rec).Len() > 0 && typerDiags("type Free {}\n\nfunc f() Free {\n\tFree\n}\n") == ""
 }
 
 // isMapType is whether ty is a Map (the prelude's hashTable instance) or

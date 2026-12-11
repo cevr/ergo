@@ -486,8 +486,7 @@ func branchJoinCheck(src string, name string) (string, int) {
 // union joins to the union's instance at the literal's element types
 // (types.Join, importJoin); two branches of unrelated types have no join,
 // and the checker reports the mismatch rather than typing the let.
-law BranchJoinOfAVariantAndASameUnionsLiteral(seed int) {
-	let _ = seed
+test BranchJoinOfAVariantAndASameUnionsLiteral {
 	let decls = "type Some[T own] { Value T }\ntype None {}\ntype Option[T own] = Some[T] | None\n\n"
 	let pos = decls + "func pick(pi int, xs []int) Option[int] {\n\tlet remap = if pi < 1 { None } else { Some{xs[pi-1]} }\n\tremap\n}\n"
 	let keyed = decls + "func keyed(pi int) Option[int] {\n\tlet remap = if pi < 1 { None } else { Some[int]{Value: pi} }\n\tremap\n}\n"
@@ -498,7 +497,6 @@ law BranchJoinOfAVariantAndASameUnionsLiteral(seed int) {
 	let mixed = "func mixed(c bool) int {\n\tlet m = if c { 1 } else { \"x\" }\n\t0\n}\n"
 	let (mt, md) = branchJoinCheck(mixed, "m")
 	assert md > 0 && mt == "none"
-	true
 }
 
 // importJoin is the instance of an import's generic union whose variants
@@ -692,7 +690,7 @@ law OptionBranchesJoinToTheOption(n int) {
 // BarePreludeRecordsAreTheirValues: the prelude's generic record written
 // bare (Some) is its value, typed as its declaration names (expr.go
 // ident): the name alone is typed.
-law BarePreludeRecordsAreTheirValues(n int) {
+test BarePreludeRecordsAreTheirValues {
 	let src = "func f() int {\n\tlet x = Some\n\t0\n}\n"
 	let (s, k, t, files, ps) = lawPreludeCheck(src)
 	let _ = k
@@ -708,7 +706,7 @@ law BarePreludeRecordsAreTheirValues(n int) {
 			}
 		}
 	}
-	typed && t.LookupDiags.Len()+t.ExactDiags.Len()+t.Diags.Len() == 0
+	assert typed && t.LookupDiags.Len()+t.ExactDiags.Len()+t.Diags.Len() == 0
 }
 
 // ImportedUnionBranchesJoinToTheUnion: an import's generic union joins
