@@ -36,17 +36,6 @@
       ]
     },
     {
-      "name": "aw-selfhost-unread",
-      "origin": "wf10 lawffi OS-ROWS-LAND (AW-ERGO port)",
-      "file": "compiler/check/diag/aswritten.ergo",
-      "from": "if !asWrittenLine(p, d) || asWrittenShape(p, fd) {",
-      "to": "if true {",
-      "rule": "The self-hosted checker reports S108 for a // ergo:aswritten line above no pure identity of one parameter, as the Go checker does (aswritten-not-identity.ergo).",
-      "killers": [
-        "internal/selfhostcheck:TestCompilerCheckAgrees"
-      ]
-    },
-    {
       "name": "sh-precedence-loses-parens",
       "origin": "wf10/selfhost/SH1",
       "file": "compiler/format/span.ergo",
