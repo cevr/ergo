@@ -15,6 +15,7 @@ type TestOptions {
 	Paths     []string,
 	Filter    string,
 	Skip      string,
+	StdDir    string,
 	Law       string,
 	SkipLaw   string,
 	Run       string,
@@ -43,6 +44,7 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 		Paths:     []string{},
 		Filter:    "",
 		Skip:      "",
+		StdDir:    "",
 		Law:       "",
 		SkipLaw:   "",
 		Run:       "",
@@ -140,7 +142,7 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 				continue
 			}
 			let valNames = []string{
-				"-k", "--filter", "--skip", "--law", "--skip-law", "--run",
+				"-k", "--filter", "--skip", "--std", "--law", "--skip-law", "--run",
 				"-j", "--jobs", "--seed", "--states", "--receipt",
 			}
 			let valOpt = try consumeFlagValue(args, &i, arg, valNames)
@@ -152,6 +154,8 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 					opts.Filter = val
 				} else if name == "--skip" {
 					opts.Skip = val
+				} else if name == "--std" {
+					opts.StdDir = val
 				} else if name == "--law" {
 					opts.Law = val
 				} else if name == "--skip-law" {
@@ -243,7 +247,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 	// ERGO_STD, else the std installed beside it, else the marked std above
 	// the work directory (stdroot.Find); with none, every method of a
 	// builtin is unknown, so a failed check refuses.
-	let stdDir = stdroot.Find("", envListToMap(environ), exe, workDir, workDir)
+	let stdDir = stdroot.Find(opts.StdDir, envListToMap(environ), exe, workDir, workDir)
 
 	let effTargets = if opts.Paths.Len() == 0 {
 		[]string{driver.ResolveTargetDefault(workDir)}
