@@ -2610,6 +2610,159 @@ func heldReport(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dens
 	spanDiag(w, ws, wk, wt, x, "\(exprText(wk.Parsed[w.file], x)) holds a context made inside the with at \(wat), which owns or lends a resource provider and ends with its block, so it cannot leave the block (\(how)) (rows.md, Context values, InForce); use it inside the block", 0)
 }
 
+// flowRulesPrelude is the declarations the flow-rule programs below
+// share: a resource Res with a Close, the operation types Closes and
+// Store, a record Box holding a Res, the failure types Bad and Worse, and
+// the calls the rules' messages name (flowTemplates of
+// internal/selfhostcheck/flow_test.go).
+func flowRulesPrelude() string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("type Res { id int } implements Closer, Closes, Store\n\n")
+	b.WriteString("type Closes { ..Closer }\n\n")
+	b.WriteString("type Store { Get() int }\n\n")
+	b.WriteString("type Box { r Res, n int }\n\n")
+	b.WriteString("type Bad {}\n\n")
+	b.WriteString("type Worse {}\n\n")
+	// Close's receiver is written own: a consuming call takes the field it
+	// is the receiver of, and the written own needs no prelude table (this
+	// package's tests load none).
+	b.WriteString("func Close(r own Res) {}\n\n")
+	b.WriteString("func Get(r Res) int { r.id }\n\n")
+	b.WriteString("func open(n int) Res { Res{id: n} }\n\n")
+	b.WriteString("func lend(r Res) {}\n\n")
+	b.WriteString("func keep(r own Res) {}\n\n")
+	b.WriteString("func take(r own Res) int { 0 }\n\n")
+	b.WriteString("func both(r Res, n int) {}\n\n")
+	b.WriteString("func cond(n int) bool { n > 2 }\n\n")
+	b.WriteString("func fail(n int) int fails Bad {\n\tif n > 5 {\n\t\treturn Bad\n\t}\n\tn\n}\n\n")
+	b.WriteString("func failW(n int) int fails Bad | Worse {\n\tif n > 5 {\n\t\treturn Bad\n\t}\n\tif n > 3 {\n\t\treturn Worse\n\t}\n\tn\n}\n\n")
+	b.WriteString("func lendBox(b Box) {}\n\n")
+	b.WriteString("func keepBox(b own Box) {}\n\n")
+	b.WriteString("func lendCloser(c Closes) {}\n\n")
+	b.WriteString("func keepT[T own](x own T) T { x }\n\n")
+	b.WriteString("let shared = Res{id: 0}\n\n")
+	b.WriteString("let sharedList = []Res{Res{id: 0}}\n\n")
+	b.WriteString("let port = 8080\n\n")
+	b.String()
+}
+
+// flowRulesMessages is the flow's messages of the one-file package whose
+// body is body, on top of flowRulesPrelude.
+func flowRulesMessages(body string) []string {
+	let src = flowRulesPrelude() + body
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let mut out = []string{}
+	for d in Flow(s, k, t, []string{src}) {
+		out = out.Append(d.Message)
+	}
+	out
+}
+
+// flowRulesRefuse is whether body's package has a flow refusal whose
+// message holds want.
+func flowRulesRefuse(body string, want string) bool {
+	for m in flowRulesMessages(body) {
+		if strings.Contains(m, want) {
+			return true
+		}
+	}
+	false
+}
+
+// Each flow rule's refusal, one program a rule, over the package
+// flowRulesPrelude builds: a loop body runs to its fixpoint, so its second
+// pass refuses what its first handed off; a for-in's binding is lent from
+// its container; a field taken in place is refused when used after and
+// when taken twice; an element and a field of a local cannot be handed
+// off; the right operand of && may not run; a package let has no owner; a
+// dropped resource is refused, while a generic body may drop a value of
+// its own type parameter; a failing call under a try releases what the
+// frame owns, and a try around a partial catch passes on what its arms do
+// not handle, while a call that cannot fail releases nothing; a catch's
+// arm runs from the failure state; a conversion to an operation type
+// moves; a with owns a new provider it builds and refuses one read
+// through a package let's element; and a held context cannot be the
+// block's value.
+test FlowLoopRunsToItsFixpoint {
+	assert flowRulesRefuse("func f(n int) {\n\tlet a = open(1)\n\tfor _ in 0..n {\n\t\tkeep(a)\n\t}\n}\n", "cannot be used after that")
+}
+
+test FlowForInBindsLentElements {
+	assert flowRulesRefuse("func f() {\n\tlet l = []Res{open(1)}\n\tfor e in l {\n\t\tkeep(e)\n\t}\n}\n", "is lent from l, so it cannot be handed off")
+}
+
+test FlowFieldUseAfterTakeIsRefused {
+	assert flowRulesRefuse("func f() {\n\tlet b = Box{r: open(1), n: 1}\n\tb.r.Close()\n\tlend(b.r)\n}\n", "was taken in place (on this path or another) and cannot be used after that")
+}
+
+test FlowFieldTakeTwiceIsRefused {
+	assert flowRulesRefuse("func f() {\n\tlet b = Box{r: open(1), n: 1}\n\tb.r.Close()\n\tb.r.Close()\n}\n", "cannot be taken again")
+}
+
+test FlowElementHandOffIsRefused {
+	assert flowRulesRefuse("func f() {\n\tlet l = []Res{open(1)}\n\tkeep(l[0])\n}\n", "cannot be handed off: it is an element of l")
+}
+
+test FlowFieldHandOffIsRefused {
+	assert flowRulesRefuse("func f() {\n\tlet b = Box{r: open(1), n: 1}\n\tkeep(b.r)\n}\n", "cannot be handed off: it is a field of b")
+}
+
+test FlowShortCircuitHandsOffOnOnePath {
+	assert flowRulesRefuse("func f(n int) {\n\tlet a = open(1)\n\tlet _ = cond(n) && take(a) > 0\n\tlend(a)\n}\n", "may have been handed off")
+}
+
+test FlowPackageLetHasNoOwner {
+	assert flowRulesRefuse("func f() {\n\tkeep(shared)\n}\n", "is a package let, which has no owner to hand it off")
+	// A let that holds no resource is plain data: handing it off is no
+	// hand-off of an owner.
+	assert !flowRulesRefuse("func f() {\n\tlet n = port\n\tlet _ = n\n}\n", "is a package let")
+}
+
+test FlowDroppedResourceIsRefused {
+	assert flowRulesRefuse("func f() {\n\topen(1)\n}\n", "is discarded, and a resource has one owner")
+}
+
+test FlowGenericBodyDropsOwnValue {
+	assert !flowRulesRefuse("func f[T own](mk func() T) {\n\tmk()\n}\n", "is discarded, and a resource has one owner")
+}
+
+test FlowTryFailureReleasesFrame {
+	assert flowRulesRefuse("func f[T own](a own T, n int) int fails Bad {\n\ttry fail(n)\n\tkeepT(a)\n\t0\n}\n", "is dropped at the end of its scope")
+}
+
+test FlowTryPartialCatchReleases {
+	assert flowRulesRefuse("func f[T own](a own T, n int) int fails Bad | Worse {\n\tlet _ = try failW(n) catch {\n\tcase Bad:\n\t\t0\n\t}\n\tkeepT(a)\n\t0\n}\n", "is dropped at the end of its scope")
+}
+
+test FlowTryNonFailingCallReleasesNothing {
+	assert !flowRulesRefuse("func f[T own](a own T, n int) int fails Bad {\n\ttry cond(n)\n\tkeepT(a)\n\t0\n}\n", "is dropped at the end of its scope")
+}
+
+test FlowCatchArmRunsFromFailure {
+	assert flowRulesRefuse("func f(n int) {\n\tlet a = open(1)\n\tlet _ = fail(n) catch {\n\tcase Bad:\n\t\tkeep(a)\n\t\t0\n\t}\n\tlend(a)\n}\n", "may have been handed off")
+}
+
+test FlowConversionMovesResource {
+	assert flowRulesRefuse("func f() {\n\tlet a = open(1)\n\tlendCloser(a)\n\tlend(a)\n}\n", "converting it to Closes moves it")
+}
+
+test FlowWithProviderOfPackageLetIsRefused {
+	assert flowRulesRefuse("func f() {\n\twith context { Store: sharedList[0] } {\n\t\tlet _ = Store.Get()\n\t}\n}\n", "has no owner to hand it to the with")
+}
+
+test FlowWithHandsOffItsProvider {
+	assert flowRulesRefuse("func f() {\n\tlet l = []Res{open(1)}\n\twith context { Store: l[0] } {\n\t\tlet _ = Store.Get()\n\t}\n}\n", "cannot be handed off: it is an element of l")
+}
+
+test FlowHeldContextCannotBeTheBlockValue {
+	assert flowRulesRefuse("func f() Context[Store] {\n\tlet m = open(1)\n\tlet v = with context { Store: m } {\n\t\tlet _ = Store.Get()\n\t\tInForce[Store]()\n\t}\n\tv\n}\n", "cannot leave the block")
+}
+
 // exprText is the Go checker's text of x in a message (expr.go
 // exprText): a name, or a selector path of one; else "this expression".
 func exprText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
