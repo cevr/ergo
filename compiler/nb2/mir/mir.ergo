@@ -348,13 +348,32 @@ type Func {
 	// lowering makes (a thunk, a law wrapper, a closure body, an
 	// initializer) names the declaration it was made from.
 	Pos Pos,
+	// CodePos[at] is the source position of Code[at] (parallel to Code;
+	// empty or short where the lowering had no finer position in hand, and
+	// then Pos stands for it -- InsPos). ToSSA keeps it parallel, so an
+	// instruction a pass inserts carries the position of the one it came
+	// from; a hand-built Func leaves it empty.
+	CodePos []Pos,
 }
 
 // NewFunc is a function in the plain form, its facts and SSA columns
 // empty: write mir.Func{..NewFunc(…), MutArgs: …} rather than a literal
 // of every field, so a new column does not break the lanes' code.
 func NewFunc(name string, params int, locals []int, result int, failset []int, code []Ins, labels int) Func {
-	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false, BorrowedArgs: []bool{}, Pos: Pos{Def: name, File: "", Line: 0, Col: 0}}
+	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false, BorrowedArgs: []bool{}, Pos: Pos{Def: name, File: "", Line: 0, Col: 0}, CodePos: []Pos{}}
+}
+
+// InsPos is instruction at's source position in f: CodePos[at] when it
+// names a file and a line, else the function's declaration (Func.Pos), so
+// a Func whose lowering recorded no finer position reads as one position.
+func InsPos(f Func, at int) Pos {
+	if at >= 0 && at < f.CodePos.Len() {
+		let p = f.CodePos[at]
+		if p.File != "" && p.Line > 0 {
+			return p
+		}
+	}
+	f.Pos
 }
 
 // LentParam reports whether local q of f is a parameter lent to it
