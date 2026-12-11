@@ -1,5 +1,5 @@
 {
-  "about": "Mutants of the limiter's generated RPC client, held to the limits.Limiter laws under the named contexts of loopback/tests.ergo (HUB-CLIENT-UNFED). Killers are the examples suite (examples:limiter). A hub Client that drops a field is refuted by the hub's own laws (ClientIsCall), so it has no row here.",
+  "about": "Mutants of the limiter's generated RPC client, held to the limits.Limiter laws under the named contexts of loopback/tests.ergo (HUB-CLIENT-UNFED). Killers are the examples suite (examples:limiter). A hub Client that drops a field is refuted by the hub's own laws (ClientIsCall), so it has no row here. The suite's gen --check leg holds the checked-in generated folder to what the generator writes (rpc-checked-in-edited, wf10 ATLAS-SERVE-CORE r8).",
   "mutants": [
     {
       "name": "hcu-rpc-drops-retry-after",
@@ -8,6 +8,23 @@
       "from": "\t\t\ttry exactLimitsLimited(e)\n\t\t\treturn e\n",
       "to": "\t\t\ttry exactLimitsLimited(e)\n\t\t\treturn limits.Limited{RetryAfterMs: e.RetryAfterMs * 0}\n",
       "rule": "The RPC Client is held to the limits.Limiter laws under overMemory (loopback/tests.ergo): a Client that drops Limited's RetryAfterMs on its way back is refuted by RetryAfterIsExact.",
+      "anchor": {
+        "tests": [
+          "examples:limiter"
+        ]
+      },
+      "killers": [
+        "examples:limiter"
+      ]
+    },
+    {
+      "name": "rpc-checked-in-edited",
+      "origin": "wf10 ATLAS-SERVE-CORE r8",
+      "file": "examples/limiter/limits/limitsrpc/client.ergo",
+      "decl": "PeekChecked",
+      "from": "// PeekChecked calls limits.Limiter's Peek on the server; the wire's failures are\n",
+      "to": "// PeekChecked calls limits.Limiter's Peek on the server; the wire's faults are\n",
+      "rule": "A checked-in rpc folder is what rpcgen writes for its subject now; an edit or a generator change not written again by ergo task gen is stale.",
       "anchor": {
         "tests": [
           "examples:limiter"
