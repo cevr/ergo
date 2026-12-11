@@ -1,3 +1,4 @@
+property main.AliasesHaveTheirUnderlyings tape h1:9W1cZHZxHcUKvgXkOVnprY5+uPFxViH/pfLBOD9UxO4= -
 property main.A64FormsMatchArchitecturalWords tape h1:US11ASb9tF7Wv3rczk1vc8u7RgvFw0RSVoiqJzhCa+Q= -
 property main.A64FormsMatchArchitecturalWords tape h1:1WOYIU0a4hOjZvqyHm961Kj/1Y29a4QlqngmYWEs8Uc= -
 property main.AllocationRespectsInterference tape h1:nDhBj0LSI6jEnkMaSG4beoRIG98Jphs3R21P7KqoV8E= 1,0,42fa440f7520c79b
@@ -16,6 +17,7 @@ property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:HOQPKdADOk1p0FR6
 property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:cFfLcR+q0AXGw3NtoYxFqkTgRoz76EDYq0gp3Wxkl0M= -
 property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:u62lMEMLk3B+OgtObWgxgeBnsnKoIZo46OQn96m5DPU= 1,1
 property main.ImportedAliasIsItsTarget tape h1:rFwOHxKAup29L7/NlVMRtXMURFkeFmZvPuDGlohvtDw= -
+property main.NestedUnionsExpandTransitively tape h1:r7nL8N/kASbKAbvexWja6aAVZ9RI/hoNe5JxY+EjcrA= -
 property main.LinkExecutableDispatchesArm64AndKeepsWhatIsReached tape h1:qBYw3+vigveoOy2ZYbc4xryGMlTeKXhskUbObCSLDiY= -
 property main.LinkExecutableDispatchesArm64AndKeepsWhatIsReached tape h1:x6ESB63RDxAsaMseYQsTUklJ77HEyLPBKNvtK6UQroc= -
 property main.MatchArmsWidenVariantToUnion tape h1:DHCayME90a8nAhp3aNwWc+KUIjkMxP7tzgXpYyIRmSY= -
