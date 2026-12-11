@@ -1,6 +1,6 @@
 # cells
 
-The terminal cell host of `ui` programs (corpus wave T1, with NSH's NS6 folded in). It steps a view over an actor as `ui.Run` and `ui.TestHost` do. It lays the tree out in points with std `ui/layout`, as every host does, and draws it into a grid of cells from what each node means. Then it writes the difference from the grid the terminal shows, as one synchronized frame. Keys come from std `term`, and a script's taps go to a cell and through the host's hit test. The binary shows the views of `counter-gui` and `todo-gui` on it, and their scene scripts run on it unchanged.
+The `cells` binary: it shows the views of `counter-gui` and `todo-gui` on the terminal cell host of `modules/cells` (corpus wave T1, with NSH's NS6 folded in), and their scene scripts run on it unchanged. The host steps a view over an actor as `ui.Run` and `ui.TestHost` do, lays the tree out in points with std `ui/layout`, draws it into a grid of cells, and writes the difference from the grid the terminal shows as one synchronized frame. Keys come from std `term`, and a script's taps go to a cell and through the host's hit test.
 
 ```sh
 cells gen counter -seed 7 -n 8 | cells counter -cols 40 -rows 7   # each step, then the screen as text
@@ -8,14 +8,12 @@ cells gen todo -seed 3 -n 10 | cells todo -frames                 # the frames, 
 cells live counter                                                 # on this terminal: Tab, Enter, + and -, Ctrl-C ends
 ```
 
-Tag: `default`. It is an original program, not a port. Other programs use the host as `counter-gui`'s view is used here: a `go.mod` require of `github.com/cevr/ergo/examples/cells` and a replace to its folder.
+Tag: `default`. It is an original program, not a port. Other programs use the host as `counter-gui`'s view is used here: a `go.mod` require of `github.com/cevr/ergo/modules/cells` and a replace to its folder in `modules/`. The grid and the host themselves live in that module (`modules/cells/grid`, `modules/cells/host`); this example holds only `scenes/` and `cmd/cells/`. 
 
 ## Layout
 
 | folder | what it holds |
 | --- | --- |
-| `grid/` | `grid.ergo`: `Pen` (`Normal`, `Faint`, `Strong`, `Inverse`), `Cell`, `Grid`, `Changed`, `Resized`, `Text` (the text screenshot). `frame.ergo`: `Frame(old, next)`, the cells of `next` that differ from `old`, a run after one cursor move, a pen change once, inside `CSI ? 2026 h` … `CSI ? 2026 l`; `Replay`, the reference reader of what a frame writes; laws `DiffReplaysToGrid`, `FrameWritesTheChanges`, `FrameIsOneUpdate`. |
-| `host/` | The host. `measure.ergo`: `Cells`, the `layout.Measure` of the grid (a rune one cell, a line one row; its three member laws run on it), and `Span`, the one rule from points to cells. `look.ergo`: the look of each node from its semantics (`styleOf`, `TheMarks`), the left-out table (`Left`, `LeftOut`, `leftOutName`), law `CellsShowEveryName`. `host.ergo`: `Host`, `New`, `show` (a patch applied whole, then one frame), drawing, `HitAt`, laws `HitMatchesDraw` and `PatchWritesItsChange`. `input.ergo`: `Feed` of a `term.Key`, `Tap` at a cell, the focus, `Settle`. `play.ergo`: `Play` of a `ui.Act` script through the cells. `run.ergo`: `Run` on a `term.Terminal` and `io.Stdout`, law `PatchIsOneFrame`. `sample.ergo`: the generated views of the laws and `Fake`, a terminal that logs every write and read. |
 | `scenes/` | Laws `CounterAgrees` and `TodoAgrees`: each example's seeded script on the cell host and on `ui.TestHost`. Every step ends alike, the two trees are the same, and a terminal that read every frame shows the host's grid. |
 | `cmd/cells/` | The binary. It is the only place that chooses: the terminal and its size, the clock and the app. |
 
@@ -29,7 +27,7 @@ Tag: `default`. It is an original program, not a port. Other programs use the ho
 
 ## Mutants
 
-`testdata/mutants.json` holds them. T1's mutant is a cell skipped at a line end. NS6's are: drawing rounds down while hit testing rounds to the nearest line; a Pressable with only a canvas inside drawn as empty cells; a frame after each op. The rest are a frame writing through unchanged cells, the update marks around each run, a lost check mark, and a tap that only focuses.
+`modules/cells/testdata/mutants.json` holds them. T1's mutant is a cell skipped at a line end. NS6's are: drawing rounds down while hit testing rounds to the nearest line; a Pressable with only a canvas inside drawn as empty cells; a frame after each op. The rest are a frame writing through unchanged cells, the update marks around each run, a lost check mark, and a tap that only focuses.
 
 ## Gaps and choices
 
