@@ -11,6 +11,7 @@ property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:HOQPKdADOk1p0FR6
 property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:cFfLcR+q0AXGw3NtoYxFqkTgRoz76EDYq0gp3Wxkl0M= -
 property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:u62lMEMLk3B+OgtObWgxgeBnsnKoIZo46OQn96m5DPU= 1,1
 property main.ImportedAliasIsItsTarget tape h1:rFwOHxKAup29L7/NlVMRtXMURFkeFmZvPuDGlohvtDw= -
+property main.ImportedErrorTailIsAFailure tape h1:8daWNSuVEHYT+0Ffoa8By/cnPjd4C3LdGGBnS7bDK+w= 0,1
 property main.OrphanPackageMatchesModel tape h1:mznDmbNcDmh0j9woKemNfU9FW32HrTd4AhevlwpaNp4= 5
 property main.OrphanPackageMatchesModel tape h1:aeKs8Wi4xx0nr7VcPl4Vf1zYAqFIivE9Umn9FFhvDVM= 5
 property main.OrphanPackageMatchesModel tape h1:z5OFXXqyhsGuwoT9c6Kfodko9lAlEAiCF4giI9FH71Q= 5
