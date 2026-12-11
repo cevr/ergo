@@ -246,6 +246,7 @@ func extractPreludeTables(bootProg load.Program) ([]types.Ext, []types.Foreign) 
 			Print:    printText,
 			Key:      keyText,
 			Variants: []int{},
+			VarArgs:  [][]int{},
 		})
 		if dc.Kinds.Len() > 0 {
 			exts = exts.Append(types.Ext{Head: dc.Name, Kinds: dc.Kinds})
@@ -298,6 +299,7 @@ func extractPreludeTables(bootProg load.Program) ([]types.Ext, []types.Foreign) 
 							Print:    target,
 							Key:      "prelude." + target,
 							Variants: []int{},
+							VarArgs:  [][]int{},
 						})
 					}
 				}

@@ -34,7 +34,7 @@ func Prelude(p Program) ([]types.Ext, []types.Foreign) {
 				at = at.Append(foreign.Len())
 				let print = if dc.Alias { dc.Print } else { dc.Name }
 				let key = if dc.Alias { dc.Key } else { path + "." + dc.Name }
-				foreign = foreign.Append(types.Foreign{Qual: if hidden { "@prelude" } else { "-" }, Name: dc.Name, Arity: dc.Kinds.Len(), Path: path, Print: print, Key: key, Variants: []int{}})
+				foreign = foreign.Append(types.Foreign{Qual: if hidden { "@prelude" } else { "-" }, Name: dc.Name, Arity: dc.Kinds.Len(), Path: path, Print: print, Key: key, Variants: []int{}, VarArgs: [][]int{}})
 				if dc.Kinds.Len() > 0 {
 					ext = ext.Append(types.Ext{Head: if hidden { "@prelude." + dc.Name } else { dc.Name }, Kinds: dc.Kinds})
 				}
@@ -49,7 +49,7 @@ func Prelude(p Program) ([]types.Ext, []types.Foreign) {
 						vs = vs.Append(at[v])
 					}
 				}
-				foreign[at[i]] = types.Foreign{..foreign[at[i]], Variants: vs}
+				foreign[at[i]] = types.Foreign{..foreign[at[i]], Variants: vs, VarArgs: types.KeptParams(dc, at)}
 			}
 			break
 		}
@@ -58,7 +58,7 @@ func Prelude(p Program) ([]types.Ext, []types.Foreign) {
 	// go.Ref[T]): no import declares it.
 	for name in []string{"Any", "Error", "Foreign", "Ref"} {
 		let arity = if name == "Ref" { 1 } else { 0 }
-		foreign = foreign.Append(types.Foreign{Qual: "go", Name: name, Arity: arity, Path: "go", Print: "go." + name, Key: "go." + name, Variants: []int{}})
+		foreign = foreign.Append(types.Foreign{Qual: "go", Name: name, Arity: arity, Path: "go", Print: "go." + name, Key: "go." + name, Variants: []int{}, VarArgs: [][]int{}})
 	}
 	ext = ext.Append(types.Ext{Head: "go.Ref", Kinds: []int{bit("type")}})
 	(ext, foreign)
