@@ -385,28 +385,150 @@ func Inner(r Radius) string {
 // Density is how much room a control takes.
 type Density = Comfortable{} | Compact{}
 
-// Step is a text size of the type ladder: Caption for badges and hints, Body for controls and
-// prose.
-type Step = Caption{} | Body{}
+// Step is a text size of the type ladder, smallest first: Caption for badges and hints, Body
+// for controls, Reading for prose, then the three heading sizes.
+type Step = Caption{} | Body{} | Reading{} | Subsection{} | Section{} | Title{}
 
-// TextPx is a step's font size and line height, in pixels, at a density.
-func TextPx(s Step, d Density) (int, int) {
+// Text is a step's font size and line height in pixels, and the optical size its face is
+// drawn at.
+type Text { Size int, Line int, Opsz int }
+
+// TextPx is a step's text at a density.
+func TextPx(s Step, d Density) Text {
 	match s {
 	case Caption:
 		match d {
 		case Comfortable:
-			(12, 16)
+			Text{Size: 12, Line: 16, Opsz: 12}
 		case Compact:
-			(11, 16)
+			Text{Size: 11, Line: 16, Opsz: 12}
 		}
 	case Body:
 		match d {
 		case Comfortable:
-			(13, 20)
+			Text{Size: 13, Line: 20, Opsz: 14}
 		case Compact:
-			(12, 16)
+			Text{Size: 12, Line: 16, Opsz: 14}
+		}
+	case Reading:
+		match d {
+		case Comfortable:
+			Text{Size: 15, Line: 24, Opsz: 16}
+		case Compact:
+			Text{Size: 14, Line: 22, Opsz: 16}
+		}
+	case Subsection:
+		match d {
+		case Comfortable:
+			Text{Size: 16, Line: 22, Opsz: 18}
+		case Compact:
+			Text{Size: 15, Line: 20, Opsz: 18}
+		}
+	case Section:
+		match d {
+		case Comfortable:
+			Text{Size: 20, Line: 26, Opsz: 22}
+		case Compact:
+			Text{Size: 18, Line: 24, Opsz: 22}
+		}
+	case Title:
+		match d {
+		case Comfortable:
+			Text{Size: 24, Line: 30, Opsz: 25}
+		case Compact:
+			Text{Size: 22, Line: 28, Opsz: 25}
 		}
 	}
+}
+
+// Steps is every text step, smallest first.
+func Steps() []Step { []Step{Caption, Body, Reading, Subsection, Section, Title} }
+
+// LeadingTightensUpTheLadder: from Reading to Title, at either density, a step's text is no
+// smaller than the step below's and its line height is no looser in proportion to its size,
+// so a heading never reads airier than the prose under it.
+law LeadingTightensUpTheLadder(i int, d Density) {
+	let ladder = Steps()
+	let from = 2
+	let span = ladder.Len() - from - 1
+	let k = from + ((i%span)+span)%span
+	let a = TextPx(ladder[k], d)
+	let b = TextPx(ladder[k+1], d)
+	b.Size >= a.Size && b.Line*a.Size <= a.Line*b.Size
+}
+
+// Weight is a text weight: regular for prose, emphasis for a label that must stand out,
+// semibold for headings.
+type Weight = Regular{} | Emphasis{} | Semibold{}
+
+// WeightOf is a weight's number on the font's wght axis.
+func WeightOf(w Weight) int {
+	match w {
+	case Regular:
+		400
+	case Emphasis:
+		500
+	case Semibold:
+		600
+	}
+}
+
+// SpaceStep is a gap, padding or margin on the 4px scale.
+type SpaceStep = P0{} | P4{} | P8{} | P12{} | P16{} | P20{} | P24{} | P32{} | P40{} | P48{} | P64{} | P80{} | P96{} | P112{}
+
+// SpacePx is a space step in pixels.
+func SpacePx(s SpaceStep) int {
+	match s {
+	case P0:
+		0
+	case P4:
+		4
+	case P8:
+		8
+	case P12:
+		12
+	case P16:
+		16
+	case P20:
+		20
+	case P24:
+		24
+	case P32:
+		32
+	case P40:
+		40
+	case P48:
+		48
+	case P64:
+		64
+	case P80:
+		80
+	case P96:
+		96
+	case P112:
+		112
+	}
+}
+
+// SpaceSteps is every space step, smallest first.
+func SpaceSteps() []SpaceStep { []SpaceStep{P0, P4, P8, P12, P16, P20, P24, P32, P40, P48, P64, P80, P96, P112} }
+
+// SpaceStepsSitOnTheGrid: every step is a multiple of 4 pixels and is in the list, and the list
+// strictly rises, so a step added to the union and left out of the list, or put off the grid,
+// fails.
+law SpaceStepsSitOnTheGrid(s SpaceStep) {
+	let all = SpaceSteps()
+	let mut listed = false
+	let mut rising = true
+	for i in 0..all.Len() {
+		if all[i] == s {
+			listed = true
+		}
+		if i > 0 && SpacePx(all[i]) <= SpacePx(all[i-1]) {
+			rising = false
+		}
+	}
+	listed && rising && SpacePx(s)%4 == 0
 }
 
 // ControlPx is a control's height at a density.
@@ -422,9 +544,9 @@ func ControlPx(d Density) int {
 // CompactIsSmaller: at every step, a compact control and its text are no larger than a
 // comfortable one's, and the control is strictly smaller.
 law CompactIsSmaller(s Step) {
-	let (size, line) = TextPx(s, Comfortable)
-	let (csize, cline) = TextPx(s, Compact)
-	ControlPx(Compact) < ControlPx(Comfortable) && csize <= size && cline <= line
+	let c = TextPx(s, Comfortable)
+	let k = TextPx(s, Compact)
+	ControlPx(Compact) < ControlPx(Comfortable) && k.Size <= c.Size && k.Line <= c.Line
 }
 
 // Level is a surface's height above the page: the page itself, a raised control (a switch's
@@ -517,4 +639,62 @@ func schemeValue(c Color, dark bool) string {
 	case Pair as p:
 		if dark { Print(p.Dark) } else { Print(p.Light) }
 	}
+}
+
+// Contrast is the WCAG 2.2 contrast ratio of text in token fg on token bg under theme t, in
+// one scheme. A background that is not opaque is read over the page, as it is drawn.
+func Contrast(t Theme, fg Ref, bg Ref, dark bool) float64 {
+	let ground = rgba(t, bg, dark)
+	let opaque = if ground.A == 255 { ground } else { color.Over(ground, rgba(t, Page, dark)) }
+	color.Contrast(rgba(t, fg, dark), opaque)
+}
+
+// rgba is a token's colour in sRGB in one scheme. (Contrast's helper)
+func rgba(t Theme, r Ref, dark bool) color.RGBA {
+	match t.Color(r) {
+	case Fixed as f:
+		shadeRGBA(t, f.V, dark)
+	case Pair as p:
+		if dark { shadeRGBA(t, p.Dark, dark) } else { shadeRGBA(t, p.Light, dark) }
+	}
+}
+
+// shadeRGBA is a shade in sRGB, as CSS draws it: OKLCH lightness is a percent here and a
+// fraction in std/color; a mix toward transparent keeps the colour and scales its alpha.
+func shadeRGBA(t Theme, s Shade, dark bool) color.RGBA {
+	match s {
+	case Rgba as c:
+		color.FromRGBA32(uint32(c.V))
+	case Oklch as c:
+		color.FromOKLCH(color.OKLCH{L: c.L / 100.0, C: c.C, H: c.H, Alpha: 1.0})
+	case Mix as m:
+		let a = rgba(t, m.A, dark)
+		let p = m.Percent / 100.0
+		match m.Toward {
+		case Clear:
+			color.RGBA{..a, A: uint8(float64(a.A)*p + 0.5)}
+		case Into as i:
+			let b = rgba(t, i.B, dark)
+			match m.Space {
+			case Oklab:
+				color.Mix(a, b, 1.0-p)
+			case Srgb:
+				let ch = func(x uint8, y uint8) uint8 { uint8(float64(x)*p + float64(y)*(1.0-p) + 0.5) }
+				color.RGBA{R: ch(a.R, b.R), G: ch(a.G, b.G), B: ch(a.B, b.B), A: ch(a.A, b.A)}
+			}
+		}
+	}
+}
+
+// DefaultContrastMeetsAA: in either scheme, every pair the default theme draws text with
+// clears WCAG AA for body text (4.5:1).
+law DefaultContrastMeetsAA(dark bool) {
+	let pairs = [][]Ref{[]Ref{Ink, Page}, []Ref{Muted, Page}, []Ref{Ink, CodeFill}, []Ref{OnStrong, Strong}, []Ref{DangerInk, Page}, []Ref{DangerInk, DangerFill}}
+	let mut ok = true
+	for p in pairs {
+		if Contrast(Default, p[0], p[1], dark) < 4.5 {
+			ok = false
+		}
+	}
+	ok
 }

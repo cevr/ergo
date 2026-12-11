@@ -903,6 +903,86 @@
       "killers": [
         "examples:modules/fluid"
       ]
+    },
+    {
+      "name": "fl-scale-step-unlisted",
+      "origin": "board-ui/fluid-scale-by-type",
+      "file": "modules/fluid/token/token.ergo",
+      "from": "[]SpaceStep{P0, P4, P8, P12, P16,",
+      "to": "[]SpaceStep{P0, P4, P8, P16,",
+      "rule": "A space step in the union is dropped from the list of steps, so a caller walking the scale never meets it: SpaceStepsSitOnTheGrid.",
+      "anchor": {
+        "tests": [
+          "modules/fluid/token:law:SpaceStepsSitOnTheGrid"
+        ]
+      },
+      "killers": [
+        "modules/fluid/token:law:SpaceStepsSitOnTheGrid"
+      ]
+    },
+    {
+      "name": "fl-scale-off-grid",
+      "origin": "board-ui/fluid-scale-by-type",
+      "file": "modules/fluid/token/token.ergo",
+      "from": "\tcase P20:\n\t\t20\n",
+      "to": "\tcase P20:\n\t\t22\n",
+      "rule": "A space step off the 4px grid (still rising, so only the grid catches it): SpaceStepsSitOnTheGrid.",
+      "anchor": {
+        "tests": [
+          "modules/fluid/token:law:SpaceStepsSitOnTheGrid"
+        ]
+      },
+      "killers": [
+        "modules/fluid/token:law:SpaceStepsSitOnTheGrid"
+      ]
+    },
+    {
+      "name": "fl-scale-loose-heading",
+      "origin": "board-ui/fluid-scale-by-type",
+      "file": "modules/fluid/token/token.ergo",
+      "from": "Text{Size: 20, Line: 26, Opsz: 22}",
+      "to": "Text{Size: 20, Line: 32, Opsz: 22}",
+      "rule": "A section heading with looser leading than the subsection below it (32/20 > 22/16), so a heading reads airier than prose: LeadingTightensUpTheLadder.",
+      "anchor": {
+        "tests": [
+          "modules/fluid/token:law:LeadingTightensUpTheLadder"
+        ]
+      },
+      "killers": [
+        "modules/fluid/token:law:LeadingTightensUpTheLadder"
+      ]
+    },
+    {
+      "name": "fl-scale-muted-light",
+      "origin": "board-ui/fluid-scale-by-type",
+      "file": "modules/fluid/token/token.ergo",
+      "from": "\tcase Muted:\n\t\tPair{Light: Rgba{V: n500}, Dark: Rgba{V: n400}}",
+      "to": "\tcase Muted:\n\t\tPair{Light: Rgba{V: 0x8a8a8aff}, Dark: Rgba{V: n400}}",
+      "rule": "Muted lightened to #8a8a8a on the light page, about 3.3:1: DefaultContrastMeetsAA.",
+      "anchor": {
+        "tests": [
+          "modules/fluid/token:law:DefaultContrastMeetsAA"
+        ]
+      },
+      "killers": [
+        "modules/fluid/token:law:DefaultContrastMeetsAA"
+      ]
+    },
+    {
+      "name": "fl-scale-weights-collide",
+      "origin": "board-ui/fluid-scale-by-type",
+      "file": "modules/fluid/token/token.ergo",
+      "from": "\tcase Emphasis:\n\t\t500\n",
+      "to": "\tcase Emphasis:\n\t\t400\n",
+      "rule": "WeightOf answers 400 for both Regular and Emphasis, so a tab label loses its weight: the fluid-gallery button case (the tab labels print wght 500).",
+      "anchor": {
+        "tests": [
+          "examples:fluid-gallery"
+        ]
+      },
+      "killers": [
+        "examples:fluid-gallery"
+      ]
     }
   ]
 }

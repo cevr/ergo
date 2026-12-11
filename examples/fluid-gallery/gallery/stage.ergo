@@ -12,7 +12,9 @@ import html
 type Kit {
 	Html        string,
 	Shell       string,
+	SideStart   string,
 	Main        string,
+	SideEnd     string,
 	Column      string,
 	Stage       string,
 	Header      string,
@@ -38,23 +40,25 @@ type Kit {
 func chrome() []look.Look {
 	[]look.Look{
 		look.Plain([]look.Decl{look.Gutter, look.Fill{V: token.Page}}),
-		look.Look{..look.Plain([]look.Decl{look.Display{V: look.Flex}}), Wide: []look.Above{look.Above{Min: 1024, Style: look.Of([]look.Decl{look.PadLeft{Px: 264}})}, look.Above{Min: 1280, Style: look.Of([]look.Decl{look.PadRight{Px: 272}})}}},
+		look.Plain([]look.Decl{look.Display{V: look.Flex}}),
+		look.Look{..look.Plain([]look.Decl{look.Display{V: look.Gone}, look.Width{V: look.Px{N: 264}}, look.Shrink{V: 0}}), Wide: []look.Above{look.Above{Min: 1024, Style: look.Of([]look.Decl{look.Display{V: look.Block}})}}},
 		look.Plain([]look.Decl{look.Grow{V: 1}, look.Shrink{V: 1}, look.MinWidth{V: look.Px{N: 0}}, look.Fill{V: token.Page}}),
-		look.Look{..look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Direction{V: look.Down}, look.MaxWidth{V: look.Px{N: 680}}, look.MarLeft{V: look.Auto}, look.MarRight{V: look.Auto}, look.MarTop{V: look.Px{N: 48}}, look.PadTop{Px: 80}, look.PadBottom{Px: 80}, look.PadLeft{Px: 24}, look.PadRight{Px: 24}}, look.Gap(32)})), Wide: []look.Above{look.Above{Min: 640, Style: look.Of([]look.Decl{look.PadTop{Px: 112}, look.PadBottom{Px: 112}})}, look.Above{Min: 1024, Style: look.Of([]look.Decl{look.MarTop{V: look.Px{N: 0}}})}}},
+		look.Look{..look.Plain([]look.Decl{look.Display{V: look.Gone}, look.Width{V: look.Px{N: 272}}, look.Shrink{V: 0}}), Wide: []look.Above{look.Above{Min: 1280, Style: look.Of([]look.Decl{look.Display{V: look.Block}})}}},
+		look.Look{..look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Direction{V: look.Down}, look.MaxWidth{V: look.Px{N: 680}}, look.MarLeft{V: look.Free}, look.MarRight{V: look.Free}, look.MarTop{V: look.At{S: token.P48}}, look.PadTop{V: token.P80}, look.PadBottom{V: token.P80}, look.PadLeft{V: token.P24}, look.PadRight{V: token.P24}}, look.Gap(token.P32)})), Wide: []look.Above{look.Above{Min: 640, Style: look.Of([]look.Decl{look.PadTop{V: token.P112}, look.PadBottom{V: token.P112}})}, look.Above{Min: 1024, Style: look.Of([]look.Decl{look.MarTop{V: look.At{S: token.P0}}})}}},
 		look.Look{
 			..look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Direction{V: look.Down}, look.Isolate, look.Position{V: look.Relative}}, look.Edge(1, token.Edge), look.Round(look.Outer{R: token.Large})})),
 			Within: look.Of([]look.Decl{look.EdgeColor{V: token.EdgeFocus}}),
 		},
-		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.MinHeight{V: look.Px{N: 52}}, look.Fill{V: token.Page}, look.EdgeBottom{Px: 1}, look.EdgeColor{V: token.Edge}, look.RoundTL{V: look.Outer{R: token.Large}}, look.RoundTR{V: look.Outer{R: token.Large}}, look.Position{V: look.Relative}, look.Z{V: 70}}, look.Pad(12, 12)})),
-		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.MarTop{V: look.Px{N: -4}}, look.MarRight{V: look.Px{N: -4}}, look.MarBottom{V: look.Px{N: -4}}, look.MarLeft{V: look.Px{N: -4}}, look.MaxWidth{V: look.PctPlus{Pct: 100, Px: 8}}, look.OverflowX{V: look.Scroll}, look.OverflowY{V: look.Scroll}, look.NoScrollbar, look.Position{V: look.Relative}}, look.Pad(4, 4)})),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.MinHeight{V: look.Px{N: 52}}, look.Fill{V: token.Page}, look.EdgeBottom{Px: 1}, look.EdgeColor{V: token.Edge}, look.RoundTL{V: look.Outer{R: token.Large}}, look.RoundTR{V: look.Outer{R: token.Large}}, look.Position{V: look.Relative}, look.Z{V: 70}}, look.Pad(token.P12, token.P12)})),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.MarTop{V: look.Pull{S: token.P4}}, look.MarRight{V: look.Pull{S: token.P4}}, look.MarBottom{V: look.Pull{S: token.P4}}, look.MarLeft{V: look.Pull{S: token.P4}}, look.MaxWidth{V: look.PctPlus{Pct: 100, Px: 8}}, look.OverflowX{V: look.Scroll}, look.OverflowY{V: look.Scroll}, look.NoScrollbar, look.Position{V: look.Relative}}, look.Pad(token.P4, token.P4)})),
 		tab(false),
 		tab(true),
 		look.Plain([]look.Decl{look.Display{V: look.Grid}, look.FontPx{V: 13}, look.LinePx{V: 20}, look.Nowrap}),
-		look.Plain([]look.Decl{look.RowStart{V: 1}, look.ColStart{V: 1}, look.Trim, look.Axes{Opsz: 18, Wght: 550}, look.Invisible}),
-		look.Plain([]look.Decl{look.RowStart{V: 1}, look.ColStart{V: 1}, look.Trim, look.Axes{Opsz: 18, Wght: 550}}),
-		look.Plain([]look.Decl{look.RowStart{V: 1}, look.ColStart{V: 1}, look.Trim, look.Axes{Opsz: 14, Wght: 400}, look.Ink{V: token.Muted}}),
-		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.MarLeft{V: look.Auto}}, look.Gap(4)})),
-		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Height{V: look.Px{N: 32}}, look.Position{V: look.Relative}, look.Z{V: 10}}, look.Gap(8), look.Pad(8, 8), look.Round(look.Outer{R: token.Small})})),
+		look.Plain([]look.Decl{look.RowStart{V: 1}, look.ColStart{V: 1}, look.Trim, look.Axes{Opsz: 18, Wght: token.Emphasis}, look.Invisible}),
+		look.Plain([]look.Decl{look.RowStart{V: 1}, look.ColStart{V: 1}, look.Trim, look.Axes{Opsz: 18, Wght: token.Emphasis}}),
+		look.Plain([]look.Decl{look.RowStart{V: 1}, look.ColStart{V: 1}, look.Trim, look.Axes{Opsz: 14, Wght: token.Regular}, look.Ink{V: token.Muted}}),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.MarLeft{V: look.Free}}, look.Gap(token.P4)})),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Height{V: look.Px{N: 32}}, look.Position{V: look.Relative}, look.Z{V: 10}}, look.Gap(token.P8), look.Pad(token.P8, token.P8), look.Round(look.Outer{R: token.Small})})),
 		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Block}, look.Position{V: look.Relative}, look.Width{V: look.Px{N: 34}}, look.Height{V: look.Px{N: 20}}, look.Fill{V: token.Track}, look.Shrink{V: 0}, look.NoOutline}, look.Round(look.Outer{R: token.Round})})),
 		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Block}, look.Position{V: look.Absolute}, look.Top{Px: 0}, look.Left{Px: 0}, look.Width{V: look.Px{N: 16}}, look.Height{V: look.Px{N: 16}}, look.Fill{V: token.Knob}, look.Shadow{V: look.Surface{L: token.Raised}}, look.Translate{X: 2, Y: 2}}, look.Round(look.Outer{R: token.Round})})),
 		look.Plain([]look.Decl{look.FontPx{V: 13}, look.LinePx{V: 20}, look.Ink{V: token.Muted}, look.Trim}),
@@ -67,7 +71,7 @@ func chrome() []look.Look {
 
 // tab is a tab of the stage's header: selected or not.
 func tab(on bool) look.Look {
-	let mut ds = join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Height{V: look.Px{N: 36}}, look.PadLeft{Px: 12}, look.PadRight{Px: 12}, look.Position{V: look.Relative}, look.Z{V: 10}, look.NoOutline}, look.Gap(8), look.Round(look.Outer{R: token.Medium})})
+	let mut ds = join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Height{V: look.Px{N: 36}}, look.PadLeft{V: token.P12}, look.PadRight{V: token.P12}, look.Position{V: look.Relative}, look.Z{V: 10}, look.NoOutline}, look.Gap(token.P8), look.Round(look.Outer{R: token.Medium})})
 	if on {
 		ds = ds.Append(look.Fill{V: token.Selected})
 	}
@@ -76,8 +80,8 @@ func tab(on bool) look.Look {
 
 // demo is a stage's demo area at least minimum pixels tall.
 func demo(minimum int) look.Look {
-	let l = look.Plain([]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Content{V: look.Center}, look.MinHeight{V: look.Px{N: minimum}}, look.PadTop{Px: 48}, look.PadBottom{Px: 48}, look.PadLeft{Px: 16}, look.PadRight{Px: 16}, look.Fill{V: token.Page}, look.Position{V: look.Relative}, look.NoOutline})
-	look.Look{..l, Wide: []look.Above{look.Above{Min: 640, Style: look.Of([]look.Decl{look.PadLeft{Px: 32}, look.PadRight{Px: 32}})}}}
+	let l = look.Plain([]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Content{V: look.Center}, look.MinHeight{V: look.Px{N: minimum}}, look.PadTop{V: token.P48}, look.PadBottom{V: token.P48}, look.PadLeft{V: token.P16}, look.PadRight{V: token.P16}, look.Fill{V: token.Page}, look.Position{V: look.Relative}, look.NoOutline})
+	look.Look{..l, Wide: []look.Above{look.Above{Min: 640, Style: look.Of([]look.Decl{look.PadLeft{V: token.P32}, look.PadRight{V: token.P32}})}}}
 }
 
 // join is the declarations of parts, in order.
@@ -96,10 +100,10 @@ func kitOf() Kit {
 	let ls = chrome()
 	let c = func(i int) string { web.Named(names, ls[i]) }
 	Kit{
-		Html:    c(0), Shell: c(1), Main: c(2), Column: c(3),
-		Stage:   c(4), Header: c(5), Tabs: c(6), Tab: c(7), TabOn: c(8), TabText: c(9), Sizer: c(10), TabLabelOn: c(11), TabLabel: c(12),
-		Inspect: c(13), InspectBox: c(14), Switch: c(15), Knob: c(16), InspectText: c(17),
-		Body:    c(18), Demo: c(19), DemoTall: c(20), Tail: c(21),
+		Html:    c(0), Shell: c(1), SideStart: c(2), Main: c(3), SideEnd: c(4), Column: c(5),
+		Stage:   c(6), Header: c(7), Tabs: c(8), Tab: c(9), TabOn: c(10), TabText: c(11), Sizer: c(12), TabLabelOn: c(13), TabLabel: c(14),
+		Inspect: c(15), InspectBox: c(16), Switch: c(17), Knob: c(18), InspectText: c(19),
+		Body:    c(20), Demo: c(21), DemoTall: c(22), Tail: c(23),
 	}
 }
 
