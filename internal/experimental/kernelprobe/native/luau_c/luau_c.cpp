@@ -1638,6 +1638,7 @@ struct SnapOne {
     std::string* out;
     bool ok;
     std::string why;
+    bool declared = false;  // stored as its declaration's source
 };
 
 int l_snapshot_one(lua_State* L);
@@ -3036,6 +3037,7 @@ bool snap_declared(lua_State* L, SnapOne* o) {
     escape_json_str(code, *o->out);
     *o->out += ",\"t\":\"fn\"}";
     o->ok = true;
+    o->declared = true;
     return true;
 }
 
@@ -3311,6 +3313,68 @@ char* state_only(const char* state) {
     return alloc_c_str(dump_json(r));
 }
 
+// store_names lists the globals of s's store a snapshot judges, sorted:
+// every string key but json (the library the session gives each cell).
+std::vector<std::string> store_names(lua_State* L, kp_session* s) {
+    lua_getref(L, s->store_ref);
+    int store = lua_gettop(L);
+    std::vector<std::string> names;
+    lua_pushnil(L);
+    while (lua_next(L, store) != 0) {
+        if (lua_type(L, -2) == LUA_TSTRING) {
+            size_t len = 0;
+            const char* k = lua_tolstring(L, -2, &len);
+            std::string name(k, len);
+            if (name != "json") names.push_back(std::move(name));
+        }
+        lua_pop(L, 1);
+    }
+    std::sort(names.begin(), names.end());
+    lua_pop(L, 1);
+    return names;
+}
+
+// l_bindings(filter?) is kernel.bindings: the list, sorted by name, of the
+// session's globals whose name contains filter (all when it is nil), each
+// { name, kind, bytes, unkept }. Each is judged by l_snapshot_one, the
+// snapshot's own step, so the two agree: kind "declaration" for a function
+// stored as its source and "value" for the rest; bytes the length of the
+// text a snapshot would store (0 when none); unkept why a snapshot would
+// omit it (nil when kept). It runs in a cell: the encoder's errors are the
+// cell's, and each binding's text is dropped once measured.
+int l_bindings(lua_State* L) {
+    if (!lua_isnoneornil(L, 1) && lua_type(L, 1) != LUA_TSTRING) luaL_error(L, "kernel.bindings takes a filter string or nothing");
+    std::string filter = lua_isstring(L, 1) ? lua_tostring(L, 1) : "";
+    kp_session* s = session_of(L);
+    std::vector<std::string> names = store_names(L, s);
+    lua_newtable(L);
+    int list = lua_gettop(L);
+    int n = 0;
+    std::string text;
+    for (const auto& name : names) {
+        if (name.find(filter) == std::string::npos) continue;
+        text.clear();
+        SnapOne one{s, &name, &text, false, ""};
+        lua_pushcfunction(L, l_snapshot_one, "bindings");
+        lua_pushlightuserdata(L, &one);
+        lua_call(L, 1, 0);
+        lua_settop(L, list);
+        lua_createtable(L, 0, 4);
+        lua_pushlstring(L, name.data(), name.size());
+        lua_setfield(L, -2, "name");
+        lua_pushstring(L, one.declared ? "declaration" : "value");
+        lua_setfield(L, -2, "kind");
+        lua_pushnumber(L, one.ok ? static_cast<double>(text.size()) : 0.0);
+        lua_setfield(L, -2, "bytes");
+        if (!one.ok) {
+            lua_pushlstring(L, one.why.data(), one.why.size());
+            lua_setfield(L, -2, "unkept");
+        }
+        lua_rawseti(L, list, ++n);
+    }
+    return 1;
+}
+
 } // namespace
 
 #if defined(__GLIBC__)
@@ -3413,6 +3477,8 @@ int l_session_init(lua_State* L) {
     lua_setfield(L, -2, "clock");
     lua_pushnumber(L, static_cast<double>(seed));
     lua_setfield(L, -2, "seed");
+    lua_pushcfunction(L, l_bindings, "bindings");
+    lua_setfield(L, -2, "bindings");
     s->kernel_ref = lua_ref(L, -1);
     // The session's os: time alone, read from the kernel table's clock,
     // which open and each eval give; nothing is read from the process.
@@ -3613,21 +3679,7 @@ char* kp_cell_cut(kp_session* s, const char* cell) {
 char* kp_session_snapshot(kp_session* s) {
     if (!s || s->running) return state_only("refused");
     lua_State* S = s->S;
-    lua_getref(S, s->store_ref);
-    int store = lua_gettop(S);
-    std::vector<std::string> names;
-    lua_pushnil(S);
-    while (lua_next(S, store) != 0) {
-        if (lua_type(S, -2) == LUA_TSTRING) {
-            size_t len = 0;
-            const char* k = lua_tolstring(S, -2, &len);
-            std::string name(k, len);
-            if (name != "json") names.push_back(std::move(name));
-        }
-        lua_pop(S, 1);
-    }
-    std::sort(names.begin(), names.end());
-    lua_pop(S, 1);
+    std::vector<std::string> names = store_names(S, s);
     std::string answer = "{\"bindings\":[", omitted;
     size_t kept = 0;
     bool short_of_memory = false;
