@@ -46,6 +46,8 @@ Red at the base: RAN by the planner at bd51a4b560: exit 1, last line `the Go twi
 ## From the root
 The Go ledgers the rows leave (under internal/, cmd/ or scripts/), the docs sentences and the registries above are the only files units share; each unit deletes or edits only its own rows and lines, and the root joins them at its merge. Siblings that share a file with this unit: OFF-GO-STD-URL-STD-URL-LAWS, OFF-GO-STD-FSTEST-FSTEST-APPEND, OFF-GO-STD-TEXT-TEXTWIDTH, OFF-GO-STD-SEMVER-STD-SEMVER, OFF-GO-STD-UI-UI-EXPLORE-LAWS, OFF-GO-STD-TEXT-TEXT-WIDTH-LAWS, OFF-GO-STD-TOML-STD-TOML, OFF-GO-STD-SEMVER-SEMVER-NODE, OFF-GO-STD-UI-STD-UI-BOUNDARY, OFF-GO-STD-HTTP-STD-HTTP-NETWORK, OFF-GO-STD-CORE-IMPORTS, OFF-GO-STD-BENCH-STD-BENCH-REF, OFF-GO-STD-UI-LAYOUT-STD-LAYOUT, OFF-GO-STD-CONFIG-STD-CONFIG-REDACTED, OFF-GO-STD-JSONSCHEMA-STD-JSONSCHEMA, OFF-GO-STD-HTTP-NATIVESHTTP, OFF-GO-STD-CONFIG-STD-CONFIG, OFF-GO-STD-DENSE-STD-DENSE-LOWER, OFF-GO-STD-JSONSCHEMA-SCHEMA, OFF-GO-STD-TZ-STD-TZ-ALLOCS, OFF-GO-STD-HTML-TEMPLATE.
 
+Units of the same package work on it at the same time (OFF-GO-STD-UI-UI-EXPLORE-LAWS, OFF-GO-STD-UI-STD-UI-BOUNDARY): add new rows at the END of std/ui/testdata/mutants.json (create it only if absent at your base; if a sibling created it first, the root joins both), put a new law beside the declaration it is about (not at the end of a file), move and reformat nothing.
+
 ## Writable
 std/ui/ (its .ergo files and testdata/), cmd/ergo/testdata/mutants.json, std/ui/testdata/mutants.json, cmd/ergo/test_trace_test.go, docs/spec/stdlib.md, std/ergo.cases. Nothing else.
 

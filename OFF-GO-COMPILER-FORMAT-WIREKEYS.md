@@ -48,6 +48,8 @@ Red at the base: RAN by the planner at bd51a4b560: exit 1, last line `the Go twi
 ## From the root
 The Go ledgers the rows leave (under internal/, cmd/ or scripts/), the docs sentences and the registries above are the only files units share; each unit deletes or edits only its own rows and lines, and the root joins them at its merge. Siblings that share a file with this unit: OFF-GO-STD-OS-STD-RULES, OFF-GO-STD-DENSE-COUNTED-USEN, OFF-GO-STD-URL-STD-URL-LAWS, OFF-GO-COMPILER-SYNTAX-HOST-FILESTAT, OFF-GO-COMPILER-FORMAT-FUNCSREWRITE, OFF-GO-STD-TOML-STD-TOML, OFF-GO-STD-UI-STD-UI-BOUNDARY, OFF-GO-STD-CODE-STD-CODE, OFF-GO-STD-HTTP-STD-HTTP-NETWORK, OFF-GO-STD-CONFIG-STD-CONFIG-REDACTED, OFF-GO-STD-JSONSCHEMA-STD-JSONSCHEMA, OFF-GO-STD-CONFIG-STD-CONFIG, OFF-GO-STD-DENSE-STD-DENSE-LOWER, OFF-GO-STD-TESTING-ALLOCS, OFF-GO-STD-HTML-TEMPLATE.
 
+Units of the same package work on it at the same time (OFF-GO-COMPILER-FORMAT-FUNCSREWRITE, OFF-GO-COMPILER-FORMAT-COMMENTS, OFF-GO-COMPILER-FORMAT-FACTS-SYNTAX, OFF-GO-COMPILER-FORMAT-ORPATTERN): add new rows at the END of compiler/format/testdata/mutants.json (create it only if absent at your base; if a sibling created it first, the root joins both), put a new law beside the declaration it is about (not at the end of a file), move and reformat nothing.
+
 ## Writable
 compiler/format/ (its .ergo files and testdata/), internal/stage0/check/testdata/mutants.json, compiler/format/testdata/mutants.json, internal/stage0/lower/testdata/mutants.json, internal/stage0/check/wirekeys_test.go, compiler/ergo.cases. Nothing else.
 

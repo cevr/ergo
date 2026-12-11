@@ -46,6 +46,8 @@ Red at the base: RAN by the planner at bd51a4b560: exit 1, last line `the Go twi
 ## From the root
 The Go ledgers the rows leave (under internal/, cmd/ or scripts/), the docs sentences and the registries above are the only files units share; each unit deletes or edits only its own rows and lines, and the root joins them at its merge. Siblings that share a file with this unit: OFF-GO-STD-FSTEST-FSTEST-APPEND, OFF-GO-STD-HTTP-NATIVESHTTP, OFF-GO-STD-HTML-TEMPLATE.
 
+Units of the same package work on it at the same time (OFF-GO-STD-HTTP-STD-HTTP-NETWORK, OFF-GO-STD-HTTP-NATIVESHTTP): add new rows at the END of std/http/testdata/mutants.json (create it only if absent at your base; if a sibling created it first, the root joins both), put a new law beside the declaration it is about (not at the end of a file), move and reformat nothing.
+
 ## Writable
 std/http/ (its .ergo files and testdata/), internal/stage0/eval/testdata/mutants.json, std/http/testdata/mutants.json, internal/stage0/eval/nativereads_test.go, internal/stage0/eval/natives.go, std/ergo.cases. Nothing else.
 
