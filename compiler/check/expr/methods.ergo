@@ -47,6 +47,63 @@ func ownerOf(s store.Store, k Pkg, base dense.ID[store.TKey]) int {
 	-2
 }
 
+// checkedSrc types the package of the one file src, called fileName:
+// its Typer, its Pkg, its store and its parents, for the tests below.
+func checkedSrc(src string, fileName string) (Typer, Pkg, store.Store, bind.Parents) {
+	let files = []bind.File{bind.File{Name: fileName, Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	(t, k, s, ps)
+}
+
+// depPkg is the Dep of the one-file package src at path, loaded in its
+// own store as a program's import is: a fake prelude or option the
+// tests below put in a package's Deps.
+func depPkg(path string, src string) Dep {
+	let files = []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect(path, files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	Dep{Path: path, S: s, K: k}
+}
+
+// callTexts is the type text of each call expression of file in t, in
+// source order, joined by commas.
+func callTexts(s store.Store, k Pkg, t Typer, ps bind.Parents, file int) string {
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let tr = k.Parsed[file].Tree
+	let mut out = []string{}
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KCallExpr {
+			let at = bind.PNodeOf(ps, file, x)
+			for e in t.Entries {
+				if e.At == at {
+					out = out.Append(types.Text(s, names, e.T))
+				}
+			}
+		}
+	}
+	strings.Join(out, ",")
+}
+
+// recvNames is the name of each function a receiver call of this
+// package resolved to, in the order the calls were typed, each
+// followed by a space.
+func recvNames(k Pkg, t Typer) string {
+	let mut out = ""
+	for c in t.Calls {
+		if c.Recv && c.Callee.File >= 0 && c.Callee.File < k.Parsed.Len() {
+			out = out + types.NameText(k.Parsed[c.Callee.File], c.Callee.Name) + " "
+		}
+	}
+	out
+}
+
 // operandBasic is whether t is a basic type the language's operations
 // reach: string or rune (int32), as the Go checker's collFunc reads them
 // (PRIM-4).
@@ -78,6 +135,34 @@ func operation(files []bind.File, f Fn) bool {
 // no []T operation shares its name, so only a program the Go checker
 // refuses (xs.Text() on []int) would tell them apart, and the typer
 // reports no missing function.
+// SliceAndMapReceiversReachPreludeOperations: a slice or Map
+// receiver reaches the operations of the file builtin.ergo
+// (prelude-ops-unreached).
+test SliceAndMapReceiversReachPreludeOperations {
+	let src = "func Append(xs []int, x int) []int { xs }\nfunc Get(m Map[string, int], k string) int { 0 }\nfunc use(xs []int, m Map[string, int]) int { let _ = xs.Append(1)\n\tm.Get(\"k\") }\n"
+	let (t, k, _, _) = checkedSrc(src, "builtin.ergo")
+	let recv = recvNames(k, t)
+	assert strings.Contains(recv, "Append ") && strings.Contains(recv, "Get ")
+}
+
+// StringReceiversReachStringOperations: a string receiver reaches
+// the string operations of builtin.ergo (string-receiver-unreached).
+test StringReceiversReachStringOperations {
+	let src = "func Bytes(s string) string { s }\nfunc use(s string) string { s.Bytes() }\n"
+	let (t, k, s, ps) = checkedSrc(src, "builtin.ergo")
+	assert callTexts(s, k, t, ps, 0) == "string"
+	assert strings.Contains(recvNames(k, t), "Bytes ")
+}
+
+// RuneReceiversReachRuneOperations: a rune receiver reaches the
+// rune operations of builtin.ergo (rune-receiver-unreached).
+test RuneReceiversReachRuneOperations {
+	let src = "func RuneText(r rune) string { \"x\" }\nfunc use(r rune) string { r.RuneText() }\n"
+	let (t, k, s, ps) = checkedSrc(src, "builtin.ergo")
+	assert callTexts(s, k, t, ps, 0) == "string"
+	assert strings.Contains(recvNames(k, t), "RuneText ")
+}
+
 func sameHead(s store.Store, p dense.ID[store.TKey], base dense.ID[store.TKey]) bool {
 	let pk = store.KindOfType(s, p)
 	let bk = store.KindOfType(s, base)
@@ -107,6 +192,25 @@ func sameHead(s store.Store, p dense.ID[store.TKey], base dense.ID[store.TKey]) 
 		return true
 	}
 	pk == store.KSlice || pk == store.KMap
+}
+
+// MethodCallResolvesToTheReceiversFunction: x.f(...) calls the f
+// whose first parameter is x's type, not the last-declared f of the
+// name (method-any-head).
+test MethodCallResolvesToTheReceiversFunction {
+	let src = "type A { N int }\ntype B { S string }\nfunc Val(a A) int { a.N }\nfunc Val(b B) string { b.S }\nfunc use(a A) int { a.Val() }\n"
+	let (t, k, s, ps) = checkedSrc(src, "p.ergo")
+	assert callTexts(s, k, t, ps, 0) == "int"
+	assert strings.Contains(recvNames(k, t), "Val ")
+}
+
+// MethodsOnAValuesTypeAreTyped: a function on a value's own type is
+// found and typed at a selector call (method-none).
+test MethodsOnAValuesTypeAreTyped {
+	let src = "type A { N int }\nfunc Get(a A) int { a.N }\nfunc use(a A) int { a.Get() }\n"
+	let (t, k, s, ps) = checkedSrc(src, "p.ergo")
+	assert callTexts(s, k, t, ps, 0) == "int"
+	assert strings.Contains(recvNames(k, t), "Get ")
 }
 
 func isClaimFn(k Pkg, f Fn) bool {
@@ -275,6 +379,32 @@ func opReceiver(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) 
 	}
 }
 
+// OperationTypeNamedAsReceiverIsTyped: an operation type of the
+// package named as a receiver (Console.Println) is typed, and the
+// call is recorded on that capability (op-receiver-none).
+test OperationTypeNamedAsReceiverIsTyped {
+	let src = "type Console { Println(line string), }\nfunc use() needs Console { Console.Println(\"x\") }\n"
+	let (t, _, _, _) = checkedSrc(src, "p.ergo")
+	assert t.Caps.Len() == 1
+}
+
+// PreludeCapabilityNamedAsReceiverIsTyped: a prelude operation
+// type's name as a call's receiver (Scheduler.Sleep) is the
+// capability's value (prelude-capability-untyped). The prelude is a
+// fake dep declaring Scheduler, named in the foreign table.
+test PreludeCapabilityNamedAsReceiverIsTyped {
+	let pre = depPkg("prelude", "type Scheduler { Sleep(n int), }\n")
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("func f() needs Scheduler { Scheduler.Sleep(1) }\n")}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Scheduler", Arity: 0, Path: "prelude", Print: "Scheduler", Key: "prelude.Scheduler", Variants: []int{}}}
+	let k0 = Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false)
+	let k = WithDeps(k0, []Dep{pre})
+	let t = Check(&s, k)
+	assert t.Caps.Len() == 1
+}
+
 // bare is whether the record name of the package k (in the pool s) has no
 // fields and no bracket parameters: its name is its one value, written
 // bare (Absent, IntT).
@@ -317,6 +447,42 @@ func bareRecord(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	case option.None:
 		option.None
 	}
+}
+
+// typedNames is each type t records at a name text of file, in source
+// order: the checker's result the tests below read.
+func typedNames(t Typer, k Pkg, ps bind.Parents, file int, text string) []dense.ID[store.TKey] {
+	let tr = k.Parsed[file].Tree
+	let mut out = []dense.ID[store.TKey]{}
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KIdent && types.NameText(k.Parsed[file], x) == text {
+			let at = bind.PNodeOf(ps, file, x)
+			for e in t.Entries {
+				if e.At == at {
+					out = out.Append(e.T)
+				}
+			}
+		}
+	}
+	out
+}
+
+// FieldlessRecordIndexIsNotTyped: a fieldless record's name (Dot) is its
+// one value and a type at once, so as the index of a value whose type
+// gives the index no element type (m[Dot] of a Map, n[Dot] of an int) it
+// is not typed, while written bare elsewhere it is a Dot
+// (bare-record-untyped: namesBare reads bareRecord).
+test FieldlessRecordIndexIsNotTyped {
+	for src in []string{"type Dot {}\n\nfunc f(m Map[Dot, int]) int { m[Dot] }\n", "type Dot {}\n\nfunc f(n int) int { n[Dot] }\n"} {
+		let (t, k, _, ps) = checkedSrc(src, "p.ergo")
+		assert typedNames(t, k, ps, 0, "Dot").Len() == 0
+	}
+	let (t, k, s, ps) = checkedSrc("type Dot {}\n\nfunc f() Dot { Dot }\n", "p.ergo")
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let dots = typedNames(t, k, ps, 0, "Dot")
+	assert dots.Len() == 1
+	assert types.Text(s, names, dots[0]) == "Dot"
 }
 
 // namesBare is whether x is a name, or an import's selector, of a record
@@ -426,6 +592,24 @@ func preludeBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node])
 	option.None
 }
 
+// PreludeUnionNameIsNoValue: a name of the prelude or option is a value
+// only when it names a record with no fields (None); the union Option's
+// name is no value and is not typed (prelude-bare-any-record). Option
+// is a fake dep.
+test PreludeUnionNameIsNoValue {
+	let opt = depPkg("option", "type Some[T] { Value T }\n\ntype None {}\n\ntype Option[T] = Some[T] | None\n")
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("func f() int {\n\tlet _ = Option\n\tlet _ = None\n\t0\n}\n")}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}}, types.Foreign{Qual: "-", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}}}
+	let k0 = Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false)
+	let k = WithDeps(k0, []Dep{opt})
+	let t = Check(&s, k)
+	assert typedNames(t, k, ps, 0, "Option").Len() == 0
+	assert typedNames(t, k, ps, 0, "None").Len() == 1
+}
+
 // preludeOp is the type of the name x when it names an operation type of
 // the prelude (Random): the foreign type of the name.
 func preludeOp(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
@@ -514,6 +698,16 @@ func ownShown(s mut store.Store, f Fn, sig dense.ID[store.TKey]) dense.ID[store.
 		params = params.Append(if f.Takes[i] && store.KindOfType(*s, ops[i]) != store.KOwn { store.TOwn(s, ops[i]) } else { ops[i] })
 	}
 	store.TSigWith(s, params, ops[n], ops[n+1], ops[n+2], store.SigDefects(*s, sig))
+}
+
+// OwnParameterShowsAsOwnAtTheCall: the callee type a call records
+// shows each parameter written own as own T (r9-own-shown).
+test OwnParameterShowsAsOwnAtTheCall {
+	let (t, k, s, ps) = checkedSrc("func Append(xs []int, x own int) []int { xs }\n\nfunc f(xs []int) []int { Append(xs, 1) }\n", "p.ergo")
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let callee = typedNames(t, k, ps, 0, "Append")
+	assert callee.Len() == 1
+	assert types.Text(s, names, callee[0]) == "func([]int, own int) []int"
 }
 
 func ownTakes(s mut store.Store, takes []bool, sig dense.ID[store.TKey]) dense.ID[store.TKey] {
