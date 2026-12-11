@@ -17,7 +17,8 @@
 //	fleet pool STORE LOGS
 //	fleet loadcost STORE renew|report N
 //	fleet poolnode STORE NAME DIR POOL
-//	fleet trace SEED [route|pool]
+//	fleet alarm STORE
+//	fleet trace SEED [route|pool|alarm]
 //
 // serve starts a node: a lease, then read, claim and restore of c (it
 // waits out a live owner's lease, renewing its own every third of its
@@ -55,6 +56,7 @@ import core
 import fleet/local
 import fleet/session
 import fs
+import github.com/cevr/ergo/modules/fleet/alarm
 import github.com/cevr/ergo/modules/fleet/bucket
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/fleet/pool
@@ -112,6 +114,14 @@ func cellC() owner.Cell fails os.Exit {
 func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let args = os.NewHost().Args()
 	let files = fs.NewHost()
+	if args.Len() == 3 && args[0] == "trace" && args[2] == "alarm" {
+		let seed = strconv.Atoi(args[1]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return fail("no seed " + args[1])
+		}
+		io.Console.Println(alarm.Trace(seed))
+		return
+	}
 	if args.Len() == 3 && args[0] == "trace" && args[2] == "pool" {
 		let seed = strconv.Atoi(args[1]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
@@ -212,6 +222,10 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		try nodeOn(files, args[1:])
 		return
 	}
+	if args.Len() == 2 && args[0] == "alarm" {
+		try alarmCase(files, args[1])
+		return
+	}
 	if args.Len() == 2 && args[0] == "takeover" {
 		try takeover(files, args[1])
 		return
@@ -271,7 +285,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		}
 		return
 	}
-	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet node STORE NAME DIR CELL... | fleet route STORE | fleet routecost STORE local|forward|unknown N | fleet callnode STORE NAME HOLD [http|framed] | fleet remotecall STORE [http|framed] | fleet callcost STORE N [http|framed] [K] | fleet pool STORE LOGS | fleet loadcost STORE renew|report N | fleet poolnode STORE NAME DIR POOL | fleet trace SEED [route|pool]")
+	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet node STORE NAME DIR CELL... | fleet route STORE | fleet routecost STORE local|forward|unknown N | fleet callnode STORE NAME HOLD [http|framed] | fleet remotecall STORE [http|framed] | fleet callcost STORE N [http|framed] [K] | fleet pool STORE LOGS | fleet loadcost STORE renew|report N | fleet poolnode STORE NAME DIR POOL | fleet alarm STORE | fleet trace SEED [route|pool|alarm]")
 }
 
 // checkpointEvery is the frames past which a node checkpoints its log, as

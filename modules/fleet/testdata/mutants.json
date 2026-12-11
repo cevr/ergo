@@ -358,5 +358,32 @@
       "rule": "Zigzag encoding converts signed shifts to uint64 with bits.Unsigned64 rather than checked uint64(n<<1)^uint64(n>>63), which faults on negative int64 values (laws RoundTrips, AgreesWithJSON).",
       "anchor": {"tests": ["modules/fleet/wire:law:RoundTrips"]}, "killers": ["modules/fleet/wire:law:RoundTrips", "modules/fleet/wire:law:AgreesWithJSON"]
     }
+    ,
+    {
+      "name": "fleet-alarm-fires-before-lease-expiry", "origin": "FLEET-ALARMS-BUCKET-AND-TAKEOVER",
+      "file": "modules/fleet/alarm/alarm.ergo", "decl": "Adopt",
+      "from": "return (claimed, option.None)",
+      "to": "return (claimed, option.Some[Alarm]{a})",
+      "rule": "Adopt returns the alarm as fired when the claim is refused because the previous owner's lease plus skew is still live, so b fires a's alarm before TTL + Skew without owning the cell (law CommittedAlarmAdoptsAfterLeaseExpiry).",
+      "anchor": {"tests": ["modules/fleet/alarm:law:CommittedAlarmAdoptsAfterLeaseExpiry"]}, "killers": ["modules/fleet/alarm:law:CommittedAlarmAdoptsAfterLeaseExpiry"]
+    }
+    ,
+    {
+      "name": "fleet-alarm-stale-epoch-fires", "origin": "FLEET-ALARMS-BUCKET-AND-TAKEOVER",
+      "file": "modules/fleet/alarm/alarm.ergo", "decl": "Adopt",
+      "from": "\t\t\ttry deleteAlarm(store, a)\n\t\t}\n\t\treturn (cur, option.None)",
+      "to": "\t\t\ttry deleteAlarm(store, a)\n\t\t}\n\t\treturn (cur, option.Some[Alarm]{a})",
+      "rule": "Adopt returns a stale-epoch or superseded alarm as fired in the ineligible branch, so an epoch-1 alarm fires under the epoch-2 holder (law StaleEpochAlarmCannotFire).",
+      "anchor": {"tests": ["modules/fleet/alarm:law:StaleEpochAlarmCannotFire"]}, "killers": ["modules/fleet/alarm:law:StaleEpochAlarmCannotFire", "modules/fleet/alarm:law:CommittedAlarmAdoptsAfterLeaseExpiry"]
+    }
+    ,
+    {
+      "name": "fleet-alarm-cancel-leaves-due", "origin": "FLEET-ALARMS-BUCKET-AND-TAKEOVER",
+      "file": "modules/fleet/alarm/alarm.ergo", "decl": "Cancel",
+      "from": "try deleteAlarm(store, al)",
+      "to": "try deleteAlarm(store, Alarm{Cell: al.Cell, Epoch: al.Epoch + 1, DueMs: al.DueMs, Payload: al.Payload})",
+      "rule": "Cancel deletes the alarm object of the next epoch's key instead of the active alarm's, so the cancelled alarm object and the active pointer stay and Due keeps listing it (law StaleEpochAlarmCannotFire).",
+      "anchor": {"tests": ["modules/fleet/alarm:law:StaleEpochAlarmCannotFire"]}, "killers": ["modules/fleet/alarm:law:StaleEpochAlarmCannotFire"]
+    }
   ]
 }
