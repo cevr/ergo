@@ -358,8 +358,11 @@ func Run(pkg *check.Package, b Budget) (rep Report, err error) {
 	// compiler/testexec/evaluate.ergo): each gets what the pool leaves, or
 	// one step when it is spent.
 	pool := int64(0)
-	if !b.HandsOn && !b.OwnBudgets {
+	if !b.HandsOn {
 		pool = b.Steps
+	}
+	if b.OwnBudgets {
+		pool = 0
 	}
 	rep, ranged, initUsed, err := runOrdered(pkg, b, mapAscending, pool)
 	if err != nil || !ranged {
