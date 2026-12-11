@@ -199,6 +199,11 @@
       "sh",
       "{root}/scripts/land/dry.sh",
       "39"
+    ],
+    "dry-40": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "40"
     ]
   },
   "mutants": [
@@ -848,12 +853,34 @@
       ]
     },
     {
+      "name": "land-reach-killed-run-is-known",
+      "origin": "wf10 LAND-REACH-KNOWN-MEANS-THE-SAME-FAILURE r1 (Landings 503 and 504: the compiler check line killed, exit 137 then 124, printed KNOWN because the base exited 2 for another reason)",
+      "file": "scripts/land/land.sh",
+      "from": "    124 | 137 | 143) return 0 ;;",
+      "to": "    124 | 137 | 143) return 1 ;;",
+      "rule": "A reach line killed (a timeout, the kernel's memory kill, a termination) answered nothing: it is REFUSED in either arm, never KNOWN.",
+      "killers": [
+        "command:dry-40"
+      ]
+    },
+    {
+      "name": "land-reach-known-ignores-what-failed",
+      "origin": "wf10 LAND-REACH-KNOWN-MEANS-THE-SAME-FAILURE r1",
+      "file": "scripts/land/land.sh",
+      "from": "      reach_failed \"$rc_dir/base.out\" | grep -qxF -- \"$rc_p\" || rc_new=\"$rc_new $rc_p\"",
+      "to": "      :",
+      "rule": "A reach check line is KNOWN only when every package the trial's run names failed is named failed by the base's run too; a package failed in the trial alone is a new failure, REFUSED.",
+      "killers": [
+        "command:dry-27"
+      ]
+    },
+    {
       "name": "land-reach-base-red-held",
       "origin": "wf10 LAND-REACH-THREE-DEFECTS r1",
       "file": "scripts/land/land.sh",
-      "from": "    if [ \"$rb_r\" != 0 ]; then\n      echo \"KNOWN reach (red at the base too): $rb_line\"\n      continue\n    fi\n    echo \"REFUSED reach: $rc_line\"\n    rc_fail=1",
+      "from": "    echo \"KNOWN reach (red at the base too): $rb_line\"",
       "to": "    echo \"REFUSED reach: $rc_line\"\n    rc_fail=1",
-      "rule": "A reach line red on the trial and red at the base too is a red the landing did not bring: KNOWN, never a hold; only a line green at the base is REFUSED.",
+      "rule": "A reach line red on the trial and red at the base the same way is a red the landing did not bring: KNOWN, never a hold.",
       "killers": [
         "command:dry-27"
       ]
@@ -862,8 +889,8 @@
       "name": "land-reach-trial-verdict-store",
       "origin": "wf10 LAND-REACH-THREE-DEFECTS r2",
       "file": "scripts/land/land.sh",
-      "from": "    ( cd \"$rc_tree\" && export ERGO_LAWCACHE=off && bounded timeout \"$VERIFY_TIMEOUT\" sh -c \"$rc_line\" </dev/null )",
-      "to": "    ( cd \"$rc_tree\" && bounded timeout \"$VERIFY_TIMEOUT\" sh -c \"$rc_line\" </dev/null )",
+      "from": "    ( cd \"$rc_tree\" && export ERGO_LAWCACHE=off && { [ -z \"$rc_cold\" ] || export ERGO_BUILD=full; } &&",
+      "to": "    ( cd \"$rc_tree\" && { [ -z \"$rc_cold\" ] || export ERGO_BUILD=full; } &&",
       "rule": "The trial's reach line runs with the law-verdict store off too: otherwise a verdict kept by the check leg of the same tree, or by an earlier run, answers the trial line, and the trial line and the base line are not the same question.",
       "killers": [
         "command:dry-28"
@@ -873,8 +900,8 @@
       "name": "land-reach-base-verdict-store",
       "origin": "wf10 LAND-REACH-THREE-DEFECTS r2",
       "file": "scripts/land/land.sh",
-      "from": "    ( cd \"$rc_base_tree\" && export ERGO_LAWCACHE=off && bounded timeout \"$VERIFY_TIMEOUT\" sh -c \"$rb_line\" </dev/null )",
-      "to": "    ( cd \"$rc_base_tree\" && bounded timeout \"$VERIFY_TIMEOUT\" sh -c \"$rb_line\" </dev/null )",
+      "from": "      ( cd \"$rc_base_tree\" && export ERGO_LAWCACHE=off && { [ -z \"$rc_cold\" ] || export ERGO_BUILD=full; } &&",
+      "to": "      ( cd \"$rc_base_tree\" && { [ -z \"$rc_cold\" ] || export ERGO_BUILD=full; } &&",
       "rule": "The base's rerun of a red reach line is a run made the same way as the trial's: both arms run with the law-verdict store off (ERGO_LAWCACHE=off), so a verdict an earlier run, the trial's own check leg, or the trial arm itself kept cannot answer for the base.",
       "killers": [
         "command:dry-28"

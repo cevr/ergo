@@ -102,9 +102,11 @@
 #  26  reach-skips-a-deleted-package: a head that deletes a package gets no
 #      check line for it (the folder remains, without .ergo files), while the
 #      package importing it at the trial is still checked
-#  27  reach-red-at-the-base-is-not-held: a reach line red on the trial and
-#      red at the base too prints a KNOWN line and the pre-check passes; the
-#      landing is not held for a red it did not bring
+#  27  reach-known-needs-the-same-failure: a reach line red on the trial and
+#      red at the base the same way (the same exit, every package the trial
+#      names failed named at the base too) prints a KNOWN line and the
+#      pre-check passes; a package failed in the trial alone is REFUSED as a
+#      new failure
 #  28  reach-kept-verdict-does-not-answer: a reach line that would take a kept
 #      verdict for an answer is red in both arms (the reach lines run with the
 #      law-verdict store off), so the base rerun of a red trial line is a run
@@ -149,6 +151,8 @@
 #      recording a red one
 #  39  a head that changes std/native.externs runs the native row check in
 #      the candidate; a docs-only head runs none
+#  40  reach-a-killed-run-is-refused: a reach line killed in the trial (exit
+#      137) is REFUSED as killed, never KNOWN, whatever the base does
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -164,7 +168,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -1191,9 +1195,18 @@ case26() {
 
 case27() {
   before=$(main_of)
-  h=$(mkhead dry-27 "$before" compiler/dry27/dry27.ergo 'func dry27() {}') || { report 27 fail 'mkhead'; return; }
-  printf '%s\n' '#!/bin/sh' 'exit 1' >"$T/reach-27.ergo" ||
-    { report 27 fail 'writing the red checker'; return; }
+  a=compiler/cmd/bindcdump
+  p=compiler/cmd/derivedump
+  # The checker fails the package $a wherever it runs, and a package whose
+  # files hold the marker of the head dry-27-new: that head adds it to $p,
+  # so $p fails in the trial alone.
+  {
+    printf '%s\n' '#!/bin/sh' '[ "$1" = check ] && shift' 'r=0' 'for p in "$@"; do'
+    printf '%s\n' "  if [ \"\$p\" = $a ] || grep -qs 'dry: dry-27-new' \"\$p\"/*.ergo; then echo \"\$p: check failed\" >&2; r=1; fi"
+    printf '%s\n' 'done' 'exit $r'
+  } >"$T/reach-27.ergo" || { report 27 fail 'writing the red checker'; return; }
+  # The same failure in both arms: $a fails in the trial and at the base.
+  h=$(mkhead_edit dry-27 "$before" "$a/main.ergo" "$p/main.ergo") || { report 27 fail 'mkhead'; return; }
   out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-27.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-27=$h" 2>&1)
@@ -1204,11 +1217,21 @@ case27() {
   printf '%s\n' "$known" | grep -qF -- 'systemd-run --user --scope' ||
     { report 27 fail "the KNOWN line is not in a memory scope: $known"; return; }
   printf '%s\n' "$known" | grep -qF -- 'CI=1 ' &&
-    printf '%s\n' "$known" | grep -q 'check compiler/dry27' ||
+    printf '%s\n' "$known" | grep -q "check $a $p" ||
     { report 27 fail "the KNOWN line does not name the check: $known"; return; }
   printf '%s\n' "$out" | grep -q '^REFUSED' &&
     { report 27 fail "a red at the base is still refused: $out"; return; }
-  report 27 ok "reach-red-at-the-base-is-not-held: a reach line red on the trial and red at the base too prints KNOWN and the pre-check passes, so a landing is not held for a red it did not bring"
+  # A new failure under the same exit status: $p fails in the trial alone.
+  h=$(mkhead_edit dry-27-new "$before" "$a/main.ergo" "$p/main.ergo") || { report 27 fail 'mkhead new'; return; }
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+    LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-27.ergo" bin/ergo && chmod +x bin/ergo' \
+    sh "$LAND" precheck --head "dry-27-new=$h" 2>&1)
+  [ $? != 0 ] || { report 27 fail "a package failed in the trial alone passed as known: $out"; return; }
+  printf '%s\n' "$out" | grep -q "^REFUSED reach (new failure $p): " ||
+    { report 27 fail "the new failure of $p is not named: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^KNOWN' &&
+    { report 27 fail "a new failure printed KNOWN: $out"; return; }
+  report 27 ok "reach-known-needs-the-same-failure: a reach line red on the trial is KNOWN and not held when the base fails the same way (the same exit, every package the trial names failed named at the base too); a package failed in the trial alone, under the same exit, is REFUSED as a new failure"
 }
 
 case28() {
@@ -1647,9 +1670,26 @@ case39() {
   report 39 ok "a head touching std/native.externs runs the native row check in the candidate; a docs-only head beside it runs none"
 }
 
+case40() {
+  before=$(main_of)
+  h=$(mkhead_edit dry-40 "$before" compiler/cmd/derivedump/main.ergo) || { report 40 fail 'mkhead'; return; }
+  # The checker is killed in both arms, as the kernel's memory kill ends a
+  # check: exit 137 there too proves nothing.
+  printf '%s\n' '#!/bin/sh' 'exit 137' >"$T/reach-40.ergo" || { report 40 fail 'writing the killed checker'; return; }
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+    LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-40.ergo" bin/ergo && chmod +x bin/ergo' \
+    sh "$LAND" precheck --head "dry-40=$h" 2>&1)
+  [ $? != 0 ] || { report 40 fail "a killed reach line passed the pre-check: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^REFUSED reach (killed, exit 137): .*check compiler/cmd/derivedump' ||
+    { report 40 fail "the killed line is not refused as killed: $out"; return; }
+  printf '%s\n' "$out" | grep -q '^KNOWN' &&
+    { report 40 fail "a killed run printed KNOWN: $out"; return; }
+  report 40 ok "reach-a-killed-run-is-refused: a reach line killed in the trial (exit 137, the kernel's memory kill) is REFUSED, never KNOWN, whatever the base does"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done
