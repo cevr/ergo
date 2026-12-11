@@ -83,6 +83,10 @@ type Pb {
 	lazy   bool,
 	called Map[string, bool],
 	slots  []slot,
+	// unheld is each operation, "cap:<key>\t<op>", whose type this tier
+	// cannot hold, with why (capType in lazy mode): its slot is a
+	// placeholder no code may call, and every call of it refuses with why.
+	unheld Map[string, string],
 	// touched for CORE: dep paths extracted from load.Typed before stripping K.Deps.
 	depPaths [][]string,
 	// opsOf is capOps of each capability key read so far.
@@ -222,7 +226,7 @@ func NewPb(p load.Program, follow bool) Pb {
 		ls = ls.Append(option.None)
 		dp = dp.Append([]string{})
 	}
-	Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
+	Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
@@ -240,7 +244,7 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 		ls = ls.Append(option.None)
 		dp = dp.Append([]string{})
 	}
-	let mut pb = Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: true, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: true, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
+	let mut pb = Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: true, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: true, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
 	SetRows(&pb, rows)
 	let at = try pkgIndex(&pb, root)
 	let d = try typedAt(&pb, at)
@@ -284,6 +288,7 @@ func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
 	pb.handles = Map[string, handleDecl]{}
 	pb.called = Map[string, bool]{}
 	pb.slots = []slot{}
+	pb.unheld = Map[string, string]{}
 	let at = pkgIndex(pb, root) catch {
 	case Refused as rf:
 		pb.follow = savedFollow
