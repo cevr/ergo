@@ -15,8 +15,9 @@ func MaxOpenCalls() int { 32 }
 // the last sequence number it wrote, how many calls it has named, the open
 // calls by number (call ID "k<number>"; a table, so results may come in any
 // order), the calls waiting for a place, the open cells with the tools each
-// may call, the bindings defined so far, and the recorded HostFrame history
-// for deterministic replay.
+// may call, the bindings defined so far, and whether a cell has run in this session.
+// It keeps no host frame once it has answered it: the log a restart replays
+// is the host's (a replay frame's frames, or Replay's history).
 type State {
 	Opened   bool,
 	Seq      int,
@@ -25,7 +26,7 @@ type State {
 	Queue    []Pending,
 	Cells    Map[string, []string],
 	Bindings []string,
-	History  []HostFrame,
+	Ran      bool,
 }
 
 // OpenCall is an open call's cell and the VM's number for it.
@@ -36,11 +37,7 @@ type Pending { Cell string, Call VMCall }
 
 // NewState is the worker before its first frame.
 func NewState() State {
-	State{Opened: false, Seq: 0, Calls: 0, Open: Map[int, OpenCall]{}, Queue: []Pending{}, Cells: Map[string, []string]{}, Bindings: []string{}, History: []HostFrame{}}
-}
-
-func withHistory(s State, f HostFrame) State {
-	State{..s, History: s.History.Append(f)}
+	State{Opened: false, Seq: 0, Calls: 0, Open: Map[int, OpenCall]{}, Queue: []Pending{}, Cells: Map[string, []string]{}, Bindings: []string{}, Ran: false}
 }
 
 func addBindings(s State, names []string) State {
@@ -70,7 +67,7 @@ func replayInto(history []HostFrame) (State, []Frame) needs VM {
 	(s, emitted)
 }
 
-// Replay folds a recorded HostFrame log into a fresh VM, reconstructing cell
+// Replay folds the host's HostFrame log (history; the worker keeps none) into a fresh VM, reconstructing cell
 // states, data bindings, declared functions, and sequence numbers without
 // re-emitting settled CallOut obligations as new host work.
 func Replay(vm VM, history []HostFrame) State {
@@ -88,8 +85,8 @@ func Replay(vm VM, history []HostFrame) State {
 	s
 }
 
-// Reset drops the recorded HostFrame log and closes the VM so the next session
-// starts from a fresh VM and empty state.
+// Reset closes the VM so the next session starts from a fresh VM and empty
+// state; the worker keeps no host frame, so there is no log to drop.
 func Reset(vm VM) State {
 	vm.Close()
 	NewState()
@@ -118,31 +115,32 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 	match f {
 	case BadFrame as b:
 		let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: b.Reason})
-		(withHistory(n, f), out, false)
+		(n, out, false)
 	case OpenFrame as o:
 		if s.Opened {
 			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "session", Message: "a session is open"})
-			return (withHistory(n, f), out, false)
+			return (n, out, false)
 		}
 		if s.Seq != 0 {
 			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: "a frame preceded open"})
-			return (withHistory(n, f), out, false)
+			return (n, out, false)
 		}
 		VM.Open(o.Session, o.Clock, o.Seed)
-		let mut n = withHistory(s, f)
+		let mut n = s
 		n.Opened = true
 		let (n2, out) = emit(n, []Frame{}, "", Ready{Session: o.Session})
 		(n2, out, false)
 	case EvalFrame as e:
 		if !s.Opened {
 			let (n, out) = emit(s, []Frame{}, e.Cell, Refused{Kind: "session", Message: "no session is open"})
-			return (withHistory(n, f), out, false)
+			return (State{..n, Ran: true}, out, false)
 		}
 		if isOpenCell(s, e.Cell) {
 			let (n, out) = emit(s, []Frame{}, e.Cell, Refused{Kind: "cell", Message: "the cell is open"})
-			return (withHistory(n, f), out, false)
+			return (State{..n, Ran: true}, out, false)
 		}
-		let mut n = withHistory(s, f)
+		let mut n = s
+		n.Ran = true
 		n.Cells = s.Cells.Put(e.Cell, e.Tools)
 		let (n2, out) = emit(n, []Frame{}, e.Cell, Started)
 		let (n3, out2) = onStop(n2, out, e.Cell, VM.Start(e.Cell, e.Code))
@@ -151,7 +149,7 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 		let k = callNumber(r.Call)
 		match s.Open.Get(k) {
 		case option.Some[OpenCall] as oc:
-			let mut n = withHistory(s, f)
+			let mut n = s
 			n.Open = s.Open.Delete(k)
 			let (n2, out) = emit(n, []Frame{}, oc.Value.Cell, Settled{ID: r.Call})
 			if r.Ok {
@@ -168,7 +166,7 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 	case CutFrame as c:
 		if !s.Opened {
 			let (n, out) = emit(s, []Frame{}, c.Cell, Refused{Kind: "session", Message: "no session is open"})
-			return (withHistory(n, f), out, false)
+			return (n, out, false)
 		}
 		let open = openOf(s, c.Cell)
 		let mut n = s
@@ -176,35 +174,35 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 			VM.Cut(c.Cell)
 			n = dropCell(s, c.Cell)
 		}
-		let (n2, out) = emit(withHistory(n, f), []Frame{}, c.Cell, CutOut{Open: open})
+		let (n2, out) = emit(n, []Frame{}, c.Cell, CutOut{Open: open})
 		(n2, out, false)
 	case ReplayFrame as r:
 		if s.Opened || s.Seq != 0 {
 			let kind = if s.Opened { "session" } else { "frame" }
 			let msg = if s.Opened { "a session is open" } else { "a frame preceded replay" }
 			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: kind, Message: msg})
-			return (withHistory(n, f), out, false)
+			return (n, out, false)
 		}
 		if r.Frames.Len() == 0 {
 			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: "replay frames must begin with open"})
-			return (withHistory(n, f), out, false)
+			return (n, out, false)
 		}
 		let sess = match r.Frames[0] {
 		case OpenFrame as o:
 			o.Session
 		case EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame, SnapshotFrame, RestoreFrame:
 			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: "replay frames must begin with open"})
-			return (withHistory(n, f), out, false)
+			return (n, out, false)
 		}
 		for item in r.Frames {
 			match item {
 			case BadFrame as b:
 				let reason = b.Reason
 				let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: reason})
-				return (withHistory(n, f), out, false)
+				return (n, out, false)
 			case ReplayFrame:
 				let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: "nested replay frame"})
-				return (withHistory(n, f), out, false)
+				return (n, out, false)
 			case OpenFrame, EvalFrame, ResultFrame, CutFrame, CloseFrame, SnapshotFrame, RestoreFrame:
 			}
 		}
@@ -214,10 +212,10 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 	case SnapshotFrame:
 		if !s.Opened {
 			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "session", Message: "no session is open"})
-			return (withHistory(n, f), out, false)
+			return (n, out, false)
 		}
 		let snap = VM.Snapshot()
-		let (n, out) = emit(withHistory(s, f), []Frame{}, "", Stored{Bindings: snap.Bindings, Omitted: snap.Omitted})
+		let (n, out) = emit(s, []Frame{}, "", Stored{Bindings: snap.Bindings, Omitted: snap.Omitted})
 		(n, out, false)
 	case RestoreFrame as r:
 		// A restore is legal between ready and the first cell; any other
@@ -225,13 +223,13 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 		if !s.Opened || ranACell(s) {
 			let msg = if s.Opened { "a restore comes only before the first cell" } else { "no session is open" }
 			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "session", Message: msg})
-			return (withHistory(n, f), out, false)
+			return (n, out, false)
 		}
 		let names = VM.Restore(r.Bindings)
-		let (n, out) = emit(addBindings(withHistory(s, f), names), []Frame{}, "", Restored{Names: names})
+		let (n, out) = emit(addBindings(s, names), []Frame{}, "", Restored{Names: names})
 		(n, out, false)
 	case CloseFrame:
-		(withHistory(s, f), []Frame{}, true)
+		(s, []Frame{}, true)
 	}
 }
 
@@ -287,14 +285,31 @@ func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) need
 
 // ranACell reports whether the session has had a cell.
 func ranACell(s State) bool {
-	for f in s.History {
-		match f {
-		case EvalFrame:
-			return true
-		case OpenFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
-		}
+	s.Ran
+}
+
+// ARestoreComesOnlyBeforeTheFirstCell: after open and k cells, a restore of
+// one binding is answered by one frame. Before the first cell (k == 0) it is
+// Restored naming the binding, and the next cell reads it; after a cell it is
+// the session's refusal, the bindings are as they were, and the name is not
+// defined.
+law ARestoreComesOnlyBeforeTheFirstCell(k int where 0 <= k && k <= 3, p int) {
+	let vm = NewScripted()
+	let mut cells = []HostFrame{OpenFrame{Session: "s", Clock: 0, Seed: 1}}
+	for i in 0..k {
+		cells = cells.Append(globalCell(p+i, "c"+strconv.Itoa(i)))
 	}
-	false
+	let (s1, _) = runFrames(vm, NewState(), cells)
+	let value = json.Object{Members: []json.Member{json.Member{Key: "v", Value: json.Str{Value: "kept"}}}}
+	let (s2, out) = runFrames(vm, s1, []HostFrame{RestoreFrame{Bindings: []Binding{Binding{Name: "restored", Value: value}}}})
+	let (_, probe) = runFrames(vm, s2, []HostFrame{EvalFrame{Cell: "probe", Code: "get restored", Tools: []string{}}})
+	if out.Len() != 1 {
+		return false
+	}
+	if k == 0 {
+		return slices.Equal(restoredIn(out), []string{"restored"}) && endedValueOK(probe, "probe", "\"kept\"")
+	}
+	isRefusal(out[0]) && slices.Equal(s2.Bindings, s1.Bindings) && endedFailed(probe, "probe")
 }
 
 // send names the call, opens it and writes its frame.
@@ -769,7 +784,7 @@ law ReplayRebuildsStateWithoutHostCalls(k int where 0 <= k && k <= 14, v int) {
 		EvalFrame{Cell: "r1", Code: "get data", Tools: []string{}},
 		EvalFrame{Cell: "r2", Code: "apply greeter", Tools: []string{}},
 	})
-	let resetOk = !sReset.Opened && sReset.Seq == 0 && sReset.Calls == 0 && sReset.Open.Len() == 0 && sReset.Cells.Len() == 0 && sReset.History.Len() == 0 && endedFailed(resetOut, "r1") && endedFailed(resetOut, "r2")
+	let resetOk = !sReset.Opened && sReset.Seq == 0 && sReset.Calls == 0 && sReset.Open.Len() == 0 && sReset.Cells.Len() == 0 && !sReset.Ran && endedFailed(resetOut, "r1") && endedFailed(resetOut, "r2")
 
 		sameState(sReplay, sMid1) &&
 		sameFrames(tail1, tail2) &&
@@ -973,9 +988,9 @@ func endedFailed(fs []Frame, cell string) bool {
 }
 
 // sameState reports whether a and b hold the same session, numbers, open
-// calls, queue, open cells, and recorded history length.
+// calls, queue, open cells, and whether a cell has run.
 func sameState(a State, b State) bool {
-	if a.Opened != b.Opened || a.Seq != b.Seq || a.Calls != b.Calls || a.Open.Len() != b.Open.Len() || a.Queue.Len() != b.Queue.Len() || a.Cells.Len() != b.Cells.Len() || !slices.Equal(a.Bindings, b.Bindings) || a.History.Len() != b.History.Len() {
+	if a.Opened != b.Opened || a.Seq != b.Seq || a.Calls != b.Calls || a.Open.Len() != b.Open.Len() || a.Queue.Len() != b.Queue.Len() || a.Cells.Len() != b.Cells.Len() || !slices.Equal(a.Bindings, b.Bindings) || a.Ran != b.Ran {
 		return false
 	}
 	for k in maps.Keys(a.Open) {
