@@ -1053,3 +1053,22 @@ test GraphLayoutCatchesLongFileWideDirFolderCycleAndLayer {
 	let cmp = CompareGraphLayout(g, g, conf)
 	assert !cmp.Regressed
 }
+
+test WideObservedInterfaceCountsTypeParamOperationCalls {
+	// Catches mutant lint-graph-drops-typeparam-op-call: e.A() on e mut E
+	// with [E p.Emitter] calls Emitter.A, as the Go graph records it.
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){
+			("p/emit.ergo", "type Emitter {\n\tA(x int),\n\tB(x int),\n\tC(x int),\n}\n\ntype Asm { N int }\n\nfunc NewAsm() Asm { Asm{N: 0} }\n"),
+		}},
+		semUnitSpec{path: "m/q", dir: "q", name: "q", isEntry: false, isDep: false, files: [](string, string){
+			("q/use.ergo", "import m/p\n\nfunc Emit[E p.Emitter](e mut E) {\n\te.A(1)\n\te.B(2)\n\te.C(3)\n}\n\nfunc Start() p.Asm { p.NewAsm() }\n"),
+		}},
+	}, true)
+	let mut out = []Finding{}
+	CheckWideObservedInterface(inp, BuildProgramGraph(inp), SeverityHint, SurfaceOptions{MaxSurfaceList: 2}, &out)
+	assert out.Len() == 1
+	assert out[0].File == "p/emit.ergo" && out[0].Line == 1
+	assert strings.Contains(out[0].Message, "Emitter has 3 entries")
+	assert strings.Contains(out[0].Message, "3 entries with no func behind them")
+}
