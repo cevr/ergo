@@ -56,6 +56,36 @@ extern go github.com/cevr/ergo/runtime/v1.Exit type Exit { Code Code, Message st
 // found, an invalid exit). ParseCode checks a status computed at run time.
 extern go github.com/cevr/ergo/runtime/v1.Code type Code int where (1 <= it && it <= 125) || (129 <= it && it <= 192)
 
+// exitCodeRefinedOk is ExitCodeIsRefined's trial for one status:
+// ParseCode admits it exactly when it is a failure status (1..125,
+// 129..192), and an Exit built from a parsed status carries that
+// status back as a Code value.
+func exitCodeRefinedOk(code int) bool {
+	let parsed = ParseCode(code) catch {
+	case Unsatisfied:
+		return !((1 <= code && code <= 125) || (129 <= code && code <= 192))
+	}
+	if !((1 <= code && code <= 125) || (129 <= code && code <= 192)) {
+		return false
+	}
+	let e = Exit{Code: parsed, Message: "x"}
+	let c Code = e.Code
+	int(c) == code
+}
+
+// ExitCodeIsRefined: a computed status reaches Exit.Code only through
+// ParseCode, which admits exactly 1..125 and 129..192 (never 0, never
+// 126..128): every other status is Unsatisfied, and an Exit built from
+// a parsed status carries that status back as its Code.
+law ExitCodeIsRefined(code int) {
+	assert exitCodeRefinedOk(code)
+	for raw in 0..261 {
+		let c = raw - 5
+		assert exitCodeRefinedOk(c)
+	}
+	true
+}
+
 // ExitStatus is the end of a program whose computed status is code: it
 // returns when code is 0, fails Exit{Code: parsed, Message: ""} when
 // code is a Code (1..125 or 129..192), and fails Exit{Code: 1, Message: ""}
