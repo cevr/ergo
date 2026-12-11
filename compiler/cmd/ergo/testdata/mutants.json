@@ -5,6 +5,11 @@
       "sh",
       "-c",
       "set -eu\ntmp=$(mktemp -d)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\nmkdir -p \"$tmp/selfdir\"\nln -s {root}/std \"$tmp/selfdir/std\"\ncp -R {root}/compiler/nb2/testdata/rtrows/cmdimport \"$tmp/selfdir/cmdimport\"\ncp -R {root}/compiler/nb2/testdata/rtrows/cmdexit \"$tmp/selfdir/cmdexit\"\ncd \"$tmp/selfdir/cmdimport\"\nset +e\n\"$tmp/self\" build -o bad.bin ./cmd/app > \"$tmp/import.out\" 2>&1\nst=$?\nset -e\ntest \"$st\" -eq 1\ngrep -q 'S104: unknown name unknownName' \"$tmp/import.out\"\ntest ! -e bad.bin\ncd \"$tmp/selfdir/cmdexit\"\n\"$tmp/self\" build -o app.bin ./cmd/app\nset +e\n\"$tmp/self\" run ./cmd/app > \"$tmp/run.out\" 2>&1\nran=$?\nset -e\ntest \"$ran\" -ne 0\n"
+    ],
+    "obs-query-host": [
+      "sh",
+      "-c",
+      "set -eu\ntmp=$(mktemp -d /tmp/obs-query-mutant-XXXXXX)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}/examples/native-hello\nexport ERGO_STD={root}/std\nset +e\n\"$tmp/self\" query host >\"$tmp/out\" 2>\"$tmp/err\"\nrc=$?\nset -e\ntest \"$rc\" -eq 0\n! grep -q 'removed in v1' \"$tmp/err\"\n"
     ]
   },
   "mutants": [
@@ -921,6 +926,16 @@
       "to": "\tfor name in hygieneFiles(root, \"scripts\", \".zzz\", false) {\n",
       "rule": "every scripts/*.sh file is judged by the work-registry rule, so a script that registers a work base without HOME fails the run.",
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cmd-ergo-obs-exit-zero-falls-through",
+      "origin": "wf10 GOFREE-OBS-COMMAND-EXIT-ZERO-ENDS-MAIN",
+      "file": "compiler/cmd/ergo/main.ergo",
+      "decl": "main",
+      "from": "\t\ttry os.ExitStatus(code)\n\t\treturn\n",
+      "to": "\t\ttry os.ExitStatus(code)\n",
+      "rule": "After record, query, replay, bench and ps print and leave their own status, main ends with it: a 0 status does not fall through to RunHost, whose dispatcher answers the same arguments a second time (removed in v1, exit 2).",
+      "killers": ["command:obs-query-host"]
     },
     {
       "name": "cmd-ergo-mutants-refused-nonzero-kills",
