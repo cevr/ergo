@@ -27,7 +27,7 @@ import (
 
 // hostSources are the C files the host primitives' driver is built from
 // (compiler/nativert's Makefile, HOST_SRCS and host_test.c).
-var hostSources = []string{"ergo_sys.c", "ergo_thread.c", "ergo_alloc.c", "ergo_rc.c", "ergo_rc_alloc.c", "ergo_io.c", "ergo_sys_fs.c", "ergo_fs.c", "ergo_os.c", "ergo_exec.c", "host_test.c"}
+var hostSources = []string{"ergo_sys.c", "ergo_thread.c", "ergo_alloc.c", "ergo_rc.c", "ergo_rc_alloc.c", "ergo_io.c", "ergo_sys_fs.c", "ergo_fs.c", "ergo_os.c", "ergo_exec.c", "ergo_queue.c", "ergo_desc.c", "ergo_task.c", "ergo_ref.c", "ergo_map.c", "ergo_std.c", "host_test.c"}
 
 // TestNativeHostPrimitivesAgreeWithGo is the law of the native host
 // primitives (compiler/nativert ergo_fs.c, ergo_os.c; HOST-EXTERNS-NATIVE):
