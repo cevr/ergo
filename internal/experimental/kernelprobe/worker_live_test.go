@@ -156,7 +156,7 @@ func TestWorkerKeepsNoHostFrame(t *testing.T) {
 	}
 	rows := make([]string, 100)
 	for i := range rows {
-		rows[i] = fmt.Sprintf("file%03d.go:%d: %s", i, i, strings.Repeat("p", 180))
+		rows[i] = fmt.Sprintf("file%03d.go:%d: %s", i, i, strings.Repeat("p", 190))
 	}
 	value, err := json.Marshal(map[string]any{"rows": rows})
 	if err != nil {
