@@ -383,19 +383,27 @@ func TypedOnce(prog load.Program, at []int) Typings {
 	Typings{Typed: out, Below: below.Len() + own}
 }
 
-// TypedOnceHoldsEachPackageBelowOnce: over a chain of six packages, each
-// importing the next, the typings hold one copy of each package below an
-// importer's imports (four of them), where a copy per importer is ten.
-// Catches mutant lint-typed-once-shares-nothing.
-law TypedOnceHoldsEachPackageBelowOnce() {
-	let n = 6
+// TypedOnceHoldsEachPackageBelowOnce: over a drawn chain of packages,
+// each importing the next, with or without a second importer of the
+// chain's second package (a diamond), the typings hold one copy of each
+// package below an importer's imports, where a copy per importer counts
+// each once for every importer that reaches it. Catches mutant
+// lint-typed-once-shares-nothing.
+law TypedOnceHoldsEachPackageBelowOnce(size uint8, fork bool) {
+	let imps = drawnImports(2+int(size%8), fork)
 	let mut units = []load.Unit{}
-	for i in 0..n {
-		let src = if i < n-1 { "import m/c\(i + 1)\n\ntype T\(i) { N c\(i + 1).T\(i + 1) }\n" } else { "type T\(i) { N int }\n" }
+	for i, own in imps {
+		let mut src = ""
+		let mut fields = "N int"
+		for j in own {
+			src = src + "import m/p\(j)\n"
+			fields = fields + ", F\(j) p\(j).T\(j)"
+		}
+		src = src + "\ntype T\(i) { " + fields + " }\n"
 		let parsed = syntax.Parse(src)
 		assert !parsed.Failed
-		let mut u = load.UnitOf(load.TablesOf("", "@pkg c\(i) m/c\(i) 1\n"), []bind.File{bind.File{Name: "c\(i).ergo", Parsed: parsed}}, []string{"c\(i)/c\(i).ergo"})
-		u.Path = "m/c\(i)"
+		let mut u = load.UnitOf(load.TablesOf("", "@pkg p\(i) m/p\(i) 1\n"), []bind.File{bind.File{Name: "p\(i).ergo", Parsed: parsed}}, []string{"p\(i)/p\(i).ergo"})
+		u.Path = "m/p\(i)"
 		units = units.Append(u)
 	}
 	let prog = load.LoadAll(units, []types.Iface{}, 1)
@@ -404,7 +412,49 @@ law TypedOnceHoldsEachPackageBelowOnce() {
 		at = at.Append(li)
 	}
 	let got = TypedOnce(prog, at)
-	got.Typed.Len() == n && got.Below == n-2
+	got.Typed.Len() == imps.Len() && got.Below == belowCount(imps)
+}
+
+// drawnImports is the imports of a chain of n packages, package i
+// importing i+1, and with fork one more package importing package 1.
+func drawnImports(n int, fork bool) [][]int {
+	let mut imps = [][]int{}
+	for i in 0..n {
+		imps = imps.Append(if i < n-1 { []int{i + 1} } else { []int{} })
+	}
+	if fork {
+		imps = imps.Append([]int{1})
+	}
+	imps
+}
+
+// belowCount is the number of distinct packages below an importer's
+// imports in imps: reached through an import's imports, and neither the
+// importer nor one it imports.
+func belowCount(imps [][]int) int {
+	let mut below = slices.Repeat([]bool{false}, imps.Len())
+	for x, own in imps {
+		let mut seen = slices.Repeat([]bool{false}, imps.Len())
+		let mut work = []int{}
+		for j in own {
+			work = slices.Concat(work, imps[j])
+		}
+		for work.Len() > 0 {
+			let y = work[work.Len()-1]
+			work = work[0 : work.Len()-1]
+			if seen[y] {
+				continue
+			}
+			seen[y] = true
+			work = slices.Concat(work, imps[y])
+		}
+		for y in 0..imps.Len() {
+			if seen[y] && y != x && !slices.Contains(own, y) {
+				below[y] = true
+			}
+		}
+	}
+	slices.Fold(below, 0, func(n int, b bool) int { if b { n + 1 } else { n } })
 }
 
 // wholeByPath is whether each package the program loaded holds its trees.
