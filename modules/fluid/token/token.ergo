@@ -345,6 +345,12 @@ func Sheet(t Theme) string {
 	b.String()
 }
 
+// SheetDefinesEveryVar: the sheet defines every token's custom property under the name Var
+// reads it by, so a rule that reads var(--f-…) finds the property Sheet wrote.
+law SheetDefinesEveryVar(r Ref) {
+	strings.Contains(Sheet(Default), "--f-"+Name(r)+":")
+}
+
 // Radius is a corner radius step.
 type Radius = Square{} | Small{} | Medium{} | Large{} | Round{}
 
@@ -471,6 +477,11 @@ func WeightOf(w Weight) int {
 	case Semibold:
 		600
 	}
+}
+
+test EmphasisWeightExceedsRegular {
+	// A label that must stand out is drawn heavier than prose.
+	assert WeightOf(Emphasis) > WeightOf(Regular)
 }
 
 // SpaceStep is a gap, padding or margin on the 4px scale.
