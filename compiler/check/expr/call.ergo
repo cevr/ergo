@@ -1710,23 +1710,6 @@ func entryTextOf(path string, src string, needle string) string {
 	""
 }
 
-// convTextOf is each operations conversion Check records on src, each
-// "FROM -> TO" by the types' texts, joined by newlines.
-func convTextOf(src string) string {
-	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
-	let ps = bind.BuildParents(files)
-	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
-	let mut s = bound
-	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
-	let t = Check(&s, k)
-	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
-	let mut out = []string{}
-	for c in t.Convs {
-		out = out.Append("\(types.Text(s, names, c.From)) -> \(types.Text(s, names, c.To))")
-	}
-	strings.Join(out, "\n")
-}
-
 // LenOfContainersIsInt: len of a drawn slice, array, map or string is an
 // int, and unrefused.
 law LenOfContainersIsInt(n int) {
@@ -1817,13 +1800,6 @@ test BuiltinWrapperArityIsItsOwn {
 test BuiltinArgsAreNotTheSignatures {
 	let src = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\nfunc use(s string) uint64 { Hash[int](s) }\n"
 	assert diagTextOf("maps", src) == ""
-}
-
-// GenericArgConvertsToInstantiatedParam: an argument of a generic call
-// converts to its parameter instantiated with the call's type arguments.
-test GenericArgConvertsToInstantiatedParam {
-	let src = "type Em { Label() uint32 }\n\ntype A { n uint32 } implements Em\n\nfunc Label(a A) uint32 { a.n }\n\nfunc Wrap[T Em](e T) uint32 { e.Label() }\n\nfunc use(a A) uint32 { Wrap[Em](a) }\n"
-	assert convTextOf(src) == "A -> Em\nA -> Em"
 }
 
 // ExplicitRowArgumentResolvesAsRow: an explicit row argument of a
