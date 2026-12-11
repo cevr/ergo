@@ -40,6 +40,106 @@ func ends(r ui.Role) (string, string) {
 	}
 }
 
+// flowOf is the direction a container role lays its children out in: a
+// Table, a Grid, a List, a Menu, a Region, a Group, a Dialog and a
+// TabPanel in a column; a TableRow, a Navigation, a TabList and a
+// RadioGroup in a row. Any other role is no container: None.
+func flowOf(r ui.Role) option.Option[layout.Direction] {
+	match r {
+	case ui.Table, ui.Grid, ui.List, ui.Menu, ui.Region, ui.Group, ui.Dialog, ui.TabPanel:
+		option.Some[layout.Direction]{Value: layout.Column}
+	case ui.TableRow, ui.Navigation, ui.TabList, ui.RadioGroup:
+		option.Some[layout.Direction]{Value: layout.Row}
+	case _:
+		option.None
+	}
+}
+
+// tablePart is 2 for a Table or a Grid Semantic node, 1 for a TableRow,
+// and 0 for any other node.
+func tablePart[E](n ui.Node[E]) int {
+	match n {
+	case ui.SemanticNode[E] as x:
+		match x.Access.Role {
+		case ui.Table, ui.Grid:
+			2
+		case ui.TableRow:
+			1
+		case _:
+			0
+		}
+	case _:
+		0
+	}
+}
+
+// plainAccess is the record of a node of role r named name, in no state.
+func plainAccess(r ui.Role, name string) ui.Access {
+	ui.Access{Role: r, Name: name, Disabled: false, Description: "", Checked: option.None, Value: option.None, Selected: option.None, Expanded: option.None, Pressed: option.None, Invalid: false, Busy: false, HasPopup: false, Level: option.None, Mixed: false, Current: option.None, Modal: false, MultiSelectable: false, Range: option.None, Key: ui.NoKey, Rels: []ui.Rel{}}
+}
+
+// containerRoles is every role flowOf lays out, the column roles first.
+func containerRoles() []ui.Role {
+	[]ui.Role{ui.Table, ui.Grid, ui.List, ui.Menu, ui.Region, ui.Group, ui.Dialog, ui.TabPanel, ui.TableRow, ui.Navigation, ui.TabList, ui.RadioGroup}
+}
+
+// ContainersDrawTheirFields: a container Semantic node of any role that
+// holds any number of fields draws every field, with its value, in its
+// role's direction: on one row for a row role, one under another for a
+// column role.
+law ContainersDrawTheirFields(role int where 0 <= role && role <= 11, fields int where 1 <= fields && fields <= 4) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		drawsTheFields(role, fields)
+	}
+}
+
+func drawsTheFields(role int, fields int) bool needs time.Scheduler {
+	let r = containerRoles()[role]
+	let a = actor.StartMachine(keptText(), 4, func(o int) {})
+	let h = New(a, 140, 40, 4, func(f mut ui.Frame[string], s string) {
+		ui.Semantic(f, plainAccess(r, "box"), option.None, ui.Plain()) {
+			for i in 0..fields {
+				ui.Input(f, "f\(i)", "", func(t string) string { t })
+			}
+		}
+	}) catch {
+	case ui.BadPatch:
+		return false
+	}
+	let mut drawn = []Rect{}
+	for s in h.spots {
+		match s.node {
+		case ui.InputNode as x:
+			let at = match h.drawn.Get(s.id) {
+			case option.Some[drawnAt] as d:
+				d.Value.at
+			case option.None:
+				return false
+			}
+			if rowOf(h.screen, at.C+1, cellsOf(x.Value), at.R) != x.Value {
+				return false
+			}
+			drawn = drawn.Append(at)
+		case _:
+		}
+	}
+	if drawn.Len() != fields {
+		return false
+	}
+	let row = flowOf(r) == option.Some[layout.Direction]{Value: layout.Row}
+	for i in 1..fields {
+		let (was, at) = (drawn[i-1], drawn[i])
+		if row && (at.R != was.R || at.C < was.C+was.W) {
+			return false
+		}
+		if !row && at.R < was.R+was.H {
+			return false
+		}
+	}
+	true
+}
+
 // strongRole is whether a node of role r shows Strong: a Heading (at
 // every level) and an Alert.
 func strongRole(r ui.Role) bool {
@@ -139,7 +239,7 @@ func LeftOut() []Omission {
 		Omission{Part: SubCell, Why: "sizes and positions under a cell: each edge rounds to the nearest grid line (Span)"},
 		Omission{Part: RegionLabel, Why: "an Area's label: its children show"},
 		Omission{Part: ListLabel, Why: "a list's label: its rows show"},
-		Omission{Part: LabelUnderText, Why: "a Pressable's label or a Semantic node's name when it holds a Text: the Text shows, as a button's content names it"},
+		Omission{Part: LabelUnderText, Why: "a Pressable's label or a Semantic node's name when it holds a Text, or a container's when it holds any child: what it holds shows, as a button's content names it"},
 		Omission{Part: PlaceholderUnderValue, Why: "an Input's placeholder while it holds a value: the value shows"},
 		Omission{Part: Motion, Why: "a transition's motion and progress: a row shows whole while it enters or exits"},
 		Omission{Part: Speech, Why: "a live region's announcement: its text shows, and is not spoken"},
@@ -195,7 +295,7 @@ func namesShown[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) bool {
 		case option.None:
 			return false
 		}
-		let text = holdsText(h, k)
+		let text = opens(h, k)
 		let name = ui.AccessOf(&h.mirror, k).Name
 		let d = match h.drawn.Get(k) {
 		case option.Some[drawnAt] as x:
@@ -381,10 +481,11 @@ func styleOf[E](n ui.Node[E], holdsText bool) layout.Style {
 		let mut s = textOf(plainStyle(), x.Label)
 		s.Padding = [4]float32{0, 0, 0, float32(markW) * CellW}
 		s
-	case ui.InputNode:
+	case ui.InputNode as x:
+		// a field of more lines than one is that many rows tall
 		let mut s = plainStyle()
 		s.Width = layout.Px{Value: float32(fieldCells) * CellW}
-		s.Height = layout.Px{Value: CellH}
+		s.Height = layout.Px{Value: if x.Lines > 1 { float32(x.Lines) * CellH } else { CellH }}
 		s.Shrink = 0
 		s
 	case ui.ZoneNode as x:
@@ -395,10 +496,16 @@ func styleOf[E](n ui.Node[E], holdsText bool) layout.Style {
 		textOf(plainStyle(), x.Text)
 	case ui.SemanticNode[E] as x:
 		// its marks take the room either side of what it holds, as a
-		// Pressable's ends do
-		let mut s = boxStyle(x.Style, layout.Row)
+		// Pressable's ends do; a container lays its children out in its
+		// role's direction (flowOf)
+		let dir = option.GetOr(flowOf(x.Access.Role), layout.Row)
+		let mut s = boxStyle(x.Style, dir)
 		s.Padding = [4]float32{s.Padding[0], s.Padding[1] + float32(cellsOf(After(x.Access)))*CellW, s.Padding[2], s.Padding[3] + float32(cellsOf(Before(x.Access)))*CellW}
-		s.Items = layout.Center
+		match dir {
+		case layout.Row:
+			s.Items = layout.Center
+		case layout.Column:
+		}
 		s.Shrink = 0
 		if holdsText { s } else { textOf(s, x.Access.Name) }
 	}

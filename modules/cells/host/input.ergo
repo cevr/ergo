@@ -5,10 +5,12 @@
 // other key goes to the view's OnKey.
 
 import actor
+import machines
 import github.com/cevr/ergo/modules/cells/grid
 import option
 import queue
 import term
+import time
 import ui
 import ui/layout
 
@@ -21,6 +23,15 @@ func Feed[E comparable, S, D, F](h mut Host[S, E, D, F], k term.Key) fails ui.Cl
 	case term.Tab:
 		moveFocus(h, false)
 	case term.Return:
+		// a field of more lines than one takes a new line
+		match focusedInput(h) {
+		case option.Some[ui.Id[E]] as id:
+			if linesOf(h, id.Value) > 1 {
+				try step(h, ui.Type[E]{Id: id.Value, Text: valueOf(h, id.Value) + "\n"})
+				return
+			}
+		case option.None:
+		}
 		try press(h, "Enter")
 	case term.Backspace:
 		match focusedInput(h) {
@@ -133,6 +144,79 @@ func valueOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) string {
 	case option.None:
 		""
 	}
+}
+
+// linesOf is how many lines the Input id shows.
+func linesOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) int {
+	match h.nodes.Get(id) {
+	case option.Some[held[E]] as n:
+		match n.Value.node {
+		case ui.InputNode as x:
+			x.Lines
+		case _:
+			1
+		}
+	case option.None:
+		1
+	}
+}
+
+// keptText is an app that keeps the last text its field sent.
+func keptText() machines.Machine[string, string, int] {
+	machines.Machine[string, string, int]{Initial: "", Step: func(s string, e string) machines.Decision[string, int] { machines.Enter[string]{Next: e} }, After: func(s string) option.Option[machines.Timeout[string]] { option.None }, Work: func(s string) option.Option[func(send func(e string))] { option.None }, Exit: func(s string) option.Option[func()] { option.None }}
+}
+
+// MultilineReturnInsertsALine: in a field of any number of lines, typed
+// any run of letters and Returns, a Return takes a new line when the
+// field shows more lines than one and none in a one-line field; the field
+// is as many rows tall as it shows lines.
+law MultilineReturnInsertsALine(lines int where 1 <= lines && lines <= 4, returns []bool) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		returnsInsertLines(lines, returns)
+	}
+}
+
+func returnsInsertLines(lines int, returns []bool) bool needs time.Scheduler {
+	let a = actor.StartMachine(keptText(), 4, func(o int) {})
+	let mut h = New(a, 140, 40, 4, func(f mut ui.Frame[string], s string) {
+		ui.InputLines(f, s, "type", lines, func(t string) string { t })
+	}) catch {
+	case ui.BadPatch:
+		return false
+	}
+	let mut want = ""
+	Feed(&h, term.Tab) catch {
+	case ui.Closed | actor.Stopped | ui.BadPatch:
+		return false
+	}
+	for ret in returns {
+		let k term.Key = if ret { term.Return } else { term.Char{Text: "a"} }
+		Feed(&h, k) catch {
+		case ui.Closed | actor.Stopped | ui.BadPatch:
+			return false
+		}
+		if !ret {
+			want = want + "a"
+		} else if lines > 1 {
+			want = want + "\n"
+		}
+	}
+	for s in h.spots {
+		match s.node {
+		case ui.InputNode:
+			match h.drawn.Get(s.id) {
+			case option.Some[drawnAt] as d:
+				if d.Value.at.H != lines {
+					return false
+				}
+			case option.None:
+				return false
+			}
+		case _:
+		}
+	}
+	StateOf(&h) == want
 }
 
 // moveFocus moves the focus to the next focusable spot in paint order,

@@ -252,6 +252,39 @@
         "examples:modules/cells",
         "examples:cells"
       ]
+    },
+    {
+      "name": "cells-style-table-ragged-columns",
+      "origin": "wf10 BOARD-UI-CELLS-TABLE-AND-CONTAINERS",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\t\t\t\t\t\ts.Width = layout.Px{Value: option.GetOr(widest.Get(j), float32(0))}\n",
+      "to": "\t\t\t\t\t\ts.Width = layout.Px{Value: boxOf(t, l.Value).W}\n",
+      "rule": "TableColumnsAlign: a table cell is as wide as its column's widest cell, so column j starts and ends on the same cells in every row (a cell kept at its own width leaves the columns ragged).",
+      "killers": [
+        "modules/cells/host:law:TableColumnsAlign"
+      ]
+    },
+    {
+      "name": "cells-style-drops-field-in-region",
+      "origin": "wf10 BOARD-UI-CELLS-TABLE-AND-CONTAINERS",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\t\t\toption.IsSome(flowOf(x.Access.Role)) && kidsOf(h, id).Len() > 0\n",
+      "to": "\t\t\toption.IsSome(flowOf(x.Access.Role)) && holdsText(h, id)\n",
+      "rule": "ContainersDrawTheirFields: a container Semantic node lays out and draws any child, fields among them, not only when a Text is below it.",
+      "killers": [
+        "modules/cells/host:law:ContainersDrawTheirFields"
+      ]
+    },
+    {
+      "name": "cells-style-multiline-return-submits",
+      "origin": "wf10 BOARD-UI-CELLS-TABLE-AND-CONTAINERS",
+      "file": "modules/cells/host/input.ergo",
+      "from": "\t\t\tif linesOf(h, id.Value) > 1 {\n",
+      "to": "\t\t\tif linesOf(h, id.Value) > 99 {\n",
+      "rule": "MultilineReturnInsertsALine: Return in a field of more lines than one inserts a new line rather than pressing Enter.",
+      "killers": [
+        "modules/cells/host:law:MultilineReturnInsertsALine"
+      ]
     }
   ]
 }
