@@ -17,6 +17,7 @@ type LawRunConfig {
 	RunAdmit    bool,
 	RunRewrites bool,
 	PruneCases  bool,
+	StoredCases Map[string, []StoredCase],
 }
 
 // DefaultLawRunConfig returns the standard deterministic property-testing configuration.
@@ -29,6 +30,7 @@ func DefaultLawRunConfig(b Budget, seed uint64) LawRunConfig {
 		RunAdmit:    false,
 		RunRewrites: false,
 		PruneCases:  false,
+		StoredCases: Map[string, []StoredCase]{},
 	}
 }
 
@@ -53,6 +55,18 @@ func lawArgsEqual(a []LawArg, b []LawArg) bool {
 		}
 	}
 	true
+}
+
+// storedCaseNote is why the stored case sc (stored case si of qualName in
+// ergo.cases) does not replay: the law's parameters changed since the tape
+// was recorded, so its words no longer draw a case.
+func storedCaseNote(qualName string, si int, sc StoredCase) string {
+	let at = if sc.Line > uint32(0) {
+		"ergo.cases:" + strconv.Itoa(int(sc.Line))
+	} else {
+		"stored case " + strconv.Itoa(si+1) + " of its tapes"
+	}
+	"the stored case at " + at + " of " + qualName + " does not replay: the law's parameters changed since it was recorded (delete the line)"
 }
 
 func declStartOf(prog Program, fnIdx uint32, fm FnMeta) Site {
@@ -327,6 +341,60 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 				Line: wt.SometimesLine[idx],
 				Col:  wt.SometimesCol[idx],
 			})
+		}
+	}
+	// Replay ergo.cases' stored shrunk tapes BEFORE the seeded draws
+	// (PROPERTY-TESTING P8), as bin/ergo replays them: a tape that refutes the
+	// law is its refutation at case 0, and each tape that passes is run (a
+	// stale one counted as an extra case) before the drawer's own cases.
+	if !plan.Listed && !isExistential && paramNames.Len() > 0 {
+		match cfg.StoredCases.Get(qualName) {
+		case option.Some{tapes}:
+			for si, sc in tapes {
+				StreamStart(&r, uint32(0))
+				StreamReplay(&r, sc.Tape)
+				let (svals, okS) = drawLawCaseArgs(prog, plan, refTab, &r, paramTypes)
+				StreamEndReplay(&r)
+				if !okS {
+					out.Status = StatusSkipped
+					out.Reason = storedCaseNote(qualName, si, sc)
+					out.Evidence = ""
+					out.Steps = totalSteps
+					return out
+				}
+				let (svm, spass, sesc, sbf, sreason, smsg, ssite, sinit) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, svals, isLaw, false)
+				totalSteps = totalSteps + svm.StepsUsed
+				for sNode in svm.SometimesNodes {
+					RecordSometimesHit(&smState, sNode)
+				}
+				if spass {
+					if sc.Stale {
+						out.ExtraStaleCases = out.ExtraStaleCases + uint32(1)
+					}
+					continue
+				}
+				out.Status = if isLaw && sbf { StatusRefuted } else { caseStatusFromVM(svm.Ctl) }
+				out.Evidence = ""
+				out.CaseIdx = uint32(0)
+				out.Reason = sreason
+				out.Message = smsg
+				out.Site = ssite
+				out.Escaped = sesc
+				out.InitFault = sinit
+				out.BodyFalse = sbf
+				out.Arguments = formatLawArguments(*prog, paramNames, paramTypes, svals)
+				out.CasesRun = uint32(0)
+				out.Steps = totalSteps
+				if out.Status == StatusRefuted {
+					out.StoredCaseHit = true
+					out.StoredStale = sc.Stale
+					out.ShrunkTape = sc.Tape
+				}
+				let (line, _) = FormatVerdictLine(out, cfg.Source)
+				out.VerdictLine = line
+				return out
+			}
+		case option.None:
 		}
 	}
 	for k in uint32(0)..plan.Count {

@@ -166,13 +166,23 @@
       "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
     },
     {
-      "name": "testexec-runs-bodies-cmd-stored-cases-ignored",
-      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "name": "selfhost-test-runner-cmd-stored-tape-by-bare-name",
+      "origin": "V-RIFF-EVAL-REPLAYS-STORED-CASES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
-      "decl": "RunTestExec",
-      "from": "\t\tif replayed != \"\" {\n",
-      "to": "\t\tif false && replayed != \"\" {\n",
-      "rule": "A property with a stored case in ergo.cases is refused, never passed without replaying the case bin/ergo replays.",
+      "decl": "storedCasesOf",
+      "from": "\t\tlet mut samples = lawledger.ForProperty(table, lawledger.PropertyKey(pkgPath, name))\n",
+      "to": "\t\tlet mut samples = lawledger.ForProperty(table, name)\n",
+      "rule": "storedCasesOf reads a tape for an obligation only under the exact key PropertyKey(pkgPath, name), else PropertyKey(\"main\", name); a bare <name> key hands the obligation another package's tape of that name.",
+      "killers": ["compiler/cmd/ergo:law:StoredTapesBelongToTheirObligation"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-stored-name-keeps-law-prefix",
+      "origin": "V-RIFF-EVAL-REPLAYS-STORED-CASES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "storedName",
+      "from": "\tstrings.ReplaceAll(strings.TrimPrefix(w, \"law \"), \" \", \"/\")\n",
+      "to": "\tw\n",
+      "rule": "storedName turns a verdict name into its ergo.cases key name: a law's \"law \" prefix dropped and each space of its label as \"/\", so \"law Store.Put for Mem\" finds the tape stored as \"Store.Put/for/Mem\".",
       "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
     },
     {
