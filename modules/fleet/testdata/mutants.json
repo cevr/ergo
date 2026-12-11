@@ -357,6 +357,22 @@
       "to": "putVarint(o, uint64(n<<1)^uint64(n>>63))",
       "rule": "Zigzag encoding converts signed shifts to uint64 with bits.Unsigned64 rather than checked uint64(n<<1)^uint64(n>>63), which faults on negative int64 values (laws RoundTrips, AgreesWithJSON).",
       "anchor": {"tests": ["modules/fleet/wire:law:RoundTrips"]}, "killers": ["modules/fleet/wire:law:RoundTrips", "modules/fleet/wire:law:AgreesWithJSON"]
+    },
+    {
+      "name": "fleet-watchdog-ignores-wedged-waiter", "origin": "wf10 FLEET-LEASE-WATCHDOG",
+      "file": "modules/fleet/route/node.ergo", "decl": "watchdogStalled",
+      "from": "let stalled = n.lock.waiters.Load() > 0 && n.lock.permit.Len() > 0 && beats == seen",
+      "to": "let stalled = n.lock.waiters.Load() > 0 && n.lock.permit.Len() > 0 && beats == seen && false",
+      "rule": "The renewal watchdog fences a lock holder stalled past its bound with a waiter behind it and no heartbeat: ignoring the stall renews a wedged lock forever while work queues behind it (law WedgedLoopFences; models/fleet WatchdogRenewDesign).",
+      "anchor": {"tests": ["modules/fleet/route:law:WedgedLoopFences"]}, "killers": ["modules/fleet/route:law:WedgedLoopFences"]
+    },
+    {
+      "name": "fleet-watchdog-ignores-clock-skew", "origin": "wf10 FLEET-LEASE-WATCHDOG",
+      "file": "modules/fleet/route/node.ergo", "decl": "RenewDue",
+      "from": "\tif n.lock.skewed.Load() {",
+      "to": "\tif false {",
+      "rule": "A store response skewed past Config.Skew fences the renewal: ignoring the observed skew renews a lease other nodes read against a different clock (law SkewedClockFences; models/fleet WatchdogRenewDesign).",
+      "anchor": {"tests": ["modules/fleet/route:law:SkewedClockFences"]}, "killers": ["modules/fleet/route:law:SkewedClockFences"]
     }
     ,
     {
