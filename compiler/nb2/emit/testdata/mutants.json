@@ -1704,7 +1704,7 @@
       "to": "\tstoreFrom(*c, e, ins.D, 0, x, typeOf(*c, ins.D).Size)\n}",
       "rule": "No emit helper receives a deep copy of the Ctx: a generic helper call that reads c in another argument copies *c per emitted instruction (TestNb2EmitCopiesNoContext).",
       "killers": [
-        "internal/stage0front:TestNb2EmitCopiesNoContext"
+        "compiler/nb2/emit:law:emitCopiesCount.EmitCopiesNoContext"
       ]
     },
     {
@@ -1909,7 +1909,7 @@
       "to": "\t\tlet t = typeOf(c, v)\n\t\te.Move(r.R, reg)\n\t\tif t.Size < 8 {\n\t\t\te.Extend(r.R, t.Size, signedKind(t))\n",
       "rule": "No emit helper keeps the Ctx it reads: a register home's type bound from typeOf(c, v) and handed on to an operation call keeps c, and every storeFrom(*c, ...) copies the Ctx per emitted op (TestNb2EmitCopiesNoContext).",
       "killers": [
-        "internal/stage0front:TestNb2EmitCopiesNoContext"
+        "compiler/nb2/emit:law:emitCopiesCount.EmitCopiesNoContext"
       ]
     },
     {
