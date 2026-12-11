@@ -360,6 +360,9 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 			}
 			if m.IsGeneric {
 				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
+				if !m.IsMemberLaw && isTopLawDecl(p, m.At, m.Fi) {
+					insts = insts.Append(lawAtInt(&pb, metas, metaByKey, m))
+				}
 				continue
 			}
 			if m.IsMemberLaw {
@@ -2145,4 +2148,34 @@ law ScoreResolvesPreludeAliasCallees(seed int) {
 	let md = FormatByCausePair(build, wide)
 	let single = FormatByCause(build)
 	build.Total == 1 && build.Lowered == 1 && build.Emitted == 1 && wide.Total == 1 && wide.Lowered == 1 && wide.Emitted == 1 && wide.ByPkg.Len() == 1 && wide.ByPkg[0].Path == "app" && build.Reach.Checked && build.Reach.Refused.Len() == 0 && build.Link.Checked && build.Link.Links && build.Link.Missing.Len() == 0 && build.Link.Undefined.Len() == 0 && build.Tier.Real && build.Tier.Links && !Unsound(build) && !strings.Contains(md, "no function of this road lowers prelude#") && !strings.Contains(md, "ergo_missing.prelude#") && !strings.Contains(single, "no function of this road lowers prelude#")
+}
+
+// isTopLawDecl reports whether function fi of loaded package at is a
+// top-level law declaration: generic, it has type parameters of its own
+// (a rewrite law over functions), which no call instantiates.
+func isTopLawDecl(p load.Program, at int, fi int) bool {
+	let dep = p.Loaded[at]
+	let f = dep.K.Fns[fi]
+	syntax.KindOf(dep.K.Parsed[f.File].Tree, f.Decl) == syntax.KLawDecl
+}
+
+// lawAtInt is the generic top-level law m instantiated at int, each of
+// its type parameters (fromcheck.IntTargs), as Go's licence run
+// instantiates it; the generic functions its sides call are queued on pb
+// and drained with the phase's other instances.
+func lawAtInt(pb mut fromcheck.Pb, metas []declMeta, metaByKey Map[string, int], m declMeta) instOutcome {
+	let noRef = Refusal{Func: "", Stage: "", Node: "", Lane: "", Why: ""}
+	let instKey = "law:" + m.DeclKey + ":int"
+	let targs = fromcheck.IntTargs(pb, m.At, m.Fi) catch {
+	case fromcheck.Refused as rf:
+		let item = Refusal{Func: m.Pkg + "." + m.Name, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
+		return instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: m.Pkg + "." + m.Name, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()}
+	}
+	let disp = instDisplayName(pb, metas, metaByKey, m.DeclKey, targs)
+	let f = fromcheck.Func(pb, m.At, m.Fi, targs) catch {
+	case fromcheck.Refused as rf:
+		let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
+		return instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()}
+	}
+	instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: true, Emitted: false, HasRef: false, Ref: noRef, Func: f}
 }

@@ -1,9 +1,13 @@
+import compiler/check/bind
+import compiler/check/load
 import compiler/check/modcheck
+import compiler/check/types
 import compiler/driver
 import fs
 import fstest
 import slices
 import strings
+import compiler/syntax
 
 // MemberLawScoreLowersAtLoadedProvider proves that Gap and SelfScore treat
 // operation-type member laws (both Self-parameter and bare-operation forms) as
@@ -133,4 +137,26 @@ test CausesSortedDescending {
 	assert iKind >= 0 && iSmall > iKind
 	assert iCall >= 0 && iRec > iCall
 	assert causeTablesSum(md)
+}
+
+// GenericTopLevelLawScoredAtInt: a generic top-level rewrite law, which no
+// call instantiates, is scored at int (as Go's licence run instantiates
+// it), and so is the generic helper only its sides call: neither stands
+// under the uninstantiated generics.
+test GenericTopLevelLawScoredAtInt {
+	let src = strings.Join([]string{
+		"func mapOf[T, U](xs []T, f func(x T) U) []U {",
+		"	let mut out = []U{}",
+		"	for x in xs {",
+		"		out = out.Append(f(x))",
+		"	}",
+		"	out",
+		"}",
+		"law MapFuses[A, B, C comparable](xs []A, f func(a A) B, g func(b B) C) { mapOf(mapOf(xs, f), g) } == { mapOf(xs, func(a A) C { g(f(a)) }) }",
+	}, "\n") + "\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let (_, wide) = SelfScorePair(prog, "", BuildClosureOf(prog, "p"))
+	assert wide.Uninstantiated.Len() == 0
+	assert wide.InstTotal == 2 && wide.InstLowered == 2 && wide.InstEmitted == 2
 }
