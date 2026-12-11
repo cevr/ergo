@@ -395,6 +395,92 @@ static void test_outer_words(uint32_t workers) {
     *t = before;
 }
 
+/* ---- the root fiber on the caller's region (nb2's Main: ergo_main_on_fiber) ---- */
+
+enum { ROOT_REGION = 8u << 20, ROOT_MARGIN = 64u << 10 };
+
+typedef struct RootRun {
+    uint8_t *low;
+    uint32_t root_status;
+    uint32_t exits;
+} RootRun;
+
+static void root_event(void *ctx, const ErgoSchedEvent *ev) {
+    RootRun *r = (RootRun *)ctx;
+    if (ev->kind == ERGO_EV_EXIT && ev->fiber == 1u) {
+        r->root_status = ev->status;
+        r->exits++;
+    }
+}
+
+static uint64_t bounded(uint64_t n) {
+    volatile char frame[1024];
+    frame[0] = (char)n;
+    if ((uintptr_t)__builtin_frame_address(0) - sizeof frame < ergo_sched_tls.stack_limit) {
+        ergo_stack_trap();
+    }
+    return n == 0u ? 0u : bounded(n - 1u) + 1u + (uint64_t)(frame[0] != (char)n);
+}
+
+static void margin_peer(void *arg) {
+    (void)arg;
+    ErgoFiber *f = ergo_fiber_self();
+    CHECK(ERGO_SCHED_TLS_PTR()->stack_limit == (uintptr_t)f->slot + ROOT_MARGIN);
+}
+
+/* The root runs on the region (its record at the top, its limit the
+   margin above the low end) and recurses past a pooled slot's 256 KiB; a
+   task's limit is the same margin above its slot's low end. */
+static void region_main(void *arg) {
+    RootRun *r = (RootRun *)arg;
+    ErgoFiber *f = ergo_fiber_self();
+    uint8_t here = 0u;
+    CHECK(f->slot == r->low);
+    CHECK(&here > r->low && &here < r->low + ROOT_REGION);
+    CHECK(ERGO_SCHED_TLS_PTR()->stack_limit == (uintptr_t)r->low + ROOT_MARGIN);
+    CHECK(bounded(2048u) == 2048u);
+    CHECK(ergo_join(ergo_spawn(margin_peer, NULL)).status == ERGO_FIBER_DONE);
+}
+
+static void pooled_main(void *arg) {
+    (void)arg;
+    ErgoFiber *f = ergo_fiber_self();
+    CHECK(ERGO_SCHED_TLS_PTR()->stack_limit == (uintptr_t)f->slot + ROOT_MARGIN);
+    deep(0u);
+}
+
+/* A root on the caller's region runs to its end and the region never goes
+   to the pool; with no region (nb2 under a small RLIMIT_AS) the root takes
+   a pooled slot and its overflow ends it as a task's does. The runtime's
+   own blocks (ergo_os_live_blocks) are back where they started. */
+static void test_root_stack(void) {
+    int64_t before = ergo_os_live_blocks();
+    uint8_t *low = (uint8_t *)mmap(NULL, ROOT_REGION, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    CHECK(low != (uint8_t *)MAP_FAILED);
+    RootRun r = { low, 99u, 0u };
+    ErgoSchedConfig c = config(1u);
+    c.deterministic = true;
+    c.hooks.event = root_event;
+    c.hooks.ctx = &r;
+    c.root_stack = low;
+    c.root_stack_size = ROOT_REGION;
+    c.stack_margin = ROOT_MARGIN;
+    ErgoSchedStats st;
+    CHECK(ergo_sched_run(&c, region_main, &r, &st) == 0);
+    CHECK(r.exits == 1u && r.root_status == ERGO_FIBER_DONE);
+    CHECK(st.stack_slots <= 16u);
+    munmap(low, ROOT_REGION);
+    RootRun p = { NULL, 99u, 0u };
+    ErgoSchedConfig pc = config(1u);
+    pc.deterministic = true;
+    pc.hooks.event = root_event;
+    pc.hooks.ctx = &p;
+    pc.stack_margin = ROOT_MARGIN;
+    CHECK(ergo_sched_run(&pc, pooled_main, &p, NULL) == 0);
+    CHECK(p.exits == 1u && p.root_status == ERGO_FIBER_STACK_OVERFLOW);
+    CHECK(ergo_os_live_blocks() == before);
+}
+
 /* ---- a wake from a thread that is no worker (the inject queue) ---- */
 
 static _Atomic(ErgoFiber *) parked_fiber;
@@ -630,6 +716,7 @@ int main(int argc, char **argv) {
     test_stack_overflow();
     test_outer_words(1u);
     test_outer_words(3u);
+    test_root_stack();
     test_outside_wake(1u);
     test_outside_wake(3u);
     test_deterministic();

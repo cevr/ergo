@@ -91,6 +91,7 @@ property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:gZz9ia8h+fdJ2ZJS6QpNPu
 property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:imk3yUoNLVsyKXRp5c/VSCn394XmyMXTyNZKJS3rGwM= -
 property main.WarmLintIsFreshLint tape h1:AENNVMi8Upzi+ULp/AaUGQdonlSNvQgeo1jQCNY9FVU= -
 property main.WarmLintIsFreshLint tape h1:Nok5M4sg6oIZTQE1Wiv8GS8sKm0KDIs7shd1OgBi2BE= 19bb8c7e0389b4,0,80,0,7
+property main.spawnSuite.SpawnedTasksRunAfterTheirStarterGoesOn/under/onSpawnHost tape h1:j3+WQ4ARNPa+W7/dR4Zy2BzJz2IskGxapm7ieuYWY48= -
 property main.typedOfSuite.TypedOfCountIsSizeIndependent/under/onTypedOfHost tape h1:Jr0P8P2yR2F2QgPqxo2GC+wl06D2sEA0C1lejs3qBps= 0,1
 property main.WithBlockFailuresEscape tape h1:rUjReR/62yNbYf0iL+EudOJs7mX9TmhxBrF41NAUCBY= 0,1
 property main.WithBlockFailuresEscape tape h1:gjqHbpR9P8+lYtybVLXVL6l+TSleRqmxJ5OhtNDDwSE= 0,1
