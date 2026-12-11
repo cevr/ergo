@@ -33,6 +33,13 @@ func transformLimit(limit int) string { "panic: tasks.Transform: limit " + strco
 
 func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 	let pair = func(s int, v V) V { V{..unit(), Xs: []V{IntV(s), v}} }
+	if name == "ergo_task_ctx_set" {
+		m.ctx = args[0]
+		return unit()
+	}
+	if name == "ergo_task_ctx_get" {
+		return if m.ctx.N == 0 { unit() } else { try refExtern(m, "ergo_ref_get", []V{m.ctx}) }
+	}
 	if name == "ergo_set_new" {
 		if args[1].N != 0 {
 			fail Defect{Msg: setPolicyDefect}
@@ -77,6 +84,20 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 	let fields = if resTy >= 0 { typeAt(h, resTy).Fields } else { []mir.Field{} }
 	let field = func(i int) int { if fields.Len() > i { fields[i].T } else { mir.TUnit } }
 	let pair = func(s int, v rv) rv { rv{..rvZero(), xs: []rv{rvInt(s), v}} }
+	if name == "ergo_task_ctx_set" {
+		if args[0].cell > 0 {
+			dupCell(h, args[0].cell, "task:ctx")
+		}
+		let old = h.ctx.cell
+		h.ctx = args[0]
+		if old > 0 {
+			dropCell(h, old, "task:ctx")
+		}
+		return rvZero()
+	}
+	if name == "ergo_task_ctx_get" {
+		return if h.ctx.cell == 0 { zeroRV(h.p.Types, resTy) } else { try refExternRC(h, "ergo_ref_get", []rv{h.ctx}, []int{}, resTy) }
+	}
 	if name == "ergo_set_new" {
 		if args[1].n != 0 {
 			fail Defect{Msg: setPolicyDefect}

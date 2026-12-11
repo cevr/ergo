@@ -301,3 +301,4 @@ taskjoinlater=compiler/nb2/testdata/taskjoinlater.ergo
 tasksetlater=compiler/nb2/testdata/tasksetlater.ergo
 taskspin=compiler/nb2/testdata/taskspin.ergo
 taskspinstarter=compiler/nb2/testdata/taskspinstarter.ergo
+withcontexttasks=compiler/nb2/testdata/withcontexttasks.ergo

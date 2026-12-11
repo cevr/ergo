@@ -714,6 +714,10 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 	let s = ins.S
 	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
 	let iw = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: true} }
+	if s == "ergo_task_ctx_get" || s == "ergo_task_ctx_set" {
+		try taskCtxCall(c, e, ins)
+		return
+	}
 	let want = if s == "ergo_set_new" || s == "ergo_set_go" || s == "ergo_set_spawn" { 2 } else if s == "ergo_set_wait" || s == "ergo_set_stop" || s == "ergo_set_len" || s == "ergo_task_exit" || s == "ergo_task_value" || s == "ergo_task_join" || s == "ergo_set_join" { 1 } else if s == "ergo_task_go" || s == "ergo_task_spawn" { 3 } else if s == "ergo_tasks_transform" { 5 } else { -1 }
 	if want < 0 || x.Len() != want {
 		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
@@ -759,6 +763,44 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		let (tags, poff) = try taskTags(*c, tyOf(x[4]).Variants, dt.Fields[2].T)
 		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgAddr{V: x[2]}, iw(x[3]), w(x[4]), ArgK{K: dt.Fields[1].Off}, ArgK{K: dt.Fields[2].Off}, ArgK{K: es}, ArgK{K: tags}, ArgK{K: poff}}, NoResult)
 	}
+}
+
+// taskCtxCall calls the running task's context word (ergo_task.c):
+// ergo_task_ctx_set(h) gives it the chain cell h (the runtime keeps its
+// own reference); ergo_task_ctx_get writes the chain it holds at its
+// local, the zero chain when it holds no cell, and a chain through the
+// cell's ergo_ref_get, which dups it, so the local owns what it gets
+// (rc/contract.ergo: an OExt's result is the caller's).
+func taskCtxCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let s = ins.S
+	let sym = rtSym(c, s)
+	if s == "ergo_task_ctx_set" {
+		if ins.Xs.Len() != 1 {
+			return refuse(*c, "ext", "\(s) with \(ins.Xs.Len()) arguments")
+		}
+		try callC(c, e, sym, []CArg{ArgWord{V: ins.Xs[0], Off: 0, Width: 8, Signed: false}}, NoResult)
+		return
+	}
+	if ins.Xs.Len() != 0 || ins.D < 0 {
+		return refuse(*c, "ext", "\(s) with \(ins.Xs.Len()) arguments")
+	}
+	let t = scratch(*c, 0)
+	let n = typeOf(*c, ins.D).Size
+	e.MoveImm(t, uint64(0))
+	let mut off = 0
+	for off < n {
+		let w = chunk(n - off)
+		storeFrom(*c, e, ins.D, off, t, w)
+		off = off + w
+	}
+	try callC(c, e, sym, []CArg{}, NoResult)
+	let none = e.Label()
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, none)
+	e.Move(c.regs.args[1], c.regs.rets[0])
+	addrTo(c, e, c.regs.args[0], ins.D)
+	e.Call(rtSym(c, "ergo_ref_get"))
+	e.Place(none)
 }
 
 // taskTags is how the task runtime keeps a closure's failure as the
