@@ -892,6 +892,87 @@
       "killers": [
         "modules/board/board:law:QueryParseRoundTrips"
       ]
+    },
+    {
+      "name": "board-wait-timeout-cursor-is-head",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\t\treturn WaitReply{Board: page.Board, Cursor: cur, TimedOut: true, Rows: []EventRow{}}\n",
+      "to": "\t\t\treturn WaitReply{Board: page.Board, Cursor: boardHead(try s.store.Snapshot(), page.Board), TimedOut: true, Rows: []EventRow{}}\n",
+      "rule": "Wait times out at the last event it judged, never the board's head: an event committed after its last scan is answered by the next Wait.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.WaitCursorStreamMatchesEvents"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.WaitCursorStreamMatchesEvents"
+      ]
+    },
+    {
+      "name": "board-wait-row-twice",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/board/api.ergo",
+      "from": "After: option.Some[int]{Value: cur}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.None})\n",
+      "to": "After: option.Some[int]{Value: cur - 1}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.None})\n",
+      "rule": "Wait continues strictly after the cursor it is given: the cursor's own event is never answered twice.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.WaitCursorStreamMatchesEvents"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.WaitCursorStreamMatchesEvents"
+      ]
+    },
+    {
+      "name": "board-wait-answers-on-any-wake",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\tif reached <= cur {\n",
+      "to": "\t\tif reached > cur {\n\t\t\treturn WaitReply{Board: page.Board, Cursor: reached, TimedOut: false, Rows: []EventRow{}}\n\t\t}\n\t\tif reached <= cur {\n",
+      "rule": "Wait answers only once a row matches: a wake for an event that does not match scans again and waits on.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:ApiWaitWakesOnAMatchingPost"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:ApiWaitWakesOnAMatchingPost"
+      ]
+    },
+    {
+      "name": "board-wait-server-never-blocks",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/serve/server.ergo",
+      "from": "newHubWaiter(s.hub, s.store, s.trace))\n",
+      "to": "board.NewScanWaiter(s.store))\n",
+      "rule": "The server's Handler waits on the wait hub, so Wait over /rpc and /mcp blocks until a matching post.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:ApiWaitWakesOnAMatchingPost"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:ApiWaitWakesOnAMatchingPost"
+      ]
+    },
+    {
+      "name": "board-wait-scan-waiter-never-moves",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/board/api.ergo",
+      "decl": "Await",
+      "from": "\t\t\treturn e.Seq\n",
+      "to": "\t\t\treturn after\n",
+      "rule": "ScanWaiter answers past the cursor when the log holds an event past it.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Waiter.AnswersPastTheCursorAtOnce"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Waiter.AnswersPastTheCursorAtOnce"
+      ]
     }
   ]
 }
