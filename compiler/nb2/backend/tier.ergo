@@ -1011,10 +1011,38 @@ func nativeBodies(p load.Program, decls Map[string, hiddenDecl], natives []strin
 	}
 	let mut seen = Map[string, bool]{}
 	let mut queue = []string{}
+	let mut named = Map[string, bool]{}
 	for k, hd in decls {
-		if want.Get(hd.name) != option.None && !hd.isExt {
+		if hd.isExt {
+			continue
+		}
+		named = named.Put(hd.name, true)
+		if want.Get(hd.name) != option.None {
 			seen = seen.Put(k, true)
 			queue = queue.Append(k)
+		}
+	}
+	// An Ergo row may name a type rather than a function (an Ergo-bodied
+	// extern type: "sha256.hasher" names type hasher): the type's
+	// operations are its functions of a first parameter of that type
+	// (fromcheck's ergoMethodOf), and they are native bodies too.
+	for n in natives {
+		if named.Get(n) != option.None {
+			continue
+		}
+		let dot = strings.LastIndex(n, ".")
+		if dot < 0 {
+			continue
+		}
+		let at = loadedIndex(p, n[0:dot])
+		if at < 0 {
+			continue
+		}
+		for k in memberKeys(p, at, n[dot+1:n.Len()]) {
+			if seen.Get(k) == option.None {
+				seen = seen.Put(k, true)
+				queue = queue.Append(k)
+			}
 		}
 	}
 	let mut pkgs = cached
@@ -1042,6 +1070,75 @@ func nativeBodies(p load.Program, decls Map[string, hiddenDecl], natives []strin
 		}
 	}
 	seen
+}
+
+// memberKeys is the declaration keys of the functions of package at whose
+// first parameter is the named non-extern type: the native bodies of an
+// Ergo-bodied extern type's operations (fromcheck's ergoMethodOf finds
+// them by the same first parameter).
+func memberKeys(p load.Program, at int, typeName string) []string {
+	let d = load.TypeAt(p, at)
+	if !typeNamed(d.K, typeName) {
+		return []string{}
+	}
+	let path = p.Loaded[at].Path
+	let mut out = []string{}
+	for fi, f in d.K.Fns {
+		if expr.IsOwn(f) && firstParamTypeName(d, f) == typeName {
+			out = out.Append(path + "#\(fi)")
+		}
+	}
+	out
+}
+
+// typeNamed is whether package k declares a non-extern type of this name.
+func typeNamed(k expr.Pkg, name string) bool {
+	for pf in k.Parsed {
+		if pf.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(pf) {
+			match syntax.ViewOf(pf.Tree, d) {
+			case syntax.TypeDecl as td:
+				if syntax.NameText(pf, td.Name) == name && dense.Unpack(td.Extern) == option.None {
+					return true
+				}
+			case _:
+			}
+		}
+	}
+	false
+}
+
+// firstParamTypeName is the name of f's first parameter's type, "" when f
+// has no parameter or its type is no named type of its package.
+func firstParamTypeName(d load.Typed, f expr.Fn) string {
+	if store.KindOfType(d.S, f.Sig) != store.KSig {
+		return ""
+	}
+	let ops = store.OperandsOf(d.S, f.Sig)
+	if ops.Len() < 4 {
+		return ""
+	}
+	let mut base = ops[0]
+	let mk = store.KindOfType(d.S, base)
+	if mk == store.KOwn || mk == store.KEntry {
+		base = store.OperandsOf(d.S, base)[0]
+	}
+	if store.KindOfType(d.S, base) == store.KPointer {
+		base = store.OperandsOf(d.S, base)[0]
+	}
+	let bk = store.KindOfType(d.S, base)
+	if bk == store.KNamed {
+		return store.TypeNameText(d.S, store.ArgOf(d.S, base))
+	}
+	if bk == store.KInstance {
+		let o = store.OriginOfType(d.S, base)
+		if o.Import == uint32(0) {
+			return store.DeclText(d.S, int(o.Decl))
+		}
+	}
+	""
 }
 
 // nativeNames is each Ergo row's function as a declaration name.

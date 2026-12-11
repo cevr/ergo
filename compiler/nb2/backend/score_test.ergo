@@ -134,3 +134,18 @@ test CausesSortedDescending {
 	assert iCall >= 0 && iRec > iCall
 	assert causeTablesSum(md)
 }
+
+// NativeBodiesIncludesExternTypeMethods: an Ergo-bodied extern type row
+// names a type (test/rt.Hasher -> hasher), not a function: the type's
+// member methods, and what they call, are the native route's bodies, so a
+// program that reaches them through the extern type is sound. The drawn
+// seed moves the private helper's value; the extent is the same.
+law NativeBodiesIncludesExternTypeMethods(seed int) {
+	let k = (seed%9 + 9) % 9
+	let src = "extern go test/rt.Hasher type Hasher {\n\tWrite(s string),\n\tDigest() int,\n}\nextern go test/rt.NewHasher func NewHasher() Hasher\ntype hasher { n int }\nfunc newHasher() hasher { hasher{n: 0} }\nfunc write(h mut hasher, s string) { h.n = h.n + weigh(s) }\nfunc digest(h hasher) int { h.n + count(h.n) }\nfunc weigh(s string) int { if s == \"a\" { 1 } else { 2 } }\nfunc count(n int) int { n + \(k) }\nfunc Main(argc int) int {\n\tlet h = NewHasher()\n\th.Write(\"a\")\n\th.Digest() + argc\n}\n"
+	let s = reachProgramRows(src, "test/rt.Hasher\tp\thasher\ntest/rt.NewHasher\tp\tnewHasher\n")
+	assert s.Tier.Reach.Measured
+	assert s.Tier.Reach.Outside.Len() == 0
+	assert !Unsound(s)
+	true
+}
