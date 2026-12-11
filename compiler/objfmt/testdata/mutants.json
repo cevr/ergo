@@ -764,6 +764,46 @@
       "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
     },
     {
+      "name": "elfarm64-reach-keeps-everything",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "linkArm64GC",
+      "from": "\t\t\tif linkArm64Subject(c) && !marked[i][s] {\n",
+      "to": "\t\t\tif false && linkArm64Subject(c) && !marked[i][s] {\n",
+      "rule": "linkArm64GC drops every unmarked loaded section, so unreached .text/.data relocations to undefined symbols never reach resolve or patching.",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
+    },
+    {
+      "name": "elfarm64-reach-dispatch-to-x86-road",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkELF64",
+      "from": "\tif decoded.Len() > 0 && decoded[0].d.Machine == ElfMachineAArch64 {\n",
+      "to": "\tif decoded.Len() > 0 && decoded[0].d.Machine != ElfMachineAArch64 {\n",
+      "rule": "linkELF64 takes the arm64 GC path exactly when the first decoded input is AArch64; sending AArch64 inputs to the x86-64 object-reach road keeps unreached sections (and refuses the chain's dropped-section undefined symbols).",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
+    },
+    {
+      "name": "elfarm64-reach-mixed-set-links",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkDecode",
+      "from": "\t\tif i > 0 && d.Machine != ins[0].d.Machine {\n",
+      "to": "\t\tif false && i > 0 && d.Machine != ins[0].d.Machine {\n",
+      "rule": "linkDecode refuses an input whose machine differs from input 0's with kind machine, so a mixed x86_64+AArch64 set never links.",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
+    },
+    {
+      "name": "elfarm64-reach-debug-outlives-subject",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "linkArm64GC",
+      "from": "\t\t\tif (c == lkEh || c == lkObs || linkIsDebug(c)) && !textKept {\n",
+      "to": "\t\t\tif false && (c == lkEh || c == lkObs || linkIsDebug(c)) && !textKept {\n",
+      "rule": ".eh_frame, debug and .ergo_obs sections follow their .text in linkArm64GC: dropped with it even when another section of the input is kept, kept with it otherwise.",
+      "killers": ["compiler/objfmt:law:LinkExecutableDispatchesArm64AndKeepsWhatIsReached"]
+    },
+    {
       "name": "arm64-words-adrp-immlo-shift",
       "origin": "objfmt",
       "file": "compiler/objfmt/arm64.ergo",
