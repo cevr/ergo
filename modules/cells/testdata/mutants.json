@@ -196,7 +196,8 @@
       },
       "killers": [
         "examples:modules/cells",
-        "examples:cells"
+        "examples:cells",
+        "modules/cells/host:law:HitMatchesDraw"
       ]
     },
     {
@@ -251,6 +252,28 @@
       "killers": [
         "examples:modules/cells",
         "examples:cells"
+      ]
+    },
+    {
+      "name": "cells-style-ignores-depth-quantize",
+      "origin": "wf10 BOARD-UI-CELLS-PEN-STYLE-AND-DEPTH",
+      "file": "modules/cells/host/look.ergo",
+      "from": "\t\ts.Bg = d.Quantize(l.Fill)\n\t}\n\tif l.Ink.Color.A != 0 {\n\t\ts.Fg = d.Quantize(l.Ink.Color)\n",
+      "to": "\t\ts.Bg = term.RGB{R: int(l.Fill.R), G: int(l.Fill.G), B: int(l.Fill.B)}\n\t}\n\tif l.Ink.Color.A != 0 {\n\t\ts.Fg = term.RGB{R: int(l.Ink.Color.R), G: int(l.Ink.Color.G), B: int(l.Ink.Color.B)}\n",
+      "rule": "LooksQuantizeAtDepth: the host writes a look's Fill and Ink as its depth quantizes them, not as their RGB (TrueColor, Palette256, Palette16, Uncolored).",
+      "killers": [
+        "modules/cells/host:law:LooksQuantizeAtDepth"
+      ]
+    },
+    {
+      "name": "cells-style-frame-drops-colour",
+      "origin": "wf10 BOARD-UI-CELLS-PEN-STYLE-AND-DEPTH",
+      "file": "modules/cells/grid/frame.ergo",
+      "from": "func sgr(p Pen) string { term.Reset + term.SGR(p.Style) }",
+      "to": "func sgr(p Pen) string { term.Reset + term.SGR(term.Style{..p.Style, Fg: term.DefaultColor, Bg: term.DefaultColor}) }",
+      "rule": "DiffReplaysToGrid: a frame writes a pen's colours with its attributes, and Replay reads them back.",
+      "killers": [
+        "modules/cells/grid:law:DiffReplaysToGrid"
       ]
     }
   ]

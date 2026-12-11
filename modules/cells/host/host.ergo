@@ -17,8 +17,11 @@ import actor
 import arena
 import github.com/cevr/ergo/modules/cells/grid
 import option
+import bits
 import queue
+import rand
 import strings
+import term
 import time
 import ui
 import ui/layout
@@ -45,6 +48,7 @@ type Host[S, E, D, F] {
 	extents   Map[ui.Id[E], int],
 	viewports Map[ui.Id[E], ui.Viewport],
 	history   ui.MemoryHistory,
+	depth     term.Depth,
 }
 
 // held is a node of the host's tree and its children, in order.
@@ -60,9 +64,17 @@ type spot[E] { id ui.Id[E], node ui.Node[E], box layout.Box, clip Rect }
 // its name was not drawn), and the row a Semantic node's marks are on.
 type drawnAt { at Rect, vis Rect, nameC int, nameR int, name string, markR int }
 
-// New shows view of a's state on a terminal of cols by rows cells. room is
-// how many fetch results may wait for the host to take them.
+// New shows view of a's state on a terminal of cols by rows cells that
+// shows no colour (NewAtDepth at term.Uncolored). room is how many fetch
+// results may wait for the host to take them.
 func New[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], cols int, rows int, room int, view own func(f mut ui.Frame[E], s S) needs R) Host[S, E, D, F] fails ui.BadPatch needs R {
+	try NewAtDepth(a, cols, rows, room, term.Uncolored, view)
+}
+
+// NewAtDepth is New on a terminal of colour depth depth: a node's look
+// (its Fill and its Ink, in the state it shows) draws its cells in the
+// colours depth quantizes them to.
+func NewAtDepth[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], cols int, rows int, room int, depth term.Depth, view own func(f mut ui.Frame[E], s S) needs R) Host[S, E, D, F] fails ui.BadPatch needs R {
 	let posted = queue.New[ui.Event[E]](room)
 	let (s, first) = ui.Start(a, view, func(ev ui.Event[E]) {
 		posted.Push(ev) catch {
@@ -92,10 +104,63 @@ func New[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], cols int, rows int
 		extents:   Map[ui.Id[E], int]{},
 		viewports: Map[ui.Id[E], ui.Viewport]{},
 		history:   ui.NewMemoryHistory(ui.URL{Path: "/", Query: "", Fragment: ""}),
+		depth:     depth,
 	}
 	h.nodes[root] = held[E]{node: ui.BoxNode{Style: ui.Plain()}, kids: []ui.Id[E]{}}
 	try show(&h, first)
 	h
+}
+
+// LooksQuantizeAtDepth: a Text whose look has a drawn Fill and Ink, on a
+// host at a drawn depth (TrueColor, Palette256, Palette16, Uncolored),
+// draws each of its cells in the depth's quantization of the fill as its
+// background and of the ink as its foreground (a transparent one leaves
+// the terminal's own), with the ink's attributes.
+law LooksQuantizeAtDepth(seed int) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		quantizesAtDepth(seed)
+	}
+}
+
+func quantizesAtDepth(seed int) bool needs time.Scheduler {
+	let mut r = rand.SplitMix(bits.Unsigned64(int64(seed)))
+	let fill = drawnColor(&r)
+	let ink = ui.Ink{Color: drawnColor(&r), Bold: r.IntN(2) == 0, Italic: r.IntN(2) == 0, Underline: r.IntN(2) == 0}
+	let k = r.IntN(4)
+	let depth term.Depth = if k == 0 { term.TrueColor } else if k == 1 { term.Palette256 } else if k == 2 { term.Xterm16() } else { term.Uncolored }
+	let mut l = ui.Inked(ink)
+	l.Fill = fill
+	let view = func(f mut ui.Frame[int], s Sample) {
+		let mut st = ui.Plain()
+		st.Look = ui.LookFor(f, ui.Steady(l))
+		ui.TextStyled(f, "ab", st)
+	}
+	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
+	let mut h = NewAtDepth(a, 20, 4, 4, depth, view) catch {
+	case ui.BadPatch:
+		return false
+	}
+	let mut want = term.Plain
+	if fill.A != 0 {
+		want.Bg = depth.Quantize(fill)
+	}
+	if ink.Color.A != 0 {
+		want.Fg = depth.Quantize(ink.Color)
+	}
+	want.Bold = ink.Bold
+	want.Italic = ink.Italic
+	want.Underline = ink.Underline
+	let g = Grid(&h)
+	grid.At(g, 0, 0) == grid.Cell{Text: "a", Pen: grid.Pen{Style: want}} && grid.At(g, 1, 0) == grid.Cell{Text: "b", Pen: grid.Pen{Style: want}}
+}
+
+// drawnColor is a transparent colour, or an opaque one of drawn RGB.
+func drawnColor(r mut rand.SplitMix64) ui.Color {
+	if r.IntN(4) == 0 {
+		return ui.Clear()
+	}
+	ui.Rgb(uint32(r.IntN(16777216)))
 }
 
 // show applies one pass's ops, every one, then draws the pass as one
@@ -454,7 +519,8 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, t mut layout.
 	let mut d = drawnAt{at: at, vis: vis, nameC: -1, nameR: -1, name: "", markR: at.R}
 	let s = spot[E]{id: id, node: n, box: b, clip: clip}
 	let off = ui.AccessOf(&h.mirror, id).Disabled
-	let pen = if off { grid.Faint } else { grid.Normal }
+	let look = ui.LookNow(ui.LooksIn(ui.MirrorLooks(&h.mirror), ui.LookIdOf(n)), ui.SessionLookState(&h.session, id))
+	let pen = looked(if off { grid.Faint } else { grid.Normal }, look, h.depth)
 	let m = TheMarks
 	match n {
 	case ui.BoxNode | ui.RowNode | ui.ColumnNode | ui.FieldsetNode:
@@ -555,7 +621,7 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, t mut layout.
 			h.spots = h.spots.Append(s)
 		}
 		let mid = at.R + (at.H-1)/2
-		let spen = semanticPen(x.Access, off)
+		let spen = looked(semanticPen(x.Access, off), look, h.depth)
 		let pre = Before(x.Access)
 		let post = After(x.Access)
 		let _ = write(g, pre, at.C, mid, vis, spen)
