@@ -31,6 +31,7 @@ property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:HOQPKdADOk1p0FR6
 property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:cFfLcR+q0AXGw3NtoYxFqkTgRoz76EDYq0gp3Wxkl0M= -
 property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:u62lMEMLk3B+OgtObWgxgeBnsnKoIZo46OQn96m5DPU= 1,1
 property main.ImportedAliasIsItsTarget tape h1:rFwOHxKAup29L7/NlVMRtXMURFkeFmZvPuDGlohvtDw= -
+property main.ImportedErrorTailIsAFailure tape h1:8daWNSuVEHYT+0Ffoa8By/cnPjd4C3LdGGBnS7bDK+w= 0,1
 property main.NestedUnionsExpandTransitively tape h1:r7nL8N/kASbKAbvexWja6aAVZ9RI/hoNe5JxY+EjcrA= -
 property main.LinkExecutableDispatchesArm64AndKeepsWhatIsReached tape h1:qBYw3+vigveoOy2ZYbc4xryGMlTeKXhskUbObCSLDiY= -
 property main.LinkExecutableDispatchesArm64AndKeepsWhatIsReached tape h1:x6ESB63RDxAsaMseYQsTUklJ77HEyLPBKNvtK6UQroc= -
