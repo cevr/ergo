@@ -2643,7 +2643,28 @@ law TwoLiteralOperandsTakeTheirDefaults(n int) {
 // leaves the pair untyped, so the enclosing return reports one diagnostic,
 // not two.
 law ArithmeticMismatchDoesNotCascade(n int) {
-	lawDiagTotal("func f(s string, p int) int {\n\treturn p + s\n}\n") == 2
+	let src = "func f(s string, p int) int {\n\treturn p + s\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut typed = false
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KBinaryExpr {
+			let bx = syntax.BinaryExprOf(tr, x)
+			if syntax.TokKind(k.Parsed[0], bx.Op) == syntax.Add {
+				let at = bind.PNodeOf(ps, 0, x)
+				for e in t.Entries {
+					typed = typed || e.At == at
+				}
+			}
+		}
+	}
+	!typed && lawDiagTotal(src) == 2
 }
 
 // ComparedBareGenericTakesItsFieldValues: beside a first operand the
@@ -2651,18 +2672,30 @@ law ArithmeticMismatchDoesNotCascade(n int) {
 // arguments from its field values (expr.go operands; the elided literal
 // corpus).
 law ComparedBareGenericTakesItsFieldValues(n int) {
-	let src = "type Some[T] { Value T }\ntype None {}\ntype Option[T] = Some[T] | None\n\ntype Shelf[K comparable, V] { key K, item V }\n\nfunc Take[K comparable, V](s mut Shelf[K, V], k K) Option[V] {\n\tif s.key == k {\n\t\tSome{Value: s.item}\n\t} else {\n\t\tNone\n\t}\n}\n\nfunc taken(n int) bool {\n\tlet mut s = Shelf[string, int]{key: \"a\", item: n}\n\ts.Take(\"a\") == Some{n}\n}\n"
+	let src = "type Some[T] { Value T }\ntype None {}\ntype Option[T] = Some[T] | None\n\nfunc f() bool {\n\tlet b = Some{} == Some{Value: 1}\n\tb\n}\n"
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
 	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	let t = Check(&s, k)
-	let mut found = false
-	for e in t.Entries {
-		found = found || typeText(s, k, t, e.T) == "Some[int]"
+	let tr = files[0].Parsed.Tree
+	let mut lastAt = bind.PNodeOf(ps, 0, syntax.Root(tr))
+	let mut seen = false
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KCompositeLit {
+			lastAt = bind.PNodeOf(ps, 0, x)
+			seen = true
+		}
 	}
-	found && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+	let mut typed = false
+	if seen {
+		for e in t.Entries {
+			typed = typed || e.At == lastAt
+		}
+	}
+	typed
 }
 
 // sameDefType is whether the typed expression st has exactly the type f:

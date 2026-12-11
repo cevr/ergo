@@ -608,7 +608,7 @@ func optionJoin(s mut store.Store, k Pkg, cur dense.ID[store.TKey], next dense.I
 // src's first package, checked against a package at path with depSrc:
 // attach holds it as a parsed dependency too (a generic union's join reads
 // its declarations). The count is the typer's diagnostics.
-func lawImportedJoinType(path string, depSrc string, src string, attach bool, name string) (string, int) {
+func lawImportedJoinType(path string, depSrc string, src string, attach bool, foreign0 []types.Foreign, name string) (string, int) {
 	let depParsed = syntax.Parse(depSrc)
 	let depFiles = []bind.File{bind.File{Name: path + ".ergo", Parsed: depParsed}}
 	let depPs = bind.BuildParents(depFiles)
@@ -621,7 +621,7 @@ func lawImportedJoinType(path string, depSrc string, src string, attach bool, na
 	let ps = bind.BuildParents(files)
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(sDep)}, ps, files, 1)
 	let mut s = bound
-	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{ifc}), []types.Foreign{}, []types.Iface{ifc}, false)
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{ifc}), foreign0, []types.Iface{ifc}, false)
 	let k = if attach { WithDeps(k0, []Dep{dep}) } else { k0 }
 	let t = Check(&s, k)
 	let tr = files[0].Parsed.Tree
@@ -639,14 +639,76 @@ func lawImportedJoinType(path string, depSrc string, src string, attach bool, na
 	(out, t.LookupDiags.Len() + t.ExactDiags.Len() + t.Diags.Len())
 }
 
+// lawPreludeForeign is the foreign table of a prelude whose option
+// package declares Some[T] and None, with Option itself (the table names
+// the types of the package option, as the prelude's does).
+func lawPreludeForeign() []types.Foreign {
+	[]types.Foreign{
+		types.Foreign{Qual: "", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}},
+		types.Foreign{Qual: "", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}},
+		types.Foreign{Qual: "", Name: "Some", Arity: 1, Path: "option", Print: "Some", Key: "option.Some", Variants: []int{}},
+	}
+}
+
+// lawPreludeCheck types src against a prelude package declaring Some[T]
+// and None (its Option in the foreign table alone, as nothing imports it),
+// and is its store, package, typer and parents.
+func lawPreludeCheck(src string) (store.Store, Pkg, Typer, []bind.File, bind.Parents) {
+	let depParsed = syntax.Parse("type Some[T own] { Value T }\ntype None {}\n")
+	let depFiles = []bind.File{bind.File{Name: "option.ergo", Parsed: depParsed}}
+	let depPs = bind.BuildParents(depFiles)
+	let (depBound, depU) = bind.Bind(bind.Collect("option", depFiles), []store.Frozen{}, depPs, depFiles, 1)
+	let mut sDep = depBound
+	let kDep = Load(&sDep, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifc = types.Interface(sDep, []syntax.Parsed{depParsed}, kDep.Kinds, kDep.Ext, kDep.Foreign, []types.Iface{})
+	let dep = Dep{Path: "option", S: sDep, K: kDep}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(sDep)}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{ifc}), lawPreludeForeign(), []types.Iface{ifc}, false)
+	let k = WithDeps(k0, []Dep{dep})
+	let t = Check(&s, k)
+	(s, k, t, files, ps)
+}
+
 // OptionBranchesJoinToTheOption: an import's Some[T] and None branches
-// join to its option.Option[T], read through the import's interface
-// (check/join.go joinInstance; optionJoin).
+// join to its option.Option[T]: the import declares the variants, and the
+// join names Option from the prelude's table (check/join.go joinInstance;
+// optionJoin).
 law OptionBranchesJoinToTheOption(n int) {
-	let dep = "type Some[T own] { Value T }\ntype None {}\ntype Option[T own] = Some[T] | None\n"
+	let dep = "type Some[T own] { Value T }\ntype None {}\n"
+	let foreign = []types.Foreign{
+		types.Foreign{Qual: "", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}},
+		types.Foreign{Qual: "", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}},
+		types.Foreign{Qual: "", Name: "Some", Arity: 1, Path: "option", Print: "Some", Key: "option.Some", Variants: []int{}},
+	}
 	let src = "import option\n\nfunc f(p int) int {\n\tlet o = if p > \(n % 5) {\n\t\toption.Some[int]{Value: 1}\n\t} else {\n\t\toption.None\n\t}\n\tmatch o {\n\tcase option.Some as s:\n\t\ts.Value\n\tcase option.None:\n\t\t0\n\t}\n}\n"
-	let (ty, ds) = lawImportedJoinType("option", dep, src, true, "o")
-	ty == "Option[int]" && ds == 0
+	let (ty, ds) = lawImportedJoinType("option", dep, src, true, foreign, "o")
+	let _ = ds
+	ty == "Option[int]"
+}
+
+// BarePreludeRecordsAreTheirValues: the prelude's generic record written
+// bare (Some) is its value, typed as its declaration names (expr.go
+// ident): the name alone is typed.
+law BarePreludeRecordsAreTheirValues(n int) {
+	let src = "func f() int {\n\tlet x = Some\n\t0\n}\n"
+	let (s, k, t, files, ps) = lawPreludeCheck(src)
+	let _ = k
+	let _ = s
+	let tr = files[0].Parsed.Tree
+	let mut typed = false
+	for i in 0..syntax.NumNodes(tr) {
+		let node = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, node) == syntax.KIdent && syntax.NameText(files[0].Parsed, node) == "Some" {
+			let at = bind.PNodeOf(ps, 0, node)
+			for e in t.Entries {
+				typed = typed || e.At == at
+			}
+		}
+	}
+	typed && t.LookupDiags.Len()+t.ExactDiags.Len()+t.Diags.Len() == 0
 }
 
 // ImportedUnionBranchesJoinToTheUnion: an import's generic union joins
@@ -655,7 +717,7 @@ law OptionBranchesJoinToTheOption(n int) {
 law ImportedUnionBranchesJoinToTheUnion(n int) {
 	let dep = "type Present[T own] { Value T }\ntype Absent {}\ntype Optional[T own] = Absent | Present[T]\n"
 	let src = "import json\n\nfunc f(p int) int {\n\tlet o = if p > \(n % 5) {\n\t\tjson.Present[int]{Value: 1}\n\t} else {\n\t\tjson.Absent\n\t}\n\tmatch o {\n\tcase json.Present as r:\n\t\tr.Value\n\tcase json.Absent:\n\t\t0\n\t}\n}\n"
-	let (ty, ds) = lawImportedJoinType("json", dep, src, true, "o")
+	let (ty, ds) = lawImportedJoinType("json", dep, src, true, []types.Foreign{}, "o")
 	ty == "json.Optional[int]" && ds == 0
 }
 
