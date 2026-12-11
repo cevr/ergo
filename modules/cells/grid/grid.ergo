@@ -4,11 +4,26 @@
 // host draws into a Grid, and a test reads one back.
 
 import strings
+import term
 import utf8
 
-// Pen is how a cell's rune shows: plainly, faint (a placeholder, a
-// disabled control), strong, or in reverse video (the focused control).
-type Pen = Normal{} | Faint{} | Strong{} | Inverse{}
+// Pen is how a cell's rune shows: its colours and attributes, a
+// term.Style. A monochrome host draws in four: plainly (Normal), faint (a
+// placeholder, a disabled control), strong, or in reverse video (the
+// focused control); a host that paints looks draws in any.
+type Pen { Style term.Style }
+
+// Normal is the plain pen: the terminal's colours, no attributes.
+let Normal = Pen{Style: term.Plain}
+
+// Faint is the dim pen: a placeholder, a disabled control.
+let Faint = Pen{Style: term.Style{..term.Plain, Dim: true}}
+
+// Strong is the bold pen.
+let Strong = Pen{Style: term.Style{..term.Plain, Bold: true}}
+
+// Inverse is the reverse-video pen: the focused control.
+let Inverse = Pen{Style: term.Style{..term.Plain, Reverse: true}}
 
 // Cell is one cell of the screen: one rune, as text, and its pen. A blank
 // cell is a space in the Normal pen.

@@ -8,6 +8,7 @@ import actor
 import github.com/cevr/ergo/modules/cells/grid
 import option
 import strings
+import term
 import time
 import ui
 import ui/layout
@@ -111,6 +112,24 @@ func semanticPen(a ui.Access, off bool) grid.Pen {
 		return grid.Strong
 	}
 	grid.Normal
+}
+
+// looked is pen p under look l on a terminal of depth d: a Fill that is
+// not transparent is its background, an Ink's colour that is not its
+// foreground, each as d quantizes it, and the Ink's bold, italic and
+// underline add to p's.
+func looked(p grid.Pen, l ui.Look, d term.Depth) grid.Pen {
+	let mut s = p.Style
+	if l.Fill.A != 0 {
+		s.Bg = d.Quantize(l.Fill)
+	}
+	if l.Ink.Color.A != 0 {
+		s.Fg = d.Quantize(l.Ink.Color)
+	}
+	s.Bold = s.Bold || l.Ink.Bold
+	s.Italic = s.Italic || l.Ink.Italic
+	s.Underline = s.Underline || l.Ink.Underline
+	grid.Pen{Style: s}
 }
 
 // cellsOf is how many cells text takes: a rune a cell.
