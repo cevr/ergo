@@ -9,7 +9,7 @@
     "task-ctx": [
       "sh",
       "-c",
-      "cd {root}/compiler && {bin:ergo} test --fresh --run PerTaskContextInheritsAndIsolatesSiblings ./nativert"
+      "cd {root}/compiler && {bin:ergo} test --fresh --run taskCtxSuite.PerTaskContextInheritsAndIsolatesSiblings ./nativert"
     ]
   },
   "mutants": [
