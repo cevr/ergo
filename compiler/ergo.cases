@@ -10,6 +10,7 @@ property main.CallConstraintRefusalsAreAtTheCallee tape h1:rlnomDBv2YRwZdG0nnW72
 property main.CheckAllAgreesWithParts tape h1:HD3cM0YWKstfoMEdyThG7lw5zXdxdGmtHqNNfjBsy8Q= -
 property main.CheckAllLintParsesOnlyWhatAnEditReaches tape h1:7iQiyECgyVkJGAvWVpB6DP7mkh4csBV3zMIna9xG9zs= -
 property main.CheckErrorsEndTheRoute tape h1:YY6tiDMJL/br4yd5BQFlwuZBOPua4aGpyWY0Ldafk6I= 1,8000000000000000
+property main.ClosureReturnedOverARowVariableRuns tape h1:hB5eMwRoEyv2fFrshWd4jWdkTgoiWkdCGaue6aB+bSY= 0,0,1
 property main.DerivedParseCallsAreTyped tape h1:GYIvACj2B7ck5aPRPO10zE2QRbDqyKH30d6omIPbkC4= -
 property main.ErrorValuesEscape tape h1:34IRPM8h9aDX9LQhGAQYi1kQr6fBiYjPstya49A4qgo= -
 property main.ErrorValuesEscape tape h1:BgdUJoqVrsbtnk4dGNY8hQpYHXNMzWMsBTNMQQjLufw= -
