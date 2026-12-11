@@ -1,6 +1,7 @@
 import compiler/syntax
 import slices
 import strconv
+import strings
 
 // Columns is the parse of src as syntax.Columns packs it: the token
 // columns, the rows, the extra pool, the comments and their groups, for
@@ -63,4 +64,73 @@ func FixLines(class string, offsets []int, lengths []int, texts []string) string
 		out = out + "\nfix " + class + " " + strconv.Itoa(offsets[i]) + " " + strconv.Itoa(lengths[i]) + " " + strconv.Quote(texts[i])
 	}
 	out
+}
+
+// fixLinesReadBack is whether the failure text of class, offsets, lengths
+// and texts ("S001 3 4 1 4 a message with spaces" plus FixLines) reads
+// back as that first line and that fix: one line per edit, each naming
+// class, with its offset, length and Go-quoted text unquoted.
+func fixLinesReadBack(class string, offsets []int, lengths []int, texts []string) bool {
+	let lines = strings.Split("S001 3 4 1 4 a message with spaces"+FixLines(class, offsets, lengths, texts), "\n")
+	if lines.Len() != offsets.Len()+1 || lines[0] != "S001 3 4 1 4 a message with spaces" {
+		return false
+	}
+	let mut ok = true
+	for i in 0..offsets.Len() {
+		let f = strings.SplitN(lines[i+1], " ", 5)
+		if f.Len() != 5 || f[0] != "fix" || f[1] != class {
+			return false
+		}
+		let off = strconv.Atoi(f[2]) catch {
+		case _:
+			return false
+		}
+		let size = strconv.Atoi(f[3]) catch {
+		case _:
+			return false
+		}
+		let t = strconv.Unquote(f[4]) catch {
+		case _:
+			return false
+		}
+		ok = ok && off == offsets[i] && size == lengths[i] && t == texts[i]
+	}
+	ok
+}
+
+// FixLinesRoundTrip: any fix FixLines writes reads back as the same class
+// and edits, and the error's own fields stay those of its first line, over
+// texts drawn from pieces mixing spaces, quotes, backslashes, newlines,
+// tabs, non-ASCII and invalid UTF-8 (seed n draws the edit count, each
+// offset, length and piece, for both classes). Mutant fixlines-class-dropped.
+law FixLinesRoundTrip(n int) {
+	let pieces = []string{"", " ", "let", "let mut", "\"", "\\", "\n", "\t", "é", "→", "\xff", "x :=", "`", "\\x20"}
+	let mut ok = true
+	for c in 0..2 {
+		let class = if c == 0 { "exact" } else { "suggested" }
+		let mut m = ((n+c*7919)%9973 + 9973) % 9973
+		let mut offs = []int{}
+		let mut lens = []int{}
+		let mut texts = []string{}
+		let count = 1 + m%4
+		m = (m*31 + 17) % 9973
+		for _ in 0..count {
+			m = (m*37 + 11) % 9973
+			let off = m % 1000
+			m = (m*37 + 11) % 9973
+			let size = m % 20
+			m = (m*37 + 11) % 9973
+			let npieces = m % 4
+			let mut text = ""
+			for _ in 0..npieces {
+				m = (m*37 + 11) % 9973
+				text = text + pieces[m%pieces.Len()]
+			}
+			offs = offs.Append(off)
+			lens = lens.Append(size)
+			texts = texts.Append(text)
+		}
+		ok = ok && fixLinesReadBack(class, offs, lens, texts)
+	}
+	ok
 }
