@@ -2,6 +2,7 @@ import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/eval
 import compiler/testexec
+import compiler/testplan
 import filepath
 import fs
 import fstest
@@ -374,7 +375,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		let label = targetTbl.Labels[int(tid)]
 		pkgLabels = pkgLabels.Append(label)
 		let sel = testexec.SelectObligations(obStore, pkgID, selSpec) catch {
-		case testexec.PatternError as pe:
+		case testplan.PatternError as pe:
 			emitTestError(opts.Json, 2, "invalid regex for "+pe.Flag+": "+pe.Reason)
 			return 2
 		}
