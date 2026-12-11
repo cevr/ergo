@@ -11,11 +11,17 @@ import strings
 // waits in the worker's queue and leaves when an answer frees a place.
 func MaxOpenCalls() int { 32 }
 
+// MaxCallsPerCell is how many calls one cell may make (the contract's
+// MAX_CALLS_PER_CELL); onStop settles a call past it as a failure the cell
+// can catch, and the call never leaves.
+func MaxCallsPerCell() int { 4096 }
+
 // State is what the worker knows between frames: whether a session is open,
 // the last sequence number it wrote, how many calls it has named, the open
 // calls by number (call ID "k<number>"; a table, so results may come in any
 // order), the calls waiting for a place, the open cells with the tools each
-// may call, the bindings defined so far, and whether a cell has run in this session.
+// may call, the calls each open cell has made, the bindings defined so far,
+// and whether a cell has run in this session.
 // It keeps no host frame once it has answered it: the log a restart replays
 // is the host's (a replay frame's frames, or Replay's history).
 type State {
@@ -25,6 +31,7 @@ type State {
 	Open     Map[int, OpenCall],
 	Queue    []Pending,
 	Cells    Map[string, []string],
+	Made     Map[string, int],
 	Bindings []string,
 	Ran      bool,
 }
@@ -37,7 +44,7 @@ type Pending { Cell string, Call VMCall }
 
 // NewState is the worker before its first frame.
 func NewState() State {
-	State{Opened: false, Seq: 0, Calls: 0, Open: Map[int, OpenCall]{}, Queue: []Pending{}, Cells: Map[string, []string]{}, Bindings: []string{}, Ran: false}
+	State{Opened: false, Seq: 0, Calls: 0, Open: Map[int, OpenCall]{}, Queue: []Pending{}, Cells: Map[string, []string]{}, Made: Map[string, int]{}, Bindings: []string{}, Ran: false}
 }
 
 func addBindings(s State, names []string) State {
@@ -236,8 +243,9 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 // onStop answers how a cell stopped: the text it printed, then its end, or
 // the calls it started. A call to a tool not in the cell's listing never
 // leaves: it is settled at once with the refusal as an error the cell can
-// catch, and the cell runs on. A call leaves while fewer than MaxOpenCalls
-// are open, else it waits in the queue.
+// catch, and the cell runs on. So is a call past the cell's
+// MaxCallsPerCell, with the words of Bun's worker. A call leaves while fewer
+// than MaxOpenCalls are open, else it waits in the queue.
 func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) needs VM {
 	let mut n = s
 	let mut out = frames
@@ -255,13 +263,19 @@ func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) need
 			if !slices.Contains(tools, c.Name) {
 				VM.Settle(c.N, false, json.Str{Value: "tools." + c.Name + " is not a tool here"})
 				refused = true
-			} else if n.Open.Len() < MaxOpenCalls() && n.Queue.Len() == 0 {
-				let (n2, o2) = send(n, out, cell, c)
-				n = n2
-				out = o2
-				sent = true
+			} else if maps.GetOr(n.Made, cell, 0) >= MaxCallsPerCell() {
+				VM.Settle(c.N, false, json.Str{Value: "More than " + strconv.Itoa(MaxCallsPerCell()) + " tool calls in one cell"})
+				refused = true
 			} else {
-				n.Queue = n.Queue.Append(Pending{Cell: cell, Call: c})
+				n.Made = n.Made.Put(cell, maps.GetOr(n.Made, cell, 0)+1)
+				if n.Open.Len() < MaxOpenCalls() && n.Queue.Len() == 0 {
+					let (n2, o2) = send(n, out, cell, c)
+					n = n2
+					out = o2
+					sent = true
+				} else {
+					n.Queue = n.Queue.Append(Pending{Cell: cell, Call: c})
+				}
 			}
 		}
 		if sent {
@@ -281,6 +295,44 @@ func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) need
 	case StopFault as f:
 		emit(dropCell(n, cell), out, cell, Ended{Ok: false, Value: json.Str{Value: "WorkerFault: the VM answered " + f.State}, Values: []json.Value{}, Bindings: []string{}, Lost: []string{}})
 	}
+}
+
+// ACellMakesAtMostMaxCallsPerCell: a cell that starts MaxCallsPerCell+extra
+// calls sends MaxOpenCalls of them and queues the rest of its first
+// MaxCallsPerCell; each call past them is settled at once as a failure with
+// the words of Bun's worker, never leaves, and the cell runs on. After the
+// cell is cut, a cell of the same name sends its call: the count went with
+// the cell.
+law ACellMakesAtMostMaxCallsPerCell(extra int where 0 <= extra && extra <= 40) {
+	let vm = NewScripted()
+	let start = []HostFrame{
+		OpenFrame{Session: "s", Clock: 0, Seed: 1},
+		EvalFrame{Cell: "c", Code: "start t " + strconv.Itoa(MaxCallsPerCell()+extra), Tools: []string{"t"}},
+	}
+	let (s1, out) = runFrames(vm, NewState(), start)
+	let words = "More than " + strconv.Itoa(MaxCallsPerCell()) + " tool calls in one cell"
+	let done = vm.Done.Get()
+	let mut failed = 0
+	for n in maps.Keys(done) {
+		match done.Get(n) {
+		case option.Some[(bool, json.Value)] as r:
+			let (ok, value) = r.Value
+			if !ok && text(value) == words {
+				failed = failed + 1
+			}
+		case option.None:
+		}
+	}
+	let (_, again) = runFrames(vm, s1, []HostFrame{
+		CutFrame{Cell: "c", Reason: "waiting"},
+		EvalFrame{Cell: "c", Code: "start t 1", Tools: []string{"t"}},
+	})
+		callOutIDs(out).Len() == MaxOpenCalls() &&
+		s1.Open.Len()+s1.Queue.Len() == MaxCallsPerCell() &&
+		done.Len() == extra &&
+		failed == extra &&
+		!endsIn(out, "c") &&
+		callOutIDs(again).Len() == 1
 }
 
 // ranACell reports whether the session has had a cell.
@@ -334,10 +386,12 @@ func refill(s State, frames []Frame) (State, []Frame) {
 	(n, out)
 }
 
-// dropCell forgets the cell, its open calls and its queued calls.
+// dropCell forgets the cell, its count of calls, its open calls and its
+// queued calls.
 func dropCell(s State, cell string) State {
 	let mut n = s
 	n.Cells = s.Cells.Delete(cell)
+	n.Made = s.Made.Delete(cell)
 	n.Open = maps.Filter(s.Open, func(_ int, c OpenCall) bool { c.Cell != cell })
 	let mut queue = []Pending{}
 	for p in s.Queue {
@@ -988,10 +1042,15 @@ func endedFailed(fs []Frame, cell string) bool {
 }
 
 // sameState reports whether a and b hold the same session, numbers, open
-// calls, queue, open cells, and whether a cell has run.
+// calls, queue, open cells, calls each cell made, and whether a cell has run.
 func sameState(a State, b State) bool {
-	if a.Opened != b.Opened || a.Seq != b.Seq || a.Calls != b.Calls || a.Open.Len() != b.Open.Len() || a.Queue.Len() != b.Queue.Len() || a.Cells.Len() != b.Cells.Len() || !slices.Equal(a.Bindings, b.Bindings) || a.Ran != b.Ran {
+	if a.Opened != b.Opened || a.Seq != b.Seq || a.Calls != b.Calls || a.Open.Len() != b.Open.Len() || a.Queue.Len() != b.Queue.Len() || a.Cells.Len() != b.Cells.Len() || a.Made.Len() != b.Made.Len() || !slices.Equal(a.Bindings, b.Bindings) || a.Ran != b.Ran {
 		return false
+	}
+	for cell in maps.Keys(a.Made) {
+		if maps.GetOr(a.Made, cell, -1) != maps.GetOr(b.Made, cell, -1) {
+			return false
+		}
 	}
 	for k in maps.Keys(a.Open) {
 		let none = OpenCall{Cell: "?", N: -1}
