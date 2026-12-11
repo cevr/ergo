@@ -13,6 +13,8 @@ property main.CallConstraintRefusalsAreAtTheCallee tape h1:rlnomDBv2YRwZdG0nnW72
 property main.CheckAllAgreesWithParts tape h1:HD3cM0YWKstfoMEdyThG7lw5zXdxdGmtHqNNfjBsy8Q= -
 property main.CheckAllLintParsesOnlyWhatAnEditReaches tape h1:7iQiyECgyVkJGAvWVpB6DP7mkh4csBV3zMIna9xG9zs= -
 property main.CheckErrorsEndTheRoute tape h1:YY6tiDMJL/br4yd5BQFlwuZBOPua4aGpyWY0Ldafk6I= 1,8000000000000000
+property main.DecodeRowEscapes tape h1:a0L1sKQSqxQvXHysJokiGJF+/Zzlc2mBBS34wF7kdEY= -
+property main.DecodeRowEscapes tape h1:EJl9phJZxHARzi31mcgcJ932tXR+Ba2imhQlM9mpkMw= -
 property main.ConstInContextTakesItsType tape h1:pCLPElOBilZ+MZtpkZQkE8vDW5waIb4QEWvxwNwXAjg= 1,1
 property main.ClosureReturnedOverARowVariableRuns tape h1:hB5eMwRoEyv2fFrshWd4jWdkTgoiWkdCGaue6aB+bSY= 0,0,1
 property main.DerivedParseCallsAreTyped tape h1:GYIvACj2B7ck5aPRPO10zE2QRbDqyKH30d6omIPbkC4= -
@@ -74,6 +76,9 @@ property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:gZz9ia8h+fdJ2ZJS6QpNPu
 property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:imk3yUoNLVsyKXRp5c/VSCn394XmyMXTyNZKJS3rGwM= -
 property main.WarmLintIsFreshLint tape h1:AENNVMi8Upzi+ULp/AaUGQdonlSNvQgeo1jQCNY9FVU= -
 property main.WarmLintIsFreshLint tape h1:Nok5M4sg6oIZTQE1Wiv8GS8sKm0KDIs7shd1OgBi2BE= 19bb8c7e0389b4,0,80,0,7
+property main.WithBlockFailuresEscape tape h1:rUjReR/62yNbYf0iL+EudOJs7mX9TmhxBrF41NAUCBY= 0,1
+property main.WithBlockFailuresEscape tape h1:gjqHbpR9P8+lYtybVLXVL6l+TSleRqmxJ5OhtNDDwSE= 0,1
+property main.WithDischarge tape h1:gI7/qzHSuhKupnbWz0eMKlCZNtVMdJRlanHFuUAHxD0= 0,1
 property main.WiredRowIsSimple tape h1:GPyS7hTRchGq0ry1qnHj2rh1gDKjf6Z58sfTiVuK0qk= -
 property main.WiredRowIsSimple tape h1:ifATqAo16ofwJYlQh/yVLHAWotYFmUPpb1Gn+GNZFmM= -
 property main.WiredRowIsSimple tape h1:pbmiFlOaSNf+DqaGJPNs0q0gZy899QS0lOsmkYFjK9Q= -
