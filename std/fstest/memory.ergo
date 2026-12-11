@@ -781,6 +781,63 @@ law AppendConcatenates(path string, a string, b string) {
 	try m.ReadFile(path) == a+b
 }
 
+// AppendsKeepOrder: each append adds its text after every text appended
+// before it, so a read of a log is the written text and then the texts in
+// the order they were appended, not the parts list's order (last first).
+law AppendsKeepOrder(written string, first string, second string) {
+	let m = NewMemory()
+	try m.WriteFile("log", written)
+	try m.AppendFile("log", first)
+	try m.AppendFile("log", second)
+	try m.ReadFile("log") == written+first+second
+}
+
+// AppendAddsOnePart: an append puts its text in front of the file's parts
+// and copies none of them: the text a write gave stays as it is, and the
+// parts are the appended text and then the parts the file had, a list the
+// append shares rather than rebuilds. So a log of n appends copies O(n)
+// bytes, where adding each text to the whole file would copy the file
+// again each time (FU-FSTEST-APPEND). A read never shows the copy, so the
+// law reads the entry the append left.
+law AppendAddsOnePart(written string, more string) {
+	let m = NewMemory()
+	try m.WriteFile("log", written)
+	try m.AppendFile("log", more)
+	let (kept, parts) = appended(m, "log")
+	kept == written && onePart(parts, more)
+}
+
+// appended is the text and the parts of the file at path as the tree
+// holds them, before a read joins them.
+func appended(m Memory, path string) (string, parts) {
+	match look(m, path) {
+	case Taken as p:
+		return (p.At.Text, p.At.More)
+	case NoParent, UnderFile, Free:
+	}
+	("", NoParts)
+}
+
+// onePart reports whether parts is exactly one part, whose text is text.
+func onePart(parts parts, text string) bool {
+	match parts {
+	case Part as p:
+		p.Text == text && noParts(p.Before)
+	case NoParts:
+		false
+	}
+}
+
+// noParts reports whether parts is the empty list.
+func noParts(parts parts) bool {
+	match parts {
+	case NoParts:
+		true
+	case Part:
+		false
+	}
+}
+
 // ModeIsKept: after WriteFileMode(path, text, fs.Private()) succeeds,
 // a later WriteFile and AppendFile keep the mode (fs.Writes, ModeIsKept).
 law ModeIsKept(path string, text string, more string) {

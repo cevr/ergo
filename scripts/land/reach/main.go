@@ -444,7 +444,9 @@ func (g *graph) closure(touched map[string]bool) map[string]bool {
 		p := queue[0]
 		queue = queue[1:]
 		for importer := range g.importers[p] {
-			if !seen[importer] {
+			// A fixture folder that imports a package is not one of its
+			// importers: testdata is never a package (inTestdata).
+			if !seen[importer] && !inTestdata(importer) {
 				seen[importer] = true
 				queue = append(queue, importer)
 			}
@@ -476,10 +478,16 @@ func changed(root, rng string) ([]string, error) {
 }
 
 // The memory a reach line runs in: a check fits in 8G; the selfhostcheck and
-// nb2agree lines build the compiler end to end and get 24G.
+// nb2agree lines build the compiler end to end and get 24G, and so does a
+// package check of more than bigCheck packages. One ergo check process holds
+// every package it checks: the check of the compiler's 123 packages peaked at
+// 13.06 GB cold (Landing 504, 6 threads, cgroup memory.peak), about 106 MB a
+// package, and 8G killed it (exit 137) at Landing 503. At that rate 8G holds
+// about 75 packages; bigCheck keeps a margin below it.
 const (
 	checkMemory = "8G"
 	heavyMemory = "24G"
+	bigCheck    = 64
 )
 
 // scope wraps an emitted line in the kernel memory scope it runs in, so no
@@ -487,12 +495,17 @@ const (
 // that names its own MemoryMax keeps it: the row's scope is the narrower
 // truth, and a scope wrapped in another collides with its parent's unit.
 func scope(line string) string {
-	if strings.Contains(line, "MemoryMax=") {
-		return line
-	}
 	mem := checkMemory
 	if strings.Contains(line, "selfhostcheck") || strings.Contains(line, "nb2agree") {
 		mem = heavyMemory
+	}
+	return scopeIn(line, mem)
+}
+
+// scopeIn wraps line in a scope of mem, unless it names its own MemoryMax.
+func scopeIn(line, mem string) string {
+	if strings.Contains(line, "MemoryMax=") {
+		return line
 	}
 	return "systemd-run --user --scope -q -p MemoryMax=" + mem +
 		" -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 " + line
@@ -520,7 +533,11 @@ func packageChecks(g *graph, dirs []string, ergoBin string) []string {
 	for _, key := range keys {
 		pkgs := byModule[key]
 		sort.Strings(pkgs)
-		out = append(out, scope("env CI=1 "+shellQuote(ergoBin)+" check "+strings.Join(pkgs, " ")))
+		mem := checkMemory
+		if len(pkgs) > bigCheck {
+			mem = heavyMemory
+		}
+		out = append(out, scopeIn("env CI=1 "+shellQuote(ergoBin)+" check "+strings.Join(pkgs, " "), mem))
 	}
 	return out
 }

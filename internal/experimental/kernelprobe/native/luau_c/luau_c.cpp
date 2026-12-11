@@ -2,6 +2,7 @@
 #include "lua.h"
 #include "lualib.h"
 #include "luacode.h"
+#include "Luau/Parser.h"
 
 #include <algorithm>
 #include <atomic>
@@ -137,6 +138,60 @@ public:
         if (!parse_value(out)) return false;
         skip_ws();
         return pos_ == src_.size();
+    }
+
+    // The cursor: a reader that walks the text a value at a time and builds
+    // no tree of what it passes (a restore's bindings, SnapReader).
+    size_t pos() const { return pos_; }
+    void seek(size_t at) { pos_ = at; }
+    char peek() {
+        skip_ws();
+        return pos_ < src_.size() ? src_[pos_] : '\0';
+    }
+    bool eat(char c) {
+        if (peek() != c) return false;
+        ++pos_;
+        return true;
+    }
+    bool string(std::string& out) {
+        skip_ws();
+        return parse_string(out);
+    }
+    // key reads a member's key and its colon.
+    bool key(std::string& out) { return string(out) && eat(':'); }
+    bool value(JsonVal& out) { return parse_value(out); }
+    // skip passes one value as parse_value would read it, building nothing.
+    bool skip() {
+        char c = peek();
+        if (c == '[' || c == '{') {
+            char close = c == '[' ? ']' : '}';
+            ++pos_;
+            if (eat(close)) return true;
+            for (;;) {
+                if (c == '{') {
+                    std::string k;
+                    if (!key(k)) return false;
+                }
+                if (!skip()) return false;
+                if (eat(close)) return true;
+                if (!eat(',')) return false;
+            }
+        }
+        if (c == '"') {
+            std::string s;
+            return parse_string(s);
+        }
+        JsonVal v;
+        return parse_value(v);
+    }
+    // whole says the text is one value and nothing after it, as parse
+    // would read it, building nothing.
+    bool whole() {
+        size_t at = pos_;
+        pos_ = 0;
+        bool ok = skip() && peek() == '\0' && pos_ == src_.size();
+        pos_ = at;
+        return ok;
     }
 private:
     std::string src_;
@@ -1445,13 +1500,23 @@ struct kp_session {
     int ids_ref = 0;             // weak table object -> deterministic id, for tostring
     int runner_ref = 0;          // the prelude's cell runner
     int handle_ref = 0;          // the prelude's call handle metatable
+    int call_handle_ref = LUA_NOREF; // the prelude's CallHandle: a held call's live handle
+    int data_handles_ref = LUA_NOREF; // the prelude's set of handle metatables a snapshot stores as data (CallHandle, ShellHandle, SubagentHandle)
+    int ledgers_ref = LUA_NOREF; // the prelude's ledgers: a cut cell's maps in flight, as text
     int store_ref = 0;           // the cells' global store
+    int kernel_ref = LUA_NOREF;  // the kernel table, whose clock an eval may give
     int next_id = 0;
     int64_t next_call = 0;
     // left is the nanoseconds of compute the cell has left (-1: no bound),
     // ms the bound its start was given.
-    struct Cell { lua_State* T; int ref; std::vector<std::string> bound; int64_t left = -1; int64_t ms = 0; };
+    // A cell's listing: whether its eval gave one (listed), the tools and
+    // the withheld tools as the eval gave them, and the Lua table l_listing
+    // made of them at the cell's first use (listing_ref, freed with the cell).
+    struct Cell { lua_State* T; int ref; std::vector<std::string> bound; int64_t left = -1; int64_t ms = 0; bool listed = false; JsonVal tools = JsonVal::make_arr(); JsonVal withheld = JsonVal::make_arr(); int listing_ref = LUA_NOREF; };
     std::map<std::string, Cell> cells;
+    // The files each open cell attached (l_attach), each once as named, in
+    // the order first named; dropped with the cell.
+    std::map<std::string, std::vector<std::string>> attached;
     lua_State* running = nullptr; // the cell thread being resumed, if any
     std::string running_cell;
     bool waiting = false;         // the running cell yielded to wait on its calls
@@ -1462,10 +1527,166 @@ struct kp_session {
     int64_t bound_ms = 0;         // the running cell's bound, for the words that end it
     JsonVal outbox = JsonVal::make_arr(); // calls the running cell started since it last stopped
     std::map<int64_t, std::pair<bool, JsonVal>> results;
+    std::set<int64_t> held;      // the results that are held calls (kp_cell_settle_held)
     std::vector<std::string> output;
+    // What a cell under limits.outputChars kept of its print: the head still
+    // free (head_left bytes), and once a line did not fit (spilled), its
+    // last lines (tail from front, at most bound bytes) and the bytes it
+    // dropped between (omitted). The head leaves at each stop in output; the
+    // tail leaves when the cell ends.
+    struct Kept {
+        size_t bound = 0;
+        size_t head_left = 0;
+        bool spilled = false;
+        std::vector<std::string> tail;
+        size_t front = 0;
+        size_t tail_bytes = 0;
+        size_t omitted = 0;
+    };
+    std::map<std::string, Kept> kept;
+    // The VM's bytes (session_alloc counts each block Luau asks for) and the
+    // most it may hold: the session's heap limit.
+    size_t heap_used = 0;
+    size_t heap_limit = 0;
+    // The declarations of each cell (kp_cell_start): its top-level
+    // `function NAME(...) ... end` and `NAME = function(...) ... end` of a
+    // global NAME whose function reads no local of the cell, each with its
+    // source text and the line its function starts on (a declaration is used
+    // by the first write of NAME it made). declared holds the globals whose
+    // value is still the function a declaration made, with its source (and a
+    // reference to the function): every other write of the name drops it.
+    struct Declaration { std::string name; int line; std::string code; bool used; };
+    std::map<std::string, std::vector<Declaration>> declarations;
+    struct Declared { std::string code; int ref; };
+    std::map<std::string, Declared> declared;
 };
 
 namespace {
+
+// KP_DEFAULT_HEAP_BYTES is a session's heap limit when the host names none:
+// twice the most the host keeps of a session (MAX_SNAPSHOT_BYTES, 256 MiB),
+// so a VM past it could not be stored anyway.
+constexpr size_t KP_DEFAULT_HEAP_BYTES = size_t(512) << 20;
+
+// session_alloc is the session VM's allocator: it counts the VM's bytes and
+// refuses (nullptr) a request that would take them past the session's heap
+// limit; a free always succeeds. Luau raises a refused request as its memory
+// error (LUA_ERRMEM, "not enough memory"), which this build throws as a C++
+// exception (LUA_USE_LONGJMP is 0).
+void* session_alloc(void* ud, void* ptr, size_t osize, size_t nsize) {
+    auto* s = static_cast<kp_session*>(ud);
+    if (!ptr) osize = 0;
+    if (nsize == 0) {
+        std::free(ptr);
+        s->heap_used -= osize;
+        return nullptr;
+    }
+    if (nsize > osize && s->heap_used - osize + nsize > s->heap_limit) return nullptr;
+    void* p = std::realloc(ptr, nsize);
+    if (!p) return nullptr;
+    s->heap_used = s->heap_used - osize + nsize;
+    return p;
+}
+
+std::string heap_limit_message(kp_session* s) {
+    return "HeapLimit: the session's VM is at its " + std::to_string(s->heap_limit >> 20) + " MiB limit";
+}
+
+// The entries that touch the VM outside a cell run their body as a protected
+// call (lua_cpcall of a C function, given its arguments as a light userdata):
+// a memory error there unwinds to the entry, which answers what it could do,
+// never an abort. A C++ try/catch would leave the thread's call state where
+// the error found it; lua_cpcall restores it.
+int l_full_collect(lua_State* L) {
+    lua_gc(L, LUA_GCCOLLECT, 0);
+    return 0;
+}
+
+// CellPrep is a cell's bytecode and what l_cell_prepare made of it on the
+// session thread: the cell's thread (referenced) and its loaded chunk
+// (referenced), or the load's error.
+struct CellPrep {
+    const char* bc;
+    size_t bc_size;
+    lua_State* T;
+    int ref;
+    int chunk_ref;
+    std::string err;
+    bool loaded;
+};
+
+int l_cell_prepare(lua_State* L) {
+    auto* c = static_cast<CellPrep*>(lua_touserdata(L, 1));
+    lua_pop(L, 1);
+    c->T = lua_newthread(L);
+    c->ref = lua_ref(L, -1);
+    lua_pop(L, 1);
+    if (!c->bc) return 0;
+    if (luau_load(L, "=cell", c->bc, c->bc_size, 0) != 0) {
+        if (lua_isstring(L, -1)) c->err = lua_tostring(L, -1);
+        return 0;
+    }
+    c->chunk_ref = lua_ref(L, -1);
+    c->loaded = true;
+    return 0;
+}
+
+// SnapOne is one binding of a snapshot: l_snapshot_one appends its
+// encoding to out (ok) or says why not.
+struct SnapOne {
+    kp_session* s;
+    const std::string* name;
+    std::string* out;
+    bool ok;
+    std::string why;
+    bool declared = false;  // stored as its declaration's source
+};
+
+int l_snapshot_one(lua_State* L);
+
+// RestoreOne is one binding of a restore: l_restore_one defines it in the
+// store when it can read its value (ok). The value is a tree (value) or the
+// text in at from (value null).
+struct RestoreOne {
+    kp_session* s;
+    const std::string* name;
+    const JsonVal* value;
+    JsonParser* in;
+    size_t from;
+    bool ok;
+};
+
+int l_restore_one(lua_State* L);
+
+// SessionInit is what l_session_init makes a session's VM from.
+struct SessionInit {
+    kp_session* s;
+    const char* session_id;
+    int64_t clock_ms;
+    int64_t seed;
+};
+int l_session_init(lua_State* L);
+
+// protect runs f(ud) as a protected call on L and answers its status (0:
+// it returned); a failure's error value is dropped.
+int protect(lua_State* L, lua_CFunction f, void* ud) {
+    int top = lua_gettop(L);
+    int rc = lua_cpcall(L, f, ud);
+    lua_settop(L, top);
+    return rc;
+}
+
+// collect runs a full collection, so the next cell does not start at the
+// limit after one that reached it. A collection may itself allocate (a
+// shrunk string table), so it runs protected too, with the limit lifted for
+// its run: the protected call allocates its closure, and a VM left at its
+// limit could otherwise never collect.
+void collect(kp_session* s) {
+    size_t limit = s->heap_limit;
+    s->heap_limit = SIZE_MAX;
+    protect(s->L, l_full_collect, nullptr);
+    s->heap_limit = limit;
+}
 
 kp_session* session_of(lua_State* L) {
     return static_cast<kp_session*>(lua_callbacks(L)->userdata);
@@ -1511,6 +1732,40 @@ int l_session_tostring(lua_State* L) {
     return 1;
 }
 
+// keep_line keeps one printed line of a cell under an output bound: in the
+// head while it fits, else at the tail's end; the tail then drops whole lines
+// from its front while it is over the bound, and a single line over it keeps
+// its last bytes from a UTF-8 boundary. What it drops it counts.
+void keep_line(kp_session* s, kp_session::Kept& k, std::string line) {
+    if (!k.spilled && line.size() <= k.head_left) {
+        k.head_left -= line.size();
+        s->output.push_back(std::move(line));
+        return;
+    }
+    k.spilled = true;
+    k.tail_bytes += line.size();
+    k.tail.push_back(std::move(line));
+    while (k.tail_bytes > k.bound && k.tail.size() - k.front > 1) {
+        std::string& first = k.tail[k.front];
+        k.tail_bytes -= first.size();
+        k.omitted += first.size();
+        std::string().swap(first);
+        ++k.front;
+    }
+    if (k.tail_bytes > k.bound) {
+        std::string& only = k.tail[k.front];
+        size_t cut = k.tail_bytes - k.bound;
+        while (cut < only.size() && (static_cast<unsigned char>(only[cut]) & 0xC0) == 0x80) ++cut;
+        only.erase(0, cut);
+        k.tail_bytes -= cut;
+        k.omitted += cut;
+    }
+    if (k.front > 64 && k.front * 2 > k.tail.size()) {
+        k.tail.erase(k.tail.begin(), k.tail.begin() + static_cast<std::ptrdiff_t>(k.front));
+        k.front = 0;
+    }
+}
+
 int l_session_print(lua_State* L) {
     kp_session* s = session_of(L);
     int n = lua_gettop(L);
@@ -1523,8 +1778,127 @@ int l_session_print(lua_State* L) {
         lua_pop(L, 1);
     }
     line.push_back('\n');
-    s->output.push_back(std::move(line));
+    auto k = s->running ? s->kept.find(s->running_cell) : s->kept.end();
+    if (k == s->kept.end()) {
+        s->output.push_back(std::move(line));
+        return 0;
+    }
+    keep_line(s, k->second, std::move(line));
     return 0;
+}
+
+// l_attach is the cells' attach(path, ...), as Bun's makeAttach: each path a
+// non-empty string, recorded once a cell in the order first named (the
+// worker makes each absolute), at most 32 a cell; it answers the
+// confirmation the cell reads. Whether a file is an image is the host's to
+// decide after the cell.
+int l_attach(lua_State* L) {
+    kp_session* s = session_of(L);
+    int n = lua_gettop(L);
+    if (n == 0) luaL_error(L, "attach takes one or more image paths");
+    std::vector<std::string> named;
+    for (int i = 1; i <= n; ++i) {
+        size_t len = 0;
+        const char* p = lua_type(L, i) == LUA_TSTRING ? lua_tolstring(L, i, &len) : nullptr;
+        if (!p || len == 0) luaL_error(L, "attach takes image paths as strings");
+        named.emplace_back(p, len);
+    }
+    if (!s || !s->running || s->cells.find(s->running_cell) == s->cells.end()) luaL_error(L, "attach from a cell that has ended");
+    std::vector<std::string>& list = s->attached[s->running_cell];
+    for (const auto& p : named) {
+        if (std::find(list.begin(), list.end(), p) != list.end()) continue;
+        if (list.size() >= 32) luaL_error(L, "More than 32 images attached in one cell");
+        list.push_back(p);
+    }
+    std::string answer = "attached " + std::to_string(named.size()) + (named.size() == 1 ? " image: " : " images: ");
+    for (size_t i = 0; i < named.size(); ++i) {
+        if (i > 0) answer += ", ";
+        answer += named[i];
+    }
+    lua_pushlstring(L, answer.data(), answer.size());
+    return 1;
+}
+
+// forget_declared drops the declaration a global's value was made by.
+void forget_declared(lua_State* L, kp_session* s, const std::string& name) {
+    auto d = s->declared.find(name);
+    if (d == s->declared.end()) return;
+    lua_unref(L, d->second.ref);
+    s->declared.erase(d);
+}
+
+// note_declared records the write of global name (the value at index value):
+// a function the running cell's declaration of name made, at the line its
+// function starts on, keeps that declaration's source; any other value
+// drops the name's record.
+void note_declared(lua_State* L, kp_session* s, const std::string& name, int value) {
+    forget_declared(L, s, name);
+    if (!s->running || !lua_isLfunction(L, value)) return;
+    auto cell = s->declarations.find(s->running_cell);
+    if (cell == s->declarations.end()) return;
+    lua_Debug ar;
+    lua_pushvalue(L, value);
+    int known = lua_getinfo(L, -1, "s", &ar);
+    lua_pop(L, 1);
+    if (!known) return;
+    for (auto& d : cell->second) {
+        if (d.used || d.name != name || d.line != ar.linedefined) continue;
+        d.used = true;
+        lua_pushvalue(L, value);
+        s->declared[name] = kp_session::Declared{d.code, lua_ref(L, -1)};
+        lua_pop(L, 1);
+        return;
+    }
+}
+
+// OuterLocals finds a read or write of a local of an enclosing function
+// (functionDepth below depth) in a function's body.
+struct OuterLocals : Luau::AstVisitor {
+    size_t depth;
+    bool found = false;
+    explicit OuterLocals(size_t d) : depth(d) {}
+    bool visit(Luau::AstExprLocal* e) override {
+        if (e->local->functionDepth < depth) found = true;
+        return false;
+    }
+};
+
+// declarations_of collects a cell's declarations (kp_session::declarations)
+// with Luau's own parser; a chunk that does not parse declares nothing. A
+// function that reads a local of its cell is no declaration: its text does
+// not hold that local (whether the compiler made it an upvalue or folded it
+// as a constant).
+std::vector<kp_session::Declaration> declarations_of(const std::string& src) {
+    std::vector<kp_session::Declaration> out;
+    Luau::Allocator alloc;
+    Luau::AstNameTable names(alloc);
+    Luau::ParseResult r = Luau::Parser::parse(src.data(), src.size(), names, alloc);
+    if (!r.errors.empty() || !r.root) return out;
+    std::vector<size_t> lines{0};
+    for (size_t i = 0; i < src.size(); ++i) {
+        if (src[i] == '\n') lines.push_back(i + 1);
+    }
+    auto offset = [&](const Luau::Position& p) {
+        return p.line < lines.size() ? std::min(lines[p.line] + p.column, src.size()) : src.size();
+    };
+    for (Luau::AstStat* st : r.root->body) {
+        Luau::AstExprGlobal* g = nullptr;
+        Luau::AstExprFunction* f = nullptr;
+        if (auto* fs = st->as<Luau::AstStatFunction>()) {
+            g = fs->name->as<Luau::AstExprGlobal>();
+            f = fs->func;
+        } else if (auto* as = st->as<Luau::AstStatAssign>(); as && as->vars.size == 1 && as->values.size == 1) {
+            g = as->vars.data[0]->as<Luau::AstExprGlobal>();
+            f = as->values.data[0]->as<Luau::AstExprFunction>();
+        }
+        if (!g || !f) continue;
+        OuterLocals outer{f->functionDepth};
+        f->visit(&outer);
+        if (outer.found) continue;
+        size_t from = offset(st->location.begin), to = offset(st->location.end);
+        out.push_back(kp_session::Declaration{g->name.value, static_cast<int>(f->location.begin.line + 1), src.substr(from, to - from), false});
+    }
+    return out;
 }
 
 // l_global_newindex stores a global the cells write and names it as a binding
@@ -1550,6 +1924,7 @@ int l_global_newindex(lua_State* L) {
             if (!known) bound.push_back(name);
         }
     }
+    if (lua_type(L, 2) == LUA_TSTRING) note_declared(L, s, lua_tostring(L, 2), 3);
     return 0;
 }
 
@@ -1584,7 +1959,9 @@ int l_startcall(lua_State* L) {
     return 1;
 }
 
-// l_take(n) is nil while call n has no result, else ok and the value (once).
+// l_take(n) is nil while call n has no result, else ok and the value (once),
+// and true when the call is held: the host keeps it running as a handle, and
+// the value is {"held":HANDLE,"error":WORDS,"tool":NAME}.
 int l_take(lua_State* L) {
     kp_session* s = session_of(L);
     int64_t n = static_cast<int64_t>(luaL_checknumber(L, 1));
@@ -1596,7 +1973,9 @@ int l_take(lua_State* L) {
     lua_pushboolean(L, it->second.first ? 1 : 0);
     push_json(L, it->second.second);
     s->results.erase(it);
-    return 2;
+    bool held = s->held.erase(n) > 0;
+    lua_pushboolean(L, held ? 1 : 0);
+    return 3;
 }
 
 // l_yieldwait stops the cell until its caller resumes it.
@@ -1619,13 +1998,39 @@ int l_cellkey(lua_State* L) {
     return 1;
 }
 
+// l_listing is the running cell's listing, { tools = {...}, withheld =
+// {...} } as its eval gave them, one table per cell made at its first use;
+// nil when no cell runs or the cell's eval gave no listing (every name is
+// then a call, as before listings reached the VM).
+int l_listing(lua_State* L) {
+    kp_session* s = session_of(L);
+    auto it = s->cells.find(s->running_cell);
+    if (!s->running || it == s->cells.end() || !it->second.listed) {
+        lua_pushnil(L);
+        return 1;
+    }
+    if (it->second.listing_ref != LUA_NOREF) {
+        lua_getref(L, it->second.listing_ref);
+        return 1;
+    }
+    lua_createtable(L, 0, 2);
+    push_json(L, it->second.tools);
+    lua_setfield(L, -2, "tools");
+    push_json(L, it->second.withheld);
+    lua_setfield(L, -2, "withheld");
+    it->second.listing_ref = lua_ref(L, -1);
+    it->second.tools = JsonVal::make_arr();
+    it->second.withheld = JsonVal::make_arr();
+    return 1;
+}
+
 // The prelude: tools.NAME(args) starts a call and waits for it; tools.start.NAME
 // starts one and returns its handle; tools.all(handles) and tools.await(handle)
 // wait. The runner runs a cell's chunk, then settles every call the cell
 // started, and ends on every value it returned, in order, with each handle
 // in them replaced by the call's result.
 const char* SESSION_PRELUDE = R"lua(
-local yieldwait, startcall, take, cellkey = ...
+local yieldwait, startcall, take, cellkey, listing, jsontext = ...
 local Handle = {}
 local byCell = {}
 local function start(name, mode, ...)
@@ -1641,11 +2046,27 @@ local function start(name, mode, ...)
 end
 local function settle(h)
     if h.done then return end
-    local ok, v = take(h.n)
+    local ok, v, held = take(h.n)
     if ok ~= nil then
         h.done = true
         h.ok = ok
         h.value = v
+        h.held = held
+    end
+end
+-- tools.map's items each run in their own coroutine, and the map is their
+-- scheduler: mapTask[co] is the ledger of the map whose item co is. An
+-- item's wait yields WAIT to its map (a nested map's wait is its own item's,
+-- so it reaches the outer map); any other code waits with the cell
+-- (yieldwait, which a coroutine of the cell's own still may not call).
+local mapTask = setmetatable({}, { __mode = "k" })
+local WAIT = {}
+local running, yield = coroutine.running, coroutine.yield
+local function waitOnce()
+    if mapTask[running()] then
+        yield(WAIT)
+    else
+        yieldwait()
     end
 end
 local function await(hs)
@@ -1656,16 +2077,115 @@ local function await(hs)
             if not h.done then all = false end
         end
         if all then return end
-        yieldwait()
+        waitOnce()
     end
 end
+local stillRunning
 local function valueOf(h)
+    if h.held then error(stillRunning(h.value), 0) end
     if not h.ok then error(h.value, 0) end
     return h.value
 end
+-- The cell's listing (l_listing), with what the prelude reads of it made at
+-- its first use and kept on it: ids (id -> tool), prefix (each proper
+-- prefix of a dotted id), reasons (withheld id -> reason) and told (the
+-- listing's paths, sorted, or none). nil: the eval gave no listing, and
+-- every name is a call, as before listings reached the VM.
+local ROOT = { list = true, docs = true, all = true, await = true, start = true, map = true }
+local KEYWORDS = {}
+for _, k in ipairs({ "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while" }) do KEYWORDS[k] = true end
+local function quote(s)
+    return '"' .. (string.gsub(s, '[\\"]', '\\%0')) .. '"'
+end
+-- toolPath is the source that reaches id: tools.read, tools.handles.get,
+-- tools["x-y"], or tools("list") for an id under a name tools keeps.
+local function toolPath(id)
+    if ROOT[string.match(id, "^[^.]*")] then return "tools(" .. quote(id) .. ")" end
+    local out = "tools"
+    for name in string.gmatch(id .. ".", "([^.]*)%.") do
+        if string.match(name, "^[A-Za-z_][A-Za-z0-9_]*$") and not KEYWORDS[name] then
+            out = out .. "." .. name
+        else
+            out = out .. "[" .. quote(name) .. "]"
+        end
+    end
+    return out
+end
+local function listed()
+    local L = listing()
+    if L == nil or L.ids ~= nil then return L end
+    local ids, prefix, reasons, paths = {}, {}, {}, {}
+    for _, t in ipairs(L.tools or {}) do
+        if type(t) == "table" and type(t.id) == "string" then
+            ids[t.id] = t
+            paths[#paths + 1] = toolPath(t.id)
+            local p = string.match(t.id, "^(.*)%.[^.]*$")
+            while p do
+                prefix[p] = true
+                p = string.match(p, "^(.*)%.[^.]*$")
+            end
+        end
+    end
+    for _, w in ipairs(L.withheld or {}) do
+        if type(w) == "table" and type(w.id) == "string" and reasons[w.id] == nil then
+            reasons[w.id] = type(w.reason) == "string" and w.reason or ""
+        end
+    end
+    table.sort(paths)
+    L.ids, L.prefix, L.reasons = ids, prefix, reasons
+    L.told = #paths > 0 and table.concat(paths, ", ") or "none"
+    return L
+end
+-- unknown raises why the cell has no tool id, in Bun's words.
+local function unknown(L, id)
+    local reason = L and L.reasons[id]
+    local words = toolPath(id) .. " is not a tool here"
+    if reason then words = toolPath(id) .. " is not offered to this agent: " .. (string.gsub(reason, "%.$", "")) end
+    error(words .. ". Tools: " .. (L and L.told or "none"), 0)
+end
+local function caller(id, mode)
+    if mode == "start" then return function(...) return start(id, "start", ...) end end
+    return function(...)
+        local h = start(id, "await", ...)
+        await({ h })
+        return valueOf(h)
+    end
+end
+-- reach is what tools.<path> holds: a tool's call; a node for a proper
+-- prefix of a dotted id, whose members go on along the path and which calls
+-- the id when the path is one too; anything else fails here, naming it.
+local function reach(path, mode)
+    local L = listed()
+    if L == nil then return caller(path, mode) end
+    if L.prefix[path] then
+        return setmetatable({}, {
+            __index = function(_, key)
+                if type(key) ~= "string" then return nil end
+                return reach(path .. "." .. key, mode)
+            end,
+            __call = function(_, ...)
+                if L.ids[path] then return caller(path, mode)(...) end
+                local under = {}
+                for _, t in ipairs(L.tools) do
+                    if type(t) == "table" and type(t.id) == "string" and string.sub(t.id, 1, #path + 1) == path .. "." then under[#under + 1] = t.id end
+                end
+                error(toolPath(path) .. " is a namespace. Its tools: " .. table.concat(under, ", "), 0)
+            end,
+        })
+    end
+    if L.ids[path] then return caller(path, mode) end
+    unknown(L, path)
+end
+local function copy(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, x in pairs(v) do out[k] = copy(x) end
+    return out
+end
 local tools = setmetatable({
     start = setmetatable({}, { __index = function(_, name)
-        return function(...) return start(name, "start", ...) end
+        if type(name) ~= "string" then return nil end
+        return reach(name, "start")
     end }),
     all = function(hs)
         await(hs)
@@ -1677,13 +2197,424 @@ local tools = setmetatable({
         await({ h })
         return valueOf(h)
     end,
-}, { __index = function(_, name)
-    return function(...)
-        local h = start(name, "await", ...)
-        await({ h })
-        return valueOf(h)
+    list = function()
+        local L = listed()
+        local out = {}
+        for _, t in ipairs(L and L.tools or {}) do
+            if type(t) == "table" and type(t.id) == "string" then out[#out + 1] = { id = t.id, description = t.description } end
+        end
+        return out
+    end,
+    docs = setmetatable({
+        -- The host answers docs.search with its search of the cell's
+        -- listing: the call no tool has, which the worker lets leave.
+        search = function(query, limit)
+            local args = { query = query == nil and "" or tostring(query) }
+            if type(limit) == "number" then args.limit = limit end
+            local h = start("docs.search", "await", args)
+            await({ h })
+            return valueOf(h)
+        end,
+    }, { __call = function(_, name)
+        local id = tostring(name)
+        local L = listed()
+        local t = L and L.ids[id]
+        if not t then unknown(L, id) end
+        return { name = t.id, description = t.description, input = copy(t.input) }
+    end }),
+}, {
+    __index = function(_, name)
+        if type(name) ~= "string" then return nil end
+        return reach(name, "await")
+    end,
+    __call = function(_, name)
+        local id = tostring(name)
+        local L = listed()
+        if L and not L.ids[id] then unknown(L, id) end
+        return caller(id, "await")
+    end,
+})
+-- CallHandle is a call the host keeps running past its hold, as Bun's live
+-- call handle (call-handle.ts): its data are its own fields, id, tool, state
+-- (running, done, failed, stopped, declined, lost), runtimeMs and, once it
+-- ended, value or error; its methods wait(ms), refresh() and stop() come
+-- from its metatable, so a cell's value and a snapshot hold the data and a
+-- restore gives the data alone. Each method calls tools.handles.<action>
+-- with the handle's id through the cell's own listing, writes what it reads
+-- into the handle and returns it. An await of a held call raises
+-- StillRunning, { name, message, handle }, whose tostring is the message.
+local CallHandle = {}
+local function textOf(v)
+    if type(v) == "string" then return v end
+    return jsontext(v)
+end
+local function readInto(h, reading)
+    if type(reading) ~= "table" then return h end
+    local state = reading.state
+    if state == "open" then
+        h.state = "running"
+    elseif state == "cancelled" then
+        h.state = "stopped"
+    elseif state == "settled" then
+        local d = reading.disposition
+        if d == "succeeded" then
+            h.state, h.value = "done", reading.value
+        elseif d == "lost" then
+            h.state = "lost"
+        elseif d == "declined" or d == "failed" then
+            h.state, h.error = d, textOf(reading.value)
+        end
     end
-end })
+    return h
+end
+local function act(h, action, input)
+    if h.id == "" then return h end
+    return readInto(h, tools.handles[action](input))
+end
+local callMethods = {
+    wait = function(h, ms)
+        local input = { id = h.id }
+        if ms ~= nil then input.ms = ms end
+        return act(h, "wait", input)
+    end,
+    refresh = function(h)
+        return act(h, "get", { id = h.id })
+    end,
+    stop = function(h)
+        if h.state ~= "running" then return h end
+        act(h, "cancel", { id = h.id })
+        return act(h, "get", { id = h.id })
+    end,
+}
+-- boundIndex is a handle metatable's __index over its methods (the call
+-- handle's, the shell's and the subagent's): a method reads the same called
+-- as held:refresh() or held.refresh().
+local function boundIndex(methods)
+    return function(h, key)
+        local m = methods[key]
+        if m == nil then return nil end
+        return function(first, ...)
+            if rawequal(first, h) then return m(h, ...) end
+            return m(h, first, ...)
+        end
+    end
+end
+CallHandle.__index = boundIndex(callMethods)
+local function callHandle(id, tool)
+    return setmetatable({ id = id, tool = tool, state = "running", runtimeMs = 0 }, CallHandle)
+end
+local StillRunning = { __tostring = function(e) return e.message end }
+stillRunning = function(v)
+    local h = callHandle(tostring(v.held), type(v.tool) == "string" and v.tool or "call")
+    return setmetatable({ name = "StillRunning", message = v.error, handle = h }, StillRunning)
+end
+-- tools.handles is the handles node: tools.handles.handle(id) builds a call
+-- handle again from its id; any other member is the tool handles.<member>.
+local handlesNode = setmetatable({
+    handle = function(id)
+        return callHandle(tostring(id), "call")
+    end,
+}, {
+    __index = function(_, key)
+        if type(key) ~= "string" then return nil end
+        return reach("handles." .. key, "await")
+    end,
+    __call = function(_, ...)
+        return reach("handles", "await")(...)
+    end,
+})
+local toolsMeta = getmetatable(tools)
+local toolsIndex = toolsMeta.__index
+toolsMeta.__index = function(t, name)
+    if name == "handles" then return handlesNode end
+    return toolsIndex(t, name)
+end
+-- ShellHandle and SubagentHandle are the live handles of a shell and of a
+-- subagent, as Bun's shell-handle.ts and subagent-handle.ts: tools.shell(input)
+-- gives the shell tool's answer { id, state, exitCode?, signal?, runtimeMs,
+-- output, next, truncated, backgrounded? } with the methods refresh(),
+-- read(opts?), wait(ms?), kill() and stop(); tools.subagent(input) gives
+-- { id, sessionID, description, agent, state, message, note, model? } with
+-- stop(), read() and refresh() through the tool subagents. As a call handle,
+-- the data are the handle's own fields and the methods its metatable's, so a
+-- cell's value and a snapshot hold the data (the snapshot encoder takes the
+-- two metatables as it takes CallHandle) and a restore gives the data alone;
+-- tools.shell.handle(id) and tools.subagent.handle(sessionID) build a live one
+-- again from its id, and tools.shell.list() and tools.subagent.list() one for
+-- each. A method calls its tool through the cell's own listing, so a tool the
+-- cell does not have fails with the listing's words. An answer that is not a
+-- handle's shape (an action's plain answer) stays the data it is.
+local MAX_HANDLE_OUTPUT_CHARS = 64 * 1024
+local DEFAULT_WAIT_MS = 10 * 60 * 1000
+local ShellHandle, SubagentHandle = {}, {}
+local function plainRecord(v)
+    return type(v) == "table" and getmetatable(v) == nil
+end
+local function isShell(v)
+    return plainRecord(v) and type(v.id) == "string"
+end
+-- kept is output cut to its newest MAX_HANDLE_OUTPUT_CHARS characters, and
+-- whether earlier output is missing from it (shell-handle.ts's kept).
+local function kept(output, truncated)
+    local n = utf8.len(output)
+    if n == nil then
+        if #output > MAX_HANDLE_OUTPUT_CHARS then return string.sub(output, -MAX_HANDLE_OUTPUT_CHARS), true end
+        return output, truncated
+    end
+    if n > MAX_HANDLE_OUTPUT_CHARS then return string.sub(output, utf8.offset(output, -MAX_HANDLE_OUTPUT_CHARS)), true end
+    return output, truncated
+end
+local function callShell(input)
+    return reach("shell", "await")(input)
+end
+local function callSubagents(input)
+    return reach("subagents", "await")(input)
+end
+-- shellUpdate calls the shell tool with the handle's id and writes the handle
+-- it answers into this one. With follow, the answer shows what is new since
+-- the last look, which goes after the output the handle holds when it starts
+-- where that output ends (next); else the answer's output replaces it.
+local function shellUpdate(h, input, follow)
+    input.id = h.id
+    local r = callShell(input)
+    if not isShell(r) or type(r.output) ~= "string" then error("The shell tool did not return a handle for " .. h.id, 0) end
+    local old, oldTruncated = h.output, h.truncated
+    local continues = follow and type(old) == "string" and type(r.next) == "number" and type(h.next) == "number" and r.next - #r.output == h.next
+    for k, v in pairs(r) do h[k] = v end
+    if continues then h.output, h.truncated = kept(old .. r.output, oldTruncated == true or r.truncated == true) end
+    return h
+end
+local shellMethods = {
+    read = function(h, opts)
+        local input = { action = "check" }
+        local offset = type(opts) == "table" and opts.offset or nil
+        local lines = type(opts) == "table" and opts.lines or nil
+        input.offset, input.lines = offset, lines
+        return shellUpdate(h, input, offset == nil and lines == nil)
+    end,
+    wait = function(h, ms)
+        return shellUpdate(h, { action = "wait", ms = if ms == nil then DEFAULT_WAIT_MS else ms }, true)
+    end,
+    kill = function(h)
+        return shellUpdate(h, { action = "kill" }, true)
+    end,
+    refresh = function(h)
+        return shellUpdate(h, { action = "check" }, true)
+    end,
+}
+shellMethods.stop = shellMethods.kill
+ShellHandle.__index = boundIndex(shellMethods)
+-- subagentUpdate calls subagents with the handle's sessionID and writes the
+-- subagent it answers ({ subagents = { view } }) into this handle.
+local function subagentUpdate(h, action)
+    local r = callSubagents({ action = action, sessionID = h.sessionID })
+    local list = plainRecord(r) and r.subagents
+    local view = type(list) == "table" and list[1]
+    if plainRecord(view) and view.sessionID == h.sessionID then
+        for k, v in pairs(view) do h[k] = v end
+    end
+    return h
+end
+SubagentHandle.__index = boundIndex({
+    stop = function(h) return subagentUpdate(h, "stop") end,
+    read = function(h) return subagentUpdate(h, "get") end,
+    refresh = function(h) return subagentUpdate(h, "get") end,
+})
+-- subagentOf is a subagent's view as its handle: id is its sessionID, and a
+-- field the answer leaves out is what Bun's start gives it.
+local function subagentOf(v, input)
+    if v.id == nil then v.id = v.sessionID end
+    local asked = plainRecord(input) and input or {}
+    if v.description == nil then v.description = if type(asked.description) == "string" then asked.description else "" end
+    if v.agent == nil then v.agent = if type(asked.agent) == "string" then asked.agent else "" end
+    if v.state == nil then v.state = "running" end
+    if v.message == nil then v.message = "" end
+    if v.note == nil then v.note = "" end
+    return setmetatable(v, SubagentHandle)
+end
+-- handleNode is tools.<tool> with the members list and handle; a listed tool
+-- id <tool>.list or <tool>.handle wins over the member of that name.
+local function handleNode(tool, members, wrap)
+    return setmetatable({}, {
+        __index = function(_, key)
+            if type(key) ~= "string" then return nil end
+            local L = listed()
+            local member = members[key]
+            if member ~= nil and not (L ~= nil and L.ids[tool .. "." .. key] ~= nil) then return member end
+            return reach(tool .. "." .. key, "await")
+        end,
+        __call = function(_, input)
+            return wrap(reach(tool, "await")(input), input)
+        end,
+    })
+end
+local shellNode = handleNode("shell", {
+    handle = function(id)
+        if type(id) ~= "string" then error("tools.shell.handle takes a shell's id", 0) end
+        return setmetatable({ id = id, state = "running", runtimeMs = 0, output = "", next = 0, truncated = false }, ShellHandle)
+    end,
+    -- A list shows no output: each handle's output is empty and its next the
+    -- output's size, so refresh() shows what is new since the last look.
+    list = function()
+        local r = callShell({ action = "list" })
+        local shells = if plainRecord(r) and r.shells ~= nil then r.shells else r
+        if type(shells) ~= "table" then error("The shell tool did not return a list of shells", 0) end
+        local out = {}
+        for i, entry in ipairs(shells) do
+            if not isShell(entry) then error("The shell tool listed a shell without its state", 0) end
+            local h = {}
+            for k, v in pairs(entry) do h[k] = v end
+            h.next, h.size, h.output, h.truncated = if type(entry.size) == "number" then entry.size else 0, nil, "", false
+            out[i] = setmetatable(h, ShellHandle)
+        end
+        return out
+    end,
+}, function(r)
+    if isShell(r) then setmetatable(r, ShellHandle) end
+    return r
+end)
+local subagentNode = handleNode("subagent", {
+    handle = function(sessionID)
+        if type(sessionID) ~= "string" then error("tools.subagent.handle takes a subagent's sessionID", 0) end
+        return subagentOf({ sessionID = sessionID })
+    end,
+    list = function()
+        local r = callSubagents({ action = "list" })
+        local list = plainRecord(r) and r.subagents
+        local out = {}
+        if type(list) == "table" then
+            for i, view in ipairs(list) do
+                if plainRecord(view) and type(view.sessionID) == "string" then out[#out + 1] = subagentOf(view) end
+            end
+        end
+        return out
+    end,
+}, function(r, input)
+    if plainRecord(r) and type(r.sessionID) == "string" and (r.id == nil or type(r.id) == "string") then return subagentOf(r, input) end
+    return r
+end)
+local dataHandles = { [CallHandle] = true, [ShellHandle] = true, [SubagentHandle] = true }
+do
+    local nodes = { shell = shellNode, subagent = subagentNode }
+    local index = toolsMeta.__index
+    toolsMeta.__index = function(t, name)
+        local node = nodes[name]
+        if node ~= nil then return node end
+        return index(t, name)
+    end
+end
+-- tools.map(items, fn, { concurrency? }) calls fn(item, index) for each
+-- item of a list, at most concurrency at once (32 when left out, the
+-- worker's bound on open calls), and returns one { ok = true, value = V }
+-- or { ok = false, error = TEXT } an item, in the items' order: one failure
+-- never raises. Each map appends its ledger, { items = N, state = {...} }
+-- (state[i]: nil not started, "started", or the item's settled result), to
+-- mapsByCell[the cell], which the runner clears when the cell ends.
+local mapsByCell = {}
+local MAP_CONCURRENCY = 32
+local create, resume, status = coroutine.create, coroutine.resume, coroutine.status
+local function map(items, fn, opts)
+    local n = 0
+    local list = type(items) == "table" and getmetatable(items) ~= Handle and type(fn) == "function"
+    if list then
+        for k in pairs(items) do
+            n += 1
+            if type(k) ~= "number" or k ~= math.floor(k) or k < 1 then list = false break end
+        end
+        for i = 1, n do
+            if items[i] == nil then list = false break end
+        end
+    end
+    if not list then error("tools.map takes a list of items, then a function of one", 0) end
+    local limit = MAP_CONCURRENCY
+    if opts ~= nil then
+        local c = type(opts) == "table" and opts.concurrency
+        if type(opts) ~= "table" or (c ~= nil and (type(c) ~= "number" or c < 1 or c ~= math.floor(c) or c == math.huge)) then
+            error("tools.map's concurrency is a whole number of 1 or more", 0)
+        end
+        limit = c or limit
+    end
+    local key = cellkey()
+    local ledger = { items = n, state = {}, list = items, held = {} }
+    local maps = mapsByCell[key]
+    if not maps then
+        maps = {}
+        mapsByCell[key] = maps
+    end
+    maps[#maps + 1] = ledger
+    local out, active, nextItem = {}, {}, 1
+    while nextItem <= n or #active > 0 do
+        while #active < limit and nextItem <= n do
+            local i = nextItem
+            nextItem += 1
+            local co = create(function() return fn(items[i], i) end)
+            mapTask[co] = ledger
+            ledger.state[i] = "started"
+            active[#active + 1] = { i = i, co = co }
+        end
+        -- Resume each running item once; one that ends is settled, and
+        -- the map waits with its caller only when every item waits.
+        local again, still = false, {}
+        for _, a in ipairs(active) do
+            local ok, v = resume(a.co)
+            if status(a.co) == "dead" then
+                mapTask[a.co] = nil
+                local r = if ok then { ok = true, value = v } else { ok = false, error = tostring(v) }
+                out[a.i] = r
+                ledger.state[a.i] = r
+                if not ok and getmetatable(v) == StillRunning then ledger.held[a.i] = v.handle.id end
+                again = true
+            else
+                if v ~= WAIT then again = true end
+                still[#still + 1] = a
+            end
+        end
+        active = still
+        if not again and #active > 0 then waitOnce() end
+    end
+    ledger.done = true
+    return out
+end
+rawset(tools, "map", map)
+-- ledgers(key) is the record of each map of the cell key that had not
+-- returned, as the cut frame's maps write them (Bun's MapRecord), one JSON
+-- text each, and forgets the cell's ledgers: an item's index is the one fn
+-- saw, from 1; finished holds an item's value (a failure's text), started
+-- an item whose call the host keeps as a handle (its fn failed with
+-- StillRunning), and remaining the items pending or not started, in order.
+-- A value that is not data is written as its tostring.
+local function jsonOfValue(v)
+    local ok, t = pcall(jsontext, v)
+    if ok then return t end
+    return jsontext(tostring(v))
+end
+local function ledgers(key)
+    local maps = mapsByCell[key] or {}
+    mapsByCell[key] = nil
+    local out = {}
+    for _, m in ipairs(maps) do
+        if not m.done then
+            local finished, pending, started, notStarted, remaining = {}, {}, {}, {}, {}
+            for i = 1, m.items do
+                local st = m.state[i]
+                if m.held[i] ~= nil then
+                    started[#started + 1] = '{"index":' .. i .. ',"handle":' .. jsontext(tostring(m.held[i])) .. "}"
+                elseif st == nil then
+                    notStarted[#notStarted + 1] = tostring(i)
+                    remaining[#remaining + 1] = jsonOfValue(m.list[i])
+                elseif st == "started" then
+                    pending[#pending + 1] = tostring(i)
+                    remaining[#remaining + 1] = jsonOfValue(m.list[i])
+                else
+                    local v = if st.ok then st.value else st.error
+                    finished[#finished + 1] = '{"index":' .. i .. ',"value":' .. jsonOfValue(v) .. "}"
+                end
+            end
+            out[#out + 1] = '{"items":' .. m.items .. ',"finished":[' .. table.concat(finished, ",") .. '],"pending":[' .. table.concat(pending, ",") .. '],"started":[' .. table.concat(started, ",") .. '],"notStarted":[' .. table.concat(notStarted, ",") .. '],"remaining":[' .. table.concat(remaining, ",") .. "]}"
+        end
+    end
+    return "[" .. table.concat(out, ",") .. "]"
+end
 local function resolve(v, seen)
     if getmetatable(v) == Handle then return v.value end
     if type(v) ~= "table" or seen[v] then return v end
@@ -1697,12 +2628,13 @@ local function runner(fn)
     local r = table.pack(pcall(fn))
     local list = byCell[key] or {}
     byCell[key] = nil
+    mapsByCell[key] = nil
     if not r[1] then error(r[2], 0) end
     await(list)
     for i = 2, r.n do r[i] = resolve(r[i], {}) end
     return table.unpack(r, 2, r.n)
 end
-return tools, runner, Handle
+return tools, runner, Handle, CallHandle, dataHandles, ledgers
 )lua";
 
 
@@ -1722,9 +2654,14 @@ return tools, runner, Handle
 //       the tables of one binding in the order the encoder meets them
 //   {"t":"ref","id":N}          a table met before in the same binding (a
 //       table held twice, or a cycle)
+//   {"t":"fn","code":SOURCE}    a global whose value is still the function
+//       its cell's declaration made (kp_session::declared), by that
+//       declaration's source; a restore runs the source again (only as a
+//       whole binding: nested in a table it is not read). A worker that
+//       does not know the tag skips the binding as one it cannot read.
 // A binding that holds a function anywhere is omitted as "function"; a
 // thread, a userdata or a call handle "live"; a table with another metatable
-// "unsupported"; nesting past SNAP_DEPTH "too-deep"; a value whose text is
+// "unsupported" (a held call's CallHandle, a shell's ShellHandle and a subagent's SubagentHandle are their fields, as a table); nesting past SNAP_DEPTH "too-deep"; a value whose text is
 // over SNAP_BINDING_BYTES (the host's MAX_BINDING_BYTES) "too-large".
 // ---------------------------------------------------------------------------
 
@@ -1895,11 +2832,27 @@ struct SnapEncoder {
 
     bool table(int idx, int depth) {
         if (lua_getmetatable(L, idx)) {
+            // A held call's handle (CallHandle) is data: its fields, raw.
+            lua_getref(L, session_of(L)->call_handle_ref);
+            bool call = lua_rawequal(L, -1, -2) != 0;
+            lua_pop(L, 1);
+            // So are a shell's and a subagent's handle: the prelude's set
+            // of data handles holds the three metatables.
+            lua_getref(L, session_of(L)->data_handles_ref);
+            if (lua_istable(L, -1)) {
+                lua_pushvalue(L, -2);
+                lua_rawget(L, -2);
+                call = call || lua_toboolean(L, -1) != 0;
+                lua_pop(L, 1);
+            }
+            lua_pop(L, 1);
             lua_getref(L, handle_ref);
             bool handle = lua_rawequal(L, -1, -2) != 0;
             lua_pop(L, 2);
-            why = handle ? "live" : "unsupported";
-            return false;
+            if (!call) {
+                why = handle ? "live" : "unsupported";
+                return false;
+            }
         }
         const void* ptr = lua_topointer(L, idx);
         auto seen = ids.find(ptr);
@@ -2042,11 +2995,199 @@ struct SnapDecoder {
     }
 };
 
+// SnapReader pushes the value a binding's encoding spells, reading its text
+// with in's cursor and building no tree of a table: SnapDecoder's values
+// from the text the encoder writes. A table is read in the encoder's member
+// order (array, hash, id, t) with the ids the encoder gives, one more for
+// each table in the order it meets them; any other object is read by
+// SnapDecoder as a tree, and a text it cannot read fails, so the caller
+// reads the binding as a tree (a frame an older worker stored). On failure
+// it pushes nothing.
+struct SnapReader {
+    lua_State* L;
+    int tables;
+    JsonParser& in;
+    int next;
+
+    bool dec(int depth) {
+        if (depth > SNAP_DEPTH + 1) return false;
+        luaL_checkstack(L, 6, "restore: the stack cannot grow");
+        int top = lua_gettop(L);
+        char c = in.peek();
+        if (c == '[' || c == 'n') return false;
+        size_t at = in.pos();
+        if (c == '{') {
+            std::string k;
+            in.eat('{');
+            if (in.key(k) && k == "array") return table(depth, top);
+            in.seek(at);
+        }
+        JsonVal v;
+        SnapDecoder d{L, tables};
+        return in.value(v) && d.dec(v, depth);
+    }
+
+    bool table(int depth, int top) {
+        int id = ++next;
+        lua_rawgeti(L, tables, id);
+        bool taken = !lua_isnil(L, -1);
+        lua_pop(L, 1);
+        if (taken || !in.eat('[')) return false;
+        lua_newtable(L);
+        lua_pushvalue(L, -1);
+        lua_rawseti(L, tables, id);
+        int t = lua_gettop(L);
+        std::string k;
+        if (!in.eat(']')) {
+            for (int i = 1;; ++i) {
+                if (!dec(depth + 1)) { lua_settop(L, top); return false; }
+                lua_rawseti(L, t, i);
+                if (in.eat(']')) break;
+                if (!in.eat(',')) { lua_settop(L, top); return false; }
+            }
+        }
+        if (!in.eat(',') || !in.key(k) || k != "hash" || !in.eat('[')) { lua_settop(L, top); return false; }
+        if (!in.eat(']')) {
+            for (;;) {
+                if (!in.eat('[') || !dec(depth + 1)) { lua_settop(L, top); return false; }
+                bool bad = lua_type(L, -1) == LUA_TNUMBER && lua_tonumber(L, -1) != lua_tonumber(L, -1);
+                if (bad || !in.eat(',') || !dec(depth + 1) || !in.eat(']')) { lua_settop(L, top); return false; }
+                lua_rawset(L, t);
+                if (in.eat(']')) break;
+                if (!in.eat(',')) { lua_settop(L, top); return false; }
+            }
+        }
+        JsonVal n;
+        std::string word;
+        bool tail = in.eat(',') && in.key(k) && k == "id" && in.value(n) && n.kind == JsonVal::JNum && static_cast<int>(n.n) == id &&
+                    in.eat(',') && in.key(k) && k == "t" && in.string(word) && word == "table" && in.eat('}');
+        if (!tail) { lua_settop(L, top); return false; }
+        return true;
+    }
+};
+
+// snap_declared writes the binding at the top of L's stack as its
+// declaration's source when it is a function a declaration made
+// (kp_session::declared): {"code":SOURCE,"t":"fn"}.
+bool snap_declared(lua_State* L, SnapOne* o) {
+    if (!lua_isfunction(L, -1)) return false;
+    auto d = o->s->declared.find(*o->name);
+    if (d == o->s->declared.end()) return false;
+    const std::string& code = d->second.code;
+    if (!utf8_valid(reinterpret_cast<const unsigned char*>(code.data()), code.size())) return false;
+    *o->out += "{\"code\":";
+    escape_json_str(code, *o->out);
+    *o->out += ",\"t\":\"fn\"}";
+    o->ok = true;
+    o->declared = true;
+    return true;
+}
+
+// restore_declared defines a binding spelled {"t":"fn","code":SOURCE}
+// (answers false for any other): the source runs as a chunk on the session
+// thread, and when the global is then a function it is the binding (ok),
+// declared by that source; else the global keeps the value it had.
+bool restore_declared(lua_State* L, RestoreOne* o, int store) {
+    JsonVal tree;
+    const JsonVal* v = o->value;
+    if (!v) {
+        o->in->seek(o->from);
+        if (o->in->peek() != '{') return false;
+        std::string k;
+        o->in->eat('{');
+        bool table = o->in->key(k) && k == "array";
+        o->in->seek(o->from);
+        if (table || !o->in->value(tree)) return false;
+        v = &tree;
+    }
+    const JsonVal* t = v->get("t");
+    const JsonVal* code = v->get("code");
+    if (!t || t->as_str() != "fn") return false;
+    if (!code || code->kind != JsonVal::JStr) return true;
+    lua_pushlstring(L, o->name->data(), o->name->size());
+    lua_rawget(L, store);
+    int before = lua_gettop(L);
+    size_t bc_size = 0;
+    lua_CompileOptions copts{};
+    copts.optimizationLevel = 1;
+    copts.debugLevel = 1;
+    char* bc = luau_compile(code->s.data(), code->s.size(), &copts, &bc_size);
+    std::string bytes = bc ? std::string(bc, bc_size) : std::string();
+    std::free(bc);
+    if (luau_load(L, "=restore", bytes.data(), bytes.size(), 0) == 0) lua_pcall(L, 0, 0, 0);
+    lua_settop(L, before);
+    lua_pushlstring(L, o->name->data(), o->name->size());
+    lua_rawget(L, store);
+    if (lua_isLfunction(L, -1)) {
+        forget_declared(L, o->s, *o->name);
+        o->s->declared[*o->name] = kp_session::Declared{code->s, lua_ref(L, -1)};
+        o->ok = true;
+        return true;
+    }
+    lua_pushlstring(L, o->name->data(), o->name->size());
+    lua_pushvalue(L, before);
+    lua_rawset(L, store);
+    return true;
+}
+
+int l_snapshot_one(lua_State* L) {
+    auto* o = static_cast<SnapOne*>(lua_touserdata(L, 1));
+    lua_pop(L, 1);
+    lua_getref(L, o->s->store_ref);
+    lua_pushlstring(L, o->name->data(), o->name->size());
+    lua_rawget(L, -2);
+    if (snap_declared(L, o)) return 0;
+    SnapEncoder e{L, o->s->handle_ref, *o->out, o->out->size(), {}, ""};
+    o->ok = e.enc(-1, 0) && !e.too_large();
+    o->why = e.why;
+    return 0;
+}
+
+int l_restore_one(lua_State* L) {
+    auto* o = static_cast<RestoreOne*>(lua_touserdata(L, 1));
+    lua_pop(L, 1);
+    lua_getref(L, o->s->store_ref);
+    int store = lua_gettop(L);
+    if (restore_declared(L, o, store)) return 0;
+    lua_newtable(L);
+    int tables = lua_gettop(L);
+    bool read = false;
+    if (!o->value) {
+        SnapReader r{L, tables, *o->in, 0};
+        o->in->seek(o->from);
+        read = r.dec(0);
+    }
+    if (!read) {
+        // The tree path: a binding given as a tree, or one whose text the
+        // reader does not expect (a frame an older worker stored).
+        lua_settop(L, store);
+        lua_newtable(L);
+        JsonVal tree;
+        const JsonVal* value = o->value;
+        if (!value) {
+            o->in->seek(o->from);
+            if (!o->in->value(tree)) return 0;
+            value = &tree;
+        }
+        SnapDecoder d{L, lua_gettop(L)};
+        read = d.dec(*value, 0);
+    }
+    if (!read || lua_isnil(L, -1)) return 0;
+    lua_pushlstring(L, o->name->data(), o->name->size());
+    lua_insert(L, -2);
+    lua_rawset(L, store);
+    o->ok = true;
+    return 0;
+}
+
 void drop_cell(kp_session* s, const std::string& cell) {
     auto it = s->cells.find(cell);
     if (it == s->cells.end()) return;
     lua_unref(s->L, it->second.ref);
+    if (it->second.listing_ref != LUA_NOREF) lua_unref(s->L, it->second.listing_ref);
+    s->attached.erase(cell);
     s->cells.erase(it);
+    s->declarations.erase(cell);
 }
 
 JsonVal take_output(kp_session* s) {
@@ -2065,12 +3206,23 @@ JsonVal bound_of(kp_session* s, const std::string& cell) {
     return out;
 }
 
+// attached_of is the files the cell attached, as named, in order.
+JsonVal attached_of(kp_session* s, const std::string& cell) {
+    JsonVal out = JsonVal::make_arr();
+    auto it = s->attached.find(cell);
+    if (it != s->attached.end()) {
+        for (const auto& p : it->second) out.arr.push_back(JsonVal::make_str(p));
+    }
+    return out;
+}
+
 JsonVal ended_error(kp_session* s, const std::string& cell, const std::string& message) {
     JsonVal r = JsonVal::make_obj();
     r.obj["state"] = JsonVal::make_str("ended");
     r.obj["status"] = JsonVal::make_str("error");
     r.obj["message"] = JsonVal::make_str(message);
     r.obj["bindings"] = bound_of(s, cell);
+    r.obj["attached"] = attached_of(s, cell);
     drop_cell(s, cell);
     return r;
 }
@@ -2097,6 +3249,26 @@ void session_interrupt(lua_State* L, int gc) {
     } else {
         luaL_error(L, "ComputeLimit: the cell used its %lld ms of compute", static_cast<long long>(s->bound_ms));
     }
+}
+
+// ErrText is the text of the error value on a dead cell thread's top, read
+// by l_error_text on the session thread.
+struct ErrText {
+    lua_State* T;
+    std::string text;
+    bool has;
+};
+
+int l_error_text(lua_State* L) {
+    auto* e = static_cast<ErrText*>(lua_touserdata(L, 1));
+    lua_xmove(e->T, L, 1);
+    size_t len = 0;
+    const char* m = safe_tostring(L, -1, &len);
+    if (m) {
+        e->text.assign(m, len);
+        e->has = true;
+    }
+    return 0;
 }
 
 // run resumes the cell's thread with nargs values on its stack and reports how
@@ -2143,15 +3315,36 @@ char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
             r.obj["value"] = values.arr.empty() ? JsonVal::make_null() : values.arr[0];
             r.obj["values"] = std::move(values);
             r.obj["bindings"] = bound_of(s, cell);
+            r.obj["attached"] = attached_of(s, cell);
             drop_cell(s, cell);
         }
     } else {
-        size_t len = 0;
-        const char* m = safe_tostring(T, -1, &len);
-        r = ended_error(s, cell, m ? std::string(m, len) : "runtime error");
+        // The error's text may run a __tostring and allocate: it is read on
+        // the session thread, protected (the cell's thread is dead). Luau's
+        // memory error reaches here as LUA_ERRMEM, or as its text when the
+        // cell's runner caught it and raised it again.
+        ErrText e{T, "", false};
+        int prc = rc == LUA_ERRMEM ? LUA_ERRMEM : protect(s->S, l_error_text, &e);
+        bool heap = prc == LUA_ERRMEM || e.text == "not enough memory";
+        r = ended_error(s, cell, heap ? heap_limit_message(s) : e.has ? e.text : "runtime error");
+        // The cell's thread is dropped (ended_error), then the garbage it left.
+        if (heap) collect(s);
     }
     s->outbox = JsonVal::make_arr();
     r.obj["output"] = take_output(s);
+    auto k = s->kept.find(cell);
+    if (k != s->kept.end() && !(rc == LUA_YIELD && s->waiting && !s->spent)) {
+        // The cell ended: its tail leaves after the head, and the stop says
+        // what was dropped before the tail's first line.
+        JsonVal& out = r.obj["output"];
+        size_t at = out.arr.size();
+        for (size_t i = k->second.front; i < k->second.tail.size(); ++i) out.arr.push_back(JsonVal::make_str(std::move(k->second.tail[i])));
+        if (k->second.omitted > 0) {
+            r.obj["omitted"] = JsonVal::make_num(static_cast<double>(k->second.omitted));
+            r.obj["omittedAt"] = JsonVal::make_num(static_cast<double>(at));
+        }
+        s->kept.erase(k);
+    }
     return alloc_c_str(dump_json(r));
 }
 
@@ -2160,6 +3353,68 @@ char* state_only(const char* state) {
     r.obj["state"] = JsonVal::make_str(state);
     r.obj["output"] = JsonVal::make_arr();
     return alloc_c_str(dump_json(r));
+}
+
+// store_names lists the globals of s's store a snapshot judges, sorted:
+// every string key but json (the library the session gives each cell).
+std::vector<std::string> store_names(lua_State* L, kp_session* s) {
+    lua_getref(L, s->store_ref);
+    int store = lua_gettop(L);
+    std::vector<std::string> names;
+    lua_pushnil(L);
+    while (lua_next(L, store) != 0) {
+        if (lua_type(L, -2) == LUA_TSTRING) {
+            size_t len = 0;
+            const char* k = lua_tolstring(L, -2, &len);
+            std::string name(k, len);
+            if (name != "json") names.push_back(std::move(name));
+        }
+        lua_pop(L, 1);
+    }
+    std::sort(names.begin(), names.end());
+    lua_pop(L, 1);
+    return names;
+}
+
+// l_bindings(filter?) is kernel.bindings: the list, sorted by name, of the
+// session's globals whose name contains filter (all when it is nil), each
+// { name, kind, bytes, unkept }. Each is judged by l_snapshot_one, the
+// snapshot's own step, so the two agree: kind "declaration" for a function
+// stored as its source and "value" for the rest; bytes the length of the
+// text a snapshot would store (0 when none); unkept why a snapshot would
+// omit it (nil when kept). It runs in a cell: the encoder's errors are the
+// cell's, and each binding's text is dropped once measured.
+int l_bindings(lua_State* L) {
+    if (!lua_isnoneornil(L, 1) && lua_type(L, 1) != LUA_TSTRING) luaL_error(L, "kernel.bindings takes a filter string or nothing");
+    std::string filter = lua_isstring(L, 1) ? lua_tostring(L, 1) : "";
+    kp_session* s = session_of(L);
+    std::vector<std::string> names = store_names(L, s);
+    lua_newtable(L);
+    int list = lua_gettop(L);
+    int n = 0;
+    std::string text;
+    for (const auto& name : names) {
+        if (name.find(filter) == std::string::npos) continue;
+        text.clear();
+        SnapOne one{s, &name, &text, false, ""};
+        lua_pushcfunction(L, l_snapshot_one, "bindings");
+        lua_pushlightuserdata(L, &one);
+        lua_call(L, 1, 0);
+        lua_settop(L, list);
+        lua_createtable(L, 0, 4);
+        lua_pushlstring(L, name.data(), name.size());
+        lua_setfield(L, -2, "name");
+        lua_pushstring(L, one.declared ? "declaration" : "value");
+        lua_setfield(L, -2, "kind");
+        lua_pushnumber(L, one.ok ? static_cast<double>(text.size()) : 0.0);
+        lua_setfield(L, -2, "bytes");
+        if (!one.ok) {
+            lua_pushlstring(L, one.why.data(), one.why.size());
+            lua_setfield(L, -2, "unkept");
+        }
+        lua_rawseti(L, list, ++n);
+    }
+    return 1;
 }
 
 } // namespace
@@ -2180,12 +3435,49 @@ __attribute__((constructor)) static void kp_malloc_one_arena() {
 
 extern "C" {
 
-kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t seed) {
+kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t seed, int64_t heap_bytes) {
     auto* s = new kp_session();
-    lua_State* L = luaL_newstate();
+    s->heap_limit = heap_bytes > 0 ? static_cast<size_t>(heap_bytes) : KP_DEFAULT_HEAP_BYTES;
+    lua_State* L = lua_newstate(session_alloc, s);
+    if (!L) {
+        delete s;
+        return nullptr;
+    }
     s->L = L;
     lua_callbacks(L)->userdata = s;
     lua_callbacks(L)->interrupt = session_interrupt;
+    // The libraries, the prelude and the cells' globals are made protected:
+    // a state that cannot be made under the limit is no session.
+    SessionInit init{s, session_id, clock_ms, seed};
+    if (protect(L, l_session_init, &init) != 0) {
+        lua_close(L);
+        delete s;
+        return nullptr;
+    }
+    return s;
+}
+
+} // extern "C"
+
+namespace {
+
+// l_os_time is the session's os.time: the whole seconds of kernel.clock
+// (its upvalue) as the VM holds it now. An argument, a date to convert, is
+// refused: no time zone is read, and the time is the host's word.
+int l_os_time(lua_State* L) {
+    if (lua_gettop(L) > 0) luaL_error(L, "os.time takes no argument here: the time is kernel.clock, given by the host");
+    lua_getfield(L, lua_upvalueindex(1), "clock");
+    lua_pushnumber(L, std::floor(lua_tonumber(L, -1) / 1000.0));
+    return 1;
+}
+
+int l_session_init(lua_State* L) {
+    const SessionInit& a = *static_cast<SessionInit*>(lua_touserdata(L, 1));
+    lua_pop(L, 1);
+    kp_session* s = a.s;
+    const char* session_id = a.session_id;
+    const int64_t clock_ms = a.clock_ms;
+    const int64_t seed = a.seed;
 
     luaopen_base(L); lua_pop(L, 1);
     luaopen_table(L); lua_pop(L, 1);
@@ -2217,6 +3509,9 @@ kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t see
     lua_pushcfunction(L, l_session_tostring, "tostring");
     lua_setglobal(L, "tostring");
 
+    lua_pushcfunction(L, l_attach, "attach");
+    lua_setglobal(L, "attach");
+
     lua_newtable(L);
     lua_pushstring(L, session_id ? session_id : "");
     lua_setfield(L, -2, "session");
@@ -2224,6 +3519,16 @@ kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t see
     lua_setfield(L, -2, "clock");
     lua_pushnumber(L, static_cast<double>(seed));
     lua_setfield(L, -2, "seed");
+    lua_pushcfunction(L, l_bindings, "bindings");
+    lua_setfield(L, -2, "bindings");
+    s->kernel_ref = lua_ref(L, -1);
+    // The session's os: time alone, read from the kernel table's clock,
+    // which open and each eval give; nothing is read from the process.
+    lua_newtable(L);
+    lua_pushvalue(L, -2);
+    lua_pushcclosure(L, l_os_time, "time", 1);
+    lua_setfield(L, -2, "time");
+    lua_setglobal(L, "os");
     lua_setglobal(L, "kernel");
 
     size_t bc_size = 0;
@@ -2236,7 +3541,15 @@ kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t see
         lua_pushcfunction(L, l_startcall, "startcall");
         lua_pushcfunction(L, l_take, "take");
         lua_pushcfunction(L, l_cellkey, "cellkey");
-        lua_call(L, 4, 3);
+        lua_pushcfunction(L, l_listing, "listing");
+        lua_pushcfunction(L, l_json_encode, "jsontext");
+        lua_call(L, 6, 6);
+        s->ledgers_ref = lua_ref(L, -1);
+        lua_pop(L, 1);
+        s->data_handles_ref = lua_ref(L, -1);
+        lua_pop(L, 1);
+        s->call_handle_ref = lua_ref(L, -1);
+        lua_pop(L, 1);
         s->handle_ref = lua_ref(L, -1);
         lua_pop(L, 1);
         s->runner_ref = lua_ref(L, -1);
@@ -2276,8 +3589,32 @@ kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t see
     lua_setfield(S, -2, "json");
     lua_pop(S, 1);
     lua_setsafeenv(S, LUA_GLOBALSINDEX, false);
-    return s;
+    return 0;
 }
+
+// l_set_kernel_cut sets kernel.cut to the JSON value ud points at, or to
+// nil when it points at none or at null. The kernel table is read-only to
+// cells, so it is writable only for this write.
+int l_set_kernel_cut(lua_State* L) {
+    const auto* cut = static_cast<const JsonVal*>(lua_touserdata(L, 1));
+    lua_pop(L, 1);
+    lua_getglobal(L, "kernel");
+    if (!lua_istable(L, -1)) return 0;
+    if (cut && cut->kind != JsonVal::JNull) {
+        push_json(L, *cut);
+    } else {
+        lua_pushnil(L);
+    }
+    bool ro = lua_getreadonly(L, -2) != 0;
+    lua_setreadonly(L, -2, false);
+    lua_setfield(L, -2, "cut");
+    lua_setreadonly(L, -1, ro);
+    return 0;
+}
+
+} // namespace
+
+extern "C" {
 
 void kp_session_free(kp_session* s) {
     if (!s) return;
@@ -2294,10 +3631,22 @@ char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t co
     copts.optimizationLevel = 1;
     copts.debugLevel = 1;
     char* bc = luau_compile(src.data(), src.size(), &copts, &bc_size);
-    lua_State* T = lua_newthread(s->S);
-    int ref = lua_ref(s->S, -1);
-    lua_pop(s->S, 1);
-    s->cells[id] = kp_session::Cell{T, ref, {}};
+    // The cell's thread and its chunk are made protected: a memory error
+    // there ends the cell before it ran.
+    CellPrep prep{bc, bc_size, nullptr, LUA_NOREF, LUA_NOREF, "syntax error", false};
+    int prc = protect(s->S, l_cell_prepare, &prep);
+    std::free(bc);
+    if (prc != 0 || !prep.loaded) {
+        if (prep.chunk_ref != LUA_NOREF) lua_unref(s->S, prep.chunk_ref);
+        if (prep.ref != LUA_NOREF) lua_unref(s->S, prep.ref);
+        JsonVal r = ended_error(s, id, prc != 0 ? heap_limit_message(s) : "ParseError: " + prep.err);
+        r.obj["output"] = JsonVal::make_arr();
+        if (prc != 0) collect(s);
+        return alloc_c_str(dump_json(r));
+    }
+    lua_State* T = prep.T;
+    s->cells[id] = kp_session::Cell{T, prep.ref, {}};
+    s->declarations[id] = declarations_of(src);
     // What the host gives the cell: {"computeMs":N}, a whole N above 0 (and
     // at most 9e12, so its nanoseconds fit) the milliseconds of compute it
     // may use; any other N, or none, is no bound; a member it does not know
@@ -2313,16 +3662,45 @@ char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t co
             s->cells[id].ms = static_cast<int64_t>(ms->second.n);
             s->cells[id].left = s->cells[id].ms * 1000000;
         }
+        // Its listing: {"tools":[{id, description, input?}...]} and
+        // {"withheld":[{id, reason}...]}; a given without tools gives none.
+        auto tools = given.obj.find("tools");
+        if (tools != given.obj.end() && tools->second.kind == JsonVal::JArr) {
+            s->cells[id].listed = true;
+            s->cells[id].tools = std::move(tools->second);
+            auto withheld = given.obj.find("withheld");
+            if (withheld != given.obj.end() && withheld->second.kind == JsonVal::JArr) s->cells[id].withheld = std::move(withheld->second);
+        }
+        // Its output bound: {"outputChars":N}, a whole N above 0 (at most
+        // 2^50): print keeps a head and a tail of 4N bytes each (a character
+        // the host counts is at most 4 bytes); any other N, or none, keeps all.
+        // The host's clock: {"clock":N}, a whole N above 0 (at most 2^53,
+        // so a double holds it), milliseconds since the epoch, is kernel.clock
+        // from this cell on; any other N, or none, keeps the clock it had.
+        auto clock = given.obj.find("clock");
+        if (clock != given.obj.end() && clock->second.kind == JsonVal::JNum && clock->second.n >= 1 && clock->second.n <= 9007199254740992.0 && std::floor(clock->second.n) == clock->second.n) {
+            lua_getref(s->S, s->kernel_ref);
+            lua_setreadonly(s->S, -1, false);
+            lua_pushnumber(s->S, clock->second.n);
+            lua_setfield(s->S, -2, "clock");
+            lua_setreadonly(s->S, -1, true);
+            lua_pop(s->S, 1);
+        }
+        auto chars = given.obj.find("outputChars");
+        if (chars != given.obj.end() && chars->second.kind == JsonVal::JNum && chars->second.n >= 1 && chars->second.n <= 1125899906842624.0 && std::floor(chars->second.n) == chars->second.n) {
+            kp_session::Kept k;
+            k.bound = static_cast<size_t>(chars->second.n) * 4;
+            k.head_left = k.bound;
+            s->kept[id] = std::move(k);
+        }
     }
+    // kernel.cut is the host's record of the session's last cut, as its eval
+    // gave it ("cut"), or nil when the eval gave none.
+    const JsonVal* cut = given.kind == JsonVal::JObj ? given.get("cut") : nullptr;
+    if (protect(s->L, l_set_kernel_cut, const_cast<JsonVal*>(cut)) != 0) collect(s);
     lua_getref(T, s->runner_ref);
-    int load_rc = bc ? luau_load(T, "=cell", bc, bc_size, 0) : 1;
-    std::free(bc);
-    if (load_rc != 0) {
-        std::string err = lua_isstring(T, -1) ? lua_tostring(T, -1) : "syntax error";
-        JsonVal r = ended_error(s, id, "ParseError: " + err);
-        r.obj["output"] = JsonVal::make_arr();
-        return alloc_c_str(dump_json(r));
-    }
+    lua_getref(T, prep.chunk_ref);
+    lua_unref(s->S, prep.chunk_ref);
     return run(s, id, T, 1);
 }
 
@@ -2334,6 +3712,17 @@ void kp_cell_settle(kp_session* s, int64_t call, int ok, const char* value_json)
         if (!p.parse(v)) v = JsonVal::make_null();
     }
     s->results[call] = std::make_pair(ok != 0, std::move(v));
+    s->held.erase(call);
+}
+
+void kp_cell_settle_held(kp_session* s, int64_t call, const char* handle, const char* tool, const char* message) {
+    if (!s) return;
+    JsonVal v = JsonVal::make_obj();
+    v.obj["held"] = JsonVal::make_str(handle ? handle : "");
+    v.obj["tool"] = JsonVal::make_str(tool ? tool : "");
+    v.obj["error"] = JsonVal::make_str(message ? message : "");
+    s->results[call] = std::make_pair(false, std::move(v));
+    s->held.insert(call);
 }
 
 char* kp_cell_resume(kp_session* s, const char* cell) {
@@ -2350,43 +3739,57 @@ char* kp_cell_cut(kp_session* s, const char* cell) {
     std::string id = cell ? cell : "";
     if (!s || s->running) return state_only("refused");
     if (!s->cells.count(id)) return state_only("unknown");
+    // The cell's maps that had not returned, as the prelude's ledgers write
+    // them: one JSON text, a list; a ledger that cannot be read is none.
+    std::string maps = "[]";
+    if (s->ledgers_ref != LUA_NOREF) {
+        lua_State* S = s->S;
+        int top = lua_gettop(S);
+        lua_getref(S, s->ledgers_ref);
+        lua_pushlstring(S, id.data(), id.size());
+        if (lua_pcall(S, 1, 1, 0) == 0 && lua_type(S, -1) == LUA_TSTRING) {
+            size_t len = 0;
+            const char* text = lua_tolstring(S, -1, &len);
+            maps.assign(text, len);
+        }
+        lua_settop(S, top);
+    }
     drop_cell(s, id);
-    return state_only("cut");
+    s->kept.erase(id);
+    JsonVal r = JsonVal::make_obj();
+    r.obj["state"] = JsonVal::make_str("cut");
+    r.obj["output"] = JsonVal::make_arr();
+    std::string answer = dump_json(r);
+    answer.pop_back();
+    answer += ",\"maps\":";
+    answer += maps;
+    answer.push_back('}');
+    return alloc_c_str(answer);
 }
 
 char* kp_session_snapshot(kp_session* s) {
     if (!s || s->running) return state_only("refused");
     lua_State* S = s->S;
-    lua_getref(S, s->store_ref);
-    int store = lua_gettop(S);
-    std::vector<std::string> names;
-    lua_pushnil(S);
-    while (lua_next(S, store) != 0) {
-        if (lua_type(S, -2) == LUA_TSTRING) {
-            size_t len = 0;
-            const char* k = lua_tolstring(S, -2, &len);
-            std::string name(k, len);
-            if (name != "json") names.push_back(std::move(name));
-        }
-        lua_pop(S, 1);
-    }
-    std::sort(names.begin(), names.end());
+    std::vector<std::string> names = store_names(S, s);
     std::string answer = "{\"bindings\":[", omitted;
     size_t kept = 0;
+    bool short_of_memory = false;
     for (const auto& name : names) {
-        lua_pushlstring(S, name.data(), name.size());
-        lua_rawget(S, store);
         // A binding's text goes into the answer in place, after its name;
-        // a binding that fails is cut back to where it started.
+        // a binding that fails is cut back to where it started. It is read
+        // protected: a memory error omits it as too-large.
         size_t mark = answer.size();
         if (kept > 0) answer.push_back(',');
         answer += "{\"name\":";
         escape_json_str(name, answer);
         answer += ",\"value\":";
-        SnapEncoder e{S, s->handle_ref, answer, answer.size(), {}, ""};
-        bool ok = e.enc(-1, 0) && !e.too_large();
-        lua_pop(S, 1);
-        if (ok) {
+        SnapOne one{s, &name, &answer, false, ""};
+        if (protect(S, l_snapshot_one, &one) != 0) {
+            one.ok = false;
+            one.why = "too-large";
+            short_of_memory = true;
+        }
+        if (one.ok) {
             answer.push_back('}');
             ++kept;
             continue;
@@ -2396,10 +3799,10 @@ char* kp_session_snapshot(kp_session* s) {
         omitted += "{\"name\":";
         escape_json_str(name, omitted);
         omitted += ",\"reason\":";
-        escape_json_str(e.why, omitted);
+        escape_json_str(one.why, omitted);
         omitted.push_back('}');
     }
-    lua_pop(S, 1);
+    if (short_of_memory) collect(s);
     answer += "],\"omitted\":[";
     answer += omitted;
     answer += "]}";
@@ -2408,32 +3811,52 @@ char* kp_session_snapshot(kp_session* s) {
 
 char* kp_session_restore(kp_session* s, const char* bindings_json) {
     if (!s || s->running) return state_only("refused");
-    JsonVal list;
-    JsonParser p(bindings_json ? bindings_json : "");
+    // The list is read a binding at a time with the parser's cursor, after
+    // one pass that checks it is one JSON value and builds nothing: each
+    // value goes to the VM from its text, and no tree of the list is made.
+    JsonParser in(bindings_json ? bindings_json : "");
     JsonVal names = JsonVal::make_arr();
-    if (p.parse(list) && list.kind == JsonVal::JArr) {
+    if (in.whole() && in.eat('[')) {
         lua_State* S = s->S;
-        lua_getref(S, s->store_ref);
-        int store = lua_gettop(S);
+        int top = lua_gettop(S);
         std::set<std::string> defined;
-        for (const JsonVal& b : list.arr) {
-            const JsonVal* name = b.get("name");
-            const JsonVal* value = b.get("value");
-            if (!name || name->kind != JsonVal::JStr || name->s == "json" || !value) continue;
-            lua_newtable(S);
-            SnapDecoder d{S, lua_gettop(S)};
-            bool ok = d.dec(*value, 0);
-            if (!ok || lua_isnil(S, -1)) {
-                lua_settop(S, store);
-                continue;
+        bool short_of_memory = false;
+        bool more = !in.eat(']');
+        while (more) {
+            // A binding as Restore writes it, {"name":...,"value":...}, is read
+            // from its text; one spelled otherwise is read as a tree.
+            size_t at = in.pos();
+            std::string k, name;
+            size_t from = 0;
+            bool text = in.eat('{') && in.key(k) && k == "name" && in.string(name) && in.eat(',') && in.key(k) && k == "value";
+            if (text) {
+                from = in.pos();
+                text = in.skip() && in.eat('}');
             }
-            lua_pushlstring(S, name->s.data(), name->s.size());
-            lua_insert(S, -2);
-            lua_rawset(S, store);
-            lua_settop(S, store);
-            if (defined.insert(name->s).second) names.arr.push_back(JsonVal::make_str(name->s));
+            JsonVal b;
+            const JsonVal* value = nullptr;
+            if (!text) {
+                in.seek(at);
+                in.value(b);
+                const JsonVal* n = b.get("name");
+                value = b.get("value");
+                if (n && n->kind == JsonVal::JStr) name = n->s; else value = nullptr;
+            }
+            size_t end = in.pos();
+            more = in.eat(',');
+            if (name == "json" || (!text && !value)) continue;
+            // Each binding is built protected: one the VM has no room for is
+            // skipped like one it cannot read, and is not named.
+            RestoreOne one{s, &name, value, &in, from, false};
+            int rc = protect(S, l_restore_one, &one);
+            lua_settop(S, top);
+            in.seek(end);
+            more = in.eat(',');
+            if (rc != 0) short_of_memory = true;
+            if (rc != 0 || !one.ok) continue;
+            if (defined.insert(name).second) names.arr.push_back(JsonVal::make_str(name));
         }
-        lua_pop(S, 1);
+        if (short_of_memory) collect(s);
     }
     JsonVal r = JsonVal::make_obj();
     r.obj["names"] = std::move(names);

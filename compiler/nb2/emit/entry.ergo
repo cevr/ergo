@@ -103,6 +103,7 @@ func initEmitCtx(p mir.Program, withRt bool, rcMode bool) (Ctx, []int) fails Not
 	let mut c = newCtx(p)
 	c.rcMode = rcMode
 	c.guard = withRt
+	c.steps = withRt && spawns(p)
 	let codeOff = c.Obj.AppendText(defectCode)
 	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
 	if withRt {
@@ -286,9 +287,14 @@ func place[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32) fails NotEmitted {
 // it arrived, or on the kernel's stack when the runtime answers NULL; sp
 // comes back from rbx after it (rbx and r12 are callee-saved in C, and
 // nb2's code gives every callee-saved register back as it found it).
-// NB2-MAIN-STACK.
+// NB2-MAIN-STACK. A program that spawns a task runs body as the
+// scheduler's root fiber instead (mainOnFiber).
 func mainOnStack(c mut Ctx, a mut objfmt.Amd64Asm, body uint32) {
 	linePos(a, c.P.Funcs[c.P.Entry].Pos)
+	if spawns(c.P) {
+		mainOnFiber(c, a, body)
+		return
+	}
 	let here = a.Label()
 	a.PushReg(objfmt.X64Rbx)
 	a.PushReg(objfmt.X64R12)
@@ -307,6 +313,34 @@ func mainOnStack(c mut Ctx, a mut objfmt.Amd64Asm, body uint32) {
 	a.PopReg(objfmt.X64R12)
 	a.PopReg(objfmt.X64Rbx)
 	a.Ret()
+}
+
+// mainOnFiber is mainOnStack for a program that spawns:
+// ergo_main_on_fiber(body, argc) maps Main's stack and runs body on it
+// as the root fiber of a one-worker scheduler, so a task starts after
+// its starter goes on (ergo_task_fiber.c); main stays on the kernel's
+// stack, where the worker's loop runs, and answers body's status.
+func mainOnFiber(c mut Ctx, a mut objfmt.Amd64Asm, body uint32) {
+	a.SubImm32(objfmt.X64Rsp, 8)
+	a.MovRR(objfmt.X64Rsi, objfmt.X64Rdi)
+	a.AddrSym(objfmt.X64Rdi, body, uint64(0))
+	a.Call(rtSym(c, "ergo_main_on_fiber"))
+	a.AddImm32(objfmt.X64Rsp, 8)
+	a.Ret()
+}
+
+// spawns is whether some function of p starts a task on its own fiber
+// (ergo_task_spawn); a program that does not keeps the entry of
+// mainOnStack and names no scheduler symbol.
+func spawns(p mir.Program) bool {
+	for f in p.Funcs {
+		for x in f.Code {
+			if x.Op == mir.OExt && x.S == "ergo_task_spawn" {
+				return true
+			}
+		}
+	}
+	false
 }
 
 // defectCode is nb2.defect(msg, len) on x86-64 Linux: write(2, msg, len),

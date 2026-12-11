@@ -15,7 +15,7 @@
       "from": "\t\tif far > lo && far <= hi {\n\t\t\treturn far\n\t\t}\n",
       "to": "",
       "rule": "A ray that starts inside a sphere (through glass) meets its far side.",
-      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace", "cmd/ergo:TestRaytraceAgreesWithControl"]
+      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace"]
     },
     {
       "name": "raytrace-stream-per-tile", "origin": "corpus wave HP3",
@@ -23,7 +23,7 @@
       "from": "func(t Tile) []uint8 { RenderTile(sc, t, w, h, spp, seed) }",
       "to": "func(t Tile) []uint8 { RenderTile(sc, t, w, h, spp, seed+uint64(t.X0)) }",
       "rule": "A pixel's samples do not depend on the tile that renders it.",
-      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace", "cmd/ergo:TestRaytraceAgreesWithControl"]
+      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace"]
     },
     {
       "name": "raytrace-sky-goes-negative", "origin": "corpus wave HP3",
@@ -31,7 +31,7 @@
       "from": "geom.Scale(geom.V(1.0, 1.0, 1.0), 1.0-t)",
       "to": "geom.Scale(geom.V(1.0, 1.0, 1.0), 1.0-2.0*t)",
       "rule": "No light is below zero: the sky blends white and blue.",
-      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace", "cmd/ergo:TestRaytraceAgreesWithControl"]
+      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace"]
     },
     {
       "name": "raytrace-glass-ratio-inverted", "origin": "corpus wave HP3",
@@ -39,7 +39,7 @@
       "from": "\t\t\tif front {\n\t\t\t\tratio = 1.0 / g.Index",
       "to": "\t\t\tif !front {\n\t\t\t\tratio = 1.0 / g.Index",
       "rule": "Light entering glass bends by 1/index, leaving it by index.",
-      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["cmd/ergo:TestRaytraceAgreesWithControl"]
+      "anchor": {"tests": ["examples/raytrace/render:law:GlassBendsLightEnteringByInverseIndex"]}, "killers": ["examples/raytrace/render:law:GlassBendsLightEnteringByInverseIndex"]
     },
     {
       "name": "raytrace-metal-never-absorbs", "origin": "corpus wave HP3",
@@ -47,7 +47,7 @@
       "from": "\t\t\tif geom.Dot(dir, n) <= 0.0 {\n\t\t\t\treturn Absorbed",
       "to": "\t\t\tif geom.Dot(dir, n) < -2.0 {\n\t\t\t\treturn Absorbed",
       "rule": "A blurred reflection that points into the surface is absorbed.",
-      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["cmd/ergo:TestRaytraceAgreesWithControl"]
+      "anchor": {"tests": ["examples/raytrace/render:law:MetalThatTurnsIntoSurfaceIsAbsorbed"]}, "killers": ["examples/raytrace/render:law:MetalThatTurnsIntoSurfaceIsAbsorbed"]
     },
     {
       "name": "raytrace-one-bounce-too-many", "origin": "corpus wave HP3",
@@ -55,7 +55,7 @@
       "from": "\t\tif b.Bounce+1 >= MaxBounces {",
       "to": "\t\tif b.Bounce+1 > MaxBounces {",
       "rule": "A path meets at most MaxBounces surfaces.",
-      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace", "cmd/ergo:TestRaytraceAgreesWithControl"]
+      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace"]
     },
     {
       "name": "raytrace-no-gamma", "origin": "corpus wave HP3",
@@ -63,7 +63,7 @@
       "from": "\t\tg = math.Sqrt(c)\n",
       "to": "\t\tg = c\n",
       "rule": "A channel's byte is the square root of its light (gamma 2).",
-      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace", "cmd/ergo:TestRaytraceAgreesWithControl"]
+      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace"]
     },
     {
       "name": "raytrace-blue-from-green", "origin": "corpus wave HP3",
@@ -71,7 +71,7 @@
       "from": "\t\t\t\timage[at+2] = part[k+2]",
       "to": "\t\t\t\timage[at+2] = part[k+1]",
       "rule": "A tile's pixels land in the image channel by channel.",
-      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace", "cmd/ergo:TestRaytraceAgreesWithControl"]
+      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace"]
     },
     {
       "name": "raytrace-tile-drops-last-column", "origin": "corpus wave HP3",
@@ -79,7 +79,7 @@
       "from": "lesser(x+size, w), Y1:",
       "to": "lesser(x+size, w-1), Y1:",
       "rule": "The tiles cover every pixel once.",
-      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace", "cmd/ergo:TestRaytraceAgreesWithControl"]
+      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace"]
     }
   ]
 }

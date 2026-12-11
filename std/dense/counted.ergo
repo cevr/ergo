@@ -1,5 +1,7 @@
 import maps
 import option
+import strings
+import task
 
 // Counted is a set of values in use, each with an id and a count of its
 // holders (Ghostty's RefCountedSet: a terminal's styles, each held by the
@@ -45,6 +47,28 @@ func Use[T comparable](c mut Counted[T], id ID[T]) { UseN(c, id, 1) }
 // value is one UseN, not n Uses. An id past the end is a defect.
 func UseN[T comparable](c mut Counted[T], id ID[T], n int) {
 	c.counts[int(id.n)] = uint32(int(c.counts[int(id.n)]) + n)
+}
+
+// CountedUseNBelowZeroFaults is the smallest repro of a fixed bug
+// (CHECKED-CONVERSION): UseN added uint32(n) to the count, so a negative
+// n past the count wrapped it to about four billion holders and the value
+// never left the set. Add gives a count of 0, so UseN of -2 is -2, below
+// zero: the checked conversion of the int sum is the defect, and the task
+// ends Defected with it, never a wrapped count of about four billion.
+test CountedUseNBelowZeroFaults {
+	let t = task.Go() {
+		let mut c = NewCounted[int]()
+		let id = c.Add(0)
+		c.UseN(id, -2)
+		0
+	}
+	let ok = match task.ExitOf(t) {
+	case task.Defected as d:
+		strings.Contains(d.Reason, "-2 does not fit uint32")
+	case _:
+		false
+	}
+	assert ok
 }
 
 // Release counts one holder of id less; at 0 the value leaves the set and

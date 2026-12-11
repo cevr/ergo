@@ -1211,7 +1211,60 @@ func localDecl(p mut parser, h int) {
 	// after what the fix replaces.
 	let after = if def { rest } else { nameTok }
 	let shown = text + " " + trimBlank(p.src[tpos(p, after):tpos(p, stop)])
+
 	errorFix(p, tpos(p, at), tend(p, at)-tpos(p, at), localDeclMessage(h, shown, name, reassigned), tpos(p, i), tend(p, at)-tpos(p, i), text)
+}
+
+// LetsMatchTheirTwins: every Go local declaration of a drawn function --
+// `var x = e`, `var x T = e` or `x := e`, in the order the draw rotates
+// the fifteen form-and-use pairings -- carries one fix that writes its
+// hand-written let twin exactly: `let`, or `let mut` exactly when a later
+// statement of the block assigns the name (at its depth, nested, after a
+// shadowing let in a nested block, or in a function literal; never when
+// it is only read). Applying each fix and parsing again writes the twin
+// byte for byte in fifteen rounds, one per declaration, and a further
+// parse then carries no fix: the closing `var z int`, which has no value
+// to let, keeps the plain habit and no fix (VET-CHECK-VAR; the Ergo twin
+// of the Go property TestLetsMatchesTheTwin).
+law LetsMatchTheirTwins(n int) {
+	let shift = ((n % 15) + 15) % 15
+	let mut src = "func f(n0 int) int {\n\tlet mut n = n0\n"
+	let mut twin = "func f(n0 int) int {\n\tlet mut n = n0\n"
+	let mut sum = ""
+	for i in 0..15 {
+		let combo = (i + shift) % 15
+		let use = combo / 3
+		let form = combo % 3
+		let name = "v" + itoa(i)
+		let kw = if use == 0 { "let" } else { "let mut" }
+		let goDecl = if form == 0 { "\tvar " + name + " = " + itoa(i) } else if form == 1 { "\tvar " + name + " int = " + itoa(i) } else { "\t" + name + " := " + itoa(i) }
+		let twinDecl = if form == 1 { "\t" + kw + " " + name + " int = " + itoa(i) } else { "\t" + kw + " " + name + " = " + itoa(i) }
+		src = src + goDecl + "\n"
+		twin = twin + twinDecl + "\n"
+		let body = if use == 0 { "\tlet w" + itoa(i) + " = " + name + " + 1\n\tif " + name + " == 7 {\n\t\tn = w" + itoa(i) + "\n\t}\n" } else if use == 1 { "\t" + name + " = " + name + " + 1\n" } else if use == 2 { "\tif n > 0 {\n\t\t" + name + " += 2\n\t}\n" } else if use == 3 { "\tif n > 1 {\n\t\tlet " + name + " = 3\n\t\t" + name + " = " + name + " + 1\n\t}\n" } else { "\tlet g" + itoa(i) + " = func() int {\n\t\t" + name + " = 5\n\t\t" + name + "\n\t}\n" }
+		src = src + body
+		twin = twin + body
+		sum = sum + " + " + name + (if use == 4 { " + g" + itoa(i) + "()" } else { "" })
+	}
+	let tail = "\tvar z int\n\tn" + sum + "\n}\n\nfunc main() {\n}\n"
+	src = src + tail
+	twin = twin + tail
+	let first = Parse(src)
+	if !first.Failed || !first.HasFix {
+		return false
+	}
+	let mut fixed = src
+	let mut rounds = 0
+	for _ in 0..17 {
+		let p = Parse(fixed)
+		if !p.HasFix {
+			break
+		}
+		fixed = fixed[0:p.FixOffset] + p.FixText + fixed[p.FixOffset+p.FixLength:]
+		rounds = rounds + 1
+	}
+	let again = Parse(fixed)
+	rounds == 15 && fixed == twin && !again.HasFix
 }
 
 // tokKind is the kind of token j, the last token's (EOF) past the parse's.

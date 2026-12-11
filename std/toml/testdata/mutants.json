@@ -1,0 +1,22 @@
+{
+  "about": "Mutants of std toml, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "cu7-decode-discards-text",
+      "origin": "wf10 CU7",
+      "file": "std/toml/toml.ergo",
+      "decl": "Decode",
+      "from": "let r = try Open(text, c.MaxBytes, c.MaxDepth)",
+      "to": "let r = try Open(\"\", c.MaxBytes, c.MaxDepth)",
+      "rule": "TOML Decode passes the parsed document to the shared derived decoder.",
+      "killers": [
+        "std/toml:law:ReadsGeneratedRecord"
+      ],
+      "anchor": {
+        "tests": [
+          "std/toml:law:ReadsGeneratedRecord"
+        ]
+      }
+    }
+  ]
+}

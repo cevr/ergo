@@ -26,6 +26,134 @@
         "std/text:law:LocateCountsLines"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "origin": "wf10 SQ2 (NS lane)",
+      "name": "sq2-zwj-not-joined",
+      "file": "std/text/width.ergo",
+      "from": "\tif st.joined && inRanges(joinRunes, c) {",
+      "to": "\tif false && st.joined && inRanges(joinRunes, c) {",
+      "rule": "stdlib.md Text width: a rune a ZWJ joins to a pictograph adds no cells (one family emoji is 2).",
+      "killers": [
+        "std/text:ZwjJoinsTheNextPictograph"
+      ],
+      "anchor": {
+        "tests": [
+          "std/text:ZwjJoinsTheNextPictograph"
+        ]
+      }
+    },
+    {
+      "origin": "wf10 SQ2 (NS lane)",
+      "name": "sq2-vs16-ignored",
+      "file": "std/text/width.ergo",
+      "from": "\t\tif st.wide == 1 && inRanges(vs16Runes, st.base) {",
+      "to": "\t\tif false {",
+      "rule": "stdlib.md Text width: U+FE0F after a narrow emoji makes it 2 cells.",
+      "killers": [
+        "std/text:Vs16MakesANarrowEmojiWide"
+      ],
+      "anchor": {
+        "tests": [
+          "std/text:Vs16MakesANarrowEmojiWide"
+        ]
+      }
+    },
+    {
+      "origin": "wf10 SQ2 (NS lane)",
+      "name": "sq2-tone-counted",
+      "file": "std/text/width.ergo",
+      "from": "\tif c >= 0x1f3fb && c <= 0x1f3ff && st.wide == 2",
+      "to": "\tif c >= 0x1f3fb && c <= 0x1f3fa && st.wide == 2",
+      "rule": "stdlib.md Text width: a skin tone after an emoji that takes one adds no cells.",
+      "killers": [
+        "std/text:SkinToneAddsNoCells"
+      ],
+      "anchor": {
+        "tests": [
+          "std/text:SkinToneAddsNoCells"
+        ]
+      }
+    },
+    {
+      "origin": "wf10 SQ2 (NS lane)",
+      "name": "sq2-flag-unpaired",
+      "file": "std/text/width.ergo",
+      "from": "\t\tif st.flag {\n\t\t\treturn cellState{..noCells, n: st.n + 1,",
+      "to": "\t\tif st.flag {\n\t\t\treturn cellState{..noCells, n: st.n + 2,",
+      "rule": "stdlib.md Text width: two regional indicators make one flag of 2 cells.",
+      "killers": [
+        "std/text:TwoRegionalIndicatorsMakeOneFlag"
+      ],
+      "anchor": {
+        "tests": [
+          "std/text:TwoRegionalIndicatorsMakeOneFlag"
+        ]
+      }
+    },
+    {
+      "origin": "wf10 SQ2 (NS lane)",
+      "name": "sq2-keycap-narrow",
+      "file": "std/text/width.ergo",
+      "from": "\tif c == 0x20e3 && st.wide > 0 {",
+      "to": "\tif c == 0x20e3 && st.wide > 1 {",
+      "rule": "stdlib.md Text width: U+20E3 after a rune makes it 2 cells.",
+      "killers": [
+        "std/text:KeycapMakesItsRuneWide"
+      ],
+      "anchor": {
+        "tests": [
+          "std/text:KeycapMakesItsRuneWide"
+        ]
+      }
+    },
+    {
+      "origin": "wf10 SQ2 (NS lane)",
+      "name": "sq2-osc-unended",
+      "file": "std/text/width.ergo",
+      "from": "\t\tif c == 7 {",
+      "to": "\t\tif c == 8 {",
+      "rule": "stdlib.md Text width: an OSC sequence ends at BEL and takes no cells.",
+      "killers": [
+        "std/text:OscEndsAtBel"
+      ],
+      "anchor": {
+        "tests": [
+          "std/text:OscEndsAtBel"
+        ]
+      }
+    },
+    {
+      "origin": "wf10 SQ2 (NS lane)",
+      "name": "sq2-range-last-pair",
+      "file": "std/text/width.ergo",
+      "from": "\tlo < t.Len()/2 && t[2*lo] <= c",
+      "to": "\tlo < t.Len()/2-1 && t[2*lo] <= c",
+      "rule": "stdlib.md Text width: every range of the recorded tables counts, the last too.",
+      "killers": [
+        "std/text:TheLastRangeOfATableCounts"
+      ],
+      "anchor": {
+        "tests": [
+          "std/text:TheLastRangeOfATableCounts"
+        ]
+      }
+    },
+    {
+      "origin": "wf10 SQ2 (NS lane)",
+      "name": "sq2-wide-is-one",
+      "file": "std/text/width.ergo",
+      "from": "\t} else if inRanges(wideRunes, c) {",
+      "to": "\t} else if false {",
+      "rule": "stdlib.md Text width: East Asian Wide and Fullwidth runes take 2 cells.",
+      "killers": [
+        "std/text:WideRunesTakeTwoCells"
+      ],
+      "anchor": {
+        "tests": [
+          "std/text:WideRunesTakeTwoCells"
+        ]
+      }
     }
   ]
 }

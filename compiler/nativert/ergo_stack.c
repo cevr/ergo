@@ -27,7 +27,7 @@ enum {
    code calls is ergo_os_getcwd > ergo_fs_stat > stat_of >
    ergo_sys_newfstatat > ergo_sys_call6, 20,288 bytes; doubled, 40,576,
    rounded up to a 64 KiB step. */
-#define STACK_MARGIN ((uint64_t)64 << 10)
+#define STACK_MARGIN ((uint64_t)ERGO_STACK_MARGIN)
 /* Above the kernel stack's sp: argv, envp and their strings, which
    RLIMIT_STACK counts. */
 #define STACK_ABOVE ((uint64_t)256 << 10)

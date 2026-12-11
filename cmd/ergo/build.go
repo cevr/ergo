@@ -145,7 +145,7 @@ func buildPhone(opts fileOptions) error {
 		Source:    l.source.Admitted(),
 		Cache:     build.Cache{Root: root},
 		Toolchain: tc,
-		IR:        true,
+		IR:        irLowering(tc),
 		Stderr:    os.Stderr,
 		Ledger:    ledgerPath(opts.file),
 		Locked:    opts.locked,

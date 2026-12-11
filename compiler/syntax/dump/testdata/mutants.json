@@ -1,0 +1,6 @@
+{
+  "about": "Mutants of compiler/syntax/dump: edits of the dump's .ergo source that the package's Ergo laws must kill. Seeded by OFF-GO-COMPILER-SYNTAX-DUMP-FIXLINES from internal/stage0/syntax's ledger, whose Go test TestFixLinesRoundTrip it replaces.",
+  "mutants": [
+    {"name":"fixlines-class-dropped","origin":"wf10 VET-CHECK-VAR (layout 5)","file":"compiler/syntax/dump/columns.ergo","from":"out + \"\\nfix \" + class + \" \" +","to":"out + \"\\nfix exact \" +","rule":"A fix's class is written with each edit, so a suggested fix never reads back as exact (FIX-DIALECT: ergo fix applies exact fixes only).","killers":["compiler/syntax/dump:law:FixLinesRoundTrip"],"anchor":{"tests":["compiler/syntax/dump:law:FixLinesRoundTrip"]}}
+  ]
+}

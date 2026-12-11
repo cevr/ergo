@@ -1,0 +1,109 @@
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/mir
+import compiler/syntax
+import fs
+import fstest
+import option
+import os
+import testing
+
+// typedOfSuite is the suite type of the allocation law below: its
+// member law runs under onTypedOfHost, the named context binding this
+// suite to typedOfHost. The law calls only the suite's operations.
+type typedOfSuite {
+	IsActive() bool,
+	Count(size int) int,
+
+	// TypedOfCountIsSizeIndependent: an Fb reads its package's typing
+	// from pb's cached entry (typedAt) with no copy, so the allocations
+	// of one typedOf read after warm-up do not grow with the package:
+	// the count for a drawn type count equals the count for the
+	// smallest module: each type declaration adds its slices to the
+	// typing a copy would clone. A let mut copy of the typing in typedOf would
+	// clone its store, AST and tables at every read, and the count
+	// would grow with the typing.
+	law TypedOfCountIsSizeIndependent(n int) {
+		if !IsActive() {
+			return true
+		}
+		let drawn = 1 + (n%40+40)%40
+		let small = Count(1)
+		small >= 0 && small == Count(drawn)
+	},
+}
+
+// typedOfHost is typedOfSuite's provider in onTypedOfHost: it holds
+// the allocation counter its Count operation measures through.
+type typedOfHost {
+	valid   bool,
+	counter testing.AllocCounter,
+} implements typedOfSuite
+
+func IsActive(h typedOfHost) bool { h.valid }
+
+// Count is the per-run allocation count of one typedOf read, warmed,
+// for a module of size type declarations; -1 when the module does not check
+// or lower to a typing.
+func Count(h typedOfHost, size int) int {
+	if !h.valid {
+		return -1
+	}
+	let mut body = ""
+	for i in 1..size+1 {
+		body += "type R\(i) { F int }\n\n"
+	}
+	body += "func Main(argc int) int { argc }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return -1 }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return -1 }
+	mem.WriteFile("/m/p.ergo", body) catch { case fs.NotFound | fs.Denied | fs.Failed: return -1 }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return -1 }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return -1 }
+		if !r.Checked {
+			return -1
+		}
+		let mut paths = []string{}
+		let mut index = Map[string, int]{}
+		let mut ls = []option.Option[Map[string, letDecl]]{}
+		let mut dp = [][]string{}
+		for i, d in p.Loaded {
+			paths = paths.Append(d.Path)
+			if index.Get(d.Path) == option.None {
+				index = index.Put(d.Path, i)
+			}
+			ls = ls.Append(option.None)
+			dp = dp.Append([]string{})
+		}
+		let mut pb = Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: true, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: true, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, unheld: Map[string, string]{}}
+		let pkg = pkgIndex(&pb, "m") catch { case Refused: return -1 }
+		let mut fb = newFb(&pb, pkg, 0, []int{}, 0) catch { case Refused: return -1 }
+		let warm = typedOf(&pb, &fb) catch { case Refused: return -1 }
+		if warm.T.Entries.Len() == 0 {
+			return -1
+		}
+		let mut seen = 0
+		let allocs = with context { testing.Allocs: h.counter } {
+			testing.Allocs.PerRun(10, func() {
+				let d = typedOf(&pb, &fb) catch { case Refused: return }
+				seen = d.T.Entries.Len()
+			})
+		}
+		if seen == 0 {
+			return -1
+		}
+		allocs
+	}
+}
+
+// onTypedOfHost is the named context the suite's member law runs
+// under, built only by the test runner (TestAmbient).
+let onTypedOfHost = context needs os.TestAmbient {
+	typedOfSuite: typedOfHost{
+		valid:   true,
+		counter: testing.NewAllocCounter(),
+	},
+}

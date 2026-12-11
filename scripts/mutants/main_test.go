@@ -34,12 +34,39 @@ func TestUnjudgedFailsTheRun(t *testing.T) {
 		m := &Mutant{Name: "row", Origin: "o", File: "f.go", Killers: []string{"s:TestRed"}}
 		jobs := []Job{{Path: "l.json", Ledger: &Ledger{Mutants: []*Mutant{m}}}}
 		results := []Result{{Ledger: "l.json", Name: "row", Status: c.status, Detail: c.detail}}
-		cov := &coverage{Tests: []*covTest{{ID: "s:TestRed", Failed: c.status == Unjudged, Detail: "fail"}}}
+		// The test is not marked red here: a red test fails the run on its
+		// own (TestKillerRedInTheCoveragePassLeavesItsRowUnjudged), and the
+		// row's status alone must fail it.
+		cov := &coverage{Tests: []*covTest{{ID: "s:TestRed", Detail: "fail"}}}
 		cov.Reindex()
 		var out strings.Builder
 		if code := report(&out, jobs, results, cov); code != 1 || !strings.Contains(out.String(), c.list) {
 			t.Errorf("a row %s: exit %d, want 1, and %q listed:\n%s", c.status, code, c.list, out.String())
 		}
+	}
+}
+
+// TestKillerRedInTheCoveragePassLeavesItsRowUnjudged is the smallest
+// repro of compiler/nb2/fromcheck's ledger runs of 2026-12-11: a named
+// Ergo killer passed phase A's plain baseline, ran on the mutant and
+// passed, then failed in the coverage pass (its coverage build did not
+// build); phase B dropped it as already run and called the row survived.
+// A row a red test ran on is unjudged, and a red test fails the run even
+// when no row lists it. Mutants (testdata/mutants.json):
+// redopen-ignores-phase-a-runs, red-test-exits-zero.
+func TestKillerRedInTheCoveragePassLeavesItsRowUnjudged(t *testing.T) {
+	cov := &coverage{Tests: []*covTest{{ID: "s:Red", Failed: true, Detail: "s:Red: Go build failed"}, {ID: "s:Green"}}}
+	cov.Reindex()
+	e := &engine{cov: cov}
+	if got := e.redOpen([]string{"s:Green"}, Result{Ran: []string{"s:Red"}}); !slices.Equal(got, []string{"s:Red"}) {
+		t.Errorf("redOpen with s:Red run in phase A = %v, want [s:Red]", got)
+	}
+	m := &Mutant{Name: "row", Origin: "o", File: "f.go", Killers: []string{"s:Green"}}
+	jobs := []Job{{Path: "l.json", Ledger: &Ledger{Mutants: []*Mutant{m}}}}
+	results := []Result{{Ledger: "l.json", Name: "row", Status: Killed, Killer: "s:Green"}}
+	var out strings.Builder
+	if code := report(&out, jobs, results, cov); code != 1 || !strings.Contains(out.String(), "s:Red: s:Red: Go build failed") {
+		t.Errorf("a red test, its rows killed: exit %d, want 1, and the test listed:\n%s", code, out.String())
 	}
 }
 

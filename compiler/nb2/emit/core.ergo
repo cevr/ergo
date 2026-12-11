@@ -8,6 +8,7 @@ import compiler/objfmt
 func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let op = ins.Op
 	if op == mir.OLabel {
+		c.placed[ins.A] = true
 		e.Place(label(*c, ins.A))
 	} else if op == mir.OConst {
 		let lt = typeOf(*c, ins.D)
@@ -43,13 +44,32 @@ func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 			copyBytes(*c, e, ins.D, ins.A, size)
 		}
 	} else if op == mir.OJump {
+		if backEdge(*c, ins.A) {
+			countStep(c, e)
+		}
 		e.Jump(label(*c, ins.A))
 	} else if op == mir.OBranch {
+		// Only an arm that goes back counts; the count clobbers the flags,
+		// so it stands before the compare or after the other arm's jump.
+		let backB = backEdge(*c, ins.B)
+		let backC = backEdge(*c, ins.C)
+		if backB && backC {
+			countStep(c, e)
+		}
 		let t = scratch(*c, 0)
 		loadTo(*c, e, t, ins.A, 0, 1, false)
 		e.CompareImm(t, 0)
-		e.JumpIf(objfmt.CondNe, label(*c, ins.B))
-		e.Jump(label(*c, ins.C))
+		if backB && !backC {
+			e.JumpIf(objfmt.CondEq, label(*c, ins.C))
+			countStep(c, e)
+			e.Jump(label(*c, ins.B))
+		} else {
+			e.JumpIf(objfmt.CondNe, label(*c, ins.B))
+			if backC && !backB {
+				countStep(c, e)
+			}
+			e.Jump(label(*c, ins.C))
+		}
 	} else if op == mir.ORet {
 		try ret(c, e, ins.A)
 	} else if op == mir.OBin {

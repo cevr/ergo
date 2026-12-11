@@ -223,6 +223,9 @@ void *ergo_os_realloc(void *p, size_t n);
 void ergo_os_free(void *p);
 /* n bytes at a 64-byte boundary, freed by ergo_os_free; NULL when none. */
 void *ergo_os_alloc64(size_t n);
+/* The blocks ergo_os_alloc and its kin hold (freestanding: kept out of
+   ergo_alloc_stats' live_blocks, the program's count). */
+int64_t ergo_os_live_blocks(void);
 
 /* Anonymous private memory: committed on touch (noreserve: no commit
    charge either); NULL when none. */
