@@ -129,14 +129,15 @@ func ReadStop(body string) worker.Stop {
 		let state = text(member(o, "state"))
 		let out = texts(member(o, "output"))
 		let bound = texts(member(o, "bindings"))
+		let attached = texts(member(o, "attached"))
 		if state == "waiting" {
 			return worker.Stop{Output: out, How: worker.StopWaiting{Calls: callsOf(member(o, "calls"))}}
 		}
 		if state == "ended" && text(member(o, "status")) == "ok" {
-			return worker.Stop{Output: out, How: worker.StopEnded{Values: items(member(o, "values")), Bindings: bound}}
+			return worker.Stop{Output: out, How: worker.StopEnded{Values: items(member(o, "values")), Bindings: bound, Attached: attached}}
 		}
 		if state == "ended" {
-			return worker.Stop{Output: out, How: worker.StopFailed{Message: text(member(o, "message")), Bindings: bound}}
+			return worker.Stop{Output: out, How: worker.StopFailed{Message: text(member(o, "message")), Bindings: bound, Attached: attached}}
 		}
 		worker.Stop{Output: out, How: worker.StopFault{State: state}}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:

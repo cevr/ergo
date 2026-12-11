@@ -83,7 +83,9 @@ type Stop { Output []string, How Stopped }
 // returned, in order (nil as null), or an error message (with the globals it
 // wrote), or it waits on its calls (with the calls it started since it last
 // stopped); Fault is any other answer (the VM has no such cell, or refused).
-type Stopped = StopEnded{Values []json.Value, Bindings []string} | StopFailed{Message string, Bindings []string} | StopWaiting{Calls []VMCall} | StopFault{State string}
+// An ended or failed cell names the files it attached, as the cell named
+// them, in the order first named.
+type Stopped = StopEnded{Values []json.Value, Bindings []string, Attached []string} | StopFailed{Message string, Bindings []string, Attached []string} | StopWaiting{Calls []VMCall} | StopFault{State string}
 
 // Snapshot is the session's globals: those that hold data, by value, and
 // every other one with why it is not kept.
@@ -304,8 +306,11 @@ func Start(v Scripted, cell string, code string, _ Given) Stop {
 		}
 		return v.begin(cell, words[1], k, "start")
 	}
+	if words.Len() >= 2 && words[0] == "attach" {
+		return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{}, Bindings: []string{}, Attached: slices.Slice(words, 1, words.Len())}}
+	}
 	if words.Len() == 2 && words[0] == "fail" {
-		return Stop{Output: []string{}, How: StopFailed{Message: words[1], Bindings: []string{}}}
+		return Stop{Output: []string{}, How: StopFailed{Message: words[1], Bindings: []string{}, Attached: []string{}}}
 	}
 	if words.Len() >= 2 && words[0] == "set" {
 		let name = words[1]
@@ -320,13 +325,13 @@ func Start(v Scripted, cell string, code string, _ Given) Stop {
 		}
 		v.forget(name)
 		v.Globals.Set(v.Globals.Get().Put(name, val))
-		return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{val}, Bindings: []string{name}}}
+		return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{val}, Bindings: []string{name}, Attached: []string{}}}
 	}
 	if words.Len() == 2 && words[0] == "hold" {
 		let name = words[1]
 		v.forget(name)
 		v.Held.Set(v.Held.Get().Append(name))
-		return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{}, Bindings: []string{name}}}
+		return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{}, Bindings: []string{name}, Attached: []string{}}}
 	}
 	if words.Len() >= 2 && words[0] == "return" {
 		let raw = strings.Join(slices.Slice(words, 1, words.Len()), " ")
@@ -336,18 +341,18 @@ func Start(v Scripted, cell string, code string, _ Given) Stop {
 		}
 		match vals {
 		case json.Array as a:
-			return Stop{Output: []string{}, How: StopEnded{Values: a.Items, Bindings: []string{}}}
+			return Stop{Output: []string{}, How: StopEnded{Values: a.Items, Bindings: []string{}, Attached: []string{}}}
 		case json.Null, json.Boolean, json.Num, json.Str, json.Object:
-			return Stop{Output: []string{}, How: StopFailed{Message: "return takes a JSON list", Bindings: []string{}}}
+			return Stop{Output: []string{}, How: StopFailed{Message: "return takes a JSON list", Bindings: []string{}, Attached: []string{}}}
 		}
 	}
 	if words.Len() == 2 && words[0] == "get" {
 		let name = words[1]
 		match v.Globals.Get().Get(name) {
 		case option.Some[json.Value] as g:
-			return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{g.Value}, Bindings: []string{}}}
+			return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{g.Value}, Bindings: []string{}, Attached: []string{}}}
 		case option.None:
-			return Stop{Output: []string{}, How: StopFailed{Message: "missing global: " + name, Bindings: []string{}}}
+			return Stop{Output: []string{}, How: StopFailed{Message: "missing global: " + name, Bindings: []string{}, Attached: []string{}}}
 		}
 	}
 	if words.Len() >= 2 && words[0] == "defun" {
@@ -359,7 +364,7 @@ func Start(v Scripted, cell string, code string, _ Given) Stop {
 		}
 		v.forget(name)
 		v.Funcs.Set(v.Funcs.Get().Put(name, body))
-		return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{json.Null}, Bindings: []string{name}}}
+		return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{json.Null}, Bindings: []string{name}, Attached: []string{}}}
 	}
 	if words.Len() >= 2 && words[0] == "apply" {
 		let name = words[1]
@@ -370,9 +375,9 @@ func Start(v Scripted, cell string, code string, _ Given) Stop {
 			if bwords.Len() == 2 && bwords[0] == "get" {
 				match v.Globals.Get().Get(bwords[1]) {
 				case option.Some[json.Value] as g:
-					return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{g.Value}, Bindings: []string{}}}
+					return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{g.Value}, Bindings: []string{}, Attached: []string{}}}
 				case option.None:
-					return Stop{Output: []string{}, How: StopFailed{Message: "missing global: " + bwords[1], Bindings: []string{}}}
+					return Stop{Output: []string{}, How: StopFailed{Message: "missing global: " + bwords[1], Bindings: []string{}, Attached: []string{}}}
 				}
 			}
 			if bwords.Len() == 2 && bwords[0] == "call" {
@@ -383,12 +388,12 @@ func Start(v Scripted, cell string, code string, _ Given) Stop {
 			} else {
 				body + "(" + strings.Join(slices.Slice(words, 2, words.Len()), " ") + ")"
 			}
-			return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{json.Str{Value: out}}, Bindings: []string{}}}
+			return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{json.Str{Value: out}}, Bindings: []string{}, Attached: []string{}}}
 		case option.None:
-			return Stop{Output: []string{}, How: StopFailed{Message: "undefined function: " + name, Bindings: []string{}}}
+			return Stop{Output: []string{}, How: StopFailed{Message: "undefined function: " + name, Bindings: []string{}, Attached: []string{}}}
 		}
 	}
-	Stop{Output: []string{}, How: StopEnded{Values: []json.Value{json.Str{Value: code}}, Bindings: []string{}}}
+	Stop{Output: []string{}, How: StopEnded{Values: []json.Value{json.Str{Value: code}}, Bindings: []string{}, Attached: []string{}}}
 }
 
 func begin(v Scripted, cell string, tool string, k int, mode string) Stop {
@@ -426,7 +431,7 @@ func Resume(v Scripted, cell string) Stop {
 				let (ok, value) = r.Value
 				if !ok {
 					v.Cells.Set(v.Cells.Get().Delete(cell))
-					return Stop{Output: []string{}, How: StopFailed{Message: text(value), Bindings: []string{}}}
+					return Stop{Output: []string{}, How: StopFailed{Message: text(value), Bindings: []string{}, Attached: []string{}}}
 				}
 				last = value
 			case option.None:
@@ -435,10 +440,10 @@ func Resume(v Scripted, cell string) Stop {
 		}
 		v.Cells.Set(v.Cells.Get().Delete(cell))
 		if ns.Value.Len() == 1 {
-			return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{last}, Bindings: []string{}}}
+			return Stop{Output: []string{}, How: StopEnded{Values: []json.Value{last}, Bindings: []string{}, Attached: []string{}}}
 		}
 		let count json.Value = json.IntNumber(int64(ns.Value.Len()))
-		Stop{Output: []string{}, How: StopEnded{Values: []json.Value{count}, Bindings: []string{}}}
+		Stop{Output: []string{}, How: StopEnded{Values: []json.Value{count}, Bindings: []string{}, Attached: []string{}}}
 	case option.None:
 		Stop{Output: []string{}, How: StopFault{State: "unknown"}}
 	}

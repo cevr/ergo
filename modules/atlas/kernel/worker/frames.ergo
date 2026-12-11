@@ -22,10 +22,11 @@ type HostFrame = OpenFrame{Session string, Clock int64, Seed int64, HeapBytes in
 // is ready to serve the session (and keeps its globals across a restart), it
 // replayed a log, it started, it printed text, it made a host call, a call
 // settled, it waits on its open calls, it ended (with its first value, every
-// value it returned, or its error message, and the bindings it wrote), it
+// value it returned, or its error message, the bindings it wrote, and the
+// files it attached, each an absolute path), it
 // was cut, it stored the session's globals, it restored globals, or the
 // worker refused a frame.
-type Event = Ready{Session string} | Replayed{Session string, Bindings []string, Open []string} | Started{} | Output{Text string} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Values []json.Value, Bindings []string, Lost []string} | CutOut{Open []string} | Stored{Bindings []Binding, Omitted []Omission} | Restored{Names []string} | Refused{Kind string, Message string}
+type Event = Ready{Session string} | Replayed{Session string, Bindings []string, Open []string} | Started{} | Output{Text string} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Values []json.Value, Bindings []string, Lost []string, Attached []string} | CutOut{Open []string} | Stored{Bindings []Binding, Omitted []Omission} | Restored{Names []string} | Refused{Kind string, Message string}
 
 // Frame is one frame the worker writes: its sequence number (1, 2, 3, ... per
 // process, no gaps), its cell, and its event.
@@ -179,12 +180,22 @@ law AnEvalCarriesItsComputeLimit(ms int where 0 <= ms && ms <= 86400000, withLim
 	}
 }
 
+// attachedMember is an ended frame's `attached` member: the absolute paths
+// the cell attached, written only when it attached one, so every other
+// ended line is as it was.
+func attachedMember(paths []string) string {
+	if paths.Len() == 0 {
+		return ""
+	}
+	",\"attached\":" + quoteAll(paths)
+}
+
 // Line is the frame's text: one JSON object, its members in a fixed order.
 func Line(f Frame) string {
 	let head = "{\"seq\":" + strconv.Itoa(f.Seq) + ",\"cell\":" + Quote(f.Cell) + ",\"type\":"
 	match f.Event {
 	case Ready as r:
-		head + "\"ready\",\"session\":" + Quote(r.Session) + ",\"snapshot\":true}"
+		head + "\"ready\",\"session\":" + Quote(r.Session) + ",\"snapshot\":true,\"attach\":true}"
 	case Replayed as r:
 		head + "\"replayed\",\"session\":" + Quote(r.Session) + ",\"bindings\":" + quoteAll(r.Bindings) + ",\"open\":" + quoteAll(r.Open) + "}"
 	case Started:
@@ -199,7 +210,7 @@ func Line(f Frame) string {
 		head + "\"yielded\",\"open\":" + quoteAll(y.Open) + "}"
 	case Ended as e:
 		let status = if e.Ok { "ok" } else { "error" }
-		head + "\"ended\",\"status\":" + Quote(status) + ",\"value\":" + Raw(e.Value) + ",\"values\":" + rawAll(e.Values) + ",\"bindings\":" + quoteAll(e.Bindings) + ",\"lost\":" + quoteAll(e.Lost) + "}"
+		head + "\"ended\",\"status\":" + Quote(status) + ",\"value\":" + Raw(e.Value) + ",\"values\":" + rawAll(e.Values) + ",\"bindings\":" + quoteAll(e.Bindings) + ",\"lost\":" + quoteAll(e.Lost) + attachedMember(e.Attached) + "}"
 	case CutOut as c:
 		head + "\"cut\",\"open\":" + quoteAll(c.Open) + ",\"maps\":[]}"
 	case Stored as st:

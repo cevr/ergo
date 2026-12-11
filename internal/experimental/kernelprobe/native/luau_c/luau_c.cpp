@@ -1510,6 +1510,9 @@ struct kp_session {
     // made of them at the cell's first use (listing_ref, freed with the cell).
     struct Cell { lua_State* T; int ref; std::vector<std::string> bound; int64_t left = -1; int64_t ms = 0; bool listed = false; JsonVal tools = JsonVal::make_arr(); JsonVal withheld = JsonVal::make_arr(); int listing_ref = LUA_NOREF; };
     std::map<std::string, Cell> cells;
+    // The files each open cell attached (l_attach), each once as named, in
+    // the order first named; dropped with the cell.
+    std::map<std::string, std::vector<std::string>> attached;
     lua_State* running = nullptr; // the cell thread being resumed, if any
     std::string running_cell;
     bool waiting = false;         // the running cell yielded to wait on its calls
@@ -1712,6 +1715,38 @@ int l_session_print(lua_State* L) {
     line.push_back('\n');
     s->output.push_back(std::move(line));
     return 0;
+}
+
+// l_attach is the cells' attach(path, ...), as Bun's makeAttach: each path a
+// non-empty string, recorded once a cell in the order first named (the
+// worker makes each absolute), at most 32 a cell; it answers the
+// confirmation the cell reads. Whether a file is an image is the host's to
+// decide after the cell.
+int l_attach(lua_State* L) {
+    kp_session* s = session_of(L);
+    int n = lua_gettop(L);
+    if (n == 0) luaL_error(L, "attach takes one or more image paths");
+    std::vector<std::string> named;
+    for (int i = 1; i <= n; ++i) {
+        size_t len = 0;
+        const char* p = lua_type(L, i) == LUA_TSTRING ? lua_tolstring(L, i, &len) : nullptr;
+        if (!p || len == 0) luaL_error(L, "attach takes image paths as strings");
+        named.emplace_back(p, len);
+    }
+    if (!s || !s->running || s->cells.find(s->running_cell) == s->cells.end()) luaL_error(L, "attach from a cell that has ended");
+    std::vector<std::string>& list = s->attached[s->running_cell];
+    for (const auto& p : named) {
+        if (std::find(list.begin(), list.end(), p) != list.end()) continue;
+        if (list.size() >= 32) luaL_error(L, "More than 32 images attached in one cell");
+        list.push_back(p);
+    }
+    std::string answer = "attached " + std::to_string(named.size()) + (named.size() == 1 ? " image: " : " images: ");
+    for (size_t i = 0; i < named.size(); ++i) {
+        if (i > 0) answer += ", ";
+        answer += named[i];
+    }
+    lua_pushlstring(L, answer.data(), answer.size());
+    return 1;
 }
 
 // l_global_newindex stores a global the cells write and names it as a binding
@@ -2696,6 +2731,7 @@ void drop_cell(kp_session* s, const std::string& cell) {
     if (it == s->cells.end()) return;
     lua_unref(s->L, it->second.ref);
     if (it->second.listing_ref != LUA_NOREF) lua_unref(s->L, it->second.listing_ref);
+    s->attached.erase(cell);
     s->cells.erase(it);
 }
 
@@ -2715,12 +2751,23 @@ JsonVal bound_of(kp_session* s, const std::string& cell) {
     return out;
 }
 
+// attached_of is the files the cell attached, as named, in order.
+JsonVal attached_of(kp_session* s, const std::string& cell) {
+    JsonVal out = JsonVal::make_arr();
+    auto it = s->attached.find(cell);
+    if (it != s->attached.end()) {
+        for (const auto& p : it->second) out.arr.push_back(JsonVal::make_str(p));
+    }
+    return out;
+}
+
 JsonVal ended_error(kp_session* s, const std::string& cell, const std::string& message) {
     JsonVal r = JsonVal::make_obj();
     r.obj["state"] = JsonVal::make_str("ended");
     r.obj["status"] = JsonVal::make_str("error");
     r.obj["message"] = JsonVal::make_str(message);
     r.obj["bindings"] = bound_of(s, cell);
+    r.obj["attached"] = attached_of(s, cell);
     drop_cell(s, cell);
     return r;
 }
@@ -2813,6 +2860,7 @@ char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
             r.obj["value"] = values.arr.empty() ? JsonVal::make_null() : values.arr[0];
             r.obj["values"] = std::move(values);
             r.obj["bindings"] = bound_of(s, cell);
+            r.obj["attached"] = attached_of(s, cell);
             drop_cell(s, cell);
         }
     } else {
@@ -2920,6 +2968,9 @@ int l_session_init(lua_State* L) {
     lua_setglobal(L, "print");
     lua_pushcfunction(L, l_session_tostring, "tostring");
     lua_setglobal(L, "tostring");
+
+    lua_pushcfunction(L, l_attach, "attach");
+    lua_setglobal(L, "attach");
 
     lua_newtable(L);
     lua_pushstring(L, session_id ? session_id : "");
