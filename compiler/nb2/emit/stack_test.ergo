@@ -200,3 +200,160 @@ test MainStackReservesAndOverflows {
 		}
 	}
 }
+
+// limitReadFault is "" when obj, an x86-64 object nb2 emitted with the
+// runtime, names no process-global limit symbol and every comparing
+// routine (a lea r10, [rsp+disp32] at its head, guardUse) reads its limit
+// in the one load the ABI promises (compiler/nativeabi/thread.ergo,
+// nativert/sched.h): mov r11, fs:[16], the running thread block's
+// ErgoSchedTLS.stack_limit (64 4c 8b 1c 25 10 00 00 00), right after the lea.
+func limitReadFault(obj []byte) string {
+	let d = objfmt.DecodeELF64(obj) catch {
+	case objfmt.DecodeError:
+		return "undecodable"
+	}
+	let want = []byte{byte(0x64), byte(0x4c), byte(0x8b), byte(0x1c), byte(0x25), byte(0x10), byte(0), byte(0), byte(0)}
+	let mut text = -1
+	for i, name in d.SecNames {
+		if name == ".text" {
+			text = i
+		}
+	}
+	if text < 0 {
+		return "no .text"
+	}
+	let at = int(d.SecOffsets[text])
+	let mut comparing = 0
+	for i, name in d.SymNames {
+		if name == "ergo_stack_limit" {
+			return "the object names the global ergo_stack_limit"
+		}
+		if d.SymKinds[i] != uint8(2) || int(d.SymShndx[i]) != text || d.SymSizes[i] == uint64(0) {
+			continue
+		}
+		let lo = at + int(d.SymValues[i])
+		let hi = lo + int(d.SymSizes[i])
+		let mut k = lo
+		for k+8 <= hi && !(obj[k] == byte(0x4c) && obj[k+1] == byte(0x8d) && obj[k+2] == byte(0x94) && obj[k+3] == byte(0x24)) {
+			k = k + 1
+		}
+		if k+8 > hi {
+			continue
+		}
+		comparing = comparing + 1
+		if k+8+want.Len() > hi {
+			return "\(name) ends after its compare's lea"
+		}
+		for j, b in want {
+			if obj[k+8+j] != b {
+				return "\(name) does not read its limit at %fs:16 after the lea (byte \(j))"
+			}
+		}
+	}
+	if comparing == 0 { "no comparing routine" } else { "" }
+}
+
+// limitLawFault is PrologueComparesTheThreadBlocksLimit's case: the form
+// (limitReadFault) of genDown(ints, depth)'s object, then under each
+// address-space limit MainStackReservesAndOverflows uses, down(depth) at
+// most half Main's stack deep gives its depth and status 0, and the
+// unbounded recursion of the same frame ends as Go's does: status 2 and
+// "fatal error: stack overflow" on standard error.
+func limitLawFault(ints int, depth int, rt [][]byte) string fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
+	let form = limitReadFault(try objectWith(genDown(ints, depth), true, false, false))
+	if form != "" {
+		return form
+	}
+	for limit in []int{64 << 20, 1 << 30} {
+		let fits = (limit / 8) / (8*ints + 256)
+		let d = if depth < fits { depth } else { fits }
+		let (st, out, err) = try runUnderAS("tblimit_\(ints)_\(d)_\(limit)", genDown(ints, d), rt, limit)
+		if st != 0 || out != "\(d)\n" || err != "" {
+			return "down(\(d)) of \(ints) ints under --as=\(limit): status \(st), stdout \(out), stderr \(err)"
+		}
+		let (ost, _, oerr) = try runUnderAS("tblimit_down_\(ints)_\(limit)", genDown(ints, 0), rt, limit)
+		if ost != 2 || !strings.Contains(oerr, "\nfatal error: stack overflow\n") {
+			return "unbounded down of \(ints) ints under --as=\(limit): status \(ost), stderr \(oerr)"
+		}
+	}
+	""
+}
+
+// stackLimitSuite runs nb2's stack-limit law under the test ambient
+// (onStackLimitHost), with the runtime compiled from its C sources once.
+type stackLimitSuite {
+	IsActive() bool,
+	Run(ints int, depth int) string,
+
+	// PrologueComparesTheThreadBlocksLimit builds and runs Go because the
+	// claim is the native run's own overflow (a limit the runtime writes
+	// and the prologue reads, never seen in process): for a recursion whose
+	// frame holds 1 to 9000 ints (both sides of the 64 KiB margin) and a
+	// depth of 1 to 2000, every comparing routine reads the running thread
+	// block's stack limit in one %fs-relative load and no symbol names a
+	// process-global limit, the bounded run gives its depth and the
+	// unbounded one Go's stack-overflow report with status 2, under
+	// kernel-enforced address-space limits of 64 MiB and 1 GiB (prlimit),
+	// waiting for each process's exit.
+	law PrologueComparesTheThreadBlocksLimit(ints int, depth int) {
+		if !IsActive() {
+			return true
+		}
+		let plat = os.Current()
+		if plat.OS != "linux" || plat.Arch != "amd64" {
+			return true
+		}
+		let n = 1 + (ints%9000+9000)%9000
+		let d = 1 + (depth%2000+2000)%2000
+		assert Run(n, d) == ""
+		true
+	},
+}
+
+type hostStackLimitSuite {
+	valid  bool,
+	rt     [][]byte,
+	writes fs.Host,
+	runner exec.Host,
+	self   os.Host,
+} implements stackLimitSuite
+
+func IsActive(h hostStackLimitSuite) bool { h.valid }
+
+func Run(h hostStackLimitSuite, ints int, depth int) string {
+	if h.rt.Len() == 0 {
+		return "the runtime did not compile"
+	}
+	with context { fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		limitLawFault(ints, depth, h.rt) catch {
+		case NotEmitted:
+			"not emitted"
+		case fs.NotFound | fs.Denied | fs.Failed | os.NoDir:
+			"a file of the run"
+		case exec.NotFound | exec.Denied | exec.Failed:
+			"a process of the run"
+		}
+	}
+}
+
+// stackLimitRuntime is nativert.CompileRuntime's objects, compiled in a
+// folder of the test ambient (files, writes, runner); none when it fails
+// (Run reports it).
+func stackLimitRuntime(files fs.Host, writes fs.Host, runner exec.Host) [][]byte {
+	with context { fs.Files: files, fs.Writes: writes, exec.Runner: runner } {
+		nativert.CompileRuntime() catch {
+		case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed:
+			[][]byte{}
+		}
+	}
+}
+
+let onStackLimitHost = context needs os.TestAmbient {
+	stackLimitSuite: hostStackLimitSuite{
+		valid:  true,
+		rt:     stackLimitRuntime(fs.NewTestHost(), fs.NewTestHost(), exec.NewTestHost()),
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+		self:   os.NewTestHost(),
+	},
+}

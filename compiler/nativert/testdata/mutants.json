@@ -10,6 +10,11 @@
       "sh",
       "-c",
       "cd {root}/compiler && {bin:ergo} test --fresh --run taskCtxSuite.PerTaskContextInheritsAndIsolatesSiblings ./nativert"
+    ],
+    "stack-limit": [
+      "sh",
+      "-c",
+      "cd {root}/compiler && {bin:ergo} test --fresh --run stackLimitSuite.PrologueComparesTheThreadBlocksLimit ./nb2/emit"
     ]
   },
   "mutants": [
@@ -634,11 +639,22 @@
       "name": "nativert-stack-limit-no-margin",
       "origin": "wf10 NB2-MAIN-STACK r15",
       "file": "compiler/nativert/ergo_stack.c",
-      "from": "    ergo_stack_limit = (uint64_t)(uintptr_t)base + STACK_MARGIN;\n",
-      "to": "    ergo_stack_limit = (uint64_t)(uintptr_t)base;\n",
+      "from": "    ERGO_TB_FIELD(sched).stack_limit = (uintptr_t)base + (uintptr_t)STACK_MARGIN;\n",
+      "to": "    ERGO_TB_FIELD(sched).stack_limit = (uintptr_t)base;\n",
       "rule": "The limit sits STACK_MARGIN above the mapped region's low end: the overflow report and the runtime's C run below the limit, inside the region (ruling 3).",
       "killers": [
         "make:compiler/nativert:test-stack"
+      ]
+    },
+    {
+      "name": "nativert-stack-limit-main-region-not-written",
+      "origin": "wf10 NB2-PROLOGUE-READS-STACK-LIMIT-FROM-THE-THREAD-BLOCK r1",
+      "file": "compiler/nativert/ergo_stack.c",
+      "from": "    ERGO_TB_FIELD(sched).stack_limit = (uintptr_t)base + (uintptr_t)STACK_MARGIN;\n",
+      "to": "    ERGO_TB_FIELD(sched).stack_limit = 0;\n",
+      "rule": "Main's limit is in its thread block before Main's first frame, so its overflow is Go's report and never a fault.",
+      "killers": [
+        "command:stack-limit"
       ]
     },
     {
