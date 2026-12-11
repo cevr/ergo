@@ -38,6 +38,30 @@
       ]
     },
     {
+      "name": "rpc-exits-drops-request-id",
+      "origin": "wf10 STD-RPC-EXITS-AND-EXIT-LINES-HAVE-ERGO-ROWS",
+      "file": "std/rpc/exits.ergo",
+      "decl": "exitLine",
+      "from": "\t\"{\\\"_tag\\\":\\\"Exit\\\",\\\"requestId\\\":\" + id + \",\\\"exit\\\":\" + exit + \"}\"\n",
+      "to": "\t\"{\\\"_tag\\\":\\\"Exit\\\",\\\"requestId\\\":null,\\\"exit\\\":\" + exit + \"}\"\n",
+      "rule": "Each Exit echoes its Request's id.",
+      "killers": [
+        "std/rpc:law:ExitsAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-exits-ignores-emit-failure",
+      "origin": "wf10 STD-RPC-EXITS-AND-EXIT-LINES-HAVE-ERGO-ROWS",
+      "file": "std/rpc/exits.ergo",
+      "decl": "runCalls",
+      "from": "\t\t\tfail err\n",
+      "to": "\t\t\tlet _ = err\n\t\t\treturn\n",
+      "rule": "emit's failure ends exitLines with that failure.",
+      "killers": [
+        "std/rpc:law:ExitsAgreesWithGo"
+      ]
+    },
+    {
       "name": "rpc-read-exit-status-200-ignored",
       "origin": "wf10 STD-RPC-READ-EXIT-HAS-AN-ERGO-ROW",
       "file": "std/rpc/readexit.ergo",
