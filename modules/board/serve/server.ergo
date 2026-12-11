@@ -95,6 +95,17 @@ type startGate {
 	// one the writer's or the hub's current incarnation opens once it
 	// runs. It never waits.
 	Awaiting(hub bool, up sync.Latch),
+
+	// AwaitingNeverWaits: told of an open or a closed latch, the gate
+	// returns at once and leaves the latch as it was.
+	law AwaitingNeverWaits(hub bool, open bool) {
+		let up = sync.NewLatch()
+		if open {
+			let _ = sync.Open(up)
+		}
+		Awaiting(hub, up)
+		sync.IsOpen(up) == open
+	},
 }
 
 // openGate is the server's startGate: every start runs at once.
