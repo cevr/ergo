@@ -1277,6 +1277,7 @@ func UnionsOf(s mut store.Store, e Env) infer.Unions {
 		let d = store.DeclAt(*s, i)
 		if store.KindName(int(store.DeclOf(*s, d).Kind)) == "type" {
 			addUnion(s, e, &out, store.TNamed(s, d))
+			addClaims(s, e, &out, d)
 			match genericVariants(s, e, d) {
 			case option.Some[[]dense.ID[store.TKey]] as ts:
 				infer.AddGeneric(&out, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(d))}, ts.Value)
@@ -1428,6 +1429,35 @@ func genericVariants(s mut store.Store, e Env, d dense.ID[store.Decl]) option.Op
 	option.Some{Value: out}
 }
 
+// addClaims records the claims of d, a type declared with no type
+// parameters, in out: each operation type its implements clause names,
+// in order, as the Go checker's declaredOps reads them.
+func addClaims(s mut store.Store, e Env, out mut infer.Unions, d dense.ID[store.Decl]) {
+	let row = store.DeclOf(*s, d)
+	if int(row.File) >= e.files.Len() {
+		return
+	}
+	let p = e.files[int(row.File)]
+	match dense.Unpack(parentDecl(p, int(row.Node))) {
+	case option.Some{Value: dn}:
+		match syntax.ViewOf(p.Tree, dn) {
+		case syntax.TypeDecl as td:
+			if syntax.Len(td.Implements) == 0 || td.TypeParams != dense.NoID[syntax.Node]() {
+				return
+			}
+			let inner = inFile(e, p, e.depth)
+			for j in 0..syntax.Len(td.Implements) {
+				let op = Resolve(s, inner, syntax.Item(p.Tree, td.Implements, j))
+				if store.KindOfType(*s, op) == store.KInstance {
+					infer.AddClaim(out, store.TNamed(s, d), op)
+				}
+			}
+		case _:
+		}
+	case option.None:
+	}
+}
+
 // addUnion records t in out when t is a union: its members (members) are
 // then its variants. A variant's members are its union's, which hold it,
 // and any other type's are itself.
@@ -1476,6 +1506,35 @@ law UnionsOfHoldsUnionsOnly(xs []int) {
 	let gen = []dense.ID[store.TKey]{instanceOf(&s, "GA", args), namedOf(&s, "GB"), instanceOf(&s, "Box", []dense.ID[store.TKey]{y})}
 	ok = ok && infer.VariantsOf(&s, u, instanceOf(&s, "G", args)) == gen
 	ok && infer.VariantsOf(&s, u, instanceOf(&s, "GA", args)).Len() == 0
+}
+
+// UnionsOfRecordsClaims: a provider's implements clause is in the table,
+// so T[C, O, F], F a row, infers from P, which claims T[string, int]
+// (unify.go declaredInstance), and not from Q, which claims nothing.
+law UnionsOfRecordsClaims(xs []int) {
+	let p = syntax.Parse("type T[C, O, F] {\n\tCarry(c C) O fails F,\n}\n\ntype P {} implements T[string, int]\n\ntype Q {}\n")
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let u = UnionsOf(&s, env)
+	let mut f = infer.NewFrame()
+	let base = xs.Len() % 3
+	let rows = []bool{false, false, true}
+	let c = infer.Begin(&f, rows, base)
+	let param = instanceOf(&s, "T", []dense.ID[store.TKey]{infer.Param(&s, c, 0), infer.Param(&s, c, 1), infer.Param(&s, c, 2)})
+	infer.End(&f, c)
+	let callee = infer.Callee{Params: []dense.ID[store.TKey]{param}, Rows: rows, Base: base}
+	let none = []dense.ID[store.TKey]{}
+	let claimed = infer.Infer(&s, &f, u, callee, none, []infer.Arg{infer.Typed{T: namedOf(&s, "P")}})
+	let unclaimed = infer.Infer(&s, &f, u, callee, none, []infer.Arg{infer.Typed{T: namedOf(&s, "Q")}})
+	let empty = store.TRow(&s, []dense.ID[store.TKey]{})
+	let got = match claimed {
+	case option.Some{Value: ts}:
+		ts.Len() == 3 && ts[2] == empty
+	case option.None:
+		false
+	}
+	got && unclaimed == option.None
 }
 
 // ForeignUnionsAreInTheTable: the foreign table's generic union (the
