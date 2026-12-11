@@ -18,7 +18,9 @@ const notHeard = "a computing cell did not hear its host: the worker reads stand
 // as a cut of an open cell, with no open call, and the globals it wrote stay
 // (a cell that cannot yield where it hears the cut, inside a sort's
 // comparator, ends with an Interrupted error first); frames sent before the
-// cut are answered before it, in order; a close, or the end of the input,
+// cut are answered before it, in order (the worker answers each frame once
+// the VM stops, so the test sends the cut without waiting for the cell's
+// started frame); a close, or the end of the input,
 // ends the worker with status 0 though its cell never yields. It builds and
 // runs the worker because the question is two OS threads, the reader task
 // and the VM in its cgo call, over a real pipe: the laws' scripted VM
@@ -41,8 +43,9 @@ func TestWorkerComputingCellHearsItsHost(t *testing.T) {
 	endsOk(t, "after2", ended(w, "after2", limitedEval("after2", "return 1", 3600000), notHeard), "1")
 
 	// (b) Where the cell cannot yield, the cut ends it with an error.
-	started(t, w, "sorter", limitedEval("sorter", "table.sort({ 2, 1 }, function() while true do end end)", 3600000))
+	w.send(limitedEval("sorter", "table.sort({ 2, 1 }, function() while true do end end)", 3600000))
 	w.send(`{"type":"cut","cell":"sorter","reason":"idle"}`)
+	started(t, w, "sorter")
 	w.waiting = "the end of cell sorter (" + notHeard + ")"
 	f := w.next()
 	var msg string
@@ -55,10 +58,11 @@ func TestWorkerComputingCellHearsItsHost(t *testing.T) {
 
 	// (c) Frames sent before the cut keep their order: the snapshot is
 	// taken of the stopped cell's session, then the cut is answered.
-	started(t, w, "spin2", limitedEval("spin2", "spin2 = 0 while true do spin2 = spin2 + 1 end", 3600000))
+	w.send(limitedEval("spin2", "spin2 = 0 while true do spin2 = spin2 + 1 end", 3600000))
 	if _, err := io.WriteString(w.stdin, `{"type":"snapshot"}`+"\n"+`{"type":"cut","cell":"spin2","reason":"idle"}`+"\n"); err != nil {
 		t.Fatalf("write to the worker: %v", err)
 	}
+	started(t, w, "spin2")
 	w.waiting = "the snapshot sent before a cut (" + notHeard + ")"
 	if f := w.next(); f.Type != "stored" || !strings.Contains(string(f.Bindings), `"name":"spin2"`) {
 		t.Fatalf("snapshot then cut: the first answer is %s with %.200s, want stored naming spin2", f.Type, f.Bindings)
@@ -68,22 +72,25 @@ func TestWorkerComputingCellHearsItsHost(t *testing.T) {
 
 	// (d) The end of the input ends a worker whose cell never yields.
 	gone := openWorker(t, bin)
-	started(t, gone, "forever", limitedEval("forever", "while true do end", 3600000))
+	gone.send(limitedEval("forever", "while true do end", 3600000))
 	gone.stdin.Close()
 	exitsZero(t, gone, "its input ended")
 
 	// (e) So does a close.
 	closed := openWorker(t, bin)
-	started(t, closed, "forever", limitedEval("forever", "while true do end", 3600000))
+	closed.send(limitedEval("forever", "while true do end", 3600000))
 	closed.send(`{"type":"close"}`)
 	exitsZero(t, closed, "the host sent close")
 }
 
-// started sends the eval of cell id and reads its started frame.
-func started(t *testing.T, w *liveWorker, id, eval string) {
+// started reads the started frame of cell id. The worker writes a host
+// frame's answers once the VM stops, so a cell that computes writes its
+// started frame only when the cut has stopped it: a test sends the cut
+// without waiting for started, and the cut, heard before or while the cell
+// runs, stands until it is answered.
+func started(t *testing.T, w *liveWorker, id string) {
 	t.Helper()
-	w.send(eval)
-	w.waiting = "the started frame of cell " + id
+	w.waiting = "the started frame of cell " + id + " (" + notHeard + ")"
 	defer func() { w.waiting = "" }()
 	if f := w.next(); f.Type != "started" || f.Cell != id {
 		t.Fatalf("eval of %s: got %s of %q, want started", id, f.Type, f.Cell)
@@ -93,8 +100,9 @@ func started(t *testing.T, w *liveWorker, id, eval string) {
 // cutComputing starts cell id computing code, cuts it, and reads the cut.
 func cutComputing(t *testing.T, w *liveWorker, id, code string) {
 	t.Helper()
-	started(t, w, id, limitedEval(id, code, 3600000))
+	w.send(limitedEval(id, code, 3600000))
 	w.send(`{"type":"cut","cell":"` + id + `","reason":"idle"}`)
+	started(t, w, id)
 	cutAnswered(t, w, id)
 }
 
