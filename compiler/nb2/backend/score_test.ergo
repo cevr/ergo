@@ -204,6 +204,8 @@ law ScoreOmitsInlineIntrinsicsFromUninstantiated(n int) {
 	let (build, wide) = SelfScorePair(prog, "", cl)
 	let want = []string{"app.Unused", "core.UnusedCore"}
 	build.Uninstantiated.Len() == want.Len() && wide.Uninstantiated.Len() == want.Len() && slices.Contains(build.Uninstantiated, want[0]) && slices.Contains(build.Uninstantiated, want[1]) && slices.Contains(wide.Uninstantiated, want[0]) && slices.Contains(wide.Uninstantiated, want[1])
+}
+
 // BuildClosureOmitsPreludeAliases proves that a package function that
 // re-exports a prelude function by `// ergo:alias NAME` (os.TestFolder is
 // the prelude's TestFolder) is the prelude's, not the package's: the build
@@ -233,6 +235,8 @@ law BuildClosureOmitsPreludeAliases() {
 		}
 	}
 	notLoaded == 0 && maps.GetOr(cl.FuncWant, "app\tShared", 0) == 0 && maps.GetOr(cl.FuncWant, "app\tAliasInner", 0) == 1 && build.Total == 2 && build.Lowered == 2
+}
+
 // NativeBodiesIncludesExternTypeMethods: an Ergo-bodied extern type row
 // names a type (test/rt.Hasher -> hasher), not a function: the type's
 // member methods, and what they call, are the native route's bodies, so a
