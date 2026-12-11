@@ -1978,6 +1978,67 @@ func constType(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w Wan
 	}
 }
 
+// exprTypes is the text of the type the typer recorded at each node of kind
+// kd in src, in source order, joined by ","; "" when it recorded none.
+func exprTypes(src string, kd uint8) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut out = ""
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == kd {
+			let at = bind.PNodeOf(ps, 0, x)
+			for e in t.Entries {
+				if e.At == at {
+					let txt = typePrint(s, k, t, e.T)
+					out = if out == "" { txt } else { out + "," + txt }
+				}
+			}
+		}
+	}
+	out
+}
+
+// ConstInContextTakesItsType: a constant takes the type its context
+// assigns it, not its default's: a typed let, a call's argument and a
+// function's tail all hold the written type (constType; expr.go basicLit
+// takes its expected type).
+law ConstInContextTakesItsType(n int) {
+	let shape = ((n % 3) + 3) % 3
+	let d = 1 + ((n%7)+7)%7
+	let (want, lit) = if shape == 0 {
+		("int8", "\(d)")
+	} else if shape == 1 {
+		("uint16", "\(d * 3)")
+	} else {
+		("float32", "\(d).5")
+	}
+	let letSrc = "func f() \(want) {\n\tlet x \(want) = \(lit)\n\tx\n}\n"
+	let argSrc = "func g(x \(want)) \(want) { x }\n\nfunc f() \(want) {\n\tg(\(lit))\n}\n"
+	let tailSrc = "func f() \(want) {\n\t\(lit)\n}\n"
+	exprTypes(letSrc, syntax.KBasicLit) == want && exprTypes(argSrc, syntax.KBasicLit) == want && exprTypes(tailSrc, syntax.KBasicLit) == want && typerDiags(letSrc) == "" && typerDiags(argSrc) == "" && typerDiags(tailSrc) == ""
+}
+
+// SignedLiteralsAreOneConstant: -x of a constant is one constant: its
+// literal has no type of its own, and -x takes its context's type, in a
+// typed let and a free one (constParts; the Go checker folds the sign into
+// the literal).
+law SignedLiteralsAreOneConstant(n int) {
+	let m = 1 + ((n%9)+9)%9
+	let src = if n%2 == 0 {
+		"func f() int32 {\n\tlet x int32 = -\(m)\n\tx\n}\n"
+	} else {
+		"func f() int {\n\tlet x = -\(m)\n\tx\n}\n"
+	}
+	let want = if n%2 == 0 { "int32" } else { "int" }
+	exprTypes(src, syntax.KBasicLit) == "" && exprTypes(src, syntax.KUnaryExpr) == want && typerDiags(src) == ""
+}
+
 // expr types x in want, records its type when known, and returns it.
 func expr(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) option.Option[dense.ID[store.TKey]] {
 	let deferHere = t.deferBranchHint
@@ -2032,6 +2093,134 @@ func misfits(s mut store.Store, k Pkg, file int, x dense.ID[syntax.Node], want d
 	case option.None:
 		isConst(k, file, x) && constKind(k, file, x) >= 0
 	}
+}
+
+// MisfitOperandsOfAnotherBasicTypeAreDiagnosed: an operand of another
+// basic type than its pair's is a type error where it stands (misfits'
+// typed row; expr.go operand).
+law MisfitOperandsOfAnotherBasicTypeAreDiagnosed(n int) {
+	let (pre, body, msg) = if n%2 == 0 {
+		("func f(a int, s string) int", "a + s", "mismatched types int and string")
+	} else {
+		("func f(a float64, s string) float64", "a * s", "mismatched types float64 and string")
+	}
+	let src = "\(pre) {\n\t\(body)\n}\n"
+	diagAfterOffset(typerDiags(src)) == "S108 \(msg)"
+}
+
+// MisfitConstantsOfAnotherKindAreDiagnosed: a constant of a kind its
+// context's basic type does not take is a type error where it stands
+// (misfits' constant row).
+law MisfitConstantsOfAnotherKindAreDiagnosed(n int) {
+	let (lit, msg) = if n%2 == 0 {
+		("\"x\"", "a string literal takes only a string type, not int")
+	} else {
+		("2.5", "a float literal takes only a float type, not int; write an integer literal")
+	}
+	let src = "func f(a int) int {\n\ta + \(lit)\n}\n"
+	diagAfterOffset(typerDiags(src)) == "S108 \(msg)"
+}
+
+// AssignableNonBasicContextsAreNotJudged: only a basic context is judged:
+// a value assignable to a non-basic one (a slice named and raw) is no
+// misfit and reports nothing (misfits' want row).
+law AssignableNonBasicContextsAreNotJudged(n int) {
+	let src = if n%2 == 0 {
+		"type Ints []int\n\nfunc f(xs Ints) []int {\n\tlet raw []int = xs\n\traw\n}\n"
+	} else {
+		"type Ints []int\n\nfunc f(xs []int) Ints {\n\tlet out Ints = xs\n\tout\n}\n"
+	}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	t.Diags.Len() == 0 && t.LookupDiags.Len() == 0
+}
+
+// TyperMisfitsCarryTheirMessage: a misfit carries the Go checker's S108
+// message into checkdump, at a tail and at a typed let (misfit).
+law TyperMisfitsCarryTheirMessage(n int) {
+	let tail = "type Rec { A int }\n\nfunc f() Rec {\n\t\(n % 7)\n}\n"
+	let letSrc = "func f() string {\n\tlet s string = \(n % 7)\n\ts\n}\n"
+	diagAfterOffset(typerDiags(tail)) == "S108 cannot use int as Rec in the body's tail value" && diagAfterOffset(typerDiags(letSrc)) == "S108 cannot use int as string in let s"
+}
+
+// DefaultsThatDifferNeverFold: two literals of different defaults in a
+// free context mismatch, never fold to one constant: 1 + 2.5 is no
+// float constant.
+law DefaultsThatDifferNeverFold(n int) {
+	let want = if n%2 == 0 { "float64" } else { "float32" }
+	let src = "func f() \(want) {\n\tlet x = 1 + 2.5\n\tx\n}\n"
+	diagAfterOffset(typerDiags(src)) == "S108 mismatched types int and float64; write 1.0 + 2.5"
+}
+
+// BorrowsOfValuesArePointers: &x of a value is a pointer to its type
+// (expr.go unary: a borrow reads mut T).
+law BorrowsOfValuesArePointers(n int) {
+	let v0 = 1 + ((n%9)+9)%9
+	let src = "func f() int {\n\tlet mut v = \(v0)\n\tlet p = &v\n\t*p\n}\n"
+	exprTypes(src, syntax.KUnaryExpr) == "mut int"
+}
+
+// BorrowsOfBorrowsKeepTheBorrow: &x of a mut parameter passes its borrow
+// on: its type is x's mut T, not mut mut T (operators.go relend).
+law BorrowsOfBorrowsKeepTheBorrow(n int) {
+	let src = "func f(p mut int, v int) int {\n\tlet q = &p\n\t*q + v\n}\n"
+	exprTypes(src, syntax.KUnaryExpr) == "mut int"
+}
+
+// TupleExpressionsTakeTheirFixedTuple: a tuple expression its expected
+// tuple fixes has that tuple's type (expr.go tupleValue).
+law TupleExpressionsTakeTheirFixedTuple(n int) {
+	let src = "func f() (int, string) {\n\t(\(n % 7), \"s\")\n}\n"
+	exprTypes(src, syntax.KTupleExpr) == "(int, string)"
+}
+
+// ValueCatchesHaveTheirCallsType: a value catch has the type of the call
+// it catches (handlers.go catch).
+law ValueCatchesHaveTheirCallsType(n int) {
+	let src = "type Boom {}\n\nfunc g() int fails Boom { \(n % 7) }\n\nfunc f() int {\n\tlet v = g() catch {\n\tcase Boom:\n\t\t2\n\t}\n\tv\n}\n"
+	exprTypes(src, syntax.KCatchExpr) == "int" && typerDiags(src) == ""
+}
+
+// TypeArgumentIndexesAreNotTyped: an index of an untyped X that names a
+// type is a type argument, not typed as a value (rpc.Decode[Down]).
+law TypeArgumentIndexesAreNotTyped(n int) {
+	let decl = if n%2 == 0 { "type Down {}" } else { "type Down { N int }" }
+	let src = "\(decl)\n\nfunc f() int {\n\tlet x = rpc.Decode[Down]\n\t\(n % 7)\n}\n"
+	exprTypes(src, syntax.KIdent) == "" && diagAfterOffset(typerDiags(src)) == "S104 unknown name rpc"
+}
+
+// ContextLiteralsStandOnlyInTheirPlaces: S108: a context literal stands
+// only after let x =, as a with operand, or where a Context[R] is
+// expected.
+law ContextLiteralsStandOnlyInTheirPlaces(n int) {
+	let src = if n%2 == 0 {
+		"func f() int {\n\tcontext {}\n}\n"
+	} else {
+		"func g(x int) int { x }\n\nfunc f() int {\n\tg(context {})\n}\n"
+	}
+	diagAfterOffset(typerDiags(src)) == "S108 a context literal stands only after let x =, as a with operand, or where a Context[R] is expected"
+}
+
+// ATryIsCheckedOnceAtTheTry: a try is checked against its context where it
+// stands, its operand typed in that context but not checked again: one
+// S108, at the try (handlers.go try).
+law ATryIsCheckedOnceAtTheTry(n int) {
+	let (got, lit) = if n%2 == 0 { ("string", "\"x\"") } else { ("float64", "1.5") }
+	let src = "type Exit {}\n\nfunc g() \(got) fails Exit { \(lit) }\n\nfunc f() int fails Exit {\n\ttry g()\n}\n"
+	diagAfterOffset(typerDiags(src)) == "S108 cannot use \(got) as int in the body's tail value"
+}
+
+// AMapReadIsRefused: a Map read m[k] is S108 (it may miss; m.Get(k)
+// returns an Option), and a write m[k] = v is not (types.md, Loops;
+// expr.go index).
+law AMapReadIsRefused(n int) {
+	let read = "func f() int {\n\tlet mut m = Map[string, int]{}\n\tlet v = m[\"k\"]\n\t0\n}\n"
+	let write = "func f() int {\n\tlet mut m = Map[string, int]{}\n\tm[\"k\"] = \(n % 7)\n\t0\n}\n"
+	diagAfterOffset(typerDiags(read)) == "S108 a Map read may miss; write m.Get(k), which returns an Option" && typerDiags(write) == ""
 }
 
 func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) option.Option[dense.ID[store.TKey]] {
