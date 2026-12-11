@@ -14,6 +14,7 @@
 // entries need the Go route's sorted keys), a type parameter, a by-name
 // pair, another wire form, a recursive type — never lowered wrong.
 
+import compiler/check/expr
 import compiler/check/modcheck
 import compiler/driver
 import compiler/syntax
@@ -79,6 +80,22 @@ func encodeValue(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Re
 					fail refuse("encode: the recursive type \(tt.Name)")
 				}
 				try encodeNullable(pb, fb, v, t, w, seen.Append(t))
+				return
+			}
+			if form.Value == "WireBare" && tt.Kind == mir.KUnion {
+				let d = newLocal(fb, mir.TUnit)
+				emit(fb, mir.Ins{..ins(mir.OCall, d, try bareEncoder(pb, fb, t, fb.locals[w]), -1, -1), Xs: []int{v, w}})
+				return
+			}
+			if form.Value == "WireNumberText" && tt.Kind == mir.KRecord {
+				try encodeNumberText(pb, fb, v, t, w, at, name)
+				return
+			}
+			if form.Value == "WireMembers" && tt.Kind == mir.KRecord {
+				if slices.Contains(seen, t) {
+					fail refuse("encode: the recursive type \(tt.Name)")
+				}
+				try encodeMembers(pb, fb, v, t, w, seen.Append(t))
 				return
 			}
 			// A standalone omittable value is its union's object, as the Go
@@ -147,6 +164,136 @@ func encodePayload(pb mut Pb, fb mut Fb, v int, vt int, w int, seen []int) fails
 	let fv = newLocal(fb, ft)
 	emit(fb, ins(mir.OField, fv, p, 0, -1))
 	try encodeValue(pb, fb, fv, ft, w, seen)
+}
+
+// bareEncoder is the function that writes a WireBare union t on a Writer
+// of type wt, made once per union and writer (the Go route's one encode
+// function per wire type): a union that holds itself (std/json's Value,
+// in its arrays and its object's members) calls it again, never lowering
+// a walk that does not end. Its slot is taken before its body lowers, so
+// the body's own calls find it.
+func bareEncoder(pb mut Pb, fb mut Fb, t int, wt int) int fails Refused {
+	let key = "nb2.wire_encode." + pb.tab.Types[t].Key + "/" + pb.tab.Types[wt].Key
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let at = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 2, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0), MutArgs: []bool{false, false}, Pos: fb.pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, at)
+	let mut hf = try newFb(pb, fb.pkg, fb.file, fb.subst, 2)
+	hf.pos = fb.pos
+	let v = newLocal(&hf, t)
+	let w = newLocal(&hf, wt)
+	try encodeBare(pb, &hf, v, t, w)
+	emit(&hf, ins(mir.ORet, -1, -1, -1, -1))
+	pb.funcs[at] = mir.Func{..mir.NewFunc(key, 2, hf.locals, mir.TUnit, []int{}, hf.code, hf.labels), MutArgs: []bool{false, false}, Pos: fb.pos}
+	at
+}
+
+// encodeBare writes a WireBare union (the Go route's wireValueEncode):
+// no object and no tag, only the events of the variant v holds.
+func encodeBare(pb mut Pb, fb mut Fb, v int, t int, w int) fails Refused {
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, v, -1, -1))
+	let end = newLabel(fb)
+	for i, vt in pb.tab.Types[t].Variants {
+		let arm = newLabel(fb)
+		let miss = newLabel(fb)
+		let c = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, c, tag, constInt(fb, mir.TInt, i), mir.BEq))
+		emit(fb, ins(mir.OBranch, -1, c, arm, miss))
+		label(fb, arm)
+		let p = newLocal(fb, vt)
+		emit(fb, ins(mir.OPayload, p, v, -1, -1))
+		try encodeBareVariant(pb, fb, p, vt, w)
+		jump(fb, end)
+		label(fb, miss)
+	}
+	label(fb, end)
+}
+
+// encodeBareVariant writes one variant of a bare union: Null for an empty
+// variant, its one field's events for a one-field variant, and the
+// variant's own form (WireNumberText, WireMembers) for one that names it
+// (the Go route's WireVariantKind and barePart).
+func encodeBareVariant(pb mut Pb, fb mut Fb, p int, vt int, w int) fails Refused {
+	let vtt = pb.tab.Types[vt]
+	let (at, name) = try wireOwner(pb, vt)
+	match try wireFormName(pb, at, name) {
+	case option.Some:
+		try encodeValue(pb, fb, p, vt, w, []int{})
+		return
+	case option.None:
+	}
+	if vtt.Fields.Len() == 0 {
+		try writerOp(pb, fb, w, "Null", []int{})
+		return
+	}
+	if vtt.Fields.Len() == 1 {
+		let ft = vtt.Fields[0].T
+		let fv = newLocal(fb, ft)
+		emit(fb, ins(mir.OField, fv, p, 0, -1))
+		try encodeValue(pb, fb, fv, ft, w, []int{})
+		return
+	}
+	try encodeValue(pb, fb, p, vt, w, []int{})
+}
+
+// encodeNumberText writes a WireNumberText record (the Go route's
+// wireNumEncode): Number of the spelling its Wire function returns.
+func encodeNumberText(pb mut Pb, fb mut Fb, v int, t int, w int, at int, name string) fails Refused {
+	if strings.Contains(pb.tab.Types[t].Key, "[") {
+		fail refuse("encode: the generic number text \(name)")
+	}
+	let r = try funcRef(pb, at, try wireFnOf(pb, at, name), []int{})
+	let s = newLocal(fb, mir.TString)
+	emit(fb, mir.Ins{..ins(mir.OCall, s, r, -1, -1), Xs: []int{v}})
+	try writerOp(pb, fb, w, "Number", []int{s})
+}
+
+// encodeMembers writes a WireMembers record (the Go route's
+// wireMembersEncode): BeginObject with its one slice field's length, each
+// entry's first field as the Key and its second field's events, and
+// EndObject.
+func encodeMembers(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Refused {
+	let tt = pb.tab.Types[t]
+	if tt.Fields.Len() != 1 || pb.tab.Types[tt.Fields[0].T].Kind != mir.KSlice {
+		fail refuse("encode: the members of \(tt.Name) without one slice field")
+	}
+	let lt = tt.Fields[0].T
+	let et = pb.tab.Types[lt].Elem
+	let entry = pb.tab.Types[et]
+	if entry.Kind != mir.KRecord || entry.Fields.Len() != 2 {
+		fail refuse("encode: the members of \(tt.Name) without key and value entries")
+	}
+	let list = newLocal(fb, lt)
+	emit(fb, ins(mir.OField, list, v, 0, -1))
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, list, -1, -1))
+	try writerOp(pb, fb, w, "BeginObject", []int{n})
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	let i = constInt(fb, mir.TInt, 0)
+	let one = constInt(fb, mir.TInt, 1)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, i, n, mir.BLt), body, end))
+	label(fb, body)
+	let e = newLocal(fb, et)
+	emit(fb, ins(mir.OIndex, e, list, i, -1))
+	let k = newLocal(fb, entry.Fields[0].T)
+	emit(fb, ins(mir.OField, k, e, 0, -1))
+	try writerOp(pb, fb, w, "Key", []int{k})
+	let x = newLocal(fb, entry.Fields[1].T)
+	emit(fb, ins(mir.OField, x, e, 1, -1))
+	try encodeValue(pb, fb, x, entry.Fields[1].T, w, seen)
+	emit(fb, ins(mir.OBin, i, i, one, mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+	try writerOp(pb, fb, w, "EndObject", []int{})
 }
 
 // holdsVariant is whether the union value v holds its variant k.
@@ -734,6 +881,32 @@ func hasWirePair(pb mut Pb, at int, name string) bool fails Refused {
 	false
 }
 
+// wireFnOf is the function of package at that is the Wire half of the
+// type name's pair: its own function named Wire whose first parameter is
+// of that type.
+func wireFnOf(pb mut Pb, at int, name string) int fails Refused {
+	let d = try typedAt(pb, at)
+	for i, f in d.K.Fns {
+		let p = d.K.Parsed[f.File]
+		if !expr.IsOwn(f) || syntax.NameText(p, f.Name) != "Wire" {
+			continue
+		}
+		let ft = syntax.FuncTypeOf(p.Tree, syntax.FuncDeclOf(p.Tree, f.Decl).Type)
+		let params = syntax.FieldListOf(p.Tree, ft.Params).List
+		if syntax.Len(params) == 0 {
+			continue
+		}
+		match dense.Unpack(syntax.FieldOf(p.Tree, syntax.Item(p.Tree, params, 0)).Type) {
+		case option.Some as x:
+			if typeBaseName(p, x.Value) == name {
+				return i
+			}
+		case option.None:
+		}
+	}
+	refuse("encode: no Wire function of \(name)")
+}
+
 // typeBaseName is the name a written type names, its bare name for an
 // instance (Optional[T] is Optional) and its selector's for an import's
 // (stdcodec.WireBare is WireBare).
@@ -1039,4 +1212,126 @@ law BuiltinEncodeWritesInlineUnionVariants(delta int, label string) {
 	assert gotEmpty == wantEmpty
 	assert gotAdd == wantAdd
 	gotEmpty == wantEmpty && gotAdd == wantAdd
+}
+
+// builtinEncodeBareSource is BuiltinEncodeWireBareValueAgrees's program:
+// std/json's Value shape (a WireBare union of an empty, a bool, a number
+// text, a string, an array of itself and a WireMembers object of itself),
+// one value of each kind nested in an object encoded into a Writer; k is
+// the number's text, s the string, and argc the bool.
+func builtinEncodeBareSource(k int, s string) string {
+	`import codec
+import sync
+
+type WireBare {}
+
+type WireNumberText {}
+
+type WireMembers {}
+
+type Nothing {}
+
+type Boolean { Value bool }
+
+type Num { text string }
+
+type Str { Value string }
+
+type Array { Items []Value }
+
+type Member { Key string, Value Value }
+
+type Object { Members []Member }
+
+type Value = Nothing | Boolean | Num | Str | Array | Object
+
+func WireForm(x Value) WireBare { WireBare }
+
+func WireForm(x Num) WireNumberText { WireNumberText }
+
+func WireForm(x Object) WireMembers { WireMembers }
+
+func ParseNum(text string) Num { Num{text: text} }
+
+func Wire(n Num) string { n.text + "e0" }
+
+type Rec { log sync.Ref[string] }
+
+func push(r Rec, s string) { r.log.Update(func(x string) string { x + " " + s }) }
+
+func Bool(r Rec, b bool) {
+	if b {
+		push(r, "bool:true")
+	} else {
+		push(r, "bool:false")
+	}
+}
+
+func Int(r Rec, n int64) { push(r, "int:\(n)") }
+
+func Uint(r Rec, n uint64) { push(r, "uint:\(n)") }
+
+func Float(r Rec, f float64) { push(r, "float") }
+
+func String(r Rec, s string) { push(r, "str:" + s) }
+
+func StringBytes(r Rec, b []byte) { push(r, "bytes") }
+
+func Null(r Rec) { push(r, "null") }
+
+func Number(r Rec, text string) { push(r, "num:" + text) }
+
+func BeginList(r Rec, n int) { push(r, "list:\(n)") }
+
+func EndList(r Rec) { push(r, "endlist") }
+
+func BeginObject(r Rec, n int) { push(r, "obj:\(n)") }
+
+func Tag(r Rec, name string) { push(r, "tag:" + name) }
+
+func Key(r Rec, k string) { push(r, "key:" + k) }
+
+func EndObject(r Rec) { push(r, "endobj") }
+
+func Main(argc int) string {
+	let r = Rec{log: sync.NewRef[string]("")}
+	let items = []Value{Str{Value: ` + strconv.Quote(s) + `}, Nothing, Boolean{Value: argc == 1}, Array{Items: []Value{}}}
+	let v Value = Object{Members: []Member{Member{Key: "n", Value: Num{text: "` + "\(k)" + `"}}, Member{Key: "xs", Value: Array{Items: items}}}}
+	codec.Encode(v, r)
+	let xs = r.log.Get()
+	if len(xs) == 0 {
+		return ""
+	}
+	xs[1:len(xs)]
+}
+`
+}
+
+// BuiltinEncodeWireBareValueAgrees: a WireBare union that holds itself
+// (std/json's Value) writes no object and no tag, only its variant's
+// events: Null for the empty variant, the one field's events of a
+// one-field variant, Number of its Wire spelling for a WireNumberText
+// variant, and BeginObject, each member's Key and value, EndObject for a
+// WireMembers variant, through one encode function it calls again for
+// the values it holds — the events the Go route's wireValueEncode,
+// wireNumEncode and wireMembersEncode write, on the interpreter's run.
+law BuiltinEncodeWireBareValueAgrees(n int, s string) {
+	let k = n % 100
+	let (mp, err) = builtinEncodeProg(builtinEncodeBareSource(k, s))
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let head = "obj:2 key:n num:\(k)e0 key:xs list:4 str:" + s + " null bool:"
+	let tail = " list:0 endlist endlist endobj"
+	let mut m0 = interp.New(prog, 100000)
+	let got0 = builtinEncodeText(interp.Call(&m0, prog.Entry, []interp.V{interp.IntV(0)}))
+	let mut m1 = interp.New(prog, 100000)
+	let got1 = builtinEncodeText(interp.Call(&m1, prog.Entry, []interp.V{interp.IntV(1)}))
+	assert got0 == head+"false"+tail
+	assert got1 == head+"true"+tail
+	got0 == head+"false"+tail && got1 == head+"true"+tail
 }
