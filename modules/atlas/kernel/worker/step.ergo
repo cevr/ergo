@@ -125,7 +125,6 @@ func Serve() needs io.Stdin | io.Stdout | VM | pace.Pacing {
 			break
 		}
 	}
-	reader.Wait()
 	VM.Close()
 }
 
@@ -144,7 +143,11 @@ func HeardFrames() int { 4096 }
 // The end of the input tells the VM the host is gone, and a computing cell
 // ends the process with 0 at its next interrupt point (W18).
 func hear(frames queue.Queue[HostFrame]) needs io.Stdin | VM {
+	let mut closed = false
 	for line in io.Stdin.Lines() {
+		if closed {
+			continue
+		}
 		let f = ReadHost(line)
 		let closing = match f {
 		case CutFrame as c:
@@ -163,7 +166,7 @@ func hear(frames queue.Queue[HostFrame]) needs io.Stdin | VM {
 		}
 		if closing {
 			frames.End()
-			return
+			closed = true
 		}
 	}
 	VM.Interrupt("")
