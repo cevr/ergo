@@ -5441,6 +5441,22 @@
       ]
     },
     {
+      "name": "atlas-kernel-worker-malloc-arena-per-thread",
+      "origin": "ATLAS-KERNEL-WORKER-MALLOC-HAS-ONE-ARENA",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    mallopt(M_ARENA_MAX, 1);\n",
+      "to": "    ;\n",
+      "rule": "The worker's C side has one malloc arena.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerMallocHasOneArena"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerMallocHasOneArena"
+      ]
+    },
+    {
       "name": "atlas-meter-resident-drops-cache-write",
       "origin": "ATLAS-METER-CACHE-WRITE",
       "file": "modules/atlas/meter/report.ergo",
