@@ -11,7 +11,13 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/cevr/ergo/internal/testinputs"
 )
+
+// TestMain runs the tests under observation, so the files and variables
+// any process they start reads are inputs of Go's test cache.
+func TestMain(m *testing.M) { os.Exit(testinputs.Main(m)) }
 
 var seedFlag = flag.Int64("seed", -1, "replay one seed of TestJudgeExcusesOnlyWhatARowNames")
 
