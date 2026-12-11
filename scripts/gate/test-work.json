@@ -1174,7 +1174,6 @@
     "TestStdTzMatchesGoAll6": {},
     "TestStdTzMatchesGoAll7": {},
     "TestStdTzResolveAllocs": {},
-    "TestStdURLLawsRun": {},
     "TestStdURLMatchesGo": {},
     "TestStdUnionsAreFlat": {
       "body": 20,

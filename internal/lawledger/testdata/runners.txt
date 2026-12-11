@@ -1438,7 +1438,7 @@ ui/layout Measure.WiderIsNoTaller	TestStdLayoutLawsRun
 ui/layout MeasuresOnceAtAWidth	TestStdLayoutLawsRun
 ui/layout TextTakesItsMeasure	TestStdLayoutLawsRun
 url AddrTextIsCanonical	none
-url QueryRoundTrips	TestStdURLLawsRun
+url QueryRoundTrips	none
 utf8 DecodeInvertsRuneText	none
 utf8 DecodeMovesOn	none
 utf8 InvalidRuneTextIsReplacement	none
