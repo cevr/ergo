@@ -5460,8 +5460,8 @@
       "name": "atlas-kernel-eval-drops-its-compute-limit",
       "origin": "ATLAS-KERNEL-CELL-ENDS-AT-ITS-COMPUTE-LIMIT",
       "file": "modules/atlas/kernel/worker/frames.ergo",
-      "from": "Given: Given{ComputeMs: computeLimit(member(o, \"limits\")), Tools:",
-      "to": "Given: Given{ComputeMs: 0, Tools:",
+      "from": "Given: Given{ComputeMs: computeLimit(member(o, \"limits\")), OutputChars:",
+      "to": "Given: Given{ComputeMs: 0, OutputChars:",
       "rule": "An eval frame's limits.computeMs reaches the cell's Given: the eval carries its compute limit.",
       "anchor": {
         "tests": [
@@ -5952,6 +5952,54 @@
       },
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+      ]
+    },
+    {
+      "name": "atlas-kernel-eval-drops-its-output-limit",
+      "origin": "ATLAS-KERNEL-CELL-OUTPUT-KEEPS-HEAD-AND-TAIL",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "OutputChars: outputLimit(member(o, \"limits\"))",
+      "to": "OutputChars: 0",
+      "rule": "An eval's limits.outputChars reaches the VM as the cell's output bound.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+      ]
+    },
+    {
+      "name": "atlas-kernel-output-keeps-the-middle",
+      "origin": "ATLAS-KERNEL-CELL-OUTPUT-KEEPS-HEAD-AND-TAIL",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    while (k.tail_bytes > k.bound && k.tail.size() - k.front > 1) {\n",
+      "to": "    while (false && k.tail_bytes > k.bound && k.tail.size() - k.front > 1) {\n",
+      "rule": "A bounded cell's tail drops whole lines from its front once over the bound: the worker never keeps the middle of what a cell prints.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+      ]
+    },
+    {
+      "name": "atlas-kernel-output-drops-uncounted",
+      "origin": "ATLAS-KERNEL-CELL-OUTPUT-KEEPS-HEAD-AND-TAIL",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        k.omitted += first.size();\n",
+      "to": "",
+      "rule": "Every byte the tail drops is counted in the omitted its first frame names.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
       ]
     },
     {

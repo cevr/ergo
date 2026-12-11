@@ -41,7 +41,7 @@ func GivenText(given worker.Given) string {
 	for w in given.Withheld {
 		withheld = withheld.Append("{\"id\":" + worker.Quote(w.ID) + ",\"reason\":" + worker.Quote(w.Reason) + "}")
 	}
-	"{\"computeMs\":" + strconv.Itoa(given.ComputeMs) + ",\"tools\":[" + strings.Join(tools, ",") + "],\"withheld\":[" + strings.Join(withheld, ",") + "]}"
+	"{\"computeMs\":" + strconv.Itoa(given.ComputeMs) + ",\"outputChars\":" + strconv.Itoa(given.OutputChars) + ",\"tools\":[" + strings.Join(tools, ",") + "],\"withheld\":[" + strings.Join(withheld, ",") + "]}"
 }
 
 func Settle(_ Luau, n int, ok bool, value json.Value) needs go.Foreign {
@@ -122,25 +122,27 @@ func items(v json.Value) []json.Value {
 func ReadStop(body string) worker.Stop {
 	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
 	case _:
-		return worker.Stop{Output: []string{}, How: worker.StopFault{State: "unreadable"}}
+		return worker.Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: worker.StopFault{State: "unreadable"}}
 	}
 	match v {
 	case json.Object as o:
 		let state = text(member(o, "state"))
 		let out = texts(member(o, "output"))
 		let bound = texts(member(o, "bindings"))
+		let omitted = number(member(o, "omitted"))
+		let at = number(member(o, "omittedAt"))
 		if state == "waiting" {
-			return worker.Stop{Output: out, How: worker.StopWaiting{Calls: callsOf(member(o, "calls"))}}
+			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopWaiting{Calls: callsOf(member(o, "calls"))}}
 		}
 		if state == "ended" && text(member(o, "status")) == "ok" {
-			return worker.Stop{Output: out, How: worker.StopEnded{Values: items(member(o, "values")), Bindings: bound}}
+			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopEnded{Values: items(member(o, "values")), Bindings: bound}}
 		}
 		if state == "ended" {
-			return worker.Stop{Output: out, How: worker.StopFailed{Message: text(member(o, "message")), Bindings: bound}}
+			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopFailed{Message: text(member(o, "message")), Bindings: bound}}
 		}
-		worker.Stop{Output: out, How: worker.StopFault{State: state}}
+		worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopFault{State: state}}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		worker.Stop{Output: []string{}, How: worker.StopFault{State: "unreadable"}}
+		worker.Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: worker.StopFault{State: "unreadable"}}
 	}
 }
 
