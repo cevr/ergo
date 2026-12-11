@@ -5284,8 +5284,8 @@
       "name": "atlas-kernel-snapshot-table-held-twice-copied",
       "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "        out.obj[\"hash\"] = std::move(hash);\n        return true;\n",
-      "to": "        out.obj[\"hash\"] = std::move(hash);\n        ids.erase(ptr);\n        return true;\n",
+      "from": "        out += \"],\\\"id\\\":\" + std::to_string(id) + \",\\\"t\\\":\\\"table\\\"}\";\n        return true;\n",
+      "to": "        out += \"],\\\"id\\\":\" + std::to_string(id) + \",\\\"t\\\":\\\"table\\\"}\";\n        ids.erase(ptr);\n        return true;\n",
       "rule": "A table held twice in one binding is encoded once and then as a ref, so the restore gives back one table, not two.",
       "anchor": {
         "tests": [
@@ -5317,7 +5317,7 @@
       "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
       "from": "            case LUA_TFUNCTION:\n                why = \"function\";\n                return false;\n",
-      "to": "            case LUA_TFUNCTION:\n                out = JsonVal::make_null();\n                return true;\n",
+      "to": "            case LUA_TFUNCTION:\n                out += \"null\";\n                return true;\n",
       "rule": "A global holding a function is omitted with the reason function, never stored.",
       "anchor": {
         "tests": [
@@ -5438,6 +5438,38 @@
       },
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerKeepsNoHostFrame"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-value-built-as-a-tree-in-the-worker",
+      "origin": "ATLAS-KERNEL-SNAPSHOT-WRITES-TEXT-NOT-A-TREE",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "kept = kept.Append(\"{\\\"name\\\":\" + Quote(b.Name) + \",\\\"value\\\":\" + b.Value.String() + \"}\")",
+      "to": "kept = kept.Append(\"{\\\"name\\\":\" + Quote(b.Name) + \",\\\"value\\\":\" + Raw(b.Value.Wire()) + \"}\")",
+      "rule": "A snapshot writes each kept value's text as the VM gave it: the worker builds no json.Value tree of a stored global on its way out.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"
+      ]
+    },
+    {
+      "name": "atlas-kernel-snapshot-value-built-as-a-tree-in-the-shim",
+      "origin": "ATLAS-KERNEL-SNAPSHOT-WRITES-TEXT-NOT-A-TREE",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        bool ok = e.enc(-1, 0) && !e.too_large();\n",
+      "to": "        bool ok = e.enc(-1, 0) && !e.too_large();\n        if (ok) {\n            JsonVal tree;\n            JsonParser(answer.substr(e.start)).parse(tree);\n            answer.resize(e.start);\n            answer += dump_json(tree);\n        }\n",
+      "rule": "The shim writes each binding's encoding as text once, into the answer: it builds no JsonVal tree of a global.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"
       ]
     }
   ]
