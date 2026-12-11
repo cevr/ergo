@@ -2121,8 +2121,8 @@
       "origin": "wf10 NB2-MAIN-IS-THE-ROOT-FIBER-WHEN-A-PROGRAM-SPAWNS r1",
       "file": "compiler/nb2/emit/extern.ergo",
       "decl": "taskCall",
-      "from": "\tif s == \"ergo_task_join\" {\n\t\ttry callC(c, e, sym, []CArg{w(x[0])}, NoResult)\n\t\treturn\n\t}\n",
-      "to": "\tif s == \"ergo_task_join\" {\n\t\treturn\n\t}\n",
+      "from": "\tif s == \"ergo_task_join\" || s == \"ergo_set_join\" {\n\t\ttry callC(c, e, sym, []CArg{w(x[0])}, NoResult)\n\t\treturn\n\t}\n",
+      "to": "\tif s == \"ergo_task_join\" || s == \"ergo_set_join\" {\n\t\treturn\n\t}\n",
       "rule": "A join waits until the task has ended, so the exit and value read after it are the task's: without the call they are read from a task that has not run.",
       "killers": [
         "compiler/nb2/emit:law:spawnSuite.SpawnedTasksRunAfterTheirStarterGoesOn"
