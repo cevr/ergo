@@ -1810,7 +1810,7 @@ func slices__WithCapacityMono_i2128182604(n int) [][]uint32 {
 //line compiler.go:1456
 
 func utf8__RuneCount(s string) int {
-	/*line std/utf8/utf8.ergo:13:31*/ return go__unicode_sutf8.RuneCountInString(s)
+	/*line std/utf8/utf8.ergo:14:31*/ return go__unicode_sutf8.RuneCountInString(s)
 }
 
 //line compiler.go:1458
@@ -2751,13 +2751,13 @@ func strings__Index(s string, sub string) int {
 //line compiler.go:1857
 
 func utf8__IsDigit(r int32) bool {
-	/*line std/utf8/utf8.ergo:49:28*/ return go__unicode.IsDigit(r)
+	/*line std/utf8/utf8.ergo:63:28*/ return go__unicode.IsDigit(r)
 }
 
 //line compiler.go:1859
 
 func utf8__IsUpper(r int32) bool {
-	/*line std/utf8/utf8.ergo:55:28*/ return go__unicode.IsUpper(r)
+	/*line std/utf8/utf8.ergo:69:28*/ return go__unicode.IsUpper(r)
 }
 
 //line compiler.go:1861
@@ -2775,7 +2775,7 @@ func strings__TrimSuffix(s string, suffix string) string {
 //line compiler.go:1865
 
 func utf8__IsLetter(r int32) bool {
-	/*line std/utf8/utf8.ergo:53:29*/ return go__unicode.IsLetter(r)
+	/*line std/utf8/utf8.ergo:67:29*/ return go__unicode.IsLetter(r)
 }
 
 //line compiler.go:1867
@@ -3478,7 +3478,7 @@ func (t compiler_ssyntax__Tree) children(x uint32, out []uint32) []uint32 {
 //line compiler.go:2303
 
 func utf8__RuneText_1(r int32) string {
-	/*line std/utf8/utf8.ergo:26:31*/ return ergo.UTF8RuneText(r)
+	/*line std/utf8/utf8.ergo:40:31*/ return ergo.UTF8RuneText(r)
 }
 
 //line compiler.go:2305

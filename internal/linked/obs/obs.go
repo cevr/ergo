@@ -25494,7 +25494,7 @@ func (s *json__scan) hex4(j int) int {
 //line obs.go:5678
 
 func utf8__RuneText_1(r int32) string {
-	/*line std/utf8/utf8.ergo:26:31*/ return ergo.UTF8RuneText(r)
+	/*line std/utf8/utf8.ergo:40:31*/ return ergo.UTF8RuneText(r)
 }
 
 //line obs.go:5680
@@ -25539,13 +25539,13 @@ func dense__CountNextMono_i2427209043(c *dense__Count[compiler_ssyntax__Tok]) de
 //line obs.go:5690
 
 func utf8__IsLetter(r int32) bool {
-	/*line std/utf8/utf8.ergo:53:29*/ return go__unicode.IsLetter(r)
+	/*line std/utf8/utf8.ergo:67:29*/ return go__unicode.IsLetter(r)
 }
 
 //line obs.go:5692
 
 func utf8__IsDigit(r int32) bool {
-	/*line std/utf8/utf8.ergo:49:28*/ return go__unicode.IsDigit(r)
+	/*line std/utf8/utf8.ergo:63:28*/ return go__unicode.IsDigit(r)
 }
 
 //line obs.go:5694
@@ -26969,7 +26969,7 @@ func (lf compiler_scheck_sdiag__lendFile) borrowPlacesIn(v dense__ID[compiler_ss
 //line obs.go:6199
 
 func utf8__IsUpper(r int32) bool {
-	/*line std/utf8/utf8.ergo:55:28*/ return go__unicode.IsUpper(r)
+	/*line std/utf8/utf8.ergo:69:28*/ return go__unicode.IsUpper(r)
 }
 
 //line obs.go:6201
