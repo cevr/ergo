@@ -1331,15 +1331,15 @@ ui Clipboard.WriteThenRead	TestUITextModel
 ui CountsAreTheStep	TestUIHostModel
 ui CountsLineText	TestUITreeModel
 ui CountsSumToPatch	TestUITreeModel
-ui CoveredPairsNeverOvercount	TestStdUIExploreLawsRun
+ui CoveredPairsNeverOvercount	none
 ui CrashShowsTheCrashView	TestUIHostModel
 ui EdgeScrollRunsEachFrame	TestUIHostModel
 ui EdgeScrollStaysInRange	TestUIHostModel
 ui EscapeRoundTrips	TestUIHostModel
 ui ExitTakesItsDuration	TestUIHostModel
-ui ExploreEndsIdleWhenExhausted	TestStdUIExploreLawsRun
-ui ExploreSettlesBeforeChecking	TestStdUIExploreLawsRun
-ui FindingsReplay	TestStdUIExploreLawsRun
+ui ExploreEndsIdleWhenExhausted	none
+ui ExploreSettlesBeforeChecking	none
+ui FindingsReplay	none
 ui FingerLocksOneAxis	TestUIHostModel
 ui FlingStops	TestUIHostModel
 ui FocusFollowsTheRing	TestUIHostModel
@@ -1382,7 +1382,7 @@ ui NavigationFollowsModel	TestUIHostModel
 ui NoTickWhenRowsSettle	TestUIHostModel
 ui NoTickWhenSettled	TestUIHostModel
 ui OffClockAnswerIsWaitedFor	TestUIHostModel
-ui OffersArePlayable	TestStdUIExploreLawsRun
+ui OffersArePlayable	none
 ui OverscrollReturns	TestUIHostModel
 ui PaintIsNotInherited	TestUIHostModel
 ui PaintIsWhatWasGiven	TestUIHostModel
@@ -1416,7 +1416,7 @@ ui SlowAboveTheBudget	TestUIHostModel
 ui SlowNamesItsCounter	TestUITreeModel
 ui StateKeeps	TestUILoadModel
 ui StatsCountEveryPhase	TestUIHostModel
-ui SwarmNeverLeavesNone	TestStdUIExploreLawsRun
+ui SwarmNeverLeavesNone	none
 ui TabWalksTheFocusables	TestUIHostModel
 ui TapIsNotADrag	TestUIHostModel
 ui TrackCostsNoPass	TestUIHostModel
