@@ -313,6 +313,26 @@ func holdsText[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) bool {
 	false
 }
 
+// opens is whether id lays its children out: when a Text is below it,
+// and when it is a container Semantic node (flowOf) with any child, a
+// field among them.
+func opens[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) bool {
+	if holdsText(h, id) {
+		return true
+	}
+	match h.nodes.Get(id) {
+	case option.Some[held[E]] as n:
+		match n.Value.node {
+		case ui.SemanticNode[E] as x:
+			option.IsSome(flowOf(x.Access.Role)) && kidsOf(h, id).Len() > 0
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
 // step steps the session with ev and shows its patch.
 func step[E comparable, S, D, F](h mut Host[S, E, D, F], ev ui.Event[E]) fails actor.Stopped | ui.BadPatch {
 	let ops = try ui.Step(&h.session, ev)
@@ -343,7 +363,8 @@ func draw[S, E, D, F](h mut Host[S, E, D, F]) {
 		layout.Layout(&t, top, width, height) catch {
 		case arena.Stale:
 		}
-		if roomForLists(h, &t, ids, height) {
+		let aligned = alignTables(h, &t, ids)
+		if roomForLists(h, &t, ids, height) || aligned {
 			layout.Layout(&t, top, width, height) catch {
 			case arena.Stale:
 			}
@@ -424,6 +445,126 @@ func roomForLists[S, E, D, F](h mut Host[S, E, D, F], t mut layout.Tree, ids Map
 	changed
 }
 
+// alignTables sets each cell of a table's rows (a TableRow's children
+// under a Table or a Grid) as wide as its column's widest cell, as the
+// first layout measured it: column j of every row starts and ends on the
+// same cells. It is whether it set any.
+func alignTables[S, E, D, F](h mut Host[S, E, D, F], t mut layout.Tree, ids Map[ui.Id[E], layout.Id]) bool {
+	let mut changed = false
+	for k, n in h.nodes {
+		if tablePart(n.node) == 2 {
+			let rows = rowsUnder(h, k, []ui.Id[E]{})
+			let mut widest = Map[int, float32]{}
+			for r in rows {
+				for j, c in kidsOf(h, r) {
+					let w = match ids.Get(c) {
+					case option.Some[layout.Id] as l:
+						boxOf(t, l.Value).W
+					case option.None:
+						0
+					}
+					match widest.Get(j) {
+					case option.Some[float32] as was:
+						widest[j] = fmax(was.Value, w)
+					case option.None:
+						widest[j] = w
+					}
+				}
+			}
+			for r in rows {
+				for j, c in kidsOf(h, r) {
+					match ids.Get(c) {
+					case option.Some[layout.Id] as l:
+						let mut s = layout.StyleOf(t, l.Value) catch {
+						case arena.Stale:
+							layout.Default()
+						}
+						s.Width = layout.Px{Value: option.GetOr(widest.Get(j), float32(0))}
+						s.Shrink = 0
+						layout.SetStyle(t, l.Value, s) catch {
+						case arena.Stale:
+						}
+						changed = true
+					case option.None:
+					}
+				}
+			}
+		}
+	}
+	changed
+}
+
+// rowsUnder is the TableRows below id, in order, a nested Table's or
+// Grid's left to it.
+func rowsUnder[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E], acc own []ui.Id[E]) []ui.Id[E] {
+	let mut out = acc
+	for k in kidsOf(h, id) {
+		match h.nodes.Get(k) {
+		case option.Some[held[E]] as n:
+			let part = tablePart(n.Value.node)
+			if part == 1 {
+				out = out.Append(k)
+			} else if part == 0 {
+				out = rowsUnder[S, E, D, F](h, k, out)
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+// TableColumnsAlign: in a table of any cell texts, drawn in rows of any
+// number of columns, the cells of column j start and end on the same
+// cells in every row.
+law TableColumnsAlign(cells []string, cols int where 1 <= cols && cols <= 4) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		columnsAlign(cells, cols)
+	}
+}
+
+func columnsAlign(cells []string, cols int) bool needs time.Scheduler {
+	let a = actor.StartMachine(keptText(), 4, func(o int) {})
+	let mut h = New(a, 140, 40, 4, func(f mut ui.Frame[string], s string) {
+		ui.Semantic(f, plainAccess(ui.Table, "table"), option.None, ui.Plain()) {
+			for r in 0..(cells.Len()+cols-1)/cols {
+				ui.Semantic(f, plainAccess(ui.TableRow, "row\(r)"), option.None, ui.Plain()) {
+					for j in 0..cols {
+						if r*cols+j < cells.Len() {
+							ui.Text(f, cells[r*cols+j])
+						}
+					}
+				}
+			}
+		}
+	}) catch {
+	case ui.BadPatch:
+		return false
+	}
+	let mut first = Map[int, Rect]{}
+	for table in kidsOf(&h, h.root) {
+		for row in kidsOf(&h, table) {
+			for j, c in kidsOf(&h, row) {
+				let at = match h.drawn.Get(c) {
+				case option.Some[drawnAt] as d:
+					d.Value.at
+				case option.None:
+					return false
+				}
+				match first.Get(j) {
+				case option.Some[Rect] as was:
+					if was.Value.C != at.C || was.Value.W != at.W {
+						return false
+					}
+				case option.None:
+					first[j] = at
+				}
+			}
+		}
+	}
+	true
+}
+
 // build adds id's children under into, and their subtrees. A list's row
 // is out of the flow, at its index's place below the list's top.
 func build[S, E, D, F](h mut Host[S, E, D, F], t mut layout.Tree, id ui.Id[E], into layout.Id, ids own Map[ui.Id[E], layout.Id]) Map[ui.Id[E], layout.Id] {
@@ -442,7 +583,7 @@ func build[S, E, D, F](h mut Host[S, E, D, F], t mut layout.Tree, id ui.Id[E], i
 	for i, k in kidsOf(h, id) {
 		match h.nodes.Get(k) {
 		case option.Some[held[E]] as n:
-			let mut st = styleOf(n.Value.node, holdsText(h, k))
+			let mut st = styleOf(n.Value.node, opens(h, k))
 			match list {
 			case option.Some[ui.RowsNode] as l:
 				let rh = dips(l.Value.RowHeight)
@@ -587,12 +728,15 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, t mut layout.
 		h.spots = h.spots.Append(s)
 		let _ = write(g, m.Open, at.C, at.R, vis, pen)
 		let _ = write(g, m.Close, at.C+at.W-1, at.R, vis, pen)
-		let inner = cut(vis, Rect{C: at.C + 1, R: at.R, W: at.W - 2, H: 1})
+		let inner = cut(vis, Rect{C: at.C + 1, R: at.R, W: at.W - 2, H: at.H})
 		if x.Value == "" {
 			d = named(g, x.Placeholder, at.C+1, at.R, drawnAt{..d, vis: inner, nameC: -1, nameR: -1, name: ""}, grid.Faint)
 			d = drawnAt{..d, vis: vis}
 		} else {
-			let _ = write(g, x.Value, at.C+1, at.R, inner, pen)
+			// a line of the value a row, in a field of more lines than one
+			for i, line in strings.Split(x.Value, "\n") {
+				let _ = write(g, line, at.C+1, at.R+i, inner, pen)
+			}
 		}
 	case ui.ZoneNode:
 		// a spot the hit test does not target: the Area's Point.Over
@@ -627,7 +771,7 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, t mut layout.
 		let _ = write(g, pre, at.C, mid, vis, spen)
 		let _ = write(g, post, at.C+at.W-cellsOf(post), mid, vis, spen)
 		d.markR = mid
-		if holdsText(h, id) {
+		if opens(h, id) {
 			drawKids(h, g, t, ids, id, dy, clip)
 		} else {
 			d = named(g, x.Access.Name, at.C+cellsOf(pre), mid, d, spen)
