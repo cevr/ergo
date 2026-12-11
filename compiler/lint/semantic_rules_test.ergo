@@ -145,6 +145,34 @@ test SemanticRuleWithAtEntry {
 	assert semRuleLines(cleanOut, "with-at-entry") == []int{}
 }
 
+test WithAtEntrySkipsATestFileByItsName {
+	// Catches mutant lint-sem-with-at-entry-test-file-by-name.
+	// Bug: L112 reports a with inside a *_test.ergo file whose laws are
+	// members of an operation type (the content test, FileIndex.TestFile,
+	// does not flag it: the member law is no top-level law and the type
+	// is exported), although the build without tests never reads it.
+	let opts = FunctionOptions{[]string{}}
+	let src = "type Store {\n\tGet() int,\n\n\tlaw GetsNonnegative() { true },\n}\ntype MemStore {} implements Store\nfunc Get(m MemStore) int { 1 }\nfunc run() int needs Store { Store.Get() }\nfunc Provide() int {\n\twith context { Store: MemStore{} } { run() }\n}\n"
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a_test.ergo", src), ("p/b.ergo", src)}},
+	}, true)
+	assert !inp.Units[0].Files[0].Parsed.Failed
+	assert !inp.Units[0].Files[1].Parsed.Failed
+	let g = BuildProgramGraph(inp)
+	assert !g.FileIndexes[0][0].TestFile
+	assert !g.FileIndexes[0][1].TestFile
+	let mut out = []Finding{}
+	CheckWithAtEntry(inp, g, SeverityWarning, opts, &out)
+	let mut files = []string{}
+	for f in out {
+		if f.Rule == "with-at-entry" {
+			files = files.Append(f.File)
+		}
+	}
+	assert files == []string{"p/b.ergo"}
+	assert semRuleLines(out, "with-at-entry") == []int{10}
+}
+
 test SemanticRuleCapabilityOutsideOwner {
 	// Catches mutant lint-sem-capability-outside-owner-check.
 	let opts = OwnerOptions{Map[string, []string]{"Store": []string{"m/store"}}}
