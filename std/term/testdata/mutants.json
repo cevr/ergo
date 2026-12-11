@@ -1,0 +1,18 @@
+{
+  "about": "Mutants of std term, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "term-script-writes-dropped",
+      "origin": "harmony-cells-host-fake-is-term-script",
+      "file": "std/term/term.ergo",
+      "decl": "Print",
+      "from": "\ts.writes.Update(func(writes []string) []string { writes.Append(text) })",
+      "to": "\ts.writes.Update(func(writes []string) []string { writes })",
+      "rule": "ScriptRecordsEachWriteInOrder: a Script bound as Stdout keeps each write whole and in order, for Writes; modules/cells host's PatchIsOneFrame reads those writes as frames.",
+      "killers": [
+        "std/term:law:ScriptRecordsEachWriteInOrder",
+        "modules/cells/host:law:PatchIsOneFrame"
+      ]
+    }
+  ]
+}

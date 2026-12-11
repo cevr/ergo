@@ -193,16 +193,17 @@ func ReadKey(h Host) Key fails io.ReadFailed {
 // Size is the window's size.
 func Size(_ Host) Window fails NotTerminal { try hostSize() }
 
-// Script is a Terminal provider for tests: ReadKey plays Keys in order,
-// then EndOfInput; Size is Window, then the Window of the last Resized
-// played; SetMode and Restore keep the modes set
-// and not restored, for Modes. Its state is in sync.Refs, so every copy of
+// Script is a Terminal and Stdout provider for tests: ReadKey plays
+// Keys in order, then EndOfInput; Size is Window, then the Window of the
+// last Resized played; SetMode and Restore keep the modes set
+// and not restored, for Modes; Print keeps each write whole, in order,
+// for Writes. Its state is in sync.Refs, so every copy of
 // a Script (the one a context binds, the one the test reads) shares it.
-type Script { keys []Key, window sync.Ref[Window], at sync.Ref[int], modes sync.Ref[[]Mode] } implements Terminal
+type Script { keys []Key, window sync.Ref[Window], at sync.Ref[int], modes sync.Ref[[]Mode], writes sync.Ref[[]string] } implements Terminal, io.Stdout
 
 // NewScript is the Script that plays keys and has the size window.
 func NewScript(keys []Key, window Window) Script {
-	Script{keys: keys, window: sync.NewRef[Window](window), at: sync.NewRef[int](0), modes: sync.NewRef[[]Mode]([]Mode{})}
+	Script{keys: keys, window: sync.NewRef[Window](window), at: sync.NewRef[int](0), modes: sync.NewRef[[]Mode]([]Mode{}), writes: sync.NewRef[[]string]([]string{})}
 }
 
 // NestedRestoresInOrder: a NoEcho inside a Raw holds both modes, the
@@ -269,6 +270,32 @@ func Size(s Script) Window fails NotTerminal { s.window.Get() }
 
 // Modes is the modes set on s and not restored, oldest first.
 func Modes(s Script) []Mode { s.modes.Get() }
+
+// Print keeps text, whole, in order.
+func Print(s Script, text string) {
+	s.writes.Update(func(writes []string) []string { writes.Append(text) })
+}
+
+// Println keeps line and a line feed, in one write.
+func Println(s Script, line string) { s.Print(line + "\n") }
+
+// IsTerminal is true: a Script is a terminal.
+func IsTerminal(_ Script) bool { true }
+
+// Writes is every write s kept, oldest first, each whole.
+func Writes(s Script) []string { s.writes.Get() }
+
+// ScriptRecordsEachWriteInOrder: what a Script bound as Stdout is printed
+// is what Writes reads back, each write whole and in order.
+law ScriptRecordsEachWriteInOrder(texts []string) {
+	let s = NewScript([]Key{}, Window{Cols: 80, Rows: 24})
+	with context { io.Stdout: s } {
+		for t in texts {
+			io.Stdout.Print(t)
+		}
+	}
+	s.Writes() == texts
+}
 
 extern go github.com/cevr/ergo/runtime/v1.TermEnterRaw func hostEnterRaw() fails NotTerminal
 extern go github.com/cevr/ergo/runtime/v1.TermEnterNoEcho func hostEnterNoEcho() fails NotTerminal
