@@ -5,6 +5,7 @@ import compiler/check/modcheck
 import compiler/check/store
 import compiler/driver
 import compiler/nativert
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
@@ -390,11 +391,11 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 	match syntax.ViewOf(tr, p) {
 	case syntax.AsPattern as ap:
 		let name = try patName(pb, fb, ap.X)
-		if !holdsFailure(pb, h, name) {
+		if !(try holdsFailure(pb, fb, h, ap.X)) {
 			try unreachedCatchAs(pb, fb, h, ap, name, no, ceX)
 			return
 		}
-		let i = try failIndex(pb, fb, h, try patName(pb, fb, ap.X))
+		let i = try failIndex(pb, fb, h, ap.X)
 		(*caught)[i] = true
 		try tagIs(fb, tag, i, no)
 		if try text(pb, fb, ap.Name) != "_" {
@@ -416,7 +417,7 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 		label(fb, hit)
 	case _:
 		let name = try patName(pb, fb, p)
-		if name == "_" || (try goError(pb, fb, p) && !holdsFailure(pb, h, name)) {
+		if name == "_" || (try goError(pb, fb, p) && !(try holdsFailure(pb, fb, h, p))) {
 			// go.Error over a call bound to Go whose native row fails
 			// with its own failures: each of them is the Go error.
 			for i in 0..(*caught).Len() {
@@ -424,11 +425,11 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 			}
 			return
 		}
-		if !holdsFailure(pb, h, name) {
-			try unreachedCatchName(pb, fb, h, name, no, ceX)
+		if !(try holdsFailure(pb, fb, h, p)) {
+			try unreachedCatchName(pb, fb, h, p, no, ceX)
 			return
 		}
-		let i = try failIndex(pb, fb, h, name)
+		let i = try failIndex(pb, fb, h, p)
 		(*caught)[i] = true
 		try tagIs(fb, tag, i, no)
 	}
@@ -445,7 +446,7 @@ func catchUnionArm(pb mut Pb, fb mut Fb, h handler, tag int, caught mut []bool, 
 	}
 	let p = syntax.Item((try parsedOf(pb, fb)).Tree, arm.Types, 0)
 	let u = try catchUnion(pb, fb, p)
-	if u < 0 || pb.tab.Types[u].Kind != mir.KUnion || catchMember(pb, h, pb.tab.Types[u].Name) {
+	if u < 0 || pb.tab.Types[u].Kind != mir.KUnion || catchMember(pb, h, u) {
 		return false
 	}
 	let mut todo = []int{}
@@ -492,11 +493,12 @@ func catchUnionArm(pb mut Pb, fb mut Fb, h handler, tag int, caught mut []bool, 
 	true
 }
 
-// catchMember is whether the call's failure set holds a failure named
-// name: a test of it is that failure's, not its union's.
-func catchMember(pb mut Pb, h handler, name string) bool {
+// catchMember is whether the call's failure set holds the failure type u
+// itself: a test of it is that failure's, not its union's (rows.md,
+// Catch 9).
+func catchMember(pb mut Pb, h handler, u int) bool {
 	for f in h.failset {
-		if pb.tab.Types[f].Name == name {
+		if f == u {
 			return true
 		}
 	}
@@ -577,22 +579,192 @@ func goError(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) bool fails Refused {
 	}
 }
 
-func holdsFailure(pb mut Pb, h handler, name string) bool {
-	for f in h.failset {
-		if pb.tab.Types[f].Name == name {
-			return true
+// catchKey is the package-qualified MIR type key of the failure type the
+// catch pattern p names: "toml.Malformed" for toml.Malformed, else the
+// current package's or its prelude's name for a bare name, with the
+// arguments of a generic instance where the checker gives them (rows.md,
+// Catch: arms match failure types by identity, never bare identifier
+// spelling: config.parseFile's toml.Malformed and json.Malformed are
+// different types though both are named Malformed).
+func catchKey(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) string fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, p) {
+	case syntax.ParenExpr as pe:
+		try catchKey(pb, fb, pe.X)
+	case syntax.AsPattern as ap:
+		try catchKey(pb, fb, ap.X)
+	case syntax.IndexExpr as ie:
+		let base = try catchKey(pb, fb, ie.X)
+		if base == "" {
+			return ""
 		}
+		let args = try catchArgKeys(pb, fb, ie.Indices)
+		if args == "" {
+			// An argument the checker left untyped (a type parameter):
+			// the qualified base still tells the packages apart.
+			return base
+		}
+		base + args
+	case syntax.SelectorExpr as se:
+		let name = try text(pb, fb, se.Sel)
+		let path = try importKey(pb, fb, se.Sel)
+		if path == "" {
+			return ""
+		}
+		path + name
+	case syntax.Name:
+		let name = try text(pb, fb, p)
+		if name == "_" {
+			return ""
+		}
+		let path = try importKey(pb, fb, p)
+		if path != "" {
+			return path + name
+		}
+		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, p)) {
+		case bind.Declared:
+			return pb.paths[fb.pkg] + "." + name
+		case _:
+		}
+		// A name the package does not declare is the prelude's
+		// (Unsatisfied, WireWrongKind), read from the checker's foreign
+		// tables, else a name of this package's own.
+		for f in (try typedOf(pb, fb)).K.Foreign {
+			if f.Qual == "-" && f.Name == name {
+				return f.Path + "." + name
+			}
+		}
+		pb.paths[fb.pkg] + "." + name
+	case _:
+		""
 	}
-	false
 }
 
-func failIndex(pb mut Pb, fb mut Fb, h handler, name string) int fails Refused {
+// importKey is the MIR key prefix of the package the name n of a catch
+// pattern reads through its file's import ("toml."), "" when n names no
+// import (a declaration of the package, a prelude name).
+func importKey(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) string fails Refused {
+	match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, n)) {
+	case bind.Imported as im:
+		let imp = int(im.Ref.Import)
+		let ifcs = (try typedOf(pb, fb)).K.Ifaces
+		if imp >= 1 && imp <= ifcs.Len() {
+			return ifcs[imp-1].Path + "."
+		}
+	case _:
+	}
+	""
+}
+
+// catchArgKeys is the bracket list of a generic failure type's pattern
+// arguments (TransportDiverged[Req, int]), "" when one has no key.
+func catchArgKeys(pb mut Pb, fb mut Fb, l syntax.List) string fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let k = syntax.Len(l)
+	let mut ks = []string{}
+	for j in 0..k {
+		let a = try catchArgKey(pb, fb, syntax.Item(tr, l, j))
+		if a == "" {
+			return ""
+		}
+		ks = ks.Append(a)
+	}
+	"[" + strings.Join(ks, ",") + "]"
+}
+
+// catchArgKey is the MIR type key of one argument of a generic failure
+// type's pattern: the checker's type of it when it has one, a concrete
+// type's package-qualified name, else "" (a type parameter, a basic).
+func catchArgKey(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) string fails Refused {
+	match try checkedType(pb, fb, n) {
+	case option.Some as t:
+		let i = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+		return pb.tab.Types[i].Key
+	case option.None:
+	}
+	match expr.DefType((try typedOf(pb, fb)).T, try pnode(pb, fb, n)) {
+	case option.Some as t:
+		let i = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+		return pb.tab.Types[i].Key
+	case option.None:
+	}
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
+	case syntax.SelectorExpr:
+		try catchKey(pb, fb, n)
+	case syntax.IndexExpr:
+		try catchKey(pb, fb, n)
+	case syntax.ParenExpr as pe:
+		try catchArgKey(pb, fb, pe.X)
+	case _:
+		""
+	}
+}
+
+// failKey is the MIR key of the failure type f, its exit marker aside (the
+// program's exit failure is keyed "exit:" so the entry finds it).
+func failKey(pb mut Pb, f int) string {
+	let k = pb.tab.Types[f].Key
+	if strings.HasPrefix(k, "exit:") {
+		k[5:k.Len()]
+	} else {
+		k
+	}
+}
+
+// catchFailure is the index in h.failset of the failure the catch pattern
+// p names, -1 when the call can fail none such: identity when the checker
+// typed the pattern (its binder, or the pattern itself), else its
+// package-qualified key (catchKey), a generic instance's argument-less key
+// taking any instance of that failure.
+func catchFailure(pb mut Pb, fb mut Fb, h handler, p dense.ID[syntax.Node]) int fails Refused {
+	let mut want = -1
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
+	case syntax.AsPattern as ap:
+		want = try catchBindType(pb, fb, ap)
+	case _:
+		match try checkedType(pb, fb, p) {
+		case option.Some as t:
+			want = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+		case option.None:
+		}
+	}
+	if want >= 0 {
+		for i, f in h.failset {
+			if f == want {
+				return i
+			}
+		}
+	}
+	let key = try catchKey(pb, fb, p)
+	if key == "" {
+		return -1
+	}
 	for i, f in h.failset {
-		if pb.tab.Types[f].Name == name {
+		if keyMatches(key, failKey(pb, f)) {
 			return i
 		}
 	}
-	refuse("catch: \(name) is not a failure of the call")
+	-1
+}
+
+// keyMatches is whether a failure's MIR key k is the catch key: equal, or
+// any instance's when the pattern left its arguments to the checker (a
+// type parameter), an argument-less key matching "k[" alone.
+func keyMatches(key string, k string) bool {
+	k == key || (!strings.Contains(key, "[") && strings.HasPrefix(k, key+"["))
+}
+
+func holdsFailure(pb mut Pb, fb mut Fb, h handler, p dense.ID[syntax.Node]) bool fails Refused {
+	let i = try catchFailure(pb, fb, h, p)
+	i >= 0
+}
+
+func failIndex(pb mut Pb, fb mut Fb, h handler, p dense.ID[syntax.Node]) int fails Refused {
+	let i = try catchFailure(pb, fb, h, p)
+	if i < 0 {
+		fail refuse("catch: \(try catchKey(pb, fb, p)) is not a failure of the call")
+	}
+	i
 }
 
 // genericCallFailset is the declared, substituted and union-expanded
@@ -687,13 +859,13 @@ func catchBindType(pb mut Pb, fb mut Fb, ap syntax.AsPattern) int fails Refused 
 	}
 }
 
-func findDeclaredFail(pb mut Pb, decl []int, name string, want int) option.Option[int] {
+func findDeclaredFail(pb mut Pb, decl []int, key string, want int) option.Option[int] {
 	for f in decl {
 		if want >= 0 {
 			if f == want {
 				return option.Some{Value: f}
 			}
-		} else if pb.tab.Types[f].Name == name {
+		} else if keyMatches(key, failKey(pb, f)) {
 			return option.Some{Value: f}
 		}
 	}
@@ -703,7 +875,7 @@ func findDeclaredFail(pb mut Pb, decl []int, name string, want int) option.Optio
 func unreachedCatchAs(pb mut Pb, fb mut Fb, h handler, ap syntax.AsPattern, name string, no int, ceX dense.ID[syntax.Node]) fails Refused {
 	let decl = try genericCallFailset(pb, fb, ceX, h.failset)
 	let bt = try catchBindType(pb, fb, ap)
-	match findDeclaredFail(pb, decl, name, bt) {
+	match findDeclaredFail(pb, decl, try catchKey(pb, fb, ap.X), bt) {
 	case option.Some as ft:
 		if try text(pb, fb, ap.Name) != "_" {
 			let b = newLocal(fb, ft.Value)
@@ -716,13 +888,14 @@ func unreachedCatchAs(pb mut Pb, fb mut Fb, h handler, ap syntax.AsPattern, name
 	}
 }
 
-func unreachedCatchName(pb mut Pb, fb mut Fb, h handler, name string, no int, ceX dense.ID[syntax.Node]) fails Refused {
+func unreachedCatchName(pb mut Pb, fb mut Fb, h handler, p dense.ID[syntax.Node], no int, ceX dense.ID[syntax.Node]) fails Refused {
 	let decl = try genericCallFailset(pb, fb, ceX, h.failset)
-	match findDeclaredFail(pb, decl, name, -1) {
+	let key = try catchKey(pb, fb, p)
+	match findDeclaredFail(pb, decl, key, -1) {
 	case option.Some:
 		jump(fb, no)
 	case option.None:
-		refuse("catch: \(name) is not a failure of the call")
+		refuse("catch: \(key) is not a failure of the call")
 	}
 }
 
@@ -935,5 +1108,43 @@ func wireParts(pb mut Pb, t int, exp []int, seen []int) {
 		}
 		wireParts(pb, x, exp, sn)
 		sn = sn.Append(x)
+	}
+}
+
+// CatchDistinguishesSameNamedFailuresAcrossPackages: two packages both
+// declaring a failure type named Malformed, a call that fails both, and an
+// arm per package: each arm tests and binds its own package's type, never
+// the first failure whose bare name matches. a.Malformed has Line and
+// b.Malformed Offset, so an arm bound to the wrong package reads a field
+// its type does not hold (the planner's gap.log line 352:
+// "config.parseFile field: Malformed has no field Line", toml.Malformed
+// against json.Malformed).
+law CatchDistinguishesSameNamedFailuresAcrossPackages() {
+	let libA = "type Malformed { Line int }\n"
+	let libB = "type Malformed { Offset int }\n"
+	let src = "import m/a\nimport m/b\n\nfunc both(n int) int fails a.Malformed | b.Malformed {\n\tif n > 0 {\n\t\tfail a.Malformed{Line: n}\n\t}\n\tfail b.Malformed{Offset: n}\n}\n\nfunc Main(argc int) int {\n\tlet x = both(argc) catch {\n\tcase a.Malformed as m:\n\t\tm.Line\n\tcase b.Malformed as m:\n\t\tm.Offset + 1000\n\t}\n\tlet y = both(0) catch {\n\tcase a.Malformed as m:\n\t\tm.Line + 1000\n\tcase b.Malformed as m:\n\t\tm.Offset\n\t}\n\tlet z = both(argc) catch {\n\tcase a.Malformed:\n\t\t10\n\tcase b.Malformed:\n\t\t20\n\t}\n\tlet w = both(0) catch {\n\tcase a.Malformed:\n\t\t30\n\tcase b.Malformed:\n\t\t40\n\t}\n\tx*10000 + y*1000 + z*100 + w\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m/a") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/m/b") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/a/p.ergo", libA) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/b/p.ergo", libB) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{".", "./a", "./b"}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		assert r.Checked
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		assert res.Kind == interp.RValue
+		res.V.N == 11040
 	}
 }
