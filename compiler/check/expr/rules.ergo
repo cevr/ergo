@@ -47,6 +47,12 @@ func predeclared(s store.Store, k Pkg, text string) bool {
 // (len) is no unknown name.
 test UniverseNamesAreDeclared {
 	assert typerDiags("func f(xs []int) int { len(xs) }\n") == ""
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("func f() int { 1 }\n")}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	assert predeclared(s, k, "len") && predeclared(s, k, "hash") && predeclared(s, k, "error") && predeclared(s, k, "MakeSlice") && !predeclared(s, k, "nosuchname")
 }
 
 // ImportNamesAreDeclared: an import's name is in the package's scope,
