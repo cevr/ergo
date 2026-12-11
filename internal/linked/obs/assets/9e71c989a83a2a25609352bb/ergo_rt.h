@@ -407,6 +407,9 @@ int64_t ergo_queue_len(void *h);
 void ergo_queue_drain(ErgoSlice *out, void *h);
 void ergo_queue_drop_payload(void *h);
 
+/* The native test runner's TestDirectory of a case's folder (ergo_tokens.c). */
+void *ergo_testdir_open(ErgoStr path);
+
 /* std/config's Redacted[T]: a sync.Ref cell nothing writes after new. */
 void *ergo_redacted_new(const ErgoTypeDesc *desc, const void *v);
 void ergo_redacted_reveal(void *out, void *h);
@@ -473,13 +476,29 @@ void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, 
 void ergo_task_join(void *h);
 /* A task fiber's entry; its argument's first word is its exit stack. */
 void ergo_task_fiber_main(void *arg);
-/* A frame-exit stack (ergo_task.c): Main's, or a task fiber's own. */
+/* A frame-exit stack (ergo_task.c): Main's, or a task fiber's own. It
+   is the running task's record, so it also holds the task's context
+   chain head (ergo_task_ctx_get). */
 typedef struct ErgoExits {
     void **stack;
     uint64_t len;
     uint64_t cap;
     int64_t in_action;
+    void *ctx_head;
 } ErgoExits;
+/* The context-value chain's head of the running task (ergo_task.c): a
+   word per task, never one per process, so tasks running at once each
+   read the chain their own pushes made, as each Go goroutine reads the
+   context.Context it was handed. A task starts with the head its spawner
+   had at ergo_task_go or ergo_task_spawn; what it sets after is its own
+   and never reaches its spawner or its siblings. Main, and a fiber that
+   is no task's, share the root word. The head is NULL or a shared handle
+   cell (ergo_handle_drop): get borrows it; set holds a reference to the
+   new head and drops the one to the old; a task's cell holds one to the
+   head it starts with until it runs, and its run drops the one it ends
+   with. */
+void *ergo_task_ctx_get(void);
+void ergo_task_ctx_set(void *head);
 /* scope.OnExit on the single-task runtime (ergo_task.c): enter opens the
    calling frame's segment of the exit stack, on_exit puts the closure
    action on the innermost segment (holding a reference of its own), and
@@ -505,13 +524,13 @@ int ergo_exit_unwinding(void);
    ": left L, right R" for a shown comparison) on standard error after the
    pending exit actions and held output, exit status 2 (ergo_exit_defect). */
 _Noreturn void ergo_assert_failed(const uint8_t *msg, int64_t n);
-/* Main's stack (NB2-MAIN-STACK, ergo_stack.c). ergo_stack_limit is the
-   lowest stack address an Ergo frame may reach: every comparing
-   function's prologue compares sp minus its use against it and below it
-   calls ergo_stack_overflow. ergo_stack_start maps Main's stack and sets
-   the limit; it answers the stack's top, or NULL when Main stays on the
-   kernel's stack (the limit then from RLIMIT_STACK). */
-extern uint64_t ergo_stack_limit;
+/* Main's stack (NB2-MAIN-STACK, ergo_stack.c). The running thread
+   block's sched.stack_limit (ERGO_TB_FIELD) is the lowest stack address
+   an Ergo frame may reach: every comparing function's prologue compares
+   sp minus its use against it and below it calls ergo_stack_overflow.
+   ergo_stack_start maps Main's stack and sets Main's limit there; it
+   answers the stack's top, or NULL when Main stays on the kernel's stack
+   (the limit then from RLIMIT_STACK). */
 void *ergo_stack_start(void);
 _Noreturn void ergo_stack_overflow(void);
 void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xs, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff);
@@ -810,6 +829,14 @@ int64_t ergo_stdout_over_budget(void);
 
 /* Thread-local current isolated actor context (internal linkage hook between actor and die) */
 ErgoActorContext *ergo_actor_tls_get(void);
+
+/* std signal's host provider (ergo_os.c; runtime/v1/signal SignalNumber,
+   SignalWatch, SignalUnwatch): a stop code's host signal number; a watch
+   offering each signal of kinds (codes, a []int's three words) to the
+   OpenQueue[int] q until its unwatch; the unwatch (a second does nothing). */
+int64_t ergo_signal_number(int64_t code);
+int64_t ergo_signal_watch(void *q, const int64_t *kinds, int64_t n, int64_t cap);
+void ergo_signal_unwatch(int64_t id);
 
 #ifdef __cplusplus
 }
