@@ -1526,6 +1526,51 @@ struct kp_session {
     // most it may hold: the session's heap limit.
     size_t heap_used = 0;
     size_t heap_limit = 0;
+    // What the last snapshot answered for each global it kept: the length
+    // of its text and two independent 64-bit hashes of it (FNV-1a and
+    // MurmurHash64A), 128 bits with the length, never the text. A delta
+    // snapshot names a global whose text matches as same. Replaced whole by
+    // each snapshot; cleared by a restore (its next snapshot is whole).
+    struct Digest {
+        size_t len = 0;
+        uint64_t fnv = 0;
+        uint64_t murmur = 0;
+        bool operator==(const Digest& o) const { return len == o.len && fnv == o.fnv && murmur == o.murmur; }
+        static Digest of(const char* p, size_t n) {
+            Digest d;
+            d.len = n;
+            uint64_t f = 14695981039346656037ULL;
+            for (size_t i = 0; i < n; ++i) {
+                f ^= (unsigned char)p[i];
+                f *= 1099511628211ULL;
+            }
+            d.fnv = f;
+            const uint64_t m = 0xc6a4a7935bd1e995ULL;
+            uint64_t h = 0x2545f4914f6cdd1dULL ^ (n * m);
+            size_t i = 0;
+            for (; i + 8 <= n; i += 8) {
+                uint64_t k;
+                std::memcpy(&k, p + i, 8);
+                k *= m;
+                k ^= k >> 47;
+                k *= m;
+                h ^= k;
+                h *= m;
+            }
+            if (i < n) {
+                uint64_t t = 0;
+                for (size_t j = 0; i + j < n; ++j) t |= uint64_t((unsigned char)p[i + j]) << (8 * j);
+                h ^= t;
+                h *= m;
+            }
+            h ^= h >> 47;
+            h *= m;
+            h ^= h >> 47;
+            d.murmur = h;
+            return d;
+        }
+    };
+    std::map<std::string, Digest> answered;
 };
 
 namespace {
@@ -3091,7 +3136,7 @@ char* kp_cell_cut(kp_session* s, const char* cell) {
     return state_only("cut");
 }
 
-char* kp_session_snapshot(kp_session* s) {
+char* kp_session_snapshot(kp_session* s, int delta) {
     if (!s || s->running) return state_only("refused");
     lua_State* S = s->S;
     lua_getref(S, s->store_ref);
@@ -3109,9 +3154,10 @@ char* kp_session_snapshot(kp_session* s) {
     }
     std::sort(names.begin(), names.end());
     lua_pop(S, 1);
-    std::string answer = "{\"bindings\":[", omitted;
+    std::string answer = "{\"bindings\":[", omitted, same;
     size_t kept = 0;
     bool short_of_memory = false;
+    std::map<std::string, kp_session::Digest> answered;
     for (const auto& name : names) {
         // A binding's text goes into the answer in place, after its name;
         // a binding that fails is cut back to where it started. It is read
@@ -3121,6 +3167,7 @@ char* kp_session_snapshot(kp_session* s) {
         answer += "{\"name\":";
         escape_json_str(name, answer);
         answer += ",\"value\":";
+        size_t from = answer.size();
         SnapOne one{s, &name, &answer, false, ""};
         if (protect(S, l_snapshot_one, &one) != 0) {
             one.ok = false;
@@ -3128,6 +3175,18 @@ char* kp_session_snapshot(kp_session* s) {
             short_of_memory = true;
         }
         if (one.ok) {
+            // A kept global's text is compared with what the last answer
+            // said, by its digest; one that matches is named in same.
+            kp_session::Digest d = kp_session::Digest::of(answer.data() + from, answer.size() - from);
+            auto last = s->answered.find(name);
+            bool unchanged = delta && last != s->answered.end() && last->second == d;
+            answered[name] = d;
+            if (unchanged) {
+                answer.resize(mark);
+                if (!same.empty()) same.push_back(',');
+                escape_json_str(name, same);
+                continue;
+            }
             answer.push_back('}');
             ++kept;
             continue;
@@ -3141,14 +3200,20 @@ char* kp_session_snapshot(kp_session* s) {
         omitted.push_back('}');
     }
     if (short_of_memory) collect(s);
+    s->answered = std::move(answered);
     answer += "],\"omitted\":[";
     answer += omitted;
+    answer += "],\"same\":[";
+    answer += same;
     answer += "]}";
     return alloc_c_str(answer);
 }
 
 char* kp_session_restore(kp_session* s, const char* bindings_json) {
     if (!s || s->running) return state_only("refused");
+    // A restored session's next snapshot is whole: what it answered before
+    // is forgotten.
+    s->answered.clear();
     // The list is read a binding at a time with the parser's cursor, after
     // one pass that checks it is one JSON value and builds nothing: each
     // value goes to the VM from its text, and no tree of the list is made.

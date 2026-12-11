@@ -60,7 +60,7 @@ func Cut(_ Luau, cell string) needs go.Foreign {
 
 func Close(_ Luau) needs go.Foreign { shim.Close() }
 
-func Snapshot(_ Luau) worker.Snapshot needs go.Foreign { ReadSnapshot(shim.Snapshot()) }
+func Snapshot(_ Luau, delta bool) worker.Snapshot needs go.Foreign { ReadSnapshot(shim.Snapshot(delta)) }
 
 func Restore(_ Luau, bindings []worker.Binding) []string needs go.Foreign {
 	// Each value goes as the text it came in, and the list is joined once:
@@ -79,18 +79,19 @@ func Restore(_ Luau, bindings []worker.Binding) []string needs go.Foreign {
 func ReadSnapshot(body string) worker.Snapshot {
 	let t = json.Decode(json.Codec[snapshotText]{MaxBytes: 0, MaxDepth: 0}, body) catch {
 	case _:
-		return worker.Snapshot{Bindings: []worker.Binding{}, Omitted: []worker.Omission{}}
+		return worker.Snapshot{Bindings: []worker.Binding{}, Omitted: []worker.Omission{}, Same: []string{}}
 	}
 	let mut omitted = []worker.Omission{}
 	for o in t.Omitted {
 		omitted = omitted.Append(worker.Omission{Name: o.Name, Reason: worker.ReasonOf(o.Reason)})
 	}
-	worker.Snapshot{Bindings: t.Bindings, Omitted: omitted}
+	worker.Snapshot{Bindings: t.Bindings, Omitted: omitted, Same: t.Same}
 }
 
 // snapshotText is the ABI's snapshot answer: the bindings it kept, each
-// value as its text, and the globals it omitted, each with its reason's word.
-type snapshotText { Bindings []worker.Binding, Omitted []omittedText }
+// value as its text, the globals it omitted, each with its reason's word,
+// and the kept globals a delta answer names as unchanged.
+type snapshotText { Bindings []worker.Binding, Omitted []omittedText, Same []string }
 
 // omittedText is one omitted global as the ABI spells it.
 type omittedText { Name string, Reason string }

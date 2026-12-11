@@ -13,9 +13,10 @@ import strings
 // HostFrame is one line the host writes: open a session, eval a cell, the
 // result of a host call (a failure may name the handle the host keeps the
 // call running as; "" when it names none), cut a cell, replay a recorded log, ask for the
-// session's globals, give a fresh worker the globals another stored, close;
-// or a line the worker cannot read.
-type HostFrame = OpenFrame{Session string, Clock int64, Seed int64, HeapBytes int64} | EvalFrame{Cell string, Code string, Tools []string, Given Given} | ResultFrame{Call string, Ok bool, Value json.Value, Error string, Handle string} | CutFrame{Cell string, Reason string} | ReplayFrame{Frames []HostFrame} | SnapshotFrame{} | RestoreFrame{Bindings []Binding} | CloseFrame{} | BadFrame{Reason string}
+// session's globals (since: the seq of the last stored frame the host kept
+// from this worker, 0 when it names none), give a fresh worker the globals
+// another stored, close; or a line the worker cannot read.
+type HostFrame = OpenFrame{Session string, Clock int64, Seed int64, HeapBytes int64} | EvalFrame{Cell string, Code string, Tools []string, Given Given} | ResultFrame{Call string, Ok bool, Value json.Value, Error string, Handle string} | CutFrame{Cell string, Reason string} | ReplayFrame{Frames []HostFrame} | SnapshotFrame{Since int} | RestoreFrame{Bindings []Binding} | CloseFrame{} | BadFrame{Reason string}
 
 // Event is what one frame the worker writes says about its cell (or, for
 // ready, replayed, stored, restored, and a session error, the session): it
@@ -23,9 +24,11 @@ type HostFrame = OpenFrame{Session string, Clock int64, Seed int64, HeapBytes in
 // replayed a log, it started, it printed text, it made a host call, a call
 // settled, it waits on its open calls, it ended (with its first value, every
 // value it returned, or its error message, and the bindings it wrote), it
-// was cut, it stored the session's globals, it restored globals, or the
+// was cut, it stored the session's globals (bindings: those new or changed
+// since the stored frame the host named, every one when it named none; same:
+// the other kept ones, unchanged since then), it restored globals, or the
 // worker refused a frame.
-type Event = Ready{Session string} | Replayed{Session string, Bindings []string, Open []string} | Started{} | Output{Text string} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Values []json.Value, Bindings []string, Lost []string} | CutOut{Open []string} | Stored{Bindings []Binding, Omitted []Omission} | Restored{Names []string} | Refused{Kind string, Message string}
+type Event = Ready{Session string} | Replayed{Session string, Bindings []string, Open []string} | Started{} | Output{Text string} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Values []json.Value, Bindings []string, Lost []string} | CutOut{Open []string} | Stored{Bindings []Binding, Omitted []Omission, Same []string} | Restored{Names []string} | Refused{Kind string, Message string}
 
 // Frame is one frame the worker writes: its sequence number (1, 2, 3, ... per
 // process, no gaps), its cell, and its event.
@@ -115,7 +118,7 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 		}
 	}
 	if t == "snapshot" {
-		return SnapshotFrame
+		return SnapshotFrame{Since: int(integer(member(o, "since")))}
 	}
 	if t == "restore" {
 		match member(o, "bindings") {
@@ -211,7 +214,7 @@ func Line(f Frame) string {
 		for o in st.Omitted {
 			omitted = omitted.Append("{\"name\":" + Quote(o.Name) + ",\"reason\":" + Quote(ReasonWord(o.Reason)) + "}")
 		}
-		head + "\"stored\",\"bindings\":[" + strings.Join(kept, ",") + "],\"omitted\":[" + strings.Join(omitted, ",") + "]}"
+		head + "\"stored\",\"bindings\":[" + strings.Join(kept, ",") + "],\"omitted\":[" + strings.Join(omitted, ",") + "],\"same\":" + quoteAll(st.Same) + "}"
 	case Restored as r:
 		head + "\"restored\",\"names\":" + quoteAll(r.Names) + "}"
 	case Refused as r:

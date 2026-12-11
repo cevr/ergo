@@ -29,8 +29,11 @@ type VM {
 	// Cut drops the cell: it is never resumed.
 	Cut(cell string),
 	// Snapshot is every global of the session, each once: data by value in
-	// the VM's own encoding, anything else omitted with why.
-	Snapshot() Snapshot,
+	// the VM's own encoding, anything else omitted with why. With delta, a
+	// kept global whose encoding equals the one this VM last answered (in a
+	// snapshot of either kind, since the last Open or Restore) is named in
+	// Same and its value is left out; without, Same is empty.
+	Snapshot(delta bool) Snapshot,
 	// Restore defines each binding whose value it can read and returns the
 	// names it defined, in order.
 	Restore(bindings []Binding) []string,
@@ -86,8 +89,9 @@ type Stop { Output []string, How Stopped }
 type Stopped = StopEnded{Values []json.Value, Bindings []string} | StopFailed{Message string, Bindings []string} | StopWaiting{Calls []VMCall} | StopFault{State string}
 
 // Snapshot is the session's globals: those that hold data, by value, and
-// every other one with why it is not kept.
-type Snapshot { Bindings []Binding, Omitted []Omission }
+// every other one with why it is not kept; Same names the kept ones a delta
+// snapshot leaves out, unchanged since the VM's last answer.
+type Snapshot { Bindings []Binding, Omitted []Omission, Same []string }
 
 // Binding is a global and its value in the VM's own encoding, as the text
 // it came in (a snapshot writes it on as it is and builds no tree of it).
@@ -263,19 +267,22 @@ type Scripted {
 	Funcs   sync.Ref[Map[string, string]],
 	Held    sync.Ref[[]string],
 	Kept    sync.Ref[[]string],
+	// Answered is the text of each global the last snapshot kept.
+	Answered sync.Ref[Map[string, string]],
 } implements VM
 
 // NewScripted is a scripted VM with no cell.
 func NewScripted() Scripted {
 	Scripted{
-		Session: sync.NewRef(("", int64(0), int64(0))),
-		Next:    sync.NewRef(0),
-		Cells:   sync.NewRef(Map[string, []int]{}),
-		Done:    sync.NewRef(Map[int, (bool, json.Value)]{}),
-		Globals: sync.NewRef(Map[string, json.Value]{}),
-		Funcs:   sync.NewRef(Map[string, string]{}),
-		Held:    sync.NewRef([]string{}),
-		Kept:    sync.NewRef([]string{}),
+		Session:  sync.NewRef(("", int64(0), int64(0))),
+		Next:     sync.NewRef(0),
+		Cells:    sync.NewRef(Map[string, []int]{}),
+		Done:     sync.NewRef(Map[int, (bool, json.Value)]{}),
+		Globals:  sync.NewRef(Map[string, json.Value]{}),
+		Funcs:    sync.NewRef(Map[string, string]{}),
+		Held:     sync.NewRef([]string{}),
+		Kept:     sync.NewRef([]string{}),
+		Answered: sync.NewRef(Map[string, string]{}),
 	}
 }
 
@@ -288,6 +295,7 @@ func Open(v Scripted, session string, clock int64, seed int64, _ int64) {
 	v.Funcs.Set(Map[string, string]{})
 	v.Held.Set([]string{})
 	v.Kept.Set([]string{})
+	v.Answered.Set(Map[string, string]{})
 }
 
 // Start runs the script's cell; it ignores given: a script does no compute
@@ -456,6 +464,7 @@ func Close(v Scripted) {
 	v.Globals.Set(Map[string, json.Value]{})
 	v.Funcs.Set(Map[string, string]{})
 	v.Held.Set([]string{})
+	v.Answered.Set(Map[string, string]{})
 }
 
 // ScriptedDepth is the deepest nesting of a value the scripted VM keeps.
@@ -477,9 +486,12 @@ func forget(v Scripted, name string) {
 	v.Held.Set(held)
 }
 
-func Snapshot(v Scripted) Snapshot {
+func Snapshot(v Scripted, delta bool) Snapshot {
 	let mut kept = []Binding{}
+	let mut same = []string{}
 	let mut omitted = []Omission{}
+	let mut answered = Map[string, string]{}
+	let last = v.Answered.Get()
 	let globals = v.Globals.Get()
 	for name in slices.Sorted(maps.Keys(globals)) {
 		let val = maps.GetOr(globals, name, json.Null)
@@ -488,7 +500,14 @@ func Snapshot(v Scripted) Snapshot {
 		} else if Raw(val).Len() > ScriptedBytes() {
 			omitted = omitted.Append(Omission{Name: name, Reason: OmitTooLarge})
 		} else {
-			kept = kept.Append(Binding{Name: name, Value: json.ParseRaw(json.Object{Members: []json.Member{json.Member{Key: "v", Value: val}}})})
+			let value = json.ParseRaw(json.Object{Members: []json.Member{json.Member{Key: "v", Value: val}}})
+			let text = value.String()
+			answered = answered.Put(name, text)
+			if delta && maps.GetOr(last, name, "") == text {
+				same = same.Append(name)
+			} else {
+				kept = kept.Append(Binding{Name: name, Value: value})
+			}
 		}
 	}
 	for name in slices.Sorted(maps.Keys(v.Funcs.Get())) {
@@ -497,10 +516,13 @@ func Snapshot(v Scripted) Snapshot {
 	for name in v.Held.Get() {
 		omitted = omitted.Append(Omission{Name: name, Reason: OmitLive})
 	}
-	Snapshot{Bindings: kept, Omitted: omitted}
+	v.Answered.Set(answered)
+	Snapshot{Bindings: kept, Omitted: omitted, Same: same}
 }
 
 func Restore(v Scripted, bindings []Binding) []string {
+	// A restored VM's next snapshot is whole: it forgets what it answered.
+	v.Answered.Set(Map[string, string]{})
 	let mut names = []string{}
 	for b in bindings {
 		match b.Value.Wire() {
