@@ -14,6 +14,7 @@ import compiler/nb2/fromcheck
 import compiler/syntax
 import filepath
 import fs
+import fstest
 import option
 import slices
 import strings
@@ -278,4 +279,94 @@ func folderOf(pkgs []modcheck.Pkg, path string, module option.Option[load.Module
 		}
 	}
 	load.FolderOf(path, module, stdDir)
+}
+
+// MountFixtureStd mounts a minimal bootstrap /std tree in mem
+// (/std/ergo.mod, /std/builtin.ergo, /std/prelude.ergo with TestAmbient,
+// TestDirectory, TestFolderHandle, and TestFolder, and /std/native.externs
+// with the testdir handle and TestDirectory.Name rows).
+func MountFixtureStd(mem fstest.Memory) bool {
+	mem.MkdirAll("/std/strconv") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	let prelude = "type TestAmbient {\n" +
+		"\tfolder() TestDirectory,\n" +
+		"}\n\n" +
+		"extern go github.com/cevr/ergo/runtime/v1.TestDirectory type TestDirectory {\n" +
+		"\tName() string,\n" +
+		"\tcaseFolderOnly(),\n" +
+		"}\n\n" +
+		"func TestFolderHandle() TestDirectory needs TestAmbient { TestAmbient.folder() }\n\n" +
+		"func TestFolder() string needs TestAmbient { TestFolderHandle().Name() }\n"
+	let strconvSrc = "func Quote(s string) string { quote(s) }\n\nfunc quote(s string) string { s }\n"
+	let externs = "github.com/cevr/ergo/runtime/v1.TestDirectory\tt\ttestdir\n" +
+		"github.com/cevr/ergo/runtime/v1.TestDirectory.Name\tc\tergo_testdir_name\th\tstring\n"
+	let paths = []string{"/std/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/std/strconv/strconv.ergo", "/std/native.externs"}
+	let bodies = []string{"module github.com/cevr/ergo/std\n", "", prelude, strconvSrc, externs}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	true
+}
+
+// Overlay is an fs.Files provider that routes reads under stdRoot (and
+// /std when stdRoot differs) to hostStd, and all other paths to primary,
+// so callers with a real std directory overlay it seamlessly onto
+// fstest.Memory.
+type Overlay {
+	primary fs.Files,
+	stdRoot string,
+	hostStd fs.Files,
+} implements fs.Files
+
+// OverlayFiles returns an fs.Files provider overlaying hostStd's stdRoot
+// onto primary.
+func OverlayFiles(primary fs.Files, stdRoot string, hostStd fs.Files) Overlay {
+	let cleanStd = if stdRoot == "" { "" } else { filepath.Clean(stdRoot) }
+	Overlay{primary: primary, stdRoot: cleanStd, hostStd: hostStd}
+}
+
+func overlayTarget(o Overlay, path string) (fs.Files, string) {
+	if o.stdRoot == "" {
+		return (o.primary, path)
+	}
+	let clean = filepath.Clean(path)
+	let prefix = if o.stdRoot == "/" { "/" } else { o.stdRoot + "/" }
+	if clean == o.stdRoot || strings.HasPrefix(clean, prefix) {
+		return (o.hostStd, path)
+	}
+	if o.stdRoot != "/std" && (clean == "/std" || strings.HasPrefix(clean, "/std/")) {
+		let suffix = clean[4:clean.Len()]
+		return (o.hostStd, o.stdRoot + suffix)
+	}
+	(o.primary, path)
+}
+
+// ReadFile reads path from hostStd when under stdRoot (or /std), else primary.
+func ReadFile(o Overlay, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	let (f, p) = overlayTarget(o, path)
+	try f.ReadFile(p)
+}
+
+// ReadDir lists path from hostStd when under stdRoot (or /std), else primary.
+func ReadDir(o Overlay, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	let (f, p) = overlayTarget(o, path)
+	try f.ReadDir(p)
+}
+
+// Stat describes path from hostStd when under stdRoot (or /std), else primary.
+func Stat(o Overlay, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let (f, p) = overlayTarget(o, path)
+	try f.Stat(p)
+}
+
+// Lstat describes path without following symbolic links from hostStd when under
+// stdRoot (or /std), else primary.
+func Lstat(o Overlay, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let (f, p) = overlayTarget(o, path)
+	try f.Lstat(p)
 }
