@@ -1495,6 +1495,70 @@ func played[E comparable, S, D, F](h mut TestHost[S, E, D, F], script []Act, lin
 	out
 }
 
+// traceScript draws a scene script from seed: presses of "add" by label
+// or locator, clock moves and settles. (a law's helper)
+func traceScript(seed int) []Act {
+	let mut r = seeded(seed)
+	let mut out = []Act{}
+	for _ in 0..draw(&r, 4)+1 {
+		match draw(&r, 4) {
+		case 0:
+			out = out.Append(TapOn{Label: "add"})
+		case 1:
+			out = out.Append(ClickOn{At: WithLabel{Label: "add"}})
+		case 2:
+			out = out.Append(AdvanceBy{By: 16ms})
+		case _:
+			out = out.Append(SettleAll)
+		}
+	}
+	out
+}
+
+// PlayTraceMatchesPlay (NS3): over a drawn script, PlayTrace's lines are
+// one per act, in order, and the same on a fresh host, and Play leaves
+// the same state and screen as PlayTrace did: tracing changes nothing
+// the tests see.
+law PlayTraceMatchesPlay(seed int) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let script = traceScript(seed)
+		let a1 = actor.StartMachine(shelfMachine(), 1, func(o int) {})
+		let mut h1 = NewTestHost(a1, shelfView, m, 4) catch {
+		case BadPatch:
+			return false
+		}
+		let lines = PlayTrace(&h1, script) catch {
+		case _:
+			return false
+		}
+		let state = StateOf(&h1)
+		let screen = Screen(&h1)
+		let a2 = actor.StartMachine(shelfMachine(), 1, func(o int) {})
+		let mut h2 = NewTestHost(a2, shelfView, m, 4) catch {
+		case BadPatch:
+			return false
+		}
+		Play(&h2, script) catch {
+		case _:
+			return false
+		}
+		if StateOf(&h2) != state || !SameShapes(Screen(&h2), screen) {
+			return false
+		}
+		let a3 = actor.StartMachine(shelfMachine(), 1, func(o int) {})
+		let mut h3 = NewTestHost(a3, shelfView, m, 4) catch {
+		case BadPatch:
+			return false
+		}
+		let again = PlayTrace(&h3, script) catch {
+		case _:
+			return false
+		}
+		lines.Len() == script.Len() && lines == again && StateOf(&h3) == state
+	}
+}
+
 // fetchesAsleep says whether each fetch in flight is asleep on the
 // host's clock, so only an Advance wakes it. It looks at every fetch
 // rather than stop at the first awake one, so the steps it takes do not

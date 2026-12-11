@@ -122,6 +122,38 @@
       "killers": [
         "std/ui:law:BoxStyleAndRunesAgree"
       ]
+    },
+    {
+      "name": "trace-first-step-dropped",
+      "origin": "wf10 nsh NS3 trace",
+      "file": "std/ui/testhost.ergo",
+      "from": "\t\t\tif lines {\n\t\t\t\tout = out.Append(line)",
+      "to": "\t\t\tif lines && i > 0 {\n\t\t\t\tout = out.Append(line)",
+      "rule": "Play records every act it runs as a step event.",
+      "killers": [
+        "std/ui:law:PlayTraceMatchesPlay"
+      ],
+      "anchor": {
+        "tests": [
+          "std/ui:law:PlayTraceMatchesPlay"
+        ]
+      }
+    },
+    {
+      "name": "trace-play-silent",
+      "origin": "wf10 nsh NS3 trace",
+      "file": "std/ui/testhost.ergo",
+      "from": "\t\t\tif lines {\n\t\t\t\tout = out.Append(line)",
+      "to": "\t\t\tif on {\n\t\t\t\tout = out.Append(line)",
+      "rule": "Play, not only PlayTrace, records its acts.",
+      "killers": [
+        "std/ui:law:PlayTraceMatchesPlay"
+      ],
+      "anchor": {
+        "tests": [
+          "std/ui:law:PlayTraceMatchesPlay"
+        ]
+      }
     }
   ]
 }
