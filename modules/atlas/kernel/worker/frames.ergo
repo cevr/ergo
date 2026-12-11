@@ -11,10 +11,11 @@ import strconv
 import strings
 
 // HostFrame is one line the host writes: open a session, eval a cell, the
-// result of a host call, cut a cell, replay a recorded log, ask for the
+// result of a host call (a failure may name the handle the host keeps the
+// call running as; "" when it names none), cut a cell, replay a recorded log, ask for the
 // session's globals, give a fresh worker the globals another stored, close;
 // or a line the worker cannot read.
-type HostFrame = OpenFrame{Session string, Clock int64, Seed int64, HeapBytes int64} | EvalFrame{Cell string, Code string, Tools []string, Given Given} | ResultFrame{Call string, Ok bool, Value json.Value, Error string} | CutFrame{Cell string, Reason string} | ReplayFrame{Frames []HostFrame} | SnapshotFrame{} | RestoreFrame{Bindings []Binding} | CloseFrame{} | BadFrame{Reason string}
+type HostFrame = OpenFrame{Session string, Clock int64, Seed int64, HeapBytes int64} | EvalFrame{Cell string, Code string, Tools []string, Given Given} | ResultFrame{Call string, Ok bool, Value json.Value, Error string, Handle string} | CutFrame{Cell string, Reason string} | ReplayFrame{Frames []HostFrame} | SnapshotFrame{} | RestoreFrame{Bindings []Binding} | CloseFrame{} | BadFrame{Reason string}
 
 // Event is what one frame the worker writes says about its cell (or, for
 // ready, replayed, stored, restored, and a session error, the session): it
@@ -88,7 +89,7 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools")), Given: Given{ComputeMs: computeLimit(member(o, "limits")), Tools: listingOf(member(o, "tools")), Withheld: withheldOf(member(o, "withheld"))}}
 	}
 	if t == "result" {
-		return ResultFrame{Call: text(member(o, "call")), Ok: truth(member(o, "ok")), Value: member(o, "value"), Error: text(member(o, "error"))}
+		return ResultFrame{Call: text(member(o, "call")), Ok: truth(member(o, "ok")), Value: member(o, "value"), Error: text(member(o, "error")), Handle: text(member(o, "handle"))}
 	}
 	if t == "cut" {
 		return CutFrame{Cell: cell, Reason: text(member(o, "reason"))}

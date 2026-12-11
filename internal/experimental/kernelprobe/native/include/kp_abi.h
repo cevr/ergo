@@ -62,6 +62,11 @@ void kp_session_free(kp_session* s);
 // its N ms of compute"; no pcall keeps it running, and the session goes on.
 char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t code_len, const char* given_json);
 void kp_cell_settle(kp_session* s, int64_t call, int ok, const char* value_json);
+// kp_cell_settle_held records that call n of tool failed as still running:
+// the host keeps it going as handle, and message is what it answered. The
+// cell's await of it raises a StillRunning error whose handle is a call
+// handle for handle.
+void kp_cell_settle_held(kp_session* s, int64_t call, const char* handle, const char* tool, const char* message);
 char* kp_cell_resume(kp_session* s, const char* cell);
 char* kp_cell_cut(kp_session* s, const char* cell);
 // kp_session_snapshot is the session's globals (the store the cells write),

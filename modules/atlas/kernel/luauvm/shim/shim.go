@@ -54,6 +54,16 @@ static void kpw_settle(kp_session* s, int64_t call, int ok, _GoString_ value) {
 	free(v);
 }
 
+static void kpw_settle_held(kp_session* s, int64_t call, _GoString_ handle, _GoString_ tool, _GoString_ message) {
+	char* h = kpw_dup(handle);
+	char* t = kpw_dup(tool);
+	char* m = kpw_dup(message);
+	kp_cell_settle_held(s, call, h, t, m);
+	free(h);
+	free(t);
+	free(m);
+}
+
 static char* kpw_resume(kp_session* s, _GoString_ cell) {
 	char* c = kpw_dup(cell);
 	char* r = kp_cell_resume(s, c);
@@ -132,6 +142,17 @@ func Settle(n int64, ok bool, value string) {
 		flag = 1
 	}
 	C.kpw_settle(session, C.int64_t(n), flag, value)
+}
+
+// SettleHeld records that call n of tool failed as still running: the host
+// keeps it going as handle, and message is what it answered.
+//
+//ergo:wait none
+func SettleHeld(n int64, handle string, tool string, message string) {
+	if session == nil {
+		return
+	}
+	C.kpw_settle_held(session, C.int64_t(n), handle, tool, message)
 }
 
 // Resume runs the cell, which waits on its calls, until it stops again.
