@@ -30,9 +30,9 @@ static char* kpw_dup(_GoString_ s) {
 	return p;
 }
 
-static kp_session* kpw_new(_GoString_ id, int64_t clock, int64_t seed) {
+static kp_session* kpw_new(_GoString_ id, int64_t clock, int64_t seed, int64_t heap) {
 	char* i = kpw_dup(id);
-	kp_session* s = kp_session_new(i, clock, seed);
+	kp_session* s = kp_session_new(i, clock, seed, heap);
 	free(i);
 	return s;
 }
@@ -97,13 +97,15 @@ func take(p *C.char) string {
 	return C.GoString(p)
 }
 
-// Open makes the process's VM for the session, its clock and its seed; an
-// open VM is closed first.
+// Open makes the process's VM for the session, its clock, its seed and its
+// heap limit (heapBytes, the most bytes the VM may hold; 0 or less: the
+// ABI's default); an open VM is closed first. A VM that cannot be made under
+// the limit is no session.
 //
 //ergo:wait none
-func Open(id string, clock int64, seed int64) {
+func Open(id string, clock int64, seed int64, heapBytes int64) {
 	Close()
-	session = C.kpw_new(id, C.int64_t(clock), C.int64_t(seed))
+	session = C.kpw_new(id, C.int64_t(clock), C.int64_t(seed), C.int64_t(heapBytes))
 }
 
 // Start compiles code as the cell's chunk and runs it until it stops, with

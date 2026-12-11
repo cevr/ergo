@@ -45,7 +45,13 @@ void kp_free(char* s);
 // the call's cell sees it.
 typedef struct kp_session kp_session;
 
-kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t seed);
+// heap_bytes is the session's heap limit: the most bytes its VM may hold (0
+// or less: 512 MiB). A cell whose allocation would pass it ends with status
+// error and the message "HeapLimit: the session's VM is at its N MiB limit",
+// and the VM collects before the next cell; a snapshot omits a binding it
+// has no room to read as "too-large", and a restore skips one it has no room
+// to build. NULL when the VM cannot be made under the limit.
+kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t seed, int64_t heap_bytes);
 void kp_session_free(kp_session* s);
 // code is code_len bytes, which may hold a NUL (a Luau string may).
 // given_json is what the host gives the cell, one JSON object (a member the

@@ -1463,9 +1463,129 @@ struct kp_session {
     JsonVal outbox = JsonVal::make_arr(); // calls the running cell started since it last stopped
     std::map<int64_t, std::pair<bool, JsonVal>> results;
     std::vector<std::string> output;
+    // The VM's bytes (session_alloc counts each block Luau asks for) and the
+    // most it may hold: the session's heap limit.
+    size_t heap_used = 0;
+    size_t heap_limit = 0;
 };
 
 namespace {
+
+// KP_DEFAULT_HEAP_BYTES is a session's heap limit when the host names none:
+// twice the most the host keeps of a session (MAX_SNAPSHOT_BYTES, 256 MiB),
+// so a VM past it could not be stored anyway.
+constexpr size_t KP_DEFAULT_HEAP_BYTES = size_t(512) << 20;
+
+// session_alloc is the session VM's allocator: it counts the VM's bytes and
+// refuses (nullptr) a request that would take them past the session's heap
+// limit; a free always succeeds. Luau raises a refused request as its memory
+// error (LUA_ERRMEM, "not enough memory"), which this build throws as a C++
+// exception (LUA_USE_LONGJMP is 0).
+void* session_alloc(void* ud, void* ptr, size_t osize, size_t nsize) {
+    auto* s = static_cast<kp_session*>(ud);
+    if (!ptr) osize = 0;
+    if (nsize == 0) {
+        std::free(ptr);
+        s->heap_used -= osize;
+        return nullptr;
+    }
+    if (nsize > osize && s->heap_used - osize + nsize > s->heap_limit) return nullptr;
+    void* p = std::realloc(ptr, nsize);
+    if (!p) return nullptr;
+    s->heap_used = s->heap_used - osize + nsize;
+    return p;
+}
+
+std::string heap_limit_message(kp_session* s) {
+    return "HeapLimit: the session's VM is at its " + std::to_string(s->heap_limit >> 20) + " MiB limit";
+}
+
+// The entries that touch the VM outside a cell run their body as a protected
+// call (lua_cpcall of a C function, given its arguments as a light userdata):
+// a memory error there unwinds to the entry, which answers what it could do,
+// never an abort. A C++ try/catch would leave the thread's call state where
+// the error found it; lua_cpcall restores it.
+int l_full_collect(lua_State* L) {
+    lua_gc(L, LUA_GCCOLLECT, 0);
+    return 0;
+}
+
+// CellPrep is a cell's bytecode and what l_cell_prepare made of it on the
+// session thread: the cell's thread (referenced) and its loaded chunk
+// (referenced), or the load's error.
+struct CellPrep {
+    const char* bc;
+    size_t bc_size;
+    lua_State* T;
+    int ref;
+    int chunk_ref;
+    std::string err;
+    bool loaded;
+};
+
+int l_cell_prepare(lua_State* L) {
+    auto* c = static_cast<CellPrep*>(lua_touserdata(L, 1));
+    lua_pop(L, 1);
+    c->T = lua_newthread(L);
+    c->ref = lua_ref(L, -1);
+    lua_pop(L, 1);
+    if (!c->bc) return 0;
+    if (luau_load(L, "=cell", c->bc, c->bc_size, 0) != 0) {
+        if (lua_isstring(L, -1)) c->err = lua_tostring(L, -1);
+        return 0;
+    }
+    c->chunk_ref = lua_ref(L, -1);
+    c->loaded = true;
+    return 0;
+}
+
+// SnapOne is one binding of a snapshot: l_snapshot_one appends its
+// encoding to out (ok) or says why not.
+struct SnapOne {
+    kp_session* s;
+    const std::string* name;
+    std::string* out;
+    bool ok;
+    std::string why;
+};
+
+int l_snapshot_one(lua_State* L);
+
+// RestoreOne is one binding of a restore: l_restore_one defines it in the
+// store when it can read its value (ok).
+struct RestoreOne {
+    kp_session* s;
+    const std::string* name;
+    const JsonVal* value;
+    bool ok;
+};
+
+int l_restore_one(lua_State* L);
+
+// SessionInit is what l_session_init makes a session's VM from.
+struct SessionInit {
+    kp_session* s;
+    const char* session_id;
+    int64_t clock_ms;
+    int64_t seed;
+};
+int l_session_init(lua_State* L);
+
+// protect runs f(ud) as a protected call on L and answers its status (0:
+// it returned); a failure's error value is dropped.
+int protect(lua_State* L, lua_CFunction f, void* ud) {
+    int top = lua_gettop(L);
+    int rc = lua_cpcall(L, f, ud);
+    lua_settop(L, top);
+    return rc;
+}
+
+// collect runs a full collection, so the next cell does not start at the
+// limit after one that reached it. A collection may itself allocate (a
+// shrunk string table), so it runs protected too.
+void collect(kp_session* s) {
+    protect(s->L, l_full_collect, nullptr);
+}
 
 kp_session* session_of(lua_State* L) {
     return static_cast<kp_session*>(lua_callbacks(L)->userdata);
@@ -2042,6 +2162,33 @@ struct SnapDecoder {
     }
 };
 
+int l_snapshot_one(lua_State* L) {
+    auto* o = static_cast<SnapOne*>(lua_touserdata(L, 1));
+    lua_pop(L, 1);
+    lua_getref(L, o->s->store_ref);
+    lua_pushlstring(L, o->name->data(), o->name->size());
+    lua_rawget(L, -2);
+    SnapEncoder e{L, o->s->handle_ref, *o->out, o->out->size(), {}, ""};
+    o->ok = e.enc(-1, 0) && !e.too_large();
+    o->why = e.why;
+    return 0;
+}
+
+int l_restore_one(lua_State* L) {
+    auto* o = static_cast<RestoreOne*>(lua_touserdata(L, 1));
+    lua_pop(L, 1);
+    lua_getref(L, o->s->store_ref);
+    int store = lua_gettop(L);
+    lua_newtable(L);
+    SnapDecoder d{L, lua_gettop(L)};
+    if (!d.dec(*o->value, 0) || lua_isnil(L, -1)) return 0;
+    lua_pushlstring(L, o->name->data(), o->name->size());
+    lua_insert(L, -2);
+    lua_rawset(L, store);
+    o->ok = true;
+    return 0;
+}
+
 void drop_cell(kp_session* s, const std::string& cell) {
     auto it = s->cells.find(cell);
     if (it == s->cells.end()) return;
@@ -2099,6 +2246,26 @@ void session_interrupt(lua_State* L, int gc) {
     }
 }
 
+// ErrText is the text of the error value on a dead cell thread's top, read
+// by l_error_text on the session thread.
+struct ErrText {
+    lua_State* T;
+    std::string text;
+    bool has;
+};
+
+int l_error_text(lua_State* L) {
+    auto* e = static_cast<ErrText*>(lua_touserdata(L, 1));
+    lua_xmove(e->T, L, 1);
+    size_t len = 0;
+    const char* m = safe_tostring(L, -1, &len);
+    if (m) {
+        e->text.assign(m, len);
+        e->has = true;
+    }
+    return 0;
+}
+
 // run resumes the cell's thread with nargs values on its stack and reports how
 // it stopped. A cell with a bound is charged for this stretch only: the time
 // it waited on its calls between two stretches is not compute.
@@ -2146,9 +2313,16 @@ char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
             drop_cell(s, cell);
         }
     } else {
-        size_t len = 0;
-        const char* m = safe_tostring(T, -1, &len);
-        r = ended_error(s, cell, m ? std::string(m, len) : "runtime error");
+        // The error's text may run a __tostring and allocate: it is read on
+        // the session thread, protected (the cell's thread is dead). Luau's
+        // memory error reaches here as LUA_ERRMEM, or as its text when the
+        // cell's runner caught it and raised it again.
+        ErrText e{T, "", false};
+        int prc = rc == LUA_ERRMEM ? LUA_ERRMEM : protect(s->S, l_error_text, &e);
+        bool heap = prc == LUA_ERRMEM || e.text == "not enough memory";
+        r = ended_error(s, cell, heap ? heap_limit_message(s) : e.has ? e.text : "runtime error");
+        // The cell's thread is dropped (ended_error), then the garbage it left.
+        if (heap) collect(s);
     }
     s->outbox = JsonVal::make_arr();
     r.obj["output"] = take_output(s);
@@ -2180,12 +2354,39 @@ __attribute__((constructor)) static void kp_malloc_one_arena() {
 
 extern "C" {
 
-kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t seed) {
+kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t seed, int64_t heap_bytes) {
     auto* s = new kp_session();
-    lua_State* L = luaL_newstate();
+    s->heap_limit = heap_bytes > 0 ? static_cast<size_t>(heap_bytes) : KP_DEFAULT_HEAP_BYTES;
+    lua_State* L = lua_newstate(session_alloc, s);
+    if (!L) {
+        delete s;
+        return nullptr;
+    }
     s->L = L;
     lua_callbacks(L)->userdata = s;
     lua_callbacks(L)->interrupt = session_interrupt;
+    // The libraries, the prelude and the cells' globals are made protected:
+    // a state that cannot be made under the limit is no session.
+    SessionInit init{s, session_id, clock_ms, seed};
+    if (protect(L, l_session_init, &init) != 0) {
+        lua_close(L);
+        delete s;
+        return nullptr;
+    }
+    return s;
+}
+
+} // extern "C"
+
+namespace {
+
+int l_session_init(lua_State* L) {
+    const SessionInit& a = *static_cast<SessionInit*>(lua_touserdata(L, 1));
+    lua_pop(L, 1);
+    kp_session* s = a.s;
+    const char* session_id = a.session_id;
+    const int64_t clock_ms = a.clock_ms;
+    const int64_t seed = a.seed;
 
     luaopen_base(L); lua_pop(L, 1);
     luaopen_table(L); lua_pop(L, 1);
@@ -2276,8 +2477,12 @@ kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t see
     lua_setfield(S, -2, "json");
     lua_pop(S, 1);
     lua_setsafeenv(S, LUA_GLOBALSINDEX, false);
-    return s;
+    return 0;
 }
+
+} // namespace
+
+extern "C" {
 
 void kp_session_free(kp_session* s) {
     if (!s) return;
@@ -2294,10 +2499,21 @@ char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t co
     copts.optimizationLevel = 1;
     copts.debugLevel = 1;
     char* bc = luau_compile(src.data(), src.size(), &copts, &bc_size);
-    lua_State* T = lua_newthread(s->S);
-    int ref = lua_ref(s->S, -1);
-    lua_pop(s->S, 1);
-    s->cells[id] = kp_session::Cell{T, ref, {}};
+    // The cell's thread and its chunk are made protected: a memory error
+    // there ends the cell before it ran.
+    CellPrep prep{bc, bc_size, nullptr, LUA_NOREF, LUA_NOREF, "syntax error", false};
+    int prc = protect(s->S, l_cell_prepare, &prep);
+    std::free(bc);
+    if (prc != 0 || !prep.loaded) {
+        if (prep.chunk_ref != LUA_NOREF) lua_unref(s->S, prep.chunk_ref);
+        if (prep.ref != LUA_NOREF) lua_unref(s->S, prep.ref);
+        JsonVal r = ended_error(s, id, prc != 0 ? heap_limit_message(s) : "ParseError: " + prep.err);
+        r.obj["output"] = JsonVal::make_arr();
+        if (prc != 0) collect(s);
+        return alloc_c_str(dump_json(r));
+    }
+    lua_State* T = prep.T;
+    s->cells[id] = kp_session::Cell{T, prep.ref, {}};
     // What the host gives the cell: {"computeMs":N}, a whole N above 0 (and
     // at most 9e12, so its nanoseconds fit) the milliseconds of compute it
     // may use; any other N, or none, is no bound; a member it does not know
@@ -2315,14 +2531,8 @@ char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t co
         }
     }
     lua_getref(T, s->runner_ref);
-    int load_rc = bc ? luau_load(T, "=cell", bc, bc_size, 0) : 1;
-    std::free(bc);
-    if (load_rc != 0) {
-        std::string err = lua_isstring(T, -1) ? lua_tostring(T, -1) : "syntax error";
-        JsonVal r = ended_error(s, id, "ParseError: " + err);
-        r.obj["output"] = JsonVal::make_arr();
-        return alloc_c_str(dump_json(r));
-    }
+    lua_getref(T, prep.chunk_ref);
+    lua_unref(s->S, prep.chunk_ref);
     return run(s, id, T, 1);
 }
 
@@ -2371,22 +2581,26 @@ char* kp_session_snapshot(kp_session* s) {
         lua_pop(S, 1);
     }
     std::sort(names.begin(), names.end());
+    lua_pop(S, 1);
     std::string answer = "{\"bindings\":[", omitted;
     size_t kept = 0;
+    bool short_of_memory = false;
     for (const auto& name : names) {
-        lua_pushlstring(S, name.data(), name.size());
-        lua_rawget(S, store);
         // A binding's text goes into the answer in place, after its name;
-        // a binding that fails is cut back to where it started.
+        // a binding that fails is cut back to where it started. It is read
+        // protected: a memory error omits it as too-large.
         size_t mark = answer.size();
         if (kept > 0) answer.push_back(',');
         answer += "{\"name\":";
         escape_json_str(name, answer);
         answer += ",\"value\":";
-        SnapEncoder e{S, s->handle_ref, answer, answer.size(), {}, ""};
-        bool ok = e.enc(-1, 0) && !e.too_large();
-        lua_pop(S, 1);
-        if (ok) {
+        SnapOne one{s, &name, &answer, false, ""};
+        if (protect(S, l_snapshot_one, &one) != 0) {
+            one.ok = false;
+            one.why = "too-large";
+            short_of_memory = true;
+        }
+        if (one.ok) {
             answer.push_back('}');
             ++kept;
             continue;
@@ -2396,10 +2610,10 @@ char* kp_session_snapshot(kp_session* s) {
         omitted += "{\"name\":";
         escape_json_str(name, omitted);
         omitted += ",\"reason\":";
-        escape_json_str(e.why, omitted);
+        escape_json_str(one.why, omitted);
         omitted.push_back('}');
     }
-    lua_pop(S, 1);
+    if (short_of_memory) collect(s);
     answer += "],\"omitted\":[";
     answer += omitted;
     answer += "]}";
@@ -2413,27 +2627,23 @@ char* kp_session_restore(kp_session* s, const char* bindings_json) {
     JsonVal names = JsonVal::make_arr();
     if (p.parse(list) && list.kind == JsonVal::JArr) {
         lua_State* S = s->S;
-        lua_getref(S, s->store_ref);
-        int store = lua_gettop(S);
+        int top = lua_gettop(S);
         std::set<std::string> defined;
+        bool short_of_memory = false;
         for (const JsonVal& b : list.arr) {
             const JsonVal* name = b.get("name");
             const JsonVal* value = b.get("value");
             if (!name || name->kind != JsonVal::JStr || name->s == "json" || !value) continue;
-            lua_newtable(S);
-            SnapDecoder d{S, lua_gettop(S)};
-            bool ok = d.dec(*value, 0);
-            if (!ok || lua_isnil(S, -1)) {
-                lua_settop(S, store);
-                continue;
-            }
-            lua_pushlstring(S, name->s.data(), name->s.size());
-            lua_insert(S, -2);
-            lua_rawset(S, store);
-            lua_settop(S, store);
+            // Each binding is built protected: one the VM has no room for is
+            // skipped like one it cannot read, and is not named.
+            RestoreOne one{s, &name->s, value, false};
+            int rc = protect(S, l_restore_one, &one);
+            lua_settop(S, top);
+            if (rc != 0) short_of_memory = true;
+            if (rc != 0 || !one.ok) continue;
             if (defined.insert(name->s).second) names.arr.push_back(JsonVal::make_str(name->s));
         }
-        lua_pop(S, 1);
+        if (short_of_memory) collect(s);
     }
     JsonVal r = JsonVal::make_obj();
     r.obj["names"] = std::move(names);

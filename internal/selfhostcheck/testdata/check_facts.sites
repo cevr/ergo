@@ -15,6 +15,7 @@ case examples/adventure/cmd/adventure
 case examples/adventure/game
 case examples/adventure/world
 case examples/atlas/cmd/atlas
+case examples/atlas/cmd/atlas-kernel
 case examples/atlas/drill
 case examples/atlas/settings
 case examples/backups/backup
@@ -22,6 +23,9 @@ case examples/backups/cmd/backups
 case examples/backups/keeper
 case examples/backups/memory
 case examples/backups/usage
+case examples/binframe/cmd/binframe
+case examples/binframe/frame
+case examples/binframe/memory
 case examples/board/cmd/board
 case examples/bookmarks/cmd/bookmarks
 case examples/bookmarks/disk
@@ -51,8 +55,6 @@ case examples/cborpack/cbor
 case examples/cborpack/cmd/cborpack
 case examples/cborpack/registry
 case examples/cells/cmd/cells
-case examples/cells/grid
-case examples/cells/host
 case examples/cells/scenes
 case examples/chat/cmd/chat
 case examples/chat/memory
@@ -296,6 +298,8 @@ case examples/native-hot/cmd/native-hot
 case examples/native-hot/hot
 case examples/native-rtlink/cmd/native-rtlink
 case examples/native-rtlink/tally
+case examples/npm/cmd/npm
+case examples/npm/npm
 case examples/objstore/cmd/objstore
 case examples/orchestrate/cmd/orchestrate
 case examples/orchestrate/server
@@ -372,6 +376,9 @@ case examples/regex/syntax
 case examples/relay/chat
 case examples/relay/cmd/relay
 case examples/relay/text
+case examples/render/cmd/render
+case examples/render/cmd/render-mcp
+case examples/render/cmd/render-server
 case examples/respd/cmd/respd
 case examples/respd/command
 case examples/respd/memory
@@ -670,28 +677,12 @@ case fact seed 96
 case fact seed 97
 case fact seed 98
 case fact seed 99
-site conv extra in examples/atlas/cmd/atlas: conv main.ergo 71:12 os.Exit -> api.HostCapacity cell=false
 site conv extra in examples/atlas/settings: conv settings.ergo 182:3 ConfigError -> api.HostCapacity cell=false
-site conv extra in examples/board/cmd/board: conv main.ergo 66:11 os.Exit -> time.Clock cell=false
-site conv extra in examples/bookmarks/cmd/bookmarks: conv main.ergo 110:10 os.Exit -> config.Redacted[settings.Credentials] cell=false
-site conv extra in examples/bookmarks/cmd/bookmarks: conv main.ergo 118:11 os.Exit -> config.Redacted[settings.Credentials] cell=false
-site conv extra in examples/bookmarks/cmd/bookmarks: conv main.ergo 120:11 os.Exit -> config.Redacted[settings.Credentials] cell=false
-site conv extra in examples/bookmarks/cmd/bookmarks: conv main.ergo 122:11 os.Exit -> config.Redacted[settings.Credentials] cell=false
 site conv extra in examples/fetchpool/pool: conv pool.ergo 79:2 domain.Offline -> domain.Conn cell=false
-site conv extra in examples/fleet/cmd/fleet: conv takeover.ergo 17:10 os.Exit -> exec.Running cell=false
-site conv extra in examples/fleet/cmd/fleet: conv takeover.ergo 21:10 os.Exit -> exec.Running cell=false
-site conv extra in examples/jobs/cmd/jobs: conv main.ergo 108:10 os.Exit -> net.Listener cell=false
-site conv extra in examples/orchestrate/cmd/orchestrate: conv main.ergo 67:11 os.Exit -> time.Clock cell=false
-site conv extra in examples/orchestrate/cmd/orchestrate: conv main.ergo 84:11 os.Exit -> host.System cell=false
-site conv extra in examples/orchestrate/cmd/orchestrate: conv main.ergo 88:11 os.Exit -> host.System cell=false
-site conv extra in examples/orchestrate/cmd/orchestrate: conv main.ergo 92:11 os.Exit -> host.System cell=false
 site conv extra in examples/station-stats/weather: conv faulty_gen_laws.ergo 15:2 Unreadable -> fs.Mapped cell=false
-site conv extra in examples/work/cmd/work: conv main.ergo 85:11 os.Exit -> time.Clock cell=false
 site conv missing in examples/admit/memory: conv paths_faulty_concurrent_tests.ergo 86:42 Gate -> jobs.Gate cell=false
 site conv missing in examples/backups/keeper: conv faulty_tests.ergo 23:47 memory.Log -> backup.Backups cell=false
 site conv missing in examples/bookmarks/disk: conv paths_faulty_tests.ergo 236:42 fstest.Memory -> fs.Writes cell=false
-site conv missing in examples/chat/memory: conv replay.ergo 35:22 Server -> server.Conn cell=false
-site conv missing in examples/chat/memory: conv replay.ergo 35:27 Sender -> server.Peer cell=false
 site conv missing in examples/csvreport/report: conv faulty_gen_laws.ergo 41:39 stubReportSource -> Source cell=false
 site conv missing in examples/deps/resolve: conv faulty_tests.ergo 52:38 Table -> Index cell=false
 site conv missing in examples/domain-search/domains/domainsrpc: conv server.ergo 92:28 Wire -> api.Transport[domainsapi.Request, domainsapi.Outcome] cell=false
@@ -704,8 +695,6 @@ site conv missing in examples/fieldnotes/site: conv view.ergo 37:39 Map -> web.R
 site conv missing in examples/fieldnotes/site: conv view.ergo 52:42 Map -> web.Routes[Route] cell=false
 site conv missing in examples/fieldnotes/site: conv view.ergo 54:42 Map -> web.Routes[Route] cell=false
 site conv missing in examples/fluid-gallery/cmd/fluid-gallery-web: conv main.ergo 31:23 fs.HostRoot -> fs.Root cell=false
-site conv missing in examples/fluid-gallery/gallery: conv site.ergo 115:11 Docs -> web.Routes[Route] cell=false
-site conv missing in examples/gent/agent: conv run.ergo 37:53 memory.Journal[State, Signal] -> journal.Journal[State, Signal] cell=false
 site conv missing in examples/gent/cmd/gent: conv main.ergo 75:70 fs.HostRoot -> fs.Root cell=false
 site conv missing in examples/gent/cmd/gent: conv session.ergo 53:32 StateText -> journal.Codec[agent.State] cell=false
 site conv missing in examples/gent/cmd/gent: conv session.ergo 53:43 SignalText -> journal.Codec[agent.Signal] cell=false
@@ -714,8 +703,6 @@ site conv missing in examples/jobs-web/cmd/jobs-web: conv main.ergo 45:9 fs.Host
 site conv missing in examples/jobs-web/jobs/jobsrpc: conv server.ergo 178:28 Wire -> api.Transport[jobsapi.Request, jobsapi.Outcome] cell=false
 site conv missing in examples/jobs-web/loopback: conv api_explore_tests.ergo 147:33 jobsrpc.Wire -> api.Transport[jobsapi.Request, jobsapi.Outcome] cell=false
 site conv missing in examples/jobs/cmd/jobs: conv main.ergo 57:119 fs.HostRoot -> fs.Root cell=false
-site conv missing in examples/jobs/cmd/jobs: conv main.ergo 91:44 time.Manual -> time.Clock cell=false
-site conv missing in examples/jobs/cmd/jobs: conv main.ergo 91:68 time.Manual -> Scheduler cell=false
 site conv missing in examples/lease-sync/replica/rpc: conv at.ergo 106:18 Leases -> replica.Authority[lease.Pool, lease.Cmd, lease.Event, lease.Refusal] cell=false
 site conv missing in examples/lease-sync/replica/rpc: conv at.ergo 128:23 Leases -> replica.Authority[lease.Pool, lease.Cmd, lease.Event, lease.Refusal] cell=false
 site conv missing in examples/lease-sync/replica/rpc: conv at.ergo 129:23 Leases -> replica.Authority[lease.Pool, lease.Cmd, lease.Event, lease.Refusal] cell=false
@@ -738,93 +725,8 @@ site conv missing in examples/router/cmd/router: conv main.ergo 37:38 embed.FS -
 site conv missing in examples/router/cmd/router: conv main.ergo 63:39 embed.FS -> fs.Files cell=false
 site conv missing in examples/router/memory: conv paths_model_tests.ergo 398:47 Directory -> route.Registry cell=false
 site conv missing in examples/station-stats/weather: conv faulty_gen_laws.ergo 38:41 stubWeatherReadings -> Readings cell=false
-site with missing in examples/address-routes/script: with explore_tests.ergo 63:2 op 0: Scheduler <- #0
-site with missing in examples/atlas/cmd/atlas: with cutover.ergo 144:2 op 0: Scheduler <- #0
-site with missing in examples/atlas/cmd/atlas: with cutover.ergo 74:12 op 0: Scheduler <- #0
-site with missing in examples/atlas/cmd/atlas: with cutover.ergo 99:2 op 0: Scheduler <- #0
-site with missing in examples/atlas/cmd/atlas: with pool.ergo 184:3 op 0: Scheduler <- #0
-site with missing in examples/canvas-scenes/script: with explore_tests.ergo 40:2 op 0: Scheduler <- #0
-site with missing in examples/chat/memory: with paths_model_concurrent_tests.ergo 274:3 op 0: Scheduler <- #0
-site with missing in examples/counter-gui/cmd/counter-gui: with main.ergo 70:2 op 0: Scheduler <- #0
-site with missing in examples/counter-gui/view: with explore_tests.ergo 10:2 op 0: Scheduler <- #0
-site with missing in examples/counter-list/script: with explore_tests.ergo 23:2 op 0: Scheduler <- #0
-site with missing in examples/cron/cmd/cron: with main.ergo 130:4 op 0: Scheduler <- #1
-site with missing in examples/cron/cmd/cron: with main.ergo 130:4 op 0: time.Clock <- #0
-site with missing in examples/cron/schedule: with gen_temporal_laws.ergo 40:3 op 0: Scheduler <- #1
-site with missing in examples/cron/schedule: with gen_temporal_laws.ergo 40:3 op 0: time.Clock <- #0
-site with missing in examples/cron/schedule: with tests.ergo 85:2 op 0: Scheduler <- #1
-site with missing in examples/cron/schedule: with tests.ergo 85:2 op 0: time.Clock <- #0
-site with missing in examples/dash-gui/script: with explore_tests.ergo 42:2 op 0: Scheduler <- #0
-site with missing in examples/dash-gui/script: with explore_tests.ergo 42:2 op 0: feed.Sensors <- #1
-site with missing in examples/domain-search/cmd/domain-search: with main.ergo 111:2 op 0: Scheduler <- #0
-site with missing in examples/draw-gui/script: with explore_tests.ergo 25:2 op 0: Scheduler <- #0
-site with missing in examples/echo-chat/script: with explore_tests.ergo 38:2 op 0: Scheduler <- #0
-site with missing in examples/echo-chat/script: with explore_tests.ergo 38:2 op 0: talk.Channel <- #2
-site with missing in examples/echo-chat/script: with explore_tests.ergo 38:2 op 0: time.Clock <- #1
-site with missing in examples/editor-gui/script: with explore_tests.ergo 28:2 op 0: Scheduler <- #0
-site with missing in examples/fieldnotes/site: with page.ergo 133:2 op 0: journal.Journal <- #0
-site with missing in examples/fluid-gallery/cmd/fluid-gallery-web: with main.ergo 28:2 op 0: Scheduler <- #0
-site with missing in examples/gallery/gallery: with route.ergo 68:2 op 0: Drafts <- #2
-site with missing in examples/gallery/gallery: with route.ergo 68:2 op 0: Scheduler <- #1
-site with missing in examples/gallery/gallery: with route.ergo 68:2 op 0: time.Clock <- #0
-site with missing in examples/gallery/script: with explore_tests.ergo 36:2 op 0: Scheduler <- #0
-site with missing in examples/gallery/script: with explore_tests.ergo 36:2 op 0: gallery.Drafts <- #2
-site with missing in examples/gallery/script: with explore_tests.ergo 36:2 op 0: time.Clock <- #1
-site with missing in examples/jobs-web/cmd/jobs-web: with main.ergo 43:2 op 0: Scheduler <- #1
-site with missing in examples/lease-sync/cmd/lease-server: with main.ergo 37:2 op 0: Scheduler <- #1
-site with missing in examples/lease-sync/cmd/lease-server: with main.ergo 37:2 op 0: time.Clock <- #0
-site with missing in examples/limiter/cmd/limiter: with main.ergo 68:2 op 0: Scheduler <- #1
-site with missing in examples/limiter/cmd/limiter: with main.ergo 68:2 op 0: limits.Limiter <- #0
-site with missing in examples/lru/cmd/lru: with main.ergo 174:14 op 0: time.Clock <- #0
-site with missing in examples/model-paths/actor: with actor.ergo 467:10 op 0: Scheduler <- #0
-site with missing in examples/model-paths/probe/relay: with relay.ergo 33:10 op 0: Scheduler <- #0
-site with missing in examples/orchestrate/cmd/orchestrate: with cli_subcommands.ergo 330:3 op 0: Scheduler <- #1
-site with missing in examples/orchestrate/cmd/orchestrate: with cli_subcommands.ergo 330:3 op 0: time.Clock <- #0
-site with missing in examples/orchestrate/cmd/orchestrate: with main.ergo 221:2 op 0: Scheduler <- #1
-site with missing in examples/orchestrate/server: with tests.ergo 531:3 op 0: Scheduler <- #1
-site with missing in examples/permit-wizard/script: with explore_tests.ergo 22:2 op 0: Scheduler <- #0
-site with missing in examples/permit-wizard/script: with tests.ergo 27:2 op 0: Scheduler <- #0
-site with missing in examples/pipeline/cmd/pipeline-server: with main.ergo 65:3 op 0: pipeline.Pipeline <- #0
 site with missing in examples/pipeline/deploy: with stack.ergo 59:3 op 0: infra.Kind[local.DirProps, local.Dir] <- #0
 site with missing in examples/pipeline/deploy: with stack.ergo 59:3 op 0: infra.Kind[local.FileProps, local.File] <- #1
 site with missing in examples/pipeline/deploy: with stack.ergo 59:3 op 0: infra.Kind[local.ProcessProps, local.Process] <- #2
-site with missing in examples/pipeline/surfaces: with api_explore_tests.ergo 136:4 op 0: pipeline.Pipeline <- #0
-site with missing in examples/pipeline/surfaces: with api_explore_tests.ergo 138:5 op 0: pipeline.Pipeline <- #0
-site with missing in examples/pipeline/surfaces: with api_explore_tests.ergo 140:6 op 0: pipeline.Pipeline <- #0
-site with missing in examples/pipeline/surfaces: with api_explore_tests.ergo 142:7 op 0: pipeline.Pipeline <- #0
-site with missing in examples/pipeline/surfaces: with api_explore_tests.ergo 144:8 op 0: pipeline.Pipeline <- #0
-site with missing in examples/pipeline/surfaces: with laws.ergo 88:2 op 0: pipeline.Pipeline <- #0
-site with missing in examples/pipeline/view: with view.ergo 160:10 op 0: pipeline.Pipeline <- #0
-site with missing in examples/pipeline/view: with view.ergo 206:3 op 0: pipeline.Pipeline <- #0
-site with missing in examples/pipeline/view: with view.ergo 254:2 op 0: Scheduler <- #0
-site with missing in examples/pipeline/view: with view.ergo 256:15 op 0: pipeline.Pipeline <- #0
-site with missing in examples/qualify/cmd/qualify: with main.ergo 232:2 op 0: Scheduler <- #0
-site with missing in examples/query-table/script: with explore_tests.ergo 38:2 op 0: Scheduler <- #0
 site with missing in examples/relay/cmd/relay: with main.ergo 23:2 op 0: chat.Codec[chat.Join] <- #2
 site with missing in examples/relay/cmd/relay: with main.ergo 23:2 op 0: chat.Codec[chat.Note] <- #1
-site with missing in examples/router/memory: with directory.ergo 140:2 op 0: Scheduler <- #1
-site with missing in examples/router/memory: with directory.ergo 140:2 op 0: route.Registry <- #0
-site with missing in examples/runtime-faults/script: with explore_tests.ergo 41:2 op 0: Scheduler <- #0
-site with missing in examples/runtime-faults/script: with explore_tests.ergo 57:2 op 0: Scheduler <- #0
-site with missing in examples/scoped-engine/script: with explore_tests.ergo 31:2 op 0: Scheduler <- #0
-site with missing in examples/scoped-engine/script: with explore_tests.ergo 31:2 op 0: engine.Engines <- #1
-site with missing in examples/scoped-engine/script: with host.ergo 30:2 op 0: Scheduler <- #0
-site with missing in examples/scoped-engine/script: with host.ergo 30:2 op 0: engine.Engines <- #1
-site with missing in examples/signup-form/script: with explore_tests.ergo 14:2 op 0: Scheduler <- #1
-site with missing in examples/signup-form/script: with explore_tests.ergo 14:2 op 0: subscribe.Subscribers <- #0
-site with missing in examples/stars-gui/script: with explore_tests.ergo 36:2 op 0: Scheduler <- #0
-site with missing in examples/stopwatch/script: with explore_tests.ergo 13:2 op 0: Scheduler <- #1
-site with missing in examples/stopwatch/script: with explore_tests.ergo 13:2 op 0: time.Clock <- #0
-site with missing in examples/tally-board/board: with board.ergo 206:2 op 0: Scheduler <- #0
-site with missing in examples/task-board/script: with explore_tests.ergo 45:2 op 0: Scheduler <- #0
-site with missing in examples/todo-gui/cmd/todo-gui: with main.ergo 70:2 op 0: Scheduler <- #0
-site with missing in examples/todo-gui/view: with explore_tests.ergo 25:2 op 0: Scheduler <- #0
-site with missing in examples/transfers/script: with explore_tests.ergo 25:2 op 0: Scheduler <- #1
-site with missing in examples/transfers/script: with explore_tests.ergo 25:2 op 0: time.Clock <- #0
-site with missing in examples/transfers/script: with host.ergo 34:12 op 0: time.Clock <- #0
-site with missing in examples/transfers/script: with host.ergo 78:2 op 0: Scheduler <- #0
-site with missing in examples/transfers/script: with script.ergo 203:2 op 0: Scheduler <- #0
-site with missing in examples/transfers/transfer: with transfer.ergo 84:2 op 0: Scheduler <- #0
-site with missing in examples/transfers/transfer: with transfer.ergo 84:2 op 0: time.Clock <- #1
-site with missing in examples/weather/script: with explore_tests.ergo 30:2 op 0: Scheduler <- #0
-site with missing in examples/weather/script: with explore_tests.ergo 30:2 op 0: weather.Forecast <- #1

@@ -132,7 +132,7 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: "a frame preceded open"})
 			return (n, out, false)
 		}
-		VM.Open(o.Session, o.Clock, o.Seed)
+		VM.Open(o.Session, o.Clock, o.Seed, o.HeapBytes)
 		let mut n = s
 		n.Opened = true
 		let (n2, out) = emit(n, []Frame{}, "", Ready{Session: o.Session})
@@ -306,7 +306,7 @@ func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) need
 law ACellMakesAtMostMaxCallsPerCell(extra int where 0 <= extra && extra <= 40) {
 	let vm = NewScripted()
 	let start = []HostFrame{
-		OpenFrame{Session: "s", Clock: 0, Seed: 1},
+		OpenFrame{Session: "s", Clock: 0, Seed: 1, HeapBytes: 0},
 		EvalFrame{Cell: "c", Code: "start t " + strconv.Itoa(MaxCallsPerCell()+extra), Tools: []string{"t"}, Given: NothingGiven()},
 	}
 	let (s1, out) = runFrames(vm, NewState(), start)
@@ -347,7 +347,7 @@ func ranACell(s State) bool {
 // defined.
 law ARestoreComesOnlyBeforeTheFirstCell(k int where 0 <= k && k <= 3, p int) {
 	let vm = NewScripted()
-	let mut cells = []HostFrame{OpenFrame{Session: "s", Clock: 0, Seed: 1}}
+	let mut cells = []HostFrame{OpenFrame{Session: "s", Clock: 0, Seed: 1, HeapBytes: 0}}
 	for i in 0..k {
 		cells = cells.Append(globalCell(p+i, "c"+strconv.Itoa(i)))
 	}
@@ -515,9 +515,9 @@ law ACutEndsExactlyTheCellItNames(which int where 0 <= which && which <= 1) {
 law AnOpenAnswersWithReadyFirst(k int where 0 <= k && k <= 3, before int where 0 <= before && before <= 2) {
 	with context { VM: NewScripted() } {
 		let sess = "s" + strconv.Itoa(k)
-		let (s1, f1) = feed(NewState(), OpenFrame{Session: sess, Clock: 0, Seed: 1})
+		let (s1, f1) = feed(NewState(), OpenFrame{Session: sess, Clock: 0, Seed: 1, HeapBytes: 0})
 		let first = f1.Len() == 1 && Line(f1[0]) == Line(Frame{Seq: 1, Cell: "", Event: Ready{Session: sess}}) && s1.Opened && s1.Seq == 1
-		let (_, f2) = feed(s1, OpenFrame{Session: sess + "-again", Clock: 0, Seed: 1})
+		let (_, f2) = feed(s1, OpenFrame{Session: sess + "-again", Clock: 0, Seed: 1, HeapBytes: 0})
 		let second = f2.Len() == 1 && f2[0].Seq == 2 && isRefusal(f2[0])
 		let pre = match before {
 		case 0:
@@ -528,7 +528,7 @@ law AnOpenAnswersWithReadyFirst(k int where 0 <= k && k <= 3, before int where 0
 			CutFrame{Cell: "c", Reason: "waiting"}
 		}
 		let (sp, fp) = feed(NewState(), pre)
-		let (sp2, fp2) = feed(sp, OpenFrame{Session: sess, Clock: 0, Seed: 1})
+		let (sp2, fp2) = feed(sp, OpenFrame{Session: sess, Clock: 0, Seed: 1, HeapBytes: 0})
 		let refused = fp.Len() == 1 && isRefusal(fp[0]) && fp2.Len() == 1 && isRefusal(fp2[0]) && !sp2.Opened
 		first && second && refused
 	}
@@ -539,7 +539,7 @@ law AnOpenAnswersWithReadyFirst(k int where 0 <= k && k <= 3, before int where 0
 // are numbered 1, 2, 3, ... with no gap.
 law AFrameNumberNeverSkips(picks []int) {
 	with context { VM: NewScripted() } {
-		let (s0, f0) = feed(NewState(), OpenFrame{Session: "s", Clock: 0, Seed: 1})
+		let (s0, f0) = feed(NewState(), OpenFrame{Session: "s", Clock: 0, Seed: 1, HeapBytes: 0})
 		let mut s = s0
 		let mut want = 1
 		for f in f0 {
@@ -569,7 +569,7 @@ law AFrameNumberNeverSkips(picks []int) {
 // it had; and the frames of both workers are numbered without a gap.
 law ASnapshotNamesEveryGlobalOnce(picks []int) {
 	let vm = NewScripted()
-	let mut cells = []HostFrame{OpenFrame{Session: "s", Clock: 0, Seed: 1}}
+	let mut cells = []HostFrame{OpenFrame{Session: "s", Clock: 0, Seed: 1, HeapBytes: 0}}
 	for i in 0..picks.Len() {
 		cells = cells.Append(globalCell(picks[i], "c"+strconv.Itoa(i)))
 	}
@@ -590,7 +590,7 @@ law ASnapshotNamesEveryGlobalOnce(picks []int) {
 	}
 	let bogus = Binding{Name: "bogus", Value: json.ParseRaw(json.Str{Value: "not the VM's encoding"})}
 	let fresh = NewScripted()
-	let (s2, f2) = runFrames(fresh, NewState(), []HostFrame{OpenFrame{Session: "s", Clock: 0, Seed: 1}, RestoreFrame{Bindings: stored.Bindings.Append(bogus)}})
+	let (s2, f2) = runFrames(fresh, NewState(), []HostFrame{OpenFrame{Session: "s", Clock: 0, Seed: 1, HeapBytes: 0}, RestoreFrame{Bindings: stored.Bindings.Append(bogus)}})
 	let reported = restoredIn(f2)
 	let mut same = slices.Equal(reported, kept) && slices.Equal(s2.Bindings, kept)
 	let mut probes = []HostFrame{}
@@ -712,7 +712,7 @@ func pickFrame(p int) HostFrame {
 
 // opened is the worker after an open frame.
 func opened() State needs VM {
-	let (s, _) = feed(NewState(), OpenFrame{Session: "s", Clock: 0, Seed: 1})
+	let (s, _) = feed(NewState(), OpenFrame{Session: "s", Clock: 0, Seed: 1, HeapBytes: 0})
 	s
 }
 
@@ -763,7 +763,7 @@ func endsIn(frames []Frame, cell string) bool {
 func replayScript(v int) []HostFrame {
 	let tableCode = "set data {\"items\":[1,2,3],\"n\":" + strconv.Itoa(v) + "}"
 	[]HostFrame{
-		OpenFrame{Session: "s-replay", Clock: 1000, Seed: 42},
+		OpenFrame{Session: "s-replay", Clock: 1000, Seed: 42, HeapBytes: 0},
 		EvalFrame{Cell: "c1", Code: tableCode, Tools: []string{}, Given: NothingGiven()},
 		EvalFrame{Cell: "c2", Code: "set count " + strconv.Itoa(v), Tools: []string{}, Given: NothingGiven()},
 		EvalFrame{Cell: "c3", Code: "defun helper get data", Tools: []string{}, Given: NothingGiven()},
@@ -824,7 +824,7 @@ law ReplayRebuildsStateWithoutHostCalls(k int where 0 <= k && k <= 14, v int) {
 
 	// A fresh VM opened without replay loses both data globals and functions.
 	let vmFresh = NewScripted()
-	let (sFresh0, _) = runFrames(vmFresh, NewState(), []HostFrame{OpenFrame{Session: "s-fresh", Clock: 1000, Seed: 42}})
+	let (sFresh0, _) = runFrames(vmFresh, NewState(), []HostFrame{OpenFrame{Session: "s-fresh", Clock: 1000, Seed: 42, HeapBytes: 0}})
 	let (_, freshOut) = runFrames(vmFresh, sFresh0, []HostFrame{
 		EvalFrame{Cell: "f1", Code: "get data", Tools: []string{}, Given: NothingGiven()},
 		EvalFrame{Cell: "f2", Code: "apply helper", Tools: []string{}, Given: NothingGiven()},
@@ -833,7 +833,7 @@ law ReplayRebuildsStateWithoutHostCalls(k int where 0 <= k && k <= 14, v int) {
 
 	// Reset drops the recorded log and resets the VM.
 	let sReset = Reset(vm2)
-	let (sAfterReset, _) = runFrames(vm2, sReset, []HostFrame{OpenFrame{Session: "s-reset", Clock: 1000, Seed: 42}})
+	let (sAfterReset, _) = runFrames(vm2, sReset, []HostFrame{OpenFrame{Session: "s-reset", Clock: 1000, Seed: 42, HeapBytes: 0}})
 	let (_, resetOut) = runFrames(vm2, sAfterReset, []HostFrame{
 		EvalFrame{Cell: "r1", Code: "get data", Tools: []string{}, Given: NothingGiven()},
 		EvalFrame{Cell: "r2", Code: "apply greeter", Tools: []string{}, Given: NothingGiven()},

@@ -281,8 +281,12 @@ test-free-arm64: $(FREE_SCHED_SRCS) scope.c actor.c sup.c $(ACTOR_HDRS) free_sta
 
 # The host primitives (HOST-EXTERNS-NATIVE): std os's, io's and fs's host
 # bodies' C half, over direct system calls; host_test.c gives the
-# arguments and environment it reads through ergo_rt_init.
-HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c ergo_exec.c
+# arguments and environment it reads through ergo_rt_init. std signal's
+# watch in ergo_os.c offers to a queue (ergo_queue.c), drops it
+# (ergo_desc.c) and ends on a defect (ergo_task.c); those need ergo_ref.c,
+# ergo_map.c and ergo_std.c. No scheduler: the watch's forwarder is a
+# thread of its own.
+HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c ergo_exec.c ergo_queue.c ergo_desc.c ergo_task.c ergo_ref.c ergo_map.c ergo_std.c
 
 .PHONY: test-host
 

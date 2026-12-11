@@ -13,8 +13,9 @@ import sync
 // anything; Resume runs the cell again. Nothing a cell observes comes from
 // outside these operations.
 type VM {
-	// Open makes the session's VM with its clock and its random seed.
-	Open(session string, clock int64, seed int64),
+	// Open makes the session's VM with its clock, its random seed and its
+	// heap limit (the most bytes the VM may hold; 0: the VM's default).
+	Open(session string, clock int64, seed int64, heapBytes int64),
 	// Start compiles code as the cell's chunk and runs it until it stops,
 	// with what the host gives the cell.
 	Start(cell string, code string, given Given) Stop,
@@ -143,7 +144,7 @@ func firstCallN(st Stop) int {
 
 func runVMSequence(sess string, clock int64, seed int64, val json.Value) []Stop needs VM {
 	VM.Close()
-	VM.Open(sess, clock, seed)
+	VM.Open(sess, clock, seed, 0)
 	let mut stops = []Stop{}
 	// Before any set or defun, reading them must fail on a fresh VM.
 	stops = stops.Append(VM.Start("c0", "get x", NothingGiven()))
@@ -264,7 +265,7 @@ func NewScripted() Scripted {
 	}
 }
 
-func Open(v Scripted, session string, clock int64, seed int64) {
+func Open(v Scripted, session string, clock int64, seed int64, _ int64) {
 	v.Session.Set((session, clock, seed))
 	v.Next.Set(0)
 	v.Cells.Set(Map[string, []int]{})

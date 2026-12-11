@@ -13,7 +13,7 @@ import strings
 // result of a host call, cut a cell, replay a recorded log, ask for the
 // session's globals, give a fresh worker the globals another stored, close;
 // or a line the worker cannot read.
-type HostFrame = OpenFrame{Session string, Clock int64, Seed int64} | EvalFrame{Cell string, Code string, Tools []string, Given Given} | ResultFrame{Call string, Ok bool, Value json.Value, Error string} | CutFrame{Cell string, Reason string} | ReplayFrame{Frames []HostFrame} | SnapshotFrame{} | RestoreFrame{Bindings []Binding} | CloseFrame{} | BadFrame{Reason string}
+type HostFrame = OpenFrame{Session string, Clock int64, Seed int64, HeapBytes int64} | EvalFrame{Cell string, Code string, Tools []string, Given Given} | ResultFrame{Call string, Ok bool, Value json.Value, Error string} | CutFrame{Cell string, Reason string} | ReplayFrame{Frames []HostFrame} | SnapshotFrame{} | RestoreFrame{Bindings []Binding} | CloseFrame{} | BadFrame{Reason string}
 
 // Event is what one frame the worker writes says about its cell (or, for
 // ready, replayed, stored, restored, and a session error, the session): it
@@ -51,7 +51,7 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 	let t = text(member(o, "type"))
 	let cell = text(member(o, "cell"))
 	if t == "open" {
-		return OpenFrame{Session: text(member(o, "session")), Clock: integer(member(o, "clock")), Seed: integer(member(o, "seed"))}
+		return OpenFrame{Session: text(member(o, "session")), Clock: integer(member(o, "clock")), Seed: integer(member(o, "seed")), HeapBytes: heapLimit(member(o, "limits"))}
 	}
 	if t == "eval" {
 		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools")), Given: Given{ComputeMs: computeLimit(member(o, "limits"))}}
@@ -120,6 +120,19 @@ func computeLimit(limits json.Value) int {
 		if ms > 0 { int(ms) } else { 0 }
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 		0
+	}
+}
+
+// heapLimit is the most bytes an open's limits give the session's VM
+// (limits.heapBytes, a whole number above 0); 0, the VM's default, for any
+// other. It is the session's, for its life, never one eval's.
+func heapLimit(limits json.Value) int64 {
+	match limits {
+	case json.Object as o:
+		let n = integer(member(o, "heapBytes"))
+		if n > 0 { n } else { int64(0) }
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		int64(0)
 	}
 }
 

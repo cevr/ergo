@@ -5332,8 +5332,8 @@
       "name": "atlas-kernel-snapshot-restore-reports-undefined",
       "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "            if (!ok || lua_isnil(S, -1)) {\n                lua_settop(S, store);\n                continue;\n            }\n",
-      "to": "            if (!ok || lua_isnil(S, -1)) {\n                lua_settop(S, store);\n                names.arr.push_back(JsonVal::make_str(name->s));\n                continue;\n            }\n",
+      "from": "    if (!d.dec(*o->value, 0) || lua_isnil(L, -1)) return 0;\n",
+      "to": "    if (!d.dec(*o->value, 0) || lua_isnil(L, -1)) {\n        o->ok = true;\n        return 0;\n    }\n",
       "rule": "A restore reports only the names it defined: a binding whose value it cannot read is not among them.",
       "anchor": {
         "tests": [
@@ -5525,8 +5525,8 @@
       "name": "atlas-kernel-snapshot-value-built-as-a-tree-in-the-shim",
       "origin": "ATLAS-KERNEL-SNAPSHOT-WRITES-TEXT-NOT-A-TREE",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "        bool ok = e.enc(-1, 0) && !e.too_large();\n",
-      "to": "        bool ok = e.enc(-1, 0) && !e.too_large();\n        if (ok) {\n            JsonVal tree;\n            JsonParser(answer.substr(e.start)).parse(tree);\n            answer.resize(e.start);\n            answer += dump_json(tree);\n        }\n",
+      "from": "    o->ok = e.enc(-1, 0) && !e.too_large();\n",
+      "to": "    o->ok = e.enc(-1, 0) && !e.too_large();\n    if (o->ok) {\n        JsonVal tree;\n        JsonParser(o->out->substr(e.start)).parse(tree);\n        o->out->resize(e.start);\n        *o->out += dump_json(tree);\n    }\n",
       "rule": "The shim writes each binding's encoding as text once, into the answer: it builds no JsonVal tree of a global.",
       "anchor": {
         "tests": [
@@ -5600,6 +5600,70 @@
       },
       "killers": [
         "modules/atlas/meter:law:ResidentIsCachedPlusUncached"
+      ]
+    },
+    {
+      "name": "atlas-kernel-session-vm-allocator-has-no-limit",
+      "origin": "ATLAS-KERNEL-SESSION-VM-HAS-A-HEAP-LIMIT",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if (nsize > osize && s->heap_used - osize + nsize > s->heap_limit) return nullptr;\n",
+      "to": "    if (false) return nullptr;\n",
+      "rule": "The session VM's allocator refuses a growth past the session's heap limit, so a cell that allocates without end ends with HeapLimit instead of taking the box's memory.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+      ]
+    },
+    {
+      "name": "atlas-kernel-open-drops-its-heap-limit",
+      "origin": "ATLAS-KERNEL-SESSION-VM-HAS-A-HEAP-LIMIT",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "HeapBytes: heapLimit(member(o, \"limits\"))}",
+      "to": "HeapBytes: 0}",
+      "rule": "An open frame's limits.heapBytes reaches the session's VM: the limit is the host's, not the 512 MiB default.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+      ]
+    },
+    {
+      "name": "atlas-kernel-heap-error-aborts-a-restore",
+      "origin": "ATLAS-KERNEL-SESSION-VM-HAS-A-HEAP-LIMIT",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "            int rc = protect(S, l_restore_one, &one);\n",
+      "to": "            lua_pushlightuserdata(S, &one);\n            int rc = l_restore_one(S);\n",
+      "rule": "A restore builds each binding protected: one the VM has no room for is skipped, never an abort of the worker.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+      ]
+    },
+    {
+      "name": "atlas-kernel-heap-error-keeps-the-garbage",
+      "origin": "ATLAS-KERNEL-SESSION-VM-HAS-A-HEAP-LIMIT",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        // The cell's thread is dropped (ended_error), then the garbage it left.\n        if (heap) collect(s);\n",
+      "to": "        // The cell's thread is dropped (ended_error), then the garbage it left.\n",
+      "rule": "A cell that reached the heap limit is followed by a full collection, so the next cell does not start at the limit.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
       ]
     }
   ]
