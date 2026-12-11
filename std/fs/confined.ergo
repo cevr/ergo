@@ -177,7 +177,7 @@ func NewTestStd() Files needs TestAmbient {
 // "" when there is none. It climbs by "..", so it needs no name of the work
 // directory, and stops at the file system's root, the folder that is its
 // own parent.
-func testStdAbove() string {
+func testStdAbove() string needs TestAmbient {
 	let mut up = "."
 	for true {
 		let cand = filepath.Clean(up + "/std")
@@ -199,7 +199,7 @@ func testStdAbove() string {
 }
 
 // isStdFolder reports whether dir's ergo.mod names std's module.
-func isStdFolder(dir string) bool {
+func isStdFolder(dir string) bool needs TestAmbient {
 	let (text, e) = rawReadFile(dir + "/ergo.mod")
 	if e != 0 {
 		return false
