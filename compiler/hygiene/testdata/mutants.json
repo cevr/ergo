@@ -510,8 +510,8 @@
       "origin": "WORKSPLIT-WIRE-IS-HELD-EQUAL-TO-WORK-LANGUAGE",
       "file": "compiler/hygiene/worksplit_wire.ergo",
       "decl": "wireShapeOfSpec",
-      "from": "\t\t\tparts = parts.Append(part)\n",
-      "to": "\t\t\tparts = parts.Append(part[0:strings.Index(part, \":\") + 1])\n",
+      "from": "\t\t\tlet part = names + \":\" + ty\n",
+      "to": "\t\t\tlet part = names + \":\"\n",
       "rule": "A record field retyped on one side is a finding: the shape carries field types.",
       "killers": [
         "compiler/hygiene:law:WorksplitWireMatchesWorkLanguage"
