@@ -155,24 +155,21 @@ let outsideTestRoot = context fails NotFound | Denied | Failed | Escapes needs T
 	rootOpeningCheck: try checkOutsideOpening(),
 }
 
-// TestStd is std's source folder for a test, read only: Files and nothing
-// else, confined to the folder as NewTestHost is to the case's. A relative
-// path is relative to std's folder; a path that leads out of it, by "..",
-// by an absolute path elsewhere or through a symbolic link that points
-// out, is refused with Denied of the path as written, before anything is
-// read.
-type TestStd { root string } implements Files
-
-// NewTestStd is the TestStd of the std at or above the run's work
-// directory: the nearest folder named std whose ergo.mod names std's
+// NewTestStd is std's source folder for a test, read only: a Files and
+// nothing else (no Writes, Entries or Owns reaches it), confined to the
+// folder as NewTestHost is to the case's. A relative path is relative to
+// std's folder; a path that leads out of it, by "..", by an absolute path
+// elsewhere or through a symbolic link that points out, is refused with
+// Denied of the path as written, before anything is read. The folder is the
+// std at or above the run's work directory: the nearest folder named std whose ergo.mod names std's
 // module (stdroot.Find's rule when no flag, variable or installation names
 // one), its links resolved. With none it is the case's empty folder, so
 // every read fails NotFound; it is never the unconfined host. A test reads
 // std through it, as a law fixture checks a program against the real std:
 // `context needs TestAmbient { fs.Files: fs.NewTestStd() }`.
-func NewTestStd() TestStd needs TestAmbient {
+func NewTestStd() Files needs TestAmbient {
 	let found = testStdAbove()
-	TestStd{root: if found == "" { TestFolder() } else { found }}
+	Host{root: if found == "" { TestFolder() } else { found }}
 }
 
 // testStdAbove is the nearest std at or above the work directory, links
@@ -214,28 +211,6 @@ func isStdFolder(dir string) bool {
 
 extern go github.com/cevr/ergo/runtime/v1.OSHostGetwd func rawWorkDir() (string, int)
 
-func testStdHost(t TestStd) Host { Host{root: t.root} }
-
-// ReadFile is the text of the file at path in std's folder.
-func ReadFile(t TestStd, path string) string fails NotFound | Denied | Failed {
-	try testStdHost(t).ReadFile(path)
-}
-
-// ReadDir is the sorted names in the directory at path in std's folder.
-func ReadDir(t TestStd, path string) []string fails NotFound | Denied | Failed {
-	try testStdHost(t).ReadDir(path)
-}
-
-// Stat describes the file at path in std's folder, after links.
-func Stat(t TestStd, path string) Info fails NotFound | Denied | Failed {
-	try testStdHost(t).Stat(path)
-}
-
-// Lstat describes path itself in std's folder: a link is not followed.
-func Lstat(t TestStd, path string) Info fails NotFound | Denied | Failed {
-	try testStdHost(t).Lstat(path)
-}
-
 type testStdCheck {
 	Confined() bool,
 	// TestStdConfinesToStdAndRefusesEscape: NewTestStd reads std's own
@@ -251,7 +226,7 @@ type testStdVerdict { confined bool } implements testStdCheck
 
 func Confined(v testStdVerdict) bool { v.confined }
 
-func testStdReads(s TestStd) bool {
+func testStdReads(s Files) bool {
 	let text = s.ReadFile("ergo.mod") catch {
 	case NotFound, Denied, Failed:
 		return false
@@ -275,7 +250,7 @@ func testStdReads(s TestStd) bool {
 	strings.Contains(text, "module github.com/cevr/ergo/std") && listsFs && dir.Dir && !file.Dir
 }
 
-func testStdDenies(s TestStd, p string) bool {
+func testStdDenies(s Files, p string) bool {
 	let read = testStdOutcome(func() fails NotFound | Denied | Failed { let _ = try s.ReadFile(p) })
 	let list = testStdOutcome(func() fails NotFound | Denied | Failed { let _ = try s.ReadDir(p) })
 	let stat = testStdOutcome(func() fails NotFound | Denied | Failed { let _ = try s.Stat(p) })

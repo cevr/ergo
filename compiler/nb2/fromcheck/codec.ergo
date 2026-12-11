@@ -18,6 +18,7 @@ import compiler/check/expr
 import compiler/check/modcheck
 import compiler/driver
 import compiler/syntax
+import compiler/nativert
 import compiler/nb2/interp
 import compiler/nb2/mir
 import dense
@@ -1060,25 +1061,30 @@ func builtinEncodeProg(src string) (option.Option[mir.Program], string) {
 	case Refused as rf:
 		return (option.None, "rows: " + rf.Why)
 	}
-	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
-		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
-		if !r.Checked {
-			return (option.None, "diag: " + r.Diagnostics[0].Message)
-		}
-		let prog = Program(p, "m", "Main", rows) catch {
-		case Refused as rf:
-			return (option.None, "refused: " + rf.Why)
-		}
-		let ssa = mir.ProgramToSSA(prog)
-		for fi in 0..ssa.Funcs.Len() {
-			let errs = mir.Verify(ssa, fi)
-			if errs.Len() > 0 {
-				return (option.None, "verify: " + errs[0])
-			}
-		}
-		(option.Some{prog}, "")
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } { builtinCheckedProg(rows) }
+}
+
+// builtinCheckedProg checks module /m on the std at /std of the files in
+// context, lowers its Main with rows and verifies every function's IR:
+// its program, or why it has none.
+func builtinCheckedProg(rows []nativert.Row) (option.Option[mir.Program], string) needs fs.Files | modcheck.Expander {
+	let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+	let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+	if !r.Checked {
+		return (option.None, "diag: " + r.Diagnostics[0].Message)
 	}
+	let prog = Program(p, "m", "Main", rows) catch {
+	case Refused as rf:
+		return (option.None, "refused: " + rf.Why)
+	}
+	let ssa = mir.ProgramToSSA(prog)
+	for fi in 0..ssa.Funcs.Len() {
+		let errs = mir.Verify(ssa, fi)
+		if errs.Len() > 0 {
+			return (option.None, "verify: " + errs[0])
+		}
+	}
+	(option.Some{prog}, "")
 }
 
 // builtinEncodeText is a run's recorded events, one space between them.
@@ -1936,25 +1942,7 @@ func builtinDecodeProgWith(src string, prelude string) (option.Option[mir.Progra
 	case Refused as rf:
 		return (option.None, "rows: " + rf.Why)
 	}
-	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
-		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
-		if !r.Checked {
-			return (option.None, "diag: " + r.Diagnostics[0].Message)
-		}
-		let prog = Program(p, "m", "Main", rows) catch {
-		case Refused as rf:
-			return (option.None, "refused: " + rf.Why)
-		}
-		let ssa = mir.ProgramToSSA(prog)
-		for fi in 0..ssa.Funcs.Len() {
-			let errs = mir.Verify(ssa, fi)
-			if errs.Len() > 0 {
-				return (option.None, "verify: " + errs[0])
-			}
-		}
-		(option.Some{prog}, "")
-	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } { builtinCheckedProg(rows) }
 }
 
 // BuiltinDecodeReadsTheWiredRow: a codec.Decode instance of a record reads
@@ -2078,45 +2066,13 @@ law BuiltinEncodeWritesInlineUnionVariants(delta int, label string) {
 }
 
 // builtinEncodeBareSource is BuiltinEncodeWireBareValueAgrees's program:
-// std/json's Value shape (a WireBare union of an empty, a bool, a number
-// text, a string, an array of itself and a WireMembers object of itself),
-// one value of each kind nested in an object encoded into a Writer; k is
-// the number's text, s the string, and argc the bool.
+// std/json's own Value, one value of each kind nested in an object,
+// encoded into a Writer; k is the number's text, s the string, and argc
+// the bool.
 func builtinEncodeBareSource(k int, s string) string {
 	`import codec
+import json
 import sync
-
-type WireBare {}
-
-type WireNumberText {}
-
-type WireMembers {}
-
-type Nothing {}
-
-type Boolean { Value bool }
-
-type Num { text string }
-
-type Str { Value string }
-
-type Array { Items []Value }
-
-type Member { Key string, Value Value }
-
-type Object { Members []Member }
-
-type Value = Nothing | Boolean | Num | Str | Array | Object
-
-func WireForm(x Value) WireBare { WireBare }
-
-func WireForm(x Num) WireNumberText { WireNumberText }
-
-func WireForm(x Object) WireMembers { WireMembers }
-
-func ParseNum(text string) Num { Num{text: text} }
-
-func Wire(n Num) string { n.text + "e0" }
 
 type Rec { log sync.Ref[string] }
 
@@ -2158,8 +2114,12 @@ func EndObject(r Rec) { push(r, "endobj") }
 
 func Main(argc int) string {
 	let r = Rec{log: sync.NewRef[string]("")}
-	let items = []Value{Str{Value: ` + strconv.Quote(s) + `}, Nothing, Boolean{Value: argc == 1}, Array{Items: []Value{}}}
-	let v Value = Object{Members: []Member{Member{Key: "n", Value: Num{text: "` + "\(k)" + `"}}, Member{Key: "xs", Value: Array{Items: items}}}}
+	let num = json.ParseNum("` + "\(k)" + `") catch {
+	case json.Malformed:
+		return "malformed"
+	}
+	let items = []json.Value{json.Str{Value: ` + strconv.Quote(s) + `}, json.Null, json.Boolean{Value: argc == 1}, json.Array{Items: []json.Value{}}}
+	let v json.Value = json.Object{Members: []json.Member{json.Member{Key: "n", Value: num}, json.Member{Key: "xs", Value: json.Array{Items: items}}}}
 	codec.Encode(v, r)
 	let xs = r.log.Get()
 	if len(xs) == 0 {
@@ -2170,129 +2130,18 @@ func Main(argc int) string {
 `
 }
 
-// BuiltinEncodeWireBareValueAgrees: a WireBare union that holds itself
-// (std/json's Value) writes no object and no tag, only its variant's
-// events: Null for the empty variant, the one field's events of a
-// one-field variant, Number of its Wire spelling for a WireNumberText
-// variant, and BeginObject, each member's Key and value, EndObject for a
-// WireMembers variant, through one encode function it calls again for
-// the values it holds — the events the Go route's wireValueEncode,
-// wireNumEncode and wireMembersEncode write, on the interpreter's run.
-law BuiltinEncodeWireBareValueAgrees(n int, s string) {
-	let k = n % 100
-	let (mp, err) = builtinEncodeProg(builtinEncodeBareSource(k, s))
-	assert err == ""
-	let prog = match mp {
-	case option.Some as p:
-		p.Value
-	case option.None:
-		return false
-	}
-	let head = "obj:2 key:n num:\(k)e0 key:xs list:4 str:" + s + " null bool:"
-	let tail = " list:0 endlist endlist endobj"
-	let mut m0 = interp.New(prog, 100000)
-	let got0 = builtinEncodeText(interp.Call(&m0, prog.Entry, []interp.V{interp.IntV(0)}))
-	let mut m1 = interp.New(prog, 100000)
-	let got1 = builtinEncodeText(interp.Call(&m1, prog.Entry, []interp.V{interp.IntV(1)}))
-	assert got0 == head+"false"+tail
-	assert got1 == head+"true"+tail
-	got0 == head+"false"+tail && got1 == head+"true"+tail
-}
-
-// The std the bare decode law mounts: the decode law's prelude with the
-// Reader operations an untyped value reads by (TakeNull, Peek, Number)
-// and the kinds Peek gives.
-let builtinDecodeBareStdPrelude = `// law-exempt: a law over Reader alone has no events to read.
-type Reader {
-	mut TakeNull() bool,
-	mut Peek() WireKind,
-	mut Number() string fails WireWrongKind,
-	mut Path() string,
-	mut Bool() bool fails WireWrongKind,
-	mut Int() int64 fails WireWrongKind,
-	mut Uint() uint64 fails WireWrongKind,
-	mut Float() float64 fails WireWrongKind,
-	mut String() string fails WireWrongKind,
-	mut BeginList() fails WireWrongKind,
-	mut BeginObject() fails WireWrongKind,
-	mut Tag() string fails WireMissingField,
-	mut More() bool,
-	mut Key() string,
-	mut Skip(),
-	mut End(),
-}
-
-type WireWrongKind { Path string, Want string }
-
-type WireNull {}
-type WireBool {}
-type WireNumber {}
-type WireString {}
-type WireList {}
-type WireObject {}
-type WireEnd {}
-type WireKind = WireNull | WireBool | WireNumber | WireString | WireList | WireObject | WireEnd
-
-type WireMissingField { Path string, Field string }
-
-type WireUnknownTag { Path string, Tag string }
-
-func wireWrongKind(e WireWrongKind) fails WireWrongKind          { e }
-func wireMissingField(e WireMissingField) fails WireMissingField { e }
-func wireUnknownTag(e WireUnknownTag) fails WireUnknownTag       { e }
-`
-
 // builtinDecodeBareSource is BuiltinDecodeWireBareValueAgrees's program:
-// std/json's Value shape (the encode law's, whose ParseNum fails
-// Malformed on the spelling "bad"), decoded from the events of case c by
-// a Reader over an event list through jdecode, whose row names Malformed
+// std/json's own Value, decoded from the events of case c by a Reader
+// over an event list through jdecode, whose row names json.Malformed
 // beside wired[T] as std/json's Decode does, and rendered, or its
-// failure. Cases 0 and 1
-// are an object of a number k and a list of the string s, null, the bool
-// (c == 1) and an empty list; case 2 is the end of a list where a value
-// should be; case 3 a number spelled "bad".
+// failure. Cases 0 and 1 are an object of a number k and a list of the
+// string s, null, the bool (c == 1) and an empty list; case 2 is the end
+// of a list where a value should be; case 3 a number spelled "bad", which
+// ParseNum refuses.
 func builtinDecodeBareSource(k int, s string) string {
 	`import codec
+import json
 import sync
-
-type WireBare {}
-
-type WireNumberText {}
-
-type WireMembers {}
-
-type Nothing {}
-
-type Boolean { Value bool }
-
-type Num { text string }
-
-type Str { Value string }
-
-type Array { Items []Value }
-
-type Member { Key string, Value Value }
-
-type Object { Members []Member }
-
-type Value = Nothing | Boolean | Num | Str | Array | Object
-
-type Malformed { Text string }
-
-func WireForm(x Value) WireBare { WireBare }
-
-func WireForm(x Num) WireNumberText { WireNumberText }
-
-func WireForm(x Object) WireMembers { WireMembers }
-
-func ParseNum(text string) Num fails Malformed {
-	if text == "bad" {
-		fail Malformed{Text: text}
-	}
-	Num{text: text}
-}
-
-func Wire(n Num) string { n.text }
 
 type Ev { K string, S string }
 
@@ -2375,6 +2224,11 @@ func Float(r Rd) float64 fails WireWrongKind {
 
 func String(r Rd) string fails WireWrongKind { (try take(r, "str")).S }
 
+func StringBytes(r Rd, into []byte) []byte fails WireWrongKind {
+	let _ = try take(r, "str")
+	into
+}
+
 func BeginList(r Rd) fails WireWrongKind { let _ = try take(r, "list") }
 
 func BeginObject(r Rd) fails WireWrongKind { let _ = try take(r, "obj") }
@@ -2402,23 +2256,23 @@ func events(c int) []Ev {
 	[]Ev{ev("obj", ""), ev("key", "n"), ev("num", "` + "\(k)" + `"), ev("key", "xs"), ev("list", ""), ev("str", ` + strconv.Quote(s) + `), ev("null", ""), ev("bool", b), ev("list", ""), ev("end", ""), ev("end", ""), ev("end", "")}
 }
 
-func show(v Value) string {
+func show(v json.Value) string {
 	match v {
-	case Nothing:
+	case json.Null:
 		"null"
-	case Boolean as b:
+	case json.Boolean as b:
 		if b.Value { "true" } else { "false" }
-	case Num as n:
-		"num:" + n.text
-	case Str as x:
+	case json.Num as n:
+		"num:" + json.Wire(n)
+	case json.Str as x:
 		"str:" + x.Value
-	case Array as a:
+	case json.Array as a:
 		let mut out = "["
 		for x in a.Items {
 			out = out + " " + show(x)
 		}
 		out + " ]"
-	case Object as o:
+	case json.Object as o:
 		let mut out = "{"
 		for m in o.Members {
 			out = out + " " + m.Key + "=" + show(m.Value)
@@ -2427,15 +2281,15 @@ func show(v Value) string {
 	}
 }
 
-func jdecode[T wire](r Rd) T fails Malformed | wired[T] needs wired[T] { try codec.Decode[T](r) }
+func jdecode[T wire](r Rd) T fails json.Malformed | wired[T] needs wired[T] { try codec.Decode[T](r) }
 
 func Main(c int) string {
 	let r = Rd{ev: events(c), at: sync.NewRef[int](0)}
-	let v = jdecode[Value](r) catch {
+	let v = jdecode[json.Value](r) catch {
 	case WireWrongKind as e:
 		return "kind:" + e.Want
-	case Malformed as e:
-		return "malformed:" + e.Text
+	case json.Malformed:
+		return "malformed"
 	case _:
 		return "other"
 	}
@@ -2444,35 +2298,71 @@ func Main(c int) string {
 `
 }
 
-// BuiltinDecodeWireBareValueAgrees: a WireBare union that holds itself
-// (std/json's Value) reads by the Reader's Peek, no object and no tag,
-// the variant whose wire kind the next value is — TakeNull for the empty
-// variant, the one field's value of a one-field variant, Number given to
-// ParseNum for a WireNumberText variant (its failure passed on), and
-// BeginObject, each member's Key and value, End for a WireMembers
-// variant — through one decode function it calls again for the values it
-// holds, and a kind no variant reads is WireWrongKind wanting "a value of
-// the bare union": the values and failures the Go route's
-// wireValueDecode, wireNumDecode and wireMembersDecode give, on the
-// interpreter's run. The mirror of BuiltinEncodeWireBareValueAgrees.
-law BuiltinDecodeWireBareValueAgrees(n int, s string) {
-	let k = n % 100
-	let (mp, err) = builtinDecodeProgWith(builtinDecodeBareSource(k, s), builtinDecodeBareStdPrelude)
-	assert err == ""
-	let prog = match mp {
-	case option.Some as p:
-		p.Value
-	case option.None:
-		return false
-	}
-	let body = "{ n=num:\(k) xs=[ str:" + s + " null "
-	let want = []string{body + "false [ ] ] }", body + "true [ ] ] }", "kind:a value of the bare union", "malformed:bad"}
-	let mut ok = true
-	for c, w in want {
-		let mut m = interp.New(prog, 100000)
-		let got = builtinEncodeText(interp.Call(&m, prog.Entry, []interp.V{interp.IntV(c)}))
-		assert got == w
-		ok = ok && got == w
-	}
-	ok
+// realStd lowers a program on the real std: the bare-union laws check the
+// codec against std/json's own Value and std/codec, read through
+// fs.NewTestStd (std_fixture_test.ergo's onRealStd), never a copy of them.
+type realStd {
+	Lower(src string) (option.Option[mir.Program], string),
+
+	// BuiltinEncodeWireBareValueAgrees: a WireBare union that holds itself
+	// (std/json's Value) writes no object and no tag, only its variant's
+	// events: Null for the empty variant, the one field's events of a
+	// one-field variant, Number of its Wire spelling for a WireNumberText
+	// variant, and BeginObject, each member's Key and value, EndObject for a
+	// WireMembers variant, through one encode function it calls again for
+	// the values it holds — the events the Go route's wireValueEncode,
+	// wireNumEncode and wireMembersEncode write, on the interpreter's run.
+	law BuiltinEncodeWireBareValueAgrees(n int, s string) {
+		let k = n % 100
+		let (mp, err) = realStd.Lower(builtinEncodeBareSource(k, s))
+		assert err == ""
+		let prog = match mp {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return false
+		}
+		let head = "obj:2 key:n num:\(k) key:xs list:4 str:" + s + " null bool:"
+		let tail = " list:0 endlist endlist endobj"
+		let mut m0 = interp.New(prog, 1000000)
+		let got0 = builtinEncodeText(interp.Call(&m0, prog.Entry, []interp.V{interp.IntV(0)}))
+		let mut m1 = interp.New(prog, 1000000)
+		let got1 = builtinEncodeText(interp.Call(&m1, prog.Entry, []interp.V{interp.IntV(1)}))
+		assert got0 == head+"false"+tail
+		assert got1 == head+"true"+tail
+		got0 == head+"false"+tail && got1 == head+"true"+tail
+	},
+
+	// BuiltinDecodeWireBareValueAgrees: a WireBare union that holds itself
+	// (std/json's Value) reads by the Reader's Peek, no object and no tag,
+	// the variant whose wire kind the next value is — TakeNull for the empty
+	// variant, the one field's value of a one-field variant, Number given to
+	// ParseNum for a WireNumberText variant (its failure passed on), and
+	// BeginObject, each member's Key and value, End for a WireMembers
+	// variant — through one decode function it calls again for the values it
+	// holds, and a kind no variant reads is WireWrongKind wanting "a value of
+	// the bare union": the values and failures the Go route's
+	// wireValueDecode, wireNumDecode and wireMembersDecode give, on the
+	// interpreter's run. The mirror of BuiltinEncodeWireBareValueAgrees.
+	law BuiltinDecodeWireBareValueAgrees(n int, s string) {
+		let k = n % 100
+		let (mp, err) = realStd.Lower(builtinDecodeBareSource(k, s))
+		assert err == ""
+		let prog = match mp {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return false
+		}
+		let body = "{ n=num:\(k) xs=[ str:" + s + " null "
+		let want = []string{body + "false [ ] ] }", body + "true [ ] ] }", "kind:a value of the bare union", "malformed"}
+		let mut ok = true
+		for c, w in want {
+			let mut m = interp.New(prog, 1000000)
+			let got = builtinEncodeText(interp.Call(&m, prog.Entry, []interp.V{interp.IntV(c)}))
+			assert got == w
+			ok = ok && got == w
+		}
+		ok
+	},
 }

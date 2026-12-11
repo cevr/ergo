@@ -1,7 +1,10 @@
 import compiler/check/modcheck
+import compiler/nb2/mir
 import compiler/syntax
 import fs
 import fstest
+import option
+import strings
 
 // mountFixtureStd mounts a minimal bootstrap /std tree in mem
 // (/std/ergo.mod, /std/builtin.ergo, /std/prelude.ergo with TestAmbient,
@@ -135,4 +138,74 @@ law TestFixtureWithStdBindsAmbientContext(tag string) {
 		return false
 	}
 	progAux.Funcs[progAux.Entry].Params == 0
+}
+
+// stdOverlay is the files of a law fixture: the real std's folder, read
+// only through fs.NewTestStd, at /std, and mem everywhere else.
+type stdOverlay { mem fstest.Memory, std fs.Files } implements fs.Files
+
+// stdOverlayPath is path's place in std's folder, when it lies under /std.
+func stdOverlayPath(path string) (bool, string) {
+	if path == "/std" {
+		return (true, ".")
+	}
+	if strings.HasPrefix(path, "/std/") {
+		return (true, path[5:path.Len()])
+	}
+	(false, path)
+}
+
+func ReadFile(o stdOverlay, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	let (inStd, rel) = stdOverlayPath(path)
+	if inStd {
+		return try o.std.ReadFile(rel)
+	}
+	try o.mem.ReadFile(path)
+}
+
+func ReadDir(o stdOverlay, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	let (inStd, rel) = stdOverlayPath(path)
+	if inStd {
+		return try o.std.ReadDir(rel)
+	}
+	try o.mem.ReadDir(path)
+}
+
+func Stat(o stdOverlay, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let (inStd, rel) = stdOverlayPath(path)
+	if inStd {
+		return try o.std.Stat(rel)
+	}
+	try o.mem.Stat(path)
+}
+
+func Lstat(o stdOverlay, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let (inStd, rel) = stdOverlayPath(path)
+	if inStd {
+		return try o.std.Lstat(rel)
+	}
+	try o.mem.Lstat(path)
+}
+
+// realStdLowering is realStd on the real std's folder.
+type realStdLowering { std fs.Files } implements realStd
+
+// Lower checks src as module m's one file against the real std, with its
+// native.externs rows, and lowers its Main.
+func Lower(l realStdLowering, src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	let files = stdOverlay{mem: mem, std: l.std}
+	let externs = files.ReadFile("/std/native.externs") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "native.externs") }
+	let rows = Rows(externs) catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: files, modcheck.Expander: modcheck.NoDerives } { builtinCheckedProg(rows) }
+}
+
+let onRealStd = context needs TestAmbient {
+	realStd: realStdLowering{std: fs.NewTestStd()},
 }
