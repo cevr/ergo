@@ -142,6 +142,29 @@ func LoadThread(a mut Amd64Asm, dst uint8, off int) {
 	a.Code.U32(bits.Unsigned32(d))
 }
 
+// CountStep is subq $1, fs:[off] (the fs prefix 64, REX.W, 83 /5 with
+// ModRM mod 00 rm 100 and SIB 25, off as an absolute disp32, imm8 1),
+// jns over the call (79 05), then call trap: 16 bytes, the trap's call
+// skipped while the word stays at or above zero.
+func CountStep(a mut Amd64Asm, off int, trap uint32) {
+	let d = match a.x64Disp32("CountStep", "off", off) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return
+	}
+	a.Code.U8(uint32(0x64))
+	a.Code.U8(uint32(0x48))
+	a.Code.U8(uint32(0x83))
+	emitModRM(&a.Code, uint32(0), uint8(5), uint8(4))
+	a.Code.U8(uint32(0x25))
+	a.Code.U32(bits.Unsigned32(d))
+	a.Code.U8(uint32(0x01))
+	a.Code.U8(uint32(0x79))
+	a.Code.U8(uint32(0x05))
+	a.CallSym(trap)
+}
+
 func Store(a mut Amd64Asm, src uint8, base uint8, disp int, width int) {
 	if !a.x64Ok("Store", "src", src) || !a.x64Ok("Store", "base", base) {
 		return

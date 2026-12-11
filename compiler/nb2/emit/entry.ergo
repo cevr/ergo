@@ -103,6 +103,7 @@ func initEmitCtx(p mir.Program, withRt bool, rcMode bool) (Ctx, []int) fails Not
 	let mut c = newCtx(p)
 	c.rcMode = rcMode
 	c.guard = withRt
+	c.steps = withRt && spawns(p)
 	let codeOff = c.Obj.AppendText(defectCode)
 	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
 	if withRt {

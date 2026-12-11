@@ -67,6 +67,14 @@ func LoadThread(m mut ModelEmitter, dst uint8, off int) {
 	}
 }
 
+// CountStep records a reduction's count (a thread block word and the
+// trap's call); Run refuses it as NotRun, as it does LoadThread.
+func CountStep(m mut ModelEmitter, off int, trap uint32) {
+	if m.fits("CountStep", "off", off) {
+		m.put(kCountStep, off, noReg, noReg, uint64(trap))
+	}
+}
+
 func Store(m mut ModelEmitter, src uint8, base uint8, disp int, width int) {
 	if m.ok("Store", "src", src) && m.ok("Store", "base", base) && m.fits("Store", "disp", disp) && m.width("Store", width) {
 		m.putMem(kStore, src, base, noReg, disp, width, false)
