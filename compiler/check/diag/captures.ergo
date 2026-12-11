@@ -1,7 +1,9 @@
 import compiler/check/bind
+import compiler/check/store
 import compiler/syntax
 import dense
 import option
+import strings
 
 type capEvent { id dense.ID[syntax.Node], write bool, esc option.Option[dense.ID[syntax.Node]], regions []dense.ID[syntax.Node] }
 
@@ -68,6 +70,31 @@ func Captures(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 		}
 	}
 	out
+}
+
+// capDiagsOf is the Captures lines of the one-file package src.
+func capDiagsOf(src string) []Diag {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (_, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	Captures(files, u, ps)
+}
+
+func capHas(ds []Diag, sub string) bool {
+	for d in ds {
+		if strings.Contains(d.Message, sub) {
+			return true
+		}
+	}
+	false
+}
+
+// BorrowCaptureRefused: a borrow parameter (mut C) read by a returned
+// literal is refused at the use, as a borrow an escaping frame captures
+// (Borrows 1).
+test BorrowCaptureRefused {
+	let src = "type C { n int }\n\nfunc keep(p mut C) func() int {\n\tfunc() int { p.n }\n}\n"
+	assert capHas(capDiagsOf(src), "is a borrow (mut T)")
 }
 
 func inParams(c overlapCtx, field dense.ID[syntax.Node]) bool {
@@ -165,6 +192,13 @@ func escFrom(cf capFile, use dense.ID[syntax.Node], fr option.Option[dense.ID[sy
 	}
 }
 
+// CallOperandLiteralStaysLocal: a literal passed as a call's operand is
+// no escaping frame here, so the borrow it reads is not refused.
+test CallOperandLiteralStaysLocal {
+	let src = "type C { n int }\n\nfunc pass(f func() int) int { f() }\n\nfunc u(p mut C) int {\n\tpass(func() int { p.n })\n}\n"
+	assert capDiagsOf(src).Len() == 0
+}
+
 func litEscapes(cf capFile, lit dense.ID[syntax.Node]) bool {
 	let (par, _) = upSkip(cf.c, lit)
 	match par {
@@ -207,6 +241,13 @@ func litName(c overlapCtx, lit dense.ID[syntax.Node]) option.Option[dense.ID[syn
 	}
 }
 
+// LocalFrameWritesInPlace: a let-bound literal only called in place may
+// write the let mut it captures; no capture is refused.
+test LocalFrameWritesInPlace {
+	let src = "func local() int {\n\tlet mut n = 0\n\tlet add = func(k int) { n = n + k }\n\tadd(1)\n\tadd(2)\n\tn\n}\n"
+	assert capDiagsOf(src).Len() == 0
+}
+
 func localFrame(cf capFile, lit dense.ID[syntax.Node]) bool {
 	let n = match litName(cf.c, lit) {
 	case option.Some{Value: x}:
@@ -241,6 +282,13 @@ func runsHere(c overlapCtx, use dense.ID[syntax.Node]) bool {
 	case option.None:
 		false
 	}
+}
+
+// AssignmentRootWrites: an assignment rooted at the let mut inside an
+// escaping literal is the write that literal cannot make.
+test AssignmentRootWrites {
+	let src = "func counter() func() int {\n\tlet mut n = 0\n\tfunc() int {\n\t\tn = n + 1\n\t\tn\n\t}\n}\n"
+	assert capHas(capDiagsOf(src), "holds a copy of n and cannot write it")
 }
 
 func isWrite(c overlapCtx, id dense.ID[syntax.Node]) bool {
@@ -322,6 +370,13 @@ func indexIn(xs []dense.ID[syntax.Node], n dense.ID[syntax.Node]) int {
 	-1
 }
 
+// WriteInsideEscapingRefused: a write inside the escaping literal that
+// captures the let mut is refused at the write.
+test WriteInsideEscapingRefused {
+	let src = "func counter() func() int {\n\tlet mut n = 0\n\tfunc() int {\n\t\tn = n + 1\n\t\tn\n\t}\n}\n"
+	assert capHas(capDiagsOf(src), "is a let mut of an enclosing frame")
+}
+
 func mutCaptures(cf capFile, n dense.ID[syntax.Node], out []Diag) []Diag {
 	let c = cf.c
 	let fr = frameOf(c, n)
@@ -363,6 +418,20 @@ func mutCaptures(cf capFile, n dense.ID[syntax.Node], out []Diag) []Diag {
 		}
 	}
 	res
+}
+
+// WriteAfterCaptureFollows: a write later in the source than the
+// escaping capture follows it and is refused at the write.
+test WriteAfterCaptureFollows {
+	let src = "func later() func() int {\n\tlet mut n = 0\n\tlet f = func() int { n }\n\tn = 1\n\tf\n}\n"
+	assert capHas(capDiagsOf(src), "is written here after a function literal")
+}
+
+// LoopWriteBeforeCaptureStays: a write in a loop before the capture,
+// the loop holding no capture, does not follow it; nothing is refused.
+test LoopWriteBeforeCaptureStays {
+	let src = "func later() func() int {\n\tlet mut n = 0\n\tfor _ in 0..3 {\n\t\tn = n + 1\n\t}\n\tlet f = func() int { n }\n\tf\n}\n"
+	assert capDiagsOf(src).Len() == 0
 }
 
 func follows(cf capFile, ev capEvent, e dense.ID[syntax.Node], before []dense.ID[syntax.Node], depth int) bool {

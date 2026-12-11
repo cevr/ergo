@@ -1,9 +1,11 @@
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/store
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strings
 
 // Lends is S108 at three ways a resource lent to a task or a closure
 // outlives the lend (the Go checker's lend.go; resources R27, R28, R31,
@@ -67,6 +69,32 @@ func Lends(s store.Store, k expr.Pkg) []Diag {
 		}
 	}
 	out
+}
+
+// lendsDiagsOf is the Lends lines of the one-file package src.
+func lendsDiagsOf(src string) []Diag {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	Lends(s, k)
+}
+
+func lendsHas(ds []Diag, sub string) bool {
+	for d in ds {
+		if strings.Contains(d.Message, sub) {
+			return true
+		}
+	}
+	false
+}
+
+// ResourceCaptureEscapingRefused: a resource parameter captured by a
+// returned literal is refused at the use (R31, R33).
+test ResourceCaptureEscapingRefused {
+	let src = "type Fault {}\ntype R { N int } implements Closer\n\nfunc Close(r R) {}\n\nfunc use(r R) {}\n\nfunc Probe(p R) func() int {\n\treturn func() int {\n\t\tuse(p)\n\t\t1\n\t}\n}\n"
+	assert lendsHas(lendsDiagsOf(src), "captured by an escaping closure")
 }
 
 func resourceParams(p syntax.Parsed, l dense.ID[syntax.Node], res Map[string, bool]) []dense.ID[syntax.Node] {
@@ -148,6 +176,13 @@ func keeperOf(c overlapCtx, st dense.ID[syntax.Node]) option.Option[(dense.ID[sy
 	}
 }
 
+// KeeperOfBorrowReturnedRefused: a task keeper holding a structured
+// lend of a resource parameter, returned, is refused (R27, R31).
+test KeeperOfBorrowReturnedRefused {
+	let src = "import task\n\ntype Fault {}\ntype R { N int } implements Closer\n\nfunc Close(r R) {}\n\nfunc use(r R) {}\n\nfunc Probe(p R) Task[int, Fault] fails Fault {\n\tlet t = task.Go(func() int fails Fault { use(p); 1 })\n\treturn t\n}\n"
+	assert lendsHas(lendsDiagsOf(src), "holds a structured lend of p")
+}
+
 func keepersReturned(cf capFile, body dense.ID[syntax.Node], params []dense.ID[syntax.Node]) []Diag {
 	let c = cf.c
 	let mut out = []Diag{}
@@ -190,6 +225,27 @@ func returned(c overlapCtx, use dense.ID[syntax.Node], body dense.ID[syntax.Node
 	case option.None:
 		false
 	}
+}
+
+// LentResourceClosedRefused: closing a resource lent to a task before
+// its keeper is stopped is refused (R28, R32).
+test LentResourceClosedRefused {
+	let src = "import task\n\ntype Fault {}\ntype R { N int } implements Closer\n\nfunc Close(r R) {}\n\nfunc use(r R) {}\n\nfunc Probe() {\n\tlet p = R{N: 1}\n\tlet t = task.Go(func() int fails Fault { use(p); 1 })\n\tp.Close()\n}\n"
+	assert lendsHas(lendsDiagsOf(src), "is lent to a task or closure")
+}
+
+// LentResourceReportedAtReceiver: the refusal stands at the receiver
+// of the Close call, over its name.
+test LentResourceReportedAtReceiver {
+	let src = "import task\n\ntype Fault {}\ntype R { N int } implements Closer\n\nfunc Close(r R) {}\n\nfunc use(r R) {}\n\nfunc Probe() {\n\tlet p = R{N: 1}\n\tlet t = task.Go(func() int fails Fault { use(p); 1 })\n\tp.Close()\n}\n"
+	let at = strings.Index(src, "p.Close()")
+	let mut ok = false
+	for d in lendsDiagsOf(src) {
+		if strings.Contains(d.Message, "is lent to a task or closure") {
+			ok = d.Offset == at && d.Length == 1
+		}
+	}
+	assert ok
 }
 
 func closedWhileLent(cf capFile, b syntax.BlockStmt, res Map[string, bool]) []Diag {
