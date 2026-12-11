@@ -1,3 +1,5 @@
+property compiler/syntax.SkipStartsOnlyBeforeALiteral tape h1:754QjGkO248RgCvf1Z6FDkXqyZ2PCgo5QxUvn2Mhl/s= 1,2
+property compiler/syntax.TryWrapsItsOperand tape h1:vL6cYGIbOTik0Awd3rxvJ1ZVT4jfezLvd5TcjKK1ry0= -
 property main.AliasesHaveTheirUnderlyings tape h1:9W1cZHZxHcUKvgXkOVnprY5+uPFxViH/pfLBOD9UxO4= -
 property main.A64FormsMatchArchitecturalWords tape h1:US11ASb9tF7Wv3rczk1vc8u7RgvFw0RSVoiqJzhCa+Q= -
 property main.A64FormsMatchArchitecturalWords tape h1:1WOYIU0a4hOjZvqyHm961Kj/1Y29a4QlqngmYWEs8Uc= -
@@ -71,6 +73,7 @@ property main.SelfInAMemberLawSatisfiesItsInterface tape h1:GbS6YOX/YFnhN1DcqTum
 property main.SignedLiteralsAreOneConstant tape h1:dhvQTOLvf3Isf7dNi6R8KNDqjACLDYbIjb1AOm/ecJM= 1,2
 property main.TestBodyHasItsAmbientFolder tape h1:OSUTWXz4LojRQLge6p2jDs9bBhpFNn3BdGEYTrCzj+o= -
 property main.TestBodyHasItsAmbientFolder tape h1:aC1plMkqtO1UK9VcW/475whYuv90v8eBPl6ujehBchE= -
+property main.TryWrapsItsOperand tape h1:dMtMIAkU04qj6B1tEjwCdYJxoca9bf4QVsCyBrzWGjs= -
 property main.TryPropagatesToArguments tape h1:MPm9SHwSrEIqBhA+E/mbWaKpSEGwoOw9IdVtknxMLWM= -
 property main.TrailingBlockOfNoValueBindsUnit tape h1:prMnvezq0K/1gU+CGSDxtnatoYe8tuKfsmyNY3TanfU= -
 property main.UnimportedPatternQualifierIsRefused tape h1:DIk8XUJ+z9El8IXMTBj8YEeUYJBvb9fcjQnEZdbgLGQ= -

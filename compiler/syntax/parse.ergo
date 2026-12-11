@@ -191,6 +191,21 @@ func Parse(src string) Parsed {
 	}
 }
 
+// FailureReportsItsOwnPosition: a failed parse's line and column are the
+// position of its own offset, however deep in the file the error stands,
+// not the file's start.
+law FailureReportsItsOwnPosition(n int) {
+	let k = 1 + ((n%4)+4)%4
+	let mut src = "func f() int {\n"
+	for i in 0..k {
+		src = src + "\tlet v" + itoa(i) + " = " + itoa(i) + "\n"
+	}
+	src = src + "\tlet x = (\n}\n"
+	let p = Parse(src)
+	let at = PositionOf(LinesOf(src), p.Offset)
+	p.Failed && p.Offset > 0 && p.Line == at.Line && p.Column == at.Column
+}
+
 // ChildrenBeforeParent: every child row comes before its parent, so a walk
 // of the rows in order meets each node after its children.
 law ChildrenBeforeParent(picks []int) {
@@ -975,6 +990,32 @@ func newlines(p mut parser, a int, b int) int {
 		return 0
 	}
 	if strings.IndexByte(p.src[a+k+1:b], '\n') < 0 { 1 } else { 2 }
+}
+
+// BlankLineEndsACommentGroup: two comments with a blank line between them
+// are never one group, and two on adjacent lines are one (go/parser's
+// grouping, which a declaration's Doc reads).
+law BlankLineEndsACommentGroup(n int) {
+	let k = 3 + ((n%3)+3)%3
+	let mut src = "// c0\n"
+	let mut groups = 1
+	for i in 1..k {
+		if i%2 == 0 || ((n>>i)&1) == 1 {
+			src = src + "\n"
+			groups = groups + 1
+		}
+		src = src + "// c" + itoa(i) + "\n"
+	}
+	src = src + "let a = 1\n"
+	let p = Parse(src)
+	if p.Failed || NumGroups(p) != groups {
+		return false
+	}
+	let mut inGroups = 0
+	for g in 0..NumGroups(p) {
+		inGroups = inGroups + GroupLen(p, g)
+	}
+	inGroups == k
 }
 
 func cmtStart(p mut parser, c int) int { CommentStart(p.cmts, CommentAt(p.cmts, c)) }

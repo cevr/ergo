@@ -48,7 +48,13 @@ typedef struct kp_session kp_session;
 kp_session* kp_session_new(const char* session_id, int64_t clock_ms, int64_t seed);
 void kp_session_free(kp_session* s);
 // code is code_len bytes, which may hold a NUL (a Luau string may).
-char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t code_len);
+// given_json is what the host gives the cell, one JSON object (a member the
+// ABI does not know is ignored): {"computeMs":N}, the milliseconds of compute
+// the cell may use, charged only while it runs, never while it waits on its
+// calls; absent, or not a whole number above 0, is no bound. A cell past its
+// bound ends with status error and the message "ComputeLimit: the cell used
+// its N ms of compute"; no pcall keeps it running, and the session goes on.
+char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t code_len, const char* given_json);
 void kp_cell_settle(kp_session* s, int64_t call, int ok, const char* value_json);
 char* kp_cell_resume(kp_session* s, const char* cell);
 char* kp_cell_cut(kp_session* s, const char* cell);

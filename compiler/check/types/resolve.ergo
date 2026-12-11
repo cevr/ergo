@@ -668,7 +668,7 @@ test ImportedReexportIsThePreludeType {
 	let p = syntax.Parse("import io std/io\n\ntype W io.Console\n")
 	let files = []syntax.Parsed{p}
 	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
-	let foreign = []Foreign{Foreign{Qual: "-", Name: "Console", Arity: 0, Path: "std/io", Print: "Console", Key: "Console", Variants: []int{}}}
+	let foreign = []Foreign{Foreign{Qual: "-", Name: "Console", Arity: 0, Path: "std/io", Print: "Console", Key: "Console", Variants: []int{}, VarArgs: [][]int{}}}
 	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, foreign, []Iface{io})
 	let defs = Defined(p)
 	assert io.Reexports.Len() == 1 && io.Reexports[0].Name == "Console" && io.Reexports[0].Target == "Console"
@@ -683,7 +683,7 @@ test PredeclaredGoQualifierNamesGoTypes {
 	let p = syntax.Parse("type W go.Error\n")
 	let files = []syntax.Parsed{p}
 	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
-	let foreign = []Foreign{Foreign{Qual: "go", Name: "Error", Arity: 0, Path: "", Print: "go.Error", Key: "go.Error", Variants: []int{}}}
+	let foreign = []Foreign{Foreign{Qual: "go", Name: "Error", Arity: 0, Path: "", Print: "go.Error", Key: "go.Error", Variants: []int{}, VarArgs: [][]int{}}}
 	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, foreign, []Iface{})
 	let defs = Defined(p)
 	assert defs.Len() == 1
@@ -1483,7 +1483,7 @@ law UnionsOfHoldsUnionsOnly(xs []int) {
 // templates over its parameters, so []Option[int]{}.Append(Some{Value: 1})
 // has the union of None and Some[int] (UnionsOf; decl.go, WithUnions).
 test ForeignUnionsAreInTheTable {
-	let foreign = WithUnions([]Foreign{Foreign{Qual: "-", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}}, Foreign{Qual: "-", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}}, Foreign{Qual: "-", Name: "Some", Arity: 1, Path: "option", Print: "Some", Key: "option.Some", Variants: []int{}}}, "@union - Option None,Some")
+	let foreign = WithUnions([]Foreign{Foreign{Qual: "-", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}, VarArgs: [][]int{}}, Foreign{Qual: "-", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}, VarArgs: [][]int{}}, Foreign{Qual: "-", Name: "Some", Arity: 1, Path: "option", Print: "Some", Key: "option.Some", Variants: []int{}, VarArgs: [][]int{}}}, "@union - Option None,Some")
 	let p = syntax.Parse("type W = int\n")
 	let files = []syntax.Parsed{p}
 	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
@@ -1792,7 +1792,7 @@ func providerMap(s mut store.Store, e Env, k dense.ID[store.TKey], v dense.ID[st
 law ProviderMapResolvesToHashTable(n int) {
 	let p = syntax.Parse("type Fnv { seed int }\ntype D0 Map[string, int, Fnv]\n")
 	let files = []syntax.Parsed{p}
-	let foreign = []Foreign{Foreign{Qual: "@prelude", Name: "hashTable", Arity: 3, Path: "prelude", Print: "hashTable", Key: "prelude.hashTable", Variants: []int{}}}
+	let foreign = []Foreign{Foreign{Qual: "@prelude", Name: "hashTable", Arity: 3, Path: "prelude", Print: "hashTable", Key: "prelude.hashTable", Variants: []int{}, VarArgs: [][]int{}}}
 	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
 	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, foreign, []Iface{})
 	let defs = Defined(p)
@@ -2280,7 +2280,7 @@ func RowText(s store.Store, n Names, ts []dense.ID[store.TKey]) string { rowText
 // opposite their prints print key-first however they were written.
 law RowTextSortsByKey(n int) {
 	let mut s = store.New("main", []string{})
-	let foreign = []Foreign{Foreign{Qual: "-", Name: "Zed", Arity: 0, Path: "", Print: "zzz", Key: "aaa", Variants: []int{}}, Foreign{Qual: "-", Name: "Ay", Arity: 0, Path: "", Print: "aaa", Key: "zzz", Variants: []int{}}}
+	let foreign = []Foreign{Foreign{Qual: "-", Name: "Zed", Arity: 0, Path: "", Print: "zzz", Key: "aaa", Variants: []int{}, VarArgs: [][]int{}}, Foreign{Qual: "-", Name: "Ay", Arity: 0, Path: "", Print: "aaa", Key: "zzz", Variants: []int{}, VarArgs: [][]int{}}}
 	let names = Names{Params: []string{}, Foreign: foreign, Pkg: "main", Deps: []Iface{}}
 	let a = store.TForeign(&s, 0)
 	let b = store.TForeign(&s, 1)
