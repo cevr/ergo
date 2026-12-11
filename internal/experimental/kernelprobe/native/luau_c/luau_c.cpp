@@ -1522,6 +1522,21 @@ struct kp_session {
     std::map<int64_t, std::pair<bool, JsonVal>> results;
     std::set<int64_t> held;      // the results that are held calls (kp_cell_settle_held)
     std::vector<std::string> output;
+    // What a cell under limits.outputChars kept of its print: the head still
+    // free (head_left bytes), and once a line did not fit (spilled), its
+    // last lines (tail from front, at most bound bytes) and the bytes it
+    // dropped between (omitted). The head leaves at each stop in output; the
+    // tail leaves when the cell ends.
+    struct Kept {
+        size_t bound = 0;
+        size_t head_left = 0;
+        bool spilled = false;
+        std::vector<std::string> tail;
+        size_t front = 0;
+        size_t tail_bytes = 0;
+        size_t omitted = 0;
+    };
+    std::map<std::string, Kept> kept;
     // The VM's bytes (session_alloc counts each block Luau asks for) and the
     // most it may hold: the session's heap limit.
     size_t heap_used = 0;
@@ -1698,6 +1713,40 @@ int l_session_tostring(lua_State* L) {
     return 1;
 }
 
+// keep_line keeps one printed line of a cell under an output bound: in the
+// head while it fits, else at the tail's end; the tail then drops whole lines
+// from its front while it is over the bound, and a single line over it keeps
+// its last bytes from a UTF-8 boundary. What it drops it counts.
+void keep_line(kp_session* s, kp_session::Kept& k, std::string line) {
+    if (!k.spilled && line.size() <= k.head_left) {
+        k.head_left -= line.size();
+        s->output.push_back(std::move(line));
+        return;
+    }
+    k.spilled = true;
+    k.tail_bytes += line.size();
+    k.tail.push_back(std::move(line));
+    while (k.tail_bytes > k.bound && k.tail.size() - k.front > 1) {
+        std::string& first = k.tail[k.front];
+        k.tail_bytes -= first.size();
+        k.omitted += first.size();
+        std::string().swap(first);
+        ++k.front;
+    }
+    if (k.tail_bytes > k.bound) {
+        std::string& only = k.tail[k.front];
+        size_t cut = k.tail_bytes - k.bound;
+        while (cut < only.size() && (static_cast<unsigned char>(only[cut]) & 0xC0) == 0x80) ++cut;
+        only.erase(0, cut);
+        k.tail_bytes -= cut;
+        k.omitted += cut;
+    }
+    if (k.front > 64 && k.front * 2 > k.tail.size()) {
+        k.tail.erase(k.tail.begin(), k.tail.begin() + static_cast<std::ptrdiff_t>(k.front));
+        k.front = 0;
+    }
+}
+
 int l_session_print(lua_State* L) {
     kp_session* s = session_of(L);
     int n = lua_gettop(L);
@@ -1710,7 +1759,12 @@ int l_session_print(lua_State* L) {
         lua_pop(L, 1);
     }
     line.push_back('\n');
-    s->output.push_back(std::move(line));
+    auto k = s->running ? s->kept.find(s->running_cell) : s->kept.end();
+    if (k == s->kept.end()) {
+        s->output.push_back(std::move(line));
+        return 0;
+    }
+    keep_line(s, k->second, std::move(line));
     return 0;
 }
 
@@ -2829,6 +2883,19 @@ char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
     }
     s->outbox = JsonVal::make_arr();
     r.obj["output"] = take_output(s);
+    auto k = s->kept.find(cell);
+    if (k != s->kept.end() && !(rc == LUA_YIELD && s->waiting && !s->spent)) {
+        // The cell ended: its tail leaves after the head, and the stop says
+        // what was dropped before the tail's first line.
+        JsonVal& out = r.obj["output"];
+        size_t at = out.arr.size();
+        for (size_t i = k->second.front; i < k->second.tail.size(); ++i) out.arr.push_back(JsonVal::make_str(std::move(k->second.tail[i])));
+        if (k->second.omitted > 0) {
+            r.obj["omitted"] = JsonVal::make_num(static_cast<double>(k->second.omitted));
+            r.obj["omittedAt"] = JsonVal::make_num(static_cast<double>(at));
+        }
+        s->kept.erase(k);
+    }
     return alloc_c_str(dump_json(r));
 }
 
@@ -3045,6 +3112,16 @@ char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t co
             auto withheld = given.obj.find("withheld");
             if (withheld != given.obj.end() && withheld->second.kind == JsonVal::JArr) s->cells[id].withheld = std::move(withheld->second);
         }
+        // Its output bound: {"outputChars":N}, a whole N above 0 (at most
+        // 2^50): print keeps a head and a tail of 4N bytes each (a character
+        // the host counts is at most 4 bytes); any other N, or none, keeps all.
+        auto chars = given.obj.find("outputChars");
+        if (chars != given.obj.end() && chars->second.kind == JsonVal::JNum && chars->second.n >= 1 && chars->second.n <= 1125899906842624.0 && std::floor(chars->second.n) == chars->second.n) {
+            kp_session::Kept k;
+            k.bound = static_cast<size_t>(chars->second.n) * 4;
+            k.head_left = k.bound;
+            s->kept[id] = std::move(k);
+        }
     }
     lua_getref(T, s->runner_ref);
     lua_getref(T, prep.chunk_ref);
@@ -3088,6 +3165,7 @@ char* kp_cell_cut(kp_session* s, const char* cell) {
     if (!s || s->running) return state_only("refused");
     if (!s->cells.count(id)) return state_only("unknown");
     drop_cell(s, id);
+    s->kept.erase(id);
     return state_only("cut");
 }
 

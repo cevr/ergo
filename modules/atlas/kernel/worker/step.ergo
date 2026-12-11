@@ -313,8 +313,9 @@ func endedFailedWith(fs []Frame, cell string, wantJSON string) bool {
 func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) needs VM {
 	let mut n = s
 	let mut out = frames
-	for t in st.Output {
-		let (n2, o2) = emit(n, out, cell, Output{Text: t})
+	for i, t in st.Output {
+		// The first line after the bytes the VM dropped says how many.
+		let (n2, o2) = emit(n, out, cell, Output{Text: t, Omitted: if i == st.OmittedAt { st.Omitted } else { 0 }})
 		n = n2
 		out = o2
 	}
@@ -450,7 +451,7 @@ law AToolNotListedFailsWithItsReason(k int where 0 <= k && k <= 4, w int where 0
 	let name = if choice == 2 && k > 0 { listing[0] } else if choice == 0 && w > 0 { withheld[0].ID } else { "missing" }
 	let vm = NewScripted()
 	with context { VM: vm } {
-		let given = Given{ComputeMs: 0, Tools: tools, Withheld: withheld}
+		let given = Given{ComputeMs: 0, OutputChars: 0, Tools: tools, Withheld: withheld}
 		let (_, out) = feed(opened(), EvalFrame{Cell: "c", Code: "call " + name, Tools: listing, Given: given})
 		if slices.Contains(listing, name) {
 			return callOutIDs(out).Len() == 1 && callOf(out, "c") != ""
