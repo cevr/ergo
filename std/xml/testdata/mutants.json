@@ -1,0 +1,133 @@
+{
+  "about": "Mutants of std xml, each killed by a law or test beside the code it changes.",
+  "mutants": [
+    {
+      "name": "xml-escape-returns-raw",
+      "origin": "wf10 CLIENTGEN-XML-LIST",
+      "file": "std/xml/text.ergo",
+      "from": "\tt.escape(s, false)\n\tstrings.FromBytes(t.out)",
+      "to": "\tt.escape(s, false)\n\ts",
+      "rule": "EscapeReadsBack: Escape's text is read back as s held; unescaped, a drawn s with < or & is not well formed or not s.",
+      "anchor": {
+        "tests": [
+          "std/xml:law:EscapeReadsBack"
+        ]
+      },
+      "killers": [
+        "std/xml:law:EscapeReadsBack"
+      ]
+    },
+    {
+      "name": "xml-item-element-renamed",
+      "origin": "wf10 REF XML; XML-STD re-pointed",
+      "file": "std/xml/text.ergo",
+      "from": "\t\tt.raw(\"<item>\")\n\t\tt.push(\"item\")",
+      "to": "\t\tt.raw(\"<i>\")\n\t\tt.push(\"i\")",
+      "rule": "EncodeWritesTheForm (and the feed case): a list's values are <item> elements. The reader takes any element as a list's value, so the laws still hold.",
+      "anchor": {
+        "tests": [
+          "std/xml:law:ListValuesAreItemElements"
+        ]
+      },
+      "killers": [
+        "std/xml:law:ListValuesAreItemElements"
+      ]
+    },
+    {
+      "name": "xml-cdata-keeps-bracket",
+      "origin": "wf10 REF XML; XML-STD re-pointed",
+      "file": "std/xml/parser.ergo",
+      "from": "\t\tp.data = strings.Slice(p.text, start+9, end)",
+      "to": "\t\tp.data = strings.Slice(p.text, start+8, end)",
+      "rule": "ParserGivesEachToken: a CDATA section's token is its text as written, without <![CDATA[. Encode writes no CDATA section, so the laws still hold.",
+      "anchor": {
+        "tests": [
+          "std/xml:CDataTokenIsWrittenText"
+        ]
+      },
+      "killers": [
+        "std/xml:CDataTokenIsWrittenText"
+      ]
+    },
+    {
+      "name": "xml-repeated-attribute-passes",
+      "origin": "wf10 REF XML; XML-STD re-pointed",
+      "file": "std/xml/parser.ergo",
+      "from": "\t\t\tif p.attrs[k].Name == a.Name {",
+      "to": "\t\t\tif false && p.attrs[k].Name == a.Name {",
+      "rule": "MalformedIsPlaced: a start tag names each attribute once (XML 1.0, 3.1). Encode writes at most one attribute, so the laws still hold.",
+      "anchor": {
+        "tests": [
+          "std/xml:RepeatedAttributeIsNamed"
+        ]
+      },
+      "killers": [
+        "std/xml:RepeatedAttributeIsNamed"
+      ]
+    },
+    {
+      "name": "xml-doctype-not-named",
+      "origin": "wf10 REF XML; XML-STD re-pointed",
+      "file": "std/xml/parser.ergo",
+      "from": "\tif has(p, \"<!DOCTYPE\") {",
+      "to": "\tif has(p, \"<!DOCTYPEZ\") {",
+      "rule": "DocumentTypeIsRefused: a document type declaration is refused by name, so its failure says why (no entity it declares is expanded).",
+      "anchor": {
+        "tests": [
+          "std/xml:DocumentTypeIsRefusedByName"
+        ]
+      },
+      "killers": [
+        "std/xml:DocumentTypeIsRefusedByName"
+      ]
+    },
+    {
+      "name": "xml-depth-limit-off-by-one",
+      "origin": "wf10 REF XML; XML-STD re-pointed",
+      "file": "std/xml/parser.ergo",
+      "from": "\tif p.maxDepth > 0 && p.depth >= p.maxDepth {",
+      "to": "\tif p.maxDepth > 0 && p.depth > p.maxDepth {",
+      "rule": "DepthIsLimited: MaxDepth 2 reads two nested elements and fails the third, at its start tag.",
+      "anchor": {
+        "tests": [
+          "std/xml:DepthLimitFailsTheNextElement"
+        ]
+      },
+      "killers": [
+        "std/xml:DepthLimitFailsTheNextElement"
+      ]
+    },
+    {
+      "name": "xml-path-index-from-one",
+      "origin": "wf10 REF XML; XML-STD re-pointed",
+      "file": "std/xml/reader.ergo",
+      "from": "\t\t\tnames = names.Append(p.name + \"[\" + strconv.Itoa(counts[last]-1) + \"]\")",
+      "to": "\t\t\tnames = names.Append(p.name + \"[\" + strconv.Itoa(counts[last]) + \"]\")",
+      "rule": "DecodeNamesTheShape (and the shape case): a path's index counts a parent's elements from 0. No law reads a path.",
+      "anchor": {
+        "tests": [
+          "std/xml:PathCountsSiblingsFromZero"
+        ]
+      },
+      "killers": [
+        "std/xml:PathCountsSiblingsFromZero"
+      ]
+    },
+    {
+      "name": "xmd-uint-overflow-wraps",
+      "origin": "wf10 REF XMD; XML-STD re-pointed",
+      "file": "std/xml/reader.ergo",
+      "from": "if n > 1844674407370955161 || n == 1844674407370955161 && v > 5 {",
+      "to": "if n > 1844674407370955161 {",
+      "rule": "Uint refuses a decimal past the largest uint64 as wrong kind; it never wraps.",
+      "anchor": {
+        "tests": [
+          "std/xml:UintRefusesPastTheLargest"
+        ]
+      },
+      "killers": [
+        "std/xml:UintRefusesPastTheLargest"
+      ]
+    }
+  ]
+}

@@ -233,7 +233,49 @@ func markup(p mut Parser) fails Malformed {
 	try p.startTag()
 }
 
+// checkFailure is where Check stops on text at maxDepth, its place and why,
+// or that it is well formed.
+func checkFailure(text string, maxDepth int) string {
+	let _ = Check(text, maxDepth) catch {
+	case Malformed as m:
+		return "\(m.Line):\(m.Column) \(m.Reason)"
+	}
+	"well formed"
+}
+
+// cdataText is the CharData of text's first CDATA section, as a test reads it.
+func cdataText(text string) string {
+	let mut p = NewParser(text, 0)
+	let mut got = ""
+	for {
+		let t = p.Next() catch {
+		case Malformed:
+			return "malformed"
+		}
+		match t {
+		case CharData as c:
+			got = got + c.Text
+		case EndDocument:
+			return got
+		case StartElement, EndElement, Comment, ProcInst:
+		}
+	}
+}
+
+// CDataTokenIsWrittenText: a CDATA section is one CharData token, its text
+// as written, without the <![CDATA[ that opens it.
+test CDataTokenIsWrittenText {
+	assert cdataText("<a><![CDATA[<raw>]]></a>") == "<raw>"
+}
+
+// DocumentTypeIsRefusedByName: a document type declaration is refused by
+// name, so its failure says why: no entity it declares is expanded.
+test DocumentTypeIsRefusedByName {
+	assert checkFailure("<!DOCTYPE a [<!ENTITY x \"y\">]><a>&x;</a>", 0) == "1:1 a document type declaration is refused: this reader expands no entity it declares"
+}
+
 // instruction reads <?target inst?>; the XML declaration only at offset 0.
+
 func instruction(p mut Parser) fails Malformed {
 	let start = p.at
 	let nameEnd = nameAt(p.text, start+2)
@@ -333,7 +375,14 @@ func startTag(p mut Parser) fails Malformed {
 	At(p.text, p.text.Len(), "the start tag <"+name+" does not end")
 }
 
+// RepeatedAttributeIsNamed: a start tag names each attribute once, at the
+// repeated attribute's place.
+test RepeatedAttributeIsNamed {
+	assert checkFailure("<a x='1' x='2'/>", 0) == "1:10 the attribute x is repeated"
+}
+
 // started opens the element a start tag named.
+
 func started(p mut Parser, name string, start int, empty bool) fails Malformed {
 	if p.maxDepth > 0 && p.depth >= p.maxDepth {
 		return At(p.text, start, "elements are nested deeper than the limit")
@@ -350,7 +399,14 @@ func started(p mut Parser, name string, start int, empty bool) fails Malformed {
 	p.name = name
 }
 
+// DepthLimitFailsTheNextElement: a depth limit of 2 reads two nested
+// elements and fails the third, at its start tag.
+test DepthLimitFailsTheNextElement {
+	assert checkFailure("<a><b><c/></b></a>", 2) == "1:7 elements are nested deeper than the limit"
+}
+
 // attr reads name="value" at at, leaving p after the closing quote.
+
 func attr(p mut Parser, at int) Attr fails Malformed {
 	let nameEnd = nameAt(p.text, at)
 	if nameEnd == at {
