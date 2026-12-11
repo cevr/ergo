@@ -609,6 +609,15 @@ func catchKey(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) string fails Refuse
 		let name = try text(pb, fb, se.Sel)
 		let path = try importKey(pb, fb, se.Sel)
 		if path == "" {
+			// A name an ergo:alias directive re-exports (core.Unsatisfied,
+			// codec.WireMissingField): the checker leaves the selector
+			// untyped (bind.Missing) and the import's interface names the
+			// prelude's target.
+			match try reexportKey(pb, fb, se, name) {
+			case option.Some as r:
+				return r.Value
+			case option.None:
+			}
 			return ""
 		}
 		path + name
@@ -654,6 +663,33 @@ func importKey(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) string fails Refus
 	case _:
 	}
 	""
+}
+
+// reexportKey is the package-qualified key of the prelude type the alias
+// selector se re-exports by an ergo:alias directive ("prelude.Unsatisfied"
+// for core.Unsatisfied, "prelude.WireWrongKind" for stdcodec.WireWrongKind),
+// none when its import re-exports no such name (types.resolve's alias
+// branch: the checker's Missing entry, the import's Reexports, the foreign
+// table's prelude entry).
+func reexportKey(pb mut Pb, fb mut Fb, se syntax.SelectorExpr, name string) option.Option[string] fails Refused {
+	let at = try pnode(pb, fb, se.Sel)
+	let d = try typedOf(pb, fb)
+	for m in d.K.U.Missing {
+		if m.At != at || m.Name != name || m.Import < 1 || m.Import > d.K.Ifaces.Len() {
+			continue
+		}
+		for r in d.K.Ifaces[m.Import-1].Reexports {
+			if r.Name != name {
+				continue
+			}
+			for f in d.K.Foreign {
+				if f.Qual == "-" && f.Name == r.Target {
+					return option.Some{Value: f.Path + "." + r.Target}
+				}
+			}
+		}
+	}
+	option.None
 }
 
 // catchArgKeys is the bracket list of a generic failure type's pattern
@@ -1118,23 +1154,30 @@ func wireParts(pb mut Pb, t int, exp []int, seen []int) {
 // b.Malformed Offset, so an arm bound to the wrong package reads a field
 // its type does not hold (the planner's gap.log line 352:
 // "config.parseFile field: Malformed has no field Line", toml.Malformed
-// against json.Malformed).
+// against json.Malformed). c re-exports the prelude's AliasFail by an
+// ergo:alias directive, so the arm c.AliasFail names the prelude's failure
+// though the checker leaves the selector untyped (bind.Missing), as
+// core.Unsatisfied and codec.WireMissingField are caught.
 law CatchDistinguishesSameNamedFailuresAcrossPackages() {
 	let libA = "type Malformed { Line int }\n"
 	let libB = "type Malformed { Offset int }\n"
-	let src = "import m/a\nimport m/b\n\nfunc both(n int) int fails a.Malformed | b.Malformed {\n\tif n > 0 {\n\t\tfail a.Malformed{Line: n}\n\t}\n\tfail b.Malformed{Offset: n}\n}\n\nfunc Main(argc int) int {\n\tlet x = both(argc) catch {\n\tcase a.Malformed as m:\n\t\tm.Line\n\tcase b.Malformed as m:\n\t\tm.Offset + 1000\n\t}\n\tlet y = both(0) catch {\n\tcase a.Malformed as m:\n\t\tm.Line + 1000\n\tcase b.Malformed as m:\n\t\tm.Offset\n\t}\n\tlet z = both(argc) catch {\n\tcase a.Malformed:\n\t\t10\n\tcase b.Malformed:\n\t\t20\n\t}\n\tlet w = both(0) catch {\n\tcase a.Malformed:\n\t\t30\n\tcase b.Malformed:\n\t\t40\n\t}\n\tx*10000 + y*1000 + z*100 + w\n}\n"
+	let libC = "// ergo:alias AliasFail\ntype AliasFail {}\n"
+	let prelude = "type AliasFail { N int }\n"
+	let src = "import m/a\nimport m/b\nimport m/c\n\nfunc both(n int) int fails a.Malformed | b.Malformed {\n\tif n > 0 {\n\t\tfail a.Malformed{Line: n}\n\t}\n\tfail b.Malformed{Offset: n}\n}\n\nfunc aliasFail(n int) int fails AliasFail {\n\tfail AliasFail{N: n}\n}\n\nfunc Main(argc int) int {\n\tlet x = both(argc) catch {\n\tcase a.Malformed as m:\n\t\tm.Line\n\tcase b.Malformed as m:\n\t\tm.Offset + 1000\n\t}\n\tlet y = both(0) catch {\n\tcase a.Malformed as m:\n\t\tm.Line + 1000\n\tcase b.Malformed as m:\n\t\tm.Offset\n\t}\n\tlet z = both(argc) catch {\n\tcase a.Malformed:\n\t\t10\n\tcase b.Malformed:\n\t\t20\n\t}\n\tlet w = both(0) catch {\n\tcase a.Malformed:\n\t\t30\n\tcase b.Malformed:\n\t\t40\n\t}\n\tlet v = aliasFail(argc + 2) catch {\n\tcase c.AliasFail as a:\n\t\ta.N\n\t}\n\tx*10000 + y*1000 + z*100 + w + v\n}\n"
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m/a") catch { case fs.Denied | fs.Failed: return false }
 	mem.MkdirAll("/m/b") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/m/c") catch { case fs.Denied | fs.Failed: return false }
 	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/m/a/p.ergo", libA) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/m/b/p.ergo", libB) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/c/p.ergo", libC) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
-	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", prelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let st = driver.Discover("/m", []string{".", "./a", "./b"}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let st = driver.Discover("/m", []string{".", "./a", "./b", "./c"}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
 		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
 		assert r.Checked
 		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
@@ -1145,6 +1188,6 @@ law CatchDistinguishesSameNamedFailuresAcrossPackages() {
 		let mut m = interp.New(prog, 1000000)
 		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
 		assert res.Kind == interp.RValue
-		res.V.N == 11040
+		res.V.N == 11043
 	}
 }
