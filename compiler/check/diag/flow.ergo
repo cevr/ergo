@@ -460,6 +460,84 @@ func ownSite(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, t dense.I
 	}
 }
 
+// flowOf is Flow's diagnostics on one synthetic source file.
+func flowOf(src string) []Diag {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	Flow(s, k, t, []string{src})
+}
+
+// flowHas is whether some diag's message holds sub.
+func flowHas(ds []Diag, sub string) bool {
+	for d in ds {
+		if strings.Contains(d.Message, sub) {
+			return true
+		}
+	}
+	false
+}
+
+// FlowTrackingAndMovesHold: joined paths are maybe-handed-off (R21),
+// a hand-off is recorded (R15, R20), a lent parameter, an enclosing
+// frame's value and a for-in element cannot be handed off (R10, R17,
+// R4, R30, R35), a lend and a hand-off in one call conflict (R17), a
+// field taken in place refuses a whole use after the join (R39), a
+// with's lent value cannot be taken in its block (R11, R28), a match
+// pattern moves an owned subject but only lends an enclosing frame's,
+// an own type parameter is tracked and named (Generics 9), a value of
+// one still owned at a scope end, a return or a branch is Gap 42
+// unless a pattern matched it param-free (R44), a return ends its
+// path, a try does not leak into a block passed to a call, and a
+// diagnostic's span stays on its first line. An empty want is a
+// source Flow admits clean.
+law FlowTrackingAndMovesHold(n int) {
+	let _ = n
+	let pre = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc take(r own Res) int { 0 }\n\nfunc both(r Res, n int) {}\n\nfunc cond(n int) bool { n > 2 }\n\nfunc run(f func()) { f() }\n\n"
+	let boxPre = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\ntype Box { r Res, n int }\n\nfunc Close(r Res) {}\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc lend(r Res) {}\n\nfunc lendBox(b Box) {}\n\n"
+	let heldPre = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\ntype Empty {}\n\ntype Held = Res | Empty\n\nfunc Close(r Res) {}\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc run(f func()) { f() }\n\n"
+	let ownPre = "func lendT[T own](x T) {}\n\nfunc keepT[T own](x own T) T { x }\n\nfunc cond(n int) bool { n > 2 }\n\n"
+	let cases = []flowCase{
+		flowCase{src: pre + "func maybe(n int) {\n\tlet a = open(1)\n\tif cond(n) {\n\t\tlend(a)\n\t} else {\n\t\tkeep(a)\n\t}\n\tlend(a)\n}\n", sub: "may have been handed off at"},
+		flowCase{src: pre + "func moved() {\n\tlet a = open(1)\n\tlet b = a\n\tlend(a)\n\tkeep(b)\n}\n", sub: "was handed off at"},
+		flowCase{src: pre + "func lentP(p Res) {\n\tkeep(p)\n}\n", sub: "is lent to lentP, so it cannot hand"},
+		flowCase{src: pre + "func nested() {\n\tlet a = open(1)\n\trun() {\n\t\ta.Close()\n\t}\n}\n", sub: "belongs to the enclosing function, which releases it"},
+		flowCase{src: pre + "func crossed() {\n\tlet a = open(1)\n\tboth(a, take(a))\n}\n", sub: "in the same call (resources R17)"},
+		flowCase{src: pre + "func lentElements() {\n\tlet l = []Res{open(1)}\n\tfor e in l {\n\t\tkeep(e)\n\t}\n}\n", sub: "is lent from l, so it cannot be handed off"},
+		flowCase{src: boxPre + "func fieldClosed() {\n\tlet b = Box{r: open(1), n: 1}\n\tb.r.Close()\n\tlendBox(b)\n}\n", sub: "cannot be used whole (resources R39, Gap 38)"},
+		flowCase{src: boxPre + "func fieldJoined(n int) {\n\tlet b = Box{r: open(1), n: n}\n\tif n > 1 {\n\t\tlend(b.r)\n\t} else {\n\t\tb.r.Close()\n\t}\n\tlendBox(b)\n}\n", sub: "cannot be used whole (resources R39, Gap 38)"},
+		flowCase{src: "type Closer { Close() }\n\ntype Res { id int } implements Closer, Store\n\ntype Store { Get() int }\n\nfunc Close(r Res) {}\n\nfunc Get(r Res) int { r.id }\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc closedWhileLent() {\n\tlet a = open(1)\n\twith context { Store: a } {\n\t\ta.Close()\n\t\tlet _ = Store.Get()\n\t}\n}\n", sub: "is lent to the with at"},
+		flowCase{src: heldPre + "func matched() {\n\tlet h Held = open(1)\n\tmatch h {\n\tcase Res as v:\n\t\tkeep(v)\n\tcase Empty:\n\t}\n\tmatch h {\n\tcase Res as v:\n\t\tlend(v)\n\tcase Empty:\n\t}\n}\n", sub: "the match pattern moves it"},
+		flowCase{src: heldPre + "func outerSubject() {\n\tlet h Held = open(1)\n\trun() {\n\t\tmatch h {\n\t\tcase Res as v:\n\t\t\tlend(v)\n\t\tcase Empty:\n\t\t}\n\t}\n}\n", sub: ""},
+		flowCase{src: ownPre + "func moved[T own](a own T) {\n\tlet b = a\n\tlendT(a)\n\tkeepT(b)\n}\n", sub: "is marked own, so its value has one owner"},
+		flowCase{src: ownPre + "func dropped[T own](a own T) {}\n", sub: "dropped at the end of its scope"},
+		flowCase{src: ownPre + "type Bad {}\n\nfunc failTake[T own](c bool, x own T) int fails Bad {\n\tif c {\n\t\treturn Bad\n\t}\n\tkeepT(x)\n\t0\n}\n", sub: "dropped at the end of its scope"},
+		flowCase{src: ownPre + "func brk[T own](mk func() T, n int) {\n\tfor _ in 0..n {\n\t\tlet b = mk()\n\t\tif cond(n) {\n\t\t\tbreak\n\t\t}\n\t\tkeepT(b)\n\t}\n}\n", sub: "dropped at the end of its scope"},
+		flowCase{src: "type Closer { Close() }\n\ntype File { fd int } implements Closer\n\nfunc Close(f File) {}\n\ntype MySome[T own] { Value T }\n\ntype MyHeld { F File }\n\ntype MyNone {}\n\ntype MyOpt[T own] = MySome[T] | MyNone\n\ntype Mixed[T own] = MySome[T] | MyHeld | MyNone\n\nfunc lendT[T own](x T) {}\n\nfunc keepT[T own](x own T) T { x }\n\nfunc toOpt[T own](o own MyOpt[T]) int {\n\tmatch o {\n\tcase MySome{Value: v}:\n\t\tlet _ = keepT(v)\n\t\t0\n\tcase MyNone:\n\t\t0\n\t}\n}\n", sub: ""},
+		flowCase{src: "type Closer { Close() }\n\ntype File { fd int } implements Closer\n\nfunc Close(f File) {}\n\ntype MySome[T own] { Value T }\n\ntype MyHeld { F File }\n\ntype MyNone {}\n\ntype Mixed[T own] = MySome[T] | MyHeld | MyNone\n\nfunc dropMixed[T own](o own Mixed[T]) {}\n", sub: "dropped at the end of its scope"},
+		flowCase{src: pre + "func retJoin(n int) {\n\tlet a = open(1)\n\tif cond(n) {\n\t\tkeep(a)\n\t\treturn\n\t}\n\tlend(a)\n}\n", sub: ""},
+		flowCase{src: ownPre + "type Bad {}\n\nfunc fail(n int) int fails Bad {\n\tif n > 5 {\n\t\treturn Bad\n\t}\n\tn\n}\n\nfunc runMk[T own](mk func() T, f func(func() T) fails Bad) fails Bad { try f(mk) }\n\nfunc tryBlock[T own](mk func() T, n int) fails Bad {\n\ttry runMk(mk, func(m func() T) fails Bad {\n\t\tlet b = m()\n\t\tlet _ = fail(n)\n\t\tkeepT(b)\n\t})\n}\n", sub: ""},
+	}
+	let mut ok = true
+	for c in cases {
+		let ds = flowOf(c.src)
+		ok = ok && if c.sub == "" { ds.Len() == 0 } else { flowHas(ds, c.sub) }
+	}
+	let spanDs = flowOf(pre + "func spanCase() {\n\topen(\n\t\t1)\n}\n")
+	let mut spanOk = false
+	for d in spanDs {
+		spanOk = spanOk || (d.Length == 5 && strings.Contains(d.Message, "discarded"))
+	}
+	ok && spanOk
+}
+
+// flowCase is one source and the message fragment Flow must report on
+// it, "" when Flow must report nothing.
+type flowCase { src string, sub string }
+
 func trackedAt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) bool { tracked(w, ws, wk, wt, typeOf(w, ws, wk, wt, un(w, ws, wk, wt, x))) }
 
 // text is the Go checker's text of t, a type of the package unqualified.
