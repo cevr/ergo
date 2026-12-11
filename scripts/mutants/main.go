@@ -619,6 +619,9 @@ func suitesFor(root string, jobs []Job) ([]string, []Tool, []Suite, error) {
 					suites = append(suites, s)
 					i = len(suites) - 1
 				}
+				if suites[i].ErgoTest && ergoTest(absRoot, name, test) {
+					suites[i].Commands[test] = stdWords(name, test)
+				}
 				found, family := hasTest(absRoot, &suites[i], test)
 				if !found {
 					unresolved = append(unresolved, fmt.Errorf("%s: mutant %q: %q names no test of suite %s", j.Path, m.Name, id, name))
@@ -703,6 +706,23 @@ func ergoPackage(root, dir string) bool {
 	return len(files) > 0 && !goFiles(root, dir, true)
 }
 
+// stdPackage says whether dir is an Ergo package of the std module
+// (std/PKG, beside std/ergo.mod) with no Go test of its own. Its killers
+// are run by ergo test in the std module (stdWords), with the mutant
+// applied: scripts/ergotests decides a std law at check time or not at
+// all, and check time cannot run a law that calls a Go function or a
+// Script literal (testing's), so every row such a law kills was
+// unjudged.
+func stdPackage(root, dir string) bool {
+	if !strings.HasPrefix(dir, stdTree) {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(root, "std", "ergo.mod")); err != nil {
+		return false
+	}
+	return ergoPackage(root, dir)
+}
+
 // ergoTest says whether dir declares the Ergo test named test, or for
 // law:L the law L, top-level, a member law T.L, or pkg.T.L an imported operation type's law its providers run (LAW-KILLER).
 func ergoTest(root, dir, test string) bool {
@@ -761,6 +781,10 @@ func namedSuite(root, name string) (Suite, []Tool, bool) {
 	if prog, ok := exampleProgram(root, dir); ok && !tagged {
 		// A test case:CASE builds the program and runs that case alone.
 		return Suite{Name: name, Command: []string{"{bin:examples}", "-root", "{root}", "-ergo", "{bin:ergo}", "-budget", "1h", prog + ":{test}"}}, []Tool{examplesTool, ergoTool}, true
+	}
+	if !tagged && stdPackage(root, dir) {
+		// ergo test runs its tests and laws, one at a time (stdWords).
+		return Suite{Name: name, Commands: map[string][]string{}, ErgoTest: true}, []Tool{ergoTool}, true
 	}
 	if !tagged && ergoPackage(root, dir) {
 		// ergo decides a law check time leaves undecided (LAW-KILLER).

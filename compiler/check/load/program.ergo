@@ -200,6 +200,23 @@ func WithOutside(at string, files []bind.File, arts Map[string, option.Option[Ar
 	out
 }
 
+// WithOutsideBindsOutsideArts: the outside package a package reads
+// (here its import m/lib) is bound from outside into its arts, with
+// its Art, not an empty slot.
+law WithOutsideBindsOutsideArts() {
+	let units = streamUnits([]int{0, 0})
+	let stepped = Step(units[1], Map[string, option.Option[Art]]{}, []types.Iface{}, 1, true)
+	let mut outside = Map[string, option.Option[Art]]{}
+	outside["m/lib"] = stepped.A
+	let got = WithOutside("m/app", units[3].Files, Map[string, option.Option[Art]]{}, outside)
+	match got.Get("m/lib") {
+	case option.Some{Value: inner}:
+		isSome(inner)
+	case option.None:
+		false
+	}
+}
+
 // Program is a run's units bound and loaded: each loaded package (Loaded),
 // the unit it is (Units), and any single-file embed.File assets resolved
 // for those units (Assets).
@@ -286,6 +303,34 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 	// Ifaces shared with its importers' by loadDeps) is not copied.
 	let loaded = slices.Transform(of, func(i int) expr.Dep { expr.Dep{Path: checked[i].Path, S: out[i].s, K: out[i].k} })
 	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}}
+}
+
+// LoadAllNamesOwnPathAndReadsImportersIface: a unit whose tables
+// name it main (a checked root) keeps that path on its own loaded
+// store, while its interface is named by its import path, which is
+// what an importer reads its declarations from, in LoadAll and in
+// loadAllSerial alike.
+law LoadAllNamesOwnPathAndReadsImportersIface() {
+	let lib0 = UnitOf(TablesOf("", "@pkg lib main 1\n"), []bind.File{parseBindFile("lib.ergo", "type Box { V int }\n\nfunc Make(x int) Box { Box{V: x} }\n")}, []string{"m/lib/lib.ergo"})
+	let lib = Unit{..lib0, Path: "m/lib"}
+	let app = UnitOf(TablesOf("", "@pkg app m/app 1\n"), []bind.File{parseBindFile("app.ergo", "import m/lib\n\nfunc App(x int) int { lib.Make(x).V }\n")}, []string{"m/app/app.ergo"})
+	let got = LoadAll([]Unit{app, lib}, []types.Iface{}, 1)
+	let serial = loadAllSerial([]Unit{app, lib}, []types.Iface{})
+	store.PathOf(got.Loaded[1].S) == "main" && ifaceHasDecl(got.Loaded[0].K.Ifaces, "m/lib", "Make") && ifaceHasDecl(serial.Loaded[0].K.Ifaces, "m/lib", "Make")
+}
+
+func ifaceHasDecl(ifaces []types.Iface, path string, name string) bool {
+	for ifc in ifaces {
+		if ifc.Path != path {
+			continue
+		}
+		for d in ifc.Decls {
+			if d.Name == name {
+				return true
+			}
+		}
+	}
+	false
 }
 
 // LoadAllAgreesWithSerial: on seeded programs, LoadAll on 1, 2 and 4
@@ -480,6 +525,24 @@ law TypeWholeAtHoldsWholeDeps(picks []int) {
 		}
 	}
 	replaced > 0
+}
+
+// TypeAtDepsCarryImportsAndPrelude: typing a package gives it the
+// prelude and each of its imports' loaded packages as its deps, so
+// their members are typed with it.
+law TypeAtDepsCarryImportsAndPrelude() {
+	let p = LoadAll(streamUnits([]int{0, 0}), []types.Iface{}, 1)
+	let t = TypeAt(p, 3)
+	depHasPath(t.K.Deps, "prelude") && depHasPath(t.K.Deps, "m/lib") && depHasPath(t.K.Deps, "m/mid")
+}
+
+func depHasPath(deps []expr.Dep, path string) bool {
+	for e in deps {
+		if e.Path == path {
+			return true
+		}
+	}
+	false
 }
 
 func holdsSyntax(d expr.Dep) bool {

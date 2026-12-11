@@ -1,0 +1,437 @@
+// Package unitjudge ports the pure validation functions of
+// scripts/unitcheck/accept.go and plan.go (the diff check, the shell
+// splitter and the accept-output receipt check) to Ergo, proved against
+// the Go rules by UnitAcceptJudgesDiffAndReceiptsAsGo. The caller that
+// runs git and shells comes in a later unit; this package only judges
+// values it is given.
+
+import slices
+import strings
+
+// MatchWritableGlob says whether path p matches a writable pattern: a
+// "**" segment crosses zero or more path segments, and "*" and "?"
+// match within one segment.
+func MatchWritableGlob(pattern string, p string) bool {
+	matchGlobSegs(strings.Split(pattern, "/"), strings.Split(p, "/"), 0, 0)
+}
+
+func matchGlobSegs(pat []string, got []string, i int, j int) bool {
+	if i == pat.Len() {
+		return j == got.Len()
+	}
+	if pat[i] == "**" {
+		let mut k = j
+		for k <= got.Len() {
+			if matchGlobSegs(pat, got, i+1, k) {
+				return true
+			}
+			k = k + 1
+		}
+		return false
+	}
+	if j == got.Len() {
+		return false
+	}
+	if !matchSegment(pat[i], got[j]) {
+		return false
+	}
+	matchGlobSegs(pat, got, i+1, j+1)
+}
+
+func matchSegment(pat string, s string) bool {
+	let plen = pat.Len()
+	let slen = s.Len()
+	let mut pi = 0
+	let mut si = 0
+	let mut star = -1
+	let mut mark = 0
+	for si < slen {
+		if pi < plen && (pat[pi] == '?' || pat[pi] == s[si]) {
+			pi = pi + 1
+			si = si + 1
+			continue
+		}
+		if pi < plen && pat[pi] == '*' {
+			star = pi
+			mark = si
+			pi = pi + 1
+			continue
+		}
+		if star >= 0 {
+			pi = star + 1
+			mark = mark + 1
+			si = mark
+			continue
+		}
+		return false
+	}
+	for pi < plen && pat[pi] == '*' {
+		pi = pi + 1
+	}
+	pi == plen
+}
+
+// LinkedLags says whether rel, a path from the repository root, is an
+// input the checked-in generation may lag, matching internal/linked's
+// Lags: the std snapshot pair, every file under compiler/, and std's
+// Ergo sources (any file under std/ but its Go and assembly source).
+func LinkedLags(rel string) bool {
+	if rel == "internal/stage0front/stdsnap/std.snap" || rel == "internal/stage0front/stdsnap_gen.go" {
+		return true
+	}
+	if strings.HasPrefix(rel, "compiler/") {
+		return true
+	}
+	if strings.HasPrefix(rel, "std/") {
+		return !strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, ".s")
+	}
+	false
+}
+
+func matchesAnyWritable(writable []string, p string) bool {
+	for pattern in writable {
+		if MatchWritableGlob(pattern, p) {
+			return true
+		}
+	}
+	false
+}
+
+func isSpaceByte(c byte) bool {
+	c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+// isCaseWildcardLine says whether an added diff line (the caller has
+// already dropped "+++" headers) adds a wildcard case: Go's
+// ^\+\s*case\s+_(?::|\s*->|\s*=>|\s*\{|$).
+func isCaseWildcardLine(line string) bool {
+	let n = line.Len()
+	let mut i = 0
+	for i < n && (line[i] == '+' || isSpaceByte(line[i])) {
+		i = i + 1
+	}
+	if i+4 > n || line.Slice(i, i+4) != "case" {
+		return false
+	}
+	i = i + 4
+	if i >= n || !isSpaceByte(line[i]) {
+		return false
+	}
+	for i < n && isSpaceByte(line[i]) {
+		i = i + 1
+	}
+	if i >= n || line[i] != '_' {
+		return false
+	}
+	i = i + 1
+	if i == n {
+		return true
+	}
+	if line[i] == ':' {
+		return true
+	}
+	for i < n && isSpaceByte(line[i]) {
+		i = i + 1
+	}
+	if i >= n {
+		return false
+	}
+	strings.HasPrefix(line.Slice(i, n), "->") || strings.HasPrefix(line.Slice(i, n), "=>") || line[i] == '{'
+}
+
+// JudgeDiff judges a changed-path list and its unified diff the way
+// unitcheck's diff check does, returning one reason per failure (empty
+// when clean): no files changed, paths outside writable, the bump flag
+// disagreeing with whether any changed path lags the generation, and
+// added "case _" lines that neither the brief nor the line itself
+// excuses.
+func JudgeDiff(writable []string, bump bool, briefExcusesWildcard bool, changed []string, unifiedDiff string) []string {
+	if changed.Len() == 0 {
+		return []string{"no files changed"}
+	}
+	let mut reasons = []string{}
+	for p in changed {
+		if !matchesAnyWritable(writable, p) {
+			reasons = reasons.Append("outside writable: " + p)
+		}
+	}
+	let mut need = false
+	let mut lagging = []string{}
+	for p in changed {
+		if LinkedLags(p) {
+			need = true
+			lagging = lagging.Append(p)
+		}
+	}
+	if bump != need {
+		if bump {
+			reasons = reasons.Append("bump true but the diff changes no lagging path")
+		} else {
+			reasons = reasons.Append("bump false but the diff lags: " + strings.Join(lagging, ", "))
+		}
+	}
+	if !briefExcusesWildcard {
+		for line in strings.Split(unifiedDiff, "\n") {
+			if !strings.HasPrefix(line, "+") || strings.HasPrefix(line, "+++") {
+				continue
+			}
+			if isCaseWildcardLine(line) && !strings.Contains(line, "excused:") {
+				reasons = reasons.Append("unexcused case _: " + strings.TrimSpace(strings.TrimPrefix(line, "+")))
+			}
+		}
+	}
+	reasons
+}
+
+// hashStartsWord says whether the '#' at cmd[i] starts a shell comment:
+// sh reads one at the start of a word only.
+func hashStartsWord(cmd string, i int) bool {
+	if i == 0 {
+		return true
+	}
+	let c = cmd[i-1]
+	c == ' ' || c == '\t' || c == '\n' || c == ';' || c == '&' || c == '|' || c == '(' || c == '{'
+}
+
+// SplitTopShell splits cmd on sep at the top level only, matching
+// unitcheck's splitTop: separators inside quotes, after a backslash
+// escape, or inside () / {} do not split; an unquoted word-initial '#'
+// comment is dropped to its end of line; and the '&' of a "2>&1"
+// redirect is not the start of a "&&" separator.
+func SplitTopShell(cmd string, sep string) []string {
+	let mut out = []string{}
+	let mut b = ""
+	let mut depth = 0
+	let mut quote = byte(0)
+	let mut esc = false
+	let n = cmd.Len()
+	let mut i = 0
+	for i < n {
+		let ch = cmd[i]
+		if esc {
+			b = b + cmd.Slice(i, i+1)
+			esc = false
+			i = i + 1
+			continue
+		}
+		if quote != byte(0) {
+			b = b + cmd.Slice(i, i+1)
+			if ch == '\\' && quote == '"' {
+				esc = true
+			} else if ch == quote {
+				quote = byte(0)
+			}
+			i = i + 1
+			continue
+		}
+		if ch == '\'' || ch == '"' || ch == '`' {
+			quote = ch
+			b = b + cmd.Slice(i, i+1)
+			i = i + 1
+			continue
+		}
+		if ch == '\\' {
+			esc = true
+			b = b + cmd.Slice(i, i+1)
+			i = i + 1
+			continue
+		}
+		if ch == '(' || ch == '{' {
+			depth = depth + 1
+			b = b + cmd.Slice(i, i+1)
+			i = i + 1
+			continue
+		}
+		if ch == ')' || ch == '}' {
+			if depth > 0 {
+				depth = depth - 1
+			}
+			b = b + cmd.Slice(i, i+1)
+			i = i + 1
+			continue
+		}
+		if ch == '#' && hashStartsWord(cmd, i) {
+			let mut j = -1
+			let mut k = i
+			for k < n {
+				if cmd[k] == '\n' {
+					j = k - i
+					break
+				}
+				k = k + 1
+			}
+			if j < 0 {
+				i = n
+			} else {
+				b = b + "\n"
+				i = i + j
+			}
+			i = i + 1
+			continue
+		}
+		if depth == 0 && strings.HasPrefix(cmd.Slice(i, n), sep) {
+			if sep == "&&" && i > 0 && cmd[i-1] == '>' {
+				b = b + cmd.Slice(i, i+1)
+				i = i + 1
+				continue
+			}
+			out = out.Append(strings.TrimSpace(b))
+			b = ""
+			i = i + sep.Len()
+			continue
+		}
+		b = b + cmd.Slice(i, i+1)
+		i = i + 1
+	}
+	out.Append(strings.TrimSpace(b))
+}
+
+func allDigits(s string) bool {
+	if s.Len() == 0 {
+		return false
+	}
+	let mut i = 0
+	for i < s.Len() {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+func digitsValue(s string) int {
+	let mut v = 0
+	let mut i = 0
+	for i < s.Len() {
+		v = v*10 + int(s[i]-'0')
+		i = i + 1
+	}
+	v
+}
+
+// NoTestsRan says whether an output carries the marker a test runner
+// prints when its filter matched nothing: go test's "[no tests to run]"
+// and ergo test's "no test or law matches".
+func NoTestsRan(output string) bool {
+	strings.Contains(output, "[no tests to run]") || strings.Contains(output, "no test or law matches")
+}
+
+// JudgeAcceptOutput judges one accept segment's exit code and output
+// the way unitcheck's checkAcceptSegment does, returning one reason
+// per failure (empty when clean): on a scripts/mutants segment, a
+// "mutants: K judged: K killed" receipt with K >= 1; a zero exit code;
+// and output that shows a test or law actually ran.
+func JudgeAcceptOutput(seg string, code int, output string) []string {
+	let mut reasons = []string{}
+	if strings.Contains(seg, "scripts/mutants") {
+		let mut found = false
+		let mut judged = 0
+		let mut killed = 0
+		for line in strings.Split(output, "\n") {
+			if found {
+				break
+			}
+			if !strings.HasPrefix(line, "mutants: ") {
+				continue
+			}
+			let rest = line.Slice("mutants: ".Len(), line.Len())
+			let mid = strings.Index(rest, " judged: ")
+			if mid < 0 {
+				continue
+			}
+			let jstr = rest.Slice(0, mid)
+			let after = rest.Slice(mid+" judged: ".Len(), rest.Len())
+			if !strings.HasSuffix(after, " killed") {
+				continue
+			}
+			let kstr = after.Slice(0, after.Len()-" killed".Len())
+			if !allDigits(jstr) || !allDigits(kstr) {
+				continue
+			}
+			judged = digitsValue(jstr)
+			killed = digitsValue(kstr)
+			found = true
+		}
+		if !found {
+			reasons = reasons.Append("no 'mutants: K judged: K killed' receipt in a scripts/mutants segment")
+		} else if judged < 1 || killed != judged {
+			reasons = reasons.Append("mutants receipt must judge and kill at least one: mutants: \(judged) judged: \(killed) killed")
+		}
+	}
+	if code != 0 {
+		reasons = reasons.Append("exit \(code)")
+	}
+	if NoTestsRan(output) {
+		reasons = reasons.Append("exit 0 but no test or law ran")
+	}
+	reasons
+}
+
+// UnitAcceptJudgesDiffAndReceiptsAsGo: the pure judges agree with the
+// Go unitcheck rules on seeded writable globs, lagging and non-lagging
+// paths, excused and unexcused added wildcard cases, top-level shell
+// splitting around quotes, braces, redirects and comments, and
+// mutants-receipt, exit-code and no-tests-ran verdicts.
+law UnitAcceptJudgesDiffAndReceiptsAsGo(seed uint64) {
+	let pick = int(seed % uint64(4))
+	let tag = "\(pick)"
+	let globsOK = MatchWritableGlob("compiler/unitjudge/**", "compiler/unitjudge/accept.ergo") &&
+		MatchWritableGlob("compiler/**/accept.ergo", "compiler/unitjudge/accept.ergo") &&
+		MatchWritableGlob("a/**/b", "a/b") &&
+		MatchWritableGlob("**", "modules/m/x.ergo") &&
+		MatchWritableGlob("std/*.ergo", "std/a.ergo") &&
+		MatchWritableGlob("a?c", "abc") &&
+		MatchWritableGlob("std/file?.ergo", "std/file"+tag+".ergo")
+	let globsNo = !MatchWritableGlob("std/*.ergo", "std/sub/a.ergo") &&
+		!MatchWritableGlob("compiler/**", "std/a.ergo") &&
+		!MatchWritableGlob("a?c", "ac") &&
+		!MatchWritableGlob("*.ergo", "a/b.ergo") &&
+		!MatchWritableGlob("std/file?.ergo", "std/file"+tag+tag+".ergo")
+	let lagsOK = LinkedLags("std/a.ergo") &&
+		LinkedLags("compiler/unitjudge/accept.ergo") &&
+		LinkedLags("internal/stage0front/stdsnap/std.snap") &&
+		LinkedLags("internal/stage0front/stdsnap_gen.go") &&
+		!LinkedLags("std/a.go") &&
+		!LinkedLags("std/a.s") &&
+		!LinkedLags("modules/m/x.ergo") &&
+		!LinkedLags("compiler") &&
+		!LinkedLags("stdx/a.ergo")
+	let seededPath = "std/file" + tag + ".ergo"
+	let diffOK = JudgeDiff([]string{"std/**"}, true, false, []string{seededPath}, "+package x\n").Len() == 0 &&
+		JudgeDiff([]string{"modules/**"}, false, false, []string{"modules/m/x.ergo"}, "").Len() == 0 &&
+		JudgeDiff([]string{"std/**"}, false, false, []string{"std/a.go"}, "").Len() == 0 &&
+		JudgeDiff([]string{"modules/**"}, false, false, []string{"modules/m/x.ergo"}, "+++ b/modules/m/x.ergo\n+case _x:\n").Len() == 0
+	let diffBad = JudgeDiff([]string{"std/**"}, false, false, []string{}, "").Len() == 1 &&
+		JudgeDiff([]string{"std/**"}, false, false, []string{"modules/m/x.ergo"}, "").Len() == 1 &&
+		JudgeDiff([]string{"std/**"}, false, false, []string{"std/a.ergo"}, "").Len() == 1 &&
+		JudgeDiff([]string{"modules/**"}, true, false, []string{"modules/m/x.ergo"}, "").Len() == 1 &&
+		JudgeDiff([]string{"std/**"}, true, false, []string{"std/a.go"}, "").Len() == 1
+	let caseOK = JudgeDiff([]string{"modules/**"}, false, true, []string{"modules/m/x.ergo"}, "+case _:\n").Len() == 0 &&
+		JudgeDiff([]string{"modules/**"}, false, false, []string{"modules/m/x.ergo"}, "+case _: // excused: named in the brief\n").Len() == 0 &&
+		JudgeDiff([]string{"modules/**"}, false, false, []string{"modules/m/x.ergo"}, "+++ case _:\n").Len() == 0
+	let caseBad = JudgeDiff([]string{"modules/**"}, false, false, []string{"modules/m/x.ergo"}, "+++ b/modules/m/x.ergo\n+case _:\n").Len() == 1 &&
+		JudgeDiff([]string{"modules/**"}, false, false, []string{"modules/m/x.ergo"}, "+ case _ ->\n").Len() == 1 &&
+		JudgeDiff([]string{"modules/**"}, false, false, []string{"modules/m/x.ergo"}, "+case _ {\n").Len() == 1
+	let splitQuotedOK = slices.Equal(SplitTopShell("echo 'a;b' ; echo c", ";"), []string{"echo 'a;b'", "echo c"}) &&
+		slices.Equal(SplitTopShell("echo \"a && b\" && echo c", "&&"), []string{"echo \"a && b\"", "echo c"}) &&
+		slices.Equal(SplitTopShell("{ a; b; } ; c", ";"), []string{"{ a; b; }", "c"}) &&
+		slices.Equal(SplitTopShell("(a; b) ; c", ";"), []string{"(a; b)", "c"})
+	let splitRedirectOK = slices.Equal(SplitTopShell("run 2>&1 && next", "&&"), []string{"run 2>&1", "next"}) &&
+		slices.Equal(SplitTopShell("echo a # trap && echo b", "&&"), []string{"echo a"})
+	let splitCommentOK = slices.Equal(SplitTopShell("echo a # trap ; x\necho b ; echo c", ";"), []string{"echo a \necho b", "echo c"})
+	let splitHashOK = slices.Equal(SplitTopShell("echo a#b && echo c", "&&"), []string{"echo a#b", "echo c"})
+	let k = pick + 1
+	let receiptOK = JudgeAcceptOutput("go run ./scripts/mutants compiler/unitjudge", 0, "mutants: \(k) judged: \(k) killed\n").Len() == 0 &&
+		JudgeAcceptOutput("go run ./scripts/mutants compiler/unitjudge", 0, "mutants: 3 judged: 3 killed\n").Len() == 0 &&
+		JudgeAcceptOutput("go test ./unitjudge", 0, "ok\n").Len() == 0 &&
+		!NoTestsRan("ok law X\n")
+	let receiptBad = JudgeAcceptOutput("go run ./scripts/mutants compiler/unitjudge", 0, "mutants: 0 judged: 0 killed\n").Len() == 1 &&
+		JudgeAcceptOutput("go run ./scripts/mutants compiler/unitjudge", 0, "mutants: 2 judged: 1 killed\n").Len() == 1 &&
+		JudgeAcceptOutput("go run ./scripts/mutants compiler/unitjudge", 0, "ok\n").Len() == 1 &&
+		JudgeAcceptOutput("go test ./unitjudge", 3, "ok\n").Len() == 1 &&
+		JudgeAcceptOutput("go test ./unitjudge", 0, "[no tests to run]\n").Len() == 1 &&
+		JudgeAcceptOutput("go test ./unitjudge", 0, "no test or law matches\n").Len() == 1 &&
+		NoTestsRan("[no tests to run]\n")
+	globsOK && globsNo && lagsOK && diffOK && diffBad && caseOK && caseBad && splitQuotedOK && splitRedirectOK && splitCommentOK && splitHashOK && receiptOK && receiptBad
+}

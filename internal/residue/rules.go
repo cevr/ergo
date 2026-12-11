@@ -25,6 +25,7 @@ var Rules = []Rule{
 	{Name: "GitCallsTakeNoOptionalLocks", Check: GitCallsTakeNoOptionalLocks, Inputs: []string{"*.go"}},
 	{Name: "GlossaryCarriesNoStatus", Check: GlossaryCarriesNoStatus, Inputs: []string{"GLOSSARY.md"}},
 	{Name: "GlossaryHasNoWireConstruct", Check: GlossaryHasNoWireConstruct, Inputs: []string{"GLOSSARY.md"}},
+	{Name: "GoFilesAreFormatted", Check: GoFilesAreFormatted, Inputs: []string{"*.go", "!internal/linked/"}},
 	{Name: "GoModulesAgreeOnTheToolchain", Check: GoModulesAgreeOnTheToolchain, Inputs: []string{"go.mod", "*/go.mod"}},
 	{Name: "GobindStdBuildIsFullTier", Check: GobindStdBuildIsFullTier, Inputs: []string{"internal/gobind/"}},
 	{Name: "LedgerEditsApplyOnce", Check: LedgerEditsApplyOnce, Inputs: []string{"*testdata/mutants.json", "*_test.go", "*.ergo", "*ergo.mod", "*Makefile", td("ledger-drift.txt"), "scripts/mutants/commands.json"}, Named: ledgerNamed},

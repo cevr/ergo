@@ -159,8 +159,122 @@ func armInto(pb mut Pb, fb mut Fb, d int, arm dense.ID[syntax.Node]) fails Refus
 	emit(fb, ins(mir.OMove, d, c, -1, -1))
 }
 
+// openJoinArm is one non-diverging arm of an open join (fb.locals[d] < 0):
+// its lowered local v and its wrap trampoline label wrap.
+type openJoinArm { v int, wrap int }
+
+// openJoinUnion finds the unique union containing both a and b (preferring
+// hint when hint >= 0 is a union containing both), or -1 if none/ambiguous.
+func openJoinUnion(pb mut Pb, a int, b int, hint int) int {
+	if a < 0 || b < 0 || a == b {
+		return -1
+	}
+	if hint >= 0 && pb.tab.Types[hint].Kind == mir.KUnion &&
+		slices.Contains(pb.tab.Types[hint].Variants, a) &&
+		slices.Contains(pb.tab.Types[hint].Variants, b) {
+		return hint
+	}
+	let mut found = -1
+	for i, tt in pb.tab.Types {
+		if tt.Kind == mir.KUnion && slices.Contains(tt.Variants, a) && slices.Contains(tt.Variants, b) {
+			if found >= 0 {
+				return -1
+			}
+			found = i
+		}
+	}
+	found
+}
+
+// openJoinType computes the joined mir type across non-diverging open-join
+// arms, widening a variant to its enclosing union (or sibling variants to
+// their enclosing union) when later arms require it.
+func openJoinType(pb mut Pb, fb mut Fb, arms []openJoinArm, hint int) int {
+	if arms.Len() == 0 {
+		return mir.TUnit
+	}
+	let mut jt = fb.locals[arms[0].v]
+	for i in 1..arms.Len() {
+		let t = fb.locals[arms[i].v]
+		if t == jt {
+			continue
+		}
+		let w = widerOf(pb, jt, t)
+		if w >= 0 {
+			jt = w
+			continue
+		}
+		let u = openJoinUnion(pb, jt, t, hint)
+		if u >= 0 {
+			jt = u
+			continue
+		}
+		for j in i..arms.Len() {
+			let cand = fb.locals[arms[j].v]
+			if widerOf(pb, cand, jt) >= 0 && widerOf(pb, cand, t) >= 0 {
+				jt = cand
+				break
+			}
+		}
+	}
+	if jt < 0 { mir.TUnit } else { jt }
+}
+
+// openJoinEmit sets d's joined type from arms, emits each arm's wrap
+// trampoline (coercing v_i to jt and moving into d before jumping to end),
+// and places end.
+func openJoinEmit(pb mut Pb, fb mut Fb, d int, arms []openJoinArm, hint int, end int) fails Refused {
+	let jt = openJoinType(pb, fb, arms, hint)
+	fb.locals[d] = jt
+	for a in arms {
+		label(fb, a.wrap)
+		if jt != mir.TUnit {
+			let c = try coerce(pb, fb, a.v, jt)
+			emit(fb, ins(mir.OMove, d, c, -1, -1))
+		}
+		jump(fb, end)
+	}
+	label(fb, end)
+}
+
+func ifValueOpen(pb mut Pb, fb mut Fb, is syntax.IfStmt, d int) int fails Refused {
+	let c = try exprTo(pb, fb, is.Cond, mir.TBool)
+	let th = newLabel(fb)
+	let el = newLabel(fb)
+	let end = newLabel(fb)
+	let mut arms = []openJoinArm{}
+	emit(fb, ins(mir.OBranch, -1, c, th, el))
+	label(fb, th)
+	let vTh = try valueOf(pb, fb, is.Body, -1)
+	if !diverged(fb) {
+		let wTh = newLabel(fb)
+		arms = arms.Append(openJoinArm{v: vTh, wrap: wTh})
+		jump(fb, wTh)
+	}
+	label(fb, el)
+	match dense.Unpack(is.Else) {
+	case option.Some as e:
+		let vEl = try valueOf(pb, fb, e.Value, -1)
+		if !diverged(fb) {
+			let wEl = newLabel(fb)
+			arms = arms.Append(openJoinArm{v: vEl, wrap: wEl})
+			jump(fb, wEl)
+		}
+	case option.None:
+		if arms.Len() > 0 && fb.locals[arms[0].v] != mir.TUnit {
+			return refuse("if: a value with no else")
+		}
+		jump(fb, end)
+	}
+	try openJoinEmit(pb, fb, d, arms, -1, end)
+	d
+}
+
 func ifValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], is syntax.IfStmt, want int) int fails Refused {
 	let d = try joinLocal(pb, fb, n, want)
+	if fb.locals[d] < 0 {
+		return try ifValueOpen(pb, fb, is, d)
+	}
 	let c = try exprTo(pb, fb, is.Cond, mir.TBool)
 	let th = newLabel(fb)
 	let el = newLabel(fb)
@@ -791,8 +905,9 @@ func cat(fb mut Fb, a int, b int) int {
 }
 
 // litText is the Ergo literal of the value l, as the Go route's harness
-// writes an operand (literal.go litExpr): an integer's digits, a bool, a
-// string quoted by strconv.Quote, a record as T{F: v, …}.
+// writes an operand (literal.go litExpr): an integer's digits, a float's
+// literal, a bool, a string quoted by strconv.Quote, a slice as
+// []E{e0, e1, …}, a record as T{F: v, …}.
 func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 	let t = pb.tab.Types[fb.locals[l]]
 	if t.Name == "duration" {
@@ -800,6 +915,9 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 	}
 	if t.Kind == mir.KInt || t.Kind == mir.KUint || t.Kind == mir.KBool {
 		return try textOf(pb, fb, l)
+	}
+	if t.Kind == mir.KFloat {
+		return try floatLitText(pb, fb, l, t.Width)
 	}
 	if t.Kind == mir.KString {
 		let at = try pkgIndex(pb, "strconv")
@@ -827,6 +945,58 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 		return cat(fb, s, constStr(pb, fb, "}"))
 	}
 	refuse("assert: an operand of \(t.Name), whose literal nb2 does not write yet")
+}
+
+// floatLitText is the Ergo float literal of l, as the Go route's harness
+// writes an operand (literal.go litExpr, $LitFloat): floatText's shortest
+// round-trip text, with ".0" appended when it holds no '.', 'e', 'E', 'n'
+// or 'N' — so 2 writes "2.0", 1.5 stays "1.5", 1e+20 stays, and NaN and
+// the infinities keep their names. The five bytes are compared here, so a
+// program asserting on a float needs no strings import.
+func floatLitText(pb mut Pb, fb mut Fb, l int, width int) int fails Refused {
+	let raw = try floatText(pb, fb, l, width)
+	let res = newLocal(fb, mir.TString)
+	emit(fb, ins(mir.OMove, res, raw, -1, -1))
+	let bt = mir.Int(&pb.tab, 1, false)
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, raw, -1, -1))
+	let i = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OMove, i, constInt(fb, mir.TInt, 0), -1, -1))
+	let mark = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OMove, mark, constInt(fb, mir.TInt, 0), -1, -1))
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	label(fb, top)
+	let more = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, more, i, n, mir.BLt))
+	emit(fb, ins(mir.OBranch, -1, more, body, end))
+	label(fb, body)
+	let b = newLocal(fb, bt)
+	emit(fb, ins(mir.OIndex, b, raw, i, -1))
+	for ch in []int{46, 69, 78, 101, 110} {
+		let hit = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, hit, b, constInt(fb, bt, ch), mir.BEq))
+		let yes = newLabel(fb)
+		let next = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, hit, yes, next))
+		label(fb, yes)
+		emit(fb, ins(mir.OMove, mark, constInt(fb, mir.TInt, 1), -1, -1))
+		jump(fb, next)
+		label(fb, next)
+	}
+	emit(fb, ins(mir.OBin, i, i, constInt(fb, mir.TInt, 1), mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+	let plain = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, plain, mark, constInt(fb, mir.TInt, 0), mir.BEq))
+	let add = newLabel(fb)
+	let done = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, plain, add, done))
+	label(fb, add)
+	emit(fb, ins(mir.OMove, res, cat(fb, raw, constStr(pb, fb, ".0")), -1, -1))
+	label(fb, done)
+	res
 }
 
 // durationLitText is the literal of the duration l, as the Go route's
@@ -902,7 +1072,7 @@ func itoaOf(fb mut Fb, n int) int {
 func sliceLitText(pb mut Pb, fb mut Fb, l int, t mir.Type) int fails Refused {
 	let e = pb.tab.Types[t.Elem]
 	let own = e.Kind == mir.KRecord && e.Key == pb.paths[fb.pkg]+"."+e.Name
-	let basic = e.Name == "int" || e.Name == "string" || e.Name == "bool"
+	let basic = e.Kind == mir.KInt || e.Kind == mir.KUint || e.Kind == mir.KFloat || e.Name == "string" || e.Name == "bool"
 	if !own && !basic {
 		return refuse("assert: a slice of \(e.Name), whose literal nb2 does not write yet")
 	}

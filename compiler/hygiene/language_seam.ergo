@@ -1,0 +1,173 @@
+// One file per rule (see prose.ergo): this file is the work-core
+// language-seam rule, the Ergo twin of internal/residue's
+// WorkCoreReadsNoLanguage (language_seam.go). std/regex exposes a
+// content mapper, not a string matcher, so Go's import pattern is
+// matched by hand over the bytes of each line, exactly as the
+// regexp matches it: `import` then whitespace, an optional alias
+// and the path token.
+
+import slices
+import strings
+
+// WorkCoreLanguageFindings lists, for one file of modules/work/work,
+// each import of a language package or another module, in Go's
+// words: `<name>:<line> imports <path>: the core reads a language
+// only through work/language.ergo's Splitter, Indexer and Checker`.
+// A file that is not a non-testdata .ergo file has none. An import's
+// path is allowed when it is a std folder of stdDirs other than
+// testdata and code, or a package of modules/work itself.
+func WorkCoreLanguageFindings(name string, text string, stdDirs []string) []string {
+	if !strings.HasSuffix(name, ".ergo") || strings.Contains("/"+name, "/testdata/") {
+		return []string{}
+	}
+	let mut allowed = []string{}
+	for d in stdDirs {
+		if d != "testdata" && d != "code" {
+			allowed = allowed.Append(d)
+		}
+	}
+	let mut out = []string{}
+	for i, line in strings.Split(text, "\n") {
+		let path, ok = workSeamImportPath(line)
+		if !ok {
+			continue
+		}
+		if slices.Contains(allowed, path) || strings.HasPrefix(path, "github.com/cevr/ergo/modules/work/") {
+			continue
+		}
+		out = out.Append("\(name):\(i + 1) imports \(path): the core reads a language only through work/language.ergo's Splitter, Indexer and Checker")
+	}
+	out
+}
+
+// workSeamImportPath is the import path Go's workImport pattern
+// captures from one line, and whether it matches at all: the line
+// trimmed, `import` and whitespace, an optional alias with its
+// whitespace, and the path token, surrounding quotes stripped as
+// Go's strings.Trim does. No whitespace after `import`, a second
+// token whose first token is no alias, or a third token is no
+// match, as the anchored regexp allows none of them.
+func workSeamImportPath(line string) (string, bool) {
+	let s = strings.TrimSpace(line)
+	if !strings.HasPrefix(s, "import") {
+		return ("", false)
+	}
+	let mut j = 6
+	if j >= s.Len() || !isSpaceByte(s[j]) {
+		return ("", false)
+	}
+	for j < s.Len() && isSpaceByte(s[j]) {
+		j = j + 1
+	}
+	if j >= s.Len() {
+		return ("", false)
+	}
+	let first = j
+	for j < s.Len() && !isSpaceByte(s[j]) {
+		j = j + 1
+	}
+	let mut k = j
+	for k < s.Len() && isSpaceByte(s[k]) {
+		k = k + 1
+	}
+	if k >= s.Len() {
+		return (workSeamTrimQuotes(s[first:j]), true)
+	}
+	let second = k
+	let mut end = k
+	for end < s.Len() && !isSpaceByte(s[end]) {
+		end = end + 1
+	}
+	let mut tail = end
+	for tail < s.Len() {
+		if !isSpaceByte(s[tail]) {
+			return ("", false)
+		}
+		tail = tail + 1
+	}
+	if !workSeamIsAlias(s[first:j]) {
+		return ("", false)
+	}
+	return (workSeamTrimQuotes(s[second:end]), true)
+}
+
+// workSeamIsAlias reports whether tok is an import alias: Go's
+// [A-Za-z_][A-Za-z0-9_]*, the first byte a word byte that is no
+// digit, the rest word bytes.
+func workSeamIsAlias(tok string) bool {
+	if tok.Len() == 0 || !isWordByte(tok[0]) || isDigitByte(tok[0]) {
+		return false
+	}
+	for i in 1..tok.Len() {
+		if !isWordByte(tok[i]) {
+			return false
+		}
+	}
+	true
+}
+
+// workSeamTrimQuotes is path with its surrounding '"' removed, as
+// Go's strings.Trim(path, "\"") does.
+func workSeamTrimQuotes(path string) string {
+	strings.TrimRight(strings.TrimLeft(path, "\""), "\"")
+}
+
+// workSeamStep advances a seeded stream by one draw.
+func workSeamStep(state mut uint64) uint64 {
+	let mul uint64 = 6364136223846793005
+	let add uint64 = 1442695040888963407
+	*state = (*state * mul) + add
+	*state
+}
+
+// workSeamDraw draws a number in 0..n-1 from the seeded stream.
+func workSeamDraw(state mut uint64, n uint64) int {
+	int((workSeamStep(state) >> 16) % n)
+}
+
+// workSeamSeededMatchesModel plants one seeded .ergo file -- an
+// aliased allowed std import, an aliased and a plain import of a
+// forbidden path, and the forbidden path in a comment -- and
+// checks the findings are exactly the two forbidden imports, in
+// line order. The drawn std folder joins stdDirs (with code and
+// testdata always listed), so the drawn alias and std name vary
+// with the seed while the verdicts do not.
+func workSeamSeededMatchesModel(seed uint64) bool {
+	let name = "modules/work/work/planted.ergo"
+	let mix uint64 = 11400714819323198485
+	let mut rng = seed ^ mix
+	if rng == uint64(0) {
+		rng = uint64(1)
+	}
+	let alias = []string{"a", "s", "go", "c1", "x_2"}[workSeamDraw(&rng, uint64(5))]
+	let std = []string{"strings", "fs", "os", "slices"}[workSeamDraw(&rng, uint64(4))]
+	let bad = []string{"code", "compiler/syntax", "github.com/cevr/ergo/modules/git/repo", "example.com/x"}[workSeamDraw(&rng, uint64(4))]
+	let stdDirs = []string{"strings", "fs", "code", "testdata", std}
+	let suffix = ": the core reads a language only through work/language.ergo's Splitter, Indexer and Checker"
+	let text = "import " + alias + " " + std + "\n" + "import " + alias + " " + bad + "\n" + "import " + bad + "\n" + "// import " + bad + "\n"
+	let want = []string{name + ":2 imports " + bad + suffix, name + ":3 imports " + bad + suffix}
+	slices.Equal(WorkCoreLanguageFindings(name, text, stdDirs), want)
+}
+
+// WorkCoreImportsOnlyStdAndWork: the core of modules/work/work
+// imports only std packages (other than code) and packages of
+// modules/work itself. Plain and aliased imports of std packages
+// and of a work package pass; `import code`, `import c code`, a
+// git-module import and a compiler import are findings in Go's
+// words, in line order; a comment, `importBad` and a digit-led
+// alias are no imports; and a testdata .ergo file or a .md file is
+// not judged at all, however forbidden its imports.
+law WorkCoreImportsOnlyStdAndWork(seed uint64) {
+	let seeded = workSeamSeededMatchesModel(seed)
+	let name = "modules/work/work/core.ergo"
+	let stdDirs = []string{"strings", "fs", "code", "testdata"}
+	let suffix = ": the core reads a language only through work/language.ergo's Splitter, Indexer and Checker"
+	let text = "import strings\n" + "import fs\n" + "import code\n" + "import c code\n" + "import github.com/cevr/ergo/modules/work/classes\n" + "import github.com/cevr/ergo/modules/git/repo\n" + "import compiler/syntax\n" + "// import code\n" + "importBad x\n" + "import 9bad strings\n"
+	let want = []string{name + ":3 imports code" + suffix, name + ":4 imports code" + suffix, name + ":6 imports github.com/cevr/ergo/modules/git/repo" + suffix, name + ":7 imports compiler/syntax" + suffix}
+		seeded &&
+		slices.Equal(WorkCoreLanguageFindings(name, text, stdDirs), want) &&
+		slices.Equal(WorkCoreLanguageFindings("modules/work/work/testdata/core.ergo", "import code\nimport compiler/syntax\n", stdDirs), []string{}) &&
+		slices.Equal(WorkCoreLanguageFindings("modules/work/work/notes.md", "import code\n", stdDirs), []string{}) &&
+		slices.Equal(WorkCoreLanguageFindings(name, "import go strings\nimport \"code\"\n", stdDirs), []string{name + ":2 imports code" + suffix}) &&
+		slices.Equal(WorkCoreLanguageFindings(name, "  import strings  \n", stdDirs), []string{})
+}
