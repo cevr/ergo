@@ -473,7 +473,7 @@ func strings__TrimSpace(s string) string {
 //line obs.go:394
 
 func strings__ToLower(s string) string {
-	/*line std/strings/strings.ergo:61:32*/ return go__strings.ToLower(s)
+	/*line std/strings/strings.ergo:104:32*/ return go__strings.ToLower(s)
 }
 
 //line obs.go:396
@@ -485,14 +485,14 @@ func ergo__Append[T any](xs []T, x T) []T {
 //line obs.go:398
 
 func ergo__slices__ConcatOwned[T any](a []T, b []T) []T {
-	/*line std/slices/slices.ergo:529:35*/ return ergo.SlicesConcatOwned[T](a, b)
+	/*line std/slices/slices.ergo:541:35*/ return ergo.SlicesConcatOwned[T](a, b)
 }
 
 //line obs.go:400
 
 // slices__Concat_1 copies its owned arguments into ergo__slices__ConcatOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func slices__Concat_1[T any](a []T, b []T) []T {
-	/*line std/slices/slices.ergo:529:5*/ return ergo__slices__ConcatOwned[T](slices.Clone[[]T, T](a), b)
+	/*line std/slices/slices.ergo:541:5*/ return ergo__slices__ConcatOwned[T](slices.Clone[[]T, T](a), b)
 }
 
 //line obs.go:403
@@ -652,7 +652,7 @@ func (h fs__Host) ReadDir(env *ergo__Env, path string) ([]string, error) {
 //line obs.go:454
 
 func strings__ReplaceAll(s string, old string, repl string) string {
-	/*line std/strings/strings.ergo:93:60*/ return go__strings.ReplaceAll(s, old, repl)
+	/*line std/strings/strings.ergo:136:60*/ return go__strings.ReplaceAll(s, old, repl)
 }
 
 //line obs.go:456
@@ -1387,13 +1387,13 @@ type strings__Halves struct {
 }
 
 func strings__Index(s string, sub string) int {
-	/*line std/strings/strings.ergo:67:39*/ return go__strings.Index(s, sub)
+	/*line std/strings/strings.ergo:110:39*/ return go__strings.Index(s, sub)
 }
 
 //line obs.go:907
 
 func strings__Slice_2(s string, i int, j int) string {
-	/*line std/strings/strings.ergo:88:44*/ return ergo.StringsSlice(s, i, j)
+	/*line std/strings/strings.ergo:131:44*/ return ergo.StringsSlice(s, i, j)
 }
 
 //line obs.go:909
@@ -12824,7 +12824,7 @@ func ergo__textcompiler_sobs__Stopped(v compiler_sobs__Stopped) string {
 }
 
 func strings__Repeat_1(s string, n int) string {
-	/*line std/strings/strings.ergo:58:38*/ return go__strings.Repeat(s, n)
+	/*line std/strings/strings.ergo:101:38*/ return go__strings.Repeat(s, n)
 }
 
 //line obs.go:1425
@@ -13091,7 +13091,7 @@ func (_p os__Host) Executable(env *ergo__Env) (string, error) {
 //line obs.go:1472
 
 func strings__LastIndex(s string, sub string) int {
-	/*line std/strings/strings.ergo:96:43*/ return go__strings.LastIndex(s, sub)
+	/*line std/strings/strings.ergo:139:43*/ return go__strings.LastIndex(s, sub)
 }
 
 //line obs.go:1474
@@ -13405,13 +13405,13 @@ type flag__Set struct {
 }
 
 func slices__Slice_2[T any](xs []T, i int, j int) []T {
-	/*line std/slices/slices.ergo:621:42*/ return ergo.SlicesSlice[T](xs, i, j)
+	/*line std/slices/slices.ergo:633:42*/ return ergo.SlicesSlice[T](xs, i, j)
 }
 
 //line obs.go:1594
 
 func slices__SliceMono_i398550328(xs []string, i int, j int) []string {
-	/*line std/slices/slices.ergo:621:42*/ return ergo.SlicesSlice[string](xs, i, j)
+	/*line std/slices/slices.ergo:633:42*/ return ergo.SlicesSlice[string](xs, i, j)
 }
 
 //line obs.go:1596
@@ -13424,23 +13424,23 @@ type flag__Values struct {
 }
 
 func flag__ParseCommand[C any](env *ergo__Env, name string, usage string, commands []flag__Command[C], args []string) (C, error) {
-	/*line std/flag/command.ergo:154:1*/ env.task.Check()
-	/*line std/flag/command.ergo:155:5*/ v, err := flag__parseLevel[C](env, name, usage, []string{}, commands, args)
-	/*line std/flag/command.ergo:155:5*/ if err != nil {
-		/*line std/flag/command.ergo:155:5*/ return *new(C), err
+	/*line std/flag/command.ergo:171:1*/ env.task.Check()
+	/*line std/flag/command.ergo:172:5*/ v, err := flag__parseLevel[C](env, name, usage, []string{}, commands, args)
+	/*line std/flag/command.ergo:172:5*/ if err != nil {
+		/*line std/flag/command.ergo:172:5*/ return *new(C), err
 	}
-	/*line std/flag/command.ergo:155:1*/ return v, nil
+	/*line std/flag/command.ergo:172:1*/ return v, nil
 }
 
 //line obs.go:1607
 
 func flag__ParseCommandMono_i3397375663(env *ergo__Env, name string, usage string, commands []flag__Command[compiler_sobs_sobsapi__Request], args []string) (compiler_sobs_sobsapi__Request, error) {
-	/*line std/flag/command.ergo:154:1*/ env.task.Check()
-	/*line std/flag/command.ergo:155:5*/ v, err := flag__parseLevelMono_i3397375663(env, name, usage, []string{}, commands, args)
-	/*line std/flag/command.ergo:155:5*/ if err != nil {
-		/*line std/flag/command.ergo:155:5*/ return compiler_sobs_sobsapi__Request{}, err
+	/*line std/flag/command.ergo:171:1*/ env.task.Check()
+	/*line std/flag/command.ergo:172:5*/ v, err := flag__parseLevelMono_i3397375663(env, name, usage, []string{}, commands, args)
+	/*line std/flag/command.ergo:172:5*/ if err != nil {
+		/*line std/flag/command.ergo:172:5*/ return compiler_sobs_sobsapi__Request{}, err
 	}
-	/*line std/flag/command.ergo:155:1*/ return v, nil
+	/*line std/flag/command.ergo:172:1*/ return v, nil
 }
 
 //line obs.go:1609
@@ -17124,161 +17124,161 @@ func flag__nameOf(f flag__Flag) string {
 //line obs.go:3233
 
 func flag__parseLevel[C any](env *ergo__Env, name string, usage string, groups []string, commands []flag__Command[C], args []string) (C, error) {
-	/*line std/flag/command.ergo:219:1*/ env.task.Check()
-	/*line std/flag/command.ergo:220:13*/ var if6 string
-	/*line std/flag/command.ergo:220:13*/ if len(args) > 0 {
-		/*line std/flag/command.ergo:220:33*/ if6 = args[0]
+	/*line std/flag/command.ergo:236:1*/ env.task.Check()
+	/*line std/flag/command.ergo:237:13*/ var if6 string
+	/*line std/flag/command.ergo:237:13*/ if len(args) > 0 {
+		/*line std/flag/command.ergo:237:33*/ if6 = args[0]
 	} else {
-		/*line std/flag/command.ergo:220:50*/ if6 = ""
+		/*line std/flag/command.ergo:237:50*/ if6 = ""
 	}
-	/*line std/flag/command.ergo:220:1*/ first := if6
-	/*line std/flag/command.ergo:221:12*/ var if8 []string
-	/*line std/flag/command.ergo:221:12*/ if len(args) > 0 {
-		/*line std/flag/command.ergo:221:32*/ if8 = slices__SliceMono_i398550328(args, 1, len(args))
+	/*line std/flag/command.ergo:237:1*/ first := if6
+	/*line std/flag/command.ergo:238:12*/ var if8 []string
+	/*line std/flag/command.ergo:238:12*/ if len(args) > 0 {
+		/*line std/flag/command.ergo:238:32*/ if8 = slices__SliceMono_i398550328(args, 1, len(args))
 	} else {
-		/*line std/flag/command.ergo:221:75*/ if8 = args
+		/*line std/flag/command.ergo:238:75*/ if8 = args
 	}
-	/*line std/flag/command.ergo:221:1*/ rest := if8
-	/*line std/flag/command.ergo:222:1*/ if len(args) > 0 {
-		/*line std/flag/command.ergo:223:2*/ for _, c := range commands {
-			/*line std/flag/command.ergo:224:3*/ if c.Name != "" && c.Name == first {
-				/*line std/flag/command.ergo:225:15*/ var if11 string
-				/*line std/flag/command.ergo:225:15*/ if name == "" {
-					/*line std/flag/command.ergo:225:31*/ if11 = c.Name
+	/*line std/flag/command.ergo:238:1*/ rest := if8
+	/*line std/flag/command.ergo:239:1*/ if len(args) > 0 {
+		/*line std/flag/command.ergo:240:2*/ for _, c := range commands {
+			/*line std/flag/command.ergo:241:3*/ if c.Name != "" && c.Name == first {
+				/*line std/flag/command.ergo:242:15*/ var if11 string
+				/*line std/flag/command.ergo:242:15*/ if name == "" {
+					/*line std/flag/command.ergo:242:31*/ if11 = c.Name
 				} else {
-					/*line std/flag/command.ergo:225:47*/ if11 = name + " " + c.Name
+					/*line std/flag/command.ergo:242:47*/ if11 = name + " " + c.Name
 				}
-				/*line std/flag/command.ergo:225:4*/ path := if11
-				/*line std/flag/command.ergo:226:4*/ if len(c.Commands) > 0 {
-					/*line std/flag/command.ergo:227:16*/ v_1, err := flag__parseLevel[C](env, path, c.Usage, append(slices.Clip[[]string, string](groups), c.Name), c.Commands, rest)
-					/*line std/flag/command.ergo:227:16*/ if err != nil {
-						/*line std/flag/command.ergo:227:16*/ return *new(C), err
+				/*line std/flag/command.ergo:242:4*/ path := if11
+				/*line std/flag/command.ergo:243:4*/ if len(c.Commands) > 0 {
+					/*line std/flag/command.ergo:244:16*/ v_1, err := flag__parseLevel[C](env, path, c.Usage, append(slices.Clip[[]string, string](groups), c.Name), c.Commands, rest)
+					/*line std/flag/command.ergo:244:16*/ if err != nil {
+						/*line std/flag/command.ergo:244:16*/ return *new(C), err
 					}
-					/*line std/flag/command.ergo:227:5*/ return v_1, nil
+					/*line std/flag/command.ergo:244:5*/ return v_1, nil
 				}
-				/*line std/flag/command.ergo:229:22*/ base := c.Set
-				/*line std/flag/command.ergo:229:16*/ v_2, err_1 := flag__Set{Name: path, Usage: base.Usage, Flags: base.Flags, Args: base.Args}.Parse(rest)
-				/*line std/flag/command.ergo:229:16*/ if err_1 != nil {
-					/*line std/flag/command.ergo:229:16*/ return *new(C), err_1
+				/*line std/flag/command.ergo:246:22*/ base := c.Set
+				/*line std/flag/command.ergo:246:16*/ v_2, err_1 := flag__Set{Name: path, Usage: base.Usage, Flags: base.Flags, Args: base.Args}.Parse(rest)
+				/*line std/flag/command.ergo:246:16*/ if err_1 != nil {
+					/*line std/flag/command.ergo:246:16*/ return *new(C), err_1
 				}
-				/*line std/flag/command.ergo:229:4*/ v := v_2
-				/*line std/flag/command.ergo:230:15*/ v_3, err_2 := c.Build(env, v)
-				/*line std/flag/command.ergo:230:15*/ if err_2 != nil {
-					/*line std/flag/command.ergo:230:15*/ return *new(C), err_2
+				/*line std/flag/command.ergo:246:4*/ v := v_2
+				/*line std/flag/command.ergo:247:15*/ v_3, err_2 := c.Build(env, v)
+				/*line std/flag/command.ergo:247:15*/ if err_2 != nil {
+					/*line std/flag/command.ergo:247:15*/ return *new(C), err_2
 				}
-				/*line std/flag/command.ergo:230:4*/ return v_3, nil
+				/*line std/flag/command.ergo:247:4*/ return v_3, nil
 			}
-			/*line std/flag/command.ergo:223:2*/ env.task.Check()
+			/*line std/flag/command.ergo:240:2*/ env.task.Check()
 		}
 	}
-	/*line std/flag/command.ergo:234:1*/ s21 := flag__ownLeaf[C](commands)
-	/*line std/flag/command.ergo:234:1*/ switch s21.tag {
+	/*line std/flag/command.ergo:251:1*/ s21 := flag__ownLeaf[C](commands)
+	/*line std/flag/command.ergo:251:1*/ switch s21.tag {
 	case uint8(0):
-		/*line std/flag/command.ergo:235:1*/ own := s21.as0()
-		/*line std/flag/command.ergo:236:2*/ leaf := own.Value
-		/*line std/flag/command.ergo:237:15*/ base_1 := leaf.Set
-		/*line std/flag/command.ergo:237:2*/ if (flag__Set{Name: name, Usage: base_1.Usage, Flags: base_1.Flags, Args: base_1.Args}).helpAsked(args) {
-			/*line std/flag/command.ergo:238:3*/ return *new(C), flag__Help{Text: flag__CommandUsage[C](name, usage, commands)}
+		/*line std/flag/command.ergo:252:1*/ own := s21.as0()
+		/*line std/flag/command.ergo:253:2*/ leaf := own.Value
+		/*line std/flag/command.ergo:254:15*/ base_1 := leaf.Set
+		/*line std/flag/command.ergo:254:2*/ if (flag__Set{Name: name, Usage: base_1.Usage, Flags: base_1.Flags, Args: base_1.Args}).helpAsked(args) {
+			/*line std/flag/command.ergo:255:3*/ return *new(C), flag__Help{Text: flag__CommandUsage[C](name, usage, commands)}
 		}
-		/*line std/flag/command.ergo:240:2*/ if len(args) == 0 || strings__HasPrefix(first, "-") || len(leaf.Set.Args) > 0 {
-			/*line std/flag/command.ergo:241:21*/ base_2 := leaf.Set
-			/*line std/flag/command.ergo:241:15*/ v_4, err_3 := flag__Set{Name: name, Usage: base_2.Usage, Flags: base_2.Flags, Args: base_2.Args}.Parse(args)
-			/*line std/flag/command.ergo:241:15*/ if err_3 != nil {
-				/*line std/flag/command.ergo:241:15*/ return *new(C), err_3
+		/*line std/flag/command.ergo:257:2*/ if len(args) == 0 || strings__HasPrefix(first, "-") || len(leaf.Set.Args) > 0 {
+			/*line std/flag/command.ergo:258:21*/ base_2 := leaf.Set
+			/*line std/flag/command.ergo:258:15*/ v_4, err_3 := flag__Set{Name: name, Usage: base_2.Usage, Flags: base_2.Flags, Args: base_2.Args}.Parse(args)
+			/*line std/flag/command.ergo:258:15*/ if err_3 != nil {
+				/*line std/flag/command.ergo:258:15*/ return *new(C), err_3
 			}
-			/*line std/flag/command.ergo:241:3*/ v_5 := v_4
-			/*line std/flag/command.ergo:242:14*/ v_6, err_4 := leaf.Build(env, v_5)
-			/*line std/flag/command.ergo:242:14*/ if err_4 != nil {
-				/*line std/flag/command.ergo:242:14*/ return *new(C), err_4
+			/*line std/flag/command.ergo:258:3*/ v_5 := v_4
+			/*line std/flag/command.ergo:259:14*/ v_6, err_4 := leaf.Build(env, v_5)
+			/*line std/flag/command.ergo:259:14*/ if err_4 != nil {
+				/*line std/flag/command.ergo:259:14*/ return *new(C), err_4
 			}
-			/*line std/flag/command.ergo:242:3*/ return v_6, nil
+			/*line std/flag/command.ergo:259:3*/ return v_6, nil
 		}
 	case uint8(1):
-		/*line std/flag/command.ergo:245:2*/ if (flag__Set{Name: name, Usage: usage, Flags: ([]flag__Flag{}), Args: ([]flag__ArgSpec{})}).helpAsked(args) {
-			/*line std/flag/command.ergo:246:3*/ return *new(C), flag__Help{Text: flag__CommandUsage[C](name, usage, commands)}
+		/*line std/flag/command.ergo:262:2*/ if (flag__Set{Name: name, Usage: usage, Flags: ([]flag__Flag{}), Args: ([]flag__ArgSpec{})}).helpAsked(args) {
+			/*line std/flag/command.ergo:263:3*/ return *new(C), flag__Help{Text: flag__CommandUsage[C](name, usage, commands)}
 		}
 	}
-	/*line std/flag/command.ergo:249:1*/ return *new(C), flag__UnknownCommand{Name: first, Known: flag__commandNames[C](commands), Group: groups}
+	/*line std/flag/command.ergo:266:1*/ return *new(C), flag__UnknownCommand{Name: first, Known: flag__commandNames[C](commands), Group: groups}
 }
 
 //line obs.go:3237
 
 func flag__parseLevelMono_i3397375663(env *ergo__Env, name string, usage string, groups []string, commands []flag__Command[compiler_sobs_sobsapi__Request], args []string) (compiler_sobs_sobsapi__Request, error) {
-	/*line std/flag/command.ergo:219:1*/ env.task.Check()
-	/*line std/flag/command.ergo:220:13*/ var if6 string
-	/*line std/flag/command.ergo:220:13*/ if len(args) > 0 {
-		/*line std/flag/command.ergo:220:33*/ if6 = args[0]
+	/*line std/flag/command.ergo:236:1*/ env.task.Check()
+	/*line std/flag/command.ergo:237:13*/ var if6 string
+	/*line std/flag/command.ergo:237:13*/ if len(args) > 0 {
+		/*line std/flag/command.ergo:237:33*/ if6 = args[0]
 	} else {
-		/*line std/flag/command.ergo:220:50*/ if6 = ""
+		/*line std/flag/command.ergo:237:50*/ if6 = ""
 	}
-	/*line std/flag/command.ergo:220:1*/ first := if6
-	/*line std/flag/command.ergo:221:12*/ var if8 []string
-	/*line std/flag/command.ergo:221:12*/ if len(args) > 0 {
-		/*line std/flag/command.ergo:221:32*/ if8 = slices__SliceMono_i398550328(args, 1, len(args))
+	/*line std/flag/command.ergo:237:1*/ first := if6
+	/*line std/flag/command.ergo:238:12*/ var if8 []string
+	/*line std/flag/command.ergo:238:12*/ if len(args) > 0 {
+		/*line std/flag/command.ergo:238:32*/ if8 = slices__SliceMono_i398550328(args, 1, len(args))
 	} else {
-		/*line std/flag/command.ergo:221:75*/ if8 = args
+		/*line std/flag/command.ergo:238:75*/ if8 = args
 	}
-	/*line std/flag/command.ergo:221:1*/ rest := if8
-	/*line std/flag/command.ergo:222:1*/ if len(args) > 0 {
-		/*line std/flag/command.ergo:223:2*/ for _, c := range commands {
-			/*line std/flag/command.ergo:224:3*/ if c.Name != "" && c.Name == first {
-				/*line std/flag/command.ergo:225:15*/ var if11 string
-				/*line std/flag/command.ergo:225:15*/ if name == "" {
-					/*line std/flag/command.ergo:225:31*/ if11 = c.Name
+	/*line std/flag/command.ergo:238:1*/ rest := if8
+	/*line std/flag/command.ergo:239:1*/ if len(args) > 0 {
+		/*line std/flag/command.ergo:240:2*/ for _, c := range commands {
+			/*line std/flag/command.ergo:241:3*/ if c.Name != "" && c.Name == first {
+				/*line std/flag/command.ergo:242:15*/ var if11 string
+				/*line std/flag/command.ergo:242:15*/ if name == "" {
+					/*line std/flag/command.ergo:242:31*/ if11 = c.Name
 				} else {
-					/*line std/flag/command.ergo:225:47*/ if11 = name + " " + c.Name
+					/*line std/flag/command.ergo:242:47*/ if11 = name + " " + c.Name
 				}
-				/*line std/flag/command.ergo:225:4*/ path := if11
-				/*line std/flag/command.ergo:226:4*/ if len(c.Commands) > 0 {
-					/*line std/flag/command.ergo:227:16*/ v_1, err := flag__parseLevelMono_i3397375663(env, path, c.Usage, append(slices.Clip[[]string, string](groups), c.Name), c.Commands, rest)
-					/*line std/flag/command.ergo:227:16*/ if err != nil {
-						/*line std/flag/command.ergo:227:16*/ return compiler_sobs_sobsapi__Request{}, err
+				/*line std/flag/command.ergo:242:4*/ path := if11
+				/*line std/flag/command.ergo:243:4*/ if len(c.Commands) > 0 {
+					/*line std/flag/command.ergo:244:16*/ v_1, err := flag__parseLevelMono_i3397375663(env, path, c.Usage, append(slices.Clip[[]string, string](groups), c.Name), c.Commands, rest)
+					/*line std/flag/command.ergo:244:16*/ if err != nil {
+						/*line std/flag/command.ergo:244:16*/ return compiler_sobs_sobsapi__Request{}, err
 					}
-					/*line std/flag/command.ergo:227:5*/ return v_1, nil
+					/*line std/flag/command.ergo:244:5*/ return v_1, nil
 				}
-				/*line std/flag/command.ergo:229:22*/ base := c.Set
-				/*line std/flag/command.ergo:229:16*/ v_2, err_1 := flag__Set{Name: path, Usage: base.Usage, Flags: base.Flags, Args: base.Args}.Parse(rest)
-				/*line std/flag/command.ergo:229:16*/ if err_1 != nil {
-					/*line std/flag/command.ergo:229:16*/ return compiler_sobs_sobsapi__Request{}, err_1
+				/*line std/flag/command.ergo:246:22*/ base := c.Set
+				/*line std/flag/command.ergo:246:16*/ v_2, err_1 := flag__Set{Name: path, Usage: base.Usage, Flags: base.Flags, Args: base.Args}.Parse(rest)
+				/*line std/flag/command.ergo:246:16*/ if err_1 != nil {
+					/*line std/flag/command.ergo:246:16*/ return compiler_sobs_sobsapi__Request{}, err_1
 				}
-				/*line std/flag/command.ergo:229:4*/ v := v_2
-				/*line std/flag/command.ergo:230:15*/ v_3, err_2 := c.Build(env, v)
-				/*line std/flag/command.ergo:230:15*/ if err_2 != nil {
-					/*line std/flag/command.ergo:230:15*/ return compiler_sobs_sobsapi__Request{}, err_2
+				/*line std/flag/command.ergo:246:4*/ v := v_2
+				/*line std/flag/command.ergo:247:15*/ v_3, err_2 := c.Build(env, v)
+				/*line std/flag/command.ergo:247:15*/ if err_2 != nil {
+					/*line std/flag/command.ergo:247:15*/ return compiler_sobs_sobsapi__Request{}, err_2
 				}
-				/*line std/flag/command.ergo:230:4*/ return v_3, nil
+				/*line std/flag/command.ergo:247:4*/ return v_3, nil
 			}
-			/*line std/flag/command.ergo:223:2*/ env.task.Check()
+			/*line std/flag/command.ergo:240:2*/ env.task.Check()
 		}
 	}
-	/*line std/flag/command.ergo:234:1*/ s21 := flag__ownLeafMono_i3397375663(commands)
-	/*line std/flag/command.ergo:234:1*/ switch s21.tag {
+	/*line std/flag/command.ergo:251:1*/ s21 := flag__ownLeafMono_i3397375663(commands)
+	/*line std/flag/command.ergo:251:1*/ switch s21.tag {
 	case uint8(0):
-		/*line std/flag/command.ergo:235:1*/ own := s21.as0()
-		/*line std/flag/command.ergo:236:2*/ leaf := own.Value
-		/*line std/flag/command.ergo:237:15*/ base_1 := leaf.Set
-		/*line std/flag/command.ergo:237:2*/ if (flag__Set{Name: name, Usage: base_1.Usage, Flags: base_1.Flags, Args: base_1.Args}).helpAsked(args) {
-			/*line std/flag/command.ergo:238:3*/ return compiler_sobs_sobsapi__Request{}, flag__Help{Text: flag__CommandUsageMono_i3397375663(name, usage, commands)}
+		/*line std/flag/command.ergo:252:1*/ own := s21.as0()
+		/*line std/flag/command.ergo:253:2*/ leaf := own.Value
+		/*line std/flag/command.ergo:254:15*/ base_1 := leaf.Set
+		/*line std/flag/command.ergo:254:2*/ if (flag__Set{Name: name, Usage: base_1.Usage, Flags: base_1.Flags, Args: base_1.Args}).helpAsked(args) {
+			/*line std/flag/command.ergo:255:3*/ return compiler_sobs_sobsapi__Request{}, flag__Help{Text: flag__CommandUsageMono_i3397375663(name, usage, commands)}
 		}
-		/*line std/flag/command.ergo:240:2*/ if len(args) == 0 || strings__HasPrefix(first, "-") || len(leaf.Set.Args) > 0 {
-			/*line std/flag/command.ergo:241:21*/ base_2 := leaf.Set
-			/*line std/flag/command.ergo:241:15*/ v_4, err_3 := flag__Set{Name: name, Usage: base_2.Usage, Flags: base_2.Flags, Args: base_2.Args}.Parse(args)
-			/*line std/flag/command.ergo:241:15*/ if err_3 != nil {
-				/*line std/flag/command.ergo:241:15*/ return compiler_sobs_sobsapi__Request{}, err_3
+		/*line std/flag/command.ergo:257:2*/ if len(args) == 0 || strings__HasPrefix(first, "-") || len(leaf.Set.Args) > 0 {
+			/*line std/flag/command.ergo:258:21*/ base_2 := leaf.Set
+			/*line std/flag/command.ergo:258:15*/ v_4, err_3 := flag__Set{Name: name, Usage: base_2.Usage, Flags: base_2.Flags, Args: base_2.Args}.Parse(args)
+			/*line std/flag/command.ergo:258:15*/ if err_3 != nil {
+				/*line std/flag/command.ergo:258:15*/ return compiler_sobs_sobsapi__Request{}, err_3
 			}
-			/*line std/flag/command.ergo:241:3*/ v_5 := v_4
-			/*line std/flag/command.ergo:242:14*/ v_6, err_4 := leaf.Build(env, v_5)
-			/*line std/flag/command.ergo:242:14*/ if err_4 != nil {
-				/*line std/flag/command.ergo:242:14*/ return compiler_sobs_sobsapi__Request{}, err_4
+			/*line std/flag/command.ergo:258:3*/ v_5 := v_4
+			/*line std/flag/command.ergo:259:14*/ v_6, err_4 := leaf.Build(env, v_5)
+			/*line std/flag/command.ergo:259:14*/ if err_4 != nil {
+				/*line std/flag/command.ergo:259:14*/ return compiler_sobs_sobsapi__Request{}, err_4
 			}
-			/*line std/flag/command.ergo:242:3*/ return v_6, nil
+			/*line std/flag/command.ergo:259:3*/ return v_6, nil
 		}
 	case uint8(1):
-		/*line std/flag/command.ergo:245:2*/ if (flag__Set{Name: name, Usage: usage, Flags: ([]flag__Flag{}), Args: ([]flag__ArgSpec{})}).helpAsked(args) {
-			/*line std/flag/command.ergo:246:3*/ return compiler_sobs_sobsapi__Request{}, flag__Help{Text: flag__CommandUsageMono_i3397375663(name, usage, commands)}
+		/*line std/flag/command.ergo:262:2*/ if (flag__Set{Name: name, Usage: usage, Flags: ([]flag__Flag{}), Args: ([]flag__ArgSpec{})}).helpAsked(args) {
+			/*line std/flag/command.ergo:263:3*/ return compiler_sobs_sobsapi__Request{}, flag__Help{Text: flag__CommandUsageMono_i3397375663(name, usage, commands)}
 		}
 	}
-	/*line std/flag/command.ergo:249:1*/ return compiler_sobs_sobsapi__Request{}, flag__UnknownCommand{Name: first, Known: flag__commandNamesMono_i3397375663(commands), Group: groups}
+	/*line std/flag/command.ergo:266:1*/ return compiler_sobs_sobsapi__Request{}, flag__UnknownCommand{Name: first, Known: flag__commandNamesMono_i3397375663(commands), Group: groups}
 }
 
 //line obs.go:3239
@@ -19323,7 +19323,7 @@ type dense__Opt[K any] struct {
 }
 
 func strings__Contains(s string, sub string) bool {
-	/*line std/strings/strings.ergo:84:43*/ return go__strings.Contains(s, sub)
+	/*line std/strings/strings.ergo:127:43*/ return go__strings.Contains(s, sub)
 }
 
 //line obs.go:3980
@@ -19752,83 +19752,83 @@ func (c flag__ChoiceFlag) chosen(name string, given string) (flag__item, error) 
 //line obs.go:4156
 
 func flag__ownLeaf[C any](commands []flag__Command[C]) option__Option[flag__Command[C]] {
-	/*line std/flag/command.ergo:256:1*/ for _, c := range commands {
-		/*line std/flag/command.ergo:257:2*/ if c.Name == "" && len(c.Commands) == 0 {
-			/*line std/flag/command.ergo:258:3*/ return option__Option[flag__Command[C]]{}.of0(option__Some[flag__Command[C]]{Value: c})
+	/*line std/flag/command.ergo:273:1*/ for _, c := range commands {
+		/*line std/flag/command.ergo:274:2*/ if c.Name == "" && len(c.Commands) == 0 {
+			/*line std/flag/command.ergo:275:3*/ return option__Option[flag__Command[C]]{}.of0(option__Some[flag__Command[C]]{Value: c})
 		}
 	}
-	/*line std/flag/command.ergo:261:1*/ return option__Option[flag__Command[C]]{}.of1(option__None{})
+	/*line std/flag/command.ergo:278:1*/ return option__Option[flag__Command[C]]{}.of1(option__None{})
 }
 
 //line obs.go:4160
 
 func flag__CommandUsage[C any](name string, usage string, commands []flag__Command[C]) string {
-	/*line std/flag/command.ergo:268:15*/ var if3 string
-	/*line std/flag/command.ergo:268:15*/ if name == "" {
-		/*line std/flag/command.ergo:268:31*/ if3 = "Usage:\n"
+	/*line std/flag/command.ergo:285:15*/ var if3 string
+	/*line std/flag/command.ergo:285:15*/ if name == "" {
+		/*line std/flag/command.ergo:285:31*/ if3 = "Usage:\n"
 	} else {
-		/*line std/flag/command.ergo:268:51*/ if3 = "Usage of " + name + ":\n"
+		/*line std/flag/command.ergo:285:51*/ if3 = "Usage of " + name + ":\n"
 	}
-	/*line std/flag/command.ergo:268:1*/ out := if3
-	/*line std/flag/command.ergo:269:1*/ if usage != "" {
-		/*line std/flag/command.ergo:270:2*/ out = out + usage + "\n"
+	/*line std/flag/command.ergo:285:1*/ out := if3
+	/*line std/flag/command.ergo:286:1*/ if usage != "" {
+		/*line std/flag/command.ergo:287:2*/ out = out + usage + "\n"
 	}
-	/*line std/flag/command.ergo:272:1*/ out = out + "Commands:\n"
-	/*line std/flag/command.ergo:273:1*/ out = out + flag__commandHelp[C](name, "", commands)
-	/*line std/flag/command.ergo:274:1*/ return out
+	/*line std/flag/command.ergo:289:1*/ out = out + "Commands:\n"
+	/*line std/flag/command.ergo:290:1*/ out = out + flag__commandHelp[C](name, "", commands)
+	/*line std/flag/command.ergo:291:1*/ return out
 }
 
 //line obs.go:4164
 
 func flag__commandNames[C any](commands []flag__Command[C]) []string {
-	/*line std/flag/command.ergo:302:1*/ out := []string{}
-	/*line std/flag/command.ergo:303:1*/ for _, c := range commands {
-		/*line std/flag/command.ergo:304:2*/ if c.Name != "" {
-			/*line std/flag/command.ergo:305:3*/ out = append(out, c.Name)
+	/*line std/flag/command.ergo:319:1*/ out := []string{}
+	/*line std/flag/command.ergo:320:1*/ for _, c := range commands {
+		/*line std/flag/command.ergo:321:2*/ if c.Name != "" {
+			/*line std/flag/command.ergo:322:3*/ out = append(out, c.Name)
 		}
 	}
-	/*line std/flag/command.ergo:308:1*/ return out
+	/*line std/flag/command.ergo:325:1*/ return out
 }
 
 //line obs.go:4166
 
 func flag__ownLeafMono_i3397375663(commands []flag__Command[compiler_sobs_sobsapi__Request]) option__Option[flag__Command[compiler_sobs_sobsapi__Request]] {
-	/*line std/flag/command.ergo:256:1*/ for _, c := range commands {
-		/*line std/flag/command.ergo:257:2*/ if c.Name == "" && len(c.Commands) == 0 {
-			/*line std/flag/command.ergo:258:3*/ return option__Option[flag__Command[compiler_sobs_sobsapi__Request]]{}.of0(option__Some[flag__Command[compiler_sobs_sobsapi__Request]]{Value: c})
+	/*line std/flag/command.ergo:273:1*/ for _, c := range commands {
+		/*line std/flag/command.ergo:274:2*/ if c.Name == "" && len(c.Commands) == 0 {
+			/*line std/flag/command.ergo:275:3*/ return option__Option[flag__Command[compiler_sobs_sobsapi__Request]]{}.of0(option__Some[flag__Command[compiler_sobs_sobsapi__Request]]{Value: c})
 		}
 	}
-	/*line std/flag/command.ergo:261:1*/ return option__Option[flag__Command[compiler_sobs_sobsapi__Request]]{}.of1(option__None{})
+	/*line std/flag/command.ergo:278:1*/ return option__Option[flag__Command[compiler_sobs_sobsapi__Request]]{}.of1(option__None{})
 }
 
 //line obs.go:4168
 
 func flag__CommandUsageMono_i3397375663(name string, usage string, commands []flag__Command[compiler_sobs_sobsapi__Request]) string {
-	/*line std/flag/command.ergo:268:15*/ var if3 string
-	/*line std/flag/command.ergo:268:15*/ if name == "" {
-		/*line std/flag/command.ergo:268:31*/ if3 = "Usage:\n"
+	/*line std/flag/command.ergo:285:15*/ var if3 string
+	/*line std/flag/command.ergo:285:15*/ if name == "" {
+		/*line std/flag/command.ergo:285:31*/ if3 = "Usage:\n"
 	} else {
-		/*line std/flag/command.ergo:268:51*/ if3 = "Usage of " + name + ":\n"
+		/*line std/flag/command.ergo:285:51*/ if3 = "Usage of " + name + ":\n"
 	}
-	/*line std/flag/command.ergo:268:1*/ out := if3
-	/*line std/flag/command.ergo:269:1*/ if usage != "" {
-		/*line std/flag/command.ergo:270:2*/ out = out + usage + "\n"
+	/*line std/flag/command.ergo:285:1*/ out := if3
+	/*line std/flag/command.ergo:286:1*/ if usage != "" {
+		/*line std/flag/command.ergo:287:2*/ out = out + usage + "\n"
 	}
-	/*line std/flag/command.ergo:272:1*/ out = out + "Commands:\n"
-	/*line std/flag/command.ergo:273:1*/ out = out + flag__commandHelpMono_i3397375663(name, "", commands)
-	/*line std/flag/command.ergo:274:1*/ return out
+	/*line std/flag/command.ergo:289:1*/ out = out + "Commands:\n"
+	/*line std/flag/command.ergo:290:1*/ out = out + flag__commandHelpMono_i3397375663(name, "", commands)
+	/*line std/flag/command.ergo:291:1*/ return out
 }
 
 //line obs.go:4170
 
 func flag__commandNamesMono_i3397375663(commands []flag__Command[compiler_sobs_sobsapi__Request]) []string {
-	/*line std/flag/command.ergo:302:1*/ out := []string{}
-	/*line std/flag/command.ergo:303:1*/ for _, c := range commands {
-		/*line std/flag/command.ergo:304:2*/ if c.Name != "" {
-			/*line std/flag/command.ergo:305:3*/ out = append(out, c.Name)
+	/*line std/flag/command.ergo:319:1*/ out := []string{}
+	/*line std/flag/command.ergo:320:1*/ for _, c := range commands {
+		/*line std/flag/command.ergo:321:2*/ if c.Name != "" {
+			/*line std/flag/command.ergo:322:3*/ out = append(out, c.Name)
 		}
 	}
-	/*line std/flag/command.ergo:308:1*/ return out
+	/*line std/flag/command.ergo:325:1*/ return out
 }
 
 //line obs.go:4172
@@ -20707,20 +20707,20 @@ func ergo__slices__FilterMapKnown[T any, U any](env *ergo__Env, xs []T, f func(T
 //line obs.go:4364
 
 func slices__Transform[T any, U any](env *ergo__Env, xs []T, f func(*ergo__Env, T) (U, error)) ([]U, error) {
-	/*line std/slices/slices.ergo:712:1*/ env.task.Check()
-	/*line std/slices/slices.ergo:713:1*/ return collections__Map[T, U](env, xs, f)
+	/*line std/slices/slices.ergo:724:1*/ env.task.Check()
+	/*line std/slices/slices.ergo:725:1*/ return collections__Map[T, U](env, xs, f)
 }
 
 //line obs.go:4368
 
 func ergo__slices__TransformKnown[T any, U any](env *ergo__Env, xs []T, f func(T) U) ([]U, error) {
-	/*line std/slices/slices.ergo:713:1*/ {
-		/*line std/slices/slices.ergo:713:1*/ out_inls0 := []U{}
-		/*line std/slices/slices.ergo:713:1*/ for _, x_inls0 := range xs {
-			/*line std/slices/slices.ergo:713:1*/ out_inls0 = append(out_inls0, f(x_inls0))
-			/*line std/slices/slices.ergo:713:1*/ env.task.Check()
+	/*line std/slices/slices.ergo:725:1*/ {
+		/*line std/slices/slices.ergo:725:1*/ out_inls0 := []U{}
+		/*line std/slices/slices.ergo:725:1*/ for _, x_inls0 := range xs {
+			/*line std/slices/slices.ergo:725:1*/ out_inls0 = append(out_inls0, f(x_inls0))
+			/*line std/slices/slices.ergo:725:1*/ env.task.Check()
 		}
-		/*line std/slices/slices.ergo:713:1*/ return out_inls0, nil
+		/*line std/slices/slices.ergo:725:1*/ return out_inls0, nil
 	}
 }
 
@@ -20738,13 +20738,13 @@ func ergo__CloneSlice_71(v []compiler_scheck_sload__Unit) []compiler_scheck_sloa
 }
 
 func slices__Repeat_1[T any](xs []T, n int) []T {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[T](slices.Clip[[]T, T](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[T](slices.Clip[[]T, T](xs), n)
 }
 
 //line obs.go:4385
 
 func slices__RepeatMono_i3365180733(xs []bool, n int) []bool {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](xs), n)
 }
 
 //line obs.go:4387
@@ -20754,8 +20754,8 @@ func ergo__textcompiler_snativert__MalformedRow(v compiler_snativert__MalformedR
 }
 
 func slices__TransformMono_i4048744345(env *ergo__Env, xs []compiler_scheck_sexpr__Dep, f func(*ergo__Env, compiler_scheck_sexpr__Dep) (compiler_scheck_sexpr__Dep, error)) ([]compiler_scheck_sexpr__Dep, error) {
-	/*line std/slices/slices.ergo:712:1*/ env.task.Check()
-	/*line std/slices/slices.ergo:713:1*/ return collections__MapMono_i4048744345(env, xs, f)
+	/*line std/slices/slices.ergo:724:1*/ env.task.Check()
+	/*line std/slices/slices.ergo:725:1*/ return collections__MapMono_i4048744345(env, xs, f)
 }
 
 //line obs.go:4393
@@ -21003,19 +21003,19 @@ func ergo__CloneSlice_144(v []compiler_sobjfmt__linkIn) []compiler_sobjfmt__link
 }
 
 func slices__Clone_3[T any](xs []T) []T {
-	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[T](slices.Clip[[]T, T](xs))
+	/*line std/slices/slices.ergo:524:28*/ return ergo.SlicesClone[T](slices.Clip[[]T, T](xs))
 }
 
 //line obs.go:4633
 
 func slices__CloneMono_1_i3365180733(xs []bool) []bool {
-	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[bool](slices.Clip[[]bool, bool](xs))
+	/*line std/slices/slices.ergo:524:28*/ return ergo.SlicesClone[bool](slices.Clip[[]bool, bool](xs))
 }
 
 //line obs.go:4635
 
 func slices__CloneMono_1_i2515107422(xs []int) []int {
-	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[int](slices.Clip[[]int, int](xs))
+	/*line std/slices/slices.ergo:524:28*/ return ergo.SlicesClone[int](slices.Clip[[]int, int](xs))
 }
 
 //line obs.go:4637
@@ -21305,79 +21305,79 @@ func flag__entry(f flag__Flag) string {
 //line obs.go:4656
 
 func flag__commandHelp[C any](name string, prefix string, commands []flag__Command[C]) string {
-	/*line std/flag/command.ergo:281:1*/ var out_1 ergo.StrBuf
-	/*line std/flag/command.ergo:281:1*/ ergo.StrSet(&out_1, "")
-	/*line std/flag/command.ergo:282:1*/ for _, c := range commands {
-		/*line std/flag/command.ergo:283:13*/ var if5 string
-		/*line std/flag/command.ergo:283:13*/ if c.Name == "" {
-			/*line std/flag/command.ergo:283:31*/ if5 = prefix
+	/*line std/flag/command.ergo:298:1*/ var out_1 ergo.StrBuf
+	/*line std/flag/command.ergo:298:1*/ ergo.StrSet(&out_1, "")
+	/*line std/flag/command.ergo:299:1*/ for _, c := range commands {
+		/*line std/flag/command.ergo:300:13*/ var if5 string
+		/*line std/flag/command.ergo:300:13*/ if c.Name == "" {
+			/*line std/flag/command.ergo:300:31*/ if5 = prefix
 		} else {
-			/*line std/flag/command.ergo:283:45*/ if prefix == "" {
-				/*line std/flag/command.ergo:283:63*/ if5 = c.Name
+			/*line std/flag/command.ergo:300:45*/ if prefix == "" {
+				/*line std/flag/command.ergo:300:63*/ if5 = c.Name
 			} else {
-				/*line std/flag/command.ergo:283:79*/ if5 = prefix + " " + c.Name
+				/*line std/flag/command.ergo:300:79*/ if5 = prefix + " " + c.Name
 			}
 		}
-		/*line std/flag/command.ergo:283:2*/ path := if5
-		/*line std/flag/command.ergo:284:14*/ var if7 string
-		/*line std/flag/command.ergo:284:14*/ if path == "" {
-			/*line std/flag/command.ergo:284:30*/ if7 = name
+		/*line std/flag/command.ergo:300:2*/ path := if5
+		/*line std/flag/command.ergo:301:14*/ var if7 string
+		/*line std/flag/command.ergo:301:14*/ if path == "" {
+			/*line std/flag/command.ergo:301:30*/ if7 = name
 		} else {
-			/*line std/flag/command.ergo:284:44*/ if7 = path
+			/*line std/flag/command.ergo:301:44*/ if7 = path
 		}
-		/*line std/flag/command.ergo:284:2*/ shown := if7
-		/*line std/flag/command.ergo:285:2*/ part := "  "
-		/*line std/flag/command.ergo:285:2*/ part_1 := shown
-		/*line std/flag/command.ergo:285:2*/ part_2 := "\n    \t"
-		/*line std/flag/command.ergo:285:2*/ part_3 := c.Usage
-		/*line std/flag/command.ergo:285:2*/ part_4 := "\n"
-		/*line std/flag/command.ergo:285:2*/ ergo.StrCat(&out_1, part)
-		/*line std/flag/command.ergo:285:2*/ ergo.StrCat(&out_1, part_1)
-		/*line std/flag/command.ergo:285:2*/ ergo.StrCat(&out_1, part_2)
-		/*line std/flag/command.ergo:285:2*/ ergo.StrCat(&out_1, part_3)
-		/*line std/flag/command.ergo:285:2*/ ergo.StrCat(&out_1, part_4)
-		/*line std/flag/command.ergo:286:2*/ ergo.StrCat(&out_1, flag__commandHelp[C](name, path, c.Commands))
+		/*line std/flag/command.ergo:301:2*/ shown := if7
+		/*line std/flag/command.ergo:302:2*/ part := "  "
+		/*line std/flag/command.ergo:302:2*/ part_1 := shown
+		/*line std/flag/command.ergo:302:2*/ part_2 := "\n    \t"
+		/*line std/flag/command.ergo:302:2*/ part_3 := c.Usage
+		/*line std/flag/command.ergo:302:2*/ part_4 := "\n"
+		/*line std/flag/command.ergo:302:2*/ ergo.StrCat(&out_1, part)
+		/*line std/flag/command.ergo:302:2*/ ergo.StrCat(&out_1, part_1)
+		/*line std/flag/command.ergo:302:2*/ ergo.StrCat(&out_1, part_2)
+		/*line std/flag/command.ergo:302:2*/ ergo.StrCat(&out_1, part_3)
+		/*line std/flag/command.ergo:302:2*/ ergo.StrCat(&out_1, part_4)
+		/*line std/flag/command.ergo:303:2*/ ergo.StrCat(&out_1, flag__commandHelp[C](name, path, c.Commands))
 	}
-	/*line std/flag/command.ergo:288:1*/ return ergo.StrGet(&out_1)
+	/*line std/flag/command.ergo:305:1*/ return ergo.StrGet(&out_1)
 }
 
 //line obs.go:4660
 
 func flag__commandHelpMono_i3397375663(name string, prefix string, commands []flag__Command[compiler_sobs_sobsapi__Request]) string {
-	/*line std/flag/command.ergo:281:1*/ var out_1 ergo.StrBuf
-	/*line std/flag/command.ergo:281:1*/ ergo.StrSet(&out_1, "")
-	/*line std/flag/command.ergo:282:1*/ for _, c := range commands {
-		/*line std/flag/command.ergo:283:13*/ var if5 string
-		/*line std/flag/command.ergo:283:13*/ if c.Name == "" {
-			/*line std/flag/command.ergo:283:31*/ if5 = prefix
+	/*line std/flag/command.ergo:298:1*/ var out_1 ergo.StrBuf
+	/*line std/flag/command.ergo:298:1*/ ergo.StrSet(&out_1, "")
+	/*line std/flag/command.ergo:299:1*/ for _, c := range commands {
+		/*line std/flag/command.ergo:300:13*/ var if5 string
+		/*line std/flag/command.ergo:300:13*/ if c.Name == "" {
+			/*line std/flag/command.ergo:300:31*/ if5 = prefix
 		} else {
-			/*line std/flag/command.ergo:283:45*/ if prefix == "" {
-				/*line std/flag/command.ergo:283:63*/ if5 = c.Name
+			/*line std/flag/command.ergo:300:45*/ if prefix == "" {
+				/*line std/flag/command.ergo:300:63*/ if5 = c.Name
 			} else {
-				/*line std/flag/command.ergo:283:79*/ if5 = prefix + " " + c.Name
+				/*line std/flag/command.ergo:300:79*/ if5 = prefix + " " + c.Name
 			}
 		}
-		/*line std/flag/command.ergo:283:2*/ path := if5
-		/*line std/flag/command.ergo:284:14*/ var if7 string
-		/*line std/flag/command.ergo:284:14*/ if path == "" {
-			/*line std/flag/command.ergo:284:30*/ if7 = name
+		/*line std/flag/command.ergo:300:2*/ path := if5
+		/*line std/flag/command.ergo:301:14*/ var if7 string
+		/*line std/flag/command.ergo:301:14*/ if path == "" {
+			/*line std/flag/command.ergo:301:30*/ if7 = name
 		} else {
-			/*line std/flag/command.ergo:284:44*/ if7 = path
+			/*line std/flag/command.ergo:301:44*/ if7 = path
 		}
-		/*line std/flag/command.ergo:284:2*/ shown := if7
-		/*line std/flag/command.ergo:285:2*/ part := "  "
-		/*line std/flag/command.ergo:285:2*/ part_1 := shown
-		/*line std/flag/command.ergo:285:2*/ part_2 := "\n    \t"
-		/*line std/flag/command.ergo:285:2*/ part_3 := c.Usage
-		/*line std/flag/command.ergo:285:2*/ part_4 := "\n"
-		/*line std/flag/command.ergo:285:2*/ ergo.StrCat(&out_1, part)
-		/*line std/flag/command.ergo:285:2*/ ergo.StrCat(&out_1, part_1)
-		/*line std/flag/command.ergo:285:2*/ ergo.StrCat(&out_1, part_2)
-		/*line std/flag/command.ergo:285:2*/ ergo.StrCat(&out_1, part_3)
-		/*line std/flag/command.ergo:285:2*/ ergo.StrCat(&out_1, part_4)
-		/*line std/flag/command.ergo:286:2*/ ergo.StrCat(&out_1, flag__commandHelpMono_i3397375663(name, path, c.Commands))
+		/*line std/flag/command.ergo:301:2*/ shown := if7
+		/*line std/flag/command.ergo:302:2*/ part := "  "
+		/*line std/flag/command.ergo:302:2*/ part_1 := shown
+		/*line std/flag/command.ergo:302:2*/ part_2 := "\n    \t"
+		/*line std/flag/command.ergo:302:2*/ part_3 := c.Usage
+		/*line std/flag/command.ergo:302:2*/ part_4 := "\n"
+		/*line std/flag/command.ergo:302:2*/ ergo.StrCat(&out_1, part)
+		/*line std/flag/command.ergo:302:2*/ ergo.StrCat(&out_1, part_1)
+		/*line std/flag/command.ergo:302:2*/ ergo.StrCat(&out_1, part_2)
+		/*line std/flag/command.ergo:302:2*/ ergo.StrCat(&out_1, part_3)
+		/*line std/flag/command.ergo:302:2*/ ergo.StrCat(&out_1, part_4)
+		/*line std/flag/command.ergo:303:2*/ ergo.StrCat(&out_1, flag__commandHelpMono_i3397375663(name, path, c.Commands))
 	}
-	/*line std/flag/command.ergo:288:1*/ return ergo.StrGet(&out_1)
+	/*line std/flag/command.ergo:305:1*/ return ergo.StrGet(&out_1)
 }
 
 //line obs.go:4662
@@ -21621,13 +21621,13 @@ func slices__ContainsMono_i398550328(xs []string, x string) bool {
 //line obs.go:4698
 
 func slices__CloneMono_1_i848563180(xs []uint32) []uint32 {
-	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[uint32](slices.Clip[[]uint32, uint32](xs))
+	/*line std/slices/slices.ergo:524:28*/ return ergo.SlicesClone[uint32](slices.Clip[[]uint32, uint32](xs))
 }
 
 //line obs.go:4700
 
 func slices__CloneMono_1_i398550328(xs []string) []string {
-	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[string](slices.Clip[[]string, string](xs))
+	/*line std/slices/slices.ergo:524:28*/ return ergo.SlicesClone[string](slices.Clip[[]string, string](xs))
 }
 
 //line obs.go:4702
@@ -21706,7 +21706,7 @@ func ergo__slices__AnyKnown[T any](env *ergo__Env, xs []T, accept func(T) bool) 
 //line obs.go:4731
 
 func slices__RepeatMono_i3886911731(xs [][]compiler_scheck_smodcheck__Finding, n int) [][]compiler_scheck_smodcheck__Finding {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[[]compiler_scheck_smodcheck__Finding](slices.Clip[[][]compiler_scheck_smodcheck__Finding, []compiler_scheck_smodcheck__Finding](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[[]compiler_scheck_smodcheck__Finding](slices.Clip[[][]compiler_scheck_smodcheck__Finding, []compiler_scheck_smodcheck__Finding](xs), n)
 }
 
 //line obs.go:4733
@@ -21718,7 +21718,7 @@ func ergo__ClonePackage(v compiler_scheck_stask__Package) compiler_scheck_stask_
 }
 
 func slices__RepeatMono_i2515107422(xs []int, n int) []int {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[int](slices.Clip[[]int, int](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[int](slices.Clip[[]int, int](xs), n)
 }
 
 //line obs.go:4741
@@ -21755,14 +21755,14 @@ func slices__AnyMono_i3266157706(env *ergo__Env, xs []option__Option[compiler_sc
 //line obs.go:4748
 
 func slices__RepeatMono_i2250519538(xs []option__Option[compiler_scheck_sload__Typed], n int) []option__Option[compiler_scheck_sload__Typed] {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[option__Option[compiler_scheck_sload__Typed]](slices.Clip[[]option__Option[compiler_scheck_sload__Typed], option__Option[compiler_scheck_sload__Typed]](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[option__Option[compiler_scheck_sload__Typed]](slices.Clip[[]option__Option[compiler_scheck_sload__Typed], option__Option[compiler_scheck_sload__Typed]](xs), n)
 }
 
 //line obs.go:4750
 
 func slices__TransformMono_i3537834703(env *ergo__Env, xs [][]compiler_scheck_smodcheck__Finding, f func(*ergo__Env, []compiler_scheck_smodcheck__Finding) ([]compiler_scheck_smodcheck__Finding, error)) ([][]compiler_scheck_smodcheck__Finding, error) {
-	/*line std/slices/slices.ergo:712:1*/ env.task.Check()
-	/*line std/slices/slices.ergo:713:1*/ return collections__MapMono_i3537834703(env, xs, f)
+	/*line std/slices/slices.ergo:724:1*/ env.task.Check()
+	/*line std/slices/slices.ergo:725:1*/ return collections__MapMono_i3537834703(env, xs, f)
 }
 
 //line obs.go:4752
@@ -22739,7 +22739,7 @@ func ergo__compiler_ssyntax__tabtokenHabitFill(i int, a0 uint8) int {
 }
 
 func strings__IndexByte(s string, c uint8) int {
-	/*line std/strings/strings.ergo:71:39*/ return go__strings.IndexByte(s, c)
+	/*line std/strings/strings.ergo:114:39*/ return go__strings.IndexByte(s, c)
 }
 
 //line obs.go:4953
@@ -22764,39 +22764,39 @@ func compiler_scheck_sload__Imported(env *ergo__Env, queue0 []string, held []str
 //line obs.go:4960
 
 func slices__TransformMono_i3028286279(env *ergo__Env, xs []compiler_scheck_smodcheck__Finding, f func(*ergo__Env, compiler_scheck_smodcheck__Finding) (compiler_scheck_smodcheck__Finding, error)) ([]compiler_scheck_smodcheck__Finding, error) {
-	/*line std/slices/slices.ergo:712:1*/ env.task.Check()
-	/*line std/slices/slices.ergo:713:1*/ return collections__MapMono_i3028286279(env, xs, f)
+	/*line std/slices/slices.ergo:724:1*/ env.task.Check()
+	/*line std/slices/slices.ergo:725:1*/ return collections__MapMono_i3028286279(env, xs, f)
 }
 
 //line obs.go:4962
 
 func slices__Filter[T any](env *ergo__Env, xs []T, keep func(*ergo__Env, T) (bool, error)) ([]T, error) {
-	/*line std/slices/slices.ergo:735:1*/ env.task.Check()
-	/*line std/slices/slices.ergo:736:1*/ out := []T{}
-	/*line std/slices/slices.ergo:737:1*/ for _, x := range xs {
-		/*line std/slices/slices.ergo:738:9*/ v, err := keep(env, x)
-		/*line std/slices/slices.ergo:738:9*/ if err != nil {
-			/*line std/slices/slices.ergo:738:9*/ return nil, err
+	/*line std/slices/slices.ergo:747:1*/ env.task.Check()
+	/*line std/slices/slices.ergo:748:1*/ out := []T{}
+	/*line std/slices/slices.ergo:749:1*/ for _, x := range xs {
+		/*line std/slices/slices.ergo:750:9*/ v, err := keep(env, x)
+		/*line std/slices/slices.ergo:750:9*/ if err != nil {
+			/*line std/slices/slices.ergo:750:9*/ return nil, err
 		}
-		/*line std/slices/slices.ergo:738:9*/ if v {
-			/*line std/slices/slices.ergo:739:3*/ out = append(out, x)
+		/*line std/slices/slices.ergo:750:9*/ if v {
+			/*line std/slices/slices.ergo:751:3*/ out = append(out, x)
 		}
-		/*line std/slices/slices.ergo:737:1*/ env.task.Check()
+		/*line std/slices/slices.ergo:749:1*/ env.task.Check()
 	}
-	/*line std/slices/slices.ergo:742:1*/ return out, nil
+	/*line std/slices/slices.ergo:754:1*/ return out, nil
 }
 
 //line obs.go:4966
 
 func ergo__slices__FilterKnown[T any](env *ergo__Env, xs []T, keep func(T) bool) ([]T, error) {
-	/*line std/slices/slices.ergo:736:1*/ out := []T{}
-	/*line std/slices/slices.ergo:737:1*/ for _, x := range xs {
-		/*line std/slices/slices.ergo:738:2*/ if keep(x) {
-			/*line std/slices/slices.ergo:739:3*/ out = append(out, x)
+	/*line std/slices/slices.ergo:748:1*/ out := []T{}
+	/*line std/slices/slices.ergo:749:1*/ for _, x := range xs {
+		/*line std/slices/slices.ergo:750:2*/ if keep(x) {
+			/*line std/slices/slices.ergo:751:3*/ out = append(out, x)
 		}
-		/*line std/slices/slices.ergo:737:1*/ env.task.Check()
+		/*line std/slices/slices.ergo:749:1*/ env.task.Check()
 	}
-	/*line std/slices/slices.ergo:742:1*/ return out, nil
+	/*line std/slices/slices.ergo:754:1*/ return out, nil
 }
 
 //line obs.go:4970
@@ -24208,7 +24208,7 @@ func dense__ColPushMono_i82272682(c *dense__Col[compiler_scheck_sstore__PNode, d
 //line obs.go:5475
 
 func slices__RepeatMono_i429781723(xs []uint8, n int) []uint8 {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[uint8](slices.Clip[[]uint8, uint8](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[uint8](slices.Clip[[]uint8, uint8](xs), n)
 }
 
 //line obs.go:5477
@@ -24883,7 +24883,7 @@ func ergo__CloneAmd64Asm(v compiler_sobjfmt__Amd64Asm) compiler_sobjfmt__Amd64As
 }
 
 func slices__RepeatMono_i848563180(xs []uint32, n int) []uint32 {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](xs), n)
 }
 
 //line obs.go:5611
@@ -25799,11 +25799,11 @@ func (cf compiler_scheck_sdiag__capFile) mutCaptures(n dense__ID[compiler_ssynta
 //line obs.go:5805
 
 func strings__AfterLast(s string, sep string) string {
-	/*line std/strings/strings.ergo:172:1*/ i := strings__LastIndex(s, sep)
-	/*line std/strings/strings.ergo:173:1*/ if sep == "" || i < 0 {
-		/*line std/strings/strings.ergo:174:2*/ return s
+	/*line std/strings/strings.ergo:215:1*/ i := strings__LastIndex(s, sep)
+	/*line std/strings/strings.ergo:216:1*/ if sep == "" || i < 0 {
+		/*line std/strings/strings.ergo:217:2*/ return s
 	}
-	/*line std/strings/strings.ergo:176:1*/ return s[i+len(sep) : len(s)]
+	/*line std/strings/strings.ergo:219:1*/ return s[i+len(sep) : len(s)]
 }
 
 //line obs.go:5807
@@ -26563,13 +26563,13 @@ func strconv__FormatInt(n int64, base strconv__Base) string {
 //line obs.go:6079
 
 func strings__ContainsRune(s string, r int32) bool {
-	/*line std/strings/strings.ergo:117:43*/ return go__strings.ContainsRune(s, r)
+	/*line std/strings/strings.ergo:160:43*/ return go__strings.ContainsRune(s, r)
 }
 
 //line obs.go:6081
 
 func strings__ToUpper(s string) string {
-	/*line std/strings/strings.ergo:64:32*/ return go__strings.ToUpper(s)
+	/*line std/strings/strings.ergo:107:32*/ return go__strings.ToUpper(s)
 }
 
 //line obs.go:6083
@@ -26828,43 +26828,43 @@ func dense__SideSideOfMono_i3848774760(s dense__Side[compiler_scheck_sstore__TKe
 //line obs.go:6159
 
 func slices__Equal_2[T comparable](a []T, b []T) bool {
-	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
-		/*line std/slices/slices.ergo:663:2*/ return false
+	/*line std/slices/slices.ergo:674:1*/ if len(a) != len(b) {
+		/*line std/slices/slices.ergo:675:2*/ return false
 	}
-	/*line std/slices/slices.ergo:665:1*/ for i, x := range a {
-		/*line std/slices/slices.ergo:666:2*/ if x != b[i] {
-			/*line std/slices/slices.ergo:667:3*/ return false
+	/*line std/slices/slices.ergo:677:1*/ for i, x := range a {
+		/*line std/slices/slices.ergo:678:2*/ if x != b[i] {
+			/*line std/slices/slices.ergo:679:3*/ return false
 		}
 	}
-	/*line std/slices/slices.ergo:670:1*/ return true
+	/*line std/slices/slices.ergo:682:1*/ return true
 }
 
 //line obs.go:6161
 
 func slices__EqualMono_1_i3365180733(a []bool, b []bool) bool {
-	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
-		/*line std/slices/slices.ergo:663:2*/ return false
+	/*line std/slices/slices.ergo:674:1*/ if len(a) != len(b) {
+		/*line std/slices/slices.ergo:675:2*/ return false
 	}
-	/*line std/slices/slices.ergo:665:1*/ for i, x := range a {
-		/*line std/slices/slices.ergo:666:2*/ if x != b[i] {
-			/*line std/slices/slices.ergo:667:3*/ return false
+	/*line std/slices/slices.ergo:677:1*/ for i, x := range a {
+		/*line std/slices/slices.ergo:678:2*/ if x != b[i] {
+			/*line std/slices/slices.ergo:679:3*/ return false
 		}
 	}
-	/*line std/slices/slices.ergo:670:1*/ return true
+	/*line std/slices/slices.ergo:682:1*/ return true
 }
 
 //line obs.go:6163
 
 func slices__EqualMono_1_i4234429221(a []compiler_scheck_sstore__FunctionMember, b []compiler_scheck_sstore__FunctionMember) bool {
-	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
-		/*line std/slices/slices.ergo:663:2*/ return false
+	/*line std/slices/slices.ergo:674:1*/ if len(a) != len(b) {
+		/*line std/slices/slices.ergo:675:2*/ return false
 	}
-	/*line std/slices/slices.ergo:665:1*/ for i, x := range a {
-		/*line std/slices/slices.ergo:666:2*/ if x != b[i] {
-			/*line std/slices/slices.ergo:667:3*/ return false
+	/*line std/slices/slices.ergo:677:1*/ for i, x := range a {
+		/*line std/slices/slices.ergo:678:2*/ if x != b[i] {
+			/*line std/slices/slices.ergo:679:3*/ return false
 		}
 	}
-	/*line std/slices/slices.ergo:670:1*/ return true
+	/*line std/slices/slices.ergo:682:1*/ return true
 }
 
 //line obs.go:6165
@@ -27077,19 +27077,19 @@ func slices__WithCapacityMono_i2989420625(n int) []dense__Opt[compiler_scheck_ss
 //line obs.go:6225
 
 func slices__RepeatMono_i746773805(xs []dense__Opt[compiler_ssyntax__Node], n int) []dense__Opt[compiler_ssyntax__Node] {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[dense__Opt[compiler_ssyntax__Node]](slices.Clip[[]dense__Opt[compiler_ssyntax__Node], dense__Opt[compiler_ssyntax__Node]](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[dense__Opt[compiler_ssyntax__Node]](slices.Clip[[]dense__Opt[compiler_ssyntax__Node], dense__Opt[compiler_ssyntax__Node]](xs), n)
 }
 
 //line obs.go:6227
 
 func slices__RepeatMono_i472141720(xs []dense__Opt[compiler_scheck_sstore__TKey], n int) []dense__Opt[compiler_scheck_sstore__TKey] {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[dense__Opt[compiler_scheck_sstore__TKey]](slices.Clip[[]dense__Opt[compiler_scheck_sstore__TKey], dense__Opt[compiler_scheck_sstore__TKey]](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[dense__Opt[compiler_scheck_sstore__TKey]](slices.Clip[[]dense__Opt[compiler_scheck_sstore__TKey], dense__Opt[compiler_scheck_sstore__TKey]](xs), n)
 }
 
 //line obs.go:6229
 
 func slices__RepeatMono_i398550328(xs []string, n int) []string {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[string](slices.Clip[[]string, string](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[string](slices.Clip[[]string, string](xs), n)
 }
 
 //line obs.go:6231
@@ -27402,7 +27402,7 @@ func dense__nextMono_i2183611865(n int) dense__ID[compiler_scheck_sstore__Functi
 //line obs.go:6301
 
 func slices__CloneMono_1_i2106431708(xs []compiler_scheck_sstore__BodyMeter) []compiler_scheck_sstore__BodyMeter {
-	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[compiler_scheck_sstore__BodyMeter](slices.Clip[[]compiler_scheck_sstore__BodyMeter, compiler_scheck_sstore__BodyMeter](xs))
+	/*line std/slices/slices.ergo:524:28*/ return ergo.SlicesClone[compiler_scheck_sstore__BodyMeter](slices.Clip[[]compiler_scheck_sstore__BodyMeter, compiler_scheck_sstore__BodyMeter](xs))
 }
 
 //line obs.go:6303
@@ -27640,7 +27640,7 @@ func slices__WithCapacityMono_i1298541596(n int) []dense__ID[compiler_scheck_sst
 //line obs.go:6469
 
 func slices__CloneMono_1_i1298541596(xs []dense__ID[compiler_scheck_sstore__TKey]) []dense__ID[compiler_scheck_sstore__TKey] {
-	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[dense__ID[compiler_scheck_sstore__TKey]](slices.Clip[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](xs))
+	/*line std/slices/slices.ergo:524:28*/ return ergo.SlicesClone[dense__ID[compiler_scheck_sstore__TKey]](slices.Clip[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](xs))
 }
 
 //line obs.go:6471
@@ -27949,15 +27949,15 @@ func dense__ColSetOfMono_i1795292127(c *dense__Col[dense__Str, dense__Opt[compil
 //line obs.go:6585
 
 func slices__EqualMono_1_i1298541596(a []dense__ID[compiler_scheck_sstore__TKey], b []dense__ID[compiler_scheck_sstore__TKey]) bool {
-	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
-		/*line std/slices/slices.ergo:663:2*/ return false
+	/*line std/slices/slices.ergo:674:1*/ if len(a) != len(b) {
+		/*line std/slices/slices.ergo:675:2*/ return false
 	}
-	/*line std/slices/slices.ergo:665:1*/ for i, x := range a {
-		/*line std/slices/slices.ergo:666:2*/ if x != b[i] {
-			/*line std/slices/slices.ergo:667:3*/ return false
+	/*line std/slices/slices.ergo:677:1*/ for i, x := range a {
+		/*line std/slices/slices.ergo:678:2*/ if x != b[i] {
+			/*line std/slices/slices.ergo:679:3*/ return false
 		}
 	}
-	/*line std/slices/slices.ergo:670:1*/ return true
+	/*line std/slices/slices.ergo:682:1*/ return true
 }
 
 //line obs.go:6587
@@ -28001,7 +28001,7 @@ func ergo__CloneSlice_57(v []compiler_scheck_sexpr__claimCandidate) []compiler_s
 }
 
 func strings__IndexAny(s string, chars string) int {
-	/*line std/strings/strings.ergo:77:44*/ return go__strings.IndexAny(s, chars)
+	/*line std/strings/strings.ergo:120:44*/ return go__strings.IndexAny(s, chars)
 }
 
 //line obs.go:6615
@@ -28446,7 +28446,7 @@ func compiler_scheck_sexpr__appendRowElems(s compiler_scheck_sstore__Store, out 
 //line obs.go:6703
 
 func slices__CloneMono_1_i3954013656(xs []compiler_scheck_sexpr__claimCandidate) []compiler_scheck_sexpr__claimCandidate {
-	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[compiler_scheck_sexpr__claimCandidate](slices.Clip[[]compiler_scheck_sexpr__claimCandidate, compiler_scheck_sexpr__claimCandidate](xs))
+	/*line std/slices/slices.ergo:524:28*/ return ergo.SlicesClone[compiler_scheck_sexpr__claimCandidate](slices.Clip[[]compiler_scheck_sexpr__claimCandidate, compiler_scheck_sexpr__claimCandidate](xs))
 }
 
 //line obs.go:6705

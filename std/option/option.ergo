@@ -123,6 +123,14 @@ law MapOrMatchesOption(o Option[int], fallback int) {
 	}
 }
 
+// OptionMapAndFoldAgree: Map keeps None and on Some applies f once, and
+// Fold keeps None's init and on Some folds f once over the value.
+law OptionMapAndFoldAgree(x int, y int) {
+	let some Option[int] = Some[int]{Value: x}
+	let absent Option[int] = None
+	some.Map(func(v int) int { v*2 + y }) == Some[int]{Value: x*2 + y} && some.Fold(y, func(acc int, v int) int { acc + v }) == x+y && absent.Map(func(v int) int { v + y }) == absent && absent.Fold(y, func(acc int, v int) int { acc + v }) == y
+}
+
 // OrFailIsMatch: OrFail is Some's value, or fails with exactly the
 // failure given, on None.
 law OrFailIsMatch(o Option[int], n int) {

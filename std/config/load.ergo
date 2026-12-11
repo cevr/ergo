@@ -162,6 +162,22 @@ func LoadSecret[T wire](s Spec) Redacted[T] fails Unreadable | Malformed | wired
 	NewRedacted(try Load[T](s))
 }
 
+// lawSecret is the record LoadSecretRedactsValue loads.
+type lawSecret { Token string }
+
+// LoadSecretRedactsValue: LoadSecret loads the value its defaults layer
+// holds, and Reveal, the one read of a secret, gives exactly it.
+law LoadSecretRedactsValue(raw string) {
+	let spec = Spec{Prefix: "T", Flags: NoFlags(), Files: []File{}, Defaults: DefaultsOf(lawSecret{Token: raw})}
+	let got = with context { Config: NewMemory(Map[string, string]{}, Map[string, string]{}) } {
+		LoadSecret[lawSecret](spec)
+	} catch {
+	case _:
+		return false
+	}
+	got.Reveal() == lawSecret{Token: raw}
+}
+
 func parseFile(f File, text string) node fails Malformed {
 	let c = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
 	match f.Format {

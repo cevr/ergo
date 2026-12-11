@@ -75,6 +75,30 @@
       ]
     },
     {
+      "name": "strings-fieldsfunc-trailing-run",
+      "origin": "STD-CORE-PACKAGES-HAVE-LAWS-FOR-UNINSTANTIATED-GENERICS",
+      "file": "std/strings/strings.ergo",
+      "decl": "FieldsFunc",
+      "from": "\t\tout = out.Append(s.Slice(start, s.Len()))\n",
+      "to": "\t\tout = out.Append(s.Slice(start, s.Len()-1))\n",
+      "rule": "The last run of s is a field, all of it, not one byte short.",
+      "killers": [
+        "std/strings:law:FieldsFuncAndTrimFuncAgree"
+      ]
+    },
+    {
+      "name": "strings-trimfunc-all-cut",
+      "origin": "STD-CORE-PACKAGES-HAVE-LAWS-FOR-UNINSTANTIATED-GENERICS",
+      "file": "std/strings/strings.ergo",
+      "decl": "TrimFunc",
+      "from": "\tif start == s.Len() {\n\t\treturn \"\"\n\t}\n",
+      "to": "\tif start == s.Len() {\n\t\treturn s\n\t}\n",
+      "rule": "A text whose every rune cut accepts trims to the empty text, not itself.",
+      "killers": [
+        "std/strings:law:FieldsFuncAndTrimFuncAgree"
+      ]
+    },
+    {
       "name": "strings-shell-quote-empty-is-bare",
       "origin": "wf10 HARMONY-ONE-NAME-PER-FUNCTION-505",
       "file": "std/strings/quote.ergo",
