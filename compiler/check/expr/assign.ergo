@@ -5315,7 +5315,7 @@ test ImportAliasDeclIdentityIsItsTarget {
 	let mut s = bound
 	let table = []types.Foreign{types.Foreign{Qual: "aliases", Name: "A", Arity: 0, Path: "aliases", Print: "aliases.A", Key: "somelib.N", Variants: []int{}, VarArgs: [][]int{}}}
 	let mut dep = types.EmptyIface("aliases")
-	dep.Decls = []types.IfaceDecl{types.IfaceDecl{Name: "A", Type: true, Kinds: []int{}, Variants: []int{}, Alias: true, Print: "", Key: "", Harness: "", Extern: false, Generic: false}}
+	dep.Decls = []types.IfaceDecl{types.IfaceDecl{Name: "A", Type: true, Kinds: []int{}, Variants: []int{}, Alias: true, Print: "", Key: "", Harness: "", Extern: false, Generic: false, VarArgs: [][]int{}}}
 	let mut k = Load(&s, files, u, ps, []types.Ext{}, table, []types.Iface{}, false)
 	k.Ifaces = []types.Iface{dep}
 	let imported = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{dep}, false)
