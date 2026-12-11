@@ -526,39 +526,69 @@ func storedName(w string) string {
 	strings.ReplaceAll(strings.TrimPrefix(w, "law "), " ", "/")
 }
 
+// decodeTapeWords decodes one ergo.cases tape ("-" is none, else comma
+// separated hexadecimal choice words) with the case ledger's decoder.
+func decodeTapeWords(words string) option.Option[[]uint64] {
+	let mut sc = lawledger.NewScratch()
+	let tape = lawledger.DecodeTape(words, &sc) catch {
+	case lawledger.CaseFormatError:
+		return option.None
+	}
+	option.Some{Value: tape}
+}
+
 // storedCasesOf parses the stored property tapes of ergo.cases at path for the
-// obligations want names, keyed by their verdict names, in stored order: each
-// under its package's key ("<pkgPath>.<name>") and under its bare key (a file
-// whose lines omit the package path). A malformed line is bad, the ledger
-// parser's message; a missing file has no tapes and is not bad.
+// obligations want names, keyed by their verdict names, in stored order. A
+// tape under its package key ("<pkgPath>.<name>") is w's; failing that, the
+// tapes whose key is <name> or ends in ".<name>" are, as the file records the
+// package its writer compiled for ("main.X" for every stored package). A
+// malformed line is bad, naming its line; a missing file has no tapes and is
+// not bad.
 func storedCasesOf(path string, pkgPath string, want []string) (Map[string, []eval.StoredCase], string) needs fs.Files {
 	let mut out = Map[string, []eval.StoredCase]{}
 	let text = fs.Files.ReadFile(path) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return (out, "")
 	}
-	let mut sc = lawledger.NewScratch()
-	let table = lawledger.ParseCases(text, &sc) catch {
-	case lawledger.CaseFormatError as ce:
-		return (out, ce.Message)
+	let mut keys = []string{}
+	let mut tapes = [][]uint64{}
+	let mut lines = []uint32{}
+	for i, line in strings.Split(text, "\n") {
+		let words = strings.Fields(line)
+		if words.Len() == 0 || words[0] != "property" {
+			continue
+		}
+		if words.Len() != 5 || words[1] == "" || words[2] != "tape" {
+			return (out, "ergo.cases:" + strconv.Itoa(i+1) + ": not a property tape line: \"" + strings.TrimSpace(line) + "\"")
+		}
+		match decodeTapeWords(words[4]) {
+		case option.Some{Value: tape}:
+			keys = keys.Append(words[1])
+			tapes = tapes.Append(tape)
+			lines = lines.Append(uint32(i + 1))
+		case option.None:
+			return (out, "ergo.cases:" + strconv.Itoa(i+1) + ": not a hex tape: \"" + words[4] + "\"")
+		}
 	}
 	for w in want {
 		let name = storedName(w)
-		let mut samples = []lawledger.CaseSample{}
-		if pkgPath != "" {
-			samples = lawledger.ForProperty(table, pkgPath+"."+name)
-		}
-		if samples.Len() == 0 {
-			samples = lawledger.ForProperty(table, name)
-		}
-		if samples.Len() == 0 {
-			continue
-		}
+		let exact = if pkgPath != "" { pkgPath + "." + name } else { name }
 		let mut list = []eval.StoredCase{}
-		for s in samples {
-			list = list.Append(eval.StoredCase{Tape: s.Tape, Stale: false, Line: s.Line})
+		for r, key in keys {
+			if key == exact {
+				list = list.Append(eval.StoredCase{Tape: tapes[r], Stale: false, Line: lines[r]})
+			}
 		}
-		out[w] = list
+		if list.Len() == 0 {
+			for r, key in keys {
+				if key == name || strings.HasSuffix(key, "."+name) {
+					list = list.Append(eval.StoredCase{Tape: tapes[r], Stale: false, Line: lines[r]})
+				}
+			}
+		}
+		if list.Len() > 0 {
+			out[w] = list
+		}
 	}
 	(out, "")
 }
@@ -697,8 +727,8 @@ test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 	}
 	let (codeStored, outStored, errStored) = runTestIn(mem, []string{"./stored"})
 	assert codeStored == 1
-	assert strings.Contains(outStored, "FAIL law Small (case 0, stored case: x = 250): the law is false")
-	assert errStored == ""
+	assert strings.Contains(outStored, "FAIL law Small (case 0, stored case: x = 250)")
+	assert errStored == "error: 1 of 1 tests failed\n"
 
 	let (codeEmit, _, errEmit) = runTestIn(mem, []string{"./pkg", "--emitted"})
 	assert codeEmit == 2

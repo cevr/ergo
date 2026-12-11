@@ -169,10 +169,10 @@
       "name": "testexec-runs-bodies-cmd-stored-cases-ignored",
       "origin": "wf10 TESTEXEC-RUNS-BODIES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
-      "decl": "RunTestExec",
-      "from": "\t\tlet a = testexec.EvaluatePackage(&evalProg, pkgPath, want, evalSel, effSeed, source, stored) catch {\n",
-      "to": "\t\tlet a = testexec.EvaluatePackage(&evalProg, pkgPath, want, evalSel, effSeed, source, Map[string, []eval.StoredCase]{}) catch {\n",
-      "rule": "A property with a stored tape in ergo.cases replays it before its seeded draws, never passing the package without the case bin/ergo replays.",
+      "decl": "storedName",
+      "from": "\tstrings.ReplaceAll(strings.TrimPrefix(w, \"law \"), \" \", \"/\")\n",
+      "to": "\tw\n",
+      "rule": "storedName turns a verdict name into its ergo.cases key name: a law's \"law \" prefix dropped and each space of its label as \"/\", so \"law Store.Put for Mem\" finds the tape stored as \"Store.Put/for/Mem\".",
       "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
     },
     {
