@@ -103,6 +103,21 @@ func Choice[T](xs []T) option.Option[T] needs Random {
 	}
 }
 
+// ChoiceDrawsElementOfSlice: Choice of a non-empty slice is one of its
+// elements, and Choice of an empty slice is None.
+law ChoiceDrawsElementOfSlice(seed uint64, a int, b int, c int) {
+	let xs = []int{a, b, c}
+	let got = with context { Random: Seeded(seed) } { Choice(xs) }
+	let from = match got {
+	case option.Some[int] as s:
+		s.Value == a || s.Value == b || s.Value == c
+	case option.None:
+		false
+	}
+	let empty = with context { Random: Seeded(seed) } { Choice([]int{}) }
+	from && empty == option.None
+}
+
 // shuffleOwned shuffles owned in place and returns it. Its caller made
 // owned and shares it with no one, so the swaps change no other value.
 func shuffleOwned[T](owned own []T) []T needs Random {

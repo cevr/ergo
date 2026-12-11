@@ -174,3 +174,21 @@ func Live[T comparable](c Counted[T]) int { c.ids.Len() }
 
 // Slots is the count of ids the set has made: Live plus the free ones.
 func Slots[T comparable](c Counted[T]) int { c.rows.Len() }
+
+// SlotsRoundTripsPackedIDs: n Add calls make n slots, each id names back
+// the value it was added with, and each id is the next in packed order.
+law SlotsRoundTripsPackedIDs(n int) {
+	let k = (n%17 + 17) % 17
+	let mut c = NewCounted[int]()
+	let mut ids []ID[int] = []ID[int]{}
+	let mut ok = true
+	for i in 0..k {
+		let id = c.Add(i)
+		ids = ids.Append(id)
+		ok = ok && Index(id) == i && Member(c, id) == i
+	}
+	for i, id in ids {
+		ok = ok && Member(c, id) == i
+	}
+	ok && Slots(c) == k && Live(c) == k
+}

@@ -385,6 +385,18 @@ func IndexFunc[T, E, R](xs []T, f func(x T) bool fails E needs R) int fails E ne
 	-1
 }
 
+// IndexFuncFindsFirstMatch: IndexFunc is the index of the first element f
+// accepts, or -1 when it accepts none.
+law IndexFuncFindsFirstMatch(xs []int, target int) {
+	let mut want = -1
+	for i, x in xs {
+		if want < 0 && x == target {
+			want = i
+		}
+	}
+	IndexFunc(xs, func(x int) bool { x == target }) == want
+}
+
 // Reverse is a copy of xs in the reverse order. Where no binding reads xs
 // after the call (a fresh slice, a local read no more), it reverses xs's
 // own array with no copy, as Go's Reverse does (types.md, Bindings 2,

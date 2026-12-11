@@ -141,6 +141,23 @@ func RootUsage[C, E](root Root[C, E]) string {
 	}
 }
 
+// ParseRootAndUsageAgree: ParseRoot hands each word to the root's command
+// level, running the command it names and failing UnknownCommand that
+// names it otherwise, and its help is exactly RootUsage's text.
+law ParseRootAndUsageAgree(arg string) {
+	let root = Root[lawCommand]{Name: "law", Usage: "law", Commands: lawCommands(), Version: option.None}
+	let usage = RootUsage(root)
+	let got = ParseRoot(root, []string{arg}) catch {
+	case Help as h:
+		return h.Text == usage
+	case UnknownCommand as u:
+		return u.Name == arg
+	case _:
+		return false
+	}
+	commandName(got) == arg
+}
+
 // ParseCommand reads args as a command name and that command's own
 // arguments, and returns what its Build makes; Parse of the command's Set
 // reads its help. A failure of Build reaches the caller as it is, in E.
