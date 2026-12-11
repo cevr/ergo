@@ -137,15 +137,15 @@ test CloserEmbeddingOperationTypeIsAResource {
 	assert lines.Len() == 1 && strings.Contains(lines[0], "pass cannot take Closes as its T")
 }
 
-// LanguageOptionHoldingAResourceIsAResource: option.Option of a resource
-// holds one, as its parameter is marked own (GEN9-GENERAL).
+// LanguageOptionHoldingAResourceIsAResource: option.Option and go.Ref of a
+// resource hold one, as their parameters are marked own (GEN9-GENERAL).
 test LanguageOptionHoldingAResourceIsAResource {
 	let src = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\ntype Plain { n int }\n"
 	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
-	let table = []types.Foreign{types.Foreign{Qual: "option", Name: "Option", Arity: 1, Path: "option", Print: "option.Option", Key: "option.Option", Variants: []int{}}}
+	let table = []types.Foreign{types.Foreign{Qual: "option", Name: "Option", Arity: 1, Path: "option", Print: "option.Option", Key: "option.Option", Variants: []int{}}, types.Foreign{Qual: "go", Name: "Ref", Arity: 1, Path: "go", Print: "go.Ref", Key: "go.Ref", Variants: []int{}}}
 	let k = expr.Load(&s, files, u, ps, []types.Ext{}, table, []types.Iface{}, false)
 	let (infos, names) = typeInfos(k)
 	let res = resources(s, k, infos, names)
@@ -163,7 +163,9 @@ test LanguageOptionHoldingAResourceIsAResource {
 	}
 	let optRes = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: 0}, []dense.ID[store.TKey]{resTy})
 	let optPlain = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: 0}, []dense.ID[store.TKey]{plainTy})
-	assert holds(s, k, res, []bool{}, optRes) && !holds(s, k, res, []bool{}, optPlain)
+	let refRes = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: 1}, []dense.ID[store.TKey]{resTy})
+	let refPlain = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: 1}, []dense.ID[store.TKey]{plainTy})
+	assert holds(s, k, res, []bool{}, optRes) && holds(s, k, res, []bool{}, refRes) && !holds(s, k, res, []bool{}, optPlain) && !holds(s, k, res, []bool{}, refPlain)
 }
 
 // InstanceArgumentHoldingAResourceIsAResource: an instance holds a resource
