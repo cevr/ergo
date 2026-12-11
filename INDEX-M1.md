@@ -1,0 +1,18 @@
+# Mac batch M1: off-Go killers of Ergo packages (planner on the Mac), 10 units
+
+Every unit: one Go test file whose tests are the only killers of ledger rows of one Ergo package. The unit states in Ergo what the Go test holds, re-points the rows on the Ergo killer (moving rows out of a Go ledger under internal/, cmd/ or scripts/ into the package's own ledger), and deletes the Go test file and its lines in the shared registries. Base bd51a4b560 (origin wf10-keep/base506), branch ember/<id in lower case>. Each Done was run at the base by the planner: red (exit 1). A unit touching std or a stage0 Go ledger is a BUMP head: it pushes wf10/mac/<id in lower case> and the root runs its acceptance.
+
+Shared files (deletions of neighbouring lines collide; the root joins them in order): docs/spec/stdlib.md, internal/lawledger/testdata/runners.txt, internal/stage0/lower/table_programs_test.go, scripts/gate/test-work.json, and the Go ledgers internal/stage0/{lower,stdlib,check,eval,syntax}/testdata/mutants.json. Per unit below: the shared files it edits.
+
+1. OFF-GO-STD-OS-STD-RULES.md: 1 row(s) of std/os off internal/stage0/check/std_rules_test.go; shares internal/stage0/check/testdata/mutants.json; base bd51a4b56048e4c6c5e384191411713e5f3e8f47
+2. OFF-GO-STD-DENSE-COUNTED-USEN.md: 1 row(s) of std/dense off internal/stage0/lower/counted_usen_test.go; shares internal/stage0/lower/testdata/mutants.json; base bd51a4b56048e4c6c5e384191411713e5f3e8f47
+3. OFF-GO-STD-EXEC-STD.md: 1 row(s) of std/exec off scripts/ergotests/std_test.go; shares scripts/ergotests/testdata/mutants.json; base bd51a4b56048e4c6c5e384191411713e5f3e8f47
+4. OFF-GO-STD-URL-STD-URL-LAWS.md: 1 row(s) of std/url off internal/stage0/lower/std_url_laws_test.go; shares internal/stage0/lower/testdata/mutants.json, docs/spec/stdlib.md, internal/lawledger/testdata/runners.txt, internal/stage0/lower/table_programs_test.go, scripts/gate/test-work.json; base bd51a4b56048e4c6c5e384191411713e5f3e8f47
+5. OFF-GO-COMPILER-SYNTAX-DUMP-FIXLINES.md: 1 row(s) of compiler/syntax/dump off internal/stage0/syntax/fixlines_test.go; shares internal/stage0/syntax/testdata/mutants.json; base bd51a4b56048e4c6c5e384191411713e5f3e8f47
+6. OFF-GO-STD-FSTEST-FSTEST-APPEND.md: 2 row(s) of std/fstest off internal/stage0/eval/fstest_append_test.go; shares internal/stage0/eval/testdata/mutants.json, docs/spec/stdlib.md; base bd51a4b56048e4c6c5e384191411713e5f3e8f47
+7. OFF-GO-STD-TEXT-TEXTWIDTH.md: 8 row(s) of std/text off internal/stage0/eval/textwidth_test.go; shares internal/stage0/stdlib/testdata/mutants.json, docs/spec/stdlib.md; base bd51a4b56048e4c6c5e384191411713e5f3e8f47
+8. OFF-GO-STD-SEMVER-STD-SEMVER.md: 1 row(s) of std/semver off internal/stage0/lower/std_semver_test.go; shares internal/stage0/stdlib/testdata/mutants.json, docs/spec/stdlib.md, internal/lawledger/testdata/runners.txt, scripts/gate/test-work.json; base bd51a4b56048e4c6c5e384191411713e5f3e8f47
+9. OFF-GO-STD-CMP-ORDER-LAWS.md: 2 row(s) of std/cmp off internal/stage0/stdlib/order_laws_test.go; shares internal/stage0/stdlib/testdata/mutants.json; base bd51a4b56048e4c6c5e384191411713e5f3e8f47
+10. OFF-GO-EXAMPLES-RAYTRACE-RENDER-RAYTRACE.md: 2 row(s) of examples/raytrace/render off cmd/ergo/raytrace_test.go; shares nothing; base bd51a4b56048e4c6c5e384191411713e5f3e8f47
+
+Units: OFF-GO-STD-OS-STD-RULES, OFF-GO-STD-DENSE-COUNTED-USEN, OFF-GO-STD-EXEC-STD, OFF-GO-STD-URL-STD-URL-LAWS, OFF-GO-COMPILER-SYNTAX-DUMP-FIXLINES, OFF-GO-STD-FSTEST-FSTEST-APPEND, OFF-GO-STD-TEXT-TEXTWIDTH, OFF-GO-STD-SEMVER-STD-SEMVER, OFF-GO-STD-CMP-ORDER-LAWS, OFF-GO-EXAMPLES-RAYTRACE-RENDER-RAYTRACE
