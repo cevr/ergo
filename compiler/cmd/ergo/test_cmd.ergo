@@ -530,7 +530,8 @@ func storedName(w string) string {
 // storedCasesOf reads the stored property tapes of ergo.cases at path for the
 // obligations want names, keyed by their verdict names, in stored order, with
 // the case ledger's own parser (a malformed line is its CaseFormatError; a
-// missing file has no tapes and is not bad). A tape is the obligation's only
+// missing file is no store and has no tapes, but a file that exists and cannot
+// be read refuses, naming its path and the failure). A tape is the obligation's only
 // under an exact key: the package under test's PropertyKey(pkgPath, name), or
 // failing that PropertyKey("main", name), the key bin/ergo's writer gives
 // every tape it stores for the package it tests. No other name's tape is read.
@@ -540,8 +541,12 @@ func storedCasesOf(path string, pkgPath string, want []string) (Map[string, []ev
 	let table = lawledger.ReadCasesFile(path, &sc) catch {
 	case lawledger.CaseFormatError as ce:
 		return (out, ce.Message)
-	case fs.NotFound | fs.Denied | fs.Failed:
+	case fs.NotFound:
 		return (out, "")
+	case fs.Denied as dn:
+		return (out, "ergo.cases: cannot read " + dn.Path + ": permission denied")
+	case fs.Failed as ff:
+		return (out, "ergo.cases: cannot read " + ff.Path + ": " + ff.Reason)
 	}
 	for w in want {
 		let name = storedName(w)
@@ -618,6 +623,26 @@ law StoredTapesBelongToTheirObligation(drawn string) {
 	assert storedTapeIs(storedCasesFor(q, "law "+n), []uint64{uint64(0), uint64(3)})
 	assert storedTapeIs(storedCasesFor(fallback, "law "+n), []uint64{uint64(0), uint64(1)})
 	true
+}
+
+// UnreadableStoredCasesRefuse: only a missing ergo.cases is "no store" (no
+// tapes, no refusal); a store that exists and cannot be read refuses, naming
+// the path and the failure, so its stored counterexamples are never passed
+// over as if it held none.
+law UnreadableStoredCasesRefuse(denied bool) {
+	let path = "/ws/ergo.cases"
+	let kind = if denied { "permission denied" } else { "is a directory" }
+	let (tapes, bad) = with context {
+		fs.Files: NewUnreadableCases(denied, "is a directory"),
+	} {
+		storedCasesOf(path, "main", []string{"law Small"})
+	}
+	let (missing, none) = with context {
+		fs.Files: fstest.NewMemory(),
+	} {
+		storedCasesOf(path, "main", []string{"law Small"})
+	}
+	strings.Contains(bad, path) && strings.Contains(bad, kind) && storedCasesFor(tapes, "law Small").Len() == 0 && none == "" && storedCasesFor(missing, "law Small").Len() == 0
 }
 
 // storedCasesFor is the stored cases m keeps for the obligation w, none when it
