@@ -159,6 +159,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	args = args.Concat(try capArgs(pb, fb, ops[np+2], inst))
 	let rt = try typeIn(pb, fb.pkg, ops[np], sub)
 	try recordWired(pb, fb, n, ops[np+1], sub)
+	try recordWiredNeeds(pb, fb, n, ops[np+2], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
 	if (pb.paths[pkg] == "prelude" || pb.paths[pkg] == "core") && dense.Unpack(cf.Body) == option.None {
 		let extName = syntax.NameText(cd.K.Parsed[cf.File], cf.Name)
