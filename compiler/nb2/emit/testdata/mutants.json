@@ -2187,6 +2187,30 @@
       "killers": [
         "compiler/nb2/emit:law:EmittedNativeImageMapsTextPcsToErgoLines"
       ]
+    },
+    {
+      "name": "emit-closure-failset-infallible-adapt",
+      "origin": "wf10 NB2-EMIT-CLOSURE-ADAPTS-INFALLIBLE-AND-MULTI-SITE-FAILSETS r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "adapts",
+      "from": "\tfor x in own {\n",
+      "to": "\tif own.Len() == 0 && want.Len() > 0 {\n\t\treturn false\n\t}\n\tfor x in own {\n",
+      "rule": "A function that cannot fail adapts to any value's failset: its thunk answers tag 0 by the value's ABI (emitAdaptReturn), so an infallible closure stored at a fallible type is emitted, not refused.",
+      "killers": [
+        "compiler/nb2/emit:FallibleClosureAdaptsInfallibleAndMultiSite"
+      ]
+    },
+    {
+      "name": "emit-closure-failset-tag-remap",
+      "origin": "wf10 NB2-EMIT-CLOSURE-ADAPTS-INFALLIBLE-AND-MULTI-SITE-FAILSETS r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "callInternal",
+      "from": "\t\t\t\t\t\te.MoveImm(reg, uint64(j))\n",
+      "to": "\t\t\t\t\t\te.MoveImm(reg, uint64(i))\n",
+      "rule": "A closure answers by its type's failset; a call whose handler union orders or widens it maps the type's tag i+1 to the union's tag of the same failure, so the handler sees the failure it is and its counted payload is dropped as that variant.",
+      "killers": [
+        "compiler/nb2/emit:FallibleClosureAdaptsInfallibleAndMultiSite"
+      ]
     }
   ]
 }
