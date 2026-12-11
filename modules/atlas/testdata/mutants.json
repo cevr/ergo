@@ -6353,6 +6353,22 @@
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerCellReadsItsCutRecord"
       ]
+    },
+    {
+      "name": "atlas-kernel-restore-frame-built-as-a-tree",
+      "origin": "ATLAS-KERNEL-RESTORE-READS-TEXT-NOT-A-TREE",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "\tif frameType(line) == \"restore\" {\n",
+      "to": "\tif frameType(line) == \"never\" {\n",
+      "rule": "ReadHost reads a restore frame's values as their texts, never decoding the frame as a json.Value tree.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:RestoreFrameAllocationsDoNotScaleWithValueMembers"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:RestoreFrameAllocationsDoNotScaleWithValueMembers"
+      ]
     }
   ]
 }

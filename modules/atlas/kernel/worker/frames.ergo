@@ -7,8 +7,10 @@
 
 import json
 import option
+import os
 import strconv
 import strings
+import testing
 
 // HostFrame is one line the host writes: open a session, eval a cell, the
 // result of a host call (a failure may name the handle the host keeps the
@@ -52,6 +54,60 @@ type frameKind { Type string }
 
 // restoreText is a restore frame whose bindings' values are their texts.
 type restoreText { Bindings []Binding }
+
+// RestoreFrameAllocs is the heap allocation count of reading a restore
+// frame: its Count is the test's counter, which only the test's ambient
+// makes (testing/allocs.ergo).
+type RestoreFrameAllocs {
+	// Count is the mean number of heap allocations of one ReadHost of
+	// line, over runs calls after one warm-up call.
+	Count(runs int, line string) int,
+
+	// RestoreFrameAllocationsDoNotScaleWithValueMembers: a restore's values
+	// are read as the text they came in (restoreText), so reading a restore
+	// frame allocates the same objects however many members one binding's
+	// value holds; a decode of the whole line as a json.Value tree
+	// (readTree) builds one object per member, and the count grows with
+	// the value. The law draws seed so both of its frames are fresh, and
+	// the threshold leaves room for the outer frame's own few allocations.
+	law RestoreFrameAllocationsDoNotScaleWithValueMembers(seed int) {
+		let small = restoreLine(seed, 10)
+		let big = restoreLine(seed, 250)
+		let a10 = Count(5, small)
+		let a250 = Count(5, big)
+		a250 <= a10+16
+	},
+}
+
+// restoreLine is one restore frame whose one binding's value is an object of
+// members members, named and numbered from seed.
+func restoreLine(seed int, members int) string {
+	let mut body = ""
+	for i in 0..members {
+		if i > 0 {
+			body += ","
+		}
+		body += "\"k" + strconv.Itoa(seed) + "_" + strconv.Itoa(i) + "\":" + strconv.Itoa(i)
+	}
+	"{\"type\":\"restore\",\"bindings\":[{\"name\":\"v\",\"value\":{" + body + "}}]}"
+}
+
+// restoreAllocHost is RestoreFrameAllocs' provider: the test's counter.
+type restoreAllocHost { allocs testing.AllocCounter } implements RestoreFrameAllocs
+
+// Count is the mean heap allocations of one ReadHost of line.
+func Count(h restoreAllocHost, runs int, line string) int {
+	h.allocs.PerRun(runs, func() { let _ = ReadHost(line) })
+}
+
+// newRestoreAllocHost is the provider, made under the test's ambient, as
+// testing.NewAllocCounter is.
+func newRestoreAllocHost() restoreAllocHost needs os.TestAmbient {
+	restoreAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+// onRestoreFrameAllocs runs the law with the test's allocation counter.
+let onRestoreFrameAllocs = context needs os.TestAmbient { RestoreFrameAllocs: newRestoreAllocHost() }
 
 // frameType is the type a line's frame names, or "" when the line names none.
 func frameType(line string) string {
