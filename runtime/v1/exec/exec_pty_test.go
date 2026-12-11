@@ -708,8 +708,12 @@ func TestServerCutoverPTYAndPipeReattachCrossProcess(t *testing.T) {
 	sock := filepath.Join(dir, "cutover.sock")
 	waitFile := filepath.Join(dir, "server1.gone")
 
+	// The helpers name the socket by a relative path from dir: sun_path holds
+	// 108 bytes, less than a long temporary directory needs, and Go refuses a
+	// longer one with EINVAL. The parent watches the file by its absolute path.
 	server2 := exec.Command(os.Args[0], "-test.run=^TestCutoverHelperServer2$", "-test.count=1")
-	server2.Env = append(os.Environ(), "ERGO_CUTOVER_SERVER2_SOCK="+sock, "ERGO_CUTOVER_WAIT_FILE="+waitFile)
+	server2.Dir = dir
+	server2.Env = append(os.Environ(), "ERGO_CUTOVER_SERVER2_SOCK=cutover.sock", "ERGO_CUTOVER_WAIT_FILE="+waitFile)
 	s2Out := &strings.Builder{}
 	server2.Stdout = s2Out
 	server2.Stderr = s2Out
@@ -729,7 +733,8 @@ func TestServerCutoverPTYAndPipeReattachCrossProcess(t *testing.T) {
 	}
 
 	server1 := exec.Command(os.Args[0], "-test.run=^TestCutoverHelperServer1$", "-test.count=1")
-	server1.Env = append(os.Environ(), "ERGO_CUTOVER_SOCK="+sock)
+	server1.Dir = dir
+	server1.Env = append(os.Environ(), "ERGO_CUTOVER_SOCK=cutover.sock")
 	if out, err := server1.CombinedOutput(); err != nil {
 		t.Fatalf("server1 failed: %v\n%s", err, out)
 	}
