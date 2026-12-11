@@ -67,8 +67,9 @@ type Stopped = StopEnded{Values []json.Value, Bindings []string} | StopFailed{Me
 // every other one with why it is not kept.
 type Snapshot { Bindings []Binding, Omitted []Omission }
 
-// Binding is a global and its value in the VM's own encoding.
-type Binding { Name string, Value json.Value }
+// Binding is a global and its value in the VM's own encoding, as the text
+// it came in (a snapshot writes it on as it is and builds no tree of it).
+type Binding { Name string, Value json.Raw }
 
 // Omission is a global a snapshot cannot keep, and why.
 type Omission { Name string, Reason Omitted }
@@ -453,7 +454,7 @@ func Snapshot(v Scripted) Snapshot {
 		} else if Raw(val).Len() > ScriptedBytes() {
 			omitted = omitted.Append(Omission{Name: name, Reason: OmitTooLarge})
 		} else {
-			kept = kept.Append(Binding{Name: name, Value: json.Object{Members: []json.Member{json.Member{Key: "v", Value: val}}}})
+			kept = kept.Append(Binding{Name: name, Value: json.ParseRaw(json.Object{Members: []json.Member{json.Member{Key: "v", Value: val}}})})
 		}
 	}
 	for name in slices.Sorted(maps.Keys(v.Funcs.Get())) {
@@ -468,7 +469,7 @@ func Snapshot(v Scripted) Snapshot {
 func Restore(v Scripted, bindings []Binding) []string {
 	let mut names = []string{}
 	for b in bindings {
-		match b.Value {
+		match b.Value.Wire() {
 		case json.Object as o:
 			if o.Members.Len() == 1 && o.Members[0].Key == "v" {
 				v.forget(b.Name)
