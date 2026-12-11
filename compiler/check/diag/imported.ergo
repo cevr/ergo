@@ -43,6 +43,24 @@ func ImportedMembers(s store.Store, k expr.Pkg) []Diag {
 	Sorted(out.Concat(authorityDiags(s, k)))
 }
 
+// ARetiredMemberNamesItsReplacement: a program of seed n reads spec.Old
+// and spec.Gone of an import whose declaration's doc retires Old (n
+// picks the names): the retired one is S104 at the selector naming its
+// replacement, the other S104 for a name no declaration exports.
+law ARetiredMemberNamesItsReplacement(n int) {
+	let old = if n%2 == 0 { "Old" } else { "Was" }
+	let rep = if n%2 == 0 { "New" } else { "Fresh" }
+	let depSrc = "// ergo:was " + old + "\nfunc " + rep + "() int { 1 }\n"
+	let src = "import spec\n\nfunc f(x spec." + old + ", y spec.Gone) int { 0 }\n"
+	let rootFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let t = diag9WithDep("spec", []bind.File{bind.File{Name: "spec.ergo", Parsed: syntax.Parse(depSrc)}}, rootFiles)
+	let want = []Diag{
+		diag9Span(src, old, "S104", "spec."+old+" is retired: write spec."+rep+", the declaration that replaces it (its doc says ergo:was "+old+")"),
+		diag9Span(src, "Gone", "S104", "spec.Gone is not an exported declaration of package spec"),
+	}
+	ImportedMembers(t.S, t.K) == want
+}
+
 // reexported is whether the import path's alias directives make name the
 // prelude's (types.Iface Reexports): io.Console.
 func reexported(k expr.Pkg, path string, name string) bool {
