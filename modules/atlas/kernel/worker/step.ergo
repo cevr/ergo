@@ -32,6 +32,7 @@ type State {
 	Open     Map[int, OpenCall],
 	Queue    []Pending,
 	Cells    Map[string, []string],
+	Denied   Map[string, []Withheld],
 	Made     Map[string, int],
 	Bindings []string,
 	Ran      bool,
@@ -45,7 +46,7 @@ type Pending { Cell string, Call VMCall }
 
 // NewState is the worker before its first frame.
 func NewState() State {
-	State{Opened: false, Seq: 0, Calls: 0, Open: Map[int, OpenCall]{}, Queue: []Pending{}, Cells: Map[string, []string]{}, Made: Map[string, int]{}, Bindings: []string{}, Ran: false}
+	State{Opened: false, Seq: 0, Calls: 0, Open: Map[int, OpenCall]{}, Queue: []Pending{}, Cells: Map[string, []string]{}, Denied: Map[string, []Withheld]{}, Made: Map[string, int]{}, Bindings: []string{}, Ran: false}
 }
 
 func addBindings(s State, names []string) State {
@@ -153,6 +154,7 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 		let mut n = s
 		n.Ran = true
 		n.Cells = s.Cells.Put(e.Cell, e.Tools)
+		n.Denied = s.Denied.Put(e.Cell, e.Given.Withheld)
 		let (n2, out) = emit(n, []Frame{}, e.Cell, Started)
 		let (n3, out2) = onStop(n2, out, e.Cell, VM.Start(e.Cell, e.Code, e.Given))
 		(n3, out2, false)
@@ -261,11 +263,12 @@ func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) need
 	match st.How {
 	case StopWaiting as w:
 		let tools = maps.GetOr(n.Cells, cell, []string{})
+		let denied = maps.GetOr(n.Denied, cell, []Withheld{})
 		let mut refused = false
 		let mut sent = false
 		for c in w.Calls {
-			if !slices.Contains(tools, c.Name) {
-				VM.Settle(c.N, false, json.Str{Value: "tools." + c.Name + " is not a tool here"})
+			if !slices.Contains(tools, c.Name) && !(c.Name == SearchCall() && tools.Len() > 0) {
+				VM.Settle(c.N, false, json.Str{Value: notHere(c.Name, tools, denied)})
 				refused = true
 			} else if maps.GetOr(n.Made, cell, 0) >= MaxCallsPerCell() {
 				VM.Settle(c.N, false, json.Str{Value: "More than " + strconv.Itoa(MaxCallsPerCell()) + " tool calls in one cell"})
@@ -299,6 +302,149 @@ func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) need
 	case StopFault as f:
 		emit(dropCell(n, cell), out, cell, Ended{Ok: false, Value: json.Str{Value: "WorkerFault: the VM answered " + f.State}, Values: []json.Value{}, Bindings: []string{}, Lost: []string{}})
 	}
+}
+
+// SearchCall is the call a cell's tools.docs.search makes. No tool has its
+// id: it leaves when the cell has a listing, and the host answers it with
+// its search of that listing (Bun's worker's, mods/kernel/summary.ts), so
+// both engines rank alike.
+func SearchCall() string { "docs.search" }
+
+// notHere is what a call of id that is not in the cell's listing answers, in
+// the words of Bun's worker (mods/kernel/tools.ts notATool): the reason its
+// agent is denied the tool when it is withheld, else that it is no tool
+// here; then the listing's tools by their paths, sorted, or none.
+func notHere(id string, listing []string, withheld []Withheld) string {
+	let mut paths = []string{}
+	for t in listing {
+		paths = paths.Append(ToolPath(t))
+	}
+	let told = if paths.Len() == 0 { "none" } else { strings.Join(slices.Sort(paths), ", ") }
+	let mut words = ToolPath(id) + " is not a tool here"
+	for w in withheld {
+		if w.ID == id {
+			words = ToolPath(id) + " is not offered to this agent: " + strings.TrimSuffix(w.Reason, ".")
+			break
+		}
+	}
+	words + ". Tools: " + told
+}
+
+// ToolPath is the Luau source that reaches a tool (Bun's toolPath, in Luau):
+// tools.read, tools.handles.get, tools["x-y"]; tools("list") for an id whose
+// first name is one tools keeps for itself.
+func ToolPath(id string) string {
+	let names = strings.Split(id, ".")
+	if slices.Contains([]string{"list", "docs", "all", "await", "start", "map"}, names[0]) {
+		return "tools(" + luauQuote(id) + ")"
+	}
+	let mut out = "tools"
+	for name in names {
+		out = if isLuauName(name) { out + "." + name } else { out + "[" + luauQuote(name) + "]" }
+	}
+	out
+}
+
+// isLuauName reports whether s may follow a dot in Luau: a letter or _, then
+// letters, digits and _, and no keyword.
+func isLuauName(s string) bool {
+	if s.Len() == 0 || slices.Contains(luauKeywords(), s) {
+		return false
+	}
+	for i in 0..s.Len() {
+		let c = s[i]
+		let letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+		if !letter && !(i > 0 && c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	true
+}
+
+func luauKeywords() []string {
+	[]string{"and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while"}
+}
+
+// luauQuote is s as a Luau string literal, its backslashes and quotes
+// escaped.
+func luauQuote(s string) string { "\"" + strings.ReplaceAll(strings.ReplaceAll(s, "\\", "\\\\"), "\"", "\\\"") + "\"" }
+
+// AToolNotListedFailsWithItsReason: for a listing of k tools and w withheld
+// ones, a cell's call of a listed tool leaves as one call frame; a call of a
+// withheld tool, or of one in neither, never leaves, and the cell fails with
+// notHere's words: they give the tool's reason (less a last period) exactly
+// when it is withheld, end with the listing's paths sorted (none when there
+// is none), and name no withheld tool among the tools.
+law AToolNotListedFailsWithItsReason(k int where 0 <= k && k <= 4, w int where 0 <= w && w <= 2, pick int) {
+	let mut listing = []string{}
+	let mut tools = []Tool{}
+	for i in 0..k {
+		let id = drawnID(pick+i, i)
+		listing = listing.Append(id)
+		tools = tools.Append(Tool{ID: id, Description: "tool " + id, Input: option.None})
+	}
+	let mut withheld = []Withheld{}
+	for j in 0..w {
+		let reason = "Denied by rule " + strconv.Itoa(pick+j) + (if (pick+j)%2 == 0 { "." } else { "" })
+		withheld = withheld.Append(Withheld{ID: "w" + strconv.Itoa(j), Reason: reason})
+	}
+	let choice = ((pick % 3) + 3) % 3
+	let name = if choice == 2 && k > 0 { listing[0] } else if choice == 0 && w > 0 { withheld[0].ID } else { "missing" }
+	let vm = NewScripted()
+	with context { VM: vm } {
+		let given = Given{ComputeMs: 0, Tools: tools, Withheld: withheld}
+		let (_, out) = feed(opened(), EvalFrame{Cell: "c", Code: "call " + name, Tools: listing, Given: given})
+		if slices.Contains(listing, name) {
+			return callOutIDs(out).Len() == 1 && callOf(out, "c") != ""
+		}
+		let mut paths = []string{}
+		for id in listing {
+			paths = paths.Append(ToolPath(id))
+		}
+		let told = if k == 0 { "none" } else { strings.Join(slices.Sort(paths), ", ") }
+		let said = failureOf(out, "c")
+		let named = strings.Split(said, ". Tools: ")
+		let mut reasonTold = false
+		let mut heldNamed = false
+		for h in withheld {
+			reasonTold = reasonTold || (h.ID == name && strings.HasPrefix(said, ToolPath(name)+" is not offered to this agent: "+strings.TrimSuffix(h.Reason, ".")+". Tools: "))
+			heldNamed = heldNamed || strings.Contains(named[named.Len()-1], ToolPath(h.ID))
+		}
+		let isHeld = name != "missing"
+		callOutIDs(out).Len() == 0 && strings.HasSuffix(said, ". Tools: "+told) && reasonTold == isHeld && (isHeld || strings.HasPrefix(said, ToolPath(name)+" is not a tool here. Tools: ")) && !heldNamed && said == notHere(name, listing, withheld)
+	}
+}
+
+// drawnID is the i-th id of a drawn listing: a plain name, a dotted one, one
+// that is no Luau name, or one under a name tools keeps for itself.
+func drawnID(d int, i int) string {
+	let n = strconv.Itoa(i)
+	match ((d % 4) + 4) % 4 {
+	case 0:
+		"t" + n
+	case 1:
+		"ns.t" + n
+	case 2:
+		"x-" + n
+	case _:
+		"list.t" + n
+	}
+}
+
+// failureOf is the message the cell's failed end carries, or "".
+func failureOf(fs []Frame, cell string) string {
+	for f in fs {
+		if f.Cell == cell {
+			match f.Event {
+			case Ended as e:
+				if !e.Ok {
+					return text(e.Value)
+				}
+			case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, CutOut, Refused, Stored, Restored:
+			}
+		}
+	}
+	""
 }
 
 // ACellMakesAtMostMaxCallsPerCell: a cell that starts MaxCallsPerCell+extra
@@ -395,6 +541,7 @@ func refill(s State, frames []Frame) (State, []Frame) {
 func dropCell(s State, cell string) State {
 	let mut n = s
 	n.Cells = s.Cells.Delete(cell)
+	n.Denied = s.Denied.Delete(cell)
 	n.Made = s.Made.Delete(cell)
 	n.Open = maps.Filter(s.Open, func(_ int, c OpenCall) bool { c.Cell != cell })
 	let mut queue = []Pending{}
