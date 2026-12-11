@@ -2067,12 +2067,21 @@ law BuiltinEncodeWritesInlineUnionVariants(delta int, label string) {
 
 // builtinEncodeBareSource is BuiltinEncodeWireBareValueAgrees's program:
 // std/json's own Value, one value of each kind nested in an object,
-// encoded into a Writer; k is the number's text, s the string, and argc
-// the bool.
+// encoded into a Writer, then a Tenths, a WireNumberText of the program's
+// own whose Wire spelling is not its field; k is the number's text, s the
+// string, and argc the bool.
 func builtinEncodeBareSource(k int, s string) string {
 	`import codec
 import json
 import sync
+
+type Tenths { text string }
+
+func WireForm(x Tenths) codec.WireNumberText { codec.WireNumberText }
+
+func Wire(t Tenths) string { t.text + "e-1" }
+
+func ParseTenths(text string) Tenths { Tenths{text: text} }
 
 type Rec { log sync.Ref[string] }
 
@@ -2121,6 +2130,7 @@ func Main(argc int) string {
 	let items = []json.Value{json.Str{Value: ` + strconv.Quote(s) + `}, json.Null, json.Boolean{Value: argc == 1}, json.Array{Items: []json.Value{}}}
 	let v json.Value = json.Object{Members: []json.Member{json.Member{Key: "n", Value: num}, json.Member{Key: "xs", Value: json.Array{Items: items}}}}
 	codec.Encode(v, r)
+	codec.Encode(Tenths{text: "` + "\(k)" + `"}, r)
 	let xs = r.log.Get()
 	if len(xs) == 0 {
 		return ""
@@ -2308,7 +2318,7 @@ type realStd {
 	// (std/json's Value) writes no object and no tag, only its variant's
 	// events: Null for the empty variant, the one field's events of a
 	// one-field variant, Number of its Wire spelling for a WireNumberText
-	// variant, and BeginObject, each member's Key and value, EndObject for a
+	// variant (and for a WireNumberText record alone), and BeginObject, each member's Key and value, EndObject for a
 	// WireMembers variant, through one encode function it calls again for
 	// the values it holds — the events the Go route's wireValueEncode,
 	// wireNumEncode and wireMembersEncode write, on the interpreter's run.
@@ -2323,7 +2333,7 @@ type realStd {
 			return false
 		}
 		let head = "obj:2 key:n num:\(k) key:xs list:4 str:" + s + " null bool:"
-		let tail = " list:0 endlist endlist endobj"
+		let tail = " list:0 endlist endlist endobj num:\(k)e-1"
 		let mut m0 = interp.New(prog, 1000000)
 		let got0 = builtinEncodeText(interp.Call(&m0, prog.Entry, []interp.V{interp.IntV(0)}))
 		let mut m1 = interp.New(prog, 1000000)

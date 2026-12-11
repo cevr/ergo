@@ -292,6 +292,42 @@
       "killers": [
         "std/fs:law:OwnershipAgreesWithGo"
       ]
+    },
+    {
+      "name": "fs-test-std-unconfined",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/fs/confined.ergo",
+      "decl": "NewTestStd",
+      "from": "\tHost{root: if found == \"\" { TestFolder() } else { found }}\n",
+      "to": "\tHost{root: \"\"}\n",
+      "rule": "NewTestStd is confined to std's folder: a Host with no root is the unconfined host, which reads \"..\" and every path outside std instead of refusing it with Denied. (law TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
+      ]
+    },
+    {
+      "name": "fs-test-std-marker",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/fs/confined.ergo",
+      "decl": "isStdFolder",
+      "from": "\t\t\treturn fields[1] == \"github.com/cevr/ergo/std\"\n",
+      "to": "\t\t\treturn fields[1] != \"github.com/cevr/ergo/std\"\n",
+      "rule": "A folder is std only when its ergo.mod names std's module; refusing the real std leaves NewTestStd on the case's empty folder, where std's ergo.mod is NotFound. (law TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
+      ]
+    },
+    {
+      "name": "fs-test-std-walks-up",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/fs/confined.ergo",
+      "decl": "testStdAbove",
+      "from": "\t\tcur = parent\n",
+      "to": "\t\tbreak\n",
+      "rule": "NewTestStd looks for std at and above the work directory, not only beside it: a test run from inside the repository below its root finds std. (law TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
+      ]
     }
   ]
 }
