@@ -9,6 +9,7 @@ import dense
 import option
 import slices
 import strconv
+import strings
 
 // ---------------------------------------------------------------- tree reads
 
@@ -1212,6 +1213,76 @@ func stmt(p mut Printer, x dense.ID[syntax.Node]) {
 		p.space()
 		p.block(s.Body, p.sameLine(x))
 	}
+}
+
+// CommentsAtEveryBoundary: each comment kind inserted before every token
+// of the nested chains formats to a text that parses, keeps the tree (a
+// skip's reason included) and every comment, and formats to itself.
+test CommentsAtEveryBoundary {
+	assert commentsAtBoundariesHold()
+}
+
+// commentsAtBoundariesHold inserts each comment kind before every token
+// of each nested chain and checks each admitted variant above.
+func commentsAtBoundariesHold() bool {
+	let kinds = []string{" /* marker */ ", " /* one\n two */ ", " // marker\n ", " /* marker */\n\n"}
+	let mut checked = 0
+	for src in boundaryChains {
+		let scanned = syntax.Scan(src)
+		if scanned.Failed {
+			return false
+		}
+		let mut boundaries = []int{}
+		let n = syntax.NumToks(scanned.Toks)
+		let mut stringsDepth = 0
+		for i in 0..n {
+			let id = syntax.TokAt(scanned.Toks, i)
+			let k = syntax.Kind(scanned.Toks, id)
+			if stringsDepth == 0 && k != syntax.Semicolon && k != syntax.Comment && k != syntax.EOF && k != syntax.StringMid && k != syntax.StringTail {
+				boundaries = boundaries.Append(syntax.Start(scanned.Toks, id))
+			}
+			if k == syntax.StringHead {
+				stringsDepth = stringsDepth + 1
+			} else if k == syntax.StringTail && stringsDepth > 0 {
+				stringsDepth = stringsDepth - 1
+			}
+		}
+		boundaries = boundaries.Append(src.Len())
+		for at in boundaries {
+			for kind in kinds {
+				let variant = strings.Slice(src, 0, at) + kind + strings.Slice(src, at, src.Len())
+				if syntax.Parse(variant).Failed {
+					continue
+				}
+				let out = Source(variant, 0) catch { case SyntaxFailure, OutputLimit: return false }
+				checked = checked + 1
+				if CheckLaws(variant) != "ok\n" {
+					return false
+				}
+				if strings.Contains(variant, "\"no host\"") && !strings.Contains(out, "\"no host\"") {
+					return false
+				}
+			}
+		}
+	}
+	checked > 0
+}
+
+// boundaryChains are small programs that nest every construct with
+// punctuation the tree does not record as a position inside chains of
+// selectors, calls, indexes and literals.
+let boundaryChains = []string{
+	"func f() {\n\tlet x = a.b(c, d)[e].g(h)[i:j].k[l:m:n]\n}\n",
+	"let xs [][]Map[string, []int]\n\nlet ys = []int{1, 2}\n",
+	"func f() {\n\tlet w = W{..g(a).b[c], X: V[int]{..w.y, Z: 1}.z, Y: 2}\n}\n",
+	"let m = Map[string, []T]{\"a\": {{X: 1, Y: []int{2, 3}}, {X: 4}}, \"b\": nil}\n",
+	"func f[E](a, b int, g func(x, y int) (int, string) fails E | go.Error needs A | B) int fails E needs C | D {\n\treturn g(a, b)\n}\n",
+	"type U[C, T] = A | b.B | C[T, U]\n\nfunc f[A]() fails A | b.B { return nil }\n",
+	"type Pair[K comparable, V] {\n\tk, l K,\n\tv    V,\n}\n\nlet p = Pair[string, int]{k: \"a\", v: 1}\n",
+	"func f() {\n\tlet r = try g(a, b) catch {\n\tcase A as e, b.B:\n\t\tlog(e)\n\t}\n\tmatch (r, s) {\n\tcase (A, _), (B{X: x} as b, C):\n\tcase _:\n\t}\n}\n",
+	"func f() {\n\tfor i in 0..n {\n\t\tif g() {\n\t\t\tcontinue\n\t\t} else if b {\n\t\t\tbreak\n\t\t}\n\t}\n\tfor k, v in m {\n\t\tx += v\n\t}\n\tlet mut (q, r) = (1, \"\\(k) of \\(f(\"n\"))\")\n\tassert q == 1\n}\n",
+	"let W = context needs C {\n\tC, D:        X{},\n\treplace e.E: Y{a, b},\n\tShared,\n}\n\ntype M machine[S, E] {\n\tinitial: Idle{},\n\tstep:    f,\n}\n",
+	"import a\nimport b c\nimport go net/url\n\nextern go example.com/x.F func F(a int64) (int64, bool)\n\ntest T(x int64) {\n\tskip \"no host\"\n\tassert x == x\n}\n\ntype Codec {\n\tEncode(v int64) []byte,\n\n\tlaw RoundTrip(v int64) { Encode(v) == Encode(v) },\n}\n",
 }
 
 func ifStmt(p mut Printer, x dense.ID[syntax.Node], oneLineOK bool) {
