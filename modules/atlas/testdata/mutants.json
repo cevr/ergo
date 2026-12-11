@@ -5439,6 +5439,22 @@
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerKeepsNoHostFrame"
       ]
+    },
+    {
+      "name": "atlas-kernel-worker-main-keeps-the-heap-floor",
+      "origin": "ATLAS-KERNEL-WORKER-MAIN-CHOOSES-NO-HEAP-FLOOR",
+      "file": "examples/atlas/cmd/atlas-kernel/main.ergo",
+      "from": "\twith context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.NewUnfloored(100) } {\n",
+      "to": "\twith context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.NewPercent(100) } {\n",
+      "rule": "The worker's main releases the runtime's heap floors: a per-session process collects at Go's own pace.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCollectsBelowTheHeapFloors"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCollectsBelowTheHeapFloors"
+      ]
     }
   ]
 }
