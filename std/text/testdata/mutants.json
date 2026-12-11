@@ -128,7 +128,7 @@
       "name": "sq2-range-last-pair",
       "file": "std/text/width.ergo",
       "from": "\tlo < t.Len()/2 && t[2*lo] <= c",
-      "to": "\tlo < t.Len()/2 - 1 && t[2*lo] <= c",
+      "to": "\tlo < t.Len()/2-1 && t[2*lo] <= c",
       "rule": "stdlib.md Text width: every range of the recorded tables counts, the last too.",
       "killers": [
         "std/text:TheLastRangeOfATableCounts"
