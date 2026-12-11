@@ -132,8 +132,8 @@ type ctxTaskSuite {
 	//
 	// Kills mutants 'fromcheck-context-task-word-read-is-the-global' (the
 	// read is the program global, the starter's chain at read time, not
-	// the task's) and 'fromcheck-context-task-word-not-restored' (a with
-	// does not give the task's word its saved chain back).
+	// the task's) and 'fromcheck-context-task-word-empty-chain-not-set' (a
+	// with does not give the task's word its saved empty chain back).
 	law InterleavedTasksReadTheirOwnContext(deep bool, swap bool, three bool) {
 		if !IsActive() {
 			return true
