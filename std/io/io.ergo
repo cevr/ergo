@@ -234,6 +234,29 @@ law LinesSplitInput(s string) {
 	joined == s
 }
 
+// InputLinesMatchModel: the lines of an input are strings.Split of the
+// input without its final line feed, and the empty input has no lines: a
+// last line with no line feed is a line and a carriage return stays. This
+// is the model the lowered Go test TestInputLinesMatchesModel held over
+// seeded texts; as a law it is checked over drawn inputs in process.
+law InputLinesMatchModel(s string) {
+	let mut got = []string{}
+	let input = Input{Text: s}
+	for line in input.Lines() {
+		got = got.Append(line)
+	}
+	let want = if s == "" { []string{} } else { strings.Split(strings.TrimSuffix(s, "\n"), "\n") }
+	if got.Len() != want.Len() {
+		return false
+	}
+	for i, line in got {
+		if line != want[i] {
+			return false
+		}
+	}
+	true
+}
+
 // InputLinesStops: Input's Lines is a Seq that stops (stdlib.md, Std laws
 // 5): with n the count of lines a yield that always returns true gets, for
 // each k from 1 to n+1, a yield that returns false at its k-th call is
