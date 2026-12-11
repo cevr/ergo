@@ -3764,7 +3764,7 @@ law GenericCallOnAHandleResultFieldHasAnInstance(n int) {
 	let wps = bind.BuildParents(wfiles)
 	let (wbound, wu) = bind.Bind(bind.Collect("w", wfiles), []store.Frozen{}, wps, wfiles, 1)
 	let mut ws = wbound
-	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Tk", Arity: 2, Path: "prelude", Print: "Tk", Key: "Tk", Variants: []int{}}}
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Tk", Arity: 2, Path: "prelude", Print: "Tk", Key: "Tk", Variants: []int{}, VarArgs: [][]int{}}}
 	let wk = WithDeps(Load(&ws, wfiles, wu, wps, []types.Ext{}, foreign, []types.Iface{}, false), []Dep{Dep{Path: "prelude", S: ls, K: lk}})
 	let wt = Check(&ws, wk)
 	handleResultInstances(&s, files[0], ps, t) == 4 && handleResultInstances(&ws, wfiles[0], wps, wt) == 1

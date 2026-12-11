@@ -227,7 +227,7 @@ law DepRolesComeFromDeps(n int) {
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
 	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
-	let fr = k.Foreign.Append(types.Foreign{Qual: "", Name: "Manual", Arity: 0, Path: "time", Print: "", Key: "", Variants: []int{}})
+	let fr = k.Foreign.Append(types.Foreign{Qual: "", Name: "Manual", Arity: 0, Path: "time", Print: "", Key: "", Variants: []int{}, VarArgs: [][]int{}})
 	let dk = Pkg{..k, Foreign: fr, Roles: []types.Role{}, Ifaces: []types.Iface{}, Deps: []Dep{Dep{Path: "time", S: s, K: Pkg{..k, Roles: []types.Role{types.Role{Name: "Manual", Params: []types.Bracket{}, Members: []types.RoleMember{}, Self: 0, Includes: []dense.ID[store.TKey]{}}}}}}}
 	let t = store.TForeign(&s, fr.Len()-1)
 	match resolveRole(s, dk, t) {
@@ -1491,13 +1491,13 @@ law DecisionVariantsComeFromTheForeignTable(n int) {
 	let mut s = bound
 	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	let fr = []types.Foreign{
-		types.Foreign{Qual: "", Name: "Enter", Arity: 1, Path: "prelude", Print: "", Key: "", Variants: []int{}},
-		types.Foreign{Qual: "", Name: "Stay", Arity: 1, Path: "prelude", Print: "", Key: "", Variants: []int{}},
-		types.Foreign{Qual: "", Name: "Emit", Arity: 2, Path: "prelude", Print: "", Key: "", Variants: []int{}},
-		types.Foreign{Qual: "", Name: "Ignore", Arity: 0, Path: "prelude", Print: "", Key: "", Variants: []int{}},
-		types.Foreign{Qual: "", Name: "Reject", Arity: 0, Path: "prelude", Print: "", Key: "", Variants: []int{}},
-		types.Foreign{Qual: "", Name: "Tell", Arity: 2, Path: "prelude", Print: "", Key: "", Variants: []int{}},
-		types.Foreign{Qual: "", Name: "Decision", Arity: 2, Path: "prelude", Print: "", Key: "", Variants: []int{}},
+		types.Foreign{Qual: "", Name: "Enter", Arity: 1, Path: "prelude", Print: "", Key: "", Variants: []int{}, VarArgs: [][]int{}},
+		types.Foreign{Qual: "", Name: "Stay", Arity: 1, Path: "prelude", Print: "", Key: "", Variants: []int{}, VarArgs: [][]int{}},
+		types.Foreign{Qual: "", Name: "Emit", Arity: 2, Path: "prelude", Print: "", Key: "", Variants: []int{}, VarArgs: [][]int{}},
+		types.Foreign{Qual: "", Name: "Ignore", Arity: 0, Path: "prelude", Print: "", Key: "", Variants: []int{}, VarArgs: [][]int{}},
+		types.Foreign{Qual: "", Name: "Reject", Arity: 0, Path: "prelude", Print: "", Key: "", Variants: []int{}, VarArgs: [][]int{}},
+		types.Foreign{Qual: "", Name: "Tell", Arity: 2, Path: "prelude", Print: "", Key: "", Variants: []int{}, VarArgs: [][]int{}},
+		types.Foreign{Qual: "", Name: "Decision", Arity: 2, Path: "prelude", Print: "", Key: "", Variants: []int{}, VarArgs: [][]int{}},
 	}
 	let dk = Pkg{..k, Foreign: fr, Ifaces: []types.Iface{}}
 	let it = store.TBasic(&s, bInt)
@@ -5313,7 +5313,7 @@ test ImportAliasDeclIdentityIsItsTarget {
 	let ps = bind.BuildParents(files)
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
-	let table = []types.Foreign{types.Foreign{Qual: "aliases", Name: "A", Arity: 0, Path: "aliases", Print: "aliases.A", Key: "somelib.N", Variants: []int{}}}
+	let table = []types.Foreign{types.Foreign{Qual: "aliases", Name: "A", Arity: 0, Path: "aliases", Print: "aliases.A", Key: "somelib.N", Variants: []int{}, VarArgs: [][]int{}}}
 	let mut dep = types.EmptyIface("aliases")
 	dep.Decls = []types.IfaceDecl{types.IfaceDecl{Name: "A", Type: true, Kinds: []int{}, Variants: []int{}, Alias: true, Print: "", Key: "", Harness: "", Extern: false, Generic: false}}
 	let mut k = Load(&s, files, u, ps, []types.Ext{}, table, []types.Iface{}, false)

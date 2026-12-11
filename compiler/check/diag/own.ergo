@@ -145,7 +145,7 @@ test LanguageOptionHoldingAResourceIsAResource {
 	let ps = bind.BuildParents(files)
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
-	let table = []types.Foreign{types.Foreign{Qual: "option", Name: "Option", Arity: 1, Path: "option", Print: "option.Option", Key: "option.Option", Variants: []int{}}, types.Foreign{Qual: "go", Name: "Ref", Arity: 1, Path: "go", Print: "go.Ref", Key: "go.Ref", Variants: []int{}}}
+	let table = []types.Foreign{types.Foreign{Qual: "option", Name: "Option", Arity: 1, Path: "option", Print: "option.Option", Key: "option.Option", Variants: []int{}, VarArgs: [][]int{}}, types.Foreign{Qual: "go", Name: "Ref", Arity: 1, Path: "go", Print: "go.Ref", Key: "go.Ref", Variants: []int{}, VarArgs: [][]int{}}}
 	let k = expr.Load(&s, files, u, ps, []types.Ext{}, table, []types.Iface{}, false)
 	let (infos, names) = typeInfos(k)
 	let res = resources(s, k, infos, names)

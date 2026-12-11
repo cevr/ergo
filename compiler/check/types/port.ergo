@@ -138,7 +138,7 @@ law PortOfAForeignOutsideItsTableIsNone(n int, size int) {
 	let l = (size%5 + 5) % 5
 	let mut table = []Foreign{}
 	for k in 0..l {
-		table = table.Append(Foreign{Qual: "p", Name: "F\(k)", Arity: 0, Path: "p", Print: "p.F\(k)", Key: "p.F\(k)", Variants: []int{}})
+		table = table.Append(Foreign{Qual: "p", Name: "F\(k)", Arity: 0, Path: "p", Print: "p.F\(k)", Key: "p.F\(k)", Variants: []int{}, VarArgs: [][]int{}})
 	}
 	let mut ds = store.New("dep", []string{})
 	let ft = store.TForeign(&ds, i)
