@@ -76,7 +76,10 @@ func RunVerifyExec(args []string, workDir string, environ []string, exe string) 
 		if first == "hygiene" {
 			return runVerifyHygiene(args[1:args.Len()], workDir)
 		}
-		if first == "conform" || first == "cases" {
+		if first == "cases" {
+			return runVerifyCases(args[1:args.Len()], workDir, environ, exe)
+		}
+		if first == "conform" {
 			let rest = args[1:args.Len()]
 			if isSingleHelpArg(rest) {
 				io.Stdout.Print(VerifyHelp())
