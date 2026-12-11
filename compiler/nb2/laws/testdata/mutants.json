@@ -432,6 +432,16 @@
       "to": "\tcase option.Some:\n\t\ttrue\n",
       "rule": "Only a pure law (no capability footprint and no context in its body) reads or writes the store; a capability-using member law runs against its provider on every run.",
       "killers": ["compiler/nb2/laws:law:WarmLawVerdictsAgreeWithFresh"]
+    },
+    {
+      "name": "laws-overlay-lstat-reads-host-outside-std",
+      "origin": "wf10 NB2-LAWS-OVERLAY-RUNS-THE-FS-FILES-LAWS",
+      "file": "compiler/nb2/laws/load.ergo",
+      "decl": "Lstat",
+      "from": "\tlet (f, p) = overlayTarget(o, path)\n\ttry f.Lstat(p)\n",
+      "to": "\tlet (_, p) = overlayTarget(o, path)\n\ttry o.hostStd.Lstat(p)\n",
+      "rule": "Overlay's Lstat describes a path outside stdRoot (and /std) from primary, as its Stat does: a directory Lstat sees through the overlay is one Stat sees too (fs.Files.LstatDirIsStatDir).",
+      "killers": ["compiler/nb2/laws:law:fs.Files.LstatDirIsStatDir"]
     }
   ]
 }
