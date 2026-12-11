@@ -60,6 +60,43 @@ func TestOnly(files []bind.File, u bind.Uses, ps bind.Parents, calls []expr.Call
 	out
 }
 
+// AProgramReadOfATestFilesNameIsRefused: seed n's program file reads
+// Twice, declared only in the package's b_test.ergo, in a function body
+// and in a test or a law body (n's pick): TestOnly reports the program
+// read S104 at the name and the test body's none.
+law AProgramReadOfATestFilesNameIsRefused(n int) {
+	let body = if n%2 == 0 { "test UsesTwice {\n\tassert Twice() == 1\n}\n" } else { "law UsesTwice(x int) {\n\tassert Twice() == x\n}\n" }
+	let src = body + "\nfunc use() int {\n\tTwice()\n}\n"
+	let files = []bind.File{
+		bind.File{Name: "a.ergo", Parsed: syntax.Parse(src)},
+		bind.File{Name: "b_test.ergo", Parsed: syntax.Parse("func Twice() int { 1 }\n")},
+	}
+	let t = diag9Typed(files)
+	let want = []Diag{diag9SpanLast(src, "Twice", "S104", "Twice is declared only in b_test.ergo, a test file, which the build without tests does not read: declare it in a file of the program")}
+	TestOnly(t.K.Files, t.K.U, t.K.Ps, t.T.Calls) == want
+}
+
+// AProgramDotCallOfATestFilesMethodIsRefused: seed n's program file
+// calls b.Twice(), Twice a method declared only in the package's
+// b_test.ergo, in a function body and in a test or a law body (n's
+// pick): TestOnly reports the program call S104 at Twice and the test
+// body's none.
+law AProgramDotCallOfATestFilesMethodIsRefused(n int) {
+	let body = if n%2 == 0 {
+		"test UsesTwice {\n\tlet b = Box{n: 0}\n\tassert b.Twice() == 0\n}\n"
+	} else {
+		"law UsesTwice(x int) {\n\tlet b = Box{n: 0}\n\tassert b.Twice() == x\n}\n"
+	}
+	let src = "type Box { n int }\n\n" + body + "\nfunc use(b Box) int {\n\tb.Twice()\n}\n"
+	let files = []bind.File{
+		bind.File{Name: "a.ergo", Parsed: syntax.Parse(src)},
+		bind.File{Name: "b_test.ergo", Parsed: syntax.Parse("func Twice(b Box) int { b.n * 2 }\n")},
+	}
+	let t = diag9Typed(files)
+	let want = []Diag{diag9SpanLast(src, "Twice", "S104", "Twice is declared only in b_test.ergo, a test file, which the build without tests does not read: declare it in a file of the program")}
+	TestOnly(t.K.Files, t.K.U, t.K.Ps, t.T.Calls) == want
+}
+
 // isTestFile is whether name is a test file's: it ends in _test.ergo.
 func isTestFile(name string) bool { strings.HasSuffix(name, "_test.ergo") }
 

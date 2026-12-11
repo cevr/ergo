@@ -8,11 +8,13 @@
 // A test body that runs under the harness is the rows' (S3-ROWS), which
 // read no test body yet.
 
+import compiler/check/bind
 import compiler/check/expr
 import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strings
 
 // Harnesses is S108 for each harness member whose function is not of the
 // shape, and for each second harness of one type, in the Go checker's
@@ -38,6 +40,28 @@ func Harnesses(k expr.Pkg) []Diag {
 		}
 	}
 	Sorted(out)
+}
+
+// ASecondHarnessOfAnOperationTypeIsRefused: seed n's operation type D
+// declares 2 to 4 harnesses and no harness function, so the first is
+// S108 for its shape and each later one S108 as a second harness of D,
+// at the harness it names.
+law ASecondHarnessOfAnOperationTypeIsRefused(n int) {
+	let count = 2 + (n%3+3)%3
+	let names = []string{"Toss", "Again", "Third", "Fourth"}
+	let mut src = "type D {\n\tRun() int,\n"
+	for i in 0..count {
+		src = src + "\ttest " + names[i] + ",\n"
+	}
+	src = src + "}\n"
+	let p = syntax.Parse(src)
+	let t = diag9Typed([]bind.File{bind.File{Name: "d.ergo", Parsed: p}})
+	let got = Harnesses(t.K)
+	let mut ok = got.Len() == count && strings.HasPrefix(got[0].Message, "test harness Toss of D must have the shape")
+	for i in 1..count {
+		ok = ok && got[i] == diag9Span(src, "test "+names[i], CodeType, "D declares a second test harness "+names[i]+"; an operation type has one")
+	}
+	ok
 }
 
 // harnessMembers adds the diagnostics of the harness members of the
