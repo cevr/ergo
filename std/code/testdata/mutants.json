@@ -121,11 +121,11 @@
       "to": "\t\tlet kept = try readOr(files, f.File)\n\t\ttry files.Write(f.File, f.Text)\n\t\ttry files.Write(tempOf(f.File), kept)\n",
       "rule": "Apply exchanges the temporary file and the path in one call; a check, then a rename over the path, loses an outside write between the two (models/apply CheckThenRename; law ApplyIsSafe).",
       "killers": [
-        "std/code:law:ApplyIsSafe"
+        "std/code:law:ApplyKeepsOutsideWriteAtAnyCall"
       ],
       "anchor": {
         "tests": [
-          "std/code:law:ApplyIsSafe"
+          "std/code:law:ApplyKeepsOutsideWriteAtAnyCall"
         ]
       }
     },
@@ -182,7 +182,7 @@
       "origin": "wf10 SM SEM4a (plan: an overlap merged)",
       "file": "std/code/plan.ergo",
       "from": "\t\t\tif b.Start < a.End || b.Start == a.Start && !inserts {\n",
-      "to": "\t\t\tif false {\n",
+      "to": "\t\t\tif b.Start < a.End && a.End < b.Start || b.Start == a.Start && !inserts && a.End < b.Start {\n",
       "rule": "Edits of one plan that overlap are refused, never merged (law OverlapIsRefused).",
       "killers": [
         "std/code:law:OverlapIsRefused"
@@ -294,7 +294,7 @@
       "origin": "wf10 SM SEM5 (plan.md SEM5 mutant: an import alias rewritten)",
       "file": "std/code/rename.ergo",
       "from": "\t\t\t\tedits = edits.Append(Edit{File: s.File, Start: at, End: at + d.Name.Len(), Text: r.To})\n",
-      "to": "\t\t\t\tlet mut back = at\n\t\t\t\tfor back > 0 && strings.Slice(text, back - 1, back) != \" \" && strings.Slice(text, back - 1, back) != \"\\t\" {\n\t\t\t\t\tback = back - 1\n\t\t\t\t}\n\t\t\t\tlet home = maps.GetOr(all, s.Symbol, d).Package\n\t\t\t\tedits = edits.Append(if back < at && s.Package != home { Edit{File: s.File, Start: back, End: at + d.Name.Len(), Text: lastElement(home) + \".\" + r.To} } else { Edit{File: s.File, Start: at, End: at + d.Name.Len(), Text: r.To} })\n",
+      "to": "\t\t\t\tlet mut back = at\n\t\t\t\tfor back > 0 && strings.Slice(text, back-1, back) != \" \" && strings.Slice(text, back-1, back) != \"\\t\" {\n\t\t\t\t\tback = back - 1\n\t\t\t\t}\n\t\t\t\tlet home = maps.GetOr(all, s.Symbol, d).Package\n\t\t\t\tedits = edits.Append(if back < at && s.Package != home { Edit{File: s.File, Start: back, End: at + d.Name.Len(), Text: lastElement(home) + \".\" + r.To} } else { Edit{File: s.File, Start: at, End: at + d.Name.Len(), Text: r.To} })\n",
       "rule": "A rename edits only the name's bytes: the qualifier before it, an import alias, keeps its bytes (law RenameIsAlpha).",
       "killers": [
         "std/code:law:RenameIsAlpha"
@@ -422,7 +422,7 @@
       "origin": "wf10 SM SEM2 (Calls)",
       "file": "std/code/index.ergo",
       "from": "callsByStep(if inward(q) { x.callsIn } else { x.callsOut }, d.Handle, depthOf(q), inward(q))",
-      "to": "callsByStep(if inward(q) { x.callsIn } else { x.callsOut }, d.Handle, depthOf(q) - 1, inward(q))",
+      "to": "callsByStep(if inward(q) { x.callsIn } else { x.callsOut }, d.Handle, depthOf(q)-1, inward(q))",
       "rule": "Calls at depth n is n steps of calls (law IndexIsScan against Scan's rounds).",
       "killers": [
         "std/code:law:IndexIsScan"
@@ -662,7 +662,7 @@
       "origin": "wf10 SM SEM4b",
       "file": "std/code/fs.ergo",
       "from": "\tfs.Exchange(h.host, onHost(h, a), onHost(h, b)) catch {",
-      "to": "\tfs.Rename(h.host, onHost(h, a), onHost(h, b)) catch {",
+      "to": "\tfs.Rename(h.host, onHost(h, a), onHost(h, b)) catch {\n\tcase fs.CrossDevice:\n\t\treturn ioFailed(a, \"cross-device rename\")\n",
       "rule": "The product Files' Exchange swaps the two files (Files.ExchangeSwaps under OnTestHost).",
       "killers": [
         "std/code:law:Files.ExchangeSwaps under OnTestHost"
@@ -694,7 +694,7 @@
       "origin": "wf10 SM SEM4b r1",
       "file": "std/code/plan.ergo",
       "from": "\t\t\tif b.Start < a.End || b.Start == a.Start && !inserts {\n",
-      "to": "\t\t\tif b.Start < a.End || b.Start == a.Start {\n",
+      "to": "\t\t\tif b.Start < a.End || b.Start == a.Start && (!inserts || inserts) {\n",
       "rule": "Insertions at one place are made, in the order the fixes list them, not refused as an overlap (law EqualEditsOnce).",
       "killers": [
         "std/code:law:EqualEditsOnce"
@@ -774,7 +774,7 @@
       "origin": "wf10 MODES-5 (EXM2); SELFHOST-MERGE r2: on std code's ApiDiff (SEMTOOLS SEM2), replacing api-diff-new-copy-safe",
       "file": "std/code/api.ergo",
       "from": "\t\t\t\tif !slices.Contains(y.Value.Own, mark) {\n",
-      "to": "\t\t\t\tif false {\n",
+      "to": "\t\t\t\tif !slices.Contains(y.Value.Own, mark) && false {\n",
       "rule": "A dropped own mark breaks resource callers (law ApiDiffBreaksOnANewTake).",
       "killers": [
         "std/code:law:ApiDiffBreaksOnANewTake"

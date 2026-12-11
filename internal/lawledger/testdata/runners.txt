@@ -180,6 +180,7 @@ code ApiDiffBreaksOnANewTake	none
 code ApiDiffOfItselfIsEmpty	none
 code AppliedIsPlanned	none
 code ApplyIsSafe	none
+code ApplyKeepsOutsideWriteAtAnyCall	none
 code CanonicalStaysCanonical	none
 code Checker.CheckIsDeterministic	none
 code Checker.FormatIsIdempotent	none
