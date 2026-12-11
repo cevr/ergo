@@ -879,6 +879,16 @@
       "rule": "Halstead counts a variable the function declares (a parameter, a let, a loop, case or catch binding) once per declaration, not by its text, as internal/stage0/lint does.",
       "killers": ["compiler/lint:HalsteadKeepsItsValueWhenALocalIsRenamed"]
     },
-    {"name":"lint-verif-pkg-ignores-unreferenced-export","origin":"wf10 MERGE-HOTSPOTS-LINT-CODES-AND-NAMED-RATCHETS","file":"compiler/lint/verification.ergo","decl":"verificationExportsReferencedTyped","from":"\tfor pi in exportNodes {\n\t\tif !usedElsewhere[pi] {\n\t\t\treturn false\n\t\t}\n\t}\n","to":"\tfor pi in exportNodes {\n\t\tif false && !usedElsewhere[pi] {\n\t\t\treturn false\n\t\t}\n\t}\n","rule":"A verification-only package declares >=1 law or test and 0 unreferenced exported func/let production declarations.","killers":["compiler/lint:VerificationOnlyPackageIsNotAnOrphan"]}
+    {"name":"lint-verif-pkg-ignores-unreferenced-export","origin":"wf10 MERGE-HOTSPOTS-LINT-CODES-AND-NAMED-RATCHETS","file":"compiler/lint/verification.ergo","decl":"verificationExportsReferencedTyped","from":"\tfor pi in exportNodes {\n\t\tif !usedElsewhere[pi] {\n\t\t\treturn false\n\t\t}\n\t}\n","to":"\tfor pi in exportNodes {\n\t\tif false && !usedElsewhere[pi] {\n\t\t\treturn false\n\t\t}\n\t}\n","rule":"A verification-only package declares >=1 law or test and 0 unreferenced exported func/let production declarations.","killers":["compiler/lint:VerificationOnlyPackageIsNotAnOrphan"]},
+    {
+      "name": "lint-stringly-error-flags-non-branch-forward",
+      "origin": "LINT-STRINGLY-ERROR-BRANCH",
+      "file": "compiler/lint/stringly_error.ergo",
+      "decl": "stringlyVisit",
+      "from": "\tlet kids = syntax.Children(t, u, []uint32{})\n\tfor c in kids {\n\t\tstringlyVisit(p, fi, rel, sev, quals, syntax.NodeAt(t, int(c)), errs, texts, out)\n\t}\n",
+      "to": "\tif stringlyIsErrorText(p, u, errs, texts) {\n\t\tstringlyEmit(p, fi, rel, sev, u, out)\n\t}\n\tlet kids = syntax.Children(t, u, []uint32{})\n\tfor c in kids {\n\t\tstringlyVisit(p, fi, rel, sev, quals, syntax.NodeAt(t, int(c)), errs, texts, out)\n\t}\n",
+      "rule": "stringly-error-branch flags only a branch on a failure's message text (an if condition or match subject in a catch arm); a non-branching use that forwards the text, OuterFail{Why: e.Reason}, is not flagged (killed only by StringlyErrorBranchFlagsReasonSubstringInCatchArm).",
+      "killers": ["compiler/lint:StringlyErrorBranchFlagsReasonSubstringInCatchArm"]
+    }
   ]
 }
