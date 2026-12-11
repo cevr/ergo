@@ -353,7 +353,7 @@ law ARestoreComesOnlyBeforeTheFirstCell(k int where 0 <= k && k <= 3, p int) {
 	}
 	let (s1, _) = runFrames(vm, NewState(), cells)
 	let value = json.Object{Members: []json.Member{json.Member{Key: "v", Value: json.Str{Value: "kept"}}}}
-	let (s2, out) = runFrames(vm, s1, []HostFrame{RestoreFrame{Bindings: []Binding{Binding{Name: "restored", Value: value}}}})
+	let (s2, out) = runFrames(vm, s1, []HostFrame{RestoreFrame{Bindings: []Binding{Binding{Name: "restored", Value: json.ParseRaw(value)}}}})
 	let (_, probe) = runFrames(vm, s2, []HostFrame{EvalFrame{Cell: "probe", Code: "get restored", Tools: []string{}}})
 	if out.Len() != 1 {
 		return false
@@ -588,7 +588,7 @@ law ASnapshotNamesEveryGlobalOnce(picks []int) {
 	for g in s1.Bindings {
 		once = once && countOf(named, g) == 1
 	}
-	let bogus = Binding{Name: "bogus", Value: json.Str{Value: "not the VM's encoding"}}
+	let bogus = Binding{Name: "bogus", Value: json.ParseRaw(json.Str{Value: "not the VM's encoding"})}
 	let fresh = NewScripted()
 	let (s2, f2) = runFrames(fresh, NewState(), []HostFrame{OpenFrame{Session: "s", Clock: 0, Seed: 1}, RestoreFrame{Bindings: stored.Bindings.Append(bogus)}})
 	let reported = restoredIn(f2)
@@ -694,7 +694,7 @@ func pickFrame(p int) HostFrame {
 	case 6:
 		SnapshotFrame
 	case 7:
-		RestoreFrame{Bindings: []Binding{Binding{Name: "r" + strconv.Itoa(k%3), Value: json.Object{Members: []json.Member{json.Member{Key: "v", Value: json.IntNumber(int64(k))}}}}}}
+		RestoreFrame{Bindings: []Binding{Binding{Name: "r" + strconv.Itoa(k%3), Value: json.ParseRaw(json.Object{Members: []json.Member{json.Member{Key: "v", Value: json.IntNumber(int64(k))}}})}}}
 	case 1:
 		EvalFrame{Cell: cell, Code: "call t", Tools: []string{"t"}}
 	case 2:

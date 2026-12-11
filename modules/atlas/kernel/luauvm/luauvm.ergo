@@ -37,33 +37,34 @@ func Snapshot(_ Luau) worker.Snapshot needs go.Foreign { ReadSnapshot(shim.Snaps
 func Restore(_ Luau, bindings []worker.Binding) []string needs go.Foreign {
 	let mut parts = []string{}
 	for b in bindings {
-		parts = parts.Append("{\"name\":" + worker.Quote(b.Name) + ",\"value\":" + worker.Raw(b.Value) + "}")
+		// The restore keeps its cost for now: the frame's values were decoded
+		// as trees and written back to text before they reach here.
+		parts = parts.Append("{\"name\":" + worker.Quote(b.Name) + ",\"value\":" + b.Value.String() + "}")
 	}
 	texts(member(object(shim.Restore("["+strings.Join(parts, ",")+"]")), "names"))
 }
 
 // ReadSnapshot is the snapshot the ABI's JSON text reports; a text it cannot
-// read is an empty one.
+// read is an empty one. It decodes the names and reasons and builds no tree
+// of a value: each binding's value is the span of body that spells it.
 func ReadSnapshot(body string) worker.Snapshot {
-	let o = object(body)
-	let mut kept = []worker.Binding{}
-	for item in items(member(o, "bindings")) {
-		match item {
-		case json.Object as b:
-			kept = kept.Append(worker.Binding{Name: text(member(b, "name")), Value: member(b, "value")})
-		case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		}
+	let t = json.Decode(json.Codec[snapshotText]{MaxBytes: 0, MaxDepth: 0}, body) catch {
+	case _:
+		return worker.Snapshot{Bindings: []worker.Binding{}, Omitted: []worker.Omission{}}
 	}
 	let mut omitted = []worker.Omission{}
-	for item in items(member(o, "omitted")) {
-		match item {
-		case json.Object as b:
-			omitted = omitted.Append(worker.Omission{Name: text(member(b, "name")), Reason: worker.ReasonOf(text(member(b, "reason")))})
-		case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		}
+	for o in t.Omitted {
+		omitted = omitted.Append(worker.Omission{Name: o.Name, Reason: worker.ReasonOf(o.Reason)})
 	}
-	worker.Snapshot{Bindings: kept, Omitted: omitted}
+	worker.Snapshot{Bindings: t.Bindings, Omitted: omitted}
 }
+
+// snapshotText is the ABI's snapshot answer: the bindings it kept, each
+// value as its text, and the globals it omitted, each with its reason's word.
+type snapshotText { Bindings []worker.Binding, Omitted []omittedText }
+
+// omittedText is one omitted global as the ABI spells it.
+type omittedText { Name string, Reason string }
 
 // object is the JSON object body spells, or an empty one.
 func object(body string) json.Object {

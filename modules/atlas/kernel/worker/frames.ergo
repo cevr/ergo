@@ -92,7 +92,10 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 			for item in a.Items {
 				match item {
 				case json.Object as bo:
-					bs = bs.Append(Binding{Name: text(member(bo, "name")), Value: member(bo, "value")})
+					// The restore keeps its cost: the frame is decoded as a tree and
+					// each value is written back to text here (until a restore reads
+					// the frame's spans).
+					bs = bs.Append(Binding{Name: text(member(bo, "name")), Value: json.ParseRaw(member(bo, "value"))})
 				case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 					return BadFrame{Reason: "a restore binding must be an object"}
 				}
@@ -134,7 +137,7 @@ func Line(f Frame) string {
 	case Stored as st:
 		let mut kept = []string{}
 		for b in st.Bindings {
-			kept = kept.Append("{\"name\":" + Quote(b.Name) + ",\"value\":" + Raw(b.Value) + "}")
+			kept = kept.Append("{\"name\":" + Quote(b.Name) + ",\"value\":" + b.Value.String() + "}")
 		}
 		let mut omitted = []string{}
 		for o in st.Omitted {
