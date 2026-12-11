@@ -461,6 +461,15 @@
       "to": "",
       "rule": "The formatter keeps the lent mark before a constraint.",
       "killers": ["compiler/format:law:FieldModesRoundTrip"]
+    },
+    {
+      "name": "gw-format",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tif some(f.Key) {\n\t\tlet key = the(f.Key)",
+      "to": "\tif false {\n\t\tlet key = the(f.Key)",
+      "rule": "Formatting preserves field keys.",
+      "killers": ["compiler/format:law:FieldKeysPreserved"],
+      "anchor": {"tests": ["compiler/format:law:FieldKeysPreserved"]}
     }
   ]
 }
