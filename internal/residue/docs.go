@@ -290,29 +290,41 @@ func docLinkProblems(file, text string, exists func(string) bool) []string {
 	return problems
 }
 
-// topLevelDocFiles are the documents TopLevelDocLinksResolve holds to
-// resolving links: the tooling and design documents and the two specs
-// beside them.
-var topLevelDocFiles = []string{
-	"docs/tooling.md", "docs/design.md",
-	"docs/specs/custom-lint.md", "docs/specs/formatting.md",
+// checkedDocLinkFiles selects the documents TopLevelDocLinksResolve
+// holds to resolving links: every tracked Markdown file under docs/
+// (docs/*.md, docs/spec/*.md, docs/specs/**/*.md, docs/receipts/**/*.md,
+// docs/wayfinder/*.md), except docs/research/, whose historical records
+// are not held to it, save docs/research/traceability.md.
+func checkedDocLinkFiles(files []string) []string {
+	var checked []string
+	for _, f := range files {
+		if !strings.HasPrefix(f, "docs/") || !strings.HasSuffix(f, ".md") {
+			continue
+		}
+		if strings.HasPrefix(f, "docs/research/") && f != "docs/research/traceability.md" {
+			continue
+		}
+		checked = append(checked, f)
+	}
+	return checked
 }
 
-// TopLevelDocLinksResolve: a relative Markdown link in a top-level
+// TopLevelDocLinksResolve: a relative Markdown link in a checked
 // document resolves to a file or folder of the tree, so moving or
 // deleting the target breaks the build here, where the link is.
 func TopLevelDocLinksResolve(t TB) {
 	t.Helper()
 	repo := specRoot(t)
 	present := map[string]bool{}
-	for _, f := range gitFiles(t, repo) {
+	files := gitFiles(t, repo)
+	for _, f := range files {
 		present[f] = true
 		for dir := path.Dir(f); dir != "." && dir != "/"; dir = path.Dir(dir) {
 			present[dir] = true
 		}
 	}
 	exists := func(p string) bool { return present[p] }
-	for _, f := range topLevelDocFiles {
+	for _, f := range checkedDocLinkFiles(files) {
 		data, err := readFile(filepath.Join(repo, filepath.FromSlash(f)))
 		if err != nil {
 			t.Fatal(err)
