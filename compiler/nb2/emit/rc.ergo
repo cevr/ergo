@@ -2,10 +2,6 @@ import compiler/nb2/mir
 import compiler/objfmt
 import slices
 
-// RcOp names the four explicit post-RC operations (ODup, ODrop, OShare,
-// OIsUnique) for callers before MIR's op constants land on main.
-type RcOp = RcDup{} | RcDrop{} | RcShare{} | RcIsUnique{}
-
 func rcContainsUnion(t mir.Table, ty int, seen []int) bool {
 	if slices.Contains(seen, ty) {
 		return false
@@ -766,20 +762,6 @@ func EmitIsUnique[E objfmt.Emitter](c mut Ctx, e mut E, dst int, v int) fails No
 	let t0 = scratch(*c, 0)
 	e.MoveImm(t0, uint64(0))
 	storeFrom(*c, e, dst, 0, t0, 1)
-}
-
-// EmitRcOp dispatches one explicit post-RC operation.
-func EmitRcOp[E objfmt.Emitter](c mut Ctx, e mut E, op RcOp, dst int, src int) fails NotEmitted {
-	match op {
-	case RcDup:
-		try EmitDup[E](c, e, src)
-	case RcDrop:
-		try EmitDrop[E](c, e, src)
-	case RcShare:
-		try EmitShare[E](c, e, src)
-	case RcIsUnique:
-		try EmitIsUnique[E](c, e, dst, src)
-	}
 }
 
 // emitRc dispatches MIR's FRc family instructions (ODup, ODrop, OShare, OIsUnique).
