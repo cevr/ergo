@@ -2103,6 +2103,30 @@
       "killers": [
         "compiler/nb2/emit:law:stackLimitSuite.PrologueComparesTheThreadBlocksLimit"
       ]
+    },
+    {
+      "name": "emit-root-fiber-entry-skips-the-scheduler",
+      "origin": "wf10 NB2-MAIN-IS-THE-ROOT-FIBER-WHEN-A-PROGRAM-SPAWNS r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "mainOnStack",
+      "from": "\tif spawns(c.P) {\n",
+      "to": "\tif false {\n",
+      "rule": "A program that spawns runs its Main as the scheduler's root fiber, so a task starts after its starter goes on: outside the scheduler ergo_task_spawn runs the task inline, where it Pops a queue its starter has not filled yet.",
+      "killers": [
+        "compiler/nb2/emit:law:spawnSuite.SpawnedTasksRunAfterTheirStarterGoesOn"
+      ]
+    },
+    {
+      "name": "emit-root-fiber-join-emits-no-call",
+      "origin": "wf10 NB2-MAIN-IS-THE-ROOT-FIBER-WHEN-A-PROGRAM-SPAWNS r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "taskCall",
+      "from": "\tif s == \"ergo_task_join\" {\n\t\ttry callC(c, e, sym, []CArg{w(x[0])}, NoResult)\n\t\treturn\n\t}\n",
+      "to": "\tif s == \"ergo_task_join\" {\n\t\treturn\n\t}\n",
+      "rule": "A join waits until the task has ended, so the exit and value read after it are the task's: without the call they are read from a task that has not run.",
+      "killers": [
+        "compiler/nb2/emit:law:spawnSuite.SpawnedTasksRunAfterTheirStarterGoesOn"
+      ]
     }
   ]
 }

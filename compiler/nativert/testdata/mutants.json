@@ -15,6 +15,11 @@
       "sh",
       "-c",
       "cd {root}/compiler && {bin:ergo} test --fresh --run stackLimitSuite.PrologueComparesTheThreadBlocksLimit ./nb2/emit"
+    ],
+    "root-fiber": [
+      "sh",
+      "-c",
+      "cd {root}/compiler && {bin:ergo} test --fresh --run spawnSuite.SpawnedTasksRunAfterTheirStarterGoesOn ./nb2/emit"
     ]
   },
   "mutants": [
@@ -672,7 +677,7 @@
       "name": "nativert-fiber-bridge-drops-stack-limit",
       "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
       "file": "compiler/nativert/sched.c",
-      "from": "    t->stack_limit = (uintptr_t)f->slot + ERGO_STACK_RED_ZONE;\n",
+      "from": "    t->stack_limit = (uintptr_t)f->slot + w->s->margin;\n",
       "to": "",
       "rule": "A fiber runs with its own stack limit at the thread block's %fs:16 (its slot's low end plus the red zone), set at every switch in, so a prologue's compare catches its overflow on whichever worker it resumes. sched_test.c's outer_main and test_stack_overflow, freestanding.",
       "killers": [
@@ -926,6 +931,33 @@
       "to": "void ergo_task_ctx_set(void *head) {\n    ErgoExits *x = &exit_main;",
       "rule": "The head is a word per running task (its exit record), never one per process: tasks running at once each read the head their own set made. test_host.c's TaskReadsItsOwnHeadAcrossSiblings.",
       "killers": ["command:task-ctx"]
+    },
+    {
+      "name": "nativert-root-fiber-task-limit-is-the-red-zone",
+      "origin": "wf10 NB2-MAIN-IS-THE-ROOT-FIBER-WHEN-A-PROGRAM-SPAWNS r1",
+      "file": "compiler/nativert/sched.c",
+      "from": "    t->stack_limit = (uintptr_t)f->slot + w->s->margin;\n",
+      "to": "    t->stack_limit = 0u;\n",
+      "rule": "A task's routine that would pass its fiber's limit ends the run with Go's stack-overflow report: with no limit written no compare is ever true, and the task's unbounded recursion runs off its slot.",
+      "killers": ["command:root-fiber"]
+    },
+    {
+      "name": "nativert-root-fiber-root-takes-a-pooled-slot",
+      "origin": "wf10 NB2-MAIN-IS-THE-ROOT-FIBER-WHEN-A-PROGRAM-SPAWNS r1",
+      "file": "compiler/nativert/sched.c",
+      "from": "    ErgoFiber *root = new_fiber(s, NULL, main_fn, arg, 0u, cfg->root_stack, cfg->root_stack_size);\n",
+      "to": "    ErgoFiber *root = new_fiber(s, NULL, main_fn, arg, 0u, NULL, 0u);\n",
+      "rule": "Main keeps the stack ergo_stack_start mapped: on a 256 KiB pooled slot its recursion of 100,000 levels before it spawns overflows where Go's runs.",
+      "killers": ["command:root-fiber"]
+    },
+    {
+      "name": "nativert-root-fiber-runtime-block-counted-as-program",
+      "origin": "wf10 NB2-MAIN-IS-THE-ROOT-FIBER-WHEN-A-PROGRAM-SPAWNS r1",
+      "file": "compiler/nativert/ergo_thread.c",
+      "from": "    if (p != NULL) {\n        ergo_tb()->heap.stats.live_blocks--;\n",
+      "to": "    if (p != NULL) {\n",
+      "rule": "The runtime's own blocks (the scheduler's) are not program values: counted in the program's live blocks, a counted program that spawns ends with \"rc: live blocks at exit\" while its scheduler runs.",
+      "killers": ["command:root-fiber"]
     }
   ]
 }

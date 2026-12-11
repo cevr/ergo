@@ -63,6 +63,23 @@ void *ergo_stack_start(void) {
     return base + r;
 }
 
+/* Main's region for the scheduler's root fiber (a program that spawns:
+   ergo_main_on_fiber): ergo_stack_start's mapping and limit, its low end
+   answered and its size at *size; NULL when no region is mapped. *margin
+   is the bytes a fiber's limit keeps above its stack's low end, the same
+   STACK_MARGIN for Main and for every task, mapped or not. */
+uint8_t *ergo_stack_region(uint64_t *size, uint64_t *margin) {
+    uint64_t r = stack_reserve();
+    uint8_t *top = (uint8_t *)ergo_stack_start();
+    *margin = STACK_MARGIN;
+    if (top == NULL) {
+        *size = 0u;
+        return NULL;
+    }
+    *size = r;
+    return top - r;
+}
+
 /* Go's report of a goroutine past its stack's limit is "runtime:
    goroutine stack exceeds 1000000000-byte limit", then "fatal error:
    stack overflow" and the goroutine's trace, exit status 2; a fatal error

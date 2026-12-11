@@ -10,7 +10,9 @@
    block's fiber at %fs:24) and the scheduler's stack limit at %fs:16 and
    grant at %fs:8. Its end writes the cell as Go's inline run does, runs
    what its exit stack still holds, and drops the body and its reference
-   to the cell. Outside a scheduler it runs inline, where it is spawned. */
+   to the cell. Outside a scheduler it runs inline, where it is spawned;
+   a program nb2 emits that spawns runs its Main under the scheduler
+   (ergo_main_on_fiber), so its tasks start after their starter goes on. */
 
 #include "ergo_rt.h"
 #include "fiber.h"
@@ -51,6 +53,39 @@ void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, 
     }
     *ergo_task_fiber_word(k) = f;
     return k;
+}
+
+typedef struct MainRun {
+    int64_t (*body)(int64_t);
+    int64_t argc;
+    int64_t status;
+} MainRun;
+
+static void main_fiber(void *arg) {
+    MainRun *m = (MainRun *)arg;
+    m->status = m->body(m->argc);
+}
+
+/* One worker (values that cross tasks are not yet counted atomically),
+   the real reactor and clock; the root fiber keeps Main's region and its
+   limit (ergo_stack_region), a task's limit sits Main's margin above its
+   slot's low end. Without a region (a small RLIMIT_AS) the root takes a
+   pooled slot like a task, and its overflow is reported as a task's. */
+int64_t ergo_main_on_fiber(int64_t (*body)(int64_t), int64_t argc) {
+    MainRun m = { body, argc, 0 };
+    uint64_t size = 0u;
+    uint64_t margin = 0u;
+    uint8_t *low = ergo_stack_region(&size, &margin);
+    ErgoSchedConfig cfg = { 0 };
+    cfg.workers = 1u;
+    cfg.root_stack = low;
+    cfg.root_stack_size = (size_t)size;
+    cfg.stack_margin = (size_t)margin;
+    if (ergo_sched_run(&cfg, main_fiber, &m, NULL) != 0) {
+        static const uint8_t text[] = "fatal error: nb2: cannot start the scheduler\n";
+        ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
+    }
+    return m.status;
 }
 
 void ergo_task_join(void *h) {
