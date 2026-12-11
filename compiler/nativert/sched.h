@@ -137,6 +137,12 @@ typedef struct ErgoSchedConfig {
        runtime C below its limit, so its programs give ergo_stack.c's
        margin). */
     size_t stack_margin;
+    /* Called, on the worker, when every fiber waits and nothing can wake
+       one (no fiber ready, no operation in flight, no timer armed): Go's
+       "all goroutines are asleep" end. It does not return. NULL: the
+       worker sleeps on, as before (the C tests, the frozen lowering). Seen
+       with one worker only. */
+    void (*all_asleep)(void);
 } ErgoSchedConfig;
 
 enum { ERGO_PIN_NONE = 0, ERGO_PIN_CORES = 1 };

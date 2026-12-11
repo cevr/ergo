@@ -185,6 +185,75 @@ static void set_main(void *arg) {
     ergo_handle_drop(s);
 }
 
+/* Queues on fibers (ergo_queue.c): Pushes that wait on a queue of
+   capacity 0 are taken in the order they began to wait, each Push
+   returning when a Pop has its value (Len stays 0); End fails a waiting
+   Push and a waiting Pop Closed. A fiber takes its ticket and Pushes with
+   no yield between, so the tickets are the order of the waits. */
+typedef struct QOut {
+    int64_t st;
+    int64_t v;
+} QOut;
+
+static void *park_q;
+static int64_t park_tickets;
+static int64_t park_ticket_of[8];
+static int64_t park_status[8];
+
+static void park_pusher(void *arg) {
+    int64_t i = (int64_t)(intptr_t)arg;
+    park_ticket_of[i] = park_tickets++;
+    park_status[i] = ergo_queue_push(park_q, &i);
+}
+
+static void park_popper(void *arg) {
+    int64_t i = (int64_t)(intptr_t)arg;
+    park_tickets++;
+    QOut o = { 7, 7 };
+    ergo_queue_pop(&o, park_q, 8u);
+    park_status[i] = o.st * 10 + o.v;
+}
+
+static void park_main(void *arg) {
+    (void)arg;
+    park_q = ergo_queue_new(&ergo_desc_int64, 0);
+    park_tickets = 0;
+    ErgoFiber *f[5];
+    for (int64_t i = 0; i < 3; i++) {
+        f[i] = ergo_spawn(park_pusher, (void *)(intptr_t)i);
+    }
+    while (park_tickets < 3) {
+        ergo_yield();
+    }
+    LAW("RendezvousHoldsNothing", ergo_queue_len(park_q) == 0);
+    for (int64_t k = 0; k < 3; k++) {
+        QOut o = { 7, 7 };
+        ergo_queue_pop(&o, park_q, 8u);
+        LAW("WaitingPushesAreTakenFirstInFirstOut", o.st == 0 && o.v >= 0 && o.v < 3 && park_ticket_of[o.v] == k);
+    }
+    for (int64_t i = 0; i < 3; i++) {
+        (void)ergo_join(f[i]);
+        LAW("TakenPushSucceeds", park_status[i] == 0);
+    }
+    f[3] = ergo_spawn(park_pusher, (void *)(intptr_t)3);
+    while (park_tickets < 4) {
+        ergo_yield();
+    }
+    ergo_queue_end(park_q);
+    (void)ergo_join(f[3]);
+    LAW("EndFailsAWaitingPushClosed", park_status[3] == 1);
+    ergo_handle_drop(park_q);
+    park_q = ergo_queue_new(&ergo_desc_int64, 1);
+    f[4] = ergo_spawn(park_popper, (void *)(intptr_t)4);
+    while (park_tickets < 5) {
+        ergo_yield();
+    }
+    ergo_queue_end(park_q);
+    (void)ergo_join(f[4]);
+    LAW("EndFailsAWaitingPopClosed", park_status[4] == 10);
+    ergo_handle_drop(park_q);
+}
+
 int main(int argc, char **argv, char **envp) {
     (void)argc;
     (void)argv;
@@ -242,6 +311,13 @@ int main(int argc, char **argv, char **envp) {
         c.deterministic = true;
         c.seed = seed;
         LAW("SetSchedRuns", ergo_sched_run(&c, set_main, NULL, NULL) == 0);
+    }
+    for (uint64_t seed = 1; seed <= 8; seed++) {
+        ErgoSchedConfig c;
+        __builtin_memset(&c, 0, sizeof c);
+        c.deterministic = true;
+        c.seed = seed;
+        LAW("QueueSchedRuns", ergo_sched_run(&c, park_main, NULL, NULL) == 0);
     }
     /* The fiber's end dropped the body, its run record and its reference
        to the cell; the joins and handle drops the rest. */

@@ -81,6 +81,26 @@ void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, 
     return k;
 }
 
+/* Main's status once its body returned: the run then ends, as Go's does
+   when main returns, even if a task still waits. */
+static int main_ended;
+static int64_t main_status;
+
+/* Every fiber waits and nothing can wake one. When Main has returned, the
+   run ends with its status, the tasks still waiting (Go ends with main).
+   Else it is the Go route's end: its runtime's report and exit status 2
+   after the held output, as ergo_queue.c's wait off a fiber. No exit
+   action runs: Go's fatal error runs no deferred call. */
+_Noreturn static void all_asleep(void) {
+    static const uint8_t text[] = "fatal error: all goroutines are asleep - deadlock!\n";
+    ergo_stdout_flush();
+    if (main_ended) {
+        ergo_sys_exit((int32_t)main_status);
+    }
+    (void)ergo_write(2, text, (int64_t)(sizeof(text) - 1u));
+    ergo_sys_exit(2);
+}
+
 typedef struct MainRun {
     int64_t (*body)(int64_t);
     int64_t argc;
@@ -90,6 +110,8 @@ typedef struct MainRun {
 static void main_fiber(void *arg) {
     MainRun *m = (MainRun *)arg;
     m->status = m->body(m->argc);
+    main_status = m->status;
+    main_ended = 1;
 }
 
 /* One worker (values that cross tasks are not yet counted atomically),
@@ -111,6 +133,7 @@ int64_t ergo_main_on_fiber(int64_t (*body)(int64_t), int64_t argc) {
     cfg.root_stack = low;
     cfg.root_stack_size = low != NULL ? (size_t)(top - low) : 0u;
     cfg.stack_margin = (size_t)ERGO_STACK_MARGIN;
+    cfg.all_asleep = all_asleep;
     if (ergo_sched_run(&cfg, main_fiber, &m, NULL) != 0) {
         static const uint8_t text[] = "fatal error: nb2: cannot start the scheduler\n";
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));

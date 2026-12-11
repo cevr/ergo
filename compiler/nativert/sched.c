@@ -216,6 +216,7 @@ struct ErgoSched {
     uint8_t *root_stack;
     size_t root_size;
     size_t margin;
+    void (*all_asleep)(void);
 };
 
 static uint64_t rng_next(uint64_t *s) {
@@ -1224,6 +1225,14 @@ static ErgoFiber *find_work(ErgoWorker *w) {
             counted = true;
             continue;
         }
+        /* One worker, no fiber ready (any_work), nothing in flight, no
+           request in its inbox, no timer armed, and fibers live: every
+           fiber is parked and nothing can wake one. With more workers the
+           same end needs every worker here at once, which this does not
+           decide; it stays a sleep. */
+        if (s->all_asleep != NULL && s->n == 1u && w->inflight == 0u && atomic_load_explicit(&w->inbox_len, memory_order_seq_cst) == 0u && w->nheap == 0u && atomic_load_explicit(&s->live, memory_order_seq_cst) > 0) {
+            s->all_asleep();
+        }
         w->sleeps++;
         w->rx->wait(w->rxs, timer_timeout(w));
         if (atomic_load_explicit(&s->stop, memory_order_seq_cst) != 0u) {
@@ -1413,6 +1422,7 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
     s->root_stack = cfg->root_stack;
     s->root_size = cfg->root_stack_size;
     s->margin = cfg->stack_margin != 0u ? cfg->stack_margin : (size_t)ERGO_STACK_RED_ZONE;
+    s->all_asleep = cfg->all_asleep;
     atomic_init(&s->next_id, 1u);
     ergo_lock_init(&s->inj_mu);
     int rc = ergo_stack_pool_init(&s->pool, cfg->stack_reserve != 0u ? cfg->stack_reserve : (size_t)ERGO_STACK_RESERVE);
