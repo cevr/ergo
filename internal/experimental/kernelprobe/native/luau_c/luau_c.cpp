@@ -1500,6 +1500,7 @@ struct kp_session {
     int runner_ref = 0;          // the prelude's cell runner
     int handle_ref = 0;          // the prelude's call handle metatable
     int call_handle_ref = LUA_NOREF; // the prelude's CallHandle: a held call's live handle
+    int data_handles_ref = LUA_NOREF; // the prelude's set of handle metatables a snapshot stores as data (CallHandle, ShellHandle, SubagentHandle)
     int store_ref = 0;           // the cells' global store
     int next_id = 0;
     int64_t next_call = 0;
@@ -2098,15 +2099,20 @@ local callMethods = {
         return act(h, "get", { id = h.id })
     end,
 }
--- A method reads the same called as held:refresh() or held.refresh().
-CallHandle.__index = function(h, key)
-    local m = callMethods[key]
-    if m == nil then return nil end
-    return function(first, ...)
-        if rawequal(first, h) then return m(h, ...) end
-        return m(h, first, ...)
+-- boundIndex is a handle metatable's __index over its methods (the call
+-- handle's, the shell's and the subagent's): a method reads the same called
+-- as held:refresh() or held.refresh().
+local function boundIndex(methods)
+    return function(h, key)
+        local m = methods[key]
+        if m == nil then return nil end
+        return function(first, ...)
+            if rawequal(first, h) then return m(h, ...) end
+            return m(h, first, ...)
+        end
     end
 end
+CallHandle.__index = boundIndex(callMethods)
 local function callHandle(id, tool)
     return setmetatable({ id = id, tool = tool, state = "running", runtimeMs = 0 }, CallHandle)
 end
@@ -2135,6 +2141,180 @@ local toolsIndex = toolsMeta.__index
 toolsMeta.__index = function(t, name)
     if name == "handles" then return handlesNode end
     return toolsIndex(t, name)
+end
+-- ShellHandle and SubagentHandle are the live handles of a shell and of a
+-- subagent, as Bun's shell-handle.ts and subagent-handle.ts: tools.shell(input)
+-- gives the shell tool's answer { id, state, exitCode?, signal?, runtimeMs,
+-- output, next, truncated, backgrounded? } with the methods refresh(),
+-- read(opts?), wait(ms?), kill() and stop(); tools.subagent(input) gives
+-- { id, sessionID, description, agent, state, message, note, model? } with
+-- stop(), read() and refresh() through the tool subagents. As a call handle,
+-- the data are the handle's own fields and the methods its metatable's, so a
+-- cell's value and a snapshot hold the data (the snapshot encoder takes the
+-- two metatables as it takes CallHandle) and a restore gives the data alone;
+-- tools.shell.handle(id) and tools.subagent.handle(sessionID) build a live one
+-- again from its id, and tools.shell.list() and tools.subagent.list() one for
+-- each. A method calls its tool through the cell's own listing, so a tool the
+-- cell does not have fails with the listing's words. An answer that is not a
+-- handle's shape (an action's plain answer) stays the data it is.
+local MAX_HANDLE_OUTPUT_CHARS = 64 * 1024
+local DEFAULT_WAIT_MS = 10 * 60 * 1000
+local ShellHandle, SubagentHandle = {}, {}
+local function plainRecord(v)
+    return type(v) == "table" and getmetatable(v) == nil
+end
+local function isShell(v)
+    return plainRecord(v) and type(v.id) == "string"
+end
+-- kept is output cut to its newest MAX_HANDLE_OUTPUT_CHARS characters, and
+-- whether earlier output is missing from it (shell-handle.ts's kept).
+local function kept(output, truncated)
+    local n = utf8.len(output)
+    if n == nil then
+        if #output > MAX_HANDLE_OUTPUT_CHARS then return string.sub(output, -MAX_HANDLE_OUTPUT_CHARS), true end
+        return output, truncated
+    end
+    if n > MAX_HANDLE_OUTPUT_CHARS then return string.sub(output, utf8.offset(output, -MAX_HANDLE_OUTPUT_CHARS)), true end
+    return output, truncated
+end
+local function callShell(input)
+    return reach("shell", "await")(input)
+end
+local function callSubagents(input)
+    return reach("subagents", "await")(input)
+end
+-- shellUpdate calls the shell tool with the handle's id and writes the handle
+-- it answers into this one. With follow, the answer shows what is new since
+-- the last look, which goes after the output the handle holds when it starts
+-- where that output ends (next); else the answer's output replaces it.
+local function shellUpdate(h, input, follow)
+    input.id = h.id
+    local r = callShell(input)
+    if not isShell(r) or type(r.output) ~= "string" then error("The shell tool did not return a handle for " .. h.id, 0) end
+    local old, oldTruncated = h.output, h.truncated
+    local continues = follow and type(old) == "string" and type(r.next) == "number" and type(h.next) == "number" and r.next - #r.output == h.next
+    for k, v in pairs(r) do h[k] = v end
+    if continues then h.output, h.truncated = kept(old .. r.output, oldTruncated == true or r.truncated == true) end
+    return h
+end
+local shellMethods = {
+    read = function(h, opts)
+        local input = { action = "check" }
+        local offset = type(opts) == "table" and opts.offset or nil
+        local lines = type(opts) == "table" and opts.lines or nil
+        input.offset, input.lines = offset, lines
+        return shellUpdate(h, input, offset == nil and lines == nil)
+    end,
+    wait = function(h, ms)
+        return shellUpdate(h, { action = "wait", ms = if ms == nil then DEFAULT_WAIT_MS else ms }, true)
+    end,
+    kill = function(h)
+        return shellUpdate(h, { action = "kill" }, true)
+    end,
+    refresh = function(h)
+        return shellUpdate(h, { action = "check" }, true)
+    end,
+}
+shellMethods.stop = shellMethods.kill
+ShellHandle.__index = boundIndex(shellMethods)
+-- subagentUpdate calls subagents with the handle's sessionID and writes the
+-- subagent it answers ({ subagents = { view } }) into this handle.
+local function subagentUpdate(h, action)
+    local r = callSubagents({ action = action, sessionID = h.sessionID })
+    local list = plainRecord(r) and r.subagents
+    local view = type(list) == "table" and list[1]
+    if plainRecord(view) and view.sessionID == h.sessionID then
+        for k, v in pairs(view) do h[k] = v end
+    end
+    return h
+end
+SubagentHandle.__index = boundIndex({
+    stop = function(h) return subagentUpdate(h, "stop") end,
+    read = function(h) return subagentUpdate(h, "get") end,
+    refresh = function(h) return subagentUpdate(h, "get") end,
+})
+-- subagentOf is a subagent's view as its handle: id is its sessionID, and a
+-- field the answer leaves out is what Bun's start gives it.
+local function subagentOf(v, input)
+    if v.id == nil then v.id = v.sessionID end
+    local asked = plainRecord(input) and input or {}
+    if v.description == nil then v.description = if type(asked.description) == "string" then asked.description else "" end
+    if v.agent == nil then v.agent = if type(asked.agent) == "string" then asked.agent else "" end
+    if v.state == nil then v.state = "running" end
+    if v.message == nil then v.message = "" end
+    if v.note == nil then v.note = "" end
+    return setmetatable(v, SubagentHandle)
+end
+-- handleNode is tools.<tool> with the members list and handle; a listed tool
+-- id <tool>.list or <tool>.handle wins over the member of that name.
+local function handleNode(tool, members, wrap)
+    return setmetatable({}, {
+        __index = function(_, key)
+            if type(key) ~= "string" then return nil end
+            local L = listed()
+            local member = members[key]
+            if member ~= nil and not (L ~= nil and L.ids[tool .. "." .. key] ~= nil) then return member end
+            return reach(tool .. "." .. key, "await")
+        end,
+        __call = function(_, input)
+            return wrap(reach(tool, "await")(input), input)
+        end,
+    })
+end
+local shellNode = handleNode("shell", {
+    handle = function(id)
+        if type(id) ~= "string" then error("tools.shell.handle takes a shell's id", 0) end
+        return setmetatable({ id = id, state = "running", runtimeMs = 0, output = "", next = 0, truncated = false }, ShellHandle)
+    end,
+    -- A list shows no output: each handle's output is empty and its next the
+    -- output's size, so refresh() shows what is new since the last look.
+    list = function()
+        local r = callShell({ action = "list" })
+        local shells = if plainRecord(r) and r.shells ~= nil then r.shells else r
+        if type(shells) ~= "table" then error("The shell tool did not return a list of shells", 0) end
+        local out = {}
+        for i, entry in ipairs(shells) do
+            if not isShell(entry) then error("The shell tool listed a shell without its state", 0) end
+            local h = {}
+            for k, v in pairs(entry) do h[k] = v end
+            h.next, h.size, h.output, h.truncated = if type(entry.size) == "number" then entry.size else 0, nil, "", false
+            out[i] = setmetatable(h, ShellHandle)
+        end
+        return out
+    end,
+}, function(r)
+    if isShell(r) then setmetatable(r, ShellHandle) end
+    return r
+end)
+local subagentNode = handleNode("subagent", {
+    handle = function(sessionID)
+        if type(sessionID) ~= "string" then error("tools.subagent.handle takes a subagent's sessionID", 0) end
+        return subagentOf({ sessionID = sessionID })
+    end,
+    list = function()
+        local r = callSubagents({ action = "list" })
+        local list = plainRecord(r) and r.subagents
+        local out = {}
+        if type(list) == "table" then
+            for i, view in ipairs(list) do
+                if plainRecord(view) and type(view.sessionID) == "string" then out[#out + 1] = subagentOf(view) end
+            end
+        end
+        return out
+    end,
+}, function(r, input)
+    if plainRecord(r) and type(r.sessionID) == "string" and (r.id == nil or type(r.id) == "string") then return subagentOf(r, input) end
+    return r
+end)
+local dataHandles = { [CallHandle] = true, [ShellHandle] = true, [SubagentHandle] = true }
+do
+    local nodes = { shell = shellNode, subagent = subagentNode }
+    local index = toolsMeta.__index
+    toolsMeta.__index = function(t, name)
+        local node = nodes[name]
+        if node ~= nil then return node end
+        return index(t, name)
+    end
 end
 -- tools.map(items, fn, { concurrency? }) calls fn(item, index) for each
 -- item of a list, at most concurrency at once (32 when left out, the
@@ -2226,7 +2406,7 @@ local function runner(fn)
     for i = 2, r.n do r[i] = resolve(r[i], {}) end
     return table.unpack(r, 2, r.n)
 end
-return tools, runner, Handle, CallHandle
+return tools, runner, Handle, CallHandle, dataHandles
 )lua";
 
 
@@ -2248,7 +2428,7 @@ return tools, runner, Handle, CallHandle
 //       table held twice, or a cycle)
 // A binding that holds a function anywhere is omitted as "function"; a
 // thread, a userdata or a call handle "live"; a table with another metatable
-// "unsupported" (a held call's CallHandle is its fields, as a table); nesting past SNAP_DEPTH "too-deep"; a value whose text is
+// "unsupported" (a held call's CallHandle, a shell's ShellHandle and a subagent's SubagentHandle are their fields, as a table); nesting past SNAP_DEPTH "too-deep"; a value whose text is
 // over SNAP_BINDING_BYTES (the host's MAX_BINDING_BYTES) "too-large".
 // ---------------------------------------------------------------------------
 
@@ -2422,6 +2602,16 @@ struct SnapEncoder {
             // A held call's handle (CallHandle) is data: its fields, raw.
             lua_getref(L, session_of(L)->call_handle_ref);
             bool call = lua_rawequal(L, -1, -2) != 0;
+            lua_pop(L, 1);
+            // So are a shell's and a subagent's handle: the prelude's set
+            // of data handles holds the three metatables.
+            lua_getref(L, session_of(L)->data_handles_ref);
+            if (lua_istable(L, -1)) {
+                lua_pushvalue(L, -2);
+                lua_rawget(L, -2);
+                call = call || lua_toboolean(L, -1) != 0;
+                lua_pop(L, 1);
+            }
             lua_pop(L, 1);
             lua_getref(L, handle_ref);
             bool handle = lua_rawequal(L, -1, -2) != 0;
@@ -2942,7 +3132,9 @@ int l_session_init(lua_State* L) {
         lua_pushcfunction(L, l_cellkey, "cellkey");
         lua_pushcfunction(L, l_listing, "listing");
         lua_pushcfunction(L, l_json_encode, "jsontext");
-        lua_call(L, 6, 4);
+        lua_call(L, 6, 5);
+        s->data_handles_ref = lua_ref(L, -1);
+        lua_pop(L, 1);
         s->call_handle_ref = lua_ref(L, -1);
         lua_pop(L, 1);
         s->handle_ref = lua_ref(L, -1);

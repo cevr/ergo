@@ -5953,6 +5953,70 @@
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
       ]
+    },
+    {
+      "name": "atlas-kernel-handle-shell-result-is-plain-data",
+      "origin": "ATLAS-KERNEL-SHELL-AND-SUBAGENT-CALLS-GIVE-HANDLES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if isShell(r) then setmetatable(r, ShellHandle) end\n",
+      "to": "    if false then setmetatable(r, ShellHandle) end\n",
+      "rule": "A shell call's answer of a handle's shape is a live ShellHandle: its methods are there.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+      ]
+    },
+    {
+      "name": "atlas-kernel-handle-method-keeps-the-old-fields",
+      "origin": "ATLAS-KERNEL-SHELL-AND-SUBAGENT-CALLS-GIVE-HANDLES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    for k, v in pairs(r) do h[k] = v end\n",
+      "to": "    for k, v in pairs({}) do h[k] = v end\n",
+      "rule": "A shell handle's method writes the handle the tool answers into this one.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+      ]
+    },
+    {
+      "name": "atlas-kernel-handle-is-omitted-from-the-snapshot",
+      "origin": "ATLAS-KERNEL-SHELL-AND-SUBAGENT-CALLS-GIVE-HANDLES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "                call = call || lua_toboolean(L, -1) != 0;\n",
+      "to": "                call = call || false;\n",
+      "rule": "A snapshot stores a shell's and a subagent's handle as their data, not omitted.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+      ]
+    },
+    {
+      "name": "atlas-kernel-handle-subagent-has-a-wait",
+      "origin": "ATLAS-KERNEL-SHELL-AND-SUBAGENT-CALLS-GIVE-HANDLES",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    refresh = function(h) return subagentUpdate(h, \"get\") end,\n",
+      "to": "    refresh = function(h) return subagentUpdate(h, \"get\") end,\n    wait = function(h) return h end,\n",
+      "rule": "A subagent's handle has no wait: its report arrives as the session's next message.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerShellAndSubagentCallsGiveHandles"
+      ]
     }
   ]
 }
