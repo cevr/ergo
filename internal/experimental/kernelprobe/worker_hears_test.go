@@ -1,0 +1,134 @@
+package kernelprobe_test
+
+import (
+	"encoding/json"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/cevr/ergo/internal/testwait"
+)
+
+// notHeard is the cause a computing cell that outlives its host's frame
+// names.
+const notHeard = "a computing cell did not hear its host: the worker reads standard input only between cells, or the interrupt did not reach the running cell"
+
+// TestWorkerComputingCellHearsItsHost: while a cell computes, the worker
+// still reads its host. A cut of the computing cell stops it and is answered
+// as a cut of an open cell, with no open call, and the globals it wrote stay
+// (a cell that cannot yield where it hears the cut, inside a sort's
+// comparator, ends with an Interrupted error first); frames sent before the
+// cut are answered before it, in order; a close, or the end of the input,
+// ends the worker with status 0 though its cell never yields. It builds and
+// runs the worker because the question is two OS threads, the reader task
+// and the VM in its cgo call, over a real pipe: the laws' scripted VM
+// computes nothing and takes its frames in the order a law gives them, so no
+// Ergo test holds a cell computing while the host writes.
+func TestWorkerComputingCellHearsItsHost(t *testing.T) {
+	needsBuild(t)
+	bin := builtWorker(t)
+	w := openWorker(t, bin)
+
+	// (a) A cut stops a cell that computes; the globals it wrote stay. A
+	// pcall does not catch the stop.
+	cutComputing(t, w, "spin", "n = 0 while true do n = n + 1 end")
+	endsOk(t, "after", ended(w, "after", limitedEval("after", "return n > 0", 3600000), notHeard), "true")
+	w.send(`{"type":"snapshot"}`)
+	if f := w.next(); f.Type != "stored" || !strings.Contains(string(f.Bindings), `"name":"n"`) {
+		t.Fatalf("snapshot after the cut: got %s with %.200s, want stored naming n", f.Type, f.Bindings)
+	}
+	cutComputing(t, w, "caught", "while true do pcall(function() while true do end end) end")
+	endsOk(t, "after2", ended(w, "after2", limitedEval("after2", "return 1", 3600000), notHeard), "1")
+
+	// (b) Where the cell cannot yield, the cut ends it with an error.
+	started(t, w, "sorter", limitedEval("sorter", "table.sort({ 2, 1 }, function() while true do end end)", 3600000))
+	w.send(`{"type":"cut","cell":"sorter","reason":"idle"}`)
+	w.waiting = "the end of cell sorter (" + notHeard + ")"
+	f := w.next()
+	var msg string
+	_ = json.Unmarshal(f.Value, &msg)
+	if f.Type != "ended" || f.Cell != "sorter" || f.Status != "error" || !strings.HasPrefix(msg, "Interrupted:") {
+		t.Fatalf("cut of a cell in a comparator: got %s of %q, %s with %s; want ended error Interrupted:", f.Type, f.Cell, f.Status, f.Value)
+	}
+	cutAnswered(t, w, "sorter")
+	endsOk(t, "after3", ended(w, "after3", limitedEval("after3", "return 3", 3600000), notHeard), "3")
+
+	// (c) Frames sent before the cut keep their order: the snapshot is
+	// taken of the stopped cell's session, then the cut is answered.
+	started(t, w, "spin2", limitedEval("spin2", "spin2 = 0 while true do spin2 = spin2 + 1 end", 3600000))
+	if _, err := io.WriteString(w.stdin, `{"type":"snapshot"}`+"\n"+`{"type":"cut","cell":"spin2","reason":"idle"}`+"\n"); err != nil {
+		t.Fatalf("write to the worker: %v", err)
+	}
+	w.waiting = "the snapshot sent before a cut (" + notHeard + ")"
+	if f := w.next(); f.Type != "stored" || !strings.Contains(string(f.Bindings), `"name":"spin2"`) {
+		t.Fatalf("snapshot then cut: the first answer is %s with %.200s, want stored naming spin2", f.Type, f.Bindings)
+	}
+	cutAnswered(t, w, "spin2")
+	w.close()
+
+	// (d) The end of the input ends a worker whose cell never yields.
+	gone := openWorker(t, bin)
+	started(t, gone, "forever", limitedEval("forever", "while true do end", 3600000))
+	gone.stdin.Close()
+	exitsZero(t, gone, "its input ended")
+
+	// (e) So does a close.
+	closed := openWorker(t, bin)
+	started(t, closed, "forever", limitedEval("forever", "while true do end", 3600000))
+	closed.send(`{"type":"close"}`)
+	exitsZero(t, closed, "the host sent close")
+}
+
+// started sends the eval of cell id and reads its started frame.
+func started(t *testing.T, w *liveWorker, id, eval string) {
+	t.Helper()
+	w.send(eval)
+	w.waiting = "the started frame of cell " + id
+	defer func() { w.waiting = "" }()
+	if f := w.next(); f.Type != "started" || f.Cell != id {
+		t.Fatalf("eval of %s: got %s of %q, want started", id, f.Type, f.Cell)
+	}
+}
+
+// cutComputing starts cell id computing code, cuts it, and reads the cut.
+func cutComputing(t *testing.T, w *liveWorker, id, code string) {
+	t.Helper()
+	started(t, w, id, limitedEval(id, code, 3600000))
+	w.send(`{"type":"cut","cell":"` + id + `","reason":"idle"}`)
+	cutAnswered(t, w, id)
+}
+
+// cutAnswered reads the next frame: the cut of cell id, with no open call.
+func cutAnswered(t *testing.T, w *liveWorker, id string) {
+	t.Helper()
+	w.waiting = "the cut of cell " + id + " (" + notHeard + ")"
+	defer func() { w.waiting = "" }()
+	f := w.next()
+	var cut struct {
+		Open []string `json:"open"`
+	}
+	_ = json.Unmarshal(w.last, &cut)
+	if f.Type != "cut" || f.Cell != id || len(cut.Open) != 0 {
+		t.Fatalf("cut of %s: got %.200s, want cut with no open call", id, w.last)
+	}
+}
+
+// exitsZero waits for the worker to exit, which must be with status 0; a
+// worker still running by the test's deadline is killed and fails it.
+func exitsZero(t *testing.T, w *liveWorker, why string) {
+	t.Helper()
+	stop := testwait.AfterFunc(t, func() {
+		w.hung.Store(true)
+		_ = w.cmd.Process.Kill()
+	})
+	_, _ = io.Copy(io.Discard, w.out)
+	err := w.cmd.Wait()
+	stop()
+	w.done = true
+	if w.hung.Load() {
+		t.Fatalf("hung: the worker outlived its host after %s and was killed: %s", why, notHeard)
+	}
+	if err != nil {
+		t.Fatalf("the worker did not exit 0 after %s: %v", why, err)
+	}
+}
