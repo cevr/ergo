@@ -73,6 +73,54 @@
       "killers": [
         "std/strings:law:AfterLastAgreesWithLastIndex"
       ]
+    },
+    {
+      "name": "strings-shell-quote-empty-is-bare",
+      "origin": "wf10 HARMONY-ONE-NAME-PER-FUNCTION-505",
+      "file": "std/strings/quote.ergo",
+      "decl": "ShellQuote",
+      "from": "\tif s == \"\" {\n\t\treturn \"''\"\n\t}\n",
+      "to": "\tif s == \"\" {\n\t\treturn \"\"\n\t}\n",
+      "rule": "The empty text quotes to '', one empty word, not to nothing.",
+      "killers": [
+        "std/strings:law:ShellQuoteProducesSingleWordSafeForPOSIX"
+      ]
+    },
+    {
+      "name": "strings-shell-quote-space-is-safe",
+      "origin": "wf10 HARMONY-ONE-NAME-PER-FUNCTION-505",
+      "file": "std/strings/quote.ergo",
+      "decl": "shellSafeByte",
+      "from": "\tc == byte('_') || ",
+      "to": "\tc == byte(' ') || c == byte('_') || ",
+      "rule": "A space splits a word: text holding one is quoted.",
+      "killers": [
+        "std/strings:law:ShellQuoteProducesSingleWordSafeForPOSIX"
+      ]
+    },
+    {
+      "name": "strings-shell-quote-quote-unescaped",
+      "origin": "wf10 HARMONY-ONE-NAME-PER-FUNCTION-505",
+      "file": "std/strings/quote.ergo",
+      "decl": "ShellQuote",
+      "from": "\t\"'\" + ReplaceAll(s, \"'\", \"'\\\\''\") + \"'\"\n",
+      "to": "\t\"'\" + s + \"'\"\n",
+      "rule": "An embedded ' is written '\\'' so the quoted run does not end early.",
+      "killers": [
+        "std/strings:law:ShellQuoteProducesSingleWordSafeForPOSIX"
+      ]
+    },
+    {
+      "name": "strings-shell-quote-quotes-safe-words",
+      "origin": "wf10 HARMONY-ONE-NAME-PER-FUNCTION-505",
+      "file": "std/strings/quote.ergo",
+      "decl": "ShellQuote",
+      "from": "\tif shellSafe(s) {\n\t\treturn s\n\t}\n",
+      "to": "\tif shellSafe(s) && false {\n\t\treturn s\n\t}\n",
+      "rule": "A non-empty run of safe bytes stays bare, as both callers print it.",
+      "killers": [
+        "std/strings:law:ShellQuoteProducesSingleWordSafeForPOSIX"
+      ]
     }
   ]
 }

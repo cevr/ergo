@@ -87,11 +87,35 @@ func judgeFailLine(laws bool, name string, tier string, o Outcome, g Outcome) st
 	"RC NATIVE DISAGREE \(name): rc [\(o.Detail)] go [\(g.Detail)]"
 }
 
-// Judge judges one parsed run against its excuse rows and bound names,
-// returning the verdict text and whether the run passes (no counted
-// failure and no stale row), as Go's judge returns its bool. oracle is
+// Verdict is a judged run: Passed when no failure counts and no row is
+// stale, Failed otherwise; each carries the report text Go's judge prints.
+type Verdict = Passed{Report string} | Failed{Report string}
+
+// reportOf is the report text v carries.
+func reportOf(v Verdict) string {
+	match v {
+	case Passed as p:
+		p.Report
+	case Failed as f:
+		f.Report
+	}
+}
+
+// passed reports whether v is Passed.
+func passed(v Verdict) bool {
+	match v {
+	case Passed:
+		true
+	case Failed:
+		false
+	}
+}
+
+// Judge judges one parsed run against its excuse rows and bound names:
+// Passed when the run has no counted failure and no stale row, as Go's
+// judge returns true, else Failed; both carry the report text. oracle is
 // the text of the program-mode count lines' parenthetical.
-func Judge(v Outcomes, rows []Row, bound []string, oracle string) (string, bool) {
+func Judge(v Outcomes, rows []Row, bound []string, oracle string) Verdict {
 	let mut out = ""
 	let mut agreeI = 0
 	let mut agreeN = 0
@@ -288,28 +312,31 @@ func Judge(v Outcomes, rows []Row, bound []string, oracle string) (string, bool)
 			out = out + "rc cost dups \(dups) drops \(drops) ins \(ins)\n"
 		}
 	}
-	(out, failI == 0 && failN == 0 && leak == 0 && crash == 0 && rcdis == 0 && staleC == 0)
+	if failI == 0 && failN == 0 && leak == 0 && crash == 0 && rcdis == 0 && staleC == 0 {
+		return Passed{Report: out}
+	}
+	Failed{Report: out}
 }
 
 // judgeByText parses the four input texts as the Go program's run does
 // (oracle-wrong list first, so the seen pairs carry into known-found)
-// and judges them with oracle "o"; a refused parse yields ("", false).
-func judgeByText(outcomesData string, wrongData string, knownData string, boundData string, laws bool) (string, bool) {
+// and judges them with oracle "o"; a refused parse yields an empty Failed.
+func judgeByText(outcomesData string, wrongData string, knownData string, boundData string, laws bool) Verdict {
 	let v = ParseOutcomes(outcomesData, laws) catch {
 	case BadInput:
-		return ("", false)
+		return Failed{Report: ""}
 	}
 	let (wrongRows, seen1) = ParseRows("oracle-wrong.txt", wrongData, true, Map[string, bool]{}) catch {
 	case BadRow:
-		return ("", false)
+		return Failed{Report: ""}
 	}
 	let (knownRows, _) = ParseRows("known-found.txt", knownData, false, seen1) catch {
 	case BadRow:
-		return ("", false)
+		return Failed{Report: ""}
 	}
 	let boundList = ParseBound("interp-bound.txt", boundData) catch {
 	case BadRow:
-		return ("", false)
+		return Failed{Report: ""}
 	}
 	let mut allRows = wrongRows
 	for r in knownRows {
@@ -324,60 +351,80 @@ func judgeByText(outcomesData string, wrongData string, knownData string, boundD
 // rc cost line, the stale row on an agreeing tier, and the six
 // interpreter-bound cases).
 test JudgeMatchesTheGoCases {
-	let (out1, pass1) = judgeByText(
+	let out1V = judgeByText(
 		"taskheap go oracle value p4\ntaskheap interp disagree overwrite live local\ntaskheap native agree \ntaskheap rcnative crash exit 139\n",
 		"",
 		"taskheap interp disagree overwrite live local -- found-task-rc-interp.md\n",
 		"", false)
+	let out1 = reportOf(out1V)
+	let pass1 = passed(out1V)
 	assert !pass1 && strings.Contains(out1, "RC NATIVE CRASH taskheap: exit 139\n  row known-found.txt excuses only interp disagree")
 
 	let baseCost = "a go oracle value \na interp agree \na native agree \na rcnative agree \nb go oracle value \nb interp agree \nb native agree \nb rcnative agree \n"
-	let (out2, pass2) = judgeByText(baseCost+"a rccost dups=3 drops=7 ins=11\nb rccost dups=4 drops=5 ins=6\n", "", "", "", false)
+	let out2V = judgeByText(baseCost+"a rccost dups=3 drops=7 ins=11\nb rccost dups=4 drops=5 ins=6\n", "", "", "", false)
+	let out2 = reportOf(out2V)
+	let pass2 = passed(out2V)
 	assert pass2 && strings.Contains(out2, "rc cost dups 7 drops 12 ins 17\n")
-	let (out2b, pass2b) = judgeByText(baseCost, "", "", "", false)
+	let out2bV = judgeByText(baseCost, "", "", "", false)
+	let out2b = reportOf(out2bV)
+	let pass2b = passed(out2bV)
 	assert pass2b && !strings.Contains(out2b, "rc cost")
 
-	let (out3, pass3) = judgeByText(
+	let out3V = judgeByText(
 		"taskheap go oracle value p4\ntaskheap interp agree \ntaskheap native agree \ntaskheap rcnative crash exit 139\n",
 		"",
 		"taskheap interp disagree overwrite live local -- found-task-rc-interp.md\ntaskheap rcnative crash exit 139 -- found-taskheap-rc-native-crash.md\n",
 		"", false)
+	let out3 = reportOf(out3V)
+	let pass3 = passed(out3V)
 	assert !pass3 && strings.Contains(out3, "STALE ROW taskheap interp:")
 	assert strings.Contains(out3, "stale rows 1\n")
 
-	let (out4, pass4) = judgeByText(
+	let out4V = judgeByText(
 		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native agree \ndeep rcnative agree \nslow go oracle value g\nslow interp refused refused nb2 interp: step budget spent\nslow native agree \nslow rcnative agree \nplain go oracle value g\nplain interp agree \nplain native agree \nplain rcnative agree \n",
 		"", "", "# the interpreter's bounds\nslow\ndeep\n", false)
+	let out4 = reportOf(out4V)
+	let pass4 = passed(out4V)
 	assert pass4
 	assert strings.Contains(out4, "INTERP BOUND deep: refused interp: the call stack passes the interpreter's bound\n")
 	assert strings.Contains(out4, "INTERP BOUND slow: refused nb2 interp: step budget spent\n")
 	assert strings.Count(out4, "INTERP BOUND ") == 2
 	assert strings.Contains(out4, "agree 1 refused 0 disagree 0 of 3 (o)\n")
 
-	let (out5, pass5) = judgeByText(
+	let out5V = judgeByText(
 		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native agree \ndeep rcnative agree \n",
 		"", "", "# no programs yet\n", false)
+	let out5 = reportOf(out5V)
+	let pass5 = passed(out5V)
 	assert !pass5 && strings.Contains(out5, "FOUND deep interp: unlisted interpreter bound refusal:")
 
-	let (out6, pass6) = judgeByText(
+	let out6V = judgeByText(
 		"deep go oracle value g\ndeep interp agree \ndeep native agree \ndeep rcnative agree \n",
 		"", "", "deep\n", false)
+	let out6 = reportOf(out6V)
+	let pass6 = passed(out6V)
 	assert !pass6 && strings.Contains(out6, "STALE ROW interp-bound deep: its interp is agree")
 	assert !strings.Contains(out6, "INTERP BOUND ")
 
-	let (out7, pass7) = judgeByText(
+	let out7V = judgeByText(
 		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native disagree value x\ndeep rcnative agree \n",
 		"", "", "deep\n", false)
+	let out7 = reportOf(out7V)
+	let pass7 = passed(out7V)
 	assert !pass7 && strings.Contains(out7, "STALE ROW interp-bound deep: native is disagree value x")
 
-	let (out8, pass8) = judgeByText(
+	let out8V = judgeByText(
 		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native agree \ndeep rcnative crash exit 139\n",
 		"", "", "deep\n", false)
+	let out8 = reportOf(out8V)
+	let pass8 = passed(out8V)
 	assert !pass8 && strings.Contains(out8, "STALE ROW interp-bound deep: rcnative is crash exit 139")
 
-	let (out9, pass9) = judgeByText(
+	let out9V = judgeByText(
 		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native disagree value x\ndeep rcnative agree \n",
 		"deep native disagree value x -- the Go route prints x; the language prints g\n", "", "deep\n", false)
+	let out9 = reportOf(out9V)
+	let pass9 = passed(out9V)
 	assert pass9 && strings.Contains(out9, "INTERP BOUND deep:")
 }
 
@@ -551,7 +598,9 @@ law JudgeExcusesOnlyWhatARowNames(seed uint64) {
 			}
 		}
 	}
-	let (out, pass) = Judge(v, allRows, []string{}, "o")
+	let verdict = Judge(v, allRows, []string{}, "o")
+	let out = reportOf(verdict)
+	let pass = passed(verdict)
 	let n = v.Names.Len()
 	let mut rcfail = ""
 	if rcdis > 0 {
@@ -677,7 +726,9 @@ law JudgeLawsScopesStaleToTheRun(seed uint64) {
 			}
 		}
 	}
-	let (out, pass) = Judge(v, knownRows, []string{}, "o")
+	let verdict = Judge(v, knownRows, []string{}, "o")
+	let out = reportOf(verdict)
+	let pass = passed(verdict)
 	let mut rcfail = ""
 	if rcdis > 0 {
 		rcfail = " disagree \(rcdis)"
