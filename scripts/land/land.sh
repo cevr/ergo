@@ -969,7 +969,8 @@ light_verify() {
   NFAIL=0
   FAILS=
   CURRENT_OWNER=
-  lander_cheap && caller_lines && lander_agree && lander_fixpoint
+  lander_cheap && caller_lines && lander_agree
+  [ $? != 0 ] || lander_fixpoint
   if [ "$NFAIL" = 0 ]; then
     echo "VERIFY OK"
     return 0
