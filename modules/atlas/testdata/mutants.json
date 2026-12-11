@@ -6179,6 +6179,54 @@
       ]
     },
     {
+      "name": "atlas-kernel-bindings-list-disagrees-with-the-snapshot",
+      "origin": "ATLAS-KERNEL-CELL-LISTS-ITS-BINDINGS",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        if (!one.ok) {\n            lua_pushlstring(L, one.why.data(), one.why.size());\n",
+      "to": "        if (!one.ok && one.why != \"live\") {\n            lua_pushlstring(L, one.why.data(), one.why.size());\n",
+      "rule": "kernel.bindings names each global a snapshot would omit with the snapshot's own reason: a thread is unkept as live.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellListsItsBindings"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellListsItsBindings"
+      ]
+    },
+    {
+      "name": "atlas-kernel-bindings-list-ignores-its-filter",
+      "origin": "ATLAS-KERNEL-CELL-LISTS-ITS-BINDINGS",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        if (name.find(filter) == std::string::npos) continue;\n",
+      "to": "",
+      "rule": "kernel.bindings(filter) lists only the globals whose name contains filter.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellListsItsBindings"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellListsItsBindings"
+      ]
+    },
+    {
+      "name": "atlas-kernel-bindings-list-calls-a-declaration-a-value",
+      "origin": "ATLAS-KERNEL-CELL-LISTS-ITS-BINDINGS",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        lua_pushstring(L, one.declared ? \"declaration\" : \"value\");\n",
+      "to": "        lua_pushstring(L, \"value\");\n",
+      "rule": "kernel.bindings calls a global stored as its declaration's source a declaration.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCellListsItsBindings"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCellListsItsBindings"
+      ]
+    },
+    {
       "name": "atlas-kernel-attach-names-a-path-twice",
       "origin": "ATLAS-KERNEL-CELL-ATTACHES-FILES",
       "file": "modules/atlas/kernel/worker/step.ergo",
