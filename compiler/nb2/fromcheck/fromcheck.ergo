@@ -13,15 +13,9 @@
 // (fails rows, try, catch, return), handles.ergo (runtime handles:
 // handles of std's t rows: a cell, a secret, a queue and an open queue).
 //
-// Types the checker owes. fromcheck never infers a type; two named
-// interims do, so the self-build is not held:
+// Types the checker owes. fromcheck never infers a type; one named
+// interim does, so the self-build is not held:
 //
-//   - checker ask 13: the checker leaves a call of a generic operation
-//     type's method untyped (q.Poll(), s.Get().Len()). handleCallType
-//     (handles.ergo) gives such a call on a runtime handle the result its
-//     handle type fixes exactly, and refuses by name any other method. Each
-//     use counts in Owed; the test CheckerStillOwesHandleCalls fails the
-//     day the checker types the node, and then handleCallType is deleted.
 //   - checker ask 10: the checker records no type at the uses of a local
 //     bound by a pattern (case option.Some{Value: v}, case Rec{Xs: xs}) or
 //     by a let of a match expression. localType (expr.ergo) gives such a
@@ -72,8 +66,7 @@ type Pb {
 	gtypes  []int,
 	gdecls  []letDecl,
 	rows    Map[string, nativert.Row],
-	// owed counts the nodes handleCallType and localType typed (Types the
-	// checker owes).
+	// owed counts the nodes localType typed (Types the checker owes).
 	owed int,
 	// self is the provider type a member law runs at (BindSelf), -1 when
 	// none; ops are the provider's function for each operation name.

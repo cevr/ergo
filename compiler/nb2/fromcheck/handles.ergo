@@ -664,58 +664,6 @@ func closerType(pb mut Pb, t int) bool fails Refused {
 	false
 }
 
-// handleCallType is the result type of n when n is a method call on a
-// runtime handle that the checker left untyped (checker ask 13; Types the
-// checker owes, fromcheck.ergo): the result its operation declares, read
-// at the handle's held type. -1 when n is no call on a handle.
-func handleCallType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
-	let tr = (try parsedOf(pb, fb)).Tree
-	let ce = match syntax.ViewOf(tr, n) {
-	case syntax.CallExpr as c:
-		c
-	case _:
-		return -1
-	}
-	let se = match syntax.ViewOf(tr, ce.Fun) {
-	case syntax.SelectorExpr as s:
-		s
-	case _:
-		return -1
-	}
-	let rt = try optType(pb, fb, se.X)
-	if rt < 0 || pb.tab.Types[rt].Kind != mir.KHandle {
-		return -1
-	}
-	let name = try text(pb, fb, se.Sel)
-	match pb.handles.Get(pb.tab.Types[rt].Name) {
-	case option.Some as hd:
-		if hd.Value.ergoAt >= 0 {
-			let (at, _, fi, _) = try ergoMethodOf(pb, hd.Value, name)
-			let targs = try handleTypeArgs(pb, fb, se.X)
-			let (_, rr, _) = try signatureOf(pb, at, fi, targs)
-			pb.owed = pb.owed + 1
-			if sameLayout(pb, rr, pb.tab.Types[rt].Elem) && try externMethodReturnsSelf(pb, hd.Value, name) {
-				return rt
-			}
-			return rr
-		}
-	case option.None:
-	}
-	let (hd, row) = handleRow(pb, rt, name) catch {
-	case Refused:
-		return refuse("untyped: the checker left \(pb.tab.Types[rt].Name).\(name)(…) untyped (checker ask 13), and no row of std's spells its result")
-	}
-	if row.Package != "" {
-		let (at, _, fi, targs) = try handleRowFunc(pb, fb, se.X, row)
-		let (_, rr, _) = try signatureOf(pb, at, fi, targs)
-		pb.owed = pb.owed + 1
-		return rr
-	}
-	let (t, _) = try rowResult(pb, hd, row, pb.tab.Types[rt].Elem)
-	pb.owed = pb.owed + 1
-	t
-}
-
 // optionOfElem is option.Option[e]: the option package's Option read
 // with e for its parameter (a handle row's Some or None).
 func optionOfElem(pb mut Pb, e int) int fails Refused {

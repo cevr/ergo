@@ -710,13 +710,6 @@ func optType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 		}
 		ct
 	case option.None:
-		let h = handleCallType(pb, fb, n) catch {
-		case Refused:
-			-1
-		}
-		if h >= 0 {
-			return h
-		}
 		let lt = localType(pb, fb, n) catch {
 		case Refused:
 			-1
