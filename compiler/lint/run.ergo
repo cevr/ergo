@@ -189,6 +189,7 @@ func ruleHasRunner(name string) bool {
 		name == "orphan-package" ||
 		name == "polling-sleep-in-loop" ||
 		name == "production-uses-test-support" ||
+		name == "prefer-option-combinator" ||
 		name == "seam-entrypoints" ||
 		name == "self-assignment" ||
 		name == "sibling-folder-cycle" ||
@@ -587,6 +588,11 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 	match RuleIndex("identical-arms") {
 	case option.Some{Value: idx}:
 		CheckIdenticalArms(inp, g, conf.Severities[idx], &raw)
+	case option.None:
+	}
+	match RuleIndex("prefer-option-combinator") {
+	case option.Some{Value: idx}:
+		CheckPreferOptionCombinator(inp, g, conf.Severities[idx], &raw)
 	case option.None:
 	}
 	match RuleIndex("unbuilt-variant") {

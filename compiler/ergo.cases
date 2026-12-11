@@ -40,6 +40,7 @@ property main.OrphanPackageMatchesModel tape h1:aeKs8Wi4xx0nr7VcPl4Vf1zYAqFIivE9
 property main.OrphanPackageMatchesModel tape h1:z5OFXXqyhsGuwoT9c6Kfodko9lAlEAiCF4giI9FH71Q= 5
 property main.OrphanPackageMatchesModel tape h1:68eLT+Gn7MnqS74pihtzcCK+zP8pAPVzVR6p8DxTfIA= 5
 property main.PerceusPreservesValueAndBalancesSeeded tape h1:RFkJBexonDQweCCrIVwhMuDg6TyoU5pMxizFcP2ONJg= 0,3
+property main.PreferOptionCombinatorFixPreservesValueAndSkipsEffects tape h1:/k2oA5BSybOn0gw2hB2Zekn1CkPxGbeNv0RJOL+AnFM= -
 property main.QualifiedBareUnitVariantIsAValue tape h1:bmLxN8NPyxgU0HzDUifsrsQIByEuapFMnEGBh7zxnaE= -
 property main.QualifiedBareUnitVariantIsAValue tape h1:QB3zOH5KmpfqSjNblkOpyX2jcP4kuE0l/NDlG/OV0aU= -
 property main.RacingSavesLeaveOneWholeFile tape h1:bD6j3SEqmjEhHIaXQkQtaZ6PQSTLe7DxXuyjpQUCi+4= 0,0,1,1,1
