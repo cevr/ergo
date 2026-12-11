@@ -147,6 +147,33 @@ func decl(p mut Printer, d dense.ID[syntax.Node]) {
 	}
 }
 
+// TypeParamsRoundTrip: a generic function's and a generic rewrite law's
+// type parameters print as written, however the source spaces them; every
+// source law holds.
+law TypeParamsRoundTrip(n int) {
+	let plain = []string{
+		"func Transform[T, U, E, R](xs []T, f func(x T) U fails E needs R) []U fails E needs R {\n\tlet mut out = []U{}\n\tfor x in xs {\n\t\tout = out.Append(try f(x))\n\t}\n\tout\n}\n",
+		"func Filter[T, E, R](xs []T, keep func(x T) bool fails E needs R) []T fails E needs R {\n\tlet mut out = []T{}\n\tfor x in xs {\n\t\tif try keep(x) {\n\t\t\tout = out.Append(x)\n\t\t}\n\t}\n\tout\n}\n",
+		"law TransformFuses[T, U, V comparable](xs []T, f func(x T) U, g func(x U) V) { Transform(Transform(xs, f), g) } == { Transform(xs, func(x T) V { g(f(x)) }) }\n",
+		"law FilterFuses[T comparable](xs []T, p func(x T) bool, q func(x T) bool) { Filter(Filter(xs, p), q) } == { Filter(xs, func(x T) bool { p(x) && q(x) }) }\n",
+	}
+	let tight = []string{
+		"func Transform[T,U,E,R](xs []T,f func(x T) U fails E needs R) []U fails E needs R {\nlet mut out = []U{}\nfor x in xs {\nout = out.Append(try f(x))\n}\nout\n}\n",
+		"func Filter[T,E,R](xs []T,keep func(x T) bool fails E needs R) []T fails E needs R {\nlet mut out = []T{}\nfor x in xs {\nif try keep(x) {\nout = out.Append(x)\n}\n}\nout\n}\n",
+		"law TransformFuses[T,U,V comparable](xs []T,f func(x T) U,g func(x U) V){Transform(Transform(xs,f),g)}=={Transform(xs,func(x T) V{g(f(x))})}\n",
+		"law FilterFuses[T comparable](xs []T,p func(x T) bool,q func(x T) bool){Filter(Filter(xs,p),q)}=={Filter(xs,func(x T) bool{p(x)&&q(x)})}\n",
+	}
+	let src = if n%2 == 1 { tight } else { plain }
+	let mut ok = true
+	for i in 0..plain.Len() {
+		let got = Source(src[i], 0) catch { case SyntaxFailure | OutputLimit: return false }
+		if got != plain[i] || CheckLaws(src[i]) != "ok\n" {
+			ok = false
+		}
+	}
+	ok
+}
+
 // typeDecl prints `[extern go target] type Name[params] spec [where …]
 // [implements …]`; a derived type prints as written, `derive Bundle(…)`,
 // with no spec.
