@@ -724,6 +724,86 @@
       "killers": ["compiler/objfmt:law:WriteMachO64EncodesWideArm64Addend"]
     },
     {
+      "name": "elfarm64-adrp-page-mask-dropped",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tlet pageDelta = bits.Signed64((target & ^uint64(0xfff)) - (p & ^uint64(0xfff)))\n",
+      "to": "\t\t\t\tlet pageDelta = bits.Signed64((target & ^uint64(0xfff)) - p)\n",
+      "rule": "LinkLinuxArm64 computes the ADRP page delta from the patched site's page (p & ^0xfff), not from p itself, so an ADRP at an unaligned address still reaches the target page.",
+      "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
+    },
+    {
+      "name": "elfarm64-add-lo12-shift-wrong",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tlet patched = (word & ^(uint32(0xfff) << uint32(10))) | (uint32(lo12) << uint32(10))\n",
+      "to": "\t\t\t\tlet patched = (word & ^(uint32(0xfff) << uint32(10))) | (uint32(lo12) << uint32(12))\n",
+      "rule": "LinkLinuxArm64 patches AddAbsLo12Nc into imm12 bits [21:10] (shift 10), so ADRP+ADD pairs reconstruct the exact symbol address.",
+      "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
+    },
+    {
+      "name": "elfarm64-call26-unscaled-bytes",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tlet imm26 = uint32(delta/int64(4)) & uint32(0x3ffffff)\n",
+      "to": "\t\t\t\tlet imm26 = uint32(delta) & uint32(0x3ffffff)\n",
+      "rule": "LinkLinuxArm64 scales a Call26/Jump26 byte delta by 4 into imm26, so BL and B decode to the target address.",
+      "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
+    },
+    {
+      "name": "elfarm64-rw-segment-congruence-broken",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Lay",
+      "from": "\t\tlet dataAddr = AlignUpUint64(LinkBase+rxEnd, uint32(ea64Page)) + (fileOff[int(lkData)] % ea64Page)\n",
+      "to": "\t\tlet dataAddr = AlignUpUint64(LinkBase+rxEnd, uint32(ea64Page)) + (fileOff[int(lkData)] % ea64Page) + uint64(8)\n",
+      "rule": "LinkLinuxArm64 keeps the RW PT_LOAD congruent modulo the 64 KiB page (vaddr % page == offset % page), so the kernel maps .data at the address the header names.",
+      "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
+    },
+    {
+      "name": "arm64-words-adrp-immlo-shift",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64ReferenceWord",
+      "from": "\t\treturn (uint32(1) << uint32(31)) | (refImmLo << uint32(29)) | (uint32(16) << uint32(24)) | (refImmHi << uint32(5)) | try a64Reg(op, \"Rd\", i.Rd)\n",
+      "to": "\t\treturn (uint32(1) << uint32(31)) | (refImmLo << uint32(28)) | (uint32(16) << uint32(24)) | (refImmHi << uint32(5)) | try a64Reg(op, \"Rd\", i.Rd)\n",
+      "rule": "ADRP immlo occupies bits [30:29] and immhi bits [23:5]; shifting immlo to bit 28 encodes a different page.",
+      "killers": ["compiler/objfmt:law:A64FormsMatchArchitecturalWords"]
+    },
+    {
+      "name": "arm64-words-stp-imm7-scale",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64ReferenceWord",
+      "from": "\t\tlet refImm7 = try a64S(op, \"offset\", i.Imm/8, 7)\n",
+      "to": "\t\tlet refImm7 = try a64S(op, \"offset\", i.Imm/4, 7)\n",
+      "rule": "STP pre-index and LDP post-index imm7 is the signed byte offset divided by 8, placed at bits [21:15].",
+      "killers": ["compiler/objfmt:law:A64FormsMatchArchitecturalWords"]
+    },
+    {
+      "name": "arm64-words-bcond-imm19-shift",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64ReferenceWord",
+      "from": "\t\treturn (uint32(84) << uint32(24)) | (refImm19 << uint32(5)) | refCond\n",
+      "to": "\t\treturn (uint32(84) << uint32(24)) | (refImm19 << uint32(4)) | refCond\n",
+      "rule": "B.cond imm19 occupies bits [23:5] above cond [3:0] with bit 4 zero; shifting it to bit 4 encodes a different displacement.",
+      "killers": ["compiler/objfmt:law:A64FormsMatchArchitecturalWords"]
+    },
+    {
+      "name": "arm64-words-ubfm-n-bit",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64ReferenceWord",
+      "from": "\t\tlet refN = uint32(1) << uint32(22)\n",
+      "to": "\t\tlet refN = uint32(1) << uint32(21)\n",
+      "rule": "UBFM and SBFM set N=1 at bit 22 for a 64-bit bitfield move; placing N at bit 21 corrupts immr's top bit.",
+      "killers": ["compiler/objfmt:law:A64FormsMatchArchitecturalWords"]
+    },
+    {
       "name": "objfmt-macho-adhoc-signature-last-page-floored",
       "origin": "objfmt",
       "file": "compiler/objfmt/machosign.ergo",
@@ -762,6 +842,56 @@
       "to": "\tout = out.Append(byte(14))\n",
       "rule": "The pageSize byte is log2(4096) = 12, the page the hashes are taken over.",
       "killers": ["compiler/objfmt:law:AdHocSignatureHashesEveryPage"]
+    },
+    {
+      "name": "objfmt-macho-executable-segments-aligned-4096",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\tlet page = uint64(16384)\n",
+      "to": "\tlet page = uint64(4096)\n",
+      "rule": "Mach-O executable segments align to the 16384-byte arm64 page (segment fileoff and vmaddr are multiples of 16384), not 4096.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-executable-entryoff-is-vmaddr",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\t\t\tentryOff = sc.fileOff + (entryAddr - sc.vmAddr)\n",
+      "to": "\t\t\tentryOff = entryAddr\n",
+      "rule": "LC_MAIN entryoff is a file offset from the __TEXT segment start, not the entry symbol's vmaddr.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-executable-signature-before-sizeofcmds",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\tw.Put32(20, uint32(sizeofcmds))\n\tlet sig = AdHocSignature(w.b, codeLimit, \"a.out\", uint64(0), textFileSize, true)\n",
+      "to": "\tlet sig = AdHocSignature(w.b, codeLimit, \"a.out\", uint64(0), textFileSize, true)\n\tw.Put32(20, uint32(sizeofcmds))\n",
+      "rule": "The ad-hoc signature is computed only after the header sizeofcmds field is final, so no hashed page is stale.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-executable-pagezero-omitted",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\tmachoExecSegCmd(&w, \"__PAGEZERO\", uint64(0), textBase, uint64(0), uint64(0), uint32(0), uint32(0), []machoExecSec{})\n",
+      "to": "",
+      "rule": "The executable carries a __PAGEZERO segment (vmaddr 0, vmsize 0x100000000, no file bytes) before __TEXT.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho-executable-main-saves-no-link-register",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "machoExecSeededMain",
+      "from": "\ta.a64Put(A64Inst{Form: A64StpPre, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: -16, Imm2: 0, Cond: uint8(0)})\n",
+      "to": "",
+      "rule": "The seeded main stores x30 before its BL (and loads it back before RET), so its RET does not jump to itself.",
+      "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
     }
   ]
 }

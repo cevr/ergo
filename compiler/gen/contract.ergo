@@ -756,6 +756,64 @@ func detectByNamePair(lp LoadedProgram, ui int, typeName string, tKey dense.ID[s
 	("", tKey, false, false)
 }
 
+// ContractByteWirePairAndVariantDocsHold: the append form of a byte-level
+// codec pair (Wire(x, into []byte) []byte with ParseX) marks its type
+// by-name over the string base, and an inline union variant carries no
+// doc of its own, never the enclosing union's.
+law ContractByteWirePairAndVariantDocsHold(seed bool) {
+	let mem = fstest.NewMemory()
+	let user = "type Token {\n\tRaw string,\n}\n\nfunc Wire(x Token, into []byte) []byte { into }\n\nfunc ParseToken(b []byte) Token { Token{Raw: \"\"} }\n\n// Mode selects execution mode.\ntype Mode = Fast{} | Safe{\n\t// Level is the safety level.\n\tLevel string,\n} | Detailed\n\n// Detailed explains the mode.\ntype Detailed {\n\tDetail string,\n}\n\ntype Holder {\n\tT Token,\n\tM Mode,\n}\n\ntype Svc {\n\tGet(h Holder) string,\n}\n"
+	let builtin = "extern go github.com/cevr/ergo/runtime/v1.Append func Append[T own](xs own []T, x own T) []T\n"
+	let opt = "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n"
+	let files = []string{"/ws/ergo.mod", "/ws/svc/svc.ergo", "/std/builtin.ergo", "/std/option/option.ergo", "/std/codec/codec.ergo"}
+	let texts = []string{"module ex\n", user, builtin, opt, "type WireOmittable {}\n"}
+	for i, p in files {
+		mem.MkdirAll(filepath.Dir(p)) catch { case fs.Denied | fs.Failed: assert false }
+		mem.WriteFile(p, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	with context { fs.Files: mem } {
+		let mut lp = LoadDirProgram("/ws/svc", "/std") catch {
+		case GenError:
+			assert false
+			LoadedProgram{RootIndex: uint32(0), StdDir: "", PkgPath: "", UnitPaths: []string{}, UnitDirs: []string{}, Deps: []expr.Dep{}, RefReady: []bool{}, RefEntries: []RefinedEntry{}, RefStart: []uint32{}, RefLen: []uint32{}}
+		}
+		let mut st = NewSpecTable()
+		let mut ot = NewOpTable()
+		let mut ft = NewFieldTable()
+		let mut tp = NewTypePool()
+		let _ = BuildContractSpec(&lp, &st, &ot, &ft, &tp, "Svc") catch {
+		case GenError:
+			assert false
+			uint32(0)
+		}
+		let mut tokenByName = false
+		let mut tokenBaseIsString = false
+		let mut safeDocEmpty = false
+		let mut modeDocKept = false
+		let mut detailedDocKept = false
+		for i in 0..int(tp.Count) {
+			let tid = uint32(i)
+			if tp.TypeName[tid] == "Token" && tp.IsByName[tid] {
+				tokenByName = true
+				let base = tp.ByNameBase[tid]
+				tokenBaseIsString = base != NoIndex() && tp.Kind[base] == TypeBasic && tp.BasicOrd[base] == uint8(2)
+			}
+			if tp.TypeName[tid] == "Safe" && tp.Doc[tid] == "" {
+				safeDocEmpty = true
+			}
+			if tp.TypeName[tid] == "Mode" && tp.Doc[tid] == "Mode selects execution mode." {
+				modeDocKept = true
+			}
+			if tp.TypeName[tid] == "Detailed" && tp.Doc[tid] == "Detailed explains the mode." {
+				detailedDocKept = true
+			}
+		}
+		assert tokenByName && tokenBaseIsString
+		assert safeDocEmpty && modeDocKept && detailedDocKept
+	}
+	seed == seed
+}
+
 // isByteSliceKey reports a []byte type key.
 func isByteSliceKey(s store.Store, t dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, t) != store.KSlice {

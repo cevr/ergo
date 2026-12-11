@@ -259,6 +259,9 @@ github.com/cevr/ergo/runtime/v1.TermEnterRaw	term.HostModesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.TermEnterNoEcho	term.HostModesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.TermGetSize	term.HostModesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/signal.TermPeek	term.PeekBodyAgreesWithGo
+github.com/cevr/ergo/runtime/v1.ContextBound	log.ContextBodiesReadTheTask
+github.com/cevr/ergo/runtime/v1.ContextValue	log.ContextBodiesReadTheTask
+github.com/cevr/ergo/runtime/v1.ContextPairs	log.ContextBodiesReadTheTask
 github.com/cevr/ergo/runtime/v1.NewRef	sync.GetAfterSet	ergo_ref_new
 github.com/cevr/ergo/runtime/v1.RefModify	sync.ModifyReturnsAndStores	ergo_ref_modify
 github.com/cevr/ergo/runtime/v1.Ref.Get	sync.GetAfterSet	ergo_ref_get
@@ -296,6 +299,12 @@ github.com/cevr/ergo/runtime/v1.OpenQueue.Cap	queue.OpenFirstInFirstOut	ergo_que
 github.com/cevr/ergo/runtime/v1.NewTimeline	time.ManualStartsAtItsSeconds	ergo_timeline_new
 github.com/cevr/ergo/runtime/v1.Timeline.Read	time.ManualStartsAtItsSeconds	ergo_timeline_read
 github.com/cevr/ergo/runtime/v1.Timeline.Alarms	time.ManualAlarmsArmNothing	ergo_timeline_alarms
+github.com/cevr/ergo/runtime/v1.Deadline.Arm	timeout.PopBeforeKeepsTheDeadline	ergo_deadline_arm
+github.com/cevr/ergo/runtime/v1.Deadline.Armed	timeout.PopBeforeKeepsTheDeadline	ergo_deadline_armed
+github.com/cevr/ergo/runtime/v1.Deadline.Stop	timeout.StopDisarms	ergo_deadline_stop
+github.com/cevr/ergo/runtime/v1.MachineFiringOn	machines.FiringMarksOnlyAfterFiring	ergo_machine_firing_on
+github.com/cevr/ergo/runtime/v1.MachineFiringOff	machines.FiringMarksOnlyAfterFiring	ergo_machine_firing_off
+github.com/cevr/ergo/runtime/v1.MachineTimerNotPositiveAt	machines.NotPositiveAgreesWithGo
 # HostAlarms needs a LiveScheduler, which needs Ambient: no law can make
 # one, so the nb2agree program hostalarms holds it.
 github.com/cevr/ergo/runtime/v1.HostAlarms	agree:hostalarms	ergo_alarms_host

@@ -927,13 +927,17 @@ func members(s mut store.Store, e Env, t dense.ID[store.TKey]) []dense.ID[store.
 		// An import's alias of a union its package declares is that
 		// union (types.md, Unions 7): its row is the union's variants,
 		// as the direct name's is (decl.go rowMembers reads the alias's
-		// target).
-		match aliasedUnion(e, store.ArgOf(*s, t)) {
-		case option.Some[store.XRef] as u:
-			return members(s, e, store.TInstance(s, u.Value, []dense.ID[store.TKey]{}))
-		case option.None:
-			return []dense.ID[store.TKey]{t}
+		// target). A reached union (WithReach) carries its variants as
+		// foreign indices in Variants, read here directly.
+		let f = store.ArgOf(*s, t)
+		if f >= 0 && f < e.foreign.Len() && e.foreign[f].Arity == 0 && e.foreign[f].Variants.Len() > 0 {
+			let mut out = []dense.ID[store.TKey]{}
+			for v in e.foreign[f].Variants {
+				out = out.Append(store.TForeign(s, v))
+			}
+			return out
 		}
+		return []dense.ID[store.TKey]{t}
 	}
 	if k != store.KNamed {
 		return []dense.ID[store.TKey]{t}
@@ -1023,33 +1027,55 @@ law ImportedAliasRowIsTheUnionsRow(xs []int) {
 			ok = false
 		}
 	}
-	ok
-}
-
-// aliasedUnion is the union of no type parameters an Ergo import
-// declares that the foreign table's row f, an alias that import exports
-// (AliasEntries), names: the entry's key is the target's (Interface).
-func aliasedUnion(e Env, f int) option.Option[store.XRef] {
-	if f < 0 || f >= e.foreign.Len() {
-		return option.None
+	// A 2-hop alias: ex/app imports ex/mid alone, ex/mid's F0 aliases
+	// ex/base's union U, reached through WithReach; the row through
+	// mid's last alias holds the reached union's variants as foreign
+	// types, as Go's rowMembers does for any named union.
+	let mut b2 = strings.NewBuilder()
+	b2.WriteString("type U = ")
+	for i in 0..n {
+		b2.WriteString(if i > 0 { " | V\(i)" } else { "V0" })
 	}
-	let fo = e.foreign[f]
-	for j, dep in e.deps {
-		if dep.Path != fo.Path {
-			continue
-		}
-		let a = declOf(dep, fo.Name)
-		if a < 0 || !dep.Decls[a].Alias {
-			return option.None
-		}
-		for i, d in dep.Decls {
-			if d.Type && !d.Alias && d.Kinds.Len() == 0 && d.Variants.Len() > 0 && dep.Path+"."+d.Name == fo.Key {
-				return option.Some[store.XRef]{Value: store.XRef{Import: uint32(j + 1), Decl: uint32(i)}}
-			}
-		}
-		return option.None
+	b2.WriteString("\n")
+	for i in 0..n {
+		b2.WriteString("type V\(i) { why string }\n")
 	}
-	option.None
+	let bp2 = syntax.Parse(b2.String())
+	let bfiles2 = []syntax.Parsed{bp2}
+	let bs2 = bind.Collect("ex/base", []bind.File{bind.File{Name: "base.ergo", Parsed: bp2}})
+	let base2 = Interface(bs2, bfiles2, SolveKinds(bs2, bfiles2, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let mut mb = strings.NewBuilder()
+	mb.WriteString("import ex/base\n\n")
+	for j in 0..depth {
+		mb.WriteString(if j == 0 { "type F0 = base.U\n" } else { "type F\(j) = F\(j - 1)\n" })
+	}
+	let mp2 = syntax.Parse(mb.String())
+	let mfiles2 = []syntax.Parsed{mp2}
+	let ms2 = bind.Collect("ex/mid", []bind.File{bind.File{Name: "mid.ergo", Parsed: mp2}})
+	let mid2 = Interface(ms2, mfiles2, SolveKinds(ms2, mfiles2, []Ext{}), []Ext{}, []Foreign{}, []Iface{base2})
+	let p2 = syntax.Parse("import ex/mid\n\ntype WF = mid.F\(depth - 1)\n")
+	let files2 = []syntax.Parsed{p2}
+	let mut s2 = bind.Collect("ex/app", []bind.File{bind.File{Name: "app.ergo", Parsed: p2}})
+	let deps2 = []Iface{mid2}
+	let foreign2 = WithReach(WithAliases([]Foreign{}, s2, deps2), s2, deps2)
+	let env2 = NewEnv(s2, files2, p2, []string{}, SolveKinds(s2, files2, []Ext{}), []Ext{}, foreign2, deps2)
+	let mut want2 = []dense.ID[store.TKey]{}
+	for i in 0..n {
+		want2 = want2.Append(store.TForeign(&s2, portForeign(foreign2, "ex/base", "V\(i)")))
+	}
+	let mut ok2 = true
+	match store.Lookup(s2, "WF") {
+	case option.Some[dense.ID[store.Decl]] as d:
+		match aliasTarget(s2, d.Value, files2) {
+		case option.Some[AliasOf] as a:
+			ok2 = RowElems(&s2, env2, []dense.ID[syntax.Node]{a.Value.x}) == want2
+		case option.None:
+			ok2 = false
+		}
+	case option.None:
+		ok2 = false
+	}
+	ok && ok2
 }
 
 // UnionsOf is the unions inference reads (infer.Unions): each union with

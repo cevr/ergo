@@ -276,6 +276,222 @@
       "killers": [
         "compiler/hygiene:law:GlossaryStatusLabelsFound"
       ]
+    },
+    {
+      "name": "hygiene-nb2-std-extern-decl-missed",
+      "origin": "wf10 HYGIENE-NB2-NAMES-NO-STD-TYPE-ERGO-TWIN",
+      "file": "compiler/hygiene/nb2_std_names.ergo",
+      "decl": "nb2StdDeclType",
+      "from": "\tif strings.HasPrefix(rest, \"extern go \") {",
+      "to": "\tif false {",
+      "rule": "An extern go declaration declares its type too: dropping it misses runtime.File and every other extern-declared std type.",
+      "killers": [
+        "compiler/hygiene:law:Nb2LiteralsNameNoStdType"
+      ]
+    },
+    {
+      "name": "hygiene-nb2-std-generic-bracket-missed",
+      "origin": "wf10 HYGIENE-NB2-NAMES-NO-STD-TYPE-ERGO-TWIN",
+      "file": "compiler/hygiene/nb2_std_names.ergo",
+      "decl": "nb2StdLitAt",
+      "from": "\tif j < n && line[j] == byte(91) {",
+      "to": "\tif false {",
+      "rule": "A generic literal naming a std type is flagged whole: dropping the bracket branch misses \"sync.Ref[int]\".",
+      "killers": [
+        "compiler/hygiene:law:Nb2LiteralsNameNoStdType"
+      ]
+    },
+    {
+      "name": "hygiene-nb2-std-test-file-flagged",
+      "origin": "wf10 HYGIENE-NB2-NAMES-NO-STD-TYPE-ERGO-TWIN",
+      "file": "compiler/hygiene/nb2_std_names.ergo",
+      "decl": "Nb2StdTypeFindings",
+      "from": "\tif !strings.HasSuffix(name, \".ergo\") || strings.HasSuffix(name, \"_test.ergo\") || strings.Contains(\"/\"+name, \"/testdata/\") {",
+      "to": "\tif !strings.HasSuffix(name, \".ergo\") || strings.Contains(\"/\"+name, \"/testdata/\") {",
+      "rule": "A _test.ergo file is never flagged: dropping the suffix check reports its literals.",
+      "killers": [
+        "compiler/hygiene:law:Nb2LiteralsNameNoStdType"
+      ]
+    },
+    {
+      "name": "hygiene-rift-doc-only-check-on-scripts",
+      "origin": "wf10 HYGIENE-RUN-SCRIPTS-CALL-NO-RIFT-ERGO-TWIN",
+      "file": "compiler/hygiene/rift.ergo",
+      "decl": "RiftFindings",
+      "from": "\t\tlet doc = strings.HasSuffix(name, \".md\")",
+      "to": "\t\tlet doc = true",
+      "rule": "A use-Rift line is judged in a .md doc only: forcing doc true flags 'use rifts' in a script.",
+      "killers": [
+        "compiler/hygiene:law:RunScriptsAndDocsCallNoRift"
+      ]
+    },
+    {
+      "name": "hygiene-rift-stale-allow-ignored",
+      "origin": "wf10 HYGIENE-RUN-SCRIPTS-CALL-NO-RIFT-ERGO-TWIN",
+      "file": "compiler/hygiene/rift.ergo",
+      "decl": "RiftFindings",
+      "from": "\t\tif used.Get(name) == option.None {",
+      "to": "\t\tif false {",
+      "rule": "An unused allowlist row is reported: ignoring stale rows lets a dead row stand.",
+      "killers": [
+        "compiler/hygiene:law:RunScriptsAndDocsCallNoRift"
+      ]
+    },
+    {
+      "name": "hygiene-rift-boundary-dropped",
+      "origin": "wf10 HYGIENE-RUN-SCRIPTS-CALL-NO-RIFT-ERGO-TWIN",
+      "file": "compiler/hygiene/rift.ergo",
+      "decl": "riftCallMatches",
+      "from": "\t\t\t\tif after >= n || !isWordByte(line[after]) {",
+      "to": "\t\t\t\tif after >= n || true {",
+      "rule": "The lane command ends at a word boundary: 'rift statusx' is no call.",
+      "killers": [
+        "compiler/hygiene:law:RunScriptsAndDocsCallNoRift"
+      ]
+    },
+    {
+      "name": "hygiene-work-seam-code-std-admitted",
+      "origin": "wf10 HYGIENE-WORK-CORE-READS-NO-LANGUAGE-ERGO-TWIN",
+      "file": "compiler/hygiene/language_seam.ergo",
+      "decl": "WorkCoreLanguageFindings",
+      "from": "\t\tif d != \"testdata\" && d != \"code\" {",
+      "to": "\t\tif d != \"testdata\" {",
+      "rule": "code is no allowed std folder here, though stdDirs lists it: `import code` and `import c code` are findings.",
+      "killers": [
+        "compiler/hygiene:law:WorkCoreImportsOnlyStdAndWork"
+      ]
+    },
+    {
+      "name": "hygiene-work-seam-aliased-import-missed",
+      "origin": "wf10 HYGIENE-WORK-CORE-READS-NO-LANGUAGE-ERGO-TWIN",
+      "file": "compiler/hygiene/language_seam.ergo",
+      "decl": "workSeamImportPath",
+      "from": "\treturn (workSeamTrimQuotes(s[second:end]), true)",
+      "to": "\treturn (workSeamTrimQuotes(s[second:end]), false)",
+      "rule": "An aliased import is judged by the token after its alias: skipping the two-token form misses `import c code`.",
+      "killers": [
+        "compiler/hygiene:law:WorkCoreImportsOnlyStdAndWork"
+      ]
+    },
+    {
+      "name": "hygiene-work-seam-testdata-checked",
+      "origin": "wf10 HYGIENE-WORK-CORE-READS-NO-LANGUAGE-ERGO-TWIN",
+      "file": "compiler/hygiene/language_seam.ergo",
+      "decl": "WorkCoreLanguageFindings",
+      "from": "\tif !strings.HasSuffix(name, \".ergo\") || strings.Contains(\"/\"+name, \"/testdata/\") {",
+      "to": "\tif !strings.HasSuffix(name, \".ergo\") {",
+      "rule": "A .ergo file under testdata/ is not judged: its imports are never findings.",
+      "killers": [
+        "compiler/hygiene:law:WorkCoreImportsOnlyStdAndWork"
+      ]
+    },
+    {
+      "name": "hygiene-atlas-mask-case-fold-dropped",
+      "origin": "wf10 HYGIENE-ATLAS-PRINTERS-MASK-LOGINS-ERGO-TWIN",
+      "file": "compiler/hygiene/atlas_mask.ergo",
+      "decl": "atlasMaskNamesLogin",
+      "from": "\tlet lower = strings.ToLower(e)",
+      "to": "\tlet lower = e",
+      "rule": "Login words match case-insensitively: LOGIN and Account.Id are logins too, not only the lower-case spellings.",
+      "killers": [
+        "compiler/hygiene:law:AtlasPrintersMaskEveryLogin"
+      ]
+    },
+    {
+      "name": "hygiene-atlas-mask-nested-paren-cut",
+      "origin": "wf10 HYGIENE-ATLAS-PRINTERS-MASK-LOGINS-ERGO-TWIN",
+      "file": "compiler/hygiene/atlas_mask.ergo",
+      "decl": "atlasMaskInterpolations",
+      "from": "\t\t\t\tdepth -= 1",
+      "to": "\t\t\t\tdepth = 0",
+      "rule": "An interpolation ends at the paren that balances it: wrap(login) is one unmasked login as written, and a mask after the nested close still masks it.",
+      "killers": [
+        "compiler/hygiene:law:AtlasPrintersMaskEveryLogin"
+      ]
+    },
+    {
+      "name": "hygiene-atlas-mask-word-boundary-dropped",
+      "origin": "wf10 HYGIENE-ATLAS-PRINTERS-MASK-LOGINS-ERGO-TWIN",
+      "file": "compiler/hygiene/atlas_mask.ergo",
+      "decl": "atlasMaskField",
+      "from": "\t\tif at > 0 && isWordByte(line[at-1]) {",
+      "to": "\t\tif false {",
+      "rule": "AccountID: counts only at a word boundary: MyAccountID: string(x) is no bare field.",
+      "killers": [
+        "compiler/hygiene:law:AtlasPrintersMaskEveryLogin"
+      ]
+    },
+    {
+      "name": "hygiene-atlas-keys-file-mismatch-admitted",
+      "origin": "wf10 HYGIENE-ATLAS-NEVER-PRINTS-A-KEY-ERGO-TWIN",
+      "file": "compiler/hygiene/atlas_keys.ergo",
+      "decl": "atlasKeyFindingsWith",
+      "from": "\t\t\t\tlet file = entry[0:at]\n\t\t\t\tlet frag = entry[at+1:]\n\t\t\t\tif file == name && strings.Contains(line, frag) {",
+      "to": "\t\t\t\tlet frag = entry[at+1:]\n\t\t\t\tif strings.Contains(line, frag) {",
+      "rule": "An allowed fragment in the wrong file is still an unlisted reveal: the entry's file must equal the source's name.",
+      "killers": [
+        "compiler/hygiene:law:AtlasKeyRevealsAreExact"
+      ]
+    },
+    {
+      "name": "hygiene-atlas-keys-stale-entry-ignored",
+      "origin": "wf10 HYGIENE-ATLAS-NEVER-PRINTS-A-KEY-ERGO-TWIN",
+      "file": "compiler/hygiene/atlas_keys.ergo",
+      "decl": "atlasKeyFindingsWith",
+      "from": "\t\tif !seen[k] {",
+      "to": "\t\tif false && !seen[k] {",
+      "rule": "An atlasReveals entry the source no longer has is reported stale, not silently dropped.",
+      "killers": [
+        "compiler/hygiene:law:AtlasKeyRevealsAreExact"
+      ]
+    },
+    {
+      "name": "hygiene-atlas-keys-line-number-zero-based",
+      "origin": "wf10 HYGIENE-ATLAS-NEVER-PRINTS-A-KEY-ERGO-TWIN",
+      "file": "compiler/hygiene/atlas_keys.ergo",
+      "decl": "atlasKeyFindingsWith",
+      "from": "\\(n + 1)",
+      "to": "\\(n)",
+      "rule": "An unlisted reveal names its 1-based line, as Go's %d over n+1 does.",
+      "killers": [
+        "compiler/hygiene:law:AtlasKeyRevealsAreExact"
+      ]
+    },
+    {
+      "name": "hygiene-driver-table-class-order-ignored",
+      "origin": "wf10 HYGIENE-DRIVER-TABLE-IS-WORKS-ERGO-TWIN",
+      "file": "compiler/hygiene/driver_table.ergo",
+      "decl": "DriverTableFindings",
+      "from": "\tif !slices.Equal(header, work) {",
+      "to": "\tif !slices.Equal(header, header) {",
+      "rule": "The header loop must name work's classes in order: ignoring the comparison lets a swapped or missing class pass.",
+      "killers": [
+        "compiler/hygiene:law:DriverTableMatchesWorkClasses"
+      ]
+    },
+    {
+      "name": "hygiene-driver-table-placeholder-unsubstituted",
+      "origin": "wf10 HYGIENE-DRIVER-TABLE-IS-WORKS-ERGO-TWIN",
+      "file": "compiler/hygiene/driver_table.ergo",
+      "decl": "driverTableAttrsLine",
+      "from": "\t(strings.ReplaceAll(line[start:end], \"$c\", \"CLASS\"), true)",
+      "to": "\t(strings.ReplaceAll(line[start:end], \"$c\", \"$c\"), true)",
+      "rule": "The header's $c placeholder becomes CLASS, as work's placeholder does: left standing, the clean table's settings disagree.",
+      "killers": [
+        "compiler/hygiene:law:DriverTableMatchesWorkClasses"
+      ]
+    },
+    {
+      "name": "hygiene-driver-table-comment-line-scanned",
+      "origin": "wf10 HYGIENE-DRIVER-TABLE-IS-WORKS-ERGO-TWIN",
+      "file": "compiler/hygiene/driver_table.ergo",
+      "decl": "driverTablePatternClass",
+      "from": "\tif n == 0 || line[0] == byte(35) || isSpaceByte(line[0]) {",
+      "to": "\tif n == 0 || isSpaceByte(line[0]) {",
+      "rule": "A comment line gives no file a merge driver: scanning it reports its merge=ergo-rogue as an unknown class.",
+      "killers": [
+        "compiler/hygiene:law:DriverTableMatchesWorkClasses"
+      ]
     }
   ]
 }

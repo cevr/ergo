@@ -722,7 +722,9 @@ lsp StdioFramesChunkInvariant	TestStdLSPLawsRun
 lsp Transport.DrainsToEOF	TestStdLSPLawsRun
 machines EnterAndEmitRestartTheTimer	TestStdMachinesLawsRun
 machines EveryCarriesTheReading	TestStdMachinesLawsRun
+machines FiringMarksOnlyAfterFiring	none
 machines NextTakesItsState	TestStdMachinesLawsRun
+machines NotPositiveAgreesWithGo	none
 machines RunSplits	TestStdMachinesLawsRun
 machines StayAndTellKeepTheTimer	TestStdMachinesLawsRun
 machines UntimedRunsAsRun	TestStdMachinesLawsRun
@@ -1260,6 +1262,7 @@ timeout PopBeforeKeepsTheDeadline	TestStdLawsRun
 timeout PopWithinTakesWhatIsThere	TestStdLawsRun
 timeout PopWithinWaitsUpToD	TestStdLawsRun
 timeout QuickBodyWins	TestStdLawsRun
+timeout StopDisarms	none
 toml EncodeRoundTrips	TestTOMLDecode
 toml ReadsGeneratedRecord	TestTOMLDecode
 totp MatchesRFC6238	TestStdProofLawsRun
@@ -1602,3 +1605,4 @@ slices InsertBodyAgrees	none
 time DurationISONativeAgreesWithGo	none
 config NamesNativeAgreeWithGo	none
 toml FromJSONAgreesWithGo	none
+log ContextBodiesReadTheTask	none

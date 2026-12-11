@@ -367,6 +367,9 @@ func bodyOf(r http.Request) string {
 // "ID CELL"; every request of the case is idempotent) or a POST
 // /forward (another ingress's forward).
 func answer(n ingress, r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers {
+	if r.Path == "/ready" {
+		return text(200, "ready")
+	}
 	let body = bodyOf(r)
 	if r.Path == "/forward" {
 		let fw = route.ReadForward(body) catch {
@@ -398,6 +401,33 @@ func answer(n ingress, r http.Request) http.Response needs owner.Ownership | tim
 	text(200, outcomeText(o))
 }
 
+// listenerReady asks addr for GET /ready once: true only on a 200
+// "ready" answer, false while the listener is not yet accepting.
+func listenerReady(net http.Remote, addr string) bool {
+	let r = http.URLRequest{URL: "http://" + addr + "/ready", Method: "GET", Header: []http.Field{}, Credentials: []http.Credential{}, Body: ""}
+	let resp = net.SendURL(r) catch {
+	case http.RequestFailed, http.OriginRefused, http.Denied, http.RedirectLimit:
+		return false
+	}
+	resp.Status == 200 && resp.Body == "ready"
+}
+
+// awaitListenerReady waits until the listener at addr answers /ready:
+// the serve task has begun accepting, so a caller that sees the node
+// ready never meets a refused connection. It retries on each refusal
+// (the ask itself is the wait; no fixed time passes), so no caller is
+// released by a clock rather than by the listener answering.
+func awaitListenerReady(addr string) fails os.Exit needs os.Ambient {
+	let net = http.NewNet(http.AnyOrigin, httpLimits, http.NoRedirects) catch {
+	case http.InvalidClient, http.InvalidLimits:
+		return fail("no HTTP client")
+	}
+	for {
+		if listenerReady(net, addr) {
+			return
+		}
+	}
+}
 // nodeOn is fleet node STORE NAME DIR CELL...: a node of the case route.
 // It takes its lease and starts its renewer, claims and restores each
 // CELL, publishes its address, prints "ready ADDR", and serves POST
@@ -444,15 +474,16 @@ func nodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | io.Co
 		case http.ListenFailed as f:
 			return fail("cannot listen: " + f.Reason)
 		}
+		let server = task.Go() {
+			try http.Serve(l, httpLimits, func(r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers | http.Streaming { answer(n, r) })
+			true
+		}
+		try awaitListenerReady(l.Addr())
 		route.Publish(store, name, l.Addr()) catch {
 		case objstore.Unavailable as u:
 			return unavailable(u)
 		}
 		io.Console.Println("ready \(l.Addr())")
-		let server = task.Go() {
-			try http.Serve(l, httpLimits, func(r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers | http.Streaming { answer(n, r) })
-			true
-		}
 		let _ = try renewer.Wait()
 		let _ = server.Wait() catch {
 		case http.InvalidLimits:
@@ -506,15 +537,23 @@ func decideClaim(n ingress, cell owner.Cell) int fails os.Exit needs owner.Owner
 
 type started { Name string, Addr string }
 
-// startNode starts a node of the case and prints its lines up to its
-// "ready ADDR", which it gives without the address (a port the kernel
-// picks).
-func startNode(dir string, name string, cells []string) (exec.Running, started) fails os.Exit needs os.Ambient | io.Console {
+// spawnNode starts a node process of the case and gives it at once,
+// before any of its startup lines are read: a caller that spawns
+// every node first lets them all cold-start together, so no node
+// waits out another's start (and its lease) on a loaded host.
+func spawnNode(dir string, name string, cells []string) exec.Running fails os.Exit needs os.Ambient {
 	let mut args = []string{"node", dir, name, dir + "/" + name}
 	for c in cells {
 		args = args.Append(c)
 	}
 	let p = try node(args)
+	p
+}
+
+// awaitNodeReady prints a spawned node's lines up to its "ready ADDR"
+// and gives the process with its address (a port the kernel picks, the
+// line gives it without the address).
+func awaitNodeReady(p own exec.Running, name string) (exec.Running, started) fails os.Exit needs io.Console {
 	let mut addr = ""
 	for l in p.Lines() {
 		if strings.HasPrefix(l.Text, "ready ") {
@@ -528,6 +567,14 @@ func startNode(dir string, name string, cells []string) (exec.Running, started) 
 		return fail(name + " ended before it was ready")
 	}
 	(p, started{Name: name, Addr: addr})
+}
+
+// startNode starts a node of the case and prints its lines up to its
+// "ready ADDR": spawnNode, then awaitNodeReady.
+func startNode(dir string, name string, cells []string) (exec.Running, started) fails os.Exit needs os.Ambient | io.Console {
+	let p = try spawnNode(dir, name, cells)
+	let r = try awaitNodeReady(p, name)
+	r
 }
 
 // ask sends the request id for cell to the node at addr, as a client
@@ -586,9 +633,12 @@ func ask(net http.Remote, addr string, id string, cell string) string fails os.E
 // moment it does not choose. The harness runs the case under its memory
 // limit, which the node processes inherit.
 func routeCase(files fs.Host, dir string) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
-	let (a, sa) = try startNode(dir, "a", []string{"c1", "c2"})
-	let (b, sb) = try startNode(dir, "b", []string{"c3", "c4"})
-	let (c, sc) = try startNode(dir, "c", []string{"c5", "c6"})
+	let pa = try spawnNode(dir, "a", []string{"c1", "c2"})
+	let pb = try spawnNode(dir, "b", []string{"c3", "c4"})
+	let pc = try spawnNode(dir, "c", []string{"c5", "c6"})
+	let (a, sa) = try awaitNodeReady(pa, "a")
+	let (b, sb) = try awaitNodeReady(pb, "b")
+	let (c, sc) = try awaitNodeReady(pc, "c")
 	let nodes = []started{sa, sb, sc}
 	let net = http.NewNet(http.AnyOrigin, httpLimits, http.NoRedirects) catch {
 	case http.InvalidClient, http.InvalidLimits:

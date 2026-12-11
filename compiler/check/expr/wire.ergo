@@ -2,12 +2,12 @@
 // wireRow): WireWrongKind for any value read, WireMissingField when T
 // reaches a record with fields or a union, WireUnknownTag when it reaches
 // a union, Unsatisfied when it reaches a refined type, and the row of each
-// by-name ParseX it reaches. This part reads a T whose wire form reaches
-// only what the package declares (its records, unions, refined types and
-// by-name pairs), Go's basic types, slices, maps, tuples, the prelude's
-// Option, and a type parameter P, which stands as wired[P]; for any other
-// T (an import's type, a defined type, a type with its own WireRead) it
-// records no row, so nothing is reported against it.
+// by-name ParseX and of each WireRead it reaches. This part reads a T
+// whose wire form reaches only records, unions, refined types and by-name
+// pairs of the package or of an import k.Deps holds, Go's basic types,
+// slices, maps, tuples, the prelude's Option, and a type parameter P,
+// which stands as wired[P]; for any other T (a defined type, a pair of
+// another shape) it records no row, so nothing is reported against it.
 
 import compiler/check/bind
 import compiler/check/store
@@ -15,6 +15,8 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import slices
+import strings
 
 // wireWalk is one decode's walk: the row so far, the types seen, and
 // whether every type reached is one this part reads.
@@ -71,6 +73,7 @@ func wiredCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], s
 		wired = wired || store.KindOfType(*s, e) == store.KWired
 	}
 	if !wired {
+		wiredDecodeByNeedsCall(s, k, t, x, ops[ops.Len()-1], targs)
 		return
 	}
 	let mut w = wireWalk{row: []dense.ID[store.TKey]{}, seen: []dense.ID[store.TKey]{}, ok: true}
@@ -84,6 +87,26 @@ func wiredCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], s
 	}
 	if w.ok {
 		t.Wired = t.Wired.Append(DecodeRow{Call: pnode(k, t.file, x), Errs: w.row})
+	}
+}
+
+// wiredDecodeByNeedsCall records, at the call x of a generic function
+// whose needs row writes wired[P] and whose fails row does not (it
+// handles its decode of P itself), the row of decode[A], A the argument
+// for P (wirecall.go wireRow): the instance's body decodes A, and a
+// lowering reads that row there. Kept apart from Wired, whose rows are
+// the call's own failures.
+func wiredDecodeByNeedsCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], row dense.ID[store.TKey], targs []dense.ID[store.TKey]) {
+	for e in store.OperandsOf(*s, row) {
+		if store.KindOfType(*s, e) != store.KWiredNeeds {
+			continue
+		}
+		let mut w = wireWalk{row: []dense.ID[store.TKey]{}, seen: []dense.ID[store.TKey]{}, ok: true}
+		add(&w, prelude(s, k, "WireWrongKind"))
+		wireEach(s, k, *t, &w, store.TSubst(s, store.OperandsOf(*s, e)[0], targs))
+		if w.ok {
+			t.WiredDecodeByNeeds = t.WiredDecodeByNeeds.Append(DecodeRow{Call: pnode(k, t.file, x), Errs: w.row})
+		}
 	}
 }
 
@@ -291,6 +314,58 @@ law PortKeepsFailsAndNeedsApart(n int) {
 	}
 }
 
+// WiredCallRecordsItsDecodeRow: a call of a generic function whose fails
+// row writes wired[T] records the row of decode[A] for its argument A,
+// whatever A's form (wirecall.go wireRow): an import's type has the row
+// of the same type declared in the package; a type of a package that
+// declares a WireRead for another type, a Wire with no ParseX (no pair:
+// the record's form is read) and a generic record's instance have their
+// rows; and a call whose callee only needs wired[T] records the row its
+// instance decodes, apart from the call's own failures. An import's
+// generic union's instance has the row of the package's own.
+law WiredCallRecordsItsDecodeRow(n int) {
+	let shared = "type Leaf = L1{X int} | L2{}\n\ntype In { A int, B []Leaf }\n\ntype Bad { Why string }\n\ntype Txt { Text string }\n\nfunc ParseTxt(s string) Txt fails Bad { Txt{Text: s} }\n\nfunc Wire(x Txt) string { x.Text }\n\ntype Gone {}\n\ntype Has[T] { V T }\n\ntype Opt[T] = Gone | Has[T]\n"
+	let libParsed = syntax.Parse(shared)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifc = types.Interface(sLib, []syntax.Parsed{libParsed}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
+	let src = "import lib\n\n" + shared + "\ntype Half { Text string }\n\nfunc Wire(h Half) string { h.Text }\n\ntype Box[T] { V T }\n\ntype Raw { Text string }\n\ntype R {}\n\nfunc WireRead(x mut Raw, r R) fails Bad {}\n\nfunc dec[T wire](x int) []T fails wired[T] needs wired[T] { []T{} }\n\nfunc only[T wire](x int) int needs wired[T] { x }\n\nfunc a() int {\n\tlet m = \(n)\n\tdec[lib.In](m).Len() + dec[In](m).Len() + dec[lib.Leaf](m).Len() + dec[Leaf](m).Len() + dec[lib.Txt](m).Len() + dec[Txt](m).Len() + dec[Half](m).Len() + dec[Raw](m).Len() + dec[Box[In]](m).Len() + dec[lib.Opt[Txt]](m).Len() + dec[Opt[Txt]](m).Len() + only[lib.In](m)\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(sLib)}, ps, files, 1)
+	let mut s = bound
+	let mut foreign = []types.Foreign{}
+	for name in []string{"WireWrongKind", "WireMissingField", "WireUnknownTag", "Unsatisfied"} {
+		foreign = foreign.Append(types.Foreign{Qual: "-", Name: name, Arity: 0, Path: "", Print: name, Key: name, Variants: []int{}})
+	}
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{ifc}), foreign, []types.Iface{ifc}, false)
+	let k = WithDeps(k0, []Dep{Dep{Path: "lib", S: sLib, K: kLib}})
+	let t = Check(&s, k)
+	let mut got = []string{}
+	for r in t.Wired {
+		got = got.Append(wiredDecodeRowText(s, k, r.Errs))
+	}
+	for r in t.WiredDecodeByNeeds {
+		got = got.Append(wiredDecodeRowText(s, k, r.Errs))
+	}
+	let tagged = "WireMissingField WireUnknownTag WireWrongKind"
+	got == []string{tagged, tagged, tagged, tagged, "Bad WireWrongKind", "Bad WireWrongKind", "WireMissingField WireWrongKind", "Bad WireMissingField WireWrongKind", tagged, "Bad WireMissingField WireUnknownTag WireWrongKind", "Bad WireMissingField WireUnknownTag WireWrongKind", tagged}
+}
+
+// wiredDecodeRowText is the names of the row's members, sorted, for
+// WiredCallRecordsItsDecodeRow.
+func wiredDecodeRowText(s store.Store, k Pkg, row []dense.ID[store.TKey]) string {
+	let mut names = []string{}
+	for e in row {
+		let (_, iname, _) = importedRec(s, k, e)
+		names = names.Append(if store.KindOfType(s, e) == store.KNamed { store.TypeNameText(s, store.ArgOf(s, e)) } else { iname })
+	}
+	strings.Join(slices.Sort(names), " ")
+}
+
 // wireNeedsEach adds the capabilities of ty's wire form (wirecall.go
 // wireNeedsRow): those of the ParseX and Wire of each by-name pair it
 // reaches, and wired[U] for each type parameter U, walking what it
@@ -458,42 +533,54 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 		}
 		return
 	}
-	if kind != store.KNamed {
+	let (ipath, iname, iargs) = importedRec(*s, k, ty)
+	if kind == store.KInstance && iname != "" && store.OriginOfType(*s, ty).Import != uint32(store.ForeignBit) {
+		wiredDecodeImported(s, k, t, w, ty, ipath, iname, iargs)
+		return
+	}
+	if kind != store.KNamed && !(kind == store.KInstance && store.OriginOfType(*s, ty).Import == uint32(0)) {
 		w.ok = false
 		return
 	}
-	let name = store.TypeNameText(*s, store.ArgOf(*s, ty))
-	if fnNamed(*s, k, "WireRead") >= 0 {
-		// X's own read (Codecs 11): not read here.
-		w.ok = false
-		return
-	}
-	for p in k.Parses {
-		if types.NameText(k.Parsed[p.File], p.Name) == name {
-			add(w, prelude(s, k, "Unsatisfied"))
+	if kind == store.KNamed {
+		let name = store.TypeNameText(*s, store.ArgOf(*s, ty))
+		for p in k.Parses {
+			if types.NameText(k.Parsed[p.File], p.Name) == name {
+				add(w, prelude(s, k, "Unsatisfied"))
+				return
+			}
+		}
+		let pi = fnNamed(*s, k, types.ParseName(name))
+		let wi = wireOf(*s, k, ty)
+		if pi >= 0 && wi >= 0 {
+			match pairOf(*s, k, ty, pi, wi) {
+			case option.Some[Pair] as p:
+				let ops = store.OperandsOf(*s, k.Fns[p.Value.parse].Sig)
+				for e in store.OperandsOf(*s, ops[ops.Len()-2]) {
+					add(w, option.Some[dense.ID[store.TKey]]{Value: e})
+				}
+				wireEach(s, k, t, w, p.Value.base)
+			case option.None:
+				// A ParseX and a Wire of another shape (or the append
+				// form): not read here.
+				w.ok = false
+			}
 			return
 		}
-	}
-	let pi = fnNamed(*s, k, types.ParseName(name))
-	let wi = wireOf(*s, k, ty)
-	if pi >= 0 || wi >= 0 {
-		match pairOf(*s, k, ty, pi, wi) {
-		case option.Some[Pair] as p:
-			let ops = store.OperandsOf(*s, k.Fns[p.Value.parse].Sig)
+		// One half of a pair alone is no pair (wirecall.go wirePair): X's
+		// ordinary form is read. X's own read (Codecs 11) joins its row,
+		// and X's ordinary form below reads the rest (wireRow).
+		let ri = wiredDecodeReadOf(*s, k, func(x dense.ID[store.TKey]) bool { x == ty })
+		if ri >= 0 {
+			let ops = store.OperandsOf(*s, k.Fns[ri].Sig)
 			for e in store.OperandsOf(*s, ops[ops.Len()-2]) {
 				add(w, option.Some[dense.ID[store.TKey]]{Value: e})
 			}
-			wireEach(s, k, t, w, p.Value.base)
-		case option.None:
-			// A ParseX or a Wire of another shape (or the append form):
-			// not read here.
-			w.ok = false
 		}
-		return
 	}
-	let (r, _) = recordOf(*s, k, ty)
+	let (r, rargs) = recordOf(*s, k, ty)
 	if r >= 0 {
-		if k.Recs[r].Op || k.Recs[r].Params.Len() > 0 {
+		if k.Recs[r].Op || k.Recs[r].Params.Len() != rargs.Len() {
 			w.ok = false
 			return
 		}
@@ -501,7 +588,7 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 			add(w, prelude(s, k, "WireMissingField"))
 		}
 		for f in k.Recs[r].Fields {
-			wireEach(s, k, t, w, f.T)
+			wireEach(s, k, t, w, if rargs.Len() > 0 { store.TSubst(s, f.T, rargs) } else { f.T })
 		}
 		return
 	}
@@ -558,4 +645,136 @@ func pairOf(s store.Store, k Pkg, ty dense.ID[store.TKey], pi int, wire int) opt
 		return option.None
 	}
 	option.Some[Pair]{Value: Pair{parse: pi, base: base}}
+}
+
+// wiredDecodeReadOf is the index in fk.Fns of the WireRead whose first
+// parameter is X (is says which type is X: a type of fs, the store of
+// fk), -1 when none is (Codecs 11; wireread.go wireReadFunc).
+func wiredDecodeReadOf(fs store.Store, fk Pkg, is func(x dense.ID[store.TKey]) bool) int {
+	let mut i = fnNamed(fs, fk, "WireRead")
+	for i >= 0 {
+		let ops = store.OperandsOf(fs, fk.Fns[i].Sig)
+		if fk.Fns[i].Params.Len() == 0 && ops.Len() == 5 && store.KindOfType(fs, ops[0]) == store.KPointer && is(store.OperandsOf(fs, ops[0])[0]) {
+			return i
+		}
+		i = fk.sameName[i]
+	}
+	-1
+}
+
+// wiredDecodeNamed is whether x, a type of s, is the named type the
+// package declares as name.
+func wiredDecodeNamed(s store.Store, x dense.ID[store.TKey], name string) bool {
+	store.KindOfType(s, x) == store.KNamed && store.TypeNameText(s, store.ArgOf(s, x)) == name
+}
+
+// wiredDecodeImported adds the row of decode[ty], ty the type name (of
+// type arguments args) the import at path declares, as wireEach does for
+// a type of the package (wirecall.go wireRow reads an import's type as
+// its own): the type is read in the import's package, k.Deps, and each
+// part and failure it reaches is ported into s. An import k does not hold
+// whole, or a form wireEach does not read, ends the walk's trust.
+func wiredDecodeImported(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[store.TKey], path string, name string, args []dense.ID[store.TKey]) {
+	let di = depOf(k, path)
+	if di < 0 {
+		w.ok = false
+		return
+	}
+	let d = k.Deps[di]
+	if args.Len() == 0 {
+		for p in d.K.Parses {
+			let ops = store.OperandsOf(d.S, p.T)
+			if ops.Len() >= 3 && wiredDecodeNamed(d.S, ops[ops.Len()-3], name) {
+				add(w, prelude(s, k, "Unsatisfied"))
+				return
+			}
+		}
+		let pi = fnNamed(d.S, d.K, types.ParseName(name))
+		let mut wi = fnNamed(d.S, d.K, "Wire")
+		for wi >= 0 && !(store.OperandsOf(d.S, d.K.Fns[wi].Sig).Len() >= 4 && wiredDecodeNamed(d.S, store.OperandsOf(d.S, d.K.Fns[wi].Sig)[0], name)) {
+			wi = d.K.sameName[wi]
+		}
+		if pi >= 0 && wi >= 0 {
+			let ps = store.OperandsOf(d.S, d.K.Fns[pi].Sig)
+			let ws = store.OperandsOf(d.S, d.K.Fns[wi].Sig)
+			if d.K.Fns[pi].Params.Len() > 0 || d.K.Fns[wi].Params.Len() > 0 || ps.Len() != 4 || ws.Len() != 4 || !wiredDecodeNamed(d.S, ps[1], name) || ps[0] != ws[1] || store.OperandsOf(d.S, ws[2]).Len() > 0 {
+				// A pair of another shape (or the append form): not read
+				// here, as for the package's own.
+				w.ok = false
+				return
+			}
+			for e in store.OperandsOf(d.S, ps[2]) {
+				add(w, port(s, k, d, e))
+			}
+			match port(s, k, d, ws[1]) {
+			case option.Some[dense.ID[store.TKey]] as b:
+				wireEach(s, k, t, w, b.Value)
+			case option.None:
+				w.ok = false
+			}
+			return
+		}
+		let ri = wiredDecodeReadOf(d.S, d.K, func(x dense.ID[store.TKey]) bool { wiredDecodeNamed(d.S, x, name) })
+		if ri >= 0 {
+			let ops = store.OperandsOf(d.S, d.K.Fns[ri].Sig)
+			for e in store.OperandsOf(d.S, ops[ops.Len()-2]) {
+				add(w, port(s, k, d, e))
+			}
+		}
+	}
+	let r = recOf(d.S, d.K, name)
+	if r >= 0 {
+		if d.K.Recs[r].Op || d.K.Recs[r].Params.Len() != args.Len() {
+			w.ok = false
+			return
+		}
+		if d.K.Recs[r].Fields.Len() > 0 {
+			add(w, prelude(s, k, "WireMissingField"))
+		}
+		for f in d.K.Recs[r].Fields {
+			match port(s, k, d, f.T) {
+			case option.Some[dense.ID[store.TKey]] as ft:
+				wireEach(s, k, t, w, if args.Len() > 0 { store.TSubst(s, ft.Value, args) } else { ft.Value })
+			case option.None:
+				w.ok = false
+				return
+			}
+		}
+		return
+	}
+	let vs = if args.Len() > 0 { wiredDecodeGenericVariants(s, k, ty, args) } else { types.Variants(s, envOf(*s, k, t), ty) }
+	if vs.Len() == 0 {
+		w.ok = false
+		return
+	}
+	add(w, prelude(s, k, "WireMissingField"))
+	add(w, prelude(s, k, "WireUnknownTag"))
+	for v in vs {
+		wireEach(s, k, t, w, v)
+	}
+}
+
+// wiredDecodeGenericVariants is the variants of ty, an instance (of
+// arguments args) of an import's generic union, read from the import's
+// interface: a variant of the union's arity takes its arguments, one of
+// none is itself (as types.Elided reads them); none for another form.
+func wiredDecodeGenericVariants(s mut store.Store, k Pkg, ty dense.ID[store.TKey], args []dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let o = store.OriginOfType(*s, ty)
+	let imp = int(o.Import)
+	if imp < 1 || imp > k.Ifaces.Len() || int(o.Decl) >= k.Ifaces[imp-1].Decls.Len() {
+		return []dense.ID[store.TKey]{}
+	}
+	let ds = k.Ifaces[imp-1].Decls
+	let mut out = []dense.ID[store.TKey]{}
+	for v in ds[int(o.Decl)].Variants {
+		if v >= ds.Len() {
+			return []dense.ID[store.TKey]{}
+		}
+		let n = ds[v].Kinds.Len()
+		if n != 0 && n != args.Len() {
+			return []dense.ID[store.TKey]{}
+		}
+		out = out.Append(store.TInstance(s, store.XRef{Import: o.Import, Decl: uint32(v)}, if n == 0 { []dense.ID[store.TKey]{} } else { args }))
+	}
+	out
 }

@@ -409,7 +409,7 @@ func judgeLawPkg(name string) string {
 // scripts/agreejudge/main_test.go, draws the same shapes from its seed.)
 law JudgeExcusesOnlyWhatARowNames(seed uint64) {
 	let r = rand.Seeded(seed)
-	let details = []string{"exit 139", "value a", "value b exit 2"}
+	let details = []string{"exit 139", "value a", "value b\\nexit 2 x|y"}
 	let texts = []string{"139", "a", "b", "value"}
 	let mut outs = ""
 	let k = 1 + r.IntN(4)
@@ -572,8 +572,8 @@ law JudgeExcusesOnlyWhatARowNames(seed uint64) {
 // is stale only on a tier of a law the run covered that did not fail.
 law JudgeLawsScopesStaleToTheRun(seed uint64) {
 	let r = rand.Seeded(seed)
-	let details = []string{"exit 139", "value a", "value b exit 2"}
-	let texts = []string{"139", "a", "b", "value"}
+	let details = []string{"interp returned false input=(n=5)", "rc native leak: fatal error: rc: live blocks at exit input=", "rc native crash: exit 139 input=(s=\"a\")"}
+	let texts = []string{"false", "leak", "139", "input="}
 	let pkgs = []string{"json", "bits", "compiler/syntax"}
 	let mut outs = ""
 	let mut covered = []string{}

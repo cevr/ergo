@@ -1,5 +1,5 @@
 import math
-import go strconv
+import strconv
 import slices
 import strings
 
@@ -151,11 +151,48 @@ func NativeSiteText(s Site) string {
 }
 
 func formatFloatLiteral(f float64, bits int) string {
-	let s = strconv.FormatFloat(f, 'g', -1, bits)
+	let s = if bits == 32 { strconv.FormatFloat32(float32(f), 'g', -1) } else { strconv.FormatFloat(f, 'g', -1) }
 	if !strings.Contains(s, ".") && !strings.Contains(s, "e") && !strings.Contains(s, "E") && !strings.Contains(s, "n") && !strings.Contains(s, "N") {
 		return s + ".0"
 	}
 	s
+}
+
+// EvalFloatTextKeepsItsWidth: the text formatFloatLiteral gives for a
+// float32 at 32 bits reads back as that float32 (the float32 nearest
+// 0.1 prints "0.1", not its widening's text) and is no longer than the
+// 64-bit text of the widened value; FormatArgument decodes a float32
+// value's bits to the same text, and a uint64 above the int64 range
+// formats unsigned through it. The 64-bit text reads back as its
+// float64.
+law EvalFloatTextKeepsItsWidth(b uint32, c uint64) {
+	assert formatFloatLiteral(float64(float32(0.1)), 32) == "0.1"
+	let prog = NewProgram()
+	let arena = NewValArena()
+	let f32 = math.Float32frombits(b)
+	if !math.IsNaN(float64(f32)) {
+		let t32 = formatFloatLiteral(float64(f32), 32)
+		let back32 = strconv.ParseFloat(t32) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return false
+		}
+		assert math.Float32bits(float32(back32)) == b
+		assert t32.Len() <= formatFloatLiteral(float64(f32), 64).Len()
+		let v = Val{Tag: TagFloat, Type: TypeFloat32, Aux: uint32(0), Data: uint64(b)}
+		assert FormatArgument(prog, arena, TypeFloat32, v) == t32
+	}
+	if !math.IsNaN(Float64FromBits(c)) {
+		let t64 = formatFloatLiteral(Float64FromBits(c), 64)
+		let back64 = strconv.ParseFloat(t64) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return false
+		}
+		assert math.Float64bits(back64) == c
+	}
+	let big = c | u64SignBit
+	let uv = MakeIntVal(prog.Types, TypeUint, big)
+	assert FormatArgument(prog, arena, TypeUint, uv) == strconv.FormatUint(big, 10)
+	true
 }
 
 func formatDurationLiteral(v int64) string {
@@ -539,13 +576,6 @@ test FormatArgumentMatchesReplayLiterals {
 	assert FormatArgument(prog, arena, TypeFloat64, f) == "3.0"
 	assert FormatArgument(prog, arena, TypeDuration, d) == "5s"
 	assert FormatArgument(prog, arena, TypeString, s) == "\"hi\\n\""
-}
-
-test FormatArgumentFloat32FromBits {
-	let prog = NewProgram()
-	let arena = NewValArena()
-	let v = Val{Tag: TagFloat, Type: TypeFloat32, Aux: uint32(0), Data: uint64(math.Float32bits(float32(1.5)))}
-	assert FormatArgument(prog, arena, TypeFloat32, v) == "1.5"
 }
 
 test VerdictLineAndSummaryFormatMatchesNativeRunner {

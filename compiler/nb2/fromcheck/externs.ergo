@@ -133,7 +133,10 @@ func externTarget(d load.Typed, f expr.Fn) string {
 
 // externFunc is the extern declaration fn of package pkg lowered: a body
 // that calls the Ergo function its native.externs row names with its
-// parameters and returns that call's result.
+// parameters and returns that call's result. A row function that takes two
+// parameters more than its extern takes the hidden context arguments
+// first: the running task's context chain and the extern's declaring
+// package's namespace (contextReadFunc).
 func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	let d = try typedAt(pb, pkg)
 	let f = d.K.Fns[fn]
@@ -245,6 +248,10 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	let rd = try typedAt(pb, at)
 	let rargs = if typeParamCount(rd, rd.K.Fns[fi]) > 0 { targs } else { []int{} }
 	let (ps, rt, cfails) = try signatureOf(pb, at, fi, rargs)
+	if ps.Len() == n+2 && cfails.Len() == 0 {
+		// The hidden context arguments (the doc comment above).
+		return try contextReadFunc(pb, pkg, f.File, f.Decl, name0, pos, locals, result, ps, rt, try funcRef(pb, at, fi, rargs))
+	}
 	if ps.Len() != n {
 		return refuse("extern: \(target) takes \(n) arguments, \(pb.paths[at]).\(name) \(ps.Len())")
 	}

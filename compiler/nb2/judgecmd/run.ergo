@@ -1,0 +1,576 @@
+// Package judgecmd is the command half of scripts/agreejudge in Ergo:
+// Run parses the Go flag set's flags (-laws, -outcomes, -wrong, -known,
+// -interp-bound, -oracle), reads the named files through fs.Files, and
+// prints compiler/nb2/judge's verdict to io.Stdout. It exits 2 with the
+// usage line or an "agreejudge: ..." line on io.Stderr when a flag, a
+// file or an input text is wrong, 1 when the judge fails the run, and 0
+// when it passes: scripts/agreejudge's run (main.go:521-582) as the Go
+// flag package and os.ReadFile behaved, over the bound providers instead
+// of the process's own streams and files.
+import compiler/nb2/judge
+import fs
+import fstest
+import io
+import rand
+import strings
+
+// usageLine is the Go command's usage text, printed to io.Stderr with
+// exit code 2 on a bad flag set.
+let usageLine = "usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]\n"
+
+// cmdFlags is one parsed flag set: the values of -laws, -outcomes,
+// -wrong, -known, -interp-bound and -oracle (default "oracle"), and Ok,
+// false when the flag set was refused and the usage line is due.
+type cmdFlags {
+	Laws     bool,
+	Outcomes string,
+	Wrong    string,
+	Known    string,
+	Bound    string,
+	Oracle   string,
+	Ok       bool,
+}
+
+// badFlags is the refused flag set.
+func badFlags() cmdFlags {
+	cmdFlags{Laws: false, Outcomes: "", Wrong: "", Known: "", Bound: "", Oracle: "oracle", Ok: false}
+}
+
+// parseFlags parses args as Go's flag.NewFlagSet("agreejudge",
+// flag.ContinueOnError) does for this command's string and boolean
+// flags: -name value and -name=value (one or two leading dashes) for the
+// string flags, and -laws with an optional =true or =false for the
+// boolean. An unknown flag, a missing flag argument, a positional
+// argument or an empty -outcomes refuses the set (Ok false).
+func parseFlags(args []string) cmdFlags {
+	let mut laws = false
+	let mut outcomes = ""
+	let mut wrong = ""
+	let mut known = ""
+	let mut bound = ""
+	let mut oracle = "oracle"
+	let mut i = 0
+	for true {
+		if i >= args.Len() {
+			break
+		}
+		let arg = args[i]
+		i = i + 1
+		if arg == "--" {
+			if i < args.Len() {
+				return badFlags()
+			}
+			break
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			return badFlags()
+		}
+		let mut tok = arg
+		if strings.HasPrefix(tok, "--") {
+			tok = strings.Slice(tok, 2, tok.Len())
+		} else {
+			tok = strings.Slice(tok, 1, tok.Len())
+		}
+		let eq = strings.Index(tok, "=")
+		let mut name = tok
+		let mut value = ""
+		let mut hasValue = false
+		if eq >= 0 {
+			name = strings.Slice(tok, 0, eq)
+			value = strings.Slice(tok, eq+1, tok.Len())
+			hasValue = true
+		}
+		if name == "" || strings.HasPrefix(name, "-") {
+			return badFlags()
+		}
+		if name == "laws" {
+			if hasValue {
+				if value == "true" {
+					laws = true
+				} else if value == "false" {
+					laws = false
+				} else {
+					return badFlags()
+				}
+			} else {
+				laws = true
+			}
+		} else if name == "outcomes" {
+			if !hasValue {
+				if i >= args.Len() {
+					return badFlags()
+				}
+				value = args[i]
+				i = i + 1
+			}
+			outcomes = value
+		} else if name == "wrong" {
+			if !hasValue {
+				if i >= args.Len() {
+					return badFlags()
+				}
+				value = args[i]
+				i = i + 1
+			}
+			wrong = value
+		} else if name == "known" {
+			if !hasValue {
+				if i >= args.Len() {
+					return badFlags()
+				}
+				value = args[i]
+				i = i + 1
+			}
+			known = value
+		} else if name == "interp-bound" {
+			if !hasValue {
+				if i >= args.Len() {
+					return badFlags()
+				}
+				value = args[i]
+				i = i + 1
+			}
+			bound = value
+		} else if name == "oracle" {
+			if !hasValue {
+				if i >= args.Len() {
+					return badFlags()
+				}
+				value = args[i]
+				i = i + 1
+			}
+			oracle = value
+		} else {
+			return badFlags()
+		}
+	}
+	if outcomes == "" {
+		return badFlags()
+	}
+	cmdFlags{Laws: laws, Outcomes: outcomes, Wrong: wrong, Known: known, Bound: bound, Oracle: oracle, Ok: true}
+}
+
+// baseName is the text after the last "/": the list name judge.ParseRows
+// and judge.ParseBound print in their refusals, as Go's filepath.Base
+// names the file.
+func baseName(path string) string {
+	let slash = strings.LastIndex(path, "/")
+	if slash < 0 {
+		return path
+	}
+	strings.Slice(path, slash+1, path.Len())
+}
+
+// readText reads path through fs.Files. On a failure it writes
+// "agreejudge: open PATH: WHY\n" to io.Stderr, as the Go command writes
+// its os.ReadFile error, and reports false.
+func readText(path string) (string, bool) needs fs.Files | io.Stderr {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound as e:
+		io.Stderr.Eprint("agreejudge: open " + e.Path + ": no such file or directory\n")
+		return ("", false)
+	case fs.Denied as e:
+		io.Stderr.Eprint("agreejudge: open " + e.Path + ": permission denied\n")
+		return ("", false)
+	case fs.Failed as e:
+		io.Stderr.Eprint("agreejudge: open " + e.Path + ": " + e.Reason + "\n")
+		return ("", false)
+	}
+	(text, true)
+}
+
+// Run is scripts/agreejudge's run over the bound providers: it parses
+// args, reads the outcomes file, the oracle-wrong list (wrong = true)
+// and the known-found list (wrong = false) through one grown seen, and
+// the interpreter-bound list, then writes judge.Judge's verdict to
+// io.Stdout. Exit 2 (usage or "agreejudge: ..." on io.Stderr) on bad
+// flags, unreadable files or malformed inputs, else 0 when the judge
+// passes and 1 when it fails.
+func Run(args []string) int needs fs.Files | io.Stdout | io.Stderr {
+	let flags = parseFlags(args)
+	if !flags.Ok {
+		io.Stderr.Eprint(usageLine)
+		return 2
+	}
+	let (outcomeData, okOutcomes) = readText(flags.Outcomes)
+	if !okOutcomes {
+		return 2
+	}
+	let v = judge.ParseOutcomes(outcomeData, flags.Laws) catch {
+	case judge.BadInput as e:
+		io.Stderr.Eprint("agreejudge: " + e.Message + "\n")
+		return 2
+	}
+	let mut allRows = []judge.Row{}
+	let mut seen = Map[string, bool]{}
+	if flags.Wrong != "" {
+		let (wrongData, okWrong) = readText(flags.Wrong)
+		if !okWrong {
+			return 2
+		}
+		let wrong = true
+		let (wrongRows, seenAfterWrong) = judge.ParseRows(baseName(flags.Wrong), wrongData, wrong, seen) catch {
+		case judge.BadRow as e:
+			io.Stderr.Eprint("agreejudge: " + e.Message + "\n")
+			return 2
+		}
+		seen = seenAfterWrong
+		for row in wrongRows {
+			allRows = allRows.Append(row)
+		}
+	}
+	if flags.Known != "" {
+		let (knownData, okKnown) = readText(flags.Known)
+		if !okKnown {
+			return 2
+		}
+		let wrong = false
+		let (knownRows, seenAfterKnown) = judge.ParseRows(baseName(flags.Known), knownData, wrong, seen) catch {
+		case judge.BadRow as e:
+			io.Stderr.Eprint("agreejudge: " + e.Message + "\n")
+			return 2
+		}
+		seen = seenAfterKnown
+		for row in knownRows {
+			allRows = allRows.Append(row)
+		}
+	}
+	let mut bound = []string{}
+	if flags.Bound != "" {
+		let (boundData, okBound) = readText(flags.Bound)
+		if !okBound {
+			return 2
+		}
+		bound = judge.ParseBound(baseName(flags.Bound), boundData) catch {
+		case judge.BadRow as e:
+			io.Stderr.Eprint("agreejudge: " + e.Message + "\n")
+			return 2
+		}
+	}
+	let (verdict, ok) = judge.Judge(v, allRows, bound, flags.Oracle)
+	io.Stdout.Print(verdict)
+	if ok {
+		return 0
+	}
+	return 1
+}
+
+// cmdCase is one drawn run of the law below: the texts Run would read,
+// which flags and files are present, and whether the flag set is bad.
+// The expected exit code, standard output and standard-error style
+// (0 none, 1 the usage line, 2 an "agreejudge: ..." line) are computed
+// from it by expectedRun directly over judge's parsers and Judge.
+type cmdCase {
+	Laws          bool,
+	Oracle        string,
+	OutcomesText  string,
+	WriteOutcomes bool,
+	WrongFlag     bool,
+	WrongText     string,
+	WriteWrong    bool,
+	KnownFlag     bool,
+	KnownText     string,
+	WriteKnown    bool,
+	BoundFlag     bool,
+	BoundText     string,
+	WriteBound    bool,
+	BadFlag       bool,
+}
+
+// expectedRun is Run's model over cmdCase's texts: a bad flag set exits
+// 2 with the usage line; a missing or malformed file, in the Go
+// command's order (outcomes, wrong, known, bound), exits 2 with an
+// "agreejudge: ..." line and no standard output; otherwise the exit
+// code is 0 or 1 as judge.Judge passes or fails the run.
+func expectedRun(c cmdCase) (int, string, int) {
+	if c.BadFlag {
+		return (2, "", 1)
+	}
+	if !c.WriteOutcomes {
+		return (2, "", 2)
+	}
+	let v = judge.ParseOutcomes(c.OutcomesText, c.Laws) catch {
+	case judge.BadInput:
+		return (2, "", 2)
+	}
+	let mut allRows = []judge.Row{}
+	let mut seen = Map[string, bool]{}
+	if c.WrongFlag {
+		if !c.WriteWrong {
+			return (2, "", 2)
+		}
+		let (wrongRows, seenAfterWrong) = judge.ParseRows("oracle-wrong.txt", c.WrongText, true, seen) catch {
+		case judge.BadRow:
+			return (2, "", 2)
+		}
+		seen = seenAfterWrong
+		for row in wrongRows {
+			allRows = allRows.Append(row)
+		}
+	}
+	if c.KnownFlag {
+		if !c.WriteKnown {
+			return (2, "", 2)
+		}
+		let (knownRows, seenAfterKnown) = judge.ParseRows("known-found.txt", c.KnownText, false, seen) catch {
+		case judge.BadRow:
+			return (2, "", 2)
+		}
+		seen = seenAfterKnown
+		for row in knownRows {
+			allRows = allRows.Append(row)
+		}
+	}
+	let mut bound = []string{}
+	if c.BoundFlag {
+		if !c.WriteBound {
+			return (2, "", 2)
+		}
+		bound = judge.ParseBound("interp-bound.txt", c.BoundText) catch {
+		case judge.BadRow:
+			return (2, "", 2)
+		}
+	}
+	let (verdict, ok) = judge.Judge(v, allRows, bound, c.Oracle)
+	if ok {
+		return (0, verdict, 0)
+	}
+	(1, verdict, 0)
+}
+
+// runWithFiles runs Run over an in-memory file system holding files and
+// recording streams, returning the exit code and both streams' texts.
+func runWithFiles(args []string, files Map[string, string]) (int, string, string) {
+	let m = fstest.NewMemory()
+	for path, text in files {
+		m.WriteFile(path, text) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return (2, "", "test fixture write failed")
+		}
+	}
+	let outRec = io.NewRecorder()
+	let errRec = io.NewRecorder()
+	let code = with context {
+		fs.Files:  m,
+		io.Stdout: outRec,
+		io.Stderr: errRec,
+	} {
+		Run(args)
+	}
+	(code, outRec.Text(), errRec.Text())
+}
+
+// JudgeCommandExitsAndPrintsAsGo: a seeded run drawing valid and
+// malformed outcome, row and bound texts, missing files, bad flags,
+// custom -oracle texts and both program and -laws modes. Run exits 2
+// with the usage line or an "agreejudge: ..." line and no standard
+// output exactly when the model refuses the flags, a file or a text;
+// otherwise its standard output is judge.Judge's verdict and its exit
+// code is 0 as Judge passes and 1 as it fails.
+law JudgeCommandExitsAndPrintsAsGo(seed uint64) {
+	let r = rand.Seeded(seed)
+	let tiers = []string{"interp", "native", "rcnative"}
+	let details = []string{"value g", "value x", "exit 139", "overwrite live local"}
+	let texts = []string{"value", "139", "live", "g"}
+	let lawsMode = r.IntN(2) == 0
+	let oracle = []string{"oracle", "o", "custom"}[r.IntN(3)]
+	let k = 1 + r.IntN(3)
+	let mut outcomesText = ""
+	if lawsMode {
+		outcomesText = outcomesText + "@scope all\n"
+		for tier in tiers {
+			outcomesText = outcomesText + "@count \(tier) 1 0 2\n"
+		}
+		for i in 0..k {
+			for tier in tiers {
+				if r.IntN(3) != 0 {
+					let mut kind = "disagree"
+					if tier == "rcnative" {
+						kind = []string{"disagree", "leak", "crash"}[r.IntN(3)]
+					}
+					outcomesText = outcomesText + "pkg.l\(i) \(tier) \(kind) \(details[r.IntN(details.Len())])\n"
+				}
+			}
+		}
+	} else {
+		for i in 0..k {
+			let name = "p\(i)"
+			outcomesText = outcomesText + "\(name) go oracle value g\n"
+			for tier in tiers {
+				let kinds = if tier == "rcnative" {
+					[]string{"agree", "refused", "disagree", "leak", "crash"}
+				} else {
+					[]string{"agree", "refused", "disagree"}
+				}
+				outcomesText = outcomesText + "\(name) \(tier) \(kinds[r.IntN(kinds.Len())]) \(details[r.IntN(details.Len())])\n"
+			}
+		}
+	}
+	if r.IntN(6) == 0 {
+		outcomesText = outcomesText + "bogus\n"
+	}
+	let mut wrongText = ""
+	let mut knownText = ""
+	for listIdx in 0..2 {
+		let mut text = ""
+		for _ in 0..r.IntN(3) {
+			let nameIdx = r.IntN(k + 1)
+			let name = if lawsMode { "pkg.l\(nameIdx)" } else { "p\(nameIdx)" }
+			let tier = tiers[r.IntN(3)]
+			let mut kind = "disagree"
+			if tier == "rcnative" && listIdx == 1 {
+				kind = []string{"disagree", "leak", "crash"}[r.IntN(3)]
+			}
+			if r.IntN(7) == 0 {
+				kind = "leak"
+			}
+			text = text + "\(name) \(tier) \(kind) \(texts[r.IntN(texts.Len())]) -- r\n"
+		}
+		if listIdx == 0 {
+			wrongText = text
+		} else {
+			knownText = text
+		}
+	}
+	let mut boundText = ""
+	for _ in 0..r.IntN(3) {
+		let nameIdx = r.IntN(k + 1)
+		let name = if lawsMode { "pkg.l\(nameIdx)" } else { "p\(nameIdx)" }
+		boundText = boundText + "\(name)\n"
+	}
+	if r.IntN(7) == 0 {
+		boundText = boundText + "two words\n"
+	}
+	let wrongFlag = r.IntN(4) != 0
+	let knownFlag = r.IntN(4) != 0
+	let boundFlag = r.IntN(2) == 0
+	let writeOutcomes = r.IntN(7) != 0
+	let writeWrong = r.IntN(6) != 0
+	let writeKnown = r.IntN(6) != 0
+	let writeBound = r.IntN(6) != 0
+	let badKind = r.IntN(12)
+	let eqForm = r.IntN(2) == 0
+	let mut files = Map[string, string]{}
+	if writeOutcomes {
+		files["/outcomes.txt"] = outcomesText
+	}
+	if writeWrong {
+		files["/oracle-wrong.txt"] = wrongText
+	}
+	if writeKnown {
+		files["/known-found.txt"] = knownText
+	}
+	if writeBound {
+		files["/interp-bound.txt"] = boundText
+	}
+	let mut args = []string{}
+	if badKind == 1 {
+		args = args.Append("-bogus")
+		args = args.Append("-outcomes")
+		args = args.Append("/outcomes.txt")
+	} else if badKind == 2 {
+		args = args.Append("-outcomes")
+		args = args.Append("/outcomes.txt")
+		args = args.Append("-oracle")
+	} else if badKind == 4 {
+		args = args.Append("-wrong")
+		args = args.Append("/oracle-wrong.txt")
+	} else if badKind == 5 {
+		args = args.Append("-laws=maybe")
+		args = args.Append("-outcomes")
+		args = args.Append("/outcomes.txt")
+	} else {
+		if lawsMode {
+			if eqForm {
+				args = args.Append("-laws=true")
+			} else {
+				args = args.Append("-laws")
+			}
+		}
+		if eqForm {
+			args = args.Append("-outcomes=/outcomes.txt")
+		} else {
+			args = args.Append("-outcomes")
+			args = args.Append("/outcomes.txt")
+		}
+		if wrongFlag {
+			args = args.Append("-wrong")
+			args = args.Append("/oracle-wrong.txt")
+		}
+		if knownFlag {
+			args = args.Append("-known")
+			args = args.Append("/known-found.txt")
+		}
+		if boundFlag {
+			args = args.Append("-interp-bound")
+			args = args.Append("/interp-bound.txt")
+		}
+		args = args.Append("-oracle")
+		args = args.Append(oracle)
+		if badKind == 3 {
+			args = args.Append("extra")
+		}
+	}
+	let c = cmdCase{
+		Laws:          lawsMode,
+		Oracle:        oracle,
+		OutcomesText:  outcomesText,
+		WriteOutcomes: writeOutcomes,
+		WrongFlag:     wrongFlag,
+		WrongText:     wrongText,
+		WriteWrong:    writeWrong,
+		KnownFlag:     knownFlag,
+		KnownText:     knownText,
+		WriteKnown:    writeKnown,
+		BoundFlag:     boundFlag,
+		BoundText:     boundText,
+		WriteBound:    writeBound,
+		BadFlag:       badKind >= 1 && badKind <= 5,
+	}
+	let (expCode, expOut, expErrStyle) = expectedRun(c)
+	let (code, out, errText) = runWithFiles(args, files)
+	let errOk = expErrStyle == 0 && errText == "" || expErrStyle == 1 && errText == usageLine || expErrStyle == 2 && strings.HasPrefix(errText, "agreejudge: ") && strings.HasSuffix(errText, "\n")
+	code == expCode && out == expOut && errOk
+}
+
+// JudgeCommandMatchesGoCases: the Go command's cases through files in
+// an in-memory file system (scripts/agreejudge main_test.go's usage and
+// missing-file refusals, the duplicate row across -wrong and -known
+// sharing seen, the taskheap crash, the interp-bound pins the
+// oracle-wrong list keeps, and a passing -laws run).
+test JudgeCommandMatchesGoCases {
+	let mut files = Map[string, string]{}
+	let (code0, out0, err0) = runWithFiles([]string{}, files)
+	assert code0 == 2 && out0 == "" && err0 == usageLine
+	let (code0b, out0b, err0b) = runWithFiles([]string{"-bogus"}, files)
+	assert code0b == 2 && out0b == "" && err0b == usageLine
+	let (code1, out1, err1) = runWithFiles([]string{"-outcomes", "/missing.txt"}, files)
+	assert code1 == 2 && out1 == "" && strings.HasPrefix(err1, "agreejudge: ")
+	let agreeP0 = "p0 go oracle value g\np0 interp agree \np0 native agree \np0 rcnative agree \n"
+	files = Map[string, string]{}
+	files["/outcomes.txt"] = agreeP0
+	files["/oracle-wrong.txt"] = "p0 interp disagree value -- r\n"
+	files["/known-found.txt"] = "p0 interp disagree value -- r\n"
+	let (code2, out2, err2) = runWithFiles([]string{"-outcomes", "/outcomes.txt", "-wrong", "/oracle-wrong.txt", "-known", "/known-found.txt"}, files)
+	assert code2 == 2 && out2 == "" && strings.Contains(err2, "has another row")
+	files = Map[string, string]{}
+	files["/outcomes.txt"] = "taskheap go oracle value p4\ntaskheap interp disagree overwrite live local\ntaskheap native agree \ntaskheap rcnative crash exit 139\n"
+	files["/known-found.txt"] = "taskheap interp disagree overwrite live local -- found-task-rc-interp.md\n"
+	let (code3, out3, err3) = runWithFiles([]string{"-outcomes", "/outcomes.txt", "-known", "/known-found.txt", "-oracle", "o"}, files)
+	assert code3 == 1 && err3 == "" && strings.Contains(out3, "RC NATIVE CRASH taskheap: exit 139\n  row known-found.txt excuses only interp disagree")
+	files = Map[string, string]{}
+	files["/outcomes.txt"] = "deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native agree \ndeep rcnative agree \nslow go oracle value g\nslow interp refused refused nb2 interp: step budget spent\nslow native agree \nslow rcnative agree \nplain go oracle value g\nplain interp agree \nplain native agree \nplain rcnative agree \n"
+	files["/interp-bound.txt"] = "# the interpreter's bounds\nslow\ndeep\n"
+	let (code4, out4, err4) = runWithFiles([]string{"-outcomes", "/outcomes.txt", "-interp-bound", "/interp-bound.txt", "-oracle", "o"}, files)
+	assert code4 == 0 && err4 == "" && strings.Contains(out4, "INTERP BOUND deep: refused interp: the call stack passes the interpreter's bound\n") && strings.Contains(out4, "agree 1 refused 0 disagree 0 of 3 (o)\n")
+	files = Map[string, string]{}
+	files["/outcomes.txt"] = "deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native disagree value x\ndeep rcnative agree \n"
+	files["/oracle-wrong.txt"] = "deep native disagree value x -- the Go route prints x; the language prints g\n"
+	files["/interp-bound.txt"] = "deep\n"
+	let (code5, out5, err5) = runWithFiles([]string{"-outcomes", "/outcomes.txt", "-wrong", "/oracle-wrong.txt", "-interp-bound", "/interp-bound.txt", "-oracle", "o"}, files)
+	assert code5 == 0 && err5 == "" && strings.Contains(out5, "INTERP BOUND deep:")
+	files = Map[string, string]{}
+	files["/outcomes.txt"] = "@count interp 2 0 2\n@count native 2 0 2\n@count rcnative 2 0 2\n"
+	let (code6, out6, err6) = runWithFiles([]string{"-laws", "-outcomes", "/outcomes.txt"}, files)
+	assert code6 == 0 && err6 == "" && strings.Contains(out6, "laws holds 2 refused 0 disagree 0 of 2\n") && strings.Contains(out6, "known found 0 stale rows 0\n")
+}

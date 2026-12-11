@@ -18,7 +18,7 @@ import (
 // leaves a process behind, one is killed for memory, one writes a marker. The marker says the third
 // item ran: the scope the first item left active, and the scope the second left failed, did not
 // refuse the fixed name to the item after them. Mutants it alone kills (testdata/mutants.json):
-// vr-backlog-scope-not-stopped, vr-backlog-scope-not-collected.
+// vr-backlog-scope-not-stopped, vr-backlog-scope-not-collected, verify-runner-stopitem-no-sigkill.
 func TestBacklogRunsTheItemAfterAScopeThatDidNotEnd(t *testing.T) {
 	script, err := filepath.Abs("backlog.sh")
 	if err != nil {
@@ -36,7 +36,7 @@ func TestBacklogRunsTheItemAfterAScopeThatDidNotEnd(t *testing.T) {
 	// memory bound kills, and a marker. The middle one must fail, or the failed scope the last item
 	// meets is never made.
 	items := []string{
-		`leave sleep 600 >/dev/null 2>&1 & echo $! > "$OUT/left.pid"`,
+		`leave mkfifo "$OUT/ready"; (trap ': > "$OUT/got_term"; exit 0' TERM; sleep 600 & echo ok > "$OUT/ready"; wait $!) >/dev/null 2>&1 & echo $! > "$OUT/left.pid"; read -r _ < "$OUT/ready"`,
 		"oom dd if=/dev/zero of=/dev/null bs=256M count=1",
 		`marker echo ok > "$OUT/marker"`,
 	}
@@ -160,6 +160,107 @@ func TestBacklogRunsTheItemAfterAScopeThatDidNotEnd(t *testing.T) {
 	}
 	if !gone {
 		t.Fatalf("the process the first item left (pid %d) is still running after backlog.sh next returned: the scope was not stopped", pid)
+	}
+	gotTerms, err := filepath.Glob(filepath.Join(out, "scratch", "*", "got_term"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gotTerms) != 0 {
+		t.Fatalf("stopitem sent SIGTERM before SIGKILL; lingering child wrote %v", gotTerms)
+	}
+}
+
+// TestRunStepScopeDoesNotCollideOnLingeringChild runs two steps via run.sh where the first step
+// spawns a background child that ignores SIGTERM and the second writes a marker file. The marker,
+// clean step logs, and a pidfd wait on the child prove that step() gives each step a unique scope
+// and SIGKILLs lingering processes on exit. Mutant it alone kills (testdata/mutants.json):
+// verify-runner-step-no-cleanup.
+func TestRunStepScopeDoesNotCollideOnLingeringChild(t *testing.T) {
+	script, err := filepath.Abs("run.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := filepath.Join(t.TempDir(), "verify")
+	repo := filepath.Join(t.TempDir(), "repo")
+	hash := backlogRepo(t, repo)
+	cloneCmd := exec.Command("git", "--no-optional-locks", "clone", "-q", "--mirror", repo, filepath.Join(v, "mirror.git"))
+	if out, err := cloneCmd.CombinedOutput(); err != nil {
+		t.Fatalf("git clone --mirror: %v\n%s", err, out)
+	}
+	stepsPath := filepath.Join(t.TempDir(), "steps.txt")
+	steps := strings.Join([]string{
+		`lingering 30 64M mkfifo "$SCRATCH/ready"; (trap '' TERM; sleep 600 & echo ok > "$SCRATCH/ready"; wait $!) >/dev/null 2>&1 & echo $! > "$SCRATCH/left.pid"; read -r _ < "$SCRATCH/ready"`,
+		`marker 30 64M : > "$SCRATCH/marker"`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(stepsPath, []byte(steps), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prefix := fmt.Sprintf("vr-test-step-%d", os.Getpid())
+	t.Cleanup(func() {
+		listOut, _ := exec.Command("systemctl", "--user", "list-units", "--no-legend", "--plain", prefix+"-*.scope").Output()
+		for _, line := range strings.Split(strings.TrimSpace(string(listOut)), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 0 {
+				continue
+			}
+			u := fields[0]
+			exec.Command("systemctl", "--user", "kill", "-s", "KILL", u).Run()
+			exec.Command("systemctl", "--user", "stop", u).Run()
+			exec.Command("systemctl", "--user", "reset-failed", u).Run()
+		}
+	})
+	ctx := context.Background()
+	if d, ok := t.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, d)
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, "sh", script, "run", hash, stepsPath, "testrun")
+	cmd.Dir = filepath.Dir(script)
+	cmd.Env = append(baseEnv(),
+		"ERGO_VERIFY_HOME="+v,
+		"ERGO_VERIFY_STEP_PREFIX="+prefix)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("sh run.sh run %s: %v\n%s", hash, err, out)
+	}
+	summaryBytes, err := os.ReadFile(filepath.Join(v, "out", "testrun", "summary.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// fetch, checkout, and the two steps in steps.txt.
+	if got, want := strings.TrimSpace(string(summaryBytes)), "steps 4 green 4 red 0 void 0 skipped 0"; got != want {
+		t.Fatalf("summary.txt = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(v, "scratch", "testrun", "marker")); err != nil {
+		t.Fatalf("second step did not write marker: %v", err)
+	}
+	logs, err := filepath.Glob(filepath.Join(v, "out", "testrun", "logs", "*.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, log := range logs {
+		text, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(text), "already loaded") {
+			t.Errorf("%s holds %q: step scope collided", log, "already loaded")
+		}
+	}
+	pidText, err := os.ReadFile(filepath.Join(v, "scratch", "testrun", "left.pid"))
+	if err != nil {
+		t.Fatalf("first step did not write left.pid: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(pidText)))
+	if err != nil {
+		t.Fatalf("left.pid is %q: %v", pidText, err)
+	}
+	gone, err := exitsWithin(pid, 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !gone {
+		t.Fatalf("lingering child (pid %d) is still running after run.sh returned", pid)
 	}
 }
 

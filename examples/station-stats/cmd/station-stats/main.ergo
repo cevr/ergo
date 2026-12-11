@@ -9,7 +9,6 @@
 // files, mapped read-only.
 
 import fs
-import go runtime
 import io
 import station-stats/mapped
 import station-stats/weather
@@ -41,6 +40,21 @@ func Parse(args []string, cores int) Command fails os.Exit {
 	}
 }
 
+// ParseDefaultsToCores: with one argument Parse uses the caller's
+// core count; with a WORKERS argument that count wins.
+law ParseDefaultsToCores(raw int) {
+	let cores = 1 + ((raw%64 + 64) % 64)
+	let one = Parse([]string{"in.txt"}, cores) catch {
+	case os.Exit:
+		return false
+	}
+	let two = Parse([]string{"in.txt", "3"}, cores) catch {
+	case os.Exit:
+		return false
+	}
+	one == Command{Path: "in.txt", Workers: cores} && two == Command{Path: "in.txt", Workers: 3}
+}
+
 // Summary is the report of the input at path, or the exit that says why
 // there is none.
 func Summary(c Command) string fails os.Exit needs weather.Readings {
@@ -57,9 +71,9 @@ func Summary(c Command) string fails os.Exit needs weather.Readings {
 	weather.Report(stations)
 }
 
-func main() fails os.Exit needs io.Console | os.Ambient | go.Foreign {
+func main() fails os.Exit needs io.Console | os.Ambient {
 	let host = os.NewHost()
-	let c = try Parse(host.Args(), runtime.NumCPU())
+	let c = try Parse(host.Args(), os.NumCPU())
 	let readings = mapped.New(fs.NewHost())
 	io.Console.Println(try with context { weather.Readings: readings } { Summary(c) })
 }

@@ -1,0 +1,262 @@
+// This file is the Ergo twin of internal/residue/rift.go
+// (RunScriptsCallNoRift and readRiftAllow), which stay the reference
+// until NB-7b: no tracked script runs rift or workrift for the run,
+// and no tracked doc runs them or says to use Rift; lanes are work.
+
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// ParseRiftAllow reads a path<TAB>reason allowlist text: an empty
+// row and a comment row (starting with #) are skipped, and a row
+// that is not exactly two tab-separated fields with a non-empty
+// path and a non-blank reason is malformed, named as Go's
+// readRiftAllow names it.
+func ParseRiftAllow(allowPath string, text string) (Map[string, string], []string) {
+	let mut out = Map[string, string]{}
+	let mut problems = []string{}
+	let rows = strings.Split(text, "\n")
+	for i, row in rows {
+		if row == "" || strings.HasPrefix(row, "#") {
+			continue
+		}
+		let fields = strings.Split(row, "\t")
+		if fields.Len() != 2 || fields[0] == "" || strings.TrimSpace(fields[1]) == "" {
+			problems = problems.Append("\(allowPath):\(i + 1): want `path<TAB>reason`, got \(strconv.Quote(row))")
+		} else {
+			out[fields[0]] = fields[1]
+		}
+	}
+	(out, problems)
+}
+
+// RiftFindings is the Ergo twin of the per-file judgment of
+// RunScriptsCallNoRift: for each name and its text, one finding per
+// line that runs rift or workrift with a lane command, and, in a
+// .md doc only, per line that says to use Rift. The dated history
+// (docs/decisions.md) and anything under a testdata directory are
+// not read. A file the allowlist admits is suppressed when it has a
+// hit, marking its row used; after every file, each unused row is
+// reported in name order: Go ranges its allow map in any order and
+// a for over an Ergo Map is in unspecified order, so the twin sorts
+// the row names, as SpecRuleProblems does.
+//
+// std/regex exposes no string matcher, so the Go patterns are
+// matched by hand over each line, exactly as Go's regexp matches
+// them: the call pattern is (?:^|[\s;&|(`"']) (?:work)?rift\s+
+// (?:create|remove|list|gc|new|adopt|status|init)\b and the doc
+// pattern is (?i)\buse (?:isolated )?rifts?\b with single ASCII
+// spaces, word boundaries being the isWordByte class.
+func RiftFindings(names []string, texts []string, allow Map[string, string], allowPath string) []string {
+	let mut out = []string{}
+	let mut used = Map[string, bool]{}
+	for idx, name in names {
+		if name == "" || name == "docs/decisions.md" || strings.Contains("/"+name, "/testdata/") {
+			continue
+		}
+		let text = if idx < texts.Len() { texts[idx] } else { "" }
+		let doc = strings.HasSuffix(name, ".md")
+		let mut hits = []string{}
+		for i, line in strings.Split(text, "\n") {
+			if riftCallMatches(line) || doc && riftUseMatches(line) {
+				hits = hits.Append("\(name):\(i + 1) runs or names Rift for the run; lanes are work's (scripts/lanework/lanework.sh): \(strings.TrimSpace(line))")
+			}
+		}
+		if hits.Len() > 0 && allow.Get(name) != option.None {
+			used[name] = true
+			continue
+		}
+		for _, hit in hits {
+			out = out.Append(hit)
+		}
+	}
+	let mut allowNames = []string{}
+	for name, _ in allow {
+		allowNames = allowNames.Append(name)
+	}
+	for name in slices.Sort(allowNames) {
+		if used.Get(name) == option.None {
+			out = out.Append("\(allowPath): row \(name) admits no Rift line; remove it")
+		}
+	}
+	out
+}
+
+// riftCallMatches reports whether line matches Go's riftCall
+// pattern: at the line start or right after whitespace or one of
+// ';', '&', '|', '(', '`', '"', '\'', the word rift or workrift,
+// one or more \s whitespace bytes, and one lane command ending at
+// a word boundary (end of line or a non-word byte).
+func riftCallMatches(line string) bool {
+	let n = line.Len()
+	for i in 0..n {
+		if i > 0 && !riftCallBoundary(line[i-1]) {
+			continue
+		}
+		let mut j = -1
+		if strings.HasPrefix(line[i:], "workrift") {
+			j = i + 8
+		} else if strings.HasPrefix(line[i:], "rift") {
+			j = i + 4
+		}
+		if j < 0 {
+			continue
+		}
+		let spaceStart = j
+		for j < n && isSpaceByte(line[j]) {
+			j = j + 1
+		}
+		if j == spaceStart {
+			continue
+		}
+		for cmd in []string{"create", "remove", "list", "gc", "new", "adopt", "status", "init"} {
+			if strings.HasPrefix(line[j:], cmd) {
+				let after = j + cmd.Len()
+				if after >= n || !isWordByte(line[after]) {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+// riftCallBoundary reports whether b may precede a rift call in
+// Go's pattern: \s whitespace, ';', '&', '|', '(', '`', '"' or '\''.
+func riftCallBoundary(b byte) bool {
+	isSpaceByte(b) || b == byte(59) || b == byte(38) || b == byte(124) || b == byte(40) || b == byte(96) || b == byte(34) || b == byte(39)
+}
+
+// riftUseMatches reports whether line matches Go's useRift pattern
+// (?i)\buse (?:isolated )?rifts?\b: "use", one ASCII space, an
+// optional "isolated" and one ASCII space, then "rift" with an
+// optional "s", letters folded, with a word boundary (isWordByte)
+// on both ends.
+func riftUseMatches(line string) bool {
+	let n = line.Len()
+	for i in 0..n {
+		if i > 0 && isWordByte(line[i-1]) {
+			continue
+		}
+		if !hasFoldAt(line, i, "use") {
+			continue
+		}
+		let mut j = i + 3
+		if j >= n || line[j] != byte(32) {
+			continue
+		}
+		j = j + 1
+		if hasFoldAt(line, j, "isolated") && j+8 < n && line[j+8] == byte(32) {
+			j = j + 9
+		}
+		if !hasFoldAt(line, j, "rift") {
+			continue
+		}
+		let endRift = j + 4
+		if endRift >= n || !isWordByte(line[endRift]) {
+			return true
+		}
+		if (line[endRift] == byte(115) || line[endRift] == byte(83)) && (endRift+1 >= n || !isWordByte(line[endRift+1])) {
+			return true
+		}
+	}
+	false
+}
+
+// riftSeededCase plants one seeded line -- a rift or workrift call,
+// a word-boundary near miss on either end, or a "use ... rift(s)"
+// line in a script or a doc -- and returns its file name, its text
+// and the findings the planting itself knows.
+func riftSeededCase(seed uint64) (string, string, []string) {
+	let r = rand.Seeded(seed)
+	let commands = []string{"create", "remove", "list", "gc", "new", "adopt", "status", "init"}
+	let cmd = commands[r.IntN(commands.Len())]
+	let word = if r.IntN(2) == 0 { "rift" } else { "workrift" }
+	let kind = r.IntN(4)
+	let name = "scripts/planted.sh"
+	let line = if kind == 0 {
+		word + " " + cmd + " lane"
+	} else if kind == 1 {
+		"a" + word + " " + cmd + " lane"
+	} else if kind == 2 {
+		word + " " + cmd + "x lane"
+	} else {
+		"please use isolated rifts here"
+	}
+	let docName = if r.IntN(2) == 0 { "docs/planted.md" } else { name }
+	let fileName = if kind == 3 { docName } else { name }
+	let isHit = if kind == 0 {
+		true
+	} else if kind == 3 {
+		strings.HasSuffix(fileName, ".md")
+	} else {
+		false
+	}
+	let mut want = []string{}
+	if isHit {
+		want = want.Append("\(fileName):1 runs or names Rift for the run; lanes are work's (scripts/lanework/lanework.sh): \(line)")
+	}
+	(fileName, line + "\n", want)
+}
+
+// RunScriptsAndDocsCallNoRift: a call line is flagged wherever the
+// command stands at a call boundary (line start, after whitespace,
+// ';', '&', '|', '(', '`', '"' or '\'') in a script or a doc; a
+// "use [isolated] rift(s)" line is flagged in a .md doc only, with
+// single ASCII spaces and word boundaries on both ends; a near miss
+// (adrift, statusx) is no call; docs/decisions.md, anything under
+// testdata and an empty name are skipped; an allowlisted file with
+// a hit is suppressed and marks its row used, and every unused row
+// is reported in name order; malformed allowlist rows are
+// named by ParseRiftAllow. The seeded rows plant one line of each
+// kind and check the findings are exactly the planting's own.
+//
+// These rows kill the mutants the ledger names: dropping the doc
+// check flags "use rifts" in a script, ignoring stale rows loses
+// the row findings, and dropping the command's end boundary flags
+// "rift statusx".
+law RunScriptsAndDocsCallNoRift(seed uint64) {
+	let allowPath = "testdata/rift-allow.txt"
+	let emptyAllow = Map[string, string]{}
+	let scriptFinding = "scripts/run.sh:1 runs or names Rift for the run; lanes are work's (scripts/lanework/lanework.sh): rift create lane"
+	let scriptOK = slices.Equal(RiftFindings([]string{"scripts/run.sh"}, []string{"rift create lane\n"}, emptyAllow, allowPath), []string{scriptFinding})
+	let quotedFinding = "scripts/run.sh:1 runs or names Rift for the run; lanes are work's (scripts/lanework/lanework.sh): \"workrift create\""
+	let quotedOK = slices.Equal(RiftFindings([]string{"scripts/run.sh"}, []string{"\"workrift create\"\n"}, emptyAllow, allowPath), []string{quotedFinding})
+	let placedText = "echo hi\nseed=1;workrift gc lane\n(workrift new lane)\n`rift adopt`\n"
+	let placedWant = []string{
+		"scripts/run.sh:2 runs or names Rift for the run; lanes are work's (scripts/lanework/lanework.sh): seed=1;workrift gc lane",
+		"scripts/run.sh:3 runs or names Rift for the run; lanes are work's (scripts/lanework/lanework.sh): (workrift new lane)",
+		"scripts/run.sh:4 runs or names Rift for the run; lanes are work's (scripts/lanework/lanework.sh): `rift adopt`",
+	}
+	let placedOK = slices.Equal(RiftFindings([]string{"scripts/run.sh"}, []string{placedText}, emptyAllow, allowPath), placedWant)
+	let nearText = "adrift list\nrift statusx\nxrift create\nrift\nworkriftlist\n"
+	let nearOK = slices.Equal(RiftFindings([]string{"scripts/run.sh"}, []string{nearText}, emptyAllow, allowPath), []string{})
+	let docText = "Please use rift.\nUSE ISOLATED RIFTS now\nuse  rift\nuse\trift\nuses rift\n"
+	let docWant = []string{
+		"docs/guide.md:1 runs or names Rift for the run; lanes are work's (scripts/lanework/lanework.sh): Please use rift.",
+		"docs/guide.md:2 runs or names Rift for the run; lanes are work's (scripts/lanework/lanework.sh): USE ISOLATED RIFTS now",
+	}
+	let docOK = slices.Equal(RiftFindings([]string{"docs/guide.md"}, []string{docText}, emptyAllow, allowPath), docWant)
+	let docCallOK = slices.Equal(RiftFindings([]string{"docs/guide.md"}, []string{"rift list\n"}, emptyAllow, allowPath), []string{"docs/guide.md:1 runs or names Rift for the run; lanes are work's (scripts/lanework/lanework.sh): rift list"})
+	let scriptUseOK = slices.Equal(RiftFindings([]string{"scripts/run.sh"}, []string{"use rifts\nuse isolated rift\n"}, emptyAllow, allowPath), []string{})
+	let skippedNames = []string{"docs/decisions.md", "scripts/testdata/x.sh", "docs/testdata/y.md", "testdata/x.sh", ""}
+	let skippedTexts = []string{"rift create\nuse rift\n", "rift create\n", "use rift\n", "workrift list\n", "rift create\n"}
+	let skippedOK = slices.Equal(RiftFindings(skippedNames, skippedTexts, emptyAllow, allowPath), []string{})
+	let allow = Map[string, string]{"scripts/admitted.sh": "measures Rift", "scripts/clean.sh": "stale reason", "scripts/gone.sh": "ghost reason"}
+	let allowWant = []string{"testdata/rift-allow.txt: row scripts/clean.sh admits no Rift line; remove it", "testdata/rift-allow.txt: row scripts/gone.sh admits no Rift line; remove it"}
+	let allowOK = slices.Equal(RiftFindings([]string{"scripts/admitted.sh", "scripts/clean.sh"}, []string{"rift list\n", "echo hi\n"}, allow, allowPath), allowWant)
+	let allowText = "# note\n\nscripts/a.sh\tmeasures Rift\nbad-row\n\tno path\nscripts/b.sh\t   \nscripts/c.sh\treason\textra\nscripts/d.sh\t ok \n"
+	let (pAllow, pProblems) = ParseRiftAllow(allowPath, allowText)
+	let parseProblemsWant = []string{
+		"testdata/rift-allow.txt:4: want `path<TAB>reason`, got \"bad-row\"",
+		"testdata/rift-allow.txt:5: want `path<TAB>reason`, got \"\\tno path\"",
+		"testdata/rift-allow.txt:6: want `path<TAB>reason`, got \"scripts/b.sh\\t   \"",
+		"testdata/rift-allow.txt:7: want `path<TAB>reason`, got \"scripts/c.sh\\treason\\textra\"",
+	}
+	let parseOK = slices.Equal(pProblems, parseProblemsWant) && pAllow.Len() == 2 && pAllow.Get("scripts/a.sh") == option.Some[string]{Value: "measures Rift"} && pAllow.Get("scripts/d.sh") == option.Some[string]{Value: " ok "} && pAllow.Get("bad-row") == option.None
+	let (seedName, seedText, seedWant) = riftSeededCase(seed)
+	let seededOK = slices.Equal(RiftFindings([]string{seedName}, []string{seedText}, emptyAllow, allowPath), seedWant)
+	seededOK && scriptOK && quotedOK && placedOK && nearOK && docOK && docCallOK && scriptUseOK && skippedOK && allowOK && parseOK
+}

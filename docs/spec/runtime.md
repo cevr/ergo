@@ -110,6 +110,9 @@ Status: **lowered** (`v1.After`, taking `Scheduler` as hidden argument).
 
 ```go
 let payment = try timeout.After(500ms) { Gateway.Authorize(order) }
+```
+
+```text
 func After[T, E, R](d duration, body own func() T fails E needs R) T fails E | Expired needs Scheduler | R
 ```
 

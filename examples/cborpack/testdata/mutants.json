@@ -64,6 +64,17 @@
       "rule": "EncodeReusesItsBuffer: finish returns the borrowed buffer to std strings' pool so repeated Encodes allocate only the result.",
       "anchor": {"tests": ["examples/cborpack/cbor:EncodeReusesItsBuffer"]},
       "killers": ["examples/cborpack/cbor:EncodeReusesItsBuffer"]
+    },
+    {
+      "name": "cborpack-float-std-math-shift",
+      "origin": "wf10 EXAMPLES-CBORPACK-CBOR-DROPS-IMPORT-GO-MATH",
+      "file": "examples/cborpack/cbor/cbor.ergo",
+      "decl": "Float",
+      "from": "\tt.bigEndian(math.Float64bits(f), 8)\n",
+      "to": "\tt.bigEndian(math.Float64bits(f)>>1, 8)\n",
+      "rule": "FloatHeadIsFloat64: Float writes all 64 IEEE 754 bits from std math.Float64bits unshifted.",
+      "anchor": {"tests": ["examples/cborpack/cbor:law:FloatHeadIsFloat64"]},
+      "killers": ["examples/cborpack/cbor:law:FloatHeadIsFloat64"]
     }
   ]
 }
