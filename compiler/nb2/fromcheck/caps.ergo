@@ -460,6 +460,13 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int) fail
 		let c = try capOf(pb, fb.pkg, t)
 		let b = bundleType(pb, s, t, sub)
 		if b < 0 {
+			// A callee's row variable or wired[P] with no row argument has
+			// the callee's positional key (capOf), which the literal's own
+			// frame may hold for another row: refused, never bound.
+			let k = store.KindOfType(s, t)
+			if k == store.KParam || k == store.KWiredNeeds {
+				return refuse("capability: a closure over a callee row parameter with no row argument")
+			}
 			let l = newLocal(fb, try capType(pb, c))
 			fb.caps = fb.caps.Put(c.key, l)
 			fb.params = fb.params + 1
