@@ -1971,8 +1971,8 @@ test TestDeriveOperatorsDuplicatesAndStrict {
 		Killers:    []string{},
 		Gap:        "",
 		Hangs:      "",
-		Anchor:     AnchorSpec{Files: []string{}, Decls: []string{}, Tests: []string{}},
-		Refused:    false,
+		Anchor:     AnchorSpec{File: "", Text: "", Tests: []string{}},
+		Refused:    "",
 		Regenerate: option.None,
 	}
 	let dups = DetectHandDuplicates([]MutantRow{hand}, cands, []string{"sample.ergo"}, []string{src})
