@@ -62,7 +62,7 @@ type KindBytes { Kind string, Results int, Bytes int, FullBytes int, RepeatBytes
 // ToolResult is one tool result as the report names it.
 type ToolResult { Session string, Turn int, CallID string, Kind string, Bytes int, FullBytes int }
 
-// Usage is one session's report (Session empty for the summed one): its turns and the span from its first to its last; input cached and uncached, output, the resident context (cached plus uncached input) and the input-equivalents its turns re-read; its cache breaks (and those past the window, and the turns the cache is unknown at); breaks and uncached input per hour, and cached input per 100 uncached; its compactions and the characters they cut; and its tool results: bytes by kind, the five largest, the bytes spilled and the share (per 1000) of delivered bytes whose lines the session had been delivered before.
+// Usage is one session's report (Session empty for the summed one): its turns and the span from its first to its last; input cached and uncached (what the provider did not serve from cache: cache-written plus plain input), output, the resident context (cached plus uncached input) and the input-equivalents its turns re-read; its cache breaks (and those past the window, and the turns the cache is unknown at); breaks and uncached input per hour, and cached input per 100 uncached; its compactions and the characters they cut; and its tool results: bytes by kind, the five largest, the bytes spilled and the share (per 1000) of delivered bytes whose lines the session had been delivered before.
 type Usage {
 	Session          string,
 	Turns            int,
@@ -248,7 +248,7 @@ func UsageOf(session string, entries []memory.MeterEntry) Usage {
 			}
 			turns = turns + 1
 			cached = addReading(cached, t.CachedInput)
-			uncached = addReading(uncached, t.UncachedInput)
+			uncached = addReading(uncached, sumOf(t.CacheWriteInput, t.UncachedInput))
 			output = addReading(output, t.Output)
 			resident = addReading(resident, t.Resident)
 			reread = addReading(reread, t.ReRead)
@@ -406,7 +406,7 @@ law ReportIsTheSumOfItsParts(seed int) {
 		case memory.TurnMeterRecord as t:
 			turns = turns + 1
 			cached = refAdd(cached, t.CachedInput)
-			uncached = refAdd(uncached, t.UncachedInput)
+			uncached = refAdd(uncached, sumOf(t.CacheWriteInput, t.UncachedInput))
 			output = refAdd(output, t.Output)
 			resident = refAdd(resident, t.Resident)
 			reread = refAdd(reread, t.ReRead)
@@ -437,6 +437,40 @@ law ReportIsTheSumOfItsParts(seed int) {
 	let (tb, tf, tr) = kindSums(t.ToolBytes)
 	let topOk = t.TopResults.Len() == if results < 5 { results } else { 5 }
 	own && topOk && t.Turns == turns && t.Cached == cached && t.Uncached == uncached && t.Output == output && t.Resident == resident && t.ReRead == reread && unitReRead == reread && tb == bytes && tf == full && tr == repeat && t.SpilledBytes == full-bytes && t.CompactedChars == cut && partBytes == bytes && parts.Turns == t.Turns && parts.Cached == t.Cached && parts.Uncached == t.Uncached && parts.Output == t.Output && parts.Resident == t.Resident && parts.ReRead == t.ReRead && parts.CacheBreaks == t.CacheBreaks && parts.CacheUnknown == t.CacheUnknown && parts.BreaksPastWindow == t.BreaksPastWindow && parts.CompactedChars == t.CompactedChars
+}
+
+// ResidentIsCachedPlusUncached: over seeded runs of turns whose cached, cache-written and plain input are all reported, the report's resident sum is its cached plus uncached sum, its uncached sum is the cache-written plus plain input, and its reuse is cached per 100 of that uncached input.
+law ResidentIsCachedPlusUncached(seed int) {
+	let x = ((seed % 100000) + 100000) % 100000
+	let s = memory.NewMemStore()
+	let n = 1 + x%6
+	let mut wantCached = 0
+	let mut wantUncached = 0
+	let mut i = 0
+	for i < n {
+		let cached = x * (i + 3) % 900
+		let written = 1 + x*(i+5)%400
+		let plain = x * (i + 7) % 500
+		let usage = ProviderUsage{Provider: "anthropic", Cached: memory.MeterReported{N: cached}, CacheWrite: memory.MeterReported{N: written}, Uncached: memory.MeterReported{N: plain}, Output: memory.MeterReported{N: i}, Reasoning: memory.MeterReported{N: 0}, DurationMs: memory.MeterReported{N: 0}, PrevGapMs: memory.MeterReported{N: 0}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}, CacheWritePermille: memory.MeterReported{N: 1250}, SlotID: ""}
+		let _ = RecordTurn(s, "resident-\(i)", TurnSample{Unit: "u", Session: "s", AtMs: int64(1000 + i*1000), Model: "m", Usage: usage}) catch {
+		case memory.StoreFailed | memory.InvalidInput:
+			return false
+		}
+		wantCached = wantCached + cached
+		wantUncached = wantUncached + written + plain
+		i = i + 1
+	}
+	let u = ReportFor(s, ScopeRun) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let reuseOk = match u.Total.ReusePer100 {
+	case Measured as m:
+		m.Value == wantCached*100/wantUncached
+	case Unmeasured:
+		wantUncached == 0
+	}
+	u.Total.Resident.Sum == u.Total.Cached.Sum+u.Total.Uncached.Sum && u.Total.Cached.Sum == wantCached && u.Total.Uncached.Sum == wantUncached && reuseOk
 }
 
 func anthropicUsage(cached memory.MeterReading, uncached memory.MeterReading) ProviderUsage {

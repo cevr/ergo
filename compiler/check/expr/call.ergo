@@ -245,6 +245,14 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: written[0], Code: "S108", Message: "decode takes a wire type: \(wr)"})
 		}
 		decodeCall(s, k, t, x, written[0])
+		// The call is a value of T (wirecall.go decodeCall: operand typ t),
+		// its reader typed on its own; a T that is no wire type leaves it
+		// untyped, as the Go checker's bad operand.
+		args(s, k, t, c, []dense.ID[store.TKey]{})
+		if wr != "" {
+			return option.None
+		}
+		return some(dt)
 	}
 	if isBuiltin(k, *t, fun, "wired") {
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "wired[T] is a row, not a function: write it in a fails or needs row (types.md, Codecs 2, 8)"})
@@ -661,14 +669,22 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, at dense.ID[store.PNode]
 		collectTailBlockErrs(s, k, t, t.tries.Len()-1, b)
 	}
 	let raised = closeTries(t)
-	if kk.bad || !raised.known {
+	// A path that ends with no value makes the block's value none, the
+	// empty tuple its result parameter binds (call.go yieldingBlock: k.none
+	// is NoValue, a bad tail beside it too).
+	let none = trailingBlockOfNoValue(s, k, *t, b)
+	if kk.bad && !none || !raised.known {
 		return option.None
 	}
-	let tail = match kk.join {
-	case option.Some[dense.ID[store.TKey]] as v:
-		v.Value
-	case option.None:
-		return option.None
+	let tail = if none {
+		infer.NoValue(s)
+	} else {
+		match kk.join {
+		case option.Some[dense.ID[store.TKey]] as v:
+			v.Value
+		case option.None:
+			return option.None
+		}
 	}
 	let base = ownParams(k, *t).Len()
 	let mut rename = []dense.ID[store.TKey]{}
@@ -693,6 +709,125 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, at dense.ID[store.PNode]
 	}
 	infer.End(&t.frame, frame)
 	out
+}
+
+// trailingBlockOfNoValue is whether a path of the trailing block b ends
+// with no value: an empty block, an if without else, or a statement that
+// yields none (for, let, an assignment), as the Go checker's sink marks
+// none (tails.go miss); a return, break, continue or die leaves the path,
+// and an expression's value is the join's (yieldStmt), but for a call
+// of a member of no result (q.End(), try q.Push(v), a catch of one),
+// which the typer leaves without a value (trailingCallOfNoValue).
+func trailingBlockOfNoValue(s mut store.Store, k Pkg, t Typer, b dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	syntax.KindOf(tr, b) == syntax.KBlockStmt && trailingListOfNoValue(s, k, t, syntax.BlockStmtOf(tr, b).List)
+}
+
+func trailingListOfNoValue(s mut store.Store, k Pkg, t Typer, l syntax.List) bool {
+	let n = syntax.Len(l)
+	n == 0 || trailingStmtOfNoValue(s, k, t, syntax.Item(tree(k, t.file), l, n-1))
+}
+
+func trailingStmtOfNoValue(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KExprStmt {
+		return trailingCallOfNoValue(s, k, t, syntax.ExprStmtOf(tr, x).X)
+	}
+	if kd == syntax.KReturnStmt || kd == syntax.KBranchStmt || kd == syntax.KDieStmt {
+		return false
+	}
+	if kd == syntax.KIfStmt {
+		let i = syntax.IfStmtOf(tr, x)
+		if trailingBlockOfNoValue(s, k, t, i.Body) {
+			return true
+		}
+		return match dense.Unpack(i.Else) {
+		case option.Some{Value: e}:
+			if syntax.KindOf(tr, e) == syntax.KIfStmt { trailingStmtOfNoValue(s, k, t, e) } else { trailingBlockOfNoValue(s, k, t, e) }
+		case option.None:
+			true
+		}
+	}
+	if kd == syntax.KSwitchStmt || kd == syntax.KTypeSwitchStmt {
+		let l = if kd == syntax.KSwitchStmt { syntax.SwitchStmtOf(tr, x).Clauses } else { syntax.TypeSwitchStmtOf(tr, x).Clauses }
+		for i in 0..syntax.Len(l) {
+			let cl = syntax.Item(tr, l, i)
+			if syntax.KindOf(tr, cl) == syntax.KCaseClause && trailingListOfNoValue(s, k, t, syntax.CaseClauseOf(tr, cl).Body) {
+				return true
+			}
+		}
+		return false
+	}
+	true
+}
+
+// trailingCallOfNoValue is whether x, a trailing block's tail, is a call
+// whose signature has no result, under a try or a catch too: the Go checker's
+// modeNoValue tail, a path of no value.
+func trailingCallOfNoValue(s mut store.Store, k Pkg, t Typer, x0 dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let x = unparen(tr, x0)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KTryExpr {
+		return trailingCallOfNoValue(s, k, t, syntax.TryExprOf(tr, x).X)
+	}
+	if kd == syntax.KCatchExpr {
+		return trailingCallOfNoValue(s, k, t, syntax.CatchExprOf(tr, x).X)
+	}
+	if kd != syntax.KCallExpr {
+		return false
+	}
+	let at = pnode(k, t.file, x)
+	for vc in t.valueCalls {
+		if vc.call == at {
+			return sigOfNoValue(*s, vc.sig)
+		}
+	}
+	// x.f(…) on a value of an extern type of operations, untyped.
+	match untypedMemberSig(s, k, t, x) {
+	case option.Some{Value: sig}:
+		sigOfNoValue(*s, sig)
+	case option.None:
+		false
+	}
+}
+
+// untypedMemberSig is the signature of the member f of x.f(…), a call on
+// a value of an extern type of operations (Ref[T].Update, Queue[T].Push)
+// that valueCall leaves untyped, read at the receiver's recorded type;
+// none when the receiver has no entry or its type no such member.
+func untypedMemberSig(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let tr = tree(k, t.file)
+	let fun = unparen(tr, syntax.CallExprOf(tr, x).Fun)
+	if syntax.KindOf(tr, fun) != syntax.KSelectorExpr {
+		return option.None
+	}
+	let se = syntax.SelectorExprOf(tr, fun)
+	let recv = pnode(k, t.file, unparen(tr, se.X))
+	let mut i = t.Entries.Len() - 1
+	for i >= 0 {
+		if t.Entries[i].At == recv {
+			return match roleMember(s, k, t.Entries[i].T, types.NameText(k.Parsed[t.file], se.Sel), false) {
+			case option.Some{Value: sel}:
+				some(sel.Member.Sig)
+			case option.None:
+				option.None
+			}
+		}
+		i = i - 1
+	}
+	option.None
+}
+
+// sigOfNoValue is whether the signature sig has no result.
+func sigOfNoValue(s store.Store, sig dense.ID[store.TKey]) bool {
+	let ops = store.OperandsOf(s, sig)
+	if store.KindOfType(s, sig) != store.KSig || ops.Len() < 3 {
+		return false
+	}
+	let r = ops[ops.Len()-3]
+	store.KindOfType(s, r) == store.KTuple && store.OperandsOf(s, r).Len() == 0
 }
 
 func collectTailBlockErrs(s mut store.Store, k Pkg, t mut Typer, top int, b dense.ID[syntax.Node]) {
@@ -1008,6 +1143,11 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		return roleCall(s, k, t, x, c, fun, written, xt, op, name)
 	case option.None:
 	}
+	match handleResultOperation(s, k, xt, name) {
+	case option.Some{Value: m}:
+		return callMember(s, k, t, x, c, fun, written, xt, infer.ReceiverBase(*s, xt), m)
+	case option.None:
+	}
 	if written.Len() != 0 {
 		args(s, k, t, c, []dense.ID[store.TKey]{})
 		return option.None
@@ -1109,6 +1249,49 @@ func roleOf(s mut store.Store, k Pkg, t Typer, recv dense.ID[store.TKey]) option
 	option.None
 }
 
+// handleResultOperation is the operation called name of a receiver that is an
+// instance of a generic operation type (a sync.Ref[St]; the prelude's
+// Task[int, E] that a Task[Task[int, E], E].Wait() gives, a type the
+// foreign table holds), its signature in s's pool: the call reads it at
+// the instance's arguments, as the Go checker's methodOf reads the
+// instantiated interface's method, so a field of its result has a type.
+func handleResultOperation(s mut store.Store, k Pkg, xt dense.ID[store.TKey], name string) option.Option[types.RoleMember] {
+	let base = infer.ReceiverBase(*s, xt)
+	if store.KindOfType(*s, base) != store.KInstance {
+		return option.None
+	}
+	match roleMember(s, k, base, name, false) {
+	case option.Some{Value: selected}:
+		return option.Some{Value: selected.Member}
+	case option.None:
+	}
+	let o = store.OriginOfType(*s, base)
+	if int(o.Import) != store.ForeignBit || int(o.Decl) >= k.Foreign.Len() {
+		return option.None
+	}
+	let f = k.Foreign[int(o.Decl)]
+	let di = depOf(k, f.Path)
+	if di < 0 {
+		return option.None
+	}
+	let d = k.Deps[di]
+	for role in d.K.Roles {
+		if role.Name == f.Name && role.Params.Len() == store.OperandsOf(*s, base).Len() {
+			for m in role.Members {
+				if m.Name == name {
+					return match port(s, k, d, m.Sig) {
+					case option.Some{Value: sig}:
+						option.Some{Value: types.RoleMember{..m, Sig: sig}}
+					case option.None:
+						option.None
+					}
+				}
+			}
+		}
+	}
+	option.None
+}
+
 type RoleSelection { Member types.RoleMember, NeedsReceiver bool }
 
 // roleMember resolves both dot calls and member-law calls through the
@@ -1192,7 +1375,7 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	let (params, result) = sigParts(*s, k, sig, n)
 	arity(k, t, x, n, params.Len(), 0)
 	if m.Own.Len() == 0 {
-		note(k, t, fun, ownTakes(s, m.Takes, sig))
+		note(k, t, fun, derivedProviderOwnFuncArgs(s, m.Sig, ownTakes(s, m.Takes, sig)))
 		addUsedSig(*s, t, sig)
 		args(s, k, t, c, params)
 		return some(result)
@@ -1224,6 +1407,33 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	case option.None:
 		return option.None
 	}
+}
+
+// derivedProviderOwnFuncArgs is sig, the signature declared as declared at
+// its instance's arguments, with each parameter declared as a type
+// parameter and bound to a function type written own: a function type
+// written as a type argument escapes (s.Get.Answer(f) of a derived
+// provider's Op[A, F], whose F the Go checker makes escaping in
+// scriptUnder), and the Go checker prints such a parameter own
+// (Signature.String).
+func derivedProviderOwnFuncArgs(s mut store.Store, declared dense.ID[store.TKey], sig dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let ds = store.OperandsOf(*s, declared)
+	let ops = store.OperandsOf(*s, sig)
+	let n = ops.Len() - 3
+	if store.KindOfType(*s, declared) != store.KSig || ds.Len() != ops.Len() {
+		return sig
+	}
+	let mut params = []dense.ID[store.TKey]{}
+	let mut changed = false
+	for i in 0..n {
+		let own = store.KindOfType(*s, ds[i]) == store.KParam && store.KindOfType(*s, ops[i]) == store.KSig
+		changed = changed || own
+		params = params.Append(if own { store.TOwn(s, ops[i]) } else { ops[i] })
+	}
+	if !changed {
+		return sig
+	}
+	store.TSigWith(s, params, ops[n], ops[n+1], ops[n+2], store.SigDefects(*s, sig))
 }
 
 func hasParamCheck(s store.Store, rows []bool, t dense.ID[store.TKey], onlyRow bool, depth int) bool {
@@ -2043,6 +2253,191 @@ func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, a
 	option.None
 }
 
+// derivedProviderOperationField is the field name of ty when ty is an
+// instance T[S] of a derived provider (type T[S] derive Provider(Of[S](),
+// Of[Op](), Of[NoArgs]())): the record has one field per operation of the
+// capability S, in S's order and named like it, of the plan's field type
+// Op[A, F], A the operation's arguments (its one parameter's type, a tuple
+// of several, NoArgs for none) and F its signature, as the Go checker
+// derives the record (script.go, scriptUnder). None for any other type,
+// or an S whose operations the package cannot read. It asks first, and
+// copies nothing to ask, whether ty's record derives a Provider: every
+// field selection of every instance asks it.
+func derivedProviderOperationField(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string) option.Option[dense.ID[store.TKey]] {
+	if store.KindOfType(*s, ty) != store.KInstance || store.OperandsOf(*s, ty).Len() != 1 {
+		return option.None
+	}
+	let o = store.OriginOfType(*s, ty)
+	let imp = int(o.Import)
+	if imp == 0 {
+		let r = recOf(*s, k, store.DeclText(*s, int(o.Decl)))
+		if r < 0 || !k.Recs[r].Provider {
+			return option.None
+		}
+		return derivedProviderFieldOf(s, k, -1, store.DeclText(*s, int(o.Decl)), store.OperandsOf(*s, ty)[0], name)
+	}
+	if imp > k.Ifaces.Len() || int(o.Decl) >= k.Ifaces[imp-1].Decls.Len() {
+		return option.None
+	}
+	let di = depOf(k, k.Ifaces[imp-1].Path)
+	if di < 0 {
+		return option.None
+	}
+	let rec = k.Ifaces[imp-1].Decls[int(o.Decl)].Name
+	let r = recOf(k.Deps[di].S, k.Deps[di].K, rec)
+	if r < 0 || !k.Deps[di].K.Recs[r].Provider {
+		return option.None
+	}
+	derivedProviderFieldOf(s, k, di, rec, store.OperandsOf(*s, ty)[0], name)
+}
+
+// derivedProviderFieldOf is the field name of the derived provider rec
+// at the capability c: rec declared by k (di < 0) or by its dep di.
+func derivedProviderFieldOf(s mut store.Store, k Pkg, di int, rec string, c dense.ID[store.TKey], name string) option.Option[dense.ID[store.TKey]] {
+	let ops = match derivedProviderOperations(s, k, c) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return option.None
+	}
+	let mut op = -1
+	for j, fd in ops {
+		if op < 0 && fd.Name == name {
+			op = j
+		}
+	}
+	if op < 0 {
+		return option.None
+	}
+	let sig = infer.Unmarked(*s, ops[op].T)
+	if store.KindOfType(*s, sig) != store.KSig {
+		return option.None
+	}
+	let np = store.OperandsOf(*s, sig).Len() - 3
+	let mut ts = []dense.ID[store.TKey]{}
+	for x in store.OperandsOf(*s, sig)[0:np] {
+		ts = ts.Append(infer.Unmarked(*s, x))
+	}
+	let parsed = if di < 0 { k.Parsed } else { k.Deps[di].K.Parsed }
+	for file, p in parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				let dn = syntax.Item(p.Tree, root.Decls, i)
+				if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl || types.NameText(p, syntax.TypeDeclOf(p.Tree, dn).Name) != rec {
+					continue
+				}
+				let plan = match dense.Unpack(syntax.TypeDeclOf(p.Tree, dn).Derive) {
+				case option.Some{Value: v}:
+					v
+				case option.None:
+					return option.None
+				}
+				if syntax.KindOf(p.Tree, plan) != syntax.KCallExpr || syntax.Len(syntax.CallExprOf(p.Tree, plan).Args) != 3 {
+					return option.None
+				}
+				let args = syntax.CallExprOf(p.Tree, plan).Args
+				let a = if np == 0 {
+					derivedProviderPlanType(s, k, di, file, syntax.Item(p.Tree, args, 2), []dense.ID[store.TKey]{})
+				} else if np == 1 {
+					some(ts[0])
+				} else {
+					some(store.TTuple(s, ts))
+				}
+				return match a {
+				case option.Some{Value: av}:
+					derivedProviderPlanType(s, k, di, file, syntax.Item(p.Tree, args, 1), []dense.ID[store.TKey]{av, sig})
+				case option.None:
+					option.None
+				}
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+// derivedProviderOperations is the operations of the capability c, each a
+// field of its signature's type, in k's pool: of a capability of the
+// package or of an import, with no type arguments; none for another type.
+func derivedProviderOperations(s mut store.Store, k Pkg, c dense.ID[store.TKey]) option.Option[[]Field] {
+	if store.KindOfType(*s, c) == store.KNamed {
+		let r = recOf(*s, k, store.TypeNameText(*s, store.ArgOf(*s, c)))
+		return if r >= 0 && k.Recs[r].Op { option.Some{Value: k.Recs[r].Fields} } else { option.None }
+	}
+	let (path, name, targs) = importedRec(*s, k, c)
+	if name == "" || targs.Len() != 0 {
+		return option.None
+	}
+	let di = depOf(k, path)
+	if di < 0 {
+		return option.None
+	}
+	let r = recOf(k.Deps[di].S, k.Deps[di].K, name)
+	if r < 0 || !k.Deps[di].K.Recs[r].Op {
+		return option.None
+	}
+	let mut out = []Field{}
+	for fd in k.Deps[di].K.Recs[r].Fields {
+		match port(s, k, k.Deps[di], fd.T) {
+		case option.Some{Value: t}:
+			out = out.Append(Field{Name: fd.Name, T: t})
+		case option.None:
+			return option.None
+		}
+	}
+	option.Some{Value: out}
+}
+
+// derivedProviderPlanType is the type a derived provider's plan argument
+// Of[x]() names at args, in k's pool: x, written in the file file of k
+// (di < 0) or of its dep di, a type of that package or of one of its
+// imports (testing.Op). None when k cannot name it.
+func derivedProviderPlanType(s mut store.Store, k Pkg, di int, file int, call dense.ID[syntax.Node], args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let p = if di < 0 { k.Parsed[file] } else { k.Deps[di].K.Parsed[file] }
+	if syntax.KindOf(p.Tree, call) != syntax.KCallExpr {
+		return option.None
+	}
+	let fun = syntax.CallExprOf(p.Tree, call).Fun
+	if syntax.KindOf(p.Tree, fun) != syntax.KIndexExpr || syntax.Len(syntax.IndexExprOf(p.Tree, fun).Indices) != 1 {
+		return option.None
+	}
+	let x = syntax.Item(p.Tree, syntax.IndexExprOf(p.Tree, fun).Indices, 0)
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.SelectorExpr as se:
+		let res = if di < 0 { bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, se.Sel)) } else { bind.ResolutionOf(k.Deps[di].K.U, k.Deps[di].K.Ps, bind.PNodeOf(k.Deps[di].K.Ps, file, se.Sel)) }
+		match res {
+		case bind.Imported as im:
+			let i = int(im.Ref.Import) - 1
+			let n = if di < 0 { store.ImportPaths(*s).Len() } else { store.ImportPaths(k.Deps[di].S).Len() }
+			if i < 0 || i >= n {
+				return option.None
+			}
+			let path = if di < 0 { store.ImportPaths(*s)[i] } else { store.ImportPaths(k.Deps[di].S)[i] }
+			imported(s, k, path, types.NameText(p, se.Sel), args)
+		case _:
+			option.None
+		}
+	case _:
+		if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+			return option.None
+		}
+		let tn = types.NameText(p, x)
+		if di >= 0 {
+			return imported(s, k, k.Deps[di].Path, tn, args)
+		}
+		match store.Lookup(*s, tn) {
+		case option.Some{Value: d}:
+			some(if args.Len() == 0 { store.TNamed(s, d) } else { store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(d))}, args) })
+		case option.None:
+			option.None
+		}
+	}
+}
+
 // resultRows binds a row parameter of f that the arguments leave unbound
 // from the call's expected type w, when w is one and every type parameter
 // is bound: tasks.NewSet[E]'s arm newSetPolicy(…) is a Set[E] at E, not at
@@ -2486,6 +2881,14 @@ func selector(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr) opt
 		case option.Some{Value: ft}:
 			some(ft)
 		case option.None:
+			// A derived provider's field is read, never written: its
+			// literal sets none (script.go, scriptLit), so only a
+			// selection types it.
+			match derivedProviderOperationField(s, k, xt.Value, name) {
+			case option.Some{Value: ft}:
+				return some(ft)
+			case option.None:
+			}
 			let knownField = match fieldNames(*s, k, xt.Value) {
 			case option.Some{Value: fs}:
 				slices.Contains(fs, name)

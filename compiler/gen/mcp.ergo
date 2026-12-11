@@ -230,7 +230,7 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	}
 }
 
-test McpGeneratesToolsAndLaws {
+law McpGeneratesToolsAndLaws(seed bool) {
 	let mut st = NewSpecTable()
 	let mut ot = NewOpTable()
 	let mut ft = NewFieldTable()
@@ -276,4 +276,5 @@ test McpGeneratesToolsAndLaws {
 	}
 	assert g.Dir == "svcmcp" && strings.Contains(g.FileTexts[0], "law ArgumentsRoundTrip")
 	assert strings.Contains(g.FileTexts[0], "json.Omit(json.Literal(rpc.Encode(x.Box)), \"_tag\")")
+	seed == seed
 }

@@ -371,8 +371,43 @@ func mutantsTestCommand(opts fileOptions, stdout, stderr io.Writer) error {
 	defer runner.close()
 	defer boundLaws(runner.store)
 	rep := mutantReport{Results: []mutantVerdict{}}
+	// selected reports whether --run/--skip and the target's file or
+	// folder pick the row, with the row's resolved file.
+	selected := func(j ledgerJob, row *mutantRow) (absFile, baseRoot string, resolveErr error, ok bool) {
+		if nameRe != nil && !nameRe.MatchString(row.Name) {
+			return "", "", nil, false
+		}
+		if skipRe != nil && skipRe.MatchString(row.Name) {
+			return "", "", nil, false
+		}
+		absFile, baseRoot, resolveErr = resolveMutantFile(j, row.File)
+		if j.filterFile != "" && filepath.Clean(absFile) != filepath.Clean(j.filterFile) {
+			return "", "", nil, false
+		}
+		if j.filterDir != "" && !pathWithin(absFile, j.filterDir) {
+			return "", "", nil, false
+		}
+		return absFile, baseRoot, resolveErr, true
+	}
+	// A run that --run narrows indexes only the packages its rows name
+	// (the row's own package and its killers' packages); the folder under
+	// the ledger is indexed only for a row the narrow index cannot judge.
+	narrow := nameRe != nil && !opts.derived
+	wide := map[string]bool{}
 	for _, j := range jobs {
 		rep.Ledgers = append(rep.Ledgers, j.path)
+		if narrow {
+			var rows []*mutantRow
+			for _, row := range j.ledger.Mutants {
+				if _, _, _, ok := selected(j, row); ok {
+					rows = append(rows, row)
+				}
+			}
+			if runner.indexSelectedRows(j, rows) {
+				continue
+			}
+		}
+		wide[j.path] = true
 		runner.indexPackagesForJob(j)
 	}
 	if opts.derived {
@@ -380,20 +415,19 @@ func mutantsTestCommand(opts fileOptions, stdout, stderr io.Writer) error {
 	}
 	for _, j := range jobs {
 		for _, row := range j.ledger.Mutants {
-			if nameRe != nil && !nameRe.MatchString(row.Name) {
-				continue
-			}
-			if skipRe != nil && skipRe.MatchString(row.Name) {
-				continue
-			}
-			absFile, baseRoot, resolveErr := resolveMutantFile(j, row.File)
-			if j.filterFile != "" && filepath.Clean(absFile) != filepath.Clean(j.filterFile) {
-				continue
-			}
-			if j.filterDir != "" && !pathWithin(absFile, j.filterDir) {
+			absFile, baseRoot, resolveErr, ok := selected(j, row)
+			if !ok {
 				continue
 			}
 			v := runner.judgeRow(j, row, absFile, baseRoot, resolveErr)
+			if !wide[j.path] && (v.Status == mutantSurvived || v.Status == mutantUnjudged) {
+				// The narrow index did not kill the row: a test in another
+				// package under the ledger may reach it, so judge it again
+				// on the whole folder, as a run without --run does.
+				wide[j.path] = true
+				runner.indexPackagesForJob(j)
+				v = runner.judgeRow(j, row, absFile, baseRoot, resolveErr)
+			}
 			rep.Results = append(rep.Results, v)
 			switch v.Status {
 			case mutantKilled:
@@ -726,6 +760,65 @@ func (r *mutantRunner) indexPackagesForJob(j ledgerJob) {
 			}
 		}
 	}
+}
+
+// indexSelectedRows indexes the packages the rows name: each .ergo row's
+// own package and the packages of its named killers (a killer
+// examples:modules/<m> indexes that module, as indexPackagesForJob
+// does). It reports false, and indexes nothing more, when a row needs
+// the folder index: it names no killer (only reach can judge it), or a
+// killer names a package that does not load.
+func (r *mutantRunner) indexSelectedRows(j ledgerJob, rows []*mutantRow) bool {
+	root := j.repoRoot
+	if root == "" {
+		root = j.modRoot
+	}
+	if root == "" {
+		root = filepath.Dir(filepath.Dir(j.path))
+	}
+	var dirs, killerDirs, modDirs []string
+	for _, row := range rows {
+		if !strings.HasSuffix(row.File, ".ergo") {
+			continue
+		}
+		abs, _, err := resolveMutantFile(j, row.File)
+		if err != nil {
+			continue
+		}
+		dirs = append(dirs, filepath.Dir(abs))
+		killers := allKillerIDs(row)
+		if len(killers) == 0 {
+			return false
+		}
+		for _, k := range killers {
+			suite, rest := splitKillerID(k)
+			if suite == "" {
+				return false
+			}
+			if suite == "examples" {
+				if mod, ok := strings.CutPrefix(rest, "modules/"); ok {
+					modDirs = append(modDirs, filepath.Join(root, "modules", filepath.FromSlash(mod)))
+				}
+				continue
+			}
+			cand := filepath.Join(root, filepath.FromSlash(suite))
+			dirs = append(dirs, cand)
+			killerDirs = append(killerDirs, cand)
+		}
+	}
+	for _, d := range dirs {
+		r.loadPkgDir(d, root)
+	}
+	for _, d := range killerDirs {
+		abs, err := absClean(d)
+		if err != nil || r.pkgLoaded[abs] == nil {
+			return false
+		}
+	}
+	for _, d := range modDirs {
+		r.discoverAndIndexDir(d, root)
+	}
+	return true
 }
 
 func (r *mutantRunner) discoverAndIndexDir(dir, repoRoot string) {

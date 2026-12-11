@@ -5279,6 +5279,23 @@
       "killers": [
         "modules/atlas/meter:law:CacheWriteBreakEvenTTLSelectsCheaperWindow"
       ]
+    },
+    {
+      "name": "atlas-meter-resident-drops-cache-write",
+      "origin": "ATLAS-METER-CACHE-WRITE",
+      "file": "modules/atlas/meter/report.ergo",
+      "decl": "UsageOf",
+      "from": "\t\t\tuncached = addReading(uncached, sumOf(t.CacheWriteInput, t.UncachedInput))",
+      "to": "\t\t\tuncached = addReading(uncached, t.UncachedInput)",
+      "rule": "The report's uncached input is the cache-written plus plain input it did not serve from cache; dropping the cache-written part undercounts it and breaks Resident = Cached + Uncached.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/meter:law:ResidentIsCachedPlusUncached"
+        ]
+      },
+      "killers": [
+        "modules/atlas/meter:law:ResidentIsCachedPlusUncached"
+      ]
     }
   ]
 }

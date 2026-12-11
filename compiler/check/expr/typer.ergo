@@ -129,9 +129,9 @@ type Typer {
 	// (rows.md, Error rows 2).
 	BlockRows []BlockRow,
 	// Decodes is each decode[T](r) whose row this typer reads: a T whose
-	// wire form reaches only the package's records, unions, refined types
-	// and by-name pairs, Go's basic types, slices, maps and tuples
-	// (compiler/check/rows).
+	// wire form reaches only records, unions, refined types and by-name
+	// pairs of the package or of an import it holds, Go's basic types,
+	// slices, maps and tuples (compiler/check/rows).
 	Decodes []DecodeRow,
 	// Wired is each call of a generic function whose error row writes
 	// wired[P], with that row instantiated: each wired[P] replaced by the
@@ -144,6 +144,11 @@ type Typer {
 	// for each type parameter U it reaches, A the argument for P
 	// (wirecall.go wireNeedsRow), when A's wire form is one Decodes reads.
 	WiredNeeds []DecodeRow,
+	// WiredDecodeByNeeds is each call of a generic function whose needs
+	// row writes wired[P] and whose fails row does not, with the row of
+	// decode[A], A the argument for P: the decode the instance's body
+	// makes and handles (wire.ergo wiredDecodeByNeedsCall).
+	WiredDecodeByNeeds []DecodeRow,
 	// Builds is each with try C of a named context C whose header lists
 	// failures, with that fails row: the build's failures escape at the
 	// try (rows.md, With 6; contextneeds.go withBuildFails).
@@ -395,6 +400,51 @@ func instanceValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 	some(ownShown(s, f, store.TSubst(s, f.Sig, args)))
 }
 
+// bareGenericUnitVariant is the type of the value Name[Args] when Name
+// is a generic record of the package or of an import with no fields and
+// all its type arguments written (cmp.Natural[int] passed to
+// slices.SortBy): the instance, as the literal Name[Args]{} gets it (the
+// Go checker's needValue: a bare record with no fields is a value, D-B2);
+// none for any other index expression.
+func bareGenericUnitVariant(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ie syntax.IndexExpr) option.Option[dense.ID[store.TKey]] {
+	let tr = tree(k, t.file)
+	let head = unparen(tr, ie.X)
+	let hk = syntax.KindOf(tr, head)
+	let n = syntax.Len(ie.Indices)
+	let unit = if hk == syntax.KIdent {
+		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, head)) {
+		case bind.Declared:
+			let r = recOf(*s, k, types.NameText(k.Parsed[t.file], head))
+			r >= 0 && !k.Recs[r].Op && k.Recs[r].Fields.Len() == 0 && k.Recs[r].Params.Len() == n
+		case _:
+			false
+		}
+	} else if hk == syntax.KSelectorExpr && k.Deps.Len() > 0 {
+		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, syntax.SelectorExprOf(tr, head).Sel)) {
+		case bind.Imported as im:
+			let i = int(im.Ref.Import) - 1
+			let paths = store.ImportPaths(*s)
+			let di = if i >= 0 && i < paths.Len() { depOf(k, paths[i]) } else { -1 }
+			if di < 0 {
+				false
+			} else {
+				let d = k.Deps[di]
+				let r = recOf(d.S, d.K, store.DeclText(d.S, int(im.Ref.Decl)))
+				r >= 0 && !d.K.Recs[r].Op && d.K.Recs[r].Fields.Len() == 0 && d.K.Recs[r].Params.Len() == n
+			}
+		case _:
+			false
+		}
+	} else {
+		false
+	}
+	if n == 0 || !unit {
+		return option.None
+	}
+	let ty = types.Resolve(s, envOf(*s, k, *t), x)
+	if valid(*s, ty) { some(ty) } else { option.None }
+}
+
 func note(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 	t.typed = t.typed + 1
 	if t.record {
@@ -454,7 +504,7 @@ func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, tries: []tryRow{}, usesStack: []useRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, WiredDecodeByNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, tries: []tryRow{}, usesStack: []useRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
 }
 
 func checkAll(s mut store.Store, k Pkg, record bool) Typer {
@@ -1210,6 +1260,18 @@ func noteTry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		i = i - 1
 	}
 	if callee < 0 {
+		// A try of a member of an extern type of operations, which the
+		// typer leaves untyped (try q.Push(v) in a task.Go block): its
+		// declared fails row, when it names no type parameter.
+		match untypedMemberSig(s, k, *t, cx) {
+		case option.Some{Value: msig}:
+			let mops = store.OperandsOf(*s, msig)
+			if store.KindOfType(*s, msig) == store.KSig && mops.Len() >= 3 && !namesParam(*s, mops[mops.Len()-2]) {
+				addTried(s, t, top, msig)
+				return
+			}
+		case option.None:
+		}
 		t.tries[top].known = false
 		return
 	}
@@ -2161,6 +2223,13 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		noteTry(s, k, t, te.X)
 		out
 	case syntax.IndexExpr as ie:
+		match bareGenericUnitVariant(s, k, t, x, ie) {
+		case option.Some[dense.ID[store.TKey]] as b:
+			// Its head and type arguments are a type, typed as no
+			// expression, as the literal Name[Args]{}'s are.
+			return b
+		case option.None:
+		}
 		let xt = expr(s, k, t, ie.X, Free)
 		let mut out option.Option[dense.ID[store.TKey]] = option.None
 		match xt {
@@ -2862,6 +2931,215 @@ law TuplePatternsInFieldsAreTyped(n int) {
 	calls == 1
 }
 
+// BuiltinDecodeCallIsTyped: the call decode[T](r) in a builtin wrapper
+// (std codec's Decode) is a value of T, its written type argument, as
+// the Go checker types it (wirecall.go decodeCall), neither of the
+// reader's type nor untyped; so is decode[int](r) outside a wrapper.
+law BuiltinDecodeCallIsTyped(n int) {
+	let src = "type Src { At int }\n\ntype Pt { X int }\n\n// ergo:builtin decode\nfunc Decode[T wire](r Src) T fails wired[T] needs wired[T] { try decode[T](r) }\n\nfunc direct(r Src) int { decode[int](r) + \(n % 7) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut got = []string{}
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KCallExpr && syntax.KindOf(tr, syntax.CallExprOf(tr, x).Fun) == syntax.KIndexExpr {
+			let text = syntax.SourceOf(files[0].Parsed)[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)]
+			let at = bind.PNodeOf(ps, 0, x)
+			let mut kind = "untyped"
+			for e in t.Entries {
+				if e.At == at {
+					kind = builtinDecodeKind(s, e.T)
+				}
+			}
+			got = got.Append("\(text) \(kind)")
+		}
+	}
+	got == []string{"decode[T](r) param", "decode[int](r) basic"}
+}
+
+// builtinDecodeKind names ty for BuiltinDecodeCallIsTyped: a named
+// type's name, else its kind's word.
+func builtinDecodeKind(s store.Store, ty dense.ID[store.TKey]) string {
+	let u = infer.Unmarked(s, ty)
+	let kind = store.KindOfType(s, u)
+	if kind == store.KNamed {
+		store.TypeNameText(s, store.ArgOf(s, u))
+	} else if kind == store.KParam {
+		"param"
+	} else if kind == store.KBasic {
+		"basic"
+	} else {
+		"other"
+	}
+}
+
+// BareGenericUnitVariantArgumentIsTyped: a generic record of no fields
+// written with its type arguments and no braces (cmp.Natural[int] passed
+// to slices.SortBy) is a value of its instance, the type a let written
+// Nat[int] declares, so the generic call that takes it records its
+// instance, its order parameter inferred; the Go checker types it so
+// (expr.go needValue, D-B2).
+law BareGenericUnitVariantArgumentIsTyped(n int) {
+	let src = "type Ord[T] {\n\tCompare(a T, b T) int,\n}\n\ntype Nat[T] {} implements Ord[T]\n\nfunc Compare[T](_ Nat[T], a T, b T) int { 0 }\n\nfunc pick[T any, O Ord[T]](o O, a T) T { a }\n\nfunc f(p int) int { pick(Nat[int], p + \(n % 7)) }\n\nfunc g(p int) int {\n\tlet o Nat[int] = Nat[int]\n\tpick(o, p)\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let p = files[0].Parsed
+	let tr = p.Tree
+	let mut bareAt option.Option[dense.ID[store.PNode]] = option.None
+	let mut callAt option.Option[dense.ID[store.PNode]] = option.None
+	let mut written option.Option[dense.ID[store.TKey]] = option.None
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let text = syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]
+		let kd = syntax.KindOf(tr, x)
+		let at = option.Some[dense.ID[store.PNode]]{Value: bind.PNodeOf(ps, 0, x)}
+		if kd == syntax.KIndexExpr && text == "Nat[int]" && !isSome(bareAt) {
+			bareAt = at
+		} else if kd == syntax.KCallExpr && text.Len() > 15 && text[0:15] == "pick(Nat[int], " {
+			callAt = at
+		} else if kd == syntax.KVarSpec {
+			written = DefType(t, bind.PNodeOf(ps, 0, syntax.Item(tr, syntax.VarSpecOf(tr, x).Names, 0)))
+		}
+	}
+	let mut bareT option.Option[dense.ID[store.TKey]] = option.None
+	for e in t.Entries {
+		let at = option.Some[dense.ID[store.PNode]]{Value: e.At}
+		if at == bareAt {
+			bareT = some(e.T)
+		}
+	}
+	let bt = match bareT {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return false
+	}
+	if t.LookupDiags.Len() > 0 || bareT != written || store.KindOfType(s, bt) != store.KInstance {
+		return false
+	}
+	let mut found = false
+	for e in t.Insts {
+		let call = option.Some[dense.ID[store.PNode]]{Value: e.Call}
+		if call == callAt && e.Args.Len() == 2 && e.Args[1] == bt && store.KindOfType(s, e.Args[0]) == store.KBasic {
+			found = true
+		}
+	}
+	found
+}
+
+// GenericCallOnAHandleResultFieldHasAnInstance: a generic call whose
+// argument is read out of the result of an operation of a generic
+// operation type's instance (a field of c.Get() for a Cell[St] or an
+// extern handle Hold[St], the Cell[int] that c.Get() of a
+// Cell[Cell[int]] gives, the int that Wait() of the prelude's Tk[int,
+// Oops] gives, a type the foreign table holds) records its instance, as
+// the Go checker types it (std task.ExitOfAnywhere,
+// compiler/build.ReadBytes).
+law GenericCallOnAHandleResultFieldHasAnInstance(n int) {
+	let src = "type Cell[T] { Get() T }\n\ntype St { Data [][]byte }\n\nfunc dup[T](xs []T) []T { xs }\n\nfunc one[T](x T) T { x }\n\nfunc viaLet(c Cell[St], i int) []byte {\n\tlet st = c.Get()\n\tdup(st.Data[i + \(n % 3)])\n}\n\nfunc direct(c Cell[St], i int) []byte { dup(c.Get().Data[i]) }\n\nfunc nested(c Cell[Cell[int]]) int { one(c.Get().Get()) }\n\nextern go github.com/cevr/ergo/runtime/v1.Ref type Hold[T] {\n\truntimeOnly(),\n\tGet() T,\n}\n\nfunc held(c Hold[St], i int) []byte {\n\tlet st = c.Get()\n\tdup(st.Data[i])\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	// The prelude's handle: a type of another package the foreign table
+	// holds, its operations that package's role.
+	let lsrc = "extern go github.com/cevr/ergo/runtime/v1.Task type Tk[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n}\n"
+	let lfiles = []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(lsrc)}}
+	let lps = bind.BuildParents(lfiles)
+	let (lbound, lu) = bind.Bind(bind.Collect("prelude", lfiles), []store.Frozen{}, lps, lfiles, 1)
+	let mut ls = lbound
+	let lk = Load(&ls, lfiles, lu, lps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let wsrc = "type Oops {}\n\nfunc one[T](x T) T { x }\n\nfunc waited(t own Tk[int, Oops]) int fails Oops {\n\tlet v = try t.Wait()\n\tone(v + \(n % 3))\n}\n"
+	let wfiles = []bind.File{bind.File{Name: "w.ergo", Parsed: syntax.Parse(wsrc)}}
+	let wps = bind.BuildParents(wfiles)
+	let (wbound, wu) = bind.Bind(bind.Collect("w", wfiles), []store.Frozen{}, wps, wfiles, 1)
+	let mut ws = wbound
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Tk", Arity: 2, Path: "prelude", Print: "Tk", Key: "Tk", Variants: []int{}}}
+	let wk = WithDeps(Load(&ws, wfiles, wu, wps, []types.Ext{}, foreign, []types.Iface{}, false), []Dep{Dep{Path: "prelude", S: ls, K: lk}})
+	let wt = Check(&ws, wk)
+	handleResultInstances(&s, files[0], ps, t) == 4 && handleResultInstances(&ws, wfiles[0], wps, wt) == 1
+}
+
+// handleResultInstances is the number of calls dup(…) and one(…) in f,
+// -1 when one of them has no instance at byte (dup) or int (one).
+func handleResultInstances(s mut store.Store, f bind.File, ps bind.Parents, t Typer) int {
+	let tr = f.Parsed.Tree
+	let byteT = store.TBasic(s, bUint8)
+	let intT = store.TBasic(s, bInt)
+	let mut calls = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let text = syntax.SourceOf(f.Parsed)[syntax.NodePos(f.Parsed, x):syntax.NodeEnd(f.Parsed, x)]
+		if syntax.KindOf(tr, x) == syntax.KCallExpr && text.Len() > 4 && (text[0:4] == "dup(" || text[0:4] == "one(") {
+			let want = if text[0:4] == "dup(" { byteT } else { intT }
+			let at = bind.PNodeOf(ps, 0, x)
+			let mut found = false
+			for e in t.Insts {
+				found = found || e.Call == at && e.Args.Len() == 1 && e.Args[0] == want
+			}
+			if !found {
+				return -1
+			}
+			calls = calls + 1
+		}
+	}
+	calls
+}
+
+// TrailingBlockOfNoValueBindsUnit: a generic call whose trailing block
+// yields no value (it ends in a statement, or in a call of a function of
+// no result) binds the block's result parameter to no value, the empty
+// tuple, and is typed so, as the Go checker's blockLit binds it to
+// NoValue (task.Go() { for … { … } }); a block that yields a value binds
+// it to that value's type.
+law TrailingBlockOfNoValueBindsUnit(n int) {
+	let src = "func run[T, E](body func() T fails E) T fails E { body() }\n\nfunc note(m int) {\n\tlet _ = m\n}\n\nfunc a() {\n\trun() {\n\t\tlet mut k = 0\n\t\tfor _ in 0..\(n % 4) {\n\t\t\tk = k + 1\n\t\t}\n\t}\n}\n\nfunc b(p int) {\n\trun() { note(p) }\n}\n\nfunc c(p int) int {\n\trun() { p + \(n % 7) }\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let none = infer.NoValue(&s)
+	let mut calls = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let text = syntax.SourceOf(files[0].Parsed)[syntax.NodePos(files[0].Parsed, x):syntax.NodeEnd(files[0].Parsed, x)]
+		let valued = text == "run() { p + \(n % 7) }"
+		if syntax.KindOf(tr, x) == syntax.KCallExpr && (valued || text == "run() { note(p) }" || text == "run() {\n\t\tlet mut k = 0\n\t\tfor _ in 0..\(n % 4) {\n\t\t\tk = k + 1\n\t\t}\n\t}") {
+			let at = bind.PNodeOf(ps, 0, x)
+			let mut ty option.Option[dense.ID[store.TKey]] = option.None
+			for e in t.Entries {
+				if e.At == at {
+					ty = some(e.T)
+				}
+			}
+			match ty {
+			case option.Some{Value: v}:
+				if valued == (v == none) || valued && store.KindOfType(s, v) != store.KBasic {
+					return false
+				}
+			case option.None:
+				return false
+			}
+			calls = calls + 1
+		}
+	}
+	calls == 3
+}
+
 // PositionalRecordPatternsAreTyped: the names an all-positional record
 // pattern binds (case Some{xs}, case Pair{a, b}) take their field's type
 // in declaration order, as a keyed element's name does, so a generic call
@@ -3121,6 +3399,72 @@ law DerivedProviderWrapsAreTyped(n int) {
 		}
 	}
 	typed == 1 && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+}
+
+// DerivedProviderOperationFieldCallIsTyped: a field of a derived
+// provider's instance (type Script[S] derive Provider(Of[S](), Of[Op](),
+// Of[NoArgs]())) is the plan's field type at that operation, Op[A, F]
+// with A its arguments and F its signature, so a call of an Op function
+// on it (s.Get.Answer(f), s.Size.Hold(), std/testing's Script laws) is
+// typed and records its instance, as the Go checker types the field
+// (script.go, scriptUnder).
+law DerivedProviderOperationFieldCallIsTyped(n int) {
+	let src = "type Op[A, F] {}\n\nfunc Answer[A, F](o Op[A, F], f F) {}\n\nfunc Hold[A, F](o Op[A, F]) {}\n\ntype NoArgs {}\n\ntype Store {\n\tSize() int,\n\tGet(k string) int,\n}\n\ntype Script[S] derive Provider(Of[S](), Of[Op](), Of[NoArgs]())\n\nfunc f() int {\n\tlet s = Script[Store]{}\n\ts.Get.Answer(func(k string) int { len(k) + \(n % 5) })\n\ts.Size.Hold()\n\t0\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let p = files[0].Parsed
+	let tr = p.Tree
+	let answer = "s.Get.Answer(func(k string) int { len(k) + \(n % 5) })"
+	let mut calls = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KCallExpr {
+			continue
+		}
+		let text = syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]
+		if text == answer || text == "s.Size.Hold()" {
+			let at = bind.PNodeOf(ps, 0, x)
+			let mut found = false
+			for e in t.Insts {
+				if e.Call == at && e.Args.Len() == 2 {
+					let a = e.Args[0]
+					found = if text == "s.Size.Hold()" { store.KindOfType(s, a) == store.KNamed } else { store.KindOfType(s, a) == store.KBasic }
+				}
+			}
+			if !found {
+				return false
+			}
+			calls = calls + 1
+		}
+	}
+	calls == 2 && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+}
+
+// DerivedProviderLiteralFieldsAreUntyped: a derived provider's literal
+// that sets a field (Script[Count]{Len: 1}) does not type the value
+// against the field's Op[A, F], since the Go checker refuses only the
+// literal and reads no field (script.go, scriptLit): the smallest repro of
+// the extra S108 "cannot use int as testing.Op[testing.NoArgs, func() int]
+// in field Len" (TestCompilerCheckAgrees, neg scripts seed 3).
+test DerivedProviderLiteralFieldsAreUntyped {
+	let src = "type Op[A, F] {}\n\ntype NoArgs {}\n\ntype Count {\n\tLen() int,\n}\n\ntype Script[S] derive Provider(Of[S](), Of[Op](), Of[NoArgs]())\n\nfunc f() Script[Count] {\n\tScript[Count]{Len: 1}\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut s108 = 0
+	for d in t.LookupDiags {
+		if d.Code == "S108" {
+			s108 = s108 + 1
+		}
+	}
+	assert s108 == 0
 }
 
 // BlockRowsAreRecorded: a trailing block argument that binds its generic

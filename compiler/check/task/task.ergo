@@ -127,6 +127,43 @@ law ImportsNameTheirDeclarations(picks []int) {
 	ok && resolved >= 3
 }
 
+// DeriveQualifiersNameTheirDeclarations: a derive clause's qualified
+// name is a use of the import's declaration: the V of m/app's `type T
+// derive lib.V` resolves into m/lib's exported V, as a selector in a
+// body does, and it is m/app's only import resolution.
+law DeriveQualifiersNameTheirDeclarations() {
+	let l = Package{Path: "m/lib", Files: []bind.File{file("lib.ergo", "type V { X int }\n\nfunc F() int { 1 }\n")}}
+	let a = Package{Path: "m/app", Files: []bind.File{file("app.ergo", "import m/lib\n\ntype T derive lib.V\n\nfunc U() int { 0 }\n")}}
+	let pkgs = []Package{a, l}
+	let checked = Check(pkgs, 1)
+	let mut ok = checked.Len() == 2
+	let mut found = 0
+	for c in checked {
+		if c.Path == "m/app" {
+			let s = store.Of(c.Store)
+			let p = pkgs[indexOf(pkgs, c.Path)]
+			for f, file in p.Files {
+				let t = file.Parsed.Tree
+				for i in 0..syntax.NumNodes(t) {
+					let id = syntax.NodeAt(t, i)
+					match bind.ResolutionOf(c.Uses, c.Parents, bind.PNodeOf(c.Parents, f, id)) {
+					case bind.Imported as x:
+						found = found + 1
+						ok = ok && rowText(file.Parsed, id) == "V"
+						let path = store.ImportPaths(s)[int(x.Ref.Import)-1]
+						ok = ok && path == "m/lib"
+						let dep = store.Of(checked[indexOf(pkgs, path)].Store)
+						let name = store.Text(dep, store.DeclOf(dep, store.DeclAt(dep, int(x.Ref.Decl))).Name)
+						ok = ok && name == "V"
+					case _:
+					}
+				}
+			}
+		}
+	}
+	ok && found == 1
+}
+
 let libFragments = []string{
 	"type P { X int }\n",
 	"func F(a int) int { a }\n",

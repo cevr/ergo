@@ -161,7 +161,7 @@ func TestSchemaExprCoversAllShapes(t *testing.T) {
 		}
 	}
 }
-//
+
 // Also check SchemaExpr preserves "description" via jsonschema.Parse while
 // keeping a plain property named "description" as jsonschema.Object.
 func TestSchemaExprDescriptionRouting(t *testing.T) {

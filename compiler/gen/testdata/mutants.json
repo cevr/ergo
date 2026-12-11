@@ -8,9 +8,7 @@
       "from": "\tlet words = pEn > pSt && cliIsWords(tp, ft.TypeID[pEn-1])\n",
       "to": "\tlet words = false\n",
       "rule": "The Ergo generator reads a last []string parameter as the remaining positional words, as the Go generator does (the edge-case Svc's Query of the gen agreement).",
-      "killers": [
-        "internal/selfhostcheck:TestCompilerGenFast"
-      ]
+      "killers": ["compiler/gen:law:CliWordsAndJsonFallbackHold"]
     },
     {
       "name": "selfhost-gen-tables-dense-id-offset",
@@ -96,9 +94,7 @@
       "from": "\tMarkerDigest(diskNames, diskTexts) == have.Digest\n",
       "to": "\tMarkerDigest(diskNames, diskTexts) == have.Digest || true\n",
       "rule": "CheckMarkerDir rejects a folder whose directory files differ from ergo.gen's recorded digest.",
-      "killers": [
-        "internal/selfhostcheck:TestCompilerGenFast"
-      ]
+      "killers": ["compiler/gen:law:MarkerHoldsOnlyOwnFolderAndRejectsEdits"]
     },
     {
       "name": "selfhost-gen-contract-digest-param-type",
@@ -151,9 +147,7 @@
       "from": "\t\trequests = requests.Append(RequestName(on) + \"{\" + strings.Join(fields, \", \") + \"}\")\n",
       "to": "\t\trequests = requests.Append(RequestName(on) + \"{}\")\n",
       "rule": "GenerateAPI preserves operation parameter fields on generated Request variants.",
-      "killers": [
-        "internal/selfhostcheck:TestCompilerGenFast"
-      ]
+      "killers": ["compiler/gen:law:HubGeneratesValidApiSource"]
     },
     {
       "name": "selfhost-gen-rpc-drops-exact-walker",
@@ -162,9 +156,7 @@
       "from": "\t\tif lText != \"\" {\n\t\t\tlet wName = \"exact\" + RequestName(on)\n",
       "to": "\t\tif false && lText != \"\" {\n\t\t\tlet wName = \"exact\" + RequestName(on)\n",
       "rule": "GenerateRPC emits per-request range walkers when operation parameters reach wide integers.",
-      "killers": [
-        "internal/selfhostcheck:TestCompilerGenFast"
-      ]
+      "killers": ["compiler/gen:law:RpcGeneratesWireServerAndClient"]
     },
     {
       "name": "selfhost-gen-cli-drops-end-of-flags",
@@ -173,9 +165,7 @@
       "from": "\t\tc.print = c.print.Append(\"out = out.Append(\\\"--\\\")\")\n",
       "to": "\t\tlet _ = \"--\"\n",
       "rule": "Print emits -- before positional arguments so Parse round-trips dash-prefixed values.",
-      "killers": [
-        "internal/selfhostcheck:TestCompilerGenFast"
-      ]
+      "killers": ["compiler/gen:law:CliGeneratesSingleAndMultiOp"]
     },
     {
       "name": "selfhost-gen-mcp-flat-param",
@@ -184,9 +174,7 @@
       "from": "\t\t} else if tFlats[ti] != \"\" {\n\t\t\tlet p0 = int(ot.ParamStart[oi])\n\t\t\t(*b).WriteString(\"case \" + v + \" as x:\\n(\" + Lit(tNames[ti]) + \", json.Omit(json.Literal(rpc.Encode(x.\" + ft.FieldName[p0] + \")), \\\"_tag\\\"))\\n\")\n",
       "to": "\t\t} else if false && tFlats[ti] != \"\" {\n\t\t\tlet p0 = int(ot.ParamStart[oi])\n\t\t\t(*b).WriteString(\"case \" + v + \" as x:\\n(\" + Lit(tNames[ti]) + \", json.Omit(json.Literal(rpc.Encode(x.\" + ft.FieldName[p0] + \")), \\\"_tag\\\"))\\n\")\n",
       "rule": "GenerateMCP unwraps single-record parameter payloads cleanly in Arguments.",
-      "killers": [
-        "internal/selfhostcheck:TestCompilerGenFast"
-      ]
+      "killers": ["compiler/gen:law:McpGeneratesToolsAndLaws"]
     },
     {
       "name": "selfhost-gen-llm-flat-parse",
@@ -195,9 +183,7 @@
       "from": "\t\tif tFlats[ti] != \"\" {\n\t\t\tlet p0 = int(ot.ParamStart[oi])\n\t\t\t(*b).WriteString(\"case \" + Lit(tNames[ti]) + \":\\nlet v = rpc.Decode[\" + tFlatTypes[ti] + \"](\" + what + \", argumentsOf(c)) catch {\\n\" + refused + rq + RequestName(ot.Name[oi]) + \"{\" + ft.FieldName[p0] + \": v}\\n\")\n\t\t\tcontinue\n\t\t}\n",
       "to": "\t\tif false && tFlats[ti] != \"\" {\n\t\t\tlet p0 = int(ot.ParamStart[oi])\n\t\t\t(*b).WriteString(\"case \" + Lit(tNames[ti]) + \":\\nlet v = rpc.Decode[\" + tFlatTypes[ti] + \"](\" + what + \", argumentsOf(c)) catch {\\n\" + refused + rq + RequestName(ot.Name[oi]) + \"{\" + ft.FieldName[p0] + \": v}\\n\")\n\t\t\tcontinue\n\t\t}\n",
       "rule": "GenerateLLM parses flattened single-record tool arguments directly into the wrapped Request field.",
-      "killers": [
-        "internal/selfhostcheck:TestCompilerGenFast"
-      ]
+      "killers": ["compiler/gen:law:LlmGeneratesSpecsAndLaws"]
     },
     {
       "name": "selfhost-gen-driver-allows-unknown",
@@ -206,12 +192,10 @@
       "from": "\tif kind != \"api\" && kind != \"rpc\" && kind != \"cli\" && kind != \"mcp\" && kind != \"llm\" && kind != \"schema\" {\n\t\treturn GenError{Reason: \"unknown generator kind \" + kind}\n\t}\n",
       "to": "\tif false && kind != \"api\" {\n\t\treturn GenError{Reason: \"unknown generator kind \" + kind}\n\t}\n",
       "rule": "GenDir validates the generator kind before resolving and loading packages.",
-      "killers": [
-        "internal/selfhostcheck:TestCompilerGenFast"
-      ]
+      "killers": ["compiler/gen:law:DriverRejectsUnknownKind"]
     },
-    {"name":"gen-cli-field-selfhost-json-omits-suffix","origin":"wf10 GEN-CLI-RECORD-FIELDS-FLAG-EACH","file":"compiler/gen/cli.ergo","decl":"cliLeaf","from":"\ttry cliJsonFlag(tp, ft, pkgPath, opTypeName, c, tid, name+\"-json\", path, acc, \"fields\", impPaths, impNames)\n","to":"\ttry cliJsonFlag(tp, ft, pkgPath, opTypeName, c, tid, name, path, acc, \"fields\", impPaths, impNames)\n","rule":"The Ergo CLI generator gives a fallback record field the flag -<name>-json, never -<name>, matching the Go generator (TestCompilerGenFast).","killers":["internal/selfhostcheck:TestCompilerGenFast"]},
-    {"name":"gen-cli-field-selfhost-wireform-spread","origin":"wf10 GEN-CLI-RECORD-FIELDS-FLAG-EACH","file":"compiler/gen/cli.ergo","decl":"cliRecordOf","from":"\tif tp.TypeName[tid] == \"\" || tp.ArgLen[tid] > uint32(0) || tp.IsByName[tid] || tp.IsRefined[tid] || tp.WireForm[tid] != WireDefault {\n","to":"\tif tp.TypeName[tid] == \"\" || tp.ArgLen[tid] > uint32(0) || tp.IsByName[tid] || tp.IsRefined[tid] {\n","rule":"The Ergo CLI generator does not spread a struct with a non-default WireForm (such as json.Object), matching the Go generator (TestCompilerGenFast on ChoiceNote.Obj).","killers":["internal/selfhostcheck:TestCompilerGenFast"]},
+    {"name":"gen-cli-field-selfhost-json-omits-suffix","origin":"wf10 GEN-CLI-RECORD-FIELDS-FLAG-EACH","file":"compiler/gen/cli.ergo","decl":"cliLeaf","from":"\ttry cliJsonFlag(tp, ft, pkgPath, opTypeName, c, tid, name+\"-json\", path, acc, \"fields\", impPaths, impNames)\n","to":"\ttry cliJsonFlag(tp, ft, pkgPath, opTypeName, c, tid, name, path, acc, \"fields\", impPaths, impNames)\n","rule":"The Ergo CLI generator gives a fallback record field the flag -<name>-json, never -<name>, matching the Go generator (TestCompilerGenFast).","killers":["compiler/gen:law:CliWordsAndJsonFallbackHold"]},
+    {"name":"gen-cli-field-selfhost-wireform-spread","origin":"wf10 GEN-CLI-RECORD-FIELDS-FLAG-EACH","file":"compiler/gen/cli.ergo","decl":"cliRecordOf","from":"\tif tp.TypeName[tid] == \"\" || tp.ArgLen[tid] > uint32(0) || tp.IsByName[tid] || tp.IsRefined[tid] || tp.WireForm[tid] != WireDefault {\n","to":"\tif tp.TypeName[tid] == \"\" || tp.ArgLen[tid] > uint32(0) || tp.IsByName[tid] || tp.IsRefined[tid] {\n","rule":"The Ergo CLI generator does not spread a struct with a non-default WireForm (such as json.Object), matching the Go generator (TestCompilerGenFast on ChoiceNote.Obj).","killers":["compiler/gen:law:CliWordsAndJsonFallbackHold"]},
     {"name":"nopre-gen-contract-needs-prelude","origin":"wf10 NOPRE-GOBIND-QUALIFY","file":"compiler/gen/contract.ergo","decl":"buildStdUnit","from":"\t\trawNames = []string{\"builtin.ergo\"}\n\t\tif hasStdFile(dir, \"prelude.ergo\") {\n\t\t\trawNames = rawNames.Append(\"prelude.ergo\")\n\t\t}\n","to":"\t\trawNames = []string{\"builtin.ergo\", \"prelude.ergo\"}\n","rule":"A std root with builtin.ergo and no prelude.ergo loads its boot unit from builtin.ergo alone, so generation over it yields the same contract as over today's root (codec.Wire* found in std/codec).","killers":["compiler/gen:law:ContractReadsAStdRootWithoutPrelude"]},
     {"name":"gen-contract-doc-strips-slash3","origin":"wf10 DOC-LINT-GEN","file":"compiler/gen/contract.ergo","decl":"docTextOfComments","from":"\t\tlet marker = if syntax.IsDocText(t) { \"///\" } else { \"//\" }\n","to":"\t\tlet marker = \"//\"\n","rule":"An operation's doc text reads the same whether the doc is written with // or with ///: a /// line loses all three slashes, so the generated api, cli and mcp description and the contract hash do not keep a stray slash.","killers":["compiler/gen:ContractDocSlash3"]},
     {"name":"gen-schema-drops-doc-comment","origin":"wf10 V-GEN-SCHEMA-DOC-PARITY","file":"compiler/gen/schema.ergo","decl":"GenerateSchema","from":"\tb.WriteString(\"// \" + typeName + \" is the JSON schema of \" + q + \"'s wire form: the JSON its derived\\n// codec writes and reads.\\n\")\n","to":"","rule":"A generated schema function carries the doc comment internal/rpcgen.GenerateSchema writes ('// <T> is the JSON schema of <pkg>.<T>'s wire form ...'), so the self-hosted schema package and its ergo.gen digest match the Go generator's byte for byte.","killers":["compiler/gen:law:SchemaEmitsDocCommentAndMarkerOrder","internal/selfhostcheck:TestCompilerGenAgrees"]},
@@ -227,14 +211,14 @@
         "compiler/gen:law:GenCliMcpApiContractsHold"
       ]
     },
-    {"name":"selfhost-gen-schema-rec-defs-empty","origin":"wf10 GEN-SCHEMA-RECURSIVE-TYPE-DEFS","file":"compiler/gen/schema.ergo","from":"\t\t\td.Entries = d.Entries.Append(JsonQuote(key) + \":\" + body)\n","to":"\t\t\td.Entries = d.Entries.Append(JsonQuote(key) + \":{}\")\n","rule":"The Ergo generator writes a recursive type's \"$defs\" entry as its schema, as the Go generator does (the agreement's synthetic/recursive).","killers":["internal/selfhostcheck:TestCompilerGenFast"]},
-    {"name":"selfhost-gen-schema-rec-key-unqualified","origin":"wf10 GEN-SCHEMA-RECURSIVE-TYPE-DEFS","file":"compiler/gen/schema.ergo","from":"\tpp + \".\" + tp.TypeName[tid] + args\n","to":"\ttp.TypeName[tid] + args\n","rule":"The Ergo generator qualifies a \"$defs\" key by its package's import path, as the Go generator does (the agreement's synthetic/recursive: two packages' Node).","killers":["internal/selfhostcheck:TestCompilerGenFast"]},
-    {"name":"selfhost-gen-schema-rec-ref-unescaped","origin":"wf10 GEN-SCHEMA-RECURSIVE-TYPE-DEFS","file":"compiler/gen/schema.ergo","from":"\t\"{\\\"$ref\\\":\" + JsonQuote(\"#/$defs/\"+strings.ReplaceAll(strings.ReplaceAll(key, \"~\", \"~0\"), \"/\", \"~1\")) + \"}\"\n","to":"\t\"{\\\"$ref\\\":\" + JsonQuote(\"#/$defs/\"+key) + \"}\"\n","rule":"The Ergo generator writes a \"$ref\" to a \"$defs\" key as a JSON pointer token (/ as ~1), as the Go generator does (the agreement's synthetic/recursive).","killers":["internal/selfhostcheck:TestCompilerGenFast"]},
-    {"name":"gen-schema-bytewire-ergo-hub-pair","origin":"wf10 GEN-HUB-SCHEMA-BYTE-WIRE-CODEC","file":"compiler/gen/contract.ergo","decl":"detectByNamePair","from":"\t\tif ws.Len() != 4 && ws.Len() != 5 {\n\t\t\tcontinue\n\t\t}\n","to":"\t\tif ws.Len() != 4 {\n\t\t\tcontinue\n\t\t}\n","rule":"The Ergo generator reads the append form of a byte-level codec pair (Wire(x X, into []byte) []byte with its ParseX) as the Go generator does, so a type whose JSON form is its wire string gets that string's schema (the agreement's synthetic/byte-wire-codec).","killers":["internal/selfhostcheck:TestCompilerGenFast"]},
-    {"name":"gen-import-clash-selfhost-same-name","origin":"wf10 GEN-IMPORT-NAME-CLASH","file":"compiler/gen/text.ergo","from":"func assignImportInto(path string, defName string, paths mut []string, names mut []string) {\n\tif ValidImportIdent(defName) && !slices.Contains(*names, defName) {","to":"func assignImportInto(path string, defName string, paths mut []string, names mut []string) {\n\tif true {","rule":"The Ergo generator gives a second package of a name a deterministic alias derived from its import path instead of importing it under the same name, as the Go generator does (the agreement's synthetic/import-name-clash).","killers":["internal/selfhostcheck:TestCompilerGenFast"]},
-    {"name":"gen-schema-desc-selfhost-field-loses-to-type","anchor":{"tests":["internal/selfhostcheck:TestCompilerGenFast"]},"origin":"wf10 GEN-API-FIELD-DESCRIPTIONS","file":"compiler/gen/schema.ergo","decl":"schemaOfRecord","from":"\t\tlet allowInnerDoc = fDoc == \"\"\n","to":"\t\tlet allowInnerDoc = true\n","rule":"A record field's doc comment overrides its field type's doc comment in the Ergo schema walker instead of keeping or duplicating the type's description (synthetic/edge-cases).","killers":["internal/selfhostcheck:TestCompilerGenFast"]},
-    {"name":"gen-schema-desc-selfhost-inline-variant-union-doc","anchor":{"tests":["internal/selfhostcheck:TestCompilerGenFast"]},"origin":"wf10 GEN-API-FIELD-DESCRIPTIONS","file":"compiler/gen/contract.ergo","decl":"lowerNamedInstance","from":"\t\tlet vf = vLook.file\n\t\tlet vtd = vLook.td\n\t\tlet vs = vLook.vs\n","to":"\t\tlet vf = vLook.file\n\t\tlet vtd = vLook.td\n\t\tlet vs = vLook.vs\n\t\tif vtd.Doc >= 0 {\n\t\t\ttp.Doc[id] = docTextOfComments(syntax.SourceOf(ownerDep.K.Parsed[vf])[syntax.GroupPos(ownerDep.K.Parsed[vf], vtd.Doc):syntax.GroupEnd(ownerDep.K.Parsed[vf], vtd.Doc)])\n\t\t}\n","rule":"An inline union variant has no TypeDecl.Doc of its own and must not inherit the enclosing union's TypeDecl.Doc (synthetic/edge-cases).","killers":["internal/selfhostcheck:TestCompilerGenFast"]},
-    {"name":"gen-hub-reply-selfhost-unit-empty","anchor":{"tests":["internal/selfhostcheck:TestCompilerGenFast"]},"origin":"wf10 GEN-API-REPLY-FAILURE-SCHEMAS","file":"compiler/gen/api.ergo","decl":"GenerateAPI","from":"\t\t\t\t(*b).WriteString(\"case \" + OpName(ot.Name[oi]) + \":\\njson.Literal(\\\"{\\\\\\\"type\\\\\\\":\\\\\\\"null\\\\\\\"}\\\")\\n\")\n","to":"\t\t\t\t(*b).WriteString(\"case \" + OpName(ot.Name[oi]) + \":\\njson.Literal(\\\"{}\\\")\\n\")\n","rule":"ReplySchema for a unit operation is {\"type\":\"null\"}, not {}: an empty schema admits every value and diverges from the Go generator on synthetic/edge-cases' UnitCall().","killers":["internal/selfhostcheck:TestCompilerGenFast"]},
-    {"name":"gen-hub-reply-selfhost-failure-variant-tag","anchor":{"tests":["internal/selfhostcheck:TestCompilerGenFast"]},"origin":"wf10 GEN-API-REPLY-FAILURE-SCHEMAS","file":"compiler/gen/schema.ergo","decl":"FailureSchema","from":"\tlet name = tp.TypeName[ftid]\n","to":"\tlet name = if tp.TypeName[ftid] == \"Rejected\" { \"RejectedFailure\" } else { tp.TypeName[ftid] }\n","rule":"A record failure's \"_tag\" is its type name (\"Rejected\"), not the hub variant (\"RejectedFailure\"), so the self-hosted generator must emit the type name on synthetic/edge-cases' Rejected.","killers":["internal/selfhostcheck:TestCompilerGenFast"]}
+    {"name":"selfhost-gen-schema-rec-defs-empty","origin":"wf10 GEN-SCHEMA-RECURSIVE-TYPE-DEFS","file":"compiler/gen/schema.ergo","from":"\t\t\td.Entries = d.Entries.Append(JsonQuote(key) + \":\" + body)\n","to":"\t\t\td.Entries = d.Entries.Append(JsonQuote(key) + \":{}\")\n","rule":"The Ergo generator writes a recursive type's \"$defs\" entry as its schema, as the Go generator does (the agreement's synthetic/recursive).","killers":["compiler/gen:law:SchemaDefsFieldDocAndFailureTagHold"]},
+    {"name":"selfhost-gen-schema-rec-key-unqualified","origin":"wf10 GEN-SCHEMA-RECURSIVE-TYPE-DEFS","file":"compiler/gen/schema.ergo","from":"\tpp + \".\" + tp.TypeName[tid] + args\n","to":"\ttp.TypeName[tid] + args\n","rule":"The Ergo generator qualifies a \"$defs\" key by its package's import path, as the Go generator does (the agreement's synthetic/recursive: two packages' Node).","killers":["compiler/gen:law:SchemaDefsFieldDocAndFailureTagHold"]},
+    {"name":"selfhost-gen-schema-rec-ref-unescaped","origin":"wf10 GEN-SCHEMA-RECURSIVE-TYPE-DEFS","file":"compiler/gen/schema.ergo","from":"\t\"{\\\"$ref\\\":\" + JsonQuote(\"#/$defs/\"+strings.ReplaceAll(strings.ReplaceAll(key, \"~\", \"~0\"), \"/\", \"~1\")) + \"}\"\n","to":"\t\"{\\\"$ref\\\":\" + JsonQuote(\"#/$defs/\"+key) + \"}\"\n","rule":"The Ergo generator writes a \"$ref\" to a \"$defs\" key as a JSON pointer token (/ as ~1), as the Go generator does (the agreement's synthetic/recursive).","killers":["compiler/gen:law:SchemaDefsFieldDocAndFailureTagHold"]},
+    {"name":"gen-schema-bytewire-ergo-hub-pair","origin":"wf10 GEN-HUB-SCHEMA-BYTE-WIRE-CODEC","file":"compiler/gen/contract.ergo","decl":"detectByNamePair","from":"\t\tif ws.Len() != 4 && ws.Len() != 5 {\n\t\t\tcontinue\n\t\t}\n","to":"\t\tif ws.Len() != 4 {\n\t\t\tcontinue\n\t\t}\n","rule":"The Ergo generator reads the append form of a byte-level codec pair (Wire(x X, into []byte) []byte with its ParseX) as the Go generator does, so a type whose JSON form is its wire string gets that string's schema (the agreement's synthetic/byte-wire-codec).","killers":["compiler/gen:law:ContractByteWirePairAndVariantDocsHold"]},
+    {"name":"gen-import-clash-selfhost-same-name","origin":"wf10 GEN-IMPORT-NAME-CLASH","file":"compiler/gen/text.ergo","from":"func assignImportInto(path string, defName string, paths mut []string, names mut []string) {\n\tif ValidImportIdent(defName) && !slices.Contains(*names, defName) {","to":"func assignImportInto(path string, defName string, paths mut []string, names mut []string) {\n\tif true {","rule":"The Ergo generator gives a second package of a name a deterministic alias derived from its import path instead of importing it under the same name, as the Go generator does (the agreement's synthetic/import-name-clash).","killers":["compiler/gen:law:ImportClashAliasIsDeterministic"]},
+    {"name":"gen-schema-desc-selfhost-field-loses-to-type","anchor":{"tests":["compiler/gen:law:SchemaDefsFieldDocAndFailureTagHold"]},"origin":"wf10 GEN-API-FIELD-DESCRIPTIONS","file":"compiler/gen/schema.ergo","decl":"schemaOfRecord","from":"\t\tlet allowInnerDoc = fDoc == \"\"\n","to":"\t\tlet allowInnerDoc = true\n","rule":"A record field's doc comment overrides its field type's doc comment in the Ergo schema walker instead of keeping or duplicating the type's description (synthetic/edge-cases).","killers":["compiler/gen:law:SchemaDefsFieldDocAndFailureTagHold"]},
+    {"name":"gen-schema-desc-selfhost-inline-variant-union-doc","anchor":{"tests":["compiler/gen:law:ContractByteWirePairAndVariantDocsHold"]},"origin":"wf10 GEN-API-FIELD-DESCRIPTIONS","file":"compiler/gen/contract.ergo","decl":"lowerNamedInstance","from":"\t\tlet vf = vLook.file\n\t\tlet vtd = vLook.td\n\t\tlet vs = vLook.vs\n","to":"\t\tlet vf = vLook.file\n\t\tlet vtd = vLook.td\n\t\tlet vs = vLook.vs\n\t\tif vtd.Doc >= 0 {\n\t\t\ttp.Doc[id] = docTextOfComments(syntax.SourceOf(ownerDep.K.Parsed[vf])[syntax.GroupPos(ownerDep.K.Parsed[vf], vtd.Doc):syntax.GroupEnd(ownerDep.K.Parsed[vf], vtd.Doc)])\n\t\t}\n","rule":"An inline union variant has no TypeDecl.Doc of its own and must not inherit the enclosing union's TypeDecl.Doc (synthetic/edge-cases).","killers":["compiler/gen:law:ContractByteWirePairAndVariantDocsHold"]},
+    {"name":"gen-hub-reply-selfhost-unit-empty","anchor":{"tests":["compiler/gen:law:HubUnitReplySchemaIsNull"]},"origin":"wf10 GEN-API-REPLY-FAILURE-SCHEMAS","file":"compiler/gen/api.ergo","decl":"GenerateAPI","from":"\t\t\t\t(*b).WriteString(\"case \" + OpName(ot.Name[oi]) + \":\\njson.Literal(\\\"{\\\\\\\"type\\\\\\\":\\\\\\\"null\\\\\\\"}\\\")\\n\")\n","to":"\t\t\t\t(*b).WriteString(\"case \" + OpName(ot.Name[oi]) + \":\\njson.Literal(\\\"{}\\\")\\n\")\n","rule":"ReplySchema for a unit operation is {\"type\":\"null\"}, not {}: an empty schema admits every value and diverges from the Go generator on synthetic/edge-cases' UnitCall().","killers":["compiler/gen:law:HubUnitReplySchemaIsNull"]},
+    {"name":"gen-hub-reply-selfhost-failure-variant-tag","anchor":{"tests":["compiler/gen:law:SchemaDefsFieldDocAndFailureTagHold"]},"origin":"wf10 GEN-API-REPLY-FAILURE-SCHEMAS","file":"compiler/gen/schema.ergo","decl":"FailureSchema","from":"\tlet name = tp.TypeName[ftid]\n","to":"\tlet name = if tp.TypeName[ftid] == \"Rejected\" { \"RejectedFailure\" } else { tp.TypeName[ftid] }\n","rule":"A record failure's \"_tag\" is its type name (\"Rejected\"), not the hub variant (\"RejectedFailure\"), so the self-hosted generator must emit the type name on synthetic/edge-cases' Rejected.","killers":["compiler/gen:law:SchemaDefsFieldDocAndFailureTagHold"]}
   ]
 }

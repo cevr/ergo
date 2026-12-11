@@ -84,6 +84,139 @@ func codeRunBatch(t *testing.T, tables string, queries [][]string) []codeResult 
 	return res
 }
 
+// codeRefPage, codeCallPage and codeReachPage are one page of a paginated
+// ergo code answer: Next is the offset of the next page, or -1 after the
+// last (std/code window).
+type codeRefPage struct {
+	Sites []struct {
+		Symbol, File, Kind string
+		Line, Column       int
+	}
+	Total int
+	Next  int
+}
+
+type codeCallPage struct {
+	Hops []struct {
+		Depth int
+		Call  struct {
+			From, To, File string
+			Line, Column   int
+		}
+	}
+	Total int
+	Next  int
+}
+
+type codeReachPage struct {
+	Kind    string
+	Reached []struct {
+		Function string
+		Chain    []struct {
+			File         string
+			Line, Column int
+		}
+	}
+	Discharges []struct {
+		File         string
+		Line, Column int
+	}
+	Total int
+	Next  int
+}
+
+// collectReferencesPages is every site of handle's references answer at
+// page size limit: the batched first page when first is non-nil, then
+// --offset pages while Next > 0, so an answer past one page (a symbol
+// with more sites than the limit) is collected whole.
+func collectReferencesPages(t *testing.T, tables, handle string, limit int, first *codeResult) codeRefPage {
+	t.Helper()
+	var page codeRefPage
+	if first != nil {
+		if first.status != 0 || json.Unmarshal([]byte(first.stdout), &page) != nil {
+			t.Fatalf("references --of %s: status %d %q %q", handle, first.status, first.stdout, first.stderr)
+		}
+	} else {
+		status, out, errText := codeRunOn(t, tables, "references", "--of", handle, "--limit", strconv.Itoa(limit))
+		if status != 0 || json.Unmarshal([]byte(out), &page) != nil {
+			t.Fatalf("references --of %s: status %d %q %q", handle, status, out, errText)
+		}
+	}
+	out := codeRefPage{Total: page.Total, Next: page.Next}
+	out.Sites = append(out.Sites, page.Sites...)
+	for page.Next > 0 {
+		status, outText, errText := codeRunOn(t, tables, "references", "--of", handle, "--limit", strconv.Itoa(limit), "--offset", strconv.Itoa(page.Next))
+		if status != 0 || json.Unmarshal([]byte(outText), &page) != nil {
+			t.Fatalf("references --of %s: status %d %q %q", handle, status, outText, errText)
+		}
+		out.Sites = append(out.Sites, page.Sites...)
+		out.Total = page.Total
+		out.Next = page.Next
+	}
+	return out
+}
+
+// collectCallsPages is every hop of handle's calls answer in direction dir
+// at page size limit, as collectReferencesPages pages references.
+func collectCallsPages(t *testing.T, tables, handle, dir string, limit int, first *codeResult) codeCallPage {
+	t.Helper()
+	var page codeCallPage
+	if first != nil {
+		if first.status != 0 || json.Unmarshal([]byte(first.stdout), &page) != nil {
+			t.Fatalf("calls --of %s --direction %s: status %d %q %q", handle, dir, first.status, first.stdout, first.stderr)
+		}
+	} else {
+		status, out, errText := codeRunOn(t, tables, "calls", "--of", handle, "--direction", dir, "--limit", strconv.Itoa(limit))
+		if status != 0 || json.Unmarshal([]byte(out), &page) != nil {
+			t.Fatalf("calls --of %s --direction %s: status %d %q %q", handle, dir, status, out, errText)
+		}
+	}
+	out := codeCallPage{Total: page.Total, Next: page.Next}
+	out.Hops = append(out.Hops, page.Hops...)
+	for page.Next > 0 {
+		status, outText, errText := codeRunOn(t, tables, "calls", "--of", handle, "--direction", dir, "--limit", strconv.Itoa(limit), "--offset", strconv.Itoa(page.Next))
+		if status != 0 || json.Unmarshal([]byte(outText), &page) != nil {
+			t.Fatalf("calls --of %s --direction %s: status %d %q %q", handle, dir, status, outText, errText)
+		}
+		out.Hops = append(out.Hops, page.Hops...)
+		out.Total = page.Total
+		out.Next = page.Next
+	}
+	return out
+}
+
+// collectReachPages is every function of of's reach answer at page size
+// limit, as collectReferencesPages pages references, except the
+// discharges: reach repeats them on every page, so only the first page's
+// are kept.
+func collectReachPages(t *testing.T, tables, of string, limit int, first *codeResult) codeReachPage {
+	t.Helper()
+	var page codeReachPage
+	if first != nil {
+		if first.status != 0 || json.Unmarshal([]byte(first.stdout), &page) != nil {
+			t.Fatalf("reach --of %s: status %d %q %q", of, first.status, first.stdout, first.stderr)
+		}
+	} else {
+		status, out, errText := codeRunOn(t, tables, "reach", "--of", of, "--limit", strconv.Itoa(limit))
+		if status != 0 || json.Unmarshal([]byte(out), &page) != nil {
+			t.Fatalf("reach --of %s: status %d %q %q", of, status, out, errText)
+		}
+	}
+	out := codeReachPage{Kind: page.Kind, Total: page.Total, Next: page.Next}
+	out.Reached = append(out.Reached, page.Reached...)
+	out.Discharges = append(out.Discharges, page.Discharges...)
+	for page.Next > 0 {
+		status, outText, errText := codeRunOn(t, tables, "reach", "--of", of, "--limit", strconv.Itoa(limit), "--offset", strconv.Itoa(page.Next))
+		if status != 0 || json.Unmarshal([]byte(outText), &page) != nil {
+			t.Fatalf("reach --of %s: status %d %q %q", of, status, outText, errText)
+		}
+		out.Reached = append(out.Reached, page.Reached...)
+		out.Total = page.Total
+		out.Next = page.Next
+	}
+	return out
+}
+
 // TestCodeAnswersAgreeWithTheTables: on example programs, `ergo code`
 // answers what the fact tables (internal/stage0/facts, held to the
 // checker by TestTablesAgreeWithScan) say, through the whole path: the
@@ -275,17 +408,7 @@ func agreeOnProgram(t *testing.T, a stage0front.Analysis, r *rand.Rand, perPacka
 			want = append(want, fmt.Sprintf("%s:%d:%d %s", name, line, col, ref.Site.Kind))
 		}
 		res = results[base+1]
-		status, out, errText = res.status, res.stdout, res.stderr
-		var page struct {
-			Sites []struct {
-				Symbol, File, Kind string
-				Line, Column       int
-			}
-			Total int
-		}
-		if status != 0 || json.Unmarshal([]byte(out), &page) != nil {
-			fail("references --of %s: status %d %q %q", h, status, out, errText)
-		}
+		page := collectReferencesPages(t, text, h, 1000, &res)
 		var got []string
 		for _, site := range page.Sites {
 			if site.Symbol != h {
@@ -327,18 +450,7 @@ func agreeOnProgram(t *testing.T, a stage0front.Analysis, r *rand.Rand, perPacka
 				}
 				continue
 			}
-			var calls struct {
-				Hops []struct {
-					Depth int
-					Call  struct {
-						From, To, File string
-						Line, Column   int
-					}
-				}
-			}
-			if status != 0 || json.Unmarshal([]byte(out), &calls) != nil {
-				fail("calls --of %s --direction %s: status %d %q %q", h, dir, status, out, errText)
-			}
+			calls := collectCallsPages(t, text, h, dir, 1000, &res)
 			var got []string
 			for _, hop := range calls.Hops {
 				c := hop.Call
@@ -553,6 +665,165 @@ func exportedBuiltin(info *check.Info, y *syntax.CallExpr) bool {
 	}
 	_, ok = pn.Pkg.ReExports()[sel.Sel.Name].(*check.Builtin)
 	return ok
+}
+
+// TestCodePaginationCollectsAllPages: the collectors above page past the
+// first page. On testdata/code/reach, for a symbol with at least three
+// references, calls and reached functions (the smallest such, so the
+// pages stay few), collecting at limit 2 gives exactly the limit-1000
+// answer. Mutant code-test-stops-at-first-page
+// (cmd/ergo/testdata/mutants.json), which stops a collector at its first
+// page, fails here; it runs in -short because the program is small.
+func TestCodePaginationCollectsAllPages(t *testing.T) {
+	dir, err := filepath.Abs("testdata/code/reach/cmd/reach")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := stage0front.CheckDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := codeJSON(t, a)
+	ct := codeTablesOf(a)
+	seen := map[string]bool{}
+	var handles []string
+	add := func(h string) {
+		if h != "" && !seen[h] {
+			seen[h] = true
+			handles = append(handles, h)
+		}
+	}
+	subjectsSeen := map[string]bool{}
+	var subjects []string
+	addSubject := func(h string) {
+		if h != "" && !subjectsSeen[h] {
+			subjectsSeen[h] = true
+			subjects = append(subjects, h)
+		}
+	}
+	for _, p := range ct.Packages {
+		for _, d := range p.Decls {
+			add(d.Handle)
+			addSubject(d.Handle)
+		}
+		for _, n := range p.Needs {
+			addSubject(n.Capability)
+		}
+		for _, f := range p.Fails {
+			addSubject(f.Failure)
+		}
+		for _, c := range p.Calls {
+			for _, b := range c.Bound {
+				addSubject(b.Provider)
+				addSubject(b.Capability)
+			}
+		}
+	}
+	smallest := func(counts map[string]int) (string, int) {
+		best, bestN := "", 1<<30
+		for h, n := range counts {
+			if n >= 3 && n < bestN {
+				best, bestN = h, n
+			}
+		}
+		return best, bestN
+	}
+	refQueries := make([][]string, len(handles))
+	for i, h := range handles {
+		refQueries[i] = []string{"references", "--of", h, "--limit", "1000"}
+	}
+	refCounts := map[string]int{}
+	for i, r := range codeRunBatch(t, text, refQueries) {
+		if r.status != 0 {
+			continue
+		}
+		var pg codeRefPage
+		if json.Unmarshal([]byte(r.stdout), &pg) == nil {
+			refCounts[handles[i]] = len(pg.Sites)
+		}
+	}
+	refHandle, _ := smallest(refCounts)
+	type callKey struct{ handle, dir string }
+	callQueries := make([][]string, 0, len(handles)*2)
+	var callKeys []callKey
+	for _, h := range handles {
+		for _, dir := range []string{"out", "in"} {
+			callQueries = append(callQueries, []string{"calls", "--of", h, "--direction", dir, "--limit", "1000"})
+			callKeys = append(callKeys, callKey{h, dir})
+		}
+	}
+	callCounts := map[string]int{}
+	callDirs := map[string]string{}
+	for i, r := range codeRunBatch(t, text, callQueries) {
+		if r.status != 0 {
+			continue
+		}
+		var pg codeCallPage
+		if json.Unmarshal([]byte(r.stdout), &pg) == nil {
+			k := callKeys[i]
+			if len(pg.Hops) >= 3 {
+				callCounts[k.handle+"\x00"+k.dir] = len(pg.Hops)
+				callDirs[k.handle+"\x00"+k.dir] = k.dir
+			}
+		}
+	}
+	callPicked, _ := smallest(callCounts)
+	callHandle, callDir := "", ""
+	if i := strings.IndexByte(callPicked, 0); i >= 0 {
+		callHandle, callDir = callPicked[:i], callPicked[i+1:]
+	}
+	reachQueries := make([][]string, len(subjects))
+	for i, s := range subjects {
+		reachQueries[i] = []string{"reach", "--of", s, "--limit", "1000"}
+	}
+	reachCounts := map[string]int{}
+	for i, r := range codeRunBatch(t, text, reachQueries) {
+		if r.status != 0 {
+			continue
+		}
+		var pg codeReachPage
+		if json.Unmarshal([]byte(r.stdout), &pg) == nil {
+			reachCounts[subjects[i]] = len(pg.Reached)
+		}
+	}
+	reachHandle, _ := smallest(reachCounts)
+	if refHandle == "" || callHandle == "" || reachHandle == "" {
+		t.Fatalf("no symbol with at least three references, calls and reached functions: references %q, calls %q (%s), reach %q", refHandle, callHandle, callDir, reachHandle)
+	}
+	refWhole := collectReferencesPages(t, text, refHandle, 1000, nil)
+	refPaged := collectReferencesPages(t, text, refHandle, 2, nil)
+	if len(refWhole.Sites) < 3 || !slices.Equal(refPaged.Sites, refWhole.Sites) {
+		t.Errorf("references --of %s: limit 2 collected %d sites, limit 1000 %d", refHandle, len(refPaged.Sites), len(refWhole.Sites))
+	}
+	callWhole := collectCallsPages(t, text, callHandle, callDir, 1000, nil)
+	callPaged := collectCallsPages(t, text, callHandle, callDir, 2, nil)
+	if len(callWhole.Hops) < 3 || !slices.Equal(callPaged.Hops, callWhole.Hops) {
+		t.Errorf("calls --of %s --direction %s: limit 2 collected %d hops, limit 1000 %d", callHandle, callDir, len(callPaged.Hops), len(callWhole.Hops))
+	}
+	reachWhole := collectReachPages(t, text, reachHandle, 1000, nil)
+	reachPaged := collectReachPages(t, text, reachHandle, 2, nil)
+	// The reached functions and the discharges compared, sorted: a
+	// chain is any shortest chain (reachAgrees holds each step), and
+	// the index reach picks a different valid chain at different page
+	// sizes, so the chains themselves are not page-invariant.
+	reachKey := func(p codeReachPage) string {
+		var fns []string
+		for _, rc := range p.Reached {
+			fns = append(fns, rc.Function)
+		}
+		slices.Sort(fns)
+		var b strings.Builder
+		for _, fn := range fns {
+			fmt.Fprintf(&b, "%s;", fn)
+		}
+		for _, d := range p.Discharges {
+			fmt.Fprintf(&b, "%v;", d)
+		}
+		return b.String()
+	}
+	if len(reachWhole.Reached) < 3 || reachKey(reachPaged) != reachKey(reachWhole) {
+		t.Errorf("reach --of %s: limit 2 got %s, limit 1000 got %s", reachHandle, reachKey(reachPaged), reachKey(reachWhole))
+	}
 }
 
 // reachAgrees holds `ergo code reach` to the checker on the program a,
@@ -966,31 +1237,17 @@ func reachAgrees(t *testing.T, a stage0front.Analysis, text string, r *rand.Rand
 	for range min(3, len(all)) {
 		asked = append(asked, all[r.IntN(len(all))])
 	}
-	type reachPage struct {
-		Kind    string
-		Reached []struct {
-			Function string
-			Chain    []struct {
-				File         string
-				Line, Column int
-			}
-		}
-		Discharges []struct {
-			File         string
-			Line, Column int
-		}
-	}
-	pages := make([]reachPage, len(asked))
+	pages := make([]codeReachPage, len(asked))
 	reachQueries := make([][]string, len(asked))
 	for i, k := range asked {
 		reachQueries[i] = []string{"reach", "--of", k, "--limit", "1000"}
 	}
 	reachRes := codeRunBatch(t, text, reachQueries)
 	for i, k := range asked {
-		r := reachRes[i]
-		if r.status != 0 || json.Unmarshal([]byte(r.stdout), &pages[i]) != nil {
-			fail("reach --of %s: status %d %q %q", k, r.status, r.stdout, r.stderr)
+		if reachRes[i].status != 0 {
+			fail("reach --of %s: status %d %q %q", k, reachRes[i].status, reachRes[i].stdout, reachRes[i].stderr)
 		}
+		pages[i] = collectReachPages(t, text, k, 1000, &reachRes[i])
 	}
 	type symQuery struct {
 		of, fn string
