@@ -116,11 +116,11 @@
       "to": "\tfor i in 0..xs.Len()-1 {",
       "rule": "Count is how many elements of xs equal x.",
       "killers": [
-        "std/slices:law:CountIsTheFilterLength"
+        "std/slices:law:CountAddsOneForAnAppend"
       ],
       "anchor": {
         "tests": [
-          "std/slices:law:CountIsTheFilterLength"
+          "std/slices:law:CountAddsOneForAnAppend"
         ]
       }
     },
