@@ -248,3 +248,78 @@ law MatchArmsWidenVariantToUnion(n int) {
 	assert mainRunsTo(src, want)
 	true
 }
+
+// assertLitUnionSrc is the law's program: three failing asserts whose
+// operands are a unit union variant, a payload variant and a nested
+// slice, each operand a name so the harness writes its literal.
+let assertLitUnionSrc = "type Cause = NoCause{} | Report{Code int} | Fault{}\n\nfunc of(n int) Cause {\n\tif n > 0 {\n\t\treturn Report{Code: n}\n\t}\n\tFault\n}\n\nfunc Main(argc int) int {\n\targc\n}\n\ntest UnitVariantFails {\n\tlet a = of(0)\n\tassert a == NoCause\n}\n\ntest PayloadVariantFails {\n\tlet a = of(3)\n\tassert a == NoCause\n}\n\ntest NestedSliceFails {\n\tlet a = [][]bool{[]bool{true, false}}\n\tlet b = [][]bool{[]bool{false}}\n\tassert a == b\n}\n"
+
+// assertLitLower is asLitLower for the package src: the test named entry
+// lowered on the mounted std, its program or why it has none.
+func assertLitLower(src string, entry string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/strconv") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir strconv") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/strconv/strconv.ergo", asLitStd) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write strconv") }
+	let rows = Rows(asLitRows) catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return (option.None, "discover")
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return (option.None, "check")
+		}
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", entry, rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// AssertLitTextFormatsUnionsAndNestedSlices: 2026-12-11, an assert whose
+// operand is a union (compiler/cases' Cause) or a nested slice (a
+// [][]bool) was refused ("an operand of Cause", "a slice of []bool",
+// whose literal nb2 does not write yet). The Go route's litExpr writes
+// a union value as its variant's literal and a slice's element type
+// recursively (ergoType), so nb2 writes them too: a unit variant is bare
+// ("Fault"), a payload one is its record ("Report{Code: 3}"), and a
+// [][]bool is "[][]bool{[]bool{true, false}}". Mutants
+// fromcheck-assert-lit-union-wrong-tag and
+// fromcheck-assert-lit-nested-slice-prefix write another variant's
+// literal and drop a level of "[]".
+law AssertLitTextFormatsUnionsAndNestedSlices(a bool, b bool, tag int) {
+	let entries = []string{"UnitVariantFails", "PayloadVariantFails", "NestedSliceFails"}
+	let want = []string{"left Fault, right NoCause", "left Report{Code: 3}, right NoCause", "left [][]bool{[]bool{true, false}}, right [][]bool{[]bool{false}}"}
+	// The seeds give each run its values; every run reads every entry, so
+	// no seed can skip a case.
+	for i, entry in entries {
+		let (mp, err) = assertLitLower(assertLitUnionSrc, entry)
+		if err != "" {
+			return false
+		}
+		let prog = match mp {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return false
+		}
+		let msg = asLitMsg(prog)
+		if !strings.Contains(msg, want[i]) {
+			return false
+		}
+	}
+	true
+}
