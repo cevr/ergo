@@ -122,7 +122,18 @@ let RDefect = 2
 // Copied counts the value nodes the machine copies: a call's arguments
 // and a block's (CopySize each), and the elements a write or an append
 // copies.
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeAt int, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int }
+// The run queue's turns (fiber.ergo, schedule): main is the entry's
+// fiber, end the run's end once it has one; Waited counts the turns that
+// ended at a wait or a give-way (the nb2 command reads it: such a run has
+// no counted twin); turn is Steps when the running fiber's turn or
+// quantum began; waited and moved say whether the turn ended at a wait
+// and whether it changed what a waiter waits on; idle counts the turns in
+// a row that waited and changed nothing; resumed says the queue's head
+// goes on with its turn past a host operation. senders holds each queue
+// cell's waiting Pushes, oldest first ({N: ticket, Xs: [value]}), sent
+// each ticket's state (sentWaiting, sentTaken, sentRefused), running each
+// Set cell's members still running.
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeAt int, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
@@ -144,7 +155,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeAt: 0, hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeAt: 0, hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}}
 }
 
 // touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
@@ -236,6 +247,15 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 	let mut pc = at0
 	let mut pins = pinned
 	let mut ls = locals
+	// ticket is the waiting Push a retried instruction holds (kRetry).
+	let mut ticket = -1
+	if kk == kRetry {
+		ticket = wait.c
+		kk = kFresh
+	} else if kk == kGiven {
+		got = valueOf(wait.args[0])
+		kk = kHost
+	}
 	if kk != kFresh && kk != kIns && kk != kYield && kk != kHost {
 		let x = extStep(m, fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: wait}, got)
 		if x.Kind != RValue {
@@ -381,6 +401,43 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kHost), args: vs, name: ins.S}})
 				return kindOnly(rParked)
 			}
+			if fb.sched && (kx == kTaskGo || kx == kSetGo) && ins.S != "ergo_task_go" && ins.S != "ergo_set_go" {
+				// The body runs first, on a fiber of its own; this
+				// frame goes on with the start's value behind it.
+				let x = startTask(m, ins.S, vs)
+				if x.Kind == rParked {
+					push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kGiven), args: []V{x.V}}})
+					return kindOnly(rParked)
+				}
+				if x.Kind != RValue {
+					return x
+				}
+				if ins.D >= 0 {
+					ls[ins.D] = x.V
+				}
+				continue
+			}
+			if fb.sched && waits(ins.S) {
+				let w = waitOn(m, ins.S, vs, ticket) catch {
+				case Defect as d:
+					return defect(d.Msg)
+				}
+				ticket = -1
+				if w.Kind == rParked {
+					// The same instruction runs again on the fiber's next
+					// turn; a wait runs no instruction, so it costs no step.
+					m.Steps = m.Steps + 1
+					m.waited = true
+					push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: at, mark: mark, em: em, k: then{..thenOf(kRetry), c: w.Fail}})
+					return kindOnly(rParked)
+				}
+				if w.Kind == RValue {
+					if ins.D >= 0 {
+						ls[ins.D] = w.V
+					}
+					continue
+				}
+			}
 			let r = if kx == kYield {
 				unit()
 			} else if kx != kIns {
@@ -483,6 +540,10 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				enter(&ls, &m.Copied, f.LabelParams[ins.A], f.EdgeA[at])
 			}
 			pc = m.labels[fi][ins.A]
+			if pc <= at && givesWay(m, *fb) {
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
+				return kindOnly(rParked)
+			}
 		} else if op == mir.OBranch {
 			let yes = ls[ins.A].N != 0
 			if f.SSA {
@@ -493,6 +554,10 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				}
 			}
 			pc = if yes { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }
+			if pc <= at && givesWay(m, *fb) {
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
+				return kindOnly(rParked)
+			}
 		} else if op == mir.ORet {
 			return Result{Kind: RValue, V: if ins.A >= 0 { ls[ins.A] } else { unit() }, Fail: -1, Msg: "", Muts: mutsOut(f, ls, ins.Xs)}
 		} else if op == mir.OFail {

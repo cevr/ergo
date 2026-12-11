@@ -233,6 +233,12 @@ func run(prog mir.Program, result string, cores int) string needs fs.Files | io.
 	// touched for POLY: the host entry answers the program's host reads.
 	let (m, r) = interp.RunHost(prog, args, 100000000, cores)
 	let out = m.Out.String()
+	// A run whose fibers waited for each other or gave way has no counted
+	// twin: the counted interpreter runs a task where it starts and has no
+	// run queue (interp/rcfiber.ergo).
+	if m.Waited > 0 {
+		return "refused nb2 interp: tasks waited for each other; the counted interpreter has no run queue"
+	}
 	if !(r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ")) {
 		let rcp = rc.Insert(prog)
 		if prog.Funcs.Len() > 0 && prog.Funcs[0].SSA {

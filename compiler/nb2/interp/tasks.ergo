@@ -2,22 +2,24 @@ import compiler/nb2/mir
 import strconv
 
 // touched for MIR (POLY, the task runtime's cells; NB2-TASKS call-abi.md):
-// std/tasks' Set and std/task's Task on the single-task runtime, as
-// compiler/nativert/ergo_task.c runs them: a body runs where it is
-// started, as a frame of the starting fiber (fiber.ergo, extStep: Go, a
-// Set's Go and Transform), to completion, and a defect in it ends the run at once
-// with its own text. INTERIM LIMIT until the scheduler after NB-7a.
+// std/tasks' Set and std/task's Task. On the run queue (fiber.ergo,
+// startTask) ergo_task_spawn's and ergo_set_spawn's body runs first, on a
+// fiber of its own, and a join waits until it has ended; elsewhere (Call,
+// ergo_task_go, ergo_set_go, Transform) a body runs where it is started,
+// as a frame of the starting fiber (extStep), to completion. A defect in
+// a body ends the run at once with its own text.
 //
 // A Set's cell (plain interpreter): N 1 once closed, Xs the first failure
-// once one closed it. A Task's cell: N its tag (0 the value, 1 the
-// failure), Xs that value or failure, F 1.0 once its value moved out.
+// once one closed it (Machine.running counts its members still running).
+// A Task's cell: N its tag (0 the value, 1 the failure, taskRunning while
+// its fiber runs), Xs that value or failure, F 1.0 once its value moved out.
 //   ergo_set_new(descE, kind) h      ergo_set_go(h, body) int: 0 ran, 1 Closed
 //   ergo_set_wait(h) (int, E)        ergo_set_stop(h)     ergo_set_len(h) int
 //   ergo_task_go(body, descT, descE) h
 //   ergo_task_spawn and ergo_set_spawn: ergo_task_go's and ergo_set_go's
-//   words, run here as those (the body where it starts, until the
-//   interpreter runs tasks on its run queue); ergo_task_join(h) and
-//   ergo_set_join(h) do nothing, as every body has ended at its Go.
+//   words, the body on a fiber of its own; ergo_task_join(h) and
+//   ergo_set_join(h) wait for it on the run queue (waitOn) and do
+//   nothing here, where every body has ended.
 //   ergo_task_exit(h) (int, E)       ergo_task_value(h) T
 //   ergo_tasks_transform(descA, descB, xs, limit, f) (int, []B, E)
 
