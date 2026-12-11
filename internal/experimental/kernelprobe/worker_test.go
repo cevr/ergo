@@ -54,12 +54,12 @@ func TestWorkerHoldsOneLiveVM(t *testing.T) {
 	// later frame's seq below counts that frame. If this line drifts, the
 	// seqs in the wants drift with it; name the premise, not the wants.
 	first := strings.SplitN(text, "\n", 2)[0]
-	if wantFirst := `{"seq":1,"cell":"","type":"ready","session":"s"}`; first != wantFirst {
+	if wantFirst := `{"seq":1,"cell":"","type":"ready","session":"s","snapshot":true}`; first != wantFirst {
 		t.Errorf("premise: the first frame on open is %s (ready, seq 1), got %s:\n%s", wantFirst, first, text)
 	}
 	for _, want := range []string{
 		`{"seq":8,"cell":"c","type":"output","text":"table: #1\n"}`,
-		`{"seq":11,"cell":"b","type":"ended","status":"ok","value":15,"bindings":[],"lost":[]}`,
+		`{"seq":11,"cell":"b","type":"ended","status":"ok","value":15,"values":[15],"bindings":[],"lost":[]}`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the worker's frames lack %s:\n%s", want, text)

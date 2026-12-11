@@ -4,6 +4,7 @@ import maps
 import option
 import slices
 import strconv
+import strings
 
 // MaxOpenCalls is how many calls may wait unanswered at once, across the
 // session's cells (the contract's MAX_PENDING_CALLS); a call started past it
@@ -191,7 +192,7 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 		let sess = match r.Frames[0] {
 		case OpenFrame as o:
 			o.Session
-		case EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame:
+		case EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame, SnapshotFrame, RestoreFrame:
 			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: "replay frames must begin with open"})
 			return (withHistory(n, f), out, false)
 		}
@@ -204,11 +205,30 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 			case ReplayFrame:
 				let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "frame", Message: "nested replay frame"})
 				return (withHistory(n, f), out, false)
-			case OpenFrame, EvalFrame, ResultFrame, CutFrame, CloseFrame:
+			case OpenFrame, EvalFrame, ResultFrame, CutFrame, CloseFrame, SnapshotFrame, RestoreFrame:
 			}
 		}
 		let (n, _) = replayInto(r.Frames)
 		let out = []Frame{Frame{Seq: n.Seq, Cell: "", Event: Replayed{Session: sess, Bindings: n.Bindings, Open: openIDs(n)}}}
+		(n, out, false)
+	case SnapshotFrame:
+		if !s.Opened {
+			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "session", Message: "no session is open"})
+			return (withHistory(n, f), out, false)
+		}
+		let snap = VM.Snapshot()
+		let (n, out) = emit(withHistory(s, f), []Frame{}, "", Stored{Bindings: snap.Bindings, Omitted: snap.Omitted})
+		(n, out, false)
+	case RestoreFrame as r:
+		// A restore is legal between ready and the first cell; any other
+		// time it is the session's refusal, as an eval before open is.
+		if !s.Opened || ranACell(s) {
+			let msg = if s.Opened { "a restore comes only before the first cell" } else { "no session is open" }
+			let (n, out) = emit(s, []Frame{}, "", Refused{Kind: "session", Message: msg})
+			return (withHistory(n, f), out, false)
+		}
+		let names = VM.Restore(r.Bindings)
+		let (n, out) = emit(addBindings(withHistory(s, f), names), []Frame{}, "", Restored{Names: names})
 		(n, out, false)
 	case CloseFrame:
 		(withHistory(s, f), []Frame{}, true)
@@ -256,12 +276,25 @@ func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) need
 		}
 		(n, out)
 	case StopEnded as e:
-		emit(dropCell(addBindings(n, e.Bindings), cell), out, cell, Ended{Ok: true, Value: e.Value, Bindings: e.Bindings, Lost: []string{}})
+		let first = if e.Values.Len() > 0 { e.Values[0] } else { json.Null }
+		emit(dropCell(addBindings(n, e.Bindings), cell), out, cell, Ended{Ok: true, Value: first, Values: e.Values, Bindings: e.Bindings, Lost: []string{}})
 	case StopFailed as e:
-		emit(dropCell(addBindings(n, e.Bindings), cell), out, cell, Ended{Ok: false, Value: json.Str{Value: e.Message}, Bindings: e.Bindings, Lost: []string{}})
+		emit(dropCell(addBindings(n, e.Bindings), cell), out, cell, Ended{Ok: false, Value: json.Str{Value: e.Message}, Values: []json.Value{}, Bindings: e.Bindings, Lost: []string{}})
 	case StopFault as f:
-		emit(dropCell(n, cell), out, cell, Ended{Ok: false, Value: json.Str{Value: "WorkerFault: the VM answered " + f.State}, Bindings: []string{}, Lost: []string{}})
+		emit(dropCell(n, cell), out, cell, Ended{Ok: false, Value: json.Str{Value: "WorkerFault: the VM answered " + f.State}, Values: []json.Value{}, Bindings: []string{}, Lost: []string{}})
 	}
+}
+
+// ranACell reports whether the session has had a cell.
+func ranACell(s State) bool {
+	for f in s.History {
+		match f {
+		case EvalFrame:
+			return true
+		case OpenFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
+		}
+	}
+	false
 }
 
 // send names the call, opens it and writes its frame.
@@ -362,7 +395,7 @@ law ACallIsWrittenBeforeTheCellCanEnd(k int where 0 <= k && k <= 3, v int) {
 		let waits = id != "" && !endsIn(f1, "c") && isOpenCell(s1, "c")
 		let value json.Value = json.IntNumber(int64(v))
 		let (s2, f2) = feed(s1, ResultFrame{Call: id, Ok: true, Value: value, Error: ""})
-		waits && f2.Len() == 2 && f2[0].Seq > f1[f1.Len()-1].Seq && Line(f2[1]) == Line(Frame{Seq: f2[1].Seq, Cell: "c", Event: Ended{Ok: true, Value: value, Bindings: []string{}, Lost: []string{}}}) && !isOpenCell(s2, "c")
+		waits && f2.Len() == 2 && f2[0].Seq > f1[f1.Len()-1].Seq && Line(f2[1]) == Line(Frame{Seq: f2[1].Seq, Cell: "c", Event: Ended{Ok: true, Value: value, Values: []json.Value{value}, Bindings: []string{}, Lost: []string{}}}) && !isOpenCell(s2, "c")
 	}
 }
 
@@ -433,7 +466,7 @@ law AnOpenAnswersWithReadyFirst(k int where 0 <= k && k <= 3, before int where 0
 }
 
 // AFrameNumberNeverSkips: whatever the host sends (lines that are no frame,
-// cells that call, end or fail, results, cuts), the frames the worker writes
+// cells that call, end or fail, results, cuts, snapshots, restores), the frames the worker writes
 // are numbered 1, 2, 3, ... with no gap.
 law AFrameNumberNeverSkips(picks []int) {
 	with context { VM: NewScripted() } {
@@ -460,12 +493,139 @@ law AFrameNumberNeverSkips(picks []int) {
 	}
 }
 
+// ASnapshotNamesEveryGlobalOnce: after any cells, a snapshot names every
+// global the session bound exactly once, kept or omitted and never both; a
+// restore of what it kept into a fresh worker defines exactly the names it
+// reports (a binding it cannot read is not among them), each with the value
+// it had; and the frames of both workers are numbered without a gap.
+law ASnapshotNamesEveryGlobalOnce(picks []int) {
+	let vm = NewScripted()
+	let mut cells = []HostFrame{OpenFrame{Session: "s", Clock: 0, Seed: 1}}
+	for i in 0..picks.Len() {
+		cells = cells.Append(globalCell(picks[i], "c"+strconv.Itoa(i)))
+	}
+	cells = cells.Append(SnapshotFrame)
+	let (s1, f1) = runFrames(vm, NewState(), cells)
+	let stored = storedIn(f1)
+	let mut named = []string{}
+	for b in stored.Bindings {
+		named = named.Append(b.Name)
+	}
+	let kept = named
+	for o in stored.Omitted {
+		named = named.Append(o.Name)
+	}
+	let mut once = named.Len() == s1.Bindings.Len()
+	for g in s1.Bindings {
+		once = once && countOf(named, g) == 1
+	}
+	let bogus = Binding{Name: "bogus", Value: json.Str{Value: "not the VM's encoding"}}
+	let fresh = NewScripted()
+	let (s2, f2) = runFrames(fresh, NewState(), []HostFrame{OpenFrame{Session: "s", Clock: 0, Seed: 1}, RestoreFrame{Bindings: stored.Bindings.Append(bogus)}})
+	let reported = restoredIn(f2)
+	let mut same = slices.Equal(reported, kept) && slices.Equal(s2.Bindings, kept)
+	let mut probes = []HostFrame{}
+	for i in 0..kept.Len() {
+		probes = probes.Append(EvalFrame{Cell: "p" + strconv.Itoa(i), Code: "get " + kept[i], Tools: []string{}})
+	}
+	let (_, before) = runFrames(vm, s1, probes)
+	let (s4, after) = runFrames(fresh, s2, probes.Append(EvalFrame{Cell: "pb", Code: "get bogus", Tools: []string{}}))
+	for i in 0..kept.Len() {
+		let cell = "p" + strconv.Itoa(i)
+		same = same && endedValueOK(after, cell, endedRaw(before, cell))
+	}
+	once && same && endedFailed(after, "pb") && numbered(f1) && numbered(f2.Concat(after)) && s4.Opened
+}
+
+// globalCell is a cell that binds a global of one kind (data, a function, a
+// live handle, a value too deep or too large to keep) or fails.
+func globalCell(p int, cell string) HostFrame {
+	let k = if p < 0 { -(p + 1) } else { p }
+	let name = "g" + strconv.Itoa(k%4)
+	let code = match k % 7 {
+	case 0:
+		"set " + name + " " + strconv.Itoa(k)
+	case 1:
+		"set " + name + " {\"a\":[1,\"x\"," + strconv.Itoa(k) + "]}"
+	case 2:
+		"defun " + name
+	case 3:
+		"hold " + name
+	case 4:
+		"set " + name + " [[[[[[[[[[" + strconv.Itoa(k) + "]]]]]]]]]]"
+	case 5:
+		"set " + name + " \"" + strings.Repeat("x", ScriptedBytes()) + "\""
+	case _:
+		"fail boom"
+	}
+	EvalFrame{Cell: cell, Code: code, Tools: []string{}}
+}
+
+func storedIn(frames []Frame) Stored {
+	for f in frames {
+		match f.Event {
+		case Stored as s:
+			return s
+		case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, Ended, CutOut, Restored, Refused:
+		}
+	}
+	Stored{Bindings: []Binding{}, Omitted: []Omission{Omission{Name: "", Reason: OmitUnsupported}}}
+}
+
+func restoredIn(frames []Frame) []string {
+	for f in frames {
+		match f.Event {
+		case Restored as r:
+			return r.Names
+		case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, Ended, CutOut, Stored, Refused:
+		}
+	}
+	[]string{"no restored frame"}
+}
+
+func countOf(list []string, s string) int {
+	let mut n = 0
+	for x in list {
+		if x == s {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// numbered reports whether frames are numbered 1, 2, 3, ... with no gap.
+func numbered(frames []Frame) bool {
+	for i in 0..frames.Len() {
+		if frames[i].Seq != i+1 {
+			return false
+		}
+	}
+	true
+}
+
+func endedRaw(fs []Frame, cell string) string {
+	for f in fs {
+		if f.Cell == cell {
+			match f.Event {
+			case Ended as e:
+				return Raw(e.Value)
+			case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, CutOut, Stored, Restored, Refused:
+			}
+		}
+	}
+	""
+}
+
 func pickFrame(p int) HostFrame {
 	let k = if p < 0 { -(p + 1) } else { p }
 	let cell = "c" + strconv.Itoa(k%3)
-	match k % 7 {
+	match k % 9 {
 	case 0:
 		BadFrame{Reason: "not a frame"}
+	case 6:
+		SnapshotFrame
+	case 7:
+		RestoreFrame{Bindings: []Binding{Binding{Name: "r" + strconv.Itoa(k%3), Value: json.Object{Members: []json.Member{json.Member{Key: "v", Value: json.IntNumber(int64(k))}}}}}}
 	case 1:
 		EvalFrame{Cell: cell, Code: "call t", Tools: []string{"t"}}
 	case 2:
@@ -496,7 +656,7 @@ func isRefusal(f Frame) bool {
 	match f.Event {
 	case Refused:
 		true
-	case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, Ended, CutOut:
+	case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, Ended, CutOut, Stored, Restored:
 		false
 	}
 }
@@ -509,7 +669,7 @@ func callOf(frames []Frame, cell string) string {
 			if f.Cell == cell {
 				return c.ID
 			}
-		case Ready, Replayed, Started, Output, Settled, Yielded, Ended, CutOut, Refused:
+		case Ready, Replayed, Started, Output, Settled, Yielded, Ended, CutOut, Refused, Stored, Restored:
 		}
 	}
 	""
@@ -521,7 +681,7 @@ func endsIn(frames []Frame, cell string) bool {
 		let end = match f.Event {
 		case Ended:
 			true
-		case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, CutOut, Refused:
+		case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, CutOut, Refused, Stored, Restored:
 			false
 		}
 		if end && f.Cell == cell {
@@ -679,13 +839,13 @@ law AReplayFrameAnswersOnceAndRebuildsTheWorker(k int where 0 <= k && k <= 14, v
 			match rf.Frames[1] {
 			case BadFrame:
 				true
-			case OpenFrame, EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame:
+			case OpenFrame, EvalFrame, ResultFrame, CutFrame, ReplayFrame, CloseFrame, SnapshotFrame, RestoreFrame:
 				false
 			}
 		} else {
 			false
 		}
-	case OpenFrame, EvalFrame, ResultFrame, CutFrame, CloseFrame, BadFrame:
+	case OpenFrame, EvalFrame, ResultFrame, CutFrame, CloseFrame, BadFrame, SnapshotFrame, RestoreFrame:
 		false
 	}
 	let (sNested, outNested) = runFrames(NewScripted(), NewState(), []HostFrame{nestedFrame})
@@ -746,7 +906,7 @@ func settledCallIDs(fs []HostFrame) []string {
 		match f {
 		case ResultFrame as r:
 			ids = ids.Append(r.Call)
-		case OpenFrame, EvalFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame:
+		case OpenFrame, EvalFrame, CutFrame, ReplayFrame, CloseFrame, BadFrame, SnapshotFrame, RestoreFrame:
 		}
 	}
 	ids
@@ -758,7 +918,7 @@ func callOutIDs(fs []Frame) []string {
 		match f.Event {
 		case CallOut as c:
 			ids = ids.Append(c.ID)
-		case Ready, Replayed, Started, Output, Settled, Yielded, Ended, CutOut, Refused:
+		case Ready, Replayed, Started, Output, Settled, Yielded, Ended, CutOut, Refused, Stored, Restored:
 		}
 	}
 	ids
@@ -780,7 +940,7 @@ func noCallOutIn(fs []Frame, ids []string) bool {
 			if slices.Contains(ids, c.ID) {
 				return false
 			}
-		case Ready, Replayed, Started, Output, Settled, Yielded, Ended, CutOut, Refused:
+		case Ready, Replayed, Started, Output, Settled, Yielded, Ended, CutOut, Refused, Stored, Restored:
 		}
 	}
 	true
@@ -792,7 +952,7 @@ func endedValueOK(fs []Frame, cell string, wantJSON string) bool {
 			match f.Event {
 			case Ended as e:
 				return e.Ok && Raw(e.Value) == wantJSON
-			case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, CutOut, Refused:
+			case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, CutOut, Refused, Stored, Restored:
 			}
 		}
 	}
@@ -805,7 +965,7 @@ func endedFailed(fs []Frame, cell string) bool {
 			match f.Event {
 			case Ended as e:
 				return !e.Ok
-			case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, CutOut, Refused:
+			case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, CutOut, Refused, Stored, Restored:
 			}
 		}
 	}
