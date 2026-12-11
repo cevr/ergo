@@ -493,8 +493,10 @@ func confinedText(f func() string fails Denied) string {
 // primitive to its Go twin). The laws below hold each body equal to its Go
 // binding on the Go route.
 
-// startBody is ExecStart's native body: c started on the host (the row's
-// acquire attribute registers its release on the caller's exit).
+// startBody is ExecStart's native body: c started on the host. The row
+// has no acquire attribute: Go's ExecStart registers no release on its
+// caller's frame, the Running's owner releases it (Close, Stop), and the
+// handle's last drop ends the program as Close does.
 func startBody(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) Running fails NotFound | Denied | Failed needs os.Ambient {
 	try startVia("", false, name, args, env, dir, stdin, grace, outKind, outPath, outAppend, errKind, errPath, errAppend, func(root string, interactive bool, g duration, req string) (Running, int, int, int, string) { rawStart(root, interactive, g, req) })
 }

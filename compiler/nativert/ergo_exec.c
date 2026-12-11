@@ -1614,7 +1614,12 @@ void ergo_exec_running_drop_payload(void *h) {
    failure's kind is Spawn's (1, 2, 3 the command; 4 the start's errno; 5
    a sink's file, which the sink; 7 ToStdout for standard output) or 8 the
    sandbox's step: which its step times 256 plus its argument. */
-ErgoExecStart ergo_exec_start(const uint8_t *root, int64_t rn, bool interactive, int64_t grace, const uint8_t *p, int64_t n) {
+/* req is a string by value: past the four argument registers its words
+   take, System V passes it whole on the stack, as nb2's emitter does (a
+   string that does not fit the registers left goes whole on the stack). */
+ErgoExecStart ergo_exec_start(const uint8_t *root, int64_t rn, bool interactive, int64_t grace, ErgoStr req) {
+    const uint8_t *p = req.ptr;
+    int64_t n = req.len;
     ErgoExecStart res;
     __builtin_memset(&res, 0, sizeof res);
     res.text = ergo_host_text((const uint8_t *)"", 0);

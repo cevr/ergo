@@ -267,10 +267,10 @@ github.com/cevr/ergo/runtime/v1/exec.Running.Lines	exec	linesBody
 github.com/cevr/ergo/runtime/v1/exec.Running.Chunks	exec	chunksBody
 github.com/cevr/ergo/runtime/v1/exec.Running.WriteStdin	exec	writeStdinBody
 github.com/cevr/ergo/runtime/v1/exec.Running.CloseStdin	exec	closeStdinBody
-github.com/cevr/ergo/runtime/v1/exec.ExecStart	exec	startBody	acquire ergo_exec_running_close
-github.com/cevr/ergo/runtime/v1/exec.ExecStartIn	exec	startInBody	acquire ergo_exec_running_close
-github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive	exec	startInteractiveBody	acquire ergo_exec_running_close
-github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractiveIn	exec	startInteractiveInBody	acquire ergo_exec_running_close
+github.com/cevr/ergo/runtime/v1/exec.ExecStart	exec	startBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStartIn	exec	startInBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive	exec	startInteractiveBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractiveIn	exec	startInteractiveInBody
 github.com/cevr/ergo/runtime/v1/exec.ExecReplay	exec	replayBody
 github.com/cevr/ergo/runtime/v1/exec.ExecHostStart	c	ergo_exec_start	string,bool,int64,string	h,int,int,int,string
 github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningNext	c	ergo_exec_running_next	h	string,bool,bool

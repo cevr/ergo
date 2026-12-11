@@ -129,7 +129,8 @@ int main(void) {
             }
         }
         if (strcmp(op, "start") == 0) {
-            ErgoExecStart s = ergo_exec_start(arg[0], argn[0], is1(1), num(2), arg[3], argn[3]);
+            ErgoStr req = {arg[3], argn[3]};
+            ErgoExecStart s = ergo_exec_start(arg[0], argn[0], is1(1), num(2), req);
             cur = rd = keep(s.h);
             printf("S %lld %lld %lld", (long long)s.kind, (long long)s.errnum, (long long)s.which);
             put_text(s.text);

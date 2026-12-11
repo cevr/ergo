@@ -809,7 +809,7 @@ typedef struct {
     int64_t kind, errnum, which;
     ErgoStr text;
 } ErgoExecStart;
-ErgoExecStart ergo_exec_start(const uint8_t *root, int64_t rn, bool interactive, int64_t grace, const uint8_t *p, int64_t n);
+ErgoExecStart ergo_exec_start(const uint8_t *root, int64_t rn, bool interactive, int64_t grace, ErgoStr req);
 void *ergo_exec_replay(const ErgoStr *texts, int64_t tn, int64_t tc, const int64_t *errs, int64_t en, int64_t ec, int64_t status, bool caller);
 typedef struct {
     ErgoStr text;
