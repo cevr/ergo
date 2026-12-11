@@ -6,6 +6,7 @@
 // is the operation type VM (vm.ergo), which a binary binds.
 
 import json
+import option
 import strconv
 import strings
 
@@ -54,7 +55,7 @@ func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 		return OpenFrame{Session: text(member(o, "session")), Clock: integer(member(o, "clock")), Seed: integer(member(o, "seed")), HeapBytes: heapLimit(member(o, "limits"))}
 	}
 	if t == "eval" {
-		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools")), Given: Given{ComputeMs: computeLimit(member(o, "limits"))}}
+		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools")), Given: Given{ComputeMs: computeLimit(member(o, "limits")), Tools: listingOf(member(o, "tools")), Withheld: withheldOf(member(o, "withheld"))}}
 	}
 	if t == "result" {
 		return ResultFrame{Call: text(member(o, "call")), Ok: truth(member(o, "ok")), Value: member(o, "value"), Error: text(member(o, "error"))}
@@ -239,6 +240,49 @@ func toolIDs(v json.Value) []string {
 			match item {
 			case json.Object as o:
 				out = out.Append(text(member(o, "id")))
+			case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+			}
+		}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+	}
+	out
+}
+
+// listingOf is a tool listing ([{id, description, input?}]) as the host
+// sent it, in its order; an input that is absent or null is none.
+func listingOf(v json.Value) []Tool {
+	let mut out = []Tool{}
+	for o in objects(v) {
+		let raw = member(o, "input")
+		let input = match raw {
+		case json.Null:
+			option.None
+		case json.Boolean, json.Num, json.Str, json.Array, json.Object:
+			option.Some[json.Raw]{Value: json.ParseRaw(raw)}
+		}
+		out = out.Append(Tool{ID: text(member(o, "id")), Description: text(member(o, "description")), Input: input})
+	}
+	out
+}
+
+// withheldOf is the tools an eval says its agent is denied ([{id, reason}]).
+func withheldOf(v json.Value) []Withheld {
+	let mut out = []Withheld{}
+	for o in objects(v) {
+		out = out.Append(Withheld{ID: text(member(o, "id")), Reason: text(member(o, "reason"))})
+	}
+	out
+}
+
+// objects is the objects of a JSON array, in order; anything else has none.
+func objects(v json.Value) []json.Object {
+	let mut out = []json.Object{}
+	match v {
+	case json.Array as a:
+		for item in a.Items {
+			match item {
+			case json.Object as o:
+				out = out.Append(o)
 			case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 			}
 		}

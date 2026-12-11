@@ -1450,7 +1450,10 @@ struct kp_session {
     int64_t next_call = 0;
     // left is the nanoseconds of compute the cell has left (-1: no bound),
     // ms the bound its start was given.
-    struct Cell { lua_State* T; int ref; std::vector<std::string> bound; int64_t left = -1; int64_t ms = 0; };
+    // A cell's listing: whether its eval gave one (listed), the tools and
+    // the withheld tools as the eval gave them, and the Lua table l_listing
+    // made of them at the cell's first use (listing_ref, freed with the cell).
+    struct Cell { lua_State* T; int ref; std::vector<std::string> bound; int64_t left = -1; int64_t ms = 0; bool listed = false; JsonVal tools = JsonVal::make_arr(); JsonVal withheld = JsonVal::make_arr(); int listing_ref = LUA_NOREF; };
     std::map<std::string, Cell> cells;
     lua_State* running = nullptr; // the cell thread being resumed, if any
     std::string running_cell;
@@ -1739,13 +1742,39 @@ int l_cellkey(lua_State* L) {
     return 1;
 }
 
+// l_listing is the running cell's listing, { tools = {...}, withheld =
+// {...} } as its eval gave them, one table per cell made at its first use;
+// nil when no cell runs or the cell's eval gave no listing (every name is
+// then a call, as before listings reached the VM).
+int l_listing(lua_State* L) {
+    kp_session* s = session_of(L);
+    auto it = s->cells.find(s->running_cell);
+    if (!s->running || it == s->cells.end() || !it->second.listed) {
+        lua_pushnil(L);
+        return 1;
+    }
+    if (it->second.listing_ref != LUA_NOREF) {
+        lua_getref(L, it->second.listing_ref);
+        return 1;
+    }
+    lua_createtable(L, 0, 2);
+    push_json(L, it->second.tools);
+    lua_setfield(L, -2, "tools");
+    push_json(L, it->second.withheld);
+    lua_setfield(L, -2, "withheld");
+    it->second.listing_ref = lua_ref(L, -1);
+    it->second.tools = JsonVal::make_arr();
+    it->second.withheld = JsonVal::make_arr();
+    return 1;
+}
+
 // The prelude: tools.NAME(args) starts a call and waits for it; tools.start.NAME
 // starts one and returns its handle; tools.all(handles) and tools.await(handle)
 // wait. The runner runs a cell's chunk, then settles every call the cell
 // started, and ends on every value it returned, in order, with each handle
 // in them replaced by the call's result.
 const char* SESSION_PRELUDE = R"lua(
-local yieldwait, startcall, take, cellkey = ...
+local yieldwait, startcall, take, cellkey, listing = ...
 local Handle = {}
 local byCell = {}
 local function start(name, mode, ...)
@@ -1783,9 +1812,106 @@ local function valueOf(h)
     if not h.ok then error(h.value, 0) end
     return h.value
 end
+-- The cell's listing (l_listing), with what the prelude reads of it made at
+-- its first use and kept on it: ids (id -> tool), prefix (each proper
+-- prefix of a dotted id), reasons (withheld id -> reason) and told (the
+-- listing's paths, sorted, or none). nil: the eval gave no listing, and
+-- every name is a call, as before listings reached the VM.
+local ROOT = { list = true, docs = true, all = true, await = true, start = true, map = true }
+local KEYWORDS = {}
+for _, k in ipairs({ "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while" }) do KEYWORDS[k] = true end
+local function quote(s)
+    return '"' .. (string.gsub(s, '[\\"]', '\\%0')) .. '"'
+end
+-- toolPath is the source that reaches id: tools.read, tools.handles.get,
+-- tools["x-y"], or tools("list") for an id under a name tools keeps.
+local function toolPath(id)
+    if ROOT[string.match(id, "^[^.]*")] then return "tools(" .. quote(id) .. ")" end
+    local out = "tools"
+    for name in string.gmatch(id .. ".", "([^.]*)%.") do
+        if string.match(name, "^[A-Za-z_][A-Za-z0-9_]*$") and not KEYWORDS[name] then
+            out = out .. "." .. name
+        else
+            out = out .. "[" .. quote(name) .. "]"
+        end
+    end
+    return out
+end
+local function listed()
+    local L = listing()
+    if L == nil or L.ids ~= nil then return L end
+    local ids, prefix, reasons, paths = {}, {}, {}, {}
+    for _, t in ipairs(L.tools or {}) do
+        if type(t) == "table" and type(t.id) == "string" then
+            ids[t.id] = t
+            paths[#paths + 1] = toolPath(t.id)
+            local p = string.match(t.id, "^(.*)%.[^.]*$")
+            while p do
+                prefix[p] = true
+                p = string.match(p, "^(.*)%.[^.]*$")
+            end
+        end
+    end
+    for _, w in ipairs(L.withheld or {}) do
+        if type(w) == "table" and type(w.id) == "string" and reasons[w.id] == nil then
+            reasons[w.id] = type(w.reason) == "string" and w.reason or ""
+        end
+    end
+    table.sort(paths)
+    L.ids, L.prefix, L.reasons = ids, prefix, reasons
+    L.told = #paths > 0 and table.concat(paths, ", ") or "none"
+    return L
+end
+-- unknown raises why the cell has no tool id, in Bun's words.
+local function unknown(L, id)
+    local reason = L and L.reasons[id]
+    local words = toolPath(id) .. " is not a tool here"
+    if reason then words = toolPath(id) .. " is not offered to this agent: " .. (string.gsub(reason, "%.$", "")) end
+    error(words .. ". Tools: " .. (L and L.told or "none"), 0)
+end
+local function caller(id, mode)
+    if mode == "start" then return function(...) return start(id, "start", ...) end end
+    return function(...)
+        local h = start(id, "await", ...)
+        await({ h })
+        return valueOf(h)
+    end
+end
+-- reach is what tools.<path> holds: a tool's call; a node for a proper
+-- prefix of a dotted id, whose members go on along the path and which calls
+-- the id when the path is one too; anything else fails here, naming it.
+local function reach(path, mode)
+    local L = listed()
+    if L == nil then return caller(path, mode) end
+    if L.prefix[path] then
+        return setmetatable({}, {
+            __index = function(_, key)
+                if type(key) ~= "string" then return nil end
+                return reach(path .. "." .. key, mode)
+            end,
+            __call = function(_, ...)
+                if L.ids[path] then return caller(path, mode)(...) end
+                local under = {}
+                for _, t in ipairs(L.tools) do
+                    if type(t) == "table" and type(t.id) == "string" and string.sub(t.id, 1, #path + 1) == path .. "." then under[#under + 1] = t.id end
+                end
+                error(toolPath(path) .. " is a namespace. Its tools: " .. table.concat(under, ", "), 0)
+            end,
+        })
+    end
+    if L.ids[path] then return caller(path, mode) end
+    unknown(L, path)
+end
+local function copy(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, x in pairs(v) do out[k] = copy(x) end
+    return out
+end
 local tools = setmetatable({
     start = setmetatable({}, { __index = function(_, name)
-        return function(...) return start(name, "start", ...) end
+        if type(name) ~= "string" then return nil end
+        return reach(name, "start")
     end }),
     all = function(hs)
         await(hs)
@@ -1797,13 +1923,43 @@ local tools = setmetatable({
         await({ h })
         return valueOf(h)
     end,
-}, { __index = function(_, name)
-    return function(...)
-        local h = start(name, "await", ...)
-        await({ h })
-        return valueOf(h)
-    end
-end })
+    list = function()
+        local L = listed()
+        local out = {}
+        for _, t in ipairs(L and L.tools or {}) do
+            if type(t) == "table" and type(t.id) == "string" then out[#out + 1] = { id = t.id, description = t.description } end
+        end
+        return out
+    end,
+    docs = setmetatable({
+        -- The host answers docs.search with its search of the cell's
+        -- listing: the call no tool has, which the worker lets leave.
+        search = function(query, limit)
+            local args = { query = query == nil and "" or tostring(query) }
+            if type(limit) == "number" then args.limit = limit end
+            local h = start("docs.search", "await", args)
+            await({ h })
+            return valueOf(h)
+        end,
+    }, { __call = function(_, name)
+        local id = tostring(name)
+        local L = listed()
+        local t = L and L.ids[id]
+        if not t then unknown(L, id) end
+        return { name = t.id, description = t.description, input = copy(t.input) }
+    end }),
+}, {
+    __index = function(_, name)
+        if type(name) ~= "string" then return nil end
+        return reach(name, "await")
+    end,
+    __call = function(_, name)
+        local id = tostring(name)
+        local L = listed()
+        if L and not L.ids[id] then unknown(L, id) end
+        return caller(id, "await")
+    end,
+})
 local function resolve(v, seen)
     if getmetatable(v) == Handle then return v.value end
     if type(v) ~= "table" or seen[v] then return v end
@@ -2193,6 +2349,7 @@ void drop_cell(kp_session* s, const std::string& cell) {
     auto it = s->cells.find(cell);
     if (it == s->cells.end()) return;
     lua_unref(s->L, it->second.ref);
+    if (it->second.listing_ref != LUA_NOREF) lua_unref(s->L, it->second.listing_ref);
     s->cells.erase(it);
 }
 
@@ -2437,7 +2594,8 @@ int l_session_init(lua_State* L) {
         lua_pushcfunction(L, l_startcall, "startcall");
         lua_pushcfunction(L, l_take, "take");
         lua_pushcfunction(L, l_cellkey, "cellkey");
-        lua_call(L, 4, 3);
+        lua_pushcfunction(L, l_listing, "listing");
+        lua_call(L, 5, 3);
         s->handle_ref = lua_ref(L, -1);
         lua_pop(L, 1);
         s->runner_ref = lua_ref(L, -1);
@@ -2528,6 +2686,15 @@ char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t co
         if (ms != given.obj.end() && ms->second.kind == JsonVal::JNum && ms->second.n >= 1 && ms->second.n <= 9e12 && std::floor(ms->second.n) == ms->second.n) {
             s->cells[id].ms = static_cast<int64_t>(ms->second.n);
             s->cells[id].left = s->cells[id].ms * 1000000;
+        }
+        // Its listing: {"tools":[{id, description, input?}...]} and
+        // {"withheld":[{id, reason}...]}; a given without tools gives none.
+        auto tools = given.obj.find("tools");
+        if (tools != given.obj.end() && tools->second.kind == JsonVal::JArr) {
+            s->cells[id].listed = true;
+            s->cells[id].tools = std::move(tools->second);
+            auto withheld = given.obj.find("withheld");
+            if (withheld != given.obj.end() && withheld->second.kind == JsonVal::JArr) s->cells[id].withheld = std::move(withheld->second);
         }
     }
     lua_getref(T, s->runner_ref);

@@ -58,11 +58,20 @@ type VM {
 
 // Given is what the host gives a cell with its eval, one record so that a
 // later bound is a member, never a parameter: the milliseconds of compute it
-// may use (0: no bound), charged only while it runs.
-type Given { ComputeMs int }
+// may use (0: no bound), charged only while it runs; the tools it may call,
+// in the host's order; and the tools its agent is denied, each with why.
+type Given { ComputeMs int, Tools []Tool, Withheld []Withheld }
 
-// NothingGiven is a cell given no bound.
-func NothingGiven() Given { Given{ComputeMs: 0} }
+// Tool is one tool of a cell's listing: its id, its words and, when the host
+// gave it, its input's JSON Schema as the text it came in.
+type Tool { ID string, Description string, Input option.Option[json.Raw] }
+
+// Withheld is a tool the cell's agent is denied, and the reason its rules
+// give.
+type Withheld { ID string, Reason string }
+
+// NothingGiven is a cell given no bound and no tool.
+func NothingGiven() Given { Given{ComputeMs: 0, Tools: []Tool{}, Withheld: []Withheld{}} }
 
 // Stop is how a cell stopped and the text it printed before.
 type Stop { Output []string, How Stopped }
