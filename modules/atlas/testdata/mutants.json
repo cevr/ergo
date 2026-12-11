@@ -5439,6 +5439,38 @@
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerKeepsNoHostFrame"
       ]
+    },
+    {
+      "name": "atlas-kernel-cell-calls-have-no-limit",
+      "origin": "ATLAS-KERNEL-CELL-MAKES-AT-MOST-4096-CALLS",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\t\t} else if maps.GetOr(n.Made, cell, 0) >= MaxCallsPerCell() {\n",
+      "to": "\t\t\t} else if false {\n",
+      "rule": "A cell makes at most MaxCallsPerCell (4096) calls; a call past them is settled as a failure in the cell and never reaches the host.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ACellMakesAtMostMaxCallsPerCell"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ACellMakesAtMostMaxCallsPerCell"
+      ]
+    },
+    {
+      "name": "atlas-kernel-cell-call-count-outlives-its-cell",
+      "origin": "ATLAS-KERNEL-CELL-MAKES-AT-MOST-4096-CALLS",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\tn.Made = s.Made.Delete(cell)\n",
+      "to": "",
+      "rule": "A cell's count of calls goes with the cell: a new cell of the same name starts at zero.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ACellMakesAtMostMaxCallsPerCell"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ACellMakesAtMostMaxCallsPerCell"
+      ]
     }
   ]
 }
