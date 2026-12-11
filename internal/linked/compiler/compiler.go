@@ -604,7 +604,7 @@ func strings__TrimSpace(s string) string {
 //line compiler.go:578
 
 func strings__ToLower(s string) string {
-	/*line std/strings/strings.ergo:61:32*/ return go__strings.ToLower(s)
+	/*line std/strings/strings.ergo:104:32*/ return go__strings.ToLower(s)
 }
 
 //line compiler.go:580
@@ -614,7 +614,7 @@ func ergo__textergo__BadCommand(v ergo__BadCommand) string {
 }
 
 func strings__Slice_2(s string, i int, j int) string {
-	/*line std/strings/strings.ergo:88:44*/ return ergo.StringsSlice(s, i, j)
+	/*line std/strings/strings.ergo:131:44*/ return ergo.StringsSlice(s, i, j)
 }
 
 //line compiler.go:586
@@ -645,20 +645,20 @@ func ergo__CloneWordOptions(v compiler_slint__WordOptions) compiler_slint__WordO
 }
 
 func slices__Transform[T any, U any](env *ergo__Env, xs []T, f func(*ergo__Env, T) (U, error)) ([]U, error) {
-	/*line std/slices/slices.ergo:712:1*/ env.task.Check()
-	/*line std/slices/slices.ergo:713:1*/ return collections__Map[T, U](env, xs, f)
+	/*line std/slices/slices.ergo:724:1*/ env.task.Check()
+	/*line std/slices/slices.ergo:725:1*/ return collections__Map[T, U](env, xs, f)
 }
 
 //line compiler.go:615
 
 func ergo__slices__TransformKnown[T any, U any](env *ergo__Env, xs []T, f func(T) U) ([]U, error) {
-	/*line std/slices/slices.ergo:713:1*/ {
-		/*line std/slices/slices.ergo:713:1*/ out_inls0 := []U{}
-		/*line std/slices/slices.ergo:713:1*/ for _, x_inls0 := range xs {
-			/*line std/slices/slices.ergo:713:1*/ out_inls0 = append(out_inls0, f(x_inls0))
-			/*line std/slices/slices.ergo:713:1*/ env.task.Check()
+	/*line std/slices/slices.ergo:725:1*/ {
+		/*line std/slices/slices.ergo:725:1*/ out_inls0 := []U{}
+		/*line std/slices/slices.ergo:725:1*/ for _, x_inls0 := range xs {
+			/*line std/slices/slices.ergo:725:1*/ out_inls0 = append(out_inls0, f(x_inls0))
+			/*line std/slices/slices.ergo:725:1*/ env.task.Check()
 		}
-		/*line std/slices/slices.ergo:713:1*/ return out_inls0, nil
+		/*line std/slices/slices.ergo:725:1*/ return out_inls0, nil
 	}
 }
 
@@ -1005,13 +1005,13 @@ func ergo__CloneStore(v compiler_scheck_sstore__Store) compiler_scheck_sstore__S
 }
 
 func slices__Repeat_1[T any](xs []T, n int) []T {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[T](slices.Clip[[]T, T](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[T](slices.Clip[[]T, T](xs), n)
 }
 
 //line compiler.go:937
 
 func slices__RepeatMono_i2515107422(xs []int, n int) []int {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[int](slices.Clip[[]int, int](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[int](slices.Clip[[]int, int](xs), n)
 }
 
 //line compiler.go:939
@@ -1213,7 +1213,7 @@ func ergo__textcompiler_slint__BadConfig(v compiler_slint__BadConfig) string {
 }
 
 func slices__RepeatMono_i429781723(xs []uint8, n int) []uint8 {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[uint8](slices.Clip[[]uint8, uint8](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[uint8](slices.Clip[[]uint8, uint8](xs), n)
 }
 
 //line compiler.go:1088
@@ -1263,7 +1263,7 @@ type dense__Count[K any] struct {
 }
 
 func strings__LastIndex(s string, sub string) int {
-	/*line std/strings/strings.ergo:96:43*/ return go__strings.LastIndex(s, sub)
+	/*line std/strings/strings.ergo:139:43*/ return go__strings.LastIndex(s, sub)
 }
 
 //line compiler.go:1106
@@ -1276,7 +1276,7 @@ func strings__Fields(s string) []string {
 //line compiler.go:1108
 
 func strings__ReplaceAll(s string, old string, repl string) string {
-	/*line std/strings/strings.ergo:93:60*/ return go__strings.ReplaceAll(s, old, repl)
+	/*line std/strings/strings.ergo:136:60*/ return go__strings.ReplaceAll(s, old, repl)
 }
 
 //line compiler.go:1110
@@ -1610,24 +1610,24 @@ type json__Text_1 interface {
 }
 
 func maps__GetOr[K comparable, V any](m map[K]V, k K, def V) V {
-	/*line std/maps/maps.ergo:38:1*/ v_1, ok := m[k]
-	/*line std/maps/maps.ergo:38:1*/ if ok {
-		/*line std/maps/maps.ergo:39:1*/ v_2 := option__Some[V]{Value: v_1}
-		/*line std/maps/maps.ergo:40:2*/ return v_2.Value
+	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
+	/*line std/maps/maps.ergo:47:1*/ if ok {
+		/*line std/maps/maps.ergo:48:1*/ v_2 := option__Some[V]{Value: v_1}
+		/*line std/maps/maps.ergo:49:2*/ return v_2.Value
 	} else {
-		/*line std/maps/maps.ergo:42:2*/ return def
+		/*line std/maps/maps.ergo:51:2*/ return def
 	}
 }
 
 //line compiler.go:1397
 
 func maps__GetOrMono_i1784119160(m map[string]bool, k string, def bool) bool {
-	/*line std/maps/maps.ergo:38:1*/ v_1, ok := m[k]
-	/*line std/maps/maps.ergo:38:1*/ if ok {
-		/*line std/maps/maps.ergo:39:1*/ v_2 := option__Some[bool]{Value: v_1}
-		/*line std/maps/maps.ergo:40:2*/ return v_2.Value
+	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
+	/*line std/maps/maps.ergo:47:1*/ if ok {
+		/*line std/maps/maps.ergo:48:1*/ v_2 := option__Some[bool]{Value: v_1}
+		/*line std/maps/maps.ergo:49:2*/ return v_2.Value
 	} else {
-		/*line std/maps/maps.ergo:42:2*/ return def
+		/*line std/maps/maps.ergo:51:2*/ return def
 	}
 }
 
@@ -1780,7 +1780,7 @@ func dense__ColOfMono_i2843391274(c dense__Col[compiler_ssyntax__Cmt, uint32], i
 //line compiler.go:1446
 
 func strings__IndexByte(s string, c uint8) int {
-	/*line std/strings/strings.ergo:71:39*/ return go__strings.IndexByte(s, c)
+	/*line std/strings/strings.ergo:114:39*/ return go__strings.IndexByte(s, c)
 }
 
 //line compiler.go:1448
@@ -1792,13 +1792,13 @@ func dense__CountIDAtMono_i1428406671(c dense__Count[compiler_ssyntax__Node], i 
 //line compiler.go:1450
 
 func slices__Slice_2[T any](xs []T, i int, j int) []T {
-	/*line std/slices/slices.ergo:621:42*/ return ergo.SlicesSlice[T](xs, i, j)
+	/*line std/slices/slices.ergo:633:42*/ return ergo.SlicesSlice[T](xs, i, j)
 }
 
 //line compiler.go:1452
 
 func slices__SliceMono_i848563180(xs []uint32, i int, j int) []uint32 {
-	/*line std/slices/slices.ergo:621:42*/ return ergo.SlicesSlice[uint32](xs, i, j)
+	/*line std/slices/slices.ergo:633:42*/ return ergo.SlicesSlice[uint32](xs, i, j)
 }
 
 //line compiler.go:1454
@@ -1822,7 +1822,7 @@ func slices__WithCapacityMono_i398550328(n int) []string {
 //line compiler.go:1460
 
 func strings__Contains(s string, sub string) bool {
-	/*line std/strings/strings.ergo:84:43*/ return go__strings.Contains(s, sub)
+	/*line std/strings/strings.ergo:127:43*/ return go__strings.Contains(s, sub)
 }
 
 //line compiler.go:1462
@@ -1833,11 +1833,11 @@ type strings__Halves struct {
 }
 
 func strings__Cut(s string, sep string) option__Option[strings__Halves] {
-	/*line std/strings/strings.ergo:138:1*/ i := strings__Index(s, sep)
-	/*line std/strings/strings.ergo:139:1*/ if i < 0 {
-		/*line std/strings/strings.ergo:140:2*/ return option__Option[strings__Halves]{}.of1(option__None{})
+	/*line std/strings/strings.ergo:181:1*/ i := strings__Index(s, sep)
+	/*line std/strings/strings.ergo:182:1*/ if i < 0 {
+		/*line std/strings/strings.ergo:183:2*/ return option__Option[strings__Halves]{}.of1(option__None{})
 	} else {
-		/*line std/strings/strings.ergo:142:2*/ return option__Option[strings__Halves]{}.of0(option__Some[strings__Halves]{Value: strings__Halves{Before: strings__Slice_2(s, 0, i), After: strings__Slice_2(s, i+len(sep), len(s))}})
+		/*line std/strings/strings.ergo:185:2*/ return option__Option[strings__Halves]{}.of0(option__Some[strings__Halves]{Value: strings__Halves{Before: strings__Slice_2(s, 0, i), After: strings__Slice_2(s, i+len(sep), len(s))}})
 	}
 }
 
@@ -2592,13 +2592,13 @@ func (t *json__text) drop(env *ergo__Env, hint int) {
 //line compiler.go:1791
 
 func slices__RepeatMono_i1097503029(xs []compiler_sreport__Position, n int) []compiler_sreport__Position {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[compiler_sreport__Position](slices.Clip[[]compiler_sreport__Position, compiler_sreport__Position](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[compiler_sreport__Position](slices.Clip[[]compiler_sreport__Position, compiler_sreport__Position](xs), n)
 }
 
 //line compiler.go:1793
 
 func slices__RepeatMono_i3365180733(xs []bool, n int) []bool {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](xs), n)
 }
 
 //line compiler.go:1795
@@ -2745,7 +2745,7 @@ func math__Exp(f float64) float64 {
 //line compiler.go:1855
 
 func strings__Index(s string, sub string) int {
-	/*line std/strings/strings.ergo:67:39*/ return go__strings.Index(s, sub)
+	/*line std/strings/strings.ergo:110:39*/ return go__strings.Index(s, sub)
 }
 
 //line compiler.go:1857
@@ -3071,8 +3071,8 @@ func slices__IndexMono_i398550328(xs []string, x string) int {
 //line compiler.go:1997
 
 func slices__TransformMono_i4048744345(env *ergo__Env, xs []compiler_scheck_sexpr__Dep, f func(*ergo__Env, compiler_scheck_sexpr__Dep) (compiler_scheck_sexpr__Dep, error)) ([]compiler_scheck_sexpr__Dep, error) {
-	/*line std/slices/slices.ergo:712:1*/ env.task.Check()
-	/*line std/slices/slices.ergo:713:1*/ return collections__MapMono_i4048744345(env, xs, f)
+	/*line std/slices/slices.ergo:724:1*/ env.task.Check()
+	/*line std/slices/slices.ergo:725:1*/ return collections__MapMono_i4048744345(env, xs, f)
 }
 
 //line compiler.go:1999
@@ -3281,7 +3281,7 @@ func slices__WithCapacityMono_i1238300588(n int) [][][]uint32 {
 //line compiler.go:2190
 
 func slices__RepeatMono_i848563180(xs []uint32, n int) []uint32 {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](xs), n)
 }
 
 //line compiler.go:2192
@@ -3313,7 +3313,7 @@ type codegraph__EdgeRow struct {
 }
 
 func slices__RepeatMono_i736017598(xs [][]int, n int) [][]int {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[[]int](slices.Clip[[][]int, []int](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[[]int](slices.Clip[[][]int, []int](xs), n)
 }
 
 //line compiler.go:2220
@@ -3484,7 +3484,7 @@ func utf8__RuneText_1(r int32) string {
 //line compiler.go:2305
 
 func strings__ToUpper(s string) string {
-	/*line std/strings/strings.ergo:64:32*/ return go__strings.ToUpper(s)
+	/*line std/strings/strings.ergo:107:32*/ return go__strings.ToUpper(s)
 }
 
 //line compiler.go:2307
@@ -3745,43 +3745,43 @@ func dense__SideSideOfMono_i3848774760(s dense__Side[compiler_scheck_sstore__TKe
 //line compiler.go:2376
 
 func slices__Equal_2[T comparable](a []T, b []T) bool {
-	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
-		/*line std/slices/slices.ergo:663:2*/ return false
+	/*line std/slices/slices.ergo:674:1*/ if len(a) != len(b) {
+		/*line std/slices/slices.ergo:675:2*/ return false
 	}
-	/*line std/slices/slices.ergo:665:1*/ for i, x := range a {
-		/*line std/slices/slices.ergo:666:2*/ if x != b[i] {
-			/*line std/slices/slices.ergo:667:3*/ return false
+	/*line std/slices/slices.ergo:677:1*/ for i, x := range a {
+		/*line std/slices/slices.ergo:678:2*/ if x != b[i] {
+			/*line std/slices/slices.ergo:679:3*/ return false
 		}
 	}
-	/*line std/slices/slices.ergo:670:1*/ return true
+	/*line std/slices/slices.ergo:682:1*/ return true
 }
 
 //line compiler.go:2378
 
 func slices__EqualMono_1_i3365180733(a []bool, b []bool) bool {
-	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
-		/*line std/slices/slices.ergo:663:2*/ return false
+	/*line std/slices/slices.ergo:674:1*/ if len(a) != len(b) {
+		/*line std/slices/slices.ergo:675:2*/ return false
 	}
-	/*line std/slices/slices.ergo:665:1*/ for i, x := range a {
-		/*line std/slices/slices.ergo:666:2*/ if x != b[i] {
-			/*line std/slices/slices.ergo:667:3*/ return false
+	/*line std/slices/slices.ergo:677:1*/ for i, x := range a {
+		/*line std/slices/slices.ergo:678:2*/ if x != b[i] {
+			/*line std/slices/slices.ergo:679:3*/ return false
 		}
 	}
-	/*line std/slices/slices.ergo:670:1*/ return true
+	/*line std/slices/slices.ergo:682:1*/ return true
 }
 
 //line compiler.go:2380
 
 func slices__EqualMono_1_i4234429221(a []compiler_scheck_sstore__FunctionMember, b []compiler_scheck_sstore__FunctionMember) bool {
-	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
-		/*line std/slices/slices.ergo:663:2*/ return false
+	/*line std/slices/slices.ergo:674:1*/ if len(a) != len(b) {
+		/*line std/slices/slices.ergo:675:2*/ return false
 	}
-	/*line std/slices/slices.ergo:665:1*/ for i, x := range a {
-		/*line std/slices/slices.ergo:666:2*/ if x != b[i] {
-			/*line std/slices/slices.ergo:667:3*/ return false
+	/*line std/slices/slices.ergo:677:1*/ for i, x := range a {
+		/*line std/slices/slices.ergo:678:2*/ if x != b[i] {
+			/*line std/slices/slices.ergo:679:3*/ return false
 		}
 	}
-	/*line std/slices/slices.ergo:670:1*/ return true
+	/*line std/slices/slices.ergo:682:1*/ return true
 }
 
 //line compiler.go:2382
@@ -3977,7 +3977,7 @@ func ergo__ClonemcIndex(v compiler_scheck_sexpr__mcIndex) compiler_scheck_sexpr_
 }
 
 func slices__RepeatMono_i472141720(xs []dense__Opt[compiler_scheck_sstore__TKey], n int) []dense__Opt[compiler_scheck_sstore__TKey] {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[dense__Opt[compiler_scheck_sstore__TKey]](slices.Clip[[]dense__Opt[compiler_scheck_sstore__TKey], dense__Opt[compiler_scheck_sstore__TKey]](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[dense__Opt[compiler_scheck_sstore__TKey]](slices.Clip[[]dense__Opt[compiler_scheck_sstore__TKey], dense__Opt[compiler_scheck_sstore__TKey]](xs), n)
 }
 
 //line compiler.go:2438
@@ -4070,7 +4070,7 @@ func ergo__compiler_slint__tabNodeRoleMaskFill(i int, a0 uint8) uint8 {
 }
 
 func slices__RepeatMono_i3825601816(xs [][]string, n int) [][]string {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[[]string](slices.Clip[[][]string, []string](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[[]string](slices.Clip[[][]string, []string](xs), n)
 }
 
 //line compiler.go:2496
@@ -4284,7 +4284,7 @@ func strconv__FormatInt(n int64, base strconv__Base) string {
 type strconv__Base int
 
 func strings__ContainsRune(s string, r int32) bool {
-	/*line std/strings/strings.ergo:117:43*/ return go__strings.ContainsRune(s, r)
+	/*line std/strings/strings.ergo:160:43*/ return go__strings.ContainsRune(s, r)
 }
 
 //line compiler.go:2574
@@ -4910,43 +4910,43 @@ func ergo__Clonewalker_3(v compiler_ssemhash__walker) compiler_ssemhash__walker 
 }
 
 func slices__Filter[T any](env *ergo__Env, xs []T, keep func(*ergo__Env, T) (bool, error)) ([]T, error) {
-	/*line std/slices/slices.ergo:735:1*/ env.task.Check()
-	/*line std/slices/slices.ergo:736:1*/ out := []T{}
-	/*line std/slices/slices.ergo:737:1*/ for _, x := range xs {
-		/*line std/slices/slices.ergo:738:9*/ v, err := keep(env, x)
-		/*line std/slices/slices.ergo:738:9*/ if err != nil {
-			/*line std/slices/slices.ergo:738:9*/ return nil, err
+	/*line std/slices/slices.ergo:747:1*/ env.task.Check()
+	/*line std/slices/slices.ergo:748:1*/ out := []T{}
+	/*line std/slices/slices.ergo:749:1*/ for _, x := range xs {
+		/*line std/slices/slices.ergo:750:9*/ v, err := keep(env, x)
+		/*line std/slices/slices.ergo:750:9*/ if err != nil {
+			/*line std/slices/slices.ergo:750:9*/ return nil, err
 		}
-		/*line std/slices/slices.ergo:738:9*/ if v {
-			/*line std/slices/slices.ergo:739:3*/ out = append(out, x)
+		/*line std/slices/slices.ergo:750:9*/ if v {
+			/*line std/slices/slices.ergo:751:3*/ out = append(out, x)
 		}
-		/*line std/slices/slices.ergo:737:1*/ env.task.Check()
+		/*line std/slices/slices.ergo:749:1*/ env.task.Check()
 	}
-	/*line std/slices/slices.ergo:742:1*/ return out, nil
+	/*line std/slices/slices.ergo:754:1*/ return out, nil
 }
 
 //line compiler.go:3000
 
 func ergo__slices__FilterKnown[T any](env *ergo__Env, xs []T, keep func(T) bool) ([]T, error) {
-	/*line std/slices/slices.ergo:736:1*/ out := []T{}
-	/*line std/slices/slices.ergo:737:1*/ for _, x := range xs {
-		/*line std/slices/slices.ergo:738:2*/ if keep(x) {
-			/*line std/slices/slices.ergo:739:3*/ out = append(out, x)
+	/*line std/slices/slices.ergo:748:1*/ out := []T{}
+	/*line std/slices/slices.ergo:749:1*/ for _, x := range xs {
+		/*line std/slices/slices.ergo:750:2*/ if keep(x) {
+			/*line std/slices/slices.ergo:751:3*/ out = append(out, x)
 		}
-		/*line std/slices/slices.ergo:737:1*/ env.task.Check()
+		/*line std/slices/slices.ergo:749:1*/ env.task.Check()
 	}
-	/*line std/slices/slices.ergo:742:1*/ return out, nil
+	/*line std/slices/slices.ergo:754:1*/ return out, nil
 }
 
 //line compiler.go:3004
 
 func maps__GetOrMono_i2204751109(m map[string][]int, k string, def []int) []int {
-	/*line std/maps/maps.ergo:38:1*/ v_1, ok := m[k]
-	/*line std/maps/maps.ergo:38:1*/ if ok {
-		/*line std/maps/maps.ergo:39:1*/ v_2 := option__Some[[]int]{Value: v_1}
-		/*line std/maps/maps.ergo:40:2*/ return v_2.Value
+	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
+	/*line std/maps/maps.ergo:47:1*/ if ok {
+		/*line std/maps/maps.ergo:48:1*/ v_2 := option__Some[[]int]{Value: v_1}
+		/*line std/maps/maps.ergo:49:2*/ return v_2.Value
 	} else {
-		/*line std/maps/maps.ergo:42:2*/ return def
+		/*line std/maps/maps.ergo:51:2*/ return def
 	}
 }
 
@@ -4982,13 +4982,13 @@ func ergo__slices__AllKnown[T any](env *ergo__Env, xs []T, accept func(T) bool) 
 //line compiler.go:3014
 
 func strings__LastIndexAny(s string, chars string) int {
-	/*line std/strings/strings.ergo:81:48*/ return go__strings.LastIndexAny(s, chars)
+	/*line std/strings/strings.ergo:124:48*/ return go__strings.LastIndexAny(s, chars)
 }
 
 //line compiler.go:3016
 
 func strings__EqualFold(s string, t string) bool {
-	/*line std/strings/strings.ergo:114:42*/ return go__strings.EqualFold(s, t)
+	/*line std/strings/strings.ergo:157:42*/ return go__strings.EqualFold(s, t)
 }
 
 //line compiler.go:3018
@@ -6326,7 +6326,7 @@ func dense__SideSideOfMono_i2163014161(s dense__Side[compiler_scheck_sstore__TKe
 //line compiler.go:3192
 
 func slices__RepeatMono_i398550328(xs []string, n int) []string {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[string](slices.Clip[[]string, string](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[string](slices.Clip[[]string, string](xs), n)
 }
 
 //line compiler.go:3194
@@ -6338,25 +6338,25 @@ func slices__WithCapacityMono_i4021875175(n int) []map[string]string {
 //line compiler.go:3196
 
 func slices__RepeatMono_i1721357240(xs [][]dense__Opt[compiler_scheck_sstore__TKey], n int) [][]dense__Opt[compiler_scheck_sstore__TKey] {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[[]dense__Opt[compiler_scheck_sstore__TKey]](slices.Clip[[][]dense__Opt[compiler_scheck_sstore__TKey], []dense__Opt[compiler_scheck_sstore__TKey]](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[[]dense__Opt[compiler_scheck_sstore__TKey]](slices.Clip[[][]dense__Opt[compiler_scheck_sstore__TKey], []dense__Opt[compiler_scheck_sstore__TKey]](xs), n)
 }
 
 //line compiler.go:3198
 
 func slices__RepeatMono_i2082406685(xs [][]bool, n int) [][]bool {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[[]bool](slices.Clip[[][]bool, []bool](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[[]bool](slices.Clip[[][]bool, []bool](xs), n)
 }
 
 //line compiler.go:3200
 
 func slices__RepeatMono_i1924007367(xs [][]map[string]string, n int) [][]map[string]string {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[[]map[string]string](slices.Clip[[][]map[string]string, []map[string]string](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[[]map[string]string](slices.Clip[[][]map[string]string, []map[string]string](xs), n)
 }
 
 //line compiler.go:3202
 
 func slices__RepeatMono_i2957449275(xs [][]uint8, n int) [][]uint8 {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[[]uint8](slices.Clip[[][]uint8, []uint8](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[[]uint8](slices.Clip[[][]uint8, []uint8](xs), n)
 }
 
 //line compiler.go:3204
@@ -7136,13 +7136,13 @@ func slices__WithCapacityMono_i1298541596(n int) []dense__ID[compiler_scheck_sst
 //line compiler.go:3311
 
 func slices__Clone_3[T any](xs []T) []T {
-	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[T](slices.Clip[[]T, T](xs))
+	/*line std/slices/slices.ergo:524:28*/ return ergo.SlicesClone[T](slices.Clip[[]T, T](xs))
 }
 
 //line compiler.go:3313
 
 func slices__CloneMono_1_i1298541596(xs []dense__ID[compiler_scheck_sstore__TKey]) []dense__ID[compiler_scheck_sstore__TKey] {
-	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[dense__ID[compiler_scheck_sstore__TKey]](slices.Clip[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](xs))
+	/*line std/slices/slices.ergo:524:28*/ return ergo.SlicesClone[dense__ID[compiler_scheck_sstore__TKey]](slices.Clip[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](xs))
 }
 
 //line compiler.go:3315
@@ -7245,7 +7245,7 @@ func slices__WithCapacityMono_i472141720(n int) []dense__Opt[compiler_scheck_sst
 //line compiler.go:3337
 
 func slices__RepeatMono_i746773805(xs []dense__Opt[compiler_ssyntax__Node], n int) []dense__Opt[compiler_ssyntax__Node] {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[dense__Opt[compiler_ssyntax__Node]](slices.Clip[[]dense__Opt[compiler_ssyntax__Node], dense__Opt[compiler_ssyntax__Node]](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[dense__Opt[compiler_ssyntax__Node]](slices.Clip[[]dense__Opt[compiler_ssyntax__Node], dense__Opt[compiler_ssyntax__Node]](xs), n)
 }
 
 //line compiler.go:3339
@@ -7385,15 +7385,15 @@ func compiler_ssemhash__digest(b []uint8) string {
 //line compiler.go:3404
 
 func slices__EqualMono_1_i398550328(a []string, b []string) bool {
-	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
-		/*line std/slices/slices.ergo:663:2*/ return false
+	/*line std/slices/slices.ergo:674:1*/ if len(a) != len(b) {
+		/*line std/slices/slices.ergo:675:2*/ return false
 	}
-	/*line std/slices/slices.ergo:665:1*/ for i, x := range a {
-		/*line std/slices/slices.ergo:666:2*/ if x != b[i] {
-			/*line std/slices/slices.ergo:667:3*/ return false
+	/*line std/slices/slices.ergo:677:1*/ for i, x := range a {
+		/*line std/slices/slices.ergo:678:2*/ if x != b[i] {
+			/*line std/slices/slices.ergo:679:3*/ return false
 		}
 	}
-	/*line std/slices/slices.ergo:670:1*/ return true
+	/*line std/slices/slices.ergo:682:1*/ return true
 }
 
 //line compiler.go:3406
@@ -7627,24 +7627,24 @@ func codegraph__childEntry(parts []string, k int) string {
 //line compiler.go:3484
 
 func maps__GetOrMono_i2990962909(m map[string][]string, k string, def []string) []string {
-	/*line std/maps/maps.ergo:38:1*/ v_1, ok := m[k]
-	/*line std/maps/maps.ergo:38:1*/ if ok {
-		/*line std/maps/maps.ergo:39:1*/ v_2 := option__Some[[]string]{Value: v_1}
-		/*line std/maps/maps.ergo:40:2*/ return v_2.Value
+	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
+	/*line std/maps/maps.ergo:47:1*/ if ok {
+		/*line std/maps/maps.ergo:48:1*/ v_2 := option__Some[[]string]{Value: v_1}
+		/*line std/maps/maps.ergo:49:2*/ return v_2.Value
 	} else {
-		/*line std/maps/maps.ergo:42:2*/ return def
+		/*line std/maps/maps.ergo:51:2*/ return def
 	}
 }
 
 //line compiler.go:3486
 
 func maps__GetOrMono_i1571956745(m map[string]int, k string, def int) int {
-	/*line std/maps/maps.ergo:38:1*/ v_1, ok := m[k]
-	/*line std/maps/maps.ergo:38:1*/ if ok {
-		/*line std/maps/maps.ergo:39:1*/ v_2 := option__Some[int]{Value: v_1}
-		/*line std/maps/maps.ergo:40:2*/ return v_2.Value
+	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
+	/*line std/maps/maps.ergo:47:1*/ if ok {
+		/*line std/maps/maps.ergo:48:1*/ v_2 := option__Some[int]{Value: v_1}
+		/*line std/maps/maps.ergo:49:2*/ return v_2.Value
 	} else {
-		/*line std/maps/maps.ergo:42:2*/ return def
+		/*line std/maps/maps.ergo:51:2*/ return def
 	}
 }
 
@@ -7693,24 +7693,24 @@ func codegraph__callable(sub string) bool {
 //line compiler.go:3495
 
 func maps__GetOrMono_i463546259(m map[int][]int, k int, def []int) []int {
-	/*line std/maps/maps.ergo:38:1*/ v_1, ok := m[k]
-	/*line std/maps/maps.ergo:38:1*/ if ok {
-		/*line std/maps/maps.ergo:39:1*/ v_2 := option__Some[[]int]{Value: v_1}
-		/*line std/maps/maps.ergo:40:2*/ return v_2.Value
+	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
+	/*line std/maps/maps.ergo:47:1*/ if ok {
+		/*line std/maps/maps.ergo:48:1*/ v_2 := option__Some[[]int]{Value: v_1}
+		/*line std/maps/maps.ergo:49:2*/ return v_2.Value
 	} else {
-		/*line std/maps/maps.ergo:42:2*/ return def
+		/*line std/maps/maps.ergo:51:2*/ return def
 	}
 }
 
 //line compiler.go:3497
 
 func maps__GetOrMono_i318648547(m map[int]int, k int, def int) int {
-	/*line std/maps/maps.ergo:38:1*/ v_1, ok := m[k]
-	/*line std/maps/maps.ergo:38:1*/ if ok {
-		/*line std/maps/maps.ergo:39:1*/ v_2 := option__Some[int]{Value: v_1}
-		/*line std/maps/maps.ergo:40:2*/ return v_2.Value
+	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
+	/*line std/maps/maps.ergo:47:1*/ if ok {
+		/*line std/maps/maps.ergo:48:1*/ v_2 := option__Some[int]{Value: v_1}
+		/*line std/maps/maps.ergo:49:2*/ return v_2.Value
 	} else {
-		/*line std/maps/maps.ergo:42:2*/ return def
+		/*line std/maps/maps.ergo:51:2*/ return def
 	}
 }
 
@@ -7724,14 +7724,14 @@ func codegraph__exported(name string) bool {
 //line compiler.go:3501
 
 func ergo__slices__ConcatOwned[T any](a []T, b []T) []T {
-	/*line std/slices/slices.ergo:529:35*/ return ergo.SlicesConcatOwned[T](a, b)
+	/*line std/slices/slices.ergo:541:35*/ return ergo.SlicesConcatOwned[T](a, b)
 }
 
 //line compiler.go:3503
 
 // slices__Concat_1 copies its owned arguments into ergo__slices__ConcatOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func slices__Concat_1[T any](a []T, b []T) []T {
-	/*line std/slices/slices.ergo:529:5*/ return ergo__slices__ConcatOwned[T](slices.Clone[[]T, T](a), b)
+	/*line std/slices/slices.ergo:541:5*/ return ergo__slices__ConcatOwned[T](slices.Clone[[]T, T](a), b)
 }
 
 //line compiler.go:3506
@@ -7840,12 +7840,12 @@ type codegraph__folderEdge struct {
 }
 
 func maps__GetOrMono_i3544308547(m map[int][]string, k int, def []string) []string {
-	/*line std/maps/maps.ergo:38:1*/ v_1, ok := m[k]
-	/*line std/maps/maps.ergo:38:1*/ if ok {
-		/*line std/maps/maps.ergo:39:1*/ v_2 := option__Some[[]string]{Value: v_1}
-		/*line std/maps/maps.ergo:40:2*/ return v_2.Value
+	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
+	/*line std/maps/maps.ergo:47:1*/ if ok {
+		/*line std/maps/maps.ergo:48:1*/ v_2 := option__Some[[]string]{Value: v_1}
+		/*line std/maps/maps.ergo:49:2*/ return v_2.Value
 	} else {
-		/*line std/maps/maps.ergo:42:2*/ return def
+		/*line std/maps/maps.ergo:51:2*/ return def
 	}
 }
 
@@ -7858,12 +7858,12 @@ func codegraph__folderChild(parts []string, common int) string {
 //line compiler.go:3532
 
 func maps__GetOrMono_i2650411456(m map[string][]codegraph__folderEdge, k string, def []codegraph__folderEdge) []codegraph__folderEdge {
-	/*line std/maps/maps.ergo:38:1*/ v_1, ok := m[k]
-	/*line std/maps/maps.ergo:38:1*/ if ok {
-		/*line std/maps/maps.ergo:39:1*/ v_2 := option__Some[[]codegraph__folderEdge]{Value: v_1}
-		/*line std/maps/maps.ergo:40:2*/ return v_2.Value
+	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
+	/*line std/maps/maps.ergo:47:1*/ if ok {
+		/*line std/maps/maps.ergo:48:1*/ v_2 := option__Some[[]codegraph__folderEdge]{Value: v_1}
+		/*line std/maps/maps.ergo:49:2*/ return v_2.Value
 	} else {
-		/*line std/maps/maps.ergo:42:2*/ return def
+		/*line std/maps/maps.ergo:51:2*/ return def
 	}
 }
 
@@ -7930,12 +7930,12 @@ type graph__Cycle struct {
 }
 
 func maps__GetOrMono_i494569873(m map[string]string, k string, def string) string {
-	/*line std/maps/maps.ergo:38:1*/ v_1, ok := m[k]
-	/*line std/maps/maps.ergo:38:1*/ if ok {
-		/*line std/maps/maps.ergo:39:1*/ v_2 := option__Some[string]{Value: v_1}
-		/*line std/maps/maps.ergo:40:2*/ return v_2.Value
+	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
+	/*line std/maps/maps.ergo:47:1*/ if ok {
+		/*line std/maps/maps.ergo:48:1*/ v_2 := option__Some[string]{Value: v_1}
+		/*line std/maps/maps.ergo:49:2*/ return v_2.Value
 	} else {
-		/*line std/maps/maps.ergo:42:2*/ return def
+		/*line std/maps/maps.ergo:51:2*/ return def
 	}
 }
 
@@ -8741,15 +8741,15 @@ func option__GetOrMono_i2515107422(o option__Option[int], fallback int) int {
 //line compiler.go:3650
 
 func slices__EqualMono_1_i1298541596(a []dense__ID[compiler_scheck_sstore__TKey], b []dense__ID[compiler_scheck_sstore__TKey]) bool {
-	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
-		/*line std/slices/slices.ergo:663:2*/ return false
+	/*line std/slices/slices.ergo:674:1*/ if len(a) != len(b) {
+		/*line std/slices/slices.ergo:675:2*/ return false
 	}
-	/*line std/slices/slices.ergo:665:1*/ for i, x := range a {
-		/*line std/slices/slices.ergo:666:2*/ if x != b[i] {
-			/*line std/slices/slices.ergo:667:3*/ return false
+	/*line std/slices/slices.ergo:677:1*/ for i, x := range a {
+		/*line std/slices/slices.ergo:678:2*/ if x != b[i] {
+			/*line std/slices/slices.ergo:679:3*/ return false
 		}
 	}
-	/*line std/slices/slices.ergo:670:1*/ return true
+	/*line std/slices/slices.ergo:682:1*/ return true
 }
 
 //line compiler.go:3652
@@ -8921,7 +8921,7 @@ func slices__DedupeMono_i398550328(xs []string) []string {
 //line compiler.go:3780
 
 func strings__Count(s string, sub string) int {
-	/*line std/strings/strings.ergo:100:39*/ return go__strings.Count(s, sub)
+	/*line std/strings/strings.ergo:143:39*/ return go__strings.Count(s, sub)
 }
 
 //line compiler.go:3782
@@ -8939,7 +8939,7 @@ func maps__CloneMono_i1784119160(m map[string]bool) map[string]bool {
 //line compiler.go:3786
 
 func slices__RepeatMono_i1117414347(xs [][]compiler_ssemhash__Spot, n int) [][]compiler_ssemhash__Spot {
-	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[[]compiler_ssemhash__Spot](slices.Clip[[][]compiler_ssemhash__Spot, []compiler_ssemhash__Spot](xs), n)
+	/*line std/slices/slices.ergo:615:36*/ return ergo.SlicesRepeat[[]compiler_ssemhash__Spot](slices.Clip[[][]compiler_ssemhash__Spot, []compiler_ssemhash__Spot](xs), n)
 }
 
 //line compiler.go:3788
@@ -9821,7 +9821,7 @@ func compiler_slint__ownBinding(decls []compiler_ssemhash__Decl, byName map[stri
 //line compiler.go:3944
 
 func slices__CloneMono_1_i398550328(xs []string) []string {
-	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[string](slices.Clip[[]string, string](xs))
+	/*line std/slices/slices.ergo:524:28*/ return ergo.SlicesClone[string](slices.Clip[[]string, string](xs))
 }
 
 //line compiler.go:3946
@@ -10022,13 +10022,13 @@ func ergo__CloneSlice_63(v []compiler_scheck_sexpr__claimCandidate) []compiler_s
 }
 
 func strings__IndexAny(s string, chars string) int {
-	/*line std/strings/strings.ergo:77:44*/ return go__strings.IndexAny(s, chars)
+	/*line std/strings/strings.ergo:120:44*/ return go__strings.IndexAny(s, chars)
 }
 
 //line compiler.go:4007
 
 func strings__Repeat_1(s string, n int) string {
-	/*line std/strings/strings.ergo:58:38*/ return go__strings.Repeat(s, n)
+	/*line std/strings/strings.ergo:101:38*/ return go__strings.Repeat(s, n)
 }
 
 //line compiler.go:4009
@@ -10041,7 +10041,7 @@ func (sp *compiler_scheck_sexpr__mcPatSpace) solverUseful(env *ergo__Env, rows0 
 //line compiler.go:4012
 
 func slices__CloneMono_1_i390631403(xs []compiler_ssemhash__Spot) []compiler_ssemhash__Spot {
-	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[compiler_ssemhash__Spot](slices.Clip[[]compiler_ssemhash__Spot, compiler_ssemhash__Spot](xs))
+	/*line std/slices/slices.ergo:524:28*/ return ergo.SlicesClone[compiler_ssemhash__Spot](slices.Clip[[]compiler_ssemhash__Spot, compiler_ssemhash__Spot](xs))
 }
 
 //line compiler.go:4014
@@ -10198,7 +10198,7 @@ func slices__ContainsMono_i3365180733(xs []bool, x bool) bool {
 //line compiler.go:4142
 
 func slices__CloneMono_1_i3954013656(xs []compiler_scheck_sexpr__claimCandidate) []compiler_scheck_sexpr__claimCandidate {
-	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[compiler_scheck_sexpr__claimCandidate](slices.Clip[[]compiler_scheck_sexpr__claimCandidate, compiler_scheck_sexpr__claimCandidate](xs))
+	/*line std/slices/slices.ergo:524:28*/ return ergo.SlicesClone[compiler_scheck_sexpr__claimCandidate](slices.Clip[[]compiler_scheck_sexpr__claimCandidate, compiler_scheck_sexpr__claimCandidate](xs))
 }
 
 //line compiler.go:4144
