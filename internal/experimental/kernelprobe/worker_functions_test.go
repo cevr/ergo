@@ -1,4 +1,4 @@
-package kernelprobe
+package kernelprobe_test
 
 import (
 	"encoding/json"
