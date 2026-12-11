@@ -497,6 +497,15 @@ func blockClosers(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) []int fails
 			}
 			match try closerClose(pb, fb.locals[l]) {
 			case option.None:
+				// A queue of Closer values is a resource too (R1, R13): its
+				// block drains it when every use lends it.
+				match try queueCloser(pb, fb.locals[l]) {
+				case option.Some:
+					if try localLent(pb, fb, block, pn) {
+						out = out.Append(l)
+					}
+				case option.None:
+				}
 				continue
 			case option.Some:
 			}
@@ -549,6 +558,71 @@ func localReadOnly(pb mut Pb, fb mut Fb, pn dense.ID[store.PNode]) bool fails Re
 	true
 }
 
+// localLent is whether every use of the binding of block whose
+// declaration name has row pn lends it: the receiver of a method call
+// (q.Push(v), q.End()), outside every function literal (a capture may
+// outlive the block). A use the walk cannot prove a lend is a no.
+func localLent(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node], pn dense.ID[store.PNode]) bool fails Refused {
+	let d = try typedOf(pb, fb)
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut stack = []dense.ID[syntax.Node]{block}
+	let mut inLit = []bool{false}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		let lit = inLit[inLit.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		inLit = inLit[0 : inLit.Len()-1]
+		match syntax.ViewOf(tr, x) {
+		case syntax.Name:
+			match bind.ResolutionOf(d.K.U, d.K.Ps, try pnode(pb, fb, x)) {
+			case bind.Declared as dc:
+				if dense.Index(dc.At) == dense.Index(pn) && (lit || !(try receiverUse(pb, fb, x))) {
+					return false
+				}
+			case _:
+			}
+		case _:
+		}
+		let under = lit || syntax.KindOf(tr, x) == syntax.KFuncLit
+		for kid in syntax.Children(tr, x, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+			inLit = inLit.Append(under)
+		}
+	}
+	true
+}
+
+// receiverUse is whether the name x is the receiver of a method call: the
+// X of a selector that is a call's function.
+func receiverUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let par = match try parentOf(pb, fb, x) {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	match syntax.ViewOf(tr, par) {
+	case syntax.SelectorExpr as se:
+		if se.X != x {
+			return false
+		}
+	case _:
+		return false
+	}
+	match try parentOf(pb, fb, par) {
+	case option.Some as gp:
+		match syntax.ViewOf(tr, gp.Value) {
+		case syntax.CallExpr as ce:
+			ce.Fun == par
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
 // readOnlyUse is whether the name x is read: the X of a field selector
 // that is no call's function.
 func readOnlyUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refused {
@@ -594,16 +668,62 @@ func closeOwned(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) fails Refused
 		let l = ls[i]
 		match try closerClose(pb, fb.locals[l]) {
 		case option.Some as c:
-			let r = try funcRef(pb, c.Value.pkg, c.Value.fn, []int{})
-			let cd = try typedAt(pb, c.Value.pkg)
-			let ops = store.OperandsOf(cd.S, cd.K.Fns[c.Value.fn].Sig)
-			let caps = try capArgs(pb, fb, ops[ops.Len()-1], []dense.ID[store.TKey]{}) // the release's needs are the caller's (R5)
-			let u = newLocal(fb, mir.TUnit)
-			emit(fb, mir.Ins{..ins(mir.OCall, u, r, -1, -1), Xs: []int{l}.Concat(caps)})
+			try callClose(pb, fb, c.Value, l)
 		case option.None:
+			match try queueCloser(pb, fb.locals[l]) {
+			case option.Some as c:
+				try drainQueue(pb, fb, c.Value, l)
+			case option.None:
+			}
 		}
 	}
 	try contextWithEnd(pb, fb, block) // a with of a context value restores its chain (context.ergo)
+}
+
+// callClose emits c's Close of the local l; its needs are the caller's (R5).
+func callClose(pb mut Pb, fb mut Fb, c closerCall, l int) fails Refused {
+	let r = try funcRef(pb, c.pkg, c.fn, []int{})
+	let cd = try typedAt(pb, c.pkg)
+	let ops = store.OperandsOf(cd.S, cd.K.Fns[c.fn].Sig)
+	let caps = try capArgs(pb, fb, ops[ops.Len()-1], []dense.ID[store.TKey]{})
+	let u = newLocal(fb, mir.TUnit)
+	emit(fb, mir.Ins{..ins(mir.OCall, u, r, -1, -1), Xs: []int{l}.Concat(caps)})
+}
+
+// queueCloser is the Close of the elements of t when t is a Queue (not an
+// OpenQueue, which keeps nothing: it includes no Keeping) of Closer
+// records, none for any other type.
+func queueCloser(pb mut Pb, t int) option.Option[closerCall] fails Refused {
+	let tt = pb.tab.Types[t]
+	if tt.Kind != mir.KHandle || !strings.HasPrefix(tt.Name, "queue:") {
+		return option.None
+	}
+	try closerClose(pb, tt.Elem)
+}
+
+// drainQueue emits the release of the queue q whose elements c closes,
+// the Go route's (lower/release.go, d.Drain): Drain ends admission and
+// gives the values left, oldest first; each is closed, last entered first.
+func drainQueue(pb mut Pb, fb mut Fb, c closerCall, q int) fails Refused {
+	let e = pb.tab.Types[fb.locals[q]].Elem
+	let left = newLocal(fb, mir.SliceOf(&pb.tab, e))
+	emit(fb, mir.Ins{..ins(mir.OExt, left, -1, -1, -1), Xs: []int{q}, S: "ergo_queue_drain"})
+	let i = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, i, left, -1, -1))
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, i, constInt(fb, mir.TInt, 0), mir.BGt), body, end))
+	label(fb, body)
+	let j = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OBin, j, i, constInt(fb, mir.TInt, 1), mir.BSub))
+	emit(fb, ins(mir.OMove, i, j, -1, -1))
+	let x = newLocal(fb, e)
+	emit(fb, ins(mir.OIndex, x, left, i, -1))
+	try callClose(pb, fb, c, x)
+	jump(fb, top)
+	label(fb, end)
 }
 
 // closeEnclosing emits what the blocks that a return or fail at site
