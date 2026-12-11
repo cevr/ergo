@@ -712,6 +712,76 @@ law ImportedNewtypesHaveTheirUnderlyingType(n int) {
 	r.Checked && kinds == []int{store.KBasic, store.KBasic, store.KSlice}
 }
 
+// memoryDiagnostics checks the packages pkgs (names under module
+// sample, the last one the root Discover starts from) of sources texts in
+// a memory file system with an empty std, under NoDerives, and gives each
+// diagnostic as "CODE@LINE MESSAGE", then "unchecked" when the report is
+// not Checked; a setup failure is its own line.
+func memoryDiagnostics(pkgs []string, texts []string) []string {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std", "/ws"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return []string{"mkdir \(d)"} }
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return []string{"write ergo.mod"} }
+	for f in []string{"/std/builtin.ergo", "/std/prelude.ergo"} {
+		mem.WriteFile(f, "") catch { case fs.NotFound | fs.Denied | fs.Failed: return []string{"write \(f)"} }
+	}
+	for i, pkg in pkgs {
+		mem.MkdirAll("/ws/\(pkg)") catch { case fs.Denied | fs.Failed: return []string{"mkdir \(pkg)"} }
+		mem.WriteFile("/ws/\(pkg)/\(pkg).ergo", texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return []string{"write \(pkg)"} }
+	}
+	let root = pkgs[pkgs.Len()-1]
+	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{"./\(root)"}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return []string{"discover"}
+		}
+		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return []string{"check"}
+		}
+	}
+	let mut got = []string{}
+	for f in r.Diagnostics {
+		got = got.Append("\(f.Code)@\(f.Line) \(f.Message)")
+	}
+	if !r.Checked {
+		got = got.Append("unchecked")
+	}
+	got
+}
+
+// RowArgumentAndWrittenRowAreOneSet: a type argument bound from a fails
+// row (Odd | Even) and the row a pattern writes (Failed[Odd | Even]) are
+// one set, so the pattern is a variant of the matched union, local or
+// imported.
+test RowArgumentAndWrittenRowAreOneSet {
+	assert memoryDiagnostics([]string{"app"}, []string{"type Odd { N int }\n\ntype Even { N int }\n\ntype Done[T] { Value T }\n\ntype Failed[E] { Error E }\n\ntype Res[T, E] = Done[T] | Failed[E]\n\nfunc wrap[T, E](f func() T fails E) []Res[T, E] {\n\t[]Res[T, E]{}\n}\n\nfunc g() int fails Odd | Even {\n\t1\n}\n\nfunc H() int {\n\tlet rs = wrap(g)\n\tlet mut n = 0\n\tfor r in rs {\n\t\tmatch r {\n\t\tcase Done[int] as d:\n\t\t\tn = n + d.Value\n\t\tcase Failed[Odd | Even]:\n\t\t\tn = n + 1\n\t\t}\n\t}\n\tn\n}\n"}) == []string{}
+	assert memoryDiagnostics([]string{"lib", "app"}, []string{"type Done[T] { Value T }\n\ntype Failed[E] { Error E }\n\ntype Outcome[T, E] = Done[T] | Failed[E]\n\nfunc Run[T, E](f func() T fails E) []Outcome[T, E] {\n\t[]Outcome[T, E]{}\n}\n", "import sample/lib\n\ntype Odd { N int }\n\ntype Even { N int }\n\nfunc g() int fails Odd | Even {\n\t1\n}\n\nfunc H() int {\n\tlet mut n = 0\n\tfor r in lib.Run(g) {\n\t\tmatch r {\n\t\tcase lib.Done[int] as d:\n\t\t\tn = n + d.Value\n\t\tcase lib.Failed[Odd | Even]:\n\t\t\tn = n + 1\n\t\t}\n\t}\n\tn\n}\n"}) == []string{}
+}
+
+// PropertyParameterOfASealedImportIsRefused: a law's parameter is
+// generated, so an imported record with an unexported field is refused as
+// one, and an imported record whose fields are exported is not.
+test PropertyParameterOfASealedImportIsRefused {
+	assert memoryDiagnostics([]string{"lib", "app"}, []string{"type Token { v int }\n\ntype Open { V int }\n", "import sample/lib\n\nlaw Holds(t lib.Token) {\n\ttrue\n}\n\nlaw Fine(o lib.Open) {\n\to.V == o.V\n}\n"}) == []string{"S108@3 a property parameter is generated, and lib.Token cannot be: lib.Token has an unexported field, so only package lib builds it", "unchecked"}
+}
+
+// ForeignGenericInstanceHasItsDeclaredUnderlying: a generic type of a
+// package the importer reaches only through another (seqs.Seq[int] in
+// lib.Count's parameter) has its declared underlying type, so a function
+// literal is assignable to it.
+test ForeignGenericInstanceHasItsDeclaredUnderlying {
+	assert memoryDiagnostics([]string{"seqs", "lib", "app"}, []string{"type Seq[T] func(yield func(T) bool)\n", "import sample/seqs\n\nfunc Count(s seqs.Seq[int]) int {\n\tlet mut n = 0\n\ts(func(v int) bool {\n\t\tn = n + v\n\t\ttrue\n\t})\n\tn\n}\n", "import sample/lib\n\nfunc F() int {\n\tlib.Count(func(yield func(int) bool) {\n\t\tyield(1)\n\t})\n}\n"}) == []string{}
+}
+
+// ImportAliasAsATypeArgumentIsItsTarget: an import's alias written as a
+// type argument (seqs.Box[seqs.IntPair]) is the type it names
+// (seqs.Box[seqs.Pair[int, string]]), in either direction of assignment.
+test ImportAliasAsATypeArgumentIsItsTarget {
+	assert memoryDiagnostics([]string{"seqs", "lib", "app"}, []string{"type Pair[A, B] { First A, Second B }\n\ntype Box[T] { V T }\n\ntype IntPair = Pair[int, string]\n", "import sample/seqs\n\ntype Holder { B seqs.Box[seqs.IntPair] }\n\nfunc Mk() seqs.Box[seqs.Pair[int, string]] {\n\tseqs.Box[seqs.Pair[int, string]]{V: seqs.Pair[int, string]{First: 1, Second: \"a\"}}\n}\n", "import sample/lib\nimport sample/seqs\n\nfunc F(h lib.Holder) seqs.Box[seqs.Pair[int, string]] {\n\th.B\n}\n\nfunc G(b seqs.Box[seqs.Pair[int, string]]) lib.Holder {\n\tlib.Holder{B: b}\n}\n\nfunc H(b seqs.Box[seqs.IntPair]) seqs.Box[seqs.Pair[int, string]] {\n\tb\n}\n"}) == []string{}
+}
+
 // GenericReexportsAreTheirDeclaration: a generic type a std package
 // re-exports by an alias directive (machines.Decision, core.Seq) is the
 // declaration it names, one type with it and never the invalid type: its
