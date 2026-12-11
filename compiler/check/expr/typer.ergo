@@ -3444,6 +3444,29 @@ law DerivedProviderOperationFieldCallIsTyped(n int) {
 	calls == 2 && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
 }
 
+// DerivedProviderLiteralFieldsAreUntyped: a derived provider's literal
+// that sets a field (Script[Count]{Len: 1}) does not type the value
+// against the field's Op[A, F], since the Go checker refuses only the
+// literal and reads no field (script.go, scriptLit): the smallest repro of
+// the extra S108 "cannot use int as testing.Op[testing.NoArgs, func() int]
+// in field Len" (TestCompilerCheckAgrees, neg scripts seed 3).
+test DerivedProviderLiteralFieldsAreUntyped {
+	let src = "type Op[A, F] {}\n\ntype NoArgs {}\n\ntype Count {\n\tLen() int,\n}\n\ntype Script[S] derive Provider(Of[S](), Of[Op](), Of[NoArgs]())\n\nfunc f() Script[Count] {\n\tScript[Count]{Len: 1}\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut s108 = 0
+	for d in t.LookupDiags {
+		if d.Code == "S108" {
+			s108 = s108 + 1
+		}
+	}
+	assert s108 == 0
+}
+
 // BlockRowsAreRecorded: a trailing block argument that binds its generic
 // callee's fails row parameter has the row the typer inferred for it
 // recorded at the block's node (rows.md, Error rows 2), the failures its
