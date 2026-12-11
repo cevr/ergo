@@ -1,7 +1,12 @@
+import compiler/check/bind
+import compiler/check/load
 import compiler/check/modcheck
+import compiler/check/types
 import compiler/driver
+import compiler/syntax
 import fs
 import fstest
+import maps
 import slices
 import strings
 
@@ -133,4 +138,35 @@ test CausesSortedDescending {
 	assert iKind >= 0 && iSmall > iKind
 	assert iCall >= 0 && iRec > iCall
 	assert causeTablesSum(md)
+}
+
+// BuildClosureOmitsPreludeAliases proves that a package function that
+// re-exports a prelude function by `// ergo:alias NAME` (os.TestFolder is
+// the prelude's TestFolder) is the prelude's, not the package's: the build
+// closure counts it in neither Funcs nor FuncWant, as a score neither
+// lowers nor counts it (fromcheck.IsPreludeAlias), so the self score
+// reports no "closure: function not loaded" refusal for it. A function
+// whose `// ergo:alias` names an in-package function, which the prelude
+// does not declare, is the package's and is still scored.
+law BuildClosureOmitsPreludeAliases() {
+	let preludeSrc = "func Shared() int { 5 }\n"
+	let appSrc = strings.Join([]string{
+		"// ergo:alias Shared",
+		"func Shared() int { Shared() }",
+		"func Inner() int { 6 }",
+		"// ergo:alias Inner",
+		"func AliasInner() int { Inner() }",
+	}, "\n") + "\n"
+	let uPrelude = load.UnitOf(load.TablesOf("", "@pkg prelude prelude 1\n"), []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preludeSrc)}}, []string{"std/prelude/prelude.ergo"})
+	let uApp = load.UnitOf(load.TablesOf("", "@pkg app app 1\n"), []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}}, []string{"app/app.ergo"})
+	let prog = load.LoadAll([]load.Unit{uPrelude, uApp}, []types.Iface{}, 1)
+	let cl = BuildClosureOf(prog, "app")
+	let (build, _) = SelfScorePair(prog, "", cl)
+	let mut notLoaded = 0
+	for rf in build.Refusals {
+		if rf.Why == "closure: function not loaded" {
+			notLoaded = notLoaded + 1
+		}
+	}
+	notLoaded == 0 && maps.GetOr(cl.FuncWant, "app\tShared", 0) == 0 && maps.GetOr(cl.FuncWant, "app\tAliasInner", 0) == 1 && build.Total == 2 && build.Lowered == 2
 }
