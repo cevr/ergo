@@ -142,7 +142,7 @@ func probeEntry(src string, marker string, atCall bool) string {
 		if syntax.NodePos(files[0].Parsed, x) != want {
 			continue
 		}
-		let ok = if atCall { syntax.KindOf(tr, x) == syntax.KCallExpr } else { syntax.KindOf(tr, x) == syntax.KIdent }
+		let ok = if atCall { syntax.KindOf(tr, x) == syntax.KCallExpr } else { syntax.KindOf(tr, x) == syntax.KIdent || syntax.KindOf(tr, x) == syntax.KIndexExpr }
 		if !ok {
 			continue
 		}
@@ -319,8 +319,10 @@ law NonGenericCallRecordsOwn(n int) {
 // WiredGenericCalleeNotRecorded: a generic call whose instance holds
 // wired[T] records no callee type, where a plain generic call does.
 law WiredGenericCalleeNotRecorded(n int) {
-	let src = "type Clock {\n\tNow() int,\n}\n\ntype Host { name string }\n\ntype BadHost { Text string }\n\nfunc ParseHost(s string) Host fails BadHost needs Clock {\n\tif s == \"\" { return BadHost{Text: s} }\n\tHost{name: s}\n}\n\nfunc Wire(h Host) string { h.name }\n\ntype Up { At Host, Port int }\n\nfunc generic[T wire](x int) []T needs wired[T] { []T{} }\n\nfunc plain[T](x T) T { x }\n\nfunc pass[U wire]() int needs wired[U] { generic[U](\(n % 5)).Len() }\n\nfunc plainUse(n int) int {\n\tplain(n)\n}\n"
-	probeEntry(src, "generic[U](", false) == "" && probeEntry(src, "plain(n)", false) != ""
+	let through = "type Clock {\n\tNow() int,\n}\n\ntype Host { name string }\n\ntype BadHost { Text string }\n\nfunc ParseHost(s string) Host fails BadHost needs Clock {\n\tif s == \"\" { return BadHost{Text: s} }\n\tHost{name: s}\n}\n\nfunc Wire(h Host) string { h.name }\n\ntype Up { At Host, Port int }\n\nfunc generic[T wire](x int) []T needs wired[T] { []T{} }\n\nfunc plain[T](x T) T { x }\n\nfunc pass[U wire]() int needs wired[U] { generic[U](\(n % 5)).Len() }\n\nfunc plainUse(n int) int {\n\tplain(n)\n}\n"
+	let concrete = "type Clock {\n\tNow() int,\n}\n\ntype Host { name string }\n\ntype BadHost { Text string }\n\nfunc ParseHost(s string) Host fails BadHost needs Clock {\n\tif s == \"\" { return BadHost{Text: s} }\n\tHost{name: s}\n}\n\nfunc Wire(h Host) string { h.name }\n\ntype Up { At Host, Port int }\n\nfunc generic[T wire](x int) []T needs wired[T] { []T{} }\n\nfunc use(n int) int {\n\tgeneric[Up](\(n % 5)).Len()\n}\n"
+	let inferred = "type Clock {\n\tNow() int,\n}\n\ntype Host { name string }\n\ntype BadHost { Text string }\n\nfunc ParseHost(s string) Host fails BadHost needs Clock {\n\tif s == \"\" { return BadHost{Text: s} }\n\tHost{name: s}\n}\n\nfunc Wire(h Host) string { h.name }\n\ntype Up { At Host, Port int }\n\nfunc generic[T wire](x T) []T needs wired[T] { []T{x} }\n\nfunc pass[U wire](u U) int needs wired[U] { generic(u).Len() }\n"
+	probeEntry(through, "generic[U](", false) == "" && probeEntry(through, "plain(n)", false) != "" && probeEntry(concrete, "generic[Up](", false) == "" && probeEntry(inferred, "generic(u", false) == ""
 }
 
 // MemberLawBareOperations: inside a member law a bare operation call
@@ -330,14 +332,15 @@ law WiredGenericCalleeNotRecorded(n int) {
 law MemberLawBareOperations(n int) {
 	let direct = "type Src {\n\tNext() int,\n\n\tlaw NextIsNext() {\n\t\tNext() == Next()\n\t},\n}\n"
 	let inherited = "type Base {\n\tGet() int,\n}\n\ntype Ext {\n\t..Base,\n\n\tlaw GetIsGet() {\n\t\tGet() == Get()\n\t},\n}\n"
-	probeEntry(direct, "Next() == Next", false) == "func() int" && probeEntry(direct, "Next() == Next", true) == "int" && typerDiags(direct) == "" && probeEntry(inherited, "Get() == Get", false) == "func() int" && typerDiags(inherited) == ""
+	let twoLevel = "type Grand {\n\tGet() int,\n}\n\ntype Base {\n\t..Grand,\n}\n\ntype Ext {\n\t..Base,\n\n\tlaw GetIsGet() {\n\t\tGet() == Get()\n\t},\n}\n"
+	probeEntry(direct, "Next() == Next", false) == "func() int" && probeEntry(direct, "Next() == Next", true) == "int" && typerDiags(direct) == "" && probeEntry(inherited, "Get() == Get", false) == "func() int" && typerDiags(inherited) == "" && probeEntry(twoLevel, "Get() == Get", false) == "func() int" && probeEntry(twoLevel, "Get() == Get", true) == "int" && typerDiags(twoLevel) == ""
 }
 
 // PlainCallNamesThePlainFunction: of two functions sharing a name, a
 // plain call names the plain one, not the one on a local type.
 law PlainCallNamesThePlainFunction(n int) {
-	let src = "type Parser { n int }\n\nfunc counted(times int, of int) string { \"x\" }\n\nfunc counted(p mut Parser, of int) int { p.n + of }\n\nfunc use() string {\n\tcounted(3 + \(n % 5), 4)\n}\n"
-	typerDiags(src) == "" && probeEntry(src, "counted(3", true) == "string"
+	let src = "type Dest = Moving{At int} | Gone{}\n\nfunc counted(p mut Moving, of int) int { p.At + of }\n\nfunc counted(times int, of int) string { \"x\" }\n\nfunc use() string {\n\tcounted(3 + \(n % 5), 4)\n}\n"
+	typerDiags(src) == "" && probeEntry(src, "counted(3", false) == "func(int, int) string" && probeEntry(src, "counted(3", true) == "string"
 }
 
 // NamedCallsRecordNoReceiver: the typer records a named call's callee
