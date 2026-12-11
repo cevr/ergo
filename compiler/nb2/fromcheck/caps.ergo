@@ -450,8 +450,9 @@ func packRow(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[store
 // closureCaps is capParams for a closure literal typed by a signature whose
 // type parameters stand for sub: a row variable bound to concrete
 // capabilities takes their bundle, and the literal's body reads each
-// capability from it (OField) under its own key.
-func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int) fails Refused {
+// capability from it (OField) under its own key. own: sig is the
+// literal's own type (fb's frame), not a callee's.
+func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int, own bool) fails Refused {
 	let s = (try typedOf(pb, fb)).S
 	if store.KindOfType(s, row) != store.KRow {
 		return
@@ -462,9 +463,10 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int) fail
 		if b < 0 {
 			// A callee's row variable or wired[P] with no row argument has
 			// the callee's positional key (capOf), which the literal's own
-			// frame may hold for another row: refused, never bound.
+			// frame may hold for another row: refused, never bound. The
+			// literal's own (own) is its frame's, under its own key.
 			let k = store.KindOfType(s, t)
-			if k == store.KParam || k == store.KWiredNeeds {
+			if !own && (k == store.KParam || k == store.KWiredNeeds) {
 				return refuse("capability: a closure over a callee row parameter with no row argument")
 			}
 			let l = newLocal(fb, try capType(pb, c))

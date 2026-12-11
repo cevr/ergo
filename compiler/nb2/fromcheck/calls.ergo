@@ -152,7 +152,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	let mut args = try callArgs(pb, fb, argNodes, ops, sub) // touched for NB2-SPIKE: a mut argument is read at the call (callargs.ergo)
 	match trailing {
 	case option.Some as b:
-		args = args.Append(try closureOf(pb, fb, b.Value, b.Value, []dense.ID[syntax.Node]{}, ops[np-1], sub))
+		args = args.Append(try closureOf(pb, fb, b.Value, b.Value, []dense.ID[syntax.Node]{}, ops[np-1], sub, false))
 	case option.None:
 	}
 	args = args.Concat(try capArgs(pb, fb, ops[np+2], inst))

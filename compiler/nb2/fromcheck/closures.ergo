@@ -30,7 +30,7 @@ func funcLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 	case option.None:
 		return refuse("untyped: the checker left a \(try kindName(pb, fb, n)) untyped")
 	}
-	try closureOf(pb, fb, n, fl.Body, try paramNames(pb, fb, fl.Type), sig, fb.subst)
+	try closureOf(pb, fb, n, fl.Body, try paramNames(pb, fb, fl.Type), sig, fb.subst, true)
 }
 
 // bundledLit is the function literal n passed for a parameter of type
@@ -61,7 +61,7 @@ func bundledLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], sig dense.ID[stor
 	if !bound {
 		return -1
 	}
-	try closureOf(pb, fb, n, fl.Body, try paramNames(pb, fb, fl.Type), sig, sub)
+	try closureOf(pb, fb, n, fl.Body, try paramNames(pb, fb, fl.Type), sig, sub, false)
 }
 
 // ownedSig is t with its own and entry wrappers taken off (an own func
@@ -456,10 +456,11 @@ func sigOf(s store.Store, kp expr.Pkg, t dense.ID[store.TKey]) dense.ID[store.TK
 // captures), whose next are names, typed by the signature sig (its
 // type parameters standing for sub), and whose last are the capabilities
 // sig's needs row lists (the caller's, as for any function that needs
-// them); the value is a closure of it over
+// them; own: sig is the literal's own type, in fb's frame, not a
+// callee's); the value is a closure of it over
 // those locals: a copy of each, or the ref of one in a slot (fb.refs)
 // when the literal stays (captureGuard).
-func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syntax.Node], names []dense.ID[syntax.Node], sig dense.ID[store.TKey], sub []int) int fails Refused {
+func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syntax.Node], names []dense.ID[syntax.Node], sig dense.ID[store.TKey], sub []int, own bool) int fails Refused {
 	let s = (try typedOf(pb, fb)).S
 	let sg = try sigOf(s, (try typedOf(pb, fb)).K, sig)
 	let ops = store.OperandsOf(s, sg)
@@ -522,7 +523,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 				cfb.refs = cfb.refs.Put((try pnodeIx(pb, fb, nm)), pb.tab.Types[ps[j]].Elem)
 			}
 		}
-		try closureCaps(pb, &cfb, ops[np+2], sub)
+		try closureCaps(pb, &cfb, ops[np+2], sub, own)
 		try lowerBody(pb, &cfb, body)
 		let mut muts = []bool{}
 		for _ in 0..cfb.params {
