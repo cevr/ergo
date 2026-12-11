@@ -1,4 +1,4 @@
-// record.ts: SemverIsNode's recorded answers (TestSemverIsNode). It
+// record.ts: SemverIsNode's recorded answers (std semver's laws ParseReadsVAndRefusesBadParts, CompareMatchesNodePrecedence, ParseRangeMatchesNodeDesugaring, PrereleaseKeepsOnlyNamedTuple). It
 // generates versions and npm ranges from node-semver's grammar, with
 // near misses (leading zeros, empty and partial parts, stray operators,
 // stars, build metadata, white space), and writes node-semver 7.8.5's

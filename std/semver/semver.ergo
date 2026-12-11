@@ -76,6 +76,25 @@ law ParseInvertsFormat(major int, minor int, patch int, n int, word bool) {
 	Compare(back, v) == 0 && Format(back) == Format(v)
 }
 
+// validText is text read as a version and written back, or "null" when
+// node-semver reads it as no version.
+func validText(text string) string {
+	let v = Parse(text) catch {
+	case Malformed:
+		return "null"
+	}
+	Format(v)
+}
+
+// Parse refuses a part with a leading zero and a part past 2^53-1, and
+// reads one leading v, as node-semver's valid does.
+law ParseReadsVAndRefusesBadParts(major int, minor int, patch int) {
+	let mj = (major%1000 + 1000) % 1000
+	let mi = (minor%1000 + 1000) % 1000
+	let pa = (patch%1000 + 1000) % 1000
+	validText("01.\(mi).\(pa)") == "null" && validText("9007199254740992.\(mi).\(pa)") == "null" && validText("v\(mj).\(mi).\(pa)") == "\(mj).\(mi).\(pa)"
+}
+
 // Compare is -1, 0 or 1 as a comes before, with, or after b: by MAJOR,
 // MINOR and PATCH, then a version with a pre-release before one without,
 // then pre-release identifiers in turn (numbers by value and before
@@ -122,6 +141,19 @@ func nearby(v Version) Version { Version{Major: v.Major & 1, Minor: v.Minor & 1,
 
 // Build metadata never changes the order.
 law CompareIgnoresBuild(v Version, build []string) { Compare(v, Version{Major: v.Major, Minor: v.Minor, Patch: v.Patch, Pre: v.Pre, Build: build}) == 0 }
+
+// A release is after its pre-release, and numeric pre-release
+// identifiers compare by value, as node-semver's compare does.
+law CompareMatchesNodePrecedence(major int, minor int, patch int) {
+	let mj = (major%1000 + 1000) % 1000
+	let mi = (minor%1000 + 1000) % 1000
+	let pa = (patch%1000 + 1000) % 1000
+	let rel = Version{Major: mj, Minor: mi, Patch: pa, Pre: []string{}, Build: []string{}}
+	let pre = Version{Major: mj, Minor: mi, Patch: pa, Pre: []string{"0"}, Build: []string{}}
+	let two = Version{Major: mj, Minor: mi, Patch: pa, Pre: []string{"2"}, Build: []string{}}
+	let ten = Version{Major: mj, Minor: mi, Patch: pa, Pre: []string{"10"}, Build: []string{}}
+	Compare(rel, pre) == 1 && Compare(two, ten) == -1
+}
 
 // ParseRange reads an npm range as node-semver's new Range does: sets
 // joined by "||", each a hyphen range "A - B" or comparators separated by
@@ -179,6 +211,35 @@ func FormatRange(r Range) string {
 	if out == "" { "*" } else { out }
 }
 
+// rangeText is text read as a range and written back, or "null" when
+// node-semver reads it as no range.
+func rangeText(text string) string {
+	let r = ParseRange(text) catch {
+	case Malformed:
+		return "null"
+	}
+	FormatRange(r)
+}
+
+// ParseRange desugars as node-semver's new Range does: ~ stays in its
+// minor, ^0.0.x pins its patch, a hyphen range includes its upper
+// version, >1 is >=2.0.0, white space after an operator and build
+// metadata are dropped, a * after an operator is dropped, and a null
+// set beside another set is dropped.
+law ParseRangeMatchesNodeDesugaring(major int, minor int, patch int) {
+	let mj = (major%1000+1000)%1000 + 1
+	let mi = (minor%1000+1000)%1000 + 1
+	let pa = (patch%1000+1000)%1000 + 1
+		rangeText("~\(mj).\(mi).\(pa)") == ">=\(mj).\(mi).\(pa) <\(mj).\(mi + 1).0-0" &&
+		rangeText("^0.0.\(pa)") == ">=0.0.\(pa) <0.0.\(pa + 1)-0" &&
+		rangeText("\(mj).\(mi).\(pa) - \(pa).\(mi).\(mj)") == ">=\(mj).\(mi).\(pa) <=\(pa).\(mi).\(mj)" &&
+		rangeText("<0.0.0-0 || >=\(mj).0.0") == ">=\(mj).0.0" &&
+		rangeText(">\(mj)") == ">=\(mj + 1).0.0" &&
+		rangeText("~\(mj).\(mi).\(pa)+build") == ">=\(mj).\(mi).\(pa) <\(mj).\(mi + 1).0-0" &&
+		rangeText("=* <=\(mj).\(mi).\(pa)") == "<=\(mj).\(mi).\(pa)" &&
+		rangeText(">= \(mj).\(mi).\(pa)") == ">=\(mj).\(mi).\(pa)"
+}
+
 // Satisfies reports whether v keeps every comparator of some set of r. A
 // version with a pre-release keeps a set only when one of the set's
 // comparators names a pre-release of the same MAJOR.MINOR.PATCH, so
@@ -212,6 +273,17 @@ func Holds(c Comparator, v Version) bool {
 // A range of one comparator holds for a version without a pre-release
 // exactly when the comparator does.
 law OneComparatorHolds(c Comparator, v Version) { v.Pre.Len() > 0 || Satisfies(Range{Sets: [][]Comparator{[]Comparator{c}}}, v) == Holds(c, v) }
+
+// A version with a pre-release keeps a set only when a comparator of
+// the set names a pre-release of its MAJOR.MINOR.PATCH, as in
+// node-semver's satisfies without includePrerelease.
+law PrereleaseKeepsOnlyNamedTuple(v Version) {
+	let rel = Version{Major: v.Major, Minor: v.Minor, Patch: v.Patch, Pre: []string{}, Build: []string{}}
+	let pre = Version{Major: v.Major, Minor: v.Minor, Patch: v.Patch, Pre: []string{"0"}, Build: []string{}}
+	let every = Range{Sets: [][]Comparator{[]Comparator{}}}
+	let named = Range{Sets: [][]Comparator{[]Comparator{Comparator{Op: Equal, Version: pre}}}}
+	Satisfies(every, rel) && !Satisfies(every, pre) && Satisfies(named, pre)
+}
 
 func keeps(set []Comparator, v Version) bool {
 	for c in set {
