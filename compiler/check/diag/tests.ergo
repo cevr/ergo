@@ -26,17 +26,20 @@ func StrayAsserts(files []bind.File, ps bind.Parents) []Diag {
 }
 
 // AStrayAssertIsRefusedOutsideTestsAndLaws: seed n places an assert in a
-// function body, a function literal's, or a function literal inside a
-// test body, and (n's pick) a second one in a test or a law body:
-// StrayAsserts reports the program one only, at the assert.
+// function body, a function literal's, a function literal inside a test
+// body, or a top-level let's value block, and (n's pick) a second one in
+// a test or a law body: StrayAsserts reports the program one only, at the
+// assert.
 law AStrayAssertIsRefusedOutsideTestsAndLaws(n int) {
-	let place = (n%3 + 3) % 3
+	let place = (n%4 + 4) % 4
 	let src = if place == 0 {
 		"func f() {\n\tassert true\n}\n"
 	} else if place == 1 {
 		"func f() {\n\tlet g = func() {\n\t\tassert true\n\t}\n\tg()\n}\n"
-	} else {
+	} else if place == 2 {
 		"test T {\n\tlet g = func() {\n\t\tassert true\n\t}\n\tg()\n}\n"
+	} else {
+		"let v = {\n\tassert true\n\t1\n}\n"
 	}
 	let quiet = if n/3%2 == 0 { "" } else if n/6%2 == 0 { "\ntest Q {\n\tassert true\n}\n" } else { "\nlaw Q(x int) {\n\tassert x == x\n}\n" }
 	let all = src + quiet
@@ -79,7 +82,7 @@ func assertAdmitted(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.N
 			}
 			cur = up
 		case option.None:
-			return true
+			return false
 		}
 	}
 }
