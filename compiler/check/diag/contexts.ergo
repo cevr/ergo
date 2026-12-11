@@ -72,6 +72,31 @@ func Contexts(k []syntax.Parsed) []Diag {
 	out
 }
 
+// contextDiags is Contexts' lines on src, as "CODE:Message" (authHas
+// reads them).
+func contextDiags(src string) []string {
+	let p = syntax.Parse(src)
+	let mut out = []string{}
+	for d in Contexts([]syntax.Parsed{p}) {
+		out = out.Append("\(d.Code):\(d.Message)")
+	}
+	out
+}
+
+// ContextNeedsClauseWaits: a local context's needs clause is S109,
+// not checked, at the clause (Context 8; r3h-inline-needs-waits).
+test ContextNeedsClauseWaits {
+	let got = contextDiags("type Store { Get() string }\ntype Mem { V string } implements Store\nfunc Get(m Mem) string { return m.V }\nfunc f() int {\n\tlet c = context needs Store { Store: Mem{\"x\"} }\n\t0\n}\n")
+	assert authHas(got, "S109", "needs clause waits")
+}
+
+// ContextFailsClauseWaits: a local context's fails clause is S109,
+// not checked, at the clause (Context 3 and 9; r9-ctx-lit-fails).
+test ContextFailsClauseWaits {
+	let got = contextDiags("type Store { Get() string }\ntype Mem { V string } implements Store\nfunc Get(m Mem) string { return m.V }\nfunc f() int {\n\tlet c = context fails Store { Store: Mem{\"x\"} }\n\t0\n}\n")
+	assert authHas(got, "S109", "fails clause is not checked")
+}
+
 func waitsAt(p syntax.Parsed, f int, clause dense.Opt[syntax.Node], word string) []Diag {
 	match dense.Unpack(clause) {
 	case option.Some{Value: c}:
@@ -96,6 +121,60 @@ func hostOnly(name string) option.Option[string] {
 	case _:
 		option.None
 	}
+}
+
+// ContextHostEntryRefused: no context binds the prelude's Ambient,
+// S106 at its provider (Host packages 3; holes-rows-host-entry-unreported).
+test ContextHostEntryRefused {
+	let got = contextDiags("func g() int needs Ambient { 1 }\nfunc Rebind(a Ambient) int {\n\twith context { Ambient: a } { g() }\n}\n")
+	assert authHas(got, "S106", "no context binds Ambient")
+}
+
+// ContextOwnAmbientEntryAllowed: a package's own Ambient hides the
+// prelude's, and a context binds it as any capability, with no S106
+// (holes-rows-host-entry-own-type).
+test ContextOwnAmbientEntryAllowed {
+	let got = contextDiags("type Ambient { Now() int }\ntype Fixed {} implements Ambient\nfunc Now(_ Fixed) int { 1 }\nfunc g() int needs Ambient { Ambient.Now() }\nfunc Rebind() int {\n\twith context { Ambient: Fixed } { g() }\n}\n")
+	assert got.Len() == 0
+}
+
+// ContextSecondEntryRefused: a capability bound by an earlier entry
+// again is S111 at the second entry's key (Context 1;
+// r3h-second-entry-dropped).
+test ContextSecondEntryRefused {
+	let got = contextDiags("type Store { Get() string }\ntype Load { Size() int }\ntype Mem { V string } implements Store, Load\nfunc Get(m Mem) string { return m.V }\nfunc Size(m Mem) int { m.V.Len() }\nlet W = context { Store: Mem{\"x\"}, Store: Mem{\"y\"} }\n")
+	assert authHas(got, "S111", "has a second entry")
+}
+
+// ContextEntryListedTwiceRefused: one entry listing one capability
+// twice is S111 at its second key (Context 1;
+// holes-rows-entry-twice-unreported).
+test ContextEntryListedTwiceRefused {
+	let got = contextDiags("type Store { Get() string }\ntype Load { Size() int }\ntype Mem { V string } implements Store, Load\nfunc Get(m Mem) string { return m.V }\nfunc Size(m Mem) int { m.V.Len() }\nlet W = context { Store, Store: Mem{\"x\"} }\n")
+	assert authHas(got, "S111", "listed twice")
+}
+
+// ContextEntryKeysBindEachName: one entry binds each of its distinct
+// keys once, with no S111 (holes-rows-entry-keys-one-name).
+test ContextEntryKeysBindEachName {
+	let got = contextDiags("type Store { Get() string }\ntype Load { Size() int }\ntype Mem { V string } implements Store, Load\nfunc Get(m Mem) string { return m.V }\nfunc Size(m Mem) int { m.V.Len() }\nlet W = context { Store, Load: Mem{\"x\"} }\n")
+	assert got.Len() == 0
+}
+
+// ContextConstructorEntryRefused: an entry whose provider names a
+// package function is S109, a constructor entry waits (Context 3;
+// r3h-constructor-entry-dropped).
+test ContextConstructorEntryRefused {
+	let got = contextDiags("type Store { Get() string }\ntype Load { Size() int }\ntype Mem { V string } implements Store, Load\nfunc Get(m Mem) string { return m.V }\nfunc Size(m Mem) int { m.V.Len() }\nfunc Make() Mem { Mem{V: \"x\"} }\nlet W = context { Store: Make }\n")
+	assert authHas(got, "S109", "a constructor entry waits")
+}
+
+// ContextExternEntryNotConstructor: an extern provider is call-only,
+// not a constructor entry, so no S109 at it
+// (r3h-extern-not-constructor).
+test ContextExternEntryNotConstructor {
+	let got = contextDiags("type Store { Get() string }\ntype Load { Size() int }\ntype Mem { V string } implements Store, Load\nfunc Get(m Mem) string { return m.V }\nfunc Size(m Mem) int { m.V.Len() }\nextern go example.com/x.MakeStore func MakeStore() Mem\nlet W = context { Store: MakeStore }\n")
+	assert got.Len() == 0
 }
 
 func entries(p syntax.Parsed, f int, l syntax.List, funcs Map[string, bool], own Map[string, bool]) []Diag {
