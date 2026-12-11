@@ -10,6 +10,7 @@ import compiler/mutants
 import compiler/report
 import compiler/syntax
 import compiler/testexec
+import compiler/testplan
 import exec
 import filepath
 import fs
@@ -60,14 +61,14 @@ type loadedMutantPackage {
 func ParseMutantsOptions(args []string) MutantsOptions fails FlagError {
 	let u = try ParseUnifiedOptions("mutants", args)
 	if u.Filter != "" {
-		let _ = testexec.CompileRegex("-k", u.Filter) catch {
-		case testexec.PatternError as pe:
+		let _ = testplan.CompileRegex("-k", u.Filter) catch {
+		case testplan.PatternError as pe:
 			return FlagError{Code: 2, Message: "ergo mutants: invalid -k pattern: " + pe.Reason}
 		}
 	}
 	if u.Skip != "" {
-		let _ = testexec.CompileRegex("--skip", u.Skip) catch {
-		case testexec.PatternError as pe:
+		let _ = testplan.CompileRegex("--skip", u.Skip) catch {
+		case testplan.PatternError as pe:
 			return FlagError{Code: 2, Message: "ergo mutants: invalid --skip pattern: " + pe.Reason}
 		}
 	}
@@ -174,7 +175,7 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 	}
 	let rawPlan = mutants.BuildExecutionPlan(pkgInputs, oblSpecs, false)
 	let plan = filterExecutionPlan(rawPlan, opts.Filter, opts.Skip) catch {
-	case testexec.PatternError as pe:
+	case testplan.PatternError as pe:
 		emitMutantsError(opts.Json, "invalid regex for "+pe.Flag+": "+pe.Reason)
 		return 2
 	}
@@ -664,14 +665,14 @@ test DerivedMutantsLoadImportedPackageInputs {
 	assert !droppedReturnedFailure
 }
 
-func filterExecutionPlan(plan mutants.ExecutionPlan, filter string, skip string) mutants.ExecutionPlan fails testexec.PatternError {
+func filterExecutionPlan(plan mutants.ExecutionPlan, filter string, skip string) mutants.ExecutionPlan fails testplan.PatternError {
 	if filter == "" && skip == "" {
 		return plan
 	}
 	let useFilter = filter != ""
 	let useSkip = skip != ""
-	let filterProg = if useFilter { try testexec.CompileRegex("-k", filter) } else { try testexec.CompileRegex("-k", "") }
-	let skipProg = if useSkip { try testexec.CompileRegex("--skip", skip) } else { try testexec.CompileRegex("--skip", "") }
+	let filterProg = if useFilter { try testplan.CompileRegex("-k", filter) } else { try testplan.CompileRegex("-k", "") }
+	let skipProg = if useSkip { try testplan.CompileRegex("--skip", skip) } else { try testplan.CompileRegex("--skip", "") }
 
 	let mut groups = []mutants.PkgWorkGroup{}
 	let mut total = 0
@@ -679,10 +680,10 @@ func filterExecutionPlan(plan mutants.ExecutionPlan, filter string, skip string)
 		let mut items = []mutants.WorkItem{}
 		for it in g.Items {
 			let hay = it.Pkg + ":" + it.ID + " " + it.File + " " + it.Decl + " " + it.Rule
-			if useFilter && !testexec.MatchRegex(filterProg, hay) {
+			if useFilter && !testplan.MatchRegex(filterProg, hay) {
 				continue
 			}
-			if useSkip && testexec.MatchRegex(skipProg, hay) {
+			if useSkip && testplan.MatchRegex(skipProg, hay) {
 				continue
 			}
 			items = items.Append(it)

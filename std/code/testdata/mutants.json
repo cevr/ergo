@@ -48,6 +48,742 @@
       "killers": [
         "std/code:law:RowChangeHasAChain"
       ]
+    },
+    {
+      "name": "code-short-first",
+      "origin": "wf10 SM SEM1 (plan: a short name that picks the first candidate)",
+      "file": "std/code/index.ergo",
+      "from": "\tif places.Len() > 1 {",
+      "to": "\tif places.Len() > 99 {",
+      "rule": "A short name that fits several declarations fails Ambiguous with every candidate; the reader never picks one (std code, Reader.Symbol).",
+      "killers": [
+        "std/code:law:IndexIsScan"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:IndexIsScan"
+        ]
+      }
+    },
+    {
+      "name": "code-page-repeats-a-row",
+      "origin": "wf10 SM SEM1 (plan: a page boundary that repeats a row)",
+      "file": "std/code/code.ergo",
+      "from": "\t(start, end, if end < n { end } else { -1 })",
+      "to": "\t(start, end, if end < n { if end-start > 1 { end - 1 } else { end } } else { -1 })",
+      "rule": "The pages of an answer hold each row once, in table order (law PagesPartition).",
+      "killers": [
+        "std/code:law:Reader.PagesPartition"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:Reader.PagesPartition"
+        ]
+      }
+    },
+    {
+      "name": "code-kinds-ignored",
+      "origin": "wf10 SM SEM1",
+      "file": "std/code/index.ergo",
+      "from": "\tif q.Kinds.Len() > 0 {",
+      "to": "\tif false && q.Kinds.Len() > 0 {",
+      "rule": "References answers only the site kinds the query asks for (laws ReferencesAreSound, IndexIsScan).",
+      "killers": [
+        "std/code:law:Reader.ReferencesAreSound"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:Reader.ReferencesAreSound"
+        ]
+      }
+    },
+    {
+      "name": "code-position-last-site",
+      "origin": "wf10 SM SEM1",
+      "file": "std/code/index.ergo",
+      "from": "\t\t\tmatch at.Get(pos) {\n\t\t\tcase option.Some[string]:\n\t\t\tcase option.None:\n\t\t\t\tat[pos] = site.Symbol\n\t\t\t}",
+      "to": "\t\t\tat[pos] = site.Symbol",
+      "rule": "A position names the symbol of its first site in table order, in Index as in the reference Scan (law IndexIsScan).",
+      "killers": [
+        "std/code:law:IndexIsScan"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:IndexIsScan"
+        ]
+      }
+    },
+    {
+      "name": "apply-check-then-rename",
+      "origin": "wf10 SM SEM4a (models/apply CheckThenRename)",
+      "file": "std/code/apply.ergo",
+      "from": "\t\ttry exchanged(files, tempOf(f.File), f.File)\n",
+      "to": "\t\tlet kept = try readOr(files, f.File)\n\t\ttry files.Write(f.File, f.Text)\n\t\ttry files.Write(tempOf(f.File), kept)\n",
+      "rule": "Apply exchanges the temporary file and the path in one call; a check, then a rename over the path, loses an outside write between the two (models/apply CheckThenRename; law ApplyIsSafe).",
+      "killers": [
+        "std/code:law:ApplyKeepsOutsideWriteAtAnyCall"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:ApplyKeepsOutsideWriteAtAnyCall"
+        ]
+      }
+    },
+    {
+      "name": "apply-no-journal",
+      "origin": "wf10 SM SEM4a (models/apply NoJournal)",
+      "file": "std/code/apply.ergo",
+      "from": "\ttry files.Write(JournalPath, journalText(\"intent\", p))\n",
+      "to": "",
+      "rule": "Apply writes the journal's intent before its first exchange, so a crash between two exchanges is restored (models/apply NoJournal; law ApplyIsSafe).",
+      "killers": [
+        "std/code:law:ApplyIsSafe"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:ApplyIsSafe"
+        ]
+      }
+    },
+    {
+      "name": "apply-blind-restore",
+      "origin": "wf10 SM SEM4a (models/apply BlindRestore)",
+      "file": "std/code/apply.ergo",
+      "from": "\t\t\t\tif revision(at) == e.New {\n\t\t\t\t\ttry exchanged(files, temp, e.File)\n\t\t\t\t} else {\n\t\t\t\t\ttry files.Remove(temp)\n\t\t\t\t}\n",
+      "to": "\t\t\t\tlet _ = at\n\t\t\t\ttry files.Write(e.File, try readOr(files, temp))\n\t\t\t\ttry files.Remove(temp)\n",
+      "rule": "The restore reads the path before it puts the old text back, so an outside write after the exchange is kept (models/apply BlindRestore; law ApplyIsSafe).",
+      "killers": [
+        "std/code:law:ApplyIsSafe"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:ApplyIsSafe"
+        ]
+      }
+    },
+    {
+      "name": "apply-commit-early",
+      "origin": "wf10 SM SEM4a (models/apply CommitEarly)",
+      "file": "std/code/apply.ergo",
+      "from": "\ttry files.Write(JournalPath, journalText(\"intent\", p))\n",
+      "to": "\ttry files.Write(JournalPath, journalText(\"committed\", p))\n",
+      "rule": "The journal says committed only after the last exchange, so a crash before it is recovered back (models/apply CommitEarly; law ApplyIsSafe).",
+      "killers": [
+        "std/code:law:ApplyIsSafe"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:ApplyIsSafe"
+        ]
+      }
+    },
+    {
+      "name": "plan-overlap-merged",
+      "origin": "wf10 SM SEM4a (plan: an overlap merged)",
+      "file": "std/code/plan.ergo",
+      "from": "\t\t\tif b.Start < a.End || b.Start == a.Start && !inserts {\n",
+      "to": "\t\t\tif b.Start < a.End && a.End < b.Start || b.Start == a.Start && !inserts && a.End < b.Start {\n",
+      "rule": "Edits of one plan that overlap are refused, never merged (law OverlapIsRefused).",
+      "killers": [
+        "std/code:law:OverlapIsRefused"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:OverlapIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "plan-diagnostic-ready",
+      "origin": "wf10 SM SEM4a (plan: a diagnostic added by the overlay but the plan Ready)",
+      "file": "std/code/plan.ergo",
+      "from": "\tif added.Len() > 0 {\n\t\treturn Blocked{Diagnostics: added}\n\t}\n",
+      "to": "",
+      "rule": "A plan whose overlay adds a diagnostic is Blocked (law OverlayDiagnosticBlocks).",
+      "killers": [
+        "std/code:law:OverlayDiagnosticBlocks"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:OverlayDiagnosticBlocks"
+        ]
+      }
+    },
+    {
+      "name": "plan-whole-file-formatted",
+      "origin": "wf10 SM SEM4a (plan: the whole file reformatted)",
+      "file": "std/code/plan.ergo",
+      "from": "\t\ttry edited(sources, []Edit{Edit{File: e.File, Start: e.Start, End: e.End, Text: text}})\n",
+      "to": "\t\tlet next = try edited(sources, []Edit{Edit{File: e.File, Start: e.Start, End: e.End, Text: text}})\n\t\tlet mut whole = []Source{}\n\t\tfor s in next {\n\t\t\twhole = whole.Append(if s.File == e.File { Source{File: s.File, Text: try formatWith(checker, s.Text)} } else { s })\n\t\t}\n\t\twhole\n",
+      "rule": "A plan formats the declarations it changes and leaves every other declaration's bytes (law UntouchedKeepsBytes).",
+      "killers": [
+        "std/code:law:UntouchedKeepsBytes"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:UntouchedKeepsBytes"
+        ]
+      }
+    },
+    {
+      "name": "apply-reads-only-changed",
+      "origin": "wf10 SM SEM4a (plan: a plan applied after a dependency file changed)",
+      "file": "std/code/apply.ergo",
+      "from": "\tfor r in p.Reads {\n\t\tlet text = files.Read(r.File) catch {",
+      "to": "\tfor r in p.Reads {\n\t\tif textOf(changedTexts(p), r.File) == \"\" {\n\t\t\tcontinue\n\t\t}\n\t\tlet text = files.Read(r.File) catch {",
+      "rule": "Apply checks the revision of every file the plan read, not only of those it writes (law StaleChangesNothing).",
+      "killers": [
+        "std/code:law:StaleChangesNothing"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:StaleChangesNothing"
+        ]
+      }
+    },
+    {
+      "name": "rename-key-skipped",
+      "origin": "wf10 SM SEM5 (plan.md SEM5 mutant: a field key in a record literal not renamed)",
+      "file": "std/code/rename.ergo",
+      "from": "\t\t\tcase option.Some[string]:\n\t\t\t\tif !has(base.Workspace, s.Package) {\n",
+      "to": "\t\t\tcase option.Some[string]:\n\t\t\t\tif s.Kind == \"write\" {\n\t\t\t\t\tcontinue\n\t\t\t\t}\n\t\t\t\tif !has(base.Workspace, s.Package) {\n",
+      "rule": "A rename edits every site of the symbol, a record literal's key too (law RenameIsAlpha).",
+      "killers": [
+        "std/code:law:RenameIsAlpha"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:RenameIsAlpha"
+        ]
+      }
+    },
+    {
+      "name": "rename-op-without-providers",
+      "origin": "wf10 SM SEM5 (plan.md SEM5 mutant: an operation renamed without its providers)",
+      "file": "std/code/rename.ergo",
+      "from": "\tfor op in ops {\n\t\tlet mut members = []string{op}\n",
+      "to": "\tfor op in slices.Slice(ops, 0, 0) {\n\t\tlet mut members = []string{op}\n",
+      "rule": "An operation's rename renames the function of every type that provides its type, and back (law RenameIsAlpha).",
+      "killers": [
+        "std/code:law:RenameIsAlpha"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:RenameIsAlpha"
+        ]
+      }
+    },
+    {
+      "name": "rename-capture-accepted",
+      "origin": "wf10 SM SEM5 (plan.md SEM5 mutant: a shadowing capture accepted)",
+      "file": "std/code/rename.ergo",
+      "from": "\tif rows.Len() > 0 {\n\t\treturn Capture",
+      "to": "\tif false && rows.Len() > 0 {\n\t\treturn Capture",
+      "rule": "A rename whose tables differ under the name map is refused Capture (law RenameIsAlpha).",
+      "killers": [
+        "std/code:law:RenameIsAlpha"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:RenameIsAlpha"
+        ]
+      }
+    },
+    {
+      "name": "rename-alias-rewritten",
+      "origin": "wf10 SM SEM5 (plan.md SEM5 mutant: an import alias rewritten)",
+      "file": "std/code/rename.ergo",
+      "from": "\t\t\t\tedits = edits.Append(Edit{File: s.File, Start: at, End: at + d.Name.Len(), Text: r.To})\n",
+      "to": "\t\t\t\tlet mut back = at\n\t\t\t\tfor back > 0 && strings.Slice(text, back-1, back) != \" \" && strings.Slice(text, back-1, back) != \"\\t\" {\n\t\t\t\t\tback = back - 1\n\t\t\t\t}\n\t\t\t\tlet home = maps.GetOr(all, s.Symbol, d).Package\n\t\t\t\tedits = edits.Append(if back < at && s.Package != home { Edit{File: s.File, Start: back, End: at + d.Name.Len(), Text: lastElement(home) + \".\" + r.To} } else { Edit{File: s.File, Start: at, End: at + d.Name.Len(), Text: r.To} })\n",
+      "rule": "A rename edits only the name's bytes: the qualifier before it, an import alias, keeps its bytes (law RenameIsAlpha).",
+      "killers": [
+        "std/code:law:RenameIsAlpha"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:RenameIsAlpha"
+        ]
+      }
+    },
+    {
+      "name": "rename-comment-changed",
+      "origin": "wf10 SM SEM5 (plan.md SEM5 mutant: a name in a comment changed)",
+      "file": "std/code/rename.ergo",
+      "from": "\t\t\t\tedits = edits.Append(Edit{File: s.File, Start: at, End: at + d.Name.Len(), Text: r.To})\n",
+      "to": "\t\t\t\tlet rest = strings.Slice(text, at, text.Len())\n\t\t\t\tlet nl = strings.Index(rest, \"\\n\")\n\t\t\t\tlet eol = if nl < 0 { text.Len() } else { at + nl }\n\t\t\t\tedits = edits.Append(Edit{File: s.File, Start: at, End: eol, Text: strings.ReplaceAll(strings.Slice(text, at, eol), d.Name, r.To)})\n",
+      "rule": "A rename edits only the sites the tables give; a comment that names the old name keeps it (law RenameIsAlpha).",
+      "killers": [
+        "std/code:law:RenameIsAlpha"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:RenameIsAlpha"
+        ]
+      }
+    },
+    {
+      "name": "rename-name-taken-unchecked",
+      "origin": "wf10 SM SEM5 (plan.md SEM5 mutant: a rename to a name its scope declares)",
+      "file": "std/code/rename.ergo",
+      "from": "\t\t\tcase option.Some[Decl] as x:\n\t\t\t\treturn NameTaken{Handle: m.Handle, To: r.To, By: x.Value.Handle}\n",
+      "to": "\t\t\tcase option.Some[Decl]:\n",
+      "rule": "A rename to a name the scope declares already is refused NameTaken (law RenameIsAlpha).",
+      "killers": [
+        "std/code:law:RenameIsAlpha"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:RenameIsAlpha"
+        ]
+      }
+    },
+    {
+      "name": "api-diff-equal-listed",
+      "origin": "wf10 SM SEM2 (Api and contract impact)",
+      "file": "std/code/api.ergo",
+      "from": "\t\tif a == b {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "",
+      "rule": "An unchanged contract is not a change (law ApiDiffOfItselfIsEmpty).",
+      "killers": [
+        "std/code:law:ApiDiffOfItselfIsEmpty"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:ApiDiffOfItselfIsEmpty"
+        ]
+      }
+    },
+    {
+      "name": "api-diff-new-take-safe",
+      "origin": "wf10 SM SEM2 (Api and contract impact)",
+      "file": "std/code/api.ergo",
+      "from": "\t\t\t\tif !slices.Contains(x.Value.TakesParameters, t) {\n\t\t\t\t\tbreaks = true\n\t\t\t\t}\n",
+      "to": "\t\t\t\tlet _ = t\n",
+      "rule": "A new taken parameter breaks resource callers (law ApiDiffBreaksOnANewTake).",
+      "killers": [
+        "std/code:law:ApiDiffBreaksOnANewTake"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:ApiDiffBreaksOnANewTake"
+        ]
+      }
+    },
+    {
+      "name": "api-diff-self-take-safe",
+      "origin": "wf10 SM SEM2 (Api and contract impact)",
+      "file": "std/code/api.ergo",
+      "from": "\t\t\tif y.Value.TakesSelf && !x.Value.TakesSelf {\n",
+      "to": "\t\t\tif false && y.Value.TakesSelf && !x.Value.TakesSelf {\n",
+      "rule": "A new take of self breaks resource callers (law ApiDiffBreaksOnANewTake).",
+      "killers": [
+        "std/code:law:ApiDiffBreaksOnANewTake"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:ApiDiffBreaksOnANewTake"
+        ]
+      }
+    },
+    {
+      "name": "impact-of-base-only",
+      "origin": "wf10 SM SEM2 (Api and contract impact)",
+      "file": "std/code/plan.ergo",
+      "from": "Impact: impactOf(base.Tables, report.Tables, base.Workspace)",
+      "to": "Impact: impactOf(base.Tables, base.Tables, base.Workspace)",
+      "rule": "A plan's impact is the diff of its base and its result (law ImpactIsTheChangedContracts).",
+      "killers": [
+        "std/code:law:ImpactIsTheChangedContracts"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:ImpactIsTheChangedContracts"
+        ]
+      }
+    },
+    {
+      "name": "impact-name-without-package",
+      "origin": "wf10 SM SEM2 (Api and contract impact)",
+      "file": "std/code/api.ergo",
+      "from": "\t\t\tout = out.Append(ApiChange{Name: path + \".\" + c.Name,",
+      "to": "\t\t\tout = out.Append(ApiChange{Name: c.Name,",
+      "rule": "An impact names its package (law ImpactIsTheChangedContracts).",
+      "killers": [
+        "std/code:law:ImpactIsTheChangedContracts"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:ImpactIsTheChangedContracts"
+        ]
+      }
+    },
+    {
+      "name": "calls-depth-bound-short",
+      "origin": "wf10 SM SEM2 (Calls)",
+      "file": "std/code/index.ergo",
+      "from": "callsByStep(if inward(q) { x.callsIn } else { x.callsOut }, d.Handle, depthOf(q), inward(q))",
+      "to": "callsByStep(if inward(q) { x.callsIn } else { x.callsOut }, d.Handle, depthOf(q)-1, inward(q))",
+      "rule": "Calls at depth n is n steps of calls (law IndexIsScan against Scan's rounds).",
+      "killers": [
+        "std/code:law:IndexIsScan"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:IndexIsScan"
+        ]
+      }
+    },
+    {
+      "name": "calls-depth-default-off",
+      "origin": "wf10 SM SEM2 (Calls)",
+      "file": "std/code/calls.ergo",
+      "from": "\tif d < 1 { 1 } else if d > MaxDepth { MaxDepth } else { d }",
+      "to": "\tif d < 1 { 1 } else if d > MaxDepth { MaxDepth } else if d > 1 { d - 1 } else { d }",
+      "rule": "One more depth adds a step (law CallsAreSteps; both readers share depthOf).",
+      "killers": [
+        "std/code:law:Reader.CallsAreSteps"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:Reader.CallsAreSteps"
+        ]
+      }
+    },
+    {
+      "name": "calls-direction-ignored",
+      "origin": "wf10 SM SEM2 (Calls)",
+      "file": "std/code/calls.ergo",
+      "from": "func inward(q CallQuery) bool { text(q.Direction) == \"in\" }",
+      "to": "func inward(q CallQuery) bool { text(q.Direction) == \"in\" && false }",
+      "rule": "Calls in are the calls of the declaration (law CallsAreSteps; both readers share inward).",
+      "killers": [
+        "std/code:law:Reader.CallsAreSteps"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:Reader.CallsAreSteps"
+        ]
+      }
+    },
+    {
+      "name": "calls-seen-not-marked",
+      "origin": "wf10 SM SEM2 (Calls)",
+      "file": "std/code/calls.ergo",
+      "from": "\t\t\t\tif !maps.GetOr(seen, far, false) {\n\t\t\t\t\tseen[far] = true\n",
+      "to": "\t\t\t\tif !maps.GetOr(seen, far, false) {\n",
+      "rule": "Each declaration is followed once (law IndexIsScan: a cycle repeats hops).",
+      "killers": [
+        "std/code:law:IndexIsScan"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:IndexIsScan"
+        ]
+      }
+    },
+    {
+      "name": "api-diff-plain-change-breaking",
+      "origin": "wf10 SM SEM2 (Api; was c3-plain-change-resource-warning)",
+      "file": "std/code/api.ergo",
+      "from": "\t\tlet mut breaks = false\n",
+      "to": "\t\tlet mut breaks = true\n",
+      "rule": "A plain-data change is not a new ownership restriction (law ApiDiffBreaksOnANewTake).",
+      "killers": [
+        "std/code:law:ApiDiffBreaksOnANewTake"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:ApiDiffBreaksOnANewTake"
+        ]
+      }
+    },
+    {
+      "name": "reach-chain-through-discharge",
+      "origin": "wf10 SM SEM2b (Reach)",
+      "file": "std/code/index.ergo",
+      "from": "\t\t\tfor k in c.Brings {\n\t\t\t\tbringsKeys = bringsKeys.Append(k)",
+      "to": "\t\t\tfor k in c.Discharged {\n\t\t\t\tbringsKeys = bringsKeys.Append(k)",
+      "rule": "A chain does not pass a call whose capability a with discharges (laws ReachChainsAreCalls, IndexIsScan).",
+      "killers": [
+        "std/code:law:Reader.ReachChainsAreCalls"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:Reader.ReachChainsAreCalls"
+        ]
+      }
+    },
+    {
+      "name": "reach-chain-stops-early",
+      "origin": "wf10 SM SEM2b (Reach)",
+      "file": "std/code/reach.ergo",
+      "from": "\t\t\t\tif maps.GetOr(out, c.To, []Call{}).Len() == 0 {\n\t\t\t\t\treturn path",
+      "to": "\t\t\t\tif true {\n\t\t\t\t\treturn path",
+      "rule": "A chain goes on to a declaration that brings the capability no further (law ReachChainsAreCalls; both readers share chainOf).",
+      "killers": [
+        "std/code:law:Reader.ReachChainsAreCalls"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:Reader.ReachChainsAreCalls"
+        ]
+      }
+    },
+    {
+      "name": "machine-whole-arm-continues",
+      "origin": "wf10 SM SEM2b (Machine)",
+      "file": "std/code/machine.ergo",
+      "from": "\t\t\tif !partialAt(a, state, signal) {\n\t\t\t\treturn out\n\t\t\t}\n",
+      "to": "",
+      "rule": "A pair's arms stop at the first that takes it whole (law MachineArmsStopAtAWholeArm; both readers share armsFor).",
+      "killers": [
+        "std/code:law:Reader.MachineArmsStopAtAWholeArm"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:Reader.MachineArmsStopAtAWholeArm"
+        ]
+      }
+    },
+    {
+      "name": "machine-unknown-reaches-nothing",
+      "origin": "wf10 SM SEM2b (Machine)",
+      "file": "std/code/machine.ergo",
+      "from": "\tif e.Decision == \"?\" || e.To == \"*\"",
+      "to": "\tif false || e.To == \"*\"",
+      "rule": "An edge of unknown kind reaches every state (law IndexIsScan).",
+      "killers": [
+        "std/code:law:IndexIsScan"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:IndexIsScan"
+        ]
+      }
+    },
+    {
+      "name": "machine-any-target-one",
+      "origin": "wf10 SM SEM2b (Machine)",
+      "file": "std/code/machine.ergo",
+      "from": "|| e.To == \"*\" && (e.Decision == \"Enter\"",
+      "to": "|| false && (e.Decision == \"Enter\"",
+      "rule": "An edge to any state reaches every state (law IndexIsScan).",
+      "killers": [
+        "std/code:law:IndexIsScan"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:IndexIsScan"
+        ]
+      }
+    },
+    {
+      "name": "reach-index-raises-dropped",
+      "origin": "wf10 SM SEM2c (Reach of failures and providers)",
+      "file": "std/code/index.ergo",
+      "from": "\t\tfor k in c.Raises {\n",
+      "to": "\t\tfor k in []string{} {\n",
+      "rule": "Index's chains follow the calls that raise a failure (law IndexIsScan).",
+      "killers": [
+        "std/code:law:IndexIsScan"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:IndexIsScan"
+        ]
+      }
+    },
+    {
+      "name": "reach-index-provider-callers-dropped",
+      "origin": "wf10 SM SEM2c (Reach of failures and providers)",
+      "file": "std/code/index.ergo",
+      "from": "\t\t\t\t\tneedersKeys = needersKeys.Append(b.Provider)\n\t\t\t\t\tneedersVals = needersVals.Append(c.From)\n",
+      "to": "\t\t\t\t\t_ = b.Provider\n",
+      "rule": "A provider's functions are the callers its withs bind (law IndexIsScan).",
+      "killers": [
+        "std/code:law:IndexIsScan"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:IndexIsScan"
+        ]
+      }
+    },
+    {
+      "name": "reach-scan-provider-kind",
+      "origin": "wf10 SM SEM2c (Reach of failures and providers)",
+      "file": "std/code/reach.ergo",
+      "from": "\t\t\t\treturn \"provider\"\n",
+      "to": "\t\t\t\treturn \"capability\"\n",
+      "rule": "A provider's kind is provider (law IndexIsScan).",
+      "killers": [
+        "std/code:law:IndexIsScan"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:IndexIsScan"
+        ]
+      }
+    },
+    {
+      "name": "hostfiles-write-no-folder",
+      "origin": "wf10 SM SEM4b",
+      "file": "std/code/fs.ergo",
+      "from": "\ttry folderOf(h, path)\n\tfs.WriteFile(",
+      "to": "\tfs.WriteFile(",
+      "rule": "The product Files' Write makes the path's missing folders (Files.WriteThenRead under OnTestHost writes law/c in an empty folder).",
+      "killers": [
+        "std/code:law:Files.WriteThenRead under OnTestHost"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:Files.WriteThenRead under OnTestHost"
+        ]
+      }
+    },
+    {
+      "name": "hostfiles-exists-always",
+      "origin": "wf10 SM SEM4b",
+      "file": "std/code/fs.ergo",
+      "from": "\tcase fs.NotFound:\n\t\treturn false\n",
+      "to": "\tcase fs.NotFound:\n\t\treturn true\n",
+      "rule": "The product Files' Exists is false for a removed path (Files.WriteThenRead under OnTestHost).",
+      "killers": [
+        "std/code:law:Files.WriteThenRead under OnTestHost"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:Files.WriteThenRead under OnTestHost"
+        ]
+      }
+    },
+    {
+      "name": "hostfiles-exchange-one-way",
+      "origin": "wf10 SM SEM4b",
+      "file": "std/code/fs.ergo",
+      "from": "\tfs.Exchange(h.host, onHost(h, a), onHost(h, b)) catch {",
+      "to": "\tfs.Rename(h.host, onHost(h, a), onHost(h, b)) catch {\n\tcase fs.CrossDevice:\n\t\treturn ioFailed(a, \"cross-device rename\")\n",
+      "rule": "The product Files' Exchange swaps the two files (Files.ExchangeSwaps under OnTestHost).",
+      "killers": [
+        "std/code:law:Files.ExchangeSwaps under OnTestHost"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:Files.ExchangeSwaps under OnTestHost"
+        ]
+      }
+    },
+    {
+      "name": "plan-equal-edits-twice",
+      "origin": "wf10 SM SEM4b r1",
+      "file": "std/code/plan.ergo",
+      "from": "\t\t\tif !slices.Contains(unique, e) {\n",
+      "to": "\t\t\tif true {\n",
+      "rule": "Equal edits of one round are made once: two clause fixes that need one import write it once (law EqualEditsOnce).",
+      "killers": [
+        "std/code:law:EqualEditsOnce"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:EqualEditsOnce"
+        ]
+      }
+    },
+    {
+      "name": "plan-inserts-refused",
+      "origin": "wf10 SM SEM4b r1",
+      "file": "std/code/plan.ergo",
+      "from": "\t\t\tif b.Start < a.End || b.Start == a.Start && !inserts {\n",
+      "to": "\t\t\tif b.Start < a.End || b.Start == a.Start && (!inserts || inserts) {\n",
+      "rule": "Insertions at one place are made, in the order the fixes list them, not refused as an overlap (law EqualEditsOnce).",
+      "killers": [
+        "std/code:law:EqualEditsOnce"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:EqualEditsOnce"
+        ]
+      }
+    },
+    {
+      "name": "plan-inserts-reordered",
+      "origin": "wf10 SM SEM4b r1",
+      "file": "std/code/plan.ergo",
+      "from": "\t\tlet sorted = slices.SortStableFunc(unique, func(a Edit, b Edit) int { a.Start - b.Start })\n",
+      "to": "\t\tlet sorted = slices.SortStableFunc(unique, func(a Edit, b Edit) int { if a.Start == b.Start { len(b.Text) - len(a.Text) } else { a.Start - b.Start } })\n",
+      "rule": "Insertions at one place go in the order the fixes list them: a fails clause before a needs clause (law EqualEditsOnce).",
+      "killers": [
+        "std/code:law:EqualEditsOnce"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:EqualEditsOnce"
+        ]
+      }
+    },
+    {
+      "name": "parse-escape-ignored",
+      "origin": "wf10 SM SEM4b r1",
+      "file": "std/code/plan.ergo",
+      "from": "\t\tif c == \"\\\\\" && i+1 < s.Len() {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A quoted text in a change's text unescapes its backslash escapes, so a described change parses back to itself (law DescribeParsesBack).",
+      "killers": [
+        "std/code:law:DescribeParsesBack"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:DescribeParsesBack"
+        ]
+      }
+    },
+    {
+      "name": "describe-quote-unescaped",
+      "origin": "wf10 SM SEM4b r1",
+      "file": "std/code/plan.ergo",
+      "from": "strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(text, \"\\\\\", \"\\\\\\\\\"), \"\\\"\", \"\\\\\\\"\"), \"\\n\", \"\\\\n\")",
+      "to": "strings.ReplaceAll(strings.ReplaceAll(text, \"\\\\\", \"\\\\\\\\\"), \"\\n\", \"\\\\n\")",
+      "rule": "A described change escapes the double quotes of its texts, so it parses back to itself (law DescribeParsesBack).",
+      "killers": [
+        "std/code:law:DescribeParsesBack"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:DescribeParsesBack"
+        ]
+      }
+    },
+    {
+      "name": "fixes-repeat-unchecked",
+      "origin": "wf10 SM SEM4c r1",
+      "file": "std/code/plan.ergo",
+      "from": "\t\t\tif has(seen, at) {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "Fixes that give back the sources of an earlier round are refused as soon as the round repeats, not after MaxFixRounds checks (law FixesCycleIsRefused).",
+      "killers": [
+        "std/code:law:FixesCycleIsRefused"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:FixesCycleIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "modes5-api-dropped-mark-not-breaking",
+      "origin": "wf10 MODES-5 (EXM2); SELFHOST-MERGE r2: on std code's ApiDiff (SEMTOOLS SEM2), replacing api-diff-new-copy-safe",
+      "file": "std/code/api.ergo",
+      "from": "\t\t\t\tif !slices.Contains(y.Value.Own, mark) {\n",
+      "to": "\t\t\t\tif !slices.Contains(y.Value.Own, mark) && false {\n",
+      "rule": "A dropped own mark breaks resource callers (law ApiDiffBreaksOnANewTake).",
+      "killers": [
+        "std/code:law:ApiDiffBreaksOnANewTake"
+      ],
+      "anchor": {
+        "tests": [
+          "std/code:law:ApiDiffBreaksOnANewTake"
+        ]
+      }
     }
   ]
 }

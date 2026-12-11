@@ -72,11 +72,15 @@ char* kp_cell_cut(kp_session* s, const char* cell);
 // kp_session_snapshot is the session's globals (the store the cells write),
 // each once: {"bindings":[{"name":N,"value":V}...],"omitted":[{"name":N,
 // "reason":"function"|"live"|"unsupported"|"too-deep"|"too-large"}...]}, V in
-// the snapshot codec luau_c.cpp describes (lossless for every data kind).
+// the snapshot codec luau_c.cpp describes (lossless for every data kind),
+// then "same":[N...]. With delta nonzero, a kept global whose text has the
+// length and digest of the text this session last answered for it (in a
+// snapshot of either kind, since it was made or last restored) is named in
+// same and left out of bindings; with delta 0, same is empty.
 // kp_session_restore defines each binding of such a list (the JSON text of
 // its "bindings") whose value it can read, and answers {"names":[N...]}, the
 // names it defined. Either answers {"state":"refused"} while a cell runs.
-char* kp_session_snapshot(kp_session* s);
+char* kp_session_snapshot(kp_session* s, int delta);
 char* kp_session_restore(kp_session* s, const char* bindings_json);
 
 #ifdef __cplusplus

@@ -516,8 +516,8 @@
       "origin": "wf10 ERGO-NB2-TEST-RUNS-NATIVE-TESTS-AND-LAWS r1",
       "file": "compiler/nb2/backend/backend.ergo",
       "decl": "testDirect",
-      "from": "\t\tif filter != \"\" && !testexec.MatchRegex(keep, c.Name) && !testexec.MatchRegex(keep, c.Label) {\n",
-      "to": "\t\tif false && filter != \"\" && !testexec.MatchRegex(keep, c.Name) && !testexec.MatchRegex(keep, c.Label) {\n",
+      "from": "\t\tif filter != \"\" && !testplan.MatchRegex(keep, c.Name) && !testplan.MatchRegex(keep, c.Label) {\n",
+      "to": "\t\tif false && filter != \"\" && !testplan.MatchRegex(keep, c.Name) && !testplan.MatchRegex(keep, c.Label) {\n",
       "rule": "-k keeps only the tests and laws whose name matches.",
       "killers": ["compiler/nb2/backend:law:DirectBackendTestRunsPassingAndFailingPackages"]
     },

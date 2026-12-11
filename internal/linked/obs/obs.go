@@ -29194,8 +29194,8 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "isTestFile", File: "check/diag/test_only.ergo", Line: 101, End: 101},
 	{Name: "inTestBody", File: "check/diag/test_only.ergo", Line: 104, End: 119},
 	{Name: "StrayAsserts", File: "check/diag/tests.ergo", Line: 9, End: 26},
-	{Name: "assertAdmitted", File: "check/diag/tests.ergo", Line: 67, End: 85},
-	{Name: "TestNames", File: "check/diag/tests.ergo", Line: 90, End: 116},
+	{Name: "assertAdmitted", File: "check/diag/tests.ergo", Line: 70, End: 88},
+	{Name: "TestNames", File: "check/diag/tests.ergo", Line: 93, End: 119},
 	{Name: "UnionVariants", File: "check/diag/unions.ergo", Line: 9, End: 69},
 	{Name: "specNoun", File: "check/diag/unions.ergo", Line: 101, End: 128},
 	{Name: "isBasicName", File: "check/diag/unions.ergo", Line: 130, End: 141},
@@ -34684,17 +34684,17 @@ var ergoInlines = [...]struct {
 	{Key: "check/diag/test_only.ergo@48.11", Call: 4721, Parent: ""},
 	{Key: "check/diag/test_only.ergo@48.11>syntax/tree.ergo@134.45", Call: 36328, Parent: "check/diag/test_only.ergo@48.11"},
 	{Key: "check/diag/test_only.ergo@57.12", Call: 4728, Parent: ""},
-	{Key: "check/diag/tests.ergo@104.15", Call: 4757, Parent: ""},
-	{Key: "check/diag/tests.ergo@104.15>syntax/access.ergo@282.25", Call: 33744, Parent: "check/diag/tests.ergo@104.15"},
-	{Key: "check/diag/tests.ergo@105.13", Call: 4758, Parent: ""},
+	{Key: "check/diag/tests.ergo@101.13", Call: 4754, Parent: ""},
+	{Key: "check/diag/tests.ergo@107.15", Call: 4757, Parent: ""},
+	{Key: "check/diag/tests.ergo@107.15>syntax/access.ergo@282.25", Call: 33744, Parent: "check/diag/tests.ergo@107.15"},
+	{Key: "check/diag/tests.ergo@108.13", Call: 4758, Parent: ""},
 	{Key: "check/diag/tests.ergo@17.12", Call: 4741, Parent: ""},
 	{Key: "check/diag/tests.ergo@17.12>syntax/tree.ergo@134.45", Call: 36328, Parent: "check/diag/tests.ergo@17.12"},
 	{Key: "check/diag/tests.ergo@21.13", Call: 4744, Parent: ""},
-	{Key: "check/diag/tests.ergo@68.16", Call: 4747, Parent: ""},
-	{Key: "check/diag/tests.ergo@68.16>check/bind/parents.ergo@31.2", Call: 591, Parent: "check/diag/tests.ergo@68.16"},
-	{Key: "check/diag/tests.ergo@70.9", Call: 4748, Parent: ""},
-	{Key: "check/diag/tests.ergo@73.12", Call: 4751, Parent: ""},
-	{Key: "check/diag/tests.ergo@98.13", Call: 4754, Parent: ""},
+	{Key: "check/diag/tests.ergo@71.16", Call: 4747, Parent: ""},
+	{Key: "check/diag/tests.ergo@71.16>check/bind/parents.ergo@31.2", Call: 591, Parent: "check/diag/tests.ergo@71.16"},
+	{Key: "check/diag/tests.ergo@73.9", Call: 4748, Parent: ""},
+	{Key: "check/diag/tests.ergo@76.12", Call: 4751, Parent: ""},
 	{Key: "check/diag/unions.ergo@102.8", Call: 4785, Parent: ""},
 	{Key: "check/diag/unions.ergo@35.10", Call: 4770, Parent: ""},
 	{Key: "check/diag/unions.ergo@45.15", Call: 4776, Parent: ""},
@@ -53986,20 +53986,20 @@ var ergoCalls = [...]ergoCall{
 	{Func: 1307, Callee: 209, File: 1308, Line: 21, Column: 13},
 	{Func: 1307, Callee: 290, File: 1308, Line: 22, Column: 10},
 	{Func: 1307, Callee: 266, File: 1308, Line: 22, Column: 55},
-	{Func: 1310, Callee: 61, File: 1308, Line: 68, Column: 16},
-	{Func: 1310, Callee: 91, File: 1308, Line: 70, Column: 9},
-	{Func: 1310, Callee: 115, File: 1308, Line: 70, Column: 22},
-	{Func: 1310, Callee: 116, File: 1308, Line: 72, Column: 19},
-	{Func: 1310, Callee: 84, File: 1308, Line: 73, Column: 12},
-	{Func: 1310, Callee: 112, File: 1308, Line: 73, Column: 34},
-	{Func: 1311, Callee: 297, File: 1308, Line: 97, Column: 12},
-	{Func: 1311, Callee: 84, File: 1308, Line: 98, Column: 13},
-	{Func: 1311, Callee: 945, File: 1308, Line: 103, Column: 47},
-	{Func: 1311, Callee: 1312, File: 1308, Line: 103, Column: 90},
-	{Func: 1311, Callee: 224, File: 1308, Line: 104, Column: 15},
-	{Func: 1311, Callee: 209, File: 1308, Line: 105, Column: 13},
-	{Func: 1311, Callee: 290, File: 1308, Line: 109, Column: 11},
-	{Func: 1311, Callee: 266, File: 1308, Line: 109, Column: 56},
+	{Func: 1310, Callee: 61, File: 1308, Line: 71, Column: 16},
+	{Func: 1310, Callee: 91, File: 1308, Line: 73, Column: 9},
+	{Func: 1310, Callee: 115, File: 1308, Line: 73, Column: 22},
+	{Func: 1310, Callee: 116, File: 1308, Line: 75, Column: 19},
+	{Func: 1310, Callee: 84, File: 1308, Line: 76, Column: 12},
+	{Func: 1310, Callee: 112, File: 1308, Line: 76, Column: 34},
+	{Func: 1311, Callee: 297, File: 1308, Line: 100, Column: 12},
+	{Func: 1311, Callee: 84, File: 1308, Line: 101, Column: 13},
+	{Func: 1311, Callee: 945, File: 1308, Line: 106, Column: 47},
+	{Func: 1311, Callee: 1312, File: 1308, Line: 106, Column: 90},
+	{Func: 1311, Callee: 224, File: 1308, Line: 107, Column: 15},
+	{Func: 1311, Callee: 209, File: 1308, Line: 108, Column: 13},
+	{Func: 1311, Callee: 290, File: 1308, Line: 112, Column: 11},
+	{Func: 1311, Callee: 266, File: 1308, Line: 112, Column: 56},
 	{Func: 1313, Callee: 297, File: 1314, Line: 15, Column: 12},
 	{Func: 1313, Callee: 84, File: 1314, Line: 16, Column: 7},
 	{Func: 1313, Callee: 375, File: 1314, Line: 17, Column: 14},
@@ -199771,81 +199771,81 @@ func compiler_scheck_sdiag__StrayAsserts(files []compiler_scheck_sbind__File, ps
 
 //line check/diag/tests.ergo:10
 
-//line check/diag/tests.ergo:90:1
+//line check/diag/tests.ergo:93:1
 func compiler_scheck_sdiag__TestNames(k []compiler_ssyntax__Parsed) []compiler_scheck_sdiag__Diag {
-	/*line check/diag/tests.ergo:91:1*/ kinds := map[string]string{}
-	/*line check/diag/tests.ergo:92:1*/ out := []compiler_scheck_sdiag__Diag{}
-	/*line check/diag/tests.ergo:93:1*/ for f, p := range k {
-		/*line check/diag/tests.ergo:94:2*/ if p.Failed {
-			/*line check/diag/tests.ergo:95:3*/ continue
+	/*line check/diag/tests.ergo:94:1*/ kinds := map[string]string{}
+	/*line check/diag/tests.ergo:95:1*/ out := []compiler_scheck_sdiag__Diag{}
+	/*line check/diag/tests.ergo:96:1*/ for f, p := range k {
+		/*line check/diag/tests.ergo:97:2*/ if p.Failed {
+			/*line check/diag/tests.ergo:98:3*/ continue
 		}
-		/*line check/diag/tests.ergo:97:2*/ for _, d := range p.TopDecls() {
-			/*line check/diag/tests.ergo:98:3*/ var kd uint8
-			/*line check/diag/tests.ergo:98:3*/ {
-				/*line check/diag/tests.ergo:98:28*/ p0_inl0 := p.Tree
-				/*line syntax/tree.ergo#ergo-inline-check/diag/tests.ergo@98.13:140:47*/ kd = p0_inl0.kind[dense__IDIndexMono_i1428406671(d)]
+		/*line check/diag/tests.ergo:100:2*/ for _, d := range p.TopDecls() {
+			/*line check/diag/tests.ergo:101:3*/ var kd uint8
+			/*line check/diag/tests.ergo:101:3*/ {
+				/*line check/diag/tests.ergo:101:28*/ p0_inl0 := p.Tree
+				/*line syntax/tree.ergo#ergo-inline-check/diag/tests.ergo@101.13:140:47*/ kd = p0_inl0.kind[dense__IDIndexMono_i1428406671(d)]
 			}
-			/*line check/diag/tests.ergo:99:3*/ if kd != uint8(9) && kd != uint8(10) {
-				/*line check/diag/tests.ergo:100:4*/ continue
+			/*line check/diag/tests.ergo:102:3*/ if kd != uint8(9) && kd != uint8(10) {
+				/*line check/diag/tests.ergo:103:4*/ continue
 			}
-			/*line check/diag/tests.ergo:102:14*/ var kind string
-			/*line check/diag/tests.ergo:102:14*/ if kd == uint8(9) {
-				/*line check/diag/tests.ergo:102:42*/ kind = "test"
+			/*line check/diag/tests.ergo:105:14*/ var kind string
+			/*line check/diag/tests.ergo:105:14*/ if kd == uint8(9) {
+				/*line check/diag/tests.ergo:105:42*/ kind = "test"
 			} else {
-				/*line check/diag/tests.ergo:102:58*/ kind = "law"
+				/*line check/diag/tests.ergo:105:58*/ kind = "law"
 			}
-			/*line check/diag/tests.ergo:103:18*/ var nameNode dense__ID[compiler_ssyntax__Node]
-			/*line check/diag/tests.ergo:103:18*/ if kd == uint8(9) {
-				/*line check/diag/tests.ergo:103:46*/ nameNode = p.Tree.TestDeclOf(d).Name
+			/*line check/diag/tests.ergo:106:18*/ var nameNode dense__ID[compiler_ssyntax__Node]
+			/*line check/diag/tests.ergo:106:18*/ if kd == uint8(9) {
+				/*line check/diag/tests.ergo:106:46*/ nameNode = p.Tree.TestDeclOf(d).Name
 			} else {
-				/*line check/diag/tests.ergo:103:89*/ nameNode = p.Tree.LawDeclOf(d).Name
+				/*line check/diag/tests.ergo:106:89*/ nameNode = p.Tree.LawDeclOf(d).Name
 			}
-			/*line check/diag/tests.ergo:104:3*/ var name string
-			/*line check/diag/tests.ergo:104:3*/ {
-				/*line check/diag/tests.ergo:104:30*/ p0_inl1 := p
-				/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@104.15:281:1*/ j_inl1 := p0_inl1.TokStartingAt(p0_inl1.NodePos(nameNode))
-				/*line check/diag/tests.ergo:104:3*/ if j_inl1 < 0 {
-					/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@104.15:282:12*/ name = ""
-					/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@104.15:282:12*/ goto inl1
+			/*line check/diag/tests.ergo:107:3*/ var name string
+			/*line check/diag/tests.ergo:107:3*/ {
+				/*line check/diag/tests.ergo:107:30*/ p0_inl1 := p
+				/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@107.15:281:1*/ j_inl1 := p0_inl1.TokStartingAt(p0_inl1.NodePos(nameNode))
+				/*line check/diag/tests.ergo:107:3*/ if j_inl1 < 0 {
+					/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@107.15:282:12*/ name = ""
+					/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@107.15:282:12*/ goto inl1
 				} else {
-					/*line check/diag/tests.ergo:104:3*/ {
-						/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@104.15>syntax/access.ergo@282.25:19:1*/ s_inl2 := p0_inl1.src[int(p0_inl1.starts[j_inl1]):int(p0_inl1.ends[j_inl1])]
-						/*line check/diag/tests.ergo:104:3*/ if uint8(p0_inl1.kinds[j_inl1]) == uint8(7) && len(s_inl2) > 0 && s_inl2[0] == uint8(96) {
-							/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@104.15>syntax/access.ergo@282.25:21:2*/ name = compiler_ssyntax__dropCR(s_inl2)
-							/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@104.15>syntax/access.ergo@282.25:21:2*/ goto inl1
+					/*line check/diag/tests.ergo:107:3*/ {
+						/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@107.15>syntax/access.ergo@282.25:19:1*/ s_inl2 := p0_inl1.src[int(p0_inl1.starts[j_inl1]):int(p0_inl1.ends[j_inl1])]
+						/*line check/diag/tests.ergo:107:3*/ if uint8(p0_inl1.kinds[j_inl1]) == uint8(7) && len(s_inl2) > 0 && s_inl2[0] == uint8(96) {
+							/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@107.15>syntax/access.ergo@282.25:21:2*/ name = compiler_ssyntax__dropCR(s_inl2)
+							/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@107.15>syntax/access.ergo@282.25:21:2*/ goto inl1
 						}
-						/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@104.15>syntax/access.ergo@282.25:23:1*/ name = s_inl2
-						/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@104.15>syntax/access.ergo@282.25:23:1*/ goto inl1
+						/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@107.15>syntax/access.ergo@282.25:23:1*/ name = s_inl2
+						/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@107.15>syntax/access.ergo@282.25:23:1*/ goto inl1
 					}
 				}
 			}
-			/*line check/diag/tests.ergo:104:3*/ inl1:
-			/*line check/diag/tests.ergo:104:3*/ {
+			/*line check/diag/tests.ergo:107:3*/ inl1:
+			/*line check/diag/tests.ergo:107:3*/ {
 			}
-			/*line check/diag/tests.ergo:105:3*/ var at_1 int
-			/*line check/diag/tests.ergo:105:3*/ {
-				/*line check/diag/tests.ergo:105:27*/ p0_inl3 := p
-				/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@105.13:61:48*/ at_1 = p0_inl3.Tree.posOf(p0_inl3.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(nameNode), "uint32", "access.ergo:61:78"))
+			/*line check/diag/tests.ergo:108:3*/ var at_1 int
+			/*line check/diag/tests.ergo:108:3*/ {
+				/*line check/diag/tests.ergo:108:27*/ p0_inl3 := p
+				/*line syntax/access.ergo#ergo-inline-check/diag/tests.ergo@108.13:61:48*/ at_1 = p0_inl3.Tree.posOf(p0_inl3.parsedToks(), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(nameNode), "uint32", "access.ergo:61:78"))
 			}
-			/*line check/diag/tests.ergo:106:3*/ v, ok := kinds[name]
-			/*line check/diag/tests.ergo:106:3*/ if ok {
-				/*line check/diag/tests.ergo:107:3*/ prior_1 := v
-				/*line check/diag/tests.ergo:108:14*/ var msg string
-				/*line check/diag/tests.ergo:108:14*/ if prior_1 == kind {
-					/*line check/diag/tests.ergo:108:33*/ msg = kind + " " + name + " is declared twice"
+			/*line check/diag/tests.ergo:109:3*/ v, ok := kinds[name]
+			/*line check/diag/tests.ergo:109:3*/ if ok {
+				/*line check/diag/tests.ergo:110:3*/ prior_1 := v
+				/*line check/diag/tests.ergo:111:14*/ var msg string
+				/*line check/diag/tests.ergo:111:14*/ if prior_1 == kind {
+					/*line check/diag/tests.ergo:111:33*/ msg = kind + " " + name + " is declared twice"
 				} else {
-					/*line check/diag/tests.ergo:108:78*/ msg = kind + " " + name + " is named like " + prior_1 + " " + name
+					/*line check/diag/tests.ergo:111:78*/ msg = kind + " " + name + " is named like " + prior_1 + " " + name
 				}
-				/*line check/diag/tests.ergo:109:4*/ out = append(out, compiler_scheck_sdiag__Diag{File: f, Offset: at_1, Length: p.NodeEnd(nameNode) - at_1, Code: "S108", Message: msg})
+				/*line check/diag/tests.ergo:112:4*/ out = append(out, compiler_scheck_sdiag__Diag{File: f, Offset: at_1, Length: p.NodeEnd(nameNode) - at_1, Code: "S108", Message: msg})
 			} else {
-				/*line check/diag/tests.ergo:111:4*/ kinds[name] = kind
+				/*line check/diag/tests.ergo:114:4*/ kinds[name] = kind
 			}
 		}
 	}
-	/*line check/diag/tests.ergo:115:1*/ return out
+	/*line check/diag/tests.ergo:118:1*/ return out
 }
 
-//line check/diag/tests.ergo:91
+//line check/diag/tests.ergo:94
 
 //line check/diag/members.ergo:10:1
 func compiler_scheck_sdiag__Members(k []compiler_ssyntax__Parsed) []compiler_scheck_sdiag__Diag {
@@ -259358,68 +259358,68 @@ func compiler_scheck_sdiag__hostProvides(s compiler_scheck_sstore__Store, k comp
 
 //line check/diag/entry.ergo:136
 
-//line check/diag/tests.ergo:67:1
+//line check/diag/tests.ergo:70:1
 func compiler_scheck_sdiag__assertAdmitted(p compiler_ssyntax__Parsed, ps compiler_scheck_sbind__Parents, f int, x dense__ID[compiler_ssyntax__Node]) bool {
-	/*line check/diag/tests.ergo:68:1*/ var cur dense__ID[compiler_scheck_sstore__PNode]
-	/*line check/diag/tests.ergo:68:1*/ {
-		/*line check/diag/tests.ergo:68:1*/ {
-			/*line check/bind/parents.ergo#ergo-inline-check/diag/tests.ergo@68.16:31:15*/ p0_inl1 := ps.ids
-			/*line check/bind/parents.ergo#ergo-inline-check/diag/tests.ergo@68.16:31:15*/ _ = p0_inl1
-			/*line check/bind/parents.ergo#ergo-inline-check/diag/tests.ergo@68.16:31:35*/ p1_inl1 := int(ps.base[f]) + dense__IDIndexMono_i1428406671(x)
-			/*line check/bind/parents.ergo#ergo-inline-check/diag/tests.ergo@68.16:31:1*/ cur = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl1, "uint32", "std/dense/dense.ergo:388:50")}
-			/*line check/bind/parents.ergo#ergo-inline-check/diag/tests.ergo@68.16:31:1*/ goto inl0
+	/*line check/diag/tests.ergo:71:1*/ var cur dense__ID[compiler_scheck_sstore__PNode]
+	/*line check/diag/tests.ergo:71:1*/ {
+		/*line check/diag/tests.ergo:71:1*/ {
+			/*line check/bind/parents.ergo#ergo-inline-check/diag/tests.ergo@71.16:31:15*/ p0_inl1 := ps.ids
+			/*line check/bind/parents.ergo#ergo-inline-check/diag/tests.ergo@71.16:31:15*/ _ = p0_inl1
+			/*line check/bind/parents.ergo#ergo-inline-check/diag/tests.ergo@71.16:31:35*/ p1_inl1 := int(ps.base[f]) + dense__IDIndexMono_i1428406671(x)
+			/*line check/bind/parents.ergo#ergo-inline-check/diag/tests.ergo@71.16:31:1*/ cur = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl1, "uint32", "std/dense/dense.ergo:388:50")}
+			/*line check/bind/parents.ergo#ergo-inline-check/diag/tests.ergo@71.16:31:1*/ goto inl0
 		}
 	}
-	/*line check/diag/tests.ergo:68:1*/ inl0:
-	/*line check/diag/tests.ergo:68:1*/ {
+	/*line check/diag/tests.ergo:71:1*/ inl0:
+	/*line check/diag/tests.ergo:71:1*/ {
 	}
-	/*line check/diag/tests.ergo:69:1*/ for {
-		/*line check/diag/tests.ergo:70:2*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__PNode]]
-		/*line check/diag/tests.ergo:70:2*/ var n_2 option__None
-		/*line check/diag/tests.ergo:70:2*/ {
-			/*line check/diag/tests.ergo:70:21*/ p0_inl2 := ps.ParentOf(cur)
-			/*line check/diag/tests.ergo:70:8*/ if p0_inl2.n == uint32(0) {
-				/*line check/diag/tests.ergo:70:8*/ {
-					/*line check/diag/tests.ergo:70:8*/ n_2 = option__None{}
-					/*line check/diag/tests.ergo:70:8*/ goto known1_1
+	/*line check/diag/tests.ergo:72:1*/ for {
+		/*line check/diag/tests.ergo:73:2*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__PNode]]
+		/*line check/diag/tests.ergo:73:2*/ var n_2 option__None
+		/*line check/diag/tests.ergo:73:2*/ {
+			/*line check/diag/tests.ergo:73:21*/ p0_inl2 := ps.ParentOf(cur)
+			/*line check/diag/tests.ergo:73:8*/ if p0_inl2.n == uint32(0) {
+				/*line check/diag/tests.ergo:73:8*/ {
+					/*line check/diag/tests.ergo:73:8*/ n_2 = option__None{}
+					/*line check/diag/tests.ergo:73:8*/ goto known1_1
 				}
 			}
-			/*line check/diag/tests.ergo:70:8*/ {
-				/*line check/diag/tests.ergo:70:8*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: p0_inl2.n - uint32(1)}}
-				/*line check/diag/tests.ergo:70:8*/ goto known1_0
+			/*line check/diag/tests.ergo:73:8*/ {
+				/*line check/diag/tests.ergo:73:8*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: p0_inl2.n - uint32(1)}}
+				/*line check/diag/tests.ergo:73:8*/ goto known1_0
 			}
 		}
-		/*line check/diag/tests.ergo:70:8*/ known1_0:
-		/*line check/diag/tests.ergo:70:8*/ {
-			/*line check/diag/tests.ergo:70:2*/ cur = n_1.Value
-			/*line check/diag/tests.ergo:72:3*/ p_1 := ps.RowOf(cur)
-			/*line check/diag/tests.ergo:72:3*/ row := p_1.F1
-			/*line check/diag/tests.ergo:73:3*/ var k uint8
-			/*line check/diag/tests.ergo:73:3*/ {
-				/*line check/diag/tests.ergo:73:27*/ p0_inl3 := p.Tree
-				/*line check/diag/tests.ergo:73:33*/ p1_inl3 := p.Tree.NodeAt(row)
-				/*line syntax/tree.ergo#ergo-inline-check/diag/tests.ergo@73.12:140:47*/ k = p0_inl3.kind[dense__IDIndexMono_i1428406671(p1_inl3)]
+		/*line check/diag/tests.ergo:73:8*/ known1_0:
+		/*line check/diag/tests.ergo:73:8*/ {
+			/*line check/diag/tests.ergo:73:2*/ cur = n_1.Value
+			/*line check/diag/tests.ergo:75:3*/ p_1 := ps.RowOf(cur)
+			/*line check/diag/tests.ergo:75:3*/ row := p_1.F1
+			/*line check/diag/tests.ergo:76:3*/ var k uint8
+			/*line check/diag/tests.ergo:76:3*/ {
+				/*line check/diag/tests.ergo:76:27*/ p0_inl3 := p.Tree
+				/*line check/diag/tests.ergo:76:33*/ p1_inl3 := p.Tree.NodeAt(row)
+				/*line syntax/tree.ergo#ergo-inline-check/diag/tests.ergo@76.12:140:47*/ k = p0_inl3.kind[dense__IDIndexMono_i1428406671(p1_inl3)]
 			}
-			/*line check/diag/tests.ergo:74:3*/ if k == uint8(9) || k == uint8(10) {
-				/*line check/diag/tests.ergo:75:4*/ return true
+			/*line check/diag/tests.ergo:77:3*/ if k == uint8(9) || k == uint8(10) {
+				/*line check/diag/tests.ergo:78:4*/ return true
 			}
-			/*line check/diag/tests.ergo:77:3*/ if k == uint8(28) || k == uint8(7) {
-				/*line check/diag/tests.ergo:78:4*/ return false
+			/*line check/diag/tests.ergo:80:3*/ if k == uint8(28) || k == uint8(7) {
+				/*line check/diag/tests.ergo:81:4*/ return false
 			}
 		}
-		/*line check/diag/tests.ergo:83:2*/ goto known1_end
-		/*line check/diag/tests.ergo:83:2*/ known1_1:
-		/*line check/diag/tests.ergo:83:2*/ {
-			/*line check/diag/tests.ergo:70:2*/ _ = n_2
-			/*line check/diag/tests.ergo:82:3*/ return true
+		/*line check/diag/tests.ergo:86:2*/ goto known1_end
+		/*line check/diag/tests.ergo:86:2*/ known1_1:
+		/*line check/diag/tests.ergo:86:2*/ {
+			/*line check/diag/tests.ergo:73:2*/ _ = n_2
+			/*line check/diag/tests.ergo:85:3*/ return false
 		}
-		/*line check/diag/tests.ergo:83:2*/ known1_end:
-		/*line check/diag/tests.ergo:83:2*/ {
+		/*line check/diag/tests.ergo:86:2*/ known1_end:
+		/*line check/diag/tests.ergo:86:2*/ {
 		}
 	}
 }
 
-//line check/diag/tests.ergo:68
+//line check/diag/tests.ergo:71
 
 //line check/diag/members.ergo:57:1
 func compiler_scheck_sdiag__constraintOnly(p compiler_ssyntax__Parsed, x dense__ID[compiler_ssyntax__Node], it compiler_ssyntax__InterfaceType) bool {

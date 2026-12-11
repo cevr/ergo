@@ -61,6 +61,29 @@
       "killers": [
         "std/http:law:DecodePathAgreesWithGo"
       ]
+    },
+    {
+      "name": "arity-serve-handler-short",
+      "origin": "wf10 NATIVES-ARITY (NS lane)",
+      "file": "std/http/http.ergo",
+      "decl": "Serve",
+      "from": "Method: method, Path: path, RawPath: rawPath,",
+      "to": "Method: method, Path: rawPath, RawPath: path,",
+      "rule": "Every evaluator native reads the arguments its std declaration gives, by count and kind, and calls a callback with the declared arity (EVAL-RAWPATH: serve called an 8-parameter handler with 9).",
+      "killers": [
+        "std/http:RequestPartsReachTheirDeclaredPositions"
+      ]
+    },
+    {
+      "name": "arity-send-moved",
+      "origin": "wf10 NATIVES-ARITY (NS lane)",
+      "file": "std/http/client.ergo",
+      "from": "send(c.origin, c.limits, r.Method, r.Path, r.RawPath, r.Query,",
+      "to": "send(c.origin, c.limits, r.Method, r.RawPath, r.Path, r.Query,",
+      "rule": "Every evaluator native reads the arguments its std declaration gives, by count and kind: a parameter moved under an unchanged native fails the fast tier.",
+      "killers": [
+        "std/http:RequestPartsReachTheirDeclaredPositions"
+      ]
     }
   ]
 }

@@ -104,6 +104,74 @@
       "anchor": {
         "tests": ["compiler/toolchain:law:TamperedZipOrNoteLeavesStoreUnchanged"]
       }
+    },
+    {
+      "name": "toolchain-semver-valid-before-nonversion",
+      "origin": "mvs-total-semver-order",
+      "file": "compiler/toolchain/mvs.ergo",
+      "decl": "CompareSemver",
+      "from": "\t\tif parsesVersion(b) {\n\t\t\treturn 1\n\t\t}",
+      "to": "\t\tif parsesVersion(b) {\n\t\t\treturn -1\n\t\t}",
+      "rule": "A non-version sorts after a valid version, so the pair never ties or reverses.",
+      "killers": [
+        "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+        ]
+      }
+    },
+    {
+      "name": "toolchain-semver-nonversion-text-fallback",
+      "origin": "mvs-total-semver-order",
+      "file": "compiler/toolchain/mvs.ergo",
+      "decl": "CompareSemver",
+      "from": "\t\tif parsesVersion(b) {\n\t\t\treturn 1\n\t\t}\n\t\treturn strings.Compare(a, b)",
+      "to": "\t\treturn strings.Compare(a, b)",
+      "rule": "A non-version is ordered after a version, never by the bytes of the pair.",
+      "killers": [
+        "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+        ]
+      }
+    },
+    {
+      "name": "toolchain-semver-valid-before-nonversion-ties",
+      "origin": "mvs-total-semver-order",
+      "file": "compiler/toolchain/mvs.ergo",
+      "decl": "CompareSemver",
+      "from": "\t\treturn -1",
+      "to": "\t\treturn 0",
+      "rule": "A valid version is less than a non-version, not equal to it.",
+      "killers": [
+        "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+        ]
+      }
+    },
+    {
+      "name": "toolchain-semver-nonversion-parses",
+      "origin": "mvs-total-semver-order",
+      "file": "compiler/toolchain/mvs.ergo",
+      "decl": "parsesVersion",
+      "from": "\t\treturn false",
+      "to": "\t\treturn true",
+      "rule": "A text that semver.Parse rejects is not a version.",
+      "killers": [
+        "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+        ]
+      }
     }
   ]
 }

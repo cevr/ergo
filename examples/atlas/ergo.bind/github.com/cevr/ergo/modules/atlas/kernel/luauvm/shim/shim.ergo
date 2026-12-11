@@ -30,9 +30,9 @@ extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Settle func Sett
 // ergo:total
 extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.SettleHeld func SettleHeld(n int64, handle string, tool string, message string) needs go.Foreign
 
-// ergo:go func Snapshot() string
+// ergo:go func Snapshot(delta bool) string
 // ergo:total
-extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Snapshot func Snapshot() string needs go.Foreign
+extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Snapshot func Snapshot(delta bool) string needs go.Foreign
 
 // ergo:go func Start(cell string, code string, given string) string
 // ergo:total
