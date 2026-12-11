@@ -91,8 +91,9 @@ func pkgIndexOf(prog eval.Program, pkgPath string) int {
 // TestBudget at seed, with replay lines naming source. want is the verdict
 // names the package declares under sel (its discovered obligations); the
 // evaluator must report exactly those, each decided, or the package is
-// Undecided.
-func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, seed uint64, source string) EvalAnswer fails Undecided {
+// Undecided. stored is each obligation's ergo.cases tapes by verdict name,
+// replayed before its seeded draws.
+func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, seed uint64, source string, stored Map[string, []eval.StoredCase]) EvalAnswer fails Undecided {
 	let at = pkgIndexOf(*prog, pkgPath)
 	if at < 0 {
 		return RefusalOf(pkgPath, "", "the evaluator did not load the package")
@@ -114,6 +115,7 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 	let mut cfg = eval.DefaultLawRunConfig(budget, seed)
 	cfg.Source = source
 	cfg.CaseLimit = budget.CaseLimit
+	cfg.StoredCases = stored
 	let mut results = []eval.LawVerdict{}
 	let mut seen = Map[string, bool]{}
 	let mut used = uint64(0)
@@ -225,7 +227,7 @@ func evaluateSource(src string, want []string, sel EvalSelection) EvalAnswer fai
 		return RefusalOf("main", "", errs[0].Reason)
 	}
 	let mut prog = prog0
-	try EvaluatePackage(&prog, "main", want, sel, uint64(1), "")
+	try EvaluatePackage(&prog, "main", want, sel, uint64(1), "", Map[string, []eval.StoredCase]{})
 }
 
 // ReportedVerdictsRan: every verdict an evaluated run reports is a body

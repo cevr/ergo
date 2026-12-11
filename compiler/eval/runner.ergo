@@ -443,6 +443,7 @@ func EvalPackageLaws(prog mut Program, pkgIdx uint32, cfg LawRunConfig) ([]LawVe
 			RunAdmit:    cfg.RunAdmit,
 			RunRewrites: cfg.RunRewrites,
 			PruneCases:  cfg.PruneCases,
+			StoredCases: cfg.StoredCases,
 		}
 		let lv = RunPropertyTarget(prog, prog.Witnesses, prog.RefSpecs, fnIdx, curCfg)
 		out = out.Append(lv)
