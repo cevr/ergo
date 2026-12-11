@@ -84,8 +84,8 @@ type Server {
 	// writerUp and hubUp hold the latch the writer's and the hub's
 	// current (or next) incarnation opens once it runs; an incarnation
 	// that ends puts a fresh one in before supervision restarts anything.
-	writerUp  sync.Ref[sync.Latch],
-	hubUp     sync.Ref[sync.Latch],
+	writerUp sync.Ref[sync.Latch],
+	hubUp    sync.Ref[sync.Latch],
 }
 
 // NewServer constructs a Server over any provider-neutral board.Store, whose
