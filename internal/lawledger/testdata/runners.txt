@@ -465,6 +465,7 @@ fs Writes.MkdirThenExists	TestFSMemoryAgreesWithHost
 fs Writes.RemoveThenNotFound	TestFSMemoryAgreesWithHost
 fs Writes.RenameMoves	TestFSMemoryAgreesWithHost
 fs rootOpeningCheck.OpeningIsConfined	none
+fs testStdCheck.TestStdConfinesToStdAndRefusesEscape	none
 fs/mapped Maps.BoundedIsTheText	TestStdMappedLawsRun
 fs/mapped Maps.DescriptorMapsTheFile	TestStdMappedLawsRun
 fs/mapped Maps.DirIsNotRegular	TestStdMappedLawsRun
