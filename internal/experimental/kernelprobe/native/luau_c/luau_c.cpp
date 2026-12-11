@@ -2,6 +2,7 @@
 #include "lua.h"
 #include "lualib.h"
 #include "luacode.h"
+#include "Luau/Parser.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1500,6 +1501,7 @@ struct kp_session {
     int runner_ref = 0;          // the prelude's cell runner
     int handle_ref = 0;          // the prelude's call handle metatable
     int call_handle_ref = LUA_NOREF; // the prelude's CallHandle: a held call's live handle
+    int data_handles_ref = LUA_NOREF; // the prelude's set of handle metatables a snapshot stores as data (CallHandle, ShellHandle, SubagentHandle)
     int store_ref = 0;           // the cells' global store
     int next_id = 0;
     int64_t next_call = 0;
@@ -1525,10 +1527,36 @@ struct kp_session {
     std::map<int64_t, std::pair<bool, JsonVal>> results;
     std::set<int64_t> held;      // the results that are held calls (kp_cell_settle_held)
     std::vector<std::string> output;
+    // What a cell under limits.outputChars kept of its print: the head still
+    // free (head_left bytes), and once a line did not fit (spilled), its
+    // last lines (tail from front, at most bound bytes) and the bytes it
+    // dropped between (omitted). The head leaves at each stop in output; the
+    // tail leaves when the cell ends.
+    struct Kept {
+        size_t bound = 0;
+        size_t head_left = 0;
+        bool spilled = false;
+        std::vector<std::string> tail;
+        size_t front = 0;
+        size_t tail_bytes = 0;
+        size_t omitted = 0;
+    };
+    std::map<std::string, Kept> kept;
     // The VM's bytes (session_alloc counts each block Luau asks for) and the
     // most it may hold: the session's heap limit.
     size_t heap_used = 0;
     size_t heap_limit = 0;
+    // The declarations of each cell (kp_cell_start): its top-level
+    // `function NAME(...) ... end` and `NAME = function(...) ... end` of a
+    // global NAME whose function reads no local of the cell, each with its
+    // source text and the line its function starts on (a declaration is used
+    // by the first write of NAME it made). declared holds the globals whose
+    // value is still the function a declaration made, with its source (and a
+    // reference to the function): every other write of the name drops it.
+    struct Declaration { std::string name; int line; std::string code; bool used; };
+    std::map<std::string, std::vector<Declaration>> declarations;
+    struct Declared { std::string code; int ref; };
+    std::map<std::string, Declared> declared;
 };
 
 namespace {
@@ -1701,6 +1729,40 @@ int l_session_tostring(lua_State* L) {
     return 1;
 }
 
+// keep_line keeps one printed line of a cell under an output bound: in the
+// head while it fits, else at the tail's end; the tail then drops whole lines
+// from its front while it is over the bound, and a single line over it keeps
+// its last bytes from a UTF-8 boundary. What it drops it counts.
+void keep_line(kp_session* s, kp_session::Kept& k, std::string line) {
+    if (!k.spilled && line.size() <= k.head_left) {
+        k.head_left -= line.size();
+        s->output.push_back(std::move(line));
+        return;
+    }
+    k.spilled = true;
+    k.tail_bytes += line.size();
+    k.tail.push_back(std::move(line));
+    while (k.tail_bytes > k.bound && k.tail.size() - k.front > 1) {
+        std::string& first = k.tail[k.front];
+        k.tail_bytes -= first.size();
+        k.omitted += first.size();
+        std::string().swap(first);
+        ++k.front;
+    }
+    if (k.tail_bytes > k.bound) {
+        std::string& only = k.tail[k.front];
+        size_t cut = k.tail_bytes - k.bound;
+        while (cut < only.size() && (static_cast<unsigned char>(only[cut]) & 0xC0) == 0x80) ++cut;
+        only.erase(0, cut);
+        k.tail_bytes -= cut;
+        k.omitted += cut;
+    }
+    if (k.front > 64 && k.front * 2 > k.tail.size()) {
+        k.tail.erase(k.tail.begin(), k.tail.begin() + static_cast<std::ptrdiff_t>(k.front));
+        k.front = 0;
+    }
+}
+
 int l_session_print(lua_State* L) {
     kp_session* s = session_of(L);
     int n = lua_gettop(L);
@@ -1713,7 +1775,12 @@ int l_session_print(lua_State* L) {
         lua_pop(L, 1);
     }
     line.push_back('\n');
-    s->output.push_back(std::move(line));
+    auto k = s->running ? s->kept.find(s->running_cell) : s->kept.end();
+    if (k == s->kept.end()) {
+        s->output.push_back(std::move(line));
+        return 0;
+    }
+    keep_line(s, k->second, std::move(line));
     return 0;
 }
 
@@ -1749,6 +1816,88 @@ int l_attach(lua_State* L) {
     return 1;
 }
 
+// forget_declared drops the declaration a global's value was made by.
+void forget_declared(lua_State* L, kp_session* s, const std::string& name) {
+    auto d = s->declared.find(name);
+    if (d == s->declared.end()) return;
+    lua_unref(L, d->second.ref);
+    s->declared.erase(d);
+}
+
+// note_declared records the write of global name (the value at index value):
+// a function the running cell's declaration of name made, at the line its
+// function starts on, keeps that declaration's source; any other value
+// drops the name's record.
+void note_declared(lua_State* L, kp_session* s, const std::string& name, int value) {
+    forget_declared(L, s, name);
+    if (!s->running || !lua_isLfunction(L, value)) return;
+    auto cell = s->declarations.find(s->running_cell);
+    if (cell == s->declarations.end()) return;
+    lua_Debug ar;
+    lua_pushvalue(L, value);
+    int known = lua_getinfo(L, -1, "s", &ar);
+    lua_pop(L, 1);
+    if (!known) return;
+    for (auto& d : cell->second) {
+        if (d.used || d.name != name || d.line != ar.linedefined) continue;
+        d.used = true;
+        lua_pushvalue(L, value);
+        s->declared[name] = kp_session::Declared{d.code, lua_ref(L, -1)};
+        lua_pop(L, 1);
+        return;
+    }
+}
+
+// OuterLocals finds a read or write of a local of an enclosing function
+// (functionDepth below depth) in a function's body.
+struct OuterLocals : Luau::AstVisitor {
+    size_t depth;
+    bool found = false;
+    explicit OuterLocals(size_t d) : depth(d) {}
+    bool visit(Luau::AstExprLocal* e) override {
+        if (e->local->functionDepth < depth) found = true;
+        return false;
+    }
+};
+
+// declarations_of collects a cell's declarations (kp_session::declarations)
+// with Luau's own parser; a chunk that does not parse declares nothing. A
+// function that reads a local of its cell is no declaration: its text does
+// not hold that local (whether the compiler made it an upvalue or folded it
+// as a constant).
+std::vector<kp_session::Declaration> declarations_of(const std::string& src) {
+    std::vector<kp_session::Declaration> out;
+    Luau::Allocator alloc;
+    Luau::AstNameTable names(alloc);
+    Luau::ParseResult r = Luau::Parser::parse(src.data(), src.size(), names, alloc);
+    if (!r.errors.empty() || !r.root) return out;
+    std::vector<size_t> lines{0};
+    for (size_t i = 0; i < src.size(); ++i) {
+        if (src[i] == '\n') lines.push_back(i + 1);
+    }
+    auto offset = [&](const Luau::Position& p) {
+        return p.line < lines.size() ? std::min(lines[p.line] + p.column, src.size()) : src.size();
+    };
+    for (Luau::AstStat* st : r.root->body) {
+        Luau::AstExprGlobal* g = nullptr;
+        Luau::AstExprFunction* f = nullptr;
+        if (auto* fs = st->as<Luau::AstStatFunction>()) {
+            g = fs->name->as<Luau::AstExprGlobal>();
+            f = fs->func;
+        } else if (auto* as = st->as<Luau::AstStatAssign>(); as && as->vars.size == 1 && as->values.size == 1) {
+            g = as->vars.data[0]->as<Luau::AstExprGlobal>();
+            f = as->values.data[0]->as<Luau::AstExprFunction>();
+        }
+        if (!g || !f) continue;
+        OuterLocals outer{f->functionDepth};
+        f->visit(&outer);
+        if (outer.found) continue;
+        size_t from = offset(st->location.begin), to = offset(st->location.end);
+        out.push_back(kp_session::Declaration{g->name.value, static_cast<int>(f->location.begin.line + 1), src.substr(from, to - from), false});
+    }
+    return out;
+}
+
 // l_global_newindex stores a global the cells write and names it as a binding
 // of the cell that wrote it (upvalue 1: the session's global store).
 int l_global_newindex(lua_State* L) {
@@ -1772,6 +1921,7 @@ int l_global_newindex(lua_State* L) {
             if (!known) bound.push_back(name);
         }
     }
+    if (lua_type(L, 2) == LUA_TSTRING) note_declared(L, s, lua_tostring(L, 2), 3);
     return 0;
 }
 
@@ -2133,15 +2283,20 @@ local callMethods = {
         return act(h, "get", { id = h.id })
     end,
 }
--- A method reads the same called as held:refresh() or held.refresh().
-CallHandle.__index = function(h, key)
-    local m = callMethods[key]
-    if m == nil then return nil end
-    return function(first, ...)
-        if rawequal(first, h) then return m(h, ...) end
-        return m(h, first, ...)
+-- boundIndex is a handle metatable's __index over its methods (the call
+-- handle's, the shell's and the subagent's): a method reads the same called
+-- as held:refresh() or held.refresh().
+local function boundIndex(methods)
+    return function(h, key)
+        local m = methods[key]
+        if m == nil then return nil end
+        return function(first, ...)
+            if rawequal(first, h) then return m(h, ...) end
+            return m(h, first, ...)
+        end
     end
 end
+CallHandle.__index = boundIndex(callMethods)
 local function callHandle(id, tool)
     return setmetatable({ id = id, tool = tool, state = "running", runtimeMs = 0 }, CallHandle)
 end
@@ -2170,6 +2325,180 @@ local toolsIndex = toolsMeta.__index
 toolsMeta.__index = function(t, name)
     if name == "handles" then return handlesNode end
     return toolsIndex(t, name)
+end
+-- ShellHandle and SubagentHandle are the live handles of a shell and of a
+-- subagent, as Bun's shell-handle.ts and subagent-handle.ts: tools.shell(input)
+-- gives the shell tool's answer { id, state, exitCode?, signal?, runtimeMs,
+-- output, next, truncated, backgrounded? } with the methods refresh(),
+-- read(opts?), wait(ms?), kill() and stop(); tools.subagent(input) gives
+-- { id, sessionID, description, agent, state, message, note, model? } with
+-- stop(), read() and refresh() through the tool subagents. As a call handle,
+-- the data are the handle's own fields and the methods its metatable's, so a
+-- cell's value and a snapshot hold the data (the snapshot encoder takes the
+-- two metatables as it takes CallHandle) and a restore gives the data alone;
+-- tools.shell.handle(id) and tools.subagent.handle(sessionID) build a live one
+-- again from its id, and tools.shell.list() and tools.subagent.list() one for
+-- each. A method calls its tool through the cell's own listing, so a tool the
+-- cell does not have fails with the listing's words. An answer that is not a
+-- handle's shape (an action's plain answer) stays the data it is.
+local MAX_HANDLE_OUTPUT_CHARS = 64 * 1024
+local DEFAULT_WAIT_MS = 10 * 60 * 1000
+local ShellHandle, SubagentHandle = {}, {}
+local function plainRecord(v)
+    return type(v) == "table" and getmetatable(v) == nil
+end
+local function isShell(v)
+    return plainRecord(v) and type(v.id) == "string"
+end
+-- kept is output cut to its newest MAX_HANDLE_OUTPUT_CHARS characters, and
+-- whether earlier output is missing from it (shell-handle.ts's kept).
+local function kept(output, truncated)
+    local n = utf8.len(output)
+    if n == nil then
+        if #output > MAX_HANDLE_OUTPUT_CHARS then return string.sub(output, -MAX_HANDLE_OUTPUT_CHARS), true end
+        return output, truncated
+    end
+    if n > MAX_HANDLE_OUTPUT_CHARS then return string.sub(output, utf8.offset(output, -MAX_HANDLE_OUTPUT_CHARS)), true end
+    return output, truncated
+end
+local function callShell(input)
+    return reach("shell", "await")(input)
+end
+local function callSubagents(input)
+    return reach("subagents", "await")(input)
+end
+-- shellUpdate calls the shell tool with the handle's id and writes the handle
+-- it answers into this one. With follow, the answer shows what is new since
+-- the last look, which goes after the output the handle holds when it starts
+-- where that output ends (next); else the answer's output replaces it.
+local function shellUpdate(h, input, follow)
+    input.id = h.id
+    local r = callShell(input)
+    if not isShell(r) or type(r.output) ~= "string" then error("The shell tool did not return a handle for " .. h.id, 0) end
+    local old, oldTruncated = h.output, h.truncated
+    local continues = follow and type(old) == "string" and type(r.next) == "number" and type(h.next) == "number" and r.next - #r.output == h.next
+    for k, v in pairs(r) do h[k] = v end
+    if continues then h.output, h.truncated = kept(old .. r.output, oldTruncated == true or r.truncated == true) end
+    return h
+end
+local shellMethods = {
+    read = function(h, opts)
+        local input = { action = "check" }
+        local offset = type(opts) == "table" and opts.offset or nil
+        local lines = type(opts) == "table" and opts.lines or nil
+        input.offset, input.lines = offset, lines
+        return shellUpdate(h, input, offset == nil and lines == nil)
+    end,
+    wait = function(h, ms)
+        return shellUpdate(h, { action = "wait", ms = if ms == nil then DEFAULT_WAIT_MS else ms }, true)
+    end,
+    kill = function(h)
+        return shellUpdate(h, { action = "kill" }, true)
+    end,
+    refresh = function(h)
+        return shellUpdate(h, { action = "check" }, true)
+    end,
+}
+shellMethods.stop = shellMethods.kill
+ShellHandle.__index = boundIndex(shellMethods)
+-- subagentUpdate calls subagents with the handle's sessionID and writes the
+-- subagent it answers ({ subagents = { view } }) into this handle.
+local function subagentUpdate(h, action)
+    local r = callSubagents({ action = action, sessionID = h.sessionID })
+    local list = plainRecord(r) and r.subagents
+    local view = type(list) == "table" and list[1]
+    if plainRecord(view) and view.sessionID == h.sessionID then
+        for k, v in pairs(view) do h[k] = v end
+    end
+    return h
+end
+SubagentHandle.__index = boundIndex({
+    stop = function(h) return subagentUpdate(h, "stop") end,
+    read = function(h) return subagentUpdate(h, "get") end,
+    refresh = function(h) return subagentUpdate(h, "get") end,
+})
+-- subagentOf is a subagent's view as its handle: id is its sessionID, and a
+-- field the answer leaves out is what Bun's start gives it.
+local function subagentOf(v, input)
+    if v.id == nil then v.id = v.sessionID end
+    local asked = plainRecord(input) and input or {}
+    if v.description == nil then v.description = if type(asked.description) == "string" then asked.description else "" end
+    if v.agent == nil then v.agent = if type(asked.agent) == "string" then asked.agent else "" end
+    if v.state == nil then v.state = "running" end
+    if v.message == nil then v.message = "" end
+    if v.note == nil then v.note = "" end
+    return setmetatable(v, SubagentHandle)
+end
+-- handleNode is tools.<tool> with the members list and handle; a listed tool
+-- id <tool>.list or <tool>.handle wins over the member of that name.
+local function handleNode(tool, members, wrap)
+    return setmetatable({}, {
+        __index = function(_, key)
+            if type(key) ~= "string" then return nil end
+            local L = listed()
+            local member = members[key]
+            if member ~= nil and not (L ~= nil and L.ids[tool .. "." .. key] ~= nil) then return member end
+            return reach(tool .. "." .. key, "await")
+        end,
+        __call = function(_, input)
+            return wrap(reach(tool, "await")(input), input)
+        end,
+    })
+end
+local shellNode = handleNode("shell", {
+    handle = function(id)
+        if type(id) ~= "string" then error("tools.shell.handle takes a shell's id", 0) end
+        return setmetatable({ id = id, state = "running", runtimeMs = 0, output = "", next = 0, truncated = false }, ShellHandle)
+    end,
+    -- A list shows no output: each handle's output is empty and its next the
+    -- output's size, so refresh() shows what is new since the last look.
+    list = function()
+        local r = callShell({ action = "list" })
+        local shells = if plainRecord(r) and r.shells ~= nil then r.shells else r
+        if type(shells) ~= "table" then error("The shell tool did not return a list of shells", 0) end
+        local out = {}
+        for i, entry in ipairs(shells) do
+            if not isShell(entry) then error("The shell tool listed a shell without its state", 0) end
+            local h = {}
+            for k, v in pairs(entry) do h[k] = v end
+            h.next, h.size, h.output, h.truncated = if type(entry.size) == "number" then entry.size else 0, nil, "", false
+            out[i] = setmetatable(h, ShellHandle)
+        end
+        return out
+    end,
+}, function(r)
+    if isShell(r) then setmetatable(r, ShellHandle) end
+    return r
+end)
+local subagentNode = handleNode("subagent", {
+    handle = function(sessionID)
+        if type(sessionID) ~= "string" then error("tools.subagent.handle takes a subagent's sessionID", 0) end
+        return subagentOf({ sessionID = sessionID })
+    end,
+    list = function()
+        local r = callSubagents({ action = "list" })
+        local list = plainRecord(r) and r.subagents
+        local out = {}
+        if type(list) == "table" then
+            for i, view in ipairs(list) do
+                if plainRecord(view) and type(view.sessionID) == "string" then out[#out + 1] = subagentOf(view) end
+            end
+        end
+        return out
+    end,
+}, function(r, input)
+    if plainRecord(r) and type(r.sessionID) == "string" and (r.id == nil or type(r.id) == "string") then return subagentOf(r, input) end
+    return r
+end)
+local dataHandles = { [CallHandle] = true, [ShellHandle] = true, [SubagentHandle] = true }
+do
+    local nodes = { shell = shellNode, subagent = subagentNode }
+    local index = toolsMeta.__index
+    toolsMeta.__index = function(t, name)
+        local node = nodes[name]
+        if node ~= nil then return node end
+        return index(t, name)
+    end
 end
 -- tools.map(items, fn, { concurrency? }) calls fn(item, index) for each
 -- item of a list, at most concurrency at once (32 when left out, the
@@ -2261,7 +2590,7 @@ local function runner(fn)
     for i = 2, r.n do r[i] = resolve(r[i], {}) end
     return table.unpack(r, 2, r.n)
 end
-return tools, runner, Handle, CallHandle
+return tools, runner, Handle, CallHandle, dataHandles
 )lua";
 
 
@@ -2281,9 +2610,14 @@ return tools, runner, Handle, CallHandle
 //       the tables of one binding in the order the encoder meets them
 //   {"t":"ref","id":N}          a table met before in the same binding (a
 //       table held twice, or a cycle)
+//   {"t":"fn","code":SOURCE}    a global whose value is still the function
+//       its cell's declaration made (kp_session::declared), by that
+//       declaration's source; a restore runs the source again (only as a
+//       whole binding: nested in a table it is not read). A worker that
+//       does not know the tag skips the binding as one it cannot read.
 // A binding that holds a function anywhere is omitted as "function"; a
 // thread, a userdata or a call handle "live"; a table with another metatable
-// "unsupported" (a held call's CallHandle is its fields, as a table); nesting past SNAP_DEPTH "too-deep"; a value whose text is
+// "unsupported" (a held call's CallHandle, a shell's ShellHandle and a subagent's SubagentHandle are their fields, as a table); nesting past SNAP_DEPTH "too-deep"; a value whose text is
 // over SNAP_BINDING_BYTES (the host's MAX_BINDING_BYTES) "too-large".
 // ---------------------------------------------------------------------------
 
@@ -2457,6 +2791,16 @@ struct SnapEncoder {
             // A held call's handle (CallHandle) is data: its fields, raw.
             lua_getref(L, session_of(L)->call_handle_ref);
             bool call = lua_rawequal(L, -1, -2) != 0;
+            lua_pop(L, 1);
+            // So are a shell's and a subagent's handle: the prelude's set
+            // of data handles holds the three metatables.
+            lua_getref(L, session_of(L)->data_handles_ref);
+            if (lua_istable(L, -1)) {
+                lua_pushvalue(L, -2);
+                lua_rawget(L, -2);
+                call = call || lua_toboolean(L, -1) != 0;
+                lua_pop(L, 1);
+            }
             lua_pop(L, 1);
             lua_getref(L, handle_ref);
             bool handle = lua_rawequal(L, -1, -2) != 0;
@@ -2678,12 +3022,76 @@ struct SnapReader {
     }
 };
 
+// snap_declared writes the binding at the top of L's stack as its
+// declaration's source when it is a function a declaration made
+// (kp_session::declared): {"code":SOURCE,"t":"fn"}.
+bool snap_declared(lua_State* L, SnapOne* o) {
+    if (!lua_isfunction(L, -1)) return false;
+    auto d = o->s->declared.find(*o->name);
+    if (d == o->s->declared.end()) return false;
+    const std::string& code = d->second.code;
+    if (!utf8_valid(reinterpret_cast<const unsigned char*>(code.data()), code.size())) return false;
+    *o->out += "{\"code\":";
+    escape_json_str(code, *o->out);
+    *o->out += ",\"t\":\"fn\"}";
+    o->ok = true;
+    return true;
+}
+
+// restore_declared defines a binding spelled {"t":"fn","code":SOURCE}
+// (answers false for any other): the source runs as a chunk on the session
+// thread, and when the global is then a function it is the binding (ok),
+// declared by that source; else the global keeps the value it had.
+bool restore_declared(lua_State* L, RestoreOne* o, int store) {
+    JsonVal tree;
+    const JsonVal* v = o->value;
+    if (!v) {
+        o->in->seek(o->from);
+        if (o->in->peek() != '{') return false;
+        std::string k;
+        o->in->eat('{');
+        bool table = o->in->key(k) && k == "array";
+        o->in->seek(o->from);
+        if (table || !o->in->value(tree)) return false;
+        v = &tree;
+    }
+    const JsonVal* t = v->get("t");
+    const JsonVal* code = v->get("code");
+    if (!t || t->as_str() != "fn") return false;
+    if (!code || code->kind != JsonVal::JStr) return true;
+    lua_pushlstring(L, o->name->data(), o->name->size());
+    lua_rawget(L, store);
+    int before = lua_gettop(L);
+    size_t bc_size = 0;
+    lua_CompileOptions copts{};
+    copts.optimizationLevel = 1;
+    copts.debugLevel = 1;
+    char* bc = luau_compile(code->s.data(), code->s.size(), &copts, &bc_size);
+    std::string bytes = bc ? std::string(bc, bc_size) : std::string();
+    std::free(bc);
+    if (luau_load(L, "=restore", bytes.data(), bytes.size(), 0) == 0) lua_pcall(L, 0, 0, 0);
+    lua_settop(L, before);
+    lua_pushlstring(L, o->name->data(), o->name->size());
+    lua_rawget(L, store);
+    if (lua_isLfunction(L, -1)) {
+        forget_declared(L, o->s, *o->name);
+        o->s->declared[*o->name] = kp_session::Declared{code->s, lua_ref(L, -1)};
+        o->ok = true;
+        return true;
+    }
+    lua_pushlstring(L, o->name->data(), o->name->size());
+    lua_pushvalue(L, before);
+    lua_rawset(L, store);
+    return true;
+}
+
 int l_snapshot_one(lua_State* L) {
     auto* o = static_cast<SnapOne*>(lua_touserdata(L, 1));
     lua_pop(L, 1);
     lua_getref(L, o->s->store_ref);
     lua_pushlstring(L, o->name->data(), o->name->size());
     lua_rawget(L, -2);
+    if (snap_declared(L, o)) return 0;
     SnapEncoder e{L, o->s->handle_ref, *o->out, o->out->size(), {}, ""};
     o->ok = e.enc(-1, 0) && !e.too_large();
     o->why = e.why;
@@ -2695,6 +3103,7 @@ int l_restore_one(lua_State* L) {
     lua_pop(L, 1);
     lua_getref(L, o->s->store_ref);
     int store = lua_gettop(L);
+    if (restore_declared(L, o, store)) return 0;
     lua_newtable(L);
     int tables = lua_gettop(L);
     bool read = false;
@@ -2733,6 +3142,7 @@ void drop_cell(kp_session* s, const std::string& cell) {
     if (it->second.listing_ref != LUA_NOREF) lua_unref(s->L, it->second.listing_ref);
     s->attached.erase(cell);
     s->cells.erase(it);
+    s->declarations.erase(cell);
 }
 
 JsonVal take_output(kp_session* s) {
@@ -2877,6 +3287,19 @@ char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
     }
     s->outbox = JsonVal::make_arr();
     r.obj["output"] = take_output(s);
+    auto k = s->kept.find(cell);
+    if (k != s->kept.end() && !(rc == LUA_YIELD && s->waiting && !s->spent)) {
+        // The cell ended: its tail leaves after the head, and the stop says
+        // what was dropped before the tail's first line.
+        JsonVal& out = r.obj["output"];
+        size_t at = out.arr.size();
+        for (size_t i = k->second.front; i < k->second.tail.size(); ++i) out.arr.push_back(JsonVal::make_str(std::move(k->second.tail[i])));
+        if (k->second.omitted > 0) {
+            r.obj["omitted"] = JsonVal::make_num(static_cast<double>(k->second.omitted));
+            r.obj["omittedAt"] = JsonVal::make_num(static_cast<double>(at));
+        }
+        s->kept.erase(k);
+    }
     return alloc_c_str(dump_json(r));
 }
 
@@ -2993,7 +3416,9 @@ int l_session_init(lua_State* L) {
         lua_pushcfunction(L, l_cellkey, "cellkey");
         lua_pushcfunction(L, l_listing, "listing");
         lua_pushcfunction(L, l_json_encode, "jsontext");
-        lua_call(L, 6, 4);
+        lua_call(L, 6, 5);
+        s->data_handles_ref = lua_ref(L, -1);
+        lua_pop(L, 1);
         s->call_handle_ref = lua_ref(L, -1);
         lua_pop(L, 1);
         s->handle_ref = lua_ref(L, -1);
@@ -3072,6 +3497,7 @@ char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t co
     }
     lua_State* T = prep.T;
     s->cells[id] = kp_session::Cell{T, prep.ref, {}};
+    s->declarations[id] = declarations_of(src);
     // What the host gives the cell: {"computeMs":N}, a whole N above 0 (and
     // at most 9e12, so its nanoseconds fit) the milliseconds of compute it
     // may use; any other N, or none, is no bound; a member it does not know
@@ -3095,6 +3521,16 @@ char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t co
             s->cells[id].tools = std::move(tools->second);
             auto withheld = given.obj.find("withheld");
             if (withheld != given.obj.end() && withheld->second.kind == JsonVal::JArr) s->cells[id].withheld = std::move(withheld->second);
+        }
+        // Its output bound: {"outputChars":N}, a whole N above 0 (at most
+        // 2^50): print keeps a head and a tail of 4N bytes each (a character
+        // the host counts is at most 4 bytes); any other N, or none, keeps all.
+        auto chars = given.obj.find("outputChars");
+        if (chars != given.obj.end() && chars->second.kind == JsonVal::JNum && chars->second.n >= 1 && chars->second.n <= 1125899906842624.0 && std::floor(chars->second.n) == chars->second.n) {
+            kp_session::Kept k;
+            k.bound = static_cast<size_t>(chars->second.n) * 4;
+            k.head_left = k.bound;
+            s->kept[id] = std::move(k);
         }
     }
     lua_getref(T, s->runner_ref);
@@ -3139,6 +3575,7 @@ char* kp_cell_cut(kp_session* s, const char* cell) {
     if (!s || s->running) return state_only("refused");
     if (!s->cells.count(id)) return state_only("unknown");
     drop_cell(s, id);
+    s->kept.erase(id);
     return state_only("cut");
 }
 
