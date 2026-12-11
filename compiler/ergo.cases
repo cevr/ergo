@@ -8,6 +8,8 @@ property main.CheckErrorsEndTheRoute tape h1:YY6tiDMJL/br4yd5BQFlwuZBOPua4aGpyWY
 property main.FixHoistKeepsMeaning tape h1:Lg1qlW1pm8bwoHmDPQxrLpcN54vpMjxtkj90zi4HjeI= 0,8
 property main.FixHoistKeepsMeaning tape h1:+jkBV1fELzsg3kX0JYbTI9NZxXy8Edcf8T53bXXaU8Q= 1,3d8c0803447b9395
 property main.FixHoistKeepsMeaning tape h1:qFj1EgKgN/D2OJjQKVi/97Q/OWbKnVYUv0BFF4UaK+c= 1,19960bc1065b4191
+property main.MachOExecutableBindsLibSystemImports tape h1:AluvA/abk1aD1Xfbk7GZK1TOhk+HygjWhQk3zTPxYI4= -
+property main.MachOExecutableBindsLibSystemImports tape h1:K5nFvmOXiQJTQkr9lr6vMV55yQqZzt7bFa75Xc/i5IY= -
 property main.GoImportQualifierNamesGoTypes tape h1:yRaqhw9hYw4uGf8DtvBIC/F2QcBoVz1HveIzBRAyN9A= -
 property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:HOQPKdADOk1p0FR6+YqPdBLibmAQRrFZsVQqdC5TcSw= -
 property main.GroupPlanAdmitsOnlyLawedAndValueFreeReads tape h1:cFfLcR+q0AXGw3NtoYxFqkTgRoz76EDYq0gp3Wxkl0M= -

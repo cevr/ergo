@@ -1304,7 +1304,7 @@ test LinkRefusesWhatItDoesNotLink {
 	assert undef == "symbol: input 0: undefined symbol missing_main"
 	let mut macho = ""
 	let undefObj = try WriteMachO64(try DevStartArm64("missing_main"))
-	let _ = LinkExecutable(LinkMachO64, [][]byte{undefObj}, DevStartSym) catch {
+	let _ = LinkExecutable(LinkMachO64, [][]byte{undefObj}, "missing_main") catch {
 	case NotLinked as n:
 		macho = n.Op
 		Linked{Image: []byte{}, Entry: uint64(0), Syms: Map[string, uint64]{}, Stats: LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}, BuildId: []byte{}}
