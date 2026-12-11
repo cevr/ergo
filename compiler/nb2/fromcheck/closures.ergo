@@ -224,6 +224,180 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 	a
 }
 
+// unbundledResult is the result d of the call n of a generic instance whose
+// declared result sig (its type parameters standing for sub) is a function
+// type whose needs row has a row variable bound to concrete capabilities:
+// the instance's closure takes that bundle, while the caller calls the
+// value with each capability of its own view of the row on its own
+// (callValue's capArgs). A closure over d that takes those capabilities,
+// packs each bundle the instance's closure takes (bundleType's order) and
+// calls it. d itself when sig binds no such row, or when the caller's own
+// view is its own bound row variable alone (it passes that bundle as is).
+// A function held in a tuple, a struct or an option is not adapted here.
+func unbundledResult(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], d int, sig dense.ID[store.TKey], sub []int) int fails Refused {
+	let s = (try typedOf(pb, fb)).S
+	let sg = ownedSig(s, sig)
+	if store.KindOfType(s, sg) != store.KSig {
+		return d
+	}
+	let ops = store.OperandsOf(s, sg)
+	let prow = ops[ops.Len()-1]
+	let mut bound = false
+	for t in capMembers(s, prow) {
+		if bundleType(pb, s, t, sub) >= 0 {
+			bound = true
+		}
+	}
+	if !bound {
+		return d
+	}
+	let vt = match try checkedType(pb, fb, n) {
+	case option.Some as t:
+		try sigOf(s, (try typedOf(pb, fb)).K, t.Value)
+	case option.None:
+		return refuse("untyped: the checker left a call untyped")
+	}
+	let vops = store.OperandsOf(s, vt)
+	let vrow = vops[vops.Len()-1]
+	let mut vmembers = []dense.ID[store.TKey]{}
+	if store.KindOfType(s, vrow) == store.KRow {
+		let vall = rowMembers(pb, fb.pkg, s, vrow)
+		for t in vall {
+			// The caller takes the instance's bundle as is when its row is
+			// its own bound row variable alone; beside other members, its
+			// bundle's capabilities are read out below.
+			if bundleType(pb, s, t, fb.subst) >= 0 && vall.Len() == 1 {
+				return d
+			}
+			if !wiredBound(s, t, []dense.ID[store.TKey]{}, fb.subst) {
+				vmembers = vmembers.Append(t)
+			}
+		}
+	}
+	let mut vtys = []int{}
+	for t in vmembers {
+		let b = bundleType(pb, s, t, fb.subst)
+		vtys = vtys.Append(if b >= 0 { b } else { try capType(pb, try capOf(pb, fb.pkg, t)) })
+	}
+	let mut pmembers = []dense.ID[store.TKey]{}
+	let mut pkeys = []string{}
+	for t in rowMembers(pb, fb.pkg, s, prow) {
+		if wiredBound(s, t, []dense.ID[store.TKey]{}, sub) {
+			continue
+		}
+		pmembers = pmembers.Append(t)
+		let b = bundleType(pb, s, t, sub)
+		pkeys = pkeys.Append(if b >= 0 { "=" + pb.tab.Types[b].Key } else { (try capOf(pb, fb.pkg, t)).key })
+	}
+	let ct = pb.tab.Types[fb.locals[d]]
+	let mut key = "nb2.unbundle[" + ct.Key + ";"
+	for p in vtys {
+		key = key + pb.tab.Types[p].Key + ","
+	}
+	key = key + ";" + strings.Join(pkeys, ",") + "]"
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let np = 1 + ct.Params.Len() + vtys.Len()
+		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+		af.pos = fb.pos
+		let f = newLocal(&af, fb.locals[d])
+		let mut xs = []int{}
+		for p in ct.Params {
+			xs = xs.Append(newLocal(&af, p))
+		}
+		let mut have = Map[string, int]{}
+		for j, t in vmembers {
+			let l = newLocal(&af, vtys[j])
+			if bundleType(pb, s, t, fb.subst) < 0 {
+				have = have.Put((try capOf(pb, fb.pkg, t)).key, l)
+				continue
+			}
+			for k, fd in pb.tab.Types[vtys[j]].Fields {
+				let fk = pb.tab.Types[fd.T].Key
+				if !strings.HasPrefix(fk, "cap:") {
+					return refuse("capability: a bundle field of type \(pb.tab.Types[fd.T].Name)")
+				}
+				let part = newLocal(&af, fd.T)
+				emit(&af, ins(mir.OField, part, l, k, -1))
+				have = have.Put(fk[4:fk.Len()], part)
+			}
+		}
+		let mut cs = []int{}
+		for t in pmembers {
+			let pb0 = bundleType(pb, s, t, sub)
+			if pb0 < 0 {
+				let k = (try capOf(pb, fb.pkg, t)).key
+				match have.Get(k) {
+				case option.Some as l:
+					cs = cs.Append(l.Value)
+				case option.None:
+					return refuse("capability: \(k) is in no capability the caller passes")
+				}
+				continue
+			}
+			let mut parts = []int{}
+			for fd in pb.tab.Types[pb0].Fields {
+				let fk = pb.tab.Types[fd.T].Key
+				match have.Get(fk[4:fk.Len()]) {
+				case option.Some as l:
+					parts = parts.Append(l.Value)
+				case option.None:
+					return refuse("capability: \(fk) is in no capability the caller passes")
+				}
+			}
+			let b = newLocal(&af, pb0)
+			emit(&af, mir.Ins{..ins(mir.ORec, b, -1, -1, -1), Xs: parts})
+			cs = cs.Append(b)
+		}
+		af.result = ct.Elem
+		af.failset = ct.Variants
+		let r = newLocal(&af, ct.Elem)
+		try fallibleCall(pb, &af, n, mir.Ins{..ins(mir.OCallClo, r, f, -1, -1), Xs: xs.Concat(cs)}, ct.Variants, 0)
+		emit(&af, ins(mir.ORet, -1, if ct.Elem == mir.TUnit { -1 } else { r }, -1, -1))
+		let mut muts = []bool{}
+		for _ in 0..np {
+			muts = muts.Append(false)
+		}
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ct.Elem, ct.Variants, af.code, af.labels), MutArgs: muts, Pos: af.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let a = newLocal(fb, try typeIn(pb, fb.pkg, vt, fb.subst))
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{d}})
+	a
+}
+
+// returnedRowSrc returns, from Wrap, a closure over Wrap's row variable R
+// to a concrete caller, R bound to two capabilities in one call and to
+// one in the other; the caller calls both under providers it builds after
+// Wrap returned (as http.ObservedHandler[R] returns its handler). Mix, an
+// instance itself, calls Wrap's result with its own row variable's bundle
+// beside a concrete capability (the mixed view).
+let returnedRowSrc = "type Outer {\n\tName() string,\n}\n\ntype Second {\n\tNum() int,\n}\n\ntype O { n string } implements Outer\n\nfunc Name(o O) string { o.n }\n\ntype S2 { k int } implements Second\n\nfunc Num(s S2) int { s.k }\n\nfunc Wrap[R](f func() string needs R) func() string needs R {\n\tfunc() string needs R { f() + \"!\" }\n}\n\nfunc Mix[Q](f func() string needs Q) string needs Q | Second {\n\tlet k = func() string needs Q | Second { f() + \"/\\(Second.Num())\" }\n\tlet m = Wrap(k)\n\tm()\n}\n\nfunc Main(n int, p string) string {\n\tlet g = Wrap(func() string needs Outer | Second { Outer.Name() + \"/\\(Second.Num())\" })\n\tlet h = Wrap(func() string needs Outer { Outer.Name() + \"h\" })\n\twith context { Outer: O{n: p}, Second: S2{k: n * 3} } {\n\t\tg() + \"|\" + h() + \"|\" + Mix(func() string needs Outer { Outer.Name() + \"m\" })\n\t}\n}\n"
+
+// ClosureReturnedOverARowVariableRuns: a closure a generic instance
+// returns over its row variable, bound to concrete capabilities, runs for
+// the concrete caller, who passes each capability on its own: the program
+// lowers and runs to Go's text for any argument.
+//
+// Kills mutant 'fromcheck-returned-row-closure-not-adapted' (the result
+// handed back as the instance made it) and
+// 'fromcheck-returned-row-closure-first-capability' (every bundle field
+// filled from the first capability taken) and
+// 'fromcheck-returned-row-closure-mixed-view-as-is' (a caller's view
+// mixing its bound row variable and a capability left unadapted).
+law ClosureReturnedOverARowVariableRuns(n int, prefix string) {
+	let k = n % 1000
+	let (out, err) = mixedRowRun(returnedRowSrc, k, prefix)
+	assert err == ""
+	assert out == prefix+"/\(k * 3)!|"+prefix+"h!|"+prefix+"m/\(k * 3)!"
+	true
+}
+
 // paramNames is the parameter name nodes of the function type ft, in
 // order.
 func paramNames(pb mut Pb, fb mut Fb, ft dense.ID[syntax.Node]) []dense.ID[syntax.Node] fails Refused {

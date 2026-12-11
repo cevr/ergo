@@ -168,7 +168,7 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	let r = if to.Callee.Builtin != "" { try builtinRef(pb, pkg, fi, targs) } else { try funcRef(pb, pkg, fi, targs) }
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
-	d
+	try unbundledResult(pb, fb, n, d, ops[np], sub)
 }
 
 // typeParamCount is how many type parameters the function f declares.
