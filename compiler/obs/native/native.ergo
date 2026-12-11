@@ -7,6 +7,7 @@
 // when not on linux/amd64) into the store, and run. Both run under std
 // profile's counter tree and sampler.
 
+import compiler/cmd/ergo/stdroot
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/nativert
@@ -82,7 +83,7 @@ func build(n Recorder, path string, abs string, cwd string) (string, []byte, str
 	// The executable is run by path, and profile.Sample stats it from the
 	// test process's folder, not the run's: resolve a relative root now.
 	let storeRoot = if strings.HasPrefix(n.root, "/") { clean(n.root) } else { clean(cwd + "/" + n.root) }
-	let stdDir = resolveStd(n, abs, cwd, storeRoot)
+	let stdDir = resolveStd(n, cwd, storeRoot)
 	let plat = os.Current()
 	let rt = if plat.OS == "linux" && plat.Arch == "amd64" { nativert.PrebuiltLinuxAmd64() } else { try runtimeObjects(n, path, nativert.Freestanding()) }
 	let (dir, image) = with context { fs.Files: n.files, modcheck.Expander: modcheck.NoDerives } { try buildDirect(path, abs, stdDir, rt) }
@@ -219,46 +220,63 @@ func externRows(path string, stdDir string) []nativert.Row fails obs.Refused nee
 	}
 }
 
-func resolveStd(n Recorder, abs string, cwd string, storeRoot string) string {
-	match os.Getenv(n.process, "ERGO_STD") {
-	case Some[string] as s:
-		let cand = clean(s.Value)
-		if isStdDir(n, cand) {
-			return cand
-		}
-	case None:
-	}
-	let mut starts = []string{abs, cwd, storeRoot}
+// resolveStd is the std folder a build from cwd reads, as stdroot.Find
+// names it: record takes no --std flag, so it is ERGO_STD, else the std
+// installed beside this executable, else the nearest marked std at or
+// above cwd, then at or above storeRoot; "" when there is none.
+func resolveStd(n Recorder, cwd string, storeRoot string) string {
 	let exe = os.Executable(n.process) catch { case os.NoDir: "" }
-	if exe != "" {
-		let i = strings.LastIndex(exe, "/")
-		if i > 0 {
-			starts = starts.Append(exe.Slice(0, i))
-		}
-	}
-	for s in starts {
-		if !strings.HasPrefix(s, "/") {
-			continue
-		}
-		let mut cur = clean(s)
-		for true {
-			let cand = if cur == "/" { "/std" } else { cur + "/std" }
-			if isStdDir(n, cand) {
-				return cand
-			}
-			if cur == "/" {
-				break
-			}
-			let i = strings.LastIndex(cur, "/")
-			cur = if i <= 0 { "/" } else { cur.Slice(0, i) }
-		}
-	}
-	""
+	resolveStdWith(n.files, os.Environ(n.process), exe, storeRoot, cwd)
 }
 
-func isStdDir(n Recorder, dir string) bool {
-	let info = fs.Stat(n.files, dir+"/builtin.ergo") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
-	!info.Dir
+// resolveStdWith is resolveStd's folder from files, env and exe, so a law
+// draws the layout: stdroot.Find with no --std flag.
+func resolveStdWith(files fs.Files, env Map[string, string], exe string, root string, workDir string) string {
+	with context { fs.Files: files } { stdroot.Find("", env, exe, root, workDir) }
+}
+
+// RecordFindsStdWhereCheckFindsIt: over a drawn layout of places std can
+// be (ERGO_STD, <exe dir>/../share/ergo/std, <exe dir>/std, a marked std
+// above the working folder, and a nearer folder named std without the
+// module line), the recorder resolves the folder stdroot.Find names, and
+// never the unmarked one: record and check find one std.
+law RecordFindsStdWhereCheckFindsIt(layout uint8) {
+	let exe = "/opt/ergo/bin/ergo"
+	let work = "/home/u/proj"
+	let places = []string{"/env/std", "/opt/ergo/share/ergo/std", "/opt/ergo/bin/std", "/home/std"}
+	let mem = fstest.NewMemory()
+	let mut env = Map[string, string]{}
+	let mut want = ""
+	for i, dir in places {
+		if (int(layout)>>i)&1 == 0 {
+			continue
+		}
+		if !stdAt(mem, dir, true) {
+			return false
+		}
+		if i == 0 {
+			env[stdroot.Variable] = dir
+		}
+		if want == "" {
+			want = dir
+		}
+	}
+	if (int(layout)>>4)&1 == 1 && !stdAt(mem, "/home/u/std", false) {
+		return false
+	}
+	let found = with context { fs.Files: mem } { stdroot.Find("", env, exe, "/store", work) }
+	found == want && resolveStdWith(mem, env, exe, "/store", work) == found
+}
+
+// stdAt writes at dir a std of one package, greet, whose Where is dir;
+// marked gives it std's ergo.mod.
+func stdAt(mem fstest.Memory, dir string, marked bool) bool {
+	mem.MkdirAll(dir) catch { case fs.Denied | fs.Failed: return false }
+	if marked {
+		mem.WriteFile(dir+"/ergo.mod", "module \(stdroot.Module)\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	mem.WriteFile(dir+"/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	true
 }
 
 // moduleOf is the folder of the ergo.mod at or above dir and its module
