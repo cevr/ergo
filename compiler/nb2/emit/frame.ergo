@@ -1,4 +1,5 @@
 import bits
+import compiler/nativeabi
 import compiler/nb2/mir
 import compiler/objfmt
 
@@ -235,7 +236,7 @@ func exempt(p mir.Program, f mir.Func) bool {
 
 // stackGuard is the limit compare at the head of a routine that takes
 // use bytes below the sp it was called with: when sp - use is below
-// ergo_stack_limit (ergo_stack.c) the run ends with the stack-overflow
+// the running thread's stack limit (limitInto) the run ends with the stack-overflow
 // defect (ergo_stack_overflow), before any byte of the frame is written.
 // The limit's operand comes from limitInto alone. Scratch 0 and 1 hold
 // nothing at a routine's head.
@@ -247,7 +248,7 @@ func stackGuard[E objfmt.Emitter](c mut Ctx, e mut E, use int) {
 	let t0 = scratch(*c, 0)
 	let t1 = scratch(*c, 1)
 	e.AddrOf(t0, stackOf(*e), -use)
-	limitInto(c, e, t1)
+	limitInto(e, t1)
 	e.Compare(t0, t1)
 	e.JumpIf(objfmt.CondHs, ok)
 	e.ArithImm(objfmt.ArithSub, stackOf(*e), 8)
@@ -256,12 +257,13 @@ func stackGuard[E objfmt.Emitter](c mut Ctx, e mut E, use int) {
 	e.Place(ok)
 }
 
-// limitInto loads the stack limit into dst: the runtime's global
-// ergo_stack_limit, through its address (NB2-SCHEDULER changes this one
-// place when the limit moves to a task's context).
-func limitInto[E objfmt.Emitter](c mut Ctx, e mut E, dst uint8) {
-	e.AddrSym(dst, rtSym(c, "ergo_stack_limit"), uint64(0))
-	e.Load(dst, dst, 0, 8, false)
+// limitInto loads the stack limit into dst: the running thread block's
+// ErgoSchedTLS.stack_limit (compiler/nativeabi/thread.ergo; %fs:16 on
+// amd64), in one thread-pointer load. ergo_stack_start sets Main's, the
+// scheduler a fiber's at each switch (sched.c run_fiber), so a routine
+// compares against the limit of the stack it runs on.
+func limitInto[E objfmt.Emitter](e mut E, dst uint8) {
+	e.LoadThread(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff))
 }
 
 // funcUse is the bytes function f's code takes below the sp it is

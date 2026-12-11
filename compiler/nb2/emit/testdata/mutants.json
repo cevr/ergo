@@ -2091,6 +2091,18 @@
       "killers": [
         "compiler/nb2/emit:law:EmittedNativeImageMapsTextPcsToErgoLines"
       ]
+    },
+    {
+      "name": "emit-stack-limit-reads-wrong-thread-word",
+      "origin": "wf10 NB2-PROLOGUE-READS-STACK-LIMIT-FROM-THE-THREAD-BLOCK r1",
+      "file": "compiler/nb2/emit/frame.ergo",
+      "decl": "limitInto",
+      "from": "\te.LoadThread(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff))\n",
+      "to": "\te.LoadThread(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStepsOff))\n",
+      "rule": "A routine compares its sp with the running thread block's stack limit, never another word of it: read from steps_remaining (%fs:8) the limit is no stack address, so Main's unbounded recursion runs past its stack and faults instead of ending with Go's stack-overflow report.",
+      "killers": [
+        "compiler/nb2/emit:law:stackLimitSuite.PrologueComparesTheThreadBlocksLimit"
+      ]
     }
   ]
 }

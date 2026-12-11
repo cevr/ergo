@@ -521,13 +521,13 @@ int ergo_exit_unwinding(void);
    ": left L, right R" for a shown comparison) on standard error after the
    pending exit actions and held output, exit status 2 (ergo_exit_defect). */
 _Noreturn void ergo_assert_failed(const uint8_t *msg, int64_t n);
-/* Main's stack (NB2-MAIN-STACK, ergo_stack.c). ergo_stack_limit is the
-   lowest stack address an Ergo frame may reach: every comparing
-   function's prologue compares sp minus its use against it and below it
-   calls ergo_stack_overflow. ergo_stack_start maps Main's stack and sets
-   the limit; it answers the stack's top, or NULL when Main stays on the
-   kernel's stack (the limit then from RLIMIT_STACK). */
-extern uint64_t ergo_stack_limit;
+/* Main's stack (NB2-MAIN-STACK, ergo_stack.c). The running thread
+   block's sched.stack_limit (ERGO_TB_FIELD) is the lowest stack address
+   an Ergo frame may reach: every comparing function's prologue compares
+   sp minus its use against it and below it calls ergo_stack_overflow.
+   ergo_stack_start maps Main's stack and sets Main's limit there; it
+   answers the stack's top, or NULL when Main stays on the kernel's stack
+   (the limit then from RLIMIT_STACK). */
 void *ergo_stack_start(void);
 _Noreturn void ergo_stack_overflow(void);
 void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xs, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff);
