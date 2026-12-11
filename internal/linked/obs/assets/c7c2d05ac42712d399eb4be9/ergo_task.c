@@ -167,6 +167,9 @@ typedef struct ErgoTask {
     /* The fiber a spawned task runs on until ergo_task_join takes it
        (ergo_task_fiber.c); NULL for one that ran inline. */
     void *fiber;
+    /* The context chain head its spawner had when it was made (one
+       reference), until ergo_task_run installs it as the task's own. */
+    void *ctx_head;
 } ErgoTask;
 
 #define TASK_BUF ((sizeof(ErgoTask) + 15u) & ~(size_t)15u)
@@ -177,6 +180,9 @@ void ergo_task_drop_payload(void *h) {
     ErgoTask *k = (ErgoTask *)h;
     if (k->taken == 0u) {
         ergo_desc_drop(k->tag == 0 ? k->t : k->e, task_held(k));
+    }
+    if (k->ctx_head != NULL) {
+        ergo_handle_drop(k->ctx_head);
     }
 }
 
@@ -191,13 +197,28 @@ void *ergo_task_cell(const ErgoTypeDesc *t, const ErgoTypeDesc *e) {
     k->tag = 0;
     k->taken = 0u;
     k->fiber = NULL;
+    k->ctx_head = ergo_rc_dup(ergo_task_ctx_get());
     return k;
 }
 
+static ErgoExits *exits_now(void);
+
+/* The body runs with the head its cell took at spawn as the running
+   task's (its fiber's record, or its spawner's when it runs inline); the
+   head it ends with is dropped and the record's earlier head given
+   back. */
 void ergo_task_run(void *h, void *body, uint64_t tags, int64_t poff) {
     ErgoTask *k = (ErgoTask *)h;
+    ErgoExits *x = exits_now();
+    void *saved = x->ctx_head;
+    x->ctx_head = k->ctx_head;
+    k->ctx_head = NULL;
     uint8_t *buf = task_buf(task_span(k));
     k->tag = ergo_call_closure(body, NULL, buf);
+    if (x->ctx_head != NULL) {
+        ergo_handle_drop(x->ctx_head);
+    }
+    x->ctx_head = saved;
     if (k->tag == 0) {
         task_copy(task_held(k), buf, k->t->size);
     } else {
@@ -359,6 +380,17 @@ static void exit_run(ErgoExits *x, void *a) {
     (void)ergo_call_closure(a, NULL, out);
     x->in_action--;
     ergo_closure_drop(a);
+}
+
+void *ergo_task_ctx_get(void) { return exits_now()->ctx_head; }
+
+void ergo_task_ctx_set(void *head) {
+    ErgoExits *x = exits_now();
+    void *old = x->ctx_head;
+    x->ctx_head = ergo_rc_dup(head);
+    if (old != NULL) {
+        ergo_handle_drop(old);
+    }
 }
 
 void ergo_exit_enter(void) { exit_push(exits_now(), NULL); }
