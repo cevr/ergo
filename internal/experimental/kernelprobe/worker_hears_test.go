@@ -33,7 +33,14 @@ func TestWorkerComputingCellHearsItsHost(t *testing.T) {
 
 	// (a) A cut stops a cell that computes; the globals it wrote stay. A
 	// pcall does not catch the stop.
-	cutComputing(t, w, "spin", "n = 0 while true do n = n + 1 end")
+	// The cell writes n before it waits on a call, so whenever the cut
+	// lands after the result, n is written.
+	call := waitsOnCall(t, w, "spin", "n = 1 tools.echo({}) while true do n = n + 1 end")
+	if _, err := io.WriteString(w.stdin, resultOf(call)+"\n"+`{"type":"cut","cell":"spin","reason":"idle"}`+"\n"); err != nil {
+		t.Fatalf("write to the worker: %v", err)
+	}
+	settled(t, w, call)
+	cutAnswered(t, w, "spin")
 	endsOk(t, "after", ended(w, "after", limitedEval("after", "return n > 0", 3600000), notHeard), "true")
 	w.send(`{"type":"snapshot"}`)
 	if f := w.next(); f.Type != "stored" || !strings.Contains(string(f.Bindings), `"name":"n"`) {
@@ -58,11 +65,11 @@ func TestWorkerComputingCellHearsItsHost(t *testing.T) {
 
 	// (c) Frames sent before the cut keep their order: the snapshot is
 	// taken of the stopped cell's session, then the cut is answered.
-	w.send(limitedEval("spin2", "spin2 = 0 while true do spin2 = spin2 + 1 end", 3600000))
-	if _, err := io.WriteString(w.stdin, `{"type":"snapshot"}`+"\n"+`{"type":"cut","cell":"spin2","reason":"idle"}`+"\n"); err != nil {
+	call2 := waitsOnCall(t, w, "spin2", "spin2 = 1 tools.echo({}) while true do spin2 = spin2 + 1 end")
+	if _, err := io.WriteString(w.stdin, resultOf(call2)+"\n"+`{"type":"snapshot"}`+"\n"+`{"type":"cut","cell":"spin2","reason":"idle"}`+"\n"); err != nil {
 		t.Fatalf("write to the worker: %v", err)
 	}
-	started(t, w, "spin2")
+	settled(t, w, call2)
 	w.waiting = "the snapshot sent before a cut (" + notHeard + ")"
 	if f := w.next(); f.Type != "stored" || !strings.Contains(string(f.Bindings), `"name":"spin2"`) {
 		t.Fatalf("snapshot then cut: the first answer is %s with %.200s, want stored naming spin2", f.Type, f.Bindings)
@@ -94,6 +101,47 @@ func started(t *testing.T, w *liveWorker, id string) {
 	defer func() { w.waiting = "" }()
 	if f := w.next(); f.Type != "started" || f.Cell != id {
 		t.Fatalf("eval of %s: got %s of %q, want started", id, f.Type, f.Cell)
+	}
+}
+
+// waitsOnCall sends the eval of cell id, whose code calls tools.echo, and
+// reads its frames up to its yielded frame; it returns the call's id.
+func waitsOnCall(t *testing.T, w *liveWorker, id, code string) string {
+	t.Helper()
+	w.send(limitedEval(id, code, 3600000, "echo"))
+	w.waiting = "the call of cell " + id
+	defer func() { w.waiting = "" }()
+	call := ""
+	for {
+		f := w.next()
+		switch f.Type {
+		case "started":
+		case "call":
+			call = f.Call
+		case "yielded":
+			if call == "" {
+				t.Fatalf("cell %s yielded with no call", id)
+			}
+			return call
+		default:
+			t.Fatalf("cell %s: got %.200s, want its call", id, w.last)
+		}
+	}
+}
+
+// resultOf is the host's result line for call: ok, null.
+func resultOf(call string) string {
+	id, _ := json.Marshal(call)
+	return `{"type":"result","call":` + string(id) + `,"ok":true,"value":null}`
+}
+
+// settled reads the next frame: the settled frame of call.
+func settled(t *testing.T, w *liveWorker, call string) {
+	t.Helper()
+	w.waiting = "the settled frame of call " + call
+	defer func() { w.waiting = "" }()
+	if f := w.next(); f.Type != "settled" {
+		t.Fatalf("result of %s: got %.200s, want settled", call, w.last)
 	}
 }
 
