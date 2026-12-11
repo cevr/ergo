@@ -1823,10 +1823,10 @@ test DocStringRefusals {
 // struct no row names is no error type: its value at a tail is S110. The
 // type here is named by only the declaring package's row (a), only the
 // using package's (b), both (c), or neither (d).
-law DeclaringPackageRowMakesAnErrorType(n int) {
+test DeclaringPackageRowMakesAnErrorType {
 	let mem = fstest.NewMemory()
 	for d in []string{"/std/option", "/ws/lib", "/ws/ga", "/ws/gb", "/ws/gc", "/ws/gd"} {
-		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: assert false }
 	}
 	let paths = []string{
 		"/ws/ergo.mod", "/std/option/option.ergo", "/std/builtin.ergo", "/std/prelude.ergo",
@@ -1844,26 +1844,38 @@ law DeclaringPackageRowMakesAnErrorType(n int) {
 		"import sample/lib\n\nfunc g(b lib.D) {\n\tb\n}\n",
 	}
 	for i, path in paths {
-		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
 	}
-	let (r, _) = with context { fs.Files: mem, Expander: NoDerives } {
-		let st = driver.Discover("/ws", []string{"./ga", "./gb", "./gc", "./gd"}) catch {
-		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
-			return false
+	let rep = with context { fs.Files: mem, Expander: NoDerives } {
+		declaredRowReport(mem)
+	}
+	match rep {
+	case option.Some{Value: r}:
+		let mut got = ""
+		for dg in r.Diagnostics {
+			got = got + "\(dg.File):\(dg.Line):\(dg.Column)+\(dg.Length) \(dg.Code) \(dg.Message)\n"
 		}
-		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
-		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
-			return false
-		}
+		assert got == "ga/ga.ergo:4:2+1 S101 {lib.A} escapes function g, whose error row {} does not list it; write: func g(b lib.A) fails lib.A\n"+
+			"gb/gb.ergo:8:2+1 S101 {lib.B} escapes function g, whose error row {} does not list it; write: func g(b lib.B) fails lib.B\n"+
+			"gc/gc.ergo:8:2+1 S101 {lib.C} escapes function g, whose error row {} does not list it; write: func g(b lib.C) fails lib.C\n"+
+			"gd/gd.ergo:4:2+1 S110 this value is not used; an expression statement is a call, try, catch or with\n"
+	case option.None:
+		assert false
 	}
-	let mut got = ""
-	for dg in r.Diagnostics {
-		got = got + "\(dg.File):\(dg.Line):\(dg.Column)+\(dg.Length) \(dg.Code) \(dg.Message)\n"
+}
+
+// declaredRowReport is the report DeclaringPackageRowMakesAnErrorType
+// reads over mem, or none when the fixture's packages are refused.
+func declaredRowReport(mem fstest.Memory) option.Option[Report] needs fs.Files | Expander {
+	let st = driver.Discover("/ws", []string{"./ga", "./gb", "./gc", "./gd"}) catch {
+	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
 	}
-		got == "ga/ga.ergo:4:2+1 S101 {lib.A} escapes function g, whose error row {} does not list it; write: func g(b lib.A) fails lib.A\n"+
-		"gb/gb.ergo:8:2+1 S101 {lib.B} escapes function g, whose error row {} does not list it; write: func g(b lib.B) fails lib.B\n"+
-		"gc/gc.ergo:8:2+1 S101 {lib.C} escapes function g, whose error row {} does not list it; write: func g(b lib.C) fails lib.C\n"+
-		"gd/gd.ergo:4:2+1 S110 this value is not used; an expression statement is a call, try, catch or with\n"
+	let (r, _) = CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+	case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	option.Some{Value: r}
 }
 
 // ModcheckParallelAgreesWithSerial: full modcheck.Check over three

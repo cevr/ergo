@@ -1343,16 +1343,16 @@ func isCatching(w walker, x dense.ID[syntax.Node]) bool {
 // CatchOperandFailuresAreHandled: a catch's operand is handled by the
 // catch, so a fallible call in a non-call operand is no S105 there
 // (walkNoEscape's quiet walk).
-law CatchOperandFailuresAreHandled(n int) {
+test CatchOperandFailuresAreHandled {
 	let src = "type A {}\nfunc fall() int fails A { fail A{} }\nfunc G() int {\n\tlet v = try (fall() + 1) catch {\n\tcase A: 1\n\t}\n\tv\n}\n"
-	diagLines(src).Len() == 0
+	assert diagLines(src).Len() == 0
 }
 
 // UnhandledCallIsReported: a fallible call not under try, catch or a
 // returned value is S105 (call's ownerless branch).
-law UnhandledCallIsReported(n int) {
+test UnhandledCallIsReported {
 	let src = "type A {}\nfunc fall() int fails A { fail A{} }\nfunc G() int {\n\tlet v = fall()\n\tv\n}\n"
-	diagLines(src) == []string{"\(strings.Index(src, "let v = fall()") + 8) S105"}
+	assert diagLines(src) == []string{"\(strings.Index(src, "let v = fall()") + 8) S105"}
 }
 
 // call walks the call x: its callee and arguments, then what it charges

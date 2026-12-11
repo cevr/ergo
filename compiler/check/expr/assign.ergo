@@ -220,7 +220,7 @@ func isRoleType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
 // DepRolesComeFromDeps: a foreign type with no role in k's own tables
 // (time.Manual) reads its role from its package's roles (depRole through
 // resolveRole).
-law DepRolesComeFromDeps(n int) {
+test DepRolesComeFromDeps {
 	let src = "func f() int { 0 }\n"
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
@@ -232,9 +232,9 @@ law DepRolesComeFromDeps(n int) {
 	let t = store.TForeign(&s, fr.Len()-1)
 	match resolveRole(s, dk, t) {
 	case option.Some{Value: r}:
-		r.Name == "Manual"
+		assert r.Name == "Manual"
 	case option.None:
-		false
+		assert false
 	}
 }
 
@@ -1079,8 +1079,8 @@ law NewtypesHaveTheirUnderlyingType(n int) {
 // AliasesHaveTheirUnderlyings: a type alias (type Alias = Rec, type
 // Count = int) answers its target as its underlying (underType through
 // buildTypeFacts).
-law AliasesHaveTheirUnderlyings(n int) {
-	typerDiags("type Rec { A int }\n\ntype Alias = Rec\n\nfunc f(x Alias) Rec { x }\n") == "" && typerDiags("type Rec { A int }\n\ntype Alias = Rec\n\nfunc f(x Rec) Alias { x }\n") == "" && typerDiags("type Count = int\n\nfunc f(x int) Count { x }\n") == "" && typerDiags("type Box[T] { V T }\n\ntype Alias[T] = Box[T]\n\nfunc f(x Alias[int]) Box[int] { x }\n") == "" && typerDiags("type Box[T] []T\n\ntype Alias[T] = Box[T]\n\nfunc f(x Alias[int]) []int { x }\n") == ""
+test AliasesHaveTheirUnderlyings {
+	assert typerDiags("type Rec { A int }\n\ntype Alias = Rec\n\nfunc f(x Alias) Rec { x }\n") == "" && typerDiags("type Rec { A int }\n\ntype Alias = Rec\n\nfunc f(x Rec) Alias { x }\n") == "" && typerDiags("type Count = int\n\nfunc f(x int) Count { x }\n") == "" && typerDiags("type Box[T] { V T }\n\ntype Alias[T] = Box[T]\n\nfunc f(x Alias[int]) Box[int] { x }\n") == "" && typerDiags("type Box[T] []T\n\ntype Alias[T] = Box[T]\n\nfunc f(x Alias[int]) []int { x }\n") == ""
 }
 
 func hasName(s store.Store, t dense.ID[store.TKey]) bool {
@@ -1524,7 +1524,7 @@ func unionVariantsOf(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[store
 // expands its variants from the foreign table even when the table lacks
 // one (Done beside a local Done): the six present are the union's
 // (directUnionVariants).
-law DecisionVariantsComeFromTheForeignTable(n int) {
+test DecisionVariantsComeFromTheForeignTable {
 	let src = "func f() int { 0 }\n"
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
@@ -1543,14 +1543,14 @@ law DecisionVariantsComeFromTheForeignTable(n int) {
 	let dk = Pkg{..k, Foreign: fr, Ifaces: []types.Iface{}}
 	let it = store.TBasic(&s, bInt)
 	let du = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(6)}, []dense.ID[store.TKey]{it, it})
-	directUnionVariants(&s, dk, dk.facts, du).Len() == 6
+	assert directUnionVariants(&s, dk, dk.facts, du).Len() == 6
 }
 
 // NestedUnionsExpandTransitively: union variant lookup expands nested
 // union members (unionVariantsOf): a variant of an inner union is a
 // variant of the outer one.
-law NestedUnionsExpandTransitively(n int) {
-	typerDiags("type A { V int }\n\ntype B { V int }\n\ntype C { V int }\n\ntype Inner = A | B\n\ntype Outer = Inner | C\n\nfunc f(x A) Outer { x }\n\nfunc g(x Outer) int {\n\tmatch x {\n\tcase A as a:\n\t\ta.V\n\tcase B as b:\n\t\tb.V\n\tcase C as c:\n\t\tc.V\n\t}\n}\n") == "" && typerDiags("type A[T] { V T }\n\ntype B[T] { V T }\n\ntype C[T] { V T }\n\ntype Inner[T] = A[T] | B[T]\n\ntype Outer[T] = Inner[T] | C[T]\n\nfunc f(x A[int]) Outer[int] { x }\n") == ""
+test NestedUnionsExpandTransitively {
+	assert typerDiags("type A { V int }\n\ntype B { V int }\n\ntype C { V int }\n\ntype Inner = A | B\n\ntype Outer = Inner | C\n\nfunc f(x A) Outer { x }\n\nfunc g(x Outer) int {\n\tmatch x {\n\tcase A as a:\n\t\ta.V\n\tcase B as b:\n\t\tb.V\n\tcase C as c:\n\t\tc.V\n\t}\n}\n") == "" && typerDiags("type A[T] { V T }\n\ntype B[T] { V T }\n\ntype C[T] { V T }\n\ntype Inner[T] = A[T] | B[T]\n\ntype Outer[T] = Inner[T] | C[T]\n\nfunc f(x A[int]) Outer[int] { x }\n") == ""
 }
 
 func matchClaimPat(s store.Store, k Pkg, pat dense.ID[store.TKey], act dense.ID[store.TKey], binds mut []option.Option[dense.ID[store.TKey]]) bool {
@@ -2617,8 +2617,8 @@ func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[sy
 
 // BadConversionsAreRefused: an int does not convert to string, and
 // incompatible types do not convert, each S108 (checkConversion).
-law BadConversionsAreRefused(n int) {
-	diagAfterOffset(typerDiags("func f(x int) string { string(x) }\n")) == "S108 an integer does not convert to string; write \"\\(x)\" for its decimal text (types.md, Conversions)" && diagAfterOffset(typerDiags("func f(x bool) int { int(x) }\n")) == "S108 cannot convert bool to int: a conversion is between numeric types, between duration and int64, or between a defined type and the type it is defined over (types.md, Conversions)"
+test BadConversionsAreRefused {
+	assert diagAfterOffset(typerDiags("func f(x int) string { string(x) }\n")) == "S108 an integer does not convert to string; write \"\\(x)\" for its decimal text (types.md, Conversions)" && diagAfterOffset(typerDiags("func f(x bool) int { int(x) }\n")) == "S108 cannot convert bool to int: a conversion is between numeric types, between duration and int64, or between a defined type and the type it is defined over (types.md, Conversions)"
 }
 
 func digitVal(ch int, base int) int {
@@ -3060,7 +3060,7 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 // OperationConversionsAreRecorded: a value of a type implementing an
 // operation type, put where that type is wanted, is recorded as an
 // operations conversion (checkExprExpect through noteConv).
-law OperationConversionsAreRecorded(n int) {
+test OperationConversionsAreRecorded {
 	let src = "type Store {\n\tGet() int,\n}\n\ntype Free { n int } implements Store\n\nfunc Get(f Free) int { f.n }\n\nfunc f() Store { Free{n: 1} }\n"
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
@@ -3068,7 +3068,7 @@ law OperationConversionsAreRecorded(n int) {
 	let mut s = bound
 	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	let t = Check(&s, k)
-	t.Convs.Len() == 1 && t.LookupDiags.Len() == 0
+	assert t.Convs.Len() == 1 && t.LookupDiags.Len() == 0
 }
 
 func checkShiftBinary(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], b syntax.BinaryExpr, op uint8, w Want) option.Option[dense.ID[store.TKey]] {
@@ -3517,8 +3517,8 @@ func checkBinaryOp(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 // ShiftAndCompareMisusesAreRefused: a constant shift in a float context
 // and comparisons of functions or slices report S108 (checkShiftBinary,
 // checkBinaryOp).
-law ShiftAndCompareMisusesAreRefused(n int) {
-	strings.Contains(diagAfterOffset(typerDiags("func f() float64 { 1 << 2 }\n")), "the left operand of a shift is an integer, and float64 is expected here; write int(1) << 2, then convert the result") && strings.Contains(diagAfterOffset(typerDiags("func f(g func() int) bool { g == g }\n")), "values cannot be compared with ==") && strings.Contains(diagAfterOffset(typerDiags("func f(xs []int) bool { xs < xs }\n")), "operator < is not defined on []int")
+test ShiftAndCompareMisusesAreRefused {
+	assert strings.Contains(diagAfterOffset(typerDiags("func f() float64 { 1 << 2 }\n")), "the left operand of a shift is an integer, and float64 is expected here; write int(1) << 2, then convert the result") && strings.Contains(diagAfterOffset(typerDiags("func f(g func() int) bool { g == g }\n")), "values cannot be compared with ==") && strings.Contains(diagAfterOffset(typerDiags("func f(xs []int) bool { xs < xs }\n")), "operator < is not defined on []int")
 }
 
 func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCons, arg dense.ID[store.TKey], req paramCons) string {
@@ -3813,15 +3813,14 @@ func checkCallConstraints(s mut store.Store, k Pkg, t mut Typer, callNode dense.
 // Generics 2), inferred or written, and a written argument's refusal
 // stands at the callee (Max[[]int]), not at the call (D6; call.go
 // instantiateValue).
-law CallConstraintRefusalsAreAtTheCallee(n int) {
-	let _ = n
+test CallConstraintRefusalsAreAtTheCallee {
 	let inferred = typerDiags("type Other {\n\tOther() int,\n}\n\nfunc viaOther[O Other](o O) int { o.Other() }\n\ntype Plain {\n\tBase int,\n}\n\nfunc g(p Plain) int { viaOther(p) }\n")
 	if !strings.Contains(inferred, "does not satisfy the constraint Other of viaOther's O") {
-		return false
+		assert false
 	}
 	let src = "func Max[T comparable](a T, b T) T { a }\nfunc g(a []int, b []int) []int { (Max[[]int])(a, b) }\n"
 	let at = strings.Index(src, "Max[")
-	strings.Contains(typerDiags(src), "\(at) S108 []int does not satisfy the constraint comparable of Max's T")
+	assert strings.Contains(typerDiags(src), "\(at) S108 []int does not satisfy the constraint comparable of Max's T")
 }
 
 func checkInferFailure(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node], f Fn, unbound int, ins []infer.Arg, argOk []bool, argTypes []dense.ID[store.TKey]) {
@@ -3999,14 +3998,13 @@ func iterableBindings(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.N
 // IterableBindingsAreKeyAndElement: a range over a slice binds an
 // int index, then the element, and a Seq[T] of function form is
 // directly iterable in a for (types.md, Generics 6; collections Seq).
-law IterableBindingsAreKeyAndElement(n int) {
-	let _ = n
+test IterableBindingsAreKeyAndElement {
 	let ranged = "func f(xs []string) int {\n\tfor i, x in xs {\n\t\tif x == \"\" {\n\t\t\treturn i\n\t\t}\n\t}\n\t0\n}\n"
 	if typerDiags(ranged) != "" {
-		return false
+		assert false
 	}
 	let seq = "type Seq[T own] func(yield func(v T) bool)\nfunc g(s Seq[int]) int {\n\tlet mut n = 0\n\tfor x in s {\n\t\tn = n + x\n\t}\n\tn\n}\n"
-	typerDiags(seq) == ""
+	assert typerDiags(seq) == ""
 }
 
 func checkMultiLet(s mut store.Store, k Pkg, t mut Typer, v syntax.VarSpec, valNode dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
@@ -4031,9 +4029,8 @@ func checkMultiLet(s mut store.Store, k Pkg, t mut Typer, v syntax.VarSpec, valN
 
 // MultiLetArityMismatchIsRefused: a multi-name let whose values'
 // tuple count differs from its names is S108.
-law MultiLetArityMismatchIsRefused(n int) {
-	let _ = n
-	diagAfterOffset(typerDiags("func f() (int, int) { (1, 2) }\nfunc g() int {\n\tlet a, b, c = f()\n\ta\n}\n")) == "S108 3 names for 2 values"
+test MultiLetArityMismatchIsRefused {
+	assert diagAfterOffset(typerDiags("func f() (int, int) { (1, 2) }\nfunc g() int {\n\tlet a, b, c = f()\n\ta\n}\n")) == "S108 3 names for 2 values"
 }
 
 type patBinder { name string, node dense.ID[syntax.Node] }
@@ -4510,14 +4507,13 @@ func bareGeneric(s mut store.Store, k Pkg, t mut Typer, env types.Env, x dense.I
 // (types.md, Generics 7), while a composite literal's bare type
 // takes its arguments from its values and is no diagnostic
 // (Generics 6).
-law BareGenericsAreRefusedButBareLiteralsAreNot(n int) {
-	let _ = n
+test BareGenericsAreRefusedButBareLiteralsAreNot {
 	let bare = diagAfterOffset(typerDiags("type Pair[T, E] { left T, fail func() fails E }\nfunc Bare(p Pair) int { 0 }\n"))
 	if bare != "S108 generic type Pair needs type arguments: write Pair[T] (types.md, Generics 7)" {
-		return false
+		assert false
 	}
 	let lit = "type Some[T] { Value T }\ntype None {}\ntype Opt[T] = Some[T] | None\nfunc f(v int) Opt[int] { Some{Value: v} }\n"
-	typerDiags(lit) == ""
+	assert typerDiags(lit) == ""
 }
 
 func walkTypeAst(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, ownMap bool, env types.Env, pcons []paramCons, root dense.ID[syntax.Node], initInType bool) {
@@ -5078,39 +5074,38 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 // a context entry keyed by a row parameter, and - while never
 // reading a literal context's fails clause as types - still reads
 // its body's entry keys.
-law TypeAstRefusalsAreDiagnosed(n int) {
-	let _ = n
+test TypeAstRefusalsAreDiagnosed {
 	if diagAfterOffset(typerDiags("func g(m Map[[]int, int]) int { 0 }\n")) != "S108 map key type []int is not comparable" {
-		return false
+		assert false
 	}
 	if diagAfterOffset(typerDiags("type Pair[T comparable] { v T }\nfunc g(p Pair[[]int]) int { 0 }\n")) != "S108 []int does not satisfy comparable: []int is not comparable" {
-		return false
+		assert false
 	}
 	if diagAfterOffset(typerDiags("func f(x any) int { 0 }\n")) != "S104 Ergo has no any; use a type parameter or a union (types.md, Basic types)" {
-		return false
+		assert false
 	}
 	if diagAfterOffset(typerDiags("func f(x Nope) int { 0 }\n")) != "S104 unknown type Nope" {
-		return false
+		assert false
 	}
 	if diagAfterOffset(typerDiags("func f[T any](x T) int { 0 }\n")) != "S104 Ergo has no any; a parameter without a constraint is written bare, [T], and any only ends such a group before a constrained one, [E any, K comparable] (types.md, Generics 2)" {
-		return false
+		assert false
 	}
 	if diagAfterOffset(typerDiags("type NotCap { v int }\nfunc g() int needs NotCap { 0 }\n")) != "S104 NotCap is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)" {
-		return false
+		assert false
 	}
 	if diagAfterOffset(typerDiags("func g() int fails int { 0 }\n")) != "S104 int is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)" {
-		return false
+		assert false
 	}
 	if !strings.Contains(typerDiags("type Host { name string }\nfunc g() int needs wired[Host] { 0 }\n"), "wired takes a wire type:") {
-		return false
+		assert false
 	}
 	if !strings.Contains(typerDiags("type Host { name string }\nfunc g() int fails wired[Host] { 0 }\n"), "wired takes a wire type:") {
-		return false
+		assert false
 	}
 	if diagAfterOffset(typerDiags("func rowParam[R]() int needs R {\n\tlet c = context { R: 1 }\n\t0\n}\n")) != "S108 a context entry names a capability, not a row parameter" {
-		return false
+		assert false
 	}
-	diagAfterOffset(typerDiags("type S { G() int }\ntype NotCap { v int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc f() int {\n\tlet c = context fails S { NotCap: M }\n\t0\n}\n")) == "S104 NotCap is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)"
+	assert diagAfterOffset(typerDiags("type S { G() int }\ntype NotCap { v int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc f() int {\n\tlet c = context fails S { NotCap: M }\n\t0\n}\n")) == "S104 NotCap is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)"
 }
 
 func isWiredNode(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
