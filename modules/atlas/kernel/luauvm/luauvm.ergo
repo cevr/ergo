@@ -48,6 +48,10 @@ func Settle(_ Luau, n int, ok bool, value json.Value) needs go.Foreign {
 	shim.Settle(int64(n), ok, worker.Raw(value))
 }
 
+func SettleHeld(_ Luau, n int, handle string, tool string, message string) needs go.Foreign {
+	shim.SettleHeld(int64(n), handle, tool, message)
+}
+
 func Resume(_ Luau, cell string) worker.Stop needs go.Foreign { ReadStop(shim.Resume(cell)) }
 
 func Cut(_ Luau, cell string) needs go.Foreign {

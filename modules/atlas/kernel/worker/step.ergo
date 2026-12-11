@@ -37,8 +37,8 @@ type State {
 	Ran      bool,
 }
 
-// OpenCall is an open call's cell and the VM's number for it.
-type OpenCall { Cell string, N int }
+// OpenCall is an open call's cell, the VM's number for it and its tool.
+type OpenCall { Cell string, N int, Name string }
 
 // Pending is a call a cell started that has not left yet.
 type Pending { Cell string, Call VMCall }
@@ -163,6 +163,8 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 			let (n2, out) = emit(n, []Frame{}, oc.Value.Cell, Settled{ID: r.Call})
 			if r.Ok {
 				VM.Settle(oc.Value.N, true, r.Value)
+			} else if r.Handle != "" {
+				VM.SettleHeld(oc.Value.N, r.Handle, oc.Value.Name, r.Error)
 			} else {
 				VM.Settle(oc.Value.N, false, json.Str{Value: r.Error})
 			}
@@ -240,6 +242,62 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 	case CloseFrame:
 		(s, []Frame{}, true)
 	}
+}
+
+// AHeldResultFailsItsCallWithTheHandle: a failed result line that names the
+// handle the host keeps its call running as settles the call as held: the VM
+// is told the handle and the call's tool, the call settles and its cell
+// ends; the same line naming no handle fails the call with its words, as
+// before. k cells waiting on their own calls before it are not disturbed:
+// each still waits, and ends on its own result after.
+law AHeldResultFailsItsCallWithTheHandle(k int where 0 <= k && k <= 3, h int) {
+	let handle = "h_" + strconv.Itoa(h)
+	let tool = "t" + strconv.Itoa(k)
+	let words = tool + " is still running"
+	let vm = NewScripted()
+	with context { VM: vm } {
+		let mut s = opened()
+		let mut others = []string{}
+		for i in 0..k {
+			let (s1, f1) = feed(s, EvalFrame{Cell: "a" + strconv.Itoa(i), Code: "call u", Tools: []string{"u"}, Given: NothingGiven()})
+			others = others.Append(callOf(f1, "a"+strconv.Itoa(i)))
+			s = s1
+		}
+		let (s2, f2) = feed(s, EvalFrame{Cell: "c", Code: "call " + tool, Tools: []string{tool}, Given: NothingGiven()})
+		let id = callOf(f2, "c")
+		let (s3, f3) = feed(s2, ReadHost("{\"type\":\"result\",\"call\":"+Quote(id)+",\"ok\":false,\"error\":"+Quote(words)+",\"handle\":"+Quote(handle)+"}"))
+		let held = id != "" && f3.Len() == 2 && Line(f3[0]) == Line(Frame{Seq: f3[0].Seq, Cell: "c", Event: Settled{ID: id}}) && endedFailedWith(f3, "c", Quote(handle)) && slices.Equal(vm.Kept.Get(), []string{handle + " " + tool})
+		let mut rest = true
+		let mut s4 = s3
+		for i in 0..k {
+			let cell = "a" + strconv.Itoa(i)
+			let waits = isOpenCell(s4, cell)
+			let (s5, f5) = feed(s4, ResultFrame{Call: others[i], Ok: true, Value: json.IntNumber(int64(i)), Error: "", Handle: ""})
+			rest = rest && waits && endedValueOK(f5, cell, strconv.Itoa(i))
+			s4 = s5
+		}
+		let plain = NewScripted()
+		with context { VM: plain } {
+			let (p1, g1) = feed(opened(), EvalFrame{Cell: "c", Code: "call " + tool, Tools: []string{tool}, Given: NothingGiven()})
+			let (_, g2) = feed(p1, ReadHost("{\"type\":\"result\",\"call\":"+Quote(callOf(g1, "c"))+",\"ok\":false,\"error\":"+Quote(words)+"}"))
+			held && rest && endedFailedWith(g2, "c", Quote(words)) && plain.Kept.Get().Len() == 0
+		}
+	}
+}
+
+// endedFailedWith reports whether the cell's end in fs is a failure whose
+// value is spelled wantJSON.
+func endedFailedWith(fs []Frame, cell string, wantJSON string) bool {
+	for f in fs {
+		if f.Cell == cell {
+			match f.Event {
+			case Ended as e:
+				return !e.Ok && Raw(e.Value) == wantJSON
+			case Ready, Replayed, Started, Output, CallOut, Settled, Yielded, CutOut, Refused, Stored, Restored:
+			}
+		}
+	}
+	false
 }
 
 // onStop answers how a cell stopped: the text it printed, then its end, or
@@ -514,7 +572,7 @@ law ARestoreComesOnlyBeforeTheFirstCell(k int where 0 <= k && k <= 3, p int) {
 func send(s State, frames []Frame, cell string, c VMCall) (State, []Frame) {
 	let mut n = s
 	n.Calls = s.Calls + 1
-	n.Open = s.Open.Put(n.Calls, OpenCall{Cell: cell, N: c.N})
+	n.Open = s.Open.Put(n.Calls, OpenCall{Cell: cell, N: c.N, Name: c.Name})
 	emit(n, frames, cell, CallOut{ID: callID(n.Calls), Name: c.Name, Args: c.Args, Mode: c.Mode})
 }
 
@@ -593,7 +651,7 @@ func openIDs(s State) []string {
 func openOf(s State, cell string) []string {
 	let mut out = []string{}
 	for k in slices.Sorted(maps.Keys(s.Open)) {
-		if maps.GetOr(s.Open, k, OpenCall{Cell: "", N: 0}).Cell == cell {
+		if maps.GetOr(s.Open, k, OpenCall{Cell: "", N: 0, Name: ""}).Cell == cell {
 			out = out.Append(callID(k))
 		}
 	}
@@ -610,7 +668,7 @@ law ACallIsWrittenBeforeTheCellCanEnd(k int where 0 <= k && k <= 3, v int) {
 		let id = callOf(f1, "c")
 		let waits = id != "" && !endsIn(f1, "c") && isOpenCell(s1, "c")
 		let value json.Value = json.IntNumber(int64(v))
-		let (s2, f2) = feed(s1, ResultFrame{Call: id, Ok: true, Value: value, Error: ""})
+		let (s2, f2) = feed(s1, ResultFrame{Call: id, Ok: true, Value: value, Error: "", Handle: ""})
 		waits && f2.Len() == 2 && f2[0].Seq > f1[f1.Len()-1].Seq && Line(f2[1]) == Line(Frame{Seq: f2[1].Seq, Cell: "c", Event: Ended{Ok: true, Value: value, Values: []json.Value{value}, Bindings: []string{}, Lost: []string{}}}) && !isOpenCell(s2, "c")
 	}
 }
@@ -631,7 +689,7 @@ law AResultForAnUnknownCallChangesNothing(k int where 0 <= k && k <= 5, ok bool)
 	with context { VM: NewScripted() } {
 		let (s1, _) = feed(opened(), EvalFrame{Cell: "c", Code: "call t", Tools: []string{"t"}, Given: NothingGiven()})
 		let unknown = if k%2 == 0 { "k" + strconv.Itoa(k+2) } else { "x" + strconv.Itoa(k) }
-		let (s2, f2) = feed(s1, ResultFrame{Call: unknown, Ok: ok, Value: json.Null, Error: "e"})
+		let (s2, f2) = feed(s1, ResultFrame{Call: unknown, Ok: ok, Value: json.Null, Error: "e", Handle: ""})
 		f2.Len() == 0 && sameState(s1, s2)
 	}
 }
@@ -650,8 +708,8 @@ law ACutEndsExactlyTheCellItNames(which int where 0 <= which && which <= 1) {
 		let otherCall = if which == 0 { callOf(fb, "b") } else { callOf(fa, "a") }
 		let (s1, f1) = feed(sb, CutFrame{Cell: cut, Reason: "waiting"})
 		let one = f1.Len() == 1 && Line(f1[0]) == Line(Frame{Seq: f1[0].Seq, Cell: cut, Event: CutOut{Open: []string{cutCall}}})
-		let (s2, f2) = feed(s1, ResultFrame{Call: cutCall, Ok: true, Value: json.Null, Error: ""})
-		let (s3, f3) = feed(s2, ResultFrame{Call: otherCall, Ok: true, Value: json.Null, Error: ""})
+		let (s2, f2) = feed(s1, ResultFrame{Call: cutCall, Ok: true, Value: json.Null, Error: "", Handle: ""})
+		let (s3, f3) = feed(s2, ResultFrame{Call: otherCall, Ok: true, Value: json.Null, Error: "", Handle: ""})
 		one && f2.Len() == 0 && sameState(s1, s2) && endsIn(f3, other) && !endsIn(f3, cut) && !isOpenCell(s3, other)
 	}
 }
@@ -849,7 +907,7 @@ func pickFrame(p int) HostFrame {
 	case 3:
 		EvalFrame{Cell: cell, Code: "fail boom", Tools: []string{}, Given: NothingGiven()}
 	case 4:
-		ResultFrame{Call: callID(k%5 + 1), Ok: k%2 == 0, Value: json.Null, Error: "e"}
+		ResultFrame{Call: callID(k%5 + 1), Ok: k%2 == 0, Value: json.Null, Error: "e", Handle: ""}
 	case 5:
 		CutFrame{Cell: cell, Reason: "waiting"}
 	case _:
@@ -916,12 +974,12 @@ func replayScript(v int) []HostFrame {
 		EvalFrame{Cell: "c3", Code: "defun helper get data", Tools: []string{}, Given: NothingGiven()},
 		EvalFrame{Cell: "c4", Code: "defun greeter", Tools: []string{}, Given: NothingGiven()},
 		EvalFrame{Cell: "c5", Code: "call fetch", Tools: []string{"fetch"}, Given: NothingGiven()},
-		ResultFrame{Call: "k1", Ok: true, Value: json.IntNumber(int64(v)), Error: ""},
+		ResultFrame{Call: "k1", Ok: true, Value: json.IntNumber(int64(v)), Error: "", Handle: ""},
 		EvalFrame{Cell: "c6", Code: "start ping 2", Tools: []string{"ping"}, Given: NothingGiven()},
-		ResultFrame{Call: "k2", Ok: true, Value: json.Str{Value: "pong"}, Error: ""},
+		ResultFrame{Call: "k2", Ok: true, Value: json.Str{Value: "pong"}, Error: "", Handle: ""},
 		EvalFrame{Cell: "c7", Code: "call ping", Tools: []string{"ping"}, Given: NothingGiven()},
 		CutFrame{Cell: "c7", Reason: "cancelled"},
-		ResultFrame{Call: "k3", Ok: true, Value: json.Str{Value: "done"}, Error: ""},
+		ResultFrame{Call: "k3", Ok: true, Value: json.Str{Value: "done"}, Error: "", Handle: ""},
 		EvalFrame{Cell: "c8", Code: "get data", Tools: []string{}, Given: NothingGiven()},
 		EvalFrame{Cell: "c9", Code: "apply helper", Tools: []string{}, Given: NothingGiven()},
 		EvalFrame{Cell: "c10", Code: "apply greeter", Tools: []string{}, Given: NothingGiven()},
@@ -1200,7 +1258,7 @@ func sameState(a State, b State) bool {
 		}
 	}
 	for k in maps.Keys(a.Open) {
-		let none = OpenCall{Cell: "?", N: -1}
+		let none = OpenCall{Cell: "?", N: -1, Name: ""}
 		if maps.GetOr(a.Open, k, none) != maps.GetOr(b.Open, k, none) {
 			return false
 		}

@@ -1445,6 +1445,7 @@ struct kp_session {
     int ids_ref = 0;             // weak table object -> deterministic id, for tostring
     int runner_ref = 0;          // the prelude's cell runner
     int handle_ref = 0;          // the prelude's call handle metatable
+    int call_handle_ref = LUA_NOREF; // the prelude's CallHandle: a held call's live handle
     int store_ref = 0;           // the cells' global store
     int next_id = 0;
     int64_t next_call = 0;
@@ -1465,6 +1466,7 @@ struct kp_session {
     int64_t bound_ms = 0;         // the running cell's bound, for the words that end it
     JsonVal outbox = JsonVal::make_arr(); // calls the running cell started since it last stopped
     std::map<int64_t, std::pair<bool, JsonVal>> results;
+    std::set<int64_t> held;      // the results that are held calls (kp_cell_settle_held)
     std::vector<std::string> output;
     // The VM's bytes (session_alloc counts each block Luau asks for) and the
     // most it may hold: the session's heap limit.
@@ -1707,7 +1709,9 @@ int l_startcall(lua_State* L) {
     return 1;
 }
 
-// l_take(n) is nil while call n has no result, else ok and the value (once).
+// l_take(n) is nil while call n has no result, else ok and the value (once),
+// and true when the call is held: the host keeps it running as a handle, and
+// the value is {"held":HANDLE,"error":WORDS,"tool":NAME}.
 int l_take(lua_State* L) {
     kp_session* s = session_of(L);
     int64_t n = static_cast<int64_t>(luaL_checknumber(L, 1));
@@ -1719,7 +1723,9 @@ int l_take(lua_State* L) {
     lua_pushboolean(L, it->second.first ? 1 : 0);
     push_json(L, it->second.second);
     s->results.erase(it);
-    return 2;
+    bool held = s->held.erase(n) > 0;
+    lua_pushboolean(L, held ? 1 : 0);
+    return 3;
 }
 
 // l_yieldwait stops the cell until its caller resumes it.
@@ -1774,7 +1780,7 @@ int l_listing(lua_State* L) {
 // started, and ends on every value it returned, in order, with each handle
 // in them replaced by the call's result.
 const char* SESSION_PRELUDE = R"lua(
-local yieldwait, startcall, take, cellkey, listing = ...
+local yieldwait, startcall, take, cellkey, listing, jsontext = ...
 local Handle = {}
 local byCell = {}
 local function start(name, mode, ...)
@@ -1790,11 +1796,12 @@ local function start(name, mode, ...)
 end
 local function settle(h)
     if h.done then return end
-    local ok, v = take(h.n)
+    local ok, v, held = take(h.n)
     if ok ~= nil then
         h.done = true
         h.ok = ok
         h.value = v
+        h.held = held
     end
 end
 local function await(hs)
@@ -1808,7 +1815,9 @@ local function await(hs)
         yieldwait()
     end
 end
+local stillRunning
 local function valueOf(h)
+    if h.held then error(stillRunning(h.value), 0) end
     if not h.ok then error(h.value, 0) end
     return h.value
 end
@@ -1960,6 +1969,96 @@ local tools = setmetatable({
         return caller(id, "await")
     end,
 })
+-- CallHandle is a call the host keeps running past its hold, as Bun's live
+-- call handle (call-handle.ts): its data are its own fields, id, tool, state
+-- (running, done, failed, stopped, declined, lost), runtimeMs and, once it
+-- ended, value or error; its methods wait(ms), refresh() and stop() come
+-- from its metatable, so a cell's value and a snapshot hold the data and a
+-- restore gives the data alone. Each method calls tools.handles.<action>
+-- with the handle's id through the cell's own listing, writes what it reads
+-- into the handle and returns it. An await of a held call raises
+-- StillRunning, { name, message, handle }, whose tostring is the message.
+local CallHandle = {}
+local function textOf(v)
+    if type(v) == "string" then return v end
+    return jsontext(v)
+end
+local function readInto(h, reading)
+    if type(reading) ~= "table" then return h end
+    local state = reading.state
+    if state == "open" then
+        h.state = "running"
+    elseif state == "cancelled" then
+        h.state = "stopped"
+    elseif state == "settled" then
+        local d = reading.disposition
+        if d == "succeeded" then
+            h.state, h.value = "done", reading.value
+        elseif d == "lost" then
+            h.state = "lost"
+        elseif d == "declined" or d == "failed" then
+            h.state, h.error = d, textOf(reading.value)
+        end
+    end
+    return h
+end
+local function act(h, action, input)
+    if h.id == "" then return h end
+    return readInto(h, tools.handles[action](input))
+end
+local callMethods = {
+    wait = function(h, ms)
+        local input = { id = h.id }
+        if ms ~= nil then input.ms = ms end
+        return act(h, "wait", input)
+    end,
+    refresh = function(h)
+        return act(h, "get", { id = h.id })
+    end,
+    stop = function(h)
+        if h.state ~= "running" then return h end
+        act(h, "cancel", { id = h.id })
+        return act(h, "get", { id = h.id })
+    end,
+}
+-- A method reads the same called as held:refresh() or held.refresh().
+CallHandle.__index = function(h, key)
+    local m = callMethods[key]
+    if m == nil then return nil end
+    return function(first, ...)
+        if rawequal(first, h) then return m(h, ...) end
+        return m(h, first, ...)
+    end
+end
+local function callHandle(id, tool)
+    return setmetatable({ id = id, tool = tool, state = "running", runtimeMs = 0 }, CallHandle)
+end
+local StillRunning = { __tostring = function(e) return e.message end }
+stillRunning = function(v)
+    local h = callHandle(tostring(v.held), type(v.tool) == "string" and v.tool or "call")
+    return setmetatable({ name = "StillRunning", message = v.error, handle = h }, StillRunning)
+end
+-- tools.handles is the handles node: tools.handles.handle(id) builds a call
+-- handle again from its id; any other member is the tool handles.<member>.
+local handlesNode = setmetatable({
+    handle = function(id)
+        return callHandle(tostring(id), "call")
+    end,
+}, {
+    __index = function(_, key)
+        if type(key) ~= "string" then return nil end
+        return reach("handles." .. key, "await")
+    end,
+    __call = function(_, ...)
+        return reach("handles", "await")(...)
+    end,
+})
+local toolsMeta = getmetatable(tools)
+local toolsIndex = toolsMeta.__index
+toolsMeta.__index = function(t, name)
+    if name == "handles" then return handlesNode end
+    return toolsIndex(t, name)
+end
 local function resolve(v, seen)
     if getmetatable(v) == Handle then return v.value end
     if type(v) ~= "table" or seen[v] then return v end
@@ -1978,7 +2077,7 @@ local function runner(fn)
     for i = 2, r.n do r[i] = resolve(r[i], {}) end
     return table.unpack(r, 2, r.n)
 end
-return tools, runner, Handle
+return tools, runner, Handle, CallHandle
 )lua";
 
 
@@ -2000,7 +2099,7 @@ return tools, runner, Handle
 //       table held twice, or a cycle)
 // A binding that holds a function anywhere is omitted as "function"; a
 // thread, a userdata or a call handle "live"; a table with another metatable
-// "unsupported"; nesting past SNAP_DEPTH "too-deep"; a value whose text is
+// "unsupported" (a held call's CallHandle is its fields, as a table); nesting past SNAP_DEPTH "too-deep"; a value whose text is
 // over SNAP_BINDING_BYTES (the host's MAX_BINDING_BYTES) "too-large".
 // ---------------------------------------------------------------------------
 
@@ -2171,11 +2270,17 @@ struct SnapEncoder {
 
     bool table(int idx, int depth) {
         if (lua_getmetatable(L, idx)) {
+            // A held call's handle (CallHandle) is data: its fields, raw.
+            lua_getref(L, session_of(L)->call_handle_ref);
+            bool call = lua_rawequal(L, -1, -2) != 0;
+            lua_pop(L, 1);
             lua_getref(L, handle_ref);
             bool handle = lua_rawequal(L, -1, -2) != 0;
             lua_pop(L, 2);
-            why = handle ? "live" : "unsupported";
-            return false;
+            if (!call) {
+                why = handle ? "live" : "unsupported";
+                return false;
+            }
         }
         const void* ptr = lua_topointer(L, idx);
         auto seen = ids.find(ptr);
@@ -2595,7 +2700,10 @@ int l_session_init(lua_State* L) {
         lua_pushcfunction(L, l_take, "take");
         lua_pushcfunction(L, l_cellkey, "cellkey");
         lua_pushcfunction(L, l_listing, "listing");
-        lua_call(L, 5, 3);
+        lua_pushcfunction(L, l_json_encode, "jsontext");
+        lua_call(L, 6, 4);
+        s->call_handle_ref = lua_ref(L, -1);
+        lua_pop(L, 1);
         s->handle_ref = lua_ref(L, -1);
         lua_pop(L, 1);
         s->runner_ref = lua_ref(L, -1);
@@ -2711,6 +2819,17 @@ void kp_cell_settle(kp_session* s, int64_t call, int ok, const char* value_json)
         if (!p.parse(v)) v = JsonVal::make_null();
     }
     s->results[call] = std::make_pair(ok != 0, std::move(v));
+    s->held.erase(call);
+}
+
+void kp_cell_settle_held(kp_session* s, int64_t call, const char* handle, const char* tool, const char* message) {
+    if (!s) return;
+    JsonVal v = JsonVal::make_obj();
+    v.obj["held"] = JsonVal::make_str(handle ? handle : "");
+    v.obj["tool"] = JsonVal::make_str(tool ? tool : "");
+    v.obj["error"] = JsonVal::make_str(message ? message : "");
+    s->results[call] = std::make_pair(false, std::move(v));
+    s->held.insert(call);
 }
 
 char* kp_cell_resume(kp_session* s, const char* cell) {

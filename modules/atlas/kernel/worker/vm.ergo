@@ -21,6 +21,9 @@ type VM {
 	Start(cell string, code string, given Given) Stop,
 	// Settle records call n's value (ok) or its error message (a json.Str).
 	Settle(n int, ok bool, value json.Value),
+	// SettleHeld records that call n of tool failed as still running: the
+	// host keeps it going as handle, and message is what it answered.
+	SettleHeld(n int, handle string, tool string, message string),
 	// Resume runs a cell that waits on its calls until it stops again.
 	Resume(cell string) Stop,
 	// Cut drops the cell: it is never resumed.
@@ -259,6 +262,7 @@ type Scripted {
 	Globals sync.Ref[Map[string, json.Value]],
 	Funcs   sync.Ref[Map[string, string]],
 	Held    sync.Ref[[]string],
+	Kept    sync.Ref[[]string],
 } implements VM
 
 // NewScripted is a scripted VM with no cell.
@@ -271,6 +275,7 @@ func NewScripted() Scripted {
 		Globals: sync.NewRef(Map[string, json.Value]{}),
 		Funcs:   sync.NewRef(Map[string, string]{}),
 		Held:    sync.NewRef([]string{}),
+		Kept:    sync.NewRef([]string{}),
 	}
 }
 
@@ -282,6 +287,7 @@ func Open(v Scripted, session string, clock int64, seed int64, _ int64) {
 	v.Globals.Set(Map[string, json.Value]{})
 	v.Funcs.Set(Map[string, string]{})
 	v.Held.Set([]string{})
+	v.Kept.Set([]string{})
 }
 
 // Start runs the script's cell; it ignores given: a script does no compute
@@ -400,6 +406,13 @@ func begin(v Scripted, cell string, tool string, k int, mode string) Stop {
 
 func Settle(v Scripted, n int, ok bool, value json.Value) {
 	v.Done.Set(v.Done.Get().Put(n, (ok, value)))
+}
+
+// SettleHeld records a held call as a failure whose value is its handle, and
+// keeps "HANDLE TOOL" in Kept.
+func SettleHeld(v Scripted, n int, handle string, tool string, _ string) {
+	v.Done.Set(v.Done.Get().Put(n, (false, json.Str{Value: handle})))
+	v.Kept.Set(v.Kept.Get().Append(handle + " " + tool))
 }
 
 func Resume(v Scripted, cell string) Stop {

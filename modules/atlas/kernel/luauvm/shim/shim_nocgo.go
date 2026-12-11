@@ -21,6 +21,11 @@ func Start(cell string, code string, given string) string { return noVM }
 //ergo:wait none
 func Settle(n int64, ok bool, value string) {}
 
+// SettleHeld does nothing: there is no VM without cgo.
+//
+//ergo:wait none
+func SettleHeld(n int64, handle string, tool string, message string) {}
+
 // Resume reports that there is no VM.
 //
 //ergo:wait none
