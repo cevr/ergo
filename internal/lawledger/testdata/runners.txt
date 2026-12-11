@@ -910,12 +910,12 @@ proof/memory RedeemHasOneWinner	TestStdProofLawsRun
 proof/memory SentCodeRedeems	TestStdProofLawsRun
 proof/memory StepIsUsedOnce	TestStdProofLawsRun
 pubsub CapacityWhere	none
-pubsub ClosedSubscriberIsSkipped	TestStdPubsubLawsRun
-pubsub EverySubscriberSeesEveryValueAfterItJoined	TestStdPubsubLawsRun
-pubsub SlowSubscriberBoundsThePublisher	TestStdPubsubLawsRun
+pubsub ClosedSubscriberIsSkipped	none
+pubsub EverySubscriberSeesEveryValueAfterItJoined	none
+pubsub SlowSubscriberBoundsThePublisher	none
 queue CapIsTheCapacity	none
 queue DrainReleasesLeft	TestStdLawsRun
-queue DroppingKeepsTheOldest	TestStdPubsubLawsRun
+queue DroppingKeepsTheOldest	none
 queue EndKeepsValues	TestStdLawsRun
 queue FirstInFirstOut	TestStdLawsRun
 queue LenCountsUntaken	TestQueuePollLaws
@@ -927,7 +927,7 @@ queue PushAfterEndReleases	TestStdLawsRun
 queue Queue.EndIsIdempotent	TestStdLawsRun
 queue Queue.PushAfterEndFails	TestStdLawsRun
 queue Queue.ValuesStops	TestStdLawsRun
-queue SlidingKeepsTheNewest	TestStdPubsubLawsRun
+queue SlidingKeepsTheNewest	none
 rand PermPermutes	TestStdRandLawsRun
 rand Secure.BytesHasLength	TestRandLaws
 rand SeedReplays	TestStdRandLawsRun
