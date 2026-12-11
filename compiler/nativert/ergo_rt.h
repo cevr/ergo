@@ -476,13 +476,29 @@ void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, 
 void ergo_task_join(void *h);
 /* A task fiber's entry; its argument's first word is its exit stack. */
 void ergo_task_fiber_main(void *arg);
-/* A frame-exit stack (ergo_task.c): Main's, or a task fiber's own. */
+/* A frame-exit stack (ergo_task.c): Main's, or a task fiber's own. It
+   is the running task's record, so it also holds the task's context
+   chain head (ergo_task_ctx_get). */
 typedef struct ErgoExits {
     void **stack;
     uint64_t len;
     uint64_t cap;
     int64_t in_action;
+    void *ctx_head;
 } ErgoExits;
+/* The context-value chain's head of the running task (ergo_task.c): a
+   word per task, never one per process, so tasks running at once each
+   read the chain their own pushes made, as each Go goroutine reads the
+   context.Context it was handed. A task starts with the head its spawner
+   had at ergo_task_go or ergo_task_spawn; what it sets after is its own
+   and never reaches its spawner or its siblings. Main, and a fiber that
+   is no task's, share the root word. The head is NULL or a shared handle
+   cell (ergo_handle_drop): get borrows it; set holds a reference to the
+   new head and drops the one to the old; a task's cell holds one to the
+   head it starts with until it runs, and its run drops the one it ends
+   with. */
+void *ergo_task_ctx_get(void);
+void ergo_task_ctx_set(void *head);
 /* scope.OnExit on the single-task runtime (ergo_task.c): enter opens the
    calling frame's segment of the exit stack, on_exit puts the closure
    action on the innermost segment (holding a reference of its own), and
