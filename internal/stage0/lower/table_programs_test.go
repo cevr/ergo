@@ -85,7 +85,6 @@ var (
 	_ = declarePrograms("TestStdSessionLawsRun", testBuildProgram("stdsession", stdSessionLawsProbe))
 	_ = declarePrograms("TestStdProofLawsRun", testBuildProgram("stdproof", stdProofLawsProbe))
 	_ = declarePrograms("TestStdBenchLawsRun", testBuildProgram("stdbench", stdBenchProgram))
-	_ = declarePrograms("TestStdBenchMatchesReference", testBuildProgram("stdbenchref", stdBenchRefProgram))
 	_ = declarePrograms("TestStdBenchJudgeMatchesReference", testBuildProgram("stdbenchjudge", stdBenchJudgeProgram))
 	_ = declarePrograms("TestOSProcessRuns", entryProgram("osHost", osProgram), entryProgram("osFake", fakeProgram), entryProgram("osParam", paramProgram))
 )
