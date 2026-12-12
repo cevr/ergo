@@ -12,7 +12,8 @@ import (
 // before it read back, its private memory grew by less than twice the limit,
 // and the next cell has room. A caught memory error is an error like
 // another. A restore of a binding the VM has no room for skips it and the
-// session goes on. It builds and runs the worker because the allocator is the
+// session goes on. A VM left with no page for one more closure still
+// collects, so the next cell has room. It builds and runs the worker because the allocator is the
 // real VM's and the bound is on the real process (the kernel bound
 // startWorker sets is what stops a worker whose VM has no limit), which no
 // in-process check reaches.
@@ -73,6 +74,27 @@ func TestWorkerCellStopsAtTheHeapLimit(t *testing.T) {
 	}
 	heapEnds(t, small, "after", `return 1`, "1")
 	small.close()
+
+	// A cell fills an 8 MiB VM with one-upvalue Lua closures (48 bytes, the
+	// size and pages of the C closure the collection's protected call makes)
+	// until no page is left for one. Where a restore or a cell stops depends
+	// on what the VM holds and on Luau's GC pacer, which reads the clock;
+	// this stop leaves no room for that closure on every tree and at every
+	// pace, so only a collection run with the limit lifted frees the cell's
+	// garbage, and the next cell has its 1 MiB.
+	full := startWorker(t, bin, "GOGC=100", "MALLOC_ARENA_MAX=1")
+	full.send(`{"type":"open","session":"s","limits":{"computeMs":3600000,"outputChars":65536,"heapBytes":8388608},"clock":0,"seed":1}`)
+	if f := full.next(); f.Type != "ready" {
+		t.Fatalf("open: got %+v, want ready", f)
+	}
+	fill := full.cell("fill", `local t = table.create(200000) local i = 0 while true do i += 1 local k = i t[i] = function() return k end end`, nil, nil)
+	msg = ""
+	_ = json.Unmarshal(fill.Value, &msg)
+	if fill.Status != "error" || !strings.HasPrefix(msg, "HeapLimit:") {
+		t.Fatalf("the cell that fills the VM with closures ended %s with %s, want error HeapLimit:", fill.Status, fill.Value)
+	}
+	heapEnds(t, full, "room", `return buffer.len(buffer.create(1048576))`, "1048576")
+	full.close()
 }
 
 // heapEnds runs one cell and fails unless it ends ok with want.

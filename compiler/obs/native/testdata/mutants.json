@@ -136,6 +136,23 @@
       "killers": [
         "compiler/obs/native:law:RecorderBuildsAPackage"
       ]
+    },
+    {
+      "name": "obs-native-std-skips-installed",
+      "origin": "wf10 GOFREE-RECORD-FINDS-STD-BY-STDROOT",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "resolveStdWith",
+      "from": "\twith context { fs.Files: files } { stdroot.Find(\"\", env, exe, root, workDir) }\n",
+      "to": "\tlet _ = exe\n\twith context { fs.Files: files } { stdroot.Find(\"\", env, \"\", root, workDir) }\n",
+      "rule": "The recorder's std is the one stdroot.Find names, the copy installed beside the executable included.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:law:RecordFindsStdWhereCheckFindsIt"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:law:RecordFindsStdWhereCheckFindsIt"
+      ]
     }
   ]
 }

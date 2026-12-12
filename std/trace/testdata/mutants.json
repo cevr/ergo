@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std trace, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "trace-withincomingspan-drops-parent",
+      "origin": "std-concurrency-and-wire-generics-have-in-package-laws",
+      "file": "std/trace/wide.ergo",
+      "decl": "WithIncomingSpan",
+      "from": "\ttry runSpan(name, service, option.Some[TraceContext]{Value: parent}, option.Some[IDGenerator]{Value: gen}, parent.Sampled, fn)\n",
+      "to": "\ttry runSpan(name, service, option.None, option.Some[IDGenerator]{Value: gen}, parent.Sampled, fn)\n",
+      "rule": "WithIncomingSpan continues the incoming parent's trace, not a fresh root.",
+      "killers": [
+        "std/trace:law:WithIncomingSpanPropagatesContext"
+      ]
+    }
+  ]
+}

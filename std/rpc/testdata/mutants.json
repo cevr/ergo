@@ -144,6 +144,30 @@
       "killers": [
         "std/rpc:law:FramedAnswerStreamsExitLines"
       ]
+    },
+    {
+      "name": "rpc-decode-failure-reason-generic",
+      "origin": "std-concurrency-and-wire-generics-have-in-package-laws",
+      "file": "std/rpc/rpc.ergo",
+      "decl": "Decode",
+      "from": "\t\treturn Transport{Reason: \"the \\(what) is not the contract's: \\(text)\"}\n",
+      "to": "\t\treturn Transport{Reason: \"bad\"}\n",
+      "rule": "Decode's Transport names what was expected and the text it got.",
+      "killers": [
+        "std/rpc:law:RpcDecodeAndLostRoundTrip"
+      ]
+    },
+    {
+      "name": "rpc-lost-drops-reason",
+      "origin": "std-concurrency-and-wire-generics-have-in-package-laws",
+      "file": "std/rpc/rpc.ergo",
+      "decl": "Lost",
+      "from": "func Lost[T](t Transport) T { Die[T](\"RpcClientError\", t.Reason) }",
+      "to": "func Lost[T](t Transport) T { Die[T](\"RpcClientError\", \"\") }",
+      "rule": "Lost defects as RpcClientError carrying the transport's reason.",
+      "killers": [
+        "std/rpc:law:RpcDecodeAndLostRoundTrip"
+      ]
     }
   ]
 }

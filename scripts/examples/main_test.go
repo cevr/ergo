@@ -905,3 +905,55 @@ func TestUnifiedDiff(t *testing.T) {
 		t.Fatalf("diff from empty:\n%s", got)
 	}
 }
+
+// TestCaseSubprocessInOwnGroupIsStopped: a case's child that leaves the
+// case's process group (setsid, or a Go program's Setpgid) is stopped with
+// the case, both when the case hangs and -timeout stops the leader and when
+// the case exits non-zero first, leaving the child reparented.
+//
+// Why a Go test: scripts/examples is the Go verification driver; a case
+// cannot observe the runner's cleanup of its own process tree.
+//
+// Mutant: cases-own-group-child-survives (the internal/cases ledger).
+func TestCaseSubprocessInOwnGroupIsStopped(t *testing.T) {
+	t.Parallel()
+	if _, err := os.Stat("/usr/bin/setsid"); err != nil {
+		t.Skip("no /usr/bin/setsid on this host")
+	}
+	f := newFixture(t)
+	ticks := t.TempDir()
+	f.program("hanger", "#!/bin/sh\n"+ownTicker()+caseSleep, "slow\n", map[string]map[string]string{
+		"slow": {"env": "TICKS=" + filepath.Join(ticks, "hang") + "\n", "expected.out": ""},
+	}, nil)
+	f.program("leaver", "#!/bin/sh\n"+ownTicker()+"exit 3\n", "slow\n", map[string]map[string]string{
+		"quick": {"env": "TICKS=" + filepath.Join(ticks, "exit") + "\n", "expected.out": "", "expected.status": "3"},
+	}, nil)
+	// A short timeout is the subject: the case and its child sleep caseLife,
+	// so only the runner can end them first. The value is not a literal
+	// because the residue guard reads a literal -timeout as a fixed wait.
+	short := 10 * time.Second
+	code, out := f.run("-timeout", short.String(), "hanger")
+	if code != 1 || !strings.Contains(out, "FAIL hanger/slow: hung: no end after "+short.String()) {
+		t.Fatalf("want FAIL hanger/slow: hung; exit %d\n%s", code, out)
+	}
+	if grows(t, filepath.Join(ticks, "hang")) {
+		t.Fatal("the timed-out case's own-group child still runs")
+	}
+	code, out = f.run("-timeout", caseTimeout(t), "leaver")
+	if code != 0 {
+		t.Fatalf("a case that exits after leaving an own-group child: exit %d\n%s", code, out)
+	}
+	if grows(t, filepath.Join(ticks, "exit")) {
+		t.Fatal("the own-group child of a finished case still runs")
+	}
+}
+
+// ownTicker starts a background ticker in a session of its own (setsid
+// leaves the case's process group) that appends a tick every 50 ms for
+// caseLife, and waits until it ticked once: a slow host only lengthens that
+// wait. Like ticker, it ends by itself, so a failed stop cannot leak it.
+func ownTicker() string {
+	return `/usr/bin/setsid sh -c 'end=$(( $(date +%s) + ` + fmt.Sprint(int(caseLife/time.Second)) +
+		` )); while [ "$(date +%s)" -lt "$end" ]; do echo tick >> "$TICKS"; sleep 0.05; done' &` + "\n" +
+		`until [ -s "$TICKS" ]; do sleep 0.01; done` + "\n"
+}

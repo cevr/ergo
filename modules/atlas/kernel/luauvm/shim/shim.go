@@ -95,7 +95,7 @@ const noSession = `{"state":"refused","output":[]}`
 
 // noSnapshot and noRestore are the answers before Open: no globals.
 const (
-	noSnapshot = `{"bindings":[],"omitted":[]}`
+	noSnapshot = `{"bindings":[],"omitted":[],"same":[]}`
 	noRestore  = `{"names":[]}`
 )
 
@@ -176,14 +176,20 @@ func Cut(cell string) string {
 }
 
 // Snapshot is the session's globals as the ABI's JSON text:
-// {"bindings":[{"name","value"}...],"omitted":[{"name","reason"}...]}.
+// {"bindings":[{"name","value"}...],"omitted":[{"name","reason"}...],
+// "same":[name...]}. With delta, a kept global whose text equals the one
+// the VM last answered is named in same and left out of bindings.
 //
 //ergo:wait none
-func Snapshot() string {
+func Snapshot(delta bool) string {
 	if session == nil {
 		return noSnapshot
 	}
-	return take(C.kp_session_snapshot(session))
+	flag := C.int(0)
+	if delta {
+		flag = 1
+	}
+	return take(C.kp_session_snapshot(session, flag))
 }
 
 // Restore defines the bindings (a JSON list of {"name","value"}) the ABI can
