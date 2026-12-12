@@ -28,7 +28,6 @@
       "status": "partly implemented",
       "text": ": the clauses `given`, `gives` and `keeps`, and a `where` after a record type, parse and format cleanly (`internal/stage0/syntax/facts_syntax_test.go`), and the checker refuses each with S109 (`internal/stage0/check/facts_syntax_test.go`).",
       "witnesses": [
-        "internal/stage0/syntax:TestFactClausesParseAndFormatRoundTrip",
         "internal/stage0/check:TestFactsSyntaxS109Gate"
       ]
     },
@@ -641,7 +640,6 @@
       "cell": "Partly implemented: the clauses and a `where` after a record type parse and format cleanly (`internal/stage0/syntax/facts_syntax_test.go`); the checker refuses each with S109 (`internal/stage0/check/facts_syntax_test.go`)",
       "section": "[facts](facts.md)",
       "witnesses": [
-        "internal/stage0/syntax:TestFactClausesParseAndFormatRoundTrip",
         "internal/stage0/check:TestFactsSyntaxS109Gate"
       ]
     },
