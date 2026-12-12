@@ -1147,6 +1147,7 @@
     "TestStdSlicesRuns": {},
     "TestStdTextRuns": {},
     "TestStdTextRuns2": {},
+    "TestStdTimeLawsRun": {},
     "TestStdTzIanaLawsRun": {},
     "TestStdTzLawsRun": {},
     "TestStdTzMatchesGo": {},
@@ -1217,6 +1218,8 @@
     "TestTestRunnerModelPart2": {},
     "TestTestRunnerModelPart3": {},
     "TestTimeCivilMatchesGo": {},
+    "TestTimeEffectCases": {},
+    "TestTimeRuns": {},
     "TestTimeoutAfterLowers": {},
     "TestTimeoutDeadlineIsTheProgramScheduler": {},
     "TestTopLevelLawsLeaveNoGo": {

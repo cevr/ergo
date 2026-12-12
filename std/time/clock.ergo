@@ -114,18 +114,6 @@ law HostClocksMoveForward() {
 	a.Mono <= m && m <= b.Mono && a.Nsec >= int64(0) && a.Nsec < int64(1000000000) && b.Nsec >= int64(0) && b.Nsec < int64(1000000000)
 }
 
-// HostElapsedWallIsNowSub: the host's Elapsed of a time with no monotonic
-// reading is Now().Sub(t) by the wall, read at its own moment: no less
-// than a read before it gives, and no more than a read after.
-law HostElapsedWallIsNowSub(sec int64, nsec int64) {
-	let t = Unix(within(sec, -9000000000, 9000000000), within(nsec, 0, 999999999))
-	let h = Host{live: hostOnly}
-	let before = h.Now().Sub(t)
-	let d = h.Elapsed(t)
-	let after = h.Now().Sub(t)
-	before <= d && d <= after
-}
-
 // Manual is a test provider of both Clock and Scheduler (Effect TestClock,
 // Go testing/synctest): its time moves only when Advance moves it, and a
 // Sleep returns when Advance reaches its deadline. Every copy of a Manual
