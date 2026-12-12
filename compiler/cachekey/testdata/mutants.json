@@ -336,6 +336,18 @@
       "killers": [
         "compiler/cachekey:law:ListingIgnoresOrder"
       ]
+    },
+    {
+      "name": "warm-key-drops-experiments",
+      "origin": "wf10/selfhost/S5-PURE",
+      "file": "compiler/cachekey/warm.ergo",
+      "decl": "WarmKey",
+      "from": "\tall = all.Append(\"experiments \" + strings.Join(experiments, \",\"))",
+      "to": "\tall = all.Append(\"experiments \")",
+      "rule": "The warm key covers the Go experiments, which choose a module's Go files (AnswerIsFresh).",
+      "killers": [
+        "compiler/cachekey:law:WarmKeyCoversTheAnswer"
+      ]
     }
   ]
 }

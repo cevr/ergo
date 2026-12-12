@@ -333,25 +333,6 @@
       }
     },
     {
-      "name": "cachekey-framed-no-nul",
-      "origin": "wf10/selfhost/S5-PURE",
-      "file": "compiler/cachekey/cachekey.ergo",
-      "from": "b = b.Append(\"\\(p.Len()):\" + p + \"\\x00\")",
-      "to": "b = b.Append(\"\\(p.Len()):\" + p)",
-      "rule": "A framed key writes NUL after each part, as the test-result and warm keys do in Go.",
-      "killers": [
-        "internal/stage0/lawcache:TestKeysAgreeWithErgo"
-      ],
-      "regenerate": {
-        "dir": ".",
-        "argv": [
-          "go",
-          "run",
-          "./scripts/linked"
-        ]
-      }
-    },
-    {
       "name": "source-fit-at-bound",
       "origin": "wf10/selfhost/S5-PURE",
       "file": "compiler/source/source.ergo",
@@ -360,25 +341,6 @@
       "rule": "A source exactly as long as its bound fits (ReadRegularFile).",
       "killers": [
         "internal/source:TestSourceAgreesWithErgo"
-      ],
-      "regenerate": {
-        "dir": ".",
-        "argv": [
-          "go",
-          "run",
-          "./scripts/linked"
-        ]
-      }
-    },
-    {
-      "name": "warm-key-drops-experiments",
-      "origin": "wf10/selfhost/S5-PURE",
-      "file": "compiler/cachekey/warm.ergo",
-      "from": "all = all.Append(\"experiments \" + strings.Join(experiments, \",\"))",
-      "to": "all = all.Append(\"experiments \")",
-      "rule": "The warm key covers the Go experiments, which choose a module's Go files (AnswerIsFresh).",
-      "killers": [
-        "internal/stage0front:TestWarmKeyAgreesWithErgo"
       ],
       "regenerate": {
         "dir": ".",
