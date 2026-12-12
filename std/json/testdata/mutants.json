@@ -395,6 +395,40 @@
         "std/json:law:NoiseIsReported",
         "std/json:LooseCaseBareValueNotGuessed"
       ]
+    },
+    {
+      "name": "raw-escape-dropped",
+      "origin": "wf10 NG JSON-RAW",
+      "file": "std/json/raw.ergo",
+      "decl": "rawEscaped",
+      "from": "\tlet chars = if html { \"\\u2028\\u2029<>&\" } else { \"\\u2028\\u2029\" }\n",
+      "to": "\tlet chars = if html { \"<>&\" } else { \"\" }\n",
+      "rule": "A Raw written in a Text has U+2028 and U+2029 escaped, and in an HTML Text <, > and &.",
+      "killers": [
+        "std/json:law:RawWriteEscapes"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:RawWriteEscapes"
+        ]
+      }
+    },
+    {
+      "name": "raw-own-write-dropped",
+      "origin": "wf10 NG JSON-RAW",
+      "file": "std/json/raw.ergo",
+      "decl": "WireWrite",
+      "from": "\tt.raw(rawEscaped(x.text, t.html))\n",
+      "to": "\tt.raw(\"null\")\n",
+      "rule": "A Raw written in a Text is its text.",
+      "killers": [
+        "std/json:law:RawWriteEscapes"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:RawWriteEscapes"
+        ]
+      }
     }
   ]
 }

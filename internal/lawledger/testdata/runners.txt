@@ -598,9 +598,6 @@ json NestedRoundTrips	TestJSONFieldsAgree
 json NullableRoundTrips	TestJSONFieldsAgree
 json OptionalRoundTrips	TestJSONFieldsAgree
 json ParseNumIsOpened	TestJSONStreamAgrees
-json RawIsValue	TestJSONRawAgrees
-json RawReadsOneValue	TestJSONRawAgrees
-json RawRoundTrips	TestJSONRawAgrees
 json RepairIsOnePass	none
 json RoundTrips	TestStdJSONLawsRun
 json StreamAgreesOnPieces	TestJSONStreamAgrees
