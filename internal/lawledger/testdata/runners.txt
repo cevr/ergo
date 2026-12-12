@@ -723,15 +723,6 @@ slices TransformIdentity	TestStdSlicesLawsRun
 slices ValuesStops	TestStdSlicesLawsRun
 slices WindowsSlide	TestStdSlicesMoreLawsRun
 slices ZipLen	TestStdSlicesMoreLawsRun
-sql StandardKeepsTheRest	TestSQLLaws
-sql StandardReadsSQLState	TestSQLLaws
-sqltest CommitFailureEndsIt	TestSQLLaws
-sqltest CommitsOnce	TestSQLLaws
-sqltest NestedCommitReleases	TestSQLLaws
-sqltest NestedFailureKeepsTheOuter	TestSQLLaws
-sqltest RollsBackOnFailure	TestSQLLaws
-sqltest RollsBackOnInterrupt	TestSQLLaws
-sqltest RowsReadEachRow	TestSQLLaws
 strings BuilderConcatenates	TestStdTextRuns2
 strings BytesRoundTrip	TestStdTextRuns2
 strings CutRebuilds	TestStdTextRuns2
@@ -1027,3 +1018,12 @@ zlib RejectsTruncated	TestStdZlibLawsRun
 zlib RoundTrips	TestStdZlibLawsRun
 
 # Std laws that a Go test still runs: `pkg Law<TAB>Runner`. A std law with no line runs on its own source.
+sql StandardKeepsTheRest	none
+sql StandardReadsSQLState	none
+sqltest CommitFailureEndsIt	none
+sqltest CommitsOnce	none
+sqltest NestedCommitReleases	none
+sqltest NestedFailureKeepsTheOuter	none
+sqltest RollsBackOnFailure	none
+sqltest RollsBackOnInterrupt	none
+sqltest RowsReadEachRow	none
