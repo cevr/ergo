@@ -1,5 +1,6 @@
 import compiler/cmd/ergo/stdroot
 import compiler/driver
+import compiler/ergoversion
 import compiler/evict
 import exec
 import fs
@@ -401,10 +402,14 @@ func runVersion(args []string) int needs io.Stdout | io.Stderr {
 		io.Stdout.Print(WorkspaceSubHelp("version", "version [--json]", "Print ergo driver and toolchain version."))
 		return 0
 	}
+	// The version this build carries: compiler/ergoversion derives it from the
+	// build metadata (a tag, a pseudo-version, else devel). A native image has
+	// no stamp yet, so Of sees an empty BuildInfo and answers devel.
+	let v = ergoversion.Of(ergoversion.BuildInfo{MainVersion: "", Settings: []ergoversion.BuildSetting{}})
 	if opts.Json {
-		io.Stdout.Println("{\"version\":\"selfhost\",\"driver\":\"s6\"}")
+		io.Stdout.Println("{\"version\":" + jsonQuote(v) + "}")
 	} else {
-		io.Stdout.Println("ergo selfhost (driver s6)")
+		io.Stdout.Println("ergo " + v)
 	}
 	0
 }
@@ -572,7 +577,7 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 		Dispatch([]string{"version", "--json"}, "/single", []string{})
 	}
 	assert codeVer == 0
-	assert strings.Contains(recVer.Text(), "\"driver\":\"s6\"")
+	assert strings.Contains(recVer.Text(), "\"version\":\"")
 
 	let recLint = io.NewRecorder()
 	let codeLint = with context {
@@ -710,4 +715,45 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 	}
 	assert codeRun == 0
 	assert strings.Contains(recRun.Text(), "ergo run")
+}
+
+// VersionPrintsTheBuildsVersion checks that ergo version names the build's
+// version from compiler/ergoversion (devel for a native image that carries no
+// stamp) and that --json carries the same version string: neither names the s6
+// driver nor a Go toolchain.
+test VersionPrintsTheBuildsVersion {
+	let mem = fstest.NewMemory()
+	let recText = io.NewRecorder()
+	let codeText = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recText,
+		io.Stderr: recText,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"version"}, "/single", []string{})
+	}
+	assert codeText == 0
+	let lines = strings.Split(recText.Text(), "\n")
+	assert lines.Len() == 2
+	let line = lines[0]
+	assert strings.HasPrefix(line, "ergo ")
+	assert !strings.Contains(line, "s6")
+	assert !strings.Contains(line, "Go ")
+	let words = strings.Split(line, " ")
+	assert words.Len() == 2
+	let version = words[1]
+
+	let recJson = io.NewRecorder()
+	let codeJson = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recJson,
+		io.Stderr: recJson,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"version", "--json"}, "/single", []string{})
+	}
+	assert codeJson == 0
+	assert recJson.Text() == "{\"version\":\""+version+"\"}\n"
 }
