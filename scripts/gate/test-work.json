@@ -1177,7 +1177,6 @@
       "typecheck": 70
     },
     "TestStdXmlLawsRun": {},
-    "TestStdXmlRowsRun": {},
     "TestStdinStopRuns": {},
     "TestStepAllocs": {},
     "TestStrconvAppendersWriteInPlace": {
