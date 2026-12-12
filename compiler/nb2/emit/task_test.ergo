@@ -1,7 +1,12 @@
+import compiler/nativeabi
 import compiler/nativert
 import compiler/nb2/mir
 import compiler/nb2/rc
+import compiler/objfmt
+import exec
+import fs
 import os
+import strings
 
 // tAsm is a function body being built: its code and its locals' types.
 type tAsm { code []mir.Ins, locals []int }
@@ -222,4 +227,548 @@ test TaskProgramsLeakNothingCounted {
 		let (s2, o2, e2) = try runNativeRC("rc_taskunion", rc.Insert(taskUnion()), rt, true)
 		assert nativeObs(s2, o2, e2, false) == "int:207207"
 	}
+}
+
+// spawnJoin is the planner's joinlater shape, drawn: Main (after down of
+// deep levels of genDown's one-int frame when deep > 0, its value added)
+// makes a queue of capacity vals.Len(), spawns one task per value, each
+// take(q, i): Pop's value times 16 plus i, THEN pushes vals, then joins
+// the tasks in order and adds for the j-th join its value, its value's
+// i (value rem 16) times 10^(6+j) and its exit status times 10^15.
+func spawnJoin(vals []int, order []int, deep int) mir.Program {
+	let base = genDown(1, if deep > 0 { deep } else { 1 })
+	let mut t = base.Types
+	let n = vals.Len()
+	let busy = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let q = mir.Handle(&t, "queue:t.Queue", mir.TInt)
+	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let ft = mir.FuncFails(&t, []int{}, mir.TInt, []int{busy})
+	let tk = mir.Handle(&t, "task.Task", mir.TInt)
+	let wp = mir.TupleOf(&t, []int{mir.TInt, busy})
+	let take = fn("take", 2, []int{q, mir.TInt, pair, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{busy}, 0, []mir.Ins{tRow(2, []int{0}, "ergo_queue_pop"), mkIns(mir.OField, 3, 2, 1, -1), kIns(4, 16), mkIns(mir.OBin, 5, 3, 4, mir.BMul), mkIns(mir.OBin, 6, 5, 1, mir.BAdd), mkIns(mir.ORet, -1, 6, -1, -1)})
+	let mut a = tAsm{code: []mir.Ins{}, locals: []int{mir.TInt}}
+	let mut acc = tK(&a, 0)
+	if deep > 0 {
+		let d = tLoc(&a, mir.TInt)
+		tPut(&a, xsIns(mir.OCall, d, 0, []int{tK(&a, deep)}))
+		acc = d
+	}
+	let dT = tLoc(&a, mir.TInt)
+	tPut(&a, mir.Ins{..mkIns(mir.OTypeDesc, dT, -1, -1, -1), K: mir.TInt})
+	let dE = tLoc(&a, mir.TInt)
+	tPut(&a, mir.Ins{..mkIns(mir.OTypeDesc, dE, -1, -1, -1), K: busy})
+	let qq = tLoc(&a, q)
+	tPut(&a, tRow(qq, []int{dT, tK(&a, n)}, "ergo_queue_new"))
+	let mut hs = []int{}
+	for i in 0..n {
+		let c = tLoc(&a, ft)
+		tPut(&a, xsIns(mir.OClosure, c, 1, []int{qq, tK(&a, i)}))
+		let h = tLoc(&a, tk)
+		tPut(&a, tRow(h, []int{c, dT, dE}, "ergo_task_spawn"))
+		hs = hs.Append(h)
+	}
+	for v in vals {
+		let st = tLoc(&a, mir.TInt)
+		tPut(&a, tRow(st, []int{qq, tK(&a, v)}, "ergo_queue_push"))
+	}
+	let mut w = 1000000
+	for i in order {
+		tPut(&a, tRow(-1, []int{hs[i]}, "ergo_task_join"))
+		let ex = tLoc(&a, wp)
+		tPut(&a, tRow(ex, []int{hs[i]}, "ergo_task_exit"))
+		let st = tLoc(&a, mir.TInt)
+		tPut(&a, mkIns(mir.OField, st, ex, 0, -1))
+		let v = tLoc(&a, mir.TInt)
+		tPut(&a, tRow(v, []int{hs[i]}, "ergo_task_value"))
+		acc = tBin(&a, acc, v, mir.BAdd)
+		acc = tBin(&a, acc, tBin(&a, tBin(&a, v, tK(&a, 16), mir.BRem), tK(&a, w), mir.BMul), mir.BAdd)
+		acc = tBin(&a, acc, tBin(&a, st, tK(&a, 1000000000000000), mir.BMul), mir.BAdd)
+		w = w * 10
+	}
+	tPut(&a, mkIns(mir.ORet, -1, acc, -1, -1))
+	mir.Program{Types: t, Funcs: []mir.Func{base.Funcs[0], take, fn("Main", 1, a.locals, mir.TInt, []int{}, 0, a.code)}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// spawnJoinValue is the Go route's value of spawnJoin(vals, order, deep):
+// the queue is FIFO and each task takes one value, so whichever task took
+// which, the values add 16 * sum(vals) + sum(i) and the j-th join's
+// i is order[j].
+func spawnJoinValue(vals []int, order []int, deep int) int {
+	let mut s = deep
+	for i, v in vals {
+		s = s + 16*v + i
+	}
+	let mut w = 1000000
+	for i in order {
+		s = s + i*w
+		w = w * 10
+	}
+	s
+}
+
+// taskDown is genDown(ints, depth)'s recursion run as a task: Main spawns
+// body(x), down(x), with x = depth (or argc, unbounded, when depth is 0),
+// joins it and gives its value.
+func taskDown(ints int, depth int) mir.Program {
+	let base = genDown(ints, depth)
+	let mut t = base.Types
+	let busy = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let ft = mir.FuncFails(&t, []int{}, mir.TInt, []int{busy})
+	let tk = mir.Handle(&t, "task.Task", mir.TInt)
+	let body = fn("body", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{busy}, 0, []mir.Ins{xsIns(mir.OCall, 1, 0, []int{0}), mkIns(mir.ORet, -1, 1, -1, -1)})
+	let mut a = tAsm{code: []mir.Ins{}, locals: []int{mir.TInt}}
+	let dT = tLoc(&a, mir.TInt)
+	tPut(&a, mir.Ins{..mkIns(mir.OTypeDesc, dT, -1, -1, -1), K: mir.TInt})
+	let dE = tLoc(&a, mir.TInt)
+	tPut(&a, mir.Ins{..mkIns(mir.OTypeDesc, dE, -1, -1, -1), K: busy})
+	let x = if depth > 0 { tK(&a, depth) } else { 0 }
+	let c = tLoc(&a, ft)
+	tPut(&a, xsIns(mir.OClosure, c, 1, []int{x}))
+	let h = tLoc(&a, tk)
+	tPut(&a, tRow(h, []int{c, dT, dE}, "ergo_task_spawn"))
+	tPut(&a, tRow(-1, []int{h}, "ergo_task_join"))
+	let v = tLoc(&a, mir.TInt)
+	tPut(&a, tRow(v, []int{h}, "ergo_task_value"))
+	tPut(&a, mkIns(mir.ORet, -1, v, -1, -1))
+	mir.Program{Types: t, Funcs: []mir.Func{base.Funcs[0], body, fn("Main", 1, a.locals, mir.TInt, []int{}, 0, a.code)}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// taskMargin is ergo_stack.c's STACK_MARGIN: the bytes a task fiber's
+// limit keeps above its slot's low end (ergo_main_on_fiber).
+let taskMargin = 65536
+
+// frameUse is the bytes the prologue of obj's function name compares
+// below sp (its lea r10, [rsp-use]: guardUse), -1 when it has none.
+func frameUse(obj []byte, name string) int {
+	let d = objfmt.DecodeELF64(obj) catch {
+	case objfmt.DecodeError:
+		return -1
+	}
+	for i, s in d.SymNames {
+		if s != name || int(d.SymShndx[i]) >= d.SecOffsets.Len() {
+			continue
+		}
+		let lo = int(d.SecOffsets[int(d.SymShndx[i])]) + int(d.SymValues[i])
+		let hi = lo + int(d.SymSizes[i])
+		for k in lo..hi-8 {
+			if obj[k] == byte(0x4c) && obj[k+1] == byte(0x8d) && obj[k+2] == byte(0x94) && obj[k+3] == byte(0x24) {
+				let u = int(obj[k+4]) | int(obj[k+5])<<8 | int(obj[k+6])<<16 | int(obj[k+7])<<24
+				return (1 << 32) - u
+			}
+		}
+	}
+	-1
+}
+
+// undefSyms is the names of names obj leaves unresolved (SHN_UNDEF).
+func undefSyms(obj []byte, names []string) []string {
+	let d = objfmt.DecodeELF64(obj) catch {
+	case objfmt.DecodeError:
+		return []string{"undecodable"}
+	}
+	let mut out = []string{}
+	for i, s in d.SymNames {
+		if d.SymShndx[i] != uint32(0) {
+			continue
+		}
+		for m in names {
+			if m == s {
+				out = out.Append(s)
+			}
+		}
+	}
+	out
+}
+
+// intsText is xs as "[a b c]".
+func intsText(xs []int) string {
+	let mut ps = []string{}
+	for x in xs {
+		ps = ps.Append("\(x)")
+	}
+	"[" + strings.Join(ps, " ") + "]"
+}
+
+// lcg is the next of a draw kept in [0, 2^31).
+func lcg(x int) int { (x*1103515245 + 12345) % 2147483648 }
+
+// spawnLawFault is SpawnedTasksRunAfterTheirStarterGoesOn's case, "" when
+// it holds: n in 1..8, seed in [0, 2^31).
+func spawnLawFault(n int, seed int, rt [][]byte) string fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
+	let mut x = seed
+	let mut vals = []int{}
+	let mut order = []int{}
+	for i in 0..n {
+		x = lcg(x)
+		vals = vals.Append(x % 1000)
+		order = order.Append(i)
+	}
+	for i in 0..n {
+		x = lcg(x)
+		let j = i + x%(n-i)
+		let o = order[i]
+		order[i] = order[j]
+		order[j] = o
+	}
+	// 1: tasks take what their starter gives after spawning them, joined
+	// in a drawn order, natively and counted with the leak check.
+	let want = "int:\(spawnJoinValue(vals, order, 0))"
+	let (s1, o1, e1) = try runNativeRt("spawn_\(n)_\(seed)", spawnJoin(vals, order, 0), rt)
+	if nativeObs(s1, o1, e1, false) != want {
+		return "spawnJoin(\(intsText(vals)), \(intsText(order))): \(nativeObs(s1, o1, e1, false)), want \(want)"
+	}
+	let (s2, o2, e2) = try runNativeRC("rc_spawn_\(n)_\(seed)", rc.Insert(spawnJoin(vals, order, 0)), rt, true)
+	if nativeObs(s2, o2, e2, false) != want {
+		return "counted spawnJoin(\(intsText(vals)), \(intsText(order))): \(nativeObs(s2, o2, e2, false)), want \(want)"
+	}
+	// 2: Main keeps the stack ergo_stack_start maps: deep levels before
+	// it spawns give their value.
+	x = lcg(x)
+	let deep = 100000 + x%100000
+	let wd = "int:\(spawnJoinValue(vals, order, deep))"
+	let (s3, o3, e3) = try runNativeRt("spawn_deep_\(deep)", spawnJoin(vals, order, deep), rt)
+	if nativeObs(s3, o3, e3, false) != wd {
+		return "spawnJoin after down(\(deep)): \(nativeObs(s3, o3, e3, false)), want \(wd)"
+	}
+	// 3: a task's recursion that fits its slot (reserve less the margin
+	// and a page, at the frame the prologue compares plus its return
+	// address and a word) gives its value; an unbounded one ends with Go's
+	// stack-overflow report and status 2.
+	x = lcg(x)
+	let ints = 1 + x%128
+	let use = frameUse(try objectWith(taskDown(ints, 1), true, false, false), "nb2.0.down")
+	if use < 0 {
+		return "down of \(ints) ints has no comparing prologue"
+	}
+	x = lcg(x)
+	let fits = (int(nativeabi.StackReserve) - taskMargin - 4096) / (use + 16)
+	let depth = 1 + x%fits
+	let (s4, o4, e4) = try runNativeRt("task_down_\(ints)_\(depth)", taskDown(ints, depth), rt)
+	if (s4, o4, e4) != (0, "\(depth)\n", "") {
+		return "task down(\(depth)) of \(ints) ints (frame \(use), fits \(fits)): status \(s4), stdout \(o4), stderr \(e4)"
+	}
+	let (s5, _, e5) = try runNativeRt("task_down_\(ints)", taskDown(ints, 0), rt)
+	if s5 != 2 || !strings.Contains(e5, "\nfatal error: stack overflow\n") {
+		return "unbounded task down of \(ints) ints: status \(s5), stderr \(e5)"
+	}
+	// 4: a program that spawns nothing names no scheduler symbol; one
+	// that spawns calls ergo_main_on_fiber.
+	let sched = []string{"ergo_main_on_fiber", "ergo_task_spawn", "ergo_sched_run"}
+	let none = undefSyms(try objectWith(taskEdges(), true, false, false), sched)
+	if none.Len() > 0 {
+		return "taskEdges names \(strings.Join(none, ", "))"
+	}
+	let some = undefSyms(try objectWith(spawnJoin(vals, order, 0), true, false, false), sched)
+	if !strings.Contains(strings.Join(some, " "), "ergo_main_on_fiber") {
+		return "spawnJoin names \(strings.Join(some, ", ")), not ergo_main_on_fiber"
+	}
+	""
+}
+
+// spinTasks is the start of a spinning program: Main's locals (argc
+// first) and code that make a sync Ref r of 0 and spawn k tasks that each
+// add 1 to it (bump, function 0, its body a closure over r); the types it
+// needs come from t.
+type spinStart { a tAsm, r int, hs []int, ref int }
+
+func spinTasks(t mut mir.Table, k int) spinStart {
+	let busy = mkRecType(t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let ref = mir.Handle(t, "cell:t.Ref", mir.TInt)
+	let ft = mir.FuncFails(t, []int{}, mir.TInt, []int{busy})
+	let tk = mir.Handle(t, "task.Task", mir.TInt)
+	let mut a = tAsm{code: []mir.Ins{}, locals: []int{mir.TInt}}
+	let dT = tLoc(&a, mir.TInt)
+	tPut(&a, mir.Ins{..mkIns(mir.OTypeDesc, dT, -1, -1, -1), K: mir.TInt})
+	let dE = tLoc(&a, mir.TInt)
+	tPut(&a, mir.Ins{..mkIns(mir.OTypeDesc, dE, -1, -1, -1), K: busy})
+	let r = tLoc(&a, ref)
+	tPut(&a, tRow(r, []int{dT, tK(&a, 0)}, "ergo_ref_new"))
+	let mut hs = []int{}
+	for _ in 0..k {
+		let c = tLoc(&a, ft)
+		tPut(&a, xsIns(mir.OClosure, c, 0, []int{r}))
+		let h = tLoc(&a, tk)
+		tPut(&a, tRow(h, []int{c, dT, dE}, "ergo_task_spawn"))
+		hs = hs.Append(h)
+	}
+	spinStart{a: a, r: r, hs: hs, ref: ref}
+}
+
+// bumpFunc is a task's body: r's value plus 1, set back and given.
+func bumpFunc(t mut mir.Table, ref int) mir.Func {
+	let busy = mkRecType(t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	fn("bump", 1, []int{ref, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{busy}, 0, []mir.Ins{tRow(1, []int{0}, "ergo_ref_get"), kIns(2, 1), mkIns(mir.OBin, 3, 1, 2, mir.BAdd), tRow(-1, []int{0, 3}, "ergo_ref_set"), mkIns(mir.ORet, -1, 3, -1, -1)})
+}
+
+// spinProgram is Main spinning while k tasks it spawned wait to add 1 to
+// r each. Bounded (n > 0), it reads r n times and gives the first read
+// (0-based) that saw k, or -1: by a loop whose body ends in a back-edge
+// (and takes the else arm's forward jump while r is below k), or when
+// byCall by spin(r, i, n, k), a non-leaf recursion with no loop.
+// Unbounded (n == 0) it reads r until it is k and gives k, the Go
+// route's value: by the loop, or by spinTo(r, k)'s recursion. It joins
+// the tasks before it gives its value.
+func spinProgram(k int, n int, byCall bool) mir.Program {
+	let mut t = mir.NewTable()
+	let mut s = spinTasks(&t, k)
+	let ref = s.ref
+	let bump = bumpFunc(&t, ref)
+	let kk = tK(&s.a, k)
+	let mut res = 0
+	let mut spin = fn("spinTo", 2, []int{ref, mir.TInt, mir.TInt, mir.TBool, mir.TInt}, mir.TInt, []int{}, 2, []mir.Ins{tRow(2, []int{0}, "ergo_ref_get"), mkIns(mir.OBin, 3, 2, 1, mir.BEq), mkIns(mir.OBranch, -1, 3, 0, 1), mkIns(mir.OLabel, -1, 0, -1, -1), mkIns(mir.ORet, -1, 2, -1, -1), mkIns(mir.OLabel, -1, 1, -1, -1), xsIns(mir.OCall, 4, 1, []int{0, 1}), mkIns(mir.ORet, -1, 4, -1, -1)})
+	if n > 0 {
+		// 0 r, 1 i, 2 n, 3 k, 4 i<n, 5 -1, 6 v, 7 v==k, 8 one, 9 i+1, 10 spin's value
+		spin = fn("spin", 4, []int{ref, mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, 4, []mir.Ins{
+			mkIns(mir.OBin, 4, 1, 2, mir.BLt),
+			mkIns(mir.OBranch, -1, 4, 0, 1),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			kIns(5, -1),
+			mkIns(mir.ORet, -1, 5, -1, -1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			tRow(6, []int{0}, "ergo_ref_get"),
+			mkIns(mir.OBin, 7, 6, 3, mir.BEq),
+			mkIns(mir.OBranch, -1, 7, 2, 3),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mkIns(mir.ORet, -1, 1, -1, -1),
+			mkIns(mir.OLabel, -1, 3, -1, -1),
+			kIns(8, 1),
+			mkIns(mir.OBin, 9, 1, 8, mir.BAdd),
+			xsIns(mir.OCall, 10, 1, []int{0, 9, 2, 3}),
+			mkIns(mir.ORet, -1, 10, -1, -1),
+		})
+	}
+	let mut labels = 0
+	if byCall {
+		res = tLoc(&s.a, mir.TInt)
+		tPut(&s.a, xsIns(mir.OCall, res, 1, if n > 0 { []int{s.r, tK(&s.a, 0), tK(&s.a, n), kk} } else { []int{s.r, kk} }))
+	} else if n > 0 {
+		// labels: 0 head, 1 body, 2 exit, 3 saw k, 4 next, 5 first read of k, 6 else
+		labels = 7
+		let i = tK(&s.a, 0)
+		let nn = tK(&s.a, n)
+		let m1 = tK(&s.a, -1)
+		let one = tK(&s.a, 1)
+		let zero = tK(&s.a, 0)
+		res = tK(&s.a, -1)
+		let lt = tLoc(&s.a, mir.TBool)
+		let v = tLoc(&s.a, mir.TInt)
+		let saw = tLoc(&s.a, mir.TBool)
+		let none = tLoc(&s.a, mir.TBool)
+		for x in []mir.Ins{
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OBin, lt, i, nn, mir.BLt),
+			mkIns(mir.OBranch, -1, lt, 1, 2),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			tRow(v, []int{s.r}, "ergo_ref_get"),
+			mkIns(mir.OBin, saw, v, kk, mir.BEq),
+			mkIns(mir.OBranch, -1, saw, 3, 6),
+			mkIns(mir.OLabel, -1, 3, -1, -1),
+			mkIns(mir.OBin, none, res, m1, mir.BEq),
+			mkIns(mir.OBranch, -1, none, 5, 4),
+			mkIns(mir.OLabel, -1, 5, -1, -1),
+			mkIns(mir.OBin, res, i, zero, mir.BAdd),
+			mkIns(mir.OJump, -1, 4, -1, -1),
+			mkIns(mir.OLabel, -1, 6, -1, -1),
+			mkIns(mir.OJump, -1, 4, -1, -1),
+			mkIns(mir.OLabel, -1, 4, -1, -1),
+			mkIns(mir.OBin, i, i, one, mir.BAdd),
+			mkIns(mir.OJump, -1, 0, -1, -1),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+		} {
+			tPut(&s.a, x)
+		}
+	} else {
+		// labels: 0 head, 1 again, 2 out
+		labels = 3
+		res = tLoc(&s.a, mir.TInt)
+		let saw = tLoc(&s.a, mir.TBool)
+		for x in []mir.Ins{
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			tRow(res, []int{s.r}, "ergo_ref_get"),
+			mkIns(mir.OBin, saw, res, kk, mir.BEq),
+			mkIns(mir.OBranch, -1, saw, 2, 1),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.OJump, -1, 0, -1, -1),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+		} {
+			tPut(&s.a, x)
+		}
+	}
+	for h in s.hs {
+		tPut(&s.a, tRow(-1, []int{h}, "ergo_task_join"))
+	}
+	tPut(&s.a, mkIns(mir.ORet, -1, res, -1, -1))
+	mir.Program{Types: t, Funcs: []mir.Func{bump, spin, fn("Main", 1, s.a.locals, mir.TInt, []int{}, labels, s.a.code)}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// spinBounds is the range, from the constants, of the first read of k
+// spinProgram(k, n, byCall) gives when n reaches past it: a grant of
+// Q = nativeabi.SchedQuantum reductions, of which Main's prologue counts
+// 1 (it calls; nothing before it counts). By the loop each read ends in
+// one back-edge, so the back-edge after read Q-1 is the grant's (Q+1)-th
+// reduction and yields, and every Q reads later the next does. By the
+// call each read is a prologue, spin(i)'s the (i+2)-th, so spin(Q-1)
+// yields first, one read earlier. A yield puts Main behind the tasks
+// that wait and at least one of them runs before Main again (sched.c
+// AFTER_YIELD and take_own), so no read before the first yield sees k
+// and the read after the k-th yield does.
+func spinBounds(k int, byCall bool) (int, int) {
+	let q = int(nativeabi.SchedQuantum)
+	let d = if byCall { 1 } else { 0 }
+	(q - d, k*q - d)
+}
+
+// spinWithin is whether obs is an int value in [lo, hi].
+func spinWithin(obs string, lo int, hi int) bool {
+	for v in lo..hi+1 {
+		if obs == "int:\(v)" {
+			return true
+		}
+	}
+	false
+}
+
+// spinLawFault is ASpinningFiberLetsTheOthersRun's case, "" when it
+// holds: k in 1..4, loops in 2..5; Main reads k+loops quanta of times,
+// past the read spinBounds puts last.
+func spinLawFault(k int, loops int, byCall bool, rt [][]byte) string fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
+	let n = (k + loops) * int(nativeabi.SchedQuantum)
+	let name = "spin_\(k)_\(loops)_\(byCall)"
+	let (lo, hi) = spinBounds(k, byCall)
+	let want = "in [\(lo), \(hi)]"
+	// 1: the spinning starter yields when its grant is spent, natively and
+	// counted with the leak check; with no count it reads -1.
+	let (s1, o1, e1) = try runNativeRt(name, spinProgram(k, n, byCall), rt)
+	if !spinWithin(nativeObs(s1, o1, e1, false), lo, hi) {
+		return "spinProgram(\(k), \(n), \(byCall)): \(nativeObs(s1, o1, e1, false)), want \(want)"
+	}
+	let (s2, o2, e2) = try runNativeRC("rc_"+name, rc.Insert(spinProgram(k, n, byCall)), rt, true)
+	if !spinWithin(nativeObs(s2, o2, e2, false), lo, hi) {
+		return "counted spinProgram(\(k), \(n), \(byCall)): \(nativeObs(s2, o2, e2, false)), want \(want)"
+	}
+	// 2: as Go, a spin with no bound ends with the tasks' sum (run only
+	// after 1 held: with no count it would not end).
+	let (s3, o3, e3) = try runNativeRt(name+"_unbounded", spinProgram(k, 0, byCall), rt)
+	if nativeObs(s3, o3, e3, false) != "int:\(k)" {
+		return "unbounded spinProgram(\(k), \(byCall)): \(nativeObs(s3, o3, e3, false)), want int:\(k)"
+	}
+	// 3: a program with loops and calls that spawns nothing counts
+	// nothing (its code is the base's): it names no trap.
+	let trap = []string{nativeabi.StepsTrapSymbol}
+	for p in []mir.Program{taskEdges(), genStackCalls(k, byCall), genDown(k, loops)} {
+		let named = undefSyms(try Object(p, true), trap)
+		if named.Len() > 0 {
+			return "a program that spawns nothing names \(strings.Join(named, ", "))"
+		}
+	}
+	if undefSyms(try Object(spinProgram(k, n, byCall), true), trap).Len() == 0 {
+		return "spinProgram names no \(nativeabi.StepsTrapSymbol)"
+	}
+	""
+}
+
+// spawnSuite runs nb2's task-on-a-fiber law under the test ambient
+// (onSpawnHost), with the runtime compiled from its C sources once.
+type spawnSuite {
+	IsActive() bool,
+	Run(n int, seed int) string,
+	Spin(k int, loops int, byCall bool) string,
+
+	// SpawnedTasksRunAfterTheirStarterGoesOn builds and runs Go because
+	// the claim is the native run's schedule (tasks on fibers of the
+	// runtime's scheduler, Main its root fiber), never seen in process:
+	// for 1 to 8 tasks that each Pop a queue their starter fills after
+	// spawning them, values and a join order drawn from seed, the native
+	// and counted runs give the Go route's value (and leak nothing); Main
+	// recursing 100,000 to 199,999 levels before it spawns keeps its own
+	// stack; a task's recursion that fits its 256 KiB slot gives its value
+	// and an unbounded one Go's stack-overflow report with status 2; and a
+	// program that spawns nothing names no scheduler symbol. It waits for
+	// each process's exit.
+	law SpawnedTasksRunAfterTheirStarterGoesOn(n int, seed int) {
+		if !IsActive() {
+			return true
+		}
+		let plat = os.Current()
+		if plat.OS != "linux" || plat.Arch != "amd64" {
+			return true
+		}
+		assert Run(1+(n%8+8)%8, (seed%2147483648+2147483648)%2147483648) == ""
+		true
+	},
+
+	// ASpinningFiberLetsTheOthersRun builds and runs Go because the claim
+	// is the native run's schedule (a fiber that never parks yields when
+	// its grant of reductions is spent), never seen in process: Main
+	// spawns k tasks (1 to 4) that each add 1 to a Ref, then reads it k +
+	// loops (2 to 5) quanta of times, by a loop or by a non-leaf recursion
+	// with no loop (byCall), and the first read that sees k is in the
+	// range the constants give (spinBounds), natively and counted; the
+	// same spin with no bound ends with k, as Go's does; and a program
+	// that spawns nothing names no ergo_steps_trap. With no count the
+	// first read is -1, a definite value. It waits for each process's
+	// exit.
+	law ASpinningFiberLetsTheOthersRun(k int, loops int, byCall bool) {
+		if !IsActive() {
+			return true
+		}
+		let plat = os.Current()
+		if plat.OS != "linux" || plat.Arch != "amd64" {
+			return true
+		}
+		assert Spin(1+(k%4+4)%4, 2+(loops%4+4)%4, byCall) == ""
+		true
+	},
+}
+
+type hostSpawnSuite {
+	valid  bool,
+	rt     [][]byte,
+	writes fs.Host,
+	runner exec.Host,
+	self   os.Host,
+} implements spawnSuite
+
+func IsActive(h hostSpawnSuite) bool { h.valid }
+
+func Run(h hostSpawnSuite, n int, seed int) string {
+	if h.rt.Len() == 0 {
+		return "the runtime did not compile"
+	}
+	with context { fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		spawnLawFault(n, seed, h.rt) catch {
+		case NotEmitted:
+			"not emitted"
+		case fs.NotFound | fs.Denied | fs.Failed | os.NoDir:
+			"a file of the run"
+		case exec.NotFound | exec.Denied | exec.Failed:
+			"a process of the run"
+		}
+	}
+}
+
+func Spin(h hostSpawnSuite, k int, loops int, byCall bool) string {
+	if h.rt.Len() == 0 {
+		return "the runtime did not compile"
+	}
+	with context { fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		spinLawFault(k, loops, byCall, h.rt) catch {
+		case NotEmitted as e:
+			"not emitted: \(e.Func) \(e.Op) \(e.Why)"
+		case fs.NotFound | fs.Denied | fs.Failed | os.NoDir:
+			"a file of the run"
+		case exec.NotFound | exec.Denied | exec.Failed:
+			"a process of the run"
+		}
+	}
+}
+
+let onSpawnHost = context needs os.TestAmbient {
+	spawnSuite: hostSpawnSuite{
+		valid:  true,
+		rt:     stackLimitRuntime(fs.NewTestHost(), fs.NewTestHost(), exec.NewTestHost()),
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+		self:   os.NewTestHost(),
+	},
 }

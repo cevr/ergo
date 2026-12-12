@@ -224,6 +224,18 @@ func StatusOf(k Stop) os.Code {
 	}
 }
 
+// StatusOfUser1IsTheShells: User1's shell status is 128 plus SIGUSR1's
+// host number: 138 on Linux, 158 on Darwin and the BSDs, 144 on MIPS Linux.
+test StatusOfUser1IsTheShells {
+	assert int(StatusOf(User1)) == 128+hostNumber(4)
+}
+
+// StatusOfUser2IsTheShells: User2's shell status is 128 plus SIGUSR2's
+// host number: 140 on Linux, 159 on Darwin and the BSDs, 145 on MIPS Linux.
+test StatusOfUser2IsTheShells {
+	assert int(StatusOf(User2)) == 128+hostNumber(5)
+}
+
 // StatusIsTheShells: StatusOf(k) is 128 plus the host's number of k's
 // signal, and never a status of a program's own failure (1..125).
 law StatusIsTheShells(pick int) {
@@ -293,6 +305,12 @@ func codeOf(k Stop) int {
 	}
 }
 
+// CodeOfUser1User2: codeOf gives User1 the code 4 and User2 the code
+// 5, the codes runtime/v1's SignalWatch names them by.
+test CodeOfUser1User2 {
+	assert codeOf(User1) == 4 && codeOf(User2) == 5
+}
+
 // stopOf is the Stop of a code codeOf gave.
 func stopOf(c int) Stop {
 	if c == 1 {
@@ -306,4 +324,9 @@ func stopOf(c int) Stop {
 	} else {
 		User2
 	}
+}
+
+// StopOfUser1User2: stopOf gives code 4 User1 and code 5 User2.
+test StopOfUser1User2 {
+	assert stopOf(4) == User1 && stopOf(5) == User2
 }

@@ -950,7 +950,9 @@ func report(w io.Writer, jobs []Job, results []Result, cov *coverage) int {
 	section(w, "tests that fail on the unmutated tree (they kill nothing)", broken)
 	section(w, "NOT JUDGED (a test that covers them fails on the unmutated tree: fix it, then run again)", unjudged)
 	section(w, "HUNG (no test killed them, and a test ran into its timeout: a deadline only stops a hung test, it kills nothing; fix the row or the test; a hung row fails the run)", hung)
-	if len(newSurvivors) > 0 || len(unjudged) > 0 || len(hung) > 0 || invalid > 0 {
+	// A test red on the unmutated tree fails the run, whatever the rows
+	// it covers say: it judged nothing.
+	if len(newSurvivors) > 0 || len(unjudged) > 0 || len(hung) > 0 || invalid > 0 || len(broken) > 0 {
 		return 1
 	}
 	return 0

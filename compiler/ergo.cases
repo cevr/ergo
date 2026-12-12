@@ -10,6 +10,7 @@ property main.BuiltinEncodeOmittableAndNullableAgree tape h1:aZ1FgXTs5h8zthPObv5
 property main.BuiltinEncodeWireBareValueAgrees tape h1:PPLExkyVQxeCMw7HwvfUcWFsKhaVReoqT/PByYPWYWQ= -
 property main.BuiltinDecodeReadsTheWiredRow tape h1:mkue+g48XRabjK5SsIBBRnW280sZvL8UYHoqjFO7fpY= -
 property main.BuiltinDecodeReadsTheWiredRow tape h1:XBSaiBksjmTrI2RwI4OF6z4rQ2aS9XiqwXg9wCII6o0= -
+property main.BuiltinDecodeWireBareValueAgrees tape h1:xnvpguVuxfteUeBxLWKy/t6zyXX9I48k2eTDaqyegfI= -
 property main.BuiltinEncodeWritesTheWiredRow tape h1:ZC3hMrt0bMxbiAxRiGvTiZ0twzykhttVNFYJbB6DTzY= -
 property main.CallConstraintRefusalsAreAtTheCallee tape h1:AOdQubARjoydneGhgEYK5y5beYJ9w7OxQh1dpFjREGs= -
 property main.CallConstraintRefusalsAreAtTheCallee tape h1:rlnomDBv2YRwZdG0nnW72C0byaXRgQAGqK53ACsXlDg= -
@@ -81,6 +82,7 @@ property main.SignedLiteralsAreOneConstant tape h1:dhvQTOLvf3Isf7dNi6R8KNDqjACLD
 property main.TestBodyHasItsAmbientFolder tape h1:OSUTWXz4LojRQLge6p2jDs9bBhpFNn3BdGEYTrCzj+o= -
 property main.TestBodyHasItsAmbientFolder tape h1:aC1plMkqtO1UK9VcW/475whYuv90v8eBPl6ujehBchE= -
 property main.TryWrapsItsOperand tape h1:dMtMIAkU04qj6B1tEjwCdYJxoca9bf4QVsCyBrzWGjs= -
+property main.UnheldOperationRefusesOnlyWhenCalled tape h1:jaYd19PKQYyFYrimrZ8vxadj+KSxhRwpoupqMq1UfdI= -
 property main.TryPropagatesToArguments tape h1:MPm9SHwSrEIqBhA+E/mbWaKpSEGwoOw9IdVtknxMLWM= -
 property main.TrailingBlockOfNoValueBindsUnit tape h1:prMnvezq0K/1gU+CGSDxtnatoYe8tuKfsmyNY3TanfU= -
 property main.UnimportedPatternQualifierIsRefused tape h1:DIk8XUJ+z9El8IXMTBj8YEeUYJBvb9fcjQnEZdbgLGQ= -
@@ -91,6 +93,8 @@ property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:gZz9ia8h+fdJ2ZJS6QpNPu
 property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:imk3yUoNLVsyKXRp5c/VSCn394XmyMXTyNZKJS3rGwM= -
 property main.WarmLintIsFreshLint tape h1:AENNVMi8Upzi+ULp/AaUGQdonlSNvQgeo1jQCNY9FVU= -
 property main.WarmLintIsFreshLint tape h1:Nok5M4sg6oIZTQE1Wiv8GS8sKm0KDIs7shd1OgBi2BE= 19bb8c7e0389b4,0,80,0,7
+property main.spawnSuite.SpawnedTasksRunAfterTheirStarterGoesOn/under/onSpawnHost tape h1:j3+WQ4ARNPa+W7/dR4Zy2BzJz2IskGxapm7ieuYWY48= -
+property main.typedOfSuite.TypedOfCountIsSizeIndependent/under/onTypedOfHost tape h1:Jr0P8P2yR2F2QgPqxo2GC+wl06D2sEA0C1lejs3qBps= 0,1
 property main.WithBlockFailuresEscape tape h1:rUjReR/62yNbYf0iL+EudOJs7mX9TmhxBrF41NAUCBY= 0,1
 property main.WithBlockFailuresEscape tape h1:gjqHbpR9P8+lYtybVLXVL6l+TSleRqmxJ5OhtNDDwSE= 0,1
 property main.WithDischarge tape h1:gI7/qzHSuhKupnbWz0eMKlCZNtVMdJRlanHFuUAHxD0= 0,1
