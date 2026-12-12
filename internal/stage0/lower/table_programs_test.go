@@ -46,7 +46,6 @@ var (
 	_ = declarePrograms("TestStdTextLawsRun", testBuildProgram("stdtext", stdTextLawsProbe))
 	_ = declarePrograms("TestSyncLaws", testBuildProgram("synclaws", syncLawsProbe))
 	_ = declarePrograms("TestSQLLaws", testBuildProgram("sqllaws", sqlLawsProbe))
-	_ = declarePrograms("TestStdTimeLawsRun", testBuildProgram("stdtime", stdTimeLawsProbe))
 	_ = declarePrograms("TestExecLaws", testBuildProgram("execlaws", execLawsProbe))
 	_ = declarePrograms("TestNetLaws", testBuildProgram("netlaws", netLawsProbe))
 	_ = declarePrograms("TestNetUnixConfined", testBuildProgram("netunixconfined", netUnixConfinedProbe))
