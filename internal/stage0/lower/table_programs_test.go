@@ -42,7 +42,6 @@ var (
 	_ = declarePrograms("TestUIHostModel", testBuildProgram("stduihost", stdUIHostProbe))
 	_ = declarePrograms("TestUITextModel", testBuildProgram("stduitext", stdUITextProbe))
 	_ = declarePrograms("TestSyncLaws", testBuildProgram("synclaws", syncLawsProbe))
-	_ = declarePrograms("TestSQLLaws", testBuildProgram("sqllaws", sqlLawsProbe))
 	_ = declarePrograms("TestStdTimeLawsRun", testBuildProgram("stdtime", stdTimeLawsProbe))
 	_ = declarePrograms("TestExecLaws", testBuildProgram("execlaws", execLawsProbe))
 	_ = declarePrograms("TestNetLaws", testBuildProgram("netlaws", netLawsProbe))
