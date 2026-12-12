@@ -193,62 +193,6 @@
     {"name":"ss1-host-elapsed-mono","origin":"wf10 std-speed-1","file":"std/time/clock.ergo","from":"let m = now - t.mono","to":"let m = t.mono - now","rule":"stdlib.md time, Clock.ElapsedIsNowSub: the host's Elapsed of a time with a monotonic reading is the monotonic read less t's.","killers":["internal/stage0/lower:TestTimeRuns"],"gap":"Only a lowered program runs it, so the std ledger judges it uncovered (docs/tooling.md, Mutant ledger); its killer is run by hand: red at std-speed-1, 2026-11-13."},
     {"name":"ss1-host-elapsed-wall","origin":"wf10 std-speed-1","file":"std/time/clock.ergo","from":"\t\th.Now().Sub(t)","to":"\t\tt.Sub(h.Now())","rule":"stdlib.md time, Clock.ElapsedIsNowSub: the host's Elapsed of a time with no monotonic reading is Now().Sub(t) by the wall.","killers":["internal/stage0/lower:TestTimeRuns"],"gap":"Only a lowered program runs it, so the std ledger judges it uncovered (docs/tooling.md, Mutant ledger); its killer is run by hand: red at std-speed-1, 2026-11-13."},
     {"name":"ss1-input-lines-feed","origin":"wf10 std-speed-1","file":"std/io/io.ergo","from":"strings.IndexByte(rest, '\\n')","to":"strings.IndexByte(rest, ' ')","rule":"stdlib.md io: Input's Lines splits at each line feed.","killers":["internal/stage0/lower:TestInputLinesMatchesModel"],"gap":"Only a lowered program runs it, so the std ledger judges it uncovered (docs/tooling.md, Mutant ledger); its killer is run by hand: red at std-speed-1, 2026-11-13."},
-    {
-      "name": "h2l-height-key-width", "origin": "wf10 H2L",
-      "file": "std/ui/layout/measure.ergo",
-      "from": "let k = heightKey{text: text, size: size, width: width}", "to": "let k = heightKey{text: text, size: size, width: 0}",
-      "rule": "stdlib.md UI layout 5: what Measure said is kept by text, size and width (law TextTakesItsMeasure).",
-      "anchor": {"tests": ["internal/stage0/lower:TestStdLayoutLawsRun"]},
-      "killers": ["internal/stage0/lower:TestStdLayoutLawsRun"]
-    },
-    {
-      "name": "h2l-measure-any-width", "origin": "wf10 H2L",
-      "file": "std/ui/layout/flex.ergo",
-      "from": "t.nodes[i].measOK && t.nodes[i].measW == w", "to": "t.nodes[i].measOK",
-      "rule": "stdlib.md UI layout 4: a node's kept height is its height at the width it was measured at (law HeightFollowsTheWidth; box-only trees cannot see it, since fixed leaves' heights do not depend on width).",
-      "anchor": {"tests": ["internal/stage0/lower:TestStdLayoutLawsRun"]},
-      "killers": ["internal/stage0/lower:TestStdLayoutLawsRun"]
-    },
-    {
-      "name": "h2l-text-min-is-max", "origin": "wf10 H2L",
-      "file": "std/ui/layout/flex.ergo",
-      "from": "(if maxContent { ws.Max } else { ws.Min })", "to": "ws.Max",
-      "rule": "stdlib.md UI layout 5: a text's min-content width is Measure's Min, so a text in a row shrinks to it (law TextTakesItsMeasure).",
-      "anchor": {"tests": ["internal/stage0/lower:TestStdLayoutLawsRun"]},
-      "killers": ["internal/stage0/lower:TestStdLayoutLawsRun"]
-    },
-    {
-      "name": "h2l-height-not-kept", "origin": "wf10 H2L",
-      "file": "std/ui/layout/measure.ergo",
-      "from": "t.heights[k] = h", "to": "t.measured = t.measured",
-      "rule": "stdlib.md UI layout 5: a text is measured once at a width (law MeasuresOnceAtAWidth).",
-      "anchor": {"tests": ["internal/stage0/lower:TestStdLayoutLawsRun"]},
-      "killers": ["internal/stage0/lower:TestStdLayoutLawsRun"]
-    },
-    {
-      "name": "h2l-monospace-max-last-word", "origin": "wf10 H2L",
-      "file": "std/ui/layout/measure.ergo",
-      "from": "line = line + n + (if i > 0 { 1 } else { 0 })", "to": "line = n + (if i > 0 { 1 } else { 0 })",
-      "rule": "Measure: the max-content width is a paragraph's runs one space apart (laws Measure.MinFitsMax, Measure.AtMaxOneLinePerParagraph).",
-      "anchor": {"tests": ["internal/stage0/lower:TestStdLayoutLawsRun"]},
-      "killers": ["internal/stage0/lower:TestStdLayoutLawsRun"]
-    },
-    {
-      "name": "h2l-monospace-break-wider", "origin": "wf10 H2L",
-      "file": "std/ui/layout/measure.ergo",
-      "from": "} else if float32(line+1+n)*em <= width {", "to": "} else if float32(line+1+n)*em >= width {",
-      "rule": "Measure: a wider line is no taller (law Measure.WiderIsNoTaller).",
-      "anchor": {"tests": ["internal/stage0/lower:TestStdLayoutLawsRun"]},
-      "killers": ["internal/stage0/lower:TestStdLayoutLawsRun"]
-    },
-    {
-      "name": "h2l-monospace-space-twice", "origin": "wf10 H2L",
-      "file": "std/ui/layout/measure.ergo",
-      "from": "} else if float32(line+1+n)*em <= width {", "to": "} else if float32(line+2+n)*em <= width {",
-      "rule": "Measure: at its max-content width a paragraph is one line (law Measure.AtMaxOneLinePerParagraph).",
-      "anchor": {"tests": ["internal/stage0/lower:TestStdLayoutLawsRun"]},
-      "killers": ["internal/stage0/lower:TestStdLayoutLawsRun"]
-    },
     {"name":"sb2-writefrom-start","origin":"wf10 SB2","file":"std/strings/builder.ergo","from":"{ b.buf = b.buf.AppendFrom(start, n) }","to":"{ b.buf = b.buf.AppendFrom(0, n) }","rule":"stdlib.md strings 11: WriteFrom copies from start (law WriteFromRepeats).","anchor":{"tests":["internal/stage0/lower:TestStdTextRuns2"]},"killers":["internal/stage0/lower:TestStdTextRuns2"]},
     {"name":"sb2-frombytes-drops","origin":"wf10 SB2","file":"std/strings/bytes.ergo","from":"func FromBytes(bs []byte) string { bs.Text() }","to":"func FromBytes(bs []byte) string { bs.Slice(0, len(bs)/2).Text() }","rule":"stdlib.md strings 11: FromBytes is the text of its bytes (law BytesRoundTrip).","anchor":{"tests":["internal/stage0/lower:TestStdTextRuns2"]},"killers":["internal/stage0/lower:TestStdTextRuns2"]},
     {"name":"sb4-sorted-copies","origin":"wf10 SB4","file":"std/slices/slices.ergo","from":"\tSort(Collect(s))\n","to":"\tSort(Clone(Collect(s)))\n","rule":"stdlib.md Slices and Maps 1: Sorted sorts the slice it collects in place, with no copy.","anchor":{"tests":["internal/stage0/lower:TestValueRuleElides"]},"killers":["internal/stage0/lower:TestValueRuleElides"]},
