@@ -1,7 +1,7 @@
 {
- "about": "Mutants of std xml, each killed by a law or test beside the code it changes.",
- "mutants": [
-  {
+  "about": "Mutants of std xml, each killed by a law or test beside the code it changes.",
+  "mutants": [
+{
    "name": "xml-escape-returns-raw",
    "origin": "wf10 CLIENTGEN-XML-LIST",
    "file": "std/xml/text.ergo",
@@ -17,7 +17,7 @@
     "std/xml:law:EscapeReadsBack"
    ]
   },
-  {
+{
    "name": "xml-item-element-renamed",
    "origin": "wf10 REF XML; XML-STD re-pointed",
    "file": "std/xml/text.ergo",
@@ -33,7 +33,7 @@
     "std/xml:law:ListValuesAreItemElements"
    ]
   },
-  {
+{
    "name": "xml-cdata-keeps-bracket",
    "origin": "wf10 REF XML; XML-STD re-pointed",
    "file": "std/xml/parser.ergo",
@@ -49,7 +49,7 @@
     "std/xml:CDataTokenIsWrittenText"
    ]
   },
-  {
+{
    "name": "xml-repeated-attribute-passes",
    "origin": "wf10 REF XML; XML-STD re-pointed",
    "file": "std/xml/parser.ergo",
@@ -65,7 +65,7 @@
     "std/xml:RepeatedAttributeIsNamed"
    ]
   },
-  {
+{
    "name": "xml-doctype-not-named",
    "origin": "wf10 REF XML; XML-STD re-pointed",
    "file": "std/xml/parser.ergo",
@@ -81,7 +81,7 @@
     "std/xml:DocumentTypeIsRefusedByName"
    ]
   },
-  {
+{
    "name": "xml-depth-limit-off-by-one",
    "origin": "wf10 REF XML; XML-STD re-pointed",
    "file": "std/xml/parser.ergo",
@@ -97,7 +97,7 @@
     "std/xml:DepthLimitFailsTheNextElement"
    ]
   },
-  {
+{
    "name": "xml-path-index-from-one",
    "origin": "wf10 REF XML; XML-STD re-pointed",
    "file": "std/xml/reader.ergo",
@@ -113,7 +113,7 @@
     "std/xml:PathCountsSiblingsFromZero"
    ]
   },
-  {
+{
    "name": "xmd-uint-overflow-wraps",
    "origin": "wf10 REF XMD; XML-STD re-pointed",
    "file": "std/xml/reader.ergo",
@@ -129,7 +129,7 @@
     "std/xml:UintRefusesPastTheLargest"
    ]
   },
-  {
+{
    "name": "xml-control-character-written",
    "origin": "wf10 REF XML; XML-STD re-pointed",
    "file": "std/xml/text.ergo",
@@ -145,7 +145,7 @@
     "std/xml:law:OutputIsWellFormed"
    ]
   },
-  {
+{
    "name": "xml-control-character-read",
    "origin": "wf10 REF XML; XML-STD re-pointed",
    "file": "std/xml/parser.ergo",
@@ -161,7 +161,7 @@
     "std/xml:law:ControlCharacterIsRejectedWhereItIs"
    ]
   },
-  {
+{
    "name": "xml-unended-tag-past-the-text",
    "origin": "wf10 REF XML; XML-STD re-pointed",
    "file": "std/xml/parser.ergo",
@@ -177,7 +177,7 @@
     "std/xml:law:TruncationIsRejectedInsideTheText"
    ]
   },
-  {
+{
    "name": "xml-attribute-never-in-tag",
    "origin": "wf10 REF CX1c; XML-STD re-pointed",
    "file": "std/xml/attribute.ergo",
@@ -193,7 +193,7 @@
     "std/xml:law:AttributesAreInTheStartTag"
    ]
   },
-  {
+{
    "name": "xml-attribute-not-read",
    "origin": "wf10 REF CX1c; XML-STD re-pointed",
    "file": "std/xml/reader.ergo",
@@ -209,7 +209,7 @@
     "std/xml:law:AttributesRoundTrip"
    ]
   },
-  {
+{
    "name": "xml-attribute-value-unescaped",
    "origin": "wf10 REF CX1c; XML-STD re-pointed",
    "file": "std/xml/attribute.ergo",
@@ -225,7 +225,7 @@
     "std/xml:law:AttributesRoundTrip"
    ]
   },
-  {
+{
    "name": "xml-attribute-overwrites-short",
    "origin": "wf10 REF CX1c; XML-STD re-pointed",
    "file": "std/xml/attribute.ergo",
@@ -241,5 +241,5 @@
     "std/xml:law:AttributesRoundTrip"
    ]
   }
- ]
+  ]
 }
