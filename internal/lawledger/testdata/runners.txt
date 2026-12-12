@@ -580,8 +580,6 @@ journal/file FileIsMemory	none
 journal/memory DroppedIsNotJournaled	TestStdJournalLawsRun
 journal/memory RecoveryIsTheFold	TestStdJournalLawsRun
 journal/memory StaleAppendKeepsNothing	none
-json BoundsHoldWhenRepaired	TestStdJSONLooseLawsRun
-json CutStringsClose	TestStdJSONLooseLawsRun
 json DecodeIsOpenThenDecode	TestJSONStreamAgrees
 json DepthLimits	TestStdJSONLawsRun
 json ElementsAgreeOnPieces	TestJSONStreamAgrees
@@ -589,7 +587,6 @@ json ElementsEqualWholeDecode	TestJSONStreamAgrees
 json ElementsHoldOneWindow	TestJSONStreamAgrees
 json ElementsRoundTrip	TestJSONStreamAgrees
 json FastAgreesWithWriter	TestStdJSONLawsRun
-json FixesNameTheirText	TestStdJSONLooseLawsRun
 json HTMLEscaped	TestStdJSONLawsRun
 json IndentDecodesAsCompact	none
 json IndentIsFixpoint	none
@@ -598,15 +595,12 @@ json IndentWritesGoForm	none
 json InvalidBytesEscaped	TestStdJSONLawsRun
 json LineSeparatorsEscaped	TestStdJSONLawsRun
 json NestedRoundTrips	TestJSONFieldsAgree
-json NoFixMeansStrict	TestStdJSONLooseLawsRun
-json NoiseIsReported	TestStdJSONLooseLawsRun
 json NullableRoundTrips	TestJSONFieldsAgree
 json OptionalRoundTrips	TestJSONFieldsAgree
 json ParseNumIsOpened	TestJSONStreamAgrees
 json RawIsValue	TestJSONRawAgrees
 json RawReadsOneValue	TestJSONRawAgrees
 json RawRoundTrips	TestJSONRawAgrees
-json RepairIsIdempotent	TestStdJSONLooseLawsRun
 json RepairIsOnePass	none
 json RoundTrips	TestStdJSONLawsRun
 json StreamAgreesOnPieces	TestJSONStreamAgrees
@@ -614,7 +608,6 @@ json StreamAgreesWithDecode	TestJSONStreamAgrees
 json StreamFindsTagAnywhere	TestJSONStreamAgrees
 json StreamRoundTrips	TestJSONStreamAgrees
 json StreamSkipKeepsPlace	TestJSONStreamAgrees
-json StrictTextsAgree	TestStdJSONLooseLawsRun
 json StringBytesIsString	TestStdJSONLawsRun
 json StringBytesReadsString	TestStdJSONLawsRun
 json Text.PlainIsRaw	none
