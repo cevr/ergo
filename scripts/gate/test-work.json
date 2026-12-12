@@ -1012,8 +1012,6 @@
       "lowerer": 1,
       "typecheck": 6
     },
-    "TestSQLLaws": {},
-    "TestSQLTxOnlyInsideTransaction": {},
     "TestSameReportOnMisreportedBounds": {},
     "TestScalarLocalsAgree": {},
     "TestScheduleAgreesWithModel": {},
