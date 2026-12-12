@@ -41,10 +41,6 @@ var (
 	_ = declarePrograms("TestUIHostModel", testBuildProgram("stduihost", stdUIHostProbe))
 	_ = declarePrograms("TestUITextModel", testBuildProgram("stduitext", stdUITextProbe))
 	_ = declarePrograms("TestSyncLaws", testBuildProgram("synclaws", syncLawsProbe))
-	_ = declarePrograms("TestStdTimeLawsRun", testBuildProgram("stdtime", stdTimeLawsProbe))
-=======
-	_ = declarePrograms("TestStdTimeLawsRun", testBuildProgram("stdtime", stdTimeLawsProbe))
->>>>>>> origin/ember/off-go-std-sql-std-sql
 	_ = declarePrograms("TestExecLaws", testBuildProgram("execlaws", execLawsProbe))
 	_ = declarePrograms("TestNetLaws", testBuildProgram("netlaws", netLawsProbe))
 	_ = declarePrograms("TestNetUnixConfined", testBuildProgram("netunixconfined", netUnixConfinedProbe))
@@ -66,9 +62,6 @@ var (
 	_ = declarePrograms("TestStdTzLawsRun", testBuildProgram("stdtz", stdTzLawsProbe))
 	_ = declarePrograms("TestStdTzIanaLawsRun", testBuildProgram("stdtziana", stdIanaLawsProbe))
 	_ = declarePrograms("TestHostAuthorityRuns", entryProgram("hostAuthority", hostAuthorityProgram))
-=======
-	_ = declarePrograms("TestStdCacheLawsRun", testBuildProgram("stdcache", stdCacheLawsProbe))
->>>>>>> origin/ember/off-go-std-xml-std-xml
 	_ = declarePrograms("TestStdLogLawsRun", testBuildProgram("stdlog", stdLogLawsProbe))
 	_ = declarePrograms("TestStdLogMatchesSlog", entryProgram("logSlog", logSlogProgram))
 	_ = declarePrograms("TestStdActorLawsRun", testBuildProgram("stdactor", actorLawsProbe))
