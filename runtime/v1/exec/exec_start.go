@@ -920,15 +920,19 @@ func ExecHostRunningUnread(r *Running, text string, stderr bool) {
 	r.unread([]ExecChunk{{Text: text, Stderr: stderr}})
 }
 
-// ExecHostRunningWriteStdin is r.WriteStdin(data): kind 0, or 9 with the
-// failure's reason (ergo_exec_running_write_stdin gives kind 1 for no
-// writable pipe and kind 2 with the write's errno instead); and r's name.
+// ExecHostRunningWriteStdin is r.WriteStdin(data): kind 0, 1 when r has
+// no writable pipe (as ergo_exec_running_write_stdin gives it), or 9 with
+// any other failure's reason (the C primitive gives kind 2 and the
+// write's errno instead); and r's name.
 //
 //ergo:host
 //ergo:wait none
 func ExecHostRunningWriteStdin(r *Running, data string) (int, int, string, string) {
 	if err := r.WriteStdin(data); err != nil {
 		f := err.(ExecFailed)
+		if f.Reason == "process has no writable stdin pipe" {
+			return 1, 0, f.Name, ""
+		}
 		return 9, 0, f.Name, f.Reason
 	}
 	return 0, 0, r.name, ""
@@ -941,6 +945,9 @@ func ExecHostRunningWriteStdin(r *Running, data string) (int, int, string, strin
 func ExecHostRunningCloseStdin(r *Running) (int, int, string, string) {
 	if err := r.CloseStdin(); err != nil {
 		f := err.(ExecFailed)
+		if f.Reason == "process has no open stdin pipe" {
+			return 1, 0, f.Name, ""
+		}
 		return 9, 0, f.Name, f.Reason
 	}
 	return 0, 0, r.name, ""
