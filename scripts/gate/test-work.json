@@ -217,13 +217,6 @@
     "TestDefectReportNamesErgoCallSites": {},
     "TestDefects": {},
     "TestDenseFlatTableRegrowsOnce": {},
-    "TestDenseLowersFlat": {
-      "body": 9,
-      "lower": 1,
-      "lowerer": 1
-    },
-    "TestDensePutGrowsLinearly": {},
-    "TestDenseStringsCounts": {},
     "TestDispatchAgreesWithSeparate": {},
     "TestDispatcherMain": {},
     "TestDropGlueModel": {},

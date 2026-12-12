@@ -1,6 +1,8 @@
 import option
 import strings
 import maps
+import os
+import testing
 
 // Interner gives each distinct value of T one id, the id of its row: the
 // first Intern of a value puts it, and every later Intern of an equal
@@ -211,6 +213,60 @@ func settle(s mut Strings) {
 	s.text = strings.Join(parts, "")
 	s.tail = []string{}
 	s.pending = 0
+}
+
+// ShortTextWaitsToSettle: a text interned after the one string has
+// settled waits in the tail while the string holds more bytes than
+// the waiting texts together: settling joins the tail only once it
+// holds as many bytes as the string (Dense stores 4).
+law ShortTextWaitsToSettle(k int) {
+	let n = (k%40+40)%40 + 40
+	let mut long = ""
+	for _ in 0..n {
+		long = long + "a"
+	}
+	let mut s = NewStrings()
+	let first = s.InternText(long)
+	let id = s.InternText("b")
+	Text(s, first) == long && Text(s, id) == "b" && s.text == long && s.tail.Len() == 1 && s.pending == 1
+}
+
+// countedAllocs is the heap counter of the test's ambient, the
+// counter SettleSpansAllocBound counts a settle with.
+let countedAllocs = context needs os.TestAmbient { testing.Allocs: testing.NewAllocCounter() }
+
+// SettleSpansAllocBound: settling appends each waiting text's two
+// offsets one statement each, in amortized constant space: the
+// InternText that joins a tail of thirty texts settles it with a
+// bounded number of allocations, where a chained Append copies the
+// spans on every text and allocates once per text (Dense stores 4).
+test SettleSpansAllocBound {
+	let mut long = ""
+	for _ in 0..80 {
+		long = long + "a"
+	}
+	let mut words = []string{}
+	for i in 0..40 {
+		words = words.Append("w\(i)")
+	}
+	let mut s = NewStrings()
+	let _ = s.InternText(long)
+	let mut trigger = ""
+	for w in words {
+		if trigger == "" && s.pending+w.Len() >= s.text.Len() {
+			trigger = w
+		} else if trigger == "" {
+			let _ = s.InternText(w)
+		}
+	}
+	let prepared = s
+	with countedAllocs {
+		assert trigger != ""
+		assert testing.Allocs.PerRun(10, func() {
+			let mut t = prepared
+			let _ = t.InternText(trigger)
+		}) <= 25
+	}
 }
 
 // InternText is the id of text: the id an equal text was given before, or

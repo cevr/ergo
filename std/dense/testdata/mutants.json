@@ -1,0 +1,85 @@
+{
+  "about": "Mutants of std dense, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "dense-put-copies",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "\tt.rows = t.rows.Append(v)\n",
+      "to": "\tlet mut c = []T{}\n\tfor r in t.rows {\n\t\tc = c.Append(r)\n\t}\n\tt.rows = c.Append(v)\n",
+      "rule": "Put appends in amortized constant space (Dense stores 4): a Put that copies the table grows quadratically.",
+      "anchor": {
+        "tests": [
+          "std/dense:law:PutWithRoomKeepsIt"
+        ]
+      },
+      "killers": [
+        "std/dense:law:PutWithRoomKeepsIt"
+      ]
+    },
+    {
+      "name": "dense-at-through-get",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "func At[T](t Table[T], id ID[T]) T { t.rows[int(id.n)] }",
+      "to": "func At[T](t Table[T], id ID[T]) T {\n\tmatch Get(t, id) {\n\tcase Some[T] as v:\n\t\tv.Value\n\tcase None:\n\t\tUnreachable(\"past the end\")\n\t}\n}",
+      "rule": "At lowers to a slice index with no call (Dense stores 4).",
+      "anchor": {
+        "tests": [
+          "std/dense:law:AtPastEndIsIndexDefect"
+        ]
+      },
+      "killers": [
+        "std/dense:law:AtPastEndIsIndexDefect"
+      ]
+    },
+    {
+      "name": "dense-strings-spans-chained",
+      "origin": "wf10 DN2",
+      "file": "std/dense/intern.ergo",
+      "from": "\t\ts.spans = s.spans.Append(uint32(start))\n\t\ts.spans = s.spans.Append(uint32(start + t.Len()))\n",
+      "to": "\t\tlet mut copied = []uint32{}\n\t\tfor x in s.spans {\n\t\t\tcopied = copied.Append(x)\n\t\t}\n\t\tcopied = copied.Append(uint32(start))\n\t\tcopied = copied.Append(uint32(start + t.Len()))\n\t\ts.spans = copied\n",
+      "rule": "Settling appends its offsets in amortized constant space; a chained Append copies the offsets each time (Dense stores 4).",
+      "anchor": {
+        "tests": [
+          "std/dense:SettleSpansAllocBound"
+        ]
+      },
+      "killers": [
+        "std/dense:SettleSpansAllocBound"
+      ]
+    },
+    {
+      "name": "dense-strings-settles-every-text",
+      "origin": "wf10 DN2",
+      "file": "std/dense/intern.ergo",
+      "from": "\tif s.pending > 0 && s.pending >= s.text.Len() {\n",
+      "to": "\tif s.pending > 0 {\n",
+      "rule": "Waiting texts are joined onto the one string only when they hold as many bytes as it, so each byte is copied a bounded number of times (Dense stores 4).",
+      "anchor": {
+        "tests": [
+          "std/dense:law:ShortTextWaitsToSettle"
+        ]
+      },
+      "killers": [
+        "std/dense:law:ShortTextWaitsToSettle"
+      ]
+    },
+    {
+      "name": "dense-flat-grows",
+      "origin": "wf10 SL2b",
+      "file": "std/dense/dense.ergo",
+      "from": "\tif grows && (room(t.rows) > int(limit) || (n > 1 && room(t.rows) == n+1)) {",
+      "to": "\tif grows && room(t.rows) > int(limit) {",
+      "rule": "A table of rows of no size takes room for every id once, so Put does not grow a slice per row (Dense stores 4).",
+      "anchor": {
+        "tests": [
+          "std/dense:law:FlatRowsTakeRoomOnce"
+        ]
+      },
+      "killers": [
+        "std/dense:law:FlatRowsTakeRoomOnce"
+      ]
+    }
+  ]
+}

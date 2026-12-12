@@ -28,6 +28,8 @@ import core
 import option
 import slices
 import maps
+import strings
+import task
 
 // ID is the id of a row of a store of K: four bytes, no pointer. IDs
 // compare with ==, in the order the rows were put.
@@ -203,6 +205,24 @@ law PutKeepsOthers(xs []int, v int) {
 	ok
 }
 
+// PutWithRoomKeepsIt: a Put into a table with room left appends in
+// place — the room is still the room the table was made with — so Put
+// copies no row (amortized constant space, Dense stores 4).
+law PutWithRoomKeepsIt(k int, c int, v int) {
+	let held = Reserve((c%64+64)%64 + 16) catch {
+	case Capacity:
+		return false
+	}
+	let mut t = WithCap[int](held)
+	let n = (k%8 + 8) % 8
+	let mut ok = true
+	for i in 0..n {
+		let id = t.Put(v + i)
+		ok = ok && At(t, id) == v+i
+	}
+	ok && room(Rows(t)) == (c%64+64)%64+16
+}
+
 // room is Go's cap (an extern of Go's builtin, OPT4b).
 extern go cap func room[T](xs []T) int
 
@@ -229,8 +249,44 @@ law FlatRowsKeepIDs(k int, c int) {
 	ok && Rows(a).Len() == n && Rows(b).Len() == n
 }
 
+// FlatRowsTakeRoomOnce: a table of rows of no size takes room for
+// every id once, at its third Put, so no later Put grows its slice:
+// after three or more Puts its room is the limit (Dense stores 4).
+law FlatRowsTakeRoomOnce(k int) {
+	let n = (k%300 + 300) % 300
+	let mut t = New[flat]()
+	for _ in 0..n {
+		let _ = t.Put(flat)
+	}
+	Len(t) == n && (n < 3 || room(Rows(t)) == int(limit))
+}
+
 // At is the row id names. An id past the end is a defect.
 func At[T](t Table[T], id ID[T]) T { t.rows[int(id.n)] }
+
+// AtPastEndIsIndexDefect: At past the end defects as a slice index
+// does: the defect's text is the index's own, not a checked route
+// through Get's (Dense stores 4: At is one slice index, with no call).
+law AtPastEndIsIndexDefect(k int, m int) {
+	let n = (k%16 + 16) % 16
+	let extra = (m%4 + 4) % 4
+	let mut t = New[int]()
+	for i in 0..n {
+		let _ = t.Put(i)
+	}
+	let mut longer = New[int]()
+	let mut ids = []ID[int]{}
+	for i in 0..n+extra+1 {
+		ids = ids.Append(longer.Put(i))
+	}
+	let ended = task.Go() { At(t, ids[n+extra]) }
+	match task.ExitOf(ended) {
+	case task.Defected as d:
+		strings.Contains(d.Reason, "index out of range")
+	case _:
+		false
+	}
+}
 
 // Get is the row id names, or None for an id past the end: for an id
 // that came from outside, such as a decoded one.
