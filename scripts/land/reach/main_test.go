@@ -129,7 +129,7 @@ func TestReachTableAndImporterClosure(t *testing.T) {
 	out := reachOutput(t, dir, "-diff", base+".."+head)
 	got := lines(out)
 	want := []string{
-		scope8 + "go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front",
+		scope8 + "bin/ergo test --run emitCopiesCount.EmitCopiesNoContext ./compiler/nb2/emit",
 		scope24 + "go test -count=1 -timeout 1800s -run '^(TestNb2FbSharesItsPackage|TestNb2FbTransitiveCloneReach)$' ./internal/selfhostcheck",
 		scope8 + "go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib",
 		scope8 + "go run ./scripts/examples -modules git",
@@ -145,7 +145,7 @@ func TestReachTableAndImporterClosure(t *testing.T) {
 			t.Errorf("missing check %q in:\n%s", w, out)
 		}
 	}
-	if n := strings.Count(out, "TestNb2EmitCopiesNoContext"); n != 1 {
+	if n := strings.Count(out, "emitCopiesCount.EmitCopiesNoContext"); n != 1 {
 		t.Errorf("the emit guard is emitted %d times, want once:\n%s", n, out)
 	}
 	if n := strings.Count(out, "CI=1 bin/ergo check compiler/nb2/emit\n"); n != 1 {
@@ -260,7 +260,7 @@ func TestRecheckSkipsDisjointLanding(t *testing.T) {
 	emitHead := commit(t, dir, "emit-head")
 	emitLanded := landed("emit-landed", "compiler/nb2/emit/e.ergo", "func E() int { 2 }\n")
 	out = reachOutput(t, dir, "-recheck", "-head-diff", base+".."+emitHead, "-landed-diff", base+".."+emitLanded)
-	if !strings.Contains(out, "TestNb2EmitCopiesNoContext") {
+	if !strings.Contains(out, "emitCopiesCount.EmitCopiesNoContext") {
 		t.Errorf("the landed diff reaches the emit guard but the intersection has no guard:\n%s", out)
 	}
 	otherGuard := landed("other-guard-landed", "compiler/nb2/fromcheck/f.ergo", "func F() int { 1 }\n")
