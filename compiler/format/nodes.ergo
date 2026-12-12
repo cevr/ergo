@@ -470,6 +470,28 @@ law FieldModesRoundTrip(n int) {
 	got == want && CheckLaws(src) == "ok\n"
 }
 
+// FactClausesRoundTrip: a signature's fact clauses print as written --
+// given and gives on a function, fails and defects before given, keeps
+// with and without a when guard, on an extern function, on operation
+// members, on a function type and a function type's parameter, on a
+// function literal, and after implements -- so each drawn source formats
+// to itself and every source law holds. The words given, gives, keeps and
+// when as ordinary identifiers in a parameter list and a clause condition
+// stay identifiers.
+law FactClausesRoundTrip(n int) {
+	let src = if n%4 == 0 {
+		"func At[T](xs []T, i int) T given InRange(xs, i) gives it == xs[i] {\n\txs[i]\n}\n"
+	} else if n%4 == 1 {
+		"func Free[T](a mut Of[T], r Ref[T]) T fails Stale defects given Valid(*a) keeps Live(*a, x) when x != r {\n\ttry pop(a, r)\n}\n\nfunc Update[T](a mut Of[T], r Ref[T], f func(v mut T)) fails Stale keeps Live(*a, _) {\n\ttry apply(a, r, f)\n}\n"
+	} else if n%4 == 2 {
+		"extern go strings.ToUpper func Upper(s string) string given len(s) >= 0 gives len(it) == len(s)\n\ntype Queue {\n\tPop() int fails Empty given Len() > 0,\n\tPush(v int) gives Len() > 0,\n}\n\ntype Filter func(x int) bool given x >= 0\n\ntype Holder {\n\tCheck func(a int) int given a > 0,\n}\n\nfunc use(f func(int) given _ >= 0) func() gives true {\n\tlet g = func(x int) int given x > 0 gives it > 0 { x }\n\t_ = g\n\tfunc() gives true {}\n}\n\nfunc Impl(a int) int keeps Valid(a) when a > 0 implements Marker {\n\ta\n}\n"
+	} else {
+		"func MatchPoint(p Point, given int, when bool) bool given p == (Point{X: 1}) keeps when && given > 0 {\n\twhen && given > 0\n}\n"
+	}
+	let got = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == src && CheckLaws(src) == "ok\n"
+}
+
 func signature(p mut Printer, ft dense.ID[syntax.Node]) {
 	let x = syntax.FuncTypeOf(p.P.Tree, ft)
 	if some(x.TypeParams) {

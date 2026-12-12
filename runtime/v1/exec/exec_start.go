@@ -748,7 +748,6 @@ func execStartCore(t *rt.Task, root string, name string, args []string, env map[
 	if err != nil {
 		return fail(execErr(name, err))
 	}
-	cmd.WaitDelay = execWaitDelay
 	v1.FlushStdout() // the child starts after what was printed (stdlib.md io 11)
 	child, err := execBegin(cmd, root)
 	if inR != nil {

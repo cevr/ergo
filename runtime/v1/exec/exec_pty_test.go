@@ -833,3 +833,85 @@ func TestPollDetachedOfAnEndedChildIsItsExit(t *testing.T) {
 		t.Fatal("poll of an ended child did not answer after its record")
 	}
 }
+
+// TestPollDetachedDoesNotWaitForDescendantHoldingStdin: a detached
+// program, from Spawn or from a Detach of a Running, that was given more
+// standard input than a pipe holds and ends without reading it while a
+// descendant holds that input open, is Exited to a poll once it has
+// ended, as ergo_exec_poll_detached answers. Bug (2026-12-11, planner H):
+// os/exec copied the text through its own goroutine, which cmd.Wait
+// awaited after the kernel's reap, so the exit's record waited for the
+// descendant (with no bound for Spawn, and WaitDelay for Detach) and a
+// poll, a wait none call, blocked behind it. It kills
+// exec-spawn-reap-waits-for-stdin-holder. A Go test because it drives the
+// Go host adapter's reap of a real child process; no Ergo test reaches it.
+func TestPollDetachedDoesNotWaitForDescendantHoldingStdin(t *testing.T) {
+	env := map[string]string{"PATH": "/bin:/usr/bin"}
+	stdin := strings.Repeat("x", 1<<20) // more than a pipe holds: the feed blocks
+	// The descendant holds the input and waits for a reader of hold; the
+	// program ends once it may (ExecSpawn's at once).
+	hold := func(t *testing.T, dir string) string {
+		p := filepath.Join(dir, "hold")
+		if err := syscall.Mkfifo(p, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	release := func(t *testing.T, p string) {
+		t.Cleanup(func() { _, _ = os.ReadFile(p) }) // the descendant writes and ends
+	}
+	polled := func(t *testing.T, pid int, start int64) {
+		t.Helper()
+		if !testwait.Until(t, func() bool { return !execRunning(pid, start) }) {
+			t.Fatalf("program %d has not ended", pid)
+		}
+		type outcome struct {
+			kind, status, signal int
+			err                  error
+		}
+		got := make(chan outcome, 1)
+		go func() {
+			kind, status, signal, _, _, err := ExecPollDetached(pid, start)
+			got <- outcome{kind, status, signal, err}
+		}()
+		select {
+		case o := <-got:
+			if o.kind != execOutcomeExited || o.status != 0 || o.signal != 0 || o.err != nil {
+				t.Fatalf("poll of the ended program = O %d %d %d, %v; want O 1 0 0", o.kind, o.status, o.signal, o.err)
+			}
+		case <-testwait.After(t):
+			t.Fatal("the poll of an ended program waits for the descendant that holds its stdin")
+		}
+	}
+	t.Run("spawn", func(t *testing.T) {
+		h := hold(t, t.TempDir())
+		d, err := ExecSpawn(rt.Root("spawn"), "sh", []string{"-c", `exec 3<&0; { echo > "$1"; } <&3 3<&- & exit 0`, "sh", h}, env, "", stdin, execDiscard, "", false, execDiscard, "", false)
+		if err != nil {
+			t.Fatalf("ExecSpawn: %v", err)
+		}
+		release(t, h)
+		polled(t, d.Pid, d.Start)
+	})
+	t.Run("detach", func(t *testing.T) {
+		dir := t.TempDir()
+		h, gate := hold(t, dir), filepath.Join(dir, "gate")
+		if err := syscall.Mkfifo(gate, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		root := rt.Root("detach")
+		r, err := ExecStart(root, "sh", []string{"-c", `exec 3<&0; { echo > "$1"; } <&3 3<&- & exec cat "$2" > /dev/null`, "sh", h, gate}, env, "", stdin, 0, execDiscard, "", false, execDiscard, "", false)
+		if err != nil {
+			t.Fatalf("ExecStart: %v", err)
+		}
+		release(t, h)
+		dr, err := r.Detach()
+		if err != nil {
+			t.Fatalf("Detach: %v", err)
+		}
+		r.Close(root)
+		if err := os.WriteFile(gate, nil, 0o600); err != nil { // opens the gate: the program ends
+			t.Fatal(err)
+		}
+		polled(t, dr.info.Pid, dr.info.Start)
+	})
+}
