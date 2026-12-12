@@ -161,6 +161,95 @@ func NewIndex(text string) Index {
 	Index{positions: positions, valid: valid}
 }
 
+// indexPieces are the texts an index law joins into its inputs: every line
+// ending, runes of every UTF-8 width (one outside the BMP), and invalid
+// bytes (a lone continuation, a truncated sequence).
+let indexPieces = []string{"a", "z", " ", "\n", "\r", "\r\n", "é", "€", "𝄞", "\x80", "\xe2\x82", "\t", "ok"}
+
+// indexMix is a text of pieces around s, with a CRLF and a lone CR after it,
+// so every case crosses a CRLF.
+func indexMix(s string, k int) string {
+	let mut t = indexPieces[((k%indexPieces.Len())+indexPieces.Len())%indexPieces.Len()]
+	t = t + s + indexPieces[((k/3%indexPieces.Len())+indexPieces.Len())%indexPieces.Len()]
+	t + "\r\n" + s + "\r"
+}
+
+// byteScanPosition is the position of byte offset in text, found the naive
+// way: walk the bytes from the start, counting one line per line ending (a
+// CRLF is one) and one UTF-16 unit per rune, two outside the BMP. ok is
+// false when offset falls inside a rune or between a CR and its LF, where
+// NewIndex has no position.
+func byteScanPosition(text string, offset int) (Position, bool) {
+	let n = text.Len()
+	let mut line = 0
+	let mut character = 0
+	let mut i = 0
+	for i < offset {
+		if i+1 < n && text[i] == '\r' && text[i+1] == '\n' {
+			i += 2
+			line += 1
+			character = 0
+		} else if text[i] == '\n' || text[i] == '\r' {
+			i += 1
+			line += 1
+			character = 0
+		} else {
+			let end = if i+4 < n { i + 4 } else { n }
+			let d = utf8.DecodeRuneInString(strings.Slice(text, i, end))
+			i += d.Size
+			character += if d.Rune > 0xFFFF { 2 } else { 1 }
+		}
+	}
+	if i == offset {
+		(Position{Line: line, Character: character}, true)
+	} else {
+		(origin(), false)
+	}
+}
+
+// scanRow is byteScanPosition's answer at every offset of text, one field per
+// offset: "line:character" when the offset has a position and "-" when it has
+// none.
+func scanRow(text string) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..text.Len()+1 {
+		let (p, ok) = byteScanPosition(text, i)
+		if ok {
+			b.WriteString(" \(p.Line):\(p.Character)")
+		} else {
+			b.WriteString(" -")
+		}
+	}
+	b.String()
+}
+
+// indexRow is x in scanRow's shape, so one assert prints both rows.
+func indexRow(x Index) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..x.positions.Len() {
+		if x.valid[i] {
+			let p = x.positions[i]
+			b.WriteString(" \(p.Line):\(p.Character)")
+		} else {
+			b.WriteString(" -")
+		}
+	}
+	b.String()
+}
+
+// NewIndexAgreesWithByteScan: a byte scan that counts a CRLF as one line
+// ending finds the same position at every offset of a text of every line
+// ending, every UTF-8 width and invalid bytes, and the same offsets with no
+// position (inside a rune, between a CR and its LF).
+//
+// Mutant it alone catches: testdata/mutants.json's report-crlf-two-lines
+// (NewIndex counting the LF of a CRLF as a second line ending).
+law NewIndexAgreesWithByteScan(s string, k int) {
+	let t = indexMix(s, k)
+	assert indexRow(NewIndex(t)) == scanRow(t)
+	true
+}
+
 // position is the LSP position of a byte offset. An offset between the CR
 // and LF of a CRLF, where a lexer span may end, is put at the end of the
 // line before the CR.

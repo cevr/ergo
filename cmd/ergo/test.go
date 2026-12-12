@@ -380,7 +380,8 @@ func runTestBinaryIO(opts fileOptions, l loaded, tc build.Toolchain, binary stri
 	// The law runs whose verdict the store holds at this seed and budget
 	// print it "(cached)" and do not run (lawcache); an explored run
 	// takes none, since it runs under another scheduler.
-	storedCases, err := loadStoredCasesForPkg(opts.file, l.analysis.Root().Package)
+	root := l.analysis.Root()
+	storedCases, err := loadStoredCasesForPkg(opts.file, root.Path, root.Package)
 	if err != nil {
 		return err
 	}
@@ -474,7 +475,7 @@ func runTestBinaryIO(opts fileOptions, l loaded, tc build.Toolchain, binary stri
 	verdicts.Record(out.String())
 	if len(tapes.recorded) > 0 {
 		ledgerWriteMu.Lock()
-		rerr := recordRefutedTapes(opts.file, l.analysis.Root().Package, tapes.recorded)
+		rerr := recordRefutedTapes(opts.file, root.Path, root.Package, tapes.recorded)
 		ledgerWriteMu.Unlock()
 		if rerr != nil && err == nil {
 			err = rerr

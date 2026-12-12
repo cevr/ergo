@@ -97,7 +97,7 @@
       "file": "modules/cells/host/host.ergo",
       "from": "\tfor op in ops {\n\t\tapply(h, op)\n\t}\n",
       "to": "\tfor op in ops {\n\t\tapply(h, op)\n\t\tdraw(h)\n\t}\n",
-      "rule": "PatchIsOneFrame (NS6 item 3's mutant): a frame after each op of a patch; the fake terminal's log holds more frames than patches.",
+      "rule": "PatchIsOneFrame (NS6 item 3's mutant): a frame after each op of a patch; the Script's writes hold more frames than patches.",
       "anchor": {
         "tests": [
           "examples:modules/cells",

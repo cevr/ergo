@@ -113,6 +113,13 @@ func Pace() {
 	newPacer(floor, nil).cycle()
 }
 
+// OwnPace, when not nil, runs once, at the pacer's stop for a percent the
+// program set itself (cycle): the program has chosen its own collector
+// policy, as GOGC in its environment would, so the runtime gives back the
+// rest of its heap floor. Only runtime/v1 sets it, before Main, to release
+// its ballast; rt cannot import runtime/v1.
+var OwnPace func()
+
 // pacer recomputes the GC percent after each cycle: a finalizer on a
 // sentinel object runs once the cycle that finds the sentinel unreachable
 // has swept it, and arms the next sentinel (a finalizer, not
@@ -158,6 +165,9 @@ func (p *pacer) cycle() {
 	if old := gcPercent(want); p.set != -2 && int64(old) != p.set {
 		gcPercent(old)
 		p.stopped.Store(true)
+		if OwnPace != nil {
+			OwnPace()
+		}
 		if p.observe != nil {
 			p.observe(cycles, old, false)
 		}

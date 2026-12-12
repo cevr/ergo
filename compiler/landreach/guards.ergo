@@ -185,18 +185,6 @@ func ScopeLine(line string) string {
 	"systemd-run --user --scope -q -p MemoryMax=" + mem + " -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 " + line
 }
 
-// ShellQuote is the Go shellQuote: s unchanged unless it holds a
-// character sh treats specially.
-func ShellQuote(s string) string {
-	if s == "" {
-		return "''"
-	}
-	if strings.IndexAny(s, " \t\"'\\$%;|&<>#~*?[](){}!") < 0 {
-		return s
-	}
-	"'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
-}
-
 // matchIs is MatchGuard(glob, p) == (wantOK, wantCap).
 func matchIs(glob string, p string, wantOK bool, wantCap string) bool {
 	let (ok, capture) = MatchGuard(Guard{Glob: glob, Cmd: ""}, p)
@@ -489,25 +477,25 @@ law GuardGlobsCaptureAndScopeAsReach(seed uint64) {
 	if ScopeLine(ScopeLine("go test ./foo")) != pre {
 		return false
 	}
-	if ShellQuote("") != "''" {
+	if strings.ShellQuote("") != "''" {
 		return false
 	}
-	if ShellQuote("abc-1/x.y") != "abc-1/x.y" {
+	if strings.ShellQuote("abc-1/x.y") != "abc-1/x.y" {
 		return false
 	}
-	if ShellQuote("a b") != "'a b'" {
+	if strings.ShellQuote("a b") != "'a b'" {
 		return false
 	}
-	if ShellQuote("a;b") != "'a;b'" {
+	if strings.ShellQuote("a;b") != "'a;b'" {
 		return false
 	}
-	if ShellQuote("a*b") != "'a*b'" {
+	if strings.ShellQuote("a*b") != "'a*b'" {
 		return false
 	}
-	if ShellQuote("a'b") != "'"+"a"+"'\\''"+"b"+"'" {
+	if strings.ShellQuote("a'b") != "'"+"a"+"'\\''"+"b"+"'" {
 		return false
 	}
-	if ShellQuote("$HOME") != "'$HOME'" {
+	if strings.ShellQuote("$HOME") != "'$HOME'" {
 		return false
 	}
 	true

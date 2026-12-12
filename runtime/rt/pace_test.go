@@ -136,7 +136,8 @@ func checkPaceCase(c paceCase) (why, branch string) {
 // cleanup that runs after each cycle, the metrics it reads and the
 // percent it sets.
 //
-// Mutants: pace-not-rearmed, pace-overrides-program-percent.
+// Mutants: pace-not-rearmed, pace-overrides-program-percent,
+// pace-stop-keeps-the-floor (the stop runs OwnPace once).
 func TestPaceFollowsTheCycles(t *testing.T) {
 	old := debug.SetGCPercent(basePercent)
 	defer debug.SetGCPercent(old)
@@ -151,6 +152,10 @@ func TestPaceFollowsTheCycles(t *testing.T) {
 		decisions <- decision{cycles, percent, on}
 	})
 	defer p.stop()
+	owned := 0
+	savedOwn := OwnPace
+	OwnPace = func() { owned++ }
+	defer func() { OwnPace = savedOwn }()
 	p.cycle()
 	<-decisions
 	// next forces a cycle and waits for the first pacer decision made
@@ -201,6 +206,9 @@ func TestPaceFollowsTheCycles(t *testing.T) {
 	debug.SetGCPercent(300)
 	if d := next(); d.on || d.percent != 300 {
 		t.Fatalf("after the program set 300: decision %+v, want the pacing stopped", d)
+	}
+	if owned != 1 {
+		t.Fatalf("the pacer's stop for the program's own percent ran OwnPace %d times, want once", owned)
 	}
 	if got := debug.SetGCPercent(basePercent); got != 300 {
 		t.Fatalf("the pacer changed the program's percent 300 to %d", got)

@@ -127,6 +127,16 @@ typedef struct ErgoSchedConfig {
     /* ERGO_PIN_NONE (the default, and the tests'), or ERGO_PIN_CORES:
        worker i runs on the i-th CPU of the process's affinity mask. */
     uint32_t pin;
+    /* The root fiber's stack, a region the caller mapped: its low end and
+       size (NULL: a pooled slot, as every other fiber's). The root's record
+       sits at its top and the region never goes to the pool. */
+    uint8_t *root_stack;
+    size_t root_stack_size;
+    /* The bytes above a fiber stack's low end where its limit sits (0:
+       ERGO_STACK_RED_ZONE, the frozen lowering's red zone; nb2's code calls
+       runtime C below its limit, so its programs give ergo_stack.c's
+       margin). */
+    size_t stack_margin;
 } ErgoSchedConfig;
 
 enum { ERGO_PIN_NONE = 0, ERGO_PIN_CORES = 1 };

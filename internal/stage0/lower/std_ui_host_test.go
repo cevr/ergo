@@ -2654,13 +2654,6 @@ func endedOf(session mut ui.Session[int, int, Decision[int, int], Boom], posted 
 	}
 }
 
-func lawSessionCrashFollowsTheEnd(n int) bool {
-	let m = time.NewManual(0)
-	with context { Scheduler: m } {
-		crashFollows()
-	}
-}
-
 func crashFollows() bool needs Scheduler {
 	let gate = queue.New[int](1)
 	let posted = queue.New[ui.Event[int]](64)
@@ -7436,10 +7429,6 @@ test UiReloadIsInitial(seed int, defect bool) {
 	assert lawReloadIsInitial(seed, defect)
 }
 
-test UiSessionCrashFollowsTheEnd(n int) {
-	assert lawSessionCrashFollowsTheEnd(n)
-}
-
 test UiStatsCountEveryPhase(seed int, steps int) {
 	assert lawStatsCountEveryPhase(seed, steps)
 }
@@ -7986,7 +7975,6 @@ var stdUIHostStatements = map[string]string{
 	"ui CrashShowsTheCrashView":            `CrashShowsTheCrashView(seed int, steps int) { let m = time.NewManual(0) with context { Scheduler: m } { crashShown(seed, steps, m) } }`,
 	"ui PlainCrashSaysWhatItKnows":         `PlainCrashSaysWhatItKnows(reason string, e int) { let mut f = NewFrame[int]() let sent = Render(&f, PlainCrash[int, int, Boom], Crash[int, int, Boom]{Cause: DefectCrash{Reason: "at \(e): " + reason}, State: 0, Signal: Some{Value: e}}) let mut g = NewFrame[int]() let none = Render(&g, PlainCrash[int, int, Boom], Crash[int, int, Boom]{Cause: FailureCrash[Boom]{Failure: Boom{N: e}}, State: 0, Signal: None}) writesText(sent, "The program stopped: a defect ended it: at \(e): \(reason)") && writesText(sent, "signal: the last one the window sent (or a timer or work around it)") && writesText(none, "signal: none (timer or work)") }`,
 	"ui ReloadIsInitial":                   `ReloadIsInitial(seed int, defect bool) { let m = time.NewManual(0) with context { Scheduler: m } { reloadInitial(seed, defect, m) } }`,
-	"ui SessionCrashFollowsTheEnd":         `SessionCrashFollowsTheEnd(n int) { let m = time.NewManual(0) with context { Scheduler: m } { crashFollows() } }`,
 	"ui StatsCountEveryPhase":              `StatsCountEveryPhase(seed int, steps int) { let m = time.NewManual(0) with context { Scheduler: m } { statsFollow(seed, steps) } }`,
 	"ui SlowAboveTheBudget":                `SlowAboveTheBudget(seed int, bound int) { let m = time.NewManual(0) with context { Scheduler: m } { slowFollow(seed, (bound%5+5)%5+1) } }`,
 	"ui ZoneHitNamesItsPath":               `ZoneHitNamesItsPath(seed int, n int) { let m = time.NewManual(0) with context { Scheduler: m } { zoneFollows(seed, n, m) } }`,

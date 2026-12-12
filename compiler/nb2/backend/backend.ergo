@@ -11,7 +11,7 @@ import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/syntax
-import compiler/testexec
+import compiler/testplan
 import option
 import strings
 
@@ -117,8 +117,8 @@ func Test(d Direct, prog load.Program, root string, externs string, filter strin
 }
 
 func testDirect(prog load.Program, root string, externs string, filter string, runner TestRunner) Tested fails Refused {
-	let keep = testexec.CompileRegex("-k", filter) catch {
-	case testexec.PatternError as e:
+	let keep = testplan.CompileRegex("-k", filter) catch {
+	case testplan.PatternError as e:
 		return Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
 	}
 	let cases = try runner.Judge(prog, root, externs)
@@ -128,7 +128,7 @@ func testDirect(prog load.Program, root string, externs string, filter string, r
 	let mut failed = 0
 	let mut refused = 0
 	for c in cases {
-		if filter != "" && !testexec.MatchRegex(keep, c.Name) && !testexec.MatchRegex(keep, c.Label) {
+		if filter != "" && !testplan.MatchRegex(keep, c.Name) && !testplan.MatchRegex(keep, c.Label) {
 			continue
 		}
 		total = total + 1

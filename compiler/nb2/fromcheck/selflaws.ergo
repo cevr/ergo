@@ -1,7 +1,14 @@
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
+import maps
 import option
 import strings
 
@@ -97,7 +104,7 @@ func paramMemberCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Ca
 		return refuse("generic: constraint member \(name) of a type parameter lowered at no instance")
 	}
 	let ct = fb.subst[i]
-	let (at, fi) = try memberFunc(pb, ct, name)
+	let (at, fi, fArgs) = try memberFunc(pb, ct, name)
 	let cd = try typedAt(pb, at)
 	let ops = store.OperandsOf(cd.S, cd.K.Fns[fi].Sig)
 	let np = ops.Len() - 3
@@ -112,30 +119,36 @@ func paramMemberCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Ca
 	let mut args = []int{}
 	for j in 0..np {
 		let an = if j == 0 { se.X } else { syntax.Item(tr, ce.Args, j-1) }
-		let pt = try typeIn(pb, at, ops[j], []int{})
+		let pt = try typeIn(pb, at, ops[j], fArgs)
 		args = args.Append(if store.KindOfType(cd.S, ops[j]) == store.KPointer { try mutPlace(pb, fb, an) } else { try exprTo(pb, fb, an, pt) })
 	}
-	let rt = try typeIn(pb, at, ops[np], []int{})
-	let failset = try failsOf(pb, at, ops[np+1], []int{})
-	let r = try funcRef(pb, at, fi, []int{})
+	let rt = try typeIn(pb, at, ops[np], fArgs)
+	let failset = try failsOf(pb, at, ops[np+1], fArgs)
+	let r = try funcRef(pb, at, fi, fArgs)
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
 	option.Some{Value: d}
 }
 
 // memberFunc is the function name of the package that declares the mir
-// type ct whose first parameter is ct (or mut ct): its package and index.
-func memberFunc(pb mut Pb, ct int, name string) (int, int) fails Refused {
+// type ct whose first parameter is ct (or mut ct): its package, its index
+// and its type arguments. A generic function is taken at an instance ct
+// of a generic named type (Compare[T](_ Natural[T], …) at Natural[int]):
+// its first parameter's arguments that are its type parameters bind them
+// to ct's (pb.instArgs), as the checker binds a method's receiver.
+func memberFunc(pb mut Pb, ct int, name string) (int, int, []int) fails Refused {
 	let ty = pb.tab.Types[ct]
 	let key = if strings.HasPrefix(ty.Key, "exit:") { ty.Key[5:ty.Key.Len()] } else { ty.Key }
-	let dot = strings.LastIndex(key, ".")
-	if dot < 0 || strings.Contains(key, "[") {
+	let (base, _) = strings.CutOrAll(key, "[")
+	let dot = strings.LastIndex(base, ".")
+	if dot < 0 {
 		return refuse("call: constraint member \(name) of \(ty.Name), a type no package declares as a plain named type")
 	}
-	let at = try pkgIndex(pb, key[0:dot])
+	let at = try pkgIndex(pb, base[0:dot])
 	let cd = try typedAt(pb, at)
+	let ctArgs = maps.GetOr(pb.instArgs, ct, []int{})
 	for fi, cf in cd.K.Fns {
-		if syntax.NameText(cd.K.Parsed[cf.File], cf.Name) != name || typeParamCount(cd, cf) > 0 {
+		if syntax.NameText(cd.K.Parsed[cf.File], cf.Name) != name {
 			continue
 		}
 		if store.KindOfType(cd.S, cf.Sig) != store.KSig {
@@ -145,13 +158,135 @@ func memberFunc(pb mut Pb, ct int, name string) (int, int) fails Refused {
 		if ops.Len() < 4 {
 			continue
 		}
-		let p0 = typeIn(pb, at, ops[0], []int{}) catch {
-		case Refused:
+		let n = typeParamCount(cd, cf)
+		if n == 0 {
+			let p0 = typeIn(pb, at, ops[0], []int{}) catch {
+			case Refused:
+				continue
+			}
+			if p0 == ct {
+				return (at, fi, []int{})
+			}
 			continue
 		}
-		if p0 == ct {
-			return (at, fi)
+		match receiverArgs(cd.S, ops[0], ctArgs, n) {
+		case option.Some as fa:
+			let p0 = typeIn(pb, at, fa.Value.Node, fa.Value.Args) catch {
+			case Refused:
+				continue
+			}
+			if p0 == ct {
+				return (at, fi, fa.Value.Args)
+			}
+		case option.None:
 		}
 	}
 	refuse("call: \(ty.Name) has no function \(name) taking it first")
+}
+
+// boundRecv is a generic member function's receiver type node (its first
+// parameter, mut or own taken off) and the type arguments it binds.
+type boundRecv { Node dense.ID[store.TKey], Args []int }
+
+// receiverArgs is the n type arguments a generic function whose first
+// parameter is p0 takes at a receiver of instance arguments ctArgs: the
+// instance's j-th argument for each type parameter p0's j-th operand is.
+// None when p0 is no instance of ctArgs' arity or leaves a parameter
+// unbound.
+func receiverArgs(s store.Store, p0 dense.ID[store.TKey], ctArgs []int, n int) option.Option[boundRecv] {
+	let mut u = p0
+	for store.KindOfType(s, u) == store.KPointer || store.KindOfType(s, u) == store.KOwn {
+		u = store.OperandsOf(s, u)[0]
+	}
+	if store.KindOfType(s, u) != store.KInstance {
+		return option.None
+	}
+	let us = store.OperandsOf(s, u)
+	if us.Len() != ctArgs.Len() {
+		return option.None
+	}
+	let mut fa = []int{}
+	let mut bound = []bool{}
+	for _ in 0..n {
+		fa = fa.Append(-1)
+		bound = bound.Append(false)
+	}
+	for j, o in us {
+		if store.KindOfType(s, o) != store.KParam {
+			continue
+		}
+		let k = store.ArgOf(s, o)
+		if k < 0 || k >= n || (bound[k] && fa[k] != ctArgs[j]) {
+			return option.None
+		}
+		fa[k] = ctArgs[j]
+		bound[k] = true
+	}
+	for b in bound {
+		if !b {
+			return option.None
+		}
+	}
+	option.Some{boundRecv{Node: u, Args: fa}}
+}
+
+// memberStub is a cmp of an order operation type and its generic
+// providers as std/cmp declares them (Natural[T], Reverse[T, O]), with
+// By[K, T], whose member function takes its type parameters in another
+// order than the type does.
+let memberStub = "// ergo:alias ordered\ntype Ordered {}\n\ntype Order[T] {\n\tCompare(a T, b T) int,\n}\n\nfunc Compare[T Ordered](a T, b T) int {\n\tif a < b {\n\t\treturn -1\n\t}\n\tif a > b {\n\t\treturn 1\n\t}\n\t0\n}\n\ntype Natural[T Ordered] {} implements Order[T]\n\nfunc Compare[T Ordered](_ Natural[T], a T, b T) int { Compare(a, b) }\n\ntype Reverse[T any, O Order[T]] { Of O } implements Order[T]\n\nfunc Compare[T any, O Order[T]](r Reverse[T, O], a T, b T) int { r.Of.Compare(b, a) }\n\ntype By[K any, T Ordered] { Tag K } implements Order[T]\n\nfunc Compare[T Ordered, K any](_ By[K, T], a T, b T) int { Compare(a, b) }\n"
+
+// memberMain sorts XS under Natural[int], Reverse[int, Natural[int]] and
+// By[string, int] by the constraint member o.Compare, and encodes the
+// three orders in one int (a value in -99..99 is a base-200 digit).
+let memberMain = "import cmp\n\nfunc sortBy[T any, O cmp.Order[T]](xs []T, o O) []T {\n\tlet mut ys = xs\n\tfor i in 1..len(ys) {\n\t\tlet mut j = i\n\t\tfor j > 0 && o.Compare(ys[j-1], ys[j]) > 0 {\n\t\t\tlet t = ys[j]\n\t\t\tys[j] = ys[j-1]\n\t\t\tys[j-1] = t\n\t\t\tj = j - 1\n\t\t}\n\t}\n\tys\n}\n\nfunc code(xs []int) int {\n\tlet mut acc = 0\n\tfor x in xs {\n\t\tacc = acc*200 + x + 100\n\t}\n\tacc\n}\n\nfunc Main(argc int) int {\n\tlet xs = []int{XS}\n\tlet n = code(sortBy(xs, cmp.Natural[int]))\n\tlet r = code(sortBy(xs, cmp.Reverse[int, cmp.Natural[int]]{Of: cmp.Natural[int]}))\n\tlet b = code(sortBy(xs, cmp.By[string, int]{Tag: \"k\"}))\n\t(n*8000000+r)*8000000 + b\n}\n"
+
+// sortedRuns is the int memberMain gives on the interpreter for a, b and
+// c, or a refusal's or a failure's text.
+func sortedRuns(a int, b int, c int) (int, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std/cmp") catch { case fs.Denied | fs.Failed: return (0, "mkdir") }
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (0, "mkdir") }
+	mem.WriteFile("/std/cmp/cmp.ergo", memberStub) catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write cmp") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write mod") }
+	mem.WriteFile("/m/p.ergo", strings.ReplaceAll(memberMain, "XS", "\(a), \(b), \(c)")) catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (0, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (0, "check") }
+		if !r.Checked {
+			return (0, "diag: \(r.Diagnostics[0].Message)")
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return (0, "refused: \(rf.Why)") }
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (0, "verify: \(errs[0])")
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return (0, "interp kind \(res.Kind): \(res.Msg)")
+		}
+		(res.V.N, "")
+	}
+}
+
+// ConstraintMemberOnGenericProviderAgrees: o.Compare of a type parameter
+// O lowers, at an instance of a generic provider type (Natural[int],
+// Reverse[int, Natural[int]] with its nested r.Of.Compare, By[string,
+// int]), as the direct call of the provider's member function at the
+// instance's type arguments: sorting a, b and c under each runs on the
+// interpreter to the ascending, descending and ascending orders.
+law ConstraintMemberOnGenericProviderAgrees(a int, b int, c int) {
+	let (x, y, z) = (a % 100, b % 100, c % 100)
+	let lo = if x <= y && x <= z { x } else if y <= z { y } else { z }
+	let hi = if x >= y && x >= z { x } else if y >= z { y } else { z }
+	let mid = x + y + z - lo - hi
+	let up = ((lo+100)*200+mid+100)*200 + hi + 100
+	let down = ((hi+100)*200+mid+100)*200 + lo + 100
+	let (got, why) = sortedRuns(x, y, z)
+	assert why == ""
+	got == (up*8000000+down)*8000000+up
 }

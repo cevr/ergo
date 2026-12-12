@@ -72,6 +72,22 @@
       "killers": [
         "std/os:law:ExitStatusReturnsZeroAndMapsNonZeroToCode"
       ]
+    },
+    {
+      "name": "std1a-refined-exit-field",
+      "origin": "STD1a",
+      "file": "std/os/os.ergo",
+      "from": "extern go github.com/cevr/ergo/runtime/v1.Code type Code int where (1 <= it && it <= 125) || (129 <= it && it <= 192)",
+      "to": "extern go github.com/cevr/ergo/runtime/v1.Code type Code int where (0 <= it && it <= 192)",
+      "rule": "Exit's Code field accepts only values of its refined failure-status type: ParseCode admits exactly 1..125 and 129..192 (never 0, never 126..128), and an Exit built from a parsed status carries it as a Code (law ExitCodeIsRefined).",
+      "killers": [
+        "std/os:law:ExitCodeIsRefined"
+      ],
+      "anchor": {
+        "tests": [
+          "std/os:law:ExitCodeIsRefined"
+        ]
+      }
     }
   ]
 }

@@ -76,6 +76,22 @@
       "killers": [
         "std/url:law:AddrTextIsCanonical"
       ]
+    },
+    {
+      "name": "sm2-encode-name-raw",
+      "origin": "wf10 STD-SURVEY SM2",
+      "file": "std/url/url.ergo",
+      "from": "\t\tb.WriteString(escape(p.Name, queryMode))",
+      "to": "\t\tb.WriteString(p.Name)",
+      "rule": "url.EncodeQuery escapes each name, so ParseQuery reads its pairs back (law QueryRoundTrips only).",
+      "killers": [
+        "std/url:law:QueryRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/url:law:QueryRoundTrips"
+        ]
+      }
     }
   ]
 }

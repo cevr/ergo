@@ -187,6 +187,77 @@ func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut rand.SplitMi
 	}
 }
 
+// GlassBendsLightEnteringByInverseIndex: a ray entering glass (index
+// 1.5) at 45 degrees either reflects, when the stream draws below
+// Schlick's share, or bends by Snell's law with ratio 1/index: its
+// tangential part scales by 1/1.5. With the ratio inverted the entering
+// ray would be past the critical angle and always reflect. Each
+// product here is a rounded float product (types.md, Operators 5),
+// so the bent direction is the same on every host.
+law GlassBendsLightEnteringByInverseIndex() {
+	let sc = Scene{Tree: geom.Build([]geom.Shape{geom.Sphere{Center: geom.V(0.0, 0.0, 0.0), Radius: 1.0, Mat: 0}}), Materials: []Material{Glass{Index: 1.5}}, Camera: LookAt(geom.V(0.0, 2.0, -9.0), geom.V(0.0, 0.0, 0.0), 1.0)}
+	let n = geom.V(-0.7071067811865476, 0.7071067811865476, 0.0)
+	let u = geom.V(1.0, 0.0, 0.0)
+	let eta = 1.0 / 1.5
+	let cos = 0.7071067811865476
+	for seed in 0..64 {
+		let mut probe = rand.SplitMix(uint64(seed))
+		let draw = probe.Float64()
+		let perp = geom.Scale(geom.Add(u, geom.Scale(n, cos)), eta)
+		let along = geom.Scale(n, -math.Sqrt(math.Abs(1.0-geom.Dot(perp, perp))))
+		let want = reflect(u, n)
+		let mut dir = want
+		if schlick(cos, eta) <= draw {
+			dir = geom.Add(perp, along)
+		}
+		let mut s = rand.SplitMix(uint64(seed))
+		let mut ray = geom.Ray{Origin: geom.V(-2.7071067811865475, 0.7071067811865476, 0.0), Dir: u}
+		let mut through = geom.V(1.0, 1.0, 1.0)
+		let e = bounce(sc, &ray, &through, &s)
+		match e {
+		case Scattered:
+		case Escaped:
+			return false
+		case Emitted:
+			return false
+		case Absorbed:
+			return false
+		}
+		if math.Abs(ray.Dir.X-dir.X) >= 1e-9 || math.Abs(ray.Dir.Y-dir.Y) >= 1e-9 || math.Abs(ray.Dir.Z-dir.Z) >= 1e-9 {
+			return false
+		}
+	}
+	true
+}
+
+// MetalThatTurnsIntoSurfaceIsAbsorbed: a metal ray whose blurred
+// reflection points into the surface (at or below the surface plane) is
+// absorbed, never scattered back out with the surface's color.
+law MetalThatTurnsIntoSurfaceIsAbsorbed() {
+	let sc = Scene{Tree: geom.Build([]geom.Shape{geom.Sphere{Center: geom.V(0.0, 0.0, 0.0), Radius: 1.0, Mat: 0}}), Materials: []Material{Metal{Albedo: geom.V(1.0, 1.0, 1.0), Fuzz: 3.0}}, Camera: LookAt(geom.V(0.0, 2.0, -9.0), geom.V(0.0, 0.0, 0.0), 1.0)}
+	let n = geom.V(0.0, 1.0, 0.0)
+	for seed in 0..64 {
+		let mut probe = rand.SplitMix(uint64(seed))
+		let dir = geom.Add(geom.V(0.0, 1.0, 0.0), geom.Scale(InBall(&probe), 3.0))
+		if geom.Dot(dir, n) <= 0.0 {
+			let mut s = rand.SplitMix(uint64(seed))
+			let mut ray = geom.Ray{Origin: geom.V(0.0, 2.0, 0.0), Dir: geom.V(0.0, -1.0, 0.0)}
+			let mut through = geom.V(1.0, 1.0, 1.0)
+			let e = bounce(sc, &ray, &through, &s)
+			match e {
+			case Absorbed:
+			case Scattered:
+				return false
+			case Escaped:
+				return false
+			case Emitted:
+				return false
+			}
+		}
+	}
+	true
+}
+
 // reflect is v mirrored about the surface of normal n.
 func reflect(v geom.Vec, n geom.Vec) geom.Vec { geom.Sub(v, geom.Scale(n, 2.0*geom.Dot(v, n))) }
 
