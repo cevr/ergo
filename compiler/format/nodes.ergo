@@ -1395,6 +1395,21 @@ func basicLit(p mut Printer, x dense.ID[syntax.Node]) {
 	p.tokenEnd(p.tp(j), p.text(j), syntax.TokEnd(p.P, j))
 }
 
+// NestedAlternativesRoundTrip: a match over two union values, as a tuple
+// subject or as a record's fields, whose cases nest alternatives with |
+// (a tuple element, a record field, and a parenthesised group bound with
+// as) prints every alternative, and the same match with every alternative
+// written out as a pattern of its own, with commas, prints itself; both
+// sources format to themselves and hold the source laws. (The formatter
+// half of the Go test TestNestedAlternativesMatchTheirExpansion, whose
+// expansion's checker rows are the go-tree gap of syntax/orpattern.go.)
+law NestedAlternativesRoundTrip(seed int) {
+	let p = genOrProgram(seed)
+	let out = Source(p.or, 0) catch { case SyntaxFailure, OutputLimit: return false }
+	let expanded = Source(p.expanded, 0) catch { case SyntaxFailure, OutputLimit: return false }
+	out == p.or && expanded == p.expanded && CheckLaws(p.or) == "ok\n" && CheckLaws(p.expanded) == "ok\n"
+}
+
 func expr1(p mut Printer, x dense.ID[syntax.Node], depth int) {
 	let k = p.kind(x)
 	if k == syntax.KIdent {

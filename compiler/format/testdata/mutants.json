@@ -461,6 +461,17 @@
       "to": "",
       "rule": "The formatter keeps the lent mark before a constraint.",
       "killers": ["compiler/format:law:FieldModesRoundTrip"]
+    },
+    {
+      "name": "orp-format-one-alt",
+      "origin": "wf10 FK7a",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "expr1",
+      "from": "\t\tlet n = syntax.Len(alts)\n",
+      "to": "\t\tlet n = 1\n",
+      "rule": "The formatter prints every alternative of an or-pattern (FK7a).",
+      "killers": ["compiler/format:law:NestedAlternativesRoundTrip"]
     }
   ]
 }
+
