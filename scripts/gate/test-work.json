@@ -548,7 +548,6 @@
     "TestInvoicesAgree": {},
     "TestJSONCommaTestsCounted": {},
     "TestJSONFieldsAgree": {},
-    "TestJSONRawAgrees": {},
     "TestJSONStreamAgrees": {},
     "TestJSONValueAgrees": {},
     "TestJoinsTakeNoCopy": {
@@ -1113,7 +1112,6 @@
       "typecheck": 92
     },
     "TestStdLawsRun": {},
-    "TestStdLayoutLawsRun": {},
     "TestStdLintLawsRun": {},
     "TestStdLocateNamesItsOwnFile": {
       "body": 3,
@@ -1150,8 +1148,6 @@
     "TestStdSlicesMoreLawsRun": {},
     "TestStdSlicesMoreRuns": {},
     "TestStdSlicesRuns": {},
-    "TestStdStreamLawsRun": {},
-    "TestStdTextLawsRun": {},
     "TestStdTextRuns": {},
     "TestStdTextRuns2": {},
     "TestStdTimeLawsRun": {},
