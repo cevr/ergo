@@ -1,4 +1,6 @@
+import os
 import slices
+import testing
 
 // Adler32Associates: incremental UpdateAdler32 across chunks equals one-shot Adler32.
 law Adler32Associates(a string, b string) {
@@ -16,6 +18,38 @@ law RoundTrips(s string) {
 	let d1 = try Inflate(DeflateLevel(plain, BestSpeed), limit)
 	let d6 = try Inflate(Deflate(rep), limit)
 	slices.Equal(d0, plain) && slices.Equal(d1, plain) && slices.Equal(d6, rep)
+}
+
+let inflateCounts = context needs os.TestAmbient { testing.Allocs: testing.NewAllocCounter() }
+
+// InflateBorrowsItsTables: bytes 144 to 255 carry nine-bit fixed codes,
+// past the eight-bit look-up table, so every one takes decodeHuffmanBlock's
+// slow path through decodeSymbol, which borrows the literal table. Passing
+// the table by value there copies it per symbol: the copy deep-copies its
+// slices, and the heap counter reads thousands of allocations for this
+// stream where the borrow reads twelve. The bound sits between the two,
+// so a copy site in the per-symbol loop fails here as the copy report
+// failed it before.
+test InflateBorrowsItsTables {
+	let mut data = []byte{}
+	let mut x = 22222
+	for _ in 0..4096 {
+		x = (x*1103515245 + 12345) % 2147483648
+		data = data.Append(byte(144 + x%112))
+	}
+	let z = Deflate(data)
+	let mut sink = 0
+	let n = with inflateCounts {
+		testing.Allocs.PerRun(20, func() {
+			let r = Inflate(z, 8192) catch {
+			case BadHeader, UnsupportedDict, BadBlock, BadDistance, BadHuffman, BadChecksum, Truncated, TrailingData, LimitExceeded:
+				return
+			}
+			sink = r.Len()
+		})
+	}
+	assert sink == data.Len()
+	assert n <= 100
 }
 
 // InflatePrefixStopsAtBoundary: InflatePrefix decodes two concatenated zlib
