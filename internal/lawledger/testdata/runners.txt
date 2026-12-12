@@ -941,4 +941,3 @@ zlib RejectsTruncated	TestStdZlibLawsRun
 zlib RoundTrips	TestStdZlibLawsRun
 
 # Std laws that a Go test still runs: `pkg Law<TAB>Runner`. A std law with no line runs on its own source.
-ui SessionCrashFollowsTheEnd	TestUIHostModel
