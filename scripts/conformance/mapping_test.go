@@ -156,9 +156,9 @@ var committedClaims = []string{
 	"./internal/stage0/lower TestStdTextRuns2 effect.number.parse",
 	"./internal/stage0/lower TestStdTextRuns2 effect.string.lines-with-separators",
 	"./internal/stage0/lower TestStdTextRuns2 effect.string.replace-all",
-	"./std/task SleepAdvancesNow effect.test-clock.admitted-fork",
-	"./std/task SleepAdvancesNow effect.test-clock.delays-until-adjusted",
-	"./std/task SleepAdvancesNow effect.test-clock.multiple-sleeps",
+	"./internal/stage0/lower TestTimeEffectCases effect.test-clock.admitted-fork",
+	"./internal/stage0/lower TestTimeEffectCases effect.test-clock.delays-until-adjusted",
+	"./internal/stage0/lower TestTimeEffectCases effect.test-clock.multiple-sleeps",
 }
 
 // The committed mapping is valid at the repository, and its claims are

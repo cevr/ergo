@@ -1227,6 +1227,7 @@
     "TestTestRunnerModelPart2": {},
     "TestTestRunnerModelPart3": {},
     "TestTimeCivilMatchesGo": {},
+    "TestTimeEffectCases": {},
     "TestTimeoutAfterLowers": {},
     "TestTimeoutDeadlineIsTheProgramScheduler": {},
     "TestTopLevelLawsLeaveNoGo": {
