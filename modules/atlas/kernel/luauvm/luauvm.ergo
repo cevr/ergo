@@ -24,8 +24,9 @@ func Start(_ Luau, cell string, code string, given worker.Given) worker.Stop nee
 }
 
 // GivenText is what the host gives a cell, as the ABI's JSON text: its
-// compute, its listing (each tool's input as the text it came in) and the
-// tools its agent is denied.
+// compute, its listing (each tool's input as the text it came in), the
+// tools its agent is denied, the host's clock (0: none given) and the last
+// cut's record (as it came in).
 func GivenText(given worker.Given) string {
 	let mut tools = []string{}
 	for t in given.Tools {
@@ -41,7 +42,13 @@ func GivenText(given worker.Given) string {
 	for w in given.Withheld {
 		withheld = withheld.Append("{\"id\":" + worker.Quote(w.ID) + ",\"reason\":" + worker.Quote(w.Reason) + "}")
 	}
-	"{\"computeMs\":" + strconv.Itoa(given.ComputeMs) + ",\"tools\":[" + strings.Join(tools, ",") + "],\"withheld\":[" + strings.Join(withheld, ",") + "]}"
+	let cut = match given.Cut {
+	case option.Some[json.Raw] as raw:
+		",\"cut\":" + raw.Value.String()
+	case option.None:
+		""
+	}
+	"{\"computeMs\":" + strconv.Itoa(given.ComputeMs) + ",\"outputChars\":" + strconv.Itoa(given.OutputChars) + ",\"tools\":[" + strings.Join(tools, ",") + "],\"withheld\":[" + strings.Join(withheld, ",") + "],\"clock\":" + strconv.FormatInt(given.Clock, 10) + cut + "}"
 }
 
 func Settle(_ Luau, n int, ok bool, value json.Value) needs go.Foreign {
@@ -54,15 +61,24 @@ func SettleHeld(_ Luau, n int, handle string, tool string, message string) needs
 
 func Resume(_ Luau, cell string) worker.Stop needs go.Foreign { ReadStop(shim.Resume(cell)) }
 
-func Cut(_ Luau, cell string) needs go.Foreign {
-	let _ = shim.Cut(cell)
+// Cut drops the cell and returns its maps in flight, as the ABI's cut
+// answer writes them: each record's text, none when it reads no list.
+func Cut(_ Luau, cell string) []json.Raw needs go.Foreign {
+	let t = json.Decode(json.Codec[cutText]{MaxBytes: 0, MaxDepth: 0}, shim.Cut(cell)) catch {
+	case _:
+		return []json.Raw{}
+	}
+	t.Maps
 }
 
 func Interrupt(_ Luau, cell string) needs go.Foreign { shim.Interrupt(cell) }
 
+// cutText is the ABI's cut answer: each map record as its text.
+type cutText { Maps []json.Raw }
+
 func Close(_ Luau) needs go.Foreign { shim.Close() }
 
-func Snapshot(_ Luau) worker.Snapshot needs go.Foreign { ReadSnapshot(shim.Snapshot()) }
+func Snapshot(_ Luau, delta bool) worker.Snapshot needs go.Foreign { ReadSnapshot(shim.Snapshot(delta)) }
 
 func Restore(_ Luau, bindings []worker.Binding) []string needs go.Foreign {
 	// Each value goes as the text it came in, and the list is joined once:
@@ -81,18 +97,19 @@ func Restore(_ Luau, bindings []worker.Binding) []string needs go.Foreign {
 func ReadSnapshot(body string) worker.Snapshot {
 	let t = json.Decode(json.Codec[snapshotText]{MaxBytes: 0, MaxDepth: 0}, body) catch {
 	case _:
-		return worker.Snapshot{Bindings: []worker.Binding{}, Omitted: []worker.Omission{}}
+		return worker.Snapshot{Bindings: []worker.Binding{}, Omitted: []worker.Omission{}, Same: []string{}}
 	}
 	let mut omitted = []worker.Omission{}
 	for o in t.Omitted {
 		omitted = omitted.Append(worker.Omission{Name: o.Name, Reason: worker.ReasonOf(o.Reason)})
 	}
-	worker.Snapshot{Bindings: t.Bindings, Omitted: omitted}
+	worker.Snapshot{Bindings: t.Bindings, Omitted: omitted, Same: t.Same}
 }
 
 // snapshotText is the ABI's snapshot answer: the bindings it kept, each
-// value as its text, and the globals it omitted, each with its reason's word.
-type snapshotText { Bindings []worker.Binding, Omitted []omittedText }
+// value as its text, the globals it omitted, each with its reason's word,
+// and the kept globals a delta answer names as unchanged.
+type snapshotText { Bindings []worker.Binding, Omitted []omittedText, Same []string }
 
 // omittedText is one omitted global as the ABI spells it.
 type omittedText { Name string, Reason string }
@@ -124,28 +141,31 @@ func items(v json.Value) []json.Value {
 func ReadStop(body string) worker.Stop {
 	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
 	case _:
-		return worker.Stop{Output: []string{}, How: worker.StopFault{State: "unreadable"}}
+		return worker.Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: worker.StopFault{State: "unreadable"}}
 	}
 	match v {
 	case json.Object as o:
 		let state = text(member(o, "state"))
 		let out = texts(member(o, "output"))
 		let bound = texts(member(o, "bindings"))
+		let attached = texts(member(o, "attached"))
+		let omitted = number(member(o, "omitted"))
+		let at = number(member(o, "omittedAt"))
 		if state == "waiting" {
-			return worker.Stop{Output: out, How: worker.StopWaiting{Calls: callsOf(member(o, "calls"))}}
+			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopWaiting{Calls: callsOf(member(o, "calls"))}}
 		}
 		if state == "ended" && text(member(o, "status")) == "ok" {
-			return worker.Stop{Output: out, How: worker.StopEnded{Values: items(member(o, "values")), Bindings: bound}}
+			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopEnded{Values: items(member(o, "values")), Bindings: bound, Attached: attached}}
 		}
 		if state == "ended" {
-			return worker.Stop{Output: out, How: worker.StopFailed{Message: text(member(o, "message")), Bindings: bound}}
+			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopFailed{Message: text(member(o, "message")), Bindings: bound, Attached: attached}}
 		}
 		if state == "interrupted" {
-			return worker.Stop{Output: out, How: worker.StopInterrupted}
+			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopInterrupted}
 		}
-		worker.Stop{Output: out, How: worker.StopFault{State: state}}
+		worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopFault{State: state}}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		worker.Stop{Output: []string{}, How: worker.StopFault{State: "unreadable"}}
+		worker.Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: worker.StopFault{State: "unreadable"}}
 	}
 }
 
