@@ -200,6 +200,22 @@ func LoadThread(a mut Arm64Asm, dst uint8, off int) {
 	a.a64Mem("LoadThread", dst, dst, off, 8, false, false)
 }
 
+// CountStep is mrs x16, tpidr_el0; ldr x17, [x16, #off]; subs x17, x17,
+// #1; str x17, [x16, #off]; b.pl over the call; bl trap. off is a
+// multiple of 8 below 32768 (the scaled unsigned offset).
+func CountStep(a mut Arm64Asm, off int, trap uint32) {
+	if off < 0 || off%8 != 0 || off/8 >= 4096 {
+		a.a64RefuseIn("CountStep", "off", off)
+		return
+	}
+	a.Code.U32(uint32(0xD53BD040) | uint32(A64X16))
+	a.a64Put(a64Imm(A64LdrOff, A64X17, A64X16, off, 3))
+	a.a64Put(a64Imm(A64SubsImm, A64X17, A64X17, 1, 0))
+	a.a64Put(a64Imm(A64StrOff, A64X17, A64X16, off, 3))
+	a.Code.U32(uint32(0x54000045))
+	a.Call(trap)
+}
+
 func Store(a mut Arm64Asm, src uint8, base uint8, disp int, width int) {
 	a.a64Mem("Store", src, base, disp, width, false, true)
 }

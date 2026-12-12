@@ -250,6 +250,54 @@
       "killers": [
         "internal/stage0/lower:TestStdLawsRun"
       ]
+    },
+    {
+      "name": "testing-format-history-wrong-return-time",
+      "origin": "std-concurrency-and-wire-generics-have-in-package-laws",
+      "file": "std/testing/concurrent.ergo",
+      "decl": "FormatHistory",
+      "from": "\t\t\t\"[\\(op.CallTime)..\\(op.ReturnTime)]\"\n",
+      "to": "\t\t\t\"[\\(op.CallTime)..\\(op.CallTime)]\"\n",
+      "rule": "FormatHistory renders each operation's [call..return] span.",
+      "killers": [
+        "std/testing:law:FormatHistoryRendersTaskActResultAndSpan"
+      ]
+    },
+    {
+      "name": "testing-agrees-concurrent-model-draws-no-tasks",
+      "origin": "std-concurrency-and-wire-generics-have-in-package-laws",
+      "file": "std/testing/concurrent.ergo",
+      "decl": "AgreesConcurrentModel",
+      "from": "\tfor _ in 0..tasks {\n",
+      "to": "\tfor _ in 0..0 {\n",
+      "rule": "AgreesConcurrentModel draws a plan for every requested task.",
+      "killers": [
+        "std/testing:law:AgreesConcurrentModelAgreesWithAtomicRun"
+      ]
+    },
+    {
+      "name": "testing-differential-candidate-is-baseline",
+      "origin": "std-concurrency-and-wire-generics-have-in-package-laws",
+      "file": "std/testing/shadow.ergo",
+      "decl": "Differential",
+      "from": "\tlet candOut = candidate(input, candLog)\n",
+      "to": "\tlet candOut = baseline(input, candLog)\n",
+      "rule": "Differential runs the candidate, preserving its output as CandidateOut.",
+      "killers": [
+        "std/testing:law:DifferentialMatchesOnlyWhenIdentical"
+      ]
+    },
+    {
+      "name": "testing-runshadow-swaps-baseline-and-candidate",
+      "origin": "std-concurrency-and-wire-generics-have-in-package-laws",
+      "file": "std/testing/shadow.ergo",
+      "decl": "RunShadow",
+      "from": "\tDifferential(input, tags, baseline, candidate, encodeOut)\n",
+      "to": "\tDifferential(input, tags, candidate, baseline, encodeOut)\n",
+      "rule": "RunShadow preserves baseline first and candidate second.",
+      "killers": [
+        "std/testing:law:RunShadowPreservesBaselineAndCandidate"
+      ]
     }
   ]
 }

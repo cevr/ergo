@@ -1,15 +1,12 @@
 // The generated views the host's laws draw (HitMatchesDraw,
-// CellsShowEveryName, PatchIsOneFrame), and the fake terminal whose log
-// PatchIsOneFrame reads: a seed picks a tree of rows and columns, with
-// gaps and padding of any number of points, over every kind of control.
+// CellsShowEveryName, PatchIsOneFrame): a seed picks a tree of rows and
+// columns, with gaps and padding of any number of points, over every
+// kind of control.
 
 import bits
-import io
 import machines
 import option
 import rand
-import sync
-import term
 import ui
 
 // Piece is one node of a generated view.
@@ -212,41 +209,3 @@ func kitAccess(name string, code int) ui.Access {
 	let c = code / roles.Len()
 	ui.Access{Role: roles[code%roles.Len()], Name: name, Disabled: c%7 == 0, Description: "", Checked: tri(c), Value: if (c/3)%4 == 0 { option.Some{Value: "v"} } else { option.None }, Selected: tri(c / 5), Expanded: tri(c / 15), Pressed: tri(c / 45), Invalid: (c/135)%2 == 0, Busy: (c/270)%3 == 0, HasPopup: (c/810)%2 == 1, Level: if (c/1620)%2 == 0 { option.Some{Value: 2} } else { option.None }, Mixed: false, Current: option.None, Modal: false, MultiSelectable: false, Range: option.None, Key: ui.NoKey, Rels: []ui.Rel{}}
 }
-
-// Logged is one operation a fake terminal saw: a write, or a read of a
-// key.
-type Logged = Wrote{Text string} | Read{}
-
-// Fake is a terminal for the laws: its keys are a script, its size is
-// fixed, and it keeps every write and read in order (its op log).
-type Fake { keys []term.Key, at sync.Ref[int], log sync.Ref[[]Logged], cols int, rows int } implements term.Terminal, io.Stdout
-
-// NewFake is a terminal of cols by rows that plays keys, then ends.
-func NewFake(keys []term.Key, cols int, rows int) Fake {
-	Fake{keys: keys, at: sync.NewRef(0), log: sync.NewRef[[]Logged]([]Logged{}), cols: cols, rows: rows}
-}
-
-func SetMode(_ Fake, m term.Mode) fails term.NotTerminal {}
-
-func Restore(_ Fake) {}
-
-func ReadKey(f Fake) term.Key fails io.ReadFailed {
-	f.log.Update(func(l []Logged) []Logged { l.Append(Read) })
-	let i = f.at.Get()
-	if i >= f.keys.Len() {
-		return term.EndOfInput
-	}
-	f.at.Set(i + 1)
-	f.keys[i]
-}
-
-func Size(f Fake) term.Window fails term.NotTerminal { term.Window{Cols: f.cols, Rows: f.rows} }
-
-func Print(f Fake, text string) { f.log.Update(func(l []Logged) []Logged { l.Append(Wrote{Text: text}) }) }
-
-func Println(f Fake, line string) { Print(f, line+"\n") }
-
-func IsTerminal(_ Fake) bool { true }
-
-// Log is what f saw, in order.
-func Log(f Fake) []Logged { f.log.Get() }

@@ -23,9 +23,23 @@ type cDecl {
 // excluding laws, tests, and test-only imports.
 func BuildClosureOf(p load.Program, root string) ClosureFilter {
 	let mut pkgAt = Map[string, int]{}
+	let mut preludeFns = Map[string, int]{}
 	for i, dep in p.Loaded {
-		if dep.Path != "prelude" && pkgAt.Get(dep.Path) == option.None {
-			pkgAt = pkgAt.Put(dep.Path, i)
+		if dep.Path != "prelude" {
+			if pkgAt.Get(dep.Path) == option.None {
+				pkgAt = pkgAt.Put(dep.Path, i)
+			}
+			continue
+		}
+		for f in dep.K.Fns {
+			let fp = dep.K.Parsed[f.File]
+			if syntax.KindOf(fp.Tree, f.Decl) != syntax.KFuncDecl {
+				continue
+			}
+			let nm = syntax.NameText(fp, f.Name)
+			if nm != "" {
+				preludeFns = preludeFns.Put(nm, maps.GetOr(preludeFns, nm, 0)+1)
+			}
 		}
 	}
 	if pkgAt.Get(root) == option.None {
@@ -65,7 +79,7 @@ func BuildClosureOf(p load.Program, root string) ClosureFilter {
 			pkgSet = pkgSet.Put(path, true)
 			pkgs = pkgs.Append(path)
 		}
-		let (reachedFuncs, nextDeps) = closureReachPkg(dep.K.Parsed, pkgAt)
+		let (reachedFuncs, nextDeps) = closureReachPkg(dep.K.Parsed, pkgAt, preludeFns, path != "prelude")
 		for fnName in reachedFuncs {
 			let key = path + "\t" + fnName
 			let prev = maps.GetOr(funcWant, key, 0)
@@ -83,7 +97,7 @@ func BuildClosureOf(p load.Program, root string) ClosureFilter {
 	ClosureFilter{ByFunc: true, Packages: pkgs, PkgSet: pkgSet, Funcs: funcs, FuncWant: funcWant}
 }
 
-func closureReachPkg(parsed []syntax.Parsed, pkgAt Map[string, int]) ([]string, []string) {
+func closureReachPkg(parsed []syntax.Parsed, pkgAt Map[string, int], preludeFns Map[string, int], countsAliases bool) ([]string, []string) {
 	let mut fileImps = []Map[string, string]{}
 	let mut decls = []cDecl{}
 	for fi, pf in parsed {
@@ -108,7 +122,8 @@ func closureReachPkg(parsed []syntax.Parsed, pkgAt Map[string, int]) ([]string, 
 				let name = syntax.NameText(pf, fd.Name)
 				let isExt = dense.Unpack(fd.Extern) != option.None
 				let recv = if isExt { "" } else { closureRecvType(pf, fd.Type) }
-				decls = decls.Append(cDecl{file: fi, node: d, name: name, isFunc: !isExt, isType: false, recvType: recv})
+				let asFunc = !isExt && !(countsAliases && closurePreludeAlias(pf, fd, preludeFns))
+				decls = decls.Append(cDecl{file: fi, node: d, name: name, isFunc: asFunc, isType: false, recvType: recv})
 			case syntax.TypeDecl as td:
 				let name = syntax.NameText(pf, td.Name)
 				decls = decls.Append(cDecl{file: fi, node: d, name: name, isFunc: false, isType: true, recvType: ""})
@@ -255,6 +270,31 @@ func closureReachPkg(parsed []syntax.Parsed, pkgAt Map[string, int]) ([]string, 
 		}
 	}
 	(outFuncs, depList)
+}
+
+// closureAliasOf is the function name a declaration re-exports by an
+// `// ergo:alias NAME` doc directive, "" when none: the directive
+// fromcheck.funcAliasOf reads.
+func closureAliasOf(p syntax.Parsed, fd syntax.FuncDecl) string {
+	if fd.Doc < 0 {
+		return ""
+	}
+	for l in strings.Split(syntax.SourceOf(p)[syntax.GroupPos(p, fd.Doc):syntax.GroupEnd(p, fd.Doc)], "\n") {
+		let t = strings.TrimSpace(l)
+		if strings.HasPrefix(t, "// ergo:alias ") {
+			return strings.TrimSpace(t["// ergo:alias ".Len():t.Len()])
+		}
+	}
+	""
+}
+
+// closurePreludeAlias is whether the function fd of p re-exports the one
+// function preludeFns names target: the prelude's function, which a score
+// neither lowers nor counts in p (fromcheck.IsPreludeAlias), so the
+// closure does not count it either.
+func closurePreludeAlias(p syntax.Parsed, fd syntax.FuncDecl, preludeFns Map[string, int]) bool {
+	let target = closureAliasOf(p, fd)
+	target != "" && maps.GetOr(preludeFns, target, 0) == 1
 }
 
 func closureExported(name string) bool {

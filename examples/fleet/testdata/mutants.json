@@ -198,6 +198,17 @@
       "killers": [
         "examples/fleet/memory:law:account.Account.DepositAdds"
       ]
+    },
+    {
+      "name": "fleet-call-framed-probe-reply-tag",
+      "origin": "ember/fleet-examples-keep-leases-and-await-framed-listener",
+      "file": "examples/fleet/cmd/fleet/call.ergo",
+      "from": "\tif int(reply[8]) != 117 {\n",
+      "to": "\tif int(reply[8]) != 97 {\n",
+      "rule": "awaitFramedReady accepts only the unreadable reply (tag 'u', 117) to its probe frame, the answer only a framed server whose accept loop has begun can give; accepting tag 97 (answered) instead fails the probe, so callNode never publishes or prints ready before the server answers (case remote-call-framed).",
+      "killers": [
+        "examples/fleet:case:remote-call-framed"
+      ]
     }
   ]
 }

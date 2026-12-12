@@ -73,7 +73,14 @@ import strconv
 import strings
 import time
 
-let fleetConfig = owner.Config{TTL: 1500ms, Skew: 300ms}
+// fleetConfig is the lease of the example's nodes, which contend on
+// one file store (its kernel lock, two fsyncs per write): under host
+// load a 1500ms TTL expired before renewal and the node fenced itself
+// (exit 3, in-flight transport: EOF). 6s/1s is poolNodeConfig's lease
+// below, measured there over 60 loaded runs: no loss at 6s, losses at
+// 1.5s and 3s. Its cost is a dead node's cells waiting TTL + Skew
+// (7s) for a claim.
+let fleetConfig = owner.Config{TTL: 6s, Skew: 1s}
 
 let renewEvery = 500ms
 

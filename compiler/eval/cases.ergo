@@ -1,5 +1,9 @@
 import bits
+import compiler/check/bind
 import compiler/check/facts
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
 import strconv
 import option
 import slices
@@ -102,6 +106,17 @@ func findRefinementByType(tab RefinementTable, typeIdx uint32) (uint32, bool) {
 		}
 	}
 	(uint32(0), false)
+}
+
+// StoredCase is one persisted shrunk draw tape from ergo.cases to replay
+// before a law's seeded draws (PROPERTY-TESTING P8): its choice words,
+// whether its reach digest differs from the law's (Stale: the law's body
+// changed since the tape was recorded), and the ergo.cases line it came
+// from (0 for a tape a caller supplies directly).
+type StoredCase {
+	Tape  []uint64,
+	Stale bool,
+	Line  uint32,
 }
 
 // GenStream implements deterministic splitmix64 case generation with tape recording and replay.
@@ -1511,5 +1526,61 @@ law FinSpanNumTextIsDecimal() {
 	assert ok && ids.Len() == 11
 	assert pool.NumText[int(ids[10])] == "10"
 	assert pool.NumText[int(ids[9])] == "9"
+	true
+}
+
+// StoredCaseRunsBeforeDrawnCases: ergo.cases' stored tapes for a law replay
+// before its seeded draws, as bin/ergo replays them (PROPERTY-TESTING P8). A
+// tape that refutes the needle law is its refutation at case 0, before any
+// draw (CasesRun 0, StoredCaseHit, the stored-case verdict line); each tape
+// that passes is run (a stale one counted as an extra case) and the law's
+// seeded draws run after them and pass; with no stored case the drawer's 100
+// cases pass.
+law StoredCaseRunsBeforeDrawnCases(seed uint64) {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("law Needle(x int) {\n\tx != 0x51f2a3b4\n}\n")}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, errs) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	if errs.Len() > 0 {
+		return false
+	}
+	let mut prog = prog0
+	let mut fnIdx = uint32(0)
+	for i, fm in prog.Fns {
+		if fm.Kind == FnKindLaw && fm.Name == "Needle" {
+			fnIdx = uint32(i)
+		}
+	}
+	let budget = DefaultBudget()
+	let drawn = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, DefaultLawRunConfig(budget, uint64(1)))
+	assert drawn.Status == StatusPassed
+	assert !drawn.StoredCaseHit
+	assert drawn.CasesRun == TestPlanDefaultCases
+	let mut hitCfg = DefaultLawRunConfig(budget, uint64(1))
+	let mut hitTapes = Map[string, []StoredCase]{}
+	hitTapes = hitTapes.Put("law Needle", []StoredCase{StoredCase{Tape: []uint64{uint64(0), uint64(0x51f2a3b4)}, Stale: false, Line: uint32(12)}})
+	hitCfg.StoredCases = hitTapes
+	let hit = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, hitCfg)
+	assert hit.Status == StatusRefuted
+	assert hit.StoredCaseHit
+	assert hit.CaseIdx == uint32(0)
+	assert hit.CasesRun == uint32(0)
+	assert strings.Contains(hit.VerdictLine, "case 0, stored case: x = ")
+	let mut passCfg = DefaultLawRunConfig(budget, uint64(1))
+	let mut passTapes = Map[string, []StoredCase]{}
+	passTapes = passTapes.Put("law Needle", []StoredCase{
+		StoredCase{Tape: []uint64{uint64(0), seed % uint64(99)}, Stale: true, Line: uint32(12)},
+		StoredCase{Tape: []uint64{uint64(0), (seed + uint64(1)) % uint64(99)}, Stale: true, Line: uint32(12)},
+	})
+	passCfg.StoredCases = passTapes
+	let passed = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, passCfg)
+	assert passed.Status == StatusPassed
+	assert passed.CasesRun == TestPlanDefaultCases
+	assert passed.ExtraStaleCases == uint32(2)
+	assert strings.Contains(passed.VerdictLine, "2 extra case(s): digest changed")
 	true
 }

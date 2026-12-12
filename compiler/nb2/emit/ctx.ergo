@@ -44,8 +44,10 @@ type Ctx {
 	shape      objfmt.FrameShape,
 	labels     []uint32,
 	regs       Regs,
-	pinned     []int, // touched for CALL: the locals OLocalRef names (frame slots a ref reaches)
-	guard      bool,  // NB2-MAIN-STACK: routines compare their stack use against the runtime's limit
+	pinned     []int,  // touched for CALL: the locals OLocalRef names (frame slots a ref reaches)
+	guard      bool,   // NB2-MAIN-STACK: routines compare their stack use against the runtime's limit
+	steps      bool,   // q12: back-edges and non-leaf prologues count reductions (the program spawns)
+	placed     []bool, // the function's labels placed so far: a jump to one is a back-edge
 }
 
 func newCtx(p mir.Program) Ctx {
@@ -63,7 +65,7 @@ func newCtx(p mir.Program) Ctx {
 	case NotEmitted:
 		[]uint32{}
 	}
-	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: regsOf(objfmt.NewAmd64Asm()), pinned: []int{}, guard: false}
+	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: regsOf(objfmt.NewAmd64Asm()), pinned: []int{}, guard: false, steps: false, placed: []bool{}}
 }
 
 func tdLookup(c Ctx, name string) int {

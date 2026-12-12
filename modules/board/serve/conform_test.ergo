@@ -31,7 +31,7 @@ func eventLogVerdict(trace string) string {
 // matching its filter or not) is a behaviour of models/eventlog.Design.
 test TestServeWaitConformsToTheEventLogModel {
 	let trace = NewTraceRecorder()
-	assert RunServeConformanceScenario(trace)
+	assert RunServeConformanceScenario(trace) == ""
 	let text = EventLogTrace(trace)
 	let verdict = eventLogVerdict(text)
 	assert verdict == "conforms"

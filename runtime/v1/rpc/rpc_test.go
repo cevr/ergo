@@ -44,8 +44,9 @@ func startHTTP(t *testing.T, handle func(*rt.Task, *ergohttp.Exchange, string, s
 // rpcHarness serves the rpc bodies on HTTPServe with a Go handle, as std
 // rpc's Answer does with the generated Handle: RPCParse, then RPCExits for
 // json or RPCExitLines through the request's Exchange for ndjson. Answer's
-// routing (mount, method, refusals) is Ergo's; TestRpcLoopbackAgrees and
-// TestRpcFramedExitFlowsWhileHeld (internal/rpcgen) run it.
+// routing (mount, method, refusals) is Ergo's; TestRpcLoopbackAgrees
+// runs it, and std/rpc's FramedAnswerStreamsExitLines law holds the
+// ndjson streaming.
 type rpcHarness struct {
 	url     string
 	started chan struct{} // a "Wait" call has started

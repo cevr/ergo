@@ -259,7 +259,7 @@ func readAnswer(text string) Answer {
 // and a forward is a POST /forward to it.
 type HTTP { net http.Remote, store objstore.Store } implements Peers
 
-let limits = http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 5s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
+let limits = http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 60s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
 
 // NewHTTP is Peers over HTTP, the nodes' addresses in store.
 func NewHTTP(store objstore.Store) HTTP fails http.InvalidClient | http.InvalidLimits needs os.Ambient {
