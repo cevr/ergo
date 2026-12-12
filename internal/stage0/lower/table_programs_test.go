@@ -62,6 +62,9 @@ var (
 	_ = declarePrograms("TestStdTzLawsRun", testBuildProgram("stdtz", stdTzLawsProbe))
 	_ = declarePrograms("TestStdTzIanaLawsRun", testBuildProgram("stdtziana", stdIanaLawsProbe))
 	_ = declarePrograms("TestHostAuthorityRuns", entryProgram("hostAuthority", hostAuthorityProgram))
+=======
+	_ = declarePrograms("TestStdCacheLawsRun", testBuildProgram("stdcache", stdCacheLawsProbe))
+>>>>>>> origin/ember/off-go-std-xml-std-xml
 	_ = declarePrograms("TestStdLogLawsRun", testBuildProgram("stdlog", stdLogLawsProbe))
 	_ = declarePrograms("TestStdLogMatchesSlog", entryProgram("logSlog", logSlogProgram))
 	_ = declarePrograms("TestStdActorLawsRun", testBuildProgram("stdactor", actorLawsProbe))

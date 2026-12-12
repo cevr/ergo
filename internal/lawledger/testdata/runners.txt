@@ -1196,7 +1196,6 @@ text FieldsAreGoFields	none
 text FindIsTheFirstInside	none
 text GetIsCut	none
 text ModelAgrees	none
-text SubThenCutIsCutThenSlice	none
 text CellsAddOverClusters	none
 text ColumnsAlign	none
 text PadIsWidth	none
