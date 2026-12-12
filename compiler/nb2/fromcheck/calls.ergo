@@ -623,10 +623,17 @@ let derivedProviderSrc = "import sync\nimport testing\n\ntype full {}\n\ntype of
 // derivedProviderProg is derivedProviderSrc lowered from Main, with the
 // std it mounts, verified; or why not.
 func derivedProviderProg() (option.Option[mir.Program], string) {
+	derivedProgOf(derivedProviderSrc, derivedProviderStd, []string{}, []string{})
+}
+
+// derivedProgOf is src lowered from Main, with std's testing (std) and
+// each further std package dirs[i] of the source srcs[i] mounted,
+// verified; or why not.
+func derivedProgOf(src string, std string, dirs []string, srcs []string) (option.Option[mir.Program], string) {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
-	mem.WriteFile("/m/p.ergo", derivedProviderSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
 	for d in []string{"/std/core", "/std/sync", "/std/testing"} {
 		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir " + d) }
 	}
@@ -634,7 +641,11 @@ func derivedProviderProg() (option.Option[mir.Program], string) {
 	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
 	mem.WriteFile("/std/core/core.ergo", owedIndexStdCore) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write core") }
 	mem.WriteFile("/std/sync/sync.ergo", owedIndexStdSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write sync") }
-	mem.WriteFile("/std/testing/testing.ergo", derivedProviderStd) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write testing") }
+	mem.WriteFile("/std/testing/testing.ergo", std) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write testing") }
+	for i, d in dirs {
+		mem.MkdirAll("/std/" + d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir " + d) }
+		mem.WriteFile("/std/"+d+"/"+d+".ergo", srcs[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write " + d) }
+	}
 	let rows = Rows(owedIndexRows + "github.com/cevr/ergo/runtime/v1.Ref.Set\tc\tergo_ref_set\th,T\t\n") catch {
 	case Refused as rf:
 		return (option.None, "rows: " + rf.Why)
