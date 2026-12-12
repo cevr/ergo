@@ -63,6 +63,86 @@
       ]
     },
     {
+      "name": "np4furl-origin-limits-timeouts",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "limits.MaxBodyBytes > 0 && limits.MaxHeaderBytes > 0 && limits.IdleTimeout > 0s && limits.ReadHeaderTimeout > 0s && limits.ReadBodyTimeout > 0s",
+      "to": "limits.MaxBodyBytes > 0 && limits.MaxHeaderBytes > 0",
+      "rule": "stdlib.md http: shared Limits reject a non-positive timeout at NewClient and for a Network policy too (was e4b-client/network-timeouts-unchecked).",
+      "anchor": {
+        "tests": [
+          "std/http:law:EveryLimitIsPositive"
+        ]
+      },
+      "killers": [
+        "std/http:law:EveryLimitIsPositive"
+      ]
+    },
+    {
+      "name": "np4furl-origin-user-allowed",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "\tif host == \"\" || user {\n",
+      "to": "\tif host == \"\" {\n",
+      "rule": "stdlib.md http: an origin with user information is not a host and port.",
+      "anchor": {
+        "tests": [
+          "std/http:law:NetworkOriginIsCanonicalOrRefused"
+        ]
+      },
+      "killers": [
+        "std/http:law:NetworkOriginIsCanonicalOrRefused"
+      ]
+    },
+    {
+      "name": "np4furl-origin-force-query",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "rawQuery != \"\" || fragment != \"\" || forceQuery {",
+      "to": "rawQuery != \"\" || fragment != \"\" {",
+      "rule": "stdlib.md http: an origin ending in a bare \"?\" has a query.",
+      "anchor": {
+        "tests": [
+          "std/http:law:NetworkOriginIsCanonicalOrRefused"
+        ]
+      },
+      "killers": [
+        "std/http:law:NetworkOriginIsCanonicalOrRefused"
+      ]
+    },
+    {
+      "name": "np4furl-origin-default-port-kept",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "\tif port == \"80\" && scheme == \"http\" || port == \"443\" && scheme == \"https\" {\n",
+      "to": "\tif port == \"80\" && scheme == \"https\" || port == \"443\" && scheme == \"http\" {\n",
+      "rule": "stdlib.md http: the canonical origin drops the scheme's own default port.",
+      "anchor": {
+        "tests": [
+          "std/http:law:NetworkOriginIsCanonicalOrRefused"
+        ]
+      },
+      "killers": [
+        "std/http:law:NetworkOriginIsCanonicalOrRefused"
+      ]
+    },
+    {
+      "name": "np4furl-origin-port-unparsed",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "\t\tport = strconv.FormatUint(n, 10)\n",
+      "to": "\t\tlet _ = n\n",
+      "rule": "stdlib.md http: a zero-padded port is the number's canonical form.",
+      "anchor": {
+        "tests": [
+          "std/http:law:NetworkOriginIsCanonicalOrRefused"
+        ]
+      },
+      "killers": [
+        "std/http:law:NetworkOriginIsCanonicalOrRefused"
+      ]
+    },
+    {
       "name": "http-observe-request-status-zero",
       "origin": "std-concurrency-and-wire-generics-have-in-package-laws",
       "file": "std/http/observed.ergo",
@@ -96,8 +176,7 @@
       "killers": [
         "std/http:RequestPartsReachTheirDeclaredPositions"
       ]
-    }
-,
+    },
     {
       "name": "cu6-into-hops-lost",
       "origin": "wf10 CU6",

@@ -170,6 +170,110 @@
       "killers": [
         "std/json:law:WordSkipAgreesWithByteSkip"
       ]
+    },
+    {
+      "name": "lr3-sepdue-no-comma",
+      "origin": "wf10 LR3",
+      "file": "std/json/json.ergo",
+      "from": "\tif t.comma {\n\t\tt.raw(\",\")\n\t}",
+      "to": "\tif t.comma {\n\t}",
+      "rule": "A value after another in a list or object is written after a comma; a law of Text that no longer holds is not proved, so the build keeps the reference.",
+      "killers": [
+        "std/json:law:Text.SepAfterSet"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:Text.SepAfterSet"
+        ]
+      }
+    },
+    {
+      "name": "lr3-at-appends",
+      "origin": "wf10 LR3",
+      "file": "std/json/json.ergo",
+      "from": "func setComma(t mut text, due bool) { t.comma = due }",
+      "to": "func setComma(t mut text, due bool) {\n\tt.comma = due\n\tt.out = appendString(t.out, \",\")\n}",
+      "rule": "Setting whether a comma is due writes no text.",
+      "killers": [
+        "std/json:law:Text.SetCommaSinks"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:Text.SetCommaSinks"
+        ]
+      }
+    },
+    {
+      "name": "lr3-intbody-sep",
+      "origin": "wf10 LR3",
+      "file": "std/json/json.ergo",
+      "from": "func intBody(t mut text, n int64) { t.out = appendInt(t.out, n) }",
+      "to": "func intBody(t mut text, n int64) {\n\tt.sep()\n\tt.out = appendInt(t.out, n)\n}",
+      "rule": "A value's body writes no separator: Int writes one comma before its number.",
+      "killers": [
+        "std/json:law:Text.SetCommaSinksInt"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:Text.SetCommaSinksInt"
+        ]
+      }
+    },
+    {
+      "name": "gx10-json-bytes-html",
+      "origin": "wf10 GX10",
+      "file": "std/json/json.ergo",
+      "from": "func bytesBody(t mut text, b []byte) { t.out = appendQuotedBytes(t.out, b, t.html) }",
+      "to": "func bytesBody(t mut text, b []byte) { t.out = appendQuotedBytes(t.out, b, false) }",
+      "rule": "stdlib.md, json 5 (GX10): StringBytes writes what String writes, HTML escaping included (law StringBytesIsString).",
+      "killers": [
+        "std/json:law:StringBytesIsString"
+      ]
+    },
+    {
+      "name": "gx10-json-bytes-comma",
+      "origin": "wf10 GX10",
+      "file": "std/json/json.ergo",
+      "from": "\tt.bytesBody(b)\n\tt.setComma(true)\n",
+      "to": "\tt.bytesBody(b)\n",
+      "rule": "stdlib.md, json 5 (GX10): a value after StringBytes's string is written after a comma, as after String's (law StringBytesIsString).",
+      "killers": [
+        "std/json:law:StringBytesFirstIsString"
+      ]
+    },
+    {
+      "name": "raw-escape-dropped",
+      "origin": "wf10 NG JSON-RAW",
+      "file": "std/json/raw.ergo",
+      "decl": "rawEscaped",
+      "from": "\tlet chars = if html { \"\\u2028\\u2029<>&\" } else { \"\\u2028\\u2029\" }\n",
+      "to": "\tlet chars = if html { \"<>&\" } else { \"\" }\n",
+      "rule": "A Raw written in a Text has U+2028 and U+2029 escaped, and in an HTML Text <, > and &.",
+      "killers": [
+        "std/json:law:RawWriteEscapes"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:RawWriteEscapes"
+        ]
+      }
+    },
+    {
+      "name": "raw-own-write-dropped",
+      "origin": "wf10 NG JSON-RAW",
+      "file": "std/json/raw.ergo",
+      "decl": "WireWrite",
+      "from": "\tt.raw(rawEscaped(x.text, t.html))\n",
+      "to": "\tt.raw(\"null\")\n",
+      "rule": "A Raw written in a Text is its text.",
+      "killers": [
+        "std/json:law:RawWriteEscapes"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:RawWriteEscapes"
+        ]
+      }
     }
   ]
 }

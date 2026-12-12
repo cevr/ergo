@@ -120,6 +120,16 @@
       "to": "\t\tcase machines.Reject:\n\t\t\toption.Some[S]{Value: s}",
       "rule": "Conform treats a rejected action as a stutter: a Reject would explain the line naming it by a self-loop; on Taken's graph it is no edge.",
       "killers": ["std/explore:law:DisabledLineMismatches"]
+    },
+    {
+      "name": "explore-replay-replay-raises-a-defect",
+      "origin": "wf10 STD-EXPLORE-REPLAY-HAS-AN-ERGO-ROW r1",
+      "file": "std/explore/explore.ergo",
+      "decl": "replayBody",
+      "from": "func replayBody(schedule []string) {}",
+      "to": "func replayBody(schedule []string) {\n\tlet _ = schedule[1]\n}",
+      "rule": "Replay does nothing in a plain run, as explore_off.go:16 does; the native body must not raise a defect when no explorer exists.",
+      "killers": ["std/explore:law:ReplayWithoutAnExplorerDoesNothing"]
     }
   ]
 }

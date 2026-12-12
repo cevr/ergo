@@ -2,7 +2,9 @@ import compiler/check/modcheck
 import compiler/driver
 import compiler/syntax
 import fs
+import compiler/nb2/interp
 import fstest
+import option
 
 test RefusedCapTypeLeavesNoReservation {
 	// The bug DESC's self run found (6 functions "ifacecall: receiver
@@ -90,4 +92,49 @@ let sameMain = "import m/q\n\nfunc run() int needs q.Alpha | q.Beta { q.Both() }
 test AuthoritiesCrossPackagesInOneOrder {
 	assert packagesRunTo([]string{".", "./lib", "./q"}, []string{authMain, authLib, authQ}, 12)
 	assert packagesRunTo([]string{".", "./q"}, []string{sameMain, sameQ}, 12)
+}
+
+// derivedCapsStd is derivedProviderStd whose NewFaultOp needs two
+// capabilities of two packages (Tape, its own, and aux.Bias), and whose
+// Draw adds the bias NewFaultOp read from aux.Bias to its draw.
+let derivedCapsStd = "import aux\nimport sync\n\ntype Of[T] {}\n\ntype NoArgs {}\n\ntype Tape {\n\tDraws() sync.Ref[[]uint64],\n}\n\ntype FaultOp[A, G] { op string, faults []string, draws sync.Ref[[]uint64], bias int }\n\nfunc NewFaultOp[A, G](op string, faults []string) FaultOp[A, G] needs Tape | aux.Bias {\n\tFaultOp[A, G]{op: op, faults: faults, draws: Tape.Draws(), bias: aux.Bias.Add()}\n}\n\nfunc Wrap[A, G, T, E](r FaultOp[A, G], inner func() T fails E, failWith func(idx int) T fails E) T fails E {\n\tlet ds = r.draws.Get()\n\tif ds.Len() == 0 || ds[0] == uint64(0) {\n\t\treturn try inner()\n\t}\n\tr.draws.Set(ds[1:ds.Len()])\n\ttry failWith(int(ds[0]) - 1)\n}\n\nfunc Draw[A, G](r FaultOp[A, G], n uint64) uint64 {\n\tlet ds = r.draws.Get()\n\tif ds.Len() == 0 {\n\t\treturn uint64(0)\n\t}\n\tr.draws.Set(ds[1:ds.Len()])\n\t(ds[0] + uint64(r.bias)) % n\n}\n\ntype Faulty[S] derive Provider(Of[S](), Of[FaultOp](), Of[NoArgs]())\n"
+
+// derivedCapsAux is std aux: the capability Bias.
+let derivedCapsAux = "type Bias {\n\tAdd() int,\n}\n"
+
+// derivedCapsSrc is Main(k, v): Put(7) and Count through
+// testing.Faulty[store](inner) on the tape k % 10 names (0: none, 1: [2],
+// 2: [1, 7]) under a bias of 1, made in Main (k < 10) or in Run[R], a
+// generic caller whose row forwards its own row variable R (bound to
+// Outer) beside testing.Tape and aux.Bias, which adds Outer's 5.
+let derivedCapsSrc = "import aux\nimport sync\nimport testing\n\ntype full {}\n\ntype offline { Code int }\n\ntype store {\n\tPut(v int) int fails offline | full,\n\tCount() int,\n}\n\ntype mem { n sync.Ref[int] } implements store\n\nfunc Put(s mem, v int) int fails offline | full {\n\ts.n.Set(s.n.Get() + 1)\n\tv * 10\n}\n\nfunc Count(s mem) int {\n\ts.n.Get()\n}\n\ntype tape { draws sync.Ref[[]uint64] } implements testing.Tape\n\nfunc Draws(t tape) sync.Ref[[]uint64] {\n\tt.draws\n}\n\ntype bias { b int } implements aux.Bias\n\nfunc Add(b bias) int {\n\tb.b\n}\n\ntype Outer {\n\tName() int,\n}\n\ntype out { k int } implements Outer\n\nfunc Name(o out) int {\n\to.k\n}\n\nfunc use() int needs store {\n\tlet r = store.Put(7) catch {\n\tcase full:\n\t\t-1\n\tcase offline as e:\n\t\t-100 - e.Code\n\t}\n\tr * 1000 + store.Count() * 10\n}\n\nfunc Run[R](inner mem, f func() int needs R) int needs R | testing.Tape | aux.Bias {\n\tlet x = testing.Faulty[store](inner)\n\twith context { store: x } {\n\t\tuse() + f()\n\t}\n}\n\nfunc Main(k int, v int) int {\n\tlet inner = mem{n: sync.NewRef[int](v)}\n\tlet j = k % 10\n\tlet ds = if j == 0 { []uint64{} } else if j == 1 { []uint64{2} } else { []uint64{1, 7} }\n\tlet t = tape{draws: sync.NewRef[[]uint64](ds)}\n\twith context { Outer: out{k: 5}, aux.Bias: bias{b: 1}, testing.Tape: t } {\n\t\tif k >= 10 {\n\t\t\treturn Run(inner, func() int needs Outer { Outer.Name() }) + inner.n.Get()\n\t\t}\n\t\tlet f = testing.Faulty[store](inner)\n\t\twith context { store: f } {\n\t\t\tuse() + inner.n.Get()\n\t\t}\n\t}\n}\n"
+
+// DerivedCapsResolvesInstantiatedRowMembers: a derived provider's
+// NewFaultOp, whose needs row lists capabilities of two packages, takes
+// the caller's capability of each member in its own slot, both from a
+// direct caller and from a generic caller forwarding its row variable:
+// the program runs to the value Go's route gives (Draw's offline Code
+// is (7 + 1) % 5, so the bias reached NewFaultOp from aux.Bias).
+law DerivedCapsResolvesInstantiatedRowMembers(n int) {
+	let v = if n < 0 { -n % 1000 } else { n % 1000 }
+	let (mp, err) = derivedProgOf(derivedCapsSrc, derivedCapsStd, []string{"aux"}, []string{derivedCapsAux})
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	for base, add in []int{0, 5} {
+		let zero = derivedProviderRun(prog, base*10, v)
+		assert zero.Kind == interp.RValue
+		assert zero.V.N == 70011+v*11+add
+		let full = derivedProviderRun(prog, base*10+1, v)
+		assert full.Kind == interp.RValue
+		assert full.V.N == -1000+v*11+add
+		let offline = derivedProviderRun(prog, base*10+2, v)
+		assert offline.Kind == interp.RValue
+		assert offline.V.N == -103000+v*11+add
+	}
+	true
 }
