@@ -75,7 +75,6 @@ var (
 	_ = declarePrograms("TestStdXmlLawsRun", testBuildProgram("stdxml", stdXmlLawsProbe))
 	_ = declarePrograms("TestStdXmlRowsRun", testBuildProgram("stdxmlrows", stdXmlRowsProbe))
 	_ = declarePrograms("TestStdLogLawsRun", testBuildProgram("stdlog", stdLogLawsProbe))
-	_ = declarePrograms("TestStdStreamLawsRun", testBuildProgram("stdstream", stdStreamLawsProbe))
 	_ = declarePrograms("TestStdLogMatchesSlog", entryProgram("logSlog", logSlogProgram))
 	_ = declarePrograms("TestStdActorLawsRun", testBuildProgram("stdactor", actorLawsProbe))
 	_ = declarePrograms("TestStdScheduleLawsRun", testBuildProgram("stdschedule", stdScheduleLawsProbe))

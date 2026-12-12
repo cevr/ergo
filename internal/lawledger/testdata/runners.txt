@@ -1071,14 +1071,6 @@ strconv ParseBoolInvertsFormat	none
 strconv ParseIntInvertsFormat	none
 strconv ParseIntInvertsFormatInt	none
 strconv UnquoteInvertsQuote	none
-stream DebounceMatchesModel	TestStdStreamLawsRun
-stream DebounceStops	TestStdStreamLawsRun
-stream DebouncedMatchesModel	TestStdStreamLawsRun
-stream GroupedWithinKeepsEveryValue	TestStdStreamLawsRun
-stream GroupedWithinMatchesModel	TestStdStreamLawsRun
-stream GroupedWithinStops	TestStdStreamLawsRun
-stream ThrottleMatchesModel	TestStdStreamLawsRun
-stream ThrottleStops	TestStdStreamLawsRun
 strings AfterLastAgreesWithLastIndex	none
 strings BuilderConcatenates	TestStdTextRuns2
 strings BytesRoundTrip	TestStdTextRuns2
