@@ -441,7 +441,6 @@
       "typecheck": 37
     },
     "TestHTTPHasNoTestProviderDependency": {},
-    "TestHTTPNetworkRuns": {},
     "TestHandedCallbackEndsAlone": {
       "body": 22,
       "lower": 1,
@@ -544,7 +543,6 @@
       "lower": 1,
       "lowerer": 1
     },
-    "TestInputLinesMatchesModel": {},
     "TestIntegerShrinksReachBoundary": {},
     "TestInterpolationText": {},
     "TestInvoicesAgree": {},
@@ -1077,7 +1075,6 @@
     "TestStdCivilFormatMatchesGo": {},
     "TestStdCivilLawsRun": {},
     "TestStdCivilMatchesModel": {},
-    "TestStdCodeLawsRun": {},
     "TestStdCodecLawsRun": {},
     "TestStdConfigLawsRun": {},
     "TestStdCronLawsRun": {},
@@ -1143,13 +1140,11 @@
       "typecheck": 13
     },
     "TestStdProofLawsRun": {},
-    "TestStdPubsubLawsRun": {},
     "TestStdRandLawsRun": {},
     "TestStdRatelimitLawsRun": {},
     "TestStdRecordsKeyedByPackage": {},
     "TestStdRunesRuns": {},
     "TestStdScheduleLawsRun": {},
-    "TestStdSemverLaws": {},
     "TestStdSessionLawsRun": {},
     "TestStdSetLawsRun": {},
     "TestStdSlicesEffectCases": {},
@@ -1173,7 +1168,6 @@
     "TestStdTzMatchesGoAll6": {},
     "TestStdTzMatchesGoAll7": {},
     "TestStdTzResolveAllocs": {},
-    "TestStdURLLawsRun": {},
     "TestStdURLMatchesGo": {},
     "TestStdUnionsAreFlat": {
       "body": 20,
@@ -1182,7 +1176,6 @@
       "typecheck": 70
     },
     "TestStdXmlLawsRun": {},
-    "TestStdXmlRowsRun": {},
     "TestStdinStopRuns": {},
     "TestStepAllocs": {},
     "TestStrconvAppendersWriteInPlace": {

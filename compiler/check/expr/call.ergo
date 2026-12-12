@@ -297,7 +297,7 @@ func namesValue(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 // SitelessSignatureDropsItsSite: a signature whose final parameter is
 // the prelude's CallSite is left out by a call passing one fewer
 // argument, and kept when the call passes it.
-law SitelessSignatureDropsItsSite(n int) {
+test SitelessSignatureDropsItsSite {
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("func f(p int) int { p }\n")}}
 	let ps = bind.BuildParents(files)
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
@@ -306,7 +306,7 @@ law SitelessSignatureDropsItsSite(n int) {
 	let k = Pkg{..k0, Foreign: []types.Foreign{types.Foreign{Qual: "", Name: "CallSite", Arity: 0, Path: "prelude", Print: "", Key: "", Variants: []int{}, VarArgs: [][]int{}}}}
 	let row = store.TRow(&s, []dense.ID[store.TKey]{})
 	let sig = store.TSig(&s, []dense.ID[store.TKey]{store.TBasic(&s, bInt), store.TForeign(&s, 0)}, store.TBasic(&s, bInt), row, row)
-	dropsSite(s, k, sig, 1) && !dropsSite(s, k, sig, 2)
+	assert dropsSite(s, k, sig, 1) && !dropsSite(s, k, sig, 2)
 }
 
 // NonGenericCallRecordsOwn: a non-generic call records its callee's
@@ -329,11 +329,11 @@ law WiredGenericCalleeNotRecorded(n int) {
 // takes the owner's operation scope, direct or inherited through an
 // included operation type: the bare call records the operation's
 // signature and result, and is silent.
-law MemberLawBareOperations(n int) {
+test MemberLawBareOperations {
 	let direct = "type Src {\n\tNext() int,\n\n\tlaw NextIsNext() {\n\t\tNext() == Next()\n\t},\n}\n"
 	let inherited = "type Base {\n\tGet() int,\n}\n\ntype Ext {\n\t..Base,\n\n\tlaw GetIsGet() {\n\t\tGet() == Get()\n\t},\n}\n"
 	let twoLevel = "type Grand {\n\tGet() int,\n}\n\ntype Base {\n\t..Grand,\n}\n\ntype Ext {\n\t..Base,\n\n\tlaw GetIsGet() {\n\t\tGet() == Get()\n\t},\n}\n"
-	probeEntry(direct, "Next() == Next", false) == "func() int" && probeEntry(direct, "Next() == Next", true) == "int" && typerDiags(direct) == "" && probeEntry(inherited, "Get() == Get", false) == "func() int" && typerDiags(inherited) == "" && probeEntry(twoLevel, "Get() == Get", false) == "func() int" && probeEntry(twoLevel, "Get() == Get", true) == "int" && typerDiags(twoLevel) == ""
+	assert probeEntry(direct, "Next() == Next", false) == "func() int" && probeEntry(direct, "Next() == Next", true) == "int" && typerDiags(direct) == "" && probeEntry(inherited, "Get() == Get", false) == "func() int" && typerDiags(inherited) == "" && probeEntry(twoLevel, "Get() == Get", false) == "func() int" && probeEntry(twoLevel, "Get() == Get", true) == "int" && typerDiags(twoLevel) == ""
 }
 
 // PlainCallNamesThePlainFunction: of two functions sharing a name, a

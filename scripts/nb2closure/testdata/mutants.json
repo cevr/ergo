@@ -98,6 +98,30 @@
       "killers": [
         "scripts/nb2closure:TestClosureReachMatchesGraphOracle"
       ]
+    },
+    {
+      "name": "nb2closure-lean-deny-ignored",
+      "origin": "wf10 NB2-LEAN-CLOSURE-GREEN-AND-GATED r1",
+      "file": "scripts/nb2closure/main_test.go",
+      "decl": "leanDrift",
+      "from": "\t\t\tif p.Path == d || strings.HasPrefix(p.Path, d+\"/\") || (d == \"modules\" && p.Kind == \"module\") {\n",
+      "to": "\t\t\tif false && (p.Path == d || strings.HasPrefix(p.Path, d+\"/\") || (d == \"modules\" && p.Kind == \"module\")) {\n",
+      "rule": "A package a lean.allow \"deny\" line names (compiler/eval, compiler/testexec, ...) fails the lean guard when ergo-nb2's closure reaches it.",
+      "killers": [
+        "scripts/nb2closure:TestLeanDriftRefusesDenied"
+      ]
+    },
+    {
+      "name": "nb2closure-lean-deny-matches-name-prefix",
+      "origin": "wf10 NB2-LEAN-CLOSURE-GREEN-AND-GATED r1",
+      "file": "scripts/nb2closure/main_test.go",
+      "decl": "leanDrift",
+      "from": "\t\t\tif p.Path == d || strings.HasPrefix(p.Path, d+\"/\") || (d == \"modules\" && p.Kind == \"module\") {\n",
+      "to": "\t\t\tif p.Path == d || strings.HasPrefix(p.Path, d) || (d == \"modules\" && p.Kind == \"module\") {\n",
+      "rule": "A deny line names a package and the packages below it, never another package whose path merely starts with the same letters (deny compiler/ev does not deny compiler/eval).",
+      "killers": [
+        "scripts/nb2closure:TestLeanDriftRefusesDenied"
+      ]
     }
   ]
 }

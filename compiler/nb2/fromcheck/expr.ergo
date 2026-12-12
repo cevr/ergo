@@ -867,10 +867,15 @@ let owedIndexStdSync = "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T
 // nearest Ergo form.
 let owedIndexSrc = "import sync\n\ntype rec {\n\tdata [][]byte,\n}\n\nfunc FromCell(n int) int {\n\tlet c = sync.NewRef(rec{data: [][]byte{[]byte{1, 2, 3}, []byte{9}}})\n\tlet st = c.Get()\n\tst.data[n].Len()\n}\n\nfunc FromMut(xs mut [][]byte, i int) int {\n\t(*xs)[i].Len()\n}\n\nfunc Words() [][]byte {\n\t[][]byte{[]byte{1, 2}, []byte{7}}\n}\n\nfunc Main(n int) int {\n\tlet mut xs [][]byte = Words()\n\tFromCell(n) + FromMut(&xs, n)\n}\n"
 
-// owedIndexMapSrc is the same over a map base. The checker refuses a Map
-// read (S108), so its program is lowered as gap lowers a refused package,
-// past the diagnostic.
-let owedIndexMapSrc = "import sync\n\nfunc Main() int {\n\tlet c = sync.NewRef(Map[string, []byte]{\"a\": []byte{1, 2, 3}})\n\tlet m = c.Get()\n\tm[\"a\"].Len()\n}\n"
+// owedIndexMapSrc is the same over a map base, and its .Len() call sits
+// beside a rune literal in an unannotated let: the call's own type comes
+// from localType (a map's Len is int), so the untyped rune takes int, as
+// Go's untyped constant takes the other operand's type; with no type at
+// the call the literal defaults to int32 and the add is refused. The
+// checker refuses a Map read (S108), so the program is lowered as gap
+// lowers a refused package, past the diagnostic and with no recorded type
+// at the call, the one place localType types the .Len() itself.
+let owedIndexMapSrc = "import sync\n\nfunc Main() int {\n\tlet c = sync.NewRef(Map[string, []byte]{\"a\": []byte{1, 2, 3}})\n\tlet m = c.Get()\n\tlet w = 'a' + m[\"a\"].Len()\n\tw - 97\n}\n"
 
 // owedIndexRows is sync.Ref's extern table, as std/native.externs has it.
 let owedIndexRows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\ngithub.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\ngithub.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\n"
@@ -918,8 +923,10 @@ func owedIndexProg(src string, mustCheck bool) (option.Option[mir.Program], stri
 // bases are a handle operation's result (so a field of it and that field's
 // element are untyped too: compiler/build's Stat and ReadDir,
 // st.Data[idx].Len()), a borrowed slice, and a map (which the checker
-// refuses to read: S108). It was one of the self-build's "call:
-// unresolved selector Len" refusals.
+// refuses to read: S108). The map's call is typed by localType as a value
+// of its own, not by an outer want: in an unannotated let beside a rune
+// literal it is the int the rune takes. It was one of the self-build's
+// "call: unresolved selector Len" refusals.
 law LenOnAnIndexReceiver() {
 	let (mp, err) = owedIndexProg(owedIndexSrc, true)
 	assert err == ""

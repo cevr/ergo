@@ -1704,7 +1704,7 @@
       "to": "\tstoreFrom(*c, e, ins.D, 0, x, typeOf(*c, ins.D).Size)\n}",
       "rule": "No emit helper receives a deep copy of the Ctx: a generic helper call that reads c in another argument copies *c per emitted instruction (TestNb2EmitCopiesNoContext).",
       "killers": [
-        "internal/stage0front:TestNb2EmitCopiesNoContext"
+        "compiler/nb2/emit:law:emitCopiesCount.EmitCopiesNoContext"
       ]
     },
     {
@@ -1772,7 +1772,7 @@
       "origin": "wf10 NB2-MAIN-STACK r15",
       "file": "compiler/nb2/emit/func.ergo",
       "decl": "emitFunc",
-      "from": "\tif !exempt(c.P, f) {\n\t\tstackGuard(c, e, funcUse(c.P, f)+saveBytes)\n\t}\n",
+      "from": "\t\tstackGuard(c, e, funcUse(c.P, f)+saveBytes)\n",
       "to": "",
       "rule": "A function that is not exempt compares sp minus its whole use against the stack limit at its head, before it opens its frame (ruling 2).",
       "killers": [
@@ -1909,7 +1909,7 @@
       "to": "\t\tlet t = typeOf(c, v)\n\t\te.Move(r.R, reg)\n\t\tif t.Size < 8 {\n\t\t\te.Extend(r.R, t.Size, signedKind(t))\n",
       "rule": "No emit helper keeps the Ctx it reads: a register home's type bound from typeOf(c, v) and handed on to an operation call keeps c, and every storeFrom(*c, ...) copies the Ctx per emitted op (TestNb2EmitCopiesNoContext).",
       "killers": [
-        "internal/stage0front:TestNb2EmitCopiesNoContext"
+        "compiler/nb2/emit:law:emitCopiesCount.EmitCopiesNoContext"
       ]
     },
     {
@@ -2102,6 +2102,78 @@
       "rule": "A routine compares its sp with the running thread block's stack limit, never another word of it: read from steps_remaining (%fs:8) the limit is no stack address, so Main's unbounded recursion runs past its stack and faults instead of ending with Go's stack-overflow report.",
       "killers": [
         "compiler/nb2/emit:law:stackLimitSuite.PrologueComparesTheThreadBlocksLimit"
+      ]
+    },
+    {
+      "name": "emit-root-fiber-entry-skips-the-scheduler",
+      "origin": "wf10 NB2-MAIN-IS-THE-ROOT-FIBER-WHEN-A-PROGRAM-SPAWNS r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "mainOnStack",
+      "from": "\tif spawns(c.P) {\n",
+      "to": "\tif false {\n",
+      "rule": "A program that spawns runs its Main as the scheduler's root fiber, so a task starts after its starter goes on: outside the scheduler ergo_task_spawn runs the task inline, where it Pops a queue its starter has not filled yet.",
+      "killers": [
+        "compiler/nb2/emit:law:spawnSuite.SpawnedTasksRunAfterTheirStarterGoesOn"
+      ]
+    },
+    {
+      "name": "emit-root-fiber-join-emits-no-call",
+      "origin": "wf10 NB2-MAIN-IS-THE-ROOT-FIBER-WHEN-A-PROGRAM-SPAWNS r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "taskCall",
+      "from": "\tif s == \"ergo_task_join\" {\n\t\ttry callC(c, e, sym, []CArg{w(x[0])}, NoResult)\n\t\treturn\n\t}\n",
+      "to": "\tif s == \"ergo_task_join\" {\n\t\treturn\n\t}\n",
+      "rule": "A join waits until the task has ended, so the exit and value read after it are the task's: without the call they are read from a task that has not run.",
+      "killers": [
+        "compiler/nb2/emit:law:spawnSuite.SpawnedTasksRunAfterTheirStarterGoesOn"
+      ]
+    },
+    {
+      "name": "emit-steps-back-edge-not-counted",
+      "origin": "wf10 NB2-BACK-EDGES-COUNT-REDUCTIONS-WHEN-A-PROGRAM-SPAWNS r1",
+      "file": "compiler/nb2/emit/core.ergo",
+      "decl": "emitCore",
+      "from": "\t\tif backEdge(*c, ins.A) {\n\t\t\tcountStep(c, e)\n\t\t}\n\t\te.Jump(label(*c, ins.A))\n",
+      "to": "\t\te.Jump(label(*c, ins.A))\n",
+      "rule": "A loop back-edge counts one reduction, so a fiber that loops without parking yields when its grant is spent: uncounted, Main's spin never lets the tasks it spawned run and reads -1.",
+      "killers": [
+        "compiler/nb2/emit:law:spawnSuite.ASpinningFiberLetsTheOthersRun"
+      ]
+    },
+    {
+      "name": "emit-steps-prologue-not-counted",
+      "origin": "wf10 NB2-BACK-EDGES-COUNT-REDUCTIONS-WHEN-A-PROGRAM-SPAWNS r1",
+      "file": "compiler/nb2/emit/func.ergo",
+      "decl": "emitFunc",
+      "from": "\t\tstackGuard(c, e, funcUse(c.P, f)+saveBytes)\n\t\tcountStep(c, e)\n",
+      "to": "\t\tstackGuard(c, e, funcUse(c.P, f)+saveBytes)\n",
+      "rule": "A non-leaf prologue counts one reduction, so a recursion with no loop yields too: uncounted, the spinning recursion reads -1 (and the loop's first read of k moves past the grant).",
+      "killers": [
+        "compiler/nb2/emit:law:spawnSuite.ASpinningFiberLetsTheOthersRun"
+      ]
+    },
+    {
+      "name": "emit-steps-forward-jump-counted",
+      "origin": "wf10 NB2-BACK-EDGES-COUNT-REDUCTIONS-WHEN-A-PROGRAM-SPAWNS r1",
+      "file": "compiler/nb2/emit/core.ergo",
+      "decl": "emitCore",
+      "from": "\t\tif backEdge(*c, ins.A) {\n",
+      "to": "\t\tif true {\n",
+      "rule": "Only a jump back counts: a forward jump counted too spends the grant twice as fast in a loop whose body takes one, and the starter yields after half the reads the constants give.",
+      "killers": [
+        "compiler/nb2/emit:law:spawnSuite.ASpinningFiberLetsTheOthersRun"
+      ]
+    },
+    {
+      "name": "emit-steps-counted-when-nothing-spawns",
+      "origin": "wf10 NB2-BACK-EDGES-COUNT-REDUCTIONS-WHEN-A-PROGRAM-SPAWNS r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "initEmitCtx",
+      "from": "\tc.steps = withRt && spawns(p)\n",
+      "to": "\tc.steps = withRt\n",
+      "rule": "A program that cannot spawn counts nothing: its code stays the base's and it names no ergo_steps_trap.",
+      "killers": [
+        "compiler/nb2/emit:law:spawnSuite.ASpinningFiberLetsTheOthersRun"
       ]
     },
     {

@@ -386,8 +386,7 @@ law OneForOneRestartsOnlyCrashed(k int) {
 	}
 }
 
-law AllForOneStopsReverseStartsForward(k int) {
-	let _ = k
+test AllForOneStopsReverseStartsForward {
 	let c = testing.NewVirtualClock(0)
 	let r0 = sync.NewRef[int](0)
 	let r1 = sync.NewRef[int](0)
@@ -423,7 +422,7 @@ law AllForOneStopsReverseStartsForward(k int) {
 			},
 		}) catch {
 		case _:
-			return false
+			assert false
 		}
 		let log = stops.Get()
 		let mut probe = []memberSlot{}
@@ -431,12 +430,11 @@ law AllForOneStopsReverseStartsForward(k int) {
 			probe = probe.Append(memberSlot{running: true, finished: false, inc: 0, stop: sync.NewLatch(), ended: sync.NewLatch()})
 		}
 		let starts = startOrder(AllForOne, 0, probe)
-		r0.Get() == 2 && r1.Get() == 2 && r2.Get() == 2 && log.Len() >= 3 && log[0] == 0 && log[1] == 2 && log[2] == 1 && starts == []int{0, 1, 2}
+		assert r0.Get() == 2 && r1.Get() == 2 && r2.Get() == 2 && log.Len() >= 3 && log[0] == 0 && log[1] == 2 && log[2] == 1 && starts == []int{0, 1, 2}
 	}
 }
 
-law RestForOneLeavesEarlierRunning(k int) {
-	let _ = k
+test RestForOneLeavesEarlierRunning {
 	let c = testing.NewVirtualClock(0)
 	let r0 = sync.NewRef[int](0)
 	let r1 = sync.NewRef[int](0)
@@ -476,9 +474,9 @@ law RestForOneLeavesEarlierRunning(k int) {
 			},
 		}) catch {
 		case _:
-			return false
+			assert false
 		}
-		r0.Get() == 1 && r1.Get() == 2 && r2.Get() == 2 && m0Ends.Get() == []duration{10s} && m2Ends.Get() == []duration{1s, 3s}
+		assert r0.Get() == 1 && r1.Get() == 2 && r2.Get() == 2 && m0Ends.Get() == []duration{10s} && m2Ends.Get() == []duration{1s, 3s}
 	}
 }
 
@@ -515,8 +513,7 @@ law FinishedMemberNeverRestarted(k int) {
 	}
 }
 
-law IntensityWindowSlidesAndGivesUp(k int) {
-	let _ = k
+test IntensityWindowSlidesAndGivesUp {
 	let policy = Supervision{Strategy: OneForOne, Intensity: Intensity{Max: 2, Period: 10s}, Backoff: schedule.Forever()}
 	let c1 = testing.NewVirtualClock(0)
 	let rSlide = sync.NewRef[int](0)
@@ -535,7 +532,7 @@ law IntensityWindowSlidesAndGivesUp(k int) {
 			},
 		}) catch {
 		case _:
-			return false
+			assert false
 		}
 		rSlide.Get() == 4
 	}
@@ -544,6 +541,7 @@ law IntensityWindowSlidesAndGivesUp(k int) {
 	let siblingCleaned = sync.NewRef[int](0)
 	let gaveUp = with context { time.Scheduler: c2, time.Clock: c2 } {
 		let start = time.Clock.Now()
+		let mut ok = false
 		Supervise(policy, []func() fails supFailed needs time.Scheduler{
 			func() fails supFailed needs time.Scheduler {
 				let _ = incRef(rBurst)
@@ -556,17 +554,16 @@ law IntensityWindowSlidesAndGivesUp(k int) {
 			},
 		}) catch {
 		case GaveUp as g:
-			return g.Member == 0 && g.Reason != "" && rBurst.Get() == 3 && siblingCleaned.Get() == 1 && time.Clock.Now().Sub(start) == 3s
+			ok = g.Member == 0 && g.Reason != "" && rBurst.Get() == 3 && siblingCleaned.Get() == 1 && time.Clock.Now().Sub(start) == 3s
 		case supFailed:
-			return false
+			ok = false
 		}
-		false
+		ok
 	}
-	slid && gaveUp
+	assert slid && gaveUp
 }
 
-law BackoffWaitsBetweenRestarts(k int) {
-	let _ = k
+test BackoffWaitsBetweenRestarts {
 	let c = testing.NewVirtualClock(0)
 	let times = sync.NewRef[[]duration]([]duration{})
 	let runs = sync.NewRef[int](0)
@@ -584,14 +581,13 @@ law BackoffWaitsBetweenRestarts(k int) {
 			},
 		}) catch {
 		case _:
-			return false
+			assert false
 		}
-		times.Get() == []duration{0s, 1s, 3s, 7s} && time.Clock.Now().Sub(start) == 7s
+		assert times.Get() == []duration{0s, 1s, 3s, 7s} && time.Clock.Now().Sub(start) == 7s
 	}
 }
 
-law StaleExitIgnoredAfterGroupRestart(k int) {
-	let _ = k
+test StaleExitIgnoredAfterGroupRestart {
 	let c = testing.NewVirtualClock(0)
 	let r0 = sync.NewRef[int](0)
 	let r1 = sync.NewRef[int](0)
@@ -620,9 +616,9 @@ law StaleExitIgnoredAfterGroupRestart(k int) {
 			},
 		}) catch {
 		case _:
-			return false
+			assert false
 		}
-		r0.Get() == 2 && r1.Get() == 2
+		assert r0.Get() == 2 && r1.Get() == 2
 	}
 }
 
@@ -771,8 +767,7 @@ law SetRestartUsesDecide(k int) {
 	}
 }
 
-law SetSupervisedFollowsDecide(k int) {
-	let _ = k
+test SetSupervisedFollowsDecide {
 	let policy = Supervision{Strategy: OneForOne, Intensity: Intensity{Max: 2, Period: 10s}, Backoff: schedule.Exponential(1s, 2.0, 10s)}
 	let c1 = testing.NewVirtualClock(0)
 	let times = sync.NewRef[[]duration]([]duration{})
@@ -826,7 +821,7 @@ law SetSupervisedFollowsDecide(k int) {
 			false
 		}
 	}
-	slid && gaveUp
+	assert slid && gaveUp
 }
 
 // NewSupervisedSet is an empty Set whose members restart after a defect

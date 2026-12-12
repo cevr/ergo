@@ -191,8 +191,10 @@ law DefaultReachesNothing(xs []int, n int) {
 type Percent { percent int } implements Pacing
 
 // NewPercent sets the collector's percent to n, as GOGC=n, and is the
-// provider that keeps it. The runtime's heap floor (rt.Pace) stops at the
-// next cycle, since the program chose its own percent.
+// provider that keeps it. The program has chosen its own percent, so at the
+// next cycle the runtime drops both of its heap floors, as GOGC=n in the
+// environment does: the pacing floor (rt.Pace) stops and the 16 MiB
+// ballast is released (runtime.md, Exit causes).
 func NewPercent(n int) Percent needs go.Foreign {
 	let _ = debug.SetGCPercent(n)
 	Percent{percent: n}
@@ -228,7 +230,9 @@ type AtEdges {
 } implements Pacing
 
 // NewAtEdges turns the collector's percent off, sets the memory limit to
-// limit bytes, and is the provider that collects at edges. limit should
+// limit bytes, and is the provider that collects at edges. At the next
+// cycle the runtime drops both of its heap floors (the pacing and the
+// 16 MiB ballast), so the limit is spent on the program's own heap. limit should
 // be well above the heap that outlives a unit of work: Go collects by
 // itself, inside a unit, as the heap nears it.
 func NewAtEdges(limit int64) AtEdges needs go.Foreign {

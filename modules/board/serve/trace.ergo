@@ -15,15 +15,56 @@ type TraceSnapshot {
 // TraceRecorder collects JSONL conformance observations in memory without
 // recording refused secrets.
 type TraceRecorder {
-	buf sync.Ref[TraceSnapshot],
+	buf     sync.Ref[TraceSnapshot],
+	watches sync.Ref[[]lineWatch],
+}
+
+// lineWatch is a task waiting for the wait trace to hold lines lines.
+type lineWatch {
+	lines   int,
+	reached sync.Latch,
 }
 
 // NewTraceRecorder returns an empty TraceRecorder.
 func NewTraceRecorder() TraceRecorder {
-	TraceRecorder{buf: sync.NewRef(TraceSnapshot{
-		EventLogLines: []string{},
-		DomainLines:   []string{},
-	})}
+	TraceRecorder{
+		buf: sync.NewRef(TraceSnapshot{
+			EventLogLines: []string{},
+			DomainLines:   []string{},
+		}),
+		watches: sync.NewRef([]lineWatch{}),
+	}
+}
+
+// AwaitEventLogLines returns once r's wait trace holds at least n lines,
+// waiting on the record of the line that reaches n (no poll).
+func AwaitEventLogLines(r TraceRecorder, n int) {
+	let reached = sync.NewLatch()
+	r.watches.Update(func(ws []lineWatch) []lineWatch { ws.Append(lineWatch{lines: n, reached: reached}) })
+	openReached(r)
+	sync.Await(reached)
+}
+
+// openReached opens and drops every watch whose count the trace holds.
+// Each record and each new watch calls it after its own write, so a watch
+// is never missed whichever of the two writes lands first.
+func openReached(r TraceRecorder) {
+	let have = EventLogLineCount(r)
+	let due = sync.Modify(r.watches, func(ws []lineWatch) ([]sync.Latch, []lineWatch) {
+		let mut open = []sync.Latch{}
+		let mut kept = []lineWatch{}
+		for w in ws {
+			if w.lines <= have {
+				open = open.Append(w.reached)
+			} else {
+				kept = kept.Append(w)
+			}
+		}
+		(open, kept)
+	})
+	for l in due {
+		let _ = sync.Open(l)
+	}
 }
 
 // Snapshot returns a copy of all recorded trace streams.
@@ -51,6 +92,7 @@ func RecordEventLogLine(r TraceRecorder, line string) {
 	r.buf.Update(func(s TraceSnapshot) TraceSnapshot {
 		TraceSnapshot{..s, EventLogLines: s.EventLogLines.Append(line)}
 	})
+	openReached(r)
 }
 
 func payloadKindName(p board.EventPayload) string {

@@ -411,3 +411,5 @@ github.com/cevr/ergo/runtime/v1/rpc.RPCExits	rpc.ExitsAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCExitLines	rpc.ExitsAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCReadExit	rpc.ReadExitAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCParse	rpc.ParseAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FS	embed.ReadIsRepeatable
+github.com/cevr/ergo/runtime/v1.NewEmptyFS	embed.EmptyHasNoFiles

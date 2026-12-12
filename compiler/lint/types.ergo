@@ -334,6 +334,146 @@ law TypedForLintDropsDependencyCopies() {
 	TypedForLint(prog, pi).K.Deps.Len() == 0
 }
 
+// Typings is packages of a program typed for a lint run (TypedOnce):
+// Typed[k] is the package at[k] typed, and Below the number of copies
+// they hold of the packages below their imports: the shared ones and
+// any typing kept its own of.
+type Typings { Typed []load.Typed, Below int }
+
+// TypedOnce is the program's packages at, each typed once (load.TypeAt),
+// sharing between them the packages below their imports. TypeAt reads
+// such a package as expr.Reached of its loaded form, a fresh copy per
+// importer, so a run that keeps every package's Typed for its rules held
+// one copy per importer of every package below an import (the root's
+// lint: 3.3 GiB of the 6.1 GiB live at its peak). Every such copy of a
+// package is the same value, Reached of the one loaded package, so the
+// first is kept for all: Below is at most one per loaded package.
+func TypedOnce(prog load.Program, at []int) Typings {
+	let whole = wholeByPath(prog)
+	let mut below = Map[string, expr.Dep]{}
+	let mut own = 0
+	// A Transform, not appends to a let mut: a Typed appended is copied
+	// whole, its shared deps with it (types.md, Bindings 2).
+	let out = slices.Transform(at, func(li int) load.Typed {
+		let t = load.TypeAt(prog, li)
+		for d in t.K.Deps {
+			if !reachedForm(whole, d) {
+				continue
+			}
+			match below.Get(d.Path) {
+			case option.Some{_}:
+			case option.None:
+				below = below.Put(d.Path, d)
+			}
+		}
+		let deps = slices.Transform(t.K.Deps, func(d expr.Dep) expr.Dep {
+			if !reachedForm(whole, d) {
+				return d
+			}
+			match below.Get(d.Path) {
+			case option.Some{kept}:
+				kept
+			case option.None:
+				own = own + 1
+				d
+			}
+		})
+		load.Typed{S: t.S, K: expr.WithDeps(t.K, deps), T: t.T}
+	})
+	Typings{Typed: out, Below: below.Len() + own}
+}
+
+// TypedOnceHoldsEachPackageBelowOnce: over a drawn chain of packages,
+// each importing the next, with or without a second importer of the
+// chain's second package (a diamond), the typings hold one copy of each
+// package below an importer's imports, where a copy per importer counts
+// each once for every importer that reaches it. Catches mutant
+// lint-typed-once-shares-nothing.
+law TypedOnceHoldsEachPackageBelowOnce(size uint8, fork bool) {
+	let imps = drawnImports(2+int(size%8), fork)
+	let mut units = []load.Unit{}
+	for i, own in imps {
+		let mut src = ""
+		let mut fields = "N int"
+		for j in own {
+			src = src + "import m/p\(j)\n"
+			fields = fields + ", F\(j) p\(j).T\(j)"
+		}
+		src = src + "\ntype T\(i) { " + fields + " }\n"
+		let parsed = syntax.Parse(src)
+		assert !parsed.Failed
+		let mut u = load.UnitOf(load.TablesOf("", "@pkg p\(i) m/p\(i) 1\n"), []bind.File{bind.File{Name: "p\(i).ergo", Parsed: parsed}}, []string{"p\(i)/p\(i).ergo"})
+		u.Path = "m/p\(i)"
+		units = units.Append(u)
+	}
+	let prog = load.LoadAll(units, []types.Iface{}, 1)
+	let mut at = []int{}
+	for li in 0..prog.Units.Len() {
+		at = at.Append(li)
+	}
+	let got = TypedOnce(prog, at)
+	got.Typed.Len() == imps.Len() && got.Below == belowCount(imps)
+}
+
+// drawnImports is the imports of a chain of n packages, package i
+// importing i+1, and with fork one more package importing package 1.
+func drawnImports(n int, fork bool) [][]int {
+	let mut imps = [][]int{}
+	for i in 0..n {
+		imps = imps.Append(if i < n-1 { []int{i + 1} } else { []int{} })
+	}
+	if fork {
+		imps = imps.Append([]int{1})
+	}
+	imps
+}
+
+// belowCount is the number of distinct packages below an importer's
+// imports in imps: reached through an import's imports, and neither the
+// importer nor one it imports.
+func belowCount(imps [][]int) int {
+	let mut below = slices.Repeat([]bool{false}, imps.Len())
+	for x, own in imps {
+		let mut seen = slices.Repeat([]bool{false}, imps.Len())
+		let mut work = []int{}
+		for j in own {
+			work = slices.Concat(work, imps[j])
+		}
+		for work.Len() > 0 {
+			let y = work[work.Len()-1]
+			work = work[0 : work.Len()-1]
+			if seen[y] {
+				continue
+			}
+			seen[y] = true
+			work = slices.Concat(work, imps[y])
+		}
+		for y in 0..imps.Len() {
+			if seen[y] && y != x && !slices.Contains(own, y) {
+				below[y] = true
+			}
+		}
+	}
+	slices.Fold(below, 0, func(n int, b bool) int { if b { n + 1 } else { n } })
+}
+
+// wholeByPath is whether each package the program loaded holds its trees.
+func wholeByPath(prog load.Program) Map[string, bool] {
+	let mut whole = Map[string, bool]{}
+	for e in prog.Loaded {
+		whole = whole.Put(e.Path, holdsTrees(e))
+	}
+	whole
+}
+
+// reachedForm is whether d is a package as load.TypeAt reads one below
+// an importer's imports: without its trees (expr.Reached), where the
+// program loaded it whole.
+func reachedForm(whole Map[string, bool], d expr.Dep) bool { !holdsTrees(d) && whole.Get(d.Path) == option.Some{true} }
+
+// holdsTrees is whether each of d's files holds its syntax tree.
+func holdsTrees(d expr.Dep) bool { d.K.Files.Len() > 0 && slices.All(d.K.Files, func(f bind.File) bool { syntax.NumNodes(f.Parsed.Tree) > 0 }) }
+
 type UnitInput {
 	// Module is the owning module path from ergo.mod.
 	Module string,

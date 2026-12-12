@@ -1,4 +1,5 @@
 import compiler/check/bind
+import compiler/check/expr
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
@@ -117,14 +118,18 @@ law AssetDoorConfinesToTheModule(depth uint8, ups uint8) {
 	!escaped && got.Bytes == want.Bytes()
 }
 
-// EmbeddedAsset is one single-file embed.File[T]("lit") resolved from its
-// declaring package's folder: the loaded package index Unit, the call's
-// PNode, the literal pattern, and the file's bytes.
+// EmbeddedAsset is one embed.File[T]("lit") resolved from its declaring
+// package's folder: the loaded package index Unit, the call's PNode, the
+// literal pattern, and the file's bytes; for an embed.FS (IsTree), Tree
+// holds every file the pattern selects, sorted by RelPath (its slash path
+// in the package), and Bytes is empty.
 type EmbeddedAsset {
 	Unit    int,
 	Call    dense.ID[store.PNode],
 	Pattern string,
 	Bytes   []byte,
+	IsTree  bool,
+	Tree    []AssetFile,
 }
 
 // AssetFinding reports a missing or escaping single-file embed.File literal
@@ -144,6 +149,159 @@ type UnitAssets {
 	Findings []AssetFinding,
 }
 
+// isTreeAssetType is whether t is embed.FS, the asset tree type, seen from
+// the package k (a foreign type or an instance of embed's FS).
+func isTreeAssetType(s mut store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(*s, t)
+	if kind == store.KForeign {
+		let f = store.ArgOf(*s, t)
+		return f >= 0 && f < k.Foreign.Len() && k.Foreign[f].Key == "embed.FS"
+	}
+	if kind != store.KInstance {
+		return false
+	}
+	let o = store.OriginOfType(*s, t)
+	if int(o.Import) == store.ForeignBit {
+		return int(o.Decl) < k.Foreign.Len() && k.Foreign[int(o.Decl)].Key == "embed.FS"
+	}
+	let j = int(o.Import) - 1
+	j >= 0 && j < k.Ifaces.Len() && k.Ifaces[j].Path == "embed" && int(o.Decl) < k.Ifaces[j].Decls.Len() && k.Ifaces[j].Decls[int(o.Decl)].Name == "FS"
+}
+
+// treeName is the package-relative slash name of the entry e of dir ("."
+// the package folder itself).
+func treeName(dir string, e string) string { if dir == "." { e } else { dir + "/" + e } }
+
+// treeNameAllowed is the portable subset of Go's module.CheckFilePath the
+// Go checker holds an embedded name to (stage0front embedNameAllowed):
+// each element is non-empty, ends in no dot, is no VCS folder or go.mod,
+// no Windows device name, and its ASCII bytes are letters, digits or one
+// of !#$%&()+,-.=@^_{}~ and space.
+func treeNameAllowed(name string) bool {
+	for elem in strings.Split(name, "/") {
+		if elem == "" || strings.HasSuffix(elem, ".") || elem == ".git" || elem == ".hg" || elem == ".svn" || elem == ".bzr" || elem == "go.mod" {
+			return false
+		}
+		let dot = strings.Index(elem, ".")
+		let short = strings.ToUpper(if dot < 0 { elem } else { elem[0:dot] })
+		if short == "CON" || short == "PRN" || short == "AUX" || short == "NUL" {
+			return false
+		}
+		if short.Len() == 4 && (strings.HasPrefix(short, "COM") || strings.HasPrefix(short, "LPT")) && short[3] >= '1' && short[3] <= '9' {
+			return false
+		}
+		for b in elem.Bytes() {
+			let ok = b >= 128 || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || slices.Contains("!#$%&()+,-.=@^_{}~ ".Bytes(), b)
+			if !ok {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// treeAdd is the files the tree entry name of the package folder pkgDir
+// adds: itself when a file, else every file below it, leaving out names
+// that start with "." or "_" unless all (Go's embed rule).
+func treeAdd(pkgDir string, name string, all bool) []string fails AssetProblem needs fs.Files {
+	let abs = filepath.Join([]string{pkgDir, name})
+	let info = fs.Files.Stat(abs) catch {
+	case fs.NotFound | fs.Denied:
+		return AssetUnreadable{Path: name, Reason: "not found"}
+	case fs.Failed as f:
+		return AssetUnreadable{Path: name, Reason: f.Reason}
+	}
+	if !info.Dir {
+		if !treeNameAllowed(name) {
+			return AssetUnreadable{Path: name, Reason: "not a portable embed path"}
+		}
+		return []string{name}
+	}
+	let entries = fs.Files.ReadDir(abs) catch {
+	case fs.NotFound | fs.Denied:
+		return AssetUnreadable{Path: name, Reason: "not found"}
+	case fs.Failed as f:
+		return AssetUnreadable{Path: name, Reason: f.Reason}
+	}
+	let mut out = []string{}
+	for e in entries {
+		if !all && (strings.HasPrefix(e, ".") || strings.HasPrefix(e, "_")) {
+			continue
+		}
+		out = out.Concat(try treeAdd(pkgDir, treeName(name, e), all))
+	}
+	out
+}
+
+// treeExpand is the files the pattern elements parts select below the
+// package-relative folder dir: an entry matching parts[0] is added whole
+// when it is the last element, else expanded when it is a folder.
+func treeExpand(pkgDir string, dir string, parts []string, all bool) []string fails AssetProblem needs fs.Files {
+	let entries = fs.Files.ReadDir(filepath.Join([]string{pkgDir, dir})) catch {
+	case fs.NotFound | fs.Denied:
+		return AssetUnreadable{Path: dir, Reason: "not found"}
+	case fs.Failed as f:
+		return AssetUnreadable{Path: dir, Reason: f.Reason}
+	}
+	let mut out = []string{}
+	for e in entries {
+		let hit = filepath.Match(parts[0], e) catch { case filepath.BadPattern: return AssetUnreadable{Path: parts[0], Reason: "invalid pattern"} }
+		if !hit {
+			continue
+		}
+		let name = treeName(dir, e)
+		if parts.Len() == 1 {
+			out = out.Concat(try treeAdd(pkgDir, name, all))
+			continue
+		}
+		let info = fs.Files.Stat(filepath.Join([]string{pkgDir, name})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if info.Dir {
+			out = out.Concat(try treeExpand(pkgDir, name, parts[1:parts.Len()], all))
+		}
+	}
+	out
+}
+
+// readAssetTree is the files of the package folder dir the embed.FS
+// pattern selects (Go's loader: an "all:" prefix keeps dot and underscore
+// names), each read once, sorted by RelPath. A pattern that leaves the
+// folder escapes; one that selects nothing is unreadable.
+func readAssetTree(dir string, pattern string) []AssetFile fails AssetProblem needs fs.Files {
+	let all = strings.HasPrefix(pattern, "all:")
+	let pat = if all { pattern[4:pattern.Len()] } else { pattern }
+	if pat == "" || pat == "." || strings.HasPrefix(pat, "/") || strings.Contains(pat, "\\") || strings.Contains(pat, ":") || strings.Contains(pat, "\n") || strings.Contains(pat, "\r") {
+		return AssetEscapes
+	}
+	let parts = strings.Split(pat, "/")
+	for e in parts {
+		if e == "" || e == "." || e == ".." {
+			return AssetEscapes
+		}
+	}
+	let names = slices.Sort(try treeExpand(dir, ".", parts, all))
+	if names.Len() == 0 {
+		return AssetUnreadable{Path: pat, Reason: "matches no files"}
+	}
+	let mut out = []AssetFile{}
+	for name in names {
+		if out.Len() > 0 && out[out.Len()-1].RelPath == name {
+			continue
+		}
+		let abs = filepath.Join([]string{dir, name})
+		let text = fs.Files.ReadFile(abs) catch {
+		case fs.NotFound | fs.Denied:
+			return AssetUnreadable{Path: name, Reason: "not found"}
+		case fs.Failed as f:
+			return AssetUnreadable{Path: name, Reason: f.Reason}
+		}
+		out = out.Append(AssetFile{RelPath: name, AbsPath: abs, Bytes: text.Bytes()})
+	}
+	out
+}
+
 func isSingleAssetType(s mut store.Store, t dense.ID[store.TKey]) bool {
 	let k = store.KindOfType(*s, t)
 	if k == store.KBasic {
@@ -159,8 +317,9 @@ func isSingleAssetType(s mut store.Store, t dense.ID[store.TKey]) bool {
 }
 
 // ReadUnitAssets resolves every single-file embed.File[T]("lit") call in
-// typed rooted at dir through ReadAsset. Trees (embed.FS or patterns with '*')
-// and non-literal arguments are skipped.
+// typed rooted at dir through ReadAsset, and every embed.File[embed.FS]
+// call's tree through readAssetTree. A single-file pattern with '*' and
+// non-literal arguments are skipped.
 func ReadUnitAssets(unit int, dir string, typed Typed) UnitAssets needs fs.Files {
 	let mut assets = []EmbeddedAsset{}
 	let mut findings = []AssetFinding{}
@@ -169,7 +328,8 @@ func ReadUnitAssets(unit int, dir string, typed Typed) UnitAssets needs fs.Files
 		if bc.Name != "embedded" || bc.Args.Len() != 1 {
 			continue
 		}
-		if !isSingleAssetType(&s, bc.Args[0]) {
+		let tree = !isSingleAssetType(&s, bc.Args[0])
+		if tree && !isTreeAssetType(&s, typed.K, bc.Args[0]) {
 			continue
 		}
 		let (fileIdx, rowIdx) = bind.RowOf(typed.K.Ps, bc.Call)
@@ -198,17 +358,26 @@ func ReadUnitAssets(unit int, dir string, typed Typed) UnitAssets needs fs.Files
 			continue
 		}
 		let pattern = strconv.Unquote(syntax.TokText(p, tok)) catch { case strconv.Malformed: continue }
+		let off = syntax.NodePos(p, argNode)
+		let ln = syntax.NodeEnd(p, argNode) - off
+		if tree {
+			let files = readAssetTree(dir, pattern) catch {
+			case AssetProblem as ap:
+				findings = findings.Append(AssetFinding{Unit: unit, File: fileIdx, Offset: off, Length: ln, Message: FormatAssetProblem(pattern, ap)})
+				continue
+			}
+			assets = assets.Append(EmbeddedAsset{Unit: unit, Call: bc.Call, Pattern: pattern, Bytes: []byte{}, IsTree: true, Tree: files})
+			continue
+		}
 		if strings.Contains(pattern, "*") {
 			continue
 		}
-		let off = syntax.NodePos(p, argNode)
-		let ln = syntax.NodeEnd(p, argNode) - off
 		let af = ReadAsset(dir, dir, pattern) catch {
 		case AssetProblem as ap:
 			findings = findings.Append(AssetFinding{Unit: unit, File: fileIdx, Offset: off, Length: ln, Message: FormatAssetProblem(pattern, ap)})
 			continue
 		}
-		assets = assets.Append(EmbeddedAsset{Unit: unit, Call: bc.Call, Pattern: pattern, Bytes: af.Bytes})
+		assets = assets.Append(EmbeddedAsset{Unit: unit, Call: bc.Call, Pattern: pattern, Bytes: af.Bytes, IsTree: false, Tree: []AssetFile{}})
 	}
 	UnitAssets{Assets: assets, Findings: findings}
 }

@@ -4,7 +4,12 @@
 // frames and every decision); standard error is for a person. A host call
 // never blocks the worker: the cell waits in the VM while the worker reads
 // the next frame. This binary is the one place that chooses the VM: Luau,
-// package kernel/luauvm.
+// package kernel/luauvm; and its pace: Go's GOGC=100 (pace.NewPercent),
+// which drops both of the runtime's heap floors, since a worker per
+// session is one of many processes and mostly idle. It reads the working
+// directory and the home directory once, at start, for the paths a cell
+// attaches; one it cannot read is the empty string, and a cell's relative
+// (or `~`) path then stays as the cell named it.
 //
 // Build: internal/experimental/kernelprobe/native/build_worker.sh OUT.
 
@@ -12,9 +17,19 @@ import github.com/cevr/ergo/modules/atlas/kernel/luauvm
 import github.com/cevr/ergo/modules/atlas/kernel/worker
 import io
 import os
+import pace
 
 func main() needs io.Console | os.Ambient | go.Foreign {
-	with context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New() } {
-		worker.Serve()
+	let process = os.NewHost()
+	let dir = process.Getwd() catch {
+	case os.NoWorkdir:
+		""
+	}
+	let home = process.HomeDir() catch {
+	case os.NoDir:
+		""
+	}
+	with context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.NewPercent(100) } {
+		worker.Serve(dir, home)
 	}
 }
