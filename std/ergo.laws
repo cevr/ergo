@@ -321,4 +321,10 @@ law strconv.UnquoteInvertsQuote validated by eval with go1.27.4,runtime/v1@b95ea
 law strings.ToLowerIsIdempotent validated by eval with go1.27.4 h1:SwNS0TqA+rVM04K+mQ6TpySFyuuTrTppM92cQ0RAFwQ=
 law strings.TrimSpaceIsIdempotent validated by eval with go1.27.4 h1:3n3tqIqPhea6/6dpeSVkNsL7lTZhKw/NOOgp6Hiisjs=
 law time.DurationTextRoundTrips validated by eval with runtime/v1@f22d69a85f2a h1:Rd3YVOsJsXExV3TrsWZnVp2m8PYYitkBUJjUie881Ps=
+law xml.Text.RawJoins for xml.text at ("<", "a") proved by native with go1.27.4,runtime/v1@9efead07f872 h1:MS0mMkdsTSGvyoKSzms2uHRzoSFeGjDbJidTgYzHP3Y=
+law xml.Text.RawJoins for xml.text at ("<", "b") proved by native with go1.27.4,runtime/v1@9efead07f872 h1:1EwhZoTgL6PxrIZy703C2LtKxJd1pXv4Pf8sIOkBmv0=
+law xml.Text.RawJoins for xml.text at ("<", "n") proved by native with go1.27.4,runtime/v1@9efead07f872 h1:QyW+S+2EkEGcYoTmZIONS8a1cZpxb1Q1N+iAdfPuiB4=
+law xml.Text.RawJoins for xml.text at ("<a", ">") proved by native with go1.27.4,runtime/v1@9efead07f872 h1:wyatrKWRc1Ppg668U13r+OIFj2sKPUGtMQpnKFdlcbc=
+law xml.Text.RawJoins for xml.text at ("<b", ">") proved by native with go1.27.4,runtime/v1@9efead07f872 h1:yPkZKn9xqw4FoP/5W/77dabwq3uC8Pz5jnR2Z1y1+GM=
+law xml.Text.RawJoins for xml.text at ("<n", ">") proved by native with go1.27.4,runtime/v1@9efead07f872 h1:kUPMOn/s8JlqrlWSriVt7RPyNwqzsgQnRGYW70JsUDI=
 law xml.Text.RawJoins for xml.text proved by native with go1.27.4,runtime/v1@9efead07f872 h1:50/uJ7/Et+iSOnQ4PJNsJLwOuK33dVi+Vpq4kiSGZDU=
