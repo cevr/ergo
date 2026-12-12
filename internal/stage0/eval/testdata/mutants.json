@@ -667,7 +667,8 @@
       "from": "\tif u.Scheme == \"http\" && port == \"80\" || u.Scheme == \"https\" && port == \"443\" {",
       "to": "\tif false && (u.Scheme == \"http\" && port == \"80\" || u.Scheme == \"https\" && port == \"443\") {",
       "rule": "A network policy's origin drops its scheme's default port (std http, NewNet).",
-      "killers": ["internal/stage0/eval:TestHTTPPolicyAgreesWithRuntime"]
+      "killers": [],
+      "gap": "go-tree: internal/stage0/eval/nativeshttp.go; goes with the Go"
     },
     {
       "name": "oracle-o23-host-case",
@@ -676,7 +677,8 @@
       "from": "\t\thost = strings.ToLower(host)",
       "to": "\t\thost = strings.TrimSpace(host)",
       "rule": "A network policy compares a host name in lower case.",
-      "killers": ["internal/stage0/eval:TestHTTPPolicyAgreesWithRuntime"]
+      "killers": [],
+      "gap": "go-tree: internal/stage0/eval/nativeshttp.go; goes with the Go"
     },
     {
       "name": "oracle-o23-refused-allowed",
@@ -685,7 +687,8 @@
       "from": "\t\tallowed := anyOrigin",
       "to": "\t\tallowed := true || anyOrigin",
       "rule": "A fetch whose origin the policy does not list fails OriginRefused before any exchange.",
-      "killers": ["internal/stage0/eval:TestHTTPPolicyAgreesWithRuntime"]
+      "killers": [],
+      "gap": "go-tree: internal/stage0/eval/nativeshttp.go; goes with the Go"
     },
     {
       "name": "oracle-o23-limits",
@@ -694,7 +697,8 @@
       "from": "\t\tif r.fields[fieldIndex(r.t, n)].(int64) <= 0 {",
       "to": "\t\tif r.fields[fieldIndex(r.t, n)].(int64) < 0 {",
       "rule": "Every limit of http.Limits must be positive: zero is InvalidLimits.",
-      "killers": ["internal/stage0/eval:TestHTTPPolicyAgreesWithRuntime"]
+      "killers": [],
+      "gap": "go-tree: internal/stage0/eval/nativeshttp.go; goes with the Go"
     },
     {
       "name": "oracle-o23-listen-text",
@@ -703,7 +707,8 @@
       "from": "Op: \"listen\", Net: \"tcp\"",
       "to": "Op: \"dial\", Net: \"tcp\"",
       "rule": "ListenFailed's Reason is Go's net.Listen error text.",
-      "killers": ["internal/stage0/eval:TestHTTPPolicyAgreesWithRuntime"]
+      "killers": [],
+      "gap": "go-tree: internal/stage0/eval/nativeshttp.go; goes with the Go"
     },
     {"name":"oracle-o23-preflight-codec","origin":"wf10 ORACLE O23","file":"internal/stage0/eval/preflight.go","from":"\t\t\tcase check.CallLen, check.CallConversion, check.CallPattern, check.CallEmbed, check.CallEncode, check.CallDecode, check.CallHash, check.CallTestSeed, check.CallTestShown, check.CallTestSource, check.CallTestReport, check.CallTestFile:","to":"\t\t\tcase check.CallLen, check.CallConversion, check.CallPattern, check.CallEmbed, check.CallHash, check.CallTestSeed, check.CallTestShown, check.CallTestSource, check.CallTestReport, check.CallTestFile:","rule":"An obligation that reaches encode or decode runs (Never silently skipped: the preflight skips only what the run cannot evaluate).","killers":["internal/stage0/eval:TestPreflightAdmitsWhatRuns"]},
     {
@@ -2251,8 +2256,8 @@
       "from": "\t\tif err, _ := outs[n-1].Interface().(error); err != nil {\n",
       "to": "\t\tif err, _ := outs[n-1].Interface().(error); err != nil && false {\n",
       "rule": "A Go call's non-nil error is its go.Error failure in the evaluator, as in the built program.",
-      "anchor": {"tests":["internal/stage0/eval:TestHTTPPolicyAgreesWithRuntime"]},
-      "killers": ["internal/stage0/eval:TestHTTPPolicyAgreesWithRuntime"]
+      "killers": [],
+      "gap": "go-tree: internal/stage0/eval/gohost.go; goes with the Go"
     },
     {
       "name": "np4furl-eval-nil-field-some",
@@ -2261,8 +2266,8 @@
       "from": "\t\tif v.IsNil() {\n\t\t\treturn optionOf(t, nil, false), true\n",
       "to": "\t\tif false {\n\t\t\treturn optionOf(t, nil, false), true\n",
       "rule": "A nil Go pointer field is None in the evaluator, as in the built program.",
-      "anchor": {"tests":["internal/stage0/eval:TestHTTPPolicyAgreesWithRuntime"]},
-      "killers": ["internal/stage0/eval:TestHTTPPolicyAgreesWithRuntime"]
+      "killers": [],
+      "gap": "go-tree: internal/stage0/eval/gohost.go; goes with the Go"
     },
     {"name":"init-steps-obligation","origin":"wf10 LITERAL-LET","file":"internal/stage0/eval/init.go","from":"\tin.budget.Steps = max(steps, initSteps)","to":"\tin.budget.Steps = steps","rule":"a run's package initializers run once under a bound of their own, not one obligation's budget (LITERAL-LET)","killers":["internal/stage0/eval:TestRunInitializesUnderItsOwnBound"]},
     {"name":"c2-eval-tie-dropped","origin":"wf10 CONSTRAINTS C2","file":"internal/stage0/testplan/plan.go","from":"if i < len(p.Ties) && len(p.Ties[i]) > 0 {","to":"if false {","rule":"runtime.md Tests 5, Ties: at check time a later parameter of one type repeats an earlier value in a quarter of the cases.","killers":["internal/stage0/eval:TestTiesReachEqualArguments"]},

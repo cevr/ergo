@@ -78,6 +78,12 @@ static char* kpw_restore(kp_session* s, _GoString_ bindings) {
 	return r;
 }
 
+static void kpw_interrupt(_GoString_ cell) {
+	char* c = kpw_dup(cell);
+	kp_interrupt(c);
+	free(c);
+}
+
 static char* kpw_cut(kp_session* s, _GoString_ cell) {
 	char* c = kpw_dup(cell);
 	char* r = kp_cell_cut(s, c);
@@ -173,6 +179,16 @@ func Cut(cell string) string {
 		return noSession
 	}
 	return take(C.kpw_cut(session, cell))
+}
+
+// Interrupt asks the VM to stop cell at its next interrupt point; an empty
+// cell says the host is gone, and the process exits 0 there. It is the one
+// function another task may call while Start or Resume runs: it reads no
+// session, only sets what the VM's interrupt reads.
+//
+//ergo:wait none
+func Interrupt(cell string) {
+	C.kpw_interrupt(cell)
 }
 
 // Snapshot is the session's globals as the ABI's JSON text:

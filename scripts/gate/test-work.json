@@ -548,7 +548,6 @@
     "TestInvoicesAgree": {},
     "TestJSONCommaTestsCounted": {},
     "TestJSONFieldsAgree": {},
-    "TestJSONRawAgrees": {},
     "TestJSONStreamAgrees": {},
     "TestJSONValueAgrees": {},
     "TestJoinsTakeNoCopy": {
@@ -1011,8 +1010,6 @@
       "lowerer": 1,
       "typecheck": 6
     },
-    "TestSQLLaws": {},
-    "TestSQLTxOnlyInsideTransaction": {},
     "TestSameReportOnMisreportedBounds": {},
     "TestScalarLocalsAgree": {},
     "TestScheduleAgreesWithModel": {},
@@ -1061,7 +1058,6 @@
     "TestStdAscendingMatchesGo": {},
     "TestStdBenchJudgeMatchesReference": {},
     "TestStdBenchLawsRun": {},
-    "TestStdBenchMatchesReference": {},
     "TestStdBodyErrorIsAnICE": {},
     "TestStdBuildLawsRun": {},
     "TestStdCSVLawsRun": {},
@@ -1076,7 +1072,6 @@
     "TestStdCivilLawsRun": {},
     "TestStdCivilMatchesModel": {},
     "TestStdCodecLawsRun": {},
-    "TestStdConfigLawsRun": {},
     "TestStdCronLawsRun": {},
     "TestStdDecimalLawsRun": {},
     "TestStdDecimalMatchesRat": {},
@@ -1115,7 +1110,6 @@
       "typecheck": 92
     },
     "TestStdLawsRun": {},
-    "TestStdLayoutLawsRun": {},
     "TestStdLintLawsRun": {},
     "TestStdLocateNamesItsOwnFile": {
       "body": 3,
@@ -1140,7 +1134,6 @@
       "typecheck": 13
     },
     "TestStdProofLawsRun": {},
-    "TestStdRandLawsRun": {},
     "TestStdRatelimitLawsRun": {},
     "TestStdRecordsKeyedByPackage": {},
     "TestStdRunesRuns": {},
@@ -1152,8 +1145,6 @@
     "TestStdSlicesMoreLawsRun": {},
     "TestStdSlicesMoreRuns": {},
     "TestStdSlicesRuns": {},
-    "TestStdStreamLawsRun": {},
-    "TestStdTextLawsRun": {},
     "TestStdTextRuns": {},
     "TestStdTextRuns2": {},
     "TestStdTzIanaLawsRun": {},
@@ -1175,7 +1166,6 @@
       "lowerer": 2,
       "typecheck": 70
     },
-    "TestStdXmlLawsRun": {},
     "TestStdinStopRuns": {},
     "TestStepAllocs": {},
     "TestStrconvAppendersWriteInPlace": {

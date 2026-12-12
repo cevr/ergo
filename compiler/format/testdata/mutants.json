@@ -463,6 +463,34 @@
       "killers": ["compiler/format:law:FieldModesRoundTrip"]
     },
     {
+      "name": "orp-format-one-alt",
+      "origin": "wf10 FK7a",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "expr1",
+      "from": "\t\tlet n = syntax.Len(alts)\n",
+      "to": "\t\tlet n = 1\n",
+      "rule": "The formatter prints every alternative of an or-pattern (FK7a).",
+      "killers": ["compiler/format:law:NestedAlternativesRoundTrip"]
+    },
+    {
+      "name": "facts-syntax-format-drops-clauses",
+      "origin": "wf10 lang VF-1-FACTS-CHECK r1",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tfor i in 0..nFacts {\n",
+      "to": "\tfor i in nFacts..nFacts {\n",
+      "rule": "The formatter prints signature fact clauses (given/gives/keeps) so formatting keeps the tree.",
+      "killers": ["compiler/format:law:FactClausesRoundTrip"]
+    },
+    {
+      "name": "facts-syntax-format-drops-when",
+      "origin": "wf10 lang VF-1-FACTS-CHECK r1",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tif some(fc.When) {",
+      "to": "\t\tif false && some(fc.When) {",
+      "rule": "The formatter prints a keeps clause's optional when guard.",
+      "killers": ["compiler/format:law:FactClausesRoundTrip"]
+    },
+    {
       "name": "gw-format",
       "file": "compiler/format/nodes.ergo",
       "from": "\tif some(f.Key) {\n\t\tlet key = the(f.Key)",
