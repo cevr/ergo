@@ -170,12 +170,6 @@ csv RoundTrip	TestStdCSVLawsRun
 csv RowsFollowReadAll	TestStdCSVLawsRun
 csv RowsKeepTheRecordsBefore	TestStdCSVLawsRun
 csv RowsStops	TestStdCSVLawsRun
-decimal CmpIsSubSign	TestStdDecimalLawsRun
-decimal DivUndoesMul	TestStdDecimalLawsRun
-decimal HalfUpDiffersFromHalfEvenOnlyAtTies	TestStdDecimalLawsRun
-decimal RingLaws	TestStdDecimalLawsRun
-decimal RoundIsNearest	TestStdDecimalLawsRun
-decimal TextRoundTrips	TestStdDecimalLawsRun
 dense CutRestores	TestStdDenseLawsRun
 dense DistinctValuesDistinctIDs	TestStdDenseLawsRun
 dense EmptyRunsKeepTheirPlace	TestStdDenseLawsRun
