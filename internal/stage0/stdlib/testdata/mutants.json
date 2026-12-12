@@ -1300,8 +1300,6 @@
       "killers": ["internal/stage0/lower:TestStdMatchesGo"]
     },
     {
-    },
-    {
       "name": "np4furl-origin-zone-lowered",
       "origin": "wf10 NP4f-URL (NS lane)",
       "file": "std/http/origin.ergo",
