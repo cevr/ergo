@@ -271,6 +271,23 @@ func clean(src string) []byte {
 	out
 }
 
+// NulIsReplaced: Parse replaces every NUL byte of the source with U+FFFD,
+// so no NUL byte reaches the rendered HTML and each one becomes one
+// replacement character.
+law NulIsReplaced(pick int) {
+	let srcs = []string{"a\x00b", "\x00a\x00", "pre \x00 post", "# h\x00\n\nbody \x00", "\x60\x00\x60"}
+	let i = (pick%srcs.Len() + srcs.Len()) % srcs.Len()
+	let src = srcs[i]
+	let out = HTML(src, CommonMark()) catch {
+	case TooLarge:
+		return false
+	}
+	let ok = !strings.Contains(out, "\x00") && strings.Count(out, "\xef\xbf\xbd") == strings.Count(src, "\x00")
+	always ok
+	sometimes i == 0 && ok
+	ok
+}
+
 // Parse reads src as Markdown with the extensions o turns on. Every text
 // of at most MaxInput bytes is a document; a longer one fails TooLarge.
 func Parse(src string, o Options) Doc fails TooLarge {
