@@ -45,11 +45,11 @@ func Admits(least Level, l Level) bool { l.Rank() >= least.Rank() }
 law AdmitsItsLeast(n int) { Admits(levelAt(n), levelAt(n)) }
 
 // RankIsSlogs: each level's rank is slog's number.
-test RankIsSlogs {
-	assert Rank(LevelDebug) == -4 && Rank(LevelInfo) == 0 && Rank(LevelWarn) == 4 && Rank(LevelError) == 8
+law RankIsSlogs() {
+	Rank(LevelDebug) == -4 && Rank(LevelInfo) == 0 && Rank(LevelWarn) == 4 && Rank(LevelError) == 8
 }
 
 // NameIsSlogs: each level's name is slog's text.
-test NameIsSlogs {
-	assert Name(LevelDebug) == "DEBUG" && Name(LevelInfo) == "INFO" && Name(LevelWarn) == "WARN" && Name(LevelError) == "ERROR"
+law NameIsSlogs() {
+	Name(LevelDebug) == "DEBUG" && Name(LevelInfo) == "INFO" && Name(LevelWarn) == "WARN" && Name(LevelError) == "ERROR"
 }

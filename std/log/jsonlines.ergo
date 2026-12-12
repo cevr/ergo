@@ -86,16 +86,16 @@ func writtenByJSONLines(level Level, message string, nanos int64) string {
 
 // JSONLinesTimeHasNanoseconds: the time member carries the clock's
 // nanoseconds, as slog's RFC 3339Nano layout writes them.
-test JSONLinesTimeHasNanoseconds {
-	assert strings.Contains(writtenByJSONLines(LevelInfo, "hi", int64(1)), "\"time\":\"1970-01-01T00:00:00.000000001Z\"")
+law JSONLinesTimeHasNanoseconds() {
+	strings.Contains(writtenByJSONLines(LevelInfo, "hi", int64(1)), "\"time\":\"1970-01-01T00:00:00.000000001Z\"")
 }
 
 // JSONLinesWritesMsgKey: the message member's key is slog's "msg".
-test JSONLinesWritesMsgKey {
-	assert strings.Contains(writtenByJSONLines(LevelInfo, "hi", int64(0)), "\"msg\":\"hi\"")
+law JSONLinesWritesMsgKey() {
+	strings.Contains(writtenByJSONLines(LevelInfo, "hi", int64(0)), "\"msg\":\"hi\"")
 }
 
 // JSONLinesWritesLevelName: the level member carries the level's slog name.
-test JSONLinesWritesLevelName {
-	assert strings.Contains(writtenByJSONLines(LevelWarn, "hi", int64(0)), "\"level\":\"WARN\"")
+law JSONLinesWritesLevelName() {
+	strings.Contains(writtenByJSONLines(LevelWarn, "hi", int64(0)), "\"level\":\"WARN\"")
 }

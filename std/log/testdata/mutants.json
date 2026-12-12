@@ -105,11 +105,11 @@
       "to": "Format(time.RFC3339)",
       "rule": "stdlib.md log 4: JSONLines writes the time as slog does, RFC 3339 with nanoseconds.",
       "killers": [
-        "std/log:JSONLinesTimeHasNanoseconds"
+        "std/log:law:JSONLinesTimeHasNanoseconds"
       ],
       "anchor": {
         "tests": [
-          "std/log:JSONLinesTimeHasNanoseconds"
+          "std/log:law:JSONLinesTimeHasNanoseconds"
         ]
       }
     },
@@ -121,11 +121,11 @@
       "to": "t.Key(\"message\")",
       "rule": "stdlib.md log 4: JSONLines writes slog's members, time, level and msg.",
       "killers": [
-        "std/log:JSONLinesWritesMsgKey"
+        "std/log:law:JSONLinesWritesMsgKey"
       ],
       "anchor": {
         "tests": [
-          "std/log:JSONLinesWritesMsgKey"
+          "std/log:law:JSONLinesWritesMsgKey"
         ]
       }
     },
@@ -137,11 +137,11 @@
       "to": "\tcase LevelWarn:\n\t\t\"WARNING\"\n",
       "rule": "stdlib.md log 1: a level's name is slog's.",
       "killers": [
-        "std/log:NameIsSlogs"
+        "std/log:law:NameIsSlogs"
       ],
       "anchor": {
         "tests": [
-          "std/log:NameIsSlogs"
+          "std/log:law:NameIsSlogs"
         ]
       }
     },
@@ -153,11 +153,11 @@
       "to": "\tcase LevelDebug:\n\t\t0\n",
       "rule": "stdlib.md log 1: a level's rank is slog's, Debug below Info.",
       "killers": [
-        "std/log:RankIsSlogs"
+        "std/log:law:RankIsSlogs"
       ],
       "anchor": {
         "tests": [
-          "std/log:RankIsSlogs"
+          "std/log:law:RankIsSlogs"
         ]
       }
     }
