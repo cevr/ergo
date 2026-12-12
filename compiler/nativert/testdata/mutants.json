@@ -975,11 +975,20 @@
     {
       "name": "nativert-root-fiber-runtime-block-counted-as-program",
       "origin": "wf10 NB2-MAIN-IS-THE-ROOT-FIBER-WHEN-A-PROGRAM-SPAWNS r1",
-      "file": "compiler/nativert/ergo_thread.c",
+      "file": "compiler/nativert/ergo_os_alloc.c",
       "from": "    if (p != NULL) {\n        ergo_tb()->heap.stats.live_blocks--;\n",
       "to": "    if (p != NULL) {\n",
       "rule": "The runtime's own blocks (the scheduler's) are not program values: counted in the program's live blocks, a counted program that spawns ends with \"rc: live blocks at exit\" while its scheduler runs.",
       "killers": ["command:root-fiber"]
+    },
+    {
+      "name": "nativert-os-alloc-thread-block-falls-back-to-runtime-block",
+      "origin": "wf10 NATIVERT-OS-ALLOC-FAMILY-IS-ITS-OWN-TRANSLATION-UNIT r1",
+      "file": "compiler/nativert/ergo_thread.c",
+      "from": "            ergo_unlock(&g_tb_mu);\n            return NULL;\n",
+      "to": "            ergo_unlock(&g_tb_mu);\n            return (ErgoThreadBlock *)ergo_os_alloc64(sizeof(ErgoThreadBlock));\n",
+      "rule": "ergo_thread.c, which every native program links, references none of ergo_os_alloc.c's runtime blocks: a program that spawns no fiber links none of them.",
+      "killers": ["compiler/nativert:ThreadUnitPullsNoRuntimeBlocks"]
     }
   ]
 }

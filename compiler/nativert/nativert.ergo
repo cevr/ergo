@@ -14,6 +14,7 @@ let Header = embed.File[[]byte]("ergo_rt.h")
 let osH = embed.File[[]byte]("ergo_os.h")
 let sysnoH = embed.File[[]byte]("ergo_sysno.h")
 let threadC = embed.File[[]byte]("ergo_thread.c")
+let osAllocC = embed.File[[]byte]("ergo_os_alloc.c")
 let sysC = embed.File[[]byte]("ergo_sys.c")
 let allocC = embed.File[[]byte]("ergo_alloc.c")
 let memC = embed.File[[]byte]("ergo_mem.c")
@@ -78,7 +79,9 @@ func Headers() []Source {
 
 // Freestanding is the runtime that links with no libc: the system layer
 // (direct system calls, amd64 and arm64 Linux), the thread block, threads
-// and locks (ergo_thread.c), the allocator (thread-safe: a heap per
+// and locks (ergo_thread.c), the runtime's own blocks the scheduler and
+// its layers take (ergo_os_alloc.c; a program that spawns no fiber links
+// none of them), the allocator (thread-safe: a heap per
 // thread), the memory routines a C compiler may call, reference counting,
 // arenas, output and the defect report's frame walk, type descriptors,
 // maps and slices of any element type (ergo_desc.c, ergo_map.c), sync.Ref's,
@@ -100,6 +103,7 @@ func Freestanding() []Source {
 	[]Source{
 		Source{Name: "ergo_sys.c", Bytes: sysC},
 		Source{Name: "ergo_thread.c", Bytes: threadC},
+		Source{Name: "ergo_os_alloc.c", Bytes: osAllocC},
 		Source{Name: "ergo_alloc.c", Bytes: allocC},
 		Source{Name: "ergo_mem.c", Bytes: memC},
 		Source{Name: "ergo_rc.c", Bytes: rcC},

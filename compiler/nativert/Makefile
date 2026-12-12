@@ -7,10 +7,10 @@ FREE_FLAGS = -std=gnu11 -ffreestanding -fno-stack-protector -fno-pie -fno-common
 FREE_LDFLAGS = -nostdlib -static -no-pie
 
 # The hosted runtime: actors keep libc's setjmp/longjmp, abort and TLS (NB-5).
-SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c ergo_profile.c ergo_atomic.c
+SRCS = ergo_sys.c ergo_thread.c ergo_os_alloc.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c ergo_profile.c ergo_atomic.c
 # The freestanding runtime: no libc at all; ergo_mem.c gives the memory
 # routines the compiler may call.
-FREE_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c ergo_atomic.c
+FREE_SRCS = ergo_sys.c ergo_thread.c ergo_os_alloc.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c ergo_atomic.c
 # std's primitives (ergo_std.c), linked into both runtimes; their laws are
 # ergo_std_test.c, run hosted under ASan and UBSan and freestanding, linked
 # with MAP_SRCS and REF_SRCS: a std defect ends through ergo_task.c's
@@ -26,7 +26,7 @@ OBJS = $(SRCS:.c=.o)
 
 # The scheduler (NB-5A): hosted, with pthreads. Each test run has a
 # kernel-enforced memory bound: a cgroup scope where systemd-run exists.
-SCHED_SRCS = ergo_thread.c fiber.c sched.c io_linux_uring.c io_darwin_kqueue.c io_fake.c
+SCHED_SRCS = ergo_thread.c ergo_os_alloc.c fiber.c sched.c io_linux_uring.c io_darwin_kqueue.c io_fake.c
 SCHED_HDRS = sched.h fiber.h ergo_rt.h ergo_os.h
 # Frame scopes and tasks over the scheduler (NB-5A r3).
 SCOPE_SRCS = $(SCHED_SRCS) scope.c
@@ -197,10 +197,22 @@ test-stack: $(SRCS) ergo_stack.c ergo_stack_test.c ergo_rt.h
 	prlimit --as=67108864 ./ergo_stack_test_bin
 	rm -f ergo_stack_test_bin
 
+# A program that spawns no fiber, linked from an archive of FREE_SRCS as
+# objfmt links one, links none of ergo_os_alloc.c's runtime blocks and
+# leaves no symbol undefined.
 test-sched-free: $(FREE_SCHED_SRCS) sched_test.c $(SCHED_HDRS) free_start.c free_test_libc.c
 	$(FREE_TEST) $(FREE_SCHED_SRCS) sched_test.c -o sched_test_free_bin
 	$(BOUND) ./sched_test_free_bin
 	rm -f sched_test_free_bin
+	mkdir -p sched_free_link.d
+	for s in $(FREE_SRCS); do $(CC) $(CFLAGS) $(FREE_FLAGS) -c $$s -o sched_free_link.d/$$s.o || exit 1; done
+	$(AR) rcs sched_free_link.d/rt.a sched_free_link.d/*.o
+	printf 'int main(void) { return 0; }\n' | $(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) free_start.c -x c - -x none sched_free_link.d/rt.a -o sched_free_link.d/bin
+	./sched_free_link.d/bin
+	! nm sched_free_link.d/bin | grep -E ' ergo_os_(alloc|calloc|realloc|free|alloc64|live_blocks)$$'
+	test -z "$$(nm -u sched_free_link.d/bin)"
+	rm -f sched_free_link.d/*
+	rmdir sched_free_link.d
 
 test-io-free: $(FREE_SCHED_SRCS) io_test.c $(SCHED_HDRS) free_start.c free_test_libc.c
 	$(FREE_TEST) $(FREE_SCHED_SRCS) io_test.c -o io_test_free_bin
