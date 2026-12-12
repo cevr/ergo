@@ -29,6 +29,8 @@ type liveWorker struct {
 	// test; next waits for "the next frame" when it is empty.
 	waiting string
 	hung    atomic.Bool
+	// last is the line of the frame next read last.
+	last []byte
 }
 
 // startWorker starts bin under the bound runBounded computes, with the
@@ -103,6 +105,7 @@ func (w *liveWorker) next() workerFrame {
 	if err := json.Unmarshal(line, &f); err != nil {
 		w.t.Fatalf("a frame is not JSON: %v: %.200s", err, line)
 	}
+	w.last = line
 	return f
 }
 

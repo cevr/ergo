@@ -570,6 +570,16 @@
       "to": "\tif dep.Path == \"core\" {\n\t\treturn true\n\t}\n",
       "rule": "The inline-intrinsic exclusion keeps an ordinary core generic (core.UnusedCore) in Uninstantiated: only the named slice and map intrinsics are skipped.",
       "killers": ["compiler/nb2/backend:law:ScoreOmitsInlineIntrinsicsFromUninstantiated"]
+    },
+    {
+      "name": "score-generic-top-level-law-at-int",
+      "origin": "wf10 NB2-SCORE-AND-LAWS-INSTANTIATE-GENERIC-TOP-LEVEL-LAWS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\t\t\tif m.IsGeneric && !m.IsMemberLaw && isTopLawDecl(p, m.At, m.Fi) {\n",
+      "to": "\t\t\tif false && m.IsGeneric && !m.IsMemberLaw && isTopLawDecl(p, m.At, m.Fi) {\n",
+      "rule": "The scoreboard instantiates a generic top-level law at int (no call instantiates it), so the law and the generics only its sides call are scored, not counted as uninstantiated.",
+      "killers": ["compiler/nb2/backend:GenericTopLevelLawScoredAtInt"]
     }
   ]
 }

@@ -71,6 +71,8 @@ func Cut(_ Luau, cell string) []json.Raw needs go.Foreign {
 	t.Maps
 }
 
+func Interrupt(_ Luau, cell string) needs go.Foreign { shim.Interrupt(cell) }
+
 // cutText is the ABI's cut answer: each map record as its text.
 type cutText { Maps []json.Raw }
 
@@ -157,6 +159,9 @@ func ReadStop(body string) worker.Stop {
 		}
 		if state == "ended" {
 			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopFailed{Message: text(member(o, "message")), Bindings: bound, Attached: attached}}
+		}
+		if state == "interrupted" {
+			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopInterrupted}
 		}
 		worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopFault{State: state}}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:

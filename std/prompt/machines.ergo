@@ -177,6 +177,19 @@ func TypingStep(s Typing, k term.Key) machines.Decision[Typing, option.Option[st
 	}
 }
 
+// BackspaceDropsTheLastRune: Backspace on "aé" leaves "a": it drops a
+// whole rune, not a byte.
+test BackspaceDropsTheLastRune {
+	let ask = Text{Message: "name", Default: "", Masked: false}
+	let got = match TypingStep(Typing{Ask: ask, Typed: "aé"}, term.Backspace) {
+	case machines.Stay[Typing] as st:
+		st.Next.Typed
+	case _:
+		"done"
+	}
+	assert got == "a"
+}
+
 // TypingFrame is a text prompt's frame: the message, then what is typed,
 // or one * per character when the prompt is masked. A masked frame
 // depends on the count of characters typed and never on what they are.
@@ -282,6 +295,20 @@ func MarkingStep(s Marking, k term.Key) machines.Decision[Marking, option.Option
 	}
 }
 
+// SpaceTogglesTheOptionUnderTheCursorAlone: a space on the middle option
+// marks it alone.
+test SpaceTogglesTheOptionUnderTheCursorAlone {
+	let choice = Choice{Message: "mark", Options: []string{"a", "b", "c"}}
+	let s = Marking{Ask: choice, At: 1, Marked: []bool{false, false, false}}
+	let got = match MarkingStep(s, term.Char{Text: " "}) {
+	case machines.Stay[Marking] as st:
+		st.Next.Marked
+	case _:
+		[]bool{true, true, true}
+	}
+	assert got == []bool{false, true, false}
+}
+
 // MarkingFrame is a multi-select's frame: the message, then one line per
 // option with its mark, the one under the cursor marked with >.
 func MarkingFrame(s Marking) string {
@@ -326,6 +353,17 @@ func AskingStep(s Asking, k term.Key) machines.Decision[Asking, option.Option[bo
 	case term.Backspace, term.Tab, term.Up, term.Down, term.Left, term.Right, term.Paste, term.Home, term.End, term.Insert, term.Delete, term.PageUp, term.PageDown, term.F, term.Chord, term.Wheel, term.Resized, term.Other:
 		machines.Ignore
 	}
+}
+
+// ConfirmUpperYAnswersYes: Y answers yes, as y does.
+test ConfirmUpperYAnswersYes {
+	let yes = match AskingStep(startAsking(Question{Message: "ok", Default: false}), term.Char{Text: "Y"}) {
+	case machines.Done[option.Option[bool]] as d:
+		d.Output == option.Some[bool]{Value: true}
+	case _:
+		false
+	}
+	assert yes
 }
 
 // ReturnAnswersTheDefault: Return on a fresh confirm answers its default,

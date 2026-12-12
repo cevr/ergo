@@ -60,6 +60,54 @@
       "killers": [
         "std/schedule:law:AndIsMaxOrIsMin"
       ]
+    },
+    {
+      "name": "tasks-untimed-reads-clock",
+      "origin": "wf10 tasks clock reads",
+      "file": "std/schedule/retry.ergo",
+      "decl": "startOf",
+      "from": "\tif Timed(s) {",
+      "to": "\tif Timed(s) || true {",
+      "rule": "Retry and Repeat make no clock reads for an untimed schedule.",
+      "killers": [
+        "std/schedule:law:RetryFollowsDecide",
+        "std/schedule:law:RepeatFollowsDecide"
+      ]
+    },
+    {
+      "name": "tasks-timed-elapsed-zero",
+      "origin": "wf10 tasks clock reads",
+      "file": "std/schedule/retry.ergo",
+      "decl": "since",
+      "from": "\t\ttime.Since(t.Value)",
+      "to": "\t\tlet elapsed = time.Since(t.Value)\n\t\telapsed - elapsed",
+      "rule": "A timed decision receives the actual elapsed time, not zero, even when the clock read count is correct.",
+      "killers": [
+        "std/schedule:law:RetryFollowsDecide",
+        "std/schedule:law:RepeatFollowsDecide"
+      ]
+    },
+    {
+      "name": "d4-schedule-cron-ignores-elapsed",
+      "origin": "wf10 std-spike D4",
+      "file": "std/schedule/schedule.ergo",
+      "from": "\t\tlet now = time.Add(c.start, elapsed)\n",
+      "to": "\t\tlet now = c.start\n",
+      "rule": "stdlib.md Schedule: Cron waits until cron.Next(e, z, start + elapsed).",
+      "killers": [
+        "std/schedule:law:CronWaitsForAFiring"
+      ]
+    },
+    {
+      "name": "llmfloor-timed-misses-upto",
+      "origin": "wf10 LLM LLM-FLOOR",
+      "file": "std/schedule/schedule.ergo",
+      "from": "\tcase upTo, cronAt:\n\t\ttrue\n\tcase spaced, exponential, recurs:\n\t\tfalse\n",
+      "to": "\tcase cronAt:\n\t\ttrue\n\tcase upTo, spaced, exponential, recurs:\n\t\tfalse\n",
+      "rule": "stdlib.md Schedule: Timed is whether Decide reads elapsed; an UpTo does (UntimedIgnoresElapsed).",
+      "killers": [
+        "std/schedule:law:UntimedIgnoresElapsed"
+      ]
     }
   ]
 }

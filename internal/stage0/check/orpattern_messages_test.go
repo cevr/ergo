@@ -8,8 +8,8 @@ import (
 )
 
 // TestOrPatternMessages pins the text and line of the diagnostics of
-// nested alternatives (FK7a; syntax/orpattern.go), which the property
-// TestNestedAlternativesMatchTheirExpansion compares by code and line only.
+// nested alternatives (FK7a; syntax/orpattern.go); that property's layout
+// half is now compiler/format:law:NestedAlternativesRoundTrip.
 // Mutants (syntax ledger): | is admitted in a package let pattern
 // (orp-let-admitted), in a let mut (rsi-let-bar-mut), in a typed let
 // (rsi-let-bar-typed), in a for's key (rsi-for-bar-key); a let past 64

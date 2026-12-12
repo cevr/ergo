@@ -5530,11 +5530,11 @@
       "rule": "A snapshot writes each kept value's text as the VM gave it: the worker builds no json.Value tree of a stored global on its way out.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"
+          "modules/atlas/kernel/worker:law:SnapshotFrameAllocationsDoNotScaleWithValueMembers"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"
+        "modules/atlas/kernel/worker:law:SnapshotFrameAllocationsDoNotScaleWithValueMembers"
       ]
     },
     {
@@ -5544,14 +5544,8 @@
       "from": "    o->ok = e.enc(-1, 0) && !e.too_large();\n",
       "to": "    o->ok = e.enc(-1, 0) && !e.too_large();\n    if (o->ok) {\n        JsonVal tree;\n        JsonParser(o->out->substr(e.start)).parse(tree);\n        o->out->resize(e.start);\n        *o->out += dump_json(tree);\n    }\n",
       "rule": "The shim writes each binding's encoding as text once, into the answer: it builds no JsonVal tree of a global.",
-      "anchor": {
-        "tests": [
-          "internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"
-        ]
-      },
-      "killers": [
-        "internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"
-      ]
+      "killers": [],
+      "gap": "go-tree: internal/experimental/kernelprobe/native/luau_c/luau_c.cpp; goes with the Go"
     },
     {
       "name": "atlas-kernel-cell-calls-have-no-limit",
@@ -6448,6 +6442,102 @@
       },
       "killers": [
         "modules/atlas/kernel/worker:law:ASnapshotSinceMergesToTheFullOne"
+      ]
+    },
+    {
+      "name": "atlas-kernel-reader-does-not-interrupt-a-cut",
+      "origin": "ATLAS-KERNEL-COMPUTING-CELL-HEARS-ITS-HOST",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\t\tif c.Cell != \"\" {\n\t\t\t\tVM.Interrupt(c.Cell)\n",
+      "to": "\t\t\tif false && c.Cell != \"\" {\n\t\t\t\tVM.Interrupt(c.Cell)\n",
+      "rule": "The worker's reader tells the VM of a cut as it reads it, so a computing cell stops and the cut is answered.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+      ]
+    },
+    {
+      "name": "atlas-kernel-reader-does-not-interrupt-the-end-of-input",
+      "origin": "ATLAS-KERNEL-COMPUTING-CELL-HEARS-ITS-HOST",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\tif !closed {\n\t\tVM.Interrupt(\"\")\n\t}\n\tframes.End()\n}\n\n// ACutEndsACellTheHostInterrupted",
+      "to": "\tframes.End()\n}\n\n// ACutEndsACellTheHostInterrupted",
+      "rule": "At the end of its input the worker tells the VM the host is gone, so it exits 0 though its cell never yields (W17, W18).",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+      ]
+    },
+    {
+      "name": "atlas-kernel-interrupted-cell-is-resumed-by-a-cut",
+      "origin": "ATLAS-KERNEL-COMPUTING-CELL-HEARS-ITS-HOST",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\tcase StopInterrupted:\n\t\t// The host cut the cell while it ran: it stays open, and the cut\n\t\t// queued behind answers it as any cut.\n\t\t(n, out)\n",
+      "to": "\tcase StopInterrupted:\n\t\t// The host cut the cell while it ran: it stays open, and the cut\n\t\t// queued behind answers it as any cut.\n\t\t(dropCell(n, cell), out)\n",
+      "rule": "A cell the host interrupted stays open until its cut answers it.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:ACutEndsACellTheHostInterrupted"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:ACutEndsACellTheHostInterrupted"
+      ]
+    },
+    {
+      "name": "atlas-kernel-interrupt-is-catchable",
+      "origin": "ATLAS-KERNEL-COMPUTING-CELL-HEARS-ITS-HOST",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        if (lua_isyieldable(L)) {\n            lua_break(L);\n        } else {\n            s->heard_failed = true;\n",
+      "to": "        if (false) {\n            lua_break(L);\n        } else {\n            s->heard_failed = true;\n",
+      "rule": "Where the cell can yield, the host's cut breaks it, which no pcall catches.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+      ]
+    },
+    {
+      "name": "atlas-kernel-frames-handled-out-of-order",
+      "origin": "ATLAS-KERNEL-COMPUTING-CELL-HEARS-ITS-HOST",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "func hear(frames queue.Queue[HostFrame]) needs io.Stdin | VM {\n\tlet mut closed = false\n\tfor line in io.Stdin.Lines() {\n\t\tif closed {\n\t\t\tcontinue\n\t\t}\n\t\tlet f = ReadHost(line)\n\t\tlet closing = match f {\n\t\tcase CutFrame as c:\n\t\t\tif c.Cell != \"\" {\n\t\t\t\tVM.Interrupt(c.Cell)\n\t\t\t}\n\t\t\tfalse\n\t\tcase CloseFrame:\n\t\t\ttrue\n\t\tcase OpenFrame, EvalFrame, ResultFrame, ReplayFrame, BadFrame, SnapshotFrame, RestoreFrame:\n\t\t\tfalse\n\t\t}\n\t\tframes.Push(f) catch {\n\t\tcase queue.Closed:\n\t\t\treturn\n\t\t}\n",
+      "to": "func hear(frames queue.Queue[HostFrame]) needs io.Stdin | VM {\n\tlet mut closed = false\n\tlet mut held = []HostFrame{}\n\tfor line in io.Stdin.Lines() {\n\t\tif closed {\n\t\t\tcontinue\n\t\t}\n\t\tlet f = ReadHost(line)\n\t\tlet closing = match f {\n\t\tcase CutFrame as c:\n\t\t\tif c.Cell != \"\" {\n\t\t\t\tVM.Interrupt(c.Cell)\n\t\t\t}\n\t\t\tfalse\n\t\tcase CloseFrame:\n\t\t\ttrue\n\t\tcase OpenFrame, EvalFrame, ResultFrame, ReplayFrame, BadFrame, SnapshotFrame, RestoreFrame:\n\t\t\tfalse\n\t\t}\n\t\tlet ahead = match f {\n\t\tcase CutFrame:\n\t\t\ttrue\n\t\tcase OpenFrame, EvalFrame, ResultFrame, ReplayFrame, BadFrame, SnapshotFrame, RestoreFrame, CloseFrame:\n\t\t\tfalse\n\t\t}\n\t\tlet back = match f {\n\t\tcase SnapshotFrame:\n\t\t\ttrue\n\t\tcase OpenFrame, EvalFrame, ResultFrame, ReplayFrame, BadFrame, CutFrame, RestoreFrame, CloseFrame:\n\t\t\tfalse\n\t\t}\n\t\tif back {\n\t\t\theld = held.Append(f)\n\t\t\tcontinue\n\t\t}\n\t\tframes.Push(f) catch {\n\t\tcase queue.Closed:\n\t\t\treturn\n\t\t}\n\t\tif ahead {\n\t\t\tfor h in held {\n\t\t\t\tframes.Push(h) catch {\n\t\t\t\tcase queue.Closed:\n\t\t\t\t\treturn\n\t\t\t\t}\n\t\t\t}\n\t\t\theld = []HostFrame{}\n\t\t}\n",
+      "rule": "The worker answers the host's frames in the order they came: a cut never overtakes a frame sent before it (W20).",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+      ]
+    },
+    {
+      "name": "atlas-kernel-close-interrupts-the-running-cell",
+      "origin": "ATLAS-KERNEL-COMPUTING-CELL-HEARS-ITS-HOST",
+      "file": "modules/atlas/kernel/worker/step.ergo",
+      "from": "\t\tif closing {\n\t\t\tframes.End()\n",
+      "to": "\t\tif closing {\n\t\t\tVM.Interrupt(\"\")\n\t\t\tframes.End()\n",
+      "rule": "A close is answered in its turn: the cells queued before it are answered, never ended by it.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
       ]
     }
   ]
