@@ -948,7 +948,6 @@ ui ScriptShowsTheView	TestUIHostModel
 ui ScrollCostsNoViewPass	TestUIHostModel
 ui SecondFingerWaits	TestUIHostModel
 ui SegmentsReadPathOf	TestUIHostModel
-ui SessionCrashFollowsTheEnd	TestUIHostModel
 ui SettleRunsTheWork	TestUIHostModel
 ui SlowAboveTheBudget	TestUIHostModel
 ui SlowNamesItsCounter	TestUITreeModel
