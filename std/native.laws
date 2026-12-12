@@ -411,3 +411,4 @@ github.com/cevr/ergo/runtime/v1/rpc.RPCExits	rpc.ExitsAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCExitLines	rpc.ExitsAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCReadExit	rpc.ReadExitAgreesWithGo
 github.com/cevr/ergo/runtime/v1/rpc.RPCParse	rpc.ParseAgreesWithGo
+github.com/cevr/ergo/runtime/v1.ExploreReplay	explore.ReplayWithoutAnExplorerDoesNothing
