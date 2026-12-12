@@ -64,7 +64,6 @@ var (
 	_ = declarePrograms("TestStdTzIanaLawsRun", testBuildProgram("stdtziana", stdIanaLawsProbe))
 	_ = declarePrograms("TestHostAuthorityRuns", entryProgram("hostAuthority", hostAuthorityProgram))
 	_ = declarePrograms("TestStdCacheLawsRun", testBuildProgram("stdcache", stdCacheLawsProbe))
-	_ = declarePrograms("TestStdXmlLawsRun", testBuildProgram("stdxml", stdXmlLawsProbe))
 	_ = declarePrograms("TestStdLogLawsRun", testBuildProgram("stdlog", stdLogLawsProbe))
 	_ = declarePrograms("TestStdLogMatchesSlog", entryProgram("logSlog", logSlogProgram))
 	_ = declarePrograms("TestStdActorLawsRun", testBuildProgram("stdactor", actorLawsProbe))

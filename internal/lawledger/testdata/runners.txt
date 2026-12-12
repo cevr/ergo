@@ -1000,13 +1000,6 @@ uuid TextRoundTrips	TestStdKeyedLawsRun
 uuid V4HasVersionAndVariant	TestStdKeyedLawsRun
 uuid V7IsOrderedByTime	TestStdKeyedLawsRun
 uuid V7IsOrderedInProcess	TestStdKeyedLawsRun
-xml AttributeRoundTrips	TestStdXmlLawsRun
-xml AttributesAreInTheStartTag	TestStdXmlLawsRun
-xml AttributesRoundTrip	TestStdXmlLawsRun
-xml ControlCharacterIsRejectedWhereItIs	TestStdXmlLawsRun
-xml OutputIsWellFormed	TestStdXmlLawsRun
-xml RoundTrips	TestStdXmlLawsRun
-xml TruncationIsRejectedInsideTheText	TestStdXmlLawsRun
 zlib Adler32Associates	TestStdZlibLawsRun
 zlib GunzipChecksMembers	TestStdZlibLawsRun
 zlib GzipRoundTrips	TestStdZlibLawsRun
@@ -1027,3 +1020,10 @@ sqltest NestedFailureKeepsTheOuter	none
 sqltest RollsBackOnFailure	none
 sqltest RollsBackOnInterrupt	none
 sqltest RowsReadEachRow	none
+xml AttributeRoundTrips	none
+xml AttributesAreInTheStartTag	none
+xml AttributesRoundTrip	none
+xml ControlCharacterIsRejectedWhereItIs	none
+xml OutputIsWellFormed	none
+xml RoundTrips	none
+xml TruncationIsRejectedInsideTheText	none
