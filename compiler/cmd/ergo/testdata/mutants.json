@@ -928,6 +928,16 @@
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
     },
     {
+      "name": "cmd-ergo-version-prints-s6",
+      "origin": "wf10 GOFREE-VERSION-NAMES-THE-BUILD-NOT-DRIVER-S6",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "runVersion",
+      "from": "\t\tio.Stdout.Println(\"ergo \" + v)\n",
+      "to": "\t\tio.Stdout.Println(\"ergo selfhost (driver s6)\")\n",
+      "rule": "ergo version names the build's version from compiler/ergoversion (devel for a native image with no stamp) and --json carries the same string, never the s6 driver placeholder a Go-free build has no toolchain line for.",
+      "killers": ["compiler/cmd/ergo:VersionPrintsTheBuildsVersion"]
+    },
+    {
       "name": "cmd-ergo-obs-exit-zero-falls-through",
       "origin": "wf10 GOFREE-OBS-COMMAND-EXIT-ZERO-ENDS-MAIN",
       "file": "compiler/cmd/ergo/main.ergo",
