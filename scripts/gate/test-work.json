@@ -1113,7 +1113,6 @@
       "typecheck": 92
     },
     "TestStdLawsRun": {},
-    "TestStdLayoutLawsRun": {},
     "TestStdLintLawsRun": {},
     "TestStdLocateNamesItsOwnFile": {
       "body": 3,
