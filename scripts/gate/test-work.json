@@ -1136,7 +1136,6 @@
       "typecheck": 13
     },
     "TestStdProofLawsRun": {},
-    "TestStdRandLawsRun": {},
     "TestStdRatelimitLawsRun": {},
     "TestStdRecordsKeyedByPackage": {},
     "TestStdRunesRuns": {},
