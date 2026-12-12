@@ -128,19 +128,17 @@ func execSpawnCmd(name string, cmd *exec.Cmd, sinks [2]execSpawnSink, host *exec
 			cmd.Stderr = w
 		}
 	}
-	err := cmd.Start()
+	child, err := execHostStart(cmd)
 	closeAll()
 	if err != nil {
 		return ExecDetached{}, host.failed(4, 0, err, execErr(name, err))
 	}
-	pid := cmd.Process.Pid
+	pid := child.pid
 	start := execStartTime(pid)
 	reg := registerDetachedChild(pid, start)
 	go func() {
-		_ = cmd.Wait()
-		status, sig := execStatusSignal(cmd.ProcessState)
-		reg.complete(status, sig)
-	}() // the reap; see ExecSpawn's doc comment
+		reg.complete(child.reapState())
+	}() // the reap, recorded at the kernel's; see ExecSpawn's doc comment
 	return ExecDetached{Pid: pid, Start: start, Name: name}, nil
 }
 

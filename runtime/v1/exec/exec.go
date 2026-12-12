@@ -3,6 +3,7 @@ package exec
 import (
 	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -223,7 +224,6 @@ func execRunCmd(t *rt.Task, root string, name string, cmd *exec.Cmd, grace time.
 	}
 	defer exit.close()
 	cmd.Stdout, cmd.Stderr = outW, errW
-	cmd.WaitDelay = execWaitDelay // bounds the copy of stdin to a process that holds it open and does not read
 	child, err := execBegin(cmd, root)
 	outW.Close() // the program holds its own copies
 	errW.Close()
@@ -314,7 +314,7 @@ type execChild struct {
 	pid       int
 	cmd       *exec.Cmd
 	proc      *os.Process
-	stdin     *os.File // the sandboxed start's copy of stdin goes into it
+	stdin     *os.File // the write end of the pipe execHostStart or execSandboxStart feeds stdin into
 	stdinOnce sync.Once
 }
 
@@ -327,12 +327,43 @@ func execBegin(cmd *exec.Cmd, root string) (*execChild, error) {
 	return execHostStart(cmd)
 }
 
-// execHostStart starts cmd with os/exec.
+// execHostStart starts cmd with os/exec. A standard input that is no file
+// (ExecCommand's text) goes through a pipe this process feeds, as
+// execSandboxStart's does, never through os/exec's copying goroutine:
+// cmd.Wait then returns at the kernel's reap of the program, and a
+// descendant that holds the input open and does not read it never holds
+// back the record of its exit (ergo_exec.c feeds its input so). The reap
+// closes the pipe's write end (reapState).
 func execHostStart(cmd *exec.Cmd) (*execChild, error) {
-	if err := cmd.Start(); err != nil {
+	child := &execChild{}
+	var text io.Reader
+	var inR *os.File
+	if in := cmd.Stdin; in != nil {
+		if _, ok := in.(*os.File); !ok {
+			r, w, err := os.Pipe()
+			if err != nil {
+				return nil, err
+			}
+			text, inR, child.stdin = in, r, w
+			cmd.Stdin = r
+		}
+	}
+	err := cmd.Start()
+	if inR != nil {
+		_ = inR.Close() // the program holds its own copy
+	}
+	if err != nil {
+		child.closeStdin()
 		return nil, err
 	}
-	return &execChild{pid: cmd.Process.Pid, cmd: cmd}, nil
+	child.pid, child.cmd = cmd.Process.Pid, cmd
+	if child.stdin != nil {
+		go func() {
+			_, _ = io.Copy(child.stdin, text)
+			child.closeStdin()
+		}()
+	}
+	return child, nil
 }
 
 // reap waits for the program, which has ended or been killed, and returns
@@ -347,6 +378,7 @@ func (c *execChild) reap() int {
 func (c *execChild) reapState() (int, int) {
 	if c.cmd != nil {
 		_ = c.cmd.Wait() // the status is in cmd.ProcessState, and an ExitError carries nothing more
+		c.closeStdin()   // ends a feed of stdin that a descendant holds and does not read
 		return execStatusSignal(c.cmd.ProcessState)
 	}
 	state, err := c.proc.Wait()
