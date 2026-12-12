@@ -358,11 +358,13 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: m.IsGeneric, InBuild: false, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
 				continue
 			}
+			if m.IsGeneric && !m.IsMemberLaw && isTopLawDecl(p, m.At, m.Fi) {
+				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
+				insts = insts.Append(lawAtInt(&pb, metas, metaByKey, m))
+				continue
+			}
 			if m.IsGeneric {
 				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
-				if !m.IsMemberLaw && isTopLawDecl(p, m.At, m.Fi) {
-					insts = insts.Append(lawAtInt(&pb, metas, metaByKey, m))
-				}
 				continue
 			}
 			if m.IsMemberLaw {
