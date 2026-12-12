@@ -41,7 +41,6 @@ var (
 	_ = declarePrograms("TestUILoadModel", testBuildProgram("stduiload", stdUILoadProbe))
 	_ = declarePrograms("TestUIHostModel", testBuildProgram("stduihost", stdUIHostProbe))
 	_ = declarePrograms("TestUITextModel", testBuildProgram("stduitext", stdUITextProbe))
-	_ = declarePrograms("TestStdTextLawsRun", testBuildProgram("stdtext", stdTextLawsProbe))
 	_ = declarePrograms("TestSyncLaws", testBuildProgram("synclaws", syncLawsProbe))
 	_ = declarePrograms("TestStdPubsubLawsRun", testBuildProgram("stdpubsub", stdPubsubLawsProbe))
 	_ = declarePrograms("TestStdTimeLawsRun", testBuildProgram("stdtime", stdTimeLawsProbe))
