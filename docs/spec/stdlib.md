@@ -2747,7 +2747,7 @@ Speed: a conversion is arithmetic on values with no allocation; `Parse` is one p
 | `ToHTML`, `WriteHTML`, `HTML`, `Safe` | HTML writer (`Bun.markdown.html` output) and untrusted `Safe(d)` returning `html.Node` with raw HTML escaped and URLs checked by `html.ParseURL`. |
 | `type Theme`, `DefaultTheme`, `func ToANSI(d Doc, t Theme) string needs term.Colors` | Terminal writer wrapping at `Theme.Columns`, optional OSC 8 hyperlinks, light/dark palette, and ASCII chrome without escape bytes when `term.Colors` is off. |
 
-Laws (beside their declarations in `emit.ergo`, `html.ergo` and `ansi.ergo`, run by `TestStdMarkdownLawsRun`): `ParseIsTotal`, `WorkIsLinear`, `PlainParagraphs`, `EscapedIsLiteral`, `OutputIsBalanced`, `SafeRefusesScripts`, `ColoursOffHasNoEscape`, `WrapFitsColumns`. Corpus conformance (`TestStdMarkdownSpec` and native `ERGO_FALLBACK=off` driver): CommonMark 0.31.2 `spec.json` (652/652) and GFM `gfm.json` (24/24).
+Laws (beside their declarations in `emit.ergo`, `html.ergo` and `ansi.ergo`): `ParseIsTotal`, `WorkIsLinear`, `PlainParagraphs`, `EscapedIsLiteral`, `OutputIsBalanced`, `SafeRefusesScripts`, `ColoursOffHasNoEscape`, `WrapFitsColumns`, `NulIsReplaced`, `TagFilterEscapesDisallowed`. Corpus fixtures: CommonMark 0.31.2 `spec.json` (652 cases) and GFM `gfm.json` (24 cases) in `std/markdown/testdata/`.
 
 ## Host packages
 
