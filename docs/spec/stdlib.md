@@ -1288,8 +1288,12 @@ both against net/http's `DetectContentType`.
     `TestHTTPNetworkMatchesModel` compares generated chains, cycles,
     header sets and policies with a graph model on two loopback origins;
     `TestHTTPNetworkStops` checks completed cancellation after a redirect.
-    `TestHTTPNetworkRuns` compares the source API and typed failure bridge
-    with a model; a failing seed prints its source, outputs and replay.
+    The Ergo tests of `std/http` (`RemoteStreamKeepsRedirectPolicy`,
+    `RemoteStreamUsesThe2xxRule`, `RemoteFetchFileWritesEveryPart`,
+    `RemoteSendsEachCredentialToItsOwner`, `ClientSendsItsCredential`,
+    `ClientStreamSendsItsCredential`, `ClientStreamUsesThe2xxRule`,
+    `ClientDoFileWritesEveryPart` and `AcceptTakesExactlySuccess`) run
+    the source API and its typed failures against a loopback origin.
     The Network exemption is for these external peer obligations, as Net's
     is; finite properties are tested, not proved. `examples/download`
     captures the delegated provider outside main and accepts runtime URLs.
@@ -1407,7 +1411,9 @@ both against net/http's `DetectContentType`.
     give no part when its length was declared, and leave the directory as
     it was. `TestHTTPFetchIntoStops` stops a caller mid-body and waits for
     the peer's hang-up and the call's end; no file is left.
-    `TestHTTPNetworkRuns` runs the source API through all three forms.
+    `RemoteFetchFileWritesEveryPart`, `RemoteStreamUsesThe2xxRule` and
+    `RemoteSendsEachCredentialToItsOwner` run the source API through all
+    three forms.
     `examples/download` saves with `--out`.
 
     Effect `HttpClientResponse.stream` supplies the intent: a body larger
@@ -1452,8 +1458,9 @@ both against net/http's `DetectContentType`.
     was; the peer sees no new file when the request arrives; a file below
     a missing directory fails `fs.NotFound`. The law
     `InMemorySendIntoIsSend` holds `Handler`'s `SendInto` and `Accepts`.
-    `TestHTTPNetworkRuns` draws a final status and the two fixed-origin
-    sinks, so the std callers of the rule run in a built program.
+    `RemoteStreamUsesThe2xxRule` and `ClientStreamUsesThe2xxRule` try a
+    refused and an accepted final status on the two fixed-origin sinks,
+    so the std callers of the rule run in a built test.
 
     Effect's `HttpClient.filterStatusOk` supplies the intent: a status
     the caller did not expect is a typed failure, not a body. Effect
