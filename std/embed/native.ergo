@@ -1,0 +1,148 @@
+// The native body of embed's FS (docs/specs/native-backend/std-externs.md,
+// Ergo-bodied extern types): an embedded tree is its files' slash paths,
+// sorted, and their bytes; a folder is any proper prefix of a path that
+// ends at a slash, and the root "." is always one. The compiler builds the
+// tree of an embed.File[embed.FS] call from the files the checker read
+// (newTree); NewEmpty is the tree of no files. compiler/nb2/fromcheck's
+// EmbeddedTreeImplementsFilesAndAgrees runs this file's text.
+
+import fs
+
+// tree is FS on the native route: paths sorted ascending, data[i] the
+// bytes of paths[i].
+type tree { paths []string, data []string }
+
+// newEmpty is NewEmpty: no files, only the root directory.
+func newEmpty() tree { tree{paths: []string{}, data: []string{}} }
+
+// newTree is the tree of the files paths (sorted, slash-separated, rooted
+// at the declaring package) holding data.
+func newTree(paths []string, data []string) tree { tree{paths: paths, data: data} }
+
+// validName is io/fs.ValidPath: "." or slash-separated elements, none of
+// them empty, "." or "..".
+func validName(name string) bool {
+	if name == "." {
+		return true
+	}
+	let mut start = 0
+	for i in 0..name.Len()+1 {
+		if i < name.Len() && name[i] != '/' {
+			continue
+		}
+		let e = name[start:i]
+		if e == "" || e == "." || e == ".." {
+			return false
+		}
+		start = i + 1
+	}
+	true
+}
+
+// fileAt is the index of the file name in t, -1 when it holds none.
+func fileAt(t tree, name string) int {
+	let mut lo = 0
+	let mut hi = t.paths.Len()
+	for lo < hi {
+		let mid = lo + (hi-lo)/2
+		if t.paths[mid] < name {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo < t.paths.Len() && t.paths[lo] == name { lo } else { -1 }
+}
+
+// under is whether p lies below the folder prefix ("" the root, else a
+// name ending in a slash).
+func under(p string, prefix string) bool { p.Len() > prefix.Len() && p[0:prefix.Len()] == prefix }
+
+// isDir is whether name is the root or a folder of some file of t.
+func isDir(t tree, name string) bool {
+	if name == "." {
+		return true
+	}
+	for p in t.paths {
+		if under(p, name+"/") {
+			return true
+		}
+	}
+	false
+}
+
+// baseName is the last element of the valid name.
+func baseName(name string) string {
+	let mut i = name.Len()
+	for i > 0 && name[i-1] != '/' {
+		i -= 1
+	}
+	name[i:name.Len()]
+}
+
+// readFile is FS.ReadFile: the bytes of the file name; a folder, a missing
+// or an invalid name is NotFound, as Go's embed.FS answers.
+func readFile(t tree, name string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	let i = if validName(name) { fileAt(t, name) } else { -1 }
+	if i < 0 {
+		return fs.NotFound{Path: name}
+	}
+	t.data[i]
+}
+
+// readDir is FS.ReadDir: the names of the entries of the folder name,
+// sorted and each once; a file, a missing or an invalid name is NotFound.
+// The paths are sorted, so each new name lands at or near the end.
+func readDir(t tree, name string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	if !validName(name) || !isDir(t, name) {
+		return fs.NotFound{Path: name}
+	}
+	let prefix = if name == "." { "" } else { name + "/" }
+	let mut out = []string{}
+	for p in t.paths {
+		if !under(p, prefix) {
+			continue
+		}
+		let mut j = prefix.Len()
+		for j < p.Len() && p[j] != '/' {
+			j += 1
+		}
+		let e = p[prefix.Len():j]
+		let mut k = out.Len()
+		for k > 0 && out[k-1] > e {
+			k -= 1
+		}
+		if k > 0 && out[k-1] == e {
+			continue
+		}
+		out = out.Append(e)
+		for m in 0..out.Len()-1-k {
+			out[out.Len()-1-m] = out[out.Len()-2-m]
+		}
+		out[k] = e
+	}
+	out
+}
+
+// stat is FS.Stat: a file is read-only (0444) with its byte size, a folder
+// read-only and searchable (0555) with size 0; a missing or an invalid
+// name is NotFound. The root is named ".", where Go's is named after the
+// private asset folder its tree is cut from.
+func stat(t tree, name string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	if !validName(name) {
+		return fs.NotFound{Path: name}
+	}
+	let i = fileAt(t, name)
+	if i >= 0 {
+		return fs.Info{Name: baseName(name), Size: t.data[i].Len(), Dir: false, Perm: 292}
+	}
+	if !isDir(t, name) {
+		return fs.NotFound{Path: name}
+	}
+	fs.Info{Name: baseName(name), Size: 0, Dir: true, Perm: 365}
+}
+
+// lstat is FS.Lstat, which is Stat: an embedded tree has no links.
+func lstat(t tree, name string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	try stat(t, name)
+}
