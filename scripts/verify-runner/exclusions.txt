@@ -1,7 +1,7 @@
 # Packages and test targets excluded from runner coverage: "<package>\t<reason>".
 # Every excluded item carries a verifiable fact (e.g. known-reds.md row, frozen stage 0,
 # non-default tag, separate Go module, or missing cross-toolchain).
-internal/stage0/stdlib/pkgs	red at main: known-reds.md internal/stage0/stdlib/pkgs AT MAIN ed5544e37 (TestStdTraceSamplingAndLogCorrelation, TestStdTraceWideEventsEndToEnd, TestStdStrengthsTable)
+internal/stage0/stdlib/pkgs	red at main: known-reds.md internal/stage0/stdlib/pkgs AT MAIN ed5544e37 (TestStdTraceSamplingAndLogCorrelation, TestStdStrengthsTable; TestStdTraceWideEventsEndToEnd deleted, its wide-event behaviours now held by the std/trace Ergo laws InvalidTraceparentRejected, NestedSpansPreserveTraceIDAndLinkParent, CountersAndTimingsAccumulateAcrossCalls, RedactedFieldsNeverSerializeRawSecret, WithSpanEmitsExactlyOneCanonicalEvent and LogAnnotationsFlowIntoWideEvent)
 docs/research/union-repr-bench	separate Go module (docs/research/union-repr-bench/go.mod); benchmark package not in gate
 hosts/mygo	separate Go module (hosts/mygo/go.mod); desktop GUI host tested via hosts/mygo/check.sh
 hosts/mygo/drawing	separate Go module (hosts/mygo/drawing/go.mod); tested via hosts/mygo/check.sh

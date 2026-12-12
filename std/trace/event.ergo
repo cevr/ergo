@@ -382,8 +382,8 @@ law RedactedFieldsNeverSerializeRawSecret(key string, secret string) {
 		Tags:     []string{},
 	}
 	let raw = EncodeJSON(ev)
-	always strings.Contains(raw, RedactedText())
-	always FieldText(ev, k) == option.Some[string]{Value: RedactedText()}
+	always strings.Contains(raw, "[REDACTED]")
+	always FieldText(ev, k) == option.Some[string]{Value: "[REDACTED]"}
 	if secret.Len() >= 8 && !strings.Contains(raw, secret) {
 		always !strings.Contains(raw, secret)
 	}
