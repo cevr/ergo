@@ -1344,8 +1344,10 @@ both against net/http's `DetectContentType`.
     over Go's `url.Parse` and `netip.ParseAddr` in the pure tier: a URL's
     fields are read through the fresh handle `url.Parse` returns
     ([interop.md, Checking](interop.md) 4); the evaluator runs the same Go
-    functions (`TestHTTPPolicyAgreesWithRuntime` holds them to the Go body
-    they replaced); the host client and server keep Go's own helpers
+    functions; this package's laws `NetworkOriginIsCanonicalOrRefused` and
+    `EveryLimitIsPositive`, beside the code they change, state the origin,
+    shape and limit rules of the body they replaced; the host client and
+    server keep Go's own helpers
     (`httpEncodeQuery`, `httpParseQuery`), which
     `TestHTTPEncodeQueryIsGos` holds to `url.QueryEscape`. Effect's
     `HttpClient` test layer and Gleam's and Elixir's `Req.Test` plug
