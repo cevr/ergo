@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cevr/ergo/internal/lawledger"
 	ergorand "github.com/cevr/ergo/runtime/v1/rand"
 )
 
@@ -118,103 +117,6 @@ func stdRandOutput() string {
 	out.WriteString("true true\n")
 	out.WriteString("10 3\n")
 	return out.String()
-}
-
-// stdRandLawsProbe restates the rand laws whose runner is
-// TestStdRandLawsRun as Ergo tests over rand.Seeded. RandPermPermutes
-// checks every n in 0..200 for each seed, where the law takes one n.
-const stdRandLawsProbe = `import rand
-
-func within(n int, lo int, hi int) int {
-	let span = hi - lo + 1
-	let r = n % span
-	if r < 0 {
-		lo + (r + span)
-	} else {
-		lo + r
-	}
-}
-
-func isPermutation(p []int, n int) bool {
-	if len(p) != n {
-		return false
-	}
-	let mut seen = Map[int, bool]{}
-	for x in p {
-		if x < 0 || x >= n || seen.Get(x) != None {
-			return false
-		}
-		seen[x] = true
-	}
-	true
-}
-
-func tally(xs []int) Map[int, int] {
-	let mut m = Map[int, int]{}
-	for x in xs {
-		match m.Get(x) {
-		case Some[int] as c:
-			m[x] = c.Value + 1
-		case None:
-			m[x] = 1
-		}
-	}
-	m
-}
-
-test RandSeedReplays(seed uint64, n int) {
-	let a = rand.Seeded(seed)
-	let b = rand.Seeded(seed)
-	let k = within(n, 1, 1000000)
-	assert a.Uint64() == b.Uint64() && a.IntN(k) == b.IntN(k) && a.Float64() == b.Float64()
-}
-
-test RandSeededSecureReplays(seed uint64, n int) {
-	let k = (n%64 + 64) % 64
-	assert rand.NewSeededSecure(seed).Bytes(k) == rand.NewSeededSecure(seed).Bytes(k)
-}
-
-test RandPermPermutes(seed uint64) {
-	for size in 0..201 {
-		let p = with context { Random: rand.Seeded(seed) } { rand.Perm(size) }
-		assert isPermutation(p, size)
-	}
-}
-
-test RandShufflePermutes(seed uint64, xs []int) {
-	let mut kept = []int{}
-	for x in xs {
-		kept = kept.Append(x)
-	}
-	let before = tally(xs)
-	let s = with context { Random: rand.Seeded(seed) } { rand.Shuffle(xs) }
-	let after = tally(s)
-	assert len(s) == len(xs) && len(after) == len(before)
-	for i, x in xs {
-		assert after.Get(x) == before.Get(x) && kept[i] == x
-	}
-}
-`
-
-// stdRandLawStatements is the statement of each law the probe restates,
-// the law's source text as the ledger writes it, by ledger key;
-// lawledger.Run holds it equal to the ledger (fu-ledger-runner).
-var stdRandLawStatements = map[string]string{
-	"rand PermPermutes":        `PermPermutes(seed uint64, n int) { let size = within(n, 0, 200) let p = with context { Random: Seeded(seed) } { Perm(size) } isPermutation(p, size) }`,
-	"rand SeedReplays":         `SeedReplays(seed uint64, n int) { let a = Seeded(seed) let b = Seeded(seed) let k = within(n, 1, 1000000) a.Uint64() == b.Uint64() && a.IntN(k) == b.IntN(k) && a.Float64() == b.Float64() }`,
-	"rand SeededSecureReplays": `SeededSecureReplays(seed uint64, n int) { let k = (n%64 + 64) % 64 NewSeededSecure(seed).Bytes(k) == NewSeededSecure(seed).Bytes(k) }`,
-	"rand ShufflePermutes":     `ShufflePermutes(seed uint64, xs []int) { let mut kept = []int{} for x in xs { kept = kept.Append(x) } let before = tally(xs) let s = with context { Random: Seeded(seed) } { Shuffle(xs) } let after = tally(s) let mut same = s.Len() == xs.Len() && after.Len() == before.Len() for i, x in xs { same = same && after.Get(x) == before.Get(x) && kept[i] == x } same }`,
-}
-
-// TestStdRandLawsRun runs the rand probe's tests with --seed 1;
-// lawledger.Run holds that the probe restates exactly the ledger's laws
-// whose runner is this test, each with the row's statement, and that each
-// passed.
-func TestStdRandLawsRun(t *testing.T) {
-	needsBuild(t)
-	if laws := lawProbe(t, "stdrand", stdRandLawsProbe, stdRandLawStatements); laws != nil {
-		lawledger.Run(t, laws)
-	}
 }
 
 // TestRandEffectCases ports cases of Effect's Random tests

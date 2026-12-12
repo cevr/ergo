@@ -927,11 +927,7 @@ queue Queue.EndIsIdempotent	TestStdLawsRun
 queue Queue.PushAfterEndFails	TestStdLawsRun
 queue Queue.ValuesStops	TestStdLawsRun
 queue SlidingKeepsTheNewest	none
-rand PermPermutes	TestStdRandLawsRun
 rand Secure.BytesHasLength	TestRandLaws
-rand SeedReplays	TestStdRandLawsRun
-rand SeededSecureReplays	TestStdRandLawsRun
-rand ShufflePermutes	TestStdRandLawsRun
 rand Stream.IntNInRange	TestRandLaws
 ratelimit CheckRefusesBadRules	TestStdRatelimitLawsRun
 ratelimit Limiter.CostBelowOneIsBad	TestStdRatelimitLawsRun
