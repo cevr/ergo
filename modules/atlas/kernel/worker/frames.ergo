@@ -37,6 +37,57 @@ type Event = Ready{Session string} | Replayed{Session string, Bindings []string,
 // process, no gaps), its cell, and its event.
 type Frame { Seq int, Cell string, Event Event }
 
+// SnapshotFrameAllocs is the heap allocation count of writing a stored
+// frame: its Count is the test's counter, which only the test's ambient
+// makes (testing/allocs.ergo).
+type SnapshotFrameAllocs {
+	// Count is the mean number of heap allocations of one Line of f, over
+	// runs calls after one warm-up call.
+	Count(runs int, f Frame) int,
+
+	// SnapshotFrameAllocationsDoNotScaleWithValueMembers: a stored frame
+	// writes each binding's value as the text it carries (Binding.Value is a
+	// json.Raw), so writing a snapshot allocates the same objects however
+	// many members one global's value holds; encoding each value's
+	// json.Value tree again (Raw(b.Value.Wire())) builds one object per
+	// member, and the count grows with the value. The law draws seed so both
+	// of its globals are fresh, and the threshold leaves room for the
+	// frame's own few allocations.
+	law SnapshotFrameAllocationsDoNotScaleWithValueMembers(seed int) {
+		let a10 = Count(5, storedFrame(seed, 10))
+		let a250 = Count(5, storedFrame(seed, 250))
+		a250 <= a10+16
+	},
+}
+
+// storedFrame is a stored frame holding one global whose value's text is an
+// object of members members, named and numbered from seed.
+func storedFrame(seed int, members int) Frame {
+	let mut ms = []json.Member{}
+	for i in 0..members {
+		ms = ms.Append(json.Member{Key: "k" + strconv.Itoa(seed) + "_" + strconv.Itoa(i), Value: json.IntNumber(int64(i))})
+	}
+	let b = Binding{Name: "v", Value: json.ParseRaw(json.Object{Members: ms})}
+	Frame{Seq: 2, Cell: "c", Event: Stored{Bindings: []Binding{b}, Omitted: []Omission{}, Same: []string{}}}
+}
+
+// snapshotAllocHost is SnapshotFrameAllocs' provider: the test's counter.
+type snapshotAllocHost { allocs testing.AllocCounter } implements SnapshotFrameAllocs
+
+// Count is the mean heap allocations of one Line of f.
+func Count(h snapshotAllocHost, runs int, f Frame) int {
+	h.allocs.PerRun(runs, func() { let _ = Line(f) })
+}
+
+// newSnapshotAllocHost is the provider, made under the test's ambient, as
+// testing.NewAllocCounter is.
+func newSnapshotAllocHost() snapshotAllocHost needs os.TestAmbient {
+	snapshotAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+// onSnapshotFrameAllocs runs the law with the test's allocation counter.
+let onSnapshotFrameAllocs = context needs os.TestAmbient { SnapshotFrameAllocs: newSnapshotAllocHost() }
+
 // ReadHost is the host frame a line spells. A restore's values are read
 // as the text they came in (restoreText), not built as trees; a restore
 // that does not read so, and every other frame, is read as a tree.
