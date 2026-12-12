@@ -22,8 +22,10 @@ var statements = map[string]string{
 }
 
 // Parse reads each line that is not a comment as a key and a runner; a
-// line without two tab-separated cells is an error that names its line.
-// Mutant it kills (testdata/mutants.json): runners-short-line-read.
+// line without two tab-separated cells is an error that names its line,
+// and so is a line whose runner is none.
+// Mutants it kills (testdata/mutants.json): runners-short-line-read,
+// ledger-no-line-none-read.
 func TestParse(t *testing.T) {
 	rows, err := Parse(file)
 	if err != nil {
@@ -39,6 +41,9 @@ func TestParse(t *testing.T) {
 		if _, err := Parse(file + bad + "\n"); err == nil || !strings.Contains(err.Error(), "runners.txt:7") {
 			t.Errorf("the line %q: err = %v", bad, err)
 		}
+	}
+	if _, err := Parse(file + "queue PopIsFirst\tnone\n"); err == nil || err.Error() != "runners.txt:7: delete this line: a law with no line has no Go runner" {
+		t.Errorf("a none line: err = %v", err)
 	}
 }
 

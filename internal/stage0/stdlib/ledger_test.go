@@ -16,9 +16,9 @@ import (
 // ledgerProblems are the disagreements of the runner file's rows with the
 // laws of std source (laws, by key) and with the Go tests of the runner
 // packages (tests: each test's name, with whether it calls lawledger.Run or
-// parsed.Run): a law with no line or with two, a line that names no law, a
-// runner that is no such test or runs no laws, and a test that runs laws
-// that no line names.
+// parsed.Run): a law with two lines, a line that names no law, a runner
+// that is no such test or runs no laws, and a test that runs laws that no
+// line names. A law with no line is no problem: it runs on its own source.
 func ledgerProblems(laws map[string]bool, rows []lawledger.Row, tests map[string]bool) []string {
 	var out []string
 	listed, named := map[string]bool{}, map[string]bool{}
@@ -31,18 +31,12 @@ func ledgerProblems(laws map[string]bool, rows []lawledger.Row, tests map[string
 			out = append(out, fmt.Sprintf("runners.txt:%d: law %s has a second line", r.Line, key))
 		case !laws[key]:
 			out = append(out, fmt.Sprintf("runners.txt:%d: %s names no law of std source", r.Line, key))
-		case r.Runner == lawledger.NoRunner:
 		case !declared:
 			out = append(out, fmt.Sprintf("runners.txt:%d: the runner %s of %s is no func Test… of the runner packages %v", r.Line, r.Runner, key, runnerPackages))
 		case !runsLaws:
 			out = append(out, fmt.Sprintf("runners.txt:%d: the runner %s of %s does not call lawledger.Run, so nothing holds that it runs the law", r.Line, r.Runner, key))
 		}
 		listed[key] = true
-	}
-	for _, key := range slices.Sorted(maps.Keys(laws)) {
-		if !listed[key] {
-			out = append(out, fmt.Sprintf("std law %s has no line in %s: add `%s<TAB>%s`, or the Go test that runs it", key, lawledger.File, key, lawledger.NoRunner))
-		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(tests)) {
 		if tests[name] && !named[name] {
@@ -54,9 +48,8 @@ func ledgerProblems(laws map[string]bool, rows []lawledger.Row, tests map[string
 
 // TestLedgerProblemsFixtures: ledgerProblems finds each way a runner file
 // can disagree with std source and the runner tests, over a fixture.
-// Mutants it kills (testdata/mutants.json): ledger-unlisted-law-passes,
-// ledger-second-line-passes, ledger-line-of-no-law-passes,
-// ledger-runner-not-a-test-passes, ledger-runner-without-run-passes,
+// Mutants it kills (testdata/mutants.json): ledger-second-line-passes,
+// ledger-line-of-no-law-passes, ledger-runner-not-a-test-passes, ledger-runner-without-run-passes,
 // ledger-runner-without-line-passes.
 func TestLedgerProblemsFixtures(t *testing.T) {
 	rows, err := lawledger.Parse("# fixture\n" +
@@ -64,8 +57,7 @@ func TestLedgerProblemsFixtures(t *testing.T) {
 		"a X\tTestRuns\n" +
 		"c W\tTestRuns\n" +
 		"b Z\tTestGone\n" +
-		"a Y\tTestPlain\n" +
-		"b R\t" + lawledger.NoRunner + "\n")
+		"a Y\tTestPlain\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +69,6 @@ func TestLedgerProblemsFixtures(t *testing.T) {
 		"runners.txt:4: c W names no law of std source",
 		fmt.Sprintf("runners.txt:5: the runner TestGone of b Z is no func Test… of the runner packages %v", runnerPackages),
 		"runners.txt:6: the runner TestPlain of a Y does not call lawledger.Run, so nothing holds that it runs the law",
-		"std law b Q has no line in " + lawledger.File + ": add `b Q<TAB>" + lawledger.NoRunner + "`, or the Go test that runs it",
 		"TestOrphan runs laws through lawledger.Run, but no line of " + lawledger.File + " names it",
 	}
 	if !slices.Equal(got, want) {
