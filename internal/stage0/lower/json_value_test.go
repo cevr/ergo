@@ -27,8 +27,9 @@ type envelope { ID int, Meta json.Value }
 ` + jsonDocSource + jsonValueProbeRest
 
 // jsonDocSource draws a JSON document (doc) and spells it with the white
-// space it is given between its tokens; the probes of TestJSONValueAgrees
-// and TestJSONRawAgrees share it. It needs json, strconv and strings.
+// space it is given between its tokens; the probe of TestJSONValueAgrees
+// uses it. It needs json, strconv and strings. The Raw holdings are
+// now std json's RawWriteEscapes law, in std/json/raw.ergo.
 const jsonDocSource = `
 type docNull {}
 type docBool { V bool }
