@@ -5,10 +5,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cevr/ergo/internal/proclimit"
 	"github.com/cevr/ergo/internal/testinputs"
 )
 
@@ -361,6 +363,35 @@ func TestExampleCaseKillerResolves(t *testing.T) {
 	for test, want := range map[string]bool{"case:infra-memory": true, "case:nope": false, "infra-memory": false, "case:": false} {
 		if found, _ := hasTest(root, &s, test); found != want {
 			t.Errorf("hasTest(%q) = %v, want %v", test, found, want)
+		}
+	}
+}
+
+// TestRunnerPropagatesProgramMemoryBound: every child of the runner gets the
+// runner's -memory as ERGO_PROGRAM_MEMORY, in bytes, and the value it
+// inherited is dropped: a binary a test starts reads the variable
+// (internal/selfhostcheck's runDump calls proclimit.Limit(os.Environ(),
+// proclimit.DefaultLimit)), so without it a -memory 8GiB run bounded its own
+// children and the test's program fell back to 2 GiB. 0 is no limit, as -memory
+// 0 is. A Go test because scripts/mutants is a Go command.
+//
+// Mutants (testdata/mutants.json): mutants-env-drops-program-memory.
+func TestRunnerPropagatesProgramMemoryBound(t *testing.T) {
+	t.Setenv(proclimit.Variable, "123")
+	for _, c := range []uint64{8 << 30, 0} {
+		e := &engine{cfg: Config{Memory: c}}
+		var got []string
+		for _, kv := range e.env() {
+			if strings.HasPrefix(kv, proclimit.Variable+"=") {
+				got = append(got, kv)
+			}
+		}
+		want := proclimit.Variable + "=" + strconv.FormatUint(c, 10)
+		if !slices.Equal(got, []string{want}) {
+			t.Errorf("-memory %d: the child's %s is %q; want only %q", c, proclimit.Variable, got, want)
+		}
+		if limit, err := proclimit.Limit(e.env(), proclimit.DefaultLimit); err != nil || limit != c {
+			t.Errorf("-memory %d: a child parses %d, %v; want %d", c, limit, err, c)
 		}
 	}
 }

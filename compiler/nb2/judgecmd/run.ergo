@@ -256,12 +256,14 @@ func Run(args []string) int needs fs.Files | io.Stdout | io.Stderr {
 			return 2
 		}
 	}
-	let (verdict, ok) = judge.Judge(v, allRows, bound, flags.Oracle)
-	io.Stdout.Print(verdict)
-	if ok {
-		return 0
+	match judge.Judge(v, allRows, bound, flags.Oracle) {
+	case judge.Passed as p:
+		io.Stdout.Print(p.Report)
+		0
+	case judge.Failed as f:
+		io.Stdout.Print(f.Report)
+		1
 	}
-	return 1
 }
 
 // cmdCase is one drawn run of the law below: the texts Run would read,
@@ -351,11 +353,12 @@ func expectedRun(c cmdCase) (int, string, string, bool) {
 			return (2, "", "agreejudge: ", true)
 		}
 	}
-	let (verdict, ok) = judge.Judge(v, allRows, bound, c.Oracle)
-	if ok {
-		return (0, verdict, "", false)
+	match judge.Judge(v, allRows, bound, c.Oracle) {
+	case judge.Passed as p:
+		(0, p.Report, "", false)
+	case judge.Failed as f:
+		(1, f.Report, "", false)
 	}
-	(1, verdict, "", false)
 }
 
 // runWithFiles runs Run over an in-memory file system holding files and

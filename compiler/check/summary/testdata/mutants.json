@@ -218,7 +218,7 @@
       "to": "\tc.FnParamModes = []uint8{}\n\tc.FnBodyTokStarts = starts",
       "rule": "InterfaceDigest includes each parameter's passing mode: own/takes/mut changes are observable at every call site.",
       "killers": [
-        "compiler/check/summary:law:BorrowEditMovesInterfaceDigest"
+        "compiler/check/summary:BorrowEditMovesInterfaceDigest"
       ]
     },
     {
@@ -230,7 +230,7 @@
       "to": "\tlet tokEnd = uint32(st.sec.Tokens.Kinds.Len())",
       "rule": "Extract captures each refinement's where predicate as position-free tokens: spans alone drop a pattern refinement's pattern.",
       "killers": [
-        "compiler/check/summary:law:PatternRefinementEditMovesInterfaceDigest"
+        "compiler/check/summary:PatternRefinementEditMovesInterfaceDigest"
       ]
     },
     {
@@ -242,7 +242,7 @@
       "to": "\tfor pat in []string{} {",
       "rule": "Extract records mapped embed patterns in the interface: changing a mapped asset declaration moves the digest.",
       "killers": [
-        "compiler/check/summary:law:MappedAssetEditMovesInterfaceDigest"
+        "compiler/check/summary:MappedAssetEditMovesInterfaceDigest"
       ]
     },
     {
@@ -254,7 +254,7 @@
       "to": "\ttry readU32Slice(r)\n\tc.RefTokStarts = []uint32{uint32(0)}",
       "rule": "Decode restores each refinement's where token range: the decoded summary keeps the interface it encoded.",
       "killers": [
-        "compiler/check/summary:law:DecodedSummaryKeepsTheInterface"
+        "compiler/check/summary:DecodedSummaryKeepsTheInterface"
       ]
     },
     {
@@ -266,7 +266,7 @@
       "to": "\tlet (ts, te) = (uint32(0), uint32(0))\n\tlet valStr = \"\"",
       "rule": "Extract captures each exported constant's value tokens and value text: an importer folds the value, so a value edit moves the digest.",
       "killers": [
-        "compiler/check/summary:law:ConstValueEditMovesInterfaceDigest"
+        "compiler/check/summary:ConstValueEditMovesInterfaceDigest"
       ]
     },
     {
@@ -278,7 +278,7 @@
       "to": "\t\tlet failsList = []uint32{}",
       "rule": "Extract records each exported function's fails row: an importer handles exactly those failures.",
       "killers": [
-        "compiler/check/summary:law:FailsRowEditMovesInterfaceDigest"
+        "compiler/check/summary:FailsRowEditMovesInterfaceDigest"
       ]
     },
     {
@@ -290,7 +290,7 @@
       "to": "\t\tlet needsList = []uint32{}",
       "rule": "Extract records each exported function's needs row: an importer provides exactly those services.",
       "killers": [
-        "compiler/check/summary:law:NeedsRowEditMovesInterfaceDigest"
+        "compiler/check/summary:NeedsRowEditMovesInterfaceDigest"
       ]
     },
     {
@@ -302,7 +302,7 @@
       "to": "\tlet nc = 0",
       "rule": "Extract records type-level implements claims: an importer may use the type at the role.",
       "killers": [
-        "compiler/check/summary:law:ClaimEditMovesInterfaceDigest"
+        "compiler/check/summary:ClaimEditMovesInterfaceDigest"
       ]
     }
   ]

@@ -39,7 +39,7 @@ func Cut(cell string) string { return noVM }
 // Snapshot reports no globals: there is no VM without cgo.
 //
 //ergo:wait none
-func Snapshot() string { return `{"bindings":[],"omitted":[]}` }
+func Snapshot(delta bool) string { return `{"bindings":[],"omitted":[],"same":[]}` }
 
 // Restore defines nothing: there is no VM without cgo.
 //

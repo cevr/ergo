@@ -1190,7 +1190,17 @@ func decodeValue(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refus
 				}
 				return try decodeMembers(pb, fb, t, r, seen.Append(t))
 			}
-			fail refuse("decode: the wire form \(form.Value) of \(name)")
+			if form.Value == "WireNullable" && tt.Kind == mir.KUnion {
+				if slices.Contains(seen, t) {
+					fail refuse("decode: the recursive type \(tt.Name)")
+				}
+				return try decodeNullable(pb, fb, t, r, seen.Append(t))
+			}
+			// A standalone omittable value is its union's object, as the Go
+			// route's wireDecodeBody reads it: only a record field omits.
+			if form.Value != "WireOmittable" || tt.Kind != mir.KUnion {
+				fail refuse("decode: the wire form \(form.Value) of \(name)")
+			}
 		case option.None:
 		}
 		if try hasWirePair(pb, at, name) {
@@ -1224,6 +1234,47 @@ func decodeValue(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refus
 		return try decodeUnion(pb, fb, t, r, seen.Append(t))
 	}
 	fail refuse("decode: a value of \(tt.Name)")
+}
+
+// decodeNullable reads a WireNullable union t (the Go route's nullable
+// reader): TakeNull's null is its empty variant, else its payload
+// variant's one field's value.
+func decodeNullable(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refused {
+	let (empty, present) = try wrapperParts(pb, t)
+	let out = newLocal(fb, t)
+	let null = newLabel(fb)
+	let some = newLabel(fb)
+	let end = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, try readerOp(pb, fb, r, "TakeNull", []int{}), null, some))
+	label(fb, null)
+	emit(fb, ins(mir.OMove, out, emptyVariant(pb, fb, t, empty), -1, -1))
+	jump(fb, end)
+	label(fb, some)
+	let v = try decodePayload(pb, fb, pb.tab.Types[t].Variants[present], r, seen)
+	emit(fb, ins(mir.OVariant, out, v, present, -1))
+	jump(fb, end)
+	label(fb, end)
+	out
+}
+
+// emptyVariant is a new local of the union t holding its empty variant
+// k (an omittable or nullable union's absent value).
+func emptyVariant(pb mut Pb, fb mut Fb, t int, k int) int {
+	let e = newLocal(fb, pb.tab.Types[t].Variants[k])
+	emit(fb, mir.Ins{..ins(mir.ORec, e, -1, -1, -1), Xs: []int{}})
+	let u = newLocal(fb, t)
+	emit(fb, ins(mir.OVariant, u, e, k, -1))
+	u
+}
+
+// decodePayload reads the one field of the payload variant vt (an
+// omittable or nullable union's present value) and is that variant's
+// record; the mirror of encodePayload.
+func decodePayload(pb mut Pb, fb mut Fb, vt int, r int, seen []int) int fails Refused {
+	let x = try decodeValue(pb, fb, pb.tab.Types[vt].Fields[0].T, r, seen)
+	let e = newLocal(fb, vt)
+	emit(fb, mir.Ins{..ins(mir.ORec, e, -1, -1, -1), Xs: []int{x}})
+	e
 }
 
 // bareDecodeCall reads a WireBare union t from the Reader r by its decode
@@ -1585,7 +1636,9 @@ func decodeTuple(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refus
 // variant), after its BeginObject (and Tag): while More, the key's field
 // read (a repeated key's last value stays) or an unknown key's value
 // skipped; End; then WireMissingField for the first field (in declaration
-// order) no key named.
+// order) no key named. An omittable field starts absent and a key for it
+// reads its present variant's payload, so no key for it is no failure
+// (the Go route's record).
 func decodeFields(pb mut Pb, fb mut Fb, t int, keys []string, r int, seen []int) int fails Refused {
 	let tt = pb.tab.Types[t]
 	if keys.Len() != tt.Fields.Len() {
@@ -1593,10 +1646,20 @@ func decodeFields(pb mut Pb, fb mut Fb, t int, keys []string, r int, seen []int)
 	}
 	let mut vals = []int{}
 	let mut got = []int{}
+	let mut omit = []bool{}
 	for f in tt.Fields {
-		let z = newLocal(fb, f.T)
-		emit(fb, ins(mir.OZero, z, -1, -1, -1))
-		vals = vals.Append(z)
+		let o = try isOmittable(pb, f.T)
+		omit = omit.Append(o)
+		if o {
+			// An omittable field starts absent (the Go route's record):
+			// no key for it is no failure.
+			let (empty, _) = try wrapperParts(pb, f.T)
+			vals = vals.Append(emptyVariant(pb, fb, f.T, empty))
+		} else {
+			let z = newLocal(fb, f.T)
+			emit(fb, ins(mir.OZero, z, -1, -1, -1))
+			vals = vals.Append(z)
+		}
 		got = got.Append(constInt(fb, mir.TBool, 0))
 	}
 	let top = newLabel(fb)
@@ -1611,8 +1674,14 @@ func decodeFields(pb mut Pb, fb mut Fb, t int, keys []string, r int, seen []int)
 		let miss = newLabel(fb)
 		emit(fb, ins(mir.OBranch, -1, cmpTo(fb, k, constStr(pb, fb, keys[i]), mir.BEq), arm, miss))
 		label(fb, arm)
-		let v = try decodeValue(pb, fb, f.T, r, seen)
-		emit(fb, ins(mir.OMove, vals[i], v, -1, -1))
+		if omit[i] {
+			let (_, present) = try wrapperParts(pb, f.T)
+			let p = try decodePayload(pb, fb, pb.tab.Types[f.T].Variants[present], r, seen)
+			emit(fb, ins(mir.OVariant, vals[i], p, present, -1))
+		} else {
+			let v = try decodeValue(pb, fb, f.T, r, seen)
+			emit(fb, ins(mir.OMove, vals[i], v, -1, -1))
+		}
 		emit(fb, ins(mir.OMove, got[i], constInt(fb, mir.TBool, 1), -1, -1))
 		jump(fb, top)
 		label(fb, miss)
@@ -1622,6 +1691,9 @@ func decodeFields(pb mut Pb, fb mut Fb, t int, keys []string, r int, seen []int)
 	label(fb, end)
 	let _ = try readerOp(pb, fb, r, "End", []int{})
 	for i in 0..tt.Fields.Len() {
+		if omit[i] {
+			continue
+		}
 		let no = newLocal(fb, mir.TBool)
 		emit(fb, ins(mir.OUn, no, got[i], -1, mir.UNot))
 		try wireFailIf(pb, fb, no, r, "WireMissingField", "Field", constStr(pb, fb, keys[i]))
@@ -2470,6 +2542,238 @@ law BuiltinDecodeWireBareValueAgrees(n int, s string) {
 	let mut ok = true
 	for c, w in want {
 		let mut m = interp.New(prog, 100000)
+		let got = builtinEncodeText(interp.Call(&m, prog.Entry, []interp.V{interp.IntV(c)}))
+		assert got == w
+		ok = ok && got == w
+	}
+	ok
+}
+
+// builtinDecodeWrapperSource is
+// BuiltinDecodeWireOmittableAndNullableAgree's program: the encode law's
+// Optional and Nullable shapes (std/json's, each paired with its marker
+// by WireForm) in a record of an int, an omittable int, a nullable
+// string, an omittable nullable int and an omittable record that holds
+// an omittable int, then a nullable and an omittable value standalone,
+// decoded from the events of case c by a Reader over an event list and
+// rendered, or its failure. Case 0 has every payload, the int k and the
+// string s; case 1 omits each omittable field it can, holds null in each
+// nullable and in the omittable nullable, and the omittable record has no
+// key for its field; case 2 has no key for the nullable field
+// (WireMissingField: a nullable field is no omittable one).
+func builtinDecodeWrapperSource(k int, s string) string {
+	`import codec
+import sync
+
+type WireOmittable {}
+
+type WireNullable {}
+
+type Absent {}
+
+type Present[T] { Value T }
+
+type Optional[T] = Absent | Present[T]
+
+func WireForm[T](x Optional[T]) WireOmittable { WireOmittable }
+
+type Nil {}
+
+type NonNull[T] { Value T }
+
+type Nullable[T] = Nil | NonNull[T]
+
+func WireForm[T](x Nullable[T]) WireNullable { WireNullable }
+
+type Inner { X Optional[int] }
+
+type Doc { A int, B Optional[int], C Nullable[string], D Optional[Nullable[int]], E Optional[Inner] }
+
+type Ev { K string, S string, N int64 }
+
+type Rd { ev []Ev, at sync.Ref[int] }
+
+func at(r Rd, i int) Ev {
+	if i < len(r.ev) {
+		return r.ev[i]
+	}
+	Ev{K: "end", S: "", N: 0}
+}
+
+func next(r Rd) Ev {
+	let i = r.at.Get()
+	r.at.Set(i + 1)
+	at(r, i)
+}
+
+func peek(r Rd) Ev { at(r, r.at.Get()) }
+
+func Path(r Rd) string { "@\(r.at.Get())" }
+
+func take(r Rd, k string) Ev fails WireWrongKind {
+	let e = next(r)
+	if e.K != k {
+		fail WireWrongKind{Path: Path(r), Want: k}
+	}
+	e
+}
+
+func TakeNull(r Rd) bool {
+	if peek(r).K != "null" {
+		return false
+	}
+	let _ = next(r)
+	true
+}
+
+func Peek(r Rd) WireKind {
+	let k = peek(r).K
+	if k == "null" {
+		return WireNull
+	}
+	if k == "int" {
+		return WireNumber
+	}
+	if k == "str" {
+		return WireString
+	}
+	if k == "obj" {
+		return WireObject
+	}
+	WireEnd
+}
+
+func Number(r Rd) string fails WireWrongKind { (try take(r, "num")).S }
+
+func Bool(r Rd) bool fails WireWrongKind { (try take(r, "bool")).N == 1 }
+
+func Int(r Rd) int64 fails WireWrongKind { (try take(r, "int")).N }
+
+func Uint(r Rd) uint64 fails WireWrongKind { uint64((try take(r, "int")).N) }
+
+func Float(r Rd) float64 fails WireWrongKind { float64((try take(r, "int")).N) }
+
+func String(r Rd) string fails WireWrongKind { (try take(r, "str")).S }
+
+func BeginList(r Rd) fails WireWrongKind { let _ = try take(r, "list") }
+
+func BeginObject(r Rd) fails WireWrongKind { let _ = try take(r, "obj") }
+
+func Tag(r Rd) string fails WireMissingField {
+	let e = peek(r)
+	if e.K != "tag" {
+		fail WireMissingField{Path: Path(r), Field: "_tag"}
+	}
+	let _ = next(r)
+	e.S
+}
+
+func More(r Rd) bool { peek(r).K != "end" }
+
+func Key(r Rd) string { next(r).S }
+
+func Skip(r Rd) { let _ = next(r) }
+
+func End(r Rd) { let _ = next(r) }
+
+func ev(k string, s string, n int64) Ev { Ev{K: k, S: s, N: n} }
+
+func events(c int) []Ev {
+	let k = int64(` + "\(k)" + `)
+	if c == 2 {
+		return []Ev{ev("obj", "", 0), ev("key", "a", 0), ev("int", "", k), ev("key", "b", 0), ev("int", "", k), ev("end", "", 0)}
+	}
+	if c == 1 {
+		return []Ev{ev("obj", "", 0), ev("key", "a", 0), ev("int", "", k), ev("key", "c", 0), ev("null", "", 0), ev("key", "d", 0), ev("null", "", 0), ev("key", "e", 0), ev("obj", "", 0), ev("end", "", 0), ev("end", "", 0), ev("null", "", 0), ev("obj", "", 0), ev("tag", "Absent", 0), ev("end", "", 0)}
+	}
+	[]Ev{ev("obj", "", 0), ev("key", "a", 0), ev("int", "", k), ev("key", "b", 0), ev("int", "", k), ev("key", "c", 0), ev("str", ` + strconv.Quote(s) + `, 0), ev("key", "d", 0), ev("int", "", k), ev("key", "e", 0), ev("obj", "", 0), ev("key", "x", 0), ev("int", "", k), ev("end", "", 0), ev("end", "", 0), ev("int", "", k), ev("obj", "", 0), ev("tag", "Present", 0), ev("key", "value", 0), ev("int", "", k), ev("end", "", 0)}
+}
+
+func opt(o Optional[int]) string {
+	match o {
+	case Absent:
+		"none"
+	case Present[int] as p:
+		"some:\(p.Value)"
+	}
+}
+
+func nul(o Nullable[int]) string {
+	match o {
+	case Nil:
+		"null"
+	case NonNull[int] as p:
+		"int:\(p.Value)"
+	}
+}
+
+func show(d Doc) string {
+	let c = match d.C {
+	case Nil:
+		"null"
+	case NonNull[string] as p:
+		"str:" + p.Value
+	}
+	let x = match d.D {
+	case Absent:
+		"none"
+	case Present[Nullable[int]] as p:
+		"some:" + nul(p.Value)
+	}
+	let e = match d.E {
+	case Absent:
+		"none"
+	case Present[Inner] as p:
+		"some:{" + opt(p.Value.X) + "}"
+	}
+	"\(d.A)|" + opt(d.B) + "|" + c + "|" + x + "|" + e
+}
+
+func Main(c int) string {
+	let r = Rd{ev: events(c), at: sync.NewRef[int](0)}
+	let d = codec.Decode[Doc](r) catch {
+	case WireMissingField as e:
+		return "missing:" + e.Field
+	case _:
+		return "other"
+	}
+	let n = codec.Decode[Nullable[int]](r) catch {
+	case _:
+		return "other"
+	}
+	let o = codec.Decode[Optional[int]](r) catch {
+	case _:
+		return "other"
+	}
+	show(d) + "|" + nul(n) + "|" + opt(o)
+}
+`
+}
+
+// BuiltinDecodeWireOmittableAndNullableAgree: a codec.Decode instance
+// reads a record's omittable field (WireOmittable) as its present
+// variant of the key's value, and as its empty variant when no key names
+// it, never WireMissingField; a nullable value (WireNullable), field or
+// standalone, is its empty variant on TakeNull's null and its payload's
+// value else, and a nullable field no key names is WireMissingField; a
+// standalone omittable value is its union's object — each the value the
+// Go route's record and nullable readers give, on the interpreter's run.
+// The mirror of BuiltinEncodeOmittableAndNullableAgree.
+law BuiltinDecodeWireOmittableAndNullableAgree(n int, s string) {
+	let k = n % 100
+	let (mp, err) = builtinDecodeProgWith(builtinDecodeWrapperSource(k, s), builtinDecodeBareStdPrelude)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let ks = "\(k)"
+	let want = []string{ks + "|some:" + ks + "|str:" + s + "|some:int:" + ks + "|some:{some:" + ks + "}|int:" + ks + "|some:" + ks, ks + "|none|null|some:null|some:{none}|null|none", "missing:c"}
+	let mut ok = true
+	for c, w in want {
+		let mut m = interp.New(prog, 1000000)
 		let got = builtinEncodeText(interp.Call(&m, prog.Entry, []interp.V{interp.IntV(c)}))
 		assert got == w
 		ok = ok && got == w
