@@ -97,11 +97,11 @@ law TextWritesZeroBeforeThePoint(x int64, i int) {
 	t[0] == '0'
 }
 
-// WideTextRoundTrips: 10^19 + a drawn small number writes every digit
-// of its low 19 digits, leading zeros included, and Parse reads it
-// back.
+// WideTextRoundTrips: 2·10^19 + a drawn small number writes every
+// digit of its low 19 digits, leading zeros included, and Parse reads
+// it back.
 law WideTextRoundTrips(x int64) {
-	let d = try Add(parsed("10000000000000000000"), FromInt((x%1000+1000)%1000))
+	let d = try Add(parsed("20000000000000000000"), FromInt((x%1000+1000)%1000))
 	let back = Parse(Text(d)) catch {
 	case Malformed, Overflow:
 		return false

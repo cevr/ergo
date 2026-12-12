@@ -5,8 +5,8 @@
       "name": "d2-add-no-carry",
       "origin": "wf10 std-spike D2",
       "file": "std/decimal/u128.ergo",
-      "from": "\tlet (hi, out) = bits.Add64(a.hi, b.hi, c)",
-      "to": "\tlet (hi, out) = bits.Add64(a.hi, b.hi, 0)",
+      "from": "\tlet (lo, c) = bits.Add64(a.lo, b.lo, 0)\n\tlet (hi, out) = bits.Add64(a.hi, b.hi, c)",
+      "to": "\tlet (lo, _) = bits.Add64(a.lo, b.lo, 0)\n\tlet (hi, out) = bits.Add64(a.hi, b.hi, 0)",
       "rule": "stdlib.md decimal 2: Add is exact: the low half's carry reaches the high half.",
       "killers": [
         "std/decimal:AddCarriesIntoHighHalf"
@@ -21,8 +21,8 @@
       "name": "d2-sub-no-borrow",
       "origin": "wf10 std-spike D2",
       "file": "std/decimal/u128.ergo",
-      "from": "\tlet (hi, _) = bits.Sub64(a.hi, b.hi, borrow)",
-      "to": "\tlet (hi, _) = bits.Sub64(a.hi, b.hi, 0)",
+      "from": "\tlet (lo, borrow) = bits.Sub64(a.lo, b.lo, 0)\n\tlet (hi, _) = bits.Sub64(a.hi, b.hi, borrow)",
+      "to": "\tlet (lo, _) = bits.Sub64(a.lo, b.lo, 0)\n\tlet (hi, _) = bits.Sub64(a.hi, b.hi, 0)",
       "rule": "stdlib.md decimal 2: Sub is exact: the low half's borrow reaches the high half.",
       "killers": [
         "std/decimal:SubBorrowsFromHighHalf"
@@ -37,8 +37,8 @@
       "name": "d2-mul-cross-dropped",
       "origin": "wf10 std-spike D2",
       "file": "std/decimal/u128.ergo",
-      "from": "\tlet (hi, k2) = bits.Add64(s, c2, 0)",
-      "to": "\tlet (hi, k2) = bits.Add64(s, 0, 0)",
+      "from": "\tlet (c1h, c1) = bits.Mul64(a.hi, b.lo)\n\tlet (c2h, c2) = bits.Mul64(a.lo, b.hi)\n\tlet (s, k1) = bits.Add64(h0, c1, 0)\n\tlet (hi, k2) = bits.Add64(s, c2, 0)",
+      "to": "\tlet (c1h, c1) = bits.Mul64(a.hi, b.lo)\n\tlet (c2h, _) = bits.Mul64(a.lo, b.hi)\n\tlet (s, k1) = bits.Add64(h0, c1, 0)\n\tlet (hi, k2) = bits.Add64(s, 0, 0)",
       "rule": "stdlib.md decimal 2: Mul is exact: both cross products reach the high half.",
       "killers": [
         "std/decimal:MulCrossTermReachesHighHalf"
@@ -53,8 +53,8 @@
       "name": "d2-mul-overflow-missed",
       "origin": "wf10 std-spike D2",
       "file": "std/decimal/u128.ergo",
-      "from": "(u128{hi: hi, lo: lo}, c1h != 0 || c2h != 0 || k1 != 0 || k2 != 0)",
-      "to": "(u128{hi: hi, lo: lo}, c1h != 0 || c2h != 0)",
+      "from": "\tlet (s, k1) = bits.Add64(h0, c1, 0)\n\tlet (hi, k2) = bits.Add64(s, c2, 0)\n\t(u128{hi: hi, lo: lo}, c1h != 0 || c2h != 0 || k1 != 0 || k2 != 0)",
+      "to": "\tlet (s, _) = bits.Add64(h0, c1, 0)\n\tlet (hi, _) = bits.Add64(s, c2, 0)\n\t(u128{hi: hi, lo: lo}, c1h != 0 || c2h != 0)",
       "rule": "stdlib.md decimal 2: A product over 128 bits is Overflow, never wrapped.",
       "killers": [
         "std/decimal:MulPast128BitsOverflows"
@@ -201,10 +201,12 @@
       "to": "coefText(q) + low",
       "rule": "stdlib.md decimal 4: Text writes every digit of a coefficient over 64 bits.",
       "killers": [
+        "std/decimal:law:TextRoundTrips",
         "std/decimal:law:WideTextRoundTrips"
       ],
       "anchor": {
         "tests": [
+          "std/decimal:law:TextRoundTrips",
           "std/decimal:law:WideTextRoundTrips"
         ]
       }
