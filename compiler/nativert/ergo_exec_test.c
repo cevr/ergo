@@ -65,7 +65,7 @@ static void put_text(ErgoStr s) {
 }
 
 static void drop_text(ErgoStr s) {
-    if (s.ptr != NULL && s.len > 0) {
+    if (s.ptr != NULL) {
         ergo_rc_drop((void *)(uintptr_t)s.ptr, NULL);
     }
 }

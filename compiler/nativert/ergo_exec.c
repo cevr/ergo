@@ -1387,8 +1387,10 @@ static _Noreturn void run_oom(void) {
     }
 }
 
+/* Drops s: every text here is a block of its own, the empty one too
+   (ergo_host_text). */
 static void str_drop(ErgoStr s) {
-    if (s.ptr != NULL && s.len > 0) {
+    if (s.ptr != NULL) {
         ergo_rc_drop((void *)(uintptr_t)s.ptr, NULL);
     }
 }
@@ -1852,6 +1854,7 @@ ErgoExecNext ergo_exec_running_next(void *h) {
     }
     if (r->at < r->n) {
         XChunk c = r->back[r->at++];
+        str_drop(res.text);
         res.text = c.text;
         res.stderr_ = c.stderr_;
         res.ok = true;
@@ -1884,6 +1887,7 @@ ErgoExecNext ergo_exec_running_next(void *h) {
             res.stderr_ = s == 1;
             res.ok = true;
             if (k > 0) {
+                str_drop(res.text);
                 res.text = ergo_host_text(buf, k);
             } else {
                 xclose(r->fd[s]); /* the end, or a failure Go's read ends at too */
