@@ -311,3 +311,5 @@ queuedeadlock=compiler/nb2/testdata/queuedeadlock.ergo
 schedbackpressure=compiler/nb2/testdata/schedcorpus/queues/queue_backpressure.ergo
 schedendwake=compiler/nb2/testdata/schedcorpus/queues/queue_end_wake.ergo
 schedrendezvous=compiler/nb2/testdata/schedcorpus/queues/queue_rendezvous0.ergo
+schedsemaphore=compiler/nb2/testdata/schedcorpus/queues/sync_semaphore.ergo
+scheddeferredlatch=compiler/nb2/testdata/schedcorpus/queues/sync_deferred_latch.ergo
