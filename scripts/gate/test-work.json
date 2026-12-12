@@ -548,7 +548,6 @@
     "TestInvoicesAgree": {},
     "TestJSONCommaTestsCounted": {},
     "TestJSONFieldsAgree": {},
-    "TestJSONRawAgrees": {},
     "TestJSONStreamAgrees": {},
     "TestJSONValueAgrees": {},
     "TestJoinsTakeNoCopy": {
