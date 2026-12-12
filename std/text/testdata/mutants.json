@@ -26,6 +26,22 @@
         "std/text:law:LocateCountsLines"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "span-spans-built-with-other-text",
+      "origin": "wf10 SPAN1a",
+      "file": "std/text/span.ergo",
+      "from": "\t\tif !In(src, sp) {",
+      "to": "\t\tif !In(src+src, sp) {",
+      "rule": "stdlib.md Text spans 3: Collect gives None when a span is not In its own text, so a Spans never holds a span of another text (law CollectRefusesPastTheEnd; CollectChecksEverySpan draws such a span too rarely at check time).",
+      "killers": [
+        "std/text:law:CollectRefusesPastTheEnd"
+      ],
+      "anchor": {
+        "tests": [
+          "std/text:law:CollectRefusesPastTheEnd"
+        ]
+      }
     }
   ]
 }
