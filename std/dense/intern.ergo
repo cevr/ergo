@@ -1,8 +1,6 @@
 import option
 import strings
 import maps
-import os
-import testing
 
 // Interner gives each distinct value of T one id, the id of its row: the
 // first Intern of a value puts it, and every later Intern of an equal
@@ -231,16 +229,17 @@ law ShortTextWaitsToSettle(k int) {
 	Text(s, first) == long && Text(s, id) == "b" && s.text == long && s.tail.Len() == 1 && s.pending == 1
 }
 
-// countedAllocs is the heap counter of the test's ambient, the
-// counter SettleSpansAllocBound counts a settle with.
-let countedAllocs = context needs os.TestAmbient { testing.Allocs: testing.NewAllocCounter() }
+// settleAllocsPerRun is Go's testing.AllocsPerRun (runtime/v1's
+// counting, std/testing's allocs.ergo): the mean heap allocations of
+// one call of f over runs calls after one warm-up.
+extern go github.com/cevr/ergo/runtime/v1.AllocsPerRun func settleAllocsPerRun(runs int, f func()) int
 
 // SettleSpansAllocBound: settling appends each waiting text's two
 // offsets one statement each, in amortized constant space: the
 // InternText that joins a tail of thirty texts settles it with a
 // bounded number of allocations, where a chained Append copies the
 // spans on every text and allocates once per text (Dense stores 4).
-test SettleSpansAllocBound {
+law SettleSpansAllocBound() {
 	let mut long = ""
 	for _ in 0..80 {
 		long = long + "a"
@@ -260,13 +259,10 @@ test SettleSpansAllocBound {
 		}
 	}
 	let prepared = s
-	with countedAllocs {
-		assert trigger != ""
-		assert testing.Allocs.PerRun(10, func() {
-			let mut t = prepared
-			let _ = t.InternText(trigger)
-		}) <= 25
-	}
+	trigger != "" && settleAllocsPerRun(10, func() {
+		let mut t = prepared
+		let _ = t.InternText(trigger)
+	}) <= 25
 }
 
 // InternText is the id of text: the id an equal text was given before, or

@@ -42,11 +42,11 @@
       "rule": "Settling appends its offsets in amortized constant space; a chained Append copies the offsets each time (Dense stores 4).",
       "anchor": {
         "tests": [
-          "std/dense:SettleSpansAllocBound"
+          "std/dense:law:SettleSpansAllocBound"
         ]
       },
       "killers": [
-        "std/dense:SettleSpansAllocBound"
+        "std/dense:law:SettleSpansAllocBound"
       ]
     },
     {

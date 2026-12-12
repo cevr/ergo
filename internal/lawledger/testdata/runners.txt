@@ -326,10 +326,12 @@ decimal HalfUpDiffersFromHalfEvenOnlyAtTies	TestStdDecimalLawsRun
 decimal RingLaws	TestStdDecimalLawsRun
 decimal RoundIsNearest	TestStdDecimalLawsRun
 decimal TextRoundTrips	TestStdDecimalLawsRun
+dense AtPastEndIsIndexDefect	none
 dense CutRestores	TestStdDenseLawsRun
 dense DistinctValuesDistinctIDs	TestStdDenseLawsRun
 dense EmptyRunsKeepTheirPlace	TestStdDenseLawsRun
 dense FlatRowsKeepIDs	TestStdDenseLawsRun
+dense FlatRowsTakeRoomOnce	none
 dense GetAgreesWithHas	TestStdDenseLawsRun
 dense IDAtIsNext	TestStdDenseLawsRun
 dense IDAtPastTheEndIsNoRow	none
@@ -343,9 +345,12 @@ dense OptRoundTrips	TestStdDenseLawsRun
 dense PutKeepsOthers	TestStdDenseLawsRun
 dense PutSinceIsPutList	TestStdDenseLawsRun
 dense PutThenAt	TestStdDenseLawsRun
+dense PutWithRoomKeepsIt	none
 dense ReleaseThenReuse	TestStdDenseLawsRun
 dense ReserveRejectsOutOfRange	none
 dense SetThenAt	TestStdDenseLawsRun
+dense SettleSpansAllocBound	none
+dense ShortTextWaitsToSettle	none
 dense SideDefaults	TestStdDenseLawsRun
 dense SparseAgreesWithSet	TestStdDenseLawsRun
 dense TableEachStops	TestStdDenseLawsRun
