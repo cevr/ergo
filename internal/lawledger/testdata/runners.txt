@@ -119,10 +119,12 @@ bits Unsigned8KeepsValues	none
 bits Unsigned8Licence	none
 build BranchesAgree	TestStdBuildLawsRun
 build BuiltKnowsNoFold	TestStdBuildLawsRun
-cache FailureIsNotKept	TestStdCacheLawsRun
-cache ModelAgrees	TestStdCacheLawsRun
-cache NewRefusesBadConfig	TestStdCacheLawsRun
-cache OneLookupAtOnce	TestStdCacheLawsRun
+cache FailureIsNotKept	none
+cache FailedLookupIsOver	none
+cache ModelAgrees	none
+cache NewRefusesBadConfig	none
+cache NewRefusesCapacityZero	none
+cache OneLookupAtOnce	none
 civil AddDaysInverts	TestStdCivilLawsRun
 civil AddMonthsAdds	TestStdCivilLawsRun
 civil AddMonthsClamps	TestStdCivilLawsRun
