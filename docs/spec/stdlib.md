@@ -1754,9 +1754,9 @@ None of these refuses a secret at compile time: each lowers to an ordinary
 library call on the host. Ergo lowers `Load` to one key tree of the layers
 and the shared Reader derivation, and `Redacted` to a Go pointer type.
 
-**Laws and runners.** lower `TestStdConfigLawsRun` restates the six
-laws of `config` as Ergo property tests (`Config`'s over a generated
-`Memory`) and runs them with `--seed 1`; `TestTOMLDecode` runs
+**Laws and runners.** `config`'s laws are Ergo property tests (`Config`'s
+over a generated `Memory`), `DefaultsRoundTrip` among them holding that a
+value's defaults load back as itself; `TestTOMLDecode` runs
 `toml.EncodeRoundTrips`. lower `TestRedactedRefusedAtCheck` holds, over
 generated types that hold a Redacted behind records, unions and slices,
 that `json.Encode`, `toml.Encode` and interpolation are refused and the
