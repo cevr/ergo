@@ -274,6 +274,23 @@ law StringBytesIsString(drawn []byte, html bool) {
 	t.Written() == u.Written()
 }
 
+// StringBytesFirstIsString: StringBytes as the first value writes what
+// String writes there, and the value after it is written after a comma,
+// as after String's: no comma is due before the string, so only
+// StringBytes's own setComma makes the one after it due. StringBytesIsString
+// writes a value first, so the comma is already due there and cannot
+// hold this.
+law StringBytesFirstIsString(drawn []byte, html bool) {
+	let b = utf8.AppendRune(utf8.AppendRune(drawn, '<'), '&')
+	let t Text = text{comma: false, html: html, out: []byte{}}
+	t.StringBytes(b)
+	t.Int(2)
+	let u Text = text{comma: false, html: html, out: []byte{}}
+	u.String(utf8.String(b))
+	u.Int(2)
+	t.Written() == u.Written()
+}
+
 func Null(t mut text) {
 	t.sep()
 	t.raw("null")
