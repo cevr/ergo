@@ -2187,6 +2187,30 @@
       "killers": [
         "compiler/nb2/emit:law:EmittedNativeImageMapsTextPcsToErgoLines"
       ]
+    },
+    {
+      "name": "emit-map-eq-len-check",
+      "origin": "NB2-EMIT-MAP-EQUALITY-COMPARES-LEN-KEYS-AND-VALUES r1",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitMapEqBody",
+      "from": "\ta.Compare(r0, t0)\n\ta.JumpIf(objfmt.CondNe, retFalse)\n",
+      "to": "",
+      "rule": "Map equality compares the two lengths before it walks the first map: without that check a map equals every map that holds its entries and more (a strict subset, or an empty map against any), since only the first map's keys are looked up in the second.",
+      "killers": [
+        "compiler/nb2/emit:MapAggregateEqualityAgrees"
+      ]
+    },
+    {
+      "name": "emit-map-eq-value-compare",
+      "origin": "NB2-EMIT-MAP-EQUALITY-COMPARES-LEN-KEYS-AND-VALUES r1",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitMapEqBody",
+      "from": "\ta.Call(valEq)\n\ta.CompareImm(r0, 0)\n\ta.JumpIf(objfmt.CondEq, retFalse)\n",
+      "to": "\ta.Call(valEq)\n",
+      "rule": "Map equality compares each key's values through the value type's helper: ignoring its answer makes two maps with the same keys equal whatever they hold.",
+      "killers": [
+        "compiler/nb2/emit:MapAggregateEqualityAgrees"
+      ]
     }
   ]
 }
