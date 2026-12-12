@@ -441,7 +441,6 @@
       "typecheck": 37
     },
     "TestHTTPHasNoTestProviderDependency": {},
-    "TestHTTPNetworkRuns": {},
     "TestHandedCallbackEndsAlone": {
       "body": 22,
       "lower": 1,
@@ -544,7 +543,6 @@
       "lower": 1,
       "lowerer": 1
     },
-    "TestInputLinesMatchesModel": {},
     "TestIntegerShrinksReachBoundary": {},
     "TestInterpolationText": {},
     "TestInvoicesAgree": {},
@@ -1179,7 +1177,6 @@
       "typecheck": 70
     },
     "TestStdXmlLawsRun": {},
-    "TestStdXmlRowsRun": {},
     "TestStdinStopRuns": {},
     "TestStepAllocs": {},
     "TestStrconvAppendersWriteInPlace": {

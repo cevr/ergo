@@ -59,6 +59,7 @@ import io
 import maps
 import option
 import os
+import rand
 import slices
 import strconv
 import strings
@@ -144,7 +145,7 @@ func lowered(root string, std string, pkgs []Source, result string, file string)
 // string result, func main otherwise), in both forms: the SSA form must
 // verify and observe the same. cores is the host's processor count for the
 // interpreter's ergo_os_num_cpu.
-func observe(prog mir.Program, result string, cores int) string needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
+func observe(prog mir.Program, result string, cores int) string needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
 	let bad = mir.ProgramLayoutErrs(prog)
 	if bad.Len() > 0 {
 		return "refused layout: " + bad[0]
@@ -206,11 +207,14 @@ func consoleMain() mir.Program {
 // onNb2Test is run's row for a test: the runner's TestAmbient provides the
 // hosts, so entryRefused's early refusal is observed as main() observes it.
 let onNb2Test = context needs os.TestAmbient {
-	fs.Files:   fstest.NewMemory(),
-	io.Stderr:  io.NewRecorder(),
-	os.Process: os.NewTestHost(),
-	os.Self:    os.NewTestHost(),
-	time.Clock: time.NewManual(0),
+	fs.Files:    fstest.NewMemory(),
+	io.Stderr:   io.NewRecorder(),
+	os.Process:  os.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+	time.Clock:  time.NewManual(0),
+	exec.Runner: exec.NewTestHost(),
+	rand.Random: rand.Seeded(uint64(0)),
+	rand.Secure: rand.NewSeededSecure(uint64(0)),
 }
 
 // StageRefusesAMainWhoseCapabilitiesItCalls: the interpreter runs a func
@@ -224,7 +228,7 @@ test StageRefusesAMainWhoseCapabilitiesItCalls {
 
 // run is the interpreter's observation of prog; cores answers its
 // ergo_os_num_cpu.
-func run(prog mir.Program, result string, cores int) string needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock {
+func run(prog mir.Program, result string, cores int) string needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
 	let why = entryRefused(prog, result)
 	if why != "" {
 		return why
@@ -593,7 +597,7 @@ func pkgDirEntry(name string, dir string) entry fails os.Exit needs fs.Files {
 	entry{name: name, kind: "pkg-dir", seed: 0, result: result, pkgs: pkgs}
 }
 
-func corpus(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander | io.Stderr | os.Process | os.Self | time.Clock {
+func corpus(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
 	let mut dir = ""
 	let mut extra = []entry{}
 	let mut std = ""
@@ -1169,7 +1173,7 @@ func runAsserts(args []string) fails os.Exit needs os.Process | fs.Files | fs.Wr
 }
 
 func main() fails os.Exit needs os.Ambient {
-	with context { os.Process: os.NewHost(), os.Self: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), time.Clock: time.NewHost(), exec.Runner: exec.NewHost().InheritEnv(exec.PathOf(os.NewHost().Environ())), modcheck.Expander: contentmap.Expanding } {
+	with context { os.Process: os.NewHost(), os.Self: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), time.Clock: time.NewHost(), exec.Runner: exec.NewHost().InheritEnv(exec.PathOf(os.NewHost().Environ())), rand.Random: rand.NewHost(), rand.Secure: rand.NewSecureHost(), modcheck.Expander: contentmap.Expanding } {
 		let args = os.Process.Args()
 		if args.Len() == 0 {
 			return usage()

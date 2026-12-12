@@ -917,7 +917,8 @@ func cat(fb mut Fb, a int, b int) int {
 // litText is the Ergo literal of the value l, as the Go route's harness
 // writes an operand (literal.go litExpr): an integer's digits, a float's
 // literal, a bool, a string quoted by strconv.Quote, a slice as
-// []E{e0, e1, …}, a record as T{F: v, …}.
+// []E{e0, e1, …}, a record as T{F: v, …}, a union as its variant's
+// literal.
 func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 	let t = pb.tab.Types[fb.locals[l]]
 	if t.Name == "duration" {
@@ -938,6 +939,28 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 	}
 	if t.Kind == mir.KSlice {
 		return try sliceLitText(pb, fb, l, t)
+	}
+	// A union: its variant's literal, as the Go route's type switch names
+	// the member a row value holds (literal.go litExpr, *check.Union); the
+	// tag says which variant the value is.
+	if t.Kind == mir.KUnion && t.Variants.Len() > 0 {
+		let tag = newLocal(fb, mir.TInt)
+		emit(fb, ins(mir.OTag, tag, l, -1, -1))
+		let s = newLocal(fb, mir.TString)
+		emit(fb, ins(mir.OMove, s, constStr(pb, fb, ""), -1, -1))
+		let end = newLabel(fb)
+		for i, vt in t.Variants {
+			let miss = newLabel(fb)
+			try tagIs(fb, tag, i, miss)
+			let p = newLocal(fb, vt)
+			emit(fb, ins(mir.OPayload, p, l, -1, -1))
+			emit(fb, ins(mir.OMove, s, try litText(pb, fb, p), -1, -1))
+			jump(fb, end)
+			label(fb, miss)
+		}
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "nb2: assert: a union value with no variant"), -1, -1))
+		label(fb, end)
+		return s
 	}
 	// A record of this package and no type arguments: the Go route names an
 	// imported or generic one with its package and arguments.
@@ -1076,18 +1099,31 @@ func itoaOf(fb mut Fb, n int) int {
 	d
 }
 
+// litElemSpelling is the Ergo spelling of the slice element type t, as
+// the Go route's ergoType writes it: a basic's name, a nested slice as
+// []E, and a record or union of this package by its name. An imported or
+// generic element is named with its package and arguments, which nb2 does
+// not write yet.
+func litElemSpelling(pb mut Pb, fb mut Fb, t int) string fails Refused {
+	let e = pb.tab.Types[t]
+	if e.Kind == mir.KSlice {
+		return "[]" + try litElemSpelling(pb, fb, e.Elem)
+	}
+	if e.Kind == mir.KInt || e.Kind == mir.KUint || e.Kind == mir.KFloat || e.Name == "string" || e.Name == "bool" {
+		return e.Name
+	}
+	if (e.Kind == mir.KRecord || e.Kind == mir.KUnion) && e.Name != "" && e.Key == pb.paths[fb.pkg]+"."+e.Name {
+		return e.Name
+	}
+	return refuse("assert: a slice of \(e.Name), whose literal nb2 does not write yet")
+}
+
 // sliceLitText is the literal of the slice l of type t, as the Go route
 // writes it: []E{e0, e1, …}, each element's literal (litText), E the
 // element type's Ergo spelling.
 func sliceLitText(pb mut Pb, fb mut Fb, l int, t mir.Type) int fails Refused {
-	let e = pb.tab.Types[t.Elem]
-	let own = e.Kind == mir.KRecord && e.Key == pb.paths[fb.pkg]+"."+e.Name
-	let basic = e.Kind == mir.KInt || e.Kind == mir.KUint || e.Kind == mir.KFloat || e.Name == "string" || e.Name == "bool"
-	if !own && !basic {
-		return refuse("assert: a slice of \(e.Name), whose literal nb2 does not write yet")
-	}
 	let s = newLocal(fb, mir.TString)
-	emit(fb, ins(mir.OMove, s, constStr(pb, fb, "[]"+e.Name+"{"), -1, -1))
+	emit(fb, ins(mir.OMove, s, constStr(pb, fb, "[]"+try litElemSpelling(pb, fb, t.Elem)+"{"), -1, -1))
 	let sep = newLocal(fb, mir.TString)
 	emit(fb, ins(mir.OMove, sep, constStr(pb, fb, ""), -1, -1))
 	let n = newLocal(fb, mir.TInt)
