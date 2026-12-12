@@ -295,12 +295,6 @@ hmac EqualIsEquality	TestStdKeyedLawsRun
 hmac MatchesRFC4231	TestStdKeyedLawsRun
 hmac SumHasSize	TestStdKeyedLawsRun
 hmac TagIsSum	TestStdKeyedLawsRun
-html LinksRefuseScripts	TestStdHTMLLawsRun
-html RenderIsAppend	TestStdHTMLLawsRun
-html RenderParsesBack	TestStdHTMLLawsRun
-html StaticIsItsTree	TestStdHTMLLawsRun
-html TemplateIsItsTree	TestStdHTMLLawsRun
-html TextIsInert	TestStdHTMLLawsRun
 http AllowIsWhatMatches	TestStdHTTPLawsRun
 http BuiltPathMatches	TestStdHTTPLawsRun
 http ChunkingDoesNotMatter	TestStdHTTPLawsRun
