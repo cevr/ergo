@@ -440,6 +440,8 @@ func LoadIndex(m mut mutModelEmitter, dst uint8, base uint8, idx uint8, width in
 
 func LoadThread(m mut mutModelEmitter, dst uint8, off int) { m.inner.LoadThread(dst, off) }
 
+func CountStep(m mut mutModelEmitter, off int, trap uint32) { m.inner.CountStep(off, trap) }
+
 func AddrOf(m mut mutModelEmitter, dst uint8, base uint8, disp int) { m.inner.AddrOf(dst, base, disp) }
 
 func AddrSym(m mut mutModelEmitter, dst uint8, sym uint32, addend uint64) { m.inner.AddrSym(dst, sym, addend) }

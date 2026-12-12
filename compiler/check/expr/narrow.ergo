@@ -240,6 +240,76 @@ law ExpressionProofNeverLies(shape []uint8, leaves []uint64, from uint8, to uint
 	ivHolds(shape, leaves, 3+int(from)%11, 3+int(to)%11)
 }
 
+// NonnegHiRemainderBoundIsReached: the interval of x % n, for a positive
+// constant divisor n and a non-negative x, tops at exactly n - 1. No
+// larger value is sound to assume the bound is: n - 1 is reached at
+// x = n - 1, so a looser bound (n, or the type's largest value) proves
+// less than the expression allows. The bound is what makes
+// uint8(x % 256) a ProofExpression conversion; it must not admit
+// uint8(x % 257), whose value 256 does not fit.
+law NonnegHiRemainderBoundIsReached(raw int) {
+	let n = remDivisor(raw)
+	remHiIs(n) && remHiIs(uint64(1)) && remHiIs(uint64(256)) && remHiIs(uint64(65536)) && remProof(uint64(256)) == int(ProofExpression) && remProof(uint64(257)) != int(ProofExpression)
+}
+
+// remDivisor is a positive divisor drawn from raw: 1 to 65536, so 1, 256
+// and 65536 (the byte, the page and the two-byte boundaries) and every
+// divisor between are drawn.
+func remDivisor(raw int) uint64 {
+	uint64((raw%65536+65536)%65536) + uint64(1)
+}
+
+// remHiIs is whether the checker's interval of x % n, for a uint64
+// parameter x, is exactly n - 1, the supremum x = n - 1 reaches. It types
+// the program x % n; its one binary expression is the remainder.
+func remHiIs(n uint64) bool {
+	let src = "func f(x uint64) uint64 {\n\tx % \(n)\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut t = Check(&s, k)
+	if t.Diags.Len() != 0 || t.LookupDiags.Len() != 0 || t.ExactDiags.Len() != 0 {
+		return false
+	}
+	let p = files[0].Parsed
+	let mut seen = false
+	let mut ok = true
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, x) == syntax.KBinaryExpr {
+			seen = true
+			match nonnegHi(&s, k, &t, x, 12) {
+			case option.Some as h:
+				if h.Value != n-uint64(1) {
+					ok = false
+				}
+			case option.None:
+				ok = false
+			}
+		}
+	}
+	seen && ok && (n-uint64(1))%n == n-uint64(1)
+}
+
+// remProof is the proof of the conversion uint8(x % n), for a uint64
+// parameter x: -1 when the checker refuses the program or records no
+// conversion.
+func remProof(n uint64) int {
+	let src = "func f(x uint64) uint8 {\n\tuint8(x % \(n))\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	if t.Diags.Len() != 0 || t.LookupDiags.Len() != 0 || t.ExactDiags.Len() != 0 || t.Narrows.Len() != 1 {
+		return -1
+	}
+	int(t.Narrows[0].Proof)
+}
+
 // ivHolds types the program a draw of shape and leaves gives, up to 8
 // functions until ivBudget bytes are read, each of an expression of an integer
 // ordinal (ord, then 5 ordinals on each time, so one draw meets signed and

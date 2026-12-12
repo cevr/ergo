@@ -133,6 +133,29 @@ func OutcomeOf[T own, E](t own Task[T, E]) Outcome[T, E] {
 	Done[T]{Value: exitValue(t)}
 }
 
+func outcomeOfBody(x int, fail bool) int fails odd {
+	if fail {
+		return odd{N: x}
+	}
+	x
+}
+
+// OutcomeOfCapturesValueAndFailure: OutcomeOf gives Done with the block's
+// value when it returns, and Failed with its typed failure when it fails.
+law OutcomeOfCapturesValueAndFailure(x int, fail bool) {
+	sometimes fail
+	sometimes !fail
+	let t = Go() { try outcomeOfBody(x, fail) }
+	match OutcomeOf(t) {
+	case Done[int] as v:
+		!fail && v.Value == x
+	case Failed[odd] as f:
+		fail && f.Error.N == x
+	case _:
+		false
+	}
+}
+
 // LimitSteps sets a step budget of n unmasked interruption points on the
 // calling task and its unshielded child tasks. A nonpositive n does nothing.
 extern go github.com/cevr/ergo/runtime/v1.TaskLimitSteps func LimitSteps(n int)

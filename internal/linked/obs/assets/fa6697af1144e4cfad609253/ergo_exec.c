@@ -1328,3 +1328,669 @@ ErgoExecReplace ergo_exec_replace(const uint8_t *p, int64_t n) {
     r.errnum = -e;
     return r;
 }
+
+/* ---- Started programs (std exec's Start, StartIn, StartInteractive,
+   StartInteractiveIn and Script's replay; runtime/v1/exec exec_start.go's
+   Running, its Go twins ExecHostStart, ExecHostRunningNext,
+   ExecHostRunningUnread, ExecHostRunningWriteStdin,
+   ExecHostRunningCloseStdin and ExecHostReplay; Pid, Wait, Stop and Close
+   bind Running's own methods) ----
+
+   A Running is a handle (the t row kind running) whose cell holds the
+   program: its pid and start time, the group it leads (setpgid(0, 0)),
+   a pidfd that tells its end, the read ends of the streams whose sink is
+   ToCaller, the write end of an interactive program's standard input,
+   the chunks Lines put back (a replay's recorded chunks too), the
+   command's grace and, once it is done, its status.
+
+   Go reads the ToCaller streams on goroutines into a buffer the caller
+   drains; here the caller's next reads them on demand: one read of at
+   most 32 KiB from the first stream ready (standard output first), a
+   chunk with no bytes at each stream's end, none once both ended. Wait
+   (and the release) reads what the caller did not, and drops it, as
+   Go's finish drops the chunks still buffered; so a program never waits
+   on a full pipe the caller stopped reading, where Go's would once its
+   64 chunks are buffered (Go is the floor). The end of a program that
+   still runs is Go's: SIGTERM to the group when the grace is above 0,
+   the grace, then SIGKILL; then finish as ergo_exec_run does: the
+   streams read to their end for at most execWaitDelay, SIGKILL to what
+   is left of the group, the leader reaped and the group awaited. A
+   program's standard input text (not interactive) is written by a helper
+   process, as Spawn's is, which dies with this process. */
+
+enum { XR_CHUNK = 32 << 10 };
+
+typedef struct {
+    ErgoStr text;
+    bool stderr_;
+} XChunk;
+
+typedef struct ErgoExecRunning {
+    ErgoDropFn drop;
+    int64_t pid, start, grace, status, writer;
+    int32_t fd[2]; /* stdout's, stderr's ToCaller read ends; -1 none or ended */
+    int32_t in;    /* an interactive program's standard input; -1 none */
+    int32_t pidfd;
+    bool caller, exited, done, replay;
+    ErgoStr name;
+    XChunk *back; /* put back (a replay's chunks), from at to n */
+    int64_t at, n, cap;
+} ErgoExecRunning;
+
+typedef ErgoExecRunning XRun;
+
+static _Noreturn void run_oom(void) {
+    static const char msg[] = "fatal error: out of memory\n";
+    (void)sys(X_WRITE, 2, (int64_t)(uintptr_t)msg, (int64_t)sizeof msg - 1, 0, 0);
+    for (;;) {
+        (void)sys(X_EXIT_GROUP, 2, 0, 0, 0, 0);
+    }
+}
+
+/* Drops s: every text here is a block of its own, the empty one too
+   (ergo_host_text). */
+static void str_drop(ErgoStr s) {
+    if (s.ptr != NULL) {
+        ergo_rc_drop((void *)(uintptr_t)s.ptr, NULL);
+    }
+}
+
+static void back_clear(XRun *r) {
+    for (int64_t i = r->at; i < r->n; i++) {
+        str_drop(r->back[i].text);
+    }
+    r->at = r->n = 0;
+}
+
+/* Puts c (owned) back before every chunk not given yet. */
+static void back_push_front(XRun *r, XChunk c) {
+    if (r->at == 0) {
+        int64_t live = r->n;
+        int64_t cap = r->cap < 8 ? 8 : r->cap * 2;
+        while (cap < live + 1 + 4) {
+            cap *= 2;
+        }
+        XChunk *q = (XChunk *)(void *)ergo_host_block(cap * (int64_t)sizeof(XChunk));
+        int64_t head = cap - live; /* room in front */
+        if (live > 0) {
+            __builtin_memcpy(q + head, r->back, (size_t)live * sizeof(XChunk));
+        }
+        if (r->back != NULL) {
+            ergo_rc_drop(r->back, NULL);
+        }
+        r->back = q;
+        r->cap = cap;
+        r->at = head;
+        r->n = cap;
+    }
+    r->back[--r->at] = c;
+}
+
+static void back_push(XRun *r, XChunk c) {
+    if (r->n == r->cap) {
+        int64_t cap = r->cap < 8 ? 8 : r->cap * 2;
+        XChunk *q = (XChunk *)(void *)ergo_host_block(cap * (int64_t)sizeof(XChunk));
+        if (r->n - r->at > 0) {
+            __builtin_memcpy(q, r->back + r->at, (size_t)(r->n - r->at) * sizeof(XChunk));
+        }
+        if (r->back != NULL) {
+            ergo_rc_drop(r->back, NULL);
+        }
+        r->n -= r->at;
+        r->at = 0;
+        r->back = q;
+        r->cap = cap;
+    }
+    r->back[r->n++] = c;
+}
+
+static XRun *run_new(void) {
+    XRun *r = (XRun *)ergo_rc_alloc((uint64_t)sizeof(XRun), 0u, ERGO_RC_FLAG_SHARED);
+    if (r == NULL) {
+        run_oom();
+    }
+    __builtin_memset(r, 0, sizeof *r);
+    r->drop = ergo_exec_running_drop_payload;
+    r->fd[0] = r->fd[1] = r->in = r->pidfd = -1;
+    r->writer = -1;
+    r->name = ergo_host_text((const uint8_t *)"", 0);
+    return r;
+}
+
+/* Whether the leader ended, waiting at most ns (-1: until it does) and
+   reading the ToCaller streams meanwhile, dropping their bytes. */
+static bool run_await_exit(XRun *r, int64_t ns) {
+    if (r->exited) {
+        return true;
+    }
+    int64_t deadline = ns < 0 ? INT64_MAX : now_ns() + ns;
+    for (;;) {
+        XPoll fds[3];
+        int64_t nf = 0, ip = -1, io[2] = {-1, -1};
+        for (int64_t s = 0; s < 2; s++) {
+            if (r->fd[s] >= 0) {
+                io[s] = nf;
+                fds[nf].fd = r->fd[s];
+                fds[nf].events = XE_POLLIN;
+                fds[nf++].revents = 0;
+            }
+        }
+        if (r->pidfd >= 0) {
+            ip = nf;
+            fds[nf].fd = r->pidfd;
+            fds[nf].events = XE_POLLIN;
+            fds[nf++].revents = 0;
+        }
+        if (ip < 0) {
+            /* No pidfd (a kernel before 5.3): the leader's end is the reap. */
+            r->exited = true;
+            return true;
+        }
+        XTime t = {0, 0};
+        XTime *tp = NULL;
+        if (deadline != INT64_MAX) {
+            int64_t left = deadline - now_ns();
+            if (left < 0) {
+                left = 0;
+            }
+            t.sec = left / 1000000000;
+            t.nsec = left % 1000000000;
+            tp = &t;
+        }
+        int64_t got = sys(X_PPOLL, (int64_t)(uintptr_t)fds, nf, (int64_t)(uintptr_t)tp, 0, 8);
+        if (got == -XE_EINTR) {
+            continue;
+        }
+        if (fds[ip].revents != 0) {
+            r->exited = true;
+            return true;
+        }
+        for (int64_t s = 0; s < 2; s++) {
+            if (io[s] >= 0 && fds[io[s]].revents != 0) {
+                uint8_t buf[4096];
+                int64_t k = sys(X_READ, r->fd[s], (int64_t)(uintptr_t)buf, (int64_t)sizeof buf, 0, 0);
+                if (k == 0 || (k < 0 && k != -XE_EINTR && k != -XE_EAGAIN)) {
+                    xclose(r->fd[s]);
+                    r->fd[s] = -1;
+                }
+            }
+        }
+        if (got == 0) {
+            return false; /* the deadline */
+        }
+    }
+}
+
+/* Go's finish, once, after the leader exited. */
+static void run_finish(XRun *r) {
+    if (r->done) {
+        return;
+    }
+    r->done = true;
+    xclose(r->in);
+    r->in = -1;
+    back_clear(r);
+    if (r->replay) {
+        return;
+    }
+    int64_t deadline = now_ns() + wait_delay;
+    while (r->fd[0] >= 0 || r->fd[1] >= 0) {
+        XPoll fds[2];
+        int64_t nf = 0, io[2] = {-1, -1};
+        for (int64_t s = 0; s < 2; s++) {
+            if (r->fd[s] >= 0) {
+                io[s] = nf;
+                fds[nf].fd = r->fd[s];
+                fds[nf].events = XE_POLLIN;
+                fds[nf++].revents = 0;
+            }
+        }
+        int64_t left = deadline - now_ns();
+        if (left <= 0) {
+            break;
+        }
+        XTime t = {left / 1000000000, left % 1000000000};
+        int64_t got = sys(X_PPOLL, (int64_t)(uintptr_t)fds, nf, (int64_t)(uintptr_t)&t, 0, 8);
+        if (got == -XE_EINTR) {
+            continue;
+        }
+        if (got == 0) {
+            break;
+        }
+        for (int64_t s = 0; s < 2; s++) {
+            if (io[s] >= 0 && fds[io[s]].revents != 0) {
+                uint8_t buf[4096];
+                int64_t k = sys(X_READ, r->fd[s], (int64_t)(uintptr_t)buf, (int64_t)sizeof buf, 0, 0);
+                if (k == 0 || (k < 0 && k != -XE_EINTR && k != -XE_EAGAIN)) {
+                    xclose(r->fd[s]);
+                    r->fd[s] = -1;
+                }
+            }
+        }
+    }
+    (void)sys(X_KILL, -r->pid, XE_SIGKILL, 0, 0, 0); /* what is left of the group */
+    for (int64_t s = 0; s < 2; s++) {
+        xclose(r->fd[s]);
+        r->fd[s] = -1;
+    }
+    r->status = reap(r->pid);
+    await_group_end(r->pid);
+    xclose(r->pidfd);
+    r->pidfd = -1;
+    if (r->writer > 0) {
+        (void)sys(X_KILL, r->writer, XE_SIGKILL, 0, 0, 0);
+        (void)reap(r->writer);
+        r->writer = -1;
+    }
+}
+
+/* Go's end: a program that still runs gets SIGTERM and the grace when
+   the grace is above 0, then SIGKILL, and its end is awaited. */
+static void run_end(XRun *r) {
+    if (r->replay || r->done || run_await_exit(r, 0)) {
+        return;
+    }
+    if (r->grace > 0) {
+        (void)sys(X_KILL, -r->pid, 15 /* SIGTERM */, 0, 0, 0);
+        if (run_await_exit(r, r->grace)) {
+            return;
+        }
+    }
+    (void)sys(X_KILL, -r->pid, XE_SIGKILL, 0, 0, 0);
+    (void)run_await_exit(r, -1);
+}
+
+void ergo_exec_running_drop_payload(void *h) {
+    XRun *r = (XRun *)h;
+    run_end(r);
+    run_finish(r);
+    if (r->back != NULL) {
+        ergo_rc_drop(r->back, NULL);
+    }
+    str_drop(r->name);
+}
+
+/* Starts the command of the request p (ergo_exec_spawn's: the two sinks,
+   then ergo_exec_run's fields), in the sandbox of the folder root when rn
+   is above 0, with an interactive standard input when interactive. The
+   failure's kind is Spawn's (1, 2, 3 the command; 4 the start's errno; 5
+   a sink's file, which the sink; 7 ToStdout for standard output) or 8 the
+   sandbox's step: which its step times 256 plus its argument. */
+/* req is a string by value: past the four argument registers its words
+   take, System V passes it whole on the stack, as nb2's emitter does (a
+   string that does not fit the registers left goes whole on the stack). */
+ErgoExecStart ergo_exec_start(const uint8_t *root, int64_t rn, bool interactive, int64_t grace, ErgoStr req) {
+    const uint8_t *p = req.ptr;
+    int64_t n = req.len;
+    ErgoExecStart res;
+    __builtin_memset(&res, 0, sizeof res);
+    res.text = ergo_host_text((const uint8_t *)"", 0);
+    XRun *r = run_new();
+    r->done = true; /* a closed cell until the program starts */
+    r->exited = true;
+    r->replay = true;
+    res.h = r;
+    const uint8_t *sf[6];
+    int64_t sn[6], at = 0;
+    for (int64_t i = 0; i < 6; i++) {
+        if (!field(p, n, &at, &sf[i], &sn[i])) {
+            res.kind = 4;
+            res.errnum = XE_EINVAL;
+            return res;
+        }
+    }
+    XCmd c;
+    int64_t e = 0;
+    int64_t k = decode(p, n, at, &c, &e);
+    if (k != 0) {
+        res.kind = k;
+        res.errnum = e;
+        return res;
+    }
+    char croot[XE_PATH_MAX];
+    XSandbox sb = {NULL, 0, 0};
+    if (rn > 0) {
+        if (rn >= XE_PATH_MAX || has_nul(root, rn)) {
+            ergo_rc_drop(c.block, NULL);
+            res.kind = 8;
+            res.which = SB_BIND * 256;
+            res.errnum = XE_EINVAL;
+            return res;
+        }
+        __builtin_memcpy(croot, root, (size_t)rn);
+        croot[rn] = 0;
+        if (c.dir[0] == 0) {
+            __builtin_memcpy(c.dir, croot, (size_t)rn + 1);
+        }
+        sb.root = croot;
+        sb.uid = sys(X_GETUID, 0, 0, 0, 0, 0);
+        sb.gid = sys(X_GETGID, 0, 0, 0, 0, 0);
+    }
+    int32_t fds[2] = {1, 2}, rd[2] = {-1, -1};
+    bool opened[2] = {false, false};
+    bool failed = false;
+    for (int64_t i = 0; i < 2 && !failed; i++) {
+        int64_t kind = sn[3 * i] == 1 ? sf[3 * i][0] - '0' : -1;
+        switch (kind) {
+        case 0:
+            fds[i] = (int32_t)(i + 1);
+            break;
+        case 1:
+        case 2: {
+            int64_t flags = 1 /* O_WRONLY */ | XE_O_CLOEXEC;
+            if (kind == 2) {
+                flags |= 0100 /* O_CREAT */ | (sn[3 * i + 2] == 1 && sf[3 * i + 2][0] == '1' ? 02000 /* O_APPEND */ : 01000 /* O_TRUNC */);
+            }
+            int64_t fd = kind == 1 ? open_text((const uint8_t *)"/dev/null", 9, flags, 0) : open_text(sf[3 * i + 1], sn[3 * i + 1], flags, 0644);
+            if (fd < 0) {
+                res.kind = 5;
+                res.errnum = -fd;
+                res.which = i;
+                failed = true;
+            } else {
+                fds[i] = (int32_t)fd;
+                opened[i] = true;
+            }
+            break;
+        }
+        case 3: {
+            int32_t pp[2] = {-1, -1};
+            int64_t pe = sys(X_PIPE2, (int64_t)(uintptr_t)pp, XE_O_CLOEXEC, 0, 0, 0);
+            if (pe < 0) {
+                res.kind = 4;
+                res.errnum = -pe;
+                failed = true;
+            } else {
+                rd[i] = pp[0];
+                fds[i] = pp[1];
+                opened[i] = true;
+            }
+            break;
+        }
+        case 4:
+            if (i == 0) {
+                res.kind = 7;
+                failed = true;
+            } else {
+                fds[1] = fds[0];
+            }
+            break;
+        default:
+            res.kind = 4;
+            res.errnum = XE_EINVAL;
+            failed = true;
+        }
+    }
+    int32_t inp[2] = {-1, -1}, rep[2] = {-1, -1};
+    if (!failed && c.nul) {
+        res.kind = 4;
+        res.errnum = XE_EINVAL;
+        failed = true;
+    }
+    if (!failed) {
+        if (interactive || c.inn > 0) {
+            e = sys(X_PIPE2, (int64_t)(uintptr_t)inp, XE_O_CLOEXEC, 0, 0, 0);
+        } else {
+            int64_t fd = open_text((const uint8_t *)"/dev/null", 9, XE_O_RDONLY, 0);
+            e = fd < 0 ? fd : 0;
+            inp[0] = (int32_t)fd;
+        }
+        e = e < 0 ? e : sys(X_PIPE2, (int64_t)(uintptr_t)rep, XE_O_CLOEXEC, 0, 0, 0);
+        if (e < 0) {
+            res.kind = 4;
+            res.errnum = -e;
+            failed = true;
+        }
+    }
+    if (!failed) {
+        ergo_stdout_flush(); /* the program starts after what was printed */
+        int64_t pid = sys(X_CLONE, XE_SIGCHLD | (rn > 0 ? XE_CLONE_NEWUSER | XE_CLONE_NEWNS : 0), 0, 0, 0, 0);
+        if (pid == 0) {
+            xclose(rep[0]);
+            child(inp[0], fds[0], fds[1], rep[1], &c, rn > 0 ? &sb : NULL);
+        }
+        xclose(rep[1]);
+        rep[1] = -1;
+        if (pid < 0) {
+            res.kind = rn > 0 ? 8 : 4;
+            res.which = rn > 0 ? SB_START * 256 : 0;
+            res.errnum = -pid;
+        } else {
+            XReport rp = {0, 0, 0};
+            int64_t got = read_report(rep[0], &rp);
+            if (got == (int64_t)sizeof rp) {
+                (void)reap(pid);
+                if (rp.step != 0) {
+                    res.kind = 8;
+                    res.which = rp.step * 256 + rp.arg;
+                } else {
+                    res.kind = 4;
+                }
+                res.errnum = rp.code;
+            } else {
+                r->pid = pid;
+                r->start = start_time(pid);
+                r->pidfd = (int32_t)sys(X_PIDFD_OPEN, pid, 0, 0, 0, 0);
+                r->grace = grace;
+                r->fd[0] = rd[0];
+                r->fd[1] = rd[1];
+                rd[0] = rd[1] = -1;
+                r->caller = r->fd[0] >= 0 || r->fd[1] >= 0;
+                r->exited = r->done = r->replay = false;
+                str_drop(r->name);
+                r->name = ergo_host_text(c.name, c.nn);
+                if (interactive) {
+                    r->in = inp[1];
+                    inp[1] = -1;
+                } else if (inp[1] >= 0) {
+                    /* The input's writer: it dies with this process. */
+                    int64_t w = sys(X_CLONE, XE_SIGCHLD, 0, 0, 0, 0);
+                    if (w == 0) {
+                        (void)sys(X_PRCTL, XE_PR_SET_PDEATHSIG, XE_SIGKILL, 0, 0, 0);
+                        for (int64_t done = 0; done < c.inn;) {
+                            int64_t wr = sys(X_WRITE, inp[1], (int64_t)(uintptr_t)(c.input + done), c.inn - done, 0, 0);
+                            if (wr == -XE_EINTR) {
+                                continue;
+                            }
+                            if (wr <= 0) {
+                                break;
+                            }
+                            done += wr;
+                        }
+                        for (;;) {
+                            (void)sys(X_EXIT_GROUP, 0, 0, 0, 0, 0);
+                        }
+                    }
+                    r->writer = w;
+                }
+            }
+        }
+    }
+    xclose(rep[0]);
+    xclose(rep[1]);
+    xclose(inp[0]);
+    xclose(inp[1]);
+    for (int64_t i = 0; i < 2; i++) {
+        xclose(rd[i]);
+        if (opened[i]) {
+            xclose(fds[i]); /* the program holds its own copy */
+        }
+    }
+    if (c.block != NULL) {
+        ergo_rc_drop(c.block, NULL);
+    }
+    return res;
+}
+
+/* Script's replay (ExecReplay): a Running whose program ended with
+   status; its chunks are texts (each from standard error when its errs
+   word is not 0) when caller, none otherwise. */
+void *ergo_exec_replay(const ErgoStr *texts, int64_t tn, int64_t tc, const int64_t *errs, int64_t en, int64_t ec, int64_t status, bool caller) {
+    (void)tc;
+    (void)ec;
+    XRun *r = run_new();
+    r->replay = true;
+    r->exited = true;
+    r->status = status;
+    r->caller = caller;
+    for (int64_t i = 0; i < tn; i++) { /* next gives none unless caller */
+        XChunk c = {ergo_host_text(texts[i].ptr, texts[i].len), i < en && errs[i] != 0};
+        back_push(r, c);
+    }
+    return r;
+}
+
+/* The next chunk of the ToCaller streams: one put back first, then one
+   read; ok false once both streams ended, after Wait, Stop or Close, or
+   when no stream's sink is ToCaller. */
+ErgoExecNext ergo_exec_running_next(void *h) {
+    XRun *r = (XRun *)h;
+    ErgoExecNext res;
+    res.text = ergo_host_text((const uint8_t *)"", 0);
+    res.stderr_ = false;
+    res.ok = false;
+    if (r->done || !r->caller) {
+        return res;
+    }
+    if (r->at < r->n) {
+        XChunk c = r->back[r->at++];
+        str_drop(res.text);
+        res.text = c.text;
+        res.stderr_ = c.stderr_;
+        res.ok = true;
+        return res;
+    }
+    while (r->fd[0] >= 0 || r->fd[1] >= 0) {
+        XPoll fds[2];
+        int64_t nf = 0, io[2] = {-1, -1};
+        for (int64_t s = 0; s < 2; s++) {
+            if (r->fd[s] >= 0) {
+                io[s] = nf;
+                fds[nf].fd = r->fd[s];
+                fds[nf].events = XE_POLLIN;
+                fds[nf++].revents = 0;
+            }
+        }
+        int64_t got = sys(X_PPOLL, (int64_t)(uintptr_t)fds, nf, 0, 0, 8);
+        if (got == -XE_EINTR || got == 0) {
+            continue;
+        }
+        for (int64_t s = 0; s < 2; s++) {
+            if (io[s] < 0 || fds[io[s]].revents == 0) {
+                continue;
+            }
+            uint8_t *buf = ergo_host_block(XR_CHUNK);
+            int64_t k;
+            do {
+                k = sys(X_READ, r->fd[s], (int64_t)(uintptr_t)buf, XR_CHUNK, 0, 0);
+            } while (k == -XE_EINTR);
+            res.stderr_ = s == 1;
+            res.ok = true;
+            if (k > 0) {
+                str_drop(res.text);
+                res.text = ergo_host_text(buf, k);
+            } else {
+                xclose(r->fd[s]); /* the end, or a failure Go's read ends at too */
+                r->fd[s] = -1;
+            }
+            ergo_rc_drop(buf, NULL);
+            return res;
+        }
+    }
+    return res;
+}
+
+/* The view of the Running h its Lines and Chunks keep: h itself, one
+   more reference. */
+void *ergo_exec_running_reader(void *h) { return ergo_rc_dup(h); }
+
+/* Puts the chunk text (stderr: from standard error) back before every
+   chunk not given yet: Lines's rest after a break. */
+void ergo_exec_running_unread(void *h, const uint8_t *p, int64_t n, bool stderr_) {
+    XRun *r = (XRun *)h;
+    if (r->done) {
+        return;
+    }
+    XChunk c = {ergo_host_text(p, n), stderr_};
+    back_push_front(r, c);
+}
+
+int64_t ergo_exec_running_pid(void *h) {
+    XRun *r = (XRun *)h;
+    return r->replay ? 0 : r->pid;
+}
+
+/* Wait: the program's end, its unread bytes dropped, then finish. */
+int64_t ergo_exec_running_wait(void *h) {
+    XRun *r = (XRun *)h;
+    if (!r->done) {
+        (void)run_await_exit(r, -1);
+        run_finish(r);
+    }
+    return r->status;
+}
+
+/* Close: the release; a program that still runs is ended by the grace
+   rule, then finished. A second Close does nothing. */
+void ergo_exec_running_close(void *h) {
+    XRun *r = (XRun *)h;
+    run_end(r);
+    run_finish(r);
+}
+
+/* Stop: Close, then the status. */
+int64_t ergo_exec_running_stop(void *h) {
+    ergo_exec_running_close(h);
+    return ((XRun *)h)->status;
+}
+
+static ErgoExecStdin stdin_result(XRun *r, int64_t kind, int64_t e) {
+    ErgoExecStdin res;
+    res.kind = kind;
+    res.errnum = e;
+    res.name = ergo_host_text(r->name.ptr, r->name.len);
+    res.reason = ergo_host_text((const uint8_t *)"", 0);
+    return res;
+}
+
+/* WriteStdin: data written whole to the interactive standard input:
+   kind 0, 1 when there is none (or it closed), 2 with the write's
+   errno. SIGPIPE from a program that stopped reading is blocked while
+   it writes, then taken, as in ergo_exec_run. */
+ErgoExecStdin ergo_exec_running_write_stdin(void *h, const uint8_t *p, int64_t n) {
+    XRun *r = (XRun *)h;
+    if (r->in < 0) {
+        return stdin_result(r, 1, 0);
+    }
+    uint64_t pipe_sig = (uint64_t)1 << (XE_SIGPIPE - 1), old_mask = 0;
+    (void)sys(X_RT_SIGPROCMASK, XE_SIG_BLOCK, (int64_t)(uintptr_t)&pipe_sig, (int64_t)(uintptr_t)&old_mask, 8, 0);
+    int64_t e = 0;
+    for (int64_t done = 0; done < n;) {
+        int64_t w = sys(X_WRITE, r->in, (int64_t)(uintptr_t)(p + done), n - done, 0, 0);
+        if (w == -XE_EINTR) {
+            continue;
+        }
+        if (w < 0) {
+            e = -w;
+            break;
+        }
+        done += w;
+    }
+    XTime zero = {0, 0};
+    while (sys(X_RT_SIGTIMEDWAIT, (int64_t)(uintptr_t)&pipe_sig, 0, (int64_t)(uintptr_t)&zero, 8, 0) == XE_SIGPIPE) {
+    }
+    (void)sys(X_RT_SIGPROCMASK, XE_SIG_SETMASK, (int64_t)(uintptr_t)&old_mask, 0, 8, 0);
+    return stdin_result(r, e == 0 ? 0 : 2, e);
+}
+
+/* CloseStdin: the interactive standard input closed (EOF to the
+   program): kind 0, or 1 when there is none open. */
+ErgoExecStdin ergo_exec_running_close_stdin(void *h) {
+    XRun *r = (XRun *)h;
+    if (r->in < 0) {
+        return stdin_result(r, 1, 0);
+    }
+    int64_t e = sys(X_CLOSE, r->in, 0, 0, 0, 0);
+    r->in = -1;
+    return stdin_result(r, e < 0 && e != -XE_EINTR ? 2 : 0, e < 0 ? -e : 0);
+}

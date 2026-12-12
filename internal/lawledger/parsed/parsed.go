@@ -67,7 +67,7 @@ func pairStatement(d *syntax.LawDecl, w *syntax.FuncDecl) string {
 // Laws are the laws of the parsed files of the std package path by ledger
 // key, "path Law" for a top-level law and "path Type.Law" for a member,
 // with their statements, and the problems of the files: a law declared
-// twice, and a std test, which no step runs.
+// twice. Whether a std test runs is the gate's to say (TestStdLawLedger).
 func Laws(path string, files []*syntax.File) (map[string]string, []string) {
 	out := map[string]string{}
 	var problems []string
@@ -82,13 +82,6 @@ func Laws(path string, files []*syntax.File) (map[string]string, []string) {
 			switch d := d.(type) {
 			case *syntax.LawDecl:
 				add(path+" "+d.Name.Name, Statement(f, d))
-			case *syntax.TestDecl:
-				// No step runs a std test: ergo test and check-time
-				// evaluation run the root package's tests, and no gate
-				// step makes a std package the root. A std law runs
-				// through its runner; a std test would pass unrun (FK9
-				// g1b dropped one for that reason).
-				problems = append(problems, fmt.Sprintf("std %s declares test %s, which nothing runs: state it as a law with a runner, or as a Go test", path, d.Name.Name))
 			case *syntax.TypeDecl:
 				if it, ok := d.Spec.(*syntax.InterfaceType); ok {
 					for _, l := range it.Laws {

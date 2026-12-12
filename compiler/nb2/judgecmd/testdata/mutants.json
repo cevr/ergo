@@ -30,8 +30,8 @@
       "origin": "NB2-JUDGECMD-RUNS-AGREEJUDGE-FLAGS-AND-FILES-IN-ERGO",
       "file": "compiler/nb2/judgecmd/run.ergo",
       "decl": "Run",
-      "from": "\tio.Stdout.Print(verdict)\n\tif ok {\n\t\treturn 0\n\t}\n\treturn 1\n",
-      "to": "\tio.Stdout.Print(verdict)\n\tif ok {\n\t\treturn 0\n\t}\n\treturn 0\n",
+      "from": "\t\tio.Stdout.Print(f.Report)\n\t\t1\n",
+      "to": "\t\tio.Stdout.Print(f.Report)\n\t\t0\n",
       "rule": "A run judge.Judge fails exits 1, not 0: the taskheap rcnative crash counts and fails the run.",
       "killers": [
         "compiler/nb2/judgecmd:law:JudgeCommandExitsAndPrintsAsGo",

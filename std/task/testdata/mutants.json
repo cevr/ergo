@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std task, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "task-outcomeof-failure-as-stopped",
+      "origin": "std-concurrency-and-wire-generics-have-in-package-laws",
+      "file": "std/task/task.ergo",
+      "decl": "OutcomeOf",
+      "from": "\t\treturn Failed[E]{Error: err}\n",
+      "to": "\t\tlet _ = err\n\t\treturn Stopped\n",
+      "rule": "OutcomeOf gives a typed failure as Failed carrying the error, not as Stopped.",
+      "killers": [
+        "std/task:law:OutcomeOfCapturesValueAndFailure"
+      ]
+    }
+  ]
+}

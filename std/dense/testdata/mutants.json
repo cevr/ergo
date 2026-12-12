@@ -1,0 +1,22 @@
+{
+  "about": "Mutants of std dense, each killed by a law or test beside the code it changes.",
+  "mutants": [
+    {
+      "name": "dense-usen-wraps",
+      "origin": "wf10 CHECKED-CONVERSION",
+      "file": "std/dense/counted.ergo",
+      "decl": "UseN",
+      "from": "uint32(int(c.counts[int(id.n)]) + n)",
+      "to": "uint32((int(c.counts[int(id.n)]) + n) & 0xffffffff)",
+      "rule": "UseN of a negative n past the count is a defect, never a wrapped count (types.md, Conversions 5).",
+      "killers": [
+        "std/dense:CountedUseNBelowZeroFaults"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:CountedUseNBelowZeroFaults"
+        ]
+      }
+    }
+  ]
+}
