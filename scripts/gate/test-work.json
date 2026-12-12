@@ -1182,7 +1182,6 @@
       "lowerer": 2,
       "typecheck": 70
     },
-    "TestStdXmlLawsRun": {},
     "TestStdXmlRowsRun": {},
     "TestStdinStopRuns": {},
     "TestStepAllocs": {},
