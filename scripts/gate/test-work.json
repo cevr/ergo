@@ -1061,7 +1061,6 @@
     "TestStdAscendingMatchesGo": {},
     "TestStdBenchJudgeMatchesReference": {},
     "TestStdBenchLawsRun": {},
-    "TestStdBenchMatchesReference": {},
     "TestStdBodyErrorIsAnICE": {},
     "TestStdBuildLawsRun": {},
     "TestStdCSVLawsRun": {},

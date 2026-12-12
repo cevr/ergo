@@ -178,9 +178,9 @@ law IntervalHoldsEstimate() {
 // series: the exact null table costs about n^3/4 additions, and a law's
 // 100 cases stay inside check time's budget at 12 (BENCH-LAW-COST). No
 // branch of Decide needs more: every level a design asks is reached at
-// PairsFor(level), 7 at most. Past 12 pairs, up to MaxPairs, a seeded
-// property of a built program holds SignedRankP and HodgesLehmann to the
-// reference (lower TestStdBenchMatchesReference, BENCH-PROP).
+// PairsFor(level), 7 at most. Past 12 pairs, up to MaxPairs,
+// MatchesReferenceAtLargeN holds SignedRankP and HodgesLehmann to the
+// reference (BENCH-PROP).
 func lawPairs() int { 12 }
 
 // drawnSeries is n pairs drawn from gen.Draws for a counter of kind k: an
@@ -1028,6 +1028,62 @@ law HodgesLehmannMatchesReference() {
 		})
 		let want = hodgesLehmann(d, level, refNull(ranksTo(d.Len())))
 		HodgesLehmann(d, level) == want && hodgesLehmann(d, level, untiedNull(d.Len())) == want
+	})) == ""
+	true
+}
+
+// MatchesReferenceAtLargeN: SignedRankP and HodgesLehmann hold to the
+// reference at the sizes the laws above do not reach: 13 to 96 pairs, and
+// one case in eight 13 to MaxPairs, untied reals or whole sizes whose
+// runs of ties pass 12, at levels from 0 to 99.9% (BENCH-PROP). Past 62
+// pairs a 2^n held in an int wraps, a tie run past 12 needs its long
+// mid-rank, and the untied half table grows past any fixed length.
+law MatchesReferenceAtLargeN() {
+	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
+		let wide = gen.Named("wide", func(v bool) string { if v { "true" } else { "false" } }, func() bool needs gen.Draws { gen.IntIn(0, 7) == 0 })
+		let n = gen.Named("n", func(v int) string { "\(v)" }, func() int needs gen.Draws {
+			if wide { gen.IntIn(13, MaxPairs()) } else { gen.IntIn(13, 96) }
+		})
+		let ties = gen.Named("ties", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 6) })
+		let level = gen.Named("level", func(v float64) string { "\(v)" }, func() float64 needs gen.Draws {
+			gen.OneOf([]float64{0.0, 0.05, 0.5, 0.9, 0.95, 0.99, 0.999})
+		})
+		let d = gen.Named("d", showFloats, func() []float64 needs gen.Draws {
+			let mut out = []float64{}
+			for _ in 0..n {
+				out = out.Append(if ties == 0 { drawUnit() - 0.5 } else { float64(gen.IntIn(-ties, ties)) })
+			}
+			out
+		})
+		let mut s = []signed{}
+		for x in d {
+			if x != 0.0 {
+				s = s.Append(signed{size: math.Abs(x), up: x > 0.0})
+			}
+		}
+		let sorted = slices.SortFunc(s, func(a signed, b signed) int { cmp.Compare(a.size, b.size) })
+		let mut sizes = []float64{}
+		for q in sorted {
+			sizes = sizes.Append(q.size)
+		}
+		let ranks = doubledRanks(sizes)
+		let m = sorted.Len()
+		let mut t2 = 0
+		for k, r in ranks {
+			if sorted[k].up {
+				t2 = t2 + r
+			}
+		}
+		let null = refNull(ranks)
+		let top = null.Len() - 1
+		let t = if t2 <= top-t2 { t2 } else { top - t2 }
+		let mut tail = 0.0
+		for k in 0..t+1 {
+			tail = tail + null[k]
+		}
+		let twice = 2.0 * tail
+		let p = if m == 0 { 1.0 } else { if twice < 1.0 { twice } else { 1.0 } }
+		SignedRankP(d) == p && HodgesLehmann(d, level) == hodgesLehmann(d, level, refNull(ranksTo(d.Len())))
 	})) == ""
 	true
 }
