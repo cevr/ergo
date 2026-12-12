@@ -432,11 +432,11 @@
     },
     {
       "name": "std-test-unrun",
-      "origin": "wf10 gate-speed (orchestrator ask: std tests that no step runs)",
-      "file": "std/hex/hex.ergo",
-      "from": "extern go github.com/cevr/ergo/runtime/v1/digest.HexMalformed type Malformed { Offset int }",
-      "to": "extern go github.com/cevr/ergo/runtime/v1/digest.HexMalformed type Malformed { Offset int }\n\ntest HexNeverRuns {\n\tassert false\n}",
-      "rule": "No gate step runs a std test declaration (ergo test and check-time evaluation run the root package's tests only): std declares none; a std law runs through its ledger runner.",
+      "origin": "wf10 gate-speed (orchestrator ask: std tests that no step runs); re-anchored by STD-LAW-LEDGER-HOLDS-STD-TESTS-THE-GATE-RUNS",
+      "file": "std/prelude.ergo",
+      "from": "extern go github.com/cevr/ergo/runtime/v1.TestDirectory type TestDirectory {",
+      "to": "test PreludeNeverRuns {\n\tassert true\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TestDirectory type TestDirectory {",
+      "rule": "A std test runs only in a package the gate's Ergo run of std (scripts/ergotests -std) evaluates in place (stage0front.StdTestPlan); the prelude is not one, so a test there is refused: state it as a law with a runner, or as a Go test.",
       "killers": [
         "internal/stage0/stdlib:TestStdLawLedger"
       ]
@@ -4601,13 +4601,8 @@
       "from": "\tif len(q.senders) > 0 || len(q.buf) >= q.capacity {\n\t\treturn Full{}",
       "to": "\tif len(q.senders) > 0 {\n\t\treturn Full{}",
       "rule": "runtime.md Queues 11: Offer fails Full when the queue holds its capacity (law DroppingKeepsTheOldest).",
-      "anchor": {
-        "tests": [
-          "internal/stage0/lower:TestStdPubsubLawsRun"
-        ]
-      },
       "killers": [
-        "internal/stage0/lower:TestStdPubsubLawsRun"
+        "std/queue:law:DroppingKeepsTheOldest"
       ]
     },
     {
@@ -7061,9 +7056,9 @@
       "name": "sq5-trimfunc-left",
       "origin": "wf10 SQ5 (NS lane)",
       "file": "std/strings/strings.ergo",
-      "from": "{ strings.TrimFunc(s, cut) }",
-      "to": "{ strings.TrimLeftFunc(s, cut) }",
-      "rule": "stdlib.md strings 6: TrimFunc trims both ends, as Go's.",
+      "from": "\ts.Slice(start, end)\n",
+      "to": "\ts.Slice(start, end+s.Len()-end)\n",
+      "rule": "stdlib.md strings 6: TrimFunc trims both ends, as Go's. The from moved to the pure-Ergo body this unit gave TrimFunc (it was a Go call).",
       "anchor": {
         "tests": [
           "internal/stage0/lower:TestStdMatchesGo"
@@ -7077,9 +7072,9 @@
       "name": "sq5-fieldsfunc-is-fields",
       "origin": "wf10 SQ5 (NS lane)",
       "file": "std/strings/strings.ergo",
-      "from": "{ strings.FieldsFunc(s, sep) }",
-      "to": "{ strings.Fields(s) }",
-      "rule": "stdlib.md strings 6: FieldsFunc splits at the runes sep accepts.",
+      "from": "\t\tif sep(r) {\n",
+      "to": "\t\tif r == ' ' {\n",
+      "rule": "stdlib.md strings 6: FieldsFunc splits at the runes sep accepts. The from moved to the pure-Ergo body this unit gave FieldsFunc (it was a Go call).",
       "anchor": {
         "tests": [
           "internal/stage0/lower:TestStdMatchesGo"
@@ -11507,11 +11502,11 @@
       "rule": "stdlib.md, Tasks 21: an exit of an incarnation a restart already replaced is dropped (law StaleExitIgnoredAfterGroupRestart).",
       "anchor": {
         "tests": [
-          "std/supervise:law:StaleExitIgnoredAfterGroupRestart"
+          "std/supervise:StaleExitIgnoredAfterGroupRestart"
         ]
       },
       "killers": [
-        "std/supervise:law:StaleExitIgnoredAfterGroupRestart"
+        "std/supervise:StaleExitIgnoredAfterGroupRestart"
       ]
     },
     {
@@ -11524,11 +11519,11 @@
       "rule": "stdlib.md, Tasks 21: a group restart stops named running siblings last started first (law AllForOneStopsReverseStartsForward).",
       "anchor": {
         "tests": [
-          "std/supervise:law:AllForOneStopsReverseStartsForward"
+          "std/supervise:AllForOneStopsReverseStartsForward"
         ]
       },
       "killers": [
-        "std/supervise:law:AllForOneStopsReverseStartsForward"
+        "std/supervise:AllForOneStopsReverseStartsForward"
       ]
     },
     {
@@ -11541,11 +11536,11 @@
       "rule": "stdlib.md, Tasks 21: a group restart starts named non-finished members in start order (law AllForOneStopsReverseStartsForward).",
       "anchor": {
         "tests": [
-          "std/supervise:law:AllForOneStopsReverseStartsForward"
+          "std/supervise:AllForOneStopsReverseStartsForward"
         ]
       },
       "killers": [
-        "std/supervise:law:AllForOneStopsReverseStartsForward"
+        "std/supervise:AllForOneStopsReverseStartsForward"
       ]
     },
     {
@@ -11575,11 +11570,11 @@
       "rule": "stdlib.md, Tasks 21: RestartAfter{Wait} sleeps Wait on Scheduler before restarting members (law BackoffWaitsBetweenRestarts).",
       "anchor": {
         "tests": [
-          "std/supervise:law:BackoffWaitsBetweenRestarts"
+          "std/supervise:BackoffWaitsBetweenRestarts"
         ]
       },
       "killers": [
-        "std/supervise:law:BackoffWaitsBetweenRestarts"
+        "std/supervise:BackoffWaitsBetweenRestarts"
       ]
     },
     {
@@ -11609,11 +11604,11 @@
       "rule": "stdlib.md, Tasks 20 & Actors 9: NextRestart records each allowed restart in past so Intensity and Backoff advance (law SuperviseWithWindowAndBackoff).",
       "anchor": {
         "tests": [
-          "std/actor:law:SuperviseWithWindowAndBackoff"
+          "std/actor:SuperviseWithWindowAndBackoff"
         ]
       },
       "killers": [
-        "std/actor:law:SuperviseWithWindowAndBackoff"
+        "std/actor:SuperviseWithWindowAndBackoff"
       ]
     },
     {
@@ -11660,11 +11655,11 @@
       "rule": "stdlib.md, Tasks 13: NewSupervisedSet passes elapsed clock time to Decide so the Intensity window slides (law SetSupervisedFollowsDecide).",
       "anchor": {
         "tests": [
-          "std/supervise:law:SetSupervisedFollowsDecide"
+          "std/supervise:SetSupervisedFollowsDecide"
         ]
       },
       "killers": [
-        "std/supervise:law:SetSupervisedFollowsDecide"
+        "std/supervise:SetSupervisedFollowsDecide"
       ]
     },
     {
@@ -11705,11 +11700,11 @@
       "rule": "stdlib.md, Actors 9: SuperviseLiveWith passes elapsed clock time to supervise.NextRestart so the Intensity window slides (law SuperviseWithWindowAndBackoff).",
       "anchor": {
         "tests": [
-          "std/actor:law:SuperviseWithWindowAndBackoff"
+          "std/actor:SuperviseWithWindowAndBackoff"
         ]
       },
       "killers": [
-        "std/actor:law:SuperviseWithWindowAndBackoff"
+        "std/actor:SuperviseWithWindowAndBackoff"
       ]
     },
     {
@@ -11722,11 +11717,11 @@
       "rule": "stdlib.md, Actors 9: SuperviseDurableLiveWith recovers the durable state on each supervised restart (law SuperviseDurableWithRecoversAndBacksOff).",
       "anchor": {
         "tests": [
-          "std/actor:law:SuperviseDurableWithRecoversAndBacksOff"
+          "std/actor:SuperviseDurableWithRecoversAndBacksOff"
         ]
       },
       "killers": [
-        "std/actor:law:SuperviseDurableWithRecoversAndBacksOff"
+        "std/actor:SuperviseDurableWithRecoversAndBacksOff"
       ]
     },
     {
