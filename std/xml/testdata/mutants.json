@@ -1,0 +1,117 @@
+{
+ "about": "Mutants of std xml, each killed by a law beside the code it changes.",
+ "mutants": [
+  {
+   "name": "xml-control-character-written",
+   "origin": "wf10 REF XML; XML-STD re-pointed",
+   "file": "std/xml/text.ergo",
+   "from": "\t\t\t} else if c < 0x20 && c != '\\t' && c != '\\n' {\n\t\t\t\trep = \"\\uFFFD\"",
+   "to": "\t\t\t} else if false {\n\t\t\t\trep = \"\\uFFFD\"",
+   "rule": "OutputIsWellFormed: a control character XML cannot hold is written as U+FFFD. RoundTrips draws only texts XML holds, so it still holds.",
+   "anchor": {
+    "tests": [
+     "std/xml:law:OutputIsWellFormed"
+    ]
+   },
+   "killers": [
+    "std/xml:law:OutputIsWellFormed"
+   ]
+  },
+  {
+   "name": "xml-control-character-read",
+   "origin": "wf10 REF XML; XML-STD re-pointed",
+   "file": "std/xml/parser.ergo",
+   "from": "\t\t\tif c < 0x20 && c != '\\t' && c != '\\n' && c != '\\r' {\n\t\t\t\treturn At(text, i, \"a control character\")",
+   "to": "\t\t\tif c < 0x01 && c != '\\t' && c != '\\n' && c != '\\r' {\n\t\t\t\treturn At(text, i, \"a control character\")",
+   "rule": "ControlCharacterIsRejectedWhereItIs: XML holds no control character but tab, line feed and carriage return. Encode never writes one.",
+   "anchor": {
+    "tests": [
+     "std/xml:law:ControlCharacterIsRejectedWhereItIs"
+    ]
+   },
+   "killers": [
+    "std/xml:law:ControlCharacterIsRejectedWhereItIs"
+   ]
+  },
+  {
+   "name": "xml-unended-tag-past-the-text",
+   "origin": "wf10 REF XML; XML-STD re-pointed",
+   "file": "std/xml/parser.ergo",
+   "from": "\tAt(p.text, p.text.Len(), \"the start tag <\"+name+\" does not end\")",
+   "to": "\tAt(p.text, p.text.Len()+1, \"the start tag <\"+name+\" does not end\")",
+   "rule": "TruncationIsRejectedInsideTheText: a document cut inside a start tag fails at an offset inside the text it was given.",
+   "anchor": {
+    "tests": [
+     "std/xml:law:TruncationIsRejectedInsideTheText"
+    ]
+   },
+   "killers": [
+    "std/xml:law:TruncationIsRejectedInsideTheText"
+   ]
+  },
+  {
+   "name": "xml-attribute-never-in-tag",
+   "origin": "wf10 REF CX1c; XML-STD re-pointed",
+   "file": "std/xml/attribute.ergo",
+   "from": "\t\tif field.name != \"_\" && !parent.list",
+   "to": "\t\tif false && field.name != \"_\" && !parent.list",
+   "rule": "A record's leading Attribute fields are attributes of its start tag (law AttributesAreInTheStartTag; the feed case). Element text reads back the same, so the round trip holds.",
+   "anchor": {
+    "tests": [
+     "std/xml:law:AttributesAreInTheStartTag"
+    ]
+   },
+   "killers": [
+    "std/xml:law:AttributesAreInTheStartTag"
+   ]
+  },
+  {
+   "name": "xml-attribute-not-read",
+   "origin": "wf10 REF CX1c; XML-STD re-pointed",
+   "file": "std/xml/reader.ergo",
+   "from": "\tif r.a.next > 0 && r.attribute() {",
+   "to": "\tif false && r.a.next > 0 && r.attribute() {",
+   "rule": "The reader gives an object's attributes back as its first keys (law AttributesRoundTrip; the check case's sku attribute).",
+   "anchor": {
+    "tests": [
+     "std/xml:law:AttributesRoundTrip"
+    ]
+   },
+   "killers": [
+    "std/xml:law:AttributesRoundTrip"
+   ]
+  },
+  {
+   "name": "xml-attribute-value-unescaped",
+   "origin": "wf10 REF CX1c; XML-STD re-pointed",
+   "file": "std/xml/attribute.ergo",
+   "from": "\t\t\tt.escape(a.Value, true)\n",
+   "to": "\t\t\tt.escape(a.Value, false)\n",
+   "rule": "An attribute value escapes its quote, tab and line feed (law AttributesRoundTrip over any text).",
+   "anchor": {
+    "tests": [
+     "std/xml:law:AttributesRoundTrip"
+    ]
+   },
+   "killers": [
+    "std/xml:law:AttributesRoundTrip"
+   ]
+  },
+  {
+   "name": "xml-attribute-overwrites-short",
+   "origin": "wf10 REF CX1c; XML-STD re-pointed",
+   "file": "std/xml/attribute.ergo",
+   "from": "\t\t\tt.out[at+2+n] = '\"'\n",
+   "to": "",
+   "rule": "The attribute's opening quote is written over the last byte of the field's element tag (law AttributesRoundTrip: the text is malformed without it).",
+   "anchor": {
+    "tests": [
+     "std/xml:law:AttributesRoundTrip"
+    ]
+   },
+   "killers": [
+    "std/xml:law:AttributesRoundTrip"
+   ]
+  }
+ ]
+}
