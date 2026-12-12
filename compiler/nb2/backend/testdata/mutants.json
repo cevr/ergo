@@ -540,6 +540,16 @@
       "to": "\tfor oi, o in outcomes {\n\t\tif false && metas[oi].IsPrelude {\n\t\t\tcontinue\n\t\t}\n",
       "rule": "Wide scoreboard totals skip prelude outcomes so lowering prelude bodies into reachNode never distorts non-prelude function counts.",
       "killers": ["compiler/nb2/backend:law:ScoreResolvesPreludeAliasCallees"]
+    },
+    {
+      "name": "score-generic-top-level-law-at-int",
+      "origin": "wf10 NB2-SCORE-AND-LAWS-INSTANTIATE-GENERIC-TOP-LEVEL-LAWS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\t\t\t\tif !m.IsMemberLaw && isTopLawDecl(p, m.At, m.Fi) {\n",
+      "to": "\t\t\t\tif false && !m.IsMemberLaw && isTopLawDecl(p, m.At, m.Fi) {\n",
+      "rule": "The scoreboard instantiates a generic top-level law at int (no call instantiates it), so the law and the generics only its sides call are scored, not counted as uninstantiated.",
+      "killers": ["compiler/nb2/backend:law:GenericTopLevelLawScoredAtInt"]
     }
   ]
 }

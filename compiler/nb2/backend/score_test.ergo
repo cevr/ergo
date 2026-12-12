@@ -142,9 +142,15 @@ test CausesSortedDescending {
 // GenericTopLevelLawScoredAtInt: a generic top-level rewrite law, which no
 // call instantiates, is scored at int (as Go's licence run instantiates
 // it), and so is the generic helper only its sides call: neither stands
-// under the uninstantiated generics.
+// under the uninstantiated generics. A law whose sides call a generic with
+// its function parameters is instantiated too, but its body stays refused
+// by the checker's cause (the checker records no type or instance for such
+// a call in a generic law), so its helper mapOf stays uninstantiated until
+// the checker types it; that unit turns the last two assertions.
 test GenericTopLevelLawScoredAtInt {
 	let src = strings.Join([]string{
+		"func idOf[T](x T) T { x }",
+		"law IdOfKeeps[A comparable](xs []A) { idOf(xs) } == { xs }",
 		"func mapOf[T, U](xs []T, f func(x T) U) []U {",
 		"	let mut out = []U{}",
 		"	for x in xs {",
@@ -157,6 +163,8 @@ test GenericTopLevelLawScoredAtInt {
 	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
 	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
 	let (_, wide) = SelfScorePair(prog, "", BuildClosureOf(prog, "p"))
-	assert wide.Uninstantiated.Len() == 0
-	assert wide.InstTotal == 2 && wide.InstLowered == 2 && wide.InstEmitted == 2
+	assert !slices.Contains(wide.Uninstantiated, "p.idOf") && !slices.Contains(wide.Uninstantiated, "p.IdOfKeeps") && !slices.Contains(wide.Uninstantiated, "p.MapFuses")
+	assert wide.InstLowered == 2 && wide.InstEmitted == 2
+	assert wide.Uninstantiated.Len() == 1 && wide.Uninstantiated[0] == "p.mapOf"
+	assert wide.Refusals.Len() == 1 && wide.Refusals[0].Func == "p.MapFuses[int, int, int]" && strings.HasPrefix(wide.Refusals[0].Why, "untyped: the checker left a generic call untyped whose result alone binds")
 }
