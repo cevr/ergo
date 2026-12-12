@@ -26,6 +26,6 @@ A point is a line of eight decimal coordinates, 0 to 4095, separated by single s
 
 ## The Go control
 
-`cmd/ergo/testdata/kmeans/control` is the same seeding, rounds and report in hand Go (the input mapped and parsed in place, the centroids flat, one goroutine per chunk). `TestKmeansAgreesWithControl` (cmd/ergo, full tier) checks that both print what a plain reference prints, on seeded inputs at 1 to 9 workers.
+`cmd/ergo/testdata/kmeans/control` is the same seeding, rounds and report in hand Go (the input mapped and parsed in place, the centroids flat, one goroutine per chunk). The Ergo tests `UpdateRoundsHalfUp`, `UpdateKeepsEmptyCentroid` and `SeedPicksFirstPastTheDraw` (in `cluster`) check the update and the seeding, and `cluster`'s laws check the rounds, on seeded inputs at 1 to 9 workers.
 
 Gaps: no read-only borrow, so a `Point` passed to a function is a 32-byte copy (hence `Flat`); no `tasks.Reduce` justified by `Merge`'s laws (the parts are merged in order after `tasks.Transform`); no `simd`.
