@@ -604,9 +604,10 @@ json NoiseIsReported	TestStdJSONLooseLawsRun
 json NullableRoundTrips	TestJSONFieldsAgree
 json OptionalRoundTrips	TestJSONFieldsAgree
 json ParseNumIsOpened	TestJSONStreamAgrees
-json RawIsValue	TestJSONRawAgrees
-json RawReadsOneValue	TestJSONRawAgrees
-json RawRoundTrips	TestJSONRawAgrees
+json RawIsValue	none
+json RawReadsOneValue	none
+json RawRoundTrips	none
+json RawWriteEscapes	none
 json RepairIsIdempotent	TestStdJSONLooseLawsRun
 json RepairIsOnePass	none
 json RoundTrips	TestStdJSONLawsRun
