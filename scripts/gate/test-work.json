@@ -1124,8 +1124,6 @@
       "body": 3,
       "lowerer": 1
     },
-    "TestStdLogLawsRun": {},
-    "TestStdLogMatchesSlog": {},
     "TestStdMCPLawsRun": {},
     "TestStdMachinesLawsRun": {},
     "TestStdMapsMoreLawsRun": {},

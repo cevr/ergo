@@ -1,5 +1,6 @@
 import io
 import json
+import strings
 import time
 
 // JSONLines is the Sink of slog's JSONHandler: each entry is one line of
@@ -20,6 +21,13 @@ func NewJSONLines(out io.Stderr, clock time.Clock, least Level) JSONLines {
 
 // Enabled reports that j writes entries of level l.
 func Enabled(j JSONLines, l Level) bool { Admits(j.least, l) }
+
+// JSONLinesEnabledIsAdmits: a JSONLines made with least is enabled for
+// exactly the levels least admits, every level above least included.
+law JSONLinesEnabledIsAdmits(least int, at int) {
+	let j = NewJSONLines(io.NewRecorder(), time.NewManual(0), levelAt(least))
+	j.Enabled(levelAt(at)) == Admits(levelAt(least), levelAt(at))
+}
 
 func hasAttrKey(attrs []Attr, key string) bool {
 	for a in attrs {
@@ -63,4 +71,31 @@ func Write(j JSONLines, e Entry) {
 	}
 	t.EndObject()
 	j.out.Eprintln(t.Written())
+}
+
+// writtenByJSONLines is the one line j writes for an entry of level and
+// message with no attributes, at the epoch plus nanos nanoseconds.
+func writtenByJSONLines(level Level, message string, nanos int64) string {
+	let out = io.NewRecorder()
+	let clock = time.NewManual(0)
+	clock.Advance(duration(nanos))
+	let j = NewJSONLines(out, clock, LevelDebug)
+	j.Write(Entry{Level: level, Message: message, Attrs: []Attr{}})
+	out.Text()
+}
+
+// JSONLinesTimeHasNanoseconds: the time member carries the clock's
+// nanoseconds, as slog's RFC 3339Nano layout writes them.
+test JSONLinesTimeHasNanoseconds {
+	assert strings.Contains(writtenByJSONLines(LevelInfo, "hi", int64(1)), "\"time\":\"1970-01-01T00:00:00.000000001Z\"")
+}
+
+// JSONLinesWritesMsgKey: the message member's key is slog's "msg".
+test JSONLinesWritesMsgKey {
+	assert strings.Contains(writtenByJSONLines(LevelInfo, "hi", int64(0)), "\"msg\":\"hi\"")
+}
+
+// JSONLinesWritesLevelName: the level member carries the level's slog name.
+test JSONLinesWritesLevelName {
+	assert strings.Contains(writtenByJSONLines(LevelWarn, "hi", int64(0)), "\"level\":\"WARN\"")
 }

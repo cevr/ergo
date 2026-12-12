@@ -39,3 +39,17 @@ func Name(l Level) string {
 // Admits reports that a sink made with the least level least writes an
 // entry of level l: l ranks at or above least.
 func Admits(least Level, l Level) bool { l.Rank() >= least.Rank() }
+
+// AdmitsItsLeast: a sink made with least admits an entry of least itself:
+// at or above counts the level itself.
+law AdmitsItsLeast(n int) { Admits(levelAt(n), levelAt(n)) }
+
+// RankIsSlogs: each level's rank is slog's number.
+test RankIsSlogs {
+	assert Rank(LevelDebug) == -4 && Rank(LevelInfo) == 0 && Rank(LevelWarn) == 4 && Rank(LevelError) == 8
+}
+
+// NameIsSlogs: each level's name is slog's text.
+test NameIsSlogs {
+	assert Name(LevelDebug) == "DEBUG" && Name(LevelInfo) == "INFO" && Name(LevelWarn) == "WARN" && Name(LevelError) == "ERROR"
+}

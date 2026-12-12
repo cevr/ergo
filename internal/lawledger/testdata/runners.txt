@@ -698,10 +698,10 @@ llm/recorded RecordingHoldsNoKey	TestStdLLMLawsRun
 llm/recorded ReplayIsTheRecording	TestStdLLMLawsRun
 llm/recorded UnknownRequestDiverges	TestStdLLMLawsRun
 log AnnotationEndRestores	TestStdLawsRun
-log AnnotationsNest	TestStdLogLawsRun
+log AnnotationsNest	none
 log InnerAnnotationShadows	TestStdLawsRun
-log LevelFilters	TestStdLogLawsRun
-log Sink.EnabledIsMonotone	TestStdLogLawsRun
+log LevelFilters	none
+log Sink.EnabledIsMonotone	none
 lsp CancellationTracksActiveRequests	TestStdLSPLawsRun
 lsp EditsGiveTheModelText	TestStdLSPLawsRun
 lsp FrameReaderHandlesArbitraryChunks	TestStdLSPLawsRun

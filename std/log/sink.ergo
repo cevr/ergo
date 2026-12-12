@@ -116,6 +116,18 @@ law LevelFilters(least int, at int, message string, text string) {
 	r.Entries() == want
 }
 
+// CallAttrsFollowAnnotations: an entry Log writes carries the annotations
+// in force first, then the call's own attributes, in order.
+law CallAttrsFollowAnnotations(at int, message string, key string, text string, callKey string, callText string) {
+	let r = NewRecorder(LevelDebug)
+	with context { Sink: r } {
+		with Annotate(key, text) {
+			Log(levelAt(at), message, []Attr{Attr{Key: callKey, Text: callText}})
+		}
+	}
+	r.Entries() == []Entry{Entry{Level: levelAt(at), Message: message, Attrs: []Attr{Attr{Key: key, Text: text}, Attr{Key: callKey, Text: callText}}}}
+}
+
 // The context values of this package in force for the running task, as
 // key, text, key, text, … outermost first (runtime/v1, context.go).
 extern go github.com/cevr/ergo/runtime/v1.ContextPairs func contextPairs() []string
