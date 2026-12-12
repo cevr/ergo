@@ -1,0 +1,149 @@
+{
+  "about": "Mutants of std prompt, each killed by a law or test beside the code it changes.",
+  "mutants": [
+    {
+      "name": "cu3-not-terminal-is-cancel",
+      "origin": "wf10 CU3",
+      "file": "std/prompt/prompt.ergo",
+      "from": "\tcase term.NotTerminal:\n\t\treturn NotInteractive",
+      "to": "\tcase term.NotTerminal:\n\t\treturn Cancelled",
+      "rule": "A prompt with no terminal fails NotInteractive, not Cancelled.",
+      "killers": [
+        "std/prompt:NotTerminalFailsNotInteractive"
+      ],
+      "anchor": {
+        "tests": [
+          "std/prompt:NotTerminalFailsNotInteractive"
+        ]
+      }
+    },
+    {
+      "name": "cu3-select-passes-the-end",
+      "origin": "wf10 CU3",
+      "file": "std/prompt/machines.ergo",
+      "from": "\tcase term.Down, term.Tab:\n\t\tif s.At+1 >= n {\n\t\t\treturn machines.Ignore\n\t\t}\n\t\tmachines.Stay[Picking]",
+      "to": "\tcase term.Down, term.Tab:\n\t\tif s.At >= n {\n\t\t\treturn machines.Ignore\n\t\t}\n\t\tmachines.Stay[Picking]",
+      "rule": "A select's cursor never leaves its options.",
+      "killers": [
+        "std/prompt:law:SelectStaysInRange"
+      ],
+      "anchor": {
+        "tests": [
+          "std/prompt:law:SelectStaysInRange"
+        ]
+      }
+    },
+    {
+      "name": "cu3-secret-shown",
+      "origin": "wf10 CU3",
+      "file": "std/prompt/machines.ergo",
+      "from": "if s.Ask.Masked { strings.Repeat(\"*\", utf8.RuneCount(s.Typed)) } else { s.Typed }",
+      "to": "if s.Ask.Masked { s.Typed + strings.Repeat(\"\", utf8.RuneCount(s.Typed)) } else { s.Typed }",
+      "rule": "A secret never appears in a frame.",
+      "killers": [
+        "std/prompt:law:SecretFrameHidesText"
+      ],
+      "anchor": {
+        "tests": [
+          "std/prompt:law:SecretFrameHidesText"
+        ]
+      }
+    },
+    {
+      "name": "cu3-mark-toggles-all",
+      "origin": "wf10 CU3",
+      "file": "std/prompt/machines.ergo",
+      "from": "marked = marked.Append(if i == s.At { !m } else { m })",
+      "to": "marked = marked.Append(if i >= 0 { !m } else { m })",
+      "rule": "A space marks or unmarks the option under the cursor alone.",
+      "killers": [
+        "std/prompt:SpaceTogglesTheOptionUnderTheCursorAlone"
+      ],
+      "anchor": {
+        "tests": [
+          "std/prompt:SpaceTogglesTheOptionUnderTheCursorAlone"
+        ]
+      }
+    },
+    {
+      "name": "cu3-default-ignored",
+      "origin": "wf10 CU3",
+      "file": "std/prompt/machines.ergo",
+      "from": "Some[string]{Value: if s.Typed == \"\" { s.Ask.Default } else { s.Typed }}",
+      "to": "Some[string]{Value: s.Typed}",
+      "rule": "Return on an empty line answers the default.",
+      "killers": [
+        "std/prompt:law:ReturnAnswersTheDefault"
+      ],
+      "anchor": {
+        "tests": [
+          "std/prompt:law:ReturnAnswersTheDefault"
+        ]
+      }
+    },
+    {
+      "name": "cu3-upper-y-ignored",
+      "origin": "wf10 CU3",
+      "file": "std/prompt/machines.ergo",
+      "from": "if c.Text == \"y\" || c.Text == \"Y\" {",
+      "to": "if c.Text == \"y\" {",
+      "rule": "A confirm reads y and Y as yes.",
+      "killers": [
+        "std/prompt:ConfirmUpperYAnswersYes"
+      ],
+      "anchor": {
+        "tests": [
+          "std/prompt:ConfirmUpperYAnswersYes"
+        ]
+      }
+    },
+    {
+      "name": "cu3-backspace-drops-a-byte",
+      "origin": "wf10 CU3",
+      "file": "std/prompt/machines.ergo",
+      "from": "\tlet runes = strings.Split(s, \"\")\n\tstrings.Join(runes[0:runes.Len()-1], \"\")",
+      "to": "\tstrings.Slice(s, 0, s.Len()-1)",
+      "rule": "Backspace drops the last character, a whole rune.",
+      "killers": [
+        "std/prompt:BackspaceDropsTheLastRune"
+      ],
+      "anchor": {
+        "tests": [
+          "std/prompt:BackspaceDropsTheLastRune"
+        ]
+      }
+    },
+    {
+      "name": "cu3-no-redraw",
+      "origin": "wf10 CU3",
+      "file": "std/prompt/prompt.ergo",
+      "from": "\t\t\tio.Stderr.Eprint(Redraw(shown, next))",
+      "to": "\t\t\tio.Stderr.Eprint(\"\")",
+      "rule": "Ask draws each new state's frame.",
+      "killers": [
+        "std/prompt:AskDrawsEachNewFrame"
+      ],
+      "anchor": {
+        "tests": [
+          "std/prompt:AskDrawsEachNewFrame"
+        ]
+      }
+    },
+    {
+      "name": "cu3-marked-twice",
+      "origin": "wf10 CU3",
+      "file": "std/prompt/machines.ergo",
+      "from": "\t\t\t\tchosen = chosen.Append(i)",
+      "to": "\t\t\t\tchosen = chosen.Append(i).Append(i)",
+      "rule": "A multi-select answers each marked index once, in ascending order.",
+      "killers": [
+        "std/prompt:law:MarkedAnswerIsSorted"
+      ],
+      "anchor": {
+        "tests": [
+          "std/prompt:law:MarkedAnswerIsSorted"
+        ]
+      }
+    }
+  ]
+}
