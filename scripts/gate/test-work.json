@@ -1012,7 +1012,6 @@
     },
     "TestSameReportOnMisreportedBounds": {},
     "TestScalarLocalsAgree": {},
-    "TestScheduleAgreesWithModel": {},
     "TestSchedulerEntryNeedsExplicitProvider": {
       "body": 5,
       "lower": 2,
@@ -1136,7 +1135,6 @@
     "TestStdRatelimitLawsRun": {},
     "TestStdRecordsKeyedByPackage": {},
     "TestStdRunesRuns": {},
-    "TestStdScheduleLawsRun": {},
     "TestStdSessionLawsRun": {},
     "TestStdSetLawsRun": {},
     "TestStdSlicesEffectCases": {},
