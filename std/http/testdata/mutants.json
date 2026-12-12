@@ -321,5 +321,5 @@
         "std/http:law:NetworkOriginIsCanonicalOrRefused"
       ]
     }
-  ]
+]
 }

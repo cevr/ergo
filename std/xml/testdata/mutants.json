@@ -1,5 +1,5 @@
 {
-  "about": "Mutants of std xml, each killed by a law or test beside the code it changes.",
+  "about": "Mutants of std xml, each killed by a law beside the code it changes.",
   "mutants": [
 {
    "name": "xml-escape-returns-raw",

@@ -1060,7 +1060,6 @@
     "TestStdBodyErrorIsAnICE": {},
     "TestStdBuildLawsRun": {},
     "TestStdCSVLawsRun": {},
-    "TestStdCacheLawsRun": {},
     "TestStdCallbackClausesAdmit": {
       "body": 153,
       "lower": 33,
@@ -1142,7 +1141,6 @@
     "TestStdSlicesRuns": {},
     "TestStdTextRuns": {},
     "TestStdTextRuns2": {},
-    "TestStdTimeLawsRun": {},
     "TestStdTzIanaLawsRun": {},
     "TestStdTzLawsRun": {},
     "TestStdTzMatchesGo": {},
@@ -1214,7 +1212,6 @@
     "TestTestRunnerModelPart3": {},
     "TestTimeCivilMatchesGo": {},
     "TestTimeEffectCases": {},
-    "TestTimeRuns": {},
     "TestTimeoutAfterLowers": {},
     "TestTimeoutDeadlineIsTheProgramScheduler": {},
     "TestTopLevelLawsLeaveNoGo": {
