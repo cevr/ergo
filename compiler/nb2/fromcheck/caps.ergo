@@ -1000,6 +1000,33 @@ law ContextLiteralIncludesAndReplaces(a int, b int) {
 	r.Kind == interp.RValue && r.V.N == 1
 }
 
+// InterfaceTypedCapabilityProviderBindsDirectly: a context entry whose
+// provider value is already an interface value of the capability (a
+// named context's makeCap(x)) is bound directly as that capability
+// (identity), and a wider operation type including the capability
+// (SubCap embedding Cap) narrows to it as an interface conversion does
+// (narrowIface). Both forms lower and run to the provider's value;
+// searching for a concrete method of the provider's own type refuses
+// them ("no function Get of Cap").
+//
+// Kills mutant 'fromcheck-cap-already-iface-skipped' (a provider already
+// at the capability's interface type is not recognised and is refused).
+law InterfaceTypedCapabilityProviderBindsDirectly(x int) {
+	let v = x % 1000
+	let src = "type Cap {\n\tGet() int,\n}\n\ntype SubCap {\n\t..Cap,\n\tTag() string,\n}\n\ntype Make { n int } implements Cap\ntype Wide { n int, t string } implements SubCap\n\nfunc Get(m Make) int { m.n }\nfunc Get(w Wide) int { w.n }\nfunc Tag(w Wide) string { w.t }\n\nfunc makeCap(n int) Cap { Make{n: n} }\nfunc makeSub(n int, t string) SubCap { Wide{n: n, t: t} }\n\nlet onCap = context { Cap: makeCap(\(v)) }\nlet onSub = context { Cap: makeSub(\(v), \"s\") }\n\nfunc Main() int {\n\tlet direct = with context { Cap: makeCap(\(v)) } {\n\t\tCap.Get()\n\t}\n\tlet named = with onCap {\n\t\tCap.Get()\n\t}\n\tlet wider = with onSub {\n\t\tCap.Get()\n\t}\n\tlet sum = direct + named + wider\n\tif sum == \(3 * v) { 1 } else { 0 }\n}\n"
+	let (mp, err) = contextIncludeProg(src)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 100000)
+	let r = interp.Call(&m, prog.Entry, []interp.V{})
+	r.Kind == interp.RValue && r.V.N == 1
+}
+
 // providesAt is the capabilities the named context's entry whose first
 // key is key provides (the checker's Provides).
 func providesAt(pb mut Pb, fb mut Fb, key dense.ID[syntax.Node]) []dense.ID[store.TKey] fails Refused {
@@ -1036,6 +1063,17 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 		return try derivedProvide(pb, fb, c, prov)
 	}
 	let ct = try capType(pb, c)
+	// A provider value already of the capability's interface type is the
+	// capability (identity), and a wider operation type (one including c's
+	// operations) narrows to it as an interface conversion does: searching
+	// for a concrete method of the provider's own type finds none when the
+	// provider is itself an interface value (a named context's entry).
+	if pt == ct {
+		return prov
+	}
+	if pb.tab.Types[pt].Kind == mir.KCap {
+		return try narrowIface(pb, fb, prov, c)
+	}
 	let ops = try capOps(pb, c)
 	let pkgs = try providerPkgs(pb, fb, c, pt)
 	let mut fs = []int{}

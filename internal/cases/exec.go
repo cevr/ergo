@@ -142,8 +142,11 @@ func (l *Live) ExecuteArmed(argv []string, dir string, env []string, stdin strin
 	if err != nil {
 		return Outcome{}, err
 	}
-	// From here a panic on this goroutine stops the group as it unwinds.
-	defer l.release(command.Process)
+	// From here a panic on this goroutine stops the group as it unwinds; a
+	// command that fails also has the descendants it left in another group
+	// reaped (sweep).
+	sweep := true
+	defer func() { l.release(command.Process, sweep) }()
 	stdout, stderr := newCapture(), newCapture()
 	if arm != "" {
 		stderr.mark, stderr.seen = []byte(arm), make(chan struct{})
@@ -200,8 +203,10 @@ run:
 	}
 	o.Elapsed = time.Since(started)
 	// The last stop: whatever the leader left running in its group goes with
-	// it, and no cap stop signals the group after this.
-	l.release(command.Process)
+	// it, and no cap stop signals the group after this. A command that
+	// succeeded (exit status 0) keeps what it left outside its group.
+	sweep = command.ProcessState.ExitCode() != 0
+	l.release(command.Process, sweep)
 	held := time.NewTimer(StreamDelay)
 	defer held.Stop()
 wait:

@@ -38,9 +38,11 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 		ls = ls.Append(e.Label())
 	}
 	c.labels = ls
+	c.placed = []bool{false}.Repeat(f.Labels)
 	// touched for E1: boxed edges (mir.Boxed / mir.VariantBoxed) are emitted by E2.
 	if !exempt(c.P, f) {
 		stackGuard(c, e, funcUse(c.P, f)+saveBytes)
+		countStep(c, e)
 	}
 	objfmt.Open(e, c.shape)
 	saveCallee(*c, e, saved, bytes)

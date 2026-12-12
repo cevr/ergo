@@ -95,8 +95,8 @@ func TestCasesStoreEvalRoundTrip(t *testing.T) {
 	if len(store1.Shadow["sample.LegacyShadow"]) != 1 {
 		t.Fatalf("step 1: shadow line lost: %+v", store1.Shadow)
 	}
-	boundKey := lawledger.PropertyKey("main", "law Bound")
-	posKey := lawledger.PropertyKey("main", "Positive")
+	boundKey := lawledger.PropertyKey("sample", "law Bound")
+	posKey := lawledger.PropertyKey("sample", "Positive")
 	boundCases := store1.ForProperty(boundKey)
 	posCases := store1.ForProperty(posKey)
 	if len(boundCases) != 1 || len(posCases) != 1 {
@@ -182,8 +182,8 @@ func TestCasesStoreNativeRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	writeCaseStoreFixture(t, dir, "x")
 	casesPath := filepath.Join(dir, lawledger.CasesFile)
-	boundKey := lawledger.PropertyKey("main", "law Bound")
-	posKey := lawledger.PropertyKey("main", "Positive")
+	boundKey := lawledger.PropertyKey("sample", "law Bound")
+	posKey := lawledger.PropertyKey("sample", "Positive")
 
 	// 1. Native refutation records shrunk tapes into ergo.cases without leaking machine lines.
 	out1, err1, code1 := runErgoTestInProc(t, "--native", "--seed", "17", dir)
@@ -255,6 +255,110 @@ func TestCasesStoreNativeRoundTrip(t *testing.T) {
 	}
 	if len(store5.ForProperty(boundKey)) != 0 || len(store5.ForProperty(posKey)) != 1 {
 		t.Fatalf("native step 5: unexpected store after prune:\n%s", store5.Format())
+	}
+}
+
+// TestCasesStoreSeparatesSiblingPackages is the stored-case key carrying
+// the analyzed package's module-qualified import path: two sibling
+// packages in one module both declaring law Bound keep their own tapes in
+// one ergo.cases, neither overwriting nor replaying the other's, and a
+// legacy "main.Bound" entry (the key bin/ergo wrote before keys carried
+// the package path) still replays. Mutant cases-key-drops-pkg-path.
+func TestCasesStoreSeparatesSiblingPackages(t *testing.T) {
+	dir := t.TempDir()
+	smokeWrite(t, dir, "ergo.mod", "module example.com/m\n")
+	smokeWrite(t, dir, "a/a.ergo", `func under(x int) int {
+	x
+}
+
+law Bound(x int) {
+	under(x) <= 5
+}
+`)
+	smokeWrite(t, dir, "b/b.ergo", `func under(x int) int {
+	x
+}
+
+law Bound(x int) {
+	under(x) <= 9
+}
+`)
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	casesPath := filepath.Join(dir, lawledger.CasesFile)
+	aKey := lawledger.PropertyKey("example.com/m/a", "law Bound")
+	bKey := lawledger.PropertyKey("example.com/m/b", "law Bound")
+
+	// 1. Package a's refutation records only a's key.
+	if out, _, code := runErgoTestInProc(t, "--seed", "17", a); code != 1 {
+		t.Fatalf("a: expected exit 1, got %d\nstdout:\n%s", code, out)
+	}
+	store1, err := lawledger.ReadCasesFile(casesPath)
+	if err != nil {
+		t.Fatalf("a: ReadCasesFile: %v", err)
+	}
+	aCases1 := store1.ForProperty(aKey)
+	if len(aCases1) != 1 || len(store1.ForProperty(bKey)) != 0 {
+		t.Fatalf("a: expected one stored case under %q and none under %q, got:\n%s", aKey, bKey, store1.Format())
+	}
+
+	// 2. Package b's refutation records b's own key and leaves a's alone.
+	if out, _, code := runErgoTestInProc(t, "--seed", "17", b); code != 1 {
+		t.Fatalf("b: expected exit 1, got %d\nstdout:\n%s", code, out)
+	}
+	store2, err := lawledger.ReadCasesFile(casesPath)
+	if err != nil {
+		t.Fatalf("b: ReadCasesFile: %v", err)
+	}
+	aCases2, bCases2 := store2.ForProperty(aKey), store2.ForProperty(bKey)
+	if len(aCases2) != 1 || len(bCases2) != 1 {
+		t.Fatalf("b: expected one stored case each, got:\n%s", store2.Format())
+	}
+	if slices.Equal(aCases2[0].Tape, bCases2[0].Tape) {
+		t.Fatalf("sibling packages stored the same tape %v:\n%s", aCases2[0].Tape, store2.Format())
+	}
+
+	// 3. Each package replays its own stored tape at case 0, not the other's.
+	out3a, _, code3a := runErgoTestInProc(t, "--seed", "99", a)
+	out3b, _, code3b := runErgoTestInProc(t, "--seed", "99", b)
+	if code3a != 1 || code3b != 1 {
+		t.Fatalf("replay: expected exit 1 each, got a=%d b=%d\na:\n%s\nb:\n%s", code3a, code3b, out3a, out3b)
+	}
+	lineA := lineForObligation(out3a, "FAIL law Bound ")
+	lineB := lineForObligation(out3b, "FAIL law Bound ")
+	if !strings.Contains(lineA, "case 0, stored case") || !strings.Contains(lineB, "case 0, stored case") {
+		t.Fatalf("replay: expected each package to replay its stored case, got a=%q b=%q", lineA, lineB)
+	}
+	caseArgs := func(line string) string {
+		if i := strings.IndexByte(line, ')'); i >= 0 {
+			return line[:i]
+		}
+		return line
+	}
+	if caseArgs(lineA) == caseArgs(lineB) {
+		t.Fatalf("replay: sibling packages replayed the same counterexample %q", lineA)
+	}
+
+	// 4. A legacy "main.Bound" entry, the key bin/ergo wrote before keys
+	// carried the package path, still replays for a and never for b.
+	text := string(smokeRead(t, casesPath))
+	legacyKey := lawledger.PropertyKey("main", "law Bound")
+	legacy := strings.Replace(text, "property "+aKey+" ", "property "+legacyKey+" ", 1)
+	if legacy == text {
+		t.Fatalf("legacy: no %q entry to rename in:\n%s", aKey, text)
+	}
+	smokeWrite(t, dir, lawledger.CasesFile, legacy)
+	out4a, err4a, code4a := runErgoTestInProc(t, "--seed", "101", a)
+	out4b, err4b, code4b := runErgoTestInProc(t, "--seed", "101", b)
+	if code4a != 1 || code4b != 1 {
+		t.Fatalf("legacy: expected exit 1 each, got a=%d b=%d\na:\n%s\nb:\n%s", code4a, code4b, out4a, out4b)
+	}
+	legacyLineA := lineForObligation(out4a, "FAIL law Bound ")
+	legacyLineB := lineForObligation(out4b, "FAIL law Bound ")
+	if !strings.Contains(legacyLineA, "case 0, stored case") || caseArgs(legacyLineA) != caseArgs(lineA) {
+		t.Fatalf("legacy: expected the %s entry to replay a's own case, got %q (own case was %q)\nstdout:\n%s\nstderr:\n%s", legacyKey, legacyLineA, lineA, out4a, err4a)
+	}
+	if !strings.Contains(legacyLineB, "case 0, stored case") || caseArgs(legacyLineB) != caseArgs(lineB) || caseArgs(legacyLineB) == caseArgs(lineA) {
+		t.Fatalf("legacy: b must replay its own stored case, not a's legacy entry: %q (own case was %q, a's %q)\nstdout:\n%s\nstderr:\n%s", legacyLineB, lineB, lineA, out4b, err4b)
 	}
 }
 

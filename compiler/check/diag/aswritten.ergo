@@ -45,6 +45,28 @@ func asWrittenLine(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
 	}
 }
 
+// AsWrittenReportsOnlyMarkedNonIdentities: seed n's file holds an
+// unmarked function of a non-identity shape (no diagnostic), a marked
+// pure identity of one parameter, as an expression, a return or a
+// generic (none either), and a marked function that is no identity (one
+// S108 at its name): the line draws the diagnostic, not the shape.
+law AsWrittenReportsOnlyMarkedNonIdentities(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let k = m % 4
+	let bad = []string{"func Twice(s string) string { s + s }", "func Step(v int) int { v + 1 }", "func None() int { 0 }", "func Wrong(v int) string { \"x\" }"}[k]
+	let name = []string{"Twice", "Step", "None", "Wrong"}[k]
+	let good = []string{"func Id(v int) int { v }", "func Ret(v int) int { return v }", "func Id[T](v T) T { v }"}[m/4%3]
+	let mut src = strings.NewBuilder()
+	src.WriteString("func Plain(v int) int { v + 1 }\n\n")
+	src.WriteString("// ergo:aswritten\n" + good + "\n\n")
+	let at = src.Len() + "// ergo:aswritten\nfunc ".Len()
+	src.WriteString("// ergo:aswritten\n" + bad + "\n")
+	let p = syntax.Parse(src.String())
+	let want = Diag{File: 0, Offset: at, Length: name.Len(), Code: CodeType, Message: "the `// ergo:aswritten` line above \(name) marks no pure identity of one parameter: write `func \(name)[T](v T) T { v }`"}
+	let got = AsWritten([]syntax.Parsed{p})
+	!p.Failed && got.Len() == 1 && got[0] == want
+}
+
 // AsWrittenReadsAlikeInBothForms: a function under seed n's directive
 // lines (`// ergo:aswritten`, an alias and a lint line, each by n, in
 // either order), in the `//` form and the `///` form (directiveForms):

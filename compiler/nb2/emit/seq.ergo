@@ -1,32 +1,5 @@
-import bits
 import compiler/nb2/mir
 import compiler/objfmt
-
-// Temporary compatibility shim for rc.ergo / iface.ergo until E3b switches to callC.
-type rtArg =
-	| RtImm{V uint64}
-	| RtLocal{Local int, Off int, Width int, Signed bool}
-	| RtAddr{Local int}
-	| RtSym{Sym uint32}
-
-func callRt[E objfmt.Emitter](c mut Ctx, e mut E, symbol string, args []rtArg) {
-	let mut cargs = []CArg{}
-	for arg in args {
-		match arg {
-		case RtImm as im:
-			cargs = cargs.Append(ArgK{K: int(bits.Signed64(im.V))})
-		case RtLocal as lc:
-			cargs = cargs.Append(ArgWord{V: lc.Local, Off: lc.Off, Width: lc.Width, Signed: lc.Signed})
-		case RtAddr as ad:
-			cargs = cargs.Append(ArgAddr{V: ad.Local})
-		case RtSym as sy:
-			cargs = cargs.Append(ArgSym{Sym: sy.Sym})
-		}
-	}
-	callC(c, e, rtSym(c, symbol), cargs, NoResult) catch {
-	case NotEmitted:
-	}
-}
 
 func emitSeq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let op = ins.Op
