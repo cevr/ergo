@@ -31936,7 +31936,7 @@ func config__Describe(s config__Source) string {
 	case 3:
 		return "default"
 	default:
-		panic("ergo: defect: no case of the match at std/config/load.ergo:19:2 matched")
+		panic("ergo: defect: no case of the match at std/config/load.ergo:20:2 matched")
 	}
 }
 

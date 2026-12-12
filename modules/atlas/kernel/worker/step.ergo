@@ -4,9 +4,11 @@ import json
 import maps
 import option
 import pace
+import queue
 import slices
 import strconv
 import strings
+import task
 
 // MaxOpenCalls is how many calls may wait unanswered at once, across the
 // session's cells (the contract's MAX_PENDING_CALLS); a call started past it
@@ -114,17 +116,22 @@ func Reset(vm VM) State {
 }
 
 // Serve answers the host's frames on standard input until close or the end
-// of the input, writing each frame on standard output. Once a host frame is
-// answered, Serve marks a pacing edge, where the frame's own garbage is
-// dead, so the provider main chose may collect between frames (std pace).
+// of the input, writing each frame on standard output. A task (hear) reads
+// the input at all times, so a cell that computes still hears its host;
+// Serve takes the frames from its queue in the order they came and answers
+// each with OnHost, nothing early. Once a host frame is answered, Serve
+// marks a pacing edge, where the frame's own garbage is dead, so the
+// provider main chose may collect between frames (std pace).
 // dir and home are the worker's directory and home, which main read once at
 // start: a cell's attached paths are made absolute against them.
 func Serve(dir string, home string) needs io.Stdin | io.Stdout | VM | pace.Pacing {
+	let frames = queue.New[HostFrame](HeardFrames())
+	let reader = task.Go() { hear(frames) }
 	let mut s = stateIn(dir, home)
-	for line in io.Stdin.Lines() {
-		let (n, out, quit) = OnHost(s, ReadHost(line))
-		for f in out {
-			io.Stdout.Println(Line(f))
+	for f in frames.Values() {
+		let (n, out, quit) = OnHost(s, f)
+		for fr in out {
+			io.Stdout.Println(Line(fr))
 		}
 		pace.Pacing.Edge()
 		s = n
@@ -133,6 +140,85 @@ func Serve(dir string, home string) needs io.Stdin | io.Stdout | VM | pace.Pacin
 		}
 	}
 	VM.Close()
+}
+
+// HeardFrames is how many host frames the reader may hold that Serve has
+// not taken; past it the reader waits, and a cut behind them is heard when
+// Serve takes one.
+func HeardFrames() int { 4096 }
+
+// hear reads the host's lines into frames, each as it comes, until close or
+// the end of the input, and then ends frames. It tells the VM of a cut
+// before it queues it, so a computing cell stops at its next interrupt
+// point and the cut, answered in its turn, finds it open (a cut heard while
+// the cell waits is answered as before). A close is answered in its turn,
+// as every frame is: the frames before it are answered first, so a close
+// does not end a cell that never ends (the host sends it when no cell runs),
+// and the end of the input after it is the host's close of the pipe, not
+// its death. The end of the input with no close before it tells the VM the
+// host is gone, and a computing cell ends the process with 0 at its next
+// interrupt point (W18).
+func hear(frames queue.Queue[HostFrame]) needs io.Stdin | VM {
+	let mut closed = false
+	for line in io.Stdin.Lines() {
+		if closed {
+			continue
+		}
+		let f = ReadHost(line)
+		let closing = match f {
+		case CutFrame as c:
+			if c.Cell != "" {
+				VM.Interrupt(c.Cell)
+			}
+			false
+		case CloseFrame:
+			true
+		case OpenFrame, EvalFrame, ResultFrame, ReplayFrame, BadFrame, SnapshotFrame, RestoreFrame:
+			false
+		}
+		frames.Push(f) catch {
+		case queue.Closed:
+			return
+		}
+		if closing {
+			frames.End()
+			closed = true
+		}
+	}
+	if !closed {
+		VM.Interrupt("")
+	}
+	frames.End()
+}
+
+// ACutEndsACellTheHostInterrupted: a cell the host cut while it computed
+// (the VM stopped it interrupted; the reader that told the VM is not
+// modelled, the frames come in the order its queue gives them) writes
+// started only and is open until its cut: k results of calls nobody made
+// write nothing, its cut writes exactly one cut frame with no open call,
+// and after it the cell is not open, the bindings are what the k cells
+// before it bound, and one more cell runs to its end.
+law ACutEndsACellTheHostInterrupted(k int where 0 <= k && k <= 3, p int) {
+	let vm = NewScripted()
+	let mut cells = []HostFrame{OpenFrame{Session: "s", Clock: 0, Seed: 1, HeapBytes: 0}}
+	for i in 0..k {
+		cells = cells.Append(globalCell(p+i, "c"+strconv.Itoa(i)))
+	}
+	let (s1, _) = runFrames(vm, NewState(), cells)
+	let (s2, f2) = runFrames(vm, s1, []HostFrame{EvalFrame{Cell: "spin", Code: "spin", Tools: []string{}, Given: NothingGiven()}})
+	let started = f2.Len() == 1 && Line(f2[0]) == Line(Frame{Seq: f2[0].Seq, Cell: "spin", Event: Started}) && isOpenCell(s2, "spin")
+	let mut s3 = s2
+	let mut quiet = true
+	for i in 0..k {
+		let call = callID(s1.Calls + 1 + i + ((p%5)+5)%5)
+		let (n, f) = runFrames(vm, s3, []HostFrame{ResultFrame{Call: call, Ok: true, Value: json.IntNumber(int64(p)), Error: "", Handle: ""}})
+		quiet = quiet && f.Len() == 0 && isOpenCell(n, "spin")
+		s3 = n
+	}
+	let (s4, f4) = runFrames(vm, s3, []HostFrame{CutFrame{Cell: "spin", Reason: "idle"}})
+	let cut = f4.Len() == 1 && Line(f4[0]) == Line(Frame{Seq: f4[0].Seq, Cell: "spin", Event: CutOut{Open: []string{}, Maps: []json.Raw{}}})
+	let (_, f5) = runFrames(vm, s4, []HostFrame{globalCell(p+k, "after")})
+	started && quiet && cut && !isOpenCell(s4, "spin") && slices.Equal(s4.Bindings, s1.Bindings) && endsIn(f5, "after")
 }
 
 // OnHost is the worker's answer to one host frame: its next state, the
@@ -199,9 +285,12 @@ func OnHost(s State, f HostFrame) (State, []Frame, bool) needs VM {
 		}
 		let open = openOf(s, c.Cell)
 		let mut n = s
+		// VM.Cut answers the cut the reader told the VM of (Interrupt), so
+		// it is called for a cell that is not open too.
+		let cutMaps = VM.Cut(c.Cell)
 		let mut maps = []json.Raw{}
 		if isOpenCell(s, c.Cell) {
-			maps = VM.Cut(c.Cell)
+			maps = cutMaps
 			n = dropCell(s, c.Cell)
 		}
 		let (n2, out) = emit(n, []Frame{}, c.Cell, CutOut{Open: open, Maps: maps})
@@ -377,6 +466,10 @@ func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) need
 		emit(dropCell(addBindings(n, e.Bindings), cell), out, cell, Ended{Ok: false, Value: json.Str{Value: e.Message}, Values: []json.Value{}, Bindings: e.Bindings, Lost: []string{}, Attached: attachedPaths(n, e.Attached)})
 	case StopFault as f:
 		emit(dropCell(n, cell), out, cell, Ended{Ok: false, Value: json.Str{Value: "WorkerFault: the VM answered " + f.State}, Values: []json.Value{}, Bindings: []string{}, Lost: []string{}, Attached: []string{}})
+	case StopInterrupted:
+		// The host cut the cell while it ran: it stays open, and the cut
+		// queued behind answers it as any cut.
+		(n, out)
 	}
 }
 

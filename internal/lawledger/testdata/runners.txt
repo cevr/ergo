@@ -62,7 +62,6 @@ bench LoneSecondaryKeepsItsWord	TestStdBenchLawsRun
 bench MachineIsJudge	TestStdBenchLawsRun
 bench MatchesEnumeration	TestStdBenchLawsRun
 bench MatchesReference	TestStdBenchLawsRun
-bench MatchesReferenceAtLargeN	none
 bench Meter.ReadsEverySeries	TestStdBenchLawsRun
 bench Mirror	TestStdBenchLawsRun
 bench NoHomePath	TestStdBenchLawsRun
@@ -149,14 +148,6 @@ codegraph UpIsEmptyForAnOrder	TestStdGraphLawsRun
 codegraph WhyExistsIffAffected	TestStdGraphLawsRun
 codegraph WhyIsAPath	TestStdGraphLawsRun
 codegraph WithoutTestsDropsTestImports	TestStdGraphLawsRun
-config Config.EnvironAgreesWithLookup	none
-config Config.ReadIsRepeatable	none
-config DefaultsRoundTrip	none
-config HigherLayerWins	none
-config NamesInvert	none
-config ReaderStringBytesReadsString	none
-config RevealIsTheValue	none
-config RoundTripsThroughFiles	none
 content VerifySpansAcceptsSortedDisjoint	TestStdContentLawsRun
 content VerifySpansRejectsOverlap	TestStdContentLawsRun
 cron EitherDayMatches	TestStdCronLawsRun
@@ -371,10 +362,6 @@ json NoiseIsReported	TestStdJSONLooseLawsRun
 json NullableRoundTrips	TestJSONFieldsAgree
 json OptionalRoundTrips	TestJSONFieldsAgree
 json ParseNumIsOpened	TestJSONStreamAgrees
-json RawIsValue	none
-json RawReadsOneValue	none
-json RawRoundTrips	none
-json RawWriteEscapes	none
 json RepairIsIdempotent	TestStdJSONLooseLawsRun
 json RoundTrips	TestStdJSONLawsRun
 json StreamAgreesOnPieces	TestJSONStreamAgrees
@@ -810,15 +797,6 @@ testing StoryStepsBeforeStage	TestStdTestingModelLawsRun
 testing WireRoundTripAndUnknownFieldLaws	TestStdTestingModelLawsRun
 testing WorldSharesEachPair	TestStdLawsRun
 testing WorldsAreFresh	TestStdLawsRun
-text CollectChecksEverySpan	none
-text CollectRefusesPastTheEnd	none
-text CutOfWholeIsTheText	none
-text EqualAgreesWithCut	none
-text FieldsAreGoFields	none
-text FindIsTheFirstInside	none
-text GetIsCut	none
-text ModelAgrees	none
-text SubThenCutIsCutThenSlice	none
 time Clock.ElapsedIsNowSub	TestTimeLaws
 time Clock.NowNeverFalls	TestTimeLaws
 time CompareOrders	TestStdTimeLawsRun
@@ -989,12 +967,6 @@ ui WatcherShowsWorkReplies	TestUIHostModel
 ui WithinFindsUnder	TestUIHostModel
 ui WorkReplyIsShown	TestUIHostModel
 ui ZoneHitNamesItsPath	TestUIHostModel
-ui/layout HeightFollowsTheWidth	none
-ui/layout Measure.AtMaxOneLinePerParagraph	none
-ui/layout Measure.MinFitsMax	none
-ui/layout Measure.WiderIsNoTaller	none
-ui/layout MeasuresOnceAtAWidth	none
-ui/layout TextTakesItsMeasure	none
 uuid ParseRefusesOtherForms	TestStdKeyedLawsRun
 uuid TextRoundTrips	TestStdKeyedLawsRun
 uuid V4HasVersionAndVariant	TestStdKeyedLawsRun
@@ -1011,19 +983,4 @@ zlib RejectsTruncated	TestStdZlibLawsRun
 zlib RoundTrips	TestStdZlibLawsRun
 
 # Std laws that a Go test still runs: `pkg Law<TAB>Runner`. A std law with no line runs on its own source.
-sql StandardKeepsTheRest	none
-sql StandardReadsSQLState	none
-sqltest CommitFailureEndsIt	none
-sqltest CommitsOnce	none
-sqltest NestedCommitReleases	none
-sqltest NestedFailureKeepsTheOuter	none
-sqltest RollsBackOnFailure	none
-sqltest RollsBackOnInterrupt	none
-sqltest RowsReadEachRow	none
-xml AttributeRoundTrips	none
-xml AttributesAreInTheStartTag	none
-xml AttributesRoundTrip	none
-xml ControlCharacterIsRejectedWhereItIs	none
-xml OutputIsWellFormed	none
-xml RoundTrips	none
-xml TruncationIsRejectedInsideTheText	none
+ui SessionCrashFollowsTheEnd	TestUIHostModel
