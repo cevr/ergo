@@ -252,6 +252,20 @@ static void park_main(void *arg) {
     (void)ergo_join(f[4]);
     LAW("EndFailsAWaitingPopClosed", park_status[4] == 10);
     ergo_handle_drop(park_q);
+    park_q = ergo_queue_new(&ergo_desc_int64, 1);
+    int64_t first = 100;
+    (void)ergo_queue_push(park_q, &first);
+    f[0] = ergo_spawn(park_pusher, (void *)(intptr_t)5);
+    while (park_tickets < 6) {
+        ergo_yield();
+    }
+    QOut o = { 7, 7 };
+    ergo_queue_pop(&o, park_q, 8u);
+    LAW("APopMovesTheOldestWaitingPushIn", o.st == 0 && o.v == 100 && ergo_queue_len(park_q) == 1);
+    ergo_queue_pop(&o, park_q, 8u);
+    (void)ergo_join(f[0]);
+    LAW("TheMovedPushSucceeds", park_status[5] == 0 && o.st == 0 && o.v == 5);
+    ergo_handle_drop(park_q);
 }
 
 int main(int argc, char **argv, char **envp) {
