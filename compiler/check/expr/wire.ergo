@@ -60,20 +60,24 @@ func decodeCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 // wiredCall records the instantiated error row of the call x of a generic
 // function whose signature sig writes wired[P] in its error row, targs
 // its type arguments: an instance replaces wired[P] by the row of
-// decode[A], A the argument for P (types.md, Codecs 2; q80).
+// decode[A], A the argument for P (types.md, Codecs 2; q80). Wired holds
+// the call's own failures (the callee's other members, toml's Malformed,
+// with that row); WiredDecodeByNeeds holds the row of decode[A] alone,
+// which is all wired[P] stands for in the instance's body, so one
+// callee's members never reach another callee's instance for the same A.
 func wiredCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], sig dense.ID[store.TKey], targs []dense.ID[store.TKey]) {
 	let ops = store.OperandsOf(*s, sig)
 	if ops.Len() < 3 {
 		return
 	}
 	wiredNeedsCall(s, k, t, x, ops[ops.Len()-1], targs)
+	wiredDecodeByNeedsCall(s, k, t, x, ops[ops.Len()-1], targs)
 	let errs = store.OperandsOf(*s, ops[ops.Len()-2])
 	let mut wired = false
 	for e in errs {
 		wired = wired || store.KindOfType(*s, e) == store.KWired
 	}
 	if !wired {
-		wiredDecodeByNeedsCall(s, k, t, x, ops[ops.Len()-1], targs)
 		return
 	}
 	let mut w = wireWalk{row: []dense.ID[store.TKey]{}, seen: []dense.ID[store.TKey]{}, ok: true}
@@ -91,11 +95,11 @@ func wiredCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], s
 }
 
 // wiredDecodeByNeedsCall records, at the call x of a generic function
-// whose needs row writes wired[P] and whose fails row does not (it
-// handles its decode of P itself), the row of decode[A], A the argument
+// whose needs row writes wired[P], the row of decode[A], A the argument
 // for P (wirecall.go wireRow): the instance's body decodes A, and a
-// lowering reads that row there. Kept apart from Wired, whose rows are
-// the call's own failures.
+// lowering reads that row there, whether the callee handles that decode
+// itself or its fails row writes wired[P] too. Kept apart from Wired,
+// whose rows are the call's own failures.
 func wiredDecodeByNeedsCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], row dense.ID[store.TKey], targs []dense.ID[store.TKey]) {
 	for e in store.OperandsOf(*s, row) {
 		if store.KindOfType(*s, e) != store.KWiredNeeds {
@@ -320,8 +324,9 @@ law PortKeepsFailsAndNeedsApart(n int) {
 // of the same type declared in the package; a type of a package that
 // declares a WireRead for another type, a Wire with no ParseX (no pair:
 // the record's form is read) and a generic record's instance have their
-// rows; and a call whose callee only needs wired[T] records the row its
-// instance decodes, apart from the call's own failures. An import's
+// rows; and each call whose callee needs wired[T] (dec's too, beside
+// its Wired row) records the row its instance decodes, apart from the
+// call's own failures. An import's
 // generic union's instance has the row of the package's own.
 law WiredCallRecordsItsDecodeRow(n int) {
 	let shared = "type Leaf = L1{X int} | L2{}\n\ntype In { A int, B []Leaf }\n\ntype Bad { Why string }\n\ntype Txt { Text string }\n\nfunc ParseTxt(s string) Txt fails Bad { Txt{Text: s} }\n\nfunc Wire(x Txt) string { x.Text }\n\ntype Gone {}\n\ntype Has[T] { V T }\n\ntype Opt[T] = Gone | Has[T]\n"
@@ -352,7 +357,8 @@ law WiredCallRecordsItsDecodeRow(n int) {
 		got = got.Append(wiredDecodeRowText(s, k, r.Errs))
 	}
 	let tagged = "WireMissingField WireUnknownTag WireWrongKind"
-	got == []string{tagged, tagged, tagged, tagged, "Bad WireWrongKind", "Bad WireWrongKind", "WireMissingField WireWrongKind", "Bad WireMissingField WireWrongKind", tagged, "Bad WireMissingField WireUnknownTag WireWrongKind", "Bad WireMissingField WireUnknownTag WireWrongKind", tagged}
+	let decs = []string{tagged, tagged, tagged, tagged, "Bad WireWrongKind", "Bad WireWrongKind", "WireMissingField WireWrongKind", "Bad WireMissingField WireWrongKind", tagged, "Bad WireMissingField WireUnknownTag WireWrongKind", "Bad WireMissingField WireUnknownTag WireWrongKind"}
+	got == decs.Concat(decs).Append(tagged)
 }
 
 // wiredDecodeRowText is the names of the row's members, sorted, for

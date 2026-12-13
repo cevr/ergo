@@ -295,8 +295,8 @@ func classBody(r rune) string { "\(isLetter(r)) \(isDigit(r)) \(isUpper(r)) \(is
 func classGo(r rune) string { "\(unicode.IsLetter(r)) \(unicode.IsDigit(r)) \(unicode.IsUpper(r)) \(unicode.IsPunct(r)) \(unicode.IsSymbol(r)) \(unicode.IsSpace(r))" }
 
 // ClassesAgreeWithGo: the class tests equal Go's unicode on runes of
-// every range, invalid ones included (the tables are this toolchain's,
-// held by TestUnicodeTablesAreCurrent), and on each edge of the space
+// every range, invalid ones included (the tables are Unicode 17.0.0's,
+// written by std/utf8/cmd/unicodegen), and on each edge of the space
 // class.
 law ClassesAgreeWithGo(r rune, k int) {
 	assert classBody(classRune(r, k)) == classGo(classRune(r, k))

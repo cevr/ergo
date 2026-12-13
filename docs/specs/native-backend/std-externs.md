@@ -105,7 +105,7 @@ The laws are a second data file, `native.laws`, beside it. Each row gives the ex
 
 Round 3's file has 113 Ergo rows and 23 C rows; 8 primitives wait (the table above). `strings.Count` moved from an Ergo row to a C row.
 
-The bodies sit beside the functions they replace, in `native.ergo` in that package (strconv, utf8, strings, bits, math, crc32, slices, json, rpc, config, build). The primitives' Ergo-side laws are in `slices/primitives.ergo`. Unicode classes, case mapping, folding and `strconv.IsPrint` read tables generated from this Go toolchain's `unicode` (`utf8/tables.ergo`, `strings/tables.ergo`, `strconv/tables.ergo`). `TestUnicodeTablesAreCurrent` writes them (`-update-unicode-tables`) and checks that they are current.
+The bodies sit beside the functions they replace, in `native.ergo` in that package (strconv, utf8, strings, bits, math, crc32, slices, json, rpc, config, build). The primitives' Ergo-side laws are in `slices/primitives.ergo`. Unicode classes, case mapping, folding and `strconv.IsPrint` read tables `std/utf8/cmd/unicodegen` writes from the Unicode 17.0.0 Character Database (`utf8/tables.ergo`, `strings/tables.ergo`, `strconv/tables.ergo`); the generator hashes each input file and refuses one whose hash differs.
 
 ## Laws
 

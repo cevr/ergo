@@ -256,6 +256,25 @@ type Suppression {
 }
 
 // Result is the complete output of linting an Input.
+// MetricReading is one function's body metric as a run measured it. It is
+// kept, not only the finding a value over the rule's threshold makes, so a
+// per-function complexity ratchet can hold a ceiling under that threshold
+// and read a function a unit has improved.
+type MetricReading {
+	// Rule is the body metric rule, such as cognitive-complexity.
+	Rule string,
+	// File is the path relative to the module root, as a finding prints it.
+	File string,
+	// Module is the module File is relative to.
+	Module string,
+	// Func is the measured function's name.
+	Func string,
+	// Value is the measured metric.
+	Value float64,
+	// Line is the one-based line of the function's name.
+	Line int,
+}
+
 type Result {
 	// Checked reports whether the input passed type checking.
 	Checked bool,
@@ -267,6 +286,9 @@ type Result {
 	Rules []RuleStatus,
 	// Suppressions holds the status of every valid suppression directive.
 	Suppressions []Suppression,
+	// MetricReadings holds each function's measured body metric for every
+	// body metric rule the run turned on.
+	MetricReadings []MetricReading,
 }
 
 // PolicyPassed reports whether the run passed under normal or strict severity policy.
@@ -579,17 +601,19 @@ test PolicyRejectsErrorAndStrictWarning {
 			Finding{..base, Severity: SeverityHint, File: "a.ergo"},
 			Finding{..base, Severity: SeverityWarning, File: "b.ergo"},
 		},
-		Rules:        []RuleStatus{},
-		Suppressions: []Suppression{},
+		Rules:          []RuleStatus{},
+		Suppressions:   []Suppression{},
+		MetricReadings: []MetricReading{},
 	}
 	assert PolicyPassed(okRes, false)
 	assert !PolicyPassed(okRes, true)
 	let errRes = Result{
-		Checked:      true,
-		Complete:     true,
-		Findings:     []Finding{Finding{..base, Severity: SeverityError, File: "a.ergo"}},
-		Rules:        []RuleStatus{},
-		Suppressions: []Suppression{},
+		Checked:        true,
+		Complete:       true,
+		Findings:       []Finding{Finding{..base, Severity: SeverityError, File: "a.ergo"}},
+		Rules:          []RuleStatus{},
+		Suppressions:   []Suppression{},
+		MetricReadings: []MetricReading{},
 	}
 	assert !PolicyPassed(errRes, false)
 }

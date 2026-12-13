@@ -32,9 +32,9 @@
       "decl": "exploreEnd",
       "from": "\t\treturn temporal.Idle\n",
       "to": "\t\treturn temporal.Cut\n",
-      "rule": "When no offers remain and nothing is pending, Explore closes temporal residuals with temporal.Idle rather than temporal.Cut (ExploreEndsIdleWhenExhausted).",
+      "rule": "When no offers remain and nothing is pending, Explore closes temporal residuals with temporal.Idle rather than temporal.Cut (IdleEndIsNotReportedAsCut).",
       "killers": [
-        "std/ui:law:ExploreEndsIdleWhenExhausted"
+        "std/ui:IdleEndIsNotReportedAsCut"
       ]
     },
     {
@@ -55,10 +55,10 @@
       "file": "std/ui/explore.ergo",
       "decl": "filterSwarm",
       "from": "\tif out.Len() == 0 {\n\t\treturn offersOfKind(offers, offers[0].Kind)\n\t}\n",
-      "to": "\tif out.Len() == 0 {\n\t\treturn offersOfKind(offers, offers[offers.Len()].Kind)\n\t}\n",
-      "rule": "Swarm subsetting never leaves zero offers when the screen has at least one actionable offer (SwarmNeverLeavesNone).",
+      "to": "\tif out.Len() == 0 {\n\t\treturn out\n\t}\n",
+      "rule": "Swarm subsetting never leaves zero offers when the screen has at least one actionable offer: the mask-0 draw takes the fallback pick of 1 offer, not the empty subset (SwarmNeverLeavesEmptyOffers).",
       "killers": [
-        "std/ui:law:SwarmNeverLeavesNone"
+        "std/ui:law:SwarmNeverLeavesEmptyOffers"
       ]
     },
     {

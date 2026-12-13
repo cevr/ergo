@@ -9,9 +9,68 @@ import (
 	gonet "net"
 	"os"
 	"syscall"
+	"unsafe"
 
 	"github.com/cevr/ergo/runtime/rt"
 )
+
+// errnoOf is err's errno, 0 for none.
+func errnoOf(err error) int {
+	e, _ := err.(syscall.Errno)
+	return int(e)
+}
+
+// The NetHost* system calls (net.go), one each.
+func rawSocket(family, typ int) (int, int) {
+	fd, err := syscall.Socket(family, typ, 0)
+	return fd, errnoOf(err)
+}
+
+func rawSetsockopt(fd, level, opt, value int) int {
+	return errnoOf(syscall.SetsockoptInt(fd, level, opt, value))
+}
+
+func rawBind(fd int, sa string) int {
+	_, _, e := syscall.Syscall(syscall.SYS_BIND, uintptr(fd), uintptr(unsafe.Pointer(unsafe.StringData(sa))), uintptr(len(sa)))
+	return int(e)
+}
+
+func rawListen(fd, backlog int) int { return errnoOf(syscall.Listen(fd, backlog)) }
+
+func rawAccept(fd int) (int, int) {
+	r, _, e := syscall.Syscall(syscall.SYS_ACCEPT, uintptr(fd), 0, 0)
+	return int(r), int(e)
+}
+
+func rawConnect(fd int, sa string) int {
+	_, _, e := syscall.Syscall(syscall.SYS_CONNECT, uintptr(fd), uintptr(unsafe.Pointer(unsafe.StringData(sa))), uintptr(len(sa)))
+	return int(e)
+}
+
+func rawRead(fd, most int) (string, int) {
+	b := make([]byte, most)
+	n, err := syscall.Read(fd, b)
+	return string(b[:max(n, 0)]), errnoOf(err)
+}
+
+func rawWrite(fd int, data string) (int, int) {
+	n, err := syscall.Write(fd, []byte(data))
+	return n, errnoOf(err)
+}
+
+func rawClose(fd int) int { return errnoOf(syscall.Close(fd)) }
+
+// rawName is getsockname or getpeername (nr) of fd as the kernel's bytes.
+func rawName(nr uintptr, fd int) (string, int) {
+	var b [128]byte
+	n := uint32(len(b))
+	_, _, e := syscall.Syscall(nr, uintptr(fd), uintptr(unsafe.Pointer(&b[0])), uintptr(unsafe.Pointer(&n)))
+	return string(b[:min(int(n), len(b))]), int(e)
+}
+
+func rawSockname(fd int) (string, int) { return rawName(syscall.SYS_GETSOCKNAME, fd) }
+
+func rawPeername(fd int) (string, int) { return rawName(syscall.SYS_GETPEERNAME, fd) }
 
 type osUnixListener struct {
 	*gonet.UnixListener

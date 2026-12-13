@@ -1023,9 +1023,25 @@ func CheckComplexity(p syntax.Parsed, b Bindings, fi FileIndex, rel string, rule
 
 let bodyMetricRules = []string{"cognitive-complexity", "cyclomatic-complexity", "member-traversal-depth", "nesting-depth", "npath-complexity"}
 
+// RuleThreshold is the upper bound conf gives a body metric rule: its
+// configured max, else the rule's default cap.
+func RuleThreshold(conf Configuration, rule string) float64 {
+	match RuleIndex(rule) {
+	case option.Some{Value: idx}:
+		match conf.Options[idx] {
+		case OptMax as m:
+			return m.V.Max
+		case _:
+		}
+	case option.None:
+	}
+	defaultCapVal(rule)
+}
+
 // CheckBodyMetrics runs the five body metric rules from one AnalyzeBodyWith
-// walk of each function body.
-func CheckBodyMetrics(conf Configuration, p syntax.Parsed, b Bindings, fi FileIndex, rel string, out mut []Finding) {
+// walk of each function body, and records every function's measurement of
+// each rule the run turned on, so a per-function ratchet reads the same walk.
+func CheckBodyMetrics(conf Configuration, p syntax.Parsed, b Bindings, fi FileIndex, rel string, out mut []Finding, readings mut []MetricReading) {
 	let mut active = []string{}
 	let mut maxes = []float64{}
 	for rule in bodyMetricRules {
@@ -1033,13 +1049,7 @@ func CheckBodyMetrics(conf Configuration, p syntax.Parsed, b Bindings, fi FileIn
 		case option.Some{Value: idx}:
 			if conf.Severities[idx] != SeverityOff {
 				active = active.Append(rule)
-				let maxVal = match conf.Options[idx] {
-				case OptMax as m:
-					m.V.Max
-				case _:
-					defaultCapVal(rule)
-				}
-				maxes = maxes.Append(maxVal)
+				maxes = maxes.Append(RuleThreshold(conf, rule))
 			}
 		case option.None:
 		}
@@ -1058,8 +1068,11 @@ func CheckBodyMetrics(conf Configuration, p syntax.Parsed, b Bindings, fi FileIn
 		case option.Some{Value: body}:
 			let m = AnalyzeBodyWith(p, fi, b, body, &sc)
 			let site = metricSite{p: p, fi: fi, rel: rel, fd: fd}
+			let pos = syntax.PositionOf(fi.Lines, syntax.NodePos(p, fd.Name))
+			let name = NodeText(p, fd.Name)
 			for i, rule in active {
 				let val = metricValue(rule, m)
+				*readings = (*readings).Append(MetricReading{Rule: rule, File: rel, Module: "", Func: name, Value: val, Line: pos.Line})
 				if val > maxes[i] {
 					emitMetric(rule, val, maxes[i], site, out)
 				}

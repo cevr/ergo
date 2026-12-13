@@ -2,6 +2,18 @@
   "about": "Mutants of compiler/nb2/fromcheck, nb2's lowering of the checker's result to mir. The laws beside the declarations kill them; the interpreter's agreement with the Go route (compiler/nb2/nb2agree.sh) is the program-level oracle.",
   "mutants": [
     {
+      "name": "fromcheck-wired-excludes-callee-concrete",
+      "origin": "wf10 FROMCHECK-WIRED-ROW-EXCLUDES-NON-WIRED-CALLEE-FAILURES r1",
+      "file": "compiler/nb2/fromcheck/failures.ergo",
+      "decl": "recordWired",
+      "from": "\t\tif w.Call == at {",
+      "to": "\t\tif w.Call == at && false {",
+      "rule": "wired[A] stands for decode[A]'s row alone: when the checker recorded that row at the call (the callee's needs row writes wired[P]), recordWired leaves it to recordWiredNeeds; keeping the call's whole Wired row puts the first callee's own failures (toml.Decode's toml.Malformed) into every other callee's instance for the same A (json.Decode[json.Value] at config.parseFile).",
+      "killers": [
+        "compiler/nb2/fromcheck:law:WiredRowExcludesCalleeConcreteFailures"
+      ]
+    },
+    {
       "name": "cell-provider-narrow-forwards",
       "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
       "file": "compiler/nb2/fromcheck/caps.ergo",

@@ -776,6 +776,28 @@ void ergo_io_eprint(const uint8_t *p, int64_t n);
 _Noreturn void ergo_io_lines_failed(const uint8_t *p, int64_t n);
 int64_t ergo_io_stderr_is_terminal(void);
 
+/* std net's TCP primitives (ergo_net.c; their Go twins are runtime/v1/net's
+   NetHost*): one system call each, its result and errno (0 on success);
+   an address is the kernel's sockaddr bytes. */
+typedef struct {
+    int64_t fd, err;
+} ErgoNetFD;
+typedef struct {
+    ErgoStr v;
+    int64_t err;
+} ErgoNetText;
+ErgoNetFD ergo_net_socket(int64_t family, int64_t typ);
+int64_t ergo_net_setsockopt(int64_t fd, int64_t level, int64_t opt, int64_t value);
+int64_t ergo_net_bind(int64_t fd, const uint8_t *sa, int64_t n);
+int64_t ergo_net_listen(int64_t fd, int64_t backlog);
+ErgoNetFD ergo_net_accept(int64_t fd);
+int64_t ergo_net_connect(int64_t fd, const uint8_t *sa, int64_t n);
+ErgoNetText ergo_net_read(int64_t fd, int64_t max);
+ErgoNetFD ergo_net_write(int64_t fd, const uint8_t *p, int64_t n);
+int64_t ergo_net_close(int64_t fd);
+ErgoNetText ergo_net_sockname(int64_t fd);
+ErgoNetText ergo_net_peername(int64_t fd);
+
 /* std exec's Run on the host (runtime/v1/exec ExecHostRun): the program's
    status and output, or the kind and errno of the failure (ergo_exec.c). */
 typedef struct {

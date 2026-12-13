@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"math/rand/v2"
@@ -804,6 +805,31 @@ func TestTestLegFailsAStaleLedger(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(stale, "ergo.laws")); err != nil || string(got) != entry {
 		t.Fatalf("the stale ledger was not put back: %q, %v", got, err)
+	}
+}
+
+// A checked-in ergo.cases tape that the program's ergo test changes is
+// stale: the tape leg fails, the file is put back as it was, and the cases
+// still run; a tape the run writes where none was checked in is removed,
+// not failed (Ruling 38). Mutants examples-cases-tape-unchecked,
+// examples-cases-tape-not-restored.
+func TestTestLegFailsAStaleTape(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	hi := map[string]map[string]string{"basic": {"expected.out": "hi\n"}}
+	const entry = "law Counter.Joins (x = 0)\n"
+	stale := f.program("stale", "#!/bin/sh\necho hi\nexit 0\n# TESTCASES\ntest Fixture {\n}\n", "default\n", hi, map[string]string{"ergo.cases": entry})
+	fresh := f.program("fresh", "#!/bin/sh\necho hi\nexit 0\n# TESTCASES\ntest Fixture {\n}\n", "default\n", hi, nil)
+	code, out := f.run()
+	oks, fails := verdicts(out)
+	if code != 1 || !strings.Contains(fails["stale"], " tape: ergo test changed the checked-in ergo.cases") || fails["fresh"] != "" || !oks["stale/basic"] || !oks["fresh/basic"] {
+		t.Fatalf("want exit 1, FAIL stale: tape, no FAIL fresh, and both cases ok; exit %d\n%s", code, out)
+	}
+	if got, err := os.ReadFile(filepath.Join(stale, "ergo.cases")); err != nil || string(got) != entry {
+		t.Fatalf("the stale tape was not put back: %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(fresh, "ergo.cases")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a tape the run wrote where none was checked in was not removed: %v", err)
 	}
 }
 
