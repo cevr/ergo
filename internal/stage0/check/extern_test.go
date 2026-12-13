@@ -1673,6 +1673,7 @@ type Mine {} implements fs.Root
 func ReadFile(_ Mine, path string) string fails fs.Escapes { fs.Escapes{Path: path} }
 func ReadDir(_ Mine, path string) []string fails fs.Escapes { fs.Escapes{Path: path} }
 func Stat(_ Mine, path string) fs.Info fails fs.Escapes { fs.Escapes{Path: path} }
+func Lstat(_ Mine, path string) fs.Info fails fs.Escapes { fs.Escapes{Path: path} }
 func Name(_ Mine) string { "mine" }
 
 func use(r fs.Root) { _ = r.Name() }
@@ -1690,10 +1691,28 @@ type Mine {} implements fs.Root
 func ReadFile(_ Mine, path string) string fails fs.Escapes { fs.Escapes{Path: path} }
 func ReadDir(_ Mine, path string) []string fails fs.Escapes { fs.Escapes{Path: path} }
 func Stat(_ Mine, path string) fs.Info fails fs.Escapes { fs.Escapes{Path: path} }
+func Lstat(_ Mine, path string) fs.Info fails fs.Escapes { fs.Escapes{Path: path} }
+func Remove(_ Mine, path string) fails fs.Escapes { fs.Escapes{Path: path} }
+func RemoveAll(_ Mine, path string) fails fs.Escapes { fs.Escapes{Path: path} }
 func Name(_ Mine) string { "mine" }
 func hostRooted(_ Mine) {}
 
 func use(r fs.HostRoot) { _ = r.Name() }
+
+func main() {
+	use(Mine)
+}
+`,
+	// std fs RootWrites: open, as fs.Root is; a holder of a Root reads
+	// and removes nothing without it.
+	"fs.RootWrites": `import fs
+
+type Mine {} implements fs.RootWrites
+
+func Remove(_ Mine, path string) fails fs.Escapes { fs.Escapes{Path: path} }
+func RemoveAll(_ Mine, path string) fails fs.Escapes { fs.Escapes{Path: path} }
+
+func use(w fs.RootWrites) {}
 
 func main() {
 	use(Mine)
@@ -2544,6 +2563,7 @@ var openStd = map[string]bool{
 	"fs.Pages":              true,
 	"fs.Files":              true,
 	"fs.Writes":             true,
+	"fs.RootWrites":         true,
 	"fs.Root":               true,
 	"net.Network":           true,
 	"net.UnixNetwork":       true,
