@@ -1,5 +1,5 @@
 {
-  "about": "twig's mutants (wf10 corpus wave 1, PA4): each law's mutant, killed by `ergo test` of its package, and the edits no law or case saw, which the laws of examples/twig/eval and examples/twig/syntax kill.",
+  "about": "twig's mutants (wf10 corpus wave 1, PA4): each law's mutant, killed by `ergo test` of its package, and the edits no law or case saw, which the laws of examples/twig/eval and examples/twig/syntax and TestTwigAgreesWithControl in cmd/ergo (generated programs against the reference model and the hand Go control) kill.",
   "mutants": [
     {
       "name": "twig-infix-binds-right",
