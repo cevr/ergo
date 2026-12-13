@@ -43,14 +43,25 @@ func readFile(dir string, name string) string fails os.Exit needs fs.Files {
 	}
 }
 
-// load is the UCD of dir read whole.
+// checkedText is input's file from dir, refused unless its sha256
+// is the one Inputs name; no table is written after a refusal.
+func checkedText(dir string, input Input) string fails os.Exit needs fs.Files {
+	let text = try readFile(dir, input.Name)
+	let problem = CheckInput(input, text)
+	if problem != "" {
+		return fail(problem)
+	}
+	text
+}
+
+// load is the UCD of dir read whole, each input checked by hash.
 func load(dir string) Data fails os.Exit needs fs.Files {
-	let (d, why) = ReadUnicodeData(try readFile(dir, "UnicodeData.txt"))
+	let (d, why) = ReadUnicodeData(try checkedText(dir, Inputs[0]))
 	if why != "" {
 		return fail(why)
 	}
 	let mut data = d
-	let foldWhy = ReadCaseFolding(&data, try readFile(dir, "CaseFolding.txt"))
+	let foldWhy = ReadCaseFolding(&data, try checkedText(dir, Inputs[1]))
 	if foldWhy != "" {
 		return fail(foldWhy)
 	}
