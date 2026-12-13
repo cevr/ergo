@@ -9,7 +9,7 @@ import (
 
 // TestLawCaseProvidesHarnessCapabilities is a property of the law case's
 // grant to the build of the named context its law runs under
-// (contextneeds.go, lawCaseProvides; rows.md, Entry 4; owner q277) against
+// (contextneeds.go, lawCaseProvides; rows.md, Capability rows 4; owner q277) against
 // a reference model, over every needs row drawn from TestAmbient,
 // TestLoopback, go.Foreign and two user capabilities C0 and C1, its header
 // order shuffled by a seed from the row. The provider held holds a field

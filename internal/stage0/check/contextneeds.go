@@ -32,7 +32,7 @@ import "github.com/cevr/ergo/internal/stage0/syntax"
 //
 // A law case provides to the build of the context its law runs under
 // exactly what the test binary's harness holds: TestAmbient and
-// TestLoopback (the runner's) and go.Foreign (rows.md, Entry 4; owner
+// TestLoopback (the runner's) and go.Foreign (rows.md, Capability rows 4; owner
 // q277), so a provider that holds a value and calls Go runs under the
 // context that builds it (README Gap 17; lawCaseProvides). A law does
 // not run under a context whose needs row lists any other capability:
@@ -86,7 +86,7 @@ func (c *checker) readContextHeader(w *Context) {
 // lawCaseProvides reports whether a law case provides the capability t to
 // the build of the named context its law runs under: the runner's
 // TestAmbient and TestLoopback, and go.Foreign, which the harness's
-// generated function for the law's binding holds (rows.md, Entry 4).
+// generated function for the law's binding holds (rows.md, Capability rows 4).
 func lawCaseProvides(t Type) bool {
 	n, ok := t.(*Named)
 	return ok && (isTestAmbient(t) || isTestLoopback(t) || IsGoForeign(n))
