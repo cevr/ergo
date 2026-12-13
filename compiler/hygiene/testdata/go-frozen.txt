@@ -343,6 +343,7 @@ internal/stage0/check/kinds.go
 internal/stage0/check/large_split_test.go
 internal/stage0/check/law_always_sometimes_test.go
 internal/stage0/check/lawcontexts.go
+internal/stage0/check/lawcontexts_test.go
 internal/stage0/check/lawmodule.go
 internal/stage0/check/lawplace_test.go
 internal/stage0/check/lawplace.go
@@ -1279,7 +1280,6 @@ internal/stage0/lower/journal_run_test.go
 internal/stage0/lower/json_bench_test.go
 internal/stage0/lower/json_fields_bench_test.go
 internal/stage0/lower/json_fields_test.go
-internal/stage0/lower/json_stream_test.go
 internal/stage0/lower/json_value_bench_test.go
 internal/stage0/lower/json_value_test.go
 internal/stage0/lower/keeps.go
@@ -1552,7 +1552,6 @@ internal/stage0/lower/std_flag_tree_test.go
 internal/stage0/lower/std_fs_root_test.go
 internal/stage0/lower/std_fs_safe_test.go
 internal/stage0/lower/std_fs_test.go
-internal/stage0/lower/std_fs_trees_test.go
 internal/stage0/lower/std_gaps_property_test.go
 internal/stage0/lower/std_gaps_test.go
 internal/stage0/lower/std_graph_test.go
@@ -1594,7 +1593,6 @@ internal/stage0/lower/std_prompt_test.go
 internal/stage0/lower/std_proof_test.go
 internal/stage0/lower/std_queue_poll_test.go
 internal/stage0/lower/std_race_test.go
-internal/stage0/lower/std_rand_test.go
 internal/stage0/lower/std_ratelimit_test.go
 internal/stage0/lower/std_root_test.go
 internal/stage0/lower/std_runes_test.go
@@ -1612,7 +1610,6 @@ internal/stage0/lower/std_testing_test.go
 internal/stage0/lower/std_text_test.go
 internal/stage0/lower/std_text2_test.go
 internal/stage0/lower/std_time_civil_test.go
-internal/stage0/lower/std_time_test.go
 internal/stage0/lower/std_toml_test.go
 internal/stage0/lower/std_tz_bench_test.go
 internal/stage0/lower/std_tz_iana_laws_test.go
