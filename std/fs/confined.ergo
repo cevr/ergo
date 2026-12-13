@@ -303,13 +303,18 @@ type relativeRootCheck {
 	},
 }
 
-// relativeRoot is the case's folder, as its absolute path and as a path
-// from the work directory.
-type relativeRoot { abs string, rel string } implements relativeRootCheck
+// relativeRoot is the law's check, made in the case's folder. The context
+// that holds the test's ambient builds both Hosts the law compares, one
+// rooted at the folder's absolute path and one at the same folder spelled
+// from the work directory; Agrees builds no Host and only calls what that
+// maker built (rpc.Conn's shape).
+type relativeRoot { agrees func(k int) bool } implements relativeRootCheck
 
 func newRelativeRoot() relativeRoot needs TestAmbient {
 	let abs = TestFolder()
-	relativeRoot{abs: abs, rel: fromWorkDir(abs)}
+	let a = Host{root: abs}
+	let z = Host{root: fromWorkDir(abs)}
+	relativeRoot{agrees: func(k int) bool { compareRelativeRoots(a, z, k) }}
 }
 
 // fromWorkDir is abs, an absolute path, spelled from the work directory:
@@ -327,23 +332,26 @@ func fromWorkDir(abs string) string needs TestAmbient {
 	up + abs
 }
 
-func Agrees(r relativeRoot, k int) bool {
-	let a = Host{root: r.abs}
+func Agrees(r relativeRoot, k int) bool { r.agrees(k) }
+
+// compareRelativeRoots plants the tree below a's root and answers whether
+// a and z agree on the k-th path.
+func compareRelativeRoots(a Host, z Host, k int) bool {
 	let tree = func() fails NotFound | Denied | Failed {
 		try a.MkdirAll("d")
 		try a.WriteFile("a.txt", "a")
 		try a.WriteFile("d/b.txt", "bb")
 		try Symlink(a, "d", "ln")
-		try Symlink(a, r.abs+"/d/b.txt", "abs")
+		try Symlink(a, a.root+"/d/b.txt", "abs")
 		try Symlink(a, "/nonexistent/loop-probe-x", "out")
 	}
 	tree() catch {
 	case NotFound, Denied, Failed:
 		return false
 	}
-	let paths = []string{"a.txt", "d", "d/b.txt", "ln", "ln/b.txt", "abs", "out", "missing", "d/missing", ".", "..", "../x", "d/../../y", r.abs + "/d", r.abs + "/ln/b.txt", "/nonexistent/loop-probe-x"}
+	let paths = []string{"a.txt", "d", "d/b.txt", "ln", "ln/b.txt", "abs", "out", "missing", "d/missing", ".", "..", "../x", "d/../../y", a.root + "/d", a.root + "/ln/b.txt", "/nonexistent/loop-probe-x"}
 	let p = paths[((k%paths.Len())+paths.Len())%paths.Len()]
-	relativeRootSaw(a, p) == relativeRootSaw(Host{root: r.rel}, p)
+	relativeRootSaw(a, p) == relativeRootSaw(z, p)
 }
 
 // relativeRootSaw is what each Files operation of h gives for p.
