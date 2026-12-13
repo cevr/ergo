@@ -29,7 +29,6 @@ docs/spec/types.md	provides Store, so no case runs it
 internal/stage0/check/stdunfed_test.go	provides Counter, so no case runs it
 internal/stage0front/unfedmodule_test.go	provides Shape, so no case runs it
 # CTX-ROWS-2: "a written needs row, charged at each with": a noun, then a participle clause
-docs/spec/README.md	a written needs row, charged at each with
 docs/spec/status.json	a written needs row, charged at each with
 # contextneeds.go (CTX-ROWS-2): "no with site provides it, so it is not charged there": prose
 internal/stage0/check/contextneeds.go	no with site provides it, so it is not charged there
@@ -57,7 +56,6 @@ internal/hostsyntax/rows_test.go	needs ROW, Put()
 # guard's samples, and the README mutant and the malformed fixtures that prove it refused
 docs/spec/grammar.md	so `func(func() needs A, B)` takes two parameters
 docs/spec/grammar.md	A parenthesised row, `needs (A, B)` or
-docs/spec/diagnostics.md	(`needs A, B`, `needs (A | B)`; 196n)
 compiler/syntax/parse_type.ergo	`f func() needs A, B`: the entries
 internal/residue/row_residue.go	writes `needs A, B` or
 internal/residue/row_residue.go	// `provides A, B` is prose
