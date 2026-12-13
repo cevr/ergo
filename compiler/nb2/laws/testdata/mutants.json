@@ -464,16 +464,6 @@
       "killers": ["compiler/nb2/laws:law:NativeAssertRunnerBindsAndRemovesCaseFolder"]
     },
     {
-      "name": "nb2-laws-leftout-context-law-dropped",
-      "origin": "wf10 NB2-LAWS-NAME-EVERY-LAW-THEY-LEAVE-OUT r1",
-      "file": "compiler/nb2/laws/laws.ergo",
-      "decl": "selectLaws",
-      "from": "\t\t\tleft = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})\n",
-      "to": "\t\t\tif cause != causeContext {\n\t\t\t\tleft = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})\n\t\t\t}\n",
-      "rule": "A declared top-level law the runner does not run (here one that binds a context, as std/supervise's 11 clock laws do) is reported refused with its cause, never left out without a line while PASS is printed over the rest.",
-      "killers": ["compiler/nb2/laws:law:EveryDeclaredLawIsRunOrRefusedByName"]
-    },
-    {
       "name": "laws-generic-top-level-instantiates-at-int",
       "origin": "wf10 NB2-SCORE-AND-LAWS-INSTANTIATE-GENERIC-TOP-LEVEL-LAWS r1",
       "file": "compiler/nb2/laws/genericlaws.ergo",
@@ -482,6 +472,36 @@
       "to": "\t\tif !expr.IsOwn(f) || f.SelfArity > 0 || f.Params.Len() >= 0 {\n",
       "rule": "A top-level rewrite law with type parameters of its own runs at int, as Go's licence run instantiates it (internal/stage0/eval/licence.go, atInt): skipping it leaves the law, and every generic only its sides call, unrun on every tier.",
       "killers": ["compiler/nb2/laws:GenericTopLevelLawsLowerAndRun"]
+    },
+    {
+      "name": "nb2-laws-leftout-capability-law-dropped",
+      "origin": "wf10 NB2-LAWS-NAME-EVERY-LAW-THEY-LEAVE-OUT r1; moved by NB2-LAWS-RUN-A-LAW-THAT-BINDS-ITS-CONTEXT r1 (a law that binds its context now runs)",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "selectLaws",
+      "from": "\t\t\tleft = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})\n",
+      "to": "\t\t\tif cause != causeCapability {\n\t\t\t\tleft = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})\n\t\t\t}\n",
+      "rule": "A declared top-level law the runner does not run (here one whose capability is bound only in a function it calls) is reported refused with its cause, never left out without a line while PASS is printed over the rest.",
+      "killers": ["compiler/nb2/laws:law:EveryDeclaredLawIsRunOrRefusedByName"]
+    },
+    {
+      "name": "nb2-laws-leftout-generic-law-twice",
+      "origin": "wf10 NB2-LAWS-RUN-A-LAW-THAT-BINDS-ITS-CONTEXT r1",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "collectCandidates",
+      "from": "\t\tif ran.Get(lo.pkg+\".\"+lo.name) == option.None {\n",
+      "to": "\t\tif true {\n",
+      "rule": "A generic top-level equation the runner runs at int (selectGenericLaws) is reported once, by its run, never also refused 'law: type parameters' by selectLaws.",
+      "killers": ["compiler/nb2/laws:law:EveryDeclaredLawIsRunOrRefusedByName"]
+    },
+    {
+      "name": "nb2-laws-context-block-still-refused",
+      "origin": "wf10 NB2-LAWS-RUN-A-LAW-THAT-BINDS-ITS-CONTEXT r1",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "lawRefusal",
+      "from": "\tif freeCaps(footprint.Caps(fp, fnIdx), withs, f.File, p, body) > 0 {\n",
+      "to": "\tif freeCaps(footprint.Caps(fp, fnIdx), []rows.WithFact{}, f.File, p, body) > 0 {\n",
+      "rule": "A top-level law whose body binds, in its own with, every capability it reads runs: the footprint counts a bound capability too, so refusing on the footprint alone leaves std's context-binding laws (std/supervise's 11) unrun.",
+      "killers": ["compiler/nb2/laws:law:ALawBindingItsOwnContextIsRun"]
     },
     {"name":"nb2-laws-native-multiline-report-first-line-only","origin":"wf10 NB2-TEST-HARNESS-CAPABILITY-BINDS-AND-RUNS r1","file":"compiler/nb2/laws/asserts.ergo","decl":"assertNative","from":"if x.Status == 2 && (first == want || strings.HasPrefix(x.Stderr, want+\"\\n\")) {","to":"if x.Status == 2 && first == want {","rule":"A harness's report runs over lines (the shrunk case, the site, the replay command); the native run agrees with the interpreter when its standard error starts with the whole report, not only when its first line is all of it.","killers":["compiler/nb2/laws:law:HarnessedTestDrawsAndShrinksFailure"]}
   ]

@@ -1,6 +1,8 @@
 import compiler/nativert
+import compiler/nb2
 import compiler/nb2/interp
 import compiler/nb2/mir
+import compiler/nb2/rc
 import exec
 import fs
 import os
@@ -420,13 +422,18 @@ func cloFails(order []int) mir.Program { cloFailsOn(order, []int{200, -3, 5}, fa
 
 // cloFailsOn is cloFails on ks; with widen, g is bound to a value of its
 // own failset and moved into the Miss | Busy one (fromcheck's widening).
-func cloFailsOn(order []int, ks []int, widen bool) mir.Program {
+func cloFailsOn(order []int, ks []int, widen bool) mir.Program { cloFailsAs(order, ks, widen, false) }
+
+// cloFailsAs is cloFailsOn whose value's type, with busyFirst, fails
+// Busy | Miss: its calls' handler of Miss | Busy maps each tag
+// (callClosure).
+func cloFailsAs(order []int, ks []int, widen bool, busyFirst bool) mir.Program {
 	let mut t = mir.NewTable()
 	let miss = mkRecType(&t, "Miss", []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TInt, Off: 8}})
 	let busy = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
 	let other = mkRecType(&t, "Other", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
 	let u = mkUnionType(&t, "MissBusy", []int{miss, busy})
-	let ft = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{miss, busy})
+	let ft = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, if busyFirst { []int{busy, miss} } else { []int{miss, busy} })
 	let mut fset = []int{}
 	for i in order {
 		fset = fset.Append(if i == 0 { miss } else if i == 1 { busy } else { other })
@@ -572,5 +579,104 @@ test ExitActionsOfAFailingFrameLeakNothing {
 		let rt = try nativert.CompileRuntime()
 		let (st, out, err) = try runNativeRC("exits_on_fail", exitsOnFail(), rt, true)
 		assert nativeObs(st, out, err, false) == "int:0"
+	}
+}
+
+// fcProgram is the program of draws x and code: wayZ stores an
+// infallible function value, and wayA an infallible closure over a
+// counted string, in a local of a fallible type and call it; wayB calls a fallible closure of Bad1 at two sites,
+// one under its function's wider Bad0 | Bad1 (try) and one under a
+// handler of Bad1 alone, Bad1 carrying a counted string the handler
+// reads. With it the
+// answer Go gives the same source (the reference model): r0 is x + 1,
+// r1 is "t",
+// x, "/" and x again; wayB fails Bad0 at x 0, g fails
+// Bad1{"m1!", v} below code, else answers 2v; the second site answers a
+// failure's Code plus 3 when its Msg arrived whole.
+func fcProgram(x int, code int) (string, string) {
+	let src = "type Bad0 { Msg string }\n\n" +
+		"type Bad1 { Msg string, Code int }\n\n" +
+		"func wayA(x int) string fails Bad1 {\n\tlet tag = \"t\" + \"\\(x)\"\n\tlet f func(int) string fails Bad1 = func(v int) string { tag + \"/\\(v)\" }\n\ttry f(x)\n}\n\n" +
+		"func wayZ(x int) int fails Bad1 {\n\tlet h func(int) int fails Bad1 = func(v int) int { v + 1 }\n\ttry h(x)\n}\n\n" +
+		"func wayB(f func(int) int fails Bad1, x int) string fails Bad0 | Bad1 {\n\tif x == 0 {\n\t\treturn Bad0{Msg: \"zero\"}\n\t}\n\tlet a = try f(x)\n\tlet b = f(x - 1) catch {\n\tcase Bad1 as e:\n\t\tif e.Msg == \"m1!\" { e.Code + 3 } else { -100 }\n\t}\n\t\"\\(a)/\\(b)\"\n}\n\n" +
+		"func Main(argc int) string {\n\tlet r0 = wayZ(\(x)) catch {\n\tcase Bad1:\n\t\t-1\n\t}\n\tlet r1 = wayA(\(x)) catch {\n\tcase Bad1:\n\t\t\"-\"\n\t}\n" +
+		"\tlet msg = \"m\" + \"\\(argc)\"\n" +
+		"\tlet g = func(v int) int fails Bad1 {\n\t\tif v < \(code) {\n\t\t\treturn Bad1{Msg: msg + \"!\", Code: v}\n\t\t}\n\t\tv * 2\n\t}\n" +
+		"\tlet r2 = wayB(g, \(x)) catch {\n\tcase Bad0 as e:\n\t\t\"b0:\" + e.Msg\n\tcase Bad1 as e:\n\t\t\"b1:\" + e.Msg + \"\\(e.Code)\"\n\t}\n" +
+		"\t\"\\(r0) \\(r1) \\(r2)\"\n}\n"
+	let r1 = "t\(x)/\(x)"
+	let r2 = if x == 0 {
+		"b0:zero"
+	} else if x < code {
+		"b1:m1!\(x)"
+	} else {
+		let b = if x-1 < code { x - 1 + 3 } else { 2 * (x - 1) }
+		"\(2 * x)/\(b)"
+	}
+	(src, "\(x + 1) \(r1) \(r2)")
+}
+
+// infallibleAtFallible: g, which cannot fail, gives x + 1; Main binds it
+// to a value of a type failing Bad and calls it through the value on k
+// with a handler of Bad (-1): k + 1.
+func infallibleAtFallible(k int) mir.Program {
+	let mut t = mir.NewTable()
+	let bad = mkRecType(&t, "Bad", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let u = mkUnionType(&t, "fails", []int{bad})
+	let ft = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{bad})
+	let g = fn("g", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, 0, []mir.Ins{kIns(1, 1), mkIns(mir.OBin, 2, 0, 1, mir.BAdd), mkIns(mir.ORet, -1, 2, -1, -1)})
+	let code = []mir.Ins{mkIns(mir.OFuncRef, 1, 0, -1, -1), kIns(2, k), mir.Ins{..xsIns(mir.OCallClo, 3, 1, []int{2}), B: 0, C: 4}, mkIns(mir.ORet, -1, 3, -1, -1), mkIns(mir.OLabel, -1, 0, -1, -1), kIns(5, -1), mkIns(mir.ORet, -1, 5, -1, -1)}
+	let main = fn("Main", 1, []int{mir.TInt, ft, mir.TInt, mir.TInt, u, mir.TInt}, mir.TInt, []int{}, 1, code)
+	mir.Program{Types: t, Funcs: []mir.Func{g, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+// FallibleClosureAdaptsInfallibleAndMultiSite: for draws of x and code
+// over every branch of fcProgram, the interpreter, the counted
+// interpreter (interp.CheckRC), the uncounted executable and the counted
+// one (leak checked: no failure payload or capture left live) all give
+// the reference model's answer, and a MIR function that cannot fail,
+// bound to a fallible type and called through it, is emitted and gives
+// x + 1: an infallible closure stored at a
+// fallible type answers tag 0 by that type's ABI (thunkOf), and each call
+// of a fallible closure maps its type's tag into its handler's union
+// (callClosure), here on a MIR value whose type orders its failures
+// otherwise than its call's handler. A test, not a law: the fact is the emitted code's run,
+// which needs an executable and a host to run it.
+test FallibleClosureAdaptsInfallibleAndMultiSite {
+	assert whyNot(infallibleAtFallible(41)) == ""
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onIfaceCompileHost {
+		let rt = try nativert.CompileRuntime()
+		for i, xc in [][]int{[]int{0, 3}, []int{2, 5}, []int{4, 4}, []int{7, 1}, []int{-12, -3}, []int{3, -8}} {
+			let (src, want) = fcProgram(xc[0], xc[1])
+			let dir = "fcadapt\(i)"
+			try fs.Writes.MkdirAll(dir)
+			try fs.Writes.WriteFile(dir+"/ergo.mod", "module prog\n")
+			try fs.Writes.WriteFile(dir+"/prog.ergo", src)
+			let p = try nb2.Compile(dir, "", []string{"."}, "prog", "Main")
+			let (res, obs) = interpRunObs(p)
+			let rcp = rc.Insert(p)
+			let rcWhy = interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, res, "")
+			let (pst, pout, perr) = try runNativeRt("fcadapt-plain\(i).exe", p, rt)
+			let plain = nativeObs(pst, pout, perr, true)
+			let (st, out, err) = try runNativeRC("fcadapt\(i).exe", rcp, rt, true)
+			let counted = nativeObs(st, out, err, true)
+			// A failure names the draw, the source and each tier's answer.
+			assert (xc, src, obs, rcWhy, plain, counted) == (xc, src, "str:" + want, "", "str:" + want, "str:" + want)
+		}
+		// A value whose type orders its failures otherwise than its
+		// call's handler (no source writes one yet: fromcheck gives a
+		// call its callee type's own order).
+		for i, order in [][]int{[]int{1, 0}, []int{0, 1}} {
+			// Two Busy and one Miss: a swap of the two tags changes the sum.
+			let p = cloFailsAs(order, []int{200, 300, -3}, false, true)
+			let (st, out, err) = try runNativeRt("fcremap\(i)", p, rt)
+			assert (order, nativeObs(st, out, err, false)) == (order, interpObs(p))
+		}
+		let (zs, zo, ze) = try runNativeRt("fcinf", infallibleAtFallible(41), rt)
+		assert nativeObs(zs, zo, ze, false) == "int:42"
 	}
 }
