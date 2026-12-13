@@ -30,12 +30,16 @@
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
 import compiler/check/types
+import compiler/driver
 import compiler/nativert
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import strings
 
@@ -280,6 +284,9 @@ func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
 	pb.follow = true
 	pb.lazy = true
 	pb.tab = mir.NewTable()
+	pb.opsOf = Map[string, []capOp]{}
+	pb.wired = Map[string, []int]{}
+	pb.instArgs = Map[int, []int]{}
 	pb.funcs = []mir.Func{}
 	pb.keys = []string{}
 	pb.byKey = Map[string, int]{}
@@ -347,6 +354,85 @@ func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
 	pb.follow = savedFollow
 	pb.lazy = savedLazy
 	mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
+}
+
+// SharedPbResetsWiredAndInstArgs: ProgramOn replaces pb.tab for every entry
+// it lowers on a shared Pb, so it must drop every cache that holds type ids
+// into the old table: wired (a type key to its decode row's failure ids),
+// instArgs (a generic type's argument ids) and opsOf (a generic operation
+// type's argument ids). Left over, the next entry reads the old ids as new
+// table indexes; ergo-nb2 test panicked (index out of range [28] with
+// length 28) judging std once a later test read a stale row. Two
+// consecutive ProgramOn calls on one Pb, the first recording wired[Pair]
+// and instancing Box[int], leave the second's program with no entry from
+// the first.
+//
+// Kills fromcheck-programon-resets-wired and
+// fromcheck-programon-resets-instargs.
+test SharedPbResetsWiredAndInstArgs {
+	let src = "type Pair { A int, B string }\n\ntype Box[T own] { V T }\n\nfunc dec[T wire](n int) int fails wired[T] needs wired[T] { n }\n\nfunc g[T wire](n int) int needs wired[T] {\n\tdec[T](n) catch {\n\tcase _:\n\t\t-1\n\t}\n}\n\nfunc First(argc int) int {\n\tlet b = Box[int]{V: argc}\n\tg[Pair](argc) + b.V\n}\n\nfunc Second(argc int) int { argc + 1 }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+		return
+	}
+	mem.MkdirAll("/std") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/m/p.ergo", src) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/std/builtin.ergo", "") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/std/prelude.ergo", wiredNeedsPrelude) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+		return
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+			return
+		}
+		let mut pb = NewPb(p, true)
+		ProgramOn(&pb, "m", "First") catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		assert pb.wired.Len() > 0
+		assert pb.instArgs.Len() > 0
+		ProgramOn(&pb, "m", "Second") catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		assert pb.wired.Len() == 0
+		assert pb.instArgs.Len() == 0
+	}
 }
 
 // drain lowers the functions still to lower.

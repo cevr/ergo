@@ -52,6 +52,9 @@ func equationProgram(pb mut Pb, root string, entry string) mir.Program fails Ref
 	pb.follow = true
 	pb.lazy = true
 	pb.tab = mir.NewTable()
+	pb.opsOf = Map[string, []capOp]{}
+	pb.wired = Map[string, []int]{}
+	pb.instArgs = Map[int, []int]{}
 	pb.funcs = []mir.Func{}
 	pb.keys = []string{}
 	pb.byKey = Map[string, int]{}
