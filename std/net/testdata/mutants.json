@@ -118,7 +118,7 @@
       "to": "\t\tlet fd = o.adopt(c.fd) catch {",
       "rule": "A descriptor received is the one the message carried, not the socket it came over.",
       "killers": [
-        "std/net:law:UnixBodiesCarryBytesAndDescriptorsAsGo"
+        "std/net:law:unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo"
       ]
     },
     {
@@ -130,7 +130,7 @@
       "to": "\tif false && unlink && local != \"\" && !strings.HasPrefix(local, \"@\") {",
       "rule": "A listener NetListenUnix made unlinks its path at its first Close, as Go's does.",
       "killers": [
-        "std/net:law:UnixBodiesCarryBytesAndDescriptorsAsGo"
+        "std/net:law:unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo"
       ]
     }
   ]

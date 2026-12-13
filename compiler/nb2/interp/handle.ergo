@@ -187,9 +187,11 @@ func atomicExtern(m mut Machine, name string, args []V) V fails Defect {
 //   ergo_queue_drain(h) []T              ends the queue, gives its values
 // A failure is a status word (OExt has no failure edge); the T beside a
 // nonzero status is T's zero. INTERIM LIMIT (not a planned difference from
-// Go): one task runs here, so nothing can wake a Push on a full queue or a
-// Pop on an open empty one, and each is a defect where the Go route parks.
-// It goes away with the task runtime.
+// Go): on a fiber the run queue does not run (Call, an initializer),
+// nothing can wake a Push on a full queue or a Pop on an open empty one,
+// and each is a defect where the Go route parks. On a scheduled fiber
+// they wait (fiber.ergo, waitOn): a Push in line with its value
+// (senders), which the next Pop, Poll or End settles.
 func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_queue_new" {
 		if args[1].N < 0 {
@@ -202,7 +204,8 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 	let qs = xsOf(q)
 	let n = qs.Len()
 	let ended = q.F != 0.0
-	let full = n >= q.N
+	let line = sendersOf(*m, c)
+	let full = n >= q.N || line.Len() > 0
 	let pair = func(s int, v V) V { V{..unit(), Xs: []V{IntV(s), v}} }
 	let none = zeroVal(m.P.Types, m.cellTys[c])
 	if name == "ergo_queue_push" || name == "ergo_queue_offer" {
@@ -220,8 +223,13 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	if name == "ergo_queue_pop" || name == "ergo_queue_poll" {
 		if n > 0 {
-			m.cells[c] = withXs(q, qs[1:n])
+			// The room goes to the oldest waiting Push.
+			m.cells[c] = withXs(q, if line.Len() > 0 { qs[1:n].Append(takeSender(m, c)) } else { qs[1:n] })
 			return pair(0, qs[0])
+		}
+		if line.Len() > 0 {
+			// Capacity 0, a rendezvous: the oldest waiting Push's value.
+			return pair(0, takeSender(m, c))
 		}
 		if ended || name == "ergo_queue_poll" {
 			return pair(1, none)
@@ -243,6 +251,7 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 		return pair(0, none)
 	}
 	if name == "ergo_queue_end" {
+		refuseSenders(m, c)
 		m.cells[c] = V{..q, F: 1.0}
 		return unit()
 	}
@@ -253,10 +262,31 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 		return IntV(n)
 	}
 	if name == "ergo_queue_drain" {
+		refuseSenders(m, c)
 		m.cells[c] = withXs(V{..q, F: 1.0}, []V{})
 		return V{..unit(), Xs: qs}
 	}
 	Defect{Msg: "nb2 interp: no queue operation " + name}
+}
+
+// takeSender takes the oldest waiting Push of queue cell c out of line,
+// its value taken: that value.
+func takeSender(m mut Machine, c int) V {
+	let line = m.senders[c]
+	m.senders[c] = line[1:line.Len()]
+	m.sent[line[0].N] = sentTaken
+	m.moved = true
+	xsOf(line[0])[0]
+}
+
+// refuseSenders ends the waiting Pushes of queue cell c: each gives Closed.
+func refuseSenders(m mut Machine, c int) {
+	for s in sendersOf(*m, c) {
+		m.sent[s.N] = sentRefused
+	}
+	if c < m.senders.Len() {
+		m.senders[c] = []V{}
+	}
 }
 
 // wouldPark is the defect of an operation that waits with no other task

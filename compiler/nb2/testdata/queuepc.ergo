@@ -1,0 +1,24 @@
+// pc: a producer and a consumer over a full queue.
+import queue
+import task
+
+func produce(q queue.Queue[int], base int) int {
+	for i in 0..5 {
+		q.Push(i + base) catch {
+		case queue.Closed:
+			return -1
+		}
+	}
+	q.End()
+	0
+}
+
+func Main(argc int) int {
+	let q = queue.New[int](1)
+	let p = task.Go() { produce(q, argc) }
+	let mut s = 0
+	for v in q.Values() {
+		s = s*10 + v
+	}
+	s*10 + p.Wait()
+}

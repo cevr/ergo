@@ -49,6 +49,26 @@ func nextGateEvent(g startHold) gateEvent {
 	}
 }
 
+// GateAwaitingNeverWaits: gateAwaiting on a matching armed hold whose
+// release never opens returns at once even past a full events queue, and
+// leaves the awaited latch closed. It kills board-serve-gate-offer-blocks
+// (offerGateEvent's Offer replaced by a blocking Push), which no other law
+// kills: the ninth Push to the full queue blocks for good, so this law
+// hangs under that mutant and the runner's deadline kills the row.
+law GateAwaitingNeverWaits() {
+	let clock = time.NewManual(1000)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let gate = newHoldGate(false)
+	let srv = Server{..NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None), gate: option.Some[startHold]{Value: gate}}
+	arm(gate)
+	let up = sync.NewLatch()
+	let tries = gate.events.Cap() + 1
+	for _ in 0..tries {
+		gateAwaiting(srv, false, up)
+	}
+	gate.events.Len() == gate.events.Cap() && !sync.IsOpen(up)
+}
+
 func healthCode(pipe nettest.Pipe, addr string) int {
 	let (code, _) = sendPipeHTTP(pipe, addr, "GET", "/healthz", "", "") catch {
 	case net.DialFailed | net.Failed:

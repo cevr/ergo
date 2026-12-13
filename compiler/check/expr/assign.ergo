@@ -1752,8 +1752,10 @@ func depDeclImplements(s mut store.Store, k Pkg, di int, name string, targs []de
 
 func typeDeclImplements(s mut store.Store, k Pkg, facts typeFacts, got dense.ID[store.TKey], wantRole dense.ID[store.TKey]) bool {
 	let ug = infer.Unmarked(*s, got)
-	// A prelude type, a foreign one here (LiveScheduler, the result of a
-	// bare NewLiveScheduler()), declares its claims in the prelude.
+	// A foreign type here declares its claims in its own package: a prelude
+	// type (LiveScheduler, the result of a bare NewLiveScheduler()) in the
+	// prelude, a type reached through a re-export (allocs.Counter, met as
+	// testing.AllocCounter) in the reached package, which k.Deps holds.
 	let fk = store.KindOfType(*s, ug)
 	let fi = if fk == store.KForeign {
 		store.ArgOf(*s, ug)
@@ -1762,9 +1764,9 @@ func typeDeclImplements(s mut store.Store, k Pkg, facts typeFacts, got dense.ID[
 	} else {
 		-1
 	}
-	if fi >= 0 && fi < k.Foreign.Len() && k.Foreign[fi].Path == "prelude" {
-		let pdi = depIdxForPath(k, "prelude")
-		return pdi >= 0 && depDeclImplements(s, k, pdi, k.Foreign[fi].Name, store.OperandsOf(*s, ug), wantRole)
+	let fdi = if fi >= 0 && fi < k.Foreign.Len() { depIdxForPath(k, k.Foreign[fi].Path) } else { -1 }
+	if fdi >= 0 {
+		return depDeclImplements(s, k, fdi, k.Foreign[fi].Name, store.OperandsOf(*s, ug), wantRole)
 	}
 	match lookupTypeDeclRef(*s, k, ug) {
 	case option.Some{Value: ref}:

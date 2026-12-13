@@ -1145,7 +1145,7 @@ candidateLoop:
 			if outcome == "passed" {
 				delete(unrun, ob.id)
 			} else {
-				unrun[ob.id] = "ended " + outcome + " on the mutant"
+				unrun[ob.id] = endedOnMutant(outcome, runnerKind)
 			}
 		}
 		switch outcome {
@@ -1183,14 +1183,14 @@ candidateLoop:
 			continue
 		}
 		ranAny = true
-		outcome, mutDigest := r.runExampleOnMutant(ex, overlay, base.duration)
+		outcome, cause, mutDigest := r.runExampleOnMutant(ex, overlay, base.duration)
 		if outcome == "killed" || outcome == "passed" {
 			v.KillerRuns++
 		}
 		if outcome == "passed" {
 			delete(unrun, "examples:"+ex.name)
 		} else {
-			unrun["examples:"+ex.name] = "ended " + outcome + " on the mutant"
+			unrun["examples:"+ex.name] = endedOnMutant(outcome, cause)
 		}
 		switch outcome {
 		case "killed":
@@ -1241,6 +1241,27 @@ candidateLoop:
 		v.Status = mutantSurvived
 	}
 	return v
+}
+
+// endedOnMutant says how a named killer ended on the mutant when it did not
+// pass: the outcome and, past "killed", its cause (the check diagnostic, build
+// error or skip line), cut to its first line and at most 300 bytes.
+func endedOnMutant(outcome, cause string) string {
+	msg := "ended " + outcome + " on the mutant"
+	if outcome == "killed" {
+		return msg
+	}
+	cause = strings.TrimSpace(cause)
+	if i := strings.IndexByte(cause, '\n'); i >= 0 {
+		cause = strings.TrimSpace(cause[:i])
+	}
+	if len(cause) > 300 {
+		cause = strings.ToValidUTF8(cause[:300], "")
+	}
+	if cause == "" {
+		cause = "no cause given"
+	}
+	return msg + ": " + cause
 }
 
 // namedUnrun lists the named killers that did not run to a pass, sorted,
@@ -1592,17 +1613,25 @@ func (r *mutantRunner) checkBaseline(ob *mutantObligation) baselineOutcome {
 	return out
 }
 
-func (r *mutantRunner) runObligationOnMutant(ob *mutantObligation, overlay stage0front.FS, sess *rowSession, baseDur time.Duration, allowRefusal, skipEval bool) (outcome, runnerKind, mutDigest string, extraDecls []string) {
+// runObligationOnMutant runs one obligation on the mutated tree. On "killed"
+// or "passed", runnerOrCause names the runner; on any other outcome it is the
+// cause (the check error, build error or skip line), never empty.
+func (r *mutantRunner) runObligationOnMutant(ob *mutantObligation, overlay stage0front.FS, sess *rowSession, baseDur time.Duration, allowRefusal, skipEval bool) (outcome, runnerOrCause, mutDigest string, extraDecls []string) {
 	a, err := sess.checkPkg(overlay, ob.pkgDir, r.platform)
 	if err != nil {
-		return "unjudged", "", "", nil
+		return "unjudged", "check of the mutated tree failed: " + err.Error(), "", nil
 	}
 	if len(a.Diagnostics) > 0 || a.Root().Package == nil {
 		// Dependent package failed to type-check against the mutant (e.g. signature break or refused row).
 		if allowRefusal || ob.pkgDir != "" {
 			return "killed", "check", "", nil
 		}
-		return "unjudged", "", "", nil
+		cause := "the mutated tree has no package"
+		if len(a.Diagnostics) > 0 {
+			d := a.Diagnostics[0]
+			cause = "check of the mutated tree: " + string(d.Code) + " " + d.Message
+		}
+		return "unjudged", cause, "", nil
 	}
 	timeout := r.timeout
 	if !r.timeoutExplicit && baseDur > 0 {
@@ -1639,7 +1668,13 @@ func (r *mutantRunner) runObligationAnalysisWithRunner(ob *mutantObligation, a s
 		hasBin = sess.bins[ob.pkgDir] != ""
 	}
 	if !r.opts.native {
-		if !skipEval && !hasBin {
+		// skipEval: the unmutated tree's run of this obligation went native
+		// (eval left it undecided there). The mutant is still evaluated, for
+		// a kill only: a law the evaluator refutes on the mutant failed, as
+		// ergo test's evaluated tier counts it (the interp run-queue rows
+		// stayed unjudged when their native build failed though eval refuted
+		// the law at seed 1); a pass still goes to the native run.
+		if !hasBin {
 			b := eval.DefaultBudget()
 			b.Seed = r.seed
 			b.States = r.states
@@ -1654,6 +1689,9 @@ func (r *mutantRunner) runObligationAnalysisWithRunner(ob *mutantObligation, a s
 					}
 					switch res.Status {
 					case eval.Passed:
+						if skipEval {
+							break
+						}
 						return "passed", "eval"
 					case eval.Refuted, eval.Defect:
 						if isBaseline {
@@ -1696,6 +1734,7 @@ func (r *mutantRunner) buildNativeTestBinary(pkgDir string, a stage0front.Analys
 		return "", err
 	}
 	binary := filepath.Join(tmp, filepath.Base(pkgDir)+".test")
+	var stderr bytes.Buffer
 	req := stage0front.BuildRequest{
 		Mode:       build.ModeTest,
 		Source:     pkgDir,
@@ -1705,10 +1744,13 @@ func (r *mutantRunner) buildNativeTestBinary(pkgDir string, a stage0front.Analys
 		IR:         irLowering(tc),
 		NoViews:    r.opts.noViews,
 		NoFallback: fallbackOff(r.opts),
-		Stderr:     io.Discard,
+		Stderr:     &stderr,
 	}
 	if _, err := stage0front.Build(a, req); err != nil {
 		_ = os.RemoveAll(tmp)
+		if line := firstErrorLine(stderr.String()); line != "" {
+			return "", fmt.Errorf("%w: %s", err, line)
+		}
 		return "", err
 	}
 	if sess == nil {
@@ -1721,6 +1763,17 @@ func (r *mutantRunner) buildNativeTestBinary(pkgDir string, a stage0front.Analys
 		sess.bins[pkgDir] = binary
 	}
 	return binary, nil
+}
+
+// firstErrorLine is the first line of a build's stderr that says something:
+// not blank and not a Go "# package" header.
+func firstErrorLine(stderr string) string {
+	for _, line := range strings.Split(stderr, "\n") {
+		if t := strings.TrimSpace(line); t != "" && !strings.HasPrefix(t, "# ") {
+			return t
+		}
+	}
+	return ""
 }
 
 func (r *mutantRunner) runObligationNative(ob *mutantObligation, a stage0front.Analysis, sess *rowSession, timeout time.Duration, isBaseline bool) (status, detail string) {
@@ -1753,19 +1806,21 @@ func (r *mutantRunner) runObligationNative(ob *mutantObligation, a stage0front.A
 		}
 		return "killed", "native"
 	}
-	if hasSkipLine(out.String()) {
-		return "unjudged", "skipped"
+	if line := skipLine(out.String()); line != "" {
+		return "unjudged", line
 	}
 	return "passed", "native"
 }
 
-func hasSkipLine(out string) bool {
+// skipLine is the test binary's first "skip " line, or "" when it skipped
+// nothing.
+func skipLine(out string) string {
 	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "skip ") {
-			return true
+		if t := strings.TrimSpace(line); strings.HasPrefix(t, "skip ") {
+			return t
 		}
 	}
-	return false
+	return ""
 }
 
 func (r *mutantRunner) loadExampleTarget(baseRoot, name string) *exampleCaseTarget {
@@ -1868,14 +1923,16 @@ func (r *mutantRunner) checkExampleBaseline(ex *exampleCaseTarget) baselineOutco
 	return out
 }
 
-func (r *mutantRunner) runExampleOnMutant(ex *exampleCaseTarget, overlay stage0front.FS, baseDur time.Duration) (string, string) {
+// runExampleOnMutant runs an example's cases on the mutated tree: the
+// outcome, the runner or cause runExample gives, and the mutated digest.
+func (r *mutantRunner) runExampleOnMutant(ex *exampleCaseTarget, overlay stage0front.FS, baseDur time.Duration) (outcome, runnerOrCause, mutDigest string) {
 	timeout := r.timeout
 	if baseDur > 0 && 10*baseDur > timeout {
 		timeout = 10 * baseDur
 	}
-	mutDigest := r.exampleDigest(ex.mainDir, ex.casesDir, overlay)
-	st, _ := r.runExample(ex, overlay, timeout, false)
-	return st, mutDigest
+	mutDigest = r.exampleDigest(ex.mainDir, ex.casesDir, overlay)
+	outcome, runnerOrCause = r.runExample(ex, overlay, timeout, false)
+	return outcome, runnerOrCause, mutDigest
 }
 
 func (r *mutantRunner) runExample(ex *exampleCaseTarget, overlay stage0front.FS, timeout time.Duration, isBaseline bool) (string, string) {

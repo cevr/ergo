@@ -605,6 +605,16 @@
       "to": "\tlet start = p.ForceStack.Len()\n\tp.ForceStack = syntax.Children(p.P.Tree, id, []uint32{})\n",
       "rule": "forcesBreak reuses Printer.ForceStack scratch storage across recursive AST walks.",
       "killers": ["compiler/format:law:TypeParamsRoundTrip"]
+    },
+    {
+      "name": "format-presize-dropped-counted",
+      "origin": "wf10 COMPILER-FORMAT-LAYOUT-HAS-AN-ERGO-ALLOCATION-LAW",
+      "file": "compiler/format/format.ergo",
+      "decl": "PrintParsed",
+      "from": "\t\tL:            NewLayoutFor(src.Len()),\n",
+      "to": "\t\tL:            NewLayout(),\n",
+      "rule": "PrintParsed pre-sizes Layout from source length via NewLayoutFor so layout allocation count stays constant across small sizes.",
+      "killers": ["compiler/format:law:printParsedAllocs.PrintParsedPresizesLayout"]
     }
   ]
 }

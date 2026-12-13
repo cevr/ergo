@@ -8,6 +8,7 @@ import time
 // under the gate, and a memory lock: queue.BoundedRunner's laws run on it.
 let scripted = context {
 	queue.BoundedRunner: NewSlotRunner(exec.Script{Results: Map[string, exec.Result]{}}, quiet(), memory.NewLock("lq"), time.NewManual(0), "/gate", 1s, Map[string, string]{}, 0s),
+	queue.MergeCheck:    NewLineCheck(NewSlotRunner(exec.Script{Results: Map[string, exec.Result]{}}, quiet(), memory.NewLock("lq"), time.NewManual(0), "/gate", 1s, Map[string, string]{}, 0s), []string{"go vet ./..."}, queue.Bounds{MemoryMaxBytes: 8589934592, NoSwap: true, Deadline: 1800s, Nice: 19, MaxProcs: 6, Slots: []int{15}, LogPath: "/logs/check"}),
 }
 
 func quiet() fstest.Memory {

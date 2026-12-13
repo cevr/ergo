@@ -1,32 +1,58 @@
 # admit
 
-A job admission tool whose gate is built on a real third-party Go module, `golang.org/x/sync`, through `import go`. Jobs share a capacity while they run. admit checks every job's payload first, then admits the jobs through a gate and prints each step. It is the example that trusts Go for an external library: its Go gate calls Go methods, and a Go call that takes the task's context and fails with `go.Error`. The checker is Go's errgroup shape written on std `tasks.Transform`, with no Go (owner q278).
+A job admission tool whose gate is an Ergo machine of its own: the permits
+free now and the waiters for them, in the order they began to wait, with laws
+a weighted semaphore owes. Jobs share a capacity while they run. admit checks
+every job's payload first, then admits the jobs through the gate and prints
+each step. The gate has the shape of Go's `golang.org/x/sync/semaphore`
+(`TryAcquire`, `Acquire`, `Release`), and the checker is Go's errgroup shape
+written on std `tasks.Transform`: the example imports no Go package (FLIP F7).
 
 ```sh
-admit 4 < jobs           # the gate over x/sync's semaphore, the checker on std tasks
-admit -memory 4 < jobs   # the same run with admit/memory's providers, in Ergo alone
+admit 4 < jobs           # the gate machine, the checker on std tasks
+admit -memory 4 < jobs   # the same run with admit/memory's providers
 ```
 
-Each input line is `NAME WEIGHT PAYLOAD`, where the payload is numbers separated by commas. A job that weighs more than the whole capacity is refused. A job whose weight is free starts, and any other job is queued. The started jobs finish and give their weight back, and then each queued job waits for its weight. Then admit prints the refused jobs, joined by Go's `errors.Join`, and exits with status 1 when any job was refused.
+Each input line is `NAME WEIGHT PAYLOAD`, where the payload is numbers
+separated by commas. A job that weighs more than the whole capacity is
+refused. A job whose weight is free starts, and any other job is queued. The
+started jobs finish and give their weight back, and then each queued job waits
+for its weight. Then admit prints the refused jobs, one to a line, and exits
+with status 1 when any job was refused.
 
 ## Layout
 
-- `jobs/` is the domain: `Job`, `Parse`, the `Event` union a run prints, and `Run`, which matches every event exhaustively. It also holds two contracts with laws:
-  - `Gate` (`Capacity`, `Take`, `Wait`, `Give`), with the laws `GiveRestores`, `NeverOverTakes`, `WaitTakes` and `RunGivesBack`;
-  - `Checker` (`Check`), with the law `NamesFirstBad`, which holds every checker to `FirstBad`, the reference.
-- `memory/` holds the providers in Ergo alone: a gate counted in a `sync.Ref`, and a checker that checks the payloads in turn. `ergo test memory` runs every law against them.
-- `semaphore/` is `jobs.Gate` over `golang.org/x/sync/semaphore`:
-  - `Take` is the Go method `TryAcquire`;
-  - `Wait` is `Acquire`, which takes the calling task's context, so a stop of the task ends the wait. Its Go error is the typed `jobs.Stopped`;
-  - `Give` is `Release`.
-- `errgroup/` is `jobs.Checker` in Go's errgroup shape, on std `tasks.Transform`:
+- `jobs/` is the domain: `Job`, `Parse`, the `Event` union a run prints, and
+  `Run`, which matches every event exhaustively. It also holds two contracts
+  with laws:
+  - `Gate` (`Capacity`, `Take`, `Wait`, `Give`), with the laws
+    `GiveRestores`, `NeverOverTakes`, `WaitTakes` and `RunGivesBack`;
+  - `Checker` (`Check`), with the law `NamesFirstBad`, which holds every
+    checker to `FirstBad`, the reference.
+- `memory/` holds the providers in Ergo alone: a gate counted in a
+  `sync.Ref`, and a checker that checks the payloads in turn. `ergo test
+  memory` runs every law against them.
+- `semaphore/` is `jobs.Gate` as a machine (`Permits`, started from its
+  capacity). Its state is the permits free now and the waiters in line:
+  - `Take` is `TryAcquire`: it takes permits that are free with no one
+    queued ahead, and never waits;
+  - `Wait` is `Acquire`: it queues and sleeps until a `Give` hands it its
+    permits, and a stop of the task ends the wait with `jobs.Stopped`, the
+    waiter leaving the queue having taken nothing;
+  - `Give` is `Release`: it hands the permits to the waiters from the front
+    of the line, and stops before the first that does not fit, so a later
+    small waiter never jumps the head.
+  Its laws hold the machine itself (`TakesKeepTheWhole`,
+  `WaitRefusesMoreThanTheWhole`, `TakeNeverPassesTheLine`,
+  `ReleaseWakesTheLongestThatFits`, `CancelTakesNothing`,
+  `CancelGivesBackWhatAReleaseHanded`) and the gate's use of it under tasks
+  (`StoppedWaitTakesNothing`, `GiveWakesTheWaiter`).
+- `errgroup/` is `jobs.Checker` in Go's errgroup shape, on std
+  `tasks.Transform`:
   - each payload is checked on a task of its own, at most the limit at once;
   - the first check to fail stops the rest;
-  - which check fails first depends on the tasks, so a failed run names its job through `jobs.FirstBad`.
+  - which check fails first depends on the tasks, so a failed run names its
+    job through `jobs.FirstBad`.
+  `contexts.ergo` binds a checker in the named context the `NamesFirstBad`
+  law runs under, since `New` takes a limit a law case cannot draw.
 - `cmd/admit/main.ergo` is the only place that chooses the providers.
-
-## Go module
-
-`go.mod` requires `golang.org/x/sync v0.24.0` and replaces it with `testdata/sync`. That folder is a committed copy of the module's `semaphore` package with its LICENSE, so a build reads no network and no module cache. The binding under `ergo.bind/` is written by `ergo bind go golang.org/x/sync/semaphore`.
-
-`ergo test` runs the `jobs.Gate` laws against `semaphore.Gate` natively: its operations call Go, and the test binary's law case holds `go.Foreign` to build it (types.md Laws 10, owner q277), so `ergo check` reports them `native`. `ergo test` runs the `errgroup.Checker` law as it runs any Ergo provider's. `ergo check` skips it, because the check-time evaluator has no native of `tasks.Transform`. The cases run both providers, and the `memory` case holds them to the same output as admit/memory's.

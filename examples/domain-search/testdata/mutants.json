@@ -118,7 +118,7 @@
       "origin": "wf10/fd2a",
       "file": "examples/domain-search/search/cache/cache.ergo",
       "from": "\t\tcase Settled[V]:\n\t\t\tc\n",
-      "to": "\t\tcase Settled[V]:\n\t\t\tCache[K, V]{..c, entries: c.entries.Delete(k), recent: without(c.recent, k)}\n",
+      "to": "\t\tcase Settled[V]:\n\t\t\tCache[K, V]{..c, entries: c.entries.Delete(k), recent: slices.Filter(c.recent, func(x K) bool { x != k })}\n",
       "rule": "A cut ends a load only; a settled entry stays (law CacheFollowsModel).",
       "anchor": {
         "tests": [

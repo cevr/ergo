@@ -1,0 +1,124 @@
+// The native body of http's Listen: runtime/v1/http.HTTPListen (Go's
+// net.Listen of a TCP address) in Ergo, held to the Go binding by
+// ListenAgreesWithGo.
+
+import net
+import os
+import strconv
+import strings
+
+// listenBody is Listen's body over std net: a TCP listener on addr, the
+// address the host bound. A net failure is the binding's, the address
+// asked for and the host's text for it.
+func listenBody(addr string) net.Listener fails ListenFailed needs os.Ambient {
+	listenVia(net.NewHost(), addr)
+}
+
+// listenVia is listenBody over h: net's Listen, its failure named as the
+// binding names it. A Host grants every address, so a Denied of one is
+// the binding's failure too, with the address asked for.
+func listenVia(h net.Host, addr string) net.Listener fails ListenFailed {
+	net.Listen(h, addr) catch {
+	case net.Denied as d:
+		return ListenFailed{Addr: d.Addr, Reason: "the host does not grant the address"}
+	case net.ListenFailed as f:
+		return ListenFailed{Addr: f.Addr, Reason: f.Reason}
+	}
+}
+
+// hostListen is the Go binding without the host authority the public
+// Listen states: a law holds no Ambient, so ListenAgreesWithGo reaches
+// runtime/v1/http.HTTPListen through it.
+extern go github.com/cevr/ergo/runtime/v1/http.HTTPListen func hostListen(addr string) net.Listener fails ListenFailed
+
+// listenCheck is what the two routes answered on the check's host: the
+// law below states their agreement on it.
+type listenCheck {
+	// Agrees is whether listenVia and Go's Listen answer addr the same:
+	// both a listener whose address is 127.0.0.1 and a port the kernel
+	// chose, or both failed with addr as the address that failed.
+	Agrees(addr string) bool,
+
+	// Held is Agrees on a loopback address that is bound: port's when
+	// another already holds it, else a port Go's route chose and holds
+	// until listenVia's failure is read.
+	Held(port uint16) bool,
+
+	// ListenAgreesWithGo: for a free port on loopback both routes give a
+	// listener on a loopback port, and for an unusable or a held address
+	// both fail with the address asked for. A law's body holds no
+	// Ambient, so onListenCheck makes the host the case runs on.
+	law ListenAgreesWithGo(port uint16, bad bool) {
+		let addr = if bad { "127.0.0.1:" + strconv.Itoa(int(port)+65536) } else { "127.0.0.1:0" }
+		listenCheck.Agrees(addr) && listenCheck.Held(port)
+	},
+}
+
+// listenVerdict runs the checks on h, the host a law case is given.
+type listenVerdict { h net.Host } implements listenCheck
+
+func Agrees(v listenVerdict, addr string) bool {
+	let goSide = hostListen(addr) catch {
+	case ListenFailed as f:
+		return f.Addr == addr && failsAt(v, addr)
+	}
+	let ergoSide = listenVia(v.h, addr) catch {
+	case ListenFailed:
+		goSide.Close()
+		return false
+	}
+	let ok = loopbackPort(goSide.Addr()) && loopbackPort(ergoSide.Addr())
+	goSide.Close()
+	ergoSide.Close()
+	ok
+}
+
+func Held(v listenVerdict, port uint16) bool {
+	let held = hostListen("127.0.0.1:" + strconv.Itoa(int(port))) catch {
+	case ListenFailed as f:
+		return Agrees(v, f.Addr)
+	}
+	let addr = held.Addr()
+	let ok = Agrees(v, addr)
+	held.Close()
+	ok
+}
+
+// failsAt is whether listenVia fails on addr, carrying addr, and closes
+// the listener when it does not fail.
+func failsAt(v listenVerdict, addr string) bool {
+	let l = listenVia(v.h, addr) catch {
+	case ListenFailed as f:
+		return f.Addr == addr
+	}
+	l.Close()
+	false
+}
+
+// onListenCheck is the law's host and verdict: the test's ambient builds
+// the host a law's body cannot make.
+let onListenCheck = context needs os.TestAmbient | os.TestLoopback {
+	listenCheck: listenVerdict{h: net.NewTestHost()},
+}
+
+// loopbackPort is whether addr is 127.0.0.1 and a port the kernel chose:
+// digits, and not 0.
+func loopbackPort(addr string) bool {
+	let i = strings.LastIndex(addr, ":")
+	if i < 0 || addr.Slice(0, i) != "127.0.0.1" {
+		return false
+	}
+	let port = addr.Slice(i+1, addr.Len())
+	if port == "" || port == "0" {
+		return false
+	}
+	let mut j = 0
+	for j < port.Len() {
+		let b = port[j]
+		if b < byte('0') || b > byte('9') {
+			return false
+		}
+		j = j + 1
+	}
+	true
+}

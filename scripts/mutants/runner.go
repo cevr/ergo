@@ -24,6 +24,9 @@ import (
 
 	"github.com/cevr/ergo/internal/proclimit"
 	"github.com/cevr/ergo/internal/schemata"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/toolchain"
+	"github.com/cevr/ergo/scripts/bound"
 	"github.com/cevr/ergo/scripts/mutants/suitename"
 )
 
@@ -233,14 +236,18 @@ func makeTarget(root, test string) string {
 	return "no Makefile in " + dir
 }
 
-// scopeWords bound a scoped suite's command: a cgroup scope whose memory
-// the kernel caps at limit, swap off, where systemd-run is on PATH; else
-// none, and the command runs under RLIMIT_DATA as every other child.
-func scopeWords(limit uint64, env []string) []string {
-	if limit == 0 || lookPathIn("systemd-run", env) == "systemd-run" {
+// scopeWords bound a scoped suite's command on Linux: bound.sh's text
+// (package bound) runs it in a cgroup whose memory the kernel caps at
+// limit, swap off: a user-manager scope where the child's environment
+// reaches the user manager, else a child cgroup of the runner's own (a gate
+// step gives no XDG_RUNTIME_DIR, and its cgroup is the runner's to write);
+// with neither it fails, and the suite's rows are unjudged. Elsewhere none,
+// and the command runs under RLIMIT_DATA as every other child.
+func scopeWords(limit uint64, _ []string) []string {
+	if limit == 0 || runtime.GOOS != "linux" {
 		return nil
 	}
-	return []string{"systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=" + strconv.FormatUint(limit, 10), "-p", "MemorySwapMax=0", "--"}
+	return []string{"sh", "-c", bound.Script, "bound.sh", "run", strconv.FormatUint(limit, 10), "--"}
 }
 
 // Deadlines of the mutant pass, derived from the coverage pass: a child may
@@ -737,6 +744,29 @@ func goCommand() string {
 	return "go"
 }
 
+// callerToolchainGo is the go command a command suite's ergo CLI builds
+// with, when neither its ledger nor the caller names ERGO_GO: the caller's
+// own toolchain, read from the caller's emission cache (ERGO_CACHE, else
+// build.DefaultRoot), when its managed release is installed there; else the
+// go this runner runs (goCommand). A command suite gets a fresh ERGO_CACHE
+// under the worker's bin (argv), where no managed release lives, so left
+// without ERGO_GO the stage-0 ergo it starts downloads go1.27.4 under the
+// run's memory bound and the row is unjudged (RECEIPT-LAW, wf10).
+func callerToolchainGo() string {
+	cache := os.Getenv(ergoCacheVariable)
+	if cache == "" {
+		root, err := build.DefaultRoot()
+		if err != nil {
+			return goCommand()
+		}
+		cache = root
+	}
+	if t, installed := toolchain.Status(os.Getenv, cache); installed {
+		return t.Go
+	}
+	return goCommand()
+}
+
 // goEnviron is this process's environment without GOROOT, for the go
 // commands the runner starts itself: goCommand finds its own root, and an
 // inherited GOROOT of another toolchain would make it refuse to run (as
@@ -1151,8 +1181,12 @@ func (e *engine) buildSuite(ctx context.Context, root, bin string, s *Suite, cov
 // TestReapEndedLeavesTheHelperAndRunningChildren) fails at once without
 // it, so it judged nothing (MUT-names r2). Its own timeout also names the
 // stuck test before the runner stops the run.
-// ergoCacheVariable is the ergo CLI's emission cache root (build.RootVariable).
-const ergoCacheVariable = "ERGO_CACHE"
+// ergoCacheVariable is the ergo CLI's emission cache root (build.RootVariable),
+// and ergoGoVariable its Go toolchain choice (toolchain.Status).
+const (
+	ergoCacheVariable = "ERGO_CACHE"
+	ergoGoVariable    = "ERGO_GO"
+)
 
 func (e *engine) argv(s *Suite, root, bin, test string, deadline time.Duration) ([]string, string, []string) {
 	var env []string
@@ -1177,6 +1211,15 @@ func (e *engine) argv(s *Suite, root, bin, test string, deadline time.Duration) 
 	// another (MUTANT-RUN-COST); a ledger's ERGO_CACHE still wins.
 	if s.Package == "" && !slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, ergoCacheVariable+"=") }) {
 		env = append(env, ergoCacheVariable+"="+filepath.Join(bin, "ergo-suite-cache", filepath.FromSlash(s.Name)))
+	}
+	// That fresh cache holds no managed Go release, so left to choose, the
+	// ergo CLI the suite starts would download one for every undecided
+	// killer under the run's memory bound. The suite keeps the caller's
+	// toolchain instead: the go the caller builds with, or the go this
+	// runner runs, as callerToolchainGo reads it. A ledger's ERGO_GO, or the
+	// caller's own, still wins.
+	if s.Package == "" && os.Getenv(ergoGoVariable) == "" && !slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, ergoGoVariable+"=") }) {
+		env = append(env, ergoGoVariable+"="+callerToolchainGo())
 	}
 	if s.Package != "" {
 		run := "^" + regexp.QuoteMeta(test) + "$"

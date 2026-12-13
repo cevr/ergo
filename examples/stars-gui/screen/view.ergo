@@ -71,3 +71,22 @@ func Keyed(k ui.KeyPress) option.Option[Signal] {
 		option.None
 	}
 }
+
+// PageKeysPageTheWindow: the page keys give the table a page signal
+// in their own direction: PageDown pages down, PageUp pages up.
+law PageKeysPageTheWindow() {
+	let still = ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}
+	let down = Keyed(ui.KeyPress{Name: "PageDown", Mods: still})
+	let up = Keyed(ui.KeyPress{Name: "PageUp", Mods: still})
+	match (up, down) {
+	case (option.Some[Signal] as u, option.Some[Signal] as d):
+		match (u.Value, d.Value) {
+		case (Do{Signal: catalog.Page as p}, Do{Signal: catalog.Page as q}):
+			!p.Down && q.Down
+		case (_, _):
+			false
+		}
+	case (_, _):
+		false
+	}
+}

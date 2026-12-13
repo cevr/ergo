@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func writeFakeErgoScript(t *testing.T, dir, jsonOutput string, exitCode int) string {
@@ -530,5 +531,38 @@ func TestErgoHandoffGroupsByPackageAndKillerSuite(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("chunk %d = %v, want %v (all %v)", i, got[i], want[i], got)
 		}
+	}
+}
+
+// TestDelegatedChunkIsStoppedOnlyAsAHang: a delegated ergo test --mutants
+// chunk runs under the engine's hang guard, the caller's cfg.CoverDeadline,
+// and the log names the guard it is under, never a fixed bound of the
+// delegation's own (the 20 minutes that cut the std/ui rows of wf10 under
+// load; a cut chunk spends its bound and its rows go to the Go judge). An
+// Ergo test cannot reach the Go runner's delegation, which starts the ergo
+// CLI from Go.
+//
+// Mutant it catches: mutants-delegated-chunk-fixed-cut (this ledger: the
+// guard back to 20 * time.Minute).
+func TestDelegatedChunkIsStoppedOnlyAsAHang(t *testing.T) {
+	root := t.TempDir()
+	ledger := filepath.Join(root, "pkg", "pure", "testdata", "mutants.json")
+	if err := os.MkdirAll(filepath.Dir(ledger), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := writeFakeErgoScript(t, t.TempDir(), `{"ledgers":["pkg/pure/testdata/mutants.json"],"results":[]}`, 0)
+	job := Job{
+		Path: ledger,
+		Ledger: &Ledger{Mutants: []*Mutant{
+			{Name: "one-row", File: "pkg/pure/lib.ergo", From: "x + 1", To: "x + 2", Killers: []string{"pkg/pure:law:L"}},
+		}},
+	}
+	guard := 3 * time.Hour
+	var log bytes.Buffer
+	if _, _, err := runDelegatedErgoJobs(t.Context(), script, root, true, []Job{job}, &log, guard); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(log.String(), "(hang guard 3h0m0s)") {
+		t.Errorf("the delegation does not name the caller's 3h hang guard:\n%s", log.String())
 	}
 }

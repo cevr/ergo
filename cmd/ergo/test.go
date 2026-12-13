@@ -19,11 +19,11 @@ import (
 	"github.com/cevr/ergo/internal/stage"
 	"github.com/cevr/ergo/internal/stage0/build"
 	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
 	"github.com/cevr/ergo/internal/stage0front"
 	"github.com/cevr/ergo/runtime/rt"
 	"github.com/cevr/ergo/runtime/rt/rttrace"
 	v1 "github.com/cevr/ergo/runtime/v1"
-	"github.com/cevr/ergo/std"
 )
 
 // testCommand runs a source's tests: `ergo test FILE|DIR|DIR/... [MORE...] [--seed N] [--states N]
@@ -593,7 +593,7 @@ func writeLedgerIO(opts fileOptions, l loaded, outW, errW io.Writer) error {
 // every std law and fact guard (TestStdLedgerFresh holds it), so ergo
 // test, which sees one package, writes none of it.
 func stdSource(l loaded) bool {
-	return l.analysis.ModuleOf(l.analysis.Root()) == std.Module
+	return l.analysis.ModuleOf(l.analysis.Root()) == stdlib.Module
 }
 
 // shadowLines reads the test program's standard error for the rewrite

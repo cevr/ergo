@@ -1,7 +1,8 @@
 import compiler/nb2/mir
 
 // Run runs the program: its Inits in order (a failure or a defect of one
-// ends the run there), then its entry on args.
+// ends the run there), then its entry on args as the first fiber of the
+// run queue, whose turns run until it ends (fiber.ergo, schedule).
 func Run(m mut Machine, args []V) Result {
 	let mut gs = []V{}
 	for t in m.P.Globals {
@@ -14,7 +15,8 @@ func Run(m mut Machine, args []V) Result {
 			return flatResult(r)
 		}
 	}
-	flatResult(call(m, m.P.Entry, args))
+	startMain(m, m.P.Entry, args)
+	runQueue(m)
 }
 
 // narrow is v as a value of the type ty: a float32 holds its float rounded

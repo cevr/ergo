@@ -1041,6 +1041,23 @@
       "killers": [
         "modules/board/surfaces:law:board.Waiter.AnswersPastTheCursorAtOnce"
       ]
+    },
+    {
+      "name": "board-serve-gate-offer-blocks",
+      "origin": "BOARD-SERVE-STARTHOLD-OFFER-NEVER-WAITS-HAS-A-ROW",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\th.events.Offer(ev) catch {\n\tcase queue.Full, queue.Closed:\n\t}",
+      "to": "\th.events.Push(ev) catch {\n\tcase queue.Closed:\n\t}",
+      "rule": "gateAwaiting never waits: offerGateEvent offers a gate event to the startHold's bounded queue non-blockingly, dropping it when the queue is full, so a matching armed hold leaves the listener's latch wait to the listener alone.",
+      "hangs": "Push blocks on the ninth gateAwaiting call: the queue (capacity 8) is full and nothing pops it or opens the hold's release, so GateAwaitingNeverWaits never returns and the runner's deadline kills the row.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:GateAwaitingNeverWaits"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:GateAwaitingNeverWaits"
+      ]
     }
   ]
 }

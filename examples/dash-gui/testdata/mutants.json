@@ -130,7 +130,7 @@
       "to": "GaugeView{From: g.To,",
       "rule": "A gauge eases from where it is shown, not from its last target.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:Feed.GaugeEasesFromShown"
       ]
     },
     {
@@ -141,7 +141,7 @@
       "to": "if x >= p.Alarm {",
       "rule": "The log writes the samples above the alarm level.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:Feed.LogWritesAboveAlarm"
       ]
     },
     {
@@ -152,7 +152,7 @@
       "to": "[]panel.Event{panel.Tick{Frame: f}, panel.Samples{Frame: f, Values: values}}",
       "rule": "A panel takes a frame's samples before the frame's tick, so samples that come on the stale bound keep it live.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/feed:law:SamplesComeBeforeTheClock"
       ]
     },
     {
@@ -163,7 +163,7 @@
       "to": "Reject",
       "rule": "A stale panel can be paused.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:Feed.StaleCanPause"
       ]
     },
     {
@@ -174,7 +174,7 @@
       "to": "gauge at=\\(g.From)",
       "rule": "A gauge shows its eased value at the frame.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:GaugeLineShowsItsFrame"
       ]
     },
     {
@@ -185,7 +185,7 @@
       "to": "let b = (c - lo) * (Bins - 1) / span",
       "rule": "A heat strip's bins are even.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:HeatKeepsItsTopBin"
       ]
     },
     {
@@ -196,7 +196,7 @@
       "to": "\tpolicies[i] = DropOldest\n",
       "rule": "A policy command sets what the source's queue drops.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/feed:law:NextFrameKeepsThePolicy"
       ]
     },
     {
@@ -207,7 +207,7 @@
       "to": "dropped[r.Source] + 0",
       "rule": "The board counts every sample a queue dropped.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/feed:law:AdvanceCountsEveryDrop"
       ]
     },
     {
@@ -226,7 +226,7 @@
       "origin": "wf10 GP4b",
       "file": "examples/dash-gui/screen/view.ergo",
       "from": "\tui.Animate(f, func(at duration) Signal { Next })\n",
-      "to": "\n",
+      "to": "",
       "rule": "The view asks the host for frames, so the clock moves the board.",
       "killers": [
         "cmd/ergo:TestDashGuiAgreesWithControl"
@@ -262,7 +262,7 @@
       "to": "Offer(q, Capacity, DropOldest, Sensors.Read(i, f, k))",
       "rule": "The tasks-free frame drops by each source's policy, as the tasks do.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/feed:law:NextFrameKeepsThePolicy"
       ]
     },
     {

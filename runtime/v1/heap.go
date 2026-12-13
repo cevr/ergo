@@ -38,10 +38,8 @@ var (
 	ballastMu sync.Mutex
 )
 
-func init() { rt.OwnPace = releaseHeapFloor }
-
-// heapFloor installs the heap floor unless getenv names a GOGC or a
-// GOMEMLIMIT, and reports whether it did.
+// heapFloor installs the heap floor and wires its release (rt.OwnPace)
+// unless getenv names a GOGC or a GOMEMLIMIT, and reports whether it did.
 func heapFloor(getenv func(string) string) bool {
 	ballastMu.Lock()
 	defer ballastMu.Unlock()
@@ -49,6 +47,7 @@ func heapFloor(getenv func(string) string) bool {
 		return false
 	}
 	ballast = make([]byte, heapFloorBytes)
+	rt.OwnPace = releaseHeapFloor
 	return true
 }
 

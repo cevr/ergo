@@ -560,6 +560,18 @@
       "killers": [
         "compiler/hygiene:law:GoLeftRefusesANewFileInAFrozenFolder"
       ]
+    },
+    {
+      "name": "hygiene-doc-links-fence-not-skipped",
+      "origin": "wf10 HYGIENE-DOC-RULES-HAVE-ERGO-TWINS-P1",
+      "file": "compiler/hygiene/doc_links.ergo",
+      "decl": "DocLinkFindings",
+      "from": "\t\t\tinFence = !inFence",
+      "to": "\t\t\tinFence = false",
+      "rule": "A link inside a fenced block is not a link: a fence that is never entered reports it.",
+      "killers": [
+        "compiler/hygiene:law:TopLevelDocLinksResolveLaw"
+      ]
     }
   ]
 }

@@ -85,7 +85,7 @@
       "origin": "IMAGE-MODULE",
       "file": "modules/image/resize/resize.ergo",
       "from": "\t\t\t\t\tlet p = if alpha && c < ch-1 { s * a / top } else { s }",
-      "to": "\t\t\t\t\tlet p = s",
+      "to": "\t\t\t\t\tlet p = s + a*0.0",
       "rule": "Colour is weighted premultiplied by alpha.",
       "killers": [
         "modules/image/oracle:law:Reference.ScaleAgrees"
@@ -107,7 +107,7 @@
       "origin": "IMAGE-MODULE",
       "file": "modules/image/resize/resize.ergo",
       "from": "\t\tcols = cols.Append(((2*x+1)*from.Width/(2*width) + from.X) * bpp)",
-      "to": "\t\tcols = cols.Append(((2*x+1)*from.Width/(2*width)) * bpp)",
+      "to": "\t\tcols = cols.Append(((2*x + 1) * from.Width / (2 * width)) * bpp)",
       "rule": "Nearest reads the rectangle, not the image's corner.",
       "killers": [
         "modules/image/resize:law:Resizer.ReadsOnlyTheRectangle",

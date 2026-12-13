@@ -11,6 +11,7 @@
 
 import fs
 import fstest
+import maps
 import option
 import os
 import strings
@@ -34,13 +35,23 @@ func zoneIn(files fs.Files, zoneinfo option.Option[string], name string) string 
 		return ""
 	}
 	for dir in zoneDirs(files, zoneinfo) {
-		let data = files.ReadFile(dir + name) catch {
+		let data = files.ReadFile(zoneJoin(dir, name)) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			continue
 		}
 		return data
 	}
 	""
+}
+
+// zoneJoin is the path of the zone file name in dir: dir and name with
+// one slash between them, as Go's filepath.Join joins them ($ZONEINFO
+// names a directory with or without a trailing slash).
+func zoneJoin(dir string, name string) string {
+	if dir.Len() > 0 && !strings.HasSuffix(dir, "/") {
+		return dir + "/" + name
+	}
+	dir + name
 }
 
 // zoneDirs are the directories zoneIn searches, in Go's order: $ZONEINFO
@@ -177,8 +188,12 @@ type hostRows {
 	// std's IANA names, of the drawn name, of UTC and of Europe/Berlin
 	// under /usr/share/zoneinfo/, zoneIn gives Go's bytes of each of them
 	// and of each name tzhost.go refuses (a ".." name is "" though the
-	// model would resolve it to UTC). TZ unset is (false, ""), TZ set to
-	// the empty string (true, ""), any other value (true, value). A link
+	// model would resolve it to UTC). A $ZONEINFO directory /opt/zi holding
+	// those bytes reads them whether its path ends in a slash or not (Go's
+	// filepath.Join adds the slash it lacks), and a $ZONEINFO that is a
+	// file is skipped for the zone directories, as Go's IsDir does. TZ
+	// unset is (false, ""), TZ set to the empty string (true, ""), any
+	// other value (true, value). A link
 	// of /etc/localtime names the zone after its last zoneinfo/ (a nested
 	// zoneinfo/ included) and no bytes; a link with no zone after
 	// zoneinfo/, or none at all, gives the file's bytes; no file gives
@@ -234,6 +249,7 @@ func rowsAgreeOn(z Zones, pick uint8, bad string) bool {
 			return false
 		}
 	}
+	let zoneRows = zoneInfoRows(z, "/opt/zi", []string{name, bad}.Concat(zoneNamesNoRead()))
 	let envRows = tzPair(option.None) == (false, "") && tzPair(option.Some[string]{Value: ""}) == (true, "") && tzPair(option.Some[string]{Value: bad}) == (true, bad)
 	let text = "TZif" + bad
 	let local = fstest.MemoryWith(Map[string, string]{"/etc/localtime": text}) catch {
@@ -242,5 +258,47 @@ func rowsAgreeOn(z Zones, pick uint8, bad string) bool {
 	}
 	let at = "/etc/localtime"
 	let localRows = localIn(local, option.Some[string]{Value: "../usr/share/zoneinfo/zoneinfo/Europe/Berlin"}, at) == ("Europe/Berlin", "") && localIn(local, option.Some[string]{Value: "/usr/share/zoneinfo/"}, at) == ("", text) && localIn(local, option.Some[string]{Value: "/opt/UTC"}, at) == ("", text) && localIn(local, option.None, at) == ("", text) && localIn(files, option.None, at) == ("", "")
-	envRows && localRows
+	envRows && localRows && zoneRows
+}
+
+// zoneInfoRows are the $ZONEINFO cases of rowsAgreeOn over z: the model
+// holds Go's bytes of each name in dir (no trailing slash), and beside a
+// file at dir for the case where $ZONEINFO names a file. Go reads the
+// zone from dir whether its path ends in a slash or not (filepath.Join
+// adds the one it lacks), and skips a $ZONEINFO that is not a directory
+// for the zone directories; zoneIn gives Go's bytes in each case.
+func zoneInfoRows(z Zones, dir string, names []string) bool {
+	let mut model = Map[string, string]{}
+	let mut fallback = Map[string, string]{}
+	let mut want = Map[string, string]{}
+	for n in names {
+		let data = goZone(z, n)
+		want[n] = data
+		if data != "" {
+			model[dir+"/"+n] = data
+			fallback["/usr/share/zoneinfo/"+n] = data
+		}
+	}
+	fallback[dir] = "not a directory"
+	let zfiles = fstest.MemoryWith(model) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let skipped = fstest.MemoryWith(fallback) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	for n in names {
+		let data = maps.GetOr(want, n, "")
+		if zoneIn(zfiles, option.Some[string]{Value: dir}, n) != data {
+			return false
+		}
+		if zoneIn(zfiles, option.Some[string]{Value: dir + "/"}, n) != data {
+			return false
+		}
+		if zoneIn(skipped, option.Some[string]{Value: dir}, n) != data {
+			return false
+		}
+	}
+	true
 }

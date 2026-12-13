@@ -138,6 +138,102 @@ type BoundedRunner {
 	},
 }
 
+// StoreKey is the key of the store's lock: every write takes its token.
+let StoreKey = "store"
+
+// LandKey is the key of land.lock: one landing at a time holds it.
+let LandKey = "land"
+
+// PushRefused is a push the remote refused because its main was not at
+// the push's old: Want is the old the push named, Got where main is.
+type PushRefused { Remote string, Want string, Got string }
+
+// Remote is the remote the queue lands on (origin): its main, and the
+// compare-and-swap push that moves it.
+type Remote {
+	// Main is the remote's refs/heads/main; a remote with no main, or one
+	// that cannot be read, fails GitFailed, never "".
+	Main(remote string) string fails GitFailed,
+	// Push moves the remote's main from old to new; a main that is not at
+	// old fails PushRefused and stays where it is.
+	Push(remote string, old string, new string) fails PushRefused | GitFailed,
+
+	// PushMovesMainOnlyFromWhereItWas: a push whose old is not the
+	// remote's main is refused, even one of the commit main is at, and
+	// moves nothing; a push from main moves it to new, or fails GitFailed
+	// and moves nothing.
+	law PushMovesMainOnlyFromWhereItWas(remote string, new string) {
+		let before = Main(remote) catch {
+		case GitFailed:
+			return true
+		}
+		Push(remote, staleOf(before), before) catch {
+		case PushRefused as p:
+			let kept = Main(remote) catch {
+			case GitFailed:
+				return false
+			}
+			if kept != before || p.Want != staleOf(before) || p.Got != before {
+				return false
+			}
+			Push(remote, before, new) catch {
+			case PushRefused:
+				return false
+			case GitFailed:
+				let still = Main(remote) catch {
+				case GitFailed:
+					return false
+				}
+				return still == before
+			}
+			let after = Main(remote) catch {
+			case GitFailed:
+				return false
+			}
+			return after == new
+		case GitFailed:
+			return false
+		}
+		false
+	},
+}
+
+// ZeroCommit is the commit id no commit has.
+let ZeroCommit = "0000000000000000000000000000000000000000"
+
+// staleOf is a commit id that is not main: a lease no push from main holds.
+func staleOf(main string) string {
+	if main == ZeroCommit { "1111111111111111111111111111111111111111" } else { ZeroCommit }
+}
+
+// CheckEnd is a merge check's end: the lines that failed, by their text.
+// No failed line is a pass.
+type CheckEnd { Failed []string }
+
+// NoLane is a workspace that does not exist: no check can run in it.
+let NoLane = "/nonexistent/lq-check-lane"
+
+// MergeCheck is the check a landing's candidate passes before main moves:
+// its lines run in the landing's workspace at the candidate.
+type MergeCheck {
+	// Check runs the check on candidate in lane; a line that cannot run
+	// (no lane, no program, the lane not at candidate) is a failed line
+	// naming why.
+	Check(lane string, candidate string) CheckEnd,
+
+	// CheckPassesExactlyWhenNoLineFailed: a check passes only when no line
+	// failed, and a check that cannot run never passes: in a workspace that
+	// does not exist it names at least one failed line, none of them empty.
+	law CheckPassesExactlyWhenNoLineFailed(candidate string) {
+		let end = Check(NoLane, candidate)
+		let mut ok = end.Failed.Len() > 0
+		for l in end.Failed {
+			ok = ok && l != ""
+		}
+		ok
+	},
+}
+
 // Snapshot is the store's persisted queue: every head's state, the hold,
 // the next group and the watchers' cursors.
 type Snapshot { Heads Map[string, HeadState], Hold HoldFlag, NextGroup int, LastTabledMain string, Agreed []int }

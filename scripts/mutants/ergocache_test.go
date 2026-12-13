@@ -1,10 +1,14 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // TestBaselineSharesErgoCache: the killers of one tree run the ergo CLI
@@ -51,5 +55,69 @@ func TestBaselineSharesErgoCache(t *testing.T) {
 	own := &Suite{Name: "compiler/syntax", Command: s.Command, Env: []string{"ERGO_CACHE=/mine"}}
 	if got := cacheOf(own, bin, "ScanOne"); got != "/mine" {
 		t.Errorf("a ledger's ERGO_CACHE: %q; want /mine", got)
+	}
+}
+
+// TestCommandSuiteKeepsTheCallersToolchain: a command suite's ergo CLI
+// starts with the caller's Go toolchain when neither its ledger nor the
+// caller names ERGO_GO. Such a suite gets a fresh ERGO_CACHE under the
+// worker's bin (TestBaselineSharesErgoCache), where no managed release
+// lives, so left to choose the CLI downloads go1.27.4 under the run's
+// memory bound and its rows are unjudged (RECEIPT-LAW, wf10). It keeps the
+// caller's managed release when the caller's cache holds one, else the go
+// this runner runs; a ledger's ERGO_GO, or the caller's own, still wins. An
+// Ergo test cannot reach the runner's argv, which decides a child's
+// environment before any program starts.
+//
+// Mutant it catches: mutants-suite-drops-callers-toolchain (this ledger:
+// the ERGO_GO append removed).
+func TestCommandSuiteKeepsTheCallersToolchain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the managed release names go.exe")
+	}
+	cache := t.TempDir()
+	goBin := filepath.Join(toolchain.Config{Cache: cache}.Dir(), "release", "bin", "go")
+	if err := os.MkdirAll(filepath.Dir(goBin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(goBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(ergoGoVariable, "")
+	t.Setenv(ergoCacheVariable, cache)
+	var e engine
+	s := &Suite{
+		Name:    "std/ui",
+		Command: []string{"{bin:ergotests}", "-ergo", "{bin:ergo}", "-killer", "{test}", "{root}/std/ui"},
+	}
+	goOf := func(s *Suite, bin string) []string {
+		_, _, env := e.argv(s, "/checkout", bin, "law:Layout", time.Minute)
+		var found []string
+		for _, kv := range env {
+			if v, ok := strings.CutPrefix(kv, ergoGoVariable+"="); ok {
+				found = append(found, v)
+			}
+		}
+		return found
+	}
+	bin := filepath.Join(t.TempDir(), "w0", "bin")
+	if got := goOf(s, bin); len(got) != 1 || got[0] != goBin {
+		t.Errorf("a command suite's ERGO_GO is %q; want the caller's %q", got, goBin)
+	}
+	// The caller's own ERGO_GO stands, untouched: the child inherits it.
+	t.Setenv(ergoGoVariable, "/caller/go")
+	if got := goOf(s, bin); len(got) != 0 {
+		t.Errorf("the caller named ERGO_GO: the suite got %q; want none added", got)
+	}
+	// A ledger's ERGO_GO wins.
+	t.Setenv(ergoGoVariable, "")
+	own := &Suite{Name: s.Name, Command: s.Command, Env: []string{"ERGO_GO=/mine"}}
+	if got := goOf(own, bin); len(got) != 1 || got[0] != "/mine" {
+		t.Errorf("a ledger's ERGO_GO: the suite got %q; want [/mine]", got)
+	}
+	// A caller cache with no managed release falls back to the runner's go.
+	t.Setenv(ergoCacheVariable, t.TempDir())
+	if got := goOf(s, bin); len(got) != 1 || got[0] != goCommand() {
+		t.Errorf("no managed release: the suite got %q; want the runner's %q", got, goCommand())
 	}
 }
