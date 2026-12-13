@@ -1151,16 +1151,40 @@ func identicalType(s store.Store, k Pkg, a dense.ID[store.TKey], b dense.ID[stor
 		case _:
 		}
 	}
+	// A row is a set: one whose members are all identical to its first
+	// (Failed[E | E], or a row of a one-member row) stands for that member,
+	// whatever its operand count and kind. The member tests recurse only
+	// into operands, which are smaller.
+	if (ak == store.KRow || ak == store.KRowValue) && store.OperandsOf(s, a).Len() > 0 {
+		let ao = store.OperandsOf(s, a)
+		let mut aOne = true
+		for m in ao {
+			if !identicalType(s, k, m, ao[0]) {
+				aOne = false
+				break
+			}
+		}
+		if aOne {
+			return identicalType(s, k, ao[0], b)
+		}
+	}
+	if (bk == store.KRow || bk == store.KRowValue) && store.OperandsOf(s, b).Len() > 0 {
+		let bo = store.OperandsOf(s, b)
+		let mut bOne = true
+		for m in bo {
+			if !identicalType(s, k, m, bo[0]) {
+				bOne = false
+				break
+			}
+		}
+		if bOne {
+			return identicalType(s, k, a, bo[0])
+		}
+	}
 	// A row as a type argument and a row as a value are one set (Failed[E]
 	// of Outcome[A, E] and a written Failed[A | B]).
 	if (ak == store.KRow || ak == store.KRowValue) && (bk == store.KRow || bk == store.KRowValue) && ak != bk {
 		return rowSame(s, k, a, b)
-	}
-	if (ak == store.KRow || ak == store.KRowValue) && store.OperandsOf(s, a).Len() == 1 {
-		return identicalType(s, k, store.OperandsOf(s, a)[0], b)
-	}
-	if (bk == store.KRow || bk == store.KRowValue) && store.OperandsOf(s, b).Len() == 1 {
-		return identicalType(s, k, a, store.OperandsOf(s, b)[0])
 	}
 	if ak != bk {
 		return false
@@ -1218,6 +1242,67 @@ func identicalType(s store.Store, k Pkg, a dense.ID[store.TKey], b dense.ID[stor
 	for i in 0..ao.Len() {
 		if !identicalType(s, k, ao[i], bo[i]) {
 			return false
+		}
+	}
+	true
+}
+
+// IdenticalTypeIsAnEquivalence: identicalType is reflexive, symmetric and
+// transitive over basics, a slice, own and entry types and rows of both
+// kinds that are empty, of one member, of repeated members and nested
+// (Lynx L12).
+law IdenticalTypeIsAnEquivalence(picks []uint8) {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("func f() {}\n")}}
+	let ps = bind.BuildParents(files)
+	let (bound, us) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, us, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let x = store.TBasic(&s, 2)
+	let y = store.TBasic(&s, 3)
+	let z = store.TBasic(&s, 4)
+	let r1 = store.TRow(&s, []dense.ID[store.TKey]{x})
+	let vxy = store.TRowValue(&s, []dense.ID[store.TKey]{x, y})
+	let u = []dense.ID[store.TKey]{
+		x,
+		y,
+		z,
+		store.TSlice(&s, x),
+		store.TOwn(&s, x),
+		store.TEntry(&s, x),
+		store.TRow(&s, []dense.ID[store.TKey]{}),
+		r1,
+		store.TRow(&s, []dense.ID[store.TKey]{x, y}),
+		store.TRowValue(&s, []dense.ID[store.TKey]{x}),
+		vxy,
+		store.TRowValue(&s, []dense.ID[store.TKey]{y, x}),
+		store.TRowValue(&s, []dense.ID[store.TKey]{x, x}),
+		store.TRow(&s, []dense.ID[store.TKey]{x, r1}),
+		store.TRowValue(&s, []dense.ID[store.TKey]{x, r1}),
+		store.TRow(&s, []dense.ID[store.TKey]{vxy}),
+	}
+	let mut ts = []dense.ID[store.TKey]{}
+	for p in picks {
+		ts = ts.Append(u[int(p)%u.Len()])
+	}
+	if picks.Len() == 0 {
+		ts = u
+	}
+	for a in ts {
+		if !identicalType(s, k, a, a) {
+			return false
+		}
+		for b in ts {
+			let ab = identicalType(s, k, a, b)
+			if ab != identicalType(s, k, b, a) {
+				return false
+			}
+			if ab {
+				for c in ts {
+					if identicalType(s, k, b, c) && !identicalType(s, k, a, c) {
+						return false
+					}
+				}
+			}
 		}
 	}
 	true
