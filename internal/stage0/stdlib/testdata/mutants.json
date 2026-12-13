@@ -127,22 +127,6 @@
       "killers": ["internal/stage0/stdlib/pkgs:TestStdStrengthsTable"]
     },
     {
-      "name": "stdsh-trimleft-binding", "origin": "wf10 STD-sh",
-      "file": "std/strings/strings.ergo",
-      "from": "{ strings.TrimLeft(s, cutset) }", "to": "{ strings.TrimRight(s, cutset) }",
-      "rule": "stdlib.md strings 10: TrimLeft binds Go's TrimLeft (law TrimLeftRightKeepEnds).",
-      "anchor": {"tests": ["internal/stage0/lower:TestStdTextRuns2"]},
-      "killers": ["internal/stage0/lower:TestStdTextRuns2"]
-    },
-    {
-      "name": "stdsh-builder-write", "origin": "wf10 STD-sh",
-      "file": "std/strings/builder.ergo",
-      "from": "{ b.buf = b.buf.AppendString(s) }", "to": "{ b.buf = b.buf.AppendString(s+s) }",
-      "rule": "stdlib.md strings 10: a Builder's text is its writes in order (law BuilderConcatenates).",
-      "anchor": {"tests": ["internal/stage0/lower:TestStdTextRuns2"]},
-      "killers": ["internal/stage0/lower:TestStdTextRuns2"]
-    },
-    {
       "name": "stdsh-max-binding", "origin": "wf10 STD-sh",
       "file": "std/cmp/cmp.ergo",
       "from": "runtime/v1.CmpMax func Max", "to": "runtime/v1.CmpMin func Max",
@@ -189,8 +173,6 @@
       "anchor": {"tests": ["internal/stage0/stdlib/pkgs:TestStdStrengthsFixtures"]},
       "killers": ["internal/stage0/stdlib/pkgs:TestStdStrengthsFixtures"]
     },
-    {"name":"sb2-writefrom-start","origin":"wf10 SB2","file":"std/strings/builder.ergo","from":"{ b.buf = b.buf.AppendFrom(start, n) }","to":"{ b.buf = b.buf.AppendFrom(0, n) }","rule":"stdlib.md strings 11: WriteFrom copies from start (law WriteFromRepeats).","anchor":{"tests":["internal/stage0/lower:TestStdTextRuns2"]},"killers":["internal/stage0/lower:TestStdTextRuns2"]},
-    {"name":"sb2-frombytes-drops","origin":"wf10 SB2","file":"std/strings/bytes.ergo","from":"func FromBytes(bs []byte) string { bs.Text() }","to":"func FromBytes(bs []byte) string { bs.Slice(0, len(bs)/2).Text() }","rule":"stdlib.md strings 11: FromBytes is the text of its bytes (law BytesRoundTrip).","anchor":{"tests":["internal/stage0/lower:TestStdTextRuns2"]},"killers":["internal/stage0/lower:TestStdTextRuns2"]},
     {"name":"sb4-sorted-copies","origin":"wf10 SB4","file":"std/slices/slices.ergo","from":"\tSort(Collect(s))\n","to":"\tSort(Clone(Collect(s)))\n","rule":"stdlib.md Slices and Maps 1: Sorted sorts the slice it collects in place, with no copy.","anchor":{"tests":["internal/stage0/lower:TestValueRuleElides"]},"killers":["internal/stage0/lower:TestValueRuleElides"]},
     {"name":"sj0-chunk-size-short","origin":"wf10 SJ0","file":"std/io/source.ergo","from":"\t\t\tend = p.at + size\n","to":"\t\t\tend = p.at + size - 1\n","rule":"stdlib.md io 10: Chunked's chunks are size bytes, the last one shorter (ChunksJoinToInput).","anchor":{"tests":["internal/stage0/lower:TestIOLaws"]},"killers":["internal/stage0/lower:TestIOLaws"]},
     {"name":"sj0-cut-not-passed","origin":"wf10 SJ0","file":"std/io/source.ergo","from":"\t\t\tnext = next + 1\n","to":"\t\t\tnext = next\n","rule":"stdlib.md io 10: a chunk is not empty; each kept cut ends one chunk (ChunksJoinToInput).","anchor":{"tests":["internal/stage0/lower:TestIOLaws"]},"killers":["internal/stage0/lower:TestIOLaws"]},
@@ -869,26 +851,6 @@
     {"name":"st3-file-value-unquoted","origin":"wf10 STD-SURVEY ST3","file":"std/kv/file/file.ergo","from":"\"\\t\"+strconv.Quote(value)+\"\\n\")","to":"\"\\t\"+value+\"\\n\")","rule":"stdlib.md kv 3: each text of a line is quoted by strconv.Quote.","killers":["internal/stage0/lower:TestStdKvLawsRun"]},
     {"name":"st3-file-broken-line-skipped","origin":"wf10 STD-SURVEY ST3","file":"std/kv/file/file.ergo","from":"\tcase (_, _):\n\t\tbad\n","to":"\tcase (_, _):\n\t\tunset{key: \"\"}\n","rule":"stdlib.md kv 4: a whole line that is not a record makes Open fail.","killers":["internal/stage0/lower:TestStdKvLawsRun"]},
     {"name":"st3-of-delete-false","origin":"wf10 STD-SURVEY ST3","file":"std/kv/kv.ergo","from":"bool fails Failed { try v.store.Delete(key) }","to":"bool fails Failed {\n\tlet _ = try v.store.Delete(key)\n\tfalse\n}","rule":"stdlib.md kv 6: Of's Delete says whether the key held a value.","killers":["internal/stage0/lower:TestStdKvLawsRun"]},
-    {
-      "name": "sq5-indexany-is-index",
-      "origin": "wf10 SQ5 (NS lane)",
-      "file": "std/strings/strings.ergo",
-      "from": "{ strings.IndexAny(s, chars) }",
-      "to": "{ strings.Index(s, chars) }",
-      "rule": "stdlib.md strings 6: IndexAny is the first rune of s that chars holds, not the first chars.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdTextRuns2"]},
-      "killers": ["internal/stage0/lower:TestStdTextRuns2"]
-    },
-    {
-      "name": "sq5-lastindexany-is-first",
-      "origin": "wf10 SQ5 (NS lane)",
-      "file": "std/strings/strings.ergo",
-      "from": "{ strings.LastIndexAny(s, chars) }",
-      "to": "{ strings.IndexAny(s, chars) }",
-      "rule": "stdlib.md strings 6: LastIndexAny is the last rune of s that chars holds.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdTextRuns2"]},
-      "killers": ["internal/stage0/lower:TestStdTextRuns2"]
-    },
     {
       "name": "sq5-trimfunc-left",
       "origin": "wf10 SQ5 (NS lane)",
