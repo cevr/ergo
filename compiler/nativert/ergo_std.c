@@ -51,6 +51,8 @@ ErgoU64Pair ergo_std_mul64(uint64_t x, uint64_t y);
 ErgoU64Pair ergo_std_div64(uint64_t hi, uint64_t lo, uint64_t y);
 int64_t ergo_std_find_substring(const uint8_t *s, int64_t n, const uint8_t *sub, int64_t m);
 int64_t ergo_std_count_substring(const uint8_t *s, int64_t n, const uint8_t *sub, int64_t m);
+uint64_t ergo_std_allocs_now(void);
+int64_t ergo_std_allocs_per_run(int64_t runs, void *f);
 
 /* Defects: Go's report, exit 2. */
 
@@ -795,4 +797,27 @@ int64_t ergo_std_count_substring(const uint8_t *s, int64_t n, const uint8_t *sub
         s += at + m;
         n -= at + m;
     }
+}
+
+/* testing.Allocs.PerRun (runtime/v1 AllocsPerRun): the mean heap allocation
+   count of one call of f over runs calls after one warm-up call, read from
+   ergo_alloc_stats. Runs below 1 is the defect Go raises. */
+uint64_t ergo_std_allocs_now(void) { return ergo_alloc_stats().allocs; }
+
+int64_t ergo_std_allocs_per_run(int64_t runs, void *f) {
+    if (runs < 1) {
+        std_report();
+        std_put("panic: testing.AllocCounter.PerRun: runs ");
+        std_put_int(runs);
+        std_put(" is below 1\n");
+        ergo_exit_defect(std_text, std_len);
+    }
+    uint64_t out[2] = {0u, 0u};
+    ergo_call_closure1(f, NULL, out);
+    uint64_t before = ergo_std_allocs_now();
+    for (int64_t i = 0; i < runs; i++) {
+        ergo_call_closure1(f, NULL, out);
+    }
+    uint64_t after = ergo_std_allocs_now();
+    return (int64_t)((after - before) / (uint64_t)runs);
 }

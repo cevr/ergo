@@ -311,6 +311,17 @@
       "killers": ["std/testing:AllocCounterCarriesTheTestFolder"]
     },
     {
+      "name": "testing-allocs-always-zero",
+      "origin": "wf10 STD-TESTING-ALLOCS-PER-RUN-HAS-A-NATIVE-ROW r1",
+      "file": "std/testing/allocs.ergo",
+      "decl": "PerRun",
+      "from": "func PerRun(c AllocCounter, runs int, f func()) int { allocsPerRun(runs, f) }",
+      "to": "func PerRun(c AllocCounter, runs int, f func()) int { 0 }",
+      "rule": "testing.Allocs.PerRun counts allocations (not a constant 0, which Allocs.EmptyCallIsZero alone would admit).",
+      "anchor": {"tests": ["std/testing:AllocatingCallIsCounted"]},
+      "killers": ["std/testing:AllocatingCallIsCounted"]
+    },
+    {
       "name": "testing-hooks-have-point-keeps-the-armed-list",
       "origin": "wf10 STD-TESTING-HOOKS-HAVE-ERGO-ROWS r1",
       "file": "std/testing/hooknative.ergo",
