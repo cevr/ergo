@@ -214,6 +214,18 @@
       "killers": [
         "scripts/buildcost:TestOOMRatioRefusesMismatchedUnitsAndMeasuresChildRSS"
       ]
+    },
+    {
+      "name": "buildcost-oom-stdin-dropped",
+      "origin": "wf10 BUILDCOST-OOM-FEEDS-THE-WORKLOAD-STDIN",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "oomExecute",
+      "from": "\t\tcmd.Stdin = inFile",
+      "to": "\t\t_ = inFile",
+      "rule": "When a stdin file is given, every workload execution feeds it as cmd.Stdin (opened per run and closed after).",
+      "killers": [
+        "scripts/buildcost:TestOOMWorkloadReadsStdin"
+      ]
     }
   ]
 }
