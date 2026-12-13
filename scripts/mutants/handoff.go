@@ -196,6 +196,90 @@ const (
 	delegatedChunkDeadline = 20 * time.Minute
 )
 
+// handoffGroup keys a delegated .ergo row by the package it mutates
+// and the suites of its named killers, so one ergo test --mutants call
+// judges rows that index the same packages, never a raw run of the
+// ledger that spans many.
+type handoffGroup struct {
+	pkg     string // the mutated file's folder, root-relative
+	killers string // the sorted killer suites, comma-joined
+}
+
+// handoffChunk is one ergo test --mutants call: its rows and the folder
+// it targets.
+type handoffChunk struct {
+	target string
+	rows   []*Mutant
+}
+
+// handoffChunks groups mutants by handoffGroup, in the order each group
+// is first seen, and splits each group into chunks of at most size
+// rows. A chunk whose every row names its killers targets the mutated
+// package's folder, where ergo test --mutants finds the same ledger and
+// indexes no other package of it; a chunk with a row only reach can
+// judge, or whose package folder holds a ledger of its own between it
+// and ledgerDir, targets ledgerDir.
+func handoffChunks(absRoot, ledgerDir string, mutants []*Mutant, size int) []handoffChunk {
+	if size < 1 {
+		size = 1
+	}
+	var order []handoffGroup
+	groups := map[handoffGroup][]*Mutant{}
+	for _, m := range mutants {
+		var suites []string
+		for _, id := range killerIDs(m) {
+			suite, _ := splitID(id)
+			if !slices.Contains(suites, suite) {
+				suites = append(suites, suite)
+			}
+		}
+		slices.Sort(suites)
+		g := handoffGroup{pkg: filepath.ToSlash(filepath.Dir(m.File)), killers: strings.Join(suites, ",")}
+		if _, ok := groups[g]; !ok {
+			order = append(order, g)
+		}
+		groups[g] = append(groups[g], m)
+	}
+	var out []handoffChunk
+	for _, g := range order {
+		named := true
+		for _, m := range groups[g] {
+			if len(killerIDs(m)) == 0 {
+				named = false
+				break
+			}
+		}
+		target := ledgerDir
+		if pkgDir := filepath.Join(absRoot, filepath.FromSlash(g.pkg)); named && sameLedgerFrom(pkgDir, ledgerDir) {
+			target = pkgDir
+		}
+		for chunk := range slices.Chunk(groups[g], size) {
+			out = append(out, handoffChunk{target: target, rows: chunk})
+		}
+	}
+	return out
+}
+
+// sameLedgerFrom reports whether pkgDir lies in ledgerDir and no folder
+// from pkgDir up to ledgerDir (ledgerDir excluded) holds a
+// testdata/mutants.json, so ergo test --mutants pkgDir reads ledgerDir's
+// ledger.
+func sameLedgerFrom(pkgDir, ledgerDir string) bool {
+	rel, err := filepath.Rel(ledgerDir, pkgDir)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	for d := pkgDir; d != ledgerDir; d = filepath.Dir(d) {
+		if info, err := os.Stat(filepath.Join(d, "testdata", "mutants.json")); err == nil && info.Mode().IsRegular() {
+			return false
+		}
+		if filepath.Dir(d) == d {
+			return false
+		}
+	}
+	return true
+}
+
 // runDelegatedErgoJobs is runDelegatedErgoChunks with the default chunk
 // size and deadline.
 func runDelegatedErgoJobs(ctx context.Context, ergoBin, root string, fresh bool, jobs []Job, log io.Writer) ([]Result, []Job, error) {
@@ -227,7 +311,8 @@ func runDelegatedErgoChunks(ctx context.Context, ergoBin, root string, fresh boo
 		}
 		ledgerDir := filepath.Dir(filepath.Dir(absLedger))
 		var missing []*Mutant
-		for chunk := range slices.Chunk(j.Ledger.Mutants, rows) {
+		for _, hc := range handoffChunks(absRoot, ledgerDir, j.Ledger.Mutants, rows) {
+			chunk := hc.rows
 			byName := make(map[string]*Mutant, len(chunk))
 			parts := make([]string, 0, len(chunk))
 			for _, m := range chunk {
@@ -239,7 +324,7 @@ func runDelegatedErgoChunks(ctx context.Context, ergoBin, root string, fresh boo
 			if fresh {
 				args = append(args, "--fresh")
 			}
-			args = append(args, ledgerDir)
+			args = append(args, hc.target)
 
 			if log != nil {
 				fmt.Fprintf(log, "handoff: delegating %d of %d .ergo row(s) of %s to %s test --mutants (deadline %s)\n", len(chunk), len(j.Ledger.Mutants), j.Path, filepath.Base(ergoBin), deadline)
