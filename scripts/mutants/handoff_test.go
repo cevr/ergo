@@ -466,3 +466,69 @@ func TestNormalizeDelegatedKillerUnderContext(t *testing.T) {
 		}
 	}
 }
+
+// TestErgoHandoffGroupsByPackageAndKillerSuite checks that delegated
+// rows go to ergo test --mutants grouped by mutated package and killer
+// suites, in first-seen order, each named group targeting its package's
+// folder and a reach-only group the ledger's folder. It alone catches
+// mutants-handoff-groups-by-suite (chunks cut in raw ledger order),
+// mutants-handoff-groups-target (every chunk targets the ledger's
+// folder) and mutants-handoff-groups-nested (a package with a ledger of
+// its own is targeted, so the call reads the wrong ledger). A Go test
+// because the handoff is scripts/mutants's Go code.
+func TestErgoHandoffGroupsByPackageAndKillerSuite(t *testing.T) {
+	root := t.TempDir()
+	for _, rel := range []string{"lib/a/a.ergo", "lib/b/b.ergo", "lib/n/n.ergo", "lib/n/testdata/mutants.json"} {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ledgerDir := filepath.Join(root, "lib")
+	row := func(name, file string, killers ...string) *Mutant {
+		return &Mutant{Name: name, File: file, Killers: killers}
+	}
+	rows := []*Mutant{
+		row("a1", "lib/a/a.ergo", "lib/a:law:L"),
+		row("b1", "lib/b/b.ergo", "lib/b:TestB", "lib/a:law:L"),
+		row("a2", "lib/a/a.ergo", "lib/a:law:L"),
+		row("b2", "lib/b/b.ergo", "lib/a:law:L", "lib/b:TestB"),
+		row("a3", "lib/a/a.ergo"),
+		row("a4", "lib/a/a.ergo", "lib/a:law:L"),
+		row("n1", "lib/n/n.ergo", "lib/n:law:N"),
+	}
+	type call struct {
+		target string
+		names  string
+	}
+	var got []call
+	for _, c := range handoffChunks(root, ledgerDir, rows, 2) {
+		var names []string
+		for _, m := range c.rows {
+			names = append(names, m.Name)
+		}
+		rel, err := filepath.Rel(root, c.target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, call{filepath.ToSlash(rel), strings.Join(names, " ")})
+	}
+	want := []call{
+		{"lib/a", "a1 a2"},
+		{"lib/a", "a4"},
+		{"lib/b", "b1 b2"},
+		{"lib", "a3"},
+		{"lib", "n1"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("chunks = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("chunk %d = %v, want %v (all %v)", i, got[i], want[i], got)
+		}
+	}
+}

@@ -399,3 +399,57 @@ func TestMutantsRunnerCLIErrors(t *testing.T) {
 		}
 	}
 }
+
+// TestMutantsNarrowIndexHoldsOnGapAndExplicitSurvivor checks that a
+// --run row indexes only the packages it names: a gap row none beyond
+// its own, a row that survives its named killer none beyond the
+// killer's, and a discovery row the ledger's folder and only the
+// packages selected rows name. It alone catches the mutants
+// mutants-narrow-index-holds-gap (a gap row widens to the folder),
+// mutants-narrow-index-holds-survivor (a named survivor widens) and
+// mutants-narrow-index-holds-selected (the wide index reads unselected
+// rows). A Go test because the runner under test is cmd/ergo's Go code
+// and its index count is not visible to an Ergo test.
+func TestMutantsNarrowIndexHoldsOnGapAndExplicitSurvivor(t *testing.T) {
+	t.Setenv("ERGO_CACHE", t.TempDir())
+	t.Setenv("ERGO_LAWCACHE", "")
+	dir := t.TempDir()
+	smokeWrite(t, dir, "ergo.mod", "module narrow\n")
+	smokeWrite(t, dir, "lib/a/a.ergo", "func A(x int) int {\n\tx + 1\n}\n")
+	smokeWrite(t, dir, "lib/b/b.ergo", "func B(x int) int {\n\tx + 2\n}\n")
+	smokeWrite(t, dir, "lib/c/c.ergo", "func C(x int) int {\n\tx + 3\n}\n\ntest TestC {\n\tassert C(0) > 0\n}\n")
+	smokeWrite(t, dir, "other/o.ergo", "func O(x int) int {\n\tx + 4\n}\n\ntest TestO {\n\tassert O(0) == 4\n}\n")
+	smokeWrite(t, dir, "lib/testdata/mutants.json", `{
+  "about": "narrow index fixture",
+  "mutants": [
+    {"name": "gap-row", "file": "lib/a/a.ergo", "decl": "A", "from": "x + 1", "to": "x + 9", "rule": "A adds one", "killers": [], "gap": "no test covers A"},
+    {"name": "survivor", "file": "lib/c/c.ergo", "decl": "C", "from": "x + 3", "to": "x + 4", "rule": "C adds three", "killers": ["lib/c:TestC"]},
+    {"name": "discovery", "file": "lib/b/b.ergo", "decl": "B", "from": "x + 2", "to": "x + 5", "rule": "B adds two", "killers": []},
+    {"name": "elsewhere", "file": "lib/b/b.ergo", "decl": "B", "from": "x + 2", "to": "x + 6", "rule": "B adds two", "killers": ["other:TestO"]}
+  ]
+}
+`)
+	ledger := filepath.Join(dir, "lib")
+	for _, tc := range []struct {
+		run    string
+		status map[string]mutantStatus
+		most   int
+	}{
+		{"^gap-row$", map[string]mutantStatus{"gap-row": mutantGap}, 1},
+		{"^survivor$", map[string]mutantStatus{"survivor": mutantSurvived}, 1},
+		{"^(gap-row|survivor)$", map[string]mutantStatus{"gap-row": mutantGap, "survivor": mutantSurvived}, 2},
+		// The folder under the ledger holds a, b and c; other is named
+		// only by the unselected row elsewhere.
+		{"^discovery$", map[string]mutantStatus{"discovery": mutantSurvived}, 3},
+	} {
+		rep, _ := runMutantsInProc(t, "--fresh", "--run", tc.run, ledger)
+		for name, want := range tc.status {
+			if v := verdictByName(t, rep, name); v.Status != want {
+				t.Fatalf("--run %s: %s is %s, want %s: %+v", tc.run, name, v.Status, want, v)
+			}
+		}
+		if rep.IndexedPackages > tc.most {
+			t.Fatalf("--run %s indexed %d packages, want at most %d (the packages its rows name)", tc.run, rep.IndexedPackages, tc.most)
+		}
+	}
+}
