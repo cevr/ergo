@@ -10,7 +10,7 @@
       "to": "\t\tif elem == \"\" || elem == \".\" {\n",
       "rule": "A zone name with a \"..\" element is refused without a read: Go's fs.ValidPath holds the name inside the zone directory, and a zone directory resolves such a name to a file it holds (/usr/share/zoneinfo/../zoneinfo/UTC).",
       "killers": [
-        "std/tz/host:law:HostZoneRowsAgreeWithGo"
+        "std/tz/host:law:hostRows.HostZoneRowsAgreeWithGo"
       ]
     }
   ]
