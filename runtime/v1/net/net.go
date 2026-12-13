@@ -292,6 +292,93 @@ func NetDial(t *rt.Task, addr string) (*Conn, error) {
 	return &Conn{host: conn}, nil
 }
 
+// The NetHost* functions are the system calls of std net's native TCP
+// bodies (std/net/native.ergo), one call each: the result and the errno, 0
+// on success; an address is the kernel's sockaddr bytes. They are the Go
+// route's twins of compiler/nativert's ergo_net_* (std/native.externs), so
+// the law TCPBodiesCarryBytesAsGo runs the native bodies on stage 0's
+// route; they go with the Go at the cut-over. Every decision (the parse,
+// the options, the failures' texts) is the Ergo body's. A call that waits
+// blocks its thread: no stop ends it (the native route's reactor does).
+
+// NetHostSocket is socket(family, typ, 0): the descriptor and the errno.
+//
+//ergo:host
+//ergo:wait none
+func NetHostSocket(family, typ int) (int, int) { return rawSocket(family, typ) }
+
+// NetHostSetsockopt sets the int option opt of level on fd to value.
+//
+//ergo:host
+//ergo:wait none
+func NetHostSetsockopt(fd, level, opt, value int) int { return rawSetsockopt(fd, level, opt, value) }
+
+// NetHostBind binds fd to the sockaddr bytes sa.
+//
+//ergo:host
+//ergo:wait none
+func NetHostBind(fd int, sa string) int { return rawBind(fd, sa) }
+
+// NetHostListen is listen(fd, backlog).
+//
+//ergo:host
+//ergo:wait none
+func NetHostListen(fd, backlog int) int { return rawListen(fd, backlog) }
+
+// NetHostAccept is accept(fd, NULL, NULL): the connection's descriptor.
+//
+//ergo:host
+//ergo:wait caller
+func NetHostAccept(t *rt.Task, fd int) (int, int) {
+	t.Check()
+	return rawAccept(fd)
+}
+
+// NetHostConnect connects fd to the sockaddr bytes sa.
+//
+//ergo:host
+//ergo:wait caller
+func NetHostConnect(t *rt.Task, fd int, sa string) int {
+	t.Check()
+	return rawConnect(fd, sa)
+}
+
+// NetHostRead is one read of at most max bytes of fd: "" at the end.
+//
+//ergo:host
+//ergo:wait caller
+func NetHostRead(t *rt.Task, fd, max int) (string, int) {
+	t.Check()
+	return rawRead(fd, max)
+}
+
+// NetHostWrite is one write of data on fd: the bytes written.
+//
+//ergo:host
+//ergo:wait caller
+func NetHostWrite(t *rt.Task, fd int, data string) (int, int) {
+	t.Check()
+	return rawWrite(fd, data)
+}
+
+// NetHostClose is close(fd).
+//
+//ergo:host
+//ergo:wait none
+func NetHostClose(fd int) int { return rawClose(fd) }
+
+// NetHostSockname is getsockname(fd): the sockaddr bytes.
+//
+//ergo:host
+//ergo:wait none
+func NetHostSockname(fd int) (string, int) { return rawSockname(fd) }
+
+// NetHostPeername is getpeername(fd): the sockaddr bytes.
+//
+//ergo:host
+//ergo:wait none
+func NetHostPeername(fd int) (string, int) { return rawPeername(fd) }
+
 // reason is the host's cause of err without Go's operation and address
 // prefix ("dial tcp 127.0.0.1:1: connect: "), which the failure names in
 // its own fields.
