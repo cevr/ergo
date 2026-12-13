@@ -1,0 +1,135 @@
+import bits
+import os
+import strings
+import go github.com/cevr/ergo/runtime/v1/hostfs
+
+// The native bodies of the host calls live.ergo makes (native.externs):
+// os.Getpagesize is a c row (ergo_os_pagesize), os.Getwd std os's
+// getwdHost, and hostfs.Statfs and hostfs.Getfsstat the Ergo bodies
+// below. statfsBody is the one statfs on both routes: live.ergo calls it,
+// over rawStatfs, the kernel's raw answer, and does Go's byte math itself.
+
+// rawStatfs is the statfs system call's raw answer for path: its blocks,
+// free and available blocks (the kernel's unsigned words), the byte size
+// of one block, and the errno, 0 on success.
+extern go github.com/cevr/ergo/runtime/v1.OSHostStatfs func rawStatfs(path string) (int64, int64, int64, int64, int)
+
+// statfsBody is hostfs.Statfs: the capacity in bytes of the volume that
+// holds path. It fails Unavailable with the host's text of the errno, the
+// text of Go's error.
+func statfsBody(path string) hostfs.StatfsInfo fails Unavailable needs Ambient {
+	let (blocks, bfree, bavail, unit, e) = rawStatfs(path)
+	try statfsOf(path, blocks, bfree, bavail, unit, e)
+}
+
+// statfsOf is the capacity rawStatfs(path) gives as its five results.
+func statfsOf(path string, blocks int64, bfree int64, bavail int64, unit int64, e int) hostfs.StatfsInfo fails Unavailable {
+	if e != 0 {
+		return Unavailable{Target: path, Reason: os.ErrnoText(e)}
+	}
+	statfsBytes(blocks, bfree, bavail, unit)
+}
+
+// statfsBytes is hostfs.Statfs's byte math over a raw answer: nothing
+// when the block size is not positive, else each count times it, as
+// unsigned words, saturating at the largest int64.
+func statfsBytes(blocks int64, bfree int64, bavail int64, unit int64) hostfs.StatfsInfo {
+	if unit <= int64(0) {
+		return hostfs.StatfsInfo{Total: int64(0), Free: int64(0), Available: int64(0)}
+	}
+	hostfs.StatfsInfo{Total: scaled(blocks, unit), Free: scaled(bfree, unit), Available: scaled(bavail, unit)}
+}
+
+// scaled is n blocks of unit bytes (n the kernel's unsigned word), or the
+// largest int64 when the product passes it.
+func scaled(n int64, unit int64) int64 {
+	let u = uint64(unit)
+	let w = bits.Unsigned64(n)
+	if w <= uint64(9223372036854775807)/u {
+		return int64(w * u)
+	}
+	int64(9223372036854775807)
+}
+
+// getfsstatBody is hostfs.Getfsstat off Darwin: it fails ENOSYS, as Go's
+// does there (Linux reads /proc/self/mountinfo instead).
+func getfsstatBody() []hostfs.MountStat fails Unavailable needs Ambient {
+	getfsstatFailure()
+}
+
+// getfsstatFailure is getfsstatBody's failure: ENOSYS's text, Go's
+// syscall.ENOSYS on this OS.
+func getfsstatFailure() Unavailable {
+	Unavailable{Target: "getfsstat", Reason: os.ErrnoText(if os.Current().OS == "darwin" { 78 } else { 38 })}
+}
+
+// statfsCheck is StatfsAndPagesizeAgreeWithGo's verdict: what statfs
+// answered below the case folder, as text. Its work (checkStatfsFolder)
+// needs the test's ambient; the law reads the verdict.
+type statfsCheck {
+	StatfsTexts() (string, string, string),
+	// StatfsAndPagesizeAgreeWithGo: statfs below the case folder answers
+	// what Go's hostfs.Statfs answers there: two reads give the same
+	// total, free and available bytes are within it, and a path that is
+	// not there fails with ENOENT's text, Go's error's (ErrnoTextIsGos);
+	// getfsstatBody fails off Darwin with ENOSYS's text, as Go's does. The
+	// page size's c row is held by the agree program hostpagesize.
+	law StatfsAndPagesizeAgreeWithGo() {
+		let (first, second, missing) = statfsCheck.StatfsTexts()
+		assert first == second && strings.HasPrefix(first, "ok ") && strings.HasSuffix(first, " within")
+		assert missing == "Unavailable no such file or directory"
+		if os.Current().OS != "darwin" {
+			assert getfsstatFailure().Reason == "function not implemented"
+		}
+		true
+	},
+}
+
+type statfsVerdict { first string, second string, missing string } implements statfsCheck
+
+func StatfsTexts(v statfsVerdict) (string, string, string) { (v.first, v.second, v.missing) }
+
+let onStatfsFolder = context needs TestAmbient {
+	statfsCheck: checkStatfsFolder(),
+}
+
+// checkStatfsFolder reads statfs of the case folder twice and of a path
+// below it that is not there.
+func checkStatfsFolder() statfsVerdict needs TestAmbient {
+	let dir = TestFolder()
+	statfsVerdict{first: statfsText(dir), second: statfsText(dir), missing: statfsText(dir + "/nonexistent-loop-probe-x")}
+}
+
+func statfsText(path string) string {
+	let (blocks, bfree, bavail, unit, e) = rawStatfs(path)
+	let i = statfsOf(path, blocks, bfree, bavail, unit, e) catch {
+	case Unavailable as u:
+		return "Unavailable \(u.Reason)"
+	}
+	let within = i.Total > int64(0) && i.Free >= int64(0) && i.Available >= int64(0) && i.Free <= i.Total && i.Available <= i.Total
+	"ok \(i.Total)" + if within { " within" } else { " outside" }
+}
+
+// StatfsBytesMatchReference: statfsBytes gives each count times the block
+// size as a 128-bit product (bits.Mul64) gives it when that fits an int64,
+// else the largest int64, and nothing at all for a block size of zero or
+// less; for drawn counts and sizes and for the edges (a count past the
+// largest int64, products at and past it).
+law StatfsBytesMatchReference(blocks int64, unit int64, pick uint8) {
+	let units = []int64{unit, int64(0), int64(-1), int64(1), int64(4096), int64(9223372036854775807)}
+	let counts = []int64{blocks, int64(-1), int64(0), int64(2251799813685247), int64(2251799813685248)}
+	let u = units[int(pick)%units.Len()]
+	let n = counts[int(pick/uint8(8))%counts.Len()]
+	let got = statfsBytes(n, blocks, unit, u)
+	if u <= int64(0) {
+		assert got.Total == int64(0) && got.Free == int64(0) && got.Available == int64(0)
+		return true
+	}
+	assert got.Total == refScaled(n, u) && got.Free == refScaled(blocks, u) && got.Available == refScaled(unit, u)
+	true
+}
+
+func refScaled(n int64, unit int64) int64 {
+	let (hi, lo) = bits.Mul64(bits.Unsigned64(n), uint64(unit))
+	if hi != uint64(0) || lo > uint64(9223372036854775807) { int64(9223372036854775807) } else { int64(lo) }
+}

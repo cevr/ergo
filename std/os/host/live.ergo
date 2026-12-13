@@ -45,10 +45,7 @@ func Status(h Host, volumes []string) Status fails Unavailable | Malformed needs
 	let mem = try ParseMeminfo(memRaw)
 	let mut vols = slices.WithCapacity[Volume](volumes.Len())
 	for path in volumes {
-		let info = hostfs.Statfs(path) catch {
-		case go.Error as err:
-			return Unavailable{Target: path, Reason: err.Text}
-		}
+		let info = try statfsBody(path)
 		if info.Total < int64(0) || info.Free < int64(0) || info.Available < int64(0) || info.Free > info.Total || info.Available > info.Total {
 			return Malformed{Source: "statfs:" + path, Reason: "filesystem free or available bytes exceed total"}
 		}
@@ -186,8 +183,8 @@ func noVolume() option.Option[Volume] {
 }
 
 func probeMountVolume(mountPoint string) option.Option[Volume] fails Malformed needs Ambient {
-	let info = hostfs.Statfs(mountPoint) catch {
-	case go.Error:
+	let info = statfsBody(mountPoint) catch {
+	case Unavailable:
 		return noVolume()
 	}
 	if info.Total < int64(0) || info.Free < int64(0) || info.Available < int64(0) || info.Free > info.Total || info.Available > info.Total {
