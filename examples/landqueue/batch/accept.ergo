@@ -1,0 +1,238 @@
+import landqueue/queue
+import option
+import slices
+import strings
+
+// Owned is an accept line and the unit whose accept.lines holds it.
+type Owned { Unit string, Line string }
+
+// AcceptLine is a distinct accept line and every unit that owns it, so a
+// line run once reddens each of them (batch-acceptC.sh:10-13).
+type AcceptLine { Line string, Owners []string }
+
+// Distinct is the accept lines of owned, each once in the order it first
+// comes, with its owners sorted, each once; an empty line is no line.
+func Distinct(owned []Owned) []AcceptLine {
+	let mut order = []string{}
+	let mut owners = Map[string, []string]{}
+	for o in owned {
+		if strings.TrimSpace(o.Line) == "" {
+			continue
+		}
+		let had = owners.Get(o.Line)
+		let mut us = match had {
+		case option.Some[[]string] as u:
+			u.Value
+		case option.None:
+			order = order.Append(o.Line)
+			[]string{}
+		}
+		if !slices.Contains(us, o.Unit) {
+			us = us.Append(o.Unit)
+		}
+		owners[o.Line] = us
+	}
+	let mut out = []AcceptLine{}
+	for line in order {
+		let us = match owners.Get(line) {
+		case option.Some[[]string] as u:
+			u.Value
+		case option.None:
+			[]string{}
+		}
+		out = out.Append(AcceptLine{Line: line, Owners: slices.Sort(us)})
+	}
+	out
+}
+
+// SkipLine is an accept line the shared step already judged: Why says how.
+type SkipLine { Why string }
+
+// RunLine is an accept line to run: Why says why it is not skipped.
+type RunLine { Why string }
+
+// SkipVerdict is whether an accept line runs.
+type SkipVerdict = SkipLine | RunLine
+
+// RunSkip is whether the accept line, a "scripts/mutants -fresh" line,
+// may be skipped (run-skip.sh:8-19): only when its package's new rows
+// were judged green in the shared step (judged holds "PKG row" for each),
+// it selects rows by a plain -run '^(a|b)$' or '^a$' of names, and every
+// name it selects is one of those rows.
+func RunSkip(line string, judged []string) SkipVerdict {
+	if !strings.Contains(line, "scripts/mutants -fresh") {
+		return RunLine{Why: "not a scripts/mutants -fresh line"}
+	}
+	let mut pkg = ""
+	for row in judged {
+		let p = strings.Split(row, " ")[0]
+		if p != "" && (strings.HasSuffix(line, " "+p) || strings.Contains(line, " "+p+" ")) {
+			pkg = p
+		}
+	}
+	if pkg == "" {
+		return RunLine{Why: "its package's new rows were not judged green in the shared step"}
+	}
+	let re = runArg(line)
+	if re == "" {
+		return RunLine{Why: "no -run: the line judges every row of \(pkg)"}
+	}
+	let body = plainNames(re)
+	if body == "" {
+		return RunLine{Why: "its -run \(re) is not a plain list of names"}
+	}
+	let mut old = []string{}
+	for n in strings.Split(body, "|") {
+		if n != "" && !slices.Contains(judged, pkg+" "+n) {
+			old = old.Append(n)
+		}
+	}
+	if old.Len() > 0 {
+		return RunLine{Why: "it names rows the shared step did not judge (old against the base): \(strings.Join(old, " "))"}
+	}
+	SkipLine{Why: "every row it names (\(body)) is new against the base and was judged fresh in the shared step"}
+}
+
+// runArg is the word after the line's -run, its quotes and backslashes
+// dropped; "" when it has none.
+func runArg(line string) string {
+	let words = strings.Fields(line)
+	let mut i = 0
+	for i+1 < words.Len() {
+		if words[i] == "-run" {
+			return strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(words[i+1], "'", ""), "\"", ""), "\\", "")
+		}
+		i = i + 1
+	}
+	""
+}
+
+// plainNames is the names a -run of the form ^(a|b)$ or ^a$ selects, as
+// "a|b"; "" for any other -run.
+func plainNames(re string) string {
+	if !strings.HasPrefix(re, "^") || !strings.HasSuffix(re, "$") || re.Len() < 3 {
+		return ""
+	}
+	let inner = strings.Slice(re, 1, re.Len()-1)
+	let body = if strings.HasPrefix(inner, "(") && strings.HasSuffix(inner, ")") && inner.Len() >= 2 {
+		strings.Slice(inner, 1, inner.Len()-1)
+	} else if strings.Contains(inner, "|") {
+		""
+	} else {
+		inner
+	}
+	for c in strings.Split(body, "") {
+		if !((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_" || c == "." || c == "|" || c == "-") {
+			return ""
+		}
+	}
+	body
+}
+
+// RunSkipRequiresAllNamedRowsJudgedFreshAtHead: a mutants line is skipped
+// only when its package's rows were judged in the shared step, its -run is
+// a plain list of names, and every name is a judged row; a line with no
+// -run, a pattern, an old row or another command runs.
+law RunSkipRequiresAllNamedRowsJudgedFreshAtHead(rows []int, judgedRows []int, pkgJudged bool, form int) {
+	let pkg = "examples/lq"
+	let names = rowNames(rows)
+	let mut judged = []string{}
+	if pkgJudged {
+		for n in rowNames(judgedRows) {
+			judged = judged.Append(pkg + " " + n)
+		}
+		judged = judged.Append(pkg + " lq-always")
+	}
+	let f = ((form % 5) + 5) % 5
+	let sel = if names.Len() == 1 { "'^" + names[0] + "$'" } else { "'^(" + strings.Join(names, "|") + ")$'" }
+	let line = if f == 0 {
+		"go run ./scripts/mutants -fresh -workers 2 -run " + sel + " " + pkg
+	} else if f == 1 {
+		"go run ./scripts/mutants -fresh -workers 2 " + pkg
+	} else if f == 2 {
+		"go run ./scripts/mutants -fresh -workers 2 -run '^lq-r.*$' " + pkg
+	} else if f == 3 {
+		"go test -run " + sel + " ./" + pkg
+	} else {
+		"go run ./scripts/mutants -fresh -workers 2 -run " + sel + " examples/other"
+	}
+	let mut all = names.Len() > 0
+	for n in names {
+		all = all && slices.Contains(judged, pkg+" "+n)
+	}
+	let skipped = match RunSkip(line, judged) {
+	case SkipLine:
+		true
+	case RunLine:
+		false
+	}
+	skipped == (f == 0 && pkgJudged && all)
+}
+
+func rowNames(ns []int) []string {
+	let mut out = []string{}
+	for n in ns {
+		let name = "lq-r\(((n % 6) + 6) % 6)"
+		if !slices.Contains(out, name) {
+			out = out.Append(name)
+		}
+	}
+	out
+}
+
+// Fixpoint is whether a change needs the native fixpoint, and why.
+type FixpointNeeded { Why string }
+
+// FixpointNotNeeded is a change the native fixpoint need not run for.
+type FixpointNotNeeded {}
+
+// Fixpoint is needs-fixpoint.sh's answer.
+type Fixpoint = FixpointNeeded | FixpointNotNeeded
+
+// NeedsFixpoint is whether the change from base to head needs the native
+// fixpoint (needs-fixpoint.sh:8-13): a file under compiler/cmd/ergo-nb2
+// changed, or a file under compiler/nb2 gained an import line. When git
+// cannot diff the two, it is needed: never skip on doubt.
+func NeedsFixpoint(git queue.Git, repo string, base string, head string) Fixpoint {
+	let changed = git.DiffNames(repo, base, head) catch {
+	case queue.GitFailed as f:
+		return FixpointNeeded{Why: "git could not diff \(base) and \(head) (\(f.Reason)): run on doubt"}
+	}
+	for p in changed {
+		if strings.HasPrefix(p, "compiler/cmd/ergo-nb2/") {
+			return FixpointNeeded{Why: "compiler/cmd/ergo-nb2 changed: " + p}
+		}
+	}
+	for p in changed {
+		if !strings.HasPrefix(p, "compiler/nb2/") {
+			continue
+		}
+		let now = git.ShowFile(repo, head, p) catch {
+		case queue.GitFailed:
+			continue
+		}
+		let was = git.ShowFile(repo, base, p) catch {
+		case queue.GitFailed:
+			""
+		}
+		let before = imports(was)
+		for i in imports(now) {
+			if !slices.Contains(before, i) {
+				return FixpointNeeded{Why: "an import added under compiler/nb2: \(p): \(i)"}
+			}
+		}
+	}
+	FixpointNotNeeded
+}
+
+// imports is the import lines of text, their leading space dropped.
+func imports(text string) []string {
+	let mut out = []string{}
+	for line in strings.Split(text, "\n") {
+		let t = strings.TrimSpace(line)
+		if strings.HasPrefix(t, "import ") || strings.HasPrefix(t, "import\t") {
+			out = out.Append(t)
+		}
+	}
+	out
+}

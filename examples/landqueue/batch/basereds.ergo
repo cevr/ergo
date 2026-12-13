@@ -1,0 +1,259 @@
+// Package batch is the queue's batch verifier: one merged tree of many
+// heads, the tool built once, each unit's done.cmd, the shared steps and
+// every distinct accept line run once, and a red step judged by name
+// against the base in a second workspace made only when a red names its
+// failures. It prints UNIT <unit> <head> GREEN|RED|HELD for each head
+// (myrunC.sh, base-lane.sh, base-reds.sh, batch-acceptC.sh, run-skip.sh
+// and needs-fixpoint.sh of the sh queue).
+
+import landqueue/queue
+import option
+import slices
+import strings
+
+// GoTest is the log of a go test: its names are the top-level --- FAIL
+// lines' tests.
+type GoTest {}
+
+// Residue is the log of scripts/residue: its names are the rules of its
+// "Rule: finding" lines, once the run says "residue: N of M rules".
+type Residue {}
+
+// LogKind is how a step's log names its failures.
+type LogKind = GoTest | Residue
+
+// Names is the failing names of log, sorted, each once (base-reds.sh:15-21).
+func Names(k LogKind, log string) []string {
+	let mut names = Map[string, bool]{}
+	match k {
+	case GoTest:
+		for line in strings.Split(log, "\n") {
+			if strings.HasPrefix(line, "--- FAIL") {
+				let f = strings.Fields(line)
+				if f.Len() >= 3 {
+					names[f[2]] = true
+				}
+			}
+		}
+	case Residue:
+		if !finished(log) {
+			return []string{}
+		}
+		for line in strings.Split(log, "\n") {
+			let rule = ruleOf(line)
+			if rule != "" {
+				names[rule] = true
+			}
+		}
+	}
+	let mut out = []string{}
+	for n, _ in names {
+		out = out.Append(n)
+	}
+	slices.Sort(out)
+}
+
+// finished is whether a residue log ends its run with "residue: N of M rules ".
+func finished(log string) bool {
+	for line in strings.Split(log, "\n") {
+		let f = strings.Fields(line)
+		if strings.HasPrefix(line, "residue: ") && f.Len() >= 5 && digits(f[1]) && f[2] == "of" && digits(f[3]) && f[4] == "rules" {
+			return true
+		}
+	}
+	false
+}
+
+// ruleOf is the rule a "Rule: finding" line names: a capital, then
+// letters and digits, then ": "; "" for any other line.
+func ruleOf(line string) string {
+	let at = strings.Index(line, ": ")
+	if at < 1 {
+		return ""
+	}
+	let name = strings.Slice(line, 0, at)
+	let first = strings.Slice(name, 0, 1)
+	if first < "A" || first > "Z" {
+		return ""
+	}
+	for c in strings.Split(name, "") {
+		if !((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9")) {
+			return ""
+		}
+	}
+	name
+}
+
+func digits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for c in strings.Split(s, "") {
+		if c < "0" || c > "9" {
+			return false
+		}
+	}
+	true
+}
+
+// HeadLogOf is what a red step's head log holds: an empty log, a run its
+// deadline stopped, a build or setup failure, a panic or fatal error
+// (a go test timeout is a panic), or test failures (base-reds.sh:23-26).
+func HeadLogOf(log string, timedOut bool) queue.HeadLog {
+	if strings.TrimSpace(log) == "" {
+		return queue.LogEmpty
+	}
+	if timedOut {
+		return queue.LogTimeout
+	}
+	if strings.Contains(log, "[build failed]") || strings.Contains(log, "[setup failed]") {
+		return queue.LogBuildFailure
+	}
+	for line in strings.Split(log, "\n") {
+		if strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ") {
+			return queue.LogPanic
+		}
+	}
+	queue.LogTestFailures
+}
+
+// Judgement is a red step's verdict, the names its head log fails, and
+// those the base log does not.
+type Judgement { Verdict queue.StepVerdict, Names []string, New []string, Why string }
+
+// Judge is a red step's verdict (queue.ClassifyRed): head is its log at
+// the head, base its log at the base (None when it was not run there).
+// A go test of one package (pkg, its import path) must also give exactly
+// one verdict line of pkg at the head (judge-go.sh), else no failure of
+// it is known at the base.
+func Judge(k LogKind, head string, timedOut bool, base option.Option[string], pkg string) Judgement {
+	let log = HeadLogOf(head, timedOut)
+	let names = Names(k, head)
+	let named = if names.Len() == 0 { queue.NamesNone } else { queue.NamesSome }
+	let mut news = []string{}
+	let at queue.AtBaseState = match base {
+	case option.Some[string] as b:
+		let have = Names(k, b.Value)
+		for n in names {
+			if !slices.Contains(have, n) {
+				news = news.Append(n)
+			}
+		}
+		if news.Len() == 0 { queue.AllAtBase } else { queue.SomeNew }
+	case option.None:
+		queue.BaseMissing
+	}
+	let v = queue.ClassifyRed(log, named, at)
+	if v == queue.StepKnownAtBase && pkg != "" && verdictLines(head, pkg) != 1 {
+		return Judgement{Verdict: queue.StepNewAtHead, Names: names, New: news, Why: "judge-go refuses: \(verdictLines(head, pkg)) verdict lines of \(pkg) (want 1)"}
+	}
+	let why = match log {
+	case queue.LogEmpty:
+		"the head log is missing or empty"
+	case queue.LogTimeout:
+		"stopped at its deadline"
+	case queue.LogBuildFailure | queue.LogPanic:
+		"a build failure, panic or timeout"
+	case queue.LogTestFailures:
+		if names.Len() == 0 { "no failing name" } else if at == queue.BaseMissing { "not run at the base" } else { "" }
+	}
+	Judgement{Verdict: v, Names: names, New: news, Why: why}
+}
+
+// verdictLines is the count of "ok PKG" and "FAIL PKG" lines of log.
+func verdictLines(log string, pkg string) int {
+	let mut n = 0
+	for line in strings.Split(log, "\n") {
+		let f = strings.Fields(line)
+		if f.Len() >= 2 && (f[0] == "ok" || f[0] == "FAIL") && f[1] == pkg {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// Said is the line a judgement prints for the step label.
+func Said(label string, j Judgement) string {
+	match j.Verdict {
+	case queue.StepKnownAtBase:
+		"KNOWN AT BASE \(label): \(strings.Join(j.Names, " "))"
+	case queue.StepNewAtHead:
+		if j.Why != "" { "NEW AT HEAD \(label): \(j.Why)" } else { "NEW AT HEAD \(label): \(strings.Join(j.New, " ")) (green at the base)" }
+	case queue.StepUnnamedRed:
+		"UNNAMED RED \(label): \(j.Why): never subtracted"
+	case queue.StepPass:
+		"PASS \(label)"
+	}
+}
+
+// BaseRedsSubtractsOnlyWhenAllNamedFailuresMatchBase: a red step is known
+// at the base exactly when its head log has no crash (empty, stopped at
+// its deadline, a build failure, a panic or fatal error), names a failure
+// (a residue log only once its run finished), and every name it fails
+// fails in the base log too; a crash or a log that names nothing is an
+// unnamed red, and a name the base does not fail is new at the head.
+law BaseRedsSubtractsOnlyWhenAllNamedFailuresMatchBase(head []int, base []int, residue bool, crash int, finishedRun bool) {
+	let k LogKind = if residue { Residue } else { GoTest }
+	let c = ((crash % 6) + 6) % 6
+	let hn = drawn(head)
+	let bn = drawn(base)
+	let done = !residue || finishedRun
+	let headLog = if c == 5 { "" } else { logOf(k, hn, done) + crashLine(c) }
+	let j = Judge(k, headLog, c == 4, option.Some[string]{Value: logOf(k, bn, true)}, "")
+	let crashed = c != 0
+	let named = done && hn.Len() > 0
+	let mut allAt = true
+	for n in hn {
+		allAt = allAt && slices.Contains(bn, n)
+	}
+	let known = !crashed && named && allAt
+	let unnamed = crashed || !named
+	let said = Said("step", j)
+	(j.Verdict == queue.StepKnownAtBase) == known && (j.Verdict == queue.StepUnnamedRed) == unnamed && j.Verdict != queue.StepPass && strings.HasPrefix(said, "KNOWN AT BASE") == known
+}
+
+// drawn is a small set of test names, so head and base share some.
+func drawn(ns []int) []string {
+	let mut out = []string{}
+	for n in ns {
+		let name = "TestLq\(((n % 5) + 5) % 5)"
+		if !slices.Contains(out, name) {
+			out = out.Append(name)
+		}
+	}
+	out
+}
+
+// logOf is a log of kind k failing names; a residue log says its run
+// finished when done.
+func logOf(k LogKind, names []string, done bool) string {
+	let mut text = ""
+	match k {
+	case GoTest:
+		text = "=== RUN TestOther\n--- PASS: TestOther (0.00s)\n"
+		for n in names {
+			text = text + "=== RUN \(n)\n--- FAIL: \(n) (0.01s)\n    x_test.go:9: wrong\n"
+		}
+		text = text + "FAIL\n"
+	case Residue:
+		for n in names {
+			text = text + "\(n): internal/x/y.go:3: a finding\n"
+		}
+		if done {
+			text = text + "residue: 12 of 12 rules ran\n"
+		}
+	}
+	text
+}
+
+func crashLine(c int) string {
+	if c == 1 {
+		"FAIL\tgithub.com/cevr/ergo/x [build failed]\n"
+	} else if c == 2 {
+		"panic: test timed out after 10m0s\n"
+	} else if c == 3 {
+		"fatal error: out of memory\n"
+	} else {
+		""
+	}
+}
