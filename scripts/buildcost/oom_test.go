@@ -237,3 +237,65 @@ func TestOOMRatioRefusesMismatchedUnitsAndMeasuresChildRSS(t *testing.T) {
 		t.Errorf("%s peak RSS %d KiB: the Go parent's >=24 MiB peak is in the child's number", tiny, run.MaxRSSKiB)
 	}
 }
+
+// TestOOMWorkloadReadsStdin is the OOM table's workload-stdin and header law:
+// -stdin feeds the file to every run of the workload on both routes (opened
+// fresh per run, not shared across rounds, and never fed to startupCell), the
+// table's header names the -args and -stdin it ran, and a run cell whose least
+// instructions are within startup's is marked "workload ~ startup".
+//
+// A Go test because scripts/buildcost is a Go harness measuring commands with
+// opcount and shell-script test fixtures (fakeScript) in process; an Ergo test
+// cannot exercise oomMeasure or oomExecute directly.
+//
+// It alone kills buildcost-oom-stdin-dropped.
+func TestOOMWorkloadReadsStdin(t *testing.T) {
+	stdinPath := filepath.Join(t.TempDir(), "input.bin")
+	const wantBytes = "workload-stdin-bytes"
+	if err := os.WriteFile(stdinPath, []byte(wantBytes), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	program := fakeScript(t, "program", "#!/bin/sh\ngot=$(cat; printf '.')\nif [ \"$got\" != \""+wantBytes+".\" ]; then\n  exit 3\nfi\necho ok\n")
+	t.Setenv("OOM_FAKE_PROGRAM", program)
+
+	mod := fakeModule(t)
+	table, err := oomMeasure(runner{work: t.TempDir(), ergo: fakeErgo(t)}, oomOptions{
+		Subject: mod,
+		NB2Bin:  fakeNative(t),
+		Args:    []string{"decode", "10"},
+		Stdin:   stdinPath,
+		Rounds:  2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := oomRowOf(t, table, oomRun)
+	if row.Go.Refused != "" || row.Go.Missing != "" || row.Go.Value == nil {
+		t.Errorf("row %d Go: %+v, want a measured count (not refused or incomplete)", oomRun, row.Go)
+	}
+	if row.Native.Refused != "" || row.Native.Missing != "" || row.Native.Value == nil {
+		t.Errorf("row %d Native: %+v, want a measured count (not refused or incomplete)", oomRun, row.Native)
+	}
+	rendered := table.render()
+	if !strings.Contains(rendered, "-args") || !strings.Contains(rendered, "decode 10") {
+		t.Errorf("table header missing -args:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, "-stdin") || !strings.Contains(rendered, stdinPath) {
+		t.Errorf("table header missing -stdin:\n%s", rendered)
+	}
+
+	if !withinStartup(measuredCell(1000, "instructions"), measuredCell(1000, "instructions")) {
+		t.Errorf("withinStartup(1000, 1000) = false, want true")
+	}
+	if !withinStartup(measuredCell(1040, "instructions"), measuredCell(1000, "instructions")) {
+		t.Errorf("withinStartup(1040, 1000) = false, want true")
+	}
+	if withinStartup(measuredCell(2000, "instructions"), measuredCell(1000, "instructions")) {
+		t.Errorf("withinStartup(2000, 1000) = true, want false")
+	}
+	c := measuredCell(1234, "instructions")
+	c.Note = "workload ~ startup"
+	if got := c.text(); got != "1,234 (workload ~ startup)" {
+		t.Errorf("cell text with note = %q, want 1,234 (workload ~ startup)", got)
+	}
+}

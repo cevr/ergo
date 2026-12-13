@@ -264,9 +264,11 @@ kept = { text = table.concat(bytes), utf = "h\u{e9}llo \u{1F600}", integer = 42,
   buf = buffer.fromstring("raw\0"), empty = buffer.create(0), v = vector.create(1, 2, 3), vw = vector.create(0 / 0, -0, math.huge),
   a = shared, b = shared, ring = ring }
 kept.self = kept
-local up = {} fn = function() return up end
+local up = { "up" } kept.fn = function() return up end
+kept.meta = setmetatable({}, { __index = { z = 9 } })
+fn = string.gmatch("ab", ".")
 co = coroutine.create(function() end)
-meta = setmetatable({}, {})
+meta = newproxy()
 deep = {} local t = deep for i = 1, 200 do t[1] = {} t = t[1] end
 big = string.rep("x", 16 * 1024 * 1024 + 1)
 h = tools.start.echo({ n = 1 })`
@@ -292,6 +294,8 @@ var keptChecks = []string{
 	"kept.self == kept",
 	`kept.ring.next.next == kept.ring and kept.ring.next.name == "two"`,
 	"getmetatable(kept) == nil",
+	`kept.fn()[1] == "up"`,
+	"kept.meta.z == 9 and rawget(kept.meta, \"z\") == nil",
 	"tools.await(h) == 1 and tools.all({ h })[1] == 1",
 }
 
@@ -301,9 +305,9 @@ var keptChecks = []string{
 // restores what it stored (each value through a JSON decode and encode, as a
 // host keeps it) and a cell there reads each value back, the identity of a
 // table held twice and a cycle included, and a settled call handle gives its
-// value again; a function, a thread, a userdata-free table with a metatable,
-// a value nested too deep and one too large are named omitted with their
-// reasons; and a cell's end carries every
+// value again, a closure and a table with a metatable of its own work again;
+// a C closure with state of its own, a thread, a userdata, a value nested too
+// deep and one too large are named omitted with their reasons; and a cell's end carries every
 // value it returned. The worker's decisions are the laws of
 // modules/atlas/kernel/worker on its scripted VM; no in-process check reaches
 // the encoder, which is C++ behind the static link.

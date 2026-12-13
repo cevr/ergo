@@ -52,6 +52,19 @@
       "anchor": {
         "tests": ["compiler/budget:TestOpcountClassifyAndReceipt"]
       }
+    },
+    {
+      "name": "budget-store-release-keeps-the-entry",
+      "origin": "wf10 SELFHOST-BUDGET-RUNS-A-COMMAND-UNDER-ITS-BUDGET-P1",
+      "file": "compiler/budget/store.ergo",
+      "decl": "Release",
+      "from": "\tRemove(&st, rules, g.ID)",
+      "to": "\tRemove(&st, rules, \"\")",
+      "rule": "Release must remove the grant's entry from the persisted state; keeping it strands the grant's cores and memory with no holder.",
+      "killers": ["compiler/budget:law:TakeThenReleaseLeavesTheStateAsItWas"],
+      "anchor": {
+        "tests": ["compiler/budget:law:TakeThenReleaseLeavesTheStateAsItWas"]
+      }
     }
   ]
 }

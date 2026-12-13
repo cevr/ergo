@@ -94,6 +94,16 @@ law MoveThenMoveBackRestores(shapes []Shape, layers []int, pick []int, want Poin
 	Order(back) == Order(pic) && cellSets(back.Grid) == cellSets(pic.Grid)
 }
 
+// MovedShapeIsFoundWhereItNowIs: a shape moved by a delta is found by
+// Top at its new place and no longer at its old one, so the grid moves
+// with the shape and does not keep it in the old cells.
+law MovedShapeIsFoundWhereItNowIs(move Point) {
+	let step = Point{X: 100 + ((move.X%100)+100)%100, Y: 100 + ((move.Y%100)+100)%100}
+	let (pic, id) = Add(Empty(), 0, Rect{At: Point{X: 0, Y: 0}, W: 10, H: 10})
+	let moved = Move(pic, []int{id}, step)
+	Top(moved, Point{X: step.X + 5, Y: step.Y + 5}) == option.Some[int]{Value: id} && Top(moved, Point{X: 5, Y: 5}) == option.None
+}
+
 // cellSets is g's cells with each cell's ids in order.
 func cellSets(g Grid) Map[int, []int] {
 	let mut out = Map[int, []int]{}
@@ -143,6 +153,15 @@ func topOf(d Picture, ids []int, p Point) option.Option[int] {
 	}
 }
 
+// LaterShapeOnSameLayerIsOnTop: of two shapes on one layer hit at one
+// point, the later one (the higher id) is on top.
+law LaterShapeOnSameLayerIsOnTop(layer int) {
+	let l = ((layer % Layers) + Layers) % Layers
+	let (one, _) = Add(Empty(), l, Rect{At: Point{X: 0, Y: 0}, W: 10, H: 10})
+	let (pic, later) = Add(one, l, Rect{At: Point{X: 0, Y: 0}, W: 10, H: 10})
+	Top(pic, Point{X: 5, Y: 5}) == option.Some[int]{Value: later}
+}
+
 // Order is the shapes in paint order: by layer, then by id.
 func Order(d Picture) []Placed {
 	let mut out = []Placed{}
@@ -166,4 +185,14 @@ func Within(d Picture, b Box) []int {
 		}
 	}
 	slices.Sort(out)
+}
+
+// BandSelectsOnlyWhatItWhollyContains: Within(band) is the shapes whose
+// box the band holds whole; a shape the band only touches is not selected.
+law BandSelectsOnlyWhatItWhollyContains(at Point) {
+	let lo = Point{X: ((at.X % 100) + 100) % 100, Y: ((at.Y % 100) + 100) % 100}
+	let band = Box{Lo: lo, Hi: Point{X: lo.X + 20, Y: lo.Y + 20}}
+	let (one, inside) = Add(Empty(), 0, Rect{At: lo, W: 10, H: 10})
+	let (pic, _) = Add(one, 0, Rect{At: Point{X: lo.X + 15, Y: lo.Y + 15}, W: 10, H: 10})
+	Within(pic, band) == []int{inside}
 }

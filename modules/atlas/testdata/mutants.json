@@ -5284,8 +5284,8 @@
       "name": "atlas-kernel-snapshot-table-held-twice-copied",
       "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "        out += \"],\\\"id\\\":\" + std::to_string(id) + \",\\\"t\\\":\\\"table\\\"}\";\n        return true;\n",
-      "to": "        out += \"],\\\"id\\\":\" + std::to_string(id) + \",\\\"t\\\":\\\"table\\\"}\";\n        ids.erase(ptr);\n        return true;\n",
+      "from": "        if (lua_getreadonly(L, idx)) out += \",\\\"ro\\\":true\";\n",
+      "to": "        if (lua_getreadonly(L, idx)) out += \",\\\"ro\\\":true\";\n        ids.erase(ptr);\n",
       "rule": "A table held twice in one binding is encoded once and then as a ref, so the restore gives back one table, not two.",
       "anchor": {
         "tests": [
@@ -5316,9 +5316,9 @@
       "name": "atlas-kernel-snapshot-function-stored",
       "origin": "ATLAS-KERNEL-LUAU-WORKER-SNAPSHOT-AND-VALUES",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "            case LUA_TFUNCTION:\n                why = \"function\";\n                return false;\n",
-      "to": "            case LUA_TFUNCTION:\n                out += \"null\";\n                return true;\n",
-      "rule": "A global holding a function is omitted with the reason function, never stored.",
+      "from": "        if (lua_iscfunction(L, idx)) { why = \"function\"; return false; }\n",
+      "to": "        if (lua_iscfunction(L, idx)) { out += \"null\"; return true; }\n",
+      "rule": "A function that is neither a built-in nor a Luau closure (a C closure with state of its own, such as string.gmatch's iterator) is omitted with the reason function, never stored.",
       "anchor": {
         "tests": [
           "internal/experimental/kernelprobe:TestWorkerSnapshotRestoresEveryDataKind"
@@ -5910,8 +5910,8 @@
       "name": "atlas-kernel-held-handle-is-unsupported-data",
       "origin": "ATLAS-KERNEL-HELD-CALL-FAILS-WITH-ITS-HANDLE",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "            if (!call) {\n",
-      "to": "            if (true) {\n",
+      "from": "            user_mt = !call;\n",
+      "to": "            if (true) { why = \"unsupported\"; return false; }\n",
       "rule": "A snapshot stores a held call's handle (CallHandle) as its data; a restore gives the data without the methods.",
       "anchor": {
         "tests": [
@@ -6016,6 +6016,54 @@
       },
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerFunctionsReturnAfterARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-closure-shared-upvalue-split",
+      "origin": "ATLAS-KERNEL-CLOSURES-AND-METATABLES-SURVIVE-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "            if (ttisupval(r)) {\n",
+      "to": "            if (false) {\n",
+      "rule": "Closures that share one mutable local are stored with one upvalue, so after a restart they still share it.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerClosuresAndMetatablesSurviveARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerClosuresAndMetatablesSurviveARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-closure-metatable-dropped",
+      "origin": "ATLAS-KERNEL-CLOSURES-AND-METATABLES-SURVIVE-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        if (user_mt) {\n            out += \",\\\"mt\\\":\";\n",
+      "to": "        if (false) {\n            out += \",\\\"mt\\\":\";\n",
+      "rule": "A table with a metatable of its own is stored with it, so a class instance keeps its methods and getters after a restart.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerClosuresAndMetatablesSurviveARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerClosuresAndMetatablesSurviveARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-closure-resnapshot-forgets-chunk",
+      "origin": "ATLAS-KERNEL-CLOSURES-AND-METATABLES-SURVIVE-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        tag_chunk(L, s, -1, src);\n        s->restore_chunks[src] = lua_ref(L, -1);\n",
+      "to": "        s->restore_chunks[src] = lua_ref(L, -1);\n",
+      "rule": "A restored closure keeps its chunk's source, so the restored session stores it again.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerClosuresAndMetatablesSurviveARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerClosuresAndMetatablesSurviveARestart"
       ]
     },
     {
