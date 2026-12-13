@@ -342,14 +342,14 @@
       "file": "std/fs/trees.ergo",
       "from": "\t\t\tlet q = filepath.Join([]string{p, names[i]})\n",
       "to": "\t\t\tlet q = filepath.Join([]string{p, names[len(names)-1-i]})\n",
-      "rule": "fs.Walk visits a directory's entries in ReadDir's order, depth first, as the recursive walk does (test WalkVisitsEntriesInOrder).",
+      "rule": "fs.Walk visits a directory's entries in ReadDir's order, depth first, as the recursive walk does (law WalkIsTheRecursiveWalk).",
       "anchor": {
         "tests": [
-          "std/fs:WalkVisitsEntriesInOrder"
+          "std/fstest:law:WalkIsTheRecursiveWalk"
         ]
       },
       "killers": [
-        "std/fs:WalkVisitsEntriesInOrder"
+        "std/fstest:law:WalkIsTheRecursiveWalk"
       ]
     }
   ]

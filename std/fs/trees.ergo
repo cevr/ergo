@@ -78,18 +78,6 @@ test WalkListsALinkOnce {
 	}
 }
 
-// WalkVisitsEntriesInOrder: a walk visits each directory's entries in
-// ReadDir's order, depth first: t, then a, then b and b's x, then c.
-test WalkVisitsEntriesInOrder {
-	with onTestDisk {
-		try Writes.MkdirAll("t/b")
-		try Writes.WriteFile("t/a", "x")
-		try Writes.WriteFile("t/b/x", "x")
-		try Writes.WriteFile("t/c", "x")
-		assert try Walk("t") == []string{"t", "t/a", "t/b", "t/b/x", "t/c"}
-	}
-}
-
 // IsDir reports whether a directory is at path, following a symbolic
 // link (Stat): nothing there, or a path Files cannot read, is false.
 func IsDir(path string) bool needs Files {
@@ -153,6 +141,111 @@ test RemoveAllKeepsWhatALinkLeadsTo {
 		try RemoveAll("gone")
 		assert try Files.ReadFile("keep/f") == "x"
 		assert try Files.ReadDir(".") == []string{"keep"}
+	}
+}
+
+// The confined Host acts on a link itself at the last element of a path,
+// as Go's Lstat, Remove and Rename do, and still confines: the directory
+// above is resolved and refused when it leads out, and an operation that
+// follows (ReadDir, ReadFile) through a kept link that leads out is
+// refused.
+
+// RemoveOfALinkKeepsItsTarget: Remove of a link removes the link, never
+// what it leads to.
+test RemoveOfALinkKeepsItsTarget {
+	with onLinkDisk {
+		try Writes.MkdirAll("keep")
+		try Writes.WriteFile("keep/f", "x")
+		try linker.plant("keep", "l")
+		try Writes.Remove("l")
+		assert try Files.ReadFile("keep/f") == "x"
+		assert try Files.ReadDir(".") == []string{"keep"}
+	}
+}
+
+// RenameOfALinkMovesTheLink: Rename of a link moves the link itself, so
+// the target stays and the moved name still leads to it.
+test RenameOfALinkMovesTheLink {
+	with onLinkDisk {
+		try Writes.MkdirAll("keep")
+		try Writes.WriteFile("keep/f", "x")
+		try linker.plant("keep", "l")
+		try Writes.Rename("l", "m")
+		assert try Files.ReadDir(".") == []string{"keep", "m"}
+		assert try Files.ReadDir("keep") == []string{"f"}
+		let moved = try Files.Lstat("m")
+		assert !moved.Dir
+		assert try Files.ReadFile("m/f") == "x"
+	}
+}
+
+// LstatOfALinkUpIsTheLink: Lstat of t/d/up (to ..) is the link, while
+// Stat follows it to a directory.
+test LstatOfALinkUpIsTheLink {
+	with onLinkDisk {
+		try Writes.MkdirAll("t/d")
+		try linker.plant("..", "t/d/up")
+		let l = try Files.Lstat("t/d/up")
+		let s = try Files.Stat("t/d/up")
+		assert !l.Dir && s.Dir
+	}
+}
+
+// LstatOfALinkOutIsTheLink: Lstat of a link out of the folder is the
+// link itself, never Dir.
+test LstatOfALinkOutIsTheLink {
+	with onLinkDisk {
+		try linker.plant("..", "out")
+		let l = try Files.Lstat("out")
+		assert !l.Dir
+	}
+}
+
+// LstatBelowALinkOutIsDenied: the directory above still confines, so
+// Lstat below a link that leads out is Denied.
+test LstatBelowALinkOutIsDenied {
+	with onLinkDisk {
+		try linker.plant("..", "out")
+		let _ = Files.Lstat("out/x") catch {
+		case Denied:
+			return
+		case NotFound, Failed:
+			assert false
+			return
+		}
+		assert false
+	}
+}
+
+// RemoveBelowALinkOutIsDenied: Remove below a link that leads out is
+// Denied, as Lstat below it is.
+test RemoveBelowALinkOutIsDenied {
+	with onLinkDisk {
+		try linker.plant("..", "out")
+		Writes.Remove("out/x") catch {
+		case Denied:
+			return
+		case NotFound, Failed:
+			assert false
+			return
+		}
+		assert false
+	}
+}
+
+// ReadDirThroughALinkOutIsDenied: an operation that follows, ReadDir
+// through a link that leads out, is Denied.
+test ReadDirThroughALinkOutIsDenied {
+	with onLinkDisk {
+		try linker.plant("..", "out")
+		let _ = Files.ReadDir("out") catch {
+		case Denied:
+			return
+		case NotFound, Failed:
+			assert false
+			return
+		}
+		assert false
 	}
 }
 
