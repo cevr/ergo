@@ -245,7 +245,6 @@ fs Entries.EntryAgreesWithLstat	TestStdFSEntryLawsRun
 fs Root.LeavingEscapes	TestFSRootTreeAgreesWithHost
 fs ScanBufferResetClearsState	TestStdFSScanLawsRun
 fs Scans.ScanAgreesWithReadDir	TestStdFSScanLawsRun
-fs testStdCheck.TestStdConfinesToStdAndRefusesEscape	none
 fstest Confined.EachCaseStartsEmpty	TestFSConfinedLaws
 fstest Confined.InsideIsWritten	TestFSConfinedLaws
 fstest Confined.OutsideIsDenied	TestFSConfinedLaws

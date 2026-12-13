@@ -2213,6 +2213,49 @@ func Main(argc int) string {
 `
 }
 
+// The std prelude BuiltinDecodeWireOmittableAndNullableAgree mounts: the
+// decode law's prelude with the Reader operations an untyped value reads
+// by (TakeNull, Peek, Number) and the kinds Peek gives.
+let builtinDecodeBareStdPrelude = `// law-exempt: a law over Reader alone has no events to read.
+type Reader {
+	mut TakeNull() bool,
+	mut Peek() WireKind,
+	mut Number() string fails WireWrongKind,
+	mut Path() string,
+	mut Bool() bool fails WireWrongKind,
+	mut Int() int64 fails WireWrongKind,
+	mut Uint() uint64 fails WireWrongKind,
+	mut Float() float64 fails WireWrongKind,
+	mut String() string fails WireWrongKind,
+	mut BeginList() fails WireWrongKind,
+	mut BeginObject() fails WireWrongKind,
+	mut Tag() string fails WireMissingField,
+	mut More() bool,
+	mut Key() string,
+	mut Skip(),
+	mut End(),
+}
+
+type WireWrongKind { Path string, Want string }
+
+type WireNull {}
+type WireBool {}
+type WireNumber {}
+type WireString {}
+type WireList {}
+type WireObject {}
+type WireEnd {}
+type WireKind = WireNull | WireBool | WireNumber | WireString | WireList | WireObject | WireEnd
+
+type WireMissingField { Path string, Field string }
+
+type WireUnknownTag { Path string, Tag string }
+
+func wireWrongKind(e WireWrongKind) fails WireWrongKind          { e }
+func wireMissingField(e WireMissingField) fails WireMissingField { e }
+func wireUnknownTag(e WireUnknownTag) fails WireUnknownTag       { e }
+`
+
 // builtinDecodeBareSource is BuiltinDecodeWireBareValueAgrees's program:
 // std/json's own Value, decoded from the events of case c by a Reader
 // over an event list through jdecode, whose row names json.Malformed
