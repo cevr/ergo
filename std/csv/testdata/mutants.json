@@ -125,6 +125,18 @@
       "killers": [
         "std/csv:law:ScanAgreesWithGo"
       ]
+    },
+    {
+      "name": "csv-format-has-leading-space-is-not-quoted",
+      "origin": "wf10 STD-CSV-FORMAT-HAS-AN-ERGO-ROW",
+      "file": "std/csv/native.ergo",
+      "decl": "fieldNeedsQuotes",
+      "from": "\tutf8.IsSpace(utf8.DecodeRuneInString(field).Rune)",
+      "to": "\tutf8.IsSpace('a')",
+      "rule": "A field that starts with a white space rune is quoted.",
+      "killers": [
+        "std/csv:law:FormatAgreesWithGo"
+      ]
     }
   ]
 }

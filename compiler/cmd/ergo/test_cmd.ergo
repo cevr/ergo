@@ -409,6 +409,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 	let (evalProg0, compileErrs) = eval.CompileProgram(loaded)
 	let mut evalProg = evalProg0
 	let evalSel = testexec.EvalSelection{Law: opts.Law, Run: opts.Run}
+	let evalPats = testexec.EvalPatterns{Filter: opts.Filter, Skip: opts.Skip, SkipLaw: opts.SkipLaw}
 	let casesPath = filepath.Join([]string{pkgStore.Root, "ergo.cases"})
 	let mut outcomes = []testexec.PackageOutcome{}
 	for idx, tid in selectedTargetIDs {
@@ -446,13 +447,13 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 				io.Stderr.Eprintln("ergo test: evaluator compiled " + pkgPath + ": " + eval.KindsCompiled(evalProg, uint32(at)))
 			}
 		}
-		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel)
+		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel, evalPats)
 		let (stored, badStored) = storedCasesOf(casesPath, pkgPath, want)
 		if badStored != "" {
 			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", badStored)))
 			continue
 		}
-		let a = testexec.EvaluatePackage(&evalProg, pkgPath, want, evalSel, effSeed, source, stored) catch {
+		let a = testexec.EvaluatePackage(&evalProg, pkgPath, want, evalSel, evalPats, effSeed, source, stored) catch {
 		case testexec.Undecided as u:
 			outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
 			continue
@@ -484,15 +485,6 @@ func compiledTierFlag(opts TestOptions) string {
 	if opts.Emitted {
 		return "--emitted"
 	}
-	if opts.SkipLaw != "" {
-		return "--skip-law"
-	}
-	if opts.Filter != "" {
-		return "--filter"
-	}
-	if opts.Skip != "" {
-		return "--skip"
-	}
 	if opts.Debug {
 		return "--debug"
 	}
@@ -514,11 +506,11 @@ func compiledTierFlag(opts TestOptions) string {
 	""
 }
 
-func declaredVerdictNames(obs testexec.ObligationStore, pkgID uint32, sel testexec.EvalSelection) []string {
+func declaredVerdictNames(obs testexec.ObligationStore, pkgID uint32, sel testexec.EvalSelection, pats testexec.EvalPatterns) []string {
 	let mut out = []string{}
 	for id in testexec.PackageObligationIDs(obs, pkgID) {
 		let name = testexec.LabelAt(obs, id)
-		if testexec.SelectsLine(sel, name) {
+		if testexec.SelectsLine(sel, pats, name) {
 			out = out.Append(name)
 		}
 	}
@@ -807,4 +799,89 @@ test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 
 	let (codeUnmatched, _, _) = runTestIn(mem, []string{"./pkg", "--filter", "Nope"})
 	assert codeUnmatched == 1
+}
+
+// runTestDispatchIn runs one ergo command through Dispatch in memory workDir
+// /ws, returning its exit and standard output and error.
+func runTestDispatchIn(mem fstest.Memory, args []string) (int, string, string) {
+	let out = io.NewRecorder()
+	let errs = io.NewRecorder()
+	let code = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: out,
+		io.Stderr: errs,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch(args, "/ws", []string{})
+	}
+	(code, out.Text(), errs.Text())
+}
+
+// okVerdictNames is the name of each passing verdict line of out, the
+// "(evaluated)"/"(proved: ...)" suffix dropped.
+func okVerdictNames(out string) []string {
+	let mut names = []string{}
+	for line in strings.Split(out, "\n") {
+		if !strings.HasPrefix(line, "ok ") {
+			continue
+		}
+		let mut name = line[3:line.Len()]
+		let sp = strings.Index(name, " (")
+		if sp >= 0 {
+			name = name[0:sp]
+		}
+		names = names.Append(name)
+	}
+	names
+}
+
+// FilterFlagsSelectWhatTheEvaluatorRuns: -k, --skip and --skip-law select the
+// tests and laws the evaluator runs, by a regular-expression match in the
+// qualified title or the "test Name"/"law Title" selection string (an exact
+// title also selects), and the run exits 0 with exactly the selected verdict
+// lines. --skip-law never skips a test.
+law FilterFlagsSelectWhatTheEvaluatorRuns(pick uint8) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/pkg/p.ergo", "test Alpha {\n\tassert 1 == 1\n}\n\ntest Beta {\n\tassert 2 == 2\n}\n\nlaw Gamma(x bool) {\n\tx == x\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let names = []string{"Alpha", "Beta", "Gamma"}
+	let name = names[int(pick)%names.Len()]
+	let one = if name == "Gamma" { []string{"law Gamma"} } else { []string{name} }
+	let without = if name == "Alpha" {
+		[]string{"Beta", "law Gamma"}
+	} else if name == "Beta" {
+		[]string{"Alpha", "law Gamma"}
+	} else {
+		[]string{"Alpha", "Beta"}
+	}
+	let skipLaw = if name == "Gamma" { without } else { []string{"Alpha", "Beta", "law Gamma"} }
+	let cases = [][]string{
+		[]string{"test", "./pkg", "-k", name},
+		[]string{"test", "./pkg", "--skip", name},
+		[]string{"test", "./pkg", "--skip-law", name},
+	}
+	let want = [][]string{one, without, skipLaw}
+	let mut i = 0
+	for args in cases {
+		let (code, out, _) = runTestDispatchIn(mem, args)
+		if code != 0 {
+			return false
+		}
+		if strings.Join(okVerdictNames(out), ",") != strings.Join(want[i], ",") {
+			return false
+		}
+		i = i + 1
+	}
+	true
 }

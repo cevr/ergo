@@ -6,5 +6,6 @@ host	123
 language	12
 library	76
 oracle	23
-provider	108
+# provider 108 -> 110 in Landing 518: actor.wideGet and actor.widePush (STD-ACTOR-HOLD-AND-NO-TIMER-HAVE-ROWS) are the Go-route twins of the native hold body's per-task store, deleted with the Go route (NB-7b); it falls to 104 when std has one per-task store (unit STD-TASK-STORE-HAS-ONE-HOME, owed).
+provider	112
 type	129

@@ -39758,7 +39758,7 @@ func (s *json__scan) str(env *ergo__Env) json__tok {
 				}
 			}
 			if (v_23 >= int(56448)) && (v_23 <= int(56575)) {
-				(&v_4).WriteByte_(ergo.Narrow[uint8, int]((v_23 - int(56320)), "byte", "std/json/stream.ergo:725:17"))
+				(&v_4).WriteByte_(ergo.Narrow[uint8, int]((v_23 - int(56320)), "byte", "std/json/stream.ergo:760:17"))
 			} else {
 				if (v_23 >= int(55296)) && (v_23 < int(57344)) {
 					t_10 := &v_4
@@ -39766,7 +39766,7 @@ func (s *json__scan) str(env *ergo__Env) json__tok {
 					(t_10).WriteString(v_28)
 				} else {
 					t_11 := &v_4
-					v_29 := utf8__RuneText_1(ergo.Narrow[int32, int](v_23, "rune", "std/json/stream.ergo:729:33"))
+					v_29 := utf8__RuneText_1(ergo.Narrow[int32, int](v_23, "rune", "std/json/stream.ergo:764:33"))
 					(t_11).WriteString(v_29)
 				}
 			}
@@ -42615,30 +42615,31 @@ func fs__Bits(a fs__Access) int {
 
 func os__ErrnoText(e int) string {
 	var v string
-	if (string)(go__runtime.GOOS) == "darwin" {
-		v_1 := os__darwinErrnoText(e)
-		v = v_1
-	} else {
-		v_2 := os__linuxErrnoText(e)
+	v_1 := os__Current()
+	if v_1.OS == "darwin" {
+		v_2 := os__darwinErrnoText(e)
 		v = v_2
+	} else {
+		v_3 := os__linuxErrnoText(e)
+		v = v_3
 	}
 	var t string = v
 	if t == "" {
-		var v_3 string
+		var v_4 string
 		{
 			if e < int(0) {
-				v_4 := os__negDecimal(e)
-				v_3 = ("-" + v_4)
+				v_5 := os__negDecimal(e)
+				v_4 = ("-" + v_5)
 				goto inl
 			} else {
-				v_5 := os__negDecimal((int(0) - e))
-				v_3 = v_5
+				v_6 := os__negDecimal((int(0) - e))
+				v_4 = v_6
 				goto inl
 			}
 		}
 	inl:
 		_ = 0
-		return ("errno " + v_3)
+		return ("errno " + v_4)
 	} else {
 		return t
 	}
@@ -44190,6 +44191,10 @@ type fs__writeOps struct {
 	}, error)
 }
 
+func os__Current() os__Platform {
+	return os__Platform{OS: (string)(go__runtime.GOOS), Arch: (string)(go__runtime.GOARCH)}
+}
+
 func os__darwinErrnoText(e int) string {
 	switch e {
 	case int(1):
@@ -45401,6 +45406,11 @@ func strings__TrimRight(s string, cutset string) string {
 func filepath__Dir(path string) string {
 	r := go__path_sfilepath.Dir(path)
 	return r
+}
+
+type os__Platform struct {
+	OS   string
+	Arch string
 }
 
 func flag__spellings(f flag__Flag) struct {

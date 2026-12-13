@@ -18001,7 +18001,7 @@ func (s *json__scan) str(env *ergo__Env) json__tok {
 				}
 			}
 			if (v_23 >= int(56448)) && (v_23 <= int(56575)) {
-				(&v_4).WriteByte_(ergo.Narrow[uint8, int]((v_23 - int(56320)), "byte", "std/json/stream.ergo:725:17"))
+				(&v_4).WriteByte_(ergo.Narrow[uint8, int]((v_23 - int(56320)), "byte", "std/json/stream.ergo:760:17"))
 			} else {
 				if (v_23 >= int(55296)) && (v_23 < int(57344)) {
 					t_10 := &v_4
@@ -18009,7 +18009,7 @@ func (s *json__scan) str(env *ergo__Env) json__tok {
 					(t_10).WriteString(v_28)
 				} else {
 					t_11 := &v_4
-					v_29 := utf8__RuneText_1(ergo.Narrow[int32, int](v_23, "rune", "std/json/stream.ergo:729:33"))
+					v_29 := utf8__RuneText_1(ergo.Narrow[int32, int](v_23, "rune", "std/json/stream.ergo:764:33"))
 					(t_11).WriteString(v_29)
 				}
 			}

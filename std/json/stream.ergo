@@ -575,6 +575,41 @@ func digitRun(s mut scan) int {
 	}
 }
 
+// NumberCutAtItsEnd: a number whose last digit ends a chunk, the next
+// chunk starting with the delimiter after it, reads as Decode reads it
+// whole: digitRun adds the digits it read before the refill to the ones
+// after it, so a number cut by a chunk edge reads whole.
+law NumberCutAtItsEnd(k int) { numberCutAtItsEnd(k) }
+
+func numberCutAtItsEnd(k int) bool {
+	let n = nat(k)%17 + 1
+	let mut digits = "1"
+	for _ in 1..n {
+		digits = digits + "7"
+	}
+	let text = "[" + digits + "]"
+	let cv = Codec[Value]{MaxBytes: 0, MaxDepth: 0}
+	wholeValue(cv, text) == cutValue(cv, text, text.Len()-1)
+}
+
+// cutValue is a text's outcome as a Value, read through a Stream cut at
+// the given offsets.
+func cutValue(c Codec[Value], text string, at int) string {
+	let v = DecodeStream(c, io.CutAt(text, []int{at})) catch {
+	case Malformed as m:
+		return said(m)
+	case io.ReadFailed:
+		return "read failed"
+	case stdcodec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case stdcodec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	case stdcodec.WireUnknownTag as e:
+		return "tag " + e.Path + " " + e.Tag
+	}
+	"ok " + Encode(c, v)
+}
+
 // num is the number at i; its spelling is a slice of the window.
 func num(s mut scan) tok {
 	s.mark = s.i

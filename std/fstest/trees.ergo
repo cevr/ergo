@@ -59,6 +59,49 @@ law WalkVisitsEachOnce(paths []string) {
 	}
 }
 
+// walkRef is the reference walk: path, then each entry's walk in ReadDir's
+// order, by recursion.
+func walkRef(path string) []string fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let info = try fs.Files.Lstat(path)
+	if !info.Dir {
+		return []string{path}
+	}
+	let mut out = []string{path}
+	for name in try fs.Files.ReadDir(path) {
+		for q in try walkRef(path + "/" + name) {
+			out = out.Append(q)
+		}
+	}
+	out
+}
+
+// WalkIsTheRecursiveWalk: for every drawn set of paths, fs.Walk of the
+// Memory tree built below t is the recursive walk (walkRef), entries in
+// ReadDir's order, depth first.
+law WalkIsTheRecursiveWalk(paths []string) {
+	let m = NewMemory()
+	for p in paths {
+		if p == "" || p == "." || strings.HasPrefix(p, "/") || strings.Contains(p, "..") {
+			continue
+		}
+		m.MkdirAll(filepath.Dir("t/" + p)) catch {
+		case fs.Denied, fs.Failed:
+			continue
+		}
+		m.WriteFile("t/"+p, "x") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+	}
+	m.MkdirAll("t/z/y") catch {
+	case fs.Denied, fs.Failed:
+		return true
+	}
+	with context { fs.Files: m } {
+		try fs.Walk("t") == try walkRef("t")
+	}
+}
+
 // IsDirOnlyForDirectories: IsDir is true at each directory of the tree,
 // false at each of its files and at a path the tree does not hold.
 law IsDirOnlyForDirectories(paths []string) {
