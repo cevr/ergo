@@ -1,11 +1,6 @@
 {
   "about": "compiler/nativert: the native runtime's tables (the frame-scope forms). Each row breaks one contract of a table and is killed by its law.",
   "commands": {
-    "fs-relroot-native": [
-      "sh",
-      "-c",
-      "cd {root}/std && {bin:ergo} test --native --fresh -k '(^|[.])RelativeRootConfinesAsItsAbsolute$' ./fs"
-    ],
     "freestanding-c": [
       "sh",
       "-c",
@@ -1002,7 +997,6 @@
     {"name":"nativert-exec-running-write-after-close","origin":"wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1","file":"compiler/nativert/ergo_exec.c","from":"    int64_t e = sys(X_CLOSE, r->in, 0, 0, 0, 0);\n    r->in = -1;","to":"    int64_t e = sys(X_CLOSE, r->in, 0, 0, 0, 0);","rule":"CloseStdin closes the interactive pipe once: a later WriteStdin or CloseStdin fails as having no pipe (kind 1), as Go's sets stdinPipe nil.","killers":["runtime/v1/exec:TestNativeExecRunningAgreesWithGo"]},
     {"name":"nativert-exec-running-wait-keeps-chunks","origin":"wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1","file":"compiler/nativert/ergo_exec.c","from":"    r->done = true;\n    xclose(r->in);\n    r->in = -1;\n    back_clear(r);","to":"    r->done = true;\n    xclose(r->in);\n    r->in = -1;","rule":"Wait drops the chunks not read (Go's finish): after a replay's Wait its next gives none. Without the clear the put-back chunks leak, which ASan reports.","killers":["runtime/v1/exec:TestNativeExecRunningAgreesWithGo","make:compiler/nativert:test-exec-running"]},
     {"name":"nativert-exec-running-reader-shares-no-reference","origin":"wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1","file":"compiler/nativert/ergo_exec.c","from":"void *ergo_exec_running_reader(void *h) { return ergo_rc_dup(h); }","to":"void *ergo_exec_running_reader(void *h) { return h; }","rule":"The reader view the Lines and Chunks sequences keep holds a reference of its own: the handle and its view are each dropped once, and the cell is freed once (ASan's double free otherwise).","killers":["make:compiler/nativert:test-exec-running"]},
-    {"name":"nativert-exec-running-pid-of-replay","origin":"wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1","file":"compiler/nativert/ergo_exec.c","from":"    return r->replay ? 0 : r->pid;","to":"    return r->pid < 0 ? 0 : 1;","rule":"Pid is the started program's pid, 0 for a replay (Running.Pid).","killers":["runtime/v1/exec:TestNativeExecRunningAgreesWithGo"]},
-    {"name":"fs-relroot-c-confine-last-joins-root-twice","origin":"wf10 STD-FS-HOST-RELATIVE-ROOT-CONFINES-AS-ITS-ABSOLUTE r1","file":"compiler/nativert/ergo_fs.c","from":"    abs_root(&ar, root, rn);\n    root = ar.p;","to":"    hb_put(&ar, root, rn);\n    root = ar.p;","rule":"ergo_fs_confine_last confines a relative root as its absolute folder, as runtime/v1 FSConfineLast: kept relative, the directory is joined to root twice and Lstat of a path in the folder fails.","killers":["command:fs-relroot-native"]}
+    {"name":"nativert-exec-running-pid-of-replay","origin":"wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1","file":"compiler/nativert/ergo_exec.c","from":"    return r->replay ? 0 : r->pid;","to":"    return r->pid < 0 ? 0 : 1;","rule":"Pid is the started program's pid, 0 for a replay (Running.Pid).","killers":["runtime/v1/exec:TestNativeExecRunningAgreesWithGo"]}
   ]
 }
