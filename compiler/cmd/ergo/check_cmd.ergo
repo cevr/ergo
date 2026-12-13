@@ -144,6 +144,9 @@ func RunCheck(args []string, workDir string, environ []string) int needs fs.File
 // when nothing remains, 1 when something does, 2 for an invalid
 // invocation or an unreadable tree.
 func RunCheckWith(args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	if args.Len() > 0 && args[0] == "--want" {
+		return RunCheckWant(args[1:args.Len()], workDir, environ, tooling)
+	}
 	let parsed = ParseCheckOptions(args) catch {
 	case FlagError as fe:
 		io.Stderr.Eprintln(fe.Message)
