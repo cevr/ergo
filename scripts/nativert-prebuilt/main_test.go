@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -18,12 +17,26 @@ func repoRoot(t *testing.T) string {
 	return filepath.Join("..", "..")
 }
 
-// TestPrebuiltMatchesSourcesAndHeaders checks that:
+func targetNamed(t *testing.T, name string) prebuiltTarget {
+	t.Helper()
+	for _, tg := range targets {
+		if tg.Name == name {
+			return tg
+		}
+	}
+	t.Fatalf("no target %q", name)
+	return prebuiltTarget{}
+}
+
+// TestPrebuiltMatchesSourcesAndHeaders checks, for each generated table, that:
 //  1. loadSpec reads Headers(), Freestanding(), and FreestandingFlags() from nativert.ergo,
-//  2. PrebuiltLinuxAmd64Names() and PrebuiltSourcesSHA256 match live nativert.ergo and C/header bytes,
-//  3. every encoded unit decodes to a valid linux/amd64 ELF64 relocatable object, and
-//  4. on linux/amd64 with cc, recompiling twice in distinct temp directories is
-//     byte-for-byte deterministic and checkPrebuilt succeeds on the checked-in file.
+//  2. the table's unit names match live Freestanding() and, for the shared
+//     table, PrebuiltSourcesSHA256 matches the live C/header bytes,
+//  3. every encoded unit decodes to a valid ELF64 relocatable object of the
+//     table's e_machine, and
+//  4. on linux, recompiling twice in distinct temp directories is
+//     byte-for-byte deterministic and checkPrebuilt succeeds on the
+//     checked-in file.
 func TestPrebuiltMatchesSourcesAndHeaders(t *testing.T) {
 	root := repoRoot(t)
 	nvDir := filepath.Join(root, "compiler", "nativert")
@@ -32,85 +45,100 @@ func TestPrebuiltMatchesSourcesAndHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prebuiltPath := filepath.Join(root, filepath.FromSlash(outPath))
-	haveBytes, err := os.ReadFile(prebuiltPath)
-	if err != nil {
-		t.Fatalf("read %s: %v", outPath, err)
-	}
-	have := string(haveBytes)
+	for _, tg := range targets {
+		t.Run(tg.Name, func(t *testing.T) {
+			haveBytes, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(tg.OutPath)))
+			if err != nil {
+				t.Fatalf("read %s: %v", tg.OutPath, err)
+			}
+			have := string(haveBytes)
 
-	haveNames, err := extractStringSlice(have, "func PrebuiltLinuxAmd64Names() []string")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(haveNames, ",") != strings.Join(spec.Units, ",") {
-		t.Fatalf("PrebuiltLinuxAmd64Names mismatch: prebuilt=%v Freestanding()=%v", haveNames, spec.Units)
+			haveNames, err := extractStringSlice(have, "func "+tg.NamesFunc+"() []string")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Join(haveNames, ",") != strings.Join(spec.Units, ",") {
+				t.Fatalf("%s mismatch: prebuilt=%v Freestanding()=%v", tg.NamesFunc, haveNames, spec.Units)
+			}
+
+			if tg.Shared {
+				liveHash, err := sourcesSHA256(nvDir, spec)
+				if err != nil {
+					t.Fatal(err)
+				}
+				hashRe := regexp.MustCompile(`let PrebuiltSourcesSHA256 = "([0-9a-f]{64})"`)
+				hm := hashRe.FindStringSubmatch(have)
+				if hm == nil {
+					t.Fatalf("missing PrebuiltSourcesSHA256 in %s", tg.OutPath)
+				}
+				if hm[1] != liveHash {
+					t.Fatalf("%s is stale: checked-in sources sha256=%s, live=%s (run: go run ./scripts/nativert-prebuilt)", tg.OutPath, hm[1], liveHash)
+				}
+			}
+
+			// Verify every unit's hex decodes to a valid ET_REL object of the
+			// table's machine (EM_X86_64 62, EM_AARCH64 183).
+			for _, name := range spec.Units {
+				fn := unitFuncName(tg.ObjPrefix, name)
+				re := regexp.MustCompile(`func ` + regexp.QuoteMeta(fn) + `\(\) string \{ "([0-9a-f]+)" \}`)
+				m := re.FindStringSubmatch(have)
+				if m == nil {
+					t.Fatalf("missing %s for %s in %s", fn, name, tg.OutPath)
+				}
+				raw, err := hex.DecodeString(m[1])
+				if err != nil {
+					t.Fatalf("%s invalid hex: %v", name, err)
+				}
+				if len(raw) < 64 || !bytes.Equal(raw[:7], []byte{0x7f, 'E', 'L', 'F', 2, 1, 1}) {
+					t.Fatalf("%s: not ELF64 little-endian v1", name)
+				}
+				if et := binary.LittleEndian.Uint16(raw[16:18]); et != 1 {
+					t.Fatalf("%s: e_type=%d, want 1 (ET_REL)", name, et)
+				}
+				if em := binary.LittleEndian.Uint16(raw[18:20]); em != tg.Machine {
+					t.Fatalf("%s: e_machine=%d, want %d (%s)", name, em, tg.Machine, tg.Name)
+				}
+			}
+		})
 	}
 
-	liveHash, err := sourcesSHA256(nvDir, spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hashRe := regexp.MustCompile(`let PrebuiltSourcesSHA256 = "([0-9a-f]{64})"`)
-	hm := hashRe.FindStringSubmatch(have)
-	if hm == nil {
-		t.Fatalf("missing PrebuiltSourcesSHA256 in %s", outPath)
-	}
-	if hm[1] != liveHash {
-		t.Fatalf("prebuilt_linux_amd64.ergo is stale: checked-in sources sha256=%s, live=%s (run: go run ./scripts/nativert-prebuilt)", hm[1], liveHash)
-	}
-
-	// Verify every unit's hex decodes to a valid ELF64 x86-64 ET_REL object.
-	for _, name := range spec.Units {
-		fn := unitFuncName(name)
-		re := regexp.MustCompile(`func ` + regexp.QuoteMeta(fn) + `\(\) string \{ "([0-9a-f]+)" \}`)
-		m := re.FindStringSubmatch(have)
-		if m == nil {
-			t.Fatalf("missing %s for %s in %s", fn, name, outPath)
-		}
-		raw, err := hex.DecodeString(m[1])
-		if err != nil {
-			t.Fatalf("%s invalid hex: %v", name, err)
-		}
-		if len(raw) < 64 || !bytes.Equal(raw[:7], []byte{0x7f, 'E', 'L', 'F', 2, 1, 1}) {
-			t.Fatalf("%s: not ELF64 little-endian v1", name)
-		}
-		if et := binary.LittleEndian.Uint16(raw[16:18]); et != 1 {
-			t.Fatalf("%s: e_type=%d, want 1 (ET_REL)", name, et)
-		}
-		if em := binary.LittleEndian.Uint16(raw[18:20]); em != 62 {
-			t.Fatalf("%s: e_machine=%d, want 62 (EM_X86_64)", name, em)
-		}
-	}
-
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+	if runtime.GOOS != "linux" {
 		return
 	}
-	if _, err := exec.LookPath("cc"); err != nil {
-		t.Skip("cc not found")
-	}
-	objsA, err := compileUnits(nvDir, spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	objsB, err := compileUnits(nvDir, spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, name := range spec.Units {
-		if !bytes.Equal(objsA[i], objsB[i]) {
-			t.Fatalf("non-deterministic compile for %s across two temp dirs", name)
-		}
-	}
-	if err := checkPrebuilt(nvDir, prebuiltPath); err != nil {
-		t.Fatalf("checkPrebuilt failed on checked-in file: %v", err)
+	for _, tg := range targets {
+		tg := tg
+		t.Run("deterministic/"+tg.Name, func(t *testing.T) {
+			if runtime.GOARCH != "amd64" && tg.CC == "cc" {
+				t.Skipf("cc here builds %s, not %s", runtime.GOARCH, tg.Name)
+			}
+			if _, err := lookTool(tg.CC); err != nil {
+				t.Skipf("%s not found", tg.CC)
+			}
+			objsA, err := compileUnits(nvDir, spec, tg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			objsB, err := compileUnits(nvDir, spec, tg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, name := range spec.Units {
+				if !bytes.Equal(objsA[i], objsB[i]) {
+					t.Fatalf("non-deterministic compile for %s across two temp dirs", name)
+				}
+			}
+			if err := checkPrebuilt(nvDir, filepath.Join(root, filepath.FromSlash(tg.OutPath)), tg); err != nil {
+				t.Fatalf("checkPrebuilt failed on checked-in file: %v", err)
+			}
+		})
 	}
 }
 
 // TestCheckPrebuiltFailsWhenFreestandingUnitListDrifts proves that -check
 // rejects any divergence between nativert.ergo's Freestanding() and
 // prebuilt_linux_amd64.ergo's PrebuiltLinuxAmd64Names() (added, removed,
-// or reordered unit).
+// or reordered unit), and that a missing target compiler is a named error
+// rather than a skipped table.
 func TestCheckPrebuiltFailsWhenFreestandingUnitListDrifts(t *testing.T) {
 	root := repoRoot(t)
 	nvDir := filepath.Join(root, "compiler", "nativert")
@@ -118,7 +146,8 @@ func TestCheckPrebuiltFailsWhenFreestandingUnitListDrifts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prebuiltPath := filepath.Join(root, filepath.FromSlash(outPath))
+	amd64 := targetNamed(t, "linux/amd64")
+	prebuiltPath := filepath.Join(root, filepath.FromSlash(amd64.OutPath))
 
 	cases := []struct {
 		name   string
@@ -157,7 +186,7 @@ func TestCheckPrebuiltFailsWhenFreestandingUnitListDrifts(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(tmp, "nativert.ergo"), []byte(mutated), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			err := checkPrebuilt(tmp, prebuiltPath)
+			err := checkPrebuilt(tmp, prebuiltPath, amd64)
 			if err == nil {
 				t.Fatalf("expected checkPrebuilt to fail for %s, got nil", tc.name)
 			}
@@ -176,9 +205,23 @@ func TestCheckPrebuiltFailsWhenFreestandingUnitListDrifts(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(tmp, "nativert.ergo"), []byte(mutated), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		err := checkPrebuilt(tmp, prebuiltPath)
+		err := checkPrebuilt(tmp, prebuiltPath, amd64)
 		if err == nil || !strings.Contains(err.Error(), "flags differ from FreestandingFlags()") {
 			t.Fatalf("expected flags mismatch error, got %v", err)
+		}
+	})
+
+	t.Run("missing_cross_compiler", func(t *testing.T) {
+		spec, err := loadSpec(nvDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved := toolPATH
+		toolPATH = t.TempDir()
+		defer func() { toolPATH = saved }()
+		_, err = compileUnits(nvDir, spec, targetNamed(t, "linux/arm64"))
+		if err == nil || !strings.Contains(err.Error(), "linux/arm64 needs aarch64-linux-gnu-gcc on the PATH") {
+			t.Fatalf("expected a named missing-compiler error, got %v", err)
 		}
 	})
 }
