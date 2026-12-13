@@ -286,3 +286,46 @@ test BodyDefectIsolatesAndReportsSite {
 	}
 	assert false
 }
+
+// EvaluatedNextTakesTheDecisionsState: inside a package whose
+// "ergo:alias" stubs re-export the prelude's decisions (std/machines), a
+// type pattern over a stub matches the prelude decision the value holds,
+// so Next takes Enter's, Stay's, Emit's and Tell's Next, Ignore, Reject
+// and Done keep the state, and each decision takes its own arm (wf10,
+// 2026-12-13: Enter's, Stay's, Emit's and Tell's arms fell through to
+// Ignore's, which bound every value, and machines.NextTakesItsState was
+// refuted evaluated).
+test EvaluatedNextTakesTheDecisionsState {
+	let stubs = "// ergo:alias Enter\ntype Enter {}\n\n// ergo:alias Stay\ntype Stay {}\n\n// ergo:alias Emit\ntype Emit {}\n\n// ergo:alias Ignore\ntype Ignore {}\n\n// ergo:alias Reject\ntype Reject {}\n\n// ergo:alias Done\ntype Done {}\n\n// ergo:alias Tell\ntype Tell {}\n\n// ergo:alias Decision\ntype Decision {}\n\n"
+	let next = "func Next[S, O](s S, d Decision[S, O]) S {\n\tmatch d {\n\tcase Enter[S] as e:\n\t\te.Next\n\tcase Stay[S] as st:\n\t\tst.Next\n\tcase Emit[S, O] as em:\n\t\tem.Next\n\tcase Tell[S, O] as tl:\n\t\ttl.Next\n\tcase Ignore:\n\t\ts\n\tcase Reject:\n\t\ts\n\tcase Done[O]:\n\t\ts\n\t}\n}\n\nfunc Arm[S, O](d Decision[S, O]) int {\n\tmatch d {\n\tcase Enter[S]:\n\t\t0\n\tcase Stay[S]:\n\t\t1\n\tcase Emit[S, O]:\n\t\t2\n\tcase Tell[S, O]:\n\t\t3\n\tcase Ignore:\n\t\t4\n\tcase Reject:\n\t\t5\n\tcase Done[O]:\n\t\t6\n\t}\n}\n\n"
+	let cases = []string{"Enter[int]{Next: 1}", "Stay[int]{Next: 1}", "Emit[int, int]{Next: 1, Output: 2}", "Tell[int, int]{Next: 1, Output: 2}", "Ignore", "Reject", "Done[int]{Output: 2}"}
+	let mut tests = ""
+	let mut want = []string{}
+	for i in 0..cases.Len() {
+		let expect = if i < 4 { "1" } else { "5" }
+		tests = tests + "test D" + strconv.Itoa(i) + " {\n\tassert Next[int, int](5, " + cases[i] + ") == " + expect + "\n\tassert Arm[int, int](" + cases[i] + ") == " + strconv.Itoa(i) + "\n}\n\n"
+		want = want.Append("D" + strconv.Itoa(i))
+	}
+	let a = evaluateOverPrelude(decisionPrelude, stubs+next+tests, want) catch { case Undecided as u: EvalAnswer{Stdout: u.Reason, Stderr: "", Exit: -1, Ran: 0, Reported: 0, Reach: ""} }
+	assert a.Stdout == "ok D0 (evaluated)\nok D1 (evaluated)\nok D2 (evaluated)\nok D3 (evaluated)\nok D4 (evaluated)\nok D5 (evaluated)\nok D6 (evaluated)\nPASS (7 tests)\n"
+}
+
+// decisionPrelude is the prelude's decisions as std/prelude.ergo
+// declares them, the targets of std/machines' alias stubs.
+let decisionPrelude = "type Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Done[O] { Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]\n"
+
+// evaluateOverPrelude is evaluateSource over a program whose prelude
+// package declares preludeSrc: the package main reads the prelude's
+// names from its tables (load.Prelude), as a checked std package does.
+func evaluateOverPrelude(preludeSrc string, src string, want []string) EvalAnswer fails Undecided {
+	let opt = load.Unit{Tab: load.TablesOf("", "@pkg option option 1\n"), Files: []bind.File{bind.File{Name: "option.ergo", Parsed: syntax.Parse("type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n")}}, Paths: []string{"option.ergo"}, Path: "option", Dir: "option"}
+	let pre = load.Unit{Tab: load.TablesOf("", "@pkg prelude prelude 1\n"), Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preludeSrc)}}, Paths: []string{"prelude.ergo"}, Path: "prelude", Dir: "prelude"}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{opt, pre}, []types.Iface{}, 1))
+	let unit = load.Unit{Tab: load.Tables{Ext: ext, Foreign: foreign, PkgName: "main", PkgPath: "main"}, Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, Paths: []string{"p.ergo"}, Path: "main", Dir: "."}
+	let (prog0, errs) = eval.CompileProgram(load.LoadAll([]load.Unit{opt, pre, unit}, []types.Iface{}, 1))
+	if errs.Len() > 0 {
+		return RefusalOf("main", "", errs[0].Reason)
+	}
+	let mut prog = prog0
+	try EvaluatePackage(&prog, "main", want, EvalSelection{Law: "", Run: ""}, uint64(1), "", Map[string, []eval.StoredCase]{})
+}
