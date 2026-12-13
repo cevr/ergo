@@ -404,6 +404,8 @@ github.com/cevr/ergo/runtime/v1.MathToUint32	math	toUint32Body
 github.com/cevr/ergo/runtime/v1.TzdataRelease	tz/iana	release
 github.com/cevr/ergo/runtime/v1.TzdataNames	tz/iana	names
 github.com/cevr/ergo/runtime/v1.TzdataZone	tz/iana	tzif
+github.com/cevr/ergo/runtime/v1.TzLawNames	tz/iana	names
+github.com/cevr/ergo/runtime/v1.TzLawZone	tz/iana	tzif
 github.com/cevr/ergo/runtime/v1.TzHostZone	tz/host	hostZoneBody
 github.com/cevr/ergo/runtime/v1.TzEnv	tz/host	hostEnvBody
 github.com/cevr/ergo/runtime/v1.TzHostLocal	tz/host	hostLocalBody
