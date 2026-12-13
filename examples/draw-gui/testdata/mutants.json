@@ -141,7 +141,7 @@
       "to": "Grid:   out.Grid,",
       "rule": "A moved shape is found where it now is.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/canvas:law:MovedShapeIsFoundWhereItNowIs"
       ]
     },
     {
@@ -152,7 +152,7 @@
       "to": "a.Layer == b.Layer && a.Id < b.Id",
       "rule": "Of two shapes on one layer, the later is on top.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/canvas:law:LaterShapeOnSameLayerIsOnTop"
       ]
     },
     {
@@ -174,7 +174,7 @@
       "to": "if Overlaps(b, BoxOf(p.Shape)) {",
       "rule": "A band selects the shapes wholly inside it.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/canvas:law:BandSelectsOnlyWhatItWhollyContains"
       ]
     },
     {
