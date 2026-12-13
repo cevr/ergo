@@ -549,6 +549,12 @@ type EndAgree { Landing int, End RunEnd }
 // Command is what the daemon asks the queue to decide.
 type Command = IntakeHead | PlaceHold | LiftHold | StartBatch | EndBatch | AbortBatch | EndLanding | ChangeHold | EndTable | EndAgree
 
+// Fresh is the snapshot of a queue that never ran: no head, no hold,
+// group 1, nothing tabled or agreed.
+func Fresh() Snapshot {
+	Snapshot{Heads: Map[string, HeadState]{}, Hold: HoldClear, NextGroup: 1, LastTabledMain: "", Agreed: []int{}}
+}
+
 // HeadOf is a head's state in a snapshot: Pushed for a head it has not seen.
 func HeadOf(s Snapshot, head string) HeadState {
 	match s.Heads.Get(head) {
@@ -668,7 +674,7 @@ func Replay(s Snapshot) Snapshot {
 // exactly when it got past its claim, and set land.hold exactly when it
 // failed after it.
 law LandingLandsOnlyVerifiedHeads(heads Map[string, HeadState], e LandingExit, claimed []string) {
-	let s = Snapshot{Heads: heads, Hold: HoldClear, NextGroup: 1, LastTabledMain: "", Agreed: []int{}}
+	let s = Snapshot{Heads: heads, Hold: Fresh().Hold, NextGroup: Fresh().NextGroup, LastTabledMain: "", Agreed: []int{}}
 	let after = ApplyAll(s, Decide(s, EndLanding{Exit: e, Heads: claimed}))
 	let mut ok = (after.NextGroup == 2) == claimedExit(e) && (after.Hold == HoldSet) == (e == ClaimedFailed)
 	for h, st in heads {

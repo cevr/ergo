@@ -58,14 +58,19 @@ type BoundedRunner {
 // the next group and the watchers' cursors.
 type Snapshot { Heads Map[string, HeadState], Hold HoldFlag, NextGroup int, LastTabledMain string, Agreed []int }
 
+// StoreFailed is a store whose journal, snapshot or results.txt could not
+// be read, parsed or written: Reason names the path and the cause.
+type StoreFailed { Reason string }
+
 // Store is the queue's durable state: a journal of events and an atomic
 // snapshot. Every write takes the token of the store's lock and fails
-// Unlocked without it.
+// Unlocked without it; a store it cannot read or write fails StoreFailed,
+// never an empty or partial answer.
 type Store {
 	// Load replays the journal.
-	Load() Snapshot,
+	Load() Snapshot fails StoreFailed,
 	// Write records a mutation under the store's lock.
-	Write(token LockToken, w StoreWrite, s Snapshot) fails Unlocked,
+	Write(token LockToken, w StoreWrite, s Snapshot) fails Unlocked | StoreFailed,
 	// AppendResult appends a line to results.txt under the store's lock.
-	AppendResult(token LockToken, line string) fails Unlocked,
+	AppendResult(token LockToken, line string) fails Unlocked | StoreFailed,
 }
