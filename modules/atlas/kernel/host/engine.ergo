@@ -1,0 +1,192 @@
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import github.com/cevr/ergo/modules/atlas/subagent
+import option
+import strconv
+import strings
+import sync
+
+// Engine is the kernel engine of one worker: the session the worker holds
+// and its cells, one at a time, driven through a kernel.WorkerLink and
+// decided by OnWorker. It opens its session on the first cell and waits for
+// ready before the first eval. It hosts no snapshot, restore, cut or task
+// yet: those fail as an EngineFailure that names them.
+type Engine {
+	link  kernel.WorkerLink,
+	state sync.Ref[HostState],
+} implements kernel.KernelEngine
+
+// NewEngine is the engine of the worker at the other end of link, before
+// its session is open.
+func NewEngine(link kernel.WorkerLink) Engine {
+	Engine{link: link, state: sync.NewRef(NewHostState())}
+}
+
+// EngineName is "luau-worker".
+func EngineName(_ Engine) string { "luau-worker" }
+
+// Eval runs req's cell in the worker: the session is opened first when it
+// is not (one engine holds one session), the eval is sent, and the frames
+// are folded until the cell ends. A worker that ends, or that the host
+// kills, fails the cell as an EngineFailure with why.
+func Eval(e Engine, req kernel.EvalRequest) kernel.EvalResult fails kernel.KernelError {
+	try open(e, req.SessionID)
+	e.state.Set(Evaluating(e.state.Get(), req.CellID))
+	e.link.Send(worker.EvalFrame{Cell: req.CellID, Code: req.Code, Tools: []string{}, Given: worker.Given{ComputeMs: req.ComputeMs, OutputChars: 0, Tools: []worker.Tool{}, Withheld: []worker.Withheld{}, Clock: int64(0), Cut: option.None}})
+	let mut end option.Option[CellEnd] = option.None
+	let mut waiting = true
+	for waiting {
+		for a in try step(e) {
+			match a {
+			case CellDone as d:
+				if d.End.Cell == req.CellID {
+					end = option.Some[CellEnd]{Value: d.End}
+					waiting = false
+				}
+			case SendFrame, KillWorker:
+			}
+		}
+	}
+	match end {
+	case option.Some[CellEnd] as c:
+		resultOf(c.Value)
+	case option.None:
+		kernel.EngineFailure{Message: "the cell did not end"}
+	}
+}
+
+// open opens the worker's session, waiting for ready, unless it is open;
+// a session other than the one open is refused.
+func open(e Engine, session handle.SessionID) fails kernel.KernelError {
+	let s = e.state.Get()
+	if s.Killed != "" {
+		return kernel.EngineFailure{Message: "the worker was killed: " + s.Killed}
+	}
+	if s.Ready {
+		if s.Session != string(session) {
+			return kernel.EngineFailure{Message: "this worker holds session " + s.Session + ", not " + string(session)}
+		}
+		return
+	}
+	e.link.Send(worker.OpenFrame{Session: string(session), Clock: int64(0), Seed: int64(1), HeapBytes: int64(0)})
+	for !e.state.Get().Ready {
+		let _ = try step(e)
+	}
+}
+
+// step reads the worker's next frame and folds it: it sends the frames the
+// fold sends and gives the other acts; a kill closes the link and fails, and
+// so does a worker that has ended.
+func step(e Engine) []Act fails kernel.KernelError {
+	match e.link.Next() {
+	case option.None:
+		let why = "the worker ended"
+		e.state.Set(HostState{..e.state.Get(), Killed: why})
+		e.link.Close()
+		kernel.EngineFailure{Message: why}
+	case option.Some[worker.Frame] as f:
+		let (n, acts) = OnWorker(e.state.Get(), f.Value)
+		e.state.Set(n)
+		let mut rest = []Act{}
+		for a in acts {
+			match a {
+			case SendFrame as s:
+				e.link.Send(s.Frame)
+			case KillWorker as k:
+				e.link.Close()
+				return kernel.EngineFailure{Message: "the host killed its worker: " + k.Reason}
+			case CellDone:
+				rest = rest.Append(a)
+			}
+		}
+		rest
+	}
+}
+
+// resultOf is the result of a cell that ended: completed with its value's
+// JSON, or failed with the kind and message of its failure.
+func resultOf(c CellEnd) kernel.EvalResult {
+	let status kernel.EvalStatus = if c.Ok { kernel.EvalCompleted } else { kernel.EvalFailed }
+	kernel.EvalResult{Status: status, ValueJSON: if c.Ok { worker.Raw(c.Value) } else { "null" }, Logs: strings.Join(c.Output, ""), ErrorKind: c.Kind, ErrorMessage: c.Message, BindingsJSON: "{}", SnapshotBytes: 2, HeldSteps: 0, Cut: option.None, PostCutExecuted: false}
+}
+
+// TwoCellsShareOneSession: over the in-process worker, a cell that sets a
+// global and a cell after it that reads it both complete, the second with
+// the value the first set.
+law TwoCellsShareOneSession(v int) {
+	let e = NewEngine(NewInProcess(worker.NewScripted()))
+	let a = e.Eval(lawReq("c1", "set x "+strconv.Itoa(v))) catch {
+	case kernel.KernelError:
+		return false
+	}
+	let b = e.Eval(lawReq("c2", "get x")) catch {
+	case kernel.KernelError:
+		return false
+	}
+	e.Close() catch {
+	case kernel.KernelError:
+		return false
+	}
+	completed(a) && completed(b) && b.ValueJSON == strconv.Itoa(v)
+}
+
+func completed(r kernel.EvalResult) bool {
+	match r.Status {
+	case kernel.EvalCompleted:
+		true
+	case kernel.EvalUnfinished, kernel.EvalHanded, kernel.EvalCut, kernel.EvalKilled, kernel.EvalFailed:
+		false
+	}
+}
+
+// lawReq is a cell of session "s" with no tool and no bound.
+func lawReq(cell string, code string) kernel.EvalRequest {
+	kernel.EvalRequest{CellID: cell, SessionID: "s", ThreadID: "t", RootThreadID: "t", Owner: handle.OwnerID{ServerID: "srv", Location: "host", Epoch: 1}, Role: subagent.RoleWorker, Code: code, ComputeMs: 0, WaitMs: 0, AskMs: 0, IsAutomation: false, ToolNames: []string{}, ActiveHandles: []handle.HandleID{}, MaxCallWaitSteps: 0, CallWaitSteps: 0}
+}
+
+// Snapshot is not hosted yet.
+func Snapshot(_ Engine, _ handle.SessionID) kernel.SnapshotBlob fails kernel.KernelError {
+	kernel.EngineFailure{Message: notHosted("snapshot")}
+}
+
+// Restore refuses a snapshot past kernel.MaxSnapshotBytes; any other is not
+// hosted yet.
+func Restore(_ Engine, _ handle.SessionID, blob kernel.SnapshotBlob) kernel.RestoreResult fails kernel.KernelError {
+	if blob.BindingsJSON.Len() > kernel.MaxSnapshotBytes() {
+		return kernel.SnapshotTooLarge{Bytes: blob.BindingsJSON.Len(), Limit: kernel.MaxSnapshotBytes()}
+	}
+	kernel.EngineFailure{Message: notHosted("restore")}
+}
+
+// Cut is not hosted yet.
+func Cut(_ Engine, _ string, _ kernel.CutReason) kernel.CutReport fails kernel.KernelError {
+	kernel.EngineFailure{Message: notHosted("cut")}
+}
+
+// Kill ends the worker, and every cell in it.
+func Kill(e Engine, _ string) fails kernel.KernelError {
+	e.state.Set(HostState{..e.state.Get(), Killed: "killed by the host"})
+	e.link.Close()
+}
+
+// Close lets the worker go: a close frame, then the link's end.
+func Close(e Engine) fails kernel.KernelError {
+	if e.state.Get().Killed == "" {
+		e.link.Send(worker.CloseFrame)
+		e.state.Set(HostState{..e.state.Get(), Killed: "closed"})
+	}
+	e.link.Close()
+}
+
+// Advance is not hosted yet: a cell of this engine is never a task.
+func Advance(_ Engine, taskID string, _ int) kernel.TaskReport fails kernel.KernelError {
+	kernel.EngineFailure{Message: notHosted("task " + taskID)}
+}
+
+// Deliveries is empty: no cell of this engine is a task.
+func Deliveries(_ Engine, _ handle.SessionID) []kernel.TaskDelivery fails kernel.KernelError {
+	[]kernel.TaskDelivery{}
+}
+
+func notHosted(what string) string { "the hosted worker has no " + what + " yet" }

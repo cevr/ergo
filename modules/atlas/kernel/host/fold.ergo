@@ -1,0 +1,180 @@
+// Package host is Atlas's side of the kernel worker: the host's decisions
+// about the frames its worker writes (OnWorker, a pure fold beside the
+// worker's own, worker.OnHost), the engine that drives one worker through a
+// kernel.WorkerLink (Engine), and the in-process link that is every law's
+// reference wiring (InProcess). It answers no host call yet: a cell's call
+// fails the cell with a refusal.
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import json
+import strconv
+
+// HostState is what the host knows of its worker between frames: the seq
+// of the last frame it read (0 before any), the session it is ready to
+// serve ("" before ready), the cell open in it ("" none), why the host
+// refused that cell ("" when it has not), the text the cell printed so far,
+// and why the host killed the worker ("" while it lives).
+type HostState { Seq int, Session string, Ready bool, Cell string, Refusal string, Output []string, Killed string }
+
+// NewHostState is the host before its worker's first frame.
+func NewHostState() HostState {
+	HostState{Seq: 0, Session: "", Ready: false, Cell: "", Refusal: "", Output: []string{}, Killed: ""}
+}
+
+// Evaluating is s with cell open and nothing printed or refused yet: the
+// host sent the cell's eval.
+func Evaluating(s HostState, cell string) HostState {
+	HostState{..s, Cell: cell, Refusal: "", Output: []string{}}
+}
+
+// Act is what the host does after a frame: send a frame to the worker, kill
+// the worker (with why), or take a cell's end.
+type Act = SendFrame{Frame worker.HostFrame} | KillWorker{Reason string} | CellDone{End CellEnd}
+
+// CellEnd is how a cell ended: ok with its first value, or not, with the
+// kind of its failure ("error" its own, "refused" the host's, a worker
+// refusal's kind) and its message; the text it printed and the globals it
+// wrote.
+type CellEnd { Cell string, Ok bool, Value json.Value, Kind string, Message string, Output []string, Bindings []string }
+
+// RefusalOfCalls is the reason a cut of a cell that called a tool carries:
+// this host answers no call yet.
+func RefusalOfCalls() string { "refused" }
+
+// OnWorker is the host's answer to one frame its worker wrote: its next
+// state and its acts. A frame whose seq is not one past the last (a gap or a
+// repeat), or a line that is not a frame, kills the worker; after a kill,
+// no frame gives an act. A cell's call is refused: the host cuts the cell,
+// and the cut's frame ends it as refused.
+func OnWorker(s HostState, f worker.Frame) (HostState, []Act) {
+	if s.Killed != "" {
+		return (s, []Act{})
+	}
+	match f.Event {
+	case worker.Refused as r:
+		if f.Seq == 0 && r.Kind == worker.BadLine() {
+			return kill(s, "the worker wrote a line that is not a frame: "+r.Message)
+		}
+	case worker.Ready, worker.Replayed, worker.Started, worker.Output, worker.CallOut, worker.Settled, worker.Yielded, worker.Ended, worker.CutOut, worker.Stored, worker.Restored:
+	}
+	if f.Seq != s.Seq+1 {
+		return kill(s, "the worker wrote frame "+strconv.Itoa(f.Seq)+" after frame "+strconv.Itoa(s.Seq)+": its frames skip or repeat")
+	}
+	let n = HostState{..s, Seq: f.Seq}
+	let mine = n.Cell != "" && f.Cell == n.Cell
+	match f.Event {
+	case worker.Ready as r:
+		(HostState{..n, Ready: true, Session: r.Session}, []Act{})
+	case worker.Output as o:
+		if mine { (HostState{..n, Output: n.Output.Append(o.Text)}, []Act{}) } else { (n, []Act{}) }
+	case worker.CallOut as c:
+		if !mine || n.Refusal != "" {
+			return (n, []Act{})
+		}
+		let why = "Atlas's host answers no tool call yet: the cell called " + c.Name
+		(HostState{..n, Refusal: why}, []Act{SendFrame{Frame: worker.CutFrame{Cell: f.Cell, Reason: RefusalOfCalls()}}})
+	case worker.CutOut:
+		if !mine {
+			return (n, []Act{})
+		}
+		let refused = n.Refusal != ""
+		done(n, CellEnd{Cell: f.Cell, Ok: false, Value: json.Null, Kind: if refused { "refused" } else { "cut" }, Message: if refused { n.Refusal } else { "the cell was cut" }, Output: n.Output, Bindings: []string{}})
+	case worker.Ended as e:
+		if !mine {
+			return (n, []Act{})
+		}
+		let message = if e.Ok { "" } else { textOf(e.Value) }
+		done(n, CellEnd{Cell: f.Cell, Ok: e.Ok, Value: e.Value, Kind: if e.Ok { "" } else { "error" }, Message: message, Output: n.Output, Bindings: e.Bindings})
+	case worker.Refused as r:
+		if mine {
+			return done(n, CellEnd{Cell: f.Cell, Ok: false, Value: json.Null, Kind: r.Kind, Message: r.Message, Output: n.Output, Bindings: []string{}})
+		}
+		kill(n, "the worker refused a frame of the host: "+r.Kind+": "+r.Message)
+	case worker.Replayed, worker.Started, worker.Settled, worker.Yielded, worker.Stored, worker.Restored:
+		(n, []Act{})
+	}
+}
+
+func kill(s HostState, why string) (HostState, []Act) {
+	(HostState{..s, Killed: why}, []Act{KillWorker{Reason: why}})
+}
+
+func done(s HostState, end CellEnd) (HostState, []Act) {
+	(HostState{..s, Cell: "", Refusal: "", Output: []string{}}, []Act{CellDone{End: end}})
+}
+
+func textOf(v json.Value) string {
+	match v {
+	case json.Str as s:
+		s.Value
+	case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+		worker.Raw(v)
+	}
+}
+
+// SeqGapKillsTheWorker: frames numbered 1, 2, 3, ... give no kill; the same
+// frames with a gap or a repeat drawn at one of them give exactly one kill
+// act, at that frame, and no act after it.
+law SeqGapKillsTheWorker(picks []int, at int, repeat bool) {
+	let m = 2 + picks.Len()%6
+	let g = 1 + ((at%(m-1))+(m-1))%(m-1)
+	let mut clean = []worker.Frame{}
+	let mut broken = []worker.Frame{}
+	let mut shift = 0
+	for i in 0..m {
+		let p = if picks.Len() > 0 { picks[i%picks.Len()] } else { i }
+		if i == g {
+			shift = if repeat { -1 } else { 1 }
+		}
+		clean = clean.Append(worker.Frame{Seq: i + 1, Cell: "c", Event: drawnEvent(p)})
+		broken = broken.Append(worker.Frame{Seq: i + 1 + shift, Cell: "c", Event: drawnEvent(p)})
+	}
+	let (_, _, cleanKills) = foldAll(clean)
+	let (acts, killAt, kills) = foldAll(broken)
+	cleanKills == 0 && kills == 1 && killAt == g && isKill(acts[acts.Len()-1])
+}
+
+// drawnEvent is one of the events a cell's frames carry, picked by p.
+func drawnEvent(p int) worker.Event {
+	match ((p % 5) + 5) % 5 {
+	case 0:
+		worker.Started
+	case 1:
+		worker.Output{Text: "o" + strconv.Itoa(p), Omitted: 0}
+	case 2:
+		worker.Settled{ID: "k1"}
+	case 3:
+		worker.Yielded{Open: []string{"k1"}}
+	case _:
+		worker.Ended{Ok: true, Value: json.IntNumber(int64(p)), Values: []json.Value{}, Bindings: []string{}, Lost: []string{}, Attached: []string{}}
+	}
+}
+
+// foldAll folds frames into a host with cell c open: every act, the index
+// of the frame that gave the last kill (-1: none) and the number of kills.
+func foldAll(frames []worker.Frame) ([]Act, int, int) {
+	let mut s = Evaluating(NewHostState(), "c")
+	let mut acts = []Act{}
+	let mut at = -1
+	let mut kills = 0
+	for i in 0..frames.Len() {
+		let (n, out) = OnWorker(s, frames[i])
+		s = n
+		for a in out {
+			if isKill(a) {
+				at = i
+				kills = kills + 1
+			}
+			acts = acts.Append(a)
+		}
+	}
+	(acts, at, kills)
+}
+
+func isKill(a Act) bool {
+	match a {
+	case KillWorker:
+		true
+	case SendFrame, CellDone:
+		false
+	}
+}

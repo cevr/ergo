@@ -1,0 +1,69 @@
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import option
+import slices
+import sync
+
+// InProcess is a worker in the host's own process: each frame it is sent is
+// written as its line (worker.HostLine), read as the worker reads it,
+// answered by worker.OnHost under its VM, and its answers written (Line)
+// and read back (ReadFrame) as a worker process's would be. With
+// worker.Scripted it is the reference every law of the host runs on; no
+// binary binds it.
+type InProcess {
+	vm     worker.VM,
+	state  sync.Ref[worker.State],
+	lines  sync.Ref[[]string],
+	closed sync.Ref[bool],
+} implements kernel.WorkerLink
+
+// NewInProcess is a fresh worker over vm, before its first frame.
+func NewInProcess(vm worker.VM) InProcess {
+	InProcess{vm: vm, state: sync.NewRef(worker.NewState()), lines: sync.NewRef([]string{}), closed: sync.NewRef(false)}
+}
+
+// Send answers f as the worker would; a closed link, or a worker the host
+// let go, takes it and answers nothing.
+func Send(l InProcess, f worker.HostFrame) {
+	if l.closed.Get() {
+		return
+	}
+	let mut out = l.lines.Get()
+	let mut quit = false
+	with context { worker.VM: l.vm } {
+		let (n, frames, q) = worker.OnHost(l.state.Get(), worker.ReadHost(worker.HostLine(f)))
+		l.state.Set(n)
+		for fr in frames {
+			out = out.Append(worker.Line(fr))
+		}
+		quit = q
+	}
+	l.lines.Set(out)
+	if quit {
+		l.closed.Set(true)
+	}
+}
+
+// Next is the first frame the worker wrote that the host has not read;
+// none when it has read every one or the link is closed.
+func Next(l InProcess) option.Option[worker.Frame] {
+	let lines = l.lines.Get()
+	if lines.Len() == 0 {
+		return option.None
+	}
+	l.lines.Set(slices.Slice(lines, 1, lines.Len()))
+	option.Some[worker.Frame]{Value: worker.ReadFrame(lines[0])}
+}
+
+// Close frees the worker's VM and drops what it wrote.
+func Close(l InProcess) {
+	if !l.closed.Get() {
+		l.vm.Close()
+	}
+	l.closed.Set(true)
+	l.lines.Set([]string{})
+}
+
+// onScripted runs the link's laws on a fresh in-process worker over the
+// scripted VM.
+let onScripted = context { kernel.WorkerLink: NewInProcess(worker.NewScripted()) }

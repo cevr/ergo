@@ -6625,6 +6625,104 @@
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerInflightCallRestoresAsCallLost"
       ]
+    },
+    {
+      "name": "atlas-host-hostline-drops-compute",
+      "origin": "ATLAS-HOST-RUNS-ONE-CELL-IN-ITS-WORKER",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "\",\\\"limits\\\":{\\\"computeMs\\\":\" + strconv.Itoa(e.Given.ComputeMs) + \",\\\"outputChars\\\":\"",
+      "to": "\",\\\"limits\\\":{\\\"computeMs\\\":\" + strconv.Itoa(0) + \",\\\"outputChars\\\":\"",
+      "rule": "The line the host writes for an eval carries the cell's compute limit, so the worker bounds the cell as the host asked.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:HostFramesRoundTrip"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:HostFramesRoundTrip"
+      ]
+    },
+    {
+      "name": "atlas-host-readframe-drops-attached",
+      "origin": "ATLAS-HOST-RUNS-ONE-CELL-IN-ITS-WORKER",
+      "file": "modules/atlas/kernel/worker/frames.ergo",
+      "from": "Lost: texts(member(o, \"lost\")), Attached: texts(member(o, \"attached\"))}",
+      "to": "Lost: texts(member(o, \"lost\")), Attached: []string{}}",
+      "rule": "The host reads an ended frame's attached files, so a cell's attachments reach Atlas.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/worker:law:WorkerFramesRoundTrip"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/worker:law:WorkerFramesRoundTrip"
+      ]
+    },
+    {
+      "name": "atlas-host-onworker-accepts-seq-gap",
+      "origin": "ATLAS-HOST-RUNS-ONE-CELL-IN-ITS-WORKER",
+      "file": "modules/atlas/kernel/host/fold.ergo",
+      "from": "\tif f.Seq != s.Seq+1 {\n",
+      "to": "\tif false && f.Seq != s.Seq+1 {\n",
+      "rule": "A worker frame whose seq skips or repeats kills the worker (line-json-workers.ts:517-520).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/host:law:SeqGapKillsTheWorker"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/host:law:SeqGapKillsTheWorker"
+      ]
+    },
+    {
+      "name": "atlas-host-workerproc-send-no-line-feed",
+      "origin": "ATLAS-HOST-RUNS-ONE-CELL-IN-ITS-WORKER",
+      "file": "modules/atlas/kernel/workerproc/link.ergo",
+      "from": "writeLine{Text: worker.HostLine(f) + \"\\n\"}",
+      "to": "writeLine{Text: worker.HostLine(f)}",
+      "rule": "Each host frame is one line on the worker's standard input, ended by its line feed, so the worker reads it.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestAtlasHostsItsWorker"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestAtlasHostsItsWorker"
+      ]
+    },
+    {
+      "name": "atlas-host-engine-evals-before-open",
+      "origin": "ATLAS-HOST-RUNS-ONE-CELL-IN-ITS-WORKER",
+      "file": "modules/atlas/kernel/host/engine.ergo",
+      "from": "\tif s.Ready {\n",
+      "to": "\tif true {\n",
+      "rule": "The engine opens its worker's session and waits for ready before the first eval; a worker refuses a cell sent with no session open.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/host:law:TwoCellsShareOneSession",
+          "internal/experimental/kernelprobe:TestAtlasHostsItsWorker"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/host:law:TwoCellsShareOneSession",
+        "internal/experimental/kernelprobe:TestAtlasHostsItsWorker"
+      ]
+    },
+    {
+      "name": "atlas-host-inprocess-close-keeps-frames",
+      "origin": "ATLAS-HOST-RUNS-ONE-CELL-IN-ITS-WORKER",
+      "file": "modules/atlas/kernel/host/inprocess.ergo",
+      "from": "\tl.lines.Set([]string{})\n",
+      "to": "\tl.lines.Set(l.lines.Get())\n",
+      "rule": "A closed link gives no frame, not even one its worker wrote before the close.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/host:law:kernel.WorkerLink.AnOpenIsAnsweredReadyAndCloseEndsTheLink"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/host:law:kernel.WorkerLink.AnOpenIsAnsweredReadyAndCloseEndsTheLink"
+      ]
     }
   ]
 }

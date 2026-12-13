@@ -1,0 +1,105 @@
+import exec
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/handles
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/kernel/host
+import github.com/cevr/ergo/modules/atlas/kernel/workerproc
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/tools
+import io
+import os
+import strconv
+import task
+
+func kernelCellCommand() Command {
+	Command{
+		Name:  "kernel-cell",
+		Usage: "atlas kernel-cell --worker PATH CODE...",
+		Help:  "starts the kernel worker at PATH (atlas-kernel) and runs each CODE as one Luau cell of one session, in order, through the hosted kernel port; prints one line a cell: cell c<i>: <status> <value JSON>.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runKernelCell(e.Parsed.Rest)
+		},
+	}
+}
+
+// runKernelCell binds the hosted kernel port over a worker process (this is
+// the one place that chooses the worker's link) and runs the cells.
+func runKernelCell(rest []string) fails os.Exit needs os.Ambient | io.Console {
+	let usage = "usage: atlas kernel-cell --worker PATH CODE..."
+	if rest.Len() < 3 || rest[0] != "--worker" {
+		return failExit(2, usage)
+	}
+	let link = workerproc.NewLink()
+	let sessions = exec.NewHost()
+	let path = rest[1]
+	let life = task.Go() { try workerproc.Run(link, sessions, path, "") }
+	let port = tools.HostedKernelPort{Engine: host.NewEngine(link)}
+	let failed = with context { tools.KernelPort: port } {
+		runCells(rest.Slice(2, rest.Len()))
+	}
+	port.Engine.Close() catch {
+	case kernel.KernelError:
+	}
+	life.Wait() catch {
+	case workerproc.StartFailed as f:
+		return failExit(1, "atlas kernel-cell: the worker did not start: "+f.Reason)
+	}
+	if failed > 0 {
+		return failExit(1, "atlas kernel-cell: \(failed) cell(s) did not complete")
+	}
+}
+
+// runCells runs each code as cell c<i> of one session through the bound
+// port and prints its line; it gives how many did not complete.
+func runCells(codes []string) int needs tools.KernelPort | io.Console | os.Ambient {
+	let out = io.NewHost()
+	let mut reg = handles.NewRegistry()
+	let mut failed = 0
+	for i in 0..codes.Len() {
+		let cell = "c" + strconv.Itoa(i+1)
+		let req = kernel.EvalRequest{CellID: cell, SessionID: "kernel-cell", ThreadID: "kernel-cell", RootThreadID: "kernel-cell", Owner: handle.OwnerID{ServerID: "atlas", Location: "kernel-cell", Epoch: 1}, Role: subagent.RoleRoot, Code: codes[i], ComputeMs: 0, WaitMs: 0, AskMs: 0, IsAutomation: false, ToolNames: []string{}, ActiveHandles: []handle.HandleID{}, MaxCallWaitSteps: 0, CallWaitSteps: 0}
+		let (next, res) = tools.KernelPort.RunCell(reg, req) catch {
+		case kernel.KernelError as err:
+			out.Println("cell \(cell): failed null (\(kernelErrorText(err)))")
+			failed = failed + 1
+			continue
+		}
+		reg = next
+		let word = cellStatusWord(res.Status)
+		if word == "completed" {
+			out.Println("cell \(cell): completed \(res.ValueJSON)")
+		} else {
+			out.Println("cell \(cell): \(word) \(res.ValueJSON) (\(res.ErrorKind): \(res.ErrorMessage))")
+			failed = failed + 1
+		}
+	}
+	failed
+}
+
+func cellStatusWord(s kernel.EvalStatus) string {
+	match s {
+	case kernel.EvalCompleted:
+		"completed"
+	case kernel.EvalHanded:
+		"handed"
+	case kernel.EvalUnfinished:
+		"unfinished"
+	case kernel.EvalCut:
+		"cut"
+	case kernel.EvalKilled:
+		"killed"
+	case kernel.EvalFailed:
+		"failed"
+	}
+}
+
+func kernelErrorText(err kernel.KernelError) string {
+	match err {
+	case kernel.EngineFailure as f:
+		f.Message
+	case kernel.SnapshotTooLarge as s:
+		"snapshot too large: \(s.Bytes) bytes"
+	case kernel.KernelBoundExceeded, kernel.RootWaitForbidden, kernel.QuestionPolicyError, kernel.UnfinishedCellError, kernel.SlotWaitExpired, kernel.HandleBridgeFailure, kernel.StoreFailure:
+		"kernel error"
+	}
+}
