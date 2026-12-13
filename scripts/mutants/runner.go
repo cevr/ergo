@@ -26,6 +26,7 @@ import (
 	"github.com/cevr/ergo/internal/schemata"
 	"github.com/cevr/ergo/internal/stage0/build"
 	"github.com/cevr/ergo/internal/toolchain"
+	"github.com/cevr/ergo/scripts/bound"
 	"github.com/cevr/ergo/scripts/mutants/suitename"
 )
 
@@ -235,14 +236,18 @@ func makeTarget(root, test string) string {
 	return "no Makefile in " + dir
 }
 
-// scopeWords bound a scoped suite's command: a cgroup scope whose memory
-// the kernel caps at limit, swap off, where systemd-run is on PATH; else
-// none, and the command runs under RLIMIT_DATA as every other child.
-func scopeWords(limit uint64, env []string) []string {
-	if limit == 0 || lookPathIn("systemd-run", env) == "systemd-run" {
+// scopeWords bound a scoped suite's command on Linux: bound.sh's text
+// (package bound) runs it in a cgroup whose memory the kernel caps at
+// limit, swap off: a user-manager scope where the child's environment
+// reaches the user manager, else a child cgroup of the runner's own (a gate
+// step gives no XDG_RUNTIME_DIR, and its cgroup is the runner's to write);
+// with neither it fails, and the suite's rows are unjudged. Elsewhere none,
+// and the command runs under RLIMIT_DATA as every other child.
+func scopeWords(limit uint64, _ []string) []string {
+	if limit == 0 || runtime.GOOS != "linux" {
 		return nil
 	}
-	return []string{"systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=" + strconv.FormatUint(limit, 10), "-p", "MemorySwapMax=0", "--"}
+	return []string{"sh", "-c", bound.Script, "bound.sh", "run", strconv.FormatUint(limit, 10), "--"}
 }
 
 // Deadlines of the mutant pass, derived from the coverage pass: a child may

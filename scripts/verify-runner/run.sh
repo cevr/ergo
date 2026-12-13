@@ -28,6 +28,12 @@
 # after a power loss) and never a summary; the hash is requeued and the rerun keeps it as out/NAME.cut-<time>.
 # A STOP file in ~/.cache/ergo-verify stops the loop between runs.
 set -u
+# bound.sh (scripts/bound) bounds each command's memory: beside this file where trigger.sh installs it, else in
+# the checkout's scripts/bound. Without it nothing runs: no command runs unbounded.
+BD=$(cd "$(dirname "$0")" && pwd)
+BOUND=$BD/bound.sh
+[ -f "$BOUND" ] || BOUND=$BD/../bound/bound.sh
+[ -f "$BOUND" ] || { echo "run.sh: no bound.sh at $BD/bound.sh or $BD/../bound/bound.sh" >&2; exit 1; }
 V=${ERGO_VERIFY_HOME:-$HOME/.cache/ergo-verify}
 ORIGIN=${ERGO_VERIFY_ORIGIN:-https://github.com/cevr/ergo.git}
 M="$V/mirror.git"
@@ -71,7 +77,7 @@ unchanged() {
 	echo "inputs unchanged: nothing under $1 changed since the last verified main $last"
 }
 
-# step NN NAME TIMEOUT MEMORY COMMAND [DIR]: one bounded step in a unique transient scope.
+# step NN NAME TIMEOUT MEMORY COMMAND [DIR]: one bounded step in a bound of a unique name (bound.sh).
 step() {
 	n=$1 name=$2 tmo=$3 mem=$4 cmd=$5 dir=${6:-$SRC}
 	slug=$(echo "$name" | tr -c 'A-Za-z0-9._\n-' '_')
@@ -79,19 +85,12 @@ step() {
 	echo "$(stamp) $name: $cmd" > "$log"
 	git -C "$SRC" checkout -q -f --detach "$H" >> "$log" 2>&1
 	STEP="${ERGO_VERIFY_STEP_PREFIX:-ergo-verify-step}-$$-$n-$(date +%s%N)"
-	(cd "$dir" && SCRATCH="$SCR" HASH="$H" exec systemd-run --user --scope -q --unit="$STEP" --collect -p MemoryMax="$mem" -p MemorySwapMax=0 -- \
+	(cd "$dir" && SCRATCH="$SCR" HASH="$H" exec sh "$BOUND" run -n "$STEP" "$mem" -- \
 		nice -n "${ERGO_VERIFY_NICE:-10}" timeout -k 30 "$tmo" sh -c "$cmd") < /dev/null >> "$log" 2>&1 &
 	# wait returns at once on a trapped signal, so a stopped runner cuts the run here.
 	wait $!
 	rc=$?
-	systemctl --user kill -s KILL "$STEP.scope" 2>/dev/null || :
-	systemctl --user stop "$STEP.scope" 2>/dev/null || :
-	i=0
-	while [ $i -lt 50 ] && systemctl --user is-active --quiet "$STEP.scope" 2>/dev/null; do
-		sleep 0.1
-		i=$((i + 1))
-	done
-	systemctl --user reset-failed "$STEP.scope" 2>/dev/null || :
+	sh "$BOUND" stop "$STEP"
 	STEP=
 	e=$(( $(date +%s) - s ))
 	[ $rc -eq 124 ] && [ $e -ge "$tmo" ] && echo "run.sh: timeout $tmo s passed" >> "$log"
@@ -124,11 +123,7 @@ record() {
 
 # cutrun WHY: the signal trap; the run ends without a summary, the step's scope is stopped, the hash requeued.
 cutrun() {
-	[ -n "${STEP:-}" ] && {
-		systemctl --user kill -s KILL "$STEP.scope" 2>/dev/null || :
-		systemctl --user stop "$STEP.scope" 2>/dev/null || :
-		systemctl --user reset-failed "$STEP.scope" 2>/dev/null || :
-	}
+	[ -n "${STEP:-}" ] && sh "$BOUND" stop "$STEP"
 	# The gate puts its checks in scopes of its own: stop those whose processes run in this checkout.
 	for u in $(systemctl --user list-units --no-legend --plain 'ergo-gate-*.scope' 2>/dev/null | cut -d' ' -f1); do
 		cg=$(systemctl --user show -p ControlGroup --value "$u")
@@ -276,7 +271,7 @@ loop() {
 		fi
 		[ -f "$V/last-verified" ] || break
 		# A stopped runner stops the backlog item's scope too; the item stays first in the list.
-		trap 'systemctl --user stop ergo-verify-backlog.scope 2>/dev/null; rm -rf "$RL"; exit 143' TERM INT HUP
+		trap 'sh "$BOUND" stop ergo-verify-backlog; rm -rf "$RL"; exit 143' TERM INT HUP
 		sh "$V/bin/backlog.sh" next "$(cat "$V/last-verified")" &
 		wait $!
 		brc=$?
