@@ -26,7 +26,7 @@
 //   - stdlib's package clauses become stdlib and stdlib_test;
 //   - every other file that imports std imports
 //     internal/stage0/stdlib, and its std.X are stdlib.X. Only stdlib may
-//     read std.Sources.
+//     read std's data (leafData: Sources, LedgerText, TestRedText, Module).
 //
 // Usage: go run ./scripts/gs25-move-std-api [-check]. With -check it
 // changes nothing, prints what it would do, and exits 1 if anything is left.
@@ -58,10 +58,23 @@ const (
 	apiPath   = module + "/" + apiRel
 	embedFile = "embed.go"
 	sources   = "Sources"
-	// ledgerText is the leaf's other embed, the std law ledger: stdlib reads
-	// it as it reads Sources.
-	ledgerText = "LedgerText"
 )
+
+// leafData are the names std keeps beside the embed and only stdlib reads:
+// they are data of the leaf, not API, so a reader in stdlib keeps its std
+// import and a reader elsewhere is an error (it reads through stdlib).
+var leafData = map[string]string{
+	sources: "the std packages' .ergo files",
+	// The std law ledger, embedded beside the sources; stdlib's Ledger
+	// reads it (scripts/stdlaws writes it).
+	"LedgerText": "the std law ledger",
+	// The shipped std test red list, embedded from std-red.txt beside the
+	// sources; stdlib's testred.go parses it.
+	"TestRedText": "the std test red list",
+	// The module path std's ergo.mod declares, kept beside that file;
+	// stdlib.Module names it for every other reader.
+	"Module": "std's module path",
+}
 
 // mover applies the move, or with check only reports it.
 type mover struct {
@@ -678,14 +691,16 @@ func (m *mover) rewriteImporter(rel string) error {
 		name = spec.Name.Name
 	}
 	var uses, reads []*ast.Ident
+	read := ""
 	ast.Inspect(file, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok {
 			return true
 		}
 		if x, ok := sel.X.(*ast.Ident); ok && x.Name == name && x.Obj == nil {
-			if sel.Sel.Name == sources || sel.Sel.Name == ledgerText {
+			if _, data := leafData[sel.Sel.Name]; data {
 				reads = append(reads, x)
+				read = sel.Sel.Name
 			} else {
 				uses = append(uses, x)
 			}
@@ -695,9 +710,9 @@ func (m *mover) rewriteImporter(rel string) error {
 	inAPI := filepath.ToSlash(filepath.Dir(rel)) == apiRel
 	switch {
 	case len(reads) > 0 && !inAPI:
-		return fmt.Errorf("%s reads std.%s: only %s may", rel, sources, apiRel)
+		return fmt.Errorf("%s reads std.%s: only %s may", rel, read, apiRel)
 	case len(reads) > 0 && len(uses) > 0:
-		return fmt.Errorf("%s reads std.%s and uses std's API: split it", rel, sources)
+		return fmt.Errorf("%s reads std.%s and uses std's API: split it", rel, read)
 	case len(reads) > 0:
 		return nil
 	}

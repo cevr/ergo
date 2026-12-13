@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/cevr/ergo/std"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
 )
 
 // decisionVariant is one variant of the prelude's Decision[S, O], read
@@ -65,11 +65,10 @@ var decisionParam = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCom
 // the prelude adds is drawn and matched without a generator change (the
 // Tell arm GenerateGeneric once lacked).
 func decisionVariants() []decisionVariant {
-	src, err := std.Sources.ReadFile("prelude.ergo")
-	if err != nil {
-		panic("irspike: the prelude: " + err.Error())
+	text, ok := stdlib.Prelude()["prelude.ergo"]
+	if !ok {
+		panic("irspike: the prelude has no prelude.ergo")
 	}
-	text := string(src)
 	_, rest, ok := strings.Cut(text, "\ntype Decision[S, O] = ")
 	if !ok {
 		panic("irspike: the prelude declares no Decision[S, O]")
