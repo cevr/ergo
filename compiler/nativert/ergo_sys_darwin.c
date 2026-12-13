@@ -1,23 +1,26 @@
 /* The Darwin system layer: ergo_sys.c's interface (ergo_rt.h) over
    libSystem. macOS has no stable system-call numbers a program may make,
    so every operation is the C library call of the same name. The futex
-   pair has no libSystem counterpart: it is a pthread mutex and condition
-   per waited address, in a small fixed table, with a waiter's check and
-   its sleep under the slot's mutex so a wake cannot be lost between
-   them. On any other target this file is empty, so a build may list it
-   beside ergo_sys.c (the Makefile's SRCS and FREE_SRCS do). */
+   pair is libSystem's own wait-on-address (os_sync_wait_on_address,
+   <os/os_sync_wait_on_address.h>), which needs macOS 14.4 or later:
+   the Makefile's Darwin target builds with
+   -mmacosx-version-min=14.4, the deployment floor of this file. The
+   kernel compares and sleeps atomically there, so unlike a
+   condition-variable table no wake can be lost between check and sleep and no
+   capacity can be exhausted. On any other target this file is empty,
+   so a build may list it beside ergo_sys.c (the Makefile's SRCS and
+   FREE_SRCS do). */
 #if defined(__APPLE__)
 #include "ergo_rt.h"
 
 #include <errno.h>
 #include <fcntl.h>
-#include <pthread.h>
+#include <os/os_sync_wait_on_address.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <unistd.h>
 
 enum {
-    FUTEX_SLOTS = 256,
     /* The flag and resource bits the freestanding runtime's callers pass
        are asm-generic Linux values (ergo_profile.c's, ergo_thread.c's
        O_CLOEXEC_, ergo_stack.c's RLIMIT_AS_ID): the same words open(2)
@@ -104,84 +107,64 @@ _Noreturn void ergo_sys_exit(int32_t code) {
     }
 }
 
-/* ---- The futex pair, over a mutex and condition per address ---- */
-
-typedef struct FutexSlot {
-    _Atomic uint32_t *addr;
-    pthread_mutex_t mu;
-    pthread_cond_t cv;
-    uint32_t waiters;
-    bool ready;
-} FutexSlot;
-
-static pthread_mutex_t g_futex_mu = PTHREAD_MUTEX_INITIALIZER;
-static FutexSlot g_futex[FUTEX_SLOTS];
-
-static FutexSlot *futex_slot(_Atomic uint32_t *addr, bool create) {
-    FutexSlot *empty = NULL;
-    FutexSlot *evict = NULL;
-    pthread_mutex_lock(&g_futex_mu);
-    for (int i = 0; i < FUTEX_SLOTS; i++) {
-        FutexSlot *s = &g_futex[i];
-        if (s->addr == addr) {
-            pthread_mutex_unlock(&g_futex_mu);
-            return s;
-        }
-        if (s->addr == NULL && empty == NULL) {
-            empty = s;
-        } else if (s->addr != NULL && s->waiters == 0u && evict == NULL) {
-            evict = s;
-        }
-    }
-    FutexSlot *s = create ? (empty != NULL ? empty : evict) : NULL;
-    if (s == NULL) {
-        pthread_mutex_unlock(&g_futex_mu);
-        return NULL;
-    }
-    if (!s->ready) {
-        (void)pthread_mutex_init(&s->mu, NULL);
-        (void)pthread_cond_init(&s->cv, NULL);
-        s->ready = true;
-    }
-    s->addr = addr;
-    s->waiters = 0u;
-    pthread_mutex_unlock(&g_futex_mu);
-    return s;
-}
+/* ---- The futex pair, over wait-on-address ----
+   The kernel compares and sleeps atomically, so there is no table, no
+   eviction and no capacity: a wake cannot be lost between the check
+   and the sleep, and a wake that leaves the word unchanged still
+   returns (Linux FUTEX_WAKE semantics; the round-1 table re-slept).
+   Error mapping follows the Linux arm (ergo_sys.c): a word differing
+   from expected at entry is -ERGO_SYS_EAGAIN; EINTR is
+   -ERGO_SYS_EINTR; a wake finding no sleeper (ENOENT) is 0. Callers:
+   ergo_thread.c's ergo_lock_slow/ergo_unlock_slow and alloc_bench.c's
+   wait_turn/give_turn ignore both returns and loop on the word (a
+   stray -ENOMEM there would spin, never sleep - the round-1 table's
+   full-table answer); ergo_rt_test.c's test_sys is the one caller
+   that reads the wake count, and it reads exactly the 0 above. Sleep
+   success (rc >= 0) returns 0 even if the word changed while asleep:
+   Linux does the same for a woken waiter, and every caller rechecks
+   the word. wake_any's success means one sleeper woke, returned as 1;
+   wake_all reports no count, so the requested count is returned for
+   count over 1 (no caller in the tree passes over 1). */
 
 int64_t ergo_sys_futex_wait(_Atomic uint32_t *addr, uint32_t expected) {
     if (atomic_load_explicit(addr, memory_order_seq_cst) != expected) {
         return -(int64_t)ERGO_SYS_EAGAIN;
     }
-    FutexSlot *s = futex_slot(addr, true);
-    if (s == NULL) {
-        return -(int64_t)ENOMEM;
+    for (;;) {
+        errno = 0;
+        int rc = os_sync_wait_on_address((void *)addr, expected, sizeof(uint32_t), OS_SYNC_WAIT_ON_ADDRESS_NONE);
+        if (rc >= 0) {
+            return 0;
+        }
+        int e = errno;
+        if (e == EINTR) {
+            return -(int64_t)ERGO_SYS_EINTR;
+        }
+        if (atomic_load_explicit(addr, memory_order_seq_cst) != expected) {
+            return -(int64_t)ERGO_SYS_EAGAIN;
+        }
+        if (e != EFAULT) {
+            return -(int64_t)e;
+        }
+        /* EFAULT with the word still expected: the header names this a
+           transient early return (low memory); retry the wait. */
     }
-    pthread_mutex_lock(&s->mu);
-    while (atomic_load_explicit(addr, memory_order_seq_cst) == expected) {
-        s->waiters++;
-        (void)pthread_cond_wait(&s->cv, &s->mu);
-        s->waiters--;
-    }
-    pthread_mutex_unlock(&s->mu);
-    return 0;
 }
 
 int64_t ergo_sys_futex_wake(_Atomic uint32_t *addr, uint32_t count) {
-    FutexSlot *s = futex_slot(addr, false);
-    if (s == NULL) {
+    if (count == 0u) {
         return 0;
     }
-    pthread_mutex_lock(&s->mu);
-    /* The slot may have been claimed for another address since the
-       lookup; signalling it then is a harmless spurious wake, which
-       every waiter rechecks against its own address. */
-    uint32_t n = count < s->waiters ? count : s->waiters;
-    for (uint32_t i = 0; i < n; i++) {
-        (void)pthread_cond_signal(&s->cv);
+    errno = 0;
+    int rc = count == 1u ? os_sync_wake_by_address_any((void *)addr, sizeof(uint32_t), OS_SYNC_WAKE_BY_ADDRESS_NONE)
+                         : os_sync_wake_by_address_all((void *)addr, sizeof(uint32_t), OS_SYNC_WAKE_BY_ADDRESS_NONE);
+    if (rc == 0) {
+        return (int64_t)count;
     }
-    pthread_mutex_unlock(&s->mu);
-    return (int64_t)n;
+    if (errno == ENOENT) {
+        return 0;
+    }
+    return -(int64_t)errno;
 }
 
 #endif /* __APPLE__ */
