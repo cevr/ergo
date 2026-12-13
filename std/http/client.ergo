@@ -175,25 +175,73 @@ func SendInto(c Client, r Request, accept Accept, put func(part string) fails Si
 
 extern go github.com/cevr/ergo/runtime/v1/http.HTTPDoInto func sendInto(origin string, limits Limits, method string, path string, rawPath string, query []Field, header []Field, body string, accepts func(status int) bool, put func(part string) fails SinkFailed) Response fails SendFailed | StatusRefused | SinkFailed
 
-// onClientCheck is the outcomes of the Client's own exchange on a loopback
-// server, computed once per case the tests below run: the test states one
-// rule each on a field.
+// onClientCheck runs checkClient once per law case: its work needs the
+// test's ambient and loopback, which only a named context's builder
+// holds, so each law of clientCheck reads the verdict it built.
 let onClientCheck = context needs os.TestLoopback | os.TestAmbient {
-	remoteCheck: checkClient(),
+	clientCheck: checkClient(),
 }
+
+// clientCheck is what checkClient saw on the loopback server: the marks
+// Send and SendInto carried to the origin, whether DoInto refused a 404
+// and took a 200, and whether DoFile wrote the body. Each law states one
+// rule on it.
+type clientCheck {
+	SentMark() string,
+	StreamedMark() string,
+	Refused() bool,
+	Accepted() bool,
+	Wrote() bool,
+
+	// ClientSendsItsCredential: Send sends the Client's credential after
+	// the request's own header, so the origin reads it.
+	law ClientSendsItsCredential() {
+		clientCheck.SentMark() == "mark-A/"
+	},
+
+	// ClientStreamSendsItsCredential: SendInto sends the Client's
+	// credential after the request's own header, so the origin reads it.
+	law ClientStreamSendsItsCredential() {
+		clientCheck.StreamedMark() == "mark-A/"
+	},
+
+	// ClientStreamUsesThe2xxRule: DoInto takes a 2xx body to its sink and
+	// refuses any other final status with it.
+	law ClientStreamUsesThe2xxRule() {
+		clientCheck.Refused() && clientCheck.Accepted()
+	},
+
+	// ClientDoFileWritesEveryPart: DoFile writes every part of an accepted
+	// body to its file, so the file holds the body.
+	law ClientDoFileWritesEveryPart() {
+		clientCheck.Wrote()
+	},
+}
+
+type clientVerdict { sent string, streamed string, refused bool, accepted bool, wrote bool } implements clientCheck
+
+func SentMark(v clientVerdict) string { v.sent }
+
+func StreamedMark(v clientVerdict) string { v.streamed }
+
+func Refused(v clientVerdict) bool { v.refused }
+
+func Accepted(v clientVerdict) bool { v.accepted }
+
+func Wrote(v clientVerdict) bool { v.wrote }
 
 // checkClient runs the Client's buffered and streamed exchange on a
 // loopback server: Send and SendInto carry the credential, DoInto takes a
 // 2xx body and refuses another status, and DoFile writes the body.
-func checkClient() remoteVerdict needs os.TestLoopback | os.TestAmbient {
+func checkClient() clientVerdict needs os.TestLoopback | os.TestAmbient {
 	let limits = loopbackLimits()
 	let root = fs.OpenTestRoot(fs.TestRootFolder(), ".") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no root", sent: "", streamed: ""}
+		return clientVerdict{sent: "no root", streamed: "no root", refused: false, accepted: false, wrote: false}
 	}
 	with context { net.Network: net.NewTestHost(), time.Scheduler: time.NewManual(0) } {
-		serveEcho(func(origin string) remoteVerdict {
-			let failed = remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "", sent: "", streamed: ""}
+		serveEcho(func(origin string) clientVerdict {
+			let failed = clientVerdict{sent: "", streamed: "", refused: false, accepted: false, wrote: false}
 			let credential = ForOrigin(origin, "X-Mark-A", config.NewRedacted("mark-A")) catch {
 			case InvalidClient:
 				return failed
@@ -207,10 +255,10 @@ func checkClient() remoteVerdict needs os.TestLoopback | os.TestAmbient {
 			let refused = with context { Net: client } { sendIntoRefuses(refuse, 404, "no") }
 			let accepted = with context { Net: client } { sendIntoAccepts(body, "alpha/beta") }
 			let wrote = with context { Net: client } { doFileWrote(root, body, "alpha/beta") }
-			remoteVerdict{limited: false, refused: refused, accepted: accepted, wrote: wrote, body: "", sent: if sentOk { sent } else { "no body" }, streamed: if streamedOk { streamed } else { "no body" }}
+			clientVerdict{sent: if sentOk { sent } else { "no body" }, streamed: if streamedOk { streamed } else { "no body" }, refused: refused, accepted: accepted, wrote: wrote}
 		}) catch {
 		case InvalidLimits, net.ListenFailed, net.Denied:
-			remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no server", sent: "", streamed: ""}
+			clientVerdict{sent: "no server", streamed: "no server", refused: false, accepted: false, wrote: false}
 		}
 	}
 }
@@ -268,38 +316,6 @@ func doFileWrote(root fs.HostRoot, r Request, body string) bool needs Net {
 		return false
 	}
 	got == body
-}
-
-// ClientSendsItsCredential: Send sends the Client's credential after the
-// request's own header, so the origin reads it.
-test ClientSendsItsCredential {
-	with onClientCheck {
-		assert remoteCheck.SentMark() == "mark-A/"
-	}
-}
-
-// ClientStreamSendsItsCredential: SendInto sends the Client's credential
-// after the request's own header, so the origin reads it.
-test ClientStreamSendsItsCredential {
-	with onClientCheck {
-		assert remoteCheck.StreamedMark() == "mark-A/"
-	}
-}
-
-// ClientStreamUsesThe2xxRule: DoInto takes a 2xx body to its sink and
-// refuses any other final status with it.
-test ClientStreamUsesThe2xxRule {
-	with onClientCheck {
-		assert remoteCheck.Refused() && remoteCheck.Accepted()
-	}
-}
-
-// ClientDoFileWritesEveryPart: DoFile writes every part of an accepted
-// body to its file, so the file holds the body.
-test ClientDoFileWritesEveryPart {
-	with onClientCheck {
-		assert remoteCheck.Wrote()
-	}
 }
 
 // SendFailed is the host's form of a RequestFailed: one record for the four

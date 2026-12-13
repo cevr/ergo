@@ -105,11 +105,11 @@
       "to": "try fetchInto(n.origins, n.anyOrigin, n.loopback, n.limits, -1,",
       "rule": "The streamed provider keeps the Network's redirect policy.",
       "killers": [
-        "std/http:RemoteStreamKeepsRedirectPolicy"
+        "std/http:law:RemoteStreamKeepsRedirectPolicy"
       ],
       "anchor": {
         "tests": [
-          "std/http:RemoteStreamKeepsRedirectPolicy"
+          "std/http:law:RemoteStreamKeepsRedirectPolicy"
         ]
       }
     },
@@ -121,11 +121,11 @@
       "to": "{}",
       "rule": "FetchFile writes every part of the body to its file.",
       "killers": [
-        "std/http:RemoteFetchFileWritesEveryPart"
+        "std/http:law:RemoteFetchFileWritesEveryPart"
       ],
       "anchor": {
         "tests": [
-          "std/http:RemoteFetchFileWritesEveryPart"
+          "std/http:law:RemoteFetchFileWritesEveryPart"
         ]
       }
     },
@@ -153,11 +153,11 @@
       "to": "func(status int) bool { true }, put)",
       "rule": "Remote hands the caller's rule to the streamed exchange.",
       "killers": [
-        "std/http:RemoteStreamUsesThe2xxRule"
+        "std/http:law:RemoteStreamUsesThe2xxRule"
       ],
       "anchor": {
         "tests": [
-          "std/http:RemoteStreamUsesThe2xxRule"
+          "std/http:law:RemoteStreamUsesThe2xxRule"
         ]
       }
     },
@@ -169,11 +169,11 @@
       "to": "func(status int) bool { true }, put)",
       "rule": "Client hands the caller's rule to the streamed exchange.",
       "killers": [
-        "std/http:ClientStreamUsesThe2xxRule"
+        "std/http:law:ClientStreamUsesThe2xxRule"
       ],
       "anchor": {
         "tests": [
-          "std/http:ClientStreamUsesThe2xxRule"
+          "std/http:law:ClientStreamUsesThe2xxRule"
         ]
       }
     },
@@ -185,11 +185,11 @@
       "to": "r.Query, r.Header, text) catch {",
       "rule": "stdlib.md http 10: Client's Send sends its credentials after the request's header.",
       "killers": [
-        "std/http:ClientSendsItsCredential"
+        "std/http:law:ClientSendsItsCredential"
       ],
       "anchor": {
         "tests": [
-          "std/http:ClientSendsItsCredential"
+          "std/http:law:ClientSendsItsCredential"
         ]
       }
     },
@@ -201,11 +201,11 @@
       "to": "r.Header, text, func(status int)",
       "rule": "stdlib.md http 10: Client's SendInto sends its credentials after the request's header.",
       "killers": [
-        "std/http:ClientStreamSendsItsCredential"
+        "std/http:law:ClientStreamSendsItsCredential"
       ],
       "anchor": {
         "tests": [
-          "std/http:ClientStreamSendsItsCredential"
+          "std/http:law:ClientStreamSendsItsCredential"
         ]
       }
     },
@@ -217,11 +217,11 @@
       "to": "{}",
       "rule": "DoFile writes every part of an accepted body to its file.",
       "killers": [
-        "std/http:ClientDoFileWritesEveryPart"
+        "std/http:law:ClientDoFileWritesEveryPart"
       ],
       "anchor": {
         "tests": [
-          "std/http:ClientDoFileWritesEveryPart"
+          "std/http:law:ClientDoFileWritesEveryPart"
         ]
       }
     },
@@ -233,11 +233,11 @@
       "to": "owners = owners.Append(r.URL)\n\t\tfields = fields.Append(revealed(c))\n\t}\n\ttry fetch(",
       "rule": "The std provider passes each credential's declared owner to the runtime, not the request URL.",
       "killers": [
-        "std/http:RemoteSendsEachCredentialToItsOwner"
+        "std/http:law:RemoteSendsEachCredentialToItsOwner"
       ],
       "anchor": {
         "tests": [
-          "std/http:RemoteSendsEachCredentialToItsOwner"
+          "std/http:law:RemoteSendsEachCredentialToItsOwner"
         ]
       }
     },
