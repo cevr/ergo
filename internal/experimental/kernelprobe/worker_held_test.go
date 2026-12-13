@@ -10,8 +10,7 @@ import (
 // with a StillRunning error whose handle is a live call handle: its data
 // are its fields, its refresh, stop and wait each call tools.handles.<action>
 // with its id and write what they read into it, a snapshot stores it as data
-// and a fresh worker restores the data without the methods, and
-// tools.handles.handle(id) builds one again. The same failure naming no
+// and a fresh worker restores it as a live handle again. The same failure naming no
 // handle is caught as its words, as before. It runs the built worker because
 // the prelude that raises the error and the snapshot encoder that stores the
 // handle are the real Luau VM's, which no in-process check reaches; the
@@ -100,7 +99,7 @@ func TestWorkerHeldCallFailsWithItsHandle(t *testing.T) {
 	}
 
 	// (e) A snapshot stores the handle as its data; a fresh worker restores
-	// the data, without methods, and builds a handle again from its id.
+	// it with its methods.
 	w.send(`{"type":"snapshot"}`)
 	var stored workerFrame
 	for stored.Type != "stored" {
@@ -134,9 +133,9 @@ func TestWorkerHeldCallFailsWithItsHandle(t *testing.T) {
 	if r := w.next(); r.Type != "restored" || len(r.Names) != 1 || r.Names[0] != "held" {
 		t.Fatalf("restore answered %+v, want held restored", r)
 	}
-	f, _ = run("e", `return held.id, held.refresh`)
-	ends("e", f, `["h_held",null]`)
-	f, calls = run("e2", `return tools.handles.handle(held.id):refresh().state`, `{"state":"settled","disposition":"failed","value":"boom"}`)
+	f, _ = run("e", `return held.id, type(held.refresh)`)
+	ends("e", f, `["h_held","function"]`)
+	f, calls = run("e2", `return held:refresh().state`, `{"state":"settled","disposition":"failed","value":"boom"}`)
 	ends("e2", f, `["failed"]`)
 	wantCalls("e2", calls, [2]string{"handles.get", `{"id":"h_held"}`})
 	w.close()

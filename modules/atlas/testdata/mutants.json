@@ -6150,8 +6150,8 @@
       "name": "atlas-kernel-handle-is-omitted-from-the-snapshot",
       "origin": "ATLAS-KERNEL-SHELL-AND-SUBAGENT-CALLS-GIVE-HANDLES",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "                call = call || lua_toboolean(L, -1) != 0;\n",
-      "to": "                call = call || false;\n",
+      "from": "                    call = true;\n                    tag = lua_tostring(L, -1);\n",
+      "to": "                    tag = lua_tostring(L, -1);\n",
       "rule": "A snapshot stores a shell's and a subagent's handle as their data, not omitted.",
       "anchor": {
         "tests": [
@@ -6544,6 +6544,38 @@
       },
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+      ]
+    },
+    {
+      "name": "atlas-kernel-live-handle-tag-dropped-on-snapshot",
+      "origin": "ATLAS-KERNEL-HANDLES-STAY-LIVE-AFTER-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        if (!tag.empty()) out += \"\\\"handle\\\":\\\"\" + tag + \"\\\",\";\n",
+      "to": "",
+      "rule": "A snapshot stores a shell's, a subagent's or a held call's handle with its tag, so a restore gives it back its methods.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerHandlesStayLiveAfterARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerHandlesStayLiveAfterARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-live-handle-metatable-dropped-on-restore",
+      "origin": "ATLAS-KERNEL-HANDLES-STAY-LIVE-AFTER-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "            lua_setmetatable(L, t);\n",
+      "to": "            lua_pop(L, 1);\n",
+      "rule": "A restore gives a tagged handle its prelude metatable, so its methods reach the host again.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerHandlesStayLiveAfterARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerHandlesStayLiveAfterARestart"
       ]
     }
   ]

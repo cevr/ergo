@@ -2550,7 +2550,12 @@ local subagentNode = handleNode("subagent", {
     if plainRecord(r) and type(r.sessionID) == "string" and (r.id == nil or type(r.id) == "string") then return subagentOf(r, input) end
     return r
 end)
-local dataHandles = { [CallHandle] = true, [ShellHandle] = true, [SubagentHandle] = true }
+-- dataHandles names each handle metatable a snapshot stores as data by its
+-- tag, and each tag by its metatable: a restore gives the handle back its methods.
+local dataHandles = {
+    [CallHandle] = "call", [ShellHandle] = "shell", [SubagentHandle] = "subagent",
+    call = CallHandle, shell = ShellHandle, subagent = SubagentHandle,
+}
 do
     local nodes = { shell = shellNode, subagent = subagentNode }
     local index = toolsMeta.__index
@@ -2888,18 +2893,24 @@ struct SnapEncoder {
     }
 
     bool table(int idx, int depth) {
+        std::string tag;
         if (lua_getmetatable(L, idx)) {
-            // A held call's handle (CallHandle) is data: its fields, raw.
+            // A held call's handle (CallHandle) is data: its fields, raw,
+            // and its tag, so a restore gives it back its methods.
             lua_getref(L, session_of(L)->call_handle_ref);
             bool call = lua_rawequal(L, -1, -2) != 0;
             lua_pop(L, 1);
-            // So are a shell's and a subagent's handle: the prelude's set
-            // of data handles holds the three metatables.
+            if (call) tag = "call";
+            // So are a shell's and a subagent's handle: the prelude's
+            // dataHandles maps the three metatables to their tags.
             lua_getref(L, session_of(L)->data_handles_ref);
             if (lua_istable(L, -1)) {
                 lua_pushvalue(L, -2);
                 lua_rawget(L, -2);
-                call = call || lua_toboolean(L, -1) != 0;
+                if (lua_type(L, -1) == LUA_TSTRING) {
+                    call = true;
+                    tag = lua_tostring(L, -1);
+                }
                 lua_pop(L, 1);
             }
             lua_pop(L, 1);
@@ -2930,7 +2941,9 @@ struct SnapEncoder {
             if (!ok) return false;
             ++n;
         }
-        out += "],\"hash\":[";
+        out += "],";
+        if (!tag.empty()) out += "\"handle\":\"" + tag + "\",";
+        out += "\"hash\":[";
         bool first = true;
         lua_pushnil(L);
         while (lua_next(L, idx) != 0) {
@@ -2964,6 +2977,21 @@ bool snap_number_of(const JsonVal& v, double& out) {
     else if (word == "-0") out = -0.0;
     else return false;
     return true;
+}
+
+// snap_handle_meta pushes the prelude metatable of a handle's tag ("call",
+// "shell" or "subagent") and answers true; an unknown tag pushes nothing and
+// answers false, so a corrupt frame is skipped.
+bool snap_handle_meta(lua_State* L, const std::string& tag) {
+    if (tag != "call" && tag != "shell" && tag != "subagent") return false;
+    lua_getref(L, session_of(L)->data_handles_ref);
+    if (!lua_istable(L, -1)) { lua_pop(L, 1); return false; }
+    lua_pushlstring(L, tag.data(), tag.size());
+    lua_rawget(L, -2);
+    lua_remove(L, -2);
+    if (lua_istable(L, -1)) return true;
+    lua_pop(L, 1);
+    return false;
 }
 
 // SnapDecoder pushes the value a binding's encoding spells; tables is the
@@ -3033,7 +3061,14 @@ struct SnapDecoder {
         bool taken = !lua_isnil(L, -1);
         lua_pop(L, 1);
         if (taken) return false;
+        const JsonVal* handle = v.get("handle");
+        if (handle && (handle->kind != JsonVal::JStr || !snap_handle_meta(L, handle->as_str()))) { lua_settop(L, top); return false; }
         lua_createtable(L, static_cast<int>(array->arr.size()), static_cast<int>(hash->arr.size()));
+        if (handle) {
+            lua_pushvalue(L, -2);
+            lua_setmetatable(L, -2);
+            lua_remove(L, -2);
+        }
         lua_pushvalue(L, -1);
         lua_rawseti(L, tables, static_cast<int>(idv->n));
         int at = lua_gettop(L);
@@ -3103,7 +3138,15 @@ struct SnapReader {
                 if (!in.eat(',')) { lua_settop(L, top); return false; }
             }
         }
-        if (!in.eat(',') || !in.key(k) || k != "hash" || !in.eat('[')) { lua_settop(L, top); return false; }
+        if (!in.eat(',') || !in.key(k)) { lua_settop(L, top); return false; }
+        if (k == "handle") {
+            // A handle's tag: its prelude metatable, so its methods reach the host again.
+            std::string tag;
+            if (!in.string(tag) || !snap_handle_meta(L, tag)) { lua_settop(L, top); return false; }
+            lua_setmetatable(L, t);
+            if (!in.eat(',') || !in.key(k)) { lua_settop(L, top); return false; }
+        }
+        if (k != "hash" || !in.eat('[')) { lua_settop(L, top); return false; }
         if (!in.eat(']')) {
             for (;;) {
                 if (!in.eat('[') || !dec(depth + 1)) { lua_settop(L, top); return false; }
