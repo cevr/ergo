@@ -102,6 +102,22 @@
       "killers": [
         "std/rand:law:HostDrawsAgreeWithGo"
       ]
+    },
+    {
+      "name": "d3-seeded-secure-host",
+      "origin": "wf10 std-spike D3",
+      "file": "std/rand/secure.ergo",
+      "from": "func Bytes(p SeededSecure, n int) string { p.src.Bytes(n) }",
+      "to": "func Bytes(p SeededSecure, n int) string { secureBytes(n) }",
+      "rule": "stdlib.md keyed digests 3: SeededSecure replays its seed's stream.",
+      "killers": [
+        "std/rand:law:SeededSecureReplays"
+      ],
+      "anchor": {
+        "tests": [
+          "std/rand:law:SeededSecureReplays"
+        ]
+      }
     }
   ]
 }

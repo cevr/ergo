@@ -286,6 +286,13 @@ func ParseRunners(text string, sc mut Scratch) RunnerTable fails RunnerFormatErr
 				Message: "runners.txt:\(FormatUint32(lineNo)): a line is `pkg Law<TAB>Runner`, not \(strconv.Quote(line))",
 			}
 		}
+		if runner == "none" {
+			return RunnerFormatError{
+				Line:    lineNo,
+				Text:    line,
+				Message: "runners.txt:\(FormatUint32(lineNo)): delete this line: a law with no line has no Go runner",
+			}
+		}
 		AddRunner(&t, pkg, lawName, runner, lineNo)
 	}
 	t
@@ -836,6 +843,13 @@ test TestRunnerAndLedgerTables {
 		assert RunnerCount(rt) == uint32(2)
 		assert LookupRunner(rt, "pkg/a", "LawOne") == option.Some[string]{Value: "pkg/a/run"}
 		assert LookupRunner(rt, "pkg/a", "Missing") == option.None
+		let mut refusal = ""
+		let _ = ParseRunners("pkg/a LawOne\tpkg/a/run\npkg/b LawTwo\tnone\n", &sc) catch {
+		case RunnerFormatError as e:
+			refusal = e.Message
+			NewRunnerTable()
+		}
+		assert refusal == "runners.txt:2: delete this line: a law with no line has no Go runner"
 		let lt = ReadLedgerFile("/ergo.laws", &sc) catch {
 		case LedgerFormatError, fs.NotFound, fs.Denied, fs.Failed:
 			assert false

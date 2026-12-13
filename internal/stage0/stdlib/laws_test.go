@@ -335,11 +335,11 @@ func Wire(p Port) []string { []string{"p"} }
 	}
 }
 
-// TestStdLawLedger: each law of std source has exactly one line in the
-// runner file (lawledger.File), each line names a law of std source, and
-// its runner is a Go test that a runner package declares and that runs its
-// laws through lawledger.Run or parsed.Run, or lawledger.NoRunner; each
-// such Go test has a line (ledgerProblems). lawledger.Run then holds, when
+// TestStdLawLedger: no law of std source has two lines in the runner file
+// (lawledger.File), each line names a law of std source, and its runner is
+// a Go test that a runner package declares and that runs its laws through
+// lawledger.Run or parsed.Run; each such Go test has a line
+// (ledgerProblems). A law with no line runs on its own source. lawledger.Run then holds, when
 // the runner runs, that it restates each of its lines' laws with the
 // source's statement and runs it. With -v it prints one line per law,
 // `law <key>: <runner>`.

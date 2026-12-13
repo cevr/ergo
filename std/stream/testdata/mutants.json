@@ -1,0 +1,213 @@
+{
+  "about": "Mutants of std stream, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "c4-throttle-strict",
+      "origin": "wf10 std-spike C4",
+      "file": "std/stream/stream.ergo",
+      "from": "\t\t\t\tif e < d {\n",
+      "to": "\t\t\t\tif e <= d {\n",
+      "rule": "stdlib.md stream 1: Throttle keeps a value that arrives d or more after the last kept one.",
+      "killers": [
+        "std/stream:law:ThrottleMatchesModel"
+      ],
+      "anchor": {
+        "tests": [
+          "std/stream:law:ThrottleMatchesModel"
+        ]
+      }
+    },
+    {
+      "name": "c4-throttle-moves-by-window",
+      "origin": "wf10 std-spike C4",
+      "file": "std/stream/stream.ergo",
+      "from": "last = last.Add(e)",
+      "to": "last = last.Add(d)",
+      "rule": "stdlib.md stream 1: the last kept time is the kept value's arrival.",
+      "killers": [
+        "std/stream:law:ThrottleMatchesModel"
+      ],
+      "anchor": {
+        "tests": [
+          "std/stream:law:ThrottleMatchesModel"
+        ]
+      }
+    },
+    {
+      "name": "c4-throttle-ignores-break",
+      "origin": "wf10 std-spike C4",
+      "file": "std/stream/stream.ergo",
+      "from": "\t\t\tif !yield(v) {\n\t\t\t\treturn\n",
+      "to": "\t\t\tif !yield(v) {\n\t\t\t\tcontinue\n",
+      "rule": "stdlib.md Std laws 5: Throttle is a Seq that stops.",
+      "killers": [
+        "std/stream:law:ThrottleStops"
+      ],
+      "anchor": {
+        "tests": [
+          "std/stream:law:ThrottleStops"
+        ]
+      }
+    },
+    {
+      "name": "c4-debounce-strict",
+      "origin": "wf10 std-spike C4",
+      "file": "std/stream/stream.ergo",
+      "from": "if e >= d && !yield(p.Value) {",
+      "to": "if e > d && !yield(p.Value) {",
+      "rule": "stdlib.md stream 2: Debounce keeps a value that the next arrives d or more after.",
+      "killers": [
+        "std/stream:law:DebounceMatchesModel"
+      ],
+      "anchor": {
+        "tests": [
+          "std/stream:law:DebounceMatchesModel"
+        ]
+      }
+    },
+    {
+      "name": "c4-debounce-moves-by-window",
+      "origin": "wf10 std-spike C4",
+      "file": "std/stream/stream.ergo",
+      "from": "at = at.Add(e)",
+      "to": "at = at.Add(d)",
+      "rule": "stdlib.md stream 2: the pending value's time is its arrival.",
+      "killers": [
+        "std/stream:law:DebounceMatchesModel"
+      ],
+      "anchor": {
+        "tests": [
+          "std/stream:law:DebounceMatchesModel"
+        ]
+      }
+    },
+    {
+      "name": "c4-grouped-size-over",
+      "origin": "wf10 std-spike C4",
+      "file": "std/stream/stream.ergo",
+      "from": "if chunk.Len() >= n {\n\t\t\t\t",
+      "to": "if chunk.Len() > n {\n\t\t\t\t",
+      "rule": "stdlib.md stream 3: a chunk closes when it holds n values.",
+      "killers": [
+        "std/stream:law:GroupedWithinMatchesModel"
+      ],
+      "anchor": {
+        "tests": [
+          "std/stream:law:GroupedWithinMatchesModel"
+        ]
+      }
+    },
+    {
+      "name": "c4-grouped-time-strict",
+      "origin": "wf10 std-spike C4",
+      "file": "std/stream/stream.ergo",
+      "from": "clock.Elapsed(start) >= d {",
+      "to": "clock.Elapsed(start) > d {",
+      "rule": "stdlib.md stream 3: a value arriving d or more after the chunk's first starts the next chunk.",
+      "killers": [
+        "std/stream:law:GroupedWithinMatchesModel"
+      ],
+      "anchor": {
+        "tests": [
+          "std/stream:law:GroupedWithinMatchesModel"
+        ]
+      }
+    },
+    {
+      "name": "c4-grouped-start-every",
+      "origin": "wf10 std-spike C4",
+      "file": "std/stream/stream.ergo",
+      "from": "\t\t\tif chunk.Len() == 0 {\n\t\t\t\tstart = clock.Now()\n",
+      "to": "\t\t\tif true {\n\t\t\t\tstart = clock.Now()\n",
+      "rule": "stdlib.md stream 3: a chunk's time is its first value's arrival.",
+      "killers": [
+        "std/stream:law:GroupedWithinMatchesModel"
+      ],
+      "anchor": {
+        "tests": [
+          "std/stream:law:GroupedWithinMatchesModel"
+        ]
+      }
+    },
+    {
+      "name": "debounced-no-timer",
+      "origin": "wf10 std-spike DEBOUNCE",
+      "file": "std/stream/debounced.ergo",
+      "from": "\t\t\tnextBefore(src, dl)\n",
+      "to": "\t\t\tnextOf(src)\n",
+      "rule": "stdlib.md stream 5: Debounced emits the held value d after it arrived while src stays silent.",
+      "killers": [
+        "std/stream:law:DebouncedMatchesModel"
+      ],
+      "anchor": {
+        "tests": [
+          "std/stream:law:DebouncedMatchesModel"
+        ]
+      }
+    },
+    {
+      "name": "debounced-emits-in-burst",
+      "origin": "wf10 std-spike DEBOUNCE",
+      "file": "std/stream/debounced.ergo",
+      "from": "\t\tcase arrival[T] as a:\n\t\t\tpending = option.Some[T]{Value: a.Value}\n",
+      "to": "\t\tcase arrival[T] as a:\n\t\t\ttry pushHeld(out, pending)\n\t\t\tpending = option.Some[T]{Value: a.Value}\n",
+      "rule": "stdlib.md stream 5: Debounced never emits while a burst goes on.",
+      "killers": [
+        "std/stream:law:DebouncedMatchesModel"
+      ],
+      "anchor": {
+        "tests": [
+          "std/stream:law:DebouncedMatchesModel"
+        ]
+      }
+    },
+    {
+      "name": "debounced-rearms-full-window",
+      "origin": "wf10 std-spike DEADLINE",
+      "file": "std/stream/debounced.ergo",
+      "from": "\t\t\t\tdl.Arm(rest)\n",
+      "to": "\t\t\t\tdl.Arm(d)\n",
+      "rule": "stdlib.md stream 5: an early fire re-arms the deadline for the rest of the held value's d, so it leaves d after it arrived.",
+      "killers": [
+        "std/stream:law:DebouncedMatchesModel"
+      ],
+      "anchor": {
+        "tests": [
+          "std/stream:law:DebouncedMatchesModel"
+        ]
+      }
+    },
+    {
+      "name": "debounced-quiet-keeps-held",
+      "origin": "wf10 std-spike DEBOUNCE",
+      "file": "std/stream/debounced.ergo",
+      "from": "\t\t\t\ttry pushHeld(out, pending)\n\t\t\t\tpending = option.None\n",
+      "to": "\t\t\t\ttry pushHeld(out, pending)\n",
+      "rule": "stdlib.md stream 5: Debounced emits each held value once.",
+      "killers": [
+        "std/stream:law:DebouncedMatchesModel"
+      ],
+      "anchor": {
+        "tests": [
+          "std/stream:law:DebouncedMatchesModel"
+        ]
+      }
+    },
+    {
+      "name": "debounced-end-drops-held",
+      "origin": "wf10 std-spike DEBOUNCE",
+      "file": "std/stream/debounced.ergo",
+      "from": "\t\t\ttry pushHeld(out, pending)\n\t\t\tout.End()\n",
+      "to": "\t\t\tout.End()\n",
+      "rule": "stdlib.md stream 5: when src ends, Debounced emits the held value.",
+      "killers": [
+        "std/stream:law:DebouncedMatchesModel"
+      ],
+      "anchor": {
+        "tests": [
+          "std/stream:law:DebouncedMatchesModel"
+        ]
+      }
+    }
+  ]
+}

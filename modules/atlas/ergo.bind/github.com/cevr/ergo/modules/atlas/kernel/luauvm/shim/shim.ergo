@@ -10,6 +10,10 @@ extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Close func Close
 // ergo:total
 extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Cut func Cut(cell string) string needs go.Foreign
 
+// ergo:go func Interrupt(cell string)
+// ergo:total
+extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Interrupt func Interrupt(cell string) needs go.Foreign
+
 // ergo:go func Open(id string, clock int64, seed int64, heapBytes int64)
 // ergo:total
 extern go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim.Open func Open(id string, clock int64, seed int64, heapBytes int64) needs go.Foreign
