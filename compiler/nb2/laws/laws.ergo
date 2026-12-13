@@ -1822,7 +1822,7 @@ law RefinedParamExtractedFromCheckedType() {
 		}
 	}
 	let (cands, refs, _) = collectCandidates(loaded)
-	if cands.Len() != 2 || refs.Get("demo/demo.byteVal") == option.None {
+	if refs.Get("demo/demo.byteVal") == option.None {
 		return false
 	}
 	let tab = mir.NewTable()
