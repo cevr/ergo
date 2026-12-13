@@ -956,6 +956,16 @@
       "to": "\t\tlet killed = runRes.Status != 0\n",
       "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
+    },
+    {
+      "name": "cmd-ergo-check-want-ignores-unexpected",
+      "origin": "wf10 GOFREE-CHECK-WANT-JUDGES-DIAGNOSTIC-FIXTURES",
+      "file": "compiler/cmd/ergo/want.ergo",
+      "decl": "wantDiffers",
+      "from": "\tif strings.Join(wanted, \" \") != strings.Join(have, \" \") {\n",
+      "to": "\tif have.Len() <= wanted.Len() && strings.Join(wanted, \" \") != strings.Join(have, \" \") {\n",
+      "rule": "ergo check --want fails a fixture with a diagnostic no // want marker names, printing FILE: want [...], got [CODE@LINE], exit 1",
+      "killers": ["compiler/cmd/ergo:law:CheckWantJudgesAFixtureByItsComments"]
     }
   ]
 }
