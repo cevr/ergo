@@ -10,7 +10,6 @@ import (
 	"github.com/cevr/ergo/internal/stage0/check"
 	"github.com/cevr/ergo/internal/stage0/stdlib"
 	"github.com/cevr/ergo/internal/stage0/syntax"
-	"github.com/cevr/ergo/std"
 )
 
 // CheckDirOverlay checks a package with replacement contents for existing
@@ -143,7 +142,7 @@ func stdSource(fsys FS, name string) (string, bool) {
 		switch {
 		case err == nil:
 			mf, diagnostic := parseModule(string(data))
-			if diagnostic != nil || mf.module != std.Module {
+			if diagnostic != nil || mf.module != stdlib.Module {
 				return "", false
 			}
 			rel, err := filepath.Rel(d, abs)

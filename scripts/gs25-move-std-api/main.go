@@ -14,15 +14,19 @@
 // brings in a lane that still edits the old layout, run it from the module
 // root and it moves what remains.
 //
-//   - every Go file of std other than embed.go, and its
-//     testdata, moves to internal/stage0/stdlib (a file present in both is
-//     an error to merge by hand);
+//   - every non-test Go file of std other than embed.go, every std _test.go
+//     that names a declaration the move takes from std, and its testdata,
+//     moves to internal/stage0/stdlib (a file present in both is an error
+//     to merge by hand); a package std test that names no moved
+//     declaration stays in std, because Go builds it only into std's own
+//     test binary and refuses its import of stdlib (stdlib imports std),
+//     so it cannot make std a non-leaf;
 //   - each //go:embed line in stdlib, with the embed.FS variable under it,
 //     moves to std's embed.go, and stdlib reads std.Sources instead;
 //   - stdlib's package clauses become stdlib and stdlib_test;
 //   - every other file that imports std imports
 //     internal/stage0/stdlib, and its std.X are stdlib.X. Only stdlib may
-//     read std.Sources.
+//     read std's data (leafData: Sources, LedgerText, TestRedText, Module).
 //
 // Usage: go run ./scripts/gs25-move-std-api [-check]. With -check it
 // changes nothing, prints what it would do, and exits 1 if anything is left.
@@ -54,10 +58,23 @@ const (
 	apiPath   = module + "/" + apiRel
 	embedFile = "embed.go"
 	sources   = "Sources"
-	// ledgerText is the leaf's other embed, the std law ledger: stdlib reads
-	// it as it reads Sources.
-	ledgerText = "LedgerText"
 )
+
+// leafData are the names std keeps beside the embed and only stdlib reads:
+// they are data of the leaf, not API, so a reader in stdlib keeps its std
+// import and a reader elsewhere is an error (it reads through stdlib).
+var leafData = map[string]string{
+	sources: "the std packages' .ergo files",
+	// The std law ledger, embedded beside the sources; stdlib's Ledger
+	// reads it (scripts/stdlaws writes it).
+	"LedgerText": "the std law ledger",
+	// The shipped std test red list, embedded from std-red.txt beside the
+	// sources; stdlib's testred.go parses it.
+	"TestRedText": "the std test red list",
+	// The module path std's ergo.mod declares, kept beside that file;
+	// stdlib.Module names it for every other reader.
+	"Module": "std's module path",
+}
 
 // mover applies the move, or with check only reports it.
 type mover struct {
@@ -107,8 +124,14 @@ func (m *mover) write(rel string, data []byte) error {
 	return os.WriteFile(filepath.Join(m.root, rel), data, 0o644)
 }
 
-// moveFiles moves std's Go files but embed.go, and its testdata, to stdlib.
+// moveFiles moves std's Go files (except embed.go and std's own tests that
+// name no declaration the move takes from std), and its testdata, to
+// stdlib.
 func (m *mover) moveFiles() error {
+	moved, err := m.movedDecls()
+	if err != nil {
+		return err
+	}
 	entries, err := os.ReadDir(filepath.Join(m.root, leafRel))
 	if err != nil {
 		return err
@@ -121,12 +144,212 @@ func (m *mover) moveFiles() error {
 				return err
 			}
 		case !e.IsDir() && strings.HasSuffix(name, ".go") && name != embedFile:
+			ok, err := m.shouldMoveFromLeaf(name, moved)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
 			if err := m.move(filepath.Join(leafRel, name), filepath.Join(apiRel, name)); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// shouldMoveFromLeaf reports whether leafRel/name should move to stdlib:
+// non-test files (other than embedFile, checked by callers) always move;
+// a _test.go moves only when it names a declaration the move takes from std.
+func (m *mover) shouldMoveFromLeaf(name string, moved map[string]bool) (bool, error) {
+	if !strings.HasSuffix(name, "_test.go") {
+		return true, nil
+	}
+	path := filepath.Join(m.root, leafRel, name)
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, path, nil, 0)
+	if err != nil {
+		return false, err
+	}
+	return refersToMoved(file, moved), nil
+}
+
+// movedDecls are the top-level declarations of the non-test Go files that
+// move (or have moved) from std to stdlib, excluding //go:embed vars.
+func (m *mover) movedDecls() (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, dir := range []string{apiRel, leafRel} {
+		entries, err := os.ReadDir(filepath.Join(m.root, dir))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			name := e.Name()
+			if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			if dir == leafRel && name == embedFile {
+				continue
+			}
+			path := filepath.Join(m.root, dir, name)
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
+			if err != nil {
+				return nil, err
+			}
+			addTopDecls(file, out)
+		}
+	}
+	return out, nil
+}
+
+func addTopDecls(file *ast.File, out map[string]bool) {
+	for _, d := range file.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil && d.Name.Name != "_" && d.Name.Name != "init" {
+				out[d.Name.Name] = true
+			}
+		case *ast.GenDecl:
+			if hasEmbedComment(d.Doc) {
+				continue
+			}
+			for _, s := range d.Specs {
+				switch s := s.(type) {
+				case *ast.TypeSpec:
+					if s.Name.Name != "_" {
+						out[s.Name.Name] = true
+					}
+				case *ast.ValueSpec:
+					for _, id := range s.Names {
+						if id.Name != "_" {
+							out[id.Name] = true
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func hasEmbedComment(doc *ast.CommentGroup) bool {
+	if doc == nil {
+		return false
+	}
+	for _, c := range doc.List {
+		if strings.HasPrefix(c.Text, "//go:embed ") {
+			return true
+		}
+	}
+	return false
+}
+
+func refersToMoved(file *ast.File, moved map[string]bool) bool {
+	if len(moved) == 0 {
+		return false
+	}
+	if file.Name.Name == leafRel+"_test" {
+		pkgNames := map[string]bool{}
+		dot := false
+		for _, imp := range file.Imports {
+			p, err := strconv.Unquote(imp.Path.Value)
+			if err != nil || p != leafPath {
+				continue
+			}
+			switch {
+			case imp.Name == nil:
+				pkgNames[leafRel] = true
+			case imp.Name.Name == ".":
+				dot = true
+			case imp.Name.Name != "_":
+				pkgNames[imp.Name.Name] = true
+			}
+		}
+		if len(pkgNames) == 0 && !dot {
+			return false
+		}
+		for _, d := range file.Decls {
+			if inspectsMovedExternal(d, pkgNames, dot, moved) {
+				return true
+			}
+		}
+		return false
+	}
+	if file.Name.Name != leafRel {
+		return false
+	}
+	for _, d := range file.Decls {
+		if inspectsUnqualified(d, moved) {
+			return true
+		}
+	}
+	return false
+}
+
+func inspectsMovedExternal(root ast.Node, pkgNames map[string]bool, dot bool, moved map[string]bool) bool {
+	found := false
+	ast.Inspect(root, func(n ast.Node) bool {
+		if found || n == nil {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			if x, ok := n.X.(*ast.Ident); ok && x.Obj == nil && pkgNames[x.Name] {
+				if ast.IsExported(n.Sel.Name) && moved[n.Sel.Name] {
+					found = true
+					return false
+				}
+			}
+			if inspectsMovedExternal(n.X, pkgNames, dot, moved) {
+				found = true
+			}
+			return false
+		case *ast.Field:
+			if n.Type != nil && inspectsMovedExternal(n.Type, pkgNames, dot, moved) {
+				found = true
+			}
+			return false
+		case *ast.Ident:
+			if dot && n.Obj == nil && ast.IsExported(n.Name) && moved[n.Name] {
+				found = true
+				return false
+			}
+		}
+		return true
+	})
+	return found
+}
+
+func inspectsUnqualified(root ast.Node, moved map[string]bool) bool {
+	found := false
+	ast.Inspect(root, func(n ast.Node) bool {
+		if found || n == nil {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			if inspectsUnqualified(n.X, moved) {
+				found = true
+			}
+			return false
+		case *ast.Field:
+			if n.Type != nil && inspectsUnqualified(n.Type, moved) {
+				found = true
+			}
+			return false
+		case *ast.Ident:
+			if n.Obj == nil && moved[n.Name] {
+				found = true
+				return false
+			}
+		}
+		return true
+	})
+	return found
 }
 
 func (m *mover) moveTree(from, to string) error {
@@ -159,6 +382,10 @@ func (m *mover) move(from, to string) error {
 // apiFiles are stdlib's Go files, or std's that moveFiles would move under
 // -check.
 func (m *mover) apiFiles() ([]string, error) {
+	moved, err := m.movedDecls()
+	if err != nil {
+		return nil, err
+	}
 	var out []string
 	for _, dir := range []string{apiRel, leafRel} {
 		entries, err := os.ReadDir(filepath.Join(m.root, dir))
@@ -169,9 +396,23 @@ func (m *mover) apiFiles() ([]string, error) {
 			return nil, err
 		}
 		for _, e := range entries {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") && (dir == apiRel || e.Name() != embedFile) {
-				out = append(out, filepath.Join(dir, e.Name()))
+			name := e.Name()
+			if e.IsDir() || !strings.HasSuffix(name, ".go") {
+				continue
 			}
+			if dir == leafRel {
+				if name == embedFile {
+					continue
+				}
+				ok, err := m.shouldMoveFromLeaf(name, moved)
+				if err != nil {
+					return nil, err
+				}
+				if !ok {
+					continue
+				}
+			}
+			out = append(out, filepath.Join(dir, name))
 		}
 	}
 	return out, nil
@@ -450,14 +691,16 @@ func (m *mover) rewriteImporter(rel string) error {
 		name = spec.Name.Name
 	}
 	var uses, reads []*ast.Ident
+	read := ""
 	ast.Inspect(file, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok {
 			return true
 		}
 		if x, ok := sel.X.(*ast.Ident); ok && x.Name == name && x.Obj == nil {
-			if sel.Sel.Name == sources || sel.Sel.Name == ledgerText {
+			if _, data := leafData[sel.Sel.Name]; data {
 				reads = append(reads, x)
+				read = sel.Sel.Name
 			} else {
 				uses = append(uses, x)
 			}
@@ -467,9 +710,9 @@ func (m *mover) rewriteImporter(rel string) error {
 	inAPI := filepath.ToSlash(filepath.Dir(rel)) == apiRel
 	switch {
 	case len(reads) > 0 && !inAPI:
-		return fmt.Errorf("%s reads std.%s: only %s may", rel, sources, apiRel)
+		return fmt.Errorf("%s reads std.%s: only %s may", rel, read, apiRel)
 	case len(reads) > 0 && len(uses) > 0:
-		return fmt.Errorf("%s reads std.%s and uses std's API: split it", rel, sources)
+		return fmt.Errorf("%s reads std.%s and uses std's API: split it", rel, read)
 	case len(reads) > 0:
 		return nil
 	}
