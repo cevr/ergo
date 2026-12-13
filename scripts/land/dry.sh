@@ -156,6 +156,11 @@
 #  41  unreachable-ratchet-counts-calls-not-text: a head that adds the text
 #      Unreachable( only in a comment and in strings (plain, raw,
 #      interpolated) adds no call and passes the pre-check
+#  42  std-law-ledger-gates-a-runners-only-merge: a head that edits only
+#      internal/lawledger/testdata/runners.txt runs TestStdLawLedger in the
+#      pre-check (also under LAND_REACH=true) and in the pre-flight (also
+#      under LAND_STD_CHECKS=after); a red check refuses the landing and
+#      moves nothing; a docs-only head skips it
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -171,7 +176,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -1712,9 +1717,99 @@ func dry41(n int) string {
   report 41 ok "unreachable-ratchet-counts-calls-not-text: a head that adds Unreachable( only in a comment and in strings (plain, raw, interpolated) counts main's $m calls and passes the pre-check"
 }
 
+# case42: the std law ledger is a merge gate. TestStdLawLedger reads trees no
+# package check sees (the runner file internal/lawledger/testdata/runners.txt
+# and the test trees that declare its runners): a head that edits only that
+# file matched no reach row and, under LAND_STD_CHECKS=after, no std line
+# either, and left main 508 red (Landing 518). The seam LAND_STD_LAW_LEDGER
+# shows where the lander runs it.
+case42() {
+  before=$(three)
+  seam=$T/sll-42.sh
+  red=$T/sll-42-red.sh
+  count=$T/sll-42.count
+  printf '%s
+' 'printf x >>"$LAND_DRY_ROOT/sll-42.count"' >"$seam" ||
+    { report 42 fail 'writing the seam'; return; }
+  printf '%s
+' 'echo dry-42-std-law-ledger-red' 'exit 1' >"$red" ||
+    { report 42 fail 'writing the red seam'; return; }
+  h=$(mkhead_edit dry-42 "$(main_of)" internal/lawledger/testdata/runners.txt) ||
+    { report 42 fail 'mkhead'; return; }
+  n() { wc -c <"$count" 2>/dev/null || echo 0; }
+
+  # (a) the pre-check: with reach replaced (LAND_REACH=true) the lander's own
+  # check still sees the runners file after LAND_STD_CHECKS=after.
+  out=$(LAND_REACH=true LAND_STD_CHECKS=after LAND_STD_LAW_LEDGER="sh $seam" \
+    sh "$LAND" precheck --head "dry-42=$h" 2>&1)
+  [ $? = 0 ] || { report 42 fail "the pre-check refused a runners-only head: $out"; return; }
+  printf '%s
+' "$out" | grep -q -- '-- std law ledger: inputs changed (internal/lawledger/testdata/runners.txt' ||
+    { report 42 fail "the pre-check does not see the runners file: $out"; return; }
+  [ "$(n | tr -d ' ')" = 1 ] ||
+    { report 42 fail "the pre-check did not run the std law ledger check once: $out"; return; }
+
+  # The reach rows name the same command when reach runs.
+  out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true \
+    sh "$LAND" precheck --head "dry-42=$h" 2>&1)
+  [ $? = 0 ] || { report 42 fail "the reach pre-check failed: $out"; return; }
+  printf '%s
+' "$out" | grep -q "TestStdLawLedger" ||
+    { report 42 fail "reach does not name TestStdLawLedger for the runners file: $out"; return; }
+  [ "$(n | tr -d ' ')" = 1 ] ||
+    { report 42 fail 'a reach run that named TestStdLawLedger also ran the lander check'; return; }
+
+  # (a) a pre-flight of the same head runs it under LAND_STD_CHECKS=after.
+  out=$(LAND_STD_CHECKS=after LAND_STD_LAW_LEDGER="sh $seam" \
+    sh "$LAND" preflight --group g42 --mode ordinary --head "dry-42=$h" 2>&1)
+  r=$?
+  [ "$r" = 0 ] || { report 42 fail "preflight exit $r: $out"; return; }
+  printf '%s
+' "$out" | grep -q '^-- std law ledger: inputs changed (internal/lawledger/testdata/runners.txt' ||
+    { report 42 fail "the pre-flight does not see the runners file: $out"; return; }
+  printf '%s
+' "$out" | grep -qF -- "== sh $seam" ||
+    { report 42 fail "the pre-flight did not run the std law ledger check: $out"; return; }
+  printf '%s
+' "$out" | grep -qF -- '-- the std checks (skipped: LAND_STD_CHECKS=after)' ||
+    { report 42 fail "LAND_STD_CHECKS=after still ran the std line: $out"; return; }
+  [ "$(n | tr -d ' ')" = 2 ] ||
+    { report 42 fail "the pre-flight did not run the std law ledger check once more: $out"; return; }
+
+  # (b) a red check refuses the candidate cleanly and moves nothing.
+  hb=$(mkhead_edit dry-42b "$(main_of)" internal/lawledger/testdata/runners.txt) ||
+    { report 42 fail 'mkhead red'; return; }
+  out=$(LAND_STD_CHECKS=after LAND_STD_LAW_LEDGER="sh $red" \
+    sh "$LAND" run --group d42 --mode ordinary --head "dry-42b=$hb" 2>&1)
+  r=$?
+  [ "$r" != 0 ] || { report 42 fail "a red std law ledger landed: $out"; return; }
+  [ "$(three)" = "$before" ] || { report 42 fail "the hashes moved: $before -> $(three)"; return; }
+  ! lease_open || { report 42 fail 'the lease is still open'; return; }
+  lane_clean || { report 42 fail 'the batch lane is dirty'; return; }
+  grep -q '^dry-42-std-law-ledger-red$' "$T/logs/gd42.log" &&
+    grep -q '^REFUSED std law ledger (exit 1)' "$T/logs/gd42.log" &&
+    grep -q '^DONE FAILED' "$T/logs/gd42.log" ||
+    { report 42 fail 'the landing log does not run, refuse and fail the red ledger check'; return; }
+
+  # (c) an unrelated docs edit skips the check.
+  hd=$(mkhead dry-42-docs "$(main_of)" docs/dry-42.md 'dry 42 docs') ||
+    { report 42 fail 'mkhead docs'; return; }
+  out=$(LAND_STD_CHECKS=after LAND_STD_LAW_LEDGER="sh $seam" \
+    sh "$LAND" preflight --group g42c --mode ordinary --head "dry-42-docs=$hd" 2>&1)
+  r=$?
+  [ "$r" = 0 ] || { report 42 fail "docs preflight exit $r: $out"; return; }
+  printf '%s
+' "$out" | grep -q '^-- std law ledger: no input changed' ||
+    { report 42 fail "a docs-only head did not say the ledger check skipped: $out"; return; }
+  [ "$(n | tr -d ' ')" = 2 ] ||
+    { report 42 fail 'a docs-only head ran the std law ledger check'; return; }
+  [ "$(three)" = "$before" ] || { report 42 fail "the hashes moved: $before -> $(three)"; return; }
+  report 42 ok "std-law-ledger-gates-a-runners-only-merge: a head that edits only internal/lawledger/testdata/runners.txt runs the std law ledger check in the pre-check (also under LAND_REACH=true) and in the pre-flight (also under LAND_STD_CHECKS=after); a red one refuses the landing and moves nothing; a docs-only head skips it"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done
