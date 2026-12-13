@@ -3144,6 +3144,7 @@ func (e *encoder) encFieldstypeTable(v *check.Codec_typeTable) {
 	e.encT1(*f.F_sigBuilds)
 	e.encT1(*f.F_sortCmps)
 	e.encT1(*f.F_work)
+	e.encT1(*f.F_free)
 }
 
 func (e *encoder) enctypeTable(v check.Codec_typeTable) { e.encFieldstypeTable(&v) }
@@ -15031,6 +15032,7 @@ func (d *decoder) decFieldstypeTable(v *check.Codec_typeTable) {
 	*f.F_sigBuilds = d.decT1()
 	*f.F_sortCmps = d.decT1()
 	*f.F_work = d.decT1()
+	*f.F_free = d.decT1()
 }
 
 func (d *decoder) dectypeTable() (v check.Codec_typeTable) {
