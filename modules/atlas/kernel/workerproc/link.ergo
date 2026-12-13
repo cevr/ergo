@@ -26,9 +26,11 @@ type order = writeLine{Text string} | readLine{} | endWorker{}
 // StartFailed is a worker that did not start, and why.
 type StartFailed { Reason string }
 
-// NewLink is a link to the worker program at path, run in dir, which Run
-// starts.
-func NewLink(path string, dir string) Link {
+// To is a link to the worker program at path, run in dir, which Run
+// starts. It is no zero-row constructor on purpose: a law of WorkerLink
+// cannot draw a link no worker serves, and a worker is a built program,
+// which TestAtlasHostsItsWorker (kernelprobe) runs.
+func To(path string, dir string) Link {
 	Link{path: path, dir: dir, orders: queue.New[order](4096), lines: queue.New[option.Option[string]](1)}
 }
 

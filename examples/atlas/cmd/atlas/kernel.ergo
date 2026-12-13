@@ -29,7 +29,7 @@ func runKernelCell(rest []string) fails os.Exit needs os.Ambient | io.Console {
 	if rest.Len() < 3 || rest[0] != "--worker" {
 		return failExit(2, usage)
 	}
-	let link = workerproc.NewLink(rest[1], "")
+	let link = workerproc.To(rest[1], "")
 	let sessions = exec.NewHost()
 	let life = task.Go() { try workerproc.Run(link, sessions) }
 	let port = tools.HostedKernelPort{Engine: host.NewEngine(link)}
