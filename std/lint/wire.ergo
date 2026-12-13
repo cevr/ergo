@@ -176,6 +176,14 @@ func wireOfEntry(e ContextEntry) wireEntry {
 	wireEntry{Capability: e.Capability, Provider: e.Provider, Converts: someFlag(e.Converts), Span: span}
 }
 
+// EntrySpanRoundTrips: a context entry that holds a span keeps it through
+// the wire form: wireOfEntry writes the span present and entryOf reads it
+// back, with the entry's capability, provider and flag.
+law EntrySpanRoundTrips(s Span) {
+	let e = ContextEntry{Capability: "c", Provider: "p", Converts: false, Span: option.Some[Span]{Value: s}}
+	entryOf(wireOfEntry(e)) == e
+}
+
 func entriesOf(o json.Optional[[]wireEntry]) []ContextEntry {
 	let mut out = []ContextEntry{}
 	for w in list(o) {
