@@ -176,8 +176,8 @@ var declared = map[string][]allowance{
 			// TestStdStrengthsTable's read of internal/rpcgen's test files
 			// for the rpc row's benchmark (benchmarkIndex).
 			{"cmd/ergo", program, "TestDenseAgreesWithModel builds the ergo CLI once per process and builds its model program with it (DN1)"},
-			{"std/markdown/testdata/spec.json", file, "TestStdMarkdownSpec and TestStdMarkdownNative hold std markdown to the CommonMark 0.31.2 spec corpus"},
-			{"std/markdown/testdata/gfm.json", file, "TestStdMarkdownSpec and TestStdMarkdownNative hold std markdown to the GFM extensions fixture"},
+			{"std/markdown/testdata/spec.json", file, "the CommonMark 0.31.2 spec corpus fixture of std markdown, whose laws NulIsReplaced and TagFilterEscapesDisallowed sit beside their declarations"},
+			{"std/markdown/testdata/gfm.json", file, "the GFM extensions fixture of std markdown, whose laws NulIsReplaced and TagFilterEscapesDisallowed sit beside their declarations"},
 		},
 		[]allowance{{"docs/receipts/std-count.md", file, "TestStdStrengthsTable holds the counted: cells of the strengths table to the std count receipt's packages (std-better SB0)"}},
 		[]allowance{{"runtime/v1/csv/*_test.go", files, "TestStdStrengthsTable reads the test files of the leaf csv for the benchmark its table names"}},
