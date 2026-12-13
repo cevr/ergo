@@ -3,6 +3,13 @@
 #include "lualib.h"
 #include "luacode.h"
 #include "Luau/Parser.h"
+// The VM's own headers: a snapshot reads a closure's prototype and upvalues
+// (Closure, Proto, UpVal) and a restore builds them again.
+#include "lstate.h"
+#include "lobject.h"
+#include "lfunc.h"
+#include "lgc.h"
+#include "lmem.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1562,6 +1569,19 @@ struct kp_session {
     std::map<std::string, std::vector<Declaration>> declarations;
     struct Declared { std::string code; int ref; };
     std::map<std::string, Declared> declared;
+    // The source of each chunk a cell, a restored declaration or a restored
+    // closure loaded, once per text: each of its prototypes points at it
+    // (Proto::userdata), so a snapshot stores a closure as its chunk's
+    // source, its prototype's number and its upvalues. A prototype the
+    // prelude made points at none.
+    std::set<std::string> chunks;
+    // The session's built-in functions and library tables (l_session_init),
+    // by value and by name: a snapshot stores one as its name.
+    std::map<const void*, std::string> builtin_names;
+    std::map<std::string, int> builtin_refs;
+    // During a restore: each chunk source read so far, loaded once and not
+    // run (a reference to its main function).
+    std::map<std::string, int> restore_chunks;
     // What the last snapshot answered for each global it kept: the length
     // of its text and two independent 64-bit hashes of it (FNV-1a and
     // MurmurHash64A), 128 bits with the length, never the text. A delta
@@ -1662,7 +1682,11 @@ int l_full_collect(lua_State* L) {
 // CellPrep is a cell's bytecode and what l_cell_prepare made of it on the
 // session thread: the cell's thread (referenced) and its loaded chunk
 // (referenced), or the load's error.
+kp_session* session_of(lua_State* L);
+void tag_chunk(lua_State* L, kp_session* s, int idx, const std::string& src);
+
 struct CellPrep {
+    const std::string* src; // the cell's code: its chunk's prototypes are tagged with it
     const char* bc;
     size_t bc_size;
     lua_State* T;
@@ -1683,6 +1707,7 @@ int l_cell_prepare(lua_State* L) {
         if (lua_isstring(L, -1)) c->err = lua_tostring(L, -1);
         return 0;
     }
+    tag_chunk(L, session_of(L), -1, *c->src);
     c->chunk_ref = lua_ref(L, -1);
     c->loaded = true;
     return 0;
@@ -1747,6 +1772,59 @@ void collect(kp_session* s) {
 
 kp_session* session_of(lua_State* L) {
     return static_cast<kp_session*>(lua_callbacks(L)->userdata);
+}
+
+// tag_chunk points every prototype of the Luau function at idx (its own and
+// those it holds, at any depth) at the session's copy of src, the chunk they
+// were loaded from (kp_session::chunks).
+void tag_protos(Proto* p, void* tag) {
+    p->userdata = tag;
+    for (int i = 0; i < p->sizep; ++i) tag_protos(p->p[i], tag);
+}
+
+void tag_chunk(lua_State* L, kp_session* s, int idx, const std::string& src) {
+    if (!lua_isLfunction(L, idx)) return;
+    const auto* cl = static_cast<const Closure*>(lua_topointer(L, idx));
+    tag_protos(cl->l.p, const_cast<std::string*>(&*s->chunks.insert(src).first));
+}
+
+// proto_numbered is the prototype of p's tree the compiler numbered id.
+Proto* proto_numbered(Proto* p, int id) {
+    if (p->bytecodeid == id) return p;
+    for (int i = 0; i < p->sizep; ++i) {
+        if (Proto* q = proto_numbered(p->p[i], id)) return q;
+    }
+    return nullptr;
+}
+
+// register_builtins names the session's built-in values (l_session_init):
+// each global of the libraries, the members of each that is a table, and
+// json's members, by name in byte order (the first name of a value is its
+// name).
+void register_builtin(lua_State* L, kp_session* s, const std::string& name, int idx) {
+    const void* p = lua_topointer(L, idx);
+    if (!p) return;
+    s->builtin_names.emplace(p, name);
+    if (!s->builtin_refs.count(name)) s->builtin_refs[name] = lua_ref(L, idx);
+}
+
+void register_members(lua_State* L, kp_session* s, const std::string& prefix, int t, bool nested) {
+    std::vector<std::string> keys;
+    lua_pushnil(L);
+    while (lua_next(L, t) != 0) {
+        int vt = lua_type(L, -1);
+        if (lua_type(L, -2) == LUA_TSTRING && (vt == LUA_TFUNCTION || vt == LUA_TTABLE)) keys.push_back(lua_tostring(L, -2));
+        lua_pop(L, 1);
+    }
+    std::sort(keys.begin(), keys.end());
+    for (const auto& k : keys) {
+        lua_pushlstring(L, k.data(), k.size());
+        lua_rawget(L, t);
+        std::string name = prefix.empty() ? k : prefix + "." + k;
+        register_builtin(L, s, name, -1);
+        if (nested && lua_istable(L, -1)) register_members(L, s, name, lua_gettop(L), false);
+        lua_pop(L, 1);
+    }
 }
 
 // safe_tostring pushes the text of the value at idx: Luau's own text for a
@@ -2894,18 +2972,111 @@ struct SnapEncoder {
                 return true;
             }
             case LUA_TFUNCTION:
-                why = "function";
-                return false;
+                return function(idx, depth);
             case LUA_TTABLE:
                 return table(idx, depth);
+            case LUA_TUSERDATA:
+                why = "unsupported";
+                return false;
             default:
                 why = "live";
                 return false;
         }
     }
 
+    // seen writes a reference to a value this binding already wrote.
+    bool seen(const void* key) {
+        auto it = ids.find(key);
+        if (it == ids.end()) return false;
+        out += "{\"id\":" + std::to_string(it->second) + ",\"t\":\"ref\"}";
+        return true;
+    }
+
+    int next_id(const void* key) {
+        int id = static_cast<int>(ids.size()) + 1;
+        ids[key] = id;
+        return id;
+    }
+
+    // tagged closes a tagged table whose array was written.
+    void tagged(const char* handle, int id) {
+        out += "],\"handle\":\"";
+        out += handle;
+        out += "\",\"hash\":[],\"id\":" + std::to_string(id) + ",\"t\":\"table\"}";
+    }
+
+    // builtin writes a built-in function or library table of the session
+    // (kp_session::builtin_names) as its name, {"array":[NAME],"handle":
+    // "builtin",...}; it answers false for any other value.
+    bool builtin(int idx) {
+        const void* p = lua_topointer(L, idx);
+        kp_session* s = session_of(L);
+        auto it = s->builtin_names.find(p);
+        if (it == s->builtin_names.end()) return false;
+        if (seen(p)) return true;
+        int id = next_id(p);
+        out += "{\"array\":[";
+        escape_json_str(it->second, out);
+        tagged("builtin", id);
+        return true;
+    }
+
+    // function writes a function: a built-in as its name; a Luau closure a
+    // cell (or a restore) loaded as {"array":[CHUNK,PROTO,UPVALUE...],
+    // "handle":"fn",...}, where CHUNK is its chunk's source, written once per
+    // binding ({"array":[SOURCE],"handle":"chunk",...}, then a ref), PROTO
+    // the compiler's number of its prototype in that chunk, and each
+    // upvalue a value it captured, or a local it shares with the closures
+    // that captured it too ({"array":[VALUE],"handle":"upval",...}, then a
+    // ref). Its id is taken before its upvalues, so a closure that captured
+    // itself refers to itself. Any other function (a C closure with state
+    // of its own, a prelude function) is omitted as "function".
+    bool function(int idx, int depth) {
+        if (builtin(idx)) return true;
+        if (lua_iscfunction(L, idx)) { why = "function"; return false; }
+        const auto* cl = static_cast<const Closure*>(lua_topointer(L, idx));
+        const auto* src = static_cast<const std::string*>(cl->l.p->userdata);
+        if (!src || !utf8_valid(reinterpret_cast<const unsigned char*>(src->data()), src->size())) { why = "function"; return false; }
+        if (seen(cl)) return true;
+        int id = next_id(cl);
+        out += "{\"array\":[";
+        if (!seen(src)) {
+            int cid = next_id(src);
+            out += "{\"array\":[";
+            escape_json_str(*src, out);
+            tagged("chunk", cid);
+        }
+        out += "," + std::to_string(cl->l.p->bytecodeid);
+        for (int i = 0; i < cl->nupvalues; ++i) {
+            if (too_large()) return false;
+            out.push_back(',');
+            const TValue* r = &cl->l.uprefs[i];
+            if (!lua_getupvalue(L, idx, i + 1)) lua_pushnil(L);
+            bool ok;
+            if (ttisupval(r)) {
+                const UpVal* uv = upvalue(r);
+                if (seen(uv)) {
+                    ok = true;
+                } else {
+                    int uid = next_id(uv);
+                    out += "{\"array\":[";
+                    ok = enc(-1, depth + 1);
+                    if (ok) tagged("upval", uid);
+                }
+            } else {
+                ok = enc(-1, depth + 1);
+            }
+            lua_pop(L, 1);
+            if (!ok) return false;
+        }
+        tagged("fn", id);
+        return true;
+    }
+
     bool table(int idx, int depth) {
+        if (builtin(idx)) return true;
         std::string tag;
+        bool user_mt = false;
         if (lua_getmetatable(L, idx)) {
             // A held call's handle (CallHandle) is data: its fields, raw,
             // and its tag, so a restore gives it back its methods.
@@ -2930,10 +3101,9 @@ struct SnapEncoder {
             bool handle = lua_rawequal(L, -1, -2) != 0;
             lua_pop(L, 2);
             if (handle) return wait(idx, depth);
-            if (!call) {
-                why = "unsupported";
-                return false;
-            }
+            // Any other metatable is the table's own (a class's methods
+            // and getters): it is written after the table's id as "mt".
+            user_mt = !call;
         }
         const void* ptr = lua_topointer(L, idx);
         auto seen = ids.find(ptr);
@@ -2973,7 +3143,17 @@ struct SnapEncoder {
             out.push_back(']');
             lua_pop(L, 1);
         }
-        out += "],\"id\":" + std::to_string(id) + ",\"t\":\"table\"}";
+        out += "],\"id\":" + std::to_string(id);
+        if (user_mt) {
+            out += ",\"mt\":";
+            lua_getmetatable(L, idx);
+            bool ok = enc(-1, depth + 1);
+            lua_pop(L, 1);
+            if (!ok) return false;
+        }
+        // A frozen table (table.freeze) stays frozen.
+        if (lua_getreadonly(L, idx)) out += ",\"ro\":true";
+        out += ",\"t\":\"table\"}";
         return true;
     }
 
@@ -3107,6 +3287,7 @@ bool snap_handle_meta(lua_State* L, const std::string& tag) {
 struct SnapDecoder {
     lua_State* L;
     int tables;
+    std::map<int, UpVal*> upvals; // the shared locals read so far, by id
 
     bool dec(const JsonVal& v, int depth) {
         if (depth > SNAP_DEPTH + 1) return false;
@@ -3156,7 +3337,7 @@ struct SnapDecoder {
         if (!idv || idv->kind != JsonVal::JNum) return false;
         if (t == "ref") {
             lua_rawgeti(L, tables, static_cast<int>(idv->n));
-            if (lua_istable(L, -1)) return true;
+            if (lua_istable(L, -1) || lua_isfunction(L, -1)) return true;
             lua_settop(L, top);
             return false;
         }
@@ -3169,6 +3350,17 @@ struct SnapDecoder {
         lua_pop(L, 1);
         if (taken) return false;
         const JsonVal* handle = v.get("handle");
+        if (handle && handle->kind == JsonVal::JStr) {
+            const std::string& h = handle->s;
+            if (h == "builtin" || h == "chunk" || h == "fn") {
+                bool ok = h == "builtin" ? builtin(*array) : h == "chunk" ? chunk(*array) : closure(*array, static_cast<int>(idv->n), depth);
+                if (!ok) { lua_settop(L, top); return false; }
+                lua_pushvalue(L, -1);
+                lua_rawseti(L, tables, static_cast<int>(idv->n));
+                return true;
+            }
+            if (h == "upval") return false;
+        }
         if (handle && (handle->kind != JsonVal::JStr || !snap_handle_meta(L, handle->as_str()))) { lua_settop(L, top); return false; }
         lua_createtable(L, static_cast<int>(array->arr.size()), static_cast<int>(hash->arr.size()));
         if (handle) {
@@ -3189,6 +3381,112 @@ struct SnapDecoder {
             bool bad = lua_type(L, -1) == LUA_TNUMBER && lua_tonumber(L, -1) != lua_tonumber(L, -1);
             if (bad || !dec(pair.arr[1], depth + 1)) { lua_settop(L, top); return false; }
             lua_rawset(L, at);
+        }
+        if (const JsonVal* mt = v.get("mt")) {
+            if (!dec(*mt, depth + 1) || !lua_istable(L, -1)) { lua_settop(L, top); return false; }
+            lua_setmetatable(L, at);
+        }
+        const JsonVal* ro = v.get("ro");
+        if (ro && ro->kind == JsonVal::JBool && ro->b) lua_setreadonly(L, at, true);
+        return true;
+    }
+
+    // builtin pushes the session's built-in value of the name array[0].
+    bool builtin(const JsonVal& array) {
+        if (array.arr.size() != 1 || array.arr[0].kind != JsonVal::JStr) return false;
+        kp_session* s = session_of(L);
+        auto it = s->builtin_refs.find(array.arr[0].s);
+        if (it == s->builtin_refs.end()) return false;
+        lua_getref(L, it->second);
+        return !lua_isnil(L, -1) || (lua_pop(L, 1), false);
+    }
+
+    // chunk pushes the main function of the chunk whose source is array[0],
+    // compiled and loaded once per restore and never run: a cell's side
+    // effects and host calls are not made again.
+    bool chunk(const JsonVal& array) {
+        if (array.arr.size() != 1 || array.arr[0].kind != JsonVal::JStr) return false;
+        kp_session* s = session_of(L);
+        const std::string& src = array.arr[0].s;
+        auto it = s->restore_chunks.find(src);
+        if (it != s->restore_chunks.end()) {
+            lua_getref(L, it->second);
+            return true;
+        }
+        size_t bc_size = 0;
+        lua_CompileOptions copts{};
+        copts.optimizationLevel = 1;
+        copts.debugLevel = 1;
+        char* bc = luau_compile(src.data(), src.size(), &copts, &bc_size);
+        std::string bytes = bc ? std::string(bc, bc_size) : std::string();
+        std::free(bc);
+        if (luau_load(L, "=cell", bytes.data(), bytes.size(), 0) != 0) {
+            lua_pop(L, 1);
+            return false;
+        }
+        tag_chunk(L, s, -1, src);
+        s->restore_chunks[src] = lua_ref(L, -1);
+        return true;
+    }
+
+    // closure pushes a Luau closure: array[0] its chunk, array[1] its
+    // prototype's number, then one value per upvalue. The closure is named
+    // by id before its upvalues are read (a closure may capture itself); a
+    // shared local is one UpVal, made closed at its first sight and named by
+    // its id for the closures that capture it after.
+    bool closure(const JsonVal& array, int id, int depth) {
+        if (array.arr.size() < 2 || array.arr[1].kind != JsonVal::JNum) return false;
+        if (!dec(array.arr[0], depth + 1)) return false;
+        if (!lua_isLfunction(L, -1)) { lua_pop(L, 1); return false; }
+        const auto* main = static_cast<const Closure*>(lua_topointer(L, -1));
+        Proto* p = proto_numbered(main->l.p, static_cast<int>(array.arr[1].n));
+        if (!p || array.arr.size() != size_t(2) + p->nups) { lua_pop(L, 1); return false; }
+        Closure* cl = luaF_newLclosure(L, p->nups, session_of(L)->S->gt, p);
+        luaC_threadbarrier(L);
+        setclvalue(L, L->top, cl);
+        L->top++;
+        lua_remove(L, -2);
+        int at = lua_gettop(L);
+        lua_pushvalue(L, at);
+        lua_rawseti(L, tables, id);
+        for (int i = 0; i < p->nups; ++i) {
+            const JsonVal& u = array.arr[2 + i];
+            const JsonVal* ut = u.get("t");
+            const JsonVal* uid = u.get("id");
+            const JsonVal* uh = u.get("handle");
+            bool is_ref = ut && ut->as_str() == "ref" && uid && uid->kind == JsonVal::JNum;
+            if (is_ref && upvals.count(static_cast<int>(uid->n))) {
+                UpVal* uv = upvals[static_cast<int>(uid->n)];
+                setupvalue(L, &cl->l.uprefs[i], uv);
+                luaC_objbarrier(L, cl, uv);
+                continue;
+            }
+            if (ut && ut->as_str() == "table" && uh && uh->as_str() == "upval") {
+                const JsonVal* ua = u.get("array");
+                if (!uid || uid->kind != JsonVal::JNum || !ua || ua->kind != JsonVal::JArr || ua->arr.size() != 1) return false;
+                int n = static_cast<int>(uid->n);
+                lua_rawgeti(L, tables, n);
+                bool taken = !lua_isnil(L, -1) || upvals.count(n);
+                lua_pop(L, 1);
+                if (taken) return false;
+                UpVal* uv = luaM_newgco(L, UpVal, sizeof(UpVal), L->activememcat, LUA_TUPVAL);
+                luaC_init(L, uv, LUA_TUPVAL);
+                uv->markedopen = 0;
+                uv->v = &uv->u.value;
+                setnilvalue(uv->v);
+                setupvalue(L, &cl->l.uprefs[i], uv);
+                luaC_objbarrier(L, cl, uv);
+                upvals[n] = uv;
+                lua_pushboolean(L, 1);
+                lua_rawseti(L, tables, n);
+                if (!dec(ua->arr[0], depth + 1)) return false;
+                setobj(L, uv->v, L->top - 1);
+                luaC_barrier(L, uv, L->top - 1);
+                lua_pop(L, 1);
+                continue;
+            }
+            if (!dec(u, depth + 1)) return false;
+            lua_setupvalue(L, at, i + 1);
         }
         return true;
     }
@@ -3267,8 +3565,22 @@ struct SnapReader {
         JsonVal n;
         std::string word;
         bool tail = in.eat(',') && in.key(k) && k == "id" && in.value(n) && n.kind == JsonVal::JNum && static_cast<int>(n.n) == id &&
-                    in.eat(',') && in.key(k) && k == "t" && in.string(word) && word == "table" && in.eat('}');
+                    in.eat(',') && in.key(k);
+        if (tail && k == "mt") {
+            // The table's own metatable, set once its members are in.
+            tail = dec(depth + 1) && lua_istable(L, -1);
+            if (tail) lua_setmetatable(L, t);
+            tail = tail && in.eat(',') && in.key(k);
+        }
+        bool ro = false;
+        if (tail && k == "ro") {
+            JsonVal b;
+            tail = in.value(b) && b.kind == JsonVal::JBool && in.eat(',') && in.key(k);
+            ro = tail && b.b;
+        }
+        tail = tail && k == "t" && in.string(word) && word == "table" && in.eat('}');
         if (!tail) { lua_settop(L, top); return false; }
+        if (ro) lua_setreadonly(L, t, true);
         return true;
     }
 };
@@ -3321,7 +3633,10 @@ bool restore_declared(lua_State* L, RestoreOne* o, int store) {
     char* bc = luau_compile(code->s.data(), code->s.size(), &copts, &bc_size);
     std::string bytes = bc ? std::string(bc, bc_size) : std::string();
     std::free(bc);
-    if (luau_load(L, "=restore", bytes.data(), bytes.size(), 0) == 0) lua_pcall(L, 0, 0, 0);
+    if (luau_load(L, "=restore", bytes.data(), bytes.size(), 0) == 0) {
+        tag_chunk(L, o->s, -1, code->s);
+        lua_pcall(L, 0, 0, 0);
+    }
     lua_settop(L, before);
     lua_pushlstring(L, o->name->data(), o->name->size());
     lua_rawget(L, store);
@@ -3864,6 +4179,18 @@ int l_session_init(lua_State* L) {
     lua_setfield(S, -2, "json");
     lua_pop(S, 1);
     lua_setsafeenv(S, LUA_GLOBALSINDEX, false);
+    // The built-in values a snapshot stores by name: the libraries' globals
+    // and their members, and json's.
+    lua_pushvalue(L, LUA_GLOBALSINDEX);
+    register_members(L, s, "", lua_gettop(L), true);
+    lua_pop(L, 1);
+    lua_getref(L, s->store_ref);
+    lua_getfield(L, -1, "json");
+    if (lua_istable(L, -1)) {
+        register_builtin(L, s, "json", -1);
+        register_members(L, s, "json", lua_gettop(L), false);
+    }
+    lua_pop(L, 2);
     return 0;
 }
 
@@ -3908,7 +4235,7 @@ char* kp_cell_start(kp_session* s, const char* cell, const char* code, size_t co
     char* bc = luau_compile(src.data(), src.size(), &copts, &bc_size);
     // The cell's thread and its chunk are made protected: a memory error
     // there ends the cell before it ran.
-    CellPrep prep{bc, bc_size, nullptr, LUA_NOREF, LUA_NOREF, "syntax error", false};
+    CellPrep prep{&src, bc, bc_size, nullptr, LUA_NOREF, LUA_NOREF, "syntax error", false};
     int prc = protect(s->S, l_cell_prepare, &prep);
     std::free(bc);
     if (prc != 0 || !prep.loaded) {
@@ -4155,6 +4482,10 @@ char* kp_session_restore(kp_session* s, const char* bindings_json) {
             if (rc != 0 || !one.ok) continue;
             if (defined.insert(name).second) names.arr.push_back(JsonVal::make_str(name));
         }
+        // The chunks the restore loaded are held by the closures made of
+        // them, no longer by the restore.
+        for (auto& c : s->restore_chunks) lua_unref(S, c.second);
+        s->restore_chunks.clear();
         if (short_of_memory) collect(s);
     }
     JsonVal r = JsonVal::make_obj();
