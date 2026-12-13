@@ -63,18 +63,17 @@ func getfsstatFailure() Unavailable {
 	Unavailable{Target: "getfsstat", Reason: os.ErrnoText(if os.Current().OS == "darwin" { 78 } else { 38 })}
 }
 
-// statfsCheck is StatfsAndPagesizeAgreeWithGo's verdict: what statfs
+// statfsCheck is StatfsHoldsBelowTheCaseFolder's verdict: what statfs
 // answered below the case folder, as text. Its work (checkStatfsFolder)
 // needs the test's ambient; the law reads the verdict.
 type statfsCheck {
 	StatfsTexts() (string, string, string),
-	// StatfsAndPagesizeAgreeWithGo: statfs below the case folder answers
-	// what Go's hostfs.Statfs answers there: two reads give the same
-	// total, free and available bytes are within it, and a path that is
-	// not there fails with ENOENT's text, Go's error's (ErrnoTextIsGos);
-	// getfsstatBody fails off Darwin with ENOSYS's text, as Go's does. The
-	// page size's c row is held by the agree program hostpagesize.
-	law StatfsAndPagesizeAgreeWithGo() {
+	// StatfsHoldsBelowTheCaseFolder: two reads below the case folder agree
+	// on the total, free and available lie within it, a missing path fails
+	// with ENOENT's text, and Getfsstat fails with ENOSYS's text. No law
+	// compares with Go's answer (a law holds no Ambient); the page size's
+	// evidence is the agreement program hostpagesize (native.laws).
+	law StatfsHoldsBelowTheCaseFolder() {
 		let (first, second, missing) = statfsCheck.StatfsTexts()
 		assert first == second && strings.HasPrefix(first, "ok ") && strings.HasSuffix(first, " within")
 		assert missing == "Unavailable no such file or directory"

@@ -34,7 +34,7 @@
       "to": "\t\treturn Unavailable{Target: path, Reason: path}\n",
       "rule": "A failed statfs is reported with the errno's text, the text of Go's syscall.Errno error.",
       "killers": [
-        "std/os/host:law:statfsCheck.StatfsAndPagesizeAgreeWithGo"
+        "std/os/host:law:statfsCheck.StatfsHoldsBelowTheCaseFolder"
       ]
     },
     {
@@ -46,7 +46,7 @@
       "to": "\tUnavailable{Target: \"getfsstat\", Reason: os.ErrnoText(if os.Current().OS == \"darwin\" { 78 } else { 2 })}\n",
       "rule": "Off Darwin hostfs.Getfsstat fails syscall.ENOSYS; the native body fails with its text.",
       "killers": [
-        "std/os/host:law:statfsCheck.StatfsAndPagesizeAgreeWithGo"
+        "std/os/host:law:statfsCheck.StatfsHoldsBelowTheCaseFolder"
       ]
     }
   ]
