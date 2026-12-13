@@ -5862,7 +5862,7 @@
       "name": "atlas-kernel-map-item-waits-for-the-whole-cell",
       "origin": "ATLAS-KERNEL-TOOLS-MAP-SETTLES-EACH-ITEM",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "        waitOnce()\n",
+      "from": "        waitOnce(calls, at)\n",
       "to": "        yieldwait()\n",
       "rule": "An item of tools.map waits by yielding to its map, which waits with the cell; the VM refuses an item that waits with the cell itself.",
       "anchor": {
