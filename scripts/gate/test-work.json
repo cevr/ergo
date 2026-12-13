@@ -447,12 +447,6 @@
       "lowerer": 2
     },
     "TestHandoverAgrees": {},
-    "TestHardlinkLinkerOnStd": {
-      "body": 9,
-      "lower": 1,
-      "lowerer": 1,
-      "typecheck": 16
-    },
     "TestHeaderLiteralAgrees": {},
     "TestHooksStayOutOfRunBuilds": {
       "body": 5,
