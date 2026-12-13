@@ -15,6 +15,10 @@ let CaseFormListed = uint8(2)
 // CaseFormDrawn marks a random seeded property run.
 let CaseFormDrawn = uint8(3)
 
+// CaseFormBounded marks a run that listed every value up to a size bound
+// (--bound N): evidence "bounded", never "proved".
+let CaseFormBounded = uint8(4)
+
 // DefectMessage is the summary string printed on a FAIL line when evaluation hits a defect.
 let DefectMessage = "a defect, which stops the run"
 
@@ -53,6 +57,7 @@ type LawVerdict {
 	Escaped         bool,
 	BodyFalse       bool,
 	InitFault       bool,
+	Bound           uint32,
 }
 
 // DefectStopsRun is the one decision of whether r stops its package's run:
@@ -447,6 +452,17 @@ func writeLawArgsText(args []LawArg) string {
 	": " + strings.Join(parts, ", ")
 }
 
+// boundedCaseText is a bounded run's evidence text. It begins "bounded",
+// never "proved": the law-cache and rewrite readers take any text that
+// begins "proved" as proved, so they read this one as tested.
+func boundedCaseText(bound uint32, cases uint32) string {
+	let head = "bounded: proved to size " + strconv.FormatUint(uint64(bound), 10) + ", "
+	if cases == uint32(1) {
+		return head + "1 case"
+	}
+	head + "all " + strconv.FormatUint(uint64(cases), 10) + " cases"
+}
+
 func provedCaseText(cases uint32) string {
 	if cases == uint32(1) {
 		return "proved: 1 case"
@@ -465,6 +481,9 @@ func FormatVerdictLine(r LawVerdict, source string) (string, bool) {
 		}
 		if r.Evidence == "proved" {
 			return ("ok " + r.Name + " (" + provedCaseText(r.CasesRun) + ")", true)
+		}
+		if r.Evidence == "bounded" {
+			return ("ok " + r.Name + " (" + boundedCaseText(r.Bound, r.CasesRun) + ")", true)
 		}
 		if r.Evidence == "tested" {
 			if r.Reason != "" {
@@ -485,6 +504,8 @@ func FormatVerdictLine(r LawVerdict, source string) (string, bool) {
 	let mut out = "FAIL " + r.Name
 	if r.Form == CaseFormListed {
 		out = out + " (case " + strconv.FormatUint(uint64(r.CaseIdx), 10) + " of " + strconv.FormatUint(uint64(r.TotalCases), 10) + ", every value" + writeLawArgsText(r.Arguments) + ")"
+	} else if r.Form == CaseFormBounded {
+		out = out + " (case " + strconv.FormatUint(uint64(r.CaseIdx), 10) + " of " + strconv.FormatUint(uint64(r.TotalCases), 10) + ", every value to size " + strconv.FormatUint(uint64(r.Bound), 10) + writeLawArgsText(r.Arguments) + ")"
 	} else if r.Form == CaseFormDrawn {
 		if r.StoredCaseHit {
 			let mut head = " (case 0, stored case"
@@ -607,6 +628,7 @@ test VerdictLineAndSummaryFormatMatchesNativeRunner {
 		Escaped:         false,
 		BodyFalse:       false,
 		InitFault:       false,
+		Bound:           uint32(0),
 	}
 	let failDrawn = LawVerdict{
 		Name:            "law Broken",
@@ -636,6 +658,7 @@ test VerdictLineAndSummaryFormatMatchesNativeRunner {
 		Escaped:         false,
 		BodyFalse:       false,
 		InitFault:       false,
+		Bound:           uint32(0),
 	}
 	let (l1, ok1) = FormatVerdictLine(passProved, "")
 	assert ok1

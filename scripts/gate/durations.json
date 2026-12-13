@@ -2881,10 +2881,6 @@
   "github.com/cevr/ergo/scripts/specrefs": {
     "TestWrappedReferencesMove": 0
   },
-  "github.com/cevr/ergo/scripts/surface": {
-    "TestProbationNeedsTwoCounts": 0,
-    "TestREADMESurfaceIsCurrent": 2.18
-  },
   "github.com/cevr/ergo/scripts/tzdata": {
     "TestZonesBinIsEncoded": 0
   }

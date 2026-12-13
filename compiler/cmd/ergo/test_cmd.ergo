@@ -611,77 +611,55 @@ type receiptLawRead {
 	Counterexample json.Optional[string],
 }
 
-// TestReceiptRecordsTheRunsVerdicts: "ergo test --receipt FILE" over a
-// package of held laws and, when fail, one false law writes stage 0's
-// schema-1 receipt: the source and seed the run was given, the evaluator as
-// its target, and one entry for each law the run judged, in the order it
+// TestReceiptRecordsTheRunsVerdicts: the receipt "ergo test --receipt FILE"
+// writes from a run's printed output (receiptEntriesOf, then
+// testexec.FormatLawReceiptJSON, as runTests does) is stage 0's schema-1
+// receipt: the source and seed the run was given, the evaluator as its
+// target, and one entry for each law the run judged, in the order it
 // printed them, keyed by the printed label with the printed verdict (a
-// FAIL line is refuted, with its counterexample); the run fails exactly
-// when an entry is refuted.
+// FAIL line is refuted, with its counterexample); a test's line and a
+// continuation line add none. The printed lines are the evaluator's
+// (compiler/eval/verdict.ergo pins their text), so the law is decided at
+// check time: driving Dispatch here ran the self-hosted compiler inside
+// the check-time evaluator, past its step budget, and only a cold build of
+// this package with a Go toolchain could decide it.
 law TestReceiptRecordsTheRunsVerdicts(fail bool, held uint8) {
 	let n = 1 + int(held%uint8(3))
-	let mut src = "func id(x int) int {\n\tx\n}\n"
+	let mark = testexec.EvaluatedMark()
+	let mut printed = "ok TestSetup" + mark + "\n"
 	let mut names = []string{}
 	for k in 0..n {
-		names = names.Append("Holds" + strconv.Itoa(k))
-		src = src + "\nlaw Holds" + strconv.Itoa(k) + "(x int) {\n\tid(x) == x\n}\n"
+		let name = "Holds" + strconv.Itoa(k)
+		names = names.Append(name)
+		printed = printed + "ok law " + name + " (100 cases)" + mark + "\n"
 	}
 	if fail {
 		names = names.Append("Small")
-		src = src + "\nlaw Small(x int) {\n\tx < 250\n}\n"
+		printed = printed + "FAIL law Small (case 3 of 100, seed 7, size 0: x = 250; shrunk from: x = 900)" + mark + "\n    x < 250 is false\n"
 	}
-	let mem = fstest.NewMemory()
-	mem.MkdirAll("/ws/pkg") catch {
-	case fs.Denied | fs.Failed:
-		return false
-	}
-	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		return false
-	}
-	mem.WriteFile("/ws/pkg/p.ergo", src) catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		return false
-	}
-	let out = io.NewRecorder()
-	let code = with context {
-		fs.Files:  mem,
-		fs.Writes: mem,
-		io.Stdout: out,
-		io.Stderr: io.NewRecorder(),
-		io.Stdin:  io.NewInput(""),
-	} {
-		Dispatch([]string{"test", "--seed", "7", "--receipt", "/ws/out/r.json", "./pkg"}, "/ws", []string{})
-	}
-	let text = mem.ReadFile("/ws/out/r.json") catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		return false
-	}
+	printed = printed + "FAIL\n"
+	let text = testexec.FormatLawReceiptJSON("./pkg", "rev", uint64(7), testReceiptTarget, receiptEntriesOf(printed))
 	let r = json.Decode(json.Codec[receiptRead]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case _:
 		return false
 	}
-	if r.Schema != 1 || r.Source != "./pkg" || r.Seed != uint64(7) || r.Target != testReceiptTarget || r.Revision == "" || r.Laws.Len() != names.Len() {
+	if r.Schema != 1 || r.Source != "./pkg" || r.Seed != uint64(7) || r.Target != testReceiptTarget || r.Revision != "rev" || r.Laws.Len() != names.Len() {
 		return false
 	}
-	let printed = out.Text()
-	let mut refuted = false
 	for i, name in names {
 		let e = r.Laws[i]
-		let failed = strings.Contains(printed, "\nFAIL law "+name+" (") || strings.HasPrefix(printed, "FAIL law "+name+" (")
-		let ok = strings.Contains(printed, "ok law "+name+" (")
-		if e.Run != "law "+name || failed == ok {
+		let refuted = fail && i == names.Len()-1
+		if e.Run != "law "+name {
 			return false
 		}
-		if failed && (e.Status != "refuted" || json.OptionOf(e.Counterexample) == option.None) {
+		if refuted && (e.Status != "refuted" || json.OptionOf(e.Counterexample) == option.None) {
 			return false
 		}
-		if ok && e.Status != "tested" {
+		if !refuted && (e.Status != "tested" || json.OptionOf(e.Cases) != option.Some[int]{Value: 100}) {
 			return false
 		}
-		refuted = refuted || failed
 	}
-	refuted == fail && (code == 0) == !refuted
+	true
 }
 
 // compiledTierFlag is the first flag of opts that bin/ergo answers only
