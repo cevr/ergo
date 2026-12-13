@@ -4,7 +4,7 @@
     "verify-hygiene": [
       "{bin:ergo}",
       "run",
-      "./compiler/hygiene/cmd/hygienecheck",
+      "./compiler/cmd/hygienecheck",
       "--",
       "{root}"
     ]

@@ -458,6 +458,12 @@ github.com/cevr/ergo/runtime/v1/net.NetHostWrite	net.TCPBodiesCarryBytesAsGo	erg
 github.com/cevr/ergo/runtime/v1/net.NetHostClose	net.TCPBodiesCarryBytesAsGo	ergo_net_close
 github.com/cevr/ergo/runtime/v1/net.NetHostSockname	net.TCPBodiesCarryBytesAsGo	ergo_net_sockname
 github.com/cevr/ergo/runtime/v1/net.NetHostPeername	net.TCPBodiesCarryBytesAsGo	ergo_net_peername
+github.com/cevr/ergo/runtime/v1/net.UnixListener	net.UnixBodiesCarryBytesAndDescriptorsAsGo
+github.com/cevr/ergo/runtime/v1/net.UnixConn	net.UnixBodiesCarryBytesAndDescriptorsAsGo
+github.com/cevr/ergo/runtime/v1/net.NetListenUnix	net.UnixBodiesCarryBytesAndDescriptorsAsGo
+github.com/cevr/ergo/runtime/v1/net.NetDialUnix	net.UnixBodiesCarryBytesAndDescriptorsAsGo
+github.com/cevr/ergo/runtime/v1/net.NetHostSendFDs	net.UnixBodiesCarryBytesAndDescriptorsAsGo	ergo_net_send_fds
+github.com/cevr/ergo/runtime/v1/net.NetHostRecvFDs	net.UnixBodiesCarryBytesAndDescriptorsAsGo	ergo_net_recv_fds
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http.DecodePathAgreesWithGo
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	signal.SignalNumberAgreesWithGo	ergo_signal_number
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_watch

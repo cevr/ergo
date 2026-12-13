@@ -1,7 +1,8 @@
-/* ergo_net.c: std net's TCP primitives (runtime/v1/net's NetHost*
+/* ergo_net.c: std net's socket primitives (runtime/v1/net's NetHost*
    twins, std net's native.ergo): socket, setsockopt, bind, listen,
-   accept, connect, read, write, close, getsockname and getpeername, each
-   one system call, its result and the errno (0 on success). Every
+   accept, connect, read, write, close, getsockname and getpeername, and
+   for Unix sockets sendmsg and recvmsg carrying descriptors (SCM_RIGHTS),
+   each one system call, its result and the errno (0 on success). Every
    decision is std net's Ergo body: the address parse, the family, the
    socket options, the loops over short writes and the failures' texts.
    An address crosses as the kernel's sockaddr bytes, which the body
@@ -24,13 +25,13 @@ ErgoStr ergo_host_text(const uint8_t *p, int64_t n);
 
 #if defined(__linux__) && defined(__x86_64__)
 enum {
-    N_READ = 0, N_CLOSE = 3, N_SOCKET = 41, N_CONNECT = 42, N_SENDMSG = 46,
+    N_READ = 0, N_CLOSE = 3, N_SOCKET = 41, N_CONNECT = 42, N_SENDMSG = 46, N_RECVMSG = 47,
     N_BIND = 49, N_LISTEN = 50, N_GETSOCKNAME = 51, N_GETPEERNAME = 52,
     N_SETSOCKOPT = 54, N_ACCEPT4 = 288
 };
 #elif defined(__linux__) && defined(__aarch64__)
 enum {
-    N_READ = 63, N_CLOSE = 57, N_SOCKET = 198, N_CONNECT = 203, N_SENDMSG = 211,
+    N_READ = 63, N_CLOSE = 57, N_SOCKET = 198, N_CONNECT = 203, N_SENDMSG = 211, N_RECVMSG = 212,
     N_BIND = 200, N_LISTEN = 201, N_GETSOCKNAME = 204, N_GETPEERNAME = 205,
     N_SETSOCKOPT = 208, N_ACCEPT4 = 242
 };
@@ -44,6 +45,11 @@ enum {
     NET_ENOMEM = 12,
     NET_SOCK_CLOEXEC = 02000000,
     NET_MSG_NOSIGNAL = 0x4000,
+    NET_MSG_CMSG_CLOEXEC = 0x40000000,
+    NET_SOL_SOCKET = 1,
+    NET_SCM_RIGHTS = 1,
+    /* The most descriptors one message carries (Go's MaxControlFDs). */
+    NET_FDS_MAX = 64,
     /* The largest sockaddr the kernel gives (sockaddr_storage). */
     NET_ADDR_MAX = 128,
     NET_READ_MAX = 65536
@@ -65,6 +71,7 @@ __attribute__((weak)) NetIo ergo_io_accept(int32_t fd, void *addr, void *addrlen
 __attribute__((weak)) NetIo ergo_io_connect(int32_t fd, const void *addr, uint32_t addrlen);
 __attribute__((weak)) NetIo ergo_io_close(int32_t fd);
 __attribute__((weak)) NetIo ergo_io_sendmsg(int32_t fd, const void *msg, int32_t flags);
+__attribute__((weak)) NetIo ergo_io_recvmsg(int32_t fd, void *msg, int32_t flags);
 
 typedef struct NetIov {
     const void *base;
@@ -220,3 +227,123 @@ static ErgoNetText name_of(int64_t nr, int64_t fd) {
 ErgoNetText ergo_net_sockname(int64_t fd) { return name_of(N_GETSOCKNAME, fd); }
 
 ErgoNetText ergo_net_peername(int64_t fd) { return name_of(N_GETPEERNAME, fd); }
+
+
+/* A control message's header (struct cmsghdr) and the room it takes
+   with n bytes of data (CMSG_SPACE): Linux 64-bit's layout. */
+typedef struct NetCmsg {
+    uint64_t len;
+    int32_t level;
+    int32_t type;
+} NetCmsg;
+
+static uint64_t cmsg_space(uint64_t n) { return sizeof(NetCmsg) + ((n + 7) & ~(uint64_t)7); }
+
+/* The descriptors a body names cross as 4 bytes each, little-endian. */
+static int32_t fd_at(const uint8_t *p) {
+    return (int32_t)((uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24);
+}
+
+/* One sendmsg of data (MSG_NOSIGNAL) carrying the descriptors fds names
+   in one SCM_RIGHTS message (none for ""): the bytes written. More than
+   64 descriptors, or a length not a multiple of 4, is EINVAL. */
+ErgoNetFD ergo_net_send_fds(int64_t fd, const uint8_t *p, int64_t n, const uint8_t *fds, int64_t fn) {
+    if (fn < 0 || fn % 4 != 0 || fn / 4 > NET_FDS_MAX) {
+        return fd_result(-NET_EINVAL);
+    }
+    uint64_t control[(sizeof(NetCmsg) + NET_FDS_MAX * 4) / 8];
+    NetIov iov = {p, (uint64_t)n};
+    NetMsg msg;
+    __builtin_memset(&msg, 0, sizeof msg);
+    msg.iov = &iov;
+    msg.iovlen = 1;
+    if (fn > 0) {
+        __builtin_memset(control, 0, sizeof control);
+        NetCmsg *h = (NetCmsg *)control;
+        h->len = sizeof(NetCmsg) + (uint64_t)fn;
+        h->level = NET_SOL_SOCKET;
+        h->type = NET_SCM_RIGHTS;
+        uint8_t *at = (uint8_t *)(h + 1);
+        for (int64_t i = 0; i < fn / 4; i++) {
+            int32_t v = fd_at(fds + 4 * i);
+            __builtin_memcpy(at + 4 * i, &v, 4);
+        }
+        msg.control = control;
+        msg.controllen = cmsg_space((uint64_t)fn);
+    }
+    int64_t r;
+    if (!(on_fiber() && ergo_io_sendmsg != NULL && reactor(ergo_io_sendmsg((int32_t)fd, &msg, NET_MSG_NOSIGNAL), &r))) {
+        do {
+            r = ergo_sys_call6(N_SENDMSG, fd, (int64_t)(uintptr_t)&msg, NET_MSG_NOSIGNAL, 0, 0, 0);
+        } while (r == -NET_EINTR);
+    }
+    return fd_result(r);
+}
+
+/* One recvmsg of at most max bytes (1..64 KiB, else EINVAL) with room
+   for maxfds descriptors (at least one, at most 64; MSG_CMSG_CLOEXEC):
+   the bytes ("" at the end), the descriptors received (4 bytes each,
+   little-endian), the message's flags (MSG_CTRUNC when more came than
+   the room) and the errno. */
+ErgoNetMsg ergo_net_recv_fds(int64_t fd, int64_t max, int64_t maxfds) {
+    ErgoNetMsg out;
+    out.data = ergo_host_text((const uint8_t *)"", 0);
+    out.fds = ergo_host_text((const uint8_t *)"", 0);
+    out.flags = 0;
+    out.err = 0;
+    if (max <= 0 || max > NET_READ_MAX || maxfds < 0 || maxfds > NET_FDS_MAX) {
+        out.err = NET_EINVAL;
+        return out;
+    }
+    uint8_t *p = (uint8_t *)ergo_alloc((size_t)max);
+    if (p == NULL) {
+        out.err = NET_ENOMEM;
+        return out;
+    }
+    uint64_t control[(sizeof(NetCmsg) + NET_FDS_MAX * 4) / 8];
+    __builtin_memset(control, 0, sizeof control);
+    NetIov iov = {p, (uint64_t)max};
+    NetMsg msg;
+    __builtin_memset(&msg, 0, sizeof msg);
+    msg.iov = &iov;
+    msg.iovlen = 1;
+    msg.control = control;
+    msg.controllen = cmsg_space((uint64_t)(maxfds > 0 ? maxfds : 1) * 4);
+    int64_t r;
+    if (!(on_fiber() && ergo_io_recvmsg != NULL && reactor(ergo_io_recvmsg((int32_t)fd, &msg, NET_MSG_CMSG_CLOEXEC), &r))) {
+        do {
+            r = ergo_sys_call6(N_RECVMSG, fd, (int64_t)(uintptr_t)&msg, NET_MSG_CMSG_CLOEXEC, 0, 0, 0);
+        } while (r == -NET_EINTR);
+    }
+    if (r < 0) {
+        out.err = -r;
+        ergo_free(p);
+        return out;
+    }
+    if (r > 0) {
+        out.data = ergo_host_text(p, r);
+    }
+    ergo_free(p);
+    out.flags = msg.flags;
+    uint8_t got[NET_FDS_MAX * 4];
+    int64_t n = 0;
+    uint64_t off = 0;
+    while (off + sizeof(NetCmsg) <= msg.controllen) {
+        NetCmsg *h = (NetCmsg *)((uint8_t *)control + off);
+        if (h->len < sizeof(NetCmsg) || off + h->len > msg.controllen) {
+            break;
+        }
+        if (h->level == NET_SOL_SOCKET && h->type == NET_SCM_RIGHTS) {
+            const uint8_t *d = (const uint8_t *)(h + 1);
+            for (uint64_t i = 0; i + 4 <= h->len - sizeof(NetCmsg) && n + 4 <= (int64_t)sizeof got; i += 4) {
+                __builtin_memcpy(got + n, d + i, 4);
+                n += 4;
+            }
+        }
+        off += cmsg_space(h->len - sizeof(NetCmsg));
+    }
+    if (n > 0) {
+        out.fds = ergo_host_text(got, n);
+    }
+    return out;
+}

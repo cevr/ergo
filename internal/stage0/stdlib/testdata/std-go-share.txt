@@ -340,6 +340,9 @@ net	rawConnect	host
 net	rawListen	host
 net	rawPeername	host
 net	rawRead	host
+net	rawRecvFDs	host
+net	rawRemove	host
+net	rawSendFDs	host
 net	rawSetsockopt	host
 net	rawSocket	host
 net	rawSockname	host
