@@ -183,6 +183,18 @@
       "killers": [
         "std/strconv:law:AppendsFormat"
       ]
+    },
+    {
+      "name": "sft-pow10-row-zero-hi-plus-one",
+      "origin": "STD-STRCONV-POW10-TABLE-IS-HELD-BY-A-LAW-NOT-A-GO-TOOL",
+      "file": "std/strconv/pow10.ergo",
+      "decl": "pow10Hi",
+      "from": "\t0xfa8fd5a0081c0289, // 1e-348 * 2**1284",
+      "to": "\t0xfa8fd5a0081c028a, // 1e-348 * 2**1284",
+      "rule": "Row 0's high word is the exact mantissa hi of 10^-348; one more is above the ceil of the scaled power, so Pow10RowsAreTheExactPowersRounded fails at that row.",
+      "killers": [
+        "std/strconv:law:Pow10RowsAreTheExactPowersRounded"
+      ]
     }
   ]
 }
