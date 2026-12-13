@@ -1,0 +1,377 @@
+import filepath
+import fs
+import fstest
+import strconv
+
+// The budget's folder (Config.State), as internal/budget's Go store keeps
+// it:
+//
+//	state.json     the State, through EncodeStateJSON/DecodeStateJSON
+//	entries/ID     one marker per live entry, made by its owner at its
+//	               take and removed at its release
+//	peaks.json     the largest memory peak of each command (Request.Key)
+//
+// Locking differs from the Go store in one stated way. Go holds a flock
+// per live entry file and a flock on state.lock around every decision,
+// so the kernel frees a dead owner's share (CrashFrees) and two deciders
+// at once exclude each other. The fs.Files/fs.Writes providers this twin
+// runs over have no flock operation (fs.LockFile is on fs.Host, not on
+// the providers), so a live entry is marked instead by the one exclusive
+// create the providers offer, fs.Writes.Mkdir of entries/ID: at most one
+// take makes a given marker. The decision itself (Join, Admit, Remove in
+// decide.ergo) is unchanged, and this twin prunes a state entry whose
+// marker is gone before it decides, as Go prunes an entry whose lock is
+// free. What is lost is crash-freeing: a marker whose owner dies stays,
+// so its entry is not pruned until the marker is removed, and two
+// deciders at once can still lose an update between their reads and
+// writes of state.json (fs.Writes.WriteFile itself renames atomically,
+// so a reader never sees a part). A Take that does not fit answers
+// NotYet at once instead of queueing: the caller retries on an event,
+// such as a holder's Release, and no goroutine here waits or polls.
+
+// StoreError reports a store file that cannot be read or written, a
+// malformed state or peaks file, or a take outside the budget's width.
+type StoreError {
+	Message string,
+}
+
+// Store is an opened budget: the Config Open saw. Its rules are that
+// snapshot's; the Go store re-reads the Config's file at every decision.
+type Store {
+	Cfg Config,
+}
+
+// Request is a take: its width in cores, its class, the lane it is for
+// (in the log), the memory it asks for (0: its command's reservation is
+// learnt), an optional hard ceiling on the run's cap (0: none), and the
+// command's key, under which its peaks are kept.
+type Request {
+	Width   uint32,
+	Crit    bool,
+	Lane    string,
+	Memory  uint64,
+	Ceiling uint64,
+	Key     string,
+}
+
+// Grant is a take's cores and memory, held until Release. Its Cfg is
+// the folder Release writes back to, as the Go Grant's budget is.
+type Grant {
+	Cfg    Config,
+	ID     string,
+	Width  uint32,
+	Memory uint64,
+	Cap    uint64,
+	Key    string,
+	Lane   string,
+	Crit   bool,
+}
+
+// NotYet is a Take that does not fit now. The entry has left the queue
+// again (its ticket stays spent, as in Go), so the caller retries the
+// same request on an event; Why is the decision's account of the wait.
+type NotYet {
+	ID  string,
+	Why string,
+}
+
+// Open opens the budget cfg names, making its entries folder.
+func Open(cfg Config) Store fails StoreError needs fs.Writes {
+	fs.Writes.MkdirAll(filepath.Join([]string{cfg.State, "entries"})) catch {
+	case fs.Denied as e:
+		return StoreError{Message: "budget: \(e.Path): denied"}
+	case fs.Failed as e:
+		return storeErrorAt(e.Path, e.Reason)
+	}
+	Store{Cfg: cfg}
+}
+
+// Take joins req to the budget and admits it if it fits now, returning
+// its Grant; a req that does not fit fails NotYet and leaves no entry
+// queued. A width outside 1 to the budget's cores fails StoreError, as
+// the Go store refuses it. The entry's PID is 0: this twin takes no
+// process capability, where Go records its pid. Its ID is e<ticket>,
+// the ticket Join assigns it, unique while state.json is the record
+// every take writes before the next take reads it.
+func Take(s Store, req Request) Grant fails NotYet | StoreError needs fs.Files | fs.Writes {
+	let cfg = s.Cfg
+	if req.Width < uint32(1) || req.Width > cfg.Cores {
+		return StoreError{Message: "budget: width \(req.Width) is not in 1 to \(cfg.Cores)"}
+	}
+	let rules = try rulesFor(cfg)
+	let mut st = try readState(cfg)
+	let mut dead = []string{}
+	for h in st.Holders {
+		if !entryAlive(cfg, h.ID) {
+			dead = dead.Append(h.ID)
+		}
+	}
+	for w in st.Waiters {
+		if !entryAlive(cfg, w.ID) {
+			dead = dead.Append(w.ID)
+		}
+	}
+	for deadID in dead {
+		Remove(&st, rules, deadID)
+	}
+	let id = "e" + strconv.FormatUint(st.NextTicket, 10)
+	let entry = Entry{
+		ID:      id,
+		PID:     uint32(0),
+		Width:   req.Width,
+		Memory:  uint64(0),
+		Crit:    req.Crit,
+		Ticket:  uint64(0),
+		Lane:    req.Lane,
+		Key:     req.Key,
+		Asked:   req.Memory,
+		Ceiling: req.Ceiling,
+		Cap:     uint64(0),
+		Passed:  uint32(0),
+	}
+	Join(&st, rules, entry)
+	if !Holds(st, id) {
+		let why = Why(st, rules)
+		Remove(&st, rules, id)
+		try writeState(cfg, st)
+		return NotYet{ID: id, Why: why}
+	}
+	let marker = entryMarkerPath(cfg, id)
+	fs.Writes.Mkdir(marker, fs.SharedDir()) catch {
+	case fs.Exists as e:
+		return StoreError{Message: "budget: \(e.Path): entry marker already exists"}
+	case fs.NotFound as e:
+		return storeErrorAt(e.Path, "not found")
+	case fs.Denied as e:
+		return storeErrorAt(e.Path, "denied")
+	case fs.Failed as e:
+		return storeErrorAt(e.Path, e.Reason)
+	}
+	writeState(cfg, st) catch {
+	case StoreError as e:
+		fs.Writes.Remove(marker) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+		}
+		return e
+	}
+	for h in st.Holders {
+		if h.ID == id {
+			return Grant{
+				Cfg:    cfg,
+				ID:     h.ID,
+				Width:  h.Width,
+				Memory: h.Memory,
+				Cap:    h.Cap,
+				Key:    h.Key,
+				Lane:   h.Lane,
+				Crit:   h.Crit,
+			}
+		}
+	}
+	return StoreError{Message: "budget: entry \(id) was admitted without a holder row"}
+}
+
+// Release gives the grant's cores and memory back (the model's Remove):
+// the entry leaves the state the hand-on runs, the state is written,
+// and the entry's marker is removed. It is idempotent, as Go's is: a
+// second Release finds no entry and no marker and still succeeds.
+func Release(g Grant) fails StoreError needs fs.Files | fs.Writes {
+	if g.ID == "" {
+		return StoreError{Message: "budget: release of a grant with no id"}
+	}
+	let cfg = g.Cfg
+	let rules = try rulesFor(cfg)
+	let mut st = try readState(cfg)
+	Remove(&st, rules, g.ID)
+	try writeState(cfg, st)
+	fs.Writes.Remove(entryMarkerPath(cfg, g.ID)) catch {
+	case fs.NotFound:
+	case fs.Denied as e:
+		return storeErrorAt(e.Path, "denied")
+	case fs.Failed as e:
+		return storeErrorAt(e.Path, e.Reason)
+	}
+}
+
+// Status writes the budget as the last decision left it, read only: the
+// rules, each holder and each waiter (by ticket) with its width, charge
+// and cap, and why the next waiter waits (Why), as the Go store's
+// Status does. It changes nothing; a dead entry shows until the next
+// decision prunes it.
+func Status(s Store) string fails StoreError needs fs.Files {
+	let cfg = s.Cfg
+	let rules = try rulesFor(cfg)
+	let st = try readState(cfg)
+	let mut out = "budget \(cfg.Path): cores \(Used(st)) of \(rules.Cores) held"
+	if rules.Memory > uint64(0) {
+		out = out + ", memory \(Size(MemoryUsed(st))) of \(Size(rules.Memory))"
+	}
+	out = out + ", share \(rules.Share), backfill \(rules.Backfill); \(st.Holders.Len()) holders, \(st.Waiters.Len()) waiters\n"
+	out + FormatStatus(st, rules)
+}
+
+// storeErrorAt is a StoreError at path for the one reason.
+func storeErrorAt(path string, why string) StoreError {
+	StoreError{Message: "budget: \(path): \(why)"}
+}
+
+// stateJSONPath is cfg's state.json.
+func stateJSONPath(cfg Config) string {
+	filepath.Join([]string{cfg.State, "state.json"})
+}
+
+// peaksJSONPath is cfg's peaks.json.
+func peaksJSONPath(cfg Config) string {
+	filepath.Join([]string{cfg.State, "peaks.json"})
+}
+
+// entryMarkerPath is the marker of the live entry id.
+func entryMarkerPath(cfg Config, id string) string {
+	filepath.Join([]string{cfg.State, "entries", id})
+}
+
+// readState is the decoded state.json, or a new state when there is no
+// file yet, as the Go store decides from an empty state then.
+func readState(cfg Config) State fails StoreError needs fs.Files {
+	let path = stateJSONPath(cfg)
+	let mut missing = false
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound:
+		missing = true
+		""
+	case fs.Denied as e:
+		return storeErrorAt(e.Path, "denied")
+	case fs.Failed as e:
+		return storeErrorAt(e.Path, e.Reason)
+	}
+	if missing {
+		return NewState()
+	}
+	DecodeStateJSON(text) catch {
+	case BudgetError as e:
+		return StoreError{Message: "budget: \(path): \(e.Message)"}
+	}
+}
+
+// writeState replaces state.json with st's JSON. fs.Writes.WriteFile
+// writes a new file beside it and renames it over, so a reader sees the
+// old text or the new text, never a part, as the Go store's tmp+rename.
+func writeState(cfg Config, st State) fails StoreError needs fs.Writes {
+	let path = stateJSONPath(cfg)
+	fs.Writes.WriteFile(path, EncodeStateJSON(st)) catch {
+	case fs.NotFound as e:
+		return storeErrorAt(e.Path, "not found")
+	case fs.Denied as e:
+		return storeErrorAt(e.Path, "denied")
+	case fs.Failed as e:
+		return storeErrorAt(e.Path, e.Reason)
+	}
+}
+
+// rulesFor is cfg's rules, charged from peaks.json while memory is
+// budgeted, as the Go store's decide charges them there; a missing
+// peaks file charges the default, as none recorded does.
+func rulesFor(cfg Config) Rules fails StoreError needs fs.Files {
+	let mut peaks = Map[string, uint64]{}
+	if cfg.Memory > uint64(0) {
+		let path = peaksJSONPath(cfg)
+		let mut missing = false
+		let text = fs.Files.ReadFile(path) catch {
+		case fs.NotFound:
+			missing = true
+			""
+		case fs.Denied as e:
+			return storeErrorAt(e.Path, "denied")
+		case fs.Failed as e:
+			return storeErrorAt(e.Path, e.Reason)
+		}
+		if !missing {
+			peaks = DecodePeaksJSON(text) catch {
+			case BudgetError as e:
+				return StoreError{Message: "budget: \(path): \(e.Message)"}
+			}
+		}
+	}
+	Rules{
+		Cores:    cfg.Cores,
+		Memory:   cfg.Memory,
+		Share:    cfg.Share,
+		Backfill: cfg.Backfill,
+		HasPeaks: cfg.Memory > uint64(0),
+		Peaks:    peaks,
+		Default:  cfg.DefaultMemory,
+	}
+}
+
+// entryAlive reports whether id's marker is there, as the Go store's
+// alive reports whether its entry's lock is held.
+func entryAlive(cfg Config, id string) bool needs fs.Files {
+	let _ = fs.Files.Stat(entryMarkerPath(cfg, id)) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}
+
+// takeReleaseSequence takes each width in turn, then releases every
+// grant, and reports whether the decoded state.json then holds nobody:
+// holders and waiters both empty. NextTicket has advanced past each
+// take, as Join spends a ticket per entry in Go too, so empty is the
+// state as it was in who it holds, not in its ticket count.
+func takeReleaseSequence(cfg Config, widths []uint32, crit bool) bool needs fs.Files | fs.Writes {
+	let s = Open(cfg) catch {
+	case StoreError:
+		return false
+	}
+	let mut grants = []Grant{}
+	for i in 0..widths.Len() {
+		let g = Take(s, Request{
+			Width:   widths[i],
+			Crit:    crit,
+			Lane:    "law",
+			Memory:  uint64(0),
+			Ceiling: uint64(0),
+			Key:     "law",
+		}) catch {
+		case NotYet, StoreError:
+			return false
+		}
+		grants = grants.Append(g)
+	}
+	for g in grants {
+		Release(g) catch {
+		case StoreError:
+			return false
+		}
+	}
+	let text = fs.Files.ReadFile(stateJSONPath(cfg)) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let decoded = DecodeStateJSON(text) catch {
+	case BudgetError:
+		return false
+	}
+	decoded.Holders.Len() == 0 && decoded.Waiters.Len() == 0
+}
+
+// TakeThenReleaseLeavesTheStateAsItWas: a drawn sequence of takes that
+// each fit the budget (widths of 1 or 2 cores, three of them, of 8),
+// each released, leaves the decoded state holding nobody.
+law TakeThenReleaseLeavesTheStateAsItWas(w1 uint32, w2 uint32, w3 uint32, crit bool) {
+	let mem = fstest.NewMemory()
+	let cfg = Config{
+		Path:          "",
+		Cores:         uint32(8),
+		Memory:        uint64(0),
+		DefaultMemory: uint64(0),
+		Share:         uint32(4),
+		Backfill:      uint32(4),
+		State:         "/budget-state",
+		Log:           "",
+	}
+	let widths = []uint32{w1%uint32(2) + uint32(1), w2%uint32(2) + uint32(1), w3%uint32(2) + uint32(1)}
+	with context { fs.Files: mem, fs.Writes: mem } {
+		takeReleaseSequence(cfg, widths, crit)
+	}
+}
