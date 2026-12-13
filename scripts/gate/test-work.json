@@ -1290,9 +1290,7 @@
       "lowerer": 3
     },
     "TestValueRuleEveryBodyKind": {},
-    "TestValueRuleMutants": {},
     "TestValueRuleProbes": {},
-    "TestValueRuleRace": {},
     "TestValuesIntoGoAny": {
       "body": 220,
       "lower-lib": 107,

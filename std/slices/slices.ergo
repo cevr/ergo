@@ -695,6 +695,43 @@ func Sorted[T cmp.Ordered](s core.Seq[T]) []T {
 	Sort(Collect(s))
 }
 
+// allocs states Sorted's one-slice rule as an allocation law. std testing
+// owns the heap's counter (testing.Allocs), but std testing imports std
+// slices, so its contract cannot be imported here: this package states the
+// counter it needs, as std testing's AllocCounter does, under the test's
+// ambient.
+type allocs {
+	// perRun is the mean heap allocations of one call of f, over runs
+	// calls after one warm-up call (runtime/v1 AllocsPerRun).
+	perRun(runs int, f func()) int,
+
+	// SortedMakesOneSlice: Sorted is Sort(Collect(s)) with one slice, not
+	// two: it allocates no more than Sort(Collect(s)) on the same Seq.
+	law SortedMakesOneSlice(xs []int) {
+		let s = Values(xs)
+		let mut sorted = []int{}
+		let mut direct = []int{}
+		let mut got = 0
+		let mut want = 0
+		got = perRun(16, func() { sorted = Sorted(s) })
+		want = perRun(16, func() { direct = Sort(Collect(s)) })
+		Equal(sorted, direct) && got <= want
+	},
+}
+
+// allocsHost is the counter of allocs: its folder field gives this package
+// the construction authority, so only newAllocs makes one.
+type allocsHost { folder string } implements allocs
+
+func newAllocs() allocsHost needs TestAmbient { allocsHost{folder: TestFolder()} }
+
+func perRun(h allocsHost, runs int, f func()) int { allocsPerRun(runs, f) }
+
+extern go github.com/cevr/ergo/runtime/v1.AllocsPerRun func allocsPerRun(runs int, f func()) int
+
+// counts is the context allocs' laws run under (types.md, Laws 10).
+let counts = context needs TestAmbient { allocs: newAllocs() }
+
 // Values is xs as a Seq: each element, in order.
 func Values[T](xs []T) core.Seq[T] { collections.FromSlice(xs) }
 
