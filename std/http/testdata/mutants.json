@@ -320,6 +320,30 @@
       "killers": [
         "std/http:law:NetworkOriginIsCanonicalOrRefused"
       ]
+    },
+{
+      "name": "http-wire-body-last-chunk-dropped",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO-P2",
+      "file": "std/http/wire_body.ergo",
+      "decl": "writeLastChunk",
+      "from": "write(\"0\\r\\n\\r\\n\")",
+      "to": "write(\"0\\r\\n\")",
+      "rule": "A chunked body ends with the zero-size chunk and the blank line that ends the trailer section; a body without that blank line is truncated.",
+      "killers": [
+        "std/http:law:WireBodyChunkedRoundTrips"
+      ]
+    },
+{
+      "name": "http-wire-body-limit-off-by-one",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO-P2",
+      "file": "std/http/wire_body.ergo",
+      "decl": "readChunked",
+      "from": "if s.Value > max-b.Len() {",
+      "to": "if s.Value > max-b.Len()+1 {",
+      "rule": "A chunked body may total MaxBodyBytes bytes and no more: one byte past the limit fails BodyTooLarge with the limit.",
+      "killers": [
+        "std/http:law:WireBodyPastTheLimitFails"
+      ]
     }
 ]
 }
