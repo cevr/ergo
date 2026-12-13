@@ -13,8 +13,9 @@
 //     (Info.Withs' Discharged and Entries).
 //
 // Lines writes them as text, one fact a line, sorted: the form the
-// agreement with the Go checker compares (internal/selfhostcheck
-// TestCompilerFactsAgree).
+// lowering reads, and the form compiler/check/expr's law
+// ContextProviderConvertsToItsCapability holds a context provider's
+// conversion in.
 
 import cmp
 import compiler/check/bind

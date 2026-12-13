@@ -2166,6 +2166,39 @@ func contextEntry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	}
 }
 
+// ContextProviderConvertsToItsCapability: the provider of one capability
+// in a context entry converts to it as an assignment does, so a value of a
+// type implementing the capability is recorded as an operations conversion
+// at the provider, in a local context or a package one, written as a
+// literal or a call (context.go providerAssignability; the lowering's conv
+// fact; r8-conv-entry).
+law ContextProviderConvertsToItsCapability(n int) {
+	let m = (n%4 + 4) % 4
+	let head = "type Clock { Now() int }\ntype Fixed {} implements Clock\nfunc Now(f Fixed) int { 0 }\nfunc makeFixed() Fixed { Fixed }\n"
+	let provider = if m%2 == 1 { "makeFixed()" } else { "Fixed" }
+	let src = match m {
+	case 0:
+		head + "func F() int {\n\tlet c = context { Clock: \(provider) }\n\tlet _ = c\n\t0\n}\n"
+	case 1:
+		head + "let C = context { Clock: \(provider) }\nfunc F() int {\n\tlet _ = C\n\t0\n}\n"
+	case 2:
+		head + "func F() int {\n\tlet c = context { Clock: \(provider) }\n\twith c { Clock.Now() }\n}\n"
+	case _:
+		head + "let C = context { Clock: \(provider) }\nfunc F() int {\n\twith C { Clock.Now() }\n}\n"
+	}
+	let (t, k, s, _) = checkedSrc(src, "p.ergo")
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut from = ""
+	let mut to = ""
+	let mut cell = true
+	for c in t.Convs {
+		from = types.Text(s, names, c.From)
+		to = types.Text(s, names, c.To)
+		cell = c.Cell
+	}
+	t.Convs.Len() == 1 && from == "Fixed" && to == "Clock" && !cell
+}
+
 // def gives the local declared at the name node x the type ty.
 func def(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 	dense.SetOf(&t.defs, pnode(k, t.file, x), dense.OptOf(ty))
