@@ -865,6 +865,11 @@ Package `regex` implements typed byte regular expressions (`regex.Pattern`, `reg
 | --- | --- |
 | `func Pattern(text string) content.Plan` | Builds an inline derive `content.Plan` using `MapPattern` with media kind `"regex"`. |
 | `func MapPattern(input content.ContentInput) content.MappedErgo` | Parses the byte regex AST, checks capture shapes and diagnostics, compiles a Thompson/Pike NFA bytecode table, and emits self-contained Ergo declarations (`T`, `ParseT`, `FindT`). |
+| `type Regex` | A pattern compiled at run time: the same Pike NFA a derived type matches with, without capture tags. |
+| `type Malformed { Pattern string, Offset int, Reason string }` | The failure of `Compile`: the first diagnostic a derived type over the same pattern would report, at its byte offset. |
+| `func Compile(pattern string) Regex fails Malformed` | The run-time door: compiles a pattern known only when the program runs (a `-k` flag, a config line). It refuses exactly the patterns `MapPattern` refuses (law `RuntimeCompileAgreesWithCompileTimeFullMatch`), so it is stricter than Go's `regexp` on `a^b`, `(a?)*` and a repeated capture name. The `-k`, `--filter` and `--skip` flags compile with it. |
+| `func Match(r Regex, text string) bool` | Whether `r` matches some substring of `text`, as Go's `regexp.MatchString`; `^` and `$` bind to the ends of `text`. Time is linear in `len(text)` times the size of `r` (law `RuntimeMatchFindsUnanchoredAndAnchoredSubstrings`). |
+| `func FullMatch(r Regex, text string) bool` | Whether `r` matches all of `text`, as a derived type's `ParseT` does. |
 
 1. **Contract.** `MapPattern` runs identically whether called from `std/regex` or copied into a user package: it maps spans strictly through `SourceSpanMap`, refuses unsupported regex constructs (`^`, `$`, lazy quantifiers, backreferences, lookarounds, `(?:`, `(?P<`, bad ranges, duplicate captures) via `MapperDiag`, and emits linear one-pass NFA matching functions with `Option` and slice captures.
 2. **Laws.** `SyntaxRejectsAnchorsAndUnsupportedGroups`, `EmittedSpansAreSortedAndDisjoint`, `NFAParseAndFindAgreeWithPriority`, and `NFAEmptyAndQuantifierClasses` pin the parser diagnostics, span validity, priority, and byte-class semantics ([Std laws](#std-laws)).
