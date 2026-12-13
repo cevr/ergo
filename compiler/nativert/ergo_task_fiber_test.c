@@ -268,6 +268,69 @@ static void park_main(void *arg) {
     ergo_handle_drop(park_q);
 }
 
+/* The all-asleep end, as a program meets it, in a child process: the
+   report does not return (Go's end is fatal), so the law reads the
+   child's status and line. The child's scheduler sleeps on the fake
+   reactor, which ends the run where it would sleep for ever: a report
+   that never comes fails the law at once. */
+static void *asleep_q;
+static int32_t asleep_pipe[2];
+static const char asleep_line[] = "fatal error: all goroutines are asleep - deadlock!\n";
+
+static void asleep_report(void) {
+    (void)ergo_os_write(asleep_pipe[1], asleep_line, sizeof asleep_line - 1u);
+    ergo_sys_exit(2);
+}
+
+static void asleep_popper(void *arg) {
+    (void)arg;
+    QOut o = { 7, 7 };
+    ergo_queue_pop(&o, asleep_q, 8u);
+}
+
+static void asleep_main(void *arg) {
+    (void)arg;
+    asleep_q = ergo_queue_new(&ergo_desc_int64, 1);
+    (void)ergo_join(ergo_spawn(asleep_popper, NULL));
+}
+
+/* Main joins a popper of an empty queue: every fiber waits and nothing
+   can wake one. Status 2 and Go's line, else -1. */
+static int asleep_child_ends_as_go(void) {
+#if defined(__x86_64__)
+    if (ergo_os_pipe(asleep_pipe) != 0) {
+        return -1;
+    }
+    int64_t pid = ergo_sys_call6(57, 0, 0, 0, 0, 0, 0);
+    if (pid == 0) {
+        ErgoSchedConfig c;
+        __builtin_memset(&c, 0, sizeof c);
+        c.workers = 1u;
+        c.fake_reactor = true;
+        c.all_asleep = asleep_report;
+        (void)ergo_sched_run(&c, asleep_main, NULL, NULL);
+        ergo_sys_exit(1);
+    }
+    (void)ergo_os_close(asleep_pipe[1]);
+    int32_t st = -1;
+    int64_t got = pid > 0 ? ergo_sys_call6(61, pid, (int64_t)(intptr_t)&st, 0, 0, 0, 0) : -1;
+    char b[128];
+    int64_t n = ergo_os_read(asleep_pipe[0], b, sizeof b);
+    (void)ergo_os_close(asleep_pipe[0]);
+    if (got != pid || (st & 0x7f) != 0 || ((st >> 8) & 0xff) != 2 || n != (int64_t)(sizeof asleep_line - 1u)) {
+        return -1;
+    }
+    for (int64_t i = 0; i < n; i++) {
+        if (b[i] != asleep_line[i]) {
+            return -1;
+        }
+    }
+    return 0;
+#else
+    return 0;
+#endif
+}
+
 int main(int argc, char **argv, char **envp) {
     (void)argc;
     (void)argv;
@@ -336,5 +399,6 @@ int main(int argc, char **argv, char **envp) {
     /* The fiber's end dropped the body, its run record and its reference
        to the cell; the joins and handle drops the rest. */
     LAW("NoBlockOutlivesTheTasks", ergo_alloc_stats().live_blocks == live);
+    LAW("AllAsleepEndsAsGo", asleep_child_ends_as_go() == 0);
     return failures != 0;
 }
