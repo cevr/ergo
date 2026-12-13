@@ -90,14 +90,18 @@ type linker {
 	},
 }
 
-type plantHost { h Host } implements linker
+// plantHost holds the link its maker built over the test's Host (rpc.Conn's
+// shape): the context that needs TestAmbient makes the Host, so plant builds
+// none and only calls what that maker built.
+type plantHost { link func(target string, path string) fails NotFound | Denied | Failed } implements linker
 
-// newPlantHost is the plantHost of a test's folder: only a context that
-// needs TestAmbient builds one.
-func newPlantHost() plantHost needs TestAmbient { plantHost{h: NewTestHost()} }
+func newPlantHost() plantHost needs TestAmbient {
+	let h = NewTestHost()
+	plantHost{link: func(target string, path string) fails NotFound | Denied | Failed { try Symlink(h, target, path) }}
+}
 
 func plant(l plantHost, target string, path string) fails NotFound | Denied | Failed {
-	try Symlink(l.h, target, path)
+	try l.link(target, path)
 }
 
 let onLinkDisk = context needs TestAmbient {
