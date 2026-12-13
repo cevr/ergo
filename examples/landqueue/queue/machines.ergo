@@ -58,10 +58,32 @@ type LandedMain {}
 // HeadEvent is what happens to one head.
 type HeadEvent = HoldHead | ReleaseHold | TrialMerged | RefuseHead | RequeueRefused | TakeBatch | BatchAborted | BatchGreen | LandedMain
 
-// StepHead is one head's transition. Unimplemented: it rejects every
-// event until LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS.
+// StepHead is one head's transition (LandQueue.tla's hs): a batch takes
+// only an InTrial head, a green batch verifies only an InBatch one, and a
+// landing takes only a Verified one; Landed takes nothing.
 func StepHead(s HeadState, e HeadEvent) machines.Decision[HeadState, core.Never] {
-	machines.Reject
+	match (s, e) {
+	case (Pushed, TrialMerged):
+		machines.Enter[HeadState]{Next: InTrial}
+	case (Pushed | InTrial | InBatch | Verified, HoldHead):
+		machines.Enter[HeadState]{Next: Held}
+	case (Pushed | InTrial | InBatch | Held, RefuseHead):
+		machines.Enter[HeadState]{Next: Refused}
+	case (Held, ReleaseHold):
+		machines.Enter[HeadState]{Next: Pushed}
+	case (Refused, RequeueRefused):
+		machines.Enter[HeadState]{Next: Pushed}
+	case (InTrial, TakeBatch):
+		machines.Enter[HeadState]{Next: InBatch}
+	case (InBatch, BatchAborted):
+		machines.Enter[HeadState]{Next: InTrial}
+	case (InBatch, BatchGreen):
+		machines.Enter[HeadState]{Next: Verified}
+	case (Verified, LandedMain):
+		machines.Enter[HeadState]{Next: Landed}
+	case _:
+		machines.Reject
+	}
 }
 
 // IntakeIn is a head intake merges into the trial.
@@ -82,10 +104,17 @@ type IntakeOutsidePaths {}
 // IntakeClass is intake's classification of a head (IN, HOLD, EMPTY, CONFLICT, outside paths).
 type IntakeClass = IntakeIn | IntakeHold | IntakeEmpty | IntakeConflict | IntakeOutsidePaths
 
-// IntakeEvent is the head event intake records for a class.
-// Unimplemented: a placeholder until LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS.
+// IntakeEvent is the head event intake records for a class: only IN
+// merges into the trial; HOLD holds, and every other class refuses.
 func IntakeEvent(c IntakeClass) HeadEvent {
-	TrialMerged
+	match c {
+	case IntakeIn:
+		TrialMerged
+	case IntakeHold:
+		HoldHead
+	case IntakeEmpty | IntakeConflict | IntakeOutsidePaths:
+		RefuseHead
+	}
 }
 
 func entersState(d machines.Decision[HeadState, core.Never], want HeadState) bool {
@@ -203,22 +232,58 @@ type ResumeToHeld {}
 // QueueEvent is what happens to the queue.
 type QueueEvent = BatchStarted | BatchEndedToIdle | BatchEndedKeepState | LandingStarted | LandingDoneToIdle | LandingDoneToBatch | LandingRefusedHold | SetHold | ClearHoldToIdle | ClearHoldToBatch | StopAll | ResumeToIdle | ResumeToHeld
 
-// StepQueue is the queue's transition. Unimplemented: it rejects every
-// event until LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS.
+// StepQueue is the queue's transition: the hold refuses only a landing's
+// start (batches go on), and every running state can stop.
 func StepQueue(s QueueState, e QueueEvent) machines.Decision[QueueState, core.Never] {
-	machines.Reject
+	match (s, e) {
+	case (Idle, BatchStarted):
+		machines.Enter[QueueState]{Next: Batching}
+	case (Batching | Landing | QueueHeld, BatchStarted):
+		machines.Stay[QueueState]{Next: s}
+	case (Batching, BatchEndedToIdle):
+		machines.Enter[QueueState]{Next: Idle}
+	case (Batching | Landing | QueueHeld, BatchEndedKeepState):
+		machines.Stay[QueueState]{Next: s}
+	case (Idle | Batching, LandingStarted):
+		machines.Enter[QueueState]{Next: Landing}
+	case (Landing, LandingDoneToIdle):
+		machines.Enter[QueueState]{Next: Idle}
+	case (Landing, LandingDoneToBatch):
+		machines.Enter[QueueState]{Next: Batching}
+	case (Landing, LandingRefusedHold):
+		machines.Enter[QueueState]{Next: QueueHeld}
+	case (Idle | Batching, SetHold):
+		machines.Enter[QueueState]{Next: QueueHeld}
+	case (QueueHeld, ClearHoldToIdle):
+		machines.Enter[QueueState]{Next: Idle}
+	case (QueueHeld, ClearHoldToBatch):
+		machines.Enter[QueueState]{Next: Batching}
+	case (Idle | Batching | Landing | QueueHeld, StopAll):
+		machines.Enter[QueueState]{Next: Stopped}
+	case (Stopped, ResumeToIdle):
+		machines.Enter[QueueState]{Next: Idle}
+	case (Stopped, ResumeToHeld):
+		machines.Enter[QueueState]{Next: QueueHeld}
+	case _:
+		machines.Reject
+	}
 }
 
-// ReplayHead is a head's state after a restart replays the journal.
-// Unimplemented: a placeholder until LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS.
+// ReplayHead is a head's state after a restart replays the journal: a
+// batch the stop killed gives its heads back to the trial (LandQueue.tla
+// Restart); every other state, Held included, is kept.
 func ReplayHead(s HeadState) HeadState {
-	Pushed
+	if s == InBatch { InTrial } else { s }
 }
 
 // ReplayQueue is the event that resumes a stopped queue from its persisted hold.
-// Unimplemented: a placeholder until LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS.
 func ReplayQueue(h HoldFlag) QueueEvent {
-	ResumeToIdle
+	match h {
+	case HoldSet:
+		ResumeToHeld
+	case HoldClear:
+		ResumeToIdle
+	}
 }
 
 func queueAdmits(d machines.Decision[QueueState, core.Never]) bool {
@@ -299,3 +364,49 @@ type ResumeWatcher {}
 
 // WatcherEvent is what happens to a watcher slot.
 type WatcherEvent = ClaimMain | FinishMain | AbortMain | StopWatcher | ResumeWatcher
+
+// StepWatcher is one watcher slot's transition: an idle slot claims a
+// main, a run ends (finished or aborted) back to idle, and every slot can
+// stop and resume. It never reads the queue's state or the other slot's.
+func StepWatcher(s WatcherState, e WatcherEvent) machines.Decision[WatcherState, core.Never] {
+	match (s, e) {
+	case (WatcherIdle, ClaimMain):
+		machines.Enter[WatcherState]{Next: WatcherRunning}
+	case (WatcherRunning, FinishMain | AbortMain):
+		machines.Enter[WatcherState]{Next: WatcherIdle}
+	case (WatcherIdle | WatcherRunning, StopWatcher):
+		machines.Enter[WatcherState]{Next: WatcherStopped}
+	case (WatcherStopped, ResumeWatcher):
+		machines.Enter[WatcherState]{Next: WatcherIdle}
+	case _:
+		machines.Reject
+	}
+}
+
+// ReplayWatcher is a watcher slot after a restart: the store keeps only
+// the cursors, so a claim the stop cut short is idle again (its main is
+// claimed anew, LandQueue.tla Restart).
+func ReplayWatcher(s WatcherState) WatcherState {
+	WatcherIdle
+}
+
+func watcherCanStop(s WatcherState) bool {
+	s == WatcherStopped || machines.Next(s, StepWatcher(s, StopWatcher)) == WatcherStopped
+}
+
+func watcherIsRunning(s WatcherState) bool {
+	s == WatcherRunning
+}
+
+// WatcherLifecycle is one post-landing watcher slot's machine (the
+// table's or the agreement run's).
+type WatcherLifecycle machine[WatcherState, WatcherEvent] {
+	initial: WatcherIdle,
+	step:    StepWatcher,
+
+	// WatcherAlwaysStoppable verifies every reachable slot can stop.
+	law WatcherAlwaysStoppable always watcherCanStop,
+
+	// ReachableWatcherRun verifies a slot can claim a main.
+	law ReachableWatcherRun sometimes watcherIsRunning,
+}
