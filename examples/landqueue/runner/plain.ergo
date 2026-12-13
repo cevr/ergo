@@ -18,10 +18,6 @@ func NewPlain(programs exec.Runner, sched time.Scheduler, grace duration) Plain 
 	Plain{programs: programs, sched: sched, grace: grace}
 }
 
-// plainScripted is the plain runner over exec's Script: queue.BoundedRunner's
-// laws run on it.
-let plainScripted = context { queue.BoundedRunner: NewPlain(exec.Script{Results: Map[string, exec.Result]{}}, time.NewManual(0), 0s) }
-
 // Run runs argv in dir under bounds' deadline, its output in bounds' log.
 func Run(r Plain, dir string, argv []string, bounds queue.Bounds) queue.RunResult fails queue.GitFailed {
 	if argv.Len() == 0 {
