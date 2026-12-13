@@ -784,6 +784,38 @@
       "killers": [
         "modules/tn1/ts:CRLFEmptyAndCommentOnly"
       ]
+    },
+    {
+      "name": "tn1-fit-guard-ignores-vocabulary",
+      "origin": "wf10 TN1-NARRATION-COMMENT-REFUTATION-PROBE",
+      "file": "modules/tn1/fit.ergo",
+      "from": "let reach = math.Max(plus-1, 0) + math.Max(f.bias, 0)",
+      "to": "let reach = math.Max(f.bias, 0)",
+      "rule": "A fitted network's SkipScale is over what the vocabulary units can add on a line that is not comment-only, so no such line is flagged (law WeightsFlagOnlyCommentsByTheSum).",
+      "anchor": {
+        "tests": [
+          "modules/tn1:law:WeightsFlagOnlyCommentsByTheSum"
+        ]
+      },
+      "killers": [
+        "modules/tn1:law:WeightsFlagOnlyCommentsByTheSum"
+      ]
+    },
+    {
+      "name": "tn1-parse-rows-reads-empty-line",
+      "origin": "wf10 TN1-NARRATION-COMMENT-REFUTATION-PROBE",
+      "file": "modules/tn1/probe.ergo",
+      "from": "if strings.TrimSpace(lines[i]) == \"\" {",
+      "to": "if strings.TrimSpace(lines[i]) == \"#\" {",
+      "rule": "ParseRows skips empty lines, such as the newline that ends a rows file (test NarrationProbeHoldout reads the committed files).",
+      "anchor": {
+        "tests": [
+          "modules/tn1:NarrationProbeHoldout"
+        ]
+      },
+      "killers": [
+        "modules/tn1:NarrationProbeHoldout"
+      ]
     }
   ]
 }

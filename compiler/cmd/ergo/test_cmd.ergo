@@ -8,6 +8,7 @@ import filepath
 import fs
 import fstest
 import io
+import json
 import option
 import slices
 import strconv
@@ -416,8 +417,10 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		let sel = selections[idx]
 		let label = pkgLabels[idx]
 		let tKey = targetTbl.TimingKeys[int(tid)]
+		let pkgPath = driver.PackagePath(pkgStore, targetTbl.PkgIndices[int(tid)])
+		let receiptPath = receiptPathOf(opts.Receipt, selectedTargetIDs.Len(), pkgPath)
 		if sel.Empty || sel.HasError {
-			let emptyOut = testexec.ExecuteEmptyTestTarget(label, tKey, checkRep.Revision, sel, effSeed, opts.Receipt) catch {
+			let emptyOut = testexec.ExecuteEmptyTestTarget(label, tKey, checkRep.Revision, sel, effSeed, receiptPath, testReceiptTarget) catch {
 			case fs.NotFound as nf:
 				emitTestError(opts.Json, 2, nf.Path+": not found")
 				return 2
@@ -435,7 +438,6 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 			outcomes = outcomes.Append(emptyOut)
 			continue
 		}
-		let pkgPath = driver.PackagePath(pkgStore, targetTbl.PkgIndices[int(tid)])
 		let source = if effTargets.Len() == 1 { effTargets[0] } else { label }
 		if compileErrs.Len() > 0 {
 			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", "the evaluator cannot compile the program: "+compileErrs[0].Reason)))
@@ -461,6 +463,14 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		if opts.Reach {
 			io.Stderr.Eprint(a.Reach)
 		}
+		if receiptPath != "" {
+			let text = testexec.FormatLawReceiptJSON(source, checkRep.Revision, effSeed, testReceiptTarget, receiptEntriesOf(a.Stdout))
+			let failed = writeReceipt(receiptPath, text)
+			if failed != "" {
+				emitTestError(opts.Json, 2, failed)
+				return 2
+			}
+		}
 		outcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, a.Stdout, a.Stderr, a.Exit, int64(0)))
 	}
 
@@ -478,6 +488,202 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 	summary.ExitCode
 }
 
+// testReceiptTarget is the route a self-hosted run's receipt names as the
+// judge of its laws: the evaluator, spelled as its verdict lines mark it
+// (testexec.EvaluatedMark). Stage 0's compiled runner writes "go"; a second
+// self-hosted route (the native test image, ERGO-TEST-EMITTED-RUNS-ONE-NATIVE-TEST-IMAGE)
+// names itself here when it judges laws.
+let testReceiptTarget = "evaluated"
+
+// receiptPathOf is where a run of n packages writes pkgPath's receipt, as
+// stage 0 places it: the --receipt path itself for one package, else
+// <path>/<package path>.json; "" when no receipt is asked for.
+func receiptPathOf(receipt string, n int, pkgPath string) string {
+	if receipt == "" || n == 1 {
+		return receipt
+	}
+	filepath.Join([]string{receipt, pkgPath + ".json"})
+}
+
+// writeReceipt writes text at path, its folder made first; it is the
+// failure's message, or "" when the receipt is written.
+func writeReceipt(path string, text string) string needs fs.Writes {
+	let dir = filepath.Dir(path)
+	if dir != "" && dir != "." {
+		fs.Writes.MkdirAll(dir) catch {
+		case fs.Denied | fs.Failed:
+			return dir + ": cannot create receipt directory"
+		}
+	}
+	fs.Writes.WriteFile(path, text) catch {
+	case fs.NotFound as nf:
+		return nf.Path + ": not found"
+	case fs.Denied as dn:
+		return dn.Path + ": permission denied"
+	case fs.Failed as ff:
+		return ff.Path + ": " + ff.Reason
+	}
+	""
+}
+
+// receiptEntriesOf is the receipt entry of each law verdict line of a
+// package's evaluated output, in the order printed: "ok law X (N cases)" is
+// tested with N cases, "ok law X (proved: ...)" proved with its cases, and
+// "FAIL law X (C): ..." refuted at C's case with C, its shrunk-from part
+// dropped, as its counterexample (stage 0's $Record). A test's line and a
+// continuation line are no law run's.
+func receiptEntriesOf(stdout string) []testexec.LawReceiptEntry {
+	let mut out = []testexec.LawReceiptEntry{}
+	for raw in strings.Split(stdout, "\n") {
+		let line = strings.TrimSuffix(raw, testexec.EvaluatedMark())
+		if strings.HasPrefix(line, "ok law ") {
+			out = out.Append(okReceiptEntry(line[3:line.Len()]))
+		} else if strings.HasPrefix(line, "FAIL law ") {
+			out = out.Append(failReceiptEntry(line[5:line.Len()]))
+		}
+	}
+	out
+}
+
+// okReceiptEntry is the entry of a held law's line after "ok ".
+func okReceiptEntry(rest string) testexec.LawReceiptEntry {
+	let open = strings.Index(rest, " (")
+	if open < 0 || !strings.HasSuffix(rest, ")") {
+		return testexec.LawReceiptEntry{Run: rest, Status: "tested", Cases: 1, Why: "", Counterexample: ""}
+	}
+	let run = rest[0:open]
+	let paren = rest[open+2 : rest.Len()-1]
+	if strings.HasPrefix(paren, "proved: ") {
+		let n = strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(paren, "proved: "), "all "), " cases"), " case")
+		return testexec.LawReceiptEntry{Run: run, Status: "proved", Cases: leadingCount(n), Why: "", Counterexample: ""}
+	}
+	if strings.HasPrefix(paren, "tested: ") {
+		return testexec.LawReceiptEntry{Run: run, Status: "tested", Cases: -1, Why: "", Counterexample: ""}
+	}
+	testexec.LawReceiptEntry{Run: run, Status: "tested", Cases: leadingCount(paren), Why: "", Counterexample: ""}
+}
+
+// failReceiptEntry is the entry of a refuted law's line after "FAIL ".
+func failReceiptEntry(rest string) testexec.LawReceiptEntry {
+	let open = strings.Index(rest, " (")
+	let colon = strings.Index(rest, ": ")
+	if open < 0 || (colon >= 0 && colon < open) {
+		let run = if colon < 0 { rest } else { rest[0:colon] }
+		return testexec.LawReceiptEntry{Run: run, Status: "refuted", Cases: -1, Why: "", Counterexample: ""}
+	}
+	let close = strings.Index(rest, "): ")
+	let end = if close > open { close } else { rest.Len() - 1 }
+	let mut ce = rest[open+2 : end]
+	let shrunk = strings.Index(ce, "; shrunk from")
+	if shrunk >= 0 {
+		ce = ce[0:shrunk]
+	}
+	testexec.LawReceiptEntry{Run: rest[0:open], Status: "refuted", Cases: leadingCount(strings.TrimPrefix(ce, "case ")), Why: "", Counterexample: ce}
+}
+
+// leadingCount is the decimal number s starts with, or -1 when it starts
+// with none.
+func leadingCount(s string) int {
+	let mut n = 0
+	let mut i = 0
+	for i < s.Len() && s[i] >= '0' && s[i] <= '9' {
+		n = n*10 + int(s[i]-'0')
+		i = i + 1
+	}
+	if i == 0 { -1 } else { n }
+}
+
+// receiptRead is a test receipt as std/json reads it back.
+type receiptRead {
+	Schema   int,
+	Source   string,
+	Revision string,
+	Seed     uint64,
+	Target   string,
+	Laws     []receiptLawRead,
+}
+
+// receiptLawRead is one law run of a receiptRead.
+type receiptLawRead {
+	Run            string,
+	Status         string,
+	Cases          json.Optional[int],
+	Counterexample json.Optional[string],
+}
+
+// TestReceiptRecordsTheRunsVerdicts: "ergo test --receipt FILE" over a
+// package of held laws and, when fail, one false law writes stage 0's
+// schema-1 receipt: the source and seed the run was given, the evaluator as
+// its target, and one entry for each law the run judged, in the order it
+// printed them, keyed by the printed label with the printed verdict (a
+// FAIL line is refuted, with its counterexample); the run fails exactly
+// when an entry is refuted.
+law TestReceiptRecordsTheRunsVerdicts(fail bool, held uint8) {
+	let n = 1 + int(held%uint8(3))
+	let mut src = "func id(x int) int {\n\tx\n}\n"
+	let mut names = []string{}
+	for k in 0..n {
+		names = names.Append("Holds" + strconv.Itoa(k))
+		src = src + "\nlaw Holds" + strconv.Itoa(k) + "(x int) {\n\tid(x) == x\n}\n"
+	}
+	if fail {
+		names = names.Append("Small")
+		src = src + "\nlaw Small(x int) {\n\tx < 250\n}\n"
+	}
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/pkg/p.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let out = io.NewRecorder()
+	let code = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: out,
+		io.Stderr: io.NewRecorder(),
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"test", "--seed", "7", "--receipt", "/ws/out/r.json", "./pkg"}, "/ws", []string{})
+	}
+	let text = mem.ReadFile("/ws/out/r.json") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let r = json.Decode(json.Codec[receiptRead]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case _:
+		return false
+	}
+	if r.Schema != 1 || r.Source != "./pkg" || r.Seed != uint64(7) || r.Target != testReceiptTarget || r.Revision == "" || r.Laws.Len() != names.Len() {
+		return false
+	}
+	let printed = out.Text()
+	let mut refuted = false
+	for i, name in names {
+		let e = r.Laws[i]
+		let failed = strings.Contains(printed, "\nFAIL law "+name+" (") || strings.HasPrefix(printed, "FAIL law "+name+" (")
+		let ok = strings.Contains(printed, "ok law "+name+" (")
+		if e.Run != "law "+name || failed == ok {
+			return false
+		}
+		if failed && (e.Status != "refuted" || json.OptionOf(e.Counterexample) == option.None) {
+			return false
+		}
+		if ok && e.Status != "tested" {
+			return false
+		}
+		refuted = refuted || failed
+	}
+	refuted == fail && (code == 0) == !refuted
+}
+
 // compiledTierFlag is the first flag of opts that bin/ergo answers only
 // with its compiled test binary (cmd/ergo/evaluated.go evaluatedTestRun),
 // or "".
@@ -487,9 +693,6 @@ func compiledTierFlag(opts TestOptions) string {
 	}
 	if opts.Debug {
 		return "--debug"
-	}
-	if opts.Receipt != "" {
-		return "--receipt"
 	}
 	if opts.Work {
 		return "-work"

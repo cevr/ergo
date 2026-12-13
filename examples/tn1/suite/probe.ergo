@@ -1,0 +1,42 @@
+// The narration probe's bar and report (modules/tn1's
+// testdata/narration-refutation-probe.md): a fitted network passes when
+// it reaches a precision of 0.800 and a recall of 0.350 on the hold-out,
+// flags no code line, and does better than the lexical baseline.
+
+import ergo.dev/tn1
+
+// ProbePasses is the probe's verdict on model, against the baseline.
+func ProbePasses(model tn1.Confusion, baseline tn1.Confusion) bool {
+	tn1.Precision(model) >= 800 && tn1.Recall(model) >= 350 && model.OnCode == 0 && beats(model, baseline)
+}
+
+// beats: model is no worse than baseline in precision and recall, and
+// better in one.
+func beats(model tn1.Confusion, baseline tn1.Confusion) bool {
+	let p = tn1.Precision(model) - tn1.Precision(baseline)
+	let r = tn1.Recall(model) - tn1.Recall(baseline)
+	p >= 0 && r >= 0 && p+r > 0
+}
+
+// Shortfall names each part of the bar model misses, or is empty.
+func Shortfall(model tn1.Confusion, baseline tn1.Confusion) string {
+	let mut out = ""
+	if tn1.Precision(model) < 800 {
+		out = out + " precision \(thousandths(tn1.Precision(model))) < 0.800;"
+	}
+	if tn1.Recall(model) < 350 {
+		out = out + " recall \(thousandths(tn1.Recall(model))) < 0.350;"
+	}
+	if model.OnCode != 0 {
+		out = out + " on_code \(model.OnCode) != 0;"
+	}
+	if !beats(model, baseline) {
+		out = out + " does not beat the lexical baseline;"
+	}
+	out
+}
+
+// ConfusionLine is one rule's counts on one split.
+func ConfusionLine(rule string, split string, c tn1.Confusion) string {
+	"\(rule) \(split): TP=\(c.TP) FP=\(c.FP) TN=\(c.TN) FN=\(c.FN) precision=\(thousandths(tn1.Precision(c))) recall=\(thousandths(tn1.Recall(c))) on_code=\(c.OnCode)/\(c.CodeRows)\n"
+}

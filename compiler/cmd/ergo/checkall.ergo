@@ -573,7 +573,16 @@ func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mu
 	let sched = try driver.ScheduleWaves(driver.BuildCSRFromEdges(store.PkgPaths, rawDeps))
 	let names = slices.Transform(sched.Order, func(uid uint32) string { driver.PackagePath(store, uid) })
 	let filesOf = slices.Transform(sched.Order, func(uid uint32) []string { driver.PackageFiles(store, uid) })
-	let rev = modcheck.Revision(names, filesOf, slices.Transform(filesOf, func(ps []string) []string { slices.Transform(ps, func(p string) string { digests[maps.GetOr(at, p, 0)] }) }), false, []string{})
+	let rev = modcheck.Revision(modcheck.ProgramFiles(slices.FlatMap(filesOf, func(ps []string) []modcheck.ProgramFile {
+		slices.Transform(ps, func(p string) modcheck.ProgramFile {
+			let s = (*srcs)[maps.GetOr(at, p, 0)]
+			modcheck.ProgramFileOf(p, if s.Text != "" {
+				s.Text
+			} else {
+				fs.Files.ReadFile(p) catch { case _: "" }
+			}, s.Facts.Imports)
+		})
+	})))
 	let mut failed = []modcheck.Finding{}
 	for ps in filesOf {
 		for p in ps {

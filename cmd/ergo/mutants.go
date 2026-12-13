@@ -394,21 +394,21 @@ func mutantsTestCommand(opts fileOptions, stdout, stderr io.Writer) error {
 	// the ledger is indexed only for a row the narrow index cannot judge.
 	narrow := nameRe != nil && !opts.derived
 	wide := map[string]bool{}
+	picked := map[string][]*mutantRow{}
 	for _, j := range jobs {
 		rep.Ledgers = append(rep.Ledgers, j.path)
-		if narrow {
-			var rows []*mutantRow
-			for _, row := range j.ledger.Mutants {
-				if _, _, _, ok := selected(j, row); ok {
-					rows = append(rows, row)
-				}
-			}
-			if runner.indexSelectedRows(j, rows) {
-				continue
+		var rows []*mutantRow
+		for _, row := range j.ledger.Mutants {
+			if _, _, _, ok := selected(j, row); ok {
+				rows = append(rows, row)
 			}
 		}
+		picked[j.path] = rows
+		if narrow && runner.indexSelectedRows(j, rows) {
+			continue
+		}
 		wide[j.path] = true
-		runner.indexPackagesForJob(j)
+		runner.indexPackagesForJob(j, rows)
 	}
 	if opts.derived {
 		runner.indexPackagesForDerivedTargets(derivedTargets)
@@ -420,12 +420,14 @@ func mutantsTestCommand(opts fileOptions, stdout, stderr io.Writer) error {
 				continue
 			}
 			v := runner.judgeRow(j, row, absFile, baseRoot, resolveErr)
-			if !wide[j.path] && (v.Status == mutantSurvived || v.Status == mutantUnjudged) {
-				// The narrow index did not kill the row: a test in another
-				// package under the ledger may reach it, so judge it again
-				// on the whole folder, as a run without --run does.
+			if !wide[j.path] && needsReach(row) && (v.Status == mutantSurvived || v.Status == mutantUnjudged) {
+				// The narrow index did not kill a row only reach can judge
+				// (no named killer, no gap): a test in another package under
+				// the ledger may reach it, so judge it again on the whole
+				// folder, as a run without --run does. A row with named
+				// killers is judged by them alone, and a gap row by none.
 				wide[j.path] = true
-				runner.indexPackagesForJob(j)
+				runner.indexPackagesForJob(j, picked[j.path])
 				v = runner.judgeRow(j, row, absFile, baseRoot, resolveErr)
 			}
 			rep.Results = append(rep.Results, v)
@@ -723,7 +725,16 @@ func resolveMutantFile(j ledgerJob, rel string) (absFile, baseRoot string, err e
 	return filepath.Clean(slash), "", fmt.Errorf("file %s not found", rel)
 }
 
-func (r *mutantRunner) indexPackagesForJob(j ledgerJob) {
+// needsReach reports whether only reach can judge row: it names no
+// killer and records no gap.
+func needsReach(row *mutantRow) bool {
+	return row.Gap == "" && len(allKillerIDs(row)) == 0
+}
+
+// indexPackagesForJob indexes the folder under j's ledger and the
+// packages the selected rows name; a row --run or the target did not
+// pick names nothing here.
+func (r *mutantRunner) indexPackagesForJob(j ledgerJob, rows []*mutantRow) {
 	ledgerParent := filepath.Dir(filepath.Dir(j.path))
 	root := j.repoRoot
 	if root == "" {
@@ -733,8 +744,9 @@ func (r *mutantRunner) indexPackagesForJob(j ledgerJob) {
 		root = ledgerParent
 	}
 	r.discoverAndIndexDir(ledgerParent, root)
-	// Also index any explicit Ergo package named in row killers or anchor tests.
-	for _, row := range j.ledger.Mutants {
+	// Also index any explicit Ergo package named in the selected rows'
+	// killers or anchor tests.
+	for _, row := range rows {
 		if !strings.HasSuffix(row.File, ".ergo") {
 			continue
 		}
@@ -765,9 +777,11 @@ func (r *mutantRunner) indexPackagesForJob(j ledgerJob) {
 // indexSelectedRows indexes the packages the rows name: each .ergo row's
 // own package and the packages of its named killers (a killer
 // examples:modules/<m> indexes that module, as indexPackagesForJob
-// does). It reports false, and indexes nothing more, when a row needs
-// the folder index: it names no killer (only reach can judge it), or a
-// killer names a package that does not load.
+// does). A gap row that names no killer adds no package: nothing but
+// its own package, which judging loads, can judge it. It reports false,
+// and indexes nothing more, when a row needs the folder index: it names
+// no killer and no gap (only reach can judge it), or a killer names a
+// package that does not load.
 func (r *mutantRunner) indexSelectedRows(j ledgerJob, rows []*mutantRow) bool {
 	root := j.repoRoot
 	if root == "" {
@@ -781,15 +795,18 @@ func (r *mutantRunner) indexSelectedRows(j ledgerJob, rows []*mutantRow) bool {
 		if !strings.HasSuffix(row.File, ".ergo") {
 			continue
 		}
+		killers := allKillerIDs(row)
+		if len(killers) == 0 {
+			if row.Gap != "" {
+				continue
+			}
+			return false
+		}
 		abs, _, err := resolveMutantFile(j, row.File)
 		if err != nil {
 			continue
 		}
 		dirs = append(dirs, filepath.Dir(abs))
-		killers := allKillerIDs(row)
-		if len(killers) == 0 {
-			return false
-		}
 		for _, k := range killers {
 			suite, rest := splitKillerID(k)
 			if suite == "" {

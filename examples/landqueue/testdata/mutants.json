@@ -288,6 +288,54 @@
       "killers": [
         "examples/landqueue/memory:law:queue.Store.WriteIsLoadedOrChangesNothing"
       ]
+    },
+    {
+      "name": "lq-slot-gate-off-by-one",
+      "origin": "wf10 LANDQUEUE-BOUNDED-RUNNER-AND-BATCH-VERIFIER",
+      "file": "examples/landqueue/runner/slots.ergo",
+      "decl": "Admit",
+      "from": "\tif load >= gate {",
+      "to": "\tif load > gate {",
+      "rule": "A load at its gate admits no run (waitload5.sh:8: load -lt gate) (SlotPoolAdmitsAtMostPoolWidthAndRespectsLoadGate).",
+      "killers": [
+        "examples/landqueue/runner:law:SlotPoolAdmitsAtMostPoolWidthAndRespectsLoadGate"
+      ]
+    },
+    {
+      "name": "lq-basereds-unfinished-residue",
+      "origin": "wf10 LANDQUEUE-BOUNDED-RUNNER-AND-BATCH-VERIFIER",
+      "file": "examples/landqueue/batch/basereds.ergo",
+      "decl": "Names",
+      "from": "\t\tif !finished(log) {",
+      "to": "\t\tif false {",
+      "rule": "A residue log names its rules only once its run says residue: N of M rules; an unfinished run is an unnamed red, never subtracted (BaseRedsSubtractsOnlyWhenAllNamedFailuresMatchBase).",
+      "killers": [
+        "examples/landqueue/batch:law:BaseRedsSubtractsOnlyWhenAllNamedFailuresMatchBase"
+      ]
+    },
+    {
+      "name": "lq-runskip-old-row",
+      "origin": "wf10 LANDQUEUE-BOUNDED-RUNNER-AND-BATCH-VERIFIER",
+      "file": "examples/landqueue/batch/accept.ergo",
+      "decl": "RunSkip",
+      "from": "\t\tif n != \"\" && !slices.Contains(judged, pkg+\" \"+n) {",
+      "to": "\t\tif false {",
+      "rule": "A mutants line naming a row the shared step did not judge runs (run-skip.sh:17-18) (RunSkipRequiresAllNamedRowsJudgedFreshAtHead).",
+      "killers": [
+        "examples/landqueue/batch:law:RunSkipRequiresAllNamedRowsJudgedFreshAtHead"
+      ]
+    },
+    {
+      "name": "lq-batch-never-holds",
+      "origin": "wf10 LANDQUEUE-BOUNDED-RUNNER-AND-BATCH-VERIFIER",
+      "file": "examples/landqueue/batch/batch.ergo",
+      "decl": "shared",
+      "from": "\t\t\tbad = true",
+      "to": "\t\t\tbad = bad",
+      "rule": "A shared step red and unexplained by the base holds the heads whose own lines are green: HELD, not GREEN (myrunC.sh:45,71) (BatchVerifiesGreenHoldsNewSharedRedAndSubtractsBaseRed).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchVerifiesGreenHoldsNewSharedRedAndSubtractsBaseRed"
+      ]
     }
   ]
 }

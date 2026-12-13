@@ -10,6 +10,7 @@ tn1 id WEIGHTS                      # the model id: SHA-256 of the packed weight
 tn1 run WEIGHTS RECORD              # the findings: LINE SCORE PERMILLE
 tn1 vectors DIR                     # the conformance vectors' findings
 tn1 score WEIGHTS RECORDS EXPECTED [train|holdout]
+tn1 probe TRAIN CALIBRATION HOLDOUT # the narration probe (modules/tn1/testdata/narration-refutation-probe.md)
 ```
 
 - `vectors` writes what every other engine must reproduce (the hand-written JavaScript engine of oxlint-plugin-effect): the findings of `DIR/nets/*.tn1` on `DIR/records/*.record`. The case `vectors` writes `modules/tn1/testdata/vectors/expected.tsv` again from its inputs, byte for byte.

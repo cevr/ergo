@@ -215,14 +215,78 @@ func typesDump(t *testing.T, ctx context.Context) string {
 // stdDir is the std the dumps load imports from.
 func stdDir() string { return filepath.Join(repoRoot(), "std") }
 
-// runDump runs a dump in its own process group under the kernel memory
-// limit and returns its lines.
+// programCheckLimit is the bound of a checkdump run over a whole corpus:
+// the corpus manifest's snippet packages, or -program's std, compiler,
+// modules and examples trees, all loaded and typed in one process (such a
+// run holds 3.2-4.9 GiB). The 2 GiB DefaultLimit of a single-snippet
+// fixture dump stops it as an out-of-memory death of checkdump.
+// ERGO_PROGRAM_MEMORY overrides it, as it does for every program a test
+// starts.
+const programCheckLimit uint64 = 8 << 30
+
+// programCheckMemoryLimit is the memory a corpus checkdump run gets:
+// programCheckLimit, or the size ERGO_PROGRAM_MEMORY sets in env.
+func programCheckMemoryLimit(env []string) (uint64, error) {
+	return proclimit.Limit(env, programCheckLimit)
+}
+
+// corpusDumpLimit is the memory a corpus checkdump run gets, failing the
+// test on a bad ERGO_PROGRAM_MEMORY.
+func corpusDumpLimit(t *testing.T) uint64 {
+	t.Helper()
+	limit, err := programCheckMemoryLimit(os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return limit
+}
+
+// TestProgramCheckLimit: a corpus or whole-program dump gets 8 GiB (the
+// measured 3.2-4.9 GiB such a run holds, with room), not the 2 GiB a
+// single-snippet fixture dump keeps, and ERGO_PROGRAM_MEMORY overrides it.
+// It alone catches the mutant selfhostcheck-program-check-limit (the
+// constant lowered to the fixture default): the agreement test only spends
+// the limit it is handed, and a corpus dump under 2 GiB dies of memory
+// unnamed, so no other test states the bound's value. The 8 GiB is
+// written out rather than read back from programCheckLimit: a check
+// against the constant itself holds whatever the constant becomes.
+func TestProgramCheckLimit(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		env  []string
+		want uint64
+	}{
+		{"unset", nil, 8 << 30},
+		{"override", []string{proclimit.Variable + "=3GiB"}, 3 << 30},
+	} {
+		got, err := programCheckMemoryLimit(c.env)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got != c.want {
+			t.Errorf("%s: limit %d, want %d", c.name, got, c.want)
+		}
+	}
+	if _, err := programCheckMemoryLimit([]string{proclimit.Variable + "=not a size"}); err == nil {
+		t.Errorf("a bad %s is an error, never the default", proclimit.Variable)
+	}
+}
+
+// runDump runs a single-snippet fixture dump in its own process group under
+// the kernel memory limit (DefaultLimit) and returns its lines.
 func runDump(t *testing.T, ctx context.Context, bin string, args ...string) []string {
 	t.Helper()
 	limit, err := proclimit.Limit(os.Environ(), proclimit.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return runDumpWithLimit(t, ctx, bin, limit, args...)
+}
+
+// runDumpWithLimit runs a dump in its own process group under limit and
+// returns its lines.
+func runDumpWithLimit(t *testing.T, ctx context.Context, bin string, limit uint64, args ...string) []string {
+	t.Helper()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

@@ -6,6 +6,12 @@ import (
 	"unsafe"
 )
 
+// statfsUnit is the byte size of one of st's blocks on macOS: its
+// block size (as hostfs.Statfs reads it; Darwin has no fragment size).
+func statfsUnit(st *syscall.Statfs_t) int64 {
+	return int64(st.Bsize)
+}
+
 // physicalPath is the path macOS gives for f's descriptor (F_GETPATH),
 // else path resolved (absResolved).
 func physicalPath(f *os.File, path string) string {

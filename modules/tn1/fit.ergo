@@ -1,0 +1,338 @@
+// Fit writes a network for the narration rule from labelled rows: its
+// trits by coordinate descent on one split, its abstention threshold
+// (OutBias) on another, so the rows a network is judged on chose none of
+// it (testdata/narration-refutation-probe.md).
+//
+// The shape is fixed, 76 hidden units (about 9 KB packed, under Budget):
+//
+//	units 0..63   shared word bit w: a comment-only line after no comment,
+//	              over a code line, whose content words and the code
+//	              line's words both have bit w (narrationControl's units)
+//	unit 64       that gate alone
+//	units 65, 66  the comment's vocabulary: v and -v over its content
+//	              word bits, out + and -, so the two add v · bits
+//	units 67..75  the line under the comment starts node kind s
+//
+// so a comment-only line scores OutBias + a·shared + g·gate + v·bits +
+// t·starts, each weight a trit and the scales 1. Any other line scores at
+// most OutBias plus the vocabulary's + trits less one, less SkipScale,
+// which Fit sets above that sum: a code, blank, doc or directive line is
+// never flagged.
+
+import bits
+import math
+import strings
+
+let planeStarts = 9
+
+// The weights in fitting order: a, g, then v (64), then t (9).
+let fitWeights = 75
+
+// fitRow is what a row's score reads: its sign (+1 narration, -1 not),
+// the shared word bits under the gate, the gate, the comment's content
+// words and the starts of the line under it.
+type fitRow { y int, shared int, gate int, words uint64, starts int }
+
+func commentLike(k int) bool { k == planeComment || k == planeDoc || k == planeDirective }
+
+func fitRowOf(r Row) fitRow fails BadRow {
+	let f = try RowFeatures(r)
+	let at = r.At
+	let y = if r.Label == "narration" { 1 } else { -1 }
+	let l = f.Lines[at-1]
+	if kindIndex(l.Kind) != planeComment {
+		return fitRow{y: y, shared: 0, gate: 0, words: 0, starts: 0}
+	}
+	let words = ContentSketchOf(l.CommentText)
+	let starts = if at < f.Lines.Len() { f.Lines[at].Starts } else { 0 }
+	let after = at == 1 || !commentLike(kindIndex(f.Lines[at-2].Kind))
+	if after && at < f.Lines.Len() && kindIndex(f.Lines[at].Kind) == planeCode {
+		return fitRow{y: y, shared: bits.OnesCount64(words & f.Lines[at].CodeWords), gate: 1, words: words, starts: starts}
+	}
+	fitRow{y: y, shared: 0, gate: 0, words: words, starts: starts}
+}
+
+// fitScore is a comment-only line's score under weights w and bias.
+func fitScore(w []int, bias int, s fitRow) int {
+	let mut score = bias + w[0]*s.shared + w[1]*s.gate
+	for b in 0..64 {
+		if (s.words>>uint64(b))&1 == 1 {
+			score += w[2+b]
+		}
+	}
+	for k in 0..9 {
+		if (s.starts>>k)&1 == 1 {
+			score += w[66+k]
+		}
+	}
+	score
+}
+
+// fitLoss is the hinge loss, a narration row weighing 3.
+func fitLoss(w []int, bias int, rows []fitRow) int {
+	let mut loss = 0
+	for s in rows {
+		let m = 1 - s.y*fitScore(w, bias, s)
+		if m > 0 {
+			loss += if s.y > 0 { 3 * m } else { m }
+		}
+	}
+	loss
+}
+
+// fitting is a fit: the trits, the bias the descent found, and the bias
+// the calibration chose.
+type fitting { w []int, trainBias int, bias int }
+
+// fitted descends: six passes, the bias in -6..6 first, then each trit
+// in turn tries -1, 0 and +1; a tie keeps what it had.
+func fitted(train []fitRow, calib []fitRow) fitting {
+	let mut w = []int{}
+	for _ in 0..fitWeights {
+		w = w.Append(0)
+	}
+	let mut bias = -1
+	let mut best = fitLoss(w, bias, train)
+	for _ in 0..6 {
+		for b in -6..7 {
+			let l = fitLoss(w, b, train)
+			if l < best {
+				best = l
+				bias = b
+			}
+		}
+		for i in 0..fitWeights {
+			let mut had = w[i]
+			for t in -1..2 {
+				w[i] = t
+				let l = fitLoss(w, bias, train)
+				if l < best {
+					best = l
+					had = t
+				}
+			}
+			w[i] = had
+		}
+	}
+	fitting{w: w, trainBias: bias, bias: calibrated(w, calib)}
+}
+
+// most is the highest score any line can reach with bias 0.
+func most(w []int) int {
+	let mut m = math.Max(w[0], 0)*64 + math.Max(w[1], 0)
+	for i in 2..fitWeights {
+		m += math.Max(w[i], 0)
+	}
+	m
+}
+
+// calibrated is the abstention threshold: of the biases that flag at
+// least one narration row of calib with a precision of 0.800 or more, the
+// one with the most such rows, the least of equals; when none does, the
+// bias under which no line is flagged.
+func calibrated(w []int, calib []fitRow) int {
+	let top = most(w)
+	let mut bias = -top
+	let mut bestTP = 0
+	for b in -top..top+1 {
+		let mut tp = 0
+		let mut fp = 0
+		for s in calib {
+			if fitScore(w, b, s) > 0 {
+				if s.y > 0 {
+					tp += 1
+				} else {
+					fp += 1
+				}
+			}
+		}
+		if tp > bestTP && tp*1000 >= 800*(tp+fp) {
+			bestTP = tp
+			bias = b
+		}
+	}
+	bias
+}
+
+// tritRow is a row of n trits: + at plus, - at minus, else 0.
+func tritRow(n int, plus []int, minus []int) string {
+	let mut b = strings.Bytes(zeros(n))
+	for i in plus {
+		b[i] = '+'
+	}
+	for i in minus {
+		b[i] = '-'
+	}
+	strings.FromBytes(b)
+}
+
+// weightsText is the weights file of a fit.
+func weightsText(f fitting) string {
+	let n = Planes
+	let w = f.w
+	let mut b = strings.NewBuilder()
+	b.WriteString("# narration probe: fitted by fit.ergo (train bias \(f.trainBias))\ntn1 2 1 0 1 76\nwords stop\nembed\n")
+	for _ in 0..256 {
+		b.WriteString("0\n")
+	}
+	let notAfterComment = tritRow(n, []int{}, []int{planeComment, planeDoc, planeDirective})
+	for v in 0..64 {
+		b.WriteString("hidden 3\n\(notAfterComment)\n")
+		b.WriteString(tritRow(n, []int{planeComment, planeCommentWords + v}, []int{}) + "\n")
+		b.WriteString(tritRow(n, []int{planeCode, planeCodeWords + v}, []int{}) + "\n\(zeros(n))\n")
+	}
+	b.WriteString("hidden 1\n\(notAfterComment)\n")
+	b.WriteString(tritRow(n, []int{planeComment}, []int{}) + "\n")
+	b.WriteString(tritRow(n, []int{planeCode}, []int{}) + "\n\(zeros(n))\n")
+	let mut up = []int{planeComment}
+	let mut down = []int{}
+	let mut upNeg = []int{planeComment}
+	let mut downNeg = []int{}
+	let mut plus = 0
+	for v in 0..64 {
+		if w[2+v] > 0 {
+			up = up.Append(planeCommentWords + v)
+			downNeg = downNeg.Append(planeCommentWords + v)
+			plus += 1
+		} else if w[2+v] < 0 {
+			down = down.Append(planeCommentWords + v)
+			upNeg = upNeg.Append(planeCommentWords + v)
+		}
+	}
+	b.WriteString("hidden 1\n\(zeros(n))\n\(tritRow(n, up, down))\n\(zeros(n))\n\(zeros(n))\n")
+	b.WriteString("hidden 1\n\(zeros(n))\n\(tritRow(n, upNeg, downNeg))\n\(zeros(n))\n\(zeros(n))\n")
+	for k in 0..9 {
+		b.WriteString("hidden 1\n\(zeros(n))\n")
+		b.WriteString(tritRow(n, []int{planeComment}, []int{}) + "\n")
+		b.WriteString(tritRow(n, []int{planeStarts + k}, []int{}) + "\n\(zeros(n))\n")
+	}
+	let mut out = []int{}
+	let mut outNeg = []int{66}
+	for u in 0..64 {
+		if w[0] > 0 {
+			out = out.Append(u)
+		} else if w[0] < 0 {
+			outNeg = outNeg.Append(u)
+		}
+	}
+	if w[1] > 0 {
+		out = out.Append(64)
+	} else if w[1] < 0 {
+		outNeg = outNeg.Append(64)
+	}
+	out = out.Append(65)
+	for k in 0..9 {
+		if w[66+k] > 0 {
+			out = out.Append(67 + k)
+		} else if w[66+k] < 0 {
+			outNeg = outNeg.Append(67 + k)
+		}
+	}
+	b.WriteString("out 1 \(f.bias)\n\(tritRow(76, out, outNeg))\n")
+	// A line that is not comment-only reaches at most the vocabulary's
+	// excess over its bias, plus a bias over 0.
+	let reach = math.Max(plus-1, 0) + math.Max(f.bias, 0)
+	b.WriteString("skip \(reach + 1)\n\(tritRow(n, []int{}, []int{0, planeCode, planeDoc, planeDirective}))\n")
+	b.String()
+}
+
+func fitRows(rows []Row) []fitRow fails BadRow {
+	let mut out = []fitRow{}
+	for r in rows {
+		if r.Label != "code_line" {
+			out = out.Append(try fitRowOf(r))
+		}
+	}
+	out
+}
+
+// Fit is the weights file fitted on train, its threshold on calib.
+func Fit(train []Row, calib []Row) string fails BadRow {
+	weightsText(fitted(try fitRows(train), try fitRows(calib)))
+}
+
+// FitUncalibrated is Fit with the descent's own bias for a threshold:
+// what the trits do before the calibration abstains.
+func FitUncalibrated(train []Row) string fails BadRow {
+	let t = try fitRows(train)
+	let f = fitted(t, t)
+	weightsText(fitting{w: f.w, trainBias: f.trainBias, bias: f.trainBias})
+}
+
+// The law's words and kinds: rows drawn from them stand for any record.
+let lawWords = []string{"alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima", "mike", "november", "oscar", "papa"}
+let lawKinds = []string{"blank", "code", "comment", "doc", "directive"}
+
+func lawText(pick int) string {
+	let mut ws = []string{}
+	for i in 0..16 {
+		if (pick>>i)&1 == 1 {
+			ws = ws.Append(lawWords[i])
+		}
+	}
+	"// " + strings.Join(ws, " ")
+}
+
+// lawRow is row i of a drawn split: four lines, the second its target.
+func lawRow(i int, kinds []int, picks []int, narration bool) Row {
+	let mut window = []string{}
+	for j in 0..4 {
+		let k = ((kinds[(4*i+j)%kinds.Len()] % 5) + 5) % 5
+		let pick = ((picks[(4*i+j)%picks.Len()] % 65536) + 65536) % 65536
+		let text = lawText(pick)
+		let code = if k == planeCode { SketchOf(text) } else { uint64(0) }
+		window = window.Append("L \(lawKinds[k]) 1 \(hexOf(uint64(pick%512), 1)) \(hexOf(SketchOf(text), 16)) \(hexOf(code, 16)) \(text)")
+	}
+	let label = if narration { "narration" } else { "load_bearing" }
+	Row{Id: "law", Split: "law", Source: "law", Label: label, Text: "", Window: window, At: 2}
+}
+
+// WeightsFlagOnlyCommentsByTheSum: for any trits and bias, the weights
+// file flags no line that is not comment-only, and a comment-only target
+// line's score is the fit's sum, flagged exactly when that is over 0.
+law WeightsFlagOnlyCommentsByTheSum(trits []int, bias int, kinds []int, picks []int) {
+	if trits.Len() == 0 || kinds.Len() == 0 || picks.Len() == 0 {
+		return true
+	}
+	let mut w = []int{}
+	for i in 0..fitWeights {
+		w = w.Append(((trits[i%trits.Len()]%3)+3)%3 - 1)
+	}
+	let f = fitting{w: w, trainBias: 0, bias: ((bias%13)+13)%13 - 6}
+	let mut rows = []Row{}
+	for i in 0..8 {
+		rows = rows.Append(lawRow(i, kinds, picks, i%2 == 0))
+	}
+	let n = ParseNet(weightsText(f)) catch {
+	case Malformed:
+		return false
+	}
+	for r in rows {
+		let feats = RowFeatures(r) catch {
+		case BadRow:
+			return false
+		}
+		let s = fitRowOf(r) catch {
+		case BadRow:
+			return false
+		}
+		let comment = kindIndex(feats.Lines[1].Kind) == planeComment
+		let want = fitScore(f.w, f.bias, s)
+		let mut seen = false
+		for x in Run(n, feats) {
+			if kindIndex(feats.Lines[x.Line-1].Kind) != planeComment {
+				return false
+			}
+			if x.Line == 2 {
+				seen = true
+				if x.Score != want {
+					return false
+				}
+			}
+		}
+		if comment && seen != (want > 0) {
+			return false
+		}
+	}
+	true
+}

@@ -99,11 +99,11 @@
       "rule": "stdlib.md Slices and Maps 1: Sorted sorts the slice it collects in place, with no copy.",
       "anchor": {
         "tests": [
-          "std/slices:law:allocs.SortedMakesOneSlice"
+          "std/slices:law:counted.SortedMakesOneSlice"
         ]
       },
       "killers": [
-        "std/slices:law:allocs.SortedMakesOneSlice"
+        "std/slices:law:counted.SortedMakesOneSlice"
       ]
     }
   ]
