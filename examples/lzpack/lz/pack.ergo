@@ -8,6 +8,7 @@
 // the same bytes.
 
 import bits
+import maps
 import strings
 
 // HashBits is log2 of the chain heads.
@@ -107,6 +108,131 @@ func Pack(text string) string {
 	}
 	writeUvarint(&out, 0)
 	out.String()
+}
+
+// PackAgreesWithReference: Pack writes exactly the bytes of the
+// plain reference parse (refPack: a list of the earlier positions of
+// each hash, no chain) on the sample inputs: s and copies of it, a
+// run, and, for odd k, a filler of more than a Window between two
+// copies of s. A parse that skips the positions inside a match, or
+// takes the older of equal matches, writes a valid stream but not
+// this one, so only this agreement sees it.
+law PackAgreesWithReference(s string, k int) {
+	let input = sample(s, k)
+	Pack(input) == refPack(input)
+}
+
+// refPack is the greedy parse written plainly: for each position,
+// the candidates are the earlier positions with its hash whose four
+// bytes are in the input, newest first, fewer than Window back, at
+// most MaxChain of them; the longest match of at least MinMatch
+// bytes within the block wins, the newest of equal ones, and a
+// match of the whole rest of the block stops the search.
+func refPack(text string) string {
+	let mut at = Map[int, []int]{}
+	if text.Len() >= MinMatch {
+		for q in 0..text.Len()-MinMatch+1 {
+			let h = Hash4(text, q)
+			at[h] = maps.GetOr(at, h, []int{}).Append(q)
+		}
+	}
+	let mut out = strings.NewBuilder()
+	out.WriteString(Magic)
+	let mut from = 0
+	for from < text.Len() {
+		let end = lo(from+BlockMax, text.Len())
+		refUvarint(&out, end-from)
+		let mut anchor = from
+		let mut p = from
+		for p+MinMatch <= end {
+			let list = maps.GetOr(at, Hash4(text, p), []int{})
+			let mut loIdx = 0
+			let mut hiIdx = list.Len()
+			for loIdx < hiIdx {
+				let mid = (loIdx + hiIdx) / 2
+				if list[mid] < p {
+					loIdx = mid + 1
+				} else {
+					hiIdx = mid
+				}
+			}
+			let mut best = 0
+			let mut bestQ = 0
+			let mut i = loIdx - 1
+			let mut tries = 0
+			for i >= 0 && tries < MaxChain {
+				let q = list[i]
+				if q+Window <= p {
+					break
+				}
+				let mut n = 0
+				for p+n < end && text[q+n] == text[p+n] {
+					n += 1
+				}
+				if n > best {
+					best = n
+					bestQ = q
+					if n == end-p {
+						break
+					}
+				}
+				i -= 1
+				tries += 1
+			}
+			if best >= MinMatch {
+				let l = p - anchor
+				let m = best - MinMatch
+				out.WriteByte(byte(lo(l, 15)<<4 | lo(m, 15)))
+				if l >= 15 {
+					refExt(&out, l-15)
+				}
+				out.WriteString(strings.Slice(text, anchor, p))
+				let off = p - bestQ
+				out.WriteByte(byte(off & 255))
+				out.WriteByte(byte((off >> 8) & 255))
+				if m >= 15 {
+					refExt(&out, m-15)
+				}
+				p += best
+				anchor = p
+			} else {
+				p += 1
+			}
+		}
+		if anchor < end {
+			let l = end - anchor
+			out.WriteByte(byte(lo(l, 15) << 4))
+			if l >= 15 {
+				refExt(&out, l-15)
+			}
+			out.WriteString(strings.Slice(text, anchor, end))
+		}
+		from = end
+	}
+	refUvarint(&out, 0)
+	out.String()
+}
+
+// refExt writes the rest of a length past its nibble: 255s, then the
+// remainder.
+func refExt(out mut strings.Builder, rest int) {
+	let mut r = rest
+	for r >= 255 {
+		out.WriteByte(255)
+		r -= 255
+	}
+	out.WriteByte(byte(r))
+}
+
+// refUvarint writes n in seven-bit groups, low first, the high bit
+// set on all but the last.
+func refUvarint(out mut strings.Builder, n int) {
+	let mut v = n
+	for v >= 128 {
+		out.WriteByte(byte(v&127 | 128))
+		v = v >> 7
+	}
+	out.WriteByte(byte(v))
 }
 
 // packBlock writes the sequences of the block from..end.
