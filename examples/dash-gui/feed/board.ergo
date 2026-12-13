@@ -84,6 +84,40 @@ func Advance(b Board, w Pipes) Step fails queue.Closed needs Sensors {
 	Shown(b, f, data, dropped)
 }
 
+// AdvanceCountsEveryDrop: the frame with a task for each source counts
+// every sample its full queue dropped, as the reference does, and shows
+// what the reference shows. The Go control's reference (cmd/ergo
+// dashReference) cuts each frame by the policy the script set and counts
+// the cut, which is what the source tasks must report.
+law AdvanceCountsEveryDrop(seed int) {
+	let crew = tasks.NewSet[queue.Closed](tasks.FailFast)
+	with context { Sensors: lawBank{Seed: seed} } {
+		let w = Start(Kinds().Len(), crew) catch {
+		case tasks.Closed:
+			return false
+		}
+		let mut ok = true
+		let mut x = NewBoard()
+		for f in 1..4 {
+			let got = Advance(x, w) catch {
+			case queue.Closed:
+				ok = false
+				Step{Board: x, Notes: []Notice{}}
+			}
+			if !sameStep(got, modelFrame(x, f, x.Policies)) {
+				ok = false
+			}
+			x = got.Board
+		}
+		Stop(w)
+		crew.Wait() catch {
+		case queue.Closed:
+			ok = false
+		}
+		ok
+	}
+}
+
 // NextFrame is Advance with no tasks: each source's samples of the frame are
 // offered, in order, to a queue of its own under its policy, as its task
 // would offer them, and the board takes what the queues kept. A view's
@@ -103,6 +137,144 @@ func NextFrame(b Board) Step fails queue.Closed needs Sensors {
 		data = data.Append(drain(q))
 	}
 	Shown(b, f, data, dropped)
+}
+
+// lawBank is a Sensors provider for this file's laws, drawing the families
+// cmd/ergo's agreement test draws: every source one sample at frame 1, a
+// burst past Capacity at frame 3, and a sample at frame 62 after source
+// 0's silence over the stale bound. A sample is in range and repeats.
+type lawBank { Seed int } implements Sensors
+
+func Count(b lawBank, source int, frame int) int {
+	if frame == 1 {
+		return 1
+	}
+	if frame == 3 {
+		return Capacity + 8
+	}
+	if frame == 62 && source == 0 {
+		return 1
+	}
+	0
+}
+
+func Read(b lawBank, source int, frame int, k int) int {
+	let n = panel.Top + 1
+	((b.Seed*31+source*137+frame*17+k*7)%n + n) % n
+}
+
+// modelFrame is b's frame f by the one-loop reference NextFrame and
+// Advance are held to: every source's samples of the frame are read in
+// full, its policy keeps the first or the last Capacity of them and the
+// rest are counted dropped, and each panel takes the kept samples before
+// the clock's tick. policies is what the script asked for, so a frame that
+// drops by another policy, or a command that sets none, shows.
+func modelFrame(b Board, f int, policies []Policy) Step needs Sensors {
+	let mut panels = []panel.State{}
+	let mut notes = []Notice{}
+	let mut dropped = slices.Clone(b.Dropped)
+	for i in 0..b.Panels.Len() {
+		let mut values = []int{}
+		for k in 0..Sensors.Count(i, f) {
+			values = values.Append(Sensors.Read(i, f, k))
+		}
+		let keep = if values.Len() > Capacity {
+			let over = values.Len() - Capacity
+			dropped[i] = dropped[i] + over
+			match policies[i] {
+			case DropNewest:
+				slices.Slice(values, 0, Capacity)
+			case DropOldest:
+				slices.Slice(values, over, values.Len())
+			}
+		} else {
+			values
+		}
+		let (taken, same) = panelStep(b.Panels[i], panel.Samples{Frame: f, Values: keep}, notes, i)
+		let (settled, then) = panelStep(taken, panel.Tick{Frame: f}, same, i)
+		panels = panels.Append(settled)
+		notes = then
+	}
+	Step{Board: Board{..b, Frame: f, Panels: panels, Dropped: dropped}, Notes: notes}
+}
+
+// panelStep is s after e, with a note appended to notes when it emits one.
+func panelStep(s panel.State, e panel.Event, notes []Notice, i int) (panel.State, []Notice) {
+	match panel.Step(s, e) {
+	case machines.Enter[panel.State] as n:
+		(n.Next, notes)
+	case machines.Stay[panel.State] as t:
+		(t.Next, notes)
+	case machines.Emit[panel.State, panel.Note] as m:
+		(m.Next, notes.Append(Notice{Panel: i, Note: m.Output}))
+	case machines.Ignore, machines.Tell[panel.State, panel.Note], machines.Reject, machines.Done[panel.Note]:
+		(s, notes)
+	}
+}
+
+// sameStep is whether a and b are one frame: the same clock and drops, the
+// panels drawn the same at the frame, and the same notes in order.
+func sameStep(a Step, b Step) bool {
+	if a.Board.Frame != b.Board.Frame || a.Board.Dropped != b.Board.Dropped || a.Notes.Len() != b.Notes.Len() {
+		return false
+	}
+	for i in 0..a.Board.Panels.Len() {
+		if panel.Describe(i, a.Board.Panels[i], a.Board.Frame) != panel.Describe(i, b.Board.Panels[i], b.Board.Frame) {
+			return false
+		}
+	}
+	for i in 0..a.Notes.Len() {
+		if noteLine(a.Notes[i]) != noteLine(b.Notes[i]) {
+			return false
+		}
+	}
+	true
+}
+
+// noteLine is a notice as the script's driver writes it.
+func noteLine(n Notice) string {
+	match n.Note {
+	case panel.WentStale as s:
+		"\(s.Frame): \(n.Panel) stale"
+	case panel.CameBack as c:
+		"\(c.Frame): \(n.Panel) live"
+	}
+}
+
+// withPolicy is policies with i set to p, and policies when i is no panel.
+func withPolicy(policies []Policy, i int, p Policy) []Policy {
+	if i < 0 || i >= policies.Len() {
+		return policies
+	}
+	let mut out = slices.Clone(policies)
+	out[i] = p
+	out
+}
+
+// NextFrameKeepsThePolicy: a policy command sets what the source's queue
+// drops, and the tasks-free frame drops by each source's policy, as the
+// source tasks do. Over the drawn seeds, the frames are the reference's:
+// the burst keeps the first Capacity samples under DropNewest, the last
+// under DropOldest, and each counts the other eight dropped.
+law NextFrameKeepsThePolicy(seed int, chosen int) {
+	let newest = ((chosen % Kinds().Len()) + Kinds().Len()) % Kinds().Len()
+	let b = SetPolicy(NewBoard(), newest, DropNewest)
+	let asked = withPolicy(b.Policies, newest, DropNewest)
+	with context { Sensors: lawBank{Seed: seed} } {
+		let mut ok = true
+		let mut x = b
+		for f in 1..4 {
+			let got = NextFrame(x) catch {
+			case queue.Closed:
+				return false
+			}
+			if !sameStep(got, modelFrame(x, f, asked)) {
+				ok = false
+			}
+			x = got.Board
+		}
+		ok
+	}
 }
 
 // drain is every sample q holds, oldest first, without waiting.
@@ -142,6 +314,29 @@ func Shown(b Board, f int, data [][]int, dropped []int) Step {
 		panels = panels.Append(s)
 	}
 	Step{Board: Board{..b, Frame: f, Panels: panels, Dropped: dropped}, Notes: notes}
+}
+
+// SamplesComeBeforeTheClock: a panel takes a frame's samples before the
+// frame's tick, so a sample that comes on the stale bound keeps it live:
+// the panel is live, has both samples, and the frame writes no note. The
+// Go control's one-loop reference (cmd/ergo dashReference) takes them in
+// the same order, so a stale note here is a frame the reference has no.
+law SamplesComeBeforeTheClock(seen int) {
+	let at = 100 + ((seen%50)+50)%50
+	let b = Board{Frame: 0, Panels: []panel.State{panel.Open(panel.Chart, Alarm)}, Policies: []Policy{DropOldest}, Dropped: []int{0}}
+	let sampled = Shown(b, at, [][]int{{5}}, []int{0})
+	let bound = Shown(sampled.Board, at+panel.StaleAfter+1, [][]int{{6}}, []int{0})
+	bound.Notes.Len() == 0 && isLive(bound.Board.Panels[0]) && panel.PanelOf(bound.Board.Panels[0]).Got == 2
+}
+
+// isLive reports whether s is a live panel.
+func isLive(s panel.State) bool {
+	match s {
+	case panel.Live:
+		true
+	case panel.Paused, panel.Stale:
+		false
+	}
 }
 
 // Step is a board after a frame and the notes of that frame.
