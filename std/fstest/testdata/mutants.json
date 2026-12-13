@@ -112,6 +112,42 @@
           "std/fstest:law:StatSizeCountsAppends"
         ]
       }
+    },
+    {
+      "name": "fstest-root-removeall-root-target-removed",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fstest/memroot.ergo",
+      "decl": "RemoveAll",
+      "from": "\tif l.Key == \".\" {\n\t\treturn fs.Failed{Path: path, Reason: \"invalid argument\"}\n\t}\n\tr.m.Remove(target)",
+      "to": "\tr.m.Remove(target)",
+      "rule": "A MemoryRoot RemoveAll whose path resolves to the root (\"d/..\") empties it and is Failed \"invalid argument\", the root kept, as Go's os.Root.RemoveAll's rmdir of \".\". (law RootRemoveAgreesWithHost.)",
+      "killers": [
+        "std/fstest:law:rootModel.RootRemoveAgreesWithHost"
+      ]
+    },
+    {
+      "name": "fstest-root-removeall-dot-suffix-removes",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fstest/memroot.ergo",
+      "decl": "RemoveAll",
+      "from": "if p == \".\" || strings.HasSuffix(p, \"/.\") {",
+      "to": "if p == \".\" {",
+      "rule": "A MemoryRoot RemoveAll of a path that ends in \"/.\" is Failed \"invalid argument\" and removes nothing, as Go's endsWithDot check. (law RootRemoveAgreesWithHost.)",
+      "killers": [
+        "std/fstest:law:rootModel.RootRemoveAgreesWithHost"
+      ]
+    },
+    {
+      "name": "fstest-root-removeall-missing-fails",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fstest/memroot.ergo",
+      "decl": "RemoveAll",
+      "from": "\tcase fs.NotFound:\n\t\treturn\n\tcase fs.Failed as f:\n\t\treturn fs.Failed{Path: path, Reason: f.Reason}",
+      "to": "\tcase fs.NotFound:\n\t\treturn fs.Failed{Path: path, Reason: \"no such file or directory\"}\n\tcase fs.Failed as f:\n\t\treturn fs.Failed{Path: path, Reason: f.Reason}",
+      "rule": "A MemoryRoot RemoveAll of a path whose walk finds nothing (\"nope/x\") is no failure, as Go's IsNotExist check. (law RootRemoveAgreesWithHost.)",
+      "killers": [
+        "std/fstest:law:rootModel.RootRemoveAgreesWithHost"
+      ]
     }
   ]
 }

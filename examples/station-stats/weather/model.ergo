@@ -1,0 +1,257 @@
+// A reference model of a station-stats input, for the law
+// SummarizeMatchesReference: the lines read one byte at a time, in file
+// order, into a plain map, then sorted by name. It is slow and obviously
+// right; the fast scan, the split and the reduce must agree with it.
+
+import fs
+import option
+import slices
+import strconv
+import strings
+
+// modelCase is the input of one draw: its text and the worker count to
+// read it with.
+type modelCase { Text string, Workers int }
+
+// modelOutcome is what reading a text comes to: every station's Stats in
+// name order, the first malformed line, or more than MaxStations stations.
+type modelOutcome = ModelStations{Stations []Station} | ModelMalformed{Fault Malformed} | ModelCrowded{}
+
+// temperatureReading is a temperature read from its bytes: its tenths, or
+// the form is not -?d?d.d.
+type temperatureReading = ModelReading{Tenths int} | ModelBadTemperature{}
+
+// stream is the draw's state: a linear congruential sequence under 2^31, so
+// a seed of any size replays its case on every host.
+type stream { state int }
+
+func nextValue(s mut stream, n int) int {
+	s.state = (s.state*1103515245 + 12345) % 2147483648
+	s.state % n
+}
+
+func drawBetween(s mut stream, lo int, hi int) int { lo + s.nextValue(hi-lo+1) }
+
+// drawName is one of xs, drawn from s.
+func drawName(s mut stream, xs []string) string { xs[s.nextValue(xs.Len())] }
+
+// drawTemp is one of xs, drawn from s.
+func drawTemp(s mut stream, xs []int) int { xs[s.nextValue(xs.Len())] }
+
+// oneHundred is a station name of exactly MaxName bytes.
+let oneHundred = strings.Repeat("中", 33) + "x"
+
+// names are the station names a normal line draws from: 1 and 100 bytes,
+// multibyte, and two pairs that share their first 8 or 16 bytes and their
+// length and differ only after, which the table's compare must not take
+// for one station.
+let names = []string{
+	"Stationary platform A",
+	"Stationary platform B",
+	"Stationary A",
+	"Stationary B",
+	"a",
+	"z",
+	"Q",
+	".",
+	"-",
+	"é",
+	"ø",
+	"ß",
+	"São Tomé",
+	"Zürich",
+	"中語",
+	"😀",
+	oneHundred,
+	"Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch",
+}
+
+// stationName is the name of station i: one of names, or a distinct
+// numbered name past them for the draws of thousands of stations.
+func stationName(i int) string {
+	if i < names.Len() {
+		names[i]
+	} else {
+		"city " + strconv.Itoa(i)
+	}
+}
+
+// edgeTemps are the temperatures the draws reach, at the edges of -99.9
+// to 99.9 and at -0.0.
+let edgeTemps = []int{-999, 999, 0, -1, 1, -9, 9, -10, 10, -99, 99, -100, 100}
+
+// badTemps are the temperatures the Go property wrote as malformed: every
+// way the form -?d?d.d fails.
+let badTemps = []string{"1.23", "123.4", "--1.0", "1.", ".5", "1,0", "+1.0", "a.b", "", "-", "1.0\r", "-.5", "99.99", "0.0.0", "100.0", "-123.4", "1.0;", "9 .9", "/1.5", "1/5"}
+
+// tempText is tenths as the text of a temperature, "-1.5", "0.0" or, when
+// negZero, "-0.0".
+func tempText(tenths int, negZero bool) string {
+	let a = if tenths < 0 { -tenths } else { tenths }
+	let sign = if tenths < 0 || (tenths == 0 && negZero) { "-" } else { "" }
+	"\(sign)\(a / 10).\(a % 10)"
+}
+
+// drawCase is the case of seed: the scripts the whole-program property
+// TestStationStatsAgrees (cmd/ergo) draws, from 1 station to 10,001, names of 1
+// and 100 bytes that share prefixes, temperatures at the edges, 1 to 17
+// workers, and one malformed line in about half of the cases.
+func drawCase(seed int) modelCase {
+	let mut s = stream{state: ((seed % 2147483647) + 2147483647) % 2147483647}
+	let counts = []int{1, 2, 7, 60, 413, 9999, 10001}
+	let mut stations = s.drawTemp(counts)
+	if s.nextValue(3) > 0 && stations > 413 {
+		stations = 413
+	}
+	let mut rows = stations
+	match s.drawBetween(0, 3) {
+	case 0:
+		rows += s.drawBetween(0, 40)
+	case 1, 2:
+		rows += s.drawBetween(0, 3000)
+	case _:
+		rows += 20000 + s.drawBetween(0, 20000)
+	}
+	let zero = s.drawBetween(0, 3) == 0
+	let broken = s.drawBetween(0, 1) == 0
+	let kind = s.drawBetween(0, 6)
+	if broken && kind == 0 && rows < 40 {
+		rows = 40
+	}
+	let mut lines = []string{}
+	for i in 0..rows {
+		let name = if i < stations { stationName(i) } else { stationName(s.drawBetween(0, stations-1)) }
+		let mut v = s.drawBetween(-999, 999)
+		if s.drawBetween(0, 4) == 0 {
+			v = s.drawTemp(edgeTemps)
+		}
+		lines = lines.Append(name + ";" + tempText(v, zero))
+	}
+	let mut dropLast = false
+	if broken {
+		match kind {
+		case 0:
+			// A temperature of the wrong form where the fast path reads
+			// it: at least 136 bytes of the input follow.
+			let at = s.drawBetween(0, 2)
+			lines[at] = stationName(s.drawBetween(0, stations-1)) + ";" + s.drawName(badTemps)
+		case 1:
+			// The same form where only the byte parser reads it: the last
+			// line.
+			let at = lines.Len() - 1
+			lines[at] = stationName(s.drawBetween(0, stations-1)) + ";" + s.drawName(badTemps)
+		case 2:
+			// No ';' before the end of the line.
+			let at = s.drawBetween(0, lines.Len()-1)
+			lines[at] = stationName(s.drawBetween(0, stations-1)) + tempText(s.drawBetween(-999, 999), zero)
+		case 3:
+			// An empty station name.
+			let at = s.drawBetween(0, lines.Len()-1)
+			lines[at] = ";" + tempText(s.drawBetween(-999, 999), zero)
+		case 4:
+			// A station name longer than MaxName.
+			let at = s.drawBetween(0, lines.Len()-1)
+			lines[at] = strings.Repeat("y", MaxName+1) + ";" + tempText(s.drawBetween(-999, 999), zero)
+		case 5:
+			// No newline at the end of the input.
+			dropLast = true
+		case _:
+			// A newline inside a line.
+			let at = s.drawBetween(0, lines.Len()-1)
+			lines[at] = stationName(s.drawBetween(0, stations-1)) + "\n" + tempText(s.drawBetween(-999, 999), zero)
+		}
+	}
+	let ending = if dropLast { "" } else { "\n" }
+	let text = strings.Join(lines, "\n") + ending
+	modelCase{Text: text, Workers: 1 + s.drawBetween(0, 16)}
+}
+
+// temperature reads the temperature of the bytes from..end: its tenths,
+// or the form is not -?d?d.d. It checks the bytes, never the fast path's
+// words.
+func temperature(text fs.Text, from int, end int) temperatureReading {
+	let mut i = from
+	let neg = end > from && text[from] == '-'
+	if neg {
+		i = from + 1
+	}
+	let width = end - i
+	if width < 3 || width > 4 || text[end-2] != '.' {
+		return ModelBadTemperature
+	}
+	for k in i..end {
+		if k != end-2 && (text[k] < '0' || text[k] > '9') {
+			return ModelBadTemperature
+		}
+	}
+	let mut v = int(text[end-1] - '0')
+	if width == 4 {
+		v += 100*int(text[i]-'0') + 10*int(text[i+1]-'0')
+	} else {
+		v += 10 * int(text[i]-'0')
+	}
+	ModelReading{Tenths: if neg { -v } else { v }}
+}
+
+// reference is what a correct program prints for text, as data: Hoyt's r1
+// (one sequential pass, a map, the readings sorted at the end), with the
+// contract's checks of each line in file order and exact integer sums.
+func reference(text fs.Text) modelOutcome {
+	let mut all = Map[string, Stats]{}
+	let mut at = 0
+	for at < text.Len() {
+		let mut semi = at
+		for semi < text.Len() && text[semi] != ';' && text[semi] != '\n' {
+			semi += 1
+		}
+		if semi == text.Len() || text[semi] == '\n' {
+			return ModelMalformed{Fault: Malformed{Offset: at, Reason: NoSeparator}}
+		}
+		if semi == at {
+			return ModelMalformed{Fault: Malformed{Offset: at, Reason: EmptyStation}}
+		}
+		if semi-at > MaxName {
+			return ModelMalformed{Fault: Malformed{Offset: at, Reason: LongStation}}
+		}
+		let mut end = semi + 1
+		for end < text.Len() && text[end] != '\n' {
+			end += 1
+		}
+		if end == text.Len() {
+			return ModelMalformed{Fault: Malformed{Offset: at, Reason: NoNewline}}
+		}
+		match temperature(text, semi+1, end) {
+		case ModelBadTemperature:
+			return ModelMalformed{Fault: Malformed{Offset: at, Reason: BadTemperature}}
+		case ModelReading as t:
+			let name = fs.Clone(text[at:semi])
+			let mut min = t.Tenths
+			let mut max = t.Tenths
+			let mut sum = t.Tenths
+			let mut count = 1
+			match all.Get(name) {
+			case option.Some[Stats] as had:
+				sum += had.Value.Sum
+				count += had.Value.Count
+				if had.Value.Min < min {
+					min = had.Value.Min
+				}
+				if had.Value.Max > max {
+					max = had.Value.Max
+				}
+			case option.None:
+			}
+			all[name] = Stats{Min: min, Max: max, Sum: sum, Count: count}
+		}
+		at = end + 1
+	}
+	if all.Len() > MaxStations {
+		return ModelCrowded
+	}
+	let mut out = []Station{}
+	for name, s in all {
+		out = out.Append(Station{Name: name, Stats: s})
+	}
+	let sorted = slices.SortFunc(out, func(a Station, b Station) int { strings.Compare(a.Name, b.Name) })
+	ModelStations{Stations: sorted}
+}

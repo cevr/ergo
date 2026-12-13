@@ -381,6 +381,12 @@ type Root {
 	// Stat describes the file at path, after symbolic links. Its Name is
 	// the last element of path as it was given (filepath.Base).
 	Stat(path string) Info fails NotFound | Denied | Failed | Escapes,
+	// Lstat is Stat, but a symbolic link that is path's last element is
+	// described itself, not followed (Go's os.Root.Lstat): a link is never
+	// Dir, and its Size is the length of its target. The elements before
+	// the last are resolved as for every operation, so a link there is
+	// followed, and a final "/" follows a last link too.
+	Lstat(path string) Info fails NotFound | Denied | Failed | Escapes,
 	// Name is the directory the root was opened at, as OpenRoot was given
 	// it (Go's os.Root.Name); a Root in memory names itself. It is also
 	// what makes a Root more than its reads: without it every Files
@@ -400,7 +406,13 @@ type Root {
 			case Escapes:
 				let _ = Stat("../" + path) catch {
 				case Escapes:
-					return true
+					let _ = Lstat("../" + path) catch {
+					case Escapes:
+						return true
+					case NotFound, Denied, Failed:
+						return false
+					}
+					return false
 				case NotFound, Denied, Failed:
 					return false
 				}
@@ -416,15 +428,64 @@ type Root {
 	},
 }
 
-// HostRoot is the host's Root provider: a directory of the host disk,
+// RootWrites removes below one directory tree and nothing outside it, as
+// Root reads: a path is resolved as Root resolves it, element by element
+// from the root, and any step that would leave the root is Escapes. It is
+// to Root what Writes is to Files: a separate authority, so a holder of a
+// Root can read below it and remove nothing; a remover that also reads
+// asks for both. Neither operation follows a symbolic link that is path's
+// last element: the link itself is removed, so nothing outside the root
+// is touched.
+type RootWrites {
+	// Remove removes the file, the link or the empty directory at path
+	// (Go's os.Root.Remove). "." is Failed "invalid argument".
+	Remove(path string) fails NotFound | Denied | Failed | Escapes,
+	// RemoveAll removes path and everything below it, as Go's
+	// os.Root.RemoveAll: a final "/" is dropped first, a path that is or
+	// ends in "." is Failed "invalid argument", and a path with nothing at
+	// it is no failure. A link below path is removed, never followed.
+	RemoveAll(path string) fails Denied | Failed | Escapes,
+
+	// LeavingEscapes: a path that starts with ".." or "/" leaves the root
+	// before any lookup, so a removal of it fails Escapes and removes
+	// nothing, whatever the tree holds. A provider that answers NotFound,
+	// or removes, there has looked outside. RemoveAll's path ends in a
+	// name, so no final "." or "/" makes it Failed first.
+	law LeavingEscapes(path string) {
+		Remove("../" + path) catch {
+		case Escapes:
+			Remove("/" + path) catch {
+			case Escapes:
+				RemoveAll("../" + path + "/x") catch {
+				case Escapes:
+					return true
+				case Denied, Failed:
+					return false
+				}
+				return false
+			case NotFound, Denied, Failed:
+				return false
+			}
+			return false
+		case NotFound, Denied, Failed:
+			return false
+		}
+		false
+	},
+}
+
+// HostRoot is the host's Root and RootWrites provider: a directory of the host disk,
 // held from the time it was opened. Only OpenRoot makes one (the runtime's
 // type). It resolves below one Go os.Root handle, even if its original
 // directory name is renamed or replaced. The acquiring function's scope
 // closes it on every exit; do not return or retain it beyond that scope
 // until local resource ownership (#197) tracks that move.
-// law-exempt: the host's Root; Root's law runs on it in the host agreement property.
+// law-exempt: the host's Root; Root's law runs on it in the host agreement property, and RootWrites' bodies agree with Go in RootAgreesWithGo.
 extern go github.com/cevr/ergo/runtime/v1.HostRoot type HostRoot {
 	..Root,
+	// RootWrites, confined as its reads are (openat and unlinkat below
+	// the root's descriptor).
+	..RootWrites,
 	hostRooted(),
 }
 

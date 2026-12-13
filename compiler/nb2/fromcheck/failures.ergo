@@ -964,10 +964,13 @@ func wiredFails(pb mut Pb, s store.Store, t dense.ID[store.TKey], subst []int) [
 // recordWired keeps, for the call n of a callee whose fails row is row
 // (its type parameters standing for sub) and writes wired[P], the row of
 // decode[A] the checker recorded at n (Typer.Wired), A sub's argument for
-// P: the recorded row whole, a member the callee's row also names (json's
-// Malformed, which std/json's ParseNum raises too) included, so the
-// instance's body passes it on. wiredFails reads it for the call and for
-// the instance's body.
+// P. When the callee's needs row writes wired[P] too, the checker also
+// recorded decode[A]'s row alone (Typer.WiredDecodeByNeeds) and
+// recordWiredNeeds keeps that one: Wired's row holds the callee's other
+// members (toml.Decode's toml.Malformed), which json.Decode's instance for
+// the same A never raises. A member decode[A] reaches itself (json's
+// Malformed, by Num's ParseNum) is in both. Otherwise the recorded row
+// whole. wiredFails reads it for the call and for the instance's body.
 func recordWired(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], row dense.ID[store.TKey], sub []int) fails Refused {
 	let s = (try typedOf(pb, fb)).S
 	let mut wired = []dense.ID[store.TKey]{}
@@ -991,6 +994,11 @@ func recordWired(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], row dense.ID[sto
 		return
 	}
 	let at = try pnode(pb, fb, n)
+	for w in (try typedOf(pb, fb)).T.WiredDecodeByNeeds {
+		if w.Call == at {
+			return
+		}
+	}
 	for w in (try typedOf(pb, fb)).T.Wired {
 		if w.Call != at {
 			continue
@@ -1110,6 +1118,41 @@ law WiredNeedsOnlyCallerRecordsDecodeRow(seed int) {
 		}
 		assert got == []string{want}
 		got == []string{want}
+	}
+}
+
+// WiredRowExcludesCalleeConcreteFailures: first[T] fails A | wired[T]
+// and second[T] fails B | wired[T], both called at Pair and each caught
+// for its own row. wired[Pair] is decode[Pair]'s row alone
+// (recordWired leaves it to recordWiredNeeds), never first's A with it:
+// second[Pair]'s failure set holds no A its catch would not cover, so
+// Main lowers and runs, the seed's n failing both calls or neither (the
+// planner's gap: toml.Decode[json.Value]'s toml.Malformed in
+// json.Decode[json.Value] at config.parseFile).
+law WiredRowExcludesCalleeConcreteFailures(seed int) {
+	let n = (seed%7+7)%7 - 3
+	let want = if n > 0 { n + (n+1)*10 } else { 2 * n }
+	let src = "type Pair { L int, R string }\n\ntype A { X int }\n\ntype B { Y int }\n\nfunc first[T wire](n int) int fails A | wired[T] needs wired[T] {\n\tif n > 0 {\n\t\tfail A{X: n}\n\t}\n\tn\n}\n\nfunc second[T wire](n int) int fails B | wired[T] needs wired[T] {\n\tif n > 0 {\n\t\tfail B{Y: n + 1}\n\t}\n\tn\n}\n\nfunc Main(argc int) int {\n\tlet a = first[Pair](argc) catch {\n\tcase A as e:\n\t\te.X\n\tcase WireWrongKind:\n\t\t-1000\n\tcase WireMissingField:\n\t\t-2000\n\t}\n\tlet b = second[Pair](argc) catch {\n\tcase B as e:\n\t\te.Y * 10\n\tcase WireWrongKind:\n\t\t-1000\n\tcase WireMissingField:\n\t\t-2000\n\t}\n\ta + b\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", wiredNeedsPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		assert r.Checked
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(n)})
+		assert res.Kind == interp.RValue
+		res.V.N == want
 	}
 }
 

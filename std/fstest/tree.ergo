@@ -117,6 +117,21 @@ func Stat(t Tree, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed
 	}
 }
 
+// Lstat is Stat, but a link that is the last element of path is
+// described itself: never Dir, its Size the length of its target and its
+// mode 0o777, as the host gives a link. A final "/" follows it.
+func Lstat(t Tree, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let name = filepath.Base(path)
+	match try walk(t, path, false) {
+	case File as f:
+		fs.Info{Name: name, Size: f.Text.Len(), Dir: false, Perm: fs.Perm(fs.Shared())}
+	case Dir:
+		fs.Info{Name: name, Size: 0, Dir: true, Perm: fs.Perm(fs.SharedDir())}
+	case Link as l:
+		fs.Info{Name: name, Size: l.Target.Len(), Dir: false, Perm: 511}
+	}
+}
+
 // Name is ".": a Tree was opened at no directory of a disk.
 func Name(_ Tree) string { "." }
 
@@ -179,7 +194,11 @@ func keyOf(names []string) string {
 // it and the walk starts again from the root, Escapes when there is no
 // name before it; a link's target replaces the link's name; a file with
 // a name after it, or a final "/", is Failed "not a directory".
-func resolve(t Tree, path string) Node fails fs.NotFound | fs.Failed | fs.Escapes {
+func resolve(t Tree, path string) Node fails fs.NotFound | fs.Failed | fs.Escapes { try walk(t, path, true) }
+
+// walk is resolve, but when follow is false a link that is the last name,
+// with no final "/", is the Link itself (Lstat's walk).
+func walk(t Tree, path string, follow bool) Node fails fs.NotFound | fs.Failed | fs.Escapes {
 	if path == "" {
 		return fs.Failed{Path: path, Reason: "empty path"}
 	}
@@ -215,6 +234,9 @@ func resolve(t Tree, path string) Node fails fs.NotFound | fs.Failed | fs.Escape
 		case option.Some[Node] as found:
 			match found.Value {
 			case Link as l:
+				if lastName && !slash && !follow {
+					return l
+				}
 				links = links + 1
 				if links > maxLinks() {
 					return fs.Failed{Path: path, Reason: "too many levels of symbolic links"}

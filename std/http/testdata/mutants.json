@@ -83,7 +83,7 @@
       "to": "Method: method, Path: rawPath, RawPath: path,",
       "rule": "Every evaluator native reads the arguments its std declaration gives, by count and kind, and calls a callback with the declared arity (EVAL-RAWPATH: serve called an 8-parameter handler with 9).",
       "killers": [
-        "std/http:RequestPartsReachTheirDeclaredPositions"
+        "std/http:law:serveCheck.RequestPartsReachTheirDeclaredPositions"
       ]
     },
 {
@@ -94,7 +94,7 @@
       "to": "send(c.origin, c.limits, r.Method, r.RawPath, r.Path, r.Query,",
       "rule": "Every evaluator native reads the arguments its std declaration gives, by count and kind: a parameter moved under an unchanged native fails the fast tier.",
       "killers": [
-        "std/http:RequestPartsReachTheirDeclaredPositions"
+        "std/http:law:serveCheck.RequestPartsReachTheirDeclaredPositions"
       ]
     },
 {

@@ -359,11 +359,16 @@ github.com/cevr/ergo/runtime/v1.HostRoot.Name	fs.RootAgreesWithGo	ergo_root_name
 github.com/cevr/ergo/runtime/v1.HostRoot.ReadFile	fs.RootAgreesWithGo
 github.com/cevr/ergo/runtime/v1.HostRoot.ReadDir	fs.RootAgreesWithGo
 github.com/cevr/ergo/runtime/v1.HostRoot.Stat	fs.RootAgreesWithGo
+github.com/cevr/ergo/runtime/v1.HostRoot.Lstat	fs.RootAgreesWithGo
+github.com/cevr/ergo/runtime/v1.HostRoot.Remove	fs.RootAgreesWithGo
+github.com/cevr/ergo/runtime/v1.HostRoot.RemoveAll	fs.RootAgreesWithGo
 github.com/cevr/ergo/runtime/v1.FSOpenRoot	fs.RootAgreesWithGo
 github.com/cevr/ergo/runtime/v1.FSHostOpenRoot	fs.RootAgreesWithGo	ergo_root_open
 github.com/cevr/ergo/runtime/v1.FSHostRootReadFile	fs.RootAgreesWithGo	ergo_root_read_file
 github.com/cevr/ergo/runtime/v1.FSHostRootReadDir	fs.RootAgreesWithGo	ergo_root_read_dir
 github.com/cevr/ergo/runtime/v1.FSHostRootStat	fs.RootAgreesWithGo	ergo_root_stat
+github.com/cevr/ergo/runtime/v1.FSHostRootRemove	fs.RootAgreesWithGo	ergo_root_remove
+github.com/cevr/ergo/runtime/v1.FSHostRootRemoveAll	fs.RootAgreesWithGo	ergo_root_remove_all
 github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot	fs.RootAgreesWithGo	ergo_root_open_root
 github.com/cevr/ergo/runtime/v1.Queue.Values	queue.ValuesBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Sha512Sum	sha512.SumAgreesWithGo
@@ -438,6 +443,21 @@ github.com/cevr/ergo/runtime/v1.FSExchange	fs.LinkAndExchangeAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs.OwnershipAgreesWithGo
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	testing.SleepAdvancesExactly	ergo_timeline_new
 github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net.LoopbackAddressAgreesWithGo
+github.com/cevr/ergo/runtime/v1/net.Listener	net.TCPBodiesCarryBytesAsGo
+github.com/cevr/ergo/runtime/v1/net.Conn	net.TCPBodiesCarryBytesAsGo
+github.com/cevr/ergo/runtime/v1/net.NetListen	net.TCPBodiesCarryBytesAsGo
+github.com/cevr/ergo/runtime/v1/net.NetDial	net.TCPBodiesCarryBytesAsGo
+github.com/cevr/ergo/runtime/v1/net.NetHostSocket	net.TCPBodiesCarryBytesAsGo	ergo_net_socket
+github.com/cevr/ergo/runtime/v1/net.NetHostSetsockopt	net.TCPBodiesCarryBytesAsGo	ergo_net_setsockopt
+github.com/cevr/ergo/runtime/v1/net.NetHostBind	net.TCPBodiesCarryBytesAsGo	ergo_net_bind
+github.com/cevr/ergo/runtime/v1/net.NetHostListen	net.TCPBodiesCarryBytesAsGo	ergo_net_listen
+github.com/cevr/ergo/runtime/v1/net.NetHostAccept	net.TCPBodiesCarryBytesAsGo	ergo_net_accept
+github.com/cevr/ergo/runtime/v1/net.NetHostConnect	net.TCPBodiesCarryBytesAsGo	ergo_net_connect
+github.com/cevr/ergo/runtime/v1/net.NetHostRead	net.TCPBodiesCarryBytesAsGo	ergo_net_read
+github.com/cevr/ergo/runtime/v1/net.NetHostWrite	net.TCPBodiesCarryBytesAsGo	ergo_net_write
+github.com/cevr/ergo/runtime/v1/net.NetHostClose	net.TCPBodiesCarryBytesAsGo	ergo_net_close
+github.com/cevr/ergo/runtime/v1/net.NetHostSockname	net.TCPBodiesCarryBytesAsGo	ergo_net_sockname
+github.com/cevr/ergo/runtime/v1/net.NetHostPeername	net.TCPBodiesCarryBytesAsGo	ergo_net_peername
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http.DecodePathAgreesWithGo
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	signal.SignalNumberAgreesWithGo	ergo_signal_number
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_watch

@@ -350,6 +350,7 @@ func CheckRepoHygiene(root string) ([]string, string) needs exec.Runner | fs.Fil
 		}
 	}
 	hygieneAppendAll(&findings, hygiene.GoLeftFindings(tracked, hygieneRead(hygieneAt(root, "compiler/hygiene/testdata/go-left.txt")), hygieneRead(hygieneAt(root, "compiler/hygiene/testdata/go-frozen.txt"))))
+	hygieneAppendAll(&findings, hygiene.StdBootstrapHygieneFindings(root))
 
 	(findings, "")
 }
@@ -597,5 +598,15 @@ law VerifyHygieneMatchesRulesAndPassesRepo(seed int) {
 	let (goLeftCode, goLeftOut) = hygieneRun(goLeftMem, []string{"--root", "/repo"}, "/repo")
 	assert goLeftCode == 1
 	assert strings.Contains(goLeftOut, "row scripts/ matches no tracked .go file")
-	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1
+	// std's bootstrap layers hold: core imports option, never collections.
+	let mut stdOK = true
+	let coreMem = hygieneFixture(&stdOK)
+	hygienePut(coreMem, "/repo/std/core/core.ergo", "import collections\nimport option\n\ntype leakedSeq[T own] { s collections.Seq[T] }\n", &stdOK)
+	hygienePut(coreMem, "/repo/std/option/option.ergo", "import collections\n", &stdOK)
+	hygienePut(coreMem, "/repo/std/collections/collections.ergo", "type Seq[T own] func(yield func(v T) bool)\n", &stdOK)
+	assert stdOK
+	let (coreCode, coreOut) = hygieneRun(coreMem, []string{"--root", "/repo"}, "/repo")
+	assert coreCode == 1
+	assert strings.Contains(coreOut, "std/core imports std/collections directly: the bootstrap layers are collections, then option, then core, so core reaches collections through option")
+	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && coreCode == 1
 }

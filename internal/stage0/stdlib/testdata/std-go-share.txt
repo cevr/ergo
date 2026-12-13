@@ -232,6 +232,8 @@ fs	rawRootOpenRoot	host
 fs	rawRootReadFile	host
 fs	rawRootReadDir	host
 fs	rawRootStat	host
+fs	rawRootRemove	host
+fs	rawRootRemoveAll	host
 hex	Decode	library	LF2b (FK2): the string is copied for DecodeString and the result copied back (strings.FromBytes), 1.495x the body
 hex	Encode	library	LF2b (FK2): the string's bytes are copied for EncodeToString (strings.Bytes), 1.038x the body; a view of a string as []byte removes the copy
 hex	Malformed	type
@@ -331,6 +333,17 @@ net	hostDial	host
 net	hostDialUnix	host
 net	hostListen	host
 net	hostListenUnix	host
+net	rawAccept	host
+net	rawBind	host
+net	rawClose	host
+net	rawConnect	host
+net	rawListen	host
+net	rawPeername	host
+net	rawRead	host
+net	rawSetsockopt	host
+net	rawSocket	host
+net	rawSockname	host
+net	rawWrite	host
 net	loopbackAddress	computation	NET-LOOPBACK: IP loopback classification in runtime/v1/net
 nettest	PipeNet	type
 nettest	newPipeNet	provider

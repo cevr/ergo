@@ -290,6 +290,102 @@
       ]
     },
     {
+      "name": "lq-git-unresolved-tip-reads-no",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/git/git.ergo",
+      "decl": "IsAncestor",
+      "from": "\tlet t = resolve(g, repo, tip) catch {\n\tcase queue.GitFailed as f:\n\t\treturn queue.MemberUnknown{Reason: f.Reason}\n",
+      "to": "\tlet t = resolve(g, repo, tip) catch {\n\tcase queue.GitFailed:\n\t\treturn queue.MemberNo\n",
+      "rule": "A tip git cannot resolve is MemberUnknown, never MemberNo (the 3-valued ancestry).",
+      "killers": [
+        "examples/landqueue/git:IsAncestorDistinguishesNoFromUnknown"
+      ]
+    },
+    {
+      "name": "lq-git-derived-conflict-aborts",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/git/git.ergo",
+      "decl": "MergeHead",
+      "from": "\tif sources.Len() > 0 {\n",
+      "to": "\tif conflicted.Len() > 0 {\n",
+      "rule": "A conflict only in derived files keeps ours and merges (trial-add.sh).",
+      "killers": [
+        "examples/landqueue/git:TrialMergeKeepsDerivedOursAndAbortsSourceConflict"
+      ]
+    },
+    {
+      "name": "lq-git-source-conflict-left-open",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/git/git.ergo",
+      "decl": "MergeHead",
+      "from": "\tif sources.Len() > 0 {\n\t\ttry abort(g, lane)\n",
+      "to": "\tif sources.Len() > 0 {\n",
+      "rule": "A source conflict is aborted: the trial stays clean at its tip.",
+      "killers": [
+        "examples/landqueue/git:TrialMergeKeepsDerivedOursAndAbortsSourceConflict"
+      ]
+    },
+    {
+      "name": "lq-intake-oracle-loss-passes",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/intake/oracle.ergo",
+      "decl": "OracleLosses",
+      "from": "\t\t\t\tif lost.Len() > 0 {\n",
+      "to": "\t\t\t\tif lost.Len() > 1 {\n",
+      "rule": "An oracle row that loses one killer holds the head (ruling 23).",
+      "killers": [
+        "examples/landqueue/intake:IntakeHoldsOracleRowLossAndEmptyDiff"
+      ]
+    },
+    {
+      "name": "lq-intake-empty-diff-merges",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/intake/intake.ergo",
+      "decl": "Classify",
+      "from": "\tif names.Len() == 0 {\n",
+      "to": "\tif names.Len() < 0 {\n",
+      "rule": "A head that changes no file against main is EMPTY, never merged.",
+      "killers": [
+        "examples/landqueue/intake:IntakeHoldsOracleRowLossAndEmptyDiff"
+      ]
+    },
+    {
+      "name": "lq-trial-prune-asks-backwards",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/intake/trial.ergo",
+      "decl": "keeps",
+      "from": "\t\tmatch queue.PruneOnDrop(queue.Git.IsAncestor(repo, h, x.Commit)) {\n",
+      "to": "\t\tmatch queue.PruneOnDrop(queue.Git.IsAncestor(repo, x.Commit, h)) {\n",
+      "rule": "A rebuild withholds every head the held commit stands under, not the heads under it.",
+      "killers": [
+        "examples/landqueue/intake:TrialRebuildDropsHeldAndItsDescendants"
+      ]
+    },
+    {
+      "name": "lq-brief-keeps-ledger-pattern",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/intake/briefs.ergo",
+      "decl": "ReadBrief",
+      "from": "\t\t\t\tlet kept = strings.ReplaceAll(strings.ReplaceAll(l, \"|TestStdLawLedger\", \"\"), \"TestStdLawLedger|\", \"\")\n",
+      "to": "\t\t\t\tlet kept = l\n",
+      "rule": "The std law ledger test leaves a unit's -run pattern (a shared check of the batch).",
+      "killers": [
+        "examples/landqueue/intake:BriefGivesDoneAndWrappedAcceptLines"
+      ]
+    },
+    {
+      "name": "lq-brief-double-dollar-passes",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/intake/briefs.ergo",
+      "decl": "ReadBrief",
+      "from": "\t\t\t\tif strings.Contains(kept, \"$\"+\"{\") || strings.Contains(kept, \"$$\") {\n",
+      "to": "\t\t\t\tif strings.Contains(kept, \"$\"+\"{\") {\n",
+      "rule": "An accept line with a double dollar, which systemd-run rewrites, refuses the brief.",
+      "killers": [
+        "examples/landqueue/intake:BriefGivesDoneAndWrappedAcceptLines"
+      ]
+    },
+    {
       "name": "lq-slot-gate-off-by-one",
       "origin": "wf10 LANDQUEUE-BOUNDED-RUNNER-AND-BATCH-VERIFIER",
       "file": "examples/landqueue/runner/slots.ergo",

@@ -383,11 +383,16 @@ github.com/cevr/ergo/runtime/v1.HostRoot.Name	c	ergo_root_name	h	string
 github.com/cevr/ergo/runtime/v1.HostRoot.ReadFile	fs	rootReadFile
 github.com/cevr/ergo/runtime/v1.HostRoot.ReadDir	fs	rootReadDir
 github.com/cevr/ergo/runtime/v1.HostRoot.Stat	fs	rootStat
+github.com/cevr/ergo/runtime/v1.HostRoot.Lstat	fs	rootLstat
+github.com/cevr/ergo/runtime/v1.HostRoot.Remove	fs	rootRemove
+github.com/cevr/ergo/runtime/v1.HostRoot.RemoveAll	fs	rootRemoveAll
 github.com/cevr/ergo/runtime/v1.FSOpenRoot	fs	openRootHost	acquire ergo_root_close
 github.com/cevr/ergo/runtime/v1.FSHostOpenRoot	c	ergo_root_open	string	h,int,string
 github.com/cevr/ergo/runtime/v1.FSHostRootReadFile	c	ergo_root_read_file	h,string	string,int,string
 github.com/cevr/ergo/runtime/v1.FSHostRootReadDir	c	ergo_root_read_dir	h,string	[]string,int,string
-github.com/cevr/ergo/runtime/v1.FSHostRootStat	c	ergo_root_stat	h,string	int,int,int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootStat	c	ergo_root_stat	h,string,bool	int,int,int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootRemove	c	ergo_root_remove	h,string	int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootRemoveAll	c	ergo_root_remove_all	h,string	int,string
 github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot	c	ergo_root_open_root	h,string	h,int,string
 github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc	dieBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc	refuseBody
@@ -464,6 +469,21 @@ github.com/cevr/ergo/runtime/v1.FSRemove	fs	removeHost
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	c	ergo_vtimeline_new	int64,int64	h
 github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs	ownershipHost
 github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net	loopbackAddressBody
+github.com/cevr/ergo/runtime/v1/net.Listener	net	listenerBody
+github.com/cevr/ergo/runtime/v1/net.Conn	net	connBody
+github.com/cevr/ergo/runtime/v1/net.NetListen	net	listenBody
+github.com/cevr/ergo/runtime/v1/net.NetDial	net	dialBody
+github.com/cevr/ergo/runtime/v1/net.NetHostSocket	c	ergo_net_socket	int,int	int,int
+github.com/cevr/ergo/runtime/v1/net.NetHostSetsockopt	c	ergo_net_setsockopt	int,int,int,int	int
+github.com/cevr/ergo/runtime/v1/net.NetHostBind	c	ergo_net_bind	int,string	int
+github.com/cevr/ergo/runtime/v1/net.NetHostListen	c	ergo_net_listen	int,int	int
+github.com/cevr/ergo/runtime/v1/net.NetHostAccept	c	ergo_net_accept	int	int,int
+github.com/cevr/ergo/runtime/v1/net.NetHostConnect	c	ergo_net_connect	int,string	int
+github.com/cevr/ergo/runtime/v1/net.NetHostRead	c	ergo_net_read	int,int	string,int
+github.com/cevr/ergo/runtime/v1/net.NetHostWrite	c	ergo_net_write	int,string	int,int
+github.com/cevr/ergo/runtime/v1/net.NetHostClose	c	ergo_net_close	int	int
+github.com/cevr/ergo/runtime/v1/net.NetHostSockname	c	ergo_net_sockname	int	string,int
+github.com/cevr/ergo/runtime/v1/net.NetHostPeername	c	ergo_net_peername	int	string,int
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http	decodePathBody
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	c	ergo_signal_number	int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	c	ergo_signal_watch	h,[]int	int

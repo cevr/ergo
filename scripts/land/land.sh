@@ -76,6 +76,16 @@
 #                     candidate's bin/ergo first when it has none). It runs in the
 #                     candidate when the batch changes std/native.externs or
 #                     native.laws; none: nothing runs
+#   LAND_STD_LAW_LEDGER the command that holds the std laws' ledger lines (go test -count=1
+#                     -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib). It runs
+#                     in the candidate, and in the pre-check's trial tree when reach emitted no
+#                     such line, whenever the batch changes std, internal/lawledger, the lower
+#                     or stdlib test trees that declare runners, or runtime/v1; a merge that
+#                     only edited internal/lawledger/testdata/runners.txt bypassed both and
+#                     left main 508 red
+#   LAND_STD_CHECKS   run: the std law suite line runs in the Light verify; after: the
+#                     after-landing run holds the suite and the lander keeps only the std law
+#                     ledger check (run)
 #   LAND_PREFLIGHT_JOBS how many --done-for commands a pre-flight runs at once (4)
 #   LAND_SURFACES     the command that writes every folder `ergo gen` wrote again (empty:
 #                     bin/ergo gen KIND DIR.TYPE in the folder's module, then --check; a dry
@@ -91,8 +101,8 @@
 # every path above and the origin: LAND_TOOLS=skip (tools and Go checks are
 # logged, not run) and LAND_KILL_AT=STEP (the lander kills itself there).
 # Under LAND_TOOLS=skip a command named by LAND_RESIDUE, LAND_RATCHET,
-# LAND_BODIES, LAND_STDSNAP, LAND_DODFLOOR, LAND_NATIVE_EXTERNS or LAND_SURFACES still runs: each
-# variable is a dry case's seam, as LAND_AFTER is.
+# LAND_BODIES, LAND_STDSNAP, LAND_DODFLOOR, LAND_NATIVE_EXTERNS, LAND_STD_LAW_LEDGER
+# or LAND_SURFACES still runs: each variable is a dry case's seam, as LAND_AFTER is.
 #   LAND_ERGO         the checker the reach importer lines run (empty: bin/ergo
 #                     built in the trial's scratch checkout, never the hub's)
 #   LAND_ERGO_BUILD   the command that builds that bin/ergo, run in the trial
@@ -146,6 +156,9 @@ setup() {
   STDSNAP=${LAND_STDSNAP:-go run ./scripts/stdlaws && go test -count=1 ./internal/stage0front -run '^TestStdSnapshotIsCurrent$' -update-std-snapshot}
   DODFLOOR=${LAND_DODFLOOR:-go run ./scripts/dodfloor -check}
   NATIVE_EXTERNS=${LAND_NATIVE_EXTERNS:-sh -c '[ -x bin/ergo ] || go build -o bin/ergo ./cmd/ergo; cd compiler && ../bin/ergo run ./nb2/cmd/nb2 -- externs ../std'}
+  STD_LAW_LEDGER=${LAND_STD_LAW_LEDGER:-go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib}
+  STD_CHECKS=${LAND_STD_CHECKS:-run}
+  case $STD_CHECKS in run | after) ;; *) fail "LAND_STD_CHECKS is run or after, not $STD_CHECKS" ;; esac
   REGEN=${LAND_DERIVED_REGEN:-go run ./scripts/linked}
   SURFACES=${LAND_SURFACES:-}
   UNREACHABLE_MAX=${LAND_UNREACHABLE_MAX:-}
@@ -517,6 +530,22 @@ reach_failed() {
   sed -n 's/^\([^ ]*\): check failed$/\1/p' "$1" | sort -u
 }
 
+# reach_law_ledger TRIAL BASE HEAD [LINES] runs the std law ledger check in
+# the trial tree when the trial diff touches a tree TestStdLawLedger reads.
+# LINES holds the reach rows the trial emitted: when they already name the
+# test and the tools run, it runs once, and the row's run answers for this.
+reach_law_ledger() {
+  rl_lines=${4:-}
+  rl_paths=$(git -C "$1" diff --name-only "$2" "$3" -- \
+    std internal/lawledger internal/stage0/lower internal/stage0/stdlib runtime/v1) ||
+    { echo "REFUSED reach: cannot read the trial's std law ledger diff"; return 2; }
+  [ -n "$rl_paths" ] || return 0
+  if [ -n "$rl_lines" ] && [ "$TOOLS" = run ] && grep -qF 'TestStdLawLedger' "$rl_lines"; then
+    return 0
+  fi
+  std_law_ledger_check "$1" "$2" "$3" pre-check
+}
+
 reach_checks() {
   if [ "$TOOLS" = skip ] && [ -z "${LAND_REACH:-}" ]; then
     echo "-- reach: skipped (LAND_TOOLS=skip)"
@@ -598,6 +627,10 @@ reach_checks() {
   echo "== reach $rc_diff"
   if [ -z "$rc_out" ]; then
     echo "-- reach: no check"
+    if ! reach_law_ledger "$rc_tree" "$1" "$2"; then
+      rm -rf "$rc_dir"
+      return 1
+    fi
     rm -rf "$rc_dir"
     return 0
   fi
@@ -714,6 +747,7 @@ reach_checks() {
     fi
     echo "KNOWN reach (red at the base too): $rb_line"
   done <"$rc_lines"
+  reach_law_ledger "$rc_tree" "$1" "$2" "$rc_lines" || rc_fail=1
   rm -f "$rc_lines"
   [ -z "$rc_base_dir" ] || rm -rf "$rc_base_dir"
   rm -rf "$rc_dir"
@@ -937,14 +971,22 @@ lander_cheap() {
   vline "$(unreachable_line "$have" "$max")" [ "$have" -le "$max" ] || return 1
   if [ "$TOOLS" = skip ]; then
     echo "-- go run ./cmd/ergo test -k WrittenFormsRoundTrip ./compiler/format (skipped: LAND_TOOLS=skip)"
-    echo "-- the std checks (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '$STD_RUN' ./internal/stage0/stdlib"
+    if [ "$STD_CHECKS" = after ]; then
+      echo "-- the std checks (skipped: LAND_STD_CHECKS=after)"
+    else
+      echo "-- the std checks (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '$STD_RUN' ./internal/stage0/stdlib"
+    fi
     echo "-- the sealing check (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '^$SEAL_RUN$' ./internal/stage0/check"
     return 0
   fi
   vline "go run ./cmd/ergo test -k WrittenFormsRoundTrip ./compiler/format" \
     bounded timeout "$VERIFY_TIMEOUT" go run ./cmd/ergo test -k WrittenFormsRoundTrip ./compiler/format || return 1
-  vline "the std checks" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
-    -run "$STD_RUN" ./internal/stage0/stdlib || return 1
+  if [ "$STD_CHECKS" = after ]; then
+    echo "-- the std checks (LAND_STD_CHECKS=after: the after-landing run holds them)"
+  else
+    vline "the std checks" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
+      -run "$STD_RUN" ./internal/stage0/stdlib || return 1
+  fi
   vline "the sealing check" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
     -run "^$SEAL_RUN\$" ./internal/stage0/check
 }
@@ -1472,6 +1514,47 @@ native_externs_check() {
   seamed "${LAND_NATIVE_EXTERNS:-}" "$NATIVE_EXTERNS"
 }
 
+# std_law_ledger_check REPO BASE HEAD runs the std law ledger test when the
+# diff BASE..HEAD in REPO touches a tree the test reads: std's source, the law
+# ledger's runner file, the lower and stdlib test trees that declare runners,
+# and runtime/v1's runner tests. A batch that only edited
+# internal/lawledger/testdata/runners.txt matched no reach row and, under
+# LAND_STD_CHECKS=after, no std line either, and left main 508 red (Landing
+# 518). The command runs in REPO with a timeout; exit 124 is named hung, never
+# a flake.
+std_law_ledger_check() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the std law ledger check"
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  sl_repo=$1
+  sl_base=$2
+  sl_head=$3
+  sl_pre=${4:-}
+  sl_changed=$(git -C "$sl_repo" diff --name-only "$sl_base" "$sl_head" -- \
+    std internal/lawledger internal/stage0/lower internal/stage0/stdlib runtime/v1) || return 2
+  if [ -z "$sl_changed" ]; then
+    echo "-- std law ledger: no input changed"
+    return 0
+  fi
+  sl_named=$(printf '%s\n' "$sl_changed" | head -n 3 | tr '\n' ' ')
+  if [ -z "$sl_pre" ] && [ "$STD_CHECKS" = run ] && [ "$TOOLS" = run ]; then
+    echo "-- std law ledger: inputs changed ($sl_named); the std line runs it (LAND_STD_CHECKS=run)"
+    return 0
+  fi
+  echo "-- std law ledger: inputs changed ($sl_named)"
+  if [ "$TOOLS" = skip ] && [ -z "${LAND_STD_LAW_LEDGER:-}" ]; then
+    echo "exit 0 $(now) (skipped: LAND_TOOLS=skip)"
+    return 0
+  fi
+  echo "== $STD_LAW_LEDGER"
+  ( cd "$sl_repo" && bounded timeout "$VERIFY_TIMEOUT" sh -c "$STD_LAW_LEDGER" </dev/null )
+  sl_r=$?
+  echo "exit $sl_r $(now)"
+  [ "$sl_r" = 0 ] && return 0
+  [ "$sl_r" != 124 ] || echo "hung: std law ledger ($STD_LAW_LEDGER)"
+  echo "REFUSED std law ledger (exit $sl_r): $STD_LAW_LEDGER"
+  return 1
+}
+
 # gen_module DIR prints the root folder of the module holding DIR: the
 # nearest ancestor (itself included) with ergo.mod or go.mod, else '.'.
 gen_module() {
@@ -1594,6 +1677,11 @@ run_candidate() {
   fi
   tool go test -count=1 -run '^TestLinkedGoIsFresh$' ./cmd/ergo
   native_externs_check
+  if [ "$STEP_FAILED" = 0 ]; then
+    std_law_ledger_check "$LANE" "$P" HEAD
+    sl_r=$?
+    [ "$sl_r" = 0 ] || failed "$sl_r"
+  fi
   dodfloor_make
   [ "$MODE" = bump ] || tool go build -o bin/ergo ./cmd/ergo
   surfaces_make
