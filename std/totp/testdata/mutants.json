@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std totp, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "totp-hotp-has-offset-reads-the-first-byte",
+      "origin": "wf10 STD-TOTP-HOTP-HAS-ERGO-ROWS r1",
+      "file": "std/totp/native.ergo",
+      "decl": "hotpNumberBody",
+      "from": "let off = int(tag[19] & byte(15))",
+      "to": "let off = int(tag[0] & byte(15))",
+      "rule": "RFC 4226 5.3 takes the truncation offset from the tag's last byte's low four bits; the first byte's give another offset and another number.",
+      "killers": [
+        "std/totp:law:HotpAgreesWithGo"
+      ]
+    }
+  ]
+}
