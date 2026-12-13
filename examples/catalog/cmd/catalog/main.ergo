@@ -4,9 +4,9 @@
 //	catalog feed N      the feed of a sample catalog of N products
 //	catalog check       read a feed from standard input: its counts, or
 //	                    where it breaks (line and column) and why
-//	catalog receipt N   the sizes of the XML and the JSON of N products,
-//	                    and the heap allocations of one encode and one
-//	                    decode of each, done again
+//	catalog receipt N   the sizes of the XML and the JSON of N products
+//	                    (the heap allocations of encode and decode are
+//	                    checked as laws under TestAmbient)
 //
 // The binary is the only place that chooses the feed's format: it binds
 // catalog.Feed to xmlfeed's provider.
@@ -14,11 +14,11 @@
 import catalog/catalog
 import xml
 import catalog/xmlfeed
-import go testing
 import io
 import json
 import os
 import strconv
+import testing
 
 // Usage is the text of a usage failure.
 let Usage = "usage: catalog feed N | catalog check | catalog receipt N"
@@ -90,27 +90,16 @@ func jsonRead(text string) int {
 	c.Products.Len()
 }
 
-// allocs is the heap allocations of one call of f, after a first call.
-func allocs(f own func()) int needs go.Foreign {
-	f()
-	int(testing.AllocsPerRun(20, f))
-}
-
-// receipt prints what encoding and decoding n products costs in each
-// format.
-func receipt(n int) needs io.Stdout | go.Foreign {
+// receipt prints the encoded size and decoded product count in each format.
+func receipt(n int) needs io.Stdout {
 	let c = catalog.Sample(n)
 	let x = xmlText(c)
 	let j = jsonText(c)
-	let xe = allocs(func() { let _ = xmlText(c) })
-	let je = allocs(func() { let _ = jsonText(c) })
-	let xd = allocs(func() { let _ = xmlRead(x) })
-	let jd = allocs(func() { let _ = jsonRead(j) })
-	io.Stdout.Println("xml  \(x.Len()) bytes, \(xe) allocations per encode, \(xd) per decode (\(xmlRead(x)) products)")
-	io.Stdout.Println("json \(j.Len()) bytes, \(je) allocations per encode, \(jd) per decode (\(jsonRead(j)) products)")
+	io.Stdout.Println("xml  \(x.Len()) bytes (\(xmlRead(x)) products)")
+	io.Stdout.Println("json \(j.Len()) bytes (\(jsonRead(j)) products)")
 }
 
-func main() fails os.Exit needs os.Ambient | go.Foreign {
+func main() fails os.Exit needs os.Ambient {
 	let command = try Parse(os.NewHost().Args())
 	with context { catalog.Feed: xmlfeed.NewFeed(), io.Stdin: io.NewStdin(), io.Stdout: io.NewHost() } {
 		match command {
@@ -121,5 +110,27 @@ func main() fails os.Exit needs os.Ambient | go.Foreign {
 		case Receipt as r:
 			receipt(r.N)
 		}
+	}
+}
+
+let allocCounts = context needs TestAmbient {
+	testing.Allocs: testing.NewAllocCounter(),
+}
+
+// ReceiptAllocations: encoding and decoding 2 products allocates at the
+// recorded counts (xml 2 encode, 8 decode; json 1 encode, 15 decode).
+test ReceiptAllocations {
+	let c = catalog.Sample(2)
+	let x = xmlText(c)
+	let j = jsonText(c)
+	with allocCounts {
+		let xe = testing.Allocs.PerRun(20, func() { let _ = xmlText(c) })
+		let je = testing.Allocs.PerRun(20, func() { let _ = jsonText(c) })
+		let xd = testing.Allocs.PerRun(20, func() { let _ = xmlRead(x) })
+		let jd = testing.Allocs.PerRun(20, func() { let _ = jsonRead(j) })
+		assert xe == 2
+		assert je == 1
+		assert xd == 8
+		assert jd == 15
 	}
 }
