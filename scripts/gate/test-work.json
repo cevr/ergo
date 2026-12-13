@@ -1071,8 +1071,6 @@
     "TestStdCivilMatchesModel": {},
     "TestStdCodecLawsRun": {},
     "TestStdCronLawsRun": {},
-    "TestStdDecimalLawsRun": {},
-    "TestStdDecimalMatchesRat": {},
     "TestStdDenseLawsRun": {},
     "TestStdDigestRuns": {},
     "TestStdDurationRuns": {},
