@@ -797,6 +797,15 @@ ErgoNetFD ergo_net_write(int64_t fd, const uint8_t *p, int64_t n);
 int64_t ergo_net_close(int64_t fd);
 ErgoNetText ergo_net_sockname(int64_t fd);
 ErgoNetText ergo_net_peername(int64_t fd);
+/* A Unix socket's message: its bytes, the descriptors it carried (4
+   bytes each, little-endian), recvmsg's flags and the errno. */
+typedef struct {
+    ErgoStr data;
+    ErgoStr fds;
+    int64_t flags, err;
+} ErgoNetMsg;
+ErgoNetFD ergo_net_send_fds(int64_t fd, const uint8_t *p, int64_t n, const uint8_t *fds, int64_t fn);
+ErgoNetMsg ergo_net_recv_fds(int64_t fd, int64_t max, int64_t maxfds);
 
 /* std exec's Run on the host (runtime/v1/exec ExecHostRun): the program's
    status and output, or the kind and errno of the failure (ergo_exec.c). */
