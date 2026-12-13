@@ -513,7 +513,8 @@
       "from": "\t\tp.ident(x.Name)\n\t\tif some(x.TypeParams) {\n\t\t\tp.fieldList(the(x.TypeParams), \"[\", \"]\")\n\t\t}\n\t\tp.signature(x.Type)\n",
       "to": "\t\tp.ident(x.Name)\n\t\tp.signature(x.Type)\n",
       "rule": "The formatter keeps a law's type parameters.",
-      "killers": ["compiler/format:law:TypeParamsRoundTrip"]    },
+      "killers": ["compiler/format:law:TypeParamsRoundTrip"]
+    },
     {
       "name": "format-equation-as-block",
       "origin": "wf10 SELFHOST-MERGE (LF6a on S1)",
@@ -557,6 +558,17 @@
       "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
       "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
       "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
+      "name": "orp-format-one-alt",
+      "origin": "wf10 FK7a",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "expr1",
+      "from": "\t\tlet n = syntax.Len(alts)\n",
+      "to": "\t\tlet n = 1\n",
+      "rule": "The formatter prints every alternative of an or-pattern (FK7a).",
+      "killers": ["compiler/format:law:NestedAlternativesRoundTrip"]
     }
   ]
 }
+
