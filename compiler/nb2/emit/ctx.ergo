@@ -29,25 +29,26 @@ type NotEmitted { Func string, Op string, Why string }
 // filled by Program.Inits before the entry); it is empty when the slots
 // could not be placed, and an op on a global then refuses.
 type Ctx {
-	P          mir.Program,
-	Obj        objfmt.Object,
-	GlobalSyms []uint32,
-	fnSyms     []uint32,
-	strSyms    []int,
-	rtSyms     Map[string, uint32],
-	tdSyms     Map[string, int],
-	probing    bool,
-	rcMode     bool, // touched for NB2-RC-NATIVE
-	defectAt   uint32,
-	fn         int,
-	homes      []Home,
-	shape      objfmt.FrameShape,
-	labels     []uint32,
-	regs       Regs,
-	pinned     []int,  // touched for CALL: the locals OLocalRef names (frame slots a ref reaches)
-	guard      bool,   // NB2-MAIN-STACK: routines compare their stack use against the runtime's limit
-	steps      bool,   // q12: back-edges and non-leaf prologues count reductions (the program spawns)
-	placed     []bool, // the function's labels placed so far: a jump to one is a back-edge
+	P           mir.Program,
+	Obj         objfmt.Object,
+	GlobalSyms  []uint32,
+	fnSyms      []uint32,
+	strSyms     []int,
+	rtSyms      Map[string, uint32],
+	tdSyms      Map[string, int],
+	probing     bool,
+	rcMode      bool, // touched for NB2-RC-NATIVE
+	checkUnique bool, // checked mode: verify statically unique sites at runtime and trap if shared
+	defectAt    uint32,
+	fn          int,
+	homes       []Home,
+	shape       objfmt.FrameShape,
+	labels      []uint32,
+	regs        Regs,
+	pinned      []int,  // touched for CALL: the locals OLocalRef names (frame slots a ref reaches)
+	guard       bool,   // NB2-MAIN-STACK: routines compare their stack use against the runtime's limit
+	steps       bool,   // q12: back-edges and non-leaf prologues count reductions (the program spawns)
+	placed      []bool, // the function's labels placed so far: a jump to one is a back-edge
 }
 
 func newCtx(p mir.Program) Ctx {
@@ -65,7 +66,7 @@ func newCtx(p mir.Program) Ctx {
 	case NotEmitted:
 		[]uint32{}
 	}
-	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: regsOf(objfmt.NewAmd64Asm()), pinned: []int{}, guard: false, steps: false, placed: []bool{}}
+	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, checkUnique: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: regsOf(objfmt.NewAmd64Asm()), pinned: []int{}, guard: false, steps: false, placed: []bool{}}
 }
 
 func tdLookup(c Ctx, name string) int {

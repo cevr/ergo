@@ -1279,7 +1279,7 @@
       "name": "emit-entry-console-thunk-unplaced",
       "origin": "LC-NB2-EMIT-ENTRY-HOST-CONSOLE r1",
       "file": "compiler/nb2/emit/entry.ergo",
-      "decl": "objectWith",
+      "decl": "objectWithUnique",
       "from": "if entryNeedsHostConsole(p) && withRt {",
       "to": "if entryNeedsHostConsole(p) && !withRt {",
       "rule": "With the runtime linked, the host Console thunk is placed before the entry binds it.",
@@ -2234,6 +2234,66 @@
       "rule": "Map equality compares each key's values through the value type's helper: ignoring its answer makes two maps with the same keys equal whatever they hold.",
       "killers": [
         "compiler/nb2/emit:MapAggregateEqualityAgrees"
+      ]
+    },
+    {
+      "name": "nb2-unique-setindex-ignored",
+      "origin": "wf10 NB2-RC-UNIQUE-SETINDEX-ELIDES-RUNTIME-IS-UNIQUE r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSetIndex",
+      "from": "\t\tif ins.K == 1 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A statically unique OSetIndex (ins.K == 1) elides the runtime ergo_rc_is_unique call and clone branch instead of always calling the runtime.",
+      "killers": [
+        "compiler/nb2/emit:law:UniqueSetIndexEmitsNoIsUnique"
+      ]
+    },
+    {
+      "name": "nb2-unique-setindex-inverted",
+      "origin": "wf10 NB2-RC-UNIQUE-SETINDEX-ELIDES-RUNTIME-IS-UNIQUE r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSetIndex",
+      "from": "\t\tif ins.K == 1 {\n",
+      "to": "\t\tif ins.K != 1 {\n",
+      "rule": "Only statically unique OSetIndex sites (ins.K == 1) skip ergo_rc_is_unique; inverting the test elides the check on shared slices and keeps it on unique ones.",
+      "killers": [
+        "compiler/nb2/emit:law:UniqueSetIndexEmitsNoIsUnique"
+      ]
+    },
+    {
+      "name": "nb2-unique-setindex-wrong-local",
+      "origin": "wf10 NB2-RC-UNIQUE-SETINDEX-ELIDES-RUNTIME-IS-UNIQUE r1",
+      "file": "compiler/nb2/rc/unique.ergo",
+      "decl": "markUniqueSetIndex",
+      "from": "\t\t\tlet r = receiverOf(ins)\n",
+      "to": "\t\t\tlet r = ins.D\n",
+      "rule": "Static uniqueness on OSetIndex must read the receiver local (receiverOf(ins), ins.C when C >= 0 else ins.D), not ins.D unconditionally.",
+      "killers": [
+        "compiler/nb2/emit:law:UniqueSetIndexEmitsNoIsUnique"
+      ]
+    },
+    {
+      "name": "nb2-unique-setindex-wrong-field",
+      "origin": "wf10 NB2-RC-UNIQUE-SETINDEX-ELIDES-RUNTIME-IS-UNIQUE r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSetIndex",
+      "from": "\t\tif ins.K == 1 {\n",
+      "to": "\t\tif ins.D == 1 {\n",
+      "rule": "emitSetIndex must read the static uniqueness flag from ins.K, not from a local index field such as ins.D.",
+      "killers": [
+        "compiler/nb2/emit:law:UniqueSetIndexEmitsNoIsUnique"
+      ]
+    },
+    {
+      "name": "nb2-unique-setindex-check-disabled",
+      "origin": "wf10 NB2-RC-UNIQUE-SETINDEX-ELIDES-RUNTIME-IS-UNIQUE r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSetIndex",
+      "from": "\t\t\tif c.checkUnique {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "In checked mode (c.checkUnique), a statically unique OSetIndex must still call ergo_rc_is_unique and emit the static-unique trap.",
+      "killers": [
+        "compiler/nb2/emit:law:UniqueSetIndexEmitsNoIsUnique"
       ]
     }
   ]

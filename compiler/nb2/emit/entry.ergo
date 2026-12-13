@@ -41,9 +41,26 @@ func LinkedRC(p mir.Program, rt [][]byte, checkLeak bool) []byte fails NotEmitte
 	try linkedWith(p, rt, true, checkLeak)
 }
 
+// LinkedRCChecked is LinkedRC with an optional runtime check on statically
+// unique sites (checkUnique = true emits an ergo_rc_is_unique check that traps
+// with "static-unique" if a proved-unique site is shared at runtime; false
+// emits no check and has zero cost).
+func LinkedRCChecked(p mir.Program, rt [][]byte, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
+	let bad = mir.ProgramLayoutErrs(p)
+	if bad.Len() > 0 {
+		let fn = if p.Entry >= 0 && p.Entry < p.Funcs.Len() { p.Funcs[p.Entry].Name } else { "" }
+		return NotEmitted{Func: fn, Op: "layout", Why: bad[0]}
+	}
+	try linkedWithUnique(p, rt, true, checkLeak, checkUnique)
+}
+
 func linkedWith(p mir.Program, rt [][]byte, rcMode bool, checkLeak bool) []byte fails NotEmitted {
+	try linkedWithUnique(p, rt, rcMode, checkLeak, false)
+}
+
+func linkedWithUnique(p mir.Program, rt [][]byte, rcMode bool, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
 	let withRt = rt.Len() > 0
-	let prog = try objectWith(p, withRt, rcMode, checkLeak)
+	let prog = try objectWithUnique(p, withRt, rcMode, checkLeak, checkUnique)
 	let start = objfmt.WriteELF64(if withRt { objfmt.RuntimeStartX64("main", "ergo_rt_init") } else { objfmt.DevStartX64("main") }) catch {
 	case objfmt.ObjError as o:
 		return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", o.Reason)
@@ -128,8 +145,13 @@ func initEmitCtx(p mir.Program, withRt bool, rcMode bool) (Ctx, []int) fails Not
 }
 
 func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte fails NotEmitted {
+	try objectWithUnique(p, withRt, rcMode, checkLeak, false)
+}
+
+func objectWithUnique(p mir.Program, withRt bool, rcMode bool, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
 	let (c0, caps) = try initEmitCtx(p, withRt, rcMode)
 	let mut c = c0
+	c.checkUnique = checkUnique
 	for fi in 0..p.Funcs.Len() {
 		let mut a = objfmt.NewAmd64Asm()
 		try emitFunc(&c, &a, fi)

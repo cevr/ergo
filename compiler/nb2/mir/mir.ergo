@@ -165,6 +165,9 @@ let OIsFail = uint8(46)
 let OStr = uint8(80)
 let OSlice = uint8(81)
 let OIndex = uint8(82)
+// OSetIndex D A B [C] [K]: writes element A at index B of slice D (or C in SSA,
+// defining D). K == 1 marks a receiver rc.Insert proved statically unique (the
+// emitter skips the runtime ergo_rc_is_unique check and clone branch).
 let OSetIndex = uint8(83)
 let OLen = uint8(84)
 let OAppend = uint8(85)
