@@ -52,8 +52,9 @@ func fakeCgroup(t *testing.T, controllers string) []string {
 // writable cgroup with the memory controller, else on darwin an unbounded
 // run that says so, and on Linux a failure that runs nothing. The cgroup
 // and the platform are stand-ins (ERGO_BOUND_*), so no cgroup is written.
-// Mutants it alone kills (testdata/mutants.json): bound-route-ignores-user-
-// manager, bound-route-ignores-cgroup, bound-linux-fallback-unbounded.
+// Mutants it alone kills (testdata/mutants.json):
+// bound-route-ignores-user-manager, bound-linux-fallback-unbounded; with
+// the cgroup test it kills bound-route-ignores-cgroup.
 func TestRouteFollowsWhatTheCallerReaches(t *testing.T) {
 	fake := t.TempDir()
 	if err := os.WriteFile(filepath.Join(fake, "systemd-run"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
@@ -99,8 +100,8 @@ func TestRouteFollowsWhatTheCallerReaches(t *testing.T) {
 // command reads back its cgroup's memory.max and memory.swap.max and leaves
 // a process behind that ignores SIGTERM; stop must kill it and remove the
 // cgroup. A real cgroup v2 is the subject, so no stand-in serves.
-// Mutants it alone kills (testdata/mutants.json): bound-cgroup-no-memory-
-// max, bound-cgroup-swap-on, bound-cgroup-stop-no-kill.
+// Mutants it alone kills (testdata/mutants.json):
+// bound-cgroup-no-memory-max, bound-cgroup-swap-on, bound-cgroup-stop-no-kill.
 func TestCgroupRouteBoundsTheCommandAndStopsIt(t *testing.T) {
 	out := t.TempDir()
 	// No braced dollar-name in driver: systemd-run expands one in its arguments.
