@@ -470,6 +470,21 @@ law FieldModesRoundTrip(n int) {
 	got == want && CheckLaws(src) == "ok\n"
 }
 
+// EntryAndPureClausesRoundTrip: a function type's entry word and a
+// parameter's pure clause print as written, however the source spaces
+// them; every source law holds. Dropping either word prints a tree the
+// parse lacks it from.
+law EntryAndPureClausesRoundTrip(n int) {
+	let src = if n%2 == 1 {
+		"type D func(x own int,f own func()int,g entry func(int))int\nfunc Apply(f  pure  func(x int)int,h int) int {\n\th\n}\n"
+	} else {
+		"type D func(x own int, f own func() int, g entry func(int)) int\nfunc Apply(f pure func(x int) int, h int) int {\n\th\n}\n"
+	}
+	let want = "type D func(x own int, f own func() int, g entry func(int)) int\nfunc Apply(f pure func(x int) int, h int) int {\n\th\n}\n"
+	let got = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == want && CheckLaws(src) == "ok\n"
+}
+
 // FactClausesRoundTrip: a signature's fact clauses print as written --
 // given and gives on a function, fails and defects before given, keeps
 // with and without a when guard, on an extern function, on operation
