@@ -299,29 +299,30 @@
       "file": "std/fs/fs.ergo",
       "from": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {\n\ttry hostLink(try at(h, from), try at(h, to))\n",
       "to": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {\n\ttry hostLink(try at(h, to), try at(h, from))\n",
-      "rule": "stdlib.md fs Link (G6): a linker places by a hard link with std fs alone, no trusted Go.",
+      "rule": "stdlib.md fs Link (G6): a linker places by a hard link with std fs alone, no trusted Go. (law linkClauses.LinkMakesOneFile)",
       "killers": [
-        "std/fs:law:LinkMakesOneFile"
+        "std/fs:law:linkClauses.LinkMakesOneFile"
       ],
       "anchor": {
         "tests": [
-          "std/fs:law:LinkMakesOneFile"
+          "std/fs:law:linkClauses.LinkMakesOneFile"
         ]
       }
     },
     {
       "name": "g6-crossdevice-caught-as-failed",
       "origin": "wf10 lawffi G6",
-      "file": "std/fs/fs.ergo",
-      "from": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {\n\ttry hostLink(try at(h, from), try at(h, to))\n",
-      "to": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed {\n\ttry hostLink(try at(h, from), try at(h, to)) catch {\n\tcase CrossDevice as e:\n\t\tfail Failed{Path: e.To, Reason: \"cross device\"}\n\t}\n",
-      "rule": "stdlib.md fs Link (G6): CrossDevice is in Link's row, so a caller tells a second file system from a failure.",
+      "file": "std/fs/hostwrites.ergo",
+      "decl": "linkVia",
+      "from": "\tif e == 18 {\n\t\tfail CrossDevice{From: from, To: to}\n\t}\n",
+      "to": "\tif e == 18 {\n\t\tfail Failed{Path: to, Reason: \"cross device\"}\n\t}\n",
+      "rule": "stdlib.md fs Link (G6): two file systems are CrossDevice, which Link's row lists, so a caller tells a second file system from a failure and never a Failed. (law LinkFailureOfErrno)",
       "killers": [
-        "std/fs:law:LinkMakesOneFile"
+        "std/fs:law:LinkFailureOfErrno"
       ],
       "anchor": {
         "tests": [
-          "std/fs:law:LinkMakesOneFile"
+          "std/fs:law:LinkFailureOfErrno"
         ]
       }
     },

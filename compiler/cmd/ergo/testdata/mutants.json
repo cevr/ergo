@@ -1026,6 +1026,26 @@
       "to": "\tlet program = \"ergo\"",
       "rule": "ergo mutants judges a mutant with the executable that runs it (RunMutantsExec's exe), never a stale ergo on the PATH; only an in-process run with no executable falls back to ergo.",
       "killers": ["compiler/cmd/ergo:MutantsRunTheRunningExecutable"]
+    },
+    {
+      "name": "cmd-ergo-bind-c-still-a-stub",
+      "origin": "wf10 SELFHOST-BIND-C-RUNS-COMPILER-BINDC",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"bind\" {\n\t\treturn RunBind(args[1:args.Len()], workDir)\n\t}\n",
+      "to": "",
+      "rule": "DispatchExec routes bind to RunBind; without the route ergo bind c falls to runStubHook, exits 2 with pending backend cutover, and writes no binding.",
+      "killers": ["compiler/cmd/ergo:BindCWritesTheBinding"]
+    },
+    {
+      "name": "cmd-ergo-bind-c-ignores-o",
+      "origin": "wf10 SELFHOST-BIND-C-RUNS-COMPILER-BINDC",
+      "file": "compiler/cmd/ergo/bind_cmd.ergo",
+      "decl": "bindErgoDest",
+      "from": "\tif out != \"\" {\n",
+      "to": "\tif out == \"\" {\n",
+      "rule": "-o DIR writes the checked binding under DIR/ergo.bind; without it the binding goes to the module root's ergo.bind.",
+      "killers": ["compiler/cmd/ergo:BindCWritesTheBinding"]
     }
   ]
 }

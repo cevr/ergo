@@ -7,10 +7,10 @@ FREE_FLAGS = -std=gnu11 -ffreestanding -fno-stack-protector -fno-pie -fno-common
 FREE_LDFLAGS = -nostdlib -static -no-pie
 
 # The hosted runtime: actors keep libc's setjmp/longjmp, abort and TLS (NB-5).
-SRCS = ergo_sys.c ergo_thread.c ergo_os_alloc.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c ergo_profile.c ergo_atomic.c
+SRCS = ergo_sys.c ergo_sys_darwin.c ergo_thread.c ergo_os_alloc.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c ergo_profile.c ergo_atomic.c
 # The freestanding runtime: no libc at all; ergo_mem.c gives the memory
 # routines the compiler may call.
-FREE_SRCS = ergo_sys.c ergo_thread.c ergo_os_alloc.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c ergo_atomic.c
+FREE_SRCS = ergo_sys.c ergo_sys_darwin.c ergo_thread.c ergo_os_alloc.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c ergo_atomic.c
 # std's primitives (ergo_std.c), linked into both runtimes; their laws are
 # ergo_std_test.c, run hosted under ASan and UBSan and freestanding, linked
 # with MAP_SRCS and REF_SRCS: a std defect ends through ergo_task.c's
@@ -43,7 +43,7 @@ FREE_SCHED_SRCS = $(FREE_SRCS) fiber.c sched.c io_linux_uring.c io_fake.c
 FREE_TEST = $(CC) $(CFLAGS) $(FREE_FLAGS) -U_FORTIFY_SOURCE $(FREE_LDFLAGS) free_start.c free_test_libc.c
 BOUND ?= $(shell command -v systemd-run >/dev/null 2>&1 && echo systemd-run --user --scope -q -p MemoryMax=2G -p MemorySwapMax=0 --)
 
-.PHONY: all test test-hosted test-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan clean
+.PHONY: all test test-hosted test-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 test-free-darwin bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan clean
 
 all: libergort.a
 
@@ -290,6 +290,36 @@ test-free-arm64: $(FREE_SCHED_SRCS) scope.c actor.c sup.c $(ACTOR_HDRS) free_sta
 		rm -f $${t}_test_a64_bin; \
 	done
 	rm -f rt_test_a64_bin
+
+# The freestanding twin for Darwin, run natively: the same sources over
+# ergo_os.h's thread-local block, ergo_sys_darwin.c's libSystem calls
+# and fiber.c's Mach-O switch. Darwin has no stable system-call ABI and
+# no nostdlib crt to start from, so the Linux-only free flags
+# (-nostdlib, -static, -fno-pie, free_start.c and free_test_libc.c's
+# fake libc) drop out: the tests link libSystem normally while
+# ERGO_FREESTANDING selects the runtime's Darwin arm (pthread_create
+# threads, the mutex-and-condition futex pair, a thread-local thread
+# block). ergo_mem.c drops out with them: libSystem's memory routines
+# serve. io runs over io_darwin_kqueue.c, whose ergo_reactor_native
+# sched.c names there.
+DARWIN_FREE_FLAGS = -std=gnu11 -ffreestanding -fno-stack-protector -fno-common -DERGO_FREESTANDING
+DARWIN_FREE_SRCS = $(filter-out ergo_mem.c,$(FREE_SRCS))
+DARWIN_SCHED_SRCS = $(DARWIN_FREE_SRCS) fiber.c sched.c io_darwin_kqueue.c io_fake.c
+DARWIN_TEST = $(CC) $(CFLAGS) $(DARWIN_FREE_FLAGS) -pthread
+
+test-free-darwin: $(DARWIN_SCHED_SRCS) scope.c sched_test.c io_test.c scope_test.c heap_test.c $(SCHED_HDRS) $(SCOPE_HDRS)
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) sched_test.c -o sched_test_darwin_bin
+	./sched_test_darwin_bin
+	rm -f sched_test_darwin_bin
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) io_test.c -o io_test_darwin_bin
+	./io_test_darwin_bin
+	rm -f io_test_darwin_bin
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) scope.c scope_test.c -o scope_test_darwin_bin
+	./scope_test_darwin_bin
+	rm -f scope_test_darwin_bin
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) scope.c heap_test.c -o heap_test_darwin_bin
+	./heap_test_darwin_bin
+	rm -f heap_test_darwin_bin
 
 # The host primitives (HOST-EXTERNS-NATIVE): std os's, io's and fs's host
 # bodies' C half, over direct system calls; host_test.c gives the

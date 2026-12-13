@@ -325,17 +325,6 @@
       ]
     },
     {
-      "name": "dod-floor-forces-break-scratch-alloc",
-      "origin": "wf10 DOD-COMPILER-FLOOR",
-      "file": "compiler/format/span.ergo",
-      "decl": "forcesBreak",
-      "from": "\tlet start = p.ForceStack.Len()\n\tp.ForceStack = syntax.Children(p.P.Tree, id, p.ForceStack)\n",
-      "to": "\tlet start = p.ForceStack.Len()\n\tp.ForceStack = syntax.Children(p.P.Tree, id, []uint32{})\n",
-      "rule": "forcesBreak reuses Printer.ForceStack scratch storage across recursive AST walks.",
-      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
-      "killers": ["internal/selfhostcheck:TestCompilerDoDFloor"]
-    },
-    {
       "name": "dod-floor-syntax-shape-scratch-alloc",
       "origin": "wf10 DOD-COMPILER-FLOOR",
       "file": "compiler/syntax/shape.ergo",

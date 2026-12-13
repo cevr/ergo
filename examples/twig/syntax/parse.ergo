@@ -1,4 +1,6 @@
+import bits
 import option
+import rand
 import strconv
 
 // ParseError is a token where the grammar wants another.
@@ -175,6 +177,43 @@ func statement(p mut parser) Stmt fails ParseError {
 		Assign{Target: x, Val: try expr(p, 0), At: eq.At}
 	case IntLit, FloatLit, StrLit, BoolLit, NilLit, Unary, Binary, Call, ListLit, RecLit, FnLit:
 		ParseError{At: eq.At, Msg: "only a name, an element or a field can be assigned"}
+	}
+}
+
+// ReturnValueStaysOnItsLine: a return alone on its line is bare, so the
+// statement on the next line is a statement of its own in the same body:
+// the first draw's next line is a let, and the rest are drawn statements.
+law ReturnValueStaysOnItsLine(seed int) {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
+		for i in 0..20 {
+			let following = if i == 0 { "let x = 1\n" } else { Print([]Stmt{GenStmt(3)}) }
+			let stmts = Parse("fn f() {\nreturn\n" + following + "}\n") catch {
+			case Failure:
+				return false
+			}
+			if stmts.Len() != 1 {
+				return false
+			}
+			match stmts[0] {
+			case FnDecl as f:
+				if f.Body.Len() != 2 {
+					return false
+				}
+				match f.Body[0] {
+				case Return as r:
+					match r.Val {
+					case NilLit:
+					case IntLit, FloatLit, StrLit, BoolLit, Name, Unary, Binary, Call, Index, Field, ListLit, RecLit, FnLit:
+						return false
+					}
+				case FnDecl, Let, Assign, If, While, For, Break, Continue, ExprStmt:
+					return false
+				}
+			case Let, Assign, If, While, For, Return, Break, Continue, ExprStmt:
+				return false
+			}
+		}
+		true
 	}
 }
 
