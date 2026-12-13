@@ -195,6 +195,18 @@
       "killers": [
         "std/strconv:law:Pow10RowsAreTheExactPowersRounded"
       ]
+    },
+    {
+      "name": "sft-pow10-row-zero-lo-plus-one",
+      "origin": "STD-STRCONV-POW10-HAS-A-LO-WORD-ROW",
+      "file": "std/strconv/pow10.ergo",
+      "decl": "pow10Lo",
+      "from": "\t0xe8cd3796329f1bac,",
+      "to": "\t0xe8cd3796329f1bad,",
+      "rule": "Row 0's low word is the negated low word of 10^-348's rounded mantissa; one more moves the mantissa by one ulp, so Pow10RowsAreTheExactPowersRounded fails at that row (twin of the deleted sft-pow10-lo-ones-complement, now held by the law).",
+      "killers": [
+        "std/strconv:law:Pow10RowsAreTheExactPowersRounded"
+      ]
     }
   ]
 }
