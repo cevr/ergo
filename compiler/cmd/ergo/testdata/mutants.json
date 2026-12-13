@@ -1108,6 +1108,16 @@
       "killers": ["compiler/cmd/ergo:BindCWritesTheBinding"]
     },
     {
+      "name": "cmd-ergo-code-callers-empty",
+      "origin": "wf10 SELFHOST-CODE-QUERIES-CHECKED-SOURCE-P1",
+      "file": "compiler/cmd/ergo/code_cmd.ergo",
+      "decl": "codeTablesOfProgram",
+      "from": "\t\tif e.How == \"call\" {\n",
+      "to": "\t\tif e.How == \"call\" && false {\n",
+      "rule": "A call edge of the checked program becomes a code.Call row of its caller's package, so the caller's calls answer holds the hop; with no call rows the answer is empty however many calls the source draws.",
+      "killers": ["compiler/cmd/ergo:law:CodeAnswersQueriesOverCheckedSource"]
+    },
+    {
       "name": "cmd-ergo-inspect-deps-drops-imports",
       "origin": "wf10 SELFHOST-INSPECT-API-MACHINE-DEPS",
       "file": "compiler/cmd/ergo/inspect_cmd.ergo",
