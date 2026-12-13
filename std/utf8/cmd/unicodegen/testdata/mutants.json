@@ -36,6 +36,18 @@
       "killers": [
         "std/utf8/cmd/unicodegen:law:FoldPairsCoverExactly"
       ]
+    },
+    {
+      "name": "unicodegen-hash-check-dropped",
+      "origin": "STD-UNICODE-GENERATOR-CHECKS-ITS-INPUTS-AND-COMMENTS-NAME-IT",
+      "file": "std/utf8/cmd/unicodegen/ucd.ergo",
+      "decl": "CheckInput",
+      "from": "\tif found != input.Hash {\n",
+      "to": "\tif false {\n",
+      "rule": "A UCD file whose sha256 differs from Inputs is refused, naming the file and both hashes.",
+      "killers": [
+        "std/utf8/cmd/unicodegen:law:HashCheckRefusesChangedBytes"
+      ]
     }
   ]
 }

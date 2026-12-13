@@ -757,7 +757,7 @@ func quoteGo(t string, r rune, k int) string {
 
 // QuoteAgreesWithGo: quote, quoteRune and unquote equal Go's strconv on
 // texts of every escape branch and on literals in each quote, the
-// unprintable runes of this toolchain's tables (TestUnicodeTablesAreCurrent)
+// unprintable runes of the tables std/utf8/cmd/unicodegen writes
 // included.
 law QuoteAgreesWithGo(s string, ks []int, r rune, k int) {
 	assert quoteBody(quoteText(s, ks), r, k) == quoteGo(quoteText(s, ks), r, k)

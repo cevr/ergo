@@ -2234,15 +2234,172 @@ static int64_t check_symlink(int64_t dirfd, const char *name, int64_t orig, HBuf
 /* The operation at the walk's last component: open it to read (ROOT_OPEN,
    rootOpenFileNolog's O_RDONLY), stat it (ROOT_STAT, rootStat) or open it
    as a root (ROOT_SUB, openRootInRoot: a link is followed, ENOTDIR is
-   not one). */
-enum { ROOT_OPEN = 0, ROOT_STAT = 1, ROOT_SUB = 2 };
+   not one); or, never following a link there, lstat it (ROOT_LSTAT,
+   rootStat with lstat), remove it (ROOT_REMOVE, removeat) or remove it
+   and all below it (ROOT_REMOVE_ALL, removeAllFrom). */
+enum { ROOT_OPEN = 0, ROOT_STAT = 1, ROOT_SUB = 2, ROOT_LSTAT = 3, ROOT_REMOVE = 4, ROOT_REMOVE_ALL = 5 };
 
 typedef struct RootLast {
     int64_t fd;
     HostKStat st;
 } RootLast;
 
+enum { H_EPERM = 1, H_ENOENT = 2, H_EACCES = 13, ROOT_RM_BATCH = 1024, ROOT_DENTS = 8192 };
+
+static int64_t root_open_dir(int64_t dirfd, const char *name, int64_t *fd, HBuf *link);
+
+/* unlinkat(dirfd, name, flags): 0 or the errno. */
+static int64_t root_unlinkat(int64_t dirfd, const char *name, int32_t flags) {
+    int64_t e;
+    do {
+        e = ergo_sys_unlinkat((int32_t)dirfd, name, flags);
+    } while (e == -H_EINTR);
+    return -e;
+}
+
+/* Go's removeat (os/root_unix.go): unlink, else rmdir; of two failures
+   rmdir's, unless it is ENOTDIR (unlink's is the real one then). */
+static int64_t root_removeat(int64_t dirfd, const char *name) {
+    int64_t e = root_unlinkat(dirfd, name, 0);
+    if (e == 0) {
+        return 0;
+    }
+    int64_t e1 = root_unlinkat(dirfd, name, W_AT_REMOVEDIR);
+    if (e1 == 0) {
+        return 0;
+    }
+    return e1 != H_ENOTDIR ? e1 : e;
+}
+
+/* Go's removeAllFrom (os/removeall_at.go): base below parent and all
+   below it, every step relative to a descriptor and none following a
+   link (a link is unlinked; a directory is opened O_NOFOLLOW), so nothing
+   outside parent is touched. It reads the folder in batches of 1024
+   names, removing each, and reopens it until a batch is short, as Go
+   does; 0, or the first failure below, else rmdir's. */
+static int64_t root_remove_all_from(int64_t parent, const char *base) {
+    int64_t err = root_unlinkat(parent, base, 0);
+    if (err == 0 || err == H_ENOENT) {
+        return 0;
+    }
+    if (err != H_EISDIR && err != H_EPERM && err != H_EACCES) {
+        return err;
+    }
+    int64_t uerr = err;
+    int64_t below = 0;
+    int64_t out = -1;
+    HBuf link = {NULL, 0, 0};
+    HBuf dents = {NULL, 0, 0};
+    HBuf names = {NULL, 0, 0};
+    hb_reserve(&dents, ROOT_DENTS);
+    for (;;) {
+        int64_t fd = -1;
+        int64_t oe = root_open_dir(parent, base, &fd, &link);
+        if (oe != 0) {
+            if (oe == H_ENOENT) {
+                out = 0;
+            } else if (oe == H_ENOTDIR) {
+                out = uerr;
+            } else {
+                below = oe == ROOT_LINK ? uerr : oe;
+            }
+            break;
+        }
+        int64_t at = 0, got = 0, size = 0;
+        bool eof = false;
+        for (;;) {
+            names.n = 0;
+            int64_t count = 0, rerr = 0;
+            while (count < ROOT_RM_BATCH && !eof) {
+                if (at >= got) {
+                    int64_t r;
+                    do {
+                        r = ergo_sys_getdents64((int32_t)fd, dents.p, ROOT_DENTS);
+                    } while (r == -H_EINTR);
+                    if (r < 0) {
+                        rerr = -r;
+                        break;
+                    }
+                    if (r == 0) {
+                        eof = true;
+                        break;
+                    }
+                    at = 0;
+                    got = r;
+                }
+                uint64_t ino;
+                uint16_t reclen;
+                __builtin_memcpy(&ino, dents.p + at, 8);
+                __builtin_memcpy(&reclen, dents.p + at + 16, 2);
+                const uint8_t *name = dents.p + at + 19;
+                int64_t nl = 0;
+                while (19 + nl < reclen && name[nl] != 0) {
+                    nl++;
+                }
+                at += reclen;
+                if (ino == 0 || (nl == 1 && name[0] == '.') || (nl == 2 && name[0] == '.' && name[1] == '.')) {
+                    continue;
+                }
+                hb_put(&names, name, nl);
+                hb_byte(&names, 0);
+                count++;
+            }
+            if (rerr != 0) {
+                out = rerr == H_ENOENT ? 0 : rerr;
+                break;
+            }
+            size = count;
+            int64_t failed = 0;
+            for (int64_t i = 0; i < names.n;) {
+                const char *nm = (const char *)names.p + i;
+                int64_t e = root_remove_all_from(fd, nm);
+                if (e != 0) {
+                    failed++;
+                    if (below == 0) {
+                        below = e;
+                    }
+                }
+                while (names.p[i] != 0) {
+                    i++;
+                }
+                i++;
+            }
+            if (failed != ROOT_RM_BATCH) {
+                break;
+            }
+        }
+        (void)ergo_sys_close((int32_t)fd);
+        if (out >= 0 || size < ROOT_RM_BATCH) {
+            break;
+        }
+    }
+    hb_free(&link);
+    hb_free(&dents);
+    hb_free(&names);
+    if (out >= 0) {
+        return out;
+    }
+    int64_t ue = root_unlinkat(parent, base, W_AT_REMOVEDIR);
+    if (ue == 0 || ue == H_ENOENT) {
+        return 0;
+    }
+    return below != 0 ? below : ue;
+}
+
 static int64_t root_last(int op, int64_t dirfd, const char *name, RootLast *out, HBuf *link) {
+    if (op == ROOT_LSTAT) {
+        int64_t e;
+        do {
+            e = ergo_sys_newfstatat((int32_t)dirfd, name, &out->st, H_AT_SYMLINK_NOFOLLOW);
+        } while (e == -H_EINTR);
+        return e < 0 ? -e : 0;
+    }
+    if (op == ROOT_REMOVE) {
+        return root_removeat(dirfd, name);
+    }
+    if (op == ROOT_REMOVE_ALL) {
+        return root_remove_all_from(dirfd, name);
+    }
     if (op == ROOT_STAT) {
         int64_t e;
         do {
@@ -2565,11 +2722,46 @@ ErgoRootNames ergo_root_read_dir(void *h, const uint8_t *p, int64_t n) {
     return r;
 }
 
-/* Stat: the size and mode of the file at path below the root, links
-   followed (Root.Stat). */
-ErgoRootStat ergo_root_stat(void *h, const uint8_t *p, int64_t n) {
+/* Remove: the file, link or empty folder at path below the root, a link
+   that is its last element removed, never followed (Root.Remove). */
+ErgoHostDone ergo_root_remove(void *h, const uint8_t *p, int64_t n) {
     RootLast last = {-1, {0}};
-    int64_t w = root_walk((ErgoRoot *)h, p, n, ROOT_STAT, &last);
+    int64_t w = root_walk((ErgoRoot *)h, p, n, ROOT_REMOVE, &last);
+    ErgoHostDone r;
+    r.err = root_err(w);
+    r.reason = root_reason(w);
+    return r;
+}
+
+/* RemoveAll (Go's rootRemoveAll): final "/"s dropped, a path that is or
+   ends in "." EINVAL, then the walk to path's last element and
+   removeAllFrom there; nothing at path (ENOENT anywhere) is no failure. */
+ErgoHostDone ergo_root_remove_all(void *h, const uint8_t *p, int64_t n) {
+    while (n > 0 && p[n - 1] == '/') {
+        n--;
+    }
+    int64_t w;
+    if ((n == 1 && p[0] == '.') || (n >= 2 && p[n - 1] == '.' && p[n - 2] == '/')) {
+        w = H_EINVAL;
+    } else {
+        RootLast last = {-1, {0}};
+        w = root_walk((ErgoRoot *)h, p, n, ROOT_REMOVE_ALL, &last);
+        if (w == H_ENOENT) {
+            w = 0;
+        }
+    }
+    ErgoHostDone r;
+    r.err = root_err(w);
+    r.reason = root_reason(w);
+    return r;
+}
+
+/* Stat: the size and mode of the file at path below the root, links
+   followed (Root.Stat); with follow false a link that is the last element
+   is described itself (Root.Lstat). */
+ErgoRootStat ergo_root_stat(void *h, const uint8_t *p, int64_t n, bool follow) {
+    RootLast last = {-1, {0}};
+    int64_t w = root_walk((ErgoRoot *)h, p, n, follow ? ROOT_STAT : ROOT_LSTAT, &last);
     ErgoRootStat r;
     r.size = w == 0 ? last.st.size : 0;
     r.mode = w == 0 ? (int64_t)last.st.mode : 0;

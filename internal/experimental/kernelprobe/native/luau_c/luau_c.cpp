@@ -2091,7 +2091,9 @@ local yieldwait, startcall, take, cellkey, listing, jsontext = ...
 local Handle = {}
 local byCell = {}
 local function start(name, mode, ...)
-    local h = setmetatable({ n = startcall(name, mode, ...) }, Handle)
+    local n = startcall(name, mode, ...)
+    -- tool and call name the call when a restart finds it in flight (CallLost).
+    local h = setmetatable({ n = n, tool = name, call = "k" .. tostring(n) }, Handle)
     local key = cellkey()
     local list = byCell[key]
     if not list then
@@ -2138,7 +2140,14 @@ local function await(hs)
     end
 end
 local stillRunning
+-- A call in flight when the session saved comes back from the restore lost
+-- (done, lost): awaiting it fails at once with CallLost, never waits.
+local CallLost = { __tostring = function(e) return e.message end }
 local function valueOf(h)
+    if h.lost then
+        error(setmetatable({ name = "CallLost", call = h.call, tool = h.tool,
+            message = "CallLost: tools." .. tostring(h.tool) .. " (" .. tostring(h.call) .. ") was in flight when the session saved and cannot settle after a restart" }, CallLost), 0)
+    end
     if h.held then error(stillRunning(h.value), 0) end
     if not h.ok then error(h.value, 0) end
     return h.value
@@ -2555,6 +2564,9 @@ end)
 local dataHandles = {
     [CallHandle] = "call", [ShellHandle] = "shell", [SubagentHandle] = "subagent",
     call = CallHandle, shell = ShellHandle, subagent = SubagentHandle,
+    -- A tools.start handle (Handle) is stored by the encoder's own form
+    -- (SnapEncoder::wait); its tag only brings its metatable back.
+    wait = Handle,
 }
 do
     local nodes = { shell = shellNode, subagent = subagentNode }
@@ -2917,8 +2929,9 @@ struct SnapEncoder {
             lua_getref(L, handle_ref);
             bool handle = lua_rawequal(L, -1, -2) != 0;
             lua_pop(L, 2);
+            if (handle) return wait(idx, depth);
             if (!call) {
-                why = handle ? "live" : "unsupported";
+                why = "unsupported";
                 return false;
             }
         }
@@ -2963,6 +2976,100 @@ struct SnapEncoder {
         out += "],\"id\":" + std::to_string(id) + ",\"t\":\"table\"}";
         return true;
     }
+
+    // raw pushes t[key], raw, for the table at idx.
+    void raw(int idx, const char* key) {
+        lua_pushstring(L, key);
+        lua_rawget(L, idx);
+    }
+
+    // member writes one hash pair ["key",value] of the value at the top of
+    // the stack, which it pops; first is false after the first pair.
+    bool member(const char* key, bool& first, int depth) {
+        if (!first) out.push_back(',');
+        first = false;
+        out += "[\"";
+        out += key;
+        out += "\",";
+        bool ok = enc(-1, depth + 1);
+        lua_pop(L, 1);
+        out.push_back(']');
+        return ok;
+    }
+
+    // wait writes a tools.start handle (Handle) as a table tagged "wait"
+    // that holds its outcome, read without taking it: a settled call's done,
+    // ok, value and held (the value a held call failed with) from the handle
+    // or, when the runner has not taken it yet, from the session's results;
+    // a call still in flight is written lost, with its call and tool, so a
+    // restart fails its await with CallLost instead of waiting forever.
+    bool wait(int idx, int depth) {
+        const void* ptr = lua_topointer(L, idx);
+        auto seen = ids.find(ptr);
+        if (seen != ids.end()) {
+            out += "{\"id\":" + std::to_string(seen->second) + ",\"t\":\"ref\"}";
+            return true;
+        }
+        int id = static_cast<int>(ids.size()) + 1;
+        ids[ptr] = id;
+        kp_session* s = session_of(L);
+        raw(idx, "done");
+        bool done = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+        bool ok = false, held = false, lost = false, value = false;
+        if (done) {
+            raw(idx, "ok");
+            ok = lua_toboolean(L, -1) != 0;
+            raw(idx, "held");
+            held = lua_toboolean(L, -1) != 0;
+            raw(idx, "lost");
+            lost = lua_toboolean(L, -1) != 0;
+            lua_pop(L, 3);
+            if (!lost) {
+                raw(idx, "value");
+                value = true;
+            }
+        } else {
+            raw(idx, "n");
+            auto it = lua_type(L, -1) == LUA_TNUMBER ? s->results.find(static_cast<int64_t>(lua_tonumber(L, -1))) : s->results.end();
+            lua_pop(L, 1);
+            if (it == s->results.end()) {
+                lost = true;
+            } else {
+                ok = it->second.first;
+                held = s->held.count(it->first) > 0;
+                push_json(L, it->second.second);
+                value = true;
+            }
+        }
+        int v = lua_gettop(L);
+        out += "{\"array\":[],\"handle\":\"wait\",\"hash\":[";
+        bool first = true;
+        bool fine = true;
+        lua_pushboolean(L, 1);
+        fine = fine && member("done", first, depth);
+        lua_pushboolean(L, ok ? 1 : 0);
+        fine = fine && member("ok", first, depth);
+        lua_pushboolean(L, lost ? 1 : 0);
+        fine = fine && member("lost", first, depth);
+        if (held) {
+            lua_pushboolean(L, 1);
+            fine = fine && member("held", first, depth);
+        }
+        for (const char* key : {"call", "tool"}) {
+            if (!fine) break;
+            raw(idx, key);
+            if (lua_isnil(L, -1)) { lua_pop(L, 1); continue; }
+            fine = member(key, first, depth);
+        }
+        if (fine && value && !lua_isnil(L, v)) {
+            lua_pushvalue(L, v);
+            fine = member("value", first, depth);
+        }
+        if (value) lua_remove(L, v);
+        if (fine) out += "],\"id\":" + std::to_string(id) + ",\"t\":\"table\"}";
+        return fine;
+    }
 };
 
 bool snap_number_of(const JsonVal& v, double& out) {
@@ -2980,10 +3087,10 @@ bool snap_number_of(const JsonVal& v, double& out) {
 }
 
 // snap_handle_meta pushes the prelude metatable of a handle's tag ("call",
-// "shell" or "subagent") and answers true; an unknown tag pushes nothing and
+// "shell", "subagent" or "wait", a tools.start handle) and answers true; an unknown tag pushes nothing and
 // answers false, so a corrupt frame is skipped.
 bool snap_handle_meta(lua_State* L, const std::string& tag) {
-    if (tag != "call" && tag != "shell" && tag != "subagent") return false;
+    if (tag != "call" && tag != "shell" && tag != "subagent" && tag != "wait") return false;
     lua_getref(L, session_of(L)->data_handles_ref);
     if (!lua_istable(L, -1)) { lua_pop(L, 1); return false; }
     lua_pushlstring(L, tag.data(), tag.size());

@@ -443,6 +443,21 @@ github.com/cevr/ergo/runtime/v1.FSExchange	fs.LinkAndExchangeAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs.OwnershipAgreesWithGo
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	testing.SleepAdvancesExactly	ergo_timeline_new
 github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net.LoopbackAddressAgreesWithGo
+github.com/cevr/ergo/runtime/v1/net.Listener	net.TCPBodiesCarryBytesAsGo
+github.com/cevr/ergo/runtime/v1/net.Conn	net.TCPBodiesCarryBytesAsGo
+github.com/cevr/ergo/runtime/v1/net.NetListen	net.TCPBodiesCarryBytesAsGo
+github.com/cevr/ergo/runtime/v1/net.NetDial	net.TCPBodiesCarryBytesAsGo
+github.com/cevr/ergo/runtime/v1/net.NetHostSocket	net.TCPBodiesCarryBytesAsGo	ergo_net_socket
+github.com/cevr/ergo/runtime/v1/net.NetHostSetsockopt	net.TCPBodiesCarryBytesAsGo	ergo_net_setsockopt
+github.com/cevr/ergo/runtime/v1/net.NetHostBind	net.TCPBodiesCarryBytesAsGo	ergo_net_bind
+github.com/cevr/ergo/runtime/v1/net.NetHostListen	net.TCPBodiesCarryBytesAsGo	ergo_net_listen
+github.com/cevr/ergo/runtime/v1/net.NetHostAccept	net.TCPBodiesCarryBytesAsGo	ergo_net_accept
+github.com/cevr/ergo/runtime/v1/net.NetHostConnect	net.TCPBodiesCarryBytesAsGo	ergo_net_connect
+github.com/cevr/ergo/runtime/v1/net.NetHostRead	net.TCPBodiesCarryBytesAsGo	ergo_net_read
+github.com/cevr/ergo/runtime/v1/net.NetHostWrite	net.TCPBodiesCarryBytesAsGo	ergo_net_write
+github.com/cevr/ergo/runtime/v1/net.NetHostClose	net.TCPBodiesCarryBytesAsGo	ergo_net_close
+github.com/cevr/ergo/runtime/v1/net.NetHostSockname	net.TCPBodiesCarryBytesAsGo	ergo_net_sockname
+github.com/cevr/ergo/runtime/v1/net.NetHostPeername	net.TCPBodiesCarryBytesAsGo	ergo_net_peername
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http.DecodePathAgreesWithGo
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	signal.SignalNumberAgreesWithGo	ergo_signal_number
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_watch

@@ -6577,6 +6577,54 @@
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerHandlesStayLiveAfterARestart"
       ]
+    },
+    {
+      "name": "atlas-kernel-calllost-omitted-as-live",
+      "origin": "ATLAS-KERNEL-INFLIGHT-CALL-RESTORES-AS-CALLLOST",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "            if (handle) return wait(idx, depth);\n",
+      "to": "            if (handle) { why = \"live\"; return false; }\n",
+      "rule": "A snapshot stores a tools.start handle with its outcome or as lost, never omits it as live, so a restart has it again.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerInflightCallRestoresAsCallLost"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerInflightCallRestoresAsCallLost"
+      ]
+    },
+    {
+      "name": "atlas-kernel-calllost-awaits-forever-after-restore",
+      "origin": "ATLAS-KERNEL-INFLIGHT-CALL-RESTORES-AS-CALLLOST",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        lua_pushboolean(L, 1);\n        fine = fine && member(\"done\", first, depth);\n",
+      "to": "        lua_pushboolean(L, done ? 1 : 0);\n        fine = fine && member(\"done\", first, depth);\n",
+      "rule": "A restored call handle is done: a lost one fails its await at once with CallLost instead of waiting on a call the new worker never started.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerInflightCallRestoresAsCallLost"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerInflightCallRestoresAsCallLost"
+      ]
+    },
+    {
+      "name": "atlas-kernel-calllost-drops-settled-value",
+      "origin": "ATLAS-KERNEL-INFLIGHT-CALL-RESTORES-AS-CALLLOST",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        lua_pushboolean(L, lost ? 1 : 0);\n        fine = fine && member(\"lost\", first, depth);\n",
+      "to": "        lua_pushboolean(L, 1);\n        fine = fine && member(\"lost\", first, depth);\n",
+      "rule": "A call that settled before the snapshot comes back with its outcome, never as lost.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerInflightCallRestoresAsCallLost"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerInflightCallRestoresAsCallLost"
+      ]
     }
   ]
 }

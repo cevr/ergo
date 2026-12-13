@@ -11,7 +11,6 @@
 // one gate per node over one shared memory store, so a drawn partition
 // severs exactly one node's view of the fleet's bucket.
 
-import github.com/cevr/ergo/modules/objstore/memory
 import github.com/cevr/ergo/modules/objstore/objstore
 import sync
 
@@ -66,7 +65,3 @@ func List(g Gate, prefix string) []objstore.Key fails objstore.Unavailable {
 	}
 	try g.inner.List(prefix)
 }
-
-// fresh is the context objstore's laws run Gate under: an open gate on
-// an empty store, rebuilt for each run as package memory's fresh is.
-let fresh = context { objstore.Store: New(memory.New()), objstore.Objects: New(memory.New()) }

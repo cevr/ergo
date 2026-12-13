@@ -1,0 +1,6 @@
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+
+// fresh is the context objstore's laws run Gate under: an open gate on
+// an empty store, rebuilt for each run as package memory's fresh is.
+let fresh = context { objstore.Store: New(memory.New()), objstore.Objects: New(memory.New()) }

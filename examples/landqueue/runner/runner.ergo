@@ -1,7 +1,5 @@
 import exec
 import fs
-import fstest
-import landqueue/memory
 import landqueue/queue
 import option
 import strconv
@@ -109,21 +107,4 @@ func admitted(r SlotRunner, slots []int) Admitted fails queue.GitFailed {
 			r.sched.Sleep(r.poll)
 		}
 	}
-}
-
-// scripted is the runner over exec's Script, a memory disk whose load is
-// under the gate, and a memory lock: queue.BoundedRunner's laws run on it.
-let scripted = context {
-	queue.BoundedRunner: NewSlotRunner(exec.Script{Results: Map[string, exec.Result]{}}, quiet(), memory.NewLock("lq"), time.NewManual(0), "/gate", 1s, Map[string, string]{}, 0s),
-}
-
-func quiet() fstest.Memory {
-	let disk = fstest.NewMemory()
-	disk.MkdirAll("/proc") catch {
-	case _:
-	}
-	disk.WriteFile(LoadAvgPath, "0.52 0.48 0.40 1/900 4242\n") catch {
-	case _:
-	}
-	disk
 }
