@@ -80,46 +80,80 @@ type Server {
 	boundAddr sync.Ref[string],
 	httpGen   sync.Ref[int],
 	httpReady queue.Queue[int],
-	gate      startGate,
+	gate      option.Option[startHold],
 }
 
-// startGate is passed by each start of the writer (hub false) or the hub
-// (hub true), and told by the listener before it waits on one of them.
-// The server's own gate (openGate) passes at once and is told nothing; a
-// test's holds a start, to show the listener opens only after it.
-type startGate {
-	// Begin returns when this start of the writer or the hub may run.
-	Begin(hub bool),
+// gateEvent is what a startHold saw, in the order it saw it: the held
+// start reached (gateHeld), the listener about to wait on the held one's
+// closed latch (gateWaiting) or on an open latch while the held one has
+// not run (gateEarly), and the listener's generation the law waits for
+// (gateListened).
+type gateEvent = gateHeld{} | gateWaiting{} | gateEarly{} | gateListened{}
 
-	// Awaiting is told the latch the listener is about to wait on: the
-	// one the writer's or the hub's current incarnation opens once it
-	// runs. It never waits.
-	Awaiting(hub bool, up sync.Latch),
+// startHold is concrete data, carried by a Server as
+// option.Option[startHold] (option.None in production, where every start
+// runs at once). A test arms it for the writer (hub false) or the hub
+// (hub true): the next start of that one is held at gateBegin until
+// release opens, and gateAwaiting reports the listener's waits on that
+// one from arming on. It holds no function or closure field, so it stays
+// Send-safe across task.Spawn.
+type startHold {
+	hub     bool,
+	armed   sync.Ref[bool],
+	watch   sync.Ref[bool],
+	release sync.Latch,
+	entered sync.Latch,
+	events  queue.Queue[gateEvent],
+}
 
-	// AwaitingNeverWaits: told of an open or a closed latch, the gate
-	// returns at once and leaves the latch as it was.
-	law AwaitingNeverWaits(hub bool, open bool) {
-		let up = sync.NewLatch()
-		if open {
-			let _ = sync.Open(up)
+func offerGateEvent(h startHold, ev gateEvent) {
+	h.events.Offer(ev) catch {
+	case queue.Full, queue.Closed:
+	}
+}
+
+// gateBegin returns when this start of the writer (hub false) or the hub
+// (hub true) may run: at once unless a test armed a matching startHold,
+// whose held start is entered and then waits for release.
+func gateBegin(s Server, hub bool) {
+	match s.gate {
+	case option.Some[startHold] as h:
+		let gh = h.Value
+		if hub == gh.hub {
+			let hold = sync.Modify(gh.armed, func(armed bool) (bool, bool) { (armed, false) })
+			if hold {
+				offerGateEvent(gh, gateHeld)
+				let _ = sync.Open(gh.entered)
+				sync.Await(gh.release)
+			}
 		}
-		Awaiting(hub, up)
-		sync.IsOpen(up) == open
-	},
+	case option.None:
+	}
 }
 
-// openGate is the server's startGate: every start runs at once.
-type openGate {} implements startGate
-
-func Begin(_ openGate, _ bool) {}
-
-func Awaiting(_ openGate, _ bool, _ sync.Latch) {}
+// gateAwaiting tells a matching armed startHold the latch the listener is
+// about to wait on: the one the writer's or the hub's current incarnation
+// opens once it runs. It never waits and leaves the latch as it was.
+func gateAwaiting(s Server, hub bool, up sync.Latch) {
+	match s.gate {
+	case option.Some[startHold] as h:
+		let gh = h.Value
+		if hub == gh.hub && gh.watch.Get() && !sync.IsOpen(gh.release) {
+			if sync.IsOpen(up) {
+				offerGateEvent(gh, gateEarly)
+			} else {
+				offerGateEvent(gh, gateWaiting)
+			}
+		}
+	case option.None:
+	}
+}
 
 // awaitUp returns once the current incarnation of the writer (hub false)
 // or the hub (hub true) runs.
 func awaitUp(s Server, hub bool) {
 	let up = if hub { hubUp(s.hub) } else { writerUp(s.writer) }
-	s.gate.Awaiting(hub, up)
+	gateAwaiting(s, hub, up)
 	sync.Await(up)
 }
 
@@ -139,7 +173,7 @@ func NewServer(cfg Config, store board.Store, ident identity.Identity, clock tim
 		boundAddr: sync.NewRef(""),
 		httpGen:   sync.NewRef(0),
 		httpReady: queue.New[int](32),
-		gate:      openGate,
+		gate:      option.None,
 	}
 }
 
@@ -338,7 +372,7 @@ func Serve(
 
 	let members = []func() fails ServeError needs time.Scheduler | time.Clock{
 		func() fails ServeError needs time.Scheduler | time.Clock {
-			s.gate.Begin(false)
+			gateBegin(s, false)
 			let t = task.Go() {
 				RunWriter(s.writer, sync.NewLatch())
 				0
@@ -346,7 +380,7 @@ func Serve(
 			let _ = t.Wait()
 		},
 		func() fails ServeError needs time.Scheduler | time.Clock {
-			s.gate.Begin(true)
+			gateBegin(s, true)
 			let t = task.Go() {
 				RunWaitHub(s.hub, sync.NewLatch())
 				0
