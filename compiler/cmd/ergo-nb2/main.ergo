@@ -277,12 +277,7 @@ func runTest(args []string, workDir string, home Home) int needs fs.Files | io.S
 		reported(c)
 		return 1
 	}
-	let prog = testProgram(c, targets, workDir) catch {
-	case laws.LoadError as e:
-		io.Stderr.Eprintln("ergo-nb2 test: " + e.Why)
-		return 1
-	}
-	let run = backend.Backend.Test(prog, c.Root, readExterns(c.StdDir), filter, NativeRunner) catch {
+	let run = backend.Backend.Test(testProgram(c, targets, workDir), c.Root, readExterns(c.StdDir), filter, NativeRunner) catch {
 	case backend.Refused as r:
 		io.Stderr.Eprintln("ergo-nb2 test: " + r.Why)
 		return 1
@@ -295,9 +290,15 @@ func runTest(args []string, workDir string, home Home) int needs fs.Files | io.S
 // alike: the one laws.LoadPackages loads for the targets, as nb2 test and
 // the law tier load it. It holds the std packages a lowering reaches
 // without an import (strconv for a quoted assert operand, slices), which
-// the check's program c, the import closure alone, lacks.
-func testProgram(c checked, targets []string, workDir string) load.Program fails laws.LoadError needs fs.Files | modcheck.Expander {
-	let loaded = try laws.LoadPackages(workDir, c.StdDir, if targets.Len() == 0 { []string{"."} } else { targets })
+// the check's program c, the import closure alone, lacks. A load that
+// fails after the check passed (std's native.externs does not parse, an
+// embed call names no file) leaves c's program, so the runner reports the
+// refusal as it always did (Judge: "native.externs: ...").
+func testProgram(c checked, targets []string, workDir string) load.Program needs fs.Files | modcheck.Expander {
+	let loaded = laws.LoadPackages(workDir, c.StdDir, if targets.Len() == 0 { []string{"."} } else { targets }) catch {
+	case laws.LoadError:
+		return c.Program
+	}
 	loaded.Program
 }
 
