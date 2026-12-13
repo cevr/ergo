@@ -576,7 +576,9 @@ func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mu
 	let rev = modcheck.Revision(modcheck.ProgramFiles(slices.FlatMap(filesOf, func(ps []string) []modcheck.ProgramFile {
 		slices.Transform(ps, func(p string) modcheck.ProgramFile {
 			let s = (*srcs)[maps.GetOr(at, p, 0)]
-			modcheck.ProgramFileOf(p, if s.Text != "" { s.Text } else {
+			modcheck.ProgramFileOf(p, if s.Text != "" {
+				s.Text
+			} else {
 				fs.Files.ReadFile(p) catch { case _: "" }
 			}, s.Facts.Imports)
 		})
