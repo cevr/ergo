@@ -86,7 +86,7 @@
       "origin": "WORK-GC-EMPTY-CLONEFAILED",
       "file": "modules/work/system/trees.ergo",
       "from": "Reason: \"\\(executable(t, name)) for \\(path): exit status \\(status): \\(out)\\(note)\"",
-      "to": "Reason: strings.TrimSpace(r.Stderr)",
+      "to": "Reason: \"exit status \\(status): \\(out)\\(note)\"",
       "rule": "DiscardNamesTheFailedCommand requires status, command path, workspace path and stderr or no output in a helper failure.",
       "anchor": {
         "tests": [
@@ -649,7 +649,7 @@
       "origin": "wf10/semws WS1",
       "file": "modules/work/work/api.ergo",
       "from": "lines = lines.Append(strings.ReplaceAll(line, \"{workspace}\", w.Path))",
-      "to": "lines = lines.Append(strings.ReplaceAll(line, \"{workspace}\", w.Path[0:0] + \"{workspace}\"))",
+      "to": "lines = lines.Append(strings.ReplaceAll(line, \"{workspace}\", w.Path[0:0]+\"{workspace}\"))",
       "rule": "env names the workspace's folder: the env case.",
       "anchor": {
         "tests": [
@@ -1933,7 +1933,7 @@
       "origin": "wf10/semws WG6a",
       "file": "modules/work/work/rift.ergo",
       "from": "\t\ttry put(t, w)\n\t\tadopted = adopted.Append(w)",
-      "to": "\t\ttry put(t, w)\n\t\tt.writes.WriteFile(c.Path + \"/.work-id\", w.Id) catch {\n\t\tcase _:\n\t\t}\n\t\tadopted = adopted.Append(w)",
+      "to": "\t\ttry put(t, w)\n\t\tt.writes.WriteFile(c.Path+\"/.work-id\", w.Id) catch {\n\t\tcase _:\n\t\t}\n\t\tadopted = adopted.Append(w)",
       "rule": "adopt-rift writes no file of an adopted tree (memory's AdoptRiftKeepsTheTree: each copy's folder holds what it held).",
       "anchor": {
         "tests": [
@@ -2253,7 +2253,7 @@
       "origin": "wf10/semws WG3a",
       "file": "modules/work/work/language.ergo",
       "from": "import maps\nimport option\nimport slices\nimport strings\n",
-      "to": "import maps\nimport slices\nimport strings\nimport code\n",
+      "to": "import code\nimport maps\nimport option\nimport slices\nimport strings\n\nlet WorkCoreSeamProbe = code.ApiText([]code.Contract{})\n",
       "rule": "The core reads a language only through the seam: no code import in modules/work/work (internal/residue TestWorkCoreReadsNoLanguage counts 0).",
       "anchor": {
         "tests": [
@@ -2413,7 +2413,7 @@
       "origin": "wf10/semws WG4",
       "file": "modules/work/work/units.ergo",
       "from": "\t\t\torder = placed(order, after, u.Key, func(k string) bool { b.Get(k) == option.None && t.Get(k) == option.None })",
-      "to": "\t\t\torder = placed(order, option.Some[string]{Value: textOf(after) + \" none\"}, u.Key, func(k string) bool { b.Get(k) == option.None && t.Get(k) == option.None })",
+      "to": "\t\t\torder = placed(order, option.Some[string]{Value: option.GetOr(after, \"\") + \" none\"}, u.Key, func(k string) bool { b.Get(k) == option.None && t.Get(k) == option.None })",
       "rule": "A unit theirs added goes after the unit before it in theirs (memory's UnitsMergeIsTheReference keeps theirs' order).",
       "anchor": {
         "tests": [
@@ -3490,7 +3490,7 @@
       "origin": "wf10/semws M0",
       "file": "modules/work/work/merge.ergo",
       "from": "\t\tif !slices.Contains(out, l.Pattern) && slices.IndexFunc(files, func(p string) bool { Matches(l.Pattern, p) }) < 0 {\n",
-      "to": "\t\tif false {\n",
+      "to": "\t\tif false && !slices.Contains(out, l.Pattern) && slices.IndexFunc(files, func(p string) bool { Matches(l.Pattern, p) }) < 0 {\n",
       "rule": "A merge line that takes no file is named (memory's DoctorSeesAnUnregisteredDriver, gone).",
       "anchor": {
         "tests": [
@@ -3750,7 +3750,7 @@
       "origin": "wf10/semws M1",
       "file": "modules/work/work/merge.ergo",
       "from": "\tif strings.HasPrefix(text, \"<<<<<<<\") || strings.Contains(text, \"\\n<<<<<<<\") {\n",
-      "to": "\tif false {\n",
+      "to": "\tif false && (strings.HasPrefix(text, \"<<<<<<<\") || strings.Contains(text, \"\\n<<<<<<<\")) {\n",
       "rule": "A driver that ends with status 0 and leaves a conflict marker is withdrawn (law CandidateNeverWorseThanGit).",
       "anchor": {
         "tests": [
@@ -3943,7 +3943,7 @@
       "origin": "wf10/semws M2",
       "file": "modules/work/work/api.ergo",
       "from": "\ttry t.vcs.SetNote(w.Parent, held, record)\n",
-      "to": "\ttry t.vcs.SetNote(w.Parent, \"refs/heads/\" + branch, record)\n",
+      "to": "\ttry t.vcs.SetNote(w.Parent, \"refs/heads/\"+branch, record)\n",
       "rule": "The record is the note of the tip commit, not of the branch name (ReadyWritesTheRecord reads it by the tip).",
       "anchor": {
         "tests": [
