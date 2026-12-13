@@ -39,7 +39,7 @@
       "origin": "wf10 1BRC",
       "file": "examples/station-stats/weather/summary.ergo",
       "from": "total[name] = Merge(had, StatsOf(s))",
-      "to": "total[name] = StatsOf(s)",
+      "to": "let _ = had\n\t\t\t\ttotal[name] = StatsOf(s)",
       "rule": "A station's Stats is the Merge of its Stats in every chunk.",
       "killers": [
         "examples/station-stats/weather:law:SummarizeMatchesReference"
