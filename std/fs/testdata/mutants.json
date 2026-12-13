@@ -420,6 +420,18 @@
       "killers": [
         "std/fstest:law:WalkIsTheRecursiveWalk"
       ]
+    },
+    {
+      "name": "fs-linker-writes-a-file",
+      "origin": "wf10 STD-FS-LINKER-HAS-A-LAW",
+      "file": "std/fs/trees.ergo",
+      "decl": "plant",
+      "from": "\ttry Symlink(l.h, target, path)",
+      "to": "\ttry WriteFile(l.h, path, target)",
+      "rule": "A plant makes a symbolic link at path whose target is target (Symlink), never a regular file: a new entry asked for through path lands where target names. (law linker.PlantMakesALink.)",
+      "killers": [
+        "std/fs:law:linker.PlantMakesALink"
+      ]
     }
   ]
 }

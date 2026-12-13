@@ -64,9 +64,37 @@ test WalkDoesNotFollowALink {
 // binds one already made.
 type linker {
 	plant(target string, path string) fails NotFound | Denied | Failed,
+
+	// PlantMakesALink: in a folder of its case's own, after
+	// plant(target, path) succeeds, path is a symbolic link: the target
+	// "." is the link's own folder, so a new entry the link is asked for
+	// (path + "/in") lands at the folder's root, its name is taken
+	// there, and a second link at that name is refused. A plant that
+	// makes a regular file instead of a link refuses the entry through
+	// path ("not a directory"), and this law fails. A member law calls
+	// only the operations of its own type, so the link shows through a
+	// path into it and not through Lstat. The law writes only in its
+	// case's folder and holds no host path.
+	law PlantMakesALink(k int) {
+		let n = ((k % 4) + 4) % 4
+		let path = "l\(n)"
+		try plant(".", path)
+		try plant("x", path+"/in")
+		let mut refused = false
+		plant("y", "in") catch {
+		case Failed as f:
+			refused = f.Reason == "file exists"
+		case NotFound, Denied:
+		}
+		refused
+	},
 }
 
 type plantHost { h Host } implements linker
+
+// newPlantHost is the plantHost of a test's folder: only a context that
+// needs TestAmbient builds one.
+func newPlantHost() plantHost needs TestAmbient { plantHost{h: NewTestHost()} }
 
 func plant(l plantHost, target string, path string) fails NotFound | Denied | Failed {
 	try Symlink(l.h, target, path)
@@ -75,7 +103,7 @@ func plant(l plantHost, target string, path string) fails NotFound | Denied | Fa
 let onLinkDisk = context needs TestAmbient {
 	Files:  NewTestHost(),
 	Writes: NewTestHost(),
-	linker: plantHost{h: NewTestHost()},
+	linker: newPlantHost(),
 }
 
 // WalkListsALinkOnce: a walk lists a symbolic link and does not go
