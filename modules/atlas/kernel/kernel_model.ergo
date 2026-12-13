@@ -1,4 +1,5 @@
 import github.com/cevr/ergo/modules/atlas/handle
+import slices
 
 // KernelCellPhase represents the execution phase of a modeled code cell. A
 // cell is a task from its first step: CellRunning while its turn holds it,
@@ -448,4 +449,585 @@ type CellTaskLifecycle machine[TaskModelState, TaskModelAction] {
 
 	law RestartedTaskEndsToldOnce sometimes tWitnessRestartedTaskEnds,
 	law CancelEndsAStartedChild sometimes tWitnessCancelEndsChild,
+}
+
+// ── CellContinuation: a cell ends at its top level ──
+//
+// The model of mods/kernel/CellContinuation.tla (cevr/mods, branch
+// kernel/psycho-cell-ends-at-top-level): a cell answers when its top level
+// ends; the work it started and did not await runs on as the session's
+// continuation (one per cell that left work), with no cell open. Its end
+// wakes the session once ("continued" with outcome succeeded | failed after
+// End, cut after Cut, the host's "stop"); a worker stop loses by name each
+// continuation the snapshot does not hold (the host's outcome "lost"); a new
+// worker restores the rest. Waiting on calls and timers alone is "resting":
+// it is never compute.
+//
+// The scope is the TLA's CellContinuation.cfg: two continuations (Conts =
+// {1, 2}, here the indices 0 and 1), MaxLive = 1, Bound = 1, MaxGen = 2.
+//
+// One rule departs from the TLA text (:225, settled with the Mac root on
+// 2026-12-13): no call is issued again across a restart, as
+// CellTaskLifecycle's HostGetsEachCallOnce requires. A call the host still
+// holds hands its answer to the restored continuation; a restored
+// continuation whose call died ends as lost by name at Start.
+//
+// The faults are the TLA's mutants; each refuting machine below runs the step
+// with one fault, and its law shows the invariant it breaks (the TLA cfg's
+// expect: line).
+
+// CcFault is the design or one TLA mutant.
+type CcFault = CcSound{} | CcHold{} | CcCountWaiting{} | CcOutputToCell{} | CcSilentCrash{} | CcNoLostOnRestore{} | CcReviveEnded{} | CcResumeBeforeStop{} | CcRearmTwice{}
+
+// CcPhase is a continuation's state: CcNone before its cell left work, then
+// waiting on a call (resting) or running; it ends done, cut or lost, or is
+// refused by name at its start past the live bound.
+type CcPhase = CcNone{} | CcWaiting{} | CcRunning{} | CcDone{} | CcCut{} | CcLost{} | CcRefused{}
+
+// CcCall is the call a continuation waits on; calls are the host's and run on
+// while the worker is down. CcDead: it died with a stopped worker.
+type CcCall = CcNoCall{} | CcInflight{} | CcSettled{} | CcDead{}
+
+// CcCell is the open cell: idle, running its top level, or (fault hold only)
+// held open on a call it did not await.
+type CcCell = CcIdle{} | CcTop{} | CcHeld{}
+
+// CcRefusal is where the live bound refused work, if it did.
+type CcRefusal = CcNotRefused{} | CcRefusedAtStart{} | CcRefusedAtRestore{}
+
+// CcCont is one continuation. Home is the worker generation it lives in (-1
+// before it starts); Snap, whether the last save holds it; CutWhile, what it
+// was doing when cut (CcNone if never cut); OldCopy, whether a stopped
+// worker still runs it (fault resumeBeforeStop); Restored, a ghost: a Start
+// brought it back.
+type CcCont {
+	St       CcPhase,
+	Call     CcCall,
+	Home     int,
+	Snap     bool,
+	Wakes    int,
+	Compute  int,
+	CutWhile CcPhase,
+	Named    bool,
+	OldCopy  bool,
+	Restored bool,
+}
+
+// CcWorld is the session: the worker is up at generation Gen; Awaiting is the
+// continuation the open cell awaits (-1: none); Next, the continuation the
+// next cell that leaves work makes; Timers, the pending timers armed;
+// StrayOut, a continuation's output landed in the open cell.
+type CcWorld {
+	Up        bool,
+	Gen       int,
+	Cell      CcCell,
+	Awaiting  int,
+	Next      int,
+	Conts     []CcCont,
+	Timers    int,
+	RefusedAt CcRefusal,
+	StrayOut  bool,
+}
+
+// CcAct is the steps, each atomic in the design. A step of one continuation
+// is one signal per continuation (1 and 2), so fairness is per continuation
+// as in the TLA's Spec. CcStopKeep..CcStopKillBoth are the worker's stop with
+// the calls in flight that die with it (the TLA's \E dies).
+type CcAct = CcOpenCell{} | CcAwait1{} | CcAwait2{} | CcAwaitEnds{} | CcEndTopClean{} | CcEndTopLeaving{} | CcRelease{} | CcSettle1{} | CcSettle2{} | CcResume1{} | CcResume2{} | CcWrite1{} | CcWrite2{} | CcAgain1{} | CcAgain2{} | CcEnd1{} | CcEnd2{} | CcTick1{} | CcTick2{} | CcCut1{} | CcCut2{} | CcSave{} | CcStopKeep{} | CcStopKill1{} | CcStopKill2{} | CcStopKillBoth{} | CcOldDies{} | CcStart{}
+
+let ccConts = 2
+let ccMaxLive = 1
+let ccBound = 1
+let ccMaxGen = 2
+
+// ccLimit is the pending timers' bound: one per live continuation.
+func ccLimit() int { ccMaxLive }
+
+func ccStart() CcWorld {
+	let c = CcCont{St: CcNone, Call: CcNoCall, Home: -1, Snap: false, Wakes: 0, Compute: 0, CutWhile: CcNone, Named: false, OldCopy: false, Restored: false}
+	CcWorld{Up: true, Gen: 0, Cell: CcIdle, Awaiting: -1, Next: 0, Conts: []CcCont{c, c}, Timers: 0, RefusedAt: CcNotRefused, StrayOut: false}
+}
+
+func ccLive(c CcCont) bool { c.St == CcWaiting || c.St == CcRunning }
+
+func ccEnded(c CcCont) bool { c.St == CcDone || c.St == CcCut || c.St == CcLost }
+
+// ccHere: the continuation lives in the running worker.
+func ccHere(w CcWorld, c CcCont) bool { w.Up && c.Home == w.Gen }
+
+func ccLiveCount(w CcWorld) int {
+	let mut n = 0
+	for k in 0..ccConts {
+		if ccLive(w.Conts[k]) {
+			n = n + 1
+		}
+	}
+	n
+}
+
+func ccSet(w CcWorld, i int, c CcCont) Option[CcWorld] {
+	Some[CcWorld]{Value: CcWorld{..w, Conts: slices.With(w.Conts, i, c)}}
+}
+
+// ccEndTopLeaving: the top level ends with a call it did not await: a
+// continuation waiting on it, or past the live bound a refusal by name in
+// the cell's answer.
+func ccEndTopLeaving(f CcFault, w CcWorld) Option[CcWorld] {
+	if !w.Up || w.Cell != CcTop || w.Awaiting >= 0 || w.Next >= ccConts {
+		return None
+	}
+	let c = w.Conts[w.Next]
+	if ccLiveCount(w) < ccMaxLive && w.Timers < ccLimit() {
+		let cell CcCell = if f == CcHold { CcHeld } else { CcIdle }
+		let n = CcCont{..c, St: CcWaiting, Call: CcInflight, Home: w.Gen}
+		return ccSet(CcWorld{..w, Cell: cell, Next: w.Next + 1, Timers: w.Timers + 1}, w.Next, n)
+	}
+	let r = CcCont{..c, St: CcRefused, Named: true}
+	ccSet(CcWorld{..w, Cell: CcIdle, Next: w.Next + 1, RefusedAt: CcRefusedAtStart}, w.Next, r)
+}
+
+// ccRelease (fault hold): the held cell answers once the work it left settled.
+func ccRelease(w CcWorld) Option[CcWorld] {
+	let mut open = false
+	for k in 0..ccConts {
+		open = open || (ccLive(w.Conts[k]) && w.Conts[k].Call == CcInflight)
+	}
+	if w.Cell != CcHeld || open {
+		return None
+	}
+	Some[CcWorld]{Value: CcWorld{..w, Cell: CcIdle}}
+}
+
+func ccAwait(w CcWorld, i int) Option[CcWorld] {
+	if !w.Up || w.Cell != CcTop || w.Awaiting >= 0 || !ccLive(w.Conts[i]) {
+		return None
+	}
+	Some[CcWorld]{Value: CcWorld{..w, Awaiting: i}}
+}
+
+func ccSettle(w CcWorld, i int) Option[CcWorld] {
+	let c = w.Conts[i]
+	if c.Call != CcInflight {
+		return None
+	}
+	ccSet(w, i, CcCont{..c, Call: CcSettled})
+}
+
+func ccResume(w CcWorld, i int) Option[CcWorld] {
+	let c = w.Conts[i]
+	if !ccHere(w, c) || c.St != CcWaiting || c.Call != CcSettled {
+		return None
+	}
+	ccSet(w, i, CcCont{..c, St: CcRunning, Call: CcNoCall})
+}
+
+// ccWrite: a running continuation writes output; its wake owns it (fault
+// outputToCell: it lands in the open cell).
+func ccWrite(f CcFault, w CcWorld, i int) Option[CcWorld] {
+	let c = w.Conts[i]
+	if !ccHere(w, c) || c.St != CcRunning || w.StrayOut {
+		return None
+	}
+	Some[CcWorld]{Value: CcWorld{..w, StrayOut: f == CcOutputToCell && w.Cell == CcTop}}
+}
+
+func ccAgain(w CcWorld, i int) Option[CcWorld] {
+	let c = w.Conts[i]
+	if !ccHere(w, c) || c.St != CcRunning || c.Compute >= ccBound {
+		return None
+	}
+	ccSet(w, i, CcCont{..c, Compute: c.Compute + 1, St: CcWaiting, Call: CcInflight})
+}
+
+// ccEnd: a running continuation ends; the host hears it and wakes the
+// session once ("continued", succeeded or failed).
+func ccEnd(w CcWorld, i int) Option[CcWorld] {
+	let c = w.Conts[i]
+	if !ccHere(w, c) || c.St != CcRunning {
+		return None
+	}
+	ccSet(CcWorld{..w, Timers: w.Timers - 1}, i, CcCont{..c, St: CcDone, Wakes: c.Wakes + 1})
+}
+
+// ccTick (fault countWaiting): waiting counts as compute.
+func ccTick(f CcFault, w CcWorld, i int) Option[CcWorld] {
+	let c = w.Conts[i]
+	if f != CcCountWaiting || !ccHere(w, c) || c.St != CcWaiting || c.Compute >= ccBound {
+		return None
+	}
+	ccSet(w, i, CcCont{..c, Compute: c.Compute + 1})
+}
+
+// ccCut: a continuation at the compute bound is stopped by name ("stop",
+// then "continued" with outcome cut) and wakes.
+func ccCut(f CcFault, w CcWorld, i int) Option[CcWorld] {
+	let c = w.Conts[i]
+	let cuttable = c.St == CcRunning || (f == CcCountWaiting && c.St == CcWaiting)
+	if !ccHere(w, c) || c.Compute != ccBound || !cuttable {
+		return None
+	}
+	let n = CcCont{..c, St: CcCut, CutWhile: c.St, Named: true, Wakes: c.Wakes + 1, Call: CcNoCall}
+	ccSet(CcWorld{..w, Timers: w.Timers - 1}, i, n)
+}
+
+// ccSave suspends the session to a snapshot at a moment no continuation
+// computes.
+func ccSave(w CcWorld) Option[CcWorld] {
+	let mut running = false
+	for k in 0..ccConts {
+		running = running || w.Conts[k].St == CcRunning
+	}
+	if !w.Up || running {
+		return None
+	}
+	let mut cs = w.Conts
+	for k in 0..ccConts {
+		cs = slices.With(cs, k, CcCont{..cs[k], Snap: ccLive(cs[k])})
+	}
+	Some[CcWorld]{Value: CcWorld{..w, Conts: cs}}
+}
+
+// ccStop: the worker stops; the open cell goes with it. The calls in flight
+// that kill names die; the host keeps the rest. A live continuation the
+// snapshot lacks is lost by name and wakes (fault silentCrash: dropped
+// unsaid).
+func ccStop(f CcFault, w CcWorld, kill []bool) Option[CcWorld] {
+	if !w.Up {
+		return None
+	}
+	let mut cs = w.Conts
+	for k in 0..ccConts {
+		let c = cs[k]
+		let call CcCall = if kill[k] && c.Call == CcInflight { CcDead } else { c.Call }
+		let dropped = ccLive(c) && !c.Snap && f != CcSilentCrash
+		let st CcPhase = if dropped { CcLost } else { c.St }
+		let wakes = if dropped { c.Wakes + 1 } else { c.Wakes }
+		cs = slices.With(cs, k, CcCont{..c, Call: call, St: st, Named: c.Named || dropped, Wakes: wakes, OldCopy: f == CcResumeBeforeStop && ccLive(c)})
+	}
+	Some[CcWorld]{Value: CcWorld{..w, Conts: cs, Up: false, Cell: CcIdle, Awaiting: -1, Timers: 0}}
+}
+
+func ccOldDies(w CcWorld) Option[CcWorld] {
+	let mut any = false
+	let mut cs = w.Conts
+	for k in 0..ccConts {
+		any = any || cs[k].OldCopy
+		cs = slices.With(cs, k, CcCont{..cs[k], OldCopy: false})
+	}
+	if !any {
+		return None
+	}
+	Some[CcWorld]{Value: CcWorld{..w, Conts: cs}}
+}
+
+// ccStart: a new worker restores the snapshot. Back: each saved continuation
+// the host has not seen end (fault reviveEnded: every saved one). One whose
+// call died is lost by name and wakes (fault noLostOnRestore: it waits on
+// the dead call); no call is issued again (HostGetsEachCallOnce).
+func ccStartWorker(f CcFault, w CcWorld) Option[CcWorld] {
+	let mut old = false
+	for k in 0..ccConts {
+		old = old || w.Conts[k].OldCopy
+	}
+	if w.Up || w.Gen >= ccMaxGen || (old && f != CcResumeBeforeStop) {
+		return None
+	}
+	let mut cs = w.Conts
+	let mut back = 0
+	let mut lost = 0
+	for k in 0..ccConts {
+		let c = cs[k]
+		if c.Snap && (ccLive(c) || (f == CcReviveEnded && ccEnded(c))) {
+			back = back + 1
+			if c.Call == CcDead && f != CcNoLostOnRestore {
+				lost = lost + 1
+				cs = slices.With(cs, k, CcCont{..c, St: CcLost, Call: CcNoCall, Named: true, Wakes: c.Wakes + 1, Home: w.Gen + 1})
+			} else {
+				let call CcCall = if c.Call == CcNoCall { CcSettled } else { c.Call }
+				cs = slices.With(cs, k, CcCont{..c, St: CcWaiting, Call: call, Home: w.Gen + 1, Restored: true})
+			}
+		}
+	}
+	let armed = if f == CcRearmTwice { 2 * back } else { back }
+	let refused = armed > ccLimit()
+	let timers = if refused { ccLimit() } else { armed }
+	let at CcRefusal = if refused { CcRefusedAtRestore } else { w.RefusedAt }
+	Some[CcWorld]{Value: CcWorld{..w, Conts: cs, Timers: timers - lost, RefusedAt: at, Up: true, Gen: w.Gen + 1}}
+}
+
+func ccNext(f CcFault, w CcWorld, a CcAct) Option[CcWorld] {
+	match a {
+	case CcOpenCell:
+		if w.Up && w.Cell == CcIdle { Some[CcWorld]{Value: CcWorld{..w, Cell: CcTop}} } else { None }
+	case CcAwait1:
+		ccAwait(w, 0)
+	case CcAwait2:
+		ccAwait(w, 1)
+	case CcAwaitEnds:
+		if w.Awaiting >= 0 && !ccLive(w.Conts[w.Awaiting]) { Some[CcWorld]{Value: CcWorld{..w, Awaiting: -1}} } else { None }
+	case CcEndTopClean:
+		if w.Up && w.Cell == CcTop && w.Awaiting < 0 { Some[CcWorld]{Value: CcWorld{..w, Cell: CcIdle}} } else { None }
+	case CcEndTopLeaving:
+		ccEndTopLeaving(f, w)
+	case CcRelease:
+		ccRelease(w)
+	case CcSettle1:
+		ccSettle(w, 0)
+	case CcSettle2:
+		ccSettle(w, 1)
+	case CcResume1:
+		ccResume(w, 0)
+	case CcResume2:
+		ccResume(w, 1)
+	case CcWrite1:
+		ccWrite(f, w, 0)
+	case CcWrite2:
+		ccWrite(f, w, 1)
+	case CcAgain1:
+		ccAgain(w, 0)
+	case CcAgain2:
+		ccAgain(w, 1)
+	case CcEnd1:
+		ccEnd(w, 0)
+	case CcEnd2:
+		ccEnd(w, 1)
+	case CcTick1:
+		ccTick(f, w, 0)
+	case CcTick2:
+		ccTick(f, w, 1)
+	case CcCut1:
+		ccCut(f, w, 0)
+	case CcCut2:
+		ccCut(f, w, 1)
+	case CcSave:
+		ccSave(w)
+	case CcStopKeep:
+		ccStop(f, w, []bool{false, false})
+	case CcStopKill1:
+		ccStop(f, w, []bool{true, false})
+	case CcStopKill2:
+		ccStop(f, w, []bool{false, true})
+	case CcStopKillBoth:
+		ccStop(f, w, []bool{true, true})
+	case CcOldDies:
+		ccOldDies(w)
+	case CcStart:
+		ccStartWorker(f, w)
+	}
+}
+
+func ccStep(f CcFault, w CcWorld, a CcAct) Decision[CcWorld, int] {
+	match ccNext(f, w, a) {
+	case None:
+		Ignore
+	case Some[CcWorld] as n:
+		Enter[CcWorld]{Next: n.Value}
+	}
+}
+
+func stepCcSound(w CcWorld, a CcAct) Decision[CcWorld, int]            { ccStep(CcSound, w, a) }
+func stepCcHold(w CcWorld, a CcAct) Decision[CcWorld, int]             { ccStep(CcHold, w, a) }
+func stepCcCountWaiting(w CcWorld, a CcAct) Decision[CcWorld, int]     { ccStep(CcCountWaiting, w, a) }
+func stepCcOutputToCell(w CcWorld, a CcAct) Decision[CcWorld, int]     { ccStep(CcOutputToCell, w, a) }
+func stepCcSilentCrash(w CcWorld, a CcAct) Decision[CcWorld, int]      { ccStep(CcSilentCrash, w, a) }
+func stepCcNoLostOnRestore(w CcWorld, a CcAct) Decision[CcWorld, int]  { ccStep(CcNoLostOnRestore, w, a) }
+func stepCcReviveEnded(w CcWorld, a CcAct) Decision[CcWorld, int]      { ccStep(CcReviveEnded, w, a) }
+func stepCcResumeBeforeStop(w CcWorld, a CcAct) Decision[CcWorld, int] { ccStep(CcResumeBeforeStop, w, a) }
+func stepCcRearmTwice(w CcWorld, a CcAct) Decision[CcWorld, int]       { ccStep(CcRearmTwice, w, a) }
+
+// ccAll is p of every continuation.
+func ccAll(w CcWorld, p func(CcWorld, CcCont) bool) bool {
+	let mut ok = true
+	for k in 0..ccConts {
+		ok = ok && p(w, w.Conts[k])
+	}
+	ok
+}
+
+// ccCellEndsAtTopLevel: an open cell always runs its top level; it never
+// waits on a call it did not await.
+func ccCellEndsAtTopLevel(w CcWorld) bool { w.Cell != CcHeld }
+
+func ccKept(w CcWorld, c CcCont) bool { !ccLive(c) || ccHere(w, c) || (!w.Up && c.Snap) }
+
+// ccNeverDropped: a live continuation lives in the running worker, or while
+// it is down in the snapshot.
+func ccNeverDropped(w CcWorld) bool { ccAll(w, ccKept) }
+
+func ccNotHung(w CcWorld, c CcCont) bool {
+	!(ccHere(w, c) && c.St == CcWaiting) || c.Call == CcInflight || c.Call == CcSettled
+}
+
+// ccNeverHung: a live continuation in the running worker waits only on a
+// call that can still answer.
+func ccNeverHung(w CcWorld) bool { ccAll(w, ccNotHung) }
+
+func ccNamed(_ CcWorld, c CcCont) bool { !(c.St == CcCut || c.St == CcLost || c.St == CcRefused) || c.Named }
+
+// ccEndsByName: cut, lost and refused are told by name.
+func ccEndsByName(w CcWorld) bool { ccAll(w, ccNamed) }
+
+func ccWokeOnce(_ CcWorld, c CcCont) bool { c.Wakes == (if ccEnded(c) { 1 } else { 0 }) }
+
+// ccWakesOnce: an end wakes the session exactly once; a live or refused
+// continuation has not woken it.
+func ccWakesOnce(w CcWorld) bool { ccAll(w, ccWokeOnce) }
+
+func ccOneCopy(w CcWorld, c CcCont) bool { !(c.OldCopy && ccHere(w, c) && ccLive(c)) }
+
+// ccOneRuntime: no continuation runs in two workers at once across a
+// restart.
+func ccOneRuntime(w CcWorld) bool { ccAll(w, ccOneCopy) }
+
+func ccCutRunning(_ CcWorld, c CcCont) bool { c.St != CcCut || c.CutWhile == CcRunning }
+
+// ccComputeIsRunning: the compute bound counts running only; a cut is made
+// while the continuation computes, never while it rests.
+func ccComputeIsRunning(w CcWorld) bool { ccAll(w, ccCutRunning) }
+
+// ccRefusedAtStart: the live bound refuses work by name when it starts, never
+// at a restore.
+func ccRefusedAtStart(w CcWorld) bool { w.RefusedAt != CcRefusedAtRestore }
+
+// ccWithinBound: live continuations and pending timers stay within the bound.
+func ccWithinBound(w CcWorld) bool { ccLiveCount(w) <= ccMaxLive && w.Timers <= ccLimit() }
+
+// ccOutputOwned: a continuation's output is its wake's, never the open
+// cell's.
+func ccOutputOwned(w CcWorld) bool { !w.StrayOut }
+
+func ccSomeLive(w CcWorld) bool { ccLiveCount(w) > 0 }
+
+// ccNoneLiveOrSpent: no continuation is live, or restarts ran out while the
+// worker is down. With at most one live continuation (WithinBound) and no
+// step that ends one and starts another, "some continuation is live leads to
+// none" is the TLA's per-continuation property.
+func ccNoneLiveOrSpent(w CcWorld) bool { ccLiveCount(w) == 0 || (!w.Up && w.Gen == ccMaxGen) }
+
+// ccEndsAfterRestart: a continuation a restore brought back ends and wakes
+// the session once.
+func ccEndsAfterRestart(w CcWorld) bool {
+	w.Gen >= 1 && (ccDoneRestored(w.Conts[0]) || ccDoneRestored(w.Conts[1]))
+}
+
+func ccDoneRestored(c CcCont) bool { c.Restored && c.St == CcDone && c.Wakes == 1 }
+
+// ccLostOnRestore: a saved continuation whose call died with the old worker
+// ends lost by name at Start, its call never issued again.
+func ccLostOnRestore(w CcWorld) bool {
+	w.Gen >= 1 && (ccLostAtStart(w, w.Conts[0]) || ccLostAtStart(w, w.Conts[1]))
+}
+
+func ccLostAtStart(w CcWorld, c CcCont) bool { c.St == CcLost && c.Home == w.Gen && c.Named && c.Wakes == 1 }
+
+// CellContinuationDesign: a cell ends at its top level and the work it left
+// runs on as one continuation whose end wakes once, and survives a restart
+// or is lost by name. TypeOK is CcWorld's type.
+type CellContinuationDesign machine[CcWorld, CcAct] {
+	initial: ccStart(),
+	step:    stepCcSound,
+	fair weak CcSettle1,
+	fair weak CcSettle2,
+	fair weak CcResume1,
+	fair weak CcResume2,
+	fair weak CcEnd1,
+	fair weak CcEnd2,
+	fair weak CcCut1,
+	fair weak CcCut2,
+	fair weak CcStart,
+
+	law CellEndsAtTopLevel always ccCellEndsAtTopLevel,
+	law NeverDropped always ccNeverDropped,
+	law NeverHung always ccNeverHung,
+	law EndsByName always ccEndsByName,
+	law WakesOnce always ccWakesOnce,
+	law OneRuntime always ccOneRuntime,
+	law ComputeIsRunning always ccComputeIsRunning,
+	law RefusedAtStart always ccRefusedAtStart,
+	law WithinBound always ccWithinBound,
+	law OutputOwned always ccOutputOwned,
+	law EveryContinuationEnds leadsto ccSomeLive ccNoneLiveOrSpent,
+	law EndsAfterRestart sometimes ccEndsAfterRestart,
+	law LostByNameOnRestore sometimes ccLostOnRestore,
+}
+
+func ccHeldCell(w CcWorld) bool        { !ccCellEndsAtTopLevel(w) }
+func ccCutWhileResting(w CcWorld) bool { !ccComputeIsRunning(w) }
+func ccStrayOutput(w CcWorld) bool     { !ccOutputOwned(w) }
+func ccDropped(w CcWorld) bool         { !ccNeverDropped(w) }
+func ccHung(w CcWorld) bool            { !ccNeverHung(w) }
+func ccWokeTwice(w CcWorld) bool       { !ccWakesOnce(w) }
+func ccTwoRuntimes(w CcWorld) bool     { !ccOneRuntime(w) }
+func ccRefusedRestore(w CcWorld) bool  { !ccRefusedAtStart(w) }
+
+// CellContinuationHold is today's worker: a cell stays open until its calls
+// settle (breaks CellEndsAtTopLevel).
+type CellContinuationHold machine[CcWorld, CcAct] {
+	initial: ccStart(),
+	step:    stepCcHold,
+
+	law HoldsTheCell sometimes ccHeldCell,
+}
+
+// CellContinuationCountWaiting: the compute bound counts waiting (breaks
+// ComputeIsRunning).
+type CellContinuationCountWaiting machine[CcWorld, CcAct] {
+	initial: ccStart(),
+	step:    stepCcCountWaiting,
+
+	law CutsWhileResting sometimes ccCutWhileResting,
+}
+
+// CellContinuationOutputToCell: a continuation's output lands in the open
+// cell (breaks OutputOwned).
+type CellContinuationOutputToCell machine[CcWorld, CcAct] {
+	initial: ccStart(),
+	step:    stepCcOutputToCell,
+
+	law StraysIntoTheCell sometimes ccStrayOutput,
+}
+
+// CellContinuationSilentCrash: a stop drops an unsaved continuation unsaid
+// (breaks NeverDropped).
+type CellContinuationSilentCrash machine[CcWorld, CcAct] {
+	initial: ccStart(),
+	step:    stepCcSilentCrash,
+
+	law DropsUnsaid sometimes ccDropped,
+}
+
+// CellContinuationNoLostOnRestore: a restored continuation waits on a call
+// that died (breaks NeverHung).
+type CellContinuationNoLostOnRestore machine[CcWorld, CcAct] {
+	initial: ccStart(),
+	step:    stepCcNoLostOnRestore,
+
+	law HangsOnADeadCall sometimes ccHung,
+}
+
+// CellContinuationReviveEnded: a restore brings back a continuation that
+// already ended (breaks WakesOnce).
+type CellContinuationReviveEnded machine[CcWorld, CcAct] {
+	initial: ccStart(),
+	step:    stepCcReviveEnded,
+
+	law WakesTwice sometimes ccWokeTwice,
+}
+
+// CellContinuationResumeBeforeStop: the new worker starts before the old one
+// exited (breaks OneRuntime).
+type CellContinuationResumeBeforeStop machine[CcWorld, CcAct] {
+	initial: ccStart(),
+	step:    stepCcResumeBeforeStop,
+
+	law RunsInTwoWorkers sometimes ccTwoRuntimes,
+}
+
+// CellContinuationRearmTwice: a restore arms the saved timers again, the
+// measured bug, and the bound refuses it (breaks RefusedAtStart).
+type CellContinuationRearmTwice machine[CcWorld, CcAct] {
+	initial: ccStart(),
+	step:    stepCcRearmTwice,
+
+	law RefusesAtRestore sometimes ccRefusedRestore,
 }
