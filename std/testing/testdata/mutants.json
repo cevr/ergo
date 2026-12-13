@@ -309,6 +309,16 @@
       "rule": "rows.md Test's ambient (F6): the allocation counter reads the host's heap counters, so only the test's ambient makes it; a main that makes one is S102.",
       "anchor": {"tests": ["std/testing:AllocCounterCarriesTheTestFolder"]},
       "killers": ["std/testing:AllocCounterCarriesTheTestFolder"]
+    },
+    {
+      "name": "testing-hooks-have-point-keeps-the-armed-list",
+      "origin": "wf10 STD-TESTING-HOOKS-HAVE-ERGO-ROWS r1",
+      "file": "std/testing/hooknative.ergo",
+      "decl": "pointBody",
+      "from": "\t\tcase option.Some as fs:\n\t\t\tarmedPoints.Update(func(n int) int { n - 1 })\n\t\t\t(fs.Value, m.Delete(name))",
+      "to": "\t\tcase option.Some as fs:\n\t\t\t(fs.Value, m)",
+      "rule": "Point runs the functions armed at a name once and disarms them: keeping the list leaves every later reach running them again.",
+      "killers": ["std/testing:law:PointRunsWhatWasArmedOnceInOrder"]
     }
   ]
 }
