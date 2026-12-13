@@ -32,6 +32,86 @@
           "std/fstest:law:AppendsKeepOrder"
         ]
       }
+    },
+    {
+      "name": "u3-volumes-ignored",
+      "origin": "wf10/std/FS-RENAME-CROSSDEVICE",
+      "file": "std/fstest/memory.ergo",
+      "from": "\tlet apart = volumeOf(m.mounts, filepath.Clean(from)) != volumeOf(m.mounts, filepath.Clean(to))\n",
+      "to": "\tlet apart = false\n",
+      "rule": "fstest.Memory's Rename between two volumes of NewVolumes fails CrossDevice (VolumesAreCrossDevice).",
+      "killers": [
+        "std/fstest:law:VolumesAreCrossDevice"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:VolumesAreCrossDevice"
+        ]
+      }
+    },
+    {
+      "name": "u3-crossdevice-moves",
+      "origin": "wf10/std/FS-RENAME-CROSSDEVICE",
+      "file": "std/fstest/memory.ergo",
+      "from": "\t\t\tif apart {\n\t\t\t\t(o, s)\n",
+      "to": "\t\t\tif false {\n\t\t\t\t(o, s)\n",
+      "rule": "A Rename of fstest.Memory that fails CrossDevice moves nothing (CrossDeviceMovesNothing).",
+      "killers": [
+        "std/fstest:law:VolumesAreCrossDevice"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:VolumesAreCrossDevice"
+        ]
+      }
+    },
+    {
+      "name": "u3-volume-shortest",
+      "origin": "wf10/std/FS-RENAME-CROSSDEVICE",
+      "file": "std/fstest/memory.ergo",
+      "from": "\t\tif (c == v || strings.HasPrefix(c, v+\"/\")) && v.Len() > best.Len() {\n",
+      "to": "\t\tif c == v && v.Len() > best.Len() {\n",
+      "rule": "A path below a mount of NewVolumes is on the mount's volume, not only the mount point itself (VolumesAreCrossDevice).",
+      "killers": [
+        "std/fstest:law:VolumesAreCrossDevice"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:VolumesAreCrossDevice"
+        ]
+      }
+    },
+    {
+      "name": "fstest-read-drops-the-text",
+      "origin": "wf10 FU-FSTEST-APPEND",
+      "file": "std/fstest/memory.ergo",
+      "from": "\ttext + strings.Join(slices.Reverse(texts), \"\")\n",
+      "to": "\tstrings.Join(slices.Reverse(texts), \"\")\n",
+      "rule": "A read of fstest.Memory is the file's text and then every part appended since, as the host's file holds them.",
+      "killers": [
+        "std/fstest:law:AppendConcatenates"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:AppendConcatenates"
+        ]
+      }
+    },
+    {
+      "name": "fstest-stat-reads-no-parts",
+      "origin": "wf10 FU-FSTEST-APPEND",
+      "file": "std/fstest/memory.ergo",
+      "from": "func Stat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\tmatch read(m, path) {",
+      "to": "func Stat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\tmatch look(m, path) {",
+      "rule": "Stat's Size of an fstest.Memory file counts the parts appended since its last read, as the host's size does.",
+      "killers": [
+        "std/fstest:law:StatSizeCountsAppends"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fstest:law:StatSizeCountsAppends"
+        ]
+      }
     }
   ]
 }

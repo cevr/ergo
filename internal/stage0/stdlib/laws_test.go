@@ -673,8 +673,7 @@ func TestStdHostLawsHold(t *testing.T) {
 			}
 		}},
 	}
-	// The ledger runner of fs's laws is lower TestFSMemoryAgreesWithHost,
-	// which runs each against Host and Memory alike. The checks here stay:
+	// The fs laws run as Ergo laws over Host and Memory alike. The checks here stay:
 	// they reach what Memory has not (symbolic links, a file no one may
 	// read, paths with "..").
 	for _, key := range slices.Sorted(maps.Keys(laws)) {

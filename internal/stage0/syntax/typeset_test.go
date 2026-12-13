@@ -10,7 +10,7 @@ import (
 // (main 30ccad64e): the type-set member of an operation type, `~int |
 // ~int64` (C1), and a Map's third type argument, its Hashing provider (C5).
 // Each row is one boundary of grammar.md, Declarations 4, as the decoded
-// tree shows it; TestDecodeAgreesWithView and TestFormatParseRoundTrip
+// tree shows it; TestDecodeAgreesWithView and compiler/format:law:WrittenFormsRoundTrip
 // hold the two readings and the formatter to the same forms.
 // Mutants it alone catches (compiler/syntax/testdata/mutants.json):
 // typeset-tilde-illegal, typeset-never-starts, typeset-comma-op-is-field,

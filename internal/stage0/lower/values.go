@@ -152,8 +152,9 @@ import (
 var valueLowering string
 
 // valueMutant switches off one rule of the analysis, for the mutant runs
-// of TestValueRuleMutants only: "never-copy", "shallow", "elide-live" (a
-// live local moves), "elide-escape" (a kept read of a root written later
+// of TestValueRuleElides and std slices' law allocs.SortedMakesOneSlice:
+// "never-copy", "shallow", "elide-live" (a live local moves), "elide-escape"
+// (a kept read of a root written later
 // shares) and
 // "in-place" (Append, Delete and Put always write their source), and for owned
 // parameters (V5) "consume-live" (an argument that stays live is passed
