@@ -70,7 +70,7 @@ func Needs(fs Facts, f int) []dense.ID[store.TKey] {
 }
 
 // WithBlockMasksBoundCapability: a capability a with binds around every
-// use, a direct call of its operation or a helper that needs it, is in
+// use, a direct call of its operation or a call of a helper that uses it, is in
 // the frame's caps (it is exercised) and not in its needs; a use outside
 // the with, before or after it, keeps it in the needs, and a capability
 // no with binds is in both. Seed n picks the with's context (a literal, a
@@ -112,8 +112,8 @@ law WithBlockMasksBoundCapability(n int) {
 
 // NeedsAreEachFramesOwnInARecursivePair: in two frames that call each
 // other, f binding a capability in a with around its call of g and g
-// using it and calling f back outside any with, g needs the capability and
-// f does not, while both exercise it (their component's caps). Seed n
+// using it and calling f back outside any with, the capability is in
+// g's needs and not in f's, while both exercise it (their component's caps). Seed n
 // picks f's context (a literal, a named one) and whether g calls f before
 // or after its use.
 law NeedsAreEachFramesOwnInARecursivePair(n int) {
