@@ -17,6 +17,9 @@
 #include <string>
 #include <vector>
 
+#include <mutex>
+#include <unistd.h>
+
 namespace {
 
 struct JsonVal {
@@ -1604,6 +1607,15 @@ struct kp_session {
         }
     };
     std::map<std::string, Digest> answered;
+    // The host's cut of the running cell (host_cut): the generation of the
+    // heard cuts last read, whether they name the running cell, whether the
+    // interrupt acted on it in this stretch; and the cells an interrupt
+    // stopped, open and never run again (kp_cell_resume answers interrupted).
+    uint64_t heard_gen = 0;
+    bool heard_cut = false;
+    bool heard_acted = false;
+    bool heard_failed = false; // it acted where the cell could not yield: the cell ends with the error
+    std::set<std::string> interrupted;
 };
 
 namespace {
@@ -3272,6 +3284,47 @@ JsonVal ended_error(kp_session* s, const std::string& cell, const std::string& m
     return r;
 }
 
+// Heard is what the worker's reader task heard of its host while a cell may
+// compute (kp_interrupt): the cells a queued cut names, each with how many
+// cuts are queued for it (the worker's main task drops one with each cut it
+// answers, kp_cell_cut), a generation that grows with each cut heard, and
+// whether the host is gone. It is the process's, not a session's: the reader
+// never touches a session, so a session freed under it is no hazard.
+struct Heard {
+    std::mutex mu;
+    std::map<std::string, int> cuts;
+    std::atomic<uint64_t> gen{1};
+    std::atomic<bool> gone{false};
+};
+
+Heard& heard() {
+    static Heard h;
+    return h;
+}
+
+// host_cut is whether the host cut the running cell. With the host gone it
+// ends the process with status 0 (W17, W18): nothing is left to answer. The
+// names are read under the lock only when the generation moved.
+bool host_cut(kp_session* s) {
+    Heard& h = heard();
+    if (h.gone.load(std::memory_order_relaxed)) _exit(0);
+    const uint64_t g = h.gen.load(std::memory_order_acquire);
+    if (g != s->heard_gen) {
+        s->heard_gen = g;
+        std::lock_guard<std::mutex> lock(h.mu);
+        s->heard_cut = h.cuts.count(s->running_cell) > 0;
+    }
+    return s->heard_cut;
+}
+
+// heard_answered drops one queued cut of cell: the main task answered it.
+void heard_answered(const std::string& cell) {
+    Heard& h = heard();
+    std::lock_guard<std::mutex> lock(h.mu);
+    auto it = h.cuts.find(cell);
+    if (it != h.cuts.end() && --it->second <= 0) h.cuts.erase(it);
+}
+
 // session_interrupt ends a cell that has used its compute. Luau calls it at
 // its safepoints (loop back edges, calls, returns) on the running thread: the
 // cell's, or a coroutine the cell made. The clock is read at the first
@@ -3283,7 +3336,21 @@ JsonVal ended_error(kp_session* s, const std::string& cell, const std::string& m
 void session_interrupt(lua_State* L, int gc) {
     if (gc >= 0) return; // never during a GC step
     kp_session* s = session_of(L);
-    if (!s || !s->running || !s->bounded) return;
+    if (!s || !s->running) return;
+    if (host_cut(s)) {
+        // A cell that catches this error for ever inside a frame that cannot
+        // yield still holds the worker against the cut: the host kills it
+        // after its grace, as it did before the worker heard it.
+        s->heard_acted = true;
+        if (lua_isyieldable(L)) {
+            lua_break(L);
+        } else {
+            s->heard_failed = true;
+            luaL_error(L, "Interrupted: the host cut the cell");
+        }
+        return;
+    }
+    if (!s->bounded) return;
     if (!s->spent) {
         if ((s->ticks++ & 1023u) != 0) return;
         if (std::chrono::steady_clock::now() < s->deadline) return;
@@ -3328,6 +3395,10 @@ char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
     s->spent = false;
     s->bound_ms = c.ms;
     s->ticks = 0;
+    s->heard_gen = 0; // the first safepoint reads the heard cuts afresh
+    s->heard_cut = false;
+    s->heard_acted = false;
+    s->heard_failed = false;
     const auto began = std::chrono::steady_clock::now();
     if (s->bounded) s->deadline = began + std::chrono::nanoseconds(c.left);
     int rc = lua_resume(T, nullptr, nargs);
@@ -3337,6 +3408,15 @@ char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
     if (s->spent) {
         // The thread is dropped here, never resumed, whatever rc is.
         r = ended_error(s, cell, "ComputeLimit: the cell used its " + std::to_string(c.ms) + " ms of compute");
+    } else if (s->heard_acted && !s->heard_failed && rc == LUA_BREAK) {
+        // The host cut the cell: it stays, open and stopped, its globals
+        // kept, until the cut the host queued drops it.
+        s->interrupted.insert(cell);
+        r.obj["state"] = JsonVal::make_str("interrupted");
+    } else if (s->heard_acted) {
+        // It could not yield where it heard the cut: the error ends it,
+        // whatever lua_resume answers (a later break included).
+        r = ended_error(s, cell, "Interrupted: the host cut the cell");
     } else if (rc == LUA_YIELD && s->waiting) {
         r.obj["state"] = JsonVal::make_str("waiting");
         r.obj["calls"] = std::move(s->outbox);
@@ -3775,6 +3855,8 @@ char* kp_cell_resume(kp_session* s, const char* cell) {
     if (!s || s->running) return state_only("refused");
     auto it = s->cells.find(id);
     if (it == s->cells.end()) return state_only("unknown");
+    // An interrupted cell runs no step again: its cut is queued behind.
+    if (s->interrupted.count(id)) return state_only("interrupted");
     lua_State* T = it->second.T;
     if (lua_status(T) != LUA_YIELD) return state_only("refused");
     return run(s, id, T, 0);
@@ -3783,6 +3865,8 @@ char* kp_cell_resume(kp_session* s, const char* cell) {
 char* kp_cell_cut(kp_session* s, const char* cell) {
     std::string id = cell ? cell : "";
     if (!s || s->running) return state_only("refused");
+    heard_answered(id);
+    s->interrupted.erase(id);
     if (!s->cells.count(id)) return state_only("unknown");
     // The cell's maps that had not returned, as the prelude's ledgers write
     // them: one JSON text, a list; a ledger that cannot be read is none.
@@ -3926,6 +4010,19 @@ char* kp_session_restore(kp_session* s, const char* bindings_json) {
     JsonVal r = JsonVal::make_obj();
     r.obj["names"] = std::move(names);
     return alloc_c_str(dump_json(r));
+}
+
+void kp_interrupt(const char* cell) {
+    Heard& h = heard();
+    if (!cell || !*cell) {
+        h.gone.store(true, std::memory_order_relaxed);
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(h.mu);
+        ++h.cuts[cell];
+    }
+    h.gen.fetch_add(1, std::memory_order_release);
 }
 
 } // extern "C"

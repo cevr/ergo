@@ -181,6 +181,20 @@ func atImplements(p mut parser) bool { isWord(p, "implements") }
 
 func atWhere(p mut parser) bool { isWord(p, "where") }
 
+// WhereasIsNotWhere: `whereas` is not a contextual word the parser reads
+// where `where` stands (surface-new-word): a word the parser reads by its
+// spelling is a form with a README row before it is accepted.
+test WhereasIsNotWhere {
+	let p = Parse("type Box { V int64 } whereas Box.V > 0\n")
+	let mut where = false
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KTypeDecl {
+			where = TypeDeclOf(p.Tree, NodeAt(p.Tree, i)).WherePos >= 0
+		}
+	}
+	assert p.Failed && !where
+}
+
 // atDerive reports the contextual word `derive` before an expression on
 // its line.
 func atDerive(p mut parser) bool {
@@ -512,6 +526,60 @@ func memberList(p mut parser, lbrace int) members {
 		}
 	}
 	r
+}
+
+// TypeShapeVerdictsAreTheSyntaxRule: every member sequence of length 0 to 3
+// over {field, operation, law}, for a plain and a generic type, parses
+// clean unless a field stands beside an operation or a law: that is the
+// record rule (grammar.md Declarations 5), S108 at the differing member.
+// The laws-only verdict is the checker's, not the parser's.
+law TypeShapeVerdictsAreTheSyntaxRule(n int) {
+	let name = "W" + itoa((n%90+90)%90)
+	let mut ok = true
+	for ln in 0..4 {
+		let mut codes = 1
+		for _ in 0..ln {
+			codes = codes * 3
+		}
+		for generic in 0..2 {
+			let head = if generic == 1 { "type " + name + "[A]" } else { "type " + name }
+			let elem = if generic == 1 { "A" } else { "int" }
+			for code in 0..codes {
+				let mut src = head + " {\n"
+				let mut hasField = false
+				let mut hasOther = false
+				for i in 0..ln {
+					let mut pow = 1
+					for _ in 0..i {
+						pow = pow * 3
+					}
+					let kind = (code / pow) % 3
+					if kind == 0 {
+						hasField = true
+						src = src + "\tF" + itoa(i) + " " + elem + ",\n"
+					} else if kind == 1 {
+						hasOther = true
+						src = src + "\tO" + itoa(i) + "() " + elem + ",\n"
+					} else {
+						hasOther = true
+						src = src + "\tlaw L" + itoa(i) + "(x " + elem + ") { true },\n"
+					}
+				}
+				if ln == 0 {
+					src = head + " {}\n"
+				} else {
+					src = src + "}\n"
+				}
+				let p = Parse(src)
+				if hasField && hasOther {
+					ok = ok && p.Failed && p.Code == CodeMixedMembers && p.Message == mixedMembers
+				} else {
+					ok = ok && !p.Failed
+				}
+			}
+		}
+	}
+	ok
 }
 
 // MutOperationIsMarked: `mut Bump()` records the mode word on the operation
@@ -1277,6 +1345,15 @@ func oneSide(p mut parser, b uint32) {
 // RewriteLawTakesNoWhen: a top-level rewrite law takes no when (types.md, Laws 14).
 test RewriteLawTakesNoWhen {
 	assert lexOutcome("law L(x int64) when x == 0 { x } == { x }\n", true) == "S001 15 a top-level rewrite law takes no when: a law over functions has no guard in v1, and a law true only under a guard stays a property"
+}
+
+// TopLevelPropertyLawTakesNoTypeParams: a top-level property law's type
+// parameters are refused at the bracket (S001); the rewrite form and a
+// member law keep theirs, and a top-level law with none is clean.
+law TopLevelPropertyLawTakesNoTypeParams(n int) {
+	let name = "L" + itoa((n%90+90)%90)
+	let msg = "only a rewrite law over functions has type parameters, law L[T](x T) { f(g(x)) } == { x }; state a property at concrete types, or as a member of the protocol's operation type"
+	lexOutcome("law "+name+"[T](x T) { true }\n", true) == "S001 "+itoa(4+name.Len())+" "+msg && lexOutcome("law "+name+"[T](x T) { f(x) } == { x }\n", true) == "parsed" && lexOutcome("type Ops {\n\tGo() int,\n\tlaw "+name+"[T](x T) { true },\n}\n", true) == "parsed" && lexOutcome("law "+name+"(x int) { true }\n", true) == "parsed"
 }
 
 // RewriteLawIsAnEquation: a top-level rewrite law's rewrite word is 2, so

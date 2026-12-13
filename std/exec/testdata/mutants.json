@@ -1,5 +1,5 @@
 {
-  "about": "Mutants of std exec, each killed by a law beside the code it changes.",
+  "about": "Mutants of std exec, each killed by a law beside the code it changes (the native bodies of hostrun.ergo by the laws that hold each equal to its Go binding on the Go route).",
   "mutants": [
     {
       "name": "exec-withenvfrom-inherited-wins",
@@ -16,6 +16,54 @@
           "std/exec:law:WithEnvFromKeepsOwn"
         ]
       }
+    },
+    {
+      "name": "exec-start-body-sink-label-swapped",
+      "origin": "wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1",
+      "file": "std/exec/hostrun.ergo",
+      "decl": "startVia",
+      "from": "let label = if which == 0 { \"stdout\" } else { \"stderr\" }",
+      "to": "let label = if which == 0 { \"stderr\" } else { \"stdout\" }",
+      "rule": "A sink's file that will not open fails naming its stream as Go's execStartCore does (\"stdout PATH: errno text\").",
+      "killers": [
+        "std/exec:law:StartBodiesAgreeWithGo"
+      ]
+    },
+    {
+      "name": "exec-lines-body-break-drops-rest",
+      "origin": "wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1",
+      "file": "std/exec/hostrun.ergo",
+      "decl": "linesBody",
+      "from": "\t\t\t\t\theld[s] = t\n\t\t\t\t\tputBack(rd, held)",
+      "to": "\t\t\t\t\tputBack(rd, held)",
+      "rule": "A break out of Lines puts back the bytes read and not given, so the next Chunks gives them, as Go's Lines does.",
+      "killers": [
+        "std/exec:law:RunningBodiesAgreeWithGo"
+      ]
+    },
+    {
+      "name": "exec-stdin-body-no-pipe-reason",
+      "origin": "wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1",
+      "file": "std/exec/hostrun.ergo",
+      "decl": "stdinFailed",
+      "from": "\t\tfail Failed{Name: name, Reason: none}",
+      "to": "\t\tfail Failed{Name: name, Reason: \"\"}",
+      "rule": "A write or close of a standard input that is not open fails with Go's text (\"process has no writable stdin pipe\", \"process has no open stdin pipe\").",
+      "killers": [
+        "std/exec:law:RunningBodiesAgreeWithGo"
+      ]
+    },
+    {
+      "name": "exec-replay-body-stderr-lost",
+      "origin": "wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1",
+      "file": "std/exec/hostrun.ergo",
+      "decl": "replayBody",
+      "from": "errs = errs.Append(if c.Stderr { 1 } else { 0 })",
+      "to": "errs = errs.Append(0)",
+      "rule": "A replayed chunk keeps the stream it came from, as Go's ExecReplay does.",
+      "killers": [
+        "std/exec:law:ReplayBodyAgreesWithGo"
+      ]
     }
   ]
 }

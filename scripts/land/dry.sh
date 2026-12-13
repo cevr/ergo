@@ -530,7 +530,7 @@ case9() {
   log=$T/logs/gd9.log
   caller=$(grep -n -F -x -- '-- echo dry-9 caller line' "$log" | head -n 1 | cut -d: -f1)
   [ -n "$caller" ] || { report 9 fail "the caller's line is not in the log"; return; }
-  for c in '-- Unreachable ratchet' 'TestFormatIsTheCorpusFixpoint' '-- the std checks' \
+  for c in '-- Unreachable ratchet' 'WrittenFormsRoundTrip' '-- the std checks' \
     'TestStdCoverageIsTotal' 'TestExternArgumentClauses' '-- the sealing check' \
     'TestSealingIsTheVisibilityRule' 'go run ./scripts/residue'; do
     n=$(grep -n -F -- "$c" "$log" | head -n 1 | cut -d: -f1)
@@ -1040,10 +1040,10 @@ case21() {
   [ $? = 0 ] || { report 21 fail "the pre-check failed: $out"; return; }
   printf '%s\n' "$out" | grep -qF -- "== reach $before.." ||
     { report 21 fail "the pre-check does not show the reach range: $out"; return; }
-  printf '%s\n' "$out" | grep -qF -- 'TestNb2EmitCopiesNoContext' ||
+  printf '%s\n' "$out" | grep -qF -- 'emitCopiesCount.EmitCopiesNoContext' ||
     { report 21 fail "the emit guard is not reached: $out"; return; }
-  printf '%s\n' "$out" | grep -qF -- './internal/stage0front' ||
-    { report 21 fail "the emit guard does not reach stage0front: $out"; return; }
+  printf '%s\n' "$out" | grep -qF -- './compiler/nb2/emit' ||
+    { report 21 fail "the emit guard does not reach nb2/emit (law emitCopiesCount.EmitCopiesNoContext): $out"; return; }
   # Every emitted command line is inside a memory scope.
   unscoped=$(printf '%s\n' "$out" | grep -E '^-- ' | grep -vF -- '-- reach:' |
     grep -vF -- 'systemd-run --user --scope')
@@ -1065,7 +1065,7 @@ case21() {
   [ $? = 0 ] || { report 21 fail "the docs pre-check failed: $out"; return; }
   printf '%s\n' "$out" | grep -qF -- '-- reach: no check' ||
     { report 21 fail "a docs-only head reached no-check is not said: $out"; return; }
-  printf '%s\n' "$out" | grep -q 'TestNb2EmitCopiesNoContext' &&
+  printf '%s\n' "$out" | grep -q 'emitCopiesCount.EmitCopiesNoContext' &&
     { report 21 fail "a docs-only head reached the emit guard: $out"; return; }
   report 21 ok "land.sh's pre-check runs reach on the trial: the emit row's guard is reached and the compiler module's touched package and importers arrive as one scoped check line (logged under LAND_TOOLS=skip); a docs-only head reaches none"
 }

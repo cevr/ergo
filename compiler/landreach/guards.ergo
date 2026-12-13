@@ -212,9 +212,9 @@ func badGuardRow(text string) string {
 // shell words only when they need it.
 law GuardGlobsCaptureAndScopeAsReach(seed uint64) {
 	let rows = []Guard{
-		Guard{Glob: "compiler/nb2/emit/**", Cmd: "go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front"},
-		Guard{Glob: "compiler/nb2/mir/**", Cmd: "go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front"},
-		Guard{Glob: "compiler/nb2/cmd/nb2/**", Cmd: "go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front"},
+		Guard{Glob: "compiler/nb2/emit/**", Cmd: "bin/ergo test --run emitCopiesCount.EmitCopiesNoContext ./compiler/nb2/emit"},
+		Guard{Glob: "compiler/nb2/mir/**", Cmd: "bin/ergo test --run emitCopiesCount.EmitCopiesNoContext ./compiler/nb2/emit"},
+		Guard{Glob: "compiler/nb2/cmd/nb2/**", Cmd: "bin/ergo test --run emitCopiesCount.EmitCopiesNoContext ./compiler/nb2/emit"},
 		Guard{Glob: "compiler/nb2/fromcheck/**", Cmd: "go test -count=1 -timeout 1800s -run '^(TestNb2FbSharesItsPackage|TestNb2FbTransitiveCloneReach)$' ./internal/selfhostcheck"},
 		Guard{Glob: "std/**", Cmd: "go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib"},
 		Guard{Glob: "modules/*/**", Cmd: "go run ./scripts/examples -modules {1}"},

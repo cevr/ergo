@@ -12282,7 +12282,7 @@ func json__EncodeMono_i2628906324(env *ergo__Env, wT struct {
 	return v_3
 }
 
-func ergo__EqualSlice_3(a, b []string) bool {
+func ergo__EqualSlice_5(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -12295,7 +12295,7 @@ func ergo__EqualSlice_3(a, b []string) bool {
 }
 
 func ergo__EqualSome_2(a, b option__Some[[]string]) bool {
-	return ergo__EqualSlice_3(a.Value, b.Value)
+	return ergo__EqualSlice_5(a.Value, b.Value)
 }
 
 func ergo__EqualOption_2(a, b option__Option[[]string]) bool {

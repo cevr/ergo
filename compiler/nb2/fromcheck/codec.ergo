@@ -10,9 +10,9 @@
 //
 // The body of a builtin wrapper is the one body the checker never types:
 // the value's type is its parameter's, from the instance's type argument.
-// A shape this file does not lower is refused by name — a Map (whose
-// entries need the Go route's sorted keys), a type parameter, a by-name
-// pair, another wire form, a recursive type — never lowered wrong.
+// A shape this file does not lower is refused by name — a Map of keys
+// that are not strings, a type parameter, a by-name pair, another wire
+// form, a recursive type — never lowered wrong.
 
 import compiler/check/expr
 import compiler/check/modcheck
@@ -118,7 +118,8 @@ func encodeValue(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Re
 		return
 	}
 	if tt.Kind == mir.KMap {
-		fail refuse("encode: a map (its entries need the sorted keys)")
+		try encodeMap(pb, fb, v, t, w, seen)
+		return
 	}
 	if tt.Kind == mir.KRecord {
 		if slices.Contains(seen, t) {
@@ -2779,4 +2780,179 @@ law BuiltinDecodeWireOmittableAndNullableAgree(n int, s string) {
 		ok = ok && got == w
 	}
 	ok
+}
+
+// encodeMap writes the object of a Map (the Go route's codec writer of a
+// Map, over runtime/v1's WireKeys): BeginObject with its length, then each
+// entry's Key and its value's events in ascending byte order of the keys,
+// and EndObject. The keys are gathered into a slice of the Map's length,
+// each sunk to its place among those before it as it arrives (WireKeysIn's
+// insertion), so the order is the keys' alone, never the Map's insertion
+// order. A Map whose keys are not strings has no wire form on the Go route
+// either (WireKeys takes K ~string) and is refused by name.
+func encodeMap(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Refused {
+	let tt = pb.tab.Types[t]
+	if pb.tab.Types[tt.Elem].Kind != mir.KString {
+		fail refuse("encode: a Map of \(pb.tab.Types[tt.Elem].Name) keys")
+	}
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, v, -1, -1))
+	try writerOp(pb, fb, w, "BeginObject", []int{n})
+	let keys = newLocal(fb, mir.SliceOf(&pb.tab, tt.Elem))
+	emit(fb, ins(mir.OSliceMake, keys, n, -1, -1))
+	let zero = constInt(fb, mir.TInt, 0)
+	let one = constInt(fb, mir.TInt, 1)
+	let idx = constInt(fb, mir.TInt, 0)
+	let top = newLabel(fb)
+	let take = newLabel(fb)
+	let sink = newLabel(fb)
+	let step = newLabel(fb)
+	let shift = newLabel(fb)
+	let place = newLabel(fb)
+	let sorted = newLabel(fb)
+	label(fb, top)
+	let nxt = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OMapNext, nxt, v, idx, -1))
+	emit(fb, ins(mir.OMove, idx, nxt, -1, -1))
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, idx, zero, mir.BGe), take, sorted))
+	label(fb, take)
+	let k = newLocal(fb, tt.Elem)
+	emit(fb, ins(mir.OMapKeyAt, k, v, idx, -1))
+	let grown = newLocal(fb, fb.locals[keys])
+	emit(fb, ins(mir.OAppend, grown, keys, k, -1))
+	emit(fb, ins(mir.OMove, keys, grown, -1, -1))
+	let at = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, at, keys, -1, -1))
+	emit(fb, ins(mir.OBin, at, at, one, mir.BSub))
+	label(fb, sink)
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, zero, at, mir.BLt), step, place))
+	label(fb, step)
+	let prev = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OBin, prev, at, one, mir.BSub))
+	let pk = newLocal(fb, tt.Elem)
+	emit(fb, ins(mir.OIndex, pk, keys, prev, -1))
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, k, pk, mir.BLt), shift, place))
+	label(fb, shift)
+	emit(fb, ins(mir.OSetIndex, keys, pk, at, -1))
+	emit(fb, ins(mir.OMove, at, prev, -1, -1))
+	jump(fb, sink)
+	label(fb, place)
+	emit(fb, ins(mir.OSetIndex, keys, k, at, -1))
+	emit(fb, ins(mir.OBin, idx, idx, one, mir.BAdd))
+	jump(fb, top)
+	label(fb, sorted)
+	let i = constInt(fb, mir.TInt, 0)
+	let wtop = newLabel(fb)
+	let wbody = newLabel(fb)
+	let wend = newLabel(fb)
+	label(fb, wtop)
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, i, n, mir.BLt), wbody, wend))
+	label(fb, wbody)
+	let key = newLocal(fb, tt.Elem)
+	emit(fb, ins(mir.OIndex, key, keys, i, -1))
+	try writerOp(pb, fb, w, "Key", []int{key})
+	let e = newLocal(fb, tt.Value)
+	emit(fb, ins(mir.OMapGet, e, v, key, -1))
+	try encodeValue(pb, fb, e, tt.Value, w, seen)
+	emit(fb, ins(mir.OBin, i, i, one, mir.BAdd))
+	jump(fb, wtop)
+	label(fb, wend)
+	try writerOp(pb, fb, w, "EndObject", []int{})
+}
+
+// builtinEncodeMapSource is BuiltinEncodeMapSortsKeysAndAgrees' program:
+// a Map of three string keys (s's "a" and "b" prefixed and "c" suffixed
+// forms, never equal) put in an order the law picks, the first always a
+// later key than the second, encoded, then an empty Map; argc is each
+// entry's offset.
+func builtinEncodeMapSource(s string, flip bool) string {
+	let q = func(x string) string { strconv.Quote(x) }
+	let puts = if flip {
+		"\tm[" + q("b"+s) + "] = argc + 2\n\tm[" + q("a"+s) + "] = argc + 1\n\tm[" + q(s+"c") + "] = argc + 3\n"
+	} else {
+		"\tm[" + q(s+"c") + "] = argc + 3\n\tm[" + q("b"+s) + "] = argc + 2\n\tm[" + q("a"+s) + "] = argc + 1\n"
+	}
+	`import codec
+import sync
+
+type Rec { log sync.Ref[string] }
+
+func push(r Rec, s string) { r.log.Update(func(x string) string { x + " " + s }) }
+
+func Bool(r Rec, b bool) { push(r, "bool") }
+
+func Int(r Rec, n int64) { push(r, "int:\(n)") }
+
+func Uint(r Rec, n uint64) { push(r, "uint:\(n)") }
+
+func Float(r Rec, f float64) { push(r, "float") }
+
+func String(r Rec, s string) { push(r, "str:" + s) }
+
+func StringBytes(r Rec, b []byte) { push(r, "bytes") }
+
+func Null(r Rec) { push(r, "null") }
+
+func Number(r Rec, text string) { push(r, "num:" + text) }
+
+func BeginList(r Rec, n int) { push(r, "list:\(n)") }
+
+func EndList(r Rec) { push(r, "endlist") }
+
+func BeginObject(r Rec, n int) { push(r, "obj:\(n)") }
+
+func Tag(r Rec, name string) { push(r, "tag:" + name) }
+
+func Key(r Rec, k string) { push(r, "key:" + k) }
+
+func EndObject(r Rec) { push(r, "endobj") }
+
+func Main(argc int) string {
+	let r = Rec{log: sync.NewRef[string]("")}
+	let mut m = Map[string, int]{}
+` + puts + `	codec.Encode(m, r)
+	codec.Encode(Map[string, int]{}, r)
+	let xs = r.log.Get()
+	if len(xs) == 0 {
+		return ""
+	}
+	xs[1:len(xs)]
+}
+`
+}
+
+// BuiltinEncodeMapSortsKeysAndAgrees: a Map writes BeginObject with its
+// length, each entry's Key and value in ascending byte order of the keys
+// whatever order they were put in, and EndObject (the Go route's codec
+// writer over WireKeys); an empty Map writes an empty object — on the
+// interpreter's run.
+law BuiltinEncodeMapSortsKeysAndAgrees(s string, flip bool, n int) {
+	let k = n % 100
+	let (mp, err) = builtinEncodeProg(builtinEncodeMapSource(s, flip))
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut es = []string{"a" + s + " int:\(k + 1)", "b" + s + " int:\(k + 2)", s + "c int:\(k + 3)"}
+	let keys = []string{"a" + s, "b" + s, s + "c"}
+	let mut ks = keys
+	for i in 1..3 {
+		let mut j = i
+		for j > 0 && ks[j] < ks[j-1] {
+			let (tk, te) = (ks[j], es[j])
+			ks[j] = ks[j-1]
+			es[j] = es[j-1]
+			ks[j-1] = tk
+			es[j-1] = te
+			j = j - 1
+		}
+	}
+	let want = "obj:3 key:" + es[0] + " key:" + es[1] + " key:" + es[2] + " endobj obj:0 endobj"
+	let mut m = interp.New(prog, 100000)
+	let got = builtinEncodeText(interp.Call(&m, prog.Entry, []interp.V{interp.IntV(k)}))
+	assert got == want
+	got == want
 }

@@ -313,7 +313,6 @@
     "TestExternErrorRowRuns": {},
     "TestExternValuesRun": {},
     "TestFSFilesMemory": {},
-    "TestFSMemoryAgreesWithHost": {},
     "TestFSRootTreeAgreesWithHost": {},
     "TestFSSafeRuns": {},
     "TestFSWritesRuns": {},
@@ -1010,11 +1009,8 @@
       "lowerer": 1,
       "typecheck": 6
     },
-    "TestSQLLaws": {},
-    "TestSQLTxOnlyInsideTransaction": {},
     "TestSameReportOnMisreportedBounds": {},
     "TestScalarLocalsAgree": {},
-    "TestScheduleAgreesWithModel": {},
     "TestSchedulerEntryNeedsExplicitProvider": {
       "body": 5,
       "lower": 2,
@@ -1063,7 +1059,6 @@
     "TestStdBodyErrorIsAnICE": {},
     "TestStdBuildLawsRun": {},
     "TestStdCSVLawsRun": {},
-    "TestStdCacheLawsRun": {},
     "TestStdCallbackClausesAdmit": {
       "body": 153,
       "lower": 33,
@@ -1075,8 +1070,6 @@
     "TestStdCivilMatchesModel": {},
     "TestStdCodecLawsRun": {},
     "TestStdCronLawsRun": {},
-    "TestStdDecimalLawsRun": {},
-    "TestStdDecimalMatchesRat": {},
     "TestStdDenseLawsRun": {},
     "TestStdDigestRuns": {},
     "TestStdDurationRuns": {},
@@ -1094,11 +1087,9 @@
       "typecheck": 6
     },
     "TestStdGraphLawsRun": {},
-    "TestStdHTMLLawsRun": {},
     "TestStdHTTPLawsRun": {},
     "TestStdHashingLawsRun": {},
     "TestStdJSONLawsRun": {},
-    "TestStdJSONLooseLawsRun": {},
     "TestStdJSONSchemaLawsRun": {},
     "TestStdJobsLawsRun": {},
     "TestStdJournalLawsRun": {},
@@ -1136,11 +1127,9 @@
       "typecheck": 13
     },
     "TestStdProofLawsRun": {},
-    "TestStdRandLawsRun": {},
     "TestStdRatelimitLawsRun": {},
     "TestStdRecordsKeyedByPackage": {},
     "TestStdRunesRuns": {},
-    "TestStdScheduleLawsRun": {},
     "TestStdSessionLawsRun": {},
     "TestStdSetLawsRun": {},
     "TestStdSlicesEffectCases": {},
@@ -1148,10 +1137,8 @@
     "TestStdSlicesMoreLawsRun": {},
     "TestStdSlicesMoreRuns": {},
     "TestStdSlicesRuns": {},
-    "TestStdStreamLawsRun": {},
     "TestStdTextRuns": {},
     "TestStdTextRuns2": {},
-    "TestStdTimeLawsRun": {},
     "TestStdTzIanaLawsRun": {},
     "TestStdTzLawsRun": {},
     "TestStdTzMatchesGo": {},
@@ -1163,7 +1150,6 @@
     "TestStdTzMatchesGoAll5": {},
     "TestStdTzMatchesGoAll6": {},
     "TestStdTzMatchesGoAll7": {},
-    "TestStdTzResolveAllocs": {},
     "TestStdURLMatchesGo": {},
     "TestStdUnionsAreFlat": {
       "body": 20,
@@ -1171,7 +1157,6 @@
       "lowerer": 2,
       "typecheck": 70
     },
-    "TestStdXmlLawsRun": {},
     "TestStdinStopRuns": {},
     "TestStepAllocs": {},
     "TestStrconvAppendersWriteInPlace": {
@@ -1213,18 +1198,12 @@
       "body": 182,
       "lowerer": 52
     },
-    "TestTestCountsItsAllocations": {
-      "body": 6,
-      "lower": 1,
-      "lowerer": 1
-    },
     "TestTestRunnerModelPart0": {},
     "TestTestRunnerModelPart1": {},
     "TestTestRunnerModelPart2": {},
     "TestTestRunnerModelPart3": {},
     "TestTimeCivilMatchesGo": {},
     "TestTimeEffectCases": {},
-    "TestTimeRuns": {},
     "TestTimeoutAfterLowers": {},
     "TestTimeoutDeadlineIsTheProgramScheduler": {},
     "TestTopLevelLawsLeaveNoGo": {
@@ -1297,9 +1276,7 @@
       "lowerer": 3
     },
     "TestValueRuleEveryBodyKind": {},
-    "TestValueRuleMutants": {},
     "TestValueRuleProbes": {},
-    "TestValueRuleRace": {},
     "TestValuesIntoGoAny": {
       "body": 220,
       "lower-lib": 107,

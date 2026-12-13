@@ -181,7 +181,7 @@ test WalkIsTheRecursiveWalk(paths []string) {
 `
 
 // TestFSTreesKeepLinks runs fsTreesLinks. The memory provider has no
-// links, so TestFSMemoryAgreesWithHost cannot see a walk or a removal
+// links, so no Memory law can see a walk or a removal
 // through one. Mutants it kills (std mutant ledger): a Walk that follows
 // a link (fs2-walk-follows: Stat for Lstat lists t/link/f and loops on
 // t/d/up), and a RemoveAll that reads a path as a directory before it

@@ -251,9 +251,9 @@ func SendURLInto(n Remote, r URLRequest, accept Accept, put func(part string) fa
 
 extern go github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemoteInto func fetchInto(origins []string, anyOrigin bool, loopback bool, limits Limits, hops int, method string, url string, header []Field, owners []string, credentials []Field, body string, accepts func(status int) bool, put func(part string) fails SinkFailed) Response fails SendFailed | OriginRefused | Denied | RedirectLimit | StatusRefused | SinkFailed
 
-// onRemoteCheck is the outcomes of the Network's own streamed exchange
-// on a loopback server, computed once per case the tests below run: the
-// test states one rule each on a field.
+// onRemoteCheck runs checkRemote once per law case: its work needs the
+// test's ambient and loopback, which only a named context's builder
+// holds, so each law of remoteCheck reads the verdict it built.
 let onRemoteCheck = context needs os.TestLoopback | os.TestAmbient {
 	remoteCheck: checkRemote(),
 }
@@ -261,18 +261,46 @@ let onRemoteCheck = context needs os.TestLoopback | os.TestAmbient {
 // remoteCheck is what checkRemote saw on the loopback server: whether a
 // self-redirect hit the hop limit, whether a 404 was refused and a 200
 // taken by FetchInto, whether FetchFile wrote the body, and the body an
-// origin answered SendURL.
+// origin answered SendURL. Each law states one rule on it (as fs's
+// rootOpeningCheck does).
 type remoteCheck {
 	Limited() bool,
 	Refused() bool,
 	Accepted() bool,
 	Wrote() bool,
 	Mark() string,
-	SentMark() string,
-	StreamedMark() string,
+
+	// RemoteStreamKeepsRedirectPolicy: a streamed exchange of the Network
+	// follows the Network's redirect policy: a URL that redirects to itself
+	// fails RedirectLimit with the Network's limit, not with the redirect as
+	// the final response.
+	law RemoteStreamKeepsRedirectPolicy() {
+		remoteCheck.Limited()
+	},
+
+	// RemoteStreamUsesThe2xxRule: FetchInto takes a 2xx body to its sink and
+	// refuses any other final status with it, from the Network's own
+	// streamed exchange.
+	law RemoteStreamUsesThe2xxRule() {
+		remoteCheck.Refused() && remoteCheck.Accepted()
+	},
+
+	// RemoteFetchFileWritesEveryPart: FetchFile writes every part the
+	// streamed exchange gives its sink to the file, so the file holds the
+	// body.
+	law RemoteFetchFileWritesEveryPart() {
+		remoteCheck.Wrote()
+	},
+
+	// RemoteSendsEachCredentialToItsOwner: a credential goes only to the
+	// origin it was made for, not to the URL the request names, so an
+	// origin never reads a credential made for another.
+	law RemoteSendsEachCredentialToItsOwner() {
+		remoteCheck.Mark() == "mark-A/"
+	},
 }
 
-type remoteVerdict { limited bool, refused bool, accepted bool, wrote bool, body string, sent string, streamed string } implements remoteCheck
+type remoteVerdict { limited bool, refused bool, accepted bool, wrote bool, body string } implements remoteCheck
 
 func Limited(v remoteVerdict) bool { v.limited }
 
@@ -283,10 +311,6 @@ func Accepted(v remoteVerdict) bool { v.accepted }
 func Wrote(v remoteVerdict) bool { v.wrote }
 
 func Mark(v remoteVerdict) string { v.body }
-
-func SentMark(v remoteVerdict) string { v.sent }
-
-func StreamedMark(v remoteVerdict) string { v.streamed }
 
 // testEcho is the handler of the loopback server checkRemote runs:
 // /refuse answers 404 with "no", /hop redirects once to /echo, /loop
@@ -331,20 +355,20 @@ func serveEcho[T own, E, R](f func(origin string) T fails E needs R) T fails E |
 }
 
 // checkRemote runs the Network's streamed exchange on a loopback server:
-// the checks of the four tests below, in one case's folder.
+// the checks of remoteCheck's four laws, in one case's folder.
 func checkRemote() remoteVerdict needs os.TestLoopback | os.TestAmbient {
 	let limits = loopbackLimits()
 	let following = NewTestNet(limits, Follow{MaxHops: 1}) catch {
 	case InvalidClient, InvalidLimits:
-		return remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no Network", sent: "", streamed: ""}
+		return remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no Network"}
 	}
 	let noRedirects = NewTestNet(limits, NoRedirects) catch {
 	case InvalidClient, InvalidLimits:
-		return remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no Network", sent: "", streamed: ""}
+		return remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no Network"}
 	}
 	let root = fs.OpenTestRoot(fs.TestRootFolder(), ".") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no root", sent: "", streamed: ""}
+		return remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no root"}
 	}
 	with context { net.Network: net.NewTestHost(), time.Scheduler: time.NewManual(0) } {
 		serveEcho(func(origin string) remoteVerdict {
@@ -363,19 +387,19 @@ func checkRemote() remoteVerdict needs os.TestLoopback | os.TestAmbient {
 			let owner = with context { Network: noRedirects } {
 				let c = ForOrigin(origin, "X-Mark-A", config.NewRedacted("mark-A")) catch {
 				case InvalidClient:
-					return remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no credential", sent: "", streamed: ""}
+					return remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no credential"}
 				}
 				let d = ForOrigin("http://127.0.0.1:1", "X-Mark-B", config.NewRedacted("mark-B")) catch {
 				case InvalidClient:
-					return remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no credential", sent: "", streamed: ""}
+					return remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no credential"}
 				}
 				let (body, ok) = fetchBody(URLRequest{URL: origin + "/echo", Method: "GET", Header: []Field{}, Credentials: []Credential{c, d}, Body: ""})
 				if ok { body } else { "no body" }
 			}
-			remoteVerdict{limited: limited, refused: refused, accepted: accepted, wrote: wrote, body: owner, sent: "", streamed: ""}
+			remoteVerdict{limited: limited, refused: refused, accepted: accepted, wrote: wrote, body: owner}
 		}) catch {
 		case InvalidLimits, net.ListenFailed, net.Denied:
-			remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no server", sent: "", streamed: ""}
+			remoteVerdict{limited: false, refused: false, accepted: false, wrote: false, body: "no server"}
 		}
 	}
 }
@@ -436,42 +460,6 @@ func fetchFileBody(root fs.HostRoot, r URLRequest, body string) bool needs Netwo
 		return false
 	}
 	got == body
-}
-
-// RemoteStreamKeepsRedirectPolicy: a streamed exchange of the Network
-// follows the Network's redirect policy: a URL that redirects to itself
-// fails RedirectLimit with the Network's limit, not with the redirect as
-// the final response.
-test RemoteStreamKeepsRedirectPolicy {
-	with onRemoteCheck {
-		assert remoteCheck.Limited()
-	}
-}
-
-// RemoteStreamUsesThe2xxRule: FetchInto takes a 2xx body to its sink and
-// refuses any other final status with it, from the Network's own streamed
-// exchange.
-test RemoteStreamUsesThe2xxRule {
-	with onRemoteCheck {
-		assert remoteCheck.Refused() && remoteCheck.Accepted()
-	}
-}
-
-// RemoteFetchFileWritesEveryPart: FetchFile writes every part the streamed
-// exchange gives its sink to the file, so the file holds the body.
-test RemoteFetchFileWritesEveryPart {
-	with onRemoteCheck {
-		assert remoteCheck.Wrote()
-	}
-}
-
-// RemoteSendsEachCredentialToItsOwner: a credential goes only to the
-// origin it was made for, not to the URL the request names, so an origin
-// never reads a credential made for another.
-test RemoteSendsEachCredentialToItsOwner {
-	with onRemoteCheck {
-		assert remoteCheck.Mark() == "mark-A/"
-	}
 }
 
 // Local is a Network with no socket: a test binds it so a client of many

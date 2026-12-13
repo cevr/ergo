@@ -1,11 +1,28 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/cevr/ergo/internal/lawledger"
 	"github.com/cevr/ergo/internal/stage0/eval"
 )
+
+// TestUnlistedLawsRunNatively: the laws -std runs on their own source are
+// every law of std source that no line of the runner file names, so a new
+// law needs no line to be run. A Go test because the code under test is
+// the Go runner of std's laws, which STD-LAW-LEDGER-IS-WRITTEN-WITHOUT-GO
+// deletes. Mutant (testdata/mutants.json): ledger-no-line-listed-only.
+func TestUnlistedLawsRunNatively(t *testing.T) {
+	rows, err := lawledger.Parse("a Y\tTestRuns\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := unlisted([]string{"a X", "a Y", "b Z.W"}, rows); !slices.Equal(got, []string{"a X", "b Z.W"}) {
+		t.Errorf("unlisted = %q, want the laws a X and b Z.W, which have no line", got)
+	}
+}
 
 // TestStdRedGuard: what fails on its own source, and a std law with no Go
 // runner that did not run there (a skip, one provider's skip, no

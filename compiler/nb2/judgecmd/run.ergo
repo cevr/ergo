@@ -19,6 +19,13 @@ import strings
 // exit code 2 on a bad flag set.
 let usageLine = "usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]\n"
 
+// JudgeCommandUsageLineText: the usage line is scripts/agreejudge's
+// exact text, byte for byte (the fixed case the deleted Go parity
+// test once compared the built binary against).
+test JudgeCommandUsageLineText {
+	assert usageLine == "usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]\n"
+}
+
 // defaultUsage is Go's flag package default usage of the set ("Usage of
 // agreejudge:" and PrintDefaults' lines, in name order): the Go command
 // prints it to io.Stderr before usageLine when a flag is refused, and
@@ -613,4 +620,41 @@ test JudgeCommandMatchesGoCases {
 	files["/outcomes.txt"] = "@count interp 2 0 2\n@count native 2 0 2\n@count rcnative 2 0 2\n"
 	let (code6, out6, err6) = runWithFiles([]string{"-laws", "-outcomes", "/outcomes.txt"}, files)
 	assert code6 == 0 && err6 == "" && strings.Contains(out6, "laws holds 2 refused 0 disagree 0 of 2\n") && strings.Contains(out6, "known found 0 stale rows 0\n")
+	files = Map[string, string]{}
+	files["/outcomes.txt"] = "p0 go oracle value g\np0 interp agree \np0 native agree \np0 rcnative agree \n"
+	files["/known-found.txt"] = "p0 interp disagree value -- r\n"
+	let (code7, out7, err7) = runWithFiles([]string{"-outcomes", "/outcomes.txt", "-known", "/known-found.txt", "-oracle", "o"}, files)
+	assert code7 == 1 && err7 == "" && strings.Contains(out7, "STALE ROW p0 interp:")
+	files = Map[string, string]{}
+	files["/outcomes.txt"] = "p0 go oracle value g\np0 interp disagree value x\np0 native agree \np0 rcnative agree \n"
+	let (code8, out8, err8) = runWithFiles([]string{"-outcomes", "/outcomes.txt"}, files)
+	assert code8 == 1 && err8 == "" && out8 != ""
+	files = Map[string, string]{}
+	files["/outcomes.txt"] = "p0 go oracle value g\np0 interp agree \np0 native agree \np0 rcnative leak rc: live blocks at exit: 1\n"
+	let (code9, out9, err9) = runWithFiles([]string{"-outcomes", "/outcomes.txt"}, files)
+	assert code9 == 1 && err9 == "" && out9 != ""
+	let lawsOut = "@scope all\n@count interp 99 2 102\n@count native 100 1 101\n@count rcnative 100 0 100\njson.RoundTrip interp disagree the law says 2\ncompiler/syntax.Law native disagree the law says 3\n"
+	files = Map[string, string]{}
+	files["/outcomes.txt"] = lawsOut
+	files["/known-found-laws.txt"] = "json.RoundTrip interp disagree the law says 2 -- parity fixture\ncompiler/syntax.Law native disagree the law says 3 -- parity fixture\n"
+	let (code10, out10, err10) = runWithFiles([]string{"-laws", "-outcomes", "/outcomes.txt", "-known", "/known-found-laws.txt"}, files)
+	assert code10 == 0 && err10 == "" && out10 != ""
+	let (code11, out11, err11) = runWithFiles([]string{"-laws", "-outcomes", "/outcomes.txt"}, files)
+	assert code11 == 1 && err11 == "" && out11 != ""
+	files = Map[string, string]{}
+	files["/outcomes.txt"] = "broken\n"
+	let (code12, out12, err12) = runWithFiles([]string{"-outcomes", "/outcomes.txt"}, files)
+	assert code12 == 2 && out12 == "" && strings.HasPrefix(err12, "agreejudge: ")
+	files = Map[string, string]{}
+	files["/outcomes.txt"] = "p0 go oracle value g\np0 interp agree \np0 native agree \np0 rcnative agree \n"
+	let (code13, out13, err13) = runWithFiles([]string{"-outcomes", "/outcomes.txt", "-wrong", "/missing.txt"}, files)
+	assert code13 == 2 && out13 == "" && strings.HasPrefix(err13, "agreejudge: ")
+	let (code14, out14, err14) = runWithFiles([]string{"-h"}, files)
+	assert code14 == 2 && out14 == "" && err14 == defaultUsage+usageLine
+	let (code15, out15, err15) = runWithFiles([]string{"-laws=maybe", "-outcomes", "/outcomes.txt"}, files)
+	assert code15 == 2 && out15 == "" && err15 == "invalid boolean value \"maybe\" for -laws: parse error\n"+defaultUsage+usageLine
+	let (code16, out16, err16) = runWithFiles([]string{"---bogus"}, files)
+	assert code16 == 2 && out16 == "" && err16 == "bad flag syntax: ---bogus\n"+defaultUsage+usageLine
+	let (code17, out17, err17) = runWithFiles([]string{"-outcomes", "/outcomes.txt", "extra", "-bogus"}, files)
+	assert code17 == 0 && err17 == "" && out17 != ""
 }

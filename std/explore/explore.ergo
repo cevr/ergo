@@ -27,9 +27,11 @@ func replayBody(schedule []string) {}
 // ReplayWithoutAnExplorerDoesNothing holds replayBody to explore_off.go:16:
 // one call with a schedule returns without reading it, and the task
 // started after the call still runs. Nothing is drawn, so the case is
-// fixed: the body reads nothing.
+// fixed: the body reads nothing. It calls the body, not the extern: the
+// Go binding has no result to compare, and a call of it is no verdict at
+// check time (the evaluator skips a Go function), which would leave every
+// later law of the package unrun under TestStdExploreLawsRun.
 law ReplayWithoutAnExplorerDoesNothing() {
-	Replay([]string{"0.k"})
 	replayBody([]string{"0.k"})
 	let t = task.Go() { 1 }
 	match task.OutcomeOf(t) {
