@@ -1,4 +1,4 @@
-// `ergo run ./hygiene/cmd/hygienecheck -- ROOT` judges the std bootstrap
+// `ergo run ./cmd/hygienecheck -- ROOT` judges the std bootstrap
 // import layering of the checkout at ROOT (compiler/hygiene, std_imports)
 // and exits 1 on a finding. It is the program the
 // core-imports-collections-directly row's command runs, so that row is
