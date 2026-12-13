@@ -87,7 +87,7 @@ tomlparse: clash.toml:4:8: key fruit.apple is a table dotted keys defined, which
 - the same tree;
 - the same printers and failure lines.
 
-`TestTOMLParseAgreesWithControl` (cmd/ergo, full tier) runs both binaries on:
+The toml package's Ergo tests `DottedKeysCannotExtendHeaderTable`, `ClosingQuotesKeepTheirText`, `LeadingZeroIsRefused`, `SurrogateEscapeIsRefused` and `NonUTF8TextIsRefused` hold the behaviours the deleted Go agreement test killed, for runs on:
 - every toml-test file: a valid file must print the suite's JSON, compared as toml-test compares it, and read back the same after `fmt`; an invalid file must fail;
 - seeded documents written from a generated tree in random forms: each must print the tree's JSON;
 - the same documents with a key defined twice, which must fail;

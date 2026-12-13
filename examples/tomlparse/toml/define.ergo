@@ -90,6 +90,12 @@ func Define(s Shape, u Use) Shape fails Refusal {
 	}
 }
 
+// DottedKeysCannotExtendHeaderTable: dotted keys cannot extend a table
+// a header defined.
+test DottedKeysCannotExtendHeaderTable {
+	assert parseRefused("[a.b]\n[a]\nb.c = 1\n")
+}
+
 func DefineStep(s Shape, u Use) machines.Decision[Shape, Refusal] {
 	let next = Define(s, u) catch {
 	case Refusal as r:
