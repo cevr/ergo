@@ -126,13 +126,54 @@ _Noreturn void ergo_sys_exit(int32_t code) {
    wake_all reports no count, so the requested count is returned for
    count over 1 (no caller in the tree passes over 1). */
 
+/* Immediate EFAULT early returns the wait has met, exposed so a test
+   can read the bound below (ergo_sys_darwin_test.c's test C reads its
+   delta across one wait). */
+_Atomic uint64_t ergo_sys_futex_efaults;
+
+#if defined(ERGO_FUTEX_TEST_HOOK)
+/* Test-only fault seam (ergo_sys_darwin_test.c's test C): when a test
+   sets this, it replaces the kernel wait entirely - it returns as
+   the kernel would (rc >= 0, or -1 with errno set) without sleeping.
+   The Makefile defines ERGO_FUTEX_TEST_HOOK only for the futex
+   test's own compile line, so product and hosted objects carry
+   neither this symbol nor the branch (nm shows both). */
+int (*ergo_sys_futex_test_wait_hook)(_Atomic uint32_t *addr, uint32_t expected);
+#endif
+
+enum {
+    /* EFAULT retries per wait before it returns as a spurious wake
+       (0). The header names EFAULT a transient copyin failure (its
+       case 2: valid address, low memory), and one probe once saw it
+       twice in a second with the word unchanged - but a retry with no
+       bound spins inside the wait for as long as the transient lasts.
+       The kernel checks the copyin of the value at the address and
+       the consistency of its existing state (size/flags) for it;
+       nothing makes an EFAULT sticky once the transient lifts (later
+       probes: matched waits succeed at once after an EFAULT). The
+       bound is a count, never time: after this many immediate
+       EFAULTs the wait returns 0 and its caller rechecks and loops
+       (ergo_lock_slow, wait_turn), exactly as for a spurious wake. */
+    FUTEX_EFAULT_RETRIES = 3
+};
+
 int64_t ergo_sys_futex_wait(_Atomic uint32_t *addr, uint32_t expected) {
     if (atomic_load_explicit(addr, memory_order_seq_cst) != expected) {
         return -(int64_t)ERGO_SYS_EAGAIN;
     }
+    uint32_t efaults = 0;
     for (;;) {
         errno = 0;
-        int rc = os_sync_wait_on_address((void *)addr, expected, sizeof(uint32_t), OS_SYNC_WAIT_ON_ADDRESS_NONE);
+        int rc;
+#if defined(ERGO_FUTEX_TEST_HOOK)
+        if (ergo_sys_futex_test_wait_hook != NULL) {
+            rc = ergo_sys_futex_test_wait_hook(addr, expected);
+        } else {
+            rc = os_sync_wait_on_address((void *)addr, expected, sizeof(uint32_t), OS_SYNC_WAIT_ON_ADDRESS_NONE);
+        }
+#else
+        rc = os_sync_wait_on_address((void *)addr, expected, sizeof(uint32_t), OS_SYNC_WAIT_ON_ADDRESS_NONE);
+#endif
         if (rc >= 0) {
             return 0;
         }
@@ -146,8 +187,10 @@ int64_t ergo_sys_futex_wait(_Atomic uint32_t *addr, uint32_t expected) {
         if (e != EFAULT) {
             return -(int64_t)e;
         }
-        /* EFAULT with the word still expected: the header names this a
-           transient early return (low memory); retry the wait. */
+        (void)atomic_fetch_add_explicit(&ergo_sys_futex_efaults, 1, memory_order_relaxed);
+        if (++efaults > FUTEX_EFAULT_RETRIES) {
+            return 0;
+        }
     }
 }
 
