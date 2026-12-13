@@ -493,6 +493,342 @@
           "std/json:law:allocs.StreamAllocatesAtMostPerEvent"
         ]
       }
+    },
+    {
+      "name": "sj1-refill-drops-rest",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "\t\ts.buf = s.buf[keep:] + c.Value\n",
+      "to": "\t\ts.buf = c.Value\n",
+      "rule": "stdlib.md json Stream: a token cut by a chunk edge reads whole (StreamRoundTrips).",
+      "killers": [
+        "std/json:law:StreamRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "sj1-depth-off-by-one",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "\t\tif s.nc >= s.maxDepth {\n",
+      "to": "\t\tif s.nc > s.maxDepth {\n",
+      "rule": "stdlib.md json Stream: Open's nesting limit (StreamAgreesOnPieces).",
+      "killers": [
+        "std/json:law:StreamAgreesOnPieces"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamAgreesOnPieces"
+        ]
+      }
+    },
+    {
+      "name": "sj1-offset-in-chunk",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "func pos(s mut scan) int { s.rare.base + s.i }",
+      "to": "func pos(s mut scan) int { s.i }",
+      "rule": "stdlib.md json Stream: a break's offset is in the whole text, as Open's (StreamAgreesWithDecode).",
+      "killers": [
+        "std/json:law:StreamAgreesWithDecode"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamAgreesWithDecode"
+        ]
+      }
+    },
+    {
+      "name": "sj1-maxbytes-not-first",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "\tif !k.failed && k.total > k.maxBytes {\n\t\tk.badAt = k.maxBytes",
+      "to": "\tif false {\n\t\tk.badAt = k.maxBytes",
+      "rule": "stdlib.md json Stream: MaxBytes is checked before every other rule, as Open checks it (StreamAgreesOnPieces).",
+      "killers": [
+        "std/json:law:StreamAgreesOnPieces"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamAgreesOnPieces"
+        ]
+      }
+    },
+    {
+      "name": "sj1-tag-first-only",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "\t\tif t.text == \"_tag\" && v.kind == kString {\n",
+      "to": "\t\tif k == 0 && t.text == \"_tag\" && v.kind == kString {\n",
+      "rule": "stdlib.md json Stream: Tag finds \"_tag\" wherever it stands (StreamFindsTagAnywhere).",
+      "killers": [
+        "std/json:law:StreamFindsTagAnywhere"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamFindsTagAnywhere"
+        ]
+      }
+    },
+    {
+      "name": "sj1-failure-not-settled",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "\t\ttry Settle(r)\n\t\treturn err\n",
+      "to": "\t\treturn err\n",
+      "rule": "stdlib.md json Stream: DecodeStream fails Malformed, not a shape failure, on a text that is not JSON (StreamAgreesOnPieces).",
+      "killers": [
+        "std/json:law:StreamAgreesOnPieces"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamAgreesOnPieces"
+        ]
+      }
+    },
+    {
+      "name": "sj1-pair-not-joined",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "\t\t\t\t\tr = (r-0xD800)*1024 + (low - 0xDC00) + 0x10000\n",
+      "to": "\t\t\t\t\tr = low\n",
+      "rule": "stdlib.md json Stream: a surrogate pair reads as its rune, as Cursor reads it (StreamAgreesOnPieces).",
+      "killers": [
+        "std/json:law:StreamAgreesOnPieces"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamAgreesOnPieces"
+        ]
+      }
+    },
+    {
+      "name": "sj1-list-index",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "\t\t\tf.n = f.n + 1\n",
+      "to": "\t\t\tf.n = f.n + 2\n",
+      "rule": "stdlib.md json Stream: a shape failure's path names the list index, as Cursor's (StreamAgreesOnPieces).",
+      "killers": [
+        "std/json:law:StreamAgreesOnPieces"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamAgreesOnPieces"
+        ]
+      }
+    },
+    {
+      "name": "sj2-element-break-untold",
+      "origin": "wf10 SJ2",
+      "file": "std/json/elements.ergo",
+      "from": "\tif broke(r) {\n",
+      "to": "\tif false && broke(r) {\n",
+      "rule": "stdlib.md json 8: an element Next gives was read from text that keeps Open's rules up to its end (ValuesStopAtBreak).",
+      "killers": [
+        "std/json:law:ValuesStopAtBreak"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:ValuesStopAtBreak"
+        ]
+      }
+    },
+    {
+      "name": "sj2-element-failure-unsettled",
+      "origin": "wf10 SJ2",
+      "file": "std/json/elements.ergo",
+      "from": "\tcase err:\n\t\ttry Settle(r)\n\t\treturn err\n",
+      "to": "\tcase err:\n\t\treturn err\n",
+      "rule": "stdlib.md json 8: an element's shape failure settles the text first, so a break is told before it (ElementsAgreeOnPieces).",
+      "killers": [
+        "std/json:law:ElementsAgreeOnPieces"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:ElementsAgreeOnPieces"
+        ]
+      }
+    },
+    {
+      "name": "sj2-end-unsettled",
+      "origin": "wf10 SJ2",
+      "file": "std/json/elements.ergo",
+      "from": "\te.at.Set(eDone)\n\ttry Settle(r)\n",
+      "to": "\te.at.Set(eDone)\n",
+      "rule": "stdlib.md json 8: None comes only once the rest of the text is settled (ElementsEqualWholeDecode).",
+      "killers": [
+        "std/json:law:ElementsEqualWholeDecode"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:ElementsEqualWholeDecode"
+        ]
+      }
+    },
+    {
+      "name": "sj2-sequence-one-value",
+      "origin": "wf10 SJ2",
+      "file": "std/json/stream.ergo",
+      "from": "\tif s.seq && s.nc == 0 && (s.state == sRoot || s.state == sValue) {\n",
+      "to": "\tif false && s.seq && s.nc == 0 && (s.state == sRoot || s.state == sValue) {\n",
+      "rule": "stdlib.md json 8: a sequence stream reads value after value (ValuesRoundTrip).",
+      "killers": [
+        "std/json:law:ValuesRoundTrip"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:ValuesRoundTrip"
+        ]
+      }
+    },
+    {
+      "name": "sj2-window-keeps-text",
+      "origin": "wf10 SJ2",
+      "file": "std/json/stream.ergo",
+      "from": "\t\tlet keep = if s.mark >= 0 { s.mark } else { s.i }\n",
+      "to": "\t\tlet keep = 0\n",
+      "rule": "stdlib.md json 8: the Stream keeps one window, not the text (ElementsHoldOneWindow, the growth guard).",
+      "killers": [
+        "std/json:law:ElementsHoldOneWindow"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:ElementsHoldOneWindow"
+        ]
+      }
+    },
+    {
+      "name": "js-starve-keeps-token",
+      "origin": "wf10 JSON-STREAM-STATE",
+      "file": "std/json/stream.ergo",
+      "from": "\tlet i = s.i\n\tlet state = s.state\n\tlet nc = s.nc\n\tlet t = token(s)\n",
+      "to": "\tlet t = token(s)\n\tlet i = s.i\n\tlet state = s.state\n\tlet nc = s.nc\n",
+      "rule": "stdlib.md json 8: a token the window ends inside starts again at its first byte after the refill (StreamAgreesWithDecode).",
+      "killers": [
+        "std/json:law:StreamAgreesWithDecode"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamAgreesWithDecode"
+        ]
+      }
+    },
+    {
+      "name": "js-starve-keeps-frame",
+      "origin": "wf10 JSON-STREAM-STATE",
+      "file": "std/json/stream.ergo",
+      "from": "\t\tif p.nf > 0 {\n\t\t\ts.frames[p.nf-1] = p.top\n\t\t}\n",
+      "to": "",
+      "rule": "stdlib.md json 8: an operation that starves gives back the innermost frame it changed, so a Skip cut by a chunk edge counts its element once (StreamSkipKeepsPlace).",
+      "killers": [
+        "std/json:law:StreamSkipKeepsPlace"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamSkipKeepsPlace"
+        ]
+      }
+    },
+    {
+      "name": "jt-tagfirst-state",
+      "origin": "wf10 JSON-TAG",
+      "file": "std/json/stream.ergo",
+      "from": "\ts.i = end + 1\n\ts.state = sAfter\n",
+      "to": "\ts.i = end + 1\n\ts.state = sKey\n",
+      "rule": "stdlib.md json Stream: Tag's fast path leaves the tokenizer where produce would, after a member (StreamRoundTrips).",
+      "killers": [
+        "std/json:law:StreamRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "jt-tagfirst-text",
+      "origin": "wf10 JSON-TAG",
+      "file": "std/json/stream.ergo",
+      "from": "text: b[j+1 : end], raw: true}",
+      "to": "text: b[j:end], raw: true}",
+      "rule": "stdlib.md json Stream: Tag's fast path gives the tag's text as str gives it (StreamRoundTrips).",
+      "killers": [
+        "std/json:law:StreamRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "jt-tagfirst-key-dropped",
+      "origin": "wf10 JSON-TAG",
+      "file": "std/json/stream.ergo",
+      "from": "\tpush(s, tok{kind: kKey, text: \"_tag\", raw: true})\n",
+      "to": "",
+      "rule": "stdlib.md json Stream: Tag's fast path queues the key as well as its value, so the record's decode passes the member (StreamRoundTrips).",
+      "killers": [
+        "std/json:law:StreamRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "jt-smallint-sign",
+      "origin": "wf10 JSON-TAG",
+      "file": "std/json/stream.ergo",
+      "from": "(if start == 1 { -n } else { n }, true)",
+      "to": "(n, true)",
+      "rule": "stdlib.md json Stream: an integer reads as ParseInt reads it, sign included (StreamRoundTrips).",
+      "killers": [
+        "std/json:law:StreamRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "jvd-parsenum-fast-any",
+      "origin": "wf10 JVD-DIRECT",
+      "file": "std/json/value.ergo",
+      "from": "\tif isNumber(text) {\n",
+      "to": "\tif true {\n",
+      "rule": "stdlib.md json: ParseNum gives what reading the text by Open gives (ParseNumIsOpened).",
+      "killers": [
+        "std/json:law:ParseNumIsOpened"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:ParseNumIsOpened"
+        ]
+      }
+    },
+    {
+      "name": "jt-digitrun-edge-short",
+      "origin": "wf10 JSON-TAG",
+      "file": "std/json/stream.ergo",
+      "from": "\t\tfor j < b.Len() && b[j] >= '0' && b[j] <= '9' {\n",
+      "to": "\t\tfor j < b.Len()-1 && b[j] >= '0' && b[j] <= '9' {\n",
+      "rule": "stdlib.md json Stream: a number whose digit run reaches a chunk edge reads one digit short (NumberCutAtItsEnd).",
+      "killers": [
+        "std/json:law:NumberCutAtItsEnd"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:NumberCutAtItsEnd"
+        ]
+      }
     }
   ]
 }
