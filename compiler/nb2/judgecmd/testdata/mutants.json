@@ -60,7 +60,7 @@
       "to": "let usageLine = \"usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-interp-bound FILE] [-oracle TEXT]\\n\"",
       "rule": "The usage line is scripts/agreejudge's exact text: the built command prints what the Go command prints, byte for byte, as scripts/agreejudge/ergo_parity_test.go compares them. The Ergo law compares the printed line to usageLine itself, so only the built binary against the Go command kills a text change.",
       "killers": [
-        "scripts/agreejudge:TestBuiltErgoAgreejudgeMatchesGoOnRealTables"
+        "compiler/nb2/judgecmd:JudgeCommandUsageLineText"
       ]
     }
   ]
