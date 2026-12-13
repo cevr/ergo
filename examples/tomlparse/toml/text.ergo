@@ -96,6 +96,12 @@ func scalarEscape(b mut builder, i int, n int) string fails text.Malformed {
 	utf8.RuneText(rune(r))
 }
 
+// SurrogateEscapeIsRefused: an escape names a Unicode scalar value,
+// never a surrogate.
+test SurrogateEscapeIsRefused {
+	assert parseRefused("a = \"\\uD800\"\n")
+}
+
 // quotes is how many of the byte q stand at offset i.
 func quotes(b mut builder, i int, q byte) int {
 	let mut k = i
@@ -168,6 +174,14 @@ func multiBasic(b mut builder) string fails text.Malformed {
 		}
 	}
 	fail(b, b.src.Len(), "a multi-line string has no closing quotes")
+}
+
+// ClosingQuotesKeepTheirText: up to two quotes before a multi-line
+// basic string's closing quotes are its text.
+test ClosingQuotesKeepTheirText {
+	let want = Table{Members: []Member{Member{Key: "a", Val: Str{S: "x\"\""}}}}
+	let got = try Parse("a = \"\"\"x\"\"\"\"\"\n")
+	assert got == want
 }
 
 // literal reads a literal string at its opening quote: its text as

@@ -86,8 +86,13 @@
       "to": "\tcase (Header, Dot):\n\t\ts",
       "rule": "Dotted keys cannot extend a table a header defined (toml-test invalid/table/append-with-dotted-keys-*).",
       "killers": [
-        "cmd/ergo:TestTOMLParseAgreesWithControl"
-      ]
+        "examples/tomlparse/toml:DottedKeysCannotExtendHeaderTable"
+      ],
+      "anchor": {
+        "tests": [
+          "examples/tomlparse/toml:DottedKeysCannotExtendHeaderTable"
+        ]
+      }
     },
     {
       "name": "tomlparse-closing-quotes-keep-one-too-few",
@@ -97,8 +102,13 @@
       "to": "for _ in 0..q-4 {\n\t\t\t\t\tout.WriteByte('\"')",
       "rule": "Up to two quotes before a multi-line basic string's closing quotes are its text (toml-test valid/string/multiline-quotes).",
       "killers": [
-        "cmd/ergo:TestTOMLParseAgreesWithControl"
-      ]
+        "examples/tomlparse/toml:ClosingQuotesKeepTheirText"
+      ],
+      "anchor": {
+        "tests": [
+          "examples/tomlparse/toml:ClosingQuotesKeepTheirText"
+        ]
+      }
     },
     {
       "name": "tomlparse-leading-zero-accepted",
@@ -108,8 +118,13 @@
       "to": "i > whole+2 {",
       "rule": "A decimal integer has no leading zero (toml-test invalid/integer/leading-zero-*).",
       "killers": [
-        "cmd/ergo:TestTOMLParseAgreesWithControl"
-      ]
+        "examples/tomlparse/toml:LeadingZeroIsRefused"
+      ],
+      "anchor": {
+        "tests": [
+          "examples/tomlparse/toml:LeadingZeroIsRefused"
+        ]
+      }
     },
     {
       "name": "tomlparse-tagged-keys-in-reverse",
@@ -130,8 +145,13 @@
       "to": "(r >= 0xD800 && r < 0xD800)",
       "rule": "An escape names a Unicode scalar value, never a surrogate (toml-test invalid/string/bad-uni-esc-*).",
       "killers": [
-        "cmd/ergo:TestTOMLParseAgreesWithControl"
-      ]
+        "examples/tomlparse/toml:SurrogateEscapeIsRefused"
+      ],
+      "anchor": {
+        "tests": [
+          "examples/tomlparse/toml:SurrogateEscapeIsRefused"
+        ]
+      }
     },
     {
       "name": "tomlparse-utf8-unchecked",
@@ -141,8 +161,13 @@
       "to": "if d.Size == 0 {",
       "rule": "The text must be UTF-8 (toml-test invalid/encoding/*).",
       "killers": [
-        "cmd/ergo:TestTOMLParseAgreesWithControl"
-      ]
+        "examples/tomlparse/toml:NonUTF8TextIsRefused"
+      ],
+      "anchor": {
+        "tests": [
+          "examples/tomlparse/toml:NonUTF8TextIsRefused"
+        ]
+      }
     }
   ]
 }
