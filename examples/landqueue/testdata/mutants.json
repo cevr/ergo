@@ -1,5 +1,5 @@
 {
-  "about": "Mutants of the landqueue example: the queue's machines and decisions held to the nine spec laws (each tied to an error of the sh queue) and their own laws, the disk store and the memory providers held to theirs (wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS), and the landing step and its remote and check held to theirs (wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS).",
+  "about": "Mutants of the landqueue example: the queue's machines and decisions held to the nine spec laws (each tied to an error of the sh queue) and their own laws, the disk store and the memory providers held to theirs (wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS), and the landing step and its remote and check held to theirs (wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS), and one pass of intake, batch and landing held to its law (wf10 LANDQUEUE-CMD-BINDS-THE-PACKAGES-AND-RUNS-ONE-PASS).",
   "mutants": [
     {
       "name": "lq-head-takes-held",
@@ -515,6 +515,18 @@
       "rule": "A check line that cannot run is a failed line, never a pass (queue.MergeCheck.CheckPassesExactlyWhenNoLineFailed).",
       "killers": [
         "examples/landqueue/runner:law:queue.MergeCheck.CheckPassesExactlyWhenNoLineFailed"
+      ]
+    },
+    {
+      "name": "lq-pass-later-holds",
+      "origin": "wf10 LANDQUEUE-CMD-BINDS-THE-PACKAGES-AND-RUNS-ONE-PASS",
+      "file": "examples/landqueue/daemon/pass.ergo",
+      "decl": "Pass",
+      "from": "\t\t\tlines = lines.Append(\"INTAKE \\(l.Head.Branch) \\(l.Head.Commit) LATER: \\(l.Why)\")",
+      "to": "\t\t\tlines = lines.Append(\"INTAKE \\(l.Head.Branch) \\(l.Head.Commit) LATER: \\(l.Why)\")\n\t\t\tfacts = facts.Concat(try decide(c, queue.WriteIntake, queue.IntakeHead{Head: l.Head.Commit, Class: queue.IntakeHold, Member: queue.MemberNo}, []string{}))",
+      "rule": "A head intake leaves for later (trial.lock held) is written nowhere: a pass records only what intake decided (OnePassLosesNoHeadAndRecordsWhatItDecided).",
+      "killers": [
+        "examples/landqueue/daemon:law:OnePassLosesNoHeadAndRecordsWhatItDecided"
       ]
     }
   ]
