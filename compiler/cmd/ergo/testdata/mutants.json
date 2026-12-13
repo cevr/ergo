@@ -1106,6 +1106,16 @@
       "to": "\tif out == \"\" {\n",
       "rule": "-o DIR writes the checked binding under DIR/ergo.bind; without it the binding goes to the module root's ergo.bind.",
       "killers": ["compiler/cmd/ergo:BindCWritesTheBinding"]
+    },
+    {
+      "name": "cmd-ergo-graph-waves-ignore-imports",
+      "origin": "wf10 SELFHOST-GRAPH-EXPORT-CYCLES-WAVES-P1",
+      "file": "compiler/cmd/ergo/graph_cmd.ergo",
+      "decl": "runGraphWaves",
+      "from": "\tlet rawDeps = slices.Transform(lintIndices(pkgPaths.Len()), func(i int) []uint32 { slices.Transform(graph.Succ(lg.Graph, i), func(v int) uint32 { uint32(v) }) })\n",
+      "to": "\tlet rawDeps = slices.Transform(lintIndices(pkgPaths.Len()), func(i int) []uint32 { slices.Transform(slices.Filter(graph.Succ(lg.Graph, i), func(v int) bool { v < 0 }), func(v int) uint32 { uint32(v) }) })\n",
+      "rule": "waves schedules every package after the packages it imports (driver.ScheduleWaves over std codegraph's package level graph); ignoring the imports prints the packages in sorted load order, the always-drawn import chain p0->p1->p2->p3 included.",
+      "killers": ["compiler/cmd/ergo:law:GraphExportsCyclesAndWaves"]
     }
   ]
 }
