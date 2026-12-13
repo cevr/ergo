@@ -2015,14 +2015,14 @@ func main() {
 	use(Mine)
 }
 `,
-	// std testing (MX-P3 F6): the authority to read the heap's counters is AllocCounter's (its unexported field and NewAllocCounter's TestAmbient); the Allocs contract itself takes a program's counter, as time.Clock takes a Manual.
-	"testing.Allocs": `import testing
+	// std testing/allocs (MX-P3 F6; testing.Allocs re-exports it): the authority to read the heap's counters is Counter's (its unexported field and New's TestAmbient); the Allocs contract itself takes a program's counter, as time.Clock takes a Manual.
+	"testing/allocs.Allocs": `import testing/allocs
 
-type Mine {} implements testing.Allocs
+type Mine {} implements allocs.Allocs
 
 func PerRun(_ Mine, runs int, f func()) int { 0 }
 
-func use(a testing.Allocs) { _ = a.PerRun(1, func() {}) }
+func use(a allocs.Allocs) { _ = a.PerRun(1, func() {}) }
 
 func main() {
 	use(Mine)
@@ -2568,34 +2568,34 @@ var openStd = map[string]bool{
 	// provides each one, and cmd/<name>/main.ergo binds it.
 	"ui.Location": true,
 	// Constraints a program's own types implement (CONSTRAINTS C3, C5).
-	"cmp.Order":         true,
-	"prelude.Hashing":   true,
-	"ui/layout.Measure": true,
-	"io.Source":         true,
-	"bench.Meter":       true,
-	"pace.Pacing":       true,
-	"term.Colors":       true,
-	"term.Depth":        true,
-	"code.Reader":       true,
-	"code.Files":        true,
-	"code.Checker":      true,
-	"code.Planner":      true,
-	"code.Writer":       true,
-	"log.Sink":          true,
-	"tz.Zones":          true,
-	"tz.Local":          true,
-	"jobs.Queue":        true, // open: std's own providers are other packages (jobs/memory.Queue, jobs/file), and a database's queue is a module's
-	"kv.Store":          true, // open: examples/kvstore's memory.Table and file.Log implement it, beside std's kv/memory and kv/file
-	"proof.Delivery":    true, // open: the program sends the code (mail, SMS) by its own provider; std has only proof.Recorder, for tests
-	"proof.Store":       true, // open: std's own providers are other packages (proof/memory.Store, proof/file), and a database's is a module's
-	"ratelimit.Limiter": true, // open: std's provider is another package (ratelimit/memory), and a limiter shared across processes is a module's
-	"session.Store":     true, // open: std's own providers are other packages (session/memory.Store, session/file), and a database's is a module's
-	"testing.Allocs":    true,
-	"llm.Model":         true,
-	"mcp.Transport":     true, // open: std's own providers are other packages (mcp/memory, mcp/stdio), and a socket's is a module's
-	"sql.DB":            true, // open: a database's provider is a module's; std has sqltest.Script for tests
-	"sql.Conn":          true, // open: as sql.DB's
-	"sql.Dialect":       true, // open: a database's failure codes are its module's (std has sql.Standard)
+	"cmp.Order":             true,
+	"prelude.Hashing":       true,
+	"ui/layout.Measure":     true,
+	"io.Source":             true,
+	"bench.Meter":           true,
+	"pace.Pacing":           true,
+	"term.Colors":           true,
+	"term.Depth":            true,
+	"code.Reader":           true,
+	"code.Files":            true,
+	"code.Checker":          true,
+	"code.Planner":          true,
+	"code.Writer":           true,
+	"log.Sink":              true,
+	"tz.Zones":              true,
+	"tz.Local":              true,
+	"jobs.Queue":            true, // open: std's own providers are other packages (jobs/memory.Queue, jobs/file), and a database's queue is a module's
+	"kv.Store":              true, // open: examples/kvstore's memory.Table and file.Log implement it, beside std's kv/memory and kv/file
+	"proof.Delivery":        true, // open: the program sends the code (mail, SMS) by its own provider; std has only proof.Recorder, for tests
+	"proof.Store":           true, // open: std's own providers are other packages (proof/memory.Store, proof/file), and a database's is a module's
+	"ratelimit.Limiter":     true, // open: std's provider is another package (ratelimit/memory), and a limiter shared across processes is a module's
+	"session.Store":         true, // open: std's own providers are other packages (session/memory.Store, session/file), and a database's is a module's
+	"testing/allocs.Allocs": true,
+	"llm.Model":             true,
+	"mcp.Transport":         true, // open: std's own providers are other packages (mcp/memory, mcp/stdio), and a socket's is a module's
+	"sql.DB":                true, // open: a database's provider is a module's; std has sqltest.Script for tests
+	"sql.Conn":              true, // open: as sql.DB's
+	"sql.Dialect":           true, // open: a database's failure codes are its module's (std has sql.Standard)
 	// The layout's text measure, which a host provides with its fonts.
 }
 
