@@ -611,6 +611,75 @@ func collectPkgRefinements(refs mut Map[string, RefinedType], pkgPath string, d 
 	}
 }
 
+// whereLawFn is the fnIdx of a refined type's derived law (stage 0's
+// TypeWhere, syntax/refine.go deriveRefinement): it has no declaration
+// of its own, so no function index; fromcheck.WhereLawProgramOn lowers it.
+let whereLawFn = -1
+
+// The causes a refined type's law the runner does not run is refused with.
+let causeWhereUndecided = "law: an undecided where"
+let causeWherePattern = "law: a pattern where"
+
+// selectWhereLaws is the law each refined type of d derives (one per
+// derived parse function, d.K.Parses), named <Type>Where as stage 0 names
+// it: run over the base type's values drawn inside the refinement, or
+// refused when the checker left the where undecided or it matches a
+// pattern.
+func selectWhereLaws(refs Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) ([]candidate, []leftOut) {
+	let mut out = []candidate{}
+	let mut left = []leftOut{}
+	for o in d.K.Parses {
+		let tn = syntax.NameText(d.K.Parsed[o.File], o.Name)
+		if tn == "" {
+			continue
+		}
+		let nm = tn + "Where"
+		let key = pkgPath + "." + tn
+		match refs.Get(key) {
+		case option.Some as rt:
+			if rt.Value.HasPattern {
+				left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: causeWherePattern})
+				continue
+			}
+		case option.None:
+			left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: causeWhereUndecided})
+			continue
+		}
+		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: whereLawFn, name: nm, label: "law " + nm, pnames: []string{"v"}, paramRefs: []ParamRef{ParamRef{Key: key, Children: []ParamRef{}}}, hasParamWhere: false, member: option.None, sometimesSites: []SometimesSite{}, pure: true, generic: false})
+	}
+	(out, left)
+}
+
+// ARefinementsLawIsListedAndJudged: a package whose one declaration is
+// type T int where lo <= it && it <= hi reports exactly one law, its
+// derived T's law labelled "law TWhere" (stage 0's name,
+// syntax/refine.go WhereLawName), and it holds as stage 0's does: every
+// value drawn inside the where parses back to itself. An empty where
+// (lo > hi) is refused by the checker (S108), so no TWhere holds.
+law ARefinementsLawIsListedAndJudged(lo int8, hi int8) {
+	let src = "type T int where \(lo) <= it && it <= \(hi)\n"
+	let s = match warmLawSummary(src, Options{..DefaultOptions(""), RunNative: false}) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return lo > hi
+	}
+	let mut held = 0
+	let mut named = 0
+	for r in s.Results {
+		if r.Label == "law TWhere" {
+			named = named + 1
+			if r.InterpStatus == VHolds {
+				held = held + 1
+			}
+		}
+	}
+	if lo > hi {
+		return held == 0
+	}
+	s.Results.Len() == 1 && named == 1 && held == 1
+}
+
 func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType], []leftOut) {
 	let mut targetSet = Map[string, bool]{}
 	for t in loaded.Targets {
@@ -646,6 +715,13 @@ func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType], []
 		for c in selectGenericLaws(typed, dep.Path, i) {
 			cands = cands.Append(c)
 			ran = ran.Put(c.pkg+"."+c.name, true)
+		}
+		let (wheres, wout) = selectWhereLaws(refs, typed, dep.Path, i)
+		for c in wheres {
+			cands = cands.Append(c)
+		}
+		for lo in wout {
+			left = left.Append(lo)
 		}
 	}
 	let mut unrun = []leftOut{}
@@ -870,7 +946,7 @@ func lowerLaw(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Prog
 	case option.None:
 		// Reuse pbCache's typed packages, sides, and package lets across every
 		// law instead of re-running load.TypeAt from scratch per law.
-		ownProgramOn(pbCache, cand) catch {
+		topProgramOn(pbCache, cand) catch {
 		case fromcheck.Refused as rf:
 			let k = CauseKey(rf.Why)
 			let ln = LaneOfCause(rf.Why)
@@ -883,6 +959,15 @@ func lowerLaw(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Prog
 		paramTypes = paramTypes.Append(entry.Locals[pi])
 	}
 	(base, option.Some[loweredLaw]{Value: loweredLaw{prog: prog, paramTypes: paramTypes}})
+}
+
+// topProgramOn is the program of the law cand of no provider: a refined
+// type's derived law, or a declared top-level law.
+func topProgramOn(pb mut fromcheck.Pb, cand candidate) mir.Program fails fromcheck.Refused {
+	if cand.fnIdx == whereLawFn {
+		return try fromcheck.WhereLawProgramOn(pb, cand.pkg, strings.TrimSuffix(cand.name, "Where"))
+	}
+	try ownProgramOn(pb, cand)
 }
 
 // planLaw plans the law's input cases from its parameter types and the
