@@ -10,6 +10,7 @@ import fs
 import fstest
 import option
 import os
+import strings
 
 // ctxTaskPrelude is the prelude the law's programs need: Task, as std's.
 let ctxTaskPrelude = "type Closer {\n\town Close(),\n}\n\ntype Keeping[T own] {\n\town drain() []T,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n\t..Closer,\n\t..Keeping[T],\n}\n"
@@ -180,12 +181,16 @@ let onCtxTaskHost = context needs os.TestAmbient {
 
 // InterleavedTasksReadTheirOwnContextOnTheInterpreter runs ctxTaskSrc on
 // the plain interpreter, whose run queue runs each task on a fiber of its
-// own, interleaved: each task reads its own bindings, the Go route's text.
+// own, with a spin inside each worker's with longer than the run queue's
+// quantum (interp.Quantum), so a task gives way while its siblings bind
+// their own: each task reads its own bindings, the Go route's text.
 //
 // Kills mutant 'interp-context-fiber-word-is-the-global' (the chain is
 // the interpreter's one global again, not the running fiber's word).
 law InterleavedTasksReadTheirOwnContextOnTheInterpreter(deep bool, swap bool, three bool) {
-	let (mp, why) = ctxTaskProg(ctxTaskSrc(deep, swap, three))
+	let spin = "\t\tlet mut k = 0\n\t\tfor k < " + "\(interp.Quantum)" + " {\n\t\t\tk = k + 1\n\t\t}\n\t\tlet c = "
+	let src = strings.ReplaceAll(ctxTaskSrc(deep, swap, three), "\t\tlet c = ", spin)
+	let (mp, why) = ctxTaskProg(src)
 	let p = match mp {
 	case option.Some as x:
 		x.Value
