@@ -10,8 +10,9 @@ import (
 	"testing"
 )
 
-// These are Go tests of a shell script: bound.sh is the one body the Go
-// mutants runner and the verify-runner's shell scripts share, and an Ergo
+// These are Go tests of a shell script: bound.sh is the one body that the
+// Go tool scripts/mutants and the shell scripts run.sh and backlog.sh
+// share, and an Ergo
 // test cannot run a host shell script or open a cgroup.
 
 func script(t *testing.T) string {
