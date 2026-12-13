@@ -2376,7 +2376,6 @@ case unused examples/todo-gui/todo/todo.ergo
 case unused examples/todo-shell/shell/command.ergo
 case unused examples/todo-shell/todo/list.ergo
 case unused examples/toktree/token/token.ergo
-case unused examples/tomlparse/toml/define.ergo
 case unused examples/tomlparse/toml/value.ergo
 case unused examples/transfers/transfer/transfer.ergo
 case unused examples/triage/entry/entry.ergo
@@ -2431,6 +2430,7 @@ case unused std/cron/expr.ergo
 case unused std/decimal/u128.ergo
 case unused std/dense/keys.ergo
 case unused std/ed25519/ed25519.ergo
+case unused std/embed/native.ergo
 case unused std/fs/mapped/mapped.ergo
 case unused std/fstest/confined.ergo
 case unused std/fstest/memory.ergo
@@ -2466,7 +2466,6 @@ case unused std/pace/pace.ergo
 case unused std/process/process.ergo
 case unused std/profile/memory/memory.ergo
 case unused std/prompt/machines.ergo
-case unused std/prompt/prompt.ergo
 case unused std/proof/file/file.ergo
 case unused std/proof/memory/memory.ergo
 case unused std/proof/proof.ergo
