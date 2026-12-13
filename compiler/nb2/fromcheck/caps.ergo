@@ -2428,14 +2428,33 @@ let unheldOpRoutes = []string{
 // it is refused with.
 let unheldOpWhy = "type: an extern go type (a host value): m.H = example.com/h.H"
 
+// unheldOpEmptyHead is UnheldOperationRefusesOnlyWhenCalled's program
+// with no provider: nothing implements Cap, so no context binds it and
+// pb.slots holds no provider for it. Main narrows an element of an empty
+// []Cap to Small: the forwarder that calls Cap's Open is refused with
+// Open's reason even though no provider function could supply it.
+let unheldOpEmptyHead = "extern go example.com/h.H type H {\n\tClose(),\n}\n\ntype Small {\n\tOpen() H,\n}\n\ntype Cap {\n\t..Small,\n\tGet() int,\n}\n\nfunc small(s Small) int {\n\t0\n}\n\nfunc narrowSlice(cs []Cap) int {\n\tif len(cs) > 0 {\n\t\tlet _ = small(cs[0])\n\t\t0\n\t} else {\n\t\t0\n\t}\n}\n\nfunc Main(argc int) int { narrowSlice([]Cap{}) }\n"
+
 // unheldOpRun is route's program lowered by Program and run on argc in
 // the interpreter: "value N", or "refused: WHY", or why there is neither.
 // With lazy false it lowers use alone, as the per-function tier does.
 func unheldOpRun(route string, argc int, lazy bool) string {
+	unheldOpRunSrc(unheldOpHead+route, argc, lazy)
+}
+
+// unheldOpEmptyRun lowers and runs the zero-provider program.
+func unheldOpEmptyRun() string {
+	unheldOpRunSrc(unheldOpEmptyHead, 0, true)
+}
+
+// unheldOpRunSrc is src lowered by Program and run on argc in the
+// interpreter (lazy false lowers use alone, as the per-function tier
+// does).
+func unheldOpRunSrc(src string, argc int, lazy bool) string {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "mod" }
-	mem.WriteFile("/m/p.ergo", unheldOpHead+route) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
 		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
 		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
@@ -2479,8 +2498,9 @@ func unheldOpRun(route string, argc int, lazy bool) string {
 // with no native row) is never lowered. Every call of the operation is
 // refused at build with the reason its type was refused, word for word:
 // on the capability, on an interface value, in a function the capability
-// is passed to, and through a narrowing's forwarder. Outside Program (the
-// per-function tier, lazy false) the capability itself stays refused.
+// is passed to, and through a narrowing's forwarder, with or without a
+// provider instantiated. Outside Program (the per-function tier, lazy
+// false) the capability itself stays refused.
 law UnheldOperationRefusesOnlyWhenCalled(n int) {
 	let k = n % 50
 	let route = if n < 0 { 0 } else { n % unheldOpRoutes.Len() }
@@ -2489,7 +2509,9 @@ law UnheldOperationRefusesOnlyWhenCalled(n int) {
 	assert got == want
 	let flat = unheldOpRun(unheldOpRoutes[0], k, false)
 	assert flat == "refused: "+unheldOpWhy
-	got == want && flat == "refused: "+unheldOpWhy
+	let empty = unheldOpEmptyRun()
+	assert empty == "refused: "+unheldOpWhy
+	got == want && flat == "refused: "+unheldOpWhy && empty == "refused: "+unheldOpWhy
 }
 
 // testHarnessCap is the capability with a test harness (runtime.md, Tests:
