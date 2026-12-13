@@ -429,6 +429,70 @@
         "std/json:law:NoiseIsReported",
         "std/json:LooseCaseBareValueNotGuessed"
       ]
+    },
+    {
+      "name": "sj2s-read-marks-shared",
+      "origin": "wf10 SJ2s",
+      "file": "std/json/stream.ergo",
+      "from": "\tsync.Modify(r.st, func(v scan) (bool, scan) { (v.bad, v) })\n",
+      "to": "\tr.st.Get().bad\n",
+      "rule": "stdlib.md json 8: no Reader operation or Elements step reads the state with Get, which marks it shared, so the next operation copies it (law allocs.StreamAllocatesAtMostPerEvent).",
+      "killers": [
+        "std/json:law:allocs.StreamAllocatesAtMostPerEvent"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:allocs.StreamAllocatesAtMostPerEvent"
+        ]
+      }
+    },
+    {
+      "name": "sj2s-queue-regrows",
+      "origin": "wf10 SJ2s",
+      "file": "std/json/stream.ergo",
+      "from": "\tif s.qi >= s.nq {\n\t\ts.nq = 0\n",
+      "to": "\tif s.qi >= s.nq {\n\t\ts.q = []tok{}\n\t\ts.nq = 0\n",
+      "rule": "stdlib.md json 8: the token queue keeps its room when emptied, so a token costs no allocation (law allocs.StreamAllocatesAtMostPerEvent).",
+      "killers": [
+        "std/json:law:allocs.StreamAllocatesAtMostPerEvent"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:allocs.StreamAllocatesAtMostPerEvent"
+        ]
+      }
+    },
+    {
+      "name": "sj2s-number-built",
+      "origin": "wf10 SJ2s",
+      "file": "std/json/stream.ergo",
+      "from": "\tlet text = s.buf[s.mark:s.i]\n\ts.mark = -1\n\ttok{kind: kNumber, text: text, raw: true}\n",
+      "to": "\tlet text = own(s.buf[s.mark:s.i])\n\ts.mark = -1\n\ttok{kind: kNumber, text: text, raw: true}\n",
+      "rule": "stdlib.md json 8: a number's spelling is a slice of the window, not a copy (law allocs.StreamAllocatesAtMostPerEvent).",
+      "killers": [
+        "std/json:law:allocs.StreamAllocatesAtMostPerEvent"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:allocs.StreamAllocatesAtMostPerEvent"
+        ]
+      }
+    },
+    {
+      "name": "sj2s-string-built",
+      "origin": "wf10 SJ2s",
+      "file": "std/json/stream.ergo",
+      "from": "\t\t// No escape: the text is a slice of the window.\n\t\tlet text = s.buf[s.mark:s.i]\n",
+      "to": "\t\t// No escape: the text is a slice of the window.\n\t\tlet text = own(s.buf[s.mark:s.i])\n",
+      "rule": "stdlib.md json 8: a string with no escape is a slice of the window, not a copy (law allocs.StreamAllocatesAtMostPerEvent).",
+      "killers": [
+        "std/json:law:allocs.StreamAllocatesAtMostPerEvent"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:allocs.StreamAllocatesAtMostPerEvent"
+        ]
+      }
     }
   ]
 }

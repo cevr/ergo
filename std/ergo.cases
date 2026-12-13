@@ -1,3 +1,5 @@
+property github.com/cevr/ergo/std/fs.LinkMakesOneFile tape h1:IJp3Rkvtn3tsz2v14JUHfqz4ougANDYLOOxjhBa7vh4= -
+property github.com/cevr/ergo/std/fs.LinkMakesOneFile tape h1:FHXscIUlW7Lazq+AIyJdhaxUSvwzPVk3oW/PgdoWED8= -
 property github.com/cevr/ergo/std/actor.HoldPinAndDepthAgreeWithGo tape h1:OSZxD27duA1sDXj2wJ9oyZmAKTMZABVIAhtqTxijGuQ= -
 property main.FormatUintAndQuoteRuneAreGos tape h1:yKBxHaL1GTJX1bmtlaK+EycvM47LZfzqVU3BfJTSvkM= -
 property main.HostBodiesAgreeWithGo tape h1:FyDT4bXHPU5mrVtY5UdpMg9UthoNsqbk22HypY3x2IA= 0,3

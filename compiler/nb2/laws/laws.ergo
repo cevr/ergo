@@ -4,6 +4,7 @@ import compiler/check/footprint
 import compiler/check/infer
 import compiler/check/load
 import compiler/check/modcheck
+import compiler/check/rows
 import compiler/check/store
 import compiler/lawcache
 import compiler/nb2/backend
@@ -14,6 +15,7 @@ import compiler/syntax
 import dense
 import exec
 import fs
+import filepath
 import fstest
 import maps
 import option
@@ -384,7 +386,6 @@ let causeNoSig = "law: no signature"
 let causeNotBool = "law: not a bool"
 let causeFailsRow = "law: a fails row"
 let causeNeedsRow = "law: needs a capability"
-let causeContext = "law: binds a context"
 let causeCapability = "law: needs a capability"
 let causeOpParam = "law: an operation-type parameter"
 
@@ -402,8 +403,9 @@ func refusedResult(lo leftOut) LawResult {
 }
 
 // lawRefusal is the cause selectLaws refuses the top-level law fnIdx of d
-// with, or "" when the runner runs it.
-func lawRefusal(d load.Typed, fp footprint.Facts, fnIdx int, p syntax.Parsed, ld syntax.LawDecl) string {
+// with, or "" when the runner runs it. withs is d's with facts: a
+// capability the law's body binds in its own with is not one it needs.
+func lawRefusal(d load.Typed, fp footprint.Facts, withs []rows.WithFact, fnIdx int, p syntax.Parsed, ld syntax.LawDecl) string {
 	let f = d.K.Fns[fnIdx]
 	if dense.Unpack(ld.TypeParams) != option.None || f.Params.Len() > 0 {
 		return causeTypeParams
@@ -440,10 +442,7 @@ func lawRefusal(d load.Typed, fp footprint.Facts, fnIdx int, p syntax.Parsed, ld
 	if !emptyRow(d.S, ops[n+2]) {
 		return causeNeedsRow
 	}
-	if hasContextInNode(p, body) {
-		return causeContext
-	}
-	if footprint.Caps(fp, fnIdx).Len() > 0 {
+	if freeCaps(footprint.Caps(fp, fnIdx), withs, f.File, p, body) > 0 {
 		return causeCapability
 	}
 	for pi in 0..n {
@@ -454,8 +453,44 @@ func lawRefusal(d load.Typed, fp footprint.Facts, fnIdx int, p syntax.Parsed, ld
 	""
 }
 
+// freeCaps counts the capabilities of caps (a law's footprint, which
+// counts a capability whether or not a with binds it) that no with in
+// body, in file, binds: the with facts at each with of the body name
+// what its block charges and its operand binds (rows.WithFact). A
+// capability bound only inside a function the body calls stays free.
+func freeCaps(caps []dense.ID[store.TKey], withs []rows.WithFact, file int, p syntax.Parsed, body dense.ID[syntax.Node]) int {
+	if caps.Len() == 0 {
+		return 0
+	}
+	let tr = p.Tree
+	let mut inBody = Map[int, bool]{}
+	let mut stack = []uint32{uint32(dense.Index(body))}
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		inBody = inBody.Put(dense.Index(x), true)
+		stack = syntax.Children(tr, x, stack)
+	}
+	let mut bound = []dense.ID[store.TKey]{}
+	for w in withs {
+		if w.File == file && inBody.Get(dense.Index(w.At)) != option.None {
+			for c in w.Caps {
+				bound = bound.Append(c)
+			}
+		}
+	}
+	let mut n = 0
+	for c in caps {
+		if !slices.Contains(bound, c) {
+			n = n + 1
+		}
+	}
+	n
+}
+
 func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) ([]candidate, []leftOut) {
 	let fp = footprint.Of(d.S, d.K, d.T)
+	let (_, _, withs) = rows.RowsAndWiths(d.S, d.K, d.T, uint32(4294967295), 1)
 	let mut out = []candidate{}
 	let mut left = []leftOut{}
 	for i, f in d.K.Fns {
@@ -468,7 +503,7 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 		}
 		let ld = syntax.LawDeclOf(p.Tree, f.Decl)
 		let nm = syntax.NameText(p, f.Name)
-		let cause = lawRefusal(d, fp, i, p, ld)
+		let cause = lawRefusal(d, fp, withs, i, p, ld)
 		if cause != "" {
 			left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})
 			continue
@@ -487,13 +522,13 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 		}
 		let (pnames, hasWhere) = applyParamWheres(refs, d, p, ld.Params, ops[0:n], &paramRefs, pkgPath+"."+nm)
 		let sites = collectSometimesSites(p, d.K.Files[f.File].Name, body)
-		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: hasWhere, member: option.None, sometimesSites: sites, pure: true, generic: false})
+		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: hasWhere, member: option.None, sometimesSites: sites, pure: footprint.Caps(fp, i).Len() == 0 && !hasContextInNode(p, body), generic: false})
 	}
 	(out, left)
 }
 
 // leftOutSrc is a package with one top-level law per form in forms (0
-// plain, 1 binds a context, 2 runs a capability bound in a function it
+// plain, 1 binds its context, 2 runs a capability bound in a function it
 // calls, 3 an equation, 4 a generic equation), law i named "L\(i)".
 func leftOutSrc(forms []uint8) string {
 	let mut b = strings.NewBuilder()
@@ -516,17 +551,13 @@ func leftOutSrc(forms []uint8) string {
 	b.String()
 }
 
-// leftOutCause is the cause the runner refuses form k with, or "" for the
-// plain law it runs.
+// leftOutCause is the cause the runner refuses form k with, or "" for a
+// law it runs: the plain one and the one whose body binds its context.
 func leftOutCause(k int) string {
-	if k == 1 {
-		causeContext
-	} else if k == 2 {
+	if k == 2 {
 		causeCapability
 	} else if k == 3 {
 		causeEquation
-	} else if k == 4 {
-		causeTypeParams
 	} else {
 		""
 	}
@@ -534,7 +565,8 @@ func leftOutCause(k int) string {
 
 // EveryDeclaredLawIsRunOrRefusedByName: over a package with one top-level
 // law per drawn form, the runner reports every declared top-level law by
-// name once: a plain law holds, and each other form is refused with its
+// name once: a law it runs (plain, binding its context, or a generic
+// equation run at int) holds, and each other form is refused with its
 // form's cause, never left out without a line.
 law EveryDeclaredLawIsRunOrRefusedByName(forms []uint8) {
 	let s = match warmLawSummary(leftOutSrc(forms), Options{..DefaultOptions(""), RunNative: false}) {
@@ -560,6 +592,60 @@ law EveryDeclaredLawIsRunOrRefusedByName(forms []uint8) {
 		}
 	}
 	true
+}
+
+// syncStub is std/sync's Ref as the law module's /std/sync holds it: the
+// runtime cell and its constructor, nothing else; syncRows is their extern
+// table, as std/native.externs has it.
+let syncStub = "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tSet(v T),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n"
+
+let syncRows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\ngithub.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\ngithub.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\ngithub.com/cevr/ergo/runtime/v1.Ref.Set\tc\tergo_ref_set\th,T\t\n"
+
+// contextLawSrc is a package whose law L binds a sync.Ref-backed provider
+// of the one-operation type Counter in its own with and asserts that its
+// Bump returns one past n; with inBody false, the with moves into the
+// function bump the law calls, so the law's body binds nothing.
+func contextLawSrc(n uint8, inBody bool) string {
+	let bind = "with context { Counter: Cell{n: sync.NewRef[int](\(n))} } { Counter.Bump() }"
+	let tail = if inBody { "\nlaw L() { \(bind) == \(int(n) + 1) }\n" } else { "\nfunc bump() int { \(bind) }\n\nlaw L() { bump() == \(int(n) + 1) }\n" }
+	"import sync\n\ntype Counter {\n\tBump() int,\n}\n\ntype Cell { n sync.Ref[int] } implements Counter\n\nfunc Bump(c Cell) int {\n\tc.n.Set(c.n.Get() + 1)\n\tc.n.Get()\n}\n" + tail
+}
+
+// contextLawVerdict is the interpreter's result for law L of
+// contextLawSrc(n, inBody), loaded over a memory module whose std is
+// syncStub and syncRows, or None when the module does not load.
+func contextLawVerdict(n uint8, inBody bool) option.Option[LawResult] {
+	let mem = fstest.NewMemory()
+	let paths = []string{"/std/sync/sync.ergo", "/std/native.externs", "/ws/ergo.mod", "/ws/demo/demo.ergo"}
+	let bodies = []string{syncStub, syncRows, "module demo\n", contextLawSrc(n, inBody)}
+	for i, path in paths {
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: return option.None }
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "/std", []string{"./demo"}) catch { case LoadError: return option.None }
+	}
+	lawResultNamed(RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false}), "L")
+}
+
+// ALawBindingItsOwnContextIsRun: a law whose body binds, in its own with,
+// every capability it reads runs and holds for the drawn n; the same law
+// with the with moved into a function it calls stays refused, needing a
+// capability (a law reading one nobody binds does not check: S102).
+law ALawBindingItsOwnContextIsRun(n uint8) {
+	let held = match contextLawVerdict(n, true) {
+	case option.Some as r:
+		r.Value.InterpStatus == VHolds
+	case option.None:
+		false
+	}
+	let refused = match contextLawVerdict(n, false) {
+	case option.Some as r:
+		r.Value.InterpStatus == VRefused && r.Value.InterpWhy == causeCapability
+	case option.None:
+		false
+	}
+	held && refused
 }
 
 func collectPkgRefinements(refs mut Map[string, RefinedType], pkgPath string, d load.Typed) {
@@ -593,6 +679,7 @@ func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType], []
 	}
 	let mut cands = []candidate{}
 	let mut left = []leftOut{}
+	let mut ran = Map[string, bool]{}
 	for i, dep in loaded.Program.Loaded {
 		if targetSet.Get(dep.Path) == option.None {
 			continue
@@ -610,9 +697,16 @@ func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType], []
 		}
 		for c in selectGenericLaws(typed, dep.Path, i) {
 			cands = cands.Append(c)
+			ran = ran.Put(c.pkg+"."+c.name, true)
 		}
 	}
-	(cands, refs, left)
+	let mut unrun = []leftOut{}
+	for lo in left {
+		if ran.Get(lo.pkg+"."+lo.name) == option.None {
+			unrun = unrun.Append(lo)
+		}
+	}
+	(cands, refs, unrun)
 }
 
 // CauseKey normalizes a law refusal message into a grouping family by reusing
