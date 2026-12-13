@@ -297,9 +297,9 @@
       "origin": "wf10 SELFHOST-CLI-WIRE",
       "file": "compiler/cmd/ergo/dispatch.ergo",
       "decl": "DispatchExec",
-      "from": "\tif first == \"lint\" && !(args.Len() >= 2 && args[1] == \"receipt\") {\n\t\treturn RunLint(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "from": "\tif first == \"lint\" && !(args.Len() >= 2 && args[1] == \"receipt\") {\n\t\treturn RunLintExec(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
       "to": "",
-      "rule": "DispatchExec routes ergo lint directly to RunLint instead of falling through to the stub hook.",
+      "rule": "DispatchExec routes ergo lint directly to RunLintExec (RunLint with exec for metrics --diff) instead of falling through to the stub hook.",
       "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
     },
     {
