@@ -759,7 +759,7 @@ func TestStdHostProvidersHaveAuthority(t *testing.T) {
 	// function that returns one holds the authority to make it. rpc.Conn
 	// left the list in R3b when Dial's reach was pinned by
 	// TestStdExternCallersHoldAuthority; exec.Running is the program
-	// exec.Start returns (Start needs exec.Processes, that test's rule),
+	// exec.Start returns (Start requires exec.Processes, that test's rule),
 	// and exec.reader is the view of it Running.Chunks and Running.Lines
 	// read through (rawReader).
 	hostHandles := map[string]bool{"exec.Running": true, "exec.reader": true}
