@@ -580,6 +580,45 @@ law JudgeCommandExitsAndPrintsAsGo(seed uint64) {
 	code == expCode && out == expOut && errOk
 }
 
+// JudgeCommandUnexcusedDisagreeFails: an unexcused interp disagreement
+// alone fails the run (exit 1) and its report names the disagreement.
+test JudgeCommandUnexcusedDisagreeFails {
+	let mut files = Map[string, string]{}
+	files["/outcomes.txt"] = "p0 go oracle value g\np0 interp disagree value x\np0 native agree \np0 rcnative agree \n"
+	let (code, out, errText) = runWithFiles([]string{"-outcomes", "/outcomes.txt"}, files)
+	assert code == 1 && errText == "" && strings.Contains(out, "DISAGREE p0:")
+}
+
+// JudgeCommandUnexcusedLeakFails: an unexcused rcnative leak alone
+// fails the run (exit 1) and its report names the leak.
+test JudgeCommandUnexcusedLeakFails {
+	let mut files = Map[string, string]{}
+	files["/outcomes.txt"] = "p0 go oracle value g\np0 interp agree \np0 native agree \np0 rcnative leak rc: live blocks at exit: 1\n"
+	let (code, out, errText) = runWithFiles([]string{"-outcomes", "/outcomes.txt"}, files)
+	assert code == 1 && errText == "" && strings.Contains(out, "RC NATIVE LEAK p0:")
+}
+
+// JudgeCommandUnexcusedCrashFails: an unexcused rcnative crash alone
+// fails the run (exit 1) and its report names the crash.
+test JudgeCommandUnexcusedCrashFails {
+	let mut files = Map[string, string]{}
+	files["/outcomes.txt"] = "p0 go oracle value g\np0 interp agree \np0 native agree \np0 rcnative crash exit 139\n"
+	let (code, out, errText) = runWithFiles([]string{"-outcomes", "/outcomes.txt"}, files)
+	assert code == 1 && errText == "" && strings.Contains(out, "RC NATIVE CRASH p0:")
+}
+
+// JudgeCommandPositionalArgumentsIgnored: parsing stops at the first
+// positional argument (or --) and what follows is ignored, as the Go
+// flag package does: the passing run still exits 0.
+test JudgeCommandPositionalArgumentsIgnored {
+	let mut files = Map[string, string]{}
+	files["/outcomes.txt"] = "p0 go oracle value g\np0 interp agree \np0 native agree \np0 rcnative agree \n"
+	let (code, out, errText) = runWithFiles([]string{"-outcomes", "/outcomes.txt", "extra", "-bogus"}, files)
+	assert code == 0 && errText == "" && out != ""
+	let (code2, out2, err2) = runWithFiles([]string{"-outcomes", "/outcomes.txt", "--", "-bogus"}, files)
+	assert code2 == 0 && err2 == "" && out2 != ""
+}
+
 // JudgeCommandMatchesGoCases: the Go command's cases through files in
 // an in-memory file system (scripts/agreejudge main_test.go's usage and
 // missing-file refusals, the duplicate row across -wrong and -known
