@@ -73,6 +73,21 @@ func RemainingDelay(anchor TimerAnchor) duration needs time.Clock {
 	rem
 }
 
+// RemainingDelayCountsDownFromAnchor: the delay remaining until an
+// anchor shrinks as the clock advances to it and is DueNow once it
+// passed, never the anchor's full delay again.
+test RemainingDelayCountsDownFromAnchor {
+	let clk = time.NewManual(0)
+	with context { time.Scheduler: clk, time.Clock: clk } {
+		let anchor = AnchorTimer(10s)
+		clk.Advance(4s)
+		let rem1 = RemainingDelay(anchor)
+		clk.Advance(7s)
+		let rem2 = RemainingDelay(anchor)
+		assert rem1 == 6s && rem2 == DueNow()
+	}
+}
+
 // StartDurableOutbox starts a pure durable actor whose transition save hook receives (prev, next, sig, outbox) atomically before committing live state or delivering outputs.
 func StartDurableOutbox[S, E, O, F, R, W, G, H](m pure machines.Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, recover func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E, outbox []O) fails H needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler {
 	StartDurableOutboxLive(liveOf(m), capacity, sink, recover, save)
@@ -134,6 +149,48 @@ func sinkAfterSave(signals []int) bool needs time.Scheduler {
 	match ExitOf(a) {
 	case Defected:
 		log.Get() == want
+	case _:
+		false
+	}
+}
+
+// SaveReceivesEmittedOutput: a durable outbox actor's save receives the
+// output its step emitted in the outbox argument, and the sink gets the
+// same outputs.
+test SaveReceivesEmittedOutput {
+	with context { time.Scheduler: time.NewManual(0) } {
+		assert saveReceivesEmitted()
+	}
+}
+
+func saveReceivesEmitted() bool needs time.Scheduler {
+	let saved = sync.NewRef[[]int]([]int{})
+	let sunk = sync.NewRef[[]int]([]int{})
+	let a = StartDurableOutbox(machines.Machine[int, int, int]{Initial: 0, Step: emitEach, After: untimed, Work: unworked, Exit: unexited}, 4, func(o int) {
+		sunk.Set(sunk.Get().Append(o))
+	}, func() option.Option[int] { option.None }, func(prev int, next int, sig int, outbox []int) fails saveRefused {
+		if sig < 0 {
+			return saveRefused
+		}
+		for o in outbox {
+			saved.Set(saved.Get().Append(o))
+		}
+	})
+	a.Send(3) catch {
+	case Stopped:
+		return false
+	}
+	a.Send(4) catch {
+	case Stopped:
+		return false
+	}
+	a.Send(-1) catch {
+	case Stopped:
+		return false
+	}
+	match ExitOf(a) {
+	case Defected:
+		saved.Get() == []int{3, 4} && sunk.Get() == []int{3, 4}
 	case _:
 		false
 	}

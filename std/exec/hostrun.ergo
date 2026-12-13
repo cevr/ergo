@@ -568,13 +568,13 @@ func replayBody(cs []Chunk, status int, caller bool) Running {
 	rawReplay(texts, errs, status, caller)
 }
 
-// reader is a Running's view for its Chunks and Lines (rawReader): the
-// same program, owned by no one, so the sequence a body gives may keep it.
+// reader is a Running's view for its Chunks and Lines (rawReader; Go's
+// RunningReader, a type of its own): the same program, owned by no one, so the sequence a body gives may keep it.
 // Once the Running is released (Wait, Stop, Close) it reads nothing.
 //
 // law-exempt: a view only the bodies make; RunningBodiesAgreeWithGo and
 // ReplayBodyAgreesWithGo read through it.
-extern go github.com/cevr/ergo/runtime/v1/exec.Running type reader {
+extern go github.com/cevr/ergo/runtime/v1/exec.RunningReader type reader {
 	runtimeOnly(),
 }
 
@@ -762,16 +762,18 @@ law RunningBodiesAgreeWithGo(k int) {
 	}
 	text = text + "tail \(k)"
 	let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
-	let viaBody = runningText(text, n, base, true)
-	viaBody == runningText(text, n, base, false)
+	let cat = func() Running fails NotFound | Denied | Failed { try hostStartInteractive("cat", []string{}, base, "", "", 0s, 3, "", false, 1, "", false) }
+	let viaBody = runningText(text, n, cat, true)
+	viaBody == runningText(text, n, cat, false)
 }
 
 // runningText is an interactive cat's transcript: text written and the
 // input closed, the first n+1 lines, then the rest's chunks joined, the
 // failures of a second write and close, and the status; through the
-// bodies when body, through Running's own methods otherwise.
-func runningText(text string, n int, env Map[string, string], body bool) string {
-	let p = hostStartInteractive("cat", []string{}, env, "", "", 0s, 3, "", false, 1, "", false) catch {
+// bodies when body, through Running's own methods otherwise. start starts
+// the cat (the law holds the host's authority, as startText's caller does).
+func runningText(text string, n int, start func() Running fails NotFound | Denied | Failed, body bool) string {
+	let p = start() catch {
 	case NotFound, Denied, Failed:
 		return "start failed"
 	}

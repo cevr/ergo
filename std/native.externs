@@ -259,6 +259,7 @@ github.com/cevr/ergo/runtime/v1/exec.ExecReplace	exec	replaceBody
 github.com/cevr/ergo/runtime/v1/exec.ExecConfine	exec	confineBody
 github.com/cevr/ergo/runtime/v1/exec.ExecConfineSink	exec	confineSinkBody
 github.com/cevr/ergo/runtime/v1/exec.Running	t	running
+github.com/cevr/ergo/runtime/v1/exec.RunningReader	t	running
 github.com/cevr/ergo/runtime/v1/exec.Running.Pid	c	ergo_exec_running_pid	h	int
 github.com/cevr/ergo/runtime/v1/exec.Running.Wait	c	ergo_exec_running_wait	h	int
 github.com/cevr/ergo/runtime/v1/exec.Running.Stop	c	ergo_exec_running_stop	h	int
