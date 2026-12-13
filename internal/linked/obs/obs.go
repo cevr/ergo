@@ -30049,14 +30049,14 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "Program.typeAt", File: "check/load/program.ergo", Line: 560, End: 628},
 	{Name: "Program.hasAt", File: "check/load/program.ergo", Line: 632, End: 639},
 	{Name: "typingPaths", File: "check/load/stream.ergo", Line: 206, End: 224},
-	{Name: "Of", File: "check/lowerfacts/lowerfacts.ergo", Line: 40, End: 43},
-	{Name: "entryOf", File: "check/lowerfacts/lowerfacts.ergo", Line: 67, End: 87},
-	{Name: "isExit", File: "check/lowerfacts/lowerfacts.ergo", Line: 90, End: 100},
-	{Name: "Lines", File: "check/lowerfacts/lowerfacts.ergo", Line: 108, End: 143},
-	{Name: "isSome", File: "check/lowerfacts/lowerfacts.ergo", Line: 145, End: 152},
-	{Name: "at", File: "check/lowerfacts/lowerfacts.ergo", Line: 154, End: 158},
-	{Name: "text", File: "check/lowerfacts/lowerfacts.ergo", Line: 160, End: 160},
-	{Name: "setText", File: "check/lowerfacts/lowerfacts.ergo", Line: 163, End: 169},
+	{Name: "Of", File: "check/lowerfacts/lowerfacts.ergo", Line: 39, End: 42},
+	{Name: "entryOf", File: "check/lowerfacts/lowerfacts.ergo", Line: 66, End: 86},
+	{Name: "isExit", File: "check/lowerfacts/lowerfacts.ergo", Line: 89, End: 99},
+	{Name: "Lines", File: "check/lowerfacts/lowerfacts.ergo", Line: 107, End: 142},
+	{Name: "isSome", File: "check/lowerfacts/lowerfacts.ergo", Line: 144, End: 151},
+	{Name: "at", File: "check/lowerfacts/lowerfacts.ergo", Line: 153, End: 157},
+	{Name: "text", File: "check/lowerfacts/lowerfacts.ergo", Line: 159, End: 159},
+	{Name: "setText", File: "check/lowerfacts/lowerfacts.ergo", Line: 162, End: 168},
 	{Name: "CheckLoaded", File: "check/modcheck/check.ergo", Line: 47, End: 49},
 	{Name: "checkWith", File: "check/modcheck/check.ergo", Line: 114, End: 145},
 	{Name: "Revision", File: "check/modcheck/check.ergo", Line: 151, End: 172},
@@ -38816,16 +38816,16 @@ var ergoInlines = [...]struct {
 	{Key: "check/load/program.ergo@371.2", Call: 13308, Parent: ""},
 	{Key: "check/load/program.ergo@618.13", Call: 13329, Parent: ""},
 	{Key: "check/load/program.ergo@623.14", Call: 13330, Parent: ""},
-	{Key: "check/lowerfacts/lowerfacts.ergo@117.29", Call: 13356, Parent: ""},
-	{Key: "check/lowerfacts/lowerfacts.ergo@160.78", Call: 13378, Parent: ""},
-	{Key: "check/lowerfacts/lowerfacts.ergo@73.13", Call: 13344, Parent: ""},
-	{Key: "check/lowerfacts/lowerfacts.ergo@73.13>check/store/types_api.ergo@65.2", Call: 15687, Parent: "check/lowerfacts/lowerfacts.ergo@73.13"},
-	{Key: "check/lowerfacts/lowerfacts.ergo@73.13>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 15560, Parent: "check/lowerfacts/lowerfacts.ergo@73.13>check/store/types_api.ergo@65.2"},
-	{Key: "check/lowerfacts/lowerfacts.ergo@73.13>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 15559, Parent: "check/lowerfacts/lowerfacts.ergo@73.13>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "check/lowerfacts/lowerfacts.ergo@77.14", Call: 13346, Parent: ""},
-	{Key: "check/lowerfacts/lowerfacts.ergo@77.14>check/store/types_api.ergo@65.2", Call: 15687, Parent: "check/lowerfacts/lowerfacts.ergo@77.14"},
-	{Key: "check/lowerfacts/lowerfacts.ergo@77.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 15560, Parent: "check/lowerfacts/lowerfacts.ergo@77.14>check/store/types_api.ergo@65.2"},
-	{Key: "check/lowerfacts/lowerfacts.ergo@77.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 15559, Parent: "check/lowerfacts/lowerfacts.ergo@77.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "check/lowerfacts/lowerfacts.ergo@116.29", Call: 13356, Parent: ""},
+	{Key: "check/lowerfacts/lowerfacts.ergo@159.78", Call: 13378, Parent: ""},
+	{Key: "check/lowerfacts/lowerfacts.ergo@72.13", Call: 13344, Parent: ""},
+	{Key: "check/lowerfacts/lowerfacts.ergo@72.13>check/store/types_api.ergo@65.2", Call: 15687, Parent: "check/lowerfacts/lowerfacts.ergo@72.13"},
+	{Key: "check/lowerfacts/lowerfacts.ergo@72.13>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 15560, Parent: "check/lowerfacts/lowerfacts.ergo@72.13>check/store/types_api.ergo@65.2"},
+	{Key: "check/lowerfacts/lowerfacts.ergo@72.13>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 15559, Parent: "check/lowerfacts/lowerfacts.ergo@72.13>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "check/lowerfacts/lowerfacts.ergo@76.14", Call: 13346, Parent: ""},
+	{Key: "check/lowerfacts/lowerfacts.ergo@76.14>check/store/types_api.ergo@65.2", Call: 15687, Parent: "check/lowerfacts/lowerfacts.ergo@76.14"},
+	{Key: "check/lowerfacts/lowerfacts.ergo@76.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 15560, Parent: "check/lowerfacts/lowerfacts.ergo@76.14>check/store/types_api.ergo@65.2"},
+	{Key: "check/lowerfacts/lowerfacts.ergo@76.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 15559, Parent: "check/lowerfacts/lowerfacts.ergo@76.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
 	{Key: "check/modcheck/check.ergo@127.28", Call: 13391, Parent: ""},
 	{Key: "check/modcheck/check.ergo@131.16", Call: 13399, Parent: ""},
 	{Key: "check/modcheck/check.ergo@132.14", Call: 13400, Parent: ""},
@@ -62933,49 +62933,49 @@ var ergoCalls = [...]ergoCall{
 	{Func: 3000, Callee: 17, File: 3001, Line: 214, Column: 11},
 	{Func: 3000, Callee: 231, File: 3001, Line: 219, Column: 7},
 	{Func: 3000, Callee: 17, File: 3001, Line: 220, Column: 10},
-	{Func: 2819, Callee: 3002, File: 3003, Line: 41, Column: 22},
-	{Func: 2819, Callee: 3004, File: 3003, Line: 42, Column: 15},
-	{Func: 3005, Callee: 84, File: 3003, Line: 70, Column: 6},
-	{Func: 3005, Callee: 567, File: 3003, Line: 70, Column: 59},
-	{Func: 3005, Callee: 386, File: 3003, Line: 73, Column: 13},
-	{Func: 3005, Callee: 387, File: 3003, Line: 74, Column: 6},
-	{Func: 3005, Callee: 386, File: 3003, Line: 77, Column: 14},
-	{Func: 3005, Callee: 3006, File: 3003, Line: 80, Column: 7},
-	{Func: 3005, Callee: 386, File: 3003, Line: 84, Column: 79},
-	{Func: 3007, Callee: 397, File: 3003, Line: 91, Column: 5},
-	{Func: 3007, Callee: 1442, File: 3003, Line: 94, Column: 8},
-	{Func: 3007, Callee: 425, File: 3003, Line: 94, Column: 36},
-	{Func: 3008, Callee: 678, File: 3003, Line: 112, Column: 11},
-	{Func: 3008, Callee: 679, File: 3003, Line: 112, Column: 24},
-	{Func: 3008, Callee: 307, File: 3003, Line: 112, Column: 39},
-	{Func: 3008, Callee: 17, File: 3003, Line: 117, Column: 9},
-	{Func: 3008, Callee: 3009, File: 3003, Line: 117, Column: 29},
-	{Func: 3008, Callee: 209, File: 3003, Line: 117, Column: 50},
-	{Func: 3008, Callee: 3010, File: 3003, Line: 117, Column: 98},
-	{Func: 3008, Callee: 3010, File: 3003, Line: 117, Column: 132},
-	{Func: 3008, Callee: 116, File: 3003, Line: 121, Column: 21},
-	{Func: 3008, Callee: 17, File: 3003, Line: 126, Column: 9},
-	{Func: 3008, Callee: 3009, File: 3003, Line: 126, Column: 28},
-	{Func: 3008, Callee: 209, File: 3003, Line: 126, Column: 47},
-	{Func: 3008, Callee: 112, File: 3003, Line: 126, Column: 65},
-	{Func: 3008, Callee: 3011, File: 3003, Line: 126, Column: 97},
-	{Func: 3008, Callee: 3011, File: 3003, Line: 126, Column: 126},
-	{Func: 3008, Callee: 17, File: 3003, Line: 131, Column: 10},
-	{Func: 3008, Callee: 3009, File: 3003, Line: 131, Column: 29},
-	{Func: 3008, Callee: 209, File: 3003, Line: 131, Column: 50},
-	{Func: 3008, Callee: 3011, File: 3003, Line: 131, Column: 110},
-	{Func: 3008, Callee: 3012, File: 3003, Line: 137, Column: 7},
-	{Func: 3008, Callee: 128, File: 3003, Line: 137, Column: 14},
-	{Func: 3008, Callee: 17, File: 3003, Line: 139, Column: 11},
-	{Func: 3008, Callee: 3013, File: 3003, Line: 142, Column: 2},
-	{Func: 3014, Callee: 716, File: 3003, Line: 156, Column: 12},
-	{Func: 3014, Callee: 225, File: 3003, Line: 157, Column: 10},
-	{Func: 3014, Callee: 25, File: 3003, Line: 157, Column: 43},
-	{Func: 21, Callee: 1459, File: 3003, Line: 160, Column: 78},
-	{Func: 3015, Callee: 17, File: 3003, Line: 166, Column: 8},
-	{Func: 3015, Callee: 3011, File: 3003, Line: 166, Column: 18},
-	{Func: 3015, Callee: 28, File: 3003, Line: 168, Column: 8},
-	{Func: 3015, Callee: 3013, File: 3003, Line: 168, Column: 21},
+	{Func: 2819, Callee: 3002, File: 3003, Line: 40, Column: 22},
+	{Func: 2819, Callee: 3004, File: 3003, Line: 41, Column: 15},
+	{Func: 3005, Callee: 84, File: 3003, Line: 69, Column: 6},
+	{Func: 3005, Callee: 567, File: 3003, Line: 69, Column: 59},
+	{Func: 3005, Callee: 386, File: 3003, Line: 72, Column: 13},
+	{Func: 3005, Callee: 387, File: 3003, Line: 73, Column: 6},
+	{Func: 3005, Callee: 386, File: 3003, Line: 76, Column: 14},
+	{Func: 3005, Callee: 3006, File: 3003, Line: 79, Column: 7},
+	{Func: 3005, Callee: 386, File: 3003, Line: 83, Column: 79},
+	{Func: 3007, Callee: 397, File: 3003, Line: 90, Column: 5},
+	{Func: 3007, Callee: 1442, File: 3003, Line: 93, Column: 8},
+	{Func: 3007, Callee: 425, File: 3003, Line: 93, Column: 36},
+	{Func: 3008, Callee: 678, File: 3003, Line: 111, Column: 11},
+	{Func: 3008, Callee: 679, File: 3003, Line: 111, Column: 24},
+	{Func: 3008, Callee: 307, File: 3003, Line: 111, Column: 39},
+	{Func: 3008, Callee: 17, File: 3003, Line: 116, Column: 9},
+	{Func: 3008, Callee: 3009, File: 3003, Line: 116, Column: 29},
+	{Func: 3008, Callee: 209, File: 3003, Line: 116, Column: 50},
+	{Func: 3008, Callee: 3010, File: 3003, Line: 116, Column: 98},
+	{Func: 3008, Callee: 3010, File: 3003, Line: 116, Column: 132},
+	{Func: 3008, Callee: 116, File: 3003, Line: 120, Column: 21},
+	{Func: 3008, Callee: 17, File: 3003, Line: 125, Column: 9},
+	{Func: 3008, Callee: 3009, File: 3003, Line: 125, Column: 28},
+	{Func: 3008, Callee: 209, File: 3003, Line: 125, Column: 47},
+	{Func: 3008, Callee: 112, File: 3003, Line: 125, Column: 65},
+	{Func: 3008, Callee: 3011, File: 3003, Line: 125, Column: 97},
+	{Func: 3008, Callee: 3011, File: 3003, Line: 125, Column: 126},
+	{Func: 3008, Callee: 17, File: 3003, Line: 130, Column: 10},
+	{Func: 3008, Callee: 3009, File: 3003, Line: 130, Column: 29},
+	{Func: 3008, Callee: 209, File: 3003, Line: 130, Column: 50},
+	{Func: 3008, Callee: 3011, File: 3003, Line: 130, Column: 110},
+	{Func: 3008, Callee: 3012, File: 3003, Line: 136, Column: 7},
+	{Func: 3008, Callee: 128, File: 3003, Line: 136, Column: 14},
+	{Func: 3008, Callee: 17, File: 3003, Line: 138, Column: 11},
+	{Func: 3008, Callee: 3013, File: 3003, Line: 141, Column: 2},
+	{Func: 3014, Callee: 716, File: 3003, Line: 155, Column: 12},
+	{Func: 3014, Callee: 225, File: 3003, Line: 156, Column: 10},
+	{Func: 3014, Callee: 25, File: 3003, Line: 156, Column: 43},
+	{Func: 21, Callee: 1459, File: 3003, Line: 159, Column: 78},
+	{Func: 3015, Callee: 17, File: 3003, Line: 165, Column: 8},
+	{Func: 3015, Callee: 3011, File: 3003, Line: 165, Column: 18},
+	{Func: 3015, Callee: 28, File: 3003, Line: 167, Column: 8},
+	{Func: 3015, Callee: 3013, File: 3003, Line: 167, Column: 21},
 	{Func: 3016, Callee: 3017, File: 3018, Line: 48, Column: 6},
 	{Func: 3019, Callee: 3020, File: 3018, Line: 121, Column: 13},
 	{Func: 3019, Callee: 2908, File: 3018, Line: 122, Column: 18},
@@ -145606,141 +145606,141 @@ func (q *compiler_scheck_stask__ready) finish(i int) {
 
 //line check/task/ready.ergo:154
 
-//line check/lowerfacts/lowerfacts.ergo:108:1
+//line check/lowerfacts/lowerfacts.ergo:107:1
 func compiler_scheck_slowerfacts__Lines(env *ergo__Env, s compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, f compiler_scheck_slowerfacts__Facts) []string {
-	/*line check/lowerfacts/lowerfacts.ergo:108:1*/ env.task.Check()
-	/*line check/lowerfacts/lowerfacts.ergo:108:1*/ k_Parsed := k.Parsed
-	/*line check/lowerfacts/lowerfacts.ergo:109:1*/ names := compiler_scheck_stypes__Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
-	/*line check/lowerfacts/lowerfacts.ergo:110:1*/ lines := []compiler_ssyntax__Lines{}
-	/*line check/lowerfacts/lowerfacts.ergo:111:1*/ pc := 1024
-	/*line check/lowerfacts/lowerfacts.ergo:111:1*/ for _, p := range k.Parsed {
-		/*line check/lowerfacts/lowerfacts.ergo:112:2*/ lines = append(lines, compiler_ssyntax__LinesOf(p.SourceOf()))
-		/*line check/lowerfacts/lowerfacts.ergo:111:1*/ {
-			/*line check/lowerfacts/lowerfacts.ergo:111:1*/ pc -= 1
-			/*line check/lowerfacts/lowerfacts.ergo:111:1*/ if pc == 0 {
-				/*line check/lowerfacts/lowerfacts.ergo:111:1*/ pc = 1024
-				/*line check/lowerfacts/lowerfacts.ergo:111:1*/ env.task.Check()
+	/*line check/lowerfacts/lowerfacts.ergo:107:1*/ env.task.Check()
+	/*line check/lowerfacts/lowerfacts.ergo:107:1*/ k_Parsed := k.Parsed
+	/*line check/lowerfacts/lowerfacts.ergo:108:1*/ names := compiler_scheck_stypes__Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	/*line check/lowerfacts/lowerfacts.ergo:109:1*/ lines := []compiler_ssyntax__Lines{}
+	/*line check/lowerfacts/lowerfacts.ergo:110:1*/ pc := 1024
+	/*line check/lowerfacts/lowerfacts.ergo:110:1*/ for _, p := range k.Parsed {
+		/*line check/lowerfacts/lowerfacts.ergo:111:2*/ lines = append(lines, compiler_ssyntax__LinesOf(p.SourceOf()))
+		/*line check/lowerfacts/lowerfacts.ergo:110:1*/ {
+			/*line check/lowerfacts/lowerfacts.ergo:110:1*/ pc -= 1
+			/*line check/lowerfacts/lowerfacts.ergo:110:1*/ if pc == 0 {
+				/*line check/lowerfacts/lowerfacts.ergo:110:1*/ pc = 1024
+				/*line check/lowerfacts/lowerfacts.ergo:110:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line check/lowerfacts/lowerfacts.ergo:114:1*/ out := []string{}
-	/*line check/lowerfacts/lowerfacts.ergo:115:1*/ s9 := f.Entry
-	/*line check/lowerfacts/lowerfacts.ergo:115:1*/ switch s9.tag {
+	/*line check/lowerfacts/lowerfacts.ergo:113:1*/ out := []string{}
+	/*line check/lowerfacts/lowerfacts.ergo:114:1*/ s9 := f.Entry
+	/*line check/lowerfacts/lowerfacts.ergo:114:1*/ switch s9.tag {
 	case uint8(0):
-		/*line check/lowerfacts/lowerfacts.ergo:115:1*/ n_1 := s9.as0()
-		/*line check/lowerfacts/lowerfacts.ergo:115:1*/ e := n_1.Value
-		/*line check/lowerfacts/lowerfacts.ergo:117:28*/ var arg string
-		/*line check/lowerfacts/lowerfacts.ergo:117:28*/ {
-			/*line check/lowerfacts/lowerfacts.ergo:117:34*/ p1_inl0 := lines
-			/*line check/lowerfacts/lowerfacts.ergo:117:43*/ p2_inl0 := e.File
-			/*line check/lowerfacts/lowerfacts.ergo:117:49*/ p3_inl0 := k.Parsed[e.File].NodePos(e.At)
-			/*line check/lowerfacts/lowerfacts.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@117.29:155:1*/ name_inl0 := k.Files[p2_inl0].Name
-			/*line check/lowerfacts/lowerfacts.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@117.29:156:1*/ pos_inl0 := p1_inl0[p2_inl0].PositionOf(p3_inl0)
-			/*line check/lowerfacts/lowerfacts.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@117.29:157:1*/ arg = name_inl0[strings__LastIndex(name_inl0, "/")+1:len(name_inl0)] + " " + strconv.FormatInt(int64(pos_inl0.Line), 10) + ":" + strconv.FormatInt(int64(pos_inl0.Column), 10)
+		/*line check/lowerfacts/lowerfacts.ergo:114:1*/ n_1 := s9.as0()
+		/*line check/lowerfacts/lowerfacts.ergo:114:1*/ e := n_1.Value
+		/*line check/lowerfacts/lowerfacts.ergo:116:28*/ var arg string
+		/*line check/lowerfacts/lowerfacts.ergo:116:28*/ {
+			/*line check/lowerfacts/lowerfacts.ergo:116:34*/ p1_inl0 := lines
+			/*line check/lowerfacts/lowerfacts.ergo:116:43*/ p2_inl0 := e.File
+			/*line check/lowerfacts/lowerfacts.ergo:116:49*/ p3_inl0 := k.Parsed[e.File].NodePos(e.At)
+			/*line check/lowerfacts/lowerfacts.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@116.29:154:1*/ name_inl0 := k.Files[p2_inl0].Name
+			/*line check/lowerfacts/lowerfacts.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@116.29:155:1*/ pos_inl0 := p1_inl0[p2_inl0].PositionOf(p3_inl0)
+			/*line check/lowerfacts/lowerfacts.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@116.29:156:1*/ arg = name_inl0[strings__LastIndex(name_inl0, "/")+1:len(name_inl0)] + " " + strconv.FormatInt(int64(pos_inl0.Line), 10) + ":" + strconv.FormatInt(int64(pos_inl0.Column), 10)
 		}
-		/*line check/lowerfacts/lowerfacts.ergo:117:97*/ v := compiler_scheck_slowerfacts__setText(env, s, names, e.Errs)
-		/*line check/lowerfacts/lowerfacts.ergo:117:131*/ v_1 := compiler_scheck_slowerfacts__setText(env, s, names, e.Uses)
-		/*line check/lowerfacts/lowerfacts.ergo:117:2*/ out = append(out, "entry "+arg+" errs="+v+" uses="+v_1+" exit="+strconv.FormatBool(e.Exit))
+		/*line check/lowerfacts/lowerfacts.ergo:116:97*/ v := compiler_scheck_slowerfacts__setText(env, s, names, e.Errs)
+		/*line check/lowerfacts/lowerfacts.ergo:116:131*/ v_1 := compiler_scheck_slowerfacts__setText(env, s, names, e.Uses)
+		/*line check/lowerfacts/lowerfacts.ergo:116:2*/ out = append(out, "entry "+arg+" errs="+v+" uses="+v_1+" exit="+strconv.FormatBool(e.Exit))
 	case uint8(1):
-		/*line check/lowerfacts/lowerfacts.ergo:115:1*/ n_2 := option__None{}
-		/*line check/lowerfacts/lowerfacts.ergo:115:1*/ _ = n_2
+		/*line check/lowerfacts/lowerfacts.ergo:114:1*/ n_2 := option__None{}
+		/*line check/lowerfacts/lowerfacts.ergo:114:1*/ _ = n_2
 	}
-	/*line check/lowerfacts/lowerfacts.ergo:120:1*/ pc_1 := 1024
-	/*line check/lowerfacts/lowerfacts.ergo:120:1*/ for _, c := range f.Convs {
-		/*line check/lowerfacts/lowerfacts.ergo:121:2*/ p_1 := k.Ps.RowOf(c.At)
-		/*line check/lowerfacts/lowerfacts.ergo:121:2*/ file := p_1.F0
-		/*line check/lowerfacts/lowerfacts.ergo:121:2*/ row := p_1.F1
-		/*line check/lowerfacts/lowerfacts.ergo:122:2*/ if file < 0 {
-			/*line check/lowerfacts/lowerfacts.ergo:123:3*/ {
-				/*line check/lowerfacts/lowerfacts.ergo:123:3*/ pc_1 -= 1
-				/*line check/lowerfacts/lowerfacts.ergo:123:3*/ if pc_1 == 0 {
-					/*line check/lowerfacts/lowerfacts.ergo:123:3*/ pc_1 = 1024
-					/*line check/lowerfacts/lowerfacts.ergo:123:3*/ env.task.Check()
+	/*line check/lowerfacts/lowerfacts.ergo:119:1*/ pc_1 := 1024
+	/*line check/lowerfacts/lowerfacts.ergo:119:1*/ for _, c := range f.Convs {
+		/*line check/lowerfacts/lowerfacts.ergo:120:2*/ p_1 := k.Ps.RowOf(c.At)
+		/*line check/lowerfacts/lowerfacts.ergo:120:2*/ file := p_1.F0
+		/*line check/lowerfacts/lowerfacts.ergo:120:2*/ row := p_1.F1
+		/*line check/lowerfacts/lowerfacts.ergo:121:2*/ if file < 0 {
+			/*line check/lowerfacts/lowerfacts.ergo:122:3*/ {
+				/*line check/lowerfacts/lowerfacts.ergo:122:3*/ pc_1 -= 1
+				/*line check/lowerfacts/lowerfacts.ergo:122:3*/ if pc_1 == 0 {
+					/*line check/lowerfacts/lowerfacts.ergo:122:3*/ pc_1 = 1024
+					/*line check/lowerfacts/lowerfacts.ergo:122:3*/ env.task.Check()
 				}
 			}
-			/*line check/lowerfacts/lowerfacts.ergo:123:3*/ continue
+			/*line check/lowerfacts/lowerfacts.ergo:122:3*/ continue
 		}
-		/*line check/lowerfacts/lowerfacts.ergo:125:2*/ p_2 := k_Parsed[file]
-		/*line check/lowerfacts/lowerfacts.ergo:126:2*/ out = append(out, "conv "+compiler_scheck_slowerfacts__at(k, lines, file, p_2.NodePos(p_2.Tree.NodeAt(row)))+" "+compiler_scheck_slowerfacts__text(s, names, c.From)+" -> "+compiler_scheck_slowerfacts__text(s, names, c.To)+" cell="+strconv.FormatBool(c.Cell))
-		/*line check/lowerfacts/lowerfacts.ergo:124:2*/ {
-			/*line check/lowerfacts/lowerfacts.ergo:120:1*/ pc_1 -= 1
-			/*line check/lowerfacts/lowerfacts.ergo:124:2*/ if pc_1 == 0 {
-				/*line check/lowerfacts/lowerfacts.ergo:120:1*/ pc_1 = 1024
-				/*line check/lowerfacts/lowerfacts.ergo:120:1*/ env.task.Check()
+		/*line check/lowerfacts/lowerfacts.ergo:124:2*/ p_2 := k_Parsed[file]
+		/*line check/lowerfacts/lowerfacts.ergo:125:2*/ out = append(out, "conv "+compiler_scheck_slowerfacts__at(k, lines, file, p_2.NodePos(p_2.Tree.NodeAt(row)))+" "+compiler_scheck_slowerfacts__text(s, names, c.From)+" -> "+compiler_scheck_slowerfacts__text(s, names, c.To)+" cell="+strconv.FormatBool(c.Cell))
+		/*line check/lowerfacts/lowerfacts.ergo:123:2*/ {
+			/*line check/lowerfacts/lowerfacts.ergo:119:1*/ pc_1 -= 1
+			/*line check/lowerfacts/lowerfacts.ergo:123:2*/ if pc_1 == 0 {
+				/*line check/lowerfacts/lowerfacts.ergo:119:1*/ pc_1 = 1024
+				/*line check/lowerfacts/lowerfacts.ergo:119:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line check/lowerfacts/lowerfacts.ergo:128:1*/ pc_2 := 1024
-	/*line check/lowerfacts/lowerfacts.ergo:128:1*/ for _, w := range f.Withs {
-		/*line check/lowerfacts/lowerfacts.ergo:129:2*/ for i, cap_1 := range w.Caps {
-			/*line check/lowerfacts/lowerfacts.ergo:130:3*/ e_1 := w.Entries[i]
-			/*line check/lowerfacts/lowerfacts.ergo:131:3*/ out = append(out, "with "+compiler_scheck_slowerfacts__at(k, lines, w.File, k_Parsed[w.File].NodePos(w.At))+" op "+strconv.FormatInt(int64(w.Operand), 10)+": "+compiler_scheck_slowerfacts__text(s, names, cap_1)+" <- "+e_1.Context+"#"+strconv.FormatInt(int64(e_1.Index), 10))
-			/*line check/lowerfacts/lowerfacts.ergo:129:2*/ {
-				/*line check/lowerfacts/lowerfacts.ergo:129:2*/ pc_2 -= 1
-				/*line check/lowerfacts/lowerfacts.ergo:129:2*/ if pc_2 == 0 {
-					/*line check/lowerfacts/lowerfacts.ergo:129:2*/ pc_2 = 1024
-					/*line check/lowerfacts/lowerfacts.ergo:129:2*/ env.task.Check()
+	/*line check/lowerfacts/lowerfacts.ergo:127:1*/ pc_2 := 1024
+	/*line check/lowerfacts/lowerfacts.ergo:127:1*/ for _, w := range f.Withs {
+		/*line check/lowerfacts/lowerfacts.ergo:128:2*/ for i, cap_1 := range w.Caps {
+			/*line check/lowerfacts/lowerfacts.ergo:129:3*/ e_1 := w.Entries[i]
+			/*line check/lowerfacts/lowerfacts.ergo:130:3*/ out = append(out, "with "+compiler_scheck_slowerfacts__at(k, lines, w.File, k_Parsed[w.File].NodePos(w.At))+" op "+strconv.FormatInt(int64(w.Operand), 10)+": "+compiler_scheck_slowerfacts__text(s, names, cap_1)+" <- "+e_1.Context+"#"+strconv.FormatInt(int64(e_1.Index), 10))
+			/*line check/lowerfacts/lowerfacts.ergo:128:2*/ {
+				/*line check/lowerfacts/lowerfacts.ergo:128:2*/ pc_2 -= 1
+				/*line check/lowerfacts/lowerfacts.ergo:128:2*/ if pc_2 == 0 {
+					/*line check/lowerfacts/lowerfacts.ergo:128:2*/ pc_2 = 1024
+					/*line check/lowerfacts/lowerfacts.ergo:128:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line check/lowerfacts/lowerfacts.ergo:132:2*/ {
-			/*line check/lowerfacts/lowerfacts.ergo:128:1*/ pc_2 -= 1
-			/*line check/lowerfacts/lowerfacts.ergo:132:2*/ if pc_2 == 0 {
-				/*line check/lowerfacts/lowerfacts.ergo:128:1*/ pc_2 = 1024
-				/*line check/lowerfacts/lowerfacts.ergo:128:1*/ env.task.Check()
+		/*line check/lowerfacts/lowerfacts.ergo:131:2*/ {
+			/*line check/lowerfacts/lowerfacts.ergo:127:1*/ pc_2 -= 1
+			/*line check/lowerfacts/lowerfacts.ergo:131:2*/ if pc_2 == 0 {
+				/*line check/lowerfacts/lowerfacts.ergo:127:1*/ pc_2 = 1024
+				/*line check/lowerfacts/lowerfacts.ergo:127:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line check/lowerfacts/lowerfacts.ergo:134:1*/ seen := map[string]bool{}
-	/*line check/lowerfacts/lowerfacts.ergo:135:1*/ uniq := []string{}
-	/*line check/lowerfacts/lowerfacts.ergo:136:1*/ pc_3 := 1024
-	/*line check/lowerfacts/lowerfacts.ergo:136:1*/ for _, l := range out {
-		/*line check/lowerfacts/lowerfacts.ergo:137:13*/ value, found := seen[l]
-		/*line check/lowerfacts/lowerfacts.ergo:137:13*/ entry := option__Option[bool]{}.of1(option__None{})
-		/*line check/lowerfacts/lowerfacts.ergo:137:13*/ if found {
-			/*line check/lowerfacts/lowerfacts.ergo:137:13*/ entry = option__Option[bool]{}.of0(option__Some[bool]{Value: value})
+	/*line check/lowerfacts/lowerfacts.ergo:133:1*/ seen := map[string]bool{}
+	/*line check/lowerfacts/lowerfacts.ergo:134:1*/ uniq := []string{}
+	/*line check/lowerfacts/lowerfacts.ergo:135:1*/ pc_3 := 1024
+	/*line check/lowerfacts/lowerfacts.ergo:135:1*/ for _, l := range out {
+		/*line check/lowerfacts/lowerfacts.ergo:136:13*/ value, found := seen[l]
+		/*line check/lowerfacts/lowerfacts.ergo:136:13*/ entry := option__Option[bool]{}.of1(option__None{})
+		/*line check/lowerfacts/lowerfacts.ergo:136:13*/ if found {
+			/*line check/lowerfacts/lowerfacts.ergo:136:13*/ entry = option__Option[bool]{}.of0(option__Some[bool]{Value: value})
 		}
-		/*line check/lowerfacts/lowerfacts.ergo:137:13*/ if !compiler_scheck_slowerfacts__isSomeMono_i3365180733(entry) {
-			/*line check/lowerfacts/lowerfacts.ergo:138:3*/ seen[l] = true
-			/*line check/lowerfacts/lowerfacts.ergo:139:3*/ uniq = append(uniq, l)
+		/*line check/lowerfacts/lowerfacts.ergo:136:13*/ if !compiler_scheck_slowerfacts__isSomeMono_i3365180733(entry) {
+			/*line check/lowerfacts/lowerfacts.ergo:137:3*/ seen[l] = true
+			/*line check/lowerfacts/lowerfacts.ergo:138:3*/ uniq = append(uniq, l)
 		}
-		/*line check/lowerfacts/lowerfacts.ergo:140:2*/ {
-			/*line check/lowerfacts/lowerfacts.ergo:136:1*/ pc_3 -= 1
-			/*line check/lowerfacts/lowerfacts.ergo:140:2*/ if pc_3 == 0 {
-				/*line check/lowerfacts/lowerfacts.ergo:136:1*/ pc_3 = 1024
-				/*line check/lowerfacts/lowerfacts.ergo:136:1*/ env.task.Check()
+		/*line check/lowerfacts/lowerfacts.ergo:139:2*/ {
+			/*line check/lowerfacts/lowerfacts.ergo:135:1*/ pc_3 -= 1
+			/*line check/lowerfacts/lowerfacts.ergo:139:2*/ if pc_3 == 0 {
+				/*line check/lowerfacts/lowerfacts.ergo:135:1*/ pc_3 = 1024
+				/*line check/lowerfacts/lowerfacts.ergo:135:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line check/lowerfacts/lowerfacts.ergo:142:1*/ v_2 := ergo.SlicesSortFunc[string](uniq, func(p_5 string, p_6 string) int {
-		/*line check/lowerfacts/lowerfacts.ergo:142:1*/ r, err := func(env_1 *ergo__Env, p_3 string, p_4 string) (int, error) {
-			/*line check/lowerfacts/lowerfacts.ergo:142:23*/ return cmp__CompareMono_i398550328(p_3, p_4), nil
+	/*line check/lowerfacts/lowerfacts.ergo:141:1*/ v_2 := ergo.SlicesSortFunc[string](uniq, func(p_5 string, p_6 string) int {
+		/*line check/lowerfacts/lowerfacts.ergo:141:1*/ r, err := func(env_1 *ergo__Env, p_3 string, p_4 string) (int, error) {
+			/*line check/lowerfacts/lowerfacts.ergo:141:23*/ return cmp__CompareMono_i398550328(p_3, p_4), nil
 		}(env, p_5, p_6)
-		/*line check/lowerfacts/lowerfacts.ergo:142:1*/ _ = err
-		/*line check/lowerfacts/lowerfacts.ergo:142:1*/ return r
+		/*line check/lowerfacts/lowerfacts.ergo:141:1*/ _ = err
+		/*line check/lowerfacts/lowerfacts.ergo:141:1*/ return r
 	})
-	/*line check/lowerfacts/lowerfacts.ergo:142:1*/ return v_2
+	/*line check/lowerfacts/lowerfacts.ergo:141:1*/ return v_2
 }
 
-//line check/lowerfacts/lowerfacts.ergo:109
+//line check/lowerfacts/lowerfacts.ergo:108
 
-//line check/lowerfacts/lowerfacts.ergo:40:1
+//line check/lowerfacts/lowerfacts.ergo:39:1
 func compiler_scheck_slowerfacts__Of(env *ergo__Env, s compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t compiler_scheck_sexpr__Typer) compiler_scheck_slowerfacts__Facts {
-	/*line check/lowerfacts/lowerfacts.ergo:40:1*/ env.task.Check()
-	/*line check/lowerfacts/lowerfacts.ergo:41:21*/ v := compiler_scheck_srows__RowsAndWiths(env, s, k, t, uint32(4294967295), 1)
-	/*line check/lowerfacts/lowerfacts.ergo:41:1*/ p := v
-	/*line check/lowerfacts/lowerfacts.ergo:41:1*/ withs := p.F2
-	/*line check/lowerfacts/lowerfacts.ergo:42:1*/ return compiler_scheck_slowerfacts__Facts{Entry: compiler_scheck_slowerfacts__entryOf(s, k), Convs: t.Convs, Withs: withs}
+	/*line check/lowerfacts/lowerfacts.ergo:39:1*/ env.task.Check()
+	/*line check/lowerfacts/lowerfacts.ergo:40:21*/ v := compiler_scheck_srows__RowsAndWiths(env, s, k, t, uint32(4294967295), 1)
+	/*line check/lowerfacts/lowerfacts.ergo:40:1*/ p := v
+	/*line check/lowerfacts/lowerfacts.ergo:40:1*/ withs := p.F2
+	/*line check/lowerfacts/lowerfacts.ergo:41:1*/ return compiler_scheck_slowerfacts__Facts{Entry: compiler_scheck_slowerfacts__entryOf(s, k), Convs: t.Convs, Withs: withs}
 }
 
-//line check/lowerfacts/lowerfacts.ergo:41
+//line check/lowerfacts/lowerfacts.ergo:40
 
-//line check/lowerfacts/lowerfacts.ergo:37:1
+//line check/lowerfacts/lowerfacts.ergo:36:1
 type compiler_scheck_slowerfacts__Facts struct {
-	/*line check/lowerfacts/lowerfacts.ergo:37:1*/ Entry option__Option[compiler_scheck_slowerfacts__Entry]
-	/*line check/lowerfacts/lowerfacts.ergo:37:1*/ Convs []compiler_scheck_sexpr__Conv
-	/*line check/lowerfacts/lowerfacts.ergo:37:1*/ Withs []compiler_scheck_srows__WithFact
-	/*line check/lowerfacts/lowerfacts.ergo:37:1*/
+	/*line check/lowerfacts/lowerfacts.ergo:36:1*/ Entry option__Option[compiler_scheck_slowerfacts__Entry]
+	/*line check/lowerfacts/lowerfacts.ergo:36:1*/ Convs []compiler_scheck_sexpr__Conv
+	/*line check/lowerfacts/lowerfacts.ergo:36:1*/ Withs []compiler_scheck_srows__WithFact
+	/*line check/lowerfacts/lowerfacts.ergo:36:1*/
 }
 
 //line check/modcheck/diags.ergo:113:1
@@ -198274,61 +198274,61 @@ func compiler_scheck_stask__levels(imports [][]int) []int {
 
 //line check/task/ready.ergo:386
 
-//line check/lowerfacts/lowerfacts.ergo:34:1
+//line check/lowerfacts/lowerfacts.ergo:33:1
 type compiler_scheck_slowerfacts__Entry struct {
-	/*line check/lowerfacts/lowerfacts.ergo:34:1*/ At dense__ID[compiler_ssyntax__Node]
-	/*line check/lowerfacts/lowerfacts.ergo:34:1*/ Errs []dense__ID[compiler_scheck_sstore__TKey]
-	/*line check/lowerfacts/lowerfacts.ergo:34:1*/ Uses []dense__ID[compiler_scheck_sstore__TKey]
-	/*line check/lowerfacts/lowerfacts.ergo:34:1*/ File int
-	/*line check/lowerfacts/lowerfacts.ergo:34:1*/ Exit bool
-	/*line check/lowerfacts/lowerfacts.ergo:34:1*/
+	/*line check/lowerfacts/lowerfacts.ergo:33:1*/ At dense__ID[compiler_ssyntax__Node]
+	/*line check/lowerfacts/lowerfacts.ergo:33:1*/ Errs []dense__ID[compiler_scheck_sstore__TKey]
+	/*line check/lowerfacts/lowerfacts.ergo:33:1*/ Uses []dense__ID[compiler_scheck_sstore__TKey]
+	/*line check/lowerfacts/lowerfacts.ergo:33:1*/ File int
+	/*line check/lowerfacts/lowerfacts.ergo:33:1*/ Exit bool
+	/*line check/lowerfacts/lowerfacts.ergo:33:1*/
 }
 
-//line check/lowerfacts/lowerfacts.ergo:154:1
+//line check/lowerfacts/lowerfacts.ergo:153:1
 func compiler_scheck_slowerfacts__at(k compiler_scheck_sexpr__Pkg, lines []compiler_ssyntax__Lines, file int, offset int) string {
-	/*line check/lowerfacts/lowerfacts.ergo:155:1*/ name := k.Files[file].Name
-	/*line check/lowerfacts/lowerfacts.ergo:156:1*/ pos := lines[file].PositionOf(offset)
-	/*line check/lowerfacts/lowerfacts.ergo:157:1*/ return name[strings__LastIndex(name, "/")+1:len(name)] + " " + strconv.FormatInt(int64(pos.Line), 10) + ":" + strconv.FormatInt(int64(pos.Column), 10)
+	/*line check/lowerfacts/lowerfacts.ergo:154:1*/ name := k.Files[file].Name
+	/*line check/lowerfacts/lowerfacts.ergo:155:1*/ pos := lines[file].PositionOf(offset)
+	/*line check/lowerfacts/lowerfacts.ergo:156:1*/ return name[strings__LastIndex(name, "/")+1:len(name)] + " " + strconv.FormatInt(int64(pos.Line), 10) + ":" + strconv.FormatInt(int64(pos.Column), 10)
 }
 
-//line check/lowerfacts/lowerfacts.ergo:155
+//line check/lowerfacts/lowerfacts.ergo:154
 
-//line check/lowerfacts/lowerfacts.ergo:163:1
+//line check/lowerfacts/lowerfacts.ergo:162:1
 func compiler_scheck_slowerfacts__setText(env *ergo__Env, s compiler_scheck_sstore__Store, names compiler_scheck_stypes__Names, ts []dense__ID[compiler_scheck_sstore__TKey]) string {
-	/*line check/lowerfacts/lowerfacts.ergo:163:1*/ env.task.Check()
-	/*line check/lowerfacts/lowerfacts.ergo:164:1*/ xs := []string{}
-	/*line check/lowerfacts/lowerfacts.ergo:165:1*/ pc := 1024
-	/*line check/lowerfacts/lowerfacts.ergo:165:1*/ for _, t := range ts {
-		/*line check/lowerfacts/lowerfacts.ergo:166:2*/ xs = append(xs, compiler_scheck_slowerfacts__text(s, names, t))
-		/*line check/lowerfacts/lowerfacts.ergo:165:1*/ {
-			/*line check/lowerfacts/lowerfacts.ergo:165:1*/ pc -= 1
-			/*line check/lowerfacts/lowerfacts.ergo:165:1*/ if pc == 0 {
-				/*line check/lowerfacts/lowerfacts.ergo:165:1*/ pc = 1024
-				/*line check/lowerfacts/lowerfacts.ergo:165:1*/ env.task.Check()
+	/*line check/lowerfacts/lowerfacts.ergo:162:1*/ env.task.Check()
+	/*line check/lowerfacts/lowerfacts.ergo:163:1*/ xs := []string{}
+	/*line check/lowerfacts/lowerfacts.ergo:164:1*/ pc := 1024
+	/*line check/lowerfacts/lowerfacts.ergo:164:1*/ for _, t := range ts {
+		/*line check/lowerfacts/lowerfacts.ergo:165:2*/ xs = append(xs, compiler_scheck_slowerfacts__text(s, names, t))
+		/*line check/lowerfacts/lowerfacts.ergo:164:1*/ {
+			/*line check/lowerfacts/lowerfacts.ergo:164:1*/ pc -= 1
+			/*line check/lowerfacts/lowerfacts.ergo:164:1*/ if pc == 0 {
+				/*line check/lowerfacts/lowerfacts.ergo:164:1*/ pc = 1024
+				/*line check/lowerfacts/lowerfacts.ergo:164:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line check/lowerfacts/lowerfacts.ergo:168:20*/ v := ergo.SlicesSortFunc[string](xs, func(p_2 string, p_3 string) int {
-		/*line check/lowerfacts/lowerfacts.ergo:168:20*/ r, err := func(env_1 *ergo__Env, p string, p_1 string) (int, error) {
-			/*line check/lowerfacts/lowerfacts.ergo:168:40*/ return cmp__CompareMono_i398550328(p, p_1), nil
+	/*line check/lowerfacts/lowerfacts.ergo:167:20*/ v := ergo.SlicesSortFunc[string](xs, func(p_2 string, p_3 string) int {
+		/*line check/lowerfacts/lowerfacts.ergo:167:20*/ r, err := func(env_1 *ergo__Env, p string, p_1 string) (int, error) {
+			/*line check/lowerfacts/lowerfacts.ergo:167:40*/ return cmp__CompareMono_i398550328(p, p_1), nil
 		}(env, p_2, p_3)
-		/*line check/lowerfacts/lowerfacts.ergo:168:20*/ _ = err
-		/*line check/lowerfacts/lowerfacts.ergo:168:20*/ return r
+		/*line check/lowerfacts/lowerfacts.ergo:167:20*/ _ = err
+		/*line check/lowerfacts/lowerfacts.ergo:167:20*/ return r
 	})
-	/*line check/lowerfacts/lowerfacts.ergo:168:1*/ return "{" + ergo.StringsJoin(v, ", ") + "}"
+	/*line check/lowerfacts/lowerfacts.ergo:167:1*/ return "{" + ergo.StringsJoin(v, ", ") + "}"
 }
 
-//line check/lowerfacts/lowerfacts.ergo:164
+//line check/lowerfacts/lowerfacts.ergo:163
 
-//line check/lowerfacts/lowerfacts.ergo:160:1
+//line check/lowerfacts/lowerfacts.ergo:159:1
 func compiler_scheck_slowerfacts__text(s compiler_scheck_sstore__Store, names compiler_scheck_stypes__Names, t dense__ID[compiler_scheck_sstore__TKey]) string {
-	/*line check/lowerfacts/lowerfacts.ergo:160:77*/ {
-		/*line check/lowerfacts/lowerfacts.ergo:160:101*/ p2_inl0 := []dense__ID[compiler_scheck_sstore__TKey]{t}
-		/*line check/types/resolve.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@160.78:2426:73*/ return compiler_scheck_stypes__rowText(s, names, p2_inl0, " | ")
+	/*line check/lowerfacts/lowerfacts.ergo:159:77*/ {
+		/*line check/lowerfacts/lowerfacts.ergo:159:101*/ p2_inl0 := []dense__ID[compiler_scheck_sstore__TKey]{t}
+		/*line check/types/resolve.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@159.78:2426:73*/ return compiler_scheck_stypes__rowText(s, names, p2_inl0, " | ")
 	}
 }
 
-//line check/lowerfacts/lowerfacts.ergo:161
+//line check/lowerfacts/lowerfacts.ergo:160
 
 //line check/rows/withfacts.ergo:19:1
 type compiler_scheck_srows__WithFact struct {
@@ -198347,35 +198347,35 @@ type compiler_scheck_srows__EntryRef struct {
 	/*line check/rows/withfacts.ergo:24:1*/
 }
 
-//line check/lowerfacts/lowerfacts.ergo:145:1
+//line check/lowerfacts/lowerfacts.ergo:144:1
 func compiler_scheck_slowerfacts__isSome[T any](o option__Option[T]) bool {
-	/*line check/lowerfacts/lowerfacts.ergo:146:1*/ s1 := o
-	/*line check/lowerfacts/lowerfacts.ergo:146:1*/ switch s1.tag {
+	/*line check/lowerfacts/lowerfacts.ergo:145:1*/ s1 := o
+	/*line check/lowerfacts/lowerfacts.ergo:145:1*/ switch s1.tag {
 	case uint8(0):
-		/*line check/lowerfacts/lowerfacts.ergo:148:2*/ return true
+		/*line check/lowerfacts/lowerfacts.ergo:147:2*/ return true
 	case uint8(1):
-		/*line check/lowerfacts/lowerfacts.ergo:150:2*/ return false
+		/*line check/lowerfacts/lowerfacts.ergo:149:2*/ return false
 	default:
-		/*line check/lowerfacts/lowerfacts.ergo:151:1*/ panic("ergo: defect: no case of the match at 146:2 matched")
+		/*line check/lowerfacts/lowerfacts.ergo:150:1*/ panic("ergo: defect: no case of the match at 145:2 matched")
 	}
 }
 
-//line check/lowerfacts/lowerfacts.ergo:146
+//line check/lowerfacts/lowerfacts.ergo:145
 
-//line check/lowerfacts/lowerfacts.ergo:145:1
+//line check/lowerfacts/lowerfacts.ergo:144:1
 func compiler_scheck_slowerfacts__isSomeMono_i3365180733(o option__Option[bool]) bool {
-	/*line check/lowerfacts/lowerfacts.ergo:146:1*/ s1 := o
-	/*line check/lowerfacts/lowerfacts.ergo:146:1*/ switch s1.tag {
+	/*line check/lowerfacts/lowerfacts.ergo:145:1*/ s1 := o
+	/*line check/lowerfacts/lowerfacts.ergo:145:1*/ switch s1.tag {
 	case uint8(0):
-		/*line check/lowerfacts/lowerfacts.ergo:148:2*/ return true
+		/*line check/lowerfacts/lowerfacts.ergo:147:2*/ return true
 	case uint8(1):
-		/*line check/lowerfacts/lowerfacts.ergo:150:2*/ return false
+		/*line check/lowerfacts/lowerfacts.ergo:149:2*/ return false
 	default:
-		/*line check/lowerfacts/lowerfacts.ergo:151:1*/ panic("ergo: defect: no case of the match at 146:2 matched")
+		/*line check/lowerfacts/lowerfacts.ergo:150:1*/ panic("ergo: defect: no case of the match at 145:2 matched")
 	}
 }
 
-//line check/lowerfacts/lowerfacts.ergo:146
+//line check/lowerfacts/lowerfacts.ergo:145
 
 //line check/rows/rows.ergo:292:1
 func compiler_scheck_srows__RowsAndWiths(env *ergo__Env, s compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t compiler_scheck_sexpr__Typer, limit uint32, threads int) struct {
@@ -198399,95 +198399,95 @@ type compiler_scheck_sstore__BudgetVerdict struct {
 	/*line check/store/store.ergo:314:1*/
 }
 
-//line check/lowerfacts/lowerfacts.ergo:67:1
+//line check/lowerfacts/lowerfacts.ergo:66:1
 func compiler_scheck_slowerfacts__entryOf(s compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg) option__Option[compiler_scheck_slowerfacts__Entry] {
-	/*line check/lowerfacts/lowerfacts.ergo:67:1*/ k_Parsed := k.Parsed
-	/*line check/lowerfacts/lowerfacts.ergo:68:1*/ for _, f := range k.Fns {
-		/*line check/lowerfacts/lowerfacts.ergo:69:2*/ p := k_Parsed[f.File]
-		/*line check/lowerfacts/lowerfacts.ergo:70:2*/ if p.Tree.KindOf(f.Decl) != uint8(7) || compiler_scheck_stypes__NameText(p, f.Name) != "main" {
-			/*line check/lowerfacts/lowerfacts.ergo:71:3*/ continue
+	/*line check/lowerfacts/lowerfacts.ergo:66:1*/ k_Parsed := k.Parsed
+	/*line check/lowerfacts/lowerfacts.ergo:67:1*/ for _, f := range k.Fns {
+		/*line check/lowerfacts/lowerfacts.ergo:68:2*/ p := k_Parsed[f.File]
+		/*line check/lowerfacts/lowerfacts.ergo:69:2*/ if p.Tree.KindOf(f.Decl) != uint8(7) || compiler_scheck_stypes__NameText(p, f.Name) != "main" {
+			/*line check/lowerfacts/lowerfacts.ergo:70:3*/ continue
 		}
-		/*line check/lowerfacts/lowerfacts.ergo:73:2*/ var ops []dense__ID[compiler_scheck_sstore__TKey]
-		/*line check/lowerfacts/lowerfacts.ergo:73:2*/ {
-			/*line check/lowerfacts/lowerfacts.ergo:73:29*/ p0_inl0 := s
-			/*line check/lowerfacts/lowerfacts.ergo:73:34*/ p1_inl0 := f.Sig
-			/*line check/lowerfacts/lowerfacts.ergo:73:2*/ if int(p0_inl0.pool.Key(p1_inl0).k) == 16 {
-				/*line check/store/types_api.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@73.13:63:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
-				/*line check/store/types_api.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@73.13:63:2*/ goto inl0
+		/*line check/lowerfacts/lowerfacts.ergo:72:2*/ var ops []dense__ID[compiler_scheck_sstore__TKey]
+		/*line check/lowerfacts/lowerfacts.ergo:72:2*/ {
+			/*line check/lowerfacts/lowerfacts.ergo:72:29*/ p0_inl0 := s
+			/*line check/lowerfacts/lowerfacts.ergo:72:34*/ p1_inl0 := f.Sig
+			/*line check/lowerfacts/lowerfacts.ergo:72:2*/ if int(p0_inl0.pool.Key(p1_inl0).k) == 16 {
+				/*line check/store/types_api.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@72.13:63:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
+				/*line check/store/types_api.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@72.13:63:2*/ goto inl0
 			}
-			/*line check/lowerfacts/lowerfacts.ergo:73:2*/ {
-				/*line check/store/types_api.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@73.13:65:12*/ p0_inl1 := p0_inl0.pool
-				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@73.13>check/store/types_api.ergo@65.2:243:1*/ var k_inl1 compiler_scheck_sstore__TKey
-				/*line check/lowerfacts/lowerfacts.ergo:73:2*/ {
-					/*line check/lowerfacts/lowerfacts.ergo:73:2*/ {
-						/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@73.13>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl3 := p0_inl1.keys
-						/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@73.13>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl1 = p0_inl3.rows[int(p1_inl0.n)]
-						/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@73.13>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl2
+			/*line check/lowerfacts/lowerfacts.ergo:72:2*/ {
+				/*line check/store/types_api.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@72.13:65:12*/ p0_inl1 := p0_inl0.pool
+				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@72.13>check/store/types_api.ergo@65.2:243:1*/ var k_inl1 compiler_scheck_sstore__TKey
+				/*line check/lowerfacts/lowerfacts.ergo:72:2*/ {
+					/*line check/lowerfacts/lowerfacts.ergo:72:2*/ {
+						/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@72.13>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl3 := p0_inl1.keys
+						/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@72.13>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl1 = p0_inl3.rows[int(p1_inl0.n)]
+						/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@72.13>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl2
 					}
 				}
-				/*line check/lowerfacts/lowerfacts.ergo:73:2*/ inl2:
-				/*line check/lowerfacts/lowerfacts.ergo:73:2*/ {
+				/*line check/lowerfacts/lowerfacts.ergo:72:2*/ inl2:
+				/*line check/lowerfacts/lowerfacts.ergo:72:2*/ {
 				}
-				/*line check/lowerfacts/lowerfacts.ergo:73:2*/ if int(k_inl1.k) == 1 || int(k_inl1.k) == 2 || int(k_inl1.k) == 3 {
-					/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@73.13>check/store/types_api.ergo@65.2:245:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
-					/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@73.13>check/store/types_api.ergo@65.2:245:2*/ goto inl0
+				/*line check/lowerfacts/lowerfacts.ergo:72:2*/ if int(k_inl1.k) == 1 || int(k_inl1.k) == 2 || int(k_inl1.k) == 3 {
+					/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@72.13>check/store/types_api.ergo@65.2:245:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
+					/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@72.13>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 				}
-				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@73.13>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@73.13>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
-				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@73.13>check/store/types_api.ergo@65.2:248:1*/ goto inl0
+				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@72.13>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
+				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@72.13>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@72.13>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 			}
 		}
-		/*line check/lowerfacts/lowerfacts.ergo:73:2*/ inl0:
-		/*line check/lowerfacts/lowerfacts.ergo:73:2*/ {
+		/*line check/lowerfacts/lowerfacts.ergo:72:2*/ inl0:
+		/*line check/lowerfacts/lowerfacts.ergo:72:2*/ {
 		}
-		/*line check/lowerfacts/lowerfacts.ergo:74:2*/ if len(ops) != 3 {
-			/*line check/lowerfacts/lowerfacts.ergo:75:3*/ continue
+		/*line check/lowerfacts/lowerfacts.ergo:73:2*/ if len(ops) != 3 {
+			/*line check/lowerfacts/lowerfacts.ergo:74:3*/ continue
 		}
-		/*line check/lowerfacts/lowerfacts.ergo:77:2*/ var errs []dense__ID[compiler_scheck_sstore__TKey]
-		/*line check/lowerfacts/lowerfacts.ergo:77:2*/ {
-			/*line check/lowerfacts/lowerfacts.ergo:77:30*/ p0_inl4 := s
-			/*line check/lowerfacts/lowerfacts.ergo:77:33*/ p1_inl4 := ops[1]
-			/*line check/lowerfacts/lowerfacts.ergo:77:2*/ if int(p0_inl4.pool.Key(p1_inl4).k) == 16 {
-				/*line check/store/types_api.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@77.14:63:2*/ errs = []dense__ID[compiler_scheck_sstore__TKey]{}
-				/*line check/store/types_api.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@77.14:63:2*/ goto inl4
+		/*line check/lowerfacts/lowerfacts.ergo:76:2*/ var errs []dense__ID[compiler_scheck_sstore__TKey]
+		/*line check/lowerfacts/lowerfacts.ergo:76:2*/ {
+			/*line check/lowerfacts/lowerfacts.ergo:76:30*/ p0_inl4 := s
+			/*line check/lowerfacts/lowerfacts.ergo:76:33*/ p1_inl4 := ops[1]
+			/*line check/lowerfacts/lowerfacts.ergo:76:2*/ if int(p0_inl4.pool.Key(p1_inl4).k) == 16 {
+				/*line check/store/types_api.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@76.14:63:2*/ errs = []dense__ID[compiler_scheck_sstore__TKey]{}
+				/*line check/store/types_api.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@76.14:63:2*/ goto inl4
 			}
-			/*line check/lowerfacts/lowerfacts.ergo:77:2*/ {
-				/*line check/store/types_api.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@77.14:65:12*/ p0_inl5 := p0_inl4.pool
-				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@77.14>check/store/types_api.ergo@65.2:243:1*/ var k_inl5 compiler_scheck_sstore__TKey
-				/*line check/lowerfacts/lowerfacts.ergo:77:2*/ {
-					/*line check/lowerfacts/lowerfacts.ergo:77:2*/ {
-						/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@77.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl7 := p0_inl5.keys
-						/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@77.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl5 = p0_inl7.rows[int(p1_inl4.n)]
-						/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@77.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl6
+			/*line check/lowerfacts/lowerfacts.ergo:76:2*/ {
+				/*line check/store/types_api.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@76.14:65:12*/ p0_inl5 := p0_inl4.pool
+				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@76.14>check/store/types_api.ergo@65.2:243:1*/ var k_inl5 compiler_scheck_sstore__TKey
+				/*line check/lowerfacts/lowerfacts.ergo:76:2*/ {
+					/*line check/lowerfacts/lowerfacts.ergo:76:2*/ {
+						/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@76.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl7 := p0_inl5.keys
+						/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@76.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl5 = p0_inl7.rows[int(p1_inl4.n)]
+						/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@76.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl6
 					}
 				}
-				/*line check/lowerfacts/lowerfacts.ergo:77:2*/ inl6:
-				/*line check/lowerfacts/lowerfacts.ergo:77:2*/ {
+				/*line check/lowerfacts/lowerfacts.ergo:76:2*/ inl6:
+				/*line check/lowerfacts/lowerfacts.ergo:76:2*/ {
 				}
-				/*line check/lowerfacts/lowerfacts.ergo:77:2*/ if int(k_inl5.k) == 1 || int(k_inl5.k) == 2 || int(k_inl5.k) == 3 {
-					/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@77.14>check/store/types_api.ergo@65.2:245:2*/ errs = []dense__ID[compiler_scheck_sstore__TKey]{}
-					/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@77.14>check/store/types_api.ergo@65.2:245:2*/ goto inl4
+				/*line check/lowerfacts/lowerfacts.ergo:76:2*/ if int(k_inl5.k) == 1 || int(k_inl5.k) == 2 || int(k_inl5.k) == 3 {
+					/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@76.14>check/store/types_api.ergo@65.2:245:2*/ errs = []dense__ID[compiler_scheck_sstore__TKey]{}
+					/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@76.14>check/store/types_api.ergo@65.2:245:2*/ goto inl4
 				}
-				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@77.14>check/store/types_api.ergo@65.2:247:1*/ start_inl5 := int(p0_inl5.starts[int(k_inl5.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@77.14>check/store/types_api.ergo@65.2:248:1*/ errs = p0_inl5.extra[start_inl5 : start_inl5+int(k_inl5.b)]
-				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@77.14>check/store/types_api.ergo@65.2:248:1*/ goto inl4
+				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@76.14>check/store/types_api.ergo@65.2:247:1*/ start_inl5 := int(p0_inl5.starts[int(k_inl5.a)])
+				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@76.14>check/store/types_api.ergo@65.2:248:1*/ errs = p0_inl5.extra[start_inl5 : start_inl5+int(k_inl5.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/lowerfacts/lowerfacts.ergo@76.14>check/store/types_api.ergo@65.2:248:1*/ goto inl4
 			}
 		}
-		/*line check/lowerfacts/lowerfacts.ergo:77:2*/ inl4:
-		/*line check/lowerfacts/lowerfacts.ergo:77:2*/ {
+		/*line check/lowerfacts/lowerfacts.ergo:76:2*/ inl4:
+		/*line check/lowerfacts/lowerfacts.ergo:76:2*/ {
 		}
-		/*line check/lowerfacts/lowerfacts.ergo:78:2*/ exit := false
-		/*line check/lowerfacts/lowerfacts.ergo:79:2*/ for _, e := range errs {
-			/*line check/lowerfacts/lowerfacts.ergo:80:3*/ if compiler_scheck_slowerfacts__isExit(s, k, e) {
-				/*line check/lowerfacts/lowerfacts.ergo:81:4*/ exit = true
+		/*line check/lowerfacts/lowerfacts.ergo:77:2*/ exit := false
+		/*line check/lowerfacts/lowerfacts.ergo:78:2*/ for _, e := range errs {
+			/*line check/lowerfacts/lowerfacts.ergo:79:3*/ if compiler_scheck_slowerfacts__isExit(s, k, e) {
+				/*line check/lowerfacts/lowerfacts.ergo:80:4*/ exit = true
 			}
 		}
-		/*line check/lowerfacts/lowerfacts.ergo:84:2*/ return option__Option[compiler_scheck_slowerfacts__Entry]{}.of0(option__Some[compiler_scheck_slowerfacts__Entry]{Value: compiler_scheck_slowerfacts__Entry{File: f.File, At: f.Name, Errs: errs, Uses: s.OperandsOf(ops[2]), Exit: exit}})
+		/*line check/lowerfacts/lowerfacts.ergo:83:2*/ return option__Option[compiler_scheck_slowerfacts__Entry]{}.of0(option__Some[compiler_scheck_slowerfacts__Entry]{Value: compiler_scheck_slowerfacts__Entry{File: f.File, At: f.Name, Errs: errs, Uses: s.OperandsOf(ops[2]), Exit: exit}})
 	}
-	/*line check/lowerfacts/lowerfacts.ergo:86:1*/ return option__Option[compiler_scheck_slowerfacts__Entry]{}.of1(option__None{})
+	/*line check/lowerfacts/lowerfacts.ergo:85:1*/ return option__Option[compiler_scheck_slowerfacts__Entry]{}.of1(option__None{})
 }
 
-//line check/lowerfacts/lowerfacts.ergo:68
+//line check/lowerfacts/lowerfacts.ergo:67
 
 //line check/diag/unused.ergo:253:1
 func compiler_scheck_sdiag__Held(s compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t compiler_scheck_sexpr__Typer, deps map[string]map[string]bool) func(*ergo__Env, dense__ID[compiler_scheck_sstore__PNode]) (bool, error) {
@@ -259131,27 +259131,27 @@ func compiler_scheck_srows__rowsPass(env *ergo__Env, s compiler_scheck_sstore__S
 
 //line check/rows/rows.ergo:358
 
-//line check/lowerfacts/lowerfacts.ergo:90:1
+//line check/lowerfacts/lowerfacts.ergo:89:1
 func compiler_scheck_slowerfacts__isExit(s compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, e dense__ID[compiler_scheck_sstore__TKey]) bool {
-	/*line check/lowerfacts/lowerfacts.ergo:91:1*/ if s.KindOfType(e) != 10 {
-		/*line check/lowerfacts/lowerfacts.ergo:92:2*/ return false
+	/*line check/lowerfacts/lowerfacts.ergo:90:1*/ if s.KindOfType(e) != 10 {
+		/*line check/lowerfacts/lowerfacts.ergo:91:2*/ return false
 	}
-	/*line check/lowerfacts/lowerfacts.ergo:94:1*/ s3 := compiler_scheck_stypes__DepIdentity(k.Ifaces, s.OriginOfType(e))
-	/*line check/lowerfacts/lowerfacts.ergo:94:1*/ switch s3.tag {
+	/*line check/lowerfacts/lowerfacts.ergo:93:1*/ s3 := compiler_scheck_stypes__DepIdentity(k.Ifaces, s.OriginOfType(e))
+	/*line check/lowerfacts/lowerfacts.ergo:93:1*/ switch s3.tag {
 	case uint8(0):
-		/*line check/lowerfacts/lowerfacts.ergo:94:1*/ n_1 := s3.as0()
-		/*line check/lowerfacts/lowerfacts.ergo:94:1*/ id := n_1.Value
-		/*line check/lowerfacts/lowerfacts.ergo:96:2*/ return id.Path == "os" && id.Name == "Exit"
+		/*line check/lowerfacts/lowerfacts.ergo:93:1*/ n_1 := s3.as0()
+		/*line check/lowerfacts/lowerfacts.ergo:93:1*/ id := n_1.Value
+		/*line check/lowerfacts/lowerfacts.ergo:95:2*/ return id.Path == "os" && id.Name == "Exit"
 	case uint8(1):
-		/*line check/lowerfacts/lowerfacts.ergo:94:1*/ n_2 := option__None{}
-		/*line check/lowerfacts/lowerfacts.ergo:94:1*/ _ = n_2
-		/*line check/lowerfacts/lowerfacts.ergo:98:2*/ return false
+		/*line check/lowerfacts/lowerfacts.ergo:93:1*/ n_2 := option__None{}
+		/*line check/lowerfacts/lowerfacts.ergo:93:1*/ _ = n_2
+		/*line check/lowerfacts/lowerfacts.ergo:97:2*/ return false
 	default:
-		/*line check/lowerfacts/lowerfacts.ergo:99:1*/ panic("ergo: defect: no case of the match at 94:2 matched")
+		/*line check/lowerfacts/lowerfacts.ergo:98:1*/ panic("ergo: defect: no case of the match at 93:2 matched")
 	}
 }
 
-//line check/lowerfacts/lowerfacts.ergo:91
+//line check/lowerfacts/lowerfacts.ergo:90
 
 //line check/expr/typer.ergo:306:1
 func (t compiler_scheck_sexpr__Typer) DefType(at dense__ID[compiler_scheck_sstore__PNode]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
