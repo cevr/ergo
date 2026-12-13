@@ -264,6 +264,30 @@
       "killers": [
         "examples/landqueue/memory:law:ScriptedRunAnswersItsScript"
       ]
+    },
+    {
+      "name": "lq-lock-release-keeps-flock",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/store/lock.ergo",
+      "decl": "Release",
+      "from": "\t\tl.drop(k.Value)\n",
+      "to": "\t\tlet _ = k.Value\n",
+      "rule": "Release gives the kernel lock back, so the key is free to take again (queue.Lock.AcquireExcludes, under onHost).",
+      "killers": [
+        "examples/landqueue/store:law:queue.Lock.AcquireExcludes"
+      ]
+    },
+    {
+      "name": "lq-memstore-refusal-writes",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/memory/memory.ergo",
+      "decl": "Write",
+      "from": "\tif token.Key != StoreKey || !holds(s.lock, token) {\n\t\treturn queue.Unlocked\n\t}\n",
+      "to": "\tif token.Key != StoreKey {\n\t\ts.snap.Set(snap)\n\t\treturn queue.Unlocked\n\t}\n\tif !holds(s.lock, token) {\n\t\treturn queue.Unlocked\n\t}\n",
+      "rule": "A write refused Unlocked changes nothing (queue.Store.WriteIsLoadedOrChangesNothing, for memory.Store).",
+      "killers": [
+        "examples/landqueue/memory:law:queue.Store.WriteIsLoadedOrChangesNothing"
+      ]
     }
   ]
 }

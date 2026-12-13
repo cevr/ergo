@@ -98,6 +98,9 @@ func NewGit(commits Map[string, Commit], refs Map[string, string]) Git {
 	Git{w: sync.NewRef(world{commits: commits, refs: refs, lanes: Map[string, Lane]{}})}
 }
 
+// overChain is the workspaces of a chain of commits, for queue.Lanes's laws.
+let overChain = context { queue.Lanes: LanesOf(NewGit(chain(4), Map[string, string]{})) }
+
 // LanesOf is the workspaces of g's DAG.
 func LanesOf(g Git) Lanes { Lanes{w: g.w} }
 

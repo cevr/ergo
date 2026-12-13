@@ -208,8 +208,12 @@ type roundVerdict { kept func() bool } implements hostStoreCheck
 
 func LockedRoundKept(v roundVerdict) bool { v.kept() }
 
+// onHost is the store's providers on the host's disk, in a folder of the
+// case's own: queue.Lock's and queue.Store's laws run on them.
 let onHost = context needs os.TestAmbient {
 	hostStoreCheck: roundOn(fs.NewTestHost()),
+	queue.Lock:     NewLock(fs.NewTestHost(), ".", "lq"),
+	queue.Store:    Open(fs.NewTestHost(), fs.NewTestHost(), ".", NewLock(fs.NewTestHost(), ".", "lq")),
 }
 
 func roundOn(host fs.Host) roundVerdict {

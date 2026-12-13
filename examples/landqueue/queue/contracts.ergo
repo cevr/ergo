@@ -1,3 +1,5 @@
+import option
+
 // LockToken is a held lock, given back to Release.
 type LockToken { Key string, Holder string }
 
@@ -9,6 +11,36 @@ type Lock {
 	Acquire(key string, wait duration) Option[LockToken] fails GitFailed,
 	// Release gives a held lock back.
 	Release(token LockToken),
+
+	// AcquireExcludes: a key one take holds refuses a second take, and is
+	// free again after its release.
+	law AcquireExcludes(key string) {
+		let first = Acquire(key, 0s) catch {
+		case GitFailed:
+			return true
+		}
+		match first {
+		case option.Some[LockToken] as t:
+			let second = Acquire(key, 0s) catch {
+			case GitFailed:
+				return false
+			}
+			Release(t.Value)
+			let again = Acquire(key, 0s) catch {
+			case GitFailed:
+				return false
+			}
+			match again {
+			case option.Some[LockToken] as u:
+				Release(u.Value)
+				second == option.None
+			case option.None:
+				false
+			}
+		case option.None:
+			true
+		}
+	},
 }
 
 // Git is the queue's git: three-valued ancestry, and the reads and writes
@@ -31,6 +63,17 @@ type Git {
 	MergeHead(lane string, commit string) string fails GitFailed | DirtyWorkspace | WrongBase,
 	// UpdateRef moves a ref from old to new.
 	UpdateRef(repo string, ref string, old string, new string) fails GitFailed,
+
+	// AncestryIsReflexive: a commit is its own ancestor, or git cannot
+	// answer; never MemberNo.
+	law AncestryIsReflexive(repo string, commit string) {
+		match IsAncestor(repo, commit, commit) {
+		case MemberYes | MemberUnknown:
+			true
+		case MemberNo:
+			false
+		}
+	},
 }
 
 // Lanes is the queue's copy-on-write workspaces (lanework, work).
@@ -39,6 +82,18 @@ type Lanes {
 	Create(name string, base string) string fails GitFailed,
 	// RemoveIfClean removes a clean workspace, and is false for a dirty one.
 	RemoveIfClean(name string) bool fails GitFailed,
+
+	// AFreshLaneIsClean: a workspace just made is clean, so it removes.
+	law AFreshLaneIsClean(name string, base string) {
+		Create(name, base) catch {
+		case GitFailed:
+			return true
+		}
+		RemoveIfClean(name) catch {
+		case GitFailed:
+			return false
+		}
+	},
 }
 
 // Bounds is a child run's kernel bounds and slot.
@@ -52,6 +107,15 @@ type RunResult { Status int, TimedOut bool, LogPath string }
 type BoundedRunner {
 	// Run runs argv in dir under bounds.
 	Run(dir string, argv []string, bounds Bounds) RunResult fails GitFailed,
+
+	// RunLogsWhereAsked: a run's log is at its bounds' LogPath.
+	law RunLogsWhereAsked(dir string, argv []string, bounds Bounds) {
+		let r = Run(dir, argv, bounds) catch {
+		case GitFailed:
+			return true
+		}
+		r.LogPath == bounds.LogPath
+	},
 }
 
 // Snapshot is the store's persisted queue: every head's state, the hold,
@@ -73,4 +137,28 @@ type Store {
 	Write(token LockToken, w StoreWrite, s Snapshot) fails Unlocked | StoreFailed,
 	// AppendResult appends a line to results.txt under the store's lock.
 	AppendResult(token LockToken, line string) fails Unlocked | StoreFailed,
+
+	// WriteIsLoadedOrChangesNothing: Load after a write is its snapshot;
+	// after a write refused Unlocked, what it was.
+	law WriteIsLoadedOrChangesNothing(token LockToken, w StoreWrite, s Snapshot) {
+		let before = Load() catch {
+		case StoreFailed:
+			return true
+		}
+		Write(token, w, s) catch {
+		case Unlocked:
+			let kept = Load() catch {
+			case StoreFailed:
+				return false
+			}
+			return kept == before
+		case StoreFailed:
+			return true
+		}
+		let after = Load() catch {
+		case StoreFailed:
+			return false
+		}
+		after == s
+	},
 }
