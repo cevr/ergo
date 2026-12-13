@@ -6144,8 +6144,8 @@
       "name": "atlas-kernel-handle-is-omitted-from-the-snapshot",
       "origin": "ATLAS-KERNEL-SHELL-AND-SUBAGENT-CALLS-GIVE-HANDLES",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "                call = call || lua_toboolean(L, -1) != 0;\n",
-      "to": "                call = call || false;\n",
+      "from": "                    call = true;\n                    tag = lua_tostring(L, -1);\n",
+      "to": "                    tag = lua_tostring(L, -1);\n",
       "rule": "A snapshot stores a shell's and a subagent's handle as their data, not omitted.",
       "anchor": {
         "tests": [
