@@ -3,8 +3,13 @@ package kernelprobe_test
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // clockEval is an eval frame whose host clock is ms (none when ms is 0).
@@ -147,12 +152,51 @@ return before, waiting:resolve(99), tools.await(waiting), tools.await(kept).a, k
 	}
 	atLimit(t, "spin", ended(w, "spin", limitedEval("spin", "while true do end", 120), "a spinning cell past its limit"))
 
-	// A cell asleep for an hour ends by name when its host cuts it, and a
-	// cell asleep when the host's input ends leaves the worker exiting 0.
-	cutComputing(t, w, "nap", "kernel.sleep(3600000)")
+	// A cell asleep for an hour ends by name when its host cuts it while it
+	// sleeps: the cut is sent once the thread that ran the cell's loop rests
+	// (a cut queued before the sleep is heard at a safepoint instead). A cell
+	// asleep when the host's input ends leaves the worker exiting 0.
+	w.close()
+	w = openWorker(t, bin)
+	call := waitsOnCall(t, w, "nap", "tools.echo({}) local n = 0 for i = 1, 200000000 do n += 1 end kernel.sleep(3600000)")
+	w.send(resultOf(call))
+	if !testwait.Until(t, func() bool { return restsAfterWork(t, w, 20) }) {
+		t.Fatalf("the cell nap never rested on its timer after its loop")
+	}
+	w.send(`{"type":"cut","cell":"nap","reason":"idle"}`)
+	settled(t, w, call)
+	cutAnswered(t, w, "nap")
 	w.close()
 	gone := openWorker(t, bin)
 	gone.send(limitedEval("nap", "kernel.sleep(3600000)", 3600000))
 	gone.stdin.Close()
 	exitsZero(t, gone, "its input ended while a cell slept")
+}
+
+// restsAfterWork is whether one of the worker's threads used at least ticks
+// clock ticks of CPU and now sleeps (/proc/<pid>/task/<tid>/stat: state,
+// then utime and stime): the thread that ran a cell's loop is parked.
+func restsAfterWork(t *testing.T, w *liveWorker, ticks int) bool {
+	t.Helper()
+	tasks, err := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/stat", w.cmd.Process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range tasks {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		s := string(b)
+		fs := strings.Fields(s[strings.LastIndexByte(s, ')')+1:])
+		if len(fs) < 13 {
+			continue
+		}
+		user, err1 := strconv.Atoi(fs[11])
+		sys, err2 := strconv.Atoi(fs[12])
+		if err1 == nil && err2 == nil && user+sys >= ticks && fs[0] == "S" {
+			return true
+		}
+	}
+	return false
 }
