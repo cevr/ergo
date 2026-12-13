@@ -1,0 +1,14 @@
+{
+  "about": "tz mutants killed only by Ergo laws of std/tz itself.",
+  "mutants": [
+    {
+      "name": "t3-resolve-lists-changes",
+      "origin": "wf10 std-spike T3",
+      "file": "std/tz/resolve.ergo",
+      "from": "\t\tmore = b > from\n",
+      "to": "\t\tmore = len(core.Concat(changes(z, from, hi, true), changes(z, from, hi, true))) > 0\n",
+      "rule": "stdlib.md tz 5: Resolve walks its window's changes one at a time and allocates nothing but its result (counted by ResolveAllocatesOnlyItsResult).",
+      "killers": ["std/tz:ResolveAllocatesOnlyItsResult"]
+    }
+  ]
+}
