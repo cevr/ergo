@@ -511,6 +511,34 @@ func keyedSumBody(alg int, inner string, outer string, message string) string {
 	}
 }
 
+// algOf is h's hash as keyStateBody picks it: 256 for SHA-256, 512 for
+// SHA-512, 1 for SHA-1.
+func algOf(h Hash) int {
+	match h {
+	case SHA256:
+		256
+	case SHA512:
+		512
+	case SHA1:
+		1
+	}
+}
+
+// KeyStateBytes is Key's two states as bytes: the marshaled form Go's
+// digest.HotpKeyState returns, which a keeper of the states that resumes
+// them as bytes reads (std totp's Key).
+func KeyStateBytes(h Hash, key string) ([]byte, []byte) {
+	let inner, outer = keyStateBody(algOf(h), key)
+	(inner.Bytes(), outer.Bytes())
+}
+
+// KeyedSumBytes is the tag under states as bytes and a message as bytes:
+// Tag over the states KeyStateBytes gave, for a caller that holds them as
+// bytes (std totp's hotpNumberBody).
+func KeyedSumBytes(h Hash, inner []byte, outer []byte, message []byte) []byte {
+	keyedSumBody(algOf(h), inner.Text(), outer.Text(), message.Text()).Bytes()
+}
+
 // KeyedFormsAgreeWithGo: keyStateBody gives the states keyState gives, for
 // a key inside and one past the block, keyedSumBody over them gives the tag
 // keyedSum gives and the one-shot HMAC of the key, and hmac1Body is sum1,
