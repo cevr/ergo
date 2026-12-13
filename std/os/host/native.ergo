@@ -100,7 +100,7 @@ func checkStatfsFolder() statfsVerdict needs TestAmbient {
 	statfsVerdict{first: statfsText(dir), second: statfsText(dir), missing: statfsText(dir + "/nonexistent-loop-probe-x")}
 }
 
-func statfsText(path string) string {
+func statfsText(path string) string needs TestAmbient {
 	let (blocks, bfree, bavail, unit, e) = rawStatfs(path)
 	let i = statfsOf(path, blocks, bfree, bavail, unit, e) catch {
 	case Unavailable as u:
