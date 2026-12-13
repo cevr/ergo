@@ -444,7 +444,7 @@ github.com/cevr/ergo/runtime/v1/rpc.RPCParse	rpc.ParseAgreesWithGo
 github.com/cevr/ergo/runtime/v1.ExploreReplay	explore.ReplayWithoutAnExplorerDoesNothing
 github.com/cevr/ergo/runtime/v1.FS	embed.ReadIsRepeatable
 github.com/cevr/ergo/runtime/v1.NewEmptyFS	embed.EmptyHasNoFiles
-github.com/cevr/ergo/runtime/v1.AllocsPerRun	testing.EmptyCallIsZero	ergo_std_allocs_per_run
+github.com/cevr/ergo/runtime/v1.AllocsPerRun	testing/allocs.EmptyCallIsZero	ergo_std_allocs_per_run
 github.com/cevr/ergo/runtime/v1.ActorNoTimer	actor.HoldPinAndDepthAgreeWithGo
 github.com/cevr/ergo/runtime/v1.ActorHoldPin	actor.HoldPinAndDepthAgreeWithGo
 github.com/cevr/ergo/runtime/v1.ActorHoldDepth	actor.HoldPinAndDepthAgreeWithGo

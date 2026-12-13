@@ -66,6 +66,10 @@ var ArgClauses = []ArgClause{
 	{"actor.pin", "mark", "escaping", "ActorHoldPin runs mark(t) under the hold's lock on the calling task before it returns and keeps nothing, but the hold's lock is shared by the step's end and by pins from tasks the step started, so a mark can run while the step's body runs on the actor's task"},
 	{"actor.pin", "release", "escaping", "ActorHoldPin keeps release in the hold's pins, and ActorHeld's defer runs it on the step's task after body returned, including a pin a task the step started took"},
 	{"actor.pin", "refuse", "escaping", "ActorHoldPin keeps refuse in the hold's pins, and ActorHeld's defer runs it on the step's task after body returned when the step failed, raised or its save failed, including a pin a task the step started took"},
+	// allocs: the heap's one counter (std testing/allocs); std testing,
+	// std slices and std json count through it.
+	{"allocs.Allocs.PerRun", "f", "non-escaping", "its one provider, Counter, hands f to allocsPerRun, whose Go body AllocsPerRun calls f runs+1 times on the task it was given (the caller's), one call at a time, before it returns; it keeps nothing"},
+	{"allocs.allocsPerRun", "f", "non-escaping", "AllocsPerRun calls f runs+1 times on the task it was given (the caller's), one call at a time, before it returns; it keeps nothing"},
 	// api: Transport is an operation type with no Go body; its providers
 	// are generated Ergo (each transport package's Wire). The clause is the
 	// declaration's own: a transport may hand answer to a server it starts
@@ -94,6 +98,7 @@ var ArgClauses = []ArgClause{
 	// fs: SameAs reads only the identity m kept when it was mapped.
 	{"fs.rawMappedID", "m", "lent", "FSHostMappedID reads m's kept device and inode (m.known, m.dev, m.ino) on the caller's goroutine and keeps nothing; it never unmaps m"},
 	{"fs.hostSameAs", "m", "lent", "FSSameAs reads m's kept device and inode (m.known, m.dev, m.ino) on the caller's goroutine to compare them with os.Stat's, and keeps nothing; it never unmaps m"},
+	{"json.counted.perRun", "f", "non-escaping", "its one provider, counter, hands f to allocs.PerRun (allocs.Allocs.PerRun's row): AllocsPerRun calls f runs+1 times on the caller's task, one call at a time, before it returns; it keeps nothing"},
 	{"mapped.Maps.SameAs", "m", "lent", "no Go body: Host's SameAs is fs.SameAs over its fs.Host, whose body FSSameAs only reads m's kept identity and keeps nothing; an implementation reads m before it returns and never releases it"},
 	// http: a streamed client body (httpStreamURL) is read by a goroutine
 	// of its own, which hands each part over an unbuffered channel to the
@@ -128,6 +133,7 @@ var ArgClauses = []ArgClause{
 	{"scope.OnExit", "body", "non-escaping", "OnExit registers body on the caller's frame, which runs it masked when that frame ends, on the same task, before the frame returns (runtime.md, Exit actions); the checker's frame rules (frames.go, withown.go) hold its captures to that frame"},
 	{"slices.SortFunc", "compare", "non-escaping", "SlicesSortFunc calls Go's slices.SortFunc on the caller's goroutine, which calls compare only during the call (v1.GoSyncCallbacks lists it)"},
 	{"slices.SortStableFunc", "compare", "non-escaping", "SlicesSortStableFunc calls Go's slices.SortStableFunc on the caller's goroutine, which calls compare only during the call (v1.GoSyncCallbacks lists it)"},
+	{"slices.counted.perRun", "f", "non-escaping", "its one provider, counter, hands f to allocs.PerRun (allocs.Allocs.PerRun's row): AllocsPerRun calls f runs+1 times on the caller's task, one call at a time, before it returns; it keeps nothing"},
 	{"sync.Modify", "f", "non-escaping", "RefModify calls f once, under r's lock, on the caller's goroutine, and keeps nothing"},
 	{"sync.Ref.Update", "f", "non-escaping", "Ref.Update (and RefUpdateOwned) call f once, under the Ref's lock, on the caller's goroutine, and keep nothing"},
 	{"task.Go", "body", "escaping", "Go starts body on a task of its own that runs after Go returned, until Wait, Stop or Close"},
@@ -141,8 +147,6 @@ var ArgClauses = []ArgClause{
 	{"tasks.Transform", "f", "escaping", "TasksTransform calls f on child tasks, up to limit of them at once (lang audit B, F1, probes race and race2); it waits for every call before it returns, but the calls run at the same time"},
 	{"tasks.Go", "set", "lent", "TasksGo adds a member to set under its lock and keeps set only in that member's task, which set's own Wait, Stop or Close drains (v1.DrainsLends) before set is released"},
 	{"tasks.Go", "body", "escaping", "TasksGo runs body as a member of set, on a task of its own, after Go returned"},
-	{"testing.Allocs.PerRun", "f", "non-escaping", "its one provider, AllocCounter, hands f to allocsPerRun, whose Go body AllocsPerRun calls f runs+1 times on the task it was given (the caller's), one call at a time, before it returns; it keeps nothing"},
-	{"testing.allocsPerRun", "f", "non-escaping", "AllocsPerRun calls f runs+1 times on the task it was given (the caller's), one call at a time, before it returns; it keeps nothing"},
 	{"testing.At", "f", "escaping", "HookAt keeps f in the process's table of armed points after At returns, and the next task to reach Point(name) runs it on that task (RT-HOOK); a stall of the caller's domain while it is armed stops the run; only a test build calls it"},
 	{"time.timeAsleep", "t", "lent", "TimeAsleep reads t's task pointer to compare it with the clock's sleepers, under the clock's lock, on the caller's goroutine, and keeps nothing (FK4-g2-g1)"},
 	{"timeout.After", "f", "escaping", "After runs f on a child task (rt.AfterSpan); joining it orders the runs but does not make a caller-owned resource's task-affine operations safe on that child"},

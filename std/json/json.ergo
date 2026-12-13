@@ -42,6 +42,7 @@ import strings
 import utf8
 import io
 import strconv
+import testing/allocs
 
 // Malformed is the failure of a text that is not one JSON value, or is
 // longer than MaxBytes, or nests deeper than MaxDepth: Offset is the byte
@@ -645,14 +646,13 @@ func countAll[T wire](e Elements[T]) int needs wired[T] {
 	}
 }
 
-// allocs states the Stream's per-event cost rule as an allocation law. std
-// testing owns the heap's counter (testing.Allocs), but std testing
-// imports std api, which imports std json, so its contract cannot be
-// imported here: this package states the counter it needs, as std
-// testing's AllocCounter does, under the test's ambient (MX-P3 F6).
-type allocs {
-	// perRun is the mean heap allocations of one call of f, over runs
-	// calls after one warm-up call (runtime/v1 AllocsPerRun).
+// counted states the Stream's per-event cost rule as an allocation law
+// over std testing/allocs' counter, the heap's one counter (MX-P3 F6): std
+// testing imports std api, which imports std json, so this package counts
+// through allocs, not testing.
+type counted {
+	// perRun is allocs.Allocs.PerRun: the mean heap allocations of one call
+	// of f, over runs calls after one warm-up call.
 	perRun(runs int, f func()) int,
 
 	// StreamAllocatesAtMostPerEvent: reading a log's events one at a time
@@ -681,18 +681,15 @@ type allocs {
 	},
 }
 
-// allocsHost is the counter of allocs: its folder field gives this package
-// the construction authority, so only newAllocs makes one.
-type allocsHost { folder string } implements allocs
+// counter is allocs' counter as counted's provider: only allocs.New, under
+// the test's ambient, makes the counter it holds.
+type counter { c allocs.Counter } implements counted
 
-func newAllocs() allocsHost needs TestAmbient { allocsHost{folder: TestFolder()} }
+func perRun(h counter, runs int, f func()) int { allocs.PerRun(h.c, runs, f) }
 
-func perRun(h allocsHost, runs int, f func()) int { allocsPerRun(runs, f) }
-
-extern go github.com/cevr/ergo/runtime/v1.AllocsPerRun func allocsPerRun(runs int, f func()) int
-
-// counts is the context allocs' laws run under (types.md, Laws 10).
-let counts = context needs TestAmbient { allocs: newAllocs() }
+// counts is the context counted's law runs under (types.md, Laws 10): only
+// the test's ambient makes the counter.
+let counts = context needs TestAmbient { counted: counter{c: allocs.New()} }
 
 // ValuesRoundTrip: values written one after another, newline-delimited
 // or by any white space, read back from a sequence stream as written.
