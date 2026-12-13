@@ -1024,6 +1024,16 @@ law SkipReasonIsWrittenInTheSource(n int) {
 	p.Failed && p.Code == CodeSyntax && p.Message == "skip takes a string literal with no interpolation: its reason is written in the source" && p.Offset < src.Len() && src[p.Offset] == '"' && !plain.Failed
 }
 
+// DieIsNotAValue: die <expr> is a statement, never a value expression:
+// in a let's value, a call argument and an assignment's right side it
+// does not parse, while the die statement itself parses.
+law DieIsNotAValue(n int) {
+	let forms = []string{"func f() { let x = die B{}\n x }\n", "func f() { send(die B{}) }\n", "func f() { let mut x = 0\n x = die B{}\n _ = x }\n"}
+	let stmt = Parse("func f() { die B{} }\n")
+	let p = Parse(forms[((n%3)+3)%3])
+	p.Failed && !stmt.Failed
+}
+
 func startsDie(p mut parser) bool {
 	if !isWord(p, "die") {
 		return false

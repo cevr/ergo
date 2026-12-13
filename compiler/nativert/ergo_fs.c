@@ -73,6 +73,7 @@ int64_t ergo_sys_fchmodat(int32_t dirfd, const char *path, uint32_t mode);
 int64_t ergo_sys_fchmod(int32_t fd, uint32_t mode);
 int64_t ergo_sys_fsync(int32_t fd);
 int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags);
+int64_t ergo_sys_getcwd(char *buf, size_t n);
 int64_t ergo_sys_lseek(int32_t fd, int64_t off, int32_t whence);
 int64_t ergo_sys_symlinkat(const char *target, int32_t dirfd, const char *path);
 int64_t ergo_sys_linkat(int32_t olddirfd, const char *oldpath, int32_t newdirfd, const char *newpath, int32_t flags);
@@ -941,13 +942,36 @@ static ErgoHostConfined confined(const HBuf *b, bool ok) {
     return r;
 }
 
+/* runtime/v1 absRoot: a relative root made absolute against the work
+   directory, its links resolved, into out; an absolute or empty root is
+   itself. */
+static void abs_root(HBuf *out, const uint8_t *root, int64_t rn) {
+    out->n = 0;
+    char cwd[HOST_PATH_MAX];
+    int64_t cn = rn == 0 || root[0] == '/' ? 0 : ergo_sys_getcwd(cwd, sizeof cwd);
+    if (cn < 2 || cwd[0] != '/' || cwd[cn - 1] != 0) {
+        hb_put(out, root, rn);
+        return;
+    }
+    HBuf j = {NULL, 0, 0};
+    hb_join(&j, (const uint8_t *)cwd, cn - 1, root, rn);
+    if (eval_symlinks(out, j.p, j.n) != 0) {
+        out->n = 0;
+        hb_put(out, j.p, j.n);
+    }
+    hb_free(&j);
+}
+
 /* runtime/v1 FSConfine: path resolved in root, ok 0 when it leads out;
    the empty path stays empty. */
 ErgoHostConfined ergo_fs_confine(const uint8_t *root, int64_t rn, const uint8_t *p, int64_t n) {
+    HBuf ar = {NULL, 0, 0};
+    abs_root(&ar, root, rn);
     HBuf out = {NULL, 0, 0};
-    bool ok = n == 0 || confine_into(&out, root, rn, p, n);
+    bool ok = n == 0 || confine_into(&out, ar.p, ar.n, p, n);
     ErgoHostConfined r = confined(&out, ok);
     hb_free(&out);
+    hb_free(&ar);
     return r;
 }
 
@@ -957,6 +981,10 @@ ErgoHostConfined ergo_fs_confine_last(const uint8_t *root, int64_t rn, const uin
     if (n == 0) {
         return ergo_fs_confine(root, rn, p, n);
     }
+    HBuf ar = {NULL, 0, 0};
+    abs_root(&ar, root, rn);
+    root = ar.p;
+    rn = ar.n;
     HBuf c = {NULL, 0, 0};
     if (p[0] == '/') {
         hb_clean(&c, p, n);
@@ -966,7 +994,9 @@ ErgoHostConfined ergo_fs_confine_last(const uint8_t *root, int64_t rn, const uin
     bool isRoot = c.n == rn && (rn == 0 || __builtin_memcmp(c.p, root, (size_t)rn) == 0);
     if (isRoot || !has_root_prefix(root, rn, c.p, c.n)) {
         hb_free(&c);
-        return ergo_fs_confine(root, rn, p, n);
+        ErgoHostConfined whole = ergo_fs_confine(root, rn, p, n);
+        hb_free(&ar);
+        return whole;
     }
     HBuf d = {NULL, 0, 0};
     hb_dir(&d, c.p, c.n);
@@ -982,6 +1012,7 @@ ErgoHostConfined ergo_fs_confine_last(const uint8_t *root, int64_t rn, const uin
     hb_free(&d);
     hb_free(&dir);
     hb_free(&out);
+    hb_free(&ar);
     return r;
 }
 

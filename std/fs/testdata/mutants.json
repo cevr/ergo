@@ -299,29 +299,30 @@
       "file": "std/fs/fs.ergo",
       "from": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {\n\ttry hostLink(try at(h, from), try at(h, to))\n",
       "to": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {\n\ttry hostLink(try at(h, to), try at(h, from))\n",
-      "rule": "stdlib.md fs Link (G6): a linker places by a hard link with std fs alone, no trusted Go.",
+      "rule": "stdlib.md fs Link (G6): a linker places by a hard link with std fs alone, no trusted Go. (law linkClauses.LinkMakesOneFile)",
       "killers": [
-        "std/fs:law:LinkMakesOneFile"
+        "std/fs:law:linkClauses.LinkMakesOneFile"
       ],
       "anchor": {
         "tests": [
-          "std/fs:law:LinkMakesOneFile"
+          "std/fs:law:linkClauses.LinkMakesOneFile"
         ]
       }
     },
     {
       "name": "g6-crossdevice-caught-as-failed",
       "origin": "wf10 lawffi G6",
-      "file": "std/fs/fs.ergo",
-      "from": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {\n\ttry hostLink(try at(h, from), try at(h, to))\n",
-      "to": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed {\n\ttry hostLink(try at(h, from), try at(h, to)) catch {\n\tcase CrossDevice as e:\n\t\tfail Failed{Path: e.To, Reason: \"cross device\"}\n\t}\n",
-      "rule": "stdlib.md fs Link (G6): CrossDevice is in Link's row, so a caller tells a second file system from a failure.",
+      "file": "std/fs/hostwrites.ergo",
+      "decl": "linkVia",
+      "from": "\tif e == 18 {\n\t\tfail CrossDevice{From: from, To: to}\n\t}\n",
+      "to": "\tif e == 18 {\n\t\tfail Failed{Path: to, Reason: \"cross device\"}\n\t}\n",
+      "rule": "stdlib.md fs Link (G6): two file systems are CrossDevice, which Link's row lists, so a caller tells a second file system from a failure and never a Failed. (law LinkFailureOfErrno)",
       "killers": [
-        "std/fs:law:LinkMakesOneFile"
+        "std/fs:law:LinkFailureOfErrno"
       ],
       "anchor": {
         "tests": [
-          "std/fs:law:LinkMakesOneFile"
+          "std/fs:law:LinkFailureOfErrno"
         ]
       }
     },
@@ -334,6 +335,42 @@
       "rule": "fs.MapFD checks the descriptor's file against its limit as MapBounded does: one byte over is TooLarge (DescriptorMapsTheFile).",
       "killers": [
         "std/fs/mapped:law:Maps.DescriptorMapsTheFile"
+      ]
+    },
+    {
+      "name": "fs-test-std-unconfined",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/fs/confined.ergo",
+      "decl": "NewTestStd",
+      "from": "\tHost{root: if found == \"\" { TestFolder() } else { found }}\n",
+      "to": "\tHost{root: if found == \"\" { \"\" } else { \"\" }}\n",
+      "rule": "NewTestStd is confined to std's folder: a Host with no root is the unconfined host, which reads \"..\" and every path outside std instead of refusing it with Denied. (law TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
+      ]
+    },
+    {
+      "name": "fs-test-std-marker",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/fs/confined.ergo",
+      "decl": "isStdFolder",
+      "from": "\t\t\treturn fields[1] == \"github.com/cevr/ergo/std\"\n",
+      "to": "\t\t\treturn fields[1] != \"github.com/cevr/ergo/std\"\n",
+      "rule": "A folder is std only when its ergo.mod names std's module; refusing the real std leaves NewTestStd on the case's empty folder, where std's ergo.mod is NotFound. (law TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
+      ]
+    },
+    {
+      "name": "fs-test-std-walks-up",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/fs/confined.ergo",
+      "decl": "testStdAbove",
+      "from": "\t\tlet cand = filepath.Clean(up + \"/std\")\n",
+      "to": "\t\tlet cand = filepath.Clean(src + \"/std\")\n",
+      "rule": "NewTestStd looks for std at and above the source folder the runner named, not only beside it: a package below std's folder (std/fs) finds std. (law TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
       ]
     },
     {

@@ -391,6 +391,9 @@ github.com/cevr/ergo/runtime/v1/digest.Sha512Sum	sha512	sum512
 github.com/cevr/ergo/runtime/v1/digest.HmacSHA256	hmac	hmac256Body
 github.com/cevr/ergo/runtime/v1/digest.HmacSHA512	hmac	hmac512Body
 github.com/cevr/ergo/runtime/v1/digest.HmacEqual	hmac	equalBody
+github.com/cevr/ergo/runtime/v1/digest.HmacSHA1	hmac	hmac1Body
+github.com/cevr/ergo/runtime/v1/digest.HmacKeyState	hmac	keyStateBody
+github.com/cevr/ergo/runtime/v1/digest.HmacKeyedSum	hmac	keyedSumBody
 github.com/cevr/ergo/runtime/v1/digest.Sha1Sum	sha1	nativeSum
 github.com/cevr/ergo/runtime/v1.MathToInt8	math	toInt8Body
 github.com/cevr/ergo/runtime/v1.MathToInt16	math	toInt16Body
@@ -401,8 +404,14 @@ github.com/cevr/ergo/runtime/v1.MathToUint32	math	toUint32Body
 github.com/cevr/ergo/runtime/v1.TzdataRelease	tz/iana	release
 github.com/cevr/ergo/runtime/v1.TzdataNames	tz/iana	names
 github.com/cevr/ergo/runtime/v1.TzdataZone	tz/iana	tzif
+github.com/cevr/ergo/runtime/v1.TzLawNames	tz/iana	names
+github.com/cevr/ergo/runtime/v1.TzLawZone	tz/iana	tzif
+github.com/cevr/ergo/runtime/v1.TzHostZone	tz/host	hostZoneBody
+github.com/cevr/ergo/runtime/v1.TzEnv	tz/host	hostEnvBody
+github.com/cevr/ergo/runtime/v1.TzHostLocal	tz/host	hostLocalBody
 github.com/cevr/ergo/runtime/v1/csv.CSVReadAll	csv	readAllBody
 github.com/cevr/ergo/runtime/v1/csv.CSVScan	csv	scanBody
+github.com/cevr/ergo/runtime/v1/csv.CSVFormat	csv	formatBody
 github.com/cevr/ergo/runtime/v1.TOMLParse	toml	parseBody
 github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256	hasher
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256	newHasher
@@ -461,3 +470,11 @@ github.com/cevr/ergo/runtime/v1/rpc.RPCParse	rpc	parseBody
 github.com/cevr/ergo/runtime/v1.ExploreReplay	explore	replayBody
 github.com/cevr/ergo/runtime/v1.FS	embed	tree
 github.com/cevr/ergo/runtime/v1.NewEmptyFS	embed	newEmpty
+github.com/cevr/ergo/runtime/v1.AllocsPerRun	c	ergo_std_allocs_per_run	int,func()	int
+github.com/cevr/ergo/runtime/v1.ActorNoTimer	actor	noTimerBody
+github.com/cevr/ergo/runtime/v1.ActorHoldPin	actor	pinBody
+github.com/cevr/ergo/runtime/v1.ActorHoldDepth	actor	holdDepthBody
+github.com/cevr/ergo/runtime/v1.HookAt	testing	atBody
+github.com/cevr/ergo/runtime/v1.HookPoint	testing	pointBody
+github.com/cevr/ergo/runtime/v1/digest.HotpKeyState	totp	keyStateBody
+github.com/cevr/ergo/runtime/v1/digest.HotpNumber	totp	hotpNumberBody

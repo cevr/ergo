@@ -1,0 +1,200 @@
+import compiler/syntax
+import dense
+import option
+import slices
+
+// FuncMetrics is one function's row of the `ergo lint metrics` table: the
+// per-function numbers the complexity visitors already measure, with the
+// place that sorts them.
+type FuncMetrics {
+	Package    string,
+	Func       string,
+	File       string,
+	Line       int,
+	Cognitive  int,
+	Cyclomatic int,
+	Npath      uint64,
+	Nesting    int,
+	Traversal  int,
+	Params     int,
+	Lines      int,
+	Exits      int,
+}
+
+// CollectFuncMetrics measures every function with a body in p, worst place
+// unknown until SortFuncMetrics: file is the row's display path and pkg its
+// package label.
+func CollectFuncMetrics(pkg string, file string, p syntax.Parsed, fi FileIndex) []FuncMetrics {
+	let t = p.Tree
+	let mut sc = NewMetricsScratch()
+	let b = NoBindings()
+	let mut out = []FuncMetrics{}
+	for dr in fi.Decls {
+		if dr.Kind != syntax.KFuncDecl {
+			continue
+		}
+		let fd = syntax.FuncDeclOf(t, syntax.NodeAt(t, int(dr.Node)))
+		match dense.Unpack(fd.Body) {
+		case option.Some{Value: body}:
+			let m = AnalyzeBodyWith(p, fi, b, body, &sc)
+			let ft = syntax.FuncTypeOf(t, fd.Type)
+			out = out.Append(FuncMetrics{
+				Package:    pkg,
+				Func:       NodeText(p, fd.Name),
+				File:       file,
+				Line:       syntax.PositionOf(fi.Lines, syntax.NodePos(p, fd.Name)).Line,
+				Cognitive:  m.Cognitive,
+				Cyclomatic: m.Cyclomatic,
+				Npath:      m.NPath,
+				Nesting:    m.MaxNesting,
+				Traversal:  m.MaxMemberChain,
+				Params:     countFieldListParams(t, ft.Params),
+				Lines:      m.Lines,
+				Exits:      m.Exits,
+			})
+		case option.None:
+		}
+	}
+	out
+}
+
+// CollectFuncMetricsFromSource parses src and collects its function rows; a
+// source that fails to parse collects nothing.
+func CollectFuncMetricsFromSource(pkg string, file string, src string) []FuncMetrics {
+	let p = syntax.Parse(src)
+	if p.Failed {
+		return []FuncMetrics{}
+	}
+	CollectFuncMetrics(pkg, file, p, BuildFileIndex(p))
+}
+
+// CompareFuncMetrics orders rows worst first: cognitive, npath, nesting,
+// traversal and lines fall, then file and line rise.
+func CompareFuncMetrics(a FuncMetrics, b FuncMetrics) int {
+	if a.Cognitive != b.Cognitive {
+		return if a.Cognitive > b.Cognitive { -1 } else { 1 }
+	}
+	if a.Npath != b.Npath {
+		return if a.Npath > b.Npath { -1 } else { 1 }
+	}
+	if a.Nesting != b.Nesting {
+		return if a.Nesting > b.Nesting { -1 } else { 1 }
+	}
+	if a.Traversal != b.Traversal {
+		return if a.Traversal > b.Traversal { -1 } else { 1 }
+	}
+	if a.Lines != b.Lines {
+		return if a.Lines > b.Lines { -1 } else { 1 }
+	}
+	if a.File != b.File {
+		return if a.File < b.File { -1 } else { 1 }
+	}
+	if a.Line != b.Line {
+		return if a.Line < b.Line { -1 } else { 1 }
+	}
+	if a.Package != b.Package {
+		return if a.Package < b.Package { -1 } else { 1 }
+	}
+	if a.Func != b.Func {
+		return if a.Func < b.Func { -1 } else { 1 }
+	}
+	0
+}
+
+// SortFuncMetrics returns rows in CompareFuncMetrics order.
+func SortFuncMetrics(rows []FuncMetrics) []FuncMetrics {
+	slices.SortFunc(rows, CompareFuncMetrics)
+}
+
+func metricDelta(cur int, old int) int {
+	cur - old
+}
+
+func npathDelta(cur uint64, old uint64) int {
+	let cap = uint64(9223372036854775807)
+	if cur >= old {
+		let d = cur - old
+		if d > cap {
+			return int(cap)
+		}
+		return int(d)
+	}
+	let d = old - cur
+	if d > cap {
+		return -int(cap)
+	}
+	-int(d)
+}
+
+func metricsKey(r FuncMetrics) string {
+	r.Package + "\x00" + r.File + "\x00" + r.Func
+}
+
+// FuncMetricsDelta is one current row and how far each metric moved from
+// the row the same function held in the old rows (itself when absent).
+type FuncMetricsDelta {
+	Row            FuncMetrics,
+	CognitiveDelta int,
+	NpathDelta     int,
+	NestingDelta   int,
+	TraversalDelta int,
+	ParamsDelta    int,
+	LinesDelta     int,
+}
+
+// DiffFuncMetrics pairs each current row with the old row of the same
+// package, file and function, absent meaning the current row itself, so a
+// new function diffs against zero change of place but its own numbers are
+// reported only through Row.
+func DiffFuncMetrics(oldRows []FuncMetrics, curRows []FuncMetrics) []FuncMetricsDelta {
+	let mut byKey = Map[string, FuncMetrics]{}
+	for r in oldRows {
+		byKey = byKey.Put(metricsKey(r), r)
+	}
+	let mut out = []FuncMetricsDelta{}
+	for cur in curRows {
+		let old = match byKey.Get(metricsKey(cur)) {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			cur
+		}
+		out = out.Append(FuncMetricsDelta{
+			Row:            cur,
+			CognitiveDelta: metricDelta(cur.Cognitive, old.Cognitive),
+			NpathDelta:     npathDelta(cur.Npath, old.Npath),
+			NestingDelta:   metricDelta(cur.Nesting, old.Nesting),
+			TraversalDelta: metricDelta(cur.Traversal, old.Traversal),
+			ParamsDelta:    metricDelta(cur.Params, old.Params),
+			LinesDelta:     metricDelta(cur.Lines, old.Lines),
+		})
+	}
+	out
+}
+
+// MetricsTableSortsWorstFirst: sorting drawn rows leaves every neighbour
+// no worse than the row after it in worst-first order.
+law MetricsTableSortsWorstFirst(rows []FuncMetrics) {
+	let sorted = SortFuncMetrics(rows)
+	let mut ok = sorted.Len() == rows.Len()
+	for i in 1..sorted.Len() {
+		ok = ok && CompareFuncMetrics(sorted[i-1], sorted[i]) <= 0 && sorted[i-1].Cognitive >= sorted[i].Cognitive
+	}
+	ok
+}
+
+// MetricsTableDiffIsZeroOnIdenticalSource: diffing a source against itself
+// moves nothing, and nesting a branch into it raises its deltas.
+law MetricsTableDiffIsZeroOnIdenticalSource() {
+	let plain = "func f(c bool) int {\n\tif c {\n\t\treturn 1\n\t}\n\t0\n}\n"
+	let nested = "func f(c bool) int {\n\tif c {\n\t\tif c {\n\t\t\treturn 1\n\t\t}\n\t}\n\t0\n}\n"
+	let before = CollectFuncMetricsFromSource("p", "f.ergo", plain)
+	let same = DiffFuncMetrics(before, CollectFuncMetricsFromSource("p", "f.ergo", plain))
+	let grown = DiffFuncMetrics(before, CollectFuncMetricsFromSource("p", "f.ergo", nested))
+	let mut ok = before.Len() == 1 && same.Len() == 1 && grown.Len() == 1
+	if ok {
+		ok = same[0].CognitiveDelta == 0 && same[0].NpathDelta == 0 && same[0].NestingDelta == 0 && same[0].TraversalDelta == 0 && same[0].ParamsDelta == 0 && same[0].LinesDelta == 0
+		ok = ok && grown[0].CognitiveDelta > 0 && grown[0].NestingDelta > 0
+	}
+	ok
+}

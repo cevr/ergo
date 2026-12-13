@@ -67,6 +67,23 @@ test AllocCounterCarriesTheTestFolder {
 	}
 }
 
+// AllocatingCallIsCounted: a call that appends to a fresh slice of 64
+// elements counts at least one allocation per run, holding PerRun against a
+// body that always answers 0 (which Allocs.EmptyCallIsZero alone admits).
+test AllocatingCallIsCounted {
+	with measured {
+		let mut keep = 0
+		let n = Allocs.PerRun(10, func() {
+			let mut xs = []int{}
+			for i in 0..64 {
+				xs = xs.Append(i)
+			}
+			keep = xs.Len()
+		})
+		assert keep == 64 && n >= 1
+	}
+}
+
 func PerRun(c AllocCounter, runs int, f func()) int { allocsPerRun(runs, f) }
 
 extern go github.com/cevr/ergo/runtime/v1.AllocsPerRun func allocsPerRun(runs int, f func()) int

@@ -866,6 +866,31 @@ func parseTypeArg(p mut parser) uint32 {
 	x
 }
 
+// RowInTypeKeepsEveryElement: a row type argument `A | B | ...` keeps
+// every element: each `|` is read as one binary type row.
+law RowInTypeKeepsEveryElement(n int) {
+	let rows = []string{"A | B", "A | B | C", "A | B | C | D"}
+	let k = ((n % 3) + 3) % 3
+	let p = Parse("func f(j Job[" + rows[k] + "]) {}\n")
+	if p.Failed {
+		return false
+	}
+	let mut bars = 0
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KBinaryExpr && TokText(p, int(p.Tree.tok[i])) == "|" {
+			bars = bars + 1
+		}
+	}
+	bars == k+1
+}
+
+// RowInParenthesesSaysBare: a row argument in parentheses is a parse
+// failure whose message says to write it bare, `T[A | B]`.
+test RowInParenthesesSaysBare {
+	let p = Parse("func f(j Job[(A | B)]) {}\n")
+	assert p.Failed && p.Message == "a row takes no parentheses: write it bare, T[A | B]"
+}
+
 // ---------------------------------------------------------------- contexts
 
 // parseContextLit parses `context [fails …] [needs …] { entries }`:

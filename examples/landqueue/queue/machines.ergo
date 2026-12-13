@@ -1,0 +1,412 @@
+import core
+import machines
+
+// Pushed is a head seen at intake, not yet merged into the trial.
+type Pushed {}
+
+// Held is a head on the hold list (root hold, lost oracle row, unknown
+// membership, shared red): out of the trial and every batch.
+type Held {}
+
+// InTrial is a head merged into the rolling trial, waiting for a batch.
+type InTrial {}
+
+// InBatch is a head claimed by a running verification batch.
+type InBatch {}
+
+// Verified is a head whose batch passed: the only state a landing takes.
+type Verified {}
+
+// Landed is a head on main (terminal).
+type Landed {}
+
+// Refused is a head intake or a batch refused (empty diff, outside
+// paths.txt, trial conflict, a red unit check).
+type Refused {}
+
+// HeadState is where one head is: pushed, then held, in the trial or
+// refused, then in a batch, verified and landed.
+type HeadState = Pushed | Held | InTrial | InBatch | Verified | Landed | Refused
+
+// HoldHead puts a head on the hold list.
+type HoldHead {}
+
+// ReleaseHold lifts a hold: the head is pushed again, for a fresh intake.
+type ReleaseHold {}
+
+// TrialMerged is a clean (or derived-only) trial merge.
+type TrialMerged {}
+
+// RefuseHead refuses a head.
+type RefuseHead {}
+
+// RequeueRefused retries a refused head (its Done rewritten under a ruling).
+type RequeueRefused {}
+
+// TakeBatch claims a head into a batch.
+type TakeBatch {}
+
+// BatchAborted is a batch stopped (Sabbath, a crash): its heads go back to the trial.
+type BatchAborted {}
+
+// BatchGreen is a batch whose steps passed for the head (base reds subtracted).
+type BatchGreen {}
+
+// LandedMain is a landing that fast-forwarded main with the head.
+type LandedMain {}
+
+// HeadEvent is what happens to one head.
+type HeadEvent = HoldHead | ReleaseHold | TrialMerged | RefuseHead | RequeueRefused | TakeBatch | BatchAborted | BatchGreen | LandedMain
+
+// StepHead is one head's transition (LandQueue.tla's hs): a batch takes
+// only an InTrial head, a green batch verifies only an InBatch one, and a
+// landing takes only a Verified one; Landed takes nothing.
+func StepHead(s HeadState, e HeadEvent) machines.Decision[HeadState, core.Never] {
+	match (s, e) {
+	case (Pushed, TrialMerged):
+		machines.Enter[HeadState]{Next: InTrial}
+	case (Pushed | InTrial | InBatch | Verified, HoldHead):
+		machines.Enter[HeadState]{Next: Held}
+	case (Pushed | InTrial | InBatch | Held, RefuseHead):
+		machines.Enter[HeadState]{Next: Refused}
+	case (Held, ReleaseHold):
+		machines.Enter[HeadState]{Next: Pushed}
+	case (Refused, RequeueRefused):
+		machines.Enter[HeadState]{Next: Pushed}
+	case (InTrial, TakeBatch):
+		machines.Enter[HeadState]{Next: InBatch}
+	case (InBatch, BatchAborted):
+		machines.Enter[HeadState]{Next: InTrial}
+	case (InBatch, BatchGreen):
+		machines.Enter[HeadState]{Next: Verified}
+	case (Verified, LandedMain):
+		machines.Enter[HeadState]{Next: Landed}
+	case _:
+		machines.Reject
+	}
+}
+
+// IntakeIn is a head intake merges into the trial.
+type IntakeIn {}
+
+// IntakeHold is a head intake finds on the hold list or without its oracle row.
+type IntakeHold {}
+
+// IntakeEmpty is a head whose diff against main is empty.
+type IntakeEmpty {}
+
+// IntakeConflict is a head whose trial merge conflicts in a source file.
+type IntakeConflict {}
+
+// IntakeOutsidePaths is a head that changes a file outside its paths.txt.
+type IntakeOutsidePaths {}
+
+// IntakeClass is intake's classification of a head (IN, HOLD, EMPTY, CONFLICT, outside paths).
+type IntakeClass = IntakeIn | IntakeHold | IntakeEmpty | IntakeConflict | IntakeOutsidePaths
+
+// IntakeEvent is the head event intake records for a class: only IN
+// merges into the trial; HOLD holds, and every other class refuses.
+func IntakeEvent(c IntakeClass) HeadEvent {
+	match c {
+	case IntakeIn:
+		TrialMerged
+	case IntakeHold:
+		HoldHead
+	case IntakeEmpty | IntakeConflict | IntakeOutsidePaths:
+		RefuseHead
+	}
+}
+
+func entersState(d machines.Decision[HeadState, core.Never], want HeadState) bool {
+	match d {
+	case machines.Enter[HeadState] as e:
+		e.Next == want
+	case machines.Stay[HeadState] | machines.Ignore | machines.Reject:
+		false
+	}
+}
+
+func admitted(d machines.Decision[HeadState, core.Never]) bool {
+	match d {
+	case machines.Enter[HeadState] | machines.Stay[HeadState]:
+		true
+	case machines.Ignore | machines.Reject:
+		false
+	}
+}
+
+// HeldOrRefusedHeadNeverEntersBatchOrDone: a batch takes a head only from
+// InTrial and a landing only from Verified, and intake records a HOLD or
+// EMPTY (or any refused) head in a state disjoint from InTrial. Past error
+// refused: wf10-hel/state.md:5526, mac-intake.sh.r2 wrote HOLD and EMPTY
+// heads into mac-intake.done, so held ce33a43161 was fed to pending.txt.
+law HeldOrRefusedHeadNeverEntersBatchOrDone(s HeadState, c IntakeClass) {
+	let take = StepHead(s, TakeBatch)
+	let land = StepHead(s, LandedMain)
+	let intake = StepHead(Pushed, IntakeEvent(c))
+	let toTrial = entersState(intake, InTrial)
+	(admitted(take) == (s == InTrial)) && (!admitted(take) || entersState(take, InBatch)) && (admitted(land) == (s == Verified)) && (toTrial == (c == IntakeIn)) && admitted(intake)
+}
+
+func landedRejectsAll(s HeadState) bool {
+	if s != Landed {
+		return true
+	}
+	!admitted(StepHead(s, HoldHead)) && !admitted(StepHead(s, RefuseHead)) && !admitted(StepHead(s, BatchAborted))
+}
+
+func headIsLanded(s HeadState) bool {
+	s == Landed
+}
+
+// HeadLifecycle is one head's machine.
+type HeadLifecycle machine[HeadState, HeadEvent] {
+	initial: Pushed,
+	step:    StepHead,
+
+	// ReachableLanded verifies a head can go from pushed to landed.
+	law ReachableLanded sometimes headIsLanded,
+
+	// LandedIsTerminal verifies a landed head takes no event.
+	law LandedIsTerminal always landedRejectsAll,
+}
+
+// Idle is a queue with no batch and no landing running.
+type Idle {}
+
+// Batching is a queue with one or two batches and no landing running.
+type Batching {}
+
+// Landing is a queue with its one landing running (and zero to two batches).
+type Landing {}
+
+// QueueHeld is a queue under land.hold: the next landing waits; batches,
+// intake and the watchers go on.
+type QueueHeld {}
+
+// Stopped is a stopped queue (Sabbath, mq/stop).
+type Stopped {}
+
+// QueueState is the queue's control state.
+type QueueState = Idle | Batching | Landing | QueueHeld | Stopped
+
+// BatchStarted is a batch started (pending >= 8 or oldest >= 30m, fewer than 2 running).
+type BatchStarted {}
+
+// BatchEndedToIdle is the last batch ended with no landing or hold.
+type BatchEndedToIdle {}
+
+// BatchEndedKeepState is a batch ended while another batch, a landing or a hold stays.
+type BatchEndedKeepState {}
+
+// LandingStarted is a landing started (verified >= 8, or >= 1 for 60m; the lander free).
+type LandingStarted {}
+
+// LandingDoneToIdle is a landing ended (landed, or refused before its claim) with no batch.
+type LandingDoneToIdle {}
+
+// LandingDoneToBatch is a landing ended (landed, or refused before its claim) with a batch running.
+type LandingDoneToBatch {}
+
+// LandingRefusedHold is a landing that failed after its claim: land.hold is set.
+type LandingRefusedHold {}
+
+// SetHold is the operator setting land.hold.
+type SetHold {}
+
+// ClearHoldToIdle is the operator clearing land.hold with no batch.
+type ClearHoldToIdle {}
+
+// ClearHoldToBatch is the operator clearing land.hold with a batch running.
+type ClearHoldToBatch {}
+
+// StopAll stops the queue.
+type StopAll {}
+
+// ResumeToIdle restarts a stopped queue whose hold was clear.
+type ResumeToIdle {}
+
+// ResumeToHeld restarts a stopped queue whose hold was set.
+type ResumeToHeld {}
+
+// QueueEvent is what happens to the queue.
+type QueueEvent = BatchStarted | BatchEndedToIdle | BatchEndedKeepState | LandingStarted | LandingDoneToIdle | LandingDoneToBatch | LandingRefusedHold | SetHold | ClearHoldToIdle | ClearHoldToBatch | StopAll | ResumeToIdle | ResumeToHeld
+
+// StepQueue is the queue's transition: the hold refuses only a landing's
+// start (batches go on), and every running state can stop.
+func StepQueue(s QueueState, e QueueEvent) machines.Decision[QueueState, core.Never] {
+	match (s, e) {
+	case (Idle, BatchStarted):
+		machines.Enter[QueueState]{Next: Batching}
+	case (Batching | Landing | QueueHeld, BatchStarted):
+		machines.Stay[QueueState]{Next: s}
+	case (Batching, BatchEndedToIdle):
+		machines.Enter[QueueState]{Next: Idle}
+	case (Batching | Landing | QueueHeld, BatchEndedKeepState):
+		machines.Stay[QueueState]{Next: s}
+	case (Idle | Batching, LandingStarted):
+		machines.Enter[QueueState]{Next: Landing}
+	case (Landing, LandingDoneToIdle):
+		machines.Enter[QueueState]{Next: Idle}
+	case (Landing, LandingDoneToBatch):
+		machines.Enter[QueueState]{Next: Batching}
+	case (Landing, LandingRefusedHold):
+		machines.Enter[QueueState]{Next: QueueHeld}
+	case (Idle | Batching, SetHold):
+		machines.Enter[QueueState]{Next: QueueHeld}
+	case (QueueHeld, ClearHoldToIdle):
+		machines.Enter[QueueState]{Next: Idle}
+	case (QueueHeld, ClearHoldToBatch):
+		machines.Enter[QueueState]{Next: Batching}
+	case (Idle | Batching | Landing | QueueHeld, StopAll):
+		machines.Enter[QueueState]{Next: Stopped}
+	case (Stopped, ResumeToIdle):
+		machines.Enter[QueueState]{Next: Idle}
+	case (Stopped, ResumeToHeld):
+		machines.Enter[QueueState]{Next: QueueHeld}
+	case _:
+		machines.Reject
+	}
+}
+
+// ReplayHead is a head's state after a restart replays the journal: a
+// batch the stop killed gives its heads back to the trial (LandQueue.tla
+// Restart); every other state, Held included, is kept.
+func ReplayHead(s HeadState) HeadState {
+	if s == InBatch { InTrial } else { s }
+}
+
+// ReplayQueue is the event that resumes a stopped queue from its persisted hold.
+func ReplayQueue(h HoldFlag) QueueEvent {
+	match h {
+	case HoldSet:
+		ResumeToHeld
+	case HoldClear:
+		ResumeToIdle
+	}
+}
+
+func queueAdmits(d machines.Decision[QueueState, core.Never]) bool {
+	match d {
+	case machines.Enter[QueueState] | machines.Stay[QueueState]:
+		true
+	case machines.Ignore | machines.Reject:
+		false
+	}
+}
+
+func queueNext(s QueueState, e QueueEvent) QueueState {
+	machines.Next(s, StepQueue(s, e))
+}
+
+// HoldBlocksOnlyNextLandingAndRestartConservesHeads: under land.hold the
+// queue refuses LandingStarted and still admits BatchStarted; a restart
+// returns every InBatch head to InTrial, keeps every other head where it
+// was, and resumes Held exactly when the hold was set. Past error refused:
+// mq/results.txt:36-41, the Sabbath stop killed q3 and TABLE 510 and the
+// root restored pending.txt and after-main.txt by hand.
+law HoldBlocksOnlyNextLandingAndRestartConservesHeads(s HeadState, h HoldFlag) {
+	let heldRefusesLanding = !queueAdmits(StepQueue(QueueHeld, LandingStarted))
+	let heldAdmitsBatch = queueAdmits(StepQueue(QueueHeld, BatchStarted))
+	let replayed = ReplayHead(s)
+	let conserved = if s == InBatch { replayed == InTrial } else { replayed == s }
+	let resumed = queueNext(Stopped, ReplayQueue(h))
+	let holdKept = (resumed == QueueHeld) == (h == HoldSet) && resumed != Stopped
+	heldRefusesLanding && heldAdmitsBatch && conserved && holdKept
+}
+
+func canStopOrStopped(s QueueState) bool {
+	s == Stopped || queueNext(s, StopAll) == Stopped
+}
+
+func queueIsLanding(s QueueState) bool {
+	s == Landing
+}
+
+// QueueLifecycle is the queue's control machine.
+type QueueLifecycle machine[QueueState, QueueEvent] {
+	initial: Idle,
+	step:    StepQueue,
+
+	// AlwaysStoppable verifies every reachable state can stop.
+	law AlwaysStoppable always canStopOrStopped,
+
+	// ReachableLandingRun verifies a landing can start.
+	law ReachableLandingRun sometimes queueIsLanding,
+}
+
+// WatcherIdle is a watcher slot with no run.
+type WatcherIdle {}
+
+// WatcherRunning is a watcher slot running a table or an agreement run.
+type WatcherRunning {}
+
+// WatcherStopped is a stopped watcher slot.
+type WatcherStopped {}
+
+// WatcherState is one post-landing watcher slot (the table's or the agreement run's).
+type WatcherState = WatcherIdle | WatcherRunning | WatcherStopped
+
+// ClaimMain claims a new main for a run.
+type ClaimMain {}
+
+// FinishMain is a run that finished (non-zero lines, not aborted).
+type FinishMain {}
+
+// AbortMain is a run stopped before its end: nothing is marked done.
+type AbortMain {}
+
+// StopWatcher stops the slot.
+type StopWatcher {}
+
+// ResumeWatcher restarts the slot.
+type ResumeWatcher {}
+
+// WatcherEvent is what happens to a watcher slot.
+type WatcherEvent = ClaimMain | FinishMain | AbortMain | StopWatcher | ResumeWatcher
+
+// StepWatcher is one watcher slot's transition: an idle slot claims a
+// main, a run ends (finished or aborted) back to idle, and every slot can
+// stop and resume. It never reads the queue's state or the other slot's.
+func StepWatcher(s WatcherState, e WatcherEvent) machines.Decision[WatcherState, core.Never] {
+	match (s, e) {
+	case (WatcherIdle, ClaimMain):
+		machines.Enter[WatcherState]{Next: WatcherRunning}
+	case (WatcherRunning, FinishMain | AbortMain):
+		machines.Enter[WatcherState]{Next: WatcherIdle}
+	case (WatcherIdle | WatcherRunning, StopWatcher):
+		machines.Enter[WatcherState]{Next: WatcherStopped}
+	case (WatcherStopped, ResumeWatcher):
+		machines.Enter[WatcherState]{Next: WatcherIdle}
+	case _:
+		machines.Reject
+	}
+}
+
+// ReplayWatcher is a watcher slot after a restart: the store keeps only
+// the cursors, so a claim the stop cut short is idle again (its main is
+// claimed anew, LandQueue.tla Restart).
+func ReplayWatcher(s WatcherState) WatcherState {
+	WatcherIdle
+}
+
+func watcherCanStop(s WatcherState) bool {
+	s == WatcherStopped || machines.Next(s, StepWatcher(s, StopWatcher)) == WatcherStopped
+}
+
+func watcherIsRunning(s WatcherState) bool {
+	s == WatcherRunning
+}
+
+// WatcherLifecycle is one post-landing watcher slot's machine (the
+// table's or the agreement run's).
+type WatcherLifecycle machine[WatcherState, WatcherEvent] {
+	initial: WatcherIdle,
+	step:    StepWatcher,
+
+	// WatcherAlwaysStoppable verifies every reachable slot can stop.
+	law WatcherAlwaysStoppable always watcherCanStop,
+
+	// ReachableWatcherRun verifies a slot can claim a main.
+	law ReachableWatcherRun sometimes watcherIsRunning,
+}

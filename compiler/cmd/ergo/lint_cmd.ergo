@@ -10,6 +10,7 @@ import compiler/gen
 import compiler/lint
 import compiler/lint/copystore
 import compiler/syntax
+import exec
 import filepath
 import fs
 import fstest
@@ -324,6 +325,214 @@ func runLintRules(args []string, workDir string) int needs fs.Files | io.Stdout 
 	t.EndList()
 	io.Stdout.Println(t.Written())
 	0
+}
+
+// RunLintExec is RunLint with the exec.Runner its metrics --diff needs to
+// read REV through git; every other lint run is RunLint unchanged.
+func RunLintExec(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	if args.Len() > 0 && args[0] == "metrics" {
+		return runLintMetrics(args[1:args.Len()], workDir, environ)
+	}
+	RunLint(args, workDir, environ, tooling)
+}
+
+// runLintMetrics executes `ergo lint metrics [PATH...] [--json] [--diff[=REV]]`:
+// the deterministic worst-first per-function complexity table over the
+// collectors in compiler/lint, with optional deltas against REV (HEAD
+// when --diff names none) read through `git show`.
+func runLintMetrics(args []string, workDir string, environ []string) int needs exec.Runner | fs.Files | io.Stdout | io.Stderr {
+	let mut asJSON = false
+	let mut diff = false
+	let mut rev = "HEAD"
+	let mut paths = []string{}
+	for a in args {
+		if a == "--json" {
+			asJSON = true
+		} else if a == "--diff" {
+			diff = true
+		} else if strings.HasPrefix(a, "--diff=") {
+			diff = true
+			let prefix = "--diff="
+			rev = a[prefix.Len():a.Len()]
+			if rev == "" {
+				rev = "HEAD"
+			}
+		} else if a == "--help" || a == "-h" || a == "help" {
+			io.Stdout.Print("usage: ergo lint metrics [PATH...] [--json] [--diff[=REV]]\n\nPrint the worst-first per-function complexity table (cognitive, npath, nesting, traversal, params, lines) for PATH (default .). --diff shows each metric's delta against REV (HEAD when omitted).\n")
+			return 0
+		} else if strings.HasPrefix(a, "--") {
+			io.Stderr.Eprintln("ergo lint metrics: unknown flag " + a)
+			return 2
+		} else {
+			paths = paths.Append(a)
+		}
+	}
+	if paths.Len() == 0 {
+		paths = []string{"."}
+	}
+	let mut files = []string{}
+	for pth in paths {
+		let abs = filepath.Clean(filepath.AbsFrom(workDir, pth))
+		let st = fs.Files.Stat(abs) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			io.Stderr.Eprintln("ergo lint metrics: " + pth + ": not found")
+			return 2
+		}
+		if st.Dir {
+			walkLintMetricsDir(abs, &files)
+		} else if driver.AdmitSourceFile(st.Name) {
+			files = files.Append(abs)
+		}
+	}
+	let mut rows = []lint.FuncMetrics{}
+	let mut oldRows = []lint.FuncMetrics{}
+	for f in files {
+		let src = fs.Files.ReadFile(f) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		let rel = lintMetricsRelPath(workDir, f)
+		let pkg = lintMetricsPackageOf(f)
+		for r in lint.CollectFuncMetricsFromSource(pkg, rel, src) {
+			rows = rows.Append(r)
+		}
+		if diff {
+			let oldSrc = lintMetricsGitShow(workDir, environ, rev, rel)
+			for r in lint.CollectFuncMetricsFromSource(pkg, rel, oldSrc) {
+				oldRows = oldRows.Append(r)
+			}
+		}
+	}
+	rows = lint.SortFuncMetrics(rows)
+	if diff {
+		let deltas = lint.DiffFuncMetrics(oldRows, rows)
+		if asJSON {
+			io.Stdout.Println(formatLintMetricsJSON(deltas, true))
+		} else {
+			io.Stdout.Print(formatLintMetricsTextDeltas(deltas))
+		}
+		return 0
+	}
+	if asJSON {
+		let deltas = lint.DiffFuncMetrics(rows, rows)
+		io.Stdout.Println(formatLintMetricsJSON(deltas, false))
+	} else {
+		io.Stdout.Print(formatLintMetricsText(rows))
+	}
+	0
+}
+
+func walkLintMetricsDir(dir string, out mut []string) needs fs.Files {
+	let entries = fs.Files.ReadDir(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return }
+	for name in entries {
+		let child = filepath.Join([]string{dir, name})
+		let st = fs.Files.Stat(child) catch { case fs.NotFound | fs.Denied | fs.Failed: continue }
+		if st.Dir {
+			if driver.AdmitFolder(name) {
+				walkLintMetricsDir(child, out)
+			}
+		} else if driver.AdmitSourceFile(name) {
+			*out = (*out).Append(child)
+		}
+	}
+}
+
+func lintMetricsRelPath(workDir string, abs string) string {
+	let rel = filepath.Rel(workDir, abs) catch { case filepath.NotRelative: return abs }
+	lint.CleanSlashPath(rel)
+}
+
+func lintMetricsPackageOf(abs string) string {
+	filepath.Base(filepath.Dir(abs))
+}
+
+func lintMetricsGitShow(workDir string, environ []string, rev string, rel string) string needs exec.Runner {
+	if rel == "" || strings.HasPrefix(rel, "../") || rel == ".." {
+		return ""
+	}
+	let cmd = exec.New("git", []string{"-C", workDir, "show", rev + ":./" + rel}).WithDir(workDir).WithEnvFrom(envListToMap(environ))
+	let res = exec.Runner.Run(cmd) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return ""
+	}
+	if res.Status != 0 {
+		return ""
+	}
+	res.Stdout
+}
+
+func lintMetricsSigned(v int64) string {
+	if v > 0 {
+		return "+" + strconv.FormatInt(v, 10)
+	}
+	strconv.FormatInt(v, 10)
+}
+
+func formatLintMetricsText(rows []lint.FuncMetrics) string {
+	let mut out = "cognitive npath nesting traversal params lines cyclomatic package func file:line\n"
+	for r in rows {
+		out += strconv.Itoa(r.Cognitive) + " " + strconv.FormatUint(r.Npath, 10) + " " + strconv.Itoa(r.Nesting) + " " + strconv.Itoa(r.Traversal) + " " + strconv.Itoa(r.Params) + " " + strconv.Itoa(r.Lines) + " " + strconv.Itoa(r.Cyclomatic) + " " + r.Package + " " + r.Func + " " + r.File + ":" + strconv.Itoa(r.Line) + "\n"
+	}
+	out
+}
+
+func formatLintMetricsTextDeltas(deltas []lint.FuncMetricsDelta) string {
+	let mut out = "cognitive npath nesting traversal params lines cyclomatic dcognitive dnpath dnesting dtraversal dparams dlines package func file:line\n"
+	for d in deltas {
+		let r = d.Row
+		out += strconv.Itoa(r.Cognitive) + " " + strconv.FormatUint(r.Npath, 10) + " " + strconv.Itoa(r.Nesting) + " " + strconv.Itoa(r.Traversal) + " " + strconv.Itoa(r.Params) + " " + strconv.Itoa(r.Lines) + " " + strconv.Itoa(r.Cyclomatic) + " " + lintMetricsSigned(int64(d.CognitiveDelta)) + " " + lintMetricsSigned(int64(d.NpathDelta)) + " " + lintMetricsSigned(int64(d.NestingDelta)) + " " + lintMetricsSigned(int64(d.TraversalDelta)) + " " + lintMetricsSigned(int64(d.ParamsDelta)) + " " + lintMetricsSigned(int64(d.LinesDelta)) + " " + r.Package + " " + r.Func + " " + r.File + ":" + strconv.Itoa(r.Line) + "\n"
+	}
+	out
+}
+
+func formatLintMetricsJSON(deltas []lint.FuncMetricsDelta, withDiff bool) string {
+	let t = json.NewText()
+	t.BeginList(deltas.Len())
+	for d in deltas {
+		let r = d.Row
+		t.BeginObject(if withDiff { 18 } else { 12 })
+		t.Key("package")
+		t.String(r.Package)
+		t.Key("func")
+		t.String(r.Func)
+		t.Key("file")
+		t.String(r.File)
+		t.Key("line")
+		t.Int(int64(r.Line))
+		t.Key("cognitive")
+		t.Int(int64(r.Cognitive))
+		t.Key("cyclomatic")
+		t.Int(int64(r.Cyclomatic))
+		t.Key("npath")
+		t.Number(strconv.FormatUint(r.Npath, 10))
+		t.Key("nesting")
+		t.Int(int64(r.Nesting))
+		t.Key("traversal")
+		t.Int(int64(r.Traversal))
+		t.Key("params")
+		t.Int(int64(r.Params))
+		t.Key("lines")
+		t.Int(int64(r.Lines))
+		t.Key("exits")
+		t.Int(int64(r.Exits))
+		if withDiff {
+			t.Key("cognitiveDelta")
+			t.Int(int64(d.CognitiveDelta))
+			t.Key("npathDelta")
+			t.Int(int64(d.NpathDelta))
+			t.Key("nestingDelta")
+			t.Int(int64(d.NestingDelta))
+			t.Key("traversalDelta")
+			t.Int(int64(d.TraversalDelta))
+			t.Key("paramsDelta")
+			t.Int(int64(d.ParamsDelta))
+			t.Key("linesDelta")
+			t.Int(int64(d.LinesDelta))
+		}
+		t.EndObject()
+	}
+	t.EndList()
+	t.Written()
 }
 
 func resolveLintConfiguration(
@@ -1858,6 +2067,43 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 // duplicatesWorkspace is a module m with no lint configuration whose
 // packages a and b hold one function twice, over m/app's type and
 // m/util's Add.
+test LintCmdMetricsTableWorstFirstJSONAndDiff {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch { case fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/pkg/a.ergo", "func Plain(n int) int { n }\n\nfunc Bad(c bool, xs []int) int {\n\tlet mut s = 0\n\tfor x in xs {\n\t\tif c && x > s {\n\t\t\ts = x\n\t\t} else if c {\n\t\t\ts = -x\n\t\t}\n\t}\n\ts\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+	} {
+		RunLintExec([]string{"metrics", "--json", "./pkg"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert code == 0
+	let text = rec.Text()
+	assert strings.Contains(text, "\"func\":\"Bad\"")
+	assert strings.Contains(text, "\"cognitive\"")
+	assert strings.Index(text, "\"Bad\"") < strings.Index(text, "\"Plain\"")
+	let recDiff = io.NewRecorder()
+	let codeDiff = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recDiff,
+		io.Stderr:   recDiff,
+	} {
+		RunLintExec([]string{"metrics", "--diff", "./pkg"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert codeDiff == 0
+	assert strings.Contains(recDiff.Text(), "dcognitive")
+	assert strings.Contains(recDiff.Text(), " Bad ")
+}
+
 func duplicatesWorkspace() fstest.Memory {
 	let mem = fstest.NewMemory()
 	let files = [](string, string){
