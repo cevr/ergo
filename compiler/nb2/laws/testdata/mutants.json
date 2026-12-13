@@ -488,7 +488,7 @@
       "origin": "wf10 NB2-LAWS-RUN-A-LAW-THAT-BINDS-ITS-CONTEXT r1",
       "file": "compiler/nb2/laws/laws.ergo",
       "decl": "collectCandidates",
-      "from": "\t\tif ran.Get(lo.pkg + \".\" + lo.name) == option.None {\n",
+      "from": "\t\tif ran.Get(lo.pkg+\".\"+lo.name) == option.None {\n",
       "to": "\t\tif true {\n",
       "rule": "A generic top-level equation the runner runs at int (selectGenericLaws) is reported once, by its run, never also refused 'law: type parameters' by selectLaws.",
       "killers": ["compiler/nb2/laws:law:EveryDeclaredLawIsRunOrRefusedByName"]
@@ -499,7 +499,7 @@
       "file": "compiler/nb2/laws/laws.ergo",
       "decl": "lawRefusal",
       "from": "\tif freeCaps(footprint.Caps(fp, fnIdx), withs, f.File, p, body) > 0 {\n",
-      "to": "\tif footprint.Caps(fp, fnIdx).Len() > 0 {\n",
+      "to": "\tif freeCaps(footprint.Caps(fp, fnIdx), []rows.WithFact{}, f.File, p, body) > 0 {\n",
       "rule": "A top-level law whose body binds, in its own with, every capability it reads runs: the footprint counts a bound capability too, so refusing on the footprint alone leaves std's context-binding laws (std/supervise's 11) unrun.",
       "killers": ["compiler/nb2/laws:law:ALawBindingItsOwnContextIsRun"]
     },
