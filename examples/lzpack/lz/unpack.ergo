@@ -82,6 +82,19 @@ law CopyPastBlockIsOverrun(lits int, room int, over int, pick int) {
 	false
 }
 
+// TrailingBytesAreRefused: bytes after the end mark of a stream
+// Pack wrote are Corrupt with the Trailing reason at the first
+// extra byte, for any input and any extra bytes (the drawn extra
+// made non-empty with one more byte).
+law TrailingBytesAreRefused(s string, k int, extra string) {
+	let packed = Pack(sample(s, k))
+	let _ = Unpack(packed + extra + "x") catch {
+	case Corrupt as e:
+		return e == Corrupt{Offset: packed.Len(), Reason: Trailing}
+	}
+	false
+}
+
 // filler is n bytes that repeat no four-byte run of each other within
 // the window: a counter in base 251, three digits at a time.
 func filler(n int) string {
