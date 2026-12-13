@@ -416,6 +416,14 @@ law ParseAgreesWithGo(s string, kind int, base int, bits int) {
 	true
 }
 
+// ParseIntOneBitNegativeOverflowClamps: "-77" at 1 bit overflows the
+// unsigned read, which clamps to the largest 1-bit value 1; the sign
+// check then reads it as -1, as Go does. Clamping to 2^63 instead
+// fails OutOfRange.
+test ParseIntOneBitNegativeOverflowClamps {
+	assert outcome(func() int64 fails Malformed | OutOfRange { try parseInt("-77", 0, 1) }) == "ok -1"
+}
+
 func parseBase(base int) int {
 	if base%3 == 0 {
 		return 0
