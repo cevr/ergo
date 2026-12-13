@@ -76,6 +76,9 @@ func builtAtlas(t *testing.T) string {
 	return bin
 }
 
+// buildAtlas builds atlas (and ergo when bin/ergo is missing) into dir; it
+// builds Go because the test runs atlas as the parent of a real worker
+// process.
 func buildAtlas(dir string) (string, error) {
 	wd, err := os.Getwd()
 	if err != nil {
