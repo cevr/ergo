@@ -485,6 +485,7 @@ func (r *Running) Stop(ct *rt.Task) int {
 // channels and finish runs once, so the child may wait on r while the
 // caller owns it (stdlib.md, exec: WaitFor).
 //
+//ergo:host
 //ergo:wait child
 func ExecWaitFor(span v1.Site, t *rt.Task, s v1.Sleeper, r *Running, d time.Duration) (int, error) {
 	select {
@@ -896,8 +897,10 @@ func ExecHostStart(t *rt.Task, root string, interactive bool, grace time.Duratio
 // whether it came from standard error, and false when none is left (none
 // at all when no stream's sink is ToCaller).
 //
+//ergo:host
 //ergo:wait caller
-func ExecHostRunningNext(t *rt.Task, r *Running) (string, bool, bool) {
+func ExecHostRunningNext(t *rt.Task, rd *RunningReader) (string, bool, bool) {
+	r := (*Running)(rd)
 	if r.chunks == nil {
 		return "", false, false
 	}
@@ -905,18 +908,33 @@ func ExecHostRunningNext(t *rt.Task, r *Running) (string, bool, bool) {
 	return c.Text, c.Stderr, ok
 }
 
-// ExecHostRunningReader is r itself: std exec's view of r that the
-// sequences of its Lines and Chunks bodies keep.
+// RunningReader is std exec's reader: the view of a Running the
+// sequences of its Lines and Chunks bodies keep, as Running.Chunks's
+// iterator keeps its receiver. It is the Running itself under a type of
+// its own (std's reader, whose Go type is one declaration's): it owns
+// nothing and releases nothing, and once the Running's owner releases it
+// (Wait, Stop, Close) the view reads no chunk.
+type RunningReader Running
+
+// ExecHostRunningReader is r's view (RunningReader), the same Running.
 //
+// Marked host as the other operations a host provider reaches through
+// Running are, though it only converts r: it touches no host state.
+//
+//ergo:host
 //ergo:wait none
-func ExecHostRunningReader(r *Running) *Running { return r }
+func ExecHostRunningReader(r *Running) *RunningReader { return (*RunningReader)(r) }
 
 // ExecHostRunningUnread is r.unread of one chunk: Lines's rest after a
 // break, put back before every chunk not given yet.
 //
+// Marked host as the other operations a host provider reaches through
+// Running are, though it changes only r's own buffer.
+//
+//ergo:host
 //ergo:wait none
-func ExecHostRunningUnread(r *Running, text string, stderr bool) {
-	r.unread([]ExecChunk{{Text: text, Stderr: stderr}})
+func ExecHostRunningUnread(rd *RunningReader, text string, stderr bool) {
+	(*Running)(rd).unread([]ExecChunk{{Text: text, Stderr: stderr}})
 }
 
 // ExecHostRunningWriteStdin is r.WriteStdin(data): kind 0, 1 when r has
@@ -940,6 +958,7 @@ func ExecHostRunningWriteStdin(r *Running, data string) (int, int, string, strin
 // ExecHostRunningCloseStdin is r.CloseStdin() as
 // ExecHostRunningWriteStdin gives r.WriteStdin.
 //
+//ergo:host
 //ergo:wait none
 func ExecHostRunningCloseStdin(r *Running) (int, int, string, string) {
 	if err := r.CloseStdin(); err != nil {
