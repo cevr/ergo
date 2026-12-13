@@ -7,7 +7,6 @@ import compiler/check/store
 import compiler/check/task
 import compiler/check/types
 import compiler/driver
-import compiler/report
 import compiler/syntax
 import filepath
 import fs
@@ -130,7 +129,12 @@ func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool
 	let sched = try driver.ScheduleWaves(driver.BuildCSRFromEdges(store.PkgPaths, rawDeps))
 	let ordered = slices.Transform(sched.Order, func(uid uint32) Pkg { pkgs[int(uid)] })
 	let names = slices.Transform(ordered, func(p Pkg) string { p.Path })
-	let rev = Revision(names, slices.Transform(ordered, func(p Pkg) []string { slices.Transform(p.Files, func(s Source) string { s.Path }) }), slices.Transform(ordered, func(p Pkg) []string { slices.Transform(p.Files, func(s Source) string { report.Revision(s.Text) }) }), strict, environ)
+	let rev = Revision(ProgramFiles(slices.FlatMap(ordered, func(p Pkg) []ProgramFile {
+		slices.Transform(p.Files, func(s Source) ProgramFile {
+			let im = importsOf(s.Parsed)
+			ProgramFile{Path: s.Path, Text: s.Text, Imports: im.imports, GoImports: im.goImports}
+		})
+	})))
 	let failed = ParseFindings(ordered, workDir)
 	if failed.Len() > 0 {
 		return (Report{Checked: false, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: failed, Facts: []string{}}, load.EmptyProgram())
@@ -142,33 +146,6 @@ func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool
 	}
 	let sorted = sortFindings(all)
 	(Report{Checked: sorted.Len() == 0, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: sorted, Facts: d.Facts}, d.Prog)
-}
-
-// Revision is the revision of a check of the packages at paths, in the
-// scheduler's order, whose files are files with content digests digests
-// (report.Revision of each text): each file's path and digest, then the
-// package's action key under strict and environ, hashed.
-func Revision(paths []string, files [][]string, digests [][]string, strict bool, environ []string) string {
-	let mut revBuilder = ""
-	for i, pkgPath in paths {
-		let mut actionFiles = []driver.FileDigest{}
-		for j, fp in files[i] {
-			revBuilder = revBuilder + fp + ":" + digests[i][j] + "\n"
-			actionFiles = actionFiles.Append(driver.FileDigest{Path: filepath.Base(fp), ContentDigest: digests[i][j]})
-		}
-		let aKey = driver.PackageActionKey(driver.ActionInput{
-			Compiler:    "ergo-selfhost",
-			Target:      "check",
-			PkgPath:     pkgPath,
-			Files:       actionFiles,
-			DepKeys:     []string{},
-			Flags:       if strict { []string{"--strict"} } else { []string{} },
-			Environ:     environ,
-			Experiments: []string{},
-		})
-		revBuilder = revBuilder + pkgPath + "=" + aKey + "\n"
-	}
-	report.Revision(revBuilder)
 }
 
 // ParseFindings is the parse failure of each file of pkgs that does not
