@@ -355,7 +355,7 @@
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitAppend",
       "from": "\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n",
-      "to": "\tif false {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t}\n",
+      "to": "\t\tif false {\n\t\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t\t}\n",
       "rule": "Pre-RC OAppend must dup the source slice block so two appends from the same slice never alias.",
       "killers": ["compiler/nb2/emit:EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp"]
     },
@@ -463,7 +463,7 @@
       "file": "compiler/nb2/emit/typedesc.ergo",
       "decl": "EmitTypeDesc",
       "from": "\te.AddrSym(t, sym, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
-      "to": "\te.MoveImm(t, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
+      "to": "\te.MoveImm(t, uint64(sym)*uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
       "rule": "OTypeDesc (op 164) must store the relocated address of Types[K]'s ErgoTypeDesc into D, never zero.",
       "killers": ["compiler/nb2/emit:EmitOTypeDescLoadsRuntimeAndWeakDescriptors"]
     },
@@ -558,7 +558,7 @@
       "file": "compiler/nb2/emit/iface.ergo",
       "decl": "EmitIfaceMake",
       "from": "\te.AddrSym(t, descSym, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
-      "to": "\te.MoveImm(t, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
+      "to": "\te.MoveImm(t, uint64(descSym)*uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
       "rule": "IfaceMake must store the concrete type's ErgoTypeDesc address in word 0 of the interface.",
       "killers": ["compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero", "compiler/nb2/emit:EmitIfaceMethodCallsExecuteNatively"]
     },
@@ -612,7 +612,7 @@
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitMapPut",
       "from": "\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n",
-      "to": "\tif false {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t}\n",
+      "to": "\t\tif false {\n\t\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t\t}\n",
       "rule": "Pre-RC OMapPut must dup the map cell so mutating a copy leaves the original map untouched.",
       "killers": ["compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"]
     },
@@ -683,7 +683,7 @@
       "file": "compiler/nb2/emit/extern.ergo",
       "decl": "callC",
       "from": "\t\taddrTo(c, e, c.regs.args[0], s.D)\n\t\tr = 1\n",
-      "to": "\t\tr = 0\n",
+      "to": "\t\taddrTo(c, e, scratch(*c, 0), s.D)\n\t\tr = 0\n",
       "rule": "A C result over 16 bytes (MEMORY class) passes its destination's address in the first argument register, ahead of the arguments.",
       "killers": [
         "compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks"
@@ -851,7 +851,7 @@
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "moveKeepsFails",
       "from": "\td.Kind != mir.KFunc || a.Kind != mir.KFunc || d.Variants == a.Variants\n",
-      "to": "\ttrue\n",
+      "to": "\td.Kind != mir.KFunc || a.Kind != mir.KFunc || d.Variants == a.Variants || d.Kind == mir.KFunc\n",
       "rule": "A function value moved into a function type of another failset is wrapped (coerceClosure), its tags mapped by type.",
       "killers": [
         "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
@@ -887,7 +887,7 @@
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "thunkOf",
       "from": "\temitAdaptReturn[E](*c, e, s, ws, fFails, want, outArea, inArea)\n",
-      "to": "\temitAdaptReturn[E](*c, e, s, s, fFails, want, outArea, inArea)\n",
+      "to": "\tlet _ = ws\n\temitAdaptReturn[E](*c, e, s, s, fFails, want, outArea, inArea)\n",
       "rule": "A register answer goes into the caller's buffer when the value's failure set needs one.",
       "killers": [
         "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
@@ -1629,7 +1629,7 @@
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "rcLastTailField",
       "from": "\t\tif mir.Boxed(t, recTy, j) && f.T == targetTy && t.Types[targetTy].Size > 0 {\n\t\t\tidx = j\n\t\t}\n",
-      "to": "",
+      "to": "\t\tif false && mir.Boxed(t, recTy, j) && f.T == targetTy && t.Types[targetTy].Size > 0 {\n\t\t\tidx = j\n\t\t}\n",
       "rule": "Dropping a box cell whose held value reaches the same cell type by its last boxed edge must loop iteratively so a 1,000,000-cell list drops in constant stack.",
       "killers": [
         "compiler/nb2/emit:EmitLinkedRCBoxedLongListMillionCellsConstantStack"
