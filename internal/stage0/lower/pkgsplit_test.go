@@ -183,11 +183,11 @@ test Fails { try oops() }
 
 law Ident(n int) { left.Boxed(n) == n + left.N }
 
-type scan { cands []int }
+type scan { cands []int, main int }
 
-func repair(n int) scan { scan{cands: []int{n, Total}} }
+func repair(n int) scan { scan{cands: []int{n, Total}, main: n} }
 
-law Repair(n int) { len(repair(n).cands) == 2 }
+law Repair(n int) { len(repair(n).cands) == 2 && repair(n).main == n }
 `, k(), k(), k(), k(), k(), k(), k(), k(), k(), k(), k(), k(), k())
 	return p
 }
