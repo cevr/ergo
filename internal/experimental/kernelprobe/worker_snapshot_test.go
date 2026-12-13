@@ -251,8 +251,9 @@ func evalFrame(cell, code string, tools ...string) string {
 
 const openSession = `{"type":"open","session":"s","limits":{"computeMs":30000,"outputChars":8000},"clock":0,"seed":1}`
 
-// kindsCell binds kept to data of every kind the snapshot keeps, and one
-// global of each kind it omits.
+// kindsCell binds kept to data of every kind the snapshot keeps, h to a
+// tools.start handle whose call settles at the cell's end, and one global of
+// each kind it omits.
 const kindsCell = `local bytes = {} for i = 0, 255 do bytes[#bytes + 1] = string.char(i) end
 local shared = { "same" }
 local ring = { name = "one" } ring.next = { name = "two", next = ring }
@@ -291,6 +292,7 @@ var keptChecks = []string{
 	"kept.self == kept",
 	`kept.ring.next.next == kept.ring and kept.ring.next.name == "two"`,
 	"getmetatable(kept) == nil",
+	"tools.await(h) == 1 and tools.all({ h })[1] == 1",
 }
 
 // TestWorkerSnapshotRestoresEveryDataKind builds and runs the worker because
@@ -298,9 +300,10 @@ var keptChecks = []string{
 // worker binds data of every kind and is snapshotted, a second worker process
 // restores what it stored (each value through a JSON decode and encode, as a
 // host keeps it) and a cell there reads each value back, the identity of a
-// table held twice and a cycle included; a function, a thread, a userdata-free
-// table with a metatable, a call handle, a value nested too deep and one too
-// large are named omitted with their reasons; and a cell's end carries every
+// table held twice and a cycle included, and a settled call handle gives its
+// value again; a function, a thread, a userdata-free table with a metatable,
+// a value nested too deep and one too large are named omitted with their
+// reasons; and a cell's end carries every
 // value it returned. The worker's decisions are the laws of
 // modules/atlas/kernel/worker on its scripted VM; no in-process check reaches
 // the encoder, which is C++ behind the static link.
@@ -324,25 +327,30 @@ func TestWorkerSnapshotRestoresEveryDataKind(t *testing.T) {
 	if err := json.Unmarshal(stored.Bindings, &bindings); err != nil {
 		t.Fatal(err)
 	}
-	if len(bindings) != 1 || bindings[0].Name != "kept" {
-		t.Fatalf("stored bindings = %s, want kept alone", stored.Bindings)
+	values := map[string]any{}
+	for _, b := range bindings {
+		// A host keeps each value as JSON: decode and encode it again.
+		var v any
+		if err := json.Unmarshal(b.Value, &v); err != nil {
+			t.Fatal(err)
+		}
+		values[b.Name] = v
+	}
+	if len(bindings) != 2 || values["kept"] == nil || values["h"] == nil {
+		t.Fatalf("stored bindings = %s, want kept and h", stored.Bindings)
 	}
 	omitted := map[string]string{}
 	for _, o := range stored.Omitted {
 		omitted[o.Name] = o.Reason
 	}
-	want := map[string]string{"fn": "function", "co": "live", "meta": "unsupported", "h": "live", "deep": "too-deep", "big": "too-large"}
+	want := map[string]string{"fn": "function", "co": "live", "meta": "unsupported", "deep": "too-deep", "big": "too-large"}
 	if fmt.Sprint(omitted) != fmt.Sprint(want) {
 		t.Errorf("omitted = %v, want %v", omitted, want)
 	}
 
-	// A host keeps each value as JSON: decode and encode it again.
-	var kept any
-	if err := json.Unmarshal(bindings[0].Value, &kept); err != nil {
-		t.Fatal(err)
-	}
 	restore, _ := json.Marshal(map[string]any{"type": "restore", "bindings": []map[string]any{
-		{"name": "kept", "value": kept},
+		{"name": "h", "value": values["h"]},
+		{"name": "kept", "value": values["kept"]},
 		{"name": "bogus", "value": map[string]any{"t": "ref", "id": 99}},
 		{"name": "json", "value": 1},
 	}})
@@ -355,8 +363,8 @@ func TestWorkerSnapshotRestoresEveryDataKind(t *testing.T) {
 	if f := frameOf(t, second, "ended", "rawnul"); f.Status != "error" || !strings.Contains(string(f.Value), "ParseError") {
 		t.Errorf("a raw NUL in a quoted string ended %s %s, want a ParseError", f.Status, f.Value)
 	}
-	if restored := frameOf(t, second, "restored", ""); fmt.Sprint(restored.Names) != "[kept]" {
-		t.Errorf("restored names = %v, want [kept] (bogus and json are not defined)", restored.Names)
+	if restored := frameOf(t, second, "restored", ""); fmt.Sprint(restored.Names) != "[h kept]" {
+		t.Errorf("restored names = %v, want [h kept] (bogus and json are not defined)", restored.Names)
 	}
 	end := frameOf(t, second, "ended", "probe")
 	if end.Status != "ok" || len(end.Values) != len(keptChecks) {
