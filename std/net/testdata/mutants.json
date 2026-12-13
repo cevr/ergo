@@ -108,6 +108,30 @@
       "killers": [
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
+    },
+    {
+      "name": "net-unix-sockets-recv-fd-returns-the-socket",
+      "origin": "wf10 STD-NET-UNIX-SOCKETS-HAVE-NATIVE-ROWS",
+      "file": "std/net/native.ergo",
+      "decl": "recvFDsVia",
+      "from": "\t\tlet fd = o.adopt(got[i]) catch {",
+      "to": "\t\tlet fd = o.adopt(c.fd) catch {",
+      "rule": "A descriptor received is the one the message carried, not the socket it came over.",
+      "killers": [
+        "std/net:law:UnixBodiesCarryBytesAndDescriptorsAsGo"
+      ]
+    },
+    {
+      "name": "net-unix-sockets-close-keeps-the-path",
+      "origin": "wf10 STD-NET-UNIX-SOCKETS-HAVE-NATIVE-ROWS",
+      "file": "std/net/native.ergo",
+      "decl": "closeUnixListener",
+      "from": "\tif fd >= 0 && unlink && local != \"\" && !strings.HasPrefix(local, \"@\") {",
+      "to": "\tif false && unlink && local != \"\" && !strings.HasPrefix(local, \"@\") {",
+      "rule": "A listener NetListenUnix made unlinks its path at its first Close, as Go's does.",
+      "killers": [
+        "std/net:law:UnixBodiesCarryBytesAndDescriptorsAsGo"
+      ]
     }
   ]
 }
