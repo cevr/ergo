@@ -1,0 +1,311 @@
+// A unit's brief, read for the batch (mac-units.py): done.cmd is the one
+// fenced block of "## Done (the law)", byte for byte; the accept lines
+// are the backticked commands of the numbered items of "## Also green
+// before you hand back", each wrapped in the queue's memory bound.
+
+import option
+import strings
+
+// BriefRefused is a brief the batch cannot run as written: Reason says why.
+type BriefRefused { Reason string }
+
+// Brief is a brief's done.cmd, its accept lines, and the items it
+// skipped as prose, each with why.
+type Brief { Done string, Accept []string, Skipped []string }
+
+// Wrap is the bound each accept line runs under.
+let Wrap = "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s "
+
+let fence = "```"
+
+// Section is the text under the first "## HEAD..." line, up to the next
+// "## " line; None when the brief has no such heading.
+func Section(text string, head string) option.Option[string] {
+	let mut out = []string{}
+	let mut inside = false
+	for l in strings.Split(text, "\n") {
+		if inside {
+			if strings.HasPrefix(l, "## ") {
+				break
+			}
+			out = out.Append(l)
+		} else if strings.HasPrefix(l, "## "+head) {
+			inside = true
+		}
+	}
+	if !inside {
+		return option.None
+	}
+	option.Some[string]{Value: strings.Join(out, "\n")}
+}
+
+// DoneBlock is the one fenced block of the Done section, byte for byte.
+func DoneBlock(text string) string fails BriefRefused {
+	let s = match Section(text, "Done (the law)") {
+	case option.Some[string] as x:
+		x.Value
+	case option.None:
+		return BriefRefused{Reason: "no \"## Done (the law)\" section"}
+	}
+	let lines = strings.Split(s, "\n")
+	let mut blocks = []string{}
+	let mut i = 0
+	for i < lines.Len() {
+		if strings.HasPrefix(lines[i], fence) {
+			let mut j = i + 1
+			for j < lines.Len() && strings.TrimRight(lines[j], " \t") != fence {
+				j = j + 1
+			}
+			if j < lines.Len() {
+				blocks = blocks.Append(strings.Join(lines.Slice(i+1, j), "\n"))
+				i = j
+			}
+		}
+		i = i + 1
+	}
+	if blocks.Len() != 1 {
+		return BriefRefused{Reason: "the Done section has \(blocks.Len()) fenced blocks, not 1"}
+	}
+	blocks[0]
+}
+
+// item is a numbered item of "Also green": its number and its text, with
+// its indented continuation lines joined.
+type item { N string, Body string }
+
+func items(text string) []item fails BriefRefused {
+	let s = match Section(text, "Also green before you hand back") {
+	case option.Some[string] as x:
+		x.Value
+	case option.None:
+		return BriefRefused{Reason: "no \"## Also green before you hand back\" section"}
+	}
+	let mut out = []item{}
+	let mut open = false
+	for l in strings.Split(s, "\n") {
+		let dot = strings.Index(l, ". ")
+		if dot > 0 && digits(strings.Slice(l, 0, dot)) {
+			out = out.Append(item{N: strings.Slice(l, 0, dot), Body: strings.Slice(l, dot+2, l.Len())})
+			open = true
+		} else if open && strings.HasPrefix(l, "   ") && strings.TrimSpace(l) != "" {
+			let last = out[out.Len()-1]
+			out = out.Slice(0, out.Len()-1).Append(item{N: last.N, Body: last.Body + " " + strings.TrimSpace(l)})
+		} else {
+			open = false
+		}
+	}
+	if out.Len() == 0 {
+		return BriefRefused{Reason: "\"Also green\" has no numbered item"}
+	}
+	out
+}
+
+func digits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for c in strings.Split(s, "") {
+		if !strings.Contains("0123456789", c) {
+			return false
+		}
+	}
+	true
+}
+
+// itemCommands is an item's backticked commands, or the reason it is
+// prose: text outside its commands other than separators, "and", "or"
+// and a trailing parenthesis.
+func itemCommands(body string) ([]string, string) {
+	let parts = strings.Split(body, "`")
+	let mut cmds = []string{}
+	let mut rest = ""
+	for i, p in parts {
+		if i%2 == 1 && i < parts.Len()-1 && p != "" {
+			cmds = cmds.Append(p)
+			rest = rest + " "
+		} else if i%2 == 1 {
+			rest = rest + "`" + p
+		} else {
+			rest = rest + p
+		}
+	}
+	if cmds.Len() == 0 {
+		return ([]string{}, "no command")
+	}
+	let mut r = strings.TrimSpace(rest)
+	let bare = strings.TrimSuffix(r, ".")
+	if strings.HasSuffix(bare, ")") {
+		let open = strings.LastIndex(bare, "(")
+		if open >= 0 {
+			let inner = strings.Slice(bare, open+1, bare.Len()-1)
+			if !strings.Contains(inner, "(") && !strings.Contains(inner, ")") {
+				r = strings.Slice(bare, 0, open)
+			}
+		}
+	}
+	for w in strings.Fields(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(r, ",", " "), ".", " "), ";", " "), ":", " ")) {
+		if w != "and" && w != "or" {
+			let cut = if body.Len() > 90 { strings.Slice(body, 0, 90) } else { body }
+			return ([]string{}, "prose: " + cut)
+		}
+	}
+	(cmds, "")
+}
+
+// op is a control operator at its offset.
+type op { At int, Text string }
+
+// operators is the control operators of cmd outside quotes, or None when a quote does not close.
+func operators(cmd string) option.Option[[]op] {
+	let mut out = []op{}
+	let mut q = ""
+	let mut i = 0
+	for i < cmd.Len() {
+		let c = strings.Slice(cmd, i, i+1)
+		let two = if i+2 <= cmd.Len() { strings.Slice(cmd, i, i+2) } else { c }
+		if q != "" {
+			if c == "\\" && q == "\"" {
+				i = i + 2
+				continue
+			}
+			if c == q {
+				q = ""
+			}
+		} else if c == "'" || c == "\"" {
+			q = c
+		} else if c == "\\" {
+			i = i + 2
+			continue
+		} else if two == "&&" || two == "||" {
+			out = out.Append(op{At: i, Text: two})
+			i = i + 2
+			continue
+		} else if c == "|" || c == ";" || c == "&" {
+			out = out.Append(op{At: i, Text: c})
+		}
+		i = i + 1
+	}
+	if q != "" { option.None } else { option.Some[[]op]{Value: out} }
+}
+
+// AcceptLinesOf is cmd as accept lines: wrapped whole; a list of commands
+// joined by "&&" alone one wrapped line per command; any other compound
+// command wrapped as sh -c. A command with a newline or an open quote
+// does not fit.
+func AcceptLinesOf(cmd string) []string fails BriefRefused {
+	if strings.Contains(cmd, "\n") {
+		return BriefRefused{Reason: "a command holds a newline; the batch reads one per line"}
+	}
+	let ops = match operators(cmd) {
+	case option.Some[[]op] as o:
+		o.Value
+	case option.None:
+		return BriefRefused{Reason: "unbalanced quotes: " + cmd}
+	}
+	if ops.Len() == 0 {
+		return []string{Wrap + cmd}
+	}
+	let mut ands = true
+	for o in ops {
+		if o.Text != "&&" {
+			ands = false
+		}
+	}
+	if ands {
+		let mut parts = []string{}
+		let mut prev = 0
+		for o in ops {
+			parts = parts.Append(strings.TrimSpace(strings.Slice(cmd, prev, o.At)))
+			prev = o.At + 2
+		}
+		parts = parts.Append(strings.TrimSpace(strings.Slice(cmd, prev, cmd.Len())))
+		let mut simple = true
+		for p in parts {
+			if p == "" || strings.HasPrefix(p, "{") || strings.HasPrefix(p, "(") || strings.HasPrefix(p, "!") {
+				simple = false
+			}
+		}
+		if simple {
+			let mut out = []string{}
+			for p in parts {
+				out = out.Append(Wrap + p)
+			}
+			return out
+		}
+	}
+	[]string{Wrap + "sh -c " + strings.ShellQuote(cmd)}
+}
+
+// ReadBrief is a brief's done.cmd and accept lines. The std law ledger
+// test is a shared check of the batch, never one unit's line: a line
+// that runs it alone is dropped, and it leaves a -run pattern it is part
+// of. A brief with no accept line, or a line holding a braced or double
+// dollar (which systemd-run rewrites), does not fit.
+func ReadBrief(text string) Brief fails BriefRefused {
+	let done = try DoneBlock(text)
+	let mut accept = []string{}
+	let mut skipped = []string{}
+	for it in try items(text) {
+		let (cmds, why) = itemCommands(it.Body)
+		if why != "" {
+			skipped = skipped.Append("item \(it.N) \(why)")
+			continue
+		}
+		for c in cmds {
+			for l in try AcceptLinesOf(c) {
+				if runsLawLedgerAlone(l) {
+					continue
+				}
+				let kept = strings.ReplaceAll(strings.ReplaceAll(l, "|TestStdLawLedger", ""), "TestStdLawLedger|", "")
+				if strings.Contains(kept, "$"+"{") || strings.Contains(kept, "$$") {
+					return BriefRefused{Reason: "item \(it.N) holds a braced or double dollar, which systemd-run rewrites"}
+				}
+				accept = accept.Append(kept)
+			}
+		}
+	}
+	if accept.Len() == 0 {
+		return BriefRefused{Reason: "no accept lines"}
+	}
+	Brief{Done: done, Accept: accept, Skipped: skipped}
+}
+
+// runsLawLedgerAlone is a line whose -run pattern is TestStdLawLedger
+// alone, on ./internal/stage0/stdlib.
+func runsLawLedgerAlone(l string) bool {
+	let at = strings.LastIndex(l, " -run ")
+	if at < 0 {
+		return false
+	}
+	let mut t = strings.TrimPrefix(strings.TrimPrefix(strings.Slice(l, at+6, l.Len()), "'"), "^")
+	if !strings.HasPrefix(t, "TestStdLawLedger") {
+		return false
+	}
+	t = strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(t, "TestStdLawLedger"), "$"), "'")
+	strings.TrimSpace(t) == "./internal/stage0/stdlib" && strings.HasPrefix(t, " ")
+}
+
+func refusedBrief(text string) bool {
+	ReadBrief(text) catch {
+	case BriefRefused:
+		return true
+	}
+	false
+}
+
+// briefOf is a brief whose Also green section is items.
+func briefOf(items string) string {
+	"# U\n\n## Done (the law)\nFrom the lane root:\n\n" + fence + "sh\ntest -f a &&\n  ergo test ./a\n" + fence + "\n\n## Also green before you hand back (run each)\n" + items + "\n## Hand back\nx\n"
+}
+
+// BriefGivesDoneAndWrappedAcceptLines: done.cmd is the Done block byte
+// for byte; each "&&" part of a command is a wrapped line of its own, a
+// prose item is skipped, the std law ledger test leaves the lines and
+// patterns it is in, and a double dollar refuses the brief.
+test BriefGivesDoneAndWrappedAcceptLines {
+	let b = try ReadBrief(briefOf("1. `go vet ./a && go test ./a`\n2. `go test -run '^TestStdLawLedger$' ./internal/stage0/stdlib`, and\n   `go test -run 'TestA|TestStdLawLedger' ./p` (both).\n3. Read the diff by hand.\n"))
+	assert b.Done == "test -f a &&\n  ergo test ./a"
+	assert b.Accept == []string{Wrap + "go vet ./a", Wrap + "go test ./a", Wrap + "go test -run 'TestA' ./p"}
+	assert b.Skipped.Len() == 1
+	assert refusedBrief(briefOf("1. `echo $$`\n"))
+}
