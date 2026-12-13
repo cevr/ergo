@@ -37,7 +37,8 @@ extern go github.com/cevr/ergo/runtime/v1/net.NetHostSockname func rawSockname(f
 extern go github.com/cevr/ergo/runtime/v1/net.NetHostPeername func rawPeername(fd int) (string, int)
 
 // sockOps are the system calls the bodies run over: the host's (hostOps),
-// or the same calls a law gives them, as it holds no Ambient.
+// or the same calls a law gives them, as it holds no Ambient; adopt is
+// hostAdoptFD, DupFD's.
 type sockOps {
 	socket     func(int, int) (int, int),
 	setsockopt func(int, int, int, int) int,
@@ -50,6 +51,7 @@ type sockOps {
 	close      func(int) int,
 	sockname   func(int) (string, int),
 	peername   func(int) (string, int),
+	adopt      func(int) FD fails Failed | Unsupported,
 }
 
 func hostOps() sockOps needs os.Ambient {
@@ -65,18 +67,22 @@ func hostOps() sockOps needs os.Ambient {
 		close:      func(fd int) int { rawClose(fd) },
 		sockname:   func(fd int) (string, int) { rawSockname(fd) },
 		peername:   func(fd int) (string, int) { rawPeername(fd) },
+		adopt:      func(fd int) FD fails Failed | Unsupported { try hostAdoptFD(fd) },
 	}
 }
 
 // listenerBody is a Listener on the native route: its socket (-1 once
 // closed) and the address bound (local). connBody is a Conn: its socket
 // and the addresses of its two ends, as Go keeps them from the connect or
-// the accept. The two have one layout (remote is "" in a listener): the
+// the accept. Each holds the system calls its maker built (ops, rpc.Conn's
+// shape): only listenBody and dialBody, which hold Ambient, build the
+// host's, so neither record reaches the host itself and neither is a host
+// provider. The two have one layout (remote is "" in a listener): the
 // native route gives Accept's connBody the Conn's cell because its layout
 // is the receiver's (compiler/nb2/fromcheck's ergoReturnsHandle).
-type listenerBody { fd int, local string, remote string }
+type listenerBody { fd int, local string, remote string, ops sockOps }
 
-type connBody { fd int, local string, remote string }
+type connBody { fd int, local string, remote string, ops sockOps }
 
 // TCPBodiesCarryBytesAsGo: over 127.0.0.1 a body listener and a body
 // dialer exchange data and reply unchanged, and so does a body end with
@@ -99,6 +105,7 @@ law TCPBodiesCarryBytesAsGo(data string, reply string) {
 		close:      func(fd int) int { rawClose(fd) },
 		sockname:   func(fd int) (string, int) { rawSockname(fd) },
 		peername:   func(fd int) (string, int) { rawPeername(fd) },
+		adopt:      func(fd int) FD fails Failed | Unsupported { try hostAdoptFD(fd) },
 	}
 	let goListen = func(a string) string {
 		let gl = hostListen(a) catch {
@@ -274,34 +281,34 @@ func listenBody(addr string) listenerBody fails ListenFailed needs os.Ambient { 
 // dialBody is NetDial: a TCP connection to addr.
 func dialBody(addr string) connBody fails DialFailed needs os.Ambient { try dialVia(addr, hostOps()) }
 
-func accept(l listenerBody) connBody fails Failed needs os.Ambient { try acceptVia(l, hostOps()) }
+func accept(l listenerBody) connBody fails Failed { try acceptVia(l, l.ops) }
 
 func addr(l listenerBody) string { l.local }
 
-func close(l mut listenerBody) needs os.Ambient { l.fd = closeFD(l.fd, hostOps()) }
+func close(l mut listenerBody) { l.fd = closeFD(l.fd, l.ops) }
 
-func dupFD(l listenerBody) FD fails Failed | Unsupported needs os.Ambient {
+func dupFD(l listenerBody) FD fails Failed | Unsupported {
 	if l.fd < 0 {
 		fail Failed{Reason: "file tcp " + l.local + ": use of closed network connection"}
 	}
-	try hostAdoptFD(l.fd)
+	try l.ops.adopt(l.fd)
 }
 
-func read(c connBody) string fails Failed needs os.Ambient { try readVia(c, hostOps()) }
+func read(c connBody) string fails Failed { try readVia(c, c.ops) }
 
-func write(c connBody, data string) fails Failed needs os.Ambient { try writeVia(c, data, hostOps()) }
+func write(c connBody, data string) fails Failed { try writeVia(c, data, c.ops) }
 
 func localAddr(c connBody) string { c.local }
 
 func remoteAddr(c connBody) string { c.remote }
 
-func close(c mut connBody) needs os.Ambient { c.fd = closeFD(c.fd, hostOps()) }
+func close(c mut connBody) { c.fd = closeFD(c.fd, c.ops) }
 
-func dupFD(c connBody) FD fails Failed | Unsupported needs os.Ambient {
+func dupFD(c connBody) FD fails Failed | Unsupported {
 	if c.fd < 0 {
 		fail Failed{Reason: "file tcp " + c.local + "->" + c.remote + ": use of closed network connection"}
 	}
-	try hostAdoptFD(c.fd)
+	try c.ops.adopt(c.fd)
 }
 
 // closeFD closes fd when it is open and gives -1: a second Close does
@@ -348,7 +355,7 @@ func listenOn(e endpoint, port int, o sockOps) (listenerBody, string, int) {
 	let at = if wild { endpoint{ip: zeros(16), zone: e.zone} } else { e }
 	let (fd, step, errno) = openSocket(at, o)
 	if errno != 0 {
-		return (listenerBody{fd: -1, local: "", remote: ""}, step, errno)
+		return (listenerBody{fd: -1, local: "", remote: "", ops: o}, step, errno)
 	}
 	let mut fail = ("", 0)
 	let r = o.setsockopt(fd, solSocket(), soReuseaddr(), 1)
@@ -368,10 +375,10 @@ func listenOn(e endpoint, port int, o sockOps) (listenerBody, string, int) {
 	let (fstep, ferr) = fail
 	if ferr != 0 {
 		let _ = o.close(fd)
-		return (listenerBody{fd: -1, local: "", remote: ""}, fstep, ferr)
+		return (listenerBody{fd: -1, local: "", remote: "", ops: o}, fstep, ferr)
 	}
 	let (raw, _) = o.sockname(fd)
-	(listenerBody{fd: fd, local: formatSockaddr(raw), remote: ""}, "", 0)
+	(listenerBody{fd: fd, local: formatSockaddr(raw), remote: "", ops: o}, "", 0)
 }
 
 // openSocket is Go's sysSocket and setDefaultSockopts: a stream socket of
@@ -421,12 +428,12 @@ func dialVia(addr string, o sockOps) connBody fails DialFailed {
 func dialOn(e endpoint, port int, o sockOps) (connBody, string, int) {
 	let (fd, step, errno) = openSocket(e, o)
 	if errno != 0 {
-		return (connBody{fd: -1, local: "", remote: ""}, step, errno)
+		return (connBody{fd: -1, local: "", remote: "", ops: o}, step, errno)
 	}
 	let r = o.connect(fd, sockaddr(e, port))
 	if r != 0 {
 		let _ = o.close(fd)
-		return (connBody{fd: -1, local: "", remote: ""}, "connect", r)
+		return (connBody{fd: -1, local: "", remote: "", ops: o}, "connect", r)
 	}
 	tcpOptions(fd, o)
 	(connOf(fd, o), "", 0)
@@ -447,7 +454,7 @@ func tcpOptions(fd int, o sockOps) {
 func connOf(fd int, o sockOps) connBody {
 	let (l, _) = o.sockname(fd)
 	let (r, _) = o.peername(fd)
-	connBody{fd: fd, local: formatSockaddr(l), remote: formatSockaddr(r)}
+	connBody{fd: fd, local: formatSockaddr(l), remote: formatSockaddr(r), ops: o}
 }
 
 // acceptVia is l.Accept(): the next connection, as Go's accept, which
