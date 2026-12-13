@@ -34,16 +34,6 @@ arena GetAfterPut	TestStdArenaLawsRun
 arena ModelAgrees	TestStdArenaLawsRun
 arena NullIsStale	TestStdArenaLawsRun
 arena ReuseNeverAliases	TestStdArenaLawsRun
-archive CleansAndRefuses	TestStdArchiveLawsRun
-archive CutArchivesFailOrAgree	TestStdArchiveLawsRun
-archive DosTimeRoundTrips	TestStdArchiveLawsRun
-archive ExtractWritesTheFiles	TestStdArchiveLawsRun
-archive HeadersAreChecked	TestStdArchiveLawsRun
-archive LimitIsKept	TestStdArchiveLawsRun
-archive LinksStayInside	TestStdArchiveLawsRun
-archive SelectKeepsMatches	TestStdArchiveLawsRun
-archive WriteThenReadIsTheArchive	TestStdArchiveLawsRun
-archive ZipEntriesAreChecked	TestStdArchiveLawsRun
 atomic Bool.Exchanges	TestStdLawsRun
 atomic IncrementsCount	TestStdLawsRun
 atomic InitialValues	TestStdLawsRun
