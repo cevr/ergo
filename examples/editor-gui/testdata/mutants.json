@@ -387,7 +387,7 @@
       "origin": "wf10 GP2a",
       "file": "examples/editor-gui/memory/memory.ergo",
       "from": "m.Put(name, text)",
-      "to": "m.Put(name, text + \"\\n\")",
+      "to": "m.Put(name, text+\"\\n\")",
       "rule": "A saved text is the text that loads.",
       "killers": [
         "examples:editor-gui"

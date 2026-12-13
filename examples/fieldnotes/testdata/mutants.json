@@ -182,7 +182,7 @@
       "origin": "wf10 SSR WEB2",
       "file": "modules/web/static/static.ergo",
       "from": "\t\ttry fs.Writes.MkdirAll(strings.Slice(at, 0, slash))\n",
-      "to": "",
+      "to": "\t\tlet _ = slash\n",
       "rule": "Build makes the folders a file needs (BuildWritesWhatPrintPrints; the build case).",
       "anchor": {
         "tests": [

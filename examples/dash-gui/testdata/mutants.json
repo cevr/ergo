@@ -226,7 +226,7 @@
       "origin": "wf10 GP4b",
       "file": "examples/dash-gui/screen/view.ergo",
       "from": "\tui.Animate(f, func(at duration) Signal { Next })\n",
-      "to": "\n",
+      "to": "",
       "rule": "The view asks the host for frames, so the clock moves the board.",
       "killers": [
         "cmd/ergo:TestDashGuiAgreesWithControl"

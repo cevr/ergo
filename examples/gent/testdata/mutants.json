@@ -582,7 +582,7 @@
       "origin": "wf10/gent-e4",
       "file": "examples/gent/screen/keys.ergo",
       "from": "\t\ttyped(l.Text, at, strings.ReplaceAll(strings.ReplaceAll(p.Text, \"\\r\\n\", \" \"), \"\\n\", \" \"))\n",
-      "to": "\t\ttyped(l.Text, at, strings.ReplaceAll(p.Text, \"\\r\\n\", \" \") + \"!\")\n",
+      "to": "\t\ttyped(l.Text, at, strings.ReplaceAll(p.Text, \"\\r\\n\", \" \")+\"!\")\n",
       "rule": "A paste is the text typed (law Composer.PasteIsTyping).",
       "anchor": {
         "tests": [
