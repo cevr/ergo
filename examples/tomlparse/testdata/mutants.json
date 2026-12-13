@@ -1,5 +1,5 @@
 {
-  "about": "tomlparse's mutants (wf10 corpus wave 1, PA2): each law's mutant, killed by `ergo test` of its package, and the edits no law or case sees, which TestTOMLParseAgreesWithControl in cmd/ergo (toml-test, documents written from generated trees, and the workload, against the hand Go control) kills.",
+  "about": "tomlparse's mutants (wf10 corpus wave 1, PA2): each law's mutant, killed by `ergo test` of its package, and the edits no law sees are killed by the toml tests DottedKeysCannotExtendHeaderTable, ClosingQuotesKeepTheirText, LeadingZeroIsRefused, SurrogateEscapeIsRefused and NonUTF8TextIsRefused, and by the tomlparse example's cases.",
   "mutants": [
     {
       "name": "tomlparse-set-twice-is-a-clash",
