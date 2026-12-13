@@ -30,6 +30,19 @@ type Clock {
 		let after = Now().Sub(start)
 		before <= d && d <= after
 	},
+
+	// HostElapsedWallIsNowSub: Elapsed of a time with no monotonic reading
+	// is Now().Sub(t) by the wall, read at its own moment: no less than a
+	// read before it gives, and no more than a read after. A Clock's Now
+	// carries a monotonic reading, so t, built from Unix seconds, takes
+	// the wall branch; onTestClock runs this on the host's Clock.
+	law HostElapsedWallIsNowSub(sec int64, nsec int64) {
+		let t = Unix(within(sec, -9000000000, 9000000000), within(nsec, 0, 999999999))
+		let before = Now().Sub(t)
+		let d = Elapsed(t)
+		let after = Now().Sub(t)
+		before <= d && d <= after
+	},
 }
 
 // Since is the time passed since t, by the Clock in the context:
@@ -112,18 +125,6 @@ law HostClocksMoveForward() {
 	let m = hostMono()
 	let b = hostNow()
 	a.Mono <= m && m <= b.Mono && a.Nsec >= int64(0) && a.Nsec < int64(1000000000) && b.Nsec >= int64(0) && b.Nsec < int64(1000000000)
-}
-
-// HostElapsedWallIsNowSub: the host's Elapsed of a time with no monotonic
-// reading is Now().Sub(t) by the wall, read at its own moment: no less
-// than a read before it gives, and no more than a read after.
-law HostElapsedWallIsNowSub(sec int64, nsec int64) {
-	let t = Unix(within(sec, -9000000000, 9000000000), within(nsec, 0, 999999999))
-	let h = Host{live: hostOnly}
-	let before = h.Now().Sub(t)
-	let d = h.Elapsed(t)
-	let after = h.Now().Sub(t)
-	before <= d && d <= after
 }
 
 // Manual is a test provider of both Clock and Scheduler (Effect TestClock,

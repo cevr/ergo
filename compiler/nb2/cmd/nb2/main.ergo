@@ -6,6 +6,7 @@
 //	nb2 build -o OUT -std STD FILE.ergo
 //	nb2 gap [-v] [-std STD] [-closure NAME=FILE.md]... DIR PATH...
 //	nb2 runtime -o DIR
+//	nb2 externs STD
 //
 // corpus writes, for each program of the oracle's corpus
 // (compiler/agreegen, the 337 of TestNativeAgreesWithGoRoute),
@@ -66,7 +67,7 @@ import strings
 import time
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>..."}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>... | nb2 externs STD"}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -1202,7 +1203,12 @@ func main() fails os.Exit needs os.Ambient {
 		} else if args[0] == "asserts" {
 			try runAsserts(args[1:args.Len()])
 		} else {
-			return usage()
+			match args[0] {
+			case "externs":
+				try externs(args[1:args.Len()])
+			case _:
+				return usage()
+			}
 		}
 	}
 }
