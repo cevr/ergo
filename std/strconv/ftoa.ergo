@@ -430,3 +430,17 @@ law ShortestFormatsReadBack(b uint64, k int) {
 	}
 	math.Float64bits(back) == b
 }
+
+// OddMantissaShortestExcludesLowerEnd: the float just above 1e23 has an
+// odd mantissa, so its lower interval end is excluded and the shortest
+// text is 1.0000000000000001e+23, never the neighbour below (1e+23).
+test OddMantissaShortestExcludesLowerEnd {
+	assert FormatFloat(math.Float64frombits(uint64(0x44b52d02c7e14af7)), 'g', -1) == "1.0000000000000001e+23"
+}
+
+// UscaleStickyKeepsLastDigit: this float's shortest digits end in 5
+// only because uscale keeps the sticky bit of the inexact scaled
+// product; dropping it writes ...24 for the last digit.
+test UscaleStickyKeepsLastDigit {
+	assert FormatFloat(math.Float64frombits(uint64(0x5051350791cf9a66)), 'g', -1) == "7.969805889155725e+78"
+}

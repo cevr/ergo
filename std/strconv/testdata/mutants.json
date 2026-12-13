@@ -23,24 +23,20 @@
       "to": "\tlet dmin = unCeil(uscale(lo, pmHi, pmLo, s))",
       "rule": "An odd mantissa's interval excludes its lower end, so the shortest digits never read back as the neighbour.",
       "killers": [
-        "std/strconv:law:FormatFloatAgreesWithGo",
-        "std/strconv:law:ShortestFormatsReadBack"
-      ],
-      "gap": "not-run-crunch"
+        "std/strconv:OddMantissaShortestExcludesLowerEnd"
+      ]
     },
     {
       "name": "sft-uscale-sticky-dropped",
       "origin": "wf10 STD-FLOAT-TEXT",
       "file": "std/strconv/uscale.ergo",
       "decl": "uscale",
-      "from": "\t((hi - below) >> s) | sticky",
-      "to": "\t(hi - below) >> s",
+      "from": "\tlet (_, sticky) = gobits.Sub64(uint64(1), diff, uint64(0))\n\t((hi - below) >> s) | sticky",
+      "to": "\tlet (_, _) = gobits.Sub64(uint64(1), diff, uint64(0))\n\t(hi - below) >> s",
       "rule": "The scaled value keeps a sticky bit for any nonzero part shifted out, so an inexact product never rounds as an exact half.",
       "killers": [
-        "std/strconv:law:FormatFloatAgreesWithGo",
-        "std/strconv:law:ParseFloatAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/strconv:UscaleStickyKeepsLastDigit"
+      ]
     },
     {
       "name": "sft-putdigits-keeps-zeros",
@@ -120,9 +116,8 @@
       "to": "\t\tmant = mant",
       "rule": "Hex digits dropped past the mantissa count as a sticky bit in rounding.",
       "killers": [
-        "std/strconv:law:ParseFloatAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/strconv:ParseHexDroppedDigitsCountAsSticky"
+      ]
     },
     {
       "name": "formatfloat32-b-exponent",
