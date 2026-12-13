@@ -302,13 +302,6 @@ case examples/gent/cmd/gent
 case examples/gent/host
 case examples/gent/memory
 case examples/gent/screen
-case examples/gointerop/checksum
-case examples/gointerop/cmd/gointerop
-case examples/gointerop/cmd/uptime
-case examples/gointerop/index
-case examples/gointerop/sha256
-case examples/gointerop/stats
-case examples/gointerop/uptime
 case examples/idle-timer/cmd/idle-timer
 case examples/idle-timer/display
 case examples/idle-timer/memory
@@ -360,6 +353,10 @@ case examples/kvstore/cmd/kvstore
 case examples/kvstore/file
 case examples/kvstore/kv
 case examples/kvstore/memory
+case examples/landqueue/cmd/landqueue
+case examples/landqueue/memory
+case examples/landqueue/queue
+case examples/landqueue/store
 case examples/lease-sync/cmd/lease-server
 case examples/lease-sync/cmd/lease-sync
 case examples/lease-sync/lease
@@ -1965,7 +1962,6 @@ case program examples/fluid-gallery/...
 case program examples/forge/...
 case program examples/gallery/...
 case program examples/gent/...
-case program examples/gointerop/...
 case program examples/idle-timer/...
 case program examples/inbox/...
 case program examples/jobq/...
@@ -1976,6 +1972,7 @@ case program examples/jsonv/...
 case program examples/keypad/...
 case program examples/kmeans/...
 case program examples/kvstore/...
+case program examples/landqueue/...
 case program examples/lease-sync/...
 case program examples/limiter/...
 case program examples/lint-policy/...
@@ -2288,10 +2285,6 @@ case unused examples/forge/drive/script.ergo
 case unused examples/forge/forge/ore.ergo
 case unused examples/forge/light/light.ergo
 case unused examples/gallery/gallery/paintings.ergo
-case unused examples/gointerop/checksum/checksum.ergo
-case unused examples/gointerop/index/index.ergo
-case unused examples/gointerop/stats/stats.ergo
-case unused examples/gointerop/uptime/uptime.ergo
 case unused examples/idle-timer/display/policy.ergo
 case unused examples/inbox/threads/inbox.ergo
 case unused examples/jobq/limit/bucket.ergo
@@ -2307,6 +2300,8 @@ case unused examples/keypad/keypad/shift.ergo
 case unused examples/kmeans/cluster/point.ergo
 case unused examples/kvstore/kv/command.ergo
 case unused examples/kvstore/memory/full.ergo
+case unused examples/landqueue/cmd/landqueue/main.ergo
+case unused examples/landqueue/queue/verdicts.ergo
 case unused examples/lease-sync/replica/page/window.ergo
 case unused examples/limiter/limits/limits.ergo
 case unused examples/logstat/stats/percentile.ergo
