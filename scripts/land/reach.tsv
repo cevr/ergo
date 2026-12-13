@@ -15,6 +15,14 @@ compiler/nb2/cmd/nb2/**	bin/ergo test --run emitCopiesCount.EmitCopiesNoContext 
 compiler/nb2/fromcheck/**	go test -count=1 -timeout 1800s -run '^(TestNb2FbSharesItsPackage|TestNb2FbTransitiveCloneReach)$' ./internal/selfhostcheck
 # std: every law of std source has its ledger line (Landing 475's runners.txt).
 std/**	go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib
+# the std law ledger's other inputs: TestStdLawLedger reads the runner file of
+# the std laws, the test files that declare their runners, and std's source.
+# A merge that only edited internal/lawledger/testdata/runners.txt matched no
+# row and left main 508 red (Landing 518).
+internal/lawledger/**	go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib
+internal/stage0/lower/*_test.go	go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib
+internal/stage0/stdlib/**	go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib
+runtime/v1/**	go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib
 # a module's layout and laws (Landing 471's modules/git/locks).
 modules/*/**	go run ./scripts/examples -modules {1}
 # any checked mutant ledger: its rows still apply once (residue).
