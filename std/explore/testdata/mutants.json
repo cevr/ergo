@@ -26,8 +26,8 @@
       "origin": "wf10 MODEL-BASED-PATH-TESTS P1",
       "file": "std/explore/concrete.ergo",
       "decl": "ConcreteOf",
-      "from": "\t\t\tcase Reject:\n\t\t\t\tContinue[S, MachineObs[O]]{Next: s, Obs: MachineObs[O]{Kind: DisReject, Output: None}}",
-      "to": "\t\t\tcase Reject:\n\t\t\t\tContinue[S, MachineObs[O]]{Next: s, Obs: MachineObs[O]{Kind: DisIgnore, Output: None}}",
+      "from": "\t\t\tcase machines.Reject:\n\t\t\t\tContinue[S, MachineObs[O]]{Next: s, Obs: MachineObs[O]{Kind: DisReject, Output: option.None}}",
+      "to": "\t\t\tcase machines.Reject:\n\t\t\t\tContinue[S, MachineObs[O]]{Next: s, Obs: MachineObs[O]{Kind: DisIgnore, Output: option.None}}",
       "rule": "ConcreteOf preserves Reject distinct from Ignore even though both keep the state unchanged.",
       "killers": ["std/explore:law:EdgesKeepIdentity"]
     },
@@ -46,8 +46,8 @@
       "origin": "wf10 MODEL-BASED-PATH-TESTS P2a",
       "file": "std/explore/strategies.ergo",
       "decl": "selectEdgeCases",
-      "from": "\tfor eIdx in 0..len(g.Edges) {\n\t\tlet e = g.Edges[eIdx]",
-      "to": "\tlet mut seenDest = []EdgeTarget{}\n\tfor eIdx in 0..len(g.Edges) {\n\t\tlet e = g.Edges[eIdx]\n\t\tlet mut dupDest = false\n\t\tfor d in seenDest {\n\t\t\tif d == e.Target {\n\t\t\t\tdupDest = true\n\t\t\t}\n\t\t}\n\t\tif dupDest {\n\t\t\tcontinue\n\t\t}\n\t\tseenDest = seenDest.Append(e.Target)",
+      "from": "\tfor eIdx in 0..g.Edges.Len() {\n\t\tlet e = g.Edges[eIdx]",
+      "to": "\tlet mut seenDest = []EdgeTarget{}\n\tfor eIdx in 0..g.Edges.Len() {\n\t\tlet e = g.Edges[eIdx]\n\t\tlet mut dupDest = false\n\t\tfor d in seenDest {\n\t\t\tif d == e.Target {\n\t\t\t\tdupDest = true\n\t\t\t}\n\t\t}\n\t\tif dupDest {\n\t\t\tcontinue\n\t\t}\n\t\tseenDest = seenDest.Append(e.Target)",
       "rule": "SelectedEdges covers every concrete edge including parallel inputs, closing edges to seen states, self-loops, and terminal edges rather than deduplicating by destination.",
       "killers": ["std/explore:law:SelectedPathsKeepTheirPromise"]
     },
