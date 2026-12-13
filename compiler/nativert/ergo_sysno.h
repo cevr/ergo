@@ -4,9 +4,11 @@
 /* Linux system-call numbers the runtime makes, by architecture: amd64's
    own table, arm64's the generic one (asm-generic/unistd.h). arm64 has no
    open, pipe or arch_prctl: openat, pipe2, and the thread pointer is
-   TPIDR_EL0, which user code sets itself. */
+   TPIDR_EL0, which user code sets itself. Darwin has no numbers to
+   define: ergo_sys_darwin.c makes each call as the libSystem function
+   of the same name, and nothing there goes through a number. */
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) && !defined(__APPLE__)
 enum {
     ERGO_NR_READ = 0,
     ERGO_NR_WRITE = 1,
@@ -41,7 +43,7 @@ enum {
     ERGO_NR_KILL = 62,
     ERGO_NR_FCNTL = 72
 };
-#elif defined(__aarch64__)
+#elif defined(__aarch64__) && !defined(__APPLE__)
 enum {
     ERGO_NR_EVENTFD2 = 19,
     ERGO_NR_IOCTL = 29,
