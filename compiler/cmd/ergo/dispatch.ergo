@@ -35,6 +35,7 @@ type UnifiedOptions {
 	Strict        bool,
 	Json          bool,
 	Check         bool,
+	CheckApply    bool,
 	DryRun        bool,
 	Output        string,
 	Locked        bool,
@@ -122,6 +123,7 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 		Strict:        false,
 		Json:          false,
 		Check:         false,
+		CheckApply:    false,
 		DryRun:        false,
 		Output:        "",
 		Locked:        false,
@@ -182,6 +184,13 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 				opts.Check = true
 				i = i + 1
 				continue
+			}
+			if arg == "--check-apply" {
+				if cmd == "mutants" {
+					opts.CheckApply = true
+					i = i + 1
+					continue
+				}
 			}
 			if arg == "--dry-run" {
 				opts.DryRun = true
