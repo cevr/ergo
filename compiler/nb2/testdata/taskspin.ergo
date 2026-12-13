@@ -1,0 +1,16 @@
+// spintask: a task spins until its starter has gone on.
+import sync
+import task
+
+func spun(r sync.Ref[int]) int {
+	for r.Get() == 0 {
+	}
+	r.Get() * 2
+}
+
+func Main(argc int) int {
+	let r = sync.NewRef[int](0)
+	let t = task.Go() { spun(r) }
+	r.Set(argc + 20)
+	t.Wait()
+}

@@ -152,3 +152,238 @@ law FiberFIFOAndDropUnwind() {
 	let ends = m.ended.Len() == 3 && m.ended[0].r.V.N == 1 && m.ended[1].r.V.N == 2 && m.ended[2].r.Msg == stopped
 	parked && ends && m.Ran == []int{1, 2, 3, 1, 2, 3, 1, 2} && m.Out.String() == "1\n2\n1\n2\n1\n2\n8\n7\n" && m.ended[2].slots.Len() == 0 && m.ended[2].exits.Len() == 0 && m.ended[2].exitFrames.Len() == 0 && m.stackSlots == 0
 }
+
+// TasksOnTheRunQueueInterleaveAsGo: on the plain interpreter's run queue
+// (Run), tasks interleave as the Go route's goroutines do. (1) n tasks
+// each Pop one value of a queue of capacity cap (0 to 3) and give it times
+// 3; Main pushes n drawn values after starting them and joins them in a
+// drawn order: the sum is 3 times the values'. (2) n producers Push each
+// values into a queue smaller than their count; one consumer Pops until
+// Closed once Main has joined the producers and ended the queue: count
+// and sum are every value's. (3) A task that spins on a Ref until its
+// starter sets it after the start gives the starter's value (it gives
+// way after its quantum). (4) A Pop with every fiber waiting ends the run
+// with Go's line alone. (5) A program with no task (sum(k), k deep) leaves
+// Steps at its budget less its 9k+5 instructions, in one turn of one
+// fiber. Mutants interp-run-queue-spawn-runs-inline,
+// interp-run-queue-join-reads-a-running-task,
+// interp-run-queue-pop-does-not-wait, interp-run-queue-spinner-keeps-the-turn.
+law TasksOnTheRunQueueInterleaveAsGo(n0 int, cap0 int, each0 int, seed int) {
+	let n = 1 + abs(n0)%4
+	let cp = abs(cap0) % 4
+	let each = 1 + abs(each0)%4
+	let mut vals = []int{}
+	let mut want1 = 0
+	for i in 0..n {
+		let v = (abs(seed)/(i+1)+7*i)%100 + 1
+		vals = vals.Append(v)
+		want1 = want1 + 3*v
+	}
+	let mut m1 = New(popWorkers(vals, cp, joinOrder(n, seed)), 2000000)
+	let r1 = Run(&m1, []V{})
+	let c2 = cp % (n * each)
+	let mut m2 = New(producers(n, each, c2), 2000000)
+	let r2 = Run(&m2, []V{})
+	let total = n * each
+	let want2 = total*100000 + n*(each*(each+1)/2) + each*(n*(n-1)/2)*1000
+	let x = abs(seed)%1000 + 1
+	let mut m3 = New(spinner(x), 2000000)
+	let r3 = Run(&m3, []V{})
+	let mut m4 = New(allAsleep(cp, n), 2000000)
+	let r4 = Run(&m4, []V{})
+	let k = abs(seed) % 2000
+	let mut m5 = New(fprog([]mir.Func{sumFunc()}), 2000000)
+	let r5 = Run(&m5, []V{IntV(k)})
+	assert r1.Kind == RValue && r1.V.N == want1
+	assert r2.Kind == RValue && r2.V.N == want2
+	assert r3.Kind == RValue && r3.V.N == x && m3.Waited > 0
+	assert r4.Kind == RDefect && r4.Msg == asleep && m4.Out.String() == ""
+	assert r5.Kind == RValue && r5.V.N == k*(k+1)/2 && m5.Steps == 2000000-(9*k+5) && m5.Ran.Len() == 1 && m5.Waited == 0
+	true
+}
+
+func abs(x int) int { if x < 0 { 0 - x } else { x } }
+
+// joinOrder is a permutation of 0..n drawn from seed.
+func joinOrder(n int, seed int) []int {
+	let mut p = []int{}
+	for i in 0..n {
+		p = p.Append(i)
+	}
+	let mut s = abs(seed)
+	for i in 0..n {
+		let j = i + s%(n-i)
+		s = s/(n-i) + 7
+		let t = p[i]
+		p[i] = p[j]
+		p[j] = t
+	}
+	p
+}
+
+// popWorkers: Main makes a queue of capacity cp, starts one worker per
+// value, pushes the values and joins the workers in order, summing their
+// values; worker(q) gives 3 times the value it pops.
+func popWorkers(vals []int, cp int, order []int) mir.Program {
+	let n = vals.Len()
+	let mut locals = []int{}
+	for _ in 0..(8 + n) {
+		locals = locals.Append(mir.TInt)
+	}
+	let mut code = []mir.Ins{
+		fins(mir.OConst, 0, -1, -1, -1, mir.TInt, []int{}),
+		fins(mir.OConst, 1, -1, -1, -1, cp, []int{}),
+		fext("ergo_queue_new", 2, []int{0, 1}),
+		fins(mir.OConst, 7, -1, -1, -1, 0, []int{}),
+	}
+	for i in 0..n {
+		code = code.Append(fins(mir.OClosure, 3, 1, -1, -1, 0, []int{2}))
+		code = code.Append(fext("ergo_task_spawn", 8+i, []int{3, 0, 0}))
+	}
+	for v in vals {
+		code = code.Append(fins(mir.OConst, 4, -1, -1, -1, v, []int{}))
+		code = code.Append(fext("ergo_queue_push", 5, []int{2, 4}))
+	}
+	for j in order {
+		code = code.Append(fext("ergo_task_join", -1, []int{8 + j}))
+		code = code.Append(fext("ergo_task_value", 6, []int{8 + j}))
+		code = code.Append(fins(mir.OBin, 7, 7, 6, mir.BAdd, 0, []int{}))
+	}
+	code = code.Append(fins(mir.ORet, -1, 7, -1, -1, 0, []int{}))
+	let main = mir.NewFunc("Main", 0, locals, mir.TInt, []int{}, code, 0)
+	let worker = mir.NewFunc("worker", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		fext("ergo_queue_pop", 1, []int{0}),
+		fins(mir.OField, 2, 1, 1, -1, 0, []int{}),
+		fins(mir.OConst, 3, -1, -1, -1, 3, []int{}),
+		fins(mir.OBin, 4, 2, 3, mir.BMul, 0, []int{}),
+		fins(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 0)
+	fprog([]mir.Func{main, worker})
+}
+
+// producers: Main makes a queue of capacity cp, starts a consumer, then n
+// producers, producer p pushing p*1000+1 .. p*1000+each; it joins the
+// producers, ends the queue and gives the consumer's count*100000+sum.
+func producers(n int, each int, cp int) mir.Program {
+	let mut locals = []int{}
+	for _ in 0..(8 + n) {
+		locals = locals.Append(mir.TInt)
+	}
+	let mut code = []mir.Ins{
+		fins(mir.OConst, 0, -1, -1, -1, mir.TInt, []int{}),
+		fins(mir.OConst, 1, -1, -1, -1, cp, []int{}),
+		fext("ergo_queue_new", 2, []int{0, 1}),
+		fins(mir.OClosure, 3, 2, -1, -1, 0, []int{2}),
+		fext("ergo_task_spawn", 7, []int{3, 0, 0}),
+	}
+	for p in 0..n {
+		code = code.Append(fins(mir.OConst, 4, -1, -1, -1, p*1000, []int{}))
+		code = code.Append(fins(mir.OClosure, 3, 1, -1, -1, 0, []int{2, 4}))
+		code = code.Append(fext("ergo_task_spawn", 8+p, []int{3, 0, 0}))
+	}
+	for p in 0..n {
+		code = code.Append(fext("ergo_task_join", -1, []int{8 + p}))
+	}
+	code = code.Append(fext("ergo_queue_end", -1, []int{2}))
+	code = code.Append(fext("ergo_task_join", -1, []int{7}))
+	code = code.Append(fext("ergo_task_value", 5, []int{7}))
+	code = code.Append(fins(mir.ORet, -1, 5, -1, -1, 0, []int{}))
+	let main = mir.NewFunc("Main", 0, locals, mir.TInt, []int{}, code, 0)
+	let mut pcode = []mir.Ins{}
+	for i in 0..each {
+		pcode = pcode.Append(fins(mir.OConst, 2, -1, -1, -1, i+1, []int{}))
+		pcode = pcode.Append(fins(mir.OBin, 3, 1, 2, mir.BAdd, 0, []int{}))
+		pcode = pcode.Append(fext("ergo_queue_push", 4, []int{0, 3}))
+	}
+	pcode = pcode.Append(fins(mir.ORet, -1, 4, -1, -1, 0, []int{}))
+	let producer = mir.NewFunc("producer", 2, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, pcode, 0)
+	// consumer(q): count and sum what it pops until Closed.
+	let consumer = mir.NewFunc("consumer", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		fins(mir.OConst, 1, -1, -1, -1, 0, []int{}),
+		fins(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		fins(mir.OConst, 6, -1, -1, -1, 0, []int{}),
+		fins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		fext("ergo_queue_pop", 3, []int{0}),
+		fins(mir.OField, 4, 3, 0, -1, 0, []int{}),
+		fins(mir.OBin, 5, 4, 6, mir.BEq, 0, []int{}),
+		fins(mir.OBranch, -1, 5, 1, 2, 0, []int{}),
+		fins(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		fins(mir.OField, 4, 3, 1, -1, 0, []int{}),
+		fins(mir.OBin, 2, 2, 4, mir.BAdd, 0, []int{}),
+		fins(mir.OConst, 4, -1, -1, -1, 100000, []int{}),
+		fins(mir.OBin, 1, 1, 4, mir.BAdd, 0, []int{}),
+		fins(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+		fins(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		fins(mir.OBin, 7, 1, 2, mir.BAdd, 0, []int{}),
+		fins(mir.ORet, -1, 7, -1, -1, 0, []int{}),
+	}, 3)
+	fprog([]mir.Func{main, producer, consumer})
+}
+
+// spinner: Main starts spin on a Ref of 0, sets it to x and gives the
+// task's value; spin(r) loops until r is not 0 and gives it.
+func spinner(x int) mir.Program {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let main = mir.NewFunc("Main", 0, ints, mir.TInt, []int{}, []mir.Ins{
+		fins(mir.OConst, 0, -1, -1, -1, 0, []int{}),
+		fext("ergo_ref_new", 1, []int{0, 0}),
+		fins(mir.OClosure, 2, 1, -1, -1, 0, []int{1}),
+		fext("ergo_task_spawn", 3, []int{2, 0, 0}),
+		fins(mir.OConst, 4, -1, -1, -1, x, []int{}),
+		fext("ergo_ref_set", -1, []int{1, 4}),
+		fext("ergo_task_join", -1, []int{3}),
+		fext("ergo_task_value", 4, []int{3}),
+		fins(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 0)
+	let spin = mir.NewFunc("spin", 1, ints, mir.TInt, []int{}, []mir.Ins{
+		fins(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		fins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		fext("ergo_ref_get", 1, []int{0}),
+		fins(mir.OBin, 3, 1, 2, mir.BEq, 0, []int{}),
+		fins(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		fins(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		fins(mir.ORet, -1, 1, -1, -1, 0, []int{}),
+	}, 2)
+	fprog([]mir.Func{main, spin})
+}
+
+// allAsleep: Main starts n tasks that each Pop a queue of capacity cp
+// nothing pushes to, then Pops it too.
+func allAsleep(cp int, n int) mir.Program {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let mut code = []mir.Ins{
+		fins(mir.OConst, 0, -1, -1, -1, mir.TInt, []int{}),
+		fins(mir.OConst, 1, -1, -1, -1, cp, []int{}),
+		fext("ergo_queue_new", 2, []int{0, 1}),
+	}
+	for _ in 0..n {
+		code = code.Append(fins(mir.OClosure, 3, 1, -1, -1, 0, []int{2}))
+		code = code.Append(fext("ergo_task_spawn", 4, []int{3, 0, 0}))
+	}
+	code = code.Append(fext("ergo_queue_pop", 3, []int{2}))
+	code = code.Append(fins(mir.ORet, -1, 1, -1, -1, 0, []int{}))
+	let main = mir.NewFunc("Main", 0, ints, mir.TInt, []int{}, code, 0)
+	let waiter = mir.NewFunc("waiter", 1, ints, mir.TInt, []int{}, []mir.Ins{
+		fext("ergo_queue_pop", 1, []int{0}),
+		fins(mir.ORet, -1, 0, -1, -1, 0, []int{}),
+	}, 0)
+	fprog([]mir.Func{main, waiter})
+}
+
+// sumFunc is sum(k) = k + sum(k-1), sum(0) = 0: 9 instructions a level
+// above 0, 5 at it.
+func sumFunc() mir.Func {
+	mir.NewFunc("sum", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		fins(mir.OConst, 1, -1, -1, -1, 0, []int{}),
+		fins(mir.OBin, 3, 0, 1, mir.BEq, 0, []int{}),
+		fins(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		fins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		fins(mir.ORet, -1, 1, -1, -1, 0, []int{}),
+		fins(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		fins(mir.OConst, 1, -1, -1, -1, 1, []int{}),
+		fins(mir.OBin, 2, 0, 1, mir.BSub, 0, []int{}),
+		fins(mir.OCall, 4, 0, -1, -1, 0, []int{2}),
+		fins(mir.OBin, 4, 4, 0, mir.BAdd, 0, []int{}),
+		fins(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 2)
+}
