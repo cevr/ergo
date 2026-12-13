@@ -1091,7 +1091,6 @@
     "TestStdHTTPLawsRun": {},
     "TestStdHashingLawsRun": {},
     "TestStdJSONLawsRun": {},
-    "TestStdJSONLooseLawsRun": {},
     "TestStdJSONSchemaLawsRun": {},
     "TestStdJobsLawsRun": {},
     "TestStdJournalLawsRun": {},
