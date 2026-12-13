@@ -1,0 +1,436 @@
+import compiler/bindc
+import filepath
+import fs
+import fstest
+import hex
+import io
+import option
+import sha256
+import strings
+
+// bindFolder is the folder a module keeps its committed bindings in, beside
+// its sources (internal/stage0front.BindFolder).
+let bindFolder = "ergo.bind"
+
+// bindModuleLine prefixes the stamp naming the Go module a binding belongs
+// to (compiler/gobind.ModuleLine, spelled here so this command reads no Go
+// binding table).
+let bindModuleLine = "// ergo:module "
+
+let bindSubcommandUsage = "ergo bind binds Go or C packages: ergo bind go [-o DIR] PACKAGE... | ergo bind c [-o DIR] HEADER CONTRACT"
+
+let bindCUsage = "usage: ergo bind c [-o DIR] HEADER CONTRACT"
+
+// bindFlagError is an argument `ergo bind c` refuses: Usage asks for the
+// command's usage line (a missing value, a help request, the wrong number
+// of paths), else Option names the option the command does not take.
+type bindFlagError {
+	Usage  bool,
+	Option string,
+}
+
+// bindCArgs is what `ergo bind c` reads from its arguments.
+type bindCArgs {
+	Out      string,
+	Header   string,
+	Contract string,
+}
+
+// bindDest is the path of the checked binding, and the Go module path it is
+// stamped with ("" outside a module).
+type bindDest {
+	Path  string,
+	Stamp string,
+}
+
+// bindPathError is a failure to find, read or name the binding's path.
+type bindPathError {
+	Msg string,
+}
+
+// bindRootDir is the nearest folder at or above the work directory that
+// holds an ergo.mod, and whether one does.
+type bindRootDir {
+	Dir    string,
+	Module bool,
+}
+
+// RunBind runs `ergo bind`: `bind c` writes a C header's checked binding
+// with compiler/bindc. `bind go` reads the Go toolchain's package graph
+// (internal/gobind runs go list and go env), so it refuses until Go is
+// deleted.
+func RunBind(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	if args.Len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+		io.Stdout.Print(WorkspaceSubHelp("bind", "bind [-o DIR] PACKAGE...", "Generate foreign package bindings."))
+		return 0
+	}
+	if args.Len() == 0 || (args[0] != "c" && args[0] != "go") {
+		io.Stderr.Eprintln(bindSubcommandUsage)
+		return 2
+	}
+	if args[0] == "go" {
+		io.Stderr.Eprintln("ergo bind go needs a Go toolchain")
+		return 2
+	}
+	runBindC(args[1:args.Len()], workDir)
+}
+
+// runBindC is `ergo bind c [-o DIR] HEADER CONTRACT`: it writes the checked
+// Ergo binding to DIR/ergo.bind/<import path>/<base>.ergo with -o, else to
+// the module root's ergo.bind (the module path stamped after its header
+// line), and nothing outside it.
+func runBindC(args []string, workDir string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	let opts = parseBindCArgs(args) catch {
+	case bindFlagError as fe:
+		if fe.Usage {
+			io.Stderr.Eprintln(bindCUsage)
+		} else {
+			io.Stderr.Eprintln("unknown option " + fe.Option)
+		}
+		return 2
+	}
+	let headerSrc = readBindFile(opts.Header) catch {
+	case bindPathError as e:
+		io.Stderr.Eprintln("ergo bind c: " + e.Msg)
+		return 1
+	}
+	let contractSrc = readBindFile(opts.Contract) catch {
+	case bindPathError as e:
+		io.Stderr.Eprintln("ergo bind c: " + e.Msg)
+		return 1
+	}
+	let model = bindc.Parse(opts.Header, headerSrc) catch {
+	case bindc.ParseFailure as pf:
+		io.Stderr.Eprintln("ergo bind c: " + bindc.DiagnosticsString(pf.Diags))
+		return 1
+	}
+	let binding = bindc.Bind(model, headerSrc, contractSrc) catch {
+	case bindc.ContractFailure as cf:
+		io.Stderr.Eprintln("ergo bind c: " + cf.Msg)
+		return 1
+	case bindc.BindingFailure as bf:
+		io.Stderr.Eprintln("ergo bind c: " + bf.Msg)
+		return 1
+	}
+	let ergoText = bindc.ErgoText(binding) catch {
+	case bindc.BindingFailure as bf:
+		io.Stderr.Eprintln("ergo bind c: " + bf.Msg)
+		return 1
+	}
+	let importPath = bindc.StrText(binding.C.Strings, binding.C.GoImportPath)
+	let dest = bindErgoDest(opts.Out, workDir, importPath) catch {
+	case bindPathError as e:
+		io.Stderr.Eprintln("ergo bind c: " + e.Msg)
+		return 1
+	}
+	let mut ergoSrc = ergoText
+	if dest.Stamp != "" {
+		ergoSrc = insertBindModuleStamp(ergoSrc, dest.Stamp)
+	}
+	fs.Writes.MkdirAll(filepath.Dir(dest.Path)) catch {
+	case fs.Denied as e:
+		io.Stderr.Eprintln("ergo bind c: mkdir " + e.Path + ": permission denied")
+		return 1
+	case fs.Failed as e:
+		io.Stderr.Eprintln("ergo bind c: mkdir " + e.Path + ": " + e.Reason)
+		return 1
+	}
+	fs.Writes.WriteFile(dest.Path, ergoSrc) catch {
+	case fs.NotFound as e:
+		io.Stderr.Eprintln("ergo bind c: open " + e.Path + ": no such file or directory")
+		return 1
+	case fs.Denied as e:
+		io.Stderr.Eprintln("ergo bind c: open " + e.Path + ": permission denied")
+		return 1
+	case fs.Failed as e:
+		io.Stderr.Eprintln("ergo bind c: open " + e.Path + ": " + e.Reason)
+		return 1
+	}
+	0
+}
+
+// parseBindCArgs reads -o DIR (also -o=DIR, --o DIR, --o=DIR) and the HEADER
+// and CONTRACT paths, as Go's flag package reads them: flag parsing stops at
+// the first path, and -- ends the flags.
+func parseBindCArgs(args []string) bindCArgs fails bindFlagError {
+	let mut out = ""
+	let mut paths = []string{}
+	let mut flags = true
+	let mut i = 0
+	for i < args.Len() {
+		let a = args[i]
+		if flags && a == "--" {
+			flags = false
+			i = i + 1
+			continue
+		}
+		if flags && strings.HasPrefix(a, "-") && a != "-" {
+			let body = strings.TrimLeft(a, "-")
+			let eq = strings.Index(body, "=")
+			let name = if eq >= 0 { strings.Slice(body, 0, eq) } else { body }
+			if name == "h" || name == "help" {
+				return bindFlagError{Usage: true, Option: ""}
+			}
+			if name != "o" {
+				return bindFlagError{Usage: false, Option: "-" + name}
+			}
+			if eq >= 0 {
+				out = strings.Slice(body, eq+1, body.Len())
+				i = i + 1
+			} else if i+1 >= args.Len() {
+				return bindFlagError{Usage: true, Option: ""}
+			} else {
+				out = args[i+1]
+				i = i + 2
+			}
+			continue
+		}
+		paths = paths.Append(a)
+		flags = false
+		i = i + 1
+	}
+	if paths.Len() != 2 {
+		return bindFlagError{Usage: true, Option: ""}
+	}
+	bindCArgs{Out: out, Header: paths[0], Contract: paths[1]}
+}
+
+// readBindFile reads a path of the binding, naming the failure as stage 0's
+// os.ReadFile names it.
+func readBindFile(path string) string fails bindPathError needs fs.Files {
+	fs.Files.ReadFile(path) catch {
+	case fs.NotFound:
+		return bindPathError{Msg: "open " + path + ": no such file or directory"}
+	case fs.Denied:
+		return bindPathError{Msg: "open " + path + ": permission denied"}
+	case fs.Failed as e:
+		return bindPathError{Msg: "open " + path + ": " + e.Reason}
+	}
+}
+
+// bindErgoDest is where the checked binding of importPath goes: under -o it
+// is DIR/ergo.bind/<import path>/<base>.ergo; without it, the module root's
+// (or the work directory's), stamped with the module path a module's go.mod
+// declares.
+func bindErgoDest(out string, workDir string, importPath string) bindDest fails bindPathError needs fs.Files {
+	let rel = filepath.Join([]string{bindFolder, importPath, filepath.Base(importPath) + ".ergo"})
+	if out != "" {
+		return bindDest{Path: filepath.Join([]string{out, rel}), Stamp: ""}
+	}
+	let root = bindModuleRoot(filepath.Clean(workDir), workDir)
+	if !root.Module {
+		return bindDest{Path: filepath.Join([]string{workDir, rel}), Stamp: ""}
+	}
+	let goModPath = filepath.Join([]string{root.Dir, "go.mod"})
+	let modText = fs.Files.ReadFile(goModPath) catch {
+	case fs.NotFound:
+		return bindPathError{Msg: "the module at " + root.Dir + " has no go.mod beside ergo.mod; run go mod init there, then go get each Go module it binds (docs/spec/interop.md, Go modules)"}
+	case fs.Denied | fs.Failed:
+		return bindPathError{Msg: "cannot read " + goModPath}
+	}
+	let modPath = match goModModulePath(modText) {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		return bindPathError{Msg: goModPath + " has no module directive"}
+	}
+	bindDest{Path: filepath.Join([]string{root.Dir, rel}), Stamp: modPath}
+}
+
+// bindModuleRoot is the module root of workDir: the nearest folder at or
+// above it holding an ergo.mod, else workDir itself.
+func bindModuleRoot(dir string, workDir string) bindRootDir needs fs.Files {
+	if fileExists(filepath.Join([]string{dir, "ergo.mod"})) {
+		return bindRootDir{Dir: dir, Module: true}
+	}
+	let parent = filepath.Dir(dir)
+	if parent == dir {
+		return bindRootDir{Dir: workDir, Module: false}
+	}
+	bindModuleRoot(parent, workDir)
+}
+
+// fileExists reports whether a path exists, directory or file.
+func fileExists(path string) bool needs fs.Files {
+	fs.Files.Stat(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}
+
+// goModModulePath is the `module <path>` directive of a go.mod.
+func goModModulePath(text string) option.Option[string] {
+	for line in strings.Split(text, "\n") {
+		let trimmed = strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "module ") {
+			let fields = strings.Fields(strings.TrimPrefix(trimmed, "module "))
+			if fields.Len() > 0 {
+				return option.Some[string]{Value: strings.TrimSuffix(strings.TrimPrefix(fields[0], "\""), "\"")}
+			}
+		}
+	}
+	option.None
+}
+
+// insertBindModuleStamp puts the module stamp right after the first
+// `// ergo:bind c` line, where the stale-binding check reads it (stage 0's
+// insertCBindModuleStamp).
+func insertBindModuleStamp(src string, modPath string) string {
+	let stamp = bindModuleLine + modPath
+	let mut out = []string{}
+	let mut inserted = false
+	for line in strings.Split(src, "\n") {
+		out = out.Append(line)
+		if !inserted && strings.HasPrefix(line, "// ergo:bind c ") {
+			out = out.Append(stamp)
+			inserted = true
+		}
+	}
+	if !inserted {
+		return stamp + "\n" + src
+	}
+	strings.Join(out, "\n")
+}
+
+// bindFixtureHeader is the three-function header of BindCWritesTheBinding: an
+// ABI function, a status function and a void function.
+let bindFixtureHeader = "#ifndef T_H\n#define T_H\n#include <stdint.h>\n#define T_ABI_VERSION 2\n#define T_OK 0\n#define T_BAD 1\ntypedef int32_t t_status;\nuint32_t t_abi(void);\nt_status t_ping(uint32_t n);\nvoid t_reset(void);\n#endif\n"
+
+// bindFixtureContract is the contract of bindFixtureHeader, whose skips are
+// skipsJSON.
+func bindFixtureContract(headerSHA string, skipsJSON string) string {
+	"{\"header\":\"t.h\",\"header_sha256\":\"" + headerSHA + "\",\"go\":{\"package\":\"tlib\",\"import_path\":\"example.com/tlib\"},\"prefixes\":{\"function\":\"t_\",\"macro\":\"T_\",\"type\":\"t_\"},\"status\":{\"type\":\"t_status\",\"macro_prefix\":\"T_\",\"success\":\"T_OK\",\"exclude\":[]},\"abi\":{\"function\":\"t_abi\",\"macro\":\"T_ABI_VERSION\"},\"handles\":[],\"autofill\":[],\"buffers\":{\"length_names\":[],\"byte_length_names\":[],\"capacity_names\":[],\"count_names\":[],\"out_prefix\":\"out_\"},\"callbacks\":[],\"exceptions\":[],\"skips\":" + skipsJSON + "}"
+}
+
+// BindCWritesTheBinding drives `ergo bind c` through Dispatch: the binding
+// written under -o is what bindc.Bind renders, a contract naming a function
+// the header lacks exits 1 with its failure text, and `bind go` still
+// refuses, naming the toolchain.
+test BindCWritesTheBinding {
+	let headerSHA = hex.Encode(sha256.Sum(bindFixtureHeader))
+	let contract = bindFixtureContract(headerSHA, "[]")
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/ws/t.h", bindFixtureHeader) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/ws/t.contract", contract) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let model = bindc.Parse("/ws/t.h", bindFixtureHeader) catch {
+	case bindc.ParseFailure:
+		assert false
+		return
+	}
+	let binding = bindc.Bind(model, bindFixtureHeader, contract) catch {
+	case bindc.ContractFailure, bindc.BindingFailure:
+		assert false
+		return
+	}
+	let want = bindc.ErgoText(binding) catch {
+	case bindc.BindingFailure:
+		assert false
+		return
+	}
+
+	let rec = io.NewRecorder()
+	let code = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: rec,
+		io.Stderr: rec,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"bind", "c", "-o", "/out", "/ws/t.h", "/ws/t.contract"}, "/ws", []string{})
+	}
+	assert code == 0
+	assert rec.Text() == ""
+	let got = mem.ReadFile("/out/ergo.bind/example.com/tlib/tlib.ergo") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	assert got == want
+
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/ws/go.mod", "module example.com/app\n\ngo 1.25.0\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let recDefault = io.NewRecorder()
+	let codeDefault = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recDefault,
+		io.Stderr: recDefault,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"bind", "c", "/ws/t.h", "/ws/t.contract"}, "/ws", []string{})
+	}
+	assert codeDefault == 0
+	assert recDefault.Text() == ""
+	let gotDefault = mem.ReadFile("/ws/ergo.bind/example.com/tlib/tlib.ergo") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let stamped = strings.Split(gotDefault, "\n")
+	assert stamped.Len() > 2
+	assert stamped[0] == "// Code generated by ergo bind c (internal/bindc); DO NOT EDIT."
+	assert strings.HasPrefix(stamped[1], "// ergo:bind c example.com/tlib ")
+	assert stamped[2] == "// ergo:module example.com/app"
+	let mut unstamped = []string{}
+	let mut li = 0
+	for line in stamped {
+		if li != 2 {
+			unstamped = unstamped.Append(line)
+		}
+		li = li + 1
+	}
+	assert strings.Join(unstamped, "\n") == want
+
+	mem.WriteFile("/ws/bad.contract", bindFixtureContract(headerSHA, "[{\"name\":\"t_missing\",\"why\":\"the header lacks it\"}]")) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let recBad = io.NewRecorder()
+	let codeBad = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recBad,
+		io.Stderr: recBad,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"bind", "c", "-o", "/outbad", "/ws/t.h", "/ws/bad.contract"}, "/ws", []string{})
+	}
+	assert codeBad == 1
+	assert strings.Contains(recBad.Text(), "skips: t_missing is not a function or a constant of the header")
+
+	let recGo = io.NewRecorder()
+	let codeGo = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recGo,
+		io.Stderr: recGo,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"bind", "go", "fmt"}, "/ws", []string{})
+	}
+	assert codeGo == 2
+	assert strings.Contains(recGo.Text(), "ergo bind go needs a Go toolchain")
+}
