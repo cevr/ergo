@@ -92,7 +92,7 @@ func equationProgram(pb mut Pb, root string, entry string) mir.Program fails Ref
 	try drain(pb)
 	let inits = try initFuncs(pb)
 	try dropUncalled(pb)
-	mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
+	finishProgram(pb, e, inits)
 }
 
 // equationFunc lowers the rewrite law fn of package pkg at targs as a
