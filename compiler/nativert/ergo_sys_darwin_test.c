@@ -23,9 +23,12 @@
    throughout. Boundedness is by count, never time: the sleeper
    thread's completion is polled for at most TEST_C_POLLS yields
    (waking periodically), and the EFAULT counter exposed by
-   ergo_sys_darwin.c is read before/after - its delta must stay at
-   the small bound the wait enforces (3 retries, the 4th EFAULT
-   returns as a spurious wake). The raw priming calls are printed,
+   ergo_sys_darwin.c is read before/after. With the test hook
+   (ERGO_FUTEX_TEST_HOOK, set only on this test's compile line)
+   returning EFAULT without end, the wait must stop after exactly
+   4 calls - 3 retries, the 4th EFAULT returns as a spurious wake -
+   read back from the hook's count and the counter's delta. The
+   raw priming calls are printed,
    not asserted: whether the kernel's compare path answers EFAULT
    that day is the transient the header documents, not ours. */
 #define _GNU_SOURCE
@@ -215,6 +218,25 @@ static void test_b(void) {
    EFAULT early return its wait retries or returns on. */
 extern _Atomic uint64_t ergo_sys_futex_efaults;
 
+/* The test-only fault seam (defined in ergo_sys_darwin.c only under
+   ERGO_FUTEX_TEST_HOOK, which the Makefile sets on this test's own
+   compile line): c_efault_always makes the wait's kernel call fail
+   EFAULT without end, so the wait's own bound must stop it - after
+   exactly 4 calls (3 retries + the returning EFAULT), read back
+   below from this counter and from ergo_sys_futex_efaults. No time. */
+#if defined(ERGO_FUTEX_TEST_HOOK)
+extern int (*ergo_sys_futex_test_wait_hook)(_Atomic uint32_t *addr, uint32_t expected);
+#endif
+static uint64_t c_hook_calls;
+
+static int c_efault_always(_Atomic uint32_t *addr, uint32_t expected) {
+    (void)addr;
+    (void)expected;
+    c_hook_calls++;
+    errno = EFAULT;
+    return -1;
+}
+
 static _Atomic uint32_t c_word = 7u;
 static _Atomic int c_done;
 static int64_t c_rc;
@@ -246,6 +268,10 @@ static void test_c(void) {
         return;
     }
     uint64_t before = atomic_load_explicit(&ergo_sys_futex_efaults, memory_order_seq_cst);
+    c_hook_calls = 0;
+#if defined(ERGO_FUTEX_TEST_HOOK)
+    ergo_sys_futex_test_wait_hook = c_efault_always;
+#endif
     atomic_store_explicit(&c_done, 0, memory_order_relaxed);
     c_rc = -1;
     pthread_t th;
@@ -266,22 +292,38 @@ static void test_c(void) {
         (void)sched_yield();
     }
     if (!done) {
-        fprintf(stderr, "futex_test C: SPIN: wait did not return within %d polls (unbounded EFAULT retry?)\n", TEST_C_POLLS);
+        fprintf(stderr, "futex_test C: SPIN: wait did not return within %d polls (hook calls so far %llu; unbounded EFAULT retry?)\n", TEST_C_POLLS, (unsigned long long)c_hook_calls);
         failures++;
         _exit(1);
     }
     (void)pthread_join(th, NULL);
+#if defined(ERGO_FUTEX_TEST_HOOK)
+    ergo_sys_futex_test_wait_hook = NULL;
+#endif
     uint64_t delta = atomic_load_explicit(&ergo_sys_futex_efaults, memory_order_seq_cst) - before;
     if (c_rc != 0) {
-        fprintf(stderr, "futex_test C: rc=%lld, want 0 (woken, or spurious after the EFAULT bound)\n", (long long)c_rc);
+        fprintf(stderr, "futex_test C: rc=%lld, want 0 (spurious wake at the EFAULT bound)\n", (long long)c_rc);
         failures++;
     }
+#if defined(ERGO_FUTEX_TEST_HOOK)
+    /* Endless EFAULT through the hook: the wait must stop after
+       exactly TEST_C_EFAULT_MAX calls (3 retries + the return). */
+    if (c_hook_calls != (uint64_t)TEST_C_EFAULT_MAX) {
+        fprintf(stderr, "futex_test C: hook calls=%llu, want exactly %d\n", (unsigned long long)c_hook_calls, TEST_C_EFAULT_MAX);
+        failures++;
+    }
+    if (delta != (uint64_t)TEST_C_EFAULT_MAX) {
+        fprintf(stderr, "futex_test C: EFAULT counter delta=%llu, want exactly %d\n", (unsigned long long)delta, TEST_C_EFAULT_MAX);
+        failures++;
+    }
+#else
     if (delta > (uint64_t)TEST_C_EFAULT_MAX) {
         fprintf(stderr, "futex_test C: EFAULT counter delta=%llu past bound %d\n", (unsigned long long)delta, TEST_C_EFAULT_MAX);
         failures++;
     }
+#endif
     if (failures == 0) {
-        printf("futex_test C: matched wait after priming returned, EFAULT delta=%llu (bound %d)\n", (unsigned long long)delta, TEST_C_EFAULT_MAX);
+        printf("futex_test C: endless EFAULT stopped at the bound: hook calls=%llu counter delta=%llu (bound %d)\n", (unsigned long long)c_hook_calls, (unsigned long long)delta, TEST_C_EFAULT_MAX);
     }
 }
 

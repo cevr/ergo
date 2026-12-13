@@ -131,6 +131,16 @@ _Noreturn void ergo_sys_exit(int32_t code) {
    delta across one wait). */
 _Atomic uint64_t ergo_sys_futex_efaults;
 
+#if defined(ERGO_FUTEX_TEST_HOOK)
+/* Test-only fault seam (ergo_sys_darwin_test.c's test C): when a test
+   sets this, it replaces the kernel wait entirely - it returns as
+   the kernel would (rc >= 0, or -1 with errno set) without sleeping.
+   The Makefile defines ERGO_FUTEX_TEST_HOOK only for the futex
+   test's own compile line, so product and hosted objects carry
+   neither this symbol nor the branch (nm shows both). */
+int (*ergo_sys_futex_test_wait_hook)(_Atomic uint32_t *addr, uint32_t expected);
+#endif
+
 enum {
     /* EFAULT retries per wait before it returns as a spurious wake
        (0). The header names EFAULT a transient copyin failure (its
@@ -154,7 +164,16 @@ int64_t ergo_sys_futex_wait(_Atomic uint32_t *addr, uint32_t expected) {
     uint32_t efaults = 0;
     for (;;) {
         errno = 0;
-        int rc = os_sync_wait_on_address((void *)addr, expected, sizeof(uint32_t), OS_SYNC_WAIT_ON_ADDRESS_NONE);
+        int rc;
+#if defined(ERGO_FUTEX_TEST_HOOK)
+        if (ergo_sys_futex_test_wait_hook != NULL) {
+            rc = ergo_sys_futex_test_wait_hook(addr, expected);
+        } else {
+            rc = os_sync_wait_on_address((void *)addr, expected, sizeof(uint32_t), OS_SYNC_WAIT_ON_ADDRESS_NONE);
+        }
+#else
+        rc = os_sync_wait_on_address((void *)addr, expected, sizeof(uint32_t), OS_SYNC_WAIT_ON_ADDRESS_NONE);
+#endif
         if (rc >= 0) {
             return 0;
         }
