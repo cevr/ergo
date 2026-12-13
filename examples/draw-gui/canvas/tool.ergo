@@ -19,6 +19,19 @@ func World(v View, s Point) Point { Bound(Point{X: s.X*100/v.Zoom + v.Pan.X, Y: 
 // ScreenOf is the screen point of world point w.
 func ScreenOf(v View, w Point) Point { Point{X: (w.X - v.Pan.X) * v.Zoom / 100, Y: (w.Y - v.Pan.Y) * v.Zoom / 100} }
 
+// WorldUndoesScreenOf: the world point under a screen point is the
+// world point whose screen point it is, at every offered zoom, for
+// points a multiple of four from the pan (so every offered zoom maps
+// them exactly).
+law WorldUndoesScreenOf(world Point, pan Point, zoomPick int) {
+	let zoom = []int{25, 50, 100, 200, 400}[((zoomPick%5)+5)%5]
+	let at = Point{X: ((pan.X%2000)+2000)%2000 - 1000, Y: ((pan.Y%2000)+2000)%2000 - 1000}
+	let w = Point{X: at.X + 4*(((world.X%501)+501)%501-250), Y: at.Y + 4*(((world.Y%501)+501)%501-250)}
+	let v = View{Pan: at, Zoom: zoom}
+	let doubled = View{Pan: at, Zoom: 200}
+	World(v, ScreenOf(v, w)) == w && World(doubled, ScreenOf(doubled, w)) == w
+}
+
 // Kind is the tool a press uses.
 type Kind = PenTool{} | RectTool{} | EllipseTool{} | LineTool{} | SelectTool{}
 

@@ -185,7 +185,7 @@
       "to": "if Overlaps(on, screen) || on.Lo.X < 0 {",
       "rule": "A frame's paint list holds only what the screen shows.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples:draw-gui law canvas.FrameShowsOnlyOnScreen"
       ]
     },
     {
@@ -218,7 +218,7 @@
       "to": "if p.Id < 1 {",
       "rule": "A picture's text names each shape once.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples:draw-gui law canvas.ParseRejectsARepeatedId"
       ]
     },
     {
@@ -229,7 +229,7 @@
       "to": "X: s.X*v.Zoom/100 + v.Pan.X",
       "rule": "A press lands on the world point the frame shows under it.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples:draw-gui law canvas.WorldUndoesScreenOf"
       ]
     },
     {

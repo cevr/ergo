@@ -24,6 +24,38 @@ func Frame(s State) []string {
 	out
 }
 
+// FrameShowsOnlyOnScreen: the frame's paint lines are exactly, in
+// paint order, the lines of the shapes whose screen box overlaps the
+// screen, at any pan and any offered zoom. The probes are one shape
+// wholly left of the screen and one at its corner, so the law holds
+// even when the drawn shapes are all on screen.
+law FrameShowsOnlyOnScreen(shapes []Shape, layers []int, pan Point, zoomPick int) {
+	let base = picture(shapes, layers)
+	let at = Point{X: ((pan.X%400)+400)%400 - 200, Y: ((pan.Y%400)+400)%400 - 200}
+	let zoom = []int{25, 50, 100, 200, 400}[((zoomPick%5)+5)%5]
+	let view = View{Pan: at, Zoom: zoom}
+	let (offLeft, _) = Add(base, 0, Rect{At: Point{X: at.X - 1000, Y: at.Y}, W: 10, H: 10})
+	let (pic, _) = Add(offLeft, 0, Rect{At: at, W: 10, H: 10})
+	let state = Idle{C: Canvas{Pic: pic, View: view, Tool: PenTool, Layer: 0, Selected: []int{}}}
+	Frame(state) == frameWant(state)
+}
+
+// frameWant is the frame the paint rule describes: the status line,
+// then one line for each shape the screen shows, in paint order.
+func frameWant(s State) []string {
+	let c = CanvasOf(s)
+	let mut out = []string{Status(s)}
+	let window = Box{Lo: Point{X: 0, Y: 0}, Hi: Screen}
+	for p in Order(c.Pic) {
+		let b = BoxOf(p.Shape)
+		let box = BoxBetween(ScreenOf(c.View, b.Lo), ScreenOf(c.View, b.Hi))
+		if Overlaps(box, window) {
+			out = out.Append(Paint(c.View, p))
+		}
+	}
+	out
+}
+
 // Paint is the paint list's line of one shape, in screen units.
 func Paint(v View, p Placed) string {
 	let head = "\(p.Id) L\(p.Layer) "
