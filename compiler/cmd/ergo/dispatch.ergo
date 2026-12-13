@@ -373,6 +373,9 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 	if first == "version" {
 		return runVersion(args[1:args.Len()])
 	}
+	if first == "bind" {
+		return RunBind(args[1:args.Len()], workDir)
+	}
 	if first == "work" {
 		return RunWork(args[1:args.Len()], workDir, tooling.Self.Exe)
 	}
