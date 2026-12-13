@@ -377,11 +377,17 @@ github.com/cevr/ergo/runtime/v1.HostRoot.Name	c	ergo_root_name	h	string
 github.com/cevr/ergo/runtime/v1.HostRoot.ReadFile	fs	rootReadFile
 github.com/cevr/ergo/runtime/v1.HostRoot.ReadDir	fs	rootReadDir
 github.com/cevr/ergo/runtime/v1.HostRoot.Stat	fs	rootStat
+github.com/cevr/ergo/runtime/v1.HostRoot.Lstat	fs	rootLstat
+github.com/cevr/ergo/runtime/v1.HostRoot.Remove	fs	rootRemove
+github.com/cevr/ergo/runtime/v1.HostRoot.RemoveAll	fs	rootRemoveAll
 github.com/cevr/ergo/runtime/v1.FSOpenRoot	fs	openRootHost	acquire ergo_root_close
 github.com/cevr/ergo/runtime/v1.FSHostOpenRoot	c	ergo_root_open	string	h,int,string
 github.com/cevr/ergo/runtime/v1.FSHostRootReadFile	c	ergo_root_read_file	h,string	string,int,string
 github.com/cevr/ergo/runtime/v1.FSHostRootReadDir	c	ergo_root_read_dir	h,string	[]string,int,string
 github.com/cevr/ergo/runtime/v1.FSHostRootStat	c	ergo_root_stat	h,string	int,int,int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootLstat	c	ergo_root_lstat	h,string	int,int,int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootRemove	c	ergo_root_remove	h,string	int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootRemoveAll	c	ergo_root_remove_all	h,string	int,string
 github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot	c	ergo_root_open_root	h,string	h,int,string
 github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc	dieBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc	refuseBody
