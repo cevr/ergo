@@ -326,14 +326,14 @@ test-free-darwin: $(DARWIN_SCHED_SRCS) scope.c sched_test.c io_test.c scope_test
 	./heap_test_darwin_bin
 	rm -f heap_test_darwin_bin
 
-# The host primitives (HOST-EXTERNS-NATIVE): std os's, io's and fs's host
+# The host primitives (HOST-EXTERNS-NATIVE): std os's, io's, fs's and net's host
 # bodies' C half, over direct system calls; host_test.c gives the
 # arguments and environment it reads through ergo_rt_init. std signal's
 # watch in ergo_os.c offers to a queue (ergo_queue.c), drops it
 # (ergo_desc.c) and ends on a defect (ergo_task.c); those need ergo_ref.c,
 # ergo_map.c and ergo_std.c. No scheduler: the watch's forwarder is a
 # thread of its own.
-HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c ergo_exec.c ergo_queue.c ergo_desc.c ergo_task.c ergo_ref.c ergo_map.c ergo_std.c
+HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c ergo_exec.c ergo_net.c ergo_queue.c ergo_desc.c ergo_task.c ergo_ref.c ergo_map.c ergo_std.c
 
 .PHONY: test-host
 

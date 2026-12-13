@@ -5,7 +5,8 @@ computation	47
 # host 123 -> 125: fs.rawRootRemove and fs.rawRootRemoveAll (STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT): Root removal below the root's descriptor (unlinkat; Go's removeAllFrom), a host capability no Ergo body can express without descriptor-relative primitives; the Go route twins of native rows, deleted with the Go route (NB-7b).
 host	125
 # host 123 -> 124: os/host.rawStatfs (STD-OS-HOST-PAGESIZE-GETWD-STATFS-HAVE-NATIVE-ROWS) replaces std/os/host's import-go call of hostfs.Statfs, which the ledger never counted, and adds no reach into the runtime: the one statfs primitive on both routes, the Go route twin of its native c row, deleted with the Go route (NB-7b).
-host	124
+# host 124 -> 135: net.raw{Socket,Setsockopt,Bind,Listen,Accept,Connect,Read,Write,Close,Sockname,Peername} (STD-NET-TCP-LISTEN-AND-DIAL-HAVE-NATIVE-ROWS): one system call each, the Go route twins of ergo_net.c's c rows under std net's native TCP bodies, so the law TCPBodiesCarryBytesAsGo runs on stage 0's route; deleted with the Go route (NB-7b).
+host	135
 language	12
 library	76
 oracle	23

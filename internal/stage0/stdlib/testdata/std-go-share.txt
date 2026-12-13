@@ -333,6 +333,17 @@ net	hostDial	host
 net	hostDialUnix	host
 net	hostListen	host
 net	hostListenUnix	host
+net	rawAccept	host
+net	rawBind	host
+net	rawClose	host
+net	rawConnect	host
+net	rawListen	host
+net	rawPeername	host
+net	rawRead	host
+net	rawSetsockopt	host
+net	rawSocket	host
+net	rawSockname	host
+net	rawWrite	host
 net	loopbackAddress	computation	NET-LOOPBACK: IP loopback classification in runtime/v1/net
 nettest	PipeNet	type
 nettest	newPipeNet	provider
