@@ -168,3 +168,71 @@ law FixtureWithStdRunsAmbientAssert(tag string) {
 	}
 	ovSum.Passed == 1 && ovSum.Failed == 0 && ovSum.Refused == 0 && ovSum.Disagree == 0
 }
+
+// ContextBoundGenericAndMemberLawsRun: a generic rewrite law and a member
+// law of an operation type whose bodies bind, in a with of their own, the
+// capability they read need no capability (footprint.Needs) and run to a
+// verdict: the generic law at int and the member law once per provider,
+// each holding. Kills nb2-laws-generic-context-law-skipped and
+// nb2-laws-member-context-law-skipped (each refuses by the exercised caps
+// instead of the needed ones, so the law gets no verdict).
+test ContextBoundGenericAndMemberLawsRun {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let src = strings.Join([]string{
+		"type Tally {",
+		"	Count() int,",
+		"}",
+		"",
+		"type One {} implements Tally",
+		"",
+		"func Count(_ One) int { 1 }",
+		"",
+		"func idOf[T](x T) T { x }",
+		"",
+		"type Meter {",
+		"	Get() int,",
+		"",
+		"	law TallyBound() { with context { Tally: One } { Tally.Count() == 1 } },",
+		"}",
+		"",
+		"type Good {} implements Meter",
+		"",
+		"func Get(_ Good) int { 1 }",
+		"",
+		"law IdOfUnderTally[A comparable](x A) { with context { Tally: One } { if Tally.Count() == 1 { idOf(x) } else { x } } } == { x }",
+	}, "\n") + "\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			assert false
+			return
+		}
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	let mut generic = false
+	let mut member = false
+	for r in sum.Results {
+		if r.Name == "IdOfUnderTally" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			generic = true
+		}
+		if r.Label == "law Meter.TallyBound for Good" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			member = true
+		}
+	}
+	assert generic && member
+}
