@@ -1,9 +1,10 @@
 # Maximum std-go-share.txt rows per class (TestStdGoShareOnlyFalls); sorted by class, counts only fall.
-computation	46
+computation	47
 # host 113 -> 117 in Landing 503: fs.raw{Link,Exchange} (STD-FS-LINK-AND-EXCHANGE-HAVE-NATIVE-ROWS), fs.rawOwnership4 (STD-FS-OWNERSHIP-HAS-A-NATIVE-ROW) and os.hostNumCPU (STD-OS-NUM-CPU-REPLACES-IMPORT-GO-RUNTIME): each the Go route twin of a native row, deleted with the Go route (NB-7b).
-host	117
+# host 117 -> 123, computation 46 -> 47, type 128 -> 129: exec's Running as a native handle (NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE): the Go-route twins of its native c rows (rawStart, rawNext, rawUnread, rawReader, rawWriteStdin, rawCloseStdin, rawReplay) and the reader view's type, deleted with the Go route (NB-7b).
+host	123
 language	12
 library	76
 oracle	23
 provider	108
-type	128
+type	129

@@ -550,7 +550,8 @@ func oracleRunning(t *testing.T, task *rt.Task) {
 		}
 		return 0
 	}
-	var cur, rd *Running
+	var cur *Running
+	var rd *RunningReader
 	stdin := func(kind, e int, name, reason string) {
 		if kind == 9 && (reason == "process has no writable stdin pipe" || reason == "process has no open stdin pipe") {
 			kind, reason = 1, ""
@@ -571,7 +572,7 @@ func oracleRunning(t *testing.T, task *rt.Task) {
 		case "start":
 			grace, _ := strconv.ParseInt(a[2], 10, 64)
 			r, kind, e, which, reason := ExecHostStart(task, a[0], a[1] == "1", time.Duration(grace), a[3])
-			cur, rd = r, r
+			cur, rd = r, (*RunningReader)(r)
 			for n := syscall.Errno(1); kind == 9 && n < 134; n++ {
 				if n.Error() == reason {
 					kind, e, reason = 4, int(n), ""
@@ -587,7 +588,7 @@ func oracleRunning(t *testing.T, task *rt.Task) {
 			}
 			status, _ := strconv.Atoi(a[0])
 			cur = ExecHostReplay(texts, errs, status, a[1] == "1")
-			rd = cur
+			rd = (*RunningReader)(cur)
 			fmt.Printf("R\n")
 		case "reader":
 			rd = ExecHostRunningReader(cur)

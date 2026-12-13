@@ -133,6 +133,15 @@ exec	rawReplace	host
 exec	rawRunIn	host
 exec	rawSpawn	host
 exec	rawWait	host
+# exec.Running as a native handle (NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE): each row below is the Go-route twin of a native c row of std/native.externs (the C primitive in compiler/nativert ergo_exec.c), forwarding to a Go body that already existed under another name; NB-7b deletes them with the Go route.
+exec	rawStart	host
+exec	rawNext	host
+exec	rawUnread	host
+exec	rawReader	host
+exec	rawWriteStdin	host
+exec	rawCloseStdin	host
+exec	rawReplay	computation	R2 (np4f-plan §8.4): ExecHostReplay is ExecReplay (exec.replay's body) over texts and stream words, the Go twin of ergo_exec_replay
+exec	reader	type
 exec	replay	computation	R2 (np4f-plan §8.4): it builds the runtime's Running (a replay process, channels and a filler goroutine), provider code
 exec	waitFor	provider
 explore	Replay	provider
