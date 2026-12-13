@@ -307,7 +307,10 @@ DARWIN_FREE_SRCS = $(filter-out ergo_mem.c,$(FREE_SRCS))
 DARWIN_SCHED_SRCS = $(DARWIN_FREE_SRCS) fiber.c sched.c io_darwin_kqueue.c io_fake.c
 DARWIN_TEST = $(CC) $(CFLAGS) $(DARWIN_FREE_FLAGS) -pthread
 
-test-free-darwin: $(DARWIN_SCHED_SRCS) scope.c sched_test.c io_test.c scope_test.c heap_test.c $(SCHED_HDRS) $(SCOPE_HDRS)
+test-free-darwin: $(DARWIN_SCHED_SRCS) scope.c sched_test.c io_test.c scope_test.c heap_test.c ergo_sys_darwin_test.c ergo_sys_darwin.c $(SCHED_HDRS) $(SCOPE_HDRS)
+	$(DARWIN_TEST) ergo_sys_darwin_test.c ergo_sys_darwin.c -o ergo_sys_darwin_test_bin
+	./ergo_sys_darwin_test_bin
+	rm -f ergo_sys_darwin_test_bin
 	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) sched_test.c -o sched_test_darwin_bin
 	./sched_test_darwin_bin
 	rm -f sched_test_darwin_bin
