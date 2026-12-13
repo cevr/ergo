@@ -470,5 +470,8 @@ github.com/cevr/ergo/runtime/v1/rpc.RPCParse	rpc	parseBody
 github.com/cevr/ergo/runtime/v1.ExploreReplay	explore	replayBody
 github.com/cevr/ergo/runtime/v1.FS	embed	tree
 github.com/cevr/ergo/runtime/v1.NewEmptyFS	embed	newEmpty
+github.com/cevr/ergo/runtime/v1.ActorNoTimer	actor	noTimerBody
+github.com/cevr/ergo/runtime/v1.ActorHoldPin	actor	pinBody
+github.com/cevr/ergo/runtime/v1.ActorHoldDepth	actor	holdDepthBody
 github.com/cevr/ergo/runtime/v1.HookAt	testing	atBody
 github.com/cevr/ergo/runtime/v1.HookPoint	testing	pointBody

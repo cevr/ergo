@@ -43,6 +43,8 @@ actor	pin	provider
 actor	recovering	provider
 actor	shown	provider
 actor	start	provider
+actor	wideGet	provider
+actor	widePush	provider
 arena	stored	type
 arena	takeValue	language	PRIM
 atomic	Bool	type
