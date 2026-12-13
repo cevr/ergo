@@ -36,6 +36,78 @@
       "killers": [
         "std/net:law:LoopbackAddressAgreesWithGo"
       ]
+    },
+    {
+      "name": "net-tcp-listen-accept-returns-the-listener-fd",
+      "origin": "wf10 STD-NET-TCP-LISTEN-AND-DIAL-HAVE-NATIVE-ROWS r1",
+      "file": "std/net/native.ergo",
+      "decl": "acceptVia",
+      "from": "\tconnOf(fd, o)",
+      "to": "\tconnOf(l.fd, o)",
+      "rule": "Accept gives the accepted connection's socket, not the listener's.",
+      "killers": [
+        "std/net:law:TCPBodiesCarryBytesAsGo"
+      ]
+    },
+    {
+      "name": "net-tcp-listen-wildcard-binds-ipv4",
+      "origin": "wf10 STD-NET-TCP-LISTEN-AND-DIAL-HAVE-NATIVE-ROWS r1",
+      "file": "std/net/native.ergo",
+      "decl": "listenOn",
+      "from": "\tlet wild = unspecified(e.ip)",
+      "to": "\tlet wild = false",
+      "rule": "An unspecified address is Go's dual-stack [::], not an IPv4 socket on 0.0.0.0.",
+      "killers": [
+        "std/net:law:TCPBodiesCarryBytesAsGo"
+      ]
+    },
+    {
+      "name": "net-tcp-listen-split-allows-colons-in-a-bare-host",
+      "origin": "wf10 STD-NET-TCP-LISTEN-AND-DIAL-HAVE-NATIVE-ROWS r1",
+      "file": "std/net/native.ergo",
+      "decl": "splitHostPort",
+      "from": "\t\tif strings.IndexByte(host, byte(':')) >= 0 {",
+      "to": "\t\tif false {",
+      "rule": "An unbracketed host with a colon is Go's 'too many colons in address'.",
+      "killers": [
+        "std/net:law:TCPBodiesCarryBytesAsGo"
+      ]
+    },
+    {
+      "name": "net-tcp-listen-port-not-range-checked",
+      "origin": "wf10 STD-NET-TCP-LISTEN-AND-DIAL-HAVE-NATIVE-ROWS r1",
+      "file": "std/net/native.ergo",
+      "decl": "lookupPort",
+      "from": "\tif port < 0 || port > 65535 {",
+      "to": "\tif port < 0 {",
+      "rule": "A port past 65535 is Go's 'invalid port', never bound.",
+      "killers": [
+        "std/net:law:TCPBodiesCarryBytesAsGo"
+      ]
+    },
+    {
+      "name": "net-tcp-listen-dial-reason-drops-the-call",
+      "origin": "wf10 STD-NET-TCP-LISTEN-AND-DIAL-HAVE-NATIVE-ROWS r1",
+      "file": "std/net/native.ergo",
+      "decl": "dialVia",
+      "from": "\t\t\tfirst = step + \": \" + os.ErrnoText(errno)",
+      "to": "\t\t\tfirst = os.ErrnoText(errno)",
+      "rule": "A failed dial's reason names the system call, as Go's os.SyscallError: 'connect: connection refused'.",
+      "killers": [
+        "std/net:law:TCPBodiesCarryBytesAsGo"
+      ]
+    },
+    {
+      "name": "net-tcp-listen-ipv6-zero-run-not-compressed",
+      "origin": "wf10 STD-NET-TCP-LISTEN-AND-DIAL-HAVE-NATIVE-ROWS r1",
+      "file": "std/net/native.ergo",
+      "decl": "ipv6Text",
+      "from": "\t\tif j-i >= 2 && j-i > bestLen {",
+      "to": "\t\tif false {",
+      "rule": "An IPv6 address prints its longest zero run as '::' (RFC 5952, Go's netip): [::], not [0:0:0:0:0:0:0:0].",
+      "killers": [
+        "std/net:law:TCPBodiesCarryBytesAsGo"
+      ]
     }
   ]
 }
