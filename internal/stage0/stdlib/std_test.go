@@ -727,6 +727,10 @@ var unguardedHosts = map[string]string{}
 // So a later host package (io, clock) follows the rule, or this test
 // names it. The set found today is pinned, and a fixture table with one
 // provider per kind checks the walk and the rule.
+//
+// The mutant this test alone catches is auth-io-host-unsealed
+// (testdata/mutants.json): std/io's HostAnywhere builds io.Host with no
+// row, and this walk reports it.
 func TestStdHostProvidersHaveAuthority(t *testing.T) {
 	outside, ds := check.CheckSource("func uses(_ LiveScheduler) {}\n")
 	if len(ds) != 0 {
@@ -749,10 +753,23 @@ func TestStdHostProvidersHaveAuthority(t *testing.T) {
 		}
 		pkgs = append(pkgs, pkg)
 	}
+	// hostHandles are std types only the host makes, so they are no host
+	// providers: nothing in Ergo builds one (an extern go type's values
+	// come from the host), so there is no construction to guard, and the
+	// function that returns one holds the authority to make it. rpc.Conn
+	// left the list in R3b when Dial's reach was pinned by
+	// TestStdExternCallersHoldAuthority; exec.Running is the program
+	// exec.Start returns (Start needs exec.Processes, that test's rule),
+	// and exec.reader is the view of it Running.Chunks and Running.Lines
+	// read through (rawReader).
+	hostHandles := map[string]bool{"exec.Running": true, "exec.reader": true}
 	var found []string
 	for _, pkg := range pkgs {
 		for _, tn := range hostProviderTypes(pkg) {
 			name := pkg.Name + "." + tn.Name
+			if hostHandles[name] {
+				continue
+			}
 			found = append(found, name)
 			if _, ok := unguardedHosts[name]; ok {
 				continue
