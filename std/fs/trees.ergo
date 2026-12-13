@@ -46,6 +46,50 @@ func Walk(path string) []string fails NotFound | Denied | Failed needs Files {
 	out
 }
 
+// linker makes a symbolic link in a test's folder: Symlink takes the
+// Host, which only a context that needs TestAmbient may make, so a test
+// binds one already made.
+type linker {
+	plant(target string, path string) fails NotFound | Denied | Failed,
+}
+
+type plantHost { h Host } implements linker
+
+func plant(l plantHost, target string, path string) fails NotFound | Denied | Failed {
+	try Symlink(l.h, target, path)
+}
+
+let onLinkDisk = context needs TestAmbient {
+	Files:  NewTestHost(),
+	Writes: NewTestHost(),
+	linker: plantHost{h: NewTestHost()},
+}
+
+// WalkListsALinkOnce: a walk lists a symbolic link and does not go
+// through it, so a tree with a cycle of links ends: t/link (to d) and
+// t/d/up (to ..) are listed once each, and neither is descended into.
+test WalkListsALinkOnce {
+	with onLinkDisk {
+		try Writes.MkdirAll("t/d")
+		try Writes.WriteFile("t/d/f", "x")
+		try linker.plant("d", "t/link")
+		try linker.plant("..", "t/d/up")
+		assert try Walk("t") == []string{"t", "t/d", "t/d/f", "t/d/up", "t/link"}
+	}
+}
+
+// WalkVisitsEntriesInOrder: a walk visits each directory's entries in
+// ReadDir's order, depth first: t, then a, then b and b's x, then c.
+test WalkVisitsEntriesInOrder {
+	with onTestDisk {
+		try Writes.MkdirAll("t/b")
+		try Writes.WriteFile("t/a", "x")
+		try Writes.WriteFile("t/b/x", "x")
+		try Writes.WriteFile("t/c", "x")
+		assert try Walk("t") == []string{"t", "t/a", "t/b", "t/b/x", "t/c"}
+	}
+}
+
 // IsDir reports whether a directory is at path, following a symbolic
 // link (Stat): nothing there, or a path Files cannot read, is false.
 func IsDir(path string) bool needs Files {
@@ -93,6 +137,22 @@ func RemoveAll(path string) fails Denied | Failed needs Files | Writes {
 		case Failed as again:
 			return again
 		}
+	}
+}
+
+// RemoveAllKeepsWhatALinkLeadsTo: RemoveAll removes a symbolic link
+// itself and never what it leads to, inside the tree or outside it:
+// gone/out and gone/d/deep point at keep, and keep/f survives.
+test RemoveAllKeepsWhatALinkLeadsTo {
+	with onLinkDisk {
+		try Writes.MkdirAll("keep")
+		try Writes.WriteFile("keep/f", "x")
+		try Writes.MkdirAll("gone/d")
+		try linker.plant("../keep", "gone/out")
+		try linker.plant("../../keep", "gone/d/deep")
+		try RemoveAll("gone")
+		assert try Files.ReadFile("keep/f") == "x"
+		assert try Files.ReadDir(".") == []string{"keep"}
 	}
 }
 
