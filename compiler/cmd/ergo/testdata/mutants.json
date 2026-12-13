@@ -956,6 +956,26 @@
       "to": "\t\tlet killed = runRes.Status != 0\n",
       "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
+    },
+    {
+      "name": "cmd-ergo-test-receipt-says-passed",
+      "origin": "wf10 ERGO-TEST-WRITES-A-RECEIPT",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "failReceiptEntry",
+      "from": "testexec.LawReceiptEntry{Run: rest[0:open], Status: \"refuted\",",
+      "to": "testexec.LawReceiptEntry{Run: rest[0:open], Status: \"tested\",",
+      "rule": "a law the self-hosted run printed as FAIL is recorded in the --receipt file as refuted, never as held",
+      "killers": ["compiler/cmd/ergo:law:TestReceiptRecordsTheRunsVerdicts"]
+    },
+    {
+      "name": "cmd-ergo-test-receipt-entry-dropped",
+      "origin": "wf10 ERGO-TEST-WRITES-A-RECEIPT",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "receiptEntriesOf",
+      "from": "\t\t\tout = out.Append(okReceiptEntry(line[3:line.Len()]))\n",
+      "to": "",
+      "rule": "each law the self-hosted run judged has its entry in the --receipt file",
+      "killers": ["compiler/cmd/ergo:law:TestReceiptRecordsTheRunsVerdicts"]
     }
   ]
 }

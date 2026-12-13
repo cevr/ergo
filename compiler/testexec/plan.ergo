@@ -226,7 +226,7 @@ func PlanBuildExecution(req BuildPlanRequest) BuildExecPlan fails PlanError {
 }
 
 // ExecuteEmptyTestTarget handles packages with zero runnable tests/laws, enforcing --run/--law errors and writing receipts.
-func ExecuteEmptyTestTarget(pkgLabel string, timingKey string, revision string, sel SelectionResult, seed uint64, receiptPath string) PackageOutcome fails fs.NotFound | fs.Denied | fs.Failed needs fs.Writes {
+func ExecuteEmptyTestTarget(pkgLabel string, timingKey string, revision string, sel SelectionResult, seed uint64, receiptPath string, target string) PackageOutcome fails fs.NotFound | fs.Denied | fs.Failed needs fs.Writes {
 	let effectiveSeed = if seed == uint64(0) { uint64(1) } else { seed }
 	if sel.HasError && sel.ErrorCode == 2 {
 		return PackageOutcome{
@@ -250,7 +250,7 @@ func ExecuteEmptyTestTarget(pkgLabel string, timingKey string, revision string, 
 				return fs.Failed{Path: dir, Reason: "cannot create receipt directory"}
 			}
 		}
-		try fs.Writes.WriteFile(receiptPath, FormatLawReceiptJSON(pkgLabel, revision, effectiveSeed, []LawReceiptEntry{}))
+		try fs.Writes.WriteFile(receiptPath, FormatLawReceiptJSON(pkgLabel, revision, effectiveSeed, target, []LawReceiptEntry{}))
 	}
 	if sel.HasError {
 		return PackageOutcome{
@@ -377,7 +377,7 @@ test PlanBuildsLibRunAndRunner {
 			ResolvedRun:         "",
 			ResolvedSkipLaw:     "",
 			ResolvedSelectNames: "",
-		}, uint64(5), "/ws/receipt.json") catch {
+		}, uint64(5), "/ws/receipt.json", "evaluated") catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			assert false
 			return
