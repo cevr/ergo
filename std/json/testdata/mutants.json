@@ -6,8 +6,8 @@
       "origin": "wf10 STD-HOIST-DUPLICATES-R2",
       "file": "std/json/fields.ergo",
       "decl": "OptionOf",
-      "from": "\t\toption.Some[T]{Value: p.Value}",
-      "to": "\t\toption.None",
+      "from": "\tcase Present[T] as p:\n\t\toption.Some[T]{Value: p.Value}",
+      "to": "\tcase Present[T]:\n\t\toption.None",
       "rule": "A present field is Some.",
       "killers": [
         "std/json:law:OptionOfUndoesOptional"

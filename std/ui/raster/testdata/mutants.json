@@ -7,7 +7,7 @@
       "file": "std/ui/raster/raster.ergo",
       "decl": "clear",
       "from": "for y in r.Y0..r.Y1 {\n\t\tlet mut p = 4 * (y*f.W + r.X0)\n\t\tfor _ in r.X0..r.X1 {",
-      "to": "for y in 0..f.H {\n\t\tlet mut p = 4 * (y*f.W)\n\t\tfor _ in 0..f.W {",
+      "to": "for y in 0..f.H {\n\t\tlet mut p = 4 * (y * f.W)\n\t\tfor _ in 0..f.W {",
       "rule": "A paint of an area writes no pixel outside it, so tiles compose into the whole frame.",
       "killers": [
         "std/ui/raster:law:TilesEqualWhole"
