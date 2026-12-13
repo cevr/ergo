@@ -184,7 +184,8 @@ func lintScopeFlags(args []string) (scope lintScope, rest []string, err error) {
 
 // lintCommand lints one source or package folder, or with DIR/... every
 // package DiscoverPackages selects there, each as alone; at a workspace
-// root it first reports the workspace's rows (lintWorkspace).
+// root it first reports the workspace's rows (lintWorkspace). Given several
+// targets it lints each in the order given (manyLintCommand).
 func lintCommand(args []string) error {
 	scope, args, err := lintScopeFlags(args)
 	if err != nil {
@@ -203,6 +204,38 @@ func lintCommand(args []string) error {
 		defer boundLaws(proofs.store)
 		defer proofs.report(os.Stderr, "lint")
 	}
+	if len(opts.more) > 0 {
+		return manyLintCommand(opts, scope, presets, sel, proofs)
+	}
+	return lintTarget(opts, scope, presets, sel, proofs)
+}
+
+// manyLintCommand is `ergo lint A B ...`: each target in the order given,
+// a file or folder as `ergo lint A` lints it, a DIR/... pattern as
+// `ergo lint DIR/...` does (its workspace rows first, then each package).
+// A target with a finding does not stop the later ones; a defect, a signal
+// or a usage error does. The run exits 1 when a target had a finding.
+func manyLintCommand(opts fileOptions, scope lintScope, presets []string, sel packSelection, proofs *lintProofs) error {
+	failed := false
+	for _, target := range append([]string{opts.file}, opts.more...) {
+		one := opts
+		one.file, one.more = target, nil
+		stop, fail := packageOutcome(target, lintTarget(one, scope, presets, sel, proofs))
+		if stop != nil {
+			return stop
+		}
+		failed = failed || fail
+	}
+	if failed {
+		return exitStatusError{code: 1, handled: true}
+	}
+	return nil
+}
+
+// lintTarget lints one target: one source or package folder, or with DIR/...
+// every package DiscoverPackages selects there, each as alone; at a
+// workspace root it first reports the workspace's rows (lintWorkspace).
+func lintTarget(opts fileOptions, scope lintScope, presets []string, sel packSelection, proofs *lintProofs) error {
 	if recursivePattern(opts.file) {
 		failed, err := lintWorkspace(opts)
 		if err != nil {
