@@ -219,12 +219,17 @@ func FSHostRootReadDir(r *HostRoot, path string) ([]string, int, string) {
 }
 
 // FSHostRootStat is r.Stat(path)'s size and mode (its type bits and
-// permissions), or its failure.
+// permissions), or its failure; r.Lstat(path)'s when follow is false, a
+// link that is the last element described itself.
 //
 //ergo:host
 //ergo:wait none
-func FSHostRootStat(r *HostRoot, path string) (int, int, int, string) {
-	info, err := r.Stat(nil, path)
+func FSHostRootStat(r *HostRoot, path string, follow bool) (int, int, int, string) {
+	stat := r.Stat
+	if !follow {
+		stat = r.Lstat
+	}
+	info, err := stat(nil, path)
 	if err != nil {
 		e, reason := rootFailure(err)
 		return 0, 0, e, reason

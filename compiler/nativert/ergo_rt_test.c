@@ -995,7 +995,7 @@ void ergo_root_drop_payload(void *h);
 TestRootOpen ergo_root_open(const uint8_t *p, int64_t n);
 void ergo_root_close(void *h);
 TestRootText ergo_root_read_file(void *h, const uint8_t *p, int64_t n);
-TestRootStat ergo_root_stat(void *h, const uint8_t *p, int64_t n);
+TestRootStat ergo_root_stat(void *h, const uint8_t *p, int64_t n, bool follow);
 ErgoStr ergo_str_sub(const uint8_t *p, int64_t n, int64_t i, int64_t j);
 void ergo_strs_drop(void *p);
 
@@ -1434,7 +1434,7 @@ static void test_fs_and_root(void) {
     test_drop_str(r_abs.v);
     test_drop_str(r_abs.reason);
 
-    TestRootStat r_slash = ergo_root_stat(ro.h, (const uint8_t *)"f/", 2);
+    TestRootStat r_slash = ergo_root_stat(ro.h, (const uint8_t *)"f/", 2, true);
     CHECK(r_slash.err == 20);
     test_drop_str(r_slash.reason);
 

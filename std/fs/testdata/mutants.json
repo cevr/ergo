@@ -338,6 +338,54 @@
       ]
     },
     {
+      "name": "fs-root-lstat-follows",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fs/roots.ergo",
+      "decl": "rootLstat",
+      "from": "rawRootStat(r, path, false)",
+      "to": "rawRootStat(r, path, true)",
+      "rule": "A root's Lstat describes a link that is the path's last element itself, as os.Root.Lstat; it never follows it. (law RootAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-root-remove-escapes-as-failed",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fs/roots.ergo",
+      "decl": "rootRemove",
+      "from": "\tlet (e, reason) = rawRootRemove(r, path)\n\ttry rootFails(path, e, reason)",
+      "to": "\tlet (e, reason) = rawRootRemove(r, path)\n\ttry rawFails(path, e, reason)",
+      "rule": "A Remove that steps out of the root is Escapes, as os.Root.Remove's errPathEscapes. (law RootAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-root-removeall-escapes-as-failed",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fs/roots.ergo",
+      "decl": "rootRemoveAll",
+      "from": "\tcase Escapes as x:\n\t\treturn x",
+      "to": "\tcase Escapes as x:\n\t\treturn Failed{Path: x.Path, Reason: \"escapes\"}",
+      "rule": "A RemoveAll that steps out of the root is Escapes, as os.Root.RemoveAll's errPathEscapes. (law RootAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-root-removeall-is-remove",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fs/roots.ergo",
+      "decl": "rootRemoveAll",
+      "from": "rawRootRemoveAll(r, path)",
+      "to": "rawRootRemove(r, path)",
+      "rule": "A root's RemoveAll removes a folder with everything below it and is no failure at nothing, as os.Root.RemoveAll. (law RootAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
+      ]
+    },
+    {
       "name": "fs-test-std-unconfined",
       "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
       "file": "std/fs/confined.ergo",

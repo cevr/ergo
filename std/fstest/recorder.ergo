@@ -43,3 +43,9 @@ func Stat(r Recorder, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Fa
 	note(r, path)
 	try r.inner.Stat(path)
 }
+
+// Lstat is the inner Root's Lstat of path, after noting path.
+func Lstat(r Recorder, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	note(r, path)
+	try r.inner.Lstat(path)
+}
