@@ -36,17 +36,19 @@ func osDupFile(*os.File) (*os.File, error) {
 // system call is made.
 const rawNoSys = 38
 
-func rawSocket(int, int) (int, int)        { return -1, rawNoSys }
-func rawSetsockopt(int, int, int, int) int { return rawNoSys }
-func rawBind(int, string) int              { return rawNoSys }
-func rawListen(int, int) int               { return rawNoSys }
-func rawAccept(int) (int, int)             { return -1, rawNoSys }
-func rawConnect(int, string) int           { return rawNoSys }
-func rawRead(int, int) (string, int)       { return "", rawNoSys }
-func rawWrite(int, string) (int, int)      { return 0, rawNoSys }
-func rawClose(int) int                     { return rawNoSys }
-func rawSockname(int) (string, int)        { return "", rawNoSys }
-func rawPeername(int) (string, int)        { return "", rawNoSys }
+func rawSocket(int, int) (int, int)                       { return -1, rawNoSys }
+func rawSetsockopt(int, int, int, int) int                { return rawNoSys }
+func rawBind(int, string) int                             { return rawNoSys }
+func rawListen(int, int) int                              { return rawNoSys }
+func rawAccept(int) (int, int)                            { return -1, rawNoSys }
+func rawConnect(int, string) int                          { return rawNoSys }
+func rawRead(int, int) (string, int)                      { return "", rawNoSys }
+func rawWrite(int, string) (int, int)                     { return 0, rawNoSys }
+func rawClose(int) int                                    { return rawNoSys }
+func rawSockname(int) (string, int)                       { return "", rawNoSys }
+func rawPeername(int) (string, int)                       { return "", rawNoSys }
+func rawSendFDs(int, string, string) (int, int)           { return 0, rawNoSys }
+func rawRecvFDs(int, int, int) (string, string, int, int) { return "", "", 0, rawNoSys }
 
 func osAdoptFD(int) (*FD, error) {
 	return nil, errUnixUnsupported
