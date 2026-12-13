@@ -1,0 +1,115 @@
+{
+  "about": "Mutants of std cache, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "c1-capacity-passed",
+      "origin": "wf10 std-spike C1",
+      "file": "std/cache/cache.ergo",
+      "from": "for u.size > config.Capacity && u.head < u.order.Len() {",
+      "to": "for u.size > config.Capacity+1 && u.head < u.order.Len() {",
+      "rule": "stdlib.md cache 2: a cache holds at most Capacity entries.",
+      "killers": [
+        "std/cache:law:ModelAgrees"
+      ]
+    },
+    {
+      "name": "c1-life-ignored",
+      "origin": "wf10 std-spike C1",
+      "file": "std/cache/cache.ergo",
+      "from": "(config.Life == 0s || time.Sub(now, e.born) < config.Life)",
+      "to": "(config.Life == 0s || true)",
+      "rule": "stdlib.md cache 3: no Get returns a value older than the life.",
+      "killers": [
+        "std/cache:law:ModelAgrees"
+      ]
+    },
+    {
+      "name": "c1-idle-from-born",
+      "origin": "wf10 std-spike C1",
+      "file": "std/cache/cache.ergo",
+      "from": "(config.Idle == 0s || time.Sub(now, e.used) < config.Idle)",
+      "to": "(config.Idle == 0s || time.Sub(now, e.born) < config.Idle)",
+      "rule": "stdlib.md cache 3: the idle time counts from the last read, not the lookup.",
+      "killers": [
+        "std/cache:law:ModelAgrees"
+      ]
+    },
+    {
+      "name": "c1-evicts-recent",
+      "origin": "wf10 std-spike C1",
+      "file": "std/cache/cache.ergo",
+      "from": "\t\tif current(u, m) {\n\t\t\tlet e = u.cells[m.at]",
+      "to": "\t\tif true {\n\t\t\tlet e = u.cells[m.at]",
+      "rule": "stdlib.md cache 2: the entry that leaves is the one read least recently.",
+      "killers": [
+        "std/cache:law:ModelAgrees"
+      ]
+    },
+    {
+      "name": "c1-replaced-not-released",
+      "origin": "wf10 std-spike C1",
+      "file": "std/cache/cache.ergo",
+      "from": "\t\tlet mut all = old\n",
+      "to": "\t\tlet mut all = old[0:0]\n",
+      "rule": "stdlib.md cache 5: an entry a Put replaces leaves, and is released once.",
+      "killers": [
+        "std/cache:law:ModelAgrees"
+      ]
+    },
+    {
+      "name": "c1-hit-not-counted",
+      "origin": "wf10 std-spike C1",
+      "file": "std/cache/cache.ergo",
+      "from": "\t\t\tu.hits += 1\n",
+      "to": "\t\t\tu.hits += 0\n",
+      "rule": "stdlib.md cache 6: Stats counts each Get answered from an entry as a hit.",
+      "killers": [
+        "std/cache:law:ModelAgrees"
+      ]
+    },
+    {
+      "name": "c1-capacity-zero-admitted",
+      "origin": "wf10 std-spike C1",
+      "file": "std/cache/cache.ergo",
+      "from": "if config.Capacity < 1 {",
+      "to": "if config.Capacity < 0 {",
+      "rule": "stdlib.md cache 1: New refuses a capacity under one.",
+      "killers": [
+        "std/cache:law:NewRefusesCapacityZero"
+      ]
+    },
+    {
+      "name": "c1p-failed-lookup-kept-loading",
+      "origin": "wf10 std-spike C1 perf",
+      "file": "std/cache/cache.ergo",
+      "from": "\t\tif !kept {\n",
+      "to": "\t\tif kept {\n",
+      "rule": "stdlib.md cache 4: a failed or stopped lookup is over, so the next Get runs it.",
+      "killers": [
+        "std/cache:law:FailedLookupIsOver"
+      ]
+    },
+    {
+      "name": "c1p-life-stamped-zero",
+      "origin": "wf10 std-spike C1 perf",
+      "file": "std/cache/cache.ergo",
+      "from": "\tif config.Life == 0s && config.Idle == 0s {\n\t\treturn time.Unix(0, 0)",
+      "to": "\tif config.Idle == 0s {\n\t\treturn time.Unix(0, 0)",
+      "rule": "stdlib.md cache 3: a cache with a life stamps its entries with the clock's time.",
+      "killers": [
+        "std/cache:law:ModelAgrees"
+      ]
+    },
+    {
+      "name": "c1p-idle-stamped-zero",
+      "origin": "wf10 std-spike C1 perf",
+      "file": "std/cache/cache.ergo",
+      "from": "\tif config.Life == 0s && config.Idle == 0s {\n\t\treturn time.Unix(0, 0)",
+      "to": "\tif config.Life == 0s {\n\t\treturn time.Unix(0, 0)",
+      "rule": "stdlib.md cache 3: a cache with an idle time stamps its reads with the clock's time.",
+      "killers": [
+        "std/cache:law:ModelAgrees"
+      ]
+    }
+  ]
+}

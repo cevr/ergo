@@ -464,6 +464,16 @@
       "killers": ["compiler/nb2/laws:law:NativeAssertRunnerBindsAndRemovesCaseFolder"]
     },
     {
+      "name": "nb2-laws-leftout-context-law-dropped",
+      "origin": "wf10 NB2-LAWS-NAME-EVERY-LAW-THEY-LEAVE-OUT r1",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "selectLaws",
+      "from": "\t\t\tleft = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})\n",
+      "to": "\t\t\tif cause != causeContext {\n\t\t\t\tleft = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})\n\t\t\t}\n",
+      "rule": "A declared top-level law the runner does not run (here one that binds a context, as std/supervise's 11 clock laws do) is reported refused with its cause, never left out without a line while PASS is printed over the rest.",
+      "killers": ["compiler/nb2/laws:law:EveryDeclaredLawIsRunOrRefusedByName"]
+    },
+    {
       "name": "laws-generic-top-level-instantiates-at-int",
       "origin": "wf10 NB2-SCORE-AND-LAWS-INSTANTIATE-GENERIC-TOP-LEVEL-LAWS r1",
       "file": "compiler/nb2/laws/genericlaws.ergo",

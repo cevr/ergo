@@ -372,9 +372,92 @@ func buildParamRef(loaded Loaded, byPath Map[string, int], refs Map[string, Refi
 	emptyParamRef()
 }
 
-func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) []candidate {
+// The causes a top-level law the runner does not run is refused with, one
+// per form; each refusal in selectLaws is one condition with one cause.
+let causeEquation = "law: an equation"
+let causeRewrite = "law: a rewrite"
+let causeQuantifier = "law: a quantifier"
+let causeReach = "law: a reach clause"
+let causeTypeParams = "law: type parameters"
+let causeNoBody = "law: no body"
+let causeNoSig = "law: no signature"
+let causeNotBool = "law: not a bool"
+let causeFailsRow = "law: a fails row"
+let causeNeedsRow = "law: needs a capability"
+let causeContext = "law: binds a context"
+let causeCapability = "law: needs a capability"
+let causeOpParam = "law: an operation-type parameter"
+
+// leftOut is a declared top-level law the runner does not run, and why.
+type leftOut {
+	pkg   string,
+	name  string,
+	cause string,
+}
+
+// refusedResult is lo's result: every tier refused with its cause.
+func refusedResult(lo leftOut) LawResult {
+	let ln = LaneOfCause(lo.cause)
+	LawResult{Pkg: lo.pkg, Name: lo.name, Label: "law " + lo.name, Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: lo.cause, InterpLane: ln, Input: "", NativeStatus: VRefused, NativeWhy: lo.cause, NativeLane: ln, NativeInput: "", RCStatus: VRefused, RCWhy: lo.cause, RCLane: ln, RCInput: "", Cached: false}
+}
+
+// lawRefusal is the cause selectLaws refuses the top-level law fnIdx of d
+// with, or "" when the runner runs it.
+func lawRefusal(d load.Typed, fp footprint.Facts, fnIdx int, p syntax.Parsed, ld syntax.LawDecl) string {
+	let f = d.K.Fns[fnIdx]
+	if dense.Unpack(ld.TypeParams) != option.None || f.Params.Len() > 0 {
+		return causeTypeParams
+	}
+	if ld.Equation {
+		return causeEquation
+	}
+	if ld.Rewrite {
+		return causeRewrite
+	}
+	if ld.Quant >= 0 {
+		return causeQuantifier
+	}
+	if dense.Unpack(ld.Reach) != option.None {
+		return causeReach
+	}
+	let body = match dense.Unpack(ld.Body) {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		return causeNoBody
+	}
+	let ops = store.OperandsOf(d.S, f.Sig)
+	if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 3 {
+		return causeNoSig
+	}
+	let n = ops.Len() - 3
+	if store.KindOfType(d.S, ops[n]) != store.KBasic || store.ArgOf(d.S, ops[n]) != 1 {
+		return causeNotBool
+	}
+	if !emptyRow(d.S, ops[n+1]) {
+		return causeFailsRow
+	}
+	if !emptyRow(d.S, ops[n+2]) {
+		return causeNeedsRow
+	}
+	if hasContextInNode(p, body) {
+		return causeContext
+	}
+	if footprint.Caps(fp, fnIdx).Len() > 0 {
+		return causeCapability
+	}
+	for pi in 0..n {
+		if isOpParam(d, ops[pi]) {
+			return causeOpParam
+		}
+	}
+	""
+}
+
+func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) ([]candidate, []leftOut) {
 	let fp = footprint.Of(d.S, d.K, d.T)
 	let mut out = []candidate{}
+	let mut left = []leftOut{}
 	for i, f in d.K.Fns {
 		if !expr.IsOwn(f) || f.SelfArity > 0 {
 			continue
@@ -384,10 +467,10 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 			continue
 		}
 		let ld = syntax.LawDeclOf(p.Tree, f.Decl)
-		if ld.Equation || ld.Rewrite || ld.Quant >= 0 {
-			continue
-		}
-		if dense.Unpack(ld.Reach) != option.None || dense.Unpack(ld.TypeParams) != option.None || f.Params.Len() > 0 {
+		let nm = syntax.NameText(p, f.Name)
+		let cause = lawRefusal(d, fp, i, p, ld)
+		if cause != "" {
+			left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})
 			continue
 		}
 		let body = match dense.Unpack(ld.Body) {
@@ -397,37 +480,86 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 			continue
 		}
 		let ops = store.OperandsOf(d.S, f.Sig)
-		if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 3 {
-			continue
-		}
 		let n = ops.Len() - 3
-		if store.KindOfType(d.S, ops[n]) != store.KBasic || store.ArgOf(d.S, ops[n]) != 1 {
-			continue
-		}
-		if !emptyRow(d.S, ops[n+1]) || !emptyRow(d.S, ops[n+2]) {
-			continue
-		}
-		if footprint.Caps(fp, i).Len() > 0 || hasContextInNode(p, body) {
-			continue
-		}
-		let mut capParam = false
 		let mut paramRefs = []ParamRef{}
 		for pi in 0..n {
-			if isOpParam(d, ops[pi]) {
-				capParam = true
-				break
-			}
 			paramRefs = paramRefs.Append(buildParamRef(loaded, byPath, *refs, pkgPath, d, ops[pi], []ParamRef{}, 8))
 		}
-		if capParam {
-			continue
-		}
-		let nm = syntax.NameText(p, f.Name)
 		let (pnames, hasWhere) = applyParamWheres(refs, d, p, ld.Params, ops[0:n], &paramRefs, pkgPath+"."+nm)
 		let sites = collectSometimesSites(p, d.K.Files[f.File].Name, body)
 		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: hasWhere, member: option.None, sometimesSites: sites, pure: true, generic: false})
 	}
-	out
+	(out, left)
+}
+
+// leftOutSrc is a package with one top-level law per form in forms (0
+// plain, 1 binds a context, 2 runs a capability bound in a function it
+// calls, 3 an equation, 4 a generic equation), law i named "L\(i)".
+func leftOutSrc(forms []uint8) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("type Meter {\n\tGet() int,\n}\n\ntype Good {} implements Meter\n\nfunc Get(_ Good) int { 1 }\n\nfunc same[T comparable](x T) T { x }\n\nfunc bound() bool { with context { Meter: Good } { Meter.Get() == 1 } }\n")
+	for i, f in forms {
+		let k = int(f) % 5
+		let decl = if k == 1 {
+			"() { with context { Meter: Good } { Meter.Get() == 1 } }"
+		} else if k == 2 {
+			"() { bound() }"
+		} else if k == 3 {
+			"(x int) { same(x) } == { x }"
+		} else if k == 4 {
+			"[T comparable](x T) { same(x) } == { x }"
+		} else {
+			"(b bool) { b || !b }"
+		}
+		b.WriteString("\nlaw L\(i)" + decl + "\n")
+	}
+	b.String()
+}
+
+// leftOutCause is the cause the runner refuses form k with, or "" for the
+// plain law it runs.
+func leftOutCause(k int) string {
+	if k == 1 {
+		causeContext
+	} else if k == 2 {
+		causeCapability
+	} else if k == 3 {
+		causeEquation
+	} else if k == 4 {
+		causeTypeParams
+	} else {
+		""
+	}
+}
+
+// EveryDeclaredLawIsRunOrRefusedByName: over a package with one top-level
+// law per drawn form, the runner reports every declared top-level law by
+// name once: a plain law holds, and each other form is refused with its
+// form's cause, never left out without a line.
+law EveryDeclaredLawIsRunOrRefusedByName(forms []uint8) {
+	let s = match warmLawSummary(leftOutSrc(forms), Options{..DefaultOptions(""), RunNative: false}) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		return false
+	}
+	if s.Results.Len() != forms.Len() {
+		return false
+	}
+	for i, f in forms {
+		let r = match lawResultNamed(s, "L\(i)") {
+		case option.Some as v:
+			v.Value
+		case option.None:
+			return false
+		}
+		let cause = leftOutCause(int(f) % 5)
+		let ok = if cause == "" { r.InterpStatus == VHolds } else { r.InterpStatus == VRefused && r.InterpWhy == cause }
+		if !ok {
+			return false
+		}
+	}
+	true
 }
 
 func collectPkgRefinements(refs mut Map[string, RefinedType], pkgPath string, d load.Typed) {
@@ -445,7 +577,7 @@ func collectPkgRefinements(refs mut Map[string, RefinedType], pkgPath string, d 
 	}
 }
 
-func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType]) {
+func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType], []leftOut) {
 	let mut targetSet = Map[string, bool]{}
 	for t in loaded.Targets {
 		targetSet = targetSet.Put(t, true)
@@ -460,13 +592,18 @@ func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType]) {
 		collectPkgRefinements(&refs, dep.Path, typed)
 	}
 	let mut cands = []candidate{}
+	let mut left = []leftOut{}
 	for i, dep in loaded.Program.Loaded {
 		if targetSet.Get(dep.Path) == option.None {
 			continue
 		}
 		let typed = load.TypeAt(loaded.Program, i)
-		for c in selectLaws(loaded, byPath, &refs, typed, dep.Path, i) {
+		let (own, out) = selectLaws(loaded, byPath, &refs, typed, dep.Path, i)
+		for c in own {
 			cands = cands.Append(c)
+		}
+		for lo in out {
+			left = left.Append(lo)
 		}
 		for c in selectMemberLaws(loaded, byPath, &refs, typed, dep.Path, i) {
 			cands = cands.Append(c)
@@ -475,7 +612,7 @@ func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType]) {
 			cands = cands.Append(c)
 		}
 	}
-	(cands, refs)
+	(cands, refs, left)
 }
 
 // CauseKey normalizes a law refusal message into a grouping family by reusing
@@ -1230,7 +1367,7 @@ func judgeNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, t
 // opts.Store set, a pure law whose whole native run holds in the store is
 // reported from it instead of executed.
 func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runner {
-	let (cands, refs0) = collectCandidates(loaded)
+	let (cands, refs0, left) = collectCandidates(loaded)
 	let mut loadedMut = loaded
 	let mut refs = refs0
 	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
@@ -1252,6 +1389,9 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 		}
 		results = results.Append(r)
 	}
+	for lo in left {
+		results = results.Append(refusedResult(lo))
+	}
 	summarize(results)
 }
 
@@ -1260,7 +1400,7 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 // capability for in-memory law tests. With opts.Store set, a pure law's held
 // interp verdict is reused instead of executed.
 func RunLoadedInterp(loaded Loaded, opts Options) Summary {
-	let (cands, refs0) = collectCandidates(loaded)
+	let (cands, refs0, left) = collectCandidates(loaded)
 	let mut loadedMut = loaded
 	let mut refs = refs0
 	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
@@ -1271,6 +1411,9 @@ func RunLoadedInterp(loaded Loaded, opts Options) Summary {
 	for c in cands {
 		let (r, _) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, false)
 		results = results.Append(r)
+	}
+	for lo in left {
+		results = results.Append(refusedResult(lo))
 	}
 	summarize(results)
 }
@@ -1551,7 +1694,7 @@ law RefinedParamExtractedFromCheckedType() {
 			return false
 		}
 	}
-	let (cands, refs) = collectCandidates(loaded)
+	let (cands, refs, _) = collectCandidates(loaded)
 	if cands.Len() != 2 || refs.Get("demo/demo.byteVal") == option.None {
 		return false
 	}
@@ -1656,7 +1799,7 @@ func programFuncIndex(p mir.Program, name string) int {
 // memberProgramFor is the lowered program of the member law whose candidate
 // name starts with prefix, through the same path judgeInterp takes.
 func memberProgramFor(loaded Loaded, prefix string) option.Option[mir.Program] {
-	let (cands, _) = collectCandidates(loaded)
+	let (cands, _, _) = collectCandidates(loaded)
 	for c in cands {
 		if !strings.HasPrefix(c.name, prefix) {
 			continue

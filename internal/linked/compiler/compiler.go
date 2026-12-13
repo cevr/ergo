@@ -10266,8 +10266,8 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "BuildID", File: "cachekey/cachekey.ergo", Line: 40, End: 54},
 	{Name: "LawKey", File: "cachekey/cachekey.ergo", Line: 83, End: 90},
 	{Name: "Framed", File: "cachekey/cachekey.ergo", Line: 93, End: 99},
-	{Name: "Environ", File: "cachekey/cachekey.ergo", Line: 105, End: 116},
-	{Name: "TestResult", File: "cachekey/cachekey.ergo", Line: 152, End: 166},
+	{Name: "Environ", File: "cachekey/cachekey.ergo", Line: 117, End: 128},
+	{Name: "TestResult", File: "cachekey/cachekey.ergo", Line: 164, End: 178},
 	{Name: "WarmVariable", File: "cachekey/warm.ergo", Line: 21, End: 21},
 	{Name: "StageReportVariable", File: "cachekey/warm.ergo", Line: 25, End: 25},
 	{Name: "WarmLocations", File: "cachekey/warm.ergo", Line: 35, End: 43},
@@ -26433,19 +26433,19 @@ var ergoCalls = [...]ergoCall{
 	{Func: 112, Callee: 106, File: 105, Line: 98, Column: 2},
 	{Func: 112, Callee: 107, File: 105, Line: 98, Column: 13},
 	{Func: 112, Callee: 61, File: 105, Line: 98, Column: 24},
-	{Func: 113, Callee: 114, File: 105, Line: 108, Column: 6},
-	{Func: 113, Callee: 114, File: 105, Line: 111, Column: 6},
-	{Func: 113, Callee: 114, File: 105, Line: 111, Column: 37},
-	{Func: 113, Callee: 114, File: 105, Line: 111, Column: 70},
-	{Func: 113, Callee: 74, File: 105, Line: 112, Column: 10},
-	{Func: 113, Callee: 115, File: 105, Line: 115, Column: 2},
-	{Func: 116, Callee: 1, File: 105, Line: 156, Column: 76},
-	{Func: 116, Callee: 74, File: 105, Line: 158, Column: 11},
-	{Func: 116, Callee: 12, File: 105, Line: 160, Column: 12},
-	{Func: 116, Callee: 74, File: 105, Line: 161, Column: 10},
-	{Func: 116, Callee: 1, File: 105, Line: 161, Column: 26},
-	{Func: 116, Callee: 74, File: 105, Line: 163, Column: 11},
-	{Func: 116, Callee: 10, File: 105, Line: 165, Column: 2},
+	{Func: 113, Callee: 114, File: 105, Line: 120, Column: 6},
+	{Func: 113, Callee: 114, File: 105, Line: 123, Column: 6},
+	{Func: 113, Callee: 114, File: 105, Line: 123, Column: 37},
+	{Func: 113, Callee: 114, File: 105, Line: 123, Column: 70},
+	{Func: 113, Callee: 74, File: 105, Line: 124, Column: 10},
+	{Func: 113, Callee: 115, File: 105, Line: 127, Column: 2},
+	{Func: 116, Callee: 1, File: 105, Line: 168, Column: 76},
+	{Func: 116, Callee: 74, File: 105, Line: 170, Column: 11},
+	{Func: 116, Callee: 12, File: 105, Line: 172, Column: 12},
+	{Func: 116, Callee: 74, File: 105, Line: 173, Column: 10},
+	{Func: 116, Callee: 1, File: 105, Line: 173, Column: 26},
+	{Func: 116, Callee: 74, File: 105, Line: 175, Column: 11},
+	{Func: 116, Callee: 10, File: 105, Line: 177, Column: 2},
 	{Func: 117, Callee: 12, File: 118, Line: 48, Column: 12},
 	{Func: 117, Callee: 119, File: 118, Line: 49, Column: 14},
 	{Func: 117, Callee: 120, File: 118, Line: 50, Column: 7},
@@ -55430,21 +55430,21 @@ func compiler_scachekey__Framed(parts []string) string {
 
 //line cachekey/cachekey.ergo:94
 
-//line cachekey/cachekey.ergo:105:1
+//line cachekey/cachekey.ergo:117:1
 func compiler_scachekey__Environ(environ []string, skip string) []string {
-	/*line cachekey/cachekey.ergo:106:1*/ env := []string{}
-	/*line cachekey/cachekey.ergo:107:1*/ for _, kv := range environ {
-		/*line cachekey/cachekey.ergo:108:2*/ if strings__HasPrefix(kv, skip+"=") {
-			/*line cachekey/cachekey.ergo:109:3*/ continue
+	/*line cachekey/cachekey.ergo:118:1*/ env := []string{}
+	/*line cachekey/cachekey.ergo:119:1*/ for _, kv := range environ {
+		/*line cachekey/cachekey.ergo:120:2*/ if strings__HasPrefix(kv, skip+"=") {
+			/*line cachekey/cachekey.ergo:121:3*/ continue
 		}
-		/*line cachekey/cachekey.ergo:111:2*/ if strings__HasPrefix(kv, "GO") || strings__HasPrefix(kv, "CGO_") || strings__HasPrefix(kv, "ERGO_") {
-			/*line cachekey/cachekey.ergo:112:3*/ env = append(env, kv)
+		/*line cachekey/cachekey.ergo:123:2*/ if strings__HasPrefix(kv, "GO") || strings__HasPrefix(kv, "CGO_") || strings__HasPrefix(kv, "ERGO_") {
+			/*line cachekey/cachekey.ergo:124:3*/ env = append(env, kv)
 		}
 	}
-	/*line cachekey/cachekey.ergo:115:1*/ return ergo.SlicesSortOwned[string](env)
+	/*line cachekey/cachekey.ergo:127:1*/ return ergo.SlicesSortOwned[string](env)
 }
 
-//line cachekey/cachekey.ergo:106
+//line cachekey/cachekey.ergo:118
 
 //line cachekey/warm.ergo:63:1
 func compiler_scachekey__WarmKey(compiler string, parts []string, environ []string, experiments []string) string {
@@ -55484,24 +55484,24 @@ func compiler_scachekey__ListingDigest(entries []compiler_scachekey__Entry) stri
 
 //line cachekey/warm.ergo:110
 
-//line cachekey/cachekey.ergo:152:1
+//line cachekey/cachekey.ergo:164:1
 func compiler_scachekey__TestResult(id string, ledger string, limit uint64, args []string, environ []string, skip string) string {
-	/*line cachekey/cachekey.ergo:153:1*/ if id == "" {
-		/*line cachekey/cachekey.ergo:154:2*/ return ""
+	/*line cachekey/cachekey.ergo:165:1*/ if id == "" {
+		/*line cachekey/cachekey.ergo:166:2*/ return ""
 	}
-	/*line cachekey/cachekey.ergo:156:1*/ parts := []string{"ergo-test-result-1", id, ledger, strconv.FormatUint(limit, 10), strconv.FormatInt(int64(len(args)), 10)}
-	/*line cachekey/cachekey.ergo:157:1*/ for _, a := range args {
-		/*line cachekey/cachekey.ergo:158:2*/ parts = append(parts, a)
+	/*line cachekey/cachekey.ergo:168:1*/ parts := []string{"ergo-test-result-1", id, ledger, strconv.FormatUint(limit, 10), strconv.FormatInt(int64(len(args)), 10)}
+	/*line cachekey/cachekey.ergo:169:1*/ for _, a := range args {
+		/*line cachekey/cachekey.ergo:170:2*/ parts = append(parts, a)
 	}
-	/*line cachekey/cachekey.ergo:160:1*/ env := compiler_scachekey__Environ(environ, skip)
-	/*line cachekey/cachekey.ergo:161:1*/ parts = append(parts, strconv.FormatInt(int64(len(env)), 10))
-	/*line cachekey/cachekey.ergo:162:1*/ for _, kv := range env {
-		/*line cachekey/cachekey.ergo:163:2*/ parts = append(parts, kv)
+	/*line cachekey/cachekey.ergo:172:1*/ env := compiler_scachekey__Environ(environ, skip)
+	/*line cachekey/cachekey.ergo:173:1*/ parts = append(parts, strconv.FormatInt(int64(len(env)), 10))
+	/*line cachekey/cachekey.ergo:174:1*/ for _, kv := range env {
+		/*line cachekey/cachekey.ergo:175:2*/ parts = append(parts, kv)
 	}
-	/*line cachekey/cachekey.ergo:165:1*/ return compiler_scachekey__Framed(parts)
+	/*line cachekey/cachekey.ergo:177:1*/ return compiler_scachekey__Framed(parts)
 }
 
-//line cachekey/cachekey.ergo:153
+//line cachekey/cachekey.ergo:165
 
 //line syntax/dump/scan.ergo:8:1
 func compiler_ssyntax_sdump__Scan(env *ergo__Env, src string) string {

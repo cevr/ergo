@@ -258,6 +258,27 @@ github.com/cevr/ergo/runtime/v1/exec.ExecWaitDetached	exec	waitBody
 github.com/cevr/ergo/runtime/v1/exec.ExecReplace	exec	replaceBody
 github.com/cevr/ergo/runtime/v1/exec.ExecConfine	exec	confineBody
 github.com/cevr/ergo/runtime/v1/exec.ExecConfineSink	exec	confineSinkBody
+github.com/cevr/ergo/runtime/v1/exec.Running	t	running
+github.com/cevr/ergo/runtime/v1/exec.Running.Pid	c	ergo_exec_running_pid	h	int
+github.com/cevr/ergo/runtime/v1/exec.Running.Wait	c	ergo_exec_running_wait	h	int
+github.com/cevr/ergo/runtime/v1/exec.Running.Stop	c	ergo_exec_running_stop	h	int
+github.com/cevr/ergo/runtime/v1/exec.Running.Close	c	ergo_exec_running_close	h	
+github.com/cevr/ergo/runtime/v1/exec.Running.Lines	exec	linesBody
+github.com/cevr/ergo/runtime/v1/exec.Running.Chunks	exec	chunksBody
+github.com/cevr/ergo/runtime/v1/exec.Running.WriteStdin	exec	writeStdinBody
+github.com/cevr/ergo/runtime/v1/exec.Running.CloseStdin	exec	closeStdinBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStart	exec	startBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStartIn	exec	startInBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive	exec	startInteractiveBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractiveIn	exec	startInteractiveInBody
+github.com/cevr/ergo/runtime/v1/exec.ExecReplay	exec	replayBody
+github.com/cevr/ergo/runtime/v1/exec.ExecHostStart	c	ergo_exec_start	string,bool,int64,string	h,int,int,int,string
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningNext	c	ergo_exec_running_next	h	string,bool,bool
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningReader	c	ergo_exec_running_reader	h	h
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningUnread	c	ergo_exec_running_unread	h,string,bool	
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningWriteStdin	c	ergo_exec_running_write_stdin	h,string	int,int,string,string
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningCloseStdin	c	ergo_exec_running_close_stdin	h	int,int,string,string
+github.com/cevr/ergo/runtime/v1/exec.ExecHostReplay	c	ergo_exec_replay	[]string,[]int,int,bool	h
 github.com/cevr/ergo/runtime/v1.TermEnterRaw	term	enterRawBody
 github.com/cevr/ergo/runtime/v1.TermEnterNoEcho	term	enterNoEchoBody
 github.com/cevr/ergo/runtime/v1.TermGetSize	term	sizeBody
