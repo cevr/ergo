@@ -152,7 +152,7 @@
       "to": "[]panel.Event{panel.Tick{Frame: f}, panel.Samples{Frame: f, Values: values}}",
       "rule": "A panel takes a frame's samples before the frame's tick, so samples that come on the stale bound keep it live.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/feed:law:SamplesComeBeforeTheClock"
       ]
     },
     {
@@ -196,7 +196,7 @@
       "to": "\tpolicies[i] = DropOldest\n",
       "rule": "A policy command sets what the source's queue drops.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/feed:law:NextFrameKeepsThePolicy"
       ]
     },
     {
@@ -207,7 +207,7 @@
       "to": "dropped[r.Source] + 0",
       "rule": "The board counts every sample a queue dropped.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/feed:law:AdvanceCountsEveryDrop"
       ]
     },
     {
@@ -262,7 +262,7 @@
       "to": "Offer(q, Capacity, DropOldest, Sensors.Read(i, f, k))",
       "rule": "The tasks-free frame drops by each source's policy, as the tasks do.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/feed:law:NextFrameKeepsThePolicy"
       ]
     },
     {
