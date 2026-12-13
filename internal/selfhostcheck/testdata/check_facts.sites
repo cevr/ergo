@@ -181,13 +181,6 @@ case examples/gent/cmd/gent
 case examples/gent/host
 case examples/gent/memory
 case examples/gent/screen
-case examples/gointerop/checksum
-case examples/gointerop/cmd/gointerop
-case examples/gointerop/cmd/uptime
-case examples/gointerop/index
-case examples/gointerop/sha256
-case examples/gointerop/stats
-case examples/gointerop/uptime
 case examples/idle-timer/cmd/idle-timer
 case examples/idle-timer/display
 case examples/idle-timer/memory
@@ -685,33 +678,16 @@ site conv missing in examples/backups/keeper: conv faulty_tests.ergo 23:47 memor
 site conv missing in examples/bookmarks/disk: conv paths_faulty_tests.ergo 236:42 fstest.Memory -> fs.Writes cell=false
 site conv missing in examples/csvreport/report: conv faulty_gen_laws.ergo 41:39 stubReportSource -> Source cell=false
 site conv missing in examples/deps/resolve: conv faulty_tests.ergo 52:38 Table -> Index cell=false
-site conv missing in examples/domain-search/domains/domainsrpc: conv server.ergo 92:28 Wire -> api.Transport[domainsapi.Request, domainsapi.Outcome] cell=false
 site conv missing in examples/domain-search/loopback: conv explore.ergo 161:33 domainsrpc.Wire -> api.Transport[domainsapi.Request, domainsapi.Outcome] cell=false
 site conv missing in examples/download/domain: conv faulty_tests.ergo 34:43 countingDownloader -> Downloader cell=false
 site conv missing in examples/fetchpool/pool: conv pool.ergo 118:44 retryFetcher -> domain.Fetcher cell=false
 site conv missing in examples/fetchpool/pool: conv pool.ergo 145:46 retryFetcher -> domain.Fetcher cell=false
-site conv missing in examples/fieldnotes/site: conv route.ergo 58:45 Map -> web.Routes[Route] cell=false
-site conv missing in examples/fieldnotes/site: conv view.ergo 37:39 Map -> web.Routes[Route] cell=false
-site conv missing in examples/fieldnotes/site: conv view.ergo 52:42 Map -> web.Routes[Route] cell=false
-site conv missing in examples/fieldnotes/site: conv view.ergo 54:42 Map -> web.Routes[Route] cell=false
 site conv missing in examples/fluid-gallery/cmd/fluid-gallery-web: conv main.ergo 31:23 fs.HostRoot -> fs.Root cell=false
 site conv missing in examples/gent/cmd/gent: conv main.ergo 75:70 fs.HostRoot -> fs.Root cell=false
-site conv missing in examples/gent/cmd/gent: conv session.ergo 53:32 StateText -> journal.Codec[agent.State] cell=false
-site conv missing in examples/gent/cmd/gent: conv session.ergo 53:43 SignalText -> journal.Codec[agent.Signal] cell=false
-site conv missing in examples/gent/cmd/gent: conv session.ergo 57:18 file.Journal[agent.State, agent.Signal] -> journal.Journal[agent.State, agent.Signal] cell=false
 site conv missing in examples/jobs-web/cmd/jobs-web: conv main.ergo 45:9 fs.HostRoot -> fs.Root cell=false
-site conv missing in examples/jobs-web/jobs/jobsrpc: conv server.ergo 178:28 Wire -> api.Transport[jobsapi.Request, jobsapi.Outcome] cell=false
 site conv missing in examples/jobs-web/loopback: conv api_explore_tests.ergo 147:33 jobsrpc.Wire -> api.Transport[jobsapi.Request, jobsapi.Outcome] cell=false
 site conv missing in examples/jobs/cmd/jobs: conv main.ergo 57:119 fs.HostRoot -> fs.Root cell=false
-site conv missing in examples/lease-sync/replica/rpc: conv at.ergo 106:18 Leases -> replica.Authority[lease.Pool, lease.Cmd, lease.Event, lease.Refusal] cell=false
-site conv missing in examples/lease-sync/replica/rpc: conv at.ergo 128:23 Leases -> replica.Authority[lease.Pool, lease.Cmd, lease.Event, lease.Refusal] cell=false
-site conv missing in examples/lease-sync/replica/rpc: conv at.ergo 129:23 Leases -> replica.Authority[lease.Pool, lease.Cmd, lease.Event, lease.Refusal] cell=false
-site conv missing in examples/lease-sync/replica/rpc: conv at.ergo 130:23 Leases -> replica.Authority[lease.Pool, lease.Cmd, lease.Event, lease.Refusal] cell=false
-site conv missing in examples/lease-sync/replica/rpc: conv at.ergo 136:23 Leases -> replica.Authority[lease.Pool, lease.Cmd, lease.Event, lease.Refusal] cell=false
-site conv missing in examples/lease-sync/replica/rpc: conv leases.ergo 58:16 Flaky -> replica.Authority[lease.Pool, lease.Cmd, lease.Event, lease.Refusal] cell=false
-site conv missing in examples/limiter/limits/limitsrpc: conv server.ergo 169:28 Wire -> api.Transport[limitsapi.Request, limitsapi.Outcome] cell=false
 site conv missing in examples/limiter/loopback: conv api_explore_tests.ergo 151:33 limitsrpc.Wire -> api.Transport[limitsapi.Request, limitsapi.Outcome] cell=false
-site conv missing in examples/pipeline/pipeline/pipelinerpc: conv server.ergo 180:28 Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome] cell=false
 site conv missing in examples/pipeline/surfaces: conv api_explore_tests.ergo 70:42 pipelinecli.Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome, rpc.Transport] cell=false
 site conv missing in examples/pipeline/surfaces: conv api_explore_tests.ergo 81:42 pipelinemcp.Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome, rpc.Transport] cell=false
 site conv missing in examples/pipeline/surfaces: conv api_explore_tests.ergo 92:42 pipelinerpc.Wire -> api.Transport[pipelineapi.Request, pipelineapi.Outcome] cell=false

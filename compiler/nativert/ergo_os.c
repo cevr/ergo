@@ -37,6 +37,13 @@ enum {
     HOST_CPU_MASK_BYTES = 128
 };
 
+/* statfs's number: amd64's own table, arm64's the generic one. */
+#if defined(__aarch64__)
+enum { HOST_NR_STATFS = 43 };
+#else
+enum { HOST_NR_STATFS = 137 };
+#endif
+
 typedef struct ErgoHostStat {
     int64_t size;
     int64_t mode;
@@ -791,6 +798,109 @@ ErgoTermPeek ergo_term_peek(int64_t have) {
         }
         in_read();
     }
+}
+
+/* The page size, as Go's os.Getpagesize reads it: the AT_PAGESZ entry
+   (6) of the auxiliary vector the kernel gave the process, read from
+   /proc/self/auxv (the runtime keeps argv and envp, not the vector),
+   else 4096. Read once; a second read gives the same answer. */
+int64_t ergo_os_pagesize(void) {
+    static _Atomic int64_t page;
+    int64_t p = atomic_load_explicit(&page, memory_order_relaxed);
+    if (p > 0) {
+        return p;
+    }
+    p = 4096;
+    int64_t fd = ergo_sys_openat(H_AT_FDCWD, "/proc/self/auxv", H_O_RDONLY_CLOEXEC, 0);
+    if (fd >= 0) {
+        uint64_t v[64];
+        uint8_t *b = (uint8_t *)v;
+        int64_t have = 0;
+        bool done = false;
+        while (!done) {
+            int64_t n = ergo_sys_call6(ERGO_NR_READ, fd, (int64_t)(uintptr_t)(b + have), (int64_t)sizeof v - have, 0, 0, 0);
+            if (n == -H_EINTR) {
+                continue;
+            }
+            if (n <= 0) {
+                break;
+            }
+            have += n;
+            int64_t i = 0;
+            for (; i + 1 < have / 8; i += 2) {
+                if (v[i] == 0) {
+                    done = true;
+                    break;
+                }
+                if (v[i] == 6 && v[i + 1] > 0) {
+                    p = (int64_t)v[i + 1];
+                    done = true;
+                    break;
+                }
+            }
+            if (!done) {
+                /* Keep the bytes of an entry not yet whole. */
+                int64_t keep = have - i * 8;
+                __builtin_memmove(b, b + i * 8, (size_t)keep);
+                have = keep;
+            }
+        }
+        (void)ergo_sys_call6(ERGO_NR_CLOSE, fd, 0, 0, 0, 0, 0);
+    }
+    atomic_store_explicit(&page, p, memory_order_relaxed);
+    return p;
+}
+
+/* The kernel's struct statfs on a 64-bit Linux (amd64's and the generic
+   one arm64 uses are the same words). */
+typedef struct HostKStatfs {
+    int64_t type;
+    int64_t bsize;
+    uint64_t blocks;
+    uint64_t bfree;
+    uint64_t bavail;
+    uint64_t files;
+    uint64_t ffree;
+    int32_t fsid[2];
+    int64_t namelen;
+    int64_t frsize;
+    int64_t flags;
+    int64_t spare[4];
+} HostKStatfs;
+
+typedef struct ErgoHostStatfs {
+    int64_t blocks;
+    int64_t bfree;
+    int64_t bavail;
+    int64_t unit;
+    int64_t err;
+} ErgoHostStatfs;
+
+int64_t ergo_host_cpath(const uint8_t *p, int64_t n, char out[4096]);
+
+/* runtime/v1's OSHostStatfs, std os/host's rawStatfs: the statfs system
+   call's raw answer for the path, its blocks, free and available blocks
+   as the kernel's unsigned words, the byte size of one block (the
+   fragment size when the kernel gives one, else the block size, as
+   hostfs.Statfs reads it) and the errno, 0 on success. Like Go's
+   syscall.Statfs it makes the call once (no retry on EINTR); a name with
+   a NUL fails EINVAL before the call. */
+ErgoHostStatfs ergo_os_statfs(const uint8_t *p, int64_t n) {
+    ErgoHostStatfs r = {0, 0, 0, 0, 0};
+    char c[HOST_CWD_MAX];
+    int64_t e = ergo_host_cpath(p, n, c);
+    if (e == 0) {
+        HostKStatfs st;
+        e = ergo_sys_call6(HOST_NR_STATFS, (int64_t)(uintptr_t)c, (int64_t)(uintptr_t)&st, 0, 0, 0, 0);
+        if (e == 0) {
+            r.blocks = (int64_t)st.blocks;
+            r.bfree = (int64_t)st.bfree;
+            r.bavail = (int64_t)st.bavail;
+            r.unit = st.frsize > 0 ? st.frsize : st.bsize;
+        }
+    }
+    r.err = -e;
+    return r;
 }
 
 /* Go's os.Getpid (std os's hostPid; touched for CALL: POLY's rows). */

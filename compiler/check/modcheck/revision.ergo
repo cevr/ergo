@@ -1,0 +1,290 @@
+import compiler/check/load
+import compiler/driver
+import compiler/report
+import compiler/syntax
+import dense
+import fs
+import fstest
+import maps
+import option
+import slices
+import strconv
+import strings
+
+// ProgramText is the text of the program whose files are texts, each by
+// its slash path from the module's root: every file in byte order of its
+// path, written as the path's length in bytes, ":", the path, the text's
+// length in bytes, ":" and the text. It is Stage 0's framing
+// (stage0front.ProgramText), so the revision of a program, report.Revision
+// of its text, is one value whichever compiler names it.
+func ProgramText(texts Map[string, string]) string {
+	let mut b = strings.NewBuilder()
+	for name in slices.Sort(slices.Collect(maps.Keys(texts))) {
+		let text = maps.GetOr(texts, name, "")
+		strings.WriteString(&b, strconv.Itoa(name.Len())+":"+name+strconv.Itoa(text.Len())+":")
+		strings.WriteString(&b, text)
+	}
+	strings.String(b)
+}
+
+// Revision is the revision of the program whose files are texts (as
+// ProgramFiles gathers them): report.Revision of its ProgramText. It names
+// what the program is, never the settings a check ran under: a store that
+// keys a result on those keys on its own action key beside it.
+func Revision(texts Map[string, string]) string { report.Revision(ProgramText(texts)) }
+
+// ProgramFile is one file of a check's packages: its path, its text and
+// the Ergo and the Go packages it imports.
+type ProgramFile { Path string, Text string, Imports []string, GoImports []string }
+
+// ProgramFileOf is the file at path with text, whose Ergo imports are
+// imports: its Go imports are read from its parse, which only a file with
+// a line "import go …" needs.
+func ProgramFileOf(path string, text string, imports []string) ProgramFile {
+	let candidate = slices.Any(strings.Split(text, "\n"), func(line string) bool {
+		let fs0 = strings.Fields(line)
+		fs0.Len() >= 3 && fs0[0] == "import" && fs0[1] == "go"
+	})
+	ProgramFile{Path: path, Text: text, Imports: imports, GoImports: if candidate { importsOf(syntax.Parse(text)).goImports } else { []string{} }}
+}
+
+// fileImports is a parsed file's Ergo and Go import paths, in order.
+type fileImports { imports []string, goImports []string }
+
+// importsOf is the imports of the file p: an import go [ALIAS] PATH (the go
+// word as its NamePos, or as its name) is a Go import.
+func importsOf(p syntax.Parsed) fileImports {
+	let mut out = fileImports{imports: []string{}, goImports: []string{}}
+	if p.Failed {
+		return out
+	}
+	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+	for k in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, k)
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let is = syntax.ImportSpecOf(p.Tree, spec)
+		let path = strings.TrimRight(strings.TrimLeft(syntax.NodeText(p, is.Path), "\""), "\"")
+		let named = match dense.Unpack(is.Name) {
+		case option.Some{n}:
+			syntax.NodeText(p, n) == "go"
+		case option.None:
+			false
+		}
+		if named || is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go {
+			out.goImports = out.goImports.Append(path)
+		} else {
+			out.imports = out.imports.Append(path)
+		}
+	}
+	out
+}
+
+// ProgramFiles is the texts of the program whose packages' files are
+// files, each by its slash path from the root of the module above the
+// first file (the folder of its ergo.mod): ergo.mod, and go.mod and go.sum
+// beside it when go.mod is there; each of files; each .ergo file (not
+// hidden, not underscored) of every package of the module their imports
+// reach that files do not hold, transitively; and the binding the module
+// commits for each Go import, ergo.bind/PATH/LAST.ergo, when it is there.
+// Std is left out: it is the compiler's. These are the texts Stage 0's
+// loader reads (stage0front loader.texts) for the same program.
+func ProgramFiles(files []ProgramFile) Map[string, string] needs fs.Files {
+	let mut texts = Map[string, string]{}
+	if files.Len() == 0 {
+		return texts
+	}
+	let first = load.Dir(files[0].Path)
+	let found = load.ModuleOf(first)
+	let root = match found {
+	case option.Some{m}:
+		m.Dir
+	case option.None:
+		first
+	}
+	let mut held = []string{}
+	let mut queue = []string{}
+	let mut goQueue = []string{}
+	for f in files {
+		texts[relOf(root, f.Path)] = f.Text
+		if !slices.Contains(held, load.Dir(f.Path)) {
+			held = held.Append(load.Dir(f.Path))
+		}
+		queue = queue.Concat(f.Imports)
+		goQueue = goQueue.Concat(f.GoImports)
+	}
+	let mod = match found {
+	case option.Some{m}:
+		m
+	case option.None:
+		return texts
+	}
+	texts["ergo.mod"] = readOr(root + "/ergo.mod")
+	match readOf(root + "/go.mod") {
+	case option.Some{t}:
+		texts["go.mod"] = t
+		match readOf(root + "/go.sum") {
+		case option.Some{s}:
+			texts["go.sum"] = s
+		case option.None:
+		}
+	case option.None:
+	}
+	let mut i = 0
+	for i < queue.Len() {
+		let imp = queue[i]
+		i = i + 1
+		if imp != mod.Path && !strings.HasPrefix(imp, mod.Path+"/") {
+			continue
+		}
+		let dir = load.FolderOf(imp, found, "")
+		if slices.Contains(held, dir) {
+			continue
+		}
+		held = held.Append(dir)
+		let names = fs.Files.ReadDir(dir) catch {
+		case _:
+			continue
+		}
+		for n in slices.Sort(names) {
+			if !strings.HasSuffix(n, ".ergo") || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_") {
+				continue
+			}
+			match readOf(dir + "/" + n) {
+			case option.Some{t}:
+				texts[relOf(root, dir+"/"+n)] = t
+				let im = importsOf(syntax.Parse(t))
+				queue = queue.Concat(im.imports)
+				goQueue = goQueue.Concat(im.goImports)
+			case option.None:
+			}
+		}
+	}
+	for g in goQueue {
+		if strings.Contains(g, "..") {
+			continue
+		}
+		let rel = "ergo.bind/" + g + "/" + g[strings.LastIndex(g, "/")+1:g.Len()] + ".ergo"
+		match readOf(root + "/" + rel) {
+		case option.Some{t}:
+			texts[rel] = t
+		case option.None:
+		}
+	}
+	texts
+}
+
+// relOf is path's slash path from root.
+func relOf(root string, path string) string {
+	if strings.HasPrefix(path, root+"/") { path[root.Len()+1 : path.Len()] } else { path }
+}
+
+// readOf is the text of the file at path, if it reads.
+func readOf(path string) option.Option[string] needs fs.Files {
+	let t = fs.Files.ReadFile(path) catch {
+	case _:
+		return option.None
+	}
+	option.Some{Value: t}
+}
+
+// readOr is the text of the file at path, or "" when it does not read.
+func readOr(path string) string needs fs.Files {
+	match readOf(path) {
+	case option.Some{t}:
+		t
+	case option.None:
+		""
+	}
+}
+
+// RevisionIsTheProgramTextHash: the revision of a program is
+// report.Revision of its files framed by Stage 0's rule, written here
+// again from the rule (byteOrderedText) - for drawn files beside names
+// that sort one way by byte and another by path element (a-b/c before
+// a/b), a name that is a prefix of another, an empty name and empty
+// texts, and texts that hold the framing's own digits and colons. A
+// check's revision is that of the files the program reads (ergo.mod,
+// go.mod, the target's files, a local package only an import reaches,
+// the binding the module commits for a Go import; not a hidden or
+// underscored file, not a package nothing imports), and neither --strict
+// nor the environment moves it.
+law RevisionIsTheProgramTextHash(drawn Map[string, string], qText string, strict bool, env []string) {
+	let mut texts = drawn
+	for kv in slices.Chunks([]string{"a/b", "3:a", "a-b/c", "", "a.b", "12:34:", "ab", ":", "a", "x", "", "0:"}, 2) {
+		texts[kv[0]] = kv[1]
+	}
+	let ownOk = Revision(texts) == report.Revision(byteOrderedText(texts))
+	let mem = fstest.NewMemory()
+	let q = "func Q() int { 2 }\n// " + strings.ReplaceAll(qText, "\n", " ") + "\n"
+	let files = []string{
+		"/ws/ergo.mod", "module sample\n",
+		"/ws/go.mod", "module sample\n\ngo 1.27\n",
+		"/ws/p/p.ergo", "import go example.com/gb\nimport sample/q\n\nfunc P() int { q.Q() }\n",
+		"/ws/q/q.ergo", q,
+		"/ws/q/_skip.ergo", "func Skip() int { 3 }\n",
+		"/ws/other/o.ergo", "func O() int { 4 }\n",
+		"/ws/ergo.bind/example.com/gb/gb.ergo", "import go example.com/gb\n",
+	}
+	let mut want = Map[string, string]{}
+	for kv in slices.Chunks(files, 2) {
+		if !strings.Contains(kv[0], "_skip") && !strings.Contains(kv[0], "other") {
+			want[kv[0][4:kv[0].Len()]] = kv[1]
+		}
+	}
+	let (plain, flagged, read) = with context { fs.Files: mem, Expander: NoDerives } { revisionsOf(mem, files, strict, env) }
+	ownOk && plain == report.Revision(byteOrderedText(want)) && flagged == plain && read == plain
+}
+
+// byteOrderedText is the law's own framing: the names put in byte order by
+// insertion, each written as its length, ":", itself, its text's length,
+// ":" and its text.
+func byteOrderedText(texts Map[string, string]) string {
+	let mut names = []string{}
+	for k in maps.Keys(texts) {
+		let mut at = names.Len()
+		for j, n in names {
+			if k < n {
+				at = j
+				break
+			}
+		}
+		names = names[0:at].Append(k).Concat(names[at:names.Len()])
+	}
+	let mut out = ""
+	for n in names {
+		let t = maps.GetOr(texts, n, "")
+		out = out + "\(n.Len()):\(n)\(t.Len()):\(t)"
+	}
+	out
+}
+
+// revisionsOf writes files (path, text pairs) into mem and checks ./p of
+// the module /ws twice, plainly and under strict and env: the two
+// revisions ("" when a check is refused), then the revision of p's file
+// as ergo check's incremental route reads it (ProgramFileOf).
+func revisionsOf(mem fstest.Memory, files []string, strict bool, env []string) (string, string, string) needs fs.Files | Expander {
+	for kv in slices.Chunks(files, 2) {
+		mem.MkdirAll(load.Dir(kv[0])) catch { case fs.Denied | fs.Failed: return ("", "", "") }
+		mem.WriteFile(kv[0], kv[1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return ("", "", "") }
+	}
+	let st = driver.Discover("/ws", []string{"./p"}) catch {
+	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+		return ("", "", "")
+	}
+	let plain = Check(st, "/ws", "", false, []string{}, 1) catch {
+	case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+		return ("", "", "")
+	}
+	let flagged = Check(st, "/ws", "", strict, env, 1) catch {
+	case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+		return ("", "", "")
+	}
+	let p = readOr("/ws/p/p.ergo")
+	(plain.Revision, flagged.Revision, Revision(ProgramFiles([]ProgramFile{ProgramFileOf("/ws/p/p.ergo", p, importsOf(syntax.Parse(p)).imports)})))
+}

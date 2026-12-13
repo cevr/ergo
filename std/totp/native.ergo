@@ -1,0 +1,40 @@
+// The native bodies of std/totp's Go-bound HMAC-SHA-1 key state and HOTP
+// number (docs/specs/native-backend/std-externs.md): RFC 2104's key state
+// as Go's sha1 MarshalBinary writes it, and RFC 4226's dynamic truncation
+// of the tag over it, on std/hmac's SHA-1 body. HotpAgreesWithGo holds
+// each equal to its runtime/v1 binding on the Go route; MatchesRFC6238
+// then holds the RFC's codes on the native route.
+
+import hmac
+import strings
+
+// keyStateBody is keyState: the SHA-1 states of the inner and outer hash
+// after the secret's pads, as MarshalBinary writes them (a secret longer
+// than a block is hashed first), which hotpNumberBody resumes in place.
+func keyStateBody(secret string) ([]byte, []byte) { hmac.KeyStateBytes(hmac.SHA1, secret) }
+
+// hotpNumberBody is hotpNumber: the HMAC-SHA-1 of counter's eight
+// big-endian bytes under the states keyStateBody gave, cut to 31 bits at
+// the offset the tag's last byte's low four bits give (RFC 4226 5.3).
+func hotpNumberBody(inner []byte, outer []byte, counter int64) int {
+	let mut msg = MakeSlice[byte](8)
+	for i in 0..8 {
+		msg = msg.Append(byte((counter >> int64(56-8*i)) & 0xff))
+	}
+	let tag = hmac.KeyedSumBytes(hmac.SHA1, inner, outer, msg)
+	let off = int(tag[19] & byte(15))
+	int(uint32(tag[off]&byte(0x7f))<<24 | uint32(tag[off+1])<<16 | uint32(tag[off+2])<<8 | uint32(tag[off+3]))
+}
+
+// HotpAgreesWithGo: keyStateBody gives keyState's states byte for byte and
+// hotpNumberBody gives hotpNumber's number from them, for a drawn secret
+// inside and one past SHA-1's block and a drawn counter (its sign taken as
+// Go's uint64 takes it).
+law HotpAgreesWithGo(secret string, counter int64) {
+	let long = secret + strings.Repeat("k", 129)
+	let inner, outer = keyStateBody(secret)
+	let ginner, gouter = keyState(secret)
+	let linner, louter = keyStateBody(long)
+	let glinner, glouter = keyState(long)
+	inner.Text() == ginner.Text() && outer.Text() == gouter.Text() && linner.Text() == glinner.Text() && louter.Text() == glouter.Text() && hotpNumberBody(inner, outer, counter) == hotpNumber(ginner, gouter, counter) && hotpNumberBody(linner, louter, counter) == hotpNumber(glinner, glouter, counter)
+}

@@ -107,6 +107,11 @@ func Stat(p filesProbe, path string) fs.Info fails fs.Escapes {
 	fs.Escapes{Path: path}
 }
 
+func Lstat(p filesProbe, path string) fs.Info fails fs.Escapes {
+	noteFilePath(p, path)
+	fs.Escapes{Path: path}
+}
+
 // fileSegment is the request path element that step picks: names, links,
 // "." and "..", empty elements and their encoded forms (Serve gives
 // Files the decoded path, so "%2e%2e" is a name here, not "..").

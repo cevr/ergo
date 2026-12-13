@@ -1,0 +1,275 @@
+import compiler/driver
+import filepath
+import fs
+import fstest
+import io
+import slices
+import strconv
+import strings
+
+// wantMarker is one fixture line's `// want CODE` at its end (`// want
+// CODE CODE` for two diagnostics there), with the quoted text after the
+// codes, a Go string literal, that a message on that line must hold
+// (`// want S102 "requires B,"`): Found is false on a line with none,
+// Bad when the quoted text is not a Go string.
+type wantMarker { Found bool, Codes []string, Quoted bool, Text string, Raw string, Bad bool }
+
+let noMarker = wantMarker{Found: false, Codes: []string{}, Quoted: false, Text: "", Raw: "", Bad: false}
+
+// RunCheckWant is `ergo check --want PATH...`: each PATH is a fixture
+// file or a folder of them (its *.ergo files, not its subfolders), and
+// each fixture is checked alone, as `ergo check FILE` checks it. A
+// fixture passes when its diagnostics are exactly its `// want` markers:
+// each code on its marked line, as many times as marked, no diagnostic on
+// any other line, and each marker's quoted text a part of a message on
+// its line. It prints a line per fixture that differs, with what it
+// wanted and what it got as CODE@LINE, then the count; exit 1 when a
+// fixture differs, 2 for no path or an unreadable one, else 0.
+func RunCheckWant(paths []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	if paths.Len() == 0 {
+		io.Stderr.Eprintln("ergo check: --want takes a fixture file or folder")
+		return 2
+	}
+	let mut files = []string{}
+	for p in paths {
+		let abs = filepath.AbsFrom(workDir, p)
+		let info = fs.Files.Stat(abs) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			io.Stderr.Eprintln("ergo check: " + p + ": not found")
+			return 2
+		}
+		if !info.Dir {
+			files = files.Append(p)
+			continue
+		}
+		let names = fs.Files.ReadDir(abs) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			io.Stderr.Eprintln("ergo check: " + p + ": unreadable")
+			return 2
+		}
+		let found = slices.Sort(slices.Filter(names, func(n string) bool { strings.HasSuffix(n, ".ergo") }))
+		if found.Len() == 0 {
+			io.Stderr.Eprintln("ergo check: " + p + " holds no .ergo fixture")
+			return 2
+		}
+		for n in found {
+			files = files.Append(filepath.Join([]string{p, n}))
+		}
+	}
+	let mut differ = 0
+	for file in files {
+		let text = fs.Files.ReadFile(filepath.AbsFrom(workDir, file)) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			io.Stderr.Eprintln("ergo check: " + file + ": unreadable")
+			return 2
+		}
+		let opts = CheckOptions{Paths: []string{file}, Strict: false, Json: false, Fresh: false, Jobs: 1, JobsSet: false, Seed: 1, StdDir: "", SelfExe: tooling.Self.Exe, EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}
+		let rep = executeCheck(opts, workDir, environ) catch {
+		case driver.DiscoverError as de:
+			io.Stderr.Eprintln("ergo check: " + de.Path + ": " + de.Reason)
+			return 2
+		case driver.ParseError as pe:
+			io.Stderr.Eprintln("ergo check: " + driver.FormatParseError(pe))
+			return 2
+		case driver.CycleError as ce:
+			io.Stderr.Eprintln("ergo check: " + driver.FormatCycle(ce))
+			return 2
+		case fs.NotFound as nf:
+			io.Stderr.Eprintln("ergo check: " + nf.Path + ": not found")
+			return 2
+		case fs.Denied as dn:
+			io.Stderr.Eprintln("ergo check: " + dn.Path + ": permission denied")
+			return 2
+		case fs.Failed as ff:
+			io.Stderr.Eprintln("ergo check: " + ff.Path + ": " + ff.Reason)
+			return 2
+		}
+		let why = wantDiffers(text, rep.Diagnostics)
+		if why != "" {
+			differ = differ + 1
+			io.Stdout.Println(file + ": " + why)
+		}
+	}
+	if differ > 0 {
+		io.Stdout.Println("\(differ) of \(files.Len()) fixtures differ")
+		io.Stderr.Eprintln("ergo check: \(differ) of \(files.Len()) fixtures differ from their // want markers")
+		return 1
+	}
+	io.Stdout.Println("ok \(files.Len()) fixtures")
+	0
+}
+
+// wantDiffers is "" when the diagnostics of src are its markers, else
+// why not: "want [CODE@LINE...], got [CODE@LINE...]" when the codes and
+// lines differ, else the first marker whose quoted text no message on its
+// line holds.
+func wantDiffers(src string, diags []CheckFinding) string {
+	let lines = strings.Split(src, "\n")
+	let mut want = []string{}
+	for i in 0..lines.Len() {
+		for code in markerOf(lines[i]).Codes {
+			want = want.Append("\(code)@\(i + 1)")
+		}
+	}
+	let wanted = slices.Sort(want)
+	let have = slices.Sort(slices.Transform(diags, func(d CheckFinding) string { "\(d.Code)@\(d.Line)" }))
+	if strings.Join(wanted, " ") != strings.Join(have, " ") {
+		return "want [" + strings.Join(wanted, " ") + "], got [" + strings.Join(have, " ") + "]"
+	}
+	for i in 0..lines.Len() {
+		let m = markerOf(lines[i])
+		if !m.Quoted {
+			continue
+		}
+		if m.Bad {
+			return "line \(i + 1): the marker's text " + m.Raw + " is not a Go string"
+		}
+		let held = slices.Filter(diags, func(d CheckFinding) bool { d.Line == i+1 && strings.Contains(d.Message, m.Text) })
+		if held.Len() == 0 {
+			return "line \(i + 1): no message there holds " + strconv.Quote(m.Text)
+		}
+	}
+	""
+}
+
+// markerOf is the leftmost `// want` marker of line that runs to its end
+// (trailing white space aside), as stage 0's marker expression finds it.
+func markerOf(line string) wantMarker {
+	let lead = "// want "
+	let mut from = 0
+	for from < line.Len() {
+		let at = strings.Index(line[from:line.Len()], lead)
+		if at < 0 {
+			return noMarker
+		}
+		let m = markerTail(line[from+at+lead.Len() : line.Len()])
+		if m.Found {
+			return m
+		}
+		from = from + at + 1
+	}
+	noMarker
+}
+
+// markerTail is the marker of rest, the text after "// want ": codes
+// joined by one space, an optional space and quoted text, then only white
+// space.
+func markerTail(rest string) wantMarker {
+	let mut codes = []string{}
+	let mut pos = 0
+	for {
+		let end = codeEnd(rest, pos)
+		if end < 0 {
+			break
+		}
+		codes = codes.Append(rest[pos:end])
+		pos = end
+		if pos+1 < rest.Len() && rest[pos] == byte(32) && codeEnd(rest, pos+1) > 0 {
+			pos = pos + 1
+			continue
+		}
+		break
+	}
+	if codes.Len() == 0 {
+		return noMarker
+	}
+	if pos+1 < rest.Len() && rest[pos] == byte(32) && rest[pos+1] == byte(34) {
+		let close = quotedEnd(rest, pos+1)
+		if close > 0 && blankFrom(rest, close) {
+			let raw = rest[pos+1 : close]
+			let (text, ok) = unquoteMarker(raw)
+			return wantMarker{Found: true, Codes: codes, Quoted: true, Text: text, Raw: raw, Bad: !ok}
+		}
+	}
+	if !blankFrom(rest, pos) {
+		return noMarker
+	}
+	wantMarker{..noMarker, Found: true, Codes: codes}
+}
+
+// codeEnd is the end of a code ([A-Z]+ then three digits) at pos of s, -1
+// when none starts there.
+func codeEnd(s string, pos int) int {
+	let mut i = pos
+	for i < s.Len() && s[i] >= byte(65) && s[i] <= byte(90) {
+		i = i + 1
+	}
+	if i == pos || i+3 > s.Len() {
+		return -1
+	}
+	for k in 0..3 {
+		if s[i+k] < byte(48) || s[i+k] > byte(57) {
+			return -1
+		}
+	}
+	i + 3
+}
+
+// quotedEnd is the end of the quoted text that opens at pos of s (just
+// past its closing quote), -1 when it does not close.
+func quotedEnd(s string, pos int) int {
+	let mut i = pos + 1
+	for i < s.Len() {
+		if s[i] == byte(92) {
+			i = i + 2
+			continue
+		}
+		if s[i] == byte(34) {
+			return i + 1
+		}
+		i = i + 1
+	}
+	-1
+}
+
+func blankFrom(s string, pos int) bool { strings.TrimRight(s[pos:s.Len()], " \t\r\f") == "" }
+
+// unquoteMarker is the text of a quoted Go string literal and whether it
+// is one: the escapes \\, \", \', \n, \t and \r; any other escape is
+// not read.
+func unquoteMarker(raw string) (string, bool) {
+	let mut b = strings.NewBuilder()
+	let mut i = 1
+	for i < raw.Len()-1 {
+		let c = raw[i]
+		if c != byte(92) {
+			b.WriteByte(c)
+			i = i + 1
+			continue
+		}
+		let e = raw[i+1]
+		if e == byte(92) || e == byte(34) || e == byte(39) {
+			b.WriteByte(e)
+		} else if e == byte(110) {
+			b.WriteByte(byte(10))
+		} else if e == byte(116) {
+			b.WriteByte(byte(9))
+		} else if e == byte(114) {
+			b.WriteByte(byte(13))
+		} else {
+			return ("", false)
+		}
+		i = i + 2
+	}
+	(b.String(), true)
+}
+
+law CheckWantJudgesAFixtureByItsComments(haveErr bool, wantErr bool) {
+	let body = if haveErr { "\treturn unknownName" } else { "\treturn 1" }
+	let marker = if wantErr { " // want S104" } else { "" }
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/fix") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/ws/fix/a.ergo", "func A() int {\n"+body+marker+"\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let rec = io.NewRecorder()
+	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec, io.Stdin: io.NewInput("") } {
+		Dispatch([]string{"check", "--want", "fix"}, "/ws", []string{})
+	}
+	let named = if haveErr == wantErr {
+		strings.Contains(rec.Text(), "ok 1 fixtures")
+	} else if haveErr {
+		strings.Contains(rec.Text(), "fix/a.ergo: want [], got [S104@2]")
+	} else {
+		strings.Contains(rec.Text(), "fix/a.ergo: want [S104@2], got []")
+	}
+	code == (if haveErr == wantErr { 0 } else { 1 }) && named
+}

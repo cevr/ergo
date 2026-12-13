@@ -336,7 +336,7 @@ These are desired budgets, not existing results. Compare cold builds, warm build
 
 ## Go interoperability is a semantic boundary
 
-> **Surface superseded by [docs/spec/grammar.md](spec/grammar.md#declarations) (2026-10-27):** `import go "path"` charges `go.Foreign`, and the decision on Go and TypeScript bindings maps Go imports automatically ([Gap 21](spec/README.md#gaps)). The boundary principles below still hold.
+> **Surface superseded by [docs/spec/grammar.md](spec/grammar.md#declarations) (2026-10-27):** `import go "path"` charges `go.Foreign`, and the decision on Go and TypeScript bindings maps Go imports automatically ([Go interop](spec/interop.md)). The boundary principles below still hold.
 
 A `(T,error)` or `(T,bool)` signature alone does not establish I/O behavior, nullability, callback retention, shared mutation or cancellation. Unsupported signatures need focused diagnostics; behavioral assertions remain separate from native declaration import.
 

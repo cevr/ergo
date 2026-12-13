@@ -153,6 +153,23 @@
       "killers": [
         "compiler/obs/native:law:RecordFindsStdWhereCheckFindsIt"
       ]
+    },
+    {
+      "name": "obs-native-prebuilt-arm64-runs-cc",
+      "origin": "wf10 OBS-RECORD-LINKS-THE-PREBUILT-RUNTIME-ON-LINUX-ARM64",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "runtimeFor",
+      "from": "\tcase (\"linux\", \"arm64\"):\n\t\tnativert.PrebuiltLinuxArm64()\n",
+      "to": "\tcase (\"linux\", \"arm64x\"):\n\t\tnativert.PrebuiltLinuxArm64()\n",
+      "rule": "A linux/arm64 build links compiler/nativert's prebuilt arm64 runtime and runs no C compiler.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:law:RecordTakesThePrebuiltRuntimeWhereOneExists"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:law:RecordTakesThePrebuiltRuntimeWhereOneExists"
+      ]
     }
   ]
 }

@@ -1,0 +1,308 @@
+// One file per rule (see prose.ergo): this file is the standard library's
+// bootstrap import layering, the Ergo twin of internal/stage0/stdlib's
+// TestStdImportsAreAcyclic. The rule cannot stand beside std/core's own
+// sources: the std importer checks each package in its own lock, so a test
+// in std/core would have the bootstrap test runner import std/core again
+// and wait on itself. Here the graph is read from the sources' text, with
+// no std package involved, and `ergo verify hygiene` runs it over the
+// checkout's std.
+
+import filepath
+import fs
+import option
+import slices
+import strings
+
+// StdImportEdge is one std package's import of another, by package name.
+type StdImportEdge {
+	From string,
+	To   string,
+}
+
+// StdImportPaths lists, in text order, the package paths one Ergo source
+// imports: `import path` and `import alias path`, one per line. An
+// `import go` names a Go package, not an Ergo one, even where a std path
+// agrees (std math imports Go's math), and a comment, a blank line or a
+// line that does not start with the word import is no import, as the
+// parser reads them.
+func StdImportPaths(text string) []string {
+	let mut out = []string{}
+	for line in strings.Split(text, "\n") {
+		let at = strings.Index(line, "//")
+		let code = if at >= 0 { line[0:at] } else { line }
+		let words = strings.Fields(code)
+		if words.Len() == 0 || words[0] != "import" {
+			continue
+		}
+		if words.Len() == 2 {
+			out = out.Append(words[1])
+		} else if words.Len() == 3 && words[1] != "go" {
+			out = out.Append(words[2])
+		}
+	}
+	out
+}
+
+// StdBootstrapImportFindings judges the std import graph: pkgs are the std
+// package names the tree holds and edges the imports between them; an
+// import of a package pkgs does not hold is no std edge and is ignored, as
+// an import of another module's package is. The findings, in order: core's
+// bootstrap edges (core imports option, never collections directly),
+// option's (option imports collections, never core), collections importing
+// any std package at all, and the first cycle over the imports, in package
+// order. A tree that holds none of the three bootstrap packages gives none
+// of their findings.
+func StdBootstrapImportFindings(pkgs []string, edges []StdImportEdge) []string {
+	let mut out = []string{}
+	if slices.Contains(pkgs, "core") {
+		let of = stdImportsOf(pkgs, edges, "core")
+		if !slices.Contains(of, "option") {
+			out = out.Append("std/core does not import std/option: the bootstrap layers are collections, then option, then core")
+		}
+		if slices.Contains(of, "collections") {
+			out = out.Append("std/core imports std/collections directly: the bootstrap layers are collections, then option, then core, so core reaches collections through option")
+		}
+	}
+	if slices.Contains(pkgs, "option") {
+		let of = stdImportsOf(pkgs, edges, "option")
+		if !slices.Contains(of, "collections") {
+			out = out.Append("std/option does not import std/collections: the bootstrap layers are collections, then option, then core")
+		}
+		if slices.Contains(of, "core") {
+			out = out.Append("std/option imports std/core: the bootstrap layers are collections, then option, then core, so option reaches core by nothing")
+		}
+	}
+	if slices.Contains(pkgs, "collections") {
+		for to in stdImportsOf(pkgs, edges, "collections") {
+			out = out.Append("std/collections imports std/" + to + ": collections is the bootstrap's first layer and imports no std package")
+		}
+	}
+	let cycle = stdImportCycle(pkgs, edges)
+	if cycle.Len() > 0 {
+		out = out.Append("std imports form a cycle: " + strings.Join(cycle, " -> "))
+	}
+	out
+}
+
+// StdBootstrapHygieneFindings reads the std sources under root and judges
+// their imports: each folder of root/std with a .ergo file is a package,
+// its files' import declarations its edges (a testdata folder is no part of
+// it, as stdlib.Package reads a package's own files only).
+func StdBootstrapHygieneFindings(root string) []string needs fs.Files {
+	let mut pkgs = []string{}
+	let mut edges = []StdImportEdge{}
+	for name in stdFolders(filepath.Join([]string{root, "std"})) {
+		let dir = filepath.Join([]string{root, "std", name})
+		let mut srcs = []string{}
+		for file in stdEntries(dir) {
+			if strings.HasSuffix(file, ".ergo") {
+				let src = fs.Files.ReadFile(filepath.Join([]string{dir, file})) catch {
+				case fs.NotFound | fs.Denied | fs.Failed:
+					""
+				}
+				srcs = srcs.Append(src)
+			}
+		}
+		if srcs.Len() == 0 {
+			continue
+		}
+		pkgs = pkgs.Append(name)
+		for src in srcs {
+			for to in StdImportPaths(src) {
+				edges = edges.Append(StdImportEdge{From: name, To: to})
+			}
+		}
+	}
+	StdBootstrapImportFindings(pkgs, edges)
+}
+
+// stdFolders is the sorted names of the folders directly under dir, none
+// when it cannot be read.
+func stdFolders(dir string) []string needs fs.Files {
+	let mut out = []string{}
+	for name in stdEntries(dir) {
+		let st = fs.Files.Stat(filepath.Join([]string{dir, name})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if st.Dir && !strings.HasPrefix(name, ".") {
+			out = out.Append(name)
+		}
+	}
+	out
+}
+
+// stdEntries is the sorted names of the files and folders directly under
+// dir, none when it cannot be read.
+func stdEntries(dir string) []string needs fs.Files {
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		[]string{}
+	}
+	slices.Sort(entries)
+}
+
+// stdImportsOf is the sorted, distinct std packages pkg imports: an edge to
+// a package pkgs does not hold is no std import.
+func stdImportsOf(pkgs []string, edges []StdImportEdge, pkg string) []string {
+	let mut out = []string{}
+	for e in edges {
+		if e.From == pkg && slices.Contains(pkgs, e.To) && !slices.Contains(out, e.To) {
+			out = out.Append(e.To)
+		}
+	}
+	slices.Sort(out)
+}
+
+// stdImportCycle is the first cycle over the packages' imports, its first
+// package repeated at its end, by package order; [] when the graph is
+// acyclic.
+func stdImportCycle(pkgs []string, edges []StdImportEdge) []string {
+	for from in slices.Sort(slices.Clone(pkgs)) {
+		for to in stdImportsOf(pkgs, edges, from) {
+			let path = stdImportChain(pkgs, edges, to, from)
+			if path.Len() > 0 {
+				return slices.AppendAll([]string{from}, path)
+			}
+		}
+	}
+	[]string{}
+}
+
+// stdImportChain is the shortest import path from package from to package
+// to, both included, by package order; [] when to is not reachable from
+// from.
+func stdImportChain(pkgs []string, edges []StdImportEdge, from string, to string) []string {
+	if from == to {
+		return []string{from}
+	}
+	let mut queue = []string{from}
+	let mut parent = Map[string, string]{}
+	let mut seen = Map[string, bool]{}
+	seen[from] = true
+	let mut i = 0
+	for i < queue.Len() {
+		let at = queue[i]
+		i = i + 1
+		for next in stdImportsOf(pkgs, edges, at) {
+			let mut known = false
+			match seen.Get(next) {
+			case option.Some[bool]:
+				known = true
+			case option.None:
+			}
+			if known {
+				continue
+			}
+			seen[next] = true
+			parent[next] = at
+			if next == to {
+				return stdImportBack(parent, from, to)
+			}
+			queue = queue.Append(next)
+		}
+	}
+	[]string{}
+}
+
+// stdImportBack is the path the chain's parents hold, from included, read
+// from to back to from.
+func stdImportBack(parent Map[string, string], from string, to string) []string {
+	let mut back = []string{to}
+	let mut at = to
+	for at != from {
+		let mut up = ""
+		let mut found = false
+		match parent.Get(at) {
+		case option.Some[string] as p:
+			up = p.Value
+			found = true
+		case option.None:
+		}
+		if !found {
+			return []string{}
+		}
+		back = back.Append(up)
+		at = up
+	}
+	slices.Reverse(back)
+}
+
+// StdBootstrapImportsHold: the bootstrap layering's passing shape gives no
+// finding (collections imports no std package, option imports only
+// collections, core only option, and io imports strings, as the checkout's
+// std does), and each break gives its own finding in order: core importing
+// collections directly, core's or option's edge missing, option importing
+// core, collections importing a std package, and a two-node cycle. The
+// checkout's own std is judged at `ergo verify hygiene` (CheckRepoHygiene),
+// which the core-imports-collections-directly row's command runs on the
+// mutated tree: a test holds no file capability, so it judges a graph given
+// to it, never the tree.
+test StdBootstrapImportsHold {
+	let layered = []string{"collections", "core", "io", "option", "strings"}
+	let layeredEdges = []StdImportEdge{
+		StdImportEdge{From: "core", To: "option"},
+		StdImportEdge{From: "io", To: "strings"},
+		StdImportEdge{From: "option", To: "collections"},
+	}
+	assert slices.Equal(StdBootstrapImportFindings(layered, layeredEdges), []string{})
+	// io imports strings: a std package may import another, and the walk
+	// sees it.
+	assert slices.Contains(StdImportPaths("import strings\n"), "strings")
+	let coreCollections = []StdImportEdge{
+		StdImportEdge{From: "core", To: "collections"},
+		StdImportEdge{From: "core", To: "option"},
+		StdImportEdge{From: "option", To: "collections"},
+	}
+	assert slices.Equal(StdBootstrapImportFindings(layered, coreCollections), []string{
+		"std/core imports std/collections directly: the bootstrap layers are collections, then option, then core, so core reaches collections through option",
+	})
+	assert slices.Equal(StdBootstrapImportFindings([]string{"core"}, []StdImportEdge{}), []string{
+		"std/core does not import std/option: the bootstrap layers are collections, then option, then core",
+	})
+	assert slices.Equal(StdBootstrapImportFindings([]string{"option"}, []StdImportEdge{}), []string{
+		"std/option does not import std/collections: the bootstrap layers are collections, then option, then core",
+	})
+	let optionCore = []StdImportEdge{
+		StdImportEdge{From: "core", To: "option"},
+		StdImportEdge{From: "option", To: "collections"},
+		StdImportEdge{From: "option", To: "core"},
+	}
+	// option importing core closes a cycle with core's own import of
+	// option, so both are findings.
+	assert slices.Equal(StdBootstrapImportFindings(layered, optionCore), []string{
+		"std/option imports std/core: the bootstrap layers are collections, then option, then core, so option reaches core by nothing",
+		"std imports form a cycle: core -> option -> core",
+	})
+	let collectionsCore = []StdImportEdge{
+		StdImportEdge{From: "collections", To: "core"},
+		StdImportEdge{From: "core", To: "option"},
+		StdImportEdge{From: "option", To: "collections"},
+	}
+	assert slices.Contains(StdBootstrapImportFindings(layered, collectionsCore), "std/collections imports std/core: collections is the bootstrap's first layer and imports no std package")
+	assert slices.Contains(StdBootstrapImportFindings(layered, collectionsCore), "std imports form a cycle: collections -> core -> option -> collections")
+	// A two-node cycle outside the bootstrap, and a package importing
+	// itself.
+	let twoCycle = []StdImportEdge{
+		StdImportEdge{From: "core", To: "option"},
+		StdImportEdge{From: "io", To: "strings"},
+		StdImportEdge{From: "option", To: "collections"},
+		StdImportEdge{From: "strings", To: "io"},
+	}
+	assert slices.Equal(StdBootstrapImportFindings(layered, twoCycle), []string{
+		"std imports form a cycle: io -> strings -> io",
+	})
+	let selfCycle = []StdImportEdge{
+		StdImportEdge{From: "core", To: "option"},
+		StdImportEdge{From: "option", To: "collections"},
+		StdImportEdge{From: "strings", To: "strings"},
+	}
+	assert slices.Equal(StdBootstrapImportFindings(layered, selfCycle), []string{
+		"std imports form a cycle: strings -> strings",
+	})
+	// A tree that holds no std at all gives no finding.
+	assert slices.Equal(StdBootstrapImportFindings([]string{}, []StdImportEdge{}), []string{})
+	// The parser: a plain, an aliased and an indented import; a Go import,
+	// a comment, a line that is no import and a quoted path give none.
+	assert slices.Equal(StdImportPaths("import option\nimport a strings\nimport go math/bits\n  import slices  \n// import core\nimportBad x\nimport strings // note\nlet x = 1\n"), []string{"option", "strings", "slices", "strings"})
+}

@@ -150,6 +150,16 @@
       "to": "\"defect: \" + vm.Reason + \" at \" + NativeSiteText(Site{File: faultSite.File, Line: faultSite.Line, Col: uint32(0)})",
       "rule": "A body defect's FAIL line names the faulting expression's column, as bin/ergo's evaluator prints it; the column drifting to 0 is caught by the package's own test BodyDefectIsolatesAndReportsSite, which holds the defect line's site, later obligations and exit status.",
       "killers": ["compiler/testexec:BodyDefectIsolatesAndReportsSite"]
+    },
+    {
+      "name": "testexec-receipt-target-dropped",
+      "origin": "wf10 ERGO-TEST-WRITES-A-RECEIPT",
+      "file": "compiler/testexec/harness.ergo",
+      "decl": "FormatLawReceiptJSON",
+      "from": "\t\t\",\\n  \\\"target\\\": \" + receiptStringJSON(target) +\n",
+      "to": "",
+      "rule": "the schema-1 test receipt names its target, the route that judged its laws, as stage 0's writes it",
+      "killers": ["compiler/cmd/ergo:law:TestReceiptRecordsTheRunsVerdicts"]
     }
   ]
 }

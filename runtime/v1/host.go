@@ -1704,6 +1704,21 @@ func FSHostWriteFile(path string, text string, perm int, how int) int {
 	return hostErrno(writeFileErr(path, text, fs.FileMode(perm)&fs.ModePerm, how == 1))
 }
 
+// OSHostStatfs is the statfs system call's raw answer for path: its
+// block count, free and available blocks, each as the kernel's unsigned
+// word, the byte size of one block (statfsUnit), and the errno. std
+// os/host's statfsBody turns it into bytes, as hostfs.Statfs does.
+//
+//ergo:host
+//ergo:wait none
+func OSHostStatfs(path string) (int64, int64, int64, int64, int) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(path, &st); err != nil {
+		return 0, 0, 0, 0, hostErrno(err)
+	}
+	return int64(st.Blocks), int64(st.Bfree), int64(st.Bavail), statfsUnit(&st), 0
+}
+
 // OSHostGetwd is os.Getwd after its $PWD step (std os's Getwd asks $PWD
 // first itself): the folder, or the operation its error names ("getwd",
 // or a step of its walk up, "open ../.." or "stat /") and the errno.

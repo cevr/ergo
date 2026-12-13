@@ -171,6 +171,9 @@ github.com/cevr/ergo/runtime/v1.OSHomeDir	os	homeDirBody
 github.com/cevr/ergo/runtime/v1.OSCacheDir	os	cacheDirBody
 github.com/cevr/ergo/runtime/v1.OSConfigDir	os	configDirBody
 github.com/cevr/ergo/runtime/v1.OSExecutable	os	executableBody
+os.Getwd	os	getwdHost
+github.com/cevr/ergo/runtime/v1/hostfs.Statfs	os/host	statfsBody
+github.com/cevr/ergo/runtime/v1/hostfs.Getfsstat	os/host	getfsstatBody
 github.com/cevr/ergo/runtime/v1.TimeTruncate	time	truncateBody
 github.com/cevr/ergo/runtime/v1.TimeRound	time	roundBody
 github.com/cevr/ergo/runtime/v1.TimeFormat	time	formatBody
@@ -220,6 +223,8 @@ github.com/cevr/ergo/runtime/v1.OSHostGetwd	c	ergo_os_getcwd		string,int
 github.com/cevr/ergo/runtime/v1.OSPid	c	ergo_os_getpid		int
 github.com/cevr/ergo/runtime/v1.OSNumCPU	c	ergo_os_num_cpu		int
 github.com/cevr/ergo/runtime/v1.OSHostExecutable	c	ergo_os_executable		string,int
+os.Getpagesize	c	ergo_os_pagesize		int
+github.com/cevr/ergo/runtime/v1.OSHostStatfs	c	ergo_os_statfs	string	int64,int64,int64,int64,int
 github.com/cevr/ergo/runtime/v1.TimeHostNow	c	ergo_time_host_now		int64,int64,int64
 github.com/cevr/ergo/runtime/v1.TimeHostMono	c	ergo_time_host_mono		int64
 github.com/cevr/ergo/runtime/v1.IOHostReadAll	c	ergo_io_read_all		string,int
@@ -378,11 +383,16 @@ github.com/cevr/ergo/runtime/v1.HostRoot.Name	c	ergo_root_name	h	string
 github.com/cevr/ergo/runtime/v1.HostRoot.ReadFile	fs	rootReadFile
 github.com/cevr/ergo/runtime/v1.HostRoot.ReadDir	fs	rootReadDir
 github.com/cevr/ergo/runtime/v1.HostRoot.Stat	fs	rootStat
+github.com/cevr/ergo/runtime/v1.HostRoot.Lstat	fs	rootLstat
+github.com/cevr/ergo/runtime/v1.HostRoot.Remove	fs	rootRemove
+github.com/cevr/ergo/runtime/v1.HostRoot.RemoveAll	fs	rootRemoveAll
 github.com/cevr/ergo/runtime/v1.FSOpenRoot	fs	openRootHost	acquire ergo_root_close
 github.com/cevr/ergo/runtime/v1.FSHostOpenRoot	c	ergo_root_open	string	h,int,string
 github.com/cevr/ergo/runtime/v1.FSHostRootReadFile	c	ergo_root_read_file	h,string	string,int,string
 github.com/cevr/ergo/runtime/v1.FSHostRootReadDir	c	ergo_root_read_dir	h,string	[]string,int,string
-github.com/cevr/ergo/runtime/v1.FSHostRootStat	c	ergo_root_stat	h,string	int,int,int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootStat	c	ergo_root_stat	h,string,bool	int,int,int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootRemove	c	ergo_root_remove	h,string	int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootRemoveAll	c	ergo_root_remove_all	h,string	int,string
 github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot	c	ergo_root_open_root	h,string	h,int,string
 github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc	dieBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc	refuseBody
@@ -476,3 +486,5 @@ github.com/cevr/ergo/runtime/v1.ActorHoldPin	actor	pinBody
 github.com/cevr/ergo/runtime/v1.ActorHoldDepth	actor	holdDepthBody
 github.com/cevr/ergo/runtime/v1.HookAt	testing	atBody
 github.com/cevr/ergo/runtime/v1.HookPoint	testing	pointBody
+github.com/cevr/ergo/runtime/v1/digest.HotpKeyState	totp	keyStateBody
+github.com/cevr/ergo/runtime/v1/digest.HotpNumber	totp	hotpNumberBody

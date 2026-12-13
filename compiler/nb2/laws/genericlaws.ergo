@@ -30,10 +30,7 @@ func selectGenericLaws(d load.Typed, pkgPath string, pkgIdx int) []candidate {
 		if !ld.Equation || ld.Quant >= 0 || dense.Unpack(ld.Reach) != option.None {
 			continue
 		}
-		let body = match dense.Unpack(ld.Body) {
-		case option.Some as b:
-			b.Value
-		case option.None:
+		if dense.Unpack(ld.Body) == option.None {
 			continue
 		}
 		let ops = store.OperandsOf(d.S, f.Sig)
@@ -41,7 +38,7 @@ func selectGenericLaws(d load.Typed, pkgPath string, pkgIdx int) []candidate {
 			continue
 		}
 		let n = ops.Len() - 3
-		if footprint.Caps(fp, i).Len() > 0 || hasContextInNode(p, body) {
+		if footprint.Needs(fp, i).Len() > 0 {
 			continue
 		}
 		let mut capParam = false
@@ -69,7 +66,7 @@ func selectGenericLaws(d load.Typed, pkgPath string, pkgIdx int) []candidate {
 			continue
 		}
 		let nm = syntax.NameText(p, f.Name)
-		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: false, member: option.None, sometimesSites: []SometimesSite{}, pure: true, generic: true})
+		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: false, member: option.None, sometimesSites: []SometimesSite{}, pure: footprint.Caps(fp, i).Len() == 0, generic: true})
 	}
 	out
 }

@@ -1,0 +1,137 @@
+// The rolling trial: Admit takes heads into it under trial.lock, one
+// intake at a time, and Rebuild makes it again from its base without the
+// held heads and every head that may stack on one.
+
+import landqueue/queue
+import option
+import strings
+
+// TrialLock is the key of the trial's lock.
+let TrialLock = "trial"
+
+// Admit classifies heads in order under the trial's lock, waiting at most
+// wait for it: each IN merges into the trial before the next head is
+// judged. A lock it cannot take leaves every head for later.
+func Admit(c Config, heads []Head, wait duration) []Outcome needs queue.Git | queue.Lock | Ancestry {
+	let got = queue.Lock.Acquire(TrialLock, wait) catch {
+	case queue.GitFailed as f:
+		return allLater(heads, f.Reason)
+	}
+	let token = match got {
+	case option.Some[queue.LockToken] as t:
+		t.Value
+	case option.None:
+		return allLater(heads, "trial.lock is held")
+	}
+	let mut out = []Outcome{}
+	for h in heads {
+		out = out.Append(Classify(c, h))
+	}
+	queue.Lock.Release(token)
+	out
+}
+
+func allLater(heads []Head, why string) []Outcome {
+	let mut out = []Outcome{}
+	for h in heads {
+		out = out.Append(Later{Head: h, Why: why})
+	}
+	out
+}
+
+// Rebuilt is a trial made again: its workspace, its tip, the heads it
+// holds and the heads it withheld.
+type Rebuilt { Lane string, Tip string, Kept []Head, Withheld []Head }
+
+// Rebuild makes the trial again in a new workspace name at base, under
+// the trial's lock: it merges each head of heads in order but a head x
+// some held commit may stand under, an ancestor of x or one git cannot
+// place (queue.PruneOnDrop: only a known no keeps x), and a head whose
+// merge into the new trial fails.
+func Rebuild(c Config, name string, base string, heads []Head, held []string, wait duration) Rebuilt fails queue.GitFailed needs queue.Git | queue.Lanes | queue.Lock {
+	let token = match try queue.Lock.Acquire(TrialLock, wait) {
+	case option.Some[queue.LockToken] as t:
+		t.Value
+	case option.None:
+		return queue.GitFailed{Reason: "trial.lock is held"}
+	}
+	let lane = queue.Lanes.Create(name, base) catch {
+	case queue.GitFailed as f:
+		queue.Lock.Release(token)
+		return f
+	}
+	let mut kept = []Head{}
+	let mut withheld = []Head{}
+	for x in heads {
+		if !keeps(c.Repo, held, x) {
+			withheld = withheld.Append(x)
+			continue
+		}
+		queue.Git.MergeHead(lane, x.Commit) catch {
+		case queue.GitFailed | queue.DirtyWorkspace | queue.WrongBase:
+			withheld = withheld.Append(x)
+			continue
+		}
+		kept = kept.Append(x)
+	}
+	let tip = queue.Git.Head(lane) catch {
+	case queue.GitFailed as f:
+		queue.Lock.Release(token)
+		return f
+	}
+	queue.Lock.Release(token)
+	Rebuilt{Lane: lane, Tip: tip, Kept: kept, Withheld: withheld}
+}
+
+// keeps is whether every held commit is known not to be an ancestor of x.
+func keeps(repo string, held []string, x Head) bool needs queue.Git {
+	for h in held {
+		match queue.PruneOnDrop(queue.Git.IsAncestor(repo, h, x.Commit)) {
+		case queue.PruneKeep:
+		case queue.PruneWithhold:
+			return false
+		}
+	}
+	true
+}
+
+func branches(hs []Head) string {
+	let mut out = []string{}
+	for h in hs {
+		out = out.Append(h.Branch)
+	}
+	strings.Join(out, " ")
+}
+
+// rebuildScript makes the hub r: a stacks on base, b on a, c on base
+// apart; it writes the stand-in lanework.sh and prints base a b c.
+func rebuildScript() string {
+		"printf '%s' '" + strings.ReplaceAll(StandIn, "'", "'\\''") + "' > lanework.sh\n" +
+		"git init -q -b main r\ncd r\nmkdir -p src\necho base > src/base.txt\ngit add -A\n$C commit -qm base\nbase=$(git rev-parse HEAD)\n" +
+		"git checkout -q -b a\necho a > src/a.txt\ngit add -A\n$C commit -qm a\na=$(git rev-parse HEAD)\n" +
+		"git checkout -q -b b\necho b > src/b.txt\ngit add -A\n$C commit -qm b\nb=$(git rev-parse HEAD)\n" +
+		"git checkout -q -b c main\necho c > src/c.txt\ngit add -A\n$C commit -qm c\nc=$(git rev-parse HEAD)\n" +
+		"git checkout -q main\necho $base $a $b $c\n"
+}
+
+// TrialRebuildDropsHeldAndItsDescendants: on a real hub, a rebuild with a
+// held drops it and the head stacked on it and keeps the head beside it,
+// merged at the new trial's tip; a held commit git cannot place withholds
+// every head.
+test TrialRebuildDropsHeldAndItsDescendants {
+	with onHub {
+		let ids = strings.Fields(try setup(rebuildScript()))
+		let c = Config{Repo: "r", Remote: "", Main: "main", Floor: "", OracleBase: "main", Trial: "lanes/t1", Hold: []string{}}
+		let heads = []Head{
+			Head{Branch: "a", Commit: ids[1], Paths: []string{}},
+			Head{Branch: "b", Commit: ids[2], Paths: []string{}},
+			Head{Branch: "c", Commit: ids[3], Paths: []string{}},
+		}
+		let r = try Rebuild(c, "t1", ids[0], heads, []string{ids[1]}, 0s)
+		assert branches(r.Kept) == "c" && branches(r.Withheld) == "a b"
+		assert r.Lane == "lanes/t1"
+		assert queue.Git.IsAncestor(r.Lane, ids[3], r.Tip) == queue.MemberYes{Commit: ids[3]}
+		let u = try Rebuild(c, "t2", ids[0], heads, []string{"0123456789abcdef0123456789abcdef01234567"}, 0s)
+		assert branches(u.Kept) == "" && branches(u.Withheld) == "a b c" && u.Tip == ids[0]
+	}
+}

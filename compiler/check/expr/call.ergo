@@ -2693,6 +2693,56 @@ func machineViewType(s mut store.Store, k Pkg, arg dense.ID[store.TKey]) option.
 	preludeDeclType(s, k, "Machine", []dense.ID[store.TKey]{stateT, sigT, outT, errsT, usesT, worksT})
 }
 
+// foreignRecord is whether ty is a type of the foreign table (a prelude
+// decision, Stay[S], written bare or through its alias machines.Stay)
+// whose declaration a package of k.Deps holds as a plain record: its
+// literal's keys are its fields (fieldNames), as a local record's are.
+func foreignRecord(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(s, ty)
+	let foreign = kind == store.KForeign || kind == store.KInstance && int(store.OriginOfType(s, ty).Import) == store.ForeignBit
+	foreign && isSome(fieldNames(s, k, ty))
+}
+
+// AnAliasedDecisionLiteralNamesOnlyItsFields: a literal of a prelude
+// decision, a type of the foreign table (machines.Stay is its alias),
+// is reported S104 for a key that is none of the decision's fields, in
+// stage 0's text, and for no key that is one (foreignRecord).
+law AnAliasedDecisionLiteralNamesOnlyItsFields(which uint8, key uint8) {
+	let names = []string{"Enter", "Stay", "Emit", "Tell", "Done", "Ignore", "Reject"}
+	let arities = []int{1, 1, 2, 2, 1, 0, 0}
+	let written = []string{"Enter[St]", "Stay[St]", "Emit[St, int]", "Tell[St, int]", "Done[int]", "Ignore", "Reject"}
+	let fields = [][]string{[]string{"Next"}, []string{"Next"}, []string{"Next", "Output"}, []string{"Next", "Output"}, []string{"Output"}, []string{}, []string{}}
+	let keys = []string{"Next", "Output", "State", "Value"}
+	let w = int(which) % names.Len()
+	let kn = keys[int(key)%keys.Len()]
+	let lsrc = "type Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Done[O] { Output O }\n\ntype Ignore {}\n\ntype Reject {}\n"
+	let lfiles = []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(lsrc)}}
+	let lps = bind.BuildParents(lfiles)
+	let (lbound, lu) = bind.Bind(bind.Collect("prelude", lfiles), []store.Frozen{}, lps, lfiles, 1)
+	let mut ls = lbound
+	let lk = Load(&ls, lfiles, lu, lps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut foreign = []types.Foreign{}
+	for i, nm in names {
+		foreign = foreign.Append(types.Foreign{Qual: "-", Name: nm, Arity: arities[i], Path: "prelude", Print: nm, Key: nm, Variants: []int{}, VarArgs: [][]int{}})
+	}
+	let value = if kn == "Output" { "o" } else { "s" }
+	let src = "type St { V int }\n\nfunc f(s St, o int) int {\n\tlet d = \(written[w]){\(kn): \(value)}\n\t0\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false), []Dep{Dep{Path: "prelude", S: ls, K: lk}})
+	let t = Check(&s, k)
+	let mut got = []string{}
+	for d in t.LookupDiags {
+		if d.Code == "S104" {
+			got = got.Append(d.Message)
+		}
+	}
+	let want = if slices.Contains(fields[w], kn) { "" } else { "\(written[w]) has no field \(kn)" }
+	strings.Join(got, "\n") == want
+}
+
 func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, at int) option.Option[dense.ID[store.TKey]] {
 	// A field of *T is T's (Go's selector dereferences).
 	if store.KindOfType(*s, ty) == store.KPointer {
@@ -3276,7 +3326,7 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 						case option.None:
 							false
 						}
-						if missingField && !outsideRec(*s, k, rt.Value) && !hasInvalidT(*s, rt.Value, 0) && isKnownRecord(*s, k, rt.Value) {
+						if missingField && !outsideRec(*s, k, rt.Value) && !hasInvalidT(*s, rt.Value, 0) && (isKnownRecord(*s, k, rt.Value) || foreignRecord(*s, k, rt.Value)) {
 							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: kv.Key, Code: "S104", Message: "\(typeText(*s, k, *t, rt.Value)) has no field \(fname)"})
 							markBadNode(k, t, kv.Key, uint8(1))
 						}

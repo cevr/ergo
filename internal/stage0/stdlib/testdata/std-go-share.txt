@@ -45,6 +45,7 @@ actor	shown	provider
 actor	start	provider
 actor	wideGet	provider
 actor	widePush	provider
+allocs	allocsPerRun	provider
 arena	stored	type
 arena	takeValue	language	PRIM
 atomic	Bool	type
@@ -231,6 +232,8 @@ fs	rawRootOpenRoot	host
 fs	rawRootReadFile	host
 fs	rawRootReadDir	host
 fs	rawRootStat	host
+fs	rawRootRemove	host
+fs	rawRootRemoveAll	host
 hex	Decode	library	LF2b (FK2): the string is copied for DecodeString and the result copied back (strings.FromBytes), 1.495x the body
 hex	Encode	library	LF2b (FK2): the string's bytes are copied for EncodeToString (strings.Bytes), 1.038x the body; a view of a string as []byte removes the copy
 hex	Malformed	type
@@ -243,6 +246,7 @@ hmac	sum512	library	I22-B22CLASS: crypto/hmac with sha512 through import go (bat
 host	hostEnv	host
 host	hostLocal	host
 host	hostZone	host
+host	rawStatfs	host
 http	BadEscape	type
 http	BodyFile	type
 http	DecodePath	computation	NP4f-7
@@ -287,7 +291,6 @@ io	rawRead	host
 io	rawReadAll	host
 json	Cursor	type
 json	Malformed	type
-json	allocsPerRun	provider
 json	appendBool	computation	NP4f-7
 json	goAppendFloat	library	STD-FLOAT-TEXT law oracle: Go's own float text, which the agreement laws hold the Ergo body to; called only from law bodies
 json	appendInt	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
@@ -420,7 +423,6 @@ slices	Reverse	computation	OWN1: the owned in-place form (//ergo:owned SlicesRev
 slices	Sort	library	GBX2-OWN: through import go, Sort is slices.Clone then Go's Sort, and a caller whose argument is dead still pays the clone, where this body's owned form SlicesSortOwned sorts in place: 1.119x on a dead argument (0.990x on a kept one; NP4f-9 receipt-1)
 slices	SortFunc	library	GB-CALLBACK: the Ergo compare crosses to Go as an adapter closure around func(*Env, T, T) (int, error), one more indirect call per comparison: 1.350x (NP4f-9 receipt-1)
 slices	SortStableFunc	library	GB-CALLBACK: the Ergo compare crosses to Go as an adapter closure around func(*Env, T, T) (int, error), one more indirect call per comparison: 1.277x (NP4f-9 receipt-1)
-slices	allocsPerRun	provider
 sql	hostArg	type
 sql	hostBegin	host
 sql	hostCommit	host
@@ -482,7 +484,6 @@ testing	At	provider
 testing	Op	type
 testing	Point	provider
 testing	Unanswered	provider
-testing	allocsPerRun	provider
 testing	newLine	provider
 testing	newOp	provider
 testing	recordCaseEvidence	provider

@@ -4,8 +4,8 @@ import compiler/check/footprint
 import compiler/check/infer
 import compiler/check/load
 import compiler/check/modcheck
-import compiler/check/rows
 import compiler/check/store
+import compiler/check/types
 import compiler/lawcache
 import compiler/nb2/backend
 import compiler/nb2/fromcheck
@@ -127,8 +127,8 @@ type candidate {
 	hasParamWhere  bool,
 	member         option.Option[memberBinding],
 	sometimesSites []SometimesSite,
-	// pure says the law has no capability footprint and no context in its
-	// body, so its lowered declaration closure alone decides its verdict:
+	// pure says the law exercises no capability (footprint.Caps, a
+	// with's included), so its lowered declaration closure alone decides its verdict:
 	// only a pure law's verdict may be reused from the store.
 	pure bool,
 	// generic says the law is a top-level rewrite law with type parameters
@@ -144,27 +144,6 @@ type judgedProgram {
 
 func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {
 	store.KindOfType(s, t) != store.KRow || store.OperandsOf(s, t).Len() == 0
-}
-
-func hasContextInNode(p syntax.Parsed, root dense.ID[syntax.Node]) bool {
-	let tr = p.Tree
-	let mut stack = []uint32{uint32(dense.Index(root))}
-	for stack.Len() > 0 {
-		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
-		stack = stack[0 : stack.Len()-1]
-		let kd = syntax.KindOf(tr, x)
-		if kd == syntax.KContextLit {
-			return true
-		}
-		if kd == syntax.KCallExpr {
-			let ce = syntax.CallExprOf(tr, x)
-			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && syntax.NameText(p, ce.Fun) == "with" {
-				return true
-			}
-		}
-		stack = syntax.Children(tr, x, stack)
-	}
-	false
 }
 
 func isOpParam(d load.Typed, t dense.ID[store.TKey]) bool {
@@ -386,7 +365,6 @@ let causeNoSig = "law: no signature"
 let causeNotBool = "law: not a bool"
 let causeFailsRow = "law: a fails row"
 let causeNeedsRow = "law: needs a capability"
-let causeCapability = "law: needs a capability"
 let causeOpParam = "law: an operation-type parameter"
 
 // leftOut is a declared top-level law the runner does not run, and why.
@@ -403,9 +381,18 @@ func refusedResult(lo leftOut) LawResult {
 }
 
 // lawRefusal is the cause selectLaws refuses the top-level law fnIdx of d
-// with, or "" when the runner runs it. withs is d's with facts: a
-// capability the law's body binds in its own with is not one it needs.
-func lawRefusal(d load.Typed, fp footprint.Facts, withs []rows.WithFact, fnIdx int, p syntax.Parsed, ld syntax.LawDecl) string {
+// with, or "" when the runner runs it. A capability the law's body binds
+// in a with around its use is not one it needs (footprint.Needs).
+// capabilityDefect is the refusal of the law named name that needs the
+// capability c, one no with around its use binds (footprint.Needs): a
+// compiler defect, since the checker refuses a law that reads a capability
+// nobody binds (S102). Needs is exact, so no checked program reaches it.
+func capabilityDefect(d load.Typed, name string, c dense.ID[store.TKey]) string {
+	let cap = types.RowText(d.S, types.Names{Params: []string{}, Foreign: d.K.Foreign, Pkg: "", Deps: d.K.Ifaces}, []dense.ID[store.TKey]{c})
+	"law: \(name) needs capability \(cap), which the checker should have refused: S102"
+}
+
+func lawRefusal(d load.Typed, fp footprint.Facts, fnIdx int, p syntax.Parsed, ld syntax.LawDecl) string {
 	let f = d.K.Fns[fnIdx]
 	if dense.Unpack(ld.TypeParams) != option.None || f.Params.Len() > 0 {
 		return causeTypeParams
@@ -422,10 +409,7 @@ func lawRefusal(d load.Typed, fp footprint.Facts, withs []rows.WithFact, fnIdx i
 	if dense.Unpack(ld.Reach) != option.None {
 		return causeReach
 	}
-	let body = match dense.Unpack(ld.Body) {
-	case option.Some as b:
-		b.Value
-	case option.None:
+	if dense.Unpack(ld.Body) == option.None {
 		return causeNoBody
 	}
 	let ops = store.OperandsOf(d.S, f.Sig)
@@ -442,8 +426,9 @@ func lawRefusal(d load.Typed, fp footprint.Facts, withs []rows.WithFact, fnIdx i
 	if !emptyRow(d.S, ops[n+2]) {
 		return causeNeedsRow
 	}
-	if freeCaps(footprint.Caps(fp, fnIdx), withs, f.File, p, body) > 0 {
-		return causeCapability
+	let free = footprint.Needs(fp, fnIdx)
+	if free.Len() > 0 {
+		return capabilityDefect(d, syntax.NameText(p, f.Name), free[0])
 	}
 	for pi in 0..n {
 		if isOpParam(d, ops[pi]) {
@@ -453,44 +438,8 @@ func lawRefusal(d load.Typed, fp footprint.Facts, withs []rows.WithFact, fnIdx i
 	""
 }
 
-// freeCaps counts the capabilities of caps (a law's footprint, which
-// counts a capability whether or not a with binds it) that no with in
-// body, in file, binds: the with facts at each with of the body name
-// what its block charges and its operand binds (rows.WithFact). A
-// capability bound only inside a function the body calls stays free.
-func freeCaps(caps []dense.ID[store.TKey], withs []rows.WithFact, file int, p syntax.Parsed, body dense.ID[syntax.Node]) int {
-	if caps.Len() == 0 {
-		return 0
-	}
-	let tr = p.Tree
-	let mut inBody = Map[int, bool]{}
-	let mut stack = []uint32{uint32(dense.Index(body))}
-	for stack.Len() > 0 {
-		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
-		stack = stack[0 : stack.Len()-1]
-		inBody = inBody.Put(dense.Index(x), true)
-		stack = syntax.Children(tr, x, stack)
-	}
-	let mut bound = []dense.ID[store.TKey]{}
-	for w in withs {
-		if w.File == file && inBody.Get(dense.Index(w.At)) != option.None {
-			for c in w.Caps {
-				bound = bound.Append(c)
-			}
-		}
-	}
-	let mut n = 0
-	for c in caps {
-		if !slices.Contains(bound, c) {
-			n = n + 1
-		}
-	}
-	n
-}
-
 func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) ([]candidate, []leftOut) {
 	let fp = footprint.Of(d.S, d.K, d.T)
-	let (_, _, withs) = rows.RowsAndWiths(d.S, d.K, d.T, uint32(4294967295), 1)
 	let mut out = []candidate{}
 	let mut left = []leftOut{}
 	for i, f in d.K.Fns {
@@ -503,7 +452,7 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 		}
 		let ld = syntax.LawDeclOf(p.Tree, f.Decl)
 		let nm = syntax.NameText(p, f.Name)
-		let cause = lawRefusal(d, fp, withs, i, p, ld)
+		let cause = lawRefusal(d, fp, i, p, ld)
 		if cause != "" {
 			left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})
 			continue
@@ -522,7 +471,7 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 		}
 		let (pnames, hasWhere) = applyParamWheres(refs, d, p, ld.Params, ops[0:n], &paramRefs, pkgPath+"."+nm)
 		let sites = collectSometimesSites(p, d.K.Files[f.File].Name, body)
-		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: hasWhere, member: option.None, sometimesSites: sites, pure: footprint.Caps(fp, i).Len() == 0 && !hasContextInNode(p, body), generic: false})
+		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: hasWhere, member: option.None, sometimesSites: sites, pure: footprint.Caps(fp, i).Len() == 0, generic: false})
 	}
 	(out, left)
 }
@@ -552,11 +501,10 @@ func leftOutSrc(forms []uint8) string {
 }
 
 // leftOutCause is the cause the runner refuses form k with, or "" for a
-// law it runs: the plain one and the one whose body binds its context.
+// law it runs: the plain one, the one whose body binds its context and the
+// one that calls a function binding it (it needs nothing: footprint.Needs).
 func leftOutCause(k int) string {
-	if k == 2 {
-		causeCapability
-	} else if k == 3 {
+	if k == 3 {
 		causeEquation
 	} else {
 		""
@@ -565,8 +513,8 @@ func leftOutCause(k int) string {
 
 // EveryDeclaredLawIsRunOrRefusedByName: over a package with one top-level
 // law per drawn form, the runner reports every declared top-level law by
-// name once: a law it runs (plain, binding its context, or a generic
-// equation run at int) holds, and each other form is refused with its
+// name once: a law it runs (plain, binding its context in its body or in a
+// function it calls, or a generic equation run at int) holds, and each other form is refused with its
 // form's cause, never left out without a line.
 law EveryDeclaredLawIsRunOrRefusedByName(forms []uint8) {
 	let s = match warmLawSummary(leftOutSrc(forms), Options{..DefaultOptions(""), RunNative: false}) {
@@ -629,9 +577,9 @@ func contextLawVerdict(n uint8, inBody bool) option.Option[LawResult] {
 }
 
 // ALawBindingItsOwnContextIsRun: a law whose body binds, in its own with,
-// every capability it reads runs and holds for the drawn n; the same law
-// with the with moved into a function it calls stays refused, needing a
-// capability (a law reading one nobody binds does not check: S102).
+// every capability it reads runs and holds for the drawn n, and so does the
+// same law with the with moved into a function it calls: neither needs a
+// capability (footprint.Needs), as the Go route runs both.
 law ALawBindingItsOwnContextIsRun(n uint8) {
 	let held = match contextLawVerdict(n, true) {
 	case option.Some as r:
@@ -639,13 +587,13 @@ law ALawBindingItsOwnContextIsRun(n uint8) {
 	case option.None:
 		false
 	}
-	let refused = match contextLawVerdict(n, false) {
+	let viaCall = match contextLawVerdict(n, false) {
 	case option.Some as r:
-		r.Value.InterpStatus == VRefused && r.Value.InterpWhy == causeCapability
+		r.Value.InterpStatus == VHolds
 	case option.None:
 		false
 	}
-	held && refused
+	held && viaCall
 }
 
 func collectPkgRefinements(refs mut Map[string, RefinedType], pkgPath string, d load.Typed) {
@@ -661,6 +609,75 @@ func collectPkgRefinements(refs mut Map[string, RefinedType], pkgPath string, d 
 		case option.None:
 		}
 	}
+}
+
+// whereLawFn is the fnIdx of a refined type's derived law (stage 0's
+// TypeWhere, syntax/refine.go deriveRefinement): it has no declaration
+// of its own, so no function index; fromcheck.WhereLawProgramOn lowers it.
+let whereLawFn = -1
+
+// The causes a refined type's law the runner does not run is refused with.
+let causeWhereUndecided = "law: an undecided where"
+let causeWherePattern = "law: a pattern where"
+
+// selectWhereLaws is the law each refined type of d derives (one per
+// derived parse function, d.K.Parses), named <Type>Where as stage 0 names
+// it: run over the base type's values drawn inside the refinement, or
+// refused when the checker left the where undecided or it matches a
+// pattern.
+func selectWhereLaws(refs Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) ([]candidate, []leftOut) {
+	let mut out = []candidate{}
+	let mut left = []leftOut{}
+	for o in d.K.Parses {
+		let tn = syntax.NameText(d.K.Parsed[o.File], o.Name)
+		if tn == "" {
+			continue
+		}
+		let nm = tn + "Where"
+		let key = pkgPath + "." + tn
+		match refs.Get(key) {
+		case option.Some as rt:
+			if rt.Value.HasPattern {
+				left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: causeWherePattern})
+				continue
+			}
+		case option.None:
+			left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: causeWhereUndecided})
+			continue
+		}
+		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: whereLawFn, name: nm, label: "law " + nm, pnames: []string{"v"}, paramRefs: []ParamRef{ParamRef{Key: key, Children: []ParamRef{}}}, hasParamWhere: false, member: option.None, sometimesSites: []SometimesSite{}, pure: true, generic: false})
+	}
+	(out, left)
+}
+
+// ARefinementsLawIsListedAndJudged: a package whose one declaration is
+// type T int where lo <= it && it <= hi reports exactly one law, its
+// derived T's law labelled "law TWhere" (stage 0's name,
+// syntax/refine.go WhereLawName), and it holds as stage 0's does: every
+// value drawn inside the where parses back to itself. An empty where
+// (lo > hi) is refused by the checker (S108), so no TWhere holds.
+law ARefinementsLawIsListedAndJudged(lo int8, hi int8) {
+	let src = "type T int where \(lo) <= it && it <= \(hi)\n"
+	let s = match warmLawSummary(src, Options{..DefaultOptions(""), RunNative: false}) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return lo > hi
+	}
+	let mut held = 0
+	let mut named = 0
+	for r in s.Results {
+		if r.Label == "law TWhere" {
+			named = named + 1
+			if r.InterpStatus == VHolds {
+				held = held + 1
+			}
+		}
+	}
+	if lo > hi {
+		return held == 0
+	}
+	s.Results.Len() == 1 && named == 1 && held == 1
 }
 
 func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType], []leftOut) {
@@ -698,6 +715,13 @@ func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType], []
 		for c in selectGenericLaws(typed, dep.Path, i) {
 			cands = cands.Append(c)
 			ran = ran.Put(c.pkg+"."+c.name, true)
+		}
+		let (wheres, wout) = selectWhereLaws(refs, typed, dep.Path, i)
+		for c in wheres {
+			cands = cands.Append(c)
+		}
+		for lo in wout {
+			left = left.Append(lo)
 		}
 	}
 	let mut unrun = []leftOut{}
@@ -922,7 +946,7 @@ func lowerLaw(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Prog
 	case option.None:
 		// Reuse pbCache's typed packages, sides, and package lets across every
 		// law instead of re-running load.TypeAt from scratch per law.
-		ownProgramOn(pbCache, cand) catch {
+		topProgramOn(pbCache, cand) catch {
 		case fromcheck.Refused as rf:
 			let k = CauseKey(rf.Why)
 			let ln = LaneOfCause(rf.Why)
@@ -935,6 +959,15 @@ func lowerLaw(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Prog
 		paramTypes = paramTypes.Append(entry.Locals[pi])
 	}
 	(base, option.Some[loweredLaw]{Value: loweredLaw{prog: prog, paramTypes: paramTypes}})
+}
+
+// topProgramOn is the program of the law cand of no provider: a refined
+// type's derived law, or a declared top-level law.
+func topProgramOn(pb mut fromcheck.Pb, cand candidate) mir.Program fails fromcheck.Refused {
+	if cand.fnIdx == whereLawFn {
+		return try fromcheck.WhereLawProgramOn(pb, cand.pkg, strings.TrimSuffix(cand.name, "Where"))
+	}
+	try ownProgramOn(pb, cand)
 }
 
 // planLaw plans the law's input cases from its parameter types and the
@@ -1789,7 +1822,7 @@ law RefinedParamExtractedFromCheckedType() {
 		}
 	}
 	let (cands, refs, _) = collectCandidates(loaded)
-	if cands.Len() != 2 || refs.Get("demo/demo.byteVal") == option.None {
+	if refs.Get("demo/demo.byteVal") == option.None {
 		return false
 	}
 	let tab = mir.NewTable()

@@ -190,6 +190,9 @@ github.com/cevr/ergo/runtime/v1.OSHomeDir	os.SelfAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSCacheDir	os.SelfAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSConfigDir	os.SelfAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSExecutable	os.SelfAgreesWithGo
+os.Getwd	os.GetwdAgreesWithGo
+github.com/cevr/ergo/runtime/v1/hostfs.Statfs	os/host.StatfsHoldsBelowTheCaseFolder
+github.com/cevr/ergo/runtime/v1/hostfs.Getfsstat	os/host.StatfsHoldsBelowTheCaseFolder
 github.com/cevr/ergo/runtime/v1.TimeTruncate	time.RoundAndTruncateAgreeWithGo
 github.com/cevr/ergo/runtime/v1.TimeRound	time.RoundAndTruncateAgreeWithGo
 github.com/cevr/ergo/runtime/v1.TimeFormat	time.FormatAgreesWithGo
@@ -214,6 +217,8 @@ github.com/cevr/ergo/runtime/v1.OSHostGetwd	os.GetwdAgreesWithGo	ergo_os_getcwd
 github.com/cevr/ergo/runtime/v1.OSPid	os.PidIsPositiveOnTheHost	ergo_os_getpid
 github.com/cevr/ergo/runtime/v1.OSNumCPU	os.NumCPUIsAtLeastOne	ergo_os_num_cpu
 github.com/cevr/ergo/runtime/v1.OSHostExecutable	os.SelfAgreesWithGo	ergo_os_executable
+os.Getpagesize	agree:hostpagesize	ergo_os_pagesize
+github.com/cevr/ergo/runtime/v1.OSHostStatfs	os/host.StatfsBytesMatchReference	ergo_os_statfs
 github.com/cevr/ergo/runtime/v1.TimeHostNow	time.HostClocksMoveForward	ergo_time_host_now
 github.com/cevr/ergo/runtime/v1.TimeHostMono	time.HostClocksMoveForward	ergo_time_host_mono
 github.com/cevr/ergo/runtime/v1.OSArgs	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_os_args
@@ -354,11 +359,16 @@ github.com/cevr/ergo/runtime/v1.HostRoot.Name	fs.RootAgreesWithGo	ergo_root_name
 github.com/cevr/ergo/runtime/v1.HostRoot.ReadFile	fs.RootAgreesWithGo
 github.com/cevr/ergo/runtime/v1.HostRoot.ReadDir	fs.RootAgreesWithGo
 github.com/cevr/ergo/runtime/v1.HostRoot.Stat	fs.RootAgreesWithGo
+github.com/cevr/ergo/runtime/v1.HostRoot.Lstat	fs.RootAgreesWithGo
+github.com/cevr/ergo/runtime/v1.HostRoot.Remove	fs.RootAgreesWithGo
+github.com/cevr/ergo/runtime/v1.HostRoot.RemoveAll	fs.RootAgreesWithGo
 github.com/cevr/ergo/runtime/v1.FSOpenRoot	fs.RootAgreesWithGo
 github.com/cevr/ergo/runtime/v1.FSHostOpenRoot	fs.RootAgreesWithGo	ergo_root_open
 github.com/cevr/ergo/runtime/v1.FSHostRootReadFile	fs.RootAgreesWithGo	ergo_root_read_file
 github.com/cevr/ergo/runtime/v1.FSHostRootReadDir	fs.RootAgreesWithGo	ergo_root_read_dir
 github.com/cevr/ergo/runtime/v1.FSHostRootStat	fs.RootAgreesWithGo	ergo_root_stat
+github.com/cevr/ergo/runtime/v1.FSHostRootRemove	fs.RootAgreesWithGo	ergo_root_remove
+github.com/cevr/ergo/runtime/v1.FSHostRootRemoveAll	fs.RootAgreesWithGo	ergo_root_remove_all
 github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot	fs.RootAgreesWithGo	ergo_root_open_root
 github.com/cevr/ergo/runtime/v1.Queue.Values	queue.ValuesBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Sha512Sum	sha512.SumAgreesWithGo
@@ -444,9 +454,11 @@ github.com/cevr/ergo/runtime/v1/rpc.RPCParse	rpc.ParseAgreesWithGo
 github.com/cevr/ergo/runtime/v1.ExploreReplay	explore.ReplayWithoutAnExplorerDoesNothing
 github.com/cevr/ergo/runtime/v1.FS	embed.ReadIsRepeatable
 github.com/cevr/ergo/runtime/v1.NewEmptyFS	embed.EmptyHasNoFiles
-github.com/cevr/ergo/runtime/v1.AllocsPerRun	testing.EmptyCallIsZero	ergo_std_allocs_per_run
+github.com/cevr/ergo/runtime/v1.AllocsPerRun	testing/allocs.EmptyCallIsZero	ergo_std_allocs_per_run
 github.com/cevr/ergo/runtime/v1.ActorNoTimer	actor.HoldPinAndDepthAgreeWithGo
 github.com/cevr/ergo/runtime/v1.ActorHoldPin	actor.HoldPinAndDepthAgreeWithGo
 github.com/cevr/ergo/runtime/v1.ActorHoldDepth	actor.HoldPinAndDepthAgreeWithGo
 github.com/cevr/ergo/runtime/v1.HookAt	testing.PointRunsWhatWasArmedOnceInOrder
 github.com/cevr/ergo/runtime/v1.HookPoint	testing.PointRunsWhatWasArmedOnceInOrder
+github.com/cevr/ergo/runtime/v1/digest.HotpKeyState	totp.HotpAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.HotpNumber	totp.HotpAgreesWithGo

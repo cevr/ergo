@@ -35,6 +35,7 @@ type UnifiedOptions {
 	Strict        bool,
 	Json          bool,
 	Check         bool,
+	CheckApply    bool,
 	DryRun        bool,
 	Output        string,
 	Locked        bool,
@@ -122,6 +123,7 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 		Strict:        false,
 		Json:          false,
 		Check:         false,
+		CheckApply:    false,
 		DryRun:        false,
 		Output:        "",
 		Locked:        false,
@@ -182,6 +184,13 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 				opts.Check = true
 				i = i + 1
 				continue
+			}
+			if arg == "--check-apply" {
+				if cmd == "mutants" {
+					opts.CheckApply = true
+					i = i + 1
+					continue
+				}
 			}
 			if arg == "--dry-run" {
 				opts.DryRun = true
@@ -356,7 +365,7 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 		return RunLibExec(args[1:args.Len()], workDir, environ, tooling.Self)
 	}
 	if first == "lint" && !(args.Len() >= 2 && args[1] == "receipt") {
-		return RunLint(args[1:args.Len()], workDir, environ, tooling)
+		return RunLintExec(args[1:args.Len()], workDir, environ, tooling)
 	}
 	if first == "fix" {
 		return RunFix(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
@@ -372,6 +381,9 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 	}
 	if first == "version" {
 		return runVersion(args[1:args.Len()])
+	}
+	if first == "bind" {
+		return RunBind(args[1:args.Len()], workDir)
 	}
 	if first == "work" {
 		return RunWork(args[1:args.Len()], workDir, tooling.Self.Exe)

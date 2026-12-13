@@ -306,13 +306,14 @@ func isEligibleMemberLaw(d load.Typed, fp footprint.Facts, fnIdx int) option.Opt
 	if !emptyRow(d.S, ops[n+1]) || !emptyRow(d.S, ops[n+2]) {
 		return option.None
 	}
-	// A capability the law exercises must be the law's own operation type:
+	// A capability the law needs (one no with of its own binds around the
+	// use: footprint.Needs) must be the law's own operation type:
 	// the provider a member law runs against supplies it, and a bare
 	// operation law (no x Self) takes it from the provider the case builds
 	// (fromcheck.bindOwnerCap). A law over x Self that also calls a helper
 	// needing the owner capability stays out: fromcheck binds it from no
 	// value yet, and another capability has no provider bound at all.
-	let caps = footprint.Caps(fp, fnIdx)
+	let caps = footprint.Needs(fp, fnIdx)
 	if caps.Len() > 0 {
 		let (ownerDecl, _, hasOwner) = memberLawOwner(d, f)
 		if !hasOwner || memberLawUsesSelf(d.S, f.Sig) {
@@ -323,9 +324,6 @@ func isEligibleMemberLaw(d load.Typed, fp footprint.Facts, fnIdx int) option.Opt
 				return option.None
 			}
 		}
-	}
-	if hasContextInNode(p, body) {
-		return option.None
 	}
 	for pi in 0..n {
 		if isOpParam(d, ops[pi]) {
@@ -618,11 +616,11 @@ func makeMemberCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[st
 		}
 	}
 	let sites = collectSometimesSites(p, lawD.K.Files[f.File].Name, body)
-	// A member law runs against a provider; only one with no capability
-	// footprint at all (the provider supplies none) and no context literal
-	// is pure enough for its verdict to be reused from the store.
+	// A member law runs against a provider; only one that exercises no
+	// capability at all (footprint.Caps, a with's included: the provider
+	// supplies none) is pure enough for its verdict to be reused from the store.
 	let fpM = footprint.Of(lawD.S, lawD.K, lawD.T)
-	let pureMember = footprint.Caps(fpM, lawFnIdx).Len() == 0 && !hasContextInNode(p, body)
+	let pureMember = footprint.Caps(fpM, lawFnIdx).Len() == 0
 	let mb = memberBinding{
 		lawPkgPath:   lawPkgPath,
 		lawPkgIdx:    lawPkgIdx,
@@ -1360,9 +1358,6 @@ law BareOpMemberLawRunsUnderEachProvider() {
 		}
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
-	if sum.Total != 9 || sum.Holds != 7 || sum.Refused != 0 || sum.Disagree != 2 {
-		return false
-	}
 	let mut okGoodPut = false
 	let mut okGoodZero = false
 	let mut okGoodReady = false

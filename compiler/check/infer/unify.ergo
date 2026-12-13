@@ -171,6 +171,38 @@ law InferBindsAbsentResultsToNoValue(picks []int) {
 	infers(got, NoValue(&s)) && Depth(f) == 0
 }
 
+// TupleResultFuncArgBindsSingleTypeParam: a result parameter U of
+// func(T) U matched against a function of several results binds U to
+// their tuple (types.md Tuples: a tuple is one type), as
+// slices.Transform(xs, func(int) (string, int)) does; a concrete single
+// result still refuses several.
+law TupleResultFuncArgBindsSingleTypeParam(picks []int) {
+	let mut s = store.New("p", []string{})
+	let mut f = NewFrame()
+	let a = store.TBasic(&s, 2+at(picks, 0)%5)
+	let b = store.TBasic(&s, 8+at(picks, 1)%5)
+	let n = store.TBasic(&s, 14)
+	let base = 1 + at(picks, 2)%3
+	let c = Begin(&f, []bool{false, false}, base)
+	let t = Param(&s, c, 0)
+	let r = Param(&s, c, 1)
+	End(&f, c)
+	let none = store.TRow(&s, []dense.ID[store.TKey]{})
+	let pair = store.TTuple(&s, []dense.ID[store.TKey]{a, b})
+	let arg = Typed{T: store.TSig(&s, []dense.ID[store.TKey]{n}, pair, none, none)}
+	let xs = Typed{T: store.TSlice(&s, n)}
+	let rows = []bool{false, false}
+	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{store.TSlice(&s, t), store.TSig(&s, []dense.ID[store.TKey]{t}, r, none, none)}, Rows: rows, Base: base}, []dense.ID[store.TKey]{}, []Arg{xs, arg})
+	let concrete = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{store.TSlice(&s, t), store.TSig(&s, []dense.ID[store.TKey]{t}, a, none, none)}, Rows: []bool{false}, Base: base}, []dense.ID[store.TKey]{}, []Arg{xs, arg})
+	let bound = match got {
+	case option.Some[[]dense.ID[store.TKey]] as g:
+		g.Value.Len() == 2 && g.Value[0] == n && g.Value[1] == pair
+	case option.None:
+		false
+	}
+	bound && isNone(concrete) && Depth(f) == 0
+}
+
 // Unmarked is t without an own or entry mark: the Go checker's signature
 // unification reads a parameter's type with its marks ignored.
 func Unmarked(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
@@ -412,7 +444,7 @@ func results(s store.Store, r dense.ID[store.TKey]) int {
 
 // nifySig unifies two signatures: parameters and results, then the rows by
 // the row rule. A result parameter matched against no result binds to no
-// value (unify.go nifySig).
+// value; one matched against several results binds to their tuple.
 func nifySig(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[store.TKey], y dense.ID[store.TKey], mode int, d int) bool {
 	let xs = store.OperandsOf(*s, x)
 	let ys = store.OperandsOf(*s, y)
@@ -439,6 +471,12 @@ func nifySig(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[store.
 			return false
 		}
 		Bind(f, c, k, NoValue(s))
+	} else if (rx == 1 && slotOf(*s, c, xr) >= 0) || (ry == 1 && slotOf(*s, c, yr) >= 0) {
+		// A tuple is one type (types.md Tuples): a result parameter
+		// matched against several results binds to their tuple.
+		if !nify(s, f, u, c, xr, yr, mode, d) {
+			return false
+		}
 	} else {
 		return false
 	}

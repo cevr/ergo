@@ -299,29 +299,30 @@
       "file": "std/fs/fs.ergo",
       "from": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {\n\ttry hostLink(try at(h, from), try at(h, to))\n",
       "to": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {\n\ttry hostLink(try at(h, to), try at(h, from))\n",
-      "rule": "stdlib.md fs Link (G6): a linker places by a hard link with std fs alone, no trusted Go.",
+      "rule": "stdlib.md fs Link (G6): a linker places by a hard link with std fs alone, no trusted Go. (law linkClauses.LinkMakesOneFile)",
       "killers": [
-        "std/fs:law:LinkMakesOneFile"
+        "std/fs:law:linkClauses.LinkMakesOneFile"
       ],
       "anchor": {
         "tests": [
-          "std/fs:law:LinkMakesOneFile"
+          "std/fs:law:linkClauses.LinkMakesOneFile"
         ]
       }
     },
     {
       "name": "g6-crossdevice-caught-as-failed",
       "origin": "wf10 lawffi G6",
-      "file": "std/fs/fs.ergo",
-      "from": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {\n\ttry hostLink(try at(h, from), try at(h, to))\n",
-      "to": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed {\n\ttry hostLink(try at(h, from), try at(h, to)) catch {\n\tcase CrossDevice as e:\n\t\tfail Failed{Path: e.To, Reason: \"cross device\"}\n\t}\n",
-      "rule": "stdlib.md fs Link (G6): CrossDevice is in Link's row, so a caller tells a second file system from a failure.",
+      "file": "std/fs/hostwrites.ergo",
+      "decl": "linkVia",
+      "from": "\tif e == 18 {\n\t\tfail CrossDevice{From: from, To: to}\n\t}\n",
+      "to": "\tif e == 18 {\n\t\tfail Failed{Path: to, Reason: \"cross device\"}\n\t}\n",
+      "rule": "stdlib.md fs Link (G6): two file systems are CrossDevice, which Link's row lists, so a caller tells a second file system from a failure and never a Failed. (law LinkFailureOfErrno)",
       "killers": [
-        "std/fs:law:LinkMakesOneFile"
+        "std/fs:law:LinkFailureOfErrno"
       ],
       "anchor": {
         "tests": [
-          "std/fs:law:LinkMakesOneFile"
+          "std/fs:law:LinkFailureOfErrno"
         ]
       }
     },
@@ -334,6 +335,54 @@
       "rule": "fs.MapFD checks the descriptor's file against its limit as MapBounded does: one byte over is TooLarge (DescriptorMapsTheFile).",
       "killers": [
         "std/fs/mapped:law:Maps.DescriptorMapsTheFile"
+      ]
+    },
+    {
+      "name": "fs-root-lstat-follows",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fs/roots.ergo",
+      "decl": "rootLstat",
+      "from": "rawRootStat(r, path, false)",
+      "to": "rawRootStat(r, path, true)",
+      "rule": "A root's Lstat describes a link that is the path's last element itself, as os.Root.Lstat; it never follows it. (law RootAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-root-remove-escapes-as-failed",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fs/roots.ergo",
+      "decl": "rootRemove",
+      "from": "\tlet (e, reason) = rawRootRemove(r, path)\n\ttry rootFails(path, e, reason)",
+      "to": "\tlet (e, reason) = rawRootRemove(r, path)\n\ttry rawFails(path, e, reason)",
+      "rule": "A Remove that steps out of the root is Escapes, as os.Root.Remove's errPathEscapes. (law RootAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-root-removeall-escapes-as-failed",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fs/roots.ergo",
+      "decl": "rootRemoveAll",
+      "from": "\tcase Escapes as x:\n\t\treturn x",
+      "to": "\tcase Escapes as x:\n\t\treturn Failed{Path: x.Path, Reason: \"escapes\"}",
+      "rule": "A RemoveAll that steps out of the root is Escapes, as os.Root.RemoveAll's errPathEscapes. (law RootAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-root-removeall-is-remove",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fs/roots.ergo",
+      "decl": "rootRemoveAll",
+      "from": "rawRootRemoveAll(r, path)",
+      "to": "rawRootRemove(r, path)",
+      "rule": "A root's RemoveAll removes a folder with everything below it and is no failure at nothing, as os.Root.RemoveAll. (law RootAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
       ]
     },
     {
@@ -418,6 +467,18 @@
       },
       "killers": [
         "std/fstest:law:WalkIsTheRecursiveWalk"
+      ]
+    },
+    {
+      "name": "fs-linker-writes-a-file",
+      "origin": "wf10 STD-FS-LINKER-HAS-A-LAW",
+      "file": "std/fs/trees.ergo",
+      "decl": "plant",
+      "from": "\ttry Symlink(l.h, target, path)",
+      "to": "\ttry WriteFile(l.h, path, target)",
+      "rule": "A plant makes a symbolic link at path whose target is target (Symlink), never a regular file: a new entry asked for through path lands where target names. (law linker.PlantMakesALink.)",
+      "killers": [
+        "std/fs:law:linker.PlantMakesALink"
       ]
     }
   ]

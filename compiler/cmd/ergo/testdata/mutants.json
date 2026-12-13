@@ -297,9 +297,9 @@
       "origin": "wf10 SELFHOST-CLI-WIRE",
       "file": "compiler/cmd/ergo/dispatch.ergo",
       "decl": "DispatchExec",
-      "from": "\tif first == \"lint\" && !(args.Len() >= 2 && args[1] == \"receipt\") {\n\t\treturn RunLint(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "from": "\tif first == \"lint\" && !(args.Len() >= 2 && args[1] == \"receipt\") {\n\t\treturn RunLintExec(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
       "to": "",
-      "rule": "DispatchExec routes ergo lint directly to RunLint instead of falling through to the stub hook.",
+      "rule": "DispatchExec routes ergo lint directly to RunLintExec (RunLint with exec for metrics --diff) instead of falling through to the stub hook.",
       "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
     },
     {
@@ -958,6 +958,66 @@
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
     },
     {
+      "name": "cmd-ergo-test-receipt-says-passed",
+      "origin": "wf10 ERGO-TEST-WRITES-A-RECEIPT",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "failReceiptEntry",
+      "from": "testexec.LawReceiptEntry{Run: rest[0:open], Status: \"refuted\",",
+      "to": "testexec.LawReceiptEntry{Run: rest[0:open], Status: \"tested\",",
+      "rule": "a law the self-hosted run printed as FAIL is recorded in the --receipt file as refuted, never as held",
+      "killers": ["compiler/cmd/ergo:law:TestReceiptRecordsTheRunsVerdicts"]
+    },
+    {
+      "name": "cmd-ergo-test-receipt-entry-dropped",
+      "origin": "wf10 ERGO-TEST-WRITES-A-RECEIPT",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "receiptEntriesOf",
+      "from": "\t\t\tout = out.Append(okReceiptEntry(line[3:line.Len()]))\n",
+      "to": "",
+      "rule": "each law the self-hosted run judged has its entry in the --receipt file",
+      "killers": ["compiler/cmd/ergo:law:TestReceiptRecordsTheRunsVerdicts"]
+    },
+    {
+      "name": "cmd-ergo-check-want-ignores-unexpected",
+      "origin": "wf10 GOFREE-CHECK-WANT-JUDGES-DIAGNOSTIC-FIXTURES",
+      "file": "compiler/cmd/ergo/want.ergo",
+      "decl": "wantDiffers",
+      "from": "\tif strings.Join(wanted, \" \") != strings.Join(have, \" \") {\n",
+      "to": "\tif have.Len() <= wanted.Len() && strings.Join(wanted, \" \") != strings.Join(have, \" \") {\n",
+      "rule": "ergo check --want fails a fixture with a diagnostic no // want marker names, printing FILE: want [...], got [CODE@LINE], exit 1",
+      "killers": ["compiler/cmd/ergo:law:CheckWantJudgesAFixtureByItsComments"]
+    },
+    {
+      "name": "cli-mutants-check-apply-decl-scope-dropped",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-APPLY-NAMES-ROWS-THAT-DO-NOT-APPLY",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantCheckApplyWhyIn",
+      "from": "\tlet _ = mutants.Locate(file, src, row.Decl, row.From) catch {\n",
+      "to": "\tlet _ = mutants.Locate(file, src, \"\", row.From) catch {\n",
+      "rule": "check-apply anchors a row's from inside the declaration it names, so a from that occurs once there and again elsewhere in the file still applies.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckApplyNamesEachRowThatDoesNotApply"]
+    },
+    {
+      "name": "cli-mutants-check-apply-ambiguous-reads-as-applied",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-APPLY-NAMES-ROWS-THAT-DO-NOT-APPLY",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantCheckApplyWhyIn",
+      "from": "\t\tcase mutants.Ambiguous as a:\n\t\t\t\"from found \" + strconv.Itoa(a.Count) + \" times\"\n",
+      "to": "\t\tcase mutants.Ambiguous as a:\n\t\t\tif a.Count > 1 {\n\t\t\t\t\"\"\n\t\t\t} else {\n\t\t\t\t\"from found once\"\n\t\t\t}\n",
+      "rule": "A row whose from occurs twice in its declaration does not apply exactly once, so check-apply names it.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckApplyNamesEachRowThatDoesNotApply"]
+    },
+    {
+      "name": "cli-mutants-check-apply-judges-instead-of-naming",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-APPLY-NAMES-ROWS-THAT-DO-NOT-APPLY",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "RunMutantsExec",
+      "from": "\tif opts.CheckApply {\n",
+      "to": "\tif false {\n",
+      "rule": "--check-apply judges nothing: it names the rows that do not apply before any scratch is staged and runs no program.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckApplyNamesEachRowThatDoesNotApply"]
+    },
+    {
       "name": "cmd-ergo-gen-runs-still-a-stub",
       "origin": "wf10 SELFHOST-GEN-RUNS-COMPILER-GEN",
       "file": "compiler/cmd/ergo/dispatch.ergo",
@@ -1026,6 +1086,26 @@
       "to": "\tlet program = \"ergo\"",
       "rule": "ergo mutants judges a mutant with the executable that runs it (RunMutantsExec's exe), never a stale ergo on the PATH; only an in-process run with no executable falls back to ergo.",
       "killers": ["compiler/cmd/ergo:MutantsRunTheRunningExecutable"]
+    },
+    {
+      "name": "cmd-ergo-bind-c-still-a-stub",
+      "origin": "wf10 SELFHOST-BIND-C-RUNS-COMPILER-BINDC",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"bind\" {\n\t\treturn RunBind(args[1:args.Len()], workDir)\n\t}\n",
+      "to": "",
+      "rule": "DispatchExec routes bind to RunBind; without the route ergo bind c falls to runStubHook, exits 2 with pending backend cutover, and writes no binding.",
+      "killers": ["compiler/cmd/ergo:BindCWritesTheBinding"]
+    },
+    {
+      "name": "cmd-ergo-bind-c-ignores-o",
+      "origin": "wf10 SELFHOST-BIND-C-RUNS-COMPILER-BINDC",
+      "file": "compiler/cmd/ergo/bind_cmd.ergo",
+      "decl": "bindErgoDest",
+      "from": "\tif out != \"\" {\n",
+      "to": "\tif out == \"\" {\n",
+      "rule": "-o DIR writes the checked binding under DIR/ergo.bind; without it the binding goes to the module root's ergo.bind.",
+      "killers": ["compiler/cmd/ergo:BindCWritesTheBinding"]
     }
   ]
 }

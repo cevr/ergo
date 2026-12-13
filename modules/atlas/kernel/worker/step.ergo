@@ -125,7 +125,7 @@ func Reset(vm VM) State {
 // dir and home are the worker's directory and home, which main read once at
 // start: a cell's attached paths are made absolute against them.
 func Serve(dir string, home string) needs io.Stdin | io.Stdout | VM | pace.Pacing {
-	let frames = queue.New[HostFrame](HeardFrames())
+	let frames = queue.New[HostFrame](heardFrames())
 	let reader = task.Go() { hear(frames) }
 	let mut s = stateIn(dir, home)
 	for f in frames.Values() {
@@ -142,10 +142,10 @@ func Serve(dir string, home string) needs io.Stdin | io.Stdout | VM | pace.Pacin
 	VM.Close()
 }
 
-// HeardFrames is how many host frames the reader may hold that Serve has
+// heardFrames is how many host frames the reader may hold that Serve has
 // not taken; past it the reader waits, and a cut behind them is heard when
 // Serve takes one.
-func HeardFrames() int { 4096 }
+func heardFrames() int { 4096 }
 
 // hear reads the host's lines into frames, each as it comes, until close or
 // the end of the input, and then ends frames. It tells the VM of a cut
@@ -432,7 +432,7 @@ func onStop(s State, frames []Frame, cell string, st Stop) (State, []Frame) need
 		let mut refused = false
 		let mut sent = false
 		for c in w.Calls {
-			if !slices.Contains(tools, c.Name) && !(c.Name == SearchCall() && tools.Len() > 0) {
+			if !slices.Contains(tools, c.Name) && !(c.Name == searchCall() && tools.Len() > 0) {
 				VM.Settle(c.N, false, json.Str{Value: notHere(c.Name, tools, denied)})
 				refused = true
 			} else if maps.GetOr(n.Made, cell, 0) >= MaxCallsPerCell() {
@@ -537,11 +537,11 @@ law AttachedPathsAreAbsoluteEachOnceInOrder(picks []int where picks.Len() <= 8) 
 	}
 }
 
-// SearchCall is the call a cell's tools.docs.search makes. No tool has its
+// searchCall is the call a cell's tools.docs.search makes. No tool has its
 // id: it leaves when the cell has a listing, and the host answers it with
 // its search of that listing (Bun's worker's, mods/kernel/summary.ts), so
 // both engines rank alike.
-func SearchCall() string { "docs.search" }
+func searchCall() string { "docs.search" }
 
 // notHere is what a call of id that is not in the cell's listing answers, in
 // the words of Bun's worker (mods/kernel/tools.ts notATool): the reason its
@@ -550,23 +550,23 @@ func SearchCall() string { "docs.search" }
 func notHere(id string, listing []string, withheld []Withheld) string {
 	let mut paths = []string{}
 	for t in listing {
-		paths = paths.Append(ToolPath(t))
+		paths = paths.Append(toolPath(t))
 	}
 	let told = if paths.Len() == 0 { "none" } else { strings.Join(slices.Sort(paths), ", ") }
-	let mut words = ToolPath(id) + " is not a tool here"
+	let mut words = toolPath(id) + " is not a tool here"
 	for w in withheld {
 		if w.ID == id {
-			words = ToolPath(id) + " is not offered to this agent: " + strings.TrimSuffix(w.Reason, ".")
+			words = toolPath(id) + " is not offered to this agent: " + strings.TrimSuffix(w.Reason, ".")
 			break
 		}
 	}
 	words + ". Tools: " + told
 }
 
-// ToolPath is the Luau source that reaches a tool (Bun's toolPath, in Luau):
+// toolPath is the Luau source that reaches a tool (Bun's toolPath, in Luau):
 // tools.read, tools.handles.get, tools["x-y"]; tools("list") for an id whose
 // first name is one tools keeps for itself.
-func ToolPath(id string) string {
+func toolPath(id string) string {
 	let names = strings.Split(id, ".")
 	if slices.Contains([]string{"list", "docs", "all", "await", "start", "map"}, names[0]) {
 		return "tools(" + luauQuote(id) + ")"
@@ -632,7 +632,7 @@ law AToolNotListedFailsWithItsReason(k int where 0 <= k && k <= 4, w int where 0
 		}
 		let mut paths = []string{}
 		for id in listing {
-			paths = paths.Append(ToolPath(id))
+			paths = paths.Append(toolPath(id))
 		}
 		let told = if k == 0 { "none" } else { strings.Join(slices.Sort(paths), ", ") }
 		let said = failureOf(out, "c")
@@ -640,11 +640,11 @@ law AToolNotListedFailsWithItsReason(k int where 0 <= k && k <= 4, w int where 0
 		let mut reasonTold = false
 		let mut heldNamed = false
 		for h in withheld {
-			reasonTold = reasonTold || (h.ID == name && strings.HasPrefix(said, ToolPath(name)+" is not offered to this agent: "+strings.TrimSuffix(h.Reason, ".")+". Tools: "))
-			heldNamed = heldNamed || strings.Contains(named[named.Len()-1], ToolPath(h.ID))
+			reasonTold = reasonTold || (h.ID == name && strings.HasPrefix(said, toolPath(name)+" is not offered to this agent: "+strings.TrimSuffix(h.Reason, ".")+". Tools: "))
+			heldNamed = heldNamed || strings.Contains(named[named.Len()-1], toolPath(h.ID))
 		}
 		let isHeld = name != "missing"
-		callOutIDs(out).Len() == 0 && strings.HasSuffix(said, ". Tools: "+told) && reasonTold == isHeld && (isHeld || strings.HasPrefix(said, ToolPath(name)+" is not a tool here. Tools: ")) && !heldNamed && said == notHere(name, listing, withheld)
+		callOutIDs(out).Len() == 0 && strings.HasSuffix(said, ". Tools: "+told) && reasonTold == isHeld && (isHeld || strings.HasPrefix(said, toolPath(name)+" is not a tool here. Tools: ")) && !heldNamed && said == notHere(name, listing, withheld)
 	}
 }
 
