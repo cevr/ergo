@@ -73,24 +73,6 @@ func (r *HostRoot) RemoveAll(_ *rt.Task, path string) error {
 	return r.in(path, func(root *os.Root) error { return root.RemoveAll(path) })
 }
 
-// FSHostRootLstat is r.Lstat(path)'s size and mode (its type bits and
-// permissions), or its failure: the raw twin of fs's rootLstat.
-//
-//ergo:host
-//ergo:wait none
-func FSHostRootLstat(r *HostRoot, path string) (int, int, int, string) {
-	info, err := r.Lstat(nil, path)
-	if err != nil {
-		e, reason := rootFailure(err)
-		return 0, 0, e, reason
-	}
-	mode := info.Perm
-	if info.Dir {
-		mode |= 0o040000
-	}
-	return info.Size, mode, 0, ""
-}
-
 // FSHostRootRemove is r.Remove(path)'s failure, 0 for none: the raw twin
 // of fs's rootRemove.
 //

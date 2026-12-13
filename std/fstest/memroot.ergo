@@ -282,6 +282,25 @@ func checkRootModel() modelVerdict fails fs.NotFound | fs.Denied | fs.Failed | f
 	let h = fs.NewTestHost()
 	let mut viaHost = ""
 	let mut viaMemory = ""
+	// The stated cases first: RemoveAll by paths that end in "." or in
+	// ".." (its target the root, or a folder the walk passed through),
+	// that run through a file, or that name nothing, on one tree.
+	try h.Mkdir("fixed", fs.SharedDir())
+	let m0 = NewMemory()
+	for d in []string{"r", "r/x", "r/x/d", "r/d", "r/a", "r/a/b"} {
+		try h.Mkdir("fixed/"+d, fs.SharedDir())
+		try m0.Mkdir(d, fs.SharedDir())
+	}
+	for f in []string{"outside", "r/f", "r/x/d/f", "r/a/b/g"} {
+		try h.WriteFileMode("fixed/"+f, "text", fs.Shared())
+		try m0.WriteFileMode(f, "text", fs.Shared())
+	}
+	let hr0 = try fs.OpenTestRoot(fs.TestRootFolder(), "fixed/r")
+	let mr0 = try m0.OpenRoot("r")
+	for path in []string{"a/b/.", "nope", "nope/x", "f/x", "f/", "x/d/..", "a/b/../..", "d/.."} {
+		viaHost = viaHost + "\nfixed " + path + ": " + modelOutcome(func() string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes { try modelStep(hr0, hr0, 1, path) }) + try hostTree(h, "fixed", "")
+		viaMemory = viaMemory + "\nfixed " + path + ": " + modelOutcome(func() string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes { try modelStep(mr0, mr0, 1, path) }) + try memoryTree(m0, ".", "")
+	}
 	let mut seed = 1
 	for seed <= 24 {
 		let side = "s\(seed)"

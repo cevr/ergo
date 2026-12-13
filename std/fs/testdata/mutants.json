@@ -342,8 +342,8 @@
       "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
       "file": "std/fs/roots.ergo",
       "decl": "rootLstat",
-      "from": "rawRootLstat(r, path)",
-      "to": "rawRootStat(r, path)",
+      "from": "rawRootStat(r, path, false)",
+      "to": "rawRootStat(r, path, true)",
       "rule": "A root's Lstat describes a link that is the path's last element itself, as os.Root.Lstat; it never follows it. (law RootAgreesWithGo.)",
       "killers": [
         "std/fs:law:rootAgreement.RootAgreesWithGo"

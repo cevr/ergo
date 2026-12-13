@@ -2691,19 +2691,6 @@ ErgoRootNames ergo_root_read_dir(void *h, const uint8_t *p, int64_t n) {
     return r;
 }
 
-/* Lstat: the size and mode of the file at path below the root, a link
-   that is its last element described itself (Root.Lstat). */
-ErgoRootStat ergo_root_lstat(void *h, const uint8_t *p, int64_t n) {
-    RootLast last = {-1, {0}};
-    int64_t w = root_walk((ErgoRoot *)h, p, n, ROOT_LSTAT, &last);
-    ErgoRootStat r;
-    r.size = w == 0 ? last.st.size : 0;
-    r.mode = w == 0 ? (int64_t)last.st.mode : 0;
-    r.err = root_err(w);
-    r.reason = root_reason(w);
-    return r;
-}
-
 /* Remove: the file, link or empty folder at path below the root, a link
    that is its last element removed, never followed (Root.Remove). */
 ErgoHostDone ergo_root_remove(void *h, const uint8_t *p, int64_t n) {
@@ -2739,10 +2726,11 @@ ErgoHostDone ergo_root_remove_all(void *h, const uint8_t *p, int64_t n) {
 }
 
 /* Stat: the size and mode of the file at path below the root, links
-   followed (Root.Stat). */
-ErgoRootStat ergo_root_stat(void *h, const uint8_t *p, int64_t n) {
+   followed (Root.Stat); with follow false a link that is the last element
+   is described itself (Root.Lstat). */
+ErgoRootStat ergo_root_stat(void *h, const uint8_t *p, int64_t n, bool follow) {
     RootLast last = {-1, {0}};
-    int64_t w = root_walk((ErgoRoot *)h, p, n, ROOT_STAT, &last);
+    int64_t w = root_walk((ErgoRoot *)h, p, n, follow ? ROOT_STAT : ROOT_LSTAT, &last);
     ErgoRootStat r;
     r.size = w == 0 ? last.st.size : 0;
     r.mode = w == 0 ? (int64_t)last.st.mode : 0;
