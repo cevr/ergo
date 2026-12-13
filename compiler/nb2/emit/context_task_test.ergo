@@ -2,6 +2,7 @@ import compiler/check/modcheck
 import compiler/driver
 import compiler/nativert
 import compiler/nb2/fromcheck
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/nb2/rc
 import exec
@@ -121,9 +122,10 @@ type ctxTaskSuite {
 	Run(deep bool, swap bool, three bool) (string, string),
 
 	// InterleavedTasksReadTheirOwnContext builds and runs native binaries
-	// because the in-process checks cannot see it: both interpreters run
-	// a task's body inline where it starts at this head, while the native
-	// and counted routes run each task on its own fiber, interleaved. Two
+	// because the in-process checks cannot see it: the counted interpreter
+	// runs a task's body inline where it starts (the plain one's run queue
+	// is InterleavedTasksReadTheirOwnContextOnTheInterpreter), while the
+	// native and counted routes run each task on its own fiber. Two
 	// or three tasks (three) started under their own annotations, each
 	// binding an inner one and waiting inside it on a child (which, when
 	// deep, binds its own and waits on a grandchild), waited for in order
@@ -174,4 +176,26 @@ let onCtxTaskHost = context needs os.TestAmbient {
 		runner: exec.NewTestHost(),
 		self:   os.NewTestHost(),
 	},
+}
+
+// InterleavedTasksReadTheirOwnContextOnTheInterpreter runs ctxTaskSrc on
+// the plain interpreter, whose run queue runs each task on a fiber of its
+// own, interleaved: each task reads its own bindings, the Go route's text.
+//
+// Kills mutant 'interp-context-fiber-word-is-the-global' (the chain is
+// the interpreter's one global again, not the running fiber's word).
+law InterleavedTasksReadTheirOwnContextOnTheInterpreter(deep bool, swap bool, three bool) {
+	let (mp, why) = ctxTaskProg(ctxTaskSrc(deep, swap, three))
+	let p = match mp {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		assert why == ""
+		return false
+	}
+	let mut m = interp.New(p, 10000000)
+	let r = interp.Run(&m, []interp.V{interp.IntV(1)})
+	assert r.Kind == interp.RValue
+	assert r.V.S == ctxTaskWant(deep, swap, three)
+	true
 }
