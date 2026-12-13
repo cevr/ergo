@@ -11,11 +11,12 @@
 // The body of a builtin wrapper is the one body the checker never types:
 // the value's type is its parameter's, from the instance's type argument.
 // A shape this file does not lower is refused by name — a Map of keys
-// that are not strings, a type parameter, a by-name pair, another wire
+// that are not strings, a type parameter, a type's own write or read, another wire
 // form, a recursive type — never lowered wrong.
 
 import compiler/check/expr
 import compiler/check/modcheck
+import compiler/check/store
 import compiler/driver
 import compiler/syntax
 import compiler/nb2/interp
@@ -106,7 +107,8 @@ func encodeValue(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Re
 		case option.None:
 		}
 		if try hasWirePair(pb, at, name) {
-			fail refuse("encode: the by-name pair of \(name)")
+			try encodePair(pb, fb, v, t, w, at, name, seen)
+			return
 		}
 	}
 	if tt.Kind == mir.KBool || tt.Kind == mir.KInt || tt.Kind == mir.KUint || tt.Kind == mir.KFloat || tt.Kind == mir.KString {
@@ -253,6 +255,40 @@ func encodeNumberText(pb mut Pb, fb mut Fb, v int, t int, w int, at int, name st
 	let s = newLocal(fb, mir.TString)
 	emit(fb, mir.Ins{..ins(mir.OCall, s, r, -1, -1), Xs: []int{v}})
 	try writerOp(pb, fb, w, "Number", []int{s})
+}
+
+// encodePair writes a type of a by-name pair (types.md, Codecs 1 and 7;
+// the Go route's wireEncodeBody): the events of the value its Wire
+// function returns. A type whose package declares its own write
+// (WireWrite, Codecs 10) is refused by that cause: the Go route asks the
+// Writer for that format's cell first, a type test this lowering does not
+// make, and the pair alone would write another text.
+func encodePair(pb mut Pb, fb mut Fb, v int, t int, w int, at int, name string, seen []int) fails Refused {
+	if try declaresOn(pb, at, name, "WireWrite") {
+		fail refuse("encode: the own write of \(name) (Codecs 10)")
+	}
+	if strings.Contains(pb.tab.Types[t].Key, "[") || slices.Contains(seen, t) {
+		fail refuse("encode: the generic or recursive pair \(name)")
+	}
+	let fi = try wireFnOf(pb, at, name)
+	let (ps, rt, fs) = try signatureOf(pb, at, fi, []int{})
+	if ps.Len() != 1 {
+		fail refuse("encode: the append pair of \(name)")
+	}
+	if fs.Len() > 0 || !(try needsNothing(pb, at, fi)) {
+		fail refuse("encode: the Wire of \(name) with a row")
+	}
+	let wv = newLocal(fb, rt)
+	emit(fb, mir.Ins{..ins(mir.OCall, wv, try funcRef(pb, at, fi, []int{}), -1, -1), Xs: []int{convertTo(pb, fb, v, ps[0])}})
+	try encodeValue(pb, fb, wv, rt, w, seen.Append(t))
+}
+
+// needsNothing is whether function fi of package at has an empty needs
+// row: a pair's half the codec calls with no capability to pass.
+func needsNothing(pb mut Pb, at int, fi int) bool fails Refused {
+	let d = try typedAt(pb, at)
+	let ops = store.OperandsOf(d.S, d.K.Fns[fi].Sig)
+	emptyRow(d.S, ops[ops.Len()-1])
 }
 
 // encodeMembers writes a WireMembers record (the Go route's
@@ -857,11 +893,16 @@ func wireFormName(pb mut Pb, at int, name string) option.Option[string] fails Re
 
 // hasWirePair is whether package at pairs the type name with a Wire
 // function: its wire form is that function's text, not its structure.
-func hasWirePair(pb mut Pb, at int, name string) bool fails Refused {
+func hasWirePair(pb mut Pb, at int, name string) bool fails Refused { try declaresOn(pb, at, name, "Wire") }
+
+// declaresOn is whether package at declares a function named fname whose
+// first parameter is of the type name (a pair's Wire, a format's own
+// WireWrite or WireRead).
+func declaresOn(pb mut Pb, at int, name string, fname string) bool fails Refused {
 	let d = try typedAt(pb, at)
 	for f in d.K.Fns {
 		let p = d.K.Parsed[f.File]
-		if syntax.NameText(p, f.Name) != "Wire" {
+		if syntax.NameText(p, f.Name) != fname {
 			continue
 		}
 		let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
@@ -873,13 +914,24 @@ func hasWirePair(pb mut Pb, at int, name string) bool fails Refused {
 		let first = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, params, 0))
 		match dense.Unpack(first.Type) {
 		case option.Some as x:
-			if typeBaseName(p, x.Value) == name {
+			if typeBaseName(p, unborrowed(p, x.Value)) == name {
 				return true
 			}
 		case option.None:
 		}
 	}
 	false
+}
+
+// unborrowed is the type a written borrow names (WireRead's mut X is X),
+// else the written type n itself.
+func unborrowed(p syntax.Parsed, n dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	match syntax.ViewOf(p.Tree, n) {
+	case syntax.StarExpr as se:
+		se.X
+	case _:
+		n
+	}
 }
 
 // wireFnOf is the function of package at that is the Wire half of the
@@ -1205,7 +1257,7 @@ func decodeValue(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refus
 		case option.None:
 		}
 		if try hasWirePair(pb, at, name) {
-			fail refuse("decode: the by-name pair of \(name)")
+			return try decodePair(pb, fb, t, r, at, name, seen)
 		}
 		if slices.Contains(seen, t) {
 			fail refuse("decode: the recursive type \(tt.Name)")
@@ -1477,6 +1529,47 @@ func decodeNumberText(pb mut Pb, fb mut Fb, t int, r int, at int, name string) i
 	if strings.Contains(pb.tab.Types[t].Key, "[") {
 		fail refuse("decode: the generic number text \(name)")
 	}
+	let fi = try parseFnOf(pb, at, name)
+	let (ps, rt, fs) = try signatureOf(pb, at, fi, []int{})
+	if ps.Len() != 1 || rt != t {
+		fail refuse("decode: Parse\(name) does not take one spelling to a \(name)")
+	}
+	let s = try readerOp(pb, fb, r, "Number", []int{})
+	try callParse(pb, fb, at, fi, convertTo(pb, fb, s, ps[0]), t, fs)
+}
+
+// decodePair reads a type of a by-name pair (types.md, Codecs 1 and 7;
+// the Go route's wireDecodeBody): a value of its Parse half's parameter
+// type, given to ParseNAME, whose failures pass on as the wrapper's. A
+// type whose package declares its own read (WireRead, Codecs 11) is
+// refused by that cause: the Go route asks the Reader for that format
+// first, a type test this lowering does not make.
+func decodePair(pb mut Pb, fb mut Fb, t int, r int, at int, name string, seen []int) int fails Refused {
+	if try declaresOn(pb, at, name, "WireRead") {
+		fail refuse("decode: the own read of \(name) (Codecs 11)")
+	}
+	if strings.Contains(pb.tab.Types[t].Key, "[") || slices.Contains(seen, t) {
+		fail refuse("decode: the generic or recursive pair \(name)")
+	}
+	let (wps, _, _) = try signatureOf(pb, at, try wireFnOf(pb, at, name), []int{})
+	if wps.Len() != 1 {
+		fail refuse("decode: the append pair of \(name)")
+	}
+	let fi = try parseFnOf(pb, at, name)
+	let (ps, rt, fs) = try signatureOf(pb, at, fi, []int{})
+	if ps.Len() != 1 || rt != t {
+		fail refuse("decode: Parse\(name) does not take one value to a \(name)")
+	}
+	if !(try needsNothing(pb, at, fi)) {
+		fail refuse("decode: the Parse\(name) of \(name) with a needs row")
+	}
+	let x = try decodeValue(pb, fb, ps[0], r, seen.Append(t))
+	try callParse(pb, fb, at, fi, x, t, fs)
+}
+
+// parseFnOf is the function of package at that is the Parse half of the
+// type name's pair: its own function named ParseNAME.
+func parseFnOf(pb mut Pb, at int, name string) int fails Refused {
 	let d = try typedAt(pb, at)
 	let mut fi = -1
 	for i, f in d.K.Fns {
@@ -1487,13 +1580,14 @@ func decodeNumberText(pb mut Pb, fb mut Fb, t int, r int, at int, name string) i
 	if fi < 0 {
 		fail refuse("decode: no Parse\(name) function of \(name)")
 	}
-	let (ps, rt, fs) = try signatureOf(pb, at, fi, []int{})
-	if ps.Len() != 1 || rt != t {
-		fail refuse("decode: Parse\(name) does not take one spelling to a \(name)")
-	}
-	let s = try readerOp(pb, fb, r, "Number", []int{})
+	fi
+}
+
+// callParse is the value of type t function fi of package at (a Parse
+// half) gives for x; each of its failures fs passes on as the wrapper's.
+func callParse(pb mut Pb, fb mut Fb, at int, fi int, x int, t int, fs []int) int fails Refused {
 	let v = newLocal(fb, t)
-	let call = mir.Ins{..ins(mir.OCall, v, try funcRef(pb, at, fi, []int{}), -1, -1), Xs: []int{convertTo(pb, fb, s, ps[0])}}
+	let call = mir.Ins{..ins(mir.OCall, v, try funcRef(pb, at, fi, []int{}), -1, -1), Xs: []int{x}}
 	if fs.Len() == 0 {
 		emit(fb, call)
 		return v
@@ -1502,6 +1596,228 @@ func decodeNumberText(pb mut Pb, fb mut Fb, t int, r int, at int, name string) i
 	emit(fb, mir.Ins{..call, B: h.label, C: h.local})
 	try passOn(pb, fb, h, option.None)
 	v
+}
+
+// builtinPairShared is the by-name pair both codec pair programs declare:
+// Id, whose Wire spells "id:" before its text and whose ParseId takes
+// that spelling back and fails Bad on any other, held alone, in a record
+// and (decode) in a tuple; and, when own, Own, a pair whose package also
+// declares its own write or read (own, the declaration).
+func builtinPairShared(own string) string {
+	let o = if own == "" { "" } else { "\ntype Own { text string, n int }\n\nfunc Wire(x Own) string { x.text }\n\nfunc ParseOwn(s string) Own { Own{text: s, n: 0} }\n\n" + own + "\n" }
+	`import codec
+import sync
+
+type Bad { Text string }
+
+type Id { text string }
+
+func Wire(x Id) string { "id:" + x.text }
+
+func ParseId(s string) Id fails Bad {
+	if len(s) < 3 || s[0:3] != "id:" {
+		fail Bad{Text: s}
+	}
+	Id{text: s[3:len(s)]}
+}
+
+type Held { ID Id, N int }
+` + o
+}
+
+// builtinPairEncodeSource is BuiltinCodecByNamePairAgrees' encode
+// program: an Id of the text s alone and in a record beside the int argc,
+// encoded into a Writer that records its events; when own, an Own too.
+func builtinPairEncodeSource(s string, own bool) string {
+	let decl = if own { "func WireWrite(x Own, r mut Rec) { r.log.Set(\"own\") }" } else { "" }
+	let more = if own { "\tcodec.Encode(Own{text: \"o\", n: 0}, r)\n" } else { "" }
+	builtinPairShared(decl) + `
+type Rec { log sync.Ref[string] }
+
+func push(r Rec, s string) { r.log.Update(func(x string) string { x + " " + s }) }
+
+func Bool(r Rec, b bool) { push(r, "bool") }
+
+func Int(r Rec, n int64) { push(r, "int:\(n)") }
+
+func Uint(r Rec, n uint64) { push(r, "uint:\(n)") }
+
+func Float(r Rec, f float64) { push(r, "float") }
+
+func String(r Rec, s string) { push(r, "str:" + s) }
+
+func StringBytes(r Rec, b []byte) { push(r, "bytes") }
+
+func Null(r Rec) { push(r, "null") }
+
+func Number(r Rec, text string) { push(r, "num:" + text) }
+
+func BeginList(r Rec, n int) { push(r, "list:\(n)") }
+
+func EndList(r Rec) { push(r, "endlist") }
+
+func BeginObject(r Rec, n int) { push(r, "obj:\(n)") }
+
+func Tag(r Rec, name string) { push(r, "tag:" + name) }
+
+func Key(r Rec, k string) { push(r, "key:" + k) }
+
+func EndObject(r Rec) { push(r, "endobj") }
+
+func Main(argc int) string {
+	let r = Rec{log: sync.NewRef[string]("")}
+	let x = Id{text: ` + strconv.Quote(s) + `}
+	codec.Encode(x, r)
+	codec.Encode(Held{ID: x, N: argc}, r)
+` + more + `	let xs = r.log.Get()
+	if len(xs) == 0 {
+		return ""
+	}
+	xs[1:len(xs)]
+}
+`
+}
+
+// builtinPairDecodeSource is BuiltinCodecByNamePairAgrees' decode
+// program: an Id, a record of an Id and an int, and a tuple of an int and
+// an Id decoded from a Reader over an event list and rendered, or the
+// failure. Case 0 spells each Id "id:" before s; case 1 spells the
+// record's Id "nope", which ParseId fails. When own, an Own too.
+func builtinPairDecodeSource(k int, s string, own bool) string {
+	let decl = if own { "func WireRead(x mut Own, r Rd) fails WireWrongKind { x.text = (try take(r, \"str\")).S }" } else { "" }
+	let more = if own { "\tlet _ = jdecode[Own](r) catch {\n\tcase _:\n\t\treturn \"other\"\n\t}\n" } else { "" }
+	let q = strconv.Quote("id:" + s)
+	builtinPairShared(decl) + `
+type Ev { K string, S string, N int64 }
+
+type Rd { ev []Ev, at sync.Ref[int] }
+
+func ev(k string, s string, n int64) Ev { Ev{K: k, S: s, N: n} }
+
+func peek(r Rd) Ev {
+	let i = r.at.Get()
+	if i < len(r.ev) {
+		return r.ev[i]
+	}
+	ev("end", "", 0)
+}
+
+func next(r Rd) Ev {
+	let e = peek(r)
+	r.at.Set(r.at.Get() + 1)
+	e
+}
+
+func Path(r Rd) string { "@\(r.at.Get())" }
+
+func take(r Rd, k string) Ev fails WireWrongKind {
+	let e = next(r)
+	if e.K != k {
+		fail WireWrongKind{Path: Path(r), Want: k}
+	}
+	e
+}
+
+func Bool(r Rd) bool fails WireWrongKind { (try take(r, "bool")).N == 1 }
+
+func Int(r Rd) int64 fails WireWrongKind { (try take(r, "int")).N }
+
+func Uint(r Rd) uint64 fails WireWrongKind { uint64((try take(r, "int")).N) }
+
+func Float(r Rd) float64 fails WireWrongKind { float64((try take(r, "int")).N) }
+
+func String(r Rd) string fails WireWrongKind { (try take(r, "str")).S }
+
+func BeginList(r Rd) fails WireWrongKind { let _ = try take(r, "list") }
+
+func BeginObject(r Rd) fails WireWrongKind { let _ = try take(r, "obj") }
+
+func Tag(r Rd) string fails WireMissingField {
+	let e = peek(r)
+	if e.K != "tag" {
+		fail WireMissingField{Path: Path(r), Field: "_tag"}
+	}
+	let _ = next(r)
+	e.S
+}
+
+func More(r Rd) bool { peek(r).K != "end" }
+
+func Key(r Rd) string { next(r).S }
+
+func Skip(r Rd) { let _ = next(r) }
+
+func End(r Rd) { let _ = next(r) }
+
+func events(c int) []Ev {
+	let k = int64(` + "\(k)" + `)
+	let held = if c == 1 { "nope" } else { ` + q + ` }
+	[]Ev{ev("str", ` + q + `, 0), ev("obj", "", 0), ev("key", "n", 0), ev("int", "", k), ev("key", "id", 0), ev("str", held, 0), ev("end", "", 0), ev("list", "", 0), ev("int", "", k), ev("str", ` + q + `, 0), ev("end", "", 0), ev("str", "o", 0)}
+}
+
+func jdecode[T wire](r Rd) T fails Bad | wired[T] needs wired[T] { try codec.Decode[T](r) }
+
+func Main(c int) string {
+	let r = Rd{ev: events(c), at: sync.NewRef[int](0)}
+	let a = jdecode[Id](r) catch {
+	case Bad as e:
+		return "bad:" + e.Text
+	case _:
+		return "other"
+	}
+	let h = jdecode[Held](r) catch {
+	case Bad as e:
+		return "bad:" + e.Text
+	case _:
+		return "other"
+	}
+	let (n, b) = jdecode[(int, Id)](r) catch {
+	case Bad as e:
+		return "bad:" + e.Text
+	case _:
+		return "other"
+	}
+` + more + `	a.text + "|" + h.ID.text + "|\(h.N)|\(n)|" + b.text
+}
+`
+}
+
+// BuiltinCodecByNamePairAgrees: a type of a by-name pair (types.md,
+// Codecs 1 and 7) writes the events of its Wire function's value, alone
+// and as a record's field, and reads a value of its ParseNAME's parameter
+// type given to ParseNAME, alone, as a record's field and as a tuple's
+// element, ParseNAME's failure passed on as the wrapper's: the values the
+// Go route's wireEncodeBody and wireDecodeBody give, on the interpreter's
+// run. A pair whose package declares its own write or read (Codecs 10 and
+// 11, json.Raw) is refused by that cause, never written by its pair.
+law BuiltinCodecByNamePairAgrees(n int, s string) {
+	let k = n % 100
+	let (ep, eerr) = builtinEncodeProg(builtinPairEncodeSource(s, false))
+	assert eerr == ""
+	let (dp, derr) = builtinDecodeProg(builtinPairDecodeSource(k, s, false))
+	assert derr == ""
+	let (_, ownW) = builtinEncodeProg(builtinPairEncodeSource(s, true))
+	assert ownW == "refused: encode: the own write of Own (Codecs 10)"
+	let (_, ownR) = builtinDecodeProg(builtinPairDecodeSource(k, s, true))
+	assert ownR == "refused: decode: the own read of Own (Codecs 11)"
+	let (eprog, dprog) = match (ep, dp) {
+	case (option.Some as e, option.Some as d):
+		(e.Value, d.Value)
+	case _:
+		return false
+	}
+	let wantE = "str:id:" + s + " obj:2 key:id str:id:" + s + " key:n int:\(k) endobj"
+	let mut me = interp.New(eprog, 100000)
+	let gotE = builtinEncodeText(interp.Call(&me, eprog.Entry, []interp.V{interp.IntV(k)}))
+	assert gotE == wantE
+	let mut ok = gotE == wantE
+	for c, w in []string{s + "|" + s + "|\(k)|\(k)|" + s, "bad:nope"} {
+		let mut m = interp.New(dprog, 1000000)
+		let got = builtinEncodeText(interp.Call(&m, dprog.Entry, []interp.V{interp.IntV(c)}))
+		assert got == w
+		ok = ok && got == w
+	}
+	ok && ownW != "" && ownR != ""
 }
 
 // decodeMembers reads a WireMembers record (the Go route's
