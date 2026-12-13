@@ -954,6 +954,21 @@ law SwarmNeverLeavesNone(seed int) {
 	true
 }
 
+// SwarmNeverLeavesEmptyOffers: the mask-0 draw (allowed selects no offer
+// kind, so the filtered subset is empty) still leaves the fallback pick:
+// filterSwarm returns the offers of the first offer's kind, one offer here,
+// never the empty subset. A fixed case, so ux-swarm-can-leave-none refutes
+// at once with no shrink search; SwarmNeverLeavesNone above holds the
+// quantified rule as a law (its shrinking blew the mutant deadline in
+// 586bb9e6f6).
+test SwarmNeverLeavesEmptyOffers {
+	let offers = []Offer{
+		Offer{Kind: PressOffer, Label: "a", Weight: 1, Act: GoBack, Keyboard: option.None, Locator: option.None, Matches: 1},
+		Offer{Kind: InputOffer, Label: "b", Weight: 1, Act: GoBack, Keyboard: option.None, Locator: option.None, Matches: 1},
+	}
+	assert filterSwarm(offers, []OfferKind{}).Len() == 1
+}
+
 // CoveredPairsNeverOvercount: recording duplicate (state, act) pairs keeps each
 // distinct pair exactly once and never inflates the covered count.
 law CoveredPairsNeverOvercount(seed int) {
@@ -1226,4 +1241,40 @@ law ExploreEndsIdleWhenExhausted() {
 		}
 	}
 	cleanIdle && unmetFound
+}
+
+// exploreEndsIdleOnTerm drives termMachine (finished after one Finish
+// press, nothing offered after) for 5 steps and reports whether Explore
+// closed Clean with temporal.Idle in 1 step.
+func exploreEndsIdleOnTerm() bool {
+	let m = time.NewManual(0)
+	let mut idle = false
+	with context { time.Scheduler: m } {
+		let a = actor.StartMachine(termMachine(), 1, func(o int) {})
+		let mut h = NewTestHost(a, termView, m, 4) catch {
+		case BadPatch:
+			return false
+		}
+		let mut f Finding = Found{Script: []Act{}, Step: 0, Violation: "not run"}
+		let _ = gen.Replay(gen.Tape{Size: 2, Draws: []uint64{uint64(0)}}, func() bool fails gen.Rejected needs gen.Draws {
+			f = Explore(&h, Defaults[termState, int](), ExploreConfig{Steps: 5, Swarm: false, AdvanceStep: 500ms, Weights: Map[string, int]{}})
+			true
+		})
+		match f {
+		case Clean as c:
+			idle = c.End == temporal.Idle && c.Steps == 1
+		case Found:
+			idle = false
+		}
+	}
+	idle
+}
+
+// IdleEndIsNotReportedAsCut: a machine that finishes idle well before the
+// step budget (1 of 5 steps) is reported Clean with temporal.Idle, not
+// temporal.Cut. A fixed case, so ux-idle-end-reported-as-cut refutes at
+// once with no shrink search over the Explore ride;
+// ExploreEndsIdleWhenExhausted above holds the same rule as a law.
+test IdleEndIsNotReportedAsCut {
+	assert exploreEndsIdleOnTerm()
 }
