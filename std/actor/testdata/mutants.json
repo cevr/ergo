@@ -228,6 +228,18 @@
       "killers": [
         "std/actor:RemainingDelayCountsDownFromAnchor"
       ]
+    },
+    {
+      "name": "actor-hold-and-depth-is-not-restored-on-release",
+      "origin": "wf10 STD-ACTOR-HOLD-AND-NO-TIMER-HAVE-ROWS",
+      "file": "std/actor/holdnative.ergo",
+      "decl": "holdEnd",
+      "from": "func holdEnd(h sync.Ref[replyHoldState], kept bool) {\n\tlet pins = sync.Modify",
+      "to": "func holdEnd(h sync.Ref[replyHoldState], kept bool) {\n\twidePush[sync.Ref[replyHoldState]](holdSlot, h)\n\tlet pins = sync.Modify",
+      "rule": "A hold's replies leave after the hold's binding ended: a release reads the outer depth, not the hold's own.",
+      "killers": [
+        "std/actor:law:HoldPinAndDepthAgreeWithGo"
+      ]
     }
   ]
 }

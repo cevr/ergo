@@ -340,6 +340,9 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 	if first == "check" {
 		return RunCheckWith(args[1:args.Len()], workDir, environ, tooling)
 	}
+	if first == "diagnostics" {
+		return RunDiagnostics(args[1:args.Len()], workDir, environ, tooling)
+	}
 	if first == "test" {
 		return RunTestExec(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
 	}
@@ -364,8 +367,14 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 	if first == "verify" {
 		return RunVerifyExec(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
 	}
+	if first == "gen" {
+		return RunGen(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
+	}
 	if first == "version" {
 		return runVersion(args[1:args.Len()])
+	}
+	if first == "work" {
+		return RunWork(args[1:args.Len()], workDir, tooling.Self.Exe)
 	}
 	match LookupCommand(args) {
 	case option.Some[CommandDesc] as found:

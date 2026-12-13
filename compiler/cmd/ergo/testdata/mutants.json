@@ -956,6 +956,76 @@
       "to": "\t\tlet killed = runRes.Status != 0\n",
       "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
+    },
+    {
+      "name": "cmd-ergo-gen-runs-still-a-stub",
+      "origin": "wf10 SELFHOST-GEN-RUNS-COMPILER-GEN",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"gen\" {\n\t\treturn RunGen(args[1:args.Len()], workDir, environ, tooling.Self.Exe)\n\t}\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo gen directly to RunGen instead of falling through to the stub hook.",
+      "killers": ["compiler/cmd/ergo:law:GenWritesWhatGenDirGenerates"]
+    },
+    {
+      "name": "cmd-ergo-gen-runs-check-always-passes",
+      "origin": "wf10 SELFHOST-GEN-RUNS-COMPILER-GEN",
+      "file": "compiler/cmd/ergo/gen_cmd.ergo",
+      "decl": "RunGen",
+      "from": "\t\tif stale.Len() > 0 {\n",
+      "to": "\t\tif stale.Len() < 0 {\n",
+      "rule": "ergo gen --check exits 1 and names each stale file when a generated file differs from what the contract generates now.",
+      "killers": ["compiler/cmd/ergo:law:GenWritesWhatGenDirGenerates"]
+    },
+    {
+      "name": "cmd-ergo-diagnostics-answers-still-a-stub",
+      "origin": "wf10 SELFHOST-DIAGNOSTICS-ANSWERS-AS-CHECK",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"diagnostics\" {\n\t\treturn RunDiagnostics(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo diagnostics to RunDiagnostics, whose report answers the same diagnostics ergo check finds, instead of falling through to the stub hook that printed pending backend cutover and exited 2.",
+      "killers": ["compiler/cmd/ergo:law:DiagnosticsPrintsWhatCheckFinds"]
+    },
+    {
+      "name": "cmd-ergo-diagnostics-answers-rewrites-files",
+      "origin": "wf10 SELFHOST-DIAGNOSTICS-ANSWERS-AS-CHECK",
+      "file": "compiler/cmd/ergo/check_cmd.ergo",
+      "decl": "RunDiagnostics",
+      "from": "\tlet read = CheckRun{..run, Write: false, Select: Selection{Format: false, Lint: true, Types: true}}\n",
+      "to": "\tlet read = CheckRun{..run, Write: true, Select: Selection{Format: true, Lint: true, Types: true}}\n",
+      "rule": "ergo diagnostics never rewrites a file: it runs no formatter and applies no lint fix, so an unformatted source it reports is left byte for byte.",
+      "killers": ["compiler/cmd/ergo:law:DiagnosticsPrintsWhatCheckFinds"]
+    },
+    {
+      "name": "cmd-ergo-test-filter-ignores-skip",
+      "origin": "wf10 TEST-FILTER-FLAGS-RUN-ON-THE-EVALUATOR",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "RunTestExec",
+      "from": "\tlet evalPats = testexec.EvalPatterns{Filter: opts.Filter, Skip: opts.Skip, SkipLaw: opts.SkipLaw}\n",
+      "to": "\tlet evalPats = testexec.EvalPatterns{Filter: opts.Filter, Skip: \"\", SkipLaw: opts.SkipLaw}\n",
+      "rule": "ergo test --skip leaves out the tests and laws whose qualified title or selection string matches, so the evaluator runs exactly the others.",
+      "killers": ["compiler/cmd/ergo:law:FilterFlagsSelectWhatTheEvaluatorRuns"]
+    },
+    {
+      "name": "cmd-ergo-work-runs-still-a-stub",
+      "origin": "wf10 SELFHOST-WORK-RUNS-THE-WORK-PROGRAM",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"work\" {\n",
+      "to": "\tif first == \"workx\" {\n",
+      "rule": "ergo work runs the work program beside the executable or on PATH with the arguments and its status; with the route renamed it falls to the stub hook, which answers pending backend cutover (exit 2) instead.",
+      "killers": ["compiler/cmd/ergo:law:WorkRunsTheWorkProgramWithItsStatus"]
+    },
+    {
+      "name": "cmd-ergo-mutants-exe-ignores-exe",
+      "origin": "wf10 GOFREE-MUTANTS-RUN-THE-RUNNING-EXECUTABLE",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "MutantExecCommand",
+      "from": "\tlet program = if exe == \"\" { \"ergo\" } else { exe }",
+      "to": "\tlet program = \"ergo\"",
+      "rule": "ergo mutants judges a mutant with the executable that runs it (RunMutantsExec's exe), never a stale ergo on the PATH; only an in-process run with no executable falls back to ergo.",
+      "killers": ["compiler/cmd/ergo:MutantsRunTheRunningExecutable"]
     }
   ]
 }

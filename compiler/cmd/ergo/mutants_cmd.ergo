@@ -95,10 +95,12 @@ func MutantScratchDir(workDir string, idx int) string {
 	filepath.Join([]string{workDir, ".ergo-mutant-run", "m" + strconv.Itoa(idx)})
 }
 
-// MutantExecCommand builds the runner exec.Command used to judge one mutant against killer.
-func MutantExecCommand(scratchDir string, killer string) exec.Command {
+// MutantExecCommand builds the runner exec.Command used to judge one mutant against killer:
+// the running executable exe when it names one, else an `ergo` on the PATH (an in-process run has none).
+func MutantExecCommand(exe string, scratchDir string, killer string) exec.Command {
 	let filterPat = extractKillerFilter(killer)
-	exec.New("ergo", []string{"test", "--fresh", "-k", filterPat, "."}).WithDir(scratchDir)
+	let program = if exe == "" { "ergo" } else { exe }
+	exec.New(program, []string{"test", "--fresh", "-k", filterPat, "."}).WithDir(scratchDir)
 }
 
 func extractKillerFilter(killer string) string {
@@ -233,7 +235,7 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		return 1
 	}
 
-	let evals = executeMutantPlan(plan, loadedPkgs, workDir, environ) catch {
+	let evals = executeMutantPlan(plan, loadedPkgs, workDir, environ, exe) catch {
 	case mutantsFail as mf:
 		emitMutantsError(opts.Json, mf.Message)
 		return mf.Code
@@ -705,6 +707,7 @@ func executeMutantPlan(
 	loadedPkgs []loadedMutantPackage,
 	workDir string,
 	environ []string,
+	exe string,
 ) []mutants.MutantEvaluation fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
 	let _ = environ
 	let mut pkgByRel = Map[string, int]{}
@@ -751,6 +754,7 @@ func executeMutantPlan(
 						row.Refused != "",
 						lp,
 						workDir,
+						exe,
 					)
 					evalOpt = option.Some[mutants.MutantEvaluation]{Value: ev}
 				case option.None:
@@ -770,6 +774,7 @@ func executeMutantPlan(
 						false,
 						lp,
 						workDir,
+						exe,
 					)
 					evalOpt = option.Some[mutants.MutantEvaluation]{Value: ev}
 				case option.None:
@@ -798,6 +803,7 @@ func evaluateOneMutation(
 	refused bool,
 	lp loadedMutantPackage,
 	workDir string,
+	exe string,
 ) mutants.MutantEvaluation fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
 	let fileIdxOpt = findMutantFileIndex(lp.FileRels, relFile)
 	let fileIdx = match fileIdxOpt {
@@ -881,7 +887,7 @@ func evaluateOneMutation(
 	}
 	let mut attempts = []mutants.AttemptOutcome{}
 	for killer in killersToRun {
-		let cmd = MutantExecCommand(scratchDir, killer)
+		let cmd = MutantExecCommand(exe, scratchDir, killer)
 		let runRes = exec.Runner.Run(cmd) catch {
 		case exec.NotFound:
 			cleanupMutantScratch(scratchDir)
@@ -1143,7 +1149,7 @@ test MutantsCmdListAndScriptedKillAndSurvive {
 	assert strings.Contains(recList.Text(), `"id":"flip-gt"`)
 
 	let scratch = MutantScratchDir("/ws", 0)
-	let cmd = MutantExecCommand(scratch, "pkg:CheckPositive")
+	let cmd = MutantExecCommand("", scratch, "pkg:CheckPositive")
 	let mut killMap = Map[string, exec.Result]{}
 	killMap = killMap.Put(exec.Key(cmd), exec.Result{Status: 1, Stdout: "FAIL CheckPositive\n", Stderr: ""})
 	let recKill = io.NewRecorder()
@@ -1200,6 +1206,48 @@ test MutantsCmdListAndScriptedKillAndSurvive {
 	assert strings.Contains(recDerived.Text(), `"origin":"derived"`)
 }
 
+// MutantsRunTheRunningExecutable: a mutant is judged by the executable that
+// runs mutants -- the one RunMutantsExec is given -- not by an `ergo` on the
+// PATH; only a run with no executable (an in-process one) falls back to `ergo`.
+test MutantsRunTheRunningExecutable {
+	let ledgerText = `{"about":"calc","mutants":[{"name":"flip-gt","file":"pkg/calc.ergo","decl":"Positive","from":"n > 0","to":"n >= 0","rule":"must stay strict","killers":["pkg:CheckPositive"]}]}`
+	let mem = sharedCmdFixture("", ledgerText)
+	let scratch = MutantScratchDir("/ws", 0)
+	let filter = "^CheckPositive$"
+
+	let exeKey = exec.Key(exec.New("/opt/x/bin/ergo", []string{"test", "--fresh", "-k", filter, "."}).WithDir(scratch))
+	let mut byExe = Map[string, exec.Result]{}
+	byExe = byExe.Put(exeKey, exec.Result{Status: 1, Stdout: "FAIL CheckPositive\n", Stderr: ""})
+	let recExe = io.NewRecorder()
+	let codeExe = with context {
+		exec.Runner: exec.Script{Results: byExe},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recExe,
+		io.Stderr:   recExe,
+	} {
+		RunMutantsExec([]string{"--json", "./pkg"}, "/ws", []string{}, "/opt/x/bin/ergo")
+	}
+	assert codeExe == 0
+	assert strings.Contains(recExe.Text(), `"killed":1`)
+
+	let pathKey = exec.Key(exec.New("ergo", []string{"test", "--fresh", "-k", filter, "."}).WithDir(scratch))
+	let mut byPath = Map[string, exec.Result]{}
+	byPath = byPath.Put(pathKey, exec.Result{Status: 1, Stdout: "FAIL CheckPositive\n", Stderr: ""})
+	let recPath = io.NewRecorder()
+	let codePath = with context {
+		exec.Runner: exec.Script{Results: byPath},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recPath,
+		io.Stderr:   recPath,
+	} {
+		RunMutantsExec([]string{"--json", "./pkg"}, "/ws", []string{}, "/opt/x/bin/ergo")
+	}
+	assert codePath == 2
+	assert strings.Contains(recPath.Text(), "ergo runner not found on PATH")
+}
+
 // ARefusedKillerRunIsNotAKill: the killer run judges a mutant only when it
 // ends 1 (a kill) or 0 (a survivor); any other status -- a usage error, a
 // refusal such as a -k the compiled runner has not, or a failed check --
@@ -1209,7 +1257,7 @@ law ARefusedKillerRunIsNotAKill(status uint8) {
 	let s = int(status) % 4
 	let ledgerText = `{"about":"calc","mutants":[{"name":"flip-gt","file":"pkg/calc.ergo","decl":"Positive","from":"n > 0","to":"n >= 0","rule":"must stay strict","killers":["pkg:CheckPositive"]}]}`
 	let mem = sharedCmdFixture("", ledgerText)
-	let cmd = MutantExecCommand(MutantScratchDir("/ws", 0), "pkg:CheckPositive")
+	let cmd = MutantExecCommand("", MutantScratchDir("/ws", 0), "pkg:CheckPositive")
 	let mut results = Map[string, exec.Result]{}
 	results = results.Put(exec.Key(cmd), exec.Result{Status: s, Stdout: "PASS CheckPositive\n", Stderr: "ergo test: --filter needs the compiled test runner\n"})
 	let rec = io.NewRecorder()

@@ -492,6 +492,42 @@
       "killers": [
         "compiler/hygiene:law:DriverTableMatchesWorkClasses"
       ]
+    },
+    {
+      "name": "hygiene-go-left-stale-row-dropped",
+      "origin": "wf10 HYGIENE-EVERY-TRACKED-GO-FILE-HAS-A-REASON-ROW",
+      "file": "compiler/hygiene/go_left.ergo",
+      "decl": "GoLeftFindings",
+      "from": "\t\tif rowHits == 0 {",
+      "to": "\t\tif false && rowHits == 0 {",
+      "rule": "A go-left row no tracked .go file matches is stale and must be named: dropping the check lets a dead row stand.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftNamesEveryTrackedFile"
+      ]
+    },
+    {
+      "name": "hygiene-go-left-two-rows-match-dropped",
+      "origin": "wf10 HYGIENE-EVERY-TRACKED-GO-FILE-HAS-A-REASON-ROW",
+      "file": "compiler/hygiene/go_left.ergo",
+      "decl": "GoLeftFindings",
+      "from": "\t\t} else if hits.Len() > 1 {",
+      "to": "\t\t} else if hits.Len() > 1 && false {",
+      "rule": "A tracked .go file matched by two go-left rows must be named: dropping the check lets one file carry two reasons.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftNamesEveryTrackedFile"
+      ]
+    },
+    {
+      "name": "hygiene-go-left-frozen-first-folder-only",
+      "origin": "wf10 HYGIENE-EVERY-TRACKED-GO-FILE-HAS-A-REASON-ROW",
+      "file": "compiler/hygiene/go_left.ergo",
+      "decl": "goLeftInFrozen",
+      "from": "\t\tif strings.HasPrefix(path, glob) {",
+      "to": "\t\tif glob == globs[0] && strings.HasPrefix(path, glob) {",
+      "rule": "The frozen check must judge every frozen folder: keyed on the first folder only, a new file in runtime/rt (the third frozen folder) passes.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftRefusesANewFileInAFrozenFolder"
+      ]
     }
   ]
 }

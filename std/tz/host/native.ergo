@@ -1,0 +1,155 @@
+// The native bodies of tz/host's Go-bound externs (std/native.externs):
+// hostZone reads a zone's TZif bytes from the host's zone directories,
+// hostEnv reads TZ, and hostLocal reads /etc/localtime, the name its link
+// names or its bytes. Each is Ergo over std's host primitives — a file
+// read, a readlink, a stat and the environment — with no host provider of
+// its own, as std/os's getwdBody is. Go's binding is the contract
+// (runtime/v1/tzhost.go), and law HostZoneRowsAgreeWithGo holds each body
+// equal to it on this host.
+
+import strings
+import tz/iana
+import utf8
+
+extern go github.com/cevr/ergo/runtime/v1.FSHostReadFile func rawReadFile(path string) (string, int)
+extern go github.com/cevr/ergo/runtime/v1.FSHostReadlink func rawReadlink(path string) (string, int, string)
+extern go github.com/cevr/ergo/runtime/v1.FSHostStat func rawStat(path string) (int, int, int, int, int)
+extern go github.com/cevr/ergo/runtime/v1.OSHasEnv func hostHasEnv(key string) bool
+extern go github.com/cevr/ergo/runtime/v1.OSGetenv func hostGetenv(key string) string
+
+// hostZoneBody is hostZone's body: the bytes of the host's zone file name,
+// or "" when no zone directory holds it. A name that is not a path inside a
+// zone directory — empty, absolute, a ".." element, a backslash or a
+// colon — is "" without a read. The bytes are not checked: tz.FromTZif
+// reads them.
+func hostZoneBody(name string) string {
+	if name == "" || !utf8.ValidString(name) || !insidePath(name) || strings.IndexAny(name, "\\:") >= 0 {
+		return ""
+	}
+	for dir in zoneDirs() {
+		let (data, e) = rawReadFile(dir + name)
+		if e == 0 {
+			return data
+		}
+	}
+	""
+}
+
+// zoneDirs are the directories hostZone searches, in Go's order: $ZONEINFO
+// first when it names a directory, then Go's zone directories on Unix.
+func zoneDirs() []string {
+	let mut dirs = []string{}
+	let zoneinfo = hostGetenv("ZONEINFO")
+	if zoneinfo.Len() > 0 && isDirectory(zoneinfo) {
+		dirs = dirs.Append(zoneinfo)
+	}
+	for dir in []string{"/usr/share/zoneinfo/", "/usr/share/lib/zoneinfo/", "/usr/lib/locale/TZ/", "/etc/zoneinfo/"} {
+		dirs = dirs.Append(dir)
+	}
+	dirs
+}
+
+// isDirectory is whether the host's stat of path names a directory.
+func isDirectory(path string) bool {
+	let (_, mode, _, _, e) = rawStat(path)
+	e == 0 && (mode&0xF000) == 0x4000
+}
+
+// insidePath is Go's io/fs.ValidPath less the backslash check: a
+// slash-separated path that is not absolute, with no empty, "." or ".."
+// element and no trailing slash; "." is the current directory and is a
+// path.
+func insidePath(name string) bool {
+	if name == "" {
+		return false
+	}
+	if name == "." {
+		return true
+	}
+	let mut at = 0
+	for at < name.Len() {
+		let rest = name.Slice(at, name.Len())
+		let slash = strings.IndexByte(rest, byte('/'))
+		let end = if slash < 0 { name.Len() } else { at + slash }
+		let elem = name.Slice(at, end)
+		if elem == "" || elem == "." || elem == ".." {
+			return false
+		}
+		if slash < 0 {
+			return true
+		}
+		at = end + 1
+	}
+	false
+}
+
+// hostEnvBody is hostEnv's body: whether TZ is set, even to the empty
+// string, and its value (Go's os.LookupEnv).
+func hostEnvBody() (bool, string) {
+	if hostHasEnv("TZ") {
+		return (true, hostGetenv("TZ"))
+	}
+	(false, "")
+}
+
+// hostLocalBody is hostLocal's body: the zone name /etc/localtime's link
+// names (the target after its last zoneinfo/ element) and no bytes; else
+// the bytes of the file; else ("", "") when there is no such file.
+func hostLocalBody() (string, string) { localAt("/etc/localtime") }
+
+// localAt is hostLocalBody over the file path. Go's filepath.ToSlash keeps
+// a Unix target as it was read.
+func localAt(path string) (string, string) {
+	let (target, e, _) = rawReadlink(path)
+	if e == 0 {
+		let at = strings.Index(target, "zoneinfo/")
+		if at >= 0 {
+			let mut name = target.Slice(at+9, target.Len())
+			if name != "" {
+				for strings.Contains(name, "zoneinfo/") {
+					let next = strings.Index(name, "zoneinfo/")
+					name = name.Slice(next+9, name.Len())
+				}
+				return (name, "")
+			}
+		}
+	}
+	let (data, readError) = rawReadFile(path)
+	if readError != 0 {
+		return ("", "")
+	}
+	("", data)
+}
+
+// zoneNamesNoRead are names tzhost.go refuses without a read: an empty
+// name, one outside a zone directory, one with a ".." element (which a
+// zone directory would resolve to a file it holds) and one with a
+// backslash or a colon.
+func zoneNamesNoRead() []string {
+	[]string{"", ".", "..", "/", "/etc/localtime", "/usr/share/zoneinfo/UTC", "America/../UTC", "../zoneinfo/UTC", "../zoneinfo/Europe/Berlin", "zoneinfo/../../etc/localtime", "America\\Toronto", "Etc/UTC:", "a//b", "America/"}
+}
+
+// HostZoneRowsAgreeWithGo: each body over std's host primitives gives what
+// Go's binding gives on this host — the bytes of a zone of std's IANA
+// names, of the drawn name and of the names tzhost.go refuses, then the TZ
+// pair and the /etc/localtime pair. The Go binding reads the same host
+// files, so the host's release cannot make them differ.
+law HostZoneRowsAgreeWithGo(pick uint8, bad string) {
+	let names = iana.Names()
+	if names.Len() == 0 {
+		return false
+	}
+	let name = names[int(pick)%names.Len()]
+	assert hostZoneBody(name) == hostZone(name)
+	assert hostZoneBody(bad) == hostZone(bad)
+	for refused in zoneNamesNoRead() {
+		assert hostZoneBody(refused) == hostZone(refused)
+	}
+	let (set, value) = hostEnvBody()
+	let (goSet, goValue) = hostEnv()
+	assert set == goSet && value == goValue
+	let (localName, localData) = hostLocalBody()
+	let (goName, goData) = hostLocal()
+	assert localName == goName && localData == goData
+	true
+}

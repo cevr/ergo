@@ -365,6 +365,9 @@ github.com/cevr/ergo/runtime/v1/digest.Sha512Sum	sha512.SumAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.HmacSHA256	hmac.HmacAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.HmacSHA512	hmac.HmacAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.HmacEqual	hmac.HmacAgreesWithGo
+github.com/cevr/ergo/runtime/v1/digest.HmacSHA1	hmac.KeyedFormsAgreeWithGo
+github.com/cevr/ergo/runtime/v1/digest.HmacKeyState	hmac.KeyedFormsAgreeWithGo
+github.com/cevr/ergo/runtime/v1/digest.HmacKeyedSum	hmac.KeyedFormsAgreeWithGo
 github.com/cevr/ergo/runtime/v1/digest.Sha1Sum	sha1.SumAgreesWithGo
 github.com/cevr/ergo/runtime/v1.MathToInt8	math.NarrowAgreeWithGo
 github.com/cevr/ergo/runtime/v1.MathToInt16	math.NarrowAgreeWithGo
@@ -375,8 +378,14 @@ github.com/cevr/ergo/runtime/v1.MathToUint32	math.NarrowAgreeWithGo
 github.com/cevr/ergo/runtime/v1.TzdataRelease	tz/iana.EveryNameLoads
 github.com/cevr/ergo/runtime/v1.TzdataNames	tz/iana.EveryNameLoads
 github.com/cevr/ergo/runtime/v1.TzdataZone	tz/iana.EveryNameLoads
+github.com/cevr/ergo/runtime/v1.TzLawNames	tz/iana.LawDrawsAreIanas
+github.com/cevr/ergo/runtime/v1.TzLawZone	tz/iana.LawDrawsAreIanas
+github.com/cevr/ergo/runtime/v1.TzHostZone	tz/host.HostZoneRowsAgreeWithGo
+github.com/cevr/ergo/runtime/v1.TzEnv	tz/host.HostZoneRowsAgreeWithGo
+github.com/cevr/ergo/runtime/v1.TzHostLocal	tz/host.HostZoneRowsAgreeWithGo
 github.com/cevr/ergo/runtime/v1/csv.CSVReadAll	csv.RoundTrip
 github.com/cevr/ergo/runtime/v1/csv.CSVScan	csv.ScanAgreesWithGo
+github.com/cevr/ergo/runtime/v1/csv.CSVFormat	csv.FormatAgreesWithGo
 github.com/cevr/ergo/runtime/v1.TOMLParse	toml.ReadsGeneratedRecord
 github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256.HasherAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256.HasherAgreesWithGo
@@ -435,3 +444,9 @@ github.com/cevr/ergo/runtime/v1/rpc.RPCParse	rpc.ParseAgreesWithGo
 github.com/cevr/ergo/runtime/v1.ExploreReplay	explore.ReplayWithoutAnExplorerDoesNothing
 github.com/cevr/ergo/runtime/v1.FS	embed.ReadIsRepeatable
 github.com/cevr/ergo/runtime/v1.NewEmptyFS	embed.EmptyHasNoFiles
+github.com/cevr/ergo/runtime/v1.AllocsPerRun	testing.EmptyCallIsZero	ergo_std_allocs_per_run
+github.com/cevr/ergo/runtime/v1.ActorNoTimer	actor.HoldPinAndDepthAgreeWithGo
+github.com/cevr/ergo/runtime/v1.ActorHoldPin	actor.HoldPinAndDepthAgreeWithGo
+github.com/cevr/ergo/runtime/v1.ActorHoldDepth	actor.HoldPinAndDepthAgreeWithGo
+github.com/cevr/ergo/runtime/v1.HookAt	testing.PointRunsWhatWasArmedOnceInOrder
+github.com/cevr/ergo/runtime/v1.HookPoint	testing.PointRunsWhatWasArmedOnceInOrder
