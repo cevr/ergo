@@ -1,0 +1,71 @@
+// LockToken is a held lock, given back to Release.
+type LockToken { Key string, Holder string }
+
+// Lock is the queue's exclusive locks: the store's, trial.lock, land.lock
+// and each workspace's. Acquire waits at most wait and is None when
+// another holder keeps the key; a dead holder holds nothing.
+type Lock {
+	// Acquire takes the lock of key.
+	Acquire(key string, wait duration) Option[LockToken] fails GitFailed,
+	// Release gives a held lock back.
+	Release(token LockToken),
+}
+
+// Git is the queue's git: three-valued ancestry, and the reads and writes
+// of the trial, batch and landing workspaces.
+type Git {
+	// IsAncestor is git merge-base --is-ancestor: exit 0 MemberYes, 1
+	// MemberNo, anything else MemberUnknown.
+	IsAncestor(repo string, ancestor string, tip string) Membership,
+	// Fetch fetches remote into repo.
+	Fetch(repo string, remote string) fails GitFailed,
+	// DiffNames is the files a head changes against base.
+	DiffNames(repo string, base string, head string) []string fails GitFailed,
+	// ShowFile is a file at a commit.
+	ShowFile(repo string, commit string, path string) string fails GitFailed,
+	// IsClean is whether a workspace's tree is clean but for ?? bin.
+	IsClean(lane string) bool fails GitFailed,
+	// Head is a workspace's HEAD.
+	Head(lane string) string fails GitFailed,
+	// MergeHead merges commit into the workspace with work merge-file's drivers.
+	MergeHead(lane string, commit string) string fails GitFailed | DirtyWorkspace | WrongBase,
+	// UpdateRef moves a ref from old to new.
+	UpdateRef(repo string, ref string, old string, new string) fails GitFailed,
+}
+
+// Lanes is the queue's copy-on-write workspaces (lanework, work).
+type Lanes {
+	// Create makes a workspace at base.
+	Create(name string, base string) string fails GitFailed,
+	// RemoveIfClean removes a clean workspace, and is false for a dirty one.
+	RemoveIfClean(name string) bool fails GitFailed,
+}
+
+// Bounds is a child run's kernel bounds and slot.
+type Bounds { MemoryMaxBytes int, NoSwap bool, Deadline duration, Nice int, MaxProcs int, Slots []int, LogPath string }
+
+// RunResult is a child run's end.
+type RunResult { Status int, TimedOut bool, LogPath string }
+
+// BoundedRunner runs a check of the target tree as a child process under
+// a memory bound with no swap, a deadline, a nice level and a load slot.
+type BoundedRunner {
+	// Run runs argv in dir under bounds.
+	Run(dir string, argv []string, bounds Bounds) RunResult fails GitFailed,
+}
+
+// Snapshot is the store's persisted queue: every head's state, the hold,
+// the next group and the watchers' cursors.
+type Snapshot { Heads Map[string, HeadState], Hold HoldFlag, NextGroup int, LastTabledMain string, Agreed []int }
+
+// Store is the queue's durable state: a journal of events and an atomic
+// snapshot. Every write takes the token of the store's lock and fails
+// Unlocked without it.
+type Store {
+	// Load replays the journal.
+	Load() Snapshot,
+	// Write records a mutation under the store's lock.
+	Write(token LockToken, w StoreWrite, s Snapshot) fails Unlocked,
+	// AppendResult appends a line to results.txt under the store's lock.
+	AppendResult(token LockToken, line string) fails Unlocked,
+}
