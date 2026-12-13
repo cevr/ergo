@@ -1185,7 +1185,9 @@ func SameFile(h Host, a string, b string) bool fails NotFound | Denied | Failed 
 // file. Where a second file system is at hand (/dev/shm beside /tmp), a
 // Link across them fails CrossDevice naming both paths, never a copy
 // and never another failure: CrossDevice is in Link's row, so a caller
-// tells a second file system from a failure. A law holds no Host, so it
+// tells a second file system from a failure. On a host with no second
+// file system at a known path (this clause's /dev/shm beside /tmp), that
+// clause holds nothing and is vacuous. A law holds no Host, so it
 // builds the host's own Host (root "") over its folder's paths.
 law LinkMakesOneFile(text string) {
 	let base = linkLawFolder("/tmp/ergo-fs-linklaw-")
