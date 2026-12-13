@@ -1,5 +1,5 @@
 {
-  "about": "compiler/tsproj: the Ergo twin of internal/tsproj/project.go; Project walks a checked package (Package) and emits the TypeScript wire schemas. Its one law kills the row below; new-code rows are judged fresh.",
+  "about": "compiler/tsproj: the Ergo twin of internal/tsproj/project.go and mapper.go; Project walks a checked package (Package) and emits the TypeScript wire schemas, and mapper.ergo frames the content mapper's messages. Its laws kill the rows below; new-code rows are judged fresh.",
   "mutants": [
     {
       "name": "tsproj-project-emits-unexported",
@@ -11,6 +11,18 @@
       "rule": "Project declares exported named types only: public() negated emits the unexported records and drops the exported ones, so ProjectDeclaresEachExportedTypeOnce fails.",
       "killers": [
         "compiler/tsproj:law:ProjectDeclaresEachExportedTypeOnce"
+      ]
+    },
+    {
+      "name": "tsproj-mapper-duplicate-length-accepted",
+      "origin": "SELFHOST-TSMAP-MAPS-A-TS-PROJECT-P2",
+      "file": "compiler/tsproj/mapper.ergo",
+      "decl": "readFrame",
+      "from": "\t\t\t\tif length != -1 {\n",
+      "to": "\t\t\t\tif length < -1 {\n",
+      "rule": "readFrame refuses a second Content-Length header: accepting it lets the second length override the first, so MapperFrameRoundTrips' duplicate case no longer fails with Go's message.",
+      "killers": [
+        "compiler/tsproj:law:MapperFrameRoundTrips"
       ]
     }
   ]
