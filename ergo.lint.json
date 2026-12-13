@@ -15,7 +15,8 @@
           "github.com/cevr/ergo/modules/render/path2d",
           "github.com/cevr/ergo/modules/render/rig",
           "github.com/cevr/ergo/modules/atlas/cache",
-          "compiler/check/groupplan"
+          "compiler/check/groupplan",
+          "github.com/cevr/ergo/modules/board/models/subscriptions"
         ]
       }
     }
