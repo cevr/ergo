@@ -37,4 +37,5 @@ site/examples/checked/lookup	checked and formatted by site/cmd/snippets (ergo ch
 site/examples/checked/readme/counter	checked and formatted by site/cmd/snippets (ergo check + fmt --check); law not run by ergo test
 site/examples/refuted/dec-below-zero	intentional refutation snippet under site/examples/refuted; not run by ergo test
 compiler/nativert:test-free-arm64	needs qemu-aarch64-static emulator (not installed on host) for aarch64 execution
+compiler/nativert:test-free-darwin	Darwin only: DARWIN_FREE_FLAGS -mmacosx-version-min=14.4 and io_darwin_kqueue.c (compiler/nativert/Makefile:300-312); a Linux cc builds no Mach-O program to run
 compiler/nb2/nb2laws.sh	red at main: known-reds.md sh compiler/nb2/nb2laws.sh exits 1 (api.ExitKeepsTheCode interp disagrees); timeout 600s exits 124 on merged tree
