@@ -89,7 +89,7 @@ func runIn(s session, dir string, argv []string, log string) Ran {
 // Verify runs a batch (myrunC.sh): its heads merged on the base in the
 // workspace acc-NAME (a head that does not merge is left out), the tool
 // built once, each unit's done.cmd, the shared steps, the native fixpoint
-// when the change needs it, and every distinct accept line once. A red
+// when the change calls for it, and every distinct accept line once. A red
 // step that names its failures runs again in acc-NAME-base, made and
 // built on the first such red and removed at the end when clean; it is
 // known at the base, and reddens or holds nothing, only when every name
