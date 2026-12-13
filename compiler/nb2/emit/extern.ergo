@@ -701,7 +701,9 @@ func queueCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 // taskCall calls a std/tasks or std/task row on the single-task runtime
 // (ergo_task.c; NB2-TASKS/call-abi.md), or ergo_task_spawn (ergo_task_go's
 // words, the task on its own fiber) and ergo_task_join (the handle; it
-// waits until the task has ended; ergo_task_fiber.c): a handle, a closure and a descriptor go as
+// waits until the task has ended; ergo_task_fiber.c), ergo_set_spawn
+// (ergo_set_go's words, the member on its own fiber) and ergo_set_join
+// (the handle; it waits until no member runs): a handle, a closure and a descriptor go as
 // words, the policy kind and Transform's limit as signed words, Transform's
 // slice by its local's address; a status comes back in a register, and
 // Wait's and exit's pair (int, E), Transform's triple (int, []B, E) and a
@@ -712,7 +714,7 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 	let s = ins.S
 	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
 	let iw = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: true} }
-	let want = if s == "ergo_set_new" || s == "ergo_set_go" { 2 } else if s == "ergo_set_wait" || s == "ergo_set_stop" || s == "ergo_set_len" || s == "ergo_task_exit" || s == "ergo_task_value" || s == "ergo_task_join" { 1 } else if s == "ergo_task_go" || s == "ergo_task_spawn" { 3 } else if s == "ergo_tasks_transform" { 5 } else { -1 }
+	let want = if s == "ergo_set_new" || s == "ergo_set_go" || s == "ergo_set_spawn" { 2 } else if s == "ergo_set_wait" || s == "ergo_set_stop" || s == "ergo_set_len" || s == "ergo_task_exit" || s == "ergo_task_value" || s == "ergo_task_join" || s == "ergo_set_join" { 1 } else if s == "ergo_task_go" || s == "ergo_task_spawn" { 3 } else if s == "ergo_tasks_transform" { 5 } else { -1 }
 	if want < 0 || x.Len() != want {
 		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
 	}
@@ -721,7 +723,7 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		try callC(c, e, sym, []CArg{w(x[0])}, NoResult)
 		return
 	}
-	if s == "ergo_task_join" {
+	if s == "ergo_task_join" || s == "ergo_set_join" {
 		try callC(c, e, sym, []CArg{w(x[0])}, NoResult)
 		return
 	}
@@ -733,7 +735,7 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 	if s == "ergo_set_new" {
 		let (_, poff) = try taskTags(*c, []int{}, dt.Elem)
 		try callC(c, e, sym, []CArg{w(x[0]), iw(x[1]), ArgK{K: poff}}, InRegs{D: ins.D})
-	} else if s == "ergo_set_go" {
+	} else if s == "ergo_set_go" || s == "ergo_set_spawn" {
 		let (tags, _) = try taskTags(*c, tyOf(x[1]).Variants, tyOf(x[0]).Elem)
 		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), ArgK{K: tags}}, InRegs{D: ins.D})
 	} else if s == "ergo_task_go" || s == "ergo_task_spawn" {

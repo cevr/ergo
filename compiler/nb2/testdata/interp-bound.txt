@@ -11,3 +11,7 @@ stackclosure
 stackiface
 stackbigframe
 stackbigarea
+# taskspin's task spins on a Ref its starter sets after Go: the interpreter
+# runs a task's body where it starts, so it spins until its step budget is
+# spent (NB2-INTERP-RUNS-TASKS-ON-ITS-RUN-QUEUE deletes this line).
+taskspin

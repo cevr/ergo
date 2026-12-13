@@ -216,6 +216,10 @@ struct ErgoSched {
     uint8_t *root_stack;
     size_t root_size;
     size_t margin;
+    void (*all_asleep)(void);
+    /* The fake reactor whose wait refuses to sleep with nothing to wake
+       it (ErgoSchedConfig.fake_reactor). */
+    ErgoReactorOps idle_rx;
 };
 
 static uint64_t rng_next(uint64_t *s) {
@@ -1224,6 +1228,18 @@ static ErgoFiber *find_work(ErgoWorker *w) {
             counted = true;
             continue;
         }
+        /* One worker, no fiber ready (any_work), nothing in flight, no
+           request in its inbox, no timer armed, and fibers live: every
+           fiber is parked and nothing can wake one. With more workers the
+           same end needs every worker here at once, which this does not
+           decide; it stays a sleep. Go's end is fatal: nothing runs after
+           the report, so its return is a defect. */
+        if (s->all_asleep != NULL && s->n == 1u && w->inflight == 0u && atomic_load_explicit(&w->inbox_len, memory_order_seq_cst) == 0u && w->nheap == 0u && atomic_load_explicit(&s->live, memory_order_seq_cst) > 0) {
+            s->all_asleep();
+            static const char returned[] = "ergo: the all-asleep report returned\n";
+            (void)ergo_os_write(2, returned, sizeof returned - 1u);
+            ergo_os_abort();
+        }
         w->sleeps++;
         w->rx->wait(w->rxs, timer_timeout(w));
         if (atomic_load_explicit(&s->stop, memory_order_seq_cst) != 0u) {
@@ -1296,6 +1312,18 @@ static ErgoFiber *find_work_det(ErgoWorker *w) {
         w->sleeps++;
         w->rx->wait(w->rxs, -1);
     }
+}
+
+/* The fake reactor's wait under the native finder (fake_reactor): with no
+   operation armed and no timer nothing can end it, since no outside waker
+   runs there, so it ends the run where it would sleep for ever. */
+static void fake_idle_wait(void *state, int64_t timeout_ns) {
+    if (timeout_ns < 0 && ergo_fake_pending(state) == 0u) {
+        static const char idle[] = "ergo: slept with nothing to wake it\n";
+        (void)ergo_os_write(2, idle, sizeof idle - 1u);
+        ergo_os_abort();
+    }
+    ergo_reactor_fake.wait(state, timeout_ns);
 }
 
 static void worker_loop(ErgoWorker *w) {
@@ -1413,6 +1441,7 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
     s->root_stack = cfg->root_stack;
     s->root_size = cfg->root_stack_size;
     s->margin = cfg->stack_margin != 0u ? cfg->stack_margin : (size_t)ERGO_STACK_RED_ZONE;
+    s->all_asleep = cfg->all_asleep;
     atomic_init(&s->next_id, 1u);
     ergo_lock_init(&s->inj_mu);
     int rc = ergo_stack_pool_init(&s->pool, cfg->stack_reserve != 0u ? cfg->stack_reserve : (size_t)ERGO_STACK_RESERVE);
@@ -1426,7 +1455,9 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
         ergo_os_free(s);
         return -ENOMEM;
     }
-    const ErgoReactorOps *rx = s->det ? &ergo_reactor_fake : ergo_reactor_native();
+    s->idle_rx = ergo_reactor_fake;
+    s->idle_rx.wait = fake_idle_wait;
+    const ErgoReactorOps *rx = s->det ? &ergo_reactor_fake : cfg->fake_reactor ? &s->idle_rx : ergo_reactor_native();
     for (uint32_t i = 0; i < s->n; i++) {
         ErgoWorker *w = &s->workers[i];
         *w = (ErgoWorker){0};

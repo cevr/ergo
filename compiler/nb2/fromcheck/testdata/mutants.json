@@ -1,6 +1,11 @@
 {
   "about": "Mutants of compiler/nb2/fromcheck, nb2's lowering of the checker's result to mir. The laws beside the declarations kill them; the interpreter's agreement with the Go route (compiler/nb2/nb2agree.sh) is the program-level oracle.",
+  "commands": {
+    "agree-tasks": ["sh","-c","cd {root} && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && out=$(mktemp -d /tmp/nb2agree-tasks-XXXXXX) && grep -E '^(taskjoinlater|tasksetlater|taskspinstarter|taskgo|taskexit)=' compiler/nb2/testdata/agree-programs.txt > $out.list && NB2AGREE_LIST=$out.list NB2AGREE_ONLY_LIST=1 sh compiler/nb2/nb2agree.sh $out"]
+  },
   "mutants": [
+    {"name":"fromcheck-task-spawn-go-runs-inline","origin":"wf10 NB2-TASK-GO-AND-SET-GO-SPAWN-FIBERS-AND-WAIT-JOINS r1","file":"compiler/nb2/fromcheck/tasks.ergo","decl":"taskFunc","from":"emit(&fb, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{0, dt, de}, S: \"ergo_task_spawn\"})","to":"emit(&fb, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{0, dt, de}, S: \"ergo_task_go\"})","rule":"task.Go returns when its task is started, not when it has ended: a task may take what its starter gives after Go (taskjoinlater natively: the inline body Pops an empty queue).","killers":["command:agree-tasks"]},
+    {"name":"fromcheck-task-spawn-wait-reads-before-the-join","origin":"wf10 NB2-TASK-GO-AND-SET-GO-SPAWN-FIBERS-AND-WAIT-JOINS r1","file":"compiler/nb2/fromcheck/tasks.ergo","decl":"taskMethod","from":"\t\tjoinOf(&wf, set, 0)\n","to":"\t\tif set {\n\t\t\tjoinOf(&wf, set, 0)\n\t\t}\n","rule":"Wait gives the task's own end: it waits until the task has ended (taskjoinlater's Wait otherwise reads a task that has not run).","killers":["command:agree-tasks"]},
     {
       "name": "cell-provider-narrow-forwards",
       "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
