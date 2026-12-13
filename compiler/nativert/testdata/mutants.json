@@ -975,11 +975,20 @@
     {
       "name": "nativert-root-fiber-runtime-block-counted-as-program",
       "origin": "wf10 NB2-MAIN-IS-THE-ROOT-FIBER-WHEN-A-PROGRAM-SPAWNS r1",
-      "file": "compiler/nativert/ergo_thread.c",
+      "file": "compiler/nativert/ergo_os_alloc.c",
       "from": "    if (p != NULL) {\n        ergo_tb()->heap.stats.live_blocks--;\n",
       "to": "    if (p != NULL) {\n",
       "rule": "The runtime's own blocks (the scheduler's) are not program values: counted in the program's live blocks, a counted program that spawns ends with \"rc: live blocks at exit\" while its scheduler runs.",
       "killers": ["command:root-fiber"]
+    },
+    {
+      "name": "nativert-os-alloc-thread-block-falls-back-to-runtime-block",
+      "origin": "wf10 NATIVERT-OS-ALLOC-FAMILY-IS-ITS-OWN-TRANSLATION-UNIT r1",
+      "file": "compiler/nativert/ergo_thread.c",
+      "from": "            ergo_unlock(&g_tb_mu);\n            return NULL;\n",
+      "to": "            ergo_unlock(&g_tb_mu);\n            return (ErgoThreadBlock *)ergo_os_alloc64(sizeof(ErgoThreadBlock));\n",
+      "rule": "ergo_thread.c, which every native program links, references none of ergo_os_alloc.c's runtime blocks: a program that spawns no fiber links none of them.",
+      "killers": ["compiler/nativert:ThreadUnitPullsNoRuntimeBlocks"]
     },
     {"name":"nativert-exec-running-next-skips-put-back","origin":"wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1","file":"compiler/nativert/ergo_exec.c","from":"    if (r->at < r->n) {\n        XChunk c = r->back[r->at++];","to":"    if (r->at < 0) {\n        XChunk c = r->back[r->at++];","rule":"Next gives a chunk Lines put back (unread) before any chunk not read yet, as Go's takeBack does: the driver's unread x then next gives x from standard error.","killers":["runtime/v1/exec:TestNativeExecRunningAgreesWithGo"]},
     {"name":"nativert-exec-running-stop-skips-grace","origin":"wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1","file":"compiler/nativert/ergo_exec.c","from":"    if (r->grace > 0) {\n        (void)sys(X_KILL, -r->pid, 15 /* SIGTERM */, 0, 0, 0);\n        if (run_await_exit(r, r->grace)) {","to":"    if (r->grace < 0) {\n        (void)sys(X_KILL, -r->pid, 15 /* SIGTERM */, 0, 0, 0);\n        if (run_await_exit(r, r->grace)) {","rule":"Stop of a program that still runs sends SIGTERM to its group and waits the grace before SIGKILL (Go's end): a sleep stopped with a grace ends by signal 15 (status 143), never 137.","killers":["runtime/v1/exec:TestNativeExecRunningAgreesWithGo"]},
