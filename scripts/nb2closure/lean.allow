@@ -14,7 +14,9 @@
 #   linter, the mutant runner, and every module package ("deny modules").
 #   The -k filter's regex is std regex's run-time door for that reason
 #   (compiler/testplan adapts it; std regex holds no "import go").
-# - std packages: only those a "std P" line lists.
+# - std packages: only those a "std P" line lists. std rand is held by
+#   compiler/nb2/interp's host tape (ergo_rand_u64, ergo_rand_bytes;
+#   host.ergo RunHost), as fs, exec, os and time are.
 #
 # "std P" allows std package P; "go SITE" would allow one compiler import go
 # site. A std or go line the closure no longer holds fails too: remove it.
@@ -47,6 +49,7 @@ std math
 std option
 std os
 std queue
+std rand
 std regex
 std scope
 std sha256
