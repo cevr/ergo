@@ -163,7 +163,7 @@
       "to": "Rect{..r, At: add(r.At, Point{X: d.X, Y: 0})}",
       "rule": "A dragged rectangle moves with the pointer.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/canvas:law:ShiftMovesEveryShapeByTheDelta"
       ]
     },
     {
@@ -196,7 +196,7 @@
       "to": "dx*dx*a*a+dy*dy*b*b <= a*a*b*b",
       "rule": "An ellipse is hit inside its own radii.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/canvas:law:EllipseHitsItsOwnRadii"
       ]
     },
     {
