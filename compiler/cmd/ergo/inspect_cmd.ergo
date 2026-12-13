@@ -29,9 +29,9 @@ func RunInspect(args []string, workDir string, environ []string, tooling Tooling
 			return runInspectSub(first, args[1:args.Len()], workDir, environ, tooling)
 		}
 	}
-	match LookupCommand(args) {
+	match LookupCommand([]string{"inspect"}) {
 	case option.Some[CommandDesc] as found:
-		runStubHook(found.Value, args[1:args.Len()], workDir)
+		runStubHook(found.Value, args, workDir)
 	case option.None:
 		let name = if args.Len() > 0 { args[0] } else { "" }
 		io.Stderr.Eprintln("ergo inspect: unknown subcommand " + name)
@@ -470,14 +470,22 @@ func inspectVariants(parsed []syntax.Parsed, text string) []string {
 					match syntax.ViewOf(p.Tree, sp.Value) {
 					case syntax.InterfaceType as it:
 						let mut out = []string{}
+						let mut field = false
 						for i in 0..syntax.Len(it.Members) {
-							match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, i)) {
+							let member = syntax.Item(p.Tree, it.Members, i)
+							match syntax.ViewOf(p.Tree, member) {
 							case syntax.VariantSpec as vs:
 								out = out.Append(syntax.NodeText(p, vs.Name))
+							case syntax.Field:
+								field = true
 							case _:
+								let memberText = syntax.NodeText(p, member)
+								if memberText != "" {
+									out = out.Append(memberText)
+								}
 							}
 						}
-						if out.Len() > 0 {
+						if !field && out.Len() > 0 {
 							return out
 						}
 					case _:
@@ -632,7 +640,9 @@ test InspectPrintsApiMachineAndDeps {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: assert false }
 	mem.MkdirAll("/ws/other") catch { case fs.Denied | fs.Failed: assert false }
+	mem.MkdirAll("/ws/std") catch { case fs.Denied | fs.Failed: assert false }
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/std/ergo.mod", "module github.com/cevr/ergo/std\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
 	mem.WriteFile("/ws/other/other.ergo", "func Other(n int) int {\n\tn + 1\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
 	mem.WriteFile("/ws/app/app.ergo", inspectTestSource) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
 	let tooling = MemoryTooling("process:inspect")
@@ -708,6 +718,11 @@ type Count { Value int }
 type Tick {}
 type Stop {}
 type Opd = Tick | Stop
+
+type Enter[S] { Next S }
+type Stay[S] { Next S }
+type Emit[S, O] { Next S, Output O }
+type Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O]
 
 func stepClock(c Count, s Opd) Decision[Count, int] {
 	Enter[Count]{Next: Count{Value: c.Value + 1}}
