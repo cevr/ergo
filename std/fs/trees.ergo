@@ -46,6 +46,19 @@ func Walk(path string) []string fails NotFound | Denied | Failed needs Files {
 	out
 }
 
+// WalkDoesNotFollowALink: a walk lists a link to a directory and does
+// not go through it, with no cycle in the tree: under a Walk that
+// follows links (Stat for Lstat) t/link/f is listed and this assert
+// fails at once. fs2-walk-follows is judged by this test.
+test WalkDoesNotFollowALink {
+	with onLinkDisk {
+		try Writes.MkdirAll("t/d")
+		try Writes.WriteFile("t/d/f", "x")
+		try linker.plant("d", "t/link")
+		assert try Walk("t") == []string{"t", "t/d", "t/d/f", "t/link"}
+	}
+}
+
 // linker makes a symbolic link in a test's folder: Symlink takes the
 // Host, which only a context that needs TestAmbient may make, so a test
 // binds one already made.
@@ -68,6 +81,14 @@ let onLinkDisk = context needs TestAmbient {
 // WalkListsALinkOnce: a walk lists a symbolic link and does not go
 // through it, so a tree with a cycle of links ends: t/link (to d) and
 // t/d/up (to ..) are listed once each, and neither is descended into.
+// This test is not fs2-walk-follows' killer: under that mutant this
+// walk follows t/d/up down a chain of about 800 levels before the path
+// is too long, ~25 s to fail, which a loaded mutant table reads as a
+// hang. The row is judged by WalkDoesNotFollowALink (no cycle, fails
+// at once). This test stays as the smallest repro of the bug the rule
+// exists for (a walk that never ends) and holds the same row from the
+// other side (termination); it catches no mutant the first test does
+// not.
 test WalkListsALinkOnce {
 	with onLinkDisk {
 		try Writes.MkdirAll("t/d")

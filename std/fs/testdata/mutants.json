@@ -313,11 +313,11 @@
       "rule": "fs.Walk lists a symbolic link and does not go through it (Lstat), so a walk ends on a tree with a cycle of links.",
       "anchor": {
         "tests": [
-          "std/fs:WalkListsALinkOnce"
+          "std/fs:WalkDoesNotFollowALink"
         ]
       },
       "killers": [
-        "std/fs:WalkListsALinkOnce"
+        "std/fs:WalkDoesNotFollowALink"
       ]
     },
     {
