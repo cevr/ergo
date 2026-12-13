@@ -958,6 +958,16 @@
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
     },
     {
+      "name": "cmd-ergo-test-filter-ignores-skip",
+      "origin": "wf10 TEST-FILTER-FLAGS-RUN-ON-THE-EVALUATOR",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "RunTestExec",
+      "from": "\tlet evalPats = testexec.EvalPatterns{Filter: opts.Filter, Skip: opts.Skip, SkipLaw: opts.SkipLaw}\n",
+      "to": "\tlet evalPats = testexec.EvalPatterns{Filter: opts.Filter, Skip: \"\", SkipLaw: opts.SkipLaw}\n",
+      "rule": "ergo test --skip leaves out the tests and laws whose qualified title or selection string matches, so the evaluator runs exactly the others.",
+      "killers": ["compiler/cmd/ergo:law:FilterFlagsSelectWhatTheEvaluatorRuns"]
+    },
+    {
       "name": "cmd-ergo-work-runs-still-a-stub",
       "origin": "wf10 SELFHOST-WORK-RUNS-THE-WORK-PROGRAM",
       "file": "compiler/cmd/ergo/dispatch.ergo",
