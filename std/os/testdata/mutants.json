@@ -88,6 +88,18 @@
           "std/os:law:ExitCodeIsRefined"
         ]
       }
+    },
+    {
+      "name": "os-test-source-names-the-flag",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/os/os.ergo",
+      "decl": "sourceOf",
+      "from": "\t\t\treturn args[i+1]\n",
+      "to": "\t\t\treturn args[i]\n",
+      "rule": "TestSource is the value that follows --source among the process's arguments, not the flag itself; with the flag a test that climbs from its source (fs.NewTestStd) finds no std. (law fs testStdCheck.TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
+      ]
     }
   ]
 }

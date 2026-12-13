@@ -310,7 +310,7 @@
       "file": "std/fs/confined.ergo",
       "decl": "NewTestStd",
       "from": "\tHost{root: if found == \"\" { TestFolder() } else { found }}\n",
-      "to": "\tHost{root: \"\"}\n",
+      "to": "\tHost{root: if found == \"\" { \"\" } else { \"\" }}\n",
       "rule": "NewTestStd is confined to std's folder: a Host with no root is the unconfined host, which reads \"..\" and every path outside std instead of refusing it with Denied. (law TestStdConfinesToStdAndRefusesEscape)",
       "killers": [
         "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
@@ -333,9 +333,9 @@
       "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
       "file": "std/fs/confined.ergo",
       "decl": "testStdAbove",
-      "from": "\t\tup = parent\n",
-      "to": "\t\tbreak\n",
-      "rule": "NewTestStd looks for std at and above the work directory, not only beside it: a test run from inside the repository below its root finds std. (law TestStdConfinesToStdAndRefusesEscape)",
+      "from": "\t\tlet cand = filepath.Clean(up + \"/std\")\n",
+      "to": "\t\tlet cand = filepath.Clean(src + \"/std\")\n",
+      "rule": "NewTestStd looks for std at and above the source folder the runner named, not only beside it: a package below std's folder (std/fs) finds std. (law TestStdConfinesToStdAndRefusesEscape)",
       "killers": [
         "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
       ]
