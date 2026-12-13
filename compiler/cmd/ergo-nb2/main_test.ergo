@@ -313,6 +313,34 @@ test TestRunSelfRejectsMissingClosureAndBadTargets {
 	assert cBadType == 1 && strings.Contains(oBadType, "1 remaining")
 }
 
+// ATestReachesARowPackageItDoesNotImport: a test whose package imports
+// nothing still reaches std's strconv (the report of a failed string
+// assert quotes each side through strconv.quote); ergo-nb2 test judges it
+// over the program the law tier loads (laws.LoadPackages), so it passes
+// instead of being refused "package strconv is not loaded".
+test ATestReachesARowPackageItDoesNotImport {
+	let m = nb2TestBaseFS()
+	assert nb2TestMkdir(m, "/std/strconv")
+	assert nb2TestWrite(m, "/std/strconv/strconv.ergo", "func Quote(s string) string { quote(s) }\n\nfunc quote(s string) string { s }\n")
+	assert nb2TestMkdir(m, "/ws/show")
+	assert nb2TestWrite(m, "/ws/show/show.ergo", "func Show(n int) string { \"n=\\(n)\" }\n\ntest ShowsZero {\n\tassert Show(0) == \"n=0\"\n}\n")
+	let outRec = io.NewRecorder()
+	let errRec = io.NewRecorder()
+	let code = with context {
+		fs.Files:          m,
+		fs.Writes:         m,
+		io.Stdout:         outRec,
+		io.Stderr:         errRec,
+		backend.Backend:   backend.Direct,
+		modcheck.Expander: modcheck.NoDerives,
+	} {
+		Run([]string{"test", "./show"}, "/ws", nb2TestHome())
+	}
+	assert errRec.Text() == ""
+	assert strings.HasPrefix(outRec.Text(), "ok ShowsZero\n")
+	assert code == 0
+}
+
 // TestNativeRunnerJudgesARealPackage: ergo-nb2 test with the direct
 // backend and NativeRunner runs a real package's test and law on
 // mir-interp and prints the lines the Go route prints for it.
