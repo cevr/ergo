@@ -8,6 +8,8 @@ TN1, input version 2: a small ternary network over a host-neutral feature record
 - `NarrationControl()`, `NarrationControlStop()` and `Seeded(seed, D, F, K, H)` write weights files from their arguments alone. A weights file may read `words stop` after its header: the comment's word planes then leave out `StopWords` (function words such as "the", "now", "each"), read from the line's comment text, so prose narration is measured by its content words. `NarrationControlStop` is the control with it (`testdata/vectors/nets/control-stop.tn1`).
 - `Expected(records, nets)` writes the conformance vectors' findings. `testdata/vectors` holds the vectors: sources (`src/`), their records (`records/`, made by `scripts/tn1record`), networks (`nets/`, made by `tn1 gen`) and `expected.tsv`. This engine is the reference; another engine (the hand-written JavaScript one of oxlint-plugin-effect) must reproduce every line of `expected.tsv`. No engine is generated from this source: Go is Ergo's only target.
 
+- `ParseRows`, `Fit`, `Probe` and `Lexical` are the narration probe: labelled rows of real comments (`testdata/narration-*.jsonl`), a network fitted to one split with its threshold calibrated on another, and the counts on a hold-out. `testdata/narration-refutation-probe.md` records the run and its verdict (REFUTED).
+
 Tests (`ergo test .`): `VectorsAreReproduced` holds the engine to the vectors; the law `PermilleRises` holds the probability table. The record's own guarantees (it survives a reformat, its vectors' records are what the parser makes) are tested on the Go side, in `internal/stage0/lint/features`.
 
 Install: `require ergo.dev/tn1 v…` in the program's `go.mod` with `replace ergo.dev/tn1 => ../../modules/tn1`, as `examples/tn1` does. It uses no Go.
