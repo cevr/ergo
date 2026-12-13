@@ -12,7 +12,7 @@ import strings
 
 // Git runs git through run; work is the work binary git's merge drivers
 // run (work merge-file), and name and email sign the merges it commits.
-type Git { run exec.Runner, work string, name string, email string } implements queue.Git
+type Git { run exec.Runner, work string, name string, email string } implements queue.Git, queue.Ancestry
 
 // New is the Git of run, merging with the drivers of the work binary at
 // work and committing as name <email>.
