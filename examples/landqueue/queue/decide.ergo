@@ -173,8 +173,12 @@ type WriteAgreed {}
 // WriteResults appends a verdict to results.txt.
 type WriteResults {}
 
+// WriteLanding records a landing's end: its group spent, its heads
+// Landed or land.hold set.
+type WriteLanding {}
+
 // StoreWrite is a mutation of the queue's store.
-type StoreWrite = WriteIntake | WriteDequeue | WriteAfterMain | WriteAgreed | WriteResults
+type StoreWrite = WriteIntake | WriteDequeue | WriteAfterMain | WriteAgreed | WriteResults | WriteLanding
 
 // WriteAdmitted is a store write the store takes.
 type WriteAdmitted {}

@@ -6,8 +6,6 @@ a stop and restart, and two post-landing watchers (the after-landing table
 and the agreement run). It replaces the sh queue under /tmp/opencode
 (design: tmp/orchestrate/wf10/research/LANDQUEUE-1213/design.md).
 
-This is the spec: the model and the laws, with no implementation yet.
-
 - `testdata/tla/LandQueue.tla` models the queue's concurrent steps;
   `LandQueue.cfg` checks it as designed
   (`bunx everystate@0.4.6 -json -config testdata/tla/LandQueue.cfg testdata/tla/LandQueue.tla`,
@@ -32,6 +30,21 @@ This is the spec: the model and the laws, with no implementation yet.
   8. HoldBlocksOnlyNextLandingAndRestartConservesHeads
   9. PreClaimRefusalPreservesGroupNumberAndHold
 
-  Every decision is a stub, so `ergo test ./queue` fails all nine until
-  the next unit writes the bodies.
+  Its contracts also name the landing's two host effects: `Remote` (a
+  remote's main and a compare-and-swap push, law
+  PushMovesMainOnlyFromWhereItWas) and `MergeCheck` (the check of a
+  candidate, law CheckPassesExactlyWhenNoLineFailed). `git.Remote` pushes
+  with `--force-with-lease` from the old main, `runner.LineCheck` runs
+  each check line under the bounded runner, and `memory` holds both in
+  memory.
+- Package `land` is the landing as one step of the machines: `Land`
+  takes land.lock, runs the pre-claim guards (the hold, the lock, the
+  remote's main against the hub's, a Verified head, a clean lq-land-N at
+  main), claims, merges the Verified heads into a candidate, checks it,
+  pushes it and moves the hub's main, and writes `queue.Decide`'s facts
+  under the store's lock. Four laws over the memory providers hold it:
+  LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads,
+  PreClaimGuardOrHoldMovesNothing,
+  FailureAfterClaimHoldsAndKeepsItsHeadsVerified and
+  LandingWorksOnlyUnderLandLockInACleanLaneAtMain.
 - `cmd/landqueue` is the binary: `landqueue status`.
