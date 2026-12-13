@@ -375,6 +375,9 @@ github.com/cevr/ergo/runtime/v1.MathToUint32	math.NarrowAgreeWithGo
 github.com/cevr/ergo/runtime/v1.TzdataRelease	tz/iana.EveryNameLoads
 github.com/cevr/ergo/runtime/v1.TzdataNames	tz/iana.EveryNameLoads
 github.com/cevr/ergo/runtime/v1.TzdataZone	tz/iana.EveryNameLoads
+github.com/cevr/ergo/runtime/v1.TzHostZone	tz/host.HostZoneRowsAgreeWithGo
+github.com/cevr/ergo/runtime/v1.TzEnv	tz/host.HostZoneRowsAgreeWithGo
+github.com/cevr/ergo/runtime/v1.TzHostLocal	tz/host.HostZoneRowsAgreeWithGo
 github.com/cevr/ergo/runtime/v1/csv.CSVReadAll	csv.RoundTrip
 github.com/cevr/ergo/runtime/v1/csv.CSVScan	csv.ScanAgreesWithGo
 github.com/cevr/ergo/runtime/v1.TOMLParse	toml.ReadsGeneratedRecord
