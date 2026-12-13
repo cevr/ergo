@@ -195,6 +195,7 @@ timeround=compiler/nb2/testdata/timeround.ergo
 timeformat=compiler/nb2/testdata/timeformat.ergo
 timeparse=compiler/nb2/testdata/timeparse.ergo
 execrun=compiler/nb2/testdata/execrun.ergo
+execstart=compiler/nb2/testdata/execstart.ergo
 failorder=compiler/nb2/emit/testdata/failorder.ergo
 ifacewidths=compiler/nb2/emit/testdata/ifacewidths.ergo
 refmix=compiler/nb2/emit/testdata/refmix.ergo

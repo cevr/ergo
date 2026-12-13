@@ -1,0 +1,231 @@
+{
+  "about": "Mutants of std decimal, each killed by a law or test beside the code it changes.",
+  "mutants": [
+    {
+      "name": "d2-add-no-carry",
+      "origin": "wf10 std-spike D2",
+      "file": "std/decimal/u128.ergo",
+      "from": "\tlet (lo, c) = bits.Add64(a.lo, b.lo, 0)\n\tlet (hi, out) = bits.Add64(a.hi, b.hi, c)",
+      "to": "\tlet (lo, _) = bits.Add64(a.lo, b.lo, 0)\n\tlet (hi, out) = bits.Add64(a.hi, b.hi, 0)",
+      "rule": "stdlib.md decimal 2: Add is exact: the low half's carry reaches the high half.",
+      "killers": [
+        "std/decimal:AddCarriesIntoHighHalf"
+      ],
+      "anchor": {
+        "tests": [
+          "std/decimal:AddCarriesIntoHighHalf"
+        ]
+      }
+    },
+    {
+      "name": "d2-sub-no-borrow",
+      "origin": "wf10 std-spike D2",
+      "file": "std/decimal/u128.ergo",
+      "from": "\tlet (lo, borrow) = bits.Sub64(a.lo, b.lo, 0)\n\tlet (hi, _) = bits.Sub64(a.hi, b.hi, borrow)",
+      "to": "\tlet (lo, _) = bits.Sub64(a.lo, b.lo, 0)\n\tlet (hi, _) = bits.Sub64(a.hi, b.hi, 0)",
+      "rule": "stdlib.md decimal 2: Sub is exact: the low half's borrow reaches the high half.",
+      "killers": [
+        "std/decimal:SubBorrowsFromHighHalf"
+      ],
+      "anchor": {
+        "tests": [
+          "std/decimal:SubBorrowsFromHighHalf"
+        ]
+      }
+    },
+    {
+      "name": "d2-mul-cross-dropped",
+      "origin": "wf10 std-spike D2",
+      "file": "std/decimal/u128.ergo",
+      "from": "\tlet (c1h, c1) = bits.Mul64(a.hi, b.lo)\n\tlet (c2h, c2) = bits.Mul64(a.lo, b.hi)\n\tlet (s, k1) = bits.Add64(h0, c1, 0)\n\tlet (hi, k2) = bits.Add64(s, c2, 0)",
+      "to": "\tlet (c1h, c1) = bits.Mul64(a.hi, b.lo)\n\tlet (c2h, _) = bits.Mul64(a.lo, b.hi)\n\tlet (s, k1) = bits.Add64(h0, c1, 0)\n\tlet (hi, k2) = bits.Add64(s, 0, 0)",
+      "rule": "stdlib.md decimal 2: Mul is exact: both cross products reach the high half.",
+      "killers": [
+        "std/decimal:MulCrossTermReachesHighHalf"
+      ],
+      "anchor": {
+        "tests": [
+          "std/decimal:MulCrossTermReachesHighHalf"
+        ]
+      }
+    },
+    {
+      "name": "d2-mul-overflow-missed",
+      "origin": "wf10 std-spike D2",
+      "file": "std/decimal/u128.ergo",
+      "from": "\tlet (s, k1) = bits.Add64(h0, c1, 0)\n\tlet (hi, k2) = bits.Add64(s, c2, 0)\n\t(u128{hi: hi, lo: lo}, c1h != 0 || c2h != 0 || k1 != 0 || k2 != 0)",
+      "to": "\tlet (s, _) = bits.Add64(h0, c1, 0)\n\tlet (hi, _) = bits.Add64(s, c2, 0)\n\t(u128{hi: hi, lo: lo}, c1h != 0 || c2h != 0)",
+      "rule": "stdlib.md decimal 2: A product over 128 bits is Overflow, never wrapped.",
+      "killers": [
+        "std/decimal:MulPast128BitsOverflows"
+      ],
+      "anchor": {
+        "tests": [
+          "std/decimal:MulPast128BitsOverflows"
+        ]
+      }
+    },
+    {
+      "name": "d2-divmod-no-correction",
+      "origin": "wf10 std-spike D2",
+      "file": "std/decimal/u128.ergo",
+      "from": "\tif cmp128(r, b) >= 0 {\n\t\tq = q + 1",
+      "to": "\tif false {\n\t\tq = q + 1",
+      "rule": "stdlib.md decimal 3: Div's quotient by a divisor over 64 bits is exact after its one correction.",
+      "killers": [
+        "std/decimal:DivByWideDivisorCorrectsTheQuotient"
+      ],
+      "anchor": {
+        "tests": [
+          "std/decimal:DivByWideDivisorCorrectsTheQuotient"
+        ]
+      }
+    },
+    {
+      "name": "d2-halfeven-as-halfup",
+      "origin": "wf10 std-spike D2",
+      "file": "std/decimal/round.ergo",
+      "from": "\t\thalf > 0 || half == 0 && odd",
+      "to": "\t\thalf >= 0",
+      "rule": "stdlib.md decimal 3: HalfEven rounds a tie to the even neighbour.",
+      "killers": [
+        "std/decimal:law:HalfEvenTieRoundsToEven"
+      ],
+      "anchor": {
+        "tests": [
+          "std/decimal:law:HalfEvenTieRoundsToEven"
+        ]
+      }
+    },
+    {
+      "name": "d2-halfup-tie-down",
+      "origin": "wf10 std-spike D2",
+      "file": "std/decimal/round.ergo",
+      "from": "\tcase HalfUp:\n\t\thalf >= 0",
+      "to": "\tcase HalfUp:\n\t\thalf > 0",
+      "rule": "stdlib.md decimal 3: HalfUp rounds a tie away from zero.",
+      "killers": [
+        "std/decimal:law:HalfUpTieRoundsAway"
+      ],
+      "anchor": {
+        "tests": [
+          "std/decimal:law:HalfUpTieRoundsAway"
+        ]
+      }
+    },
+    {
+      "name": "d2-floor-as-down",
+      "origin": "wf10 std-spike D2",
+      "file": "std/decimal/round.ergo",
+      "from": "\tcase Floor:\n\t\tneg\n",
+      "to": "\tcase Floor:\n\t\tfalse\n",
+      "rule": "stdlib.md decimal 3: Floor rounds toward negative infinity.",
+      "killers": [
+        "std/decimal:law:RoundIsNearest"
+      ],
+      "anchor": {
+        "tests": [
+          "std/decimal:law:RoundIsNearest"
+        ]
+      }
+    },
+    {
+      "name": "d2-div-big-half-ignored",
+      "origin": "wf10 std-spike D2",
+      "file": "std/decimal/round.ergo",
+      "from": "\tlet half = if k > MaxScale() { -1 } else { halfOf(a.coef, b.coef, k) }",
+      "to": "\tlet half = -1",
+      "rule": "stdlib.md decimal 3: Div by a divisor past 128 bits still rounds against half of it.",
+      "killers": [
+        "std/decimal:DivPast128BitsRoundsAgainstHalf"
+      ],
+      "anchor": {
+        "tests": [
+          "std/decimal:DivPast128BitsRoundsAgainstHalf"
+        ]
+      }
+    },
+    {
+      "name": "d2-cmp-sign-flip",
+      "origin": "wf10 std-spike D2",
+      "file": "std/decimal/decimal.ergo",
+      "from": "\tif sa < 0 { cmp128(y, x) } else { cmp128(x, y) }",
+      "to": "\tcmp128(x, y)",
+      "rule": "stdlib.md decimal 2: Cmp compares the numbers, a negative pair by the larger magnitude below.",
+      "killers": [
+        "std/decimal:law:CmpIsSubSign"
+      ],
+      "anchor": {
+        "tests": [
+          "std/decimal:law:CmpIsSubSign"
+        ]
+      }
+    },
+    {
+      "name": "d2-add-wrong-sign",
+      "origin": "wf10 std-spike D2",
+      "file": "std/decimal/decimal.ergo",
+      "from": "build(b.neg, sub128(y, x), s)",
+      "to": "build(a.neg, sub128(y, x), s)",
+      "rule": "stdlib.md decimal 2: Add of opposite signs takes the sign of the larger magnitude.",
+      "killers": [
+        "std/decimal:AddTakesSignOfLargerMagnitude"
+      ],
+      "anchor": {
+        "tests": [
+          "std/decimal:AddTakesSignOfLargerMagnitude"
+        ]
+      }
+    },
+    {
+      "name": "d2-text-no-pad",
+      "origin": "wf10 std-spike D2",
+      "file": "std/decimal/text.ergo",
+      "from": "\tlet padded = if digits.Len() <= d.scale {",
+      "to": "\tlet padded = if digits.Len() < d.scale {",
+      "rule": "stdlib.md decimal 4: Text writes a 0 before the point of a value under 1.",
+      "killers": [
+        "std/decimal:law:TextWritesZeroBeforeThePoint"
+      ],
+      "anchor": {
+        "tests": [
+          "std/decimal:law:TextWritesZeroBeforeThePoint"
+        ]
+      }
+    },
+    {
+      "name": "d2-text-low-unpadded",
+      "origin": "wf10 std-spike D2",
+      "file": "std/decimal/text.ergo",
+      "from": "coefText(q) + strings.Repeat(\"0\", 19-low.Len()) + low",
+      "to": "coefText(q) + low",
+      "rule": "stdlib.md decimal 4: Text writes every digit of a coefficient over 64 bits.",
+      "killers": [
+        "std/decimal:law:TextRoundTrips",
+        "std/decimal:law:WideTextRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/decimal:law:TextRoundTrips",
+          "std/decimal:law:WideTextRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "d2-parse-trailing-point",
+      "origin": "wf10 std-spike D2",
+      "file": "std/decimal/text.ergo",
+      "from": "\tif digits == 0 || scale == 0 {",
+      "to": "\tif digits == 0 {",
+      "rule": "stdlib.md decimal 4: Parse refuses a point with no digit after it.",
+      "killers": [
+        "std/decimal:ParseRefusesATrailingPoint"
+      ],
+      "anchor": {
+        "tests": [
+          "std/decimal:ParseRefusesATrailingPoint"
+        ]
+      }
+    }
+  ]
+}

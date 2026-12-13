@@ -654,6 +654,7 @@ func makeMemberCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[st
 		member:         option.Some{Value: mb},
 		sometimesSites: sites,
 		pure:           pureMember,
+		generic:        false,
 	}
 }
 

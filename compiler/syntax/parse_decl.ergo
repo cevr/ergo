@@ -181,6 +181,20 @@ func atImplements(p mut parser) bool { isWord(p, "implements") }
 
 func atWhere(p mut parser) bool { isWord(p, "where") }
 
+// WhereasIsNotWhere: `whereas` is not a contextual word the parser reads
+// where `where` stands (surface-new-word): a word the parser reads by its
+// spelling is a form with a README row before it is accepted.
+test WhereasIsNotWhere {
+	let p = Parse("type Box { V int64 } whereas Box.V > 0\n")
+	let mut where = false
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KTypeDecl {
+			where = TypeDeclOf(p.Tree, NodeAt(p.Tree, i)).WherePos >= 0
+		}
+	}
+	assert p.Failed && !where
+}
+
 // atDerive reports the contextual word `derive` before an expression on
 // its line.
 func atDerive(p mut parser) bool {

@@ -1010,11 +1010,8 @@
       "lowerer": 1,
       "typecheck": 6
     },
-    "TestSQLLaws": {},
-    "TestSQLTxOnlyInsideTransaction": {},
     "TestSameReportOnMisreportedBounds": {},
     "TestScalarLocalsAgree": {},
-    "TestScheduleAgreesWithModel": {},
     "TestSchedulerEntryNeedsExplicitProvider": {
       "body": 5,
       "lower": 2,
@@ -1063,7 +1060,6 @@
     "TestStdBodyErrorIsAnICE": {},
     "TestStdBuildLawsRun": {},
     "TestStdCSVLawsRun": {},
-    "TestStdCacheLawsRun": {},
     "TestStdCallbackClausesAdmit": {
       "body": 153,
       "lower": 33,
@@ -1075,8 +1071,6 @@
     "TestStdCivilMatchesModel": {},
     "TestStdCodecLawsRun": {},
     "TestStdCronLawsRun": {},
-    "TestStdDecimalLawsRun": {},
-    "TestStdDecimalMatchesRat": {},
     "TestStdDenseLawsRun": {},
     "TestStdDigestRuns": {},
     "TestStdDurationRuns": {},
@@ -1094,7 +1088,6 @@
       "typecheck": 6
     },
     "TestStdGraphLawsRun": {},
-    "TestStdHTMLLawsRun": {},
     "TestStdHTTPLawsRun": {},
     "TestStdHashingLawsRun": {},
     "TestStdJSONLawsRun": {},
@@ -1136,11 +1129,9 @@
       "typecheck": 13
     },
     "TestStdProofLawsRun": {},
-    "TestStdRandLawsRun": {},
     "TestStdRatelimitLawsRun": {},
     "TestStdRecordsKeyedByPackage": {},
     "TestStdRunesRuns": {},
-    "TestStdScheduleLawsRun": {},
     "TestStdSessionLawsRun": {},
     "TestStdSetLawsRun": {},
     "TestStdSlicesEffectCases": {},
@@ -1148,10 +1139,8 @@
     "TestStdSlicesMoreLawsRun": {},
     "TestStdSlicesMoreRuns": {},
     "TestStdSlicesRuns": {},
-    "TestStdStreamLawsRun": {},
     "TestStdTextRuns": {},
     "TestStdTextRuns2": {},
-    "TestStdTimeLawsRun": {},
     "TestStdTzIanaLawsRun": {},
     "TestStdTzLawsRun": {},
     "TestStdTzMatchesGo": {},
@@ -1171,7 +1160,6 @@
       "lowerer": 2,
       "typecheck": 70
     },
-    "TestStdXmlLawsRun": {},
     "TestStdinStopRuns": {},
     "TestStepAllocs": {},
     "TestStrconvAppendersWriteInPlace": {
@@ -1224,7 +1212,6 @@
     "TestTestRunnerModelPart3": {},
     "TestTimeCivilMatchesGo": {},
     "TestTimeEffectCases": {},
-    "TestTimeRuns": {},
     "TestTimeoutAfterLowers": {},
     "TestTimeoutDeadlineIsTheProgramScheduler": {},
     "TestTopLevelLawsLeaveNoGo": {

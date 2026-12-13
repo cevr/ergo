@@ -7,10 +7,10 @@ FREE_FLAGS = -std=gnu11 -ffreestanding -fno-stack-protector -fno-pie -fno-common
 FREE_LDFLAGS = -nostdlib -static -no-pie
 
 # The hosted runtime: actors keep libc's setjmp/longjmp, abort and TLS (NB-5).
-SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c ergo_profile.c ergo_atomic.c
+SRCS = ergo_sys.c ergo_thread.c ergo_os_alloc.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c ergo_profile.c ergo_atomic.c
 # The freestanding runtime: no libc at all; ergo_mem.c gives the memory
 # routines the compiler may call.
-FREE_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c ergo_atomic.c
+FREE_SRCS = ergo_sys.c ergo_thread.c ergo_os_alloc.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c ergo_atomic.c
 # std's primitives (ergo_std.c), linked into both runtimes; their laws are
 # ergo_std_test.c, run hosted under ASan and UBSan and freestanding, linked
 # with MAP_SRCS and REF_SRCS: a std defect ends through ergo_task.c's
@@ -26,7 +26,7 @@ OBJS = $(SRCS:.c=.o)
 
 # The scheduler (NB-5A): hosted, with pthreads. Each test run has a
 # kernel-enforced memory bound: a cgroup scope where systemd-run exists.
-SCHED_SRCS = ergo_thread.c fiber.c sched.c io_linux_uring.c io_darwin_kqueue.c io_fake.c
+SCHED_SRCS = ergo_thread.c ergo_os_alloc.c fiber.c sched.c io_linux_uring.c io_darwin_kqueue.c io_fake.c
 SCHED_HDRS = sched.h fiber.h ergo_rt.h ergo_os.h
 # Frame scopes and tasks over the scheduler (NB-5A r3).
 SCOPE_SRCS = $(SCHED_SRCS) scope.c
@@ -53,7 +53,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan
+test: test-hosted test-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-exec-running
 
 test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
@@ -197,10 +197,22 @@ test-stack: $(SRCS) ergo_stack.c ergo_stack_test.c ergo_rt.h
 	prlimit --as=67108864 ./ergo_stack_test_bin
 	rm -f ergo_stack_test_bin
 
+# A program that spawns no fiber, linked from an archive of FREE_SRCS as
+# objfmt links one, links none of ergo_os_alloc.c's runtime blocks and
+# leaves no symbol undefined.
 test-sched-free: $(FREE_SCHED_SRCS) sched_test.c $(SCHED_HDRS) free_start.c free_test_libc.c
 	$(FREE_TEST) $(FREE_SCHED_SRCS) sched_test.c -o sched_test_free_bin
 	$(BOUND) ./sched_test_free_bin
 	rm -f sched_test_free_bin
+	mkdir -p sched_free_link.d
+	for s in $(FREE_SRCS); do $(CC) $(CFLAGS) $(FREE_FLAGS) -c $$s -o sched_free_link.d/$$s.o || exit 1; done
+	$(AR) rcs sched_free_link.d/rt.a sched_free_link.d/*.o
+	printf 'int main(void) { return 0; }\n' | $(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) free_start.c -x c - -x none sched_free_link.d/rt.a -o sched_free_link.d/bin
+	./sched_free_link.d/bin
+	! nm sched_free_link.d/bin | grep -E ' ergo_os_(alloc|calloc|realloc|free|alloc64|live_blocks)$$'
+	test -z "$$(nm -u sched_free_link.d/bin)"
+	rm -f sched_free_link.d/*
+	rmdir sched_free_link.d
 
 test-io-free: $(FREE_SCHED_SRCS) io_test.c $(SCHED_HDRS) free_start.c free_test_libc.c
 	$(FREE_TEST) $(FREE_SCHED_SRCS) io_test.c -o io_test_free_bin
@@ -298,10 +310,22 @@ test-host: $(HOST_SRCS) host_test.c ergo_rt.h
 	$(BOUND) ./host_sched_test_bin
 	rm -f host_sched_test_bin
 
+.PHONY: test-exec-running
+
+# The Running primitives' driver (runtime/v1/exec
+# TestNativeExecRunningAgreesWithGo compares its answers with Go's): here
+# under ASan and UBSan on a start read to its end and waited, an
+# interactive cat written, closed, read with a chunk put back and stopped,
+# and a replay; every handle dropped at the end.
+test-exec-running: $(HOST_SRCS) ergo_exec_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) ergo_exec_test.c -o ergo_exec_test_bin
+	printf 'start  30 30 313a33303a303a313a33303a303a323a7368303a303a31333a2f7573722f62696e3a2f62696e313a32323a2d6333303a6563686f206f75743b206563686f20657272203e26323b2065786974203331383a504154483d2f7573722f62696e3a2f62696e\npid\ndrain\nwait\nstart  31 30 313a33303a303a313a33303a303a333a636174303a303a31333a2f7573722f62696e3a2f62696e313a3031383a504154483d2f7573722f62696e3a2f62696e\nwrite 696e0a\nclosein\nreader\nnext\nunread 78 31\ndrain\nstop\nreplay 37 31 61 30 62 31\ndrain\nstop\n' | $(BOUND) ./ergo_exec_test_bin
+	rm -f ergo_exec_test_bin
+
 # The agreement's driver (internal/selfhostcheck TestNativeHostPrimitivesAgreeWithGo).
 host_test_bin: $(HOST_SRCS) host_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) host_test.c -o host_test_bin
 
 clean:
-	rm -f host_test_bin host_test_asan_bin host_sched_test_bin
+	rm -f host_test_bin host_test_asan_bin host_sched_test_bin ergo_exec_test_bin
 	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_stack_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin io_test_bin io_test_asan_bin io_test_tsan_bin scope_test_bin scope_test_asan_bin scope_test_tsan_bin actor_test_bin actor_test_asan_bin actor_test_tsan_bin

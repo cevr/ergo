@@ -82,6 +82,16 @@ char* kp_cell_cut(kp_session* s, const char* cell);
 // names it defined. Either answers {"state":"refused"} while a cell runs.
 char* kp_session_snapshot(kp_session* s, int delta);
 char* kp_session_restore(kp_session* s, const char* bindings_json);
+// kp_interrupt asks the VM to stop the cell named cell at its next interrupt
+// point, from any thread, while a cell runs or not; an empty cell (or NULL)
+// says the host is gone, and the process then exits 0 at the running cell's
+// next interrupt point. A cell that can yield there stops, open, and its
+// kp_cell_start or kp_cell_resume answers {"state":"interrupted"} (a
+// kp_cell_resume of it answers so again at once, running no step) until
+// kp_cell_cut drops it; one that cannot ends with an "Interrupted:" error.
+// Each cut it hears stands until a kp_cell_cut of that cell answers it. It
+// takes no session: what it heard is the process's.
+void kp_interrupt(const char* cell);
 
 #ifdef __cplusplus
 }

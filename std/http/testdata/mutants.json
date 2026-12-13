@@ -1,7 +1,7 @@
 {
   "about": "Mutants of std http, each killed by a law beside the code it changes.",
   "mutants": [
-    {
+{
       "name": "sh2-json-no-type",
       "origin": "wf10 STD-HOIST-DUPLICATES-R2",
       "file": "std/http/http.ergo",
@@ -14,7 +14,7 @@
       ],
       "gap": "not-run-crunch"
     },
-    {
+{
       "name": "http-origin-ipv6-not-canonical",
       "origin": "wf10 W-STD-HTTP-ORIGIN-OFF-GOSTD",
       "file": "std/http/origin.ergo",
@@ -26,7 +26,7 @@
         "std/http:law:CanonicalOriginNormalizesIPv6"
       ]
     },
-    {
+{
       "name": "http-decode-path-plus-is-space",
       "origin": "wf10 STD-HTTP-DECODE-PATH-HAS-AN-ERGO-ROW",
       "file": "std/http/decodepath.ergo",
@@ -38,7 +38,7 @@
         "std/http:law:DecodePathAgreesWithGo"
       ]
     },
-    {
+{
       "name": "http-decode-path-upper-hex-refused",
       "origin": "wf10 STD-HTTP-DECODE-PATH-HAS-AN-ERGO-ROW",
       "file": "std/http/decodepath.ergo",
@@ -50,7 +50,7 @@
         "std/http:law:DecodePathAgreesWithGo"
       ]
     },
-    {
+{
       "name": "http-decode-path-broken-escape-copied",
       "origin": "wf10 STD-HTTP-DECODE-PATH-HAS-AN-ERGO-ROW",
       "file": "std/http/decodepath.ergo",
@@ -62,87 +62,7 @@
         "std/http:law:DecodePathAgreesWithGo"
       ]
     },
-    {
-      "name": "np4furl-origin-limits-timeouts",
-      "origin": "wf10 NP4f-URL (NS lane)",
-      "file": "std/http/origin.ergo",
-      "from": "limits.MaxBodyBytes > 0 && limits.MaxHeaderBytes > 0 && limits.IdleTimeout > 0s && limits.ReadHeaderTimeout > 0s && limits.ReadBodyTimeout > 0s",
-      "to": "limits.MaxBodyBytes > 0 && limits.MaxHeaderBytes > 0",
-      "rule": "stdlib.md http: shared Limits reject a non-positive timeout at NewClient and for a Network policy too (was e4b-client/network-timeouts-unchecked).",
-      "anchor": {
-        "tests": [
-          "std/http:law:EveryLimitIsPositive"
-        ]
-      },
-      "killers": [
-        "std/http:law:EveryLimitIsPositive"
-      ]
-    },
-    {
-      "name": "np4furl-origin-user-allowed",
-      "origin": "wf10 NP4f-URL (NS lane)",
-      "file": "std/http/origin.ergo",
-      "from": "\tif host == \"\" || user {\n",
-      "to": "\tif host == \"\" {\n",
-      "rule": "stdlib.md http: an origin with user information is not a host and port.",
-      "anchor": {
-        "tests": [
-          "std/http:law:NetworkOriginIsCanonicalOrRefused"
-        ]
-      },
-      "killers": [
-        "std/http:law:NetworkOriginIsCanonicalOrRefused"
-      ]
-    },
-    {
-      "name": "np4furl-origin-force-query",
-      "origin": "wf10 NP4f-URL (NS lane)",
-      "file": "std/http/origin.ergo",
-      "from": "rawQuery != \"\" || fragment != \"\" || forceQuery {",
-      "to": "rawQuery != \"\" || fragment != \"\" {",
-      "rule": "stdlib.md http: an origin ending in a bare \"?\" has a query.",
-      "anchor": {
-        "tests": [
-          "std/http:law:NetworkOriginIsCanonicalOrRefused"
-        ]
-      },
-      "killers": [
-        "std/http:law:NetworkOriginIsCanonicalOrRefused"
-      ]
-    },
-    {
-      "name": "np4furl-origin-default-port-kept",
-      "origin": "wf10 NP4f-URL (NS lane)",
-      "file": "std/http/origin.ergo",
-      "from": "\tif port == \"80\" && scheme == \"http\" || port == \"443\" && scheme == \"https\" {\n",
-      "to": "\tif port == \"80\" && scheme == \"https\" || port == \"443\" && scheme == \"http\" {\n",
-      "rule": "stdlib.md http: the canonical origin drops the scheme's own default port.",
-      "anchor": {
-        "tests": [
-          "std/http:law:NetworkOriginIsCanonicalOrRefused"
-        ]
-      },
-      "killers": [
-        "std/http:law:NetworkOriginIsCanonicalOrRefused"
-      ]
-    },
-    {
-      "name": "np4furl-origin-port-unparsed",
-      "origin": "wf10 NP4f-URL (NS lane)",
-      "file": "std/http/origin.ergo",
-      "from": "\t\tport = strconv.FormatUint(n, 10)\n",
-      "to": "\t\tlet _ = n\n",
-      "rule": "stdlib.md http: a zero-padded port is the number's canonical form.",
-      "anchor": {
-        "tests": [
-          "std/http:law:NetworkOriginIsCanonicalOrRefused"
-        ]
-      },
-      "killers": [
-        "std/http:law:NetworkOriginIsCanonicalOrRefused"
-      ]
-    },
-    {
+{
       "name": "http-observe-request-status-zero",
       "origin": "std-concurrency-and-wire-generics-have-in-package-laws",
       "file": "std/http/observed.ergo",
@@ -154,7 +74,7 @@
         "std/http:law:ObserveRequestRecordsSpanAndStatus"
       ]
     },
-    {
+{
       "name": "arity-serve-handler-short",
       "origin": "wf10 NATIVES-ARITY (NS lane)",
       "file": "std/http/http.ergo",
@@ -166,7 +86,7 @@
         "std/http:RequestPartsReachTheirDeclaredPositions"
       ]
     },
-    {
+{
       "name": "arity-send-moved",
       "origin": "wf10 NATIVES-ARITY (NS lane)",
       "file": "std/http/client.ergo",
@@ -177,7 +97,7 @@
         "std/http:RequestPartsReachTheirDeclaredPositions"
       ]
     },
-    {
+{
       "name": "cu6-into-hops-lost",
       "origin": "wf10 CU6",
       "file": "std/http/network.ergo",
@@ -193,7 +113,7 @@
         ]
       }
     },
-    {
+{
       "name": "cu6-file-parts-dropped",
       "origin": "wf10 CU6",
       "file": "std/http/network.ergo",
@@ -209,7 +129,7 @@
         ]
       }
     },
-    {
+{
       "name": "cu6b-success-wide",
       "origin": "wf10 CU6b",
       "file": "std/http/client.ergo",
@@ -225,7 +145,7 @@
         ]
       }
     },
-    {
+{
       "name": "cu6b-remote-accept-lost",
       "origin": "wf10 CU6b",
       "file": "std/http/network.ergo",
@@ -241,7 +161,7 @@
         ]
       }
     },
-    {
+{
       "name": "cu6b-client-accept-lost",
       "origin": "wf10 CU6b",
       "file": "std/http/client.ergo",
@@ -257,7 +177,7 @@
         ]
       }
     },
-    {
+{
       "name": "hs-client-send-plain",
       "origin": "wf10 CASSETTE HTTP-SECRET",
       "file": "std/http/client.ergo",
@@ -273,7 +193,7 @@
         ]
       }
     },
-    {
+{
       "name": "hs-client-into-plain",
       "origin": "wf10 CASSETTE HTTP-SECRET",
       "file": "std/http/client.ergo",
@@ -289,7 +209,7 @@
         ]
       }
     },
-    {
+{
       "name": "cu6b-dofile-parts-dropped",
       "origin": "wf10 CU6b",
       "file": "std/http/client.ergo",
@@ -305,7 +225,7 @@
         ]
       }
     },
-    {
+{
       "name": "cu5-credential-owner-lost",
       "origin": "wf10 CU5",
       "file": "std/http/network.ergo",
@@ -320,6 +240,86 @@
           "std/http:RemoteSendsEachCredentialToItsOwner"
         ]
       }
+    },
+{
+      "name": "np4furl-origin-limits-timeouts",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "limits.MaxBodyBytes > 0 && limits.MaxHeaderBytes > 0 && limits.IdleTimeout > 0s && limits.ReadHeaderTimeout > 0s && limits.ReadBodyTimeout > 0s",
+      "to": "limits.MaxBodyBytes > 0 && limits.MaxHeaderBytes > 0",
+      "rule": "stdlib.md http: shared Limits reject a non-positive timeout at NewClient and for a Network policy too (was e4b-client/network-timeouts-unchecked).",
+      "anchor": {
+        "tests": [
+          "std/http:law:EveryLimitIsPositive"
+        ]
+      },
+      "killers": [
+        "std/http:law:EveryLimitIsPositive"
+      ]
+    },
+{
+      "name": "np4furl-origin-user-allowed",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "\tif host == \"\" || user {\n",
+      "to": "\tif host == \"\" {\n",
+      "rule": "stdlib.md http: an origin with user information is not a host and port.",
+      "anchor": {
+        "tests": [
+          "std/http:law:NetworkOriginIsCanonicalOrRefused"
+        ]
+      },
+      "killers": [
+        "std/http:law:NetworkOriginIsCanonicalOrRefused"
+      ]
+    },
+{
+      "name": "np4furl-origin-force-query",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "rawQuery != \"\" || fragment != \"\" || forceQuery {",
+      "to": "rawQuery != \"\" || fragment != \"\" {",
+      "rule": "stdlib.md http: an origin ending in a bare \"?\" has a query.",
+      "anchor": {
+        "tests": [
+          "std/http:law:NetworkOriginIsCanonicalOrRefused"
+        ]
+      },
+      "killers": [
+        "std/http:law:NetworkOriginIsCanonicalOrRefused"
+      ]
+    },
+{
+      "name": "np4furl-origin-default-port-kept",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "\tif port == \"80\" && scheme == \"http\" || port == \"443\" && scheme == \"https\" {\n",
+      "to": "\tif port == \"80\" && scheme == \"https\" || port == \"443\" && scheme == \"http\" {\n",
+      "rule": "stdlib.md http: the canonical origin drops the scheme's own default port.",
+      "anchor": {
+        "tests": [
+          "std/http:law:NetworkOriginIsCanonicalOrRefused"
+        ]
+      },
+      "killers": [
+        "std/http:law:NetworkOriginIsCanonicalOrRefused"
+      ]
+    },
+{
+      "name": "np4furl-origin-port-unparsed",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "\t\tport = strconv.FormatUint(n, 10)\n",
+      "to": "\t\tlet _ = n\n",
+      "rule": "stdlib.md http: a zero-padded port is the number's canonical form.",
+      "anchor": {
+        "tests": [
+          "std/http:law:NetworkOriginIsCanonicalOrRefused"
+        ]
+      },
+      "killers": [
+        "std/http:law:NetworkOriginIsCanonicalOrRefused"
+      ]
     }
-  ]
+]
 }
