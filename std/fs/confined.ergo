@@ -153,6 +153,35 @@ let outsideTestRoot = context fails NotFound | Denied | Failed | Escapes needs T
 	rootOpeningCheck: try checkOutsideOpening(),
 }
 
+// RelativeRootPrimitivesConfineAsAbsolute: the confinement primitives
+// give, for a root spelled from the work directory, what they give for
+// that root's absolute path, for the paths of seed k, on the Go route and
+// on the native one (a root that need not exist; the same over a tree
+// with links: RelativeRootConfinesAsItsAbsolute). The law calls the
+// primitives itself: a law holds no host provider.
+law RelativeRootPrimitivesConfineAsAbsolute(k int) {
+	let paths = []string{"", ".", "..", "a", "a/b", "a//b/./../c/", "../x", "x/../../y", "/", "/nonexistent/loop-probe-x/y"}
+	let p = paths[((k%paths.Len())+paths.Len())%paths.Len()]
+	let abs = "/nonexistent/loop-probe-x"
+	let mut up = ".."
+	for true {
+		let (_, _, dev, ino, e) = rawStat(up)
+		let (_, _, pdev, pino, pe) = rawStat(up + "/..")
+		if e != 0 || pe != 0 || dev == pdev && ino == pino {
+			break
+		}
+		up = up + "/.."
+	}
+	let rel = up + abs
+	let (a, aok) = rawConfine(abs, p)
+	let (r, rok) = rawConfine(rel, p)
+	let (la, laok) = rawConfineLast(abs, p)
+	let (lr, lrok) = rawConfineLast(rel, p)
+	assert a == r && aok == rok
+	assert la == lr && laok == lrok
+	true
+}
+
 type relativeRootCheck {
 	Agrees(k int) bool,
 	// RelativeRootConfinesAsItsAbsolute: a Host whose root is the case's
