@@ -186,15 +186,12 @@ func isNativeErgoKiller(absRoot, id string) bool {
 }
 
 // delegatedChunkRows is how many rows of a ledger one ergo test
-// --mutants call judges, and delegatedChunkDeadline how long such a call
-// may run before its process group is stopped. One unbounded call for all
-// rows of a ledger ran 74 minutes with no verdict on a loaded host
-// (wf10-hel); a chunk that is cut now costs its deadline, and its rows go
-// to the Go judge.
-const (
-	delegatedChunkRows     = 8
-	delegatedChunkDeadline = 20 * time.Minute
-)
+// --mutants call judges. One unbounded call for all rows of a ledger ran
+// 74 minutes with no verdict on a loaded host (wf10-hel), so the rows are
+// split; a call that hangs is stopped by the engine's hang guard
+// (cfg.CoverDeadline, 1 h by default, runner.go), never by a fixed bound of
+// its own, and its rows go to the Go judge.
+const delegatedChunkRows = 8
 
 // handoffGroup keys a delegated .ergo row by the package it mutates
 // and the suites of its named killers, so one ergo test --mutants call
@@ -281,15 +278,16 @@ func sameLedgerFrom(pkgDir, ledgerDir string) bool {
 }
 
 // runDelegatedErgoJobs is runDelegatedErgoChunks with the default chunk
-// size and deadline.
-func runDelegatedErgoJobs(ctx context.Context, ergoBin, root string, fresh bool, jobs []Job, log io.Writer) ([]Result, []Job, error) {
-	return runDelegatedErgoChunks(ctx, ergoBin, root, fresh, jobs, log, delegatedChunkRows, delegatedChunkDeadline)
+// size and the engine's hang guard (cfg.CoverDeadline).
+func runDelegatedErgoJobs(ctx context.Context, ergoBin, root string, fresh bool, jobs []Job, log io.Writer, deadline time.Duration) ([]Result, []Job, error) {
+	return runDelegatedErgoChunks(ctx, ergoBin, root, fresh, jobs, log, delegatedChunkRows, deadline)
 }
 
 // runDelegatedErgoChunks judges the .ergo rows of jobs with ergo test
-// --mutants, rows at a time, each call under deadline. The rows a call
-// does not judge (skipped, absent from its report, or the whole chunk when
-// the deadline cut the call) come back as fallback jobs for the Go judge.
+// --mutants, rows at a time, each call under the hang guard deadline. The
+// rows a call does not judge (skipped, absent from its report, or the whole
+// chunk when the guard stopped the call) come back as fallback jobs for the
+// Go judge.
 func runDelegatedErgoChunks(ctx context.Context, ergoBin, root string, fresh bool, jobs []Job, log io.Writer, rows int, deadline time.Duration) ([]Result, []Job, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
@@ -297,6 +295,11 @@ func runDelegatedErgoChunks(ctx context.Context, ergoBin, root string, fresh boo
 	}
 	if rows < 1 {
 		rows = 1
+	}
+	// The engine's own default, as newEngine takes it: a caller that names
+	// no guard gets an hour, never an instant stop.
+	if deadline <= 0 {
+		deadline = time.Hour
 	}
 	var allResults []Result
 	var fallback []Job
@@ -327,7 +330,7 @@ func runDelegatedErgoChunks(ctx context.Context, ergoBin, root string, fresh boo
 			args = append(args, hc.target)
 
 			if log != nil {
-				fmt.Fprintf(log, "handoff: delegating %d of %d .ergo row(s) of %s to %s test --mutants (deadline %s)\n", len(chunk), len(j.Ledger.Mutants), j.Path, filepath.Base(ergoBin), deadline)
+				fmt.Fprintf(log, "handoff: delegating %d of %d .ergo row(s) of %s to %s test --mutants (hang guard %s)\n", len(chunk), len(j.Ledger.Mutants), j.Path, filepath.Base(ergoBin), deadline)
 			}
 			call := runDelegatedChunk(ctx, ergoBin, absRoot, args, log, deadline)
 			if call.err != nil {
@@ -335,7 +338,7 @@ func runDelegatedErgoChunks(ctx context.Context, ergoBin, root string, fresh boo
 			}
 			if call.cut {
 				if log != nil {
-					fmt.Fprintf(log, "handoff: %d row(s) of %s cut at the deadline %s; the Go judge takes them\n", len(chunk), j.Path, deadline)
+					fmt.Fprintf(log, "handoff: %d row(s) of %s hung past the hang guard %s; the Go judge takes them\n", len(chunk), j.Path, deadline)
 				}
 				missing = append(missing, chunk...)
 				continue

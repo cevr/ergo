@@ -322,7 +322,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		var delResults []Result
 		if len(delJobs) > 0 {
 			var fallback []Job
-			delResults, fallback, runErr = runDelegatedErgoJobs(ctx, ergoBin, cfg.Root, fresh, delJobs, stderr)
+			delResults, fallback, runErr = runDelegatedErgoJobs(ctx, ergoBin, cfg.Root, fresh, delJobs, stderr, cfg.CoverDeadline)
 			if runErr != nil {
 				fmt.Fprintf(stderr, "mutants: %v\n", runErr)
 				return 2
