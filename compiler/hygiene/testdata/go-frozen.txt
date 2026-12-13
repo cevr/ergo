@@ -63,6 +63,7 @@ internal/residue/runtime_waits.go
 internal/residue/shortcuts.go
 internal/residue/sketchtests_test.go
 internal/residue/sketchtests.go
+internal/residue/source/main_test.go
 internal/residue/source/source_test.go
 internal/residue/source/source.go
 internal/residue/source/stat_darwin.go
