@@ -25,6 +25,7 @@ func TestWorkerCellListsItsBindings(t *testing.T) {
 		evalFrame("double", "function double(x) return x * 2 end"),
 		evalFrame("closes", "local k = 1 function closes() return k end"),
 		evalFrame("co", "co = coroutine.create(function() end)"),
+		evalFrame("gmatch", `gmatch_fn = string.gmatch("ab", ".")`),
 		evalFrame("all", "return kernel.bindings()"),
 		evalFrame("some", `return #kernel.bindings("co")`),
 		evalFrame("wrong", "return pcall(kernel.bindings, 1)"),
@@ -47,8 +48,8 @@ func TestWorkerCellListsItsBindings(t *testing.T) {
 	for _, b := range listed {
 		names = append(names, b.Name)
 	}
-	if got := fmt.Sprint(names); got != "[closes co count double rows]" {
-		t.Fatalf("kernel.bindings() names %s, want closes co count double rows: %s", got, all.Value)
+	if got := fmt.Sprint(names); got != "[closes co count double gmatch_fn rows]" {
+		t.Fatalf("kernel.bindings() names %s, want closes co count double gmatch_fn rows: %s", got, all.Value)
 	}
 
 	stored := frameOf(t, frames, "stored", "")
@@ -67,8 +68,8 @@ func TestWorkerCellListsItsBindings(t *testing.T) {
 	for _, o := range stored.Omitted {
 		why[o.Name] = o.Reason
 	}
-	wantKind := map[string]string{"closes": "value", "co": "value", "count": "value", "double": "declaration", "rows": "value"}
-	wantWhy := map[string]string{"closes": "function", "co": "live"}
+	wantKind := map[string]string{"closes": "value", "co": "value", "count": "value", "double": "declaration", "gmatch_fn": "value", "rows": "value"}
+	wantWhy := map[string]string{"gmatch_fn": "function", "co": "live"}
 	for _, b := range listed {
 		unkept := ""
 		if b.Unkept != nil {
