@@ -328,6 +328,40 @@
       ]
     },
     {
+      "name": "sqlmap-folding-report-drops-script",
+      "origin": "wf10 MODULES-SQLMAP-FOLDING-RETURNS-ITS-MISMATCH-REPORT",
+      "file": "modules/sqlmap/sqlite/folding.ergo",
+      "decl": "reportMismatch",
+      "from": "\tfor k, s in steps {\n\t\tb.WriteString(\"  step \\(k) (\" + s.Name + \"):\\n\")\n\t\tfor st in s.Stmts {\n\t\t\tb.WriteString(\"    \" + st + \"\\n\")\n\t\t}\n\t}",
+      "to": "\tfor k, s in steps {\n\t\tb.WriteString(\"  step \\(k) (\" + s.Name + \"):\\n\")\n\t}",
+      "rule": "The mismatch report lists each statement under its step.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:MismatchReportCarriesScriptColumnsAndReplay"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:MismatchReportCarriesScriptColumnsAndReplay"
+      ]
+    },
+    {
+      "name": "sqlmap-folding-report-replay-loses-seed",
+      "origin": "wf10 MODULES-SQLMAP-FOLDING-RETURNS-ITS-MISMATCH-REPORT",
+      "file": "modules/sqlmap/sqlite/folding.ergo",
+      "decl": "reportMismatch",
+      "from": "\tb.WriteString(\"Replay: ergo test --fresh -k \\\"^Folding.AgreesWithSQLite$\\\" --seed \\(seed) ./sqlite\")",
+      "to": "\tb.WriteString(\"Replay: ergo test --fresh -k \\\"^Folding.AgreesWithSQLite$\\\" ./sqlite\")",
+      "rule": "The replay command in the mismatch report carries the seed that draws the same script.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlite:MismatchReportCarriesScriptColumnsAndReplay"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlite:MismatchReportCarriesScriptColumnsAndReplay"
+      ]
+    },
+    {
       "name": "sqlmap-migrate-ledger-row-last",
       "origin": "wf10 SQL-MIGRATE",
       "file": "modules/sqlmap/migrate/up.ergo",
