@@ -365,5 +365,5 @@ func evaluateOverPrelude(preludeSrc string, src string, want []string) EvalAnswe
 		return RefusalOf("main", "", errs[0].Reason)
 	}
 	let mut prog = prog0
-	try EvaluatePackage(&prog, "main", want, EvalSelection{Law: "", Run: ""}, uint64(1), "", Map[string, []eval.StoredCase]{})
+	try EvaluatePackage(&prog, "main", want, EvalSelection{Law: "", Run: ""}, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{})
 }

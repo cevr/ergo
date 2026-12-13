@@ -563,6 +563,23 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage) fails ParseFa
 				})
 			case syntax.TypeDecl as td:
 				let tName = nodeTextName(parsed, td.Name)
+				// A refinement `type T B where P` declares the law TWhere: P holds
+				// for each T, the obligation the evaluator runs under that name.
+				if dense.Unpack(td.Where) != option.None && dense.Unpack(td.TypeParams) == option.None {
+					let wPos = syntax.PositionOf(lines, syntax.NodePos(parsed, td.Name))
+					laws = laws.Append(rawLawItem{
+						Kind:       uint8(1),
+						Flags:      ObligationFlagHasParams(),
+						Name:       tName + "Where",
+						Title:      tName + "Where",
+						Subject:    "",
+						ParamCaps:  []string{},
+						ParamNames: []string{},
+						File:       f.Path,
+						Line:       wPos.Line,
+						Col:        wPos.Column,
+					})
+				}
 				for k in 0..syntax.Len(td.Implements) {
 					let capName = strings.AfterLast(nodeTextName(parsed, syntax.Item(parsed.Tree, td.Implements, k)), ".")
 					if capName != "" {
