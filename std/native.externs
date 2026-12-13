@@ -411,6 +411,7 @@ github.com/cevr/ergo/runtime/v1.TzEnv	tz/host	hostEnvBody
 github.com/cevr/ergo/runtime/v1.TzHostLocal	tz/host	hostLocalBody
 github.com/cevr/ergo/runtime/v1/csv.CSVReadAll	csv	readAllBody
 github.com/cevr/ergo/runtime/v1/csv.CSVScan	csv	scanBody
+github.com/cevr/ergo/runtime/v1/csv.CSVFormat	csv	formatBody
 github.com/cevr/ergo/runtime/v1.TOMLParse	toml	parseBody
 github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256	hasher
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256	newHasher

@@ -385,6 +385,7 @@ github.com/cevr/ergo/runtime/v1.TzEnv	tz/host.HostZoneRowsAgreeWithGo
 github.com/cevr/ergo/runtime/v1.TzHostLocal	tz/host.HostZoneRowsAgreeWithGo
 github.com/cevr/ergo/runtime/v1/csv.CSVReadAll	csv.RoundTrip
 github.com/cevr/ergo/runtime/v1/csv.CSVScan	csv.ScanAgreesWithGo
+github.com/cevr/ergo/runtime/v1/csv.CSVFormat	csv.FormatAgreesWithGo
 github.com/cevr/ergo/runtime/v1.TOMLParse	toml.ReadsGeneratedRecord
 github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256.HasherAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256.HasherAgreesWithGo
