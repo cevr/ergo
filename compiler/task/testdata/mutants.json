@@ -24,6 +24,18 @@
       "killers": [
         "compiler/task:law:TaskOrderRunsAWriterBeforeItsReader"
       ]
+    },
+    {
+      "name": "task-key-argv-left-out",
+      "origin": "TASK-GRAPH-AND-KEYS-ARE-AN-ERGO-PACKAGE-P2",
+      "file": "compiler/task/key.ergo",
+      "decl": "Key",
+      "from": "\t\tparts = parts.Append(\"arg \" + a)\n",
+      "to": "\t\tlet _ = a\n",
+      "rule": "A node's argv is the command it runs: leaving the arguments out of the key serves a rebuilt command the result of an old one.",
+      "killers": [
+        "compiler/task:law:TaskKeyChangesExactlyWhenAReadChanges"
+      ]
     }
   ]
 }
