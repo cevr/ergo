@@ -53,7 +53,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan
+test: test-hosted test-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-exec-running
 
 test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
@@ -298,10 +298,22 @@ test-host: $(HOST_SRCS) host_test.c ergo_rt.h
 	$(BOUND) ./host_sched_test_bin
 	rm -f host_sched_test_bin
 
+.PHONY: test-exec-running
+
+# The Running primitives' driver (runtime/v1/exec
+# TestNativeExecRunningAgreesWithGo compares its answers with Go's): here
+# under ASan and UBSan on a start read to its end and waited, an
+# interactive cat written, closed, read with a chunk put back and stopped,
+# and a replay; every handle dropped at the end.
+test-exec-running: $(HOST_SRCS) ergo_exec_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) ergo_exec_test.c -o ergo_exec_test_bin
+	printf 'start  30 30 313a33303a303a313a33303a303a323a7368303a303a31333a2f7573722f62696e3a2f62696e313a32323a2d6333303a6563686f206f75743b206563686f20657272203e26323b2065786974203331383a504154483d2f7573722f62696e3a2f62696e\npid\ndrain\nwait\nstart  31 30 313a33303a303a313a33303a303a333a636174303a303a31333a2f7573722f62696e3a2f62696e313a3031383a504154483d2f7573722f62696e3a2f62696e\nwrite 696e0a\nclosein\nreader\nnext\nunread 78 31\ndrain\nstop\nreplay 37 31 61 30 62 31\ndrain\nstop\n' | $(BOUND) ./ergo_exec_test_bin
+	rm -f ergo_exec_test_bin
+
 # The agreement's driver (internal/selfhostcheck TestNativeHostPrimitivesAgreeWithGo).
 host_test_bin: $(HOST_SRCS) host_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) host_test.c -o host_test_bin
 
 clean:
-	rm -f host_test_bin host_test_asan_bin host_sched_test_bin
+	rm -f host_test_bin host_test_asan_bin host_sched_test_bin ergo_exec_test_bin
 	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_stack_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin io_test_bin io_test_asan_bin io_test_tsan_bin scope_test_bin scope_test_asan_bin scope_test_tsan_bin actor_test_bin actor_test_asan_bin actor_test_tsan_bin

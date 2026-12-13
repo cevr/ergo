@@ -38,7 +38,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 	// An acquire row's extern gives a handle: its result type's t row.
 	resultRe := regexp.MustCompile(`(?m)^extern go (\S+) func \w+(?:\[[^\]]*\])?\([^)]*\) (?:\w+\.)?(\w+)`)
 	resultOf, typeTarget := map[string]string{}, map[string]string{}
-	opRe := regexp.MustCompile(`(?m)^\t([A-Z]\w*)\(`)
+	opRe := regexp.MustCompile(`(?m)^\t(?:own )?([A-Z]\w*)\(`)
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".ergo") {
 			return err
@@ -123,7 +123,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 		switch {
 		case len(f) == 2 && f[0] == "t":
 			kinds[ext] = f[1]
-			if !map[string]bool{"cell": true, "secret": true, "queue": true, "openqueue": true, "exit": true, "taskset": true, "timeline": true, "mapped": true, "alarms": true, "testdir": true, "root": true, "deadline": true}[f[1]] {
+			if !map[string]bool{"cell": true, "secret": true, "queue": true, "openqueue": true, "exit": true, "taskset": true, "timeline": true, "mapped": true, "alarms": true, "testdir": true, "root": true, "deadline": true, "running": true}[f[1]] {
 				t.Errorf("native.externs:%d: t row kind %q is no runtime kind", r.line, f[1])
 			}
 		case len(f) == 4 && f[0] == "c":
