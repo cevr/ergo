@@ -1091,7 +1091,6 @@
     "TestStdHTTPLawsRun": {},
     "TestStdHashingLawsRun": {},
     "TestStdJSONLawsRun": {},
-    "TestStdJSONLooseLawsRun": {},
     "TestStdJSONSchemaLawsRun": {},
     "TestStdJobsLawsRun": {},
     "TestStdJournalLawsRun": {},
@@ -1152,7 +1151,6 @@
     "TestStdTzMatchesGoAll5": {},
     "TestStdTzMatchesGoAll6": {},
     "TestStdTzMatchesGoAll7": {},
-    "TestStdTzResolveAllocs": {},
     "TestStdURLMatchesGo": {},
     "TestStdUnionsAreFlat": {
       "body": 20,
@@ -1200,11 +1198,6 @@
     "TestTestBuildsTakeNoShortcut": {
       "body": 182,
       "lowerer": 52
-    },
-    "TestTestCountsItsAllocations": {
-      "body": 6,
-      "lower": 1,
-      "lowerer": 1
     },
     "TestTestRunnerModelPart0": {},
     "TestTestRunnerModelPart1": {},

@@ -19,6 +19,13 @@ import strings
 // exit code 2 on a bad flag set.
 let usageLine = "usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]\n"
 
+// JudgeCommandUsageLineText: the usage line is scripts/agreejudge's
+// exact text, byte for byte (the fixed case the deleted Go parity
+// test once compared the built binary against).
+test JudgeCommandUsageLineText {
+	assert usageLine == "usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]\n"
+}
+
 // defaultUsage is Go's flag package default usage of the set ("Usage of
 // agreejudge:" and PrintDefaults' lines, in name order): the Go command
 // prints it to io.Stderr before usageLine when a flag is refused, and

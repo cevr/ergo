@@ -136,7 +136,7 @@ func WarmKey(parts ...string) string {
 // warmKeyOf is WarmKey of its reads: the compiler's identity, the parts,
 // the environment and the Go experiments (which choose a module's Go files,
 // buildsFor, and may come from the go env file, which no variable holds).
-// compiler/cachekey's WarmKey is its port (TestWarmKeyAgreesWithErgo).
+// compiler/cachekey's WarmKey is its port (WarmKeyCoversTheAnswer).
 func warmKeyOf(compiler string, parts, environ, experiments []string) string {
 	if compiler == "" || strings.HasPrefix(compiler, "process:") {
 		return ""

@@ -4,6 +4,7 @@
 import civil
 import core
 import option
+import testing
 import time
 
 // Resolved is what a wall time is in a zone: one instant; a Gap, a wall
@@ -154,6 +155,52 @@ law ResolveInvertsCivil(i int64, s int64, ns int64) {
 		false
 	}
 	ok
+}
+
+// allocCounts is the allocation counter the test below counts with:
+// only a test may with it, and the test runner's ambient makes it.
+let allocCounts = context needs TestAmbient {
+	testing.Allocs: testing.NewAllocCounter(),
+}
+
+// ResolveAllocatesOnlyItsResult: Resolve allocates its result alone
+// (stdlib.md tz 5), counted against an empty call measured the same
+// way, at a wall time in the gap and in the overlap of each of
+// Toronto's 2024 changes, at a plain hour of Toronto's, and at a fixed
+// zone: a gap or overlap wall time's window holds its change, so a
+// Resolve that listed its window's changes allocated the list as well
+// as its result.
+test ResolveAllocatesOnlyItsResult {
+	let toronto = FromTZif("America/Toronto", ianaZone("America/Toronto")) catch {
+	case BadData:
+		UTC()
+	}
+	let fixed = FixedOffset(-12600) catch {
+	case BadOffset:
+		UTC()
+	}
+	assert Name(toronto) == "America/Toronto"
+	assert Name(fixed) == "-03:30"
+	let mut walls = []civil.DateTime{}
+	for c in Transitions(toronto, time.Unix(1704067200, 0), time.Unix(1735689600, 0)) {
+		let base = if c.Before.Seconds < c.After.Seconds { c.Before.Seconds } else { c.After.Seconds }
+		walls = walls.Append(civil.DateTimeOf(time.Unix(time.UnixSeconds(c.At)+int64(base)+60, 0)))
+	}
+	walls = walls.Append(civil.DateTimeOf(time.Unix(1717200000, 0)))
+	let mut r = Resolve(toronto, walls[0])
+	with allocCounts {
+		for w in walls {
+			let empty = testing.Allocs.PerRun(20, func() {})
+			let used = testing.Allocs.PerRun(20, func() { r = Resolve(toronto, w) })
+			assert used-empty <= 1
+		}
+		for w in []civil.DateTime{civil.DateTimeOf(time.Unix(0, 0))} {
+			let empty = testing.Allocs.PerRun(20, func() {})
+			let used = testing.Allocs.PerRun(20, func() { r = Resolve(fixed, w) })
+			assert used-empty <= 1
+		}
+	}
+	assert r == Resolve(fixed, civil.DateTimeOf(time.Unix(0, 0)))
 }
 
 // within is n moved into lo..hi by whole spans (n itself when it is in

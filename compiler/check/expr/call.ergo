@@ -2822,29 +2822,56 @@ func derivedProviderFieldOf(s mut store.Store, k Pkg, di int, rec string, c dens
 
 // derivedProviderOperations is the operations of the capability c, each a
 // field of its signature's type, in k's pool: of a capability of the
-// package or of an import, with no type arguments; none for another type.
+// package or of an import, a generic one's type arguments (Stage[int,
+// int]) substituted in each signature (genericOpFields); none for
+// another type.
 func derivedProviderOperations(s mut store.Store, k Pkg, c dense.ID[store.TKey]) option.Option[[]Field] {
 	if store.KindOfType(*s, c) == store.KNamed {
 		let r = recOf(*s, k, store.TypeNameText(*s, store.ArgOf(*s, c)))
 		return if r >= 0 && k.Recs[r].Op { option.Some{Value: k.Recs[r].Fields} } else { option.None }
 	}
+	if store.KindOfType(*s, c) == store.KInstance && store.OriginOfType(*s, c).Import == uint32(0) {
+		let args = store.OperandsOf(*s, c)
+		return match genericOpFields(s, k.Parsed, k.Kinds, k.Ext, k.Foreign, k.Ifaces, store.DeclText(*s, int(store.OriginOfType(*s, c).Decl)), args.Len()) {
+		case option.Some{Value: fs}:
+			let mut out = []Field{}
+			for fd in fs {
+				out = out.Append(Field{Name: fd.Name, T: store.TSubst(s, fd.T, args)})
+			}
+			option.Some{Value: out}
+		case option.None:
+			option.None
+		}
+	}
 	let (path, name, targs) = importedRec(*s, k, c)
-	if name == "" || targs.Len() != 0 {
+	if name == "" {
 		return option.None
 	}
 	let di = depOf(k, path)
 	if di < 0 {
 		return option.None
 	}
-	let r = recOf(k.Deps[di].S, k.Deps[di].K, name)
-	if r < 0 || !k.Deps[di].K.Recs[r].Op {
+	let mut ds = k.Deps[di].S
+	let r = recOf(ds, k.Deps[di].K, name)
+	let fields = if targs.Len() == 0 && r >= 0 && k.Deps[di].K.Recs[r].Op {
+		k.Deps[di].K.Recs[r].Fields
+	} else if targs.Len() == 0 {
 		return option.None
+	} else {
+		let dk = k.Deps[di].K
+		match genericOpFields(&ds, dk.Parsed, dk.Kinds, dk.Ext, dk.Foreign, dk.Ifaces, name, targs.Len()) {
+		case option.Some{Value: fs}:
+			fs
+		case option.None:
+			return option.None
+		}
 	}
+	let d = Dep{..k.Deps[di], S: ds}
 	let mut out = []Field{}
-	for fd in k.Deps[di].K.Recs[r].Fields {
-		match port(s, k, k.Deps[di], fd.T) {
+	for fd in fields {
+		match port(s, k, d, fd.T) {
 		case option.Some{Value: t}:
-			out = out.Append(Field{Name: fd.Name, T: t})
+			out = out.Append(Field{Name: fd.Name, T: if targs.Len() == 0 { t } else { store.TSubst(s, t, targs) }})
 		case option.None:
 			return option.None
 		}
