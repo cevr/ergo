@@ -1,0 +1,14 @@
+import github.com/cevr/ergo/modules/sqlite/sqlite
+import scope
+import sql
+
+// ClaimsHost implements Claims over an in-memory SQLite.
+type ClaimsHost {} implements Claims
+
+func CheckHoldOnRealRows(_ ClaimsHost, seed int) string needs go.Foreign {
+	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return "open memory failed" }
+	scope.OnExit() { sqlite.CloseQuietly(db) }
+	with context { sql.DB: db } {
+		holdOnSeed(seed)
+	}
+}

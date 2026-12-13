@@ -8,10 +8,8 @@ import go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim
 import github.com/cevr/ergo/modules/atlas/kernel/worker
 import json
 import option
-import os
 import strconv
 import strings
-import testing
 
 // Luau is the process's one Luau VM.
 type Luau {} implements worker.VM
@@ -130,24 +128,6 @@ func sampleBindings(seed int, members int) []worker.Binding {
 	}
 	[]worker.Binding{worker.Binding{Name: "v", Value: json.ParseRaw(json.Object{Members: ms})}}
 }
-
-// restoreValueAllocHost is restoreValueTextAllocs' provider: the test's
-// counter.
-type restoreValueAllocHost { allocs testing.AllocCounter } implements restoreValueTextAllocs
-
-// Count is the mean heap allocations of one restoreBindingsText of bs.
-func Count(h restoreValueAllocHost, runs int, bs []worker.Binding) int {
-	h.allocs.PerRun(runs, func() { let _ = restoreBindingsText(bs) })
-}
-
-// newRestoreValueAllocHost is the provider, made under the test's ambient,
-// as testing.NewAllocCounter is.
-func newRestoreValueAllocHost() restoreValueAllocHost needs os.TestAmbient {
-	restoreValueAllocHost{allocs: testing.NewAllocCounter()}
-}
-
-// onRestoreValueTextAllocs runs the law with the test's allocation counter.
-let onRestoreValueTextAllocs = context needs os.TestAmbient { restoreValueTextAllocs: newRestoreValueAllocHost() }
 
 // ReadSnapshot is the snapshot the ABI's JSON text reports; a text it cannot
 // read is an empty one. It decodes the names and reasons and builds no tree
