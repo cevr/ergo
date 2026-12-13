@@ -38,6 +38,35 @@ func NewAllocCounter() AllocCounter needs os.TestAmbient { AllocCounter{folder: 
 
 let measured = context needs os.TestAmbient { Allocs: NewAllocCounter() }
 
+// allocProbe reads what a counter made now carries beside the test's own
+// folder: both os.TestFolder, so a counter made without the test's ambient
+// carries "" and the two differ (rows.md, Test's ambient).
+type allocProbe {
+	carried() string,
+	folder() string,
+}
+
+type allocFolders { carried string, folder string } implements allocProbe
+
+func carried(v allocFolders) string { v.carried }
+
+func folder(v allocFolders) string { v.folder }
+
+func probeAllocFolders() allocFolders needs os.TestAmbient {
+	allocFolders{carried: NewAllocCounter().folder, folder: os.TestFolder()}
+}
+
+let onAllocCounter = context needs os.TestAmbient { allocProbe: probeAllocFolders() }
+
+// AllocCounterCarriesTheTestFolder: the counter a test makes carries the
+// test's folder, because only the test's ambient makes one; a counter made
+// without it would carry "" (rows.md, Test's ambient).
+test AllocCounterCarriesTheTestFolder {
+	with onAllocCounter {
+		assert allocProbe.carried() == allocProbe.folder()
+	}
+}
+
 func PerRun(c AllocCounter, runs int, f func()) int { allocsPerRun(runs, f) }
 
 extern go github.com/cevr/ergo/runtime/v1.AllocsPerRun func allocsPerRun(runs int, f func()) int
