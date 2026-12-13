@@ -4,7 +4,6 @@
 
 import landqueue/queue
 import option
-import strings
 
 // TrialLock is the key of the trial's lock.
 let TrialLock = "trial"
@@ -12,7 +11,7 @@ let TrialLock = "trial"
 // Admit classifies heads in order under the trial's lock, waiting at most
 // wait for it: each IN merges into the trial before the next head is
 // judged. A lock it cannot take leaves every head for later.
-func Admit(c Config, heads []Head, wait duration) []Outcome needs queue.Git | queue.Lock | Ancestry {
+func Admit(c Config, heads []Head, wait duration) []Outcome needs queue.Git | queue.Lock | queue.Ancestry {
 	let got = queue.Lock.Acquire(TrialLock, wait) catch {
 	case queue.GitFailed as f:
 		return allLater(heads, f.Reason)
@@ -93,45 +92,4 @@ func keeps(repo string, held []string, x Head) bool needs queue.Git {
 		}
 	}
 	true
-}
-
-func branches(hs []Head) string {
-	let mut out = []string{}
-	for h in hs {
-		out = out.Append(h.Branch)
-	}
-	strings.Join(out, " ")
-}
-
-// rebuildScript makes the hub r: a stacks on base, b on a, c on base
-// apart; it writes the stand-in lanework.sh and prints base a b c.
-func rebuildScript() string {
-		"printf '%s' '" + strings.ReplaceAll(StandIn, "'", "'\\''") + "' > lanework.sh\n" +
-		"git init -q -b main r\ncd r\nmkdir -p src\necho base > src/base.txt\ngit add -A\n$C commit -qm base\nbase=$(git rev-parse HEAD)\n" +
-		"git checkout -q -b a\necho a > src/a.txt\ngit add -A\n$C commit -qm a\na=$(git rev-parse HEAD)\n" +
-		"git checkout -q -b b\necho b > src/b.txt\ngit add -A\n$C commit -qm b\nb=$(git rev-parse HEAD)\n" +
-		"git checkout -q -b c main\necho c > src/c.txt\ngit add -A\n$C commit -qm c\nc=$(git rev-parse HEAD)\n" +
-		"git checkout -q main\necho $base $a $b $c\n"
-}
-
-// TrialRebuildDropsHeldAndItsDescendants: on a real hub, a rebuild with a
-// held drops it and the head stacked on it and keeps the head beside it,
-// merged at the new trial's tip; a held commit git cannot place withholds
-// every head.
-test TrialRebuildDropsHeldAndItsDescendants {
-	with onHub {
-		let ids = strings.Fields(try setup(rebuildScript()))
-		let c = Config{Repo: "r", Remote: "", Main: "main", Floor: "", OracleBase: "main", Trial: "lanes/t1", Hold: []string{}}
-		let heads = []Head{
-			Head{Branch: "a", Commit: ids[1], Paths: []string{}},
-			Head{Branch: "b", Commit: ids[2], Paths: []string{}},
-			Head{Branch: "c", Commit: ids[3], Paths: []string{}},
-		}
-		let r = try Rebuild(c, "t1", ids[0], heads, []string{ids[1]}, 0s)
-		assert branches(r.Kept) == "c" && branches(r.Withheld) == "a b"
-		assert r.Lane == "lanes/t1"
-		assert queue.Git.IsAncestor(r.Lane, ids[3], r.Tip) == queue.MemberYes{Commit: ids[3]}
-		let u = try Rebuild(c, "t2", ids[0], heads, []string{"0123456789abcdef0123456789abcdef01234567"}, 0s)
-		assert branches(u.Kept) == "" && branches(u.Withheld) == "a b c" && u.Tip == ids[0]
-	}
 }

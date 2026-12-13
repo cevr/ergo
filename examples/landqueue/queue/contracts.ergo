@@ -76,6 +76,26 @@ type Git {
 	},
 }
 
+// Ancestry is the merge base git computes for two commits.
+type Ancestry {
+	// MergeBase is the best common ancestor of a and b in repo.
+	MergeBase(repo string, a string, b string) string fails GitFailed,
+
+	// MergeBaseIsAFixedPoint: the merge base of a and b is its own merge
+	// base with a, which holds it.
+	law MergeBaseIsAFixedPoint(repo string, a string, b string) {
+		let m = MergeBase(repo, a, b) catch {
+		case GitFailed:
+			return true
+		}
+		let again = MergeBase(repo, m, a) catch {
+		case GitFailed:
+			return false
+		}
+		again == m
+	},
+}
+
 // Lanes is the queue's copy-on-write workspaces (lanework, work).
 type Lanes {
 	// Create makes a workspace at base.
