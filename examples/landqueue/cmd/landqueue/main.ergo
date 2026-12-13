@@ -1,0 +1,24 @@
+// landqueue is the batch merge queue as an Ergo program: intake into a
+// rolling trial, two-wide verification batches, a one-wide landing, a
+// hold, a stop and restart, and two post-landing watchers, under the laws
+// of package queue and the model in testdata/tla/LandQueue.tla.
+//
+//	landqueue status
+//
+// This is the spec unit: the queue's decisions are stubs and status
+// prints that no queue runs yet. This binary is the only place that
+// chooses the providers, once the units behind it write them.
+
+import io
+import os
+
+// Usage is the text of a usage failure.
+let Usage = "usage: landqueue status"
+
+func main() fails os.Exit needs io.Console | os.Ambient {
+	let args = os.NewHost().Args()
+	if args.Len() != 1 || args[0] != "status" {
+		return os.Exit{Code: 2, Message: Usage}
+	}
+	io.Console.Println("landqueue: spec only; no queue runs yet")
+}
