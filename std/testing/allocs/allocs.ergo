@@ -1,0 +1,89 @@
+// Package allocs counts heap allocations (MX-P3 F6), the one home of the
+// counter: std testing re-exports it (testing.Allocs, testing.AllocCounter,
+// testing.NewAllocCounter), and std slices and std json, which std testing
+// imports, count through it directly. It imports nothing, so any std
+// package may count with it.
+//
+// A law that says a step allocates nothing ("0 allocations per steady
+// event") reads the heap's counters, which are the host's: so only the
+// test's ambient makes the counter (TestAmbient; docs/spec/rows.md, Test's
+// ambient), as it makes the confined file system, and a law over it runs
+// under a context that states it:
+//
+//	let counted = context needs TestAmbient { allocs.Allocs: allocs.New() }
+//
+// The count is Go's testing.AllocsPerRun's (runtime/v1 allocs.go): the
+// integer mean of the heap allocations of one call, over runs calls after
+// a warm-up call, with GOMAXPROCS 1. It is the process's count, so another
+// task that allocates while it counts counts too: a law counts a step that
+// starts no task, and runs no other task meanwhile.
+
+// Allocs counts the heap allocations of a call.
+type Allocs {
+	// PerRun is the mean number of heap allocations of one call of f,
+	// over runs calls after one warm-up call; runs below 1 is a defect.
+	PerRun(runs int, f func()) int,
+
+	// EmptyCallIsZero: a call that does nothing allocates nothing, so the
+	// count holds no allocation of its own.
+	law EmptyCallIsZero() {
+		PerRun(10, func() {}) == 0
+	},
+}
+
+// Counter is the Allocs of the test's ambient. Its field gives this
+// package the construction authority, so only New makes one.
+type Counter { folder string } implements Allocs
+
+// New is the counter of a test. It needs the test's ambient, which only
+// the test runner provides, to a context that states it:
+// `context needs TestAmbient { allocs.Allocs: allocs.New() }`.
+func New() Counter needs TestAmbient { Counter{folder: TestFolder()} }
+
+func PerRun(c Counter, runs int, f func()) int { allocsPerRun(runs, f) }
+
+extern go github.com/cevr/ergo/runtime/v1.AllocsPerRun func allocsPerRun(runs int, f func()) int
+
+let measured = context needs TestAmbient { Allocs: New() }
+
+// made reads what a counter made now carries beside the test's own folder:
+// both TestFolder, so a counter made without the test's ambient carries ""
+// and the two differ (rows.md, Test's ambient).
+type made {
+	carried() string,
+	folder() string,
+
+	// CarriesTheTestFolder: the counter a test makes carries the test's
+	// folder, because only the test's ambient makes one; a counter made
+	// without it would carry "".
+	law CarriesTheTestFolder() {
+		carried() == folder()
+	},
+}
+
+type madeNow { carried string, folder string } implements made
+
+func carried(v madeNow) string { v.carried }
+
+func folder(v madeNow) string { v.folder }
+
+func newMadeNow() madeNow needs TestAmbient { madeNow{carried: New().folder, folder: TestFolder()} }
+
+let onNew = context needs TestAmbient { made: newMadeNow() }
+
+// AllocatingCallIsCounted: a call that appends to a fresh slice of 64
+// elements counts at least one allocation per run, holding PerRun against a
+// body that always answers 0 (which Allocs.EmptyCallIsZero alone admits).
+test AllocatingCallIsCounted {
+	with measured {
+		let mut keep = 0
+		let n = Allocs.PerRun(10, func() {
+			let mut xs = []int{}
+			for i in 0..64 {
+				xs = xs.Append(i)
+			}
+			keep = xs.Len()
+		})
+		assert keep == 64 && n >= 1
+	}
+}

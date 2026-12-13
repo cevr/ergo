@@ -677,7 +677,6 @@ term ScriptResizes	TestTermLaws
 term StripIsTheTable	TestTermLaws
 term StripUndoesPaint	TestTermLaws
 testing AgreesAndChecksTemporal	TestStdTestingModelLawsRun
-testing Allocs.EmptyCallIsZero	TestAllocsLaws
 testing ApiExploreCatchesDroppedFieldAndEarlyCommit	TestStdTestingModelLawsRun
 testing CheckpointsStopAtFirstDivergingStep	TestStdShadowLawsRun
 testing CohortCompareFiltersStrictlyByRequiredTags	TestStdShadowLawsRun
@@ -704,6 +703,7 @@ testing StoryStepsBeforeStage	TestStdTestingModelLawsRun
 testing WireRoundTripAndUnknownFieldLaws	TestStdTestingModelLawsRun
 testing WorldSharesEachPair	TestStdLawsRun
 testing WorldsAreFresh	TestStdLawsRun
+testing/allocs Allocs.EmptyCallIsZero	TestAllocsLaws
 time Clock.ElapsedIsNowSub	TestTimeLaws
 time Clock.NowNeverFalls	TestTimeLaws
 timeout AfterKeepsWhatTheBodyTook	TestStdLawsRun
