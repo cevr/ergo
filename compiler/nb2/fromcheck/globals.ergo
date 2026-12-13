@@ -201,7 +201,7 @@ func initFuncs(pb mut Pb) []int fails Refused {
 		try drain(pb)
 		s = s + 1
 	}
-	let order = initOrder(pb, inits)
+	let order = try initOrder(pb, inits)
 	let mut fb = try newFb(pb, pb.gdecls[0].pkg, pb.gdecls[0].file, []int{}, 0)
 	for k in order {
 		let d = newLocal(&fb, pb.gtypes[k])
@@ -217,11 +217,11 @@ func initFuncs(pb mut Pb) []int fails Refused {
 // initOrder is the slots in the order their initializers run: repeatedly
 // the first slot in package and declaration order whose reads are all
 // done.
-func initOrder(pb mut Pb, inits []int) []int {
+func initOrder(pb mut Pb, inits []int) []int fails Refused {
 	let n = inits.Len()
 	let mut reads = [][]int{}
 	for k in 0..n {
-		reads = reads.Append(globalsRead(pb, inits[k]))
+		reads = reads.Append(try globalsRead(pb, inits[k]))
 	}
 	let mut byDecl = []int{}
 	for k in 0..n {
@@ -288,8 +288,9 @@ func declBefore(a letDecl, b letDecl) bool {
 // globalsRead is the slots function fi reads, itself or through the
 // functions it calls, names or makes a closure of (a func literal's body
 // is its own function, which Go's initialization order follows as the
-// literal's references).
-func globalsRead(pb mut Pb, fi int) []int {
+// literal's references). A placeholder reference to a provider's
+// function (slotFunc) is followed as the function it stands for.
+func globalsRead(pb mut Pb, fi int) []int fails Refused {
 	let mut seen = Map[int, bool]{}
 	let mut stack = []int{fi}
 	let mut out = []int{}
@@ -306,10 +307,28 @@ func globalsRead(pb mut Pb, fi int) []int {
 				got = got.Put(i.A, true)
 				out = out.Append(i.A)
 			}
-			if i.Op == mir.OCall || i.Op == mir.OFuncRef || i.Op == mir.OClosure {
+			if i.Op == mir.OFuncRef && i.A <= -2 {
+				match try slotFunc(pb, i.A) {
+				case option.Some as g:
+					stack = stack.Append(g.Value)
+				case option.None:
+				}
+			} else if i.Op == mir.OCall || i.Op == mir.OFuncRef || i.Op == mir.OClosure {
 				stack = stack.Append(i.A)
 			}
 		}
 	}
 	out
+}
+
+// slotFunc is the function a placeholder reference stands for: a, an
+// OFuncRef's A of -2 - a slot's index (slotRef), is the slot's provider
+// function once a call names its operation, else none (no code can call
+// it, and dropUncalled drops the reference).
+func slotFunc(pb mut Pb, a int) option.Option[int] fails Refused {
+	let s = pb.slots[-2-a]
+	if pb.called.Get(s.op) == option.None {
+		return option.None
+	}
+	option.Some{try funcRef(pb, s.pkg, s.fn, []int{})}
 }

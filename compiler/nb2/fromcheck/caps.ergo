@@ -1408,11 +1408,11 @@ func dropUncalled(pb mut Pb) fails Refused {
 		let mut code = []mir.Ins{}
 		for i in f.Code {
 			if i.Op == mir.OFuncRef && i.A <= -2 {
-				let s = pb.slots[-2-i.A]
-				if pb.called.Get(s.op) == option.None {
-					continue
+				match try slotFunc(pb, i.A) {
+				case option.Some as g:
+					code = code.Append(mir.Ins{..i, A: g.Value})
+				case option.None:
 				}
-				code = code.Append(mir.Ins{..i, A: try funcRef(pb, s.pkg, s.fn, []int{})})
 				continue
 			}
 			if i.Op == mir.OIfaceMake {
