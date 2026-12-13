@@ -469,8 +469,8 @@ func TestNormalizeDelegatedKillerUnderContext(t *testing.T) {
 
 // TestErgoHandoffGroupsByPackageAndKillerSuite checks that delegated
 // rows go to ergo test --mutants grouped by mutated package and killer
-// suites, in first-seen order, each named group targeting its package's
-// folder and a reach-only group the ledger's folder. It alone catches
+// suites, in the order each is first seen, each named group targeting
+// its package's folder and a group only reach judges the ledger's folder. It alone catches
 // mutants-handoff-groups-by-suite (chunks cut in raw ledger order),
 // mutants-handoff-groups-target (every chunk targets the ledger's
 // folder) and mutants-handoff-groups-nested (a package with a ledger of

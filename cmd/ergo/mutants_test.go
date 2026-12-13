@@ -405,7 +405,7 @@ func TestMutantsRunnerCLIErrors(t *testing.T) {
 // its own, a row that survives its named killer none beyond the
 // killer's, and a discovery row the ledger's folder and only the
 // packages selected rows name. It alone catches the mutants
-// mutants-narrow-index-holds-gap (a gap row widens to the folder),
+// mutants-narrow-index-holds (a gap row widens to the folder),
 // mutants-narrow-index-holds-survivor (a named survivor widens) and
 // mutants-narrow-index-holds-selected (the wide index reads unselected
 // rows). A Go test because the runner under test is cmd/ergo's Go code
