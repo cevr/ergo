@@ -958,6 +958,16 @@
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
     },
     {
+      "name": "cmd-ergo-work-runs-still-a-stub",
+      "origin": "wf10 SELFHOST-WORK-RUNS-THE-WORK-PROGRAM",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"work\" {\n",
+      "to": "\tif first == \"workx\" {\n",
+      "rule": "ergo work runs the work program beside the executable or on PATH with the arguments and its status; with the route renamed it falls to the stub hook, which answers pending backend cutover (exit 2) instead.",
+      "killers": ["compiler/cmd/ergo:law:WorkRunsTheWorkProgramWithItsStatus"]
+    },
+    {
       "name": "cmd-ergo-mutants-exe-ignores-exe",
       "origin": "wf10 GOFREE-MUTANTS-RUN-THE-RUNNING-EXECUTABLE",
       "file": "compiler/cmd/ergo/mutants_cmd.ergo",
