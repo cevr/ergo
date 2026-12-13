@@ -73,6 +73,11 @@ func Push(r Remote, remote string, old string, new string) fails queue.PushRefus
 // on a real push.
 let onBare = context needs os.TestAmbient { queue.Remote: bareOf(hostRun()) }
 
+// onClone is queue.Remote run in the clone rc of onBare: a remote name a
+// law draws is no remote of rc, so its law sees git's failure as
+// GitFailed and moves nothing.
+let onClone = context needs os.TestAmbient { queue.Remote: bareOf(hostRun()).r }
+
 // bare is a Remote that reads every remote name as path.
 type bare { r Remote, path string } implements queue.Remote
 
