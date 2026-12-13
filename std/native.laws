@@ -69,6 +69,7 @@ github.com/cevr/ergo/runtime/v1.FilepathExt	filepath.AgreesWithGo
 github.com/cevr/ergo/runtime/v1.FilepathRel	filepath.AgreesWithGo
 path/filepath.Match	filepath.MatchAgreesWithGo
 crypto/sha256.Sum256	sha256.SumAgreesWithGo
+crypto/sha512.Sum512	sha512.SumAgreesWithGo
 strings.SplitN	strings.SplitAgreesWithGo
 strings.Fields	strings.SplitAgreesWithGo
 strings.TrimSpace	strings.TrimAgreesWithGo
