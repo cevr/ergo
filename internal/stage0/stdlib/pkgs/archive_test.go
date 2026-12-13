@@ -494,7 +494,7 @@ func withoutHardLinks(es []archEntry) []archEntry {
 // It alone catches the mutants of the interchange route, which no Ergo law
 // states: a tar or zip entry Ergo writes that Go cannot read back (a name or
 // prefix Ergo cuts wrong, a zip record Go refuses), and a header Go writes
-// that Ergo misreads (a pax record or a GNU long-name record that Ergo drops
+// that Ergo misreads (a pax record or a GNU record of a long name that Ergo drops
 // or attaches to the wrong entry).
 func TestStdArchiveAgreesWithGo(t *testing.T) {
 	exe := buildArchiveOracle(t)
