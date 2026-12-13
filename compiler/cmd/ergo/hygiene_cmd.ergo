@@ -7,6 +7,7 @@
 // exits 1; a bad flag or a folder that is no repository root exits 2.
 
 import compiler/hygiene
+import exec
 import filepath
 import fs
 import fstest
@@ -25,11 +26,11 @@ func VerifyHygieneHelp() string {
 }
 
 // RunVerifyHygiene runs `ergo verify hygiene` against the ambient host.
-func RunVerifyHygiene(args []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr {
+func RunVerifyHygiene(args []string, workDir string) int needs exec.Runner | fs.Files | io.Stdout | io.Stderr {
 	runVerifyHygiene(args, workDir)
 }
 
-func runVerifyHygiene(args []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr {
+func runVerifyHygiene(args []string, workDir string) int needs exec.Runner | fs.Files | io.Stdout | io.Stderr {
 	let mut root = ""
 	let mut rootSet = false
 	let mut wantRoot = false
@@ -232,7 +233,7 @@ func hygieneTriple(a option.Option[string], b option.Option[string], c option.Op
 // root and returns their findings, each in its rule's words. The second
 // value names a repository file the run could not read ("" when the run
 // judged the checkout).
-func CheckRepoHygiene(root string) ([]string, string) needs fs.Files {
+func CheckRepoHygiene(root string) ([]string, string) needs exec.Runner | fs.Files {
 	let (specNames, specTexts, failure) = hygieneSpecFiles(root)
 	if failure != "" {
 		return ([]string{}, failure)
@@ -330,6 +331,25 @@ func CheckRepoHygiene(root string) ([]string, string) needs fs.Files {
 		hygieneAppendAll(&findings, hygiene.Nb2StdTypeFindings(name, hygieneRead(hygieneAt(root, name)), stdTypes))
 	}
 
+	let trackedCmd = exec.New("git", []string{"--no-optional-locks", "ls-files", "*.go"}).WithDir(root)
+	let trackedRes = exec.Runner.Run(trackedCmd) catch {
+	case exec.NotFound as nf:
+		return ([]string{}, "cannot list tracked .go files under " + root + ": " + nf.Name + " not found")
+	case exec.Denied as dn:
+		return ([]string{}, "cannot list tracked .go files under " + root + ": " + dn.Name + " permission denied")
+	case exec.Failed as ff:
+		return ([]string{}, "cannot list tracked .go files under " + root + ": " + ff.Name + ": " + ff.Reason)
+	}
+	if trackedRes.Status != 0 {
+		return ([]string{}, "cannot list tracked .go files under " + root + ": git ls-files exited " + strconv.Itoa(trackedRes.Status))
+	}
+	let mut tracked = []string{}
+	for line in strings.Split(trackedRes.Stdout, "\n") {
+		if line != "" {
+			tracked = tracked.Append(line)
+		}
+	}
+	hygieneAppendAll(&findings, hygiene.GoLeftFindings(tracked, hygieneRead(hygieneAt(root, "compiler/hygiene/testdata/go-left.txt")), hygieneRead(hygieneAt(root, "compiler/hygiene/testdata/go-frozen.txt"))))
 	hygieneAppendAll(&findings, hygiene.StdBootstrapHygieneFindings(root))
 
 	(findings, "")
@@ -363,13 +383,23 @@ func hygieneSpecFiles(root string) ([]string, []string, string) needs fs.Files {
 	(names, texts, "")
 }
 
+// hygieneGitScript is the runner a fixture run sees: git ls-files
+// succeeds with no tracked .go file, so the go-left rule judges only
+// the rows a fixture plants.
+func hygieneGitScript() exec.Script {
+	let mut results = Map[string, exec.Result]{}
+	results = results.Put(exec.Key(exec.New("git", []string{"--no-optional-locks", "ls-files", "*.go"})), exec.Result{Status: 0, Stdout: "", Stderr: ""})
+	exec.Script{Results: results}
+}
+
 // hygieneRun is one `ergo verify hygiene` run over mem.
 func hygieneRun(mem fstest.Memory, args []string, workDir string) (int, string) {
 	let rec = io.NewRecorder()
 	let code = with context {
-		fs.Files:  mem,
-		io.Stdout: rec,
-		io.Stderr: rec,
+		exec.Runner: hygieneGitScript(),
+		fs.Files:    mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
 	} {
 		runVerifyHygiene(args, workDir)
 	}
@@ -389,7 +419,7 @@ func hygienePut(mem fstest.Memory, path string, text string, ok mut bool) {
 	}
 }
 
-// hygieneFixture is a checkout the twelve rule families judge clean: every
+// hygieneFixture is a checkout the thirteen rule families judge clean: every
 // file a rule reads is there, holding nothing a rule reports.
 func hygieneFixture(ok mut bool) fstest.Memory {
 	let mem = fstest.NewMemory()
@@ -401,6 +431,8 @@ func hygieneFixture(ok mut bool) fstest.Memory {
 	hygienePut(mem, "/repo/internal/residue/testdata/spec-history-allow.txt", "# files whose rule paragraphs still carry history\n", ok)
 	hygienePut(mem, "/repo/internal/residue/testdata/spec-names-allow.txt", "# files that still use a retired name\n", ok)
 	hygienePut(mem, "/repo/internal/residue/testdata/rift-allow.txt", "# files that measure Rift against work\n", ok)
+	hygienePut(mem, "/repo/compiler/hygiene/testdata/go-left.txt", "# every tracked .go file named by one row\n", ok)
+	hygienePut(mem, "/repo/compiler/hygiene/testdata/go-frozen.txt", "# the files of the frozen folders\n", ok)
 	hygienePut(mem, "/repo/scripts/clean.sh", "#!/bin/sh\necho ok\n", ok)
 	// The merge-driver table: work's classes, its settings, and the header
 	// .gitattributes carries.
@@ -559,6 +591,13 @@ law VerifyHygieneMatchesRulesAndPassesRepo(seed int) {
 	assert nb2Code == 1
 	assert strings.Contains(nb2Out, "compiler/nb2/emit/emit.ergo:1: names the std type \"strings.Builder\"")
 
+	// Every tracked .go file is named by one go-left row: a row the
+	// scripted tracked list does not hold is stale.
+	let (goLeftMem, goLeftOK) = hygienePlanted("/repo/compiler/hygiene/testdata/go-left.txt", "scripts/ tool U1 -- a reason\n")
+	assert goLeftOK
+	let (goLeftCode, goLeftOut) = hygieneRun(goLeftMem, []string{"--root", "/repo"}, "/repo")
+	assert goLeftCode == 1
+	assert strings.Contains(goLeftOut, "row scripts/ matches no tracked .go file")
 	// std's bootstrap layers hold: core imports option, never collections.
 	let mut stdOK = true
 	let coreMem = hygieneFixture(&stdOK)

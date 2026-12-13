@@ -269,6 +269,14 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 	let e = try drainEntry(&pb, try funcRef(&pb, at, fi, []int{}))
 	let inits = try initFuncs(&pb)
 	try dropUncalled(&pb)
+	finishProgram(&pb, e, inits)
+}
+
+// finishProgram is the program pb lowered, entered at e after inits: every
+// route (Program, ProgramOn, EquationProgramOn) ends here, so the exit
+// frames scope.OnExit needs (exitFrames) bracket a law's program as they
+// do a binary's.
+func finishProgram(pb mut Pb, e int, inits []int) mir.Program {
 	mir.Program{Types: pb.tab, Funcs: exitFrames(pb.funcs), Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
 }
 
@@ -346,7 +354,7 @@ func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
 	}
 	pb.follow = savedFollow
 	pb.lazy = savedLazy
-	mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
+	finishProgram(pb, e, inits)
 }
 
 // drain lowers the functions still to lower.

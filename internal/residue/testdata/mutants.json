@@ -32,6 +32,16 @@
       "anchor": {"tests": ["internal/residue:TestSpecStatusRules"]}
     },
     {
+      "name": "spec1a-construct-witness-unchecked",
+      "origin": "wf10 SPEC-DIET-README-AND-DIAGNOSTICS-RESTATEMENTS",
+      "file": "internal/residue/spec_status.go",
+      "from": "\t\tproblems = append(problems, witnessProblems(where, c.Status, c.Witnesses, exists)...)",
+      "to": "\t\t_ = where",
+      "rule": "A construct's status is checked against its witness tests though no table renders it: a designed part cannot name a witness.",
+      "killers": ["internal/residue:TestSpecStatusRules"],
+      "anchor": {"tests": ["internal/residue:TestSpecStatusRules"]}
+    },
+    {
       "name": "spec1a-fenced-word-flagged",
       "origin": "wf10 lang-2 SPEC1a",
       "file": "internal/residue/spec_text.go",

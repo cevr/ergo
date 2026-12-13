@@ -1,9 +1,15 @@
 #include "ergo_rt.h"
 #include "ergo_sysno.h"
 
-#if !defined(__linux__) || (!defined(__x86_64__) && !defined(__aarch64__))
+#if defined(__APPLE__)
+/* The Darwin arm is ergo_sys_darwin.c, over libSystem: this file is
+   empty there, so a build may list both (the Makefile's SRCS and
+   FREE_SRCS do). */
+#elif !defined(__linux__) || (!defined(__x86_64__) && !defined(__aarch64__))
 #error "ergo_sys: the system layer makes amd64 or arm64 Linux system calls; this target is not supported yet"
 #endif
+
+#if !defined(__APPLE__)
 
 enum {
     AT_FDCWD = -100,
@@ -104,3 +110,5 @@ int64_t ergo_sys_futex_wait(_Atomic uint32_t *addr, uint32_t expected) {
 int64_t ergo_sys_futex_wake(_Atomic uint32_t *addr, uint32_t count) {
     return ergo_sys_call6(ERGO_NR_FUTEX, (int64_t)(uintptr_t)addr, FUTEX_WAKE_PRIVATE, count, 0, 0, 0);
 }
+
+#endif /* !__APPLE__ */

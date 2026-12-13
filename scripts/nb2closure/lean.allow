@@ -12,7 +12,8 @@
 #   the bytecode evaluator (compiler/eval) and its test runner
 #   (compiler/testexec, which pulls compiler/eval and std crc32), the
 #   linter, the mutant runner, and every module package ("deny modules").
-#   The -k filter's regex lives in compiler/testplan for that reason.
+#   The -k filter's regex is std regex's run-time door for that reason
+#   (compiler/testplan adapts it; std regex holds no "import go").
 # - std packages: only those a "std P" line lists.
 #
 # "std P" allows std package P; "go SITE" would allow one compiler import go
@@ -46,6 +47,7 @@ std math
 std option
 std os
 std queue
+std regex
 std scope
 std sha256
 std slices

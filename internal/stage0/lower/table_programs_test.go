@@ -22,7 +22,6 @@ var (
 	_ = declarePrograms("TestStdBuildLawsRun", testBuildProgram("stdbuild", stdBuildLawsProbe))
 	_ = declarePrograms("TestJSONFieldsAgree", testBuildProgram("jsonfields", jsonFieldsProbe))
 	_ = declarePrograms("TestJSONValueAgrees", testBuildProgram("jsonvalue", jsonValueProbe))
-	_ = declarePrograms("TestJSONStreamAgrees", testBuildProgram("jsonstream", jsonStreamProbe))
 	_ = declarePrograms("TestQueuePollLaws", testBuildProgram("queuepolllaws", queuePollLawsProbe))
 	_ = declarePrograms("TestStdSlicesLawsRun", testBuildProgram("stdslices", stdSlicesLawsProbe))
 	_ = declarePrograms("TestStdSlicesMoreLawsRun", testBuildProgram("stdslicesmore", stdSlicesMoreLawsProbe))

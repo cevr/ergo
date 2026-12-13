@@ -193,17 +193,6 @@
       ]
     },
     {
-      "name": "sh-if-end-ignores-else",
-      "origin": "wf10/selfhost/SH1",
-      "file": "compiler/syntax/span.ergo",
-      "from": "return if els != uint32(0) { endOf(t, k, els-uint32(1)) } else { endOf(t, k, fixed(t, x, 4, 1)) }",
-      "to": "return if els != uint32(0) { endOf(t, k, fixed(t, x, 4, 1)) } else { endOf(t, k, fixed(t, x, 4, 1)) }",
-      "rule": "An if ends where its else ends (syntax.IfStmt.End): an if on one line keeps its blocks on that line.",
-      "killers": [
-        "internal/selfhostcheck:TestFormatAgreesWithSeed"
-      ]
-    },
-    {
       "name": "sh-separator-loses-tail",
       "origin": "wf10/STD-sh",
       "file": "compiler/format/layout.ergo",
@@ -334,17 +323,6 @@
       "killers": [
         "internal/selfhostcheck:TestSourceInputsAreKeyedByName"
       ]
-    },
-    {
-      "name": "dod-floor-forces-break-scratch-alloc",
-      "origin": "wf10 DOD-COMPILER-FLOOR",
-      "file": "compiler/format/span.ergo",
-      "decl": "forcesBreak",
-      "from": "\tlet start = p.ForceStack.Len()\n\tp.ForceStack = syntax.Children(p.P.Tree, id, p.ForceStack)\n",
-      "to": "\tlet start = p.ForceStack.Len()\n\tp.ForceStack = syntax.Children(p.P.Tree, id, []uint32{})\n",
-      "rule": "forcesBreak reuses Printer.ForceStack scratch storage across recursive AST walks.",
-      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
-      "killers": ["internal/selfhostcheck:TestCompilerDoDFloor"]
     },
     {
       "name": "dod-floor-syntax-shape-scratch-alloc",

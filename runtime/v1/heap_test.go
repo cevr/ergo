@@ -56,15 +56,17 @@ func TestHeapFloorRaisesTheGoal(t *testing.T) {
 
 // TestHeapFloorIsReleased: the hook the pacer runs when a program sets its
 // own percent (rt.OwnPace) is the heap floor's release: it leaves no
-// ballast, and after a collection the collector's own goal is back under
-// the floor. It reads the goal from runtime/metrics: a count, not a time.
+// ballast, and after a collection the live heap has fallen by the floor, so
+// the collector keeps Go's own goal again rather than the floor's. It reads
+// the live heap from runtime/metrics: a count, not a time. Earlier tests in
+// this package leave a ballast in the package's slice; the test drops it and
+// measures the drop the release makes, not an absolute goal, so a live heap
+// that other tests hold cannot stand in for the floor.
 //
 // Mutants it kills (testdata/mutants.json): gx7-floor-release-keeps-the-ballast
 // (the release keeps the ballast live), gx7-own-pace-not-wired (the pacer's
 // stop releases nothing).
 func TestHeapFloorIsReleased(t *testing.T) {
-	saved := ballast
-	defer func() { ballast = saved }()
 	ballast = nil
 	if !heapFloor(func(string) string { return "" }) {
 		t.Fatal("no policy in the environment: no heap floor installed")
@@ -72,15 +74,28 @@ func TestHeapFloorIsReleased(t *testing.T) {
 	if rt.OwnPace == nil {
 		t.Fatal("the pacer's stop releases nothing: rt.OwnPace is not set")
 	}
+	live := func() uint64 {
+		s := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
+		metrics.Read(s)
+		return s[0].Value.Uint64()
+	}
+	runtime.GC()
+	withFloor := live()
 	rt.OwnPace()
 	rt.OwnPace()
 	if ballast != nil {
 		t.Fatal("the pacer's stop keeps the ballast")
 	}
 	runtime.GC()
+	released := live()
+	if released > withFloor || withFloor-released < heapFloorBytes/2 {
+		t.Fatalf("live heap %d bytes with the floor, %d after its release: want it to fall by the floor's %d", withFloor, released, heapFloorBytes)
+	}
+	// Go's own goal is about twice the live heap; a pacer percent left in
+	// force would keep it far above that.
 	goal := []metrics.Sample{{Name: "/gc/heap/goal:bytes"}}
 	metrics.Read(goal)
-	if got := goal[0].Value.Uint64(); got >= heapFloorBytes {
-		t.Fatalf("heap goal after the release and a collection: %d bytes, want under the floor's %d", got, heapFloorBytes)
+	if got := goal[0].Value.Uint64(); got >= 3*released+heapFloorBytes {
+		t.Fatalf("heap goal after the release and a collection: %d bytes, want Go's own for the %d live bytes", got, released)
 	}
 }

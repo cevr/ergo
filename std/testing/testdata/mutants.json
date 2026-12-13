@@ -309,6 +309,27 @@
       "rule": "rows.md Test's ambient (F6): the allocation counter reads the host's heap counters, so only the test's ambient makes it; a main that makes one is S102.",
       "anchor": {"tests": ["std/testing:AllocCounterCarriesTheTestFolder"]},
       "killers": ["std/testing:AllocCounterCarriesTheTestFolder"]
+    },
+    {
+      "name": "testing-allocs-always-zero",
+      "origin": "wf10 STD-TESTING-ALLOCS-PER-RUN-HAS-A-NATIVE-ROW r1",
+      "file": "std/testing/allocs.ergo",
+      "decl": "PerRun",
+      "from": "func PerRun(c AllocCounter, runs int, f func()) int { allocsPerRun(runs, f) }",
+      "to": "func PerRun(c AllocCounter, runs int, f func()) int { 0 }",
+      "rule": "testing.Allocs.PerRun counts allocations (not a constant 0, which Allocs.EmptyCallIsZero alone would admit).",
+      "anchor": {"tests": ["std/testing:AllocatingCallIsCounted"]},
+      "killers": ["std/testing:AllocatingCallIsCounted"]
+    },
+    {
+      "name": "testing-hooks-have-point-keeps-the-armed-list",
+      "origin": "wf10 STD-TESTING-HOOKS-HAVE-ERGO-ROWS r1",
+      "file": "std/testing/hooknative.ergo",
+      "decl": "pointBody",
+      "from": "\t\tcase option.Some as fs:\n\t\t\tarmedPoints.Update(func(n int) int { n - 1 })\n\t\t\t(fs.Value, m.Delete(name))",
+      "to": "\t\tcase option.Some as fs:\n\t\t\t(fs.Value, m)",
+      "rule": "Point runs the functions armed at a name once and disarms them: keeping the list leaves every later reach running them again.",
+      "killers": ["std/testing:law:PointRunsWhatWasArmedOnceInOrder"]
     }
   ]
 }

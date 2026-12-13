@@ -299,29 +299,30 @@
       "file": "std/fs/fs.ergo",
       "from": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {\n\ttry hostLink(try at(h, from), try at(h, to))\n",
       "to": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {\n\ttry hostLink(try at(h, to), try at(h, from))\n",
-      "rule": "stdlib.md fs Link (G6): a linker places by a hard link with std fs alone, no trusted Go.",
+      "rule": "stdlib.md fs Link (G6): a linker places by a hard link with std fs alone, no trusted Go. (law linkClauses.LinkMakesOneFile)",
       "killers": [
-        "std/fs:law:LinkMakesOneFile"
+        "std/fs:law:linkClauses.LinkMakesOneFile"
       ],
       "anchor": {
         "tests": [
-          "std/fs:law:LinkMakesOneFile"
+          "std/fs:law:linkClauses.LinkMakesOneFile"
         ]
       }
     },
     {
       "name": "g6-crossdevice-caught-as-failed",
       "origin": "wf10 lawffi G6",
-      "file": "std/fs/fs.ergo",
-      "from": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {\n\ttry hostLink(try at(h, from), try at(h, to))\n",
-      "to": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed {\n\ttry hostLink(try at(h, from), try at(h, to)) catch {\n\tcase CrossDevice as e:\n\t\tfail Failed{Path: e.To, Reason: \"cross device\"}\n\t}\n",
-      "rule": "stdlib.md fs Link (G6): CrossDevice is in Link's row, so a caller tells a second file system from a failure.",
+      "file": "std/fs/hostwrites.ergo",
+      "decl": "linkVia",
+      "from": "\tif e == 18 {\n\t\tfail CrossDevice{From: from, To: to}\n\t}\n",
+      "to": "\tif e == 18 {\n\t\tfail Failed{Path: to, Reason: \"cross device\"}\n\t}\n",
+      "rule": "stdlib.md fs Link (G6): two file systems are CrossDevice, which Link's row lists, so a caller tells a second file system from a failure and never a Failed. (law LinkFailureOfErrno)",
       "killers": [
-        "std/fs:law:LinkMakesOneFile"
+        "std/fs:law:LinkFailureOfErrno"
       ],
       "anchor": {
         "tests": [
-          "std/fs:law:LinkMakesOneFile"
+          "std/fs:law:LinkFailureOfErrno"
         ]
       }
     },
@@ -334,6 +335,90 @@
       "rule": "fs.MapFD checks the descriptor's file against its limit as MapBounded does: one byte over is TooLarge (DescriptorMapsTheFile).",
       "killers": [
         "std/fs/mapped:law:Maps.DescriptorMapsTheFile"
+      ]
+    },
+    {
+      "name": "fs-test-std-unconfined",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/fs/confined.ergo",
+      "decl": "NewTestStd",
+      "from": "\tHost{root: if found == \"\" { TestFolder() } else { found }}\n",
+      "to": "\tHost{root: if found == \"\" { \"\" } else { \"\" }}\n",
+      "rule": "NewTestStd is confined to std's folder: a Host with no root is the unconfined host, which reads \"..\" and every path outside std instead of refusing it with Denied. (law TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
+      ]
+    },
+    {
+      "name": "fs-test-std-marker",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/fs/confined.ergo",
+      "decl": "isStdFolder",
+      "from": "\t\t\treturn fields[1] == \"github.com/cevr/ergo/std\"\n",
+      "to": "\t\t\treturn fields[1] != \"github.com/cevr/ergo/std\"\n",
+      "rule": "A folder is std only when its ergo.mod names std's module; refusing the real std leaves NewTestStd on the case's empty folder, where std's ergo.mod is NotFound. (law TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
+      ]
+    },
+    {
+      "name": "fs-test-std-walks-up",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/fs/confined.ergo",
+      "decl": "testStdAbove",
+      "from": "\t\tlet cand = filepath.Clean(up + \"/std\")\n",
+      "to": "\t\tlet cand = filepath.Clean(src + \"/std\")\n",
+      "rule": "NewTestStd looks for std at and above the source folder the runner named, not only beside it: a package below std's folder (std/fs) finds std. (law TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
+      ]
+    },
+    {
+      "name": "fs2-walk-follows",
+      "origin": "wf10/std/CAP-FS2",
+      "file": "std/fs/trees.ergo",
+      "from": "\t\tlet info = try Files.Lstat(p)\n",
+      "to": "\t\tlet info = try Files.Stat(p)\n",
+      "rule": "fs.Walk lists a symbolic link and does not go through it (Lstat), so a walk ends on a tree with a cycle of links.",
+      "anchor": {
+        "tests": [
+          "std/fs:WalkDoesNotFollowALink"
+        ]
+      },
+      "killers": [
+        "std/fs:WalkDoesNotFollowALink"
+      ]
+    },
+    {
+      "name": "fs2-removeall-reads-first",
+      "origin": "wf10/std/CAP-FS2",
+      "file": "std/fs/trees.ergo",
+      "from": "\tWrites.Remove(path) catch {\n\tcase NotFound:\n\t\treturn\n\tcase Denied as d:\n\t\treturn d\n\tcase Failed as f:\n",
+      "to": "\tlet first = Files.ReadDir(path) catch {\n\tcase NotFound, Denied, Failed:\n\t\t[]string{}\n\t}\n\tfor name in first {\n\t\ttry RemoveAll(filepath.Join([]string{path, name}))\n\t}\n\tWrites.Remove(path) catch {\n\tcase NotFound:\n\t\treturn\n\tcase Denied as d:\n\t\treturn d\n\tcase Failed as f:\n",
+      "rule": "fs.RemoveAll removes a path before it reads it as a directory, so a symbolic link is removed and what it leads to is never touched.",
+      "anchor": {
+        "tests": [
+          "std/fs:RemoveAllKeepsWhatALinkLeadsTo"
+        ]
+      },
+      "killers": [
+        "std/fs:RemoveAllKeepsWhatALinkLeadsTo"
+      ]
+    },
+    {
+      "name": "fs2-walk-push-forward",
+      "origin": "wf10/std/CAP-FS2",
+      "file": "std/fs/trees.ergo",
+      "from": "\t\t\tlet q = filepath.Join([]string{p, names[i]})\n",
+      "to": "\t\t\tlet q = filepath.Join([]string{p, names[len(names)-1-i]})\n",
+      "rule": "fs.Walk visits a directory's entries in ReadDir's order, depth first, as the recursive walk does (law WalkIsTheRecursiveWalk).",
+      "anchor": {
+        "tests": [
+          "std/fstest:law:WalkIsTheRecursiveWalk"
+        ]
+      },
+      "killers": [
+        "std/fstest:law:WalkIsTheRecursiveWalk"
       ]
     }
   ]

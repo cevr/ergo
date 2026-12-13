@@ -24,25 +24,34 @@ import strings
 
 // MutantsOptions captures parsed flags and targets for ergo mutants.
 type MutantsOptions {
-	Paths   []string,
-	Filter  string,
-	Skip    string,
-	List    bool,
-	Derived bool,
-	Strict  bool,
-	Fresh   bool,
-	Json    bool,
-	Jobs    int,
-	Seed    int,
-	States  int,
-	StdDir  string,
-	Help    bool,
-	HelpAll bool,
+	Paths      []string,
+	Filter     string,
+	Skip       string,
+	List       bool,
+	Derived    bool,
+	CheckApply bool,
+	Strict     bool,
+	Fresh      bool,
+	Json       bool,
+	Jobs       int,
+	Seed       int,
+	States     int,
+	StdDir     string,
+	Help       bool,
+	HelpAll    bool,
 }
 
 type mutantsFail {
 	Code    int,
 	Message string,
+}
+
+// checkApplyIssue names one ledger row whose from does not apply exactly once.
+type checkApplyIssue {
+	Ledger string,
+	Row    string,
+	File   string,
+	Why    string,
 }
 
 type loadedMutantPackage {
@@ -73,20 +82,21 @@ func ParseMutantsOptions(args []string) MutantsOptions fails FlagError {
 		}
 	}
 	MutantsOptions{
-		Paths:   u.Paths,
-		Filter:  u.Filter,
-		Skip:    u.Skip,
-		List:    u.List,
-		Derived: u.Derived,
-		Strict:  u.Strict,
-		Fresh:   u.Fresh,
-		Json:    u.Json,
-		Jobs:    u.Jobs,
-		Seed:    u.Seed,
-		States:  u.States,
-		StdDir:  u.StdDir,
-		Help:    u.Help,
-		HelpAll: u.HelpAll,
+		Paths:      u.Paths,
+		Filter:     u.Filter,
+		Skip:       u.Skip,
+		List:       u.List,
+		Derived:    u.Derived,
+		CheckApply: u.CheckApply,
+		Strict:     u.Strict,
+		Fresh:      u.Fresh,
+		Json:       u.Json,
+		Jobs:       u.Jobs,
+		Seed:       u.Seed,
+		States:     u.States,
+		StdDir:     u.StdDir,
+		Help:       u.Help,
+		HelpAll:    u.HelpAll,
 	}
 }
 
@@ -95,10 +105,12 @@ func MutantScratchDir(workDir string, idx int) string {
 	filepath.Join([]string{workDir, ".ergo-mutant-run", "m" + strconv.Itoa(idx)})
 }
 
-// MutantExecCommand builds the runner exec.Command used to judge one mutant against killer.
-func MutantExecCommand(scratchDir string, killer string) exec.Command {
+// MutantExecCommand builds the runner exec.Command used to judge one mutant against killer:
+// the running executable exe when it names one, else an `ergo` on the PATH (an in-process run has none).
+func MutantExecCommand(exe string, scratchDir string, killer string) exec.Command {
 	let filterPat = extractKillerFilter(killer)
-	exec.New("ergo", []string{"test", "--fresh", "-k", filterPat, "."}).WithDir(scratchDir)
+	let program = if exe == "" { "ergo" } else { exe }
+	exec.New(program, []string{"test", "--fresh", "-k", filterPat, "."}).WithDir(scratchDir)
 }
 
 func extractKillerFilter(killer string) string {
@@ -173,6 +185,18 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		emitMutantsError(opts.Json, mf.Message)
 		return mf.Code
 	}
+	if opts.CheckApply {
+		let issues = mutantCheckApply(store.Root, workDir, loadedPkgs, opts.Filter, opts.Skip) catch {
+		case testplan.PatternError as pe:
+			emitMutantsError(opts.Json, "invalid regex for "+pe.Flag+": "+pe.Reason)
+			return 2
+		}
+		emitMutantCheckApply(issues)
+		if issues.Len() > 0 {
+			return 1
+		}
+		return 0
+	}
 	let rawPlan = mutants.BuildExecutionPlan(pkgInputs, oblSpecs, false)
 	let plan = filterExecutionPlan(rawPlan, opts.Filter, opts.Skip) catch {
 	case testplan.PatternError as pe:
@@ -233,7 +257,7 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		return 1
 	}
 
-	let evals = executeMutantPlan(plan, loadedPkgs, workDir, environ) catch {
+	let evals = executeMutantPlan(plan, loadedPkgs, workDir, environ, exe) catch {
 	case mutantsFail as mf:
 		emitMutantsError(opts.Json, mf.Message)
 		return mf.Code
@@ -665,6 +689,79 @@ test DerivedMutantsLoadImportedPackageInputs {
 	assert !droppedReturnedFailure
 }
 
+// mutantCheckApply names every selected ledger row whose edit does not
+// apply exactly once, as scripts/mutants -check-apply does: the anchor
+// decides (Locate), so the mode adds no second matcher, and it stages no
+// scratch and runs no program.
+func mutantCheckApply(root string, workDir string, pkgs []loadedMutantPackage, filter string, skip string) []checkApplyIssue fails testplan.PatternError needs fs.Files {
+	let useFilter = filter != ""
+	let useSkip = skip != ""
+	let filterProg = if useFilter { try testplan.CompileRegex("-k", filter) } else { try testplan.CompileRegex("-k", "") }
+	let skipProg = if useSkip { try testplan.CompileRegex("--skip", skip) } else { try testplan.CompileRegex("--skip", "") }
+	let mut issues = []checkApplyIssue{}
+	for lp in pkgs {
+		let ledgerRel = mutantsFileRel(root, workDir, filepath.Join([]string{lp.PkgDir, "testdata", "mutants.json"}))
+		for r in lp.Ledger.Rows {
+			let hay = lp.PkgRel + ":" + r.Name + " " + r.File + " " + r.Decl + " " + r.Rule
+			if useFilter && !testplan.MatchRegex(filterProg, hay) {
+				continue
+			}
+			if useSkip && testplan.MatchRegex(skipProg, hay) {
+				continue
+			}
+			let why = mutantCheckApplyWhy(root, r)
+			if why != "" {
+				issues = issues.Append(checkApplyIssue{Ledger: ledgerRel, Row: r.Name, File: r.File, Why: why})
+			}
+		}
+	}
+	issues
+}
+
+// mutantCheckApplyWhy names why row's from does not apply exactly once in
+// its file, or `` when it does.
+func mutantCheckApplyWhy(root string, row mutants.MutantRow) string needs fs.Files {
+	let src = fs.Files.ReadFile(filepath.Join([]string{root, row.File})) catch {
+	case fs.NotFound:
+		return "file not found"
+	case fs.Denied:
+		return "file not found (permission denied)"
+	case fs.Failed as ff:
+		return "file not found (" + ff.Reason + ")"
+	}
+	mutantCheckApplyWhyIn(row.File, src, row)
+}
+
+func mutantCheckApplyWhyIn(file string, src string, row mutants.MutantRow) string {
+	let mut why = ""
+	let _ = mutants.Locate(file, src, row.Decl, row.From) catch {
+	case mutants.AnchorError as e:
+		why = match e {
+		case mutants.NotFound:
+			"from not found"
+		case mutants.Ambiguous as a:
+			"from found " + strconv.Itoa(a.Count) + " times"
+		case mutants.MissingDecl as m:
+			"decl " + m.Decl + " not found"
+		case mutants.MultipleDecls as m:
+			"decl " + m.Decl + " ambiguous"
+		case mutants.OutsideDecl as o:
+			"decl " + o.Decl + " does not hold the edit"
+		case mutants.MalformedEdit as m:
+			m.Reason
+		}
+		(0, 0)
+	}
+	why
+}
+
+func emitMutantCheckApply(issues []checkApplyIssue) needs io.Stdout {
+	for iss in issues {
+		io.Stdout.Println(iss.Ledger + "\t" + iss.Row + "\t" + iss.File + "\t" + iss.Why)
+	}
+	io.Stdout.Println("check-apply: " + strconv.Itoa(issues.Len()) + " rows do not apply")
+}
+
 func filterExecutionPlan(plan mutants.ExecutionPlan, filter string, skip string) mutants.ExecutionPlan fails testplan.PatternError {
 	if filter == "" && skip == "" {
 		return plan
@@ -705,6 +802,7 @@ func executeMutantPlan(
 	loadedPkgs []loadedMutantPackage,
 	workDir string,
 	environ []string,
+	exe string,
 ) []mutants.MutantEvaluation fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
 	let _ = environ
 	let mut pkgByRel = Map[string, int]{}
@@ -751,6 +849,7 @@ func executeMutantPlan(
 						row.Refused != "",
 						lp,
 						workDir,
+						exe,
 					)
 					evalOpt = option.Some[mutants.MutantEvaluation]{Value: ev}
 				case option.None:
@@ -770,6 +869,7 @@ func executeMutantPlan(
 						false,
 						lp,
 						workDir,
+						exe,
 					)
 					evalOpt = option.Some[mutants.MutantEvaluation]{Value: ev}
 				case option.None:
@@ -798,6 +898,7 @@ func evaluateOneMutation(
 	refused bool,
 	lp loadedMutantPackage,
 	workDir string,
+	exe string,
 ) mutants.MutantEvaluation fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
 	let fileIdxOpt = findMutantFileIndex(lp.FileRels, relFile)
 	let fileIdx = match fileIdxOpt {
@@ -881,7 +982,7 @@ func evaluateOneMutation(
 	}
 	let mut attempts = []mutants.AttemptOutcome{}
 	for killer in killersToRun {
-		let cmd = MutantExecCommand(scratchDir, killer)
+		let cmd = MutantExecCommand(exe, scratchDir, killer)
 		let runRes = exec.Runner.Run(cmd) catch {
 		case exec.NotFound:
 			cleanupMutantScratch(scratchDir)
@@ -1143,7 +1244,7 @@ test MutantsCmdListAndScriptedKillAndSurvive {
 	assert strings.Contains(recList.Text(), `"id":"flip-gt"`)
 
 	let scratch = MutantScratchDir("/ws", 0)
-	let cmd = MutantExecCommand(scratch, "pkg:CheckPositive")
+	let cmd = MutantExecCommand("", scratch, "pkg:CheckPositive")
 	let mut killMap = Map[string, exec.Result]{}
 	killMap = killMap.Put(exec.Key(cmd), exec.Result{Status: 1, Stdout: "FAIL CheckPositive\n", Stderr: ""})
 	let recKill = io.NewRecorder()
@@ -1200,6 +1301,48 @@ test MutantsCmdListAndScriptedKillAndSurvive {
 	assert strings.Contains(recDerived.Text(), `"origin":"derived"`)
 }
 
+// MutantsRunTheRunningExecutable: a mutant is judged by the executable that
+// runs mutants -- the one RunMutantsExec is given -- not by an `ergo` on the
+// PATH; only a run with no executable (an in-process one) falls back to `ergo`.
+test MutantsRunTheRunningExecutable {
+	let ledgerText = `{"about":"calc","mutants":[{"name":"flip-gt","file":"pkg/calc.ergo","decl":"Positive","from":"n > 0","to":"n >= 0","rule":"must stay strict","killers":["pkg:CheckPositive"]}]}`
+	let mem = sharedCmdFixture("", ledgerText)
+	let scratch = MutantScratchDir("/ws", 0)
+	let filter = "^CheckPositive$"
+
+	let exeKey = exec.Key(exec.New("/opt/x/bin/ergo", []string{"test", "--fresh", "-k", filter, "."}).WithDir(scratch))
+	let mut byExe = Map[string, exec.Result]{}
+	byExe = byExe.Put(exeKey, exec.Result{Status: 1, Stdout: "FAIL CheckPositive\n", Stderr: ""})
+	let recExe = io.NewRecorder()
+	let codeExe = with context {
+		exec.Runner: exec.Script{Results: byExe},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recExe,
+		io.Stderr:   recExe,
+	} {
+		RunMutantsExec([]string{"--json", "./pkg"}, "/ws", []string{}, "/opt/x/bin/ergo")
+	}
+	assert codeExe == 0
+	assert strings.Contains(recExe.Text(), `"killed":1`)
+
+	let pathKey = exec.Key(exec.New("ergo", []string{"test", "--fresh", "-k", filter, "."}).WithDir(scratch))
+	let mut byPath = Map[string, exec.Result]{}
+	byPath = byPath.Put(pathKey, exec.Result{Status: 1, Stdout: "FAIL CheckPositive\n", Stderr: ""})
+	let recPath = io.NewRecorder()
+	let codePath = with context {
+		exec.Runner: exec.Script{Results: byPath},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recPath,
+		io.Stderr:   recPath,
+	} {
+		RunMutantsExec([]string{"--json", "./pkg"}, "/ws", []string{}, "/opt/x/bin/ergo")
+	}
+	assert codePath == 2
+	assert strings.Contains(recPath.Text(), "ergo runner not found on PATH")
+}
+
 // ARefusedKillerRunIsNotAKill: the killer run judges a mutant only when it
 // ends 1 (a kill) or 0 (a survivor); any other status -- a usage error, a
 // refusal such as a -k the compiled runner has not, or a failed check --
@@ -1209,7 +1352,7 @@ law ARefusedKillerRunIsNotAKill(status uint8) {
 	let s = int(status) % 4
 	let ledgerText = `{"about":"calc","mutants":[{"name":"flip-gt","file":"pkg/calc.ergo","decl":"Positive","from":"n > 0","to":"n >= 0","rule":"must stay strict","killers":["pkg:CheckPositive"]}]}`
 	let mem = sharedCmdFixture("", ledgerText)
-	let cmd = MutantExecCommand(MutantScratchDir("/ws", 0), "pkg:CheckPositive")
+	let cmd = MutantExecCommand("", MutantScratchDir("/ws", 0), "pkg:CheckPositive")
 	let mut results = Map[string, exec.Result]{}
 	results = results.Put(exec.Key(cmd), exec.Result{Status: s, Stdout: "PASS CheckPositive\n", Stderr: "ergo test: --filter needs the compiled test runner\n"})
 	let rec = io.NewRecorder()
@@ -1361,4 +1504,138 @@ law MutantsCmdLoadsAndMergesSharedCommands(seed int) {
 		clashLedger
 	}
 	clashCode == 2 && strings.Contains(clashMsg, "/ws/pkg/testdata/mutants.json")
+}
+
+// checkApplyRow is one law row: its name, its target, and the edit it holds.
+func checkApplyRow(name string, file string, decl string, from string, to string) mutants.MutantRow {
+	mutants.MutantRow{Name: name, Origin: "", File: file, Decl: decl, From: from, To: to, Rule: "law row", Killers: []string{}, Gap: "", Hangs: "", Anchor: mutants.AnchorSpec{File: "", Text: "", Tests: []string{}}, Refused: "", Regenerate: option.None}
+}
+
+// checkApplyModel is the law's model of mutantCheckApply: a row applies
+// exactly once when its file holds its from once, or once inside the one
+// declaration it names; a row naming a file that is not there does not apply.
+func checkApplyModel(files Map[string, string], rows []mutants.MutantRow) []string {
+	let mut bad = []string{}
+	for r in rows {
+		match files.Get(r.File) {
+		case option.None:
+			bad = bad.Append(r.Name)
+		case option.Some[string] as f:
+			let src = f.Value
+			let mut applies = false
+			if r.Decl == "" {
+				applies = strings.Count(src, r.From) == 1
+			} else {
+				let mut named = 0
+				let mut start = 0
+				let mut end = 0
+				for d in mutants.Decls(r.File, src) {
+					if d.Name == r.Decl {
+						named = named + 1
+						start = d.Start
+						end = d.End
+					}
+				}
+				if named == 1 {
+					applies = strings.Count(src[start:end], r.From) == 1
+				}
+			}
+			if !applies {
+				bad = bad.Append(r.Name)
+			}
+		}
+	}
+	bad
+}
+
+func checkApplySorted(names []string) []string {
+	slices.SortFunc(names, func(a string, b string) int {
+		if a < b {
+			return -1
+		}
+		if a > b {
+			return 1
+		}
+		0
+	})
+}
+
+func checkApplySameNames(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	let mut i = 0
+	for i < a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+// checkApplyPrinted reads the row names the mode names, from its lines.
+func checkApplyPrinted(text string) []string {
+	let mut out = []string{}
+	for line in strings.Split(text, "\n") {
+		let cols = strings.Split(line, "\t")
+		if cols.Len() >= 4 && cols[0] == "pkg/testdata/mutants.json" {
+			out = out.Append(cols[1])
+		}
+	}
+	out
+}
+
+func checkApplyFixture(src string, ledgerText string) fstest.Memory {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg/testdata") catch {
+	case fs.Denied | fs.Failed:
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	mem.WriteFile("/ws/pkg/calc.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	mem.WriteFile("/ws/pkg/testdata/mutants.json", ledgerText) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	mem
+}
+
+// MutantsCheckApplyNamesEachRowThatDoesNotApply: --check-apply names every
+// selected ledger row whose edit does not apply exactly once and judges
+// nothing. The printed set is the model's -- a from that occurs 0, 1 or 2
+// times, a missing file, and an edit its declaration does not hold -- and
+// the empty executor has no result for any command, so a judge call in the
+// mode fails the run instead of naming the rows.
+law MutantsCheckApplyNamesEachRowThatDoesNotApply(seed int) {
+	let m = ((seed % 3) + 3) % 3
+	let fn = if m == 0 { "Positive" } else if m == 1 { "Strict" } else { "Wide" }
+	let cond = if m == 2 { "n >= 1" } else { "n > 0" }
+	let src = "func " + fn + "(n int) bool {\n\t" + cond + "\n}\n\nfunc Both(n int) bool {\n\t" + cond + " && " + cond + "\n}\n"
+	let rows = []mutants.MutantRow{
+		checkApplyRow("once", "pkg/calc.ergo", fn, cond, "true"),
+		checkApplyRow("none", "pkg/calc.ergo", fn, "n > 2", "n > 3"),
+		checkApplyRow("twice", "pkg/calc.ergo", "Both", cond, "true"),
+		checkApplyRow("outside", "pkg/calc.ergo", fn, cond+" && "+cond, "true"),
+		checkApplyRow("missing-file", "pkg/gone.ergo", "Gone", "x", "y"),
+	}
+	let ledgerText = mutants.EncodeLedger(mutants.LedgerData{About: "calc", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: rows})
+	let mem = checkApplyFixture(src, ledgerText)
+	let mut files = Map[string, string]{}
+	files = files.Put("pkg/calc.ergo", src)
+	let expected = checkApplySorted(checkApplyModel(files, rows))
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+	} {
+		RunMutantsExec([]string{"--check-apply", "./pkg"}, "/ws", []string{}, "")
+	}
+	let printed = checkApplySorted(checkApplyPrinted(rec.Text()))
+	code == 1 && checkApplySameNames(expected, printed) && strings.Contains(rec.Text(), "check-apply: "+strconv.Itoa(expected.Len())+" rows do not apply")
 }

@@ -25,6 +25,7 @@ import os
 import profile
 import sha256
 import strings
+import sync
 
 // Recorder records programs of this host, writing what it builds under
 // the store root.
@@ -85,7 +86,7 @@ func build(n Recorder, path string, abs string, cwd string) (string, []byte, str
 	let storeRoot = if strings.HasPrefix(n.root, "/") { clean(n.root) } else { clean(cwd + "/" + n.root) }
 	let stdDir = resolveStd(n, cwd, storeRoot)
 	let plat = os.Current()
-	let rt = if plat.OS == "linux" && plat.Arch == "amd64" { nativert.PrebuiltLinuxAmd64() } else { try runtimeObjects(n, path, nativert.Freestanding()) }
+	let rt = with context { fs.Files: n.files, fs.Writes: n.files } { try runtimeFor(n.runner, n.root, path, pathsOf(n.process), plat) }
 	let (dir, image) = with context { fs.Files: n.files, modcheck.Expander: modcheck.NoDerives } { try buildDirect(path, abs, stdDir, rt) }
 	let text = strings.FromBytes(image)
 	let at = storeRoot + "/obs-bin/" + hex.Encode(sha256.Sum(text)).Slice(0, 16)
@@ -376,11 +377,124 @@ func clean(path string) string {
 	"/" + strings.Join(parts, "/")
 }
 
+// pathsOf is the PATH the C compiler is looked up on for process: the
+// host's, else /usr/bin:/bin.
+func pathsOf(process os.Host) string {
+	match os.Getenv(process, "PATH") {
+	case Some[string] as p:
+		p.Value
+	case None:
+		"/usr/bin:/bin"
+	}
+}
+
+// runtimeFor is the runtime objects a program built for plat links:
+// compiler/nativert's prebuilt table where it has one, so that build needs
+// no C compiler, else its freestanding C compiled once through runner, the
+// lookup of cc going by paths.
+func runtimeFor(runner exec.Runner, root string, path string, paths string, plat os.Platform) [][]byte fails obs.Refused needs fs.Files | fs.Writes {
+	match (plat.OS, plat.Arch) {
+	case ("linux", "amd64"):
+		nativert.PrebuiltLinuxAmd64()
+	case ("linux", "arm64"):
+		nativert.PrebuiltLinuxArm64()
+	case (_, _):
+		try runtimeObjects(runner, root, path, paths, nativert.Freestanding())
+	}
+}
+
+// RecordTakesThePrebuiltRuntimeWhereOneExists: a build for linux/amd64 or
+// linux/arm64 links compiler/nativert's prebuilt objects for that platform
+// and runs no command, while a platform with no table compiles the
+// freestanding C runtime, and with no C compiler refuses and names the two
+// platforms that need none.
+law RecordTakesThePrebuiltRuntimeWhereOneExists(os uint8, arch uint8) {
+	prebuiltCase((int(os) + int(arch)) % 4)
+}
+
+// prebuiltCase is RecordTakesThePrebuiltRuntimeWhereOneExists's check of
+// the two prebuilt platforms and of drawn no-table platform k: the tables
+// link with no command run, and the drawn one reaches cc, which the law's
+// runner has no result for, so the refusal names the platforms without a
+// compiler.
+func prebuiltCase(k int) bool {
+	let files = fstest.NewMemory()
+	let runner = lawRunner{seen: sync.NewRef([]string{})}
+	let drawn = []os.Platform{
+		os.Platform{OS: "linux", Arch: "386"},
+		os.Platform{OS: "darwin", Arch: "arm64"},
+		os.Platform{OS: "windows", Arch: "amd64"},
+		os.Platform{OS: "freebsd", Arch: "amd64"},
+	}
+	with context { fs.Files: files, fs.Writes: files } {
+		let (amd, okAmd) = prebuiltObjects(runner, os.Platform{OS: "linux", Arch: "amd64"})
+		if !okAmd || !sameObjects(amd, nativert.PrebuiltLinuxAmd64()) {
+			return false
+		}
+		let (arm, okArm) = prebuiltObjects(runner, os.Platform{OS: "linux", Arch: "arm64"})
+		if !okArm || !sameObjects(arm, nativert.PrebuiltLinuxArm64()) {
+			return false
+		}
+		if runner.seen.Get().Len() != 0 {
+			return false
+		}
+		let _ = runtimeFor(runner, "/store", "app", "/usr/bin:/bin", drawn[k%drawn.Len()]) catch {
+		case obs.Refused as f:
+			match f.Refusal {
+			case obs.NotLowered as l:
+				return runner.seen.Get().Len() == 1 && runner.seen.Get()[0] == "cc" && strings.Contains(l.Reason, "no C compiler (cc) on the PATH") && strings.Contains(l.Fix, "linux/amd64") && strings.Contains(l.Fix, "linux/arm64")
+			case obs.NoCounter | obs.Multiplexed | obs.ClockUnsynced | obs.PtraceDenied | obs.NotOnThisOs | obs.NoDebugFile | obs.ReplayDiverged | obs.ReplayForeignThread | obs.Lossy | obs.DifferentInputs | obs.DifferentToolchain | obs.NotEquivalent | obs.NotRecorded | obs.Ambiguous | obs.NoObject | obs.StoreFailed:
+				return false
+			}
+		}
+		false
+	}
+}
+
+// prebuiltObjects is runtimeFor's objects for plat, or false when it
+// refused: a platform with a prebuilt table never does.
+func prebuiltObjects(runner exec.Runner, plat os.Platform) ([][]byte, bool) needs fs.Files | fs.Writes {
+	let rt = runtimeFor(runner, "/store", "app", "/usr/bin:/bin", plat) catch {
+	case obs.Refused:
+		return ([][]byte{}, false)
+	}
+	(rt, true)
+}
+
+// sameObjects reports whether a and b hold the same objects, byte for byte.
+func sameObjects(a [][]byte, b [][]byte) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i, x in a {
+		if x.Len() != b[i].Len() || strings.FromBytes(x) != strings.FromBytes(b[i]) {
+			return false
+		}
+	}
+	true
+}
+
+// lawRunner is the law's exec.Runner: it runs no command, records the name
+// of each one it is given, so a law sees the prebuilt platforms run none,
+// and fails NotFound as a host with no cc does.
+type lawRunner { seen sync.Ref[[]string] } implements exec.Runner
+
+func Run(r lawRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	r.seen.Set(r.seen.Get().Append(c.Name))
+	exec.NotFound{Name: c.Name}
+}
+
+func Start(_ lawRunner, c exec.Command, _ exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	exec.NotFound{Name: c.Name}
+}
+
+func Env(_ lawRunner) Map[string, string] { Map[string, string]{} }
+
 // runtimeObjects is srcs, compiler/nativert's freestanding runtime, as
 // objects: each C file compiled with nativert.FreestandingFlags beside
-// the headers, kept under the store root by the digest of the sources
-// and flags, so the C compiler runs once a runtime.
-func runtimeObjects(n Recorder, path string, srcs []nativert.Source) [][]byte fails obs.Refused {
+// the headers, kept under root by the digest of the sources and flags, so
+// the C compiler runs once a runtime.
+func runtimeObjects(runner exec.Runner, root string, path string, paths string, srcs []nativert.Source) [][]byte fails obs.Refused needs fs.Files | fs.Writes {
 	let mut key = strings.Join(nativert.FreestandingFlags(), " ")
 	for h in nativert.Headers() {
 		key = key + h.Name + h.Bytes.Text()
@@ -388,7 +502,7 @@ func runtimeObjects(n Recorder, path string, srcs []nativert.Source) [][]byte fa
 	for s in srcs {
 		key = key + s.Name + s.Bytes.Text()
 	}
-	let dir = n.root + "/nativert/" + hex.Encode(sha256.Sum(key)).Slice(0, 16)
+	let dir = root + "/nativert/" + hex.Encode(sha256.Sum(key)).Slice(0, 16)
 	let mut headers = nativert.Headers()
 	for s in srcs {
 		if strings.HasSuffix(s.Name, ".h") {
@@ -401,10 +515,10 @@ func runtimeObjects(n Recorder, path string, srcs []nativert.Source) [][]byte fa
 			continue
 		}
 		let obj = dir + "/" + s.Name + ".o"
-		let have = fs.ReadFile(n.files, obj) catch {
+		let have = fs.Files.ReadFile(obj) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
-			try compile(n, path, dir, headers, s)
-			fs.ReadFile(n.files, obj) catch {
+			try compile(runner, path, paths, dir, headers, s)
+			fs.Files.ReadFile(obj) catch {
 			case fs.NotFound | fs.Denied | fs.Failed:
 				return refuse(path, obs.StoreFailed{Path: obj, Reason: "the C compiler wrote no object"})
 			}
@@ -414,27 +528,21 @@ func runtimeObjects(n Recorder, path string, srcs []nativert.Source) [][]byte fa
 	objs
 }
 
-func compile(n Recorder, path string, dir string, headers []nativert.Source, s nativert.Source) fails obs.Refused {
-	fs.MkdirAllMode(n.files, dir, fs.PrivateDir()) catch {
+func compile(runner exec.Runner, path string, paths string, dir string, headers []nativert.Source, s nativert.Source) fails obs.Refused needs fs.Files | fs.Writes {
+	fs.Writes.MkdirAllMode(dir, fs.PrivateDir()) catch {
 	case fs.Denied | fs.Failed:
 		return refuse(path, obs.StoreFailed{Path: dir, Reason: "cannot make the folder"})
 	}
 	for f in headers.Append(s) {
-		fs.WriteFileMode(n.files, dir+"/"+f.Name, f.Bytes.Text(), fs.Private()) catch {
+		fs.Writes.WriteFileMode(dir+"/"+f.Name, f.Bytes.Text(), fs.Private()) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
 			return refuse(path, obs.StoreFailed{Path: dir + "/" + f.Name, Reason: "cannot write it"})
 		}
 	}
-	let paths = match os.Getenv(n.process, "PATH") {
-	case Some[string] as p:
-		p.Value
-	case None:
-		"/usr/bin:/bin"
-	}
 	let cmd = exec.New("cc", nativert.FreestandingFlags().Append("-c").Append("-o").Append(s.Name+".o").Append(s.Name)).WithEnv("PATH", paths).WithDir(dir)
-	let r = n.runner.Run(cmd) catch {
+	let r = runner.Run(cmd) catch {
 	case exec.NotFound | exec.Denied | exec.Failed:
-		return refuse(path, obs.NotLowered{Path: path, Reason: "no C compiler (cc) on the PATH to compile compiler/nativert's " + s.Name, Fix: "install a C compiler; the native route compiles its runtime once"})
+		return refuse(path, obs.NotLowered{Path: path, Reason: "no C compiler (cc) on the PATH to compile compiler/nativert's " + s.Name, Fix: "linux/amd64 and linux/arm64 link compiler/nativert's prebuilt runtime and need none; elsewhere install a C compiler, which compiles the runtime once"})
 	}
 	if r.Status != 0 {
 		return refuse(path, obs.NotLowered{Path: path, Reason: "cc " + s.Name + ": " + r.Stderr, Fix: "the runtime's C must compile with this host's cc"})
