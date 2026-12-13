@@ -956,6 +956,26 @@
       "to": "\t\tlet killed = runRes.Status != 0\n",
       "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
+    },
+    {
+      "name": "cmd-ergo-gen-runs-still-a-stub",
+      "origin": "wf10 SELFHOST-GEN-RUNS-COMPILER-GEN",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"gen\" {\n\t\treturn RunGen(args[1:args.Len()], workDir, environ, tooling.Self.Exe)\n\t}\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo gen directly to RunGen instead of falling through to the stub hook.",
+      "killers": ["compiler/cmd/ergo:law:GenWritesWhatGenDirGenerates"]
+    },
+    {
+      "name": "cmd-ergo-gen-runs-check-always-passes",
+      "origin": "wf10 SELFHOST-GEN-RUNS-COMPILER-GEN",
+      "file": "compiler/cmd/ergo/gen_cmd.ergo",
+      "decl": "RunGen",
+      "from": "\t\tif stale.Len() > 0 {\n",
+      "to": "\t\tif stale.Len() < 0 {\n",
+      "rule": "ergo gen --check exits 1 and names each stale file when a generated file differs from what the contract generates now.",
+      "killers": ["compiler/cmd/ergo:law:GenWritesWhatGenDirGenerates"]
     }
   ]
 }
