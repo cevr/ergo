@@ -464,6 +464,16 @@
       "killers": ["compiler/nb2/laws:law:NativeAssertRunnerBindsAndRemovesCaseFolder"]
     },
     {
+      "name": "laws-generic-top-level-instantiates-at-int",
+      "origin": "wf10 NB2-SCORE-AND-LAWS-INSTANTIATE-GENERIC-TOP-LEVEL-LAWS r1",
+      "file": "compiler/nb2/laws/genericlaws.ergo",
+      "decl": "selectGenericLaws",
+      "from": "\t\tif !expr.IsOwn(f) || f.SelfArity > 0 || f.Params.Len() == 0 {\n",
+      "to": "\t\tif !expr.IsOwn(f) || f.SelfArity > 0 || f.Params.Len() >= 0 {\n",
+      "rule": "A top-level rewrite law with type parameters of its own runs at int, as Go's licence run instantiates it (internal/stage0/eval/licence.go, atInt): skipping it leaves the law, and every generic only its sides call, unrun on every tier.",
+      "killers": ["compiler/nb2/laws:GenericTopLevelLawsLowerAndRun"]
+    },
+    {
       "name": "nb2-laws-leftout-context-law-dropped",
       "origin": "wf10 NB2-LAWS-NAME-EVERY-LAW-THEY-LEAVE-OUT r1",
       "file": "compiler/nb2/laws/laws.ergo",

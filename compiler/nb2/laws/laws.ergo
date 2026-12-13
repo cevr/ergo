@@ -129,6 +129,9 @@ type candidate {
 	// body, so its lowered declaration closure alone decides its verdict:
 	// only a pure law's verdict may be reused from the store.
 	pure bool,
+	// generic says the law is a top-level rewrite law with type parameters
+	// of its own, run at int as an equation (genericlaws.ergo).
+	generic bool,
 }
 
 type judgedProgram {
@@ -484,7 +487,7 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 		}
 		let (pnames, hasWhere) = applyParamWheres(refs, d, p, ld.Params, ops[0:n], &paramRefs, pkgPath+"."+nm)
 		let sites = collectSometimesSites(p, d.K.Files[f.File].Name, body)
-		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: hasWhere, member: option.None, sometimesSites: sites, pure: true})
+		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: hasWhere, member: option.None, sometimesSites: sites, pure: true, generic: false})
 	}
 	(out, left)
 }
@@ -603,6 +606,9 @@ func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType], []
 			left = left.Append(lo)
 		}
 		for c in selectMemberLaws(loaded, byPath, &refs, typed, dep.Path, i) {
+			cands = cands.Append(c)
+		}
+		for c in selectGenericLaws(typed, dep.Path, i) {
 			cands = cands.Append(c)
 		}
 	}
@@ -822,7 +828,7 @@ func lowerLaw(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Prog
 	case option.None:
 		// Reuse pbCache's typed packages, sides, and package lets across every
 		// law instead of re-running load.TypeAt from scratch per law.
-		fromcheck.ProgramOn(pbCache, cand.pkg, cand.name) catch {
+		ownProgramOn(pbCache, cand) catch {
 		case fromcheck.Refused as rf:
 			let k = CauseKey(rf.Why)
 			let ln = LaneOfCause(rf.Why)
