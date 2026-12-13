@@ -1106,6 +1106,16 @@
       "to": "\tif out == \"\" {\n",
       "rule": "-o DIR writes the checked binding under DIR/ergo.bind; without it the binding goes to the module root's ergo.bind.",
       "killers": ["compiler/cmd/ergo:BindCWritesTheBinding"]
+    },
+    {
+      "name": "cmd-ergo-inspect-deps-drops-imports",
+      "origin": "wf10 SELFHOST-INSPECT-API-MACHINE-DEPS",
+      "file": "compiler/cmd/ergo/inspect_cmd.ergo",
+      "decl": "inspectDepsText",
+      "from": "\t\t\tb.WriteString(\"  \" + p.Path + \": \" + needsText + \"\\n\")\n",
+      "to": "\t\t\tb.WriteString(\"\")\n",
+      "rule": "ergo inspect deps names each package the loaded program reads, so a package the program imports appears in the text as it does in the JSON.",
+      "killers": ["compiler/cmd/ergo:InspectPrintsApiMachineAndDeps"]
     }
   ]
 }
