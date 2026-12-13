@@ -107,17 +107,17 @@ type scanAllocs {
 	},
 }
 
-type scanAllocHost { allocs testing.AllocCounter } implements scanAllocs
+type scanAllocHost { allocs testing.Allocs } implements scanAllocs
 
 func countScan(h scanAllocHost, runs int, src string) int {
 	h.allocs.PerRun(runs, func() { let _ = Scan(src) })
 }
 
-func newScanAllocs() scanAllocs needs os.TestAmbient {
+func newScanAllocHost() scanAllocHost needs os.TestAmbient {
 	scanAllocHost{allocs: testing.NewAllocCounter()}
 }
 
-let onScanAllocs = context needs os.TestAmbient { scanAllocs: newScanAllocs() }
+let onScanAllocs = context needs os.TestAmbient { scanAllocs: newScanAllocHost() }
 
 func scanAllocSample(n int) string {
 	strings.Repeat("alpha_1234 + beta_5678\n", n)
