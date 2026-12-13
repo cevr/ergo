@@ -10,7 +10,7 @@
       "to": "\t\tif w.Call == at && false {",
       "rule": "wired[A] stands for decode[A]'s row alone: when the checker recorded that row at the call (the callee's needs row writes wired[P]), recordWired leaves it to recordWiredNeeds; keeping the call's whole Wired row puts the first callee's own failures (toml.Decode's toml.Malformed) into every other callee's instance for the same A (json.Decode[json.Value] at config.parseFile).",
       "killers": [
-        "compiler/nb2/fromcheck:WiredRowExcludesCalleeConcreteFailures"
+        "compiler/nb2/fromcheck:law:WiredRowExcludesCalleeConcreteFailures"
       ]
     },
     {
