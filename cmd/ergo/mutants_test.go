@@ -362,7 +362,7 @@ test TestIncTwo {
 // left unjudged says why in the row's detail. The mutant spends the
 // evaluator's call depth, so the law goes to the native build, whose go
 // command does not exist here: the detail names that build error, not only
-// "ended unjudged" (the four interp-run-queue rows of the fibers trial read
+// "ended unjudged" (four rows of the fibers trial's interp ledger read
 // "ended unjudged on the mutant" with their Go build error dropped). A Go
 // test because the case is ergo verify mutants' own report, which no Ergo
 // test reaches.
