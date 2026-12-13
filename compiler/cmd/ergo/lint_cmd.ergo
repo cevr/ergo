@@ -1125,18 +1125,20 @@ func importedStd(
 	out
 }
 
-// ceilingRules are the rules a ceiling ratchet may hold: a file
-// RULE.ratchet beside the lint configuration whose one line is
-// "ceiling N". While the rule's sites are at most N, the run prints one
-// line for the rule in place of its findings, its count even at 0, so a
-// reader never takes an uncounted rule for a rule with no sites; above N
-// it fails. A run whose count falls leaves the file: only the unit that
+// ceilingRules are the rules a ratchet file beside the lint configuration
+// may hold. A file whose one line is "ceiling N" holds the rule's count:
+// while its sites are at most N, the run prints one line for the rule in
+// place of its findings, its count even at 0, so a reader never takes an
+// uncounted rule for a rule with no sites; above N it fails. A body metric
+// rule's file may instead be a per-function complexity ratchet (lint's
+// ComplexityRatchet): an optional "mode advisory" header and a ceiling row
+// per function, which only falls (complexitySitesOf, holdCeilingsOn). A run whose count falls leaves the file: only the unit that
 // adopts the rule lowers N, and at 0 deletes the file (RSI-MUT-SLICE-AND-PATTERNS). A
 // rule here with no file (worthless-test, at 0) is an ordinary rule whose
 // findings fail the run, with no group ratchet. enableCeilings turns a
 // rule the configuration leaves off on when its file exists, so the file
 // counts the rule either way.
-let ceilingRules = []string{"case-commas", "compact-catch", "concept-file-names", "domain-imports-implementation", "foreign-outside-adapter", "law-ignores-parameter", "law-names-test-decl", "one-field-key", "orphan-package", "redundant-type-args", "with-at-entry", "worthless-test"}
+let ceilingRules = []string{"case-commas", "cognitive-complexity", "compact-catch", "concept-file-names", "domain-imports-implementation", "foreign-outside-adapter", "law-ignores-parameter", "law-names-test-decl", "member-traversal-depth", "nesting-depth", "npath-complexity", "one-field-key", "orphan-package", "redundant-type-args", "with-at-entry", "worthless-test"}
 
 // holdCeilings is holdCeilingsOn for a caller that does not know the
 // load's check diagnostics: the run's own checked state answers whether
@@ -1196,6 +1198,36 @@ func holdCeilingsOn(workDir string, paths []string, conf lint.Configuration, res
 		} else {
 			""
 		}
+		if lint.IsComplexityRatchetRule(rule) {
+			let (ratchet, isComplexity, refused) = lint.ParseComplexityRatchet(file, text)
+			if isComplexity {
+				if refused.Len() > 0 {
+					for said in refused {
+						io.Stderr.Eprintln(said)
+					}
+					ok = false
+					continue
+				}
+				let sites = complexitySitesOf(dir, rule, res)
+				let (passed, saidLines) = lint.ComplexityRatchetHold(file, rule, ratchet, lint.RuleThreshold(conf, rule), sites)
+				for said in saidLines {
+					io.Stderr.Eprintln("ergo lint: " + said)
+				}
+				let mut kept = []lint.Finding{}
+				for f in findings {
+					if f.Rule != rule {
+						kept = kept.Append(f)
+					}
+				}
+				findings = kept
+				ok = ok && passed
+				if passed {
+					let mode = if ratchet.Advisory { "advisory" } else { "enforce" }
+					lines = lines.Append(rule + ": " + strconv.Itoa(ratchet.Ceilings.Len()) + " functions under the ratchet (" + file + ", mode " + mode + ")" + note)
+				}
+				continue
+			}
+		}
 		let ceiling = ceilingOf(text)
 		if ceiling >= 0 {
 			let mut kept = []lint.Finding{}
@@ -1250,6 +1282,30 @@ func holdCeilingsOn(workDir string, paths []string, conf lint.Configuration, res
 		lines = lines.Append(rule + ": " + strconv.Itoa(n) + " sites under the ratchet (ceiling " + strconv.Itoa(held) + ", " + file + ")" + note + "; ergo fix converts them")
 	}
 	(lint.Result{..res, Findings: findings}, ok, lines)
+}
+
+// complexitySitesOf is a run's measured sites of one body metric rule,
+// each keyed as the run prints its file and marked when a lint directive
+// covers its line, so a complexity ratchet judges what a reader sees.
+func complexitySitesOf(dir string, rule string, res lint.Result) []lint.ComplexitySite needs fs.Files {
+	let mut modDirsLoaded = false
+	let mut modDirs = Map[string, string]{}
+	let mut parsedCache = Map[string, syntax.Parsed]{}
+	let mut sites = []lint.ComplexitySite{}
+	for r in res.MetricReadings {
+		if r.Rule != rule {
+			continue
+		}
+		let file = canonicalSiteKey(dir, lint.Finding{..lint.EmptyFinding(), File: r.File, Module: r.Module}, &modDirsLoaded, &modDirs, &parsedCache)
+		let mut suppressed = false
+		for s in res.Suppressions {
+			if s.Status == lint.SuppressionApplied && s.Rule == rule && s.File == r.File && s.Covered == r.Line {
+				suppressed = true
+			}
+		}
+		sites = sites.Append(lint.ComplexitySite{Key: file + ":" + r.Func, Value: r.Value, Line: r.Line, Suppressed: suppressed})
+	}
+	sites
 }
 
 func parseSiteRatchet(file string, rule string, text string) (Map[string, bool], bool, string) {

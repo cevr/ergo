@@ -1,0 +1,318 @@
+import maps
+import option
+import slices
+import strconv
+import strings
+
+// complexityRatchetRules are the body metric rules a per-function
+// complexity ratchet may hold: a RULE.ratchet file whose rows give each
+// function a ceiling of its own, under the rule's own threshold.
+let complexityRatchetRules = []string{"cognitive-complexity", "member-traversal-depth", "nesting-depth", "npath-complexity"}
+
+// IsComplexityRatchetRule reports whether rule is a body metric rule a
+// per-function complexity ratchet can hold.
+func IsComplexityRatchetRule(rule string) bool {
+	slices.Contains(complexityRatchetRules, rule)
+}
+
+// ComplexityRatchet is a complexity rule's ratchet file: an optional
+// "mode advisory" header, and for each function one ceiling row
+// "<file-or-pkg>:<Func>\t<ceiling>". A row's left side is the file the
+// run prints, or the directory of a package when the row holds a package's
+// function. The record only falls: a function measured above its ceiling
+// arrived and refuses the run, one measured under it says the ceiling
+// stands too high and is a finding too, and one the file no longer holds
+// says its row is gone.
+type ComplexityRatchet {
+	// Advisory reports a "mode advisory" header: the ratchet's findings
+	// print without failing the run.
+	Advisory bool,
+	// Ceilings is the recorded ceiling of each "file-or-pkg:Func".
+	Ceilings Map[string, int],
+}
+
+// ParseComplexityRatchet reads file's text: whether it is a complexity
+// ratchet at all (a mode line, or a row of two tab-separated columns),
+// and the lines it refuses. A file that is no complexity ratchet keeps its
+// other lines for the legacy "ceiling N" and "site" readers; one that is
+// takes only "mode advisory", "mode enforce" and ceiling rows.
+func ParseComplexityRatchet(file string, text string) (ComplexityRatchet, bool, []string) {
+	let mut r = ComplexityRatchet{Advisory: false, Ceilings: Map[string, int]{}}
+	let mut isComplexity = false
+	let mut refused = []string{}
+	let mut others = []string{}
+	for n, raw in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let at = file + ":" + strconv.Itoa(n+1) + ": "
+		if line == "mode" || strings.HasPrefix(line, "mode ") {
+			isComplexity = true
+			let mode = strings.TrimSpace(line["mode ".Len():line.Len()])
+			if mode == "advisory" {
+				r.Advisory = true
+				continue
+			}
+			if mode == "enforce" {
+				r.Advisory = false
+				continue
+			}
+			refused = refused.Append(at + "a mode line is \"mode advisory\" or \"mode enforce\", not \"" + mode + "\"")
+			continue
+		}
+		let cols = strings.Split(line, "\t")
+		if cols.Len() == 2 {
+			isComplexity = true
+			let key = strings.TrimSpace(cols[0])
+			let (fn, hasFn) = funcOfKey(key)
+			if !hasFn || key[0:key.Len()-fn.Len()-1] == "" {
+				refused = refused.Append(at + "a ceiling row is <file-or-pkg>:<Func>\t<ceiling>, not \"" + line + "\"")
+				continue
+			}
+			let ceiling = strconv.Atoi(strings.TrimSpace(cols[1])) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				-1
+			}
+			if ceiling < 0 {
+				refused = refused.Append(at + "the ceiling of " + key + " is a count, not \"" + strings.TrimSpace(cols[1]) + "\"")
+				continue
+			}
+			if r.Ceilings.Get(key) != option.None {
+				refused = refused.Append(at + key + " has a second ceiling row")
+				continue
+			}
+			r.Ceilings[key] = ceiling
+			continue
+		}
+		others = others.Append(at + "\"" + line + "\"")
+	}
+	if isComplexity {
+		for said in others {
+			refused = refused.Append(said + " is no complexity ratchet line: it holds \"mode advisory\", \"mode enforce\" and <file-or-pkg>:<Func>\t<ceiling> rows")
+		}
+	}
+	(r, isComplexity, refused)
+}
+
+// FormatComplexityRatchet writes a complexity ratchet's lines, the mode
+// header first when it is advisory and the ceiling rows sorted, so reading
+// a ratchet and writing it back is the same text.
+func FormatComplexityRatchet(r ComplexityRatchet) string {
+	let mut out = strings.NewBuilder()
+	if r.Advisory {
+		out.WriteString("mode advisory\n")
+	}
+	let mut keys = []string{}
+	for k, _ in r.Ceilings {
+		keys = keys.Append(k)
+	}
+	for k in slices.Sort(keys) {
+		out.WriteString(k + "\t" + strconv.Itoa(maps.GetOr(r.Ceilings, k, 0)) + "\n")
+	}
+	out.String()
+}
+
+// funcOfKey is the function name a "file-or-pkg:Func" key ends in, and
+// whether the key holds one: the name after the last colon, and both sides
+// of that colon non-empty.
+func funcOfKey(key string) (string, bool) {
+	let colon = strings.LastIndex(key, ":")
+	if colon <= 0 || colon == key.Len()-1 {
+		return ("", false)
+	}
+	(key[colon+1 : key.Len()], true)
+}
+
+// ComplexitySite is one measured function as a ratchet reads it: Key is
+// its "file:Func" site, Value the metric the run measured, Line the line
+// the function's name stands on, and Suppressed whether a lint directive
+// covers that line, so a suppressed site is held but never judged.
+type ComplexitySite {
+	// Key is the canonical "file:Func" site the run prints.
+	Key string,
+	// Value is the measured body metric.
+	Value float64,
+	// Line is the one-based line of the function's name.
+	Line int,
+	// Suppressed reports a lint directive that covers Line.
+	Suppressed bool,
+}
+
+// ComplexityRatchetHold is the judgment of a complexity ratchet over a
+// run's measured sites: whether the run passes it and one line per finding.
+// A site above its ceiling, a ceiling above its site's measurement, a row
+// whose function is gone and a site above the rule's threshold that no row
+// holds are findings; under mode advisory they print and the run passes,
+// while a row that names no one function is refused in either mode.
+func ComplexityRatchetHold(file string, rule string, r ComplexityRatchet, threshold float64, sites []ComplexitySite) (bool, []string) {
+	let mut lines = []string{}
+	let mut refused = []string{}
+	let mut held = Map[string, bool]{}
+	let mut keys = []string{}
+	for k, _ in r.Ceilings {
+		keys = keys.Append(k)
+	}
+	for k in slices.Sort(keys) {
+		let ceiling = maps.GetOr(r.Ceilings, k, 0)
+		let matched = sitesOf(k, sites)
+		if matched.Len() > 1 {
+			refused = refused.Append(rule + ": " + k + " names " + strconv.Itoa(matched.Len()) + " functions: name one file's function (" + file + ")")
+			continue
+		}
+		if matched.Len() == 0 {
+			lines = lines.Append(rule + ": " + k + " is gone; delete its row (" + file + ")")
+			continue
+		}
+		let site = matched[0]
+		held[site.Key] = true
+		if site.Suppressed {
+			continue
+		}
+		if site.Value > float64(ceiling) {
+			lines = lines.Append(rule + ": " + site.Key + " is " + FormatMetric(site.Value) + ", above its ratchet ceiling " + strconv.Itoa(ceiling) + " (" + file + ")")
+			continue
+		}
+		if site.Value < float64(ceiling) {
+			lines = lines.Append(rule + ": " + site.Key + " is " + FormatMetric(site.Value) + ", under its ratchet ceiling " + strconv.Itoa(ceiling) + " (" + file + "); lower the ceiling to " + FormatMetric(site.Value))
+		}
+	}
+	let mut unratcheted = []string{}
+	for s in sites {
+		if held.Get(s.Key) != option.None || s.Suppressed {
+			continue
+		}
+		if s.Value > threshold {
+			unratcheted = unratcheted.Append(s.Key + " is " + FormatMetric(s.Value))
+		}
+	}
+	if unratcheted.Len() > 0 {
+		lines = lines.Append(rule + ": " + strconv.Itoa(unratcheted.Len()) + " unratcheted sites above " + FormatMetric(threshold) + " outside " + file + ": " + strings.Join(slices.Sort(unratcheted), ", "))
+	}
+	if refused.Len() > 0 {
+		return (false, refused.Concat(lines))
+	}
+	if r.Advisory {
+		return (true, slices.Transform(lines, func(l string) string { "(advisory) " + l }))
+	}
+	(lines.Len() == 0, lines)
+}
+
+// sitesOf is the sites of sites whose key a row key names: the same
+// "file:Func", or a "pkg:Func" whose package holds the file.
+func sitesOf(key string, sites []ComplexitySite) []ComplexitySite {
+	let mut out = []ComplexitySite{}
+	for s in sites {
+		if siteNames(key, s.Key) {
+			out = out.Append(s)
+		}
+	}
+	out
+}
+
+func siteNames(key string, siteKey string) bool {
+	let (fn, hasFn) = funcOfKey(key)
+	let (siteFn, hasSiteFn) = funcOfKey(siteKey)
+	if !hasFn || !hasSiteFn || fn != siteFn {
+		return false
+	}
+	let left = key[0 : key.Len()-fn.Len()-1]
+	let file = siteKey[0 : siteKey.Len()-siteFn.Len()-1]
+	left == file || left == dirOf(file)
+}
+
+func dirOf(file string) string {
+	let slash = strings.LastIndex(file, "/")
+	if slash <= 0 {
+		return ""
+	}
+	file[0:slash]
+}
+
+// A ceiling refuses a function that outgrew it, names one that fell under
+// it as a ceiling to lower, and names a row whose function is gone; a site
+// no row holds refuses above the rule's threshold alone, and a suppressed
+// site is held but never judged (lint-complexity-ratchet-growth).
+law ComplexityRatchetRefusesGrowthAndStaleCeiling(seed int) {
+	let n = ((seed%40)+40)%40 + 1
+	let key = "lint/a.ergo:f"
+	let ratchetFile = "lint/x.ratchet"
+	let at = []ComplexitySite{ComplexitySite{Key: key, Value: float64(n), Line: 7, Suppressed: false}}
+	let held = ComplexityRatchet{Advisory: false, Ceilings: Map[string, int]{key: n}}
+	let (pass, none) = ComplexityRatchetHold(ratchetFile, "cognitive-complexity", held, 100.0, at)
+	if !pass || none.Len() != 0 {
+		return false
+	}
+	let text = FormatComplexityRatchet(held)
+	let (back, isComplexity, refused) = ParseComplexityRatchet(ratchetFile, text)
+	if !isComplexity || refused.Len() > 0 || back.Advisory || FormatComplexityRatchet(back) != text {
+		return false
+	}
+	let grow = ComplexityRatchet{Advisory: false, Ceilings: Map[string, int]{key: n - 1}}
+	let (growOk, grown) = ComplexityRatchetHold(ratchetFile, "cognitive-complexity", grow, 100.0, at)
+	if growOk || grown.Len() != 1 || !strings.Contains(grown[0], "above its ratchet ceiling") {
+		return false
+	}
+	let stale = ComplexityRatchet{Advisory: false, Ceilings: Map[string, int]{key: n + 1}}
+	let (staleOk, fallen) = ComplexityRatchetHold(ratchetFile, "cognitive-complexity", stale, 100.0, at)
+	if staleOk || fallen.Len() != 1 || !strings.Contains(fallen[0], "lower the ceiling to") {
+		return false
+	}
+	let (goneOk, gone) = ComplexityRatchetHold(ratchetFile, "cognitive-complexity", held, 100.0, []ComplexitySite{})
+	if goneOk || gone.Len() != 1 || !strings.Contains(gone[0], "is gone") {
+		return false
+	}
+	let quiet = []ComplexitySite{ComplexitySite{Key: key, Value: float64(n) + 3.0, Line: 7, Suppressed: true}}
+	let (quietOk, quietLines) = ComplexityRatchetHold(ratchetFile, "cognitive-complexity", held, 100.0, quiet)
+	if !quietOk || quietLines.Len() != 0 {
+		return false
+	}
+	let loose = []ComplexitySite{ComplexitySite{Key: "lint/b.ergo:g", Value: float64(n) + 10.0, Line: 3, Suppressed: false}}
+	let (looseOk, looseLines) = ComplexityRatchetHold(ratchetFile, "cognitive-complexity", ComplexityRatchet{Advisory: false, Ceilings: Map[string, int]{}}, float64(n)+5.0, loose)
+	if looseOk || looseLines.Len() != 1 || !strings.Contains(looseLines[0], "unratcheted sites above") {
+		return false
+	}
+	let (smallOk, smallLines) = ComplexityRatchetHold(ratchetFile, "cognitive-complexity", ComplexityRatchet{Advisory: false, Ceilings: Map[string, int]{}}, float64(n)+10.0, loose)
+	if !smallOk || smallLines.Len() != 0 {
+		return false
+	}
+	// A row that is a package's function and names two of them is refused.
+	let two = []ComplexitySite{ComplexitySite{Key: "lint/a.ergo:g", Value: 1.0, Line: 3, Suppressed: false}, ComplexitySite{Key: "lint/b.ergo:g", Value: 1.0, Line: 5, Suppressed: false}}
+	let (twoOk, twoLines) = ComplexityRatchetHold(ratchetFile, "cognitive-complexity", ComplexityRatchet{Advisory: true, Ceilings: Map[string, int]{"lint:g": 0}}, 100.0, two)
+	!twoOk && twoLines.Len() == 1 && strings.Contains(twoLines[0], "names 2 functions")
+}
+
+// Mode advisory prints a ratchet's findings and passes the run while the
+// same record under mode enforce fails it, and only "mode advisory" is the
+// header that makes a run advisory (lint-complexity-ratchet-advisory).
+law ComplexityRatchetAdvisoryPrintsWithoutFailing(seed int) {
+	let n = ((seed%40)+40)%40 + 1
+	let key = "lint/a.ergo:f"
+	let ratchetFile = "lint/x.ratchet"
+	let sites = []ComplexitySite{ComplexitySite{Key: key, Value: float64(n) + 1.0, Line: 7, Suppressed: false}}
+	let ceilings = Map[string, int]{key: n}
+	let (enforceOk, enforce) = ComplexityRatchetHold(ratchetFile, "nesting-depth", ComplexityRatchet{Advisory: false, Ceilings: ceilings}, 1000.0, sites)
+	let (advisoryOk, advisory) = ComplexityRatchetHold(ratchetFile, "nesting-depth", ComplexityRatchet{Advisory: true, Ceilings: ceilings}, 1000.0, sites)
+	if enforceOk || !advisoryOk || enforce.Len() != 1 || advisory.Len() != 1 {
+		return false
+	}
+	if !strings.Contains(advisory[0], "(advisory) ") || !strings.Contains(advisory[0], key) {
+		return false
+	}
+	let (read, isComplexity, refused) = ParseComplexityRatchet(ratchetFile, "mode advisory\n"+key+"\t"+strconv.Itoa(n)+"\n")
+	if !isComplexity || refused.Len() > 0 || !read.Advisory || maps.GetOr(read.Ceilings, key, -1) != n {
+		return false
+	}
+	// The header is written back, so a ratchet in memory reads back as one.
+	let text = FormatComplexityRatchet(read)
+	if !strings.Contains(text, "mode advisory\n") || FormatComplexityRatchet(ComplexityRatchet{Advisory: true, Ceilings: ceilings}) != text {
+		return false
+	}
+	let (plain, plainIsComplexity, _) = ParseComplexityRatchet(ratchetFile, "ceiling "+strconv.Itoa(n)+"\n")
+	if plainIsComplexity || plain.Advisory {
+		return false
+	}
+	// A row that is no ceiling row is refused, in either mode.
+	let (_, _, bad) = ParseComplexityRatchet(ratchetFile, "mode advisory\n"+key+"\tceiling\n")
+	bad.Len() == 1 && strings.Contains(bad[0], "is a count")
+}

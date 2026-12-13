@@ -63,9 +63,13 @@ func runCommentRules(conf Configuration, p syntax.Parsed, fi FileIndex, rel stri
 	}
 }
 
-func runComplexityRules(conf Configuration, p syntax.Parsed, b Bindings, fi FileIndex, rel string, out mut []Finding) {
+func runComplexityRules(conf Configuration, p syntax.Parsed, b Bindings, fi FileIndex, rel string, module string, out mut []Finding, readings mut []MetricReading) {
 	let mut measured = []Finding{}
-	CheckBodyMetrics(conf, p, b, fi, rel, &measured)
+	let mut found = []MetricReading{}
+	CheckBodyMetrics(conf, p, b, fi, rel, &measured, &found)
+	for r in found {
+		*readings = (*readings).Append(MetricReading{..r, Module: module})
+	}
 	for f in measured {
 		match RuleIndex(f.Rule) {
 		case option.Some{Value: idx}:
@@ -434,11 +438,12 @@ func RunWithWorkspace(conf Configuration, inp Input, ws Workspace) Result {
 		let raw = workspaceFindings(conf, inp, ws)
 		let (kept, supps) = applySuppressions(statuses, inp, option.None, raw, wsNamesOf(inp, option.Some[Workspace]{Value: ws}))
 		return Result{
-			Checked:      inp.Checked,
-			Complete:     true,
-			Findings:     dedupeFindings(SortFindings(kept)),
-			Rules:        statuses,
-			Suppressions: supps,
+			Checked:        inp.Checked,
+			Complete:       true,
+			Findings:       dedupeFindings(SortFindings(kept)),
+			Rules:          statuses,
+			Suppressions:   supps,
+			MetricReadings: []MetricReading{},
 		}
 	}
 	runWith(conf, inp, BuildProgramGraph(inp), option.Some[Workspace]{Value: ws})
@@ -536,14 +541,16 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 	case option.None:
 		[]Finding{}
 	}
+	let mut readings = []MetricReading{}
 	if !inp.Checked {
 		let (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{Value: g}, raw, wsNames)
 		return Result{
-			Checked:      false,
-			Complete:     true,
-			Findings:     dedupeFindings(SortFindings(kept)),
-			Rules:        statuses,
-			Suppressions: supps,
+			Checked:        false,
+			Complete:       true,
+			Findings:       dedupeFindings(SortFindings(kept)),
+			Rules:          statuses,
+			Suppressions:   supps,
+			MetricReadings: []MetricReading{},
 		}
 	}
 	for uIdx, u in inp.Units {
@@ -567,7 +574,7 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 			let mut fileFinds = []Finding{}
 			runFileCaseRules(conf, inp, f, fi, &fileFinds)
 			runCommentRules(conf, f.Parsed, fi, f.Rel, &fileFinds)
-			runComplexityRules(conf, f.Parsed, Bindings{..unitBindings, File: fIdx}, fi, f.Rel, &fileFinds)
+			runComplexityRules(conf, f.Parsed, Bindings{..unitBindings, File: fIdx}, fi, f.Rel, u.Module, &fileFinds, &readings)
 			runStringlyErrorRules(conf, f.Parsed, fi, f.Rel, &fileFinds)
 			for ff in fileFinds {
 				raw = raw.Append(Finding{..ff, Module: u.Module})
@@ -608,11 +615,12 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 	RunSemanticRules(conf, inp, g, &raw)
 	let (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{Value: g}, raw, wsNames)
 	Result{
-		Checked:      inp.Checked,
-		Complete:     true,
-		Findings:     dedupeFindings(SortFindings(kept)),
-		Rules:        statuses,
-		Suppressions: supps,
+		Checked:        inp.Checked,
+		Complete:       true,
+		Findings:       dedupeFindings(SortFindings(kept)),
+		Rules:          statuses,
+		Suppressions:   supps,
+		MetricReadings: readings,
 	}
 }
 
