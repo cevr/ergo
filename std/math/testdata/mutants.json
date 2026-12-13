@@ -63,6 +63,42 @@
       "killers": [
         "std/math:law:FloatBitCastsKeepEveryPattern"
       ]
+    },
+    {
+      "name": "math-tanBody-final-fused",
+      "origin": "STD-MATH-PURE-ELEMENTARY-AGREES-WITH-GO-ON-ARM64 R30",
+      "file": "std/math/native.ergo",
+      "decl": "tanBody",
+      "from": "\t\ty = z + z*(zz*(((-1.30936939181383777646e4*zz)+1.15351664838587416140e6)*zz+-1.79565251976484877988e7)/((((zz+1.36812963470692954678e4)*zz+-1.32089234440210967447e6)*zz+2.50083801823357915839e7)*zz+-5.38695755929454629881e7))",
+      "to": "\t\ty = math.FMA(z, zz*(((-1.30936939181383777646e4*zz)+1.15351664838587416140e6)*zz+-1.79565251976484877988e7)/((((zz+1.36812963470692954678e4)*zz+-1.32089234440210967447e6)*zz+2.50083801823357915839e7)*zz+-5.38695755929454629881e7), z)",
+      "rule": "Tan's final multiply-add stays two roundings: fusing it moves Tan by 2 ulp at 0.7853981633974483, inside the fused half of PureElementaryAgreesWithGo but off the pure body's exact bits.",
+      "killers": [
+        "std/math:PureBodiesKeepTheirUnfusedBits"
+      ]
+    },
+    {
+      "name": "math-asinBody-sqrt-factored",
+      "origin": "STD-MATH-PURE-ELEMENTARY-AGREES-WITH-GO-ON-ARM64 R30",
+      "file": "std/math/native.ergo",
+      "decl": "asinBody",
+      "from": "\tlet mut temp = math.Sqrt(1.0 - x*x)",
+      "to": "\tlet mut temp = math.Sqrt((1.0 - x) * (1.0 + x))",
+      "rule": "Asin's sqrt(1 - x*x) keeps the product's rounding: factoring it moves Asin near -1 by about 1e-13, inside the fused half's absolute 1e-8 but off the pure body's exact bits.",
+      "killers": [
+        "std/math:PureBodiesKeepTheirUnfusedBits"
+      ]
+    },
+    {
+      "name": "math-acosBody-sqrt-factored",
+      "origin": "STD-MATH-PURE-ELEMENTARY-AGREES-WITH-GO-ON-ARM64 R30",
+      "file": "std/math/native.ergo",
+      "decl": "asinBody",
+      "from": "\tlet mut temp = math.Sqrt(1.0 - x*x)",
+      "to": "\tlet mut temp = math.Sqrt((1.0 - x) * (1.0 + x))",
+      "rule": "Acos inherits Asin's sqrt(1 - x*x) rounding through asinBody: factoring it moves Acos near 1 by about 1e-13, inside the fused half's absolute 1e-8 but off the pure body's exact bits.",
+      "killers": [
+        "std/math:PureBodiesKeepTheirUnfusedBits"
+      ]
     }
   ]
 }
