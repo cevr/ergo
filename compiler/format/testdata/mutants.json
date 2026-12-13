@@ -12,6 +12,50 @@
       "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts"]
     },
     {
+      "name": "format-equation-as-block",
+      "origin": "wf10 SELFHOST-MERGE (LF6a on S1)",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tif x.Rewrite {",
+      "to": "\t\tif false {",
+      "rule": "A top-level rewrite law prints as its two blocks joined by ==, so formatting keeps the tree.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
+      "name": "format-term-bar-dropped",
+      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\t\tp.synth(\"|\")\n\t\t\tp.space()\n\t\t}\n\t\tif p.kind(m) == syntax.KUnaryExpr",
+      "to": "\t\t\tp.synth(\",\")\n\t\t\tp.space()\n\t\t}\n\t\tif p.kind(m) == syntax.KUnaryExpr",
+      "rule": "The formatter joins a type set's terms with `|`, so its text parses back to the same tree.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
+      "name": "format-tilde-dropped",
+      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\t\tp.token(p.tp(u.Op), \"~\")\n",
+      "to": "",
+      "rule": "The formatter prints a term's `~`.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
+      "name": "format-hashing-dropped",
+      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tif some(m.Hashing) {\n\t\tlet h = the(m.Hashing)\n",
+      "to": "\tif false && some(m.Hashing) {\n\t\tlet h = the(m.Hashing)\n",
+      "rule": "The formatter prints a Map's third type argument.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
       "name": "format-every-line-break-is-blank",
       "origin": "wf10 FORMAT-RULESET-BUILD",
       "file": "compiler/format/pretty.ergo",
@@ -514,50 +558,6 @@
       "to": "\t\tp.ident(x.Name)\n\t\tp.signature(x.Type)\n",
       "rule": "The formatter keeps a law's type parameters.",
       "killers": ["compiler/format:law:TypeParamsRoundTrip"]
-    },
-    {
-      "name": "format-equation-as-block",
-      "origin": "wf10 SELFHOST-MERGE (LF6a on S1)",
-      "file": "compiler/format/nodes.ergo",
-      "from": "\t\tif x.Rewrite {",
-      "to": "\t\tif false {",
-      "rule": "A top-level rewrite law prints as its two blocks joined by ==, so formatting keeps the tree.",
-      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
-      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
-      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
-    },
-    {
-      "name": "format-term-bar-dropped",
-      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
-      "file": "compiler/format/nodes.ergo",
-      "from": "\t\t\tp.synth(\"|\")\n\t\t\tp.space()\n\t\t}\n\t\tif p.kind(m) == syntax.KUnaryExpr",
-      "to": "\t\t\tp.synth(\",\")\n\t\t\tp.space()\n\t\t}\n\t\tif p.kind(m) == syntax.KUnaryExpr",
-      "rule": "The formatter joins a type set's terms with `|`, so its text parses back to the same tree.",
-      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
-      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
-      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
-    },
-    {
-      "name": "format-tilde-dropped",
-      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
-      "file": "compiler/format/nodes.ergo",
-      "from": "\t\t\tp.token(p.tp(u.Op), \"~\")\n",
-      "to": "",
-      "rule": "The formatter prints a term's `~`.",
-      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
-      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
-      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
-    },
-    {
-      "name": "format-hashing-dropped",
-      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
-      "file": "compiler/format/nodes.ergo",
-      "from": "\tif some(m.Hashing) {\n\t\tlet h = the(m.Hashing)\n",
-      "to": "\tif false && some(m.Hashing) {\n\t\tlet h = the(m.Hashing)\n",
-      "rule": "The formatter prints a Map's third type argument.",
-      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
-      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
-      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
     },
     {
       "name": "orp-format-one-alt",
