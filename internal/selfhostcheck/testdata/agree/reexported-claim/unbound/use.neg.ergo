@@ -1,7 +1,0 @@
-import reexportedclaim/re
-
-// Unbound calls the operation through re's alias of it with no needs and
-// no with: the call charges base.Ops, which nothing provides (S102).
-func Unbound() int {
-	re.Ops.N()
-}
