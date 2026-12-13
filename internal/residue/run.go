@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -91,9 +90,8 @@ func Run(root string, w io.Writer, opt Options) (Result, error) {
 	if err := os.Chdir(filepath.Join(root, Dir)); err != nil {
 		return Result{}, err
 	}
-	// A run makes much short-lived garbage: collect less often.
-	defer debug.SetGCPercent(debug.SetGCPercent(400))
-	runAnswers.Clear()
+	resetRunCaches()
+	defer resetRunCaches()
 	if err := memoStart(root, opt.Store); err != nil {
 		return Result{}, err
 	}
@@ -106,6 +104,7 @@ func Run(root string, w io.Writer, opt Options) (Result, error) {
 	kept := make([]string, len(Rules))
 	roots := make([][]string, len(Rules))
 	ran, took := make([]bool, len(Rules)), make([]time.Duration, len(Rules))
+	sem := make(chan struct{}, max(1, runtime.GOMAXPROCS(0)))
 	var wg sync.WaitGroup
 	// A tree the last whole run saw answers each rule by its kept key.
 	unchanged := memoUnchanged()
@@ -163,6 +162,8 @@ func Run(root string, w io.Writer, opt Options) (Result, error) {
 		ran[i] = true
 		run := func() {
 			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
 			start := time.Now()
 			defer func() { took[i] = time.Since(start) }()
 			if r.Inputs == nil {
