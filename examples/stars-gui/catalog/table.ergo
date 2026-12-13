@@ -369,6 +369,98 @@ type Table machine[State, Signal] {
 		}
 		true
 	},
+
+	// CancelRestoresTheFilter: cancelling a filter brings back the
+	// filter it started from, not an empty one. The drawn script is
+	// followed by one that commits a filter, starts another and
+	// cancels it, so the restored filter is never empty.
+	law CancelRestoresTheFilter(rows []Star, signals []Signal) {
+		let mut s = Open(rows, 4)
+		for sig in signals {
+			s = After(s, sig)
+		}
+		s = After(s, Cancel)
+		s = After(s, StartFilter)
+		s = After(s, Type{Text: "a"})
+		s = After(s, Commit)
+		let kept = GridOf(s).Filter
+		s = After(s, StartFilter)
+		s = After(s, Type{Text: "b"})
+		s = After(s, Cancel)
+		GridOf(s).Filter == kept
+	},
+
+	// EditCursorFollows: a committed edit leaves the cursor on the
+	// edited star, wherever the edit moves it in the view. The drawn
+	// script is followed by one that clears the filter, sorts by name
+	// ascending, and renames the star under the cursor to a name that
+	// sorts after every other, so the star moves unless it is alone.
+	law EditCursorFollows(rows []Star, signals []Signal) {
+		let mut s = Open(rows, 4)
+		for sig in signals {
+			s = After(s, sig)
+		}
+		s = After(s, Cancel)
+		s = After(s, StartFilter)
+		for _ in 0..200 {
+			s = After(s, Backspace)
+		}
+		s = After(s, Commit)
+		s = After(s, SortBy{Column: Distance})
+		s = After(s, SortBy{Column: Name})
+		s = After(s, Home)
+		let before = GridOf(s)
+		if before.View.Len() == 0 {
+			return true
+		}
+		let id = before.View[before.Cursor]
+		s = After(s, Edit{Column: Name})
+		for _ in 0..200 {
+			s = After(s, Backspace)
+		}
+		s = After(s, Type{Text: "\xff\xff"})
+		s = After(s, Commit)
+		let g = GridOf(s)
+		let at = slices.Index(g.View, id)
+		if at < 0 {
+			return true
+		}
+		g.Cursor == at
+	},
+
+	// SelectionReachesTheCursor: extending a selection selects every
+	// row from the anchor to the cursor, both ends included. The drawn
+	// script is followed by one that clears the filter, marks the top
+	// row and moves two rows down before extending.
+	law SelectionReachesTheCursor(rows []Star, signals []Signal) {
+		let mut s = Open(rows, 4)
+		for sig in signals {
+			s = After(s, sig)
+		}
+		s = After(s, Cancel)
+		s = After(s, StartFilter)
+		for _ in 0..200 {
+			s = After(s, Backspace)
+		}
+		s = After(s, Commit)
+		s = After(s, Home)
+		let before = GridOf(s)
+		if before.View.Len() == 0 {
+			return true
+		}
+		let anchor = before.View[before.Cursor]
+		s = After(s, Mark)
+		s = After(s, Move{By: 2})
+		s = After(s, Extend)
+		let g = GridOf(s)
+		let lo = slices.Index(g.View, anchor)
+		if lo < 0 {
+			return true
+		}
+		let hi = g.Cursor
+		let span = if lo < hi { hi - lo + 1 } else { lo - hi + 1 }
+		g.Selected.Len() == span && slices.Contains(g.Selected, anchor) && slices.Contains(g.Selected, g.View[g.Cursor])
+	},
 }
 
 // After is the state after sig: a refused edit and a rejected signal
