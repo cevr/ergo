@@ -533,6 +533,8 @@ var bodyTable = []bodyRow{
 	{"NetHostListen", bodyFact{body: Body{Params: []Param{{Type: "int"}, {Type: "int"}}, Results: []string{"int"}, Host: true, Wait: "none", Package: Path + "/net"}}},
 	{"NetHostPeername", bodyFact{body: Body{Params: []Param{{Type: "int"}}, Results: []string{"string", "int"}, Host: true, Wait: "none", Package: Path + "/net"}}},
 	{"NetHostRead", bodyFact{body: Body{Hidden: []Hidden{"task"}, Params: []Param{{Type: "int"}, {Type: "int"}}, Results: []string{"string", "int"}, Host: true, Wait: "caller", Package: Path + "/net"}}},
+	{"NetHostRecvFDs", bodyFact{body: Body{Hidden: []Hidden{"task"}, Params: []Param{{Type: "int"}, {Type: "int"}, {Type: "int"}}, Results: []string{"string", "string", "int", "int"}, Host: true, Wait: "caller", Package: Path + "/net"}}},
+	{"NetHostSendFDs", bodyFact{body: Body{Hidden: []Hidden{"task"}, Params: []Param{{Type: "int"}, {Type: "string"}, {Type: "string"}}, Results: []string{"int", "int"}, Host: true, Wait: "caller", Package: Path + "/net"}}},
 	{"NetHostSetsockopt", bodyFact{body: Body{Params: []Param{{Type: "int"}, {Type: "int"}, {Type: "int"}, {Type: "int"}}, Results: []string{"int"}, Host: true, Wait: "none", Package: Path + "/net"}}},
 	{"NetHostSocket", bodyFact{body: Body{Params: []Param{{Type: "int"}, {Type: "int"}}, Results: []string{"int", "int"}, Host: true, Wait: "none", Package: Path + "/net"}}},
 	{"NetHostSockname", bodyFact{body: Body{Params: []Param{{Type: "int"}}, Results: []string{"string", "int"}, Host: true, Wait: "none", Package: Path + "/net"}}},

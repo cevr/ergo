@@ -6,7 +6,8 @@ computation	47
 # host 123 -> 124: os/host.rawStatfs (STD-OS-HOST-PAGESIZE-GETWD-STATFS-HAVE-NATIVE-ROWS) replaces std/os/host's import-go call of hostfs.Statfs, which the ledger never counted, and adds no reach into the runtime: the one statfs primitive on both routes, the Go route twin of its native c row, deleted with the Go route (NB-7b).
 # host 124 -> 135: net.raw{Socket,Setsockopt,Bind,Listen,Accept,Connect,Read,Write,Close,Sockname,Peername} (STD-NET-TCP-LISTEN-AND-DIAL-HAVE-NATIVE-ROWS): one system call each, the Go route twins of ergo_net.c's c rows under std net's native TCP bodies, so the law TCPBodiesCarryBytesAsGo runs on stage 0's route; deleted with the Go route (NB-7b).
 # host 125 (fs.Root) and 135 (net TCP) were two lines after the trial's merge of both heads: one line, the rows counted (the three moves above: +2, +1, +11 on 123)
-host	137
+# host 137 -> 140: net.raw{SendFDs,RecvFDs,Remove} (STD-NET-UNIX-SOCKETS-HAVE-NATIVE-ROWS): sendmsg and recvmsg carrying descriptors and the listener's unlink, the Go route twins of ergo_net.c's and ergo_fs.c's c rows under std net's native Unix bodies, so the law UnixBodiesCarryBytesAndDescriptorsAsGo runs on stage 0's route; deleted with the Go route (NB-7b).
+host	140
 language	12
 library	76
 oracle	23

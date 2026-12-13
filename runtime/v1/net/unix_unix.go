@@ -72,6 +72,48 @@ func rawSockname(fd int) (string, int) { return rawName(syscall.SYS_GETSOCKNAME,
 
 func rawPeername(fd int) (string, int) { return rawName(syscall.SYS_GETPEERNAME, fd) }
 
+// rawSendFDs is one sendmsg of data with the descriptors fds names (4
+// bytes each, little-endian) as one SCM_RIGHTS message.
+func rawSendFDs(fd int, data, fds string) (int, int) {
+	if len(fds)%4 != 0 || len(fds)/4 > MaxControlFDs {
+		return 0, int(syscall.EINVAL)
+	}
+	var oob []byte
+	if len(fds) > 0 {
+		raw := make([]int, len(fds)/4)
+		for i := range raw {
+			raw[i] = int(int32(binary.LittleEndian.Uint32([]byte(fds[4*i : 4*i+4]))))
+		}
+		oob = syscall.UnixRights(raw...)
+	}
+	n, err := syscall.SendmsgN(fd, []byte(data), oob, nil, 0)
+	return n, errnoOf(err)
+}
+
+// rawRecvFDs is one recvmsg of at most most bytes with room for maxFDs
+// descriptors (at least one), each received set close-on-exec.
+func rawRecvFDs(fd, most, maxFDs int) (string, string, int, int) {
+	if most <= 0 || most > readMax || maxFDs < 0 || maxFDs > MaxControlFDs {
+		return "", "", 0, int(syscall.EINVAL)
+	}
+	b := make([]byte, most)
+	oob := make([]byte, syscall.CmsgSpace(max(maxFDs, 1)*4))
+	n, oobn, flags, _, err := syscall.Recvmsg(fd, b, oob, 0)
+	if err != nil {
+		return "", "", 0, errnoOf(err)
+	}
+	var got []byte
+	scms, _ := syscall.ParseSocketControlMessage(oob[:oobn])
+	for i := range scms {
+		raw, _ := syscall.ParseUnixRights(&scms[i])
+		for _, r := range raw {
+			syscall.CloseOnExec(r)
+			got = binary.LittleEndian.AppendUint32(got, uint32(int32(r)))
+		}
+	}
+	return string(b[:n]), string(got), flags, 0
+}
+
 type osUnixListener struct {
 	*gonet.UnixListener
 }

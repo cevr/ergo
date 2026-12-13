@@ -379,6 +379,29 @@ func NetHostSockname(fd int) (string, int) { return rawSockname(fd) }
 //ergo:wait none
 func NetHostPeername(fd int) (string, int) { return rawPeername(fd) }
 
+// NetHostSendFDs is one sendmsg of data on fd carrying the descriptors
+// fds names (4 bytes each, little-endian; "" for none) in one SCM_RIGHTS
+// message: the bytes written.
+//
+//ergo:host
+//ergo:wait caller
+func NetHostSendFDs(t *rt.Task, fd int, data string, fds string) (int, int) {
+	t.Check()
+	return rawSendFDs(fd, data, fds)
+}
+
+// NetHostRecvFDs is one recvmsg of at most max bytes of fd with room for
+// maxFDs descriptors, each received close-on-exec: the bytes ("" at the
+// end), the descriptors (4 bytes each, little-endian), the message's
+// flags and the errno.
+//
+//ergo:host
+//ergo:wait caller
+func NetHostRecvFDs(t *rt.Task, fd, max, maxFDs int) (string, string, int, int) {
+	t.Check()
+	return rawRecvFDs(fd, max, maxFDs)
+}
+
 // reason is the host's cause of err without Go's operation and address
 // prefix ("dial tcp 127.0.0.1:1: connect: "), which the failure names in
 // its own fields.
