@@ -1113,7 +1113,7 @@
       "file": "compiler/cmd/ergo/inspect_cmd.ergo",
       "decl": "inspectDepsText",
       "from": "\t\t\tb.WriteString(\"  \" + p.Path + \": \" + needsText + \"\\n\")\n",
-      "to": "\t\t\tb.WriteString(\"\")\n",
+      "to": "\t\t\tb.WriteString(\"  \" + needsText + \"\\n\")\n",
       "rule": "ergo inspect deps names each package the loaded program reads, so a package the program imports appears in the text as it does in the JSON.",
       "killers": ["compiler/cmd/ergo:InspectPrintsApiMachineAndDeps"]
     }
