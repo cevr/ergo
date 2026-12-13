@@ -289,3 +289,107 @@ let onTestStd = context needs TestAmbient {
 	testStdCheck: checkTestStd(),
 	Files:        NewTestStd(),
 }
+
+type relativeRootCheck {
+	Agrees(k int) bool,
+	// RelativeRootConfinesAsItsAbsolute: a Host whose root is the case's
+	// folder spelled relative to the work directory reads, lists and
+	// describes every path of a tree in the folder (a file, a folder, a
+	// link to each, a link out, a missing name, a path that climbs out, an
+	// absolute path inside and outside) as the Host over the folder's
+	// absolute path does: the same value or the same failure.
+	law RelativeRootConfinesAsItsAbsolute(k int) {
+		relativeRootCheck.Agrees(k)
+	},
+}
+
+// relativeRoot is the case's folder, as its absolute path and as a path
+// from the work directory.
+type relativeRoot { abs string, rel string } implements relativeRootCheck
+
+func newRelativeRoot() relativeRoot needs TestAmbient {
+	let abs = TestFolder()
+	relativeRoot{abs: abs, rel: fromWorkDir(abs)}
+}
+
+// fromWorkDir is abs, an absolute path, spelled from the work directory:
+// as many ".." as the work directory is deep, then abs without its "/".
+func fromWorkDir(abs string) string needs TestAmbient {
+	let mut up = ".."
+	for true {
+		let (_, _, dev, ino, e) = rawStat(up)
+		let (_, _, pdev, pino, pe) = rawStat(up + "/..")
+		if e != 0 || pe != 0 || dev == pdev && ino == pino {
+			break
+		}
+		up = up + "/.."
+	}
+	up + abs
+}
+
+func Agrees(r relativeRoot, k int) bool {
+	let a = Host{root: r.abs}
+	let tree = func() fails NotFound | Denied | Failed {
+		try a.MkdirAll("d")
+		try a.WriteFile("a.txt", "a")
+		try a.WriteFile("d/b.txt", "bb")
+		try Symlink(a, "d", "ln")
+		try Symlink(a, r.abs+"/d/b.txt", "abs")
+		try Symlink(a, "/nonexistent/loop-probe-x", "out")
+	}
+	tree() catch {
+	case NotFound, Denied, Failed:
+		return false
+	}
+	let paths = []string{"a.txt", "d", "d/b.txt", "ln", "ln/b.txt", "abs", "out", "missing", "d/missing", ".", "..", "../x", "d/../../y", r.abs + "/d", r.abs + "/ln/b.txt", "/nonexistent/loop-probe-x"}
+	let p = paths[((k%paths.Len())+paths.Len())%paths.Len()]
+	relativeRootSaw(a, p) == relativeRootSaw(Host{root: r.rel}, p)
+}
+
+// relativeRootSaw is what each Files operation of h gives for p.
+func relativeRootSaw(h Host, p string) string {
+	let read = h.ReadFile(p) catch {
+	case NotFound as e:
+		"NotFound \(e.Path)"
+	case Denied as e:
+		"Denied \(e.Path)"
+	case Failed as e:
+		"Failed \(e.Path)"
+	}
+	let mut names = ""
+	let listed = h.ReadDir(p) catch {
+	case NotFound as e:
+		[]string{"NotFound \(e.Path)"}
+	case Denied as e:
+		[]string{"Denied \(e.Path)"}
+	case Failed as e:
+		[]string{"Failed \(e.Path)"}
+	}
+	for n in listed {
+		names = names + " " + n
+	}
+	"\(read) |\(names) | \(relativeRootInfo(h, p, false)) | \(relativeRootInfo(h, p, true))"
+}
+
+func relativeRootInfo(h Host, p string, last bool) string {
+	let i = relativeRootStat(h, p, last) catch {
+	case NotFound as e:
+		return "NotFound \(e.Path)"
+	case Denied as e:
+		return "Denied \(e.Path)"
+	case Failed as e:
+		return "Failed \(e.Path)"
+	}
+	"\(i.Name) \(i.Size) \(i.Dir) \(i.Perm)"
+}
+
+func relativeRootStat(h Host, p string, last bool) Info fails NotFound | Denied | Failed {
+	if last {
+		return try h.Lstat(p)
+	}
+	try h.Stat(p)
+}
+
+let relativeRootCase = context needs TestAmbient {
+	relativeRootCheck: newRelativeRoot(),
+}
