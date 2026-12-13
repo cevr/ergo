@@ -130,7 +130,7 @@
       "to": "GaugeView{From: g.To,",
       "rule": "A gauge eases from where it is shown, not from its last target.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:Feed.GaugeEasesFromShown"
       ]
     },
     {
@@ -141,7 +141,7 @@
       "to": "if x >= p.Alarm {",
       "rule": "The log writes the samples above the alarm level.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:Feed.LogWritesAboveAlarm"
       ]
     },
     {
@@ -163,7 +163,7 @@
       "to": "Reject",
       "rule": "A stale panel can be paused.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:Feed.StaleCanPause"
       ]
     },
     {
