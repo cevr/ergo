@@ -256,6 +256,23 @@
       "killers": [
         "std/jsonschema:law:NewEncodedRequiresItsKeys"
       ]
+    },
+    {
+      "name": "nou-jsonschema-object-drops-required",
+      "origin": "wf10 NOU-DATA-REP r3",
+      "file": "std/jsonschema/schema.ergo",
+      "decl": "Object",
+      "from": "\tif required.Len() > 0 {\n\t\tlet mut req = []json.Value{}\n",
+      "to": "\tif false && required.Len() > 0 {\n\t\tlet mut req = []json.Value{}\n",
+      "rule": "jsonschema.Object encodes required keys so typed generated schemas reject objects missing a required field.",
+      "anchor": {
+        "tests": [
+          "std/jsonschema:law:ObjectRequiresItsRequiredKeys"
+        ]
+      },
+      "killers": [
+        "std/jsonschema:law:ObjectRequiresItsRequiredKeys"
+      ]
     }
   ]
 }

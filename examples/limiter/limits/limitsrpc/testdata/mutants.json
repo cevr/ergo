@@ -1,0 +1,22 @@
+{
+  "about": "Mutants of the limiter's generated RPC transport (limitsrpc), killed by the package's own Ergo law Agrees (server.ergo), which holds the wire to the hub's Call over every drawn request and given. The checked-in folder is what rpcgen writes for its subject now (rpc-checked-in-edited, wf10 ATLAS-SERVE-CORE r8): the examples suite's gen --check leg holds the same fact for the whole program (examples/limiter/testdata/mutants.json).",
+  "mutants": [
+    {
+      "name": "rpc-checked-in-edited",
+      "origin": "wf10 ATLAS-SERVE-CORE r8",
+      "file": "examples/limiter/limits/limitsrpc/client.ergo",
+      "decl": "PeekChecked",
+      "from": "\ttry exactOptionOptionLimitsLevel(v)\n\tv\n",
+      "to": "\ttry exactOptionOptionLimitsLevel(v)\n\toption.None\n",
+      "rule": "A checked-in rpc folder is what rpcgen writes for its subject now; an edit or a generator change not written again by ergo task gen is stale.",
+      "anchor": {
+        "tests": [
+          "examples/limiter/limits/limitsrpc:law:Agrees"
+        ]
+      },
+      "killers": [
+        "examples/limiter/limits/limitsrpc:law:Agrees"
+      ]
+    }
+  ]
+}

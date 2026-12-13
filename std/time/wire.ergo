@@ -38,6 +38,14 @@ law WireIsFormat(sec int64, nsec int64, near bool, pre []byte) {
 	utf8.String(t.Wire(pre)) == utf8.String(pre)+t.Format(RFC3339Nano)
 }
 
-// The parser derives the pair's round-trip law, TimeRoundTrips: ParseTime
-// reads back the instant Wire writes, for each Time that NewTime, Time's
-// constructor, makes from two drawn integers (types.md, Codecs 7).
+// ParseTimeReadsWire: ParseTime reads back the instant Wire writes, for
+// each Time made from two drawn integers (types.md, Codecs 7); the
+// parser's derived TimeRoundTrips law states the same over a drawn Time.
+law ParseTimeReadsWire(sec int64, nsec int64) {
+	let t = Unix(anyYear(sec), within(nsec, 0, 999999999))
+	let back = ParseTime(Wire(t, []byte{})) catch {
+	case ParseError:
+		return false
+	}
+	back == t
+}

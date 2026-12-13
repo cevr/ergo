@@ -434,9 +434,11 @@ static void margin_peer(void *arg) {
 static void region_main(void *arg) {
     RootRun *r = (RootRun *)arg;
     ErgoFiber *f = ergo_fiber_self();
-    uint8_t here = 0u;
+    /* The frame's address, not a local's: under ASan a local whose
+       address is taken may live on a fake stack outside the region. */
+    uint8_t *here = (uint8_t *)__builtin_frame_address(0);
     CHECK(f->slot == r->low);
-    CHECK(&here > r->low && &here < r->low + ROOT_REGION);
+    CHECK(here > r->low && here < r->low + ROOT_REGION);
     CHECK(ERGO_SCHED_TLS_PTR()->stack_limit == (uintptr_t)r->low + ROOT_MARGIN);
     CHECK(bounded(2048u) == 2048u);
     CHECK(ergo_join(ergo_spawn(margin_peer, NULL)).status == ERGO_FIBER_DONE);

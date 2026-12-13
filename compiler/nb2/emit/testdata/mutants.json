@@ -1702,7 +1702,7 @@
       "decl": "emitBin",
       "from": "\tlet size = typeOf(*c, ins.D).Size\n\tstoreFrom(*c, e, ins.D, 0, x, size)\n}",
       "to": "\tstoreFrom(*c, e, ins.D, 0, x, typeOf(*c, ins.D).Size)\n}",
-      "rule": "No emit helper receives a deep copy of the Ctx: a generic helper call that reads c in another argument copies *c per emitted instruction (TestNb2EmitCopiesNoContext).",
+      "rule": "No emit helper receives a deep copy of the Ctx: a generic helper call that reads c in another argument copies *c per emitted instruction.",
       "killers": [
         "compiler/nb2/emit:law:emitCopiesCount.EmitCopiesNoContext"
       ]
@@ -1907,7 +1907,7 @@
       "decl": "storeFrom",
       "from": "\t\tlet (size, sk) = scalarOf(c, v)\n\t\te.Move(r.R, reg)\n\t\tif size < 8 {\n\t\t\te.Extend(r.R, size, sk)\n",
       "to": "\t\tlet t = typeOf(c, v)\n\t\te.Move(r.R, reg)\n\t\tif t.Size < 8 {\n\t\t\te.Extend(r.R, t.Size, signedKind(t))\n",
-      "rule": "No emit helper keeps the Ctx it reads: a register home's type bound from typeOf(c, v) and handed on to an operation call keeps c, and every storeFrom(*c, ...) copies the Ctx per emitted op (TestNb2EmitCopiesNoContext).",
+      "rule": "No emit helper keeps the Ctx it reads: a register home's type bound from typeOf(c, v) and handed on to an operation call keeps c, and every storeFrom(*c, ...) copies the Ctx per emitted op.",
       "killers": [
         "compiler/nb2/emit:law:emitCopiesCount.EmitCopiesNoContext"
       ]
@@ -2186,6 +2186,30 @@
       "rule": "An instruction's own statement (mir.Func.CodePos, mir.InsPos) is what makes a body line a row of its own: reading the function's declaration at every instruction holds every PC of the body on the header line, so a stack trace, a profiler or a debugger names the declaration for all of the function's work.",
       "killers": [
         "compiler/nb2/emit:law:EmittedNativeImageMapsTextPcsToErgoLines"
+      ]
+    },
+    {
+      "name": "emit-map-eq-len-check",
+      "origin": "NB2-EMIT-MAP-EQUALITY-COMPARES-LEN-KEYS-AND-VALUES r1",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitMapEqBody",
+      "from": "\ta.Compare(r0, t0)\n\ta.JumpIf(objfmt.CondNe, retFalse)\n",
+      "to": "",
+      "rule": "Map equality compares the two lengths before it walks the first map: without that check a map equals every map that holds its entries and more (a strict subset, or an empty map against any), since only the first map's keys are looked up in the second.",
+      "killers": [
+        "compiler/nb2/emit:MapAggregateEqualityAgrees"
+      ]
+    },
+    {
+      "name": "emit-map-eq-value-compare",
+      "origin": "NB2-EMIT-MAP-EQUALITY-COMPARES-LEN-KEYS-AND-VALUES r1",
+      "file": "compiler/nb2/emit/agg.ergo",
+      "decl": "emitMapEqBody",
+      "from": "\ta.Call(valEq)\n\ta.CompareImm(r0, 0)\n\ta.JumpIf(objfmt.CondEq, retFalse)\n",
+      "to": "\ta.Call(valEq)\n",
+      "rule": "Map equality compares each key's values through the value type's helper: ignoring its answer makes two maps with the same keys equal whatever they hold.",
+      "killers": [
+        "compiler/nb2/emit:MapAggregateEqualityAgrees"
       ]
     }
   ]

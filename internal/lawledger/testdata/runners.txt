@@ -1,4 +1,3 @@
-# Std laws that a Go test still runs: `pkg Law<TAB>Runner`. A std law with no line runs on its own source.
 # The statement is the law in std. This list only shrinks.
 actor Actor.LatestChangesStops	TestStdActorLawsRun
 actor Actor.StopIsFinal	TestStdActorLawsRun
@@ -77,10 +76,6 @@ bench SignedRankPMatchesReference	TestStdBenchLawsRun
 bench UpdateReplacesItsBlock	TestStdBenchLawsRun
 build BranchesAgree	TestStdBuildLawsRun
 build BuiltKnowsNoFold	TestStdBuildLawsRun
-cache FailureIsNotKept	TestStdCacheLawsRun
-cache ModelAgrees	TestStdCacheLawsRun
-cache NewRefusesBadConfig	TestStdCacheLawsRun
-cache OneLookupAtOnce	TestStdCacheLawsRun
 civil AddDaysInverts	TestStdCivilLawsRun
 civil AddMonthsAdds	TestStdCivilLawsRun
 civil AddMonthsClamps	TestStdCivilLawsRun
@@ -170,12 +165,6 @@ csv RoundTrip	TestStdCSVLawsRun
 csv RowsFollowReadAll	TestStdCSVLawsRun
 csv RowsKeepTheRecordsBefore	TestStdCSVLawsRun
 csv RowsStops	TestStdCSVLawsRun
-decimal CmpIsSubSign	TestStdDecimalLawsRun
-decimal DivUndoesMul	TestStdDecimalLawsRun
-decimal HalfUpDiffersFromHalfEvenOnlyAtTies	TestStdDecimalLawsRun
-decimal RingLaws	TestStdDecimalLawsRun
-decimal RoundIsNearest	TestStdDecimalLawsRun
-decimal TextRoundTrips	TestStdDecimalLawsRun
 dense CutRestores	TestStdDenseLawsRun
 dense DistinctValuesDistinctIDs	TestStdDenseLawsRun
 dense EmptyRunsKeepTheirPlace	TestStdDenseLawsRun
@@ -301,12 +290,6 @@ hmac EqualIsEquality	TestStdKeyedLawsRun
 hmac MatchesRFC4231	TestStdKeyedLawsRun
 hmac SumHasSize	TestStdKeyedLawsRun
 hmac TagIsSum	TestStdKeyedLawsRun
-html LinksRefuseScripts	TestStdHTMLLawsRun
-html RenderIsAppend	TestStdHTMLLawsRun
-html RenderParsesBack	TestStdHTMLLawsRun
-html StaticIsItsTree	TestStdHTMLLawsRun
-html TemplateIsItsTree	TestStdHTMLLawsRun
-html TextIsInert	TestStdHTMLLawsRun
 http AllowIsWhatMatches	TestStdHTTPLawsRun
 http BuiltPathMatches	TestStdHTTPLawsRun
 http ChunkingDoesNotMatter	TestStdHTTPLawsRun
@@ -727,7 +710,6 @@ task CancelBeforeFireNeverStops	TestStdLawsRun
 task DefectIsObservedOnce	TestStdLawsRun
 task ExitOfAnywhere	TestStdLawsRun
 task ExitOfWaitsForCleanup	TestStdLawsRun
-task SleepAdvancesNow	TestStdTimeLawsRun
 task StopIsIdempotent	TestStdLawsRun
 task StopOfWaiterStillInterrupts	TestStdLawsRun
 task WaitReturnsTheBlock	TestStdLawsRun
@@ -791,22 +773,6 @@ testing WorldSharesEachPair	TestStdLawsRun
 testing WorldsAreFresh	TestStdLawsRun
 time Clock.ElapsedIsNowSub	TestTimeLaws
 time Clock.NowNeverFalls	TestTimeLaws
-time CompareOrders	TestStdTimeLawsRun
-time DateNormalises	TestStdTimeLawsRun
-time DateRoundTrip	TestStdTimeLawsRun
-time FormatParseRoundTrip	TestStdTimeLawsRun
-time IntervalContainsStart	TestStdTimeLawsRun
-time MonthOfInvertsNumber	TestStdTimeLawsRun
-time OverlapsIffIntersect	TestStdTimeLawsRun
-time RoundIsNearest	TestStdTimeLawsRun
-time SubAddInverse	TestStdTimeLawsRun
-time TimeRoundTrips	TestStdTimeLawsRun
-time Timeline.AdvanceMovesRead	TestStdTimeLawsRun
-time TruncateIsFloor	TestStdTimeLawsRun
-time UnixMilliInverts	TestStdTimeLawsRun
-time WeekdayStep	TestStdTimeLawsRun
-time WireIsFormat	TestStdTimeLawsRun
-time YearDayCounts	TestStdTimeLawsRun
 timeout AfterKeepsWhatTheBodyTook	TestStdLawsRun
 timeout DeadlineFirstExpires	TestStdLawsRun
 timeout PopBeforeKeepsTheDeadline	TestStdLawsRun
@@ -973,3 +939,5 @@ zlib RejectsLimitExceeded	TestStdZlibLawsRun
 zlib RejectsTrailingData	TestStdZlibLawsRun
 zlib RejectsTruncated	TestStdZlibLawsRun
 zlib RoundTrips	TestStdZlibLawsRun
+
+# Std laws that a Go test still runs: `pkg Law<TAB>Runner`. A std law with no line runs on its own source.

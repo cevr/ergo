@@ -45,9 +45,9 @@ type emitCopiesCount {
 	// Ctx to helpers that read it in place and keep no part of it
 	// (scalarOf); a helper that keeps it — typeOf's answer, or a second *c
 	// in one call — makes every storeFrom(*c, ...) copy the whole Ctx,
-	// program included, once per emitted instruction (V2;
-	// TestNb2EmitCopiesNoContext in internal/stage0front reads the
-	// checker's copy report of the same rule). Emitting one function of a
+	// program included, once per emitted instruction (V2; this law replaced
+	// the Go check that read the checker's copy report of the same rule).
+	// Emitting one function of a
 	// program allocates exactly what emitting the same function alone does,
 	// however many functions the program holds; a per-instruction copy
 	// allocates once more for each of them, whatever the OS or arch.
