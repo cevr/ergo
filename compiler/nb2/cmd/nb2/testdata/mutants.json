@@ -247,6 +247,18 @@
       "killers": [
         "compiler/nb2/cmd/nb2:StageRefusesAMainWhoseCapabilitiesItCalls"
       ]
+    },
+    {
+      "name": "native-externs-ergo-row-accepted",
+      "origin": "wf10 LAND-NATIVE-EXTERNS-LINE-RUNS-IN-ERGO r1",
+      "file": "compiler/nb2/cmd/nb2/externs.ergo",
+      "decl": "externDeclares",
+      "from": "\tfalse\n",
+      "to": "\ttrue\n",
+      "rule": "An Ergo row of std/native.externs names a function or type its package declares, and one whose package declares neither is reported, never resolved.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:NativeExternGapsReportOnlyMissingTargets"
+      ]
     }
   ]
 }
