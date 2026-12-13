@@ -2794,10 +2794,11 @@ type CodecFields_typeTable struct {
 	F_sigBuilds    *int
 	F_sortCmps     *int
 	F_work         *int
+	F_free         *int
 }
 
 func CodecFieldsOf_typeTable(v *typeTable) CodecFields_typeTable {
-	return CodecFields_typeTable{F_nodes: &v.nodes, F_sizes: &v.sizes, F_empty: &v.empty, F_gen: &v.gen, F_trees: &v.trees, F_invRow: &v.invRow, F_c: &v.c, F_limit: &v.limit, F_limitSet: &v.limitSet, F_out: &v.out, F_outOfOrder: &v.outOfOrder, F_reported: &v.reported, F_reporting: &v.reporting, F_deadID: &v.deadID, F_preBodyWork: &v.preBodyWork, F_lastFn: &v.lastFn, F_refusedFn: &v.refusedFn, F_refusedCur: &v.refusedCur, F_b: &v.b, F_rowOf: &v.rowOf, F_lookupBuilds: &v.lookupBuilds, F_sigBuilds: &v.sigBuilds, F_sortCmps: &v.sortCmps, F_work: &v.work}
+	return CodecFields_typeTable{F_nodes: &v.nodes, F_sizes: &v.sizes, F_empty: &v.empty, F_gen: &v.gen, F_trees: &v.trees, F_invRow: &v.invRow, F_c: &v.c, F_limit: &v.limit, F_limitSet: &v.limitSet, F_out: &v.out, F_outOfOrder: &v.outOfOrder, F_reported: &v.reported, F_reporting: &v.reporting, F_deadID: &v.deadID, F_preBodyWork: &v.preBodyWork, F_lastFn: &v.lastFn, F_refusedFn: &v.refusedFn, F_refusedCur: &v.refusedCur, F_b: &v.b, F_rowOf: &v.rowOf, F_lookupBuilds: &v.lookupBuilds, F_sigBuilds: &v.sigBuilds, F_sortCmps: &v.sortCmps, F_work: &v.work, F_free: &v.free}
 }
 
 type CodecFields_typeWalker struct {
