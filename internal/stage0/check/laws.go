@@ -755,6 +755,17 @@ func (c *checker) lawProvider(tn *TypeName, own *Named) (LawProvider, bool) {
 		// Only a type that declares the operation type provides it
 		// (Laws 10; Interface assignability 1).
 		return LawProvider{}, false
+	}
+	if declared < 0 {
+		// ergo fix probes every type the package sees against the old
+		// rule: the fix's work, not the package's, so it is charged to
+		// no type budget. Charged, it took a std package that checks
+		// within its budget past it under fix alone (std tasks, reached
+		// from examples/pipeline through modules/domain, main 522).
+		defer c.types.unbudgeted()()
+	}
+	switch {
+	case declared >= 0:
 	case len(own.TParams) > 0:
 		// ergo fix: the old rule's provider, by unifying its functions'
 		// signatures with the type's (Generics 6).
