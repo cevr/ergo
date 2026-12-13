@@ -958,6 +958,26 @@
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
     },
     {
+      "name": "cmd-ergo-diagnostics-answers-still-a-stub",
+      "origin": "wf10 SELFHOST-DIAGNOSTICS-ANSWERS-AS-CHECK",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"diagnostics\" {\n\t\treturn RunDiagnostics(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo diagnostics to RunDiagnostics, whose report answers the same diagnostics ergo check finds, instead of falling through to the stub hook that printed pending backend cutover and exited 2.",
+      "killers": ["compiler/cmd/ergo:law:DiagnosticsPrintsWhatCheckFinds"]
+    },
+    {
+      "name": "cmd-ergo-diagnostics-answers-rewrites-files",
+      "origin": "wf10 SELFHOST-DIAGNOSTICS-ANSWERS-AS-CHECK",
+      "file": "compiler/cmd/ergo/check_cmd.ergo",
+      "decl": "RunDiagnostics",
+      "from": "\tlet read = CheckRun{..run, Write: false, Select: Selection{Format: false, Lint: true, Types: true}}\n",
+      "to": "\tlet read = CheckRun{..run, Write: true, Select: Selection{Format: true, Lint: true, Types: true}}\n",
+      "rule": "ergo diagnostics never rewrites a file: it runs no formatter and applies no lint fix, so an unformatted source it reports is left byte for byte.",
+      "killers": ["compiler/cmd/ergo:law:DiagnosticsPrintsWhatCheckFinds"]
+    },
+    {
       "name": "cmd-ergo-test-filter-ignores-skip",
       "origin": "wf10 TEST-FILTER-FLAGS-RUN-ON-THE-EVALUATOR",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
