@@ -1,0 +1,17 @@
+{
+  "about": "compiler/tsproj: the Ergo twin of internal/tsproj/project.go; Project walks a checked package (Package) and emits the TypeScript wire schemas. Its one law kills the row below; new-code rows are judged fresh.",
+  "mutants": [
+    {
+      "name": "tsproj-project-emits-unexported",
+      "origin": "SELFHOST-TSMAP-MAPS-A-TS-PROJECT-P1",
+      "file": "compiler/tsproj/project.ergo",
+      "decl": "public",
+      "from": "\tutf8.IsUpper(dec.Rune)\n",
+      "to": "\t!utf8.IsUpper(dec.Rune)\n",
+      "rule": "Project declares exported named types only: public() negated emits the unexported records and drops the exported ones, so ProjectDeclaresEachExportedTypeOnce fails.",
+      "killers": [
+        "compiler/tsproj:law:ProjectDeclaresEachExportedTypeOnce"
+      ]
+    }
+  ]
+}
