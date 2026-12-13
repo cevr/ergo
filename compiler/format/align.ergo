@@ -3,8 +3,10 @@
 
 import cmp
 import math
+import os
 import slices
 import strings
+import testing
 import utf8
 
 // OutputLimit is the refusal of an output larger than the caller's bound.
@@ -94,6 +96,80 @@ func Finish(l mut Layout, limit int) Rendered fails OutputLimit {
 	let out = build(l, c, first)
 	Rendered{Text: out, Built: out.Len()}
 }
+
+func alignLayoutSample(lines int, aligned bool) Layout {
+	let mut l = NewLayout()
+	for _ in 0..lines {
+		l.step(Emit{false})
+		l.step(Write{"alpha"})
+		if aligned {
+			l.step(Separator)
+			l.step(Emit{false})
+			l.step(Write{"beta"})
+		}
+		l.step(Newline)
+	}
+	l.step(EndLine)
+	l
+}
+
+type finishAllocs {
+	countFinish(runs int, f func()) int,
+
+	// FinishGridAllocatesOnlyColumns: Finish on a multi-column grid
+	// allocates only the Width and Pad columns beyond a single-column
+	// layout and holds that count across small line counts.
+	law FinishGridAllocatesOnlyColumns() {
+		let simpleBase = alignLayoutSample(16, false)
+		let smallBase = alignLayoutSample(16, true)
+		let bigBase = alignLayoutSample(64, true)
+		let mut ok = true
+		let smallSimple = countFinish(10, func() {
+			let mut l = simpleBase
+			let r = Finish(&l, 0) catch {
+			case OutputLimit:
+				ok = false
+				return
+			}
+			if r.Built == 0 {
+				ok = false
+			}
+		})
+		let smallGrid = countFinish(10, func() {
+			let mut l = smallBase
+			let r = Finish(&l, 0) catch {
+			case OutputLimit:
+				ok = false
+				return
+			}
+			if r.Built == 0 {
+				ok = false
+			}
+		})
+		let bigGrid = countFinish(10, func() {
+			let mut l = bigBase
+			let r = Finish(&l, 0) catch {
+			case OutputLimit:
+				ok = false
+				return
+			}
+			if r.Built == 0 {
+				ok = false
+			}
+		})
+		ok && smallSimple >= 0 && smallGrid <= smallSimple+2 && bigGrid <= smallGrid
+	},
+}
+
+type finishAllocHost { allocs testing.Allocs } implements finishAllocs
+
+func newFinishAllocHost() finishAllocHost needs os.TestAmbient {
+	finishAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+func countFinish(h finishAllocHost, runs int, f func()) int { h.allocs.PerRun(runs, f) }
+
+let onFinishAllocHost = context needs os.TestAmbient { finishAllocs: newFinishAllocHost() }
 
 func simpleLineLen(l mut Layout, i int) int {
 	let mut n = cmp.Max(int(l.LineIndent[i])-1, 0)
