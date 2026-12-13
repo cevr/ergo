@@ -16,7 +16,7 @@ const stdKeyedLawsProbe = stdHmacLawsProbe + stdUuidLawsProbe
 // the probe's tests with --seed 1; lawledger.Run holds that the probe
 // restates exactly the ledger's laws whose runner is this test, each with
 // the row's statement, and that each passed. It builds Go because each
-// law is an Ergo test the built probe runs, as TestStdDecimalLawsRun's
+// law is an Ergo test the built probe runs, as std decimal's RingLaws
 // are.
 func TestStdKeyedLawsRun(t *testing.T) {
 	needsBuild(t)

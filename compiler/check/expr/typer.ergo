@@ -2166,6 +2166,39 @@ func contextEntry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	}
 }
 
+// ContextProviderConvertsToItsCapability: the provider of one capability
+// in a context entry converts to it as an assignment does, so a value of a
+// type implementing the capability is recorded as an operations conversion
+// at the provider, in a local context or a package one, written as a
+// literal or a call (context.go providerAssignability; the lowering's conv
+// fact; r8-conv-entry).
+law ContextProviderConvertsToItsCapability(n int) {
+	let m = (n%4 + 4) % 4
+	let head = "type Clock { Now() int }\ntype Fixed {} implements Clock\nfunc Now(f Fixed) int { 0 }\nfunc makeFixed() Fixed { Fixed }\n"
+	let provider = if m%2 == 1 { "makeFixed()" } else { "Fixed" }
+	let src = match m {
+	case 0:
+		head + "func F() int {\n\tlet c = context { Clock: \(provider) }\n\tlet _ = c\n\t0\n}\n"
+	case 1:
+		head + "let C = context { Clock: \(provider) }\nfunc F() int {\n\tlet _ = C\n\t0\n}\n"
+	case 2:
+		head + "func F() int {\n\tlet c = context { Clock: \(provider) }\n\twith c { Clock.Now() }\n}\n"
+	case _:
+		head + "let C = context { Clock: \(provider) }\nfunc F() int {\n\twith C { Clock.Now() }\n}\n"
+	}
+	let (t, k, s, _) = checkedSrc(src, "p.ergo")
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut from = ""
+	let mut to = ""
+	let mut cell = true
+	for c in t.Convs {
+		from = types.Text(s, names, c.From)
+		to = types.Text(s, names, c.To)
+		cell = c.Cell
+	}
+	t.Convs.Len() == 1 && from == "Fixed" && to == "Clock" && !cell
+}
+
 // def gives the local declared at the name node x the type ty.
 func def(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 	dense.SetOf(&t.defs, pnode(k, t.file, x), dense.OptOf(ty))
@@ -2636,9 +2669,9 @@ law BorrowsOfValuesArePointers(n int) {
 
 // BorrowsOfBorrowsKeepTheBorrow: &x of a mut parameter passes its borrow
 // on: its type is x's mut T, not mut mut T (operators.go relend).
-law BorrowsOfBorrowsKeepTheBorrow(n int) {
+test BorrowsOfBorrowsKeepTheBorrow {
 	let src = "func f(p mut int, v int) int {\n\tlet q = &p\n\t*q + v\n}\n"
-	exprTypes(src, syntax.KUnaryExpr) == "mut int"
+	assert exprTypes(src, syntax.KUnaryExpr) == "mut int"
 }
 
 // TupleExpressionsTakeTheirFixedTuple: a tuple expression its expected
@@ -3299,16 +3332,16 @@ func operandPair(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node],
 // comparison each take their default type, so int and float64 are a
 // diagnostic, not a converted pair (expr.go operands;
 // fixtures/equality-mismatch).
-law TwoLiteralOperandsTakeTheirDefaults(n int) {
+test TwoLiteralOperandsTakeTheirDefaults {
 	let bad = "func f() bool {\n\tlet b = 1 == 2.5\n\tb\n}\n"
 	let ok = "func f() bool {\n\tlet b = 1 == 2\n\tb\n}\n"
-	lawDiagTotal(bad) == 2 && lawDiagTotal(ok) == 0
+	assert lawDiagTotal(bad) == 2 && lawDiagTotal(ok) == 0
 }
 
 // ArithmeticMismatchDoesNotCascade: an arithmetic binary operand mismatch
 // leaves the pair untyped, so the enclosing return reports one diagnostic,
 // not two.
-law ArithmeticMismatchDoesNotCascade(n int) {
+test ArithmeticMismatchDoesNotCascade {
 	let src = "func f(s string, p int) int {\n\treturn p + s\n}\n"
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
@@ -3330,14 +3363,14 @@ law ArithmeticMismatchDoesNotCascade(n int) {
 			}
 		}
 	}
-	!typed && lawDiagTotal(src) == 2
+	assert !typed && lawDiagTotal(src) == 2
 }
 
 // ComparedBareGenericTakesItsFieldValues: beside a first operand the
 // typer leaves untyped, a comparison's bare generic literal binds its
 // arguments from its field values (expr.go operands; the elided literal
 // corpus).
-law ComparedBareGenericTakesItsFieldValues(n int) {
+test ComparedBareGenericTakesItsFieldValues {
 	let src = "type Some[T] { Value T }\ntype None {}\ntype Option[T] = Some[T] | None\n\nfunc f() bool {\n\tlet b = Some{} == Some{Value: 1}\n\tb\n}\n"
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
@@ -3361,7 +3394,7 @@ law ComparedBareGenericTakesItsFieldValues(n int) {
 			typed = typed || e.At == lastAt
 		}
 	}
-	typed
+	assert typed
 }
 
 // sameDefType is whether the typed expression st has exactly the type f:
@@ -3515,19 +3548,19 @@ func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) optio
 // BareRecordsAreTheirValues: a record of the package with no fields and
 // no type parameters written bare is its value, typed as its declaration
 // names (expr.go ident; types.md, Structs 2).
-law BareRecordsAreTheirValues(n int) {
+test BareRecordsAreTheirValues {
 	let src = "type Shape {}\n\nfunc f() Shape {\n\tlet x = Shape\n\tx\n}\n"
 	let (ty, ds) = branchJoinCheck(src, "x")
-	ty == "Shape" && ds == 0
+	assert ty == "Shape" && ds == 0
 }
 
 // CapabilitiesAndRecordsAreNotBareValues: a capability written as a value
 // is S104, and a record with fields written bare is S108 (expr.go ident;
 // fixtures/capability-as-value).
-law CapabilitiesAndRecordsAreNotBareValues(n int) {
+test CapabilitiesAndRecordsAreNotBareValues {
 	let cap = "type Store { Get() string }\n\nfunc keep(s Store) string {\n\ts.Get()\n}\n\nfunc run() string needs Store {\n\tkeep(Store)\n}\n"
 	let rec = "type Mem { N int }\n\nfunc f() Mem {\n\tMem\n}\n"
-	typerDiags(cap).Len() > 0 && typerDiags(rec).Len() > 0 && typerDiags("type Free {}\n\nfunc f() Free {\n\tFree\n}\n") == ""
+	assert typerDiags(cap).Len() > 0 && typerDiags(rec).Len() > 0 && typerDiags("type Free {}\n\nfunc f() Free {\n\tFree\n}\n") == ""
 }
 
 // isMapType is whether ty is a Map (the prelude's hashTable instance) or
@@ -4146,6 +4179,127 @@ law DerivedProviderOperationFieldCallIsTyped(n int) {
 		}
 	}
 	calls == 2 && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+}
+
+// DerivedProviderFieldValueInGenericCallIsTyped: a derived provider's
+// field read as a value (Set(p.Do, f), std/testing's newProbeStage) is
+// the plan's field type at that operation even when the capability has
+// type arguments (Stage[int]), its signature substituted, so the generic
+// call it is passed to records its instance: of a capability of the
+// package (a local instance) and of an import (lib.Stage[int]), as the Go
+// checker types the field (script.go, scriptUnder).
+law DerivedProviderFieldValueInGenericCallIsTyped(n int) {
+	let decls = "type Of[T] {}\n\ntype Op[A, F] {}\n\nfunc Set[A, F](o Op[A, F], f F) {}\n\ntype NoArgs {}\n\ntype Stage[V] {\n\tDo(a V),\n\tShow() V,\n}\n\ntype P[S] derive Provider(Of[S](), Of[Op](), Of[NoArgs]())\n"
+	let body = "\tSet(p.Do, func(a int) { let _ = a + \(n % 5) })\n\tSet(p.Show, func() int { \(n % 7) })\n\t0\n}\n"
+	let libBody = "\tlib.Set(p.Do, func(a int) { let _ = a + \(n % 5) })\n\tlib.Set(p.Show, func() int { \(n % 7) })\n\t0\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(decls + "\nfunc f() int {\n\tlet p = P[Stage[int]]{}\n" + body)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let local = derivedSetArgKinds(s, t, ps, files[0].Parsed, "Set(")
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(decls)}}
+	let libParsed = []syntax.Parsed{libFiles[0].Parsed}
+	let libCollected = bind.Collect("sample/lib", libFiles)
+	let libKinds = types.SolveKinds(libCollected, libParsed, []types.Ext{})
+	let libIface = types.Interface(libCollected, libParsed, libKinds, []types.Ext{}, []types.Foreign{}, []types.Iface{})
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(libCollected, []store.Frozen{}, libPs, libFiles, 1)
+	let mut ls = libBound
+	let libK = Load(&ls, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let appFiles = []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse("import sample/lib\n\nfunc f() int {\n\tlet p = lib.P[lib.Stage[int]]{}\n" + libBody)}}
+	let aps = bind.BuildParents(appFiles)
+	let collected = bind.Collect("sample/app", appFiles)
+	let (abound, au) = bind.Bind(collected, []store.Frozen{store.Freeze(ls)}, aps, appFiles, 1)
+	let mut aps2 = abound
+	let ak = WithDeps(Load(&aps2, appFiles, au, aps, types.ExtOf(collected, []types.Iface{libIface}), []types.Foreign{}, []types.Iface{libIface}, false), []Dep{Dep{Path: "sample/lib", S: ls, K: libK}})
+	let at = Check(&aps2, ak)
+	let imported = derivedSetArgKinds(aps2, at, aps, appFiles[0].Parsed, "lib.Set(")
+	// An import's NoArgs is its declaration's reference, an instance.
+	local == []int{store.KBasic, store.KNamed} && imported == []int{store.KBasic, store.KInstance} && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0 && at.LookupDiags.Len() == 0 && at.Diags.Len() == 0
+}
+
+// derivedSetArgKinds is the kind of A of the instance t records at each
+// call of p whose text starts with head, in source order: none for a
+// call it records no instance at.
+func derivedSetArgKinds(s store.Store, t Typer, ps bind.Parents, p syntax.Parsed, head string) []int {
+	let mut out = []int{}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, x) != syntax.KCallExpr || !startsWith(syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)], head) {
+			continue
+		}
+		let at = bind.PNodeOf(ps, 0, x)
+		for e in t.Insts {
+			if e.Call == at && e.Args.Len() == 2 {
+				out = out.Append(store.KindOfType(s, e.Args[0]))
+			}
+		}
+	}
+	out
+}
+
+// genericOpFields is the operations of the generic operation type name
+// (type Stage[V] { Do(a V), … }) that parsed declares with n type
+// parameters, each a field of its signature's type resolved in s with
+// the parameters as TParam 0…n-1, for the caller to substitute; none for
+// any other declaration. opTypes (pkg.ergo) keeps only the operation
+// types of no parameters.
+func genericOpFields(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds, ext []types.Ext, foreign []types.Foreign, ifaces []types.Iface, name string, n int) option.Option[[]Field] {
+	for p in parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				let dn = syntax.Item(p.Tree, root.Decls, i)
+				if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl || types.NameText(p, syntax.TypeDeclOf(p.Tree, dn).Name) != name {
+					continue
+				}
+				let td = syntax.TypeDeclOf(p.Tree, dn)
+				let params = match dense.Unpack(td.TypeParams) {
+				case option.Some{Value: tp}:
+					types.BracketNames(p, tp)
+				case option.None:
+					return option.None
+				}
+				let it = match dense.Unpack(td.Spec) {
+				case option.Some{Value: sp}:
+					if params.Len() != n || syntax.KindOf(p.Tree, sp) != syntax.KInterfaceType {
+						return option.None
+					}
+					syntax.InterfaceTypeOf(p.Tree, sp)
+				case option.None:
+					return option.None
+				}
+				let env = types.WithOwnParams(types.NewEnv(*s, parsed, p, params, kinds, ext, foreign, ifaces))
+				let mut ops = []Field{}
+				for j in 0..syntax.Len(it.Members) {
+					match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
+					case syntax.Field as fd:
+						match dense.Unpack(fd.Type) {
+						case option.Some{Value: ft}:
+							if syntax.KindOf(p.Tree, ft) == syntax.KFuncType && syntax.Len(fd.Names) == 1 {
+								ops = ops.Append(Field{Name: types.NameText(p, syntax.Item(p.Tree, fd.Names, 0)), T: types.Resolve(s, env, ft)})
+							}
+						case option.None:
+						}
+					case _:
+					}
+				}
+				return if ops.Len() == 0 { option.None } else { option.Some{Value: ops} }
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+// startsWith is whether text begins with head.
+func startsWith(text string, head string) bool {
+	text.Len() >= head.Len() && text[0:head.Len()] == head
 }
 
 // DerivedProviderLiteralFieldsAreUntyped: a derived provider's literal

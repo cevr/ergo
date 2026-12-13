@@ -12,8 +12,9 @@ import (
 
 // TestLeanClosureIsAllowed is the lean command's guard: its build closure
 // holds only the std packages and compiler "import go" sites lean.allow
-// lists, and every line of lean.allow is still held (a cut edge leaves the
-// list). It reads the repository's sources in process.
+// lists, none of the packages a "deny" line names, and every allow line is
+// still held (a cut edge leaves the list). It reads the repository's
+// sources in process.
 func TestLeanClosureIsAllowed(t *testing.T) {
 	repo, err := filepath.Abs("../..")
 	if err != nil {
@@ -27,10 +28,35 @@ func TestLeanClosureIsAllowed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, d := range leanDrift(c, string(text)) {
+		t.Error(d)
+	}
+}
+
+// leanDrift is every way closure c breaks the policy allow (lean.allow's
+// text): a std package or compiler "import go" site no "std"/"go" line
+// lists, a package a "deny" line names (the path itself or a package below
+// it; "deny modules" is every module package), and an allow line c no
+// longer holds.
+func leanDrift(c Closure, allow string) []string {
 	allowed := map[string]bool{}
-	for _, line := range strings.Split(string(text), "\n") {
-		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
-			allowed[line] = true
+	var denied []string
+	for _, line := range strings.Split(allow, "\n") {
+		if line = strings.TrimSpace(line); line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if p, ok := strings.CutPrefix(line, "deny "); ok {
+			denied = append(denied, p)
+			continue
+		}
+		allowed[line] = true
+	}
+	var drift []string
+	for _, p := range c.Pkgs {
+		for _, d := range denied {
+			if p.Path == d || strings.HasPrefix(p.Path, d+"/") || (d == "modules" && p.Kind == "module") {
+				drift = append(drift, fmt.Sprintf("lean closure reaches denied %s (%s): cut the edge", p.Path, strings.Join(p.Chain, " -> ")))
+			}
 		}
 	}
 	var held []string
@@ -50,13 +76,46 @@ func TestLeanClosureIsAllowed(t *testing.T) {
 			if pkg, ok := c.Pkg(p); ok {
 				chain = strings.Join(pkg.Chain, " -> ")
 			}
-			t.Errorf("lean closure gained %q (%s): cut the edge, or list it in scripts/nb2closure/lean.allow", h, chain)
+			drift = append(drift, fmt.Sprintf("lean closure gained %q (%s): cut the edge, or list it in scripts/nb2closure/lean.allow", h, chain))
 		}
 	}
 	for a := range allowed {
 		if !slices.Contains(held, a) {
-			t.Errorf("lean.allow lists %q, which the closure no longer holds: remove the line", a)
+			drift = append(drift, fmt.Sprintf("lean.allow lists %q, which the closure no longer holds: remove the line", a))
 		}
+	}
+	return drift
+}
+
+// TestLeanDriftRefusesDenied checks leanDrift's deny rule on a synthetic
+// tree whose root reaches compiler/eval below a std-free chain: the
+// repository's own closure reaches no denied package once the cut is made,
+// so only a fixture shows the rule refusing one. A Go test because the
+// guard and its closure reader are Go (scripts/nb2closure); no Ergo
+// package reads this tool.
+func TestLeanDriftRefusesDenied(t *testing.T) {
+	dir := t.TempDir()
+	for rel, src := range map[string]string{
+		"compiler/app/main.ergo":  "import compiler/mid\nfunc main() int { mid.Pub() }\n",
+		"compiler/mid/mid.ergo":   "import compiler/eval\nfunc Pub() int { eval.Run() }\n",
+		"compiler/eval/eval.ergo": "func Run() int { 1 }\n",
+	} {
+		full := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := Of(dir, "compiler/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := leanDrift(c, "deny compiler/eval\ndeny compiler/ev\n")
+	want := []string{"lean closure reaches denied compiler/eval (compiler/app -> compiler/mid -> compiler/eval): cut the edge"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("leanDrift:\ngot  %q\nwant %q", got, want)
 	}
 }
 

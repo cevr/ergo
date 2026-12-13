@@ -78,7 +78,7 @@ Tag: `default`. It is an original program, not a port. Its design is commonmark.
 
 `cmd/ergo/testdata/mdhtml/control` is the same design in hand-written Go: the same block and inline stores, the same stacks, the same tree and writer, and the same `-unsafe`, `-highlight` and `-title` (it has no `-gen` or `-blocks`).
 
-`TestMdhtmlAgreesWithControl` (cmd/ergo, full tier) runs both binaries on:
+`LabelsFoldTheSharpS`, `RuleOfThreeKeepsTheRunsApart`, `BlankLineInsideAnItemMakesTheListLoose` and `NumericReferencesOutsideTheRangeAreTheReplacement` in examples/mdhtml/markdown hold the specification's rules these checks pinned; the Go control was compared with both binaries on:
 - every example of the specification: with `-unsafe` each must print the example's HTML byte for byte, and in safe mode both must print the same;
 - seeded documents spliced from the examples' lines, some indented, quoted or made list items, with LF, CRLF and CR line ends, in each mode;
 - the workload at two sizes.

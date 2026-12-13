@@ -12,6 +12,23 @@
       "killers": [
         "std/process:law:Runner.DefectIsCrashed"
       ]
+    },
+    {
+      "name": "run-owns-inactive-alarm",
+      "origin": "wf10/BEAM-RUNTIME/PROC-UNTIMED-ALARM-OWNERSHIP",
+      "file": "std/process/process.ergo",
+      "decl": "Run",
+      "from": "if l.Time > 0ns {",
+      "to": "if l.Time >= 0ns {",
+      "rule": "stdlib.md Process 1: a run without a deadline creates and owns no alarm.",
+      "anchor": {
+        "tests": [
+          "std/process:UntimedRunOwnsNoAlarm"
+        ]
+      },
+      "killers": [
+        "std/process:UntimedRunOwnsNoAlarm"
+      ]
     }
   ]
 }

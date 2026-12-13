@@ -508,7 +508,7 @@ func prepareSharedModuleRunners(opts fileOptions, selected []testTarget, multiMo
 				Output:     binary,
 				Cache:      build.Cache{Root: root},
 				Toolchain:  tc,
-				IR:         true,
+				IR:         irLowering(tc),
 				NoFallback: fallbackOff(opts),
 				Stderr:     &held,
 			}); err != nil {

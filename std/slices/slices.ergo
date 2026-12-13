@@ -385,6 +385,18 @@ func IndexFunc[T, E, R](xs []T, f func(x T) bool fails E needs R) int fails E ne
 	-1
 }
 
+// IndexFuncFindsFirstMatch: IndexFunc is the index of the first element f
+// accepts, or -1 when it accepts none.
+law IndexFuncFindsFirstMatch(xs []int, target int) {
+	let mut want = -1
+	for i, x in xs {
+		if want < 0 && x == target {
+			want = i
+		}
+	}
+	IndexFunc(xs, func(x int) bool { x == target }) == want
+}
+
 // Reverse is a copy of xs in the reverse order. Where no binding reads xs
 // after the call (a fresh slice, a local read no more), it reverses xs's
 // own array with no copy, as Go's Reverse does (types.md, Bindings 2,
@@ -682,6 +694,43 @@ law CollectInvertsValues(xs []int) { Equal(Collect(Values(xs)), xs) }
 func Sorted[T cmp.Ordered](s core.Seq[T]) []T {
 	Sort(Collect(s))
 }
+
+// allocs states Sorted's one-slice rule as an allocation law. std testing
+// owns the heap's counter (testing.Allocs), but std testing imports std
+// slices, so its contract cannot be imported here: this package states the
+// counter it needs, as std testing's AllocCounter does, under the test's
+// ambient.
+type allocs {
+	// perRun is the mean heap allocations of one call of f, over runs
+	// calls after one warm-up call (runtime/v1 AllocsPerRun).
+	perRun(runs int, f func()) int,
+
+	// SortedMakesOneSlice: Sorted is Sort(Collect(s)) with one slice, not
+	// two: it allocates no more than Sort(Collect(s)) on the same Seq.
+	law SortedMakesOneSlice(xs []int) {
+		let s = Values(xs)
+		let mut sorted = []int{}
+		let mut direct = []int{}
+		let mut got = 0
+		let mut want = 0
+		got = perRun(16, func() { sorted = Sorted(s) })
+		want = perRun(16, func() { direct = Sort(Collect(s)) })
+		Equal(sorted, direct) && got <= want
+	},
+}
+
+// allocsHost is the counter of allocs: its folder field gives this package
+// the construction authority, so only newAllocs makes one.
+type allocsHost { folder string } implements allocs
+
+func newAllocs() allocsHost needs TestAmbient { allocsHost{folder: TestFolder()} }
+
+func perRun(h allocsHost, runs int, f func()) int { allocsPerRun(runs, f) }
+
+extern go github.com/cevr/ergo/runtime/v1.AllocsPerRun func allocsPerRun(runs int, f func()) int
+
+// counts is the context allocs' laws run under (types.md, Laws 10).
+let counts = context needs TestAmbient { allocs: newAllocs() }
 
 // Values is xs as a Seq: each element, in order.
 func Values[T](xs []T) core.Seq[T] { collections.FromSlice(xs) }

@@ -1,0 +1,73 @@
+{
+  "about": "Mutants of std signal, each killed by a test beside the code it changes.",
+  "mutants": [
+    {
+      "name": "p4-signal-stopof-user1-user2",
+      "origin": "P4-STD-SIGNAL-RELOAD",
+      "file": "std/signal/signal.ergo",
+      "decl": "stopOf",
+      "from": "\t} else if c == 4 {\n\t\tUser1\n\t} else {\n\t\tUser2\n\t}",
+      "to": "\t} else if c == 4 {\n\t\tUser2\n\t} else {\n\t\tUser1\n\t}",
+      "rule": "stopOf maps code 4 to User1 and code 5 to User2.",
+      "anchor": {
+        "tests": [
+          "std/signal:StopOfUser1User2"
+        ]
+      },
+      "killers": [
+        "std/signal:StopOfUser1User2"
+      ]
+    },
+    {
+      "name": "p4-signal-codeof-user1-user2",
+      "origin": "P4-STD-SIGNAL-RELOAD",
+      "file": "std/signal/signal.ergo",
+      "decl": "codeOf",
+      "from": "\tcase User1:\n\t\t4\n\tcase User2:\n\t\t5",
+      "to": "\tcase User1:\n\t\t5\n\tcase User2:\n\t\t4",
+      "rule": "codeOf maps User1 to 4 and User2 to 5 for runtime/v1 SignalWatch and Script.",
+      "anchor": {
+        "tests": [
+          "std/signal:CodeOfUser1User2"
+        ]
+      },
+      "killers": [
+        "std/signal:CodeOfUser1User2"
+      ]
+    },
+    {
+      "name": "p4-signal-statusof-user1-os-swap",
+      "origin": "P4-STD-SIGNAL-RELOAD",
+      "file": "std/signal/signal.ergo",
+      "decl": "StatusOf",
+      "from": "\tcase User1:\n\t\tif linux {\n\t\t\tif mips {\n\t\t\t\t144\n\t\t\t} else {\n\t\t\t\t138\n\t\t\t}\n\t\t} else {\n\t\t\t158\n\t\t}",
+      "to": "\tcase User1:\n\t\tif linux {\n\t\t\tif mips {\n\t\t\t\t144\n\t\t\t} else {\n\t\t\t\t158\n\t\t\t}\n\t\t} else {\n\t\t\t138\n\t\t}",
+      "rule": "StatusOf returns 138 (128+10) for User1 on non-MIPS Linux and 158 (128+30) on Darwin and BSDs.",
+      "anchor": {
+        "tests": [
+          "std/signal:StatusOfUser1IsTheShells"
+        ]
+      },
+      "killers": [
+        "std/signal:StatusOfUser1IsTheShells"
+      ]
+    },
+    {
+      "name": "p4-signal-statusof-user2-os-swap",
+      "origin": "P4-STD-SIGNAL-RELOAD",
+      "file": "std/signal/signal.ergo",
+      "decl": "StatusOf",
+      "from": "\tcase User2:\n\t\tif linux {\n\t\t\tif mips {\n\t\t\t\t145\n\t\t\t} else {\n\t\t\t\t140\n\t\t\t}\n\t\t} else {\n\t\t\t159\n\t\t}",
+      "to": "\tcase User2:\n\t\tif linux {\n\t\t\tif mips {\n\t\t\t\t145\n\t\t\t} else {\n\t\t\t\t159\n\t\t\t}\n\t\t} else {\n\t\t\t140\n\t\t}",
+      "rule": "StatusOf returns 140 (128+12) for User2 on non-MIPS Linux and 159 (128+31) on Darwin and BSDs.",
+      "anchor": {
+        "tests": [
+          "std/signal:StatusOfUser2IsTheShells"
+        ]
+      },
+      "killers": [
+        "std/signal:StatusOfUser2IsTheShells"
+      ]
+    }
+  ]
+}

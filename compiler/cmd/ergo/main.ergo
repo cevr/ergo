@@ -61,6 +61,7 @@ func main() fails os.Exit needs os.Ambient {
 		}
 		let code = strconv.Atoi(out[0]) catch { case strconv.Malformed | strconv.OutOfRange: 1 }
 		try os.ExitStatus(code)
+		return
 	}
 	let envMap = with context { os.Process: proc } { os.Process.Environ() }
 	with context {

@@ -61,6 +61,25 @@ func rawEscaped(s string, html bool) string {
 	out
 }
 
+// RawWriteEscapes: a Raw holding a drawn value under a key spelling
+// U+2028, U+2029, <, > and & is written as its text in a Text, those
+// two line separators escaped, and in an HTML Text <, > and & escaped
+// too, as a string a Text writes has them.
+law RawWriteEscapes(d doc, sp int) {
+	let text = "{\"k\u2028\u2029<>&\":" + spell(d, spaces(sp)) + "}"
+	let v = RawOf(text) catch {
+	case _:
+		return false
+	}
+	let t = NewText()
+	stdcodec.Encode(v, t)
+	let h = NewHTMLText()
+	stdcodec.Encode(v, h)
+	let plain = strings.ReplaceAll(strings.ReplaceAll(text, "\u2028", "\\u2028"), "\u2029", "\\u2029")
+	let html = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(plain, "<", "\\u003c"), ">", "\\u003e"), "&", "\\u0026")
+	t.Written() == plain && h.Written() == html
+}
+
 // RawReadsOneValue: a Raw between two sentinels reads back with both
 // (types.md, Codecs 11): its WireRead takes the one value and nothing
 // after it. A drawn Raw that spells no value is no Raw a program can

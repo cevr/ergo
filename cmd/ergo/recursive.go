@@ -477,7 +477,7 @@ func sharedTestCommand(opts fileOptions, module moduleTestOptions) (shared bool,
 			Output:     binary,
 			Cache:      build.Cache{Root: root},
 			Toolchain:  tc,
-			IR:         true,
+			IR:         irLowering(tc),
 			NoFallback: fallbackOff(opts),
 			Stderr:     &held,
 		}); err != nil {

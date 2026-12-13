@@ -266,6 +266,25 @@ func limitInto[E objfmt.Emitter](e mut E, dst uint8) {
 	e.LoadThread(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff))
 }
 
+// backEdge is whether a jump to label l goes back: l is placed already
+// in the function being emitted (Ctx.placed), so the jump closes a loop.
+func backEdge(c Ctx, l int) bool { c.placed[l] }
+
+// countStep counts one reduction in a program that spawns (Ctx.steps):
+// the running thread block's steps_remaining (nativeabi.SchedTLSStepsOff,
+// %fs:8) loses 1, and below zero ergo_steps_trap (nativeabi.
+// StepsTrapSymbol) keeps every register and calls ergo_steps_slow, which
+// yields when the fiber's grant (nativeabi.SchedQuantum) is spent. A
+// loop's back-edge and a non-leaf prologue count (docs/decisions.md,
+// q12), so a fiber that neither parks nor returns still lets the others
+// run. A program that spawns nothing emits no count and names no trap.
+func countStep[E objfmt.Emitter](c mut Ctx, e mut E) {
+	if !c.steps {
+		return
+	}
+	e.CountStep(int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStepsOff), rtSym(c, nativeabi.StepsTrapSymbol))
+}
+
 // funcUse is the bytes function f's code takes below the sp it is
 // called with: the return address's word, the saved frame pointer, the
 // frame and the most its code moves sp below the frame.

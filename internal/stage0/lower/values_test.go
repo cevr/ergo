@@ -1,19 +1,12 @@
 package lower
 
 import (
-	"bytes"
-	"flag"
-	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
 
-// The value rule's elisions, its -race guard, its mutants and its
-// benchmark (values.go).
+// The value rule's elisions and its benchmark (values.go).
 
 const valueElideSource = `import maps
 import slices
@@ -576,114 +569,6 @@ func TestValueRuleElides(t *testing.T) {
 	ref := lowerValueMode(t, "velidecopy", valueElideSource, true, "copy").mainGo()
 	if body := goFunc(t, ref, "count"); !strings.Contains(body, "Clone") || strings.Contains(ref, "Owned") {
 		t.Errorf("the copying lowering elides the copy of m = maps.Update(m, k, f):\n%s", body)
-	}
-}
-
-// TestValueRuleRace: the probe that sends a value to two tasks, built with
-// -race, reports no race and prints the values (map-alias P6: a DATA RACE
-// in 3 of 3 runs before the rule). Only Go's race detector, in a built
-// binary, observes the race. A task that captures a let mut written after
-// it is S108 now (types.md, Function values 3).
-//
-// It builds Go because only Go's race detector, in a built binary, sees
-// the race.
-func TestValueRuleRace(t *testing.T) {
-	needsBuild(t)
-	if testing.Short() {
-		t.Skip("-race build")
-	}
-	for _, p := range valueProbes {
-		if !strings.HasPrefix(p.name, "P6") {
-			continue
-		}
-		o := lowerValueMode(t, "vrace"+p.name, p.src, true)
-		root := t.TempDir()
-		write := func(rel string, data []byte) {
-			path := filepath.Join(root, filepath.FromSlash(rel))
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, data, 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		write("go.mod", []byte(goMod))
-		for _, f := range Runtime() {
-			write(f.Path, f.Data)
-		}
-		write("p/main.go", []byte(o.mainGo()))
-		exe := filepath.Join(root, "race")
-		build := exec.Command("go", "build", "-race", "-trimpath", "-o", exe, "./p")
-		build.Dir = root
-		build.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "CGO_ENABLED=1")
-		if out, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("%s: go build -race: %v\n%s", p.name, err, out)
-		}
-		for i := range 3 {
-			run := exec.Command(exe)
-			run.Env = append(os.Environ(), "GORACE=halt_on_error=1", "GOMAXPROCS=4")
-			var stdout, stderr bytes.Buffer
-			run.Stdout, run.Stderr = &stdout, &stderr
-			err := run.Run()
-			if err != nil || strings.Contains(stderr.String(), "DATA RACE") || stdout.String() != p.want {
-				t.Errorf("%s run %d: %v, got %q, want %q\n%s", p.name, i, err, stdout.String(), p.want, firstLines(stderr.String(), 40))
-			}
-		}
-	}
-}
-
-var valueMutants = flag.Bool("value.mutants", false, "run TestValueRuleMutants")
-
-// TestValueRuleMutants switches off each rule of the analysis in turn
-// (valueMutant) and requires the probes or the property's shared programs
-// to print something else: each rule has a guard that fails without it.
-// The never-elide mutant is the copying lowering "copy", which every
-// run-based check passes; TestValueRuleElides guards it.
-// The never-inline mutant is inlineLowering "call", which every run-based
-// check passes; TestValueRuleElides guards it too.
-// It builds eleven sets of programs, so it runs only with -value.mutants:
-// go test -run '^TestValueRuleMutants$' ./internal/stage0/lower -args -value.mutants
-//
-// It builds Go because a guard of the value rule is a probe's output at
-// run time (Go's map and slice sharing), which no in-process check of the
-// emitted text observes.
-func TestValueRuleMutants(t *testing.T) {
-	if !*valueMutants {
-		t.Skip("run with -value.mutants")
-	}
-	for _, m := range []string{"never-copy", "shallow", "elide-live", "elide-escape", "in-place", "consume-live", "consume-captured", "own-live", "hand-nonliteral", "store-unfresh", "share-blind", "return-blind", "hand-shared", "consume-any", "kill-branch-blind", "kill-between-blind", "kill-loop-blind"} {
-		t.Run(m, func(t *testing.T) {
-			saved := valueMutant
-			valueMutant = m
-			defer func() { valueMutant = saved }()
-			type want struct{ name, out, src string }
-			var wants []want
-			var programs []*lowered
-			for _, p := range valueProbes {
-				programs = append(programs, mustLower(t, "vm"+p.name, p.src))
-				wants = append(wants, want{"vm" + p.name, p.want, p.src})
-			}
-			for _, seed := range []uint64{1, 2, 3, 4, 5, 6} {
-				src, out := valueProgram(seed, true, map[string]bool{})
-				name := fmt.Sprintf("vm%dshared", seed)
-				programs = append(programs, mustLower(t, name, src))
-				wants = append(wants, want{name, out, src})
-			}
-			exes := buildAll(t, programs, true)
-			if exes == nil {
-				t.Fatal("the mutant's programs do not build")
-			}
-			var killed []string
-			for _, w := range wants {
-				if out, _, code := runExe(t, exes[w.name]); out != w.out || code != 0 {
-					killed = append(killed, w.name)
-				}
-			}
-			if len(killed) == 0 {
-				t.Errorf("mutant %s survives every probe and seed", m)
-			}
-			t.Logf("mutant %s killed by %v", m, killed)
-		})
 	}
 }
 

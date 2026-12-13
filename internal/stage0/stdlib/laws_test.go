@@ -20,6 +20,7 @@ import (
 	"github.com/cevr/ergo/internal/stage0/check"
 	"github.com/cevr/ergo/internal/stage0/stdlib"
 	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
 	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
@@ -222,7 +223,19 @@ type Both {
 func sourceLaws(t *testing.T, pkgs []stdLawPackage) map[string]string {
 	t.Helper()
 	out := map[string]string{}
+	// The gate's Ergo run of std (scripts/ergotests -std, the full tier's
+	// step "std laws in place") evaluates the packages StdTestPlan puts in
+	// place and fails on a test there that does not pass; a std test of
+	// any other package runs in no step (FK9 g1b dropped one unrun).
+	inPlace, _ := stage0front.StdTestPlan()
 	for _, p := range pkgs {
+		for _, f := range p.files {
+			for _, d := range f.Decls {
+				if d, ok := d.(*syntax.TestDecl); ok && !slices.Contains(inPlace, p.path) {
+					t.Errorf("std %s declares test %s, which nothing runs: the gate's Ergo run (scripts/ergotests -std) covers only stage0front.StdTestPlan's in-place packages; state it as a law with a runner, or as a Go test", p.path, d.Name.Name)
+				}
+			}
+		}
 		laws, problems := parsed.Laws(p.path, p.files)
 		for _, problem := range problems {
 			t.Error(problem)
@@ -322,11 +335,11 @@ func Wire(p Port) []string { []string{"p"} }
 	}
 }
 
-// TestStdLawLedger: each law of std source has exactly one line in the
-// runner file (lawledger.File), each line names a law of std source, and
-// its runner is a Go test that a runner package declares and that runs its
-// laws through lawledger.Run or parsed.Run, or lawledger.NoRunner; each
-// such Go test has a line (ledgerProblems). lawledger.Run then holds, when
+// TestStdLawLedger: no law of std source has two lines in the runner file
+// (lawledger.File), each line names a law of std source, and its runner is
+// a Go test that a runner package declares and that runs its laws through
+// lawledger.Run or parsed.Run; each such Go test has a line
+// (ledgerProblems). A law with no line runs on its own source. lawledger.Run then holds, when
 // the runner runs, that it restates each of its lines' laws with the
 // source's statement and runs it. With -v it prints one line per law,
 // `law <key>: <runner>`.
@@ -660,8 +673,7 @@ func TestStdHostLawsHold(t *testing.T) {
 			}
 		}},
 	}
-	// The ledger runner of fs's laws is lower TestFSMemoryAgreesWithHost,
-	// which runs each against Host and Memory alike. The checks here stay:
+	// The fs laws run as Ergo laws over Host and Memory alike. The checks here stay:
 	// they reach what Memory has not (symbolic links, a file no one may
 	// read, paths with "..").
 	for _, key := range slices.Sorted(maps.Keys(laws)) {

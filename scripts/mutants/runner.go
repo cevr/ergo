@@ -660,8 +660,9 @@ func firstDiff(want, got []byte, err error) string {
 }
 
 // env is the environment of every child: the runner's own, with the
-// thread share, and extra. GOFLAGS is empty: a go command's default -p is
-// GOMAXPROCS, and a set GOFLAGS makes ergo build refuse its direct path,
+// thread share, the runner's program memory bound, and extra. GOFLAGS is
+// empty: a go command's default -p is GOMAXPROCS, and a set GOFLAGS makes
+// ergo build refuse its direct path,
 // which failed the cmd/ergo tests that require it on the unmutated tree
 // (FT11b: TestDirectBuildStartsNoGoCommand, TestBuildGoesThroughIR). The
 // module's toolchain is first on PATH, as go test puts it: a test binary
@@ -674,7 +675,7 @@ func (e *engine) env(extra ...string) []string {
 	for _, kv := range os.Environ() {
 		name, value, _ := strings.Cut(kv, "=")
 		switch name {
-		case "GOCOVERDIR", "GOMAXPROCS", "GOFLAGS", "GOWORK", MutantVariable, schemata.TraceEnv, schemata.SpecEnv, coverGoVariable, embedObserveVariable:
+		case "GOCOVERDIR", "GOMAXPROCS", "GOFLAGS", "GOWORK", MutantVariable, schemata.TraceEnv, schemata.SpecEnv, coverGoVariable, embedObserveVariable, proclimit.Variable:
 			continue
 		case "PATH":
 			if e.goRoot != "" {
@@ -689,7 +690,11 @@ func (e *engine) env(extra ...string) []string {
 		out = append(out, kv)
 	}
 	procs := strconv.Itoa(e.cfg.Procs)
+	// The children's program bound is the runner's own: a test that starts a
+	// program (internal/selfhostcheck's runDump) reads it, and 0 is no limit,
+	// as -memory 0 is.
 	out = append(out, "GOMAXPROCS="+procs, "GOWORK=off")
+	out = append(out, proclimit.Variable+"="+strconv.FormatUint(e.cfg.Memory, 10))
 	out = append(out, noMaintenance...)
 	return append(out, extra...)
 }

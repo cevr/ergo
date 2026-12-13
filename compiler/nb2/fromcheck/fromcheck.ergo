@@ -31,6 +31,7 @@ import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/store
+import compiler/check/types
 import compiler/nativert
 import compiler/nb2/mir
 import compiler/syntax
@@ -97,6 +98,10 @@ type Pb {
 	// lines is each source file's line table, by file name, for the
 	// positions of the defects a checked conversion names.
 	lines Map[string, syntax.Lines],
+	// instArgs is the type arguments (mir types) of each instance of a
+	// generic named type, by its mir type: the vector its key spells, for
+	// a constraint member's function at the instance (memberFunc).
+	instArgs Map[int, []int],
 }
 
 // slot is a provider's function fn of package pkg implementing the
@@ -181,6 +186,10 @@ type Fb {
 	// lowered (stmt, lowerExpr): every instruction emitted from here to
 	// the next carries it.
 	curPos mir.Pos,
+	// harnessFail is the failure type of the test harness the test being
+	// lowered runs under (bindTestHarness), whose value a failed assert
+	// fails with; -1 for any other function.
+	harnessFail int,
 }
 
 // Snapshot is pb's type table, referenced function slots, strings, and
@@ -226,7 +235,7 @@ func NewPb(p load.Program, follow bool) Pb {
 		ls = ls.Append(option.None)
 		dp = dp.Append([]string{})
 	}
-	Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
+	Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
@@ -244,7 +253,7 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 		ls = ls.Append(option.None)
 		dp = dp.Append([]string{})
 	}
-	let mut pb = Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: true, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: true, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
+	let mut pb = Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: true, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: true, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}
 	SetRows(&pb, rows)
 	let at = try pkgIndex(&pb, root)
 	let d = try typedAt(&pb, at)
@@ -257,8 +266,7 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 	if fi < 0 {
 		return refuse("no func \(entry) in \(root)")
 	}
-	let e = try funcRef(&pb, at, fi, []int{})
-	try drain(&pb)
+	let e = try drainEntry(&pb, try funcRef(&pb, at, fi, []int{}))
 	let inits = try initFuncs(&pb)
 	try dropUncalled(&pb)
 	mir.Program{Types: pb.tab, Funcs: exitFrames(pb.funcs), Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
@@ -312,13 +320,13 @@ func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
 		pb.lazy = savedLazy
 		fail refuse("no func \(entry) in \(root)")
 	}
-	let e = funcRef(pb, at, fi, []int{}) catch {
+	let e0 = funcRef(pb, at, fi, []int{}) catch {
 	case Refused as rf:
 		pb.follow = savedFollow
 		pb.lazy = savedLazy
 		fail rf
 	}
-	drain(pb) catch {
+	let e = drainEntry(pb, e0) catch {
 	case Refused as rf:
 		pb.follow = savedFollow
 		pb.lazy = savedLazy
@@ -519,11 +527,26 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		if try testAmbientUsed(pb, &fb, body) {
 			try bindTestAmbient(pb, &fb)
 		}
+		// A test of no parameters runs a body that charges a capability
+		// with a harness under it (runtime.md, Tests: harnesses 2).
+		if n == 0 {
+			match try testHarnessCap(pb, &fb, body) {
+			case option.Some as hc:
+				try bindTestHarness(pb, &fb, hc.Value)
+			case option.None:
+			}
+		}
 	}
 	try bindOwnerCap(pb, pkg, fn, f, &fb)
 	fb.result = try typeIn(pb, pkg, ops[n], targs)
 	fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
 	fb.open = syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl || syntax.KindOf(p.Tree, f.Decl) == syntax.KTestDecl
+	if fb.harnessFail >= 0 {
+		// The harnessed body is the harness's func() fails F: F is its one
+		// failure, as the Go route's rewritten literal declares.
+		fb.failset = []int{fb.harnessFail}
+		fb.open = false
+	}
 	try lowerBody(pb, &fb, body)
 	mutsBack(&fb)
 	let mut muts = []bool{}
@@ -583,7 +606,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 // standing for subst, whose first params locals are its parameters.
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let _ = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, codePos: []mir.Pos{}, curPos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}}
+	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, codePos: []mir.Pos{}, curPos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, harnessFail: -1}
 }
 
 // typedOf is the checker's typing of fb's package.
@@ -655,3 +678,89 @@ func strIndex(pb mut Pb, s string) int {
 func text(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) string fails Refused { syntax.NameText(try parsedOf(pb, fb), n) }
 
 func depOf(d load.Typed, f expr.Fn) int { expr.DepOf(f) }
+
+// drainEntry lowers the functions still to lower, the entry e among them,
+// and is the program's entry: e, or the harness's call of e when e is a
+// test that runs under a harness (harnessEntry).
+func drainEntry(pb mut Pb, e int) int fails Refused {
+	try drain(pb)
+	let h = try harnessEntry(pb, e)
+	if h != e {
+		try drain(pb)
+	}
+	h
+}
+
+// harnessEntry is, for a lowered test e that runs under a harness (its
+// one parameter the harnessed capability D, bindTestHarness), a function
+// of no parameters running it as the Go route's rewrite does (check
+// harness.go rewriteHarnessed; runtime.md, Tests: harnesses 3):
+// H(R{Name, Seed, Site, Source}, e), the seed the runner's default 1 (the
+// Go harness's $Seed), the site the test's file:line and the source its
+// file (the binary run alone). A failure F of H stops the run with its
+// Message as the report ($Reported), through the runtime's assert
+// failure, as a failed assert of a test of no harness does. e itself for
+// any other entry.
+func harnessEntry(pb mut Pb, e int) int fails Refused {
+	let t = pb.funcs[e]
+	if t.Params != 1 || t.Fails.Len() != 1 || t.Locals.Len() == 0 {
+		return e
+	}
+	let key = pb.tab.Types[t.Locals[0]].Key
+	if !strings.HasPrefix(key, "cap:") {
+		return e
+	}
+	let ck = key[4:key.Len()]
+	let dot = strings.LastIndex(ck, ".")
+	if dot < 0 {
+		return e
+	}
+	let at = match pb.index.Get(ck[0:dot]) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		return e
+	}
+	let c = capRef{key: ck, at: at, name: ck[dot+1 : ck.Len()], args: []int{}}
+	if types.Harness((try typedAt(pb, at)).K.Parsed, c.name) == "" {
+		return e
+	}
+	let (hd, hf) = try harnessFn(pb, c)
+	let hops = store.OperandsOf(hd.S, hd.K.Fns[hf].Sig)
+	let runTy = try typeIn(pb, at, hops[0], []int{})
+	let bodyTy = try typeIn(pb, at, hops[1], []int{})
+	let hfails = try failsOf(pb, at, hops[3], []int{})
+	let hr = try funcRef(pb, at, hf, []int{})
+	let mut af = try newFb(pb, at, hd.K.Fns[hf].File, []int{}, 0)
+	af.pos = t.Pos
+	let name = t.Pos.Def[strings.LastIndex(t.Pos.Def, ".")+1 : t.Pos.Def.Len()]
+	let mut xs = []int{}
+	for f in pb.tab.Types[runTy].Fields {
+		xs = xs.Append(if f.Name == "Name" {
+			constStr(pb, &af, name)
+		} else if f.Name == "Seed" {
+			constInt(&af, f.T, 1)
+		} else if f.Name == "Site" {
+			constStr(pb, &af, "\(t.Pos.File):\(t.Pos.Line)")
+		} else {
+			constStr(pb, &af, t.Pos.File)
+		})
+	}
+	let run = newLocal(&af, runTy)
+	emit(&af, mir.Ins{..ins(mir.ORec, run, -1, -1, -1), Xs: xs})
+	let body = newLocal(&af, bodyTy)
+	emit(&af, ins(mir.OFuncRef, body, e, -1, -1))
+	let u = newLocal(&af, failUnion(pb, hfails))
+	let bad = newLabel(&af)
+	let d = newLocal(&af, mir.TUnit)
+	emit(&af, mir.Ins{..ins(mir.OCall, d, hr, -1, -1), Xs: []int{run, body}, B: bad, C: u})
+	emit(&af, ins(mir.ORet, -1, -1, -1, -1))
+	label(&af, bad)
+	let failed = newLocal(&af, hfails[0])
+	emit(&af, ins(mir.OPayload, failed, u, -1, -1))
+	let msg = newLocal(&af, mir.TString)
+	emit(&af, ins(mir.OField, msg, failed, 0, -1))
+	emit(&af, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{msg}, S: "ergo_assert_failed"})
+	emit(&af, ins(mir.ODefect, -1, strIndex(pb, "nb2: a harnessed test failed"), -1, -1))
+	derivedFunc(pb, af, "nb2.harness["+t.Name+"]", 0, mir.TUnit, []int{})
+}

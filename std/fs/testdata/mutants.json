@@ -294,6 +294,17 @@
       ]
     },
     {
+      "name": "map-fd-limit-unchecked",
+      "origin": "wf10/ATLAS-SERVE-CORE",
+      "file": "std/fs/fs.ergo",
+      "from": "\thostMapBounded(path, limit) catch {\n",
+      "to": "\thostMapBounded(path, limit+1) catch {\n",
+      "rule": "fs.MapFD checks the descriptor's file against its limit as MapBounded does: one byte over is TooLarge (DescriptorMapsTheFile).",
+      "killers": [
+        "std/fs/mapped:law:Maps.DescriptorMapsTheFile"
+      ]
+    },
+    {
       "name": "fs-test-std-unconfined",
       "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
       "file": "std/fs/confined.ergo",

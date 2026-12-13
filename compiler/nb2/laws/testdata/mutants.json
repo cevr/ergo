@@ -462,6 +462,27 @@
       "to": "",
       "rule": "The native run's case folder is removed when the run ends, whatever its outcome (runtime.md, Tests 11), so the next case never sees this one's files and a run leaves nothing behind.",
       "killers": ["compiler/nb2/laws:law:NativeAssertRunnerBindsAndRemovesCaseFolder"]
-    }
+    },
+    {
+      "name": "nb2-laws-leftout-context-law-dropped",
+      "origin": "wf10 NB2-LAWS-NAME-EVERY-LAW-THEY-LEAVE-OUT r1",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "selectLaws",
+      "from": "\t\t\tleft = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})\n",
+      "to": "\t\t\tif cause != causeContext {\n\t\t\t\tleft = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})\n\t\t\t}\n",
+      "rule": "A declared top-level law the runner does not run (here one that binds a context, as std/supervise's 11 clock laws do) is reported refused with its cause, never left out without a line while PASS is printed over the rest.",
+      "killers": ["compiler/nb2/laws:law:EveryDeclaredLawIsRunOrRefusedByName"]
+    },
+    {
+      "name": "laws-generic-top-level-instantiates-at-int",
+      "origin": "wf10 NB2-SCORE-AND-LAWS-INSTANTIATE-GENERIC-TOP-LEVEL-LAWS r1",
+      "file": "compiler/nb2/laws/genericlaws.ergo",
+      "decl": "selectGenericLaws",
+      "from": "\t\tif !expr.IsOwn(f) || f.SelfArity > 0 || f.Params.Len() == 0 {\n",
+      "to": "\t\tif !expr.IsOwn(f) || f.SelfArity > 0 || f.Params.Len() >= 0 {\n",
+      "rule": "A top-level rewrite law with type parameters of its own runs at int, as Go's licence run instantiates it (internal/stage0/eval/licence.go, atInt): skipping it leaves the law, and every generic only its sides call, unrun on every tier.",
+      "killers": ["compiler/nb2/laws:GenericTopLevelLawsLowerAndRun"]
+    },
+    {"name":"nb2-laws-native-multiline-report-first-line-only","origin":"wf10 NB2-TEST-HARNESS-CAPABILITY-BINDS-AND-RUNS r1","file":"compiler/nb2/laws/asserts.ergo","decl":"assertNative","from":"if x.Status == 2 && (first == want || strings.HasPrefix(x.Stderr, want+\"\\n\")) {","to":"if x.Status == 2 && first == want {","rule":"A harness's report runs over lines (the shrunk case, the site, the replay command); the native run agrees with the interpreter when its standard error starts with the whole report, not only when its first line is all of it.","killers":["compiler/nb2/laws:law:HarnessedTestDrawsAndShrinksFailure"]}
   ]
 }

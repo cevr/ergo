@@ -385,7 +385,9 @@ func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag st
 		return if x.Status == 0 { "" } else { "native: exit \(x.Status): \(first); interp passed" }
 	}
 	let want = if strings.HasPrefix(r.Msg, "panic: ") { r.Msg } else { "panic: " + r.Msg }
-	if x.Status == 2 && first == want {
+	// A harness's report runs over lines (gen.Property's shrunk case and
+	// replay command): the run's standard error starts with all of it.
+	if x.Status == 2 && (first == want || strings.HasPrefix(x.Stderr, want+"\n")) {
 		return ""
 	}
 	"native: exit \(x.Status): \(first); interp: \(r.Msg)"
@@ -452,4 +454,91 @@ law NativeAssertRunnerBindsAndRemovesCaseFolder(seed int) {
 	case fs.Denied | fs.Failed:
 	}
 	gone && r.Folder != "" && (asPass == "") == exits && (asFail == "") != exits
+}
+
+// harnessFixture is a package prop of the shape of std's gen harness
+// (runtime.md, Tests: harnesses): Draws declares the harness Property,
+// which runs the body on cases 1, 8, 15, … (the seed plus 7k, a fixed
+// draw each) and, on the first that fails, shrinks to the least draw
+// that fails and reports it with the site and the replay command.
+let harnessFixture = "type Draws {\n\tDraw(n uint64) uint64,\n\n\ttest Property,\n}\n\ntype Run { Name string, Seed uint64, Site string, Source string }\n\ntype Failed { Message string }\n\ntype fixed { v uint64 } implements Draws\n\nfunc Draw(p fixed, n uint64) uint64 { p.v % n }\n\nfunc IntIn(lo int, hi int) int needs Draws { lo + int(Draws.Draw(uint64(hi-lo+1))) }\n\nfunc Property(run Run, body func() fails Failed needs Draws) fails Failed {\n\tfor k in 0..40 {\n\t\twith context { Draws: fixed{v: run.Seed + uint64(7*k)} } { body() } catch {\n\t\tcase Failed:\n\t\t\treturn Failed{Message: smallest(body) + \" (case \" + caseText(k) + \")\\n\\tat \" + run.Site + \"\\n\\treplay: ergo test \" + run.Source + \" --run \" + run.Name}\n\t\t}\n\t}\n}\n\nfunc smallest(body func() fails Failed needs Draws) string {\n\tfor v in 0..100 {\n\t\twith context { Draws: fixed{v: uint64(v)} } { body() } catch {\n\t\tcase Failed as f:\n\t\t\treturn f.Message + \" shrunk to \" + caseText(v)\n\t\t}\n\t}\n\t\"\"\n}\n\nfunc caseText(k int) string {\n\tif k < 10 {\n\t\treturn \"0123456789\"[k : k+1]\n\t}\n\tcaseText(k/10) + caseText(k%10)\n}\n"
+
+// HarnessedTestDrawsAndShrinksFailure: a test of no parameters whose body
+// draws runs under its capability's harness (runtime.md, Tests:
+// harnesses): fromcheck binds the harnessed capability as the test's
+// parameter and fails a failed assert with the harness's Failed, and the
+// runner calls the harness with the test. A body that holds passes; one
+// whose assert fails on a case is reported as the harness reports it: the
+// assert at its least failing draw (bound itself), the first case that
+// failed, the test's site and the replay command, on the interpreter and
+// in the image the native runner links, whose run agrees with it.
+law HarnessedTestDrawsAndShrinksFailure(bound int where 2 <= bound && bound <= 20) {
+	let mem = fstest.NewMemory()
+	let b = strconv.Itoa(bound)
+	let src = "import demo/prop\n\ntest Holds {\n\tassert prop.IntIn(0, 50) <= 50\n}\n\ntest Fails {\n\tassert prop.IntIn(0, 50) < " + b + "\n}\n"
+	let paths = []string{"/ws/ergo.mod", "/ws/prop/prop.ergo", "/ws/demo/demo.ergo"}
+	let bodies = []string{"module demo\n", harnessFixture, src}
+	for d in []string{"/ws/prop", "/ws/demo"} {
+		mem.MkdirAll(d) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./..."})
+	} catch {
+	case LoadError:
+		return false
+	}
+	let sum = with context { fs.Files: mem, fs.Writes: mem } {
+		RunAsserts(loaded, DefaultOptions(""))
+	}
+	if sum.Passed != 1 || sum.Failed != 1 || sum.Results.Len() != 2 {
+		return false
+	}
+	// The reference: the first case k whose draw (1 + 7k) % 51 fails.
+	let mut k = 0
+	for (1+7*k)%51 < bound {
+		k = k + 1
+	}
+	let want = "assert failed at demo.ergo:8:2: prop.IntIn(0, 50) < " + b + ": left " + b + ", right " + b + " shrunk to " + b + " (case " + strconv.Itoa(k) + ")\n\tat demo.ergo:7\n\treplay: ergo test demo.ergo --run Fails"
+	let mut ok = true
+	for i, r in sum.Results {
+		let pass = r.Name == "Holds"
+		match r.Status {
+		case AssertPass:
+			ok = ok && pass
+		case AssertFail:
+			ok = ok && !pass && r.Msg == want
+		case AssertRefused | AssertDisagree:
+			ok = false
+		}
+		// The native image links, and its run (exit 0, or exit 2 with the
+		// report on standard error) agrees with the interpreter's.
+		let prog = fromcheck.Program(trimProgram(loaded, r.Pkg), r.Pkg, r.Name, loaded.Rows) catch {
+		case fromcheck.Refused:
+			return false
+		}
+		let _ = emit.Linked(nativeMain(prog, "/native/case"), nativert.PrebuiltLinuxAmd64()) catch {
+		case emit.NotEmitted:
+			return false
+		}
+		let tag = "harness_\(i)"
+		let res = if pass { exec.Result{Status: 0, Stdout: "", Stderr: ""} } else { exec.Result{Status: 2, Stdout: "", Stderr: "panic: " + want + "\n"} }
+		let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", "/native/" + tag}).WithEnv("PATH", "/usr/bin:/bin")
+		let mut results = Map[string, exec.Result]{}
+		results[exec.Key(cmd)] = res
+		let opts = Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
+		let why = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
+			assertNative(loaded, r, pass, opts, tag)
+		}
+		ok = ok && why == ""
+	}
+	ok
 }

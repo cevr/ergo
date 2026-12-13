@@ -262,7 +262,7 @@ func builtinRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
 // name of its own, as the type argument of one generic function make one
 // mir function, and a record of an int makes another.
 law TenNewtypesOneInstance() {
-	let mut pb = Pb{prog: load.EmptyProgram(), paths: []string{"p"}, index: Map[string, int]{}, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
+	let mut pb = Pb{prog: load.EmptyProgram(), paths: []string{"p"}, index: Map[string, int]{}, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}
 	let u = mir.Int(&pb.tab, 4, false)
 	let mut same = true
 	for i in 0..10 {
@@ -623,10 +623,17 @@ let derivedProviderSrc = "import sync\nimport testing\n\ntype full {}\n\ntype of
 // derivedProviderProg is derivedProviderSrc lowered from Main, with the
 // std it mounts, verified; or why not.
 func derivedProviderProg() (option.Option[mir.Program], string) {
+	derivedProgOf(derivedProviderSrc, derivedProviderStd, []string{}, []string{})
+}
+
+// derivedProgOf is src lowered from Main, with std's testing (std) and
+// each further std package dirs[i] of the source srcs[i] mounted,
+// verified; or why not.
+func derivedProgOf(src string, std string, dirs []string, srcs []string) (option.Option[mir.Program], string) {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
-	mem.WriteFile("/m/p.ergo", derivedProviderSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
 	for d in []string{"/std/core", "/std/sync", "/std/testing"} {
 		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir " + d) }
 	}
@@ -634,7 +641,11 @@ func derivedProviderProg() (option.Option[mir.Program], string) {
 	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
 	mem.WriteFile("/std/core/core.ergo", owedIndexStdCore) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write core") }
 	mem.WriteFile("/std/sync/sync.ergo", owedIndexStdSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write sync") }
-	mem.WriteFile("/std/testing/testing.ergo", derivedProviderStd) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write testing") }
+	mem.WriteFile("/std/testing/testing.ergo", std) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write testing") }
+	for i, d in dirs {
+		mem.MkdirAll("/std/" + d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir " + d) }
+		mem.WriteFile("/std/"+d+"/"+d+".ergo", srcs[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write " + d) }
+	}
 	let rows = Rows(owedIndexRows + "github.com/cevr/ergo/runtime/v1.Ref.Set\tc\tergo_ref_set\th,T\t\n") catch {
 	case Refused as rf:
 		return (option.None, "rows: " + rf.Why)

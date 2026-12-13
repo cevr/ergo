@@ -11,6 +11,7 @@ import option
 import os
 import strings
 import sync
+import task
 import time
 import utf8
 
@@ -124,6 +125,73 @@ func Serve[R](l net.Listener, limits Limits, handle own func(Request) Response f
 // The transport's scalar arguments become a closed body value above.
 extern go github.com/cevr/ergo/runtime/v1/http.HTTPServe func serve[R](l net.Listener, limits Limits, handle own func(Exchange, string, string, string, []Field, []Field, string, bool, string) Response needs R) fails InvalidLimits needs R | time.Scheduler
 
+// RequestPartsReachTheirDeclaredPositions: a request Send sends and Serve
+// serves reaches its handler with each part where the native's declaration
+// puts it: the escaped path at the raw path position, the decoded path at
+// the path position, the query at the query position, and the body whole.
+// A native reads its arguments by position, so a part moved at Serve's
+// reading of serve's callback, or at Send's call of send, fails here
+// (EVAL-RAWPATH: serve passed 8 arguments to a 9-parameter handler, and
+// send read a list where its declaration had come to put a string).
+test RequestPartsReachTheirDeclaredPositions {
+	with try onTestNetwork {
+		for s in serveSamples {
+			let mut query = []Field{}
+			for i in 0..s.count {
+				query = query.Append(Field{Name: "q" + queryNames[i], Value: "v"})
+			}
+			assert serves(s.raw, s.path, query, s.body)
+		}
+	}
+}
+
+// serves is whether one request made by Send and served by Serve reaches its
+// handler with raw at the raw path position, path at the path position, the
+// query at the query position and body whole; its handler answers 200.
+func serves(raw string, path string, query []Field, body string) bool needs net.Network | time.Scheduler {
+	let seen = sync.NewRef[string]("")
+	let l = net.Network.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return false
+	}
+	let server = task.Go() {
+		Serve(l, loopbackLimits(), func(r Request) Response {
+			let got = match r.Body {
+			case Buffered as b:
+				b.Text
+			case BodyTooLarge, BodyReadFailed:
+				"(!)"
+			}
+			seen.Set(r.Path + "\n" + r.RawPath + "\n" + fieldsText(r.Query) + "\n" + got)
+			Response{Status: 200, Header: []Field{}, Body: ""}
+		}) catch {
+		case InvalidLimits:
+		}
+	}
+	let c = Client{origin: "http://" + l.Addr(), limits: loopbackLimits(), credentials: []Credential{}}
+	let answer = c.Send(Request{Method: "POST", Path: path, RawPath: raw, Query: query, Header: []Field{}, Body: Buffered{Text: body}}) catch {
+	case RequestFailed:
+		server.Stop()
+		return false
+	}
+	server.Stop()
+	answer.Status == 200 && seen.Get() == path+"\n"+raw+"\n"+fieldsText(query)+"\n"+body
+}
+
+// queryNames names the query fields of the test above, one per count in 0..3.
+let queryNames = []string{"0", "1", "2", "3"}
+
+// serveSamples are the paths and bodies the test above serves: an escaped
+// segment that stays one segment in the raw path, a percent escape, a
+// non-ASCII escape, and no query at all.
+let serveSamples = []serveSample{
+	serveSample{raw: "/", path: "/", count: 0, body: ""},
+	serveSample{raw: "/a%2Fb", path: "/a/b", count: 1, body: "hello"},
+	serveSample{raw: "/x%20y/z%252F", path: "/x y/z%2F", count: 3, body: "a body of its own"},
+	serveSample{raw: "/%E2%9C%93", path: "/✓", count: 0, body: "unicode ✓"},
+}
+
+type serveSample { raw string, path string, count int, body string }
 // Started is a second answer to one request: a Stream or a SendBytes
 // after its response has started. The answer sent first stands, and the
 // second writes nothing.

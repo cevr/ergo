@@ -211,6 +211,11 @@ struct ErgoSched {
     uint64_t vnow;
     uint64_t tick_ns;
     uint32_t pin;
+    /* ErgoSchedConfig's root_stack (never pooled) and its size, and the
+       margin of every fiber's limit above its stack's low end. */
+    uint8_t *root_stack;
+    size_t root_size;
+    size_t margin;
 };
 
 static uint64_t rng_next(uint64_t *s) {
@@ -234,7 +239,7 @@ static void emit(ErgoSched *s, uint32_t kind, const ErgoFiber *f, uint64_t other
 
 static void switch_to_fiber(ErgoWorker *w, ErgoFiber *f) {
 #if defined(ERGO_ASAN)
-    __sanitizer_start_switch_fiber(&w->fake_stack, f->slot, w->s->pool.reserve);
+    __sanitizer_start_switch_fiber(&w->fake_stack, f->slot, f->slot == w->s->root_stack ? w->s->root_size : w->s->pool.reserve);
 #endif
 #if defined(ERGO_TSAN)
     __tsan_switch_to_fiber(f->tsan_fiber, 0);
@@ -388,15 +393,19 @@ static void free_fiber(ErgoWorker *w, ErgoFiber *f) {
 #if defined(ERGO_TSAN)
     __tsan_destroy_fiber(f->tsan_fiber);
 #endif
-    ergo_slot_put(&f->sched->pool, w != NULL ? &w->cache : NULL, f->slot);
+    if (f->slot != f->sched->root_stack) {
+        ergo_slot_put(&f->sched->pool, w != NULL ? &w->cache : NULL, f->slot);
+    }
 }
 
-static ErgoFiber *new_fiber(ErgoSched *s, ErgoWorker *w, ErgoFiberFn fn, void *arg, uint64_t limit) {
-    uint8_t *slot = ergo_slot_get(&s->pool, w != NULL ? &w->cache : NULL);
+/* A fiber on a pooled slot, or on stack (stack_size bytes) when it is not
+   NULL: the root's region (ErgoSchedConfig.root_stack). */
+static ErgoFiber *new_fiber(ErgoSched *s, ErgoWorker *w, ErgoFiberFn fn, void *arg, uint64_t limit, uint8_t *stack, size_t stack_size) {
+    uint8_t *slot = stack != NULL ? stack : ergo_slot_get(&s->pool, w != NULL ? &w->cache : NULL);
     if (slot == NULL) {
         return NULL;
     }
-    ErgoFiber *f = ergo_slot_fiber(&s->pool, slot);
+    ErgoFiber *f = stack != NULL ? ergo_region_fiber(stack, stack_size) : ergo_slot_fiber(&s->pool, slot);
     f->fn = fn;
     f->arg = arg;
     f->sched = s;
@@ -440,7 +449,7 @@ static ErgoFiber *create_limited(ErgoFiberFn fn, void *arg, uint64_t limit_steps
     if (w == NULL) {
         return NULL;
     }
-    return new_fiber(w->s, w, fn, arg, limit_steps);
+    return new_fiber(w->s, w, fn, arg, limit_steps, NULL, 0u);
 }
 
 ErgoFiber *ergo_fiber_create(ErgoFiberFn fn, void *arg) {
@@ -1076,7 +1085,7 @@ static void run_fiber(ErgoWorker *w, ErgoFiber *f) {
     f->worker = w;
     t->fiber = f;
     t->steps_remaining = f->steps_saved;
-    t->stack_limit = (uintptr_t)f->slot + ERGO_STACK_RED_ZONE;
+    t->stack_limit = (uintptr_t)f->slot + w->s->margin;
     w->switches++;
     emit(w->s, ERGO_EV_RUN, f, w->index, 0u);
     switch_to_fiber(w, f);
@@ -1401,6 +1410,9 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
     s->det_rng = cfg->seed != 0u ? cfg->seed : 0x9E3779B97F4A7C15ull;
     s->tick_ns = cfg->tick_ns;
     s->pin = cfg->pin;
+    s->root_stack = cfg->root_stack;
+    s->root_size = cfg->root_stack_size;
+    s->margin = cfg->stack_margin != 0u ? cfg->stack_margin : (size_t)ERGO_STACK_RED_ZONE;
     atomic_init(&s->next_id, 1u);
     ergo_lock_init(&s->inj_mu);
     int rc = ergo_stack_pool_init(&s->pool, cfg->stack_reserve != 0u ? cfg->stack_reserve : (size_t)ERGO_STACK_RESERVE);
@@ -1440,7 +1452,7 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
        the caller's again when the run ends, so code that called the
        scheduler keeps its own stack limit and grant. */
     ErgoSchedTLS outer = *ERGO_SCHED_TLS_PTR();
-    ErgoFiber *root = new_fiber(s, NULL, main_fn, arg, 0u);
+    ErgoFiber *root = new_fiber(s, NULL, main_fn, arg, 0u, cfg->root_stack, cfg->root_stack_size);
     if (root == NULL) {
         ergo_os_abort();
     }

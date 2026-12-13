@@ -5,6 +5,11 @@
       "sh",
       "-c",
       "set -eu\ntmp=$(mktemp -d)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\nmkdir -p \"$tmp/selfdir\"\nln -s {root}/std \"$tmp/selfdir/std\"\ncp -R {root}/compiler/nb2/testdata/rtrows/cmdimport \"$tmp/selfdir/cmdimport\"\ncp -R {root}/compiler/nb2/testdata/rtrows/cmdexit \"$tmp/selfdir/cmdexit\"\ncd \"$tmp/selfdir/cmdimport\"\nset +e\n\"$tmp/self\" build -o bad.bin ./cmd/app > \"$tmp/import.out\" 2>&1\nst=$?\nset -e\ntest \"$st\" -eq 1\ngrep -q 'S104: unknown name unknownName' \"$tmp/import.out\"\ntest ! -e bad.bin\ncd \"$tmp/selfdir/cmdexit\"\n\"$tmp/self\" build -o app.bin ./cmd/app\nset +e\n\"$tmp/self\" run ./cmd/app > \"$tmp/run.out\" 2>&1\nran=$?\nset -e\ntest \"$ran\" -ne 0\n"
+    ],
+    "obs-query-host": [
+      "sh",
+      "-c",
+      "set -eu\ntmp=$(mktemp -d /tmp/obs-query-mutant-XXXXXX)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}/examples/native-hello\nexport ERGO_STD={root}/std\nset +e\n\"$tmp/self\" query host >\"$tmp/out\" 2>\"$tmp/err\"\nrc=$?\nset -e\ntest \"$rc\" -eq 0\n! grep -q 'removed in v1' \"$tmp/err\"\n"
     ]
   },
   "mutants": [
@@ -166,13 +171,33 @@
       "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
     },
     {
-      "name": "testexec-runs-bodies-cmd-stored-cases-ignored",
-      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "name": "selfhost-test-runner-cmd-stored-tape-by-bare-name",
+      "origin": "V-RIFF-EVAL-REPLAYS-STORED-CASES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
-      "decl": "RunTestExec",
-      "from": "\t\tif replayed != \"\" {\n",
-      "to": "\t\tif false && replayed != \"\" {\n",
-      "rule": "A property with a stored case in ergo.cases is refused, never passed without replaying the case bin/ergo replays.",
+      "decl": "storedCasesOf",
+      "from": "\t\tlet mut samples = lawledger.ForProperty(table, lawledger.PropertyKey(pkgPath, name))\n",
+      "to": "\t\tlet mut samples = lawledger.ForProperty(table, name)\n",
+      "rule": "storedCasesOf reads a tape for an obligation only under the exact key PropertyKey(pkgPath, name), else PropertyKey(\"main\", name); a bare <name> key hands the obligation another package's tape of that name.",
+      "killers": ["compiler/cmd/ergo:law:StoredTapesBelongToTheirObligation"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-stored-read-error-silent",
+      "origin": "CMD-STORED-CASES-UNREADABLE-FILE-REFUSES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "storedCasesOf",
+      "from": "\tcase fs.NotFound:\n\t\treturn (out, \"\")\n\tcase fs.Denied as dn:\n\t\treturn (out, \"ergo.cases: cannot read \" + dn.Path + \": permission denied\")\n\tcase fs.Failed as ff:\n\t\treturn (out, \"ergo.cases: cannot read \" + ff.Path + \": \" + ff.Reason)\n",
+      "to": "\tcase fs.NotFound | fs.Denied | fs.Failed:\n\t\treturn (out, \"\")\n",
+      "rule": "Only a missing ergo.cases is no store; a store that exists and cannot be read (Denied or Failed) refuses the package naming the path and the failure, never passing its stored counterexamples over as if it held none.",
+      "killers": ["compiler/cmd/ergo:law:UnreadableStoredCasesRefuse"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-stored-name-keeps-law-prefix",
+      "origin": "V-RIFF-EVAL-REPLAYS-STORED-CASES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "storedName",
+      "from": "\tstrings.ReplaceAll(strings.TrimPrefix(w, \"law \"), \" \", \"/\")\n",
+      "to": "\tw\n",
+      "rule": "storedName turns a verdict name into its ergo.cases key name: a law's \"law \" prefix dropped and each space of its label as \"/\", so \"law Store.Put for Mem\" finds the tape stored as \"Store.Put/for/Mem\".",
       "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
     },
     {
@@ -901,6 +926,36 @@
       "to": "\tfor name in hygieneFiles(root, \"scripts\", \".zzz\", false) {\n",
       "rule": "every scripts/*.sh file is judged by the work-registry rule, so a script that registers a work base without HOME fails the run.",
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cmd-ergo-version-prints-s6",
+      "origin": "wf10 GOFREE-VERSION-NAMES-THE-BUILD-NOT-DRIVER-S6",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "runVersion",
+      "from": "\t\tio.Stdout.Println(\"ergo \" + v)\n",
+      "to": "\t\tio.Stdout.Println(\"ergo selfhost (driver s6)\")\n",
+      "rule": "ergo version names the build's version from compiler/ergoversion (devel for a native image with no stamp) and --json carries the same string, never the s6 driver placeholder a Go-free build has no toolchain line for.",
+      "killers": ["compiler/cmd/ergo:VersionPrintsTheBuildsVersion"]
+    },
+    {
+      "name": "cmd-ergo-obs-exit-zero-falls-through",
+      "origin": "wf10 GOFREE-OBS-COMMAND-EXIT-ZERO-ENDS-MAIN",
+      "file": "compiler/cmd/ergo/main.ergo",
+      "decl": "main",
+      "from": "\t\ttry os.ExitStatus(code)\n\t\treturn\n",
+      "to": "\t\ttry os.ExitStatus(code)\n",
+      "rule": "After record, query, replay, bench and ps print and leave their own status, main ends with it: a 0 status does not fall through to RunHost, whose dispatcher answers the same arguments a second time (removed in v1, exit 2).",
+      "killers": ["command:obs-query-host"]
+    },
+    {
+      "name": "cmd-ergo-mutants-refused-nonzero-kills",
+      "origin": "wf10 GOFREE-MUTANTS-REFUSED-KILLER-IS-NOT-A-KILL",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\t\tlet killed = if runRes.Status == 0 {\n\t\t\tfalse\n\t\t} else if runRes.Status == 1 {\n\t\t\ttrue\n\t\t} else {\n\t\t\tcleanupMutantScratch(scratchDir)\n\t\t\treturn mutantsFail{Code: 2, Message: \"killer run did not judge \" + killer + \": \" + mutantRefusalReason(runRes.Stderr)}\n\t\t}\n",
+      "to": "\t\tlet killed = runRes.Status != 0\n",
+      "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
+      "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
     }
   ]
 }

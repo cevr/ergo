@@ -446,6 +446,15 @@ law NewRefusesBadConfig(capacity int, life int64, idle int64) {
 	ok
 }
 
+// NewRefusesCapacityZero: New refuses a capacity of zero.
+law NewRefusesCapacityZero() {
+	let _ = New[int, int](Config{Capacity: 0, Life: 0s, Idle: 0s}) catch {
+	case BadConfig:
+		return true
+	}
+	false
+}
+
 // FailureIsNotKept: a lookup that fails fails its Get and leaves no entry,
 // so the next Get runs the lookup again.
 law FailureIsNotKept(k int, v int) {
@@ -465,6 +474,37 @@ law FailureIsNotKept(k int, v int) {
 			v
 		})
 		failed == -1 && got == v && runs == 1 && StatsOf(c).Size == 1
+	}
+	ok
+}
+
+// FailedLookupIsOver: after a failed lookup, the next Get runs its
+// lookup again and ends (a loading kept behind would wait for ever).
+law FailedLookupIsOver() {
+	let m = time.NewManual(0)
+	let c = New[int, int](Config{Capacity: 1, Life: 0s, Idle: 0s}) catch {
+	case BadConfig:
+		return false
+	}
+	let done = sync.NewRef[int](-1)
+	let ok = with context { time.Clock: m } {
+		let failed = Get(c, 7, func(key int) int fails BadConfig { BadConfig{Reason: "down"} }) catch {
+		case BadConfig:
+			-1
+		}
+		let t = task.Go() {
+			let got = Get(c, 7, func(key int) int { 42 })
+			done.Set(got)
+		}
+		let mut spins = 0
+		for done.Get() == -1 && spins < 100000 {
+			spins += 1
+		}
+		let finished = done.Get() == 42
+		if finished {
+			t.Wait()
+		}
+		failed == -1 && finished && StatsOf(c).Size == 1
 	}
 	ok
 }

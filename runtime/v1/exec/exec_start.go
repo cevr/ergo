@@ -7,6 +7,7 @@ import (
 	"iter"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -484,6 +485,7 @@ func (r *Running) Stop(ct *rt.Task) int {
 // channels and finish runs once, so the child may wait on r while the
 // caller owns it (stdlib.md, exec: WaitFor).
 //
+//ergo:host
 //ergo:wait child
 func ExecWaitFor(span v1.Site, t *rt.Task, s v1.Sleeper, r *Running, d time.Duration) (int, error) {
 	select {
@@ -748,7 +750,6 @@ func execStartCore(t *rt.Task, root string, name string, args []string, env map[
 	if err != nil {
 		return fail(execErr(name, err))
 	}
-	cmd.WaitDelay = execWaitDelay
 	v1.FlushStdout() // the child starts after what was printed (stdlib.md io 11)
 	child, err := execBegin(cmd, root)
 	if inR != nil {
@@ -822,6 +823,164 @@ func ExecReplay(chunks []ExecChunk, status int, caller bool) *Running {
 	}
 	close(r.ended)
 	return r
+}
+
+// The Go twins of compiler/nativert ergo_exec.c's Running primitives
+// (the t row kind running): std exec's bodies of Start, StartIn,
+// StartInteractive, StartInteractiveIn, Script's replay and Running's
+// Lines, Chunks, WriteStdin and CloseStdin are Ergo over them
+// (hostrun.ergo), and TestNativeExecRunningAgreesWithGo holds each C
+// primitive to its twin. Pid, Wait, Stop and Close bind Running's own
+// methods. Each twin forwards to what Running already does.
+
+// ExecHostStart is execStartCore over ExecHostSpawn's request (the two
+// sinks, then ExecHostRun's fields), in the sandbox of root when it is not
+// "", with an interactive standard input when interactive. A failure is a
+// kind: ExecHostSpawn's (1, 2, 3 the command; 4 the start's errno; 5 a
+// sink's file that would not open, with its errno and the sink; 7 ToStdout
+// for standard output), or 9 with Go's reason, which ergo_exec_start gives
+// as kind 4 and the errno, or kind 8 and the sandbox's step, instead. A
+// failed start gives a Running that has ended, as ergo_exec_start gives a
+// closed cell, so the body's release of it on the failure's path is a
+// no-op.
+//
+//ergo:host
+//ergo:wait caller
+func ExecHostStart(t *rt.Task, root string, interactive bool, grace time.Duration, req string) (*Running, int, int, int, string) {
+	t.Check()
+	fs := hostFields(req)
+	_, kind, e := hostCommand(fs[6:])
+	if kind != 0 {
+		return ExecReplay(nil, 0, false), kind, e, 0, ""
+	}
+	var sinks [2]execSpawnSink
+	for i := range sinks {
+		k, _ := strconv.Atoi(fs[3*i])
+		sinks[i] = execSpawnSink{k, fs[3*i+1], fs[3*i+2] == "1"}
+		if k == execToStdout && i == 0 {
+			return ExecReplay(nil, 0, false), 7, 0, 0, ""
+		}
+		if k == execToFile {
+			// execStartCore opens it again: the same flags, so the same file.
+			flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+			if sinks[i].append {
+				flags = os.O_WRONLY | os.O_CREATE | os.O_APPEND
+			}
+			f, err := os.OpenFile(sinks[i].path, flags, 0o644)
+			if err != nil {
+				return ExecReplay(nil, 0, false), 5, errnoOf(err), i, ""
+			}
+			_ = f.Close()
+		}
+	}
+	argc, _ := strconv.Atoi(fs[10])
+	env := map[string]string{}
+	for _, kv := range fs[11+argc:] {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
+	}
+	r, err := execStartCore(t, root, fs[6], fs[11:11+argc], env, fs[7], fs[8], interactive, grace, sinks[0].kind, sinks[0].path, sinks[0].append, sinks[1].kind, sinks[1].path, sinks[1].append)
+	switch f := err.(type) {
+	case nil:
+		return r, 0, 0, 0, ""
+	case ExecNotFound:
+		return ExecReplay(nil, 0, false), 4, int(syscall.ENOENT), 0, ""
+	case ExecDenied:
+		return ExecReplay(nil, 0, false), 4, int(syscall.EACCES), 0, ""
+	case ExecFailed:
+		return ExecReplay(nil, 0, false), 9, 0, 0, f.Reason
+	}
+	panic("exec: ExecHostStart: " + err.Error())
+}
+
+// ExecHostRunningNext is r.next(t) for Chunks and Lines: the chunk's text,
+// whether it came from standard error, and false when none is left (none
+// at all when no stream's sink is ToCaller).
+//
+//ergo:host
+//ergo:wait caller
+func ExecHostRunningNext(t *rt.Task, rd *RunningReader) (string, bool, bool) {
+	r := (*Running)(rd)
+	if r.chunks == nil {
+		return "", false, false
+	}
+	c, ok := r.next(t)
+	return c.Text, c.Stderr, ok
+}
+
+// RunningReader is std exec's reader: the view of a Running the
+// sequences of its Lines and Chunks bodies keep, as Running.Chunks's
+// iterator keeps its receiver. It is the Running itself under a type of
+// its own (std's reader, whose Go type is one declaration's): it owns
+// nothing and releases nothing, and once the Running's owner releases it
+// (Wait, Stop, Close) the view reads no chunk.
+type RunningReader Running
+
+// ExecHostRunningReader is r's view (RunningReader), the same Running.
+//
+// Marked host as the other operations a host provider reaches through
+// Running are, though it only converts r: it touches no host state.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostRunningReader(r *Running) *RunningReader { return (*RunningReader)(r) }
+
+// ExecHostRunningUnread is r.unread of one chunk: Lines's rest after a
+// break, put back before every chunk not given yet.
+//
+// Marked host as the other operations a host provider reaches through
+// Running are, though it changes only r's own buffer.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostRunningUnread(rd *RunningReader, text string, stderr bool) {
+	(*Running)(rd).unread([]ExecChunk{{Text: text, Stderr: stderr}})
+}
+
+// ExecHostRunningWriteStdin is r.WriteStdin(data): kind 0, 1 when r has
+// no writable pipe (as ergo_exec_running_write_stdin gives it), or 9 with
+// any other failure's reason (the C primitive gives kind 2 and the
+// write's errno instead); and r's name.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostRunningWriteStdin(r *Running, data string) (int, int, string, string) {
+	if err := r.WriteStdin(data); err != nil {
+		f := err.(ExecFailed)
+		if f.Reason == "process has no writable stdin pipe" {
+			return 1, 0, f.Name, ""
+		}
+		return 9, 0, f.Name, f.Reason
+	}
+	return 0, 0, r.name, ""
+}
+
+// ExecHostRunningCloseStdin is r.CloseStdin() as
+// ExecHostRunningWriteStdin gives r.WriteStdin.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostRunningCloseStdin(r *Running) (int, int, string, string) {
+	if err := r.CloseStdin(); err != nil {
+		f := err.(ExecFailed)
+		if f.Reason == "process has no open stdin pipe" {
+			return 1, 0, f.Name, ""
+		}
+		return 9, 0, f.Name, f.Reason
+	}
+	return 0, 0, r.name, ""
+}
+
+// ExecHostReplay is ExecReplay of the chunks texts, each from standard
+// error when its stderr word is not 0.
+//
+//ergo:wait none
+func ExecHostReplay(texts []string, stderr []int, status int, caller bool) *Running {
+	chunks := make([]ExecChunk, len(texts))
+	for i, s := range texts {
+		chunks[i] = ExecChunk{Text: s, Stderr: stderr[i] != 0}
+	}
+	return ExecReplay(chunks, status, caller)
 }
 
 // fsReason is the cause of a file system failure without the operation

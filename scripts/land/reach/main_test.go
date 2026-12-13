@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -128,7 +129,7 @@ func TestReachTableAndImporterClosure(t *testing.T) {
 	out := reachOutput(t, dir, "-diff", base+".."+head)
 	got := lines(out)
 	want := []string{
-		scope8 + "go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front",
+		scope8 + "bin/ergo test --run emitCopiesCount.EmitCopiesNoContext ./compiler/nb2/emit",
 		scope24 + "go test -count=1 -timeout 1800s -run '^(TestNb2FbSharesItsPackage|TestNb2FbTransitiveCloneReach)$' ./internal/selfhostcheck",
 		scope8 + "go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib",
 		scope8 + "go run ./scripts/examples -modules git",
@@ -144,7 +145,7 @@ func TestReachTableAndImporterClosure(t *testing.T) {
 			t.Errorf("missing check %q in:\n%s", w, out)
 		}
 	}
-	if n := strings.Count(out, "TestNb2EmitCopiesNoContext"); n != 1 {
+	if n := strings.Count(out, "emitCopiesCount.EmitCopiesNoContext"); n != 1 {
 		t.Errorf("the emit guard is emitted %d times, want once:\n%s", n, out)
 	}
 	if n := strings.Count(out, "CI=1 bin/ergo check compiler/nb2/emit\n"); n != 1 {
@@ -259,7 +260,7 @@ func TestRecheckSkipsDisjointLanding(t *testing.T) {
 	emitHead := commit(t, dir, "emit-head")
 	emitLanded := landed("emit-landed", "compiler/nb2/emit/e.ergo", "func E() int { 2 }\n")
 	out = reachOutput(t, dir, "-recheck", "-head-diff", base+".."+emitHead, "-landed-diff", base+".."+emitLanded)
-	if !strings.Contains(out, "TestNb2EmitCopiesNoContext") {
+	if !strings.Contains(out, "emitCopiesCount.EmitCopiesNoContext") {
 		t.Errorf("the landed diff reaches the emit guard but the intersection has no guard:\n%s", out)
 	}
 	otherGuard := landed("other-guard-landed", "compiler/nb2/fromcheck/f.ergo", "func F() int { 1 }\n")
@@ -463,5 +464,44 @@ func TestReachBatchesImportersAndScopesMemory(t *testing.T) {
 	if !strings.Contains(out, scope24+"go test -count=1 -timeout 1800s") ||
 		!strings.Contains(out, "./internal/selfhostcheck\n") {
 		t.Errorf("the selfhostcheck line is not in the 24G scope:\n%s", out)
+	}
+}
+
+// TestReachBigCheckNoFixtureImporter covers the compiler check line of
+// Landings 503 and 504: a touched package that many packages import, and
+// fixture folders under testdata that import it too. The line names every
+// real importer, no testdata folder (a fixture is no importer either), and
+// with more than bigCheck packages it runs in the 24G scope: one check of the
+// compiler's 123 packages peaked at 13.06 GB cold and 8G killed it. Mutants:
+// land-reach-check-names-testdata (the closure follows a fixture importer)
+// and land-reach-big-check-in-check-memory (the big line back under 8G).
+func TestReachBigCheckNoFixtureImporter(t *testing.T) {
+	dir := newRepo(t)
+	writeFile(t, dir, "scripts/land/reach.tsv", "# no guard rows\n")
+	writeFile(t, dir, "compiler/ergo.mod", "module compiler\n")
+	writeFile(t, dir, "compiler/core/core.ergo", "func Core() int { 0 }\n")
+	n := bigCheck + 1
+	for i := 0; i < n; i++ {
+		writeFile(t, dir, fmt.Sprintf("compiler/p%03d/p.ergo", i), "import core\n\nfunc P() int { 0 }\n")
+	}
+	writeFile(t, dir, "compiler/nb2/testdata/stdcorpus/a/a.ergo", "import core\n\nfunc Broken( { 0 }\n")
+	writeFile(t, dir, "compiler/nb2/emit/testdata/e.ergo", "import core\n\nfunc Broken( { 0 }\n")
+	base := commit(t, dir, "base")
+	writeFile(t, dir, "compiler/core/core.ergo", "func Core() int { 1 }\n")
+	head := commit(t, dir, "head")
+
+	got := lines(reachOutput(t, dir, "-diff", base+".."+head))
+	if len(got) != 1 {
+		t.Fatalf("reach emits %d lines, want the one compiler check:\n%s", len(got), strings.Join(got, "\n"))
+	}
+	line := got[0]
+	if strings.Contains(line, "testdata") {
+		t.Errorf("the check line names a testdata folder: %q", line)
+	}
+	if c := strings.Count(line, " compiler/"); c != n+1 {
+		t.Errorf("the check line names %d packages, want %d: %q", c, n+1, line)
+	}
+	if !strings.HasPrefix(line, scope24+"env CI=1 bin/ergo check ") {
+		t.Errorf("a check of %d packages is not in the 24G scope: %q", n+1, line)
 	}
 }

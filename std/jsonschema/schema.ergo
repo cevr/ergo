@@ -138,6 +138,16 @@ func Object(props []Prop, required []string) Schema {
 	Schema{root: json.Object{Members: members}}
 }
 
+// ObjectRequiresItsRequiredKeys: an object fits a schema Object builds
+// from props and required keys only when it has a member for each
+// required key, and each member fits its property's schema.
+law ObjectRequiresItsRequiredKeys(key string, n int) {
+	let s = Object([]Prop{Prop{Key: "label", Schema: String()}, Prop{Key: "count", Schema: Integer()}}, []string{"label"})
+	let complete = json.Object{Members: []json.Member{json.Member{Key: "label", Value: json.Str{Value: key}}, json.Member{Key: "count", Value: json.IntNumber(int64(n))}}}
+	let missing = json.Object{Members: []json.Member{json.Member{Key: "count", Value: json.IntNumber(int64(n))}}}
+	Conforms(s, complete) && !Conforms(s, missing)
+}
+
 func ObjectAny() Schema {
 	Schema{root: json.Object{Members: []json.Member{json.Member{Key: "type", Value: json.Str{Value: "object"}}}}}
 }

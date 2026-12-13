@@ -1000,6 +1000,33 @@ law ContextLiteralIncludesAndReplaces(a int, b int) {
 	r.Kind == interp.RValue && r.V.N == 1
 }
 
+// InterfaceTypedCapabilityProviderBindsDirectly: a context entry whose
+// provider value is already an interface value of the capability (a
+// named context's makeCap(x)) is bound directly as that capability
+// (identity), and a wider operation type including the capability
+// (SubCap embedding Cap) narrows to it as an interface conversion does
+// (narrowIface). Both forms lower and run to the provider's value;
+// searching for a concrete method of the provider's own type refuses
+// them ("no function Get of Cap").
+//
+// Kills mutant 'fromcheck-cap-already-iface-skipped' (a provider already
+// at the capability's interface type is not recognised and is refused).
+law InterfaceTypedCapabilityProviderBindsDirectly(x int) {
+	let v = x % 1000
+	let src = "type Cap {\n\tGet() int,\n}\n\ntype SubCap {\n\t..Cap,\n\tTag() string,\n}\n\ntype Make { n int } implements Cap\ntype Wide { n int, t string } implements SubCap\n\nfunc Get(m Make) int { m.n }\nfunc Get(w Wide) int { w.n }\nfunc Tag(w Wide) string { w.t }\n\nfunc makeCap(n int) Cap { Make{n: n} }\nfunc makeSub(n int, t string) SubCap { Wide{n: n, t: t} }\n\nlet onCap = context { Cap: makeCap(\(v)) }\nlet onSub = context { Cap: makeSub(\(v), \"s\") }\n\nfunc Main() int {\n\tlet direct = with context { Cap: makeCap(\(v)) } {\n\t\tCap.Get()\n\t}\n\tlet named = with onCap {\n\t\tCap.Get()\n\t}\n\tlet wider = with onSub {\n\t\tCap.Get()\n\t}\n\tlet sum = direct + named + wider\n\tif sum == \(3 * v) { 1 } else { 0 }\n}\n"
+	let (mp, err) = contextIncludeProg(src)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 100000)
+	let r = interp.Call(&m, prog.Entry, []interp.V{})
+	r.Kind == interp.RValue && r.V.N == 1
+}
+
 // providesAt is the capabilities the named context's entry whose first
 // key is key provides (the checker's Provides).
 func providesAt(pb mut Pb, fb mut Fb, key dense.ID[syntax.Node]) []dense.ID[store.TKey] fails Refused {
@@ -1036,6 +1063,17 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 		return try derivedProvide(pb, fb, c, prov)
 	}
 	let ct = try capType(pb, c)
+	// A provider value already of the capability's interface type is the
+	// capability (identity), and a wider operation type (one including c's
+	// operations) narrows to it as an interface conversion does: searching
+	// for a concrete method of the provider's own type finds none when the
+	// provider is itself an interface value (a named context's entry).
+	if pt == ct {
+		return prov
+	}
+	if pb.tab.Types[pt].Kind == mir.KCap {
+		return try narrowIface(pb, fb, prov, c)
+	}
 	let ops = try capOps(pb, c)
 	let pkgs = try providerPkgs(pb, fb, c, pt)
 	let mut fs = []int{}
@@ -1656,13 +1694,20 @@ func mixedRowRun(src string, k int, prefix string) (string, string) {
 // provides S through one function per operation that runs Wrap on the
 // operation's field with a closure calling inner and a closure making
 // the failure idx from the tape's draws (scriptOperations, goFaultExpr).
-// A derived provider whose field type is no wrapping one (a Script) is
-// refused here.
+// A derived provider whose field type's package declares NewF() of no
+// parameters and Call (std testing's FuncProvider[S], FuncOp) is a
+// function cell one: its instance is the record of one F[A, G] per
+// operation of S (no inner), each made by NewF[A, G]() in its literal
+// (derivedFuncLit, Go's scriptLit), and each operation runs Call[A, G]
+// on its field: the answer Some{Value: f} is called with the operation's
+// arguments; None is a defect, or nothing for an operation of no result
+// and no failure (scriptOperations). Any other (a Script) is refused.
 
-// derivedPlan is a wrapping derived provider's plan: the package of its
-// field type F, F's name and record fields, the type of no arguments N,
-// and the indices in fpkg of NewF, Wrap and Draw.
-type derivedPlan { fpkg int, field string, fields []expr.Field, none int, newFn int, wrapFn int, drawFn int }
+// derivedPlan is a derived provider's plan: the package of its field
+// type F, F's name and record fields, the type of no arguments N, and the
+// indices in fpkg of NewF, Wrap and Draw (a wrapping one; callFn -1), or
+// of NewF and Call (a function cell one; wrapFn and drawFn -1).
+type derivedPlan { fpkg int, field string, fields []expr.Field, none int, newFn int, wrapFn int, drawFn int, callFn int }
 
 // derivedProviderType is the mir type of the instance key of the derived
 // provider name of package dep at the arguments args (typeIn's).
@@ -1682,13 +1727,14 @@ func derivedProviderType(pb mut Pb, dep int, key string, name string, args []int
 }
 
 // derivedProviderFields are the fields of the instance of name at args:
-// inner, then one per operation of S, named as the operation.
+// inner (a wrapping one's), then one per operation of S, named as the
+// operation.
 func derivedProviderFields(pb mut Pb, dep int, name string, args []int) []mir.Field fails Refused {
 	if args.Len() != 1 || pb.tab.Types[args[0]].Kind != mir.KCap {
 		return refuse("derived provider: \(name) of no capability")
 	}
 	let plan = try derivedPlanOf(pb, dep, name)
-	let mut fs = []mir.Field{mir.Field{Name: "inner", T: args[0], Off: 0}}
+	let mut fs = if plan.callFn >= 0 { []mir.Field{} } else { []mir.Field{mir.Field{Name: "inner", T: args[0], Off: 0}} }
 	for f in pb.tab.Types[args[0]].Fields {
 		let (a, g) = derivedArgs(pb, plan, f.T)
 		let fkey = pb.paths[plan.fpkg] + "." + plan.field + argKey(pb, []int{a, g})
@@ -1784,13 +1830,20 @@ func derivedPlanAt(pb mut Pb, dep int, name string, field string, none string) d
 		return refuse("derived provider: the type of no arguments \(none) of \(name) is no record of no fields of \(pb.paths[dep])")
 	}
 	let nf = derivedFnIndex(d, "New"+field)
+	let cf = derivedFnIndex(d, "Call")
+	if nf >= 0 && cf >= 0 && derivedArity(d, nf) == 0 && derivedArity(d, cf) == 2 {
+		return derivedPlan{fpkg: dep, field: field, fields: fs, none: noneT, newFn: nf, wrapFn: -1, drawFn: -1, callFn: cf}
+	}
 	let wf = derivedFnIndex(d, "Wrap")
 	let df = derivedFnIndex(d, "Draw")
 	if nf < 0 || wf < 0 || df < 0 {
 		return refuse("derived provider: \(name) is no wrapping provider (\(pb.paths[dep]) declares no New\(field), Wrap and Draw): a Script is not lowered")
 	}
-	derivedPlan{fpkg: dep, field: field, fields: fs, none: noneT, newFn: nf, wrapFn: wf, drawFn: df}
+	derivedPlan{fpkg: dep, field: field, fields: fs, none: noneT, newFn: nf, wrapFn: wf, drawFn: df, callFn: -1}
 }
+
+// derivedArity is the number of parameters of the function fi of d.
+func derivedArity(d load.Typed, fi int) int { store.OperandsOf(d.S, d.K.Fns[fi].Sig).Len() - 3 }
 
 // derivedFnIndex is the index of the function name of d, -1 when none.
 func derivedFnIndex(d load.Typed, name string) int {
@@ -1883,16 +1936,17 @@ func derivedWritten(pb mut Pb, st int, k int) []int fails Refused {
 // derivedAdapter's.
 func derivedProvide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let pt = fb.locals[prov]
-	if pb.tab.Types[pt].Fields.Len() == 0 {
+	let plan = try derivedPlanFor(pb, pt)
+	if plan.callFn < 0 && pb.tab.Types[pt].Fields.Len() == 0 {
 		return refuse("derived provider: \(pb.tab.Types[pt].Name) has no fields")
 	}
-	let st = pb.tab.Types[pt].Fields[0].T
-	if pb.tab.Types[st].Key != "cap:"+c.key {
+	let st = if plan.callFn >= 0 { try capType(pb, c) } else { pb.tab.Types[pt].Fields[0].T }
+	if pb.tab.Types[st].Key != "cap:"+c.key || plan.callFn >= 0 && !(try derivedCellsOf(pb, plan, pt, st)) {
 		return refuse("derived provider: a \(pb.tab.Types[pt].Name) of \(pb.tab.Types[st].Name) provides no \(c.key)")
 	}
 	let mut fs = []int{}
 	for k, f in pb.tab.Types[st].Fields {
-		let r = try derivedAdapter(pb, fb, pt, k)
+		let r = try derivedAdapter(pb, fb, plan, pt, st, k)
 		let l = newLocal(fb, f.T)
 		emit(fb, ins(mir.OFuncRef, l, r, -1, -1))
 		fs = fs.Append(l)
@@ -1900,6 +1954,88 @@ func derivedProvide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused 
 	let d = newLocal(fb, st)
 	emit(fb, mir.Ins{..ins(mir.OIfaceMake, d, prov, -1, -1), Xs: fs})
 	d
+}
+
+// derivedPlanFor is the plan of the derived provider whose instance is
+// the mir type pt.
+func derivedPlanFor(pb mut Pb, pt int) derivedPlan fails Refused {
+	match try derivedProviderRec(pb, pt) {
+	case option.Some as dp:
+		let (dep, name) = dp.Value
+		try derivedPlanOf(pb, dep, name)
+	case option.None:
+		refuse("derived provider: \(pb.tab.Types[pt].Name) is no derived provider's instance")
+	}
+}
+
+// derivedCellsOf is whether pt, a function cell provider's instance, is
+// the one of the capability st: one field per operation of st, named as
+// it, of the type F[A, G] its signature gives.
+func derivedCellsOf(pb mut Pb, plan derivedPlan, pt int, st int) bool fails Refused {
+	let ops = pb.tab.Types[st].Fields
+	let fs = pb.tab.Types[pt].Fields
+	if fs.Len() != ops.Len() {
+		return false
+	}
+	for k, f in ops {
+		let (a, g) = derivedArgs(pb, plan, f.T)
+		let fkey = pb.paths[plan.fpkg] + "." + plan.field + argKey(pb, []int{a, g})
+		if fs[k].Name != f.Name || fs[k].T != (try recordOf(pb, plan.fpkg, fkey, plan.field, plan.fields, []int{a, g})) {
+			return false
+		}
+	}
+	true
+}
+
+// derivedFuncLit is the literal cl (node n) of the type t when t is a
+// function cell provider's instance (testing.FuncProvider[S]{}): each
+// operation's field made by NewF[A, G](), as Go's scriptLit makes it;
+// none for any other t. A literal that sets a field is refused (the
+// checker refuses it: script.go, scriptLit).
+func derivedFuncLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], t int, cl syntax.CompositeLit) option.Option[int] fails Refused {
+	let (dep, name) = match try derivedProviderRec(pb, t) {
+	case option.Some as dp:
+		dp.Value
+	case option.None:
+		return option.None
+	}
+	let plan = try derivedPlanOf(pb, dep, name)
+	if plan.callFn < 0 {
+		return option.None
+	}
+	match dense.Unpack(cl.Base) {
+	case option.Some:
+		return refuse("derived provider: a \(name) literal that sets a field")
+	case option.None:
+	}
+	if syntax.Len(cl.Elts) != 0 {
+		return refuse("derived provider: a \(name) literal that sets a field")
+	}
+	let ct = match try checkedType(pb, fb, n) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return refuse("derived provider: a \(name) literal of no checked type")
+	}
+	let d = try typedAt(pb, fb.pkg)
+	if store.KindOfType(d.S, ct) != store.KInstance || store.OperandsOf(d.S, ct).Len() != 1 {
+		return refuse("derived provider: a \(name) literal of no capability")
+	}
+	let st = try typeIn(pb, fb.pkg, store.OperandsOf(d.S, ct)[0], fb.subst)
+	if !(try derivedCellsOf(pb, plan, t, st)) {
+		return refuse("derived provider: a \(name) literal of no capability's cells")
+	}
+	let mut xs = []int{}
+	for k, f in pb.tab.Types[st].Fields {
+		let (a, g) = derivedArgs(pb, plan, f.T)
+		let r = try funcRef(pb, plan.fpkg, plan.newFn, []int{a, g})
+		let v = newLocal(fb, pb.tab.Types[t].Fields[k].T)
+		emit(fb, mir.Ins{..ins(mir.OCall, v, r, -1, -1), Xs: try derivedCaps(pb, fb, plan.fpkg, plan.newFn)})
+		xs = xs.Append(v)
+	}
+	let out = newLocal(fb, t)
+	emit(fb, mir.Ins{..ins(mir.ORec, out, -1, -1, -1), Xs: xs})
+	option.Some{out}
 }
 
 // derivedFunc adds the function key made by af (np parameters) to the
@@ -1921,8 +2057,7 @@ func derivedFunc(pb mut Pb, af Fb, key string, np int, result int, failset []int
 // of no failure calls inner's; any other is Wrap[A, G, T, E] of its
 // field, a closure calling inner's and one making the failure idx, T
 // bool for an operation of no result (scriptOperations).
-func derivedAdapter(pb mut Pb, fb mut Fb, pt int, k int) int fails Refused {
-	let st = pb.tab.Types[pt].Fields[0].T
+func derivedAdapter(pb mut Pb, fb mut Fb, plan derivedPlan, pt int, st int, k int) int fails Refused {
 	let op = pb.tab.Types[st].Fields[k].Name
 	let key = "nb2.derived[" + pb.tab.Types[pt].Key + "\t" + op + "]"
 	match pb.byKey.Get(key) {
@@ -1942,6 +2077,10 @@ func derivedAdapter(pb mut Pb, fb mut Fb, pt int, k int) int fails Refused {
 	}
 	af.result = fty.Elem
 	af.failset = fty.Variants
+	if plan.callFn >= 0 {
+		try derivedCall(pb, &af, plan, pt, k, ft, self, xs)
+		return derivedFunc(pb, af, key, np, fty.Elem, fty.Variants)
+	}
 	let inner = newLocal(&af, st)
 	emit(&af, ins(mir.OField, inner, self, 0, -1))
 	let v = newLocal(&af, fty.Elem)
@@ -1949,13 +2088,6 @@ func derivedAdapter(pb mut Pb, fb mut Fb, pt int, k int) int fails Refused {
 		try callOp(pb, pb.tab.Types[st].Key+"\t"+op)
 		emit(&af, mir.Ins{..ins(mir.OIfaceCall, v, inner, -1, -1), Xs: xs, S: op})
 	} else {
-		let plan = match try derivedProviderRec(pb, pt) {
-		case option.Some as dp:
-			let (dep, name) = dp.Value
-			try derivedPlanOf(pb, dep, name)
-		case option.None:
-			return refuse("derived provider: \(pb.tab.Types[pt].Name) is no derived provider's instance")
-		}
 		let res = if fty.Elem == mir.TUnit { mir.TBool } else { fty.Elem }
 		let field = newLocal(&af, pb.tab.Types[pt].Fields[k+1].T)
 		emit(&af, ins(mir.OField, field, self, k+1, -1))
@@ -1976,6 +2108,159 @@ func derivedAdapter(pb mut Pb, fb mut Fb, pt int, k int) int fails Refused {
 	}
 	emit(&af, ins(mir.ORet, -1, if fty.Elem == mir.TUnit { -1 } else { v }, -1, -1))
 	derivedFunc(pb, af, key, np, fty.Elem, fty.Variants)
+}
+
+// derivedCall is the body of a function cell provider's operation k (of
+// function type ft) on self, its parameters xs: Call[A, G](its field,
+// the arguments as A), then the answer called with xs, its failures
+// passed on; no answer is a defect (Go's NoAnswer), or a return for an
+// operation of no result and no failure.
+func derivedCall(pb mut Pb, af mut Fb, plan derivedPlan, pt int, k int, ft int, self int, xs []int) fails Refused {
+	let fty = pb.tab.Types[ft]
+	let field = newLocal(af, pb.tab.Types[pt].Fields[k].T)
+	emit(af, ins(mir.OField, field, self, k, -1))
+	let (a, g) = derivedArgs(pb, plan, ft)
+	let arg = if xs.Len() == 1 { xs[0] } else { newLocal(af, a) }
+	if xs.Len() != 1 {
+		emit(af, mir.Ins{..ins(mir.ORec, arg, -1, -1, -1), Xs: xs})
+	}
+	let cd = try typedAt(pb, plan.fpkg)
+	let cops = store.OperandsOf(cd.S, cd.K.Fns[plan.callFn].Sig)
+	let ot = try typeIn(pb, plan.fpkg, cops[cops.Len()-3], []int{a, g})
+	let mut someAt = -1
+	for i, vt in pb.tab.Types[ot].Variants {
+		let vf = pb.tab.Types[vt].Fields
+		if vf.Len() == 1 && vf[0].Name == "Value" && vf[0].T == g {
+			someAt = i
+		}
+	}
+	if pb.tab.Types[ot].Kind != mir.KUnion || someAt < 0 {
+		return refuse("derived provider: \(plan.field)'s Call answers no option of \(pb.tab.Types[g].Name)")
+	}
+	let o = newLocal(af, ot)
+	emit(af, mir.Ins{..ins(mir.OCall, o, try funcRef(pb, plan.fpkg, plan.callFn, []int{a, g}), -1, -1), Xs: []int{field, arg}.Concat(try derivedCaps(pb, af, plan.fpkg, plan.callFn))})
+	let tag = newLocal(af, mir.TInt)
+	emit(af, ins(mir.OTag, tag, o, -1, -1))
+	let c = newLocal(af, mir.TBool)
+	emit(af, ins(mir.OBin, c, tag, constInt(af, mir.TInt, someAt), mir.BEq))
+	let has = newLabel(af)
+	let noneL = newLabel(af)
+	emit(af, ins(mir.OBranch, -1, c, has, noneL))
+	label(af, noneL)
+	if fty.Elem == mir.TUnit && fty.Variants.Len() == 0 {
+		emit(af, ins(mir.ORet, -1, -1, -1, -1))
+	} else {
+		emit(af, ins(mir.ODefect, -1, strIndex(pb, pb.tab.Types[pt].Name+": "+pb.tab.Types[pt].Fields[k].Name+" has no answer"), -1, -1))
+	}
+	label(af, has)
+	let pl = newLocal(af, pb.tab.Types[ot].Variants[someAt])
+	emit(af, ins(mir.OPayload, pl, o, -1, -1))
+	let f = newLocal(af, g)
+	emit(af, ins(mir.OField, f, pl, 0, -1))
+	let v = newLocal(af, fty.Elem)
+	if fty.Variants.Len() == 0 {
+		emit(af, mir.Ins{..ins(mir.OCallClo, v, f, -1, -1), Xs: xs})
+	} else {
+		let h = handler{node: -1, label: newLabel(af), local: newLocal(af, failUnion(pb, fty.Variants)), failset: fty.Variants, viaWith: false}
+		emit(af, mir.Ins{..ins(mir.OCallClo, v, f, -1, -1), Xs: xs, B: h.label, C: h.local})
+		try passOn(pb, af, h, option.None)
+	}
+	emit(af, ins(mir.ORet, -1, if fty.Elem == mir.TUnit { -1 } else { v }, -1, -1))
+}
+
+// derivedFuncStd is std testing's function cell provider cut to its shape
+// (std/testing/model.ergo: FuncOp, NewFuncOp, Call, Set, FuncProvider),
+// its answer an Option of its own, and its Call keeping the arguments
+// it is given (Seen), so the law sees how they are packed.
+let derivedFuncStd = "import sync\n\ntype Of[T] {}\n\ntype NoArgs {}\n\ntype Some[T] { Value T }\n\ntype None {}\n\ntype Answer[T] = Some[T] | None\n\ntype FuncOp[A, F] { answer sync.Ref[Answer[F]], seen sync.Ref[[]A] }\n\nfunc NewFuncOp[A, F]() FuncOp[A, F] {\n\tFuncOp[A, F]{answer: sync.NewRef[Answer[F]](None{}), seen: sync.NewRef[[]A]([]A{})}\n}\n\nfunc Call[A, F](op FuncOp[A, F], a A) Answer[F] {\n\top.seen.Set(op.seen.Get().Append(a))\n\top.answer.Get()\n}\n\nfunc Set[A, F](op FuncOp[A, F], f F) { op.answer.Set(Some[F]{Value: f}) }\n\n// Seen is the arguments Call was given, oldest first.\nfunc Seen[A, F](op FuncOp[A, F]) []A { op.seen.Get() }\n\ntype FuncProvider[S] derive Provider(Of[S](), Of[FuncOp](), Of[NoArgs]())\n"
+
+// derivedFuncSrc is a generic capability of a fallible, a two-argument,
+// a no-result and a no-argument operation, built from a
+// testing.FuncProvider literal as std testing's newProbeStage builds its
+// Stage: Main(k, x, y) answers Do(x), Settle, then Show and Add, with
+// every operation set (k 0) or Add and Settle unset (1: no Add called; 2:
+// Add called); k 3 calls Add alone and reads the arguments its cell's
+// Call was given.
+let derivedFuncSrc = "import sync\nimport testing\n\ntype Refused { Code int }\n\ntype Stage[A] {\n\tDo(a A) fails Refused,\n\tAdd(a A, b int) int,\n\tSettle(),\n\tShow() A,\n}\n\nfunc newStage(all bool) Stage[int] {\n\tlet st = sync.NewRef[int](0)\n\tlet p = testing.FuncProvider[Stage[int]]{}\n\ttesting.Set(p.Do, func(a int) fails Refused {\n\t\tif a < 0 {\n\t\t\tfail Refused{Code: a}\n\t\t}\n\t\tst.Set(st.Get() + a)\n\t})\n\tif all {\n\t\ttesting.Set(p.Add, func(a int, b int) int { a * 1000 + b })\n\t\ttesting.Set(p.Settle, func() { st.Set(st.Get() * 2) })\n\t}\n\ttesting.Set(p.Show, func() int { st.Get() })\n\tp\n}\n\nfunc asStage(s Stage[int]) Stage[int] { s }\n\nfunc Main(k int, x int, y int) int {\n\tif k == 3 {\n\t\tlet p = testing.FuncProvider[Stage[int]]{}\n\t\ttesting.Set(p.Add, func(a int, b int) int { a - b })\n\t\tlet r = asStage(p).Add(x, y)\n\t\tlet (sa, sb) = testing.Seen(p.Add)[0]\n\t\treturn r*1000000 + sa*1000 + sb\n\t}\n\tlet s = newStage(k == 0)\n\tlet failed = s.Do(x) catch {\n\tcase Refused as e:\n\t\treturn e.Code * 10\n\t}\n\tlet _ = failed\n\ts.Settle()\n\tif k == 2 {\n\t\treturn s.Add(x, y)\n\t}\n\tif k == 1 {\n\t\treturn s.Show()\n\t}\n\ts.Show() * 7 + s.Add(x, y)\n}\n"
+
+// derivedFuncProg is derivedFuncSrc lowered from Main, with the std it
+// mounts, verified; or why not.
+func derivedFuncProg() (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", derivedFuncSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	for d in []string{"/std/core", "/std/sync", "/std/testing"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir " + d) }
+	}
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/core/core.ergo", owedIndexStdCore) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write core") }
+	mem.WriteFile("/std/sync/sync.ergo", owedIndexStdSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write sync") }
+	mem.WriteFile("/std/testing/testing.ergo", derivedFuncStd) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write testing") }
+	let rows = Rows(owedIndexRows + "github.com/cevr/ergo/runtime/v1.Ref.Set\tc\tergo_ref_set\th,T\t\n") catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// DerivedFuncProviderRunsOperations: a testing.FuncProvider[S]{} literal
+// (std testing's newProbeStage and newOrderStage) is one fresh FuncOp
+// cell per operation of S, which Set through p.Op fills, and as S each
+// operation calls the function its cell holds with its arguments (two
+// packed as A, as Call sees them), passing its failure on; an operation
+// whose cell holds none is a defect, unless it has no result and no
+// failure, which does nothing (Go's scriptOperations). Over a bool, so
+// the program is lowered twice, not once per drawn case.
+law DerivedFuncProviderRunsOperations(neg bool) {
+	let a = if neg { 9 } else { 37 }
+	let b = if neg { -4 } else { 5 }
+	let (mp, err) = derivedFuncProg()
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let all = derivedProviderRun3(prog, 0, a, b)
+	assert all.Kind == interp.RValue
+	assert all.V.N == a*2*7+a*1000+b
+	let unsetSettle = derivedProviderRun3(prog, 1, a, b)
+	assert unsetSettle.Kind == interp.RValue
+	assert unsetSettle.V.N == a
+	let failed = derivedProviderRun3(prog, 0, -a-1, b)
+	assert failed.Kind == interp.RValue
+	assert failed.V.N == (-a-1)*10
+	let packed = derivedProviderRun3(prog, 3, a, b)
+	assert packed.Kind == interp.RValue
+	assert packed.V.N == (a-b)*1000000+a*1000+b
+	derivedProviderRun3(prog, 2, a, b).Kind == interp.RDefect
+}
+
+// derivedProviderRun3 is Main(k, x, y) of prog, interpreted.
+func derivedProviderRun3(prog mir.Program, k int, x int, y int) interp.Result {
+	let mut m = interp.New(prog, 1000000)
+	interp.Call(&m, prog.Entry, []interp.V{interp.IntV(k), interp.IntV(x), interp.IntV(y)})
 }
 
 // derivedInner is the closure body calling operation k of inner (its
@@ -2205,4 +2490,96 @@ law UnheldOperationRefusesOnlyWhenCalled(n int) {
 	let flat = unheldOpRun(unheldOpRoutes[0], k, false)
 	assert flat == "refused: "+unheldOpWhy
 	got == want && flat == "refused: "+unheldOpWhy
+}
+
+// testHarnessCap is the capability with a test harness (runtime.md, Tests:
+// harnesses 2; the checker's rows/clause.ergo harnessOf) that the body of a
+// test of no parameters charges: a call of one of its operations, or of a
+// function whose needs row lists it, outside any function literal (a
+// literal's charges are its own). The checker admits the charge, and the
+// test runs under the harness: the capability is one more parameter of
+// the lowered test, which the harness binds (harnessEntry). None when the
+// body charges no such capability.
+func testHarnessCap(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) option.Option[capRef] fails Refused {
+	let p = try parsedOf(pb, fb)
+	let tr = p.Tree
+	let d = try typedOf(pb, fb)
+	let sd = try sidesFb(pb, fb)
+	let mut stack = []uint32{}
+	stack = stack.Append(uint32(dense.Index(body)))
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		let k = syntax.KindOf(tr, x)
+		if k == syntax.KFuncLit {
+			continue
+		}
+		if k == syntax.KCallExpr {
+			let pn = try pnode(pb, fb, x)
+			let mut cands = []dense.ID[store.TKey]{}
+			let ci = dense.SideOf(sd.capAt, pn)
+			if ci > 0 {
+				cands = cands.Append(d.T.Caps[ci-1].T)
+			}
+			let ix = dense.SideOf(sd.callAt, pn)
+			if ix > 0 {
+				let sig = d.T.Calls[ix-1].Callee.Sig
+				let ops = store.OperandsOf(d.S, sig)
+				if store.KindOfType(d.S, sig) == store.KSig && ops.Len() >= 3 && store.KindOfType(d.S, ops[ops.Len()-1]) == store.KRow {
+					cands = cands.Concat(store.OperandsOf(d.S, ops[ops.Len()-1]))
+				}
+			}
+			for t in cands {
+				// A member of other kinds (a row variable, a generic
+				// instance) has no harness, and reading it is no refusal.
+				let c = capOf(pb, fb.pkg, t) catch {
+				case Refused:
+					capRef{key: "", at: fb.pkg, name: "", args: []int{}}
+				}
+				if c.name == "" || fb.caps.Get(c.key) != option.None {
+					continue
+				}
+				if types.Harness((try typedAt(pb, c.at)).K.Parsed, c.name) != "" {
+					return option.Some{Value: c}
+				}
+			}
+		}
+		stack = syntax.Children(tr, x, stack)
+	}
+	option.None
+}
+
+// bindTestHarness gives a test body that charges the harnessed capability
+// c (testHarnessCap) that capability as one more parameter, and the
+// harness's failure (its F, the failure row of func H(run R, body func()
+// fails F needs D) fails F) as its one failure: a failed assert in the
+// body fails it with F{Message} (assertStmt), as the Go route's rewrite
+// returns F from the body's literal (check harness.go rewriteHarnessed).
+func bindTestHarness(pb mut Pb, fb mut Fb, c capRef) fails Refused {
+	let l = newLocal(fb, try capType(pb, c))
+	fb.caps = fb.caps.Put(c.key, l)
+	fb.params = fb.params + 1
+	let (hd, hf) = try harnessFn(pb, c)
+	let ops = store.OperandsOf(hd.S, hd.K.Fns[hf].Sig)
+	let fs = try failsOf(pb, c.at, ops[ops.Len()-2], []int{})
+	if fs.Len() != 1 {
+		return refuse("test: harness of \(c.key) of \(fs.Len()) failures")
+	}
+	fb.harnessFail = fs[0]
+}
+
+// harnessFn is the typing of c's package and the index of its harness
+// function H (types.Harness) among the package's functions.
+func harnessFn(pb mut Pb, c capRef) (load.Typed, int) fails Refused {
+	let hd = try typedAt(pb, c.at)
+	let h = types.Harness(hd.K.Parsed, c.name)
+	for i, f in hd.K.Fns {
+		if f.SelfArity == 0 && syntax.KindOf(hd.K.Parsed[f.File].Tree, f.Decl) == syntax.KFuncDecl && syntax.NameText(hd.K.Parsed[f.File], f.Name) == h {
+			let ops = store.OperandsOf(hd.S, f.Sig)
+			if store.KindOfType(hd.S, f.Sig) == store.KSig && ops.Len() == 5 {
+				return (hd, i)
+			}
+		}
+	}
+	refuse("test: no harness function \(h) of \(c.key)")
 }

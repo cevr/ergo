@@ -12,6 +12,50 @@
       "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts"]
     },
     {
+      "name": "format-equation-as-block",
+      "origin": "wf10 SELFHOST-MERGE (LF6a on S1)",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tif x.Rewrite {",
+      "to": "\t\tif false {",
+      "rule": "A top-level rewrite law prints as its two blocks joined by ==, so formatting keeps the tree.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
+      "name": "format-term-bar-dropped",
+      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\t\tp.synth(\"|\")\n\t\t\tp.space()\n\t\t}\n\t\tif p.kind(m) == syntax.KUnaryExpr",
+      "to": "\t\t\tp.synth(\",\")\n\t\t\tp.space()\n\t\t}\n\t\tif p.kind(m) == syntax.KUnaryExpr",
+      "rule": "The formatter joins a type set's terms with `|`, so its text parses back to the same tree.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
+      "name": "format-tilde-dropped",
+      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\t\tp.token(p.tp(u.Op), \"~\")\n",
+      "to": "",
+      "rule": "The formatter prints a term's `~`.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
+      "name": "format-hashing-dropped",
+      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tif some(m.Hashing) {\n\t\tlet h = the(m.Hashing)\n",
+      "to": "\tif false && some(m.Hashing) {\n\t\tlet h = the(m.Hashing)\n",
+      "rule": "The formatter prints a Map's third type argument.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
       "name": "format-every-line-break-is-blank",
       "origin": "wf10 FORMAT-RULESET-BUILD",
       "file": "compiler/format/pretty.ergo",
@@ -461,6 +505,69 @@
       "to": "",
       "rule": "The formatter keeps the lent mark before a constraint.",
       "killers": ["compiler/format:law:FieldModesRoundTrip"]
+    },
+    {
+      "name": "orp-format-one-alt",
+      "origin": "wf10 FK7a",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "expr1",
+      "from": "\t\tlet n = syntax.Len(alts)\n",
+      "to": "\t\tlet n = 1\n",
+      "rule": "The formatter prints every alternative of an or-pattern (FK7a).",
+      "killers": ["compiler/format:law:NestedAlternativesRoundTrip"]
+    },
+    {
+      "name": "facts-syntax-format-drops-clauses",
+      "origin": "wf10 lang VF-1-FACTS-CHECK r1",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tfor i in 0..nFacts {\n",
+      "to": "\tfor i in nFacts..nFacts {\n",
+      "rule": "The formatter prints signature fact clauses (given/gives/keeps) so formatting keeps the tree.",
+      "killers": ["compiler/format:law:FactClausesRoundTrip"]
+    },
+    {
+      "name": "facts-syntax-format-drops-when",
+      "origin": "wf10 lang VF-1-FACTS-CHECK r1",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tif some(fc.When) {",
+      "to": "\t\tif false && some(fc.When) {",
+      "rule": "The formatter prints a keeps clause's optional when guard.",
+      "killers": ["compiler/format:law:FactClausesRoundTrip"]
+    },
+    {
+      "name": "gw-format",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tif some(f.Key) {\n\t\tlet key = the(f.Key)",
+      "to": "\tif false {\n\t\tlet key = the(f.Key)",
+      "rule": "Formatting preserves field keys.",
+      "killers": ["compiler/format:law:FieldKeysPreserved"],
+      "anchor": {"tests": ["compiler/format:law:FieldKeysPreserved"]}
+    },
+    {
+      "name": "tskip-format-drops-reason",
+      "origin": "wf10 TSKIP",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "stmt",
+      "from": "\t\tp.tokenEnd(p.tp(s.Reason), p.text(s.Reason), syntax.TokEnd(p.P, s.Reason))\n\t} else if k == syntax.KDieStmt {\n",
+      "to": "\t} else if k == syntax.KDieStmt {\n",
+      "rule": "The formatter prints a skip's reason, so formatting keeps the program.",
+      "killers": [
+        "compiler/format:CommentsAtEveryBoundary"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/format:CommentsAtEveryBoundary"
+        ]
+      }
+    },
+    {
+      "name": "fusion-format-drops-tparams",
+      "origin": "wf10 FUSION-CHECK (SELFHOST-MERGE x batch 23: on the self-hosted formatter)",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tp.ident(x.Name)\n\t\tif some(x.TypeParams) {\n\t\t\tp.fieldList(the(x.TypeParams), \"[\", \"]\")\n\t\t}\n\t\tp.signature(x.Type)\n",
+      "to": "\t\tp.ident(x.Name)\n\t\tp.signature(x.Type)\n",
+      "rule": "The formatter keeps a law's type parameters.",
+      "killers": ["compiler/format:law:TypeParamsRoundTrip"]
     }
   ]
 }
