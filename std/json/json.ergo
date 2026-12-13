@@ -614,6 +614,86 @@ func elementsRoundTrip(vs []up, cuts []int) bool {
 	eachUp(c, text, cuts, false) == "ok "+text && wholeUps(c, text) == "ok "+text
 }
 
+// costEvent is the event the cost guard reads: one number and one string,
+// so a copy of either shows in the count.
+type costEvent { Port int, Host string }
+
+// costLog is n costEvents as a JSON array.
+func costLog(n int) string {
+	let c = Codec[[]costEvent]{MaxBytes: 0, MaxDepth: 0}
+	let mut vs = []costEvent{}
+	for _ in 0..n {
+		vs = vs.Append(costEvent{Port: 1, Host: "h"})
+	}
+	Encode(c, vs)
+}
+
+// countAll reads every element of e and is how many there were.
+func countAll[T wire](e Elements[T]) int needs wired[T] {
+	let mut n = 0
+	for {
+		let next = Next(e) catch {
+		case _:
+			return n
+		}
+		match next {
+		case option.Some[T]:
+			n = n + 1
+		case option.None:
+			return n
+		}
+	}
+}
+
+// allocs states the Stream's per-event cost rule as an allocation law. std
+// testing owns the heap's counter (testing.Allocs), but std testing
+// imports std api, which imports std json, so its contract cannot be
+// imported here: this package states the counter it needs, as std
+// testing's AllocCounter does, under the test's ambient (MX-P3 F6).
+type allocs {
+	// perRun is the mean heap allocations of one call of f, over runs
+	// calls after one warm-up call (runtime/v1 AllocsPerRun).
+	perRun(runs int, f func()) int,
+
+	// StreamAllocatesAtMostPerEvent: reading a log's events one at a time
+	// through a Stream costs the heap at most 1.5 allocations per event
+	// (the counted guard of json.Elements' per-value cost, corpus-wave
+	// SJ2s: the port of cmd/ergo's TestEventsStreamCounts, whose Go build
+	// is gone). A token's text is a slice of the window, not a copy, so a
+	// number and a string with no escape cost none; each Reader operation
+	// is one change of the state, never a Get, which marks it shared so
+	// the next operation copies it; and the token queue keeps its room
+	// when it is emptied, so a token costs no allocation. The count is a
+	// slope, as the Go guard's was: the same read at n and at n+1000
+	// events leaves the 1000 events and none of the stream's own cost
+	// (2026-11-12: 2.07 allocations per event of examples/events to the
+	// hand Go control's 1.00; the rest is the lowering's, corpus-wave
+	// ST/sj2-speed-gaps.md).
+	law StreamAllocatesAtMostPerEvent(k int) {
+		let n = 400 + nat(k)%200
+		let low = costLog(n)
+		let high = costLog(n + 1000)
+		let mut a = 0
+		let mut b = 0
+		a = perRun(1, func() { let _ = countAll(NewElements[costEvent](NewStream(io.Chunked(low, 4096), 0, 0))) })
+		b = perRun(1, func() { let _ = countAll(NewElements[costEvent](NewStream(io.Chunked(high, 4096), 0, 0))) })
+		b-a <= 1500
+	},
+}
+
+// allocsHost is the counter of allocs: its folder field gives this package
+// the construction authority, so only newAllocs makes one.
+type allocsHost { folder string } implements allocs
+
+func newAllocs() allocsHost needs TestAmbient { allocsHost{folder: TestFolder()} }
+
+func perRun(h allocsHost, runs int, f func()) int { allocsPerRun(runs, f) }
+
+extern go github.com/cevr/ergo/runtime/v1.AllocsPerRun func allocsPerRun(runs int, f func()) int
+
+// counts is the context allocs' laws run under (types.md, Laws 10).
+let counts = context needs TestAmbient { allocs: newAllocs() }
+
 // ValuesRoundTrip: values written one after another, newline-delimited
 // or by any white space, read back from a sequence stream as written.
 law ValuesRoundTrip(vs []up, seps []int, cuts []int) { valuesRoundTrip(vs, seps, cuts) }
