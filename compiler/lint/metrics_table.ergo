@@ -110,20 +110,20 @@ func metricDelta(cur int, old int) int {
 	cur - old
 }
 
-func npathDelta(cur uint64, old uint64) int64 {
+func npathDelta(cur uint64, old uint64) int {
 	let cap = uint64(9223372036854775807)
 	if cur >= old {
 		let d = cur - old
 		if d > cap {
-			return int64(cap)
+			return int(cap)
 		}
-		return int64(d)
+		return int(d)
 	}
 	let d = old - cur
 	if d > cap {
-		return -int64(cap)
+		return -int(cap)
 	}
-	-int64(d)
+	-int(d)
 }
 
 func metricsKey(r FuncMetrics) string {
@@ -135,7 +135,7 @@ func metricsKey(r FuncMetrics) string {
 type FuncMetricsDelta {
 	Row            FuncMetrics,
 	CognitiveDelta int,
-	NpathDelta     int64,
+	NpathDelta     int,
 	NestingDelta   int,
 	TraversalDelta int,
 	ParamsDelta    int,
@@ -178,7 +178,7 @@ law MetricsTableSortsWorstFirst(rows []FuncMetrics) {
 	let sorted = SortFuncMetrics(rows)
 	let mut ok = sorted.Len() == rows.Len()
 	for i in 1..sorted.Len() {
-		ok = ok && CompareFuncMetrics(sorted[i-1], sorted[i]) <= 0
+		ok = ok && CompareFuncMetrics(sorted[i-1], sorted[i]) <= 0 && sorted[i-1].Cognitive >= sorted[i].Cognitive
 	}
 	ok
 }

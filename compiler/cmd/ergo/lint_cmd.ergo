@@ -480,7 +480,7 @@ func formatLintMetricsTextDeltas(deltas []lint.FuncMetricsDelta) string {
 	let mut out = "cognitive npath nesting traversal params lines cyclomatic dcognitive dnpath dnesting dtraversal dparams dlines package func file:line\n"
 	for d in deltas {
 		let r = d.Row
-		out += strconv.Itoa(r.Cognitive) + " " + strconv.FormatUint(r.Npath, 10) + " " + strconv.Itoa(r.Nesting) + " " + strconv.Itoa(r.Traversal) + " " + strconv.Itoa(r.Params) + " " + strconv.Itoa(r.Lines) + " " + strconv.Itoa(r.Cyclomatic) + " " + lintMetricsSigned(int64(d.CognitiveDelta)) + " " + lintMetricsSigned(d.NpathDelta) + " " + lintMetricsSigned(int64(d.NestingDelta)) + " " + lintMetricsSigned(int64(d.TraversalDelta)) + " " + lintMetricsSigned(int64(d.ParamsDelta)) + " " + lintMetricsSigned(int64(d.LinesDelta)) + " " + r.Package + " " + r.Func + " " + r.File + ":" + strconv.Itoa(r.Line) + "\n"
+		out += strconv.Itoa(r.Cognitive) + " " + strconv.FormatUint(r.Npath, 10) + " " + strconv.Itoa(r.Nesting) + " " + strconv.Itoa(r.Traversal) + " " + strconv.Itoa(r.Params) + " " + strconv.Itoa(r.Lines) + " " + strconv.Itoa(r.Cyclomatic) + " " + lintMetricsSigned(int64(d.CognitiveDelta)) + " " + lintMetricsSigned(int64(d.NpathDelta)) + " " + lintMetricsSigned(int64(d.NestingDelta)) + " " + lintMetricsSigned(int64(d.TraversalDelta)) + " " + lintMetricsSigned(int64(d.ParamsDelta)) + " " + lintMetricsSigned(int64(d.LinesDelta)) + " " + r.Package + " " + r.Func + " " + r.File + ":" + strconv.Itoa(r.Line) + "\n"
 	}
 	out
 }
@@ -519,7 +519,7 @@ func formatLintMetricsJSON(deltas []lint.FuncMetricsDelta, withDiff bool) string
 			t.Key("cognitiveDelta")
 			t.Int(int64(d.CognitiveDelta))
 			t.Key("npathDelta")
-			t.Int(d.NpathDelta)
+			t.Int(int64(d.NpathDelta))
 			t.Key("nestingDelta")
 			t.Int(int64(d.NestingDelta))
 			t.Key("traversalDelta")
