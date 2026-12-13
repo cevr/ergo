@@ -954,19 +954,28 @@ law SwarmNeverLeavesNone(seed int) {
 	true
 }
 
-// SwarmNeverLeavesEmptyOffers: the mask-0 draw (allowed selects no offer
-// kind, so the filtered subset is empty) still leaves the fallback pick:
-// filterSwarm returns the offers of the first offer's kind, one offer here,
-// never the empty subset. A fixed case, so ux-swarm-can-leave-none refutes
-// at once with no shrink search; SwarmNeverLeavesNone above holds the
-// quantified rule as a law (its shrinking blew the mutant deadline in
-// 586bb9e6f6).
-test SwarmNeverLeavesEmptyOffers {
-	let offers = []Offer{
-		Offer{Kind: PressOffer, Label: "a", Weight: 1, Act: GoBack, Keyboard: option.None, Locator: option.None, Matches: 1},
-		Offer{Kind: InputOffer, Label: "b", Weight: 1, Act: GoBack, Keyboard: option.None, Locator: option.None, Matches: 1},
+// SwarmNeverLeavesEmptyOffers: on a drawn 2-offer screen and a drawn swarm
+// subset of kinds, filterSwarm never returns zero offers: when the subset
+// selects none of the offers' kinds (the mask-0 draw included), the
+// fallback returns the offers of the first offer's kind instead. Tiny
+// drawn inputs, so ux-swarm-can-leave-none refutes and shrinks at once;
+// SwarmNeverLeavesNone above holds the same rule over larger screens (its
+// shrinking blew the mutant deadline in 586bb9e6f6).
+law SwarmNeverLeavesEmptyOffers(seed int) {
+	let mut r = seeded(seed)
+	let kinds = []OfferKind{PressOffer, InputOffer}
+	let mut offers = []Offer{}
+	for i in 0..2 {
+		let k = kinds[draw(&r, kinds.Len())]
+		offers = offers.Append(Offer{Kind: k, Label: "o\(i)", Weight: 1, Act: GoBack, Keyboard: option.None, Locator: option.None, Matches: 1})
 	}
-	assert filterSwarm(offers, []OfferKind{}).Len() == 1
+	let mut allowed = []OfferKind{}
+	for k in allOfferKinds() {
+		if draw(&r, 2) == 0 {
+			allowed = allowed.Append(k)
+		}
+	}
+	filterSwarm(offers, allowed).Len() > 0
 }
 
 // CoveredPairsNeverOvercount: recording duplicate (state, act) pairs keeps each

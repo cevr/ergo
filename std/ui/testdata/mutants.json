@@ -58,7 +58,7 @@
       "to": "\tif out.Len() == 0 {\n\t\treturn out\n\t}\n",
       "rule": "Swarm subsetting never leaves zero offers when the screen has at least one actionable offer: the mask-0 draw takes the fallback pick of 1 offer, not the empty subset (SwarmNeverLeavesEmptyOffers).",
       "killers": [
-        "std/ui:SwarmNeverLeavesEmptyOffers"
+        "std/ui:law:SwarmNeverLeavesEmptyOffers"
       ]
     },
     {
