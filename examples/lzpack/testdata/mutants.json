@@ -122,11 +122,11 @@
       "rule": "Unpack rejects bytes after the end mark as Trailing through the typed Ended transition.",
       "anchor": {
         "tests": [
-          "examples:lzpack"
+          "examples/lzpack/lz:law:TrailingBytesAreRefused"
         ]
       },
       "killers": [
-        "examples:lzpack"
+        "examples/lzpack/lz:law:TrailingBytesAreRefused"
       ]
     }
   ]
