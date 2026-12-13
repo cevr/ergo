@@ -1411,7 +1411,6 @@ ui ScriptShowsTheView	TestUIHostModel
 ui ScrollCostsNoViewPass	TestUIHostModel
 ui SecondFingerWaits	TestUIHostModel
 ui SegmentsReadPathOf	TestUIHostModel
-ui SessionCrashFollowsTheEnd	TestUIHostModel
 ui SettleRunsTheWork	TestUIHostModel
 ui SlotKeyKeepsSiteIdentity	none
 ui SlowAboveTheBudget	TestUIHostModel
