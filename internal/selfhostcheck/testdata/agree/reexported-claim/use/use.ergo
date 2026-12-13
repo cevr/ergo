@@ -9,3 +9,15 @@ type holder {
 func Make() holder {
 	holder{ops: re.NewBoxed()}
 }
+
+let boxes = context {
+	re.Ops: re.NewBoxed(),
+}
+
+// Count calls the operation through re's alias of it: the call charges
+// base.Ops, which the with binds.
+func Count() int {
+	with boxes {
+		re.Ops.N()
+	}
+}
