@@ -204,3 +204,90 @@ law InterleavedTasksReadTheirOwnContextOnTheInterpreter(deep bool, swap bool, th
 	assert r.V.S == ctxTaskWant(deep, swap, three)
 	true
 }
+
+// taskStackSrc is a program whose Main starts a task that recurses depth
+// levels (for ever when runaway) and then recurses depth levels itself:
+// Main gives the two depths' sum.
+func taskStackSrc(depth int, runaway bool) string {
+	let body = if runaway { "down(0)" } else { "deep(\(depth))" }
+	"import ctxw\n\nfunc deep(n int) int {\n\tif n == 0 {\n\t\treturn 0\n\t}\n\tdeep(n-1) + 1\n}\n\nfunc down(n int) int {\n\tdown(n+1) + 1\n}\n\nfunc Main(argc int) int {\n\tlet t = ctxw.Go(func() int { " + body + " })\n\tlet m = deep(\(depth))\n\tt.Wait() + m\n}\n"
+}
+
+// taskStackRun lowers taskStackSrc(depth, runaway), links it with the
+// runtime compiled from its C sources (rt) and runs it under a 1 GiB
+// address-space bound: its observation (nativeObs; runCtxTask reads
+// standard output as text).
+func taskStackRun(depth int, runaway bool, rt [][]byte) string needs fs.Writes | exec.Runner | os.Self {
+	let (mp, why) = ctxTaskProg(taskStackSrc(depth, runaway))
+	let p = match mp {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return why
+	}
+	let image = Linked(p, rt) catch { case NotEmitted: return "not emitted" }
+	runCtxTask("taskstack", image) catch { case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir: "run failed" }
+}
+
+// taskStackSuite runs taskStackRun under the test ambient
+// (onTaskStackHost), with the runtime compiled from its C sources once.
+type taskStackSuite {
+	IsActive() bool,
+	Run(depth int, runaway bool) string,
+
+	// TasksRecurseToMainsLimit builds and runs Go because the claim is the
+	// native run's own stack (the slot the scheduler maps for a task, never
+	// seen in process): a finite recursion of 30,000 or 120,000 levels, far
+	// past a 256 KiB stack, runs to its result on a spawned task and on
+	// Main, as Go's goroutines grow to the same limit; an unbounded one on
+	// the task still ends with Go's stack-overflow report and status 2.
+	//
+	// Kills mutant 'nativert-task-stack-is-a-small-slot' (a task's slot is
+	// ERGO_STACK_RESERVE, 256 KiB, again: the self-build's stage 3 died so).
+	law TasksRecurseToMainsLimit(big bool, runaway bool) {
+		if !IsActive() {
+			return true
+		}
+		let plat = os.Current()
+		if plat.OS != "linux" || plat.Arch != "amd64" {
+			return true
+		}
+		let depth = if big { 120000 } else { 30000 }
+		let got = Run(depth, runaway)
+		if runaway {
+			assert strings.HasPrefix(got, "exit 2: ") && strings.Contains(got, "\nfatal error: stack overflow\n")
+		} else {
+			assert got == "str:\(2 * depth)"
+		}
+		true
+	},
+}
+
+type hostTaskStackSuite {
+	valid  bool,
+	rt     [][]byte,
+	writes fs.Host,
+	runner exec.Host,
+	self   os.Host,
+} implements taskStackSuite
+
+func IsActive(h hostTaskStackSuite) bool { h.valid }
+
+func Run(h hostTaskStackSuite, depth int, runaway bool) string {
+	if h.rt.Len() == 0 {
+		return "the runtime did not compile"
+	}
+	with context { fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		taskStackRun(depth, runaway, h.rt)
+	}
+}
+
+let onTaskStackHost = context needs os.TestAmbient {
+	taskStackSuite: hostTaskStackSuite{
+		valid:  true,
+		rt:     stackLimitRuntime(fs.NewTestHost(), fs.NewTestHost(), exec.NewTestHost()),
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+		self:   os.NewTestHost(),
+	},
+}
