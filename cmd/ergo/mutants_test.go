@@ -358,6 +358,49 @@ test TestIncTwo {
 	}
 }
 
+// TestUnjudgedKillerNamesItsCause holds that a named killer the mutant
+// left unjudged says why in the row's detail. The mutant spends the
+// evaluator's call depth, so the law goes to the native build, whose go
+// command does not exist here: the detail names that build error, not only
+// "ended unjudged" (the four interp-run-queue rows of the fibers trial read
+// "ended unjudged on the mutant" with their Go build error dropped). A Go
+// test because the case is ergo verify mutants' own report, which no Ergo
+// test reaches.
+//
+// Mutant it alone catches: cmd-ergo-mutants-unjudged-cause-dropped
+// (cmd/ergo's ledger).
+func TestUnjudgedKillerNamesItsCause(t *testing.T) {
+	t.Setenv("ERGO_CACHE", t.TempDir())
+	t.Setenv("ERGO_LAWCACHE", "")
+	t.Setenv("ERGO_GO", "/nonexistent/loop-probe-x/go")
+	dir := t.TempDir()
+	smokeWrite(t, dir, "ergo.mod", "module cause\n")
+	smokeWrite(t, dir, "lib.ergo", `func Deep(n int) int {
+	if n == 0 { 0 } else { Deep(n - 1) }
+}
+
+func Inc(x int) int {
+	x + 1
+}
+
+law IncAddsOne(x int) {
+	Inc(x) == x + 1
+}
+`)
+	smokeWrite(t, dir, "testdata/mutants.json", `{
+  "about": "unjudged cause fixture",
+  "mutants": [
+    {"name": "m-inc-deep", "file": "lib.ergo", "decl": "Inc", "from": "x + 1", "to": "x + 1 + Deep(5000)", "rule": "Inc adds one", "killers": [".:law:IncAddsOne"]}
+  ]
+}
+`)
+	rep, _ := runMutantsInProc(t, "--fresh", dir)
+	v := verdictByName(t, rep, "m-inc-deep")
+	if v.Status != mutantUnjudged || !strings.Contains(v.Detail, "ended unjudged on the mutant: ") || !strings.Contains(v.Detail, "loop-probe-x") {
+		t.Fatalf("an unjudged killer must name its cause (the build error): got %+v", v)
+	}
+}
+
 func TestMutantsRunnerNativeMode(t *testing.T) {
 	t.Setenv("ERGO_CACHE", t.TempDir())
 	t.Setenv("ERGO_LAWCACHE", "")
