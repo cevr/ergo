@@ -24,6 +24,8 @@
 #                        stdout and ERR bytes to stderr and passes; on
 #                        TESTLEDGER appends an entry to the ergo.laws beside
 #                        FILE, as a run that finds the ledger stale does;
+#                        TESTCASES appends a tape line to the ergo.cases beside
+#                        FILE, as a run that refutes a property does;
 #                        passes otherwise.
 #   test FILE --run NAME --explore MODE ...
 #                        the explore leg: on EXPLORESLOW runs a second
@@ -168,6 +170,7 @@ test)
     ;;
   esac
   if [ -f "$2" ] && grep -q TESTLEDGER "$2"; then echo "law Counter.Joins for Box proved h1:fresh" >> "$(dirname "$2")/ergo.laws"; fi
+  if [ -f "$2" ] && grep -q TESTCASES "$2"; then echo "law Counter.Joins for Box (x = 0)" >> "$(dirname "$2")/ergo.cases"; fi
   if [ -d "$2" ]; then
     cat "$2"/*.ergo > "$tools/package.ergo" || exit 1
     set -- "$1" "$tools/package.ergo"

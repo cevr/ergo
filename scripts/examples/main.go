@@ -560,7 +560,7 @@ func loadProgram(dir, name string, record bool) (*program, []string) {
 		case file == "origin":
 			delete(present, file)
 			problem(originMoved, p.name)
-		case file == "main.ergo" || file == "ergo.laws" || file == "README.md" || file == "tags" || file == "record.sh" || file == expectedSkipsFile || file == exploredFile || strings.HasSuffix(file, ".ergo"):
+		case file == "main.ergo" || file == "ergo.laws" || file == "ergo.cases" || file == "README.md" || file == "tags" || file == "record.sh" || file == expectedSkipsFile || file == exploredFile || strings.HasSuffix(file, ".ergo"):
 			if !entry.Type().IsRegular() {
 				problem("%s is not a regular file", file)
 				continue
@@ -569,7 +569,7 @@ func loadProgram(dir, name string, record bool) (*program, []string) {
 				p.sources = append(p.sources, filepath.Join(dir, file))
 			}
 		default:
-			problem("unexpected %s; a program folder holds main.ergo, README.md, tags and cases/, and may hold record.sh, expected-skips, explored, testdata/, ergo.laws and other .ergo files", file)
+			problem("unexpected %s; a program folder holds main.ergo, README.md, tags and cases/, and may hold record.sh, expected-skips, explored, testdata/, ergo.laws, ergo.cases and other .ergo files", file)
 		}
 	}
 	if !present["main.ergo"] {
@@ -658,7 +658,7 @@ func loadModuleProgram(p *program, entries []os.DirEntry, record bool) (*program
 			}
 			problems = append(problems, packageSources(p, filepath.Join(p.dir, file), file)...)
 		default:
-			problem("unexpected %s; a program of packages holds ergo.mod, cmd/%s/main.ergo, package folders, README.md, tags and cases/, and may hold record.sh, expected-skips, explored, workload, testdata/, ergo.laws, and go.mod, go.sum and ergo.bind/ for its Go packages", file, p.name)
+			problem("unexpected %s; a program of packages holds ergo.mod, cmd/%s/main.ergo, package folders, README.md, tags and cases/, and may hold record.sh, expected-skips, explored, workload, testdata/, ergo.laws, ergo.cases, and go.mod, go.sum and ergo.bind/ for its Go packages", file, p.name)
 		}
 	}
 	if !present["cmd"] {
@@ -1260,15 +1260,17 @@ func (r *runner) checkLegs(p *program) {
 // failure is reported at its package as before. A failure fails the
 // program; its cases still run.
 //
-// A program's checked-in law ledger (ergo.laws, runtime.md Tests 10) must
-// be the one its passing ergo test writes: a stale one keeps the reference
-// lowering at the sites it names. ergo test rewrites the file in place, so
-// the runner keeps its bytes, fails the ledger leg when the run changed
-// them, and puts them back: a run of the runner leaves the tree as it was.
+// A program's checked-in law ledger (ergo.laws, runtime.md Tests 10) and
+// stored-cases tape (ergo.cases, Ruling 38: beside ergo.laws at the module
+// root) must be the ones its passing ergo test writes: a stale ledger keeps
+// the reference lowering at the sites it names. ergo test rewrites each
+// file in place, so the runner keeps their bytes, fails the file's leg when
+// the run changed them, and puts them back: a run of the runner leaves the
+// tree as it was. A tape the run writes where none was checked in is
+// removed (it is no failure in this unit: the tree is simply as it was).
 func (r *runner) testProgram(p *program) {
-	ledger := filepath.Join(p.dir, "ergo.laws")
-	kept, err := os.ReadFile(ledger)
-	tracked := err == nil
+	ledger := keepCheckedIn(filepath.Join(p.dir, "ergo.laws"))
+	tape := keepCheckedIn(filepath.Join(p.dir, "ergo.cases"))
 	targets := p.tests
 	if r.cfg.fullTier {
 		targets = p.heavy
@@ -1289,18 +1291,50 @@ func (r *runner) testProgram(p *program) {
 			r.testTarget(p, target, leg)
 		}
 	}
-	if !tracked {
+	r.restoreCheckedIn(p, ledger, "ledger")
+	r.restoreCheckedIn(p, tape, "tape")
+	if !tape.present {
+		if err := os.Remove(tape.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintf(r.out, "FAIL %s: tape: ergo test wrote ergo.cases, and the runner could not remove it: %v\n", p.name, err)
+			r.fail(p.name + ": tape")
+		}
+	}
+}
+
+// checkedIn is a file the tree may check in that ergo test rewrites in
+// place, the law ledger ergo.laws and the stored-cases tape ergo.cases.
+// keepCheckedIn keeps the bytes a run must leave as it found them, and
+// restoreCheckedIn reports and undoes a run that changed them.
+type checkedIn struct {
+	path    string
+	kept    []byte
+	present bool
+}
+
+// keepCheckedIn keeps path's bytes, remembering whether the tree checks it
+// in at all.
+func keepCheckedIn(path string) checkedIn {
+	kept, err := os.ReadFile(path)
+	return checkedIn{path: path, kept: kept, present: err == nil}
+}
+
+// restoreCheckedIn puts a checked-in file back as the tree had it and fails
+// leg (the line that names the file) when the run changed its bytes; a file
+// the tree did not check in is left for testProgram to remove.
+func (r *runner) restoreCheckedIn(p *program, f checkedIn, leg string) {
+	if !f.present {
 		return
 	}
-	if now, err := os.ReadFile(ledger); err == nil && bytes.Equal(now, kept) {
+	if now, err := os.ReadFile(f.path); err == nil && bytes.Equal(now, f.kept) {
 		return
 	}
-	if err := os.WriteFile(ledger, kept, 0o644); err != nil {
-		fmt.Fprintf(r.out, "FAIL %s: ledger: ergo test changed ergo.laws, and the runner could not put it back: %v\n", p.name, err)
+	file := filepath.Base(f.path)
+	if err := os.WriteFile(f.path, f.kept, 0o644); err != nil {
+		fmt.Fprintf(r.out, "FAIL %s: %s: ergo test changed %s, and the runner could not put it back: %v\n", p.name, leg, file, err)
 	} else {
-		fmt.Fprintf(r.out, "FAIL %s: ledger: ergo test changed the checked-in ergo.laws (put back); run ergo test in %s and commit the file it writes\n", p.name, p.dir)
+		fmt.Fprintf(r.out, "FAIL %s: %s: ergo test changed the checked-in %s (put back); run ergo test in %s and commit the file it writes\n", p.name, leg, file, p.dir)
 	}
-	r.fail(p.name + ": ledger")
+	r.fail(p.name + ": " + leg)
 }
 
 // packageDifference is the packages of want that ran does not hold, and
