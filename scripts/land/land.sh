@@ -933,13 +933,13 @@ lander_cheap() {
   have=$(unreachable_count '')
   vline "$(unreachable_line "$have" "$max")" [ "$have" -le "$max" ] || return 1
   if [ "$TOOLS" = skip ]; then
-    echo "-- go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax (skipped: LAND_TOOLS=skip)"
+    echo "-- go run ./cmd/ergo test -k WrittenFormsRoundTrip ./compiler/format (skipped: LAND_TOOLS=skip)"
     echo "-- the std checks (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '$STD_RUN' ./internal/stage0/stdlib"
     echo "-- the sealing check (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '^$SEAL_RUN$' ./internal/stage0/check"
     return 0
   fi
-  vline "go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax" \
-    bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax || return 1
+  vline "go run ./cmd/ergo test -k WrittenFormsRoundTrip ./compiler/format" \
+    bounded timeout "$VERIFY_TIMEOUT" go run ./cmd/ergo test -k WrittenFormsRoundTrip ./compiler/format || return 1
   vline "the std checks" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
     -run "$STD_RUN" ./internal/stage0/stdlib || return 1
   vline "the sealing check" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
