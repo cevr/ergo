@@ -475,7 +475,7 @@
       "file": "examples/landqueue/land/land.ergo",
       "decl": "Land",
       "from": "\tlet l = underLock(c, s)\n\tqueue.Lock.Release(token)\n",
-      "to": "\tlet l = underLock(c, s)\n",
+      "to": "\tlet l = underLock(c, s)\n\tlet _ = token\n",
       "rule": "land.lock is free after every landing's end (LandQueue.tla SingleWriterLock; LandingWorksOnlyUnderLandLockInACleanLaneAtMain).",
       "killers": [
         "examples/landqueue/land:law:LandingWorksOnlyUnderLandLockInACleanLaneAtMain"
@@ -510,8 +510,8 @@
       "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
       "file": "examples/landqueue/runner/check.ergo",
       "decl": "lineEnd",
-      "from": "\t\treturn text + \" (cannot run: \" + f.Reason + \")\"",
-      "to": "\t\treturn \"\"",
+      "from": "\tcase queue.GitFailed as f:\n\t\treturn text + \" (cannot run: \" + f.Reason + \")\"",
+      "to": "\tcase queue.GitFailed:\n\t\treturn \"\"",
       "rule": "A check line that cannot run is a failed line, never a pass (queue.MergeCheck.CheckPassesExactlyWhenNoLineFailed).",
       "killers": [
         "examples/landqueue/runner:law:queue.MergeCheck.CheckPassesExactlyWhenNoLineFailed"
