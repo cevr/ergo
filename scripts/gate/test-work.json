@@ -1201,11 +1201,6 @@
       "body": 182,
       "lowerer": 52
     },
-    "TestTestCountsItsAllocations": {
-      "body": 6,
-      "lower": 1,
-      "lowerer": 1
-    },
     "TestTestRunnerModelPart0": {},
     "TestTestRunnerModelPart1": {},
     "TestTestRunnerModelPart2": {},

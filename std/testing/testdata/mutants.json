@@ -298,6 +298,17 @@
       "killers": [
         "std/testing:law:RunShadowPreservesBaselineAndCandidate"
       ]
+    },
+    {
+      "name": "f6-counter-ambient-free",
+      "origin": "wf10 lawffi MX-P3 F6",
+      "file": "std/testing/allocs.ergo",
+      "decl": "NewAllocCounter",
+      "from": "func NewAllocCounter() AllocCounter needs os.TestAmbient { AllocCounter{folder: os.TestFolder()} }",
+      "to": "func NewAllocCounter() AllocCounter { AllocCounter{folder: \"\"} }",
+      "rule": "rows.md Test's ambient (F6): the allocation counter reads the host's heap counters, so only the test's ambient makes it; a main that makes one is S102.",
+      "anchor": {"tests": ["std/testing:AllocCounterCarriesTheTestFolder"]},
+      "killers": ["std/testing:AllocCounterCarriesTheTestFolder"]
     }
   ]
 }
