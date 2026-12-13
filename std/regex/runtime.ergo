@@ -1,0 +1,150 @@
+import content
+import slices
+
+// The run-time door: a pattern known only when the program runs (a flag, a
+// config line) compiles to the same Thompson NFA a derived regex.Pattern type
+// matches with, so both doors accept the same patterns and the same texts.
+
+// Regex is a pattern compiled at run time by Compile: a linear-time Pike NFA.
+type Regex {
+	code  []int,
+	sets  []uint64,
+	start int,
+}
+
+// Malformed reports a pattern Compile refuses: the same patterns a derived
+// regex.Pattern type refuses, with the diagnostic it would print.
+type Malformed {
+	Pattern string,
+	Offset  int,
+	Reason  string,
+}
+
+func malformedAt(pattern string, d content.MapperDiag) Malformed {
+	Malformed{Pattern: pattern, Offset: int(d.Span.Start), Reason: d.Message}
+}
+
+// Compile compiles pattern, in the syntax of a derived regex.Pattern type, or
+// fails with Malformed where that type's derive would fail.
+func Compile(pattern string) Regex fails Malformed {
+	let ast = parseRegexAST(pattern.Bytes())
+	if ast.diags.Len() > 0 {
+		return malformedAt(pattern, ast.diags[0])
+	}
+	let (shape, _) = analyzeShape(ast)
+	if shape.diags.Len() > 0 {
+		return malformedAt(pattern, shape.diags[0])
+	}
+	let noTags = slices.Repeat([]int{0}, ast.nodes.Len())
+	let nfa = compileASTToNFA(ast, noTags)
+	if nfa.diags.Len() > 0 {
+		return malformedAt(pattern, nfa.diags[0])
+	}
+	Regex{code: nfa.code, sets: nfa.sets, start: nfa.start}
+}
+
+// Match reports whether r matches some substring of text (^ and $ in r still
+// bind to the ends of text), in time linear in len(text) times the size of r.
+func Match(r Regex, text string) bool {
+	let (ok, _, _, _, _, _) = runNFA(r.code, r.sets, r.start, text, false, 0)
+	ok
+}
+
+// FullMatch reports whether r matches all of text, as a derived type's Parse does.
+func FullMatch(r Regex, text string) bool {
+	let (ok, _, _, _, _, _) = runNFA(r.code, r.sets, r.start, text, true, 0)
+	ok
+}
+
+// runtimeLawPatterns are valid and malformed patterns over the alphabet runtimeLawText draws from.
+func runtimeLawPatterns() []string {
+	[]string{"a", "ab|b", "a*b", "(?:ab)+", "[a-b]x?", "[^a]", ".b", "\\.", "(?<P>a)(?<Q>b)?", "a{2,3}", "(?i)A", "^a", "b$", "^(a|b)*$", "[abc", "(open", "*lead", "a++", "x\\", "a^b", "(?<X>a)(?<X>b)", "(a?)*"}
+}
+
+// runtimeLawText maps each byte of s into a small alphabet, so seeded texts hit the patterns.
+func runtimeLawText(s string) string {
+	let alphabet = "ab.x\nA"
+	let mut out = []byte{}
+	for i in 0..s.Len() {
+		out = out.Append(alphabet[int(s[i])%alphabet.Len()])
+	}
+	out.Text()
+}
+
+// compileTimeFullMatch runs pattern through the compile-time door: MapPattern's
+// pipeline and the matcher its Parse emits (the verified DFA, else the tagged NFA).
+func compileTimeFullMatch(pattern string, s string) (bool, bool) {
+	let ast = parseRegexAST(pattern.Bytes())
+	if ast.diags.Len() > 0 {
+		return (false, false)
+	}
+	let (shape, tags) = analyzeShape(ast)
+	if shape.diags.Len() > 0 {
+		return (false, false)
+	}
+	let nfa = compileASTToNFA(ast, tags)
+	if nfa.diags.Len() > 0 {
+		return (false, false)
+	}
+	let dfa = compileDFA(nfa)
+	if dfa.verified {
+		let (ok, _, _, _) = runDFA(dfa, s)
+		return (true, ok)
+	}
+	let (ok, _, _, _, _, _) = runNFA(nfa.code, nfa.sets, nfa.start, s, true, 0)
+	(true, ok)
+}
+
+// RuntimeCompileAgreesWithCompileTimeFullMatch: Compile refuses exactly the
+// patterns a derived type refuses, and FullMatch accepts exactly the texts its Parse does.
+law RuntimeCompileAgreesWithCompileTimeFullMatch(idx uint32, raw string) {
+	let pats = runtimeLawPatterns()
+	let pat = pats[int(idx%uint32(pats.Len()))]
+	let s = runtimeLawText(raw)
+	let mapped = MapPattern(content.ContentInput{
+		Target:     "T",
+		Origin:     content.FileAsset{Path: "./t.regex", Package: "main"},
+		MediaKind:  "regex",
+		Bytes:      pat.Bytes(),
+		Companions: []content.CompanionAsset{},
+	})
+	let (valid, want) = compileTimeFullMatch(pat, s)
+	let r = Compile(pat) catch {
+	case Malformed as m:
+		return !valid && mapped.Diags.Len() > 0 && m.Pattern == pat && m.Reason == mapped.Diags[0].Message
+	}
+	valid && mapped.Diags.Len() == 0 && FullMatch(r, s) == want
+}
+
+// RuntimeMatchFindsUnanchoredAndAnchoredSubstrings: Match holds exactly when
+// FullMatch holds on some substring t[i:j], with i == 0 under a leading ^ and
+// j == len(t) under a trailing $.
+law RuntimeMatchFindsUnanchoredAndAnchoredSubstrings(idx uint32, raw string) {
+	let cores = []string{"a", "ab|b", "a*b", "(?:ab)+", "[a-b]x?", "[^a]", ".b", "\\.", "a{2,3}", "(?i)A", "b*"}
+	let core = cores[int(idx%uint32(cores.Len()))]
+	let atStart = (idx/uint32(cores.Len()))%uint32(2) == uint32(1)
+	let atEnd = (idx/uint32(cores.Len()*2))%uint32(2) == uint32(1)
+	let pat = (if atStart { "^" } else { "" }) + "(?:" + core + ")" + (if atEnd { "$" } else { "" })
+	let t = runtimeLawText(raw)
+	let r = Compile(pat) catch {
+	case Malformed:
+		return false
+	}
+	let whole = Compile(core) catch {
+	case Malformed:
+		return false
+	}
+	let n = t.Len()
+	let mut want = false
+	for i in 0..n+1 {
+		if atStart && i > 0 {
+			break
+		}
+		for j in i..n+1 {
+			if (!atEnd || j == n) && FullMatch(whole, t[i:j]) {
+				want = true
+			}
+		}
+	}
+	Match(r, t) == want
+}
