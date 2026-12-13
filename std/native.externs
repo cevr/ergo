@@ -74,6 +74,7 @@ github.com/cevr/ergo/runtime/v1.FilepathExt	filepath	ext
 github.com/cevr/ergo/runtime/v1.FilepathRel	filepath	rel
 path/filepath.Match	filepath	matchName
 crypto/sha256.Sum256	sha256	sum256
+crypto/sha512.Sum512	sha512	sum512Of
 strings.SplitN	strings	splitN
 strings.Fields	strings	fields
 strings.TrimSpace	strings	trimSpace
