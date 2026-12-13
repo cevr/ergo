@@ -91,8 +91,8 @@
       "file": "std/net/native.ergo",
       "decl": "dialVia",
       "from": "\t\t\tfirst = step + \": \" + os.ErrnoText(errno)",
-      "to": "\t\t\tfirst = os.ErrnoText(errno)",
-      "rule": "A failed dial's reason names the system call, as Go's os.SyscallError: 'connect: connection refused'.",
+      "to": "\t\t\tfirst = step + \" \" + os.ErrnoText(errno)",
+      "rule": "A failed dial's reason is the system call, ': ' and the errno's text, as Go's os.SyscallError: 'connect: connection refused'.",
       "killers": [
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
