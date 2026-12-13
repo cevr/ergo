@@ -9,10 +9,13 @@ import github.com/cevr/ergo/modules/atlas/kernel/worker
 import option
 import queue
 
-// Link is the host's end of one worker process: the orders it gives the
-// task that holds the process (write a line, read one, end), and the lines
-// that task read for it (none: the worker's output ended).
+// Link is the host's end of one worker process: the worker program's path
+// and the directory it runs in ("" the caller's), the orders the host gives
+// the task that holds the process (write a line, read one, end), and the
+// lines that task read for it (none: the worker's output ended).
 type Link {
+	path   string,
+	dir    string,
 	orders queue.Queue[order],
 	lines  queue.Queue[option.Option[string]],
 } implements kernel.WorkerLink
@@ -23,9 +26,10 @@ type order = writeLine{Text string} | readLine{} | endWorker{}
 // StartFailed is a worker that did not start, and why.
 type StartFailed { Reason string }
 
-// NewLink is a link to a worker that Run starts.
-func NewLink() Link {
-	Link{orders: queue.New[order](4096), lines: queue.New[option.Option[string]](1)}
+// NewLink is a link to the worker program at path, run in dir, which Run
+// starts.
+func NewLink(path string, dir string) Link {
+	Link{path: path, dir: dir, orders: queue.New[order](4096), lines: queue.New[option.Option[string]](1)}
 }
 
 // Send writes f as one line on the worker's standard input; to a worker
@@ -63,13 +67,13 @@ func Close(l Link) {
 	}
 }
 
-// Run is the worker process's life: it starts the program at path in dir
-// ("" the caller's), its standard error left to this process's (a worker's
+// Run is the worker process's life: it starts l's program in l's
+// directory, its standard error left to this process's (a worker's
 // last words reach a person), carries out l's orders in turn until it is
 // told to end, then ends the worker's input and waits for its end. A binary
 // runs it in a task of its own beside the host that holds l.
-func Run(l Link, sessions exec.Sessions, path string, dir string) fails StartFailed {
-	let c = exec.Command{..exec.New(path, []string{}), Dir: dir}
+func Run(l Link, sessions exec.Sessions) fails StartFailed {
+	let c = exec.Command{..exec.New(l.path, []string{}), Dir: l.dir}
 	let run = sessions.StartInteractive(c, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Inherit}) catch {
 	case exec.NotFound as e:
 		return ended(l, StartFailed{Reason: "not found: " + e.Name})
