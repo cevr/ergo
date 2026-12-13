@@ -161,10 +161,10 @@ let outsideTestRoot = context fails NotFound | Denied | Failed | Escapes needs T
 // std's folder; a path that leads out of it, by "..", by an absolute path
 // elsewhere or through a symbolic link that points out, is refused with
 // Denied of the path as written, before anything is read. The folder is
-// the std at or above the run's work directory: the nearest folder named
-// std whose ergo.mod names std's module (stdroot.Find's rule when no flag,
-// variable or installation names one), its links resolved. With none it is the case's empty folder, so
-// every read fails NotFound; it is never the unconfined host. A test reads
+// the std at or above the source folder the test runner named: the
+// nearest folder named std whose ergo.mod names std's module, its links
+// resolved. With none it is the case's empty folder, so every read fails
+// NotFound; it is never the unconfined host. A test reads
 // std through it, as a law fixture checks a program against the real std:
 // `context needs TestAmbient { fs.Files: fs.NewTestStd() }`.
 func NewTestStd() Files needs TestAmbient {
@@ -172,13 +172,17 @@ func NewTestStd() Files needs TestAmbient {
 	Host{root: if found == "" { TestFolder() } else { found }}
 }
 
-// testStdAbove is the nearest std at or above the work directory, links
-// resolved (a path from the work directory when none is on the way), or
-// "" when there is none. It climbs by "..", so it needs no name of the work
-// directory, and stops at the file system's root, the folder that is its
-// own parent.
+// testStdAbove is the nearest std at or above the source folder the test
+// runner named (os.TestSource), links resolved, or "" when the runner
+// named none or no std is above it. It climbs by "..", so a relative
+// source stays relative to the runner's folder, and stops at the file
+// system's root, the folder that is its own parent.
 func testStdAbove() string needs TestAmbient {
-	let mut up = "."
+	let src = os.TestSource()
+	if src == "" {
+		return ""
+	}
+	let mut up = filepath.Clean(src)
 	for true {
 		let cand = filepath.Clean(up + "/std")
 		if isStdFolder(cand) {
