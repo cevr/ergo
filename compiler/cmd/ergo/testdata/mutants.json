@@ -956,6 +956,16 @@
       "to": "\t\tlet killed = runRes.Status != 0\n",
       "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
+    },
+    {
+      "name": "cmd-ergo-test-filter-ignores-skip",
+      "origin": "wf10 TEST-FILTER-FLAGS-RUN-ON-THE-EVALUATOR",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "RunTestExec",
+      "from": "\tlet evalPats = testexec.EvalPatterns{Filter: opts.Filter, Skip: opts.Skip, SkipLaw: opts.SkipLaw}\n",
+      "to": "\tlet evalPats = testexec.EvalPatterns{Filter: opts.Filter, Skip: \"\", SkipLaw: opts.SkipLaw}\n",
+      "rule": "ergo test --skip leaves out the tests and laws whose qualified title or selection string matches, so the evaluator runs exactly the others.",
+      "killers": ["compiler/cmd/ergo:law:FilterFlagsSelectWhatTheEvaluatorRuns"]
     }
   ]
 }

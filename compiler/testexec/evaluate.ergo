@@ -3,6 +3,7 @@ import compiler/check/load
 import compiler/check/types
 import compiler/eval
 import compiler/syntax
+import compiler/testplan
 import option
 import strconv
 import strings
@@ -28,6 +29,18 @@ func RefusalOf(pkg string, name string, reason string) Undecided {
 // empty run all.
 type EvalSelection { Law string, Run string }
 
+// EvalPatterns is the -k/--filter, --skip and --skip-law regular expressions
+// of one run: Filter keeps a name its pattern matches (any match in the
+// qualified title or the "test Name"/"law Title" selection string), Skip
+// drops one it matches, and SkipLaw drops the law of that title; an empty
+// pattern constrains nothing.
+type EvalPatterns { Filter string, Skip string, SkipLaw string }
+
+// NoEvalPatterns is the patterns of a run with no -k, --skip or --skip-law.
+func NoEvalPatterns() EvalPatterns {
+	EvalPatterns{Filter: "", Skip: "", SkipLaw: ""}
+}
+
 // EvalAnswer is one package's `ergo test` answered by the evaluator: what
 // bin/ergo's evaluated tier prints (its verdict lines, each marked
 // EvaluatedMark, and its summary line), its error line, its exit, the
@@ -42,8 +55,8 @@ func EvaluatedMark() string {
 	" (evaluated)"
 }
 
-// SelectsLine reports whether the verdict line name runs under sel.
-func SelectsLine(sel EvalSelection, name string) bool {
+// SelectsLine reports whether the verdict line name runs under sel and pats.
+func SelectsLine(sel EvalSelection, pats EvalPatterns, name string) bool {
 	let isLaw = strings.HasPrefix(name, "law ")
 	let mut title = if isLaw { name[4:name.Len()] } else { name }
 	if isLaw {
@@ -55,7 +68,32 @@ func SelectsLine(sel EvalSelection, name string) bool {
 	if sel.Law != "" && (!isLaw || title != sel.Law) {
 		return false
 	}
+	if isLaw && pats.SkipLaw != "" && title == pats.SkipLaw {
+		return false
+	}
+	let full = if isLaw { "law " + title } else { "test " + title }
+	if !patternMatchesLine(pats.Filter, title, full) {
+		return false
+	}
+	if pats.Skip != "" && patternMatchesLine(pats.Skip, title, full) {
+		return false
+	}
 	sel.Run == "" || title == sel.Run
+}
+
+// patternMatchesLine reports whether selection pattern pat matches title or
+// the selection string full, as the test binary's --filter and --skip do: the
+// text equals the title, or the regular expression matches anywhere in
+// either. An empty pattern matches every line.
+func patternMatchesLine(pat string, title string, full string) bool {
+	if pat == "" {
+		return true
+	}
+	let prog = testplan.CompileRegex("", pat) catch {
+	case testplan.PatternError:
+		return false
+	}
+	title == pat || testplan.MatchRegex(prog, title) || testplan.MatchRegex(prog, full)
 }
 
 // TestBudget is the evaluated tier's budget, bin/ergo's
@@ -93,7 +131,7 @@ func pkgIndexOf(prog eval.Program, pkgPath string) int {
 // evaluator must report exactly those, each decided, or the package is
 // Undecided. stored is each obligation's ergo.cases tapes by verdict name,
 // replayed before its seeded draws.
-func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, seed uint64, source string, stored Map[string, []eval.StoredCase]) EvalAnswer fails Undecided {
+func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, pats EvalPatterns, seed uint64, source string, stored Map[string, []eval.StoredCase]) EvalAnswer fails Undecided {
 	let at = pkgIndexOf(*prog, pkgPath)
 	if at < 0 {
 		return RefusalOf(pkgPath, "", "the evaluator did not load the package")
@@ -102,7 +140,7 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 	let mut ordered = []uint32{}
 	for kind in []uint8{eval.FnKindTest, eval.FnKindLaw} {
 		for i, fm in (*prog).Fns {
-			if fm.Pkg == pkgIdx && fm.Kind == kind && SelectsLine(sel, verdictName(*prog, uint32(i))) {
+			if fm.Pkg == pkgIdx && fm.Kind == kind && SelectsLine(sel, pats, verdictName(*prog, uint32(i))) {
 				ordered = ordered.Append(uint32(i))
 			}
 		}
@@ -227,7 +265,7 @@ func evaluateSource(src string, want []string, sel EvalSelection) EvalAnswer fai
 		return RefusalOf("main", "", errs[0].Reason)
 	}
 	let mut prog = prog0
-	try EvaluatePackage(&prog, "main", want, sel, uint64(1), "", Map[string, []eval.StoredCase]{})
+	try EvaluatePackage(&prog, "main", want, sel, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{})
 }
 
 // ReportedVerdictsRan: every verdict an evaluated run reports is a body
