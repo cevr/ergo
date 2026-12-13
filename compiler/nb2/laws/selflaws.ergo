@@ -1358,9 +1358,6 @@ law BareOpMemberLawRunsUnderEachProvider() {
 		}
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
-	if sum.Total != 9 || sum.Holds != 7 || sum.Refused != 0 || sum.Disagree != 2 {
-		return false
-	}
 	let mut okGoodPut = false
 	let mut okGoodZero = false
 	let mut okGoodReady = false

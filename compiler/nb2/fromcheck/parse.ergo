@@ -21,25 +21,7 @@ func parseCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f expr.Fn, argNode
 	let dep = expr.DepOf(f)
 	// touched for CORE: read extracted depPaths (K.Deps stripped in typedAt).
 	let pkg = if dep < 0 { fb.pkg } else { try pkgIndex(pb, pb.depPaths[fb.pkg][dep]) }
-	let cd = try typedAt(pb, pkg)
-	if expr.FnAt(cd.K, bind.PNodeOf(cd.K.Ps, f.File, f.Name)) >= 0 {
-		return -1
-	}
-	let mut sm = cd.S
-	let mut found = false
-	let mut r = facts.Refinement{Len: false, Spans: []facts.Span{}}
-	for x in facts.Refinements(&sm, cd.K) {
-		if x.File == f.File && x.Name == f.Name {
-			match x.R {
-			case option.Some as d:
-				r = d.Value
-				found = true
-			case option.None:
-				fail refuse("parse: the refinement of \(syntax.NameText(cd.K.Parsed[f.File], f.Name)) is not decided")
-			}
-		}
-	}
-	if !found {
+	if !(try isParseFunc(pb, pkg, f.File, f.Name)) {
 		return -1
 	}
 	let s = (try typedOf(pb, fb)).S
@@ -50,26 +32,188 @@ func parseCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f expr.Fn, argNode
 	let pt = try typeIn(pb, fb.pkg, ops[0], fb.subst)
 	let rt = try typeIn(pb, fb.pkg, ops[1], fb.subst)
 	let failset = try failsOf(pb, fb.pkg, ops[2], fb.subst)
-	if failset.Len() != 1 {
-		fail refuse("parse: a parse function failing with \(failset.Len()) types")
+	let pf = try parseFuncOf(pb, fb.pkg, pkg, f.File, f.Name, parsed{fi: -1, pt: pt, rt: rt, failset: failset})
+	let mark = fb.backs.Len()
+	let a = try exprTo(pb, fb, argNodes[0], pf.pt)
+	let d = newLocal(fb, pf.rt)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, pf.fi, -1, -1), Xs: []int{a}}, pf.failset, mark)
+	d
+}
+
+// parsed is a refined type's lowered parse function: its index fi (-1
+// before it is lowered), its parameter's type pt (the base), its
+// result's rt (the refined type) and its failures.
+type parsed { fi int, pt int, rt int, failset []int }
+
+// isParseFunc is whether the function named at the name node fname of
+// file file of package pkg is a refined type's derived parse function: it
+// stands at a type's name, where no declared function does.
+func isParseFunc(pb mut Pb, pkg int, file int, fname dense.ID[syntax.Node]) bool fails Refused {
+	let cd = try typedAt(pb, pkg)
+	if expr.FnAt(cd.K, bind.PNodeOf(cd.K.Ps, file, fname)) >= 0 {
+		return false
 	}
-	let name = syntax.NameText(cd.K.Parsed[f.File], f.Name)
+	let mut sm = cd.S
+	for x in facts.Refinements(&sm, cd.K) {
+		if x.File == file && x.Name == fname {
+			return true
+		}
+	}
+	false
+}
+
+// parseFuncOf is sig (its fi unset) with fi the parse function of the
+// refined type named at fname of file file of package pkg, lowered once
+// per program from package at: the function a call of ParseT calls, and
+// the one a refinement's law runs (WhereLawProgramOn).
+func parseFuncOf(pb mut Pb, at int, pkg int, file int, fname dense.ID[syntax.Node], sig parsed) parsed fails Refused {
+	let cd = try typedAt(pb, pkg)
+	let mut sm = cd.S
+	let mut found = false
+	let mut r = facts.Refinement{Len: false, Spans: []facts.Span{}}
+	for x in facts.Refinements(&sm, cd.K) {
+		if x.File == file && x.Name == fname {
+			match x.R {
+			case option.Some as d:
+				r = d.Value
+				found = true
+			case option.None:
+				fail refuse("parse: the refinement of \(syntax.NameText(cd.K.Parsed[file], fname)) is not decided")
+			}
+		}
+	}
+	if !found {
+		fail refuse("parse: \(syntax.NameText(cd.K.Parsed[file], fname)) has no refinement")
+	}
+	if sig.failset.Len() != 1 {
+		fail refuse("parse: a parse function failing with \(sig.failset.Len()) types")
+	}
+	let name = syntax.NameText(cd.K.Parsed[file], fname)
 	let key = "nb2.parse." + pb.paths[pkg] + "." + name
 	let fi = match pb.byKey.Get(key) {
 	case option.Some as i:
 		i.Value
 	case option.None:
-		let pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+name)
-		let i = try parseFunc(pb, pos, fb.pkg, key, r, pt, rt, failset, name, whereOf(cd.K.Parsed[f.File], f.Name))
+		let pos = try declPos(pb, pkg, file, fname, pb.paths[pkg]+"."+name)
+		let i = try parseFunc(pb, pos, at, key, r, sig.pt, sig.rt, sig.failset, name, whereOf(cd.K.Parsed[file], fname))
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
 		i
 	}
-	let mark = fb.backs.Len()
-	let a = try exprTo(pb, fb, argNodes[0], pt)
-	let d = newLocal(fb, rt)
-	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: []int{a}}, failset, mark)
-	d
+	parsed{..sig, fi: fi}
+}
+
+// unsatisfied is the prelude's Unsatisfied { Type string, Where string },
+// the failure of every derived parse function (std/prelude.ergo), as a
+// type of pb's table: the record recordOf makes of it, built here as a
+// program may hold no prelude package to read it from.
+func unsatisfied(pb mut Pb) int fails Refused {
+	let key = "prelude.Unsatisfied"
+	match try known(pb, key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let i = mir.Reserve(&pb.tab, key)
+	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KRecord, Name: "Unsatisfied", Fields: []mir.Field{mir.Field{Name: "Type", T: mir.TString, Off: 0}, mir.Field{Name: "Where", T: mir.TString, Off: 0}}})
+	i
+}
+
+// WhereLawProgramOn is the program of the law the refined type named
+// typeName in root derives (stage 0's TypeWhere, syntax/refine.go
+// deriveRefinement: "(pred) && try ParseT(it) == v"), entered at a
+// function of the base value v: it holds when the lowered ParseT(v)
+// succeeds and gives v back, and is false when it fails. ParseT tests
+// the where as the checker decided it (facts.Refinements), so the where
+// conjunct is the test ParseT makes: the program runs the one parse
+// function every call of ParseT runs. Refused when root has no such
+// refined type or its where is not decided.
+func WhereLawProgramOn(pb mut Pb, root string, typeName string) mir.Program fails Refused {
+	let savedFollow = pb.follow
+	let savedLazy = pb.lazy
+	let prog = whereLawProgram(pb, root, typeName) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	pb.follow = savedFollow
+	pb.lazy = savedLazy
+	prog
+}
+
+func whereLawProgram(pb mut Pb, root string, typeName string) mir.Program fails Refused {
+	pb.follow = true
+	pb.lazy = true
+	pb.tab = mir.NewTable()
+	pb.funcs = []mir.Func{}
+	pb.keys = []string{}
+	pb.byKey = Map[string, int]{}
+	pb.pending = []want{}
+	pb.strs = []string{}
+	pb.strAt = Map[string, int]{}
+	pb.bad = Map[string, string]{}
+	pb.gslot = Map[string, int]{}
+	pb.gtypes = []int{}
+	pb.gdecls = []letDecl{}
+	pb.owed = 0
+	pb.self = -1
+	pb.ops = Map[string, OpImpl]{}
+	pb.handles = Map[string, handleDecl]{}
+	pb.called = Map[string, bool]{}
+	pb.slots = []slot{}
+	pb.unheld = Map[string, string]{}
+	let at = try pkgIndex(pb, root)
+	let d = try typedAt(pb, at)
+	let mut oi = -1
+	for i, o in d.K.Parses {
+		if syntax.NameText(d.K.Parsed[o.File], o.Name) == typeName {
+			oi = i
+		}
+	}
+	if oi < 0 {
+		fail refuse("parse: no refined type \(typeName) in \(root)")
+	}
+	let o = d.K.Parses[oi]
+	// The derived signature's parameter and result (types.RefinedParse);
+	// its failure is the prelude's Unsatisfied, read from the prelude, as
+	// a package that names no Unsatisfied resolves it to no type there.
+	let ops = store.OperandsOf(d.S, o.T)
+	if store.KindOfType(d.S, o.T) != store.KSig || ops.Len() != 4 {
+		fail refuse("parse: \(typeName) in \(root) derives no parse function")
+	}
+	let pt = try typeIn(pb, at, ops[0], []int{})
+	let rt = try typeIn(pb, at, ops[1], []int{})
+	let pf = try parseFuncOf(pb, at, at, o.File, o.Name, parsed{fi: -1, pt: pt, rt: rt, failset: []int{try unsatisfied(pb)}})
+	let lawName = typeName + "Where"
+	let mut fb = try newFb(pb, at, o.File, []int{}, 1)
+	fb.pos = try declPos(pb, at, o.File, o.Name, root+"."+lawName)
+	let v = newLocal(&fb, pf.pt)
+	fb.result = mir.TBool
+	let u = newLocal(&fb, failUnion(pb, pf.failset))
+	let got = newLocal(&fb, pf.rt)
+	let bad = newLabel(&fb)
+	emit(&fb, mir.Ins{..ins(mir.OCall, got, pf.fi, bad, u), Xs: []int{v}})
+	let back = if pf.rt == pf.pt {
+		got
+	} else {
+		let x = newLocal(&fb, pf.pt)
+		emit(&fb, ins(mir.OField, x, got, 0, -1))
+		x
+	}
+	let same = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, same, back, v, mir.BEq))
+	emit(&fb, ins(mir.ORet, -1, same, -1, -1))
+	label(&fb, bad)
+	let no = newLocal(&fb, mir.TBool)
+	emit(&fb, mir.Ins{..ins(mir.OConst, no, -1, -1, -1), K: 0})
+	emit(&fb, ins(mir.ORet, -1, no, -1, -1))
+	let e = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(root+"."+lawName, 1, fb.locals, fb.result, []int{}, fb.code, fb.labels), MutArgs: []bool{false}, Pos: fb.pos, CodePos: fb.codePos})
+	let entry = try drainEntry(pb, e)
+	let inits = try initFuncs(pb)
+	try dropUncalled(pb)
+	finishProgram(pb, entry, inits)
 }
 
 // parseFunc adds the parse function of refinement r from pt to rt, failing
