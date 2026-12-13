@@ -1,5 +1,7 @@
 // A panel as the text a window would show for it at a frame.
 
+import strings
+
 // Columns is how many columns a chart or a spark line is drawn in.
 let Columns = 8
 
@@ -40,6 +42,15 @@ func Describe(i int, s State, f int) string {
 		}
 		line + "]"
 	}
+}
+
+// GaugeLineShowsItsFrame: a gauge's line shows its eased value at the
+// frame, not the value it eases from.
+law GaugeLineShowsItsFrame(from int, to int, start int, k int) {
+	let g = GaugeView{From: from % 1000, To: to % 1000, Start: start % 1000}
+	let f = g.Start + (k % EaseFrames)
+	let s = Live{P: Panel{View: g, Seen: 0, Got: 0, Alarm: 0}}
+	strings.Contains(Describe(0, s, f), "at=\(Shown(g, f)) to=\(g.To)")
 }
 
 // Top is the greatest sample a source reads.

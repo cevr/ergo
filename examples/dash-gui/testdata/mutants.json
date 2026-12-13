@@ -174,7 +174,7 @@
       "to": "gauge at=\\(g.From)",
       "rule": "A gauge shows its eased value at the frame.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:GaugeLineShowsItsFrame"
       ]
     },
     {
@@ -185,7 +185,7 @@
       "to": "let b = (c - lo) * (Bins - 1) / span",
       "rule": "A heat strip's bins are even.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:HeatKeepsItsTopBin"
       ]
     },
     {
