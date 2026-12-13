@@ -235,7 +235,7 @@ func relativeRootSaw(h Host, p string) string {
 }
 
 func relativeRootInfo(h Host, p string, last bool) string {
-	let i = (if last { h.Lstat(p) } else { h.Stat(p) }) catch {
+	let i = relativeRootStat(h, p, last) catch {
 	case NotFound as e:
 		return "NotFound \(e.Path)"
 	case Denied as e:
@@ -244,6 +244,13 @@ func relativeRootInfo(h Host, p string, last bool) string {
 		return "Failed \(e.Path)"
 	}
 	"\(i.Name) \(i.Size) \(i.Dir) \(i.Perm)"
+}
+
+func relativeRootStat(h Host, p string, last bool) Info fails NotFound | Denied | Failed {
+	if last {
+		return try h.Lstat(p)
+	}
+	try h.Stat(p)
 }
 
 let relativeRootCase = context needs TestAmbient {
