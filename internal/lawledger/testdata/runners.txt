@@ -252,11 +252,6 @@ fs Writes.MkdirAllIsIdempotent	TestFSMemoryAgreesWithHost
 fs Writes.MkdirThenExists	TestFSMemoryAgreesWithHost
 fs Writes.RemoveThenNotFound	TestFSMemoryAgreesWithHost
 fs Writes.RenameMoves	TestFSMemoryAgreesWithHost
-fs/mapped Maps.BoundedIsTheText	TestStdMappedLawsRun
-fs/mapped Maps.DescriptorMapsTheFile	TestStdMappedLawsRun
-fs/mapped Maps.DirIsNotRegular	TestStdMappedLawsRun
-fs/mapped Maps.OverLimitIsTooLarge	TestStdMappedLawsRun
-fs/mapped Maps.ReplacedIsNotSame	TestStdMappedLawsRun
 fstest AppendConcatenates	TestFSMemoryAgreesWithHost
 fstest Confined.EachCaseStartsEmpty	TestFSConfinedLaws
 fstest Confined.InsideIsWritten	TestFSConfinedLaws
