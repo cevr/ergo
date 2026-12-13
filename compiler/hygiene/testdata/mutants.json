@@ -1,5 +1,14 @@
 {
   "about": "compiler/hygiene: the repository's own rules written in Ergo, each the twin of a rule of internal/residue; a row names the rule's function it mutates.",
+  "commands": {
+    "verify-hygiene": [
+      "{bin:ergo}",
+      "run",
+      "./compiler/hygiene/cmd/hygienecheck",
+      "--",
+      "{root}"
+    ]
+  },
   "mutants": [
     {
       "name": "hygiene-spec-prose-fence-never-closes",
@@ -491,6 +500,29 @@
       "rule": "A comment line gives no file a merge driver: scanning it reports its merge=ergo-rogue as an unknown class.",
       "killers": [
         "compiler/hygiene:law:DriverTableMatchesWorkClasses"
+      ]
+    },
+    {
+      "name": "core-imports-collections-directly",
+      "origin": "wf10 NO-PRELUDE STD-ROLES",
+      "file": "std/core/core.ergo",
+      "from": "import option\n\n// Lengthed",
+      "to": "import collections\nimport option\n\ntype leakedSeq[T own] { s collections.Seq[T] }\n\n// Lengthed",
+      "rule": "Package graph is core -> option -> collections with no direct core -> collections edge (STD-ROLES): a core that imports collections breaks the bootstrap layering, which compiler/hygiene/std_imports.ergo holds.",
+      "killers": [
+        "command:verify-hygiene"
+      ]
+    },
+    {
+      "name": "hygiene-std-core-allows-collections",
+      "origin": "ember HYGIENE-HOLDS-STD-CORE-IMPORTS-AND-DROPS-GO-KILLER",
+      "file": "compiler/hygiene/std_imports.ergo",
+      "decl": "StdBootstrapImportFindings",
+      "from": "\t\tif slices.Contains(of, \"collections\") {",
+      "to": "\t\tif false && slices.Contains(of, \"collections\") {",
+      "rule": "core reaches collections through option, never directly: StdBootstrapImportFindings reports a direct core -> collections import (STD-ROLES).",
+      "killers": [
+        "compiler/hygiene:StdBootstrapImportsHold"
       ]
     }
   ]
