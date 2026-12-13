@@ -162,7 +162,7 @@
       "to": "\t\tt.Sub(h.Now())",
       "rule": "stdlib.md time, Clock.ElapsedIsNowSub: the host's Elapsed of a time with no monotonic reading is Now().Sub(t) by the wall.",
       "killers": [
-        "std/time:law:HostElapsedWallIsNowSub"
+        "std/time:law:Clock.HostElapsedWallIsNowSub"
       ]
     },
     {
