@@ -158,8 +158,8 @@ func TestModuleProgramOperationTypeNeedsALaw(t *testing.T) {
 // or README.md, and a module's own Go (LAYOUT-SIMD; docs/spec/interop.md,
 // Trusted Go 3): a Go package an extern of the module binds, with the law
 // ledger beside ergo.mod, loads clean (good); one no extern binds
-// (stray), Go beside .ergo (mixed), assembly (asm) and a ledger in a
-// package folder do not. Mutants: examples-layout-modules-skipped,
+// (stray), Go beside .ergo (mixed), assembly (asm) and a ledger or a
+// stored-cases tape in a package folder do not. Mutants: examples-layout-modules-skipped,
 // examples-layout-programs-skipped, examples-layout-go-unclaimed,
 // examples-layout-ledger-anywhere.
 func TestRepoLayoutIsClean(t *testing.T) {
@@ -170,6 +170,7 @@ func TestRepoLayoutIsClean(t *testing.T) {
 		"modules/hello: no go.mod",
 		"modules/stray: kernel: the Go package example.com/stray/kernel is bound by no extern go",
 		"modules/stray: unexpected calc/ergo.laws",
+		"modules/stray: unexpected calc/ergo.cases",
 		"modules/mixed: calc: Go files beside .ergo files",
 		"modules/asm: kernel/twice_amd64.s is assembly",
 	} {

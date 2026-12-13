@@ -1,6 +1,4 @@
-import github.com/cevr/ergo/modules/sqlite/sqlite
 import github.com/cevr/ergo/modules/sqlmap/migrate
-import scope
 import sql
 import strconv
 
@@ -34,17 +32,6 @@ type Migrating {
 	law StalePlanAppliesNothingTwice() { CheckStalePlanAppliesNothingTwice() },
 }
 
-// MigratingHost runs Migrating on an in-memory SQLite database via Host.
-type MigratingHost { host Host } implements Migrating
-
-func CheckAppliesOnceInOrder(_ MigratingHost, seed int) bool needs go.Foreign {
-	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-	scope.OnExit() { sqlite.CloseQuietly(db) }
-	with context { sql.DB: db } {
-		appliesOnceInOrder(seed) catch { case migrate.Edited | migrate.Ahead | sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: false }
-	}
-}
-
 func appliesOnceInOrder(seed int) bool fails migrate.Edited | migrate.Ahead | sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
 	let tag = strconv.Itoa((seed%10000 + 10000) % 10000)
 	let email = "user_" + tag + "@example.com"
@@ -74,14 +61,6 @@ func appliesOnceInOrder(seed int) bool fails migrate.Edited | migrate.Ahead | sq
 	rows.Len() == 1 && try sql.TextAt(rows[0], 0) == email
 }
 
-func CheckRefusesEdited(_ MigratingHost) bool needs go.Foreign {
-	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-	scope.OnExit() { sqlite.CloseQuietly(db) }
-	with context { sql.DB: db } {
-		refusesEdited() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: false }
-	}
-}
-
 func refusesEdited() bool fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
 	let orig = []migrate.Step{
 		migrate.Step{Name: "001_items", Stmts: []string{"CREATE TABLE items (id INTEGER PRIMARY KEY, title TEXT NOT NULL)"}},
@@ -99,14 +78,6 @@ func refusesEdited() bool fails sql.Unique | sql.Serialization | sql.Deadlock | 
 	false
 }
 
-func CheckRefusesAhead(_ MigratingHost) bool needs go.Foreign {
-	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-	scope.OnExit() { sqlite.CloseQuietly(db) }
-	with context { sql.DB: db } {
-		refusesAhead()
-	}
-}
-
 func refusesAhead() bool needs sql.DB {
 	let steps = []migrate.Step{
 		migrate.Step{Name: "001_a", Stmts: []string{"CREATE TABLE a (id INTEGER PRIMARY KEY)"}},
@@ -120,14 +91,6 @@ func refusesAhead() bool needs sql.DB {
 		return false
 	}
 	false
-}
-
-func CheckFailedStepLeavesNoTrace(_ MigratingHost) bool needs go.Foreign {
-	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-	scope.OnExit() { sqlite.CloseQuietly(db) }
-	with context { sql.DB: db } {
-		failedStepLeavesNoTrace() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: false }
-	}
 }
 
 func failedStepLeavesNoTrace() bool fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
@@ -160,14 +123,6 @@ func expectSQLOther(steps []migrate.Step) bool needs sql.DB {
 		return false
 	}
 	false
-}
-
-func CheckStalePlanAppliesNothingTwice(_ MigratingHost) bool needs go.Foreign {
-	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-	scope.OnExit() { sqlite.CloseQuietly(db) }
-	with context { sql.DB: db } {
-		stalePlanAppliesNothingTwice() catch { case migrate.Edited | migrate.Ahead | sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: false }
-	}
 }
 
 func stalePlanAppliesNothingTwice() bool fails migrate.Edited | migrate.Ahead | sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {

@@ -1,0 +1,15 @@
+import github.com/cevr/ergo/modules/sqlite/sqlite
+import scope
+import sql
+
+// FoldingHost runs Folding on an in-memory SQLite, reusing Host from
+// typed_test.ergo.
+type FoldingHost { Host Host } implements Folding
+
+func CheckAgreesWithSQLite(_ FoldingHost, seed int) string needs go.Foreign {
+	let db = sqlite.OpenMemory() catch { case err: return "Folding.AgreesWithSQLite failed: sqlite.OpenMemory: " + sqlFailureText(err) }
+	scope.OnExit() { sqlite.CloseQuietly(db) }
+	with context { sql.DB: db } {
+		agreesWithSQLite(seed)
+	}
+}

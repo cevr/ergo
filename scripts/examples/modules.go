@@ -115,7 +115,7 @@ func loadModule(dir, name string) (*program, []string) {
 		case entry.IsDir():
 			problems = append(problems, packageSources(p, filepath.Join(dir, file), file)...)
 		default:
-			problem("unexpected %s; a module holds ergo.mod, go.mod, README.md and package folders, and may hold ergo.laws, go.sum, NOTICE, expected-skips, full-tier, origin/ and testdata/", file)
+			problem("unexpected %s; a module holds ergo.mod, go.mod, README.md and package folders, and may hold ergo.laws, ergo.cases, go.sum, NOTICE, expected-skips, full-tier, origin/ and testdata/", file)
 		}
 	}
 	for _, required := range []string{"ergo.mod", "go.mod", "README.md"} {
