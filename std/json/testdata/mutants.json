@@ -799,15 +799,6 @@
       }
     },
     {
-      "name": "jt-digitrun-window",
-      "origin": "wf10 JSON-TAG",
-      "file": "std/json/stream.ergo",
-      "from": "\t\tn = n + (j - s.i)\n",
-      "to": "\t\tn = j - s.i\n",
-      "rule": "stdlib.md json Stream: a number cut by a chunk edge reads whole (StreamRoundTrips).",
-      "killers": []
-    },
-    {
       "name": "jvd-parsenum-fast-any",
       "origin": "wf10 JVD-DIRECT",
       "file": "std/json/value.ergo",
@@ -820,6 +811,22 @@
       "anchor": {
         "tests": [
           "std/json:law:ParseNumIsOpened"
+        ]
+      }
+    },
+    {
+      "name": "jt-digitrun-edge-short",
+      "origin": "wf10 JSON-TAG",
+      "file": "std/json/stream.ergo",
+      "from": "\t\tfor j < b.Len() && b[j] >= '0' && b[j] <= '9' {\n",
+      "to": "\t\tfor j < b.Len()-1 && b[j] >= '0' && b[j] <= '9' {\n",
+      "rule": "stdlib.md json Stream: a number whose digit run reaches a chunk edge reads one digit short (NumberCutAtItsEnd).",
+      "killers": [
+        "std/json:law:NumberCutAtItsEnd"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:NumberCutAtItsEnd"
         ]
       }
     }
