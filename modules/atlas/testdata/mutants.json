@@ -6697,6 +6697,7 @@
       "from": "            if (h.cuts.count(s->running_cell) > 0) { cut = true; break; }\n",
       "to": "",
       "rule": "A cell parked on a timer hears its host: a cut of the cell ends the rest at once, as it ends a computing cell.",
+      "hangs": "without the cut's wake the cell sleeps its hour, so the cut of cell nap is never answered",
       "anchor": {
         "tests": [
           "internal/experimental/kernelprobe:TestWorkerTimersSurviveCellsAndARestart"

@@ -82,7 +82,7 @@ func TestWorkerCellReadsItsEvalsClock(t *testing.T) {
 // the pending promise pending until the cell resolves it and the settled one
 // at its first value. A cell resting on a timer is not computing: with
 // computeMs 120 it sleeps 200 ms of the clock and ends ok, while a cell that
-// spins is cut at its limit; a cell asleep for 10 s ends by name when its
+// spins is cut at its limit; a cell asleep for an hour ends by name when its
 // host cuts it, and the worker exits 0 when its host's input ends.
 //
 // It runs the built worker because the timers, the park on the host's
@@ -147,9 +147,9 @@ return before, waiting:resolve(99), tools.await(waiting), tools.await(kept).a, k
 	}
 	atLimit(t, "spin", ended(w, "spin", limitedEval("spin", "while true do end", 120), "a spinning cell past its limit"))
 
-	// A cell asleep for 10 s ends by name when its host cuts it, and a cell
-	// asleep when the host's input ends leaves the worker exiting 0.
-	cutComputing(t, w, "nap", "kernel.sleep(10000)")
+	// A cell asleep for an hour ends by name when its host cuts it, and a
+	// cell asleep when the host's input ends leaves the worker exiting 0.
+	cutComputing(t, w, "nap", "kernel.sleep(3600000)")
 	w.close()
 	gone := openWorker(t, bin)
 	gone.send(limitedEval("nap", "kernel.sleep(3600000)", 3600000))
