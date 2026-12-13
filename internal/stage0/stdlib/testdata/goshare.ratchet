@@ -10,7 +10,8 @@ computation	47
 host	140
 language	12
 library	76
-oracle	23
+# oracle 23 -> 24: http.hostListen (STD-HTTP-LISTEN-HAS-AN-ERGO-ROW-P1) is the Go-route reference ListenAgreesWithGo holds listenBody to: a law's binding no program reaches, the twin of the native row, deleted with the Go route (NB-7b).
+oracle	24
 # provider 108 -> 110 in Landing 518: actor.wideGet and actor.widePush (STD-ACTOR-HOLD-AND-NO-TIMER-HAVE-ROWS) are the Go-route twins of the native hold body's per-task store, deleted with the Go route (NB-7b); it falls to 104 when std has one per-task store (unit STD-TASK-STORE-HAS-ONE-HOME, owed).
 # provider 112 -> 110 (STD-ALLOCATION-COUNTER-HAS-ONE-HOME): json.allocsPerRun, slices.allocsPerRun and testing.allocsPerRun are one extern, allocs.allocsPerRun, in std/testing/allocs.
 provider	110

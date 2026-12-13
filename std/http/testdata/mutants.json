@@ -322,6 +322,18 @@
       ]
     },
 {
+      "name": "http-listen-has-failure-drops-the-address",
+      "origin": "wf10 STD-HTTP-LISTEN-HAS-AN-ERGO-ROW-P1",
+      "file": "std/http/native.ergo",
+      "decl": "listenVia",
+      "from": "\t\treturn ListenFailed{Addr: f.Addr, Reason: f.Reason}",
+      "to": "\t\treturn ListenFailed{Addr: \"\", Reason: f.Reason}",
+      "rule": "Listen's failure names the address that could not be bound, as the Go binding's does.",
+      "killers": [
+        "std/http:law:ListenAgreesWithGo"
+      ]
+    },
+{
       "name": "http-wire-body-last-chunk-dropped",
       "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO-P2",
       "file": "std/http/wire_body.ergo",
