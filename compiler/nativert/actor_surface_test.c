@@ -1130,6 +1130,275 @@ static void test_dense(uint32_t n) {
     check_drained("dense");
 }
 
+/* ---- a supervisor's exits and stops (models/supervise/fate.ergo) ----
+
+   A child's exit reaches its supervisor however full the supervisor's
+   mailbox is, exactly once, and a child that is slow to stop holds up no
+   other child's restart. Each wait here is a latch: an actor whose end is
+   the event (ergo_actor_wait parks for it), so a run that stalls leaves
+   every fiber parked. In the deterministic mode a watch fiber sleeps on
+   the virtual clock, which moves only when nothing is ready: it wakes at
+   the run's first stall, and a phase still running then is a stall it
+   names before it aborts the test (a hang would only time out). */
+
+enum { C_HOLD = -4 };
+
+static ErgoSup *fate_sup;
+static ErgoActor *fate_gate, *fate_entered, *fate_slow, *fate_starts_latch;
+static uint64_t fate_slow_id;
+static _Atomic int fate_starts, fate_target, fate_done;
+static const char *_Atomic fate_stage;
+static _Atomic uint32_t fate_shut;
+
+static ErgoActor *latch(void) {
+    return ergo_actor_spawn(&child_spec, 0u, 0u);
+}
+
+static void latch_open(ErgoActor *l) {
+    (void)ergo_actor_send(l, (void *)(intptr_t)C_DONE);
+}
+
+/* The slow child: its C_HOLD step says it began, then parks until the
+   test opens the gate. */
+static uint32_t slow_step(ErgoActor *self, uint64_t *state, void *msg, void **out) {
+    if ((intptr_t)msg == C_HOLD) {
+        latch_open(fate_entered);
+        (void)ergo_actor_wait(fate_gate, NULL);
+        return ERGO_STEP_CONTINUE;
+    }
+    return child_step(self, state, msg, out);
+}
+
+static const ErgoActorSpec slow_spec = {.step = slow_step};
+
+static ErgoActor *slow_start(void *env) {
+    (void)env;
+    ErgoActor *a = ergo_actor_spawn(&slow_spec, 0u, 0u);
+    ergo_actor_retain(a);
+    fate_slow = a;
+    return a;
+}
+
+/* child_start, counted: the latch opens at the target's start. */
+static ErgoActor *counted_start(void *env) {
+    ErgoActor *a = child_start(env);
+    if (atomic_fetch_add(&fate_starts, 1) + 1 == atomic_load(&fate_target)) {
+        latch_open(fate_starts_latch);
+    }
+    return a;
+}
+
+/* A child that has ended before its supervisor monitors it, at its first
+   start: the monitor reports at once, on the supervisor's own fiber. */
+static ErgoActor *dead_start(void *env) {
+    Slot *s = (Slot *)env;
+    if (atomic_load(&s->starts) == 0) {
+        atomic_fetch_add(&s->starts, 1);
+        ErgoActor *a = ergo_actor_spawn(&child_spec, 0u, 0u);
+        CHECK(ergo_actor_send(a, (void *)(intptr_t)C_DIE) == ERGO_SEND_OK);
+        (void)ergo_actor_wait(a, NULL);
+        ergo_actor_retain(a);
+        s->cur = a;
+        if (atomic_fetch_add(&fate_starts, 1) + 1 == atomic_load(&fate_target)) {
+            latch_open(fate_starts_latch);
+        }
+        return a;
+    }
+    ErgoActor *old = atomic_exchange(&s->cur, NULL);
+    if (old != NULL) {
+        ergo_actor_release(old);
+    }
+    return counted_start(env);
+}
+
+static void fate_watch(void *arg) {
+    (void)arg;
+    (void)ergo_sleep(1000000000ull);
+    if (atomic_load(&fate_done) == 0) {
+        fprintf(stderr, "actor_test: %s stalled: every fiber parked\n", atomic_load(&fate_stage));
+        fflush(stdout);
+        fflush(stderr);
+        ergo_os_abort();
+    }
+}
+
+static void fate_stopper(void *arg) {
+    (void)arg;
+    CHECK(ergo_sup_stop_child(fate_sup, fate_slow_id) == ERGO_SEND_OK);
+}
+
+static void fate_shutter(void *arg) {
+    (void)arg;
+    atomic_store(&fate_shut, ergo_sup_shutdown(fate_sup));
+}
+
+/* Starts the supervisor with the slow child and n counted children, sends
+   the slow child its C_HOLD and waits until its step has begun. */
+static Slot *fate_begin(const char *stage, uint32_t n, uint64_t *ids) {
+    atomic_store(&fate_stage, stage);
+    atomic_store(&fate_starts, 0);
+    atomic_store(&fate_target, (int)(2u * n));
+    fate_gate = latch();
+    fate_entered = latch();
+    fate_starts_latch = latch();
+    ErgoSupPolicy p = {.strategy = ERGO_ONE_FOR_ONE, .max = 4u * n + 8u, .period_ns = 60000000000ull};
+    fate_sup = ergo_sup_start(&p);
+    Slot *slots = (Slot *)calloc(n, sizeof(Slot));
+    for (uint32_t i = 0; i < n; i++) {
+        CHECK(ergo_sup_add(fate_sup, "c", ERGO_PERMANENT, counted_start, &slots[i], &ids[i]) == ERGO_SEND_OK);
+    }
+    CHECK(ergo_sup_add(fate_sup, "slow", ERGO_PERMANENT, slow_start, NULL, &fate_slow_id) == ERGO_SEND_OK);
+    CHECK(ergo_actor_send(fate_slow, (void *)(intptr_t)C_HOLD) == ERGO_SEND_OK);
+    (void)ergo_actor_wait(fate_entered, NULL);
+    return slots;
+}
+
+/* Waits until the supervisor has asked the slow child to stop: its
+   admission closes then. */
+static void fate_await_stopping(void) {
+    while (ergo_actor_send(fate_slow, (void *)1) == ERGO_SEND_OK) {
+        ergo_yield();
+    }
+}
+
+static void fate_kill_all(Slot *slots, uint32_t n) {
+    for (uint32_t i = 0; i < n; i++) {
+        CHECK(ergo_actor_send(atomic_load(&slots[i].cur), (void *)(intptr_t)C_DIE) == ERGO_SEND_OK);
+    }
+}
+
+static void fate_end(Slot *slots, uint32_t n) {
+    CHECK(ergo_actor_exit_of(fate_slow, NULL, NULL) == ERGO_EXIT_HALTED);
+    ergo_sup_release(fate_sup);
+    for (uint32_t i = 0; i < n; i++) {
+        slot_free(&slots[i]);
+    }
+    free(slots);
+    ergo_actor_release(fate_slow);
+    ErgoActor *ls[3] = {fate_gate, fate_entered, fate_starts_latch};
+    for (int i = 0; i < 3; i++) {
+        ergo_actor_stop(ls[i]);
+        (void)ergo_actor_wait(ls[i], NULL);
+        ergo_actor_release(ls[i]);
+    }
+}
+
+/* A: the supervisor stops the slow child while more children end than its
+   old mailbox held (1024): each ended child is restarted exactly once. */
+static void fate_a_main(void *det) {
+    enum { N = 1100 };
+    atomic_store(&fate_done, 0);
+    ErgoFiber *watch = det != NULL ? ergo_spawn(fate_watch, NULL) : NULL;
+    static uint64_t ids[N];
+    Slot *slots = fate_begin("phase A (a stop while 1100 exits arrive)", N, ids);
+    ErgoFiber *stopper = ergo_spawn(fate_stopper, NULL);
+    fate_await_stopping();
+    fate_kill_all(slots, N);
+    latch_open(fate_gate);
+    (void)ergo_actor_wait(fate_starts_latch, NULL);
+    ergo_join(stopper);
+    for (uint32_t i = 0; i < N; i++) {
+        CHECK(ergo_sup_restarts_of(fate_sup, ids[i]) == 1u);
+    }
+    CHECK(ergo_sup_shutdown(fate_sup) == 0u);
+    fate_end(slots, N);
+    atomic_store(&fate_done, 1);
+    if (watch != NULL) {
+        ergo_join(watch);
+    }
+}
+
+/* B: a sibling's crash while the slow child stops is restarted before the
+   slow child ends. */
+static void fate_b_main(void *det) {
+    atomic_store(&fate_done, 0);
+    ErgoFiber *watch = det != NULL ? ergo_spawn(fate_watch, NULL) : NULL;
+    uint64_t ids[1];
+    Slot *slots = fate_begin("phase B (a sibling's restart while a child stops)", 1u, ids);
+    ErgoFiber *stopper = ergo_spawn(fate_stopper, NULL);
+    fate_await_stopping();
+    fate_kill_all(slots, 1u);
+    (void)ergo_actor_wait(fate_starts_latch, NULL);
+    CHECK(ergo_actor_exit_of(fate_slow, NULL, NULL) == ERGO_EXIT_NONE);
+    latch_open(fate_gate);
+    ergo_join(stopper);
+    CHECK(ergo_sup_restarts_of(fate_sup, ids[0]) == 1u);
+    CHECK(ergo_sup_shutdown(fate_sup) == 0u);
+    fate_end(slots, 1u);
+    atomic_store(&fate_done, 1);
+    if (watch != NULL) {
+        ergo_join(watch);
+    }
+}
+
+/* C: a child that ended before its monitor is restarted once. */
+static void fate_c_main(void *det) {
+    atomic_store(&fate_done, 0);
+    atomic_store(&fate_stage, "phase C (a child ended before its monitor)");
+    ErgoFiber *watch = det != NULL ? ergo_spawn(fate_watch, NULL) : NULL;
+    atomic_store(&fate_starts, 0);
+    atomic_store(&fate_target, 2);
+    fate_starts_latch = latch();
+    ErgoSupPolicy p = {.strategy = ERGO_ONE_FOR_ONE, .max = 3u, .period_ns = 60000000000ull};
+    fate_sup = ergo_sup_start(&p);
+    Slot slot;
+    memset(&slot, 0, sizeof slot);
+    uint64_t id;
+    CHECK(ergo_sup_add(fate_sup, "dead", ERGO_PERMANENT, dead_start, &slot, &id) == ERGO_SEND_OK);
+    (void)ergo_actor_wait(fate_starts_latch, NULL);
+    CHECK(ergo_sup_restarts_of(fate_sup, id) == 1u);
+    CHECK(ergo_sup_shutdown(fate_sup) == 0u);
+    ergo_sup_release(fate_sup);
+    slot_free(&slot);
+    ergo_actor_stop(fate_starts_latch);
+    (void)ergo_actor_wait(fate_starts_latch, NULL);
+    ergo_actor_release(fate_starts_latch);
+    atomic_store(&fate_done, 1);
+    if (watch != NULL) {
+        ergo_join(watch);
+    }
+}
+
+/* D: a shutdown stops the slow child (the last started) first while the
+   others' exits arrive, more than the old mailbox held; it ends. */
+static void fate_d_main(void *det) {
+    enum { N = 1100 };
+    atomic_store(&fate_done, 0);
+    ErgoFiber *watch = det != NULL ? ergo_spawn(fate_watch, NULL) : NULL;
+    static uint64_t ids[N];
+    Slot *slots = fate_begin("phase D (a shutdown while 1100 exits arrive)", N, ids);
+    atomic_store(&fate_shut, 99u);
+    ErgoFiber *shutter = ergo_spawn(fate_shutter, NULL);
+    fate_await_stopping();
+    fate_kill_all(slots, N);
+    latch_open(fate_gate);
+    ergo_join(shutter);
+    CHECK(atomic_load(&fate_shut) == 0u);
+    for (uint32_t i = 0; i < N; i++) {
+        CHECK(ergo_actor_exit_of(atomic_load(&slots[i].cur), NULL, NULL) != ERGO_EXIT_NONE);
+    }
+    fate_end(slots, N);
+    atomic_store(&fate_done, 1);
+    if (watch != NULL) {
+        ergo_join(watch);
+    }
+}
+
+static void test_sup_exit_and_stop(void) {
+    ErgoFiberFn phases[4] = {fate_a_main, fate_b_main, fate_c_main, fate_d_main};
+    for (int k = 0; k < 4; k++) {
+        for (uint64_t seed = 1; seed <= 4u; seed++) {
+            ErgoSchedConfig c = det(seed);
+            CHECK(ergo_sched_run(&c, phases[k], (void *)1, NULL) == 0);
+        }
+        ErgoSchedConfig c = config(4u);
+        for (int i = 0; i < 3; i++) {
+            CHECK(ergo_sched_run(&c, phases[k], NULL, NULL) == 0);
+        }
+    }
+    check_drained("supervisor exits and stops");
+}
+
 void surface_tests(void) {
     test_fair();
     printf("actor_test: the bounded mailbox serves its waiting senders in order\n");
@@ -1143,6 +1412,8 @@ void surface_tests(void) {
     printf("actor_test: supervision restarts, gives up, and a fresh state's defect is a crash\n");
     test_supervisors();
     printf("actor_test: supervisors: strategies, intensity, backoff, a shutdown while children start\n");
+    test_sup_exit_and_stop();
+    printf("actor_test: a supervisor takes every exit once and no stop holds up a restart\n");
     test_children();
     printf("actor_test: an entry's children stop last first, before its next entry; a child's defect ends its parent\n");
 #ifdef ERGO_TSAN
