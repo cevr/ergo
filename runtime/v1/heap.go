@@ -52,11 +52,12 @@ func heapFloor(getenv func(string) string) bool {
 	return true
 }
 
-// releaseHeapFloor gives the heap floor's ballast back: the pacer runs it
-// (rt.OwnPace) once a program's main has set its own percent, so the
-// collector's goal is Go's own, as with GOGC in the environment. It is
-// idempotent.
+// releaseHeapFloor gives the heap floor's ballast back and retires any
+// active pacer loop: the pacer runs it (rt.OwnPace) once a program's main
+// has set its own percent, so the collector's goal and pace are Go's own,
+// as with GOGC in the environment. It is idempotent.
 func releaseHeapFloor() {
+	rt.StopPace()
 	ballastMu.Lock()
 	defer ballastMu.Unlock()
 	ballast = nil

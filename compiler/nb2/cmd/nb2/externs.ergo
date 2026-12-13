@@ -1,0 +1,186 @@
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/fromcheck
+import compiler/objfmt
+import filepath
+import fs
+import io
+import option
+import os
+import strings
+
+// externs is nb2 externs STD: every row of STD/native.externs (the shape
+// nativert.ParseRows reads, docs/specs/native-backend/std-externs.md) held
+// to what the native route can resolve. A c row names a symbol the
+// prebuilt linux/amd64 runtime (nativert.PrebuiltLinuxAmd64) defines; an
+// Ergo row names a function, or the type of an Ergo-bodied extern, that
+// the standard package it names declares. A t row names a runtime type
+// kind, which is no symbol and no function (fromcheck lowers it by kind).
+// One line per row that resolves to neither, exit 1 when one does, so a
+// row never names a symbol no object defines before the native route
+// reads it.
+func externs(args []string) fails os.Exit needs fs.Files | io.Stdout {
+	if args.Len() != 1 {
+		return os.Exit{Code: 2, Message: "usage: nb2 externs STD"}
+	}
+	let stdDir = args[0]
+	let text = fs.Files.ReadFile(filepath.Join([]string{stdDir, "native.externs"})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2 externs: cannot read \(stdDir)/native.externs"}
+	}
+	let rows = fromcheck.Rows(text) catch {
+	case fromcheck.Refused as r:
+		return os.Exit{Code: 1, Message: "nb2 externs: " + r.Why}
+	}
+	let mut pkgs = []string{}
+	let mut seen = Map[string, bool]{}
+	for r in rows {
+		if r.Kind == "" && r.Extern.Symbol == "" && seen.Get(r.Package) == option.None {
+			seen[r.Package] = true
+			pkgs = pkgs.Append(r.Package)
+		}
+	}
+	let gaps = externGaps(rows, externTargets{Symbols: try prebuiltSymbols(), Packages: externTexts(stdDir, pkgs)})
+	for g in gaps {
+		io.Stdout.Println("nb2 externs: " + g)
+	}
+	if gaps.Len() > 0 {
+		return os.Exit{Code: 1, Message: ""}
+	}
+}
+
+// externTargets is what a native.externs row may resolve to: the symbols
+// the prebuilt runtime defines, and the Ergo text of each standard package
+// an Ergo row names.
+type externTargets { Symbols Map[string, bool], Packages Map[string, string] }
+
+// externGaps are the rows of rows whose target neither set holds, one line
+// each: a c row whose symbol the prebuilt runtime does not define, an Ergo
+// row whose package text declares no such function or type. A t row names
+// a runtime type kind, no symbol and no function, and is no gap.
+func externGaps(rows []nativert.Row, targets externTargets) []string {
+	let mut out = []string{}
+	for r in rows {
+		if r.Kind != "" {
+			continue
+		}
+		if r.Extern.Symbol != "" {
+			if targets.Symbols.Get(r.Extern.Symbol) == option.None {
+				out = out.Append("c row \(r.Extern.Path).\(r.Extern.Name): symbol \(r.Extern.Symbol) is not defined in the prebuilt runtime")
+			}
+			continue
+		}
+		let mut text = ""
+		match targets.Packages.Get(r.Package) {
+		case option.Some[string] as t:
+			text = t.Value
+		case option.None:
+		}
+		if !externDeclares(text, r.Function) {
+			out = out.Append("Ergo row \(r.Extern.Path).\(r.Extern.Name): package \(r.Package) declares no function or type \(r.Function)")
+		}
+	}
+	out
+}
+
+// externDeclares is whether Ergo source text declares name as a function
+// or a type, the two shapes an Ergo row takes (a function's body, or the
+// type of an extern go type its package declares).
+func externDeclares(text string, name string) bool {
+	for line in strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "func "+name+"(") || strings.HasPrefix(line, "func "+name+"[") {
+			return true
+		}
+		if strings.HasPrefix(line, "type "+name+" ") || strings.HasPrefix(line, "type "+name+"{") || strings.HasPrefix(line, "type "+name+"[") {
+			return true
+		}
+	}
+	false
+}
+
+// prebuiltSymbols is every name the prebuilt linux/amd64 runtime defines: a
+// c row of a native.externs table must name one. A prebuilt object that
+// does not decode is named, never skipped: skipping it would hide the
+// symbols it defines.
+func prebuiltSymbols() Map[string, bool] fails os.Exit {
+	let mut out = Map[string, bool]{}
+	for i, obj in nativert.PrebuiltLinuxAmd64() {
+		let d = objfmt.DecodeELF64(obj) catch {
+		case objfmt.DecodeError as e:
+			return os.Exit{Code: 1, Message: "nb2 externs: prebuilt object \(i): \(e.Format): \(e.Reason) at \(e.Offset)"}
+		}
+		for j, name in d.SymNames {
+			// SHN_UNDEF (0) is a name the object needs, not one it defines.
+			if j > 0 && name != "" && d.SymShndx[j] != uint32(0) {
+				out[name] = true
+			}
+		}
+	}
+	out
+}
+
+// externTexts is each standard package's Ergo text: the files
+// driver.SourcesOf admits, as the check reads a package. A package no
+// folder holds reads as empty, so its rows are gaps.
+func externTexts(stdDir string, pkgs []string) Map[string, string] needs fs.Files {
+	let mut out = Map[string, string]{}
+	for pkg in pkgs {
+		let mut text = ""
+		for f in driver.SourcesOf(filepath.Join([]string{stdDir, pkg})) {
+			let part = fs.Files.ReadFile(f) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				""
+			}
+			text = text + part + "\n"
+		}
+		out[pkg] = text
+	}
+	out
+}
+
+// NativeExternGapsReportOnlyMissingTargets: externGaps reports exactly the
+// native.externs rows whose target neither the prebuilt runtime's symbols
+// nor an Ergo package's declarations hold. The drawn table always names one
+// c symbol the set holds and one it does not, one Ergo function its package
+// declares and one it does not, an acquire row whose package declares its
+// type, and a t row; the seed names them.
+//
+// Kills mutant 'native-externs-ergo-row-accepted' (an Ergo row is always
+// resolved, whether or not its package declares it).
+law NativeExternGapsReportOnlyMissingTargets(seed int) {
+	assert egReport(seed) == ""
+	true
+}
+
+// egReport draws the law's table and compares externGaps's rows with the
+// two the drawn sets do not hold.
+func egReport(seed int) string {
+	let tag = "\(((seed*1103515245 + 12345) & 0x7fffffff))"
+	let present = "ergo_present_" + tag
+	let table = strings.Join([]string{
+		"x.CPresent\tc\t" + present + "\tstring\t",
+		"x.CMissing\tc\tergo_missing_" + tag + "\tstring\t",
+		"x.EPresent\tp" + tag + "\tpresent" + tag,
+		"x.EMissing\tp" + tag + "\tmissing" + tag,
+		"x.HeldRow\tq" + tag + "\tHeld\tacquire ergo_release",
+		"x.Handle\tt\tcell",
+	}, "\n")
+	let rows = nativert.ParseRows(table) catch {
+	case nativert.MalformedRow as m:
+		return "seed \(seed): table malformed at line \(m.Line): \(m.Why)\n\(table)"
+	}
+	let mut syms = Map[string, bool]{}
+	syms[present] = true
+	let mut pkgs = Map[string, string]{}
+	pkgs["p"+tag] = "func present" + tag + "() {\n}\n"
+	pkgs["q"+tag] = "type Held {\n}\n"
+	let want = []string{
+		"c row x.CMissing: symbol ergo_missing_" + tag + " is not defined in the prebuilt runtime",
+		"Ergo row x.EMissing: package p" + tag + " declares no function or type missing" + tag,
+	}
+	let got = externGaps(rows, externTargets{Symbols: syms, Packages: pkgs})
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		return "seed \(seed): gaps [\(strings.Join(got, " | "))], want [\(strings.Join(want, " | "))]\n--- table ---\n\(table)"
+	}
+	""
+}

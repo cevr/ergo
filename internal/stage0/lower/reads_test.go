@@ -273,12 +273,12 @@ func main() needs Console | go.Foreign {
 }
 `
 
-// TestReadsCallTakesNoCopy is LF1's promised form (LAWFFI; interop.md,
-// Foreign facts 6): a live slice that a Go function only reads (a checked
-// `reads` fact) goes to Go with no copy in the run build, as a parameter,
-// a field or a local read after the call; the test build copies each and
-// compares it after the call, one v1.GoReadsCheck per site. The lowered
-// text is the check because the absence of the copy is the promise.
+// TestReadsCallTakesNoCopy is LF1's promised form (LAWFFI; interop.md, Foreign facts 6):
+// a live slice that a Go function only reads (a checked `reads` fact) goes
+// to Go with no copy in the run build, as a parameter, a field or a local
+// read after the call; the test build copies each and compares it after the
+// call, one v1.GoReadsCheck per site. The lowered text is the check because
+// the absence of the copy is the promise.
 //
 // Mutants it alone catches: ffi-reads-off (the run build copies a reads
 // operand) and ffi-reads-guard-off (the test build copies and compares

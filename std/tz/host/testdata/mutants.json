@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std tz/host, each killed by the law beside the native bodies it changes.",
+  "mutants": [
+    {
+      "name": "tz-host-host-reads-zone-name-with-dotdot-is-read",
+      "origin": "wf10 STD-TZ-HOST-READS-THE-ZONE-WITH-ERGO-ROWS r1",
+      "file": "std/tz/host/native.ergo",
+      "decl": "insidePath",
+      "from": "\t\tif elem == \"\" || elem == \".\" || elem == \"..\" {\n",
+      "to": "\t\tif elem == \"\" || elem == \".\" {\n",
+      "rule": "A zone name with a \"..\" element is refused without a read: Go's fs.ValidPath holds the name inside the zone directory, and a zone directory resolves such a name to a file it holds (/usr/share/zoneinfo/../zoneinfo/UTC).",
+      "killers": [
+        "std/tz/host:law:hostRows.HostZoneRowsAgreeWithGo"
+      ]
+    }
+  ]
+}

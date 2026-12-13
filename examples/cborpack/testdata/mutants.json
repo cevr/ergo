@@ -75,6 +75,17 @@
       "rule": "FloatHeadIsFloat64: Float writes all 64 IEEE 754 bits from std math.Float64bits unshifted.",
       "anchor": {"tests": ["examples/cborpack/cbor:law:FloatHeadIsFloat64"]},
       "killers": ["examples/cborpack/cbor:law:FloatHeadIsFloat64"]
+    },
+    {
+      "name": "cborpack-encode-drops-hint",
+      "origin": "wf10 EXAMPLES-ALLOC-COUNTS-USE-STD-TESTING-NOT-GO",
+      "file": "examples/cborpack/cbor/cbor.ergo",
+      "decl": "Encode",
+      "from": "\tlet hint = strings.Hint[item, T]()\n",
+      "to": "\tlet hint = -1\n",
+      "rule": "ReceiptAllocations: Encode passes strings.Hint[item, T]() to Borrow and Give so a 58 KB payload borrows a 64 KiB buffer instead of regrowing from 1 KiB on every call.",
+      "anchor": {"tests": ["examples/cborpack/cmd/cborpack:ReceiptAllocations"]},
+      "killers": ["examples/cborpack/cmd/cborpack:ReceiptAllocations"]
     }
   ]
 }

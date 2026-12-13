@@ -8,6 +8,15 @@
 #include "ergo_os.h"
 
 #if defined(ERGO_FREESTANDING)
+#if defined(__APPLE__)
+#include <fcntl.h>
+#include <sched.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+#endif
 #include "ergo_sysno.h"
 #else
 #include <fcntl.h>
@@ -105,7 +114,9 @@ const char *ergo_os_env_n(const uint8_t *name, int64_t n) {
 }
 
 const char *ergo_os_env(const char *name) {
-#if !defined(ERGO_FREESTANDING)
+#if !defined(ERGO_FREESTANDING) || defined(__APPLE__)
+    /* Darwin freestanding still links libSystem, so getenv is there;
+       before ergo_rt_init it is the environment reader. */
     if (g_envp == NULL) {
         return getenv(name);
     }
@@ -122,6 +133,11 @@ const char *ergo_os_env(const char *name) {
 /* ---- Freestanding ---- */
 
 enum {
+#if !defined(__APPLE__)
+    /* Linux values the raw-call arm below makes; on Darwin the
+       libSystem headers already macro-define MADV_DONTNEED,
+       CLOCK_MONOTONIC, SIGABRT and F_SETFL, so constants of those
+       names would not compile there. */
     ARCH_SET_FS = 0x1002,
     FUTEX_WAIT_SHARED = 0,
     PROT_RW = 0x3,
@@ -132,6 +148,7 @@ enum {
     CLOCK_MONOTONIC = 1,
     SIGABRT = 6,
     F_SETFL = 4,
+#endif
     O_NONBLOCK_ = 04000,
     O_CLOEXEC_ = 02000000,
     /* A worker's own stack: the scheduler's loop and its system calls;
@@ -149,6 +166,46 @@ enum { NR_FCNTL = 72 };
 enum { NR_FCNTL = 25 };
 #endif
 
+#if defined(__APPLE__)
+/* The thread block on Darwin: macOS owns TPIDR_EL0, so no program sets
+   the thread pointer. The block is the pooled one ergo_tb_slow takes,
+   named by the thread-local ergo_tb_cur (ergo_os.h's Apple arm) and
+   given back by a pthread key destructor at the thread's end, as in
+   the hosted arm below. */
+_Thread_local ErgoThreadBlock *ergo_tb_cur;
+
+static pthread_key_t g_tb_key;
+static pthread_once_t g_tb_once = PTHREAD_ONCE_INIT;
+
+static void tb_gone(void *p) {
+    ergo_tb_cur = NULL;
+    ergo_tb_give((ErgoThreadBlock *)p);
+}
+
+static void tb_once(void) {
+    (void)pthread_key_create(&g_tb_key, tb_gone);
+}
+
+ErgoThreadBlock *ergo_tb_slow(void) {
+    pthread_once(&g_tb_once, tb_once);
+    ErgoThreadBlock *b = ergo_tb_take();
+    if (b == NULL) {
+        abort();
+    }
+    ergo_tb_cur = b;
+    (void)pthread_setspecific(g_tb_key, b);
+    return b;
+}
+
+void ergo_rt_init(int argc, char **argv, char **envp) {
+    g_argc = argc;
+    g_argv = argv;
+    g_envp = envp;
+    if (ergo_tb_cur == NULL) {
+        (void)ergo_tb_slow();
+    }
+}
+#else
 static ErgoThreadBlock g_tb0 __attribute__((aligned(64)));
 
 void ergo_rt_init(int argc, char **argv, char **envp) {
@@ -165,6 +222,7 @@ void ergo_rt_init(int argc, char **argv, char **envp) {
     __asm__ __volatile__("msr tpidr_el0, %0" ::"r"(&g_tb0) : "memory");
 #endif
 }
+#endif /* __APPLE__ */
 
 void ergo_lock_slow(ErgoLock *l) {
     uint32_t c = atomic_exchange_explicit(&l->w, 2u, memory_order_acquire);
@@ -179,6 +237,7 @@ void ergo_unlock_slow(ErgoLock *l) {
     (void)ergo_sys_futex_wake(&l->w, 1u);
 }
 
+#if !defined(__APPLE__)
 /* clone(2) on a new stack: the child pops fn and its argument, calls
    fn(arg) with a zero frame pointer, then exits the thread (not the
    group). The parent returns the tid or a negated errno. Arguments: amd64
@@ -235,7 +294,29 @@ __asm__(
     "1:\tret\n"
     ".size ergo_clone_thread, .-ergo_clone_thread\n");
 #endif
+#endif /* !__APPLE__: clone is Linux's */
 
+#if defined(__APPLE__)
+static void *thread_entry(void *p) {
+    ErgoThread *t = (ErgoThread *)p;
+    t->fn(t->arg);
+    return NULL;
+}
+
+int ergo_thread_start(ErgoThread *t, void (*fn)(void *), void *arg) {
+    /* Its block is taken lazily at its first ergo_tb (ergo_tb_slow) and
+       given back by the key destructor, as in the hosted arm. */
+    t->block = NULL;
+    t->fn = fn;
+    t->arg = arg;
+    int e = pthread_create(&t->t, NULL, thread_entry, t);
+    return e == 0 ? 0 : -e;
+}
+
+void ergo_thread_join(ErgoThread *t) {
+    (void)pthread_join(t->t, NULL);
+}
+#else
 static void thread_entry(void *p) {
     ErgoThread *t = (ErgoThread *)p;
     t->fn(t->arg);
@@ -278,7 +359,49 @@ void ergo_thread_join(ErgoThread *t) {
     ergo_os_unmap(t->stack, t->stack_len);
     ergo_tb_give(t->block);
 }
+#endif /* __APPLE__ */
 
+#if defined(__APPLE__)
+uint64_t ergo_os_mono_ns(void) {
+    struct timespec ts;
+    (void)clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+
+_Noreturn void ergo_os_abort(void) {
+    (void)raise(SIGABRT);
+    ergo_sys_exit(134);
+}
+
+void ergo_os_yield(void) {
+    (void)sched_yield();
+}
+
+void *ergo_os_map(size_t len, bool noreserve) {
+    /* Darwin has no MAP_NORESERVE and no commit charge to waive. */
+    (void)noreserve;
+    return ergo_sys_mmap(len);
+}
+
+void ergo_os_unmap(void *p, size_t len) {
+    (void)ergo_sys_munmap(p, len);
+}
+
+void ergo_os_drop_pages(void *p, size_t len) {
+    (void)madvise(p, len, MADV_DONTNEED);
+}
+
+uint32_t ergo_os_cpus(void) {
+    long c = sysconf(_SC_NPROCESSORS_ONLN);
+    return c > 0 ? (uint32_t)c : 1u;
+}
+
+bool ergo_os_pin(uint32_t i) {
+    /* macOS has no hard CPU affinity (sched.c refuses pinning here). */
+    (void)i;
+    return false;
+}
+#else
 uint64_t ergo_os_mono_ns(void) {
     int64_t ts[2] = {0, 0};
     (void)ergo_sys_call6(ERGO_NR_CLOCK_GETTIME, CLOCK_MONOTONIC, (int64_t)(uintptr_t)ts, 0, 0, 0, 0);
@@ -351,6 +474,7 @@ bool ergo_os_pin(uint32_t i) {
     }
     return false;
 }
+#endif /* __APPLE__ */
 
 int64_t ergo_os_open_read(const char *path) {
     return ergo_sys_open(path, O_CLOEXEC_, 0u);
@@ -368,6 +492,20 @@ int64_t ergo_os_close(int32_t fd) {
     return ergo_sys_close(fd);
 }
 
+#if defined(__APPLE__)
+int64_t ergo_os_pipe(int32_t fds[2]) {
+    int p[2];
+    if (pipe(p) != 0) {
+        return -(int64_t)errno;
+    }
+    (void)fcntl(p[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(p[1], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(p[1], F_SETFL, O_NONBLOCK);
+    fds[0] = p[0];
+    fds[1] = p[1];
+    return 0;
+}
+#else
 int64_t ergo_os_pipe(int32_t fds[2]) {
     int64_t r = ergo_sys_call6(ERGO_NR_PIPE2, (int64_t)(uintptr_t)fds, O_CLOEXEC_, 0, 0, 0, 0);
     if (r < 0) {
@@ -375,6 +513,9 @@ int64_t ergo_os_pipe(int32_t fds[2]) {
     }
     return ergo_sys_call6(NR_FCNTL, fds[1], F_SETFL, O_NONBLOCK_, 0, 0, 0);
 }
+#endif /* __APPLE__ */
+
+#if defined(__linux__)
 
 int64_t ergo_os_eventfd(uint32_t init, int32_t flags) {
     return ergo_sys_call6(ERGO_NR_EVENTFD2, init, flags, 0, 0, 0, 0);
@@ -405,6 +546,7 @@ int64_t ergo_os_uring_register(int32_t fd, uint32_t op, void *arg, uint32_t n) {
 void *ergo_os_map_fd(size_t len, int32_t fd, int64_t off) {
     return map_result(ergo_sys_call6(ERGO_NR_MMAP, 0, (int64_t)len, PROT_RW, MAP_SHARED_POPULATE, fd, off));
 }
+#endif /* __linux__: eventfd, ppoll and io_uring have no Darwin form here */
 
 #else
 

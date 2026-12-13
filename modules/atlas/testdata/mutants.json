@@ -4945,8 +4945,8 @@
       "name": "atlas-kernel-worker-unlisted-call-leaves",
       "origin": "ATLAS-KERNEL-WORKER-SPEAKS-FRAMES",
       "file": "modules/atlas/kernel/worker/step.ergo",
-      "from": "\t\t\tif !slices.Contains(tools, c.Name) && !(c.Name == SearchCall() && tools.Len() > 0) {\n",
-      "to": "\t\t\tif false && !slices.Contains(tools, c.Name) && !(c.Name == SearchCall() && tools.Len() > 0) {\n",
+      "from": "\t\t\tif !slices.Contains(tools, c.Name) && !(c.Name == searchCall() && tools.Len() > 0) {\n",
+      "to": "\t\t\tif false && !slices.Contains(tools, c.Name) && !(c.Name == searchCall() && tools.Len() > 0) {\n",
       "rule": "A call to a tool the cell's listing lacks never leaves as a call frame.",
       "anchor": {
         "tests": [
@@ -5530,11 +5530,11 @@
       "rule": "A snapshot writes each kept value's text as the VM gave it: the worker builds no json.Value tree of a stored global on its way out.",
       "anchor": {
         "tests": [
-          "modules/atlas/kernel/worker:law:SnapshotFrameAllocationsDoNotScaleWithValueMembers"
+          "modules/atlas/kernel/worker:law:snapshotFrameAllocs.SnapshotFrameAllocationsDoNotScaleWithValueMembers"
         ]
       },
       "killers": [
-        "modules/atlas/kernel/worker:law:SnapshotFrameAllocationsDoNotScaleWithValueMembers"
+        "modules/atlas/kernel/worker:law:snapshotFrameAllocs.SnapshotFrameAllocationsDoNotScaleWithValueMembers"
       ]
     },
     {
@@ -5544,8 +5544,14 @@
       "from": "    o->ok = e.enc(-1, 0) && !e.too_large();\n",
       "to": "    o->ok = e.enc(-1, 0) && !e.too_large();\n    if (o->ok) {\n        JsonVal tree;\n        JsonParser(o->out->substr(e.start)).parse(tree);\n        o->out->resize(e.start);\n        *o->out += dump_json(tree);\n    }\n",
       "rule": "The shim writes each binding's encoding as text once, into the answer: it builds no JsonVal tree of a global.",
-      "killers": [],
-      "gap": "go-tree: internal/experimental/kernelprobe/native/luau_c/luau_c.cpp; goes with the Go"
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerSnapshotBuildsNoTree"
+      ]
     },
     {
       "name": "atlas-kernel-cell-calls-have-no-limit",
@@ -5685,11 +5691,11 @@
       "rule": "A restore hands each binding's value to the shim as the text it came in, never built as a json.Value tree and written back.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerRestoreBuildsNoTree"
+          "modules/atlas/kernel/luauvm:law:RestoreValueTextAllocationsDoNotScaleWithValueMembers"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerRestoreBuildsNoTree"
+        "modules/atlas/kernel/luauvm:law:RestoreValueTextAllocationsDoNotScaleWithValueMembers"
       ]
     },
     {
@@ -5728,8 +5734,8 @@
       "name": "atlas-kernel-withheld-reason-not-told",
       "origin": "ATLAS-KERNEL-CELL-SEES-ITS-TOOL-LISTING",
       "file": "modules/atlas/kernel/worker/step.ergo",
-      "from": "\t\tif w.ID == id {\n\t\t\twords = ToolPath(id)",
-      "to": "\t\tif false {\n\t\t\twords = ToolPath(id)",
+      "from": "\t\tif w.ID == id {\n\t\t\twords = toolPath(id)",
+      "to": "\t\tif false {\n\t\t\twords = toolPath(id)",
       "rule": "A call of a tool the cell's agent is denied fails with the reason its rules give, in Bun's words.",
       "anchor": {
         "tests": [
@@ -5744,8 +5750,8 @@
       "name": "atlas-kernel-listing-names-a-withheld-tool",
       "origin": "ATLAS-KERNEL-CELL-SEES-ITS-TOOL-LISTING",
       "file": "modules/atlas/kernel/worker/step.ergo",
-      "from": "\tfor t in listing {\n\t\tpaths = paths.Append(ToolPath(t))\n\t}\n",
-      "to": "\tfor t in listing {\n\t\tpaths = paths.Append(ToolPath(t))\n\t}\n\tfor h in withheld {\n\t\tpaths = paths.Append(ToolPath(h.ID))\n\t}\n",
+      "from": "\tfor t in listing {\n\t\tpaths = paths.Append(toolPath(t))\n\t}\n",
+      "to": "\tfor t in listing {\n\t\tpaths = paths.Append(toolPath(t))\n\t}\n\tfor h in withheld {\n\t\tpaths = paths.Append(toolPath(h.ID))\n\t}\n",
       "rule": "The tools a refused call names are the cell's listing only: a withheld tool is never named among them.",
       "anchor": {
         "tests": [
@@ -5792,7 +5798,7 @@
       "name": "atlas-kernel-docs-search-is-refused",
       "origin": "ATLAS-KERNEL-CELL-SEES-ITS-TOOL-LISTING",
       "file": "modules/atlas/kernel/worker/step.ergo",
-      "from": "\t\t\tif !slices.Contains(tools, c.Name) && !(c.Name == SearchCall() && tools.Len() > 0) {\n",
+      "from": "\t\t\tif !slices.Contains(tools, c.Name) && !(c.Name == searchCall() && tools.Len() > 0) {\n",
       "to": "\t\t\tif !slices.Contains(tools, c.Name) {\n",
       "rule": "tools.docs.search leaves as the call docs.search when the cell has a listing, and the cell reads the host's answer.",
       "anchor": {
@@ -6357,11 +6363,11 @@
       "rule": "ReadHost reads a restore frame's values as their texts, never decoding the frame as a json.Value tree.",
       "anchor": {
         "tests": [
-          "modules/atlas/kernel/worker:law:RestoreFrameAllocationsDoNotScaleWithValueMembers"
+          "modules/atlas/kernel/worker:law:restoreFrameAllocs.RestoreFrameAllocationsDoNotScaleWithValueMembers"
         ]
       },
       "killers": [
-        "modules/atlas/kernel/worker:law:RestoreFrameAllocationsDoNotScaleWithValueMembers"
+        "modules/atlas/kernel/worker:law:restoreFrameAllocs.RestoreFrameAllocationsDoNotScaleWithValueMembers"
       ]
     },
     {

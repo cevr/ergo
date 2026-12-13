@@ -42,6 +42,25 @@ func TestFolderHandle() TestDirectory needs TestAmbient { TestAmbient.folder() }
 // ergo:alias TestFolder
 func TestFolder() string needs TestAmbient { TestFolderHandle().Name() }
 
+// TestSource is the source the test runner named for this run, the
+// package folder or file ergo test was given (the value of its --source),
+// or "" when it named none. It gives out that one fact, never the
+// process's arguments.
+func TestSource() string needs TestAmbient { sourceOf(hostArgs()) }
+
+// sourceOf is the value of --source among args, "" when there is none.
+func sourceOf(args []string) string {
+	for i, a in args {
+		if a == "--source" && i+1 < args.Len() {
+			return args[i+1]
+		}
+		if a.Len() > 9 && a[0:9] == "--source=" {
+			return a[9:a.Len()]
+		}
+	}
+	""
+}
+
 // Exit is the failure that ends main with status Code. When it is main's
 // only reason, the entry writes Message and a line feed to standard error,
 // verbatim (nothing when Message is empty), and exits with Code; Code is

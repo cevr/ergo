@@ -42,6 +42,26 @@ extern go github.com/cevr/ergo/runtime/v1.TzdataRelease func Release() string
 // when the copy has no such zone: tz.FromTZif reads them.
 extern go github.com/cevr/ergo/runtime/v1.TzdataZone func TZif(name string) string
 
+// LawDrawsAreIanas: the draws std tz's laws read (std/tz/draw.ergo, whose
+// TzLawNames and TzLawZone rows name this package's names and tzif) are
+// std's copy: the two name lists are equal, and for a drawn name the two
+// bodies give the same TZif bytes. Both rows name one function each, so
+// holding those to the Go bindings holds tz's draws to the copy.
+law LawDrawsAreIanas(pick uint8) {
+	let copy = Names()
+	let drawn = names()
+	if copy.Len() == 0 || copy.Len() != drawn.Len() {
+		return false
+	}
+	for i in 0..copy.Len() {
+		if copy[i] != drawn[i] {
+			return false
+		}
+	}
+	let name = copy[int(pick)%copy.Len()]
+	TZif(name) == tzif(name)
+}
+
 // EveryNameLoads: each name of Names loads, by that name, and the copy's
 // release is named.
 law EveryNameLoads(i int) {

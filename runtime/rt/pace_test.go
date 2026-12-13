@@ -215,6 +215,48 @@ func TestPaceFollowsTheCycles(t *testing.T) {
 	}
 }
 
+// TestStopPaceReleasesTheFloor: Pace starts the pacer's finalizer loop,
+// and StopPace — what runtime/v1's heap floor release runs when a program
+// takes its own GC percent — retires it: after the stop and a collection
+// Go's own pace is back, so the heap goal is under the floor the release
+// gives up. It is a Go test because the law is Go's collector state: the
+// percent debug.SetGCPercent reads and the runtime's finalizer queue, which
+// an Ergo program has no handle on.
+//
+// Mutant it kills (runtime/rt/testdata/mutants.json):
+// pace-release-stops-active (the release leaves the pacer's percent in
+// force).
+func TestStopPaceReleasesTheFloor(t *testing.T) {
+	if v, ok := os.LookupEnv("GOGC"); ok {
+		os.Unsetenv("GOGC")
+		defer os.Setenv("GOGC", v)
+	}
+	old := gcPercent(basePercent)
+	defer gcPercent(old)
+	// Pace reads the live heap of the last cycle: collect first, so this
+	// process's small live heap gives a percent above Go's own.
+	runtime.GC()
+	Pace()
+	defer StopPace()
+	p := activePacer.Load()
+	if p == nil {
+		t.Fatal("Pace started no pacer")
+	}
+	if got := p.set.Load(); got <= basePercent {
+		t.Fatalf("the pacer set the percent %d, want above %d for this process's small live heap", got, basePercent)
+	}
+	StopPace()
+	if activePacer.Load() != nil {
+		t.Fatal("StopPace left the pacer in place")
+	}
+	runtime.GC()
+	goal := []metrics.Sample{{Name: "/gc/heap/goal:bytes"}}
+	metrics.Read(goal)
+	if got := goal[0].Value.Uint64(); got >= 16<<20 {
+		t.Fatalf("heap goal after the release and a collection: %d bytes, want under 16 MiB", got)
+	}
+}
+
 // TestPaceReadsTheCgroupTree checks the limit read: the smallest
 // memory.max of the process's cgroup and its ancestors, "max" read as no
 // limit, and no limit when the files are missing.

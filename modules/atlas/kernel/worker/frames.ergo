@@ -37,10 +37,10 @@ type Event = Ready{Session string} | Replayed{Session string, Bindings []string,
 // process, no gaps), its cell, and its event.
 type Frame { Seq int, Cell string, Event Event }
 
-// SnapshotFrameAllocs is the heap allocation count of writing a stored
+// snapshotFrameAllocs is the heap allocation count of writing a stored
 // frame: its Count is the test's counter, which only the test's ambient
 // makes (testing/allocs.ergo).
-type SnapshotFrameAllocs {
+type snapshotFrameAllocs {
 	// Count is the mean number of heap allocations of one Line of f, over
 	// runs calls after one warm-up call.
 	Count(runs int, f Frame) int,
@@ -71,8 +71,8 @@ func storedFrame(seed int, members int) Frame {
 	Frame{Seq: 2, Cell: "c", Event: Stored{Bindings: []Binding{b}, Omitted: []Omission{}, Same: []string{}}}
 }
 
-// snapshotAllocHost is SnapshotFrameAllocs' provider: the test's counter.
-type snapshotAllocHost { allocs testing.AllocCounter } implements SnapshotFrameAllocs
+// snapshotAllocHost is snapshotFrameAllocs' provider: the test's counter.
+type snapshotAllocHost { allocs testing.AllocCounter } implements snapshotFrameAllocs
 
 // Count is the mean heap allocations of one Line of f.
 func Count(h snapshotAllocHost, runs int, f Frame) int {
@@ -86,7 +86,7 @@ func newSnapshotAllocHost() snapshotAllocHost needs os.TestAmbient {
 }
 
 // onSnapshotFrameAllocs runs the law with the test's allocation counter.
-let onSnapshotFrameAllocs = context needs os.TestAmbient { SnapshotFrameAllocs: newSnapshotAllocHost() }
+let onSnapshotFrameAllocs = context needs os.TestAmbient { snapshotFrameAllocs: newSnapshotAllocHost() }
 
 // ReadHost is the host frame a line spells. A restore's values are read
 // as the text they came in (restoreText), not built as trees; a restore
@@ -109,10 +109,10 @@ type frameKind { Type string }
 // restoreText is a restore frame whose bindings' values are their texts.
 type restoreText { Bindings []Binding }
 
-// RestoreFrameAllocs is the heap allocation count of reading a restore
+// restoreFrameAllocs is the heap allocation count of reading a restore
 // frame: its Count is the test's counter, which only the test's ambient
 // makes (testing/allocs.ergo).
-type RestoreFrameAllocs {
+type restoreFrameAllocs {
 	// Count is the mean number of heap allocations of one ReadHost of
 	// line, over runs calls after one warm-up call.
 	Count(runs int, line string) int,
@@ -146,8 +146,8 @@ func restoreLine(seed int, members int) string {
 	"{\"type\":\"restore\",\"bindings\":[{\"name\":\"v\",\"value\":{" + body + "}}]}"
 }
 
-// restoreAllocHost is RestoreFrameAllocs' provider: the test's counter.
-type restoreAllocHost { allocs testing.AllocCounter } implements RestoreFrameAllocs
+// restoreAllocHost is restoreFrameAllocs' provider: the test's counter.
+type restoreAllocHost { allocs testing.AllocCounter } implements restoreFrameAllocs
 
 // Count is the mean heap allocations of one ReadHost of line.
 func Count(h restoreAllocHost, runs int, line string) int {
@@ -161,7 +161,7 @@ func newRestoreAllocHost() restoreAllocHost needs os.TestAmbient {
 }
 
 // onRestoreFrameAllocs runs the law with the test's allocation counter.
-let onRestoreFrameAllocs = context needs os.TestAmbient { RestoreFrameAllocs: newRestoreAllocHost() }
+let onRestoreFrameAllocs = context needs os.TestAmbient { restoreFrameAllocs: newRestoreAllocHost() }
 
 // frameType is the type a line's frame names, or "" when the line names none.
 func frameType(line string) string {

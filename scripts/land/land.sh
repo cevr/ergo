@@ -70,9 +70,12 @@
 #   LAND_PREBUILT     run: the landing makes compiler/nativert's prebuilt runtime again
 #                     when its inputs changed; check: this host cannot, and such a
 #                     landing fails (run)
-#   LAND_NATIVE_EXTERNS the command that holds std/native.externs and std/native.laws to
-#                     what std declares (go test -run '^TestNativeExternRowsResolve$' ./std).
-#                     It runs in the candidate when the batch changes either file; none: nothing runs
+#   LAND_NATIVE_EXTERNS the command that holds each row of std/native.externs to a
+#                     symbol the prebuilt runtime defines or a function std declares
+#                     (bin/ergo run ./compiler/nb2/cmd/nb2 -- externs std, building the
+#                     candidate's bin/ergo first when it has none). It runs in the
+#                     candidate when the batch changes std/native.externs or
+#                     native.laws; none: nothing runs
 #   LAND_STD_LAW_LEDGER the command that holds the std laws' ledger lines (go test -count=1
 #                     -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib). It runs
 #                     in the candidate, and in the pre-check's trial tree when reach emitted no
@@ -152,7 +155,7 @@ setup() {
   BODIES=${LAND_BODIES:-go run ./scripts/exportgen && sh scripts/land/update-bodies.sh}
   STDSNAP=${LAND_STDSNAP:-go run ./scripts/stdlaws && go test -count=1 ./internal/stage0front -run '^TestStdSnapshotIsCurrent$' -update-std-snapshot}
   DODFLOOR=${LAND_DODFLOOR:-go run ./scripts/dodfloor -check}
-  NATIVE_EXTERNS=${LAND_NATIVE_EXTERNS:-go test -count=1 -run '^TestNativeExternRowsResolve$' ./std}
+  NATIVE_EXTERNS=${LAND_NATIVE_EXTERNS:-sh -c '[ -x bin/ergo ] || go build -o bin/ergo ./cmd/ergo; cd compiler && ../bin/ergo run ./nb2/cmd/nb2 -- externs ../std'}
   STD_LAW_LEDGER=${LAND_STD_LAW_LEDGER:-go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib}
   STD_CHECKS=${LAND_STD_CHECKS:-run}
   case $STD_CHECKS in run | after) ;; *) fail "LAND_STD_CHECKS is run or after, not $STD_CHECKS" ;; esac

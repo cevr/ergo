@@ -52,6 +52,9 @@ func equationProgram(pb mut Pb, root string, entry string) mir.Program fails Ref
 	pb.follow = true
 	pb.lazy = true
 	pb.tab = mir.NewTable()
+	pb.opsOf = Map[string, []capOp]{}
+	pb.wired = Map[string, []int]{}
+	pb.instArgs = Map[int, []int]{}
 	pb.funcs = []mir.Func{}
 	pb.keys = []string{}
 	pb.byKey = Map[string, int]{}
@@ -92,7 +95,7 @@ func equationProgram(pb mut Pb, root string, entry string) mir.Program fails Ref
 	try drain(pb)
 	let inits = try initFuncs(pb)
 	try dropUncalled(pb)
-	mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
+	finishProgram(pb, e, inits)
 }
 
 // equationFunc lowers the rewrite law fn of package pkg at targs as a

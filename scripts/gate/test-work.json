@@ -541,7 +541,6 @@
     "TestInvoicesAgree": {},
     "TestJSONCommaTestsCounted": {},
     "TestJSONFieldsAgree": {},
-    "TestJSONStreamAgrees": {},
     "TestJSONValueAgrees": {},
     "TestJoinsTakeNoCopy": {
       "body": 4,
@@ -782,8 +781,6 @@
     "TestQueuePollNoneAllocatesNothing": {},
     "TestQueuePollRuns": {},
     "TestRaceRuns": {},
-    "TestRandEffectCases": {},
-    "TestRandRuns": {},
     "TestReachLibraryExportsReached": {
       "body": 1129,
       "lower": 49,
@@ -1197,7 +1194,6 @@
     "TestTestRunnerModelPart2": {},
     "TestTestRunnerModelPart3": {},
     "TestTimeCivilMatchesGo": {},
-    "TestTimeEffectCases": {},
     "TestTimeoutAfterLowers": {},
     "TestTimeoutDeadlineIsTheProgramScheduler": {},
     "TestTopLevelLawsLeaveNoGo": {

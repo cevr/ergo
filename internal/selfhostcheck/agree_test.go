@@ -314,7 +314,8 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	if o, err := runCompiler(t, ctx, ergo, "build", "-o", bin, "./cmd/checkdump"); err != nil {
 		t.Fatalf("ergo build ./cmd/checkdump: %v\n%s", err, o)
 	}
-	parallel := runDump(t, ctx, bin, "-std", stdDir(), "-threads", strconv.Itoa(checkdumpParallelThreads), "-corpus", m)
+	limit := corpusDumpLimit(t)
+	parallel := runDumpWithLimit(t, ctx, bin, limit, "-std", stdDir(), "-threads", strconv.Itoa(checkdumpParallelThreads), "-corpus", m)
 	got := make([][]checkLine, len(cases))
 	at := -1
 	for _, l := range parallel {
@@ -343,7 +344,7 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	}
 	progGot := map[string][]checkLine{}
 	if len(targets) > 0 {
-		progGot = programLines(t, runDump(t, ctx, bin, append([]string{"-std", stdDir(), "-threads", strconv.Itoa(checkdumpParallelThreads), "-program", repoRoot()}, targets...)...))
+		progGot = programLines(t, runDumpWithLimit(t, ctx, bin, limit, append([]string{"-std", stdDir(), "-threads", strconv.Itoa(checkdumpParallelThreads), "-program", repoRoot()}, targets...)...))
 	}
 	goProg := map[string][]checkLine{}
 	if len(targets) > 0 {

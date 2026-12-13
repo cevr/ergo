@@ -133,6 +133,99 @@ func ParseCheckOptions(args []string) CheckOptions fails FlagError {
 	opts
 }
 
+// parseDiagnosticsOptions parses flags and positional paths after `ergo
+// diagnostics`: the plumbing form of check, which never rewrites a file,
+// so it takes the smaller option set --strict, --json, --fresh and --std.
+// A stage 0 flag it does not carry (--lint-config, --rules, --preset,
+// --target) is an invalid invocation naming the flag.
+func parseDiagnosticsOptions(args []string) CheckOptions fails FlagError {
+	let mut opts = CheckOptions{
+		Paths:     []string{},
+		Strict:    false,
+		Json:      false,
+		Fresh:     false,
+		Jobs:      1,
+		JobsSet:   false,
+		Seed:      1,
+		StdDir:    "",
+		SelfExe:   "",
+		EvalSteps: 0,
+		EvalBytes: 0,
+		Help:      false,
+		HelpAll:   false,
+	}
+	let mut endFlags = false
+	let mut i = 0
+	for i < args.Len() {
+		let arg = args[i]
+		if !endFlags && arg == "--" {
+			endFlags = true
+			i = i + 1
+			continue
+		}
+		if !endFlags && strings.HasPrefix(arg, "-") && arg != "-" {
+			if arg == "--help" || arg == "-h" {
+				opts.Help = true
+				i = i + 1
+				continue
+			}
+			if arg == "--help-all" {
+				opts.HelpAll = true
+				i = i + 1
+				continue
+			}
+			if arg == "--strict" {
+				opts.Strict = true
+				i = i + 1
+				continue
+			}
+			if arg == "--json" {
+				opts.Json = true
+				i = i + 1
+				continue
+			}
+			if arg == "--fresh" {
+				opts.Fresh = true
+				i = i + 1
+				continue
+			}
+			let valOpt = try consumeFlagValue(args, &i, arg, []string{"--std"})
+			match valOpt {
+			case option.Some[FlagVal] as fv:
+				opts.StdDir = fv.Value.Value
+				continue
+			case option.None:
+			}
+			let name = strings.Split(arg, "=")[0]
+			if name == "--lint-config" || name == "--rules" || name == "--preset" || name == "--target" {
+				return FlagError{Code: 2, Message: "ergo diagnostics: " + name + " is not implemented by the self-hosted diagnostics; use ergo check"}
+			}
+			return FlagError{Code: 2, Message: "ergo diagnostics: unknown option " + arg}
+		}
+		opts.Paths = opts.Paths.Append(arg)
+		i = i + 1
+	}
+	if opts.Paths.Len() > 1 {
+		return FlagError{Code: 2, Message: "ergo diagnostics: incorrect arguments; one file or folder at a time"}
+	}
+	opts
+}
+
+// diagnosticsHelp is the `ergo diagnostics --help` page: the plumbing
+// form of check an editor calls, which reports and never rewrites.
+func diagnosticsHelp() string {
+		"usage: ergo diagnostics [PATH] [--strict] [--json] [--fresh] [--std DIR]\n\n" +
+		"Print the diagnostics of one file or package on standard output, as ergo check finds them, writing nothing.\n" +
+		"Omitting PATH checks the current package or module. A DIR is a package: each finding names its file relative to the module root.\n" +
+		"Lint advice (ergo lint) follows the compiler's findings, under the module's ergo.lint.json; --strict fails policy on a warning too.\n\n" +
+		"Options:\n" +
+		"  --strict     fail policy on a warning too\n" +
+		"  --json       print the diagnostic report as JSON\n" +
+		"  --fresh      ignore cached answers\n" +
+		"  --std DIR    standard library folder override\n\n" +
+		"Exit codes: 0 policy passed; 1 failed policy or source/operational failure; 2 invalid invocation.\n"
+}
+
 // RunCheck is RunCheckWith keeping nothing on disk, on one worker.
 func RunCheck(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	RunCheckWith(args, workDir, environ, MemoryTooling("process:check"))
@@ -144,6 +237,9 @@ func RunCheck(args []string, workDir string, environ []string) int needs fs.File
 // when nothing remains, 1 when something does, 2 for an invalid
 // invocation or an unreadable tree.
 func RunCheckWith(args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	if args.Len() > 0 && args[0] == "--want" {
+		return RunCheckWant(args[1:args.Len()], workDir, environ, tooling)
+	}
 	let parsed = ParseCheckOptions(args) catch {
 	case FlagError as fe:
 		io.Stderr.Eprintln(fe.Message)
@@ -188,6 +284,164 @@ func RunCheckWith(args []string, workDir string, environ []string, tooling Tooli
 		return 0
 	}
 	1
+}
+
+// RunDiagnostics executes `ergo diagnostics`: the diagnostics check finds
+// for one file or folder, on standard output, writing nothing (it runs no
+// formatter and applies no lint fix). Text prints one finding per line, as
+// `ergo check` prints its remaining findings; --json prints the check
+// report. Exit 0 when policy passed, 1 when it failed or the source could
+// not be read, 2 for an invalid invocation.
+func RunDiagnostics(args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	let parsed = parseDiagnosticsOptions(args) catch {
+	case FlagError as fe:
+		io.Stderr.Eprintln(fe.Message)
+		return fe.Code
+	}
+	let opts = CheckOptions{..parsed, SelfExe: tooling.Self.Exe}
+	if opts.Help || opts.HelpAll {
+		io.Stdout.Print(diagnosticsHelp())
+		return 0
+	}
+	let run = RunOf(opts, tooling, workDir, environ)
+	let read = CheckRun{..run, Write: false, Select: Selection{Format: false, Lint: true, Types: true}}
+	let out = CheckAll(opts, workDir, environ, read) catch {
+	case driver.DiscoverError as de:
+		io.Stderr.Eprintln(de.Path + ": " + de.Reason)
+		return 1
+	case driver.ParseError as pe:
+		io.Stderr.Eprintln(driver.FormatParseError(pe))
+		return 1
+	case driver.CycleError as ce:
+		io.Stderr.Eprintln(driver.FormatCycle(ce))
+		return 1
+	case lintConfigFail as cf:
+		io.Stderr.Eprintln(cf.Message)
+		return 1
+	case fs.NotFound as nf:
+		io.Stderr.Eprintln(nf.Path + ": not found")
+		return 1
+	case fs.Denied as dn:
+		io.Stderr.Eprintln(dn.Path + ": permission denied")
+		return 1
+	case fs.Failed as ff:
+		io.Stderr.Eprintln(ff.Path + ": " + ff.Reason)
+		return 1
+	}
+	SaveCheckStore(run.Store)
+	if opts.Json {
+		io.Stdout.Println(formatCheckJSON(out.Report, true))
+	} else if out.Remaining.Len() == 0 {
+		let named = if opts.Paths.Len() > 0 { opts.Paths[0] } else { "." }
+		io.Stdout.Println(named + ": no diagnostics")
+	} else {
+		for r in out.Remaining {
+			io.Stdout.Println(r.Text)
+		}
+	}
+	if !out.Passed {
+		io.Stderr.Eprintln("diagnostics failed policy")
+		return 1
+	}
+	0
+}
+
+// DiagnosticsPrintsWhatCheckFinds: `ergo diagnostics --json` reports the
+// diagnostics of a module exactly as `ergo check --json` does -- the same
+// codes, files and one-based lines and columns -- the command exits 1
+// exactly when the module has one, and it never writes a file back. The
+// two agree on formatted text (check rewrites an unformatted source before
+// it reports, so its columns there are the rewritten ones); an unformatted
+// source, which check would rewrite, is left byte for byte.
+law DiagnosticsPrintsWhatCheckFinds(bad bool) {
+	let source = if bad {
+		"func Double(n int) int {\n\tlet m int = \"x\"\n\tn * m\n}\n"
+	} else {
+		"func Double(n int) int {\n\tn * 2\n}\n"
+	}
+	let (diagText, diagCode, _) = diagnosticsRun(source, true)
+	let (checkText, checkCode, _) = diagnosticsRun(source, false)
+	let diag = diagnosticsArray(diagText, "diagnostics")
+	let check = diagnosticsArray(checkText, "diagnostics")
+	let unformatted = "func Double(n int) int {\n  n * 2\n}\n"
+	let (_, _, after) = diagnosticsRun(unformatted, true)
+	(diagCode == 1) == bad && diagCode == checkCode && diag != "" && diag == check && after == unformatted
+}
+
+// diagnosticsRun runs `ergo check --json` or `ergo diagnostics --json`
+// through Dispatch over a module of one source in /ws/app, and answers the
+// text it printed, its exit code, and the file's text afterwards.
+func diagnosticsRun(source string, diagnostics bool) (string, int, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/app") catch {
+	case fs.Denied | fs.Failed:
+		return ("", -1, "")
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ("", -1, "")
+	}
+	mem.WriteFile("/ws/app/a.ergo", source) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ("", -1, "")
+	}
+	let rec = io.NewRecorder()
+	let command = if diagnostics { "diagnostics" } else { "check" }
+	let code = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: rec,
+		io.Stderr: rec,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{command, "--json", "./app"}, "/ws", []string{})
+	}
+	let after = mem.ReadFile("/ws/app/a.ergo") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	(rec.Text(), code, after)
+}
+
+// diagnosticsArray is the JSON array a report printed under key (as
+// "\"diagnostics\":"), brackets and all; "" when the text has none.
+func diagnosticsArray(text string, key string) string {
+	let needle = "\"" + key + "\":"
+	let at = strings.Index(text, needle)
+	if at < 0 {
+		return ""
+	}
+	let from = strings.Index(text[at+needle.Len():text.Len()], "[")
+	if from < 0 {
+		return ""
+	}
+	let start = at + needle.Len() + from
+	let mut depth = 0
+	let mut quoted = false
+	let mut i = start
+	for i < text.Len() {
+		let ch = text[i : i+1]
+		if quoted {
+			if ch == "\\" {
+				i = i + 2
+				continue
+			}
+			if ch == "\"" {
+				quoted = false
+			}
+		} else if ch == "\"" {
+			quoted = true
+		} else if ch == "[" {
+			depth = depth + 1
+		} else if ch == "]" {
+			depth = depth - 1
+			if depth == 0 {
+				return text[start : i+1]
+			}
+		}
+		i = i + 1
+	}
+	""
 }
 
 // CheckOutcomeText is what ergo check prints for out: one line per fix

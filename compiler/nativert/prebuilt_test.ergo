@@ -116,6 +116,32 @@ test PrebuiltLinuxAmd64MatchesFreestandingUnits {
 	assert PrebuiltSourcesSHA256.Len() == 64
 }
 
+// PrebuiltLinuxArm64ObjectsAreAarch64Relocatables: the second generated
+// table is Freestanding() built for linux/arm64: every object is an ELF64
+// little-endian ET_REL with e_machine EM_AARCH64 (183), one per unit in
+// PrebuiltLinuxAmd64Names()'s order, so the arm64 build links the same
+// runtime the amd64 build links.
+test PrebuiltLinuxArm64ObjectsAreAarch64Relocatables {
+	let names = prebuiltLinuxArm64Names()
+	let amd64Names = PrebuiltLinuxAmd64Names()
+	assert names.Len() == amd64Names.Len()
+	for i, n in amd64Names {
+		assert names[i] == n
+	}
+	let objs = PrebuiltLinuxArm64()
+	assert objs.Len() == amd64Names.Len()
+	for obj in objs {
+		assert obj.Len() >= 64
+		// ELF64 little-endian v1 header: 7f 'E' 'L' 'F' 2 1 1
+		assert obj[0] == byte(127) && obj[1] == byte(69) && obj[2] == byte(76) && obj[3] == byte(70)
+		assert obj[4] == byte(2) && obj[5] == byte(1) && obj[6] == byte(1)
+		// e_type == 1 (ET_REL)
+		assert obj[16] == byte(1) && obj[17] == byte(0)
+		// e_machine == 183 (EM_AARCH64)
+		assert obj[18] == byte(183) && obj[19] == byte(0)
+	}
+}
+
 // elfSymbols are the global and weak symbols of an ELF64 relocatable
 // object: those it defines (Strong when not weak), and those it needs
 // (undefined and not weak; a weak reference pulls nothing).

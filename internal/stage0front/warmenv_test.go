@@ -77,3 +77,33 @@ func TestWarmEnvClassifiesTheScripts(t *testing.T) {
 		t.Fatal("no script found")
 	}
 }
+
+// TestWarmEnvAnswersErgoStd: ERGO_STD names the std source tree a check
+// reads (compiler/cmd/ergo/stdroot.Variable), so it is an answer variable:
+// two runs that differ only there have two warm keys, and it is never
+// reported as unclassified. Mutant warmenv-ergo-std-dropped alone: with the
+// entry classified as a location, the key leaves ERGO_STD out and the two
+// runs share one warm answer; with no entry at all, the key holds it only
+// through the unclassified fallback and ergo version reports it. A Go test
+// rather than an Ergo law because warmEnv is the Go warm key's table;
+// compiler/cachekey/warm.ergo keeps the same locations in Ergo.
+func TestWarmEnvAnswersErgoStd(t *testing.T) {
+	if answer, known := warmEnv["ERGO_STD"]; !known || !answer {
+		t.Fatalf("warmEnv[ERGO_STD] = %v, %v; want an answer variable", answer, known)
+	}
+	key := func(dir string) string {
+		t.Helper()
+		t.Setenv("ERGO_STD", dir)
+		k := WarmKey("check", "/nonexistent/warm-env-probe")
+		if k == "" {
+			t.Fatal("WarmKey is empty: no shared compiler identity")
+		}
+		return k
+	}
+	if a, b := key("/nonexistent/std-a"), key("/nonexistent/std-b"); a == b {
+		t.Errorf("two runs that differ only in ERGO_STD have one warm key")
+	}
+	if slices.Contains(WarmUnclassified(), "ERGO_STD") {
+		t.Errorf("ERGO_STD is unclassified; it is an answer variable")
+	}
+}

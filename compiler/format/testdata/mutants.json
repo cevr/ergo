@@ -568,6 +568,43 @@
       "to": "\t\tp.ident(x.Name)\n\t\tp.signature(x.Type)\n",
       "rule": "The formatter keeps a law's type parameters.",
       "killers": ["compiler/format:law:TypeParamsRoundTrip"]
+    },
+    {
+      "name": "entry-clause-not-printed",
+      "origin": "wf10 STD-NOPRIV NP3b",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tif f.Entry >= 0 {\n\t\tp.token(p.tp(f.Entry), \"entry\")",
+      "to": "\tif false {\n\t\tp.token(p.tp(f.Entry), \"entry\")",
+      "rule": "The formatter keeps a function type's entry prefix, so formatting keeps the tree.",
+      "killers": ["compiler/format:law:EntryAndPureClausesRoundTrip"]
+    },
+    {
+      "name": "pure-clause-not-printed",
+      "origin": "wf10 STD-NOPRIV NP3a",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tif f.PurePos >= 0 {\n\t\t\tp.space()\n\t\t\tp.token(p.tp(f.PurePos), \"pure\")",
+      "to": "\t\tif false {\n\t\t\tp.space()\n\t\t\tp.token(p.tp(f.PurePos), \"pure\")",
+      "rule": "The formatter keeps a parameter's pure clause, so formatting keeps the tree.",
+      "killers": ["compiler/format:law:EntryAndPureClausesRoundTrip"]
+    },
+    {
+      "name": "rc4b-format-drops-derive",
+      "origin": "wf10 RC4b",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tp.space()\n\t\tp.expr(the(x.Derive))\n",
+      "to": "\t\tp.space()\n",
+      "rule": "ergo fmt prints a derive as written (patterns.md, Derivation; the decided fixture derive.ergo formats to itself).",
+      "killers": ["compiler/format:law:TypeModesRoundTrip"]
+    },
+    {
+      "name": "dod-floor-forces-break-scratch-alloc",
+      "origin": "wf10 DOD-COMPILER-FLOOR",
+      "file": "compiler/format/span.ergo",
+      "decl": "forcesBreak",
+      "from": "\tlet start = p.ForceStack.Len()\n\tp.ForceStack = syntax.Children(p.P.Tree, id, p.ForceStack)\n",
+      "to": "\tlet start = p.ForceStack.Len()\n\tp.ForceStack = syntax.Children(p.P.Tree, id, []uint32{})\n",
+      "rule": "forcesBreak reuses Printer.ForceStack scratch storage across recursive AST walks.",
+      "killers": ["compiler/format:law:TypeParamsRoundTrip"]
     }
   ]
 }
