@@ -685,14 +685,6 @@ slices TransformIdentity	TestStdSlicesLawsRun
 slices ValuesStops	TestStdSlicesLawsRun
 slices WindowsSlide	TestStdSlicesMoreLawsRun
 slices ZipLen	TestStdSlicesMoreLawsRun
-strings BuilderConcatenates	TestStdTextRuns2
-strings BytesRoundTrip	TestStdTextRuns2
-strings CutRebuilds	TestStdTextRuns2
-strings IndexAnyFinds	TestStdTextRuns2
-strings LinesRebuild	TestStdTextRuns2
-strings LinesStops	TestStdTextRuns2
-strings TrimLeftRightKeepEnds	TestStdTextRuns2
-strings WriteFromRepeats	TestStdTextRuns2
 sync DeferredSetsOnce	TestSyncLaws
 sync GetAfterSet	TestSyncLaws
 sync LatchOpensOnce	TestSyncLaws
