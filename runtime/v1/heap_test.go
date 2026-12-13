@@ -2,6 +2,7 @@ package v1
 
 import (
 	"runtime"
+	"runtime/debug"
 	"runtime/metrics"
 	"testing"
 
@@ -67,6 +68,11 @@ func TestHeapFloorRaisesTheGoal(t *testing.T) {
 // (the release keeps the ballast live), gx7-own-pace-not-wired (the pacer's
 // stop releases nothing).
 func TestHeapFloorIsReleased(t *testing.T) {
+	p := debug.SetGCPercent(-1)
+	debug.SetGCPercent(p)
+	savedOwn := rt.OwnPace
+	defer func() { rt.OwnPace = savedOwn }()
+	rt.OwnPace = nil
 	ballast = nil
 	if !heapFloor(func(string) string { return "" }) {
 		t.Fatal("no policy in the environment: no heap floor installed")
@@ -91,11 +97,22 @@ func TestHeapFloorIsReleased(t *testing.T) {
 	if released > withFloor || withFloor-released < heapFloorBytes/2 {
 		t.Fatalf("live heap %d bytes with the floor, %d after its release: want it to fall by the floor's %d", withFloor, released, heapFloorBytes)
 	}
-	// Go's own goal is about twice the live heap; a pacer percent left in
+	// Go's own goal for the GC percent p in force is
+	// max(live + (live+roots)*p/100, 4MiB*p/100); a pacer percent left in
 	// force would keep it far above that.
-	goal := []metrics.Sample{{Name: "/gc/heap/goal:bytes"}}
-	metrics.Read(goal)
-	if got := goal[0].Value.Uint64(); got >= 3*released+heapFloorBytes {
-		t.Fatalf("heap goal after the release and a collection: %d bytes, want Go's own for the %d live bytes", got, released)
+	if p >= 0 {
+		s := []metrics.Sample{
+			{Name: "/gc/heap/goal:bytes"},
+			{Name: "/gc/scan/stack:bytes"},
+			{Name: "/gc/scan/globals:bytes"},
+		}
+		metrics.Read(s)
+		got := s[0].Value.Uint64()
+		roots := s[1].Value.Uint64() + s[2].Value.Uint64()
+		pct := uint64(p)
+		goGoal := max(released+(released+roots)*pct/100, (4<<20)*pct/100)
+		if got >= goGoal+released+heapFloorBytes {
+			t.Fatalf("heap goal after the release and a collection (GOGC=%d): %d bytes, want Go's own (%d) for the %d live bytes and %d roots", p, got, goGoal, released, roots)
+		}
 	}
 }
