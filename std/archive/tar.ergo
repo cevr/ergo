@@ -1,4 +1,5 @@
 import slices
+import strings
 
 let blockSize = 512
 let maxOctal11 = 8589934591
@@ -385,6 +386,24 @@ func readTar(data []byte, maxBytes int) Archive fails Unsafe | UnsafeLink | Thro
 		pos = next
 	}
 	return Truncated{Offset: n}
+}
+
+// GnuLongNameIsRead: a GNU long-name record (type L) names the entry after
+// it, so a tar Go's writer makes for a path over 100 bytes reads back with
+// that path, not the 100-byte name its header cuts to.
+law GnuLongNameIsRead(seg string) {
+	let s = safeSegment(seg)
+	let long = "d/" + s + "/" + strings.Repeat("q", 100) + "/f"
+	let mut t = appendHeader([]byte{}, "././@LongLink", "", byte('L'), 420, long.Len()+1, 0, "")
+	t = padTo(t.AppendString(long).Append(byte(0)))
+	t = appendHeader(t, "f", "", byte('0'), 420, 0, 0, "")
+	t = t.AppendBytes(zeros(2 * blockSize))
+	let a = readTar(t, 1048576) catch {
+	case Unsafe, UnsafeLink, ThroughLink, Malformed, Truncated, Unsupported, LimitExceeded:
+		return false
+	}
+	let got = Entries(a)
+	got.Len() == 1 && got[0].Path == long && got[0].Kind == File
 }
 
 // HeadersAreChecked: a tar whose header names a path that climbs above the

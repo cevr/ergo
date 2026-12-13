@@ -1178,6 +1178,123 @@ func SameFile(h Host, a string, b string) bool fails NotFound | Denied | Failed 
 	try hostSameFile(try at(h, a), try at(h, b))
 }
 
+// LinkMakesOneFile: Link(h, src, dst) of a file holding text makes
+// dst a second name for src's file: SameFile(src, dst) holds, a write
+// through dst is read through src, and a copy holding the same bytes is
+// not the same file. A second Link onto dst fails and dst stays src's
+// file. Where a second file system is at hand (/dev/shm beside /tmp), a
+// Link across them fails CrossDevice naming both paths, never a copy
+// and never another failure: CrossDevice is in Link's row, so a caller
+// tells a second file system from a failure. On a host with no second
+// file system at a known path (this clause's /dev/shm beside /tmp), that
+// clause holds nothing and is vacuous. A law holds no Host, so it
+// builds the host's own Host (root "") over its folder's paths.
+law LinkMakesOneFile(text string) {
+	let base = linkLawFolder("/tmp/ergo-fs-linklaw-")
+	assert base != ""
+	let h = Host{root: ""}
+	let _ = rawWriteFile(base+"/src", text, 420, 0)
+	let _ = rawWriteFile(base+"/copy", text, 420, 0)
+	let linkOut = linkLawOutcome(h, base+"/src", base+"/dst")
+	let same = linkLawSame(h, base+"/src", base+"/dst") == "true"
+	let appended = rawWriteFile(base+"/dst", "!", 0, 2) == 0
+	let (read, _) = rawReadFile(base + "/src")
+	let shared = read == text+"!"
+	let copied = linkLawSame(h, base+"/src", base+"/copy") == "false"
+	let again = linkLawOutcome(h, base+"/src", base+"/dst") != "ok"
+	let still = linkLawSame(h, base+"/src", base+"/dst") == "true"
+	let xdev = linkLawCrossDevice(base)
+	for n in []string{"src", "dst", "copy"} {
+		let _ = rawRemove(base + "/" + n)
+	}
+	let _ = rawRemove(base)
+	assert linkOut == "ok"
+	assert same
+	assert appended
+	assert shared
+	assert copied
+	assert again
+	assert still
+	assert xdev
+	true
+}
+
+// linkLawFolder is a fresh folder under prefix's first free number, or "".
+func linkLawFolder(prefix string) string {
+	let mut n = 1
+	for n < 1000 {
+		let base = prefix + "\(n)"
+		if rawMkdir(base, 448) == 0 {
+			return base
+		}
+		n = n + 1
+	}
+	""
+}
+
+// linkLawLink is Link under the row its caller catches: every failure
+// Link may fail with, CrossDevice included.
+func linkLawLink(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {
+	try Link(h, from, to)
+}
+
+func linkLawOutcome(h Host, from string, to string) string {
+	linkLawLink(h, from, to) catch {
+	case CrossDevice as e:
+		return "CrossDevice \(e.From) \(e.To)"
+	case NotFound as e:
+		return "NotFound \(e.Path)"
+	case Denied as e:
+		return "Denied \(e.Path)"
+	case Failed as e:
+		return "Failed \(e.Path)"
+	}
+	"ok"
+}
+
+func linkLawSame(h Host, a string, b string) string {
+	let same = SameFile(h, a, b) catch {
+	case NotFound as e:
+		return "NotFound \(e.Path)"
+	case Denied as e:
+		return "Denied \(e.Path)"
+	case Failed as e:
+		return "Failed \(e.Path)"
+	}
+	if same {
+		"true"
+	} else {
+		"false"
+	}
+}
+
+// linkLawCrossDevice is Link across file systems: where /dev/shm is a
+// second file system beside base's, it fails CrossDevice naming both
+// paths; where the probe link is no EXDEV, or there is no /dev/shm, the
+// cross-device case has nothing to hold and this is true.
+func linkLawCrossDevice(base string) bool {
+	let (_, shmMode, _, _, shmErr) = rawStat("/dev/shm")
+	if shmErr != 0 || !isDirMode(shmMode) {
+		return true
+	}
+	let shm = linkLawFolder("/dev/shm/ergo-fs-linklawx-")
+	if shm == "" {
+		return true
+	}
+	let _ = rawWriteFile(shm+"/src", "x", 420, 0)
+	let probe = rawLink(shm+"/src", base+"/xdst")
+	let mut ok = true
+	if probe == 18 {
+		ok = linkLawOutcome(Host{root: ""}, shm+"/src", base+"/xdst") == "CrossDevice \(shm + "/src") \(base + "/xdst")"
+	}
+	if probe == 0 {
+		let _ = rawRemove(base + "/xdst")
+	}
+	let _ = rawRemove(shm + "/src")
+	let _ = rawRemove(shm)
+	ok
+}
+
 // CloneFile makes to a copy-on-write clone of the regular file at from
 // (Linux's FICLONE, macOS's clonefile; stdlib.md, Host packages 26): a
 // new file with from's bytes and mode, not a second name, so a write to

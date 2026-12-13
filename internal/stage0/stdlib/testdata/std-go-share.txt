@@ -43,6 +43,8 @@ actor	pin	provider
 actor	recovering	provider
 actor	shown	provider
 actor	start	provider
+actor	wideGet	provider
+actor	widePush	provider
 arena	stored	type
 arena	takeValue	language	PRIM
 atomic	Bool	type
@@ -285,6 +287,7 @@ io	rawRead	host
 io	rawReadAll	host
 json	Cursor	type
 json	Malformed	type
+json	allocsPerRun	provider
 json	appendBool	computation	NP4f-7
 json	goAppendFloat	library	STD-FLOAT-TEXT law oracle: Go's own float text, which the agreement laws hold the Ergo body to; called only from law bodies
 json	appendInt	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
@@ -417,6 +420,7 @@ slices	Reverse	computation	OWN1: the owned in-place form (//ergo:owned SlicesRev
 slices	Sort	library	GBX2-OWN: through import go, Sort is slices.Clone then Go's Sort, and a caller whose argument is dead still pays the clone, where this body's owned form SlicesSortOwned sorts in place: 1.119x on a dead argument (0.990x on a kept one; NP4f-9 receipt-1)
 slices	SortFunc	library	GB-CALLBACK: the Ergo compare crosses to Go as an adapter closure around func(*Env, T, T) (int, error), one more indirect call per comparison: 1.350x (NP4f-9 receipt-1)
 slices	SortStableFunc	library	GB-CALLBACK: the Ergo compare crosses to Go as an adapter closure around func(*Env, T, T) (int, error), one more indirect call per comparison: 1.277x (NP4f-9 receipt-1)
+slices	allocsPerRun	provider
 sql	hostArg	type
 sql	hostBegin	host
 sql	hostCommit	host

@@ -136,6 +136,54 @@
       "killers": [
         "compiler/nb2/judgecmd:JudgeCommandMatchesGoCases"
       ]
+    },
+    {
+      "name": "judgecmd-disagree-not-a-failure",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\tcase judge.Failed as f:\n\t\tio.Stdout.Print(f.Report)\n\t\t1\n",
+      "to": "\tcase judge.Failed as f:\n\t\tio.Stdout.Print(f.Report)\n\t\tif strings.Contains(f.Report, \"DISAGREE \") && !strings.Contains(f.Report, \"RC NATIVE LEAK \") && !strings.Contains(f.Report, \"RC NATIVE CRASH \") {\n\t\t\t0\n\t\t} else {\n\t\t\t1\n\t\t}\n",
+      "rule": "A disagreement alone is a failure: an unexcused disagreement exits 1 and the report names it (DISAGREE), even though no leak or crash is present.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandUnexcusedDisagreeFails"
+      ]
+    },
+    {
+      "name": "judgecmd-leak-not-a-failure",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\tcase judge.Failed as f:\n\t\tio.Stdout.Print(f.Report)\n\t\t1\n",
+      "to": "\tcase judge.Failed as f:\n\t\tio.Stdout.Print(f.Report)\n\t\tif strings.Contains(f.Report, \"RC NATIVE LEAK \") && !strings.Contains(f.Report, \"DISAGREE \") && !strings.Contains(f.Report, \"RC NATIVE CRASH \") {\n\t\t\t0\n\t\t} else {\n\t\t\t1\n\t\t}\n",
+      "rule": "A leak alone is a failure: an unexcused rcnative leak exits 1 and the report names it (RC NATIVE LEAK), even though no disagreement or crash is present.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandUnexcusedLeakFails"
+      ]
+    },
+    {
+      "name": "judgecmd-crash-not-a-failure",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\tcase judge.Failed as f:\n\t\tio.Stdout.Print(f.Report)\n\t\t1\n",
+      "to": "\tcase judge.Failed as f:\n\t\tio.Stdout.Print(f.Report)\n\t\tif strings.Contains(f.Report, \"RC NATIVE CRASH \") && !strings.Contains(f.Report, \"DISAGREE \") && !strings.Contains(f.Report, \"RC NATIVE LEAK \") {\n\t\t\t0\n\t\t} else {\n\t\t\t1\n\t\t}\n",
+      "rule": "A crash alone is a failure: an unexcused rcnative crash exits 1 and the report names it (RC NATIVE CRASH), even though no disagreement or leak is present.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandUnexcusedCrashFails"
+      ]
+    },
+    {
+      "name": "judgecmd-positional-not-stopping",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "parseFlags",
+      "from": "\t\tif !strings.HasPrefix(arg, \"-\") || arg == \"-\" || arg == \"--\" {\n",
+      "to": "\t\tif arg == \"-\" || arg == \"--\" {\n",
+      "rule": "Flag parsing stops at the first positional argument and ignores what follows (including -bogus after a positional or after --): the run proceeds and exits as the judge decides.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandPositionalArgumentsIgnored"
+      ]
     }
   ]
 }
