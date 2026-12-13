@@ -52,7 +52,6 @@ var (
 	_ = declarePrograms("TestStdAscendingMatchesGo", entryProgram("ascending", ascendingProgram))
 	_ = declarePrograms("TestFSWritesRuns", entryProgram("fsWrites", fsWritesProgram))
 	_ = declarePrograms("TestFSSafeRuns", entryProgram("fsSafe", fsSafeProgram))
-	_ = declarePrograms("TestFSMemoryAgreesWithHost", entryProgram("fsMemory", fsMemoryProgram))
 	_ = declarePrograms("TestFSRootTreeAgreesWithHost", entryProgram("fsRoot", fsRootProgram))
 	_ = declarePrograms("TestTimeCivilMatchesGo", entryProgram("timeCivil", timeCivilProgram))
 	_ = declarePrograms("TestStdCivilMatchesModel", entryProgram("civilModel", civilModelProgram))

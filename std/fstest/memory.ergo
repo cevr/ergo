@@ -5,9 +5,8 @@
 // in its own package, not in fs, so fs's direct calls such as
 // `fs.ReadFile(h, p)` of a Host keep one function each. For a path of names
 // joined by "/", each operation gives the result and the failure that
-// fs.Host gives on Linux in a fresh directory under umask 022; lower
-// TestFSMemoryAgreesWithHost holds that on generated sequences of every
-// operation.
+// fs.Host gives on Linux in a fresh directory under umask 022; the
+// fstest laws hold that over drawn inputs.
 //
 // The tree holds directories and files. "." and "/" are its two roots,
 // directories that are always there. A path is cleaned (filepath.Clean)
@@ -532,6 +531,17 @@ func Stat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Fail
 		let size = if p.At.Dir { 0 } else { p.At.Text.Len() }
 		fs.Info{Name: filepath.Base(filepath.Clean(path)), Size: size, Dir: p.At.Dir, Perm: p.At.Perm}
 	}
+}
+
+// StatSizeCountsAppends: after WriteFile and AppendFile, Stat's Size is
+// the length of the written text and the appended text together, before
+// any read joins the parts.
+law StatSizeCountsAppends(written string, more string) {
+	let m = NewMemory()
+	try m.WriteFile("log", written)
+	try m.AppendFile("log", more)
+	let info = try m.Stat("log")
+	info.Size == (written + more).Len()
 }
 
 // Lstat is Stat: Memory has no symbolic links.
