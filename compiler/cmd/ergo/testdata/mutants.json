@@ -956,6 +956,16 @@
       "to": "\t\tlet killed = runRes.Status != 0\n",
       "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
+    },
+    {
+      "name": "cmd-ergo-mutants-exe-ignores-exe",
+      "origin": "wf10 GOFREE-MUTANTS-RUN-THE-RUNNING-EXECUTABLE",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "MutantExecCommand",
+      "from": "\tlet program = if exe == \"\" { \"ergo\" } else { exe }",
+      "to": "\tlet program = \"ergo\"",
+      "rule": "ergo mutants judges a mutant with the executable that runs it (RunMutantsExec's exe), never a stale ergo on the PATH; only an in-process run with no executable falls back to ergo.",
+      "killers": ["compiler/cmd/ergo:MutantsRunTheRunningExecutable"]
     }
   ]
 }
