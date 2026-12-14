@@ -658,6 +658,18 @@
       ]
     },
     {
+      "name": "hygiene-row-residue-param-list-not-skipped",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS-P1",
+      "file": "compiler/hygiene/row_residue.ergo",
+      "decl": "rowResidueExempt",
+      "from": "\tstrings.Contains(line[0:start], \"func(\") && rowResidueParamFollows(line, end-1)",
+      "to": "\tfalse && strings.Contains(line[0:start], \"func(\") && rowResidueParamFollows(line, end-1)",
+      "rule": "A function type row ends at its parameter list comma: not skipping it flags a needs match in f func() needs R, limit int.",
+      "killers": [
+        "compiler/hygiene:law:RowResidueLaw"
+      ]
+    },
+    {
       "name": "hygiene-std-copy-sorted-keys-missed",
       "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS-P3",
       "file": "compiler/hygiene/examples_std_copy.ergo",
@@ -691,6 +703,30 @@
       "rule": "A tracked path under tmp/ is a run artifact that must not be tracked: dropping the tmp/ prefix check lets every file under tmp/ pass.",
       "killers": [
         "compiler/hygiene:law:RunDirFindingsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-issue-refs-excess-tag-count-ignored",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/issue_refs.ergo",
+      "decl": "IssueRefFindings",
+      "from": "\t\t\tif f.Tags != want {",
+      "to": "\t\t\tif f.Tags < want {",
+      "rule": "A listed file with more item tags than its tags row says must be reported with the row set to the count: reporting only a count below the row lets an over-ceiling file stand.",
+      "killers": [
+        "compiler/hygiene:law:NoIssueRefsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-ratchet-rules-bare-number-accepted",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS-P3",
+      "file": "compiler/hygiene/ratchet_rules.ergo",
+      "decl": "ratchetFileProblems",
+      "from": "\t\tif strings.HasPrefix(line, \"ceiling \") || ratchetIsDigits(line) {",
+      "to": "\t\tif false && (strings.HasPrefix(line, \"ceiling \") || ratchetIsDigits(line)) {",
+      "rule": "An unlisted \"ceiling N\" or bare-number line in a ratchet is refused: accepting it lets a new bare-number ceremony ratchet stand outside the 4 retiring ones.",
+      "killers": [
+        "compiler/hygiene:law:RatchetAndCountNamedTestLaw"
       ]
     }
   ]

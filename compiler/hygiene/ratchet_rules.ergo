@@ -1,0 +1,382 @@
+// One file per rule (see prose.ergo): this file is the bare-number
+// ratchet and count-named test rule, the Ergo twin of
+// internal/residue/ratchet_rules.go's
+// NoNewBareNumberRatchetOrCountNamedTest. The Go rule stays the
+// reference and keeps judging the tree at ergo verify hygiene:
+// CheckRepoHygiene (compiler/cmd/ergo/hygiene_cmd.ergo) still calls
+// the Go residue rule, so nothing calls
+// RatchetAndCountTestFindings yet and the Go twin cannot be deleted
+// in this unit.
+//
+// The rule, as Go holds it: a *.ratchet file is the 4 retiring
+// ceremony ratchets' "ceiling N" (case-commas, compact-catch,
+// one-field-key, redundant-type-args at the repository root), or
+// internal/stage0/stdlib/testdata/goshare.ratchet's sorted
+// "<class>\t<count>" rows, or a sorted, unique, line-number-free
+// "site <key>" list; an unlisted "ceiling N" or bare-number line is
+// refused. And no test or law declaration in a *.ergo file outside
+// testdata embeds a count in its name, as Go's two count patterns
+// read them (MoreThan, LessThan and AtLeast names are exempt). Go
+// also reads *_test.go names; this twin's scope is *.ergo, read by
+// its test/law declaration lines.
+
+import rand
+import slices
+import strconv
+import strings
+
+// RatchetAndCountTestFindings reports, in file order and then line
+// order, the findings internal/residue's
+// NoNewBareNumberRatchetOrCountNamedTest reports for the files it is
+// given: files are (path, source) pairs, a *.ratchet path is judged
+// as a ratchet and a *.ergo path outside testdata as a holder of
+// test and law declarations, and any other path is no file of this
+// rule.
+func RatchetAndCountTestFindings(files [](string, string)) []string {
+	let mut out = []string{}
+	for i in 0..files.Len() {
+		let (rel, src) = files[i]
+		if strings.HasSuffix(rel, ".ratchet") {
+			for p in ratchetFileProblems(rel, src) {
+				out = out.Append(p)
+			}
+		} else if strings.HasSuffix(rel, ".ergo") && !strings.Contains("/"+rel, "/testdata/") {
+			for p in ratchetCountNamedProblems(rel, src) {
+				out = out.Append(p)
+			}
+		}
+	}
+	out
+}
+
+// ratchetLegacyCeremony reports whether rel is one of the 4 retiring
+// ceremony ratchets permitted a legacy "ceiling N" line, as Go's
+// legacyCeremonyRatchets keys them by their root path.
+func ratchetLegacyCeremony(rel string) bool {
+	rel == "case-commas.ratchet" || rel == "compact-catch.ratchet" || rel == "one-field-key.ratchet" || rel == "redundant-type-args.ratchet"
+}
+
+// ratchetStructural reports whether rel is one of the structural
+// ratchets held as sorted "site <key>" lists from their first line,
+// as Go's structuralRatchetFiles keys them.
+func ratchetStructural(rel string) bool {
+	rel == "concept-file-names.ratchet" || rel == "domain-imports-implementation.ratchet" || rel == "foreign-outside-adapter.ratchet" || rel == "orphan-package.ratchet" || rel == "with-at-entry.ratchet"
+}
+
+// ratchetFileProblems is ratchetFileProblems: the legacy ceremony
+// ratchets must hold exactly a valid "ceiling N", goshare.ratchet
+// holds sorted "<class>\t<count>" rows, and every other ratchet
+// holds sorted, unique, line-number-free "site <key>" lines once a
+// site line (or the file's structural standing) starts the list;
+// before that, a line that is no "ceiling" and no bare number is
+// not this rule's business.
+func ratchetFileProblems(rel string, src string) []string {
+	if ratchetLegacyCeremony(rel) {
+		let trimmed = strings.TrimSpace(src)
+		if !strings.HasPrefix(trimmed, "ceiling ") {
+			return []string{"\(rel): legacy ceremony ratchet must be \"ceiling N\""}
+		}
+		let rest = strings.TrimPrefix(trimmed, "ceiling ")
+		if ratchetCountOf(strings.TrimSpace(rest)) < 0 {
+			return []string{"\(rel): invalid ceiling count \"\(rest)\""}
+		}
+		return []string{}
+	}
+	if rel == "internal/stage0/stdlib/testdata/goshare.ratchet" {
+		return ratchetGoShareProblems(rel, src)
+	}
+	let mut out = []string{}
+	let mut isSite = ratchetStructural(rel)
+	let mut prevKey = ""
+	for i, raw in strings.Split(src, "\n") {
+		let lineNo = i + 1
+		let line = strings.TrimSpace(raw)
+		if line.Len() == 0 || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "ceiling ") || ratchetIsDigits(line) {
+			out = out.Append("\(rel):\(lineNo): bare-number ratchet \"\(line)\" is refused; use sorted \"site <key>\" lines (legacy \"ceiling N\" is permitted only on the 4 retiring ceremony ratchets)")
+			continue
+		}
+		if strings.HasPrefix(line, "site ") {
+			isSite = true
+			let key = strings.TrimSpace(strings.TrimPrefix(line, "site "))
+			if key.Len() == 0 {
+				out = out.Append("\(rel):\(lineNo): empty site key")
+				continue
+			}
+			if ratchetTrailingLine(key) {
+				out = out.Append("\(rel):\(lineNo): site key \"\(key)\" must not carry a line number")
+			}
+			if prevKey.Len() > 0 && key <= prevKey {
+				out = out.Append("\(rel):\(lineNo): site key \"\(key)\" is out of sorted order or duplicated after \"\(prevKey)\"")
+			}
+			prevKey = key
+			continue
+		}
+		if isSite {
+			out = out.Append("\(rel):\(lineNo): structural ratchet line must start with \"site \", got \"\(line)\"")
+		}
+	}
+	out
+}
+
+// ratchetGoShareProblems is goShareRatchetProblems: sorted,
+// unique "<class>\t<count>" rows, no bare-number line among them.
+func ratchetGoShareProblems(rel string, src string) []string {
+	let mut out = []string{}
+	let mut prev = ""
+	let mut seen = []string{}
+	for i, raw in strings.Split(src, "\n") {
+		let lineNo = i + 1
+		let line = strings.TrimSpace(raw)
+		if line.Len() == 0 || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "ceiling ") || ratchetIsDigits(line) {
+			out = out.Append("\(rel):\(lineNo): bare-number ratchet \"\(line)\" is refused; use \"<class>\\t<count>\" lines")
+			continue
+		}
+		let fields = strings.Split(line, "\t")
+		if fields.Len() != 2 {
+			out = out.Append("\(rel):\(lineNo): want \"<class>\\t<count>\", got \"\(line)\"")
+			continue
+		}
+		let class = fields[0]
+		if slices.Contains(seen, class) {
+			out = out.Append("\(rel):\(lineNo): duplicate class \"\(class)\"")
+		}
+		seen = seen.Append(class)
+		if prev.Len() > 0 && class < prev {
+			out = out.Append("\(rel):\(lineNo): class \"\(class)\" is out of sorted order after \"\(prev)\"")
+		}
+		prev = class
+		if ratchetCountOf(fields[1]) < 0 {
+			out = out.Append("\(rel):\(lineNo): invalid count \"\(fields[1])\"")
+		}
+	}
+	out
+}
+
+// ratchetCountNamedProblems is countNamedTestProblems over an
+// .ergo file's text: one finding per test or law declaration line
+// whose name embeds a count, in Go's words.
+func ratchetCountNamedProblems(rel string, src string) []string {
+	let mut out = []string{}
+	for i, raw in strings.Split(src, "\n") {
+		let (kind, name) = ratchetDeclName(strings.TrimSpace(raw))
+		if kind.Len() == 0 {
+			continue
+		}
+		if ratchetIsCountNamed(name) {
+			out = out.Append("\(rel):\(i + 1): \(kind) \(name) embeds a count in its name; name the invariant instead")
+		}
+	}
+	out
+}
+
+// ratchetDeclName reads one trimmed line as a declaration line: a
+// "law" or "test" word then the name that follows it, as the word
+// bytes spell it. A line of any other shape is ("", "").
+func ratchetDeclName(line string) (string, string) {
+	let mut kind = ""
+	let mut rest = line
+	if strings.HasPrefix(line, "law ") {
+		kind = "law"
+		rest = strings.TrimPrefix(line, "law ")
+	} else if strings.HasPrefix(line, "test ") {
+		kind = "test"
+		rest = strings.TrimPrefix(line, "test ")
+	} else {
+		return ("", "")
+	}
+	let mut j = 0
+	for j < rest.Len() && (rest[j] == byte(32) || rest[j] == byte(9)) {
+		j += 1
+	}
+	let start = j
+	for j < rest.Len() && isWordByte(rest[j]) {
+		j += 1
+	}
+	if j == start {
+		return ("", "")
+	}
+	(kind, rest[start:j])
+}
+
+// ratchetIsCountNamed is isCountNamedTest: a name holding MoreThan,
+// LessThan or AtLeast is exempt, and any other name Go's count
+// patterns match embeds a count.
+func ratchetIsCountNamed(name string) bool {
+	if strings.Contains(name, "MoreThan") || strings.Contains(name, "LessThan") || strings.Contains(name, "AtLeast") {
+		return false
+	}
+	ratchetCountPrefix(name) || ratchetCountSuffix(name)
+}
+
+// ratchetCountPrefix is Go's first count pattern,
+// (?i:(?:Has|All|Are|With|Contains))[0-9]+[A-Z], matched by hand:
+// a head word in either case, digits, then an uppercase letter.
+func ratchetCountPrefix(name string) bool {
+	let heads = []string{"Has", "All", "Are", "With", "Contains"}
+	for head in heads {
+		for i in 0..name.Len() {
+			if i+head.Len() <= name.Len() && strings.EqualFold(name[i:i+head.Len()], head) {
+				let mut j = i + head.Len()
+				let start = j
+				for j < name.Len() && isDigitByte(name[j]) {
+					j += 1
+				}
+				if j > start && j < name.Len() && isUpperByte(name[j]) {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+// ratchetCountSuffix is Go's second count pattern,
+// [a-z][0-9]+(Builtins|Rules|...|Units)\b, matched by hand: a
+// lowercase letter, digits, then a counted plural at a word
+// boundary.
+func ratchetCountSuffix(name string) bool {
+	let tails = []string{"Builtins", "Rules", "Presets", "Tests", "Laws", "Cases", "Items", "Checks", "Files", "Packages", "Entries", "Findings", "Errors", "Sites", "Rows", "Methods", "Funcs", "Decls", "Fields", "Variants", "Arms", "Modules", "Units"}
+	for i in 0..name.Len() {
+		if !isLowerByte(name[i]) {
+			continue
+		}
+		let mut j = i + 1
+		let start = j
+		for j < name.Len() && isDigitByte(name[j]) {
+			j += 1
+		}
+		if j == start {
+			continue
+		}
+		for tail in tails {
+			let end = j + tail.Len()
+			if end <= name.Len() && name[j:end] == tail && (end == name.Len() || !isWordByte(name[end])) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// ratchetTrailingLine is hasTrailingLineNumber: the key's last
+// colon is followed by digits only.
+func ratchetTrailingLine(key string) bool {
+	let at = strings.LastIndex(key, ":")
+	if at < 0 {
+		return false
+	}
+	ratchetIsDigits(key[at+1 : key.Len()])
+}
+
+// ratchetIsDigits is isDigits: a non-empty run of ASCII digits.
+func ratchetIsDigits(s string) bool {
+	if s.Len() == 0 {
+		return false
+	}
+	for i in 0..s.Len() {
+		if !isDigitByte(s[i]) {
+			return false
+		}
+	}
+	true
+}
+
+// ratchetCountOf is strconv.Atoi's answer, or -1 where Go's call
+// errors: every count this rule reads is invalid exactly where
+// Atoi fails or goes below zero.
+func ratchetCountOf(s string) int {
+	strconv.Atoi(s) catch { case _: -1 }
+}
+
+// ratchetSeededCase plants one file of each kind the rule judges,
+// with seeded counts: a valid structural ratchet, an unlisted
+// bare-number ratchet, a structural key carrying a seeded trailing
+// line number, a valid legacy ceiling, a legacy ratchet with no
+// ceiling and one with an invalid count, a count-named law in
+// testdata and in a text file (neither judged), and an .ergo file
+// holding descriptive names, seeded count-pinned names, an exempt
+// MoreThan name and a comment naming a count. The findings are
+// exactly the plants the rule refuses, in file then line order.
+func ratchetSeededCase(seed uint64) ([](string, string), []string) {
+	let r = rand.Seeded(seed)
+	let trail = 100 + r.IntN(900)
+	let ceiling = r.IntN(10000)
+	let hasCount = 1 + r.IntN(999)
+	let exactCount = 1 + r.IntN(999)
+	let names = "law RatchetsStaySorted(seed uint64) {\n" +
+		"test SiteKeysNameTheInvariant {\n" +
+		"law Has\(hasCount)Cases(seed uint64) {\n" +
+		"test Exactly\(exactCount)Items {\n" +
+		"law HasMoreThan\(hasCount)Cases(seed uint64) {\n" +
+		"// law Has\(hasCount)Cases(seed uint64) {\n"
+	let files = [](string, string){
+		("orphan-package.ratchet", "site a/one\nsite b/two\n"),
+		("mystery.ratchet", "ceiling 7\n42\n"),
+		("with-at-entry.ratchet", "site a/one.ergo:\(trail)\n"),
+		("case-commas.ratchet", "ceiling \(ceiling)\n"),
+		("compact-catch.ratchet", "site a/one\n"),
+		("one-field-key.ratchet", "ceiling nope\n"),
+		("compiler/x/testdata/plant.ergo", "law Has\(hasCount)Cases(seed uint64) {\n"),
+		("notes.txt", "law Has\(hasCount)Cases(seed uint64) {\n"),
+		("compiler/x.ergo", names),
+	}
+	let want = []string{
+		"mystery.ratchet:1: bare-number ratchet \"ceiling 7\" is refused; use sorted \"site <key>\" lines (legacy \"ceiling N\" is permitted only on the 4 retiring ceremony ratchets)",
+		"mystery.ratchet:2: bare-number ratchet \"42\" is refused; use sorted \"site <key>\" lines (legacy \"ceiling N\" is permitted only on the 4 retiring ceremony ratchets)",
+		"with-at-entry.ratchet:1: site key \"a/one.ergo:\(trail)\" must not carry a line number",
+		"compact-catch.ratchet: legacy ceremony ratchet must be \"ceiling N\"",
+		"one-field-key.ratchet: invalid ceiling count \"nope\"",
+		"compiler/x.ergo:3: law Has\(hasCount)Cases embeds a count in its name; name the invariant instead",
+		"compiler/x.ergo:4: test Exactly\(exactCount)Items embeds a count in its name; name the invariant instead",
+	}
+	(files, want)
+}
+
+// RatchetAndCountNamedTestLaw: on seeded plants of each file kind,
+// the findings are exactly the unlisted bare-number lines, the
+// trailing-line site key, the malformed legacy ceilings and the
+// count-pinned law and test names, in Go's words; a valid
+// structural ratchet, a valid legacy ceiling, descriptive names,
+// an exempt MoreThan name, a commented-out name, a testdata file
+// and a text file are no findings. goshare.ratchet's rows are
+// judged as sorted unique "<class>\t<count>" lines, and a site
+// list out of order or duplicated is named at its line. Mutant:
+// hygiene-ratchet-rules-bare-number-accepted (an unlisted
+// "ceiling N" or bare-number line is no finding).
+law RatchetAndCountNamedTestLaw(seed uint64) {
+	let (files, want) = ratchetSeededCase(seed)
+		slices.Equal(RatchetAndCountTestFindings(files), want) &&
+		slices.Equal(RatchetAndCountTestFindings([](string, string){}), []string{}) &&
+		slices.Equal(RatchetAndCountTestFindings([](string, string){
+			("internal/stage0/stdlib/testdata/goshare.ratchet", "Alpha\t2\nBeta\t3\n"),
+		}), []string{}) &&
+		slices.Equal(RatchetAndCountTestFindings([](string, string){
+			("internal/stage0/stdlib/testdata/goshare.ratchet", "Beta\t3\nAlpha\t2\nAlpha\t9\nGamma\tno\nDelta\n42\n"),
+		}), []string{
+			"internal/stage0/stdlib/testdata/goshare.ratchet:2: class \"Alpha\" is out of sorted order after \"Beta\"",
+			"internal/stage0/stdlib/testdata/goshare.ratchet:3: duplicate class \"Alpha\"",
+			"internal/stage0/stdlib/testdata/goshare.ratchet:4: invalid count \"no\"",
+			"internal/stage0/stdlib/testdata/goshare.ratchet:5: want \"<class>\\t<count>\", got \"Delta\"",
+			"internal/stage0/stdlib/testdata/goshare.ratchet:6: bare-number ratchet \"42\" is refused; use \"<class>\\t<count>\" lines",
+		}) &&
+		slices.Equal(RatchetAndCountTestFindings([](string, string){
+			("plain.ratchet", "site b/two\nsite a/one\nsite a/one\n"),
+		}), []string{
+			"plain.ratchet:2: site key \"a/one\" is out of sorted order or duplicated after \"b/two\"",
+			"plain.ratchet:3: site key \"a/one\" is out of sorted order or duplicated after \"a/one\"",
+		}) &&
+		slices.Equal(RatchetAndCountTestFindings([](string, string){
+			("plain.ratchet", "hello world\nsite a/one\n"),
+		}), []string{}) &&
+		slices.Equal(RatchetAndCountTestFindings([](string, string){
+			("compiler/y.ergo", "test RegistryHasAll72BuiltinsAnd7Presets {\n"),
+		}), []string{
+			"compiler/y.ergo:1: test RegistryHasAll72BuiltinsAnd7Presets embeds a count in its name; name the invariant instead",
+		})
+}
