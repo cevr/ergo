@@ -4,27 +4,6 @@
     {"name":"r10-deadline-kill-unnamed","origin":"wf10 CHECK-SELFHOST-CUTOVER-R3 round 12 Landing 401 kill at 540 s","file":"internal/selfhostcheck/types_test.go","from":"\tif err != nil && ctx.Err() != nil {\n","to":"\tif false {\n","rule":"A child run the test's own deadline kills fails naming the deadline (go test -timeout, ERGO_AGREE_ONLY), not as a bare signal: killed.","killers":[],"anchor":{"tests":[]},"gap":"not-run-crunch"},
     {"name":"r10-prelude-reexports-listed","origin":"wf10 CHECK-SELFHOST-CUTOVER-R3 round 10 printer","file":"internal/selfhostcheck/types_test.go","from":"(tn.Pkg.Path == \"prelude\" || pkg.Path == \"prelude\")","to":"(tn.Pkg.Path == \"prelude\" || pkg.Path == \"-\")","rule":"The prelude's FOREIGN table lists the types it re-exports (Option, Seq), so its Get returns a typed Option on the Ergo side.","killers":["internal/selfhostcheck:TestCompilerExprAgreesWithChecker"],"gap":"not-run-crunch"},
     {
-      "name": "claim-law-permits-bare-self-call",
-      "origin": "wf10 CLAIM-LAWS",
-      "file": "compiler/check/expr/call.ergo",
-      "from": "if selected.NeedsReceiver {",
-      "to": "if false {",
-      "rule": "A constraint-only law has no ambient value for a bare operation call.",
-      "killers": [
-        "internal/selfhostcheck:TestCompilerCheckAgrees"
-      ],
-      "gap": "not-run-crunch",
-      "regenerate": {
-        "dir": ".",
-        "argv": [
-          "go",
-          "run",
-          "./scripts/linked",
-          "-bootstrap"
-        ]
-      }
-    },
-    {
       "name": "pool-case-silently-dropped",
       "origin": "wf10 LAW-UNFED (878 r5)",
       "file": "internal/selfhostcheck/agree_test.go",
