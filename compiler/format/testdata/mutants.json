@@ -617,6 +617,116 @@
       "killers": ["compiler/format:law:printParsedAllocs.PrintParsedPresizesLayout"]
     },
     {
+      "name": "sh-newline-duplicates-empty-line",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/layout.ergo",
+      "from": "if blank && !l.NoBlank {",
+      "to": "if blank {",
+      "rule": "A line break asked as never blank (after an opener) never keeps the source's blank line.",
+      "killers": ["compiler/format:law:LayoutStepsMatchPlainModel"]
+    },
+    {
+      "name": "sh-separator-loses-tail",
+      "origin": "wf10/STD-sh",
+      "file": "compiler/format/layout.ergo",
+      "from": "\tif has {\n\t\tl.CellsTail = solid\n\t}\n",
+      "to": "\tif has && solid == 0 {\n\t\tl.CellsTail = solid\n\t}\n",
+      "rule": "After a separator the line's last byte is the last byte of its last non-empty cell, so a blank keeps two tokens apart across a column (the tail that replaces a read of the buffer).",
+      "killers": ["compiler/format:law:LayoutStepsMatchPlainModel"]
+    },
+    {
+      "name": "sh-separator-keeps-blank",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/layout.ergo",
+      "from": "\tl.closeCell(true)\n\tif has {",
+      "to": "\tl.closeCell(false)\n\tif has {",
+      "rule": "A cell ended by a separator drops its trailing blanks before it is padded.",
+      "killers": ["compiler/format:law:LayoutStepsMatchPlainModel"]
+    },
+    {
+      "name": "sh-raw-string-not-split",
+      "origin": "wf10/selfhost/S1d",
+      "file": "compiler/format/layout.ergo",
+      "from": "\tif text == \"\" || text[0] == '`' || text[0] == '/' {\n",
+      "to": "\tif text == \"\" || text[0] == '/' {\n",
+      "rule": "A raw string the printer writes still goes through write, so its line breaks end layout lines that are never re-indented or aligned.",
+      "killers": ["compiler/format:law:RawStringTokensSplitTheirLines"]
+    },
+    {
+      "name": "sh-align-counts-bytes",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/align.ergo",
+      "from": "c.Width[k] = uint32(utf8.RuneCount(strings.Slice(text, int(l.CellA[k]), int(l.CellB[k]))))",
+      "to": "c.Width[k] = l.CellB[k] - l.CellA[k] + uint32(utf8.RuneCount(\"\"))",
+      "rule": "A column's width counts runes, not bytes.",
+      "killers": ["compiler/format:law:AlignCountsRunesNotBytes"]
+    },
+    {
+      "name": "sh-align-taper-overpads",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/align.ergo",
+      "from": "if hi > alignSmall && float64(hi) >= alignRatio*float64(lo) {",
+      "to": "if false && hi > alignSmall {",
+      "rule": "The section bound: once a cell is wider than alignSmall, every cell of the section stays within alignRatio of the widest.",
+      "killers": ["compiler/format:law:AlignTaperAndEmptyColumnHold"]
+    },
+    {
+      "name": "sh-empty-column-adds-width",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/align.ergo",
+      "from": "\t\tif width > 0 {\n\t\t\twidth += 1\n\t\t}\n",
+      "to": "\t\twidth += 1\n",
+      "rule": "A column block of empty cells takes no width.",
+      "killers": ["compiler/format:law:AlignTaperAndEmptyColumnHold"]
+    },
+    {
+      "name": "sh-finish-builds-before-limit",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/align.ergo",
+      "from": "\tif limit > 0 && sizeOver(l, c, first, limit) {\n\t\treturn OutputLimit{Limit: limit, Built: 0}\n\t}\n\tlet out = build(l, c, first)\n",
+      "to": "\tlet out = build(l, c, first)\n\tif limit > 0 && len(out) > limit {\n\t\treturn OutputLimit{Limit: limit, Built: len(out)}\n\t}\n",
+      "rule": "A refusal is decided from the computed size before any text is built (the refusal reports the bytes built: none).",
+      "killers": ["compiler/format:law:FinishUnderLimitBuildsZeroBytes"]
+    },
+    {
+      "name": "sh-trailing-comment-unaligned",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/comments.ergo",
+      "from": "\t\tp.emit(slash)\n\t\tp.L.sep()\n",
+      "to": "\t\tp.emit(slash)\n\t\tp.L.put(\" \")\n",
+      "rule": "A comment that ends a line is a cell of its own, aligned with the trailing comments of its neighbours.",
+      "killers": ["compiler/format:law:TrailingCommentsAlign"]
+    },
+    {
+      "name": "sh-clause-comment-joins-next",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/comments.ergo",
+      "from": "p.ln(slash)-p.LastEndLine >= 2 {",
+      "to": "p.ln(slash)-p.LastEndLine >= 3 {",
+      "rule": "A comment after a clause's last statement belongs to the next clause when a blank line separates it from the statement.",
+      "killers": ["compiler/format:law:ClauseCommentGapKept"]
+    },
+    {
+      "name": "sh-slice-blanks-one-index",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/nodes.ergo",
+      "from": "blanks = count > 1 && binary",
+      "to": "blanks = count > 0 && binary",
+      "rule": "A slice expression has blanks around its colons only when more than one index is present and one is binary.",
+      "killers": ["compiler/format:law:SliceSingleBinaryIndexHasNoSpaces"],
+      "anchor": {"tests": ["compiler/format:law:SliceSingleBinaryIndexHasNoSpaces"]}
+    },
+    {
+      "name": "sh-union-ignores-variant-span",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/nodes.ergo",
+      "from": " || p.ln(p.stop(v)) != sv",
+      "to": "",
+      "rule": "A union prints one variant per line when a variant spans several source lines.",
+      "killers": ["compiler/format:law:UnionMultiLineVariantSpanFormatsClean"],
+      "anchor": {"tests": ["compiler/format:law:UnionMultiLineVariantSpanFormatsClean"]}
+    },
+    {
       "name": "sh-precedence-loses-parens",
       "origin": "wf10/selfhost/SH1",
       "file": "compiler/format/span.ergo",

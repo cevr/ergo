@@ -1,0 +1,7 @@
+import s102unimportedcap/cap
+
+// Work requires cap.Cap: a caller meeting it through mid that does not
+// import cap must write cap's import with the clause.
+func Work() int needs cap.Cap {
+	0
+}

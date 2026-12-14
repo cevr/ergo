@@ -8,13 +8,8 @@
       "from": "\tmatch b.Commands.Get(m.ID) {\n",
       "to": "\tmatch (Map[domain.CommandID, C]{}).Get(m.ID) {\n",
       "rule": "A resend of a kept id is the first receipt and changes nothing: Authority.PushIsIdempotent for memory.Leases.",
-      "anchor": {
-        "tests": [
-          "examples:lease-sync"
-        ]
-      },
       "killers": [
-        "examples:lease-sync"
+        "examples/lease-sync/replica/memory:law:replica.Authority.PushIsIdempotent"
       ]
     },
     {
@@ -40,13 +35,10 @@
       "from": "\t\treturn []replica.Fact[lease.Event, lease.Refusal]{replica.Refused[lease.Refusal]{Why: why}}\n",
       "to": "\t\tlet _ = why\n\t\treturn []replica.Fact[lease.Event, lease.Refusal]{}\n",
       "rule": "A refusal is a fact in the log, so the client reads its reason later: RefusalIsTold within ProtocolHolds.",
-      "anchor": {
-        "tests": [
-          "examples:lease-sync"
-        ]
-      },
       "killers": [
-        "examples:lease-sync"
+        "examples/lease-sync:case:capacity",
+        "examples/lease-sync:case:offline",
+        "examples/lease-sync:case:unique"
       ]
     },
     {
