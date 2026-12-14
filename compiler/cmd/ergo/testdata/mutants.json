@@ -216,7 +216,7 @@
       "file": "compiler/cmd/ergo/test_cmd.ergo",
       "decl": "RunTestExec",
       "from": "\t\toutcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, a.Stdout, a.Stderr, a.Exit, int64(0)))\n",
-      "to": "\t\toutcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, \"PASS (\" + strconv.Itoa(want.Len()) + \" tests)\\n\", \"\", 0, int64(0)))\n",
+      "to": "\t\toutcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, \"PASS (\"+strconv.Itoa(want.Len())+\" tests)\\n\", \"\", 0, int64(0)))\n",
       "rule": "ergo test reports each package's verdicts from its bodies' runs, never PASS for every selected obligation (the harness of 700243e3d).",
       "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier", "internal/selfhostcheck:TestSelfHostedTestAgreesWithErgo"]
     },
@@ -419,7 +419,7 @@
       "file": "compiler/cmd/ergo/fix_cmd.ergo",
       "decl": "executeFix",
       "from": "maps.GetOr(fixesByFile, fp, []lint.Fix{}).Concat(moved)",
-      "to": "maps.GetOr(fixesByFile, fp, []lint.Fix{})",
+      "to": "maps.GetOr(fixesByFile, fp, []lint.Fix{}).Concat(moved[0:0])",
       "rule": "ergo fix applies the duplicate-func moves with the other lint fixes.",
       "killers": ["compiler/cmd/ergo:FixCmdHoistsTheExactDuplicate"]
     },
@@ -449,7 +449,7 @@
       "file": "compiler/cmd/ergo/fix_cmd.ergo",
       "decl": "workspaceFixes",
       "from": "\t\tedits = edits.Concat(cuts)\n",
-      "to": "",
+      "to": "\t\tedits = edits.Concat(cuts[0:0])\n",
       "rule": "Plain ergo fix applies the table-rows deletions.",
       "killers": ["compiler/cmd/ergo:LintAndFixCmdHoldTableRows"]
     },
@@ -478,8 +478,8 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "groupRatchets",
-      "from": "\t\t\t\thold.refusals = hold.refusals.Append(\"  \" + (if g.Similar { \"similar\" } else { \"exact\" }) + \": \" + g.Sites + \"; \" + g.Dest)\n",
-      "to": "",
+      "from": "\t\t\tfor g in arrived {\n\t\t\t\thold.refusals = hold.refusals.Append(\"  \" + (if g.Similar { \"similar\" } else { \"exact\" }) + \": \" + g.Sites + \"; \" + g.Dest)\n\t\t\t}\n",
+      "to": "\t\t\tfor _ in arrived {\n\t\t\t}\n",
       "rule": "A refusal names each arriving group by both sites and its destination.",
       "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
     },
@@ -533,7 +533,7 @@
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "loadLintWorkspace",
       "from": "copystore.Load(copies, store.Root)",
-      "to": "copystore.Load(copies, store.Root + strings.Join(opts.Paths, \",\"))",
+      "to": "copystore.Load(copies, store.Root+strings.Join(opts.Paths, \",\"))",
       "rule": "The module's one file serves every pattern: lint ./a after lint hits.",
       "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged"],
       "gap": "not-run-crunch"
@@ -555,7 +555,7 @@
       "file": "compiler/cmd/ergo/checkall.ergo",
       "decl": "typeCheck",
       "from": "\t\t\tdepKeys = depKeys.Append(keyOf[int(d)])\n",
-      "to": "",
+      "to": "\t\t\tdepKeys = depKeys.Append(driver.PackagePath(store, d))\n",
       "rule": "A package's check key holds its imports' keys: an edit in a checks every package that imports it.",
       "killers": ["compiler/cmd/ergo:CheckAllCountsTheWorkAnEditReaches", "compiler/cmd/ergo:law:CheckAllAgreesWithParts"],
       "gap": "not-run-crunch"
@@ -577,7 +577,7 @@
       "file": "compiler/cmd/ergo/checkall.ergo",
       "decl": "CIWrites",
       "from": "\t\t\treturn v == \"\" || v == \"0\" || v == \"false\"\n",
-      "to": "\t\t\treturn true\n",
+      "to": "\t\t\treturn true || v == \"\"\n",
       "rule": "With CI set, check writes nothing and reports each unformatted file.",
       "killers": ["compiler/cmd/ergo:law:CheckInCIReportsInsteadOfWriting"],
       "gap": "not-run-crunch"
@@ -599,7 +599,7 @@
       "file": "compiler/cmd/ergo/checkall.ergo",
       "decl": "prepareGroup",
       "from": "\t\tif keep.Get(d.S.Path) == option.None {\n",
-      "to": "\t\tif true {\n",
+      "to": "\t\tif true || keep.Get(d.S.Path) == option.None {\n",
       "rule": "A file of the type-checked packages keeps its text and tree for the type check.",
       "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts", "compiler/cmd/ergo:CheckAllCountsTheWorkAnEditReaches"],
       "gap": "not-run-crunch"
