@@ -7,8 +7,10 @@
 
 import core
 import github.com/cevr/ergo/examples/editorgui/edit
+import github.com/cevr/ergo/examples/editorgui/memory
 import io
 import machines
+import slices
 import strconv
 import strings
 import ui
@@ -176,6 +178,19 @@ func step(s edit.State, name string, sig edit.Signal) edit.State needs edit.Stor
 		}
 	case machines.Ignore, machines.Tell[edit.State, edit.Output], machines.Reject, machines.Done[edit.Output]:
 		s
+	}
+}
+
+// PasteTypesTheClipboard: a paste line reads the clipboard and types its
+// text at the caret, as one change.
+law PasteTypesTheClipboard(text string, clip string) {
+	let pasted = clip + "x"
+	let cb = ui.NewMemoryClipboard()
+	ui.Write(cb, pasted)
+	let store = memory.NewShelf()
+	with context { edit.Store: store, ui.Clipboard: cb, io.Stdout: io.NewRecorder() } {
+		let d = edit.DocOf(Play(edit.Open(text), "notes.txt", slices.Values([]string{"paste"})))
+		edit.Text(d) == pasted+text && d.Caret == pasted.Len() && d.Undo.Len() == 1
 	}
 }
 

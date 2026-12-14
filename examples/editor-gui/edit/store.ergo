@@ -67,6 +67,13 @@ func FirstInvalid(text string) int {
 	-1
 }
 
+// InvalidByteNamesItsOffset: UTF-8 text has no invalid byte, and
+// FirstInvalid names the first byte that starts no valid rune.
+law InvalidByteNamesItsOffset(text string) {
+	let prefix = strings.ToValidUTF8(text, "?")
+	FirstInvalid(prefix) == -1 && FirstInvalid(prefix+"\xff") == prefix.Len()
+}
+
 // DescribeNotText is the text of a document that is not UTF-8.
 func DescribeNotText(name string, n NotText) string {
 	name + ": not UTF-8 text: an invalid byte at offset " + strconv.Itoa(n.Offset)
