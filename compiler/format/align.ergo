@@ -180,6 +180,96 @@ law LimitRefusesOneBelowTheSize(n int) {
 	false
 }
 
+// AlignCountsRunesNotBytes: a multi-byte cell and an ASCII cell with
+// the same number of runes take the same padding, so the next column
+// starts alike on both lines.
+law AlignCountsRunesNotBytes(n int) {
+	let w = 1 + ((n%3)+3)%3
+	let mut mb = strings.NewBuilder()
+	for _ in 0..w {
+		mb.WriteString("é")
+	}
+	let asc = strings.Slice("aaaa", 0, w)
+	let commands = []Command{
+		Emit{false}, Put{mb.String()}, Separator, Emit{false}, Put{"b"}, Newline,
+		Emit{false}, Put{asc}, Separator, Emit{false}, Put{"c"}, Newline,
+	}
+	let full = Steps(commands, 0) catch { case OutputLimit: return false }
+	full.Text == mb.String()+" b\n"+asc+" c\n"
+}
+
+// AlignTaperAndEmptyColumnHold: tapering cell widths break the column
+// section once the widest is at least alignRatio times the narrowest,
+// so narrow cells are not overpadded to a wide neighbour; and a
+// column block of empty cells takes no width.
+law AlignTaperAndEmptyColumnHold(n int) {
+	let scale = 1 + ((n%2)+2)%2
+	let base = []int{44, 55, 82, 123}
+	let mut commands = []Command{}
+	let mut want = strings.NewBuilder()
+	for i in 0..4 {
+		let w = base[i] * scale
+		let mut word = strings.NewBuilder()
+		for _ in 0..w {
+			word.WriteString("a")
+		}
+		commands = commands.Append(Emit{false})
+		commands = commands.Append(Put{word.String()})
+		commands = commands.Append(Separator)
+		commands = commands.Append(Emit{false})
+		commands = commands.Append(Put{"x"})
+		commands = commands.Append(Newline)
+		let pad = if i < 3 { 82*scale + 1 } else { 123*scale + 1 }
+		want.WriteString(word.String())
+		for _ in 0..(pad - w) {
+			want.WriteString(" ")
+		}
+		want.WriteString("x\n")
+	}
+	let lines = 2 + ((n%2)+2)%2
+	let texts = []string{"b", "c", "d"}
+	let mut emptyCmds = []Command{}
+	let mut emptyWant = strings.NewBuilder()
+	for i in 0..lines {
+		emptyCmds = emptyCmds.Append(Emit{false})
+		emptyCmds = emptyCmds.Append(Separator)
+		emptyCmds = emptyCmds.Append(Emit{false})
+		emptyCmds = emptyCmds.Append(Put{texts[i]})
+		emptyCmds = emptyCmds.Append(Newline)
+		emptyWant.WriteString(texts[i] + "\n")
+	}
+	let full = Steps(commands, 0) catch { case OutputLimit: return false }
+	let eg = Steps(emptyCmds, 0) catch { case OutputLimit: return false }
+	full.Text == want.String() && eg.Text == emptyWant.String()
+}
+
+// FinishUnderLimitBuildsZeroBytes: a positive limit below the size is
+// refused from the computed size, before any text is built, whatever
+// the limit: the refusal reports the limit and zero bytes built.
+law FinishUnderLimitBuildsZeroBytes(n int) {
+	let w = 1 + ((n%3)+3)%3
+	let word = strings.Slice("aaaa", 0, w)
+	let commands = []Command{
+		Emit{false}, Put{word}, Separator, Emit{false}, Put{"b"}, Newline,
+		Emit{false}, Put{"c"}, Separator, Emit{false}, Put{word + word}, Newline,
+	}
+	let full = Steps(commands, 0) catch { case OutputLimit: return false }
+	let size = full.Text.Len()
+	let mut ok = true
+	for lim in []int{1, size / 2, size - 1} {
+		ok = ok && limitRefusesClean(commands, lim)
+	}
+	ok
+}
+
+func limitRefusesClean(commands []Command, lim int) bool {
+	let _ = Steps(commands, lim) catch {
+	case OutputLimit as o:
+		return o.Limit == lim && o.Built == 0
+	}
+	false
+}
+
 func build(l mut Layout, c Grid, first int) string {
 	let mut size = 0
 	for i in first..l.LineIndent.Len() {
