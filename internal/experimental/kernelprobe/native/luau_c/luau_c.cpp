@@ -3278,7 +3278,7 @@ struct SnapEncoder {
             if (too_large()) return false;
             out.push_back(',');
             const TValue* r = &cl->l.uprefs[i];
-            if (ttisupval(r)) {
+            if (prelude && ttisupval(r)) {
                 auto pu = s->prelude_upvals.find(upvalue(r));
                 if (pu != s->prelude_upvals.end()) {
                     out += "{\"name\":";
