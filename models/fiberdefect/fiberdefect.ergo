@@ -1,0 +1,508 @@
+// The package fiberdefect is the design model of the native runtime's
+// per-fiber defect containment and table-driven unwind (FIBER-DEFECT,
+// docs/spec/runtime.md Tasks 13 and Exit causes 7; the Unwind table of
+// GLOSSARY.md), checked by `ergo test models/fiberdefect`. The rule it
+// holds is the Go route's (runtime/v1 task.go and set.go, runtime/rt
+// scope.go), which the native unwinder must keep:
+//
+//   - A defect ends the run of the fiber that raised it, at once, even
+//     inside a mask or while the fiber holds a Ref's lock: no body step of
+//     that run runs after it. The fiber unwinds: its exit actions and
+//     resource releases run last registered first, each in its own frame,
+//     so a second defect in one of them is counted and never skips the
+//     ones still registered; a Ref it holds is unlocked and poisoned; then
+//     its frames' live counted cells are dropped.
+//   - A stop is cooperative: it ends a run only at an unmasked point (a
+//     poll, or a sleep it wakes), and unwinds as a defect does.
+//   - A tasks.Set member's end follows the Set's policy: FailFast ends the
+//     Set at the first failure or defect and stops the other members;
+//     LogFailures drops it; Restart calls decide once for each defect
+//     while the Set is open and runs the member again (Limit 1 here), and
+//     the defect after the last restart ends the Set as FailFast does. The
+//     resource a member's block captured is released once, after its
+//     last run.
+//   - The Set's owner (Main) waits for every member and ends with status 0,
+//     1 for a typed failure, or 2 when a defect ended the Set.
+//
+// Scope: Main owns one Set of two members, M0 and M1, under a policy the
+// first signal picks. A member's run enters one masked Ref update and
+// leaves it (Mask, Unmask), sleeps once on the virtual clock (Sleep, woken
+// by Tick when no member runs), and ends with a value (Finish); M0's run
+// also allocates a counted cell (Alloc), opens up to two resources or exit
+// actions (Open), and may end with a typed failure (Fail) or a defect
+// (Defect), as std/tasks' SetPoliciesDecideRestartLogAndStopSiblings
+// drives a Set. Unwinding
+// is one signal per action (Act) and one for the frames (Frames).
+//
+// Laws of the design (machine Design):
+//   - NoFiberRunsAfterDefect (always): no body step of a run follows its
+//     defect.
+//   - DecideExactlyOncePerMemberDefect (always): decide is called exactly
+//     once for each member defect that ends a run while the Set is open
+//     under Restart, and never otherwise.
+//   - EveryOwnedAndResourceReleasedOnce (always): no cell is dropped that
+//     was not allocated, the captured resource is released at most once,
+//     and an ended member holds no cell, no open resource, and has
+//     released its capture.
+//   - MaskedRegionNeverCut (always): no member ends stopped inside a mask
+//     with no defect, and no member ends defected with a resource open.
+//   - NoLockHeldAfterFiberEnd (always): an ended member holds no Ref lock.
+//   - SetAndWaitersSettle (leadsto): once the policy is picked, Main ends
+//     with every member ended.
+// The faults, each refuted by a Breaks law:
+//   - AbandonStackOnDefect: a defect's unwind skips the frames' drop.
+//   - CutMaskOnStop: a stop ends a run inside a mask.
+//   - SecondaryDefectSkipsCleanup: a defect in an exit action ends the
+//     fiber at once, skipping the actions still registered.
+//   - DoubleDecide: decide runs twice for one defect.
+//   - LeakRefLockOnDefect: the unwind leaves the Ref locked.
+
+// Member states.
+let Idle = 0
+let Running = 1
+let Parked = 2
+let UnwindActs = 3
+let Backoff = 4
+let DoneOk = 5
+let DoneErr = 6
+let DoneStopped = 7
+let DoneDefected = 8
+
+// How a run ends.
+let EndOk = 0
+let EndErr = 1
+let EndStopped = 2
+let EndDefect = 3
+
+// Policies.
+let NoPolicy = -1
+let FailFastP = 0
+let LogFailuresP = 1
+let RestartP = 2
+
+// Restart's Limit.
+let Limit = 1
+
+// Faults.
+let NoFault = 0
+let AbandonStackFault = 1
+let CutMaskFault = 2
+let SecondarySkipsFault = 3
+let DoubleDecideFault = 4
+let LeakRefLockFault = 5
+
+type Mid = M0{} | M1{}
+type Pol = PFailFast{} | PLogFailures{} | PRestart{}
+type Sig = Pick{P Pol} | Start{M Mid} | Alloc{M Mid} | Open{M Mid} | Mask{M Mid} | Unmask{M Mid} | Sleep{M Mid} | Tick{M Mid} | Finish{M Mid} | Fail{M Mid} | Defect{M Mid} | Act{M Mid} | Frames{M Mid} | Join{}
+
+type World {
+	Policy   int,
+	PC       []int,
+	End      []int,
+	Masked   []int,
+	DidMask  []bool,
+	DidSleep []bool,
+	Stop     []bool,
+	Owned    []int,
+	Alloced  []int,
+	Dropped  []int,
+	Open     []int,
+	Opened   []int,
+	Closed   []int,
+	Defects  []int,
+	After    []int,
+	Decides  []int,
+	Owed     []int,
+	Restarts []int,
+	Capture  []int,
+	RefLock  int,
+	Poisoned bool,
+	Closing  bool,
+	SetFault int,
+	MainExit int,
+}
+
+func initial() World {
+	World{
+		Policy:  NoPolicy, PC: []int{Idle, Idle}, End: []int{EndOk, EndOk}, Masked: []int{0, 0},
+		DidMask: []bool{false, false}, DidSleep: []bool{false, false}, Stop: []bool{false, false},
+		Owned:   []int{0, 0}, Alloced: []int{0, 0}, Dropped: []int{0, 0}, Open: []int{0, 0}, Opened: []int{0, 0}, Closed: []int{0, 0},
+		Defects: []int{0, 0}, After: []int{0, 0}, Decides: []int{0, 0}, Owed: []int{0, 0}, Restarts: []int{0, 0}, Capture: []int{0, 0},
+		RefLock: -1, Poisoned: false, Closing: false, SetFault: EndOk, MainExit: -1,
+	}
+}
+
+func mix(m Mid) int {
+	match m {
+	case M0:
+		0
+	case M1:
+		1
+	}
+}
+
+func pix(p Pol) int {
+	match p {
+	case PFailFast:
+		FailFastP
+	case PLogFailures:
+		LogFailuresP
+	case PRestart:
+		RestartP
+	}
+}
+
+func setI(xs []int, i int, v int) []int {
+	let mut out = []int{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func setB(xs []bool, i int, v bool) []bool {
+	let mut out = []bool{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func ended(pc int) bool { pc >= DoneOk }
+
+// body is a body step of m's run: it counts a step that follows the run's
+// defect (none in the design: a defect leaves Running).
+func body(w World, m int) World {
+	if w.Defects[m] > 0 {
+		return World{..w, After: setI(w.After, m, w.After[m]+1)}
+	}
+	w
+}
+
+// unwind starts m's unwind with the end e.
+func unwind(w World, m int, e int) World {
+	World{..w, PC: setI(w.PC, m, UnwindActs), End: setI(w.End, m, e)}
+}
+
+// stopOthers requests a stop of every member but m that has not ended; a
+// member asleep unmasked (or waiting to restart) unwinds at once.
+func stopOthers(w World, m int) World {
+	let mut out = w
+	for o in 0..2 {
+		if o != m && !ended(out.PC[o]) {
+			out = World{..out, Stop: setB(out.Stop, o, true)}
+			if (out.PC[o] == Parked || out.PC[o] == Backoff || out.PC[o] == Idle) && out.Masked[o] == 0 {
+				out = unwind(out, o, EndStopped)
+			}
+		}
+	}
+	out
+}
+
+// finish is m's last run ending with pc: its captured resource is
+// released.
+func finish(w World, m int, pc int) World {
+	World{..w, PC: setI(w.PC, m, pc), Capture: setI(w.Capture, m, w.Capture[m]+1)}
+}
+
+// memberEnd applies the Set's policy to m's run, which ended with e after
+// its unwind (runtime/v1 set.go end and restarts).
+func memberEnd(fault int, w World, m int, e int) World {
+	if e == EndOk {
+		return finish(w, m, DoneOk)
+	}
+	if e == EndStopped {
+		return finish(w, m, DoneStopped)
+	}
+	if e == EndDefect && w.Policy == RestartP && !w.Closing && !w.Stop[m] {
+		let calls = if fault == DoubleDecideFault { 2 } else { 1 }
+		let decided = World{..w, Decides: setI(w.Decides, m, w.Decides[m]+calls), Owed: setI(w.Owed, m, w.Owed[m]+1)}
+		if w.Restarts[m] < Limit {
+			return World{..decided, PC: setI(w.PC, m, Backoff), Restarts: setI(w.Restarts, m, w.Restarts[m]+1),
+				End: setI(w.End, m, EndOk), Defects: setI(w.Defects, m, 0), DidMask: setB(w.DidMask, m, false), DidSleep: setB(w.DidSleep, m, false)}
+		}
+		return stopOthers(finish(World{..decided, Closing: true, SetFault: EndDefect}, m, DoneDefected), m)
+	}
+	let pc = if e == EndErr { DoneErr } else { DoneDefected }
+	if w.Policy == LogFailuresP && !w.Closing {
+		return finish(w, m, pc)
+	}
+	if w.Closing {
+		return finish(w, m, pc)
+	}
+	stopOthers(finish(World{..w, Closing: true, SetFault: e}, m, pc), m)
+}
+
+// act is one step of m's unwind: the last opened resource or exit action
+// is released; then a Ref m holds is unlocked (and poisoned by a defect);
+// then the frames' live counted cells are dropped (frames).
+func act(fault int, w World, m int) Option[World] {
+	if w.PC[m] != UnwindActs {
+		return None
+	}
+	if w.Open[m] > 0 {
+		return Some[World]{Value: World{..w, Open: setI(w.Open, m, w.Open[m]-1), Closed: setI(w.Closed, m, w.Closed[m]+1)}}
+	}
+	if w.RefLock == m {
+		if fault == LeakRefLockFault {
+			return None
+		}
+		return Some[World]{Value: World{..w, RefLock: -1, Poisoned: w.Poisoned || w.End[m] == EndDefect, Masked: setI(w.Masked, m, 0)}}
+	}
+	None
+}
+
+// frames drops m's live counted cells once its actions ran, and ends the
+// run (memberEnd).
+func frames(fault int, w World, m int) Option[World] {
+	if w.PC[m] != UnwindActs || w.Open[m] > 0 {
+		return None
+	}
+	if w.RefLock == m && fault != LeakRefLockFault {
+		return None
+	}
+	let keep = fault == AbandonStackFault && w.End[m] == EndDefect
+	let w1 = if keep { w } else { World{..w, Dropped: setI(w.Dropped, m, w.Dropped[m]+w.Owned[m]), Owned: setI(w.Owned, m, 0)} }
+	Some[World]{Value: memberEnd(fault, World{..w1, Masked: setI(w1.Masked, m, 0)}, m, w1.End[m])}
+}
+
+func running(w World, m int) bool { w.Policy != NoPolicy && w.PC[m] == Running }
+
+func next(fault int, w World, e Sig) Option[World] {
+	match e {
+	case Pick as x:
+		if w.Policy != NoPolicy {
+			return None
+		}
+		Some[World]{Value: World{..w, Policy: pix(x.P)}}
+	case Start as x:
+		let m = mix(x.M)
+		if w.Policy == NoPolicy || w.PC[m] != Idle {
+			return None
+		}
+		Some[World]{Value: World{..w, PC: setI(w.PC, m, Running)}}
+	case Alloc as x:
+		let m = mix(x.M)
+		if m != 0 || !running(w, m) || w.Owned[m] >= 1 {
+			return None
+		}
+		let b = body(w, m)
+		Some[World]{Value: World{..b, Owned: setI(b.Owned, m, b.Owned[m]+1), Alloced: setI(b.Alloced, m, b.Alloced[m]+1)}}
+	case Open as x:
+		let m = mix(x.M)
+		if m != 0 || !running(w, m) || w.Open[m] >= 2 {
+			return None
+		}
+		let b = body(w, m)
+		Some[World]{Value: World{..b, Open: setI(b.Open, m, b.Open[m]+1), Opened: setI(b.Opened, m, b.Opened[m]+1)}}
+	case Mask as x:
+		let m = mix(x.M)
+		if !running(w, m) || w.DidMask[m] || w.Masked[m] > 0 || w.RefLock >= 0 || w.Poisoned {
+			return None
+		}
+		let b = body(w, m)
+		Some[World]{Value: World{..b, Masked: setI(b.Masked, m, 1), DidMask: setB(b.DidMask, m, true), RefLock: m}}
+	case Unmask as x:
+		let m = mix(x.M)
+		if !running(w, m) || w.Masked[m] == 0 {
+			return None
+		}
+		let b = body(w, m)
+		Some[World]{Value: World{..b, Masked: setI(b.Masked, m, 0), RefLock: -1}}
+	case Sleep as x:
+		let m = mix(x.M)
+		if !running(w, m) || w.DidSleep[m] || w.Masked[m] > 0 {
+			return None
+		}
+		let b = body(w, m)
+		if b.Stop[m] {
+			return Some[World]{Value: unwind(b, m, EndStopped)}
+		}
+		Some[World]{Value: World{..b, PC: setI(b.PC, m, Parked), DidSleep: setB(b.DidSleep, m, true)}}
+	case Tick as x:
+		let m = mix(x.M)
+		if w.PC[m] != Parked && w.PC[m] != Backoff {
+			return None
+		}
+		for o in 0..2 {
+			if w.PC[o] == Running || w.PC[o] == UnwindActs {
+				return None
+			}
+		}
+		Some[World]{Value: World{..w, PC: setI(w.PC, m, Running)}}
+	case Finish as x:
+		let m = mix(x.M)
+		if !running(w, m) || w.Masked[m] > 0 {
+			return None
+		}
+		let b = body(w, m)
+		if b.Stop[m] {
+			return Some[World]{Value: unwind(b, m, EndStopped)}
+		}
+		Some[World]{Value: unwind(b, m, EndOk)}
+	case Fail as x:
+		let m = mix(x.M)
+		if m != 0 || !running(w, m) || w.Masked[m] > 0 {
+			return None
+		}
+		let b = body(w, m)
+		if b.Stop[m] {
+			return Some[World]{Value: unwind(b, m, EndStopped)}
+		}
+		Some[World]{Value: unwind(b, m, EndErr)}
+	case Defect as x:
+		let m = mix(x.M)
+		if m == 0 && running(w, m) && w.Defects[m] == 0 {
+			// A defect ends the run even inside a mask, or holding the Ref.
+			let b = body(w, m)
+			return Some[World]{Value: unwind(World{..b, Defects: setI(b.Defects, m, 1)}, m, EndDefect)}
+		}
+		if w.PC[m] == UnwindActs && w.Defects[m] == 1 && w.End[m] == EndDefect && w.Open[m] > 0 {
+			// A second defect, in an exit action: counted, and the release
+			// of that action is done; the ones before it still run.
+			let w1 = World{..w, Defects: setI(w.Defects, m, 2), Open: setI(w.Open, m, w.Open[m]-1), Closed: setI(w.Closed, m, w.Closed[m]+1)}
+			if fault == SecondarySkipsFault {
+				return Some[World]{Value: finish(World{..w1, Dropped: setI(w1.Dropped, m, w1.Dropped[m]+w1.Owned[m]), Owned: setI(w1.Owned, m, 0)}, m, DoneDefected)}
+			}
+			return Some[World]{Value: w1}
+		}
+		None
+	case Act as x:
+		let m = mix(x.M)
+		if fault == CutMaskFault && w.PC[m] == Running && w.Stop[m] && w.Masked[m] > 0 {
+			// The fault: a stop cuts the mask, and the run ends there.
+			return Some[World]{Value: finish(World{..w, Dropped: setI(w.Dropped, m, w.Dropped[m]+w.Owned[m]), Owned: setI(w.Owned, m, 0), Closed: setI(w.Closed, m, w.Closed[m]+w.Open[m]), Open: setI(w.Open, m, 0), RefLock: if w.RefLock == m { -1 } else { w.RefLock }}, m, DoneStopped)}
+		}
+		if w.PC[m] == Running && w.Stop[m] && w.Masked[m] == 0 {
+			// A poll: an unmasked stop ends the run.
+			return Some[World]{Value: unwind(body(w, m), m, EndStopped)}
+		}
+		act(fault, w, m)
+	case Frames as x:
+		frames(fault, w, mix(x.M))
+	case Join:
+		if w.MainExit >= 0 || !ended(w.PC[0]) || !ended(w.PC[1]) {
+			return None
+		}
+		let code = if w.SetFault == EndDefect { 2 } else if w.SetFault == EndErr { 1 } else { 0 }
+		Some[World]{Value: World{..w, MainExit: code}}
+	}
+}
+
+func stepWith(fault int, w World, e Sig) Decision[World, string] {
+	match next(fault, w, e) {
+	case Some as s:
+		Enter{s.Value}
+	case None:
+		Ignore
+	}
+}
+
+func design(w World, e Sig) Decision[World, string]         { stepWith(NoFault, w, e) }
+func abandonStack(w World, e Sig) Decision[World, string]   { stepWith(AbandonStackFault, w, e) }
+func cutMask(w World, e Sig) Decision[World, string]        { stepWith(CutMaskFault, w, e) }
+func secondarySkips(w World, e Sig) Decision[World, string] { stepWith(SecondarySkipsFault, w, e) }
+func doubleDecide(w World, e Sig) Decision[World, string]   { stepWith(DoubleDecideFault, w, e) }
+func leakRefLock(w World, e Sig) Decision[World, string]    { stepWith(LeakRefLockFault, w, e) }
+
+func noRunAfterDefect(w World) bool { w.After[0] == 0 && w.After[1] == 0 }
+
+func decideOnce(w World) bool { w.Decides[0] == w.Owed[0] && w.Decides[1] == w.Owed[1] }
+
+func releasedOnce(w World) bool {
+	for m in 0..2 {
+		if w.Dropped[m] > w.Alloced[m] || w.Capture[m] > 1 || w.Closed[m] > w.Opened[m] {
+			return false
+		}
+		if ended(w.PC[m]) && (w.Owned[m] != 0 || w.Open[m] != 0 || w.Capture[m] != 1) {
+			return false
+		}
+	}
+	true
+}
+
+func maskNeverCut(w World) bool {
+	for m in 0..2 {
+		if w.Masked[m] > 0 && w.PC[m] == DoneStopped && w.Defects[m] == 0 {
+			return false
+		}
+		if w.PC[m] == DoneDefected && w.Open[m] > 0 {
+			return false
+		}
+	}
+	true
+}
+
+func noLockAfterEnd(w World) bool {
+	for m in 0..2 {
+		if ended(w.PC[m]) && w.RefLock == m {
+			return false
+		}
+	}
+	true
+}
+
+func picked(w World) bool { w.Policy != NoPolicy }
+
+func settled(w World) bool { w.MainExit >= 0 && ended(w.PC[0]) && ended(w.PC[1]) }
+
+func ranAfterDefect(w World) bool { !noRunAfterDefect(w) }
+func leaked(w World) bool         { !releasedOnce(w) }
+func cut(w World) bool            { !maskNeverCut(w) }
+func decidedTwice(w World) bool   { !decideOnce(w) }
+func lockLeaked(w World) bool     { !noLockAfterEnd(w) }
+
+type Design machine[World, Sig] {
+	initial: initial(),
+	step:    design,
+	fair weak Pick,
+	fair weak Start,
+	fair weak Unmask,
+	fair weak Tick,
+	fair weak Finish,
+	fair weak Act,
+	fair weak Frames,
+	fair weak Join,
+
+	law NoFiberRunsAfterDefect always noRunAfterDefect,
+	law DecideExactlyOncePerMemberDefect always decideOnce,
+	law EveryOwnedAndResourceReleasedOnce always releasedOnce,
+	law MaskedRegionNeverCut always maskNeverCut,
+	law NoLockHeldAfterFiberEnd always noLockAfterEnd,
+	law SetAndWaitersSettle leadsto picked settled,
+}
+
+type AbandonStackOnDefect machine[World, Sig] {
+	initial: initial(),
+	step:    abandonStack,
+
+	law Breaks sometimes leaked,
+}
+
+type CutMaskOnStop machine[World, Sig] {
+	initial: initial(),
+	step:    cutMask,
+
+	law Breaks sometimes cut,
+}
+
+type SecondaryDefectSkipsCleanup machine[World, Sig] {
+	initial: initial(),
+	step:    secondarySkips,
+
+	law Breaks sometimes leaked,
+}
+
+type DoubleDecide machine[World, Sig] {
+	initial: initial(),
+	step:    doubleDecide,
+
+	law Breaks sometimes decidedTwice,
+}
+
+type LeakRefLockOnDefect machine[World, Sig] {
+	initial: initial(),
+	step:    leakRefLock,
+
+	law Breaks sometimes lockLeaked,
+}

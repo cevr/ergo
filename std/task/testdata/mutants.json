@@ -12,6 +12,18 @@
       "killers": [
         "std/task:law:OutcomeOfCapturesValueAndFailure"
       ]
+    },
+    {
+      "name": "task-outcomeof-defect-reason-dropped",
+      "origin": "wf10 SPEC-NATIVE-FIBER-DEFECT-CONTAINMENT",
+      "file": "std/task/task.ergo",
+      "decl": "OutcomeOf",
+      "from": "\t\treturn Defected{Reason: d.Text(), Defect: d}\n",
+      "to": "\t\treturn Defected{Reason: \"\", Defect: d}\n",
+      "rule": "OutcomeOf gives a defect as Defected whose Reason is the first defect's text, the Defect view's Text (runtime.md Tasks 13).",
+      "killers": [
+        "std/task:law:DefectUnwindsClosersAndExitsLIFO"
+      ]
     }
   ]
 }
