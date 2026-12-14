@@ -2876,6 +2876,20 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 				index(s, k, t, syntax.Item(tr, ie.Indices, 0))
 				checkConstIndex(s, k, t, ie.X, a.Value, syntax.Item(tr, ie.Indices, 0))
 				out = some(store.TBasic(s, bUint8))
+			} else if syntax.Len(ie.Indices) == 1 && dense.Index(x) == t.writeTarget && isSome(mapParts(s, k, a.Value)) {
+				// The entry a plain = writes is of the element type, its
+				// key of the key type (expr.go index: a Map write target
+				// is its element), so the right side is typed in it.
+				match mapParts(s, k, a.Value) {
+				case option.Some{Value: kv}:
+					let (kt, vt) = kv
+					let prevWhat = t.what
+					t.what = "map key"
+					expr(s, k, t, syntax.Item(tr, ie.Indices, 0), Exactly{T: kt})
+					t.what = prevWhat
+					out = some(vt)
+				case option.None:
+				}
 			} else if syntax.Len(ie.Indices) == 1 && dense.Index(x) != t.writeTarget && isMapType(s, k, a.Value) {
 				// A read has no value for a missing key (types.md, Loops
 				// 5; expr.go index): m.Get(k) returns an Option.
@@ -3565,6 +3579,22 @@ test CapabilitiesAndRecordsAreNotBareValues {
 
 // isMapType is whether ty is a Map (the prelude's hashTable instance) or
 // a Go map, read through its definition (expr.go mapParts).
+// mapParts is the key and element types of the Map ty, of a provider
+// Map (prelude hashTable[K, P, V]) or a plain one; none for any other
+// type.
+func mapParts(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) option.Option[(dense.ID[store.TKey], dense.ID[store.TKey])] {
+	let m = infer.Unmarked(*s, ty)
+	let u = if wireIsProviderMap(*s, k, m) { m } else { underType(s, k, k.facts, ty) }
+	let ops = store.OperandsOf(*s, u)
+	if wireIsProviderMap(*s, k, u) {
+		option.Some{Value: (ops[0], ops[2])}
+	} else if store.KindOfType(*s, u) == store.KMap {
+		option.Some{Value: (ops[0], ops[1])}
+	} else {
+		option.None
+	}
+}
+
 func isMapType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 	if wireIsProviderMap(*s, k, infer.Unmarked(*s, ty)) {
 		return true
@@ -3974,6 +4004,61 @@ law TupleLiteralsAreTyped(n int) {
 		}
 	}
 	seen == 1
+}
+
+// IndexAssignValueTakesTheElementType: the right side of m[k] = v is
+// typed in the map's element type, as an assignment to any target is, so
+// an if or a match there whose branches are variants of a union takes
+// the union, of the package or of an import (stage 0 types a Map write
+// target as its element, expr.go index; landqueue's
+// states["h2"] = if g == 3 { queue.InTrial } else { queue.Verified }).
+law IndexAssignValueTakesTheElementType(n int) {
+	let form = ((n % 2) + 2) % 2
+	let foreign = ((n/2)%2+2)%2 == 1
+	let q = if foreign { "lib." } else { "" }
+	let value = if form == 0 { "if c > \(n % 5) { \(q)A } else { \(q)B }" } else { "match c {\n\tcase \(n % 5):\n\t\t\(q)A\n\tcase _:\n\t\t\(q)B\n\t}" }
+	let decls = "type A {}\n\ntype B {}\n\ntype U = A | B\n"
+	let body = "func f(c int) int {\n\tlet mut m = Map[string, \(q)U]{}\n\tm[\"x\"] = \(value)\n\tlet _ = m\n\t0\n}\n"
+	let kd = if form == 0 { syntax.KIfStmt } else { syntax.KSwitchStmt }
+	let (got, diags) = indexAssignValueTypes(if foreign { "import sample/lib\n\n" + body } else { decls + "\n" + body }, if foreign { decls } else { "" }, kd)
+	got == "\(q)U" && diags == 0
+}
+
+// indexAssignValueTypes is the type texts of src's nodes of kind kd and
+// the count of its lookup diagnostics, src checked as package sample/app
+// with lib, when it is not empty, the source of its import sample/lib.
+func indexAssignValueTypes(src string, lib string, kd uint8) (string, int) {
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(if lib == "" { "type Unused {}\n" } else { lib })}}
+	let libCollected = bind.Collect("sample/lib", libFiles)
+	let libParsed = []syntax.Parsed{libFiles[0].Parsed}
+	let libKinds = types.SolveKinds(libCollected, libParsed, []types.Ext{})
+	let libIface = types.Interface(libCollected, libParsed, libKinds, []types.Ext{}, []types.Foreign{}, []types.Iface{})
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(libCollected, []store.Frozen{}, libPs, libFiles, 1)
+	let mut ls = libBound
+	let libK = Load(&ls, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let files = []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let collected = bind.Collect("sample/app", files)
+	let (bound, u) = bind.Bind(collected, []store.Frozen{store.Freeze(ls)}, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, types.ExtOf(collected, []types.Iface{libIface}), []types.Foreign{}, []types.Iface{libIface}, false), []Dep{Dep{Path: "sample/lib", S: ls, K: libK}})
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut out = ""
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == kd {
+			let at = bind.PNodeOf(ps, 0, x)
+			for e in t.Entries {
+				if e.At == at {
+					let txt = typePrint(s, k, t, e.T)
+					out = if out == "" { txt } else { out + "," + txt }
+				}
+			}
+		}
+	}
+	(out, t.LookupDiags.Len() + t.Diags.Len())
 }
 
 // TupleIfBranchesBindTyped: the tuple a branch of a value if or match
