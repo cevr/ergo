@@ -656,6 +656,18 @@
       "killers": [
         "compiler/hygiene:law:DocsListNamesEveryDocOnce"
       ]
+    },
+    {
+      "name": "hygiene-run-dir-subpath-ignored",
+      "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS-P1",
+      "file": "compiler/hygiene/run_dir.ergo",
+      "decl": "RunDirFindings",
+      "from": "\t\tif p == \"tmp\" || strings.HasPrefix(p, \"tmp/\") {",
+      "to": "\t\tif p == \"tmp\" || false && strings.HasPrefix(p, \"tmp/\") {",
+      "rule": "A tracked path under tmp/ is a run artifact that must not be tracked: dropping the tmp/ prefix check lets every file under tmp/ pass.",
+      "killers": [
+        "compiler/hygiene:law:RunDirFindingsLaw"
+      ]
     }
   ]
 }
