@@ -5,13 +5,17 @@ import compiler/nb2/mir
 // TestDirectory (the t row kind testdir). The runtime operations are the
 // native.externs c rows' symbols:
 //   ergo_alarms_host() handle          ergo_timeline_alarms(h) handle
-//   ergo_testdir_name(h) string
-// An AlarmClock's cell keeps which time it names (alarmsHost, or
-// alarmsTimeline for a timeline's, timeline.ergo); no operation reads it.
+//   ergo_alarms_now(h) int             ergo_testdir_name(h) string
+// An AlarmClock's cell keeps which time it names: alarmsHost (no
+// timeline, the host's timers) or the timeline cell it reads (timeline.ergo:
+// the plain cell's N is the timeline's handle, the counted cell's elems[0]
+// is its dup'd counted reference). ergo_alarms_now reads that time: a
+// timeline's now - start, or the host mono reading on the tape.
 // Only the test runner makes a TestDirectory, so no row here makes one.
 
-// alarmsHost and alarmsTimeline are the time an AlarmClock's cell names:
-// the host's timers or a timeline.
+// alarmsHost and alarmsTimeline are the time tags an AlarmClock's cell
+// names: the host's timers, or a timeline (whose cell the AlarmClock cell
+// also holds).
 let alarmsHost = 0
 
 let alarmsTimeline = 1
@@ -19,6 +23,9 @@ let alarmsTimeline = 1
 func tokenExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_alarms_host" {
 		return newCell(m, mir.TUnit, IntV(alarmsHost))
+	}
+	if name == "ergo_alarms_now" {
+		return IntV(try alarmsNow(m, args[0]))
 	}
 	if name == "ergo_testdir_name" {
 		let c = args[0].N - 1
@@ -37,15 +44,58 @@ let rcKindAlarms = uint8(14)
 
 let rcKindTestDir = uint8(15)
 
-// alarmsCellRC is a new AlarmClock cell naming the time t.
-func alarmsCellRC(h mut rcHeap, t int) rv {
-	let id = allocCell(h, rcCell{kind: rcKindAlarms, str: "", elems: []rv{}, capTys: []int{t}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+// alarmsCellRC is a new AlarmClock cell naming the time t and, for a
+// timeline (tl > 0, already dup'd by the caller), holding that timeline
+// cell as elems[0].
+func alarmsCellRC(h mut rcHeap, t int, tl int) rv {
+	let elems = if tl > 0 { []rv{rv{..rvZero(), cell: tl}} } else { []rv{} }
+	let id = allocCell(h, rcCell{kind: rcKindAlarms, str: "", elems: elems, capTys: []int{t}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
 	rv{..rvZero(), cell: id}
+}
+
+// alarmsNow is ergo_alarms_now(a) on the plain interpreter: a timeline's
+// now - start, or the host mono reading when a names no timeline.
+func alarmsNow(m mut Machine, a V) int fails Defect {
+	let c = a.N - 1
+	if c < 0 || c >= m.cells.Len() {
+		return Defect{Msg: "nb2 interp: ergo_alarms_now of no AlarmClock cell"}
+	}
+	let tl = m.cells[c].N
+	if tl <= 0 {
+		let op = try hostTake(m, "ergo_time_host_mono", []V{})
+		return hostValue(op).N
+	}
+	let t = tl - 1
+	if t < 0 || t >= m.cells.Len() {
+		return Defect{Msg: "nb2 interp: ergo_alarms_now of no timeline cell"}
+	}
+	xsOf(m.cells[t])[1].N - xsOf(m.cells[t])[0].N
+}
+
+// alarmsNowRC is ergo_alarms_now(a) under reference counting.
+func alarmsNowRC(h mut rcHeap, a rv) int fails Defect {
+	let id = a.cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, "ergo_alarms_now") || h.cells[id].kind != rcKindAlarms {
+		return Defect{Msg: "nb2 interp: ergo_alarms_now of no AlarmClock cell"}
+	}
+	let c = h.cells[id]
+	if c.capTys[0] == alarmsHost || c.elems.Len() == 0 {
+		let op = try hostTakeRC(h, "ergo_time_host_mono", []rv{})
+		return hostValueRC(h, op).n
+	}
+	let tl = c.elems[0].cell
+	if tl <= 0 || tl >= h.cells.Len() || !checkCellLive(h, tl, "ergo_alarms_now") || h.cells[tl].kind != rcKindTimeline {
+		return Defect{Msg: "nb2 interp: ergo_alarms_now of no timeline cell"}
+	}
+	h.cells[tl].capTys[1] - h.cells[tl].capTys[0]
 }
 
 func tokenExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	if name == "ergo_alarms_host" {
-		return alarmsCellRC(h, alarmsHost)
+		return alarmsCellRC(h, alarmsHost, 0)
+	}
+	if name == "ergo_alarms_now" {
+		return rvInt(try alarmsNowRC(h, args[0]))
 	}
 	if name == "ergo_testdir_name" {
 		let id = args[0].cell
