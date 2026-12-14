@@ -97,6 +97,24 @@ func Redone(d Doc) Doc {
 
 func drop(cs []Change) []Change { slices.Slice(cs, 0, cs.Len()-1) }
 
+// UndoRestoresBufferAndCaretAndEditClearsRedo: undoing a change gives back
+// the text and the caret the change started from, and a change made after
+// an undo clears what redo would make again.
+law UndoRestoresBufferAndCaretAndEditClearsRedo(text string, typed string, at int) {
+	let base = Load(text)
+	let start = Doc{..base, Caret: Boundary(base, at)}
+	let back = Undone(Insert(start, typed))
+	if Text(back) != text || back.Caret != start.Caret {
+		return false
+	}
+	let again = Insert(back, typed)
+	if again.Redo.Len() != 0 {
+		return false
+	}
+	let redone = Redone(again)
+	Text(redone) == Text(again) && redone.Caret == again.Caret
+}
+
 // Insert is d with text typed at the caret.
 func Insert(d Doc, text string) Doc {
 	Make(d, []Edit{Inserted{At: d.Caret, Text: text}}, d.Caret+text.Len())
@@ -124,6 +142,23 @@ func RuneBefore(d Doc, at int) int {
 		}
 	}
 	1
+}
+
+// StepBackCrossesFullUTF8Rune: back erases the whole rune before the
+// caret, one to four bytes wide, and leaves the text before it.
+law StepBackCrossesFullUTF8Rune(prefix string, r rune) {
+	let runes = []rune{rune(0x61), rune(0xE9), rune(0x20AC), rune(0x1F600), r}
+	for c in runes {
+		if utf8.ValidRune(c) {
+			let text = prefix + utf8.RuneText(c)
+			let d = Load(text)
+			let got = DocOf(After(Editing{D: Doc{..d, Caret: text.Len()}}, Back))
+			if Text(got) != prefix || got.Caret != prefix.Len() {
+				return false
+			}
+		}
+	}
+	true
 }
 
 // RuneAfter is the size of the rune that starts at at: 0 at the end.
