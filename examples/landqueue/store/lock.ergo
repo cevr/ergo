@@ -50,7 +50,7 @@ func Acquire(l Lock, key string, wait duration) option.Option[queue.LockToken] f
 		let mut next = l.held.Get()
 		next[key] = k.Value
 		l.held.Set(next)
-		option.Some[queue.LockToken]{Value: queue.LockToken{Key: key, Holder: l.holder}}
+		option.Some{Value: queue.LockToken{Key: key, Holder: l.holder}}
 	case option.None:
 		option.None
 	}

@@ -105,7 +105,7 @@ law AllowlistIsExact(seed uint64) {
 	let fixedOK = exactFixed && unlistedFixed && cleanListedFixed && ghostFixed && sixFixed
 	let (pAllow, pProblems) = ParseSpecAllow("allow.txt", "a.md\tU\nbad-row\nb.md\t   \n\towner\n# note\n\nc.md\t V \n")
 	let parseProblemsOK = pProblems == []string{"allow.txt:2: want `file<TAB>owner`, got \"bad-row\"", "allow.txt:3: want `file<TAB>owner`, got \"b.md\\t   \"", "allow.txt:4: want `file<TAB>owner`, got \"\\towner\""}
-	let parseMapOK = pAllow.Len() == 2 && pAllow.Get("a.md") == option.Some[string]{Value: "U"} && pAllow.Get("c.md") == option.Some[string]{Value: " V "} && pAllow.Get("b.md") == option.None
+	let parseMapOK = pAllow.Len() == 2 && pAllow.Get("a.md") == option.Some{Value: "U"} && pAllow.Get("c.md") == option.Some{Value: " V "} && pAllow.Get("b.md") == option.None
 	let mut m = rand.SplitMix(seed)
 	let nFiles = m.IntN(6)
 	let mut names = []string{}
