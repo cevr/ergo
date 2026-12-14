@@ -23,6 +23,42 @@ func step(s canvas.State, sig canvas.Signal) machines.Decision[canvas.State, can
 // Zooms are the zoom buttons' percentages.
 func Zooms() []int { []int{25, 50, 100, 200, 400} }
 
+// ZoomButtonsCoverTheRange: the toolbar has a zoom button for each level
+// it offers, both ends of the tool's range (25% to 400%) included, and each
+// button sends the zoom of its level.
+law ZoomButtonsCoverTheRange() {
+	let zs = Zooms()
+	if zs.Len() == 0 || zs[0] != 25 || zs[zs.Len()-1] != 400 {
+		return false
+	}
+	let mut f = ui.NewFrame[canvas.Signal]()
+	let ops = ui.Render(&f, View, canvas.Open(canvas.Empty()))
+	for z in zs {
+		if !offers(ops, "zoom \(z)", canvas.Zoom{Percent: z}) {
+			return false
+		}
+	}
+	true
+}
+
+// offers reports whether a pressable in ops shows label and sends on.
+func offers(ops []ui.Op[canvas.Signal], label string, on canvas.Signal) bool {
+	for op in ops {
+		match op {
+		case ui.Insert as i:
+			match i.Node {
+			case ui.PressableNode as p:
+				if p.Label == label && p.On == on {
+					return true
+				}
+			case _:
+			}
+		case _:
+		}
+	}
+	false
+}
+
 // Pans are the pan buttons' moves, in screen units.
 func Pans() []canvas.Point {
 	[]canvas.Point{canvas.Point{X: -100, Y: 0}, canvas.Point{X: 100, Y: 0}, canvas.Point{X: 0, Y: -100}, canvas.Point{X: 0, Y: 100}}
@@ -31,16 +67,7 @@ func Pans() []canvas.Point {
 // View shows s: the toolbar, the status line, the picture, and one line
 // a shape on the screen, in paint order (canvas.Frame's lines).
 func View(f mut ui.Frame[canvas.Signal], s canvas.State) {
-	ui.OnKey(f, func(k ui.KeyPress) option.Option[canvas.Signal] {
-		match k.Name {
-		case "Escape":
-			option.Some{Value: canvas.Escape}
-		case "Delete":
-			option.Some{Value: canvas.Delete}
-		case _:
-			option.None
-		}
-	})
+	ui.OnKey(f, keyed)
 	let lines = canvas.Frame(s)
 	ui.Column(f, ui.Plain()) {
 		ui.Row(f, ui.Plain()) {
@@ -82,6 +109,81 @@ func View(f mut ui.Frame[canvas.Signal], s canvas.State) {
 	}
 }
 
+// WindowShowsEveryPaintLine: the window writes a line for every line of
+// the paint list canvas.Frame gives it, the status line included, so no
+// shape's line is left out.
+law WindowShowsEveryPaintLine(x int, y int) {
+	let (one, _) = canvas.Add(canvas.Empty(), 0, canvas.Rect{At: canvas.Point{X: 10, Y: 20}, W: 40, H: 30})
+	let at = canvas.Point{X: ((x%700)+700)%700 + 10, Y: ((y%500)+500)%500 + 10}
+	let (two, _) = canvas.Add(one, 0, canvas.Ellipse{Center: at, RX: 20, RY: 10})
+	let s = canvas.Idle{C: canvas.Canvas{Pic: two, View: canvas.View{Pan: canvas.Point{X: 0, Y: 0}, Zoom: 100}, Tool: canvas.PenTool, Layer: 0, Selected: []int{}}}
+	let mut f = ui.NewFrame[canvas.Signal]()
+	let texts = drawnTexts(ui.Render(&f, View, s))
+	for line in canvas.Frame(s) {
+		if !listed(texts, line) {
+			return false
+		}
+	}
+	true
+}
+
+// drawnTexts is the text each text node in ops shows.
+func drawnTexts(ops []ui.Op[canvas.Signal]) []string {
+	let mut out = []string{}
+	for op in ops {
+		match op {
+		case ui.Insert as i:
+			match i.Node {
+			case ui.TextNode as t:
+				out = out.Append(t.Value)
+			case _:
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// listed reports whether xs holds x.
+func listed(xs []string, x string) bool {
+	for v in xs {
+		if v == x {
+			return true
+		}
+	}
+	false
+}
+
+// keyed is the tool's signal of a key: Escape gives a gesture back,
+// Delete removes the selection.
+func keyed(k ui.KeyPress) option.Option[canvas.Signal] {
+	match k.Name {
+	case "Escape":
+		option.Some{Value: canvas.Escape}
+	case "Delete":
+		option.Some{Value: canvas.Delete}
+	case _:
+		option.None
+	}
+}
+
+// EscapeKeyEscapes: the Escape key sends the tool's escape signal, so a
+// gesture under way is given back.
+law EscapeKeyEscapes() {
+	let k = ui.KeyPress{Name: "Escape", Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}
+	match keyed(k) {
+	case option.Some[canvas.Signal] as s:
+		match s.Value {
+		case canvas.Escape:
+			true
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
 // Pointed is the tool's signal of a pointer event at a screen point: a
 // press, a drag, a release. A hover (a move with no press) and a wheel are
 // no signal (FK12-g1).
@@ -98,5 +200,48 @@ func Pointed(p ui.PointerEvent) option.Option[canvas.Signal] {
 		option.Some{Value: canvas.Up{At: at}}
 	case ui.Wheel, ui.PointerEnter, ui.PointerLeave:
 		option.None
+	}
+}
+
+// MovingPointerDrags: a pointer moving over the picture with its button
+// held drags there; a hover (a move with no button) is no signal, and only
+// a down presses.
+law MovingPointerDrags(x int, y int) {
+	let at = canvas.Point{X: ((x % 800) + 800) % 800, Y: ((y % 600) + 600) % 600}
+	let drag = ui.PointerEvent{Pointer: ui.MousePointer, Phase: ui.Drag, X: float64(at.X), Y: float64(at.Y), Zone: option.None}
+	let moved = ui.PointerEvent{Pointer: ui.MousePointer, Phase: ui.Moved, X: float64(at.X), Y: float64(at.Y), Zone: option.None}
+	let down = ui.PointerEvent{Pointer: ui.MousePointer, Phase: ui.Down, X: float64(at.X), Y: float64(at.Y), Zone: option.None}
+	let drags = match Pointed(drag) {
+	case option.Some[canvas.Signal] as s:
+		match s.Value {
+		case canvas.Drag as d:
+			d.At == at
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+	let quiet = match Pointed(moved) {
+	case option.Some[canvas.Signal]:
+		false
+	case option.None:
+		true
+	}
+	drags && quiet && presses(Pointed(down), at)
+}
+
+// presses reports whether o is the press at at.
+func presses(o option.Option[canvas.Signal], at canvas.Point) bool {
+	match o {
+	case option.Some[canvas.Signal] as s:
+		match s.Value {
+		case canvas.Down as d:
+			d.At == at
+		case _:
+			false
+		}
+	case option.None:
+		false
 	}
 }
