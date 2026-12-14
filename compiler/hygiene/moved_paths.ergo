@@ -1,0 +1,168 @@
+// One file per rule (see prose.ergo): this file is the moved-path
+// rule, the Ergo twin of internal/residue/moved.go's parseMoved,
+// frozenProblems and MovedPathsAreFrozen: a path downstream/moved
+// records at movedAt is frozen, so its tree at HEAD is the recorded
+// tree or the path is gone (deleted by its own repository). The Go
+// core stays the reference until a later unit wires
+// MovedPathFindings into the hygiene command.
+
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// MovedLine is one row of downstream/moved that parses: a PATH, the
+// TREEHASH recorded for it at movedAt, and the REPOSITORY it moved to.
+type MovedLine {
+	Path       string,
+	Tree       string,
+	Repository string,
+}
+
+// ParseMoved reads a downstream/moved text as Go's parseMoved does: a
+// blank line and a comment line (starting with #, after trimming) are
+// skipped, and a row that does not split into exactly PATH TREEHASH
+// REPOSITORY is malformed, named with its trimmed text. Go stops at
+// the first malformed row; the twin names every one and keeps the
+// rows that parse, in file order.
+func ParseMoved(movedText string) ([]MovedLine, []string) {
+	let mut lines = []MovedLine{}
+	let mut problems = []string{}
+	for i, raw in strings.Split(movedText, "\n") {
+		let line = strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let fields = strings.Fields(line)
+		if fields.Len() != 3 {
+			problems = problems.Append("downstream/moved:\(i + 1): want PATH TREEHASH REPOSITORY, got \(strconv.Quote(line))")
+			continue
+		}
+		lines = lines.Append(MovedLine{Path: fields[0], Tree: fields[1], Repository: fields[2]})
+	}
+	(lines, problems)
+}
+
+// MovedPathFindings is the Ergo twin of MovedPathsAreFrozen over a
+// downstream/moved text, the commit movedAt whose trees it records,
+// and headTrees, each path of the repository at HEAD mapped to its
+// tree there: a malformed row is named first, as Go's parse failure
+// is fatal before any frozen check; rows with no movedAt are refused
+// in Go's words; a path absent from headTrees is gone and allowed;
+// a path whose head tree differs from the recorded tree is reported
+// as moved, in file order.
+func MovedPathFindings(movedText string, movedAt string, headTrees Map[string, string]) []string {
+	let (lines, problems) = ParseMoved(movedText)
+	if problems.Len() > 0 {
+		return problems
+	}
+	if lines.Len() == 0 {
+		return []string{}
+	}
+	if movedAt == "" {
+		return []string{"downstream/moved holds paths, but movedAt (internal/residue/moved.go) names no F: set it to the commit the trees were read at"}
+	}
+	let mut out = []string{}
+	for l in lines {
+		let mut head = ""
+		let mut present = false
+		match headTrees.Get(l.Path) {
+		case option.Some{Value: v}:
+			head = v
+			present = true
+		case option.None:
+		}
+		if present && head != l.Tree {
+			out = out.Append("\(l.Path) moved to \(l.Repository) at \(movedAt); make this change there")
+		}
+	}
+	out
+}
+
+// movedSeededCase plants one moved text from the seed and the
+// findings its planting knows: zero to four rows, each unchanged,
+// changed or deleted at HEAD, with blank and comment lines drawn
+// between rows, a malformed row drawn at the end (which, as in Go,
+// stands alone), and movedAt drawn empty (which, with rows present,
+// is refused in Go's words).
+func movedSeededCase(seed uint64) (string, string, Map[string, string], []string) {
+	let mut m = rand.SplitMix(seed)
+	let movedAt = if m.IntN(3) == 0 { "" } else { "f1c0ffee" }
+	let n = m.IntN(5)
+	let mut lines = []string{}
+	let mut headTrees = Map[string, string]{}
+	let mut changed = []string{}
+	for k in 0..n {
+		if m.IntN(3) == 0 {
+			lines = lines.Append("")
+		}
+		if m.IntN(4) == 0 {
+			lines = lines.Append("# moved note \(k)")
+		}
+		let path = "dir\(k)/file.go"
+		let tree = "tree\(k)"
+		let repo = "repo\(k)"
+		let sep = if m.IntN(3) == 0 { "\t" } else { " " }
+		lines = lines.Append(path + sep + tree + " " + repo)
+		let state = m.IntN(3)
+		if state == 0 {
+			headTrees[path] = tree
+		} else if state == 1 {
+			headTrees[path] = "other\(k)"
+			changed = changed.Append("\(path) moved to \(repo) at \(movedAt); make this change there")
+		}
+	}
+	let mut malformed = []string{}
+	if m.IntN(3) == 0 {
+		let badLine = lines.Len() + 1
+		let mut bad = "lonely"
+		let shape = m.IntN(3)
+		if shape == 1 {
+			bad = "two fields"
+		} else if shape == 2 {
+			bad = "a b c d"
+		}
+		lines = lines.Append(bad)
+		malformed = malformed.Append("downstream/moved:\(badLine): want PATH TREEHASH REPOSITORY, got \(strconv.Quote(bad))")
+	}
+	let mut want = []string{}
+	if malformed.Len() > 0 {
+		want = malformed
+	} else if n > 0 && movedAt == "" {
+		want = want.Append("downstream/moved holds paths, but movedAt (internal/residue/moved.go) names no F: set it to the commit the trees were read at")
+	} else {
+		want = changed
+	}
+	let text = if lines.Len() == 0 { "" } else { strings.Join(lines, "\n") + "\n" }
+	(text, movedAt, headTrees, want)
+}
+
+// MovedPathsAreFrozenLaw: blank and comment lines are skipped, a
+// malformed row is named in Go's words (and stands alone), rows with
+// no movedAt are refused, a deleted path is allowed, an unchanged
+// tree is allowed, and a changed tree is reported as moved to its
+// repository at movedAt. Mutant:
+// hygiene-moved-paths-changed-hash-ignored (a changed tree goes
+// unreported).
+law MovedPathsAreFrozenLaw(seed uint64) {
+	let fatal = "downstream/moved holds paths, but movedAt (internal/residue/moved.go) names no F: set it to the commit the trees were read at"
+	let (parsedLines, parsedProblems) = ParseMoved("# note\n a/b.go tree1 repo1 \nbad\n")
+	let parseOK = slices.Equal(parsedLines, []MovedLine{MovedLine{Path: "a/b.go", Tree: "tree1", Repository: "repo1"}}) && slices.Equal(parsedProblems, []string{"downstream/moved:3: want PATH TREEHASH REPOSITORY, got \"bad\""})
+	let (seedText, seedMovedAt, seedHeads, seedWant) = movedSeededCase(seed)
+		parseOK &&
+		slices.Equal(MovedPathFindings("", "", Map[string, string]{}), []string{}) &&
+		slices.Equal(MovedPathFindings("\n\n# note\n  # indented note\n", "", Map[string, string]{}), []string{}) &&
+		slices.Equal(MovedPathFindings("a/b.go tree1 repo1\n", "F", Map[string, string]{"a/b.go": "tree1"}), []string{}) &&
+		slices.Equal(MovedPathFindings("a/b.go tree1 repo1\n", "F", Map[string, string]{}), []string{}) &&
+		slices.Equal(MovedPathFindings("a/b.go tree1 repo1\n", "F", Map[string, string]{"a/b.go": "tree2"}), []string{"a/b.go moved to repo1 at F; make this change there"}) &&
+		slices.Equal(MovedPathFindings("a/b.go tree1 repo1\nb/c.go tree3 repo2\nd/e.go tree5 repo3\n", "F", Map[string, string]{"a/b.go": "changed", "d/e.go": "tree5"}), []string{"a/b.go moved to repo1 at F; make this change there"}) &&
+		slices.Equal(MovedPathFindings("a/b.go tree1 repo1\n", "", Map[string, string]{"a/b.go": "tree1"}), []string{fatal}) &&
+		slices.Equal(MovedPathFindings("a/b.go tree1 repo1\n", "", Map[string, string]{}), []string{fatal}) &&
+		slices.Equal(MovedPathFindings("lonely\n", "F", Map[string, string]{}), []string{"downstream/moved:1: want PATH TREEHASH REPOSITORY, got \"lonely\""}) &&
+		slices.Equal(MovedPathFindings("# note\n\n  two fields  \n", "F", Map[string, string]{}), []string{"downstream/moved:3: want PATH TREEHASH REPOSITORY, got \"two fields\""}) &&
+		slices.Equal(MovedPathFindings("a b c d\n", "F", Map[string, string]{}), []string{"downstream/moved:1: want PATH TREEHASH REPOSITORY, got \"a b c d\""}) &&
+		slices.Equal(MovedPathFindings("a/b.go tree1 repo1\nbad\nc/d.go tree2 repo2\n", "F", Map[string, string]{"a/b.go": "nope", "c/d.go": "nope2"}), []string{"downstream/moved:2: want PATH TREEHASH REPOSITORY, got \"bad\""}) &&
+		slices.Equal(MovedPathFindings("  a/b.go\ttree1   repo1  \n", "F", Map[string, string]{"a/b.go": "tree1"}), []string{}) &&
+		slices.Equal(MovedPathFindings(seedText, seedMovedAt, seedHeads), seedWant)
+}

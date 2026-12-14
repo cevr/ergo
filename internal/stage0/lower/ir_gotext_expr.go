@@ -7,6 +7,7 @@ package lower
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 	"strconv"
 	"strings"
@@ -775,14 +776,28 @@ func (p *irPrinter) funcLit(x *irExpr) gx {
 	for i, li := range x.Params {
 		params[i] = p.name(li) + " " + p.typeString(sig.Params().At(i).Type())
 	}
+	// A result the IR's spelling names (a frame's, ir_closure.go
+	// frameSigType) is named in the text too: the body's defer refers to
+	// it (a "result" expression), and Go names a result the body reads.
+	result := func(i int) string {
+		v := sig.Results().At(i)
+		if v.Name() == "" {
+			return p.typeString(v.Type())
+		}
+		return v.Name() + " " + p.typeString(v.Type())
+	}
 	res := ""
 	switch n := sig.Results().Len(); {
 	case n == 1:
-		res = " " + p.typeString(sig.Results().At(0).Type())
+		if sig.Results().At(0).Name() == "" {
+			res = " " + result(0)
+		} else {
+			res = " (" + result(0) + ")"
+		}
 	case n > 1:
 		list := make([]string, n)
 		for i := range list {
-			list[i] = p.typeString(sig.Results().At(i).Type())
+			list[i] = result(i)
 		}
 		res = " (" + strings.Join(list, ", ") + ")"
 	}
@@ -891,11 +906,25 @@ func (p *irPrinter) typ(s string) types.Type {
 }
 
 func (p *irPrinter) tuple(list []string) *types.Tuple {
-	var vars []*types.Var
-	for _, e := range list {
-		vars = append(vars, types.NewParam(0, p.pkg, "", p.typ(e)))
+	vars := make([]*types.Var, len(list))
+	for i, e := range list {
+		name, typ := irParamNameType(e)
+		vars[i] = types.NewParam(0, p.pkg, name, p.typ(typ))
 	}
 	return types.NewTuple(vars...)
+}
+
+// irParamNameType splits a parameter or result of a function type's IR
+// spelling: Go spells it NAME TYPE or TYPE, and a frame literal's
+// signature names its results (ir_closure.go's frameSigType writes
+// "_ struct{}, ergoFrameErr error"), which the decoder reads as Go does.
+// The name is "" when the spelling has none.
+func irParamNameType(s string) (name, typ string) {
+	name, typ, ok := strings.Cut(strings.TrimSpace(s), " ")
+	if ok && token.IsIdentifier(name) {
+		return name, strings.TrimSpace(typ)
+	}
+	return "", strings.TrimSpace(s)
 }
 
 func (p *irPrinter) typeList(s string) []types.Type {

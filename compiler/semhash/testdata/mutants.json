@@ -80,7 +80,7 @@
       "file": "compiler/semhash/semhash.ergo",
       "decl": "ReuseKey",
       "from": "\t\tb = lenText(b, pi)\n",
-      "to": "\t\tb = lenText(b, \"\")\n",
+      "to": "\t\tb = lenText(b, \"\"+pi[0:0])\n",
       "rule": "The reuse key holds the interface print of each import the declaration reaches.",
       "killers": ["compiler/semhash:law:ReuseKeyCountsReachedImports"]
     },

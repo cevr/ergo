@@ -2891,8 +2891,7 @@ func main() needs Ambient {
 }
 `,
 		// IA2 (STD-NOPRIV): a module's stateful fake implements
-		// exec.Runner, its Start giving exec.Ended's Running. Mutant
-		// exec-ended-unexported (std exec has no Ended) refuses it.
+		// exec.Runner, its Start giving exec.Ended's Running.
 		"exec-runner": `import exec
 
 type Fake { Ran Map[string, int] } implements exec.Runner
