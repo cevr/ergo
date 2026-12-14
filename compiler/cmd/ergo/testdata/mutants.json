@@ -1136,6 +1136,36 @@
       "to": "\tlet rawDeps = slices.Transform(lintIndices(pkgPaths.Len()), func(i int) []uint32 { slices.Transform(slices.Filter(graph.Succ(lg.Graph, i), func(v int) bool { v < 0 }), func(v int) uint32 { uint32(v) }) })\n",
       "rule": "waves schedules every package after the packages it imports (driver.ScheduleWaves over std codegraph's package level graph); ignoring the imports prints the packages in sorted load order, the always-drawn import chain p0->p1->p2->p3 included.",
       "killers": ["compiler/cmd/ergo:law:GraphExportsCyclesAndWaves"]
+    },
+    {
+      "name": "cmd-ergo-graph-still-a-stub",
+      "origin": "wf10 SELFHOST-GRAPH-EXPORT-CYCLES-WAVES-P2",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"graph\" {\n\t\treturn RunGraph(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "ergo graph routes to RunGraph: `ergo graph` with no command names the missing command (export, cycles, waves) and exits 2, instead of reporting the backend cutover.",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "cmd-ergo-inspect-still-a-stub",
+      "origin": "wf10 SELFHOST-GRAPH-EXPORT-CYCLES-WAVES-P2",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"inspect\" {\n\t\treturn RunInspect(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "ergo inspect routes to RunInspect: `ergo inspect api DIR` answers the checked program's contracts instead of reporting the backend cutover.",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "cmd-ergo-code-still-a-stub",
+      "origin": "wf10 SELFHOST-GRAPH-EXPORT-CYCLES-WAVES-P2",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"code\" {\n\t\treturn RunCode(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "ergo code routes to RunCode: `ergo code` with no command prints the code command usage and exits 2, instead of reporting the backend cutover.",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
     }
   ]
 }
