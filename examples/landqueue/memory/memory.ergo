@@ -32,7 +32,7 @@ func Acquire(l Lock, key string, wait duration) option.Option[queue.LockToken] f
 	let mut next = l.keys.Get()
 	next[key] = l.holder
 	l.keys.Set(next)
-	option.Some[queue.LockToken]{Value: queue.LockToken{Key: key, Holder: l.holder}}
+	option.Some{Value: queue.LockToken{Key: key, Holder: l.holder}}
 }
 
 // Release frees the token's key when the token's holder keeps it.
@@ -324,7 +324,7 @@ law MemoryLockExcludes(key string) {
 	case queue.GitFailed:
 		return false
 	}
-	first == (option.Some[queue.LockToken]{Value: queue.LockToken{Key: key, Holder: "a"}}) && refused == option.None && again == option.None && stillHeld == option.None && taken == (option.Some[queue.LockToken]{Value: queue.LockToken{Key: key, Holder: "b"}})
+	first == (option.Some{Value: queue.LockToken{Key: key, Holder: "a"}}) && refused == option.None && again == option.None && stillHeld == option.None && taken == (option.Some{Value: queue.LockToken{Key: key, Holder: "b"}})
 }
 
 // MemoryStoreWritesOnlyUnderItsLock: a write or a result needs the token

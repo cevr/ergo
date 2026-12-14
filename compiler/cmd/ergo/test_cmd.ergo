@@ -655,7 +655,7 @@ law TestReceiptRecordsTheRunsVerdicts(fail bool, held uint8) {
 		if refuted && (e.Status != "refuted" || json.OptionOf(e.Counterexample) == option.None) {
 			return false
 		}
-		if !refuted && (e.Status != "tested" || json.OptionOf(e.Cases) != option.Some[int]{Value: 100}) {
+		if !refuted && (e.Status != "tested" || json.OptionOf(e.Cases) != option.Some{Value: 100}) {
 			return false
 		}
 	}
