@@ -704,6 +704,18 @@
       "killers": [
         "compiler/hygiene:law:RunDirFindingsLaw"
       ]
+    },
+    {
+      "name": "hygiene-issue-refs-excess-tag-count-ignored",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/issue_refs.ergo",
+      "decl": "IssueRefFindings",
+      "from": "\t\t\tif f.Tags != want {",
+      "to": "\t\t\tif f.Tags < want {",
+      "rule": "A listed file with more item tags than its tags row says must be reported with the row set to the count: reporting only a count below the row lets an over-ceiling file stand.",
+      "killers": [
+        "compiler/hygiene:law:NoIssueRefsLaw"
+      ]
     }
   ]
 }
