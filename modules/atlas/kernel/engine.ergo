@@ -83,6 +83,8 @@ type KernelEngine {
 	// Deliveries returns the ends of the session's tasks it has not had yet,
 	// each end once.
 	Deliveries(sessionID handle.SessionID) []TaskDelivery fails KernelError,
+	// Render is program as the code this engine's VM runs.
+	Render(program CellProgram) string,
 
 	// TurnNeverWaitsPastTheHold proves the turn returns within the hold
 	// whatever the cell does (an await in a loop, a spin loop, a spin that
@@ -93,7 +95,7 @@ type KernelEngine {
 	// and a cell that ends does end when the task is advanced.
 	law TurnNeverWaitsPastTheHold(e Self, shape TaskCellShape, n int where 0 <= n && n <= 3, need int where 0 <= need && need <= 3, hold int where 0 <= hold && hold <= 3) {
 		let bound = ClampCallWaitSteps(hold)
-		let req = taskLawReq("turn-cell", "sess-turn", taskCellCode(shape, n, need), hold)
+		let req = taskLawReq("turn-cell", "sess-turn", e.Render(taskCellProgram(shape, n, need)), hold)
 		let res = e.Eval(req) catch { case KernelError: return false }
 		let total = taskCellSteps(shape, n, need)
 		let ends = total >= 0 && total <= bound
@@ -128,7 +130,7 @@ type KernelEngine {
 	// is cancelled; an end settles the task's handle and wakes the session
 	// once, a cancel (the session's own act) wakes it never.
 	law TaskEndIsDeliveredOnce(e Self, shape TaskCellShape, n int where 0 <= n && n <= 3, need int where 0 <= need && need <= 3, hold int where 0 <= hold && hold <= 3) {
-		let req = taskLawReq("end-cell", "sess-end", taskCellCode(shape, n, need), hold)
+		let req = taskLawReq("end-cell", "sess-end", e.Render(taskCellProgram(shape, n, need)), hold)
 		let (reg0, res) = RunCellWithEngine(e, handles.NewRegistry(), req) catch { case KernelError: return false }
 		let total = taskCellSteps(shape, n, need)
 		let rounds = if total < 0 { 4 } else { total + 2 }
@@ -172,7 +174,8 @@ type KernelEngine {
 	// step or makes a host call, and a task that had already ended stays as it
 	// ended.
 	law CancelEndsTheTaskAndItsChildren(e Self, shape TaskCellShape, n int where 0 <= n && n <= 3, need int where 0 <= need && need <= 3, hold int where 0 <= hold && hold <= 3, killAt int where 0 <= killAt && killAt <= 6) {
-		let code = "spawn \(need); spawn never; " + taskCellCode(shape, n, need)
+		let spawns = []CellStmt{CellSpawn{Need: need, Never: false}, CellSpawn{Need: 0, Never: true}}
+		let code = e.Render(CellProgram{Stmts: spawns.Concat(taskCellProgram(shape, n, need).Stmts)})
 		let req = taskLawReq("cancel-cell", "sess-cancel", code, hold)
 		let _ = e.Eval(req) catch { case KernelError: return false }
 		for _ in 0..killAt {
@@ -203,7 +206,7 @@ type KernelEngine {
 	// every step its log stays a prefix of that run's; either way the host
 	// receives each call once.
 	law RestartedTaskReplaysItsRecordedCalls(e Self, shape TaskCellShape, n int where 0 <= n && n <= 3, need int where 0 <= need && need <= 3, hold int where 0 <= hold && hold <= 3, at int where 0 <= at && at <= 8) {
-		let code = taskCellCode(shape, n, need)
+		let code = e.Render(taskCellProgram(shape, n, need))
 		let total = taskCellSteps(shape, n, need)
 		let rounds = if total < 0 { at + 8 } else { 2*total + at + 2 }
 		let a = runTaskRounds(e, taskLawReq("replay-a", "sess-replay-a", code, hold), rounds, -1, false) catch { case KernelError: return false }
@@ -220,7 +223,7 @@ type KernelEngine {
 	// that ends in its turn shows them at once, a task shows none while it
 	// runs and all at its end, and a cancelled task shows none.
 	law TaskBindingsAppearOnlyAtDefinedPoints(e Self, shape TaskCellShape, n int where 0 <= n && n <= 3, need int where 0 <= need && need <= 3, hold int where 0 <= hold && hold <= 3) {
-		let req = taskLawReq("bind-cell", "sess-bind", taskCellCode(shape, n, need), hold)
+		let req = taskLawReq("bind-cell", "sess-bind", e.Render(taskCellProgram(shape, n, need)), hold)
 		let before = e.Snapshot(req.SessionID) catch { case KernelError: return false }
 		let res = e.Eval(req) catch { case KernelError: return false }
 		let names = taskCellNames(shape, n)
@@ -448,6 +451,9 @@ func evalTask(e ScriptedEngine, req EvalRequest, program []taskStmt) EvalResult 
 	e.Cuts.Set(e.Cuts.Get().Put(req.CellID, rep))
 	EvalResult{Status: EvalHanded, ValueJSON: "null", Logs: "", ErrorKind: "", ErrorMessage: "the cell runs on as task \(req.CellID)", BindingsJSON: bindings, SnapshotBytes: bindings.Len(), HeldSteps: used, Cut: option.Some[CutReport]{Value: rep}, PostCutExecuted: false}
 }
+
+// Render is program in the scripted cell language.
+func Render(_ ScriptedEngine, program CellProgram) string { ScriptedText(program) }
 
 // EngineName returns "scripted".
 func EngineName(_ ScriptedEngine) string { "scripted" }
@@ -704,30 +710,31 @@ func DeliverTaskEnds[E KernelEngine](engine E, reg handles.Registry, owner handl
 // TaskCellShape is the kind of a generated cell of the task laws.
 type TaskCellShape = AwaitInALoop{} | SpinLoop{} | SpinForever{} | NeverResolves{} | SpawnsChildren{}
 
-// taskCellCode is a generated cell in the scripted cell language.
-func taskCellCode(shape TaskCellShape, n int, need int) string {
-	let mut code = ""
+// taskCellProgram is a generated cell of the task laws.
+func taskCellProgram(shape TaskCellShape, n int, need int) CellProgram {
+	let mut stmts = []CellStmt{}
 	match shape {
 	case AwaitInALoop:
 		for i in 0..(n + 1) {
-			code = code + "call \(need); set v\(i); "
+			stmts = stmts.Append(CellCall{Need: need, Never: false}).Append(CellSet{Name: "v\(i)"})
 		}
-		code + "return \(n)"
+		stmts = stmts.Append(CellReturn{Value: n})
 	case SpinLoop:
-		"spin \(n*need + n); call \(need); set v0; spin \(need); return 1"
+		stmts = []CellStmt{CellSpin{Count: n*need + n, Forever: false}, CellCall{Need: need, Never: false}, CellSet{Name: "v0"}, CellSpin{Count: need, Forever: false}, CellReturn{Value: 1}}
 	case SpinForever:
-		"call \(need); set v0; spin forever"
+		stmts = []CellStmt{CellCall{Need: need, Never: false}, CellSet{Name: "v0"}, CellSpin{Count: 0, Forever: true}}
 	case NeverResolves:
 		for i in 0..n {
-			code = code + "call \(need); set v\(i); "
+			stmts = stmts.Append(CellCall{Need: need, Never: false}).Append(CellSet{Name: "v\(i)"})
 		}
-		code + "call never; set late"
+		stmts = stmts.Append(CellCall{Need: 0, Never: true}).Append(CellSet{Name: "late"})
 	case SpawnsChildren:
 		for _ in 0..(n + 1) {
-			code = code + "spawn \(need); "
+			stmts = stmts.Append(CellSpawn{Need: need, Never: false})
 		}
-		code + "call \(need); set v0; return 2"
+		stmts = stmts.Append(CellCall{Need: need, Never: false}).Append(CellSet{Name: "v0"}).Append(CellReturn{Value: 2})
 	}
+	CellProgram{Stmts: stmts}
 }
 
 // taskCellSteps is the steps a generated cell takes to end; -1 when it never

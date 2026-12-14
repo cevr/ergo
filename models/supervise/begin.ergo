@@ -1,0 +1,283 @@
+import slices
+
+// The begin model: how supervise.Supervise starts its members one by one
+// and ends on its caller's stop, with the state the group model leaves out:
+// a member whose task has been made but has not begun (Made). Two members,
+// M0 and M1, in start order. The actions, and the code that keeps each
+// (std/supervise/supervise.ergo):
+//
+//   - BBegin: a made member's task begins: its block starts and opens the
+//     member's started latch (runBlock).
+//   - BFinish: a member's block returns: its task ends, its exit is queued
+//     and its ended latch opens (memberEnd's Close).
+//   - BStop: the caller's stop, once. It reaches every member's task (the
+//     cascade, runtime.md Tasks): a began member's block is stopped and its
+//     task ends, its exit queued as Stopped; a made member's task ends
+//     before it begins and runs none of its body. When Supervise runs
+//     where it can be stopped, the stop ends its wait at once and it drains
+//     (its exit action, stopAllReverse); when it runs masked where the
+//     mask does not shield its tasks (a with's acquisition, runtime.md I2
+//     item 4), it keeps waiting, and each member it makes after the stop
+//     is born stopped.
+//   - BAdvance: Supervise's start loop (spawnMember's wait on started): once
+//     the member it waits on has opened started, it makes the next one, or
+//     ends the loop.
+//   - BReact: Supervise takes one exit (popExit): a finished member counts,
+//     and when all have finished Supervise returns; a member that ended
+//     stopped, which Supervise did not stop, means the caller's stop came,
+//     so Supervise drains.
+//   - BDrain: Supervise's drain (stopAllReverse's wait on each made member's
+//     ended) ends once every made member's ended latch is open.
+//
+// The design: what a member's task owns is released when the task ends,
+// whether or not it began (resources R12: moved captures register before
+// the task's first interruption point), and that release opens started
+// and ended and queues the exit, so no wait of Supervise depends on a
+// member's body having run.
+//
+// Law of each design machine (masked and not): NeverStuck (always): while
+// Supervise has not returned, some action can still happen; a state where
+// none can is the Go runtime's "all goroutines are asleep". Witnesses,
+// so it is not vacuous: Supervise returns, and a member's task is stopped
+// before it begins.
+//
+// Mutants, each a machine whose law Breaks finds a shortest run to a stuck
+// state, each one wait that depends on a member's body:
+//   - StartedByBody: only a member's body opens started (spawnMember
+//     before STD-SUPERVISE-NEVER-WAITS-ON-A-MEMBER-THAT-CANNOT-BEGIN):
+//     called masked after the stop, Supervise waits forever on a member
+//     born stopped (masked);
+//   - EndedByBody: only a member's body opens ended (stopMember before
+//     1159570582): a stop while a member is made leaves the drain waiting
+//     forever (not masked);
+//   - ExitByBody: only a member's body queues its exit: masked after the
+//     stop, Supervise waits forever for an exit (masked);
+//   - StopExitIgnored: React drops a current Stopped exit: masked, a
+//     stopped member never ends the group (masked).
+//
+// The scope: two members, one stop, no crash (the group model holds the
+// restarts; a restart starts its members through the same start loop).
+
+// The member states (BGone: its task ended).
+let BNotMade = 0
+let BMade = 1
+let BBegan = 2
+let BGone = 3
+
+let BMembers = 2
+
+// The mutants.
+let BNone = 0
+let StartedByBodyMutant = 1
+let EndedByBodyMutant = 2
+let ExitByBodyMutant = 3
+let StopExitIgnoredMutant = 4
+
+// BExit is a queued exit: the member and whether it finished (else it
+// ended stopped).
+type BExit { M int, Finished bool }
+
+type BWorld {
+	Mutant   int,
+	Masked   bool,
+	State    []int,
+	Started  []bool,
+	Ended    []bool,
+	Exits    []BExit,
+	Spawning int,
+	Draining bool,
+	Stopped  bool,
+	Finished int,
+	Returned bool,
+	// Witness: a member's task ended before it began.
+	Unbegun bool,
+}
+
+type BAct = BBegin{M Member} | BFinish{M Member} | BStop{} | BAdvance{} | BReact{} | BDrain{}
+
+func beginStart(mutant int, masked bool) BWorld {
+	BWorld{
+		Mutant:   mutant,
+		Masked:   masked,
+		State:    []int{BMade, BNotMade},
+		Started:  []bool{false, false},
+		Ended:    []bool{false, false},
+		Exits:    []BExit{},
+		Spawning: 0,
+		Draining: false,
+		Stopped:  false,
+		Finished: 0,
+		Returned: false,
+		Unbegun:  false,
+	}
+}
+
+// unbegun ends member j's task before it began: no body runs, so only the
+// release (the design) opens its latches and queues its exit.
+func unbegun(w BWorld, j int) BWorld {
+	BWorld{..w,
+		State:   slices.With(w.State, j, BGone),
+		Started: if w.Mutant == StartedByBodyMutant { w.Started } else { slices.With(w.Started, j, true) },
+		Ended:   if w.Mutant == EndedByBodyMutant { w.Ended } else { slices.With(w.Ended, j, true) },
+		Exits:   if w.Mutant == ExitByBodyMutant { w.Exits } else { w.Exits.Append(BExit{M: j, Finished: false}) },
+		Unbegun: true,
+	}
+}
+
+// ends ends member j's task after its body ran: the body and the release
+// both open its latches and deliver its exit.
+func ends(w BWorld, j int, finished bool) BWorld {
+	BWorld{..w,
+		State: slices.With(w.State, j, BGone),
+		Ended: slices.With(w.Ended, j, true),
+		Exits: w.Exits.Append(BExit{M: j, Finished: finished}),
+	}
+}
+
+func stop(w BWorld) BWorld {
+	let mut v = BWorld{..w, Stopped: true}
+	for j in 0..BMembers {
+		if v.State[j] == BMade {
+			v = unbegun(v, j)
+		} else if v.State[j] == BBegan {
+			v = ends(v, j, false)
+		}
+	}
+	if !v.Masked && !v.Returned {
+		v = BWorld{..v, Spawning: -1, Draining: true}
+	}
+	v
+}
+
+func bnext(w BWorld, a BAct) Option[BWorld] {
+	match a {
+	case BBegin as b:
+		let j = index(b.M)
+		if j >= BMembers || w.State[j] != BMade {
+			return None
+		}
+		Some[BWorld]{Value: BWorld{..w, State: slices.With(w.State, j, BBegan), Started: slices.With(w.Started, j, true)}}
+	case BFinish as f:
+		let j = index(f.M)
+		if j >= BMembers || w.State[j] != BBegan {
+			return None
+		}
+		Some[BWorld]{Value: ends(w, j, true)}
+	case BStop:
+		if w.Stopped {
+			return None
+		}
+		Some[BWorld]{Value: stop(w)}
+	case BAdvance:
+		if w.Returned || w.Spawning < 0 || !w.Started[w.Spawning] {
+			return None
+		}
+		let next = w.Spawning + 1
+		if next >= BMembers {
+			return Some[BWorld]{Value: BWorld{..w, Spawning: -1}}
+		}
+		let made = BWorld{..w, State: slices.With(w.State, next, BMade), Spawning: next}
+		Some[BWorld]{Value: if w.Stopped { unbegun(made, next) } else { made }}
+	case BReact:
+		if w.Returned || w.Draining || w.Spawning >= 0 || len(w.Exits) == 0 {
+			return None
+		}
+		let e = w.Exits[0]
+		let v = BWorld{..w, Exits: slices.Delete(w.Exits, 0, 1)}
+		if e.Finished {
+			let n = v.Finished + 1
+			return Some[BWorld]{Value: BWorld{..v, Finished: n, Returned: n == BMembers}}
+		}
+		if v.Mutant == StopExitIgnoredMutant {
+			return Some[BWorld]{Value: v}
+		}
+		Some[BWorld]{Value: BWorld{..v, Draining: true}}
+	case BDrain:
+		if w.Returned || !w.Draining {
+			return None
+		}
+		for j in 0..BMembers {
+			if w.State[j] != BNotMade && !w.Ended[j] {
+				return None
+			}
+		}
+		Some[BWorld]{Value: BWorld{..w, Draining: false, Returned: true}}
+	}
+}
+
+func bstep(w BWorld, a BAct) Decision[BWorld, string] {
+	match bnext(w, a) {
+	case None:
+		Ignore
+	case Some[BWorld] as n:
+		Enter[BWorld]{Next: n.Value}
+	}
+}
+
+// stuck: Supervise has not returned and no action can happen.
+func stuck(w BWorld) bool {
+	if w.Returned {
+		return false
+	}
+	let acts = []BAct{BBegin{M: M0}, BBegin{M: M1}, BFinish{M: M0}, BFinish{M: M1}, BStop, BAdvance, BReact, BDrain}
+	for a in acts {
+		match bnext(w, a) {
+		case Some[BWorld]:
+			return false
+		case None:
+		}
+	}
+	true
+}
+
+func notStuck(w BWorld) bool { !stuck(w) }
+
+func returned(w BWorld) bool { w.Returned }
+
+func stoppedUnbegun(w BWorld) bool { w.Unbegun && w.Returned }
+
+type BeginUnmasked machine[BWorld, BAct] {
+	initial: beginStart(BNone, false),
+	step:    bstep,
+
+	law NeverStuck always notStuck,
+	law Returns sometimes returned,
+	law EndsUnbegun sometimes stoppedUnbegun,
+}
+
+type BeginMasked machine[BWorld, BAct] {
+	initial: beginStart(BNone, true),
+	step:    bstep,
+
+	law NeverStuck always notStuck,
+	law Returns sometimes returned,
+	law EndsUnbegun sometimes stoppedUnbegun,
+}
+
+type StartedByBody machine[BWorld, BAct] {
+	initial: beginStart(StartedByBodyMutant, true),
+	step:    bstep,
+
+	law Breaks sometimes stuck,
+}
+
+type EndedByBody machine[BWorld, BAct] {
+	initial: beginStart(EndedByBodyMutant, false),
+	step:    bstep,
+
+	law Breaks sometimes stuck,
+}
+
+type ExitByBody machine[BWorld, BAct] {
+	initial: beginStart(ExitByBodyMutant, true),
+	step:    bstep,
+
+	law Breaks sometimes stuck,
+}
+
+type StopExitIgnored machine[BWorld, BAct] {
+	initial: beginStart(StopExitIgnoredMutant, true),
+	step:    bstep,
+
+	law Breaks sometimes stuck,
+}

@@ -367,6 +367,10 @@ func Advance(_ Engine, taskID string, _ int) kernel.TaskReport fails kernel.Kern
 	kernel.EngineFailure{Message: notHosted("task " + taskID)}
 }
 
+// Render is program in the scripted cell language: the worker does not run
+// it yet (worker.Scripted's Start runs one statement a cell).
+func Render(_ Engine, program kernel.CellProgram) string { kernel.ScriptedText(program) }
+
 // Deliveries is empty: no cell of this engine is a task.
 func Deliveries(_ Engine, _ handle.SessionID) []kernel.TaskDelivery fails kernel.KernelError {
 	[]kernel.TaskDelivery{}

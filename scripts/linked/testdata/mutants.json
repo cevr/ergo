@@ -28,7 +28,7 @@
       "origin": "wf10 LINKED-BOOTSTRAP-3",
       "file": "scripts/linked/walk.go",
       "from": "\tif !filtered && disk.readable() && len(disk.lines) > 0 {\n",
-      "to": "\tif disk.readable() && len(disk.lines) > 0 {\n",
+      "to": "\t_ = filtered\n\tif disk.readable() && len(disk.lines) > 0 {\n",
       "rule": "A walk whose commits hold the refused line and find no parser that reads the tree fails naming each one tried; stage 1 holds lines back only when no commit holds the line.",
       "killers": [
         "scripts/linked:TestOwnSyntaxIsHeldBackNamed"
