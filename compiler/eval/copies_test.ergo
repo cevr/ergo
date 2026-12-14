@@ -1,0 +1,304 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import os
+import strconv
+import testing
+
+// The copies of compiler/eval, stated as allocation laws of the evaluator's
+// steps (wf10 OFF-GO-COMPILER-EVAL-COPIES-ROWS): a step that deep-copies the
+// parsed file, the FnBuilder, the type store, the VM, the type pool, the
+// value arena or the Program allocates once more per step, so the heap
+// allocations of one call grow with the steps it takes. Each law below
+// bounds that growth: the step count doubles and the allocations may not
+// more than double with it, or one path is compared with the twin that
+// reads the same value in place. They replaced the Go checks of
+// internal/selfhostcheck, which counted the copy calls in the lowered Go
+// (eval_copies_test.go).
+//
+// The counter is std testing's heap counter (runtime/v1 AllocsPerRun). It is
+// the process's, so only the test's ambient makes it (rows.md, Test's
+// ambient), and a law reaches it through the context below (types.md, Laws
+// 10), as compiler/nb2/emit's allocation law does.
+
+// evalCopies is the counter the laws read: one perRun, the mean heap
+// allocations of one call of f, over runs calls after one warm-up call.
+type evalCopies {
+	perRun(runs int, f func()) int,
+
+	// CompileWalkReadsNoFileTree: compiling a file reads its parsed tree
+	// from the compile unit's shared entry, with no copy per node compiled
+	// (parsedAt, sharedOf; types.md, Bindings 1: a Map value has no write
+	// path). A file of n identifiers as slice elements compiles at most
+	// 15 allocations per element: a let of the file's tree per expression
+	// node copies the whole tree at every node, and the count grows with
+	// the file, not with the statements.
+	law CompileWalkReadsNoFileTree() {
+		let small = evalCopiesLoad(evalCopiesSource(evalCopiesIdents, 16))
+		let large = evalCopiesLoad(evalCopiesSource(evalCopiesIdents, 32))
+		let mut best = 1000000
+		for _ in 0..3 {
+			let a = perRun(4, func() { let _ = CompileProgram(small) })
+			let b = perRun(4, func() { let _ = CompileProgram(large) })
+			if b-a < best {
+				best = b - a
+			}
+		}
+		best >= 0 && best <= 15*16
+	},
+
+	// CompileWalkCopiesNoFnBuilder: compiling a basic literal reads the
+	// per-function FnBuilder as a mut borrow, with no copy of it. A slice
+	// literal of 16 literal elements compiles at most 8 allocations per
+	// element more than the same slice of 16 identifiers: a let mut copy of
+	// *fb at a walk call deep-copies the builder's locals, captures and
+	// maps at every node compiled.
+	law CompileWalkCopiesNoFnBuilder() {
+		let lits = evalCopiesLoad(evalCopiesSource(evalCopiesLiterals, 16))
+		let idents = evalCopiesLoad(evalCopiesSource(evalCopiesIdents, 16))
+		let mut best = 1000000
+		for _ in 0..3 {
+			let a = perRun(4, func() { let _ = CompileProgram(lits) })
+			let b = perRun(4, func() { let _ = CompileProgram(idents) })
+			if a-b < best {
+				best = a - b
+			}
+		}
+		best >= 0 && best <= 8*16
+	},
+
+	// CompileWalkCopiesNoTypeStore: a type node interns into the context's
+	// type store in place (types.Resolve(&ctx.TypeCtx.S, ...)). A call
+	// written with n explicit type arguments compiles at most 16
+	// allocations per type argument: a let mut copy of the store written
+	// back deep-copies the whole store at every type node.
+	law CompileWalkCopiesNoTypeStore() {
+		let small = evalCopiesLoad(evalCopiesSource(evalCopiesTypeArgs, 16))
+		let large = evalCopiesLoad(evalCopiesSource(evalCopiesTypeArgs, 32))
+		let mut best = 1000000
+		for _ in 0..3 {
+			let a = perRun(4, func() { let _ = CompileProgram(small) })
+			let b = perRun(4, func() { let _ = CompileProgram(large) })
+			if b-a < best {
+				best = b - a
+			}
+		}
+		best >= 0 && best <= 16*16
+	},
+
+	// VMReadsNoVMCopy: an index read pops its target before it derefs
+	// (derefForRead(prog, *vm, popVMVal(vm))): passing *vm beside the next
+	// argument that pops the VM makes the value rule deep-copy the whole VM
+	// at every instruction. A function of n index reads allocates at most 6
+	// allocations per read more than the same function of n/2 reads.
+	law VMReadsNoVMCopy() {
+		let (p16, _) = CompileProgram(evalCopiesLoad(evalCopiesSource(evalCopiesIndex, 16)))
+		let (p32, _) = CompileProgram(evalCopiesLoad(evalCopiesSource(evalCopiesIndex, 32)))
+		let mut best = 1000000
+		for _ in 0..3 {
+			let a = perRun(4, func() {
+				let mut p = p16
+				let _ = EvalEntryFn(&p, p.RootPkg, "Main", DefaultBudget())
+			})
+			let b = perRun(4, func() {
+				let mut p = p32
+				let _ = EvalEntryFn(&p, p.RootPkg, "Main", DefaultBudget())
+			})
+			if b-a < best {
+				best = b - a
+			}
+		}
+		best >= 0 && best <= 6*16
+	},
+
+	// VMBinaryReadsThePoolInPlace: a binary instruction lends prog.Types to
+	// EvalBinary beside &prog.Arena, and the pool is read in place: a
+	// by-value copy beside the arena write makes the value rule deep-copy
+	// the whole TypePool at every binary instruction. A function of n
+	// integer adds allocates at most 10 allocations per add more than the
+	// same function of n/2 adds.
+	law VMBinaryReadsThePoolInPlace() {
+		let (p16, _) = CompileProgram(evalCopiesLoad(evalCopiesSource(evalCopiesAdd, 16)))
+		let (p32, _) = CompileProgram(evalCopiesLoad(evalCopiesSource(evalCopiesAdd, 32)))
+		let mut best = 1000000
+		for _ in 0..3 {
+			let a = perRun(4, func() {
+				let mut p = p16
+				let _ = EvalEntryFn(&p, p.RootPkg, "Main", DefaultBudget())
+			})
+			let b = perRun(4, func() {
+				let mut p = p32
+				let _ = EvalEntryFn(&p, p.RootPkg, "Main", DefaultBudget())
+			})
+			if b-a < best {
+				best = b - a
+			}
+		}
+		best >= 0 && best <= 10*16
+	},
+
+	// VMSortReadsThePoolAndArenaInPlace: the slices.Sort native's comparator
+	// reads prog in place: copying prog.Types and prog.Arena into lets for
+	// the closure deep-copies the pool and the whole value arena at every
+	// sort call. A sort call allocates at most 10 allocations more than the
+	// reverse native on the same slice, which copies neither.
+	law VMSortReadsThePoolAndArenaInPlace() {
+		let (p0, _) = CompileProgram(evalCopiesLoad(evalCopiesSource(evalCopiesAdd, 2)))
+		let mut prog = p0
+		let sliceT = InternSlice(&prog.Types, TypeInt)
+		let elems = []Val{MakeIntVal(prog.Types, TypeInt, uint64(3)), MakeIntVal(prog.Types, TypeInt, uint64(1)), MakeIntVal(prog.Types, TypeInt, uint64(2))}
+		let xs = MakeSliceVal(&prog.Arena, sliceT, elems, uint32(3))
+		let mut best = 1000000
+		for _ in 0..3 {
+			let a = perRun(8, func() { let _ = InvokePureNative(&prog, NatSlicesSort, []uint32{}, []Val{xs}) })
+			let b = perRun(8, func() { let _ = InvokePureNative(&prog, NatSlicesReverse, []uint32{}, []Val{xs}) })
+			if a-b < best {
+				best = a - b
+			}
+		}
+		best >= 0 && best <= 10
+	},
+
+	// LawCasesDrawNoProgramCopy: drawLawCaseArgs lends the Program to
+	// GenerateVal, which reaches the arena through it: generating into a
+	// by-value copy of the Program and storing its arena back deep-copies
+	// the whole Program at every generated argument. Drawing 8 arguments
+	// allocates at most 20 allocations per argument more than drawing 1.
+	law LawCasesDrawNoProgramCopy() {
+		let (p0, _) = CompileProgram(evalCopiesLoad(evalCopiesSource(evalCopiesAdd, 2)))
+		let mut prog = p0
+		let names1 = []string{"a"}
+		let types1 = []uint32{TypeInt}
+		let names8 = []string{"a", "b", "c", "d", "e", "f", "g", "h"}
+		let types8 = []uint32{TypeInt, TypeInt8, TypeInt16, TypeInt32, TypeInt64, TypeUint, TypeBool, TypeString}
+		let plan1 = MakeLawPlan(prog, NewRefinementTable(), names1, types1, []bool{false}, uint32(100), uint32(0))
+		let plan8 = MakeLawPlan(prog, NewRefinementTable(), names8, types8, []bool{false, false, false, false, false, false, false, false}, uint32(100), uint32(0))
+		let mut best = 1000000
+		for _ in 0..3 {
+			let a = perRun(4, func() {
+				let mut r = NewGenStream(uint64(7), "evalcopies", uint64(1000000))
+				let _ = drawLawCaseArgs(&prog, plan1, NewRefinementTable(), &r, types1)
+			})
+			let b = perRun(4, func() {
+				let mut r = NewGenStream(uint64(7), "evalcopies", uint64(1000000))
+				let _ = drawLawCaseArgs(&prog, plan8, NewRefinementTable(), &r, types8)
+			})
+			if b-a < best {
+				best = b - a
+			}
+		}
+		best >= 0 && best <= 20*7
+	},
+
+	// GeneratorBuildsAMapInPlace: GenerateVal's Map branch lends prog.Types
+	// to MapPutValCOW: a let mut copy of the pool deep-copies the whole
+	// TypePool at every generated Map entry. Generating a map of many
+	// entries allocates at most 22 allocations per entry more than
+	// generating a map of few.
+	law GeneratorBuildsAMapInPlace() {
+		let (p0, _) = CompileProgram(evalCopiesLoad(evalCopiesSource(evalCopiesAdd, 2)))
+		let mut prog = p0
+		let mapT = InternMap(&prog.Types, TypeInt, TypeInt)
+		let mut small = 0
+		let mut large = 0
+		let mut best = 1000000
+		for _ in 0..3 {
+			let a = perRun(4, func() {
+				let mut r = NewGenStream(uint64(7), "evalcopies", uint64(1000000))
+				StreamStart(&r, uint32(256))
+				let (gv, _) = GenerateVal(&prog, NewRefinementTable(), &r, mapT, 4)
+				small = int(ReadMapLen(prog.Arena, gv))
+			})
+			let b = perRun(4, func() {
+				let mut r = NewGenStream(uint64(7), "evalcopies", uint64(1000000))
+				StreamStart(&r, uint32(1024))
+				let (gv, _) = GenerateVal(&prog, NewRefinementTable(), &r, mapT, 4)
+				large = int(ReadMapLen(prog.Arena, gv))
+			})
+			if b-a < best {
+				best = b - a
+			}
+		}
+		large <= small || (best >= 0 && best <= 22*(large-small))
+	},
+}
+
+// evalCopyHost is evalCopies' provider: the test's heap counter.
+type evalCopyHost { allocs testing.Allocs } implements evalCopies
+
+// newEvalCopyHost is the provider, made under the test's ambient, which is
+// the only maker of a counter (std testing.NewAllocCounter).
+func newEvalCopyHost() evalCopyHost needs os.TestAmbient {
+	evalCopyHost{allocs: testing.NewAllocCounter()}
+}
+
+// perRun is evalCopies' count of the heap allocations of one call of f.
+func perRun(h evalCopyHost, runs int, f func()) int { h.allocs.PerRun(runs, f) }
+
+// onEvalCopies builds the laws' provider: they run under it (types.md, Laws
+// 10).
+let onEvalCopies = context needs os.TestAmbient { evalCopies: newEvalCopyHost() }
+
+// The shapes evalCopiesSource makes.
+let evalCopiesIdents = 0
+let evalCopiesLiterals = 1
+let evalCopiesTypeArgs = 2
+let evalCopiesIndex = 3
+let evalCopiesAdd = 4
+
+// evalCopiesSource is one file: a struct P, a generic gen and a Main of n
+// statements of shape, over the locals every shape shares (x, y, xs), so
+// two arms of a law differ only in the statements it measures.
+func evalCopiesSource(shape int, n int) string {
+	let mut s = "type P { n int }\n\nfunc gen[A](a int) int { a }\n\nfunc Main() int {\n\tlet mut x = 0\n\tlet y = 1\n\tlet xs = []int{1, 2, 3, 4}\n"
+	if shape == evalCopiesIdents {
+		s = s + "\tlet zs = []int{"
+		for i in 0..n {
+			if i > 0 {
+				s = s + ", "
+			}
+			s = s + "y"
+		}
+		s = s + "}\n\tx = x + zs[0]\n"
+	} else if shape == evalCopiesLiterals {
+		s = s + "\tlet zs = []int{"
+		for i in 0..n {
+			if i > 0 {
+				s = s + ", "
+			}
+			s = s + strconv.FormatInt(int64(i), 10)
+		}
+		s = s + "}\n\tx = x + zs[0]\n"
+	} else if shape == evalCopiesTypeArgs {
+		s = s + "\tgen["
+		for i in 0..n {
+			if i > 0 {
+				s = s + ", "
+			}
+			s = s + "int"
+		}
+		s = s + "](1)\n"
+	} else if shape == evalCopiesIndex {
+		for _ in 0..n {
+			s = s + "\tx = xs[0]\n"
+		}
+	} else {
+		for _ in 0..n {
+			s = s + "\tx = x + 1\n"
+		}
+	}
+	s + "\tx\n}\n"
+}
+
+// evalCopiesLoad parses one source as the one file of a package.
+func evalCopiesLoad(src string) load.Program {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1)
+}
