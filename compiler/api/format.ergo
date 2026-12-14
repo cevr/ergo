@@ -54,6 +54,45 @@ func Steps(commands string, limit int) string {
 	"ok \(r.Built)\n" + r.Text
 }
 
+// StepsDecodesCommandsAsFormatSteps: Steps reads the letter text
+// encodeCommandList writes back to the command list it wrote it from, e0
+// and e1 Emit included, so a blank line is kept where the source has one
+// and nowhere else.
+law StepsDecodesCommandsAsFormatSteps(ops []uint8, limit int) {
+	let (cmds, encoded) = encodeCommandList(ops)
+	Steps(encoded, limit) == renderedText(cmds, limit)
+}
+
+// encodeCommandList is the command list of ops and its letter text: for
+// each op a Write of a word, a Newline, an Emit with the op's blank line
+// (e1 for a blank, e0 without one), and another Write, so every Emit sits
+// between non-empty lines.
+func encodeCommandList(ops []uint8) ([]format.Command, string) {
+	let mut cmds = []format.Command{}
+	let mut w = strings.NewBuilder()
+	for op in ops {
+		let word = if op%2 == 0 { "a" } else { "bb" }
+		let blank = op%4 >= 2
+		cmds = cmds.Append(format.Write{Text: word})
+		cmds = cmds.Append(format.Newline)
+		cmds = cmds.Append(format.Emit{Blank: blank})
+		cmds = cmds.Append(format.Write{Text: word})
+		let write = "w\(word.Len()):" + word
+		w.WriteString(write + "n" + (if blank { "e1" } else { "e0" }) + write)
+	}
+	(cmds, w.String())
+}
+
+// renderedText is Steps's text for a command list it already holds: the
+// reference a law compares the text the letters decode to against.
+func renderedText(cmds []format.Command, limit int) string {
+	let r = format.Steps(cmds, limit) catch {
+	case format.OutputLimit as o:
+		return "limit \(o.Limit) built \(o.Built)\n"
+	}
+	"ok \(r.Built)\n" + r.Text
+}
+
 // BadCommand is a command list Steps cannot read, at a byte.
 type BadCommand { At int }
 
