@@ -6726,8 +6726,8 @@
       "name": "atlas-host-workerproc-send-no-line-feed",
       "origin": "ATLAS-HOST-RUNS-ONE-CELL-IN-ITS-WORKER",
       "file": "modules/atlas/kernel/workerproc/link.ergo",
-      "from": "writeLine{Text: worker.HostLine(f) + \"\\n\"}",
-      "to": "writeLine{Text: worker.HostLine(f)}",
+      "from": "l.writes.Push(worker.HostLine(f) + \"\\n\")",
+      "to": "l.writes.Push(worker.HostLine(f))",
       "rule": "Each host frame is one line on the worker's standard input, ended by its line feed, so the worker reads it.",
       "anchor": {
         "tests": [
@@ -6736,6 +6736,23 @@
       },
       "killers": [
         "internal/experimental/kernelprobe:TestAtlasHostsItsWorker"
+      ]
+    },
+    {
+      "name": "atlas-workerproc-link-write-waits-on-read",
+      "origin": "ATLAS-WORKERPROC-LINK-SPLITS-WRITE-AND-READ-QUEUES",
+      "file": "modules/atlas/kernel/workerproc/link.ergo",
+      "from": "\tlet writer = task.Go() { writeStdin(l, run) }\n\treadStdout(l, run)\n\tl.writes.End()\n\twriter.Wait()",
+      "to": "\treadStdout(l, run)\n\tl.writes.End()\n\tlet writer = task.Go() { writeStdin(l, run) }\n\twriter.Wait()",
+      "rule": "Run pumps stdin writes concurrently beside stdout reads so a pending Next never blocks Send from writing to stdin.",
+      "hangs": "without concurrent writeStdin, readStdout blocks on run.Lines() before writeStdin starts, so Send's frames never reach stdin and ConcurrentSendWritesWhileNextWaits hangs until the runner's deadline kills the row.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/workerproc:law:ConcurrentSendWritesWhileNextWaits"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/workerproc:law:ConcurrentSendWritesWhileNextWaits"
       ]
     },
     {
