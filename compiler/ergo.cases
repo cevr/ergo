@@ -1,5 +1,6 @@
 property compiler/check/expr.IdenticalTypeIsAnEquivalence tape h1:xOmAOFxEJrB2vBDY6uuaGRg6ZQgyFCY1OiQJtuuDVMc= -
 property compiler/cmd/ergo.FilterFlagsSelectWhatTheEvaluatorRuns tape h1:qJ0euu7+Lbp9sLkgad48XF7KWdoOqHp008zr91JVPPM= -
+property compiler/hygiene.DocsShowNoWireConstructLaw tape h1:BQ6MlShXh/56kWoYVpwQR1YhPsquX8ELXq+box3nVKg= -
 property compiler/syntax.SkipStartsOnlyBeforeALiteral tape h1:754QjGkO248RgCvf1Z6FDkXqyZ2PCgo5QxUvn2Mhl/s= 1,2
 property compiler/syntax.TryWrapsItsOperand tape h1:vL6cYGIbOTik0Awd3rxvJ1ZVT4jfezLvd5TcjKK1ry0= -
 property main.A64FormsMatchArchitecturalWords tape h1:US11ASb9tF7Wv3rczk1vc8u7RgvFw0RSVoiqJzhCa+Q= -

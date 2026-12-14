@@ -562,6 +562,18 @@
       ]
     },
     {
+      "name": "hygiene-doc-wire-fence-not-checked",
+      "origin": "wf10 HYGIENE-DOC-RULES-HAVE-ERGO-TWINS-P3",
+      "file": "compiler/hygiene/doc_wire.ergo",
+      "decl": "DocWireFindings",
+      "from": "\t\tif at != \"\" {",
+      "to": "\t\tif false && at != \"\" {",
+      "rule": "A forbidden wire construct inside a fenced block is a finding: a block whose finding is dropped passes the construct.",
+      "killers": [
+        "compiler/hygiene:law:DocsShowNoWireConstructLaw"
+      ]
+    },
+    {
       "name": "hygiene-doc-links-fence-not-skipped",
       "origin": "wf10 HYGIENE-DOC-RULES-HAVE-ERGO-TWINS-P1",
       "file": "compiler/hygiene/doc_links.ergo",
