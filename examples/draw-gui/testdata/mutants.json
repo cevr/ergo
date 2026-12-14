@@ -284,7 +284,7 @@
       "to": "ui.TapOn{Label: \"pan \\(p.By.Y) \\(p.By.X)\"}",
       "rule": "A pan line presses the button of its own move.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/script:law:PanMovesByItsOwnAxes"
       ]
     },
     {
