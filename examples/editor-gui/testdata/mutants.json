@@ -401,7 +401,7 @@
       "to": "Doc{Buf: backward(d.Buf, c.Edits, c.Edits.Len()-1), Caret: c.After,",
       "rule": "Undo puts the caret where it was before the change.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples/editor-gui/edit:law:UndoRestoresBufferAndCaretAndEditClearsRedo"
       ]
     },
     {
@@ -412,7 +412,7 @@
       "to": "Undo: d.Undo.Append(c), Redo: d.Redo, Dirty: true}",
       "rule": "A new change clears what redo would make again.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples/editor-gui/edit:law:UndoRestoresBufferAndCaretAndEditClearsRedo"
       ]
     },
     {
@@ -445,7 +445,7 @@
       "to": "for s in 1..tail.Len() {",
       "rule": "Back erases a whole rune, four bytes long too.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples/editor-gui/edit:law:StepBackCrossesFullUTF8Rune"
       ]
     },
     {
