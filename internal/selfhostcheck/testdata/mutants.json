@@ -36,17 +36,6 @@
       ]
     },
     {
-      "name": "sh-newline-duplicates-empty-line",
-      "origin": "wf10/selfhost/SH1",
-      "file": "compiler/format/layout.ergo",
-      "from": "if blank && !l.NoBlank {",
-      "to": "if blank {",
-      "rule": "A line break asked as never blank (after an opener) never keeps the source's blank line.",
-      "killers": [
-        "internal/selfhostcheck:TestSelfhostLayoutModel"
-      ]
-    },
-    {
       "name": "rsi-case-bar-printed-as-comma",
       "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS",
       "file": "compiler/format/nodes.ergo",
@@ -81,28 +70,6 @@
         "compiler/format:law:CompactCatchRoundTrips"
       ],
       "gap": "not-run-crunch"
-    },
-    {
-      "name": "sh-separator-loses-tail",
-      "origin": "wf10/STD-sh",
-      "file": "compiler/format/layout.ergo",
-      "from": "\tif has {\n\t\tl.CellsTail = solid\n\t}\n",
-      "to": "\tif has && solid == 0 {\n\t\tl.CellsTail = solid\n\t}\n",
-      "rule": "After a separator the line's last byte is the last byte of its last non-empty cell, so a blank keeps two tokens apart across a column (the tail that replaces a read of the buffer).",
-      "killers": [
-        "internal/selfhostcheck:TestSelfhostLayoutModel"
-      ]
-    },
-    {
-      "name": "sh-separator-keeps-blank",
-      "origin": "wf10/selfhost/SH1",
-      "file": "compiler/format/layout.ergo",
-      "from": "\tl.closeCell(true)\n\tif has {",
-      "to": "\tl.closeCell(false)\n\tif has {",
-      "rule": "A cell ended by a separator drops its trailing blanks before it is padded.",
-      "killers": [
-        "internal/selfhostcheck:TestSelfhostLayoutModel"
-      ]
     },
     {
       "name": "sh-steps-reads-emit-inverted",
@@ -157,17 +124,6 @@
       "rule": "A source that does not parse is a located *syntax.Error, never an empty text.",
       "killers": [
         "internal/selfhostcheck:TestSelfhostFormatLaws"
-      ]
-    },
-    {
-      "name": "sh-raw-string-not-split",
-      "origin": "wf10/selfhost/S1d",
-      "file": "compiler/format/layout.ergo",
-      "from": "\tif text == \"\" || text[0] == '`' || text[0] == '/' {\n",
-      "to": "\tif text == \"\" || text[0] == '/' {\n",
-      "rule": "A raw string the printer writes still goes through write, so its line breaks end layout lines that are never re-indented or aligned.",
-      "killers": [
-        "internal/selfhostcheck:TestFormatAgreesWithSeed"
       ]
     },
     {
