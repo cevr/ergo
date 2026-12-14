@@ -31,7 +31,7 @@ func main() needs Console {
 // printed Go type-checks. An Ergo test cannot reach it: the Go text is a
 // view the build never compiles, produced by the printer, and a built
 // binary would only show it through -go-text (mutant
-// gotext-frame-named-results).
+// go-text-blank-struct-frame-result).
 func TestGoTextFrameLiteralSignature(t *testing.T) {
 	u := factsUnit(t, frameNamedResultsSource)
 	u.NoFallback = true
