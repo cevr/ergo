@@ -4,6 +4,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#if !defined(ERGO_FREESTANDING)
+#include <sys/resource.h>
+#include <sys/wait.h>
+#endif
 #include <unistd.h>
 
 #include "fiber.h"
@@ -663,6 +667,97 @@ static void test_density(void) {
     CHECK(st.stack_regions <= 64u);
 }
 
+/* ---- stacks that grow in place, under a data bound ---- */
+
+#if defined(__x86_64__) && !defined(ERGO_ASAN) && !defined(ERGO_TSAN) && !defined(ERGO_FREESTANDING)
+
+static void nothing_bound(void *arg) {
+    (void)arg;
+}
+
+/* In a child under RLIMIT_DATA of BOUND_DATA (a writable map of that size
+   fails there, so the bound bites), a pool of slots reserved to 1 GiB
+   that grow in place from a 256 KiB top (ergo_main_on_fiber's on Linux
+   amd64) holds BOUND_TASKS fibers alive at once, and one more fiber
+   grows its stack BOUND_DEEP bytes and writes every page of it, as Go
+   runs both under the bound. A pool that maps its regions writable cannot
+   map one region of sixteen 1 GiB slots there; a stack that does not
+   grow stops at 256 KiB; one that keeps what it grew after its fiber
+   ends runs the second deep fiber past the bound. */
+enum {
+    BOUND_TASKS = 256,
+    BOUND_DEEP = 192 << 20
+};
+#define BOUND_DATA ((rlim_t)512 << 20)
+
+static ErgoFiber *bound_fiber[BOUND_TASKS];
+static int bound_mapped;
+static int bound_deep;
+
+static void bound_down(void *arg) {
+    (void)arg;
+    ErgoSchedTLS *t = ERGO_SCHED_TLS_PTR();
+    uintptr_t start = t->stack_limit;
+    while (start - t->stack_limit < (uintptr_t)BOUND_DEEP) {
+        if (ergo_fiber_stack_grow() != 0) {
+            return;
+        }
+    }
+    for (uintptr_t a = t->stack_limit - (uintptr_t)(64u << 10); a < start; a += 4096u) {
+        *(volatile uint8_t *)a = 1u;
+    }
+    bound_deep++;
+}
+
+/* The first deep fiber ends before the others start, so its slot is the
+   first an idle fiber takes again, and the second deep fiber grows a
+   fresh slot. */
+static void bound_main(void *arg) {
+    (void)arg;
+    ErgoFiber *d = ergo_spawn(bound_down, NULL);
+    if (d != NULL) {
+        (void)ergo_join(d);
+    }
+    for (int i = 0; i < BOUND_TASKS; i++) {
+        bound_fiber[i] = ergo_spawn(nothing_bound, NULL);
+        if (bound_fiber[i] == NULL) {
+            break;
+        }
+        bound_mapped++;
+    }
+    d = ergo_spawn(bound_down, NULL);
+    if (d != NULL) {
+        (void)ergo_join(d);
+    }
+    for (int i = 0; i < bound_mapped; i++) {
+        (void)ergo_join(bound_fiber[i]);
+    }
+}
+
+static void test_stacks_grow_under_a_data_bound(void) {
+    pid_t pid = fork();
+    if (pid == 0) {
+        struct rlimit r = {BOUND_DATA, BOUND_DATA};
+        CHECK(setrlimit(RLIMIT_DATA, &r) == 0);
+        CHECK(mmap(NULL, (size_t)BOUND_DATA, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0) == MAP_FAILED);
+        ErgoSchedConfig c = config(1u);
+        c.stack_reserve = (size_t)1 << 30;
+        c.stack_commit = (size_t)ERGO_STACK_RESERVE;
+        c.stack_margin = (size_t)64u << 10;
+        CHECK(ergo_sched_run(&c, bound_main, NULL, NULL) == 0);
+        CHECK(bound_mapped == BOUND_TASKS);
+        CHECK(bound_deep == 2);
+        _exit(failures != 0 ? 1 : 0);
+    }
+    int st = -1;
+    CHECK(pid > 0 && waitpid(pid, &st, 0) == pid);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+}
+#else
+static void test_stacks_grow_under_a_data_bound(void) {
+}
+#endif
+
 /* ---- benchmarks for the receipt ---- */
 
 static uint64_t bench_n;
@@ -723,6 +818,7 @@ int main(int argc, char **argv) {
     test_outside_wake(3u);
     test_deterministic();
     test_density();
+    test_stacks_grow_under_a_data_bound();
     if (failures != 0) {
         fprintf(stderr, "sched_test: %d check(s) failed\n", failures);
         return 1;

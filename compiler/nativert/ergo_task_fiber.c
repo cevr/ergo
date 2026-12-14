@@ -103,15 +103,32 @@ _Noreturn static void all_asleep(void) {
 
 /* A task's stack: Go grows a goroutine's stack to the same 1e9-byte
    limit as main's, so a task's pooled slot is reserved to Main's limit
-   (ergo_stack.c: 1 GiB), mapped MAP_NORESERVE (fiber.c) and committed
-   only as it is touched. The pool maps slots 16 at a time, so under
-   RLIMIT_AS a slot is at most a sixty-fourth of it (the first region a
-   quarter, as Main's), a power of two, never below ERGO_STACK_RESERVE. */
+   (ergo_stack.c: 1 GiB). The pool maps slots 16 at a time, so under
+   RLIMIT_AS, which counts every reservation, a slot is at most a
+   sixty-fourth of it (the first region a quarter, as Main's), and under
+   RLIMIT_DATA at most a quarter of it; a power of two, never below
+   ERGO_STACK_RESERVE.
+
+   On Linux amd64 the slot grows in place, as a goroutine's stack grows
+   (task_stack_commit): the pool reserves its regions untouchable, so
+   RLIMIT_DATA (the bound a test runs a program under) counts none of
+   them; a fresh task's stack is its slot's top ERGO_STACK_RESERVE, and
+   the prologue's slow path (ergo_stack_grow_trap, which nb2 emits in a
+   program that spawns) doubles it toward the slot's low end. So a task
+   costs the data bound what its stack holds: tasks by the thousand and
+   one recursing to its slot both run under it, as Go's do. */
 static size_t task_stack_reserve(void) {
     uint64_t as = ergo_sys_rlimit(9); /* RLIMIT_AS */
+    uint64_t data = ergo_sys_rlimit(2); /* RLIMIT_DATA */
     uint64_t cap = (uint64_t)1 << 30;
     if (as / 64u < cap) {
         cap = as / 64u;
+    }
+    /* A stack that grows in place counts against RLIMIT_DATA as it grows:
+       at most a quarter of it, so a runaway recursion ends as Go's stack
+       overflow, not as the bound's out of memory. */
+    if (data / 4u < cap) {
+        cap = data / 4u;
     }
     uint64_t r = (uint64_t)ERGO_STACK_RESERVE;
     while (r * 2u <= cap) {
@@ -119,6 +136,109 @@ static size_t task_stack_reserve(void) {
     }
     return (size_t)r;
 }
+
+/* The writable top of a fresh task's slot: ERGO_STACK_RESERVE where the
+   stack grows in place (ergo_stack_grow_trap), else the whole slot. */
+static size_t task_stack_commit(size_t reserve) {
+#if defined(__x86_64__) && !defined(__APPLE__)
+    return reserve > (size_t)ERGO_STACK_RESERVE ? (size_t)ERGO_STACK_RESERVE : 0u;
+#else
+    (void)reserve;
+    return 0u;
+#endif
+}
+
+#if defined(__x86_64__) && !defined(__APPLE__)
+/* The prologue's slow path in a program that spawns: sp less the
+   routine's use is below the stack limit. The stack grows in place and
+   the prologue compares again; at the slot's low end it is Go's stack
+   overflow, and pages the kernel refuses are Go's out-of-memory end. Runs
+   in the margin below the limit, which is writable. */
+void ergo_stack_grow_slow(void);
+void ergo_stack_grow_slow(void) {
+    int r = ergo_fiber_stack_grow();
+    if (r == -1) {
+        ergo_stack_overflow();
+    }
+    if (r != 0) {
+        static const char text[] = "runtime: out of memory: cannot grow a task's stack\nfatal error: out of memory\n";
+        ergo_stdout_flush();
+        (void)ergo_write(2, (const uint8_t *)text, (int64_t)(sizeof(text) - 1u));
+        ergo_sys_exit(2);
+    }
+}
+
+/* ergo_stack_grow_trap: the entry the prologue calls, before its frame
+   is written. It keeps every general register and xmm0-15 (the flags are
+   dead: the prologue compares again), as ergo_steps_trap does, and aligns
+   the stack for the C call. */
+__asm__(
+    ".text\n"
+    ".globl ergo_stack_grow_trap\n"
+    ".type ergo_stack_grow_trap,@function\n"
+    "ergo_stack_grow_trap:\n"
+    "\tpushq %rbp\n"
+    "\tmovq %rsp, %rbp\n"
+    "\tandq $-16, %rsp\n"
+    "\tsubq $336, %rsp\n"
+    "\tmovq %rax, 256(%rsp)\n"
+    "\tmovq %rcx, 264(%rsp)\n"
+    "\tmovq %rdx, 272(%rsp)\n"
+    "\tmovq %rsi, 280(%rsp)\n"
+    "\tmovq %rdi, 288(%rsp)\n"
+    "\tmovq %r8, 296(%rsp)\n"
+    "\tmovq %r9, 304(%rsp)\n"
+    "\tmovq %r10, 312(%rsp)\n"
+    "\tmovq %r11, 320(%rsp)\n"
+    "\tmovdqa %xmm0, 0(%rsp)\n"
+    "\tmovdqa %xmm1, 16(%rsp)\n"
+    "\tmovdqa %xmm2, 32(%rsp)\n"
+    "\tmovdqa %xmm3, 48(%rsp)\n"
+    "\tmovdqa %xmm4, 64(%rsp)\n"
+    "\tmovdqa %xmm5, 80(%rsp)\n"
+    "\tmovdqa %xmm6, 96(%rsp)\n"
+    "\tmovdqa %xmm7, 112(%rsp)\n"
+    "\tmovdqa %xmm8, 128(%rsp)\n"
+    "\tmovdqa %xmm9, 144(%rsp)\n"
+    "\tmovdqa %xmm10, 160(%rsp)\n"
+    "\tmovdqa %xmm11, 176(%rsp)\n"
+    "\tmovdqa %xmm12, 192(%rsp)\n"
+    "\tmovdqa %xmm13, 208(%rsp)\n"
+    "\tmovdqa %xmm14, 224(%rsp)\n"
+    "\tmovdqa %xmm15, 240(%rsp)\n"
+    "\tcall ergo_stack_grow_slow\n"
+    "\tmovdqa 0(%rsp), %xmm0\n"
+    "\tmovdqa 16(%rsp), %xmm1\n"
+    "\tmovdqa 32(%rsp), %xmm2\n"
+    "\tmovdqa 48(%rsp), %xmm3\n"
+    "\tmovdqa 64(%rsp), %xmm4\n"
+    "\tmovdqa 80(%rsp), %xmm5\n"
+    "\tmovdqa 96(%rsp), %xmm6\n"
+    "\tmovdqa 112(%rsp), %xmm7\n"
+    "\tmovdqa 128(%rsp), %xmm8\n"
+    "\tmovdqa 144(%rsp), %xmm9\n"
+    "\tmovdqa 160(%rsp), %xmm10\n"
+    "\tmovdqa 176(%rsp), %xmm11\n"
+    "\tmovdqa 192(%rsp), %xmm12\n"
+    "\tmovdqa 208(%rsp), %xmm13\n"
+    "\tmovdqa 224(%rsp), %xmm14\n"
+    "\tmovdqa 240(%rsp), %xmm15\n"
+    "\tmovq 256(%rsp), %rax\n"
+    "\tmovq 264(%rsp), %rcx\n"
+    "\tmovq 272(%rsp), %rdx\n"
+    "\tmovq 280(%rsp), %rsi\n"
+    "\tmovq 288(%rsp), %rdi\n"
+    "\tmovq 296(%rsp), %r8\n"
+    "\tmovq 304(%rsp), %r9\n"
+    "\tmovq 312(%rsp), %r10\n"
+    "\tmovq 320(%rsp), %r11\n"
+    "\tmovq %rbp, %rsp\n"
+    "\tpopq %rbp\n"
+    "\tret\n"
+    ".size ergo_stack_grow_trap,.-ergo_stack_grow_trap\n"
+    ".section .note.GNU-stack,\"\",@progbits\n"
+    ".text\n");
+#endif
 
 typedef struct MainRun {
     int64_t (*body)(int64_t);
@@ -155,6 +275,7 @@ int64_t ergo_main_on_fiber(int64_t (*body)(int64_t), int64_t argc) {
     cfg.root_stack_size = low != NULL ? (size_t)(top - low) : 0u;
     cfg.stack_margin = (size_t)ERGO_STACK_MARGIN;
     cfg.stack_reserve = task_stack_reserve();
+    cfg.stack_commit = task_stack_commit(cfg.stack_reserve);
     cfg.all_asleep = all_asleep;
     if (ergo_sched_run(&cfg, main_fiber, &m, NULL) != 0) {
         static const uint8_t text[] = "fatal error: nb2: cannot start the scheduler\n";
