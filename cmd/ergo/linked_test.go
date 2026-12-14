@@ -22,9 +22,11 @@ import (
 // packages, and runs in every tier, the fast one too: it skipped under
 // -short, and main's code.go went stale through batch 22 unnoticed
 // (SELFHOST-MERGE, codego-stale.md). Mutants linked-source-ignored, linked-exports-all,
-// linked-ir-ignored, library-reach-main-only, linked-cli-not-written and
-// linked-gofmt-one-pass (testdata/mutants.json); the stamp's own mutants
-// are internal/linked's.
+// linked-ir-ignored, library-reach-main-only and linked-gofmt-one-pass
+// (testdata/mutants.json); linked-cli-not-written is killed by
+// internal/linked's TestGenerationIncludesEveryDeclaredFile, which generates
+// one package instead of all four; the stamp's own mutants are
+// internal/linked's.
 func TestLinkedGoIsFresh(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {
