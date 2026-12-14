@@ -6980,6 +6980,22 @@
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerCoroutinesSurviveARestart"
       ]
+    },
+    {
+      "name": "atlas-host-equals-render-drops-set",
+      "origin": "ATLAS-HOST-EQUALS-THE-SCRIPTED-ENGINE",
+      "file": "modules/atlas/kernel/program.ergo",
+      "from": "\t\tcase CellSet as b:\n\t\t\tparts = parts.Append(\"set \\(b.Name)\")\n",
+      "to": "\t\tcase CellSet:\n",
+      "rule": "ScriptedEngine's Render keeps every set of a CellProgram: a dropped set hides the cell's bindings at its end (TaskBindingsAppearOnlyAtDefinedPoints).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel:law:KernelEngine.TaskBindingsAppearOnlyAtDefinedPoints"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel:law:KernelEngine.TaskBindingsAppearOnlyAtDefinedPoints"
+      ]
     }
   ]
 }
