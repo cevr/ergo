@@ -2,7 +2,9 @@
 // Go grows both goroutines' stacks to its 1e9-byte limit, so both run to
 // their result; nb2 reserves a task's stack to Main's limit too, never a
 // small fixed slot that would end the task with a stack overflow
-// (NB2-FIXPOINT-STAGE3-BUILDS-ON-THE-FIBERS-RUNTIME).
+// (NB2-FIXPOINT-STAGE3-BUILDS-ON-THE-FIBERS-RUNTIME). Under the corpus's
+// 1 GiB address-space bound a task's slot is 16 MiB (a sixty-fourth of
+// it), so the depth stays well inside that and far past 256 KiB.
 import task
 
 func deep(n int) int {
@@ -13,7 +15,7 @@ func deep(n int) int {
 }
 
 func Main(argc int) int {
-	let t = task.Go() { deep(200000 * argc) }
-	let m = deep(200000 * argc)
+	let t = task.Go() { deep(100000 * argc) }
+	let m = deep(100000 * argc)
 	t.Wait() + m
 }
