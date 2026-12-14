@@ -15,7 +15,7 @@
       "from": "\t\tif far > lo && far <= hi {\n\t\t\treturn far\n\t\t}\n",
       "to": "\t\tif far > lo && far <= hi {\n\t\t\treturn lo\n\t\t}\n",
       "rule": "A ray that starts inside a sphere (through glass) meets its far side.",
-      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace"]
+      "killers": ["examples/raytrace/geom:law:InsideRayHitsFarSide"]
     },
     {
       "name": "raytrace-stream-per-tile", "origin": "corpus wave HP3",
