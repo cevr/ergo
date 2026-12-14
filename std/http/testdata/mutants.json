@@ -322,6 +322,40 @@
       ]
     },
 {
+      "name": "http-wire-head-name-not-canonical",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO-P1",
+      "file": "std/http/wire_head.ergo",
+      "decl": "parseHeadFields",
+      "from": "\t\tfields = fields.Append(Field{Name: canonicalHeadName(rawName), Value: value})\n",
+      "to": "\t\tfields = fields.Append(Field{Name: rawName, Value: value})\n",
+      "rule": "A field name read off the wire takes canonical form: a name spelled x-cUsToM-hEaDeR reads back X-Custom-Header.",
+      "killers": [
+        "std/http:law:WireHeadRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:WireHeadRoundTrips"
+        ]
+      }
+    },
+{
+      "name": "http-wire-head-limit-off-by-one",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO-P1",
+      "file": "std/http/wire_head.ergo",
+      "decl": "readHeadLines",
+      "from": "\t\tif total > limit {\n",
+      "to": "\t\tif total >= limit {\n",
+      "rule": "A head of exactly MaxHeaderBytes is within the limit and one byte past it fails HeadTooLarge: the test is >, not >=.",
+      "killers": [
+        "std/http:law:WireHeadPastTheLimitFails"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:WireHeadPastTheLimitFails"
+        ]
+      }
+    },
+{
       "name": "http-listen-has-failure-drops-the-address",
       "origin": "wf10 STD-HTTP-LISTEN-HAS-AN-ERGO-ROW-P1",
       "file": "std/http/native.ergo",
