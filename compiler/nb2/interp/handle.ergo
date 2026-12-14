@@ -596,6 +596,44 @@ func scriptHeldClause(script string, op string, heldLen int, earlyLen int) strin
 	strings.Join(parts, "; ")
 }
 
+func scriptHeldArgs(held []V) []V {
+	let mut out = []V{}
+	for e in held {
+		out = out.Append(if e.Xs.Len() > 0 { e.Xs[0] } else { e })
+	}
+	out
+}
+
+// scriptWaitOn implements fiber parking for ergo_script_wait_call and
+// ergo_script_call when scheduled on the run queue.
+func scriptWaitOn(m mut Machine, name string, args []V, ticket int) Result fails Defect {
+	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
+	if name == "ergo_script_wait_call" {
+		let c = try scriptCell(*m, args[0], name)
+		let v = m.cells[c]
+		return if v.Xs[0].Xs.Len() <= v.N { parked(-1) } else { noResult() }
+	}
+	if ticket >= 0 {
+		let st = m.cells[ticket-1]
+		return if st.N == 0 { parked(ticket) } else { valueOf(V{..unit(), Xs: []V{IntV(1), st.Xs[0]}}) }
+	}
+	let c = try scriptCell(*m, args[0], name)
+	let v = m.cells[c]
+	let meta = scriptMeta(v)
+	let calls = v.Xs[0].Xs
+	let answer = v.Xs[1]
+	let held = v.Xs[2].Xs
+	let early = v.Xs[3].Xs
+	if (meta.Cap&2) == 0 || early.Len() > 0 {
+		return noResult()
+	}
+	let tc = newCell(m, mir.TUnit, V{..unit(), N: 0, Xs: []V{unit()}})
+	let heldEntry = V{..unit(), N: tc.N, Xs: []V{args[1]}}
+	m.cells[c] = withScriptParts(v, v.N, calls.Append(args[1]), answer, held.Append(heldEntry), early, meta)
+	m.moved = true
+	parked(tc.N)
+}
+
 // scriptExtern models the ergo_script_* runtime operations for testing.Op
 // and testing.Unanswered on the MIR Machine.
 func scriptExtern(m mut Machine, name string, args []V) V fails Defect {
@@ -646,6 +684,7 @@ func scriptExtern(m mut Machine, name string, args []V) V fails Defect {
 	case "ergo_script_answer":
 		let nmeta = V{..meta, Cap: (flags | 1) & ^2}
 		m.cells[c] = withScriptParts(v, v.N, calls, args[1], held, early, nmeta)
+		m.moved = true
 		unit()
 	case "ergo_script_calls":
 		m.cells[c] = withScriptParts(v, calls.Len(), calls, answer, held, early, meta)
@@ -663,11 +702,15 @@ func scriptExtern(m mut Machine, name string, args []V) V fails Defect {
 			let nmeta = V{..meta, N: ntouch}
 			m.cells[c] = withScriptParts(v, v.N, calls, answer, held, early.Append(args[1]), nmeta)
 		} else {
+			if held[0].N > 0 {
+				m.cells[held[0].N-1] = V{..unit(), N: 1, Xs: []V{args[1]}}
+			}
 			m.cells[c] = withScriptParts(v, v.N, calls, answer, held[1:held.Len()], early, meta)
 		}
+		m.moved = true
 		unit()
 	case "ergo_script_held":
-		sharedV(slices.Clone(held), 0)
+		sharedV(scriptHeldArgs(held), 0)
 	case "ergo_script_wait_call":
 		if calls.Len() > v.N {
 			return unit()
@@ -675,6 +718,7 @@ func scriptExtern(m mut Machine, name string, args []V) V fails Defect {
 		Defect{Msg: wouldPark("WaitCall on an Op with no unread call")}
 	case "ergo_script_call":
 		let calls2 = calls.Append(args[1])
+		m.moved = true
 		if (flags & 2) == 0 {
 			let has = (flags & 1) != 0
 			m.cells[c] = withScriptParts(v, v.N, calls2, answer, held, early, meta)
@@ -685,11 +729,65 @@ func scriptExtern(m mut Machine, name string, args []V) V fails Defect {
 			m.cells[c] = withScriptParts(v, v.N, calls2, answer, held, early[1:early.Len()], meta)
 			return V{..unit(), Xs: []V{IntV(1), f}}
 		}
-		m.cells[c] = withScriptParts(v, v.N, calls2, answer, held.Append(args[1]), early, meta)
+		let heldEntry = V{..unit(), N: 0, Xs: []V{args[1]}}
+		m.cells[c] = withScriptParts(v, v.N, calls2, answer, held.Append(heldEntry), early, meta)
 		Defect{Msg: wouldPark("Call on a held Op")}
 	case _:
 		Defect{Msg: "nb2 interp: no scriptop operation " + name}
 	}
+}
+
+// ScriptOpsRecordHoldReleaseRC: under reference counting (externalRC and
+// scriptExternRC), a scriptop cell records calls, tracks unread calls,
+// honors Hold and early Release FIFO order, reports Unanswered, and drops
+// cleanly with zero live cells and no RC errors.
+law ScriptOpsRecordHoldReleaseRC(a int, b int) {
+	let mut t = mir.NewTable()
+	let fnTy = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let opTy = mir.Intern(&t, mir.Type{Kind: mir.KHandle, Name: "scriptop:op", Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: mir.TInt, Value: fnTy, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "scriptop:op[int,func(int)int]"})
+	let fnSlice = mir.SliceOf(&t, mir.TInt)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut h = newRCHeap(p, 1000)
+	let sName = allocStr(&h, "Script[S]")
+	let opName = allocStr(&h, "Get")
+	let op = externalRC(&h, "ergo_script_new_op", []rv{rvInt(mir.TInt), sName, opName}, []int{mir.TInt, mir.TString, mir.TString}, opTy) catch { case Defect: return false }
+	dropVal(&h, mir.TString, sName, "law:drop-s")
+	dropVal(&h, mir.TString, opName, "law:drop-op")
+	let copy = dupVal(&h, opTy, op, "law:dup")
+	let f0 = allocClosure(&h, 0, []int{}, []rv{})
+	let _ = externalRC(&h, "ergo_script_answer", []rv{copy, f0}, []int{opTy, fnTy}, mir.TUnit) catch { case Defect: return false }
+	dropVal(&h, fnTy, f0, "law:drop-f0")
+	let c0 = externalRC(&h, "ergo_script_call", []rv{op, rvInt(a)}, []int{opTy, mir.TInt}, mir.TUnit) catch { case Defect: return false }
+	dropVal(&h, fnTy, c0.xs[1], "law:drop-c0")
+	let _ = externalRC(&h, "ergo_script_hold", []rv{op}, []int{opTy}, mir.TUnit) catch { case Defect: return false }
+	let f1 = allocClosure(&h, 1, []int{mir.TInt}, []rv{rvInt(1)})
+	let f2 = allocClosure(&h, 2, []int{mir.TInt}, []rv{rvInt(2)})
+	let _ = externalRC(&h, "ergo_script_release", []rv{copy, f1}, []int{opTy, fnTy}, mir.TUnit) catch { case Defect: return false }
+	let _ = externalRC(&h, "ergo_script_release", []rv{copy, f2}, []int{opTy, fnTy}, mir.TUnit) catch { case Defect: return false }
+	dropVal(&h, fnTy, f1, "law:drop-f1")
+	dropVal(&h, fnTy, f2, "law:drop-f2")
+	let earlyU = externalRC(&h, "ergo_script_unanswered", []rv{}, []int{}, mir.TString) catch { case Defect: return false }
+	let hasEarly = strings.Contains(strOfRC(&h, earlyU, "law:u"), "was released 2 times with no held call")
+	dropVal(&h, mir.TString, earlyU, "law:drop-u")
+	let c1 = externalRC(&h, "ergo_script_call", []rv{copy, rvInt(b)}, []int{opTy, mir.TInt}, mir.TUnit) catch { case Defect: return false }
+	let firstTag = h.cells[c1.xs[1].cell].elems[0].n
+	dropVal(&h, fnTy, c1.xs[1], "law:drop-c1")
+	let c2 = externalRC(&h, "ergo_script_call", []rv{op, rvInt(a + b)}, []int{opTy, mir.TInt}, mir.TUnit) catch { case Defect: return false }
+	let secondTag = h.cells[c2.xs[1].cell].elems[0].n
+	dropVal(&h, fnTy, c2.xs[1], "law:drop-c2")
+	let unread = externalRC(&h, "ergo_script_unread", []rv{op}, []int{opTy}, fnSlice) catch { case Defect: return false }
+	let calls = externalRC(&h, "ergo_script_calls", []rv{copy}, []int{opTy}, fnSlice) catch { case Defect: return false }
+	let held = externalRC(&h, "ergo_script_held", []rv{op}, []int{opTy}, fnSlice) catch { case Defect: return false }
+	let afterU = externalRC(&h, "ergo_script_unanswered", []rv{}, []int{}, mir.TString) catch { case Defect: return false }
+	let afterEmpty = strOfRC(&h, afterU, "law:u2") == ""
+	dropVal(&h, mir.TString, afterU, "law:drop-u2")
+	let okCounts = unread.slen == 3 && calls.slen == 3 && held.slen == 0 && c0.xs[0].n == 1 && c1.xs[0].n == 1 && c2.xs[0].n == 1
+	dropVal(&h, fnSlice, unread, "law:drop-unread")
+	dropVal(&h, fnSlice, calls, "law:drop-calls")
+	dropVal(&h, fnSlice, held, "law:drop-held")
+	dropVal(&h, opTy, op, "law:drop-op1")
+	dropVal(&h, opTy, copy, "law:drop-op2")
+	hasEarly && firstTag == 1 && secondTag == 2 && afterEmpty && okCounts && h.live == 0 && h.errors.Len() == 0
 }
 
 func nextScriptTouchRC(h rcHeap) int {
