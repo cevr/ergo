@@ -32,7 +32,7 @@ func script(l Lanes, args []string) exec.Result fails queue.GitFailed {
 // Create runs lanework.sh create name base, and is the workspace's path
 // once its HEAD is base's commit: a workspace somewhere else, or at
 // another commit, fails GitFailed (v5/myrunC.sh's check).
-func Create(l Lanes, name string, base string) string fails queue.GitFailed {
+func Create(l Lanes, name string, base string) queue.Workspace fails queue.GitFailed {
 	let r = try script(l, []string{"create", name, base})
 	if r.Status != 0 {
 		return queue.GitFailed{Reason: "\(l.script) create \(name) \(base): exit \(r.Status): \(strings.TrimSpace(r.Stderr))"}
@@ -47,7 +47,7 @@ func Create(l Lanes, name string, base string) string fails queue.GitFailed {
 	if head != want {
 		return queue.GitFailed{Reason: "the workspace \(path) is at \(head), not at its base \(base) (\(want))"}
 	}
-	path
+	queue.Workspace{Name: name, Dir: path}
 }
 
 // RemoveIfClean runs lanework.sh remove name --force only when the

@@ -97,11 +97,12 @@ func runIn(s session, dir string, argv []string, log string) Ran needs queue.Bou
 // a shared step is red, else GREEN.
 func Verify(p Plan, read own func(path string) string) Report fails NotRun needs queue.Git | queue.Lanes | queue.BoundedRunner {
 	let lane = "acc-" + p.Name
-	let dir = queue.Lanes.Create(lane, p.Base) catch {
+	let ws = queue.Lanes.Create(lane, p.Base) catch {
 	case queue.GitFailed as f:
 		return NotRun{Reason: "no lane \(lane): \(f.Reason)"}
 	}
-	let at = queue.Git.Head(lane) catch {
+	let dir = ws.Dir
+	let at = queue.Git.Head(dir) catch {
 	case queue.GitFailed as f:
 		return NotRun{Reason: "lane \(lane) has no HEAD: \(f.Reason)"}
 	}
@@ -112,7 +113,7 @@ func Verify(p Plan, read own func(path string) string) Report fails NotRun needs
 	let mut merged = []Head{}
 	let mut left = []LeftOut{}
 	for h in p.Heads {
-		let why = mergeOne(s, lane, h)
+		let why = mergeOne(s, dir, h)
 		if why == "" {
 			merged = merged.Append(h)
 			say(s, "IN \(h.Unit) \(short(h.Commit))")
@@ -124,7 +125,7 @@ func Verify(p Plan, read own func(path string) string) Report fails NotRun needs
 	if merged.Len() == 0 {
 		return NotRun{Reason: "no head merged"}
 	}
-	let m = queue.Git.Head(lane) catch {
+	let m = queue.Git.Head(dir) catch {
 	case queue.GitFailed as f:
 		return NotRun{Reason: "lane \(lane) has no HEAD after the merges: \(f.Reason)"}
 	}
@@ -197,13 +198,13 @@ func redden(reds Map[string, []string], unit string, step string) Map[string, []
 	next
 }
 
-// mergeOne merges a head into the batch's workspace: "" when it merged,
-// else why it is left out.
-func mergeOne(s session, lane string, h Head) string needs queue.Git {
+// mergeOne merges a head into the batch's workspace at dir: "" when it
+// merged, else why it is left out.
+func mergeOne(s session, dir string, h Head) string needs queue.Git {
 	if s.p.Units.Get(h.Unit) == option.None {
 		return "no done.cmd in its unit folder"
 	}
-	queue.Git.MergeHead(lane, h.Commit) catch {
+	queue.Git.MergeHead(dir, h.Commit) catch {
 	case queue.GitFailed as f:
 		return "merge conflict: " + f.Reason
 	case queue.DirtyWorkspace as d:
@@ -383,11 +384,12 @@ func atBase(s session, argv []string, log string) option.Option[string] needs qu
 
 func makeBase(s session) baseLane needs queue.Git | queue.Lanes | queue.BoundedRunner {
 	let lane = "acc-\(s.p.Name)-base"
-	let dir = queue.Lanes.Create(lane, s.p.Base) catch {
+	let ws = queue.Lanes.Create(lane, s.p.Base) catch {
 	case queue.GitFailed as f:
 		return baseBroken{Why: "lane \(lane) cannot be made: \(f.Reason)"}
 	}
-	let at = queue.Git.Head(lane) catch {
+	let dir = ws.Dir
+	let at = queue.Git.Head(dir) catch {
 	case queue.GitFailed as f:
 		return baseBroken{Why: "lane \(lane) has no HEAD: \(f.Reason)"}
 	}
