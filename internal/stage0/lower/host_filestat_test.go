@@ -1,6 +1,7 @@
 package lower
 
 import (
+	"go/token"
 	"regexp"
 	"slices"
 	"strings"
@@ -48,7 +49,10 @@ func main() needs Console | Ambient {
 // TestFileStatNeedsOnlyAmbient: Stat, ReadDir and Readdir of an open file
 // check with Ambient alone, their results are hostfs's structs read by
 // field, and the emitted Go type-checks, calling each hostfs function
-// with the handle first. Mutants (gobind and syntax mutants.json):
+// with the handle first. The IR form's statSize binds a local fs and
+// its printed IR Go is type-checked too: the direct LowerIR files
+// declare statSize without its body, so only the printed Go checks the
+// body the IR holds. Mutants (gobind and syntax mutants.json):
 // s2fb-method-via-dropped, s2fb-via-target-refused.
 func TestFileStatNeedsOnlyAmbient(t *testing.T) {
 	p := lowerSource("hostfilestat", hostFileStat, true)
@@ -71,7 +75,8 @@ func TestFileStatNeedsOnlyAmbient(t *testing.T) {
 
 func statSize(f mut os.File) int fails go.Error needs Ambient {
 	let info = try f.Stat()
-	int(info.Size)
+	let fs = 0
+	int(info.Size) + fs
 }
 
 func main() needs Console | Ambient {
@@ -85,6 +90,19 @@ func main() needs Console | Ambient {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The direct files declare statSize without its body; the printed IR
+	// Go holds the body (statSizeFlat, with the local fs above), so it is
+	// type-checked as well.
+	typecheckGo(t, []*lowered{{name: "hostfilestat_ir", src: ir, files: files}})
+	imp, err := goExportImporter(t, token.NewFileSet(), []string{runtimeImport, taskImport, hostFSImport, "os", "io/fs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	printed, err := IRGoText(files, imp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typecheckGo(t, []*lowered{{name: "hostfilestat_printed_ir", src: ir, files: printed}})
 	texts := irCallTexts(t, files)
 	calls, ok := texts["statSize"]
 	if !ok {
