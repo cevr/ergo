@@ -12,12 +12,6 @@ import task
 import testing
 import time
 
-// raceTaskValue reads the value a stopped task returned (runtime/v1's
-// TaskValue): after Stop, a tied block that returned before the stop
-// reached it has its value kept in the Task, and ExitOf is a defect on a
-// consumed task.
-extern go github.com/cevr/ergo/runtime/v1.TaskValue func raceTaskValue[T own, E](t Task[T, E]) T
-
 // raceSignal is one block task's end: the only message the inbox queue
 // carries. Its capacity is the number of blocks, so an Offer never waits.
 type raceSignal {}
@@ -95,7 +89,7 @@ func raceAnnounce(signals queue.Queue[raceSignal]) {
 // task ends, so a stop that arrives after the block returned still leaves
 // the record. A block that defects or is interrupted before returning
 // leaves its flag 0; its OnExit action still announces the end.
-func raceStart[T own, E, R](blocks []func() T fails E needs R, idx int, signals queue.Queue[raceSignal], flags sync.Ref[[]int], failure sync.Ref[option.Option[E]]) Task[T, E] needs R {
+func raceStart[T own, E, R](blocks []func() T fails E needs R, idx int, signals queue.Queue[raceSignal], flags sync.Ref[[]int]) Task[T, E] needs R {
 	task.Go(func() T fails E needs R defects {
 		let mut said = false
 		scope.OnExit() {
@@ -107,7 +101,6 @@ func raceStart[T own, E, R](blocks []func() T fails E needs R, idx int, signals 
 		case e:
 			said = true
 			raceFlag(flags, idx, 2)
-			failure.Set(option.Some[E]{Value: e})
 			raceAnnounce(signals)
 			fail e
 		}
@@ -116,6 +109,22 @@ func raceStart[T own, E, R](blocks []func() T fails E needs R, idx int, signals 
 		raceAnnounce(signals)
 		v
 	})
+}
+
+// raceTake consumes a task whose block ended with its own exit and gives
+// its result: ExitOf moves the value out of Done[T] or the failure out of
+// Failed[E], so no private runtime binding is needed to read it.
+func raceTake[T own, E](t own Task[T, E]) raceEnd[T, E] defects {
+	match task.ExitOf(t) {
+	case task.Done[T]{Value: v}:
+		raceDone[T]{Value: v}
+	case task.Failed[E] as f:
+		raceFailed[E]{Error: f.Error}
+	case task.Defected as d:
+		die d.Reason
+	case task.Stopped:
+		raceNone
+	}
 }
 
 // raceChain starts block at on a task of its own, then the blocks before
@@ -134,38 +143,28 @@ func raceChain[T own, E, R](blocks []func() T fails E needs R, at int, signals q
 		return raceNone
 	}
 	let idx = at
-	let failure = sync.NewRef[option.Option[E]](option.None)
-	let mine = raceStart[T, E, R](blocks, idx, signals, flags, failure)
+	let mine = raceStart[T, E, R](blocks, idx, signals, flags)
 	let end = raceChain[T, E, R](blocks, at-1, signals, flags)
-	mine.Stop()
 	let flag = flags.Get()[idx]
 	match end {
 	case raceDone[T]{Value: v}:
+		mine.Stop()
 		mine.Close()
 		raceDone[T]{Value: v}
 	case raceFailed[E] as f:
+		mine.Stop()
 		mine.Close()
 		raceFailed[E]{Error: f.Error}
 	case raceNone:
-		if flag == 1 {
-			let v = raceTaskValue[T, E](mine)
-			mine.Close()
-			raceDone[T]{Value: v}
-		} else if flag == 2 {
-			mine.Close()
-			match failure.Get() {
-			case option.Some[E] as f:
-				raceFailed[E]{Error: f.Value}
-			case option.None:
-				raceNone
-			}
+		if flag == 1 || flag == 2 {
+			raceTake[T, E](mine)
 		} else {
+			mine.Stop()
 			mine.Close()
 			raceNone
 		}
 	}
 }
-
 // raceOdd is the failure a block of RaceBodyAgreesWithGo fails with,
 // carrying the block's index.
 type raceOdd { N int }
