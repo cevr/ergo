@@ -229,7 +229,7 @@
       "to": "",
       "rule": "The view asks the host for frames, so the clock moves the board.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/screen:law:ViewAsksForFrames"
       ]
     },
     {
@@ -240,7 +240,7 @@
       "to": "Dash{Board: feed.Swap(d.Board, t.Panel)}",
       "rule": "A panel's pause button pauses or resumes it.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/screen:law:App.PauseKeepsThePolicy"
       ]
     },
     {
@@ -251,7 +251,7 @@
       "to": "if true {",
       "rule": "A frame's notes reach the app's output.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/screen:law:App.NotesReachTheOutput"
       ]
     },
     {

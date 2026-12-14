@@ -2,10 +2,14 @@
 // its buttons, its canvas), and the queues' drop counts. The panel lines
 // are panel.Describe's, so the screen's text is the headless driver's.
 
+import actor
 import github.com/cevr/ergo/examples/dashgui/feed
 import github.com/cevr/ergo/examples/dashgui/panel
+import machines
+import queue
 import slices
 import strings
+import time
 import ui
 
 // Width and Height are a panel canvas's size, in pixels.
@@ -44,6 +48,36 @@ func View(f mut ui.Frame[Signal], d Dash) {
 			words = words.Append("\(n)")
 		}
 		ui.Text(f, "dropped "+strings.Join(words, " "))
+	}
+}
+
+// ViewAsksForFrames: the view of a live board asks the host for frames,
+// so the clock moves the app: one frame period of Advance steps a frame
+// and the board's clock moves with it (dash-view-asks-no-frames).
+law ViewAsksForFrames(seed int) {
+	let clock = time.NewManual(0)
+	with context { time.Scheduler: clock, feed.Sensors: quietBank{Seed: seed} } {
+		let a = actor.StartMachine(machines.Start(App, feed.NewBoard()), 8, func(_ []feed.Notice) {})
+		let mut h = ui.NewTestHost(a, View, clock, 4) catch {
+		case ui.BadPatch:
+			a.Stop() catch {
+			case queue.Closed:
+			}
+			return false
+		}
+		ui.Advance(&h, 16ms) catch {
+		case actor.Stopped, ui.BadPatch:
+			a.Stop() catch {
+			case queue.Closed:
+			}
+			return false
+		}
+		let frames = h.Frames()
+		let d = ui.StateOf(&h)
+		a.Stop() catch {
+		case queue.Closed:
+		}
+		frames > 0 && d.Board.Frame > 0
 	}
 }
 
