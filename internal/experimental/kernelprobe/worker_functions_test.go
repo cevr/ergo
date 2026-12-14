@@ -226,3 +226,142 @@ return inc_counter(), inc_counter(), counter.inc(), counter.get(), folded(), fac
 	ends("r2", f, `[4,3,3,16,true]`)
 	w.close()
 }
+
+// TestWorkerCoroutinesSurviveARestart builds and runs the worker because a
+// coroutine is a Luau thread whose call frames, stack slots and open
+// upvalues (lua_State, CallInfo, UpVal) the C++ codec of luau_c.cpp stores
+// and makes again (SnapEncoder::thread, SnapDecoder::fill), and whose waits
+// reach the cell's scheduler through the prelude's coroutine.resume: an
+// Ergo test cannot reach either behind the static link, and the laws of
+// modules/atlas/kernel/worker run on a scripted VM. A coroutine awaits a
+// host call and a timer as its cell does; a snapshot keeps a half-read
+// coroutine.create generator, a half-read coroutine.wrap iterator, one
+// yielding from a helper's frame mid-loop, a local a suspended coroutine
+// shares with closures outside it (stored before or after them), an async
+// iterator between two host calls, a dead and an unstarted coroutine, and
+// one waiting in tools.all on a timer and a call in flight; one with a C
+// closure of state on its stack is omitted as live. A second worker process
+// resumes each from where it stopped: the shared local is still one, the
+// call in flight fails with CallLost, and the timer rings at its stored
+// deadline on the kernel clock.
+func TestWorkerCoroutinesSurviveARestart(t *testing.T) {
+	needsBuild(t)
+	bin := builtWorker(t)
+	tools := []string{"echo"}
+	var calls []string
+	run := func(w *liveWorker, id, code string) workerFrame {
+		t.Helper()
+		return w.cell(id, code, tools, func(f workerFrame) string {
+			calls = append(calls, string(f.Args))
+			call, _ := json.Marshal(f.Call)
+			return `{"type":"result","call":` + string(call) + `,"ok":true,"value":` + string(f.Args) + `}`
+		})
+	}
+	ends := func(id string, f workerFrame, want string) {
+		t.Helper()
+		if f.Status != "ok" || !sameJSON(valuesOf(f), want) {
+			t.Errorf("cell %s ended %s with %s (value %s), want ok with %s", id, f.Status, valuesOf(f), f.Value, want)
+		}
+	}
+
+	w := openWorker(t, bin)
+	ends("a", run(w, "a", `gen_co = coroutine.create(function() coroutine.yield("first") return "second" end)
+local _, first = coroutine.resume(gen_co)
+gen_wrap = coroutine.wrap(function() for i = 1, 3 do coroutine.yield(i) end end)
+local w1 = gen_wrap()
+local function step(acc, n) acc[#acc + 1] = n coroutine.yield(#acc) end
+nested = coroutine.wrap(function() local acc = {} for i = 1, 4 do local n = i * 10 step(acc, n) end return table.concat(acc, ",") end)
+local n1 = nested()
+local function counter()
+  local t = {}
+  t.co = coroutine.create(function()
+    local count = 0
+    t.peek = function() return count end
+    t.bump = function() count += 100 end
+    while true do count += 1 coroutine.yield(count) end
+  end)
+  coroutine.resume(t.co)
+  return t
+end
+local c1, c2 = counter(), counter()
+shared_tf = { c1.co, c1.peek, c1.bump }
+shared_cf = { c2.peek, c2.bump, c2.co }
+dead_co = coroutine.create(function() return 1 end)
+coroutine.resume(dead_co)
+fresh_co = coroutine.create(function(a, b) coroutine.yield(a + b) return "done" end)
+gm_co = coroutine.create(function() local it = string.gmatch("ab", ".") coroutine.yield(it()) return it() end)
+coroutine.resume(gm_co)
+return first, w1, n1, shared_tf[2](), shared_cf[1](), coroutine.status(dead_co), coroutine.status(fresh_co)`),
+		`["first",1,1,1,1,"dead","suspended"]`)
+	// The async iterator awaits a host call and a timer inside the coroutine.
+	ends("b", run(w, "b", `async_gen = coroutine.wrap(function()
+  local a = tools.echo({ n = 1 })
+  kernel.sleep(20)
+  coroutine.yield(a.n, kernel.clock)
+  return tools.echo({ n = 2 }).n
+end)
+return async_gen()`), `[1,20]`)
+	if fmt.Sprint(calls) != `[{"n":1}]` {
+		t.Errorf("the async iterator's first read made calls %v, want one echo of n 1", calls)
+	}
+	// both waits inside tools.all on a timer and a call while its cell waits
+	// on that call: the snapshot is taken then, then the cell is cut.
+	waitsOnCall(t, w, "d", `both_t = kernel.after(250)
+both = coroutine.wrap(function() local h = tools.start.echo({ n = 3 }) return tools.all({ both_t, h }) end)
+return both()`)
+	w.send(`{"type":"snapshot"}`)
+	w.waiting = "the stored frame"
+	st := w.next()
+	for st.Type != "stored" {
+		st = w.next()
+	}
+	w.waiting = ""
+	var keep []map[string]any
+	if err := json.Unmarshal(st.Bindings, &keep); err != nil {
+		t.Fatal(err)
+	}
+	omitted := map[string]string{}
+	for _, o := range st.Omitted {
+		omitted[o.Name] = o.Reason
+	}
+	if fmt.Sprint(omitted) != "map[gm_co:live]" || len(keep) != 10 {
+		t.Fatalf("the snapshot stored %d bindings and omitted %v, want 10 and gm_co as live: %s", len(keep), omitted, st.Bindings)
+	}
+	w.send(`{"type":"cut","cell":"d","reason":"idle"}`)
+	w.waiting = "the cut of cell d"
+	for f := w.next(); f.Type != "cut"; f = w.next() {
+	}
+	w.waiting = ""
+	w.close()
+
+	restore, _ := json.Marshal(map[string]any{"type": "restore", "bindings": keep})
+	w = openWorker(t, bin)
+	w.send(string(restore))
+	if r := w.next(); r.Type != "restored" || len(r.Names) != len(keep) {
+		t.Fatalf("restore answered %+v, want %d bindings restored", r, len(keep))
+	}
+	calls = nil
+	ends("gen", run(w, "gen", `local ok, v = coroutine.resume(gen_co)
+local out = {} for i in gen_wrap do out[#out + 1] = i end
+return ok, v, coroutine.status(gen_co), out`), `[true,"second","dead",[2,3]]`)
+	ends("nested", run(w, "nested", `return nested(), nested(), nested(), nested()`), `[2,3,4,"10,20,30,40"]`)
+	// Each shared local is one after the restart, whichever the snapshot met first.
+	ends("shared", run(w, "shared", `shared_tf[3]() local _, a = coroutine.resume(shared_tf[1])
+shared_cf[2]() local _, b = coroutine.resume(shared_cf[3])
+return a, shared_tf[2](), b, shared_cf[1]()`), `[102,102,102,102]`)
+	ends("async", run(w, "async", `return async_gen()`), `[2]`)
+	if fmt.Sprint(calls) != `[{"n":2}]` {
+		t.Errorf("the restored async iterator made calls %v, want one echo of n 2", calls)
+	}
+	ends("ends", run(w, "ends", `local ok, e = coroutine.resume(dead_co)
+local ok2, s = coroutine.resume(fresh_co, 2, 3)
+return ok, e, coroutine.status(dead_co), ok2, s, coroutine.status(fresh_co)`), `[false,"cannot resume dead coroutine","dead",true,5,"suspended"]`)
+	// The call in flight fails with CallLost once the timer, re-armed from
+	// its stored deadline, has rung.
+	ends("both", run(w, "both", `local ok, e = pcall(both)
+return ok, e.name, kernel.clock == both_t.deadline, both_t.deadline`), `[false,"CallLost",true,270]`)
+	if len(calls) != 1 {
+		t.Errorf("the restored coroutines made calls %v, want only the async iterator's", calls)
+	}
+	w.close()
+}

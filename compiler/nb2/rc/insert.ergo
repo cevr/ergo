@@ -128,7 +128,7 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 		return f
 	}
 	if f.SSA {
-		return insertFuncSSA(t, funcs, f, work)
+		return markUniqueSetIndex(funcs, insertFuncSSA(t, funcs, f, work))
 	}
 	let g = buildCFG(f)
 	let lv = computeLiveness(t, f, g, work)
@@ -417,7 +417,8 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 		}
 	}
 
-	mir.Func{..f, Locals: locals, Code: code, Labels: labels}
+	let out = mir.Func{..f, Locals: locals, Code: code, Labels: labels}
+	markUniqueSetIndex(funcs, out)
 }
 
 // InsertKeepsByLayout: InsertFunc rebuilds a function from the one it is

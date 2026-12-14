@@ -1108,6 +1108,16 @@
       "killers": ["compiler/cmd/ergo:BindCWritesTheBinding"]
     },
     {
+      "name": "cmd-ergo-test-where-law-not-discovered",
+      "origin": "wf10 ERGO-TEST-REFINEMENT-LAW-HAS-ITS-DECLARED-NAME",
+      "file": "compiler/testexec/discover.ergo",
+      "decl": "discoverOnePackage",
+      "from": "\t\t\t\tif dense.Unpack(td.Where) != option.None && dense.Unpack(td.TypeParams) == option.None {\n",
+      "to": "\t\t\t\tif dense.Unpack(td.Where) == option.None && dense.Unpack(td.TypeParams) == option.None {\n",
+      "rule": "Discovery lists a refinement type T's where clause as the law TWhere, the name the evaluator runs it under; without it ergo test refuses the package (the evaluator runs an obligation the package does not declare under that name).",
+      "killers": ["compiler/cmd/ergo:ARefinementsLawIsAnsweredByName"]
+    },
+    {
       "name": "cmd-ergo-code-callers-empty",
       "origin": "wf10 SELFHOST-CODE-QUERIES-CHECKED-SOURCE-P1",
       "file": "compiler/cmd/ergo/code_cmd.ergo",

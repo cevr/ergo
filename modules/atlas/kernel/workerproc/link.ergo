@@ -1,0 +1,121 @@
+// Package workerproc is the kernel worker as a process: kernel.WorkerLink
+// over the worker program (atlas-kernel) started with a writable standard
+// input, one JSON line a frame each way. The process is a resource, so it
+// lives in the task the binary that chooses it starts (Run); the link the
+// host holds is two queues to that task, plain handles.
+import exec
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import option
+import queue
+
+// Link is the host's end of one worker process: the worker program's path
+// and the directory it runs in ("" the caller's), the orders the host gives
+// the task that holds the process (write a line, read one, end), and the
+// lines that task read for it (none: the worker's output ended).
+type Link {
+	path   string,
+	dir    string,
+	orders queue.Queue[order],
+	lines  queue.Queue[option.Option[string]],
+} implements kernel.WorkerLink
+
+// order is what the host asks of the task that holds the worker.
+type order = writeLine{Text string} | readLine{} | endWorker{}
+
+// StartFailed is a worker that did not start, and why.
+type StartFailed { Reason string }
+
+// To is a link to the worker program at path, run in dir, which Run
+// starts. It is no zero-row constructor on purpose: a law of WorkerLink
+// cannot draw a link no worker serves, and a worker is a built program,
+// which TestAtlasHostsItsWorker (kernelprobe) runs.
+func To(path string, dir string) Link {
+	Link{path: path, dir: dir, orders: queue.New[order](4096), lines: queue.New[option.Option[string]](1)}
+}
+
+// Send writes f as one line on the worker's standard input; to a worker
+// that is gone it writes nothing, and Next gives none.
+func Send(l Link, f worker.HostFrame) {
+	l.orders.Push(writeLine{Text: worker.HostLine(f) + "\n"}) catch {
+	case queue.Closed:
+	}
+}
+
+// Next is the frame of the worker's next line on its standard output,
+// waiting for it; none when its output has ended or the link is closed.
+func Next(l Link) option.Option[worker.Frame] {
+	l.orders.Push(readLine) catch {
+	case queue.Closed:
+		return option.None
+	}
+	let line = l.lines.Pop() catch {
+	case queue.Closed:
+		return option.None
+	}
+	match line {
+	case option.Some[string] as s:
+		option.Some[worker.Frame]{Value: worker.ReadFrame(s.Value)}
+	case option.None:
+		option.None
+	}
+}
+
+// Close asks the task to end the worker: its standard input ends, so the
+// worker ends (it reads the end of its input as its host gone).
+func Close(l Link) {
+	l.orders.Push(endWorker) catch {
+	case queue.Closed:
+	}
+}
+
+// Run is the worker process's life: it starts l's program in l's
+// directory, its standard error left to this process's (a worker's
+// last words reach a person), carries out l's orders in turn until it is
+// told to end, then ends the worker's input and waits for its end. A binary
+// runs it in a task of its own beside the host that holds l.
+func Run(l Link, sessions exec.Sessions) fails StartFailed {
+	let c = exec.Command{..exec.New(l.path, []string{}), Dir: l.dir}
+	let run = sessions.StartInteractive(c, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Inherit}) catch {
+	case exec.NotFound as e:
+		return ended(l, StartFailed{Reason: "not found: " + e.Name})
+	case exec.Denied as e:
+		return ended(l, StartFailed{Reason: "denied: " + e.Name})
+	case exec.Failed as e:
+		return ended(l, StartFailed{Reason: e.Reason})
+	}
+	for o in l.orders.Values() {
+		match o {
+		case writeLine as w:
+			run.WriteStdin(w.Text) catch {
+			case exec.Failed:
+			}
+		case readLine:
+			let mut got option.Option[string] = option.None
+			for line in run.Lines() {
+				if !line.Stderr {
+					got = option.Some[string]{Value: line.Text}
+					break
+				}
+			}
+			l.lines.Push(got) catch {
+			case queue.Closed:
+			}
+		case endWorker:
+			break
+		}
+	}
+	run.CloseStdin() catch {
+	case exec.Failed:
+	}
+	let _ = run.Wait()
+	l.lines.End()
+	l.orders.End()
+}
+
+// ended ends l's queues, so the host's next frame is none, and gives f.
+func ended(l Link, f StartFailed) StartFailed {
+	l.lines.End()
+	l.orders.End()
+	f
+}

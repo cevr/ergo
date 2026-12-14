@@ -354,8 +354,8 @@
       "origin": "wf10 NB2-EMIT-AGG r1",
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitAppend",
-      "from": "\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n",
-      "to": "\tif false {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t}\n",
+      "from": "\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n",
+      "to": "\t\tif false {\n\t\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t\t}\n",
       "rule": "Pre-RC OAppend must dup the source slice block so two appends from the same slice never alias.",
       "killers": ["compiler/nb2/emit:EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp"]
     },
@@ -463,7 +463,7 @@
       "file": "compiler/nb2/emit/typedesc.ergo",
       "decl": "EmitTypeDesc",
       "from": "\te.AddrSym(t, sym, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
-      "to": "\te.MoveImm(t, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
+      "to": "\te.MoveImm(t, uint64(sym)*uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
       "rule": "OTypeDesc (op 164) must store the relocated address of Types[K]'s ErgoTypeDesc into D, never zero.",
       "killers": ["compiler/nb2/emit:EmitOTypeDescLoadsRuntimeAndWeakDescriptors"]
     },
@@ -558,7 +558,7 @@
       "file": "compiler/nb2/emit/iface.ergo",
       "decl": "EmitIfaceMake",
       "from": "\te.AddrSym(t, descSym, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
-      "to": "\te.MoveImm(t, uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
+      "to": "\te.MoveImm(t, uint64(descSym)*uint64(0))\n\tstoreFrom(*c, e, dst, 0, t, 8)\n",
       "rule": "IfaceMake must store the concrete type's ErgoTypeDesc address in word 0 of the interface.",
       "killers": ["compiler/nb2/emit:EmitIfaceCrossPackageIfacePkgLeakZero", "compiler/nb2/emit:EmitIfaceMethodCallsExecuteNatively"]
     },
@@ -611,8 +611,8 @@
       "origin": "wf10 NB2-EMIT-AGG r1",
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitMapPut",
-      "from": "\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n",
-      "to": "\tif false {\n\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t}\n",
+      "from": "\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n",
+      "to": "\t\tif false {\n\t\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t\t}\n",
       "rule": "Pre-RC OMapPut must dup the map cell so mutating a copy leaves the original map untouched.",
       "killers": ["compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"]
     },
@@ -683,7 +683,7 @@
       "file": "compiler/nb2/emit/extern.ergo",
       "decl": "callC",
       "from": "\t\taddrTo(c, e, c.regs.args[0], s.D)\n\t\tr = 1\n",
-      "to": "\t\tr = 0\n",
+      "to": "\t\taddrTo(c, e, scratch(*c, 0), s.D)\n\t\tr = 0\n",
       "rule": "A C result over 16 bytes (MEMORY class) passes its destination's address in the first argument register, ahead of the arguments.",
       "killers": [
         "compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks"
@@ -851,7 +851,7 @@
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "moveKeepsFails",
       "from": "\td.Kind != mir.KFunc || a.Kind != mir.KFunc || d.Variants == a.Variants\n",
-      "to": "\ttrue\n",
+      "to": "\td.Kind != mir.KFunc || a.Kind != mir.KFunc || d.Variants == a.Variants || d.Kind == mir.KFunc\n",
       "rule": "A function value moved into a function type of another failset is wrapped (coerceClosure), its tags mapped by type.",
       "killers": [
         "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
@@ -887,7 +887,7 @@
       "file": "compiler/nb2/emit/call.ergo",
       "decl": "thunkOf",
       "from": "\temitAdaptReturn[E](*c, e, s, ws, fFails, want, outArea, inArea)\n",
-      "to": "\temitAdaptReturn[E](*c, e, s, s, fFails, want, outArea, inArea)\n",
+      "to": "\tlet _ = ws\n\temitAdaptReturn[E](*c, e, s, s, fFails, want, outArea, inArea)\n",
       "rule": "A register answer goes into the caller's buffer when the value's failure set needs one.",
       "killers": [
         "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
@@ -1279,7 +1279,7 @@
       "name": "emit-entry-console-thunk-unplaced",
       "origin": "LC-NB2-EMIT-ENTRY-HOST-CONSOLE r1",
       "file": "compiler/nb2/emit/entry.ergo",
-      "decl": "objectWith",
+      "decl": "objectWithUnique",
       "from": "if entryNeedsHostConsole(p) && withRt {",
       "to": "if entryNeedsHostConsole(p) && !withRt {",
       "rule": "With the runtime linked, the host Console thunk is placed before the entry binds it.",
@@ -1629,11 +1629,12 @@
       "file": "compiler/nb2/emit/rc.ergo",
       "decl": "rcLastTailField",
       "from": "\t\tif mir.Boxed(t, recTy, j) && f.T == targetTy && t.Types[targetTy].Size > 0 {\n\t\t\tidx = j\n\t\t}\n",
-      "to": "",
+      "to": "\t\tif false && mir.Boxed(t, recTy, j) && f.T == targetTy && t.Types[targetTy].Size > 0 {\n\t\t\tidx = j\n\t\t}\n",
       "rule": "Dropping a box cell whose held value reaches the same cell type by its last boxed edge must loop iteratively so a 1,000,000-cell list drops in constant stack.",
       "killers": [
         "compiler/nb2/emit:EmitLinkedRCBoxedLongListMillionCellsConstantStack"
-      ]
+      ],
+      "gap": "no law reaches rcLastTailField: EmitLinkedRCBoxedLongListMillionCellsConstantStack passes with it returning -1 (113.8 s) and with it returning the first match (230.4 s); the recorded kill was the old mutant's compile failure"
     },
     {
       "name": "emit-box-typedesc-recursive-incomparable",
@@ -2234,6 +2235,66 @@
       "rule": "Map equality compares each key's values through the value type's helper: ignoring its answer makes two maps with the same keys equal whatever they hold.",
       "killers": [
         "compiler/nb2/emit:MapAggregateEqualityAgrees"
+      ]
+    },
+    {
+      "name": "nb2-unique-setindex-ignored",
+      "origin": "wf10 NB2-RC-UNIQUE-SETINDEX-ELIDES-RUNTIME-IS-UNIQUE r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSetIndex",
+      "from": "\t\tif ins.K == 1 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A statically unique OSetIndex (ins.K == 1) elides the runtime ergo_rc_is_unique call and clone branch instead of always calling the runtime.",
+      "killers": [
+        "compiler/nb2/emit:law:UniqueSetIndexEmitsNoIsUnique"
+      ]
+    },
+    {
+      "name": "nb2-unique-setindex-inverted",
+      "origin": "wf10 NB2-RC-UNIQUE-SETINDEX-ELIDES-RUNTIME-IS-UNIQUE r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSetIndex",
+      "from": "\t\tif ins.K == 1 {\n",
+      "to": "\t\tif ins.K != 1 {\n",
+      "rule": "Only statically unique OSetIndex sites (ins.K == 1) skip ergo_rc_is_unique; inverting the test elides the check on shared slices and keeps it on unique ones.",
+      "killers": [
+        "compiler/nb2/emit:law:UniqueSetIndexEmitsNoIsUnique"
+      ]
+    },
+    {
+      "name": "nb2-unique-setindex-wrong-local",
+      "origin": "wf10 NB2-RC-UNIQUE-SETINDEX-ELIDES-RUNTIME-IS-UNIQUE r1",
+      "file": "compiler/nb2/rc/unique.ergo",
+      "decl": "markUniqueSetIndex",
+      "from": "\t\t\tlet r = receiverOf(ins)\n",
+      "to": "\t\t\tlet r = ins.D\n",
+      "rule": "Static uniqueness on OSetIndex must read the receiver local (receiverOf(ins), ins.C when C >= 0 else ins.D), not ins.D unconditionally.",
+      "killers": [
+        "compiler/nb2/emit:law:UniqueSetIndexEmitsNoIsUnique"
+      ]
+    },
+    {
+      "name": "nb2-unique-setindex-wrong-field",
+      "origin": "wf10 NB2-RC-UNIQUE-SETINDEX-ELIDES-RUNTIME-IS-UNIQUE r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSetIndex",
+      "from": "\t\tif ins.K == 1 {\n",
+      "to": "\t\tif ins.D == 1 {\n",
+      "rule": "emitSetIndex must read the static uniqueness flag from ins.K, not from a local index field such as ins.D.",
+      "killers": [
+        "compiler/nb2/emit:law:UniqueSetIndexEmitsNoIsUnique"
+      ]
+    },
+    {
+      "name": "nb2-unique-setindex-check-disabled",
+      "origin": "wf10 NB2-RC-UNIQUE-SETINDEX-ELIDES-RUNTIME-IS-UNIQUE r1",
+      "file": "compiler/nb2/emit/seq.ergo",
+      "decl": "emitSetIndex",
+      "from": "\t\t\tif c.checkUnique {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "In checked mode (c.checkUnique), a statically unique OSetIndex must still call ergo_rc_is_unique and emit the static-unique trap.",
+      "killers": [
+        "compiler/nb2/emit:law:UniqueSetIndexEmitsNoIsUnique"
       ]
     }
   ]
