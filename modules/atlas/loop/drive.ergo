@@ -852,12 +852,12 @@ law ABatchLandsTheGreenAndDropsTheRest(seed int) {
 	if !lawLease(w, "x", 5000) {
 		return false
 	}
-	let waited = lawDriveWith(w, plan, "p", 100000, true, hands) catch {
+	let waited = lawDriveWith(w, plan, "p", 200, true, hands) catch {
 	case LoopFailed:
 		return false
 	}
 	w.clock.Set(int64(6000))
-	let state = lawDriveWith(w, plan, "p", 100000, posMod(seed/2, 2) == 0, hands) catch {
+	let state = lawDriveWith(w, plan, "p", 200, posMod(seed/2, 2) == 0, hands) catch {
 	case LoopFailed:
 		return false
 	}
