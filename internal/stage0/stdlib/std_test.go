@@ -761,8 +761,11 @@ func TestStdHostProvidersHaveAuthority(t *testing.T) {
 	// TestStdExternCallersHoldAuthority; exec.Running is the program
 	// exec.Start returns (Start requires exec.Processes, that test's rule),
 	// and exec.reader is the view of it Running.Chunks and Running.Lines
-	// read through (rawReader).
-	hostHandles := map[string]bool{"exec.Running": true, "exec.reader": true}
+	// read through (rawReader). net.FD is a descriptor only the host gives
+	// (AdoptFD and OpenFileFD under a Host, DupFD, RecvFDs); its native
+	// body's makers from a number or a path (adoptFDBody, openFileFDBody)
+	// list Ambient.
+	hostHandles := map[string]bool{"exec.Running": true, "exec.reader": true, "net.FD": true}
 	var found []string
 	for _, pkg := range pkgs {
 		for _, tn := range hostProviderTypes(pkg) {
