@@ -16,6 +16,7 @@
 
 import compiler/syntax
 import os
+import strings
 import testing
 
 // SyntaxFailure is a source that does not parse: the parser's first
@@ -36,6 +37,30 @@ type Printed { Text string, Walks int }
 // Print is Source with the printer's work counter.
 func Print(src string, limit int) Printed fails SyntaxFailure | OutputLimit {
 	try PrintParsed(syntax.Parse(src), src, limit)
+}
+
+func binaryChainSource(n int) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("let x = a0")
+	for i in 1..n {
+		if i%2 == 0 {
+			b.WriteString(" + a")
+		} else {
+			b.WriteString(" * a")
+		}
+		b.WriteString("\(i)")
+	}
+	b.WriteString("\n")
+	b.String()
+}
+
+// PrintWorkGrowsLinearly: walkBinary's work counter grows linearly across
+// binary-operator chains of n and 2n operands (memoised by row, <= 2.2x).
+law PrintWorkGrowsLinearly(k int) {
+	let n = 64 + ((k%65)+65)%65
+	let small = Print(binaryChainSource(n), 0) catch { case SyntaxFailure | OutputLimit: return false }
+	let large = Print(binaryChainSource(2*n), 0) catch { case SyntaxFailure | OutputLimit: return false }
+	small.Walks > 0 && large.Walks > 0 && large.Walks*5 <= small.Walks*11
 }
 
 // PrintParsed is Print of src whose parse is parsed (syntax.Parse(src)),
