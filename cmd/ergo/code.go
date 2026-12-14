@@ -460,6 +460,42 @@ func codeTablesOf(a stage0front.Analysis) codeTables {
 	if pkgs == nil {
 		pkgs = []stage0front.CheckedPackage{a.Root()}
 	}
+	// homes is the handle of each prelude object or builtin a package of
+	// the program, other than the prelude, re-exports by ergo:alias, read
+	// from the whole program: a package that does not import the
+	// re-exporting package still names the object by the program's
+	// spelling: prelude aliases use the exporting package.
+	homes := map[check.Object]string{}
+	seenPkgs := map[*check.Package]bool{}
+	var walk func(*check.Package)
+	walk = func(p *check.Package) {
+		if p == nil || seenPkgs[p] {
+			return
+		}
+		seenPkgs[p] = true
+		if !p.Prelude() {
+			for name, o := range p.ReExports() {
+				if tn, ok := o.(*check.TypeName); ok && !tn.Pkg.Prelude() {
+					continue
+				}
+				if fn, ok := o.(*check.Func); ok && !fn.Pkg.Prelude() {
+					continue
+				}
+				h := p.Path + "." + name
+				if old, ok := homes[o]; !ok || h < old {
+					homes[o] = h
+				}
+			}
+		}
+		for _, f := range p.Files() {
+			for _, im := range p.ImportsOf(f) {
+				walk(im.Pkg)
+			}
+		}
+	}
+	for _, p := range pkgs {
+		walk(p.Package)
+	}
 	for _, p := range pkgs {
 		out.Root = p.Path
 		cp := codePackage{Path: p.Path, Complete: p.Package != nil, Decls: []codeDecl{}, Sites: []codeSite{}, Contracts: codeContractsOf(p.Package), Calls: []codeCall{}, Needs: []codeNeed{}, Fails: []codeFailing{}, Machines: []codeMachine{}}
@@ -480,7 +516,7 @@ func codeTablesOf(a stage0front.Analysis) codeTables {
 			pkg = p.Package
 		}
 		if pkg != nil && pkg.Info != nil {
-			t, _ := facts.Build(pkg, files)
+			t, _ := facts.BuildWithHomes(pkg, files, homes)
 			addCodeRows(&cp, t, p.Path, syn)
 		}
 		out.Packages = append(out.Packages, cp)
