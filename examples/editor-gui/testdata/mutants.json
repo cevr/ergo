@@ -144,7 +144,7 @@
       "to": "edit.Type{Text: \"\"}",
       "rule": "A paste types the clipboard's text.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples/editor-gui/script:law:PasteTypesTheClipboard"
       ]
     },
     {
@@ -489,7 +489,7 @@
       "to": "if r.Rune == '\\uFFFD' && r.Size == 2 {",
       "rule": "A text that is not UTF-8 is refused with its first invalid byte.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples/editor-gui/edit:law:InvalidByteNamesItsOffset"
       ]
     }
   ]
