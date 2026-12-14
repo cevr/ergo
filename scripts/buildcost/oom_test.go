@@ -121,12 +121,7 @@ func fakeModule(t *testing.T) string {
 	return dir
 }
 
-// fakeErgo writes a Go route whose build copies the fake program: the nb2
-// "run" of the compiler itself refuses with two lines on stderr, the nb2
-// "run" of a subject builds it, and nb2rccost prints its rc_ops row.
-func fakeErgo(t *testing.T) string {
-	t.Helper()
-	return fakeScript(t, "ergo", `#!/bin/sh
+const fakeErgoScript = `#!/bin/sh
 out=
 prev=
 last=
@@ -156,13 +151,9 @@ if [ -n "$out" ]; then
   cp "$OOM_FAKE_PROGRAM" "$out"
 fi
 exit 0
-`)
-}
+`
 
-// fakeNative writes a native compiler binary that builds the subject.
-func fakeNative(t *testing.T) string {
-	t.Helper()
-	return fakeScript(t, "native", `#!/bin/sh
+const fakeNativeScript = `#!/bin/sh
 out=
 prev=
 for a in "$@"; do
@@ -171,7 +162,20 @@ for a in "$@"; do
 done
 if [ -z "$out" ]; then exit 2; fi
 cp "$OOM_FAKE_PROGRAM" "$out"
-`)
+`
+
+// fakeErgo writes a Go route whose build copies the fake program: the nb2
+// "run" of the compiler itself refuses with two lines on stderr, the nb2
+// "run" of a subject builds it, and nb2rccost prints its rc_ops row.
+func fakeErgo(t *testing.T) string {
+	t.Helper()
+	return fakeScript(t, "ergo", fakeErgoScript)
+}
+
+// fakeNative writes a native compiler binary that builds the subject.
+func fakeNative(t *testing.T) string {
+	t.Helper()
+	return fakeScript(t, "native", fakeNativeScript)
 }
 
 // oomRowOf is the row numbered n, or a fatal error.
@@ -297,5 +301,88 @@ func TestOOMWorkloadReadsStdin(t *testing.T) {
 	c.Note = "workload ~ startup"
 	if got := c.text(); got != "1,234 (workload ~ startup)" {
 		t.Errorf("cell text with note = %q, want 1,234 (workload ~ startup)", got)
+	}
+}
+
+// TestOOMResolvesRelativeToolPaths is the OOM table's relative-path law:
+// setUp and oomMeasure resolve relative -ergo and -nb2-bin paths against the
+// caller's working directory before opcount executes commands with cmd.Dir set
+// to the subject's module or tree directory.
+//
+// A Go test because scripts/buildcost is a Go harness measuring commands with
+// opcount and shell-script test fixtures (fakeScript) in process; an Ergo test
+// cannot exercise setUp or oomMeasure directly.
+//
+// It alone kills buildcost-relative-ergo-left-relative,
+// buildcost-relative-ergo-oom-ergo-left-relative and
+// buildcost-relative-ergo-nb2-left-relative.
+func TestOOMResolvesRelativeToolPaths(t *testing.T) {
+	program := fakeScript(t, "program", "#!/bin/sh\necho fake\n")
+	t.Setenv("OOM_FAKE_PROGRAM", program)
+
+	baseDir := t.TempDir()
+	subDir := filepath.Join(baseDir, "sub")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(baseDir, "compiler"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(baseDir, "compiler", "ergo.mod"), []byte("module compiler\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subDir, "ergo"), []byte(fakeErgoScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subDir, "nb2"), []byte(fakeNativeScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	mod := fakeModule(t)
+	t.Chdir(baseDir)
+
+	r, code := setUp(t.TempDir(), "./sub/ergo", false, true)
+	if code != 0 {
+		t.Fatalf("setUp exited %d, want 0", code)
+	}
+	if !filepath.IsAbs(r.ergo) {
+		t.Fatalf("setUp left ergo relative: %q", r.ergo)
+	}
+	table, err := oomMeasure(r, oomOptions{Subject: mod, NB2Bin: "./sub/nb2", Rounds: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsAbs(table.NativeCompiler) {
+		t.Fatalf("table.NativeCompiler left relative: %q", table.NativeCompiler)
+	}
+	for _, number := range []int{oomCompileCold, oomCompileEdit, oomCompilerPeak, oomCache} {
+		row := oomRowOf(t, table, number)
+		if row.Native.Refused != "" || row.Native.Missing != "" || row.Native.Value == nil {
+			t.Errorf("row %d: native %+v, want a measured counter", number, row.Native)
+		}
+	}
+	if row := oomRowOf(t, table, oomBinarySize); row.Native.Value == nil || *row.Native.Value == 0 {
+		t.Errorf("binary size: native %+v, want a measured size", row.Native)
+	}
+	if row := oomRowOf(t, table, oomRCWork); row.Native.Value == nil || *row.Native.Value != 7 {
+		t.Errorf("rc ops: native %+v, want nb2rccost's rc_ops=7", row.Native)
+	}
+
+	// Direct oomMeasure call without setUp also resolves relative r.ergo and NB2Bin.
+	directTable, err := oomMeasure(runner{work: t.TempDir(), ergo: "./sub/ergo"}, oomOptions{Subject: mod, NB2Bin: "./sub/nb2", Rounds: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsAbs(directTable.NativeCompiler) {
+		t.Fatalf("direct table.NativeCompiler left relative: %q", directTable.NativeCompiler)
+	}
+	if row := oomRowOf(t, directTable, oomCompileCold); row.Native.Value == nil || row.Native.Refused != "" || row.Native.Missing != "" {
+		t.Errorf("direct compile cold: native %+v, want a measured counter", row.Native)
+	}
+	if row := oomRowOf(t, directTable, oomBinarySize); row.Native.Value == nil || *row.Native.Value == 0 {
+		t.Errorf("direct binary size: native %+v, want a measured size", row.Native)
+	}
+	if row := oomRowOf(t, directTable, oomRCWork); row.Native.Value == nil || *row.Native.Value != 7 {
+		t.Errorf("direct rc ops: native %+v, want nb2rccost's rc_ops=7", row.Native)
 	}
 }
