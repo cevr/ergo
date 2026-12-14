@@ -7076,6 +7076,90 @@
       "killers": [
         "modules/atlas/kernel:law:KernelEngine.TaskBindingsAppearOnlyAtDefinedPoints"
       ]
+    },
+    {
+      "name": "atlas-host-restart-replays-without-restore",
+      "origin": "ATLAS-HOST-RESTARTS-BY-ITS-LOG",
+      "file": "modules/atlas/kernel/host/fold.ergo",
+      "from": "\tif s.Stored.Len() > 0 {\n",
+      "to": "\tif false && s.Stored.Len() > 0 {\n",
+      "rule": "A restart's one replay frame restores the last stored globals after its open, before the log since them: the frames since stored are never sent without the restore.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/host:law:RestartReplaysTheLogSinceStored",
+          "modules/atlas/kernel/host:law:CleanRestartTellsNoLoss"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/host:law:RestartReplaysTheLogSinceStored",
+        "modules/atlas/kernel/host:law:CleanRestartTellsNoLoss"
+      ]
+    },
+    {
+      "name": "atlas-host-restart-restores-without-replay",
+      "origin": "ATLAS-HOST-RESTARTS-BY-ITS-LOG",
+      "file": "modules/atlas/kernel/host/fold.ergo",
+      "from": "\tfor l in log {\n\t\tframes = frames.Append(l.Frame)\n",
+      "to": "\tfor l in []Logged{} {\n\t\tframes = frames.Append(l.Frame)\n",
+      "rule": "A restart replays the host's log since the last stored frame after the restore: a function defined since the store comes back.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/host:law:RestartReplaysTheLogSinceStored",
+          "internal/experimental/kernelprobe:TestAtlasRestartsItsWorker"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/host:law:RestartReplaysTheLogSinceStored",
+        "internal/experimental/kernelprobe:TestAtlasRestartsItsWorker"
+      ]
+    },
+    {
+      "name": "atlas-host-log-not-cut-at-stored",
+      "origin": "ATLAS-HOST-RESTARTS-BY-ITS-LOG",
+      "file": "modules/atlas/kernel/host/fold.ergo",
+      "from": "\t\t(HostState{..n, Log: []Logged{}, Stored: st.Bindings, Base: n.Named}, []Act{})\n",
+      "to": "\t\t(HostState{..n, Log: n.Log, Stored: st.Bindings, Base: n.Named}, []Act{})\n",
+      "rule": "A stored frame starts the host's log again: a replay never makes again the cells before the store it restores.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/host:law:RestartReplaysTheLogSinceStored"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/host:law:RestartReplaysTheLogSinceStored"
+      ]
+    },
+    {
+      "name": "atlas-host-dead-call-resent",
+      "origin": "ATLAS-HOST-RESTARTS-BY-ITS-LOG",
+      "file": "modules/atlas/kernel/host/fold.ergo",
+      "from": "func Unbegun(s HostState) bool { s.Killed != \"\" && s.Cell != \"\" && !s.Begun }\n",
+      "to": "func Unbegun(s HostState) bool { s.Killed != \"\" && s.Cell != \"\" }\n",
+      "rule": "A cell whose worker died after it began fails, its call lost by name: it is never sent again, so its call is never asked twice.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/host:law:RestartReplaysTheLogSinceStored"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/host:law:RestartReplaysTheLogSinceStored"
+      ]
+    },
+    {
+      "name": "atlas-host-clean-restart-tells-loss",
+      "origin": "ATLAS-HOST-RESTARTS-BY-ITS-LOG",
+      "file": "modules/atlas/kernel/host/fold.ergo",
+      "from": "Lost: missing(s.Bound, r.Bindings), Bound: r.Bindings}",
+      "to": "Lost: s.Bound, Bound: r.Bindings}",
+      "rule": "A restart names lost only the globals the replayed worker does not have: a clean restart tells no loss.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/host:law:CleanRestartTellsNoLoss"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/host:law:CleanRestartTellsNoLoss"
+      ]
     }
   ]
 }
