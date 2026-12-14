@@ -117,9 +117,9 @@
       "file": "examples/dash-gui/script/script.ergo",
       "from": "if n < 0 || strings.HasPrefix(word, \"+\") {",
       "to": "if n < 0 {",
-      "rule": "A number in a script is digits only.",
+      "rule": "A number in a script is digits only (law ParseTakesDigitsOnly).",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/script:law:ParseTakesDigitsOnly"
       ]
     },
     {
@@ -271,9 +271,9 @@
       "file": "examples/dash-gui/script/scene.ergo",
       "from": "\t\tcase ui.PressableNode:\n\t\t\tcontinue\n",
       "to": "\t\tcase ui.PressableNode:\n",
-      "rule": "A scene's show writes the panels' lines, not the buttons' captions.",
+      "rule": "A scene's show writes the panels' lines, not the buttons' captions (law TextsLeavesOutButtonCaptions).",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/script:law:TextsLeavesOutButtonCaptions"
       ]
     },
     {
