@@ -109,9 +109,9 @@ func post(f int, w FateWorld, m int) Option[FateWorld] {
 		if f == InlineFault {
 			return None
 		}
-		return Some[FateWorld]{Value: FateWorld{..ended, Dropped: w.Dropped + 1}}
+		return Some{Value: FateWorld{..ended, Dropped: w.Dropped + 1}}
 	}
-	Some[FateWorld]{Value: FateWorld{..ended, Q: w.Q.Append(m)}}
+	Some{Value: FateWorld{..ended, Q: w.Q.Append(m)}}
 }
 
 // crash is member m's crash: its end posts its exit; M1's crash while M0
@@ -144,7 +144,7 @@ func fateNext(f int, w FateWorld, a FateAct) Option[FateWorld] {
 		if w.St[0] != Up || w.InStop {
 			return None
 		}
-		Some[FateWorld]{Value: FateWorld{..w, St: slices.With(w.St, 0, Stopping), InStop: f == InlineFault}}
+		Some{Value: FateWorld{..w, St: slices.With(w.St, 0, Stopping), InStop: f == InlineFault}}
 	case End:
 		if w.St[0] != Stopping {
 			return None
@@ -153,7 +153,7 @@ func fateNext(f int, w FateWorld, a FateAct) Option[FateWorld] {
 		case None:
 			None
 		case Some[FateWorld] as n:
-			Some[FateWorld]{Value: FateWorld{..n.Value, InStop: false}}
+			Some{Value: FateWorld{..n.Value, InStop: false}}
 		}
 	case Take:
 		if w.InStop || len(w.Q) == 0 {
@@ -161,13 +161,13 @@ func fateNext(f int, w FateWorld, a FateAct) Option[FateWorld] {
 		}
 		let m = w.Q[0]
 		let next = if m == 0 { Gone } else { Awaiting }
-		Some[FateWorld]{Value: FateWorld{..w, Q: w.Q[1:], St: slices.With(w.St, m, next), Taken: slices.With(w.Taken, m, w.Taken[m]+1)}}
+		Some{Value: FateWorld{..w, Q: w.Q[1:], St: slices.With(w.St, m, next), Taken: slices.With(w.Taken, m, w.Taken[m]+1)}}
 	case Restart:
 		let i = firstAwaiting(w)
 		if w.InStop || i < 0 {
 			return None
 		}
-		Some[FateWorld]{Value: FateWorld{..w, St: slices.With(w.St, i, Up), Restarted: w.Restarted || (i == 1 && w.Overlap)}}
+		Some{Value: FateWorld{..w, St: slices.With(w.St, i, Up), Restarted: w.Restarted || (i == 1 && w.Overlap)}}
 	}
 }
 

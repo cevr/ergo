@@ -958,7 +958,7 @@ func lowerLaw(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Prog
 	for pi in 0..entry.Params {
 		paramTypes = paramTypes.Append(entry.Locals[pi])
 	}
-	(base, option.Some[loweredLaw]{Value: loweredLaw{prog: prog, paramTypes: paramTypes}})
+	(base, option.Some{Value: loweredLaw{prog: prog, paramTypes: paramTypes}})
 }
 
 // topProgramOn is the program of the law cand of no provider: a refined

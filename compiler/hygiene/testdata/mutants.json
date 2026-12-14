@@ -586,6 +586,18 @@
       ]
     },
     {
+      "name": "hygiene-pointer-maps-dense-id-admitted",
+      "origin": "wf10 HYGIENE-COMPILER-SOURCE-RULES-HAVE-ERGO-TWINS-P1",
+      "file": "compiler/hygiene/pointer_maps.ergo",
+      "decl": "pointerMapKeyKind",
+      "from": "\t\tif pointerMapIsDenseIndex(p, ix, stdDense) { \"a dense id\" } else { \"\" }",
+      "to": "\t\tif false && pointerMapIsDenseIndex(p, ix, stdDense) { \"a dense id\" } else { \"\" }",
+      "rule": "std dense's ID[K] and Opt[K] are dense ids of any kind: admitting one lets the store's id key a map, the pointer-keyed map the rule keeps out.",
+      "killers": [
+        "compiler/hygiene:law:CompilerMapsAreNotPointerKeyed"
+      ]
+    },
+    {
       "name": "hygiene-spec-citations-bad-item-number-ignored",
       "origin": "wf10 HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS-P1",
       "file": "compiler/hygiene/spec_citations.ergo",

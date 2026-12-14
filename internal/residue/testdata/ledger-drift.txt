@@ -2,5 +2,3 @@
 # row, LEDGER-DIR, NAME, CLASS, MOVED-BY (tab-separated): a mutant row whose edit no longer applies once (from) or whose killer names no test (killer)
 row	internal/stage0/check	function-claim-clause-double-diagnoses-invalid-type	killer	-
 row	modules/qualify	under-lists-the-whole-store	killer	-
-row	runtime	bs1-missing-import	from	aa8dfb4473
-row	runtime	fusion-embed-drops-fuse	from	aa8dfb4473

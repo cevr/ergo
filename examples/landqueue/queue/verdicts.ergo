@@ -88,7 +88,7 @@ func ParseResult(line string) option.Option[ResultLine] {
 	for word in []string{"QUEUE STARTED", "QUEUE STOPPED", "CRITICAL"} {
 		if strings.HasPrefix(rest, word) {
 			let e ResultEvent = if word == "QUEUE STARTED" { QueueStartedLine } else if word == "QUEUE STOPPED" { QueueStoppedLine } else { CriticalLine }
-			return option.Some[ResultLine]{Value: ResultLine{At: at, Event: e, Detail: strings.TrimPrefix(rest, word)}}
+			return option.Some{Value: ResultLine{At: at, Event: e, Detail: strings.TrimPrefix(rest, word)}}
 		}
 	}
 	for head in []string{"BATCH q", "LANDING ", "LANDED ", "TABLE ", "AGREE "} {
@@ -103,7 +103,7 @@ func ParseResult(line string) option.Option[ResultLine] {
 			match numbered(head, n, after) {
 			case option.Some[(ResultEvent, string)] as m:
 				let (e, detail) = m.Value
-				return option.Some[ResultLine]{Value: ResultLine{At: at, Event: e, Detail: detail}}
+				return option.Some{Value: ResultLine{At: at, Event: e, Detail: detail}}
 			case option.None:
 				return option.None
 			}
