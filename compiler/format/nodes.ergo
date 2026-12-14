@@ -841,6 +841,19 @@ func unionType(p mut Printer, t dense.ID[syntax.Node]) {
 	p.indent(-1)
 }
 
+// UnionMultiLineVariantSpanFormatsClean: a union whose variant spans several
+// source lines prints one variant per line, each after a leading `|`, even
+// when every variant starts on the first line; every source law holds.
+law UnionMultiLineVariantSpanFormatsClean(n int) {
+	let src = if n%2 == 1 {
+		"type U = A|B{\n\tV int,\n}\n"
+	} else {
+		"type U = A | B{\n\tV int,\n}\n"
+	}
+	let got = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == "type U =\n\t| A\n\t| B{\n\t\tV int,\n\t}\n" && CheckLaws(src) == "ok\n"
+}
+
 func variant(p mut Printer, x dense.ID[syntax.Node]) {
 	if p.kind(x) != syntax.KVariantSpec {
 		p.typ(x)
@@ -1983,6 +1996,20 @@ func slice(p mut Printer, x dense.ID[syntax.Node], depth int) {
 			p.expr1(the(s.Max), depth+1)
 		}
 	}
+}
+
+// SliceSingleBinaryIndexHasNoSpaces: a slice expression with a single index
+// that is a binary expression keeps its colons tight (`xs[a+b:]`,
+// `xs[:a+b]`), while two indices with a binary expression space them
+// (`xs[a+b : c]`); every source law holds.
+law SliceSingleBinaryIndexHasNoSpaces(n int) {
+	let src = if n%2 == 1 {
+		"let p=xs[a+b:]\nlet q=xs[:a+b]\nlet r=xs[a+b:c]\n"
+	} else {
+		"let p = xs[a+b:]\nlet q = xs[:a+b]\nlet r = xs[a+b:c]\n"
+	}
+	let got = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	got == "let p = xs[a+b:]\nlet q = xs[:a+b]\nlet r = xs[a+b : c]\n" && CheckLaws(src) == "ok\n"
 }
 
 // ---------------------------------------------------------------- binary expressions (go/printer's spacing)

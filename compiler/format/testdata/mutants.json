@@ -617,6 +617,26 @@
       "killers": ["compiler/format:law:printParsedAllocs.PrintParsedPresizesLayout"]
     },
     {
+      "name": "sh-slice-blanks-one-index",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/nodes.ergo",
+      "from": "blanks = count > 1 && binary",
+      "to": "blanks = count > 0 && binary",
+      "rule": "A slice expression has blanks around its colons only when more than one index is present and one is binary.",
+      "killers": ["compiler/format:law:SliceSingleBinaryIndexHasNoSpaces"],
+      "anchor": {"tests": ["compiler/format:law:SliceSingleBinaryIndexHasNoSpaces"]}
+    },
+    {
+      "name": "sh-union-ignores-variant-span",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/nodes.ergo",
+      "from": " || p.ln(p.stop(v)) != sv",
+      "to": "",
+      "rule": "A union prints one variant per line when a variant spans several source lines.",
+      "killers": ["compiler/format:law:UnionMultiLineVariantSpanFormatsClean"],
+      "anchor": {"tests": ["compiler/format:law:UnionMultiLineVariantSpanFormatsClean"]}
+    },
+    {
       "name": "sh-precedence-loses-parens",
       "origin": "wf10/selfhost/SH1",
       "file": "compiler/format/span.ergo",
