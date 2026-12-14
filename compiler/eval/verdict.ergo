@@ -70,6 +70,21 @@ func DefectStopsRun(r LawVerdict) bool {
 	r.Status == StatusIncomplete || (r.Status == StatusDefect && r.InitFault)
 }
 
+// ownGapExternPrefix is the VM fault reason prefix for an extern function the
+// evaluator has no native for.
+let ownGapExternPrefix = "the evaluator has no native for extern "
+
+// ownGapContextPrefix is the VM fault reason prefix for a `with context`
+// provider call the evaluator does not implement yet.
+let ownGapContextPrefix = "the evaluator does not support with context: "
+
+// OwnGap reports whether r failed because of a known evaluator own-gap
+// (calling an operation on a provider bound via `with context` or calling an
+// extern with no evaluator native) rather than a user program defect.
+func OwnGap(r LawVerdict) bool {
+	r.Status == StatusDefect && (strings.HasPrefix(r.Reason, ownGapExternPrefix) || strings.HasPrefix(r.Reason, ownGapContextPrefix))
+}
+
 // OutcomeStopsRun is DefectStopsRun for a plain run's Outcome: a run out of
 // budget, or a defect raised while the package initialized (initFault, from
 // before an obligation's body ran) stops the package's run. A defect in a

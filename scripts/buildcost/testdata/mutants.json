@@ -226,6 +226,42 @@
       "killers": [
         "scripts/buildcost:TestOOMWorkloadReadsStdin"
       ]
+    },
+    {
+      "name": "buildcost-relative-ergo-left-relative",
+      "origin": "wf10 BUILDCOST-OOM-RESOLVES-RELATIVE-ERGO-AND-NB2-PATHS",
+      "file": "scripts/buildcost/main.go",
+      "decl": "setUp",
+      "from": "\t\tr.ergo = abs",
+      "to": "\t\t_ = abs",
+      "rule": "setUp resolves a caller-supplied relative -ergo path via filepath.Abs before any command runs in another directory.",
+      "killers": [
+        "scripts/buildcost:TestOOMResolvesRelativeToolPaths"
+      ]
+    },
+    {
+      "name": "buildcost-relative-ergo-oom-ergo-left-relative",
+      "origin": "wf10 BUILDCOST-OOM-RESOLVES-RELATIVE-ERGO-AND-NB2-PATHS",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "oomMeasure",
+      "from": "\t\tr.ergo = abs",
+      "to": "\t\t_ = abs",
+      "rule": "oomMeasure resolves a relative r.ergo path via filepath.Abs before opcount executes in the subject's module directory.",
+      "killers": [
+        "scripts/buildcost:TestOOMResolvesRelativeToolPaths"
+      ]
+    },
+    {
+      "name": "buildcost-relative-ergo-nb2-left-relative",
+      "origin": "wf10 BUILDCOST-OOM-RESOLVES-RELATIVE-ERGO-AND-NB2-PATHS",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "oomMeasure",
+      "from": "\t\topts.NB2Bin = abs",
+      "to": "\t\t_ = abs",
+      "rule": "oomMeasure resolves a relative -nb2-bin path via filepath.Abs before opcount executes in the subject's tree directory.",
+      "killers": [
+        "scripts/buildcost:TestOOMResolvesRelativeToolPaths"
+      ]
     }
   ]
 }

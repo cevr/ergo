@@ -169,7 +169,7 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 			ran = ran + 1
 		}
 		let mut why = ""
-		if lv.Status != eval.StatusPassed && lv.Status != eval.StatusRefuted && (lv.Status != eval.StatusDefect || eval.DefectStopsRun(lv)) {
+		if lv.Status != eval.StatusPassed && lv.Status != eval.StatusRefuted && (lv.Status != eval.StatusDefect || eval.DefectStopsRun(lv) || eval.OwnGap(lv)) {
 			why = eval.StatusName(lv.Status) + ": " + (if lv.Reason != "" { lv.Reason } else { lv.Message })
 			if lv.Site.File != "" {
 				why = why + " at " + lv.Site.File + ":" + strconv.Itoa(int(lv.Site.Line)) + ":" + strconv.Itoa(int(lv.Site.Col))
@@ -366,4 +366,34 @@ func evaluateOverPrelude(preludeSrc string, src string, want []string) EvalAnswe
 	}
 	let mut prog = prog0
 	try EvaluatePackage(&prog, "main", want, EvalSelection{Law: "", Run: ""}, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{})
+}
+
+// AnEvaluatorGapIsUndecided: evaluator own-gaps (calling an operation on a
+// provider bound via `with context`, calling an unimplemented extern) report
+// Undecided without halting later tests, while genuine user defects (an
+// out-of-bounds slice index) still FAIL. Mutant: testexec-own-gap-is-a-fail.
+law AnEvaluatorGapIsUndecided(which uint8) {
+	let kind = which % uint8(3)
+	if kind == uint8(0) {
+		let src = "type Counter {\n\tNext(n int) int,\n}\n\ntype Adder { Step int } implements Counter\n\nfunc Next(a Adder, n int) int {\n\tn + a.Step\n}\n\nfunc use(x int) int needs Counter {\n\tCounter.Next(x)\n}\n\ntest WithCtx {\n\twith context { Counter: Adder{Step: 1} } {\n\t\tassert use(2) == 3\n\t}\n}\n\ntest After {\n\tassert 1 == 1\n}\n"
+		let _ = evaluateSource(src, []string{"WithCtx", "After"}, EvalSelection{Law: "", Run: ""}) catch {
+		case Undecided as u:
+			return u.Name == "WithCtx" && strings.Contains(u.Reason, "with context") && u.Others.Len() == 0 && u.Decided == "ok After (evaluated)\n"
+		}
+		return false
+	}
+	if kind == uint8(1) {
+		let src = "extern go strings.ToUpper func up(s string) string\n\ntest UnimplExtern {\n\tassert up(\"a\") == \"A\"\n}\n\ntest After {\n\tassert 1 == 1\n}\n"
+		let _ = evaluateSource(src, []string{"UnimplExtern", "After"}, EvalSelection{Law: "", Run: ""}) catch {
+		case Undecided as u:
+			return u.Name == "UnimplExtern" && strings.Contains(u.Reason, "the evaluator has no native for extern main.up") && u.Others.Len() == 0 && u.Decided == "ok After (evaluated)\n"
+		}
+		return false
+	}
+	let src = "test BadSlice {\n\tlet xs = []int{}\n\tassert xs[1] == 0\n}\n\ntest After {\n\tassert 1 == 1\n}\n"
+	let a = evaluateSource(src, []string{"BadSlice", "After"}, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided:
+		return false
+	}
+	a.Exit == 2 && a.Reported == 2 && a.Ran == 2 && strings.Contains(a.Stdout, "FAIL BadSlice: defect: ") && strings.Contains(a.Stdout, "ok After (evaluated)\n") && strings.Contains(a.Stdout, "FAIL (1 of 2 tests)")
 }

@@ -261,6 +261,9 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_queue_len" {
 		return IntV(n)
 	}
+	if name == "ergo_qended" {
+		return boolV(ended)
+	}
 	if name == "ergo_queue_drain" {
 		refuseSenders(m, c)
 		m.cells[c] = withXs(V{..q, F: 1.0}, []V{})
@@ -364,6 +367,9 @@ func queueExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	}
 	if name == "ergo_queue_len" {
 		return rvInt(n)
+	}
+	if name == "ergo_qended" {
+		return rvInt(if ended { 1 } else { 0 })
 	}
 	if name == "ergo_queue_drain" {
 		h.cells[id] = rcCell{..q, elems: []rv{}, capTys: []int{capacity, 1}}

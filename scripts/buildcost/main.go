@@ -167,6 +167,14 @@ type runner struct {
 // needsErgo: reuse counts in process and runs no ergo).
 func setUp(work, ergo string, keep, needsErgo bool) (runner, int) {
 	r := runner{work: work, ergo: ergo, keep: keep}
+	if r.ergo != "" {
+		abs, err := filepath.Abs(r.ergo)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "buildcost: resolve ergo:", err)
+			return r, 1
+		}
+		r.ergo = abs
+	}
 	if r.work == "" {
 		if err := os.MkdirAll("/tmp/opencode", 0o755); err != nil {
 			fmt.Fprintln(os.Stderr, err)

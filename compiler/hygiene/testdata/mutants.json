@@ -658,6 +658,18 @@
       ]
     },
     {
+      "name": "hygiene-dodfloor-scratch-alloc-in-loop-missed",
+      "origin": "wf10 HYGIENE-COMPILER-SOURCE-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/dodfloor.ergo",
+      "decl": "dodFloorCheckBlock",
+      "from": "\t\tdodFloorCheckBlock(p, path, fnName, callsSelfOrChildren, lines, rs.Body, true, kids, out)",
+      "to": "\t\tdodFloorCheckBlock(p, path, fnName, callsSelfOrChildren, lines, rs.Body, inLoop, kids, out)",
+      "rule": "A range loop body sets inLoop=true so empty slice literals passed inside a loop in a floor-owned package are reported; keeping inLoop unchanged misses scratch allocations inside loops.",
+      "killers": [
+        "compiler/hygiene:law:DodFloorStaticLaw"
+      ]
+    },
+    {
       "name": "hygiene-row-residue-param-list-not-skipped",
       "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS-P1",
       "file": "compiler/hygiene/row_residue.ergo",

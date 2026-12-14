@@ -338,7 +338,10 @@ net	rawAccept	host
 net	rawBind	host
 net	rawClose	host
 net	rawConnect	host
+net	rawDup	host
+net	rawKind	host
 net	rawListen	host
+net	rawOpenFile	host
 net	rawPeername	host
 net	rawRead	host
 net	rawRecvFDs	host

@@ -267,7 +267,7 @@ func TestStdExternCallersHoldAuthority(t *testing.T) {
 		"host.hostEnv", "host.hostLocal", "host.hostZone", "host.rawStatfs",
 		"http.IntoFile", "http.Listen", "http.fetch", "http.fetchInto", "http.hostListen", "http.send", "http.sendInto", "http.serve",
 		"io.hostEprint", "io.hostIsTerminal", "io.hostLines", "io.hostPrint", "io.hostRead", "io.hostStderrIsTerminal", "io.hostStdinIsTerminal", "io.rawLine", "io.rawRead", "io.rawReadAll",
-		"net.confineUnix", "net.hostAdoptFD", "net.hostDial", "net.hostDialUnix", "net.hostListen", "net.hostListenUnix", "net.hostOpenFileFD", "net.rawAccept", "net.rawBind", "net.rawClose", "net.rawConnect", "net.rawListen", "net.rawPeername", "net.rawRead", "net.rawRecvFDs", "net.rawSendFDs", "net.rawSetsockopt", "net.rawSocket", "net.rawSockname", "net.rawWrite",
+		"net.confineUnix", "net.hostAdoptFD", "net.hostDial", "net.hostDialUnix", "net.hostListen", "net.hostListenUnix", "net.hostOpenFileFD", "net.rawAccept", "net.rawBind", "net.rawClose", "net.rawConnect", "net.rawDup", "net.rawKind", "net.rawListen", "net.rawOpenFile", "net.rawPeername", "net.rawRead", "net.rawRecvFDs", "net.rawSendFDs", "net.rawSetsockopt", "net.rawSocket", "net.rawSockname", "net.rawWrite",
 		"os.goEnviron", "os.goErrnoText", "os.goGetwd", "os.hostArgs", "os.hostCacheDir", "os.hostConfigDir", "os.hostEnvEntries", "os.hostExecutable", "os.hostGetenv", "os.hostHasEnv", "os.hostHomeDir", "os.hostNumCPU", "os.hostPid", "os.hostRawExecutable", "os.rawGetwd", "os.rawStat",
 		"prelude.Sleep", "prelude.hostAlarms",
 		"process.hostStartProc",

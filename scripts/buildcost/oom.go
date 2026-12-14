@@ -654,6 +654,20 @@ func oomSelfCompiler(r runner, opts oomOptions, repo, tree, root string) (string
 // refusing tool's own stderr.
 func oomMeasure(r runner, opts oomOptions) (oomTable, error) {
 	t := oomTable{Subject: opts.Subject, Args: slices.Clone(opts.Args), Stdin: opts.Stdin}
+	if r.ergo != "" {
+		abs, err := filepath.Abs(r.ergo)
+		if err != nil {
+			return t, fmt.Errorf("resolve ergo %s: %w", r.ergo, err)
+		}
+		r.ergo = abs
+	}
+	if opts.NB2Bin != "" {
+		abs, err := filepath.Abs(opts.NB2Bin)
+		if err != nil {
+			return t, fmt.Errorf("resolve nb2-bin %s: %w", opts.NB2Bin, err)
+		}
+		opts.NB2Bin = abs
+	}
 	if opts.Rounds <= 0 {
 		opts.Rounds = 5
 	}
