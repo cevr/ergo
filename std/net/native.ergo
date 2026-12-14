@@ -389,16 +389,43 @@ type unixConnBody { fd int, local string, remote string, unlink bool, ops sockOp
 // fdBody is an FD on the native route: its descriptor (-1 once closed
 // or turned into a listener or a connection), the name Go's os.File of it
 // has ("fd" for an adopted or duplicated one, the path for an opened
-// file), which a failed conversion names as Go's net.FileListener does,
-// and the system calls its maker built (ops). Only adoptFDBody and
-// openFileFDBody, which hold Ambient, build the host's.
-type fdBody { fd int, name string, ops sockOps }
+// file), which a failed conversion names as Go's net.FileListener does.
+// It holds no system calls (ops): FD is in sockOps (adopt), so a body
+// that held sockOps would hold itself. Its functions run over fdOps.
+type fdBody { fd int, name string }
+
+// fdOps are the system calls an FD's functions run over and give the
+// listener or connection it becomes: the host's, which need no Ambient.
+// Such a Unix listener unlinks no path (Go's unlinkOnClose is off), so
+// its remove does nothing.
+func fdOps() sockOps {
+	sockOps{
+		socket:     func(f int, t int) (int, int) { rawSocket(f, t) },
+		setsockopt: func(fd int, l int, p int, v int) int { rawSetsockopt(fd, l, p, v) },
+		bind:       func(fd int, sa string) int { rawBind(fd, sa) },
+		listen:     func(fd int, n int) int { rawListen(fd, n) },
+		accept:     func(fd int) (int, int) { rawAccept(fd) },
+		connect:    func(fd int, sa string) int { rawConnect(fd, sa) },
+		read:       func(fd int, n int) (string, int) { rawRead(fd, n) },
+		write:      func(fd int, d string) (int, int) { rawWrite(fd, d) },
+		close:      func(fd int) int { rawClose(fd) },
+		sockname:   func(fd int) (string, int) { rawSockname(fd) },
+		peername:   func(fd int) (string, int) { rawPeername(fd) },
+		adopt:      func(fd int) FD fails Failed | Unsupported { try hostAdoptFD(fd) },
+		sendFDs:    func(fd int, d string, f string) (int, int) { rawSendFDs(fd, d, f) },
+		recvFDs:    func(fd int, n int, m int) (string, string, int, int) { rawRecvFDs(fd, n, m) },
+		dup:        func(fd int) (int, int) { rawDup(fd) },
+		kind:       func(fd int) (int, int) { rawKind(fd) },
+		openFile:   func(p string) (int, int, int) { rawOpenFile(p) },
+		remove:     func(_ string) {},
+	}
+}
 
 // adoptFDBody is NetAdoptFD: a close-on-exec duplicate of fd.
-func adoptFDBody(fd int) fdBody fails Failed | Unsupported needs os.Ambient { try adoptVia(fd, hostOps()) }
+func adoptFDBody(fd int) fdBody fails Failed | Unsupported { try adoptVia(fd, fdOps()) }
 
 // openFileFDBody is NetOpenFileFD: the regular file at path, read-only.
-func openFileFDBody(path string) fdBody fails Failed | Unsupported needs os.Ambient { try openFileVia(path, hostOps()) }
+func openFileFDBody(path string) fdBody fails Failed | Unsupported { try openFileVia(path, fdOps()) }
 
 func fd(f fdBody) int { f.fd }
 
@@ -406,48 +433,52 @@ func dup(f fdBody) fdBody fails Failed | Unsupported {
 	if f.fd < 0 {
 		fail Failed{Reason: "use of closed FD"}
 	}
-	try adoptVia(f.fd, f.ops)
+	try adoptVia(f.fd, fdOps())
 }
 
-func close(f mut fdBody) { f.fd = closeFD(f.fd, f.ops) }
+func close(f mut fdBody) { f.fd = closeFD(f.fd, fdOps()) }
 
 func intoListener(f mut fdBody) listenerBody fails Failed | Unsupported {
+	let o = fdOps()
 	let (fd, k) = try takeFD(f)
 	if k == fdTCP() {
-		return listenerBody{fd: fd, local: formatSockaddr(sockname(fd, f.ops)), remote: "", ops: f.ops}
+		return listenerBody{fd: fd, local: formatSockaddr(sockname(fd, o)), remote: "", ops: o}
 	}
-	let _ = f.ops.close(fd)
+	let _ = o.close(fd)
 	fail Failed{Reason: if k == fdUnix() { "FD is a unix listener, use UnixListenFromFD" } else { fdWhy(k, f.name) }}
 }
 
 func intoUnixListener(f mut fdBody) unixListenerBody fails Failed | Unsupported {
+	let o = fdOps()
 	let (fd, k) = try takeFD(f)
 	if k == fdUnix() {
-		return unixListenerBody{fd: fd, local: formatUnixSockaddr(sockname(fd, f.ops)), remote: "", unlink: false, ops: f.ops}
+		return unixListenerBody{fd: fd, local: formatUnixSockaddr(sockname(fd, o)), remote: "", unlink: false, ops: o}
 	}
-	let _ = f.ops.close(fd)
+	let _ = o.close(fd)
 	fail Failed{Reason: if k == fdTCP() { "FD is not a unix listener" } else { fdWhy(k, f.name) }}
 }
 
 func intoConn(f mut fdBody) connBody fails Failed | Unsupported {
+	let o = fdOps()
 	let (fd, k) = try takeFD(f)
 	if k == fdTCP() {
-		tcpOptions(fd, f.ops)
+		tcpOptions(fd, o)
 	}
 	if k == fdTCP() || k == fdPacket() {
-		return connOf(fd, f.ops)
+		return connOf(fd, o)
 	}
-	let _ = f.ops.close(fd)
+	let _ = o.close(fd)
 	fail Failed{Reason: if k == fdUnix() { "FD is a unix connection, use UnixConnFromFD" } else { fdWhy(k, f.name) }}
 }
 
 func intoUnixConn(f mut fdBody) unixConnBody fails Failed | Unsupported {
+	let o = fdOps()
 	let (fd, k) = try takeFD(f)
 	if k == fdUnix() {
-		let (r, _) = f.ops.peername(fd)
-		return unixConnBody{fd: fd, local: formatUnixSockaddr(sockname(fd, f.ops)), remote: formatUnixSockaddr(r), unlink: false, ops: f.ops}
+		let (r, _) = o.peername(fd)
+		return unixConnBody{fd: fd, local: formatUnixSockaddr(sockname(fd, o)), remote: formatUnixSockaddr(r), unlink: false, ops: o}
 	}
-	let _ = f.ops.close(fd)
+	let _ = o.close(fd)
 	fail Failed{Reason: if k == fdTCP() || k == fdPacket() { "FD is not a unix connection" } else { fdWhy(k, f.name) }}
 }
 
@@ -461,7 +492,7 @@ func adoptVia(fd int, o sockOps) fdBody fails Failed {
 	if e != 0 {
 		fail Failed{Reason: os.ErrnoText(e)}
 	}
-	fdBody{fd: n, name: "fd", ops: o}
+	fdBody{fd: n, name: "fd"}
 }
 
 // openFileVia is os.Open(path) and its Stat, refusing a file that is not
@@ -475,7 +506,7 @@ func openFileVia(path string, o sockOps) fdBody fails Failed {
 		let _ = o.close(fd)
 		fail Failed{Reason: if e != 0 { "stat " + path + ": " + os.ErrnoText(e) } else { path + " is not a regular file" }}
 	}
-	fdBody{fd: fd, name: path, ops: o}
+	fdBody{fd: fd, name: path}
 }
 
 // takeFD consumes f, as Go's take does, and gives its descriptor and the
@@ -486,7 +517,7 @@ func takeFD(f mut fdBody) (int, int) fails Failed {
 	}
 	let fd = f.fd
 	f.fd = -1
-	(fd, fdKind(fd, f.ops))
+	(fd, fdKind(fd, fdOps()))
 }
 
 // fdKind is the address Go's newFileFD gives the socket on fd, by its
@@ -534,6 +565,42 @@ func fdUnix() int { 3 }
 func fdNoAddr() int { 4 }
 
 func fdNoFamily() int { 5 }
+
+// goListenerFD is a descriptor of Go's listener, on path when unix (left
+// in place at its Close) and else on 127.0.0.1, with its address; the
+// listener itself is closed.
+func goListenerFD(unix bool, path string) (FD, string) fails Failed {
+	if unix {
+		let gl = hostListenUnix(path) catch {
+		case ListenFailed as e:
+			fail Failed{Reason: e.Reason}
+		case Unsupported as e:
+			fail Failed{Reason: e.Reason}
+		}
+		gl.SetUnlinkOnClose(false)
+		let g = gl.DupFD() catch {
+		case Failed as e:
+			fail e
+		case Unsupported as e:
+			fail Failed{Reason: e.Reason}
+		}
+		gl.Close()
+		return (g, path)
+	}
+	let gl = hostListen("127.0.0.1:0") catch {
+	case ListenFailed as e:
+		fail Failed{Reason: e.Reason}
+	}
+	let a = gl.Addr()
+	let g = gl.DupFD() catch {
+	case Failed as e:
+		fail e
+	case Unsupported as e:
+		fail Failed{Reason: e.Reason}
+	}
+	gl.Close()
+	(g, a)
+}
 
 // bodyInto (and goInto, over Go's FD) is what a duplicate of b turned
 // into the listener (or, when conn, the connection) of the family b is
@@ -974,30 +1041,9 @@ type unixCase {
 		}
 		let p = folder + "/fd.sock"
 		removeOn(files, p)
-		let (gfd, addr) = if unix {
-			let gl = hostListenUnix(p) catch {
-			case ListenFailed, Unsupported:
-				return false
-			}
-			gl.SetUnlinkOnClose(false)
-			let g = gl.DupFD() catch {
-			case Failed, Unsupported:
-				return false
-			}
-			gl.Close()
-			(g, p)
-		} else {
-			let gl = hostListen("127.0.0.1:0") catch {
-			case ListenFailed:
-				return false
-			}
-			let a = gl.Addr()
-			let g = gl.DupFD() catch {
-			case Failed, Unsupported:
-				return false
-			}
-			gl.Close()
-			(g, a)
+		let (gfd, addr) = goListenerFD(unix, p) catch {
+		case Failed:
+			return false
 		}
 		let n = gfd.Fd()
 		let b = adoptVia(n, o) catch {
