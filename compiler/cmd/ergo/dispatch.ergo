@@ -388,6 +388,15 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 	if first == "work" {
 		return RunWork(args[1:args.Len()], workDir, tooling.Self.Exe)
 	}
+	if first == "graph" {
+		return RunGraph(args[1:args.Len()], workDir, environ, tooling)
+	}
+	if first == "inspect" {
+		return RunInspect(args[1:args.Len()], workDir, environ, tooling)
+	}
+	if first == "code" {
+		return RunCode(args[1:args.Len()], workDir, environ, tooling)
+	}
 	match LookupCommand(args) {
 	case option.Some[CommandDesc] as found:
 		let cmd = found.Value
@@ -664,6 +673,49 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 	}
 	assert codeInspect == 2
 	assert strings.Contains(recInspect.Text(), "target=./...")
+
+	// A subcommand goes through RunInspect, not the stub: the memory
+	// module's only package answers its exported function.
+	let recInspectApi = io.NewRecorder()
+	let codeInspectApi = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recInspectApi,
+		io.Stderr: recInspectApi,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"inspect", "api", "./sub"}, "/mod", []string{})
+	}
+	assert codeInspectApi == 0
+	assert strings.Contains(recInspectApi.Text(), "Sub")
+
+	// graph and code route to their entries: a missing subcommand is that
+	// entry's usage refusal, not the backend cutover stub.
+	let recGraph = io.NewRecorder()
+	let codeGraph = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recGraph,
+		io.Stderr: recGraph,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"graph"}, "/mod", []string{})
+	}
+	assert codeGraph == 2
+	assert strings.Contains(recGraph.Text(), "supply a command")
+
+	let recCode = io.NewRecorder()
+	let codeCode = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recCode,
+		io.Stderr: recCode,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"code"}, "/mod", []string{})
+	}
+	assert codeCode == 2
+	assert strings.Contains(recCode.Text(), "usage: ergo code")
 
 	let parsedU = ParseUnifiedOptions("lint", []string{"--lint-config", "a.json", "--preset", "strict", "--rules", "pack.json", "--gate", "0.8", "--list", "--derived", "./pkg"}) catch {
 	case FlagError:
