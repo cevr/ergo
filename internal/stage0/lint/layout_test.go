@@ -209,3 +209,44 @@ func main() needs Console {
 		t.Fatalf("the planted module gave %v, want %v", got, want)
 	}
 }
+
+// TestWithAtEntrySkipsATestErgoFile mirrors the Ergo linter's
+// WithAtEntrySkipsATestFileByItsName: a *_test.ergo file whose operation
+// type is exported and whose law is a member, so testFile (which reads the
+// declarations) does not call it a test file, still holds no with the run
+// build reaches, because the build without tests skips the file (Tests 1,
+// S104). The same text in a file named otherwise is reported at its with.
+// Mutant: with-at-entry-test-ergo-suffix-not-skipped.
+func TestWithAtEntrySkipsATestErgoFile(t *testing.T) {
+	src := `type Store {
+	Get() int,
+
+	law GetsNonnegative() { true },
+}
+type MemStore {} implements Store
+func Get(m MemStore) int { 1 }
+func run() int needs Store { Store.Get() }
+func Provide() int {
+	with context { Store: MemStore } { run() }
+}
+`
+	dir := t.TempDir()
+	files := map[string]string{
+		"ergo.mod":       "module app\n",
+		"pa/a_test.ergo": src,
+		"pb/b.ergo":      src,
+	}
+	for name, text := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"pb/b.ergo:10 with-at-entry"}
+	if got := layoutFindings(t, dir, layoutConf(t, nil)); !slices.Equal(got, want) {
+		t.Fatalf("the planted module gave %v, want %v", got, want)
+	}
+}
