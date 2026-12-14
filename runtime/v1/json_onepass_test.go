@@ -17,8 +17,9 @@ import (
 // (so a JSON text never takes the slow path). The texts are generated
 // values (every escape, surrogates, raw and invalid UTF-8, numbers of
 // every spelling, "_tag" members, white space) under one damage or none:
-// a piece spliced in, a byte deleted, changed or the text cut short; the
-// limits are drawn. The walk reads values by their kind, skips some,
+// a piece spliced in, a byte deleted, changed, a frame closer swapped for
+// the other kind or replaced by another byte at any depth, or the text cut
+// short; the limits are drawn. The walk reads values by their kind, skips some,
 // reads some as another kind, ends lists and objects early and looks for
 // "_tag". A failing seed prints the text, both answers and the replay
 // command.
@@ -300,7 +301,7 @@ func onePassText(r *rand.Rand) string {
 	onePassValue(r, &b, 0)
 	onePassSpace(r, &b)
 	text := b.String()
-	switch r.IntN(6) {
+	switch r.IntN(10) {
 	case 0: // a piece spliced in
 		k := r.IntN(len(text) + 1)
 		text = text[:k] + onePassPieces[r.IntN(len(onePassPieces))] + text[k:]
@@ -317,8 +318,38 @@ func onePassText(r *rand.Rand) string {
 		}
 	case 3: // cut short
 		text = text[:r.IntN(len(text)+1)]
+	case 4, 5: // a frame closer swapped for the other kind, at any depth
+		text = onePassCloserDamage(r, text, true)
+	case 6, 7: // a frame closer replaced by another byte, at any depth
+		text = onePassCloserDamage(r, text, false)
 	}
 	return text
+}
+
+// onePassCloserDamage swaps one list or object closer for the other kind's
+// (swap true), or for another byte, drawn at random among the text's
+// closers, so at any depth.
+func onePassCloserDamage(r *rand.Rand, text string, swap bool) string {
+	var at []int
+	for i := 0; i < len(text); i++ {
+		if text[i] == ']' || text[i] == '}' {
+			at = append(at, i)
+		}
+	}
+	if len(at) == 0 {
+		return text
+	}
+	k := at[r.IntN(len(at))]
+	var c byte
+	if swap {
+		c = '}'
+		if text[k] == '}' {
+			c = ']'
+		}
+	} else {
+		c = []byte{',', ':', ' ', '"', '1', '{', '[', 'x', '\n'}[r.IntN(9)]
+	}
+	return text[:k] + string(c) + text[k+1:]
 }
 
 func onePassSpace(r *rand.Rand, b *strings.Builder) {

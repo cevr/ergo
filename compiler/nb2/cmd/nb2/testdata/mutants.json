@@ -259,6 +259,18 @@
       "killers": [
         "compiler/nb2/cmd/nb2:law:NativeExternGapsReportOnlyMissingTargets"
       ]
+    },
+    {
+      "name": "nb2-unique-shared-pb-resets-lowering-state",
+      "origin": "wf10 NB2-UNIQUE-COUNT-BUILDS-ITS-PROGRAM-VIEW-ONCE r1",
+      "file": "compiler/nb2/cmd/nb2/unique.ergo",
+      "decl": "countPkgUnique",
+      "from": "\tresetLoweringState(pb)\n",
+      "to": "",
+      "rule": "countPkgUnique resets pb's per-lowering tables before counting each package on a shared Pb so calls from an earlier-counted package into a later-counted package do not pre-populate pb.byKey and drop that package's generic instantiations or alter its counts.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:CountPkgUniqueSharedPbMatchesFresh"
+      ]
     }
   ]
 }

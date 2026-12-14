@@ -45,7 +45,7 @@
       "file": "compiler/lint/copystore/copystore.ergo",
       "decl": "Read",
       "from": "\t\t\t\t\t\tif p.Keep[i] {\n",
-      "to": "\t\t\t\t\t\tif false {\n",
+      "to": "\t\t\t\t\t\tif p.Keep[i] && false {\n",
       "rule": "A stored package still parses each file that keeps its tree (a suppression, a parse failure).",
       "killers": [
         "compiler/lint/copystore:law:StoredReadIsTheFreshRead"
@@ -71,7 +71,7 @@
       "file": "compiler/lint/copystore/copystore.ergo",
       "decl": "DecodeEntries",
       "from": "if count != strconv.Itoa(out.Len()) || at != text.Len() {",
-      "to": "if false {",
+      "to": "if false && (count != strconv.Itoa(out.Len()) || at != text.Len()) {",
       "rule": "A module's file cut short reads as no entries, never as the entries before the cut.",
       "killers": [
         "compiler/lint/copystore:law:TornFileReadsAsMisses"
