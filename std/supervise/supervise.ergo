@@ -805,17 +805,8 @@ func Name(_ maskHeld) string { "held" }
 
 func Close(_ maskHeld) {}
 
-// superviseStopped runs Supervise after its task's stop, inside the mask
-// of a with's acquisition: probe, which held says has begun, ends only by
-// that stop, so once its exit is known the task is stopped, and each
-// member's task is born stopped. A member that ran counts in ran.
-func superviseStopped(held sync.Latch, ran sync.Ref[int]) maskHeld needs time.Scheduler | time.Clock {
-	let probe = task.Go() {
-		let _ = sync.Open(held)
-		sync.Await(sync.NewLatch())
-		0
-	}
-	let _ = task.ExitOf(probe)
+// superviseTwo runs Supervise on two members that count their runs in ran.
+func superviseTwo(ran sync.Ref[int]) needs time.Scheduler | time.Clock {
 	let policy = Supervision{Strategy: OneForOne, Intensity: Intensity{Max: 2, Period: 1m}, Backoff: schedule.Forever()}
 	Supervise(policy, []func() fails supFailed needs time.Scheduler{
 		func() fails supFailed needs time.Scheduler {
@@ -827,19 +818,37 @@ func superviseStopped(held sync.Latch, ran sync.Ref[int]) maskHeld needs time.Sc
 	}) catch {
 	case _:
 	}
+}
+
+// superviseStopped runs Supervise after its task's stop, inside the mask
+// of a with's acquisition: probe, which held says has begun, ends only by
+// that stop, so once its exit is known the task is stopped, and each
+// member's task is born stopped. A member that ran counts in ran.
+func superviseStopped(held sync.Latch, ran sync.Ref[int]) maskHeld needs time.Scheduler | time.Clock {
+	let probe = task.Go() {
+		let _ = sync.Open(held)
+		sync.Await(sync.NewLatch())
+		0
+	}
+	let _ = task.ExitOf(probe)
+	superviseTwo(ran)
 	maskHeld
 }
 
 // SuperviseInAMaskAfterAStopEnds: Supervise called where it cannot be
-// stopped (a with's acquisition, masked) after its task's stop ends, and
-// no member block ran: each member's task is born stopped and begins
-// none of its body, and the release of what that task owns still
-// delivers its end. The probe orders the stop before the call by
-// construction: no sleep, no race.
+// stopped, after its task's stop, ends. In a with's acquisition, whose
+// mask does not shield the tasks it starts, each member's task is born
+// stopped and begins none of its body, so no member block runs, and the
+// release of what that task owns still delivers its end. In an exit
+// action, which shields them, the members run. The probe and the exit
+// action order the stop before each call by construction: no sleep, no
+// race.
 law SuperviseInAMaskAfterAStopEnds() {
 	let m = time.NewManual(0)
 	let ran = sync.NewRef[int](0)
 	let held = sync.NewLatch()
+	let exitRan = sync.NewRef[int](0)
+	let inExit = sync.NewLatch()
 	with context { time.Scheduler: m, time.Clock: m } {
 		let t = task.Go() {
 			with context { maskGate: superviseStopped(held, ran) } {
@@ -848,6 +857,14 @@ law SuperviseInAMaskAfterAStopEnds() {
 		}
 		sync.Await(held)
 		t.Stop()
+		let u = task.Go() {
+			scope.OnExit() { superviseTwo(exitRan) }
+			let _ = sync.Open(inExit)
+			sync.Await(sync.NewLatch())
+			0
+		}
+		sync.Await(inExit)
+		u.Stop()
 		ran.Get() == 0
 	}
 }
