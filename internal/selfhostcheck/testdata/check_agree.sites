@@ -353,9 +353,15 @@ case examples/kvstore/cmd/kvstore
 case examples/kvstore/file
 case examples/kvstore/kv
 case examples/kvstore/memory
+case examples/landqueue/batch
 case examples/landqueue/cmd/landqueue
+case examples/landqueue/daemon
+case examples/landqueue/git
+case examples/landqueue/intake
+case examples/landqueue/land
 case examples/landqueue/memory
 case examples/landqueue/queue
+case examples/landqueue/runner
 case examples/landqueue/store
 case examples/lease-sync/cmd/lease-server
 case examples/lease-sync/cmd/lease-sync
@@ -1107,6 +1113,9 @@ case internal/selfhostcheck/testdata/agree/plain-call
 case internal/selfhostcheck/testdata/agree/provider-empty-row
 case internal/selfhostcheck/testdata/agree/provider-empty-row/refused
 case internal/selfhostcheck/testdata/agree/reexport-claim
+case internal/selfhostcheck/testdata/agree/reexported-claim/base
+case internal/selfhostcheck/testdata/agree/reexported-claim/re
+case internal/selfhostcheck/testdata/agree/reexported-claim/use
 case internal/selfhostcheck/testdata/agree/release-needs/neg
 case internal/selfhostcheck/testdata/agree/release-needs/ok
 case internal/selfhostcheck/testdata/agree/row-set
@@ -2218,6 +2227,7 @@ case std/tasks
 case std/temporal
 case std/term
 case std/testing
+case std/testing/allocs
 case std/text
 case std/time
 case std/timeout
@@ -2300,7 +2310,8 @@ case unused examples/keypad/keypad/shift.ergo
 case unused examples/kmeans/cluster/point.ergo
 case unused examples/kvstore/kv/command.ergo
 case unused examples/kvstore/memory/full.ergo
-case unused examples/landqueue/cmd/landqueue/main.ergo
+case unused examples/landqueue/cmd/landqueue/flags.ergo
+case unused examples/landqueue/intake/briefs.ergo
 case unused examples/landqueue/queue/verdicts.ergo
 case unused examples/lease-sync/replica/page/window.ergo
 case unused examples/limiter/limits/limits.ergo
@@ -2479,10 +2490,12 @@ case unused std/sha1dc/ubc.ergo
 case unused std/sha512/native.ergo
 case unused std/sql/sql.ergo
 case unused std/sqltest/script.ergo
+case unused std/strconv/pow10.ergo
 case unused std/stream/debounced.ergo
 case unused std/strings/bytes.ergo
 case unused std/supervise/decide.ergo
 case unused std/temporal/temporal.ergo
+case unused std/testing/allocs.ergo
 case unused std/testing/fuse.ergo
 case unused std/testing/lines.ergo
 case unused std/testing/shadow.ergo
@@ -2495,6 +2508,7 @@ case unused std/ui/changes.ergo
 case unused std/ui/raster/generate.ergo
 case unused std/ui/scene/scene.ergo
 case unused std/url/url.ergo
+case unused std/utf8/cmd/unicodegen/builders.ergo
 case unused std/uuid/uuid.ergo
 case unused std/workflow/file/file.ergo
 case unused std/workflow/memory/memory.ergo

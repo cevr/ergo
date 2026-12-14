@@ -45,6 +45,18 @@ func parseCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f expr.Fn, argNode
 // result's rt (the refined type) and its failures.
 type parsed { fi int, pt int, rt int, failset []int }
 
+// refinementsAt is the refined types of package pkg, decided once when
+// typedAt loads the package and kept beside its typing in pb.sides.
+func refinementsAt(pb mut Pb, pkg int) []facts.Refined fails Refused {
+	let _ = try typedAt(pb, pkg)
+	match pb.sides.Get(pkg) {
+	case option.Some as sd:
+		sd.Value.refs
+	case option.None:
+		[]facts.Refined{}
+	}
+}
+
 // isParseFunc is whether the function named at the name node fname of
 // file file of package pkg is a refined type's derived parse function: it
 // stands at a type's name, where no declared function does.
@@ -53,8 +65,7 @@ func isParseFunc(pb mut Pb, pkg int, file int, fname dense.ID[syntax.Node]) bool
 	if expr.FnAt(cd.K, bind.PNodeOf(cd.K.Ps, file, fname)) >= 0 {
 		return false
 	}
-	let mut sm = cd.S
-	for x in facts.Refinements(&sm, cd.K) {
+	for x in try refinementsAt(pb, pkg) {
 		if x.File == file && x.Name == fname {
 			return true
 		}
@@ -68,10 +79,9 @@ func isParseFunc(pb mut Pb, pkg int, file int, fname dense.ID[syntax.Node]) bool
 // the one a refinement's law runs (WhereLawProgramOn).
 func parseFuncOf(pb mut Pb, at int, pkg int, file int, fname dense.ID[syntax.Node], sig parsed) parsed fails Refused {
 	let cd = try typedAt(pb, pkg)
-	let mut sm = cd.S
 	let mut found = false
 	let mut r = facts.Refinement{Len: false, Spans: []facts.Span{}}
-	for x in facts.Refinements(&sm, cd.K) {
+	for x in try refinementsAt(pb, pkg) {
 		if x.File == file && x.Name == fname {
 			match x.R {
 			case option.Some as d:

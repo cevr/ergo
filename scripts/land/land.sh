@@ -949,7 +949,7 @@ vline() {
 # line, so what the lander runs is what it says it runs: the tests that
 # enumerate what std exports and seals, which a head can break without failing
 # any law it runs itself.
-STD_RUN='TestStdGoShareOnlyFalls|TestStdSnapshotIsCurrent|TestStdExternCallersHoldAuthority|TestStdLawLedger|TestStdHostProvidersHaveAuthority|TestStdCoverageIsTotal|TestExternArgumentClauses'
+STD_RUN='TestStdGoShareOnlyFalls|TestStdSnapshotIsCurrent|TestStdExternCallersHoldAuthority|TestStdLawLedger|TestStdHostProvidersHaveAuthority|TestStdCoverageIsTotal|TestStdFSScanLawsRun|TestExternArgumentClauses'
 SEAL_RUN='TestSealingIsTheVisibilityRule'
 
 # lander_cheap runs the lander's own checks of under about a minute, before
@@ -974,7 +974,7 @@ lander_cheap() {
     if [ "$STD_CHECKS" = after ]; then
       echo "-- the std checks (skipped: LAND_STD_CHECKS=after)"
     else
-      echo "-- the std checks (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '$STD_RUN' ./internal/stage0/stdlib"
+      echo "-- the std checks (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '$STD_RUN' ./internal/stage0/stdlib ./internal/stage0/stdlib/pkgs"
     fi
     echo "-- the sealing check (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '^$SEAL_RUN$' ./internal/stage0/check"
     return 0
@@ -985,7 +985,7 @@ lander_cheap() {
     echo "-- the std checks (LAND_STD_CHECKS=after: the after-landing run holds them)"
   else
     vline "the std checks" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
-      -run "$STD_RUN" ./internal/stage0/stdlib || return 1
+      -run "$STD_RUN" ./internal/stage0/stdlib ./internal/stage0/stdlib/pkgs || return 1
   fi
   vline "the sealing check" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
     -run "^$SEAL_RUN\$" ./internal/stage0/check

@@ -572,6 +572,18 @@
       "killers": [
         "compiler/hygiene:law:TopLevelDocLinksResolveLaw"
       ]
+    },
+    {
+      "name": "hygiene-doc-list-stale-exact-ignored",
+      "origin": "wf10 HYGIENE-DOC-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/doc_list.ergo",
+      "decl": "docListUnlisted",
+      "from": "\t\tif !row.IsGlob && docs.Get(row.Path) == option.None {",
+      "to": "\t\tif false && !row.IsGlob && docs.Get(row.Path) == option.None {",
+      "rule": "An exact row of docs.txt that names no tracked document is stale and must be named: dropping the check lets a dead row stand.",
+      "killers": [
+        "compiler/hygiene:law:DocsListNamesEveryDocOnce"
+      ]
     }
   ]
 }

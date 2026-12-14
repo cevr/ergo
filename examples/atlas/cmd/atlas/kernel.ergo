@@ -1,4 +1,6 @@
 import exec
+import fs
+import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/handles
 import github.com/cevr/ergo/modules/atlas/kernel
@@ -15,16 +17,23 @@ func kernelCellCommand() Command {
 	Command{
 		Name:  "kernel-cell",
 		Usage: "atlas kernel-cell --worker PATH CODE...",
-		Help:  "starts the kernel worker at PATH (atlas-kernel) and runs each CODE as one Luau cell of one session, in order, through the hosted kernel port; prints one line a cell: cell c<i>: <status> <value JSON>.",
+		Help:  "starts the kernel worker at PATH (atlas-kernel) and runs each CODE as one Luau cell of one session, in order, through the hosted kernel port; a cell may call the read-only tools (read, search) on the working directory; prints one line a cell: cell c<i>: <status> <value JSON>.",
 		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
-			try runKernelCell(e.Parsed.Rest)
+			let cwd = e.Process.Getwd() catch {
+			case os.NoWorkdir:
+				return failExit(1, "atlas kernel-cell: no working directory")
+			}
+			try runKernelCell(e.Parsed.Rest, cwd)
 		},
 	}
 }
 
-// runKernelCell binds the hosted kernel port over a worker process (this is
-// the one place that chooses the worker's link) and runs the cells.
-func runKernelCell(rest []string) fails os.Exit needs os.Ambient | io.Console {
+// runKernelCell binds the hosted kernel port over a worker process whose
+// cells' calls Atlas's tools answer on the files under cwd (this is the one
+// place that chooses the worker's link and its call host) and runs the
+// cells. It offers the read-only tools only: a call that writes is asked of
+// an approver that approves nothing, and no cell reaches a kernel.
+func runKernelCell(rest []string, cwd string) fails os.Exit needs os.Ambient | io.Console {
 	let usage = "usage: atlas kernel-cell --worker PATH CODE..."
 	if rest.Len() < 3 || rest[0] != "--worker" {
 		return failExit(2, usage)
@@ -32,7 +41,9 @@ func runKernelCell(rest []string) fails os.Exit needs os.Ambient | io.Console {
 	let link = workerproc.To(rest[1], "")
 	let sessions = exec.NewHost()
 	let life = task.Go() { try workerproc.Run(link, sessions) }
-	let port = tools.HostedKernelPort{Engine: host.NewEngine(link)}
+	let files = fs.NewHost()
+	let calls = tools.NewToolCallHost(files, files, sessions, tools.AlwaysDeny{Reason: "atlas kernel-cell approves no write"}, tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}, tools.DefaultToolContext(cwd, adapter.ModeAsk, adapter.CapabilitiesFor(adapter.CodexDirect, false)), tools.NewToolState("kernel-cell", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0))
+	let port = tools.HostedKernelPort{Engine: host.NewEngine(link, calls)}
 	let failed = with context { tools.KernelPort: port } {
 		runCells(rest.Slice(2, rest.Len()))
 	}
@@ -56,7 +67,7 @@ func runCells(codes []string) int needs tools.KernelPort | io.Console | os.Ambie
 	let mut failed = 0
 	for i in 0..codes.Len() {
 		let cell = "c" + strconv.Itoa(i+1)
-		let req = kernel.EvalRequest{CellID: cell, SessionID: "kernel-cell", ThreadID: "kernel-cell", RootThreadID: "kernel-cell", Owner: handle.OwnerID{ServerID: "atlas", Location: "kernel-cell", Epoch: 1}, Role: subagent.RoleRoot, Code: codes[i], ComputeMs: 0, WaitMs: 0, AskMs: 0, IsAutomation: false, ToolNames: []string{}, ActiveHandles: []handle.HandleID{}, MaxCallWaitSteps: 0, CallWaitSteps: 0}
+		let req = kernel.EvalRequest{CellID: cell, SessionID: "kernel-cell", ThreadID: "kernel-cell", RootThreadID: "kernel-cell", Owner: handle.OwnerID{ServerID: "atlas", Location: "kernel-cell", Epoch: 1}, Role: subagent.RoleRoot, Code: codes[i], ComputeMs: 0, WaitMs: 0, AskMs: 0, IsAutomation: false, ToolNames: kernelCellTools(), ActiveHandles: []handle.HandleID{}, MaxCallWaitSteps: 0, CallWaitSteps: 0}
 		let (next, res) = tools.KernelPort.RunCell(reg, req) catch {
 		case kernel.KernelError as err:
 			out.Println("cell \(cell): failed null (\(kernelErrorText(err)))")
@@ -74,6 +85,10 @@ func runCells(codes []string) int needs tools.KernelPort | io.Console | os.Ambie
 	}
 	failed
 }
+
+// kernelCellTools is the tools a kernel-cell cell may call: the read-only
+// ones.
+func kernelCellTools() []string { []string{"read", "search"} }
 
 func cellStatusWord(s kernel.EvalStatus) string {
 	match s {

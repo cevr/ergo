@@ -29,6 +29,7 @@
 
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/facts
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
@@ -652,7 +653,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 
 // sides is a package's typing by node: each expression's type, and the
 // index (1-based) of each resolved call, inferred instance and
-// capability call.
+// capability call, together with its decided refinements (facts.Refinements).
 type sides {
 	types  dense.Side[store.PNode, dense.Opt[store.TKey]],
 	callAt dense.Side[store.PNode, int],
@@ -661,16 +662,40 @@ type sides {
 	// narrowAt is, at each integer conversion that narrows, its proof
 	// plus one (the checker's Narrows; types.md, Conversions 5).
 	narrowAt dense.Side[store.PNode, int],
+	// refs is the package's refined types, decided once in typedAt so
+	// isParseFunc and parseFuncOf read them without copying the store.
+	refs  []facts.Refined,
+	built bool,
+}
+
+func emptySides(refs []facts.Refined) sides {
+	sides{
+		types:    dense.NewSide[store.PNode, dense.Opt[store.TKey]](dense.NoID[store.TKey]()),
+		callAt:   dense.NewSide[store.PNode, int](0),
+		instAt:   dense.NewSide[store.PNode, int](0),
+		capAt:    dense.NewSide[store.PNode, int](0),
+		narrowAt: dense.NewSide[store.PNode, int](0),
+		refs:     refs,
+		built:    false,
+	}
 }
 
 // sidesOf is the sides of the loaded package at, built once.
 func sidesOf(pb mut Pb, at int) sides fails Refused {
 	match pb.sides.Get(at) {
 	case option.Some as sd:
-		return sd.Value
+		if sd.Value.built {
+			return sd.Value
+		}
 	case option.None:
 	}
 	let d = try typedAt(pb, at)
+	let refs = match pb.sides.Get(at) {
+	case option.Some as sd:
+		sd.Value.refs
+	case option.None:
+		[]facts.Refined{}
+	}
 	let mut types = dense.NewSide[store.PNode, dense.Opt[store.TKey]](dense.NoID[store.TKey]())
 	for e in d.T.Entries {
 		dense.SideSet(&types, e.At, dense.OptOf(e.T))
@@ -691,7 +716,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 	for c in d.T.Narrows {
 		dense.SideSet(&narrowAt, c.At, int(c.Proof)+1)
 	}
-	let sd = sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt, narrowAt: narrowAt}
+	let sd = sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt, narrowAt: narrowAt, refs: refs, built: true}
 	pb.sides[at] = sd
 	sd
 }

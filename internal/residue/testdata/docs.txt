@@ -139,6 +139,7 @@ docs/specs/atlas/units.md	-	ordered atlas build units starting with KERNEL-ENGIN
 docs/specs/bench.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/custom-lint.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/formatting.md	-	delete: SPECS-CITED (merged into docs/spec)
+docs/specs/go-left-shards.md	-	the go-left and go-frozen ledgers as shards keyed by top tree and retiring unit: readers, invariants, the longest-glob owner rule, migration and units
 docs/specs/native-backend/architecture.md	-	native ELF64/Mach-O64/.wasm backend architecture, 16B Perceus RC ABI, arenas, actor heaps, fiber scheduler, C & TS FFI, and Stage-0 Go deletion criteria
 docs/specs/native-backend/direct-backend.md	-	the direct backend: the owner's words, the pipeline, what is frozen, NB-7a and NB-7b, the scoreboard, the 19 constraints, targets per axis
 docs/specs/native-backend/observability.md	-	native observability for agents: tracing, allocations, replay debugging, measurement and debug tables, with their cost when off

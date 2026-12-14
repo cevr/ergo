@@ -2,49 +2,59 @@ import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/kernel/worker
 import github.com/cevr/ergo/modules/atlas/subagent
+import json
+import maps
 import option
+import slices
 import strconv
 import strings
 import sync
 
 // Engine is the kernel engine of one worker: the session the worker holds
 // and its cells, one at a time, driven through a kernel.WorkerLink and
-// decided by OnWorker. It opens its session on the first cell and waits for
-// ready before the first eval. It hosts no snapshot, restore, cut or task
-// yet: those fail as an EngineFailure that names them.
+// decided by OnWorker, each call a cell makes answered through calls and
+// OnAnswer. It opens its session on the first cell and waits for ready
+// before the first eval. It hosts no snapshot, restore, cut or task yet:
+// those fail as an EngineFailure that names them.
 type Engine {
 	link  kernel.WorkerLink,
+	calls kernel.CallHost,
 	state sync.Ref[HostState],
 } implements kernel.KernelEngine
 
-// NewEngine is the engine of the worker at the other end of link, before
-// its session is open.
-func NewEngine(link kernel.WorkerLink) Engine {
-	Engine{link: link, state: sync.NewRef(NewHostState())}
+// NewEngine is the engine of the worker at the other end of link, whose
+// cells' calls calls answers, before its session is open.
+func NewEngine(link kernel.WorkerLink, calls kernel.CallHost) Engine {
+	Engine{link: link, calls: calls, state: sync.NewRef(NewHostState())}
 }
 
 // EngineName is "luau-worker".
 func EngineName(_ Engine) string { "luau-worker" }
 
+// HeldCalls is every call of cell that the call host held: each goes on as
+// its handle.
+func HeldCalls(e Engine, cell string) []HeldCall { heldOf(e.state.Get(), cell) }
+
 // Eval runs req's cell in the worker: the session is opened first when it
-// is not (one engine holds one session), the eval is sent, and the frames
-// are folded until the cell ends. A worker that ends, or that the host
+// is not (one engine holds one session), the eval is sent with req's tools
+// as the cell's listing, and the frames are folded, each call answered as
+// it leaves, until the cell ends. A worker that ends, or that the host
 // kills, fails the cell as an EngineFailure with why.
 func Eval(e Engine, req kernel.EvalRequest) kernel.EvalResult fails kernel.KernelError {
-	try open(e, req.SessionID)
+	try open(e, req)
 	e.state.Set(Evaluating(e.state.Get(), req.CellID))
-	e.link.Send(worker.EvalFrame{Cell: req.CellID, Code: req.Code, Tools: []string{}, Given: worker.Given{ComputeMs: req.ComputeMs, OutputChars: 0, Tools: []worker.Tool{}, Withheld: []worker.Withheld{}, Clock: int64(0), Cut: option.None}})
+	e.link.Send(EvalOf(req))
 	let mut end option.Option[CellEnd] = option.None
 	let mut waiting = true
 	for waiting {
-		for a in try step(e) {
+		for a in try step(e, req) {
 			match a {
 			case CellDone as d:
 				if d.End.Cell == req.CellID {
 					end = option.Some[CellEnd]{Value: d.End}
 					waiting = false
 				}
-			case SendFrame, KillWorker:
+			case SendFrame, AskHost, KillWorker:
 			}
 		}
 	}
@@ -56,9 +66,20 @@ func Eval(e Engine, req kernel.EvalRequest) kernel.EvalResult fails kernel.Kerne
 	}
 }
 
+// EvalOf is the eval frame of req's cell: its code, its compute limit, and
+// req's tools as the tools it may call and its listing.
+func EvalOf(req kernel.EvalRequest) worker.HostFrame {
+	let mut listing = []worker.Tool{}
+	for name in req.ToolNames {
+		listing = listing.Append(worker.Tool{ID: name, Description: "", Input: option.None})
+	}
+	worker.EvalFrame{Cell: req.CellID, Code: req.Code, Tools: req.ToolNames, Given: worker.Given{ComputeMs: req.ComputeMs, OutputChars: 0, Tools: listing, Withheld: []worker.Withheld{}, Clock: int64(0), Cut: option.None}}
+}
+
 // open opens the worker's session, waiting for ready, unless it is open;
 // a session other than the one open is refused.
-func open(e Engine, session handle.SessionID) fails kernel.KernelError {
+func open(e Engine, req kernel.EvalRequest) fails kernel.KernelError {
+	let session = req.SessionID
 	let s = e.state.Get()
 	if s.Killed != "" {
 		return kernel.EngineFailure{Message: "the worker was killed: " + s.Killed}
@@ -71,14 +92,15 @@ func open(e Engine, session handle.SessionID) fails kernel.KernelError {
 	}
 	e.link.Send(worker.OpenFrame{Session: string(session), Clock: int64(0), Seed: int64(1), HeapBytes: int64(0)})
 	for !e.state.Get().Ready {
-		let _ = try step(e)
+		let _ = try step(e, req)
 	}
 }
 
-// step reads the worker's next frame and folds it: it sends the frames the
-// fold sends and gives the other acts; a kill closes the link and fails, and
-// so does a worker that has ended.
-func step(e Engine) []Act fails kernel.KernelError {
+// step reads the worker's next frame and folds it, then does its acts: it
+// sends the frames the fold sends, asks the call host for each call's
+// answer and folds that (OnAnswer), and gives the cell ends; a kill closes
+// the link and fails, and so does a worker that has ended.
+func step(e Engine, req kernel.EvalRequest) []Act fails kernel.KernelError {
 	match e.link.Next() {
 	case option.None:
 		let why = "the worker ended"
@@ -88,20 +110,30 @@ func step(e Engine) []Act fails kernel.KernelError {
 	case option.Some[worker.Frame] as f:
 		let (n, acts) = OnWorker(e.state.Get(), f.Value)
 		e.state.Set(n)
-		let mut rest = []Act{}
-		for a in acts {
-			match a {
-			case SendFrame as s:
-				e.link.Send(s.Frame)
-			case KillWorker as k:
-				e.link.Close()
-				return kernel.EngineFailure{Message: "the host killed its worker: " + k.Reason}
-			case CellDone:
-				rest = rest.Append(a)
-			}
-		}
-		rest
+		try act(e, req, acts)
 	}
+}
+
+// act does acts in order and gives the cell ends among them.
+func act(e Engine, req kernel.EvalRequest, acts []Act) []Act fails kernel.KernelError {
+	let mut rest = []Act{}
+	for a in acts {
+		match a {
+		case SendFrame as s:
+			e.link.Send(s.Frame)
+		case AskHost as q:
+			let answer = e.calls.Answer(req, q.Call, q.Name, q.Args)
+			let (n, more) = OnAnswer(e.state.Get(), q.Call, answer)
+			e.state.Set(n)
+			rest = rest.Concat(try act(e, req, more))
+		case KillWorker as k:
+			e.link.Close()
+			return kernel.EngineFailure{Message: "the host killed its worker: " + k.Reason}
+		case CellDone:
+			rest = rest.Append(a)
+		}
+	}
+	rest
 }
 
 // resultOf is the result of a cell that ended: completed with its value's
@@ -115,7 +147,7 @@ func resultOf(c CellEnd) kernel.EvalResult {
 // global and a cell after it that reads it both complete, the second with
 // the value the first set.
 law TwoCellsShareOneSession(v int) {
-	let e = NewEngine(NewInProcess(worker.NewScripted()))
+	let e = NewEngine(NewInProcess(worker.NewScripted()), NewScriptedCalls())
 	let a = e.Eval(lawReq("c1", "set x "+strconv.Itoa(v))) catch {
 	case kernel.KernelError:
 		return false
@@ -129,6 +161,157 @@ law TwoCellsShareOneSession(v int) {
 		return false
 	}
 	completed(a) && completed(b) && b.ValueJSON == strconv.Itoa(v)
+}
+
+// HostAnswersEachCallOnce: a cell starts calls in the in-process worker,
+// and their answers come in a drawn order, some held and answered again
+// later, some asked twice, with the host's cut decided at a drawn point and
+// the worker's frames read at drawn points: no call gets two result frames;
+// one whose first answer came before the cut, while the host saw its cell
+// open, gets one; one whose first answer came after the cut gets none; no
+// result frame leaves after the cut decision; and the cell ends once.
+law HostAnswersEachCallOnce(picks []int, k int, cutAt int) {
+	let count = 1 + ((k%6)+6)%6
+	let link = NewInProcess(worker.NewScripted())
+	let req = kernel.EvalRequest{..lawReq("c", "start t "+strconv.Itoa(count)), ToolNames: []string{"t"}}
+	let mut d = lawDriver{state: NewHostState(), asked: []string{}, results: []string{}, late: 0, ends: 0}
+	link.Send(worker.OpenFrame{Session: "s", Clock: int64(0), Seed: int64(1), HeapBytes: int64(0)})
+	d = drain(link, d)
+	d = lawDriver{..d, state: Evaluating(d.state, "c")}
+	link.Send(EvalOf(req))
+	d = drain(link, d)
+	if d.asked.Len() != count {
+		return false
+	}
+	let mut events = [](string, int){}
+	let mut later = []string{}
+	for i in 0..count {
+		let p = if picks.Len() > 0 { picks[i%picks.Len()] } else { i }
+		let call = d.asked[(((p+i)%count)+count)%count]
+		let kind = ((p % 3) + 3) % 3
+		events = events.Append((call, kind))
+		if kind == 2 || ((p%5)+5)%5 == 0 {
+			later = later.Append(call)
+		}
+	}
+	for call in later {
+		events = events.Append((call, 0))
+	}
+	let cut = ((cutAt % (events.Len() + 1)) + events.Len() + 1) % (events.Len() + 1)
+	let mut first = Map[string, int]{}
+	for i, ev in events {
+		let (call, _) = ev
+		if maps.GetOr(first, call, -1) < 0 {
+			first = first.Put(call, i)
+		}
+	}
+	let mut endSeen = events.Len()
+	for i in 0..events.Len()+1 {
+		if d.ends > 0 && endSeen == events.Len() {
+			endSeen = i
+		}
+		if i == cut {
+			let (n, acts) = OnCut(d.state, "c", "law")
+			d = lawDo(link, lawDriver{..d, state: n, late: d.results.Len()}, acts)
+		}
+		if i == events.Len() {
+			break
+		}
+		let (call, kind) = events[i]
+		let (n, acts) = OnAnswer(d.state, call, lawAnswer(call, kind))
+		d = lawDo(link, lawDriver{..d, state: n}, acts)
+		let p = if picks.Len() > 0 { picks[(i+1)%picks.Len()] } else { i }
+		if ((p%2)+2)%2 == 0 {
+			d = drain(link, d)
+		}
+	}
+	d = drain(link, d)
+	for call in d.asked {
+		let at = maps.GetOr(first, call, events.Len())
+		let got = slices.Filter(d.results, func(r string) bool { r == call }).Len()
+		if got > 1 || (at >= cut && got != 0) || (at < cut && at < endSeen && got != 1) {
+			return false
+		}
+	}
+	d.results.Len() == d.late && d.ends == 1
+}
+
+// lawDriver is what HostAnswersEachCallOnce has seen: the host's state, the
+// calls the host asked of its call host, the call of each result frame it
+// sent, how many it had sent when it decided the cut, and the cell ends.
+type lawDriver { state HostState, asked []string, results []string, late int, ends int }
+
+// drain folds every frame the worker wrote and does its acts.
+func drain(link InProcess, d lawDriver) lawDriver {
+	let mut n = d
+	let mut more = true
+	for more {
+		match link.Next() {
+		case option.Some[worker.Frame] as f:
+			let (s, acts) = OnWorker(n.state, f.Value)
+			n = lawDo(link, lawDriver{..n, state: s}, acts)
+		case option.None:
+			more = false
+		}
+	}
+	n
+}
+
+// lawDo sends the frames acts send, notes each result frame, each call
+// asked and each cell end.
+func lawDo(link InProcess, d lawDriver, acts []Act) lawDriver {
+	let mut n = d
+	for a in acts {
+		match a {
+		case SendFrame as s:
+			match s.Frame {
+			case worker.ResultFrame as r:
+				n = lawDriver{..n, results: n.results.Append(r.Call)}
+			case worker.OpenFrame, worker.EvalFrame, worker.CutFrame, worker.ReplayFrame, worker.SnapshotFrame, worker.RestoreFrame, worker.CloseFrame, worker.BadFrame:
+			}
+			link.Send(s.Frame)
+		case AskHost as q:
+			n = lawDriver{..n, asked: n.asked.Append(q.Call)}
+		case CellDone:
+			n = lawDriver{..n, ends: n.ends + 1}
+		case KillWorker:
+		}
+	}
+	n
+}
+
+// lawAnswer is the answer of kind 0 (a value), 1 (a failure) or 2 (held as
+// a handle) to call.
+func lawAnswer(call string, kind int) kernel.CallAnswer {
+	match kind {
+	case 0:
+		kernel.Answered{Value: json.Str{Value: call}}
+	case 1:
+		kernel.Failed{Message: "failed " + call}
+	case _:
+		kernel.Held{Handle: "h-" + call}
+	}
+}
+
+// HeldCallGoesOnAsItsHandle: a cell's call that the call host holds is
+// answered once, with the handle the call goes on as: the worker's VM keeps
+// that handle for the call's tool, the cell fails with it, and the engine
+// lists the call as held by that handle.
+law HeldCallGoesOnAsItsHandle(k int where 0 <= k && k <= 3) {
+	let vm = worker.NewScripted()
+	let e = NewEngine(NewInProcess(vm), NewScriptedCalls())
+	let cell = "c" + strconv.Itoa(k)
+	let res = e.Eval(kernel.EvalRequest{..lawReq(cell, "call slow"), ToolNames: []string{"slow"}}) catch {
+	case kernel.KernelError:
+		return false
+	}
+	let held = e.HeldCalls(cell)
+	e.Close() catch {
+	case kernel.KernelError:
+		return false
+	}
+	let handle = "h-k1"
+	!completed(res) && res.ErrorMessage == handle && slices.Contains(vm.Kept.Get(), handle+" slow") && held.Len() == 1 && held[0].Call == "k1" && held[0].Tool == "slow" && held[0].Handle == handle
 }
 
 func completed(r kernel.EvalResult) bool {
