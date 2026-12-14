@@ -155,7 +155,7 @@
       "to": "{ last } else { first + row }",
       "rule": "Row 1 is the first line the window shows.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples/editor-gui/edit:law:ClickRowLandsOnItsLine"
       ]
     },
     {
@@ -467,7 +467,7 @@
       "to": "let last = if at+1 < lines { at + 1 } else { lines }\n\tfor n in",
       "rule": "A frame shows two lines below the caret's line.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples/editor-gui/edit:law:FrameShowsTheWindow"
       ]
     },
     {
