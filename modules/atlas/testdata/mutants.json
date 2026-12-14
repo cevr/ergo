@@ -6836,6 +6836,54 @@
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerTimersSurviveCellsAndARestart"
       ]
+    },
+    {
+      "name": "atlas-kernel-coro-pc-reset-on-restore",
+      "origin": "ATLAS-KERNEL-COROUTINES-SURVIVE-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "                ci->savedpc = p->code + pc;\n",
+      "to": "                ci->savedpc = p->code;\n",
+      "rule": "A restored coroutine goes on from the instruction each of its frames stopped at, never from its function's start.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCoroutinesSurviveARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCoroutinesSurviveARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-coro-open-upvalue-detached",
+      "origin": "ATLAS-KERNEL-COROUTINES-SURVIVE-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "                    setupvalue(L, &u.first->l.uprefs[u.second], uv);\n",
+      "to": "",
+      "rule": "A local a suspended coroutine shares with closures stored before it stays one after a restart: the closures hold it open on the coroutine's stack.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCoroutinesSurviveARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCoroutinesSurviveARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-coro-host-call-refused",
+      "origin": "ATLAS-KERNEL-COROUTINES-SURVIVE-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if not iscell() then\n        yield(WAIT, calls, at)\n",
+      "to": "    if false then\n        yield(WAIT, calls, at)\n",
+      "rule": "A coroutine of the cell's code awaits a host call or a timer by yielding its wait to its resumer, never refused as HostCallOutsideCell.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerCoroutinesSurviveARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerCoroutinesSurviveARestart"
+      ]
     }
   ]
 }

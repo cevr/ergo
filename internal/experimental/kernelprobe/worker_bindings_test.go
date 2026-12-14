@@ -24,7 +24,7 @@ func TestWorkerCellListsItsBindings(t *testing.T) {
 		evalFrame("rows", "rows = { { a = 1 }, { a = 2 } }"),
 		evalFrame("double", "function double(x) return x * 2 end"),
 		evalFrame("closes", "local k = 1 function closes() return k end"),
-		evalFrame("co", "co = coroutine.create(function() end)"),
+		evalFrame("co", `co = coroutine.create(function() local it = string.gmatch("ab", ".") coroutine.yield(it()) return it() end) coroutine.resume(co)`),
 		evalFrame("gmatch", `gmatch_fn = string.gmatch("ab", ".")`),
 		evalFrame("all", "return kernel.bindings()"),
 		evalFrame("some", `return #kernel.bindings("co")`),
