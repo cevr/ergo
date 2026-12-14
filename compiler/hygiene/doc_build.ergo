@@ -1,0 +1,216 @@
+// One file per rule (see prose.ergo): this file is the Ergo twin of
+// internal/residue's ErgoDocsBuildAsTheToolSays (ergo_build.go): what a
+// Markdown document tells a reader to run builds the ergo tool as the
+// tool tells them to (ERGO-STARTUP-2). The install command ergo prints
+// (ergoversion.InstallCommand, S108's "install it: ...") starts with
+// ergobuild.Cgo, and so does every command line of a README that builds,
+// installs or runs cmd/ergo, and every mention of the install command in
+// a Markdown file. A dated record that quotes an old command in prose is
+// not a command line and is left as it was.
+
+import filepath
+import rand
+import slices
+import strings
+
+// docBuildSetting is ergobuild.Cgo with the space that separates it from
+// the command it sets.
+let docBuildSetting = "CGO_ENABLED=0 "
+
+// docBuildInstall is the install command without its version, the part
+// every mention shares.
+let docBuildInstall = "go install github.com/cevr/ergo/cmd/ergo@"
+
+// DocBuildFindings lists the command lines of one Markdown document that
+// do not name the tool's build as the tool does, in Go's words and line
+// order: an install command without the setting before it, and a README
+// command line that builds, installs or runs cmd/ergo without it. A
+// non-README document holds only the install mentions; a line that is no
+// command line is no finding.
+func DocBuildFindings(file string, text string) []string {
+	let mut out = []string{}
+	let readme = filepath.Base(file) == "README.md"
+	for i, line in strings.Split(text, "\n") {
+		let at = strings.Index(line, docBuildInstall)
+		if at >= 0 && !strings.HasSuffix(line[0:at], docBuildSetting) {
+			out = out.Append("\(file):\(i + 1): the install command without \"\(docBuildSetting)\", unlike the one ergo prints")
+		}
+		if !readme {
+			continue
+		}
+		let (command, bare, ok) = docBuildCommand(line)
+		if ok && bare == command {
+			out = out.Append("\(file):\(i + 1): \"\(command)\" builds the ergo tool with cgo; write \"\(docBuildSetting)\(command)\"")
+		}
+	}
+	out
+}
+
+// DocBuildCheckedFiles is every tracked Markdown file, in the order files
+// gives them: ErgoDocsBuildAsTheToolSays checks all of them, not only the
+// documents under docs/.
+func DocBuildCheckedFiles(files []string) []string {
+	let mut checked = []string{}
+	for f in files {
+		if strings.HasSuffix(f, ".md") {
+			checked = checked.Append(f)
+		}
+	}
+	checked
+}
+
+// DocBuildSawBuild reports whether any checked README holds a command
+// line that builds, installs or runs cmd/ergo. False is Go's "no README
+// builds cmd/ergo; the rule checks nothing" guard, which the caller
+// (CheckRepoHygiene) reports as a finding of its own: the guard is about
+// the rule's reach, not about one document.
+func DocBuildSawBuild(files []string, texts []string) bool {
+	for i, file in files {
+		if i >= texts.Len() {
+			break
+		}
+		if filepath.Base(file) != "README.md" {
+			continue
+		}
+		for line in strings.Split(texts[i], "\n") {
+			let (_, _, ok) = docBuildCommand(line)
+			if ok {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// docBuildCommand reads one README line as ErgoDocsBuildAsTheToolSays
+// reads it: command is the line without leading spaces and tabs and a
+// shell's "$ " prompt, bare is command without the setting, and ok says
+// bare names a go command that builds, installs or runs cmd/ergo.
+func docBuildCommand(line string) (string, string, bool) {
+	let command = strings.TrimPrefix(strings.TrimLeft(line, " \t"), "$ ")
+	let bare = strings.TrimPrefix(command, docBuildSetting)
+	let ok = strings.HasPrefix(bare, "go ") && docBuildBuildsErgo(strings.Fields(bare))
+	(command, bare, ok)
+}
+
+// docBuildBuildsErgo is buildsErgo with inCLI false: a build, install or
+// run word right after go, and a word ending in cmd/ergo. A plain "." is
+// the tool only inside cmd/ergo, which no document line is.
+func docBuildBuildsErgo(words []string) bool {
+	let mut verb = false
+	let mut target = false
+	for i, w in words {
+		if (w == "build" || w == "install" || w == "run") && i > 0 && words[i-1] == "go" {
+			verb = true
+		}
+		if strings.HasSuffix(w, "cmd/ergo") {
+			target = true
+		}
+	}
+	verb && target
+}
+
+// docBuildSeededREADME plants a README from a seeded draw: a bare and a
+// prefixed build, run and install line, a command for another tool, a go
+// test of cmd/ergo and prose, in drawn order. Its findings are the bare
+// build, run and install lines, in line order.
+func docBuildSeededREADME(seed uint64) (string, []string) {
+	let r = rand.Seeded(seed)
+	let bareBuild = "go build -o bin/ergo ./cmd/ergo"
+	let bareRun = "go run ./cmd/ergo"
+	let prefBuild = docBuildSetting + "go build -o bin/ergo ./cmd/ergo"
+	let prefRun = docBuildSetting + "go run ./cmd/ergo"
+	let bareInstall = "Install it: " + docBuildInstall + "v1.2.3"
+	let prefInstall = "Install it: " + docBuildSetting + docBuildInstall + "v1.2.3"
+	let kinds = []string{
+		bareBuild,
+		prefBuild,
+		"$ " + bareRun,
+		"$ " + prefRun,
+		bareInstall,
+		prefInstall,
+		"Run go build ./cmd/other for another tool.",
+		"go test ./cmd/ergo",
+		"Prose \(r.IntN(1000)) that runs nothing.",
+	}
+	let mut order = []int{}
+	for k in 0..kinds.Len() {
+		order = order.Append(k)
+	}
+	for k in 0..order.Len() {
+		let j = k + r.IntN(order.Len()-k)
+		let held = order[k]
+		order[k] = order[j]
+		order[j] = held
+	}
+	let mut lines = []string{"# Ergo"}
+	let mut want = []string{}
+	for k in order {
+		lines = lines.Append(kinds[k])
+		if k == 0 {
+			want = want.Append("README.md:\(lines.Len()): \"\(bareBuild)\" builds the ergo tool with cgo; write \"\(docBuildSetting)\(bareBuild)\"")
+		} else if k == 2 {
+			want = want.Append("README.md:\(lines.Len()): \"\(bareRun)\" builds the ergo tool with cgo; write \"\(docBuildSetting)\(bareRun)\"")
+		} else if k == 4 {
+			want = want.Append("README.md:\(lines.Len()): the install command without \"\(docBuildSetting)\", unlike the one ergo prints")
+		}
+	}
+	(strings.Join(lines, "\n"), want)
+}
+
+// docBuildSeededGuide plants a non-README document from a seeded draw: a
+// bare and a prefixed install mention, a bare build line that is no
+// finding outside a README, and prose, in drawn order. Its findings are
+// the bare install mentions, in line order.
+func docBuildSeededGuide(seed uint64) (string, []string) {
+	let r = rand.Seeded(seed)
+	let bareInstall = "Install it: " + docBuildInstall + "v1.2.3"
+	let prefInstall = "Install it: " + docBuildSetting + docBuildInstall + "v1.2.3"
+	let kinds = []string{
+		bareInstall,
+		prefInstall,
+		"go build ./cmd/ergo",
+		"Prose \(r.IntN(1000)) that runs nothing.",
+	}
+	let mut order = []int{}
+	for k in 0..kinds.Len() {
+		order = order.Append(k)
+	}
+	for k in 0..order.Len() {
+		let j = k + r.IntN(order.Len()-k)
+		let held = order[k]
+		order[k] = order[j]
+		order[j] = held
+	}
+	let mut lines = []string{"# Guide"}
+	let mut want = []string{}
+	for k in order {
+		lines = lines.Append(kinds[k])
+		if k == 0 {
+			want = want.Append("docs/guide.md:\(lines.Len()): the install command without \"\(docBuildSetting)\", unlike the one ergo prints")
+		}
+	}
+	(strings.Join(lines, "\n"), want)
+}
+
+// ErgoDocsNameTheToolsBuild: on seeded README and guide plants, the
+// findings are exactly the bare build, run and install lines, in line
+// order; every tracked Markdown file is checked, and only a README's
+// build line is held to the setting; the rule saw a build line whenever
+// a README holds one. Mutants: hygiene-doc-build-bare-build-allowed (a
+// bare README build line is no finding).
+law ErgoDocsNameTheToolsBuild(seed uint64) {
+	let (readme, readmeWant) = docBuildSeededREADME(seed)
+	let (guide, guideWant) = docBuildSeededGuide(seed)
+		slices.Equal(DocBuildFindings("README.md", readme), readmeWant) &&
+		slices.Equal(DocBuildFindings("docs/guide.md", guide), guideWant) &&
+		slices.Equal(DocBuildCheckedFiles([]string{"README.md", "docs/guide.md", "compiler/x.ergo", "docs/notes.txt", "conformance/upstream/a.md"}), []string{"README.md", "docs/guide.md", "conformance/upstream/a.md"}) &&
+		slices.Equal(DocBuildFindings("README.md", "# Ergo\n"), []string{}) &&
+		slices.Equal(DocBuildFindings("README.md", "go build ./cmd/ergo"), []string{"README.md:1: \"go build ./cmd/ergo\" builds the ergo tool with cgo; write \"CGO_ENABLED=0 go build ./cmd/ergo\""}) &&
+		slices.Equal(DocBuildFindings("README.md", "Install it: go install github.com/cevr/ergo/cmd/ergo@v1.2.3"), []string{"README.md:1: the install command without \"CGO_ENABLED=0 \", unlike the one ergo prints"}) &&
+		slices.Equal(DocBuildFindings("docs/guide.md", "go build ./cmd/ergo"), []string{}) &&
+		DocBuildSawBuild([]string{"README.md"}, []string{"CGO_ENABLED=0 go build ./cmd/ergo"}) &&
+		DocBuildSawBuild([]string{"README.md"}, []string{"go build ./cmd/ergo"}) &&
+		!DocBuildSawBuild([]string{"docs/guide.md"}, []string{"CGO_ENABLED=0 go build ./cmd/ergo"}) &&
+		!DocBuildSawBuild([]string{"README.md"}, []string{"CGO_ENABLED=0 go build ./cmd/other"})
+}

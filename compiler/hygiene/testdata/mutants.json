@@ -572,6 +572,18 @@
       "killers": [
         "compiler/hygiene:law:TopLevelDocLinksResolveLaw"
       ]
+    },
+    {
+      "name": "hygiene-doc-build-bare-build-allowed",
+      "origin": "wf10 HYGIENE-DOC-RULES-HAVE-ERGO-TWINS-P4",
+      "file": "compiler/hygiene/doc_build.ergo",
+      "decl": "DocBuildFindings",
+      "from": "\t\tif ok && bare == command {",
+      "to": "\t\tif false && ok && bare == command {",
+      "rule": "A README command line that builds cmd/ergo without CGO_ENABLED=0 must be reported: dropping it lets the docs tell a reader to build the tool with cgo (ERGO-STARTUP-2).",
+      "killers": [
+        "compiler/hygiene:law:ErgoDocsNameTheToolsBuild"
+      ]
     }
   ]
 }
