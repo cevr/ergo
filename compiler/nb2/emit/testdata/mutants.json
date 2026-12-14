@@ -1624,6 +1624,19 @@
       ]
     },
     {
+      "name": "emit-box-drop-tail-edge-omitted",
+      "origin": "wf10 NB2-EMIT-AGG r9 (rcLastTailField identifies the last self-reaching boxed field for iterative tail-drop)",
+      "file": "compiler/nb2/emit/rc.ergo",
+      "decl": "rcLastTailField",
+      "from": "\t\tif mir.Boxed(t, recTy, j) && f.T == targetTy && t.Types[targetTy].Size > 0 {\n\t\t\tidx = j\n\t\t}\n",
+      "to": "\t\tif false && mir.Boxed(t, recTy, j) && f.T == targetTy && t.Types[targetTy].Size > 0 {\n\t\t\tidx = j\n\t\t}\n",
+      "rule": "Dropping a box cell whose held value reaches the same cell type by its last boxed edge must loop iteratively so a 1,000,000-cell list drops in constant stack.",
+      "killers": [
+        "compiler/nb2/emit:EmitLinkedRCBoxedLongListMillionCellsConstantStack"
+      ],
+      "gap": "no law reaches rcLastTailField: EmitLinkedRCBoxedLongListMillionCellsConstantStack passes with it returning -1 (113.8 s) and with it returning the first match (230.4 s); the recorded kill was the old mutant's compile failure"
+    },
+    {
       "name": "emit-box-typedesc-recursive-incomparable",
       "origin": "wf10 NB2-EMIT-AGG r9 (tdIsComparable returns true coinductively on recursive boxed types)",
       "file": "compiler/nb2/emit/typedesc.ergo",
