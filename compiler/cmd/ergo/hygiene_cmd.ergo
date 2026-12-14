@@ -371,6 +371,21 @@ func CheckRepoHygiene(root string) ([]string, string) needs exec.Runner | fs.Fil
 	for name in hygiene.DocLinkCheckedFiles(tracked) {
 		hygieneAppendAll(&findings, hygiene.DocLinkFindings(name, hygieneRead(hygieneAt(root, name)), present))
 	}
+	hygieneAppendAll(&findings, hygiene.DocListFindings(tracked, hygieneRead(hygieneAt(root, "internal/residue/testdata/docs.txt"))))
+	for name in hygiene.DocWireCheckedFiles(tracked) {
+		hygieneAppendAll(&findings, hygiene.DocWireFindings(name, hygieneRead(hygieneAt(root, name))))
+	}
+	let buildFiles = hygiene.DocBuildCheckedFiles(tracked)
+	let mut buildTexts = []string{}
+	for name in buildFiles {
+		buildTexts = buildTexts.Append(hygieneRead(hygieneAt(root, name)))
+	}
+	for i, name in buildFiles {
+		hygieneAppendAll(&findings, hygiene.DocBuildFindings(name, buildTexts[i]))
+	}
+	if !hygiene.DocBuildSawBuild(buildFiles, buildTexts) {
+		hygieneAppendAll(&findings, []string{"no README builds cmd/ergo; the rule checks nothing (update or drop it)"})
+	}
 	hygieneAppendAll(&findings, hygiene.StdBootstrapHygieneFindings(root))
 
 	(findings, "")
@@ -410,7 +425,7 @@ func hygieneSpecFiles(root string) ([]string, []string, string) needs fs.Files {
 // link rule reads the documents the fixture tracks.
 func hygieneGitScript() exec.Script {
 	let mut results = Map[string, exec.Result]{}
-	results = results.Put(exec.Key(exec.New("git", []string{"--no-optional-locks", "ls-files"})), exec.Result{Status: 0, Stdout: "GLOSSARY.md\ndocs/decisions.md\ndocs/spec/one.md\n", Stderr: ""})
+	results = results.Put(exec.Key(exec.New("git", []string{"--no-optional-locks", "ls-files"})), exec.Result{Status: 0, Stdout: "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\n", Stderr: ""})
 	exec.Script{Results: results}
 }
 
@@ -453,6 +468,8 @@ func hygieneFixture(ok mut bool) fstest.Memory {
 	hygienePut(mem, "/repo/internal/residue/testdata/spec-history-allow.txt", "# files whose rule paragraphs still carry history\n", ok)
 	hygienePut(mem, "/repo/internal/residue/testdata/spec-names-allow.txt", "# files that still use a retired name\n", ok)
 	hygienePut(mem, "/repo/internal/residue/testdata/rift-allow.txt", "# files that measure Rift against work\n", ok)
+	hygienePut(mem, "/repo/internal/residue/testdata/docs.txt", "GLOSSARY.md\t-\tglossary\nREADME.md\t-\treadme\ndocs/decisions.md\t-\tdecisions\ndocs/spec/one.md\t-\tspec\n", ok)
+	hygienePut(mem, "/repo/README.md", "# Repo\n\nCGO_ENABLED=0 go build ./cmd/ergo\n", ok)
 	hygienePut(mem, "/repo/compiler/hygiene/testdata/go-left.txt", "# every tracked .go file named by one row\n", ok)
 	hygienePut(mem, "/repo/compiler/hygiene/testdata/go-frozen.txt", "# the files of the frozen folders\n", ok)
 	hygienePut(mem, "/repo/scripts/clean.sh", "#!/bin/sh\necho ok\n", ok)
@@ -623,6 +640,35 @@ law VerifyHygieneMatchesRulesAndPassesRepo(seed int) {
 	assert strings.Contains(linkOut, "docs/decisions.md:3: [gone](gone.md) does not resolve to a file of the tree")
 	assert !strings.Contains(linkOut, "[one]")
 
+	// The document ledger covers every tracked Markdown file: a tracked
+	// document with no row of docs.txt is a finding.
+	let (docListMem, docListOK) = hygienePlanted("/repo/internal/residue/testdata/docs.txt", "GLOSSARY.md\t-\tglossary\nREADME.md\t-\treadme\ndocs/spec/one.md\t-\tspec\n")
+	assert docListOK
+	let (docListCode, docListOut) = hygieneRun(docListMem, []string{"--root", "/repo"}, "/repo")
+	assert docListCode == 1
+	assert strings.Contains(docListOut, "docs/decisions.md: a document with no row in testdata/docs.txt")
+
+	// A checked document's fenced block spells no retired wire construct.
+	let (docWireMem, docWireOK) = hygienePlanted("/repo/docs/decisions.md", "# Decisions\n\n```\nwith wire { }\n```\n")
+	assert docWireOK
+	let (docWireCode, docWireOut) = hygieneRun(docWireMem, []string{"--root", "/repo"}, "/repo")
+	assert docWireCode == 1
+	assert strings.Contains(docWireOut, "docs/decisions.md:3: the block spells the context construct as wire")
+
+	// A checked document names the tool's build as the tool does.
+	let (docBuildMem, docBuildOK) = hygienePlanted("/repo/docs/decisions.md", "# Decisions\n\nInstall: go install github.com/cevr/ergo/cmd/ergo@v1.2.3\n")
+	assert docBuildOK
+	let (docBuildCode, docBuildOut) = hygieneRun(docBuildMem, []string{"--root", "/repo"}, "/repo")
+	assert docBuildCode == 1
+	assert strings.Contains(docBuildOut, "docs/decisions.md:3: the install command without \"CGO_ENABLED=0 \", unlike the one ergo prints")
+
+	// A tree whose README builds no cmd/ergo fails the build rule's reach.
+	let (noBuildMem, noBuildOK) = hygienePlanted("/repo/README.md", "# Repo\n\nProse.\n")
+	assert noBuildOK
+	let (noBuildCode, noBuildOut) = hygieneRun(noBuildMem, []string{"--root", "/repo"}, "/repo")
+	assert noBuildCode == 1
+	assert strings.Contains(noBuildOut, "no README builds cmd/ergo; the rule checks nothing (update or drop it)")
+
 	// Every tracked .go file is named by one go-left row: a row the
 	// scripted tracked list does not hold is stale.
 	let (goLeftMem, goLeftOK) = hygienePlanted("/repo/compiler/hygiene/testdata/go-left.txt", "scripts/ tool U1 -- a reason\n")
@@ -640,5 +686,5 @@ law VerifyHygieneMatchesRulesAndPassesRepo(seed int) {
 	let (coreCode, coreOut) = hygieneRun(coreMem, []string{"--root", "/repo"}, "/repo")
 	assert coreCode == 1
 	assert strings.Contains(coreOut, "std/core imports std/collections directly: the bootstrap layers are collections, then option, then core, so core reaches collections through option")
-	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && coreCode == 1
+	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1
 }

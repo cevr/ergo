@@ -928,6 +928,16 @@
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
     },
     {
+      "name": "hygiene-cmd-doc-list-call-dropped",
+      "origin": "wf10 HYGIENE-DOC-RULES-HAVE-ERGO-TWINS-P5",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.DocListFindings(tracked, hygieneRead(hygieneAt(root, \"internal/residue/testdata/docs.txt\"))))\n",
+      "to": "",
+      "rule": "the document ledger rule is called over the tracked files, so a tracked Markdown document with no row of internal/residue/testdata/docs.txt fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
       "name": "cmd-ergo-version-prints-s6",
       "origin": "wf10 GOFREE-VERSION-NAMES-THE-BUILD-NOT-DRIVER-S6",
       "file": "compiler/cmd/ergo/dispatch.ergo",
