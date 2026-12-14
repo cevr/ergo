@@ -423,7 +423,7 @@
       "to": "Make(d, edits, d.Caret)",
       "rule": "After a replace the caret is at the first replaced match.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui law edit.ReplacePutsTheCaretAtTheFirstMatch"
       ]
     },
     {
@@ -434,7 +434,7 @@
       "to": "Make(d, edits, hi+t.Text.Len())",
       "rule": "Typing over a selection leaves the caret after the typed text.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui law edit.TypeOverSelectionEndsAfterTheText"
       ]
     },
     {
@@ -456,7 +456,7 @@
       "to": "Forward(d, start, Column(d, d.Caret)+1, piece.LineEnd(d.Buf, line))",
       "rule": "Up and down keep the caret's column.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui law edit.LineMoveKeepsTheColumn"
       ]
     },
     {
@@ -478,7 +478,7 @@
       "to": "Stay[State]{Next: Editing{D: d}}",
       "rule": "A saved document is not dirty.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui law edit.SavedClearsTheDirtyFlag"
       ]
     },
     {
