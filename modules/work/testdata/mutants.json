@@ -88,13 +88,8 @@
       "from": "Reason: \"\\(executable(t, name)) for \\(path): exit status \\(status): \\(out)\\(note)\"",
       "to": "Reason: \"exit status \\(status): \\(out)\\(note)\"",
       "rule": "DiscardNamesTheFailedCommand requires status, command path, workspace path and stderr or no output in a helper failure.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/system:law:DiscardNamesTheFailedCommand"
       ]
     },
     {
@@ -1935,13 +1930,8 @@
       "from": "\t\ttry put(t, w)\n\t\tadopted = adopted.Append(w)",
       "to": "\t\ttry put(t, w)\n\t\tt.writes.WriteFile(c.Path+\"/.work-id\", w.Id) catch {\n\t\tcase _:\n\t\t}\n\t\tadopted = adopted.Append(w)",
       "rule": "adopt-rift writes no file of an adopted tree (memory's AdoptRiftKeepsTheTree: each copy's folder holds what it held).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:AdoptRiftKeepsTheTree"
       ]
     },
     {
@@ -2415,13 +2405,8 @@
       "from": "\t\t\torder = placed(order, after, u.Key, func(k string) bool { b.Get(k) == option.None && t.Get(k) == option.None })",
       "to": "\t\t\torder = placed(order, option.Some[string]{Value: option.GetOr(after, \"\") + \" none\"}, u.Key, func(k string) bool { b.Get(k) == option.None && t.Get(k) == option.None })",
       "rule": "A unit theirs added goes after the unit before it in theirs (memory's UnitsMergeIsTheReference keeps theirs' order).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:UnitsMergeIsTheReference"
       ]
     },
     {
@@ -3945,13 +3930,8 @@
       "from": "\ttry t.vcs.SetNote(w.Parent, held, record)\n",
       "to": "\ttry t.vcs.SetNote(w.Parent, \"refs/heads/\"+branch, record)\n",
       "rule": "The record is the note of the tip commit, not of the branch name (ReadyWritesTheRecord reads it by the tip).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:ReadyWritesTheRecord"
       ]
     },
     {
