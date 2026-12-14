@@ -62,6 +62,22 @@ test WithDischargesGenericCalleeNeed {
 	assert withs == []string{"with p.ergo 10:2 op 0: Clock <- #0"}
 }
 
+// MachineLawWithIsAFact: a with in a machine's body law is a fact as one
+// in a top-level law is (expr.Load checks a machine's body laws), so the
+// law's context binds Store from its entry and the record literal of the
+// local provider is converted to Store.
+law MachineLawWithIsAFact(n int) {
+	let pad = if (n%2+2)%2 == 0 { "" } else { "\n" }
+	let src = "type Store { Get() int }\n\ntype Memory { N int } implements Store\n\nfunc Get(_ Memory) int { 1 }\n\ntype S { N int }\n\ntype E { V int }\n\nfunc Zero() S { S{N: 0} }\n\nfunc Step(s S, e E) S { s }\n\ntype M machine[S, E] {\n\tinitial: Zero,\n\tstep: Step,\n\n\tlaw W(x int) {\n\t\twith context { Store: Memory{N: x} } { Store.Get() == 1 }\n\t},\n}\n" + pad
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	Lines(s, k, Of(s, k, t)) == []string{"conv p.ergo 20:25 Memory -> Store cell=false", "with p.ergo 20:3 op 0: Store <- #0"}
+}
+
 // entryOf is k's function main of no parameters, none when k has none.
 func entryOf(s store.Store, k expr.Pkg) option.Option[Entry] {
 	for f in k.Fns {

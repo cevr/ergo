@@ -115,6 +115,10 @@ typedef struct ErgoSchedConfig {
     uint32_t quantum;
     /* 0: ERGO_STACK_RESERVE. A power of two of at least 64 KiB. */
     size_t stack_reserve;
+    /* 0: a slot is writable whole. Else the writable top of a fresh slot,
+       a power of two of at least 64 KiB, which ergo_fiber_stack_grow
+       doubles in place up to stack_reserve (fiber.h's pool). */
+    size_t stack_commit;
     /* One worker and a seeded choice of the next fiber: the event
        sequence is the same for the same seed and program. */
     bool deterministic;
@@ -192,6 +196,11 @@ void ergo_wake(ErgoFiber *f);
 extern _Atomic(void (*)(ErgoFiber *f)) ergo_sched_park_hook;
 void ergo_yield(void);
 ErgoFiber *ergo_fiber_self(void);
+/* Doubles the running fiber's writable stack in place, toward its slot's
+   low end, and lowers its stack limit to match: 0; -1 when the fiber's
+   stack is whole already (its slot's low end, Main's region, no fiber:
+   an overflow); -2 when the kernel refuses the pages (RLIMIT_DATA). */
+int ergo_fiber_stack_grow(void);
 uint64_t ergo_fiber_id(const ErgoFiber *f);
 /* Reductions the running fiber has used. */
 uint64_t ergo_fiber_steps_used(void);

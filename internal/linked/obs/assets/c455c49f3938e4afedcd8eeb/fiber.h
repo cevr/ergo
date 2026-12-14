@@ -69,6 +69,10 @@ struct ErgoFiber {
     uint64_t steps_limit;
     ErgoFiberResult result;
     uint8_t *slot;
+    /* The low end of the slot's readable and writable part: the stack
+       limit sits the margin above it, and ergo_fiber_stack_grow lowers it
+       toward slot. The slot itself on a pool that does not grow. */
+    uint8_t *stack_lo;
     void *tsan_fiber;
     /* The reactor: the wait a stop cancels (models/sched, IoDesign). */
     _Atomic uint32_t stop;
@@ -89,11 +93,27 @@ struct ErgoFiber {
    no guard mapping per stack (the prologue limit compare catches an
    overflow). Regions double from 16 slots up to 4096, so 100,000 slots
    take 31 mappings. A slot given back past a worker's cache releases every
-   page but its top one. */
+   page but its top one.
+
+   A pool whose commit is below its reserve grows its stacks in place, as
+   Go's goroutines grow: its regions are reserved untouchable (PROT_NONE,
+   outside RLIMIT_DATA), a slot's top commit bytes are made writable when
+   it is first taken, and ergo_fiber_stack_grow doubles a running fiber's
+   writable part toward its slot's low end; a slot given back loses what
+   it grew. So under a data bound a live task costs what its stack holds,
+   not its reserve. Regions are taken slot by slot (bump), so a slot is
+   touched only when a fiber first takes it. */
 typedef struct ErgoStackPool {
     ErgoLock mu;
     size_t reserve;
+    /* The writable top of a slot when it is taken: reserve when the pool
+       does not grow. */
+    size_t commit;
     uint8_t *free_list;
+    /* The next slot of the newest region no fiber has taken, and how many
+       of them are left. */
+    uint8_t *bump;
+    uint64_t bump_left;
     uint8_t *regions[64];
     size_t region_bytes[64];
     uint32_t nregions;
@@ -111,10 +131,14 @@ typedef struct ErgoSlotCache {
     uint32_t n;
 } ErgoSlotCache;
 
-int ergo_stack_pool_init(ErgoStackPool *p, size_t reserve);
+/* commit 0: reserve (the pool does not grow); else a power of two of at
+   least 64 KiB, at most reserve. */
+int ergo_stack_pool_init(ErgoStackPool *p, size_t reserve, size_t commit);
 void ergo_stack_pool_destroy(ErgoStackPool *p);
+/* A slot whose top commit bytes are writable; NULL when none can be. */
 uint8_t *ergo_slot_get(ErgoStackPool *p, ErgoSlotCache *c);
-void ergo_slot_put(ErgoStackPool *p, ErgoSlotCache *c, uint8_t *slot);
+/* Gives back slot, writable from lo up (its fiber's stack_lo). */
+void ergo_slot_put(ErgoStackPool *p, ErgoSlotCache *c, uint8_t *slot, uint8_t *lo);
 /* Gives a cache's slots back to the pool. */
 void ergo_slot_drain(ErgoStackPool *p, ErgoSlotCache *c);
 

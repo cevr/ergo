@@ -9,15 +9,21 @@ import github.com/cevr/ergo/modules/atlas/kernel/workerproc
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/tools
 import io
+import option
 import os
 import strconv
+import strings
+import queue
+import sync
+import tasks
 import task
+import time
 
 func kernelCellCommand() Command {
 	Command{
 		Name:  "kernel-cell",
-		Usage: "atlas kernel-cell --worker PATH CODE...",
-		Help:  "starts the kernel worker at PATH (atlas-kernel) and runs each CODE as one Luau cell of one session, in order, through the hosted kernel port; a cell may call the read-only tools (read, search) on the working directory; prints one line a cell: cell c<i>: <status> <value JSON>.",
+		Usage: "atlas kernel-cell --worker PATH [--wait-ms N] CODE...",
+		Help:  "starts the kernel worker at PATH (atlas-kernel) and runs each CODE as one Luau cell of one session, in order, through the hosted kernel port; a CODE of :store stores the session's globals instead (prints stored, and what a store cannot keep as lost), and a CODE of - takes each line of standard input as one more cell, until its end; a cell may call the read-only tools (read, search) on the working directory, and is cut when its calls keep it waiting past N ms (default 120000); a worker that dies is started again for the next cell, the session rebuilt in it from the last store and the cells since; prints one line a cell: cell c<i>: <status> <value JSON>, and for a cut cell each call as the cut left it.",
 		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 			let cwd = e.Process.Getwd() catch {
 			case os.NoWorkdir:
@@ -28,67 +34,197 @@ func kernelCellCommand() Command {
 	}
 }
 
+// processWorkers starts each worker as a process of the program at path:
+// Start gives the link and hands it to the task that runs every worker's
+// life (runWorkers).
+type processWorkers { path string, starts queue.Queue[workerproc.Link] } implements kernel.WorkerStarter
+
+// Start starts a worker process and gives its link. A worker that does not
+// start ends its link at once (runWorkers keeps why); once atlas is ending
+// no worker starts.
+func Start(w processWorkers) kernel.WorkerLink fails kernel.WorkerNotStarted {
+	let link = workerproc.To(w.path, "")
+	w.starts.Push(link) catch {
+	case queue.Closed:
+		return kernel.WorkerNotStarted{Reason: "atlas is ending"}
+	}
+	link
+}
+
+// runWorkers runs the life of each worker started on starts
+// (workerproc.Run), each on a task of its own, keeping in failed why the
+// last one that did not start did not; when starts end it stops every
+// life when stop is set (the host killed its worker), else waits for each.
+func runWorkers(starts queue.Queue[workerproc.Link], sessions exec.Sessions, stop sync.Ref[bool], failed sync.Ref[string]) {
+	let set = tasks.NewSet[queue.Closed](tasks.LogFailures)
+	for link in starts.Values() {
+		let one = link
+		tasks.Go(set) {
+			workerproc.Run(one, sessions) catch {
+			case workerproc.StartFailed as f:
+				failed.Set(f.Reason)
+			}
+		} catch {
+		case tasks.Closed:
+		}
+	}
+	if stop.Get() {
+		set.Stop()
+	} else {
+		set.Wait() catch {
+		case queue.Closed:
+		}
+	}
+}
+
 // runKernelCell binds the hosted kernel port over a worker process whose
-// cells' calls Atlas's tools answer on the files under cwd (this is the one
-// place that chooses the worker's link and its call host) and runs the
-// cells. It offers the read-only tools only: a call that writes is asked of
-// an approver that approves nothing, and no cell reaches a kernel.
+// cells' calls Atlas's tools answer on the files under cwd, on a task of
+// their own, under each cell's waiting clock on the host's Scheduler (this
+// is the one place that chooses the worker's link, its call host and its
+// clocks) and runs the cells. It offers the read-only tools only: a call
+// that writes is asked of an approver that approves nothing, and no cell
+// reaches a kernel. A worker that died is started again for the next cell
+// (the engine's own restart). Every worker is stopped when the host
+// killed the last; else each is let go and waited for, and so is every
+// call still running.
 func runKernelCell(rest []string, cwd string) fails os.Exit needs os.Ambient | io.Console {
-	let usage = "usage: atlas kernel-cell --worker PATH CODE..."
+	let usage = "usage: atlas kernel-cell --worker PATH [--wait-ms N] CODE..."
 	if rest.Len() < 3 || rest[0] != "--worker" {
 		return failExit(2, usage)
 	}
-	let link = workerproc.To(rest[1], "")
+	let mut first = 2
+	let mut waitMs = 0
+	if rest[2] == "--wait-ms" {
+		if rest.Len() < 5 {
+			return failExit(2, usage)
+		}
+		waitMs = strconv.Atoi(rest[3]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return failExit(2, "atlas kernel-cell: --wait-ms takes a number of milliseconds, not (rest[3])")
+		}
+		first = 4
+	}
 	let sessions = exec.NewHost()
-	let life = task.Go() { try workerproc.Run(link, sessions) }
+	let workers = processWorkers{path: rest[1], starts: queue.New[workerproc.Link](64)}
+	let stopWorkers = sync.NewRef(false)
+	let notStarted = sync.NewRef("")
+	let lives = task.Go() { runWorkers(workers.starts, sessions, stopWorkers, notStarted) }
 	let files = fs.NewHost()
 	let calls = tools.NewToolCallHost(files, files, sessions, tools.AlwaysDeny{Reason: "atlas kernel-cell approves no write"}, tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}, tools.DefaultToolContext(cwd, adapter.ModeAsk, adapter.CapabilitiesFor(adapter.CodexDirect, false)), tools.NewToolState("kernel-cell", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0))
-	let port = tools.HostedKernelPort{Engine: host.NewEngine(link, calls)}
-	let failed = with context { tools.KernelPort: port } {
-		runCells(rest.Slice(2, rest.Len()))
+	let answers = host.NewWire()
+	let serving = task.Go() { host.ServeCalls(answers, calls) }
+	let clock = time.NewHost()
+	let engine = with context { time.Scheduler: time.NewLiveScheduler() } {
+		host.NewWiredEngine(workers, answers, func() int64 { time.Milliseconds(clock.Now()) })
 	}
+	let port = tools.HostedKernelPort{Engine: engine}
+	let failed = with context { tools.KernelPort: port } {
+		runCells(rest.Slice(first, rest.Len()), waitMs)
+	}
+	let killed = port.Engine.Killed()
 	port.Engine.Close() catch {
 	case kernel.KernelError:
 	}
-	life.Wait() catch {
-	case workerproc.StartFailed as f:
-		return failExit(1, "atlas kernel-cell: the worker did not start: "+f.Reason)
+	host.EndCalls(answers)
+	stopWorkers.Set(killed)
+	workers.starts.End()
+	lives.Wait()
+	if notStarted.Get() != "" {
+		return failExit(1, "atlas kernel-cell: the worker did not start: "+notStarted.Get())
 	}
+	serving.Wait()
 	if failed > 0 {
 		return failExit(1, "atlas kernel-cell: \(failed) cell(s) did not complete")
 	}
 }
 
 // runCells runs each code as cell c<i> of one session through the bound
-// port and prints its line; it gives how many did not complete.
-func runCells(codes []string) int needs tools.KernelPort | io.Console | os.Ambient {
-	let out = io.NewHost()
-	let mut reg = handles.NewRegistry()
-	let mut failed = 0
-	for i in 0..codes.Len() {
-		let cell = "c" + strconv.Itoa(i+1)
-		let req = kernel.EvalRequest{CellID: cell, SessionID: "kernel-cell", ThreadID: "kernel-cell", RootThreadID: "kernel-cell", Owner: handle.OwnerID{ServerID: "atlas", Location: "kernel-cell", Epoch: 1}, Role: subagent.RoleRoot, Code: codes[i], ComputeMs: 0, WaitMs: 0, AskMs: 0, IsAutomation: false, ToolNames: kernelCellTools(), ActiveHandles: []handle.HandleID{}, MaxCallWaitSteps: 0, CallWaitSteps: 0}
-		let (next, res) = tools.KernelPort.RunCell(reg, req) catch {
-		case kernel.KernelError as err:
-			out.Println("cell \(cell): failed null (\(kernelErrorText(err)))")
-			failed = failed + 1
-			continue
-		}
-		reg = next
-		let word = cellStatusWord(res.Status)
-		if word == "completed" {
-			out.Println("cell \(cell): completed \(res.ValueJSON)")
+// port and prints its line, in the place of a "-" each line of standard
+// input, until its end; it gives how many did not complete.
+func runCells(codes []string, waitMs int) int needs tools.KernelPort | io.Console | os.Ambient {
+	let mut run = cellRun{reg: handles.NewRegistry(), failed: 0, cells: 0}
+	for code in codes {
+		if code == "-" {
+			for line in io.NewStdin().Lines() {
+				run = runCode(run, line, waitMs)
+			}
 		} else {
-			out.Println("cell \(cell): \(word) \(res.ValueJSON) (\(res.ErrorKind): \(res.ErrorMessage))")
-			failed = failed + 1
+			run = runCode(run, code, waitMs)
 		}
 	}
-	failed
+	run.failed
+}
+
+// cellRun is where runCells stands: the handle registry, how many cells
+// did not complete, and how many cells ran.
+type cellRun { reg handles.Registry, failed int, cells int }
+
+// runCode runs code as the next cell and prints its line, or, for :store,
+// stores the session's globals and prints stored, with what the store
+// could not keep as lost.
+func runCode(run cellRun, code string, waitMs int) cellRun needs tools.KernelPort | io.Console | os.Ambient {
+	let out = io.NewHost()
+	if code == ":store" {
+		let blob = tools.KernelPort.SnapshotSession("kernel-cell") catch {
+		case kernel.KernelError as err:
+			out.Println("store: failed (\(kernelErrorText(err)))")
+			return cellRun{..run, failed: run.failed + 1}
+		}
+		let lost = if blob.LostBindings.Len() == 0 { "" } else { " (lost: " + strings.Join(blob.LostBindings, ", ") + ")" }
+		out.Println("stored\(lost)")
+		return run
+	}
+	let cell = "c" + strconv.Itoa(run.cells+1)
+	let counted = cellRun{..run, cells: run.cells + 1}
+	let req = kernel.EvalRequest{CellID: cell, SessionID: "kernel-cell", ThreadID: "kernel-cell", RootThreadID: "kernel-cell", Owner: handle.OwnerID{ServerID: "atlas", Location: "kernel-cell", Epoch: 1}, Role: subagent.RoleRoot, Code: code, ComputeMs: 0, WaitMs: waitMs, AskMs: 0, IsAutomation: false, ToolNames: kernelCellTools(), ActiveHandles: []handle.HandleID{}, MaxCallWaitSteps: 0, CallWaitSteps: 0}
+	let (next, res) = tools.KernelPort.RunCell(run.reg, req) catch {
+	case kernel.KernelError as err:
+		out.Println("cell \(cell): failed null (\(kernelErrorText(err)))")
+		return cellRun{..counted, failed: run.failed + 1}
+	}
+	let word = cellStatusWord(res.Status)
+	if word == "completed" {
+		out.Println("cell \(cell): completed \(res.ValueJSON)")
+		return cellRun{..counted, reg: next}
+	}
+	out.Println("cell \(cell): \(word) \(res.ValueJSON) (\(res.ErrorKind): \(res.ErrorMessage))\(cutCallsText(res.Cut))")
+	cellRun{..counted, reg: next, failed: run.failed + 1}
 }
 
 // kernelCellTools is the tools a kernel-cell cell may call: the read-only
 // ones.
 func kernelCellTools() []string { []string{"read", "search"} }
+
+// cutCallsText is each call of a cut cell as the cut left it, after "; ":
+// "<tool>: <state>", with " as handle <id>" for one that goes on.
+func cutCallsText(cut option.Option[kernel.CutReport]) string {
+	match cut {
+	case option.Some[kernel.CutReport] as c:
+		let mut text = ""
+		for e in c.Value.Calls {
+			text = text + "; \(e.Tool): \(callStatusWord(e.Status))"
+			if e.HandleID != "" {
+				text = text + " as handle \(e.HandleID)"
+			}
+		}
+		text
+	case option.None:
+		""
+	}
+}
+
+func callStatusWord(s kernel.CallStatus) string {
+	match s {
+	case kernel.CallFinished:
+		"finished"
+	case kernel.CallPending:
+		"pending"
+	case kernel.CallInterrupted:
+		"interrupted"
+	case kernel.CallStarted:
+		"started"
+	}
+}
 
 func cellStatusWord(s kernel.EvalStatus) string {
 	match s {

@@ -2296,6 +2296,18 @@
       "killers": [
         "compiler/nb2/emit:law:UniqueSetIndexEmitsNoIsUnique"
       ]
+    },
+    {
+      "name": "emit-spawning-guard-does-not-grow",
+      "origin": "wf10 NB2-TASK-STACKS-MAP-UNDER-A-SMALL-ADDRESS-SPACE r1",
+      "file": "compiler/nb2/emit/frame.ergo",
+      "decl": "stackGuard",
+      "from": "\t\te.Call(rtSym(c, \"ergo_stack_grow_trap\"))\n\t\te.Jump(again)\n",
+      "to": "\t\te.ArithImm(objfmt.ArithSub, stackOf(*e), 8)\n\t\te.Call(rtSym(c, \"ergo_stack_overflow\"))\n\t\te.Trap()\n",
+      "rule": "In a program that spawns, the prologue's slow path grows the task's stack in place and compares again (ergo_stack_grow_trap), as a goroutine's stack grows: a recursion of 30,000 or 120,000 levels on a task runs to its result from a 256 KiB writable top.",
+      "killers": [
+        "compiler/nb2/emit:law:taskStackSuite.TasksRecurseToMainsLimit"
+      ]
     }
   ]
 }

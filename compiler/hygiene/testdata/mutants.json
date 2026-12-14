@@ -550,6 +550,30 @@
       ]
     },
     {
+      "name": "hygiene-go-left-first-match-owns",
+      "origin": "wf10 GO-LEFT-LONGEST-GLOB-OWNS",
+      "file": "compiler/hygiene/go_left.ergo",
+      "decl": "goLeftOwners",
+      "from": "\t\t\tif row.Glob.Len() > best {",
+      "to": "\t\t\tif hits.Len() == 0 {",
+      "rule": "The longest matching glob owns a path, not the first matching row: choosing the first matching row lets a shorter row before a longer nested row own the longer row's files.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftNamesEveryTrackedFile"
+      ]
+    },
+    {
+      "name": "hygiene-go-left-shadowed-row-not-stale",
+      "origin": "wf10 GO-LEFT-LONGEST-GLOB-OWNS",
+      "file": "compiler/hygiene/go_left.ergo",
+      "decl": "GoLeftFindings",
+      "from": "\t\t\t\tif slices.Contains(goLeftOwners(rows, path), row.Glob) {",
+      "to": "\t\t\t\tif true {",
+      "rule": "A shadowed go-left row owns no tracked .go file and must be named stale: counting matches instead of owned files lets it stand.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftNamesEveryTrackedFile"
+      ]
+    },
+    {
       "name": "hygiene-go-left-frozen-first-folder-only",
       "origin": "wf10 HYGIENE-EVERY-TRACKED-GO-FILE-HAS-A-REASON-ROW",
       "file": "compiler/hygiene/go_left.ergo",

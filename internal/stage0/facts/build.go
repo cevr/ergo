@@ -95,6 +95,25 @@ type builder struct {
 // Build writes the fact tables of pkg from the checker's result, in one
 // walk of its files.
 func Build(pkg *check.Package, files []File) (*Table, Counts) {
+	return build(pkg, files, homesOf(pkg))
+}
+
+// BuildWithHomes is Build with extra homes for prelude objects, read from
+// a wider import closure than pkg's own (a whole program): the least
+// handle of each object wins. A package whose closure lacks the std
+// package that re-exports a prelude type it names still gives it the
+// spelling every package of the program uses.
+func BuildWithHomes(pkg *check.Package, files []File, homes map[check.Object]string) (*Table, Counts) {
+	local := homesOf(pkg)
+	for o, h := range homes {
+		if old, ok := local[o]; !ok || h < old {
+			local[o] = h
+		}
+	}
+	return build(pkg, files, local)
+}
+
+func build(pkg *check.Package, files []File, homes map[check.Object]string) (*Table, Counts) {
 	b := &builder{
 		t:         &Table{Path: pkg.Path},
 		pkg:       pkg,
@@ -109,7 +128,7 @@ func Build(pkg *check.Package, files []File) (*Table, Counts) {
 		ctxPos:    map[syntax.Expr]bool{},
 		exported:  map[*check.Package]map[string]check.Object{},
 		funcNames: map[*check.Package]map[string]int{},
-		homes:     homesOf(pkg),
+		homes:     homes,
 	}
 	for _, f := range files {
 		b.t.Files = append(b.t.Files, f.Name)

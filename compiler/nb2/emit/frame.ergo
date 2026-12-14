@@ -238,6 +238,11 @@ func exempt(p mir.Program, f mir.Func) bool {
 // use bytes below the sp it was called with: when sp - use is below
 // the running thread's stack limit (limitInto) the run ends with the stack-overflow
 // defect (ergo_stack_overflow), before any byte of the frame is written.
+// In a program that spawns (Ctx.steps) a task's stack grows in place, as
+// a goroutine's does: the slow path calls ergo_stack_grow_trap, which
+// keeps every register, doubles the fiber's writable stack and lowers
+// the limit (or ends the run with Go's stack overflow at its slot's low
+// end), and the compare runs again.
 // The limit's operand comes from limitInto alone. Scratch 0 and 1 hold
 // nothing at a routine's head.
 func stackGuard[E objfmt.Emitter](c mut Ctx, e mut E, use int) {
@@ -245,15 +250,24 @@ func stackGuard[E objfmt.Emitter](c mut Ctx, e mut E, use int) {
 		return
 	}
 	let ok = e.Label()
+	let again = if c.steps { e.Label() } else { ok }
+	if c.steps {
+		e.Place(again)
+	}
 	let t0 = scratch(*c, 0)
 	let t1 = scratch(*c, 1)
 	e.AddrOf(t0, stackOf(*e), -use)
 	limitInto(e, t1)
 	e.Compare(t0, t1)
 	e.JumpIf(objfmt.CondHs, ok)
-	e.ArithImm(objfmt.ArithSub, stackOf(*e), 8)
-	e.Call(rtSym(c, "ergo_stack_overflow"))
-	e.Trap()
+	if c.steps {
+		e.Call(rtSym(c, "ergo_stack_grow_trap"))
+		e.Jump(again)
+	} else {
+		e.ArithImm(objfmt.ArithSub, stackOf(*e), 8)
+		e.Call(rtSym(c, "ergo_stack_overflow"))
+		e.Trap()
+	}
 	e.Place(ok)
 }
 
