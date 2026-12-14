@@ -150,7 +150,7 @@
       "file": "std/fs/trees.ergo",
       "decl": "IsDir",
       "from": "\tinfo.Dir\n}",
-      "to": "\ttrue\n}",
+      "to": "\tif info.Dir { true } else { true }\n}",
       "rule": "IsDir is false at a file: only a directory is one.",
       "killers": [
         "std/fstest:law:IsDirOnlyForDirectories"
