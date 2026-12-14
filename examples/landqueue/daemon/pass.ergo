@@ -19,11 +19,6 @@ import time
 // pass waits for the store's lock.
 type Config { Intake intake.Config, Batch batch.Plan, Land land.Config, Wait duration }
 
-// Verifying is batch.Verify's providers as values, because batch.Verify
-// takes them so and a capability is not a value (a follow-up makes it
-// need them by context, and this goes).
-type Verifying { Git queue.Git, Lanes queue.Lanes, Runner queue.BoundedRunner, Read func(path string) string }
-
 // Report is a pass's end: the lines it printed, the facts it decided, in
 // order, and the store's snapshot after it.
 type Report { Lines []string, Facts []queue.Fact, Snapshot queue.Snapshot }
@@ -35,8 +30,8 @@ type Report { Lines []string, Facts []queue.Fact, Snapshot queue.Snapshot }
 // then EndBatch of the GREEN and RED heads, PlaceHold of the HELD ones
 // and AbortBatch of those it did not run, each UNIT line appended to
 // results.txt; (3) land.Land of the Verified heads. A head's unit is its
-// branch: units is keyed by branch.
-func Pass(c Config, heads []intake.Head, units Map[string, batch.UnitChecks], v Verifying) Report fails queue.StoreFailed needs queue.Git | queue.Ancestry | queue.Lanes | queue.Lock | queue.Store | queue.Remote | queue.MergeCheck | time.Clock {
+// branch: the batch plan's Units is keyed by branch.
+func Pass(c Config, heads []intake.Head, read own func(path string) string) Report fails queue.StoreFailed needs queue.Git | queue.Ancestry | queue.Lanes | queue.BoundedRunner | queue.Lock | queue.Store | queue.Remote | queue.MergeCheck | time.Clock {
 	let mut lines = []string{}
 	let mut facts = []queue.Fact{}
 	for o in intake.Admit(c.Intake, heads, c.Wait) {
@@ -51,7 +46,7 @@ func Pass(c Config, heads []intake.Head, units Map[string, batch.UnitChecks], v 
 			lines = lines.Append("INTAKE \(l.Head.Branch) \(l.Head.Commit) LATER: \(l.Why)")
 		}
 	}
-	let (batchLines, batchFacts) = try batchOf(c, heads, units, v)
+	let (batchLines, batchFacts) = try batchOf(c, heads, read)
 	lines = lines.Concat(batchLines)
 	facts = facts.Concat(batchFacts)
 	let before = try queue.Store.Load()
@@ -84,7 +79,7 @@ law OnePassLosesNoHeadAndRecordsWhatItDecided(trialHeld bool, held bool, red boo
 }
 
 // batchOf is the pass's batch of its InTrial heads: its lines and facts.
-func batchOf(c Config, heads []intake.Head, units Map[string, batch.UnitChecks], v Verifying) ([]string, []queue.Fact) fails queue.StoreFailed needs queue.Lock | queue.Store | queue.Remote | time.Clock {
+func batchOf(c Config, heads []intake.Head, read own func(path string) string) ([]string, []queue.Fact) fails queue.StoreFailed needs queue.Git | queue.Lanes | queue.BoundedRunner | queue.Lock | queue.Store | queue.Remote | time.Clock {
 	let s = try queue.Store.Load()
 	let mut taken = []batch.Head{}
 	let mut commits = []string{}
@@ -105,8 +100,8 @@ func batchOf(c Config, heads []intake.Head, units Map[string, batch.UnitChecks],
 	let started = stamped(queue.BatchStartedLine{Batch: n}, "")
 	let mut lines = []string{started}
 	let mut facts = try decide(c, queue.WriteDequeue, queue.StartBatch{Heads: commits}, []string{started})
-	let p = batch.Plan{..c.Batch, Name: "q\(n)", Base: base, Heads: taken, Units: units}
-	let report = batch.Verify(p, v.Git, v.Lanes, v.Runner, v.Read) catch {
+	let p = batch.Plan{..c.Batch, Name: "q\(n)", Base: base, Heads: taken}
+	let report = batch.Verify(p, read) catch {
 	case batch.NotRun as r:
 		let why = "BATCH q\(n) not run: " + r.Reason
 		lines = lines.Append(why)
@@ -266,13 +261,13 @@ func passOnce(trialHeld bool, held bool, red bool, checkFails bool) (Report, que
 	let units = Map[string, batch.UnitChecks]{"u0": batch.UnitChecks{Done: []string{"sh", "done-u0"}, Accept: []string{}}, "u1": batch.UnitChecks{Done: []string{"sh", "done-u1"}, Accept: []string{}}}
 	let c = Config{
 		Intake: intake.Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: "trial", Hold: if held { []string{"u0"} } else { []string{} }},
-		Batch:  batch.Plan{Name: "", Repo: "/hub", Base: "", Heads: []batch.Head{}, Units: Map[string, batch.UnitChecks]{}, Build: build, Shared: []batch.Step{}, Fixpoint: []string{}, Module: "m", Bounds: queue.Bounds{MemoryMaxBytes: 8589934592, NoSwap: true, Deadline: 1800s, Nice: 19, MaxProcs: 6, Slots: []int{15}, LogPath: ""}, Logs: "logs"},
+		Batch:  batch.Plan{Name: "", Repo: "/hub", Base: "", Heads: []batch.Head{}, Units: units, Build: build, Shared: []batch.Step{}, Fixpoint: []string{}, Module: "m", Bounds: queue.Bounds{MemoryMaxBytes: 8589934592, NoSwap: true, Deadline: 1800s, Nice: 19, MaxProcs: 6, Slots: []int{15}, LogPath: ""}, Logs: "logs"},
 		Land:   land.Config{Hub: "/hub", Remote: "origin", Lanes: "lq-land", LockWait: 0s},
 		Wait:   0s,
 	}
-	let v = Verifying{Git: g, Lanes: lanes, Runner: runner, Read: func(path string) string { "" }}
-	with context { queue.Git: g, queue.Ancestry: fixedBase{base: "b"}, queue.Lanes: lanes, queue.Lock: lock, queue.Store: store, queue.Remote: remote, queue.MergeCheck: check, time.Clock: time.NewManual(0) } {
-		let r = Pass(c, passHeads(), units, v) catch {
+	let read = func(path string) string { "" }
+	with context { queue.Git: g, queue.Ancestry: fixedBase{base: "b"}, queue.Lanes: lanes, queue.BoundedRunner: runner, queue.Lock: lock, queue.Store: store, queue.Remote: remote, queue.MergeCheck: check, time.Clock: time.NewManual(0) } {
+		let r = Pass(c, passHeads(), read) catch {
 		case queue.StoreFailed:
 			return (Report{Lines: []string{}, Facts: []queue.Fact{}, Snapshot: queue.Fresh()}, queue.Fresh(), false)
 		}
