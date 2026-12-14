@@ -999,6 +999,29 @@ func runTestDispatchIn(mem fstest.Memory, args []string) (int, string, string) {
 	(code, out.Text(), errs.Text())
 }
 
+// ARefinementsLawIsAnsweredByName: a refinement `type Count int where P`
+// declares the law CountWhere, and ergo test answers it under that name, as
+// stage 0 does: "ok law CountWhere (100 cases)" (the evaluator's tier mark
+// after it), exit 0.
+test ARefinementsLawIsAnsweredByName {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/pkg/p.ergo", "type Count int where 0 <= it && it <= 1000\n\ntest One {\n\tassert 1 == 1\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	let (code, out, _) = runTestDispatchIn(mem, []string{"test", "./pkg"})
+	assert strings.Contains("\n"+out, "\nok law CountWhere (100 cases)")
+	assert code == 0
+}
+
 // okVerdictNames is the name of each passing verdict line of out, the
 // "(evaluated)"/"(proved: ...)" suffix dropped.
 func okVerdictNames(out string) []string {
