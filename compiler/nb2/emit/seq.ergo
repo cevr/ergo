@@ -445,27 +445,40 @@ func emitSetIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 		// Pre-RC value semantics: copy into a fresh block so aliased views never see the write.
 		try emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)
 	} else {
-		// Post-RC uniqueness: write in place when unique, else clone and drop old slice ref.
-		try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: ins.D, Off: 0, Width: 8, Signed: false}}, NoResult)
-		let isUniq = e.Label()
-		e.CompareImm(c.regs.rets[0], 0)
-		e.JumpIf(objfmt.CondNe, isUniq)
-		let sp = stackOf(*e)
-		let t0 = scratch(*c, 0)
-		e.ArithImm(objfmt.ArithSub, sp, 16)
-		loadTo(*c, e, t0, ins.D, 0, 8, false)
-		e.Store(t0, sp, 0, 8)
-		try emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)
-		e.Load(c.regs.args[0], sp, 0, 8, false)
-		e.ArithImm(objfmt.ArithAdd, sp, 16)
-		if !et.Desc.Drop {
-			e.MoveImm(c.regs.args[1], uint64(0))
-			e.Call(rtSym(c, "ergo_rc_drop"))
+		if ins.K == 1 {
+			// Statically unique receiver (proved by rc.Insert): write in place with no
+			// runtime check or clone branch; in checked mode, trap if shared.
+			if c.checkUnique {
+				try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: ins.D, Off: 0, Width: 8, Signed: false}}, NoResult)
+				let isUniq = e.Label()
+				e.CompareImm(c.regs.rets[0], 0)
+				e.JumpIf(objfmt.CondNe, isUniq)
+				defect(c, e, "nb2: static-unique: OSetIndex receiver is shared")
+				e.Place(isUniq)
+			}
 		} else {
-			e.AddrSym(c.regs.args[1], elemDesc, uint64(0))
-			e.Call(rtSym(c, "ergo_rc_drop_elems"))
+			// Post-RC uniqueness: write in place when unique, else clone and drop old slice ref.
+			try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: ins.D, Off: 0, Width: 8, Signed: false}}, NoResult)
+			let isUniq = e.Label()
+			e.CompareImm(c.regs.rets[0], 0)
+			e.JumpIf(objfmt.CondNe, isUniq)
+			let sp = stackOf(*e)
+			let t0 = scratch(*c, 0)
+			e.ArithImm(objfmt.ArithSub, sp, 16)
+			loadTo(*c, e, t0, ins.D, 0, 8, false)
+			e.Store(t0, sp, 0, 8)
+			try emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)
+			e.Load(c.regs.args[0], sp, 0, 8, false)
+			e.ArithImm(objfmt.ArithAdd, sp, 16)
+			if !et.Desc.Drop {
+				e.MoveImm(c.regs.args[1], uint64(0))
+				e.Call(rtSym(c, "ergo_rc_drop"))
+			} else {
+				e.AddrSym(c.regs.args[1], elemDesc, uint64(0))
+				e.Call(rtSym(c, "ergo_rc_drop_elems"))
+			}
+			e.Place(isUniq)
 		}
-		e.Place(isUniq)
 	}
 	let ptr = c.regs.args[1]
 	let t = scratch(*c, 0)

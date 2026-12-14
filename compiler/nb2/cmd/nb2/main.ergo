@@ -704,6 +704,7 @@ func corpus(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes |
 	}
 	// A program the checker refuses is no row: it is reported, no route
 	// writes its output, and the command fails once every program is run.
+	let checkUnique = checkUniqueEnv()
 	let mut invalid = []string{}
 	let mut kept = []entry{}
 	for e in (if shards > 0 { shard(es, at, shards) } else { es }) {
@@ -734,7 +735,7 @@ func corpus(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes |
 		kept = kept.Append(e)
 		try write(dir+"/"+e.name+".nb2", observe(prog, e.result, cores)+"\n")
 		let _ = try native(dir+"/"+e.name+".native", prog, rt)
-		let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt)
+		let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt, checkUnique)
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 	}
 	if shards > 0 {
@@ -830,11 +831,30 @@ func native(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs 
 	true
 }
 
+// checkUniqueEnv reports whether ERGO_NB2_CHECK_UNIQUE is set (non-empty and
+// not "0"): checked mode verifies statically unique sites at runtime and traps
+// with "static-unique" if one is shared.
+func checkUniqueEnv() bool needs os.Process {
+	match os.Process.Getenv("ERGO_NB2_CHECK_UNIQUE") {
+	case option.Some as v:
+		v.Value != "" && v.Value != "0"
+	case option.None:
+		false
+	}
+}
+
 // nativeDefault writes prog's native executable (emit.Native: the counted
 // tier, no leak check) to out, or why emit refuses it to out.why; whether
 // it wrote the executable.
-func nativeDefault(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs fs.Writes {
-	let image = emit.Native(prog, rt) catch {
+func emitDefault(prog mir.Program, rt [][]byte, checkUnique bool) []byte fails emit.NotEmitted {
+	if checkUnique {
+		return try emit.LinkedRCChecked(rc.Insert(prog), rt, false, true)
+	}
+	try emit.Native(prog, rt)
+}
+
+func nativeDefault(out string, prog mir.Program, rt [][]byte, checkUnique bool) bool fails os.Exit needs fs.Writes {
+	let image = emitDefault(prog, rt, checkUnique) catch {
 	case emit.NotEmitted as n:
 		try drop(out)
 		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
@@ -848,17 +868,17 @@ func nativeDefault(out string, prog mir.Program, rt [][]byte) bool fails os.Exit
 	true
 }
 
-// nativeRC writes prog's counted executable (emit.LinkedRC(rc.Insert(prog),
-// rt, true)) to out, or why layout or emit refuses it to out.why; whether it
-// wrote the executable.
-func nativeRC(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs fs.Writes {
+// nativeRC writes prog's counted executable (emit.LinkedRCChecked(rc.Insert(prog),
+// rt, true, checkUnique)) to out, or why layout or emit refuses it to out.why;
+// whether it wrote the executable.
+func nativeRC(out string, prog mir.Program, rt [][]byte, checkUnique bool) bool fails os.Exit needs fs.Writes {
 	let bad = mir.ProgramLayoutErrs(prog)
 	if bad.Len() > 0 {
 		try drop(out)
 		try write(out+".why", "refused layout: "+bad[0]+"\n")
 		return false
 	}
-	let image = emit.LinkedRC(rc.Insert(prog), rt, true) catch {
+	let image = emit.LinkedRCChecked(rc.Insert(prog), rt, true, checkUnique) catch {
 	case emit.NotEmitted as n:
 		try drop(out)
 		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
@@ -875,7 +895,7 @@ func nativeRC(out string, prog mir.Program, rt [][]byte) bool fails os.Exit need
 // build writes the executable of the one-file program src (package
 // "prog") to out, lowered from its func main, or its Main when it has no
 // main.
-func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander {
+func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander | os.Process {
 	if args.Len() != 5 || args[0] != "-o" || args[2] != "-std" {
 		return usage()
 	}
@@ -891,7 +911,7 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Ex
 	case fromcheck.Refused as r:
 		return os.Exit{Code: 1, Message: "nb2: refused: " + r.Why}
 	}
-	if !try nativeDefault(out, prog, nativert.PrebuiltLinuxAmd64()) {
+	if !try nativeDefault(out, prog, nativert.PrebuiltLinuxAmd64(), checkUniqueEnv()) {
 		return os.Exit{Code: 1, Message: "nb2: counted native: emit refused it: see \(out).why"}
 	}
 }
@@ -1212,6 +1232,8 @@ func main() fails os.Exit needs os.Ambient {
 			match args[0] {
 			case "externs":
 				try externs(args[1:args.Len()])
+			case "unique-sites":
+				try uniqueSitesCmd(args[1:args.Len()])
 			case _:
 				return usage()
 			}

@@ -204,6 +204,8 @@ judge() {
 		set -e
 		if grep -q 'rc: live blocks at exit' "$d/stderr"; then
 			outcome rcnative leak "$(head -n 1 "$d/stderr")"
+		elif grep -q 'static-unique' "$d/stderr"; then
+			outcome rcnative crash "$(grep 'static-unique' "$d/stderr" | head -n 1)"
 		elif [ "$status" -gt 128 ]; then
 			outcome rcnative crash "exit $status"
 		else
