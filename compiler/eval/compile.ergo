@@ -1139,7 +1139,7 @@ func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uin
 			case option.None:
 				// An extern the evaluator has no native for: a call is a
 				// defect naming it, never a zero result.
-				let msg = "the evaluator has no native for extern " + ctx.PkgPath + "." + fnMeta.Name
+				let msg = NoNativeExternDefectPrefix() + ctx.PkgPath + "." + fnMeta.Name
 				let mIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, msg))
 				EmitOp(prog, OpConst, uint8(0), mIdx, uint32(0), uint32(0), uint32(f), dc)
 				EmitOp(prog, OpDie, uint8(0), uint32(0), uint32(0), uint32(0), uint32(f), dc)
