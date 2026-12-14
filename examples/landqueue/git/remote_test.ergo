@@ -1,0 +1,35 @@
+// The remote's test wiring: a bare remote and its clone in the case's
+// folder, on which queue.Remote's law runs.
+
+import exec
+import landqueue/queue
+import os
+
+// onBare is queue.Remote on a bare remote rr.git in the case's folder,
+// with one commit on main pushed from rc, whose remote origin it is: a
+// remote name a law draws is read as origin, so queue.Remote's law runs
+// on a real push.
+let onBare = context needs os.TestAmbient { queue.Remote: bareOf(hostRun()) }
+
+// onClone is queue.Remote run in the clone rc of onBare: a remote name a
+// law draws is no remote of rc, so its law sees git's failure as
+// GitFailed and moves nothing.
+let onClone = context needs os.TestAmbient { queue.Remote: bareOf(hostRun()).r }
+
+// bare is a Remote that reads every remote name as path.
+type bare { r Remote, path string } implements queue.Remote
+
+func Main(b bare, remote string) string fails queue.GitFailed { try b.r.Main(b.path) }
+
+func Push(b bare, remote string, old string, new string) fails queue.PushRefused | queue.GitFailed { try b.r.Push(b.path, old, new) }
+
+func bareOf(run exec.Host) bare {
+	let g = New(run, "work", "lq", "lq@example.invalid")
+	with context { exec.Runner: run } {
+		let _ = scratch("[ -d rr.git ] || { git init -q --bare -b main rr.git && git init -q -b main rc && cd rc && $C commit -q --allow-empty -m a && git remote add origin ../rr.git && git push -q origin HEAD:refs/heads/main; }\n") catch {
+		case exec.NotFound | exec.Denied | exec.Failed:
+			[]string{}
+		}
+	}
+	bare{r: NewRemote(g, "rc"), path: "origin"}
+}

@@ -19,10 +19,6 @@ func NewRemote(g Git, hub string, start string) Remote {
 	Remote{w: g.w, hub: hub, start: start, refusing: sync.NewRef("")}
 }
 
-// overRemote is a remote of a chain whose every remote's main is c0:
-// queue.Remote's law runs on it.
-let overRemote = context { queue.Remote: NewRemote(NewGit(chain(2), Map[string, string]{}), "hub", "c0") }
-
 // RefusePushes makes every push from main fail GitFailed with why.
 func RefusePushes(r Remote, why string) { r.refusing.Set(why) }
 
@@ -77,10 +73,6 @@ type ScriptedCheck { w sync.Ref[world], failed Map[string, []string], others []s
 func NewCheck(g Git, failed Map[string, []string], others []string) ScriptedCheck {
 	ScriptedCheck{w: g.w, failed: failed, others: others, ran: sync.NewRef([]Checked{})}
 }
-
-// overCheck is a check of a chain's workspaces whose every line passes:
-// queue.MergeCheck's law runs on it.
-let overCheck = context { queue.MergeCheck: NewCheck(NewGit(chain(2), Map[string, string]{}), Map[string, []string]{}, []string{}) }
 
 // Check is the candidate's end in lane.
 func Check(c ScriptedCheck, lane string, candidate string) queue.CheckEnd {
