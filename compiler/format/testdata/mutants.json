@@ -615,6 +615,24 @@
       "to": "\t\tL:            NewLayout(),\n",
       "rule": "PrintParsed pre-sizes Layout from source length via NewLayoutFor so layout allocation count stays constant across small sizes.",
       "killers": ["compiler/format:law:printParsedAllocs.PrintParsedPresizesLayout"]
+    },
+    {
+      "name": "sh-trailing-comment-unaligned",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/comments.ergo",
+      "from": "\t\tp.emit(slash)\n\t\tp.L.sep()\n",
+      "to": "\t\tp.emit(slash)\n\t\tp.L.put(\" \")\n",
+      "rule": "A comment that ends a line is a cell of its own, aligned with the trailing comments of its neighbours.",
+      "killers": ["compiler/format:law:TrailingCommentsAlign"]
+    },
+    {
+      "name": "sh-clause-comment-joins-next",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/comments.ergo",
+      "from": "p.ln(slash)-p.LastEndLine >= 2 {",
+      "to": "p.ln(slash)-p.LastEndLine >= 3 {",
+      "rule": "A comment after a clause's last statement belongs to the next clause when a blank line separates it from the statement.",
+      "killers": ["compiler/format:law:ClauseCommentGapKept"]
     }
   ]
 }
