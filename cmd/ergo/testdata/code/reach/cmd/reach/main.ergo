@@ -1,3 +1,4 @@
+import io
 import reachfix/memory
 import reachfix/store
 
@@ -20,13 +21,13 @@ func lookupAny(key string) string fails store.Closed needs store.Store {
 	}
 }
 
-func main() needs Console {
+func main() needs io.Console {
 	with memory.Serving {
-		Console.Println(lookup("a") catch {
+		io.Console.Println(lookup("a") catch {
 		case _:
 			"missing"
 		})
-		Console.Println(lookupAny("c") catch {
+		io.Console.Println(lookupAny("c") catch {
 		case _:
 			"closed"
 		})

@@ -1,0 +1,447 @@
+// This file is the Ergo twin of internal/residue/row_residue.go
+// (RowResidue, over the generic residue run in allowlist.go), which
+// stays the reference until hygiene_cmd.ergo wires
+// RowResidueFindings: a tracked line outside history that writes a
+// capability row with commas (`needs A, B` or `provides A, B`) is
+// prose that only reads like a row, an old-syntax input, or the
+// record of the change, and testdata/row-residue.txt names it with
+// its reason.
+//
+// std/regex exposes no string matcher, so Go's rowResidueWord
+// pattern is matched by hand over each line, exactly as Go's regexp
+// matches it: a word-bounded needs or provides, spaces, an optional
+// \(, spaces, a dotted identifier, spaces, a comma, spaces and one
+// identifier-start byte. Matches are leftmost and non-overlapping.
+// A match inside a function type's parameter list is no residue
+// (Go's rowInParameterList): `func(` before the match and a
+// parameter declaration after the comma.
+
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// rowResidueRow is one `path<TAB>excerpt` row of the allowlist, in
+// file order.
+type rowResidueRow {
+	path    string,
+	excerpt string,
+}
+
+// rowResidueSpan is a match's byte span in one line.
+type rowResidueSpan {
+	start int,
+	end   int,
+}
+
+// rowResidueMatch is one non-exempt match: its one-based line, the
+// line text and the match span in it.
+type rowResidueMatch {
+	line  int,
+	text  string,
+	start int,
+	end   int,
+}
+
+// rowResidueAllow is a parsed allowlist text: the excerpts by path,
+// the rows in file order, the skipped history prefixes and the
+// problems Go's read names, in line order.
+type rowResidueAllow {
+	byPath   Map[string, []string],
+	order    []rowResidueRow,
+	skipped  []string,
+	problems []string,
+}
+
+// RowResidueFindings is the Ergo twin of RowResidue's judgment: files
+// are (path, text) pairs judged in the order given. A file is not
+// read when it is empty-named, is the allowlist itself, sits under a
+// skipped history prefix, or holds a NUL in its first 8000 bytes
+// (binary, as Go's lines holds). A line holding needs or provides is
+// matched; a match a function type's parameter list owns is skipped.
+// A `*` row covers a file that holds a literal's line (a match, or
+// a literal line Go's empty-line rule counts); otherwise a match is
+// covered when an excerpt of its file occurs in its line containing
+// the match. Uncovered matches are named in Go's words, then every
+// allowlist row that covers no match, in file order. Malformed
+// allowlist rows and a missing history list are named first, in
+// Go's read words; the rows that parse still judge.
+func RowResidueFindings(files [](string, string), allowText string, allowPath string) []string {
+	let allow = rowResidueParse(allowPath, allowText)
+	let mut out = allow.problems
+	let mut used = Map[string, bool]{}
+	for i in 0..files.Len() {
+		let (path, text) = files[i]
+		if path == "" || path == allowPath || path == "internal/residue/"+allowPath {
+			continue
+		}
+		if rowResiduePrefixSkips(path, allow.skipped) {
+			continue
+		}
+		if rowResidueBinary(text) {
+			continue
+		}
+		let mut matches = []rowResidueMatch{}
+		let mut candidate = false
+		for n, line in strings.Split(text, "\n") {
+			if !strings.Contains(line, "needs") && !strings.Contains(line, "provides") {
+				continue
+			}
+			candidate = true
+			for span in rowResidueSpans(line) {
+				if !rowResidueExempt(line, span.start, span.end) {
+					matches = matches.Append(rowResidueMatch{line: n + 1, text: line, start: span.start, end: span.end})
+				}
+			}
+		}
+		let mut excerpts = []string{}
+		match allow.byPath.Get(path) {
+		case option.Some{Value: v}:
+			excerpts = v
+		case option.None:
+		}
+		if (matches.Len() > 0 || candidate) && rowResidueHasStar(excerpts) {
+			used[path+"\t*"] = true
+			continue
+		}
+		for m in matches {
+			let mut covered = false
+			for excerpt in excerpts {
+				if rowResidueCovers(m.text, excerpt, m.start, m.end) {
+					used[path+"\t"+excerpt] = true
+					covered = true
+				}
+			}
+			if !covered {
+				out = out.Append("\(path):\(m.line): \(strconv.Quote(m.text[m.start:m.end])) is not covered by a row of \(allowPath); write the row with |: needs A | B, or add the prose to the allowlist with its reason")
+			}
+		}
+	}
+	for row in allow.order {
+		if used.Get(row.path+"\t"+row.excerpt) == option.None {
+			out = out.Append("the row \(strconv.Quote(row.path + "\t" + row.excerpt)) covers no match; remove it")
+		}
+	}
+	out
+}
+
+// rowResidueParse reads an allowlist text as Go's read does: an
+// empty row and a comment row are skipped; a !prefix row names a
+// skipped history prefix (non-empty, no tab or space); any other row
+// is path<TAB>excerpt with a match, or path<TAB>*; a repeated row is
+// named. A text with no !prefix row is named at the end.
+func rowResidueParse(allowPath string, allowText string) rowResidueAllow {
+	let mut byPath = Map[string, []string]{}
+	let mut order = []rowResidueRow{}
+	let mut skipped = []string{}
+	let mut problems = []string{}
+	let mut seen = Map[string, bool]{}
+	for i, line in strings.Split(allowText, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "!") {
+			let prefix = line[1:]
+			if prefix == "" || strings.IndexAny(prefix, "\t ") >= 0 {
+				problems = problems.Append("\(allowPath):\(i + 1): want !prefix: \(strconv.Quote(line))")
+			} else {
+				skipped = skipped.Append(prefix)
+			}
+			continue
+		}
+		match strings.Cut(line, "\t") {
+		case option.None:
+			problems = problems.Append("\(allowPath):\(i + 1): want path<TAB>excerpt with a match, or path<TAB>*: \(strconv.Quote(line))")
+		case option.Some{Value: h}:
+			if h.After == "" || h.After != "*" && !rowResidueAnyMatch(h.After) {
+				problems = problems.Append("\(allowPath):\(i + 1): want path<TAB>excerpt with a match, or path<TAB>*: \(strconv.Quote(line))")
+			} else if seen.Get(h.Before+"\t"+h.After) != option.None {
+				problems = problems.Append("\(allowPath):\(i + 1): duplicate row \(strconv.Quote(line))")
+			} else {
+				seen[h.Before+"\t"+h.After] = true
+				order = order.Append(rowResidueRow{path: h.Before, excerpt: h.After})
+				match byPath.Get(h.Before) {
+				case option.Some{Value: v}:
+					byPath[h.Before] = v.Append(h.After)
+				case option.None:
+					byPath[h.Before] = []string{h.After}
+				}
+			}
+		}
+	}
+	if skipped.Len() == 0 {
+		problems = problems.Append("\(allowPath): no !prefix line; the history list is missing")
+	}
+	rowResidueAllow{byPath: byPath, order: order, skipped: skipped, problems: problems}
+}
+
+// rowResiduePrefixSkips reports whether path sits under one of the
+// skipped history prefixes.
+func rowResiduePrefixSkips(path string, skipped []string) bool {
+	for prefix in skipped {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	false
+}
+
+// rowResidueBinary reports whether text holds a NUL in its first
+// 8000 bytes: Go's lines reads no such file.
+func rowResidueBinary(text string) bool {
+	let n = if text.Len() < 8000 { text.Len() } else { 8000 }
+	for i in 0..n {
+		if text[i] == byte(0) {
+			return true
+		}
+	}
+	false
+}
+
+// rowResidueHasStar reports whether excerpts hold the whole-file *.
+func rowResidueHasStar(excerpts []string) bool {
+	for excerpt in excerpts {
+		if excerpt == "*" {
+			return true
+		}
+	}
+	false
+}
+
+// rowResidueCovers reports whether an occurrence of excerpt in text
+// contains the span [start:end], as Go's residueCovers does.
+func rowResidueCovers(text string, excerpt string, start int, end int) bool {
+	let mut from = 0
+	for from <= text.Len() {
+		let at = strings.Index(text[from:], excerpt)
+		if at < 0 {
+			return false
+		}
+		let occ = from + at
+		if occ <= start && end <= occ+excerpt.Len() {
+			return true
+		}
+		from = occ + 1
+	}
+	false
+}
+
+// rowResidueAnyMatch reports whether text holds a rowResidueWord
+// match anywhere, with no parameter-list exemption: the check Go's
+// read makes of an excerpt.
+func rowResidueAnyMatch(text string) bool {
+	for i in 0..text.Len() {
+		if rowResidueMatchAt(text, i) > i {
+			return true
+		}
+	}
+	false
+}
+
+// rowResidueSpans is every rowResidueWord match in line, leftmost
+// and non-overlapping, as Go's FindAllStringIndex gives them.
+func rowResidueSpans(line string) []rowResidueSpan {
+	let mut out = []rowResidueSpan{}
+	let mut i = 0
+	for i < line.Len() {
+		let end = rowResidueMatchAt(line, i)
+		if end > i {
+			out = out.Append(rowResidueSpan{start: i, end: end})
+			i = end
+		} else {
+			i = i + 1
+		}
+	}
+	out
+}
+
+// rowResidueExempt reports whether the match [start:end] in line is
+// a function type's row ending at its parameter list's comma
+// (Go's rowInParameterList): func( stands before the match and a
+// parameter declaration follows the comma.
+func rowResidueExempt(line string, start int, end int) bool {
+	strings.Contains(line[0:start], "func(") && rowResidueParamFollows(line, end-1)
+}
+
+// rowResidueParamFollows reports whether text at at opens a
+// parameter declaration (Go's rowParameter anchored there): a name,
+// spaces, an optional own, mut or lent mode with spaces, and a type
+// starting byte.
+func rowResidueParamFollows(text string, at int) bool {
+	let n = text.Len()
+	if at >= n || !rowResidueIsIdentStart(text[at]) {
+		return false
+	}
+	let mut j = at + 1
+	for j < n && isWordByte(text[j]) {
+		j = j + 1
+	}
+	let spaceStart = j
+	for j < n && isSpaceByte(text[j]) {
+		j = j + 1
+	}
+	if j == spaceStart {
+		return false
+	}
+	for mode in []string{"own", "mut", "lent"} {
+		if strings.HasPrefix(text[j:], mode) {
+			let mut k = j + mode.Len()
+			let modeSpace = k
+			for k < n && isSpaceByte(text[k]) {
+				k = k + 1
+			}
+			if k > modeSpace && k < n && rowResidueIsTypeStart(text[k]) {
+				return true
+			}
+		}
+	}
+	j < n && rowResidueIsTypeStart(text[j])
+}
+
+// rowResidueMatchAt is the end of Go's rowResidueWord match starting
+// at i in line, or -1 when none starts there: a word-bounded needs
+// or provides, one or more spaces, an optional (, spaces, an
+// identifier of letters, digits, _ and ., spaces, a comma, spaces
+// and one identifier-start byte (the [A-Za-z_] class). Spaces
+// are Go's [[:space:]] bytes.
+func rowResidueMatchAt(line string, i int) int {
+	let n = line.Len()
+	if i > 0 && isWordByte(line[i-1]) {
+		return -1
+	}
+	let mut j = -1
+	if strings.HasPrefix(line[i:], "needs") {
+		j = i + 5
+	} else if strings.HasPrefix(line[i:], "provides") {
+		j = i + 8
+	} else {
+		return -1
+	}
+	let spaceStart = j
+	for j < n && isSpaceByte(line[j]) {
+		j = j + 1
+	}
+	if j == spaceStart {
+		return -1
+	}
+	if j < n && line[j] == byte(40) {
+		j = j + 1
+	}
+	for j < n && isSpaceByte(line[j]) {
+		j = j + 1
+	}
+	if j >= n || !rowResidueIsIdentStart(line[j]) {
+		return -1
+	}
+	j = j + 1
+	for j < n && (isWordByte(line[j]) || line[j] == byte(46)) {
+		j = j + 1
+	}
+	for j < n && isSpaceByte(line[j]) {
+		j = j + 1
+	}
+	if j >= n || line[j] != byte(44) {
+		return -1
+	}
+	j = j + 1
+	for j < n && isSpaceByte(line[j]) {
+		j = j + 1
+	}
+	if j >= n || !rowResidueIsIdentStart(line[j]) {
+		return -1
+	}
+	j + 1
+}
+
+// rowResidueIsIdentStart reports whether b is [A-Za-z_].
+func rowResidueIsIdentStart(b byte) bool {
+	(b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || b == '_'
+}
+
+// rowResidueIsTypeStart reports whether b opens a parameter type in
+// Go's rowParameter: [A-Za-z_[*(].
+func rowResidueIsTypeStart(b byte) bool {
+	rowResidueIsIdentStart(b) || b == byte(91) || b == byte(42) || b == byte(40)
+}
+
+// rowResidueSeededCase plants one drawn file -- a clean pipe row, a
+// function type's exempt parameter comma, an uncovered comma row, a
+// covered comma row, a stale allowlist row or an uncovered provides
+// row -- and returns its path, its text, the allowlist text and the
+// findings the planting itself knows.
+func rowResidueSeededCase(seed uint64) (string, string, string, []string) {
+	let r = rand.Seeded(seed)
+	let kind = r.IntN(6)
+	let k = r.IntN(1000)
+	let a = "Cap\(k)"
+	let b = "Other\(k)"
+	let path = "docs/planted.md"
+	let allowPath = "testdata/row-residue.txt"
+	let fix = "write the row with |: needs A | B, or add the prose to the allowlist with its reason"
+	if kind == 0 {
+		(path, "the row reads needs \(a) | \(b) here\n", "!docs/old/\n", []string{})
+	} else if kind == 1 {
+		("x/planted.ergo", "func(f func() needs \(a), limit\(k) int) bool\n", "!docs/old/\n", []string{})
+	} else if kind == 2 {
+		(path, "it needs \(a), \(b) here\n", "!docs/old/\n", []string{"\(path):1: \(strconv.Quote("needs " + a + ", " + b[0:1])) is not covered by a row of \(allowPath); \(fix)"})
+	} else if kind == 3 {
+		(path, "it needs \(a), \(b) here\n", "!docs/old/\n\(path)\tneeds \(a), \(b)\n", []string{})
+	} else if kind == 4 {
+		(path, "needs \(a) | \(b)\n", "!docs/old/\n\(path)\tneeds \(a), \(b)\n", []string{"the row \(strconv.Quote(path + "\tneeds " + a + ", " + b)) covers no match; remove it"})
+	} else {
+		(path, "it provides \(a), \(b) here\n", "!docs/old/\n", []string{"\(path):1: \(strconv.Quote("provides " + a + ", " + b[0:1])) is not covered by a row of \(allowPath); \(fix)"})
+	}
+}
+
+// RowResidueLaw: a pipe row is clean, a function type's parameter
+// comma is exempt, an uncovered comma row is flagged in Go's words
+// at its span, a covered or star-covered row is silent, a skipped
+// history file and the allowlist itself are not read, near misses
+// are no row, a row whose following parameter is no declaration is
+// flagged, a stale row is named, and malformed allowlist rows are
+// named in Go's read words. The seeded rows plant one drawn case of
+// each kind. These rows kill the mutant the ledger names: dropping
+// the parameter-list exemption flags the exempt case.
+law RowResidueLaw(seed uint64) {
+	let allowPath = "testdata/row-residue.txt"
+	let fix = "write the row with |: needs A | B, or add the prose to the allowlist with its reason"
+	let cleanText = "!docs/old/\n"
+	let pipeOK = slices.Equal(RowResidueFindings([](string, string){("docs/a.md", "needs A | B\n")}, cleanText, allowPath), []string{})
+	let exemptOK = slices.Equal(RowResidueFindings([](string, string){("x/a.ergo", "func(f func() needs R, limit int) bool\n")}, cleanText, allowPath), []string{})
+	let exemptModeOK = slices.Equal(RowResidueFindings([](string, string){("x/a.ergo", "func(f func() needs R, limit mut int)\n")}, cleanText, allowPath), []string{})
+	let flaggedWant = []string{"docs/a.md:1: \"needs A, B\" is not covered by a row of \(allowPath); \(fix)"}
+	let flaggedOK = slices.Equal(RowResidueFindings([](string, string){("docs/a.md", "it needs A, B here\n")}, cleanText, allowPath), flaggedWant)
+	let noFuncWant = []string{"x/a.ergo:1: \"needs R, l\" is not covered by a row of \(allowPath); \(fix)"}
+	let noFuncOK = slices.Equal(RowResidueFindings([](string, string){("x/a.ergo", "x needs R, limit int\n")}, cleanText, allowPath), noFuncWant)
+	let bareParamOK = slices.Equal(RowResidueFindings([](string, string){("x/a.ergo", "func() needs R, limit\n")}, cleanText, allowPath), noFuncWant)
+	let parenWant = []string{"p.ergo:1: \"provides (Alpha, B\" is not covered by a row of \(allowPath); \(fix)"}
+	let parenOK = slices.Equal(RowResidueFindings([](string, string){("p.ergo", "it provides (Alpha, Beta) now\n")}, cleanText, allowPath), parenWant)
+	let coveredAllow = "!docs/old/\ndocs/a.md\tneeds A, B\n"
+	let coveredOK = slices.Equal(RowResidueFindings([](string, string){("docs/a.md", "it needs A, B here\n")}, coveredAllow, allowPath), []string{})
+	let starAllow = "!docs/old/\na.sketch\t*\n"
+	let starOK = slices.Equal(RowResidueFindings([](string, string){("a.sketch", "needs A, B\n")}, starAllow, allowPath), []string{})
+	let starCandidateOK = slices.Equal(RowResidueFindings([](string, string){("a.sketch", "needs A | B\n")}, starAllow, allowPath), []string{})
+	let starStaleWant = []string{"the row \"a.sketch\\t*\" covers no match; remove it"}
+	let starStaleOK = slices.Equal(RowResidueFindings([](string, string){("a.sketch", "hello\n")}, starAllow, allowPath), starStaleWant)
+	let staleWant = []string{"the row \"docs/a.md\\tneeds A, B\" covers no match; remove it"}
+	let staleOK = slices.Equal(RowResidueFindings([](string, string){("docs/a.md", "needs A | B\n")}, coveredAllow, allowPath), staleWant)
+	let skippedOK = slices.Equal(RowResidueFindings([](string, string){("docs/old/x.md", "needs A, B\n")}, cleanText, allowPath), []string{})
+	let selfOK = slices.Equal(RowResidueFindings([](string, string){("internal/residue/testdata/row-residue.txt", "needs A, B\n")}, cleanText, allowPath), []string{})
+	let nearOK = slices.Equal(RowResidueFindings([](string, string){("docs/a.md", "aneeds A, B\nneedsA, B\nneeds A|B\n")}, cleanText, allowPath), []string{})
+	let badAllow = "# note\nbadrow\ndocs/a.md\t\n!bad prefix\ndocs/a.md\tneedsmore\n"
+	let badWant = []string{
+		"\(allowPath):2: want path<TAB>excerpt with a match, or path<TAB>*: \"badrow\"",
+		"\(allowPath):3: want path<TAB>excerpt with a match, or path<TAB>*: \"docs/a.md\\t\"",
+		"\(allowPath):4: want !prefix: \"!bad prefix\"",
+		"\(allowPath):5: want path<TAB>excerpt with a match, or path<TAB>*: \"docs/a.md\\tneedsmore\"",
+		"\(allowPath): no !prefix line; the history list is missing",
+	}
+	let badOK = slices.Equal(RowResidueFindings([](string, string){}, badAllow, allowPath), badWant)
+	let dupAllow = "!docs/old/\ndocs/a.md\tneeds A, B\ndocs/a.md\tneeds A, B\n"
+	let dupWant = []string{"\(allowPath):3: duplicate row \"docs/a.md\\tneeds A, B\"", "the row \"docs/a.md\\tneeds A, B\" covers no match; remove it"}
+	let dupOK = slices.Equal(RowResidueFindings([](string, string){}, dupAllow, allowPath), dupWant)
+	let (seedPath, seedText, seedAllow, seedWant) = rowResidueSeededCase(seed)
+	let seededOK = slices.Equal(RowResidueFindings([](string, string){(seedPath, seedText)}, seedAllow, allowPath), seedWant)
+	pipeOK && exemptOK && exemptModeOK && flaggedOK && noFuncOK && bareParamOK && parenOK && coveredOK && starOK && starCandidateOK && starStaleOK && staleOK && skippedOK && selfOK && nearOK && badOK && dupOK && seededOK
+}

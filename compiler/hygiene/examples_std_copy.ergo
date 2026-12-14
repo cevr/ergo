@@ -1,0 +1,451 @@
+// One file per rule (see allow.ergo): this file is the Ergo twin of
+// internal/residue's ExamplesKeepNoStdCopy (examples_std_copy.go): a
+// local helper an example kept from before std held it is a copy of a
+// std function. The Go rule stays the reference and keeps judging the
+// tree at "ergo verify hygiene": CheckRepoHygiene
+// (compiler/cmd/ergo/hygiene_cmd.ergo) still calls the Go residue rule,
+// so nothing calls StdCopyFindings yet and the Go twin cannot be
+// deleted in this unit.
+//
+// The rule: no example declares a helper that is a copy of a std
+// function: a top-level func of the name without, indexOf or
+// sortedKeys whose body has the std-duplicate loop shape. A helper of
+// one of those names with another body is the example's own and is not
+// read. The Go rule reads the body by hand (its declaration and shape
+// patterns over the file text), and so does this twin: std has no
+// regexp matcher, and the shapes are exact transcriptions of the three
+// patterns of stdCopies in examples_std_copy.go.
+
+import rand
+import slices
+import strconv
+import strings
+
+// StdCopyFindings reports one line per std copy in files, in file and
+// declaration order, in the Go rule's words:
+// "<path>: func <name> copies std; use <std>". files are (path,
+// source) pairs; only a .ergo file under examples/ is judged, as the
+// Go rule walks examples/ for .ergo files.
+func StdCopyFindings(files [](string, string)) []string {
+	let mut findings = []string{}
+	for i in 0..files.Len() {
+		let (path, src) = files[i]
+		if !strings.HasPrefix(path, "examples/") || !strings.HasSuffix(path, ".ergo") {
+			continue
+		}
+		let decls = stdCopyDecls(src)
+		for j in 0..decls.Len() {
+			let (name, body) = decls[j]
+			let std = stdCopyStdFor(name, body)
+			if std != "" {
+				findings = findings.Append("\(path): func \(name) copies std; use \(std)")
+			}
+		}
+	}
+	findings
+}
+
+// stdCopyStdFor is the std function a declaration copies, or "" when
+// the declaration is no copy: its name is without, indexOf or
+// sortedKeys and its body has that row's shape.
+func stdCopyStdFor(name string, body string) string {
+	if name == "without" && stdCopyWithoutShape(body) {
+		return "slices.Filter, or slices.Delete for an index"
+	}
+	if name == "indexOf" && stdCopyIndexOfShape(body) {
+		return "slices.Index or slices.IndexFunc"
+	}
+	if name == "sortedKeys" && stdCopySortedKeysShape(body) {
+		return "slices.Sorted(maps.Keys(m))"
+	}
+	""
+}
+
+// stdCopyDecls reads the top-level func declarations of src as the Go
+// rule's declaration pattern reads them: a "func" at the start of a
+// line, an optional receiver, the name, optional type parameters, a
+// parameter list and an opening brace ending the line; the body is the
+// lines up to the closing brace of its own line. Each declaration is
+// one (name, body) pair, in source order.
+func stdCopyDecls(src string) [](string, string) {
+	let lines = strings.Split(src, "\n")
+	let mut out = [](string, string){}
+	let mut i = 0
+	for i < lines.Len() {
+		let (name, ok) = stdCopyDeclName(lines[i])
+		if !ok {
+			i += 1
+			continue
+		}
+		let mut j = i + 1
+		for j < lines.Len() && lines[j] != "}" {
+			j += 1
+		}
+		if j >= lines.Len() {
+			break
+		}
+		out = out.Append((name, strings.Join(lines[i+1:j], "\n")))
+		i = j + 1
+	}
+	out
+}
+
+// stdCopyDeclName reads the name of one declaration line, or ("",
+// false) when the line opens no top-level func declaration: "func ",
+// an optional "(<word> ...) " receiver, a word name, optional
+// "[...]" type parameters, "(" and a line ending in "{".
+func stdCopyDeclName(line string) (string, bool) {
+	if !strings.HasPrefix(line, "func ") {
+		return ("", false)
+	}
+	let mut i = 5
+	if i < line.Len() && line[i] == '(' {
+		let close = strings.Index(line[i:], ")")
+		if close < 0 {
+			return ("", false)
+		}
+		let recv = line[i+1 : i+close]
+		let (wend, wok) = stdCopyWord(recv, 0)
+		if !wok || wend >= recv.Len() || recv[wend] != byte(32) {
+			return ("", false)
+		}
+		i += close + 1
+		if i >= line.Len() || line[i] != byte(32) {
+			return ("", false)
+		}
+		i += 1
+	}
+	let (wend, wok) = stdCopyWord(line, i)
+	if !wok {
+		return ("", false)
+	}
+	let name = line[i:wend]
+	i = wend
+	if i < line.Len() && line[i] == '[' {
+		let close = strings.Index(line[i:], "]")
+		if close < 0 {
+			return ("", false)
+		}
+		i += close + 1
+	}
+	if i >= line.Len() || line[i] != '(' || !strings.HasSuffix(line, "{") {
+		return ("", false)
+	}
+	(name, true)
+}
+
+// stdCopyWithoutShape reports whether body is the without shape: a
+// for loop appending each element that differs from a dropped value,
+// then the accumulated word, and nothing else.
+func stdCopyWithoutShape(body string) bool {
+	let (i1, ok1) = stdCopyExpect(body, stdCopySkipWS(body, 0), "for ")
+	if !ok1 {
+		return false
+	}
+	let (i2, ok2) = stdCopyToBrace(body, i1)
+	if !ok2 {
+		return false
+	}
+	let (i3, ok3) = stdCopyExpect(body, stdCopySkipWS(body, i2), "if ")
+	if !ok3 {
+		return false
+	}
+	let (i4, ok4) = stdCopyCondBrace(body, i3, "!= ")
+	if !ok4 {
+		return false
+	}
+	let (i5, ok5) = stdCopyAppendAssign(body, i4)
+	if !ok5 {
+		return false
+	}
+	let (i6, ok6) = stdCopyExpect(body, stdCopySkipWS(body, i5), "}")
+	if !ok6 {
+		return false
+	}
+	let (i7, ok7) = stdCopyExpect(body, stdCopySkipWS(body, i6), "}")
+	if !ok7 {
+		return false
+	}
+	let (i8, ok8) = stdCopyWord(body, stdCopySkipWS(body, i7))
+	ok8 && stdCopySkipWS(body, i8) == body.Len()
+}
+
+// stdCopyIndexOfShape reports whether body is the indexOf shape: a
+// for loop over index and value returning the index of the sought
+// value, then -1, and nothing else.
+func stdCopyIndexOfShape(body string) bool {
+	let (i1, ok1) = stdCopyExpect(body, stdCopySkipWS(body, 0), "for ")
+	if !ok1 {
+		return false
+	}
+	let (i2, ok2) = stdCopyWord(body, i1)
+	if !ok2 {
+		return false
+	}
+	let (i3, ok3) = stdCopyExpect(body, i2, ", ")
+	if !ok3 {
+		return false
+	}
+	let (i4, ok4) = stdCopyWord(body, i3)
+	if !ok4 {
+		return false
+	}
+	let (i5, ok5) = stdCopyExpect(body, i4, " in ")
+	if !ok5 {
+		return false
+	}
+	let (i6, ok6) = stdCopyToBrace(body, i5)
+	if !ok6 {
+		return false
+	}
+	let (i7, ok7) = stdCopyExpect(body, stdCopySkipWS(body, i6), "if ")
+	if !ok7 {
+		return false
+	}
+	let (i8, ok8) = stdCopyCondBrace(body, i7, "== ")
+	if !ok8 {
+		return false
+	}
+	let (i9, ok9) = stdCopyExpect(body, stdCopySkipWS(body, i8), "return ")
+	if !ok9 {
+		return false
+	}
+	let (i10, ok10) = stdCopyWord(body, i9)
+	if !ok10 {
+		return false
+	}
+	let (i11, ok11) = stdCopyExpect(body, stdCopySkipWS(body, i10), "}")
+	if !ok11 {
+		return false
+	}
+	let (i12, ok12) = stdCopyExpect(body, stdCopySkipWS(body, i11), "}")
+	if !ok12 {
+		return false
+	}
+	let (i13, ok13) = stdCopyExpect(body, stdCopySkipWS(body, i12), "-1")
+	ok13 && stdCopySkipWS(body, i13) == body.Len()
+}
+
+// stdCopySortedKeysShape reports whether body is the sortedKeys
+// shape: a for loop over key and blank appending each key, then
+// slices.Sort of the accumulated word, and nothing else.
+func stdCopySortedKeysShape(body string) bool {
+	let (i1, ok1) = stdCopyExpect(body, stdCopySkipWS(body, 0), "for ")
+	if !ok1 {
+		return false
+	}
+	let (i2, ok2) = stdCopyWord(body, i1)
+	if !ok2 {
+		return false
+	}
+	let (i3, ok3) = stdCopyExpect(body, i2, ", _ in ")
+	if !ok3 {
+		return false
+	}
+	let (i4, ok4) = stdCopyWord(body, i3)
+	if !ok4 {
+		return false
+	}
+	let (i5, ok5) = stdCopyExpect(body, i4, " {")
+	if !ok5 {
+		return false
+	}
+	let (i6, ok6) = stdCopyAppendAssign(body, i5)
+	if !ok6 {
+		return false
+	}
+	let (i7, ok7) = stdCopyExpect(body, stdCopySkipWS(body, i6), "}")
+	if !ok7 {
+		return false
+	}
+	let (i8, ok8) = stdCopyExpect(body, stdCopySkipWS(body, i7), "slices.Sort(")
+	if !ok8 {
+		return false
+	}
+	let (i9, ok9) = stdCopyWord(body, i8)
+	if !ok9 {
+		return false
+	}
+	let (i10, ok10) = stdCopyExpect(body, i9, ")")
+	ok10 && stdCopySkipWS(body, i10) == body.Len()
+}
+
+// stdCopyAppendAssign reads "<word> = <word>.Append(<word>)" at i,
+// after leading whitespace, and returns where it ends.
+func stdCopyAppendAssign(body string, i int) (int, bool) {
+	let (j1, ok1) = stdCopyWord(body, stdCopySkipWS(body, i))
+	if !ok1 {
+		return (i, false)
+	}
+	let (j2, ok2) = stdCopyExpect(body, j1, " = ")
+	if !ok2 {
+		return (i, false)
+	}
+	let (j3, ok3) = stdCopyWord(body, j2)
+	if !ok3 {
+		return (i, false)
+	}
+	let (j4, ok4) = stdCopyExpect(body, j3, ".Append(")
+	if !ok4 {
+		return (i, false)
+	}
+	let (j5, ok5) = stdCopyWord(body, j4)
+	if !ok5 {
+		return (i, false)
+	}
+	stdCopyExpect(body, j5, ")")
+}
+
+// stdCopyToBrace returns where the first "{" at or after i ends: the
+// "[^{]*" of a shape, which the first brace closes.
+func stdCopyToBrace(body string, i int) (int, bool) {
+	if i > body.Len() {
+		return (i, false)
+	}
+	let at = strings.Index(body[i:], "{")
+	if at < 0 {
+		return (i, false)
+	}
+	(i + at + 1, true)
+}
+
+// stdCopyCondBrace returns where the brace ending an if condition
+// at i ends, and reports whether the condition holds op followed by
+// a space, as the shapes' "[^{]*!= [^{]*" read it.
+func stdCopyCondBrace(body string, i int, op string) (int, bool) {
+	if i > body.Len() {
+		return (i, false)
+	}
+	let at = strings.Index(body[i:], "{")
+	if at < 0 || !strings.Contains(body[i:i+at], op) {
+		return (i, false)
+	}
+	(i + at + 1, true)
+}
+
+// stdCopySkipWS returns i advanced past Go whitespace.
+func stdCopySkipWS(s string, i int) int {
+	let mut j = i
+	for j < s.Len() && isSpaceByte(s[j]) {
+		j += 1
+	}
+	j
+}
+
+// stdCopyWord returns where the word (Go's word run) at i ends, and
+// whether a word stands there.
+func stdCopyWord(s string, i int) (int, bool) {
+	let mut j = i
+	for j < s.Len() && isWordByte(s[j]) {
+		j += 1
+	}
+	(j, j > i)
+}
+
+// stdCopyExpect returns i advanced past lit when s holds lit at i.
+func stdCopyExpect(s string, i int, lit string) (int, bool) {
+	if i <= s.Len() && strings.HasPrefix(s[i:], lit) {
+		return (i + lit.Len(), true)
+	}
+	(i, false)
+}
+
+// ExamplesKeepNoStdCopyLaw: on a seeded set of files, a without,
+// indexOf or sortedKeys helper (a method with a receiver counts)
+// under examples/ whose body has the copied loop shape is one
+// finding in the rule's words naming the std function that
+// replaces it; a helper of the same name doing distinct work, a
+// copied shape under another name, and a copied shape outside
+// examples/ (or not in a .ergo file) are no finding. The seed
+// draws the identifiers and the example folder, so the shapes
+// are read off the words, not the names the law gave them.
+law ExamplesKeepNoStdCopyLaw(seed uint64) {
+	let r = rand.Seeded(seed)
+	let suffix = strconv.Itoa(r.IntN(1000))
+	let dir = []string{"alpha", "beta", "gamma"}[r.IntN(3)]
+	let recv = []string{"Store", "Cache", "Model"}[r.IntN(3)] + suffix
+	let xs = "xs" + suffix
+	let v = "v" + suffix
+	let drop = "drop" + suffix
+	let out = "out" + suffix
+	let tgt = "target" + suffix
+	let idx = "i" + suffix
+	let m = "m" + suffix
+	let k = "k" + suffix
+	let keys = "keys" + suffix
+	let base = "examples/" + dir + "/"
+	let withoutPath = base + "without_case.ergo"
+	let indexPath = base + "index_case.ergo"
+	let sortedPath = base + "sorted_case.ergo"
+	let methodPath = base + "method_case.ergo"
+	let files = [](string, string){
+		(withoutPath, stdCopyWithoutSrc("without", xs, v, drop, out, "")),
+		(indexPath, stdCopyIndexOfSrc("indexOf", xs, idx, v, tgt)),
+		(sortedPath, stdCopySortedKeysSrc("sortedKeys", m, k, keys)),
+		(methodPath, stdCopyWithoutSrc("without", xs, v, drop, out, "(s "+recv+") ")),
+		(base + "distinct.ergo", stdCopyDistinctSrc(xs, v, drop, tgt, m)),
+		(base + "othernames.ergo", stdCopyWithoutSrc("drop", xs, v, drop, out, "") + stdCopyIndexOfSrc("find", xs, idx, v, tgt) + stdCopySortedKeysSrc("keys", m, k, keys)),
+		("compiler/hygiene/copied.ergo", stdCopyWithoutSrc("without", xs, v, drop, out, "")),
+		(base + "copied.txt", stdCopySortedKeysSrc("sortedKeys", m, k, keys)),
+	}
+	let want = []string{
+		withoutPath + ": func without copies std; use slices.Filter, or slices.Delete for an index",
+		indexPath + ": func indexOf copies std; use slices.Index or slices.IndexFunc",
+		sortedPath + ": func sortedKeys copies std; use slices.Sorted(maps.Keys(m))",
+		methodPath + ": func without copies std; use slices.Filter, or slices.Delete for an index",
+	}
+	slices.Equal(StdCopyFindings(files), want)
+}
+
+// stdCopyWithoutSrc is one without-shaped declaration: the loop
+// that appends each element unequal to the dropped one, then
+// the accumulated word.
+func stdCopyWithoutSrc(name string, xs string, v string, drop string, out string, recv string) string {
+		"func " + recv + name + "(" + xs + " []int, " + drop + " int) []int {\n" +
+		"\tfor _, " + v + " in " + xs + " {\n" +
+		"\t\tif " + v + " != " + drop + " {\n" +
+		"\t\t\t" + out + " = " + out + ".Append(" + v + ")\n" +
+		"\t\t}\n" +
+		"\t}\n" +
+		"\t" + out + "\n" +
+		"}\n"
+}
+
+// stdCopyIndexOfSrc is one indexOf-shaped declaration: the loop
+// that returns the index of the sought value, then -1.
+func stdCopyIndexOfSrc(name string, xs string, idx string, v string, tgt string) string {
+		"func " + name + "(" + xs + " []int, " + tgt + " int) int {\n" +
+		"\tfor " + idx + ", " + v + " in " + xs + " {\n" +
+		"\t\tif " + v + " == " + tgt + " {\n" +
+		"\t\t\treturn " + idx + "\n" +
+		"\t\t}\n" +
+		"\t}\n" +
+		"\t-1\n" +
+		"}\n"
+}
+
+// stdCopySortedKeysSrc is one sortedKeys-shaped declaration:
+// the loop that appends each key, then slices.Sort of the word.
+func stdCopySortedKeysSrc(name string, m string, k string, keys string) string {
+		"func " + name + "(" + m + " Map[string, int]) []string {\n" +
+		"\tfor " + k + ", _ in " + m + " {\n" +
+		"\t\t" + keys + " = " + keys + ".Append(" + k + ")\n" +
+		"\t}\n" +
+		"\tslices.Sort(" + keys + ")\n" +
+		"}\n"
+}
+
+// stdCopyDistinctSrc is the three same-named helpers doing
+// distinct work through std: each body is the std call itself,
+// no loop shape.
+func stdCopyDistinctSrc(xs string, v string, drop string, tgt string, m string) string {
+		"func without(" + xs + " []int, " + drop + " int) []int {\n" +
+		"\tslices.Filter(" + xs + ", func(" + v + " int) bool { " + v + " != " + drop + " })\n" +
+		"}\n" +
+		"func indexOf(" + xs + " []int, " + tgt + " int) int {\n" +
+		"\tslices.Index(" + xs + ", " + tgt + ")\n" +
+		"}\n" +
+		"func sortedKeys(" + m + " Map[string, int]) []string {\n" +
+		"\tslices.Sorted(maps.Keys(" + m + "))\n" +
+		"}\n"
+}

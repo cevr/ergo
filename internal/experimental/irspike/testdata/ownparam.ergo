@@ -1,0 +1,235 @@
+import queue
+import strings
+import sync
+import task
+
+type Res { id int } implements Closer
+
+type noFail {}
+
+type gotV[T own] { V T }
+
+type gotNone {}
+
+type Got[T own] = gotV[T] | gotNone
+
+type mixV[T own] { V T, R Res }
+
+type Mix[T own] = mixV[T] | gotNone
+
+let journal = sync.NewRef[[]string]([]string{})
+
+func say(s string) { journal.Update(func(xs []string) []string { xs.Append(s) }) }
+
+func Close(r Res) { say("close \(r.id)") }
+
+func lend(r Res) { say("lend \(r.id)") }
+
+func mayDie(b bool) int defects {
+	if b {
+		die "defect"
+	}
+	1
+}
+
+// take moves T out of task.Exit in a frame that owns nothing else.
+func take[T own, E](t own task.Task[T, E]) T fails E defects {
+	match task.ExitOf(t) {
+	case task.Done[T]{Value: v}:
+		return v
+	case task.Failed[E] as f:
+		fail f.Error
+	case task.Defected:
+		die "defected"
+	case task.Stopped:
+		die "stopped"
+	}
+}
+
+// takeOn is take in a frame that starts a task.
+func takeOn[T own, E](t own task.Task[T, E]) T fails E defects {
+	let g = task.Go(func() int { 1 })
+	g.Stop()
+	match task.ExitOf(t) {
+	case task.Done[T]{Value: v}:
+		return v
+	case task.Failed[E] as f:
+		fail f.Error
+	case task.Defected:
+		die "defected"
+	case task.Stopped:
+		die "stopped"
+	}
+}
+
+func optTake[T own](o own Option[T]) T defects {
+	match o {
+	case Some[T]{Value: v}:
+		return v
+	case None:
+		die "none"
+	}
+}
+
+func optTakeOn[T own](o own Option[T]) T defects {
+	let g = task.Go(func() int { 1 })
+	g.Stop()
+	match o {
+	case Some[T]{Value: v}:
+		return v
+	case None:
+		die "none"
+	}
+}
+
+func gotTake[T own](o own Got[T]) T defects {
+	match o {
+	case gotV[T]{V: v}:
+		return v
+	case gotNone:
+		die "none"
+	}
+}
+
+func gotTakeOn[T own](o own Got[T]) T defects {
+	let g = task.Go(func() int { 1 })
+	g.Stop()
+	match o {
+	case gotV[T]{V: v}:
+		return v
+	case gotNone:
+		die "none"
+	}
+}
+
+// mixTake moves T out of a variant that also holds a concrete resource:
+// the frame releases the concrete part once.
+func mixTake[T own](o own Mix[T]) T defects {
+	match o {
+	case mixV[T]{V: v, R: r}:
+		lend(r)
+		return v
+	case gotNone:
+		die "none"
+	}
+}
+
+// optDie defects between the bind and the return when b is set.
+func optDie[T own](o own Option[T], b bool) T defects {
+	match o {
+	case Some[T]{Value: v}:
+		let n = mayDie(b)
+		if n == 2 {
+			return v
+		}
+		return v
+	case None:
+		die "none"
+	}
+}
+
+func mixDie[T own](o own Mix[T], b bool) T defects {
+	match o {
+	case mixV[T]{V: v, R: r}:
+		lend(r)
+		let n = mayDie(b)
+		if n == 2 {
+			return v
+		}
+		return v
+	case gotNone:
+		die "none"
+	}
+}
+
+// optStop is stopped between the bind and the return: it waits on gate
+// after it says it holds the value.
+func optStop[T own](o own Option[T], ready queue.Queue[int], gate queue.Queue[int]) T defects {
+	match o {
+	case Some[T]{Value: v}:
+		ready.Push(1) catch {
+		case queue.Closed:
+		}
+		let n = gate.Pop() catch {
+		case queue.Closed:
+			0
+		}
+		if n == 2 {
+			return v
+		}
+		return v
+	case None:
+		die "none"
+	}
+}
+
+func show(name string) needs Console {
+	Console.Println(name + ": " + strings.Join(journal.Get(), ", "))
+	journal.Set([]string{})
+}
+
+func endRes(name string, t own task.Task[Res, noFail]) needs Console {
+	match task.ExitOf(t) {
+	case task.Done[Res]{Value: r}:
+		say("done \(r.id)")
+		Close(r)
+	case task.Failed[noFail]:
+		say("failed")
+	case task.Defected:
+		say("defected")
+	case task.Stopped:
+		say("stopped")
+	}
+	show(name)
+}
+
+func endInt(name string, t own task.Task[int, noFail]) needs Console {
+	match task.ExitOf(t) {
+	case task.Done[int]{Value: n}:
+		say("done \(n)")
+	case task.Failed[noFail]:
+		say("failed")
+	case task.Defected:
+		say("defected")
+	case task.Stopped:
+		say("stopped")
+	}
+	show(name)
+}
+
+func res(id int) task.Task[Res, noFail] { task.Go(func() Res { Res{id: id} }) }
+
+func num(n int) task.Task[int, noFail] { task.Go(func() int { n }) }
+
+func stopped(name string) needs Console {
+	let ready = queue.New[int](1)
+	let gate = queue.New[int](1)
+	let t = task.Go(func() Res defects { optStop[Res](Some[Res]{Value: Res{id: 9}}, ready, gate) })
+	let _ = ready.Pop() catch {
+	case queue.Closed:
+		0
+	}
+	t.Stop()
+	show(name)
+}
+
+func main() needs Console {
+	endRes("take Res", task.Go(func() Res fails noFail defects { take[Res, noFail](res(1)) }))
+	endInt("take int", task.Go(func() int fails noFail defects { take[int, noFail](num(1)) }))
+	endRes("takeOn Res", task.Go(func() Res fails noFail defects { takeOn[Res, noFail](res(2)) }))
+	endInt("takeOn int", task.Go(func() int fails noFail defects { takeOn[int, noFail](num(2)) }))
+	endRes("optTake Res", task.Go(func() Res defects { optTake[Res](Some[Res]{Value: Res{id: 3}}) }))
+	endInt("optTake int", task.Go(func() int defects { optTake[int](Some[int]{Value: 3}) }))
+	endRes("optTakeOn Res", task.Go(func() Res defects { optTakeOn[Res](Some[Res]{Value: Res{id: 4}}) }))
+	endInt("optTakeOn int", task.Go(func() int defects { optTakeOn[int](Some[int]{Value: 4}) }))
+	endRes("gotTake Res", task.Go(func() Res defects { gotTake[Res](gotV[Res]{V: Res{id: 5}}) }))
+	endInt("gotTake int", task.Go(func() int defects { gotTake[int](gotV[int]{V: 5}) }))
+	endRes("gotTakeOn Res", task.Go(func() Res defects { gotTakeOn[Res](gotV[Res]{V: Res{id: 6}}) }))
+	endInt("gotTakeOn int", task.Go(func() int defects { gotTakeOn[int](gotV[int]{V: 6}) }))
+	endRes("mixTake Res", task.Go(func() Res defects { mixTake[Res](mixV[Res]{V: Res{id: 7}, R: Res{id: 70}}) }))
+	endInt("mixTake int", task.Go(func() int defects { mixTake[int](mixV[int]{V: 7, R: Res{id: 71}}) }))
+	endRes("optDie Res", task.Go(func() Res defects { optDie[Res](Some[Res]{Value: Res{id: 8}}, true) }))
+	endInt("optDie int", task.Go(func() int defects { optDie[int](Some[int]{Value: 8}, true) }))
+	endRes("mixDie Res", task.Go(func() Res defects { mixDie[Res](mixV[Res]{V: Res{id: 10}, R: Res{id: 100}}, true) }))
+	stopped("optStop Res")
+}
