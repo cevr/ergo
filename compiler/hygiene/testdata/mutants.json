@@ -632,6 +632,18 @@
       "killers": [
         "compiler/hygiene:law:DocsListNamesEveryDocOnce"
       ]
+    },
+    {
+      "name": "hygiene-spec-status-missing-witness-ignored",
+      "origin": "ember HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/spec_status.ergo",
+      "decl": "specStatusWitnessProblems",
+      "from": "\t\t\tif !witnessExists(h.Before, h.After) {",
+      "to": "\t\t\tif false && !witnessExists(h.Before, h.After) {",
+      "rule": "A witness that is no test must be named: ignoring the lookup lets an implemented entry stand on a test that does not exist.",
+      "killers": [
+        "compiler/hygiene:law:SpecStatusIsGeneratedLaw"
+      ]
     }
   ]
 }
