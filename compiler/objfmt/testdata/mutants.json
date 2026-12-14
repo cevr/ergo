@@ -297,7 +297,7 @@
       "file": "compiler/objfmt/arm64.ergo",
       "decl": "A64Resolve",
       "from": "Imm: int(bits.Signed64(target - place))})",
-      "to": "Imm: int(bits.Signed64(target - place)) - 4})",
+      "to": "Imm: int(bits.Signed64(target-place)) - 4})",
       "rule": "A resolved CALL26/JUMP26 or BRANCH26 is the distance from the branch word to its target (off-by-4 branch). Written unjudged in the backend crunch (2026-11-29).",
       "killers": ["compiler/objfmt:law:LinkResolvesArm64", "compiler/objfmt:law:A64ResolvesMachOPairs", "compiler/objfmt:EmitterCorpusRunsAlike"]
     },
@@ -327,7 +327,7 @@
       "file": "compiler/objfmt/arm64.ergo",
       "decl": "a64S",
       "from": "\tif v < -half || v >= half {\n",
-      "to": "\tif false {\n",
+      "to": "\tif false && v < -half || false && v >= half {\n",
       "rule": "A signed field past its reach (branch displacement, ADRP pages, imm9, pair offset) is refused, never masked to its low bits. Written unjudged in the backend crunch (2026-11-29).",
       "killers": ["compiler/objfmt:law:A64RefusesOutOfRange"]
     },
@@ -537,7 +537,7 @@
       "file": "compiler/objfmt/link.ergo",
       "decl": "linkSymtab",
       "from": "\t\t\tif d.SymKinds[s] != SymFunc || sh == uint32(0) || sh >= shnLoReserve || ins[i].class[int(sh)] != lkText {\n",
-      "to": "\t\t\tif true {\n",
+      "to": "\t\t\tif true || sh == uint32(0) {\n",
       "rule": "The linked symbol table keeps every local function, so every address of .text has its function (not-run-crunch).",
       "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc"]
     },
