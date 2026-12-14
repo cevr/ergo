@@ -97,6 +97,7 @@ type memberSlot {
 	inc      int,
 	stop     sync.Latch,
 	ended    sync.Latch,
+	begun    sync.Ref[int],
 }
 
 func newExitBox() exitBox {
@@ -164,7 +165,9 @@ func stopMember(slots sync.Ref[[]memberSlot], j int) {
 	match slot {
 	case option.Some as s:
 		let _ = sync.Open(s.Value.stop)
-		sync.Await(s.Value.ended)
+		if claimBegun(s.Value.begun, false) {
+			sync.Await(s.Value.ended)
+		}
 	case option.None:
 	}
 }
@@ -176,20 +179,41 @@ func stopAllReverse(slots sync.Ref[[]memberSlot]) {
 	}
 }
 
-func spawnMember[E, R](set tasks.Set[superviseNoFail], slots sync.Ref[[]memberSlot], box exitBox, failures sync.Ref[[]func() fails E], j int, block own func() fails E needs R) needs R {
+// claimBegun settles whether an incarnation's member began: 0 is not yet,
+// 1 began, 2 never will. The member's task claims it (member true) once
+// its exit actions, which open its started and ended latches, are in
+// place, and runs its block only if it won; a stop claims it first
+// (member false) for a member whose task has not, and then waits for
+// nothing: a task stopped before it begins never runs its exit actions,
+// so its ended latch would never open. It is true when the member began.
+func claimBegun(begun sync.Ref[int], member bool) bool {
+	sync.Modify(begun, func(v int) (bool, int) {
+		if v == 0 {
+			return if member { (true, 1) } else { (false, 2) }
+		}
+		(v == 1, v)
+	})
+}
+
+func spawnMember[E, R](set tasks.Set[superviseNoFail], slots sync.Ref[[]memberSlot], box exitBox, failures sync.Ref[[]func() fails E], j int, beforeBegin own func(j int), block own func() fails E needs R) needs R {
 	let stop = sync.NewLatch()
 	let ended = sync.NewLatch()
 	let started = sync.NewLatch()
+	let begun = sync.NewRef[int](0)
 	let inc = sync.Modify(slots, func(xs []memberSlot) (int, []memberSlot) {
 		let mut out = xs
 		let next = out[j].inc + 1
-		out[j] = memberSlot{running: true, finished: false, inc: next, stop: stop, ended: ended}
+		out[j] = memberSlot{running: true, finished: false, inc: next, stop: stop, ended: ended, begun: begun}
 		(next, out)
 	})
 	tasks.Go(set, func() needs R {
+		beforeBegin(j)
 		scope.OnExit() {
 			let _ = sync.Open(started)
 			let _ = sync.Open(ended)
+		}
+		if !claimBegun(begun, true) {
+			return
 		}
 		let inner = task.Go() {
 			let pair = tasks.NewSet[stopRequested](tasks.FailFast)
@@ -258,8 +282,16 @@ func spawnMember[E, R](set tasks.Set[superviseNoFail], slots sync.Ref[[]memberSl
 // start order as a new incarnation; GiveUp stops every running member,
 // last started first, and fails GaveUp. An exit of an incarnation that a
 // restart already replaced is dropped. A stop of the calling task stops
-// every running member, last started first, and waits for its cleanup.
+// every running member, last started first, and waits for its cleanup;
+// a member whose task the stop ends before it begins has none to wait for.
 func Supervise[E, R](s Supervision, members []func() fails E needs R) fails E | GaveUp needs R | time.Scheduler | time.Clock {
+	try superviseWith(s, func(_ int) {}, members)
+}
+
+// superviseWith is Supervise with beforeBegin, which each member's task
+// calls first, before its exit actions are in place: a test's seam into
+// the moment a member's task has been made but has not begun.
+func superviseWith[E, R](s Supervision, beforeBegin own func(j int), members []func() fails E needs R) fails E | GaveUp needs R | time.Scheduler | time.Clock {
 	let n = members.Len()
 	if n == 0 {
 		return
@@ -270,12 +302,12 @@ func Supervise[E, R](s Supervision, members []func() fails E needs R) fails E | 
 	let failures = sync.NewRef[[]func() fails E]([]func() fails E{})
 	let mut initSlots = []memberSlot{}
 	for _ in 0..n {
-		initSlots = initSlots.Append(memberSlot{running: false, finished: false, inc: 0, stop: sync.NewLatch(), ended: sync.NewLatch()})
+		initSlots = initSlots.Append(memberSlot{running: false, finished: false, inc: 0, stop: sync.NewLatch(), ended: sync.NewLatch(), begun: sync.NewRef[int](0)})
 	}
 	let slots = sync.NewRef[[]memberSlot](initSlots)
 	scope.OnExit() { stopAllReverse(slots) }
 	for j in 0..n {
-		spawnMember(set, slots, box, failures, j, members[j])
+		spawnMember(set, slots, box, failures, j, beforeBegin, members[j])
 	}
 	let mut past = []duration{}
 	let mut remaining = n
@@ -332,7 +364,7 @@ func Supervise[E, R](s Supervision, members []func() fails E needs R) fails E | 
 				}
 				let toStart = startOrder(s.Strategy, ev.member, slots.Get())
 				for j in toStart {
-					spawnMember(set, slots, box, failures, j, members[j])
+					spawnMember(set, slots, box, failures, j, beforeBegin, members[j])
 				}
 			}
 		}
@@ -427,7 +459,7 @@ test AllForOneStopsReverseStartsForward {
 		let log = stops.Get()
 		let mut probe = []memberSlot{}
 		for _ in 0..3 {
-			probe = probe.Append(memberSlot{running: true, finished: false, inc: 0, stop: sync.NewLatch(), ended: sync.NewLatch()})
+			probe = probe.Append(memberSlot{running: true, finished: false, inc: 0, stop: sync.NewLatch(), ended: sync.NewLatch(), begun: sync.NewRef[int](1)})
 		}
 		let starts = startOrder(AllForOne, 0, probe)
 		assert r0.Get() == 2 && r1.Get() == 2 && r2.Get() == 2 && log.Len() >= 3 && log[0] == 0 && log[1] == 2 && log[2] == 1 && starts == []int{0, 1, 2}
@@ -694,6 +726,44 @@ law CallerStopDrainsCleanup() {
 		}
 		t.Stop()
 		cleaned.Get() == 3
+	}
+}
+
+// StopWhileSpawningEnds: a stop of the task that runs Supervise, asked
+// while a member's task has been made but has not begun (so a stop ends
+// it before its exit actions are in place, and its ended latch never
+// opens), still ends Supervise: the stop returns, and no member block
+// ran. The seam holds member 0's task before it begins until the stop
+// ends it: by construction, with no race to win.
+law StopWhileSpawningEnds() {
+	let m = time.NewManual(0)
+	let held = sync.NewLatch()
+	let ran = sync.NewRef[int](0)
+	let policy = Supervision{Strategy: OneForOne, Intensity: Intensity{Max: 2, Period: 1m}, Backoff: schedule.Forever()}
+	with context { time.Scheduler: m, time.Clock: m } {
+		let t = task.Go() {
+			superviseWith(policy, func(j int) {
+				if j == 0 {
+					let _ = sync.Open(held)
+					sync.Await(sync.NewLatch())
+				}
+			}, []func() fails supFailed needs time.Scheduler{
+				func() fails supFailed needs time.Scheduler {
+					let _ = incRef(ran)
+					time.Scheduler.Sleep(1h)
+				},
+				func() fails supFailed needs time.Scheduler {
+					let _ = incRef(ran)
+					time.Scheduler.Sleep(1h)
+				},
+			}) catch {
+			case _:
+			}
+			0
+		}
+		sync.Await(held)
+		t.Stop()
+		ran.Get() == 0
 	}
 }
 
