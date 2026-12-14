@@ -163,6 +163,33 @@ func tokenEnd(p mut Printer, at int, text string, end int) {
 	p.LastTokLine = p.LastEndLine
 }
 
+// BlockCommentKeepsCommaTight: after a block comment on the same line, no
+// blank is written before a comma (go/printer): in a call's arguments and a
+// literal's elements, `f(a /* x */, b)` keeps the comma against the
+// comment. A source spaced the other way, `f(a /* x */ , b)`, formats to
+// the tight text, and every source law holds.
+law BlockCommentKeepsCommaTight(n int) {
+	let plain = []string{
+		"let v = f(a /* x */, b)\n",
+		"let v = []int{1 /* x */, 2}\n",
+		"let v = f(a /* x */, b /* y */, c)\n",
+	}
+	let loose = []string{
+		"let v = f(a /* x */ , b)\n",
+		"let v = []int{1 /* x */ , 2}\n",
+		"let v = f(a /* x */ , b /* y */ , c)\n",
+	}
+	let src = if n%2 == 1 { loose } else { plain }
+	let mut ok = true
+	for i in 0..plain.Len() {
+		let got = Source(src[i], 0) catch { case SyntaxFailure | OutputLimit: return false }
+		if got != plain[i] || CheckLaws(src[i]) != "ok\n" {
+			ok = false
+		}
+	}
+	ok
+}
+
 // tok prints a token at at, or a synthesized one when the tree has no
 // position for it.
 func tok(p mut Printer, at int, text string) {
