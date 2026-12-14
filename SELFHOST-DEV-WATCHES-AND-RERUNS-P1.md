@@ -1,0 +1,51 @@
+Goal of the whole effort (owner, verbatim): "Yeah, I should say to restate our goal, we want to match go as the floor and then lower the floor wherever possible, without incorrectly changing semantics. If we can correctly change semantics, I mean, like introduce a better way, that's fine, but that's the goal. So Go acts as the initial oracle, and then we can move past it if possible"
+
+# SELFHOST-DEV-WATCHES-AND-RERUNS-P1 (branch ember/selfhost-dev-watches-and-reruns-p1, base 85ac003ed5747b4a4660c208db6563ebdb6ea482 = origin main 540, landed 2026-12-14T19:05Z)
+
+## Why
+compiler/cmd/ergo/dev_cmd.ergo implements RunDev (`ergo dev [DIR] [--idle DURATION]` socket/lock daemon and request lifecycle). Stage 0's `ergo dev [DIR] [--idle DURATION]` (`cmd/ergo/dev.go:28-300`, `cmd/ergo/dev_unix.go:13-45`) is the workspace check daemon: it filters the environment (`devEnvironment`), derives `<cacheRoot>/dev/<sha256(release+"\x00"+workspace)[:16hex]>.{sock,lock}`, takes a non-blocking exclusive lock (`"ergo dev: already running ..."` exit 0 if held), listens on the Unix socket (`net.ListenUnix`), answers JSON `devRequest` (`release`, `dir`, `env`, `args`) with `devAnswer` (`served`, `stdout`, `reason`) for matching `check` requests while refusing mismatched `release`/`env` or unsupported verbs, resets its idle timer on each handled request, and shuts down after `--idle` elapses with no request or on `SIGINT`/`SIGTERM`. After this part: `compiler/cmd/ergo/dev_cmd.ergo` (new) exports `RunDev(args []string, workDir string, environ []string, tooling Tooling) int` over `fs`, `net`, `signal`, and `time.Scheduler`, with `law DevAnswersMatchingCheckAndIdlesAfterInactivity(events []uint8)` testing the request/idle machine over `time.Manual` and `fstest.Memory` (`dispatch.ergo` is wired in `-P2`).
+
+Class: M1 self-hosted CLI, compiler/cmd/ergo (1 of 2; dispatch.ergo wired in -P2): RunDev implements `ergo dev [DIR] [--idle DURATION]` warm-check daemon
+
+## Done (the law)
+From the repository root, this line exits 0 (it was written for the Linux host; the memory scope and the timeout wrapper are removed here; a scratch path under /tmp may be any scratch directory of yours):
+```
+{ git grep -q -E -e "^[[:space:]]*(law|test) DevAnswersMatchingCheckAndIdlesAfterInactivity([^A-Za-z0-9_]|$)" -- compiler/cmd/ergo || { echo "missing law or test DevAnswersMatchingCheckAndIdlesAfterInactivity in compiler/cmd/ergo"; exit 1; }; } && d=$(mktemp -d /tmp/w1214f-devp1.XXXXXX) && { sh -c 'CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && cd compiler && ../bin/ergo test --fresh -k "(^|[.])(DevAnswersMatchingCheckAndIdlesAfterInactivity)$" ./cmd/ergo' > "$d/log" 2>&1; rc=0; grep -Eq "^ok (law |test )?([A-Za-z0-9_]+[.])*DevAnswersMatchingCheckAndIdlesAfterInactivity([[:space:]]|$)" "$d/log" || { echo "not ok in compiler/cmd/ergo: DevAnswersMatchingCheckAndIdlesAfterInactivity"; rc=1; }; grep -a -E '^(FAIL|panic)' "$d/log" | cut -c1-200; grep -a -q -E '^(FAIL|panic)' "$d/log" && rc=1; rm -rf "$d"; [ $rc -eq 0 ]; }
+```
+Red at the base: RAN by the root at main 540 (85ac003ed5) up to its first build step: exit 1, last line "missing law or test DevAnswersMatchingCheckAndIdlesAfterInactivity in compiler/cmd/ergo". The planner read: NOT RUN (planner F ran nothing). READ at 2838bfa264: git ls-tree compiler/cmd/ergo has no dev_cmd.ergo; git grep 'DevAnswersMatchingCheckAndIdlesAfterInactivity' -- compiler/cmd/ergo finds no line. Run it at the base first and quote its exit code and last line. If it is already green at the base, stop and say so.
+
+## Method
+1. Read cmd/ergo/dev.go:28-300 (read only: `devHelp`, `devRequest`, `devAnswer`, `devEnvironment`, `devPaths`, `devCommand`, `serve`, `answer`), cmd/ergo/dev_unix.go:13-45, compiler/producer/*.ergo, and compiler/cmd/ergo/check_cmd.ergo (`RunCheck`). Note: `cmd/ergo/dev.go` is the workspace warm-check daemon (`usage: ergo dev [DIR] [--idle DURATION]`), NOT a child-process watcher. 2. Create `compiler/cmd/ergo/dev_cmd.ergo` exporting `RunDev(args []string, workDir string, environ []string, tooling Tooling) int`: parse `[DIR]` and `[--idle DURATION]` (default `10m`; exit 2 on `positional.Len() > 1 || idle <= 0` or bad flag; exit 1 on `"ergo dev: <dir> is not a folder"`), compute `devEnvironment` and `devPaths` (`sha256` first 8 bytes = 16 hex chars), acquire non-blocking `fs.LockFile` (`0s`; if `-1`, print `"ergo dev: already running ..."` and return 0), bind `net.ListenUnix`, and run the request/idle loop (factored over a testable session/step interface so `answer` checks `release`, `devEnvironment(req.Env)`, and `args[0] == "check"` without `--fresh` or `...`, running `RunCheck` into a recorder, and resets the idle clock on activity). 3. Add `law DevAnswersMatchingCheckAndIdlesAfterInactivity(events []uint8)` exercising valid `check`, mismatched `release` (`"another release"`), mismatched `env` (`"another environment"`), non-`check` (`"not served"`), and idle expiry only after `--idle` without requests; add mutants `cmd-ergo-dev-session-ignores-env-mismatch` and `cmd-ergo-dev-session-idle-ignores-activity` in `compiler/cmd/ergo/testdata/mutants.json`. Do NOT edit `dispatch.ergo` here. Run `ergo fmt`.
+
+## Read first
+cmd/ergo/dev.go:28-300; cmd/ergo/dev_unix.go:13-45; compiler/cmd/ergo/check_cmd.ergo:1-120; std/net/unix.ergo; std/fs/locks.ergo:1-30.; AGENTS.md "Tests".
+
+## Ask
+Decide alone: unexported helper and session struct names in dev_cmd.ergo. Do not edit compiler/cmd/ergo/dispatch.ergo (-P2 owns it).
+
+## From the root
+Known reds at this base (main 540), not yours; none is in your lines below, and if you meet one say "same at the base" and go on: (1) TestCompilerCheckAgrees of internal/selfhostcheck (a known-reds row); (2) TestNb2FbSharesItsPackage on fromcheck.countPkgUnique (its fix is accepted on the Linux host and lands with 541); (3) TestSelfHostedTestAgreesWithErgo of internal/selfhostcheck (the self-hosted test command omits the --skip-law line; its fix runs on the Linux host). `go run ./scripts/residue`, TestStdExternCallersHoldAuthority, TestStdGoShareOnlyFalls and TestRepoLayoutIsClean exited 0 at main 539 (the Mac root's run of 18:1xZ); not rerun at 540. "ergo lint A B" exits 2 for two paths: lint one path at a time. SHARED LEDGER: compiler/cmd/ergo/testdata/mutants.json is edited by other units that run beside yours. Change only your own rows; add a new row at the END of the array; never reformat or reorder the file. The root merges the ledgers at intake. This unit was planned at the Linux host's trial tip 2838bfa264 and screened at main 540: if a file or line the brief names is not as it says at your base, say which and go by the file.
+
+## Writable
+compiler/cmd/ergo/dev_cmd.ergo, compiler/cmd/ergo/testdata/mutants.json. Nothing else.
+
+## Also green before you hand back (quote each exit code; a line that needs a tool this host lacks: quote the exact error and go on, the root runs every line on Linux)
+1. `sh -c 'CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && cd compiler && ../bin/ergo lint ./cmd/ergo && ../bin/ergo fmt --check ./cmd/ergo'`
+2. `sh -c 'CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && cd compiler && ../bin/ergo test --fresh -j 2 ./cmd/ergo'`
+3. `go run ./scripts/mutants -check-apply compiler/cmd/ergo`
+4. `m=$(mktemp /tmp/w1214f-mut.XXXXXX) && go run ./scripts/mutants -fresh -workers 2 -run '^cmd-ergo-dev-session-' compiler/cmd/ergo > "$m" 2>&1; grep -E '^mutants: ([1-9][0-9]*) judged: \1 killed$' "$m"; rc=$?; [ $rc -eq 0 ] || { grep -a -E '^(mutants:|SURVIVED|FAIL)' "$m" | cut -c1-200; echo 'a mutant of ^cmd-ergo-dev-session- survives'; }; rm -f "$m"; [ $rc -eq 0 ]`
+5. `go run ./scripts/residue`
+
+## Rules of this repository (they hold on any host)
+- Read AGENTS.md "Tests" before you write a test: before you add a test, name the mutant it kills that no existing law, property or test kills, and put that row in the package's ledger (testdata/mutants.json; copy the shape of a neighbouring row; a row of an .ergo file has its from and to written as `bin/ergo fmt` prints them). Prefer a law, then a seeded property. No fixed waits, no wall-clock bounds, no pinned counts of generated data.
+- gofmt on every Go file you touch; `bin/ergo fmt` on every .ergo file you touch; a package's ergo.cases is a committed record (commit the lines a green run writes, restore the lines a red run wrote). `go run ./scripts/residue` AFTER your commits: exit 0, no output. Never edit a generated file or anything under internal/linked by hand; this unit changes a compiler or std input, so run `go run ./scripts/linked` after your last source commit and commit what it rewrites as its own commit.
+- Conventional Commits. Commit in your workspace; never push, never merge, never touch main.
+- Scope never grows: a second cause you meet is a line in your hand-back, not a fix. A hand-back with N of M done and an exact Left list is a result; do not hold finished work back for unfinished work.
+- This unit was planned for a stronger model. ASK when the brief and the files do not settle a design question: your question reaches the root that wrote this brief (a minute or two each way); go on meanwhile with what does not depend on the answer. Do not ask what a file answers.
+- Write nothing outside the writable paths.
+- Screen this unit passed (keep to it): tmp/orchestrate/wf10/roadmap/ROADMAP.md (owner, 2026-12-11: get off to the native backend); W1214F brief (owner, 2026-12-14: "What can we do to increase our sub-agents? I want hydrogen. I want Ember on the MacBook. I want more."); AGENTS.md Tests (name the mutant each new law catches; prefer a law, then a seeded property; no fixed waits, no wall-clock bounds, no pinned counts)
+
+## Hand back (as your last message, plain text)
+The head commit; the Done line's exit code at the base and at your head, each with its last output line; each "also green" line with its exit code; each new ledger row (name, from, to, its killer, its fresh run); what you assumed; Left (exact) if anything is; and three lines of prior art (how Gleam, ReScript and Elixir's tools handle the same problem).
+
+Finish the whole list; be economical.
