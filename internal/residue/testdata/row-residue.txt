@@ -120,3 +120,6 @@ internal/stage0/check/cbind_test.go	needs go.Foreign, got %v", ds)
 modules/board/models/tasks/tasks.ergo	needs T0, at most MaxEpoch claims a
 # the generated code hub quotes std code's Site doc, whose list of site kinds reads like a row
 internal/linked/code/ergo/codeapi/api.ergo	*
+
+# the Ergo twin of this rule: its law plants comma rows to judge them
+compiler/hygiene/row_residue.ergo	*

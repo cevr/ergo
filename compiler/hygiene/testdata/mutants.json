@@ -658,6 +658,18 @@
       ]
     },
     {
+      "name": "hygiene-row-residue-param-list-not-skipped",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS-P1",
+      "file": "compiler/hygiene/row_residue.ergo",
+      "decl": "rowResidueExempt",
+      "from": "\tstrings.Contains(line[0:start], \"func(\") && rowResidueParamFollows(line, end-1)",
+      "to": "\tfalse && strings.Contains(line[0:start], \"func(\") && rowResidueParamFollows(line, end-1)",
+      "rule": "A function type row ends at its parameter list comma: not skipping it flags a needs match in f func() needs R, limit int.",
+      "killers": [
+        "compiler/hygiene:law:RowResidueLaw"
+      ]
+    },
+    {
       "name": "hygiene-std-copy-sorted-keys-missed",
       "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS-P3",
       "file": "compiler/hygiene/examples_std_copy.ergo",
