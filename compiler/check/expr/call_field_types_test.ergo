@@ -1,0 +1,14 @@
+// Recorded expression types for a generic record's field, a field
+// through a pointer, and the values of a positional record literal.
+// Kills field-unsubstituted (a generic field keeps the record's
+// type argument), pointer-field-none (a field of *T is T's), and
+// record-positional-values-unsure (positional values take their
+// fields' types) in call.ergo, which the Go property killed.
+
+import compiler/syntax
+
+test GenericAndPointerFieldTypesAndPositionalElementsType {
+	assert exprTypes("type Box[T own] { V T }\nfunc f(b Box[int]) int { b.V }\n", syntax.KSelectorExpr) == "int"
+	assert exprTypes("type Rec { F string }\nfunc f(p *Rec) string { p.F }\n", syntax.KSelectorExpr) == "string"
+	assert exprTypes("type Pair { A int8, B string }\nfunc f() Pair { Pair{1, \"x\"} }\n", syntax.KBasicLit) == "int8,string"
+}
