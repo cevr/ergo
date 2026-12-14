@@ -25,10 +25,42 @@ import (
 // deadline kills a hung atlas and names the hang.
 func TestAtlasHostsItsWorker(t *testing.T) {
 	needsBuild(t)
+	out := runKernelCell(t, t.TempDir(), "x = 41", "return x + 1")
+	if want := "cell c2: completed 42"; !strings.Contains(out+"\n", want+"\n") {
+		t.Fatalf("atlas kernel-cell printed no line %q:\n%s", want, out)
+	}
+}
+
+// TestAtlasCellCallsATool runs a Luau cell that calls Atlas's read tool
+// through Atlas's own host: the real worker sends the call out of its
+// process, the host asks the call host atlas kernel-cell binds (Atlas's
+// tools, on the working directory), and the cell returns the tool's
+// answer. It builds Go because the call crosses the worker's process
+// boundary from a cgo Luau VM to a binary's tools; the host's laws
+// (kernel/host) answer calls on the in-process link and a scripted call
+// host, so no Ergo test reaches the Luau call surface or the binding. It
+// catches a call host that passes the call's arguments as text, not JSON.
+func TestAtlasCellCallsATool(t *testing.T) {
+	needsBuild(t)
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "note.txt"), []byte("hello from atlas"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := runKernelCell(t, home, `return tools.read({path = "note.txt"})`)
+	if want := `cell c1: completed "1: hello from atlas"`; !strings.Contains(out+"\n", want+"\n") {
+		t.Fatalf("atlas kernel-cell printed no line %q:\n%s", want, out)
+	}
+}
+
+// runKernelCell runs atlas kernel-cell over the built worker in home with
+// codes as its cells, under the bound runBounded computes and a watchdog
+// at the test's deadline, and gives what it printed; a run that fails or
+// hangs fails the test with its output.
+func runKernelCell(t *testing.T, home string, codes ...string) string {
+	t.Helper()
 	worker := builtWorker(t)
 	atlas := builtAtlas(t)
-	home := t.TempDir()
-	cmd := exec.Command(atlas, "kernel-cell", "--worker", worker, "x = 41", "return x + 1")
+	cmd := exec.Command(atlas, append([]string{"kernel-cell", "--worker", worker}, codes...)...)
 	cmd.Dir = home
 	for _, kv := range os.Environ() {
 		if strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "XDG_STATE_HOME=") || strings.HasPrefix(kv, "GOGC=") || strings.HasPrefix(kv, "GOMEMLIMIT=") {
@@ -59,9 +91,7 @@ func TestAtlasHostsItsWorker(t *testing.T) {
 	if err != nil {
 		t.Fatalf("atlas kernel-cell: %v\nstdout:\n%s\nstderr:\n%s", err, out.String(), errs.String())
 	}
-	if want := "cell c2: completed 42"; !strings.Contains(out.String()+"\n", want+"\n") {
-		t.Fatalf("atlas kernel-cell printed no line %q:\n%s\nstderr:\n%s", want, out.String(), errs.String())
-	}
+	return out.String()
 }
 
 // builtAtlas is examples/atlas/cmd/atlas built by this checkout's ergo

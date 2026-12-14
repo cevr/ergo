@@ -1,50 +1,95 @@
 // Package host is Atlas's side of the kernel worker: the host's decisions
 // about the frames its worker writes (OnWorker, a pure fold beside the
-// worker's own, worker.OnHost), the engine that drives one worker through a
-// kernel.WorkerLink (Engine), and the in-process link that is every law's
-// reference wiring (InProcess). It answers no host call yet: a cell's call
-// fails the cell with a refusal.
+// worker's own, worker.OnHost) and about the answers to the calls its cells
+// make (OnAnswer) and the cuts it decides (OnCut), the engine that drives
+// one worker through a kernel.WorkerLink and answers its calls through a
+// kernel.CallHost (Engine), and the in-process link and call host every law
+// runs on (InProcess, ScriptedCalls).
+import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/kernel/worker
 import json
+import option
+import maps
+import slices
 import strconv
 
 // HostState is what the host knows of its worker between frames: the seq
 // of the last frame it read (0 before any), the session it is ready to
 // serve ("" before ready), the cell open in it ("" none), why the host
-// refused that cell ("" when it has not), the text the cell printed so far,
-// and why the host killed the worker ("" while it lives).
-type HostState { Seq int, Session string, Ready bool, Cell string, Refusal string, Output []string, Killed string }
+// decided to cut that cell ("" when it has not), the text the cell printed
+// so far, the handle table (each call a cell made, by its ID), and why the
+// host killed the worker ("" while it lives).
+type HostState { Seq int, Session string, Ready bool, Cell string, Cutting string, Output []string, Calls Map[string, HostCall], Killed string }
+
+// HostCall is one call in the handle table: the cell that made it, the tool
+// it calls, and where it stands.
+type HostCall { Cell string, Tool string, State CallState }
+
+// CallState is where a call stands: the host has not answered it, it sent
+// its one result, or it sent the result that holds it as a handle, which
+// the call goes on as.
+type CallState = CallPending{} | CallAnswered{} | CallHeld{Handle string}
+
+// HeldCall is a call of a cell that goes on as its handle.
+type HeldCall { Call string, Tool string, Handle string }
 
 // NewHostState is the host before its worker's first frame.
 func NewHostState() HostState {
-	HostState{Seq: 0, Session: "", Ready: false, Cell: "", Refusal: "", Output: []string{}, Killed: ""}
+	HostState{Seq: 0, Session: "", Ready: false, Cell: "", Cutting: "", Output: []string{}, Calls: Map[string, HostCall]{}, Killed: ""}
 }
 
-// Evaluating is s with cell open and nothing printed or refused yet: the
-// host sent the cell's eval.
+// Evaluating is s with cell open and nothing printed or cut yet: the host
+// sent the cell's eval. The table keeps only the calls still unanswered.
 func Evaluating(s HostState, cell string) HostState {
-	HostState{..s, Cell: cell, Refusal: "", Output: []string{}}
+	let mut calls = Map[string, HostCall]{}
+	for id in slices.Sorted(maps.Keys(s.Calls)) {
+		match s.Calls.Get(id) {
+		case option.Some[HostCall] as c:
+			if isPending(c.Value.State) {
+				calls = calls.Put(id, c.Value)
+			}
+		case option.None:
+		}
+	}
+	HostState{..s, Cell: cell, Cutting: "", Output: []string{}, Calls: calls}
 }
 
-// Act is what the host does after a frame: send a frame to the worker, kill
-// the worker (with why), or take a cell's end.
-type Act = SendFrame{Frame worker.HostFrame} | KillWorker{Reason string} | CellDone{End CellEnd}
+// heldOf is every call of cell that goes on as its handle, by call ID.
+func heldOf(s HostState, cell string) []HeldCall {
+	let mut out = []HeldCall{}
+	for id in slices.Sorted(maps.Keys(s.Calls)) {
+		match s.Calls.Get(id) {
+		case option.Some[HostCall] as found:
+			match found.Value.State {
+			case CallHeld as h:
+				if found.Value.Cell == cell {
+					out = out.Append(HeldCall{Call: id, Tool: found.Value.Tool, Handle: h.Handle})
+				}
+			case CallPending, CallAnswered:
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+// Act is what the host does after a frame or an answer: send a frame to the
+// worker, ask its call host for the answer to a call, kill the worker (with
+// why), or take a cell's end.
+type Act = SendFrame{Frame worker.HostFrame} | AskHost{Call string, Name string, Args json.Value} | KillWorker{Reason string} | CellDone{End CellEnd}
 
 // CellEnd is how a cell ended: ok with its first value, or not, with the
-// kind of its failure ("error" its own, "refused" the host's, a worker
+// kind of its failure ("error" its own, "cut" the host's, a worker
 // refusal's kind) and its message; the text it printed and the globals it
 // wrote.
 type CellEnd { Cell string, Ok bool, Value json.Value, Kind string, Message string, Output []string, Bindings []string }
 
-// RefusalOfCalls is the reason a cut of a cell that called a tool carries:
-// this host answers no call yet.
-func RefusalOfCalls() string { "refused" }
-
 // OnWorker is the host's answer to one frame its worker wrote: its next
 // state and its acts. A frame whose seq is not one past the last (a gap or a
 // repeat), or a line that is not a frame, kills the worker; after a kill,
-// no frame gives an act. A cell's call is refused: the host cuts the cell,
-// and the cut's frame ends it as refused.
+// no frame gives an act. A call of the open cell goes into the handle table
+// as pending and is asked of the call host, unless the host decided to cut
+// the cell.
 func OnWorker(s HostState, f worker.Frame) (HostState, []Act) {
 	if s.Killed != "" {
 		return (s, []Act{})
@@ -67,17 +112,16 @@ func OnWorker(s HostState, f worker.Frame) (HostState, []Act) {
 	case worker.Output as o:
 		if mine { (HostState{..n, Output: n.Output.Append(o.Text)}, []Act{}) } else { (n, []Act{}) }
 	case worker.CallOut as c:
-		if !mine || n.Refusal != "" {
+		if !mine || n.Cutting != "" || known(n.Calls, c.ID) {
 			return (n, []Act{})
 		}
-		let why = "Atlas's host answers no tool call yet: the cell called " + c.Name
-		(HostState{..n, Refusal: why}, []Act{SendFrame{Frame: worker.CutFrame{Cell: f.Cell, Reason: RefusalOfCalls()}}})
+		(HostState{..n, Calls: n.Calls.Put(c.ID, HostCall{Cell: f.Cell, Tool: c.Name, State: CallPending})}, []Act{AskHost{Call: c.ID, Name: c.Name, Args: c.Args}})
 	case worker.CutOut:
 		if !mine {
 			return (n, []Act{})
 		}
-		let refused = n.Refusal != ""
-		done(n, CellEnd{Cell: f.Cell, Ok: false, Value: json.Null, Kind: if refused { "refused" } else { "cut" }, Message: if refused { n.Refusal } else { "the cell was cut" }, Output: n.Output, Bindings: []string{}})
+		let why = if n.Cutting != "" { n.Cutting } else { "the worker cut it" }
+		done(n, CellEnd{Cell: f.Cell, Ok: false, Value: json.Null, Kind: "cut", Message: "the cell was cut: " + why, Output: n.Output, Bindings: []string{}})
 	case worker.Ended as e:
 		if !mine {
 			return (n, []Act{})
@@ -94,12 +138,79 @@ func OnWorker(s HostState, f worker.Frame) (HostState, []Act) {
 	}
 }
 
+// OnAnswer is the host's answer to its call host's answer to call: the one
+// result frame of a pending call (a held answer's carries its handle, and
+// the call goes on as it), and nothing for a call the host does not hold
+// pending: one it answered or holds (an answer after a held result is the
+// handle's, not the cell's), one it never saw, one of a cell that is not
+// open (the worker dropped it) or that it decided to cut, or any after a
+// kill.
+func OnAnswer(s HostState, call string, a kernel.CallAnswer) (HostState, []Act) {
+	if s.Killed != "" {
+		return (s, []Act{})
+	}
+	match s.Calls.Get(call) {
+	case option.None:
+		(s, []Act{})
+	case option.Some[HostCall] as found:
+		let c = found.Value
+		if !isPending(c.State) {
+			return (s, []Act{})
+		}
+		if s.Cutting != "" || c.Cell != s.Cell {
+			return (HostState{..s, Calls: s.Calls.Put(call, HostCall{..c, State: CallAnswered})}, []Act{})
+		}
+		match a {
+		case kernel.Answered as v:
+			(HostState{..s, Calls: s.Calls.Put(call, HostCall{..c, State: CallAnswered})}, []Act{SendFrame{Frame: worker.ResultFrame{Call: call, Ok: true, Value: v.Value, Error: "", Handle: ""}}})
+		case kernel.Failed as f:
+			(HostState{..s, Calls: s.Calls.Put(call, HostCall{..c, State: CallAnswered})}, []Act{SendFrame{Frame: worker.ResultFrame{Call: call, Ok: false, Value: json.Null, Error: f.Message, Handle: ""}}})
+		case kernel.Held as h:
+			(HostState{..s, Calls: s.Calls.Put(call, HostCall{..c, State: CallHeld{Handle: h.Handle}})}, []Act{SendFrame{Frame: worker.ResultFrame{Call: call, Ok: false, Value: json.Null, Error: StillRunningText(c.Tool, h.Handle), Handle: h.Handle}}})
+		}
+	}
+}
+
+// StillRunningText is the message of the result that holds a call of tool
+// as handle.
+func StillRunningText(tool string, handle string) string {
+	tool + " is still running as handle " + handle
+}
+
+// OnCut is the host's decision to cut cell for why: a cut frame for the
+// open cell, after which no call of it is answered; nothing for a cell that
+// is not open or that it decided to cut already.
+func OnCut(s HostState, cell string, why string) (HostState, []Act) {
+	if s.Killed != "" || cell == "" || cell != s.Cell || s.Cutting != "" {
+		return (s, []Act{})
+	}
+	(HostState{..s, Cutting: why}, []Act{SendFrame{Frame: worker.CutFrame{Cell: cell, Reason: why}}})
+}
+
+func known(calls Map[string, HostCall], id string) bool {
+	match calls.Get(id) {
+	case option.Some[HostCall]:
+		true
+	case option.None:
+		false
+	}
+}
+
+func isPending(c CallState) bool {
+	match c {
+	case CallPending:
+		true
+	case CallAnswered, CallHeld:
+		false
+	}
+}
+
 func kill(s HostState, why string) (HostState, []Act) {
 	(HostState{..s, Killed: why}, []Act{KillWorker{Reason: why}})
 }
 
 func done(s HostState, end CellEnd) (HostState, []Act) {
-	(HostState{..s, Cell: "", Refusal: "", Output: []string{}}, []Act{CellDone{End: end}})
+	(HostState{..s, Cell: "", Cutting: "", Output: []string{}}, []Act{CellDone{End: end}})
 }
 
 func textOf(v json.Value) string {
@@ -174,7 +285,7 @@ func isKill(a Act) bool {
 	match a {
 	case KillWorker:
 		true
-	case SendFrame, CellDone:
+	case SendFrame, AskHost, CellDone:
 		false
 	}
 }
