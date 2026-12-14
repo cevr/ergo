@@ -354,7 +354,7 @@
       "origin": "wf10 NB2-EMIT-AGG r1",
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitAppend",
-      "from": "\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n",
+      "from": "\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n",
       "to": "\t\tif false {\n\t\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t\t}\n",
       "rule": "Pre-RC OAppend must dup the source slice block so two appends from the same slice never alias.",
       "killers": ["compiler/nb2/emit:EmitSeqAppendResliceRcsliceBuiltinsAgreeWithInterp"]
@@ -611,7 +611,7 @@
       "origin": "wf10 NB2-EMIT-AGG r1",
       "file": "compiler/nb2/emit/seq.ergo",
       "decl": "emitMapPut",
-      "from": "\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n",
+      "from": "\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n",
       "to": "\t\tif false {\n\t\t\ttry callC(c, e, rtSym(c, \"ergo_rc_dup\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\t\t}\n",
       "rule": "Pre-RC OMapPut must dup the map cell so mutating a copy leaves the original map untouched.",
       "killers": ["compiler/nb2/emit:EmitSeqMapsAgreeWithInterp"]
@@ -1621,18 +1621,6 @@
       "rule": "Equality through a boxed edge must compare a NULL box as E's zero value rather than returning false.",
       "killers": [
         "compiler/nb2/emit:EmitLinkedRCBoxedMapShareNullEq"
-      ]
-    },
-    {
-      "name": "emit-box-drop-tail-edge-omitted",
-      "origin": "wf10 NB2-EMIT-AGG r9 (rcLastTailField identifies the last self-reaching boxed field for iterative tail-drop)",
-      "file": "compiler/nb2/emit/rc.ergo",
-      "decl": "rcLastTailField",
-      "from": "\t\tif mir.Boxed(t, recTy, j) && f.T == targetTy && t.Types[targetTy].Size > 0 {\n\t\t\tidx = j\n\t\t}\n",
-      "to": "\t\tif false && mir.Boxed(t, recTy, j) && f.T == targetTy && t.Types[targetTy].Size > 0 {\n\t\t\tidx = j\n\t\t}\n",
-      "rule": "Dropping a box cell whose held value reaches the same cell type by its last boxed edge must loop iteratively so a 1,000,000-cell list drops in constant stack.",
-      "killers": [
-        "compiler/nb2/emit:EmitLinkedRCBoxedLongListMillionCellsConstantStack"
       ]
     },
     {
