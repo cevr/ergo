@@ -1,0 +1,34 @@
+// Assignment target rules the typer reports as the Go checker does:
+// a Map write is typed as a write, not a read; a target that is no
+// place (a literal, a call's result, a field of one) is "cannot assign
+// to"; a target through an index rooted at a call or a literal is
+// rooted at a non-local; a let mut's fields and elements may be written.
+
+// AssignmentTargetsEnforceAddressabilityAndMapWrites: m[k] = v writes
+// the entry (its key and value typed as the Map's), 1 = 2, g() = 2 and
+// mk().X = 2 are S108 "cannot assign to", xs()[0] = 5 and
+// []int{1, 2}[0] = 3 are S108 rooted at a call's result / a literal,
+// and a let mut record's field and a let mut slice's element may be
+// written (stmt.go assignable0 and writeTarget, bindings.go checkRoot).
+test AssignmentTargetsEnforceAddressabilityAndMapWrites {
+	let mapWrite = "func f() int {\n\tlet mut m = Map[string, int]{}\n\tm[\"k\"] = 2\n\t0\n}\n"
+	let mapKey = "func f() int {\n\tlet mut m = Map[string, int]{}\n\tm[1] = 2\n\t0\n}\n"
+	let mapValue = "func f() int {\n\tlet mut m = Map[string, int]{}\n\tm[\"k\"] = \"x\"\n\t0\n}\n"
+	let literal = "func f() int {\n\t1 = 2\n\t0\n}\n"
+	let call = "func g() int { 1 }\nfunc f() int {\n\tg() = 2\n\t0\n}\n"
+	let callField = "type Rec { X int }\nfunc mk() Rec { Rec{X: 1} }\nfunc f() int {\n\tmk().X = 2\n\t0\n}\n"
+	let callIndex = "func xs() []int { []int{1} }\nfunc f() int {\n\txs()[0] = 5\n\t0\n}\n"
+	let literalIndex = "func f() int {\n\t[]int{1, 2}[0] = 3\n\t0\n}\n"
+	let mutField = "type Rec { X int }\nfunc f() int { let mut r = Rec{X: 1}; r.X = 2; r.X }\n"
+	let mutSlice = "func f() int { let mut xs = []int{1, 2}; xs[0] = 3; xs[0] }\n"
+	assert typerDiags(mapWrite) == ""
+	assert typerDiags(mutField) == ""
+	assert typerDiags(mutSlice) == ""
+	assert diagAfterOffset(typerDiags(mapKey)) == "S108 cannot use int as string in map key"
+	assert diagAfterOffset(typerDiags(mapValue)) == "S108 a string literal takes only a string type, not int"
+	assert diagAfterOffset(typerDiags(literal)) == "S108 cannot assign to this expression"
+	assert diagAfterOffset(typerDiags(call)) == "S108 cannot assign to this expression"
+	assert diagAfterOffset(typerDiags(callField)) == "S108 cannot assign to this expression.X"
+	assert diagAfterOffset(typerDiags(callIndex)) == "S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a call's result"
+	assert diagAfterOffset(typerDiags(literalIndex)) == "S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a literal"
+}
