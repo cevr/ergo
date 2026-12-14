@@ -1,11 +1,14 @@
 import exec
 import fs
 import github.com/cevr/ergo/modules/atlas/credential
+import github.com/cevr/ergo/modules/atlas/experiment
 import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/pool
 import github.com/cevr/ergo/modules/atlas/tools
 import github.com/cevr/ergo/modules/atlas/unitrun
 import github.com/cevr/ergo/modules/atlas/unitrun/lanework
+import option
 import queue
 import slices
 import strings
@@ -96,5 +99,58 @@ func Login(h Host, family string, source LoginSource) []string fails LoginFailed
 	o.Keys.Families() catch {
 	case credential.KeysFailed as e:
 		return LoginFailed{Reason: e.Reason}
+	}
+}
+
+// ExperimentLedger is the experiment engine's ledger on a service's store: a unit's log is the store's experiment log, appended once per record, and a host's measuring slot is the pool's.
+type ExperimentLedger { store memory.Store } implements experiment.Ledger
+
+// ExperimentLedgerOf is the experiment ledger kept in store.
+func ExperimentLedgerOf(store memory.Store) ExperimentLedger { ExperimentLedger{store: store} }
+
+// NewExperimentLedger is an experiment ledger in a memory store of its own.
+func NewExperimentLedger() ExperimentLedger { ExperimentLedgerOf(memory.NewMemStore()) }
+
+func ReadLog(l ExperimentLedger, unit string) []memory.ExpRecord fails experiment.LedgerFailed {
+	l.store.GetExperimentLog(unit) catch {
+	case memory.StoreFailed as f:
+		return experiment.LedgerFailed{f.Reason}
+	}
+}
+
+func AppendRecord(l ExperimentLedger, unit string, index int, r memory.ExpRecord, atMs int64) fails experiment.LedgerFailed {
+	let env = memory.Envelope{ID: memory.CommandID("exp-\(unit)-\(index)"), Actor: "experiment", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordExperiment{Unit: unit, Index: index, Record: r}}
+	let _ = l.store.Execute(env) catch {
+	case memory.StoreFailed as f:
+		return experiment.LedgerFailed{f.Reason}
+	case memory.InvalidInput as i:
+		return experiment.LedgerFailed{"\(i.Field): \(i.Reason)"}
+	case memory.InvalidTransition as t:
+		return experiment.LedgerFailed{"\(t.From): \(t.Action)"}
+	case memory.NotFound | memory.AlreadyExists | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
+		return experiment.LedgerFailed{"the ledger refused record \(index) of \(unit)"}
+	}
+}
+
+func TakeSlot(l ExperimentLedger, host string, holder string, ref string, atMs int64, ttlMs int64) fails experiment.HostBusy | experiment.LedgerFailed {
+	pool.TakeMeasuring(l.store, host, holder, ref, atMs, ttlMs) catch {
+	case pool.SlotHeld as h:
+		return experiment.HostBusy{h}
+	case memory.StoreFailed as f:
+		return experiment.LedgerFailed{f.Reason}
+	}
+}
+
+func GiveSlot(l ExperimentLedger, host string, holder string, ref string, atMs int64) fails experiment.LedgerFailed {
+	pool.GiveMeasuring(l.store, host, holder, ref, atMs) catch {
+	case memory.StoreFailed as f:
+		return experiment.LedgerFailed{f.Reason}
+	}
+}
+
+func HoldsSlot(l ExperimentLedger, host string, holder string, atMs int64) bool fails experiment.LedgerFailed {
+	pool.Holds(l.store, host, holder, atMs) catch {
+	case memory.StoreFailed as f:
+		return experiment.LedgerFailed{f.Reason}
 	}
 }
