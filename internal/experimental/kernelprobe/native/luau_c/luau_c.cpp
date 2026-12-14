@@ -25,6 +25,7 @@
 #include <vector>
 
 #include <mutex>
+#include <condition_variable>
 #include <unistd.h>
 
 namespace {
@@ -1534,6 +1535,7 @@ struct kp_session {
     std::chrono::steady_clock::time_point deadline; // when the running cell's compute runs out
     uint32_t ticks = 0;           // safepoints of this stretch: the clock is read once in 1024
     bool spent = false;           // the running cell used its compute: it ends
+    std::chrono::nanoseconds parked{0}; // the time this stretch rested on a timer (l_park): never compute
     int64_t bound_ms = 0;         // the running cell's bound, for the words that end it
     JsonVal outbox = JsonVal::make_arr(); // calls the running cell started since it last stopped
     std::map<int64_t, std::pair<bool, JsonVal>> results;
@@ -2165,8 +2167,16 @@ int l_listing(lua_State* L) {
 // started, and ends on every value it returned, in order, with each handle
 // in them replaced by the call's result.
 const char* SESSION_PRELUDE = R"lua(
-local yieldwait, startcall, take, cellkey, listing, jsontext = ...
+local yieldwait, startcall, take, cellkey, listing, jsontext, park = ...
 local Handle = {}
+-- Timer and Promise are kernel.after's and kernel.promise's handles. Their
+-- data are their own fields (a timer's deadline, in kernel.clock's ms, and
+-- cancelled; a promise's state, pending, resolved or rejected, and value),
+-- their methods their metatable's, so a snapshot stores them as data and a
+-- restore re-arms a timer from its deadline: nothing measured by the worker
+-- that saved it.
+local Timer, Promise = {}, {}
+local kernel = kernel
 local byCell = {}
 local function start(name, mode, ...)
     local n = startcall(name, mode, ...)
@@ -2199,22 +2209,35 @@ end
 local mapTask = setmetatable({}, { __mode = "k" })
 local WAIT = {}
 local running, yield = coroutine.running, coroutine.yield
-local function waitOnce()
+-- waitOnce waits once on what an await still waits for: calls (the host's
+-- answers, which the cell yields for) or else the earliest timer's deadline
+-- at, or else nothing the cell can see (a pending promise: it rests until
+-- the host cuts it). An item of a map tells its map, which waits for all.
+local function waitOnce(calls, at)
     if mapTask[running()] then
-        yield(WAIT)
-    else
+        yield(WAIT, calls, at)
+    elseif calls then
         yieldwait()
+    else
+        park(at or -1)
     end
 end
 local function await(hs)
     while true do
-        local all = true
+        local calls, at, promised = false, nil, false
         for _, h in ipairs(hs) do
-            settle(h)
-            if not h.done then all = false end
+            local mt = getmetatable(h)
+            if mt == Timer then
+                if not h.cancelled and h.deadline > kernel.clock and (at == nil or h.deadline < at) then at = h.deadline end
+            elseif mt == Promise then
+                if h.state == "pending" then promised = true end
+            else
+                settle(h)
+                if not h.done then calls = true end
+            end
         end
-        if all then return end
-        waitOnce()
+        if not calls and at == nil and not promised then return end
+        waitOnce(calls, at)
     end
 end
 local stillRunning
@@ -2222,6 +2245,14 @@ local stillRunning
 -- (done, lost): awaiting it fails at once with CallLost, never waits.
 local CallLost = { __tostring = function(e) return e.message end }
 local function valueOf(h)
+    local mt = getmetatable(h)
+    if mt == Timer then
+        if h.cancelled then error("TimerCancelled: the timer was cancelled before it rang", 0) end
+        return h.deadline
+    elseif mt == Promise then
+        if h.state == "rejected" then error(h.value, 0) end
+        return h.value
+    end
     if h.lost then
         error(setmetatable({ name = "CallLost", call = h.call, tool = h.tool,
             message = "CallLost: tools." .. tostring(h.tool) .. " (" .. tostring(h.call) .. ") was in flight when the session saved and cannot settle after a restart" }, CallLost), 0)
@@ -2444,6 +2475,49 @@ local function boundIndex(methods)
     end
 end
 CallHandle.__index = boundIndex(callMethods)
+-- kernel.after(ms) is a timer that rings at kernel.clock + ms: t:done() once
+-- the clock reached its deadline (or it was cancelled), t:remaining() the ms
+-- left, t:cancel() keeps it from ringing (awaiting it then fails with
+-- TimerCancelled). kernel.sleep(ms) awaits kernel.after(ms). kernel.promise()
+-- is a promise the cell settles once: p:resolve(v) and p:reject(err) answer
+-- whether they settled it, p:done() whether it is settled. tools.await and
+-- tools.all take either beside a call's handle.
+Timer.__index = boundIndex({
+    done = function(t) return t.cancelled or t.deadline <= kernel.clock end,
+    remaining = function(t)
+        if t.cancelled then return 0 end
+        return math.max(0, t.deadline - kernel.clock)
+    end,
+    cancel = function(t)
+        if t.deadline > kernel.clock then t.cancelled = true end
+        return t
+    end,
+})
+local function settlePromise(p, state, v)
+    if p.state ~= "pending" then return false end
+    p.state, p.value = state, v
+    return true
+end
+Promise.__index = boundIndex({
+    resolve = function(p, v) return settlePromise(p, "resolved", v) end,
+    reject = function(p, err) return settlePromise(p, "rejected", err) end,
+    done = function(p) return p.state ~= "pending" end,
+})
+local function after(ms)
+    if type(ms) ~= "number" or ms ~= ms or ms < 0 or ms == math.huge then
+        error("kernel.after takes a finite number of ms, 0 or more", 2)
+    end
+    return setmetatable({ deadline = kernel.clock + math.floor(ms), cancelled = false }, Timer)
+end
+kernel.after = after
+kernel.sleep = function(ms)
+    local t = after(ms)
+    await({ t })
+    return valueOf(t)
+end
+kernel.promise = function()
+    return setmetatable({ state = "pending" }, Promise)
+end
 local function callHandle(id, tool)
     return setmetatable({ id = id, tool = tool, state = "running", runtimeMs = 0 }, CallHandle)
 end
@@ -2642,6 +2716,7 @@ end)
 local dataHandles = {
     [CallHandle] = "call", [ShellHandle] = "shell", [SubagentHandle] = "subagent",
     call = CallHandle, shell = ShellHandle, subagent = SubagentHandle,
+    [Timer] = "timer", [Promise] = "promise", timer = Timer, promise = Promise,
     -- A tools.start handle (Handle) is stored by the encoder's own form
     -- (SnapEncoder::wait); its tag only brings its metatable back.
     wait = Handle,
@@ -2706,9 +2781,9 @@ local function map(items, fn, opts)
         end
         -- Resume each running item once; one that ends is settled, and
         -- the map waits with its caller only when every item waits.
-        local again, still = false, {}
+        local again, still, calls, soonest = false, {}, false, nil
         for _, a in ipairs(active) do
-            local ok, v = resume(a.co)
+            local ok, v, c, at = resume(a.co)
             if status(a.co) == "dead" then
                 mapTask[a.co] = nil
                 local r = if ok then { ok = true, value = v } else { ok = false, error = tostring(v) }
@@ -2717,12 +2792,17 @@ local function map(items, fn, opts)
                 if not ok and getmetatable(v) == StillRunning then ledger.held[a.i] = v.handle.id end
                 again = true
             else
-                if v ~= WAIT then again = true end
+                if v ~= WAIT then
+                    again = true
+                else
+                    calls = calls or c
+                    if at ~= nil and (soonest == nil or at < soonest) then soonest = at end
+                end
                 still[#still + 1] = a
             end
         end
         active = still
-        if not again and #active > 0 then waitOnce() end
+        if not again and #active > 0 then waitOnce(calls, soonest) end
     end
     ledger.done = true
     return out
@@ -2769,6 +2849,7 @@ local function ledgers(key)
 end
 local function resolve(v, seen)
     if getmetatable(v) == Handle then return v.value end
+    if getmetatable(v) == Promise and v.state == "resolved" then return v.value end
     if type(v) ~= "table" or seen[v] then return v end
     seen[v] = true
     local out = {}
@@ -3270,7 +3351,7 @@ bool snap_number_of(const JsonVal& v, double& out) {
 // "shell", "subagent" or "wait", a tools.start handle) and answers true; an unknown tag pushes nothing and
 // answers false, so a corrupt frame is skipped.
 bool snap_handle_meta(lua_State* L, const std::string& tag) {
-    if (tag != "call" && tag != "shell" && tag != "subagent" && tag != "wait") return false;
+    if (tag != "call" && tag != "shell" && tag != "subagent" && tag != "wait" && tag != "timer" && tag != "promise") return false;
     lua_getref(L, session_of(L)->data_handles_ref);
     if (!lua_istable(L, -1)) { lua_pop(L, 1); return false; }
     lua_pushlstring(L, tag.data(), tag.size());
@@ -3757,6 +3838,7 @@ JsonVal ended_error(kp_session* s, const std::string& cell, const std::string& m
 // never touches a session, so a session freed under it is no hazard.
 struct Heard {
     std::mutex mu;
+    std::condition_variable cv; // a cell parked on a timer (l_park) wakes on each cut and when the host is gone
     std::map<std::string, int> cuts;
     std::atomic<uint64_t> gen{1};
     std::atomic<bool> gone{false};
@@ -3828,6 +3910,61 @@ void session_interrupt(lua_State* L, int gc) {
     }
 }
 
+// l_park(at) rests the running cell until kernel.clock reaches at (a timer's
+// deadline, in the kernel clock's ms), or for ever when at is negative (a
+// promise nothing but the host can end), on Heard's condition variable: it
+// never spins. The wait is the kernel clock's distance, so a timer past due
+// rings at once and the clock the host drives decides what a cell sees; when
+// it rings kernel.clock becomes at, never less than it was. Resting is never
+// compute: the cell's compute deadline moves by the time parked. A cut of the
+// cell ends the rest as a cut ends a computing cell; the host gone ends the
+// process (W17, W18).
+int l_park(lua_State* L) {
+    kp_session* s = session_of(L);
+    double at = luaL_checknumber(L, 1);
+    if (!s || !s->running) luaL_error(L, "TimerOutsideCell: a timer is awaited only while a cell runs");
+    lua_getref(L, s->kernel_ref);
+    lua_getfield(L, -1, "clock");
+    double now_ms = lua_tonumber(L, -1);
+    lua_pop(L, 1);
+    const auto began = std::chrono::steady_clock::now();
+    const bool timed = at >= 0;
+    const auto until = began + std::chrono::milliseconds(timed ? static_cast<int64_t>(std::max(0.0, at - now_ms)) : 0);
+    bool cut = false;
+    {
+        Heard& h = heard();
+        std::unique_lock<std::mutex> lock(h.mu);
+        for (;;) {
+            if (h.gone.load(std::memory_order_relaxed)) _exit(0);
+            if (h.cuts.count(s->running_cell) > 0) { cut = true; break; }
+            if (timed && std::chrono::steady_clock::now() >= until) break;
+            if (timed) h.cv.wait_until(lock, until); else h.cv.wait(lock);
+        }
+    }
+    const auto waited = std::chrono::steady_clock::now() - began;
+    if (s->bounded) {
+        s->deadline += waited;
+        s->parked += std::chrono::duration_cast<std::chrono::nanoseconds>(waited);
+    }
+    if (cut) {
+        lua_pop(L, 1);
+        s->heard_cut = true;
+        s->heard_acted = true;
+        if (lua_isyieldable(L)) return lua_break(L);
+        s->heard_failed = true;
+        luaL_error(L, "Interrupted: the host cut the cell");
+    }
+    if (timed && at > now_ms) {
+        bool ro = lua_getreadonly(L, -1) != 0;
+        lua_setreadonly(L, -1, false);
+        lua_pushnumber(L, at);
+        lua_setfield(L, -2, "clock");
+        lua_setreadonly(L, -1, ro);
+    }
+    lua_pop(L, 1);
+    return 0;
+}
+
 // ErrText is the text of the error value on a dead cell thread's top, read
 // by l_error_text on the session thread.
 struct ErrText {
@@ -3858,6 +3995,7 @@ char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
     s->waiting = false;
     s->bounded = c.left >= 0;
     s->spent = false;
+    s->parked = std::chrono::nanoseconds(0);
     s->bound_ms = c.ms;
     s->ticks = 0;
     s->heard_gen = 0; // the first safepoint reads the heard cuts afresh
@@ -3868,7 +4006,7 @@ char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
     if (s->bounded) s->deadline = began + std::chrono::nanoseconds(c.left);
     int rc = lua_resume(T, nullptr, nargs);
     s->running = nullptr;
-    if (s->bounded) c.left = std::max<int64_t>(0, c.left - std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - began).count());
+    if (s->bounded) c.left = std::max<int64_t>(0, c.left - (std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - began) - s->parked).count());
     JsonVal r = JsonVal::make_obj();
     if (s->spent) {
         // The thread is dropped here, never resumed, whatever rc is.
@@ -4133,7 +4271,8 @@ int l_session_init(lua_State* L) {
         lua_pushcfunction(L, l_cellkey, "cellkey");
         lua_pushcfunction(L, l_listing, "listing");
         lua_pushcfunction(L, l_json_encode, "jsontext");
-        lua_call(L, 6, 6);
+        lua_pushcfunction(L, l_park, "park");
+        lua_call(L, 7, 6);
         s->ledgers_ref = lua_ref(L, -1);
         lua_pop(L, 1);
         s->data_handles_ref = lua_ref(L, -1);
@@ -4496,7 +4635,11 @@ char* kp_session_restore(kp_session* s, const char* bindings_json) {
 void kp_interrupt(const char* cell) {
     Heard& h = heard();
     if (!cell || !*cell) {
-        h.gone.store(true, std::memory_order_relaxed);
+        {
+            std::lock_guard<std::mutex> lock(h.mu);
+            h.gone.store(true, std::memory_order_relaxed);
+        }
+        h.cv.notify_all();
         return;
     }
     {
@@ -4504,6 +4647,7 @@ void kp_interrupt(const char* cell) {
         ++h.cuts[cell];
     }
     h.gen.fetch_add(1, std::memory_order_release);
+    h.cv.notify_all();
 }
 
 } // extern "C"
