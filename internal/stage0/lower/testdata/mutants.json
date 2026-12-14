@@ -4489,8 +4489,8 @@
       "name": "trace-variant-no-names-table",
       "origin": "wf10/ir-forms/TRACE-VARIANT-SUFFIX",
       "file": "internal/stage0/lower/module.go",
-      "from": "\tgraphs := l.graphAccessor() + l.typeNamesInit()\n",
-      "to": "\tgraphs := l.graphAccessor()\n",
+      "from": "\ttypeNames := l.typeNamesInit()\n",
+      "to": "\ttypeNames := \"\"\n",
       "rule": "A program that starts a machine actor registers the Ergo names of its suffixed types, by which the runtime names a value no graph names (a boxed variant, an actor of a shared pair, a generic flat union).",
       "killers": [
         "internal/stage0/lower:TestTracedVariantsHaveTheirErgoNames"
