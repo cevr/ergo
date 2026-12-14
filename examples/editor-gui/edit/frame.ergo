@@ -48,3 +48,57 @@ func PointAt(s State, row int, col int) int {
 	let n = if row < 1 { first } else if first+row-1 > last { last } else { first + row - 1 }
 	Forward(d, piece.LineStart(d.Buf, n), col, piece.LineEnd(d.Buf, n))
 }
+
+// framed is the editor after signals, back in Editing with the caret on
+// the third line of a text of at least five lines, each line marked with
+// its own letter so a frame that shows the wrong line shows different
+// text.
+func framed(text string, signals []Signal) State {
+	let body = "a" + text + "\nb" + text + "\nc" + text + "\nd" + text + "\ne" + text
+	let mut s = Run(Open(body), signals)
+	s = After(After(s, Escape), Escape)
+	After(After(s, Top), Down{N: 2})
+}
+
+// FrameShowsTheWindow: a frame is the status, then the caret's line and
+// the two lines on each side that the text has, in order, each numbered
+// and the caret's marked with >.
+law FrameShowsTheWindow(text string, signals []Signal) {
+	let s = framed(text, signals)
+	let d = DocOf(s)
+	let lines = piece.Lines(d.Buf)
+	let at = LineOf(d, d.Caret)
+	let first = if at > 2 { at - 2 } else { 1 }
+	let last = if at+2 < lines { at + 2 } else { lines }
+	let f = Frame(s)
+	if f.Len() != last-first+2 {
+		return false
+	}
+	for n in first..last+1 {
+		let mark = if n == at { ">" } else { " " }
+		if f[n-first+1] != mark+"\(n)|"+piece.Slice(d.Buf, piece.LineStart(d.Buf, n), piece.LineEnd(d.Buf, n)) {
+			return false
+		}
+	}
+	true
+}
+
+// ClickRowLandsOnItsLine: a click on row row of the window puts the caret
+// on the document line that row shows. Row 1 is the first line the window
+// shows, a row above it is the first and one below the last is the last.
+law ClickRowLandsOnItsLine(text string, signals []Signal, col int) {
+	let s = framed(text, signals)
+	let d = DocOf(s)
+	let lines = piece.Lines(d.Buf)
+	let at = LineOf(d, d.Caret)
+	let first = if at > 2 { at - 2 } else { 1 }
+	let last = if at+2 < lines { at + 2 } else { lines }
+	let count = last - first + 1
+	for row in 0..count+2 {
+		let r = if row < 1 { 1 } else if row > count { count } else { row }
+		if LineOf(d, PointAt(s, row, col)) != first+r-1 {
+			return false
+		}
+	}
+	true
+}

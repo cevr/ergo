@@ -87,6 +87,33 @@ func count(line string, word string) int fails BadLine {
 	n
 }
 
+// rejects is whether Parse refuses line with a BadLine.
+func rejects(line string) bool {
+	Parse(line) catch {
+	case BadLine:
+		return true
+	}
+	false
+}
+
+// ParseTakesDigitsOnly: a count is a word of decimal digits, so "run N"
+// parses to Run{Frames: N} for every N from 0, and "run +N" is a BadLine:
+// a signed number is no frame count.
+law ParseTakesDigitsOnly(n int) {
+	let x = (n%100000 + 100000) % 100000
+	let run = Parse("run \(x)") catch {
+	case BadLine:
+		return false
+	}
+	let unsigned = match run {
+	case Run as r:
+		r.Frames == x
+	case Pause, Resume, SetPolicy, Show, Drops:
+		false
+	}
+	unsigned && rejects("run +\(x)")
+}
+
 // Line is c as a script line.
 func Line(c Command) string {
 	match c {

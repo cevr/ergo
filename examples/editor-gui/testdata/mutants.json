@@ -144,7 +144,7 @@
       "to": "edit.Type{Text: \"\"}",
       "rule": "A paste types the clipboard's text.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples/editor-gui/script:law:PasteTypesTheClipboard"
       ]
     },
     {
@@ -155,7 +155,7 @@
       "to": "{ last } else { first + row }",
       "rule": "Row 1 is the first line the window shows.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples/editor-gui/edit:law:ClickRowLandsOnItsLine"
       ]
     },
     {
@@ -401,7 +401,7 @@
       "to": "Doc{Buf: backward(d.Buf, c.Edits, c.Edits.Len()-1), Caret: c.After,",
       "rule": "Undo puts the caret where it was before the change.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples/editor-gui/edit:law:UndoRestoresBufferAndCaretAndEditClearsRedo"
       ]
     },
     {
@@ -412,7 +412,7 @@
       "to": "Undo: d.Undo.Append(c), Redo: d.Redo, Dirty: true}",
       "rule": "A new change clears what redo would make again.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples/editor-gui/edit:law:UndoRestoresBufferAndCaretAndEditClearsRedo"
       ]
     },
     {
@@ -423,7 +423,7 @@
       "to": "Make(d, edits, d.Caret)",
       "rule": "After a replace the caret is at the first replaced match.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui law edit.ReplacePutsTheCaretAtTheFirstMatch"
       ]
     },
     {
@@ -434,7 +434,7 @@
       "to": "Make(d, edits, hi+t.Text.Len())",
       "rule": "Typing over a selection leaves the caret after the typed text.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui law edit.TypeOverSelectionEndsAfterTheText"
       ]
     },
     {
@@ -445,7 +445,7 @@
       "to": "for s in 1..tail.Len() {",
       "rule": "Back erases a whole rune, four bytes long too.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples/editor-gui/edit:law:StepBackCrossesFullUTF8Rune"
       ]
     },
     {
@@ -456,7 +456,7 @@
       "to": "Forward(d, start, Column(d, d.Caret)+1, piece.LineEnd(d.Buf, line))",
       "rule": "Up and down keep the caret's column.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui law edit.LineMoveKeepsTheColumn"
       ]
     },
     {
@@ -467,7 +467,7 @@
       "to": "let last = if at+1 < lines { at + 1 } else { lines }\n\tfor n in",
       "rule": "A frame shows two lines below the caret's line.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples/editor-gui/edit:law:FrameShowsTheWindow"
       ]
     },
     {
@@ -478,7 +478,7 @@
       "to": "Stay[State]{Next: Editing{D: d}}",
       "rule": "A saved document is not dirty.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui law edit.SavedClearsTheDirtyFlag"
       ]
     },
     {
@@ -489,7 +489,7 @@
       "to": "if r.Rune == '\\uFFFD' && r.Size == 2 {",
       "rule": "A text that is not UTF-8 is refused with its first invalid byte.",
       "killers": [
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples/editor-gui/edit:law:InvalidByteNamesItsOffset"
       ]
     }
   ]

@@ -1,6 +1,8 @@
 package lint
 
 import (
+	"path"
+
 	"github.com/cevr/ergo/internal/stage0/check"
 	"github.com/cevr/ergo/internal/stage0/syntax"
 )
@@ -19,13 +21,14 @@ import (
 // The pick stands only in a file of the binary's package (directly in cmd/NAME), or a program
 // of one source text), in a test file, or in a function option functions
 // lists as DIR.Name (DIR the package's folder under the module root:
-// run.Listed). A test file is one that declares a test or a law, as Go's
-// _test.go files hold tests and their helpers, or one that declares only
-// unexported named contexts and the unexported helpers they reach: the
-// bindings of the test build's law runs (types.md, Laws 10, Under a
-// context). No other package can name such a context or value, and a with
-// of it in a function is reported at that with, so the run build never
-// builds it unreported.
+// run.Listed). A test file is one named *_test.ergo, which the build
+// without tests never reads (Tests 1, S104), or one that declares a test
+// or a law, as Go's _test.go files hold tests and their helpers, or one
+// that declares only unexported named contexts and the unexported helpers
+// they reach: the bindings of the test build's law runs (types.md, Laws 10,
+// Under a context). No other package can name such a context or value, and
+// a with of it in a function is reported at that with, so the run build
+// never builds it unreported.
 var withAtEntry = &Rule{
 	Name:    "with-at-entry",
 	Code:    "L112",
@@ -37,7 +40,7 @@ var withAtEntry = &Rule{
 }
 
 func checkWithAtEntry(p *Pass) {
-	if entryFile(p.Rel()) || testFile(p.File) {
+	if entryFile(p.Rel()) || testFile(p.File) || testName(p.Rel()) {
 		return
 	}
 	listed := p.Options.(functionOptions).Functions
@@ -77,6 +80,15 @@ func checkWithAtEntry(p *Pass) {
 			return true
 		})
 	}
+}
+
+// testName reports a file the build without tests never reads (Tests 1,
+// S104): one whose name ends in _test.ergo. A rule file reads no package
+// strings (residue, LintRulesReadNoSpelling), so the suffix is matched as
+// a path pattern.
+func testName(rel string) bool {
+	ok, _ := path.Match("*_test.ergo", path.Base(rel))
+	return ok
 }
 
 // testFile reports a file of tests (withAtEntry): one that declares a

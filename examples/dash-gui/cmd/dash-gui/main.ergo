@@ -32,6 +32,7 @@ import pace
 import queue
 import rand
 import slices
+import strconv
 import tasks
 import time
 import ui
@@ -48,22 +49,89 @@ let holdFlag = flag.Int("hold", 0, "hold the pacing over each run of at most N f
 let everyFlag = flag.Int("every", 1, "pass one frame edge in N to the pacing (pace.NewEvery: a composed provider)")
 let playSet = flag.Set{Name: "dash-gui play", Usage: "", Flags: []flag.Flag{seedFlag, paceFlag, holdFlag, everyFlag}, Args: []flag.ArgSpec{}}
 
+// playOptions is what play's flags name: the seed, the provider -pace
+// names, the -hold count of a held run, and the -every step.
+type playOptions {
+	seed  int,
+	pace  paceChoice,
+	hold  int,
+	every int,
+}
+
+// playNames is play's options from its parsed flags.
+func playNames(v flag.Values) playOptions {
+	playOptions{seed: seedFlag.Get(v), pace: paceOf(paceFlag.Get(v)), hold: holdFlag.Get(v), every: everyFlag.Get(v)}
+}
+
+// PlayKeepsItsFlags: play's -seed, -pace, -hold and -every reach its
+// board as the drawn numbers and the provider the name names, and with
+// no -hold a run of no frames is the only held one.
+law PlayKeepsItsFlags(seed int, k int, hold int, every int) {
+	let a = ((seed % 1000) + 1000) % 1000
+	let h = (((hold%2500)+2500)%2500)*2 + 1
+	let e = ((every % 100) + 100) % 100
+	let name = match ((k % 3) + 3) % 3 {
+	case 0:
+		"edges"
+	case 1:
+		"percent"
+	case _:
+		"default"
+	}
+	let args = []string{"-seed", strconv.Itoa(a), "-pace", name, "-hold", strconv.Itoa(h), "-every", strconv.Itoa(e)}
+	let v = flag.Parse(playSet, args) catch {
+	case _:
+		return false
+	}
+	let o = playNames(v)
+	let none = flag.Parse(playSet, []string{}) catch {
+	case _:
+		return false
+	}
+	let d = playNames(none)
+	o.seed == a && o.pace == paceOf(name) && o.hold == h && o.every == e && d.hold == 0
+}
+
 // PaceLimit is the memory limit of the edges pacing: far above the
 // rings' live heap (about 16 MB), so Go collects by itself only if a
 // frame runs away.
 let PaceLimit = int64(256 << 20)
 
-// pacing is the provider the -pace flag names: pace.NewAtEdges (the
-// default: one collection between frames once the heap has grown by a
-// quarter of PaceLimit), pace.NewPercent(400), or Go's own pace.
-func pacing(name string) pace.Pacing needs go.Foreign {
+// paceChoice is the provider a -pace name names: edges (collect between
+// frames), percent (Go's GOGC=400), or default (Go's own pace).
+type paceChoice = AtEdges{} | Percent{} | Default{}
+
+// paceOf is the provider -pace name names: percent and default name
+// theirs, and edges, which a name it does not know also names, collects
+// between frames.
+func paceOf(name string) paceChoice {
 	match name {
 	case "percent":
-		pace.NewPercent(400)
+		Percent
 	case "default":
-		pace.Default
+		Default
 	case _:
+		AtEdges
+	}
+}
+
+// PaceOfNamesTheProvider: -pace edges, the default, and a name it does
+// not know name AtEdges (one collection between frames once the heap has
+// grown by a quarter of PaceLimit); percent and default name theirs.
+law PaceOfNamesTheProvider(name string) {
+	paceOf("edges") == AtEdges && paceOf("percent") == Percent && paceOf("default") == Default && (name == "percent" || name == "default" || paceOf(name) == AtEdges)
+}
+
+// pacing is the provider paceOf names: pace.NewAtEdges with PaceLimit,
+// pace.NewPercent(400), or Go's own pace.
+func pacing(p paceChoice) pace.Pacing needs go.Foreign {
+	match p {
+	case AtEdges:
 		pace.NewAtEdges(PaceLimit)
+	case Percent:
+		pace.NewPercent(400)
+	case Default:
+		pace.Default
 	}
 }
 let framesFlag = flag.Int("frames", 0, "frames the scene moves before its script")
@@ -95,8 +163,9 @@ func run(args []string) fails os.Exit | queue.Closed | tasks.Closed needs io.Std
 			try flag.Exit(err, Usage)
 			return
 		}
-		with context { feed.Sensors: synth.Bank{Seed: seedFlag.Get(v)}, pace.Pacing: pace.NewEvery(pacing(paceFlag.Get(v)), everyFlag.Get(v)) } {
-			try script.Play(io.Stdin.Lines(), holdFlag.Get(v))
+		let o = playNames(v)
+		with context { feed.Sensors: synth.Bank{Seed: o.seed}, pace.Pacing: pace.NewEvery(pacing(o.pace), o.every) } {
+			try script.Play(io.Stdin.Lines(), o.hold)
 		}
 	case "scene":
 		let v = flag.Parse(sceneSet, rest) catch {
