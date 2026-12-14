@@ -27,6 +27,12 @@
 # scope is stopped before and after the item and collected when it ends, so an item that leaves a
 # process behind, or is killed for memory, does not refuse the name to the next item.
 set -u
+# bound.sh (scripts/bound) bounds each command's memory: beside this file where trigger.sh installs it, else in
+# the checkout's scripts/bound. Without it nothing runs: no command runs unbounded.
+BD=$(cd "$(dirname "$0")" && pwd)
+BOUND=$BD/bound.sh
+[ -f "$BOUND" ] || BOUND=$BD/../bound/bound.sh
+[ -f "$BOUND" ] || { echo "backlog.sh: no bound.sh at $BD/bound.sh or $BD/../bound/bound.sh" >&2; exit 1; }
 V=${ERGO_VERIFY_HOME:-$HOME/.cache/ergo-verify}
 M="$V/mirror.git"
 B="$V/backlog"; ITEMS="$B/items.txt"; SRC="$B/src"
@@ -78,26 +84,18 @@ init() {
 	echo "backlog: $(grep -c . "$ITEMS") items at $h"
 }
 
-# stopitem stops the item's scope: an item can leave a process behind (even one that ignores
-# SIGTERM), which keeps the scope active after the item's command ends. SIGKILL first avoids
-# waiting out systemd's stop timeout; then stop and wait briefly until inactive. Quiet when
-# the scope is not there.
+# stopitem stops the item's bound (bound.sh stop): an item can leave a process behind (even one that
+# ignores SIGTERM), which keeps the bound alive after the item's command ends; SIGKILL first, then
+# the bound is removed. Quiet when the bound is not there.
 stopitem() {
-	systemctl --user kill -s KILL "$U.scope" 2>/dev/null || :
-	systemctl --user stop "$U.scope" 2>/dev/null || :
-	i=0
-	while [ $i -lt 50 ] && systemctl --user is-active --quiet "$U.scope" 2>/dev/null; do
-		sleep 0.1
-		i=$((i + 1))
-	done
+	sh "$BOUND" stop "$U"
 }
 
-# startitem runs the item in the scope. reset-failed unloads a scope of the name that ended failed
-# (a memory kill), which stop leaves loaded; --collect unloads ours once it ends, so a failed item
-# does not refuse the fixed name to the next one.
+# startitem runs the item in the bound of the fixed name (bound.sh run -n): a user-manager scope
+# reset when it ended failed and collected when it ends, or a child cgroup of the runner's own, so
+# a failed item does not refuse the fixed name to the next one.
 startitem() {
-	systemctl --user reset-failed "$U.scope" 2>/dev/null || :
-	systemd-run --user --scope -q --unit="$U" --collect -p MemoryMax="$MEM" -p MemorySwapMax=0 -- \
+	sh "$BOUND" run -n "$U" "$MEM" -- \
 		nice -n 19 timeout -k 30 ${ERGO_BACKLOG_TIMEOUT:-7200} sh -c "$1"
 }
 

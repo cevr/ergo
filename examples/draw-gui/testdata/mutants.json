@@ -127,7 +127,7 @@
       "origin": "wf10 GP3a",
       "file": "examples/draw-gui/memory/memory.ergo",
       "from": "m.Put(name, text)",
-      "to": "m.Put(name, text + \"\\n\")",
+      "to": "m.Put(name, text+\"\\n\")",
       "rule": "A saved text is the text that loads.",
       "killers": [
         "examples:draw-gui"
@@ -163,7 +163,7 @@
       "to": "Rect{..r, At: add(r.At, Point{X: d.X, Y: 0})}",
       "rule": "A dragged rectangle moves with the pointer.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/canvas:law:ShiftMovesEveryShapeByTheDelta"
       ]
     },
     {
@@ -196,7 +196,7 @@
       "to": "dx*dx*a*a+dy*dy*b*b <= a*a*b*b",
       "rule": "An ellipse is hit inside its own radii.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/canvas:law:EllipseHitsItsOwnRadii"
       ]
     },
     {
@@ -292,7 +292,7 @@
       "origin": "wf10 GP3b",
       "file": "examples/draw-gui/window/draw.ergo",
       "from": "if slices.Contains(c.Selected, placed.Id) { selection } else",
-      "to": "if false { selection } else",
+      "to": "if slices.Contains(c.Selected, placed.Id) && false { selection } else",
       "rule": "A selected shape is painted in the selection's colour.",
       "killers": [
         "examples:draw-gui"

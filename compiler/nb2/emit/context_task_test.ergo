@@ -1,0 +1,293 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/fromcheck
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/nb2/rc
+import exec
+import fs
+import fstest
+import option
+import os
+import strings
+
+// ctxTaskPrelude is the prelude the law's programs need: Task, as std's.
+let ctxTaskPrelude = "type Closer {\n\town Close(),\n}\n\ntype Keeping[T own] {\n\town drain() []T,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n\t..Closer,\n\t..Keeping[T],\n}\n"
+
+// ctxTaskStd is the std package ctxw: a context value type as std log's
+// annotation, its one read (ContextValue, bound to its body by
+// ctxTaskRows as std/native.externs binds std log's) and a task's Go.
+let ctxTaskStd = "type tag { key string, text string }\n\nfunc Tag(key string, text string) tag { tag{key: key, text: text} }\n\nfunc contextKey(t tag) string { t.key }\n\nfunc contextText(t tag) string { t.text }\n\nfunc Value(key string) string { contextValue(key) }\n\nextern go github.com/cevr/ergo/runtime/v1.ContextValue func contextValue(key string) string\n\nfunc contextValueBody(chain []string, pkg string, key string) string {\n\tlet mut i = chain.Len() - 3\n\tfor i >= 0 {\n\t\tif chain[i] == pkg && chain[i+1] == key {\n\t\t\treturn chain[i+2]\n\t\t}\n\t\ti = i - 3\n\t}\n\t\"-\"\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R defects) Task[T, E] needs R\n"
+
+let ctxTaskRows = "github.com/cevr/ergo/runtime/v1.ContextValue\tctxw\tcontextValueBody\n"
+
+// ctxTaskSrc is the law's program: tasks started under their own
+// annotations v0, v1 (and v2 when three); each binds an inner one and
+// waits on a child it starts inside it (when deep, the child binds its
+// own and waits on a grandchild), so while one task waits its siblings
+// run; Main waits for them in order (reversed when swap) and writes what
+// each read, then its own binding.
+func ctxTaskSrc(deep bool, swap bool, three bool) string {
+	let n = if three { 3 } else { 2 }
+	let child = if deep { "ctxw.Go(func() string {\n\t\twith ctxw.Tag(\"req\", inner + \"g\") {\n\t\t\tlet d = ctxw.Go(func() string { ctxw.Value(\"req\") })\n\t\t\tlet got = d.Wait()\n\t\t\tctxw.Value(\"req\") + \"<\" + got\n\t\t}\n\t})" } else { "ctxw.Go(func() string { ctxw.Value(\"req\") })" }
+	let mut s = "import ctxw\n\nfunc worker(inner string) string {\n\twith ctxw.Tag(\"req\", inner) {\n\t\tlet c = " + child + "\n\t\tlet seen = c.Wait()\n\t\tseen + \",\" + ctxw.Value(\"req\")\n\t}\n}\n\nfunc Main(argc int) string {\n"
+	for i in 0..n {
+		let v = "v" + "\(i)"
+		s = s + "\tlet t" + "\(i)" + " = with ctxw.Tag(\"req\", \"" + v + "\") {\n\t\tctxw.Go(func() string { ctxw.Value(\"req\") + \":\" + worker(\"" + v + "-in\") + \":\" + ctxw.Value(\"req\") })\n\t}\n"
+	}
+	s = s + "\tlet mut out = \"\"\n"
+	for j in 0..n {
+		let i = if swap { n - 1 - j } else { j }
+		s = s + "\tout = out + \"t" + "\(i)" + "=\" + t" + "\(i)" + ".Wait() + \";\"\n"
+	}
+	s + "\tout + \"end=\" + ctxw.Value(\"req\")\n}\n"
+}
+
+// ctxTaskWant is the Go route's text of ctxTaskSrc: each task reads its
+// own bindings, whatever its siblings bind meanwhile.
+func ctxTaskWant(deep bool, swap bool, three bool) string {
+	let n = if three { 3 } else { 2 }
+	let mut out = ""
+	for j in 0..n {
+		let i = if swap { n - 1 - j } else { j }
+		let v = "v" + "\(i)"
+		let inner = v + "-in"
+		let seen = if deep { inner + "g<" + inner + "g" } else { inner }
+		out = out + "t" + "\(i)" + "=" + v + ":" + seen + "," + inner + ":" + v + ";"
+	}
+	out + "end=-"
+}
+
+// ctxTaskProg is ctxTaskSrc lowered against ctxTaskStd, none and why
+// when it is not.
+func ctxTaskProg(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/ctxw") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir ctxw") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", ctxTaskPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/ctxw/ctxw.ergo", ctxTaskStd) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write ctxw") }
+	let rows = fromcheck.Rows(ctxTaskRows) catch {
+	case fromcheck.Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = fromcheck.Program(p, "m", "Main", rows) catch {
+		case fromcheck.Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// runCtxTask writes image as name and runs it under a kernel-enforced
+// 1 GiB address-space and 10 s CPU bound, waiting for it to exit: its
+// observation (nativeObs).
+func runCtxTask(name string, image []byte) string fails fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
+	try fs.Writes.WriteFileMode(name, image.Text(), testExeMode)
+	let dir = try os.Self.HomeDir()
+	let r = try exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=1073741824", "--cpu=10", "--", dir + "/" + name}).WithEnv("PATH", "/usr/bin:/bin"))
+	nativeObs(r.Status, r.Stdout, r.Stderr, true)
+}
+
+// ctxTaskRun lowers ctxTaskSrc(deep, swap, three) and runs it natively
+// and counted (rc.Insert, LinkedRC with the leak check): both
+// observations, or why it did not run.
+func ctxTaskRun(deep bool, swap bool, three bool) (string, string) needs fs.Writes | exec.Runner | os.Self {
+	let (mp, why) = ctxTaskProg(ctxTaskSrc(deep, swap, three))
+	let p = match mp {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return (why, why)
+	}
+	let rt = nativert.PrebuiltLinuxAmd64()
+	let plain = Linked(p, rt) catch { case NotEmitted: return ("not emitted", "") }
+	let counted = LinkedRC(rc.Insert(p), rt, true) catch { case NotEmitted: return ("", "not emitted") }
+	let a = runCtxTask("ctxtask", plain) catch { case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir: return ("run failed", "") }
+	let b = runCtxTask("ctxtask_rc", counted) catch { case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir: return ("", "run failed") }
+	(a, b)
+}
+
+// ctxTaskSuite runs ctxTaskRun under the test ambient (onCtxTaskHost).
+type ctxTaskSuite {
+	IsActive() bool,
+	Run(deep bool, swap bool, three bool) (string, string),
+
+	// InterleavedTasksReadTheirOwnContext builds and runs native binaries
+	// because the in-process checks cannot see it: the counted interpreter
+	// runs a task's body inline where it starts (the plain one's run queue
+	// is InterleavedTasksReadTheirOwnContextOnTheInterpreter), while the
+	// native and counted routes run each task on its own fiber. Two
+	// or three tasks (three) started under their own annotations, each
+	// binding an inner one and waiting inside it on a child (which, when
+	// deep, binds its own and waits on a grandchild), waited for in order
+	// or reversed (swap): each reads its own bindings, the Go route's
+	// text, on both routes, and the counted run leaves no live block.
+	//
+	// Kills mutants 'fromcheck-context-task-word-read-is-the-global' (the
+	// read is the program global, the starter's chain at read time, not
+	// the task's) and 'fromcheck-context-task-word-empty-chain-not-set' (a
+	// with does not give the task's word its saved empty chain back).
+	law InterleavedTasksReadTheirOwnContext(deep bool, swap bool, three bool) {
+		if !IsActive() {
+			return true
+		}
+		let plat = os.Current()
+		if plat.OS != "linux" || plat.Arch != "amd64" {
+			return true
+		}
+		let want = "str:" + ctxTaskWant(deep, swap, three)
+		let (a, b) = Run(deep, swap, three)
+		assert a == want
+		assert b == want
+		true
+	},
+}
+
+type hostCtxTaskSuite {
+	valid  bool,
+	files  fs.Host,
+	writes fs.Host,
+	runner exec.Host,
+	self   os.Host,
+} implements ctxTaskSuite
+
+func IsActive(h hostCtxTaskSuite) bool { h.valid }
+
+func Run(h hostCtxTaskSuite, deep bool, swap bool, three bool) (string, string) {
+	with context { fs.Files: h.files, fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		ctxTaskRun(deep, swap, three)
+	}
+}
+
+let onCtxTaskHost = context needs os.TestAmbient {
+	ctxTaskSuite: hostCtxTaskSuite{
+		valid:  true,
+		files:  fs.NewTestHost(),
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+		self:   os.NewTestHost(),
+	},
+}
+
+// InterleavedTasksReadTheirOwnContextOnTheInterpreter runs ctxTaskSrc on
+// the plain interpreter, whose run queue runs each task on a fiber of its
+// own, with a spin inside each worker's with longer than the run queue's
+// quantum (interp.Quantum), so a task gives way while its siblings bind
+// their own: each task reads its own bindings, the Go route's text.
+//
+// Kills mutant 'interp-context-fiber-word-is-the-global' (the chain is
+// the interpreter's one global again, not the running fiber's word).
+law InterleavedTasksReadTheirOwnContextOnTheInterpreter(deep bool, swap bool, three bool) {
+	let spin = "\t\tlet mut k = 0\n\t\tfor k < " + "\(interp.Quantum)" + " {\n\t\t\tk = k + 1\n\t\t}\n\t\tlet c = "
+	let src = strings.ReplaceAll(ctxTaskSrc(deep, swap, three), "\t\tlet c = ", spin)
+	let (mp, why) = ctxTaskProg(src)
+	let p = match mp {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		assert why == ""
+		return false
+	}
+	let mut m = interp.New(p, 10000000)
+	let r = interp.Run(&m, []interp.V{interp.IntV(1)})
+	assert r.Kind == interp.RValue
+	assert r.V.S == ctxTaskWant(deep, swap, three)
+	true
+}
+
+// taskStackSrc is a program whose Main starts a task that recurses depth
+// levels (for ever when runaway) and then recurses depth levels itself:
+// Main gives the two depths' sum.
+func taskStackSrc(depth int, runaway bool) string {
+	let body = if runaway { "down(0)" } else { "deep(\(depth))" }
+	"import ctxw\n\nfunc deep(n int) int {\n\tif n == 0 {\n\t\treturn 0\n\t}\n\tdeep(n-1) + 1\n}\n\nfunc down(n int) int {\n\tdown(n+1) + 1\n}\n\nfunc Main(argc int) int {\n\tlet t = ctxw.Go(func() int { " + body + " })\n\tlet m = deep(\(depth))\n\tt.Wait() + m\n}\n"
+}
+
+// taskStackRun lowers taskStackSrc(depth, runaway), links it with the
+// runtime compiled from its C sources (rt) and runs it under a 1 GiB
+// address-space bound: its observation (nativeObs; runCtxTask reads
+// standard output as text).
+func taskStackRun(depth int, runaway bool, rt [][]byte) string needs fs.Writes | exec.Runner | os.Self {
+	let (mp, why) = ctxTaskProg(taskStackSrc(depth, runaway))
+	let p = match mp {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return why
+	}
+	let image = Linked(p, rt) catch { case NotEmitted: return "not emitted" }
+	runCtxTask("taskstack", image) catch { case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir: "run failed" }
+}
+
+// taskStackSuite runs taskStackRun under the test ambient
+// (onTaskStackHost), with the runtime compiled from its C sources once.
+type taskStackSuite {
+	IsActive() bool,
+	Run(depth int, runaway bool) string,
+
+	// TasksRecurseToMainsLimit builds and runs Go because the claim is the
+	// native run's own stack (the slot the scheduler maps for a task, never
+	// seen in process): a finite recursion of 30,000 or 120,000 levels, far
+	// past a 256 KiB stack, runs to its result on a spawned task and on
+	// Main, as Go's goroutines grow to the same limit; an unbounded one on
+	// the task still ends with Go's stack-overflow report and status 2.
+	//
+	// Kills mutant 'nativert-task-stack-is-a-small-slot' (a task's slot is
+	// ERGO_STACK_RESERVE, 256 KiB, again: the self-build's stage 3 died so).
+	law TasksRecurseToMainsLimit(big bool, runaway bool) {
+		if !IsActive() {
+			return true
+		}
+		let plat = os.Current()
+		if plat.OS != "linux" || plat.Arch != "amd64" {
+			return true
+		}
+		let depth = if big { 120000 } else { 30000 }
+		let got = Run(depth, runaway)
+		if runaway {
+			assert strings.HasPrefix(got, "exit 2: ") && strings.Contains(got, "\nfatal error: stack overflow\n")
+		} else {
+			assert got == "str:\(2 * depth)"
+		}
+		true
+	},
+}
+
+type hostTaskStackSuite {
+	valid  bool,
+	rt     [][]byte,
+	writes fs.Host,
+	runner exec.Host,
+	self   os.Host,
+} implements taskStackSuite
+
+func IsActive(h hostTaskStackSuite) bool { h.valid }
+
+func Run(h hostTaskStackSuite, depth int, runaway bool) string {
+	if h.rt.Len() == 0 {
+		return "the runtime did not compile"
+	}
+	with context { fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		taskStackRun(depth, runaway, h.rt)
+	}
+}
+
+let onTaskStackHost = context needs os.TestAmbient {
+	taskStackSuite: hostTaskStackSuite{
+		valid:  true,
+		rt:     stackLimitRuntime(fs.NewTestHost(), fs.NewTestHost(), exec.NewTestHost()),
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+		self:   os.NewTestHost(),
+	},
+}

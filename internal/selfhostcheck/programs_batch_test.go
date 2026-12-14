@@ -126,6 +126,42 @@ func TestGoProgramLinesBatchAgreesWithPerTarget(t *testing.T) {
 	}
 }
 
+// TestCancelledGoCheckIsNotALoadFailure is the law mutant
+// selfhostcheck-cancelled-check-is-e-load kills that no other test
+// catches: a Go check whose ctx is already cancelled and whose ergo
+// writes nothing reports the cut -- "the Go check of TARGET was stopped
+// by the test's deadline" -- never an E_LOAD line. Removing the ctx
+// check in stoppedByDeadline (testdata/mutants.json) turns the cancelled
+// run back into the E_LOAD fallback and this test fails. It is a Go
+// test because goProgramLines/goProgramLinesChunk are this package's Go
+// harness, not Ergo code an Ergo law could name. It builds no Go -- its
+// ergo is a shell script that writes nothing -- so it calls no
+// needsBuild, and this package's TestMain (testinputs.Main) forces no
+// build either; it waits for nothing.
+func TestCancelledGoCheckIsNotALoadFailure(t *testing.T) {
+	fake := filepath.Join(t.TempDir(), "ergo")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	target := "examples"
+	want := "the Go check of " + target + " was stopped by the test's deadline"
+	out, err := goProgramLinesResult(t, ctx, fake, target)
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("cancelled Go check of %s reports lines=%v err=%v, want the cut %q", target, out, err, want)
+	}
+	for _, l := range out {
+		if l.Code == "E_LOAD" {
+			t.Fatalf("cancelled Go check of %s reports %v, want no E_LOAD line", target, l)
+		}
+	}
+	got, ok, cerr := goProgramLinesChunk(t, ctx, fake, []string{target})
+	if cerr == nil || !strings.Contains(cerr.Error(), want) || ok || got != nil {
+		t.Fatalf("cancelled Go check chunk of %s reports got=%v ok=%v err=%v, want the cut %q", target, got, ok, cerr, want)
+	}
+}
+
 // programLinesDiff prints each target whose per-target and batch lines
 // differ, per-target first.
 func programLinesDiff(want, got map[string][]checkLine) string {

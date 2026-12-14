@@ -146,7 +146,7 @@ func runEditedKillers(cfg Config, base string, dryRun bool, selectRE, ergoFlag s
 	var delResults []Result
 	if len(delJobs) > 0 {
 		var fallback []Job
-		delResults, fallback, err = runDelegatedErgoJobs(ctx, ergoBin, cfg.Root, true, delJobs, stderr)
+		delResults, fallback, err = runDelegatedErgoJobs(ctx, ergoBin, cfg.Root, true, delJobs, stderr, cfg.CoverDeadline)
 		if err != nil {
 			fmt.Fprintf(stderr, "mutants: -check-edited-killers: %v\n", err)
 			return 2

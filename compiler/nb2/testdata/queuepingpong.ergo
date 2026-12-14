@@ -1,0 +1,31 @@
+// pingpong: two tasks hand a value back and forth.
+import queue
+import task
+
+func player(from queue.Queue[int], to queue.Queue[int], rounds int) int {
+	let mut last = 0
+	for _ in 0..rounds {
+		let v = from.Pop() catch {
+		case queue.Closed:
+			return -1
+		}
+		last = v
+		to.Push(v + 1) catch {
+		case queue.Closed:
+			return -2
+		}
+	}
+	last
+}
+
+func Main(argc int) int {
+	let a = queue.New[int](1)
+	let b = queue.New[int](1)
+	let x = task.Go() { player(a, b, 3) }
+	let y = task.Go() { player(b, a, 3) }
+	a.Push(argc) catch {
+	case queue.Closed:
+		return -3
+	}
+	x.Wait()*100 + y.Wait()
+}

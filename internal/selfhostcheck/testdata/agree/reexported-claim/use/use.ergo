@@ -1,0 +1,23 @@
+import reexportedclaim/re
+
+// use meets base.Box only through re: base is reached, not imported, and
+// Box still implements Ops by base's clause.
+type holder {
+	ops re.Ops,
+}
+
+func Make() holder {
+	holder{ops: re.NewBoxed()}
+}
+
+let boxes = context {
+	re.Ops: re.NewBoxed(),
+}
+
+// Count calls the operation through re's alias of it: the call charges
+// base.Ops, which the with binds.
+func Count() int {
+	with boxes {
+		re.Ops.N()
+	}
+}

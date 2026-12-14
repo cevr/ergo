@@ -20,9 +20,28 @@
       "sh",
       "-c",
       "cd {root}/compiler && {bin:ergo} test --fresh --run spawnSuite.SpawnedTasksRunAfterTheirStarterGoesOn ./nb2/emit"
+    ],
+    "faultedge-defects": [
+      "sh",
+      "-c",
+      "cd {root}/compiler && {bin:ergo} test --fresh --run EmitFaultEdgeDefectPairsAgreeAndSiblingLeaksZero ./nb2/emit"
+    ],
+    "task-stack": [
+      "sh",
+      "-c",
+      "cd {root}/compiler && {bin:ergo} test --fresh --run taskStackSuite.TasksRecurseToMainsLimit ./nb2/emit"
+    ],
+    "queue-park": [
+      "sh",
+      "-c",
+      "cd {root}/compiler && {bin:ergo} test --fresh --run queueSuite.QueuesParkAndWakeAsGo ./nb2/emit"
     ]
   },
   "mutants": [
+    {"name":"nativert-set-spawn-runs-inline","origin":"wf10 NB2-TASK-GO-AND-SET-GO-SPAWN-FIBERS-AND-WAIT-JOINS r1","file":"compiler/nativert/ergo_task_fiber.c","from":"    if (ergo_fiber_self() == NULL) {\n        return ergo_set_go(h, body, tags);","to":"    if (1) {\n        return ergo_set_go(h, body, tags);","rule":"A Set's member starts on its own fiber when its starter goes on (SetMemberRunsOnAFiber: counted running when its Go returns).","killers":["command:freestanding-c"]},
+    {"name":"nativert-transform-failure-leaves-a-stale-slice","origin":"wf10 NB2-TASK-GO-AND-SET-GO-SPAWN-FIBERS-AND-WAIT-JOINS r1","file":"compiler/nativert/ergo_task.c","from":"            task_zero((uint8_t *)out + s_off, sizeof(ErgoSlice));\n","to":"","rule":"A failed Transform gives no slice: its slot is zero, since the counted caller drops the whole triple (TransformFailureGivesNoSlice; taskgo's counted run dropped a stale closure there).","killers":["command:freestanding-c"]},
+    {"name":"nativert-transform-value-leaves-a-stale-failure","origin":"wf10 NB2-TASK-GO-AND-SET-GO-SPAWN-FIBERS-AND-WAIT-JOINS r1","file":"compiler/nativert/ergo_task.c","from":"    task_zero((uint8_t *)out + e_off, fail_size);\n","to":"","rule":"A Transform that gives its slice gives no failure: the failure slot is zero, since the counted caller drops the whole triple (TransformValueGivesNoFailure).","killers":["command:freestanding-c"]},
+    {"name":"nativert-set-spawn-join-returns-at-once","origin":"wf10 NB2-TASK-GO-AND-SET-GO-SPAWN-FIBERS-AND-WAIT-JOINS r1","file":"compiler/nativert/ergo_task_fiber.c","from":"    while (*running > 0) {\n        if (me.listed == 0) {","to":"    while (*running < 0) {\n        if (me.listed == 0) {","rule":"A Set's Wait waits until no member runs (SetJoinWaitsForEveryMember).","killers":["command:freestanding-c"]},
     {
       "name": "host-root-closed-still-reads",
       "origin": "wf10 NB2-FRONT-CORE fs HostRoot head",
@@ -721,8 +740,8 @@
       "name": "nativert-fiber-bridge-leaks-body",
       "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
       "file": "compiler/nativert/ergo_task_fiber.c",
-      "from": "    ergo_closure_drop(r->body);\n",
-      "to": "",
+      "from": "    ergo_closure_drop(r->body);\n    ergo_handle_drop(r->cell);\n",
+      "to": "    ergo_handle_drop(r->cell);\n",
       "rule": "A task fiber's end drops the reference to its body it took at spawn. ergo_task_fiber_test.c's NoBlockOutlivesTheTasks, freestanding.",
       "killers": [
         "command:freestanding-c"
@@ -981,6 +1000,13 @@
       "rule": "The runtime's own blocks (the scheduler's) are not program values: counted in the program's live blocks, a counted program that spawns ends with \"rc: live blocks at exit\" while its scheduler runs.",
       "killers": ["command:root-fiber"]
     },
+    {"name":"nativert-queue-park-end-leaves-takers-asleep","origin":"wf10 NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER r1","file":"compiler/nativert/ergo_queue.c","from":"    while (q->takers != NULL) {\n        q_release(q_delist(&q->takers, &q->takers_tail), Q_CLOSED);\n    }\n","to":"","rule":"End wakes every waiting Pop, which fails Closed: a consumer left asleep at End ends the law's flow in the all-asleep report (a definite exit 2, not a hang).","killers":["command:queue-park"]},
+    {"name":"nativert-queue-park-end-leaves-senders-asleep","origin":"wf10 NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER r1","file":"compiler/nativert/ergo_queue.c","from":"    while (q->senders != NULL) {\n        q_release(q_delist(&q->senders, &q->senders_tail), Q_CLOSED);\n    }\n","to":"","rule":"A Push waiting when the queue is ended fails Closed without enqueueing: a producer left asleep at End ends the law's End clause in the all-asleep report.","killers":["command:queue-park"]},
+    {"name":"nativert-queue-park-pop-wakes-no-sender","origin":"wf10 NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER r1","file":"compiler/nativert/ergo_queue.c","from":"        if (q->senders != NULL) {\n            /* The room goes to the oldest waiting Push. */\n            q_admit(q);","to":"        if (0) {\n            /* The room goes to the oldest waiting Push. */\n            q_admit(q);","rule":"A Push waits only while the queue is full: a Pop that makes room moves the oldest waiting Push's value in and wakes it (APopMovesTheOldestWaitingPushIn in ergo_task_fiber_test.c: the queue's Len after that Pop is its capacity; Go's schedule gives the Ergo law no point at which the Push is known to wait).","killers":["command:freestanding-c"]},
+    {"name":"nativert-queue-park-senders-are-last-in-first-out","origin":"wf10 NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER r1","file":"compiler/nativert/ergo_queue.c","from":"    uint32_t st = q_wait(q, &q->senders, &q->senders_tail, &me);\n","to":"    me.next = q->senders;\n    q->senders = &me;\n    if (q->senders_tail == NULL) {\n        q->senders_tail = &me;\n    }\n    while (me.state == Q_WAITING) {\n        ergo_unlock(&q->lock);\n        ergo_park();\n        ergo_lock(&q->lock);\n    }\n    uint32_t st = me.state;\n","rule":"Waiting Pushes are taken first-in first-out (WaitingPushesAreTakenFirstInFirstOut in ergo_task_fiber_test.c: three Pushes wait on a rendezvous in a known order; Go's schedule gives no order the Ergo law could read).","killers":["command:freestanding-c"]},
+    {"name":"nativert-queue-park-rendezvous-keeps-the-value","origin":"wf10 NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER r1","file":"compiler/nativert/ergo_queue.c","from":"    q->cap = cap;\n","to":"    q->cap = cap == 0 ? 1 : cap;\n","rule":"A queue of capacity 0 holds nothing: Push returns when a Pop has its value, Len stays 0 and Offer fails Full (RendezvousHoldsNothing; ergo_ref_test.c's OfferStatus).","killers":["command:freestanding-c"]},
+    {"name":"nativert-queue-park-all-asleep-waits-for-ever","origin":"wf10 NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER r1","file":"compiler/nativert/sched.c","from":"    s->all_asleep = cfg->all_asleep;\n","to":"    s->all_asleep = NULL;\n","rule":"A run in which every task waits and nothing can wake one ends with Go's line \"fatal error: all goroutines are asleep - deadlock!\" and status 2. (AllAsleepEndsAsGo in ergo_task_fiber_test.c: a child's run ends with status 2 and the line; without the report its fake reactor refuses to sleep with nothing to wake it, and the child aborts).","killers":["command:freestanding-c"]},
+    {"name":"nativert-queue-park-off-fiber-line-is-the-interps","origin":"wf10 NB2-QUEUE-PUSH-AND-POP-PARK-THE-FIBER r1","file":"compiler/nativert/ergo_queue.c","from":"static const char q_deadlock[] = \"fatal error: all goroutines are asleep - deadlock!\\n\";","to":"static const char q_deadlock[] = \"fatal error: all goroutines are asleep - deadlock! (nb2 interp: Push on a full queue would park; interim limit until tasks)\\n\";","rule":"A queue operation that waits with no task to wake it ends with Go's line exactly, not the interpreter's interim would-park text (EmitFaultEdgeDefectPairsAgreeAndSiblingLeaksZero, kinds 8 and 9; it compared native with the interpreter before, which this line equals).","killers":["command:faultedge-defects"]},
     {
       "name": "nativert-os-alloc-thread-block-falls-back-to-runtime-block",
       "origin": "wf10 NATIVERT-OS-ALLOC-FAMILY-IS-ITS-OWN-TRANSLATION-UNIT r1",
@@ -1001,6 +1027,7 @@
     {"name":"nativert-prebuilt-arm64-serves-the-amd64-table","origin":"wf10 NATIVERT-PREBUILT-HAS-LINUX-ARM64-OBJECTS r1","file":"compiler/nativert/prebuilt_linux_arm64.ergo","from":"\t\tdecodePrebuiltHex(prebuiltArm64ObjErgoSys()),","to":"\t\tdecodePrebuiltHex(prebuiltObjErgoSys()),","rule":"The linux/arm64 table holds arm64 objects, not the amd64 table's: the first unit's object is a little-endian ELF64 ET_REL with e_machine EM_AARCH64 (183), as every unit the arm64 table holds is (the table is one generated value, so one wrong unit is the same defect as a whole wrong table).","killers":["compiler/nativert:PrebuiltLinuxArm64ObjectsAreAarch64Relocatables"]},
     {"name":"sup-exit-waits-for-slot","origin":"wf10 NATIVERT-SUP-INFALLIBLE-EXIT-AND-NONBLOCKING-STOP","file":"compiler/nativert/sup.c","from":"    .capacity = 0u,\n","to":"    .capacity = 1024u,\n","rule":"A child's exit record never waits for a slot of its supervisor's mailbox: a shutdown that waits for a stopping child while more exits arrive than a bound holds would wait for a slot only it frees (models/supervise/fate.ergo, InlineStop).","killers":["make:compiler/nativert:test-actor"]},
     {"name":"sup-stop-waits-inline","origin":"wf10 NATIVERT-SUP-INFALLIBLE-EXIT-AND-NONBLOCKING-STOP","file":"compiler/nativert/sup.c","from":"            st->sent = true;\n            ergo_actor_stop(st->t);\n","to":"            st->sent = true;\n            ergo_actor_stop(st->t);\n            (void)ergo_actor_wait(st->t, NULL);\n","rule":"A child's stop is a state the supervisor completes when the child's exit arrives; its step never waits for the child, so a sibling's crash is restarted while a slow child stops (FateDesign.RestartPastStop).","killers":["make:compiler/nativert:test-actor"]},
-    {"name":"sup-exit-record-skipped","origin":"wf10 NATIVERT-SUP-INFALLIBLE-EXIT-AND-NONBLOCKING-STOP","file":"compiler/nativert/sup.c","from":"    if (ergo_actor_send(sup, &r->m) != ERGO_SEND_OK) {\n","to":"    if (ergo_actor_self() == sup || ergo_actor_send(sup, &r->m) != ERGO_SEND_OK) {\n","rule":"Every exit of a monitored child reaches the supervisor, the one of a child that ended before its monitor too, whose report runs on the supervisor's own busy fiber (FateDesign.ExitsOnce).","killers":["make:compiler/nativert:test-actor"]}
+    {"name":"sup-exit-record-skipped","origin":"wf10 NATIVERT-SUP-INFALLIBLE-EXIT-AND-NONBLOCKING-STOP","file":"compiler/nativert/sup.c","from":"    if (ergo_actor_send(sup, &r->m) != ERGO_SEND_OK) {\n","to":"    if (ergo_actor_self() == sup || ergo_actor_send(sup, &r->m) != ERGO_SEND_OK) {\n","rule":"Every exit of a monitored child reaches the supervisor, the one of a child that ended before its monitor too, whose report runs on the supervisor's own busy fiber (FateDesign.ExitsOnce).","killers":["make:compiler/nativert:test-actor"]},
+    {"name":"nativert-task-stack-is-a-small-slot","origin":"wf10 NB2-FIXPOINT-STAGE3-BUILDS-ON-THE-FIBERS-RUNTIME r1","file":"compiler/nativert/ergo_task_fiber.c","from":"    cfg.stack_reserve = task_stack_reserve();\n","to":"","rule":"A task's stack slot is reserved to Main's limit (1 GiB, or a sixty-fourth of RLIMIT_AS), committed on touch, as Go grows a goroutine's stack to main's: a finite recursion past 256 KiB on a task runs to its result (the native self-build's stage 3 died at 256 KiB).","killers":["command:task-stack"]}
   ]
 }

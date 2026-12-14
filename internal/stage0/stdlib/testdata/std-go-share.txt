@@ -271,6 +271,7 @@ http	fetch	library	GB3, GB4 (stores, not on this base) and HOST-ROW, as send; pl
 http	fetchInto	library	GB3, GB4 (stores, not on this base) and HOST-ROW, as fetch
 http	fetchLocal	library	GB3, GB4 (stores, not on this base) and HOST-ROW, as fetch
 http	fetchLocalInto	library	GB3, GB4 (stores, not on this base) and HOST-ROW, as fetch
+http	hostListen	oracle
 http	send	library	GB3, GB4 (stores, not on this base) and HOST-ROW: net/http's client charges go.Foreign, its Request a struct literal with omitted fields (GB3c), and gostd net/http refuses 38 bindings, Go variables among them (GBX3)
 http	sendInto	library	GB3, GB4 (stores, not on this base) and HOST-ROW, as send
 http	serve	host
@@ -341,7 +342,6 @@ net	rawListen	host
 net	rawPeername	host
 net	rawRead	host
 net	rawRecvFDs	host
-net	rawRemove	host
 net	rawSendFDs	host
 net	rawSetsockopt	host
 net	rawSocket	host

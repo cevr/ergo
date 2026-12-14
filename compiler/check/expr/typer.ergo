@@ -4032,6 +4032,41 @@ law TupleIfBranchesBindTyped(n int) {
 	seen == 4 && t.Diags.Len() == 0 && t.LookupDiags.Len() == 0
 }
 
+// MultiLetNamesTakeTheirTupleParts: let a, b = f() gives each name its
+// result of the tuple f, as the Go checker's tuple destructuring does
+// (letSpec; the multi-name form, not a tuple pattern), so a use of each
+// name is typed at its own part.
+law MultiLetNamesTakeTheirTupleParts(n int) {
+	let src = "func pair(p int) (int, string) { (p, \"\") }\n\nfunc f(p int) int {\n\tlet a, b = pair(p)\n\ta + len(b) + \(n % 7)\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let want = []string{"int", "string"}
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KVarSpec {
+			let v = syntax.VarSpecOf(tr, x)
+			for j in 0..syntax.Len(v.Names) {
+				match DefType(t, bind.PNodeOf(ps, 0, syntax.Item(tr, v.Names, j))) {
+				case option.Some{Value: dt}:
+					if seen >= want.Len() || typePrint(s, k, t, dt) != want[seen] {
+						return false
+					}
+					seen = seen + 1
+				case option.None:
+					return false
+				}
+			}
+		}
+	}
+	seen == 2 && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
+}
+
 // binTyped is how many of the tree's binary expressions have an entry.
 func binTyped(t Typer, ps bind.Parents, tr syntax.Tree) int {
 	let mut n = 0

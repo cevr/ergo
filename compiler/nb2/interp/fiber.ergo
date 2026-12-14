@@ -1,3 +1,5 @@
+import option
+
 // Fibers (touched for U-SCHED-INTERP-FIBERS): every call the plain
 // interpreter makes is a frame on its fiber's heap stack, run by one
 // trampoline (runFiber), never a nested run on the host's stack: direct,
@@ -44,6 +46,12 @@ let kLeave = 8
 // kHost resumes an OExt frame suspended at a host operation with its answer.
 let kExt = 9
 let kHost = 10
+
+// kRetry runs the instruction at pc again, a wait's next try (c the
+// waiting Push's ticket, else -1); kGiven goes on past a task's start
+// with its value (args[0]) once the started fiber has had its turn.
+let kRetry = 11
+let kGiven = 12
 
 // HostDepth is how many calls run inline, nested on the host's stack
 // (invoke), before a call becomes a heap frame: a call in reach of it
@@ -112,8 +120,11 @@ func settle[F](s mut stack[F], base int) {
 // run queue runs it (a yield parks it); stopAt how many of its frames
 // unwind when they next run (stopAll). A scheduled fiber holds its own
 // pinned slots and exit stack (slots, slotGens, exits, exitFrames), the
-// machine's while it runs (swapIn, swapOut).
-type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int }
+// machine's while it runs (swapIn, swapOut). cell is the Task's or the
+// Set's cell its end goes to (set: a Set's member), -1 for none. ctx is
+// its context word, the machine's while it runs (swapIn): a fiber starts
+// with its starter's chain (newFiber), as the native route's task does.
+type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int, cell int, set bool, ctx V }
 
 func thenOf(k int) then { then{k: k, fn: -1, c: -1, acc: []V{}, args: []V{}, name: "", msg: ""} }
 
@@ -165,7 +176,7 @@ func pastBound(m mut Machine, fn int) bool {
 // newFiber is a fiber that calls fi on args.
 func newFiber(m mut Machine, fi int, args []V, sched bool) fiber {
 	m.fibers = m.fibers + 1
-	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}}
+	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: m.ctx}
 	if pastBound(m, fi) {
 		return fiber{..fb, r: defect(depthRefused()), done: true}
 	}
@@ -173,10 +184,11 @@ func newFiber(m mut Machine, fi int, args []V, sched bool) fiber {
 	fiber{..fb, st: stack[frame]{at: []frame{if sched { frame{..c, mark: 0, em: 0} } else { c }}, top: 1, spill: []frame{}}}
 }
 
-// swapIn makes fb's pinned slots and exit stack the machine's, keeping
-// the machine's own in the returned fiber.
+// swapIn makes fb's pinned slots, exit stack and context word the
+// machine's, keeping the machine's own in the returned fiber.
 func swapIn(m mut Machine, fb fiber) fiber {
-	let held = fiber{..fb, slots: m.slots, slotGens: m.slotGens, exits: m.exits, exitFrames: m.exitFrames}
+	let held = fiber{..fb, slots: m.slots, slotGens: m.slotGens, exits: m.exits, exitFrames: m.exitFrames, ctx: m.ctx}
+	m.ctx = fb.ctx
 	m.slots = fb.slots
 	m.slotGens = fb.slotGens
 	m.exits = fb.exits
@@ -189,7 +201,7 @@ func runSwapped(m mut Machine, fb mut fiber) bool {
 	let held = swapIn(m, *fb)
 	let ended = runFiber(m, fb)
 	let back = swapIn(m, held)
-	*fb = fiber{..*fb, slots: back.slots, slotGens: back.slotGens, exits: back.exits, exitFrames: back.exitFrames}
+	*fb = fiber{..*fb, slots: back.slots, slotGens: back.slotGens, exits: back.exits, exitFrames: back.exitFrames, ctx: back.ctx}
 	ended
 }
 
@@ -299,9 +311,9 @@ func extKind(name string) int {
 		kYield
 	} else if name == "ergo_ref_update" || name == "ergo_ref_modify" {
 		kRef
-	} else if name == "ergo_task_go" {
+	} else if name == "ergo_task_go" || name == "ergo_task_spawn" {
 		kTaskGo
-	} else if name == "ergo_set_go" {
+	} else if name == "ergo_set_go" || name == "ergo_set_spawn" {
 		kSetGo
 	} else if name == "ergo_tasks_transform" {
 		kTransform
@@ -457,6 +469,231 @@ func runTurns(m mut Machine, n int) {
 			m.queue = m.queue.Append(fb)
 		}
 	}
+}
+
+// The run queue's turns (touched for NB2-INTERP-RUNS-TASKS-ON-ITS-RUN-QUEUE):
+// Run and RunHost run the entry as the queue's first fiber and take turns
+// until it ends (schedule). A task's start (ergo_task_spawn,
+// ergo_set_spawn) puts its body's fiber at the queue's head and its
+// starter right behind it (kGiven), so a body that ends without waiting
+// has written its cell before its starter's next instruction, as the
+// inline run did, and costs the same steps. A join of a running task or
+// Set, a Push on a full queue and a Pop on an open, empty one wait: the
+// fiber goes to the tail and runs the same instruction on its next turn
+// (kRetry), at no step. A fiber that takes a back-edge past its quantum
+// gives way when another fiber can run. Once every fiber has waited a
+// whole round and none went on, the run ends with Go's deadlock line.
+// The counted interpreter has no run queue (rcfiber.ergo).
+
+// Quantum is how many steps a scheduled fiber runs before a back-edge
+// gives way to the next fiber on the queue (docs/decisions.md: hitting
+// the budget yields cooperatively). It counts instructions, as Steps
+// does; the native code's quantum (nativeabi.SchedQuantum) counts
+// reductions, so the two are not the same constant.
+let Quantum = 4096
+
+// taskRunning is a Task cell's tag while its body's fiber runs.
+let taskRunning = -1
+
+// asleep is the end of a run in which every fiber waits: Go's line.
+let asleep = "fatal error: all goroutines are asleep - deadlock!"
+
+// sentWaiting, sentTaken and sentRefused are a waiting Push's states:
+// still in line, its value taken (Push gives 0), refused by End (1).
+let sentWaiting = 0
+let sentTaken = 1
+let sentRefused = 2
+
+// startMain puts the entry fi on args on the run queue as its first fiber.
+func startMain(m mut Machine, fi int, args []V) {
+	m.main = spawn(m, fi, args)
+	if m.queue.Len() == 0 {
+		m.end = m.ended[m.ended.Len()-1].r
+	}
+}
+
+// runQueue runs the queue's turns until the entry ends: its end (flat).
+func runQueue(m mut Machine) Result {
+	let _ = schedule(m)
+	flatResult(m.end)
+}
+
+// schedule runs the queue's head fiber, turn by turn, until the entry's
+// fiber has ended (None; its end, or the run's, is m.end) or a fiber
+// parks at a host operation (that operation; the fiber stays at the head
+// and goes on with its turn once resumeQueued gives it the answer). The
+// entry's end stops the fibers left on the queue (stopAll: they unwind
+// and run their exit actions); a task's defect ends the run with its own
+// text and drops them, as a goroutine's panic ends a Go program.
+func schedule(m mut Machine) option.Option[(string, []V)] {
+	for m.queue.Len() > 0 {
+		let mut fb = m.queue[0]
+		m.queue = m.queue[1:m.queue.Len()]
+		if m.resumed {
+			m.resumed = false
+		} else {
+			m.Ran = m.Ran.Append(fb.id)
+		}
+		let s0 = m.Steps
+		m.turn = m.Steps
+		m.waited = false
+		m.moved = false
+		if runSwapped(m, &fb) {
+			m.ended = m.ended.Append(fb)
+			m.idle = 0
+			if fb.id == m.main {
+				m.end = fb.r
+				stopAll(m)
+				return option.None
+			}
+			if fb.r.Kind == RDefect {
+				m.end = fb.r
+				m.queue = []fiber{}
+				return option.None
+			}
+			finish(m, fb)
+		} else {
+			let top = fb.st.at[fb.st.top-1].k
+			if top.k == kHost {
+				m.queue = []fiber{fb}.Concat(m.queue)
+				m.resumed = true
+				return option.Some{(top.name, top.args)}
+			}
+			if top.k == kGiven {
+				m.idle = 0
+				m.queue = m.queue[0:1].Concat([]fiber{fb}).Concat(m.queue[1:m.queue.Len()])
+			} else {
+				m.queue = m.queue.Append(fb)
+				m.Waited = m.Waited + 1
+				m.idle = if m.waited && !m.moved && m.Steps == s0 { m.idle + 1 } else { 0 }
+				if m.idle >= m.queue.Len() {
+					m.end = defect(asleep)
+					m.queue = []fiber{}
+					return option.None
+				}
+			}
+		}
+	}
+	option.None
+}
+
+// resumeQueued gives the queue's head, parked at a host operation, the
+// operation's answer (resumeHost).
+func resumeQueued(m mut Machine, entry HostOp) {
+	let mut fb = m.queue[0]
+	resumeHost(m, &fb, entry)
+	m.queue[0] = fb
+}
+
+// startTask starts the body of ergo_task_spawn(body, descT, descE) or
+// ergo_set_spawn(set, body) on a fiber at the queue's head: rParked with
+// the start's value (the Task's handle, a Set's 0) when it did, a closed
+// Set's 1, or the defect of the start.
+func startTask(m mut Machine, name string, a []V) Result {
+	if name == "ergo_task_spawn" {
+		let h = newCell(m, a[1].N, V{..unit(), N: taskRunning, Xs: []V{unit()}})
+		return queueTask(m, a[0], h.N-1, false, h)
+	}
+	let cell = refCell(*m, a[0], name) catch { case Defect as d: return defect(d.Msg) }
+	if m.cells[cell].N != 0 {
+		return valueOf(IntV(1))
+	}
+	queueTask(m, a[1], cell, true, IntV(0))
+}
+
+func queueTask(m mut Machine, body V, cell int, set bool, give V) Result {
+	let n = m.queue.Len()
+	let _ = spawn(m, body.N, xsOf(body))
+	if m.queue.Len() == n {
+		return m.ended[m.ended.Len()-1].r
+	}
+	// spawn put the fiber at the tail: it moves to the head, to run first.
+	let fb = m.queue[n]
+	m.queue = m.queue[0:n]
+	if set {
+		for m.running.Len() <= cell {
+			m.running = m.running.Append(0)
+		}
+		m.running[cell] = m.running[cell] + 1
+	}
+	m.queue = []fiber{fiber{..fb, cell: cell, set: set}}.Concat(m.queue)
+	Result{..kindOnly(rParked), V: give}
+}
+
+// finish writes the end of a task's fiber fb to its cell: a Task's
+// outcome, as the inline run wrote it; a Set member's failure closes the
+// Set, the first one kept.
+func finish(m mut Machine, fb fiber) {
+	if fb.cell < 0 {
+		return
+	}
+	if !fb.set {
+		m.cells[fb.cell] = V{..unit(), N: if fb.r.Kind == RFail { 1 } else { 0 }, Xs: []V{fb.r.V}}
+		return
+	}
+	m.running[fb.cell] = m.running[fb.cell] - 1
+	if fb.r.Kind == RFail {
+		let k = m.cells[fb.cell]
+		m.cells[fb.cell] = withXs(V{..k, N: 1}, if xsOf(k).Len() == 0 { []V{fb.r.V} } else { xsOf(k) })
+	}
+}
+
+// waits is whether the extern name can wait on a scheduled fiber.
+func waits(name string) bool {
+	name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_queue_push" || name == "ergo_queue_pop"
+}
+
+// waitOn is whether the extern name on args waits: rParked (Fail the
+// waiting Push's ticket, else -1) when it does, rNone when it runs now,
+// or the value a waiting Push ends with (ticket its ticket).
+func waitOn(m mut Machine, name string, args []V, ticket int) Result fails Defect {
+	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
+	let c = try refCell(*m, args[0], name)
+	if name == "ergo_task_join" {
+		return if m.cells[c].N == taskRunning { parked(-1) } else { noResult() }
+	}
+	if name == "ergo_set_join" {
+		return if c < m.running.Len() && m.running[c] > 0 { parked(-1) } else { noResult() }
+	}
+	let q = m.cells[c]
+	let line = sendersOf(*m, c)
+	if name == "ergo_queue_pop" {
+		return if q.F == 0.0 && xsOf(q).Len() == 0 && line.Len() == 0 { parked(-1) } else { noResult() }
+	}
+	if ticket >= 0 {
+		let st = m.sent[ticket]
+		return if st == sentWaiting { parked(ticket) } else { valueOf(IntV(if st == sentTaken { 0 } else { 1 })) }
+	}
+	if q.F != 0.0 || line.Len() == 0 && xsOf(q).Len() < q.N {
+		return noResult()
+	}
+	// The Push waits in line with its value (Go's senders): a Pop or a
+	// Poll takes the oldest waiting value once the buffer has none.
+	let t = m.sent.Len()
+	m.sent = m.sent.Append(sentWaiting)
+	for m.senders.Len() <= c {
+		m.senders = m.senders.Append([]V{})
+	}
+	m.senders[c] = m.senders[c].Append(V{..unit(), N: t, Xs: []V{args[1]}})
+	m.moved = true
+	parked(t)
+}
+
+// sendersOf is queue cell c's waiting Pushes, oldest first.
+func sendersOf(m Machine, c int) []V { if c < m.senders.Len() { m.senders[c] } else { []V{} } }
+
+// givesWay is whether scheduled fiber fb, at a back-edge, gives way:
+// its quantum is spent and another fiber can run. With none, its quantum
+// starts again.
+func givesWay(m mut Machine, fb fiber) bool {
+	if !fb.sched || m.turn-m.Steps < Quantum {
+		return false
+	}
+	if m.queue.Len() == 0 {
+		m.turn = m.Steps
+		return false
+	}
+	true
 }
 
 // stopAll stops every parked fiber, in queue order: its frames unwind

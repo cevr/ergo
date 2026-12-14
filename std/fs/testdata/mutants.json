@@ -150,7 +150,7 @@
       "file": "std/fs/trees.ergo",
       "decl": "IsDir",
       "from": "\tinfo.Dir\n}",
-      "to": "\ttrue\n}",
+      "to": "\tif info.Dir { true } else { true }\n}",
       "rule": "IsDir is false at a file: only a directory is one.",
       "killers": [
         "std/fstest:law:IsDirOnlyForDirectories"
@@ -419,6 +419,18 @@
       "rule": "NewTestStd looks for std at and above the source folder the runner named, not only beside it: a package below std's folder (std/fs) finds std. (law TestStdConfinesToStdAndRefusesEscape)",
       "killers": [
         "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
+      ]
+    },
+    {
+      "name": "fs-test-std-import-path-source",
+      "origin": "wf10 STD-FS-TESTSTD-CONFINES-LAW-HOLDS-ON-MAIN",
+      "file": "std/fs/confined.ergo",
+      "decl": "testStdAbove",
+      "from": "\tlet mut up = if strings.HasPrefix(src, \"std:\") { \".\" } else { filepath.Clean(src) }",
+      "to": "\tlet mut up = filepath.Clean(src)",
+      "rule": "A source named by import path (ergo test std:fs) is no folder: NewTestStd climbs from the work directory, so it finds std instead of falling to the case's empty folder (e987e6e849 climbed from \"std:fs\" and found none). (law TestStdConfinesToStdAndRefusesEscape as ergo test std:fs runs it)",
+      "killers": [
+        "internal/stage0/stdlib/pkgs:TestStdFSScanLawsRun"
       ]
     },
     {

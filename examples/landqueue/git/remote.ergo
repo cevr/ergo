@@ -1,0 +1,66 @@
+// The queue's remote on the host: queue.Remote over git ls-remote and a
+// git push whose lease is the old main, so main moves only from where the
+// landing read it. cmd/landqueue chooses it; no test pushes anywhere but
+// a bare remote it made in its own folder.
+
+import landqueue/queue
+import strings
+
+// Remote is queue.Remote run by g in repo: Main reads a remote's
+// refs/heads/main, Push moves it with --force-with-lease from old.
+type Remote { g Git, repo string } implements queue.Remote
+
+// NewRemote is the remote of repo, run by g.
+func NewRemote(g Git, repo string) Remote { Remote{g: g, repo: repo} }
+
+// IsCommitID is whether s is a full commit id: 40 or 64 lower-case hex
+// digits.
+func IsCommitID(s string) bool {
+	if s.Len() != 40 && s.Len() != 64 {
+		return false
+	}
+	for c in strings.Split(s, "") {
+		if !strings.Contains("0123456789abcdef", c) {
+			return false
+		}
+	}
+	true
+}
+
+// Main is git ls-remote remote refs/heads/main: an answer with no commit
+// id fails GitFailed, never "".
+func Main(r Remote, remote string) string fails queue.GitFailed {
+	let f = strings.Fields(try ok(r.g, r.repo, []string{"ls-remote", remote, "refs/heads/main"}))
+	if f.Len() < 2 || !IsCommitID(f[0]) {
+		return queue.GitFailed{Reason: "\(remote) has no refs/heads/main"}
+	}
+	f[0]
+}
+
+// Push moves remote's main from old to new. A main not at old is refused
+// before git pushes (git calls a push of the commit main is at up to date
+// whatever the lease), and the push carries the lease, so a main that
+// moves between the read and the push is refused too: git's "stale info".
+// Both ids are full commit ids, or the push fails GitFailed.
+func Push(r Remote, remote string, old string, new string) fails queue.PushRefused | queue.GitFailed {
+	if !IsCommitID(old) || !IsCommitID(new) {
+		return queue.GitFailed{Reason: "a push needs two commit ids, not \(old) and \(new)"}
+	}
+	let at = try r.Main(remote)
+	if at != old {
+		return queue.PushRefused{Remote: remote, Want: old, Got: at}
+	}
+	let args = []string{"push", "--porcelain", "--force-with-lease=refs/heads/main:" + old, remote, new + ":refs/heads/main"}
+	let res = try git(r.g, r.repo, args)
+	if res.Status == 0 {
+		return
+	}
+	if strings.Contains(res.Stdout, "(stale info)") {
+		let now = r.Main(remote) catch {
+		case queue.GitFailed:
+			"unknown"
+		}
+		return queue.PushRefused{Remote: remote, Want: old, Got: now}
+	}
+	failed(r.repo, args, res)
+}

@@ -12,6 +12,18 @@
       "killers": [
         "std/tz/host:law:hostRows.HostZoneRowsAgreeWithGo"
       ]
+    },
+    {
+      "name": "tz-host-zoneinfo-joined-without-slash",
+      "origin": "wf10 STD-TZ-HOST-NATIVE-JOINS-ZONEINFO-AS-GO r1",
+      "file": "std/tz/host/native.ergo",
+      "decl": "zoneJoin",
+      "from": "\tif dir.Len() > 0 && !strings.HasSuffix(dir, \"/\") {\n\t\treturn dir + \"/\" + name\n\t}\n\tdir + name\n",
+      "to": "\tdir + name\n",
+      "rule": "A $ZONEINFO directory path with no trailing slash joins the zone name with one slash, as Go's filepath.Join does: /opt/zi and UTC read /opt/zi/UTC, not /opt/ziUTC. Law hostRows.HostZoneRowsAgreeWithGo draws $ZONEINFO as /opt/zi with and without a trailing slash.",
+      "killers": [
+        "std/tz/host:law:hostRows.HostZoneRowsAgreeWithGo"
+      ]
     }
   ]
 }

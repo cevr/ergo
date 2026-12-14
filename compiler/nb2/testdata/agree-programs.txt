@@ -306,3 +306,25 @@ matchvariantunionjoin=compiler/nb2/testdata/matchvariantunionjoin.ergo
 
 # NB2-ASSIGN-PARENTHESIZED-TARGET-LOWERS: (*list) = (*list).Append(v) and (ys)[1] += 2
 parenassign=compiler/nb2/testdata/parenassign.ergo
+
+# NB2-TASK-GO-AND-SET-GO-SPAWN-FIBERS-AND-WAIT-JOINS: a task, or a Set's
+# member, takes what its starter gives after Go; a task spins until its
+# starter has gone on; a starter spins until its task has run.
+taskjoinlater=compiler/nb2/testdata/taskjoinlater.ergo
+tasksetlater=compiler/nb2/testdata/tasksetlater.ergo
+taskspin=compiler/nb2/testdata/taskspin.ergo
+taskspinstarter=compiler/nb2/testdata/taskspinstarter.ergo
+withcontexttasks=compiler/nb2/testdata/withcontexttasks.ergo
+# Queues on fibers: a Push on a full queue and a Pop on an open, empty
+# one park and the other side wakes them; capacity 0 is a rendezvous; a
+# run whose tasks all wait ends with Go's deadlock report.
+queuepc=compiler/nb2/testdata/queuepc.ergo
+queuepingpong=compiler/nb2/testdata/queuepingpong.ergo
+queuesetpc=compiler/nb2/testdata/queuesetpc.ergo
+queuedeadlock=compiler/nb2/testdata/queuedeadlock.ergo
+schedbackpressure=compiler/nb2/testdata/schedcorpus/queues/queue_backpressure.ergo
+schedendwake=compiler/nb2/testdata/schedcorpus/queues/queue_end_wake.ergo
+schedrendezvous=compiler/nb2/testdata/schedcorpus/queues/queue_rendezvous0.ergo
+schedsemaphore=compiler/nb2/testdata/schedcorpus/queues/sync_semaphore.ergo
+scheddeferredlatch=compiler/nb2/testdata/schedcorpus/queues/sync_deferred_latch.ergo
+taskdeep=compiler/nb2/testdata/taskdeep.ergo

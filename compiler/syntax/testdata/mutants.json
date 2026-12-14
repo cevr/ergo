@@ -753,6 +753,18 @@
     {"name":"sh-if-end-ignores-else","origin":"wf10/selfhost/SH1","file":"compiler/syntax/span.ergo","from":"return if els != uint32(0) { endOf(t, k, els-uint32(1)) } else { endOf(t, k, fixed(t, x, 4, 1)) }","to":"return if els != uint32(0) { endOf(t, k, fixed(t, x, 4, 1)) } else { endOf(t, k, fixed(t, x, 4, 1)) }","rule":"An if ends where its else ends (syntax.IfStmt.End): an if on one line keeps its blocks on that line.","killers":["compiler/syntax:law:IfEndsAtItsElse"],"anchor":{"tests":["compiler/syntax:law:IfEndsAtItsElse"]}},
     {"name":"row-in-type","origin":"wf10 TP-DIAG (named by fumb-b F8); killer by kill matrix, ST-0 pending (TP-DIAG)","file":"compiler/syntax/parse_type.ergo","from":"\tlet mut x = parseType(p, ctxList)\n\tfor p.tk == Or {","to":"\tlet mut x = parseType(p, ctxList)\n\tfor false && p.tk == Or {","rule":"types.md, Generics 7: a type argument of a row parameter is a row A | B, every element of it parsed.","killers":["compiler/syntax:law:RowInTypeKeepsEveryElement"],"anchor":{"tests":["compiler/syntax:law:RowInTypeKeepsEveryElement"]}},
     {"name":"row-in-parentheses","origin":"wf10 TP-DIAG (named by fumb-b F8); killer by kill matrix, ST-0 pending (TP-DIAG)","file":"compiler/syntax/parse_type.ergo","from":"\t\tif p.tk == Or {\n\t\t\terrorAt(p, pos(p), 1, \"a row takes no parentheses","to":"\t\tif false {\n\t\t\terrorAt(p, pos(p), 1, \"a row takes no parentheses","rule":"types.md, Generics 7: a row argument takes no parentheses, and the message says to write it bare.","killers":["compiler/syntax:RowInParenthesesSaysBare"],"anchor":{"tests":["compiler/syntax:RowInParenthesesSaysBare"]}},
-    {"name":"nou-defect-is-value","origin":"wf10 lang NO-UNREACHABLE unit 8a","file":"compiler/syntax/parse_expr.ergo","from":"func parseOperand(p mut parser) uint32 {\n\tlet k = p.tk\n\tif k == Ident {\n\t\treturn parseIdent(p)\n\t}","to":"func parseOperand(p mut parser) uint32 {\n\tlet k = p.tk\n\tif k == Ident {\n\t\tif startsDie(p) {\n\t\t\tnext(p)\n\t\t\treturn parseExpr(p)\n\t\t}\n\t\treturn parseIdent(p)\n\t}","rule":"NO-UNREACHABLE §3: die <expr> is a statement, never a value expression (S001 in value position).","killers":["compiler/syntax:law:DieIsNotAValue"],"anchor":{"tests":["compiler/syntax:law:DieIsNotAValue"]}}
+    {"name":"nou-defect-is-value","origin":"wf10 lang NO-UNREACHABLE unit 8a","file":"compiler/syntax/parse_expr.ergo","from":"func parseOperand(p mut parser) uint32 {\n\tlet k = p.tk\n\tif k == Ident {\n\t\treturn parseIdent(p)\n\t}","to":"func parseOperand(p mut parser) uint32 {\n\tlet k = p.tk\n\tif k == Ident {\n\t\tif startsDie(p) {\n\t\t\tnext(p)\n\t\t\treturn parseExpr(p)\n\t\t}\n\t\treturn parseIdent(p)\n\t}","rule":"NO-UNREACHABLE §3: die <expr> is a statement, never a value expression (S001 in value position).","killers":["compiler/syntax:law:DieIsNotAValue"],"anchor":{"tests":["compiler/syntax:law:DieIsNotAValue"]}},
+    {
+      "name": "syntax-scan-presize-dropped-counted",
+      "origin": "wf10 COMPILER-SYNTAX-SCAN-AND-SHAPE-HAVE-ERGO-ALLOCATION-LAWS",
+      "file": "compiler/syntax/scan.ergo",
+      "decl": "scanAll",
+      "from": "\tlet room = src.Len()/4 + 32\n",
+      "to": "\tlet room = 0\n",
+      "rule": "scanAll pre-sizes token columns from source length to keep syntax below its alloc and bytes/B floor.",
+      "killers": [
+        "compiler/syntax:law:scanAllocs.ScanPresizesTokenColumns"
+      ]
+    }
   ]
 }

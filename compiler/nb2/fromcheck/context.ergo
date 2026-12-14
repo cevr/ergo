@@ -18,12 +18,11 @@ import option
 // ContextPairs read the innermost binding of the reading package's key.
 //
 // nb2 holds the running task's bindings as one chain, package, key, text,
-// … outermost first, in a hidden program global (contextChainSlot). That
-// is the task's chain while tasks run inline where they start (the
-// single-task runtime, ergo_task.c): a task started in the block reads the
-// bindings in force at its start, as the Go route's task does, and has
-// ended before its starter goes on. A scheduler that interleaves tasks
-// needs a per-task word in its place.
+// … outermost first, in the running task's context word (ergo_task.c's
+// ergo_task_ctx_get and ergo_task_ctx_set): a task takes its starter's
+// chain when it starts, as the Go route's task takes the context in force,
+// and what it binds after is its own, while tasks run interleaved on the
+// scheduler's fibers.
 //
 // A with saves the chain, sets it to the saved chain and its own triple,
 // and lowers the block; each way out restores the saved chain: the
@@ -41,22 +40,6 @@ let contextChainKey = "context chain"
 
 // contextChainType is the chain's type, []string.
 func contextChainType(pb mut Pb) int { mir.SliceOf(&pb.tab, mir.TString) }
-
-// contextChainSlot is the chain's global slot, made at its first use: a
-// slot with no let (its initializer is contextChainInit), site the node
-// that first needs it.
-func contextChainSlot(pb mut Pb, site dense.ID[syntax.Node]) int {
-	match pb.gslot.Get(contextChainKey) {
-	case option.Some as s:
-		return s.Value
-	case option.None:
-	}
-	let slot = pb.gtypes.Len()
-	pb.gtypes = pb.gtypes.Append(contextChainType(pb))
-	pb.gdecls = pb.gdecls.Append(letDecl{pkg: 0, file: 0, name: site, value: site})
-	pb.gslot = pb.gslot.Put(contextChainKey, slot)
-	slot
-}
 
 // isContextChainSlot is whether the global slot s is the chain's.
 func isContextChainSlot(pb mut Pb, s int) bool {
@@ -81,17 +64,46 @@ func contextChainInit(pb mut Pb) int fails Refused {
 	pb.funcs.Len() - 1
 }
 
-// contextChainNow is a local holding the chain in force.
+// contextChainCell is the type of the cell the running task's word holds
+// its chain in: a sync.Ref of the chain (ergo_ref_new), so the runtime
+// drops it as any handle (ergo_handle_drop).
+func contextChainCell(pb mut Pb) int { mir.Handle(&pb.tab, "cell:github.com/cevr/ergo/runtime/v1.Ref", contextChainType(pb)) }
+
+// contextChainNow is a local holding the chain in force: the running
+// task's word's (ergo_task_ctx_get), the empty chain when it holds none.
+// The read is the task's own, whatever its siblings or its starter bind
+// meanwhile; the value it gives is the local's to own.
 func contextChainNow(pb mut Pb, fb mut Fb, site dense.ID[syntax.Node]) int {
-	let slot = contextChainSlot(pb, site)
 	let d = newLocal(fb, contextChainType(pb))
-	emit(fb, ins(mir.OGlobal, d, slot, -1, -1))
+	emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{}, S: "ergo_task_ctx_get"})
 	d
 }
 
-// contextChainSet makes the chain in local c the one in force.
+// contextChainSet makes the chain in local c the running task's
+// (ergo_task_ctx_set): a cell holding it, or none for the empty chain, so
+// a task that ends where it began holds no cell. The word keeps its own
+// reference to the cell; a task started later takes its starter's at its
+// start (ergo_task_cell, ergo_set_spawn).
 func contextChainSet(pb mut Pb, fb mut Fb, c int, site dense.ID[syntax.Node]) {
-	emit(fb, ins(mir.OSetGlobal, -1, contextChainSlot(pb, site), c, -1))
+	let ht = contextChainCell(pb)
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, c, -1, -1))
+	let none = newLabel(fb)
+	let some = newLabel(fb)
+	let end = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, cmpK(fb, n, 0, mir.BEq), none, some))
+	label(fb, none)
+	let z = newLocal(fb, ht)
+	emit(fb, ins(mir.OZero, z, -1, -1, -1))
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{z}, S: "ergo_task_ctx_set"})
+	jump(fb, end)
+	label(fb, some)
+	let dl = newLocal(fb, mir.TInt)
+	emit(fb, mir.Ins{..ins(mir.OTypeDesc, dl, -1, -1, -1), K: contextChainType(pb)})
+	let h = newLocal(fb, ht)
+	emit(fb, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{dl, c}, S: "ergo_ref_new"})
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h}, S: "ergo_task_ctx_set"})
+	label(fb, end)
 }
 
 // contextNamespace is the namespace of the bindings whose type package at

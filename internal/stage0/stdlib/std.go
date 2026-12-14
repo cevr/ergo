@@ -26,6 +26,11 @@ import (
 // the sources).
 func Ledger() string { return std.LedgerText }
 
+// Module is the module path std's ergo.mod declares (std.Module): a program
+// loaded from std's own source is of this module. Readers outside stdlib
+// name it here, as std is a leaf only stdlib imports (gate-speed GS25).
+const Module = std.Module
+
 // PreludePath is the package path of the prelude. No import names it: its
 // exported declarations are in scope in every package.
 const PreludePath = "prelude"

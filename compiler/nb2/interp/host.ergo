@@ -194,16 +194,18 @@ func runHostWith(p mir.Program, args []V, steps int, initialTape []HostOp, ask f
 			return (m, flatResult(fb.r))
 		}
 	}
-	let mut fb = newFiber(&m, m.P.Entry, args, false)
-	for !fb.done {
-		match stepUntilHost(&m, &fb) {
+	startMain(&m, m.P.Entry, args)
+	let mut more = true
+	for more {
+		match schedule(&m) {
 		case option.Some as req:
 			let (op, opArgs) = req.Value
-			resumeHost(&m, &fb, ask(op, opArgs))
+			resumeQueued(&m, ask(op, opArgs))
 		case option.None:
+			more = false
 		}
 	}
-	(m, flatResult(fb.r))
+	(m, flatResult(m.end))
 }
 
 // RunHost is Run of p on args with the host's capabilities: each host
@@ -230,16 +232,18 @@ func RunHost(p mir.Program, args []V, steps int, cores int) (Machine, Result) ne
 			return (m, flatResult(fb.r))
 		}
 	}
-	let mut fb = newFiber(&m, m.P.Entry, args, false)
-	for !fb.done {
-		match stepUntilHost(&m, &fb) {
+	startMain(&m, m.P.Entry, args)
+	let mut more = true
+	for more {
+		match schedule(&m) {
 		case option.Some as req:
 			let (op, opArgs) = req.Value
-			resumeHost(&m, &fb, performHostOp(&st, op, opArgs, cores))
+			resumeQueued(&m, performHostOp(&st, op, opArgs, cores))
 		case option.None:
+			more = false
 		}
 	}
-	(m, flatResult(fb.r))
+	(m, flatResult(m.end))
 }
 
 func performHostOp(st mut hostState, op string, args []V, cores int) HostOp needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {

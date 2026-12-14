@@ -6,8 +6,6 @@ a stop and restart, and two post-landing watchers (the after-landing table
 and the agreement run). It replaces the sh queue under /tmp/opencode
 (design: tmp/orchestrate/wf10/research/LANDQUEUE-1213/design.md).
 
-This is the spec: the model and the laws, with no implementation yet.
-
 - `testdata/tla/LandQueue.tla` models the queue's concurrent steps;
   `LandQueue.cfg` checks it as designed
   (`bunx everystate@0.4.6 -json -config testdata/tla/LandQueue.cfg testdata/tla/LandQueue.tla`,
@@ -32,6 +30,50 @@ This is the spec: the model and the laws, with no implementation yet.
   8. HoldBlocksOnlyNextLandingAndRestartConservesHeads
   9. PreClaimRefusalPreservesGroupNumberAndHold
 
-  Every decision is a stub, so `ergo test ./queue` fails all nine until
-  the next unit writes the bodies.
-- `cmd/landqueue` is the binary: `landqueue status`.
+  Its contracts also name the landing's two host effects: `Remote` (a
+  remote's main and a compare-and-swap push, law
+  PushMovesMainOnlyFromWhereItWas) and `MergeCheck` (the check of a
+  candidate, law CheckPassesExactlyWhenNoLineFailed). `git.Remote` pushes
+  with `--force-with-lease` from the old main, `runner.LineCheck` runs
+  each check line under the bounded runner, and `memory` holds both in
+  memory.
+- Package `land` is the landing as one step of the machines: `Land`
+  takes land.lock, runs the pre-claim guards (the hold, the lock, the
+  remote's main against the hub's, a Verified head, a clean lq-land-N at
+  main), claims, merges the Verified heads into a candidate, checks it,
+  pushes it and moves the hub's main, and writes `queue.Decide`'s facts
+  under the store's lock. Four laws over the memory providers hold it:
+  LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads,
+  PreClaimGuardOrHoldMovesNothing,
+  FailureAfterClaimHoldsAndKeepsItsHeadsVerified and
+  LandingWorksOnlyUnderLandLockInACleanLaneAtMain.
+- Package `daemon` is one pass: `Pass` runs intake under trial.lock
+  (each outcome recorded as `queue.Decide` says; a head left for later
+  writes nothing), one batch of the InTrial heads on the hub's main
+  (BATCH qN STARTED, `batch.Verify`, its UNIT lines appended to
+  results.txt, GREEN and RED as `EndBatch`, HELD as `PlaceHold`), then
+  `land.Land` of the Verified heads. Every fact goes through
+  `queue.Decide` and `queue.ApplyAll` and is written under the store's
+  lock. Law OnePassLosesNoHeadAndRecordsWhatItDecided holds it over the
+  memory providers.
+- `cmd/landqueue` is the binary and the only place that chooses the
+  providers: the store's journal and flock locks, git and the lanework
+  script on the host, `git.Remote`, `runner.LineCheck` over the
+  `-check` lines, and `runner.SlotRunner` (systemd-run in a load slot)
+  or, under `-unscoped`, `runner.Plain` for a caller already under a
+  kernel bound. `LANDQUEUE_NOW` (a Unix second) fixes the clock.
+
+  ```
+  landqueue status [-store DIR]
+  landqueue pass -hub DIR -remote R -store DIR -lanes DIR -lanework SCRIPT \
+    -units DIR -heads FILE [-trial DIR] [-build LINE] [-check LINE]... [-unscoped]
+  ```
+
+  `status` prints the store's heads per state, land.hold and the next
+  group. `pass` runs one pass and prints its lines. The heads file holds
+  `BRANCH COMMIT [PATH...]` per line; a head's unit is its branch, with
+  `DIR/BRANCH/done.cmd` and `accept.lines` under `-units`. Batch and
+  landing name a workspace's folder by its name, so `-lanes` is the
+  working folder the lanework script makes workspaces in. The case
+  `cases/one-pass` runs a pass on a scratch hub its `setup.sh` makes. The
+  thresholds, the loop, two batches at once and the stop file come later.

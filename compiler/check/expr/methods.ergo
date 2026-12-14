@@ -657,7 +657,7 @@ func importedOp(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Node]
 		let text = store.DeclText(d.S, int(im.Ref.Decl))
 		let r = recOf(d.S, d.K, text)
 		if r < 0 || !d.K.Recs[r].Op {
-			return option.None
+			return aliasedOp(s, k, d.Path, text)
 		}
 		match types.ImportRef(*s, k.Ifaces, d.Path, text) {
 		case option.Some[store.XRef] as ref:
@@ -668,6 +668,47 @@ func importedOp(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Node]
 	case _:
 		option.None
 	}
+}
+
+// aliasedOp is the type of the import at path's alias name when the alias
+// names an operation type (std testing's Allocs = allocs.Allocs): the
+// target, by the key its interface records (a chain of aliases resolved
+// to its end), as an import's reference when k imports the target's
+// package, else as k's reached or prelude row. None for a generic alias
+// (its receiver writes no arguments) and for any other target.
+func aliasedOp(s mut store.Store, k Pkg, path string, name string) option.Option[dense.ID[store.TKey]] {
+	for ic in k.Ifaces {
+		if ic.Path != path {
+			continue
+		}
+		for x in ic.Decls {
+			if x.Name != name || !x.Alias || x.Kinds.Len() > 0 {
+				continue
+			}
+			let dot = strings.LastIndex(x.Key, ".")
+			if dot <= 0 {
+				return option.None
+			}
+			let tpath = x.Key[0:dot]
+			let tname = x.Key[dot+1 : x.Key.Len()]
+			let tdi = depOf(k, tpath)
+			if tdi < 0 {
+				return option.None
+			}
+			let r = recOf(k.Deps[tdi].S, k.Deps[tdi].K, tname)
+			if r < 0 || !k.Deps[tdi].K.Recs[r].Op {
+				return option.None
+			}
+			match types.ImportRef(*s, k.Ifaces, tpath, tname) {
+			case option.Some[store.XRef] as ref:
+				return some(store.TInstance(s, ref.Value, []dense.ID[store.TKey]{}))
+			case option.None:
+			}
+			let f = foreignAt(k, tpath, tname)
+			return if f >= 0 { some(store.TForeign(s, f)) } else { option.None }
+		}
+	}
+	option.None
 }
 
 // fnNamed is the index in k.Fns of the last function named name (the

@@ -3581,7 +3581,7 @@
       "file": "modules/atlas/loop/next.ergo",
       "decl": "Batched",
       "from": "\t\t\t\tif n > 0 && b.Value.Tips[n-1].Unit == r.Unit && b.Value.Tips[n-1].Round == r.Round {",
-      "to": "\t\t\t\tif n < 0 {",
+      "to": "\t\t\t\tif n < 0 && r.Unit == r.Unit {",
       "rule": "A refused tip leaves its batch: the base is forwarded to the batch without it.",
       "killers": [
         "modules/atlas/loop:law:ABatchLandsTheGreenAndDropsTheRest"
@@ -3641,7 +3641,7 @@
       "file": "modules/atlas/loop/parallel.ergo",
       "decl": "coordinate",
       "from": "\t\t\t\thasRun(assigned, RunName(plan.Plan, s.Unit, s.Round))",
-      "to": "\t\t\t\tfalse",
+      "to": "\t\t\t\tfalse && hasRun(assigned, RunName(plan.Plan, s.Unit, s.Round))",
       "rule": "At the plan's bound a turn in flight ends first; its round is ended at the bound only after its worker left it.",
       "killers": [
         "modules/atlas/loop:law:ABoundEndsCleanlyWithTurnsInFlight"
@@ -3713,7 +3713,7 @@
       "file": "modules/atlas/unitrun/run.ergo",
       "decl": "StepLines",
       "from": "\t\t\twhere = m.Path",
-      "to": "\t\t\twhere = \"\"",
+      "to": "\t\t\twhere = m.Path[0:0]",
       "rule": "A ready run's hand-back says the workspace that holds its change.",
       "killers": [
         "modules/atlas/unitrun:law:AReadyRunSaysWhereItsChangeIs"
@@ -3773,7 +3773,7 @@
       "file": "modules/atlas/unitrun/questions.ergo",
       "decl": "Pending",
       "from": "!a.Open && a.Q.Role == role && !slices.Contains(given, a.Q.Id)",
-      "to": "!a.Open && a.Q.Role == role",
+      "to": "!a.Open && a.Q.Role == role && (slices.Contains(given, a.Q.Id) || true)",
       "rule": "An answer reaches the asker's next turn once, however often the run stops and resumes.",
       "killers": [
         "modules/atlas/unitrun:law:AQuestionNeitherBlocksNorRepeats"
@@ -3918,7 +3918,7 @@
       "file": "modules/atlas/experiment/decide.ergo",
       "decl": "Decide",
       "from": "if clears(d, best, c.Value) { Keep } else { Discard{memory.ExpNoise} }",
-      "to": "if true { Keep } else { Discard{memory.ExpNoise} }",
+      "to": "if clears(d, best, c.Value) || true { Keep } else { Discard{memory.ExpNoise} }",
       "rule": "A run under the bar whose confirming rerun does not beat the best by the margin is discarded as noise.",
       "killers": [
         "modules/atlas/experiment:law:NoKeepUnderTheBar"
@@ -3982,7 +3982,7 @@
       "file": "modules/atlas/experiment/log.ergo",
       "decl": "Next",
       "from": "case memory.ExpResumed:\n\t\tView{..w, Pause: option.None}",
-      "to": "case memory.ExpResumed:\n\t\tView{..w}",
+      "to": "case memory.ExpResumed:\n\t\tView{..w, Kept: w.Kept}",
       "rule": "The status re-derived from the log equals the engine's state, a resume included.",
       "killers": [
         "modules/atlas/experiment:law:ExperimentStep.StatusReplaysFromTheLog"
@@ -4054,7 +4054,7 @@
       "file": "modules/atlas/experiment/engine.ergo",
       "decl": "Run",
       "from": "if !fenced {",
-      "to": "if false {",
+      "to": "if false && !fenced {",
       "rule": "A run whose measure outlasted the host's measuring slot is voided, not recorded.",
       "killers": [
         "modules/atlas/experiment:law:EachRecordSplitsItsTime"
@@ -4078,7 +4078,7 @@
       "file": "modules/atlas/experiment/context.ergo",
       "decl": "ResumeContext",
       "from": "cut(f.Text, share, false)",
-      "to": "f.Text",
+      "to": "cut(f.Text, f.Text.Len()+share-share, false)",
       "rule": "The post-compaction context is bounded however large the unit's files are.",
       "killers": [
         "modules/atlas/experiment:law:TheContextIsAFunctionOfTheFiles"
@@ -4090,7 +4090,7 @@
       "file": "modules/atlas/experiment/context.ergo",
       "decl": "ResumeContext",
       "from": "let sorted = slices.SortFunc(slices.Clone(files), func(a UnitFile, b UnitFile) int { strings.Compare(a.Name, b.Name) })",
-      "to": "let sorted = files",
+      "to": "let sorted = slices.Clone(files)",
       "rule": "The same files give the same context text, whatever order they are read in.",
       "killers": [
         "modules/atlas/experiment:law:TheContextIsAFunctionOfTheFiles"
@@ -4102,7 +4102,7 @@
       "file": "modules/atlas/experiment/workspace.ergo",
       "decl": "Restore",
       "from": "if !slices.Contains(kept, p) {",
-      "to": "if false {",
+      "to": "if !slices.Contains(kept, p) && false {",
       "rule": "Restoring a workspace removes the files its kept tree lacks.",
       "killers": [
         "modules/atlas/experiment:law:ADiscardRestoresTheKeptTree"
@@ -4898,7 +4898,7 @@
       "origin": "ATLAS-KERNEL-WORKER-SPEAKS-FRAMES",
       "file": "modules/atlas/kernel/worker/step.ergo",
       "from": "\temit(n, frames, cell, CallOut{ID: callID(n.Calls), Name: c.Name, Args: c.Args, Mode: c.Mode})\n",
-      "to": "\temit(dropCell(n, cell), frames, cell, Ended{Ok: true, Value: c.Args, Bindings: []string{}, Lost: []string{}})\n",
+      "to": "\temit(dropCell(n, cell), frames, cell, Ended{Ok: true, Value: c.Args, Values: []json.Value{}, Bindings: []string{}, Lost: []string{}, Attached: []string{}})\n",
       "rule": "A cell that calls one of its tools writes the call frame and stays open; its end is written only after the call's result.",
       "anchor": {
         "tests": [
@@ -5862,7 +5862,7 @@
       "name": "atlas-kernel-map-item-waits-for-the-whole-cell",
       "origin": "ATLAS-KERNEL-TOOLS-MAP-SETTLES-EACH-ITEM",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
-      "from": "        waitOnce()\n",
+      "from": "        waitOnce(calls, at)\n",
       "to": "        yieldwait()\n",
       "rule": "An item of tools.map waits by yielding to its map, which waits with the cell; the VM refuses an item that waits with the cell itself.",
       "anchor": {
@@ -6672,6 +6672,71 @@
       },
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerInflightCallRestoresAsCallLost"
+      ]
+    },
+    {
+      "name": "atlas-kernel-timer-deadline-not-rearmed-on-restore",
+      "origin": "ATLAS-KERNEL-TIMERS-SURVIVE-CELLS-AND-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "&& tag != \"timer\" && tag != \"promise\") return false;",
+      "to": "&& tag != \"promise\") return false;",
+      "rule": "A snapshot stores a pending timer as data, its deadline and whether it was cancelled, and a restore gives it back its methods: the restored timer is re-armed from its deadline and rings when the clock passes it.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerTimersSurviveCellsAndARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerTimersSurviveCellsAndARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-timer-sleep-ignores-host-cut",
+      "origin": "ATLAS-KERNEL-TIMERS-SURVIVE-CELLS-AND-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "            if (h.cuts.count(s->running_cell) > 0) { cut = true; break; }\n",
+      "to": "",
+      "rule": "A cell parked on a timer hears its host: a cut of the cell ends the rest at once, as it ends a computing cell.",
+      "hangs": "without the cut's wake the cell sleeps its hour, so the cut of cell nap is never answered",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerTimersSurviveCellsAndARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerTimersSurviveCellsAndARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-timer-sleep-charged-as-compute",
+      "origin": "ATLAS-KERNEL-TIMERS-SURVIVE-CELLS-AND-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        s->deadline += waited;\n        s->parked += std::chrono::duration_cast<std::chrono::nanoseconds>(waited);\n",
+      "to": "",
+      "rule": "Resting on a timer is never compute (CellContinuation's ComputeIsRunning): the compute account stops while the cell is parked on a timer.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerTimersSurviveCellsAndARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerTimersSurviveCellsAndARestart"
+      ]
+    },
+    {
+      "name": "atlas-kernel-timer-promise-settles-twice",
+      "origin": "ATLAS-KERNEL-TIMERS-SURVIVE-CELLS-AND-A-RESTART",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    if p.state ~= \"pending\" then return false end\n",
+      "to": "",
+      "rule": "A kernel.promise() settles once: a later resolve or reject answers false and leaves the first value, across a restart too.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerTimersSurviveCellsAndARestart"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerTimersSurviveCellsAndARestart"
       ]
     }
   ]

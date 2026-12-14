@@ -1,7 +1,9 @@
 import dense
+import os
 import slices
 import strconv
 import strings
+import testing
 import utf8
 
 // CodeSyntax is the code of every scan failure (the Go scanner's
@@ -82,6 +84,43 @@ func scanAll(src string, cmts mut Comments) scanner {
 		failTail(&s)
 	}
 	s
+}
+
+// scanAllocs is the heap allocation count of Scan: its countScan is the
+// test's counter, which only the test's ambient makes (testing/allocs.ergo).
+type scanAllocs {
+	// countScan is the mean heap allocations of one Scan(src) call over
+	// runs calls after one warm-up call.
+	countScan(runs int, src string) int,
+
+	// ScanPresizesTokenColumns: scanAll pre-sizes the token columns from
+	// src.Len()/4 + 32, so scanning two comment-free sources with >= 4 bytes
+	// per token at small and larger sizes allocates the same column slices
+	// without growing (whereas dropping the pre-size to 0 grows each column
+	// slice O(log N) times).
+	law ScanPresizesTokenColumns() {
+		let small = scanAllocSample(2)
+		let large = scanAllocSample(160)
+		let aSmall = countScan(16, small)
+		let aLarge = countScan(16, large)
+		aLarge <= aSmall+2
+	},
+}
+
+type scanAllocHost { allocs testing.Allocs } implements scanAllocs
+
+func countScan(h scanAllocHost, runs int, src string) int {
+	h.allocs.PerRun(runs, func() { let _ = Scan(src) })
+}
+
+func newScanAllocHost() scanAllocHost needs os.TestAmbient {
+	scanAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+let onScanAllocs = context needs os.TestAmbient { scanAllocs: newScanAllocHost() }
+
+func scanAllocSample(n int) string {
+	strings.Repeat("alpha_1234 + beta_5678\n", n)
 }
 
 func failTail(s mut scanner) {

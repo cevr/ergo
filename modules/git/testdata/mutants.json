@@ -1751,7 +1751,7 @@
       "origin": "SOURCE-CONTRACT",
       "file": "modules/git/source/memory/store.ergo",
       "from": "\t\t\t\tout = out.Append(o.Value)",
-      "to": "\t\t\t\tif readCount(b.reads, key) == 0 {\n\t\t\t\t\tout = out.Append(o.Value)\n\t\t\t\t}",
+      "to": "\t\t\t\tif maps.GetOr(b.reads, key, 0) == 0 {\n\t\t\t\t\tout = out.Append(o.Value)\n\t\t\t\t}",
       "rule": "A store that remembers what it sent and leaves it out of a later want: WantNeedsNoHistory.",
       "anchor": {
         "tests": [
@@ -1767,7 +1767,7 @@
       "origin": "SOURCE-CONTRACT",
       "file": "modules/git/source/memory/store.ergo",
       "from": "\t\tlet mut out = []source.Object{}\n\t\tlet mut size = 0",
-      "to": "\t\tfor key, _ in b.objects {\n\t\t\treads[key] = readCount(reads, key) + 1\n\t\t}\n\t\tlet mut out = []source.Object{}\n\t\tlet mut size = 0",
+      "to": "\t\tfor key, _ in b.objects {\n\t\t\treads[key] = maps.GetOr(reads, key, 0) + 1\n\t\t}\n\t\tlet mut out = []source.Object{}\n\t\tlet mut size = 0",
       "rule": "A want answered by reading the whole store, a sparse client paying for the repository: WantIsOnlyWhatWasAsked.",
       "anchor": {
         "tests": [

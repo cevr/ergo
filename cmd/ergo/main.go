@@ -704,7 +704,7 @@ func fileOptionsOf(command string, args []string) (fileOptions, error) {
 		return opts, fmt.Errorf("--law and --skip-law each select one law: given twice, the first would be dropped")
 	case selected && (!validLaw(opts.law) || !validLaw(opts.skipLaw) || opts.law+opts.skipLaw == ""):
 		return opts, fmt.Errorf("--law and --skip-law take a law's name, as a report shows it (Design.Safe)")
-	case len(positional) > 1 && command != "test" && command != "check":
+	case len(positional) > 1 && command != "test" && command != "check" && command != "lint":
 		return opts, fmt.Errorf("incorrect arguments for %s", command)
 	}
 	if len(positional) == 0 && opts.mutants {

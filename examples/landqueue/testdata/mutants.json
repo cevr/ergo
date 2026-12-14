@@ -1,5 +1,5 @@
 {
-  "about": "Mutants of the landqueue example: the queue's machines and decisions held to the nine spec laws (each tied to an error of the sh queue) and their own laws, the disk store and the memory providers held to theirs (wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS).",
+  "about": "Mutants of the landqueue example: the queue's machines and decisions held to the nine spec laws (each tied to an error of the sh queue) and their own laws, the disk store and the memory providers held to theirs (wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS), and the landing step and its remote and check held to theirs (wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS), and one pass of intake, batch and landing held to its law (wf10 LANDQUEUE-CMD-BINDS-THE-PACKAGES-AND-RUNS-ONE-PASS).",
   "mutants": [
     {
       "name": "lq-head-takes-held",
@@ -431,6 +431,102 @@
       "rule": "A shared step red and unexplained by the base holds the heads whose own lines are green: HELD, not GREEN (myrunC.sh:45,71) (BatchVerifiesGreenHoldsNewSharedRedAndSubtractsBaseRed).",
       "killers": [
         "examples/landqueue/batch:law:BatchVerifiesGreenHoldsNewSharedRedAndSubtractsBaseRed"
+      ]
+    },
+    {
+      "name": "lq-land-candidate-drops-heads",
+      "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "underLock",
+      "from": "\tfor h in heads {\n\t\tlet next = queue.Git.MergeHead(name, h) catch {",
+      "to": "\tfor h in heads.Slice(0, 1) {\n\t\tlet next = queue.Git.MergeHead(name, h) catch {",
+      "rule": "The candidate main moves to holds every claimed Verified head, not a part of them (LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads).",
+      "killers": [
+        "examples/landqueue/land:law:LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads"
+      ]
+    },
+    {
+      "name": "lq-land-diverged-claims",
+      "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "underLock",
+      "from": "\tif origin != main {",
+      "to": "\tif false {",
+      "rule": "A remote whose main is not the hub's refuses the landing before its claim: no group spent, no hold, no results line (land509f.sh:10; PreClaimGuardOrHoldMovesNothing).",
+      "killers": [
+        "examples/landqueue/land:law:PreClaimGuardOrHoldMovesNothing"
+      ]
+    },
+    {
+      "name": "lq-land-refused-push-lands",
+      "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "underLock",
+      "from": "\t\treturn end(b, candidate, queue.ClaimedFailed, \"push: \"+f.Reason, \"\")",
+      "to": "\t\treturn end(b, candidate, queue.ClaimedLanded, \"push: \"+f.Reason, \"\")",
+      "rule": "A push that failed after the claim holds the queue and keeps its heads Verified, never Landed (mq.sh:19-21; FailureAfterClaimHoldsAndKeepsItsHeadsVerified).",
+      "killers": [
+        "examples/landqueue/land:law:FailureAfterClaimHoldsAndKeepsItsHeadsVerified"
+      ]
+    },
+    {
+      "name": "lq-land-keeps-land-lock",
+      "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "Land",
+      "from": "\tlet l = underLock(c, s)\n\tqueue.Lock.Release(token)\n",
+      "to": "\tlet l = underLock(c, s)\n\tlet _ = token\n",
+      "rule": "land.lock is free after every landing's end (LandQueue.tla SingleWriterLock; LandingWorksOnlyUnderLandLockInACleanLaneAtMain).",
+      "killers": [
+        "examples/landqueue/land:law:LandingWorksOnlyUnderLandLockInACleanLaneAtMain"
+      ]
+    },
+    {
+      "name": "lq-land-memory-push-unleased",
+      "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
+      "file": "examples/landqueue/memory/remote.ergo",
+      "decl": "Push",
+      "from": "\tif at != old {",
+      "to": "\tif false {",
+      "rule": "The memory remote moves main only from the push's old (queue.Remote.PushMovesMainOnlyFromWhereItWas).",
+      "killers": [
+        "examples/landqueue/memory:law:queue.Remote.PushMovesMainOnlyFromWhereItWas"
+      ]
+    },
+    {
+      "name": "lq-land-git-push-unleased",
+      "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
+      "file": "examples/landqueue/git/remote.ergo",
+      "decl": "",
+      "from": "\tif at != old {",
+      "to": "\tif false {",
+      "rule": "A git push of the commit main is at with a stale lease is up to date, not refused, so the host remote refuses a stale old itself (queue.Remote.PushMovesMainOnlyFromWhereItWas on a bare remote).",
+      "killers": [
+        "examples/landqueue/git:law:queue.Remote.PushMovesMainOnlyFromWhereItWas"
+      ]
+    },
+    {
+      "name": "lq-land-check-unrunnable-passes",
+      "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
+      "file": "examples/landqueue/runner/check.ergo",
+      "decl": "lineEnd",
+      "from": "\tcase queue.GitFailed as f:\n\t\treturn text + \" (cannot run: \" + f.Reason + \")\"",
+      "to": "\tcase queue.GitFailed:\n\t\treturn \"\"",
+      "rule": "A check line that cannot run is a failed line, never a pass (queue.MergeCheck.CheckPassesExactlyWhenNoLineFailed).",
+      "killers": [
+        "examples/landqueue/runner:law:queue.MergeCheck.CheckPassesExactlyWhenNoLineFailed"
+      ]
+    },
+    {
+      "name": "lq-pass-later-holds",
+      "origin": "wf10 LANDQUEUE-CMD-BINDS-THE-PACKAGES-AND-RUNS-ONE-PASS",
+      "file": "examples/landqueue/daemon/pass.ergo",
+      "decl": "Pass",
+      "from": "\t\t\tlines = lines.Append(\"INTAKE \\(l.Head.Branch) \\(l.Head.Commit) LATER: \\(l.Why)\")",
+      "to": "\t\t\tlines = lines.Append(\"INTAKE \\(l.Head.Branch) \\(l.Head.Commit) LATER: \\(l.Why)\")\n\t\t\tfacts = facts.Concat(try decide(c, queue.WriteIntake, queue.IntakeHead{Head: l.Head.Commit, Class: queue.IntakeHold, Member: queue.MemberNo}, []string{}))",
+      "rule": "A head intake leaves for later (trial.lock held) is written nowhere: a pass records only what intake decided (OnePassLosesNoHeadAndRecordsWhatItDecided).",
+      "killers": [
+        "examples/landqueue/daemon:law:OnePassLosesNoHeadAndRecordsWhatItDecided"
       ]
     }
   ]

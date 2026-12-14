@@ -1,15 +1,14 @@
 package eval
 
 import (
-	"io/fs"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
 
 	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
 	v1 "github.com/cevr/ergo/runtime/v1"
-	"github.com/cevr/ergo/std"
 )
 
 // TestEveryPureStdExternHasANative: each pure Go function a std body
@@ -80,27 +79,17 @@ func runsExtern(f *check.Func) bool {
 func stdPaths(t *testing.T) []string {
 	t.Helper()
 	var out []string
-	err := fs.WalkDir(std.Sources, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() || p == "." {
-			return err
-		}
+	for _, p := range stdlib.Packages() {
 		if p == "gostd" || strings.HasPrefix(p, "gostd/") {
-			return fs.SkipDir
+			continue
 		}
-		entries, err := fs.ReadDir(std.Sources, p)
-		if err != nil {
-			return err
-		}
-		for _, e := range entries {
-			if strings.HasSuffix(e.Name(), ".ergo") && !strings.HasSuffix(e.Name(), "_test.ergo") {
+		files, _ := stdlib.Package(p)
+		for name := range files {
+			if !strings.HasSuffix(name, "_test.ergo") {
 				out = append(out, p)
 				break
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	return out
 }

@@ -13,7 +13,7 @@
       "name": "raytrace-sphere-far-root-dropped", "origin": "corpus wave HP3",
       "file": "examples/raytrace/geom/shape.ergo",
       "from": "\t\tif far > lo && far <= hi {\n\t\t\treturn far\n\t\t}\n",
-      "to": "",
+      "to": "\t\tif far > lo && far <= hi {\n\t\t\treturn lo\n\t\t}\n",
       "rule": "A ray that starts inside a sphere (through glass) meets its far side.",
       "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace"]
     },
@@ -61,7 +61,7 @@
       "name": "raytrace-no-gamma", "origin": "corpus wave HP3",
       "file": "examples/raytrace/render/image.ergo",
       "from": "\t\tg = math.Sqrt(c)\n",
-      "to": "\t\tg = c\n",
+      "to": "\t\tg = c*1.0 + math.Abs(0.0)\n",
       "rule": "A channel's byte is the square root of its light (gamma 2).",
       "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace"]
     },
