@@ -11397,10 +11397,10 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "Printer.flushClauseComments", File: "format/comments.ergo", Line: 20, End: 31},
 	{Name: "commentRawText", File: "format/comments.ergo", Line: 33, End: 41},
 	{Name: "Printer.comment", File: "format/comments.ergo", Line: 43, End: 90},
-	{Name: "Source", File: "format/format.ergo", Line: 27, End: 30},
-	{Name: "Print", File: "format/format.ergo", Line: 37, End: 39},
-	{Name: "PrintParsed", File: "format/format.ergo", Line: 43, End: 77},
-	{Name: "Steps", File: "format/format.ergo", Line: 160, End: 166},
+	{Name: "Source", File: "format/format.ergo", Line: 28, End: 31},
+	{Name: "Print", File: "format/format.ergo", Line: 38, End: 40},
+	{Name: "PrintParsed", File: "format/format.ergo", Line: 68, End: 102},
+	{Name: "Steps", File: "format/format.ergo", Line: 185, End: 191},
 	{Name: "IdempotentHolds", File: "format/laws.ergo", Line: 14, End: 24},
 	{Name: "ShapeHolds", File: "format/laws.ergo", Line: 28, End: 36},
 	{Name: "CommentsHold", File: "format/laws.ergo", Line: 40, End: 47},
@@ -12647,7 +12647,7 @@ var ergoInlines = [...]struct {
 }{
 	{Key: "api/dump.ergo@13.37", Call: 16, Parent: ""},
 	{Key: "api/format.ergo@15.13", Call: 21, Parent: ""},
-	{Key: "api/format.ergo@15.13>format/format.ergo@28.14", Call: 11777, Parent: "api/format.ergo@15.13"},
+	{Key: "api/format.ergo@15.13>format/format.ergo@29.14", Call: 11777, Parent: "api/format.ergo@15.13"},
 	{Key: "api/format.ergo@27.10", Call: 23, Parent: ""},
 	{Key: "api/lint.ergo@121.18", Call: 77, Parent: ""},
 	{Key: "api/lint.ergo@123.23", Call: 78, Parent: ""},
@@ -19369,30 +19369,30 @@ var ergoInlines = [...]struct {
 	{Key: "format/comments.ergo@81.3>format/printer.ergo@140.42>format/layout.ergo@276.13", Call: 11861, Parent: "format/comments.ergo@81.3>format/printer.ergo@140.42"},
 	{Key: "format/comments.ergo@81.3>format/printer.ergo@140.42>format/layout.ergo@278.3", Call: 11863, Parent: "format/comments.ergo@81.3>format/printer.ergo@140.42"},
 	{Key: "format/comments.ergo@83.4", Call: 11774, Parent: ""},
-	{Key: "format/format.ergo@28.14", Call: 11777, Parent: ""},
-	{Key: "format/format.ergo@73.2", Call: 11783, Parent: ""},
-	{Key: "format/format.ergo@73.2>format/printer.ergo@57.9", Call: 13075, Parent: "format/format.ergo@73.2"},
-	{Key: "format/format.ergo@73.2>format/printer.ergo@57.9>syntax/access.ergo@91.36", Call: 19914, Parent: "format/format.ergo@73.2>format/printer.ergo@57.9"},
-	{Key: "format/format.ergo@73.2>format/printer.ergo@57.9>syntax/access.ergo@91.36>syntax/comments.ergo@30.36", Call: 19980, Parent: "format/format.ergo@73.2>format/printer.ergo@57.9>syntax/access.ergo@91.36"},
-	{Key: "format/format.ergo@73.2>format/printer.ergo@58.32", Call: 13076, Parent: "format/format.ergo@73.2"},
-	{Key: "format/format.ergo@75.14", Call: 11785, Parent: ""},
-	{Key: "format/format.ergo@75.14>format/printer.ergo@279.2", Call: 13121, Parent: "format/format.ergo@75.14"},
+	{Key: "format/format.ergo@100.14", Call: 11785, Parent: ""},
+	{Key: "format/format.ergo@100.14>format/printer.ergo@279.2", Call: 13121, Parent: "format/format.ergo@100.14"},
+	{Key: "format/format.ergo@29.14", Call: 11777, Parent: ""},
+	{Key: "format/format.ergo@98.2", Call: 11783, Parent: ""},
+	{Key: "format/format.ergo@98.2>format/printer.ergo@57.9", Call: 13075, Parent: "format/format.ergo@98.2"},
+	{Key: "format/format.ergo@98.2>format/printer.ergo@57.9>syntax/access.ergo@91.36", Call: 19914, Parent: "format/format.ergo@98.2>format/printer.ergo@57.9"},
+	{Key: "format/format.ergo@98.2>format/printer.ergo@57.9>syntax/access.ergo@91.36>syntax/comments.ergo@30.36", Call: 19980, Parent: "format/format.ergo@98.2>format/printer.ergo@57.9>syntax/access.ergo@91.36"},
+	{Key: "format/format.ergo@98.2>format/printer.ergo@58.32", Call: 13076, Parent: "format/format.ergo@98.2"},
 	{Key: "format/laws.ergo@108.11", Call: 11817, Parent: ""},
 	{Key: "format/laws.ergo@108.11>syntax/comments.ergo@33.51", Call: 19981, Parent: "format/laws.ergo@108.11"},
 	{Key: "format/laws.ergo@15.12", Call: 11788, Parent: ""},
-	{Key: "format/laws.ergo@15.12>format/format.ergo@28.14", Call: 11777, Parent: "format/laws.ergo@15.12"},
+	{Key: "format/laws.ergo@15.12>format/format.ergo@29.14", Call: 11777, Parent: "format/laws.ergo@15.12"},
 	{Key: "format/laws.ergo@19.14", Call: 11789, Parent: ""},
-	{Key: "format/laws.ergo@19.14>format/format.ergo@28.14", Call: 11777, Parent: "format/laws.ergo@19.14"},
+	{Key: "format/laws.ergo@19.14>format/format.ergo@29.14", Call: 11777, Parent: "format/laws.ergo@19.14"},
 	{Key: "format/laws.ergo@29.12", Call: 11790, Parent: ""},
-	{Key: "format/laws.ergo@29.12>format/format.ergo@28.14", Call: 11777, Parent: "format/laws.ergo@29.12"},
+	{Key: "format/laws.ergo@29.12>format/format.ergo@29.14", Call: 11777, Parent: "format/laws.ergo@29.12"},
 	{Key: "format/laws.ergo@41.12", Call: 11795, Parent: ""},
-	{Key: "format/laws.ergo@41.12>format/format.ergo@28.14", Call: 11777, Parent: "format/laws.ergo@41.12"},
+	{Key: "format/laws.ergo@41.12>format/format.ergo@29.14", Call: 11777, Parent: "format/laws.ergo@41.12"},
 	{Key: "format/laws.ergo@52.12", Call: 11800, Parent: ""},
-	{Key: "format/laws.ergo@52.12>format/format.ergo@28.14", Call: 11777, Parent: "format/laws.ergo@52.12"},
+	{Key: "format/laws.ergo@52.12>format/format.ergo@29.14", Call: 11777, Parent: "format/laws.ergo@52.12"},
 	{Key: "format/laws.ergo@58.13", Call: 11802, Parent: ""},
-	{Key: "format/laws.ergo@58.13>format/format.ergo@28.14", Call: 11777, Parent: "format/laws.ergo@58.13"},
+	{Key: "format/laws.ergo@58.13>format/format.ergo@29.14", Call: 11777, Parent: "format/laws.ergo@58.13"},
 	{Key: "format/laws.ergo@68.11", Call: 11803, Parent: ""},
-	{Key: "format/laws.ergo@68.11>format/format.ergo@28.14", Call: 11777, Parent: "format/laws.ergo@68.11"},
+	{Key: "format/laws.ergo@68.11>format/format.ergo@29.14", Call: 11777, Parent: "format/laws.ergo@68.11"},
 	{Key: "format/layout.ergo@129.3", Call: 11831, Parent: ""},
 	{Key: "format/layout.ergo@129.3>format/layout.ergo@177.3", Call: 11844, Parent: "format/layout.ergo@129.3"},
 	{Key: "format/layout.ergo@135.3", Call: 11834, Parent: ""},
@@ -38116,17 +38116,17 @@ var ergoCalls = [...]ergoCall{
 	{Func: 2661, Callee: 2675, File: 2660, Line: 83, Column: 4},
 	{Func: 2661, Callee: 2674, File: 2660, Line: 85, Column: 4},
 	{Func: 2661, Callee: 2663, File: 2660, Line: 89, Column: 18},
-	{Func: 2677, Callee: 41, File: 2678, Line: 28, Column: 14},
-	{Func: 2679, Callee: 2680, File: 2678, Line: 38, Column: 6},
-	{Func: 2679, Callee: 70, File: 2678, Line: 38, Column: 18},
-	{Func: 2681, Callee: 2286, File: 2678, Line: 51, Column: 17},
-	{Func: 2681, Callee: 2682, File: 2678, Line: 61, Column: 17},
-	{Func: 2681, Callee: 39, File: 2678, Line: 61, Column: 30},
-	{Func: 2681, Callee: 2683, File: 2678, Line: 73, Column: 2},
-	{Func: 2681, Callee: 2684, File: 2678, Line: 74, Column: 2},
-	{Func: 2681, Callee: 2685, File: 2678, Line: 75, Column: 14},
-	{Func: 44, Callee: 2686, File: 2678, Line: 163, Column: 3},
-	{Func: 44, Callee: 2635, File: 2678, Line: 165, Column: 2},
+	{Func: 2677, Callee: 41, File: 2678, Line: 29, Column: 14},
+	{Func: 2679, Callee: 2680, File: 2678, Line: 39, Column: 6},
+	{Func: 2679, Callee: 70, File: 2678, Line: 39, Column: 18},
+	{Func: 2681, Callee: 2286, File: 2678, Line: 76, Column: 17},
+	{Func: 2681, Callee: 2682, File: 2678, Line: 86, Column: 17},
+	{Func: 2681, Callee: 39, File: 2678, Line: 86, Column: 30},
+	{Func: 2681, Callee: 2683, File: 2678, Line: 98, Column: 2},
+	{Func: 2681, Callee: 2684, File: 2678, Line: 99, Column: 2},
+	{Func: 2681, Callee: 2685, File: 2678, Line: 100, Column: 14},
+	{Func: 44, Callee: 2686, File: 2678, Line: 188, Column: 3},
+	{Func: 44, Callee: 2635, File: 2678, Line: 190, Column: 2},
 	{Func: 2687, Callee: 37, File: 2688, Line: 15, Column: 12},
 	{Func: 2687, Callee: 37, File: 2688, Line: 19, Column: 14},
 	{Func: 2689, Callee: 37, File: 2688, Line: 29, Column: 12},
@@ -54879,24 +54879,24 @@ func ergo__FormatSource_1(env *ergo__Env, src string, limit int) string {
 	/*line api/format.ergo:15:12*/ var text string
 	/*line api/format.ergo:15:12*/ var err error
 	/*line api/format.ergo:15:12*/ {
-		/*line format/format.ergo#ergo-inline-api/format.ergo@15.13:28:13*/ var r_inl0 compiler_sformat__Printed
-		/*line format/format.ergo#ergo-inline-api/format.ergo@15.13:28:13*/ var err_inl0 error
+		/*line format/format.ergo#ergo-inline-api/format.ergo@15.13:29:13*/ var r_inl0 compiler_sformat__Printed
+		/*line format/format.ergo#ergo-inline-api/format.ergo@15.13:29:13*/ var err_inl0 error
 		/*line api/format.ergo:15:12*/ {
-			/*line format/format.ergo#ergo-inline-api/format.ergo@15.13>format/format.ergo@28.14:38:5*/ v_inl1, err_inl1 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, limit)
+			/*line format/format.ergo#ergo-inline-api/format.ergo@15.13>format/format.ergo@29.14:39:5*/ v_inl1, err_inl1 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, limit)
 			/*line api/format.ergo:15:12*/ if err_inl1 != nil {
-				/*line format/format.ergo#ergo-inline-api/format.ergo@15.13>format/format.ergo@28.14:38:5*/ err_inl0 = err_inl1
-				/*line format/format.ergo#ergo-inline-api/format.ergo@15.13>format/format.ergo@28.14:38:5*/ goto inl1
+				/*line format/format.ergo#ergo-inline-api/format.ergo@15.13>format/format.ergo@29.14:39:5*/ err_inl0 = err_inl1
+				/*line format/format.ergo#ergo-inline-api/format.ergo@15.13>format/format.ergo@29.14:39:5*/ goto inl1
 			}
-			/*line format/format.ergo#ergo-inline-api/format.ergo@15.13>format/format.ergo@28.14:38:1*/ r_inl0 = v_inl1
+			/*line format/format.ergo#ergo-inline-api/format.ergo@15.13>format/format.ergo@29.14:39:1*/ r_inl0 = v_inl1
 		}
 		/*line api/format.ergo:15:12*/ inl1:
 		/*line api/format.ergo:15:12*/ {
 		}
 		/*line api/format.ergo:15:12*/ if err_inl0 != nil {
-			/*line format/format.ergo#ergo-inline-api/format.ergo@15.13:28:13*/ err = err_inl0
-			/*line format/format.ergo#ergo-inline-api/format.ergo@15.13:28:13*/ goto inl0
+			/*line format/format.ergo#ergo-inline-api/format.ergo@15.13:29:13*/ err = err_inl0
+			/*line format/format.ergo#ergo-inline-api/format.ergo@15.13:29:13*/ goto inl0
 		}
-		/*line format/format.ergo#ergo-inline-api/format.ergo@15.13:29:1*/ text = r_inl0.Text
+		/*line format/format.ergo#ergo-inline-api/format.ergo@15.13:30:1*/ text = r_inl0.Text
 	}
 	/*line api/format.ergo:15:12*/ inl0:
 	/*line api/format.ergo:15:12*/ {
@@ -54924,12 +54924,12 @@ func ergo__FormatWork_1(env *ergo__Env, src string) int {
 	/*line api/format.ergo:27:9*/ var err error
 	/*line api/format.ergo:27:9*/ {
 		/*line api/format.ergo:27:27*/ p2_inl0 := 0
-		/*line format/format.ergo#ergo-inline-api/format.ergo@27.10:38:5*/ v_inl0, err_inl0 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, p2_inl0)
+		/*line format/format.ergo#ergo-inline-api/format.ergo@27.10:39:5*/ v_inl0, err_inl0 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, p2_inl0)
 		/*line api/format.ergo:27:9*/ if err_inl0 != nil {
-			/*line format/format.ergo#ergo-inline-api/format.ergo@27.10:38:5*/ err = err_inl0
-			/*line format/format.ergo#ergo-inline-api/format.ergo@27.10:38:5*/ goto inl0
+			/*line format/format.ergo#ergo-inline-api/format.ergo@27.10:39:5*/ err = err_inl0
+			/*line format/format.ergo#ergo-inline-api/format.ergo@27.10:39:5*/ goto inl0
 		}
-		/*line format/format.ergo#ergo-inline-api/format.ergo@27.10:38:1*/ r = v_inl0
+		/*line format/format.ergo#ergo-inline-api/format.ergo@27.10:39:1*/ r = v_inl0
 	}
 	/*line api/format.ergo:27:9*/ inl0:
 	/*line api/format.ergo:27:9*/ {
@@ -55815,21 +55815,21 @@ func compiler_ssyntax_sdump__FixLines(class string, offsets []int, lengths []int
 
 //line syntax/dump/columns.ergo:62
 
-//line format/format.ergo:23:1
+//line format/format.ergo:24:1
 type compiler_sformat__SyntaxFailure struct {
-	/*line format/format.ergo:23:1*/ Code string
-	/*line format/format.ergo:23:1*/ Message string
-	/*line format/format.ergo:23:1*/ Offset int
-	/*line format/format.ergo:23:1*/ Length int
-	/*line format/format.ergo:23:1*/ Line int
-	/*line format/format.ergo:23:1*/ Column int
-	/*line format/format.ergo:23:1*/
+	/*line format/format.ergo:24:1*/ Code string
+	/*line format/format.ergo:24:1*/ Message string
+	/*line format/format.ergo:24:1*/ Offset int
+	/*line format/format.ergo:24:1*/ Length int
+	/*line format/format.ergo:24:1*/ Line int
+	/*line format/format.ergo:24:1*/ Column int
+	/*line format/format.ergo:24:1*/
 }
 
-/*line format/format.ergo:23:1*/
+/*line format/format.ergo:24:1*/
 func (e compiler_sformat__SyntaxFailure) Error() string {
-	/*line format/format.ergo:23:1*/ return "SyntaxFailure" + ergo__textcompiler_sformat__SyntaxFailure(e)
-	/*line format/format.ergo:23:1*/
+	/*line format/format.ergo:24:1*/ return "SyntaxFailure" + ergo__textcompiler_sformat__SyntaxFailure(e)
+	/*line format/format.ergo:24:1*/
 }
 
 //line format/align.ergo:13:1
@@ -55845,45 +55845,45 @@ func (e compiler_sformat__OutputLimit) Error() string {
 	/*line format/align.ergo:13:1*/
 }
 
-//line format/format.ergo:27:1
+//line format/format.ergo:28:1
 func compiler_sformat__Source(env *ergo__Env, src string, limit int) (string, error) {
-	/*line format/format.ergo:28:13*/ var r compiler_sformat__Printed
-	/*line format/format.ergo:28:13*/ var err error
-	/*line format/format.ergo:28:13*/ {
-		/*line format/format.ergo#ergo-inline-format/format.ergo@28.14:38:5*/ v_inl0, err_inl0 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, limit)
-		/*line format/format.ergo:28:13*/ if err_inl0 != nil {
-			/*line format/format.ergo#ergo-inline-format/format.ergo@28.14:38:5*/ err = err_inl0
-			/*line format/format.ergo#ergo-inline-format/format.ergo@28.14:38:5*/ goto inl0
+	/*line format/format.ergo:29:13*/ var r compiler_sformat__Printed
+	/*line format/format.ergo:29:13*/ var err error
+	/*line format/format.ergo:29:13*/ {
+		/*line format/format.ergo#ergo-inline-format/format.ergo@29.14:39:5*/ v_inl0, err_inl0 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, limit)
+		/*line format/format.ergo:29:13*/ if err_inl0 != nil {
+			/*line format/format.ergo#ergo-inline-format/format.ergo@29.14:39:5*/ err = err_inl0
+			/*line format/format.ergo#ergo-inline-format/format.ergo@29.14:39:5*/ goto inl0
 		}
-		/*line format/format.ergo#ergo-inline-format/format.ergo@28.14:38:1*/ r = v_inl0
+		/*line format/format.ergo#ergo-inline-format/format.ergo@29.14:39:1*/ r = v_inl0
 	}
-	/*line format/format.ergo:28:13*/ inl0:
-	/*line format/format.ergo:28:13*/ {
+	/*line format/format.ergo:29:13*/ inl0:
+	/*line format/format.ergo:29:13*/ {
 	}
-	/*line format/format.ergo:28:13*/ if err != nil {
-		/*line format/format.ergo:28:13*/ return "", err
+	/*line format/format.ergo:29:13*/ if err != nil {
+		/*line format/format.ergo:29:13*/ return "", err
 	}
-	/*line format/format.ergo:29:1*/ return r.Text, nil
+	/*line format/format.ergo:30:1*/ return r.Text, nil
 }
 
-//line format/format.ergo:28
+//line format/format.ergo:29
 
-//line format/format.ergo:37:1
+//line format/format.ergo:38:1
 func compiler_sformat__Print(env *ergo__Env, src string, limit int) (compiler_sformat__Printed, error) {
-	/*line format/format.ergo:38:5*/ v, err := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, limit)
-	/*line format/format.ergo:38:5*/ if err != nil {
-		/*line format/format.ergo:38:5*/ return compiler_sformat__Printed{}, err
+	/*line format/format.ergo:39:5*/ v, err := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, limit)
+	/*line format/format.ergo:39:5*/ if err != nil {
+		/*line format/format.ergo:39:5*/ return compiler_sformat__Printed{}, err
 	}
-	/*line format/format.ergo:38:1*/ return v, nil
+	/*line format/format.ergo:39:1*/ return v, nil
 }
 
-//line format/format.ergo:38
+//line format/format.ergo:39
 
-//line format/format.ergo:34:1
+//line format/format.ergo:35:1
 type compiler_sformat__Printed struct {
-	/*line format/format.ergo:34:1*/ Text string
-	/*line format/format.ergo:34:1*/ Walks int
-	/*line format/format.ergo:34:1*/
+	/*line format/format.ergo:35:1*/ Text string
+	/*line format/format.ergo:35:1*/ Walks int
+	/*line format/format.ergo:35:1*/
 }
 
 //line format/laws.ergo:81:1
@@ -56082,16 +56082,16 @@ type compiler_sformat__Rendered struct {
 	/*line format/align.ergo:17:1*/
 }
 
-//line format/format.ergo:160:1
+//line format/format.ergo:185:1
 func compiler_sformat__Steps(env *ergo__Env, commands []compiler_sformat__Command, limit int) (compiler_sformat__Rendered, error) {
-	/*line format/format.ergo:160:1*/ var res ergoFlat[compiler_sformat__Rendered, compiler_sformat__OutputLimit]
-	/*line format/format.ergo:160:1*/ if compiler_sformat__StepsFlat(env, commands, limit, &res) {
-		/*line format/format.ergo:160:1*/ return compiler_sformat__Rendered{}, res.Err
+	/*line format/format.ergo:185:1*/ var res ergoFlat[compiler_sformat__Rendered, compiler_sformat__OutputLimit]
+	/*line format/format.ergo:185:1*/ if compiler_sformat__StepsFlat(env, commands, limit, &res) {
+		/*line format/format.ergo:185:1*/ return compiler_sformat__Rendered{}, res.Err
 	}
-	/*line format/format.ergo:166:1*/ return res.Val, nil
+	/*line format/format.ergo:191:1*/ return res.Val, nil
 }
 
-//line format/format.ergo:161
+//line format/format.ergo:186
 
 //line lint/config.ergo:173:1
 type compiler_slint__Configuration struct {
@@ -58780,69 +58780,69 @@ func compiler_ssyntax_sdump__fixLines(p compiler_ssyntax__Parsed) string {
 
 //line syntax/dump/columns.ergo:50
 
-//line format/format.ergo:43:1
+//line format/format.ergo:68:1
 func compiler_sformat__PrintParsed(env *ergo__Env, parsed compiler_ssyntax__Parsed, src string, limit int) (compiler_sformat__Printed, error) {
-	/*line format/format.ergo:44:1*/ if parsed.Failed {
-		/*line format/format.ergo:45:2*/ return compiler_sformat__Printed{}, compiler_sformat__SyntaxFailure{Code: parsed.Code, Message: parsed.Message, Offset: parsed.Offset, Length: parsed.Length, Line: parsed.Line, Column: parsed.Column}
+	/*line format/format.ergo:69:1*/ if parsed.Failed {
+		/*line format/format.ergo:70:2*/ return compiler_sformat__Printed{}, compiler_sformat__SyntaxFailure{Code: parsed.Code, Message: parsed.Message, Offset: parsed.Offset, Length: parsed.Length, Line: parsed.Line, Column: parsed.Column}
 	}
-	/*line format/format.ergo:47:1*/ p := compiler_sformat__Printer{P: parsed, Src: src, EOF: 0, Lines: compiler_ssyntax__LinesOf(src), ALine: 0, ALo: 0, AHi: 0, BLine: 0, BLo: 0, BHi: 0, Ci: 0, Nc: 0, NextComment: 0, L: compiler_sformat__NewLayoutFor(len(src)), LastEnd: (-1), LastTok: (-1), LastEndLine: 0, LastTokLine: 0, Walked: []uint8{}, ForceStack: []uint32{}, Walks: 0, ListIndented: false, D: compiler_sformat__Doc{Src: "", Ascii: true, E: []uint64{}, Texts: []string{",", "| "}, Pos: uint32(0), GS: []uint8{}, GW: []uint32{}, GE: []uint32{}, Stack: []uint32{}, Depth: 0, Out: (-1), Shift: 0, SpaceAfter: false}, Blank: (-1)}
-	/*line format/format.ergo:73:1*/ {
-		/*line format/format.ergo:73:1*/ p0_inl0 := &p
-		/*line format/printer.ergo#ergo-inline-format/format.ergo@73.2:56:1*/ p0_inl0.EOF = p0_inl0.P.TokPos(p0_inl0.P.Tree.FileOf(p0_inl0.P.Tree.Root()).EOF)
-		/*line format/printer.ergo#ergo-inline-format/format.ergo@73.2:57:1*/ var st2 int
-		/*line format/format.ergo:73:1*/ {
-			/*line format/printer.ergo#ergo-inline-format/format.ergo@73.2:57:31*/ p0_inl1 := p0_inl0.P
-			/*line format/format.ergo:73:1*/ {
-				/*line syntax/access.ergo#ergo-inline-format/format.ergo@73.2>format/printer.ergo@57.9:91:49*/ p0_inl2 := p0_inl1.cmts
-				/*line format/format.ergo:73:1*/ {
-					/*line syntax/comments.ergo#ergo-inline-format/format.ergo@73.2>format/printer.ergo@57.9>syntax/access.ergo@91.36:30:49*/ p0_inl3 := p0_inl2.ids
-					/*line syntax/comments.ergo#ergo-inline-format/format.ergo@73.2>format/printer.ergo@57.9>syntax/access.ergo@91.36:30:35*/ st2 = int(p0_inl3.n)
-					/*line syntax/comments.ergo#ergo-inline-format/format.ergo@73.2>format/printer.ergo@57.9>syntax/access.ergo@91.36:30:35*/ goto inl1
+	/*line format/format.ergo:72:1*/ p := compiler_sformat__Printer{P: parsed, Src: src, EOF: 0, Lines: compiler_ssyntax__LinesOf(src), ALine: 0, ALo: 0, AHi: 0, BLine: 0, BLo: 0, BHi: 0, Ci: 0, Nc: 0, NextComment: 0, L: compiler_sformat__NewLayoutFor(len(src)), LastEnd: (-1), LastTok: (-1), LastEndLine: 0, LastTokLine: 0, Walked: []uint8{}, ForceStack: []uint32{}, Walks: 0, ListIndented: false, D: compiler_sformat__Doc{Src: "", Ascii: true, E: []uint64{}, Texts: []string{",", "| "}, Pos: uint32(0), GS: []uint8{}, GW: []uint32{}, GE: []uint32{}, Stack: []uint32{}, Depth: 0, Out: (-1), Shift: 0, SpaceAfter: false}, Blank: (-1)}
+	/*line format/format.ergo:98:1*/ {
+		/*line format/format.ergo:98:1*/ p0_inl0 := &p
+		/*line format/printer.ergo#ergo-inline-format/format.ergo@98.2:56:1*/ p0_inl0.EOF = p0_inl0.P.TokPos(p0_inl0.P.Tree.FileOf(p0_inl0.P.Tree.Root()).EOF)
+		/*line format/printer.ergo#ergo-inline-format/format.ergo@98.2:57:1*/ var st2 int
+		/*line format/format.ergo:98:1*/ {
+			/*line format/printer.ergo#ergo-inline-format/format.ergo@98.2:57:31*/ p0_inl1 := p0_inl0.P
+			/*line format/format.ergo:98:1*/ {
+				/*line syntax/access.ergo#ergo-inline-format/format.ergo@98.2>format/printer.ergo@57.9:91:49*/ p0_inl2 := p0_inl1.cmts
+				/*line format/format.ergo:98:1*/ {
+					/*line syntax/comments.ergo#ergo-inline-format/format.ergo@98.2>format/printer.ergo@57.9>syntax/access.ergo@91.36:30:49*/ p0_inl3 := p0_inl2.ids
+					/*line syntax/comments.ergo#ergo-inline-format/format.ergo@98.2>format/printer.ergo@57.9>syntax/access.ergo@91.36:30:35*/ st2 = int(p0_inl3.n)
+					/*line syntax/comments.ergo#ergo-inline-format/format.ergo@98.2>format/printer.ergo@57.9>syntax/access.ergo@91.36:30:35*/ goto inl1
 				}
 			}
 		}
-		/*line format/format.ergo:73:1*/ inl1:
-		/*line format/format.ergo:73:1*/ {
+		/*line format/format.ergo:98:1*/ inl1:
+		/*line format/format.ergo:98:1*/ {
 		}
-		/*line format/printer.ergo#ergo-inline-format/format.ergo@73.2:57:1*/ p0_inl0.Nc = st2
-		/*line format/printer.ergo#ergo-inline-format/format.ergo@73.2:58:17*/ var if1_inl0 int
-		/*line format/format.ergo:73:1*/ if p0_inl0.Nc > 0 {
-			/*line format/format.ergo:73:1*/ {
-				/*line format/printer.ergo#ergo-inline-format/format.ergo@73.2:58:55*/ p0_inl4 := p0_inl0.P
-				/*line format/printer.ergo#ergo-inline-format/format.ergo@73.2:58:58*/ p1_inl4 := 0
-				/*line syntax/access.ergo#ergo-inline-format/format.ergo@73.2>format/printer.ergo@58.32:94:43*/ if1_inl0 = int(dense__ColOfMono_i2843391274(p0_inl4.cmts.start, p0_inl4.cmts.CommentAt(p1_inl4)))
+		/*line format/printer.ergo#ergo-inline-format/format.ergo@98.2:57:1*/ p0_inl0.Nc = st2
+		/*line format/printer.ergo#ergo-inline-format/format.ergo@98.2:58:17*/ var if1_inl0 int
+		/*line format/format.ergo:98:1*/ if p0_inl0.Nc > 0 {
+			/*line format/format.ergo:98:1*/ {
+				/*line format/printer.ergo#ergo-inline-format/format.ergo@98.2:58:55*/ p0_inl4 := p0_inl0.P
+				/*line format/printer.ergo#ergo-inline-format/format.ergo@98.2:58:58*/ p1_inl4 := 0
+				/*line syntax/access.ergo#ergo-inline-format/format.ergo@98.2>format/printer.ergo@58.32:94:43*/ if1_inl0 = int(dense__ColOfMono_i2843391274(p0_inl4.cmts.start, p0_inl4.cmts.CommentAt(p1_inl4)))
 			}
 		} else {
-			/*line format/printer.ergo#ergo-inline-format/format.ergo@73.2:58:70*/ if1_inl0 = p0_inl0.EOF + 2
+			/*line format/printer.ergo#ergo-inline-format/format.ergo@98.2:58:70*/ if1_inl0 = p0_inl0.EOF + 2
 		}
-		/*line format/printer.ergo#ergo-inline-format/format.ergo@73.2:58:1*/ p0_inl0.NextComment = if1_inl0
+		/*line format/printer.ergo#ergo-inline-format/format.ergo@98.2:58:1*/ p0_inl0.NextComment = if1_inl0
 	}
-	/*line format/format.ergo:74:1*/ (&p).printFile()
-	/*line format/format.ergo:75:13*/ var r compiler_sformat__Rendered
-	/*line format/format.ergo:75:13*/ var err error
-	/*line format/format.ergo:75:13*/ {
-		/*line format/format.ergo:75:13*/ p0_inl5 := &p
-		/*line format/format.ergo:75:13*/ {
-			/*line format/printer.ergo#ergo-inline-format/format.ergo@75.14:279:23*/ p1_inl6 := p0_inl5.EOF + 1
-			/*line format/format.ergo:75:13*/ if p1_inl6 <= p0_inl5.NextComment {
-				/*line format/comments.ergo#ergo-inline-format/format.ergo@75.14>format/printer.ergo@279.2:9:2*/ goto inl6
+	/*line format/format.ergo:99:1*/ (&p).printFile()
+	/*line format/format.ergo:100:13*/ var r compiler_sformat__Rendered
+	/*line format/format.ergo:100:13*/ var err error
+	/*line format/format.ergo:100:13*/ {
+		/*line format/format.ergo:100:13*/ p0_inl5 := &p
+		/*line format/format.ergo:100:13*/ {
+			/*line format/printer.ergo#ergo-inline-format/format.ergo@100.14:279:23*/ p1_inl6 := p0_inl5.EOF + 1
+			/*line format/format.ergo:100:13*/ if p1_inl6 <= p0_inl5.NextComment {
+				/*line format/comments.ergo#ergo-inline-format/format.ergo@100.14>format/printer.ergo@279.2:9:2*/ goto inl6
 			}
-			/*line format/comments.ergo#ergo-inline-format/format.ergo@75.14>format/printer.ergo@279.2:11:1*/ p0_inl5.flushCommentsSlow(p1_inl6)
+			/*line format/comments.ergo#ergo-inline-format/format.ergo@100.14>format/printer.ergo@279.2:11:1*/ p0_inl5.flushCommentsSlow(p1_inl6)
 		}
-		/*line format/format.ergo:75:13*/ inl6:
-		/*line format/format.ergo:75:13*/ {
+		/*line format/format.ergo:100:13*/ inl6:
+		/*line format/format.ergo:100:13*/ {
 		}
-		/*line format/printer.ergo#ergo-inline-format/format.ergo@75.14:280:1*/ tv10, te11 := (&p0_inl5.L).Finish(env, limit)
-		/*line format/printer.ergo#ergo-inline-format/format.ergo@75.14:280:1*/ r = tv10
-		/*line format/printer.ergo#ergo-inline-format/format.ergo@75.14:280:1*/ err = te11
+		/*line format/printer.ergo#ergo-inline-format/format.ergo@100.14:280:1*/ tv10, te11 := (&p0_inl5.L).Finish(env, limit)
+		/*line format/printer.ergo#ergo-inline-format/format.ergo@100.14:280:1*/ r = tv10
+		/*line format/printer.ergo#ergo-inline-format/format.ergo@100.14:280:1*/ err = te11
 	}
-	/*line format/format.ergo:75:13*/ if err != nil {
-		/*line format/format.ergo:75:13*/ return compiler_sformat__Printed{}, err
+	/*line format/format.ergo:100:13*/ if err != nil {
+		/*line format/format.ergo:100:13*/ return compiler_sformat__Printed{}, err
 	}
-	/*line format/format.ergo:76:1*/ return compiler_sformat__Printed{Text: r.Text, Walks: p.Walks}, nil
+	/*line format/format.ergo:101:1*/ return compiler_sformat__Printed{Text: r.Text, Walks: p.Walks}, nil
 }
 
-//line format/format.ergo:44
+//line format/format.ergo:69
 
 //line format/laws.ergo:14:1
 func compiler_sformat__IdempotentHolds(env *ergo__Env, src string) bool {
@@ -58850,24 +58850,24 @@ func compiler_sformat__IdempotentHolds(env *ergo__Env, src string) bool {
 	/*line format/laws.ergo:15:11*/ var err error
 	/*line format/laws.ergo:15:11*/ {
 		/*line format/laws.ergo:15:23*/ p2_inl0 := 0
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12:28:13*/ var r_inl0 compiler_sformat__Printed
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12:28:13*/ var err_inl0 error
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12:29:13*/ var r_inl0 compiler_sformat__Printed
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12:29:13*/ var err_inl0 error
 		/*line format/laws.ergo:15:11*/ {
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12>format/format.ergo@28.14:38:5*/ v_inl1, err_inl1 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, p2_inl0)
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12>format/format.ergo@29.14:39:5*/ v_inl1, err_inl1 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, p2_inl0)
 			/*line format/laws.ergo:15:11*/ if err_inl1 != nil {
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12>format/format.ergo@28.14:38:5*/ err_inl0 = err_inl1
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12>format/format.ergo@28.14:38:5*/ goto inl1
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12>format/format.ergo@29.14:39:5*/ err_inl0 = err_inl1
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12>format/format.ergo@29.14:39:5*/ goto inl1
 			}
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12>format/format.ergo@28.14:38:1*/ r_inl0 = v_inl1
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12>format/format.ergo@29.14:39:1*/ r_inl0 = v_inl1
 		}
 		/*line format/laws.ergo:15:11*/ inl1:
 		/*line format/laws.ergo:15:11*/ {
 		}
 		/*line format/laws.ergo:15:11*/ if err_inl0 != nil {
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12:28:13*/ err = err_inl0
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12:28:13*/ goto inl0
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12:29:13*/ err = err_inl0
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12:29:13*/ goto inl0
 		}
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12:29:1*/ out = r_inl0.Text
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@15.12:30:1*/ out = r_inl0.Text
 	}
 	/*line format/laws.ergo:15:11*/ inl0:
 	/*line format/laws.ergo:15:11*/ {
@@ -58884,24 +58884,24 @@ func compiler_sformat__IdempotentHolds(env *ergo__Env, src string) bool {
 	/*line format/laws.ergo:19:13*/ var err_1 error
 	/*line format/laws.ergo:19:13*/ {
 		/*line format/laws.ergo:19:25*/ p2_inl2 := 0
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14:28:13*/ var r_inl2 compiler_sformat__Printed
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14:28:13*/ var err_inl2 error
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14:29:13*/ var r_inl2 compiler_sformat__Printed
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14:29:13*/ var err_inl2 error
 		/*line format/laws.ergo:19:13*/ {
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14>format/format.ergo@28.14:38:5*/ v_inl3, err_inl3 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(out), out, p2_inl2)
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14>format/format.ergo@29.14:39:5*/ v_inl3, err_inl3 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(out), out, p2_inl2)
 			/*line format/laws.ergo:19:13*/ if err_inl3 != nil {
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14>format/format.ergo@28.14:38:5*/ err_inl2 = err_inl3
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14>format/format.ergo@28.14:38:5*/ goto inl3
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14>format/format.ergo@29.14:39:5*/ err_inl2 = err_inl3
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14>format/format.ergo@29.14:39:5*/ goto inl3
 			}
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14>format/format.ergo@28.14:38:1*/ r_inl2 = v_inl3
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14>format/format.ergo@29.14:39:1*/ r_inl2 = v_inl3
 		}
 		/*line format/laws.ergo:19:13*/ inl3:
 		/*line format/laws.ergo:19:13*/ {
 		}
 		/*line format/laws.ergo:19:13*/ if err_inl2 != nil {
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14:28:13*/ err_1 = err_inl2
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14:28:13*/ goto inl2
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14:29:13*/ err_1 = err_inl2
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14:29:13*/ goto inl2
 		}
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14:29:1*/ again = r_inl2.Text
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@19.14:30:1*/ again = r_inl2.Text
 	}
 	/*line format/laws.ergo:19:13*/ inl2:
 	/*line format/laws.ergo:19:13*/ {
@@ -58925,24 +58925,24 @@ func compiler_sformat__ShapeHolds(env *ergo__Env, src string) bool {
 	/*line format/laws.ergo:29:11*/ var err error
 	/*line format/laws.ergo:29:11*/ {
 		/*line format/laws.ergo:29:23*/ p2_inl0 := 0
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12:28:13*/ var r_inl0 compiler_sformat__Printed
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12:28:13*/ var err_inl0 error
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12:29:13*/ var r_inl0 compiler_sformat__Printed
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12:29:13*/ var err_inl0 error
 		/*line format/laws.ergo:29:11*/ {
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12>format/format.ergo@28.14:38:5*/ v_inl1, err_inl1 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, p2_inl0)
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12>format/format.ergo@29.14:39:5*/ v_inl1, err_inl1 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, p2_inl0)
 			/*line format/laws.ergo:29:11*/ if err_inl1 != nil {
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12>format/format.ergo@28.14:38:5*/ err_inl0 = err_inl1
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12>format/format.ergo@28.14:38:5*/ goto inl1
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12>format/format.ergo@29.14:39:5*/ err_inl0 = err_inl1
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12>format/format.ergo@29.14:39:5*/ goto inl1
 			}
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12>format/format.ergo@28.14:38:1*/ r_inl0 = v_inl1
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12>format/format.ergo@29.14:39:1*/ r_inl0 = v_inl1
 		}
 		/*line format/laws.ergo:29:11*/ inl1:
 		/*line format/laws.ergo:29:11*/ {
 		}
 		/*line format/laws.ergo:29:11*/ if err_inl0 != nil {
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12:28:13*/ err = err_inl0
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12:28:13*/ goto inl0
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12:29:13*/ err = err_inl0
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12:29:13*/ goto inl0
 		}
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12:29:1*/ out = r_inl0.Text
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@29.12:30:1*/ out = r_inl0.Text
 	}
 	/*line format/laws.ergo:29:11*/ inl0:
 	/*line format/laws.ergo:29:11*/ {
@@ -58974,24 +58974,24 @@ func compiler_sformat__CommentsHold(env *ergo__Env, src string) bool {
 	/*line format/laws.ergo:41:11*/ var err error
 	/*line format/laws.ergo:41:11*/ {
 		/*line format/laws.ergo:41:23*/ p2_inl0 := 0
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12:28:13*/ var r_inl0 compiler_sformat__Printed
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12:28:13*/ var err_inl0 error
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12:29:13*/ var r_inl0 compiler_sformat__Printed
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12:29:13*/ var err_inl0 error
 		/*line format/laws.ergo:41:11*/ {
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12>format/format.ergo@28.14:38:5*/ v_inl1, err_inl1 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, p2_inl0)
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12>format/format.ergo@29.14:39:5*/ v_inl1, err_inl1 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, p2_inl0)
 			/*line format/laws.ergo:41:11*/ if err_inl1 != nil {
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12>format/format.ergo@28.14:38:5*/ err_inl0 = err_inl1
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12>format/format.ergo@28.14:38:5*/ goto inl1
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12>format/format.ergo@29.14:39:5*/ err_inl0 = err_inl1
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12>format/format.ergo@29.14:39:5*/ goto inl1
 			}
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12>format/format.ergo@28.14:38:1*/ r_inl0 = v_inl1
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12>format/format.ergo@29.14:39:1*/ r_inl0 = v_inl1
 		}
 		/*line format/laws.ergo:41:11*/ inl1:
 		/*line format/laws.ergo:41:11*/ {
 		}
 		/*line format/laws.ergo:41:11*/ if err_inl0 != nil {
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12:28:13*/ err = err_inl0
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12:28:13*/ goto inl0
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12:29:13*/ err = err_inl0
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12:29:13*/ goto inl0
 		}
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12:29:1*/ out = r_inl0.Text
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@41.12:30:1*/ out = r_inl0.Text
 	}
 	/*line format/laws.ergo:41:11*/ inl0:
 	/*line format/laws.ergo:41:11*/ {
@@ -59016,24 +59016,24 @@ func compiler_sformat__BoundHolds(env *ergo__Env, src string) bool {
 	/*line format/laws.ergo:52:11*/ var err error
 	/*line format/laws.ergo:52:11*/ {
 		/*line format/laws.ergo:52:23*/ p2_inl0 := 0
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12:28:13*/ var r_inl0 compiler_sformat__Printed
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12:28:13*/ var err_inl0 error
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12:29:13*/ var r_inl0 compiler_sformat__Printed
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12:29:13*/ var err_inl0 error
 		/*line format/laws.ergo:52:11*/ {
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12>format/format.ergo@28.14:38:5*/ v_inl1, err_inl1 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, p2_inl0)
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12>format/format.ergo@29.14:39:5*/ v_inl1, err_inl1 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, p2_inl0)
 			/*line format/laws.ergo:52:11*/ if err_inl1 != nil {
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12>format/format.ergo@28.14:38:5*/ err_inl0 = err_inl1
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12>format/format.ergo@28.14:38:5*/ goto inl1
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12>format/format.ergo@29.14:39:5*/ err_inl0 = err_inl1
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12>format/format.ergo@29.14:39:5*/ goto inl1
 			}
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12>format/format.ergo@28.14:38:1*/ r_inl0 = v_inl1
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12>format/format.ergo@29.14:39:1*/ r_inl0 = v_inl1
 		}
 		/*line format/laws.ergo:52:11*/ inl1:
 		/*line format/laws.ergo:52:11*/ {
 		}
 		/*line format/laws.ergo:52:11*/ if err_inl0 != nil {
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12:28:13*/ err = err_inl0
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12:28:13*/ goto inl0
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12:29:13*/ err = err_inl0
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12:29:13*/ goto inl0
 		}
-		/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12:29:1*/ out = r_inl0.Text
+		/*line format/format.ergo#ergo-inline-format/laws.ergo@52.12:30:1*/ out = r_inl0.Text
 	}
 	/*line format/laws.ergo:52:11*/ inl0:
 	/*line format/laws.ergo:52:11*/ {
@@ -59051,24 +59051,24 @@ func compiler_sformat__BoundHolds(env *ergo__Env, src string) bool {
 		/*line format/laws.ergo:58:12*/ var got string
 		/*line format/laws.ergo:58:12*/ var err_1 error
 		/*line format/laws.ergo:58:12*/ {
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13:28:13*/ var r_inl2 compiler_sformat__Printed
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13:28:13*/ var err_inl2 error
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13:29:13*/ var r_inl2 compiler_sformat__Printed
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13:29:13*/ var err_inl2 error
 			/*line format/laws.ergo:58:12*/ {
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13>format/format.ergo@28.14:38:5*/ v_inl3, err_inl3 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, limit)
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13>format/format.ergo@29.14:39:5*/ v_inl3, err_inl3 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, limit)
 				/*line format/laws.ergo:58:12*/ if err_inl3 != nil {
-					/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13>format/format.ergo@28.14:38:5*/ err_inl2 = err_inl3
-					/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13>format/format.ergo@28.14:38:5*/ goto inl3
+					/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13>format/format.ergo@29.14:39:5*/ err_inl2 = err_inl3
+					/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13>format/format.ergo@29.14:39:5*/ goto inl3
 				}
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13>format/format.ergo@28.14:38:1*/ r_inl2 = v_inl3
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13>format/format.ergo@29.14:39:1*/ r_inl2 = v_inl3
 			}
 			/*line format/laws.ergo:58:12*/ inl3:
 			/*line format/laws.ergo:58:12*/ {
 			}
 			/*line format/laws.ergo:58:12*/ if err_inl2 != nil {
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13:28:13*/ err_1 = err_inl2
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13:28:13*/ goto inl2
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13:29:13*/ err_1 = err_inl2
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13:29:13*/ goto inl2
 			}
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13:29:1*/ got = r_inl2.Text
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@58.13:30:1*/ got = r_inl2.Text
 		}
 		/*line format/laws.ergo:58:12*/ inl2:
 		/*line format/laws.ergo:58:12*/ {
@@ -59090,24 +59090,24 @@ func compiler_sformat__BoundHolds(env *ergo__Env, src string) bool {
 		/*line format/laws.ergo:68:10*/ var err_2 error
 		/*line format/laws.ergo:68:10*/ {
 			/*line format/laws.ergo:68:26*/ p2_inl4 := size - 1
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11:28:13*/ var r_inl4 compiler_sformat__Printed
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11:28:13*/ var err_inl4 error
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11:29:13*/ var r_inl4 compiler_sformat__Printed
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11:29:13*/ var err_inl4 error
 			/*line format/laws.ergo:68:10*/ {
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11>format/format.ergo@28.14:38:5*/ v_inl5, err_inl5 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, p2_inl4)
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11>format/format.ergo@29.14:39:5*/ v_inl5, err_inl5 := compiler_sformat__PrintParsed(env, compiler_ssyntax__Parse(src), src, p2_inl4)
 				/*line format/laws.ergo:68:10*/ if err_inl5 != nil {
-					/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11>format/format.ergo@28.14:38:5*/ err_inl4 = err_inl5
-					/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11>format/format.ergo@28.14:38:5*/ goto inl5
+					/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11>format/format.ergo@29.14:39:5*/ err_inl4 = err_inl5
+					/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11>format/format.ergo@29.14:39:5*/ goto inl5
 				}
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11>format/format.ergo@28.14:38:1*/ r_inl4 = v_inl5
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11>format/format.ergo@29.14:39:1*/ r_inl4 = v_inl5
 			}
 			/*line format/laws.ergo:68:10*/ inl5:
 			/*line format/laws.ergo:68:10*/ {
 			}
 			/*line format/laws.ergo:68:10*/ if err_inl4 != nil {
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11:28:13*/ err_2 = err_inl4
-				/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11:28:13*/ goto inl4
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11:29:13*/ err_2 = err_inl4
+				/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11:29:13*/ goto inl4
 			}
-			/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11:29:1*/ v_2 = r_inl4.Text
+			/*line format/format.ergo#ergo-inline-format/laws.ergo@68.11:30:1*/ v_2 = r_inl4.Text
 		}
 		/*line format/laws.ergo:68:10*/ inl4:
 		/*line format/laws.ergo:68:10*/ {
@@ -282267,22 +282267,22 @@ func buildConfigFlat(env *ergo__Env, configJSON string, presets []string, glossa
 
 //line api/lint.ergo:21
 
-//line format/format.ergo:160:1
+//line format/format.ergo:185:1
 func compiler_sformat__StepsFlat(env *ergo__Env, commands []compiler_sformat__Command, limit int, out *ergoFlat[compiler_sformat__Rendered, compiler_sformat__OutputLimit]) bool {
-	/*line format/format.ergo:161:1*/ l := compiler_sformat__Layout{Buf: strings__Builder{buf: []uint8{}}, CellA: []uint32{}, CellB: []uint32{}, LineIndent: []uint32{}, LineFirst: []uint32{}, LineN: []uint32{}, MaxCells: 0, Pend: 0, Open: 0, Trail: 0, Solid: uint8(0), CellsTail: uint8(0), CellTail: uint8(0), Started: false, Indent: 0, PendingNL: 0, PendingSpace: false, NoBlank: false}
-	/*line format/format.ergo:162:1*/ for _, c := range commands {
-		/*line format/format.ergo:163:2*/ (&l).step(c)
+	/*line format/format.ergo:186:1*/ l := compiler_sformat__Layout{Buf: strings__Builder{buf: []uint8{}}, CellA: []uint32{}, CellB: []uint32{}, LineIndent: []uint32{}, LineFirst: []uint32{}, LineN: []uint32{}, MaxCells: 0, Pend: 0, Open: 0, Trail: 0, Solid: uint8(0), CellsTail: uint8(0), CellTail: uint8(0), Started: false, Indent: 0, PendingNL: 0, PendingSpace: false, NoBlank: false}
+	/*line format/format.ergo:187:1*/ for _, c := range commands {
+		/*line format/format.ergo:188:2*/ (&l).step(c)
 	}
-	/*line format/format.ergo:165:1*/ v, err := (&l).Finish(env, limit)
-	/*line format/format.ergo:165:1*/ if err != nil {
-		/*line format/format.ergo:165:1*/ out.Err = err.(compiler_sformat__OutputLimit)
-		/*line format/format.ergo:165:1*/ return true
+	/*line format/format.ergo:190:1*/ v, err := (&l).Finish(env, limit)
+	/*line format/format.ergo:190:1*/ if err != nil {
+		/*line format/format.ergo:190:1*/ out.Err = err.(compiler_sformat__OutputLimit)
+		/*line format/format.ergo:190:1*/ return true
 	}
-	/*line format/format.ergo:165:1*/ out.Val = v
-	/*line format/format.ergo:165:1*/ return false
+	/*line format/format.ergo:190:1*/ out.Val = v
+	/*line format/format.ergo:190:1*/ return false
 }
 
-//line format/format.ergo:161
+//line format/format.ergo:186
 
 //line lint/config.ergo:361:1
 func compiler_slint__ParseConfigFlat(env *ergo__Env, data string, out *ergoFlat[compiler_slint__Config, compiler_slint__BadConfig]) bool {
