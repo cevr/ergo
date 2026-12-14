@@ -632,6 +632,18 @@
       "killers": [
         "compiler/hygiene:law:DocsListNamesEveryDocOnce"
       ]
+    },
+    {
+      "name": "hygiene-moved-paths-changed-hash-ignored",
+      "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/moved_paths.ergo",
+      "decl": "MovedPathFindings",
+      "from": "\t\tif present && head != l.Tree {",
+      "to": "\t\tif false && present && head != l.Tree {",
+      "rule": "A moved path whose tree at HEAD differs from the recorded tree must be reported: ignoring the changed hash lets a lane edit a frozen path, and the change is lost when it moves to its own repository.",
+      "killers": [
+        "compiler/hygiene:law:MovedPathsAreFrozenLaw"
+      ]
     }
   ]
 }
