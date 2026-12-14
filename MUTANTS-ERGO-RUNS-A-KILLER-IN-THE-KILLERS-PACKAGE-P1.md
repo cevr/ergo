@@ -1,0 +1,53 @@
+Goal of the whole effort (owner, verbatim): "Yeah, I should say to restate our goal, we want to match go as the floor and then lower the floor wherever possible, without incorrectly changing semantics. If we can correctly change semantics, I mean, like introduce a better way, that's fine, but that's the goal. So Go acts as the initial oracle, and then we can move past it if possible"
+
+# MUTANTS-ERGO-RUNS-A-KILLER-IN-THE-KILLERS-PACKAGE-P1 (branch ember/mutants-ergo-runs-a-killer-in-the-killers-package-p1, base fd4436d4da807030173ef271bb5f6f3d5dd864ed = origin main 539, landed 2026-12-14T17:08Z)
+
+## Why
+compiler/mutants/plan.ergo resolves a named killer's package relative to the mutated module root and rejects outside-module killers. `compiler/cmd/ergo/mutants_cmd.ergo:110-125` ignores the package prefix `PKG:` of a killer (`PKG:law:NAME` or `PKG:NAME`) and always passes `"."`, so a cross-package killer inside the same module never runs in `PKG` and an outside-module killer (`internal/...`, `cmd/...`, `runtime/...`) is not rejected. Add `ResolveKillerInModule(moduleDirRel string, killer string) (string, string, bool)` in `compiler/mutants/plan.ergo` returning `(pkgArg, filterRegex, inModule)`: `pkgArg` is `"."` when `PKG` equals `moduleDirRel`, `"./" + rel` when `PKG` is a subpackage under `moduleDirRel`, and `inModule = false` when `PKG` is outside `moduleDirRel` (or `make:...`). Proved by `law ResolveKillerInModuleMapsSameSiblingAndOutsidePackages` and mutant `mutants-plan-killer-outside-module-accepted`.
+
+Class: R4 tool twin (mutants), part 1 of 2: pure killer-package resolution relative to the module root in compiler/mutants/plan.ergo
+
+## Done (the law)
+From the repository root, this line exits 0 (it was written for the Linux host; the memory scope and the timeout wrapper are removed here; a scratch path under /tmp may be any scratch directory of yours):
+```
+{ git grep -q -E -e "^[[:space:]]*(law|test) ResolveKillerInModuleMapsSameSiblingAndOutsidePackages([^A-Za-z0-9_]|\$)" -- compiler/mutants || { echo "missing law or test ResolveKillerInModuleMapsSameSiblingAndOutsidePackages in compiler/mutants"; exit 1; }; } && d=$(mktemp -d /tmp/w1214g-done.XXXXXX) && { sh -c 'CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && cd compiler && ../bin/ergo test --fresh -k "(^|[.])(ResolveKillerInModuleMapsSameSiblingAndOutsidePackages)\$" ./mutants' > "$d/log" 2>&1; rc=0; grep -Eq "^ok (law |test )?([A-Za-z0-9_]+[.])*ResolveKillerInModuleMapsSameSiblingAndOutsidePackages([[:space:]]|\$)" "$d/log" || { echo "not ok in compiler/mutants: ResolveKillerInModuleMapsSameSiblingAndOutsidePackages"; rc=1; }; grep -a -E '^(FAIL|panic)' "$d/log" | cut -c1-200; grep -a -q -E '^(FAIL|panic)' "$d/log" && rc=1; rm -rf "$d"; [ $rc -eq 0 ]; }
+```
+Red at the base: RAN by the root at main 539 (fd4436d4da) up to its first build step: exit 1, last line "missing law or test ResolveKillerInModuleMapsSameSiblingAndOutsidePackages in compiler/mutants". The planner read: NOT RUN (planner G ran nothing). READ at 2838bfa264: git grep ResolveKillerInModule compiler/mutants finds no declaration. Run it at the base first and quote its exit code and last line. If it is already green at the base, stop and say so.
+
+## Method
+1. Read compiler/mutants/plan.ergo:40-180 and compiler/cmd/ergo/mutants_cmd.ergo:108-126.
+2. In `compiler/mutants/plan.ergo`, implement `ResolveKillerInModule(moduleDirRel string, killer string) (string, string, bool)`: parse `killer` (`PKG:law:NAME` or `PKG:NAME`; reject `make:` or malformed strings with `inModule = false`); compute `filterRegex = "^" + name + "$"`; normalize slash paths (`moduleDirRel` `""` or `"."` for repo-root module vs `"compiler"`, `"std"`, `"modules/work"`); when `pkg == moduleDirRel`, return `(".", filterRegex, true)`; when `moduleDirRel == ""` or `strings.HasPrefix(pkg, moduleDirRel + "/")`, return `("./" + subRel, filterRegex, true)`; otherwise (e.g. `internal/selfhostcheck` when `moduleDirRel == "compiler"`, or sibling prefix collision `compiler2/foo` vs `compiler`) return `("", filterRegex, false)`.
+3. Add drawn-input `law ResolveKillerInModuleMapsSameSiblingAndOutsidePackages(modIdx uint8, subIdx uint8, isLaw bool)` testing root, sibling, nested, prefix-collision (`compiler` vs `compilerx`), and outside-module killers. Add mutant `mutants-plan-killer-outside-module-accepted` (e.g. `strings.HasPrefix(pkg, moduleDirRel)` without `"/"`) in `compiler/mutants/testdata/mutants.json`. Run `ergo fmt`.
+
+## Read first
+compiler/mutants/plan.ergo:1-200; compiler/cmd/ergo/mutants_cmd.ergo:103-126.; AGENTS.md "Tests".
+
+## Ask
+Decide alone.
+
+## From the root
+Known reds at this base (main 539), not yours; none is in your lines below, and if you meet one say "same at the base" and go on: (1) go test ./internal/stage0/stdlib fails TestStdOperationTypesHaveLaws on supervise.maskGate (its fix is accepted on the Linux host and lands with 540); (2) TestCompilerCheckAgrees of internal/selfhostcheck (a known-reds row); (3) TestNb2FbSharesItsPackage on fromcheck.countPkgUnique (its fix runs on the Linux host). `go run ./scripts/residue`, TestStdExternCallersHoldAuthority, TestStdGoShareOnlyFalls and TestRepoLayoutIsClean exit 0 at this base (the Mac root's run of 18:1xZ). "ergo lint A B" exits 2 for two paths: lint one path at a time. SHARED LEDGER: compiler/mutants/testdata/mutants.json is edited by other units that run beside yours. Change only your own rows; add a new row at the END of the array; never reformat or reorder the file. The root merges the ledgers at intake. This unit was planned at the Linux host's trial tip 2838bfa264 and screened at main 539: if a file or line the brief names is not as it says at your base, say which and go by the file.
+
+## Writable
+compiler/mutants/plan.ergo, compiler/mutants/testdata/mutants.json. Nothing else.
+
+## Also green before you hand back (quote each exit code; a line that needs a tool this Mac lacks: quote the exact error and go on, the root runs every line on Linux)
+1. `sh -c 'CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && cd compiler && ../bin/ergo lint ./mutants && ../bin/ergo fmt --check ./mutants'`
+2. `sh -c 'CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && cd compiler && ../bin/ergo test --fresh -j 2 ./mutants'`
+3. `go run ./scripts/mutants -check-apply compiler/mutants`
+4. `m=$(mktemp /tmp/w1214g-mut.XXXXXX) && go run ./scripts/mutants -fresh -workers 2 -run '^mutants-plan-killer-outside-module-accepted$' compiler/mutants > "$m" 2>&1; grep -E '^mutants: ([1-9][0-9]*) judged: \1 killed$' "$m"; rc=$?; [ $rc -eq 0 ] || { grep -a -E '^(mutants:|SURVIVED|FAIL)' "$m" | cut -c1-200; echo 'a mutant of ^mutants-plan-killer-outside-module-accepted$ survives'; }; rm -f "$m"; [ $rc -eq 0 ]`
+5. `go run ./scripts/residue`
+
+## Rules of this repository (they hold on any host)
+- Read AGENTS.md "Tests" before you write a test: before you add a test, name the mutant it kills that no existing law, property or test kills, and put that row in the package's ledger (testdata/mutants.json; copy the shape of a neighbouring row; a row of an .ergo file has its from and to written as `bin/ergo fmt` prints them). Prefer a law, then a seeded property. No fixed waits, no wall-clock bounds, no pinned counts of generated data.
+- gofmt on every Go file you touch; `bin/ergo fmt` on every .ergo file you touch; a package's ergo.cases is a committed record (commit the lines a green run writes, restore the lines a red run wrote). `go run ./scripts/residue` AFTER your commits: exit 0, no output. Never edit a generated file or anything under internal/linked by hand; this unit changes a compiler or std input, so run `go run ./scripts/linked` after your last source commit and commit what it rewrites as its own commit.
+- Conventional Commits. Commit in your workspace; never push, never merge, never touch main.
+- Scope never grows: a second cause you meet is a line in your hand-back, not a fix. A hand-back with N of M done and an exact Left list is a result; do not hold finished work back for unfinished work.
+- This unit was planned for a stronger model. ASK when the brief and the files do not settle a design question: your question reaches the root that wrote this brief (a minute or two each way); go on meanwhile with what does not depend on the answer. Do not ask what a file answers.
+- Write nothing outside the writable paths.
+- Screen this unit passed (keep to it): tmp/orchestrate/wf10/roadmap/ROADMAP.md (owner, 2026-12-11: get off to the native backend); W1214G brief (owner, 2026-12-14: "What can we do to increase our sub-agents? I want hydrogen. I want Ember on the MacBook. I want more. Maybe even in the byte-Christian exekbox, put as many Ember as we can on that as well."); rules of 2026-12-11 (no new .go under internal/stage0*, internal/residue, runtime/v1 or runtime/rt; a Go-free twin deletes its Go counterpart or names the caller that blocks it); AGENTS.md Tests (name the mutant each new law or test catches that nothing kills today; prefer a law, then a seeded property; no fixed waits, no wall-clock bounds, no pinned counts)
+
+## Hand back (as your last message, plain text)
+The head commit; the Done line's exit code at the base and at your head, each with its last output line; each "also green" line with its exit code; each new ledger row (name, from, to, its killer, its fresh run); what you assumed; Left (exact) if anything is; and three lines of prior art (how Gleam, ReScript and Elixir's tools handle the same problem).
+
+Finish the whole list; be economical.
