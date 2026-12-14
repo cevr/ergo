@@ -62,9 +62,9 @@ type baseBroken { Why string }
 
 type baseLane = baseUnmade | baseReady | baseBroken
 
-// session is one batch's run: its plan, its providers, the workspace of
-// the merged tree, the base workspace once made, and the lines so far.
-type session { p Plan, git queue.Git, lanes queue.Lanes, runner queue.BoundedRunner, read func(path string) string, dir string, base sync.Ref[baseLane], lines sync.Ref[[]string] }
+// session is one batch's run: its plan, its read, the workspace of the
+// merged tree, the base workspace once made, and the lines so far.
+type session { p Plan, read func(path string) string, dir string, base sync.Ref[baseLane], lines sync.Ref[[]string] }
 
 func say(s session, line string) { s.lines.Set(s.lines.Get().Append(line)) }
 
@@ -78,8 +78,8 @@ func green(r Ran) bool { r.Status == 0 && !r.TimedOut }
 
 // runIn runs argv in dir with its log at log; a run that cannot start is
 // status 127 with an empty log (an unnamed red).
-func runIn(s session, dir string, argv []string, log string) Ran {
-	let r = s.runner.Run(dir, argv, queue.Bounds{..s.p.Bounds, LogPath: log}) catch {
+func runIn(s session, dir string, argv []string, log string) Ran needs queue.BoundedRunner {
+	let r = queue.BoundedRunner.Run(dir, argv, queue.Bounds{..s.p.Bounds, LogPath: log}) catch {
 	case queue.GitFailed:
 		return Ran{Status: 127, TimedOut: false, Log: ""}
 	}
@@ -95,20 +95,20 @@ func runIn(s session, dir string, argv []string, log string) Ran {
 // known at the base, and reddens or holds nothing, only when every name
 // fails there too. A head is RED on a red line of its own, HELD when only
 // a shared step is red, else GREEN.
-func Verify(p Plan, git queue.Git, lanes queue.Lanes, runner queue.BoundedRunner, read own func(path string) string) Report fails NotRun {
+func Verify(p Plan, read own func(path string) string) Report fails NotRun needs queue.Git | queue.Lanes | queue.BoundedRunner {
 	let lane = "acc-" + p.Name
-	let dir = lanes.Create(lane, p.Base) catch {
+	let dir = queue.Lanes.Create(lane, p.Base) catch {
 	case queue.GitFailed as f:
 		return NotRun{Reason: "no lane \(lane): \(f.Reason)"}
 	}
-	let at = git.Head(lane) catch {
+	let at = queue.Git.Head(lane) catch {
 	case queue.GitFailed as f:
 		return NotRun{Reason: "lane \(lane) has no HEAD: \(f.Reason)"}
 	}
 	if at != p.Base {
 		return NotRun{Reason: "lane \(lane) is at \(short(at)), not the base \(short(p.Base))"}
 	}
-	let s = session{p: p, git: git, lanes: lanes, runner: runner, read: read, dir: dir, base: sync.NewRef[baseLane](baseUnmade), lines: sync.NewRef([]string{})}
+	let s = session{p: p, read: read, dir: dir, base: sync.NewRef[baseLane](baseUnmade), lines: sync.NewRef([]string{})}
 	let mut merged = []Head{}
 	let mut left = []LeftOut{}
 	for h in p.Heads {
@@ -124,7 +124,7 @@ func Verify(p Plan, git queue.Git, lanes queue.Lanes, runner queue.BoundedRunner
 	if merged.Len() == 0 {
 		return NotRun{Reason: "no head merged"}
 	}
-	let m = git.Head(lane) catch {
+	let m = queue.Git.Head(lane) catch {
 	case queue.GitFailed as f:
 		return NotRun{Reason: "lane \(lane) has no HEAD after the merges: \(f.Reason)"}
 	}
@@ -199,11 +199,11 @@ func redden(reds Map[string, []string], unit string, step string) Map[string, []
 
 // mergeOne merges a head into the batch's workspace: "" when it merged,
 // else why it is left out.
-func mergeOne(s session, lane string, h Head) string {
+func mergeOne(s session, lane string, h Head) string needs queue.Git {
 	if s.p.Units.Get(h.Unit) == option.None {
 		return "no done.cmd in its unit folder"
 	}
-	s.git.MergeHead(lane, h.Commit) catch {
+	queue.Git.MergeHead(lane, h.Commit) catch {
 	case queue.GitFailed as f:
 		return "merge conflict: " + f.Reason
 	case queue.DirtyWorkspace as d:
@@ -217,7 +217,7 @@ func mergeOne(s session, lane string, h Head) string {
 // shared runs the shared steps and the native fixpoint: whether one is
 // red with a cause the base does not explain, the rows the ledger steps
 // judged fresh, and whether a residue step passed.
-func shared(s session, merged string) (bool, []string, bool) {
+func shared(s session, merged string) (bool, []string, bool) needs queue.Git | queue.Lanes | queue.BoundedRunner {
 	let mut bad = false
 	let mut judged = []string{}
 	let mut residueGreen = false
@@ -235,7 +235,7 @@ func shared(s session, merged string) (bool, []string, bool) {
 		}
 	}
 	if s.p.Fixpoint.Len() > 0 {
-		match NeedsFixpoint(s.git, s.p.Repo, s.p.Base, merged) {
+		match needsFixpoint(s.p.Repo, s.p.Base, merged) {
 		case FixpointNeeded as n:
 			let r = runIn(s, s.dir, s.p.Fixpoint, s.p.Logs+"/nb2fixpoint.log")
 			say(s, "native fixpoint exit \(r.Status) (\(n.Why))")
@@ -247,10 +247,45 @@ func shared(s session, merged string) (bool, []string, bool) {
 	(bad, judged, residueGreen)
 }
 
+// needsFixpoint is NeedsFixpoint under the git capability: a batch's
+// session holds no capability as a value, so the fixpoint's diff and file
+// reads go through the queue.Git in force (needs-fixpoint.sh:8-13).
+func needsFixpoint(repo string, base string, head string) Fixpoint needs queue.Git {
+	let changed = queue.Git.DiffNames(repo, base, head) catch {
+	case queue.GitFailed as f:
+		return FixpointNeeded{Why: "git could not diff \(base) and \(head) (\(f.Reason)): run on doubt"}
+	}
+	for p in changed {
+		if strings.HasPrefix(p, "compiler/cmd/ergo-nb2/") {
+			return FixpointNeeded{Why: "compiler/cmd/ergo-nb2 changed: " + p}
+		}
+	}
+	for p in changed {
+		if !strings.HasPrefix(p, "compiler/nb2/") {
+			continue
+		}
+		let now = queue.Git.ShowFile(repo, head, p) catch {
+		case queue.GitFailed:
+			continue
+		}
+		let was = queue.Git.ShowFile(repo, base, p) catch {
+		case queue.GitFailed:
+			""
+		}
+		let before = imports(was)
+		for i in imports(now) {
+			if !slices.Contains(before, i) {
+				return FixpointNeeded{Why: "an import added under compiler/nb2: \(p): \(i)"}
+			}
+		}
+	}
+	FixpointNotNeeded
+}
+
 // accepts runs every distinct accept line of the merged heads once, and
 // reddens each owner of a red line the base does not explain
 // (batch-acceptC.sh).
-func accepts(s session, merged []Head, judged []string, residueGreen bool, reds Map[string, []string]) Map[string, []string] {
+func accepts(s session, merged []Head, judged []string, residueGreen bool, reds Map[string, []string]) Map[string, []string] needs queue.Git | queue.Lanes | queue.BoundedRunner {
 	let mut owned = []Owned{}
 	for h in merged {
 		for line in unitOf(s.p, h.Unit).Accept {
@@ -313,7 +348,7 @@ func packageOf(module string, line string) string {
 // run at the base; one that names failures runs argv again in the base
 // workspace (made on first use) and is known at the base only when every
 // name fails there too.
-func judgeRed(s session, label string, kind LogKind, r Ran, argv []string, pkg string, baseLog string) queue.StepVerdict {
+func judgeRed(s session, label string, kind LogKind, r Ran, argv []string, pkg string, baseLog string) queue.StepVerdict needs queue.Git | queue.Lanes | queue.BoundedRunner {
 	let named = HeadLogOf(r.Log, r.TimedOut) == queue.LogTestFailures && Names(kind, r.Log).Len() > 0
 	let base = if named { atBase(s, argv, baseLog) } else { option.None }
 	let j = Judge(kind, r.Log, r.TimedOut, base, pkg)
@@ -323,7 +358,7 @@ func judgeRed(s session, label string, kind LogKind, r Ran, argv []string, pkg s
 
 // atBase is argv's log in the base workspace, None when that workspace
 // cannot be made at the base or its tool does not build (base-lane.sh).
-func atBase(s session, argv []string, log string) option.Option[string] {
+func atBase(s session, argv []string, log string) option.Option[string] needs queue.Git | queue.Lanes | queue.BoundedRunner {
 	let dir = match s.base.Get() {
 	case baseReady as b:
 		b.Dir
@@ -346,13 +381,13 @@ func atBase(s session, argv []string, log string) option.Option[string] {
 	option.Some[string]{Value: runIn(s, dir, argv, log).Log}
 }
 
-func makeBase(s session) baseLane {
+func makeBase(s session) baseLane needs queue.Git | queue.Lanes | queue.BoundedRunner {
 	let lane = "acc-\(s.p.Name)-base"
-	let dir = s.lanes.Create(lane, s.p.Base) catch {
+	let dir = queue.Lanes.Create(lane, s.p.Base) catch {
 	case queue.GitFailed as f:
 		return baseBroken{Why: "lane \(lane) cannot be made: \(f.Reason)"}
 	}
-	let at = s.git.Head(lane) catch {
+	let at = queue.Git.Head(lane) catch {
 	case queue.GitFailed as f:
 		return baseBroken{Why: "lane \(lane) has no HEAD: \(f.Reason)"}
 	}
@@ -366,12 +401,12 @@ func makeBase(s session) baseLane {
 }
 
 // removeBase removes the base workspace when it was made and is clean.
-func removeBase(s session) {
+func removeBase(s session) needs queue.Lanes {
 	match s.base.Get() {
 	case baseUnmade:
 	case baseReady | baseBroken:
 		let lane = "acc-\(s.p.Name)-base"
-		let gone = s.lanes.RemoveIfClean(lane) catch {
+		let gone = queue.Lanes.RemoveIfClean(lane) catch {
 		case queue.GitFailed as f:
 			say(s, "BASE LANE KEPT (remove failed: \(f.Reason)): \(lane)")
 			return
@@ -445,9 +480,11 @@ law BatchVerifiesGreenHoldsNewSharedRedAndSubtractsBaseRed(own0 int, own1 int, o
 		Bounds:   queue.Bounds{MemoryMaxBytes: 8589934592, NoSwap: true, Deadline: 1800s, Nice: 19, MaxProcs: 6, Slots: []int{15}, LogPath: ""},
 		Logs:     "logs",
 	}
-	let report = Verify(p, git, lanes, runner, func(path string) string { textOf(runner, path) }) catch {
-	case NotRun:
-		return false
+	let report = with context { queue.Git: git, queue.Lanes: lanes, queue.BoundedRunner: runner } {
+		Verify(p, func(path string) string { textOf(runner, path) }) catch {
+		case NotRun:
+			return false
+		}
 	}
 	let unexplained = func(c int) bool { c == 2 || c == 3 }
 	let sharedBad = unexplained(step)
