@@ -1,5 +1,5 @@
-// Package session is the terminal host's owned screen session (NATIVE-HOSTS,
-// stdlib.md "UI cell host" 7): a resource that enters raw termios and
+// Package session is the terminal host's owned screen session (NATIVE-HOSTS;
+// stdlib.md, UI cell host 7): a resource that enters raw termios and
 // pushes the screen modes a program asked for, and that restores both on
 // every exit of its owner's scope. This file is the contract alone; the
 // providers (over std term and io, and over faketerm.FakeTerminal) live in

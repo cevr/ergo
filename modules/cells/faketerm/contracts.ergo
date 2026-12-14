@@ -1,5 +1,5 @@
 // Package faketerm is the terminal at the other end of the host, in
-// memory (NATIVE-HOSTS, stdlib.md "UI cell host" 8): it reads the bytes a
+// memory (NATIVE-HOSTS; stdlib.md, UI cell host 8): it reads the bytes a
 // program writes as a VT terminal does (cells, cursor, modes, the Kitty
 // keyboard stack, synchronized updates, OSC 9 announcements), and sends
 // the bytes a person's keys, mouse and resizes make. This file is the
