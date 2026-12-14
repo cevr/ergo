@@ -6836,6 +6836,102 @@
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerTimersSurviveCellsAndARestart"
       ]
+    },
+    {
+      "name": "atlas-host-answers-held-call-again",
+      "origin": "ATLAS-HOST-ANSWERS-CALLS-AND-HOLDS-HANDLES",
+      "file": "modules/atlas/kernel/host/fold.ergo",
+      "from": "\tcase CallPending:\n\t\ttrue\n\tcase CallAnswered, CallHeld:\n\t\tfalse",
+      "to": "\tcase CallPending, CallHeld:\n\t\ttrue\n\tcase CallAnswered:\n\t\tfalse",
+      "rule": "A call the host held goes on as its handle: its tool's answer after the held result sends the cell no second result.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/host:law:HostAnswersEachCallOnce"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/host:law:HostAnswersEachCallOnce"
+      ]
+    },
+    {
+      "name": "atlas-host-held-result-drops-handle",
+      "origin": "ATLAS-HOST-ANSWERS-CALLS-AND-HOLDS-HANDLES",
+      "file": "modules/atlas/kernel/host/fold.ergo",
+      "from": "Handle: h.Handle}}})",
+      "to": "Handle: \"\"}}})",
+      "rule": "The result that holds a call carries its handle, which the worker turns into a StillRunning error carrying the handle.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/host:law:HeldCallGoesOnAsItsHandle"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/host:law:HeldCallGoesOnAsItsHandle"
+      ]
+    },
+    {
+      "name": "atlas-host-answers-after-cut",
+      "origin": "ATLAS-HOST-ANSWERS-CALLS-AND-HOLDS-HANDLES",
+      "file": "modules/atlas/kernel/host/fold.ergo",
+      "from": "if s.Cutting != \"\" || c.Cell != s.Cell {",
+      "to": "if c.Cell != s.Cell {",
+      "rule": "No result frame leaves for a call after the host decided to cut its cell.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/host:law:HostAnswersEachCallOnce"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/host:law:HostAnswersEachCallOnce"
+      ]
+    },
+    {
+      "name": "atlas-host-callhost-args-as-text",
+      "origin": "ATLAS-HOST-ANSWERS-CALLS-AND-HOLDS-HANDLES",
+      "file": "modules/atlas/tools/ops_runtime.ergo",
+      "from": "Arguments: worker.Raw(args)}",
+      "to": "Arguments: worker.Quote(worker.Raw(args))}",
+      "rule": "The tool call host passes a call's arguments to the tool as their JSON, so the tool reads them.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestAtlasCellCallsATool"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestAtlasCellCallsATool"
+      ]
+    },
+    {
+      "name": "atlas-host-runcell-drops-held",
+      "origin": "ATLAS-HOST-ANSWERS-CALLS-AND-HOLDS-HANDLES",
+      "file": "modules/atlas/tools/ops_runtime.ergo",
+      "from": "for h in p.Engine.HeldCalls(req.CellID) {",
+      "to": "for h in []host.HeldCall{} {",
+      "rule": "The registry RunCell gives carries each held call of the cell open as its handle.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/tools:law:HostedRunCellCarriesHeldCalls"
+        ]
+      },
+      "killers": [
+        "modules/atlas/tools:law:HostedRunCellCarriesHeldCalls"
+      ]
+    },
+    {
+      "name": "atlas-host-toolcallhost-answers-twice",
+      "origin": "ATLAS-HOST-ANSWERS-CALLS-AND-HOLDS-HANDLES",
+      "file": "modules/atlas/tools/ops_runtime.ergo",
+      "from": "\th.answered.Set(h.answered.Get().Put(key, true))\n\tlet ctx",
+      "to": "\tlet ctx",
+      "rule": "The tool call host runs and answers each call of a cell once; asked again, it answers that it answered.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/tools:law:kernel.CallHost.EachCallAnsweredOnce"
+        ]
+      },
+      "killers": [
+        "modules/atlas/tools:law:kernel.CallHost.EachCallAnsweredOnce"
+      ]
     }
   ]
 }
