@@ -1,0 +1,59 @@
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/subagent
+import json
+import strconv
+
+// CallHost answers the host calls a kernel cell makes: the contract the host
+// (kernel/host) needs to answer a cell's call, which a package named after
+// what answers it provides (tools: Atlas's tools) and a binary binds. req is
+// the cell's request, call the call's ID in its worker, name the tool it
+// calls and args its arguments, as JSON.
+type CallHost {
+	// Answer is the answer to one call: its value, its failure, or the
+	// handle it goes on as when it outlives its hold. A call it has
+	// answered before is answered as a failure that says so (AnsweredBefore)
+	// and is never run again.
+	Answer(req EvalRequest, call string, name string, args json.Value) CallAnswer,
+
+	// EachCallAnsweredOnce: a call is run and answered once; asking for the
+	// same call of the same cell again is a failure that says so, and
+	// another call of that cell is still answered on its own.
+	law EachCallAnsweredOnce(k int where 0 <= k && k <= 3) {
+		let req = callLawReq("cell-" + strconv.Itoa(k))
+		let call = "k" + strconv.Itoa(k+1)
+		let other = "k" + strconv.Itoa(k+5)
+		let args = json.Object{Members: []json.Member{json.Member{Key: "k", Value: json.IntNumber(int64(k))}}}
+		let first = Answer(req, call, "law.none", args)
+		let again = Answer(req, call, "law.none", args)
+		let next = Answer(req, other, "law.none", args)
+		!IsAnsweredBefore(first, call) && IsAnsweredBefore(again, call) && !IsAnsweredBefore(next, other)
+	},
+}
+
+// CallAnswer is a call's answer: its value, its failure's message, or the
+// handle it goes on as past its hold (the cell sees a StillRunning error
+// that carries the handle).
+type CallAnswer = Answered{Value json.Value} | Failed{Message string} | Held{Handle string}
+
+// AnsweredBefore is the failure a CallHost answers a call it answered
+// before with.
+func AnsweredBefore(call string) CallAnswer {
+	Failed{Message: answeredBeforeText(call)}
+}
+
+func answeredBeforeText(call string) string { "call " + call + " was answered before" }
+
+// IsAnsweredBefore is whether a is the failure AnsweredBefore(call).
+func IsAnsweredBefore(a CallAnswer, call string) bool {
+	match a {
+	case Failed as f:
+		f.Message == answeredBeforeText(call)
+	case Answered, Held:
+		false
+	}
+}
+
+// callLawReq is a cell of session "s" that may call no tool.
+func callLawReq(cell string) EvalRequest {
+	EvalRequest{CellID: cell, SessionID: "s", ThreadID: "t", RootThreadID: "t", Owner: handle.OwnerID{ServerID: "srv", Location: "host", Epoch: 1}, Role: subagent.RoleWorker, Code: "", ComputeMs: 0, WaitMs: 0, AskMs: 0, IsAutomation: false, ToolNames: []string{}, ActiveHandles: []handle.HandleID{}, MaxCallWaitSteps: 0, CallWaitSteps: 0}
+}
