@@ -550,6 +550,30 @@
       ]
     },
     {
+      "name": "hygiene-go-left-first-match-owns",
+      "origin": "wf10 GO-LEFT-LONGEST-GLOB-OWNS",
+      "file": "compiler/hygiene/go_left.ergo",
+      "decl": "goLeftOwners",
+      "from": "\t\t\tif row.Glob.Len() > best {",
+      "to": "\t\t\tif hits.Len() == 0 {",
+      "rule": "The longest matching glob owns a path, not the first matching row: choosing the first matching row lets a shorter row before a longer nested row own the longer row's files.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftNamesEveryTrackedFile"
+      ]
+    },
+    {
+      "name": "hygiene-go-left-shadowed-row-not-stale",
+      "origin": "wf10 GO-LEFT-LONGEST-GLOB-OWNS",
+      "file": "compiler/hygiene/go_left.ergo",
+      "decl": "GoLeftFindings",
+      "from": "\t\t\t\tif slices.Contains(goLeftOwners(rows, path), row.Glob) {",
+      "to": "\t\t\t\tif true {",
+      "rule": "A shadowed go-left row owns no tracked .go file and must be named stale: counting matches instead of owned files lets it stand.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftNamesEveryTrackedFile"
+      ]
+    },
+    {
       "name": "hygiene-go-left-frozen-first-folder-only",
       "origin": "wf10 HYGIENE-EVERY-TRACKED-GO-FILE-HAS-A-REASON-ROW",
       "file": "compiler/hygiene/go_left.ergo",
@@ -631,6 +655,90 @@
       "rule": "An exact row of docs.txt that names no tracked document is stale and must be named: dropping the check lets a dead row stand.",
       "killers": [
         "compiler/hygiene:law:DocsListNamesEveryDocOnce"
+      ]
+    },
+    {
+      "name": "hygiene-row-residue-param-list-not-skipped",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS-P1",
+      "file": "compiler/hygiene/row_residue.ergo",
+      "decl": "rowResidueExempt",
+      "from": "\tstrings.Contains(line[0:start], \"func(\") && rowResidueParamFollows(line, end-1)",
+      "to": "\tfalse && strings.Contains(line[0:start], \"func(\") && rowResidueParamFollows(line, end-1)",
+      "rule": "A function type row ends at its parameter list comma: not skipping it flags a needs match in f func() needs R, limit int.",
+      "killers": [
+        "compiler/hygiene:law:RowResidueLaw"
+      ]
+    },
+    {
+      "name": "hygiene-std-copy-sorted-keys-missed",
+      "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS-P3",
+      "file": "compiler/hygiene/examples_std_copy.ergo",
+      "decl": "stdCopyStdFor",
+      "from": "\tif name == \"sortedKeys\" && stdCopySortedKeysShape(body) {",
+      "to": "\tif false && name == \"sortedKeys\" && stdCopySortedKeysShape(body) {",
+      "rule": "A sortedKeys helper whose body appends each key and sorts copies slices.Sorted(maps.Keys(m)): missing it lets the example keep its own sortedKeys.",
+      "killers": [
+        "compiler/hygiene:law:ExamplesKeepNoStdCopyLaw"
+      ]
+    },
+    {
+      "name": "hygiene-moved-paths-changed-hash-ignored",
+      "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/moved_paths.ergo",
+      "decl": "MovedPathFindings",
+      "from": "\t\tif present && head != l.Tree {",
+      "to": "\t\tif false && present && head != l.Tree {",
+      "rule": "A moved path whose tree at HEAD differs from the recorded tree must be reported: ignoring the changed hash lets a lane edit a frozen path, and the change is lost when it moves to its own repository.",
+      "killers": [
+        "compiler/hygiene:law:MovedPathsAreFrozenLaw"
+      ]
+    },
+    {
+      "name": "hygiene-run-dir-subpath-ignored",
+      "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS-P1",
+      "file": "compiler/hygiene/run_dir.ergo",
+      "decl": "RunDirFindings",
+      "from": "\t\tif p == \"tmp\" || strings.HasPrefix(p, \"tmp/\") {",
+      "to": "\t\tif p == \"tmp\" || false && strings.HasPrefix(p, \"tmp/\") {",
+      "rule": "A tracked path under tmp/ is a run artifact that must not be tracked: dropping the tmp/ prefix check lets every file under tmp/ pass.",
+      "killers": [
+        "compiler/hygiene:law:RunDirFindingsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-issue-refs-excess-tag-count-ignored",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/issue_refs.ergo",
+      "decl": "IssueRefFindings",
+      "from": "\t\t\tif f.Tags != want {",
+      "to": "\t\t\tif f.Tags < want {",
+      "rule": "A listed file with more item tags than its tags row says must be reported with the row set to the count: reporting only a count below the row lets an over-ceiling file stand.",
+      "killers": [
+        "compiler/hygiene:law:NoIssueRefsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-ratchet-rules-bare-number-accepted",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS-P3",
+      "file": "compiler/hygiene/ratchet_rules.ergo",
+      "decl": "ratchetFileProblems",
+      "from": "\t\tif strings.HasPrefix(line, \"ceiling \") || ratchetIsDigits(line) {",
+      "to": "\t\tif false && (strings.HasPrefix(line, \"ceiling \") || ratchetIsDigits(line)) {",
+      "rule": "An unlisted \"ceiling N\" or bare-number line in a ratchet is refused: accepting it lets a new bare-number ceremony ratchet stand outside the 4 retiring ones.",
+      "killers": [
+        "compiler/hygiene:law:RatchetAndCountNamedTestLaw"
+      ]
+    },
+    {
+      "name": "hygiene-spec-status-missing-witness-ignored",
+      "origin": "ember HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/spec_status.ergo",
+      "decl": "specStatusWitnessProblems",
+      "from": "\t\t\tif !witnessExists(h.Before, h.After) {",
+      "to": "\t\t\tif false && !witnessExists(h.Before, h.After) {",
+      "rule": "A witness that is no test must be named: ignoring the lookup lets an implemented entry stand on a test that does not exist.",
+      "killers": [
+        "compiler/hygiene:law:SpecStatusIsGeneratedLaw"
       ]
     },
     {
