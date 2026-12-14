@@ -101,6 +101,25 @@ _Noreturn static void all_asleep(void) {
     ergo_sys_exit(2);
 }
 
+/* A task's stack: Go grows a goroutine's stack to the same 1e9-byte
+   limit as main's, so a task's pooled slot is reserved to Main's limit
+   (ergo_stack.c: 1 GiB), mapped MAP_NORESERVE (fiber.c) and committed
+   only as it is touched. The pool maps slots 16 at a time, so under
+   RLIMIT_AS a slot is at most a sixty-fourth of it (the first region a
+   quarter, as Main's), a power of two, never below ERGO_STACK_RESERVE. */
+static size_t task_stack_reserve(void) {
+    uint64_t as = ergo_sys_rlimit(9); /* RLIMIT_AS */
+    uint64_t cap = (uint64_t)1 << 30;
+    if (as / 64u < cap) {
+        cap = as / 64u;
+    }
+    uint64_t r = (uint64_t)ERGO_STACK_RESERVE;
+    while (r * 2u <= cap) {
+        r *= 2u;
+    }
+    return (size_t)r;
+}
+
 typedef struct MainRun {
     int64_t (*body)(int64_t);
     int64_t argc;
@@ -117,8 +136,10 @@ static void main_fiber(void *arg) {
 /* One worker (values that cross tasks are not yet counted atomically),
    the real reactor and clock; the root fiber keeps Main's region and its
    limit (ergo_stack_start), a task's limit sits Main's margin above its
-   slot's low end. Without a region (a small RLIMIT_AS) the root takes a
-   pooled slot like a task, and its overflow is reported as a task's. */
+   slot's low end, and its slot is reserved to Main's limit
+   (task_stack_reserve). Without a region (a small RLIMIT_AS) the root
+   takes a pooled slot like a task, and its overflow is reported as a
+   task's. */
 int64_t ergo_main_on_fiber(int64_t (*body)(int64_t), int64_t argc) {
     MainRun m = { body, argc, 0 };
     /* ergo_stack_start maps Main's region and writes its limit, the margin
@@ -133,6 +154,7 @@ int64_t ergo_main_on_fiber(int64_t (*body)(int64_t), int64_t argc) {
     cfg.root_stack = low;
     cfg.root_stack_size = low != NULL ? (size_t)(top - low) : 0u;
     cfg.stack_margin = (size_t)ERGO_STACK_MARGIN;
+    cfg.stack_reserve = task_stack_reserve();
     cfg.all_asleep = all_asleep;
     if (ergo_sched_run(&cfg, main_fiber, &m, NULL) != 0) {
         static const uint8_t text[] = "fatal error: nb2: cannot start the scheduler\n";
