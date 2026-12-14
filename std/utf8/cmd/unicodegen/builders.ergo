@@ -3,13 +3,13 @@
 // orbits as successor pairs. Each builder is held by a law over drawn
 // inputs beside it, against an independent brute-force reading.
 
-// CodeCount is the number of Unicode code points, 0 to U+10FFFF.
-let CodeCount = 0x110000
+// codeCount is the number of Unicode code points, 0 to U+10FFFF.
+let codeCount = 0x110000
 
-// ClosedRanges is the closed ranges lo, hi, sorted, of the indices
+// closedRanges is the closed ranges lo, hi, sorted, of the indices
 // member holds: member[i] is true exactly for the runes the ranges
 // cover.
-func ClosedRanges(member []bool) []rune {
+func closedRanges(member []bool) []rune {
 	let mut out = []rune{}
 	let mut lo = -1
 	for i in 0..member.Len() {
@@ -54,7 +54,7 @@ func drawnMember(seed int) []bool {
 // exactly the set, code point by code point.
 law ClosedRangesCoverExactly(seed int) {
 	let member = drawnMember(seed)
-	let rs = ClosedRanges(member)
+	let rs = closedRanges(member)
 	assert rs.Len()%2 == 0
 	let mut exact = true
 	for i in 0..member.Len() {
@@ -75,10 +75,10 @@ func mapped(to []rune, r int) int {
 	t
 }
 
-// CaseRuns is to as lo, hi, stride, delta groups: to(r) is r+delta
+// caseRuns is to as lo, hi, stride, delta groups: to(r) is r+delta
 // for r = lo, lo+stride, ..., hi, and a rune a stride-2 run skips is
 // one to leaves. to holds -1 at a rune with no mapping.
-func CaseRuns(to []rune) []rune {
+func caseRuns(to []rune) []rune {
 	let mut out = []rune{}
 	for r in 0..to.Len() {
 		let d = mapped(to, r) - r
@@ -149,7 +149,7 @@ func applyRuns(runs []rune, n int) []rune {
 // as exactly that mapping.
 law CaseRunsCoverExactly(seed int) {
 	let to = drawnCase(seed)
-	let read = applyRuns(CaseRuns(to), to.Len())
+	let read = applyRuns(caseRuns(to), to.Len())
 	let mut exact = true
 	for i in 0..to.Len() {
 		if int(read[i]) != mapped(to, i) {
@@ -159,11 +159,11 @@ law CaseRunsCoverExactly(seed int) {
 	exact
 }
 
-// FoldPairs is r, the next rune of r's simple-fold orbit, for each r
+// foldPairs is r, the next rune of r's simple-fold orbit, for each r
 // whose orbit holds another rune: the orbit sorted, each member's
 // successor, and the last member's successor the first. fold holds
 // each rune's simple fold (itself when it folds to itself).
-func FoldPairs(fold []rune) []rune {
+func foldPairs(fold []rune) []rune {
 	let n = fold.Len()
 	let mut first = negatives(n)
 	let mut last = negatives(n)
@@ -218,7 +218,7 @@ func drawnFold(seed int) []rune {
 	fold
 }
 
-// bruteFoldPairs is FoldPairs by search: each rune's successor is
+// bruteFoldPairs is foldPairs by search: each rune's successor is
 // the next rune with the same fold, or the first such rune.
 func bruteFoldPairs(fold []rune) []rune {
 	let mut out = []rune{}
@@ -249,7 +249,7 @@ func bruteFoldPairs(fold []rune) []rune {
 // are the brute-force successors, pair for pair.
 law FoldPairsCoverExactly(seed int) {
 	let fold = drawnFold(seed)
-	let got = FoldPairs(fold)
+	let got = foldPairs(fold)
 	let want = bruteFoldPairs(fold)
 	assert got.Len() == want.Len()
 	let mut exact = true
