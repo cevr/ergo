@@ -801,7 +801,7 @@ func lawSession(steps []string, kill int, inCall bool) lawRun {
 	let workers = NewScriptedWorkers()
 	let calls = NewScriptedCalls()
 	let midCall = inCall && kill >= 0 && kill < steps.Len() && steps[kill] == "call t"
-	let host = killingCalls{inner: calls, workers: workers, cell: if midCall { "c" + strconv.Itoa(kill) } else { "" }}
+	let host = killingCalls{inner: calls, workers: workers, cell: if midCall { "c" + strconv.Itoa(kill) } else { "" }, asks: sync.NewRef(0)}
 	let e = newRestarting(workers, host)
 	for i, code in steps {
 		if i == kill && !midCall {
@@ -844,15 +844,18 @@ func lawSession(steps []string, kill int, inCall bool) lawRun {
 	e.Close() catch {
 	case kernel.KernelError:
 	}
-	lawRun{probes: probes, lost: lost, notice: notice, asked: calls.answered.Get().Len()}
+	lawRun{probes: probes, lost: lost, notice: notice, asked: host.asks.Get()}
 }
 
-// killingCalls is the laws' call host that kills the last worker its
-// workers started when it is asked a call of cell, then answers as inner.
-type killingCalls { inner ScriptedCalls, workers ScriptedWorkers, cell string } implements kernel.CallHost
+// killingCalls is the laws' call host that counts each call it is asked,
+// kills the last worker its workers started when it is asked a call of
+// cell, then answers as inner.
+type killingCalls { inner ScriptedCalls, workers ScriptedWorkers, cell string, asks sync.Ref[int] } implements kernel.CallHost
 
-// Answer kills the worker for a call of the host's cell, then answers.
+// Answer counts the call, kills the worker for a call of the host's cell,
+// then answers.
 func Answer(h killingCalls, req kernel.EvalRequest, call string, name string, args json.Value) kernel.CallAnswer {
+	h.asks.Update(func(n int) int { n + 1 })
 	if req.CellID == h.cell {
 		h.workers.KillLast()
 	}
