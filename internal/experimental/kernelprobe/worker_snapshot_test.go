@@ -266,8 +266,9 @@ kept = { text = table.concat(bytes), utf = "h\u{e9}llo \u{1F600}", integer = 42,
 kept.self = kept
 local up = { "up" } kept.fn = function() return up end
 kept.meta = setmetatable({}, { __index = { z = 9 } })
+kept.gen = coroutine.wrap(function() for i = 1, 3 do coroutine.yield(i) end end) kept.gen()
 fn = string.gmatch("ab", ".")
-co = coroutine.create(function() end)
+co = coroutine.create(function() local it = string.gmatch("ab", ".") coroutine.yield(it()) return it() end) coroutine.resume(co)
 meta = newproxy()
 deep = {} local t = deep for i = 1, 200 do t[1] = {} t = t[1] end
 big = string.rep("x", 16 * 1024 * 1024 + 1)
@@ -296,6 +297,7 @@ var keptChecks = []string{
 	"getmetatable(kept) == nil",
 	`kept.fn()[1] == "up"`,
 	"kept.meta.z == 9 and rawget(kept.meta, \"z\") == nil",
+	"kept.gen() == 2 and kept.gen() == 3",
 	"tools.await(h) == 1 and tools.all({ h })[1] == 1",
 }
 
@@ -308,7 +310,9 @@ var keptChecks = []string{
 // value again, a closure and a table with a metatable of its own work again;
 // a C closure with state of its own, a thread, a userdata, a value nested too
 // deep and one too large are named omitted with their reasons; and a cell's end carries every
-// value it returned. The worker's decisions are the laws of
+// value it returned. A half-read coroutine.wrap generator in kept goes on
+// from where it stopped; a thread with a C closure of state on its stack is
+// omitted as live. The worker's decisions are the laws of
 // modules/atlas/kernel/worker on its scripted VM; no in-process check reaches
 // the encoder, which is C++ behind the static link.
 func TestWorkerSnapshotRestoresEveryDataKind(t *testing.T) {

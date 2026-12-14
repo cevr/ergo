@@ -10,6 +10,7 @@
 #include "lfunc.h"
 #include "lgc.h"
 #include "lmem.h"
+#include "ldo.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1514,6 +1515,15 @@ struct kp_session {
     int call_handle_ref = LUA_NOREF; // the prelude's CallHandle: a held call's live handle
     int data_handles_ref = LUA_NOREF; // the prelude's set of handle metatables a snapshot stores as data (CallHandle, ShellHandle, SubagentHandle)
     int ledgers_ref = LUA_NOREF; // the prelude's ledgers: a cut cell's maps in flight, as text
+    // The prelude's chunk (kept alive by prelude_ref), its prototypes, and
+    // the locals its functions share, each named as register_prelude named
+    // it: a snapshot stores a prelude function a coroutine waits in by its
+    // prototype and these names, and a restore finds them by name.
+    int prelude_ref = LUA_NOREF;
+    Proto* prelude_proto = nullptr;
+    std::set<const Proto*> prelude_protos;
+    std::map<const UpVal*, std::string> prelude_upvals;
+    std::map<std::string, UpVal*> prelude_upval_names;
     int store_ref = 0;           // the cells' global store
     int kernel_ref = LUA_NOREF;  // the kernel table, whose clock an eval may give
     int next_id = 0;
@@ -1829,6 +1839,85 @@ void register_members(lua_State* L, kp_session* s, const std::string& prefix, in
     }
 }
 
+// add_protos adds p and every prototype nested in it to out.
+void add_protos(std::set<const Proto*>& out, const Proto* p) {
+    out.insert(p);
+    for (int i = 0; i < p->sizep; ++i) add_protos(out, p->p[i]);
+}
+
+// register_prelude names the prelude's own values that a snapshot of a
+// coroutine waiting in a prelude function meets (its functions, its tables
+// and the locals its functions share), "prelude:N" and "prelude:uv:N", in an
+// order every session shares: breadth first from the prelude's results and
+// the tools, kernel and coroutine tables, a closure's upvalues in order, a
+// table's metatable and then its values under string keys in byte order
+// (never under a key of another type, whose order is its address). A value
+// the libraries named keeps its name. Called once the libraries are named.
+void register_prelude(lua_State* L, kp_session* s) {
+    lua_newtable(L);
+    int q = lua_gettop(L);
+    int tail = 0;
+    for (const char* g : {"tools", "kernel", "coroutine"}) {
+        lua_getglobal(L, g);
+        lua_rawseti(L, q, ++tail);
+    }
+    for (int ref : {s->runner_ref, s->handle_ref, s->call_handle_ref, s->data_handles_ref, s->ledgers_ref}) {
+        if (ref == LUA_NOREF) continue;
+        lua_getref(L, ref);
+        lua_rawseti(L, q, ++tail);
+    }
+    std::set<const void*> visited;
+    int n = 0;
+    for (int head = 1; head <= tail; ++head) {
+        lua_rawgeti(L, q, head);
+        int v = lua_gettop(L);
+        const void* p = lua_topointer(L, v);
+        if (!p || !visited.insert(p).second || (!lua_istable(L, v) && !lua_isLfunction(L, v))) {
+            lua_settop(L, q);
+            continue;
+        }
+        if (lua_isLfunction(L, v)) {
+            const auto* cl = static_cast<const Closure*>(p);
+            if (!s->prelude_protos.count(cl->l.p)) {
+                lua_settop(L, q);
+                continue;
+            }
+            if (!s->builtin_names.count(p)) register_builtin(L, s, "prelude:" + std::to_string(++n), v);
+            for (int i = 0; i < cl->nupvalues; ++i) {
+                const TValue* r = &cl->l.uprefs[i];
+                if (ttisupval(r) && !s->prelude_upvals.count(upvalue(r))) {
+                    std::string name = "prelude:uv:" + std::to_string(++n);
+                    s->prelude_upvals[upvalue(r)] = name;
+                    s->prelude_upval_names[name] = upvalue(r);
+                }
+                if (!lua_getupvalue(L, v, i + 1)) lua_pushnil(L);
+                lua_rawseti(L, q, ++tail);
+            }
+        } else {
+            if (!s->builtin_names.count(p)) register_builtin(L, s, "prelude:" + std::to_string(++n), v);
+            if (lua_getmetatable(L, v)) lua_rawseti(L, q, ++tail);
+            std::vector<std::string> keys;
+            lua_pushnil(L);
+            while (lua_next(L, v) != 0) {
+                lua_pop(L, 1);
+                if (lua_type(L, -1) == LUA_TSTRING) {
+                    size_t kl = 0;
+                    const char* ks = lua_tolstring(L, -1, &kl);
+                    keys.emplace_back(ks, kl);
+                }
+            }
+            std::sort(keys.begin(), keys.end());
+            for (const auto& k : keys) {
+                lua_pushlstring(L, k.data(), k.size());
+                lua_rawget(L, v);
+                lua_rawseti(L, q, ++tail);
+            }
+        }
+        lua_settop(L, q);
+    }
+    lua_pop(L, 1);
+}
+
 // safe_tostring pushes the text of the value at idx: Luau's own text for a
 // nil, boolean, number or string, the __tostring of a value that has one, and
 // "<type>: #<n>" for any other, n counted from 1 per session in the order the
@@ -2129,6 +2218,13 @@ int l_yieldwait(lua_State* L) {
     return lua_yield(L, 0);
 }
 
+// l_iscell answers whether the code that calls it runs on the running
+// cell's own thread (not on a coroutine of it, nor outside a cell).
+int l_iscell(lua_State* L) {
+    lua_pushboolean(L, L == session_of(L)->running ? 1 : 0);
+    return 1;
+}
+
 int l_cellkey(lua_State* L) {
     kp_session* s = session_of(L);
     lua_pushstring(L, s->running_cell.c_str());
@@ -2167,7 +2263,7 @@ int l_listing(lua_State* L) {
 // started, and ends on every value it returned, in order, with each handle
 // in them replaced by the call's result.
 const char* SESSION_PRELUDE = R"lua(
-local yieldwait, startcall, take, cellkey, listing, jsontext, park = ...
+local yieldwait, startcall, take, cellkey, listing, jsontext, park, iscell = ...
 local Handle = {}
 -- Timer and Promise are kernel.after's and kernel.promise's handles. Their
 -- data are their own fields (a timer's deadline, in kernel.clock's ms, and
@@ -2205,16 +2301,19 @@ end
 -- scheduler: mapTask[co] is the ledger of the map whose item co is. An
 -- item's wait yields WAIT to its map (a nested map's wait is its own item's,
 -- so it reaches the outer map); any other code waits with the cell
--- (yieldwait, which a coroutine of the cell's own still may not call).
+-- (yieldwait). A coroutine of the cell's code waits the same way: its
+-- wait yields WAIT to whoever resumed it (coroutine.resume and a
+-- coroutine.wrap function, below), which waits in its turn and resumes it.
 local mapTask = setmetatable({}, { __mode = "k" })
 local WAIT = {}
-local running, yield = coroutine.running, coroutine.yield
+local yield = coroutine.yield
 -- waitOnce waits once on what an await still waits for: calls (the host's
 -- answers, which the cell yields for) or else the earliest timer's deadline
 -- at, or else nothing the cell can see (a pending promise: it rests until
--- the host cuts it). An item of a map tells its map, which waits for all.
+-- the host cuts it). Any other thread than the cell's (an item of a map, a
+-- coroutine of the cell's code) tells its resumer, which waits for it.
 local function waitOnce(calls, at)
-    if mapTask[running()] then
+    if not iscell() then
         yield(WAIT, calls, at)
     elseif calls then
         yieldwait()
@@ -2867,6 +2966,38 @@ local function runner(fn)
     for i = 2, r.n do r[i] = resolve(r[i], {}) end
     return table.unpack(r, 2, r.n)
 end
+-- coroutine.resume and coroutine.wrap resume a coroutine of the cell's code
+-- until it yields its own values or ends: a wait of its (WAIT, from
+-- waitOnce) is waited here, as this thread waits, and the coroutine is
+-- resumed again with no values, so a coroutine awaits host calls and timers
+-- as the cell does and its caller sees only coroutine.yield's values. Set
+-- after tools.map, whose items yield their waits to it.
+local rawResume, rawCreate = coroutine.resume, coroutine.create
+local pack, unpack = table.pack, table.unpack
+local function resumed(co, ok, first, ...)
+    if not ok or first ~= WAIT then return ok, first, ... end
+    waitOnce(...)
+    while true do
+        local r = pack(rawResume(co))
+        if not r[1] or r[2] ~= WAIT then return unpack(r, 1, r.n) end
+        waitOnce(r[3], r[4])
+    end
+end
+local function resume(co, ...)
+    return resumed(co, rawResume(co, ...))
+end
+local function wrapped(ok, ...)
+    if ok then return ... end
+    error((...), 0)
+end
+coroutine.resume = resume
+coroutine.wrap = function(fn)
+    if type(fn) ~= "function" then error("invalid argument #1 to 'wrap' (function expected, got " .. type(fn) .. ")", 0) end
+    local co = rawCreate(fn)
+    return function(...)
+        return wrapped(resume(co, ...))
+    end
+end
 return tools, runner, Handle, CallHandle, dataHandles, ledgers
 )lua";
 
@@ -2899,6 +3030,9 @@ return tools, runner, Handle, CallHandle, dataHandles, ledgers
 // ---------------------------------------------------------------------------
 
 const int SNAP_DEPTH = 100;
+// A restored coroutine's stack is at most this many slots (Luau's own
+// bound, MAX_STACK_SIZE, is 64 Mi; a stack this deep is no generator's).
+const long MAX_RESTORED_STACK = 1000000;
 const size_t SNAP_BINDING_BYTES = 16 * 1024 * 1024;
 
 bool utf8_valid(const unsigned char* s, size_t n) {
@@ -3056,6 +3190,8 @@ struct SnapEncoder {
                 return function(idx, depth);
             case LUA_TTABLE:
                 return table(idx, depth);
+            case LUA_TTHREAD:
+                return thread(idx, depth);
             case LUA_TUSERDATA:
                 why = "unsupported";
                 return false;
@@ -3110,28 +3246,47 @@ struct SnapEncoder {
     // upvalue a value it captured, or a local it shares with the closures
     // that captured it too ({"array":[VALUE],"handle":"upval",...}, then a
     // ref). Its id is taken before its upvalues, so a closure that captured
-    // itself refers to itself. Any other function (a C closure with state
-    // of its own, a prelude function) is omitted as "function".
+    // itself refers to itself. A function the prelude made that has no name
+    // (register_prelude: a coroutine.wrap function, the function a tool's
+    // name gives, one a coroutine waits in) is {"array":[PROTO,UPVALUE...],
+    // "handle":"pfn",...}, PROTO its prototype's number in the prelude, and
+    // a local of the prelude's own as {"name":NAME,"t":"puv"}. Any other
+    // function (a C closure with state of its own) is omitted as "function".
     bool function(int idx, int depth) {
         if (builtin(idx)) return true;
         if (lua_iscfunction(L, idx)) { why = "function"; return false; }
         const auto* cl = static_cast<const Closure*>(lua_topointer(L, idx));
+        kp_session* s = session_of(L);
+        const bool prelude = s->prelude_protos.count(cl->l.p) > 0;
         const auto* src = static_cast<const std::string*>(cl->l.p->userdata);
-        if (!src || !utf8_valid(reinterpret_cast<const unsigned char*>(src->data()), src->size())) { why = "function"; return false; }
+        if (!prelude && (!src || !utf8_valid(reinterpret_cast<const unsigned char*>(src->data()), src->size()))) { why = "function"; return false; }
         if (seen(cl)) return true;
         int id = next_id(cl);
         out += "{\"array\":[";
-        if (!seen(src)) {
-            int cid = next_id(src);
-            out += "{\"array\":[";
-            escape_json_str(*src, out);
-            tagged("chunk", cid);
+        if (prelude) {
+            out += std::to_string(cl->l.p->bytecodeid);
+        } else {
+            if (!seen(src)) {
+                int cid = next_id(src);
+                out += "{\"array\":[";
+                escape_json_str(*src, out);
+                tagged("chunk", cid);
+            }
+            out += "," + std::to_string(cl->l.p->bytecodeid);
         }
-        out += "," + std::to_string(cl->l.p->bytecodeid);
         for (int i = 0; i < cl->nupvalues; ++i) {
             if (too_large()) return false;
             out.push_back(',');
             const TValue* r = &cl->l.uprefs[i];
+            if (ttisupval(r)) {
+                auto pu = s->prelude_upvals.find(upvalue(r));
+                if (pu != s->prelude_upvals.end()) {
+                    out += "{\"name\":";
+                    escape_json_str(pu->second, out);
+                    out += ",\"t\":\"puv\"}";
+                    continue;
+                }
+            }
             if (!lua_getupvalue(L, idx, i + 1)) lua_pushnil(L);
             bool ok;
             if (ttisupval(r)) {
@@ -3150,7 +3305,111 @@ struct SnapEncoder {
             lua_pop(L, 1);
             if (!ok) return false;
         }
-        tagged("fn", id);
+        tagged(prelude ? "pfn" : "fn", id);
+        return true;
+    }
+
+    // slot pushes the value at the stack slot v of another thread.
+    void slot(const TValue* v) {
+        luaC_threadbarrier(L);
+        setobj2s(L, L->top, v);
+        L->top++;
+    }
+
+    // thread writes a coroutine of the cell's code in one of three states:
+    // {"id":N,"state":"dead","t":"thread"} once it ended (or failed);
+    // {"entry":F,"id":N,"state":"initial","t":"thread"} before its first
+    // resume, F the function it runs; and suspended at a coroutine.yield,
+    // {"frames":[[FUNC,BASE,TOP,NRESULTS,FLAGS,PC]...],"id":N,"open":[[SLOT,
+    // UPVAL]...],"stack":[V...],"state":"suspended","t":"thread"}: each
+    // Luau call frame from the first (its slots, the results its caller
+    // wants, its flags and its instruction, the yield's frame last), the
+    // locals other closures share (an upvalue id, as a closure's "upval"
+    // names it, and the slot the local lives in) and every slot of its stack.
+    // A thread running or resuming another, the session's or a cell's own,
+    // one with coroutine.finally's finalizers or a frame that is not a Luau
+    // function's (a C function's, a metamethod's, a pcall's), or one whose
+    // stack holds a value the snapshot cannot store, is omitted as "live".
+    bool thread(int idx, int depth) {
+        lua_State* co = lua_tothread(L, idx);
+        if (seen(co)) return true;
+        kp_session* s = session_of(L);
+        int st = lua_costatus(L, co);
+        if (co == s->S || co == s->running || co == lua_mainthread(L) || co->finalizers ||
+            (st != LUA_COSUS && st != LUA_COFIN && st != LUA_COERR)) {
+            why = "live";
+            return false;
+        }
+        for (const auto& c : s->cells) {
+            if (c.second.T == co && st != LUA_COFIN && st != LUA_COERR) { why = "live"; return false; }
+        }
+        int id = next_id(co);
+        auto live = [&]() {
+            if (why != "too-large" && why != "too-deep") why = "live";
+            return false;
+        };
+        if (st != LUA_COSUS) {
+            out += "{\"id\":" + std::to_string(id) + ",\"state\":\"dead\",\"t\":\"thread\"}";
+            return true;
+        }
+        if (co->status == LUA_OK) {
+            if (co->ci != co->base_ci || co->top != co->base + 1) return live();
+            out += "{\"entry\":";
+            slot(co->base);
+            bool ok = enc(-1, depth + 1);
+            lua_pop(L, 1);
+            if (!ok) return live();
+            out += ",\"id\":" + std::to_string(id) + ",\"state\":\"initial\",\"t\":\"thread\"}";
+            return true;
+        }
+        // Suspended: Luau frames 1..K-1 under coroutine.yield's frame K.
+        int k = static_cast<int>(co->ci - co->base_ci);
+        if (k < 2 || co->base != co->ci->base || co->top != co->base || co->ci->flags != 0) return live();
+        auto yield = s->builtin_refs.find("coroutine.yield");
+        if (yield == s->builtin_refs.end()) return live();
+        lua_getref(L, yield->second);
+        const void* yield_fn = lua_topointer(L, -1);
+        lua_pop(L, 1);
+        if (!ttisfunction(co->ci->func) || clvalue(co->ci->func) != yield_fn) return live();
+        std::string frames = "[";
+        for (int i = 1; i <= k; ++i) {
+            const CallInfo* ci = co->base_ci + i;
+            long pc = 0;
+            if (i < k) {
+                if (!ttisfunction(ci->func) || clvalue(ci->func)->isC) return live();
+                const Proto* p = clvalue(ci->func)->l.p;
+                if (ci->p != p || ci->flags != (i == 1 ? unsigned(LUA_CALLINFO_RETURN) : 0u)) return live();
+                pc = static_cast<long>(ci->savedpc - p->code);
+                if (pc < 1 || pc > p->sizecode) return live();
+            }
+            if (i > 1) frames.push_back(',');
+            frames += "[" + std::to_string(ci->func - co->stack) + "," + std::to_string(ci->base - co->stack) + "," +
+                      std::to_string(ci->top - co->stack) + "," + std::to_string(ci->nresults) + "," +
+                      std::to_string(ci->flags) + "," + std::to_string(pc) + "]";
+        }
+        frames += "]";
+        out += "{\"frames\":" + frames + ",\"id\":" + std::to_string(id) + ",\"open\":[";
+        int n = static_cast<int>(co->top - co->stack);
+        bool first = true;
+        for (const UpVal* uv = co->openupval; uv; uv = uv->u.open.threadnext) {
+            long at = static_cast<long>(uv->v - co->stack);
+            if (at < 1 || at >= n) return live();
+            auto it = ids.find(uv);
+            int uid = it != ids.end() ? it->second : next_id(uv);
+            if (!first) out.push_back(',');
+            first = false;
+            out += "[" + std::to_string(at) + "," + std::to_string(uid) + "]";
+        }
+        out += "],\"stack\":[";
+        for (int i = 0; i < n; ++i) {
+            if (too_large()) return false;
+            if (i > 0) out.push_back(',');
+            slot(co->stack + i);
+            bool ok = enc(-1, depth + 1);
+            lua_pop(L, 1);
+            if (!ok) return live();
+        }
+        out += "],\"state\":\"suspended\",\"t\":\"thread\"}";
         return true;
     }
 
@@ -3369,6 +3628,7 @@ struct SnapDecoder {
     lua_State* L;
     int tables;
     std::map<int, UpVal*> upvals; // the shared locals read so far, by id
+    std::map<int, std::vector<std::pair<Closure*, int>>> users; // each closure (and its upvalue's index) that holds upvals[id]
 
     bool dec(const JsonVal& v, int depth) {
         if (depth > SNAP_DEPTH + 1) return false;
@@ -3414,11 +3674,12 @@ struct SnapDecoder {
 #endif
             return true;
         }
+        if (t == "thread") return thread(v, depth);
         const JsonVal* idv = v.get("id");
         if (!idv || idv->kind != JsonVal::JNum) return false;
         if (t == "ref") {
             lua_rawgeti(L, tables, static_cast<int>(idv->n));
-            if (lua_istable(L, -1) || lua_isfunction(L, -1)) return true;
+            if (lua_istable(L, -1) || lua_isfunction(L, -1) || lua_isthread(L, -1)) return true;
             lua_settop(L, top);
             return false;
         }
@@ -3433,8 +3694,8 @@ struct SnapDecoder {
         const JsonVal* handle = v.get("handle");
         if (handle && handle->kind == JsonVal::JStr) {
             const std::string& h = handle->s;
-            if (h == "builtin" || h == "chunk" || h == "fn") {
-                bool ok = h == "builtin" ? builtin(*array) : h == "chunk" ? chunk(*array) : closure(*array, static_cast<int>(idv->n), depth);
+            if (h == "builtin" || h == "chunk" || h == "fn" || h == "pfn") {
+                bool ok = h == "builtin" ? builtin(*array) : h == "chunk" ? chunk(*array) : closure(*array, static_cast<int>(idv->n), depth, h == "pfn");
                 if (!ok) { lua_settop(L, top); return false; }
                 lua_pushvalue(L, -1);
                 lua_rawseti(L, tables, static_cast<int>(idv->n));
@@ -3469,6 +3730,154 @@ struct SnapDecoder {
         }
         const JsonVal* ro = v.get("ro");
         if (ro && ro->kind == JsonVal::JBool && ro->b) lua_setreadonly(L, at, true);
+        return true;
+    }
+
+    // integers reads the whole numbers of a JSON array into out.
+    static bool integers(const JsonVal& v, std::vector<long>& out) {
+        if (v.kind != JsonVal::JArr) return false;
+        out.clear();
+        for (const JsonVal& x : v.arr) {
+            if (x.kind != JsonVal::JNum || x.n != std::floor(x.n) || std::fabs(x.n) > 1e9) return false;
+            out.push_back(static_cast<long>(x.n));
+        }
+        return true;
+    }
+
+    // new_thread pushes a new coroutine, named by v's id before its state is
+    // read (a function on its stack, or the coroutine.wrap function over it,
+    // may hold it).
+    lua_State* new_thread(const JsonVal& v) {
+        const JsonVal* idv = v.get("id");
+        if (!idv || idv->kind != JsonVal::JNum) return nullptr;
+        int id = static_cast<int>(idv->n);
+        lua_rawgeti(L, tables, id);
+        bool taken = !lua_isnil(L, -1);
+        lua_pop(L, 1);
+        if (taken || upvals.count(id)) return nullptr;
+        lua_State* co = lua_newthread(L);
+        co->gt = session_of(L)->S->gt;
+        lua_pushvalue(L, -1);
+        lua_rawseti(L, tables, id);
+        return co;
+    }
+
+    // thread pushes the coroutine SnapEncoder::thread wrote.
+    bool thread(const JsonVal& v, int depth) {
+        int top = lua_gettop(L);
+        lua_State* co = new_thread(v);
+        if (!co) return false;
+        if (!fill(co, v, depth)) { lua_settop(L, top); return false; }
+        return true;
+    }
+
+    // fill gives the new coroutine co the state v spells: none when it is
+    // dead; its function when it is initial; and when it is suspended its
+    // stack, the shared locals that live on it (a closure read before that
+    // holds one gets it again, open), and its call frames, each at the
+    // instruction it stopped at, the last coroutine.yield's, so a resume
+    // goes on from the yield with the values it is given.
+    bool fill(lua_State* co, const JsonVal& v, int depth) {
+        const JsonVal* state = v.get("state");
+        std::string st = state ? state->as_str() : "";
+        if (st == "dead") return true;
+        if (st == "initial") {
+            const JsonVal* entry = v.get("entry");
+            if (!entry || !dec(*entry, depth + 1)) return false;
+            if (!lua_isfunction(L, -1)) { lua_pop(L, 1); return false; }
+            lua_xmove(L, co, 1);
+            return true;
+        }
+        if (st != "suspended") return false;
+        const JsonVal* frames = v.get("frames");
+        const JsonVal* open = v.get("open");
+        const JsonVal* stack = v.get("stack");
+        if (!frames || frames->kind != JsonVal::JArr || !open || open->kind != JsonVal::JArr || !stack || stack->kind != JsonVal::JArr) return false;
+        const long n = static_cast<long>(stack->arr.size());
+        const long k = static_cast<long>(frames->arr.size());
+        if (k < 2 || k >= LUAI_MAXCALLS || n < 2 || n > MAX_RESTORED_STACK) return false;
+        std::vector<std::vector<long>> fs(k);
+        long need = n;
+        for (long i = 0; i < k; ++i) {
+            if (!integers(frames->arr[i], fs[i]) || fs[i].size() != 6) return false;
+            if (fs[i][2] > MAX_RESTORED_STACK) return false;
+            need = std::max(need, fs[i][2]);
+        }
+        kp_session* s = session_of(L);
+        auto yield = s->builtin_refs.find("coroutine.yield");
+        if (yield == s->builtin_refs.end()) return false;
+        luaD_checkstack(co, static_cast<int>(need + LUA_MINSTACK));
+        if (co->size_ci < k + 2) luaD_reallocCI(co, static_cast<int>(k + 2));
+        co->top = co->stack + n;
+        luaC_threadbarrier(co);
+        std::vector<long> pair;
+        for (const JsonVal& o : open->arr) {
+            if (!integers(o, pair) || pair.size() != 2 || pair[0] < 1 || pair[0] >= n) return false;
+            int uid = static_cast<int>(pair[1]);
+            UpVal* uv = luaF_findupval(co, co->stack + pair[0]);
+            luaC_threadbarrier(co);
+            auto had = upvals.find(uid);
+            if (had != upvals.end()) {
+                if (had->second == uv) continue;
+                if (upisopen(had->second)) return false;
+                // A closure read before this thread holds the local closed:
+                // it lives on this stack, so the closure holds it open.
+                for (const auto& u : users[uid]) {
+                    setupvalue(L, &u.first->l.uprefs[u.second], uv);
+                    luaC_objbarrier(L, u.first, uv);
+                }
+                had->second = uv;
+                continue;
+            }
+            lua_rawgeti(L, tables, uid);
+            bool taken = !lua_isnil(L, -1);
+            lua_pop(L, 1);
+            if (taken) return false;
+            upvals[uid] = uv;
+            lua_pushboolean(L, 1);
+            lua_rawseti(L, tables, uid);
+        }
+        for (long i = 0; i < n; ++i) {
+            if (stack->arr[i].kind == JsonVal::JNull) continue;
+            if (!dec(stack->arr[i], depth + 1)) return false;
+            luaC_threadbarrier(co);
+            setobj2s(co, co->stack + i, L->top - 1);
+            lua_pop(L, 1);
+        }
+        lua_getref(L, yield->second);
+        const void* yield_fn = lua_topointer(L, -1);
+        lua_pop(L, 1);
+        long prev_base = 1, prev_top = 1;
+        for (long i = 1; i <= k; ++i) {
+            const std::vector<long>& f = fs[i - 1];
+            long func = f[0], base = f[1], top = f[2], nres = f[3], flags = f[4], pc = f[5];
+            if (func < prev_base || func >= (i == 1 ? 2 : prev_top) || base <= func || top < base || base > n || nres < LUA_MULTRET) return false;
+            const TValue* fv = co->stack + func;
+            CallInfo* ci = co->base_ci + i;
+            if (i < k) {
+                if (!ttisfunction(fv) || clvalue(fv)->isC) return false;
+                Proto* p = clvalue(fv)->l.p;
+                if (flags != (i == 1 ? LUA_CALLINFO_RETURN : 0) || pc < 1 || pc > p->sizecode || top - base < p->maxstacksize) return false;
+                ci->p = p;
+                ci->savedpc = p->code + pc;
+            } else {
+                if (!ttisfunction(fv) || clvalue(fv) != yield_fn || base != func + 1 || base != n || flags != 0) return false;
+                ci->p = nullptr;
+                ci->savedpc = nullptr;
+            }
+            ci->func = co->stack + func;
+            ci->base = co->stack + base;
+            ci->top = co->stack + top;
+            ci->nresults = static_cast<int>(nres);
+            ci->flags = static_cast<unsigned>(flags);
+            prev_base = base;
+            prev_top = top;
+        }
+        co->ci = co->base_ci + k;
+        co->base = co->ci->base;
+        co->top = co->stack + n;
+        co->status = LUA_YIELD;
+        luaC_threadbarrier(co);
         return true;
     }
 
@@ -3511,28 +3920,43 @@ struct SnapDecoder {
     }
 
     // closure pushes a Luau closure: array[0] its chunk, array[1] its
-    // prototype's number, then one value per upvalue. The closure is named
+    // prototype's number, then one value per upvalue; a prelude function
+    // (prelude) has no chunk, its prototype's number in the prelude first and
+    // a local of the prelude's own by its name. The closure is named
     // by id before its upvalues are read (a closure may capture itself); a
     // shared local is one UpVal, made closed at its first sight and named by
     // its id for the closures that capture it after.
-    bool closure(const JsonVal& array, int id, int depth) {
-        if (array.arr.size() < 2 || array.arr[1].kind != JsonVal::JNum) return false;
-        if (!dec(array.arr[0], depth + 1)) return false;
-        if (!lua_isLfunction(L, -1)) { lua_pop(L, 1); return false; }
-        const auto* main = static_cast<const Closure*>(lua_topointer(L, -1));
-        Proto* p = proto_numbered(main->l.p, static_cast<int>(array.arr[1].n));
-        if (!p || array.arr.size() != size_t(2) + p->nups) { lua_pop(L, 1); return false; }
-        Closure* cl = luaF_newLclosure(L, p->nups, session_of(L)->S->gt, p);
+    bool closure(const JsonVal& array, int id, int depth, bool prelude) {
+        kp_session* s = session_of(L);
+        const size_t first = prelude ? 1 : 2;
+        if (array.arr.size() < first || array.arr[first - 1].kind != JsonVal::JNum) return false;
+        Proto* root = s->prelude_proto;
+        if (!prelude) {
+            if (!dec(array.arr[0], depth + 1)) return false;
+            if (!lua_isLfunction(L, -1)) { lua_pop(L, 1); return false; }
+            root = static_cast<const Closure*>(lua_topointer(L, -1))->l.p;
+        }
+        Proto* p = root ? proto_numbered(root, static_cast<int>(array.arr[first - 1].n)) : nullptr;
+        if (!p || array.arr.size() != first + p->nups) { if (!prelude) lua_pop(L, 1); return false; }
+        Closure* cl = luaF_newLclosure(L, p->nups, prelude ? s->L->gt : s->S->gt, p);
         luaC_threadbarrier(L);
         setclvalue(L, L->top, cl);
         L->top++;
-        lua_remove(L, -2);
+        if (!prelude) lua_remove(L, -2);
         int at = lua_gettop(L);
         lua_pushvalue(L, at);
         lua_rawseti(L, tables, id);
         for (int i = 0; i < p->nups; ++i) {
-            const JsonVal& u = array.arr[2 + i];
+            const JsonVal& u = array.arr[first + i];
             const JsonVal* ut = u.get("t");
+            if (prelude && ut && ut->as_str() == "puv") {
+                const JsonVal* name = u.get("name");
+                auto pu = name ? s->prelude_upval_names.find(name->as_str()) : s->prelude_upval_names.end();
+                if (pu == s->prelude_upval_names.end()) return false;
+                setupvalue(L, &cl->l.uprefs[i], pu->second);
+                luaC_objbarrier(L, cl, pu->second);
+                continue;
+            }
             const JsonVal* uid = u.get("id");
             const JsonVal* uh = u.get("handle");
             bool is_ref = ut && ut->as_str() == "ref" && uid && uid->kind == JsonVal::JNum;
@@ -3540,6 +3964,7 @@ struct SnapDecoder {
                 UpVal* uv = upvals[static_cast<int>(uid->n)];
                 setupvalue(L, &cl->l.uprefs[i], uv);
                 luaC_objbarrier(L, cl, uv);
+                users[static_cast<int>(uid->n)].push_back({cl, i});
                 continue;
             }
             if (ut && ut->as_str() == "table" && uh && uh->as_str() == "upval") {
@@ -3558,6 +3983,7 @@ struct SnapDecoder {
                 setupvalue(L, &cl->l.uprefs[i], uv);
                 luaC_objbarrier(L, cl, uv);
                 upvals[n] = uv;
+                users[n].push_back({cl, i});
                 lua_pushboolean(L, 1);
                 lua_rawseti(L, tables, n);
                 if (!dec(ua->arr[0], depth + 1)) return false;
@@ -3602,7 +4028,12 @@ struct SnapReader {
         }
         JsonVal v;
         SnapDecoder d{L, tables};
-        return in.value(v) && d.dec(v, depth);
+        if (!in.value(v)) return false;
+        // A thread's frames and shared locals are read by SnapDecoder alone,
+        // with the binding as a tree.
+        const JsonVal* t = v.get("t");
+        if (t && t->as_str() == "thread") return false;
+        return d.dec(v, depth);
     }
 
     bool table(int depth, int top) {
@@ -4265,6 +4696,11 @@ int l_session_init(lua_State* L) {
     copts.debugLevel = 1;
     char* bc = luau_compile(SESSION_PRELUDE, std::strlen(SESSION_PRELUDE), &copts, &bc_size);
     if (bc && luau_load(L, "=prelude", bc, bc_size, 0) == 0) {
+        s->prelude_proto = static_cast<const Closure*>(lua_topointer(L, -1))->l.p;
+        add_protos(s->prelude_protos, s->prelude_proto);
+        lua_pushvalue(L, -1);
+        s->prelude_ref = lua_ref(L, -1);
+        lua_pop(L, 1);
         lua_pushcfunction(L, l_yieldwait, "yieldwait");
         lua_pushcfunction(L, l_startcall, "startcall");
         lua_pushcfunction(L, l_take, "take");
@@ -4272,7 +4708,8 @@ int l_session_init(lua_State* L) {
         lua_pushcfunction(L, l_listing, "listing");
         lua_pushcfunction(L, l_json_encode, "jsontext");
         lua_pushcfunction(L, l_park, "park");
-        lua_call(L, 7, 6);
+        lua_pushcfunction(L, l_iscell, "iscell");
+        lua_call(L, 8, 6);
         s->ledgers_ref = lua_ref(L, -1);
         lua_pop(L, 1);
         s->data_handles_ref = lua_ref(L, -1);
@@ -4330,6 +4767,7 @@ int l_session_init(lua_State* L) {
         register_members(L, s, "json", lua_gettop(L), false);
     }
     lua_pop(L, 2);
+    register_prelude(L, s);
     return 0;
 }
 
