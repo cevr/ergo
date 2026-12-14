@@ -54,15 +54,32 @@ type listenCheck {
 	},
 }
 
-// listenVerdict runs the checks on h, the host a law case is given.
-type listenVerdict { h net.Host } implements listenCheck
+// listenVerdict is the host of a case, behind listenCheck: function
+// fields, so the operations themselves reach no host and the law holds
+// no Host (fs's linkVerdict).
+type listenVerdict { agreesOf func(string) bool, heldOf func(uint16) bool } implements listenCheck
 
-func Agrees(v listenVerdict, addr string) bool {
+func Agrees(v listenVerdict, addr string) bool { v.agreesOf(addr) }
+
+func Held(v listenVerdict, port uint16) bool { v.heldOf(port) }
+
+// newListenVerdict is the checks on the test's host, which a law's body
+// cannot make.
+func newListenVerdict() listenVerdict needs os.TestAmbient | os.TestLoopback {
+	let h = net.NewTestHost()
+	listenVerdict{
+		agreesOf: func(addr string) bool { agreesOn(h, addr) },
+		heldOf:   func(port uint16) bool { heldOn(h, port) },
+	}
+}
+
+// agreesOn is Agrees on h.
+func agreesOn(h net.Host, addr string) bool {
 	let goSide = hostListen(addr) catch {
 	case ListenFailed as f:
-		return f.Addr == addr && failsAt(v, addr)
+		return f.Addr == addr && failsAt(h, addr)
 	}
-	let ergoSide = listenVia(v.h, addr) catch {
+	let ergoSide = listenVia(h, addr) catch {
 	case ListenFailed:
 		goSide.Close()
 		return false
@@ -73,21 +90,22 @@ func Agrees(v listenVerdict, addr string) bool {
 	ok
 }
 
-func Held(v listenVerdict, port uint16) bool {
+// heldOn is Held on h.
+func heldOn(h net.Host, port uint16) bool {
 	let held = hostListen("127.0.0.1:" + strconv.Itoa(int(port))) catch {
 	case ListenFailed as f:
-		return Agrees(v, f.Addr)
+		return agreesOn(h, f.Addr)
 	}
 	let addr = held.Addr()
-	let ok = Agrees(v, addr)
+	let ok = agreesOn(h, addr)
 	held.Close()
 	ok
 }
 
 // failsAt is whether listenVia fails on addr, carrying addr, and closes
 // the listener when it does not fail.
-func failsAt(v listenVerdict, addr string) bool {
-	let l = listenVia(v.h, addr) catch {
+func failsAt(h net.Host, addr string) bool {
+	let l = listenVia(h, addr) catch {
 	case ListenFailed as f:
 		return f.Addr == addr
 	}
@@ -98,7 +116,7 @@ func failsAt(v listenVerdict, addr string) bool {
 // onListenCheck is the law's host and verdict: the test's ambient builds
 // the host a law's body cannot make.
 let onListenCheck = context needs os.TestAmbient | os.TestLoopback {
-	listenCheck: listenVerdict{h: net.NewTestHost()},
+	listenCheck: newListenVerdict(),
 }
 
 // loopbackPort is whether addr is 127.0.0.1 and a port the kernel chose:
