@@ -564,6 +564,19 @@
       "killers": [
         "examples/landqueue/land:law:LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads"
       ]
+    },
+    {
+      "name": "lq-land-fetch-skipped",
+      "origin": "wf10 LANDQUEUE-HUB-FETCHES-CLONE-CANDIDATE-BEFORE-PUSH",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "underLock",
+      "from": "\tqueue.Git.FetchCommit(c.Hub, ws.Dir, candidate) catch {\n\tcase queue.GitFailed as f:\n\t\treturn end(b, candidate, queue.ClaimedFailed, \"fetch: \"+f.Reason, \"\")\n\t}",
+      "to": "\tlet _ = candidate",
+      "rule": "A landing fetches its candidate from the landing workspace into the hub before pushing or moving the hub's main: a workspace's separate object store has commits the hub lacks (LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads, one-pass).",
+      "killers": [
+        "examples/landqueue/land:law:LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads",
+        "examples/landqueue:case:one-pass"
+      ]
     }
   ]
 }
