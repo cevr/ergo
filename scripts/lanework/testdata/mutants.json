@@ -1,5 +1,8 @@
 {
   "about": "scripts/lanework/lanework.sh: a lane hands its branch back to the main checkout whatever push guard work put on its remotes. Each mutant restores one way push failed (2026-11-19) and a test of this package kills it. The lanework-env and lanework-cache rows: every lane shares one Go cache that no clone or snapshot copies (SHARED-GOCACHE, 2026-11-22).",
+  "commands": {
+    "build-ergo-self-test": ["sh", "-c", "cd {root} && sh scripts/build-ergo.sh --self-test"]
+  },
   "mutants": [
     {
       "name": "lanework-push-by-remote",
@@ -162,6 +165,15 @@
       "to": "    :\n",
       "rule": "drivers asks work first (work doctor -here -fix), so work's own table writes the drivers; the header's table fills only what work left. Not run: crunch.",
       "killers": ["scripts/lanework:TestDriversAsksWorkFirst"]
+    },
+    {
+      "name": "build-ergo-overwrites-unchanged-binary",
+      "origin": "SELF-CLI-IS-BUILT-AS-BIN-ERGO-SELF-BY-ONE-SCRIPT-P1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\tif [ ! -f \"$2\" ] || ! cmp -s \"$1\" \"$2\"; then mv -f -- \"$1\" \"$2\"; else rm -f -- \"$1\"; fi\n",
+      "to": "\tmv -f -- \"$1\" \"$2\"\n",
+      "rule": "A staged binary replaces its destination only when the destination is absent or its bytes differ, so an unchanged rebuild preserves the destination's mtime.",
+      "killers": ["command:build-ergo-self-test"]
     }
   ]
 }
