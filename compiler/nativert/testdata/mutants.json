@@ -696,7 +696,7 @@
       "name": "nativert-fiber-bridge-drops-stack-limit",
       "origin": "wf10 V-SCHED-NATIVERT-BRIDGE r1",
       "file": "compiler/nativert/sched.c",
-      "from": "    t->stack_limit = (uintptr_t)f->slot + w->s->margin;\n",
+      "from": "    t->stack_limit = (uintptr_t)f->stack_lo + w->s->margin;\n",
       "to": "",
       "rule": "A fiber runs with its own stack limit at the thread block's %fs:16 (its slot's low end plus the red zone), set at every switch in, so a prologue's compare catches its overflow on whichever worker it resumes. sched_test.c's outer_main and test_stack_overflow, freestanding.",
       "killers": [
@@ -977,7 +977,7 @@
       "name": "nativert-root-fiber-task-limit-is-the-red-zone",
       "origin": "wf10 NB2-MAIN-IS-THE-ROOT-FIBER-WHEN-A-PROGRAM-SPAWNS r1",
       "file": "compiler/nativert/sched.c",
-      "from": "    t->stack_limit = (uintptr_t)f->slot + w->s->margin;\n",
+      "from": "    t->stack_limit = (uintptr_t)f->stack_lo + w->s->margin;\n",
       "to": "    t->stack_limit = 0u;\n",
       "rule": "A task's routine that would pass its fiber's limit ends the run with Go's stack-overflow report: with no limit written no compare is ever true, and the task's unbounded recursion runs off its slot.",
       "killers": ["command:root-fiber"]
@@ -1028,6 +1028,8 @@
     {"name":"sup-exit-waits-for-slot","origin":"wf10 NATIVERT-SUP-INFALLIBLE-EXIT-AND-NONBLOCKING-STOP","file":"compiler/nativert/sup.c","from":"    .capacity = 0u,\n","to":"    .capacity = 1024u,\n","rule":"A child's exit record never waits for a slot of its supervisor's mailbox: a shutdown that waits for a stopping child while more exits arrive than a bound holds would wait for a slot only it frees (models/supervise/fate.ergo, InlineStop).","killers":["make:compiler/nativert:test-actor"]},
     {"name":"sup-stop-waits-inline","origin":"wf10 NATIVERT-SUP-INFALLIBLE-EXIT-AND-NONBLOCKING-STOP","file":"compiler/nativert/sup.c","from":"            st->sent = true;\n            ergo_actor_stop(st->t);\n","to":"            st->sent = true;\n            ergo_actor_stop(st->t);\n            (void)ergo_actor_wait(st->t, NULL);\n","rule":"A child's stop is a state the supervisor completes when the child's exit arrives; its step never waits for the child, so a sibling's crash is restarted while a slow child stops (FateDesign.RestartPastStop).","killers":["make:compiler/nativert:test-actor"]},
     {"name":"sup-exit-record-skipped","origin":"wf10 NATIVERT-SUP-INFALLIBLE-EXIT-AND-NONBLOCKING-STOP","file":"compiler/nativert/sup.c","from":"    if (ergo_actor_send(sup, &r->m) != ERGO_SEND_OK) {\n","to":"    if (ergo_actor_self() == sup || ergo_actor_send(sup, &r->m) != ERGO_SEND_OK) {\n","rule":"Every exit of a monitored child reaches the supervisor, the one of a child that ended before its monitor too, whose report runs on the supervisor's own busy fiber (FateDesign.ExitsOnce).","killers":["make:compiler/nativert:test-actor"]},
-    {"name":"nativert-task-stack-is-a-small-slot","origin":"wf10 NB2-FIXPOINT-STAGE3-BUILDS-ON-THE-FIBERS-RUNTIME r1","file":"compiler/nativert/ergo_task_fiber.c","from":"    cfg.stack_reserve = task_stack_reserve();\n","to":"","rule":"A task's stack slot is reserved to Main's limit (1 GiB, or a sixty-fourth of RLIMIT_AS), committed on touch, as Go grows a goroutine's stack to main's: a finite recursion past 256 KiB on a task runs to its result (the native self-build's stage 3 died at 256 KiB).","killers":["command:task-stack"]}
+    {"name":"nativert-task-stack-is-a-small-slot","origin":"wf10 NB2-FIXPOINT-STAGE3-BUILDS-ON-THE-FIBERS-RUNTIME r1","file":"compiler/nativert/ergo_task_fiber.c","from":"    cfg.stack_reserve = task_stack_reserve();\n","to":"","rule":"A task's stack slot is reserved to Main's limit (1 GiB, or a sixty-fourth of RLIMIT_AS), committed on touch, as Go grows a goroutine's stack to main's: a finite recursion past 256 KiB on a task runs to its result (the native self-build's stage 3 died at 256 KiB).","killers":["command:task-stack"]},
+    {"name":"nativert-task-stack-regions-are-writable","origin":"wf10 NB2-TASK-STACKS-MAP-UNDER-A-SMALL-ADDRESS-SPACE r1","file":"compiler/nativert/fiber.c","from":"    void *m = pool_grows(p) ? ergo_os_reserve(bytes) : ergo_os_map(bytes, true);\n","to":"    void *m = ergo_os_map(bytes, true);\n","rule":"A pool whose stacks grow in place reserves its regions untouchable (PROT_NONE), outside RLIMIT_DATA: under a data bound a live task costs what its stack holds, not its 1 GiB reserve, so tasks map there as Go's goroutines do (StacksGrowUnderADataBound; the three task laws of compiler/nb2/emit died with \"cannot map a task's stack\" under the test runner's 2 GiB RLIMIT_DATA).","killers":["make:compiler/nativert:test-sched"]},
+    {"name":"nativert-task-stack-keeps-what-it-grew","origin":"wf10 NB2-TASK-STACKS-MAP-UNDER-A-SMALL-ADDRESS-SPACE r1","file":"compiler/nativert/fiber.c","from":"    if (lo < keep) {\n        ergo_os_drop_pages(lo, (size_t)(keep - lo));","to":"    if (lo < keep && 0) {\n        ergo_os_drop_pages(lo, (size_t)(keep - lo));","rule":"A slot given back loses what its fiber grew (its pages and its charge against RLIMIT_DATA), cached or not: else a second deep task on a fresh slot runs past the data bound (StacksGrowUnderADataBound).","killers":["make:compiler/nativert:test-sched"]}
   ]
 }

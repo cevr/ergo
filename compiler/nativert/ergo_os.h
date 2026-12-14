@@ -251,6 +251,14 @@ int64_t ergo_os_live_blocks(void);
    charge either); NULL when none. */
 void *ergo_os_map(size_t len, bool noreserve);
 void ergo_os_unmap(void *p, size_t len);
+/* Address space no page of which may be touched (PROT_NONE): no commit
+   charge, and on Linux outside RLIMIT_DATA, which counts writable private
+   mappings only (RLIMIT_AS counts it); NULL when none, and on Darwin,
+   whose stacks do not grow (ergo_task_fiber.c). */
+void *ergo_os_reserve(size_t len);
+/* [p, p+len) becomes readable and writable (rw), or untouchable again;
+   0, else a negated errno: -ENOMEM past RLIMIT_DATA. */
+int64_t ergo_os_protect(void *p, size_t len, bool rw);
 /* The pages of [p, p+len) are dropped; they read as zero again. */
 void ergo_os_drop_pages(void *p, size_t len);
 
