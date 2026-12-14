@@ -346,11 +346,11 @@
       "name": "dash-main-ignores-pace",
       "origin": "wf10 RT-SPIKE PACE1",
       "file": "examples/dash-gui/cmd/dash-gui/main.ergo",
-      "from": "\tcase _:\n\t\tpace.NewAtEdges(PaceLimit)\n",
-      "to": "\tcase _:\n\t\tpace.Default\n",
+      "from": "\tcase _:\n\t\tAtEdges\n",
+      "to": "\tcase _:\n\t\tDefault\n",
       "rule": "play's -pace edges, the default, binds pace.NewAtEdges: Go collects between frames.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/cmd/dash-gui:law:PaceOfNamesTheProvider"
       ]
     },
     {
@@ -368,11 +368,11 @@
       "name": "dash-main-ignores-hold",
       "origin": "wf10 RT-SPIKE PACE2",
       "file": "examples/dash-gui/cmd/dash-gui/main.ergo",
-      "from": "holdFlag.Get(v))",
-      "to": "0)",
+      "from": "hold: holdFlag.Get(v),",
+      "to": "hold: 0,",
       "rule": "play's -hold N holds each run of at most N frames: one forced collection after a held run.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/cmd/dash-gui:law:PlayKeepsItsFlags"
       ]
     }
   ]
