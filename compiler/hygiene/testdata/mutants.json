@@ -632,6 +632,18 @@
       "killers": [
         "compiler/hygiene:law:DocsListNamesEveryDocOnce"
       ]
+    },
+    {
+      "name": "hygiene-fast-examples-unkilled-program-ignored",
+      "origin": "wf10 HYGIENE-LEDGER-RULES-HAVE-ERGO-TWINS-P1",
+      "file": "compiler/hygiene/fast_examples.ergo",
+      "decl": "FastTierExampleFindings",
+      "from": "\t\t} else if fastTierNamedRows(named, program).Len() == 0 {",
+      "to": "\t\t} else if false && fastTierNamedRows(named, program).Len() == 0 {",
+      "rule": "A fast-tier program no ledger row names as a killer must be reported: ignoring it lets a program that kills no mutant stand in the fast tier.",
+      "killers": [
+        "compiler/hygiene:law:FastTierExamplesAreLedgerKillersLaw"
+      ]
     }
   ]
 }
