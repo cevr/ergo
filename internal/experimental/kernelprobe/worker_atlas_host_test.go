@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -123,6 +124,117 @@ func TestAtlasCutsAWaitingCell(t *testing.T) {
 	if want := "cell c1: cut null (cut: the cell was cut: waiting); read: pending as handle h-c1-"; !strings.Contains(out.String(), want) {
 		t.Fatalf("atlas kernel-cell printed no line with %q:\n%s", want, out.String())
 	}
+}
+
+// TestAtlasRestartsItsWorker runs a session through Atlas's own host whose
+// worker the test kills with SIGKILL between cells: cell 1 binds data, a
+// store keeps it, cell 2 defines a function, then the test kills the
+// worker and sends cell 3 on standard input, which calls the function and
+// reads the data. Atlas starts a fresh worker for cell 3 and rebuilds the
+// session in it from the store and the cells since, so cell 3 completes
+// with 83. It builds Go because the death is a real worker process's,
+// killed by the operating system, and its restart is the binary's process
+// starter (cmd/atlas); the host's laws (RestartReplaysTheLogSinceStored,
+// CleanRestartTellsNoLoss in kernel/host) kill in-process workers, so no
+// Ergo test reaches either. It catches a restart that restores the store
+// without replaying the cells since it (the function is gone).
+func TestAtlasRestartsItsWorker(t *testing.T) {
+	needsBuild(t)
+	home := t.TempDir()
+	worker := builtWorker(t)
+	cmd := kernelCellCommand(t, home, nil, "x = 41", ":store", "function f() return x + 1 end", "-")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errs bytes.Buffer
+	cmd.Stderr = &errs
+	limit, err := boundOf(proclimit.DefaultLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proclimit.Start(cmd, limit); err != nil {
+		t.Fatalf("atlas: %v", err)
+	}
+	var hung atomic.Bool
+	stop := testwait.AfterFunc(t, func() {
+		hung.Store(true)
+		_ = cmd.Process.Kill()
+	})
+	var out strings.Builder
+	killed := 0
+	lines := bufio.NewScanner(stdout)
+	for lines.Scan() {
+		out.WriteString(lines.Text() + "\n")
+		if strings.HasPrefix(lines.Text(), "cell c2: ") && killed == 0 {
+			killed = killWorkersOf(t, cmd.Process.Pid, worker)
+			if _, err := stdin.Write([]byte("return f() + x\n")); err != nil {
+				t.Errorf("atlas's standard input: %v", err)
+			}
+			_ = stdin.Close()
+		}
+	}
+	err = cmd.Wait()
+	stop()
+	if hung.Load() {
+		t.Fatalf("hung: atlas kernel-cell did not end by the test's deadline (killed); it printed:\n%s\nstderr:\n%s", out.String(), errs.String())
+	}
+	if killed != 1 {
+		t.Fatalf("the test killed %d workers of atlas, want 1:\n%s\nstderr:\n%s", killed, out.String(), errs.String())
+	}
+	if err != nil {
+		t.Fatalf("atlas kernel-cell: %v\nstdout:\n%s\nstderr:\n%s", err, out.String(), errs.String())
+	}
+	for _, want := range []string{"cell c1: completed", "\nstored\n", "cell c2: completed", "cell c3: completed 83\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("atlas kernel-cell printed no line %q:\n%s\nstderr:\n%s", want, out.String(), errs.String())
+		}
+	}
+}
+
+// killWorkersOf kills with SIGKILL each process whose parent is parent and
+// whose program is worker, and gives how many it killed. It does not wait
+// for their end: atlas sees it as the end of the worker's output, whether
+// before or after it sends the next cell.
+func killWorkersOf(t *testing.T, parent int, worker string) int {
+	t.Helper()
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if real, err := filepath.EvalSymlinks(worker); err == nil {
+		worker = real
+	}
+	var pids []int
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		stat, err := os.ReadFile(filepath.Join("/proc", e.Name(), "stat"))
+		if err != nil {
+			continue
+		}
+		fields := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+		if len(fields) < 2 || fields[1] != strconv.Itoa(parent) {
+			continue
+		}
+		exe, err := os.Readlink(filepath.Join("/proc", e.Name(), "exe"))
+		if err != nil || exe != worker {
+			continue
+		}
+		pids = append(pids, pid)
+	}
+	for _, pid := range pids {
+		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+			t.Fatalf("kill %d: %v", pid, err)
+		}
+	}
+	return len(pids)
 }
 
 // kernelCellCommand is atlas kernel-cell over the built worker in home,
