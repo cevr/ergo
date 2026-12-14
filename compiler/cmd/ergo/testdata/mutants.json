@@ -1176,6 +1176,26 @@
       "to": "",
       "rule": "ergo code routes to RunCode: `ergo code` with no command prints the code command usage and exits 2, instead of reporting the backend cutover.",
       "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "cmd-ergo-dev-session-ignores-env-mismatch",
+      "origin": "wf10 SELFHOST-DEV-WATCHES-AND-RERUNS-P1",
+      "file": "compiler/cmd/ergo/dev_cmd.ergo",
+      "decl": "devAnswerOf",
+      "from": "\tif !slices.Equal(devEnvironment(req.Env), s.Env) {\n",
+      "to": "\tif false {\n",
+      "rule": "a dev request is served only in the daemon own filtered environment: a mismatched env is answered another environment and not served, never run as a check.",
+      "killers": ["compiler/cmd/ergo:law:DevAnswersMatchingCheckAndIdlesAfterInactivity"]
+    },
+    {
+      "name": "cmd-ergo-dev-session-idle-ignores-activity",
+      "origin": "wf10 SELFHOST-DEV-WATCHES-AND-RERUNS-P1",
+      "file": "compiler/cmd/ergo/dev_cmd.ergo",
+      "decl": "devAnswerOf",
+      "from": "\tlet updated = devSession{..s, Last: now}\n",
+      "to": "\tlet updated = s\n",
+      "rule": "every handled dev request resets the idle clock: activity inside the idle span keeps the daemon alive past the original span, and it expires one span after the last request.",
+      "killers": ["compiler/cmd/ergo:law:DevAnswersMatchingCheckAndIdlesAfterInactivity"]
     }
   ]
 }
