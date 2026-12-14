@@ -632,6 +632,18 @@
       "killers": [
         "compiler/hygiene:law:DocsListNamesEveryDocOnce"
       ]
+    },
+    {
+      "name": "hygiene-std-copy-sorted-keys-missed",
+      "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS-P3",
+      "file": "compiler/hygiene/examples_std_copy.ergo",
+      "decl": "stdCopyStdFor",
+      "from": "\tif name == \"sortedKeys\" && stdCopySortedKeysShape(body) {",
+      "to": "\tif false && name == \"sortedKeys\" && stdCopySortedKeysShape(body) {",
+      "rule": "A sortedKeys helper whose body appends each key and sorts copies slices.Sorted(maps.Keys(m)): missing it lets the example keep its own sortedKeys.",
+      "killers": [
+        "compiler/hygiene:law:ExamplesKeepNoStdCopyLaw"
+      ]
     }
   ]
 }
