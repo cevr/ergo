@@ -632,6 +632,18 @@
       "killers": [
         "compiler/hygiene:law:DocsListNamesEveryDocOnce"
       ]
+    },
+    {
+      "name": "hygiene-spec-items-cited-uncited-item-dropped",
+      "origin": "wf10 HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS-P3",
+      "file": "compiler/hygiene/spec_items_cited.ergo",
+      "decl": "SpecItemsCitedFindings",
+      "from": "\t\tif listed.Get(row) == option.None {",
+      "to": "\t\tif false && listed.Get(row) == option.None {",
+      "rule": "An uncited spec item that no row of spec-uncited.txt names must be named: dropping the check lets a new prose-only rule item pass uncited.",
+      "killers": [
+        "compiler/hygiene:law:SpecItemsCitedLaw"
+      ]
     }
   ]
 }
