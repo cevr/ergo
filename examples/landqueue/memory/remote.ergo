@@ -5,7 +5,6 @@
 
 import landqueue/queue
 import option
-import strings
 import sync
 
 // Remote is queue.Remote over a Git's refs: the hub's main is
@@ -76,7 +75,7 @@ func NewCheck(g Git, failed Map[string, []string], others []string) ScriptedChec
 
 // Check is the candidate's end in lane.
 func Check(c ScriptedCheck, lane string, candidate string) queue.CheckEnd {
-	let end = queue.CheckEnd{Failed: scriptedEnd(c, strings.TrimPrefix(lane, "/lanes/"), candidate)}
+	let end = queue.CheckEnd{Failed: scriptedEnd(c, lane, candidate)}
 	c.ran.Set(c.ran.Get().Append(Checked{Candidate: candidate, End: end}))
 	end
 }
