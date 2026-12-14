@@ -50,6 +50,48 @@ func precAt(n int) int {
 // precedence is a binary operator's precedence (Go's), 0 for another kind.
 func precedence(n uint8) int { precAt(int(n)) }
 
+// PrecedenceSpacing: the source chains below are gofmt's text for their
+// operators, so each formats to itself and every source law holds (the
+// output parses to the input's tree, ShapeHolds among them). `%` binds at
+// level 5: tight beside `*` and `/`, blank beside `+`. A
+// lower-precedence binary child of a higher-precedence operator keeps the
+// parentheses the tree needs (`a * (b + c)`), a higher-precedence child
+// gets none, and the tight forms, spaced differently, format to the same
+// text.
+law PrecedenceSpacing(n int) {
+	let plain = []string{
+		"let v = a * b % c\n",
+		"let v = a / b % c\n",
+		"let v = a%b + c\n",
+		"let v = a*b + c\n",
+		"let v = a + b%c\n",
+		"let v = a + b*c\n",
+		"let v = a * (b + c)\n",
+		"let v = (a + b) * c\n",
+		"let v = a * (b % c)\n",
+	}
+	let tight = []string{
+		"let v=a*b%c\n",
+		"let v=a/b%c\n",
+		"let v=a%b+c\n",
+		"let v=a*b+c\n",
+		"let v=a+b%c\n",
+		"let v=a+b*c\n",
+		"let v=a*(b+c)\n",
+		"let v=(a+b)*c\n",
+		"let v=a*(b%c)\n",
+	}
+	let src = if n%2 == 1 { tight } else { plain }
+	let mut ok = true
+	for i in 0..plain.Len() {
+		let got = Source(src[i], 0) catch { case SyntaxFailure | OutputLimit: return false }
+		if got != plain[i] || !ShapeHolds(src[i]) || CheckLaws(src[i]) != "ok\n" {
+			ok = false
+		}
+	}
+	ok
+}
+
 // ---------------------------------------------------------------- line breaks
 
 func forcesBreak(p mut Printer, id dense.ID[syntax.Node]) bool {
