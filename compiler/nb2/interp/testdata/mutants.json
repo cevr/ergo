@@ -66,7 +66,7 @@
       "file": "compiler/nb2/interp/core.ergo",
       "decl": "narrow",
       "from": "\tif tt.Kind == mir.KFloat && tt.Size == 4 {\n\t\treturn V{..v, F: float64(float32(v.F))}\n\t}\n",
-      "to": "",
+      "to": "\tif false && tt.Kind == mir.KFloat && tt.Size == 4 {\n\t\treturn V{..v, F: float64(float32(v.F))}\n\t}\n",
       "rule": "Every float32 result holds its float rounded to single precision, as Go computes it.",
       "killers": [
         "command:nb2agree"
