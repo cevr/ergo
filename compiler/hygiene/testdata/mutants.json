@@ -586,6 +586,18 @@
       ]
     },
     {
+      "name": "hygiene-spec-citations-bad-item-number-ignored",
+      "origin": "wf10 HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS-P1",
+      "file": "compiler/hygiene/spec_citations.ergo",
+      "decl": "SpecCitationFindings",
+      "from": "\t\t\t\tif !specItemCited(items, c.Heading, c.Number) {",
+      "to": "\t\t\t\tif false && !specItemCited(items, c.Heading, c.Number) {",
+      "rule": "A citation names an item the section holds: a resolution that ignores the number finds every section.",
+      "killers": [
+        "compiler/hygiene:law:SpecCitationsResolveLaw"
+      ]
+    },
+    {
       "name": "hygiene-doc-build-bare-build-allowed",
       "origin": "wf10 HYGIENE-DOC-RULES-HAVE-ERGO-TWINS-P4",
       "file": "compiler/hygiene/doc_build.ergo",
