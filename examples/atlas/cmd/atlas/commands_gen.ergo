@@ -10,6 +10,7 @@ func Commands() []Command {
 		experimentStepCommand(),
 		imageDaemonCommand(),
 		imageDrillCommand(),
+		kernelCellCommand(),
 		loginCommand(),
 		loginDrillCommand(),
 		mcpCommand(),

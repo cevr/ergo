@@ -2,6 +2,7 @@ import exec
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/handles
 import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/kernel/host
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/questions
 import github.com/cevr/ergo/modules/atlas/subagent
@@ -208,6 +209,40 @@ func CutCell(p ScriptedKernelPort, cellID string, reason kernel.CutReason) kerne
 
 // KillCell kills a running cell on the scripted engine.
 func KillCell(p ScriptedKernelPort, cellID string) fails kernel.KernelError {
+	p.Engine.Kill(cellID)
+}
+
+// HostedKernelPort adapts host.Engine, a kernel worker Atlas hosts, to the
+// KernelPort capability; the binary that binds it chooses the worker's link.
+type HostedKernelPort {
+	Engine host.Engine,
+} implements KernelPort
+
+// Name returns the hosted engine's name.
+func Name(p HostedKernelPort) string { p.Engine.EngineName() }
+
+// RunCell executes one cell via kernel.RunCellWithEngine on the hosted engine.
+func RunCell(p HostedKernelPort, reg handles.Registry, req kernel.EvalRequest) (handles.Registry, kernel.EvalResult) fails kernel.KernelError {
+	kernel.RunCellWithEngine(p.Engine, reg, req)
+}
+
+// SnapshotSession captures the session from the hosted engine.
+func SnapshotSession(p HostedKernelPort, sessionID handle.SessionID) kernel.SnapshotBlob fails kernel.KernelError {
+	p.Engine.Snapshot(sessionID)
+}
+
+// RestoreSession restores a snapshot on the hosted engine.
+func RestoreSession(p HostedKernelPort, sessionID handle.SessionID, blob kernel.SnapshotBlob) kernel.RestoreResult fails kernel.KernelError {
+	p.Engine.Restore(sessionID, blob)
+}
+
+// CutCell cuts a cell on the hosted engine.
+func CutCell(p HostedKernelPort, cellID string, reason kernel.CutReason) kernel.CutReport fails kernel.KernelError {
+	p.Engine.Cut(cellID, reason)
+}
+
+// KillCell kills a running cell on the hosted engine.
+func KillCell(p HostedKernelPort, cellID string) fails kernel.KernelError {
 	p.Engine.Kill(cellID)
 }
 
