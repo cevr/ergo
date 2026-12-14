@@ -141,18 +141,23 @@ func SelectObligations(st ObligationStore, pkgID uint32, spec SelectionSpec) Sel
 
 	let mut kept = []uint32{}
 	let mut skipped = []uint32{}
+	let mut skipLawMatched = false
 	for id in candidates {
 		let title = TitleAt(st, id)
 		let full = FullAt(st, id)
-		if spec.SkipLaw != "" && IsLawAt(st, id) && title == spec.SkipLaw {
-			skipped = skipped.Append(id)
+		let inMatch = !hasFilter || matchesObligation(true, filterProg, spec.Filter, title, full)
+		if !inMatch {
 			continue
 		}
-		let inMatch = !hasFilter || matchesObligation(true, filterProg, spec.Filter, title, full)
+		if spec.SkipLaw != "" && IsLawAt(st, id) && title == spec.SkipLaw {
+			skipped = skipped.Append(id)
+			skipLawMatched = true
+			continue
+		}
 		let outMatch = hasSkip && matchesObligation(true, skipProg, spec.Skip, title, full)
-		if inMatch && !outMatch {
+		if !outMatch {
 			kept = kept.Append(id)
-		} else if inMatch && outMatch {
+		} else {
 			skipped = skipped.Append(id)
 		}
 	}
@@ -163,7 +168,7 @@ func SelectObligations(st ObligationStore, pkgID uint32, spec SelectionSpec) Sel
 			SkippedIDs:          skipped,
 			TotalCandidates:     candidates.Len(),
 			Empty:               true,
-			FilterUnmatched:     hasFilter,
+			FilterUnmatched:     hasFilter && !skipLawMatched,
 			HasError:            false,
 			ErrorCode:           0,
 			ErrorMessage:        "",
