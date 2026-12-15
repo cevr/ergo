@@ -2133,13 +2133,8 @@
       "from": "\tif !JoinsToTheFile(text, before) {",
       "to": "\tif false {",
       "rule": "plugin-test refuses units that lose a byte by law UnitsAreTheFile (memory's PluginTestNamesTheLaw).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:PluginTestNamesTheLaw"
       ]
     },
     {
@@ -2149,13 +2144,8 @@
       "from": "\t\tif c.Changes.Len() != 0 {\n\t\t\treturn refused(p, \"CommentEditIsNoChange\"",
       "to": "\t\tif false {\n\t\t\treturn refused(p, \"CommentEditIsNoChange\"",
       "rule": "plugin-test refuses a comment edit read as a change by law CommentEditIsNoChange (memory's PluginTestNamesTheLaw).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:PluginTestNamesTheLaw"
       ]
     },
     {
@@ -2165,13 +2155,8 @@
       "from": "\t\tlaws = slices.Concat(laws, try indexes(p, snap, files, note.Text))\n",
       "to": "\t\tlet _ = note\n",
       "rule": "A plugin with an Indexer is held to the Indexer's laws (memory's PluginTestNamesTheLaw: the laws admitted name them).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:PluginTestNamesTheLaw"
       ]
     },
     {
@@ -2181,13 +2166,8 @@
       "from": "\t\t\tif !trusted(t, c) {",
       "to": "\t\t\tif false {",
       "rule": "A [language.NAME] command runs only once work trust allowed it (memory's LanguageRunsOnlyTrusted).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:LanguageRunsOnlyTrusted"
       ]
     },
     {
@@ -2197,13 +2177,8 @@
       "from": "\t\t\tpatterns = l.Files\n",
       "to": "\t\t\tpatterns = []string{}\n",
       "rule": "A [language.NAME] reads only its files (memory's LanguageRunsOnlyTrusted).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:LanguageRunsOnlyTrusted"
       ]
     },
     {
