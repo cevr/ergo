@@ -390,6 +390,18 @@
       "killers": [
         "std/http:law:WireBodyPastTheLimitFails"
       ]
+    },
+    {
+      "name": "http-fetch-remote-into-ignores-max-body-bytes",
+      "origin": "ember STD-HTTP-FETCH-REMOTE-INTO-HAS-AN-ERGO-ROW",
+      "file": "std/http/fetchremoteintonative.ergo",
+      "decl": "friOver",
+      "from": "\ttotal+size > limits.MaxBodyBytes",
+      "to": "\ttotal+size > limits.MaxBodyBytes+1000000",
+      "rule": "A streamed body may total MaxBodyBytes bytes and no more: friOver is the one budget check every part goes through before put, so ignoring it streams an oversized body whole instead of failing TooLarge.",
+      "killers": [
+        "std/http:law:FetchRemoteIntoStreamsAndRedirectsAsGo"
+      ]
     }
 ]
 }
