@@ -1269,6 +1269,16 @@
       "to": "",
       "rule": "the ratchet and count-named test rule is called over tracked .ratchet and non-testdata .ergo files, so a count-named test in a compiler file fails the hygiene run.",
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cmd-ergo-test-stored-cases-skipped",
+      "origin": "wf10 ERGO-TEST-REPLAYS-STORED-CASES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "storedCasesOf",
+      "from": "\t\tif samples.Len() == 0 {\n\t\t\tcontinue\n",
+      "to": "\t\tif true {\n\t\t\tcontinue\n",
+      "rule": "ergo test hands each wanted law its ergo.cases tapes, so the evaluator replays a stored case before its draws and a stored counterexample fails the law at case 0, as stage 0 does.",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
     }
   ]
 }
