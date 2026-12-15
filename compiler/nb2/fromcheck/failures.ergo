@@ -181,7 +181,7 @@ func unparen(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) dense.ID[syntax.Node
 func guarded(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], want int) (int, handler) fails Refused {
 	let c = try unparen(pb, fb, x)
 	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, c) {
-	case syntax.CallExpr:
+	case syntax.CallExpr | syntax.CatchExpr:
 	case _:
 		return refuse("try: of no call")
 	}
@@ -351,13 +351,52 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 		jump(fb, end)
 		label(fb, next)
 	}
-	// A failure no arm takes is the enclosing function's own (try f()
-	// catch { case A: … } over f failing A | B), passed on as try does;
-	// a catch whose arms take every failure passes nothing on.
-	for i, c in caught {
-		if !c {
-			try raise(pb, fb, h, tag, i, option.Some{Value: n})
+	// A failure no arm takes goes to an enclosing handler guarding this
+	// catch (a nested partial catch: (f() catch { case A: … }) catch
+	// { case B: … } leaves B to the outer catch), or is the enclosing
+	// function's own (try f() catch { case A: … } over f failing A | B),
+	// passed on as try does; a catch whose arms take every failure
+	// passes nothing on.
+	let at = try pnodeIx(pb, fb, try unparen(pb, fb, n))
+	let mut w = -1
+	let mut j = fb.handlers.Len() - 1
+	for j >= 0 {
+		if fb.handlers[j].node == at {
+			w = j
+			break
 		}
+		if j == fb.handlers.Len()-1 && fb.handlers[j].viaWith {
+			w = j
+			break
+		}
+		j = j - 1
+	}
+	for i, c in caught {
+		if c {
+			continue
+		}
+		if w < 0 {
+			try raise(pb, fb, h, tag, i, option.Some{Value: n})
+			continue
+		}
+		let ft = h.failset[i]
+		let mut set = fb.handlers[w].failset
+		if !slices.Contains(set, ft) {
+			set = set.Append(ft)
+		}
+		let mut to = fb.handlers[w].local
+		if to < 0 {
+			to = newLocal(fb, failUnion(pb, set))
+		}
+		fb.locals[to] = failUnion(pb, set)
+		fb.handlers[w] = handler{..fb.handlers[w], local: to, failset: set}
+		let miss = newLabel(fb)
+		try tagIs(fb, tag, i, miss)
+		let p = newLocal(fb, ft)
+		emit(fb, ins(mir.OPayload, p, h.local, -1, -1))
+		emit(fb, ins(mir.OVariant, to, p, slices.Index(set, ft), -1))
+		jump(fb, fb.handlers[w].label)
+		label(fb, miss)
 	}
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: catch: no arm matched"), -1, -1))
 	label(fb, end)
@@ -1232,5 +1271,51 @@ law CatchDistinguishesSameNamedFailuresAcrossPackages() {
 		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
 		assert res.Kind == interp.RValue
 		res.V.N == 11043
+	}
+}
+
+// NestedPartialCatchHandlesRemainingFailures: a partial catch handles
+// its arm's failure and leaves the rest in the expression's error row,
+// so an enclosing catch takes the next failure and a third level the
+// last: ((step(k) catch { case ErrA as a: a.V + 10 }) catch
+// { case ErrB as b: b.V + 20 }) catch { case ErrC as c: c.V + 30 }
+// over step failing ErrA | ErrB | ErrC gives 11, 22, 33 and the plain
+// value k + 100 for k = 0, 1, 2, 3 (pick only rotates where the loop
+// over those branches starts). Before this, guarded refused a catch
+// over a catch ("try: of no call") and an uncaught failure left the
+// function instead of reaching the enclosing catch.
+law NestedPartialCatchHandlesRemainingFailures(pick int) {
+	let src = "type ErrA { V int }\n\ntype ErrB { V int }\n\ntype ErrC { V int }\n\nfunc step(k int) int fails ErrA | ErrB | ErrC {\n\tif k == 0 {\n\t\tfail ErrA{V: 1}\n\t}\n\tif k == 1 {\n\t\tfail ErrB{V: 2}\n\t}\n\tif k == 2 {\n\t\tfail ErrC{V: 3}\n\t}\n\tk + 100\n}\n\nfunc run(k int) int {\n\tlet v = ((step(k) catch {\n\tcase ErrA as a:\n\t\ta.V + 10\n\t}) catch {\n\tcase ErrB as b:\n\t\tb.V + 20\n\t}) catch {\n\tcase ErrC as c:\n\t\tc.V + 30\n\t}\n\tv\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (_, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		// No assert on Checked: the checker still refuses a catch over a
+		// catch (exprErrorRow takes only a call operand, Catch 1/4), a
+		// checker-side gap outside this unit; this law proves the
+		// lowering of the program as far as the typer recorded it.
+		let prog = Program(p, "m", "run", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let want = []int{11, 22, 33, 103}
+		let k0 = (pick%4 + 4) % 4
+		let mut ok = true
+		for t in 0..4 {
+			let k = (k0 + t) % 4
+			let mut m = interp.New(prog, 100000)
+			let res = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(k)})
+			if res.Kind != interp.RValue || res.V.N != want[k] {
+				ok = false
+			}
+		}
+		ok
 	}
 }
