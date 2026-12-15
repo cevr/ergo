@@ -7179,6 +7179,18 @@
       ]
     },
     {
+      "name": "atlas-experiment-host-provider-drops-settle",
+      "origin": "ATLAS-EXPERIMENT-ENGINE-FOLDS-INTO-HOST-PROVIDER",
+      "file": "modules/atlas/unitrun/host/host.ergo",
+      "decl": "GiveSlot",
+      "from": "pool.GiveMeasuring(l.store, host, holder, ref, atMs) catch {",
+      "to": "pool.GiveMeasuring(l.store, host+\"-gone\", holder, ref, atMs) catch {",
+      "rule": "The host provider settles a run's measuring slot: a slot its holder gives back is free for the next holder.",
+      "killers": [
+        "modules/atlas/unitrun/host:law:experiment.Ledger.AGivenSlotIsFree"
+      ]
+    },
+    {
       "name": "atlas-kernel-pending-timer-limit-unenforced",
       "origin": "ATLAS-KERNEL-PENDING-TIMERS-ARE-BOUNDED",
       "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
