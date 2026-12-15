@@ -522,5 +522,14 @@ github.com/cevr/ergo/runtime/v1.HookAt	testing	atBody
 github.com/cevr/ergo/runtime/v1.HookPoint	testing	pointBody
 github.com/cevr/ergo/runtime/v1/digest.HotpKeyState	totp	keyStateBody
 github.com/cevr/ergo/runtime/v1/digest.HotpNumber	totp	hotpNumberBody
+github.com/cevr/ergo/runtime/v1/sql.SQLPool	sql	hostnativePool
+github.com/cevr/ergo/runtime/v1/sql.SQLOpen	sql	hostnativeOpen
+github.com/cevr/ergo/runtime/v1/sql.SQLExec	sql	execBody
+github.com/cevr/ergo/runtime/v1/sql.SQLQuery	sql	queryBody
+github.com/cevr/ergo/runtime/v1/sql.SQLBegin	sql	beginBody
+github.com/cevr/ergo/runtime/v1/sql.SQLTxExec	sql	txExecBody
+github.com/cevr/ergo/runtime/v1/sql.SQLTxQuery	sql	txQueryBody
+github.com/cevr/ergo/runtime/v1/sql.SQLCommit	sql	commitBody
+github.com/cevr/ergo/runtime/v1/sql.SQLRollback	sql	rollbackBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	rpc	nextIDBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCCall	rpc	callBody
