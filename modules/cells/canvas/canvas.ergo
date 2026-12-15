@@ -1,0 +1,572 @@
+// Package canvas draws a canvas's paint list (ui.CanvasNode's Paint) into
+// a grid of cells: a picture of pixels, two to a cell each way (Raster),
+// packed into Unicode quadrant blocks, each cell its glyph, a foreground
+// and a background colour (Blit). It is the rasterizer the OpenTUI host
+// drew with (hosts/opentui/tui/canvas.ergo), in pure Ergo.
+//
+// Paths are flattened to straight lines under the transforms in effect; a
+// fill covers the pixels whose centres the path holds under the nonzero
+// rule; a stroke is a fill of one quad a segment, the width wide in the
+// space it was drawn in; a clip is the box around its transformed
+// rectangle. Colors blend source over.
+
+import bits
+import color
+import github.com/cevr/ergo/modules/cells/grid
+import math
+import rand
+import strings
+import term
+import ui
+
+// pt is a point.
+type pt { X float64, Y float64 }
+
+// area is a box of pixels: x0, y0 inside, x1, y1 past it.
+type area { x0 float64, y0 float64, x1 float64, y1 float64 }
+
+// pushed is what a PopPaint undoes: the transform and the clip before it.
+type pushed { was ui.Affine, clip area }
+
+// picture is pixels being painted: rows of w RGBA pixels.
+type picture { px []byte, w int }
+
+// crossing is where a contour's edge crosses a scan line, and which way.
+type crossing { x float64, wind int }
+
+// curveSteps is how many lines a quadratic or cubic segment becomes.
+let curveSteps = 16
+
+// Quadrants is the glyph of each 2x2 pattern, indexed by its bits: 1 the
+// upper left subpixel, 2 the upper right, 4 the lower left, 8 the lower
+// right shown in the foreground.
+let Quadrants = []string{" ", "▘", "▝", "▀", "▖", "▌", "▞", "▛", "▗", "▚", "▐", "▜", "▄", "▙", "▟", "█"}
+
+// Raster is the picture of ops over cols by rows cells, where a cell is
+// cellW DIPs across and cellH down: 2*cols by 2*rows RGBA pixels (four
+// bytes each, rows top down); pixels nothing paints are transparent.
+func Raster(ops []ui.PaintOp, cols int, rows int, cellW float64, cellH float64) []byte {
+	let w = if cols > 0 { 2 * cols } else { 0 }
+	let h = if rows > 0 { 2 * rows } else { 0 }
+	let mut pic = picture{px: []byte{}, w: w}
+	if w > 0 && h > 0 {
+		pic.px = []byte{0}.Repeat(4 * w * h)
+	}
+	let mut m = ui.Scale(2.0/cellW, 2.0/cellH)
+	let mut clip = area{x0: 0, y0: 0, x1: float64(w), y1: float64(h)}
+	let mut stack = []pushed{}
+	for op in ops {
+		match op {
+		case ui.FillOp as x:
+			pic.fill(flatten(x.Path, m), x.Color, clip)
+		case ui.StrokeOp as x:
+			for c in flatten(x.Path, ui.Identity()) {
+				for i in 1..c.Len() {
+					pic.fill([][]pt{c[i-1].quad(c[i], x.Width/2, m)}, x.Color, clip)
+				}
+			}
+		case ui.PushTransform as x:
+			stack = stack.Append(pushed{was: m, clip: clip})
+			m = compose(m, x.M)
+		case ui.PushClip as x:
+			stack = stack.Append(pushed{was: m, clip: clip})
+			let (lo, hi) = bounds(flatten(ui.RectPath(x.X, x.Y, x.W, x.H), m))
+			clip = area{x0: fmax(clip.x0, lo.X), y0: fmax(clip.y0, lo.Y), x1: fmin(clip.x1, hi.X), y1: fmin(clip.y1, hi.Y)}
+		case ui.ImageOp:
+			// No image source is decoded in cells: an image paints nothing.
+		case ui.PopPaint:
+			if stack.Len() > 0 {
+				let top = stack[stack.Len()-1]
+				stack = stack[:stack.Len()-1]
+				m = top.was
+				clip = top.clip
+			}
+		}
+	}
+	pic.px
+}
+
+// sub is one subpixel of a cell: whether anything painted it, and its
+// colour.
+type sub { on bool, r int, g int, b int }
+
+// Blit draws ops over the cols by rows cells from column col, row row of
+// g (Raster at cellW by cellH DIPs a cell), each cell a quadrant block of
+// its four subpixels: a cell no op paints is left as it was. A cell some
+// subpixels of which are left transparent shows the painted ones in the
+// foreground, their mean colour, over the cell's background as it was. A
+// cell painted whole is split in two colours: the two subpixels farthest
+// apart in RGB (the first such pair in the order UL, UR, LL, LR) seed the
+// two groups, each other subpixel joins the nearer seed (the first on a
+// tie), the larger group is the background and on two against two the
+// group holding the upper left subpixel; each group shows its mean
+// colour. Colours are written as depth quantizes them; a colour's alpha
+// is not shown (the cell is drawn or not).
+func Blit(g mut grid.Grid, col int, row int, cols int, rows int, ops []ui.PaintOp, cellW float64, cellH float64, depth term.Depth) {
+	let px = Raster(ops, cols, rows, cellW, cellH)
+	let w = 2 * cols
+	for r in 0..rows {
+		for c in 0..cols {
+			let mut s = []sub{}
+			for k in 0..4 {
+				let i = 4 * ((2*r+k/2)*w + 2*c + k%2)
+				s = s.Append(sub{on: px[i+3] != 0, r: int(px[i]), g: int(px[i+1]), b: int(px[i+2])})
+			}
+			let painted = mask(s)
+			if painted == 0 {
+				continue
+			}
+			let old = grid.At(*g, col+c, row+r)
+			if painted != 15 {
+				let fg = mean(s, painted)
+				grid.Put(g, col+c, row+r, grid.Cell{Text: Quadrants[painted], Pen: grid.Pen{Style: term.Style{..term.Plain, Fg: depth.Quantize(fg), Bg: old.Pen.Style.Bg}}})
+				continue
+			}
+			let front = split(s)
+			let bg = mean(s, 15^front)
+			let fg = if front == 0 { bg } else { mean(s, front) }
+			grid.Put(g, col+c, row+r, grid.Cell{Text: Quadrants[front], Pen: grid.Pen{Style: term.Style{..term.Plain, Fg: depth.Quantize(fg), Bg: depth.Quantize(bg)}}})
+		}
+	}
+}
+
+// mask is the bits of the painted subpixels of s.
+func mask(s []sub) int {
+	let mut m = 0
+	for k in 0..4 {
+		if s[k].on {
+			m = m + (1 << k)
+		}
+	}
+	m
+}
+
+// mean is the mean colour of the subpixels of s in the bits m, rounded.
+func mean(s []sub, m int) color.RGBA {
+	let mut n = 0
+	let mut r = 0
+	let mut g = 0
+	let mut b = 0
+	for k in 0..4 {
+		if m&(1<<k) != 0 {
+			n = n + 1
+			r = r + s[k].r
+			g = g + s[k].g
+			b = b + s[k].b
+		}
+	}
+	color.RGB(uint8((r+n/2)/n), uint8((g+n/2)/n), uint8((b+n/2)/n))
+}
+
+func dist(p sub, q sub) int { (p.r-q.r)*(p.r-q.r) + (p.g-q.g)*(p.g-q.g) + (p.b-q.b)*(p.b-q.b) }
+
+// split is the foreground bits of a cell whose four subpixels are all
+// painted, as Blit tells: 0 when they are one colour.
+func split(s []sub) int {
+	let mut si = 0
+	let mut sj = 0
+	let mut far = 0
+	for i in 0..4 {
+		for j in i+1..4 {
+			if s[i].dist(s[j]) > far {
+				si = i
+				sj = j
+				far = s[i].dist(s[j])
+			}
+		}
+	}
+	if far == 0 {
+		return 0
+	}
+	let mut m = 0
+	let mut n = 0
+	for k in 0..4 {
+		if s[k].dist(s[sj]) < s[k].dist(s[si]) {
+			m = m + (1 << k)
+			n = n + 1
+		}
+	}
+	if n > 2 || (n == 2 && m&1 != 0) { 15 ^ m } else { m }
+}
+
+// quad is the stroke of the line from p to q, half wide on each side, in
+// the space p and q are in, under m.
+func quad(p pt, q pt, half float64, m ui.Affine) []pt {
+	let dx = q.X - p.X
+	let dy = q.Y - p.Y
+	let l = math.Sqrt(dx*dx + dy*dy)
+	if l == 0 {
+		return []pt{}
+	}
+	let nx = -dy / l * half
+	let ny = dx / l * half
+	[]pt{apply(m, p.X+nx, p.Y+ny), apply(m, q.X+nx, q.Y+ny), apply(m, q.X-nx, q.Y-ny), apply(m, p.X-nx, p.Y-ny)}
+}
+
+// fill paints with paint the pixels inside clip whose centres the
+// contours cs hold under the nonzero rule.
+func fill(pic mut picture, cs [][]pt, paint ui.Color, clip area) {
+	if cs.Len() == 0 || paint.A == 0 {
+		return
+	}
+	let (lo, hi) = bounds(cs)
+	let top = int(fmax(math.Floor(lo.Y), clip.y0))
+	let bottom = int(fmin(math.Ceil(hi.Y), clip.y1))
+	for y in top..bottom {
+		let sy = float64(y) + 0.5
+		let mut xs = []crossing{}
+		for c in cs {
+			for i in 0..c.Len() {
+				let p = c[i]
+				let q = c[(i+1)%c.Len()]
+				if (p.Y <= sy && sy < q.Y) || (q.Y <= sy && sy < p.Y) {
+					let x = p.X + (sy-p.Y)*(q.X-p.X)/(q.Y-p.Y)
+					xs = insert(xs, crossing{x: x, wind: if p.Y < q.Y { 1 } else { -1 }})
+				}
+			}
+		}
+		let mut wind = 0
+		for i in 0..xs.Len() {
+			wind = wind + xs[i].wind
+			if wind != 0 && i+1 < xs.Len() {
+				// The pixels whose centres lie in [xs[i].x, xs[i+1].x).
+				let from = int(fmax(math.Ceil(xs[i].x-0.5), clip.x0))
+				let to = int(fmin(math.Ceil(xs[i+1].x-0.5), clip.x1))
+				for x in from..to {
+					pic.blend(4*(y*pic.w+x), paint)
+				}
+			}
+		}
+	}
+}
+
+// blend puts color over the pixel at byte i.
+func blend(p mut picture, i int, c ui.Color) {
+	let a = int(c.A)
+	let under = int(p.px[i+3])
+	if a == 255 || under == 0 {
+		p.px[i] = c.R
+		p.px[i+1] = c.G
+		p.px[i+2] = c.B
+		p.px[i+3] = c.A
+		return
+	}
+	p.px[i] = byte((int(c.R)*a + int(p.px[i])*(255-a)) / 255)
+	p.px[i+1] = byte((int(c.G)*a + int(p.px[i+1])*(255-a)) / 255)
+	p.px[i+2] = byte((int(c.B)*a + int(p.px[i+2])*(255-a)) / 255)
+	p.px[i+3] = byte(a + under*(255-a)/255)
+}
+
+// insert puts c into xs, which is in order of x.
+func insert(xs []crossing, c crossing) []crossing {
+	let mut out = xs.Append(c)
+	let mut i = out.Len() - 1
+	for i > 0 && out[i-1].x > out[i].x {
+		let t = out[i-1]
+		out[i-1] = out[i]
+		out[i] = t
+		i = i - 1
+	}
+	out
+}
+
+// compose is outer after inner: a point goes through inner, then outer.
+func compose(o ui.Affine, i ui.Affine) ui.Affine {
+	ui.Affine{
+		A: o.A*i.A + o.C*i.B,
+		B: o.B*i.A + o.D*i.B,
+		C: o.A*i.C + o.C*i.D,
+		D: o.B*i.C + o.D*i.D,
+		E: o.A*i.E + o.C*i.F + o.E,
+		F: o.B*i.E + o.D*i.F + o.F,
+	}
+}
+
+func apply(m ui.Affine, x float64, y float64) pt { pt{X: m.A*x + m.C*y + m.E, Y: m.B*x + m.D*y + m.F} }
+
+// flatten is path's contours as lines under m, each from its MoveTo; a
+// ClosePath ends its contour at the contour's first point.
+func flatten(path ui.Path, m ui.Affine) [][]pt {
+	let mut out = [][]pt{}
+	let mut cur = []pt{}
+	let mut at = pt{X: 0, Y: 0}
+	let mut start = pt{X: 0, Y: 0}
+	for s in path.Segs {
+		match s {
+		case ui.MoveTo as x:
+			if cur.Len() > 1 {
+				out = out.Append(cur)
+			}
+			at = pt{X: x.X, Y: x.Y}
+			start = at
+			cur = []pt{apply(m, at.X, at.Y)}
+		case ui.LineTo as x:
+			at = pt{X: x.X, Y: x.Y}
+			cur = cur.Append(apply(m, at.X, at.Y))
+		case ui.QuadTo as x:
+			for k in 1..curveSteps+1 {
+				let t = float64(k) / float64(curveSteps)
+				let u = 1 - t
+				cur = cur.Append(apply(m, u*u*at.X+2*u*t*x.CX+t*t*x.X, u*u*at.Y+2*u*t*x.CY+t*t*x.Y))
+			}
+			at = pt{X: x.X, Y: x.Y}
+		case ui.CubicTo as x:
+			for k in 1..curveSteps+1 {
+				let t = float64(k) / float64(curveSteps)
+				let u = 1 - t
+				let px = u*u*u*at.X + 3*u*u*t*x.C1X + 3*u*t*t*x.C2X + t*t*t*x.X
+				let py = u*u*u*at.Y + 3*u*u*t*x.C1Y + 3*u*t*t*x.C2Y + t*t*t*x.Y
+				cur = cur.Append(apply(m, px, py))
+			}
+			at = pt{X: x.X, Y: x.Y}
+		case ui.ClosePath:
+			cur = cur.Append(apply(m, start.X, start.Y))
+			if cur.Len() > 1 {
+				out = out.Append(cur)
+			}
+			at = start
+			cur = []pt{apply(m, start.X, start.Y)}
+		}
+	}
+	if cur.Len() > 1 {
+		out = out.Append(cur)
+	}
+	out
+}
+
+// bounds is the box around every point of cs.
+func bounds(cs [][]pt) (pt, pt) {
+	let mut lo = pt{X: 0, Y: 0}
+	let mut hi = pt{X: 0, Y: 0}
+	let mut first = true
+	for c in cs {
+		for p in c {
+			if first {
+				lo = p
+				hi = p
+				first = false
+			}
+			lo = pt{X: fmin(p.X, lo.X), Y: fmin(p.Y, lo.Y)}
+			hi = pt{X: fmax(p.X, hi.X), Y: fmax(p.Y, hi.Y)}
+		}
+	}
+	(lo, hi)
+}
+
+func fmax(a float64, b float64) float64 { if a > b { a } else { b } }
+
+func fmin(a float64, b float64) float64 { if a < b { a } else { b } }
+
+// op is one step of a drawn canvas program, in pixels (a cell 2 DIPs
+// each way, so a DIP is a pixel): a fill or a clip of a rectangle, a
+// translation, or a pop.
+type op { kind int, x int, y int, w int, h int, c ui.Color }
+
+// program is ops of seed over a canvas w by h pixels: each a fill of one
+// of colors, a clip, a translation or a pop, on whole pixels.
+func program(r mut rand.SplitMix64, w int, h int, colors []ui.Color, n int) []op {
+	let mut out = []op{}
+	for _ in 0..n {
+		let k = r.IntN(5)
+		let x = r.IntN(w+2) - 1
+		let y = r.IntN(h+2) - 1
+		let pw = r.IntN(w) + 1
+		let ph = r.IntN(h) + 1
+		let c = colors[r.IntN(colors.Len())]
+		out = out.Append(match k {
+		case 0, 1:
+			op{kind: 0, x: x, y: y, w: pw, h: ph, c: c}
+		case 2:
+			op{kind: 1, x: x, y: y, w: pw, h: ph, c: c}
+		case 3:
+			op{kind: 2, x: r.IntN(5) - 2, y: r.IntN(5) - 2, w: 0, h: 0, c: c}
+		case _:
+			op{kind: 3, x: 0, y: 0, w: 0, h: 0, c: c}
+		})
+	}
+	out
+}
+
+// paintOps is the paint list of a program.
+func paintOps(prog []op) []ui.PaintOp {
+	let mut out = []ui.PaintOp{}
+	for p in prog {
+		out = out.Append(match p.kind {
+		case 0:
+			ui.FillOp{Path: ui.RectPath(float64(p.x), float64(p.y), float64(p.w), float64(p.h)), Color: p.c}
+		case 1:
+			ui.PushClip{X: float64(p.x), Y: float64(p.y), W: float64(p.w), H: float64(p.h)}
+		case 2:
+			ui.PushTransform{M: ui.Translate(float64(p.x), float64(p.y))}
+		case _:
+			ui.PopPaint
+		})
+	}
+	out
+}
+
+// frame is the model's state: the translation and the clip, in pixels.
+type frame { dx int, dy int, x0 int, y0 int, x1 int, y1 int }
+
+// pixelOf is the model of the pixel at x, y of a w by h canvas a program
+// paints: the colour of the last fill whose rectangle, under the
+// translations, holds it and whose clips all do, or none (A 0).
+func pixelOf(prog []op, w int, h int, x int, y int) ui.Color {
+	let mut f = frame{dx: 0, dy: 0, x0: 0, y0: 0, x1: w, y1: h}
+	let mut stack = []frame{}
+	let mut c = color.RGBA{R: 0, G: 0, B: 0, A: 0}
+	for p in prog {
+		let px = p.x + f.dx
+		let py = p.y + f.dy
+		if p.kind == 0 {
+			if px <= x && x < px+p.w && py <= y && y < py+p.h && f.x0 <= x && x < f.x1 && f.y0 <= y && y < f.y1 {
+				c = p.c
+			}
+		} else if p.kind == 1 {
+			stack = stack.Append(f)
+			f = frame{..f, x0: imax(f.x0, px), y0: imax(f.y0, py), x1: imin(f.x1, px+p.w), y1: imin(f.y1, py+p.h)}
+		} else if p.kind == 2 {
+			stack = stack.Append(f)
+			f = frame{..f, dx: px, dy: py}
+		} else if stack.Len() > 0 {
+			f = stack[stack.Len()-1]
+			stack = stack[:stack.Len()-1]
+		}
+	}
+	c
+}
+
+func imax(a int, b int) int { if a > b { a } else { b } }
+
+func imin(a int, b int) int { if a < b { a } else { b } }
+
+// block is a quadrant glyph and which of its quarters (upper left, upper
+// right, lower left, lower right) it inks, read off the glyph itself.
+type block { glyph string, ink string }
+
+let blocks = []block{
+	block{glyph: " ", ink: "...."},
+	block{glyph: "▘", ink: "#..."},
+	block{glyph: "▝", ink: ".#.."},
+	block{glyph: "▖", ink: "..#."},
+	block{glyph: "▗", ink: "...#"},
+	block{glyph: "▀", ink: "##.."},
+	block{glyph: "▄", ink: "..##"},
+	block{glyph: "▌", ink: "#.#."},
+	block{glyph: "▐", ink: ".#.#"},
+	block{glyph: "▚", ink: "#..#"},
+	block{glyph: "▞", ink: ".##."},
+	block{glyph: "▛", ink: "###."},
+	block{glyph: "▜", ink: "##.#"},
+	block{glyph: "▙", ink: "#.##"},
+	block{glyph: "▟", ink: ".###"},
+	block{glyph: "█", ink: "####"},
+}
+
+// inks is whether glyph g inks its quarter k, and whether g is a
+// quadrant glyph at all.
+func inks(g string, k int) (bool, bool) {
+	for b in blocks {
+		if b.glyph == g {
+			return (strings.Slice(b.ink, k, k+1) == "#", true)
+		}
+	}
+	(false, false)
+}
+
+// backdrop is a grid of seed with narrow text in drawn pens, the canvas's
+// place on it, and the depth it is drawn at.
+func backdrop(r mut rand.SplitMix64) (grid.Grid, int, int, term.Depth) {
+	let mut g = grid.New(r.IntN(8)+1, r.IntN(5)+1)
+	for row in 0..g.Rows {
+		for c in 0..g.Cols {
+			if r.IntN(2) == 0 {
+				let bg term.Color = if r.IntN(2) == 0 { term.Indexed{N: r.IntN(256)} } else { term.DefaultColor }
+				grid.Put(&g, c, row, grid.Cell{Text: []string{"a", "x", "#", "."}[r.IntN(4)], Pen: grid.Pen{Style: term.Style{..term.Plain, Bg: bg, Bold: r.IntN(2) == 0}}})
+			}
+		}
+	}
+	let k = r.IntN(4)
+	let depth term.Depth = if k == 0 { term.TrueColor } else if k == 1 { term.Palette256 } else if k == 2 { term.Xterm16() } else { term.Uncolored }
+	(g, r.IntN(3), r.IntN(2), depth)
+}
+
+func drawnColor(r mut rand.SplitMix64) ui.Color { color.RGB(uint8(r.IntN(256)), uint8(r.IntN(256)), uint8(r.IntN(256))) }
+
+// QuadrantBlocksMatch2x2Subpixels: a canvas of fills, clips,
+// translations and pops, of at most two colours a cell, drawn by Blit
+// into a grid, shows each subpixel the model paints in its quadrant: a
+// quarter the glyph inks in the cell's foreground, the others in its
+// background, each the depth's colour of the model's; a quarter nothing
+// paints, of a cell something does, in the cell's background as it was;
+// and a cell nothing paints as it was.
+law QuadrantBlocksMatch2x2Subpixels(seed int) {
+	let mut r = rand.SplitMix(bits.Unsigned64(int64(seed)))
+	let (before, col, row, depth) = backdrop(&r)
+	let cols = r.IntN(5) + 1
+	let rows = r.IntN(4) + 1
+	let w = 2 * cols
+	let h = 2 * rows
+	let a = drawnColor(&r)
+	let b = drawnColor(&r)
+	// A canvas laid with a first, then drawn in a and b, is painted whole
+	// in two colours; one without it, drawn in b alone, in one.
+	let laid = r.IntN(2) == 0
+	let mut prog = if laid { []op{op{kind: 0, x: 0, y: 0, w: w, h: h, c: a}} } else { []op{} }
+	prog = prog.Concat(program(&r, w, h, if laid { []ui.Color{a, b} } else { []ui.Color{b} }, r.IntN(10)+1))
+	let mut g = before
+	Blit(&g, col, row, cols, rows, paintOps(prog), 2.0, 2.0, depth)
+	let mut ok = g.Cols == before.Cols && g.Rows == before.Rows
+	for cr in 0..g.Rows {
+		for cc in 0..g.Cols {
+			let was = grid.At(before, cc, cr)
+			let now = grid.At(g, cc, cr)
+			let c = cc - col
+			let rr = cr - row
+			if c < 0 || rr < 0 || c >= cols || rr >= rows {
+				ok = ok && now == was
+				continue
+			}
+			let mut any = false
+			for k in 0..4 {
+				any = any || pixelOf(prog, w, h, 2*c+k%2, 2*rr+k/2).A != 0
+			}
+			if !any {
+				ok = ok && now == was
+				continue
+			}
+			for k in 0..4 {
+				let want = pixelOf(prog, w, h, 2*c+k%2, 2*rr+k/2)
+				let (ink, glyph) = inks(now.Text, k)
+				let shown = if ink { now.Pen.Style.Fg } else { now.Pen.Style.Bg }
+				let expect = if want.A != 0 { depth.Quantize(want) } else { was.Pen.Style.Bg }
+				ok = ok && glyph && (shown == expect) && (want.A != 0 || !ink)
+			}
+		}
+	}
+	ok
+}
+
+// EmptyCanvasLeavesGridUnchanged: a canvas whose paint list paints no
+// pixel (no fill, fills of a clear colour, fills under an empty clip, or
+// fills off the canvas, among clips, translations and pops) leaves every
+// cell of the grid as it was.
+law EmptyCanvasLeavesGridUnchanged(seed int) {
+	let mut r = rand.SplitMix(bits.Unsigned64(int64(seed)))
+	let (before, col, row, depth) = backdrop(&r)
+	let cols = r.IntN(5) + 1
+	let rows = r.IntN(4) + 1
+	let w = 2 * cols
+	let h = 2 * rows
+	let clear = color.RGBA{R: 200, G: 10, B: 10, A: 0}
+	let mut prog = program(&r, w, h, []ui.Color{clear}, r.IntN(8))
+	let shut = r.IntN(3)
+	if shut == 0 {
+		prog = prog.Concat([]op{op{kind: 1, x: 0, y: 0, w: 0, h: h, c: clear}, op{kind: 0, x: 0, y: 0, w: w, h: h, c: drawnColor(&r)}, op{kind: 3, x: 0, y: 0, w: 0, h: 0, c: clear}})
+	} else if shut == 1 {
+		prog = prog.Concat([]op{op{kind: 2, x: w + 4, y: 0, w: 0, h: 0, c: clear}, op{kind: 0, x: 0, y: 0, w: w, h: h, c: drawnColor(&r)}, op{kind: 3, x: 0, y: 0, w: 0, h: 0, c: clear}})
+	}
+	let mut g = before
+	Blit(&g, col, row, cols, rows, paintOps(prog), 2.0, 2.0, depth)
+	g == before
+}

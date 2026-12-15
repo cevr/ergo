@@ -178,9 +178,11 @@ cmd_warm() {
     umask 022
     export GOCACHE="$cache" GOMEMLIMIT=6GiB GOMAXPROCS=${GOMAXPROCS:-2} GOFLAGS=-p=2
     bounded go build ./...
-    # The ergo tool builds without cgo (internal/ergobuild), and a package
-    # above net is a separate cache entry per cgo setting.
-    CGO_ENABLED=0 bounded go build -trimpath -buildvcs=false -o /dev/null ./cmd/ergo
+    # scripts/build-ergo.sh builds bin/ergo (stage 0, without cgo:
+    # internal/ergobuild, so a package above net is a separate cache entry
+    # per cgo setting) and bin/ergo-self (compiler/cmd/ergo, built by the
+    # fresh bin/ergo).
+    bounded sh scripts/build-ergo.sh
     bounded go vet ./...
   ) 9>&-
 }

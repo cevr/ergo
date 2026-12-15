@@ -962,7 +962,7 @@
       "origin": "wf10 GOFREE-MUTANTS-REFUSED-KILLER-IS-NOT-A-KILL",
       "file": "compiler/cmd/ergo/mutants_cmd.ergo",
       "decl": "evaluateOneMutation",
-      "from": "\t\tlet killed = if runRes.Status == 0 {\n\t\t\tfalse\n\t\t} else if runRes.Status == 1 {\n\t\t\ttrue\n\t\t} else {\n\t\t\tcleanupMutantScratch(scratchDir)\n\t\t\treturn mutantsFail{Code: 2, Message: \"killer run did not judge \" + killer + \": \" + mutantRefusalReason(runRes.Stderr)}\n\t\t}\n",
+      "from": "\t\tlet killed = if runRes.Status == 0 {\n\t\t\tfalse\n\t\t} else if runRes.Status == 1 {\n\t\t\ttrue\n\t\t} else {\n\t\t\trestoreMutantScratchFile(scratchFile, origSrc)\n\t\t\treturn mutantsFail{Code: 2, Message: \"killer run did not judge \" + killer + \": \" + mutantRefusalReason(runRes.Stderr)}\n\t\t}\n",
       "to": "\t\tlet killed = runRes.Status != 0\n",
       "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
@@ -1269,6 +1269,26 @@
       "to": "",
       "rule": "the ratchet and count-named test rule is called over tracked .ratchet and non-testdata .ergo files, so a count-named test in a compiler file fails the hygiene run.",
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cmd-ergo-mutants-pkgrel-dot",
+      "origin": "wf10 MUTANTS-ERGO-RUNS-A-KILLER-IN-THE-KILLERS-PACKAGE-P2",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "MutantExecCommand",
+      "from": "\tlet program = if exe == \"\" { \"ergo\" } else { exe }\n\texec.New(program, []string{\"test\", \"--fresh\", \"-k\", filterPat, pkgArg}).WithDir(scratchModuleDir)\n",
+      "to": "\tlet program = if exe == \"\" { \"ergo\" } else { exe }\n\texec.New(program, []string{\"test\", \"--fresh\", \"-k\", filterPat, \".\"}).WithDir(scratchModuleDir)\n",
+      "rule": "ergo mutants runs a killer as test --fresh -k FILTER ./PKGREL in the scratch module root (\".\" only for the module package itself), so a same-package killer sees its package and a sibling-package killer runs in the sibling, never always \".\" in a flat folder",
+      "killers": ["compiler/cmd/ergo:law:MutantKillerRunsInTheKillersPackage"]
+    },
+    {
+      "name": "cmd-ergo-mutants-skip-restore",
+      "origin": "wf10 MUTANTS-ERGO-RUNS-A-KILLER-IN-THE-KILLERS-PACKAGE-P2",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "restoreMutantScratchFile",
+      "from": "\tfs.Writes.WriteFile(scratchFile, origSrc)",
+      "to": "\tfs.Writes.WriteFile(scratchFile, \"\")",
+      "rule": "after a mutant row — a kill, a survivor, a refused killer run or an outside-module killer — the staged file holds the original FileSrcs source again before the next row writes its mutation or the run removes the scratch module root",
+      "killers": ["compiler/cmd/ergo:law:MutantKillerRunsInTheKillersPackage"]
     }
   ]
 }
