@@ -7205,6 +7205,22 @@
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerPendingTimersAreBounded"
       ]
+    },
+    {
+      "name": "atlas-kernel-await-waits-call-before-timer",
+      "origin": "ATLAS-KERNEL-AWAIT-RACES-CALL-AND-TIMER",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    elseif calls then\n        yieldwait(at or -1)\n",
+      "to": "    elseif calls then\n        yieldwait()\n",
+      "rule": "An await of an in-flight host call and a timer wakes at the timer's deadline even while the host holds the call open, settling the expired timer first and leaving the call handle pending for a later await.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerAwaitRacesCallAndTimer"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerAwaitRacesCallAndTimer"
+      ]
     }
   ]
 }
