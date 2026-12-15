@@ -16,7 +16,8 @@ import option
 
 // Variants is the variants of t when it is a declared union of the
 // package or of an Ergo import with no type parameters, or an instance
-// of a generic union of the package; none for any other type.
+// of a generic union of the package, of an Ergo import, or of the foreign
+// table; none for any other type.
 func Variants(s mut store.Store, e Env, t dense.ID[store.TKey]) []dense.ID[store.TKey] {
 	let o = store.OriginOfType(*s, t)
 	let args = store.OperandsOf(*s, t)
@@ -35,6 +36,69 @@ func Variants(s mut store.Store, e Env, t dense.ID[store.TKey]) []dense.ID[store
 			return []dense.ID[store.TKey]{}
 		}
 	}
+	if store.KindOfType(*s, t) == store.KInstance && args.Len() > 0 {
+		if int(o.Import) == store.ForeignBit {
+			let fi = int(o.Decl)
+			if fi >= e.foreign.Len() {
+				return []dense.ID[store.TKey]{}
+			}
+			let u = e.foreign[fi]
+			if u.Arity != args.Len() || u.Variants.Len() == 0 {
+				return []dense.ID[store.TKey]{}
+			}
+			let mut out = []dense.ID[store.TKey]{}
+			for at, vi in u.Variants {
+				if vi < 0 || vi >= e.foreign.Len() {
+					return []dense.ID[store.TKey]{}
+				}
+				let arity = e.foreign[vi].Arity
+				let ps = if u.VarArgs.Len() == u.Variants.Len() { u.VarArgs[at] } else { inOrder(args.Len()) }
+				if arity == 0 {
+					out = out.Append(store.TForeign(s, vi))
+				} else {
+					match variantOf(s, foreignRef(vi), args, ps, arity) {
+					case option.Some{Value: v}:
+						out = out.Append(v)
+					case option.None:
+						return []dense.ID[store.TKey]{}
+					}
+				}
+			}
+			return out
+		}
+		let imp = int(o.Import)
+		if imp >= 1 && imp <= e.deps.Len() {
+			let ds = e.deps[imp-1].Decls
+			let di = int(o.Decl)
+			if di >= ds.Len() {
+				return []dense.ID[store.TKey]{}
+			}
+			let ud = ds[di]
+			if ud.Kinds.Len() != args.Len() || ud.Variants.Len() == 0 {
+				return []dense.ID[store.TKey]{}
+			}
+			let mut out = []dense.ID[store.TKey]{}
+			for at, vi in ud.Variants {
+				if vi < 0 || vi >= ds.Len() {
+					return []dense.ID[store.TKey]{}
+				}
+				let arity = ds[vi].Kinds.Len()
+				let ps = if ud.VarArgs.Len() == ud.Variants.Len() { ud.VarArgs[at] } else { inOrder(args.Len()) }
+				if arity == 0 {
+					out = out.Append(store.TInstance(s, store.XRef{Import: o.Import, Decl: uint32(vi)}, []dense.ID[store.TKey]{}))
+				} else {
+					match variantOf(s, store.XRef{Import: o.Import, Decl: uint32(vi)}, args, ps, arity) {
+					case option.Some{Value: v}:
+						out = out.Append(v)
+					case option.None:
+						return []dense.ID[store.TKey]{}
+					}
+				}
+			}
+			return out
+		}
+		return []dense.ID[store.TKey]{}
+	}
 	let ms = members(s, e, t)
 	if ms.Len() == 1 && ms[0] == t { []dense.ID[store.TKey]{} } else { ms }
 }
@@ -48,8 +112,9 @@ func Join(s mut store.Store, e Env, cur dense.ID[store.TKey], next dense.ID[stor
 	if nv.Len() > 0 {
 		return if Has(nv, cur) { option.Some[dense.ID[store.TKey]]{Value: next} } else { option.None }
 	}
-	if Variants(s, e, cur).Len() > 0 {
-		return option.None
+	let cv = Variants(s, e, cur)
+	if cv.Len() > 0 {
+		return if Has(cv, next) { option.Some[dense.ID[store.TKey]]{Value: cur} } else { option.None }
 	}
 	let cands = listing(s, e, cur, next)
 	if cands.Len() == 1 { option.Some[dense.ID[store.TKey]]{Value: cands[0]} } else { option.None }
@@ -74,6 +139,82 @@ test GenericUnionBranchesJoinToInstance {
 	let ctx = Resolve(&s, e, Defined(p)[0].Base)
 	let vs = Variants(&s, e, ctx)
 	assert vs.Len() == 2 && isSome(Join(&s, e, vs[0], vs[1]))
+}
+
+// JoinIsSymmetricOnUnionAndVariantAcrossImports: a generic union of the
+// package, of an import's interface and of the foreign table, its
+// variants taking its type arguments out of order and each subset of
+// them (U[S, O] = A[O] | B[S]), expands to those variants; joining the
+// union with a variant either way is the union, and an unrelated type
+// does not join it.
+law JoinIsSymmetricOnUnionAndVariantAcrossImports(pick int) {
+	let k = (pick%2 + 2) % 2
+	let lib = "type U[S, O] = A[O] | B[S]\ntype Other[T] = Z[T]\n\ntype A[T] { N T }\n\ntype B[T] { M T }\n\ntype Z[T] { W T }\n"
+	let lp = syntax.Parse(lib)
+	let lfiles = []syntax.Parsed{lp}
+	let ls = bind.Collect("ex/lib", []bind.File{bind.File{Name: "lib.ergo", Parsed: lp}})
+	let li = Interface(ls, lfiles, SolveKinds(ls, lfiles, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let mut foreign = []Foreign{}
+	let mut at = []int{}
+	for d in li.Decls {
+		at = at.Append(if d.Type { foreign.Len() } else { -1 })
+		if d.Type {
+			foreign = foreign.Append(Foreign{Qual: "-", Name: d.Name, Arity: d.Kinds.Len(), Path: "ex/lib", Print: d.Name, Key: "ex/lib." + d.Name, Variants: []int{}, VarArgs: [][]int{}})
+		}
+	}
+	for i, d in li.Decls {
+		if at[i] >= 0 && d.Variants.Len() > 0 {
+			let mut vs = []int{}
+			for v in d.Variants {
+				vs = vs.Append(at[v])
+			}
+			foreign[at[i]] = Foreign{..foreign[at[i]], Variants: vs, VarArgs: KeptParams(d, at)}
+		}
+	}
+	let mut ok = true
+	for c in 0..3 {
+		let src = if c == 0 { lib } else { "type T int8\n" }
+		let p = syntax.Parse(src)
+		let files = []syntax.Parsed{p}
+		let name = if c == 0 { "ex/lib" } else { "ex/app" }
+		let fname = if c == 0 { "lib.ergo" } else { "app.ergo" }
+		let mut s = bind.Collect(name, []bind.File{bind.File{Name: fname, Parsed: p}})
+		let deps = if c == 1 { []Iface{li} } else { []Iface{} }
+		let table = if c == 2 { foreign } else { []Foreign{} }
+		let e = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, table, deps)
+		let refOf = func(typeName string) store.XRef {
+			if c == 0 {
+				let i = match store.Lookup(s, typeName) {
+				case option.Some{Value: d}:
+					dense.Index(d)
+				case option.None:
+					-1
+				}
+				store.XRef{Import: uint32(0), Decl: uint32(i)}
+			} else if c == 1 {
+				store.XRef{Import: uint32(1), Decl: uint32(declOf(li, typeName))}
+			} else {
+				foreignRef(at[declOf(li, typeName)])
+			}
+		}
+		let i0 = store.TBasic(&s, basicOrdinal("int"))
+		let i1 = store.TBasic(&s, basicOrdinal("string"))
+		let args = if k == 0 { []dense.ID[store.TKey]{i0, i1} } else { []dense.ID[store.TKey]{i1, i0} }
+		let u = store.TInstance(&s, refOf("U"), args)
+		let va = store.TInstance(&s, refOf("A"), []dense.ID[store.TKey]{args[1]})
+		let vb = store.TInstance(&s, refOf("B"), []dense.ID[store.TKey]{args[0]})
+		let other = store.TInstance(&s, refOf("Other"), []dense.ID[store.TKey]{args[0]})
+		let vz = store.TInstance(&s, refOf("Z"), []dense.ID[store.TKey]{args[0]})
+		let vs = Variants(&s, e, u)
+		ok = ok && vs.Len() == 2 && vs[0] == va && vs[1] == vb
+		ok = ok && Join(&s, e, u, va) == option.Some{Value: u}
+		ok = ok && Join(&s, e, va, u) == option.Some{Value: u}
+		ok = ok && Join(&s, e, u, vb) == option.Some{Value: u}
+		ok = ok && Join(&s, e, vb, u) == option.Some{Value: u}
+		ok = ok && !isSome(Join(&s, e, u, other))
+		ok = ok && !isSome(Join(&s, e, u, vz))
+	}
+	ok
 }
 
 // Has is whether ts holds t.
