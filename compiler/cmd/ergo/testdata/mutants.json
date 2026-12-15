@@ -1239,6 +1239,16 @@
       "to": "\t\t\t} else if false && kind == eval.FnKindLaw && pats.SkipLaw != \"\" && SelectsLine(sel, noSkip, vName) {\n\t\t\t\tskipAt = skipAt.Append(ordered.Len())\n\t\t\t\tskipLines = skipLines.Append(\"skip law \" + pats.SkipLaw + \": --skip-law\")\n\t\t\t}\n",
       "rule": "ergo test --skip-law NAME reports \"skip law NAME: --skip-law\" in the law's place and counts the skip in the summary line on PASS and FAIL.",
       "killers": ["compiler/cmd/ergo:law:SkipLawReportsItsSkip"]
+    },
+    {
+      "name": "cmd-ergo-task-list-affected-lists-all",
+      "origin": "wf10 SELFHOST-TASK-LIST-READS-THE-TASK-TREE-P2",
+      "file": "compiler/cmd/ergo/task_cmd.ergo",
+      "decl": "RunTask",
+      "from": "\t\tlet records = taskRecordsOf(nodes, root)\n",
+      "to": "\t\tlet records = Map[string, task.LastRun]{}\n",
+      "rule": "ergo task --list --affected lists only the generators whose declared reads moved since the base (and those after them): dropping the declaration records makes every generator read as having no stored last run, so all of them are listed.",
+      "killers": ["compiler/cmd/ergo:law:TaskListNamesEachTaskOnce"]
     }
   ]
 }
