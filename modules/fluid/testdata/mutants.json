@@ -827,11 +827,11 @@
       "rule": "The island module names its classes from the module's looks alone, so it brings a second sheet whose short names collide with the page's: IslandUsesThePageSheet.",
       "anchor": {
         "tests": [
-          "examples:fluid-gallery"
+          "examples/fluid-gallery/gallery:law:IslandUsesThePageSheet"
         ]
       },
       "killers": [
-        "examples:fluid-gallery"
+        "examples/fluid-gallery/gallery:law:IslandUsesThePageSheet"
       ]
     },
     {
