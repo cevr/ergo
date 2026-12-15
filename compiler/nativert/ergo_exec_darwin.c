@@ -757,7 +757,7 @@ static bool proc_stat(int64_t pid, bool *zombie, int64_t *start) {
     if (pid <= 0 || proc_pidinfo((int)pid, PROC_PIDTBSDINFO, 0, &bi, (int)sizeof bi) != (int)sizeof bi) {
         return false;
     }
-    *zombie = bi.pbi_status == SZOMB;
+    *zombie = bi.pbi_status == 5; /* <sys/proc.h>'s SZOMB */
     *start = (int64_t)bi.pbi_start_tvsec * 1000000 + (int64_t)bi.pbi_start_tvusec;
     return true;
 }
@@ -1804,10 +1804,35 @@ ErgoExecStdin ergo_exec_running_close_stdin(void *h) {
 
 /* ---- PTY and raw-descriptor primitives ---- */
 
+/* Darwin's terminal keeps no window size while no slave is open (the
+   master's TIOCSWINSZ is ENOTTY, and a slave's first open clears it),
+   where Linux's master holds it from the start. So the master holds its
+   slave open, as Go's openOSPTY does (its PTY keeps the slave), until
+   ergo_exec_fd_close closes the master: the pairs, under fork_mu. */
+enum { X_PTYS = 256 };
+static struct { int32_t master, slave; } ptys[X_PTYS];
+static int64_t npty;
+
+/* The slave the master fd holds, taken out of the table; -1 none. */
+static int32_t pty_release(int64_t fd) {
+    int32_t s = -1;
+    ergo_lock(&fork_mu);
+    for (int64_t i = 0; i < npty; i++) {
+        if (ptys[i].master == fd) {
+            s = ptys[i].slave;
+            ptys[i] = ptys[--npty];
+            break;
+        }
+    }
+    ergo_unlock(&fork_mu);
+    return s;
+}
+
 /* A pseudo-terminal: posix_openpt(O_RDWR | O_NOCTTY), close-on-exec,
    grantpt, unlockpt; its slave's name (ptsname_r, "/dev/ttysNNN") into
-   slave_path, NUL-terminated. 0 or a positive errno (ERANGE when the
-   name does not fit). */
+   slave_path, NUL-terminated, and the slave held open (above). 0 or a
+   positive errno (ERANGE when the name does not fit; EMFILE past
+   X_PTYS terminals open at once). */
 int64_t ergo_exec_pty_open(int64_t *master_fd, char *slave_path, int64_t slave_cap) {
     if (master_fd == NULL || slave_path == NULL || slave_cap <= 0) {
         return EINVAL;
@@ -1842,7 +1867,23 @@ int64_t ergo_exec_pty_open(int64_t *master_fd, char *slave_path, int64_t slave_c
     if (e == 0 && nn + 1 > slave_cap) {
         e = ERANGE;
     }
+    int sfd = -1;
+    if (e == 0) {
+        sfd = open(name, O_RDWR | O_NOCTTY | O_CLOEXEC);
+        e = sfd < 0 ? errno : 0;
+    }
+    if (e == 0) {
+        ergo_lock(&fork_mu);
+        if (npty < X_PTYS) {
+            ptys[npty].master = mfd;
+            ptys[npty++].slave = sfd;
+        } else {
+            e = EMFILE;
+        }
+        ergo_unlock(&fork_mu);
+    }
     if (e != 0) {
+        xclose(sfd);
         xclose(mfd);
         return e;
     }
@@ -1991,6 +2032,7 @@ int64_t ergo_exec_fd_close(int64_t fd) {
     if (fd < 0) {
         return EBADF;
     }
+    xclose(pty_release(fd)); /* a master's held slave goes with it */
     int64_t r = neg(close((int)fd));
     if (r < 0 && r != -EINTR) {
         return -r;

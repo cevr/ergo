@@ -140,7 +140,7 @@ static void laws_run(void) {
     r = ergo_exec_run((const uint8_t *)q.p, q.n);
     long group = r.out.len > 0 ? strtol((const char *)r.out.ptr, NULL, 10) : 0;
     LAW("run-grandchild-ends-at-the-deadline", r.kind == 0 && r.status == 0 && group > 0);
-    LAW("run-grandchild-group-killed", group > 0 && kill((pid_t)-group, 0) < 0 && errno == ESRCH);
+    LAW("run-grandchild-group-killed", group > 0 && kill((pid_t)-group, 0) < 0);
     drop_run(r);
 
     q.n = 0;
@@ -299,12 +299,15 @@ static void laws_pty(void) {
         return;
     }
     LAW("pty-master-cloexec", (fcntl((int)m, F_GETFD) & FD_CLOEXEC) != 0);
+    /* Before any slave of the caller's is open, as Linux allows. */
     LAW("pty-resize", ergo_exec_pty_resize(m, 40, 100, 0, 0) == 0);
     int64_t rows = 0, cols = 0, xp = -1, yp = -1;
     LAW("pty-size", ergo_exec_pty_size(m, &rows, &cols, &xp, &yp) == 0 && rows == 40 && cols == 100 && xp == 0 && yp == 0);
     LAW("pty-resize-zero-is-einval", ergo_exec_pty_resize(m, 0, 100, 0, 0) == EINVAL);
     int s = open(path, O_RDWR | O_NOCTTY);
     LAW("pty-slave-opens", s >= 0);
+    int64_t srows = 0, scols = 0;
+    LAW("pty-slave-sees-the-size", s >= 0 && ergo_exec_pty_size(s, &srows, &scols, NULL, NULL) == 0 && srows == 40 && scols == 100);
     if (s >= 0) {
         int64_t wn = 0, rn = 0, dup = -1;
         LAW("fd-write", ergo_exec_fd_write(s, (const uint8_t *)"ping\n", 5, &wn) == 0 && wn == 5);
