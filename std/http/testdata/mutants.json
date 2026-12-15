@@ -486,6 +486,18 @@
       "killers": [
         "std/http:law:SendIntoAgreesWithGoOverLoopback"
       ]
+    },
+{
+      "name": "http-send-into-failed-sink-leaves-the-temporary-file",
+      "origin": "wf10 STD-HTTP-SEND-INTO-AND-BODY-FILE-HAVE-ERGO-ROWS",
+      "file": "std/http/bodyfilenative.ergo",
+      "decl": "intoFileBody",
+      "from": "\tlet res = fetch(body) catch {\n\tcase err:\n\t\tlet st = body.state.Get()\n\t\tbodyFileAbort(root, body)\n\t\tif st.failed {\n",
+      "to": "\tlet res = fetch(body) catch {\n\tcase err:\n\t\tlet st = body.state.Get()\n\t\tif st.failed {\n",
+      "rule": "A streamed fetch whose sink fails SinkFailed after a part reached the new file removes that file: nothing of the body stays under the root.",
+      "killers": [
+        "std/http:law:SendIntoDeliversTheBodyInOrderAsGo"
+      ]
     }
 ]
 }

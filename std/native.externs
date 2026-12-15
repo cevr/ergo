@@ -504,6 +504,9 @@ github.com/cevr/ergo/runtime/v1/net.PipeNet	nettest	nativePipeBody
 github.com/cevr/ergo/runtime/v1/net.NetNewPipe	nettest	nativeNewPipe
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http	decodePathBody
 github.com/cevr/ergo/runtime/v1/http.HTTPListen	http	listenBody
+github.com/cevr/ergo/runtime/v1/http.HTTPDoInto	http	sendIntoBody
+github.com/cevr/ergo/runtime/v1/http.HTTPIntoFile	http	nativeIntoFile
+github.com/cevr/ergo/runtime/v1/http.BodyFile	http	bodyFileBody
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	c	ergo_signal_number	int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	c	ergo_signal_watch	h,[]int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	c	ergo_signal_unwatch	int	
