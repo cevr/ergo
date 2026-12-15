@@ -1,0 +1,46 @@
+{
+ "id": "OBJFMT-EMITTER-NAMES-ITS-CALLEE-SAVED-REGISTERS",
+ "who": "OPUS",
+ "opus_grade": true,
+ "host": "linux",
+ "bump": true,
+ "class": "R3 arm64 chain, from LC (LC-NB2-EMIT-ARM64-AND-DARWIN-MACHO, split by cause): the callee-saved registers and the entry stubs of compiler/nb2/emit are x86-64 register names (reghome.ergo:24, entry.ergo:290-308, :455-473)",
+ "base": "5986787de2175b8d154f94a5bc0aa94ebe42cbb8",
+ "short": "The Emitter says which registers are callee-saved, and Main's stack switch and the console stub are written in Emitter forms",
+ "goal": "`savedRegs` (reghome.ergo:24) is `[]uint8{objfmt.X64Rbx, objfmt.X64R12, ...}`, the set compiler/nativert's fiber switch saves on x86-64; `mainOnStack` (entry.ergo:290) and `hostConsolePrintln` (:455) take `a mut objfmt.Amd64Asm` and use PushReg, PopReg, MovRR on named x64 registers. After the unit objfmt.Emitter has `SavedCount() int` and `SavedReg(i int) uint8` (x19 to x28 on arm64: the set fiber.c's arm64 switch saves; read it), regHomes reads them from the emitter, and the two stubs are generic over E using Emitter forms only (Enter and Leave, Move, Load, Store, AddrOf, Call), with the saved pair kept in callee-saved registers the emitter names.",
+ "red": "RAN at bd51a4b560 in the Go-free environment of /tmp/opencode/planj/gofree: `ergo build --platform linux/arm64 -o OUT .` in work/hello prints `ergo build: native route refused: link platform: the native route links linux/amd64 only, not linux/arm64`. READ compiler/nb2/emit/reghome.ergo:24 and entry.ergo:290-308: `git grep -n -E 'objfmt[.]X64R' -- compiler/nb2/emit/entry.ergo compiler/nb2/emit/reghome.ergo` prints the lines. Red after NB2-EMIT-HELPERS-ARE-GENERIC-OVER-THE-EMITTER for the constructor the stubs are handed.",
+ "done_cmd": "{ ! git grep -q -E 'objfmt[.]X64R' -- compiler/nb2/emit/entry.ergo compiler/nb2/emit/reghome.ergo || { echo 'compiler/nb2/emit entry.ergo or reghome.ergo still names an x64 register'; exit 1; }; } && { git grep -q -E '^[[:space:]]*(law|test) SavedRegsAreApartFromArgsAndScratch[ ({]' -- compiler/objfmt || { echo 'missing SavedRegsAreApartFromArgsAndScratch in compiler/objfmt'; exit 1; }; } && t=$(mktemp /tmp/j-done.XXXXXX) && { systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'cd compiler && ../bin/ergo test --fresh -k \"(^|[.])SavedRegsAreApartFromArgsAndScratch\\$\" ./objfmt' > \"$t\" 2>&1; grep -E '^(ok|FAIL|PASS|ergo test)' \"$t\" | cut -c1-200; awk '/^ok (law |test )?([A-Za-z0-9_]+[.])*SavedRegsAreApartFromArgsAndScratch([[:space:]]|$)/{ok=1} /^FAIL/{f=1} END{exit !(ok && !f)}' \"$t\"; rc=$?; rm -f \"$t\"; [ $rc -eq 0 ]; }",
+ "accept_cmds": [
+  "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'cd compiler && ../bin/ergo lint ./objfmt && ../bin/ergo lint ./nb2/emit && ../bin/ergo lint ./nb2/backend && ../bin/ergo fmt --check ./objfmt ./nb2/emit ./nb2/backend'",
+  "systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'cd compiler && ../bin/ergo test --fresh -j 2 ./objfmt ./nb2/emit ./nb2/backend'",
+  "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s go run ./scripts/mutants -check-apply compiler/objfmt",
+  "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s go run ./scripts/mutants -check-apply compiler/nb2/emit",
+  "m=$(mktemp /tmp/j-mut.XXXXXX) && systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 3600s go run ./scripts/mutants -fresh -workers 2 -run '^objfmt-saved-' compiler/objfmt 2>&1 | tee \"$m\" && grep -E '^mutants: ([1-9][0-9]*) judged: \\1 killed$' \"$m\" && rm -f \"$m\"",
+  "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s go run ./scripts/residue"
+ ],
+ "writable_paths": [
+  "compiler/objfmt/emitter.ergo",
+  "compiler/objfmt/amd64emit.ergo",
+  "compiler/objfmt/arm64emit.ergo",
+  "compiler/nb2/emit/reghome.ergo",
+  "compiler/nb2/emit/entry.ergo",
+  "compiler/objfmt/testdata/mutants.json",
+  "compiler/nb2/emit/testdata/mutants.json"
+ ],
+ "depends_on": [
+  "NB2-EMIT-HELPERS-ARE-GENERIC-OVER-THE-EMITTER"
+ ],
+ "overlaps": [
+  "planner F's NB2-MAIN-IS-THE-ROOT-FIBER-WHEN-A-PROGRAM-SPAWNS edits mainOnStack (entry.ergo:290): rebase on it"
+ ],
+ "method": "1. Read compiler/nativert/fiber.c's two switch routines (the x86-64 one and the `__aarch64__` one) and write, in the request, the registers each saves. 2. Add SavedCount and SavedReg to Emitter (emitter.ergo:14) beside TmpCount and TmpReg, implemented by Amd64Asm (rbx, r12 to r15: today's savedRegs, in the same order so register homes do not move) and Arm64Asm. NEAREST EXISTING: TmpCount and TmpReg; their callers are regHomes (reghome.ergo:30-) and the two stubs. 3. Rewrite mainOnStack and hostConsolePrintln over E: the amd64 bytes may change (push and pop become frame stores); the laws that run them on amd64model (the NB2-MAIN-STACK laws and `NativeEntryBindsHostConsole`) hold the behaviour. 4. Law `SavedRegsAreApartFromArgsAndScratch(i uint8, j uint8)` in emitter.ergo's type (an operation type's law, so both implementations are held): no SavedReg equals an ArgReg, a RetReg, a TmpReg, FrameReg, StackReg or ShiftCountReg, and SavedRegs are distinct. Mutant `objfmt-saved-arm64-lists-x18` (the platform register in the list), killer `compiler/objfmt:SavedRegsAreApartFromArgsAndScratch` only if x18 is also scratch: if it is not, the mutant's killer is a second law clause `SavedRegsAreInTheFiberSwitchSet` comparing with a literal table copied from fiber.c with its line; write that clause. 5. `ergo fmt`.",
+ "read": "compiler/objfmt/emitter.ergo:1-130; compiler/objfmt/amd64emit.ergo; compiler/objfmt/arm64emit.ergo; compiler/nb2/emit/reghome.ergo:1-80, 420-500; compiler/nb2/emit/entry.ergo:280-320, 450-480; compiler/nativert/fiber.c.",
+ "ask": "Decide alone: the names of unexported helpers, the fixture text of the test, the ledger row ids. Ask the root before: changing a refusal's or a diagnostic's wording that another unit's Done greps, exporting a name this brief does not list, or writing outside writable_paths. Stop and report if a file does not fit the lines named in read.",
+ "screen": "tmp/orchestrate/wf10/roadmap/ROADMAP.md (owner, 2026-12-11: \"we should have kind of a roadmap, detailed enough so that we don't need to be blocked in the future\"; \"for now, our goal is get off to native backend, and we can fix the fallout after we're done\"), milestone R3 (M1): every ergo command passes in the Go-free environment on Linux x86-64, then arm64 and Mach-O; LANG-COMPLETE-1209/planner.md sections 2, 3.4, 4 and 6.1; the riff's rules of 2026-12-11 (no new .go under internal/stage0*, internal/residue, runtime/v1 or runtime/rt; a Go-free twin deletes its Go counterpart or names the caller that blocks it; name the mutant each new test catches).",
+ "minutes": 100,
+ "frees": 0,
+ "done_at_base": "exit 1 at bd51a4b560 in /workspaces/.work/ergo/plan-j; last line: compiler/nb2/emit entry.ergo or reghome.ergo still names an x64 register",
+ "unblocks_eval": "",
+ "host_needs": "none",
+ "base_text": "origin main 547, 5986787de2 (landed 04:45Z 2026-12-15)"
+}

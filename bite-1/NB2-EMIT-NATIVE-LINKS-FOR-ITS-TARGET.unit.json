@@ -1,0 +1,46 @@
+{
+ "id": "NB2-EMIT-NATIVE-LINKS-FOR-ITS-TARGET",
+ "who": "OPUS",
+ "opus_grade": true,
+ "host": "linux",
+ "bump": true,
+ "class": "R3 arm64 chain, from LC (LC-NB2-EMIT-ARM64-AND-DARWIN-MACHO, split by cause): emit.Native and emit.Linked write the x86-64 start object and link ELF64 x86-64 only (compiler/nb2/emit/entry.ergo:12-60)",
+ "base": "5986787de2175b8d154f94a5bc0aa94ebe42cbb8",
+ "short": "emit.Native takes a target and gives a linux/arm64 image through Arm64Asm, RuntimeStartArm64 and LinkLinuxArm64",
+ "goal": "`Native(p, rt)` (entry.ergo:12) builds each function with NewAmd64Asm, the start object with `objfmt.RuntimeStartX64` (:47) and links with the x86-64 linker. objfmt already has the arm64 halves: `RuntimeStartArm64` (start.ergo:24), `LinkLinuxArm64` (elf_arm64.ergo:768) with its law `LinuxArm64ELFImageAndRelocsHold` (:876). After the unit a `Target` value (linux/amd64 | linux/arm64, a union in compiler/nb2/emit) selects the assembler constructor, the start object and the linker, `Native`, `Linked` and `LinkedRC` take it, and their three callers (backend.ergo:94, link.ergo:90, tier.ergo:232) pass linux/amd64.",
+ "red": "RAN at bd51a4b560 in the Go-free environment of /tmp/opencode/planj/gofree: `ergo build --platform linux/arm64 -o OUT .` in work/hello prints `ergo build: native route refused: link platform: the native route links linux/amd64 only, not linux/arm64`. READ compiler/nb2/emit/entry.ergo:47: `objfmt.WriteELF64(if withRt { objfmt.RuntimeStartX64(\"main\", \"ergo_rt_init\") } else { objfmt.DevStartX64(\"main\") })`. Red after OBJFMT-EMITTER-NAMES-ITS-CALLEE-SAVED-REGISTERS.",
+ "done_cmd": "{ git grep -q -E '^[[:space:]]*(law|test) NativeForLinuxArm64IsAWellFormedImage[ ({]' -- compiler/nb2/emit || { echo 'missing NativeForLinuxArm64IsAWellFormedImage in compiler/nb2/emit'; exit 1; }; } && t=$(mktemp /tmp/j-done.XXXXXX) && { systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'cd compiler && ../bin/ergo test --fresh -k \"(^|[.])NativeForLinuxArm64IsAWellFormedImage\\$\" ./nb2/emit' > \"$t\" 2>&1; grep -E '^(ok|FAIL|PASS|ergo test)' \"$t\" | cut -c1-200; awk '/^ok (law |test )?([A-Za-z0-9_]+[.])*NativeForLinuxArm64IsAWellFormedImage([[:space:]]|$)/{ok=1} /^FAIL/{f=1} END{exit !(ok && !f)}' \"$t\"; rc=$?; rm -f \"$t\"; [ $rc -eq 0 ]; }",
+ "accept_cmds": [
+  "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'cd compiler && ../bin/ergo lint ./nb2/emit && ../bin/ergo lint ./nb2/backend && ../bin/ergo lint ./objfmt && ../bin/ergo fmt --check ./nb2/emit ./nb2/backend ./objfmt'",
+  "systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'cd compiler && ../bin/ergo test --fresh -j 2 ./nb2/emit ./nb2/backend ./objfmt'",
+  "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s go run ./scripts/mutants -check-apply compiler/nb2/emit",
+  "m=$(mktemp /tmp/j-mut.XXXXXX) && systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 3600s go run ./scripts/mutants -fresh -workers 2 -run '^emit-target-' compiler/nb2/emit 2>&1 | tee \"$m\" && grep -E '^mutants: ([1-9][0-9]*) judged: \\1 killed$' \"$m\" && rm -f \"$m\"",
+  "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s go run ./scripts/residue"
+ ],
+ "writable_paths": [
+  "compiler/nb2/emit/entry.ergo",
+  "compiler/nb2/emit/target.ergo",
+  "compiler/nb2/backend/backend.ergo",
+  "compiler/nb2/backend/link.ergo",
+  "compiler/nb2/backend/tier.ergo",
+  "compiler/obs/native/native.ergo",
+  "compiler/nb2/emit/testdata/mutants.json"
+ ],
+ "depends_on": [
+  "OBJFMT-EMITTER-NAMES-ITS-CALLEE-SAVED-REGISTERS"
+ ],
+ "overlaps": [
+  "NB2-EMIT-WRITES-MACH-O-FOR-DARWIN-ARM64 adds a variant to the same Target union",
+  "planner I's units that edit compiler/nb2/backend/backend.ergo"
+ ],
+ "method": "1. New file compiler/nb2/emit/target.ergo: `type Target = LinuxAmd64{} | LinuxArm64{}` with `TargetOf(platform string) option.Option[Target]`; NEAREST EXISTING: objfmt.LinkFormat (link.ergo:7), which names the file format and not the instruction set; why not there: emit owns the choice of assembler. Its callers are Native, Linked, LinkedRC and, in ERGO-BUILD-PLATFORM-LINUX-ARM64-LINKS-AND-RUNS, compiler/cmd/ergo/native.ergo. 2. In entry.ergo dispatch once on the target to a generic `nativeWith[E objfmt.Emitter](fresh func() E, start objfmt.Object, link ...)`. 3. Law `NativeForLinuxArm64IsAWellFormedImage(seed uint64)` beside Native: for the seeded programs the emit laws already draw (no runtime objects: the Dev start), the linux/arm64 image passes the checks of `LinuxArm64ELFImageAndRelocsHold` (machine EM_AARCH64, every relocation patched inside its segment, the entry inside text) and the linux/amd64 image equals what Native gave before the change. Running the arm64 image is the unit after next (it needs the arm64 runtime objects and qemu). Mutant `emit-target-arm64-uses-the-x64-start`, killer `compiler/nb2/emit:NativeForLinuxArm64IsAWellFormedImage`. 4. `ergo fmt`.",
+ "read": "compiler/nb2/emit/entry.ergo:1-110; compiler/objfmt/start.ergo; compiler/objfmt/elf_arm64.ergo:760-900; compiler/objfmt/link.ergo:1-30, 900-960; compiler/nb2/backend/backend.ergo:56-120.",
+ "ask": "Decide alone: the names of unexported helpers, the fixture text of the test, the ledger row ids. Ask the root before: changing a refusal's or a diagnostic's wording that another unit's Done greps, exporting a name this brief does not list, or writing outside writable_paths. Stop and report if a file does not fit the lines named in read.",
+ "screen": "tmp/orchestrate/wf10/roadmap/ROADMAP.md (owner, 2026-12-11: \"we should have kind of a roadmap, detailed enough so that we don't need to be blocked in the future\"; \"for now, our goal is get off to native backend, and we can fix the fallout after we're done\"), milestone R3 (M1): every ergo command passes in the Go-free environment on Linux x86-64, then arm64 and Mach-O; LANG-COMPLETE-1209/planner.md sections 2, 3.4, 4 and 6.1; the riff's rules of 2026-12-11 (no new .go under internal/stage0*, internal/residue, runtime/v1 or runtime/rt; a Go-free twin deletes its Go counterpart or names the caller that blocks it; name the mutant each new test catches).",
+ "minutes": 100,
+ "frees": 0,
+ "done_at_base": "exit 1 at bd51a4b560 in /workspaces/.work/ergo/plan-j; last line: missing NativeForLinuxArm64IsAWellFormedImage in compiler/nb2/emit",
+ "unblocks_eval": "",
+ "host_needs": "none",
+ "base_text": "origin main 547, 5986787de2 (landed 04:45Z 2026-12-15)"
+}

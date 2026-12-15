@@ -1,0 +1,47 @@
+{
+ "id": "NB2-EMIT-HELPERS-ARE-GENERIC-OVER-THE-EMITTER",
+ "who": "OPUS",
+ "opus_grade": true,
+ "host": "linux",
+ "bump": true,
+ "class": "R3 arm64 chain (linux/arm64, checkable on Linux), from LC (LC-NB2-EMIT-ARM64-AND-DARWIN-MACHO, split by cause): the adapters, thunks and drop helpers of compiler/nb2/emit construct or take objfmt.Amd64Asm by name",
+ "base": "5986787de2175b8d154f94a5bc0aa94ebe42cbb8",
+ "short": "Every emit helper that builds code takes its assembler as a type parameter; none names Amd64Asm",
+ "goal": "The function bodies of compiler/nb2/emit are generic (`EmitFunc[E objfmt.Emitter]`, entry.ergo:76, and the Emit* family), and objfmt.Arm64Asm implements Emitter (arm64emit.ergo:15). But the helpers that emit whole objects construct `objfmt.NewAmd64Asm()` themselves (27 sites in 11 files: entry.ergo 9, rc.ergo 4, iface.ergo 3, agg.ergo 2, call.ergo 2, typedesc.ergo 2, conv.ergo, ctx.ergo, frame.ergo, reghome.ergo, seq.ergo 1 each), and three take the concrete type (`emitAdaptReturn[objfmt.Amd64Asm]` at call.ergo:915 and iface.ergo:442, `emitDropAtFramePtr(c mut Ctx, a mut objfmt.Amd64Asm, ...)` at rc.ergo:444). After the unit each such helper is generic over E and receives a constructor `func() E` from its caller, up to the entry functions of entry.ergo (the next unit's), which still pass NewAmd64Asm; a law encodes the same seeded helpers with Arm64Asm and Finish refuses none.",
+ "red": "RAN at bd51a4b560 in the Go-free environment of /tmp/opencode/planj/gofree: `ergo build --platform linux/arm64 -o OUT .` in work/hello prints `ergo build: native route refused: link platform: the native route links linux/amd64 only, not linux/arm64`. READ compiler/nb2/emit/rc.ergo:444 (`a mut objfmt.Amd64Asm`), call.ergo:451 and :897 (`let mut a = objfmt.NewAmd64Asm()`), frame.ergo:143 (`objfmt.NewAmd64Asm().ArgCount()`): `git grep -c 'NewAmd64Asm()' -- compiler/nb2/emit ':!compiler/nb2/emit/*_test.ergo'` counts them per file.",
+ "done_cmd": "{ git grep -q -E '^[[:space:]]*(law|test) HelpersEncodeOnEveryEmitter[ ({]' -- compiler/nb2/emit || { echo 'missing HelpersEncodeOnEveryEmitter in compiler/nb2/emit'; exit 1; }; } && t=$(mktemp /tmp/j-done.XXXXXX) && { systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'cd compiler && ../bin/ergo test --fresh -k \"(^|[.])HelpersEncodeOnEveryEmitter\\$\" ./nb2/emit' > \"$t\" 2>&1; grep -E '^(ok|FAIL|PASS|ergo test)' \"$t\" | cut -c1-200; awk '/^ok (law |test )?([A-Za-z0-9_]+[.])*HelpersEncodeOnEveryEmitter([[:space:]]|$)/{ok=1} /^FAIL/{f=1} END{exit !(ok && !f)}' \"$t\"; rc=$?; rm -f \"$t\"; [ $rc -eq 0 ]; }",
+ "accept_cmds": [
+  "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'cd compiler && ../bin/ergo lint ./nb2/emit && ../bin/ergo lint ./nb2/backend && ../bin/ergo fmt --check ./nb2/emit ./nb2/backend'",
+  "systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'cd compiler && ../bin/ergo test --fresh -j 2 ./nb2/emit ./nb2/backend'",
+  "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s go run ./scripts/mutants -check-apply compiler/nb2/emit",
+  "m=$(mktemp /tmp/j-mut.XXXXXX) && systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 3600s go run ./scripts/mutants -fresh -workers 2 -run '^emit-generic-' compiler/nb2/emit 2>&1 | tee \"$m\" && grep -E '^mutants: ([1-9][0-9]*) judged: \\1 killed$' \"$m\" && rm -f \"$m\"",
+  "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s go run ./scripts/residue"
+ ],
+ "writable_paths": [
+  "compiler/nb2/emit/agg.ergo",
+  "compiler/nb2/emit/call.ergo",
+  "compiler/nb2/emit/conv.ergo",
+  "compiler/nb2/emit/ctx.ergo",
+  "compiler/nb2/emit/frame.ergo",
+  "compiler/nb2/emit/iface.ergo",
+  "compiler/nb2/emit/rc.ergo",
+  "compiler/nb2/emit/seq.ergo",
+  "compiler/nb2/emit/typedesc.ergo",
+  "compiler/nb2/emit/testdata/mutants.json"
+ ],
+ "depends_on": [],
+ "overlaps": [
+  "planner I's NB2-* units edit the same files of compiler/nb2/emit: this unit changes signatures only, so it lands at the start of a wave or rebases mechanically",
+  "planner F's fiber units (frame.ergo, call.ergo)"
+ ],
+ "method": "1. List the 27 sites (`git grep -n 'NewAmd64Asm()\\|objfmt.Amd64Asm' -- compiler/nb2/emit ':!compiler/nb2/emit/*_test.ergo'`) and mark each as production or as a law's own (a law that runs amd64model keeps its Amd64Asm: say which). 2. For each production helper outside entry.ergo and reghome.ergo add the type parameter `[E objfmt.Emitter]` and a `fresh func() E` parameter (or take a `mut E` the caller made), and pass it down from EmitFuncIn. frame.ergo:143's `NewAmd64Asm().ArgCount()` reads the count from the emitter in hand. No behaviour changes: the amd64 bytes of every existing test are equal before and after (the existing laws over amd64model are the check). 3. Law `HelpersEncodeOnEveryEmitter(seed uint64)` beside EmitFuncIn in entry.ergo's test file is not allowed (a law lives with its declaration): put it in call.ergo beside emitAdaptReturn: for the seeded signatures the existing adapter laws draw, the adapter, the interface thunk and the drop helper built with objfmt.NewArm64Asm Finish with an empty Refused list and a non-empty code buffer, and with NewAmd64Asm give the bytes they gave before (compared with the non-generic path through the existing law's expectation). Mutant `emit-generic-thunk-ignores-its-emitter` (a helper that still constructs Amd64Asm inside), killer `compiler/nb2/emit:HelpersEncodeOnEveryEmitter`. 4. `ergo fmt`.",
+ "read": "compiler/nb2/emit/entry.ergo:70-110; compiler/nb2/emit/call.ergo:440-460, 890-920; compiler/nb2/emit/iface.ergo:370-450, 625-660; compiler/nb2/emit/rc.ergo:440-450, 565-600, 815-840; compiler/objfmt/emitter.ergo; compiler/objfmt/arm64emit.ergo:1-60.",
+ "ask": "Decide alone: the names of unexported helpers, the fixture text of the test, the ledger row ids. Ask the root before: changing a refusal's or a diagnostic's wording that another unit's Done greps, exporting a name this brief does not list, or writing outside writable_paths. Stop and report if a file does not fit the lines named in read.",
+ "screen": "tmp/orchestrate/wf10/roadmap/ROADMAP.md (owner, 2026-12-11: \"we should have kind of a roadmap, detailed enough so that we don't need to be blocked in the future\"; \"for now, our goal is get off to native backend, and we can fix the fallout after we're done\"), milestone R3 (M1): every ergo command passes in the Go-free environment on Linux x86-64, then arm64 and Mach-O; LANG-COMPLETE-1209/planner.md sections 2, 3.4, 4 and 6.1; the riff's rules of 2026-12-11 (no new .go under internal/stage0*, internal/residue, runtime/v1 or runtime/rt; a Go-free twin deletes its Go counterpart or names the caller that blocks it; name the mutant each new test catches).",
+ "minutes": 110,
+ "frees": 0,
+ "done_at_base": "exit 1 at bd51a4b560 in /workspaces/.work/ergo/plan-j; last line: missing HelpersEncodeOnEveryEmitter in compiler/nb2/emit",
+ "unblocks_eval": "",
+ "host_needs": "none",
+ "base_text": "origin main 547, 5986787de2 (landed 04:45Z 2026-12-15)"
+}

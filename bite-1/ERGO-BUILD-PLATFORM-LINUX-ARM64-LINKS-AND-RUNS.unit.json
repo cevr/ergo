@@ -1,0 +1,46 @@
+{
+ "id": "ERGO-BUILD-PLATFORM-LINUX-ARM64-LINKS-AND-RUNS",
+ "who": "OPUS",
+ "opus_grade": true,
+ "host": "linux",
+ "bump": true,
+ "class": "R3 arm64 chain, from LC (LC-NB2-EMIT-ARM64-AND-DARWIN-MACHO, split by cause): ergo build --platform linux/arm64 is refused by name (compiler/cmd/ergo/native.ergo:14, :159-161)",
+ "base": "5986787de2175b8d154f94a5bc0aa94ebe42cbb8",
+ "short": "ergo build --platform linux/arm64 writes an executable that runs under qemu-aarch64 and prints what the linux/amd64 one prints",
+ "goal": "`nativePlatform = \"linux/amd64\"` (native.ergo:14) and `nativeImage` refuses every other platform (:159-161); `backend.Direct.Build` (backend.ergo:94) passes `nativert.PrebuiltLinuxAmd64()`. After the unit the platform string maps to emit's Target, Build takes it and links the matching prebuilt runtime, and `ergo build --platform linux/arm64` of examples/native-hello gives an AArch64 executable whose output and exit status under qemu-aarch64 equal the linux/amd64 build's. Cross-compiling needs no C compiler and no qemu: only running the result on an x86-64 host does.",
+ "red": "RAN at bd51a4b560 in the Go-free environment of /tmp/opencode/planj/gofree: `ergo build --platform linux/arm64 -o OUT .` in work/hello prints `ergo build: native route refused: link platform: the native route links linux/amd64 only, not linux/arm64`. READ compiler/cmd/ergo/native.ergo:14 and :159-161. Red after NB2-EMIT-NATIVE-LINKS-FOR-ITS-TARGET and NATIVERT-PREBUILT-HAS-LINUX-ARM64-OBJECTS.",
+ "done_cmd": "root=$(pwd) && d=$(mktemp -d /tmp/j-arm64.XXXXXX) && { systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'cd compiler && ../bin/ergo build -o \"$1/ergo\" ./cmd/ergo' sh \"$d\" > \"$d/build.log\" 2>&1 || { cut -c1-300 \"$d/build.log\"; rm -f \"$d\"/*; rmdir \"$d\"; exit 1; }; } && { (cd \"$root/examples/native-hello\" && ERGO_STD=\"$root/std\" \"$d/ergo\" build --platform linux/arm64 -o \"$d/hello-arm64\" ./cmd/native-hello) > \"$d/b.out\" 2>&1; rc=$?; cut -c1-200 \"$d/b.out\"; (cd \"$root/examples/native-hello\" && ERGO_STD=\"$root/std\" \"$d/ergo\" build -o \"$d/hello-amd64\" ./cmd/native-hello) >> \"$d/b.out\" 2>&1; [ $rc -eq 0 ] && timeout 60s qemu-aarch64 \"$d/hello-arm64\" > \"$d/a.out\" 2> \"$d/a.err\"; ra=$?; \"$d/hello-amd64\" > \"$d/x.out\" 2> \"$d/x.err\"; rx=$?; echo \"arm64 exit $ra, amd64 exit $rx\"; [ $rc -eq 0 ] && [ $ra -eq $rx ] && cmp -s \"$d/a.out\" \"$d/x.out\" && cmp -s \"$d/a.err\" \"$d/x.err\"; ok=$?; rm -f \"$d\"/*; rmdir \"$d\"; [ $ok -eq 0 ]; }",
+ "accept_cmds": [
+  "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'cd compiler && ../bin/ergo lint ./cmd/ergo && ../bin/ergo lint ./nb2/backend && ../bin/ergo lint ./nb2/emit && ../bin/ergo fmt --check ./cmd/ergo ./nb2/backend ./nb2/emit'",
+  "systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'cd compiler && ../bin/ergo test --fresh -j 2 ./cmd/ergo ./nb2/backend ./nb2/emit'",
+  "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s go run ./scripts/mutants -check-apply compiler/cmd/ergo",
+  "m=$(mktemp /tmp/j-mut.XXXXXX) && systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 3600s go run ./scripts/mutants -fresh -workers 2 -run '^cmd-ergo-arm64-' compiler/cmd/ergo 2>&1 | tee \"$m\" && grep -E '^mutants: ([1-9][0-9]*) judged: \\1 killed$' \"$m\" && rm -f \"$m\"",
+  "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s go run ./scripts/residue"
+ ],
+ "writable_paths": [
+  "compiler/cmd/ergo/native.ergo",
+  "compiler/cmd/ergo/build_cmd.ergo",
+  "compiler/nb2/backend/backend.ergo",
+  "compiler/nb2/backend/link.ergo",
+  "compiler/nb2/backend/tier.ergo",
+  "compiler/cmd/ergo/testdata/mutants.json"
+ ],
+ "depends_on": [
+  "NB2-EMIT-NATIVE-LINKS-FOR-ITS-TARGET",
+  "NATIVERT-PREBUILT-HAS-LINUX-ARM64-OBJECTS"
+ ],
+ "overlaps": [
+  "planner I's units that edit compiler/nb2/backend/backend.ergo",
+  "ERGO-BUILD-ON-A-MAC-RUNS-HELLO adds the darwin arm to the same match"
+ ],
+ "method": "1. Add the target to `Backend.Build` (backend.ergo:56-) as a parameter (its callers: compiler/cmd/ergo/native.ergo nativeImage, nativeEmitted, nativeExecutable, and compiler/obs/native/native.ergo:145, :159; list them in the request) and choose `PrebuiltLinuxAmd64()` or `PrebuiltLinuxArm64()` by it; link.ergo:90 and tier.ergo:232 (the link probe and the tier report) take it too. 2. In native.ergo replace the `nativePlatform` equality by `emit.TargetOf(platform)`: a platform with no target keeps a refusal that lists the platforms served. The default platform stays the host's. 3. Law `BuildPlatformPicksItsRuntimeAndMachine(arm bool)` through `Dispatch` in compiler/cmd/ergo: for a memory hello program, the written file's ELF machine is EM_AARCH64 exactly when `--platform linux/arm64` was given and EM_X86_64 otherwise, and `--platform plan9/amd64` exits with the refusal naming the served platforms. 4. A full-tier test `Arm64HelloRunsUnderQemu` builds the same program and runs it under qemu-aarch64 with a kernel-enforced memory bound; its doc comment says why the in-process law is not enough (no AArch64 model exists in the tree: `ls compiler/objfmt` holds amd64model only), and it reports itself not run, by name, when qemu-aarch64 is absent. Mutants `cmd-ergo-arm64-links-the-amd64-runtime`, killer `compiler/cmd/ergo:BuildPlatformPicksItsRuntimeAndMachine`. 5. `ergo fmt`.",
+ "read": "compiler/cmd/ergo/native.ergo; compiler/cmd/ergo/build_cmd.ergo:100-140, 340-420; compiler/nb2/backend/backend.ergo:56-130; compiler/nb2/backend/link.ergo:80-100; compiler/nb2/backend/tier.ergo:220-240; compiler/obs/native/native.ergo:80-160; compiler/nb2/backend/prebuilt_test.ergo.",
+ "ask": "Decide alone: the names of unexported helpers, the fixture text of the test, the ledger row ids. Ask the root before: changing a refusal's or a diagnostic's wording that another unit's Done greps, exporting a name this brief does not list, or writing outside writable_paths. Stop and report if a file does not fit the lines named in read.",
+ "screen": "tmp/orchestrate/wf10/roadmap/ROADMAP.md (owner, 2026-12-11: \"we should have kind of a roadmap, detailed enough so that we don't need to be blocked in the future\"; \"for now, our goal is get off to native backend, and we can fix the fallout after we're done\"), milestone R3 (M1): every ergo command passes in the Go-free environment on Linux x86-64, then arm64 and Mach-O; LANG-COMPLETE-1209/planner.md sections 2, 3.4, 4 and 6.1; the riff's rules of 2026-12-11 (no new .go under internal/stage0*, internal/residue, runtime/v1 or runtime/rt; a Go-free twin deletes its Go counterpart or names the caller that blocks it; name the mutant each new test catches).",
+ "minutes": 100,
+ "frees": 0,
+ "done_at_base": "exit 1 at bd51a4b560 in /workspaces/.work/ergo/plan-j; last line: arm64 exit 1, amd64 exit 0 (the build printed `ergo build: native route refused: link platform: the native route links linux/amd64 only, not linux/arm64`)",
+ "unblocks_eval": "",
+ "host_needs": "qemu-aarch64 on the PATH (present on the workbox at /usr/bin/qemu-aarch64)",
+ "base_text": "origin main 547, 5986787de2 (landed 04:45Z 2026-12-15)"
+}
