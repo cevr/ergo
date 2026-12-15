@@ -1,0 +1,13 @@
+// Has checks existence, not only folders: a leave_out entry or Rift's
+// marker .rift is a file, and test -e finds it where test -d does not.
+
+import exec
+
+law HasChecksExistenceNotOnlyFolders(k int where 0 <= k && k <= 5) {
+	let file = "/repo/.rift\(k)"
+	let run = exec.Script{Results: Map[string, exec.Result]{
+		exec.Key(exec.New("test", []string{"-e", file})): exec.Result{Status: 0, Stdout: "", Stderr: ""},
+		exec.Key(exec.New("test", []string{"-d", file})): exec.Result{Status: 1, Stdout: "", Stderr: ""},
+	}}
+	Has(New(run, func(name string) string { "/bin/" + name }), file)
+}
