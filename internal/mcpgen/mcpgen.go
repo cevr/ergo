@@ -86,7 +86,15 @@ func Generate(pkg *check.Package, path, opName, apiPath string) (Files, error) {
 	names := map[string]string{}
 	for _, op := range ops {
 		t := &tool{op: op, name: rpcgen.Kebab(op.Name), flat: rpcgen.Flat(op)}
-		t.opts = optionKeys(op, t.flat)
+		if len(op.Params) != 0 {
+			schema, err := rpcgen.ArgumentSchema(pkg, path, opName, op)
+			if err != nil {
+				return Files{}, err
+			}
+			if t.opts, err = optionKeys(schema); err != nil {
+				return Files{}, err
+			}
+		}
 		if other, ok := names[t.name]; ok {
 			return Files{}, fmt.Errorf("%s.%s and %s.%s have one tool name, %s", opName, other, opName, op.Name, t.name)
 		}
@@ -200,42 +208,95 @@ type tool struct {
 	opts string
 }
 
-// optionKeys is the Ergo expression of the JSON keys of op's arguments
-// whose type is option.Option: the fields of its one record parameter
-// when flat is that parameter's key, its parameters otherwise; "" when
-// it has none. compiler/gen's mcpOptionKeys is its twin.
-func optionKeys(op rpcgen.Op, flat string) string {
-	var keys []string
-	if flat != "" {
-		if n, ok := unalias(op.Params[0].Type).(*check.Named); ok {
-			if s, ok := n.Underlying().(*check.Struct); ok {
-				for _, f := range s.Fields {
-					if isOption(f.Type) {
-						keys = append(keys, lit(check.WireFieldName(f)))
-					}
-				}
-			}
-		}
-	} else {
-		for _, p := range op.Params {
-			if isOption(p.Type) {
-				keys = append(keys, lit(check.WireFieldName(&check.Field{Name: rpcgen.FieldName(p.Name)})))
-			}
+// optionKeys is the Ergo expression of the keys of the properties of
+// schema, an operation's argument schema, whose wire form is an
+// option.Option's (taggedOption), as a []string; "" when it has none.
+// compiler/gen's mcpOptionKeys is its twin.
+func optionKeys(schema string) (string, error) {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(schema), &root); err != nil {
+		return "", err
+	}
+	props, ok := root["properties"]
+	if !ok {
+		return "", nil
+	}
+	keys, err := orderedKeys(props)
+	if err != nil {
+		return "", err
+	}
+	var vals map[string]json.RawMessage
+	if err := json.Unmarshal(props, &vals); err != nil {
+		return "", err
+	}
+	var out []string
+	for _, k := range keys {
+		if taggedOption(vals[k]) {
+			out = append(out, lit(k))
 		}
 	}
-	if len(keys) == 0 {
-		return ""
+	if len(out) == 0 {
+		return "", nil
 	}
-	return "[]string{" + strings.Join(keys, ", ") + "}"
+	return "[]string{" + strings.Join(out, ", ") + "}", nil
 }
 
-// isOption is whether t is Option[T] (std/option, or the legacy prelude's).
-func isOption(t check.Type) bool {
-	n, ok := unalias(t).(*check.Named)
-	if !ok || n.Obj == nil || n.Obj.Name != "Option" || n.Obj.Pkg == nil || len(n.TArgs) != 1 {
+// orderedKeys are the keys of the JSON object raw, in its order.
+func orderedKeys(raw json.RawMessage) ([]string, error) {
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, err
+	}
+	var keys []string
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		k, _ := t.(string)
+		keys = append(keys, k)
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return nil, err
+		}
+	}
+	return keys, nil
+}
+
+// optionVariant is the part of a variant schema taggedOption reads.
+type optionVariant struct {
+	Properties map[string]json.RawMessage `json:"properties"`
+}
+
+// taggedOption is whether raw is the schema of an Option's tagged wire
+// form: anyOf two variants, one whose "_tag" is the const "Some" with a
+// "value", one whose "_tag" is the const "None".
+func taggedOption(raw json.RawMessage) bool {
+	var s struct {
+		AnyOf []optionVariant `json:"anyOf"`
+	}
+	if json.Unmarshal(raw, &s) != nil || len(s.AnyOf) != 2 {
 		return false
 	}
-	return n.Obj.Pkg.Path == stdlib.PreludePath || check.IsTransitionalPreludeType(n.Obj)
+	a, b := s.AnyOf[0], s.AnyOf[1]
+	return (variantTag(a) == "Some" && hasValue(a) && variantTag(b) == "None") || (variantTag(b) == "Some" && hasValue(b) && variantTag(a) == "None")
+}
+
+// variantTag is the const of v's "_tag" property; "" when it has none.
+func variantTag(v optionVariant) string {
+	var tag struct {
+		Const *string `json:"const"`
+	}
+	if json.Unmarshal(v.Properties["_tag"], &tag) != nil || tag.Const == nil {
+		return ""
+	}
+	return *tag.Const
+}
+
+// hasValue is whether v has a "value" property.
+func hasValue(v optionVariant) bool {
+	_, ok := v.Properties["value"]
+	return ok
 }
 
 // lit is s as an Ergo string literal: `\`, `"` and control characters
