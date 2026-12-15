@@ -10,6 +10,7 @@ property compiler/hygiene.GoLeftShardFindingsLaw tape h1:lfFyprVApKeDScG+sSe4BAE
 property compiler/hygiene.RowResidueLaw tape h1:t9vNHBq0pjm68ZcJTTGKRfkuIPzerhHxlt1SrOSNysw= -
 property compiler/hygiene.SpecItemsCitedLaw tape h1:Ll+oavlhuCUyXS7k+V4WcuTKI4odmZ7Sr+Dtil0AnO0= 5
 property compiler/hygiene.SpecStatusIsGeneratedLaw tape h1:MaKwW0MTPYtZF7nSWvHUfs9/k23dN29ijuedlKP9LAk= -
+property compiler/nb2/fromcheck.FuncRangeInLawBodyPropagatesTriedFailure tape h1:pOImDEdpx7IsUMFNQbctNMA656EToS8PYiCWbQ/ypuE= 1,8000000000000000
 property compiler/nb2/fromcheck.TaskAlarmCancelsAndFiresAfterSettled tape h1:VW77dYsFHjJahSRN7+6jnbKPvMQTh88n9mwcBLKD/ek= -
 property compiler/nb2/fromcheck.ContextLiteralWithNeedsHeaderConvertsToValue tape h1:BDL3wF4nfCJUf/TydBaD/zHf9f+xJzDzLxclQG8cH+U= -
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:giHZmMyWwQWOxssT6ervaeThyqw+DTGzoURqSWUdSUc= -

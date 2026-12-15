@@ -1,0 +1,341 @@
+// Native body of testing.recordCaseEvidence (STD-TESTING-EVIDENCE): one
+// process-wide cell accumulates CaseEvidence submissions for the active
+// test/law case, the native twin of runtime/v1/evidence.go's caseEvState.
+// TakeCaseEvidence returns the accumulated evidence and resets the cell, as
+// CaseEvidenceTake does; the Go extern is bound to recordBody by the std
+// rows unit.
+
+import sync
+
+// caseEvidenceAccum is the accumulated state of one test/law case before it
+// is turned into CaseEvidence: whether anything was submitted, the summed
+// counts, the joined scope and summary, whether every submission was
+// complete or one was refuted, and the first non-empty reason.
+type caseEvidenceAccum {
+	active   bool,
+	tested   int,
+	matched  int,
+	planned  int,
+	scope    string,
+	summary  string,
+	complete bool,
+	refuted  bool,
+	reason   string,
+}
+
+// caseEvidenceState is the process's accumulator for the running case.
+let caseEvidenceState = sync.NewRef[caseEvidenceAccum](caseEvidenceAccum{
+	active:   false,
+	tested:   0,
+	matched:  0,
+	planned:  0,
+	scope:    "",
+	summary:  "",
+	complete: false,
+	refuted:  false,
+	reason:   "",
+})
+
+// recordBody is recordCaseEvidence's body on the native route: it adds one
+// submission to the accumulator following runtime/v1/evidence.go:31-75. The
+// first submission initializes the state; later ones add counts, join
+// non-empty scope when it differs from the whole accumulated scope and
+// non-empty summary always with "; ", keep Complete true only when every
+// submission was complete (at least one ran), set Refuted or Incomplete
+// (Complete false), and keep the first non-empty reason.
+func recordBody(
+	tested int,
+	matched int,
+	planned int,
+	scope string,
+	summary string,
+	complete bool,
+	refuted bool,
+	reason string,
+) {
+	let incomplete = !complete && !refuted
+	caseEvidenceState.Update(func(st caseEvidenceAccum) caseEvidenceAccum {
+		if !st.active {
+			return caseEvidenceAccum{
+				active:   true,
+				tested:   tested,
+				matched:  matched,
+				planned:  planned,
+				scope:    scope,
+				summary:  summary,
+				complete: complete,
+				refuted:  refuted,
+				reason:   reason,
+			}
+		}
+		let scopeJoined = if st.scope == "" {
+			scope
+		} else if scope != "" && scope != st.scope {
+			st.scope + "; " + scope
+		} else {
+			st.scope
+		}
+		let summaryJoined = if st.summary == "" {
+			summary
+		} else if summary != "" {
+			st.summary + "; " + summary
+		} else {
+			st.summary
+		}
+		let reasonKept = if st.reason != "" {
+			st.reason
+		} else if refuted || incomplete {
+			reason
+		} else {
+			st.reason
+		}
+		caseEvidenceAccum{
+			active:   true,
+			tested:   st.tested + tested,
+			matched:  st.matched + matched,
+			planned:  st.planned + planned,
+			scope:    scopeJoined,
+			summary:  summaryJoined,
+			complete: if refuted || incomplete { false } else { st.complete && complete },
+			refuted:  st.refuted || refuted,
+			reason:   reasonKept,
+		}
+	})
+}
+
+// statusOf derives CaseStatus from the accumulator's refuted and complete
+// flags: a refutation wins over incomplete, which wins over complete.
+func statusOf(refuted bool, complete bool, reason string) CaseStatus {
+	if refuted {
+		EvidenceRefuted{Reason: reason}
+	} else if !complete {
+		EvidenceIncomplete{Reason: reason}
+	} else {
+		EvidenceComplete
+	}
+}
+
+// publicEvidence turns the cells into the TakeCaseEvidence result: false and
+// zero evidence when nothing was submitted, otherwise true and the record.
+func publicEvidence(
+	active bool,
+	tested int,
+	matched int,
+	planned int,
+	scope string,
+	summary string,
+	refuted bool,
+	complete bool,
+	reason string,
+) (bool, CaseEvidence) {
+	if !active {
+		return (false, CaseEvidence{Tested: 0, Matched: 0, Planned: 0, Scope: "", Summary: "", Status: EvidenceComplete})
+	}
+	(true, CaseEvidence{Tested: tested, Matched: matched, Planned: planned, Scope: scope, Summary: summary, Status: statusOf(refuted, complete, reason)})
+}
+
+// TakeCaseEvidence returns whether any submission occurred and the
+// accumulated CaseEvidence, and resets the cell as CaseEvidenceTake does.
+// Outside a test runner nothing was submitted, so the first result is false
+// and the evidence zero.
+func TakeCaseEvidence() (bool, CaseEvidence) {
+	let st = sync.Modify(caseEvidenceState, func(s caseEvidenceAccum) (caseEvidenceAccum, caseEvidenceAccum) {
+		(s, caseEvidenceAccum{
+			active:   false,
+			tested:   0,
+			matched:  0,
+			planned:  0,
+			scope:    "",
+			summary:  "",
+			complete: false,
+			refuted:  false,
+			reason:   "",
+		})
+	})
+	publicEvidence(st.active, st.tested, st.matched, st.planned, st.scope, st.summary, st.refuted, st.complete, st.reason)
+}
+
+// caseSubmission is one submission the law feeds to recordBody.
+type caseSubmission {
+	tested   int,
+	matched  int,
+	planned  int,
+	scope    string,
+	summary  string,
+	complete bool,
+	refuted  bool,
+	reason   string,
+}
+
+// codeSubmission turns a law-drawn byte into a submission covering all
+// three statuses, heterogeneous counts, empty/duplicate/joined scopes and
+// summaries, and empty/non-empty reasons.
+func codeSubmission(code uint8) caseSubmission {
+	let n = int(code)
+	let kind = n % 3
+	let tag = n % 4
+	let scope = if tag == 0 { "" } else if tag == 1 { "alpha" } else if tag == 2 { "beta" } else { "alpha" }
+	let summary = if n%5 == 0 { "" } else { "sum-\(n % 2)" }
+	let reason = if n%7 == 0 { "" } else { "why-\(n % 3)" }
+	caseSubmission{
+		tested:   n % 5,
+		matched:  (n / 3) % 4,
+		planned:  1 + (n/2)%6,
+		scope:    scope,
+		summary:  summary,
+		complete: kind == 0,
+		refuted:  kind == 2,
+		reason:   reason,
+	}
+}
+
+// goEvidenceState is runtime/v1/evidence.go's CaseEvidence, including Active
+// and Incomplete, as the law's independent reference fold.
+type goEvidenceState {
+	active     bool,
+	tested     int,
+	matched    int,
+	planned    int,
+	scope      string,
+	summary    string,
+	complete   bool,
+	refuted    bool,
+	incomplete bool,
+	reason     string,
+}
+
+// goRecord is runtime/v1/evidence.go:31-75 written out on goEvidenceState.
+func goRecord(st goEvidenceState, sub caseSubmission) goEvidenceState {
+	let incomplete = !sub.complete && !sub.refuted
+	if !st.active {
+		return goEvidenceState{
+			active:     true,
+			tested:     sub.tested,
+			matched:    sub.matched,
+			planned:    sub.planned,
+			scope:      sub.scope,
+			summary:    sub.summary,
+			complete:   sub.complete,
+			refuted:    sub.refuted,
+			incomplete: incomplete,
+			reason:     sub.reason,
+		}
+	}
+	let mut next = st
+	next.tested = next.tested + sub.tested
+	next.matched = next.matched + sub.matched
+	next.planned = next.planned + sub.planned
+	if next.scope == "" {
+		next.scope = sub.scope
+	} else if sub.scope != "" && sub.scope != next.scope {
+		next.scope = next.scope + "; " + sub.scope
+	}
+	if next.summary == "" {
+		next.summary = sub.summary
+	} else if sub.summary != "" {
+		next.summary = next.summary + "; " + sub.summary
+	}
+	if sub.refuted {
+		next.refuted = true
+		next.complete = false
+		if next.reason == "" {
+			next.reason = sub.reason
+		}
+	} else if incomplete {
+		next.incomplete = true
+		next.complete = false
+		if next.reason == "" {
+			next.reason = sub.reason
+		}
+	}
+	next
+}
+
+// goFold is Go's accumulation over a drawn sequence of code bytes.
+func goFold(subs []uint8) goEvidenceState {
+	let mut st = goEvidenceState{
+		active:     false,
+		tested:     0,
+		matched:    0,
+		planned:    0,
+		scope:      "",
+		summary:    "",
+		complete:   false,
+		refuted:    false,
+		incomplete: false,
+		reason:     "",
+	}
+	for code in subs {
+		st = goRecord(st, codeSubmission(code))
+	}
+	st
+}
+
+// goPublic turns the reference fold into TakeCaseEvidence's result.
+func goPublic(st goEvidenceState) (bool, CaseEvidence) {
+	publicEvidence(st.active, st.tested, st.matched, st.planned, st.scope, st.summary, st.refuted, st.complete, st.reason)
+}
+
+// statusEquals compares two CaseStatus values by variant and reason.
+func statusEquals(a CaseStatus, b CaseStatus) bool {
+	match (a, b) {
+	case (EvidenceComplete, EvidenceComplete):
+		true
+	case (EvidenceRefuted as x, EvidenceRefuted as y):
+		x.Reason == y.Reason
+	case (EvidenceIncomplete as x, EvidenceIncomplete as y):
+		x.Reason == y.Reason
+	case (_, _):
+		false
+	}
+}
+
+// evidenceEquals compares two CaseEvidence records field by field.
+func evidenceEquals(a CaseEvidence, b CaseEvidence) bool {
+		a.Tested == b.Tested &&
+		a.Matched == b.Matched &&
+		a.Planned == b.Planned &&
+		a.Scope == b.Scope &&
+		a.Summary == b.Summary &&
+		statusEquals(a.Status, b.Status)
+}
+
+// evidenceAgrees feeds subs to recordBody, compares TakeCaseEvidence with the
+// Go reference fold, and checks that a second take is empty and inactive.
+func evidenceAgrees(subs []uint8) bool {
+	let _ = TakeCaseEvidence()
+	for code in subs {
+		let sub = codeSubmission(code)
+		recordBody(sub.tested, sub.matched, sub.planned, sub.scope, sub.summary, sub.complete, sub.refuted, sub.reason)
+	}
+	let (gotActive, got) = TakeCaseEvidence()
+	let (wantActive, want) = goPublic(goFold(subs))
+	let (leftActive, left) = TakeCaseEvidence()
+	let (_, empty) = publicEvidence(false, 0, 0, 0, "", "", false, false, "")
+	gotActive == wantActive && evidenceEquals(got, want) && !leftActive && evidenceEquals(left, empty)
+}
+
+// EvidenceAccumulatesAsGo holds recordBody and TakeCaseEvidence to
+// runtime/v1/evidence.go's RecordCaseEvidence and CaseEvidenceTake: drawn
+// sequences of complete, incomplete and refuted submissions and the fixed
+// edge sequences below (empty, incomplete-then-complete, refuted-then-
+// complete, two completes, duplicate scope and summary, empty-then-set
+// fields, first-reason retention, and a second take) produce the same
+// accumulated evidence as a direct fold of Go's rules, and taking a second
+// time returns nothing. Mutant testing-evidence-and-complete-is-the-last-
+// submissions overwrites Complete with the last complete flag, which turns
+// incomplete-then-complete into EvidenceComplete.
+law EvidenceAccumulatesAsGo(subs []uint8) {
+		evidenceAgrees([]uint8{}) &&
+		evidenceAgrees([]uint8{1, 3}) &&
+		evidenceAgrees([]uint8{2, 3}) &&
+		evidenceAgrees([]uint8{3, 6}) &&
+		evidenceAgrees([]uint8{3, 3}) &&
+		evidenceAgrees([]uint8{1, 2}) &&
+		evidenceAgrees([]uint8{2, 1}) &&
+		evidenceAgrees([]uint8{1, 2, 3}) &&
+		evidenceAgrees([]uint8{4, 5, 6, 7}) &&
+		evidenceAgrees([]uint8{0, 3, 5}) &&
+		evidenceAgrees([]uint8{14, 17}) &&
+		evidenceAgrees(subs)
+}

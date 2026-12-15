@@ -1,0 +1,989 @@
+// Package font parses TrueType/OpenType fonts (head, maxp, hhea, hmtx, loca,
+// glyf, cmap formats 4 and 12, and GPOS PairPos formats 1 and 2), flattens
+// quadratic outlines, rasterizes exact signed trapezoidal areas into an A8
+// 512px shelf atlas, and drives advance-based text measurement and ui/scene
+// glyph runs. Complex-shaping scripts and missing glyphs fail with typed
+// errors rather than drawing a silent tofu box.
+
+// FontMissing is returned when bytes do not hold a readable TrueType font.
+type FontMissing { Reason string }
+
+// OutlinesUnsupported is returned when a font uses an unsupported outline format
+// such as CFF or CFF2.
+type OutlinesUnsupported { Format string }
+
+// GlyphUnsupported is returned when a rune belongs to a complex-shaping
+// script or has no glyph in the font.
+type GlyphUnsupported { Script string, Rune rune }
+
+// Segment kinds for Outline.
+let SegLine = uint8(0)
+let SegQuad = uint8(1)
+
+// Segment is one flattened contour edge: a straight line when Kind == SegLine,
+// or a quadratic Bezier with control point (CX, CY) when Kind == SegQuad.
+type Segment {
+	Kind uint8,
+	X0   float32,
+	Y0   float32,
+	CX   float32,
+	CY   float32,
+	X1   float32,
+	Y1   float32,
+}
+
+// GlyphOutline holds a glyph's horizontal metrics and outline segments in font units.
+type GlyphOutline {
+	Advance  int,
+	LSB      int,
+	XMin     int,
+	YMin     int,
+	XMax     int,
+	YMax     int,
+	Segments []Segment,
+}
+
+type cmap4Seg {
+	start    uint16,
+	end      uint16,
+	delta    int,
+	rangeOff uint16,
+	idOffPos int,
+}
+
+type cmap12Group {
+	startChar  uint32,
+	endChar    uint32,
+	startGlyph uint32,
+}
+
+// Font is a parsed TrueType font with metrics, cmap, glyf, and GPOS kerning.
+type Font {
+	UnitsPerEm       int,
+	Ascent           int,
+	Descent          int,
+	LineGap          int,
+	NumGlyphs        int,
+	IndexToLocFormat int,
+	advances         []uint16,
+	lsbs             []int,
+	loca             []uint32,
+	glyf             []byte,
+	cmap4            []cmap4Seg,
+	cmapRaw          []byte,
+	cmap4End         int,
+	cmap12           []cmap12Group,
+	kern             gposTable,
+}
+
+func readU16(b []byte, off int) uint16 fails FontMissing {
+	if off < 0 || off+2 > b.Len() {
+		fail FontMissing{Reason: "unexpected end of font"}
+	}
+	(uint16(b[off]) << uint16(8)) | uint16(b[off+1])
+}
+
+func readI16(b []byte, off int) int fails FontMissing {
+	let u = int(try readU16(b, off))
+	if u >= 32768 {
+		u - 65536
+	} else {
+		u
+	}
+}
+
+func readI8(b []byte, off int) int fails FontMissing {
+	if off < 0 || off+1 > b.Len() {
+		fail FontMissing{Reason: "unexpected end of font"}
+	}
+	let v = int(b[off])
+	if v >= 128 {
+		v - 256
+	} else {
+		v
+	}
+}
+
+func readU32(b []byte, off int) uint32 fails FontMissing {
+	if off < 0 || off+4 > b.Len() {
+		fail FontMissing{Reason: "unexpected end of font"}
+	}
+	(uint32(b[off]) << uint32(24)) | (uint32(b[off+1]) << uint32(16)) | (uint32(b[off+2]) << uint32(8)) | uint32(b[off+3])
+}
+
+func makeTag(a byte, b byte, c byte, d byte) uint32 {
+	(uint32(a) << uint32(24)) | (uint32(b) << uint32(16)) | (uint32(c) << uint32(8)) | uint32(d)
+}
+
+// Parse reads TrueType/OpenType font bytes into a Font.
+func Parse(data []byte) Font fails FontMissing | OutlinesUnsupported {
+	if data.Len() < 12 {
+		fail FontMissing{Reason: "truncated sfnt header"}
+	}
+	let sfnt = try readU32(data, 0)
+	if sfnt == makeTag('O', 'T', 'T', 'O') {
+		fail OutlinesUnsupported{Format: "CFF"}
+	}
+	if sfnt != uint32(0x00010000) && sfnt != makeTag('t', 'r', 'u', 'e') {
+		fail FontMissing{Reason: "unsupported sfnt version"}
+	}
+	let numTables = int(try readU16(data, 4))
+	if numTables <= 0 || data.Len() < 12+numTables*16 {
+		fail FontMissing{Reason: "truncated table directory"}
+	}
+	let mut hasHead = false
+	let mut headOff = 0
+	let mut headLen = 0
+	let mut hasMaxp = false
+	let mut maxpOff = 0
+	let mut maxpLen = 0
+	let mut hasHhea = false
+	let mut hheaOff = 0
+	let mut hheaLen = 0
+	let mut hasHmtx = false
+	let mut hmtxOff = 0
+	let mut hmtxLen = 0
+	let mut hasLoca = false
+	let mut locaOff = 0
+	let mut locaLen = 0
+	let mut hasGlyf = false
+	let mut glyfOff = 0
+	let mut glyfLen = 0
+	let mut hasCmap = false
+	let mut cmapOff = 0
+	let mut cmapLen = 0
+	let mut hasGpos = false
+	let mut gposOff = 0
+	let mut gposLen = 0
+	let mut hasCFF = false
+	let mut hasCFF2 = false
+
+	let tagHead = makeTag('h', 'e', 'a', 'd')
+	let tagMaxp = makeTag('m', 'a', 'x', 'p')
+	let tagHhea = makeTag('h', 'h', 'e', 'a')
+	let tagHmtx = makeTag('h', 'm', 't', 'x')
+	let tagLoca = makeTag('l', 'o', 'c', 'a')
+	let tagGlyf = makeTag('g', 'l', 'y', 'f')
+	let tagCmap = makeTag('c', 'm', 'a', 'p')
+	let tagGpos = makeTag('G', 'P', 'O', 'S')
+	let tagCFF = makeTag('C', 'F', 'F', ' ')
+	let tagCFF2 = makeTag('C', 'F', 'F', '2')
+
+	for i in 0..numTables {
+		let rec = 12 + i*16
+		let t = try readU32(data, rec)
+		let offU = try readU32(data, rec+8)
+		let lenU = try readU32(data, rec+12)
+		let off = int(offU)
+		let ln = int(lenU)
+		if off < 0 || ln < 0 || off > data.Len() || ln > data.Len()-off {
+			fail FontMissing{Reason: "table out of bounds"}
+		}
+		if t == tagHead {
+			hasHead = true
+			headOff = off
+			headLen = ln
+		} else if t == tagMaxp {
+			hasMaxp = true
+			maxpOff = off
+			maxpLen = ln
+		} else if t == tagHhea {
+			hasHhea = true
+			hheaOff = off
+			hheaLen = ln
+		} else if t == tagHmtx {
+			hasHmtx = true
+			hmtxOff = off
+			hmtxLen = ln
+		} else if t == tagLoca {
+			hasLoca = true
+			locaOff = off
+			locaLen = ln
+		} else if t == tagGlyf {
+			hasGlyf = true
+			glyfOff = off
+			glyfLen = ln
+		} else if t == tagCmap {
+			hasCmap = true
+			cmapOff = off
+			cmapLen = ln
+		} else if t == tagGpos {
+			hasGpos = true
+			gposOff = off
+			gposLen = ln
+		} else if t == tagCFF {
+			hasCFF = true
+		} else if t == tagCFF2 {
+			hasCFF2 = true
+		}
+	}
+	if !hasGlyf {
+		if hasCFF2 {
+			fail OutlinesUnsupported{Format: "CFF2"}
+		}
+		if hasCFF {
+			fail OutlinesUnsupported{Format: "CFF"}
+		}
+		fail FontMissing{Reason: "missing glyf table"}
+	}
+	if !hasHead || !hasMaxp || !hasHhea || !hasHmtx || !hasLoca || !hasCmap {
+		fail FontMissing{Reason: "missing required TrueType table"}
+	}
+	if headLen < 54 {
+		fail FontMissing{Reason: "truncated head table"}
+	}
+	let unitsPerEm = int(try readU16(data, headOff+18))
+	if unitsPerEm <= 0 {
+		fail FontMissing{Reason: "invalid unitsPerEm"}
+	}
+	let locaFmt = try readI16(data, headOff+50)
+	if locaFmt != 0 && locaFmt != 1 {
+		fail FontMissing{Reason: "invalid indexToLocFormat"}
+	}
+	if maxpLen < 6 {
+		fail FontMissing{Reason: "truncated maxp table"}
+	}
+	let numGlyphs = int(try readU16(data, maxpOff+4))
+	if numGlyphs <= 0 {
+		fail FontMissing{Reason: "invalid numGlyphs"}
+	}
+	if hheaLen < 36 {
+		fail FontMissing{Reason: "truncated hhea table"}
+	}
+	let ascent = try readI16(data, hheaOff+4)
+	let descent = try readI16(data, hheaOff+6)
+	let lineGap = try readI16(data, hheaOff+8)
+	let numHMetrics = int(try readU16(data, hheaOff+34))
+	if numHMetrics <= 0 || numHMetrics > numGlyphs {
+		fail FontMissing{Reason: "invalid numberOfHMetrics"}
+	}
+	let needHmtx = numHMetrics*4 + (numGlyphs-numHMetrics)*2
+	if hmtxLen < needHmtx {
+		fail FontMissing{Reason: "truncated hmtx table"}
+	}
+	let mut advances = []uint16{}
+	let mut lsbs = []int{}
+	let lastAdv = try readU16(data, hmtxOff+(numHMetrics-1)*4)
+	for g in 0..numGlyphs {
+		if g < numHMetrics {
+			advances = advances.Append(try readU16(data, hmtxOff+g*4))
+			lsbs = lsbs.Append(try readI16(data, hmtxOff+g*4+2))
+		} else {
+			advances = advances.Append(lastAdv)
+			lsbs = lsbs.Append(try readI16(data, hmtxOff+numHMetrics*4+(g-numHMetrics)*2))
+		}
+	}
+	let mut loca = []uint32{}
+	if locaFmt == 0 {
+		if locaLen < (numGlyphs+1)*2 {
+			fail FontMissing{Reason: "truncated short loca table"}
+		}
+		for g in 0..numGlyphs+1 {
+			loca = loca.Append(uint32(try readU16(data, locaOff+g*2)) * uint32(2))
+		}
+	} else {
+		if locaLen < (numGlyphs+1)*4 {
+			fail FontMissing{Reason: "truncated long loca table"}
+		}
+		for g in 0..numGlyphs+1 {
+			loca = loca.Append(try readU32(data, locaOff+g*4))
+		}
+	}
+	for g in 0..numGlyphs {
+		if loca[g] > loca[g+1] || int(loca[g+1]) > glyfLen {
+			fail FontMissing{Reason: "loca offset out of glyf bounds"}
+		}
+	}
+	let cmapSlice = data[cmapOff : cmapOff+cmapLen]
+	let (cmap4, cmap4End, cmap12) = try parseCmap(cmapSlice)
+	let kern = if hasGpos {
+		try parseGPOS(data[gposOff:gposOff+gposLen], numGlyphs)
+	} else {
+		emptyGPOS()
+	}
+	Font{
+		UnitsPerEm:       unitsPerEm,
+		Ascent:           ascent,
+		Descent:          descent,
+		LineGap:          lineGap,
+		NumGlyphs:        numGlyphs,
+		IndexToLocFormat: locaFmt,
+		advances:         advances,
+		lsbs:             lsbs,
+		loca:             loca,
+		glyf:             data[glyfOff : glyfOff+glyfLen],
+		cmap4:            cmap4,
+		cmapRaw:          cmapSlice,
+		cmap4End:         cmap4End,
+		cmap12:           cmap12,
+		kern:             kern,
+	}
+}
+
+func parseCmap(cmap []byte) ([]cmap4Seg, int, []cmap12Group) fails FontMissing {
+	if cmap.Len() < 4 {
+		fail FontMissing{Reason: "truncated cmap table"}
+	}
+	let numSub = int(try readU16(cmap, 2))
+	if cmap.Len() < 4+numSub*8 {
+		fail FontMissing{Reason: "truncated cmap directory"}
+	}
+	let mut off4 = -1
+	let mut prio4 = -1
+	let mut off12 = -1
+	let mut prio12 = -1
+	for i in 0..numSub {
+		let rec = 4 + i*8
+		let plat = int(try readU16(cmap, rec))
+		let enc = int(try readU16(cmap, rec+2))
+		let subOff = int(try readU32(cmap, rec+4))
+		if subOff < 0 || subOff+2 > cmap.Len() {
+			continue
+		}
+		let fmt = int(try readU16(cmap, subOff))
+		if fmt == 12 {
+			let p = if plat == 3 && enc == 10 {
+				3
+			} else if plat == 0 && (enc == 4 || enc == 6) {
+				2
+			} else if plat == 0 {
+				1
+			} else {
+				0
+			}
+			if p > prio12 {
+				prio12 = p
+				off12 = subOff
+			}
+		} else if fmt == 4 {
+			let p = if plat == 3 && enc == 1 {
+				3
+			} else if plat == 0 && enc <= 3 {
+				2
+			} else if plat == 0 {
+				1
+			} else {
+				0
+			}
+			if p > prio4 {
+				prio4 = p
+				off4 = subOff
+			}
+		}
+	}
+	if off4 < 0 && off12 < 0 {
+		fail FontMissing{Reason: "no cmap format 4 or 12 Unicode subtable"}
+	}
+	let mut segs = []cmap4Seg{}
+	let mut c4End = 0
+	if off4 >= 0 {
+		let (s, e) = try parseCmap4(cmap, off4)
+		segs = s
+		c4End = e
+	}
+	let mut groups = []cmap12Group{}
+	if off12 >= 0 {
+		groups = try parseCmap12(cmap, off12)
+	}
+	(segs, c4End, groups)
+}
+
+func parseCmap4(cmap []byte, off int) ([]cmap4Seg, int) fails FontMissing {
+	if off+14 > cmap.Len() {
+		fail FontMissing{Reason: "truncated cmap format 4 header"}
+	}
+	let length = int(try readU16(cmap, off+2))
+	let end = off + length
+	if length < 16 || end > cmap.Len() {
+		fail FontMissing{Reason: "invalid cmap format 4 length"}
+	}
+	let segCountX2 = int(try readU16(cmap, off+6))
+	if segCountX2 < 2 || segCountX2%2 != 0 {
+		fail FontMissing{Reason: "invalid cmap format 4 segCountX2"}
+	}
+	let segCount = segCountX2 / 2
+	let endCodesOff = off + 14
+	let startCodesOff = endCodesOff + segCount*2 + 2
+	let idDeltaOff = startCodesOff + segCount*2
+	let idRangeOff = idDeltaOff + segCount*2
+	if idRangeOff+segCount*2 > end {
+		fail FontMissing{Reason: "truncated cmap format 4 arrays"}
+	}
+	let mut segs = []cmap4Seg{}
+	for i in 0..segCount {
+		let endC = try readU16(cmap, endCodesOff+i*2)
+		let startC = try readU16(cmap, startCodesOff+i*2)
+		let delta = try readI16(cmap, idDeltaOff+i*2)
+		let rangePos = idRangeOff + i*2
+		let rangeO = try readU16(cmap, rangePos)
+		segs = segs.Append(cmap4Seg{
+			start:    startC,
+			end:      endC,
+			delta:    delta,
+			rangeOff: rangeO,
+			idOffPos: rangePos,
+		})
+	}
+	(segs, end)
+}
+
+func parseCmap12(cmap []byte, off int) []cmap12Group fails FontMissing {
+	if off+16 > cmap.Len() {
+		fail FontMissing{Reason: "truncated cmap format 12 header"}
+	}
+	let length = int(try readU32(cmap, off+4))
+	let end = off + length
+	if length < 16 || end > cmap.Len() {
+		fail FontMissing{Reason: "invalid cmap format 12 length"}
+	}
+	let numGroups = int(try readU32(cmap, off+12))
+	if numGroups < 0 || off+16+numGroups*12 > end {
+		fail FontMissing{Reason: "truncated cmap format 12 groups"}
+	}
+	let mut groups = []cmap12Group{}
+	for i in 0..numGroups {
+		let g = off + 16 + i*12
+		groups = groups.Append(cmap12Group{
+			startChar:  try readU32(cmap, g),
+			endChar:    try readU32(cmap, g+4),
+			startGlyph: try readU32(cmap, g+8),
+		})
+	}
+	groups
+}
+
+func lookupCmap12(groups []cmap12Group, cp uint32) (uint16, bool) {
+	let mut lo = 0
+	let mut hi = groups.Len() - 1
+	for lo <= hi {
+		let mid = lo + (hi-lo)/2
+		let g = groups[mid]
+		if cp < g.startChar {
+			hi = mid - 1
+		} else if cp > g.endChar {
+			lo = mid + 1
+		} else {
+			let gid = g.startGlyph + (cp - g.startChar)
+			if gid >= uint32(65536) {
+				return (uint16(0), false)
+			}
+			return (uint16(gid), gid != uint32(0))
+		}
+	}
+	(uint16(0), false)
+}
+
+func lookupCmap4(f Font, cp uint32) (uint16, bool) {
+	if cp > uint32(65535) || f.cmap4.Len() == 0 {
+		return (uint16(0), false)
+	}
+	let c = uint16(cp)
+	let mut lo = 0
+	let mut hi = f.cmap4.Len() - 1
+	for lo <= hi {
+		let mid = lo + (hi-lo)/2
+		let seg = f.cmap4[mid]
+		if c < seg.start {
+			hi = mid - 1
+		} else if c > seg.end {
+			lo = mid + 1
+		} else {
+			if seg.rangeOff == uint16(0) {
+				let g = (int(c) + seg.delta) & 65535
+				return (uint16(g), g != 0)
+			}
+			let addr = seg.idOffPos + int(seg.rangeOff) + 2*(int(c)-int(seg.start))
+			if addr < 0 || addr+2 > f.cmap4End {
+				return (uint16(0), false)
+			}
+			let raw = (int(f.cmapRaw[addr]) << 8) | int(f.cmapRaw[addr+1])
+			if raw == 0 {
+				return (uint16(0), false)
+			}
+			let g = (raw + seg.delta) & 65535
+			return (uint16(g), g != 0)
+		}
+	}
+	(uint16(0), false)
+}
+
+// scriptOf classifies a rune's script and reports whether advance-based
+// layout without complex shaping supports it.
+func scriptOf(r rune) (string, bool) {
+	if r < rune(0) {
+		return ("Invalid", false)
+	}
+	if (r >= rune(0x0590) && r <= rune(0x05FF)) || (r >= rune(0xFB1D) && r <= rune(0xFB4F)) {
+		return ("Hebrew", false)
+	}
+	if (r >= rune(0x0600) && r <= rune(0x06FF)) || (r >= rune(0x0750) && r <= rune(0x077F)) || (r >= rune(0x08A0) && r <= rune(0x08FF)) || (r >= rune(0xFB50) && r <= rune(0xFDFF)) || (r >= rune(0xFE70) && r <= rune(0xFEFF)) {
+		return ("Arabic", false)
+	}
+	if r >= rune(0x0700) && r <= rune(0x074F) {
+		return ("Syriac", false)
+	}
+	if r >= rune(0x0780) && r <= rune(0x07BF) {
+		return ("Thaana", false)
+	}
+	if r >= rune(0x07C0) && r <= rune(0x07FF) {
+		return ("NKo", false)
+	}
+	if (r >= rune(0x0900) && r <= rune(0x097F)) || (r >= rune(0xA8E0) && r <= rune(0xA8FF)) {
+		return ("Devanagari", false)
+	}
+	if r >= rune(0x0980) && r <= rune(0x09FF) {
+		return ("Bengali", false)
+	}
+	if r >= rune(0x0A00) && r <= rune(0x0A7F) {
+		return ("Gurmukhi", false)
+	}
+	if r >= rune(0x0A80) && r <= rune(0x0AFF) {
+		return ("Gujarati", false)
+	}
+	if r >= rune(0x0B00) && r <= rune(0x0B7F) {
+		return ("Oriya", false)
+	}
+	if r >= rune(0x0B80) && r <= rune(0x0BFF) {
+		return ("Tamil", false)
+	}
+	if r >= rune(0x0C00) && r <= rune(0x0C7F) {
+		return ("Telugu", false)
+	}
+	if r >= rune(0x0C80) && r <= rune(0x0CFF) {
+		return ("Kannada", false)
+	}
+	if r >= rune(0x0D00) && r <= rune(0x0D7F) {
+		return ("Malayalam", false)
+	}
+	if r >= rune(0x0D80) && r <= rune(0x0DFF) {
+		return ("Sinhala", false)
+	}
+	if r >= rune(0x0E00) && r <= rune(0x0E7F) {
+		return ("Thai", false)
+	}
+	if r >= rune(0x0E80) && r <= rune(0x0EFF) {
+		return ("Lao", false)
+	}
+	if r >= rune(0x0F00) && r <= rune(0x0FFF) {
+		return ("Tibetan", false)
+	}
+	if r >= rune(0x1000) && r <= rune(0x109F) {
+		return ("Myanmar", false)
+	}
+	if (r >= rune(0x1100) && r <= rune(0x11FF)) || (r >= rune(0xA960) && r <= rune(0xA97F)) || (r >= rune(0xD7B0) && r <= rune(0xD7FF)) {
+		return ("HangulJamo", false)
+	}
+	if (r >= rune(0x1780) && r <= rune(0x17FF)) || (r >= rune(0x19E0) && r <= rune(0x19FF)) {
+		return ("Khmer", false)
+	}
+	if r >= rune(0x1800) && r <= rune(0x18AF) {
+		return ("Mongolian", false)
+	}
+	if (r >= rune(0x0300) && r <= rune(0x036F)) || (r >= rune(0x1AB0) && r <= rune(0x1AFF)) || (r >= rune(0x1DC0) && r <= rune(0x1DFF)) || (r >= rune(0x20D0) && r <= rune(0x20FF)) || (r >= rune(0xFE20) && r <= rune(0xFE2F)) {
+		return ("Combining", false)
+	}
+	if (r >= rune(0x200C) && r <= rune(0x200F)) || (r >= rune(0x202A) && r <= rune(0x202E)) || (r >= rune(0x2066) && r <= rune(0x2069)) {
+		return ("Format", false)
+	}
+	if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= rune(0x00C0) && r <= rune(0x024F)) || (r >= rune(0x1E00) && r <= rune(0x1EFF)) {
+		return ("Latin", true)
+	}
+	if (r >= rune(0x0370) && r <= rune(0x03FF)) || (r >= rune(0x1F00) && r <= rune(0x1FFF)) {
+		return ("Greek", true)
+	}
+	if r >= rune(0x0400) && r <= rune(0x052F) {
+		return ("Cyrillic", true)
+	}
+	("Common", true)
+}
+
+// GlyphIndex returns the font's glyph ID for rune r, failing with
+// GlyphUnsupported if r needs complex shaping or has no glyph in f.
+func GlyphIndex(f Font, r rune) uint16 fails GlyphUnsupported {
+	let (script, supported) = scriptOf(r)
+	if !supported {
+		fail GlyphUnsupported{Script: script, Rune: r}
+	}
+	let cp = uint32(r)
+	if f.cmap12.Len() > 0 {
+		let (gid, ok) = lookupCmap12(f.cmap12, cp)
+		if ok && int(gid) < f.NumGlyphs {
+			return gid
+		}
+	}
+	let (gid, ok) = lookupCmap4(f, cp)
+	if !ok || int(gid) >= f.NumGlyphs {
+		fail GlyphUnsupported{Script: script, Rune: r}
+	}
+	gid
+}
+
+// Advance returns the horizontal advance of glyph gid scaled to pixel size.
+func Advance(f Font, gid uint16, size float32) float32 {
+	if int(gid) >= f.NumGlyphs {
+		return 0
+	}
+	float32(f.advances[int(gid)]) * size / float32(f.UnitsPerEm)
+}
+
+// LineHeight returns the recommended line height scaled to pixel size.
+func LineHeight(f Font, size float32) float32 {
+	float32(f.Ascent-f.Descent+f.LineGap) * size / float32(f.UnitsPerEm)
+}
+
+type rawPoint {
+	x       float32,
+	y       float32,
+	onCurve bool,
+}
+
+func appendSimpleContourSegments(segs mut []Segment, pts []rawPoint) {
+	let m = pts.Len()
+	if m < 2 {
+		return
+	}
+	let mut startX = float32(0)
+	let mut startY = float32(0)
+	let mut from = 0
+	let mut to = m
+	if pts[0].onCurve {
+		startX = pts[0].x
+		startY = pts[0].y
+		from = 1
+	} else if pts[m-1].onCurve {
+		startX = pts[m-1].x
+		startY = pts[m-1].y
+		to = m - 1
+	} else {
+		startX = 0.5 * (pts[m-1].x + pts[0].x)
+		startY = 0.5 * (pts[m-1].y + pts[0].y)
+	}
+	let mut curX = startX
+	let mut curY = startY
+	let mut hasOff = false
+	let mut offX = float32(0)
+	let mut offY = float32(0)
+	for i in from..to {
+		let p = pts[i]
+		if p.onCurve {
+			if hasOff {
+				*segs = (*segs).Append(Segment{Kind: SegQuad, X0: curX, Y0: curY, CX: offX, CY: offY, X1: p.x, Y1: p.y})
+				hasOff = false
+			} else {
+				*segs = (*segs).Append(Segment{Kind: SegLine, X0: curX, Y0: curY, CX: 0, CY: 0, X1: p.x, Y1: p.y})
+			}
+			curX = p.x
+			curY = p.y
+		} else {
+			if hasOff {
+				let mx = 0.5 * (offX + p.x)
+				let my = 0.5 * (offY + p.y)
+				*segs = (*segs).Append(Segment{Kind: SegQuad, X0: curX, Y0: curY, CX: offX, CY: offY, X1: mx, Y1: my})
+				curX = mx
+				curY = my
+			}
+			offX = p.x
+			offY = p.y
+			hasOff = true
+		}
+	}
+	if hasOff {
+		*segs = (*segs).Append(Segment{Kind: SegQuad, X0: curX, Y0: curY, CX: offX, CY: offY, X1: startX, Y1: startY})
+	} else if curX != startX || curY != startY {
+		*segs = (*segs).Append(Segment{Kind: SegLine, X0: curX, Y0: curY, CX: 0, CY: 0, X1: startX, Y1: startY})
+	}
+}
+
+func loadGlyphSegments(f Font, gid uint16, depth int) ([]Segment, []rawPoint, int, int, int, int) fails FontMissing {
+	if depth > 16 {
+		fail FontMissing{Reason: "composite glyph nesting too deep"}
+	}
+	if int(gid) >= f.NumGlyphs {
+		fail FontMissing{Reason: "glyph index out of range"}
+	}
+	let off = int(f.loca[int(gid)])
+	let end = int(f.loca[int(gid)+1])
+	if off == end {
+		return ([]Segment{}, []rawPoint{}, 0, 0, 0, 0)
+	}
+	if end-off < 10 {
+		fail FontMissing{Reason: "truncated glyph header"}
+	}
+	let g = f.glyf[off:end]
+	let nContours = try readI16(g, 0)
+	let xMin = try readI16(g, 2)
+	let yMin = try readI16(g, 4)
+	let xMax = try readI16(g, 6)
+	let yMax = try readI16(g, 8)
+	if nContours == 0 {
+		return ([]Segment{}, []rawPoint{}, xMin, yMin, xMax, yMax)
+	}
+	if nContours > 0 {
+		let mut pos = 10
+		if pos+nContours*2+2 > g.Len() {
+			fail FontMissing{Reason: "truncated simple glyph contours"}
+		}
+		let mut ends = []int{}
+		let mut prevEnd = -1
+		for _ in 0..nContours {
+			let e = int(try readU16(g, pos))
+			if e < prevEnd {
+				fail FontMissing{Reason: "non-monotonic contour end"}
+			}
+			ends = ends.Append(e)
+			prevEnd = e
+			pos = pos + 2
+		}
+		let numPts = prevEnd + 1
+		let instrLen = int(try readU16(g, pos))
+		pos = pos + 2 + instrLen
+		if pos > g.Len() {
+			fail FontMissing{Reason: "truncated glyph instructions"}
+		}
+		let mut flags = []byte{}
+		for flags.Len() < numPts {
+			if pos >= g.Len() {
+				fail FontMissing{Reason: "truncated glyph flags"}
+			}
+			let fl = g[pos]
+			pos = pos + 1
+			flags = flags.Append(fl)
+			if (fl & byte(0x08)) != byte(0) {
+				if pos >= g.Len() {
+					fail FontMissing{Reason: "truncated glyph flag repeat"}
+				}
+				let rep = int(g[pos])
+				pos = pos + 1
+				if flags.Len()+rep > numPts {
+					fail FontMissing{Reason: "glyph flag repeat overflow"}
+				}
+				for _ in 0..rep {
+					flags = flags.Append(fl)
+				}
+			}
+		}
+		let mut xs = []int{}
+		let mut x = 0
+		for i in 0..numPts {
+			let fl = flags[i]
+			if (fl & byte(0x02)) != byte(0) {
+				if pos >= g.Len() {
+					fail FontMissing{Reason: "truncated glyph x coordinate"}
+				}
+				let d = int(g[pos])
+				pos = pos + 1
+				if (fl & byte(0x10)) != byte(0) {
+					x = x + d
+				} else {
+					x = x - d
+				}
+			} else if (fl & byte(0x10)) == byte(0) {
+				x = x + try readI16(g, pos)
+				pos = pos + 2
+			}
+			xs = xs.Append(x)
+		}
+		let mut ys = []int{}
+		let mut y = 0
+		for i in 0..numPts {
+			let fl = flags[i]
+			if (fl & byte(0x04)) != byte(0) {
+				if pos >= g.Len() {
+					fail FontMissing{Reason: "truncated glyph y coordinate"}
+				}
+				let d = int(g[pos])
+				pos = pos + 1
+				if (fl & byte(0x20)) != byte(0) {
+					y = y + d
+				} else {
+					y = y - d
+				}
+			} else if (fl & byte(0x20)) == byte(0) {
+				y = y + try readI16(g, pos)
+				pos = pos + 2
+			}
+			ys = ys.Append(y)
+		}
+		let mut allPts = []rawPoint{}
+		for i in 0..numPts {
+			allPts = allPts.Append(rawPoint{
+				x:       float32(xs[i]),
+				y:       float32(ys[i]),
+				onCurve: (flags[i] & byte(0x01)) != byte(0),
+			})
+		}
+		let mut segs = []Segment{}
+		let mut start = 0
+		for c in 0..nContours {
+			let cEnd = ends[c] + 1
+			appendSimpleContourSegments(&segs, allPts[start:cEnd])
+			start = cEnd
+		}
+		return (segs, allPts, xMin, yMin, xMax, yMax)
+	}
+
+	// Composite glyph
+	let mut pos = 10
+	let mut outSegs = []Segment{}
+	let mut outPts = []rawPoint{}
+	let mut more = true
+	for more {
+		let flags = try readU16(g, pos)
+		let compGid = try readU16(g, pos+2)
+		pos = pos + 4
+		let words = (flags & uint16(0x0001)) != uint16(0)
+		let xy = (flags & uint16(0x0002)) != uint16(0)
+		let mut arg1 = 0
+		let mut arg2 = 0
+		if words {
+			if xy {
+				arg1 = try readI16(g, pos)
+				arg2 = try readI16(g, pos+2)
+			} else {
+				arg1 = int(try readU16(g, pos))
+				arg2 = int(try readU16(g, pos+2))
+			}
+			pos = pos + 4
+		} else {
+			if xy {
+				arg1 = try readI8(g, pos)
+				arg2 = try readI8(g, pos+1)
+			} else {
+				if pos+2 > g.Len() {
+					fail FontMissing{Reason: "truncated composite args"}
+				}
+				arg1 = int(g[pos])
+				arg2 = int(g[pos+1])
+			}
+			pos = pos + 2
+		}
+		let mut a = float32(1)
+		let mut b = float32(0)
+		let mut c = float32(0)
+		let mut d = float32(1)
+		if (flags & uint16(0x0008)) != uint16(0) {
+			let s = float32(try readI16(g, pos)) / float32(16384)
+			a = s
+			d = s
+			pos = pos + 2
+		} else if (flags & uint16(0x0040)) != uint16(0) {
+			a = float32(try readI16(g, pos)) / float32(16384)
+			d = float32(try readI16(g, pos+2)) / float32(16384)
+			pos = pos + 4
+		} else if (flags & uint16(0x0080)) != uint16(0) {
+			a = float32(try readI16(g, pos)) / float32(16384)
+			b = float32(try readI16(g, pos+2)) / float32(16384)
+			c = float32(try readI16(g, pos+4)) / float32(16384)
+			d = float32(try readI16(g, pos+6)) / float32(16384)
+			pos = pos + 8
+		}
+		let (cSegs, cPts, _, _, _, _) = try loadGlyphSegments(f, compGid, depth+1)
+		let mut dx = float32(0)
+		let mut dy = float32(0)
+		if xy {
+			let fx = float32(arg1)
+			let fy = float32(arg2)
+			let scaledOff = (flags&uint16(0x0800)) != uint16(0) && (flags&uint16(0x1000)) == uint16(0)
+			if scaledOff {
+				dx = a*fx + c*fy
+				dy = b*fx + d*fy
+			} else {
+				dx = fx
+				dy = fy
+			}
+		} else if arg1 < outPts.Len() && arg2 < cPts.Len() {
+			let pp = outPts[arg1]
+			let cp = cPts[arg2]
+			dx = pp.x - (a*cp.x + c*cp.y)
+			dy = pp.y - (b*cp.x + d*cp.y)
+		} else {
+			fail FontMissing{Reason: "composite point index out of range"}
+		}
+		for s in cSegs {
+			outSegs = outSegs.Append(Segment{
+				Kind: s.Kind,
+				X0:   a*s.X0 + c*s.Y0 + dx,
+				Y0:   b*s.X0 + d*s.Y0 + dy,
+				CX:   a*s.CX + c*s.CY + dx,
+				CY:   b*s.CX + d*s.CY + dy,
+				X1:   a*s.X1 + c*s.Y1 + dx,
+				Y1:   b*s.X1 + d*s.Y1 + dy,
+			})
+		}
+		for p in cPts {
+			outPts = outPts.Append(rawPoint{
+				x:       a*p.x + c*p.y + dx,
+				y:       b*p.x + d*p.y + dy,
+				onCurve: p.onCurve,
+			})
+		}
+		more = (flags & uint16(0x0020)) != uint16(0)
+	}
+	(outSegs, outPts, xMin, yMin, xMax, yMax)
+}
+
+// Outline returns the glyph outline and horizontal metrics for gid.
+func Outline(f Font, gid uint16) GlyphOutline fails FontMissing {
+	if int(gid) >= f.NumGlyphs {
+		fail FontMissing{Reason: "glyph index out of range"}
+	}
+	let (segs, _, xMin, yMin, xMax, yMax) = try loadGlyphSegments(f, gid, 0)
+	GlyphOutline{
+		Advance:  int(f.advances[int(gid)]),
+		LSB:      f.lsbs[int(gid)],
+		XMin:     xMin,
+		YMin:     yMin,
+		XMax:     xMax,
+		YMax:     yMax,
+		Segments: segs,
+	}
+}
+
+// decodeRuneAt decodes one UTF-8 rune starting at byte i of s.
+func decodeRuneAt(s string, i int) (rune, int) {
+	let n = s.Len() - i
+	if n <= 0 {
+		return (rune(0xFFFD), 0)
+	}
+	let b0 = s[i]
+	if b0 < byte(0x80) {
+		return (rune(b0), 1)
+	}
+	if b0 < byte(0xC2) || b0 > byte(0xF4) {
+		return (rune(0xFFFD), 1)
+	}
+	if b0 < byte(0xE0) {
+		if n < 2 || s[i+1] < byte(0x80) || s[i+1] > byte(0xBF) {
+			return (rune(0xFFFD), 1)
+		}
+		let r = (rune(b0&byte(0x1F)) << rune(6)) | rune(s[i+1]&byte(0x3F))
+		return (r, 2)
+	}
+	if b0 < byte(0xF0) {
+		if n < 3 {
+			return (rune(0xFFFD), 1)
+		}
+		let b1 = s[i+1]
+		let b2 = s[i+2]
+		let lo = if b0 == byte(0xE0) { byte(0xA0) } else { byte(0x80) }
+		let hi = if b0 == byte(0xED) { byte(0x9F) } else { byte(0xBF) }
+		if b1 < lo || b1 > hi || b2 < byte(0x80) || b2 > byte(0xBF) {
+			return (rune(0xFFFD), 1)
+		}
+		let r = (rune(b0&byte(0x0F)) << rune(12)) | (rune(b1&byte(0x3F)) << rune(6)) | rune(b2&byte(0x3F))
+		return (r, 3)
+	}
+	if n < 4 {
+		return (rune(0xFFFD), 1)
+	}
+	let b1 = s[i+1]
+	let b2 = s[i+2]
+	let b3 = s[i+3]
+	let lo = if b0 == byte(0xF0) { byte(0x90) } else { byte(0x80) }
+	let hi = if b0 == byte(0xF4) { byte(0x8F) } else { byte(0xBF) }
+	if b1 < lo || b1 > hi || b2 < byte(0x80) || b2 > byte(0xBF) || b3 < byte(0x80) || b3 > byte(0xBF) {
+		return (rune(0xFFFD), 1)
+	}
+	let r = (rune(b0&byte(0x07)) << rune(18)) | (rune(b1&byte(0x3F)) << rune(12)) | (rune(b2&byte(0x3F)) << rune(6)) | rune(b3&byte(0x3F))
+	(r, 4)
+}

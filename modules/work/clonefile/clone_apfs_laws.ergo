@@ -1,0 +1,74 @@
+// ClonefileRequiresAPFSAndPassesCloneFlag proves the two host decisions
+// without a Mac: on APFS Clone runs cp with -c and -pPR; off APFS it is
+// Unsupported and never runs cp.
+
+import exec
+import strings
+import sync
+import github.com/cevr/ergo/modules/work/system
+import github.com/cevr/ergo/modules/work/work
+
+// cloneRunner answers the commands system.Trees runs for a clone from a
+// folder on fs, and records each command tried.
+type cloneRunner { fs string, runs sync.Ref[[]string] } implements exec.Runner
+
+func Env(_ cloneRunner) Map[string, string] { Map[string, string]{} }
+
+func Run(r cloneRunner, c exec.Command) exec.Result fails exec.NotFound {
+	r.runs.Set(r.runs.Get().Append(exec.Key(c)))
+	if c.Name == "test" && c.Args.Len() == 2 {
+		if c.Args[0] == "-d" {
+			return exec.Result{Status: 0, Stdout: "", Stderr: ""}
+		}
+		if c.Args[0] == "-e" {
+			return exec.Result{Status: 1, Stdout: "", Stderr: ""}
+		}
+	}
+	if c.Name == "mkdir" && c.Args.Len() == 2 && c.Args[0] == "-p" {
+		return exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	}
+	if c.Name == "sh" && c.Args.Len() == 4 && c.Args[0] == "-c" && c.Args[1] == system.FileSystemScript && c.Args[2] == "work-fs" {
+		return exec.Result{Status: 0, Stdout: r.fs + "\n", Stderr: ""}
+	}
+	if c.Name == "cp" {
+		return exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	}
+	exec.NotFound{Name: c.Name}
+}
+
+func Start(r cloneRunner, c exec.Command, streams exec.Streams) exec.Running fails exec.NotFound { exec.Ended(try r.Run(c), streams) }
+
+// ClonefileRequiresAPFSAndPassesCloneFlag: k picks APFS, ext4 or hfs; on
+// APFS cp must get exactly ["-c", "-pPR", from, to], and on the other two
+// Clone must be work.Unsupported and never try cp (U1: cp -c would copy
+// each file and exit 0).
+law ClonefileRequiresAPFSAndPassesCloneFlag(k int where 0 <= k && k <= 5) {
+	let fs = if k%3 == 0 { "apfs" } else if k%3 == 1 { "ext4" } else { "hfs" }
+	let from = "/vol\(k)/base"
+	let to = "/vol\(k)/clone"
+	let runner = cloneRunner{fs: fs, runs: sync.NewRef([]string{})}
+	let cl = New(system.New(runner, func(name string) string { "/bin/" + name }))
+	let mut failed = false
+	Clone(cl, from, to) catch {
+	case work.Unsupported:
+		failed = true
+	case work.NotSameVolume | work.Exists | work.Missing | work.NoSpace | work.CloneFailed:
+		return false
+	}
+	let want = exec.Key(exec.New("cp", []string{"-c", "-pPR", from, to}))
+	let mut sawWant = false
+	let mut sawCP = 0
+	for cmd in runner.runs.Get() {
+		if strings.HasPrefix(cmd, "cp\x00") {
+			sawCP = sawCP + 1
+		}
+		if cmd == want {
+			sawWant = true
+		}
+	}
+	if fs == "apfs" {
+		!failed && sawCP == 1 && sawWant
+	} else {
+		failed && sawCP == 0
+	}
+}

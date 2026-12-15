@@ -83,6 +83,16 @@ func TmpReg(_ Arm64Asm, i int) uint8 {
 	if i >= 0 && i < 7 { uint8(9 + i) } else { noReg }
 }
 
+// SavedReg is x19 to x28, AAPCS64's callee-saved registers besides the
+// frame register and the link register: the set the fiber switch saves.
+func SavedCount(_ Arm64Asm) int { 10 }
+
+func SavedReg(_ Arm64Asm, i int) uint8 {
+	if i >= 0 && i < 10 { uint8(19 + i) } else { noReg }
+}
+
+func TargetArch(_ Arm64Asm) Arch { ArchARM64 }
+
 func FrameReg(_ Arm64Asm) uint8 { A64Fp }
 
 func StackReg(_ Arm64Asm) uint8 { A64Sp }

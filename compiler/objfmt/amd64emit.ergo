@@ -67,6 +67,18 @@ func TmpReg(_ Amd64Asm, i int) uint8 {
 	if i == 0 { X64R10 } else if i == 1 { X64R11 } else { noReg }
 }
 
+// x64Saved is SysV's callee-saved registers besides rbp, the set the
+// fiber switch saves.
+let x64Saved = []uint8{X64Rbx, X64R12, X64R13, X64R14, X64R15}
+
+func SavedCount(_ Amd64Asm) int { 5 }
+
+func SavedReg(_ Amd64Asm, i int) uint8 {
+	if i >= 0 && i < 5 { x64Saved[i] } else { noReg }
+}
+
+func TargetArch(_ Amd64Asm) Arch { ArchX86_64 }
+
 func FrameReg(_ Amd64Asm) uint8 { X64Rbp }
 
 func StackReg(_ Amd64Asm) uint8 { X64Rsp }

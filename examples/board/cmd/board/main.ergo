@@ -3,6 +3,7 @@ import filepath
 import flag
 import fs
 import github.com/cevr/ergo/modules/board/board
+import github.com/cevr/ergo/modules/board/board/boardapi
 import github.com/cevr/ergo/modules/board/board/boardcli
 import github.com/cevr/ergo/modules/board/board/boardrpc
 import github.com/cevr/ergo/modules/board/identity
@@ -321,6 +322,30 @@ func parsesAsCommand(args []string) bool {
 	true
 }
 
+// oneLine is s with its line breaks as spaces, so a refusal is one line.
+func oneLine(s string) string {
+	strings.ReplaceAll(strings.ReplaceAll(s, "\r", " "), "\n", " ")
+}
+
+// requestOutcome sends r to the board server conn reaches and is its
+// outcome, with the wire's typed failures: a call the wire does not carry
+// fails rpc.Transport, which runClient answers as one line and status 1
+// rather than the defect the generated client raises.
+func requestOutcome(conn rpc.Conn, r boardapi.Request) boardapi.Outcome fails rpc.Transport {
+	let encoded = rpc.Encode(r)
+	let stem = strings.TrimSuffix(rpc.TagOf(encoded), "Request")
+	let op = strings.ToUpper(stem[0:1]) + stem[1:]
+	let text = rpc.Call(conn, op, encoded) catch {
+	case rpc.Failed as f:
+		return boardcli.Read(r, api.Output{Out: f.Text + "\n", Err: "", Code: 1})
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "\(op): the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	case rpc.Transport as t:
+		return t
+	}
+	boardcli.Read(r, api.Output{Out: text + "\n", Err: "", Code: 0})
+}
+
 func unreachable(client boardrpc.Client, where string, line []string) option.Option[api.Output] {
 	let _ = boardrpc.WhoamiChecked(client, board.WhoamiInput{option.None}) catch {
 	case rpc.Transport as t:
@@ -338,24 +363,35 @@ func unreachable(client boardrpc.Client, where string, line []string) option.Opt
 // as the signed-in person the server identifies. A command that parses is
 // preceded by a whoami, so a server that cannot identify the caller (HTTP
 // 401) ends with status 3 and one that does not answer with status 1, each
-// with a reason, before the command runs.
+// with a reason, before the command runs. The command's own call is read
+// as the wire's typed failures, so a refusal (a status other than 200, or
+// a dropped connection) ends with status 1 and one reason line.
 func runClient(conn rpc.Conn, where string, args []string) api.Output {
 	let line = api.JSONFirst(args)
-	let client = boardrpc.NewClient(conn)
 	let mut rest = line
 	if rest.Len() > 0 && (rest[0] == "--json" || rest[0] == "-json") {
 		rest = rest[1:]
 	}
 	if parsesAsCommand(rest) {
-		match unreachable(client, where, line) {
+		match unreachable(boardrpc.NewClient(conn), where, line) {
 		case option.Some[api.Output] as o:
 			return o.Value
 		case option.None:
 		}
 	}
-	with context { board.Api: client } {
-		boardcli.Run(line, surfaces.CliPolicy())
+	let g = api.GlobalsOf(line)
+	let request = boardcli.Parse(g.Rest) catch {
+	case err:
+		return api.Refused(err)
 	}
+	let outcome = requestOutcome(conn, request) catch {
+	case rpc.Transport as t:
+		if strings.Contains(t.Reason, "status 401") {
+			return unauthenticated(line, "the board server at \(where) did not identify you (reach it through tailscale serve, signed in to the tailnet)")
+		}
+		return api.Output{Out: "", Err: "the board server at \(where) refused the call: \(oneLine(t.Reason))\n", Code: 1}
+	}
+	boardcli.Show(outcome, g.JSON, surfaces.CliPolicy())
 }
 
 func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {

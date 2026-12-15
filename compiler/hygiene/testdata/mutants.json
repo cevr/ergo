@@ -826,6 +826,102 @@
       ]
     },
     {
+      "name": "hygiene-specrefs-lines-unjoined",
+      "origin": "wf10 HYGIENE-SPECREFS-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/specrefs.ergo",
+      "decl": "FindSpecRefs",
+      "from": "\t\tif joined.Len() > 0 {\n\t\t\tjoined = joined.Append(byte(' '))\n\t\t\toffsets = offsets.Append(from)\n\t\t}",
+      "to": "\t\tif joined.Len() > 0 {\n\t\t\trefs = specRefsFlush(refs, joined, offsets, text, doc, section)\n\t\t\tjoined = []byte{}\n\t\t\toffsets = []int{}\n\t\t}",
+      "rule": "Joining a comment or Markdown continuation line to the joined block is what lets a wrapped reference be found whole: flushing before joining splits it, so a reference wrapped across lines is missed.",
+      "killers": [
+        "compiler/hygiene:law:SpecRefsWrappedLaw"
+      ]
+    },
+    {
+      "name": "hygiene-specrefs-move-first-only",
+      "origin": "wf10 HYGIENE-SPECREFS-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/specrefs.ergo",
+      "decl": "RewriteSpecRefs",
+      "from": "\t\tfor sp in r.Numbers {\n\t\t\tlet number = text[sp.Start:sp.End]",
+      "to": "\t\tfor i, sp in r.Numbers {\n\t\t\tif i > 0 {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\tlet number = text[sp.Start:sp.End]",
+      "rule": "Breaking after rewriting the first number span of a reference leaves later numbers of a list like 9 and 2 unmoved; the move must rewrite every number span of every reference at once.",
+      "killers": [
+        "compiler/hygiene:law:SpecRefsWrappedLaw"
+      ]
+    },
+    {
+      "name": "hygiene-sketch-unexplained-build-accepted",
+      "origin": "wf10 HYGIENE-SKETCH-TESTS-HAVE-ERGO-TWIN",
+      "file": "compiler/hygiene/sketch_tests.ergo",
+      "decl": "sketchUnexplainedBuild",
+      "from": "\t!strings.Contains(sketchDocText(p, doc), sketchBuildsBecause)",
+      "to": "\tfalse && !strings.Contains(sketchDocText(p, doc), sketchBuildsBecause)",
+      "rule": "A test or law that runs exec.New(\"go\", ...) with no builds-Go-because line in its doc comment must be reported: accepting an unexplained build lets a test build Go without saying why.",
+      "killers": [
+        "compiler/hygiene:law:SketchTestsHygieneLaw"
+      ]
+    },
+    {
+      "name": "hygiene-sketch-domain-pin-accepted",
+      "origin": "wf10 HYGIENE-SKETCH-TESTS-HAVE-ERGO-TWIN",
+      "file": "compiler/hygiene/sketch_tests.ergo",
+      "decl": "sketchSplitPinsInNode",
+      "from": "\t\t\t\t\t\tif sketchPinField(key) && !sketchIsZero(p, kv.Value) {",
+      "to": "\t\t\t\t\t\tif false && sketchPinField(key) && !sketchIsZero(p, kv.Value) {",
+      "rule": "A Split record literal setting a nonzero domain-pin field must be reported: accepting a pin lets a split restate its generated domain's count or digest.",
+      "killers": [
+        "compiler/hygiene:law:SketchTestsHygieneLaw"
+      ]
+    },
+    {
+      "name": "hygiene-toolchain-newer-go-line-accepted",
+      "origin": "wf10 HYGIENE-TOOLCHAIN-VERSIONS-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/toolchain_versions.ergo",
+      "decl": "ToolchainVersionFindings",
+      "from": "\t\tif hasGo && toolchainVersionCompare(goVersion, pinned) > 0 {",
+      "to": "\t\tif false && hasGo && toolchainVersionCompare(goVersion, pinned) > 0 {",
+      "rule": "A go.mod whose go line is newer than the pinned toolchain must be reported: accepting it lets a module require a Go release the IR compiler patch is not ported to.",
+      "killers": [
+        "compiler/hygiene:law:ToolchainModulesAgreeLaw"
+      ]
+    },
+    {
+      "name": "hygiene-toolchain-missing-lock-port-ignored",
+      "origin": "wf10 HYGIENE-TOOLCHAIN-VERSIONS-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/toolchain_versions.ergo",
+      "decl": "ToolchainVersionFindings",
+      "from": "\tif !toolchainLockHasPort(lockText, pinned) {",
+      "to": "\tif false && !toolchainLockHasPort(lockText, pinned) {",
+      "rule": "A toolchain/ir/lock without a port line for the pinned release must be reported: ignoring it lets ergo build against a release with no port of the IR patch.",
+      "killers": [
+        "compiler/hygiene:law:ToolchainModulesAgreeLaw"
+      ]
+    },
+    {
+      "name": "hygiene-ergo-builds-missing-cgo-accepted",
+      "origin": "wf10 HYGIENE-ERGO-BUILDS-SETTING-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/ergo_builds.ergo",
+      "decl": "ergoBuildSiteFindings",
+      "from": "\tif !hasCgo {",
+      "to": "\tif false && !hasCgo {",
+      "rule": "A build of cmd/ergo without CGO_ENABLED=0 must be reported: accepting it lets a cgo build of the tool stand instead of the cgo-free build everywhere else.",
+      "killers": [
+        "compiler/hygiene:law:ErgoBuildsReadOneSettingLaw"
+      ]
+    },
+    {
+      "name": "hygiene-ergo-builds-missing-trimpath-accepted",
+      "origin": "wf10 HYGIENE-ERGO-BUILDS-SETTING-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/ergo_builds.ergo",
+      "decl": "ergoBuildSiteFindings",
+      "from": "\tif !hasTrimpath {",
+      "to": "\tif false && !hasTrimpath {",
+      "rule": "A build of cmd/ergo without -trimpath must be reported: accepting it lets a build whose bytes vary by checkout path stand.",
+      "killers": [
+        "compiler/hygiene:law:ErgoBuildsReadOneSettingLaw"
+      ]
+    },
+    {
       "name": "hygiene-git-locks-missing-switch-accepted",
       "origin": "wf10 HYGIENE-GIT-LOCKS-HAS-ERGO-TWIN",
       "file": "compiler/hygiene/git_locks.ergo",

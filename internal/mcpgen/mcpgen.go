@@ -86,6 +86,15 @@ func Generate(pkg *check.Package, path, opName, apiPath string) (Files, error) {
 	names := map[string]string{}
 	for _, op := range ops {
 		t := &tool{op: op, name: rpcgen.Kebab(op.Name), flat: rpcgen.Flat(op)}
+		if len(op.Params) != 0 {
+			schema, err := rpcgen.ArgumentSchema(pkg, path, opName, op)
+			if err != nil {
+				return Files{}, err
+			}
+			if t.opts, err = optionKeys(schema); err != nil {
+				return Files{}, err
+			}
+		}
 		if other, ok := names[t.name]; ok {
 			return Files{}, fmt.Errorf("%s.%s and %s.%s have one tool name, %s", opName, other, opName, op.Name, t.name)
 		}
@@ -194,6 +203,100 @@ type tool struct {
 	// flat is the wire key of the operation's only parameter when it is a
 	// record whose fields are the arguments; "" otherwise.
 	flat string
+	// opts is the Ergo expression of the JSON keys of its option.Option
+	// arguments, a []string; "" when it has none.
+	opts string
+}
+
+// optionKeys is the Ergo expression of the keys of the properties of
+// schema, an operation's argument schema, whose wire form is an
+// option.Option's (taggedOption), as a []string; "" when it has none.
+// compiler/gen's mcpOptionKeys is its twin.
+func optionKeys(schema string) (string, error) {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(schema), &root); err != nil {
+		return "", err
+	}
+	props, ok := root["properties"]
+	if !ok {
+		return "", nil
+	}
+	keys, err := orderedKeys(props)
+	if err != nil {
+		return "", err
+	}
+	var vals map[string]json.RawMessage
+	if err := json.Unmarshal(props, &vals); err != nil {
+		return "", err
+	}
+	var out []string
+	for _, k := range keys {
+		if taggedOption(vals[k]) {
+			out = append(out, lit(k))
+		}
+	}
+	if len(out) == 0 {
+		return "", nil
+	}
+	return "[]string{" + strings.Join(out, ", ") + "}", nil
+}
+
+// orderedKeys are the keys of the JSON object raw, in its order.
+func orderedKeys(raw json.RawMessage) ([]string, error) {
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, err
+	}
+	var keys []string
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		k, _ := t.(string)
+		keys = append(keys, k)
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return nil, err
+		}
+	}
+	return keys, nil
+}
+
+// optionVariant is the part of a variant schema taggedOption reads.
+type optionVariant struct {
+	Properties map[string]json.RawMessage `json:"properties"`
+}
+
+// taggedOption is whether raw is the schema of an Option's tagged wire
+// form: anyOf two variants, one whose "_tag" is the const "Some" with a
+// "value", one whose "_tag" is the const "None".
+func taggedOption(raw json.RawMessage) bool {
+	var s struct {
+		AnyOf []optionVariant `json:"anyOf"`
+	}
+	if json.Unmarshal(raw, &s) != nil || len(s.AnyOf) != 2 {
+		return false
+	}
+	a, b := s.AnyOf[0], s.AnyOf[1]
+	return (variantTag(a) == "Some" && hasValue(a) && variantTag(b) == "None") || (variantTag(b) == "Some" && hasValue(b) && variantTag(a) == "None")
+}
+
+// variantTag is the const of v's "_tag" property; "" when it has none.
+func variantTag(v optionVariant) string {
+	var tag struct {
+		Const *string `json:"const"`
+	}
+	if json.Unmarshal(v.Properties["_tag"], &tag) != nil || tag.Const == nil {
+		return ""
+	}
+	return *tag.Const
+}
+
+// hasValue is whether v has a "value" property.
+func hasValue(v optionVariant) bool {
+	_, ok := v.Properties["value"]
+	return ok
 }
 
 // lit is s as an Ergo string literal: `\`, `"` and control characters
@@ -260,15 +363,23 @@ func (g *gen) file(ops []rpcgen.Op, tools []*tool) string {
 
 	b.WriteString("// Input is the JSON schema of the tool name's arguments (the hub's\n// Schema; an object schema with no properties for a name that is no\n// tool's).\nfunc Input(name string) json.Value {\nmatch name {\n")
 	for _, t := range tools {
-		fmt.Fprintf(&b, "case %s:\n%sSchema(%s%sOp)\n", lit(t.name), g.rq, g.rq, t.op.Name)
+		hub := fmt.Sprintf("%sSchema(%s%sOp)", g.rq, g.rq, t.op.Name)
+		if t.opts != "" {
+			hub = "mcp.OptionalSchema(" + hub + ", " + t.opts + ")"
+		}
+		fmt.Fprintf(&b, "case %s:\n%s\n", lit(t.name), hub)
 	}
 	b.WriteString("case _:\njson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{}}\")\n}\n}\n\n")
 
 	b.WriteString("// Call is the Request that a call of the tool name with arguments asks\n// for: arguments that are not the tool's fail ToolError, a name that is\n// no tool's UnknownTool.\nfunc Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.UnknownTool {\nlet text = match name {\n")
 	for _, t := range tools {
-		payload := "textOf(arguments)"
+		args := "textOf(arguments)"
+		if t.opts != "" {
+			args = "textOf(mcp.TagOptions(arguments, " + t.opts + "))"
+		}
+		payload := args
 		if t.flat != "" {
-			payload = fmt.Sprintf("%s + textOf(arguments) + \"}\"", lit("{"+quote(t.flat)+":"))
+			payload = fmt.Sprintf("%s + %s + \"}\"", lit("{"+quote(t.flat)+":"), args)
 		}
 		fmt.Fprintf(&b, "case %s:\nrpc.Tagged(%q, %s)\n", lit(t.name), t.op.Name+"Request", payload)
 	}
@@ -281,10 +392,16 @@ func (g *gen) file(ops []rpcgen.Op, tools []*tool) string {
 		switch {
 		case len(t.op.Params) == 0:
 			fmt.Fprintf(&b, "case %s:\n(%s, json.Object{Members: []json.Member{}})\n", v, lit(t.name))
-		case t.flat != "":
-			fmt.Fprintf(&b, "case %s as x:\n(%s, json.Omit(json.Literal(rpc.Encode(x.%s)), \"_tag\"))\n", v, lit(t.name), rpcgen.FieldName(t.op.Params[0].Name))
 		default:
-			fmt.Fprintf(&b, "case %s as x:\n(%s, json.Omit(json.Literal(rpc.Encode(x)), \"_tag\"))\n", v, lit(t.name))
+			enc := "rpc.Encode(x)"
+			if t.flat != "" {
+				enc = "rpc.Encode(x." + rpcgen.FieldName(t.op.Params[0].Name) + ")"
+			}
+			written := "json.Omit(json.Literal(" + enc + "), \"_tag\")"
+			if t.opts != "" {
+				written = "mcp.UntagOptions(" + written + ", " + t.opts + ")"
+			}
+			fmt.Fprintf(&b, "case %s as x:\n(%s, %s)\n", v, lit(t.name), written)
 		}
 	}
 	b.WriteString("}\n}\n\n")

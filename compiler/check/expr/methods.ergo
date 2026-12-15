@@ -213,6 +213,38 @@ test MethodsOnAValuesTypeAreTyped {
 	assert strings.Contains(recvNames(k, t), "Get ")
 }
 
+// ClaimMethodsOnUnnamedSliceAndMapAreTyped: a selector call on an
+// unnamed slice or Map receiver resolves to a claim function (implements)
+// declared in the package itself or in an imported dep
+// (methods-unnamed-claim).
+law ClaimMethodsOnUnnamedSliceAndMapAreTyped(n int) {
+	let pre = depPkg("prelude", "func Append(xs []int, x int) []int { xs }\n")
+	let ownSrc = "type Mappable[U] { Map(f func(int) U) []U }\nfunc Map[T, U](xs []T, f func(v T) U) []U implements Mappable[U] { []U{} }\nfunc use(xs []int) []int { xs.Map(func(v int) int { v + \(n) }) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(ownSrc)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false), []Dep{pre})
+	let t = Check(&s, k)
+	let own = callTexts(s, k, t, ps, 0) == "[]int" && t.Insts.Len() == 1
+	let depSrc = "type Mappable[U] { Map(f func(int) U) []U }\nfunc Map[T, U](xs []T, f func(v T) U) []U implements Mappable[U] { []U{} }\n"
+	let depFiles = []bind.File{bind.File{Name: "coll.ergo", Parsed: syntax.Parse(depSrc)}}
+	let dps = bind.BuildParents(depFiles)
+	let (dbound, du) = bind.Bind(bind.Collect("coll", depFiles), []store.Frozen{}, dps, depFiles, 1)
+	let mut ds = dbound
+	let dk = Load(&ds, depFiles, du, dps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let iface = types.Interface(ds, dk.Parsed, dk.Kinds, dk.Ext, []types.Foreign{}, []types.Iface{})
+	let callSrc = "import coll\nfunc use(xs []int) []string { xs.Map(func(v int) string { \"x\" }) }\n"
+	let cfiles = []bind.File{bind.File{Name: "use.ergo", Parsed: syntax.Parse(callSrc)}}
+	let cps = bind.BuildParents(cfiles)
+	let (cbound, cu) = bind.Bind(bind.Collect("p", cfiles), []store.Frozen{store.Freeze(dbound)}, cps, cfiles, 1)
+	let mut cs = cbound
+	let ck = WithDeps(Load(&cs, cfiles, cu, cps, []types.Ext{}, []types.Foreign{}, []types.Iface{iface}, false), []Dep{pre, Dep{Path: "coll", S: ds, K: dk}})
+	let ct = Check(&cs, ck)
+	let imp = callTexts(cs, ck, ct, cps, 0) == "[]string" && ct.Insts.Len() == 1
+	own && imp
+}
+
 func isClaimFn(k Pkg, f Fn) bool {
 	if f.File >= k.Parsed.Len() {
 		return false
@@ -244,11 +276,41 @@ func coreClaimMethod(s mut store.Store, k Pkg, t mut Typer, base dense.ID[store.
 	if !isExportedName(name) {
 		return option.None
 	}
-	let ci = depOf(k, "core")
-	if ci < 0 {
-		return option.None
+	let mut i = fnNamed(*s, k, name)
+	for i >= 0 {
+		t.steps = t.steps + 1
+		let f = k.Fns[i]
+		let ops = store.OperandsOf(*s, f.Sig)
+		if ops.Len() > 3 && isClaimFn(k, f) && sameHead(*s, infer.ReceiverBase(*s, ops[0]), base) {
+			return option.Some{Value: f}
+		}
+		i = k.sameName[i]
 	}
-	let d = k.Deps[ci]
+	let ci = depOf(k, "core")
+	if ci >= 0 {
+		match claimMethodOfDep(s, k, t, k.Deps[ci], ci, base, bk, name) {
+		case option.Some[Fn] as found:
+			return found
+		case option.None:
+		}
+	}
+	for di in 0..k.Deps.Len() {
+		if di == ci {
+			continue
+		}
+		match claimMethodOfDep(s, k, t, k.Deps[di], di, base, bk, name) {
+		case option.Some[Fn] as found:
+			return found
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// claimMethodOfDep is the claim function named name of the dependency d
+// (at index di in k.Deps) whose first parameter's base sameHead matches
+// base, its signature ported into s's pool; none when d declares none.
+func claimMethodOfDep(s mut store.Store, k Pkg, t mut Typer, d Dep, di int, base dense.ID[store.TKey], bk int, name string) option.Option[Fn] {
 	let mut i = fnNamed(d.S, d.K, name)
 	for i >= 0 {
 		t.steps = t.steps + 1
@@ -262,7 +324,7 @@ func coreClaimMethod(s mut store.Store, k Pkg, t mut Typer, base dense.ID[store.
 				if sameHead(*s, pBase, base) || arrayLen {
 					let mut out = f
 					out.Sig = sig
-					out.fromDep = ci
+					out.fromDep = di
 					return option.Some{Value: out}
 				}
 			case option.None:

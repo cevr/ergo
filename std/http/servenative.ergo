@@ -1,0 +1,634 @@
+// The native body of http's Serve and Exchange: runtime/v1/http.HTTPServe
+// and Exchange (wire_head, wire_body and std net) in Ergo, held to the Go
+// bindings by ServeAndExchangeAgreeWithGoOverLoopback.
+//
+// exchangeBody is the response side of one served request, over the
+// connection's writer. serveBody accepts connections on l, reads one
+// request per connection within limits, runs handle and sends its answer
+// unless the handler started one through exchangeBody.
+
+import net
+import os
+import strconv
+import strings
+import sync
+import task
+import time
+import utf8
+
+// exchangeBody is the response side of one request. state is 0 before
+// any answer, 1 while a chunked stream is open, and 2 once an answer
+// finished (End or Send). wire writes bytes to the connection.
+type exchangeBody { state sync.Ref[int], wire func(string) fails WriteFailed } implements Closer
+
+// Close releases an exchangeBody after its request has ended.
+func Close(x own exchangeBody) {}
+
+// responseHeadText is a response head for status and fields as wire text.
+func responseHeadText(status int, fields []Field) string {
+	let mut out = ""
+	writeResponseHead(func(text string) { out = out + text }, Head{Method: "", Target: "", Status: status, Fields: fields})
+	out
+}
+
+// Begin starts a chunked response: it writes status and header once and
+// flushes the head. A second Begin, or a Begin after Send, fails Started
+// and writes nothing.
+func Begin(x exchangeBody, status int, header []Field) fails Started {
+	if x.state.Get() != 0 {
+		fail Started
+	}
+	x.state.Set(1)
+	let mut fields = header
+	let mut hasTransfer = false
+	for f in fields {
+		if strings.EqualFold(f.Name, "Transfer-Encoding") {
+			hasTransfer = true
+		}
+	}
+	if !hasTransfer {
+		fields = fields.Append(Field{Name: "Transfer-Encoding", Value: "chunked"})
+	}
+	x.wire(responseHeadText(status, fields)) catch {
+	case WriteFailed:
+	}
+}
+
+// Write sends text as the next chunk of a streamed body. An unwritten
+// part writes no chunk, a stream that ended fails WriteFailed, and a
+// connection that refuses the bytes fails WriteFailed with its reason.
+func Write(x exchangeBody, text string) fails WriteFailed {
+	if x.state.Get() != 1 {
+		return WriteFailed{Reason: "the stream has ended"}
+	}
+	if text == "" {
+		return
+	}
+	let mut reason = ""
+	writeChunk(func(part string) {
+		if reason != "" {
+			return
+		}
+		x.wire(part) catch {
+		case WriteFailed as f:
+			reason = f.Reason
+		}
+	}, text)
+	if reason != "" {
+		return WriteFailed{Reason: reason}
+	}
+}
+
+// End closes the stream: an open stream writes the last chunk once, and
+// every later Write fails.
+func End(x exchangeBody) {
+	if x.state.Get() == 1 {
+		x.state.Set(2)
+		writeLastChunk(func(part string) {
+			x.wire(part) catch {
+			case WriteFailed:
+			}
+		})
+	} else {
+		x.state.Set(2)
+	}
+}
+
+// Send writes status, header and body as the whole response, with its
+// length. A response that already started fails Started and writes
+// nothing.
+func Send(x exchangeBody, status int, header []Field, body []byte) fails Started {
+	if x.state.Get() != 0 {
+		fail Started
+	}
+	x.state.Set(2)
+	let mut fields = []Field{}
+	for f in header {
+		if strings.EqualFold(f.Name, "Content-Length") {
+			continue
+		}
+		if body.Len() == 0 && strings.EqualFold(f.Name, "Content-Type") {
+			continue
+		}
+		fields = fields.Append(f)
+	}
+	fields = fields.Append(Field{Name: "Content-Length", Value: strconv.Itoa(body.Len())})
+	x.wire(responseHeadText(status, fields)) catch {
+	case WriteFailed:
+	}
+	if body.Len() > 0 {
+		x.wire(utf8.String(body)) catch {
+		case WriteFailed:
+		}
+	}
+}
+
+// sortHeadFields orders fields by name, keeping the arrival order of
+// equal names, as Go's sortFields does.
+func sortHeadFields(fields []Field) []Field {
+	let mut out = fields
+	let mut i = 1
+	for i < out.Len() {
+		let mut j = i
+		for j > 0 && out[j].Name < out[j-1].Name {
+			let item = out[j]
+			out[j] = out[j-1]
+			out[j-1] = item
+			j = j - 1
+		}
+		i = i + 1
+	}
+	out
+}
+
+// requestHeader is the request's fields as Serve gives them: Host and
+// Transfer-Encoding dropped, sorted by name.
+func requestHeader(fields []Field, chunked bool) []Field {
+	let mut out = []Field{}
+	for f in fields {
+		if strings.EqualFold(f.Name, "Host") || strings.EqualFold(f.Name, "Transfer-Encoding") {
+			continue
+		}
+		if chunked && strings.EqualFold(f.Name, "Content-Length") {
+			continue
+		}
+		out = out.Append(f)
+	}
+	sortHeadFields(out)
+}
+
+// declaredLengthOf is the Content-Length header's number, or 0 when no
+// valid one is present.
+func declaredLengthOf(fields []Field) int {
+	let mut n = 0
+	for f in fields {
+		if strings.EqualFold(f.Name, "Content-Length") {
+			let v = strconv.Atoi(f.Value) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				-1
+			}
+			if v >= 0 {
+				n = v
+			}
+		}
+	}
+	n
+}
+
+// hasChunked reports whether fields declare the chunked transfer coding.
+func hasChunked(fields []Field) bool {
+	for f in fields {
+		if strings.EqualFold(f.Name, "Transfer-Encoding") && strings.Contains(strings.ToLower(f.Value), "chunked") {
+			return true
+		}
+	}
+	false
+}
+
+// serveConnection reads one request from c within limits, runs handle
+// and sends its answer. The connection's owner releases c.
+func serveConnection[R](c net.Conn, limits Limits, handle func(exchangeBody, string, string, string, []Field, []Field, string, bool, string) Response needs R) needs R {
+	let mut pending = ""
+	let mut ended = false
+	let readSome = func() string {
+		if ended {
+			return ""
+		}
+		let part = c.Read() catch {
+		case net.Failed:
+			ended = true
+			return ""
+		}
+		if part == "" {
+			ended = true
+		}
+		part
+	}
+	let nextLine = func() string {
+		for {
+			let cut = strings.IndexByte(pending, byte('\n'))
+			if cut >= 0 {
+				let line = pending.Slice(0, cut+1)
+				pending = pending.Slice(cut+1, pending.Len())
+				return line
+			}
+			if ended {
+				if pending == "" {
+					return ""
+				}
+				let line = pending
+				pending = ""
+				return line
+			}
+			pending = pending + readSome()
+		}
+	}
+	let head = readRequestHead(nextLine, limits.MaxHeaderBytes) catch {
+	case HeadTooLarge, Malformed:
+		return
+	}
+	let target = head.Target
+	let cut = strings.IndexByte(target, byte('?'))
+	let rawPath = if cut >= 0 { target.Slice(0, cut) } else { target }
+	let rawQuery = if cut >= 0 { target.Slice(cut+1, target.Len()) } else { "" }
+	let path = decodePathBody(rawPath) catch {
+	case BadEscape:
+		""
+	}
+	let query = if rawQuery != "" { ParseQuery(rawQuery) } else { []Field{} }
+	let chunked = hasChunked(head.Fields)
+	let contentLength = declaredLengthOf(head.Fields)
+	let header = requestHeader(head.Fields, chunked)
+	let body = readBody(func() string {
+		if pending != "" {
+			let part = pending
+			pending = ""
+			return part
+		}
+		readSome()
+	}, contentLength, chunked, limits.MaxBodyBytes)
+	let mut text = ""
+	let mut tooLarge = false
+	let mut readError = ""
+	match body {
+	case Buffered as b:
+		text = b.Text
+	case BodyTooLarge:
+		tooLarge = true
+	case BodyReadFailed as f:
+		readError = f.Reason
+	}
+	let ex = exchangeBody{state: sync.NewRef[int](0), wire: func(wireText string) fails WriteFailed {
+		c.Write(wireText) catch {
+		case net.Failed as f:
+			return WriteFailed{Reason: f.Reason}
+		}
+	}}
+	let answer = handle(ex, head.Method, path, rawPath, query, header, text, tooLarge, readError)
+	let state = ex.state.Get()
+	if state == 0 {
+		ex.Send(answer.Status, answer.Header, answer.Body.Bytes()) catch {
+		case Started:
+		}
+	} else if state == 1 {
+		ex.End()
+	}
+	if tooLarge && !chunked && contentLength > 0 {
+		let mut left = contentLength
+		if pending.Len() >= left {
+			pending = ""
+			left = 0
+		} else {
+			left = left - pending.Len()
+			pending = ""
+		}
+		for left > 0 {
+			let part = readSome()
+			if part == "" {
+				break
+			}
+			if part.Len() >= left {
+				left = 0
+			} else {
+				left = left - part.Len()
+			}
+		}
+	}
+}
+
+// serveTaskEnds is serveBody's child-task failure row: a connection
+// task ends normally and fails with none.
+type serveTaskEnds {}
+
+// serveBody serves l until the calling task stops or Accept fails: it
+// validates limits, accepts connections, and gives each connection to a
+// child task of its own. The task's frame owns the listener and the
+// connection tasks, releasing both on exit. InvalidLimits leaves l open.
+func serveBody[R](l own net.Listener, limits Limits, handle own func(exchangeBody, string, string, string, []Field, []Field, string, bool, string) Response needs R) fails InvalidLimits needs R | time.Scheduler {
+	if !limitsValid(limits) {
+		return limitsRefused(limits)
+	}
+	let mut conns = []task.Task[bool, serveTaskEnds]{}
+	for {
+		let c = l.Accept() catch {
+		case net.Failed:
+			break
+		}
+		conns = conns.Append(spawnConnection(c, limits, handle))
+	}
+}
+
+// spawnConnection moves c into a child task that serves it, and returns
+// the task to serveBody's list.
+func spawnConnection[R](c own net.Conn, limits Limits, handle own func(exchangeBody, string, string, string, []Field, []Field, string, bool, string) Response needs R) task.Task[bool, serveTaskEnds] needs R {
+	task.Go(func() bool fails serveTaskEnds needs R {
+		serveConnection(c, limits, handle)
+		true
+	})
+}
+
+// liveBody is Serve's Streaming provider over exchangeBody: its
+// operations are function fields, so the provider crosses and is not
+// bound to the exchange's lifetime.
+type liveBody {
+	begin func(status int, header []Field) fails Started,
+	write func(text string) fails WriteFailed,
+	end   func(),
+	send  func(status int, header []Field, body []byte) fails Started,
+} implements Streaming
+
+func open(l liveBody, status int, header []Field) BodyWriter fails Started {
+	try l.begin(status, header)
+	BodyWriter{put: func(text string) fails WriteFailed { try l.write(text) }}
+}
+
+func close(l liveBody) string {
+	l.end()
+	""
+}
+
+func reply(l liveBody, status int, header []Field, body []byte) string fails Started {
+	try l.send(status, header, body)
+	""
+}
+
+// serveBodyAsServe runs handle as Serve does over serveBody: the
+// transport's scalar arguments become a closed Request body.
+func serveBodyAsServe[R](l own net.Listener, limits Limits, handle own func(Request) Response fails Started needs R | Streaming) fails InvalidLimits needs R | time.Scheduler {
+	try serveBody(l, limits, func(x exchangeBody, method string, path string, rawPath string, query []Field, header []Field, text string, tooLarge bool, readError string) Response needs R {
+		let body Body = if tooLarge {
+			BodyTooLarge{Limit: limits.MaxBodyBytes}
+		} else if readError != "" {
+			BodyReadFailed{Reason: readError}
+		} else {
+			Buffered{Text: text}
+		}
+		let live = liveBody{
+			begin: func(status int, hs []Field) fails Started { try x.Begin(status, hs) },
+			write: func(part string) fails WriteFailed { try x.Write(part) },
+			end:   func() { x.End() },
+			send:  func(status int, hs []Field, payload []byte) fails Started { try x.Send(status, hs, payload) },
+		}
+		with context { Streaming: live } {
+			handle(Request{Method: method, Path: path, RawPath: rawPath, Query: query, Header: header, Body: body}) catch {
+			case Started:
+				Response{Status: 500, Header: []Field{}, Body: ""}
+			}
+		}
+	})
+}
+
+// serveNativeCheck is what ServeAndExchangeAgreeWithGoOverLoopback reads:
+// a provider of a case, so the law reaches Go's Serve over loopback
+// through the test host and no bare Ambient.
+type serveNativeCheck {
+	// Agree reports whether serveBody and Go's Serve agree on the case.
+	Agree(samplePick uint8, body string, stream bool) bool,
+
+	// ServeAndExchangeAgreeWithGoOverLoopback: serveBody and exchangeBody
+	// answer a request as Go's Serve does, over loopback: the handler sees
+	// the same method, path, raw path, query, header and body; a buffered
+	// answer and a chunked Streaming answer carry the same status, header
+	// and body; a second Begin or Send fails Started (not twice); and a
+	// body past MaxBodyBytes reaches the handler as BodyTooLarge.
+	law ServeAndExchangeAgreeWithGoOverLoopback(samplePick uint8, body string, stream bool) {
+		serveNativeCheck.Agree(samplePick, body, stream)
+	},
+}
+
+// serveNativeVerdict is the test host and check behind serveNativeCheck:
+// function fields, so the operation itself reaches no host.
+type serveNativeVerdict { agreeOf func(uint8, string, bool) bool } implements serveNativeCheck
+
+func Agree(v serveNativeVerdict, samplePick uint8, body string, stream bool) bool {
+	v.agreeOf(samplePick, body, stream)
+}
+
+let onServeNativeCheck = context needs os.TestAmbient | os.TestLoopback {
+	serveNativeCheck: newServeNativeVerdict(),
+}
+
+func newServeNativeVerdict() serveNativeVerdict needs os.TestAmbient | os.TestLoopback {
+	let h = net.NewTestHost()
+	let clientFor = func(origin string, limits Limits) Client {
+		Client{origin: origin, limits: limits, credentials: []Credential{}}
+	}
+	serveNativeVerdict{agreeOf: func(samplePick uint8, body string, stream bool) bool {
+		with context { time.Scheduler: time.NewManual(0) } {
+			agreeOn(h, clientFor, samplePick, body, stream)
+		}
+	}}
+}
+
+// agreeOn compares Go's Serve and serveBody for one such request.
+func agreeOn(h net.Host, clientFor func(string, Limits) Client, samplePick uint8, body string, stream bool) bool needs time.Scheduler {
+	let pick = int(samplePick) % 3
+	let limits = loopbackLimits()
+	let raws = []string{"/", "/a%2Fb", "/x%20y/z%252F", "/%E2%9C%93"}
+	let paths = []string{"/", "/a/b", "/x y/z%2F", "/✓"}
+	let index = (int(samplePick) / 3) % raws.Len()
+	let rawPath = raws[index]
+	let path = paths[index]
+	let mut query = []Field{}
+	for i in 0..(int(samplePick) % 4) {
+		query = query.Append(Field{Name: "q" + strconv.Itoa(i), Value: "v" + strconv.Itoa(i)})
+	}
+	let small = shortText(body, 512)
+	let requestBody = if pick == 2 { strings.Repeat("b", limits.MaxBodyBytes+1+int(samplePick)%8) } else { small }
+	let request = Request{
+		Method:  "POST",
+		Path:    path,
+		RawPath: rawPath,
+		Query:   query,
+		Header:  []Field{Field{Name: "X-Req", Value: strconv.Itoa(int(samplePick))}},
+		Body:    Buffered{Text: requestBody},
+	}
+	serveOutcomeGo(h, clientFor, limits, pick, stream, request) == serveOutcomeErgo(h, clientFor, limits, pick, stream, request)
+}
+
+// shortText is s's first n bytes.
+func shortText(s string, n int) string {
+	if s.Len() > n {
+		return s[0:n]
+	}
+	s
+}
+
+// serveOutcomeGo serves request with Go's Serve on a fresh loopback
+// listener and reports what the handler saw and the client read.
+func serveOutcomeGo(h net.Host, clientFor func(string, Limits) Client, limits Limits, pick int, stream bool, request Request) string needs time.Scheduler {
+	let seen = sync.NewRef[string]("")
+	let probe = sync.NewRef[string]("")
+	let finished = sync.NewLatch()
+	let handler = agreementHandler(pick, stream, seen, probe, finished)
+	let l = net.Listen(h, "127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return "listen"
+	}
+	let origin = "http://" + l.Addr()
+	let server = task.Go() {
+		Serve(l, limits, handler) catch {
+		case InvalidLimits:
+		}
+	}
+	let answer = sendAgreementRequest(clientFor, origin, limits, request)
+	if answer != "failed" {
+		sync.Await(finished)
+	}
+	server.Stop()
+	seen.Get() + "\n--\n" + probe.Get() + "\n--\n" + answer
+}
+
+// serveOutcomeErgo serves request with serveBodyAsServe on a fresh
+// loopback listener and reports as serveOutcomeGo does.
+func serveOutcomeErgo(h net.Host, clientFor func(string, Limits) Client, limits Limits, pick int, stream bool, request Request) string needs time.Scheduler {
+	let seen = sync.NewRef[string]("")
+	let probe = sync.NewRef[string]("")
+	let finished = sync.NewLatch()
+	let handler = agreementHandler(pick, stream, seen, probe, finished)
+	let where = sync.NewRef[string]("")
+	let ready = sync.NewLatch()
+	let server = task.Go() {
+		acceptAndServeErgo(h, limits, handler, where, ready)
+	}
+	sync.Await(ready)
+	let addr = where.Get()
+	if addr == "" {
+		server.Stop()
+		return "listen"
+	}
+	let answer = sendAgreementRequest(clientFor, "http://"+addr, limits, request)
+	if answer != "failed" {
+		sync.Await(finished)
+	}
+	server.Stop()
+	seen.Get() + "\n--\n" + probe.Get() + "\n--\n" + answer
+}
+
+// acceptAndServeErgo binds a loopback listener and serves it with
+// serveBodyAsServe, publishing the address before Accept waits.
+func acceptAndServeErgo(h net.Host, limits Limits, handler own func(Request) Response fails Started needs Streaming, where sync.Ref[string], ready sync.Latch) needs time.Scheduler {
+	let l = net.Listen(h, "127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		ready.Open()
+		return
+	}
+	where.Set(l.Addr())
+	ready.Open()
+	serveBodyAsServe(l, limits, handler) catch {
+	case InvalidLimits:
+	}
+}
+
+// sendAgreementRequest sends request to origin with std http's Client
+// and renders the answer.
+func sendAgreementRequest(clientFor func(string, Limits) Client, origin string, limits Limits, request Request) string {
+	let c = clientFor(origin, limits)
+	let answer = c.Send(request) catch {
+	case RequestFailed:
+		return "failed"
+	}
+	strconv.Itoa(answer.Status) + "\n" + visibleResponseHeaders(answer.Header) + "\n" + answer.Body
+}
+
+// visibleResponseHeaders is fields without Date, as text.
+func visibleResponseHeaders(fields []Field) string {
+	let mut out = []Field{}
+	for f in fields {
+		if !strings.EqualFold(f.Name, "Date") {
+			out = out.Append(f)
+		}
+	}
+	fieldsText(out)
+}
+
+// agreementHandler builds the Request handler both servers run: pick 0 is
+// a buffered or streamed answer, pick 1 answers twice (Started), and
+// pick 2 answers an oversized body. It opens finished when the handler
+// returns, so a streamed answer the client already read is not cut short
+// by the server's stop.
+func agreementHandler(pick int, stream bool, seen sync.Ref[string], probe sync.Ref[string], finished sync.Latch) func(Request) Response fails Started needs Streaming {
+	return func(r Request) Response fails Started needs Streaming {
+		let answer = agreementAnswer(r, pick, stream, seen, probe) catch {
+		case Started:
+			finished.Open()
+			fail Started
+		}
+		finished.Open()
+		answer
+	}
+}
+
+// agreementAnswer is agreementHandler's body for one request.
+func agreementAnswer(r Request, pick int, stream bool, seen sync.Ref[string], probe sync.Ref[string]) Response fails Started needs Streaming {
+	seen.Set(requestRecord(r))
+	let header = []Field{Field{Name: "Content-Type", Value: "text/plain"}, Field{Name: "X-Mark", Value: strconv.Itoa(pick)}}
+	let text = bodyText(r.Body)
+	if pick == 2 {
+		probe.Set("none")
+		return match r.Body {
+		case BodyTooLarge as t:
+			Response{Status: 413, Header: header, Body: "too large " + strconv.Itoa(t.Limit)}
+		case Buffered as b:
+			Response{Status: 200, Header: header, Body: "too small " + b.Text}
+		case BodyReadFailed as f:
+			Response{Status: 400, Header: header, Body: "read " + f.Reason}
+		}
+	}
+	if pick == 1 {
+		if stream {
+			let first = try Stream(200, header, func(w BodyWriter) fails WriteFailed { try w.Write(text) })
+			let _ = Stream(201, []Field{}, func(w BodyWriter) fails WriteFailed { try w.Write("second") }) catch {
+			case Started:
+				probe.Set("started")
+				Response{Status: 0, Header: []Field{}, Body: ""}
+			}
+			if probe.Get() == "" {
+				probe.Set("twice")
+			}
+			return first
+		}
+		let first = try SendBytes(200, header, text.Bytes())
+		let _ = SendBytes(201, []Field{}, "second".Bytes()) catch {
+		case Started:
+			probe.Set("started")
+			Response{Status: 0, Header: []Field{}, Body: ""}
+		}
+		if probe.Get() == "" {
+			probe.Set("twice")
+		}
+		return first
+	}
+	probe.Set("none")
+	if stream {
+		return try Stream(200, header, func(w BodyWriter) fails WriteFailed { try w.Write(text) })
+	}
+	Response{Status: 200, Header: header, Body: text}
+}
+
+// requestRecord is what the handler saw of a request, as text.
+func requestRecord(r Request) string {
+	r.Method + "\n" + r.Path + "\n" + r.RawPath + "\n" + fieldsText(r.Query) + "\n" + fieldsText(r.Header) + "\n" + bodyRecord(r.Body)
+}
+
+// bodyRecord names r's body form without a read failure's host text.
+func bodyRecord(b Body) string {
+	match b {
+	case Buffered as v:
+		"buf:" + v.Text
+	case BodyTooLarge as t:
+		"large:" + strconv.Itoa(t.Limit)
+	case BodyReadFailed:
+		"read"
+	}
+}
+
+// bodyText is r's buffered body, or "".
+func bodyText(b Body) string {
+	match b {
+	case Buffered as v:
+		v.Text
+	case BodyTooLarge, BodyReadFailed:
+		""
+	}
+}

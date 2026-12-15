@@ -1,0 +1,58 @@
+import option
+import slices
+import strconv
+import strings
+import sync
+import github.com/cevr/ergo/modules/work/work
+
+// EnvRun is one hook command the env recorder ran, with the environment
+// it was given.
+type EnvRun { Hook string, Command string, Dir string, Env []work.Setting }
+
+// EnvHooks records every hook command and the environment it runs with.
+type EnvHooks { runs sync.Ref[[]EnvRun] } implements work.Hooks
+
+func Run(h EnvHooks, hook string, command string, dir string, env []work.Setting) fails work.HookFailed {
+	h.runs.Set(h.runs.Get().Append(EnvRun{Hook: hook, Command: command, Dir: dir, Env: env}))
+	match strings.Cut(command, "exit ") {
+	case option.Some[strings.Halves] as h2:
+		if h2.Value.Before == "" {
+			let status = strconv.Atoi(h2.Value.After) catch {
+			case strconv.Malformed | strconv.OutOfRange:
+				0
+			}
+			if status != 0 {
+				return work.HookFailed{Hook: hook, Command: command, Status: status, Stderr: ""}
+			}
+		}
+	case option.None:
+	}
+}
+
+// EnvRuns is every command the recorder ran, in order.
+func EnvRuns(h EnvHooks) []EnvRun { h.runs.Get() }
+
+func envTool(w World, h EnvHooks) work.Tool {
+	let p = work.Providers{Cloners: w.p.Cloners, Copier: w.p.Copier, Registry: w.registry, Lock: w.lock, Hooks: h, Vcs: w.vcs, Files: w.disk, Writes: w.disk, Runner: w.runner, Clock: w.clock}
+	work.NewTool(theBase, work.Home(theBase, ""), "/data", p, "/")
+}
+
+// HookReceivesWorkspaceIdInEnv: every hook of new runs with WORK_ID in
+// its environment set to the new workspace's id.
+law HookReceivesWorkspaceIdInEnv(k int where 0 <= k && k <= 3) {
+	let w = try worldWith(true, Map[string, string]{}, hookConfig([]int{k, 1, 1, 1}), "")
+	let hooks = EnvHooks{runs: sync.NewRef([]EnvRun{})}
+	let tool = envTool(w, hooks)
+	let made = tool.New("a", fresh(false)) catch {
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
+		return false
+	}
+	let runs = EnvRuns(hooks)
+	let mut seen = true
+	for r in runs {
+		if !slices.Contains(r.Env, work.Setting{Key: "WORK_ID", Value: made.Id}) {
+			seen = false
+		}
+	}
+	seen && runs.Len() > 0 && made.Id != ""
+}

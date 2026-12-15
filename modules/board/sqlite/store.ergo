@@ -4,13 +4,35 @@ import json
 import option
 import sql
 import strings
+import sync
 
 // Store is the SQLite provider of board.Store backed by modules/sqlite.
 // Every Commit runs in one BEGIN IMMEDIATE transaction updating the event log,
-// projection tables, and full-text index atomically.
+// projection tables, and full-text index atomically. cache holds the last
+// State this handle read from the projection tables or folded its own
+// commits onto; Snapshot answers from it while the file's workspace version
+// is the cache's, so a request reads one row, not every message.
 type Store {
-	db sql.DB,
+	db    sql.DB,
+	cache sync.Ref[option.Option[board.State]],
 } implements board.Store
+
+func storeOver(db sql.DB) Store { Store{db: db, cache: sync.NewRef[option.Option[board.State]](option.None)} }
+
+// keepState makes st the cache unless the cache already holds a version
+// at least as new.
+func keepState(s Store, st board.State) {
+	s.cache.Update(func(cur option.Option[board.State]) option.Option[board.State] {
+		match cur {
+		case option.Some[board.State] as c:
+			if c.Value.Version >= st.Version {
+				return cur
+			}
+		case option.None:
+		}
+		option.Some[board.State]{Value: st}
+	})
+}
 
 func sqlFailureToStore(msg string) board.StoreFailed {
 	board.StoreFailed{Reason: msg}
@@ -39,7 +61,7 @@ func OpenDB(db sql.DB, admins []board.Principal, now board.Timestamp) Store fail
 			return sqlFailureToStore("sql error (\(e.Code)): \(e.Message)")
 		}
 	}
-	Store{db: db}
+	storeOver(db)
 }
 
 // OpenWithAdmins opens or creates a file-backed WAL SQLite board store at path
@@ -92,7 +114,7 @@ func Begin(d failedDB) sql.Conn fails sql.Serialization | sql.Deadlock | sql.Tim
 func NewStore() Store needs go.Foreign {
 	let (st, _) = OpenWithAdmins(":memory:", []board.Principal{board.SampleAdmin()}, 0) catch {
 	case board.StoreFailed as e:
-		return Store{failedDB{e.Reason}}
+		return storeOver(failedDB{e.Reason})
 	}
 	st
 }
@@ -132,7 +154,7 @@ func BackupTo(s Store, destPath string) fails board.StoreFailed {
 // projection tables and full-text index rows together.
 func Commit(s Store, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
 	let payloadCodec = json.Codec[board.EventPayload]{MaxBytes: 0, MaxDepth: 0}
-	with context { sql.DB: s.db } {
+	let out = with context { sql.DB: s.db } {
 		sql.Transaction(func() []board.Event fails board.StalePosition | board.StoreFailed needs sql.Tx | sql.DB {
 			let rows = try queryTx("SELECT COALESCE(MAX(pos), 0) FROM events", []sql.Value{})
 			let actual = if rows.Len() > 0 { try rowInt(rows[0], 0) } else { 0 }
@@ -188,6 +210,20 @@ func Commit(s Store, expected board.Version, events []board.Event) []board.Event
 			return sqlFailureToStore("commit error (\(e.Code)): \(e.Message)")
 		}
 	}
+	// The commit moved the file from expected to the last stamped
+	// position: a cache at expected folds the same events to stay current.
+	s.cache.Update(func(cur option.Option[board.State]) option.Option[board.State] {
+		match cur {
+		case option.Some[board.State] as c:
+			if c.Value.Version == expected {
+				return option.Some[board.State]{Value: board.Fold(c.Value, out)}
+			}
+			cur
+		case option.None:
+			cur
+		}
+	})
+	out
 }
 
 // ReadEvents returns all committed events for boardName with Seq > after in
@@ -223,9 +259,38 @@ func ReadEvents(s Store, boardName string, after board.Cursor) []board.Event fai
 	out
 }
 
-// Snapshot reads the current projected domain State directly from the SQLite
-// projection tables inside one transaction.
+// Snapshot is the current projected domain State: the cache when its
+// version is the file's (one row read), else the projection tables read
+// inside one transaction, which become the cache.
 func Snapshot(s Store) board.State fails board.StoreFailed {
+	let rows = s.db.Query("SELECT COALESCE(MAX(pos), 0) FROM events", []sql.Value{}) catch {
+	case sql.Unique as e:
+		return sqlFailureToStore("snapshot unique: \(e.Constraint)")
+	case sql.Serialization as e:
+		return sqlFailureToStore("snapshot serialization: \(e.Message)")
+	case sql.Deadlock as e:
+		return sqlFailureToStore("snapshot deadlock: \(e.Message)")
+	case sql.Timeout as e:
+		return sqlFailureToStore("snapshot timeout: \(e.Message)")
+	case sql.Closed as e:
+		return sqlFailureToStore("snapshot closed: \(e.Message)")
+	case sql.Other as e:
+		return sqlFailureToStore("snapshot error (\(e.Code)): \(e.Message)")
+	}
+	let version = if rows.Len() > 0 { try rowInt(rows[0], 0) } else { 0 }
+	match s.cache.Get() {
+	case option.Some[board.State] as c:
+		if c.Value.Version == version {
+			return c.Value
+		}
+	case option.None:
+	}
+	let st = try loadSnapshot(s)
+	keepState(s, st)
+	st
+}
+
+func loadSnapshot(s Store) board.State fails board.StoreFailed {
 	with context { sql.DB: s.db } {
 		sql.Transaction(func() board.State fails board.StoreFailed needs sql.Tx | sql.DB {
 			try loadSnapshotTx()
