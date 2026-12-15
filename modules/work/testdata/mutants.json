@@ -395,13 +395,8 @@
       "from": "\ttry answer(v, root, []string{\"status\", \"--porcelain\", \"--untracked-files=normal\"}) == \"\"\n",
       "to": "\ttrue\n",
       "rule": "git's Clean sees an untracked file: the rm-dirty case is NotHeld.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/git:law:GitCleanSettingAndStatDirtyLaws"
       ]
     },
     {
@@ -991,13 +986,8 @@
       "from": "\tstat - changed\n",
       "to": "\tstat - changed*0\n",
       "rule": "refresh and doctor count stale stats, not changed files: the refresh case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/git:law:GitCleanSettingAndStatDirtyLaws"
       ]
     },
     {
@@ -1619,13 +1609,8 @@
       "from": "\"status\", \"--porcelain\", \"--untracked-files=normal\"}) == \"\"",
       "to": "\"status\", \"--porcelain\", \"--untracked-files=no\"}) == \"\"",
       "rule": "The held check counts untracked files, with the untracked cache on too (the rm-untracked-cached and rm-dirty cases).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/git:law:GitCleanSettingAndStatDirtyLaws"
       ]
     },
     {
@@ -3489,13 +3474,8 @@
       "from": "\tstrings.TrimSuffix(r.Stdout, \"\\n\")\n",
       "to": "\tstrings.TrimSpace(r.Stdout)\n",
       "rule": "git.Setting reads back what Configure set, its own spaces kept; only git config's newline goes (git's law work.Vcs.SettingIsWhatConfigureSet under onShell).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:law:GitCleanSettingAndStatDirtyLaws"
       ]
     },
     {
