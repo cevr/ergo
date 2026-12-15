@@ -940,3 +940,77 @@ func scriptExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails De
 		Defect{Msg: "nb2 interp: no scriptop operation " + name}
 	}
 }
+
+// A HostRoot (the t row kind root: std fs's HostRoot) is a cell holding
+// the index RunHost opened its root at (hostState.roots), its name and
+// whether the program closed it: the plain cell's N, S and F (1 once
+// closed), the counted cell's capTys [index, closed] and str. Its
+// operations are the native.externs c rows' symbols and the acquire row's
+// release:
+//   ergo_root_open(dir) (h,int,string)    ergo_root_name(h) string
+//   ergo_root_open_root(h,dir) (h,…)      ergo_root_close(h)
+//   ergo_root_read_file(h,path)           ergo_root_read_dir(h,path)
+//   ergo_root_stat(h,path,follow)
+// The openings and reads are host-tape operations (isRootHostOp) naming
+// the root by its rootKey; its Name and its close are the cell's own, and
+// a closed root's reads answer "file already closed" without the host
+// (performRootOp), as Go's closed os.Root and ergo_fs.c do.
+
+// rootCell is the plain cell of the root opened at idx with name name.
+func rootCell(idx int, name string) V { V{..unit(), N: idx, S: name} }
+
+// rcKindRoot is a HostRoot's cell. Its number is its own among the cell
+// kinds (seq.ergo's 0..11 and the others' 12..18).
+let rcKindRoot = uint8(19)
+
+func rootExtern(m mut Machine, name string, args []V) V fails Defect {
+	if isRootHostOp(name) {
+		return hostValueIn(m, try hostTake(m, name, rootArgs(*m, name, args)))
+	}
+	let c = args[0].N - 1
+	if c < 0 || c >= m.cells.Len() {
+		return Defect{Msg: "nb2 interp: \(name) of no HostRoot cell"}
+	}
+	if name == "ergo_root_name" {
+		return V{..unit(), S: m.cells[c].S}
+	}
+	if name == "ergo_root_close" {
+		m.cells[c] = V{..m.cells[c], F: 1.0}
+		return unit()
+	}
+	Defect{Msg: "nb2 interp: the runtime's \(name) is not modelled"}
+}
+
+func rootExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if isRootHostOp(name) {
+		return hostValueRC(h, try hostTakeRC(h, name, args))
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindRoot {
+		return Defect{Msg: "nb2 interp: \(name) of no HostRoot cell"}
+	}
+	let c = h.cells[id]
+	if name == "ergo_root_name" {
+		return allocStr(h, c.str)
+	}
+	if name == "ergo_root_close" {
+		h.cells[id] = rcCell{..c, capTys: []int{c.capTys[0], 1}}
+		return rvZero()
+	}
+	Defect{Msg: "nb2 interp: the runtime's \(name) is not modelled"}
+}
+
+// rootKeyRC is rootKey of the counted HostRoot v: "-1" for no root cell.
+func rootKeyRC(h mut rcHeap, v rv) string {
+	let id = v.cell
+	if id <= 0 || id >= h.cells.Len() || h.cells[id].kind != rcKindRoot {
+		return "-1"
+	}
+	rootKey(h.cells[id].capTys[0], h.cells[id].capTys[1] != 0)
+}
+
+// rootCellRC is a new counted HostRoot cell opened at idx with name name.
+func rootCellRC(h mut rcHeap, idx int, name string) rv {
+	let id = allocCell(h, rcCell{kind: rcKindRoot, str: name, elems: []rv{}, capTys: []int{idx, 0}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+	rv{..rvZero(), cell: id}
+}
