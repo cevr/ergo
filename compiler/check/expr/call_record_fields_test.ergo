@@ -1,0 +1,50 @@
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import strings
+
+// typerDiagsBuiltin is typerDiags on a one-file package whose file is
+// builtin.ergo, so a function on an unnamed receiver in it is a prelude
+// operation (methods.ergo operation).
+func typerDiagsBuiltin(src string) string {
+	let files = []bind.File{bind.File{Name: "builtin.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// A keyed record literal names every declared field or copies the rest
+// from a base value (S108, Zero values 2), names no other field (S104),
+// and a selector names a declared field or method of its operand (S104,
+// with the prelude hint on a defined type): rows
+// r3-record-unset-field-dropped, r3-literal-no-field-dropped and
+// r3-selector-no-field-dropped. A spread literal and a declared field
+// access pass.
+test RecordLiteralsAndSelectorsRequireDeclaredFields {
+	let partial = "type P { X int, Y int }\nfunc f() P { P{X: 1} }\n"
+	assert typerDiags(partial) == "\(strings.Index(partial, "P{X")) S108 P{…} does not set Y: a record literal names every field; write Y: …, or copy it from a value with P{..v, …} (types.md, Zero values 2)"
+	let empty = "type P { X int, Y int }\nfunc f() P { P{} }\n"
+	assert typerDiags(empty) == "\(strings.Index(empty, "P{}")) S108 P{…} does not set X and Y: a record literal names every field; write X: …, or copy them from a value with P{..v, …} (types.md, Zero values 2)"
+	let unknownField = "type P { X int, Y int }\nfunc f() P { P{X: 1, Y: 2, Z: 3} }\n"
+	assert typerDiags(unknownField) == "\(strings.Index(unknownField, "Z:")) S104 P has no field Z"
+	let unknownSel = "type P { X int, Y int }\nfunc f(p P) int { p.Z }\n"
+	assert typerDiags(unknownSel) == "\(strings.Index(unknownSel, ".Z") + 1) S104 P has no field or method Z"
+	let preludeCall = "type Ints []int\nfunc SumAll(xs []int) int { 0 }\nfunc f(xs Ints) int { xs.SumAll() }\n"
+	assert typerDiagsBuiltin(preludeCall) == "\(strings.Index(preludeCall, ".SumAll") + 1) S104 Ints has no field or method SumAll; the prelude function SumAll is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.SumAll(…)"
+	let preludeSel = "type Ints []int\nfunc SumAll(xs []int) int { 0 }\nfunc f(xs Ints) int { let n = xs.SumAll; n }\n"
+	assert typerDiagsBuiltin(preludeSel) == "\(strings.Index(preludeSel, ".SumAll") + 1) S104 Ints has no field or method SumAll; the prelude function SumAll is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.SumAll(…)"
+	assert typerDiags("type P { X int, Y int }\nfunc f(v P) P { P{..v, X: 1} }\n") == ""
+	assert typerDiags("type P { X int, Y int }\nfunc f() P { P{X: 1, Y: 2} }\n") == ""
+	assert typerDiags("type P { X int, Y int }\nfunc f(p P) int { p.X }\n") == ""
+}

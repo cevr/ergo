@@ -7,6 +7,7 @@ import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/tools
 import github.com/cevr/ergo/modules/atlas/unitrun
+import github.com/cevr/ergo/modules/atlas/unitrun/host
 import io
 import os
 import strings
@@ -66,21 +67,21 @@ func runExperimentStep(e Env) fails os.Exit needs os.Ambient | io.Console | go.F
 	}
 	let root = rest[0]
 	let out = io.NewHost()
-	let host = fs.NewHost()
-	let ws = unitrun.TempWorkspacesIn(host, root+"/repo", root+"/work")
+	let files = fs.NewHost()
+	let ws = unitrun.TempWorkspacesIn(files, root+"/repo", root+"/work")
 	let clock = time.NewManual(e.Now() / int64(1000))
-	let eng = experiment.Engine{Store: e.Store, Unit: experimentUnit(), Hooks: experiment.Hooks{Before: "", After: ""}, SlotTtlMs: experimentSetup().SlotTtlMs}
+	let eng = experiment.Spec{Unit: experimentUnit(), Hooks: experiment.Hooks{Before: "", After: ""}, SlotTtlMs: experimentSetup().SlotTtlMs}
 	let port = tools.ScriptedKernelPort{kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}
-	with context { unitrun.Workspace: ws, fs.Files: host, fs.Writes: host, exec.Runner: exec.NewHost(), time.Clock: clock, tools.KernelPort: port } {
+	with context { experiment.Ledger: host.ExperimentLedgerOf(e.Store), unitrun.Workspace: ws, fs.Files: files, fs.Writes: files, exec.Runner: exec.NewHost(), time.Clock: clock, tools.KernelPort: port } {
 		match rest[1] {
 		case "init":
-			try mkdir(host, root+"/repo/src")
-			try mkdir(host, root+"/work/feed")
-			try writeText(host, root+"/repo/measure.sh", drill.MeasureScript())
-			try writeText(host, root+"/repo/checks.sh", drill.ChecksScript())
-			try writeText(host, root+"/repo/src/a.txt", "start\n")
-			try writeText(host, root+"/work/feed/measure", "0\n")
-			try writeText(host, root+"/work/feed/checks", "0\n")
+			try mkdir(files, root+"/repo/src")
+			try mkdir(files, root+"/work/feed")
+			try writeText(files, root+"/repo/measure.sh", drill.MeasureScript())
+			try writeText(files, root+"/repo/checks.sh", drill.ChecksScript())
+			try writeText(files, root+"/repo/src/a.txt", "start\n")
+			try writeText(files, root+"/work/feed/measure", "0\n")
+			try writeText(files, root+"/work/feed/checks", "0\n")
 			let _ = ws.Make(experimentUnit()) catch {
 			case unitrun.WorkspaceFailed as f:
 				return failExit(1, "atlas experiment-step: \(f.Reason)")
@@ -100,7 +101,7 @@ func runExperimentStep(e Env) fails os.Exit needs os.Ambient | io.Console | go.F
 			}
 			let desc = if rest.Len() > 2 { rest[2] } else { "" }
 			let tree = root + "/work/" + experimentUnit() + "/src/a.txt"
-			try writeText(host, tree, desc+"\n")
+			try writeText(files, tree, desc+"\n")
 			let o = eng.Run(experiment.Ask{Command: "measure.sh", Description: desc, Learned: "", Tokens: 0, Host: "", Load: ""}) catch {
 			case r:
 				out.Println(refusedLine(r))
@@ -108,7 +109,7 @@ func runExperimentStep(e Env) fails os.Exit needs os.Ambient | io.Console | go.F
 			}
 			out.Println(experiment.RecordLine(o.Record))
 			out.Println("state: \(experiment.StatusLine(o.State))")
-			let now = host.ReadFile(tree) catch {
+			let now = files.ReadFile(tree) catch {
 			case fs.NotFound, fs.Denied, fs.Failed:
 				"(none)"
 			}

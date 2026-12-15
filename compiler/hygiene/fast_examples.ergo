@@ -1,0 +1,323 @@
+// One file per rule (see prose.ergo): this file is the Ergo twin of
+// internal/residue's FastTierExamplesAreLedgerKillers
+// (fast_examples.go): scripts/examples/fast-tier.txt lists the example
+// programs the gate's fast tier runs, and the list is exact - every
+// listed program is a default example some testdata/mutants.json ledger
+// row names as a killer (examples:PROG, examples:PROG/case or
+// example:PROG test ...), no program is listed twice, and every default
+// program a ledger row names is listed, so the fast tier kills what it
+// killed before it was narrowed. The Go rule stays until hygiene wiring
+// calls FastTierExampleFindings.
+
+import codec
+import json
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// ExampleKillerName is the example program a ledger killer names
+// (examples:PROG, examples:PROG/case, example:PROG test ...), or "" for
+// a killer that names no program: a package killer spelled
+// examples/PROG/pkg:Test, a Go test of the examples runner
+// (examples:TestX, scripts/examples:TestX), or any other package's test.
+func ExampleKillerName(killer string) string {
+	let mut rest = ""
+	if strings.HasPrefix(killer, "examples:") {
+		rest = strings.TrimPrefix(killer, "examples:")
+	} else if strings.HasPrefix(killer, "example:") {
+		rest = strings.TrimPrefix(killer, "example:")
+	} else {
+		return ""
+	}
+	let mut program = rest
+	match strings.Cut(program, "/") {
+	case option.Some{Value: h}:
+		program = h.Before
+	case option.None:
+	}
+	match strings.Cut(program, " ") {
+	case option.Some{Value: h}:
+		program = h.Before
+	case option.None:
+	}
+	if strings.HasPrefix(program, "Test") {
+		return ""
+	}
+	program
+}
+
+// FastTierExampleFindings judges scripts/examples/fast-tier.txt against
+// the mutant ledgers: fastTierText is the fast-tier list, ledgerTexts
+// are (path, text) pairs of testdata/mutants.json ledgers (the path is
+// named in a malformed-ledger finding), and validExamples marks the
+// default example programs (true; absent or false is no default, as a
+// program whose examples/PROG/tags holds no "default"). In Go's words,
+// sorted: a listed program that is no default, a listed default no
+// ledger row names as a killer, a default program a ledger row names
+// that the list lacks, and an empty list. A listed program named more
+// than once is also a finding, once per extra listing.
+func FastTierExampleFindings(fastTierText string, ledgerTexts [](string, string), validExamples Map[string, bool]) []string {
+	let (named, problems) = fastTierNamedPrograms(ledgerTexts)
+	let mut out = problems
+	let listed = fastTierListedPrograms(fastTierText)
+	if listed.Len() == 0 {
+		out = out.Append("fast-tier.txt lists no program")
+	}
+	let mut seen = Map[string, bool]{}
+	for program in listed {
+		if fastTierMarked(seen, program) {
+			out = out.Append("fast-tier.txt lists \(strconv.Quote(program)) more than once")
+			continue
+		}
+		seen[program] = true
+		if !fastTierMarked(validExamples, program) {
+			out = out.Append("fast-tier.txt lists \(strconv.Quote(program)), which is not a default example program (go run ./scripts/residue -fix drops it)")
+		} else if fastTierNamedRows(named, program).Len() == 0 {
+			out = out.Append("fast-tier.txt lists \(strconv.Quote(program)), which no mutant ledger row names as a killer: it belongs to the full tier only (go run ./scripts/residue -fix drops it)")
+		}
+	}
+	let mut namedNames = []string{}
+	for k, _ in named {
+		namedNames = namedNames.Append(k)
+	}
+	for program in slices.Sort(namedNames) {
+		if fastTierMarked(validExamples, program) && !fastTierMarked(seen, program) {
+			out = out.Append("ledger rows [\(strings.Join(fastTierNamedRows(named, program), " "))] name the default example \(strconv.Quote(program)) as a killer; go run ./scripts/residue -fix lists it in scripts/examples/fast-tier.txt")
+		}
+	}
+	slices.Sort(slices.Clone(out))
+}
+
+// fastTierMarked reports whether m marks key true: absent and false
+// are both no mark.
+func fastTierMarked(m Map[string, bool], key string) bool {
+	match m.Get(key) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		false
+	}
+}
+
+// fastTierListedPrograms is the programs fast-tier.txt lists: trimmed
+// non-empty lines that are no comment.
+func fastTierListedPrograms(text string) []string {
+	let mut listed = []string{}
+	for line in strings.Split(text, "\n") {
+		let program = strings.TrimSpace(line)
+		if program != "" && !strings.HasPrefix(program, "#") {
+			listed = listed.Append(program)
+		}
+	}
+	listed
+}
+
+// fastTierNamedPrograms is every example program a ledger row names as
+// a killer, mapped to the rows naming it (in ledger order), plus one
+// finding per ledger that does not decode: a ledger no reader can judge
+// names no program, so its programs surface as unkilled or unlisted.
+func fastTierNamedPrograms(ledgerTexts [](string, string)) (Map[string, []string], []string) {
+	let mut named = Map[string, []string]{}
+	let mut problems = []string{}
+	for i in 0..ledgerTexts.Len() {
+		let (path, text) = ledgerTexts[i]
+		match fastTierDecode(text) {
+		case option.None:
+			problems = problems.Append(path + ": malformed ledger")
+		case option.Some{Value: root}:
+			for row in fastTierArrayField(root, "mutants") {
+				let rowName = fastTierStrField(row, "name")
+				for killer in fastTierStrArrayField(row, "killers") {
+					let program = ExampleKillerName(killer)
+					if program != "" {
+						match named.Get(program) {
+						case option.Some{Value: rows}:
+							named[program] = rows.Append(rowName)
+						case option.None:
+							named[program] = []string{rowName}
+						}
+					}
+				}
+			}
+		}
+	}
+	(named, problems)
+}
+
+// fastTierNamedRows is the ledger rows naming program, none when no row
+// names it.
+func fastTierNamedRows(named Map[string, []string], program string) []string {
+	match named.Get(program) {
+	case option.Some{Value: rows}:
+		rows
+	case option.None:
+		[]string{}
+	}
+}
+
+// fastTierDecode is a ledger text decoded, none when it is malformed.
+func fastTierDecode(text string) option.Option[json.Value] {
+	let c = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed, codec.WireWrongKind, codec.WireMissingField, codec.WireUnknownTag:
+		return option.None
+	}
+	option.Some[json.Value]{Value: v}
+}
+
+// fastTierField is the member value of an object, none when v is no
+// object or holds no such member.
+func fastTierField(v json.Value, key string) option.Option[json.Value] {
+	match v {
+	case json.Object as obj:
+		let mut out option.Option[json.Value] = option.None
+		for m in obj.Members {
+			if m.Key == key {
+				out = option.Some[json.Value]{Value: m.Value}
+			}
+		}
+		out
+	case _:
+		option.None
+	}
+}
+
+// fastTierStrField is a string member of an object, "" when it is no
+// string member.
+func fastTierStrField(v json.Value, key string) string {
+	match fastTierField(v, key) {
+	case option.Some{Value: fv}:
+		match fv {
+		case json.Str as s:
+			s.Value
+		case _:
+			""
+		}
+	case option.None:
+		""
+	}
+}
+
+// fastTierArrayField is an array member of an object, none of its items
+// when it is no array member.
+func fastTierArrayField(v json.Value, key string) []json.Value {
+	match fastTierField(v, key) {
+	case option.Some{Value: fv}:
+		match fv {
+		case json.Array as a:
+			a.Items
+		case _:
+			[]json.Value{}
+		}
+	case option.None:
+		[]json.Value{}
+	}
+}
+
+// fastTierStrArrayField is a string-array member of an object, its
+// string items in order.
+func fastTierStrArrayField(v json.Value, key string) []string {
+	let mut out = []string{}
+	for item in fastTierArrayField(v, key) {
+		match item {
+		case json.Str as s:
+			out = out.Append(s.Value)
+		case _:
+		}
+	}
+	out
+}
+
+// fastTierPlant builds one seeded fast-tier case from planted knowledge:
+// three to five programs, each drawn default or not, listed or not
+// (sometimes twice), named by a ledger row through a counting killer
+// spelling (examples:PROG, examples:PROG/case, example:PROG test ...) or
+// not, and sometimes named only by package killers that do not count
+// (examples/PROG/pkg:Test, examples:Test...). Its findings are the ones
+// the planting knows, sorted as the rule sorts them.
+func fastTierPlant(seed uint64) (string, [](string, string), Map[string, bool], []string) {
+	let r = rand.Seeded(seed)
+	let n = 3 + r.IntN(3)
+	let mut valid = Map[string, bool]{}
+	let mut lines = []string{"# planted fast tier", ""}
+	let mut rowsA = []string{}
+	let mut rowsB = []string{}
+	let mut want = []string{}
+	let mut listedAny = false
+	for i in 0..n {
+		let program = "prog\(i)"
+		let isValid = r.IntN(2) == 0
+		if isValid {
+			valid[program] = true
+		} else if r.IntN(2) == 0 {
+			valid[program] = false
+		}
+		let isListed = r.IntN(2) == 0
+		let duplicate = isListed && r.IntN(3) == 0
+		let namedHit = r.IntN(2) == 0
+		let pkgOnly = r.IntN(2) == 0
+		if isListed {
+			listedAny = true
+			lines = lines.Append("  " + program + "  ")
+			if duplicate {
+				lines = lines.Append(program)
+				want = want.Append("fast-tier.txt lists \(strconv.Quote(program)) more than once")
+			}
+			if !isValid {
+				want = want.Append("fast-tier.txt lists \(strconv.Quote(program)), which is not a default example program (go run ./scripts/residue -fix drops it)")
+			} else if !namedHit {
+				want = want.Append("fast-tier.txt lists \(strconv.Quote(program)), which no mutant ledger row names as a killer: it belongs to the full tier only (go run ./scripts/residue -fix drops it)")
+			}
+		}
+		if namedHit {
+			let spelling = r.IntN(3)
+			let killer = if spelling == 0 { "examples:" + program } else if spelling == 1 { "examples:\(program)/case" } else { "example:\(program) test planted" }
+			let row = "{\"name\":\"row-\(program)\",\"killers\":[\"\(killer)\"]}"
+			if i%2 == 0 {
+				rowsA = rowsA.Append(row)
+			} else {
+				rowsB = rowsB.Append(row)
+			}
+			if isValid && !isListed {
+				want = want.Append("ledger rows [row-\(program)] name the default example \(strconv.Quote(program)) as a killer; go run ./scripts/residue -fix lists it in scripts/examples/fast-tier.txt")
+			}
+		}
+		if pkgOnly {
+			rowsB = rowsB.Append("{\"name\":\"pkgrow-\(program)\",\"killers\":[\"examples/\(program)/pkg:TestPlanted\",\"examples:TestPlanted\"]}")
+		}
+	}
+	if !listedAny {
+		want = want.Append("fast-tier.txt lists no program")
+	}
+	let ledgers = [](string, string){
+		("a/testdata/mutants.json", "{\"mutants\":[" + strings.Join(rowsA, ",") + "]}"),
+		("b/testdata/mutants.json", "{\"mutants\":[" + strings.Join(rowsB, ",") + "]}"),
+	}
+	(strings.Join(lines, "\n") + "\n", ledgers, valid, slices.Sort(slices.Clone(want)))
+}
+
+// FastTierExamplesAreLedgerKillersLaw: the fast-tier list is exact - a
+// listed default program some ledger row names (through a counting
+// examples:PROG killer, never a package-only examples/PROG/pkg:Test or
+// examples:Test killer) is no finding, and each listed program that is
+// no default, is named by no row, is listed twice, or is a named default
+// the list lacks is a finding in Go's words, sorted; an empty list is a
+// finding. Mutant: hygiene-fast-examples-unkilled-program-ignored (a
+// listed default no row names goes unreported).
+law FastTierExamplesAreLedgerKillersLaw(seed uint64) {
+	let (text, ledgers, valid, want) = fastTierPlant(seed)
+	let seededOK = slices.Equal(FastTierExampleFindings(text, ledgers, valid), want)
+	let v = Map[string, bool]{"alpha": true, "beta": true, "gamma": false}
+	let ledgersFixed = [](string, string){("x/testdata/mutants.json", "{\"mutants\":[{\"name\":\"pkgrow\",\"killers\":[\"examples/alpha/pkg:TestAlpha\",\"examples:TestAlpha\"]},{\"name\":\"row-beta\",\"killers\":[\"examples:beta\"]},{\"name\":\"row-alpha2\",\"killers\":[\"example:alpha test planted\"]}]}")}
+	let cleanFixed = slices.Equal(FastTierExampleFindings("alpha\nbeta\n", ledgersFixed, v), []string{})
+	let unkilledFixed = slices.Equal(FastTierExampleFindings("beta\n", ledgersFixed, v), []string{"ledger rows [row-alpha2] name the default example \"alpha\" as a killer; go run ./scripts/residue -fix lists it in scripts/examples/fast-tier.txt"})
+	let pkgOnlyFixed = slices.Equal(FastTierExampleFindings("alpha\nbeta\n", [](string, string){("x/testdata/mutants.json", "{\"mutants\":[{\"name\":\"pkgrow\",\"killers\":[\"examples/alpha/pkg:TestAlpha\",\"examples:TestAlpha\"]},{\"name\":\"row-beta\",\"killers\":[\"examples:beta\"]}]}")}, v), []string{"fast-tier.txt lists \"alpha\", which no mutant ledger row names as a killer: it belongs to the full tier only (go run ./scripts/residue -fix drops it)"})
+	let unknownFixed = slices.Equal(FastTierExampleFindings("gamma\nbeta\n", ledgersFixed, v), []string{"fast-tier.txt lists \"gamma\", which is not a default example program (go run ./scripts/residue -fix drops it)", "ledger rows [row-alpha2] name the default example \"alpha\" as a killer; go run ./scripts/residue -fix lists it in scripts/examples/fast-tier.txt"})
+	let duplicateFixed = slices.Equal(FastTierExampleFindings("alpha\nalpha\nbeta\n", ledgersFixed, v), []string{"fast-tier.txt lists \"alpha\" more than once"})
+	let emptyFixed = slices.Equal(FastTierExampleFindings("", [](string, string){}, v), []string{"fast-tier.txt lists no program"})
+	let malformedFixed = slices.Equal(FastTierExampleFindings("", [](string, string){("x/testdata/mutants.json", "{nope")}, v), []string{"fast-tier.txt lists no program", "x/testdata/mutants.json: malformed ledger"})
+	let killerOK = ExampleKillerName("examples:foo") == "foo" && ExampleKillerName("examples:foo/case") == "foo" && ExampleKillerName("example:foo test planted") == "foo" && ExampleKillerName("examples:foo bar") == "foo" && ExampleKillerName("examples:TestFoo") == "" && ExampleKillerName("examples/foo/pkg:TestFoo") == "" && ExampleKillerName("scripts/examples:TestFoo") == "" && ExampleKillerName("compiler/hygiene:law:FastTierExamplesAreLedgerKillersLaw") == ""
+	seededOK && cleanFixed && unkilledFixed && pkgOnlyFixed && unknownFixed && duplicateFixed && emptyFixed && malformedFixed && killerOK
+}

@@ -449,13 +449,18 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 				io.Stderr.Eprintln("ergo test: evaluator compiled " + pkgPath + ": " + eval.KindsCompiled(evalProg, uint32(at)))
 			}
 		}
-		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel, evalPats)
+		let pkgPats = testexec.EvalPatterns{
+			Filter:  evalPats.Filter,
+			Skip:    if sel.ResolvedSkipLaw != "" && opts.SkipLaw == "" { "" } else { evalPats.Skip },
+			SkipLaw: sel.ResolvedSkipLaw,
+		}
+		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel, pkgPats)
 		let (stored, badStored) = storedCasesOf(casesPath, pkgPath, want)
 		if badStored != "" {
 			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", badStored)))
 			continue
 		}
-		let a = testexec.EvaluatePackage(&evalProg, pkgPath, want, evalSel, evalPats, effSeed, source, stored) catch {
+		let a = testexec.EvaluatePackage(&evalProg, pkgPath, want, evalSel, pkgPats, effSeed, source, stored) catch {
 		case testexec.Undecided as u:
 			outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
 			continue
@@ -540,9 +545,20 @@ func receiptEntriesOf(stdout string) []testexec.LawReceiptEntry {
 			out = out.Append(okReceiptEntry(line[3:line.Len()]))
 		} else if strings.HasPrefix(line, "FAIL law ") {
 			out = out.Append(failReceiptEntry(line[5:line.Len()]))
+		} else if strings.HasPrefix(line, "skip law ") {
+			out = out.Append(skipReceiptEntry(line[5:line.Len()]))
 		}
 	}
 	out
+}
+
+func skipReceiptEntry(rest string) testexec.LawReceiptEntry {
+	match strings.Cut(rest, ": ") {
+	case option.Some[strings.Halves] as h:
+		testexec.LawReceiptEntry{Run: h.Value.Before, Status: "skipped", Cases: -1, Why: h.Value.After, Counterexample: ""}
+	case option.None:
+		testexec.LawReceiptEntry{Run: rest, Status: "skipped", Cases: -1, Why: "", Counterexample: ""}
+	}
 }
 
 // okReceiptEntry is the entry of a held law's line after "ok ".
@@ -1043,8 +1059,10 @@ func okVerdictNames(out string) []string {
 // FilterFlagsSelectWhatTheEvaluatorRuns: -k, --skip and --skip-law select the
 // tests and laws the evaluator runs, by a regular-expression match in the
 // qualified title or the "test Name"/"law Title" selection string (an exact
-// title also selects), and the run exits 0 with exactly the selected verdict
-// lines. --skip-law never skips a test.
+// title also selects), and the run exits 0: -k and test-skipping --skip print
+// only the selected verdict lines, while --skip-law (and --skip when it names
+// one law) also prints "skip law <Title>: --skip-law" and ", 1 skipped" in the
+// summary. --skip-law never skips a test.
 law FilterFlagsSelectWhatTheEvaluatorRuns(pick uint8) {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/ws/pkg") catch {
@@ -1085,7 +1103,102 @@ law FilterFlagsSelectWhatTheEvaluatorRuns(pick uint8) {
 		if strings.Join(okVerdictNames(out), ",") != strings.Join(want[i], ",") {
 			return false
 		}
+		let expectSkip = name == "Gamma" && i > 0
+		if expectSkip {
+			if !strings.Contains(out, "skip law Gamma: --skip-law\n") || !strings.Contains(out, ", 1 skipped)\n") {
+				return false
+			}
+		} else if strings.Contains(out, "skip law ") || strings.Contains(out, " skipped") {
+			return false
+		}
 		i = i + 1
 	}
 	true
+}
+
+// topVerdictLines returns the non-empty, non-indented lines of out (verdicts,
+// skip lines, and summary line).
+func topVerdictLines(out string) []string {
+	let mut lines = []string{}
+	for line in strings.Split(out, "\n") {
+		if line == "" || strings.HasPrefix(line, "\t") {
+			continue
+		}
+		lines = lines.Append(line)
+	}
+	lines
+}
+
+// SkipLawReportsItsSkip: --skip-law NAME prints "skip law NAME: --skip-law"
+// in that law's place among the verdict lines and adds ", 1 skipped" to the
+// summary on both PASS and FAIL; a run without --skip-law prints neither.
+law SkipLawReportsItsSkip(testFail bool, failFirst bool, pick uint8) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let testBody = if testFail { "\tassert 1 == 2\n" } else { "\tassert 1 == 1\n" }
+	let firstBody = if failFirst { "\tx && !x\n" } else { "\tx == x\n" }
+	let secondBody = if failFirst { "\tx == x\n" } else { "\tx && !x\n" }
+	let src = "test Alpha {\n" + testBody + "}\n\nlaw FirstLaw(x bool) {\n" + firstBody + "}\n\nlaw SecondLaw(x bool) {\n" + secondBody + "}\n\nlaw ThirdLaw(x bool) {\n\tx || !x\n}\n"
+	mem.WriteFile("/ws/pkg/p.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let names = []string{"FirstLaw", "SecondLaw", "ThirdLaw"}
+	let skipName = names[int(pick)%names.Len()]
+	let (code, out, errs) = runTestIn(mem, []string{"./pkg", "--fresh", "--skip-law", skipName})
+	let failingLaw = if failFirst { "FirstLaw" } else { "SecondLaw" }
+	let failCount = (if testFail { 1 } else { 0 }) + (if skipName != failingLaw { 1 } else { 0 })
+	let wantCode = if failCount > 0 { 1 } else { 0 }
+	if code != wantCode {
+		return false
+	}
+	let lines = topVerdictLines(out)
+	if lines.Len() != 5 {
+		return false
+	}
+	let alphaPrefix = if testFail { "FAIL Alpha: " } else { "ok Alpha " }
+	if !strings.HasPrefix(lines[0], alphaPrefix) {
+		return false
+	}
+	for idx in 0..names.Len() {
+		let lname = names[idx]
+		let line = lines[1+idx]
+		if lname == skipName {
+			if line != "skip law "+lname+": --skip-law" {
+				return false
+			}
+		} else if lname == failingLaw {
+			if !strings.HasPrefix(line, "FAIL law "+lname+" ") {
+				return false
+			}
+		} else {
+			if !strings.HasPrefix(line, "ok law "+lname+" ") {
+				return false
+			}
+		}
+	}
+	let wantSummary = if failCount > 0 {
+		"FAIL (" + strconv.Itoa(failCount) + " of 3 tests, 1 skipped)"
+	} else {
+		"PASS (3 tests, 1 skipped)"
+	}
+	if lines[4] != wantSummary {
+		return false
+	}
+	if failCount > 0 && !strings.Contains(errs, "error: "+strconv.Itoa(failCount)+" of 3 tests failed") {
+		return false
+	}
+	let (codeFull, outFull, _) = runTestIn(mem, []string{"./pkg", "--fresh"})
+	if codeFull != 1 || strings.Contains(outFull, "skip law ") || strings.Contains(outFull, " skipped") {
+		return false
+	}
+	let fullFail = (if testFail { 1 } else { 0 }) + 1
+	strings.Contains(outFull, "\nFAIL ("+strconv.Itoa(fullFail)+" of 4 tests)\n")
 }

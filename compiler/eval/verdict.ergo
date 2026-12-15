@@ -70,6 +70,14 @@ func DefectStopsRun(r LawVerdict) bool {
 	r.Status == StatusIncomplete || (r.Status == StatusDefect && r.InitFault)
 }
 
+// ownGapExternPrefix is the VM fault reason prefix for an extern function the
+// evaluator has no native for.
+let ownGapExternPrefix = "the evaluator has no native for extern "
+
+// ownGapContextPrefix is the VM fault reason prefix for a `with context`
+// provider call the evaluator does not implement yet.
+let ownGapContextPrefix = "the evaluator does not support with context: "
+
 // OutcomeStopsRun is DefectStopsRun for a plain run's Outcome: a run out of
 // budget, or a defect raised while the package initialized (initFault, from
 // before an obligation's body ran) stops the package's run. A defect in a
@@ -98,22 +106,23 @@ func NonFuncCallDefectReason() string {
 // evaluator has no native for: a limit of the evaluator, not a failure of the
 // tested body.
 func NoNativeExternDefectPrefix() string {
-	"the evaluator has no native for extern "
+	ownGapExternPrefix
 }
 
 // OwnGap reports whether r is a defect of the evaluator itself (a call on a
-// non-function context value, or a call to an extern the evaluator has no
-// native for) in a body that ran, rather than a defect in the tested body.
+// non-function context value, including the prefixed `with context` form, or
+// a call to an extern the evaluator has no native for) in a body that ran,
+// rather than a defect in the tested body.
 func OwnGap(r LawVerdict) bool {
 	let text = if r.Reason != "" { r.Reason } else { r.Message }
-	r.Status == StatusDefect && !DefectStopsRun(r) && (text == NonFuncCallDefectReason() || strings.HasPrefix(text, NoNativeExternDefectPrefix()))
+	r.Status == StatusDefect && !DefectStopsRun(r) && (text == NonFuncCallDefectReason() || strings.HasPrefix(text, NoNativeExternDefectPrefix()) || strings.HasPrefix(text, ownGapContextPrefix))
 }
 
 // OwnGap holds exclusively for non-init body defects carrying one of the two
 // evaluator-gap reasons, never for user body defects, init faults, or
 // non-defect statuses.
 law OwnGapSeparatesEvaluatorLimitsFromBodyDefects(which uint8, initFault bool) {
-	let k = int(which % 9)
+	let k = int(which % 10)
 	let mut status = StatusDefect
 	let mut reason = ""
 	let mut message = ""
@@ -142,6 +151,9 @@ law OwnGapSeparatesEvaluatorLimitsFromBodyDefects(which uint8, initFault bool) {
 	} else if k == 8 {
 		status = StatusIncomplete
 		reason = "run out of budget"
+	} else if k == 9 {
+		reason = ownGapContextPrefix + NonFuncCallDefectReason()
+		expect = true
 	}
 	let r = LawVerdict{
 		Name:            "law OwnGapCase",

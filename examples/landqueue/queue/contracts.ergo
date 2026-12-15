@@ -51,6 +51,8 @@ type Git {
 	IsAncestor(repo string, ancestor string, tip string) Membership,
 	// Fetch fetches remote into repo.
 	Fetch(repo string, remote string) fails GitFailed,
+	// FetchCommit fetches commit and its ancestry from fromRepo into repo.
+	FetchCommit(repo string, fromRepo string, commit string) fails GitFailed,
 	// DiffNames is the files a head changes against base.
 	DiffNames(repo string, base string, head string) []string fails GitFailed,
 	// ShowFile is a file at a commit.

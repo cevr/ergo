@@ -1,0 +1,366 @@
+import compiler/budget
+import exec
+import filepath
+import fs
+import fstest
+import io
+import maps
+import option
+import strconv
+import strings
+
+func budgetHelpText() string {
+		"usage: ergo budget [--config FILE] [--width N] [--memory SIZE] [--ceiling SIZE] [--class crit|lane] [--lane NAME] -- COMMAND [ARGS...]\n" +
+		"       ergo budget [--config FILE] status\n\n" +
+		"Runs COMMAND once the host's budget has --width cores and its memory free\n" +
+		"for it, and gives them back when it ends (internal/budget; the design is\n" +
+		"models/gatebudget). COMMAND runs with GOMAXPROCS set to the width, in its\n" +
+		"own process group, which is killed when COMMAND ends. Where systemd is\n" +
+		"available, the scope enforces memory caps. A COMMAND that runs ergo budget\n" +
+		"again runs in this grant's scope and takes nothing.\n\n" +
+		"Status prints the budget as the last decision left it: each holder and\n" +
+		"waiter with its width, charge and cap, and why the next waiter waits\n" +
+		"(the cores or memory it lacks, the lane share, its passes of the\n" +
+		"budget file's backfill). It changes nothing.\n\n" +
+		"  --config FILE   the host owner's budget file (default: $ERGO_BUDGET);\n" +
+		"                  it names the cores, the memory, the lane share and the\n" +
+		"                  state folder, and is read again at every decision\n" +
+		"  --width N       cores (default 1)\n" +
+		"  --memory SIZE   the memory to reserve, as 4G or 512M (default: the\n" +
+		"                   largest peak of this command, else the file's\n" +
+		"                   default-memory)\n" +
+		"  --ceiling SIZE  a hard memory limit, as 8G or 512M, even without a\n" +
+		"                  recorded peak; does not change the reservation\n" +
+		"  --class C       crit or lane (default lane, or $ERGO_BUDGET_CLASS)\n" +
+		"  --lane NAME     the name in the budget's log (default: $ERGO_BUDGET_LANE,\n" +
+		"                  else the working folder's name)\n\n" +
+		"Exit: COMMAND's exit code; 2 for an invalid invocation; 1 when the budget\n" +
+		"cannot be read.\n"
+}
+
+type budgetOptions {
+	Config     string,
+	WidthRaw   int,
+	MemoryRaw  string,
+	Memory     uint64,
+	CeilingRaw string,
+	CeilingSet bool,
+	Ceiling    uint64,
+	Class      string,
+	Lane       string,
+	Argv       []string,
+	IsStatus   bool,
+	Help       bool,
+}
+
+func mergeBudgetEnv(base Map[string, string], overlay Map[string, string]) Map[string, string] {
+	let mut out = base
+	for k, v in overlay {
+		out = out.Put(k, v)
+	}
+	out
+}
+
+func parseBudgetInt(flagName string, raw string) int fails FlagError {
+	strconv.Atoi(raw) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return FlagError{Code: 2, Message: "ergo budget: invalid integer for " + flagName + ": " + raw}
+	}
+}
+
+func parseBudgetOptions(args []string, env Map[string, string]) budgetOptions fails FlagError {
+	let rawClass = maps.GetOr(env, "ERGO_BUDGET_CLASS", "")
+	let mut opts = budgetOptions{
+		Config:     maps.GetOr(env, "ERGO_BUDGET", ""),
+		WidthRaw:   1,
+		MemoryRaw:  "",
+		Memory:     uint64(0),
+		CeilingRaw: "",
+		CeilingSet: false,
+		Ceiling:    uint64(0),
+		Class:      if rawClass == "" { "lane" } else { rawClass },
+		Lane:       maps.GetOr(env, "ERGO_BUDGET_LANE", ""),
+		Argv:       []string{},
+		IsStatus:   false,
+		Help:       false,
+	}
+	let mut i = 0
+	for i < args.Len() {
+		let arg = args[i]
+		if arg == "--" {
+			opts.Argv = args[i+1 : args.Len()]
+			break
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			opts.Argv = args[i:args.Len()]
+			break
+		}
+		if arg == "--help" || arg == "-h" || arg == "-help" || arg == "--help-all" {
+			opts.Help = true
+			return opts
+		}
+		let valOpt = try consumeFlagValue(args, &i, arg, []string{
+			"-config", "--config",
+			"-width", "--width",
+			"-memory", "--memory",
+			"-ceiling", "--ceiling",
+			"-class", "--class",
+			"-lane", "--lane",
+		})
+		match valOpt {
+		case option.Some[FlagVal] as fv:
+			let name = fv.Value.Name
+			let val = fv.Value.Value
+			if name == "-config" || name == "--config" {
+				opts.Config = val
+			} else if name == "-width" || name == "--width" {
+				opts.WidthRaw = try parseBudgetInt(name, val)
+			} else if name == "-memory" || name == "--memory" {
+				opts.MemoryRaw = val
+			} else if name == "-ceiling" || name == "--ceiling" {
+				opts.CeilingRaw = val
+				opts.CeilingSet = true
+			} else if name == "-class" || name == "--class" {
+				opts.Class = val
+			} else if name == "-lane" || name == "--lane" {
+				opts.Lane = val
+			}
+			continue
+		case option.None:
+		}
+		return FlagError{Code: 2, Message: "ergo budget: unknown option " + arg}
+	}
+	if opts.CeilingSet {
+		let c = budget.ParseSize(opts.CeilingRaw) catch {
+		case budget.ConfigError:
+			return FlagError{Code: 2, Message: "budget: --ceiling: want a positive size such as 8G or 512M"}
+		}
+		if c == uint64(0) {
+			return FlagError{Code: 2, Message: "budget: --ceiling: want a positive size such as 8G or 512M"}
+		}
+		opts.Ceiling = c
+	}
+	if opts.MemoryRaw != "" {
+		let m = budget.ParseSize(opts.MemoryRaw) catch {
+		case budget.ConfigError as e:
+			return FlagError{Code: 2, Message: "budget: --memory: " + e.Message}
+		}
+		opts.Memory = m
+	}
+	if opts.Argv.Len() == 1 && opts.Argv[0] == "status" {
+		if opts.Config == "" {
+			return FlagError{Code: 2, Message: "budget: no budget file: pass --config FILE or set ERGO_BUDGET"}
+		}
+		opts.IsStatus = true
+		return opts
+	}
+	if opts.Argv.Len() == 0 {
+		return FlagError{Code: 2, Message: "budget: no command; usage: ergo budget [options] -- COMMAND [ARGS...]"}
+	}
+	if opts.Config == "" {
+		return FlagError{Code: 2, Message: "budget: no budget file: pass --config FILE or set ERGO_BUDGET"}
+	}
+	if opts.Class != "crit" && opts.Class != "lane" {
+		return FlagError{Code: 2, Message: "budget: --class is crit or lane, not " + opts.Class}
+	}
+	opts
+}
+
+func hasSystemdScopes(env Map[string, string]) bool needs fs.Files {
+	let xdg = maps.GetOr(env, "XDG_RUNTIME_DIR", "")
+	if xdg == "" {
+		return false
+	}
+	let sockOk = (func() bool {
+		let _ = fs.Files.Stat(filepath.Join([]string{xdg, "systemd", "private"})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		true
+	})()
+	if !sockOk {
+		return false
+	}
+	let pathEnv = maps.GetOr(env, "PATH", "")
+	if pathEnv == "" {
+		return false
+	}
+	for dir in strings.Split(pathEnv, ":") {
+		if dir == "" {
+			continue
+		}
+		let info = fs.Files.Stat(filepath.Join([]string{dir, "systemd-run"})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if !info.Dir {
+			return true
+		}
+	}
+	false
+}
+
+func loadAndOpenBudget(path string) budget.Store fails budget.StoreError needs fs.Files | fs.Writes {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound:
+		return budget.StoreError{Message: path + ": no such file or directory"}
+	case fs.Denied:
+		return budget.StoreError{Message: path + ": permission denied"}
+	case fs.Failed as e:
+		return budget.StoreError{Message: path + ": " + e.Reason}
+	}
+	let cfg = budget.ParseConfig(text, path) catch {
+	case budget.ConfigError as e:
+		return budget.StoreError{Message: e.Message}
+	}
+	try budget.Open(cfg)
+}
+
+// RunBudget executes `ergo budget` over compiler/budget: it prints budget
+// status for `status` or takes a grant for COMMAND and runs it in its
+// decided CPU/memory scope, returning COMMAND's exit status (2 on invalid
+// invocation, 1 when the budget cannot be opened or read).
+func RunBudget(args []string, workDir string, environ []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	let env = mergeBudgetEnv(exec.Runner.Env(), envListToMap(environ))
+	let opts = parseBudgetOptions(args, env) catch {
+	case FlagError as fe:
+		io.Stderr.Eprintln(fe.Message)
+		return fe.Code
+	}
+	if opts.Help {
+		io.Stdout.Print(budgetHelpText())
+		return 0
+	}
+	let store = loadAndOpenBudget(opts.Config) catch {
+	case budget.StoreError as e:
+		io.Stderr.Eprintln("ergo budget: " + e.Message)
+		return 1
+	}
+	if opts.IsStatus {
+		let text = budget.Status(store) catch {
+		case budget.StoreError as e:
+			io.Stderr.Eprintln("ergo budget: " + e.Message)
+			return 1
+		}
+		io.Stdout.Print(text)
+		return 0
+	}
+	if opts.WidthRaw < 1 {
+		io.Stderr.Eprintln("ergo budget: budget: width \(opts.WidthRaw) is not in 1 to \(store.Cfg.Cores)")
+		return 1
+	}
+	let scopes = hasSystemdScopes(env)
+	let laneName = if opts.Lane != "" {
+		opts.Lane
+	} else if workDir != "" {
+		filepath.Base(workDir)
+	} else {
+		""
+	}
+	let req = budget.Request{
+		Width:   uint32(opts.WidthRaw),
+		Crit:    opts.Class == "crit",
+		Lane:    laneName,
+		Memory:  opts.Memory,
+		Ceiling: opts.Ceiling,
+		Key:     budget.CommandKey(opts.Argv, workDir),
+	}
+	let code = budget.Run(store, req, opts.Argv, scopes)
+	if code == 1 && !scopes && opts.Ceiling > uint64(0) {
+		io.Stderr.Eprintln("ergo budget: budget: --ceiling requires a systemd user scope")
+	}
+	code
+}
+
+// BudgetRunsTheCommandInTheDecidedScope checks that `ergo budget` routes
+// through DispatchExec, decides the grant's CPUQuota and MemoryMax from the
+// budget config and flags, runs the command inside the systemd-run scope
+// via a scripted exec.Runner, propagates the command's exit status, and
+// releases the grant afterwards.
+law BudgetRunsTheCommandInTheDecidedScope(memMB uint16, width uint8) {
+	let m = uint64(memMB%uint16(1024)) + uint64(1)
+	let w = uint32(width%uint8(8)) + uint32(1)
+	let wantStatus = (int(memMB)+int(width))%240 + 2
+	let memBytes = m * uint64(1048576)
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/etc/ergo") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/etc/ergo/budget.conf", "cores 8\nmemory 8G\ndefault-memory 1G\nshare 4\nbackfill 4\nstate /budget-state\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.MkdirAll("/usr/bin") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/usr/bin/systemd-run", "") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.MkdirAll("/run/user/1000/systemd") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/run/user/1000/systemd/private", "") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let slice = budget.SliceName("/budget-state")
+	let peakScript = "p=$1; shift; \"$@\"; rc=$?; c=\"/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)\"; { cat \"$c/memory.peak\"; awk '$1 == \"oom_kill\" { print $2 }' \"$c/memory.events\"; } > \"$p\" 2>/dev/null; exit $rc"
+	let scopeArgs = []string{
+		"--user",
+		"--scope",
+		"--quiet",
+		"--collect",
+		"--slice=" + slice,
+		"-p", "CPUQuota=" + budget.CPUQuota(w),
+		"-p", "OOMPolicy=continue",
+		"-p", "MemoryMax=" + strconv.FormatUint(memBytes, 10),
+		"-p", "MemorySwapMax=0",
+		"sh", "-c", peakScript, "sh", "/budget-state/peak.e0",
+		"go", "test", "./...",
+	}
+	let mut results = Map[string, exec.Result]{}
+	results[exec.Key(exec.New("systemd-run", scopeArgs))] = exec.Result{Status: wantStatus, Stdout: "", Stderr: ""}
+	let rec = io.NewRecorder()
+	let environ = []string{
+		"PATH=/usr/bin",
+		"XDG_RUNTIME_DIR=/run/user/1000",
+		"ERGO_BUDGET=/etc/ergo/budget.conf",
+	}
+	let code = with context {
+		exec.Runner: exec.Script{Results: results},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+		io.Stdin:    io.NewInput(""),
+	} {
+		DispatchExec(
+			[]string{
+				"budget",
+				"--width", strconv.FormatUint(uint64(w), 10),
+				"--memory", strconv.FormatUint(m, 10) + "M",
+				"--",
+				"go", "test", "./...",
+			},
+			"/ws",
+			environ,
+			MemoryTooling("budget:law"),
+		)
+	}
+	if code != wantStatus {
+		return false
+	}
+	let stateText = mem.ReadFile("/budget-state/state.json") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let decoded = budget.DecodeStateJSON(stateText) catch {
+	case budget.BudgetError:
+		return false
+	}
+	decoded.Holders.Len() == 0 && decoded.Waiters.Len() == 0
+}

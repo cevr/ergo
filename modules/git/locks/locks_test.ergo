@@ -1,10 +1,11 @@
 import core
+import exec
 import explore
 import filepath
-import go os
-import go os/exec
+import fs
 import machines
 import option
+import os
 import strings
 import sync
 import testing
@@ -397,8 +398,13 @@ test CrashAtEveryEdgePreservesInvariant {
 	assert !memRival.LockExists(lockPath)
 }
 
-func hermeticGitEnvSlice() []string needs go.Foreign {
-	let pathVal = os.ExpandEnv("$PATH")
+func hermeticGitEnvSlice(selfHost os.Host) []string {
+	let pathVal = match selfHost.Getenv("PATH") {
+	case option.Some[string] as v:
+		v.Value
+	case option.None:
+		""
+	}
 	let envMap = oracle.HermeticEnv(Map[string, string]{}.Put("PATH", pathVal), int64(1700000000))
 	let mut out = []string{}
 	for k, v in envMap {
@@ -407,33 +413,16 @@ func hermeticGitEnvSlice() []string needs go.Foreign {
 	out
 }
 
-func runHostGit(dir string, args []string, envSlice []string) (bool, string) needs go.Foreign {
+func runHostGit(runner exec.Host, dir string, args []string, envSlice []string) (bool, string) {
 	let fullArgs = []string{"-i"}.Concat(envSlice).Concat([]string{"git", "-C", dir}).Concat(args)
-	let cmdOpt = exec.Command("env", fullArgs)
-	match cmdOpt {
-	case option.None:
-		(false, "")
-	case option.Some[go.Ref[exec.Cmd]] as c:
-		let out = c.Value.Output() catch {
-		case go.Error:
-			return (false, "")
-		}
-		(true, strings.TrimSpace(out.Text()))
+	let res = runner.Run(exec.New("env", fullArgs)) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "")
 	}
-}
-
-func cleanupTempDir(dir string) needs go.Foreign {
-	let parent = filepath.Dir(dir)
-	let r = os.OpenRoot(parent) catch {
-	case go.Error:
-		return
+	if res.Status != 0 {
+		return (false, "")
 	}
-	r.RemoveAll(filepath.Base(dir)) catch {
-	case go.Error:
-	}
-	r.Close() catch {
-	case go.Error:
-	}
+	(true, strings.TrimSpace(res.Stdout))
 }
 
 // RivalLockSuite runs real-disk HostLockOps interop against C Git under the
@@ -453,26 +442,40 @@ type RivalLockSuite {
 	},
 }
 
-type HostRivalLockSuite {} implements RivalLockSuite
+type HostRivalLockSuite {
+	tmpDir   string,
+	files    fs.Host,
+	selfHost os.Host,
+	runner   exec.Host,
+} implements RivalLockSuite
 
-func RunInterop(_ HostRivalLockSuite) bool needs go.Foreign {
-	let tmpDir = os.MkdirTemp("", "ergo-git-locks-rival-") catch {
-	case go.Error:
+let onHostRivalLock = context needs os.TestAmbient | go.Foreign {
+	RivalLockSuite: HostRivalLockSuite{
+		tmpDir:   filepath.Join([]string{os.TestFolder(), "law-disk-rival"}),
+		files:    fs.NewTestHost(),
+		selfHost: os.NewTestHost(),
+		runner:   exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
+	},
+}
+
+func RunInterop(h HostRivalLockSuite) bool needs go.Foreign {
+	let tmpDir = h.tmpDir
+	fs.MkdirAll(h.files, tmpDir) catch {
+	case fs.Denied | fs.Failed:
 		return false
 	}
-	let envSlice = hermeticGitEnvSlice()
-	let (ok0, _) = runHostGit(tmpDir, []string{"init", "-q", "--template=", "--object-format=sha1", "-b", "main", "."}, envSlice)
+	let envSlice = hermeticGitEnvSlice(h.selfHost)
+	let runner = h.runner
+	let (ok0, _) = runHostGit(runner, tmpDir, []string{"init", "-q", "--template=", "--object-format=sha1", "-b", "main", "."}, envSlice)
 	if !ok0 {
-		cleanupTempDir(tmpDir)
 		return false
 	}
-	let (ok1, _) = runHostGit(tmpDir, []string{"commit", "-q", "--allow-empty", "-m", "first"}, envSlice)
-	let (ok2, oid1) = runHostGit(tmpDir, []string{"rev-parse", "--verify", "refs/heads/main"}, envSlice)
-	let (ok3, _) = runHostGit(tmpDir, []string{"commit", "-q", "--allow-empty", "-m", "second"}, envSlice)
-	let (ok4, oid2) = runHostGit(tmpDir, []string{"rev-parse", "--verify", "refs/heads/main"}, envSlice)
-	let (ok5, _) = runHostGit(tmpDir, []string{"update-ref", "refs/heads/main", oid1}, envSlice)
+	let (ok1, _) = runHostGit(runner, tmpDir, []string{"commit", "-q", "--allow-empty", "-m", "first"}, envSlice)
+	let (ok2, oid1) = runHostGit(runner, tmpDir, []string{"rev-parse", "--verify", "refs/heads/main"}, envSlice)
+	let (ok3, _) = runHostGit(runner, tmpDir, []string{"commit", "-q", "--allow-empty", "-m", "second"}, envSlice)
+	let (ok4, oid2) = runHostGit(runner, tmpDir, []string{"rev-parse", "--verify", "refs/heads/main"}, envSlice)
+	let (ok5, _) = runHostGit(runner, tmpDir, []string{"update-ref", "refs/heads/main", oid1}, envSlice)
 	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || oid1 == oid2 {
-		cleanupTempDir(tmpDir)
 		return false
 	}
 
@@ -480,7 +483,6 @@ func RunInterop(_ HostRivalLockSuite) bool needs go.Foreign {
 	let refLockPath = LockPathOf(refPath)
 	let host = OpenHostLockOps(tmpDir) catch {
 	case PathInvalid:
-		cleanupTempDir(tmpDir)
 		return false
 	}
 
@@ -503,7 +505,7 @@ func RunInterop(_ HostRivalLockSuite) bool needs go.Foreign {
 		if !secondFailed || !host.LockExists(refLockPath) {
 			return false
 		}
-		let (rivalOk, _) = runHostGit(tmpDir, []string{"update-ref", "refs/heads/main", oid2}, envSlice)
+		let (rivalOk, _) = runHostGit(runner, tmpDir, []string{"update-ref", "refs/heads/main", oid2}, envSlice)
 		if rivalOk || !host.LockExists(refLockPath) {
 			return false
 		}
@@ -518,13 +520,11 @@ func RunInterop(_ HostRivalLockSuite) bool needs go.Foreign {
 		!host.LockExists(refLockPath)
 	}
 	if !step1Ok {
-		cleanupTempDir(tmpDir)
 		return false
 	}
 
-	let (ok6, afterCommit) = runHostGit(tmpDir, []string{"rev-parse", "--verify", "refs/heads/main"}, envSlice)
+	let (ok6, afterCommit) = runHostGit(runner, tmpDir, []string{"rev-parse", "--verify", "refs/heads/main"}, envSlice)
 	if !ok6 || afterCommit != oid2 {
-		cleanupTempDir(tmpDir)
 		return false
 	}
 
@@ -540,7 +540,6 @@ func RunInterop(_ HostRivalLockSuite) bool needs go.Foreign {
 		doomed.Abort()
 		!host.LockExists(refLockPath)
 	}
-	let (ok7, afterAbort) = runHostGit(tmpDir, []string{"rev-parse", "--verify", "refs/heads/main"}, envSlice)
-	cleanupTempDir(tmpDir)
+	let (ok7, afterAbort) = runHostGit(runner, tmpDir, []string{"rev-parse", "--verify", "refs/heads/main"}, envSlice)
 	step2Ok && ok7 && afterAbort == oid2
 }

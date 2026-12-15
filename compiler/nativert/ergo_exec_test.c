@@ -23,13 +23,138 @@
      await PATH                reads the fifo PATH to its end: R 1
      write TEXT, closein       I kind errno name reason
    Texts print as LEN:BYTES. Every handle is dropped at the end. */
+#include <errno.h>
+#include <fcntl.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "ergo_rt.h"
+
+extern int64_t ergo_exec_pty_open(int64_t *master_fd, char *slave_path, int64_t slave_cap);
+extern int64_t ergo_exec_pty_size(int64_t fd, int64_t *rows, int64_t *cols, int64_t *xpixels, int64_t *ypixels);
+extern int64_t ergo_exec_pty_resize(int64_t fd, int64_t rows, int64_t cols, int64_t xpixels, int64_t ypixels);
+extern int64_t ergo_exec_fd_read(int64_t fd, uint8_t *buf, int64_t cap, int64_t *nread);
+extern int64_t ergo_exec_fd_write(int64_t fd, const uint8_t *buf, int64_t len, int64_t *nwritten);
+extern int64_t ergo_exec_fd_dup(int64_t fd, int64_t *new_fd);
+extern int64_t ergo_exec_fd_close(int64_t fd);
+
+#define LAW(name, cond)                                                                 \
+    do {                                                                                \
+        if (!(cond)) {                                                                  \
+            fprintf(stderr, "ergo_exec_test: LAW %s failed (line %d)\n", name, __LINE__); \
+            failures++;                                                                 \
+        }                                                                               \
+    } while (0)
+
+static int read_exact_fd(int64_t fd, uint8_t *buf, int64_t want) {
+    int64_t got = 0;
+    while (got < want) {
+        int64_t nr = 0;
+        int64_t err = ergo_exec_fd_read(fd, buf + got, want - got, &nr);
+        if (err != 0 || nr <= 0) {
+            return -1;
+        }
+        got += nr;
+    }
+    return 0;
+}
+
+static int test_pty_laws(void) {
+    int failures = 0;
+    int64_t master = -1;
+    char slave_path[128];
+    char tiny[4];
+
+    LAW("PtyOpenRejectsSmallBuffer", ergo_exec_pty_open(&master, tiny, (int64_t)sizeof tiny) == ERANGE && master == -1);
+    LAW("PtyOpenRejectsNullArgs", ergo_exec_pty_open(NULL, slave_path, (int64_t)sizeof slave_path) == EINVAL);
+
+    int64_t err = ergo_exec_pty_open(&master, slave_path, (int64_t)sizeof slave_path);
+    LAW("PtyOpenGivesMasterAndDevPtsPath", err == 0 && master >= 0 && strncmp(slave_path, "/dev/pts/", 9) == 0);
+    if (err != 0 || master < 0) {
+        return 1;
+    }
+
+    int mflags = fcntl((int)master, F_GETFD);
+    LAW("PtyOpenSetsCloexecOnMaster", mflags >= 0 && (mflags & FD_CLOEXEC) != 0);
+
+    LAW("PtyResizeRejectsOutOfBounds",
+        ergo_exec_pty_resize(master, 0, 80, 0, 0) == EINVAL &&
+        ergo_exec_pty_resize(master, 24, 0, 0, 0) == EINVAL &&
+        ergo_exec_pty_resize(master, 24, 65536, 0, 0) == EINVAL &&
+        ergo_exec_pty_resize(master, 24, 80, -1, 0) == EINVAL);
+
+    err = ergo_exec_pty_resize(master, 43, 132, 1056, 688);
+    LAW("PtyResizeAcceptsNonSquareDimensions", err == 0);
+
+    int64_t rows = 0, cols = 0, xp = 0, yp = 0;
+    err = ergo_exec_pty_size(master, &rows, &cols, &xp, &yp);
+    LAW("PtySizeMatchesResizedRowsColsAndPixels",
+        err == 0 && rows == 43 && cols == 132 && xp == 1056 && yp == 688);
+
+    int64_t slave = (int64_t)open(slave_path, O_RDWR | O_NOCTTY);
+    LAW("PtySlavePathOpens", slave >= 0);
+    if (slave < 0) {
+        (void)ergo_exec_fd_close(master);
+        return 1;
+    }
+
+    int64_t srows = 0, scols = 0, sxp = 0, syp = 0;
+    err = ergo_exec_pty_size(slave, &srows, &scols, &sxp, &syp);
+    LAW("PtySlaveObservesResizedWinsize",
+        err == 0 && srows == 43 && scols == 132 && sxp == 1056 && syp == 688);
+
+    static const uint8_t msg[] = "pty-echo";
+    int64_t nw = 0;
+    err = ergo_exec_fd_write(slave, msg, (int64_t)(sizeof msg - 1), &nw);
+    LAW("PtySlaveWriteSucceeds", err == 0 && nw == (int64_t)(sizeof msg - 1));
+
+    uint8_t rbuf[32];
+    LAW("PtyMasterReadsEchoedSlaveBytes",
+        read_exact_fd(master, rbuf, (int64_t)(sizeof msg - 1)) == 0 &&
+        memcmp(rbuf, msg, sizeof msg - 1) == 0);
+
+    int64_t dup_fd = -1;
+    err = ergo_exec_fd_dup(master, &dup_fd);
+    LAW("FdDupDuplicatesWithValidDescriptor", err == 0 && dup_fd >= 0 && dup_fd != master);
+    int dflags = dup_fd >= 0 ? fcntl((int)dup_fd, F_GETFD) : -1;
+    LAW("FdDupSetsCloexecFlag", dflags >= 0 && (dflags & FD_CLOEXEC) != 0);
+
+    err = ergo_exec_fd_close(master);
+    LAW("FdCloseSucceedsOnOpenMaster", err == 0);
+
+    int64_t bad_nr = 0, bad_nw = 0, bad_dup = -1;
+    LAW("ClosedMasterReturnsEbadf",
+        ergo_exec_fd_close(master) == EBADF &&
+        ergo_exec_pty_size(master, &rows, &cols, &xp, &yp) == EBADF &&
+        ergo_exec_pty_resize(master, 24, 80, 0, 0) == EBADF &&
+        ergo_exec_fd_read(master, rbuf, 1, &bad_nr) == EBADF &&
+        ergo_exec_fd_write(master, msg, 1, &bad_nw) == EBADF &&
+        ergo_exec_fd_dup(master, &bad_dup) == EBADF);
+
+    static const uint8_t msg2[] = "via-dup";
+    nw = 0;
+    err = ergo_exec_fd_write(slave, msg2, (int64_t)(sizeof msg2 - 1), &nw);
+    LAW("PtyDupSurvivesOriginalClose",
+        err == 0 && nw == (int64_t)(sizeof msg2 - 1) &&
+        read_exact_fd(dup_fd, rbuf, (int64_t)(sizeof msg2 - 1)) == 0 &&
+        memcmp(rbuf, msg2, sizeof msg2 - 1) == 0);
+
+    LAW("FdCloseSucceedsOnSlaveAndDup",
+        ergo_exec_fd_close(slave) == 0 &&
+        ergo_exec_fd_close(dup_fd) == 0);
+
+    LAW("ClosedDupAndSlaveReturnEbadf",
+        ergo_exec_fd_read(dup_fd, rbuf, 1, &bad_nr) == EBADF &&
+        ergo_exec_fd_close(dup_fd) == EBADF &&
+        ergo_exec_pty_size(dup_fd, &rows, &cols, &xp, &yp) == EBADF &&
+        ergo_exec_fd_close(slave) == EBADF);
+
+    return failures != 0 ? 1 : 0;
+}
 
 static int hexval(int c) {
     if (c >= '0' && c <= '9') {
@@ -218,5 +343,5 @@ int main(void) {
     for (int64_t i = nheld - 1; i >= 0; i--) {
         ergo_rc_drop(held[i], ergo_exec_running_drop_payload);
     }
-    return 0;
+    return test_pty_laws();
 }
