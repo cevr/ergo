@@ -392,6 +392,18 @@
       ]
     },
 {
+      "name": "http-fetch-remote-skips-loopback-check-on-redirect",
+      "origin": "wf10 STD-HTTP-FETCH-REMOTE-HAS-AN-ERGO-ROW",
+      "file": "std/http/fetchremotenative.ergo",
+      "decl": "fetchRemoteVia",
+      "from": "\t\tif loopback && !fetchLiteralLoopback(url.Hostname(u)) {\n",
+      "to": "\t\tif loopback && followed == 0 && !fetchLiteralLoopback(url.Hostname(u)) {\n",
+      "rule": "A loopback-confined fetch checks the literal-loopback confinement on every hop, the initial URL and every redirect target: a redirect off loopback is Denied, never dialed.",
+      "killers": [
+        "std/http:law:FetchRemotePolicyAndRedirectsAgreeWithGo"
+      ]
+    },
+{
       "name": "http-fetch-local-into-calls-put-on-redirect-body",
       "origin": "ember STD-HTTP-FETCH-LOCAL-INTO-HAS-AN-ERGO-ROW",
       "file": "std/http/fetchlocalintonative.ergo",
