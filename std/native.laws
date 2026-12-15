@@ -490,3 +490,12 @@ github.com/cevr/ergo/runtime/v1.HookAt	testing.PointRunsWhatWasArmedOnceInOrder
 github.com/cevr/ergo/runtime/v1.HookPoint	testing.PointRunsWhatWasArmedOnceInOrder
 github.com/cevr/ergo/runtime/v1/digest.HotpKeyState	totp.HotpAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.HotpNumber	totp.HotpAgreesWithGo
+github.com/cevr/ergo/runtime/v1/sql.SQLPool	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLOpen	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLExec	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLQuery	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLBegin	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLTxExec	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLTxQuery	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLCommit	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLRollback	sql.HostRowsAgreeWithGoOnAScriptedEngine
