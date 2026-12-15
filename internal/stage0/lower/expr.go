@@ -1253,6 +1253,16 @@ func (fc *funcCtx) writesNothing(x syntax.Expr) bool {
 	return ok
 }
 
+// sliceCutLen reports whether x, a cut s[lo:hi] of a slice, is lowered
+// with len(s) as its full-slice cap so Go checks hi <= len(s), never
+// against spare capacity (docs/spec/types.md, Bindings: Slice bounds). An
+// array cut already has cap == len; a string cut has no spare capacity;
+// and a three-index cut keeps Go's rule.
+func (fc *funcCtx) sliceCutLen(x *syntax.SliceExpr) bool {
+	_, slice := underEqual(fc.typeOf(x.X)).(*check.Slice)
+	return slice && !x.Slice3
+}
+
 // sliceExpr lowers xs[a:b] and xs[a:b:c].
 func (fc *funcCtx) sliceExpr(x *syntax.SliceExpr) string {
 	proved := fc.provedSlice(x) // bounds.go
@@ -1302,11 +1312,30 @@ func (fc *funcCtx) sliceExpr(x *syntax.SliceExpr) string {
 		return s
 	}
 	low, high := part(x.Low), part(x.High)
-	if _, isArray := underEqual(fc.typeOf(x.X)).(*check.Array); isArray && !fc.isPlace(x.X) {
-		// Go slices only an addressable array (types.md, Arrays 4). The
-		// value rule copies the slice where a write could be seen through
-		// another binding, as it copies a slice of a slice.
-		parts[0] = fc.spill(parts[0])
+	switch underEqual(fc.typeOf(x.X)).(type) {
+	case *check.Array:
+		if !fc.isPlace(x.X) {
+			// Go slices only an addressable array (types.md, Arrays 4). The
+			// value rule copies the slice where a write could be seen through
+			// another binding, as it copies a slice of a slice.
+			parts[0] = fc.spill(parts[0])
+		}
+	case *check.Slice:
+		if fc.sliceCutLen(x) {
+			// Go's cut checks hi against cap, but Ergo's against len
+			// (types.md, Bindings: Slice bounds): use the three-index form
+			// with len(s) as cap, so a cut into spare capacity is a defect.
+			// A subject that is no simple Go path is bound first, so the
+			// subject and its length are each evaluated once.
+			if !isGoPath(parts[0]) {
+				parts[0] = fc.spill(parts[0])
+			}
+			length := "len(" + parts[0] + ")"
+			if x.High == nil {
+				high = length
+			}
+			return parts[0] + "[" + low + ":" + high + ":" + length + "]"
+		}
 	}
 	if x.Slice3 {
 		return parts[0] + "[" + low + ":" + high + ":" + part(x.Max) + "]"
