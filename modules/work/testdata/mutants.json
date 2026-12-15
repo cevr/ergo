@@ -99,13 +99,8 @@
       "from": "\t\tcase CloneFailed as e:\n\t\t\tfailed = failed.Append(DiscardFailure{Name: w.Name, Path: w.Path, Cause: e})\n\t\t\treleaseCreating(t, w)\n\t\t\tcontinue",
       "to": "\t\tcase CloneFailed as e:\n\t\t\tfailed = failed.Append(DiscardFailure{Name: w.Name, Path: w.Path, Cause: e})\n\t\t\treleaseCreating(t, w)\n\t\t\tbreak",
       "rule": "GcKeepsGoingAfterFailures needs both failed records reported, and the healthy tail record and tree purged.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:GcKeepsGoingAfterFailures"
       ]
     },
     {
@@ -195,13 +190,8 @@
       "from": "\tif o.Dry {",
       "to": "\tif o.Dry && false {",
       "rule": "GcPreviewDoesNotDiscard requires a populated preview with the tree and registry still intact.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:GcPreviewDoesNotDiscard"
       ]
     },
     {
@@ -307,14 +297,8 @@
       "from": "\t\t\tif !kept {\n",
       "to": "\t\t\tif !kept && false {\n",
       "rule": "rm refuses a workspace whose work is not in its parent unless -abandon: memory's ToolAgreesWithTheReference (an edit, then rm), the rm-dirty case.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work",
-        "examples:work"
+        "modules/work/memory:law:ToolAgreesWithTheReference"
       ]
     },
     {
@@ -340,13 +324,8 @@
       "from": "\t\t\tif taken && !t.copier.Has(TombOf(t.home, w.Id)) {\n",
       "to": "\t\t\tif taken && t.copier.Has(TombOf(t.home, w.Id)) {\n",
       "rule": "A crash between the reservation and the clone leaves Creating, and gc removes its record and its tree once its maker is gone: memory's ToolAgreesWithTheReference (CrashOp, GcOp), StoppedWriterIsFinished.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoDeleteUnderTheLock"
       ]
     },
     {
@@ -4217,13 +4196,8 @@
       "from": "func DiscardOf(t Tool, w Workspace) fails Missing | CloneFailed {\n\tif !t.copier.Has(w.Path) {",
       "to": "func DiscardOf(t Tool, w Workspace) fails Missing | CloneFailed {\n\tif !t.copier.Has(w.Path + \"/.git\") {",
       "rule": "A gc stopped inside its deletes deletes the rest of a part-deleted folder next time, before it buries the record (SchedulesKeepTheInvariants' cut in the discards).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SchedulesKeepTheInvariants"
       ]
     },
     {
