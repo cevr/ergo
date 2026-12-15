@@ -624,6 +624,22 @@
       "killers": [
         "examples:gent"
       ]
+    },
+    {
+      "name": "gent-chat-began-always-overwrites-since",
+      "origin": "wf10/gent-stdx",
+      "file": "examples/gent/cmd/gent/chat.ergo",
+      "from": "let since = if working(st) && !working(v.State) { now } else { v.Since }",
+      "to": "let since = if working(st) { now } else { v.Since }",
+      "rule": "Began resets the work's start only when entering work from rest (law BeganResetsSinceOnlyWhenEnteringWork).",
+      "anchor": {
+        "tests": [
+          "examples:gent"
+        ]
+      },
+      "killers": [
+        "examples:gent"
+      ]
     }
   ]
 }
