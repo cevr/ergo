@@ -334,3 +334,73 @@ func (g *effectGen) step(depth int) {
 		}
 	}
 }
+
+// TestWithAcquisitionMasksTaskStop: a stop arriving while a with's resource
+// provider is being constructed still completes the constructor, registers
+// the built provider, and runs its Close exactly once before the stop leaves
+// the with, without entering the block (resources.md R7, R8; runtime.md I2).
+// The parent pops the value the constructor's first Push waits to deliver,
+// then Stop lands while the constructor's ready Pop is its next interruption
+// point; the assertion holds the stop is masked there. Mutant only it kills
+// (testdata/mutants.json): eval-with-acquire-unmasked. An Ergo test cannot
+// pin this: Ergo runs the lowered runtime's masked Scope.WithAcquire
+// (rt.AcquireInto), while this is the check-time evaluator's own step, which
+// only Run in internal/stage0/eval reaches.
+func TestWithAcquisitionMasksTaskStop(t *testing.T) {
+	pkg := checked(t, `import queue
+import sync
+import task
+
+let journal = sync.NewRef[[]string]([]string{})
+
+func say(s string) { journal.Update(func(xs []string) []string { xs.Append(s) }) }
+
+type Cap { Use() }
+
+type Res { name string } implements Cap, Closer
+
+func Use(r Res) { say("use") }
+func Close(r Res) { say("close") }
+
+func makeRes(sig queue.Queue[int], ready queue.Queue[int]) Res {
+	sig.Push(1) catch {
+	case queue.Closed:
+		return Res{name: "closed"}
+	}
+	let _ = ready.Pop() catch {
+	case queue.Closed:
+		return Res{name: "closed"}
+	}
+	say("construct")
+	Res{name: "ok"}
+}
+
+test Masks {
+	journal.Set([]string{})
+	let sig = queue.New[int](0)
+	let ready = queue.New[int](1)
+	try ready.Push(1)
+	let kid = task.Go() {
+		with context { Cap: makeRes(sig, ready) } {
+			say("body")
+			Cap.Use()
+		}
+	}
+	let _ = try sig.Pop()
+	kid.Stop()
+	assert journal.Get() == []string{"construct", "close"}
+}
+`)
+	rep, err := Run(pkg, DefaultBudget())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Results) != 1 {
+		t.Fatalf("the evaluator ran %d obligations, not the probe's 1: %+v", len(rep.Results), rep.Results)
+	}
+	for _, r := range rep.Results {
+		if r.Status != Passed {
+			t.Errorf("%s: %s (%s at %s:%d)", r.Name, r.Status, r.Reason, r.Site.File, r.Site.Line)
+		}
+	}
+}
