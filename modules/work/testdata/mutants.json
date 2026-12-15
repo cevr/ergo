@@ -1219,13 +1219,8 @@
       "from": "\tlet (by, _) = cloned(t, m.Parent, staging, m.Copy, false) catch {",
       "to": "\ttry hold(t)\n\tlet (by, _) = cloned(t, m.Parent, staging, m.Copy, false) catch {",
       "rule": "No clone runs under the registry's lock: NoCopyUnderTheLock.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoCopyUnderTheLock"
       ]
     },
     {
@@ -1235,13 +1230,8 @@
       "from": "\tif token == \"\" {\n\t\treturn option.None",
       "to": "\tif true {\n\t\treturn option.None",
       "rule": "A new with the token of an earlier one answers that workspace and makes no second record: ReservingWithATokenTwiceIsOnce.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ReservingWithATokenTwiceIsOnce"
       ]
     },
     {
@@ -1374,13 +1364,8 @@
       "from": "\t\tmatch try cloneable(t, p.Value) {\n\t\tcase option.Some[Workspace] as w:\n\t\t\tif w.Value.Path != m.Parent || w.Value.Id != m.ParentId {\n\t\t\t\treturn NoWorkspace{Name: p.Value}\n\t\t\t}\n\t\tcase option.None:\n\t\t\treturn NoWorkspace{Name: p.Value}\n\t\t}\n",
       "to": "\t\tlet _ = p.Value\n",
       "rule": "Claim reads the -on parent again under the lock: a new whose parent an rm took after Look claims nothing (rift#56): ClaimReadsTheParentAgain, SchedulesKeepTheInvariants (the claim's parent is live).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ClaimReadsTheParentAgain"
       ]
     },
     {
@@ -1390,13 +1375,8 @@
       "from": "if w.Value.Path != m.Parent || w.Value.Id != m.ParentId {",
       "to": "if w.Value.Path != m.Parent {",
       "rule": "Claim checks the parent's id, so a parent replaced at the same folder after Look is not the one claimed: ClaimReadsTheParentAgain (replaced).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ClaimReadsTheParentAgain"
       ]
     },
     {
@@ -1406,13 +1386,8 @@
       "from": "\t\t\tif try cloneable(t, on.Value) == option.None {\n\t\t\t\treturn NoWorkspace{Name: on.Value}\n\t\t\t}\n",
       "to": "\t\t\tlet _ = on.Value\n",
       "rule": "A new -on whose parent an rm took while it read the parent's branch answers NoWorkspace, not Git's failure: SchedulesKeepTheInvariants (no Begin answers VcsFailed).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SchedulesKeepTheInvariants"
       ]
     },
     {
