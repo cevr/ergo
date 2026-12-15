@@ -102,12 +102,22 @@ var darwinAbsent = map[string]string{
 // is stored), and the host units' Linux files hold no darwin body.
 // ergo_fs.c stays itself: it compiles under __APPLE__ over
 // ergo_sys_fs_darwin.c.
-var darwinArms = map[string]string{
-	"io_linux_uring.c": "io_darwin_kqueue.c",
-	"ergo_sys_fs.c":    "ergo_sys_fs_darwin.c",
-	"ergo_os.c":        "ergo_os_darwin.c",
-	"ergo_exec.c":      "ergo_exec_darwin.c",
-	"ergo_net.c":       "ergo_net_darwin.c",
+var darwinArms = []struct{ linux, darwin string }{
+	{"io_linux_uring.c", "io_darwin_kqueue.c"},
+	{"ergo_sys_fs.c", "ergo_sys_fs_darwin.c"},
+	{"ergo_os.c", "ergo_os_darwin.c"},
+	{"ergo_exec.c", "ergo_exec_darwin.c"},
+	{"ergo_net.c", "ergo_net_darwin.c"},
+}
+
+// darwinArmOf is the darwin arm that takes unit name's place, if any.
+func darwinArmOf(name string) (string, bool) {
+	for _, a := range darwinArms {
+		if a.linux == name {
+			return a.darwin, true
+		}
+	}
+	return "", false
 }
 
 // darwinUnitList is the darwin/arm64 table's declared unit list:
@@ -119,7 +129,7 @@ func darwinUnitList(freestanding []string) []string {
 		if _, absent := darwinAbsent[name]; absent {
 			continue
 		}
-		if arm, ok := darwinArms[name]; ok {
+		if arm, ok := darwinArmOf(name); ok {
 			out = append(out, arm)
 			continue
 		}
