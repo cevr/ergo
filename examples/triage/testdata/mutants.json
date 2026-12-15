@@ -80,6 +80,17 @@
       "killers": [
         "examples:triage"
       ]
+    },
+    {
+      "name": "triage-entry-parse-accepts-three-fields",
+      "origin": "wf10 W1215S",
+      "file": "examples/triage/entry/entry.ergo",
+      "from": "\tif fields.Len() != 2 {",
+      "to": "\tif fields.Len() < 2 {",
+      "rule": "Parse refuses a line of more than two fields, a known severity first, as Bad (law ParseReadsASeverityAndAHostAndRefusesAnyOtherShape).",
+      "killers": [
+        "examples/triage/entry:law:ParseReadsASeverityAndAHostAndRefusesAnyOtherShape"
+      ]
     }
   ]
 }
