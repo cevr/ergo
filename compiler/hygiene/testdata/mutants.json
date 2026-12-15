@@ -826,6 +826,30 @@
       ]
     },
     {
+      "name": "hygiene-verify-partial-gotest-counted",
+      "origin": "wf10 HYGIENE-VERIFY-STEPS-AND-EXCLUSIONS-HAVE-ERGO-TWIN",
+      "file": "compiler/hygiene/verify_steps.ergo",
+      "decl": "verifyStepTargets",
+      "from": "\tif fields.Len() >= 3 && fields[0] == \"go\" && fields[1] == \"test\" && !verifyPartialGoTest(slices.Slice(fields, 2, fields.Len())) {",
+      "to": "\tif fields.Len() >= 3 && fields[0] == \"go\" && fields[1] == \"test\" {",
+      "rule": "A partial go test (-short/-run/-skip) claims no whole-package targets: counting it as coverage lets a single-test run stand in for the package.",
+      "killers": [
+        "compiler/hygiene:law:VerifyStepsAndExclusionsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-verify-red-nativert-exclusion-accepted",
+      "origin": "wf10 HYGIENE-VERIFY-STEPS-AND-EXCLUSIONS-HAVE-ERGO-TWIN",
+      "file": "compiler/hygiene/verify_steps.ergo",
+      "decl": "NativertTargetFindings",
+      "from": "\t\t\tif verifyRedOrFrozenReason(e.Reason) {",
+      "to": "\t\t\tif false && verifyRedOrFrozenReason(e.Reason) {",
+      "rule": "A red or frozen compiler/nativert exclusion is a finding, not a skip: accepting it lets a red nativert target go unwired outside a step's red.",
+      "killers": [
+        "compiler/hygiene:law:VerifyStepsAndExclusionsLaw"
+      ]
+    },
+    {
       "name": "hygiene-answer-stores-unlisted-accepted",
       "origin": "wf10 HYGIENE-ANSWER-STORES-HAS-ERGO-TWIN",
       "file": "compiler/hygiene/answer_stores.ergo",
