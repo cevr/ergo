@@ -2043,13 +2043,8 @@
       "from": "\tif !KeysUnique(before) {",
       "to": "\tif false {",
       "rule": "plugin-test refuses two units of one key by law KeysAreUnique (memory's PluginTestRefusesEachFault).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:PluginTestRefusesEachFault"
       ]
     },
     {
@@ -2059,13 +2054,8 @@
       "from": "\t\tif !StaysInItsUnit(before, u.Units, inside) {",
       "to": "\t\tif !StaysInItsUnit(before, u.Units, inside) && false {",
       "rule": "plugin-test refuses a key that moves with an edit before its unit by law EditStaysInItsUnit (memory's PluginTestRefusesEachFault).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:PluginTestRefusesEachFault"
       ]
     },
     {
@@ -2075,13 +2065,8 @@
       "from": "\t\tlet a = answers[i]\n",
       "to": "\t\tlet a = answers[i*0]\n",
       "rule": "plugin-test checks the layer that writes the files as they are by law EmptyLayerIsTheBase (memory's PluginTestRefusesEachFault).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:PluginTestRefusesEachFault"
       ]
     },
     {
