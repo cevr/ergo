@@ -658,6 +658,18 @@
       ]
     },
     {
+      "name": "hygiene-ledger-rules-duplicate-match-accepted",
+      "origin": "wf10 HYGIENE-LEDGER-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/ledger_rules.ergo",
+      "decl": "ledgerLocateError",
+      "from": "\t\tif c != 1 {\n\t\t\treturn \"its from occurs \\(c) times in \\(file)\"\n\t\t}",
+      "to": "\t\tif c == 0 {\n\t\t\treturn \"its from occurs \\(c) times in \\(file)\"\n\t\t}",
+      "rule": "A mutant row's from must occur exactly once in its target file: accepting >= 2 occurrences breaks unique edit anchoring.",
+      "killers": [
+        "compiler/hygiene:law:LedgerEditsApplyOnceLaw"
+      ]
+    },
+    {
       "name": "hygiene-go-left-shards-judged-apart",
       "origin": "wf10 GO-LEFT-SHARD-READER-P1",
       "file": "compiler/hygiene/go_left_shards.ergo",
