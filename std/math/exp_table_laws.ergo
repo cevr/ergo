@@ -1,0 +1,223 @@
+// The exp table's 256-bit fixed-point arithmetic and the law that
+// holds expScale and expTail exact (std/math/elementary_tables.ergo):
+// expScale[k] + (k<<45) bits is the float64 nearest 2^(k/128), and
+// expTail[k] is 2^(k/128)/scale_k - 1 rounded to float64. A value is
+// held as four little-endian uint64 limbs in Q4.252: limbs / 2^252.
+
+import bits
+import go math
+
+// expOne is 1 in Q4.252.
+let expOne = [4]uint64{0x0000000000000000, 0x0000000000000000, 0x0000000000000000, 0x1000000000000000}
+
+// expHalfUlp is 2^-53 in Q4.252: half an ulp of a float in [1, 2).
+let expHalfUlp = [4]uint64{0x0000000000000000, 0x0000000000000000, 0x0000000000000000, 0x0000000000000080}
+
+// expLn2Over128 is ln2/128 in Q4.252, rounded to nearest.
+let expLn2Over128 = [4]uint64{0xc5b141a2eb71755f, 0xd5e81e6864ce5316, 0x35793c7673007e5e, 0x00162e42fefa39ef}
+
+// expIsZero reports whether a is zero.
+func expIsZero(a [4]uint64) bool {
+	a[0] == uint64(0) && a[1] == uint64(0) && a[2] == uint64(0) && a[3] == uint64(0)
+}
+
+// expAdd is a + b modulo 2^256.
+func expAdd(a [4]uint64, b [4]uint64) [4]uint64 {
+	let mut out = [4]uint64{uint64(0), uint64(0), uint64(0), uint64(0)}
+	let mut carry = uint64(0)
+	for i in 0..4 {
+		let (s, c) = bits.Add64(a[i], b[i], carry)
+		out[i] = s
+		carry = c
+	}
+	out
+}
+
+// expSub is a - b for a at least b.
+func expSub(a [4]uint64, b [4]uint64) [4]uint64 {
+	let mut out = [4]uint64{uint64(0), uint64(0), uint64(0), uint64(0)}
+	let mut borrow = uint64(0)
+	for i in 0..4 {
+		let (s, br) = bits.Sub64(a[i], b[i], borrow)
+		out[i] = s
+		borrow = br
+	}
+	out
+}
+
+// expCmp is -1, 0 or 1 as a is below, equal to or above b.
+func expCmp(a [4]uint64, b [4]uint64) int {
+	let mut r = 0
+	for j in 0..4 {
+		let i = 3 - j
+		if r == 0 && a[i] != b[i] {
+			r = if a[i] < b[i] { -1 } else { 1 }
+		}
+	}
+	r
+}
+
+// expAbsDiff is |a - b|.
+func expAbsDiff(a [4]uint64, b [4]uint64) [4]uint64 {
+	if expCmp(a, b) < 0 {
+		return expSub(b, a)
+	}
+	expSub(a, b)
+}
+
+// expMulSmall is a·m, m small enough that the product fits 256 bits.
+func expMulSmall(a [4]uint64, m uint64) [4]uint64 {
+	let mut out = [4]uint64{uint64(0), uint64(0), uint64(0), uint64(0)}
+	let mut carry = uint64(0)
+	for i in 0..4 {
+		let (hi, lo) = bits.Mul64(a[i], m)
+		let (s, c) = bits.Add64(lo, carry, uint64(0))
+		out[i] = s
+		carry = hi + c
+	}
+	out
+}
+
+// expDivSmall is a / n rounded down, n above 0.
+func expDivSmall(a [4]uint64, n uint64) [4]uint64 {
+	let mut out = [4]uint64{uint64(0), uint64(0), uint64(0), uint64(0)}
+	let mut rem = uint64(0)
+	for j in 0..4 {
+		let i = 3 - j
+		let (q, r) = bits.Div64(rem, a[i], n)
+		out[i] = q
+		rem = r
+	}
+	out
+}
+
+// expMul is a·b in Q4.252, truncated to the low 252 fractional bits;
+// the operands stay below 16, so the exact product fits eight limbs.
+func expMul(a [4]uint64, b [4]uint64) [4]uint64 {
+	let mut p = [8]uint64{uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0)}
+	for i in 0..4 {
+		let mut carry = uint64(0)
+		for j in 0..4 {
+			let (hi, lo) = bits.Mul64(a[i], b[j])
+			let (s, c1) = bits.Add64(p[i+j], lo, uint64(0))
+			let (u, c2) = bits.Add64(s, carry, uint64(0))
+			p[i+j] = u
+			carry = hi + c1 + c2
+		}
+		p[i+4] = carry
+	}
+	[4]uint64{
+		p[3]>>uint64(60) | p[4]<<uint64(4),
+		p[4]>>uint64(60) | p[5]<<uint64(4),
+		p[5]>>uint64(60) | p[6]<<uint64(4),
+		p[6]>>uint64(60) | p[7]<<uint64(4),
+	}
+}
+
+// expShiftSmall is m·2^sh in Q4.252, sh at least 0.
+func expShiftSmall(m uint64, sh int) [4]uint64 {
+	let limb = sh / 64
+	let bit = sh % 64
+	let mut out = [4]uint64{uint64(0), uint64(0), uint64(0), uint64(0)}
+	if limb < 4 {
+		out[limb] = m << uint64(bit)
+		if bit != 0 && limb+1 < 4 {
+			out[limb+1] = m >> uint64(64-bit)
+		}
+	}
+	out
+}
+
+// expUnitFixed is a float in [1, 2) in Q4.252.
+func expUnitFixed(f float64) [4]uint64 {
+	let b = math.Float64bits(f)
+	let m = (b & uint64(0x000FFFFFFFFFFFFF)) | (uint64(1) << uint64(52))
+	[4]uint64{uint64(0), uint64(0), uint64(0), m << uint64(8)}
+}
+
+// expOnePlusTail is 1 + tail in Q4.252, for a tiny tail near 2^-53.
+func expOnePlusTail(tail float64) [4]uint64 {
+	if tail == 0.0 {
+		return expOne
+	}
+	let b = math.Float64bits(tail)
+	let negative = (b >> uint64(63)) != uint64(0)
+	let mag = b & uint64(0x7FFFFFFFFFFFFFFF)
+	let e = int((mag >> uint64(52)) & uint64(0x7FF))
+	let mant = (mag & uint64(0x000FFFFFFFFFFFFF)) | (uint64(1) << uint64(52))
+	let sh = e - 823
+	if sh < 0 {
+		return expOne
+	}
+	let f = expShiftSmall(mant, sh)
+	if negative {
+		return expSub(expOne, f)
+	}
+	expAdd(expOne, f)
+}
+
+// expTailUlp is one ulp of tail in Q4.252.
+func expTailUlp(tail float64) [4]uint64 {
+	let b = math.Float64bits(tail) & uint64(0x7FFFFFFFFFFFFFFF)
+	let e = int((b >> uint64(52)) & uint64(0x7FF))
+	let sh = e - 823
+	if sh < 0 {
+		return [4]uint64{uint64(0), uint64(0), uint64(0), uint64(0)}
+	}
+	let limb = sh / 64
+	let bit = sh % 64
+	let mut out = [4]uint64{uint64(0), uint64(0), uint64(0), uint64(0)}
+	if limb < 4 {
+		out[limb] = uint64(1) << uint64(bit)
+	}
+	out
+}
+
+// expTwoToKOver128 is 2^(k/128) = exp(k·ln2/128) in Q4.252, by the
+// Taylor series until its term rounds to zero (52 terms at most).
+func expTwoToKOver128(k int) [4]uint64 {
+	let x = expMulSmall(expLn2Over128, uint64(k))
+	let mut sum = expOne
+	let mut term = expOne
+	for n in 1..96 {
+		term = expDivSmall(expMul(term, x), uint64(n))
+		if expIsZero(term) {
+			break
+		}
+		sum = expAdd(sum, term)
+	}
+	sum
+}
+
+// expRowHolds checks row k: the scale is within half an ulp of
+// 2^(k/128) in Q4.252, and the tail matches 2^(k/128)/scale - 1 within
+// one ulp of the tail.
+func expRowHolds(k int) bool {
+	let s = math.Float64frombits(expScale[k] + (uint64(k) << uint64(45)))
+	let sFixed = expUnitFixed(s)
+	let t = expTwoToKOver128(k)
+	if expCmp(expAbsDiff(t, sFixed), expHalfUlp) > 0 {
+		return false
+	}
+	let tail = expTail[k]
+	if tail == 0.0 {
+		return expCmp(t, sFixed) == 0
+	}
+	let tailDiff = expAbsDiff(expMul(sFixed, expOnePlusTail(tail)), t)
+	let bound = expMul(sFixed, expTailUlp(tail))
+	expCmp(tailDiff, bound) <= 0
+}
+
+// ExpTableScaleAndTailMatchTwoToTheI128: on every row, expScale and
+// expTail give 2^(k/128) to its float64 rounding and tail, computed in
+// 256-bit fixed point. The drawn i picks where the sweep starts, so
+// every row is checked on every draw.
+law ExpTableScaleAndTailMatchTwoToTheI128(i uint8) {
+	let start = int(i) % 128
+	for j in 0..128 {
+		if !expRowHolds((start + j) % 128) {
+			return false
+		}
+	}
+	true
+}
