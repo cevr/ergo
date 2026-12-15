@@ -1271,6 +1271,26 @@
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
     },
     {
+      "name": "cmd-ergo-get-resolves-still-a-stub",
+      "origin": "wf10 SELFHOST-GET-RESOLVES-WITHOUT-GO",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"get\" {\n\t\treturn RunGet(args[1:args.Len()], workDir, environ)\n\t}\n",
+      "to": "",
+      "rule": "ergo get is routed to the self-hosted RunGet before LookupCommand reaches runStubHook, so a get resolves, fetches and locks instead of printing pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:law:GetLocksWhatItFetched"]
+    },
+    {
+      "name": "cmd-ergo-get-resolves-lock-skips-digest",
+      "origin": "wf10 SELFHOST-GET-RESOLVES-WITHOUT-GO",
+      "file": "compiler/cmd/ergo/get_cmd.ergo",
+      "decl": "Load",
+      "from": "\tif lockedHere && held.Sum != sum {\n",
+      "to": "\tif lockedHere && held.Sum != held.Sum {\n",
+      "rule": "a module ergo.lock pins is refused when the bytes fetched hash to another h1: than the lock's line, so a flipped served byte never reaches the store or the lock.",
+      "killers": ["compiler/cmd/ergo:law:GetLocksWhatItFetched"]
+    },
+    {
       "name": "cmd-ergo-test-stored-cases-skipped",
       "origin": "wf10 ERGO-TEST-REPLAYS-STORED-CASES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
