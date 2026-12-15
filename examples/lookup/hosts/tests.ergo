@@ -1,0 +1,8 @@
+// A named context binds hostsLawResolver, whose VirtualClock field has no
+// generator, so the hosts.Resolver law runs at it under this context.
+
+import testing
+
+let lawResolver = context {
+	Resolver: hostsLawResolver{addr: "192.0.2.1", hit: true, delay: 0s, clock: testing.NewVirtualClock(0)},
+}
