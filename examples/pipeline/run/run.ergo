@@ -255,7 +255,8 @@ law HandleFoldsItsEvents(stages int, oks []bool) {
 		case machines.Emit[Run, []Event] as e:
 			s = e.Next
 			log = slices.Concat(log, e.Output)
-		case _:
+		case machines.Enter[Run], machines.Stay[Run], machines.Tell[Run, []Event], machines.Ignore, machines.Reject, machines.Done[[]Event]:
+			return false
 		}
 	}
 	s == Fold(Unsubmitted, log)
@@ -279,6 +280,53 @@ func Forward(s Run, ok bool, stages int) Command {
 	case Done:
 		Cancel{Why: "late"}
 	}
+}
+
+// ForwardAdvancesToTerminalAndThenFailsClosed: driving a run with
+// Forward reaches its end within n+3 steps (n the submitted length):
+// Passed when pass is true, after n+2 steps, and GaveUp at stage 0
+// when pass is false, after 4 steps; never Cancelled. The step after
+// the end fails Closed.
+law ForwardAdvancesToTerminalAndThenFailsClosed(stages int, pass bool) {
+	let n = 1 + ((stages%3)+3)%3
+	let mut s Run = Unsubmitted
+	for _ in 0..n+3 {
+		match s {
+		case Done:
+			break
+		case Unsubmitted, Queued, Running, Failing:
+			let d = Handle(s, Forward(s, pass, stages)) catch {
+			case WrongState, WrongStage, Closed, BadLength:
+				return false
+			}
+			match d {
+			case machines.Emit[Run, []Event] as e:
+				s = e.Next
+			case machines.Enter[Run], machines.Stay[Run], machines.Tell[Run, []Event], machines.Ignore, machines.Reject, machines.Done[[]Event]:
+				return false
+			}
+		}
+	}
+	let terminal = match s {
+	case Done as d:
+		match d.Outcome {
+		case Passed:
+			pass
+		case GaveUp as g:
+			!pass && g.Stage == 0
+		case Cancelled:
+			false
+		}
+	case Unsubmitted, Queued, Running, Failing:
+		false
+	}
+	let _ = Handle(s, Forward(s, pass, stages)) catch {
+	case Closed:
+		return terminal
+	case WrongState, WrongStage, BadLength:
+		return false
+	}
+	false
 }
 
 // IsDone reports whether r has ended.

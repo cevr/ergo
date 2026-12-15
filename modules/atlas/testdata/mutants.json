@@ -5803,11 +5803,11 @@
       "rule": "tools.docs.search leaves as the call docs.search when the cell has a listing, and the cell reads the host's answer.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+          "modules/atlas/kernel/worker:law:DocsSearchLeavesWhenCellHasAListing"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+        "modules/atlas/kernel/worker:law:DocsSearchLeavesWhenCellHasAListing"
       ]
     },
     {
@@ -6427,11 +6427,11 @@
       "rule": "A snapshot asked since the worker's last stored frame sends only the globals that changed and names the rest same.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerSnapshotSinceSendsOnlyWhatChanged"
+          "modules/atlas/kernel/worker:law:SnapshotSinceMatchesStoredSeqOnly"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerSnapshotSinceSendsOnlyWhatChanged"
+        "modules/atlas/kernel/worker:law:SnapshotSinceMatchesStoredSeqOnly"
       ]
     },
     {

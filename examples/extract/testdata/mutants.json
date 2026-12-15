@@ -1,0 +1,17 @@
+{
+  "about": "extract reader's mutants; each is killed by reader's package laws (examples/extract/reader).",
+  "mutants": [
+    {
+      "name": "extract-reader-onlyfences-admits-trailing-comma",
+      "origin": "wf10 SWARM-STDX",
+      "file": "examples/extract/reader/reader.ergo",
+      "decl": "onlyFences",
+      "from": "\t\tcase json.Surrounded, json.Fenced:\n\t\tcase json.TrailingComma, json.UnquotedKey, json.SingleQuoted, json.Comment, json.Closed, json.Chose:",
+      "to": "\t\tcase json.Surrounded, json.Fenced, json.TrailingComma:\n\t\tcase json.UnquotedKey, json.SingleQuoted, json.Comment, json.Closed, json.Chose:",
+      "rule": "onlyFences admits only Surrounded and Fenced fixes; a TrailingComma beside a Surrounded fails it.",
+      "killers": [
+        "examples/extract/reader:law:ProseFixesAcceptOnlySurroundedAndFenced"
+      ]
+    }
+  ]
+}

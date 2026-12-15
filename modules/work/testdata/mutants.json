@@ -463,13 +463,8 @@
       "from": "{ stored(v, Working(try checkout(v, root))) }",
       "to": "{ stored(v, indexOf(try checkout(v, root))) }",
       "rule": "A snapshot holds the untracked files (the plan's mutant): memory's SnapshotIsTheFiles.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SnapshotIsTheFiles"
       ]
     },
     {
@@ -495,13 +490,8 @@
       "from": "{ stored(v, Working(try checkout(v, root))) }",
       "to": "{\n\tlet files = Working(try checkout(v, root))\n\ttry checkOut(v, root, files, files)\n\tstored(v, files)\n}",
       "rule": "A snapshot changes no index (the plan's mutant): Vcs.SnapshotChangesNoBranch on memory's fixture, whose untracked file a staging snapshot would make clean.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MemoryVcsSnapshotIndexCasAndListedLaws"
       ]
     },
     {
@@ -559,13 +549,8 @@
       "from": "\tif have != old {\n\t\treturn work.Moved",
       "to": "\tif false {\n\t\treturn work.Moved",
       "rule": "A set from a stale read is Moved: Vcs.CompareAndSetIsAtomic on memory.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MemoryVcsSnapshotIndexCasAndListedLaws"
       ]
     },
     {
@@ -624,13 +609,8 @@
       "from": "\t\tif !strings.HasPrefix(path, \".git/\") && !ignored(files, path) {\n\t\t\tout[path] = text",
       "to": "\t\tif !strings.HasPrefix(path, \".git/\") {\n\t\t\tout[path] = text",
       "rule": "A snapshot leaves out ignored files: memory's SnapshotIsTheFiles.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SnapshotIsTheFiles"
       ]
     },
     {
@@ -982,13 +962,8 @@
       "from": "\tif files.Get(\".git/HEAD\") == (option.Some[string]{Value: commit}) {",
       "to": "\tif false {",
       "rule": "The reference Vcs makes a branch at the head with no index write: BranchAtHeadWritesNoIndex.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:BranchAtHeadWritesNoIndex"
       ]
     },
     {
@@ -1587,11 +1562,11 @@
       "rule": "gc -idle finds only the workspaces unused for the age: memory's ToolAgreesWithTheReference (the reported names are the reference's idled).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:ToolAgreesWithTheReference"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ToolAgreesWithTheReference"
       ]
     },
     {
@@ -1603,11 +1578,11 @@
       "rule": "gc -idle never abandons work: an idle workspace whose work is not held stays (memory's ToolAgreesWithTheReference: removed with no abandon).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:ToolAgreesWithTheReference"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ToolAgreesWithTheReference"
       ]
     },
     {
@@ -1619,11 +1594,11 @@
       "rule": "gc -idle takes the last made first, so a stack's children go before the workspace they are made on (memory's ToolAgreesWithTheReference, the idled order).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:ToolAgreesWithTheReference"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ToolAgreesWithTheReference"
       ]
     },
     {
@@ -1966,11 +1941,11 @@
       "rule": "gc -archive removes an unheld idle workspace only after its work is kept (memory's ArchiveKeepsTheWork).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:ArchiveKeepsTheWork"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ArchiveKeepsTheWork"
       ]
     },
     {
@@ -1982,11 +1957,11 @@
       "rule": "gc -archive keeps the work in the base: a parent workspace removed next would take it (memory's ArchiveKeepsTheWork).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:ArchiveKeepsTheWork"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ArchiveKeepsTheWork"
       ]
     },
     {
@@ -1998,11 +1973,11 @@
       "rule": "Without -archive an unheld idle workspace stays (memory's ArchiveKeepsTheWork).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:ArchiveKeepsTheWork"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ArchiveKeepsTheWork"
       ]
     },
     {
@@ -2012,13 +1987,8 @@
       "from": "\t\tif !JoinsToTheFile(text, u.Units) {",
       "to": "\t\tif false {",
       "rule": "A plugin's units are checked to join to the file before any caller uses them (memory's PluginFailuresAreUnanswered).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PluginFailuresAreUnanswered"
       ]
     },
     {
@@ -2028,13 +1998,8 @@
       "from": "\tcase SitesAre as s:\n\t\ts.Sites\n\tcase NotProvided as e:\n\t\te\n",
       "to": "\tcase SitesAre as s:\n\t\ts.Sites\n\tcase NotProvided:\n\t\t[]Site{}\n",
       "rule": "A level-1 plugin asked for Sites fails NotProvided, never an empty list (memory's PluginIsTransparent, level 1).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PluginIsTransparent"
       ]
     },
     {
@@ -2044,13 +2009,8 @@
       "from": "\tlet a = try one(p, CheckOf{Base: base, Layer: layer})\n",
       "to": "\tlet a = one(p, CheckOf{Base: base, Layer: layer}) catch {\n\tcase Unanswered:\n\t\tCheckIs{Diagnostics: []Diagnostic{}}\n\t}\n",
       "rule": "A plugin that died is Unanswered, never read as no diagnostics (memory's PluginFailuresAreUnanswered).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PluginFailuresAreUnanswered"
       ]
     },
     {
@@ -2060,13 +2020,8 @@
       "from": "\tif answers.Len() != requests.Len() {",
       "to": "\tif false {",
       "rule": "A plugin that ends well and answers fewer lines than requests is Unanswered (memory's PluginFailuresAreUnanswered: a silent plugin).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PluginFailuresAreUnanswered"
       ]
     },
     {
@@ -2076,13 +2031,8 @@
       "from": "\tlet words = strings.Fields(p.command)",
       "to": "\tlet words = exec.Split(p.command)",
       "rule": "A plugin command is its words split at white space (the plugin-test-died case runs sh -c false).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:PluginCommandSplitsWhitespaceWords"
       ]
     },
     {
@@ -2252,13 +2202,8 @@
       "from": "func Listed(v Vcs, root string) []string fails work.VcsFailed { slices.Sorted(maps.Keys(Working(try checkout(v, root)))) }",
       "to": "func Listed(v Vcs, root string) []string fails work.VcsFailed { slices.Sorted(maps.Keys(try checkout(v, root))) }",
       "rule": "Listed is a snapshot's files: none of .git, none ignored (Vcs law ListedIsTheSnapshot on memory.Vcs).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MemoryVcsSnapshotIndexCasAndListedLaws"
       ]
     },
     {
@@ -2680,13 +2625,8 @@
       "from": "\tmatch p.known.Get(json.Encode(wireCodec, r)) {\n",
       "to": "\tmatch p.known.Get(json.Encode(wireCodec, r) + \"x\") {\n",
       "rule": "A request the plugin answered ahead is not asked again (memory's TreeMergeStartsThePluginTwice).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:TreeMergeStartsThePluginTwice"
       ]
     },
     {
@@ -4267,11 +4207,11 @@
       "rule": "settle costs nothing per record that is not a reservation (SettleCostsAtMost).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:SettleCostsAtMost"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SettleCostsAtMost"
       ]
     },
     {
@@ -4283,11 +4223,11 @@
       "rule": "An rm stopped after its intent has its move redone by the next command that takes the lock (SchedulesKeepTheInvariants).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:SchedulesKeepTheInvariants"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SchedulesKeepTheInvariants"
       ]
     },
     {
@@ -4347,11 +4287,11 @@
       "rule": "settle renames a rolled-back staging folder to its tomb under the registry's lock and never deletes it there.",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:NoDeleteUnderTheLock"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoDeleteUnderTheLock"
       ]
     },
     {
