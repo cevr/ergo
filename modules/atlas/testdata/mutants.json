@@ -5643,11 +5643,11 @@
       "rule": "An open frame's limits.heapBytes reaches the session's VM: the limit is the host's, not the 512 MiB default.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+          "modules/atlas/kernel/worker:law:OpenEvalLimitsAndEmptyAttachRoundTrip"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+        "modules/atlas/kernel/worker:law:OpenEvalLimitsAndEmptyAttachRoundTrip"
       ]
     },
     {
@@ -6075,11 +6075,11 @@
       "rule": "An eval's limits.outputChars reaches the VM as the cell's output bound.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+          "modules/atlas/kernel/worker:law:OpenEvalLimitsAndEmptyAttachRoundTrip"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+        "modules/atlas/kernel/worker:law:OpenEvalLimitsAndEmptyAttachRoundTrip"
       ]
     },
     {
@@ -6331,11 +6331,11 @@
       "rule": "An ended frame has an attached member only when its cell attached a file, so every other ended line is as before.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerCellAttachesFiles"
+          "modules/atlas/kernel/worker:law:OpenEvalLimitsAndEmptyAttachRoundTrip"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerCellAttachesFiles"
+        "modules/atlas/kernel/worker:law:OpenEvalLimitsAndEmptyAttachRoundTrip"
       ]
     },
     {
