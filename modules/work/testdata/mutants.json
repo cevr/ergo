@@ -4363,11 +4363,11 @@
       "rule": "buried deletes a tomb with the registry's lock free.",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:NoDeleteUnderTheLock"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoDeleteUnderTheLock"
       ]
     },
     {
@@ -4379,11 +4379,11 @@
       "rule": "settle keeps the record of a reservation whose tomb is still there: no tomb outlives its record.",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:NoDeleteUnderTheLock"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoDeleteUnderTheLock"
       ]
     },
     {
@@ -4395,11 +4395,11 @@
       "rule": "A tomb whose delete fails keeps its record for the next command.",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:NoDeleteUnderTheLock"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoDeleteUnderTheLock"
       ]
     },
     {
@@ -4443,11 +4443,11 @@
       "rule": "A command that settled deletes the tombs and drops their records.",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:NoDeleteUnderTheLock"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoDeleteUnderTheLock"
       ]
     },
     {
