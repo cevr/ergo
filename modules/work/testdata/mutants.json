@@ -1587,11 +1587,11 @@
       "rule": "gc -idle finds only the workspaces unused for the age: memory's ToolAgreesWithTheReference (the reported names are the reference's idled).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:ToolAgreesWithTheReference"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ToolAgreesWithTheReference"
       ]
     },
     {
@@ -1603,11 +1603,11 @@
       "rule": "gc -idle never abandons work: an idle workspace whose work is not held stays (memory's ToolAgreesWithTheReference: removed with no abandon).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:ToolAgreesWithTheReference"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ToolAgreesWithTheReference"
       ]
     },
     {
@@ -1619,11 +1619,11 @@
       "rule": "gc -idle takes the last made first, so a stack's children go before the workspace they are made on (memory's ToolAgreesWithTheReference, the idled order).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:ToolAgreesWithTheReference"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ToolAgreesWithTheReference"
       ]
     },
     {
@@ -1966,11 +1966,11 @@
       "rule": "gc -archive removes an unheld idle workspace only after its work is kept (memory's ArchiveKeepsTheWork).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:ArchiveKeepsTheWork"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ArchiveKeepsTheWork"
       ]
     },
     {
@@ -1982,11 +1982,11 @@
       "rule": "gc -archive keeps the work in the base: a parent workspace removed next would take it (memory's ArchiveKeepsTheWork).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:ArchiveKeepsTheWork"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ArchiveKeepsTheWork"
       ]
     },
     {
@@ -1998,11 +1998,11 @@
       "rule": "Without -archive an unheld idle workspace stays (memory's ArchiveKeepsTheWork).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:ArchiveKeepsTheWork"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ArchiveKeepsTheWork"
       ]
     },
     {
