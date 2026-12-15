@@ -552,7 +552,7 @@ type SqliteSuite {
 		let _ = OpenAt("fence", admins, 100) catch {
 		case board.StoreFailed:
 			fenced = true
-			Store{failedDB{"fenced"}}
+			storeOver(failedDB{"fenced"})
 		}
 		CleanUp()
 		fenced
@@ -631,7 +631,7 @@ func OpenFaultingAt(s FileSuite, name string, failExecAt int, failCommit bool) S
 		failCommit: sync.NewRef(failCommit),
 		execCount:  sync.NewRef(0),
 	}
-	Store{db: fdb}
+	storeOver(fdb)
 }
 
 // SetSchemaVersion updates schema_meta.schema_version directly on name's DB.
