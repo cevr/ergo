@@ -160,12 +160,17 @@ func LinkedRCFor(t Target, p mir.Program, rt [][]byte, checkLeak bool) []byte fa
 // with "static-unique" if a proved-unique site is shared at runtime; false
 // emits no check and has zero cost).
 func LinkedRCChecked(p mir.Program, rt [][]byte, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
+	try LinkedRCCheckedFor(LinuxAmd64, p, rt, checkLeak, checkUnique)
+}
+
+// LinkedRCCheckedFor is LinkedRCChecked for target t.
+func LinkedRCCheckedFor(t Target, p mir.Program, rt [][]byte, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
 	let bad = mir.ProgramLayoutErrs(p)
 	if bad.Len() > 0 {
 		let fn = if p.Entry >= 0 && p.Entry < p.Funcs.Len() { p.Funcs[p.Entry].Name } else { "" }
 		return NotEmitted{Func: fn, Op: "layout", Why: bad[0]}
 	}
-	try linkedWithUnique(LinuxAmd64, p, rt, true, checkLeak, checkUnique)
+	try linkedWithUnique(t, p, rt, true, checkLeak, checkUnique)
 }
 
 // linkedWithUnique dispatches once on t: its assembler emits p's object,
