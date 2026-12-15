@@ -93,6 +93,23 @@
           "std/exec:law:MemDetachedOutcomesAgreeWithGo"
         ]
       }
+    },
+    {
+      "name": "exec-mem-interactive-detach-allows-exited",
+      "origin": "wf10 STD-EXEC-MEM-INTERACTIVE-AND-DETACH-HAVE-ERGO-ROWS r1",
+      "file": "std/exec/meminteractivenative.ergo",
+      "decl": "meminteractivenativeDetach",
+      "from": "\t\tif r.Exited {\n\t\t\tfail Failed{Name: r.Name, Reason: \"process has already exited\"}\n\t\t}",
+      "to": "\t\tif false {\n\t\t\tfail Failed{Name: r.Name, Reason: \"process has already exited\"}\n\t\t}",
+      "rule": "Detaching an interactive run whose stdin was closed (so the simulated process already exited) fails Failed with \"process has already exited\" as Go's Running.Detach does, instead of handing back a detached handle.",
+      "killers": [
+        "std/exec:law:MemInteractiveDetachAgreesWithGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:MemInteractiveDetachAgreesWithGo"
+        ]
+      }
     }
   ]
 }
