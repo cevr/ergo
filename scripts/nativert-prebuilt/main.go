@@ -1,16 +1,29 @@
 // Command nativert-prebuilt compiles compiler/nativert's freestanding C
-// units to deterministic ELF64 .o objects and writes them as generated hex
-// byte tables, one per target in targets:
-// compiler/nativert/prebuilt_linux_amd64.ergo and
-// compiler/nativert/prebuilt_linux_arm64.ergo. The header list, freestanding
-// unit list, and compiler flags are read directly from
-// compiler/nativert/nativert.ergo (Headers(), Freestanding(),
-// FreestandingFlags()) so the tool and nativert share one source of truth.
-// Each table is built by its own target's C compiler (cc for linux/amd64,
-// the aarch64-linux-gnu-gcc cross compiler for linux/arm64), so a user's
-// build needs no C compiler at all. Run from the repository root:
+// units to deterministic objects and writes them as generated hex byte
+// tables, one per target in targets: compiler/nativert/prebuilt_linux_amd64.ergo
+// and prebuilt_linux_arm64.ergo (ELF64), and prebuilt_darwin_arm64.ergo
+// (Mach-O64 arm64, clang -target arm64-apple-macos14.4; macOS 14.4 is the
+// deployment floor the sources state, for ergo_sys_darwin.c's
+// os_sync_wait_on_address). The header list, freestanding unit list, and
+// compiler flags are read directly from compiler/nativert/nativert.ergo
+// (Headers(), Freestanding(), FreestandingFlags()) so the tool and
+// nativert share one source of truth; darwin/arm64's unit list is declared
+// below (darwinUnitList) instead. Each table is built by its own target's
+// C compiler (cc for linux/amd64, the aarch64-linux-gnu-gcc cross compiler
+// for linux/arm64, clang on a Mac for darwin/arm64), so a user's build
+// needs no C compiler at all. The darwin/arm64 table can only be built on
+// a darwin/arm64 Mac: off a Mac it is not built. Every host writes the
+// LIVE digest of the declared darwin sources into
+// prebuilt_darwin_arm64_live.ergo (pure hashing), whose
+// PrebuiltDarwinArm64IsFresh() says whether the table was built from the
+// sources on disk; a darwin/arm64 build refuses a stale table by name
+// (ruling 44: the guarantee is at the place of use). -check is strict about
+// the live file everywhere; off a Mac it prints a stale darwin table
+// ("stale darwin/arm64: recorded <a>, live <b>") and does not fail for it,
+// and on a Mac -check -target darwin/arm64 stays strict.
+// Run from the repository root:
 //
-//	go run ./scripts/nativert-prebuilt                      # write both tables
+//	go run ./scripts/nativert-prebuilt                      # write every table this host can build
 //	go run ./scripts/nativert-prebuilt -target linux/arm64  # write one table
 //	go run ./scripts/nativert-prebuilt -check               # exit 1 if a table is stale or the unit list drifted
 package main
@@ -26,6 +39,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -41,15 +55,78 @@ var toolPATH = "/usr/bin:/bin"
 // builds its objects, the file they are written to, and the Ergo names the
 // file declares.
 type prebuiltTarget struct {
-	Name      string   // "linux/amd64": the platform the table is built for
-	CC        string   // the C compiler that builds it, on toolPATH
-	OutPath   string   // the generated file, from the repository root
-	Machine   uint16   // the ELF e_machine every object in the table carries
-	ObjsFunc  string   // the table's objects, in link order
-	NamesFunc string   // the freestanding C unit names, in link order
-	ObjPrefix string   // the hex function each unit's object is stored in
-	Flags     []string // the compiler flags only this target needs
-	Shared    bool     // the table that also declares the shared decode helpers and pinned flags
+	Name       string   // "linux/amd64": the platform the table is built for
+	CC         string   // the C compiler that builds it, on toolPATH
+	OutPath    string   // the generated file, from the repository root
+	Machine    uint16   // the ELF e_machine every object in the table carries (ELF targets)
+	MachO      bool     // objects are Mach-O 64 MH_OBJECT, not ELF64
+	CPUType    uint32   // the Mach-O cputype every object in the table carries (Mach-O targets)
+	MacOnly    bool     // built only on a darwin/arm64 host; off it, -check prints a stale table and does not fail
+	DigestName string   // the let recording this table's declared-sources SHA-256, when it is not the shared one
+	LivePath   string   // the generated file every host writes with the live declared-sources SHA-256 (Mac-only tables)
+	LiveName   string   // the let in LivePath holding that live digest
+	FreshFunc  string   // the exported function in LivePath: the recorded digest equals the live one
+	ObjsFunc   string   // the table's objects, in link order
+	NamesFunc  string   // the freestanding C unit names, in link order
+	ObjPrefix  string   // the hex function each unit's object is stored in
+	Flags      []string // the compiler flags only this target needs
+	Shared     bool     // the table that also declares the shared decode helpers and pinned flags
+}
+
+// format is the object format a target's table holds, for its comments and
+// its compile-time validation.
+func (t prebuiltTarget) format() string {
+	if t.MachO {
+		return "Mach-O64"
+	}
+	return "ELF64"
+}
+
+// macBuildHost reports whether this host builds the darwin/arm64 table: a
+// darwin/arm64 Mac, whose clang has the macOS SDK the units include.
+func macBuildHost() bool {
+	return runtime.GOOS == "darwin" && runtime.GOARCH == "arm64"
+}
+
+// darwinAbsent names the Freestanding() units the darwin/arm64 table does
+// not hold, each with the reason it has no darwin arm; beside the list,
+// never derived from what happened to compile.
+var darwinAbsent = map[string]string{
+	"ergo_mem.c":    "by design: libSystem's memory routines serve on darwin (the Makefile's DARWIN_FREE_SRCS drops it the same way)",
+	"ergo_sys_fs.c": "no darwin arm yet: direct system calls are Linux only (its #error says so)",
+	"ergo_fs.c":     "no darwin arm yet: ergo_sys_fs's Linux syscall numbers (ERGO_NR_*) are undefined on darwin",
+	"ergo_os.c":     "no darwin arm yet: ERGO_NR_* syscall numbers undefined on darwin",
+	"ergo_exec.c":   "no darwin arm yet: direct system calls are Linux only (its #error says so)",
+	"ergo_net.c":    "no darwin arm yet: direct system calls are Linux only (its #error says so)",
+}
+
+// darwinUnitList is the darwin/arm64 table's declared unit list:
+// Freestanding() with io_darwin_kqueue.c in place of io_linux_uring.c (the
+// reactor sched.c links on darwin; the uring unit is an empty object there,
+// so no empty object is stored), minus the units with no darwin arm
+// (darwinAbsent).
+func darwinUnitList(freestanding []string) []string {
+	out := make([]string, 0, len(freestanding))
+	for _, name := range freestanding {
+		if _, absent := darwinAbsent[name]; absent {
+			continue
+		}
+		if name == "io_linux_uring.c" {
+			out = append(out, "io_darwin_kqueue.c")
+			continue
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+// targetUnits is t's declared unit list in link order: Freestanding() for
+// the Linux tables, darwinUnitList for darwin/arm64.
+func targetUnits(t prebuiltTarget, spec freestandingSpec) []string {
+	if t.MacOnly {
+		return darwinUnitList(spec.Units)
+	}
+	return spec.Units
 }
 
 // targets are the prebuilt tables, linux/amd64 first: its file also
@@ -77,6 +154,26 @@ var targets = []prebuiltTarget{
 		// __aarch64_* helpers, which a freestanding link has no libgcc to
 		// resolve, so the unit's atomics inline.
 		Flags: []string{"-mno-outline-atomics"},
+	},
+	{
+		Name:       "darwin/arm64",
+		CC:         "clang",
+		OutPath:    "compiler/nativert/prebuilt_darwin_arm64.ergo",
+		MachO:      true,
+		CPUType:    0x0100000c, // CPU_TYPE_ARM64
+		MacOnly:    true,
+		DigestName: "prebuiltDarwinArm64SourcesSHA256", // unexported: no reader outside compiler/nativert
+		LivePath:   "compiler/nativert/prebuilt_darwin_arm64_live.ergo",
+		LiveName:   "prebuiltDarwinArm64LiveSourcesSHA256", // unexported: FreshFunc is its reader
+		FreshFunc:  "PrebuiltDarwinArm64IsFresh",
+		ObjsFunc:   "PrebuiltDarwinArm64",
+		NamesFunc:  "prebuiltDarwinArm64Names", // unexported: no reader outside compiler/nativert yet
+		ObjPrefix:  "prebuiltDarwinArm64Obj",
+		// macOS 14.4 is the deployment floor the sources state (the
+		// Makefile's DARWIN_FREE_FLAGS builds with
+		// -mmacosx-version-min=14.4 for ergo_sys_darwin.c's
+		// os_sync_wait_on_address); -target spells the same floor.
+		Flags: []string{"-target", "arm64-apple-macos14.4"},
 	},
 }
 
@@ -265,11 +362,11 @@ func flagsLine(t prebuiltTarget, baseFlags []string) string {
 	return strings.Join(all, " ") + " -frandom-seed=nativert:<name> -ffile-prefix-map=<dir>=."
 }
 
-func sourcesSHA256(nativertDir string, spec freestandingSpec) (string, error) {
+func sourcesSHA256(nativertDir string, headers, units []string) (string, error) {
 	h := sha256.New()
-	all := make([]string, 0, len(spec.Headers)+len(spec.Units))
-	all = append(all, spec.Headers...)
-	all = append(all, spec.Units...)
+	all := make([]string, 0, len(headers)+len(units))
+	all = append(all, headers...)
+	all = append(all, units...)
 	for _, name := range all {
 		bs, err := os.ReadFile(filepath.Join(nativertDir, name))
 		if err != nil {
@@ -284,6 +381,10 @@ func sourcesSHA256(nativertDir string, spec freestandingSpec) (string, error) {
 // compileUnits builds spec's freestanding units with the target's C
 // compiler and returns one relocatable object per unit, in link order.
 func compileUnits(nativertDir string, spec freestandingSpec, t prebuiltTarget) ([][]byte, error) {
+	if t.MacOnly && !macBuildHost() {
+		return nil, fmt.Errorf("%s can only be built on a darwin/arm64 Mac (this host is %s/%s)", t.Name, runtime.GOOS, runtime.GOARCH)
+	}
+	units := targetUnits(t, spec)
 	cc, err := lookTool(t.CC)
 	if err != nil {
 		return nil, fmt.Errorf("%s needs %s on the PATH", t.Name, t.CC)
@@ -302,8 +403,8 @@ func compileUnits(nativertDir string, spec freestandingSpec, t prebuiltTarget) (
 			return nil, err
 		}
 	}
-	objs := make([][]byte, 0, len(spec.Units))
-	for _, name := range spec.Units {
+	objs := make([][]byte, 0, len(units))
+	for _, name := range units {
 		bs, err := os.ReadFile(filepath.Join(nativertDir, name))
 		if err != nil {
 			return nil, err
@@ -323,11 +424,26 @@ func compileUnits(nativertDir string, spec freestandingSpec, t prebuiltTarget) (
 		if err != nil {
 			return nil, err
 		}
-		if len(obj) < 64 || !bytes.Equal(obj[:4], []byte{0x7f, 'E', 'L', 'F'}) {
-			return nil, fmt.Errorf("%s: output is not an ELF object", name)
-		}
-		if machine := binary.LittleEndian.Uint16(obj[18:20]); machine != t.Machine {
-			return nil, fmt.Errorf("%s: e_machine is %d, but %s objects are %d", name, machine, t.Name, t.Machine)
+		if t.MachO {
+			if len(obj) < 32 {
+				return nil, fmt.Errorf("%s: output is shorter than a Mach-O 64 header", name)
+			}
+			if magic := binary.LittleEndian.Uint32(obj[0:4]); magic != 0xfeedfacf {
+				return nil, fmt.Errorf("%s: output is not a Mach-O 64 object (magic %#x)", name, magic)
+			}
+			if cpu := binary.LittleEndian.Uint32(obj[4:8]); cpu != t.CPUType {
+				return nil, fmt.Errorf("%s: cputype is %#x, but %s objects are %#x", name, cpu, t.Name, t.CPUType)
+			}
+			if ft := binary.LittleEndian.Uint32(obj[12:16]); ft != 1 {
+				return nil, fmt.Errorf("%s: Mach-O filetype is %d, but %s objects are MH_OBJECT (1)", name, ft, t.Name)
+			}
+		} else {
+			if len(obj) < 64 || !bytes.Equal(obj[:4], []byte{0x7f, 'E', 'L', 'F'}) {
+				return nil, fmt.Errorf("%s: output is not an ELF object", name)
+			}
+			if machine := binary.LittleEndian.Uint16(obj[18:20]); machine != t.Machine {
+				return nil, fmt.Errorf("%s: e_machine is %d, but %s objects are %d", name, machine, t.Name, t.Machine)
+			}
 		}
 		objs = append(objs, obj)
 	}
@@ -361,7 +477,8 @@ func renderTarget(nativertDir string, t prebuiltTarget) ([]byte, error) {
 }
 
 func renderWithSpec(nativertDir string, spec freestandingSpec, t prebuiltTarget) ([]byte, error) {
-	srcHash, err := sourcesSHA256(nativertDir, spec)
+	units := targetUnits(t, spec)
+	srcHash, err := sourcesSHA256(nativertDir, spec.Headers, units)
 	if err != nil {
 		return nil, err
 	}
@@ -376,7 +493,7 @@ func renderWithSpec(nativertDir string, spec freestandingSpec, t prebuiltTarget)
 	var b bytes.Buffer
 	b.WriteString("// Code generated by scripts/nativert-prebuilt; DO NOT EDIT.\n")
 	b.WriteString("//\n")
-	fmt.Fprintf(&b, "// Precompiled deterministic %s ELF64 freestanding runtime objects\n", t.Name)
+	fmt.Fprintf(&b, "// Precompiled deterministic %s %s freestanding runtime objects\n", t.Name, t.format())
 	b.WriteString("// stored as hex string literals (lowered directly to .rodata OStr in nb2\n")
 	b.WriteString("// without requiring embed.File lowering). Regenerate with:\n")
 	b.WriteString("//\n")
@@ -386,21 +503,28 @@ func renderWithSpec(nativertDir string, spec freestandingSpec, t prebuiltTarget)
 		fmt.Fprintf(&b, "let PrebuiltSourcesSHA256 = %q\n\n", srcHash)
 		fmt.Fprintf(&b, "// PrebuiltFlags is the pinned compiler flag line used to build each unit.\n")
 		fmt.Fprintf(&b, "let PrebuiltFlags = %q\n\n", flagsLine(t, spec.Flags))
+	} else if t.DigestName != "" {
+		fmt.Fprintf(&b, "// %s is the SHA-256 of the headers and the declared %s C sources this table was built from; -check on a host that cannot build it compares only this digest.\n", t.DigestName, t.Name)
+		fmt.Fprintf(&b, "let %s = %q\n\n", t.DigestName, srcHash)
 	}
 	fmt.Fprintf(&b, "// %s are the freestanding C unit names in link order.\n", t.NamesFunc)
 	fmt.Fprintf(&b, "func %s() []string {\n", t.NamesFunc)
 	b.WriteString("\t[]string{\n")
-	for _, name := range spec.Units {
+	for _, name := range units {
 		fmt.Fprintf(&b, "\t\t%q,\n", name)
 	}
 	b.WriteString("\t}\n")
 	b.WriteString("}\n\n")
-	fmt.Fprintf(&b, "// %s returns the deterministic precompiled %s ELF64\n", t.ObjsFunc, t.Name)
-	b.WriteString("// objects for Freestanding(), one relocatable .o unit per C file so objfmt's\n")
+	fmt.Fprintf(&b, "// %s returns the deterministic precompiled %s %s\n", t.ObjsFunc, t.Name, t.format())
+	if t.MacOnly {
+		b.WriteString("// objects for the declared darwin/arm64 units, one relocatable .o unit per C file so objfmt's\n")
+	} else {
+		b.WriteString("// objects for Freestanding(), one relocatable .o unit per C file so objfmt's\n")
+	}
 	b.WriteString("// archive rule drops unreached units.\n")
 	fmt.Fprintf(&b, "func %s() [][]byte {\n", t.ObjsFunc)
 	b.WriteString("\t[][]byte{\n")
-	for _, name := range spec.Units {
+	for _, name := range units {
 		fmt.Fprintf(&b, "\t\tdecodePrebuiltHex(%s()),\n", unitFuncName(t.ObjPrefix, name))
 	}
 	b.WriteString("\t}\n")
@@ -433,7 +557,7 @@ func renderWithSpec(nativertDir string, spec freestandingSpec, t prebuiltTarget)
 	} else {
 		b.WriteString("}\n")
 	}
-	for i, name := range spec.Units {
+	for i, name := range units {
 		sum := sha256.Sum256(objs[i])
 		fmt.Fprintf(&b, "\n// %s (%d bytes, sha256 %s)\n", name, len(objs[i]), hex.EncodeToString(sum[:]))
 		fmt.Fprintf(&b, "func %s() string { %q }\n", unitFuncName(t.ObjPrefix, name), hex.EncodeToString(objs[i]))
@@ -441,44 +565,113 @@ func renderWithSpec(nativertDir string, spec freestandingSpec, t prebuiltTarget)
 	return b.Bytes(), nil
 }
 
-func checkPrebuilt(nativertDir, prebuiltPath string, t prebuiltTarget) error {
+// renderLive is a Mac-only table's live file: the SHA-256 of the headers
+// and the declared sources on disk now (the digest the table records when
+// it is built), and FreshFunc comparing the two. Any host writes it.
+func renderLive(nativertDir string, spec freestandingSpec, t prebuiltTarget) ([]byte, error) {
+	liveHash, err := sourcesSHA256(nativertDir, spec.Headers, targetUnits(t, spec))
+	if err != nil {
+		return nil, err
+	}
+	var b bytes.Buffer
+	b.WriteString("// Code generated by scripts/nativert-prebuilt; DO NOT EDIT.\n")
+	b.WriteString("//\n")
+	fmt.Fprintf(&b, "// The live SHA-256 of the headers and the declared %s C sources,\n", t.Name)
+	b.WriteString("// written on every host (pure hashing). Regenerate with:\n")
+	b.WriteString("//\n")
+	b.WriteString("//\tgo run ./scripts/nativert-prebuilt\n\n")
+	fmt.Fprintf(&b, "// %s is the SHA-256 of the headers and the declared %s C sources on disk.\n", t.LiveName, t.Name)
+	fmt.Fprintf(&b, "let %s = %q\n\n", t.LiveName, liveHash)
+	fmt.Fprintf(&b, "// %s reports whether the %s table was built from the sources on disk (its recorded digest equals the live one); a %s build refuses a stale table.\n", t.FreshFunc, t.Name, t.Name)
+	fmt.Fprintf(&b, "func %s() bool { %s == %s }\n", t.FreshFunc, t.DigestName, t.LiveName)
+	return b.Bytes(), nil
+}
+
+// recordedDigest is the declared-sources SHA-256 a Mac-only table records.
+func recordedDigest(table []byte, t prebuiltTarget) (string, bool) {
+	m := regexp.MustCompile("let " + regexp.QuoteMeta(t.DigestName) + " = \"([0-9a-f]{64})\"").FindSubmatch(table)
+	if m == nil {
+		return "", false
+	}
+	return string(m[1]), true
+}
+
+// checkPrebuilt is nil when the table at prebuiltPath is what this host
+// would write; for a Mac-only table it also checks the live file beside it
+// (strict on every host) and, off a Mac, returns a stale table as a note
+// rather than an error: only a Mac can rebuild it, and a darwin build
+// refuses it (ruling 44).
+func checkPrebuilt(nativertDir, prebuiltPath string, t prebuiltTarget) (string, error) {
 	spec, err := loadSpec(nativertDir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	have, err := os.ReadFile(filepath.FromSlash(prebuiltPath))
 	if err != nil {
-		return fmt.Errorf("%s is missing or unreadable (%v): run go run ./scripts/nativert-prebuilt", prebuiltPath, err)
+		return "", fmt.Errorf("%s is missing or unreadable (%v): run go run ./scripts/nativert-prebuilt", prebuiltPath, err)
 	}
 	haveNames, err := extractStringSlice(string(have), "func "+t.NamesFunc+"() []string")
 	if err != nil {
-		return fmt.Errorf("%s: %w: run go run ./scripts/nativert-prebuilt", prebuiltPath, err)
+		return "", fmt.Errorf("%s: %w: run go run ./scripts/nativert-prebuilt", prebuiltPath, err)
 	}
-	if strings.Join(haveNames, ",") != strings.Join(spec.Units, ",") {
-		return fmt.Errorf("%s unit list differs from Freestanding() in nativert.ergo (prebuilt=%v, Freestanding()=%v): run go run ./scripts/nativert-prebuilt", prebuiltPath, haveNames, spec.Units)
+	units := targetUnits(t, spec)
+	if strings.Join(haveNames, ",") != strings.Join(units, ",") {
+		want := "Freestanding() in nativert.ergo"
+		if t.MacOnly {
+			want = "the declared darwin/arm64 list in scripts/nativert-prebuilt"
+		}
+		return "", fmt.Errorf("%s unit list differs from %s (prebuilt=%v, want=%v): run go run ./scripts/nativert-prebuilt", prebuiltPath, want, haveNames, units)
+	}
+	if t.MacOnly {
+		livePath := filepath.Join(filepath.Dir(prebuiltPath), filepath.Base(filepath.FromSlash(t.LivePath)))
+		haveLive, err := os.ReadFile(livePath)
+		if err != nil {
+			return "", fmt.Errorf("%s is missing or unreadable (%v): run go run ./scripts/nativert-prebuilt", livePath, err)
+		}
+		wantLive, err := renderLive(nativertDir, spec, t)
+		if err != nil {
+			return "", err
+		}
+		if !bytes.Equal(haveLive, wantLive) {
+			return "", fmt.Errorf("%s does not hold the live SHA-256 of the declared %s sources: run go run ./scripts/nativert-prebuilt", livePath, t.Name)
+		}
+		if !macBuildHost() {
+			recorded, ok := recordedDigest(have, t)
+			if !ok {
+				return "", fmt.Errorf("%s records no well-formed %s: run go run ./scripts/nativert-prebuilt -target %s on a darwin/arm64 Mac", prebuiltPath, t.DigestName, t.Name)
+			}
+			liveHash, err := sourcesSHA256(nativertDir, spec.Headers, units)
+			if err != nil {
+				return "", err
+			}
+			if recorded != liveHash {
+				return fmt.Sprintf("stale %s: recorded %s, live %s: %s builds are refused until a Mac rebuilds the table (go run ./scripts/nativert-prebuilt -target %s)", t.Name, recorded, liveHash, t.Name, t.Name), nil
+			}
+			return "", nil
+		}
 	}
 	if t.Shared {
 		wantFlagsLine := fmt.Sprintf("let PrebuiltFlags = %q", flagsLine(t, spec.Flags))
 		if !strings.Contains(string(have), wantFlagsLine) {
-			return fmt.Errorf("%s flags differ from FreestandingFlags() in nativert.ergo: run go run ./scripts/nativert-prebuilt", prebuiltPath)
+			return "", fmt.Errorf("%s flags differ from FreestandingFlags() in nativert.ergo: run go run ./scripts/nativert-prebuilt", prebuiltPath)
 		}
-		wantHash, err := sourcesSHA256(nativertDir, spec)
+		wantHash, err := sourcesSHA256(nativertDir, spec.Headers, units)
 		if err != nil {
-			return err
+			return "", err
 		}
 		wantHashLine := fmt.Sprintf("let PrebuiltSourcesSHA256 = %q", wantHash)
 		if !strings.Contains(string(have), wantHashLine) {
-			return fmt.Errorf("%s sources SHA-256 differs from Headers()+Freestanding() on disk: run go run ./scripts/nativert-prebuilt", prebuiltPath)
+			return "", fmt.Errorf("%s sources SHA-256 differs from Headers()+Freestanding() on disk: run go run ./scripts/nativert-prebuilt", prebuiltPath)
 		}
 	}
 	want, err := renderWithSpec(nativertDir, spec, t)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !bytes.Equal(have, want) {
-		return fmt.Errorf("%s is stale: run go run ./scripts/nativert-prebuilt", prebuiltPath)
+		return "", fmt.Errorf("%s is stale: run go run ./scripts/nativert-prebuilt", prebuiltPath)
 	}
-	return nil
+	return "", nil
 }
 
 func fail(err error) {
@@ -488,7 +681,7 @@ func fail(err error) {
 
 func main() {
 	check := flag.Bool("check", false, "exit 1 when a prebuilt table is stale or differs from Freestanding()")
-	sel := flag.String("target", "", "the table to write or check: linux/amd64 or linux/arm64 (default: both)")
+	sel := flag.String("target", "", "the table to write or check: linux/amd64, linux/arm64 or darwin/arm64 (default: every table this host can build)")
 	flag.Parse()
 	ts, err := selectTargets(*sel)
 	if err != nil {
@@ -496,13 +689,29 @@ func main() {
 	}
 	if *check {
 		for _, t := range ts {
-			if err := checkPrebuilt(nativertDir, filepath.FromSlash(t.OutPath), t); err != nil {
+			note, err := checkPrebuilt(nativertDir, filepath.FromSlash(t.OutPath), t)
+			if err != nil {
 				fail(err)
+			}
+			if note != "" {
+				fmt.Printf("nativert-prebuilt: %s\n", note)
 			}
 		}
 		return
 	}
 	for _, t := range ts {
+		if t.MacOnly {
+			if err := writeLive(t); err != nil {
+				fail(err)
+			}
+		}
+		if t.MacOnly && !macBuildHost() {
+			if *sel == t.Name {
+				fail(fmt.Errorf("%s can only be built on a darwin/arm64 Mac (this host is %s/%s)", t.Name, runtime.GOOS, runtime.GOARCH))
+			}
+			fmt.Fprintf(os.Stderr, "nativert-prebuilt: skipping %s: built only on a darwin/arm64 Mac\n", t.Name)
+			continue
+		}
 		want, err := renderTarget(nativertDir, t)
 		if err != nil {
 			fail(err)
@@ -511,4 +720,20 @@ func main() {
 			fail(fmt.Errorf("write %s: %v", t.OutPath, err))
 		}
 	}
+}
+
+// writeLive writes a Mac-only table's live file, on any host.
+func writeLive(t prebuiltTarget) error {
+	spec, err := loadSpec(nativertDir)
+	if err != nil {
+		return err
+	}
+	live, err := renderLive(nativertDir, spec, t)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.FromSlash(t.LivePath), live, 0o644); err != nil {
+		return fmt.Errorf("write %s: %v", t.LivePath, err)
+	}
+	return nil
 }
