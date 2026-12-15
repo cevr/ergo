@@ -42,6 +42,16 @@
       "to": "at+int(n) > r.Chains.Len()",
       "rule": "A chain length past the words left, up to the largest word, makes a run not whole; it is compared as a word, never converted to an int first (a checked conversion faults past the largest int).",
       "killers": ["std/profile:law:WholeCountsTheChains"]
+    },
+    {
+      "name": "profile-host-write-ignores-missing-parent",
+      "origin": "wf10 STD-PROFILE-HOST-HAS-NATIVE-ROWS-P1",
+      "file": "std/profile/native.ergo",
+      "decl": "writeRegionsVia",
+      "from": "\tcase fs.NotFound:\n\t\tfail Off{Reason: \"write \" + path + \": open \" + path + \": \" + os.ErrnoText(2)}\n",
+      "to": "\tcase fs.NotFound:\n\t\treturn\n",
+      "rule": "A write under a missing parent fails Off named \"write \" + path, as the Go binding does; it is not ignored as a success.",
+      "killers": ["std/profile:law:RegionsPathAndWriteAgreeWithGo"]
     }
   ]
 }
