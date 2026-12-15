@@ -1,0 +1,7 @@
+{
+  "about": "compiler/conformance: Python-compatible JSON codecs, canonical SHA-256 digests and safe relative path helpers for the conformance checks.",
+  "mutants": [
+    {"name":"conf-shared-safe-path-allows-dotdot","origin":"wf10 CONFORMANCE-CHECKS-RUN-IN-ERGO-P1","file":"compiler/conformance/pyjson.ergo","decl":"hasParentPath","from":"func hasParentPath(value string) bool {\n\tslices.Contains(PathParts(value), \"..\")\n}","to":"func hasParentPath(value string) bool {\n\tfalse\n}","rule":"SafeRelativePath refuses any path containing a .. parent traversal segment.","killers":["compiler/conformance:law:ConformancePyJsonLaw"]},
+    {"name":"conf-shared-canonical-sha-ignores-content","origin":"wf10 CONFORMANCE-CHECKS-RUN-IN-ERGO-P1","file":"compiler/conformance/pyjson.ergo","decl":"CanonicalSHA256","from":"\thex.Encode(sha256.Sum(CanonicalJSON(value)))\n","to":"\thex.Encode(sha256.Sum(\"\"))\n","rule":"CanonicalSHA256 hashes the canonical JSON bytes of the given value rather than a constant empty input.","killers":["compiler/conformance:law:ConformancePyJsonLaw"]}
+  ]
+}
