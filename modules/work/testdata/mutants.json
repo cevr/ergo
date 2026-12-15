@@ -806,13 +806,8 @@
       "from": "\ttry t.writes.WriteFile(ours, merged.Text)\n\tif merged.Conflicts.Len() > 0 {\n\t\treturn MergeConflict{Path: path, Class: name,",
       "to": "\tif merged.Conflicts.Len() > 0 {\n\t\treturn MergeConflict{Path: path, Class: name,",
       "rule": "merge-file leaves the merge in ours, the file Git keeps: memory's MergeFileWritesTheMerge.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MergeFileWritesTheMerge"
       ]
     },
     {
@@ -822,13 +817,8 @@
       "from": "\tif merged.Conflicts.Len() > 0 {\n\t\treturn MergeConflict{Path: path, Class: name,",
       "to": "\tif false {\n\t\treturn MergeConflict{Path: path, Class: name,",
       "rule": "A merge with conflicts ends with status 1, so Git keeps the file conflicted: the merge-clash case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:MergeDriverFailureAndUntrustedDeriveRefuse"
       ]
     },
     {
@@ -1850,13 +1840,8 @@
       "from": "\t\t\tif r.Status != 0 {\n\t\t\t\treturn MergeConflict{Path: path, Class: \"driver\"",
       "to": "\t\t\tif false {\n\t\t\t\treturn MergeConflict{Path: path, Class: \"driver\"",
       "rule": "A driver that fails is a conflict, so Git keeps the file conflicted (the merge-driver case).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:MergeDriverFailureAndUntrustedDeriveRefuse"
       ]
     },
     {
@@ -1866,13 +1851,8 @@
       "from": "\t\tif !trusted(t, c) {\n\t\t\treturn untrusted(c)\n\t\t}",
       "to": "\t\tlet _ = trusted(t, c)",
       "rule": "A derived command runs only after work trust (the derive-untrusted case).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:MergeDriverFailureAndUntrustedDeriveRefuse"
       ]
     },
     {
