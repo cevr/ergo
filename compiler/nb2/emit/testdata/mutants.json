@@ -2320,6 +2320,18 @@
       "killers": [
         "compiler/nb2/emit:law:HelpersEncodeOnEveryEmitter"
       ]
+    },
+    {
+      "name": "emit-target-arm64-uses-the-x64-start",
+      "origin": "bite-1 NB2-EMIT-NATIVE-LINKS-FOR-ITS-TARGET r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "startArm64",
+      "from": "\ttry objfmt.DevStartArm64(\"main\")\n",
+      "to": "\tobjfmt.DevStartX64(\"main\")\n",
+      "rule": "A linux/arm64 image starts with the arm64 start object: an x86-64 start in it is an image whose entry no AArch64 core runs.",
+      "killers": [
+        "compiler/nb2/emit:law:NativeForLinuxArm64IsAWellFormedImage"
+      ]
     }
   ]
 }

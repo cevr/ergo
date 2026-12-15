@@ -10,7 +10,111 @@ import strings
 // LinkedRC(…, rt, false) links it, so the executable frees what it
 // allocates and writes in place a block it alone holds.
 func Native(p mir.Program, rt [][]byte) []byte fails NotEmitted {
-	try LinkedRC(rc.Insert(p), rt, false)
+	try NativeFor(LinuxAmd64, p, rt)
+}
+
+// NativeFor is Native for target t: its functions in t's instruction set,
+// t's start object, linked by t's linker.
+func NativeFor(t Target, p mir.Program, rt [][]byte) []byte fails NotEmitted {
+	try LinkedRCFor(t, rc.Insert(p), rt, false)
+}
+
+// NativeForLinuxArm64IsAWellFormedImage: a seeded program (an int Main
+// over its argc, a call to a second function, a record and a branch)
+// linked with the Dev start for linux/arm64 is an AArch64 executable
+// whose entry lies inside its executable segment, and for linux/amd64
+// LinkedFor gives the image Linked gives.
+law NativeForLinuxArm64IsAWellFormedImage(seed uint64) {
+	let p = targetLawProgram(seed)
+	let arm = LinkedFor(LinuxArm64, p, [][]byte{}) catch {
+	case NotEmitted:
+		return false
+	}
+	let amd = LinkedFor(LinuxAmd64, p, [][]byte{}) catch {
+	case NotEmitted:
+		return false
+	}
+	let old = Linked(p, [][]byte{}) catch {
+	case NotEmitted:
+		return false
+	}
+	elfMachine(arm) == 183 && elfEntryInText(arm) && elfMachine(amd) == 62 && amd == old
+}
+
+// targetLawProgram is seed's program for NativeForLinuxArm64IsAWellFormedImage:
+// Main(argc) adds a seeded constant to argc, calls f with it and argc,
+// returns one of two record fields by a compare; f folds its two
+// arguments by a seeded operation.
+func targetLawProgram(seed uint64) mir.Program {
+	let ops = []int{mir.BAdd, mir.BSub, mir.BXor, mir.BOr, mir.BAnd, mir.BMul}
+	let op = ops[int(seed%uint64(ops.Len()))]
+	let k = int((seed / uint64(8)) % uint64(1000))
+	let mut t = mir.NewTable()
+	let recT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "P", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.P"})
+	let f = mir.Func{..mir.NewFunc("f", 2, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{targetIns(mir.OBin, 2, 0, 1, op), targetIns(mir.ORet, -1, 2, -1, -1)}, 0), MutArgs: []bool{false, false}}
+	let mainF = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, recT, mir.TInt, mir.TBool}, mir.TInt, []int{}, []mir.Ins{}, 2),
+		Code: []mir.Ins{
+			mir.Ins{..targetIns(mir.OConst, 1, -1, -1, -1), K: k},
+			targetIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			mir.Ins{..targetIns(mir.OCall, 3, 1, -1, -1), Xs: []int{2, 0}},
+			mir.Ins{..targetIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3, 2}},
+			targetIns(mir.OBin, 6, 3, 2, mir.BLt),
+			targetIns(mir.OBranch, -1, 6, 0, 1),
+			targetIns(mir.OLabel, -1, 0, -1, -1),
+			targetIns(mir.OField, 5, 4, 0, -1),
+			targetIns(mir.ORet, -1, 5, -1, -1),
+			targetIns(mir.OLabel, -1, 1, -1, -1),
+			targetIns(mir.OField, 5, 4, 1, -1),
+			targetIns(mir.ORet, -1, 5, -1, -1),
+		},
+		MutArgs: []bool{false},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{mainF, f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+func targetIns(op uint8, d int, a int, b int, c int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+
+// elfLE is the little-endian n-byte word of img at off.
+func elfLE(img []byte, off int, n int) uint64 {
+	let mut v = uint64(0)
+	for i in 0..n {
+		v = v | uint64(img[off+i])<<uint64(8*i)
+	}
+	v
+}
+
+// elfMachine is an ELF image's e_machine (62 x86-64, 183 AArch64).
+func elfMachine(img []byte) int {
+	if img.Len() < 64 {
+		return -1
+	}
+	int(elfLE(img, 18, 2))
+}
+
+// elfEntryInText is whether an ELF image's e_entry lies inside a PT_LOAD
+// segment that is executable.
+func elfEntryInText(img []byte) bool {
+	if img.Len() < 64 {
+		return false
+	}
+	let entry = elfLE(img, 24, 8)
+	let phoff = int(elfLE(img, 32, 8))
+	let phsize = int(elfLE(img, 54, 2))
+	let phnum = int(elfLE(img, 56, 2))
+	for i in 0..phnum {
+		let at = phoff + i*phsize
+		if at+56 > img.Len() {
+			return false
+		}
+		let exec = elfLE(img, at+4, 4)&uint64(1) == uint64(1)
+		let vaddr = elfLE(img, at+16, 8)
+		let filesz = elfLE(img, at+32, 8)
+		if elfLE(img, at, 4) == uint64(1) && exec && entry >= vaddr && entry < vaddr+filesz {
+			return true
+		}
+	}
+	false
 }
 
 // Executable is p as a linked x86-64 ELF executable. Its C-ABI main runs
@@ -25,7 +129,12 @@ func Executable(p mir.Program) []byte fails NotEmitted { try Linked(p, [][]byte{
 // ergo_rt_init before main, and main flushes held standard output before
 // it returns. An empty rt links p alone, with objfmt's start.
 func Linked(p mir.Program, rt [][]byte) []byte fails NotEmitted {
-	try linkedWith(p, rt, false, false)
+	try LinkedFor(LinuxAmd64, p, rt)
+}
+
+// LinkedFor is Linked for target t.
+func LinkedFor(t Target, p mir.Program, rt [][]byte) []byte fails NotEmitted {
+	try linkedWithUnique(t, p, rt, false, false, false)
 }
 
 // LinkedRC is Linked for a program whose RC operations were inserted by
@@ -33,12 +142,17 @@ func Linked(p mir.Program, rt [][]byte) []byte fails NotEmitted {
 // drops Main's result and counted globals and asserts
 // ergo_alloc_stats().live_blocks == 0 (touched for NB2-RC-NATIVE).
 func LinkedRC(p mir.Program, rt [][]byte, checkLeak bool) []byte fails NotEmitted {
+	try LinkedRCFor(LinuxAmd64, p, rt, checkLeak)
+}
+
+// LinkedRCFor is LinkedRC for target t.
+func LinkedRCFor(t Target, p mir.Program, rt [][]byte, checkLeak bool) []byte fails NotEmitted {
 	let bad = mir.ProgramLayoutErrs(p)
 	if bad.Len() > 0 {
 		let fn = if p.Entry >= 0 && p.Entry < p.Funcs.Len() { p.Funcs[p.Entry].Name } else { "" }
 		return NotEmitted{Func: fn, Op: "layout", Why: bad[0]}
 	}
-	try linkedWith(p, rt, true, checkLeak)
+	try linkedWithUnique(t, p, rt, true, checkLeak, false)
 }
 
 // LinkedRCChecked is LinkedRC with an optional runtime check on statically
@@ -51,25 +165,52 @@ func LinkedRCChecked(p mir.Program, rt [][]byte, checkLeak bool, checkUnique boo
 		let fn = if p.Entry >= 0 && p.Entry < p.Funcs.Len() { p.Funcs[p.Entry].Name } else { "" }
 		return NotEmitted{Func: fn, Op: "layout", Why: bad[0]}
 	}
-	try linkedWithUnique(p, rt, true, checkLeak, checkUnique)
+	try linkedWithUnique(LinuxAmd64, p, rt, true, checkLeak, checkUnique)
 }
 
-func linkedWith(p mir.Program, rt [][]byte, rcMode bool, checkLeak bool) []byte fails NotEmitted {
-	try linkedWithUnique(p, rt, rcMode, checkLeak, false)
-}
-
-func linkedWithUnique(p mir.Program, rt [][]byte, rcMode bool, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
+// linkedWithUnique dispatches once on t: its assembler emits p's object,
+// and its start object and linker make the image.
+func linkedWithUnique(t Target, p mir.Program, rt [][]byte, rcMode bool, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
 	let withRt = rt.Len() > 0
-	let prog = try objectWithUnique(p, withRt, rcMode, checkLeak, checkUnique)
-	let start = objfmt.WriteELF64(if withRt { objfmt.RuntimeStartX64("main", "ergo_rt_init") } else { objfmt.DevStartX64("main") }) catch {
-	case objfmt.ObjError as o:
-		return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", o.Reason)
+	match t {
+	case LinuxAmd64:
+		let prog = try objectWithUnique(p, objfmt.NewAmd64Asm, withRt, rcMode, checkLeak, checkUnique)
+		let start = objfmt.WriteELF64(if withRt { objfmt.RuntimeStartX64("main", "ergo_rt_init") } else { objfmt.DevStartX64("main") }) catch {
+		case objfmt.ObjError as o:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", o.Reason)
+		}
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked as n:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "link", n.Op+": "+n.Reason)
+		}
+		l.Image
+	case LinuxArm64:
+		let prog = try objectWithUnique(p, objfmt.NewArm64Asm, withRt, rcMode, checkLeak, checkUnique)
+		let startObj = startArm64(withRt) catch {
+		case objfmt.UndefinedLabel:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", "the arm64 start object jumps to a label never placed")
+		case objfmt.Unencodable as u:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", "the arm64 start object cannot encode \(u.Op) \(u.Field) \(u.Value)")
+		}
+		let start = objfmt.WriteELF64(startObj) catch {
+		case objfmt.ObjError as o:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", o.Reason)
+		}
+		let (image, _) = objfmt.LinkLinuxArm64([][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked as n:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "link", n.Op+": "+n.Reason)
+		}
+		image
 	}
-	let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
-	case objfmt.NotLinked as n:
-		return refuse(Ctx{..newCtx(p), fn: p.Entry}, "link", n.Op+": "+n.Reason)
+}
+
+// startArm64 is the linux/arm64 start object: the runtime's when withRt,
+// else the Dev start.
+func startArm64(withRt bool) objfmt.Object fails objfmt.UndefinedLabel | objfmt.Unencodable {
+	if withRt {
+		return try objfmt.RuntimeStartArm64("main", "ergo_rt_init")
 	}
-	l.Image
+	try objfmt.DevStartArm64("main")
 }
 
 // Object is p emitted as a relocatable x86-64 ELF object, unlinked: its
@@ -118,15 +259,25 @@ func EmitFuncIn[E objfmt.Emitter](fe mut FuncEmitter, e mut E, fi int) fails Not
 }
 
 func initEmitCtx(p mir.Program, withRt bool, rcMode bool) (Ctx, []int) fails NotEmitted {
+	try initEmitCtxWith(p, objfmt.NewAmd64Asm, withRt, rcMode)
+}
+
+// initEmitCtxWith is initEmitCtx for the assemblers fresh makes: the
+// object, the registers and the helpers are those of their architecture.
+func initEmitCtxWith[E objfmt.Emitter](p mir.Program, fresh func() E, withRt bool, rcMode bool) (Ctx, []int) fails NotEmitted {
 	let mut c = newCtx(p)
+	c.arch = archOf(fresh())
+	c.regs = regsOf(fresh())
+	c.Obj.Arch = c.arch
 	c.rcMode = rcMode
 	c.guard = withRt
 	c.steps = withRt && spawns(p)
-	let codeOff = c.Obj.AppendText(defectCode)
-	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
+	let defect = defectCodeOf(c.arch)
+	let codeOff = c.Obj.AppendText(defect)
+	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defect.Len())})
 	if withRt {
 		c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect.flush", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
-		let mut a = objfmt.NewAmd64Asm()
+		let mut a = fresh()
 		flushThenDefect(&c, &a)
 		try place(&c, &a, c.defectAt)
 	}
@@ -146,28 +297,28 @@ func initEmitCtx(p mir.Program, withRt bool, rcMode bool) (Ctx, []int) fails Not
 }
 
 func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte fails NotEmitted {
-	try objectWithUnique(p, withRt, rcMode, checkLeak, false)
+	try objectWithUnique(p, objfmt.NewAmd64Asm, withRt, rcMode, checkLeak, false)
 }
 
-func objectWithUnique(p mir.Program, withRt bool, rcMode bool, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
-	let (c0, caps) = try initEmitCtx(p, withRt, rcMode)
+func objectWithUnique[E objfmt.Emitter](p mir.Program, fresh func() E, withRt bool, rcMode bool, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
+	let (c0, caps) = try initEmitCtxWith(p, fresh, withRt, rcMode)
 	let mut c = c0
 	c.checkUnique = checkUnique
 	for fi in 0..p.Funcs.Len() {
-		let mut a = objfmt.NewAmd64Asm()
+		let mut a = fresh()
 		try emitFunc(&c, &a, fi)
 		try place(&c, &a, c.fnSyms[fi])
 	}
 	for fi, n in caps {
 		if n >= 0 {
 			c.fn = fi
-			let mut a = objfmt.NewAmd64Asm()
+			let mut a = fresh()
 			try thunkOf(&c, &a, fi, n)
 			try place(&c, &a, c.fnSyms[p.Funcs.Len()+fi])
 		}
 		if boxable(p.Funcs[fi], n) {
 			c.fn = fi
-			let mut b = objfmt.NewAmd64Asm()
+			let mut b = fresh()
 			try boxedOf(&c, &b, fi, n) // touched for CALL
 			try place(&c, &b, c.fnSyms[2*p.Funcs.Len()+fi])
 		}
@@ -175,27 +326,47 @@ func objectWithUnique(p mir.Program, withRt bool, rcMode bool, checkLeak bool, c
 	c.fn = p.Entry
 	if entryNeedsHostConsole(p) && withRt {
 		let th = c.Obj.AddSym(objfmt.SymSpec{Name: hostConsoleThunk, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
-		let mut a = objfmt.NewAmd64Asm()
+		let mut a = fresh()
 		hostConsolePrintln(&c, &a)
 		try place(&c, &a, th)
 	}
-	let mut a = objfmt.NewAmd64Asm()
+	let mut a = fresh()
 	try entryMainWith(&c, &a, withRt, checkLeak)
 	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	let mut bodyAt = mainAt
 	if withRt {
 		bodyAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.main", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 		try place(&c, &a, bodyAt)
-		let mut m = objfmt.NewAmd64Asm()
+		let mut m = fresh()
 		mainOnStack(&c, &m, bodyAt)
 		try place(&c, &m, mainAt)
 	} else {
 		try place(&c, &a, mainAt)
 	}
 	let obs = ObsTable(c.Obj, p.Funcs, p.Entry, c.fnSyms, caps, mainAt, bodyAt)
-	debug.WriteELF64(c.Obj, obs) catch {
+	objfmt.WriteELF64With(c.Obj, sectionsFor(c.Obj, obs)) catch {
 	case objfmt.ObjError as o:
 		return refuse(c, "object", o.Reason)
+	}
+}
+
+// sectionsFor is the debug and observability sections of o's object:
+// debug.WriteELF64's on x86-64; on arm64 the same without .eh_frame, a
+// loaded section objfmt.LinkLinuxArm64 does not link yet (it skips the
+// others, which are not loaded).
+func sectionsFor(o objfmt.Object, obs debug.Obs) []objfmt.ExtraSection {
+	let all = debug.Sections(o, obs, false, uint64(0))
+	match o.Arch {
+	case objfmt.ArchX86_64:
+		all
+	case objfmt.ArchARM64:
+		let mut kept = []objfmt.ExtraSection{}
+		for s in all {
+			if s.Name != ".eh_frame" {
+				kept = kept.Append(s)
+			}
+		}
+		kept
 	}
 }
 
@@ -382,6 +553,21 @@ func spawns(p mir.Program) bool {
 // defectCode is nb2.defect(msg, len) on x86-64 Linux: write(2, msg, len),
 // then exit_group(2).
 let defectCode = []byte{0x48, 0x89, 0xf2, 0x48, 0x89, 0xfe, 0xbf, 0x02, 0x00, 0x00, 0x00, 0xb8, 0x01, 0x00, 0x00, 0x00, 0x0f, 0x05, 0xbf, 0x02, 0x00, 0x00, 0x00, 0xb8, 0xe7, 0x00, 0x00, 0x00, 0x0f, 0x05, 0xf4}
+
+// defectCodeArm64 is defectCode on arm64 Linux: mov x2, x1; mov x1, x0;
+// mov x0, #2; mov x8, #64 (write); svc #0; mov x0, #2; mov x8, #94
+// (exit_group); svc #0; brk #0.
+let defectCodeArm64 = []byte{0xe2, 0x03, 0x01, 0xaa, 0xe1, 0x03, 0x00, 0xaa, 0x40, 0x00, 0x80, 0xd2, 0x08, 0x08, 0x80, 0xd2, 0x01, 0x00, 0x00, 0xd4, 0x40, 0x00, 0x80, 0xd2, 0xc8, 0x0b, 0x80, 0xd2, 0x01, 0x00, 0x00, 0xd4, 0x00, 0x00, 0x20, 0xd4}
+
+// defectCodeOf is nb2.defect's code for arch.
+func defectCodeOf(arch objfmt.Arch) []byte {
+	match arch {
+	case objfmt.ArchX86_64:
+		defectCode
+	case objfmt.ArchARM64:
+		defectCodeArm64
+	}
+}
 
 // entryMain is the C-ABI main(argc, argv, envp): it calls the entry with
 // argc as it arrived, flushes the runtime's held standard output when
