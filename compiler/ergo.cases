@@ -8,6 +8,10 @@ property compiler/hygiene.GoLeftShardFindingsLaw tape h1:lfFyprVApKeDScG+sSe4BAE
 property compiler/hygiene.RowResidueLaw tape h1:t9vNHBq0pjm68ZcJTTGKRfkuIPzerhHxlt1SrOSNysw= -
 property compiler/hygiene.SpecItemsCitedLaw tape h1:Ll+oavlhuCUyXS7k+V4WcuTKI4odmZ7Sr+Dtil0AnO0= 5
 property compiler/hygiene.SpecStatusIsGeneratedLaw tape h1:MaKwW0MTPYtZF7nSWvHUfs9/k23dN29ijuedlKP9LAk= -
+property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:Y3m0YKuqkYIbF3vzJrjIheQGoa6oqhu4fGQU5uLSkAw= -
+property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:pn3N3qUi8ELi8YdShRymk5t+3DiYqOGCS+HI34EDgNE= -
+property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:8iecQbJZ8uSglTJHWu9mrvHhCfLPrWZSJHBhvrJlzfQ= -
+property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:WDX5F/t7PP3uleByyUw24Wmt9a1NT40xLHYqoGmUh7k= -
 property compiler/syntax.SkipStartsOnlyBeforeALiteral tape h1:754QjGkO248RgCvf1Z6FDkXqyZ2PCgo5QxUvn2Mhl/s= 1,2
 property compiler/syntax.TryWrapsItsOperand tape h1:vL6cYGIbOTik0Awd3rxvJ1ZVT4jfezLvd5TcjKK1ry0= -
 property main.A64FormsMatchArchitecturalWords tape h1:US11ASb9tF7Wv3rczk1vc8u7RgvFw0RSVoiqJzhCa+Q= -
