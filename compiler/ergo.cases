@@ -1,5 +1,6 @@
 property compiler/check/expr.IdenticalTypeIsAnEquivalence tape h1:xOmAOFxEJrB2vBDY6uuaGRg6ZQgyFCY1OiQJtuuDVMc= -
 property compiler/cmd/ergo.FilterFlagsSelectWhatTheEvaluatorRuns tape h1:qJ0euu7+Lbp9sLkgad48XF7KWdoOqHp008zr91JVPPM= -
+property compiler/conformance.ConformancePyJsonLaw tape h1:6G/HqBi5j7kcTVZokkzfh52wgIVEkhcMrJloE0JSg30= -
 property compiler/format.BlockCommentKeepsCommaTight tape h1:7OqMEgKZa1t5bJEhu79bTrTFte74bYV5bLDQXBRpFHU= -
 property compiler/format.PrecedenceSpacing tape h1:5QutJWIt2uTAtJvcojLzAUe3EhDLiHuJQLIlIkvdQeE= -
 property compiler/hygiene.CompilerMapsAreNotPointerKeyed tape h1:Ax8XmZ+bICZrF46/L6k0Ok7VXnA9fdw0qRZib3mroVk= -
