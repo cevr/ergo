@@ -1,6 +1,8 @@
 import machines
 import option
+import queue
 import sync
+import task
 import time
 
 // NoReply is the failure of Ask or Call when a target returns from its step without answering, exits before resolving a deferred reply, or fails or defects mid-step.
@@ -249,6 +251,88 @@ func FromActor[S, E, O, F](a Actor[S, E, machines.Decision[S, O], F]) ActorHandl
 }
 
 func asPeer(h ActorHandle) peer { h.p }
+
+// taskExitSig is the signal a task target's watcher sends its actor: the
+// watched task returned or was stopped (taskExitOk), or it failed
+// (taskExitFailed). A defect sends nothing: the watcher dies with the
+// defect's reason and the actor, whose child the watcher is, defects with it.
+type taskExitSig =
+	| taskExitOk{}
+	| taskExitFailed{}
+
+// taskFeedState is the internal actor's state: keep is the sink queue that
+// holds the watcher task for the actor's lifetime, so no scope stops it.
+type taskFeedState { keep queue.Queue[task.Task[bool]] }
+
+// FromTask adapts a running task.Task into a Target without a user-visible
+// actor wrapper: an internal actor ends as the task ended, its watcher task
+// taking the task's exit once (ExitOf consumes the task it pops from the
+// hand-off queue, so a second waiter never exists) and sending the exit as
+// a signal: Done or Stopped is Halt-normal, a typed failure is Failed, a
+// defect defects the watcher and with it the actor. Stopping the target
+// halts the actor; the watcher, the actor's child by its state sink, is
+// stopped with the actor's release, and its wait ending stops and drains
+// the watched task, so the stop is never ignored. Peer operations are
+// makeActorPeer's, as every other Target's are. T is unmarked: a generic
+// body that drops the watched value cannot yet release an own T
+// (GEN9-GAP42, as process.Run states it), so a task of own T is refused here.
+func FromTask[T, E](t own task.Task[T, E]) Target needs time.Scheduler {
+	let keepQ = queue.New[task.Task[bool]](1)
+	let spec = LiveMachine[taskFeedState, taskExitSig, bool, taskExitFailed]{
+		Initial: taskFeedState{keep: keepQ},
+		Step:    func(s taskFeedState, sig taskExitSig) machines.Decision[taskFeedState, bool] fails taskExitFailed {
+			let _ = s
+			match sig {
+			case taskExitOk:
+				machines.Done[bool]{Output: true}
+			case taskExitFailed:
+				return taskExitFailed
+			}
+		},
+		After: func(s taskFeedState) option.Option[Timeout[taskExitSig]] {
+			let _ = s
+			option.None
+		},
+		Work: func(s taskFeedState) option.Option[func(send entry func(e taskExitSig)) defects] {
+			let _ = s
+			option.None
+		},
+		Exit: func(s taskFeedState) option.Option[func()] {
+			let _ = s
+			option.None
+		},
+	}
+	let raw = StartLive(spec, 16, func(o bool) { let _ = o })
+	let taskQ = queue.New[task.Task[T, E]](1)
+	taskQ.Push(t) catch {
+	case queue.Closed:
+	}
+	let watch = task.Go() {
+		for c in taskQ.Values() {
+			match task.ExitOf(c) {
+			case task.Done[T]:
+				raw.Send(taskExitOk) catch {
+				case Stopped:
+				}
+			case task.Failed[E]:
+				raw.Send(taskExitFailed) catch {
+				case Stopped:
+				}
+			case task.Defected as d:
+				die d.Reason
+			case task.Stopped:
+				raw.Send(taskExitOk) catch {
+				case Stopped:
+				}
+			}
+		}
+		true
+	}
+	keepQ.Push(watch) catch {
+	case queue.Closed:
+	}
+	ActorHandle{p: makeActorPeer(raw)}
+}
 
 // Address is a typed, copyable handle to an actor's mailbox supporting fire-and-forget Send and synchronous/deferred Ask.
 type Address[M] {

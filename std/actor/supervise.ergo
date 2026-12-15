@@ -1,8 +1,11 @@
 import machines
 import option
+import queue
 import schedule
+import scope
 import supervise
 import sync
+import task
 import time
 
 // RestartMode determines when a supervised child is restarted upon exit.
@@ -44,6 +47,21 @@ func TransientChild[R](name string, start own func() Target needs R | time.Sched
 // ergo:was ScopedTemporaryChild
 func TemporaryChild[R](name string, start own func() Target needs R | time.Scheduler) ChildSpec[R] {
 	ChildSpec[R]{Name: name, Restart: Temporary, Start: start}
+}
+
+// PermanentTask constructs a ChildSpec whose task child is always restarted on exit unless the supervisor shuts down: each start runs the task and supervises it through FromTask.
+func PermanentTask[T, E, R](name string, start own func() task.Task[T, E] needs R | time.Scheduler) ChildSpec[R] {
+	ChildSpec[R]{Name: name, Restart: Permanent, Start: func() Target needs R | time.Scheduler { FromTask(start()) }}
+}
+
+// TransientTask constructs a ChildSpec whose task child is restarted only after an abnormal termination (a typed failure or a defect): each start runs the task and supervises it through FromTask.
+func TransientTask[T, E, R](name string, start own func() task.Task[T, E] needs R | time.Scheduler) ChildSpec[R] {
+	ChildSpec[R]{Name: name, Restart: Transient, Start: func() Target needs R | time.Scheduler { FromTask(start()) }}
+}
+
+// TemporaryTask constructs a ChildSpec whose task child is never automatically restarted and is dropped upon exit: each start runs the task and supervises it through FromTask, so stopping the supervisor stops the task.
+func TemporaryTask[T, E, R](name string, start own func() task.Task[T, E] needs R | time.Scheduler) ChildSpec[R] {
+	ChildSpec[R]{Name: name, Restart: Temporary, Start: func() Target needs R | time.Scheduler { FromTask(start()) }}
 }
 
 type supEntry[R] {
@@ -424,6 +442,102 @@ func supShutdownReverse() bool needs time.Scheduler | time.Clock {
 		return false
 	}
 	log.Get() == []string{"stop:C", "stop:B", "stop:A"}
+}
+
+// taskChildCrash is the deliberate defect a crashing task child dies with.
+type taskChildCrash {}
+
+// taskChildBlock is the block of a task child in the law below: it registers
+// its exit mark, waits for one gate value, then dies with taskChildCrash
+// when crash, else returns 7. A stop while it waits runs the exit mark and
+// ends it by interruption.
+func taskChildBlock(gate queue.Queue[int], marks queue.Queue[int], crash bool) int fails queue.Closed defects {
+	scope.OnExit() {
+		marks.Push(1) catch {
+		case queue.Closed:
+		}
+	}
+	try gate.Pop()
+	if crash {
+		die taskChildCrash
+	}
+	7
+}
+
+// SupervisedTemporaryTaskDropsOnExitAndStopsWithSupervisor: a TemporaryTask
+// child under a DynamicSupervisor is not restarted and is removed from the
+// live children when it exits, whether it returns (crash false) or dies
+// (crash true); and a still-running TemporaryTask child is stopped, its
+// exit actions run, when the supervisor shuts down. A stop the supervisor
+// sends that the task target ignores fails the second half at once (its
+// exit mark is missing when Shutdown has returned).
+law SupervisedTemporaryTaskDropsOnExitAndStopsWithSupervisor(crash bool) {
+	let clk = time.NewManual(0)
+	with context { time.Scheduler: clk, time.Clock: clk } {
+		supTemporaryTaskDrops(clk, crash)
+	}
+}
+
+func supTemporaryTaskDrops(clk time.Manual, crash bool) bool needs time.Scheduler | time.Clock {
+	let pol = supervise.Supervision{Strategy: supervise.OneForOne, Intensity: supervise.Intensity{Max: 5, Period: 60s}, Backoff: schedule.Spaced(0s)}
+	let gate = queue.New[int](1)
+	let marks = queue.New[int](4)
+	let starts = sync.NewRef(0)
+	let sup = SuperviseSet([]ChildSpec{
+		TemporaryTask("t", func() task.Task[int, queue.Closed] needs time.Scheduler {
+			starts.Update(func(n int) int { n + 1 })
+			task.Go(func() int fails queue.Closed needs time.Scheduler {
+				try taskChildBlock(gate, marks, crash)
+			})
+		}),
+	}, pol) catch {
+	case _:
+		return false
+	}
+	let ids = Children(sup)
+	if ids.Len() != 1 {
+		return false
+	}
+	let mut released = true
+	gate.Push(0) catch {
+	case queue.Closed:
+		released = false
+	}
+	if !released {
+		return false
+	}
+	clk.Advance(0s)
+	clk.Advance(0s)
+	let dropped = Children(sup).Len() == 0 && starts.Get() == 1 && RestartsOf(sup, ids[0]) == 0 && marks.Len() == 1
+	Shutdown(sup) catch {
+	case _:
+	}
+	if !dropped {
+		return false
+	}
+	let gate2 = queue.New[int](1)
+	let marks2 = queue.New[int](4)
+	let starts2 = sync.NewRef(0)
+	let sup2 = SuperviseSet([]ChildSpec{
+		TemporaryTask("live", func() task.Task[int, queue.Closed] needs time.Scheduler {
+			starts2.Update(func(n int) int { n + 1 })
+			task.Go(func() int fails queue.Closed needs time.Scheduler {
+				try taskChildBlock(gate2, marks2, false)
+			})
+		}),
+	}, pol) catch {
+	case _:
+		return false
+	}
+	if Children(sup2).Len() != 1 {
+		return false
+	}
+	let mut stoppedDown = true
+	Shutdown(sup2) catch {
+	case _:
+		stoppedDown = false
+	}
+	stoppedDown && starts2.Get() == 1 && marks2.Len() == 1
 }
 
 func sendShutdownAsk[R](sup DynamicSupervisor[R], ack sync.Deferred[bool]) bool {
