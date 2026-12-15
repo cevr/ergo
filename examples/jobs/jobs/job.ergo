@@ -138,7 +138,7 @@ func Settle(j Job, now time.Time) Job {
 			match Step(at.State, t.Value.Signal) {
 			case machines.Enter[State] as e:
 				at = Job{..at, State: e.Next, Since: due}
-			case _:
+			case machines.Stay[State], machines.Emit[State, State], machines.Tell[State, State], machines.Ignore, machines.Reject, machines.Done[State]:
 				return at
 			}
 		}
@@ -157,14 +157,14 @@ law SettleComposes(state int, since int64, a int64, b int64) {
 
 // stateOf is the state a generated number names.
 func stateOf(n int) State {
-	match ((n % 4) + 4) % 4 {
-	case 0:
+	let m = ((n % 4) + 4) % 4
+	if m == 0 {
 		Queued
-	case 1:
+	} else if m == 1 {
 		Running
-	case 2:
+	} else if m == 2 {
 		Done
-	case _:
+	} else {
 		Cancelled
 	}
 }
@@ -176,11 +176,59 @@ func Apply(j Job, sig Signal, now time.Time) Job fails Conflict {
 	match Step(settled.State, sig) {
 	case machines.Enter[State] as e:
 		Job{..settled, State: e.Next, Since: now}
+	case machines.Stay[State] as s:
+		Job{..settled, State: s.Next}
 	case machines.Reject:
 		Conflict{Id: j.Id, State: Name(settled.State), Asked: SignalName(sig)}
-	case _:
+	case machines.Emit[State, State], machines.Tell[State, State], machines.Ignore, machines.Done[State]:
 		settled
 	}
+}
+
+// signalOf is the signal a generated pick names: pick modulo 3 picks
+// Start, Finish or Cancel.
+func signalOf(pick uint8) Signal {
+	let p = int(pick) % 3
+	if p == 0 {
+		Start
+	} else if p == 1 {
+		Finish
+	} else {
+		Cancel
+	}
+}
+
+// refusesAsSettled reports whether Apply(j, sig, now) fails Conflict
+// exactly as Apply(Settle(j, now), sig, now) does: the same job, the same
+// settled state named, and the same signal asked.
+func refusesAsSettled(j Job, sig Signal, now time.Time) bool {
+	let _ = Apply(j, sig, now) catch {
+	case Conflict as x:
+		let _ = Apply(Settle(j, now), sig, now) catch {
+		case Conflict as y:
+			return x.Id == y.Id && x.State == y.State && x.Asked == y.Asked
+		}
+		return false
+	}
+	false
+}
+
+// ApplySettlesTimerAndRefusesEndedStates: a job that ended refuses every
+// signal with Conflict, and a Running job past its lease deadline (RunFor
+// after it started running) is settled to Done first, so Apply refuses it
+// exactly as Apply(Settle(j, now), sig, now) refuses the settled job.
+law ApplySettlesTimerAndRefusesEndedStates(since int64, extra int64, sigPick uint8) {
+	let sig = signalOf(sigPick)
+	for st in []State{Done, Cancelled} {
+		let j = job(st, ms(since))
+		if !refusesAsSettled(j, sig, j.Since) {
+			return false
+		}
+	}
+	let j = job(Running, ms(since))
+	let due = j.Since.Add(RunFor)
+	let now = due.Add(duration(ms(extra) * 1000000))
+	refusesAsSettled(j, sig, now)
 }
 
 // Ended reports whether s takes no signal.
