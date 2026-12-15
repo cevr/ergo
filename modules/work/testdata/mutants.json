@@ -370,11 +370,11 @@
       "rule": "A committed land lands the workspace: Lifecycle.SomeWorkspaceLands, OnlyActiveLands.",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/work:law:Lifecycle.SomeWorkspaceLands"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/work:law:Lifecycle.SomeWorkspaceLands"
       ]
     },
     {
@@ -386,11 +386,11 @@
       "rule": "Every workspace can be removed: Lifecycle.EveryWorkspaceCanBeRemoved, LandedIsFinal.",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/work:law:Lifecycle.EveryWorkspaceCanBeRemoved"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/work:law:Lifecycle.EveryWorkspaceCanBeRemoved"
       ]
     },
     {
@@ -2692,11 +2692,11 @@
       "rule": "The stamp is touch -t's fixed-width form (row StampIsUTC).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/work:StampIsUTC"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/work:StampIsUTC"
       ]
     },
     {
