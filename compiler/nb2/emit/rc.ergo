@@ -558,10 +558,11 @@ func emitDropAtFramePtr(c mut Ctx, a mut objfmt.Amd64Asm, ptrSlotOff int, ty int
 // .L.nb2.valdrop.t<ty>(void *v) that drops the held value at v without
 // freeing v, used by OSetField unique box reuse.
 func ensureValDropFn(c mut Ctx, ty int) uint32 fails NotEmitted {
+	let rec = recEnter(c)
 	let name = ".L.nb2.valdrop.t\(ty)"
 	let prev = tdLookup(*c, name)
 	if prev >= 0 {
-		return uint32(prev)
+		return recFinishOnce(c, rec, makeActTypeKey(actValDrop, c.P.Types, ty), uint32(prev))
 	}
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	tdRemember(c, name, sym)
@@ -573,7 +574,7 @@ func ensureValDropFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 	try emitDropAtFramePtr(c, &a, -8, ty, 0)
 	a.Leave(uint32(16))
 	try place(c, &a, sym)
-	sym
+	recFinishOnce(c, rec, makeActTypeKey(actValDrop, c.P.Types, ty), sym)
 }
 
 // ensureBoxDropFn emits (once per object per held MIR type) a local helper
@@ -581,10 +582,11 @@ func ensureValDropFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 // drops its held value and frees p on the last release, iterating in constant
 // stack along any last boxed edge that reaches heldTy again (tail drop).
 func ensureBoxDropFn(c mut Ctx, heldTy int) uint32 fails NotEmitted {
+	let rec = recEnter(c)
 	let name = ".L.nb2.boxdrop.t\(heldTy)"
 	let prev = tdLookup(*c, name)
 	if prev >= 0 {
-		return uint32(prev)
+		return recFinishOnce(c, rec, makeActTypeKey(actBoxDrop, c.P.Types, heldTy), uint32(prev))
 	}
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	tdRemember(c, name, sym)
@@ -712,7 +714,7 @@ func ensureBoxDropFn(c mut Ctx, heldTy int) uint32 fails NotEmitted {
 	a.Place(done)
 	a.Leave(uint32(32))
 	try place(c, &a, sym)
-	sym
+	recFinishOnce(c, rec, makeActTypeKey(actBoxDrop, c.P.Types, heldTy), sym)
 }
 
 func rcCheckLocal(c mut Ctx, op string, v int) int fails NotEmitted {

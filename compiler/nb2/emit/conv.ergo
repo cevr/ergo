@@ -69,10 +69,11 @@ func emitConvCheck[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, x uint8, f
 // writes head, the value's decimal (signed or unsigned) and tail, then
 // stops the program as Go's panic does.
 func ensureConvFaultSym(c mut Ctx, signed bool) uint32 fails NotEmitted {
+	let rec = recEnter(c)
 	let name = if signed { ".L.nb2.conv_fault" } else { ".L.nb2.conv_fault_u" }
 	let prev = tdLookup(*c, name)
 	if prev >= 0 {
-		return uint32(prev)
+		return recFinishOnce(c, rec, makeActConvFault(signed), uint32(prev))
 	}
 	let mut a = objfmt.NewAmd64Asm()
 	let fp = c.regs.frame
@@ -97,7 +98,7 @@ func ensureConvFaultSym(c mut Ctx, signed bool) uint32 fails NotEmitted {
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	tdRemember(c, name, sym)
 	try place(c, &a, sym)
-	sym
+	recFinishOnce(c, rec, makeActConvFault(signed), sym)
 }
 
 // appendMem appends the bytes at the pointer in slot ptrOff, as many as

@@ -510,10 +510,11 @@ func emitEqByHelper[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int
 // short-circuits identical pointers (including NULL == NULL), treats a NULL
 // box as eTy's zero value, and compares held values through ensureEqFn.
 func ensureBoxEqFn(c mut Ctx, eTy int) uint32 fails NotEmitted {
+	let rec = recEnter(c)
 	let name = ".L.nb2.boxeq.t\(eTy)"
 	let prev = tdLookup(*c, name)
 	if prev >= 0 {
-		return uint32(prev)
+		return recFinishOnce(c, rec, makeActTypeKey(actBoxEq, c.P.Types, eTy), uint32(prev))
 	}
 	let et = c.P.Types.Types[eTy]
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
@@ -548,7 +549,7 @@ func ensureBoxEqFn(c mut Ctx, eTy int) uint32 fails NotEmitted {
 	a.Place(done)
 	a.Leave(uint32(16))
 	try place(c, &a, sym)
-	sym
+	recFinishOnce(c, rec, makeActTypeKey(actBoxEq, c.P.Types, eTy), sym)
 }
 
 func emitPtrEqField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, boxed bool, retFalse uint32) fails NotEmitted {
@@ -616,10 +617,11 @@ func emitPtrEqField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, boxe
 // routines: equal lengths, and each key of one held by the other with an
 // equal value, whatever the insertion order).
 func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
+	let rec = recEnter(c)
 	let name = ".L.nb2.eq.t\(ty)"
 	let prev = tdLookup(*c, name)
 	if prev >= 0 {
-		return uint32(prev)
+		return recFinishOnce(c, rec, makeActTypeKey(actEq, c.P.Types, ty), uint32(prev))
 	}
 	let lt = c.P.Types.Types[ty]
 	let k = lt.Kind
@@ -772,7 +774,7 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 	a.Place(done)
 	a.Leave(uint32(32))
 	try place(c, &a, sym)
-	sym
+	recFinishOnce(c, rec, makeActTypeKey(actEq, c.P.Types, ty), sym)
 }
 
 // emitMapEqBody is ensureEqFn's body for a map of value type vTy, given

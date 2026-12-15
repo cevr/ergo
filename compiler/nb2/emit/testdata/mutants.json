@@ -2308,6 +2308,18 @@
       "killers": [
         "compiler/nb2/emit:law:taskStackSuite.TasksRecurseToMainsLimit"
       ]
+    },
+    {
+      "name": "nb2-cache-cap-never-evicts",
+      "origin": "wf10 NB2-BUILD-CACHES-CHECKED-PACKAGES-AND-EMITTED-FUNCTIONS r1",
+      "file": "compiler/nb2/emit/funccache.ergo",
+      "decl": "trimFuncCache",
+      "from": "\tif total <= maxBytes {\n\t\treturn\n\t}\n",
+      "to": "\tif true || total <= maxBytes {\n\t\treturn\n\t}\n",
+      "rule": "Writing .nb2f function-cache entries enforces maxBytes by unlinking oldest-mtime entries whenever total bytes exceed the cap.",
+      "killers": [
+        "compiler/nb2/emit:law:FuncCacheStaysUnderByteCap"
+      ]
     }
   ]
 }
