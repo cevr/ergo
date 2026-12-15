@@ -64,12 +64,11 @@ func returned(k Pkg, file int, x dense.ID[syntax.Node]) bool {
 }
 
 // depRole is the operation type of a foreign type the program loads, a
-// prelude one (Scheduler, Console), read from its package's own roles: the
-// foreign table holds no roles. A generic one (Hashing[K]) is not read
-// here: its foreign form does not take its arguments yet.
+// prelude one (Scheduler, Console, Hashing[K]), read from its package's own
+// roles: the foreign table holds no roles.
 func depRole(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[types.Role] {
 	let f = foreignIdxOf(s, t)
-	if f < 0 || f >= k.Foreign.Len() || k.Foreign[f].Arity > 0 {
+	if f < 0 || f >= k.Foreign.Len() {
 		return option.None
 	}
 	let entry = k.Foreign[f]
@@ -78,7 +77,7 @@ func depRole(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[types.R
 			continue
 		}
 		for r in d.K.Roles {
-			if r.Name == entry.Name {
+			if r.Name == entry.Name && r.Params.Len() == entry.Arity {
 				return option.Some{Value: r}
 			}
 		}
@@ -129,7 +128,48 @@ func cellOf(s mut store.Store, k Pkg, role types.Role, from dense.ID[store.TKey]
 			if ops.Len() >= 4 && infer.Unmarked(*s, ops[0]) == ptr {
 				return true
 			}
+			if ops.Len() >= 4 && f.Params.Len() > 0 && store.KindOfType(*s, infer.Unmarked(*s, ops[0])) == store.KPointer {
+				let p0 = store.OperandsOf(*s, infer.Unmarked(*s, ops[0]))[0]
+				if store.KindOfType(*s, p0) == store.KInstance && store.KindOfType(*s, from) == store.KInstance && store.OriginOfType(*s, p0) == store.OriginOfType(*s, from) {
+					return true
+				}
+			}
 		}
 	}
 	false
+}
+
+// GenericForeignRoleConversionIsRecorded: a value of a type that implements
+// a generic foreign operation type (Boxed[int]) is recorded as an
+// operations conversion to it, by value or into a cell for a mut receiver;
+// depRole reads the generic role from its package's own roles.
+law GenericForeignRoleConversionIsRecorded(n int) {
+	let pre = depPkg("prelude", "type Boxed[T] { Read() T }\n")
+	let src = "type ValBox { N int } implements Boxed[int]\nfunc Read(v ValBox) int { v.N }\ntype MutBox[T] { N T } implements Boxed[int]\nfunc Read[T](m mut MutBox[T]) int { 0 }\nfunc useVal(v ValBox) Boxed[int] { let o Boxed[int] = v\n\to }\nfunc useMut(m MutBox[int]) Boxed[int] { let o Boxed[int] = m\n\to }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(pre.S)}, ps, files, 1)
+	let mut s = bound
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Boxed", Arity: 1, Path: "prelude", Print: "Boxed", Key: "prelude.Boxed", Variants: []int{}, VarArgs: [][]int{}}}
+	let k = WithDeps(Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false), []Dep{pre})
+	let t = Check(&s, k)
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut valCell = true
+	let mut mutCell = false
+	let mut seenVal = false
+	let mut seenMut = false
+	for c in t.Convs {
+		let from = types.Text(s, names, c.From)
+		if strings.Contains(from, "ValBox") {
+			valCell = c.Cell
+			seenVal = true
+		}
+		if strings.Contains(from, "MutBox") {
+			mutCell = c.Cell
+			seenMut = true
+		}
+	}
+	let _ = n % 3
+	assert t.Convs.Len() == 2 && seenVal && seenMut && !valCell && mutCell
+	true
 }
