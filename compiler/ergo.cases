@@ -1,4 +1,6 @@
 property compiler/check/expr.IdenticalTypeIsAnEquivalence tape h1:xOmAOFxEJrB2vBDY6uuaGRg6ZQgyFCY1OiQJtuuDVMc= -
+property compiler/check/expr.LawFunctionParametersBindAndInferFusionCalls tape h1:BlcqT4IOVxIQ1RgSs/zeWHFKl466CQasCfcNB3qk9Ng= -
+property compiler/check/expr.LawFunctionParametersBindAndInferFusionCalls tape h1:NPdQwjIriKozmDgeXUT7lLoxpnGuMdyqgC5YbTFDsFA= -
 property compiler/cmd/ergo.FilterFlagsSelectWhatTheEvaluatorRuns tape h1:qJ0euu7+Lbp9sLkgad48XF7KWdoOqHp008zr91JVPPM= -
 property compiler/format.BlockCommentKeepsCommaTight tape h1:7OqMEgKZa1t5bJEhu79bTrTFte74bYV5bLDQXBRpFHU= -
 property compiler/format.PrecedenceSpacing tape h1:5QutJWIt2uTAtJvcojLzAUe3EhDLiHuJQLIlIkvdQeE= -
