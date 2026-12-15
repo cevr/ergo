@@ -1594,13 +1594,8 @@
       "from": "\tif r.Status != 0 {\n\t\treturn work.HookFailed{Hook: hook, Command: command, Status: r.Status, Stderr: r.Stderr}\n\t}",
       "to": "\tif r.Status > 200 {\n\t\treturn work.HookFailed{Hook: hook, Command: command, Status: r.Status, Stderr: r.Stderr}\n\t}",
       "rule": "A hook that exits with any status but 0 is HookFailed: Hooks.ExitIsAFailure under sh's onHost (sh for real).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/sh:law:NonZeroRunnerStatusFailsHook"
       ]
     },
     {

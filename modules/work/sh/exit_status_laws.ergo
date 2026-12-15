@@ -1,0 +1,34 @@
+// NonZeroRunnerStatusFailsHook: a hook command whose Runner answers any
+// status from 1 to 255 that is not 0 is work.HookFailed carrying that
+// status, and a Runner status of 0 succeeds.
+
+import exec
+import github.com/cevr/ergo/modules/work/work
+
+// scriptedRunner is a Runner whose only command answers status.
+func scriptedRunner(status int) exec.Script {
+	let c = exec.New("sh", []string{"-c", "cmd"}).WithDir("/w")
+	exec.Script{Results: Map[string, exec.Result]{exec.Key(c): exec.Result{Status: status, Stdout: "", Stderr: "err"}}}
+}
+
+func failsWithStatus(status int) bool {
+	let h = NewHooks(scriptedRunner(status))
+	h.Run("postcreate", "cmd", "/w", []work.Setting{}) catch {
+	case work.HookFailed as f:
+		return f.Hook == "postcreate" && f.Command == "cmd" && f.Status == status && f.Stderr == "err"
+	}
+	false
+}
+
+func zeroSucceeds() bool {
+	let h = NewHooks(scriptedRunner(0))
+	h.Run("postcreate", "cmd", "/w", []work.Setting{}) catch {
+	case work.HookFailed:
+		return false
+	}
+	true
+}
+
+law NonZeroRunnerStatusFailsHook(status int where 1 <= status && status <= 255) {
+	failsWithStatus(status) && zeroSucceeds()
+}
