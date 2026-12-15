@@ -5771,11 +5771,11 @@
       "rule": "An eval's tool listing reaches the VM: tools.list() is the host's listing in its order.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+          "modules/atlas/kernel/luauvm:law:GivenTextEncodesToolsInHostOrder"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+        "modules/atlas/kernel/luauvm:law:GivenTextEncodesToolsInHostOrder"
       ]
     },
     {

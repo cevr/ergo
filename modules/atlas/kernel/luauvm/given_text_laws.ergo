@@ -1,0 +1,30 @@
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import json
+import option
+import strconv
+
+// GivenTextEncodesToolsInHostOrder: GivenText's tools listing carries the
+// host's k tools in the order given, each with its id; a listing that drops
+// or reorders them is not the host's.
+law GivenTextEncodesToolsInHostOrder(k int where 1 <= k && k <= 5) {
+	let mut tools = []worker.Tool{}
+	for i in 0..k {
+		let id = "t" + strconv.Itoa(i)
+		tools = tools.Append(worker.Tool{ID: id, Description: "tool " + id, Input: option.None})
+	}
+	let given = worker.Given{ComputeMs: 0, OutputChars: 0, Tools: tools, Withheld: []worker.Withheld{}, Clock: 0, Cut: option.None}
+	let xs = items(member(object(GivenText(given)), "tools"))
+	if xs.Len() != k {
+		return false
+	}
+	let mut ok = true
+	for i in 0..k {
+		match xs[i] {
+		case json.Object as t:
+			ok = ok && text(member(t, "id")) == "t"+strconv.Itoa(i)
+		case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+			ok = false
+		}
+	}
+	ok
+}
