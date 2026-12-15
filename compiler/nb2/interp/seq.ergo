@@ -1208,7 +1208,7 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if strings.HasPrefix(name, "ergo_atomic_") {
 		return try atomicExternRC(h, name, args, argTys, resTy)
 	}
-	if strings.HasPrefix(name, "ergo_queue_") {
+	if strings.HasPrefix(name, "ergo_queue_") || name == "ergo_qended" {
 		return try queueExternRC(h, name, args)
 	}
 	if strings.HasPrefix(name, "ergo_redacted_") {
@@ -1221,8 +1221,11 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if strings.HasPrefix(name, "ergo_exit_") || name == "ergo_on_exit" {
 		return try exitExternRC(h, name, args, argTys) // touched for MIR (CALL)
 	}
-	if strings.HasPrefix(name, "ergo_timeline_") {
+	if strings.HasPrefix(name, "ergo_timeline_") || name == "ergo_vtimeline_new" {
 		return try timelineExternRC(h, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_deadline_") {
+		return try deadlineExternRC(h, name, args)
 	}
 	if strings.HasPrefix(name, "ergo_mapped_") {
 		return try mappedExternRC(h, name, args)

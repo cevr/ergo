@@ -5,20 +5,34 @@ import compiler/nb2/mir
 // TestDirectory (the t row kind testdir). The runtime operations are the
 // native.externs c rows' symbols:
 //   ergo_alarms_host() handle          ergo_timeline_alarms(h) handle
-//   ergo_testdir_name(h) string
-// An AlarmClock's cell keeps which time it names (alarmsHost, or
-// alarmsTimeline for a timeline's, timeline.ergo); no operation reads it.
+//   ergo_alarms_now(h) int             ergo_testdir_name(h) string
+// An AlarmClock's cell keeps which time it names: 0 (alarmsHost) for the
+// host's timers, or the timeline's handle (its cell index + 1 in the
+// plain interpreter, its cell id under RC) for a timeline's.
 // Only the test runner makes a TestDirectory, so no row here makes one.
 
-// alarmsHost and alarmsTimeline are the time an AlarmClock's cell names:
-// the host's timers or a timeline.
+// alarmsHost is the AlarmClock cell's time marker for the host's timers.
 let alarmsHost = 0
-
-let alarmsTimeline = 1
 
 func tokenExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_alarms_host" {
 		return newCell(m, mir.TUnit, IntV(alarmsHost))
+	}
+	if name == "ergo_alarms_now" {
+		let c = args[0].N - 1
+		if c < 0 || c >= m.cells.Len() {
+			return Defect{Msg: "nb2 interp: \(name) of no AlarmClock cell"}
+		}
+		let tl = m.cells[c].N
+		if tl == 0 {
+			return hostValue(try hostTake(m, "ergo_time_host_mono", []V{}))
+		}
+		let tc = tl - 1
+		if tc < 0 || tc >= m.cells.Len() {
+			return Defect{Msg: "nb2 interp: \(name) of no timeline cell"}
+		}
+		let ts = xsOf(m.cells[tc])
+		return IntV(ts[1].N - ts[0].N)
 	}
 	if name == "ergo_testdir_name" {
 		let c = args[0].N - 1
@@ -30,22 +44,43 @@ func tokenExtern(m mut Machine, name string, args []V) V fails Defect {
 	Defect{Msg: "nb2 interp: no runtime token operation \(name)"}
 }
 
-// rcKindAlarms is an AlarmClock's cell (capTys [time]); rcKindTestDir a
-// TestDirectory's (str its folder). Their numbers are their own among the
-// cell kinds (seq.ergo's 0..11, rcKindTimeline, rcKindMapped).
+// rcKindAlarms is an AlarmClock's cell (capTys [timeline cell id or
+// alarmsHost]; elems holds the timeline handle when tl > 0); rcKindTestDir
+// a TestDirectory's (str its folder). Their numbers are their own among
+// the cell kinds (seq.ergo's 0..11, rcKindTimeline, rcKindMapped).
 let rcKindAlarms = uint8(14)
 
 let rcKindTestDir = uint8(15)
 
-// alarmsCellRC is a new AlarmClock cell naming the time t.
-func alarmsCellRC(h mut rcHeap, t int) rv {
-	let id = allocCell(h, rcCell{kind: rcKindAlarms, str: "", elems: []rv{}, capTys: []int{t}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+// alarmsCellRC is a new AlarmClock cell naming timeline cell tl, or the
+// host's timers when tl is 0; it owns a reference to the timeline.
+func alarmsCellRC(h mut rcHeap, tl int) rv {
+	let mut elems = []rv{}
+	if tl > 0 {
+		dupCell(h, tl, "ergo_timeline_alarms")
+		elems = []rv{rv{..rvZero(), cell: tl}}
+	}
+	let id = allocCell(h, rcCell{kind: rcKindAlarms, str: "", elems: elems, capTys: []int{tl}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
 	rv{..rvZero(), cell: id}
 }
 
 func tokenExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	if name == "ergo_alarms_host" {
 		return alarmsCellRC(h, alarmsHost)
+	}
+	if name == "ergo_alarms_now" {
+		let id = args[0].cell
+		if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindAlarms {
+			return Defect{Msg: "nb2 interp: \(name) of no AlarmClock cell"}
+		}
+		let tl = h.cells[id].capTys[0]
+		if tl == 0 {
+			return hostValueRC(h, try hostTakeRC(h, "ergo_time_host_mono", []rv{}))
+		}
+		if tl <= 0 || tl >= h.cells.Len() || !checkCellLive(h, tl, name) || h.cells[tl].kind != rcKindTimeline {
+			return Defect{Msg: "nb2 interp: \(name) of no timeline cell"}
+		}
+		return rvInt(h.cells[tl].capTys[1] - h.cells[tl].capTys[0])
 	}
 	if name == "ergo_testdir_name" {
 		let id = args[0].cell

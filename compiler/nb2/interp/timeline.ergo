@@ -3,7 +3,8 @@ import compiler/nb2/mir
 // A timeline (the t row kind timeline: time.Manual's Timeline) is a cell
 // holding its start and the time now, Unix nanoseconds, as ergo_timeline.c
 // does. The runtime operations are the native.externs c rows' symbols:
-//   ergo_timeline_new(sec, nsec) handle   ergo_timeline_read(h) Reading
+//   ergo_timeline_new(sec, nsec) handle   ergo_vtimeline_new(sec, nsec) handle
+//   ergo_timeline_read(h) Reading
 // Read gives the record {Sec, Nsec, Mono}: now split by floor division,
 // and the time passed since the start. Alarms (ergo_timeline_alarms)
 // gives the timeline's AlarmClock (tokens.ergo). Wait, Advance and
@@ -30,7 +31,7 @@ func timelineReading(start int, now int) []int {
 }
 
 func timelineExtern(m mut Machine, name string, args []V) V fails Defect {
-	if name == "ergo_timeline_new" {
+	if name == "ergo_timeline_new" || name == "ergo_vtimeline_new" {
 		let s = timelineStart(args[0].N, args[1].N)
 		return newCell(m, mir.TUnit, V{..unit(), Xs: []V{IntV(s), IntV(s)}})
 	}
@@ -39,7 +40,7 @@ func timelineExtern(m mut Machine, name string, args []V) V fails Defect {
 		return Defect{Msg: "nb2 interp: \(name) of no timeline cell"}
 	}
 	if name == "ergo_timeline_alarms" {
-		return newCell(m, mir.TUnit, IntV(alarmsTimeline))
+		return newCell(m, mir.TUnit, IntV(c+1))
 	}
 	if name == "ergo_timeline_read" {
 		let r = timelineReading(xsOf(m.cells[c])[0].N, xsOf(m.cells[c])[1].N)
@@ -58,7 +59,7 @@ func timelineExtern(m mut Machine, name string, args []V) V fails Defect {
 let rcKindTimeline = uint8(12)
 
 func timelineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
-	if name == "ergo_timeline_new" {
+	if name == "ergo_timeline_new" || name == "ergo_vtimeline_new" {
 		let s = timelineStart(args[0].n, args[1].n)
 		let id = allocCell(h, rcCell{kind: rcKindTimeline, str: "", elems: []rv{}, capTys: []int{s, s}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
 		return rv{..rvZero(), cell: id}
@@ -68,7 +69,7 @@ func timelineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		return Defect{Msg: "nb2 interp: \(name) of no timeline cell"}
 	}
 	if name == "ergo_timeline_alarms" {
-		return alarmsCellRC(h, alarmsTimeline)
+		return alarmsCellRC(h, id)
 	}
 	if name == "ergo_timeline_read" {
 		let r = timelineReading(h.cells[id].capTys[0], h.cells[id].capTys[1])
@@ -81,6 +82,86 @@ func timelineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	}
 	let n = try timelineIdle(name, []V{unit(), IntV(if args.Len() > 1 { args[1].n } else { 0 })})
 	if name == "ergo_timeline_sleepers" { rvInt(n) } else { rvZero() }
+}
+
+// rcKindDeadline is a deadline cell: capTys [fire, armed]; elems[0] is
+// the AlarmClock handle it reads its time from (and owns a reference to).
+// Its number is its own among the cell kinds (seq.ergo's 0..11,
+// rcKindTimeline, rcKindMapped, rcKindAlarms, rcKindTestDir).
+let rcKindDeadline = uint8(17)
+
+// deadlineExtern is std/timeout's Deadline (ergo_timeline.c): one
+// re-armable deadline on an AlarmClock token. Its cell's Xs are
+// [alarms handle, fire, armed]; Arm reads the token now and adds d
+// (wrapping as Go's int64 sum does), and TakeFired takes an armed fire
+// whose reading has come (now >= fire), disarming it.
+func deadlineExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_deadline_new" {
+		return newCell(m, mir.TUnit, V{..unit(), Xs: []V{args[0], IntV(0), IntV(0)}})
+	}
+	let c = args[0].N - 1
+	if c < 0 || c >= m.cells.Len() {
+		return Defect{Msg: "nb2 interp: \(name) of no deadline cell"}
+	}
+	let dl = xsOf(m.cells[c])
+	if name == "ergo_deadline_arm" {
+		let now = (try tokenExtern(m, "ergo_alarms_now", []V{dl[0]})).N
+		m.cells[c] = withXs(m.cells[c], []V{dl[0], IntV(now + args[1].N), IntV(1)})
+		return unit()
+	}
+	if name == "ergo_deadline_armed" {
+		return boolV(dl[2].N != 0)
+	}
+	if name == "ergo_deadline_stop" {
+		m.cells[c] = withXs(m.cells[c], []V{dl[0], dl[1], IntV(0)})
+		return unit()
+	}
+	if name == "ergo_deadline_take_fired" {
+		let now = (try tokenExtern(m, "ergo_alarms_now", []V{dl[0]})).N
+		if dl[2].N != 0 && now >= dl[1].N {
+			m.cells[c] = withXs(m.cells[c], []V{dl[0], dl[1], IntV(0)})
+			return IntV(1)
+		}
+		return IntV(0)
+	}
+	Defect{Msg: "nb2 interp: no deadline operation \(name)"}
+}
+
+// deadlineExternRC is the deadline operations under reference counting:
+// New owns a dup of its AlarmClock handle, as the native cell does.
+func deadlineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if name == "ergo_deadline_new" {
+		dupCell(h, args[0].cell, "ergo_deadline_new")
+		let elems = []rv{rv{..rvZero(), cell: args[0].cell}}
+		let id = allocCell(h, rcCell{kind: rcKindDeadline, str: "", elems: elems, capTys: []int{0, 0}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindDeadline {
+		return Defect{Msg: "nb2 interp: \(name) of no deadline cell"}
+	}
+	let dl = h.cells[id]
+	if name == "ergo_deadline_arm" {
+		let now = (try tokenExternRC(h, "ergo_alarms_now", []rv{dl.elems[0]})).n
+		h.cells[id] = rcCell{..dl, capTys: []int{now + args[1].n, 1}}
+		return rvZero()
+	}
+	if name == "ergo_deadline_armed" {
+		return rvInt(if dl.capTys[1] != 0 { 1 } else { 0 })
+	}
+	if name == "ergo_deadline_stop" {
+		h.cells[id] = rcCell{..dl, capTys: []int{dl.capTys[0], 0}}
+		return rvZero()
+	}
+	if name == "ergo_deadline_take_fired" {
+		let now = (try tokenExternRC(h, "ergo_alarms_now", []rv{dl.elems[0]})).n
+		if dl.capTys[1] != 0 && now >= dl.capTys[0] {
+			h.cells[id] = rcCell{..dl, capTys: []int{dl.capTys[0], 0}}
+			return rvInt(1)
+		}
+		return rvInt(0)
+	}
+	Defect{Msg: "nb2 interp: no deadline operation \(name)"}
 }
 
 // timelineAdvance is the time now+d after Advance(d), wrapping as Go's
@@ -141,4 +222,82 @@ law TimelineReadsItsStart(sec int32, nsec int32) {
 	let s = timelineStart(int(sec), if n < 0 { -n } else { n })
 	let r = timelineReading(s, s)
 	r[0] == int(sec) && r[1] == (if n < 0 { -n } else { n }) && r[2] == 0
+}
+
+// DeadlineAndVirtualTimelineCellsAgree: the plain interpreter's timeline,
+// AlarmClock, deadline and queue cells agree with the counted ones:
+// ergo_qended reports a queue's end without draining it; a virtual
+// timeline's clock is its own (ergo_vtimeline_new, ergo_timeline_alarms,
+// ergo_alarms_now); a deadline arms from the alarms' reading, takes its
+// fire at the reading itself (not only after it), disarms, and stops; the
+// counted cells dup the timeline and alarms references they hold.
+law DeadlineAndVirtualTimelineCellsAgree(start int32, step1 int32, step2 int32) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let mut h = newRCHeap(p, 1000)
+	let a = int(step1)
+	let p1 = if a < 0 { -a } else { a }
+	let b = int(step2)
+	let p2 = if b < 0 { -b } else { b }
+	let q = queueExtern(&m, "ergo_queue_new", []V{IntV(mir.TInt), IntV(1)}) catch { case Defect: return false }
+	let qr = queueExternRC(&h, "ergo_queue_new", []rv{rvInt(mir.TInt), rvInt(1)}) catch { case Defect: return false }
+	let qOpen = (queueExtern(&m, "ergo_qended", []V{q}) catch { case Defect: return false }).N
+	let qrOpen = (queueExternRC(&h, "ergo_qended", []rv{qr}) catch { case Defect: return false }).n
+	let _ = queueExtern(&m, "ergo_queue_end", []V{q}) catch { case Defect: return false }
+	let _ = queueExternRC(&h, "ergo_queue_end", []rv{qr}) catch { case Defect: return false }
+	let qEnded = (queueExtern(&m, "ergo_qended", []V{q}) catch { case Defect: return false }).N
+	let qrEnded = (queueExternRC(&h, "ergo_qended", []rv{qr}) catch { case Defect: return false }).n
+	if qOpen != 0 || qrOpen != 0 || qEnded != 1 || qrEnded != 1 {
+		return false
+	}
+	let tl = timelineExtern(&m, "ergo_vtimeline_new", []V{IntV(int(start)), IntV(0)}) catch { case Defect: return false }
+	let tlr = timelineExternRC(&h, "ergo_vtimeline_new", []rv{rvInt(int(start)), rvInt(0)}) catch { case Defect: return false }
+	let al = timelineExtern(&m, "ergo_timeline_alarms", []V{tl}) catch { case Defect: return false }
+	let alr = timelineExternRC(&h, "ergo_timeline_alarms", []rv{tlr}) catch { case Defect: return false }
+	let now0 = (tokenExtern(&m, "ergo_alarms_now", []V{al}) catch { case Defect: return false }).N
+	let now0r = (tokenExternRC(&h, "ergo_alarms_now", []rv{alr}) catch { case Defect: return false }).n
+	let _ = timelineExtern(&m, "ergo_timeline_advance", []V{tl, IntV(p1)}) catch { case Defect: return false }
+	let _ = timelineExternRC(&h, "ergo_timeline_advance", []rv{tlr, rvInt(p1)}) catch { case Defect: return false }
+	let now1 = (tokenExtern(&m, "ergo_alarms_now", []V{al}) catch { case Defect: return false }).N
+	let now1r = (tokenExternRC(&h, "ergo_alarms_now", []rv{alr}) catch { case Defect: return false }).n
+	if now0 != 0 || now0r != 0 || now1 != p1 || now1r != p1 {
+		return false
+	}
+	let dl = deadlineExtern(&m, "ergo_deadline_new", []V{al}) catch { case Defect: return false }
+	let dlr = deadlineExternRC(&h, "ergo_deadline_new", []rv{alr}) catch { case Defect: return false }
+	let armed0 = (deadlineExtern(&m, "ergo_deadline_armed", []V{dl}) catch { case Defect: return false }).N
+	let armed0r = (deadlineExternRC(&h, "ergo_deadline_armed", []rv{dlr}) catch { case Defect: return false }).n
+	let _ = deadlineExtern(&m, "ergo_deadline_arm", []V{dl, IntV(p2)}) catch { case Defect: return false }
+	let _ = deadlineExternRC(&h, "ergo_deadline_arm", []rv{dlr, rvInt(p2)}) catch { case Defect: return false }
+	let armed1 = (deadlineExtern(&m, "ergo_deadline_armed", []V{dl}) catch { case Defect: return false }).N
+	let armed1r = (deadlineExternRC(&h, "ergo_deadline_armed", []rv{dlr}) catch { case Defect: return false }).n
+	let fire0 = (deadlineExtern(&m, "ergo_deadline_take_fired", []V{dl}) catch { case Defect: return false }).N
+	let fire0r = (deadlineExternRC(&h, "ergo_deadline_take_fired", []rv{dlr}) catch { case Defect: return false }).n
+	if p2 > 0 {
+		let _ = timelineExtern(&m, "ergo_timeline_advance", []V{tl, IntV(p2)}) catch { case Defect: return false }
+		let _ = timelineExternRC(&h, "ergo_timeline_advance", []rv{tlr, rvInt(p2)}) catch { case Defect: return false }
+	} else {
+		let _ = deadlineExtern(&m, "ergo_deadline_arm", []V{dl, IntV(0)}) catch { case Defect: return false }
+		let _ = deadlineExternRC(&h, "ergo_deadline_arm", []rv{dlr, rvInt(0)}) catch { case Defect: return false }
+	}
+	let fire1 = (deadlineExtern(&m, "ergo_deadline_take_fired", []V{dl}) catch { case Defect: return false }).N
+	let fire1r = (deadlineExternRC(&h, "ergo_deadline_take_fired", []rv{dlr}) catch { case Defect: return false }).n
+	let after = (deadlineExtern(&m, "ergo_deadline_armed", []V{dl}) catch { case Defect: return false }).N
+	let afterr = (deadlineExternRC(&h, "ergo_deadline_armed", []rv{dlr}) catch { case Defect: return false }).n
+	let _ = deadlineExtern(&m, "ergo_deadline_arm", []V{dl, IntV(p2)}) catch { case Defect: return false }
+	let _ = deadlineExternRC(&h, "ergo_deadline_arm", []rv{dlr, rvInt(p2)}) catch { case Defect: return false }
+	let _ = deadlineExtern(&m, "ergo_deadline_stop", []V{dl}) catch { case Defect: return false }
+	let _ = deadlineExternRC(&h, "ergo_deadline_stop", []rv{dlr}) catch { case Defect: return false }
+	let stopped = (deadlineExtern(&m, "ergo_deadline_armed", []V{dl}) catch { case Defect: return false }).N
+	let stoppedr = (deadlineExternRC(&h, "ergo_deadline_armed", []rv{dlr}) catch { case Defect: return false }).n
+	let stoppedFired = (deadlineExtern(&m, "ergo_deadline_take_fired", []V{dl}) catch { case Defect: return false }).N
+	let stoppedFiredr = (deadlineExternRC(&h, "ergo_deadline_take_fired", []rv{dlr}) catch { case Defect: return false }).n
+	dropCell(&h, dlr.cell, "law:drop-deadline")
+	dropCell(&h, alr.cell, "law:drop-alarms1")
+	dropCell(&h, alr.cell, "law:drop-alarms2")
+	dropCell(&h, tlr.cell, "law:drop-timeline1")
+	dropCell(&h, tlr.cell, "law:drop-timeline2")
+	dropCell(&h, qr.cell, "law:drop-queue")
+	let expected0 = if p2 == 0 { 1 } else { 0 }
+	armed0 == 0 && armed0r == 0 && armed1 == 1 && armed1r == 1 && fire0 == expected0 && fire0r == expected0 && fire1 == 1 && fire1r == 1 && after == 0 && afterr == 0 && stopped == 0 && stoppedr == 0 && stoppedFired == 0 && stoppedFiredr == 0 && h.live == 0 && h.errors.Len() == 0
 }

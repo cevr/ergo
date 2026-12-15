@@ -185,6 +185,7 @@ func atomicExtern(m mut Machine, name string, args []V) V fails Defect {
 //   ergo_queue_slide(h, v) (int, T)      0 none evicted, 1 the evicted T, 2 Closed
 //   ergo_queue_cap(h) int, ergo_queue_len(h) int
 //   ergo_queue_drain(h) []T              ends the queue, gives its values
+//   ergo_qended(h) bool                  1 once End or Drain closed admission
 // A failure is a status word (OExt has no failure edge); the T beside a
 // nonzero status is T's zero. INTERIM LIMIT (not a planned difference from
 // Go): on a fiber the run queue does not run (Call, an initializer),
@@ -204,6 +205,9 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 	let qs = xsOf(q)
 	let n = qs.Len()
 	let ended = q.F != 0.0
+	if name == "ergo_qended" {
+		return boolV(ended)
+	}
 	let line = sendersOf(*m, c)
 	let full = n >= q.N || line.Len() > 0
 	let pair = func(s int, v V) V { V{..unit(), Xs: []V{IntV(s), v}} }
@@ -312,6 +316,9 @@ func queueExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	let q = h.cells[id]
 	let capacity = q.capTys[0]
 	let ended = q.capTys[1] != 0
+	if name == "ergo_qended" {
+		return rvInt(if ended { 1 } else { 0 })
+	}
 	let n = q.elems.Len()
 	let full = n >= capacity
 	let pair = func(s int, v rv) rv { rv{..rvZero(), xs: []rv{rvInt(s), v}} }
