@@ -74,6 +74,64 @@ func startArm64(mainName string, initName string) Object fails UndefinedLabel | 
 	o
 }
 
+// MachOStartArm64 is the start object of a darwin/arm64 executable that
+// dyld loads through LC_MAIN. Unlike RuntimeStartArm64's _start, which
+// owns the kernel's entry stack and ends in exit_group, _main is a C
+// function dyld calls on its own stack: it calls initName(argc, argv,
+// envp) when initName is not empty, then mainName(argc, argv, envp), and
+// returns mainName's status to dyld, which exits with it. write and
+// __errno_location are stubs over libSystem's _write and ___error (both
+// return what their Linux namesakes return: a count or -1, and the
+// thread's errno address), for code that calls them by their Linux names.
+// The Mach-O names carry C's leading underscore here: WriteMachO64 writes
+// a name as it is given.
+func MachOStartArm64(mainName string, initName string) Object fails UndefinedLabel | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let mainSym = o.EnsureUndefSym(mainName)
+	let frame = if initName != "" { 48 } else { 16 }
+	let mut s = NewArm64Asm()
+	s.a64Put(A64Inst{Form: A64StpPre, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: -frame, Imm2: 0, Cond: uint8(0)})
+	s.AddrOf(A64Fp, A64Sp, 0)
+	if initName != "" {
+		// argc, argv and envp wait in x19..x21 across the init; dyld's
+		// values of those callee-saved registers wait in the frame.
+		s.Store(A64X19, A64Sp, 16, 8)
+		s.Store(uint8(20), A64Sp, 24, 8)
+		s.Store(uint8(21), A64Sp, 32, 8)
+		s.Move(A64X19, A64X0)
+		s.Move(uint8(20), A64X1)
+		s.Move(uint8(21), A64X2)
+		s.Call(o.EnsureUndefSym(initName))
+		s.Move(A64X0, A64X19)
+		s.Move(A64X1, uint8(20))
+		s.Move(A64X2, uint8(21))
+	}
+	s.Call(mainSym)
+	if initName != "" {
+		s.Load(A64X19, A64Sp, 16, 8, false)
+		s.Load(uint8(20), A64Sp, 24, 8, false)
+		s.Load(uint8(21), A64Sp, 32, 8, false)
+	}
+	s.a64Put(A64Inst{Form: A64LdpPost, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: frame, Imm2: 0, Cond: uint8(0)})
+	s.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(&o, "_main", BindGlobal, &s)
+	try machoLibStub(&o, "write", "_write")
+	try machoLibStub(&o, "__errno_location", "___error")
+	o
+}
+
+// machoLibStub defines name in o as a call of libSystem's lib with the
+// caller's arguments, returning lib's result.
+func machoLibStub(o mut Object, name string, lib string) fails UndefinedLabel | Unencodable {
+	let mut a = NewArm64Asm()
+	a.a64Put(A64Inst{Form: A64StpPre, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: -16, Imm2: 0, Cond: uint8(0)})
+	a.AddrOf(A64Fp, A64Sp, 0)
+	a.Call(o.EnsureUndefSym(lib))
+	a.a64Put(A64Inst{Form: A64LdpPost, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: 16, Imm2: 0, Cond: uint8(0)})
+	a.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(o, name, BindGlobal, &a)
+}
+
 // DevStartX64 is the start object of a static dev-tier x86-64 Linux
 // executable, so the executable needs no libc. _start calls the C-ABI
 // mainName(argc, argv, envp) on a 16-byte aligned stack and ends the process
