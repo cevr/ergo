@@ -1,0 +1,25 @@
+import github.com/cevr/ergo/modules/work/work
+
+// BuriedAppendsTombWithRecordId: burying a record removes it from the
+// listed records and appends a tomb of its id made at the second given.
+law BuriedAppendsTombWithRecordId(at int64) {
+	let r = NewRegistry()
+	let w = work.Workspace{Name: "cloak", Id: "id-1", Path: "/work/cloak", Parent: "", Branch: "cloak", Cloner: "", State: work.Active, Since: 1, Base: "", Latest: "", Deps: "", Token: "", Moving: "", Pinned: false, Until: 0}
+	Put(r, w) catch {
+	case work.Unkept:
+		return false
+	}
+	Bury(r, w.Name, at) catch {
+	case work.Unkept:
+		return false
+	}
+	let all = All(r) catch {
+	case work.Unkept:
+		return false
+	}
+	let tombs = Tombs(r) catch {
+	case work.Unkept:
+		return false
+	}
+	all == []work.Workspace{} && tombs == []work.Tomb{work.Tomb{Id: w.Id, Since: at}}
+}
