@@ -776,6 +776,30 @@
       "killers": [
         "compiler/hygiene:law:SpecItemsCitedLaw"
       ]
+    },
+    {
+      "name": "hygiene-sketch-unexplained-build-accepted",
+      "origin": "wf10 HYGIENE-SKETCH-TESTS-HAVE-ERGO-TWIN",
+      "file": "compiler/hygiene/sketch_tests.ergo",
+      "decl": "sketchUnexplainedBuild",
+      "from": "\t!strings.Contains(sketchDocText(p, doc), sketchBuildsBecause)",
+      "to": "\tfalse && !strings.Contains(sketchDocText(p, doc), sketchBuildsBecause)",
+      "rule": "A test or law that runs exec.New(\"go\", ...) with no builds-Go-because line in its doc comment must be reported: accepting an unexplained build lets a test build Go without saying why.",
+      "killers": [
+        "compiler/hygiene:law:SketchTestsHygieneLaw"
+      ]
+    },
+    {
+      "name": "hygiene-sketch-domain-pin-accepted",
+      "origin": "wf10 HYGIENE-SKETCH-TESTS-HAVE-ERGO-TWIN",
+      "file": "compiler/hygiene/sketch_tests.ergo",
+      "decl": "sketchSplitPinsInNode",
+      "from": "\t\t\t\t\t\tif sketchPinField(key) && !sketchIsZero(p, kv.Value) {",
+      "to": "\t\t\t\t\t\tif false && sketchPinField(key) && !sketchIsZero(p, kv.Value) {",
+      "rule": "A Split record literal setting a nonzero domain-pin field must be reported: accepting a pin lets a split restate its generated domain's count or digest.",
+      "killers": [
+        "compiler/hygiene:law:SketchTestsHygieneLaw"
+      ]
     }
   ]
 }
