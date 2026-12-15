@@ -23784,12 +23784,12 @@ func ergo__EqualRow(a, b compiler_snativert__Row) bool {
 	return ergo__EqualExtern(a.Extern, b.Extern) && (a.Package == b.Package) && (a.Function == b.Function) && (a.Kind == b.Kind) && (a.Acquire == b.Acquire)
 }
 
-func ergo__EqualSome_1(a, b option__Some[compiler_snativert__Row]) bool {
+func ergo__EqualSome_2(a, b option__Some[compiler_snativert__Row]) bool {
 	return ergo__EqualRow(a.Value, b.Value)
 }
 
-func ergo__EqualOption_1(a, b option__Option[compiler_snativert__Row]) bool {
-	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_1(a.as0(), b.as0()))
+func ergo__EqualOption_2(a, b option__Option[compiler_snativert__Row]) bool {
+	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_2(a.as0(), b.as0()))
 }
 
 func ergo__EqualSlice_2(a, b []int) bool {
@@ -125547,7 +125547,7 @@ func (pb *compiler_snb2_sfromcheck__Pb) call(env *ergo__Env, fb *compiler_snb2_s
 						/*line nb2/fromcheck/calls.ergo:75:81*/ if found_inl4 {
 							/*line nb2/fromcheck/handles.ergo#ergo-inline-nb2/fromcheck/calls.ergo@75.58:220:2*/ entry_inl4 = option__Option[compiler_snativert__Row]{}.of0(option__Some[compiler_snativert__Row]{Value: value_inl4})
 						}
-						/*line nb2/fromcheck/handles.ergo#ergo-inline-nb2/fromcheck/calls.ergo@75.58:220:2*/ b_2 = !ergo__EqualOption_1(entry_inl4, option__Option[compiler_snativert__Row]{}.of1(option__None{}))
+						/*line nb2/fromcheck/handles.ergo#ergo-inline-nb2/fromcheck/calls.ergo@75.58:220:2*/ b_2 = !ergo__EqualOption_2(entry_inl4, option__Option[compiler_snativert__Row]{}.of1(option__None{}))
 						/*line nb2/fromcheck/handles.ergo#ergo-inline-nb2/fromcheck/calls.ergo@75.58:220:2*/ goto inl4
 					} else {
 						/*line nb2/fromcheck/handles.ergo#ergo-inline-nb2/fromcheck/calls.ergo@75.58:222:2*/ b_2 = false
@@ -152896,7 +152896,7 @@ func (pb *compiler_snb2_sfromcheck__Pb) handleRowed(rt_1 int, op string) bool {
 		/*line nb2/fromcheck/handles.ergo:220:2*/ if found {
 			/*line nb2/fromcheck/handles.ergo:220:2*/ entry = option__Option[compiler_snativert__Row]{}.of0(option__Some[compiler_snativert__Row]{Value: value})
 		}
-		/*line nb2/fromcheck/handles.ergo:220:2*/ return !ergo__EqualOption_1(entry, option__Option[compiler_snativert__Row]{}.of1(option__None{}))
+		/*line nb2/fromcheck/handles.ergo:220:2*/ return !ergo__EqualOption_2(entry, option__Option[compiler_snativert__Row]{}.of1(option__None{}))
 	} else {
 		/*line nb2/fromcheck/handles.ergo:222:2*/ return false
 	}
