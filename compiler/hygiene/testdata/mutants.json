@@ -776,6 +776,30 @@
       "killers": [
         "compiler/hygiene:law:SpecItemsCitedLaw"
       ]
+    },
+    {
+      "name": "hygiene-tempdir-uncleaned-accepted",
+      "origin": "wf10 HYGIENE-TESTS-TEMPDIR-HAS-ERGO-TWIN r1",
+      "file": "compiler/hygiene/tempdir.ergo",
+      "decl": "TempDirFindings",
+      "from": "\t\t\t\tif leakPos < 0 || removed {",
+      "to": "\t\t\t\tif true || leakPos < 0 || removed {",
+      "rule": "A test or law that makes a temporary file or directory in the system temporary directory and removes it nowhere must be reported: accepting it lets .ergo suites leave /tmp behind.",
+      "killers": [
+        "compiler/hygiene:law:TestsRemoveTheirTemporaryFilesLaw"
+      ]
+    },
+    {
+      "name": "hygiene-tempdir-nonempty-parent-flagged",
+      "origin": "wf10 HYGIENE-TESTS-TEMPDIR-HAS-ERGO-TWIN r1",
+      "file": "compiler/hygiene/tempdir.ergo",
+      "decl": "tempDirIsSystemTemp",
+      "from": "\tif syntax.NodeText(p, arg) == \"\\\"\\\"\" {",
+      "to": "\tif true {",
+      "rule": "A call whose parent directory is non-empty and not TempDir() is not in the system temporary directory: flagging it refuses a directory inside a managed scratch root.",
+      "killers": [
+        "compiler/hygiene:law:TestsRemoveTheirTemporaryFilesLaw"
+      ]
     }
   ]
 }
