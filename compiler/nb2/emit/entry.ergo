@@ -113,6 +113,7 @@ func EmitFuncIn[E objfmt.Emitter](fe mut FuncEmitter, e mut E, fi int) fails Not
 		return NotEmitted{Func: "", Op: "func", Why: "function index \(fi) out of range"}
 	}
 	fe.c.regs = regsOf(*e)
+	fe.c.arch = archOf(*e)
 	try emitFunc(&fe.c, e, fi)
 }
 
@@ -307,34 +308,39 @@ func place[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32) fails NotEmitted {
 // limit every comparing routine reads (ergo_stack.c), then body (the
 // entry: inits, Main, its result) runs on that stack's top with argc as
 // it arrived, or on the kernel's stack when the runtime answers NULL; sp
-// comes back from rbx after it (rbx and r12 are callee-saved in C, and
-// nb2's code gives every callee-saved register back as it found it).
+// comes back from the emitter's first callee-saved register after it,
+// argc waits in the second (both are callee-saved in C, nb2's code gives
+// every callee-saved register back as it found it, and the frame keeps
+// the caller's values of the two).
 // NB2-MAIN-STACK. A program that spawns a task runs body as the
 // scheduler's root fiber instead (mainOnFiber).
-func mainOnStack(c mut Ctx, a mut objfmt.Amd64Asm, body uint32) {
-	linePos(a, c.P.Funcs[c.P.Entry].Pos)
+func mainOnStack[E objfmt.Emitter](c mut Ctx, e mut E, body uint32) {
+	linePos(e, c.P.Funcs[c.P.Entry].Pos)
 	if spawns(c.P) {
-		mainOnFiber(c, a, body)
+		mainOnFiber(c, e, body)
 		return
 	}
-	let here = a.Label()
-	a.PushReg(objfmt.X64Rbx)
-	a.PushReg(objfmt.X64R12)
-	a.SubImm32(objfmt.X64Rsp, 8)
-	a.MovRR(objfmt.X64R12, objfmt.X64Rdi)
-	a.MovRR(objfmt.X64Rbx, objfmt.X64Rsp)
-	a.Call(rtSym(c, "ergo_stack_start"))
-	a.CompareImm(objfmt.X64Rax, 0)
-	a.JumpIf(objfmt.CondEq, here)
-	a.MovRR(objfmt.X64Rsp, objfmt.X64Rax)
-	a.Place(here)
-	a.MovRR(objfmt.X64Rdi, objfmt.X64R12)
-	a.Call(body)
-	a.MovRR(objfmt.X64Rsp, objfmt.X64Rbx)
-	a.AddImm32(objfmt.X64Rsp, 8)
-	a.PopReg(objfmt.X64R12)
-	a.PopReg(objfmt.X64Rbx)
-	a.Ret()
+	let fp = c.regs.frame
+	let saved = c.regs.homes.saved
+	let kept = saved[0]
+	let argc = saved[1]
+	let here = e.Label()
+	e.Enter(uint32(16))
+	e.Store(kept, fp, -8, 8)
+	e.Store(argc, fp, -16, 8)
+	e.Move(argc, c.regs.args[0])
+	e.Move(kept, stackOf(*e))
+	e.Call(rtSym(c, "ergo_stack_start"))
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, here)
+	e.Move(stackOf(*e), c.regs.rets[0])
+	e.Place(here)
+	e.Move(c.regs.args[0], argc)
+	e.Call(body)
+	e.Move(stackOf(*e), kept)
+	e.Load(argc, fp, -16, 8, false)
+	e.Load(kept, fp, -8, 8, false)
+	e.Leave(uint32(16))
 }
 
 // mainOnFiber is mainOnStack for a program that spawns:
@@ -342,13 +348,12 @@ func mainOnStack(c mut Ctx, a mut objfmt.Amd64Asm, body uint32) {
 // as the root fiber of a one-worker scheduler, so a task starts after
 // its starter goes on (ergo_task_fiber.c); main stays on the kernel's
 // stack, where the worker's loop runs, and answers body's status.
-func mainOnFiber(c mut Ctx, a mut objfmt.Amd64Asm, body uint32) {
-	a.SubImm32(objfmt.X64Rsp, 8)
-	a.MovRR(objfmt.X64Rsi, objfmt.X64Rdi)
-	a.AddrSym(objfmt.X64Rdi, body, uint64(0))
-	a.Call(rtSym(c, "ergo_main_on_fiber"))
-	a.AddImm32(objfmt.X64Rsp, 8)
-	a.Ret()
+func mainOnFiber[E objfmt.Emitter](c mut Ctx, e mut E, body uint32) {
+	e.Enter(uint32(0))
+	e.Move(c.regs.args[1], c.regs.args[0])
+	e.AddrSym(c.regs.args[0], body, uint64(0))
+	e.Call(rtSym(c, "ergo_main_on_fiber"))
+	e.Leave(uint32(0))
 }
 
 // drainTasks waits, in a counted program that spawns, until every task
@@ -518,26 +523,21 @@ func entryNeedsHostConsole(p mir.Program) bool {
 // line the string in the next two, as EmitIfaceCall passes them. It
 // writes the line and a line feed through the runtime's held standard
 // output (ergo_io_print), as io.Host's Println does on the Go route.
-func hostConsolePrintln(c mut Ctx, a mut objfmt.Amd64Asm) {
-	linePos(a, c.P.Funcs[c.P.Entry].Pos)
+func hostConsolePrintln[E objfmt.Emitter](c mut Ctx, e mut E) {
+	linePos(e, c.P.Funcs[c.P.Entry].Pos)
 	let print = rtSym(c, "ergo_io_print")
-	a.PushReg(objfmt.X64Rsi)
-	a.PushReg(objfmt.X64Rdx)
-	a.PushReg(objfmt.X64Rax)
-	a.MovRR(objfmt.X64Rdi, objfmt.X64Rsi)
-	a.MovRR(objfmt.X64Rsi, objfmt.X64Rdx)
-	a.Call(print)
-	a.PopReg(objfmt.X64Rax)
-	a.PopReg(objfmt.X64Rdx)
-	a.PopReg(objfmt.X64Rsi)
-	a.PushReg(objfmt.X64Rax)
-	a.MoveImm(objfmt.X64Rax, uint64(10))
-	a.Store(objfmt.X64Rax, objfmt.X64Rsp, 0, 1)
-	a.AddrOf(objfmt.X64Rdi, objfmt.X64Rsp, 0)
-	a.MoveImm(objfmt.X64Rsi, uint64(1))
-	a.Call(print)
-	a.PopReg(objfmt.X64Rax)
-	a.Ret()
+	let fp = c.regs.frame
+	let t = scratch(*c, 0)
+	e.Enter(uint32(16))
+	e.Move(c.regs.args[0], c.regs.args[1])
+	e.Move(c.regs.args[1], c.regs.args[2])
+	e.Call(print)
+	e.MoveImm(t, uint64(10))
+	e.Store(t, fp, -8, 1)
+	e.AddrOf(c.regs.args[0], fp, -8)
+	e.MoveImm(c.regs.args[1], uint64(1))
+	e.Call(print)
+	e.Leave(uint32(16))
 }
 
 // hostConsoleDesc is the ErgoTypeDesc of the entry's host Console

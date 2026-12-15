@@ -1268,8 +1268,8 @@
       "origin": "LC-NB2-EMIT-ENTRY-HOST-CONSOLE r1",
       "file": "compiler/nb2/emit/entry.ergo",
       "decl": "hostConsolePrintln",
-      "from": "a.MoveImm(objfmt.X64Rsi, uint64(1))",
-      "to": "a.MoveImm(objfmt.X64Rsi, uint64(0))",
+      "from": "e.MoveImm(c.regs.args[1], uint64(1))",
+      "to": "e.MoveImm(c.regs.args[1], uint64(0))",
       "rule": "The host Console Println writes the line feed after the line, as io.Host Println does.",
       "killers": [
         "compiler/nb2/emit:NativeEntryBindsHostConsoleRunsNatively"
