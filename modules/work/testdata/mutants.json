@@ -537,13 +537,8 @@
       "from": "\tlatest != \"\" && try Vcs.Snapshot(root) == latest",
       "to": "\tfalse && try Vcs.Snapshot(root) == latest",
       "rule": "rm takes a workspace whose snapshot ready handed and that has not changed since, uncommitted work and all: the rm-ready case (the model property draws an edit, a ready and an rm of one name too seldom to kill it).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:ReadySnapshotPermitsRemove"
       ]
     },
     {
@@ -2523,13 +2518,8 @@
       "from": "\tif (try Unheld(root, parent, onDefault)).Len() > 0 {\n",
       "to": "\tif false {\n",
       "rule": "rm of a clean workspace refuses while another branch or a stash holds work only it has (memory's RmKeepsEveryBranch).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RmKeepsEveryBranch"
       ]
     },
     {
@@ -2539,13 +2529,8 @@
       "from": "try Vcs.Holds(parent, commit) || try Vcs.Remote(root, commit, onDefault)",
       "to": "try Vcs.Holds(parent, commit)",
       "rule": "A commit a remote-tracking ref holds is not lost (git's LocalsRemotesAndGuards; memory's RmKeepsEveryBranch).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RmKeepsEveryBranch"
       ]
     },
     {
