@@ -462,6 +462,18 @@
       "killers": [
         "std/http:law:FetchLocalRedirectsAndCredentialsAgreeWithGo"
       ]
+    },
+{
+      "name": "http-send-into-streams-before-accepts-check",
+      "origin": "wf10 STD-HTTP-SEND-INTO-HAS-AN-ERGO-ROW",
+      "file": "std/http/sendintonative.ergo",
+      "decl": "sendIntoVia",
+      "from": "\tif !accepts(head.Status) {",
+      "to": "\tif !accepts(head.Status) && false {",
+      "rule": "sendIntoVia checks accepts before it streams: a refused status fails StatusRefused without calling put, while skipping the check streams a 404 body into put and returns a success.",
+      "killers": [
+        "std/http:law:SendIntoAgreesWithGoOverLoopback"
+      ]
     }
 ]
 }
