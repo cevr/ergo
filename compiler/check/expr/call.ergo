@@ -737,7 +737,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			option.None
 		}
 	}
-	let (blocked, bt) = trailingCall(s, k, t, x, c, callee, n, indexed)
+	let (blocked, bt) = trailingCall(s, k, t, x, c, callee, n, indexed, written)
 	if blocked {
 		return match bt {
 		case option.Some{Value: r}:
@@ -813,7 +813,8 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 // the result names a type parameter, the result the block's tail binds
 // (blockResult). It is false for another callee or shape, which the
 // caller leaves untyped.
-func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, callee option.Option[Fn], n int, indexed bool) (bool, option.Option[dense.ID[store.TKey]]) {
+func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, callee option.Option[Fn], n int, indexed bool, written []dense.ID[syntax.Node]) (bool, option.Option[dense.ID[store.TKey]]) {
+	let tr = tree(k, t.file)
 	let b = match dense.Unpack(c.Trailing) {
 	case option.Some{Value: v}:
 		v
@@ -826,24 +827,121 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	case option.None:
 		return (false, option.None)
 	}
-	if indexed || syntax.KindOf(tree(k, t.file), b) != syntax.KBlockStmt {
+	if syntax.KindOf(tr, b) != syntax.KBlockStmt {
 		return (false, option.None)
 	}
 	let (params, r) = sigParts(*s, k, f.Sig, n+1)
 	if params.Len() != n+1 || store.KindOfType(*s, infer.Unmarked(*s, params[n])) != store.KSig {
 		return (false, option.None)
 	}
+	let bsig = infer.Unmarked(*s, params[n])
+	let bops = store.OperandsOf(*s, bsig)
+	if written.Len() > f.Rows.Len() {
+		return (false, option.None)
+	}
 	let generic = namesParam(*s, r)
 	if generic && store.OperandsOf(*s, infer.Unmarked(*s, params[n])).Len() != 3 {
 		return (false, option.None)
 	}
+	if bops.Len() != 3 {
+		return (false, option.None)
+	}
+	let mut preGeneric = false
 	for p in params[0:n] {
 		if namesParam(*s, p) {
-			return (false, option.None)
+			preGeneric = true
 		}
 	}
+	if f.Params.Len() > 0 && (indexed || generic || preGeneric) {
+		let mine = ownParams(k, *t)
+		let base = mine.Len()
+		let mut rename = []dense.ID[store.TKey]{}
+		for i in 0..f.Params.Len() {
+			rename = rename.Append(store.TParam(s, base+i))
+		}
+		let mut renamed = []dense.ID[store.TKey]{}
+		for p in params {
+			renamed = renamed.Append(store.TSubst(s, p, rename))
+		}
+		let env = types.NewEnv(*s, k.Parsed, k.Parsed[t.file], mine, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+		let frame = infer.Begin(&t.frame, f.Rows, base)
+		let all = written.Len() == f.Rows.Len()
+		let fops = store.OperandsOf(*s, f.Sig)
+		let useRow = if fops.Len() >= 3 { fops[fops.Len()-1] } else { store.TRow(s, []dense.ID[store.TKey]{}) }
+		for i, w in written {
+			let isRow = i < f.Rows.Len() && f.Rows[i]
+			let isUses = isRow && fops.Len() >= 3 && rowSlot(*s, useRow, i)
+			infer.Bind(&t.frame, frame, i, types.ResolveArg(s, env, w, isRow, isUses))
+		}
+		let mut ok = true
+		for i in 0..n {
+			let a = syntax.Item(tr, c.Args, i)
+			let want = if ok {
+				match infer.Expected(s, t.frame, frame, renamed[i]) {
+				case option.Some{Value: p}:
+					Exactly{T: infer.Unmarked(*s, p)}
+				case option.None:
+					Free
+				}
+			} else {
+				Free
+			}
+			let prevWhat = t.what
+			t.what = "argument"
+			let got = expr(s, k, t, a, want)
+			t.what = prevWhat
+			match got {
+			case option.Some[dense.ID[store.TKey]] as at:
+				if ok {
+					ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i], at.Value, all)
+				}
+			case option.None:
+				ok = false
+			}
+		}
+		let mut kk = sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
+		openTries(t)
+		yieldBlock(s, k, t, b, &kk)
+		if t.tries.Len() > 0 {
+			collectTailBlockErrs(s, k, t, t.tries.Len()-1, b)
+		}
+		let raised = closeTries(t)
+		let none = trailingBlockOfNoValue(s, k, *t, b)
+		let mut out option.Option[dense.ID[store.TKey]] = option.None
+		if kk.bad && !none || !raised.known {
+			infer.End(&t.frame, frame)
+			return (true, option.None)
+		}
+		let tail = if none {
+			infer.NoValue(s)
+		} else {
+			match kk.join {
+			case option.Some[dense.ID[store.TKey]] as v:
+				v.Value
+			case option.None:
+				infer.End(&t.frame, frame)
+				return (true, option.None)
+			}
+		}
+		if ok && infer.Argument(s, &t.frame, k.Unions, frame, store.TSubst(s, bops[0], rename), tail, all) && infer.Argument(s, &t.frame, k.Unions, frame, store.TSubst(s, bops[1], rename), store.TRow(s, raised.errs), all) {
+			let mut unbound = -1
+			match infer.Finish(s, &t.frame, frame, renamed, []infer.Arg{}, all, &unbound) {
+			case option.Some{Value: targs}:
+				let instSig = store.TSubst(s, f.Sig, targs)
+				addUsedSig(*s, t, instSig)
+				out = some(store.TSubst(s, r, targs))
+				t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: instSig})
+				t.BlockRows = t.BlockRows.Append(BlockRow{At: pnode(k, t.file, b), Errs: raised.errs})
+			case option.None:
+			}
+		}
+		infer.End(&t.frame, frame)
+		return (true, out)
+	}
+	if indexed {
+		return (false, option.None)
+	}
 	args(s, k, t, c, params[0:n])
-	let bsig = infer.Unmarked(*s, params[n])
 	if !generic && f.Params.Len() > 0 && store.OperandsOf(*s, bsig).Len() == 3 {
 		// A row parameter only the block binds (retry[E] of an int fails E
 		// | B): the result is r, and the call's instantiated signature,
@@ -879,6 +977,18 @@ law GenericBlockBindsItsFailsRow(n int) {
 	let tail = pre + "failA() }\n}\n"
 	let want = "func(int, func() int fails ErrA) int fails ErrA"
 	probeSig(tried, "keep(") == want && probeSig(tail, "keep(") == want && probeBlockErrs(tail) == 1
+}
+
+// GenericAndIndexedTrailingBlockCallsAreTyped: a trailing-block call
+// whose written type arguments name a type parameter, whose parameter
+// before the block names one, or whose type arguments are written at an
+// index binds them with the block's tail and failures in one inference
+// frame, so the call is its instantiated result and records its
+// instantiated signature and block row.
+law GenericAndIndexedTrailingBlockCallsAreTyped(n int) {
+	let withVal = "func withVal[T, R, E](v T, f func() R fails E) (T, R) fails E {\n\tlet r = try f()\n\t(v, r)\n}\n\nfunc use(n int) (int, string) {\n\twithVal(\(3 + n%5)) { \"ok\" }\n}\n"
+	let keep = "type ErrA { Code int }\n\nfunc failA() int fails ErrA { fail ErrA{Code: 1} }\n\nfunc keep[T, E](n int, f func() T fails E) T fails E { try f() }\n\nfunc use(n int) int fails ErrA {\n\tkeep[int](\(n % 5)) { try failA() }\n}\n"
+	probeEntry(withVal, "withVal(", true) == "(int, string)" && probeSig(withVal, "withVal(") == "func(int, func() string) (int, string)" && typerDiags(withVal) == "" && probeEntry(keep, "keep[int]", true) == "int" && probeSig(keep, "keep[int]") == "func(int, func() int fails ErrA) int fails ErrA" && probeBlockErrs(keep) == 1 && typerDiags(keep) == ""
 }
 
 // blockResult is the result r of a generic callee f whose type
