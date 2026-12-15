@@ -1002,6 +1002,16 @@
       "to": "\t\t\t\tlet imm26 = uint32(delta/int64(4)) & uint32(0x3ffffff)\n",
       "rule": "A backward CALL26 or JUMP26 is patched with its negative word distance in two's complement, never a checked conversion of a negative to uint32.",
       "killers": ["compiler/objfmt:BackwardBranchesLink"]
+    },
+    {
+      "name": "objfmt-arm64-link-refuses-runtime-eh-frame",
+      "origin": "bite-1 ERGO-BUILD-PLATFORM-LINUX-ARM64-LINKS-AND-RUNS r1 (fix commit, Root ruling 9)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Class",
+      "from": "\tif name == \".eh_frame\" && t == ShtProgbits && (f&ShfAlloc) != uint64(0) && (f&(ShfWrite|ShfExecInstr)) == uint64(0) {\n\t\treturn lkSkip\n\t}\n",
+      "to": "",
+      "rule": "LinkLinuxArm64 drops a read-only loaded .eh_frame (cc's unwind table, as nativert's prebuilt arm64 objects carry) and its relocations; any other unknown loaded section, or an .eh_frame that is writable or executable, is still refused.",
+      "killers": ["compiler/objfmt:ArmLinkDropsOnlyAnUnwindTable"]
     }
   ]
 }
