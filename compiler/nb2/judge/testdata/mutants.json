@@ -144,6 +144,18 @@
       "killers": [
         "compiler/nb2/judge:law:JudgeExcusesOnlyWhatARowNames"
       ]
+    },
+    {
+      "name": "nb2-judge-record-disagree-ignored",
+      "origin": "AGREE-AUTHORED-PROGRAMS-RECORD-THEIR-OBSERVATION-P1",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "Judge",
+      "from": "\tif recDisagree > 0 {\n",
+      "to": "\tif false {\n",
+      "rule": "A record disagreement fails the run even when no other failure counts.",
+      "killers": [
+        "compiler/nb2/judge:law:RecordTierSummaryCountsAndFailsOnDisagree"
+      ]
     }
   ]
 }

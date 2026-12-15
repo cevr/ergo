@@ -153,7 +153,9 @@ func parseCost(name string, tail string) Cost fails BadInput {
 // parseOutcomes): an outcome line is "NAME TIER KIND DETAIL"; in laws
 // mode the file also holds "@scope TARGET" lines and one "@count TIER
 // HOLDS REFUSED TOTAL" line per judged tier; in program mode it may hold
-// "NAME rccost dups=D drops=R ins=I" rows, and every name needs a line
+// "NAME rccost dups=D drops=R ins=I" rows, an optional
+// "NAME record agree|disagree DETAIL" line per name for an authored
+// observation recorded beside the oracle run, and every name needs a line
 // per tier, the oracle first. It refuses exactly what the Go judge
 // refuses, with the Go judge's texts.
 func ParseOutcomes(data string, laws bool) Outcomes fails BadInput {
@@ -216,7 +218,7 @@ func ParseOutcomes(data string, laws bool) Outcomes fails BadInput {
 		let tier = f[1]
 		let kind = f[2]
 		let detail = if f.Len() == 4 { f[3] } else { "" }
-		let ok = (!laws && tier == "go" && kind == "oracle") || (hasStr(judgeTiers, tier) && (kind == "agree" || kind == "refused" || allowsKind(tier, kind)))
+		let ok = (!laws && tier == "go" && kind == "oracle") || (hasStr(judgeTiers, tier) && (kind == "agree" || kind == "refused" || allowsKind(tier, kind))) || (!laws && tier == "record" && (kind == "agree" || kind == "disagree"))
 		if !ok || laws && !failing(kind) {
 			return BadInput{Message: "outcomes line \(i + 1): no \(tier) outcome \(kind)"}
 		}
