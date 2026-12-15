@@ -462,6 +462,18 @@
       "killers": [
         "std/http:law:FetchLocalRedirectsAndCredentialsAgreeWithGo"
       ]
+    },
+{
+      "name": "http-bodyfile-commits-on-fetch-failure",
+      "origin": "wf10 STD-HTTP-BODY-FILE-HAS-AN-ERGO-ROW",
+      "file": "std/http/bodyfilenative.ergo",
+      "decl": "intoFileBody",
+      "from": "\tlet res = fetch(body) catch {\n\tcase err:\n\t\tlet st = body.state.Get()\n\t\tbodyFileAbort(root, body)\n",
+      "to": "\tlet res = fetch(body) catch {\n\tcase err:\n\t\tlet st = body.state.Get()\n\t\twith body.held {\n\t\t\tfs.Writes.Rename(st.tmpAbs, st.targetAbs) catch {\n\t\t\tcase fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:\n\t\t\t}\n\t\t}\n",
+      "rule": "A failed fetch leaves the target as it was and removes its new file: a failed fetch must not rename its new file over the target.",
+      "killers": [
+        "std/http:law:IntoFileAgreesWithGo"
+      ]
     }
 ]
 }
