@@ -238,7 +238,7 @@ Losing variants stay in the record. **cmp** loses everywhere: its pre-check comp
 
 ### What the Go compiler emits
 
-From [`results/20261027T154229Z/asm.txt`](overflow-bench/results/20261027T154229Z/asm.txt) (`go build -gcflags=-S`; offsets and `kernels.go` lines kept, `XCHGL`/`NOP` inline marks dropped). The wrap loop is 9 instructions per line:
+From [`results/20261027T154229Z/asm.txt`](overflow-bench/results/20261027T154229Z/asm.txt) (`go build -gcflags=-S`; offsets and `docs/research/overflow-bench/kernels.go` lines kept, `XCHGL`/`NOP` inline marks dropped). The wrap loop is 9 instructions per line:
 
 ```
 (kernels.go:213)  IMULQ  R8, DI

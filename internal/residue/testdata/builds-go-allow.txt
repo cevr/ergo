@@ -37,7 +37,6 @@ cmd/ergo/profile_test.go	TestProfileCLICPUAndHeapMarkdown	found when the rule re
 cmd/ergo/run_args_test.go	TestErgoRunPassesArguments	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
 cmd/ergo/stationstats_test.go	buildStationStatsGo	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
 cmd/ergo/twig_test.go	buildTwigControl	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
-docs/research/union-repr-bench/rule_test.go	goBuild	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
 hosts/mygo/drawing/mirror_test.go	goList	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
 hosts/mygo/screen/pango_linux_test.go	TestPangoMirrorIsThePinnedMyGo	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
 hosts/mygo/screen/pango_linux_test.go	TestPangoTableMirrorsMyGo	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line

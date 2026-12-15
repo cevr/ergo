@@ -1,0 +1,2211 @@
+// The pure-Ergo in-memory network store behind sync.Ref: the twin of
+// runtime/v1/net's PipeNet (NewPipe), for listeners, connections and
+// SCM_RIGHTS descriptors that stay in this process. Its semantics are
+// Go's, read off net.go and unix.go: a port 0 gets the next free port
+// from the counter, Dial's local port also advances that counter, FDs
+// number from 1001 and are never reused, connection close with unread
+// bytes resets the peer, a listener close resets connections dialed and
+// not accepted, and a Unix listener unlinks its path on close when asked.
+// The law below drives every non-blocking step against Go's NewPipe.
+
+import net
+import option
+import strconv
+import strings
+import sync
+
+let pipeTCPListener = 1
+let pipeUnixListener = 2
+let pipeTCPConn = 3
+let pipeUnixConn = 4
+let pipeFDKind = 5
+let pipeReadMax = 65536
+let pipeMaxControlFDs = 64
+let pipeUnixFrameMax = 4194304
+
+type pipeNetBody { state sync.Ref[pipeNetState] }
+
+type pipeNetState { Ports int, FdSeq int, Listeners Map[string, int], UnixListeners Map[string, int], LStates []pipeLState, CEnds []pipeCEnd, Halves []pipeHalf, Handles Map[int, pipeHandle], NextHandle int }
+
+type pipeLState { Addr string, Unix bool, Backlog []int, Refs int, Closed bool }
+
+type pipeCEnd { Unix bool, In int, Out int, Local string, Remote string, Refs int, Shut bool }
+
+type pipeHalf { Buf string, Written int, ReadPos int, CMsgs []pipeCmsg, Closed bool, Reset bool, Gone bool }
+
+type pipeCmsg { Pos int, Fds []pipeQFD }
+
+type pipeQFD { Kind int, FdNum int, State int }
+
+type pipeHandle { Kind int, Closed bool, State int, Unlink bool, FdKind int, FdNum int }
+
+func newPipeNetBody() pipeNetBody {
+	pipeNetBody{state: sync.NewRef[pipeNetState](pipeNetState{Ports: 0, FdSeq: 1000, Listeners: Map[string, int]{}, UnixListeners: Map[string, int]{}, LStates: []pipeLState{}, CEnds: []pipeCEnd{}, Halves: []pipeHalf{}, Handles: Map[int, pipeHandle]{}, NextHandle: 1})}
+}
+
+func pipeMin(a int, b int) int {
+	if a < b { a } else { b }
+}
+
+func pipeMapHas(m Map[string, int], k string) bool {
+	match m.Get(k) {
+	case option.Some[int]:
+		true
+	case option.None:
+		false
+	}
+}
+
+func pipeFindHandle(s pipeNetState, id int) pipeHandle {
+	match s.Handles.Get(id) {
+	case option.Some[pipeHandle] as hit:
+		hit.Value
+	case option.None:
+		pipeHandle{Kind: 0, Closed: true, State: -1, Unlink: false, FdKind: 0, FdNum: 0}
+	}
+}
+
+func pipeSetHandle(s pipeNetState, id int, h pipeHandle) pipeNetState {
+	let mut hs = s.Handles
+	hs[id] = h
+	pipeNetState{..s, Handles: hs}
+}
+
+func pipeStoreHandle(s pipeNetState, h pipeHandle) (pipeNetState, int) {
+	let id = s.NextHandle
+	let mut hs = s.Handles
+	hs[id] = h
+	(pipeNetState{..s, Handles: hs, NextHandle: id + 1}, id)
+}
+
+func pipeSetL(s pipeNetState, id int, st pipeLState) pipeNetState {
+	let mut xs = s.LStates
+	xs[id] = st
+	pipeNetState{..s, LStates: xs}
+}
+
+func pipeSetCEnd(s pipeNetState, id int, e pipeCEnd) pipeNetState {
+	let mut xs = s.CEnds
+	xs[id] = e
+	pipeNetState{..s, CEnds: xs}
+}
+
+func pipeSetHalf(s pipeNetState, id int, h pipeHalf) pipeNetState {
+	let mut xs = s.Halves
+	xs[id] = h
+	pipeNetState{..s, Halves: xs}
+}
+
+func pipeNewHalf(s pipeNetState) (pipeNetState, int) {
+	let id = s.Halves.Len()
+	let mut xs = s.Halves
+	xs = xs.Append(pipeHalf{Buf: "", Written: 0, ReadPos: 0, CMsgs: []pipeCmsg{}, Closed: false, Reset: false, Gone: false})
+	(pipeNetState{..s, Halves: xs}, id)
+}
+
+func pipeNewEnd(s pipeNetState, unix bool, inId int, outId int, local string, remote string, refs int) (pipeNetState, int) {
+	let id = s.CEnds.Len()
+	let mut xs = s.CEnds
+	xs = xs.Append(pipeCEnd{Unix: unix, In: inId, Out: outId, Local: local, Remote: remote, Refs: refs, Shut: false})
+	(pipeNetState{..s, CEnds: xs}, id)
+}
+
+func pipeNewL(s pipeNetState, addr string, unix bool) (pipeNetState, int) {
+	let id = s.LStates.Len()
+	let mut xs = s.LStates
+	xs = xs.Append(pipeLState{Addr: addr, Unix: unix, Backlog: []int{}, Refs: 1, Closed: false})
+	(pipeNetState{..s, LStates: xs}, id)
+}
+
+func pipeRetainFd(s pipeNetState, q pipeQFD) pipeNetState {
+	if q.Kind == pipeTCPListener || q.Kind == pipeUnixListener {
+		let st = s.LStates[q.State]
+		let mut ns = st
+		ns.Refs = st.Refs + 1
+		pipeSetL(s, q.State, ns)
+	} else {
+		let e = s.CEnds[q.State]
+		let mut ne = e
+		ne.Refs = e.Refs + 1
+		pipeSetCEnd(s, q.State, ne)
+	}
+}
+
+func pipeReleaseFd(s pipeNetState, q pipeQFD) pipeNetState {
+	if q.Kind == pipeTCPListener || q.Kind == pipeUnixListener {
+		let st = s.LStates[q.State]
+		let mut ns = st
+		ns.Refs = st.Refs - 1
+		let s2 = pipeSetL(s, q.State, ns)
+		if ns.Refs == 0 { pipeCloseLState(s2, q.State) } else { s2 }
+	} else {
+		let e = s.CEnds[q.State]
+		let mut ne = e
+		ne.Refs = e.Refs - 1
+		let s2 = pipeSetCEnd(s, q.State, ne)
+		if ne.Refs == 0 { pipeCloseEndZero(s2, q.State) } else { s2 }
+	}
+}
+
+func pipeReleaseQFDs(s pipeNetState, qs []pipeQFD) pipeNetState {
+	let mut s2 = s
+	for q in qs {
+		s2 = pipeReleaseFd(s2, q)
+	}
+	s2
+}
+
+func pipeHalfClear(s pipeNetState, id int) pipeNetState {
+	let hf = s.Halves[id]
+	let mut nh = hf
+	nh.Buf = ""
+	let mut s2 = pipeSetHalf(s, id, nh)
+	for c in hf.CMsgs {
+		for q in c.Fds {
+			s2 = pipeReleaseFd(s2, q)
+		}
+	}
+	let fin = s2.Halves[id]
+	let mut nh2 = fin
+	nh2.CMsgs = []pipeCmsg{}
+	pipeSetHalf(s2, id, nh2)
+}
+
+func pipeHalfTake(s pipeNetState, id int, n int) (pipeNetState, string) {
+	let hf = s.Halves[id]
+	let out = hf.Buf.Slice(0, n)
+	let mut nh = hf
+	nh.Buf = hf.Buf.Slice(n, hf.Buf.Len())
+	nh.ReadPos = hf.ReadPos + n
+	let mut s2 = pipeSetHalf(s, id, nh)
+	for {
+		let cur = s2.Halves[id]
+		if cur.CMsgs.Len() == 0 || cur.CMsgs[0].Pos >= cur.ReadPos {
+			break
+		}
+		let first = cur.CMsgs[0]
+		let mut nh3 = cur
+		if cur.CMsgs.Len() <= 1 {
+			nh3.CMsgs = []pipeCmsg{}
+		} else {
+			nh3.CMsgs = cur.CMsgs.Slice(1, cur.CMsgs.Len())
+		}
+		s2 = pipeSetHalf(s2, id, nh3)
+		for q in first.Fds {
+			s2 = pipeReleaseFd(s2, q)
+		}
+	}
+	(s2, out)
+}
+
+func pipeHalfPopCmsgs(s pipeNetState, id int, pos int) (pipeNetState, []pipeQFD) {
+	let mut out = []pipeQFD{}
+	let mut s2 = s
+	for {
+		let cur = s2.Halves[id]
+		if cur.CMsgs.Len() == 0 || cur.CMsgs[0].Pos > pos {
+			break
+		}
+		let first = cur.CMsgs[0]
+		for q in first.Fds {
+			out = out.Append(q)
+		}
+		let mut nh = cur
+		if cur.CMsgs.Len() <= 1 {
+			nh.CMsgs = []pipeCmsg{}
+		} else {
+			nh.CMsgs = cur.CMsgs.Slice(1, cur.CMsgs.Len())
+		}
+		s2 = pipeSetHalf(s2, id, nh)
+	}
+	(s2, out)
+}
+
+func pipeCloseLState(s pipeNetState, id int) pipeNetState {
+	let st = s.LStates[id]
+	if st.Closed {
+		return s
+	}
+	let mut ns = st
+	ns.Closed = true
+	let mut ls = s.Listeners
+	ls = ls.Delete(st.Addr)
+	let mut s2 = pipeSetL(s, id, ns)
+	s2 = pipeNetState{..s2, Listeners: ls}
+	for c in st.Backlog {
+		s2 = pipeResetEnd(s2, c)
+	}
+	let fin = s2.LStates[id]
+	let mut nf = fin
+	nf.Backlog = []int{}
+	pipeSetL(s2, id, nf)
+}
+
+func pipeResetEnd(s pipeNetState, eid int) pipeNetState {
+	let e = s.CEnds[eid]
+	let mut ne = e
+	ne.Shut = true
+	let mut s2 = pipeSetCEnd(s, eid, ne)
+	let outH = s2.Halves[e.Out]
+	let mut no = outH
+	no.Reset = true
+	s2 = pipeSetHalf(s2, e.Out, no)
+	let inH = s2.Halves[e.In]
+	let mut ni = inH
+	ni.Gone = true
+	s2 = pipeSetHalf(s2, e.In, ni)
+	pipeHalfClear(s2, e.In)
+}
+
+func pipeCloseEndClean(s pipeNetState, eid int) pipeNetState {
+	let e = s.CEnds[eid]
+	let mut ne = e
+	ne.Shut = true
+	let mut s2 = pipeSetCEnd(s, eid, ne)
+	let outH = s2.Halves[e.Out]
+	let mut no = outH
+	no.Closed = true
+	s2 = pipeSetHalf(s2, e.Out, no)
+	let inH = s2.Halves[e.In]
+	let mut ni = inH
+	ni.Gone = true
+	s2 = pipeSetHalf(s2, e.In, ni)
+	pipeHalfClear(s2, e.In)
+}
+
+func pipeCloseEndZero(s pipeNetState, eid int) pipeNetState {
+	let e = s.CEnds[eid]
+	if e.Shut {
+		return s
+	}
+	let inH = s.Halves[e.In]
+	if inH.Buf != "" {
+		pipeResetEnd(s, eid)
+	} else {
+		pipeCloseEndClean(s, eid)
+	}
+}
+
+func pipeListen(b pipeNetBody, addr string) int fails net.ListenFailed {
+	let mut s = b.state.Get()
+	let i = strings.LastIndex(addr, ":")
+	if i < 0 {
+		fail net.ListenFailed{Addr: addr, Reason: "missing port in address"}
+	}
+	let host = addr.Slice(0, i)
+	let port = addr.Slice(i+1, addr.Len())
+	let mut bound = addr
+	if port == "0" {
+		let mut p = s.Ports + 1
+		for pipeMapHas(s.Listeners, host+":"+strconv.Itoa(p)) {
+			p = p + 1
+		}
+		s = pipeNetState{..s, Ports: p}
+		bound = host + ":" + strconv.Itoa(p)
+	}
+	if pipeMapHas(s.Listeners, bound) {
+		fail net.ListenFailed{Addr: bound, Reason: "address already in use"}
+	}
+	let (s0, lid) = pipeNewL(s, bound, false)
+	s = s0
+	let mut ls = s.Listeners
+	ls[bound] = lid
+	s = pipeNetState{..s, Listeners: ls}
+	let (s2, hid) = pipeStoreHandle(s, pipeHandle{Kind: pipeTCPListener, Closed: false, State: lid, Unlink: false, FdKind: 0, FdNum: 0})
+	b.state.Set(s2)
+	hid
+}
+
+func pipeListenUnix(b pipeNetBody, path string) int fails net.ListenFailed {
+	let mut s = b.state.Get()
+	if path == "" {
+		fail net.ListenFailed{Addr: path, Reason: "missing address"}
+	}
+	if pipeMapHas(s.UnixListeners, path) {
+		fail net.ListenFailed{Addr: path, Reason: "address already in use"}
+	}
+	let (s0, lid) = pipeNewL(s, path, true)
+	s = s0
+	let mut us = s.UnixListeners
+	us[path] = lid
+	s = pipeNetState{..s, UnixListeners: us}
+	let (s2, hid) = pipeStoreHandle(s, pipeHandle{Kind: pipeUnixListener, Closed: false, State: lid, Unlink: true, FdKind: 0, FdNum: 0})
+	b.state.Set(s2)
+	hid
+}
+
+func pipeDial(b pipeNetBody, addr string) int fails net.DialFailed {
+	let mut s = b.state.Get()
+	match s.Listeners.Get(addr) {
+	case option.None:
+		fail net.DialFailed{Addr: addr, Reason: "connection refused"}
+	case option.Some[int] as hit:
+		let st = s.LStates[hit.Value]
+		if st.Closed {
+			fail net.DialFailed{Addr: addr, Reason: "connection refused"}
+		}
+		let p = s.Ports + 1
+		s = pipeNetState{..s, Ports: p}
+		let i = strings.LastIndex(addr, ":")
+		let local = addr.Slice(0, i+1) + strconv.Itoa(p)
+		let (su, up) = pipeNewHalf(s)
+		s = su
+		let (sd, down) = pipeNewHalf(s)
+		s = sd
+		let (sc, ce) = pipeNewEnd(s, false, down, up, local, addr, 1)
+		s = sc
+		let (ss, se) = pipeNewEnd(s, false, up, down, addr, local, 1)
+		s = ss
+		let stNow = s.LStates[hit.Value]
+		let mut nst = stNow
+		let mut bl = stNow.Backlog
+		bl = bl.Append(se)
+		nst.Backlog = bl
+		s = pipeSetL(s, hit.Value, nst)
+		let (s2, hid) = pipeStoreHandle(s, pipeHandle{Kind: pipeTCPConn, Closed: false, State: ce, Unlink: false, FdKind: 0, FdNum: 0})
+		b.state.Set(s2)
+		hid
+	}
+}
+
+func pipeDialUnix(b pipeNetBody, path string) int fails net.DialFailed {
+	let mut s = b.state.Get()
+	if path == "" {
+		fail net.DialFailed{Addr: path, Reason: "missing address"}
+	}
+	match s.UnixListeners.Get(path) {
+	case option.None:
+		fail net.DialFailed{Addr: path, Reason: "connection refused"}
+	case option.Some[int] as hit:
+		let st = s.LStates[hit.Value]
+		if st.Closed {
+			fail net.DialFailed{Addr: path, Reason: "connection refused"}
+		}
+		let (su, up) = pipeNewHalf(s)
+		s = su
+		let (sd, down) = pipeNewHalf(s)
+		s = sd
+		let (sc, ce) = pipeNewEnd(s, true, down, up, "", path, 1)
+		s = sc
+		let (ss, se) = pipeNewEnd(s, true, up, down, path, "", 1)
+		s = ss
+		let stNow = s.LStates[hit.Value]
+		let mut nst = stNow
+		let mut bl = stNow.Backlog
+		bl = bl.Append(se)
+		nst.Backlog = bl
+		s = pipeSetL(s, hit.Value, nst)
+		let (s2, hid) = pipeStoreHandle(s, pipeHandle{Kind: pipeUnixConn, Closed: false, State: ce, Unlink: false, FdKind: 0, FdNum: 0})
+		b.state.Set(s2)
+		hid
+	}
+}
+
+func pipeListenerAddr(b pipeNetBody, lh int) string {
+	let s = b.state.Get()
+	let h = pipeFindHandle(s, lh)
+	s.LStates[h.State].Addr
+}
+
+func pipeConnLocal(b pipeNetBody, ch int) string {
+	let s = b.state.Get()
+	let h = pipeFindHandle(s, ch)
+	s.CEnds[h.State].Local
+}
+
+func pipeConnRemote(b pipeNetBody, ch int) string {
+	let s = b.state.Get()
+	let h = pipeFindHandle(s, ch)
+	s.CEnds[h.State].Remote
+}
+
+func pipeListenerClose(b pipeNetBody, lh int) {
+	let mut s = b.state.Get()
+	let h = pipeFindHandle(s, lh)
+	if h.Kind != pipeTCPListener || h.Closed {
+		return
+	}
+	let mut nh = h
+	nh.Closed = true
+	s = pipeSetHandle(s, lh, nh)
+	let st = s.LStates[h.State]
+	let mut ns = st
+	ns.Refs = st.Refs - 1
+	s = pipeSetL(s, h.State, ns)
+	if ns.Refs == 0 {
+		s = pipeCloseLState(s, h.State)
+	}
+	b.state.Set(s)
+}
+
+func pipeUnixSetUnlink(b pipeNetBody, lh int, unlink bool) {
+	let mut s = b.state.Get()
+	let h = pipeFindHandle(s, lh)
+	if h.Kind != pipeUnixListener {
+		return
+	}
+	let mut nh = h
+	nh.Unlink = unlink
+	s = pipeSetHandle(s, lh, nh)
+	b.state.Set(s)
+}
+
+func pipeUnixListenerClose(b pipeNetBody, lh int) {
+	let mut s = b.state.Get()
+	let h = pipeFindHandle(s, lh)
+	if h.Kind != pipeUnixListener || h.Closed {
+		return
+	}
+	let stateId = h.State
+	let st = s.LStates[stateId]
+	let mut nh = h
+	nh.Closed = true
+	s = pipeSetHandle(s, lh, nh)
+	if h.Unlink {
+		match s.UnixListeners.Get(st.Addr) {
+		case option.Some[int] as hit:
+			if hit.Value == stateId {
+				let mut us = s.UnixListeners
+				us = us.Delete(st.Addr)
+				s = pipeNetState{..s, UnixListeners: us}
+			}
+		case option.None:
+		}
+	}
+	let st2 = s.LStates[stateId]
+	let mut ns = st2
+	ns.Refs = st2.Refs - 1
+	s = pipeSetL(s, stateId, ns)
+	if ns.Refs == 0 && !st2.Closed {
+		ns.Closed = true
+		ns.Backlog = []int{}
+		s = pipeSetL(s, stateId, ns)
+		for c in st2.Backlog {
+			s = pipeResetEnd(s, c)
+		}
+	}
+	b.state.Set(s)
+}
+
+func pipeCanAccept(b pipeNetBody, lh int) bool {
+	let s = b.state.Get()
+	let h = pipeFindHandle(s, lh)
+	if h.Closed {
+		return true
+	}
+	let st = s.LStates[h.State]
+	st.Closed || st.Backlog.Len() > 0
+}
+
+func pipeAccept(b pipeNetBody, lh int) int fails net.Failed {
+	let mut s = b.state.Get()
+	let h = pipeFindHandle(s, lh)
+	if h.Closed {
+		fail net.Failed{Reason: "use of closed listener"}
+	}
+	let st = s.LStates[h.State]
+	if st.Closed {
+		fail net.Failed{Reason: "use of closed listener"}
+	}
+	if st.Backlog.Len() == 0 {
+		fail net.Failed{Reason: "would block"}
+	}
+	let endId = st.Backlog[0]
+	let mut ns = st
+	ns.Backlog = st.Backlog.Slice(1, st.Backlog.Len())
+	s = pipeSetL(s, h.State, ns)
+	let (s2, hid) = pipeStoreHandle(s, pipeHandle{Kind: pipeTCPConn, Closed: false, State: endId, Unlink: false, FdKind: 0, FdNum: 0})
+	b.state.Set(s2)
+	hid
+}
+
+func pipeUnixAccept(b pipeNetBody, lh int) int fails net.Failed {
+	let mut s = b.state.Get()
+	let h = pipeFindHandle(s, lh)
+	if h.Closed {
+		fail net.Failed{Reason: "use of closed listener"}
+	}
+	let st = s.LStates[h.State]
+	if st.Closed {
+		fail net.Failed{Reason: "use of closed listener"}
+	}
+	if st.Backlog.Len() == 0 {
+		fail net.Failed{Reason: "would block"}
+	}
+	let endId = st.Backlog[0]
+	let mut ns = st
+	ns.Backlog = st.Backlog.Slice(1, st.Backlog.Len())
+	s = pipeSetL(s, h.State, ns)
+	let (s2, hid) = pipeStoreHandle(s, pipeHandle{Kind: pipeUnixConn, Closed: false, State: endId, Unlink: false, FdKind: 0, FdNum: 0})
+	b.state.Set(s2)
+	hid
+}
+
+func pipeCanRead(b pipeNetBody, ch int) bool {
+	let s = b.state.Get()
+	let h = pipeFindHandle(s, ch)
+	if h.Closed {
+		return true
+	}
+	let e = s.CEnds[h.State]
+	let hf = s.Halves[e.In]
+	hf.Buf != "" || hf.Reset || hf.Closed
+}
+
+func pipeConnRead(b pipeNetBody, ch int) string fails net.Failed {
+	let s = b.state.Get()
+	let h = pipeFindHandle(s, ch)
+	if h.Closed {
+		fail net.Failed{Reason: "use of closed network connection"}
+	}
+	let e = s.CEnds[h.State]
+	let inId = e.In
+	let hf = s.Halves[inId]
+	if hf.Buf != "" {
+		let n = pipeMin(hf.Buf.Len(), pipeReadMax)
+		let (st, out) = pipeHalfTake(s, inId, n)
+		b.state.Set(st)
+		return out
+	}
+	if hf.Reset {
+		fail net.Failed{Reason: "connection reset by peer"}
+	}
+	if hf.Closed {
+		return ""
+	}
+	""
+}
+
+func pipeCanWrite(b pipeNetBody, ch int, n int) bool {
+	let s = b.state.Get()
+	let h = pipeFindHandle(s, ch)
+	if h.Closed {
+		return true
+	}
+	let e = s.CEnds[h.State]
+	let hf = s.Halves[e.Out]
+	if hf.Gone {
+		return true
+	}
+	n <= pipeReadMax-hf.Buf.Len()
+}
+
+func pipeConnWrite(b pipeNetBody, ch int, data string) fails net.Failed {
+	let s = b.state.Get()
+	let h = pipeFindHandle(s, ch)
+	if h.Closed {
+		fail net.Failed{Reason: "use of closed network connection"}
+	}
+	let e = s.CEnds[h.State]
+	let outId = e.Out
+	let hf = s.Halves[outId]
+	if hf.Gone {
+		fail net.Failed{Reason: "broken pipe"}
+	}
+	if data.Len() > pipeReadMax-hf.Buf.Len() {
+		fail net.Failed{Reason: "would block"}
+	}
+	let mut nh = hf
+	nh.Buf = hf.Buf + data
+	nh.Written = hf.Written + data.Len()
+	b.state.Set(pipeSetHalf(s, outId, nh))
+}
+
+func pipeConnClose(b pipeNetBody, ch int) {
+	let mut s = b.state.Get()
+	let h = pipeFindHandle(s, ch)
+	if h.Closed {
+		return
+	}
+	let mut nh = h
+	nh.Closed = true
+	s = pipeSetHandle(s, ch, nh)
+	let e = s.CEnds[h.State]
+	let mut ne = e
+	ne.Refs = e.Refs - 1
+	s = pipeSetCEnd(s, h.State, ne)
+	if h.Kind == pipeUnixConn {
+		if ne.Refs == 0 {
+			s = pipeCloseEndZero(s, h.State)
+		}
+	} else {
+		if ne.Refs == 0 {
+			let inH = s.Halves[e.In]
+			if inH.Buf != "" {
+				s = pipeResetEnd(s, h.State)
+			} else {
+				s = pipeCloseEndClean(s, h.State)
+			}
+		}
+	}
+	b.state.Set(s)
+}
+
+func pipeDupFDListener(b pipeNetBody, lh int) int fails net.Failed {
+	let mut s = b.state.Get()
+	let h = pipeFindHandle(s, lh)
+	let st = if h.Kind == pipeTCPListener || h.Kind == pipeUnixListener { s.LStates[h.State] } else { pipeLState{Addr: "", Unix: false, Backlog: []int{}, Refs: 0, Closed: true} }
+	if h.Closed || st.Closed || (h.Kind != pipeTCPListener && h.Kind != pipeUnixListener) {
+		fail net.Failed{Reason: "use of closed listener"}
+	}
+	let fdNum = s.FdSeq + 1
+	s = pipeNetState{..s, FdSeq: fdNum}
+	let mut nst = st
+	nst.Refs = st.Refs + 1
+	s = pipeSetL(s, h.State, nst)
+	let (s2, hid) = pipeStoreHandle(s, pipeHandle{Kind: pipeFDKind, Closed: false, State: h.State, Unlink: false, FdKind: h.Kind, FdNum: fdNum})
+	b.state.Set(s2)
+	hid
+}
+
+func pipeDupFDConn(b pipeNetBody, ch int) int fails net.Failed {
+	let mut s = b.state.Get()
+	let h = pipeFindHandle(s, ch)
+	if h.Kind != pipeTCPConn && h.Kind != pipeUnixConn {
+		fail net.Failed{Reason: "use of closed network connection"}
+	}
+	let e = s.CEnds[h.State]
+	if h.Closed || e.Shut {
+		fail net.Failed{Reason: "use of closed network connection"}
+	}
+	let fdNum = s.FdSeq + 1
+	s = pipeNetState{..s, FdSeq: fdNum}
+	let mut ne = e
+	ne.Refs = e.Refs + 1
+	s = pipeSetCEnd(s, h.State, ne)
+	let (s2, hid) = pipeStoreHandle(s, pipeHandle{Kind: pipeFDKind, Closed: false, State: h.State, Unlink: false, FdKind: h.Kind, FdNum: fdNum})
+	b.state.Set(s2)
+	hid
+}
+
+func pipeFDFd(b pipeNetBody, fh int) int {
+	let s = b.state.Get()
+	let h = pipeFindHandle(s, fh)
+	if h.Kind != pipeFDKind || h.Closed {
+		-1
+	} else {
+		h.FdNum
+	}
+}
+
+func pipeFDDup(b pipeNetBody, fh int) int fails net.Failed {
+	let mut s = b.state.Get()
+	let h = pipeFindHandle(s, fh)
+	if h.Kind != pipeFDKind || h.Closed {
+		fail net.Failed{Reason: "use of closed FD"}
+	}
+	let fdNum = s.FdSeq + 1
+	s = pipeNetState{..s, FdSeq: fdNum}
+	s = pipeRetainFd(s, pipeQFD{Kind: h.FdKind, FdNum: h.FdNum, State: h.State})
+	let (s2, hid) = pipeStoreHandle(s, pipeHandle{Kind: pipeFDKind, Closed: false, State: h.State, Unlink: false, FdKind: h.FdKind, FdNum: fdNum})
+	b.state.Set(s2)
+	hid
+}
+
+func pipeFDClose(b pipeNetBody, fh int) {
+	let mut s = b.state.Get()
+	let h = pipeFindHandle(s, fh)
+	if h.Kind != pipeFDKind || h.Closed {
+		return
+	}
+	let mut nh = h
+	nh.Closed = true
+	s = pipeSetHandle(s, fh, nh)
+	s = pipeReleaseFd(s, pipeQFD{Kind: h.FdKind, FdNum: h.FdNum, State: h.State})
+	b.state.Set(s)
+}
+
+func pipeFDIntoListener(b pipeNetBody, fh int) int fails net.Failed {
+	let mut s = b.state.Get()
+	let h = pipeFindHandle(s, fh)
+	if h.Kind != pipeFDKind || h.Closed {
+		fail net.Failed{Reason: "use of closed FD"}
+	}
+	let mut nh = h
+	nh.Closed = true
+	s = pipeSetHandle(s, fh, nh)
+	let q = pipeQFD{Kind: h.FdKind, FdNum: h.FdNum, State: h.State}
+	if h.FdKind == pipeTCPListener {
+		let st = s.LStates[h.State]
+		if !st.Closed {
+			let (s2, hid) = pipeStoreHandle(s, pipeHandle{Kind: pipeTCPListener, Closed: false, State: h.State, Unlink: false, FdKind: 0, FdNum: 0})
+			b.state.Set(s2)
+			return hid
+		}
+	}
+	s = pipeReleaseFd(s, q)
+	b.state.Set(s)
+	fail net.Failed{Reason: "FD is not an open TCP listener"}
+}
+
+func pipeFDIntoUnixListener(b pipeNetBody, fh int) int fails net.Failed {
+	let mut s = b.state.Get()
+	let h = pipeFindHandle(s, fh)
+	if h.Kind != pipeFDKind || h.Closed {
+		fail net.Failed{Reason: "use of closed FD"}
+	}
+	let mut nh = h
+	nh.Closed = true
+	s = pipeSetHandle(s, fh, nh)
+	let q = pipeQFD{Kind: h.FdKind, FdNum: h.FdNum, State: h.State}
+	if h.FdKind == pipeUnixListener {
+		let st = s.LStates[h.State]
+		if !st.Closed {
+			let (s2, hid) = pipeStoreHandle(s, pipeHandle{Kind: pipeUnixListener, Closed: false, State: h.State, Unlink: false, FdKind: 0, FdNum: 0})
+			b.state.Set(s2)
+			return hid
+		}
+	}
+	s = pipeReleaseFd(s, q)
+	b.state.Set(s)
+	fail net.Failed{Reason: "FD is not an open Unix listener"}
+}
+
+func pipeFDIntoConn(b pipeNetBody, fh int) int fails net.Failed {
+	let mut s = b.state.Get()
+	let h = pipeFindHandle(s, fh)
+	if h.Kind != pipeFDKind || h.Closed {
+		fail net.Failed{Reason: "use of closed FD"}
+	}
+	let mut nh = h
+	nh.Closed = true
+	s = pipeSetHandle(s, fh, nh)
+	let q = pipeQFD{Kind: h.FdKind, FdNum: h.FdNum, State: h.State}
+	if h.FdKind == pipeTCPConn {
+		let e = s.CEnds[h.State]
+		if !e.Shut {
+			let (s2, hid) = pipeStoreHandle(s, pipeHandle{Kind: pipeTCPConn, Closed: false, State: h.State, Unlink: false, FdKind: 0, FdNum: 0})
+			b.state.Set(s2)
+			return hid
+		}
+	}
+	s = pipeReleaseFd(s, q)
+	b.state.Set(s)
+	fail net.Failed{Reason: "FD is not an open TCP connection"}
+}
+
+func pipeFDIntoUnixConn(b pipeNetBody, fh int) int fails net.Failed {
+	let mut s = b.state.Get()
+	let h = pipeFindHandle(s, fh)
+	if h.Kind != pipeFDKind || h.Closed {
+		fail net.Failed{Reason: "use of closed FD"}
+	}
+	let mut nh = h
+	nh.Closed = true
+	s = pipeSetHandle(s, fh, nh)
+	let q = pipeQFD{Kind: h.FdKind, FdNum: h.FdNum, State: h.State}
+	if h.FdKind == pipeUnixConn {
+		let e = s.CEnds[h.State]
+		if !e.Shut {
+			let (s2, hid) = pipeStoreHandle(s, pipeHandle{Kind: pipeUnixConn, Closed: false, State: h.State, Unlink: false, FdKind: 0, FdNum: 0})
+			b.state.Set(s2)
+			return hid
+		}
+	}
+	s = pipeReleaseFd(s, q)
+	b.state.Set(s)
+	fail net.Failed{Reason: "FD is not an open Unix connection"}
+}
+
+func pipeUnixSendReady(b pipeNetBody, ch int, data string, fds []int) bool {
+	let s = b.state.Get()
+	if fds.Len() > pipeMaxControlFDs || data.Len() > pipeUnixFrameMax {
+		return true
+	}
+	let h = pipeFindHandle(s, ch)
+	if h.Closed {
+		return true
+	}
+	for fi in fds {
+		let fh = pipeFindHandle(s, fi)
+		if fh.Kind != pipeFDKind || fh.Closed {
+			return true
+		}
+	}
+	let e = s.CEnds[h.State]
+	let hf = s.Halves[e.Out]
+	if hf.Gone {
+		return true
+	}
+	4+data.Len() <= pipeReadMax-hf.Buf.Len()
+}
+
+func pipeUnixSendFDs(b pipeNetBody, ch int, data string, fds []int) fails net.Failed {
+	let mut s = b.state.Get()
+	if fds.Len() > pipeMaxControlFDs {
+		fail net.Failed{Reason: "too many FDs"}
+	}
+	if data.Len() > pipeUnixFrameMax {
+		fail net.Failed{Reason: "FD message data too large"}
+	}
+	let h = pipeFindHandle(s, ch)
+	if h.Closed {
+		fail net.Failed{Reason: "use of closed network connection"}
+	}
+	let mut qs = []pipeQFD{}
+	for fi in fds {
+		let fh = pipeFindHandle(s, fi)
+		if fh.Kind != pipeFDKind || fh.Closed {
+			fail net.Failed{Reason: "invalid or closed FD"}
+		}
+		qs = qs.Append(pipeQFD{Kind: fh.FdKind, FdNum: fh.FdNum, State: fh.State})
+	}
+	for q in qs {
+		s = pipeRetainFd(s, q)
+	}
+	let e = s.CEnds[h.State]
+	let outId = e.Out
+	let hf = s.Halves[outId]
+	if hf.Gone {
+		s = pipeReleaseQFDs(s, qs)
+		b.state.Set(s)
+		fail net.Failed{Reason: "broken pipe"}
+	}
+	let n = data.Len()
+	let hdr = []byte{byte(n / 16777216 % 256), byte(n / 65536 % 256), byte(n / 256 % 256), byte(n % 256)}.Text()
+	let msg = hdr + data
+	if msg.Len() > pipeReadMax-hf.Buf.Len() {
+		s = pipeReleaseQFDs(s, qs)
+		b.state.Set(s)
+		fail net.Failed{Reason: "would block"}
+	}
+	let mut nh = hf
+	if qs.Len() > 0 {
+		let mut cmsgs = hf.CMsgs
+		cmsgs = cmsgs.Append(pipeCmsg{Pos: hf.Written, Fds: qs})
+		nh.CMsgs = cmsgs
+	}
+	nh.Buf = hf.Buf + msg
+	nh.Written = hf.Written + msg.Len()
+	b.state.Set(pipeSetHalf(s, outId, nh))
+}
+
+func pipeUnixRecvReady(b pipeNetBody, ch int, maxFDs int) bool {
+	let s = b.state.Get()
+	if maxFDs < 0 || maxFDs > pipeMaxControlFDs {
+		return true
+	}
+	let h = pipeFindHandle(s, ch)
+	if h.Closed {
+		return true
+	}
+	let e = s.CEnds[h.State]
+	let hf = s.Halves[e.In]
+	if hf.Buf.Len() < 4 {
+		return hf.Reset || hf.Closed
+	}
+	let dataLen = int(hf.Buf[0])*16777216 + int(hf.Buf[1])*65536 + int(hf.Buf[2])*256 + int(hf.Buf[3])
+	let mut count = 0
+	for c in hf.CMsgs {
+		if c.Pos <= hf.ReadPos {
+			count = count + c.Fds.Len()
+		}
+	}
+	if count > maxFDs || dataLen > pipeUnixFrameMax {
+		return true
+	}
+	if hf.Reset || hf.Closed {
+		return true
+	}
+	hf.Buf.Len() >= 4+dataLen
+}
+
+func pipeUnixRecvFDs(b pipeNetBody, ch int, maxFDs int) (string, []int) fails net.Failed {
+	let mut s = b.state.Get()
+	if maxFDs < 0 || maxFDs > pipeMaxControlFDs {
+		fail net.Failed{Reason: "invalid maxFDs"}
+	}
+	let h = pipeFindHandle(s, ch)
+	if h.Closed {
+		fail net.Failed{Reason: "use of closed network connection"}
+	}
+	let inId = s.CEnds[h.State].In
+	let mut hdr = ""
+	let mut handles = []pipeQFD{}
+	for hdr.Len() < 4 {
+		let hf = s.Halves[inId]
+		if hf.Buf == "" {
+			if hf.Reset {
+				s = pipeReleaseQFDs(s, handles)
+				b.state.Set(s)
+				fail net.Failed{Reason: "connection reset by peer"}
+			}
+			if hf.Closed {
+				s = pipeReleaseQFDs(s, handles)
+				b.state.Set(s)
+				if hdr.Len() > 0 {
+					fail net.Failed{Reason: "unexpected EOF"}
+				}
+				fail net.Failed{Reason: "EOF"}
+			}
+			s = pipeReleaseQFDs(s, handles)
+			b.state.Set(s)
+			fail net.Failed{Reason: "would block"}
+		}
+		if hdr.Len() == 0 {
+			let (sp, popped) = pipeHalfPopCmsgs(s, inId, hf.ReadPos)
+			s = sp
+			for q in popped {
+				handles = handles.Append(q)
+			}
+		}
+		let hf2 = s.Halves[inId]
+		let need = 4 - hdr.Len()
+		let n = pipeMin(hf2.Buf.Len(), need)
+		let (st, got) = pipeHalfTake(s, inId, n)
+		s = st
+		hdr = hdr + got
+	}
+	if handles.Len() > maxFDs {
+		s = pipeReleaseQFDs(s, handles)
+		b.state.Set(s)
+		fail net.Failed{Reason: "received FDs exceeded maxFDs"}
+	}
+	let dataLen = int(hdr[0])*16777216 + int(hdr[1])*65536 + int(hdr[2])*256 + int(hdr[3])
+	if dataLen > pipeUnixFrameMax {
+		s = pipeReleaseQFDs(s, handles)
+		b.state.Set(s)
+		fail net.Failed{Reason: "FD message frame too large"}
+	}
+	let mut data = ""
+	for data.Len() < dataLen {
+		let hf = s.Halves[inId]
+		if hf.Buf == "" {
+			if hf.Reset {
+				s = pipeReleaseQFDs(s, handles)
+				b.state.Set(s)
+				fail net.Failed{Reason: "connection reset by peer"}
+			}
+			if hf.Closed {
+				s = pipeReleaseQFDs(s, handles)
+				b.state.Set(s)
+				fail net.Failed{Reason: "unexpected EOF"}
+			}
+			s = pipeReleaseQFDs(s, handles)
+			b.state.Set(s)
+			fail net.Failed{Reason: "would block"}
+		}
+		let need = dataLen - data.Len()
+		let n = pipeMin(hf.Buf.Len(), need)
+		let (st, got) = pipeHalfTake(s, inId, n)
+		s = st
+		data = data + got
+	}
+	let mut outIds = []int{}
+	for q in handles {
+		let (st, fid) = pipeStoreHandle(s, pipeHandle{Kind: pipeFDKind, Closed: false, State: q.State, Unlink: false, FdKind: q.Kind, FdNum: q.FdNum})
+		s = st
+		outIds = outIds.Append(fid)
+	}
+	b.state.Set(s)
+	(data, outIds)
+}
+
+// Outcome encoders: each operation's answer as one string, so the law
+// compares pure and Go results directly.
+
+func pipeListenCode(b pipeNetBody, addr string) (string, int) {
+	let h = pipeListen(b, addr) catch {
+	case net.ListenFailed as f:
+		return ("listenFailed|" + f.Addr + "|" + f.Reason, -1)
+	}
+	("ok|" + pipeListenerAddr(b, h), h)
+}
+
+func pipeGoListenCode(p Pipe, addr string) (string, option.Option[net.Listener]) {
+	let l = p.Listen(addr) catch {
+	case net.ListenFailed as f:
+		return ("listenFailed|" + f.Addr + "|" + f.Reason, option.None)
+	}
+	("ok|" + l.Addr(), option.Some[net.Listener]{Value: l})
+}
+
+func pipeListenUnixCode(b pipeNetBody, path string) (string, int) {
+	let h = pipeListenUnix(b, path) catch {
+	case net.ListenFailed as f:
+		return ("listenFailed|" + f.Addr + "|" + f.Reason, -1)
+	}
+	("ok|" + pipeListenerAddr(b, h), h)
+}
+
+func pipeGoListenUnixCode(p Pipe, path string) (string, option.Option[net.UnixListener]) {
+	let l = p.ListenUnix(path) catch {
+	case net.ListenFailed as f:
+		return ("listenFailed|" + f.Addr + "|" + f.Reason, option.None)
+	}
+	("ok|" + l.Addr(), option.Some[net.UnixListener]{Value: l})
+}
+
+func pipeDialCode(b pipeNetBody, addr string) (string, int) {
+	let h = pipeDial(b, addr) catch {
+	case net.DialFailed as f:
+		return ("dialFailed|" + f.Addr + "|" + f.Reason, -1)
+	}
+	("ok|" + pipeConnLocal(b, h) + "|" + pipeConnRemote(b, h), h)
+}
+
+func pipeGoDialCode(p Pipe, addr string) (string, option.Option[net.Conn]) {
+	let c = p.Dial(addr) catch {
+	case net.DialFailed as f:
+		return ("dialFailed|" + f.Addr + "|" + f.Reason, option.None)
+	}
+	("ok|" + c.LocalAddr() + "|" + c.RemoteAddr(), option.Some[net.Conn]{Value: c})
+}
+
+func pipeDialUnixCode(b pipeNetBody, path string) (string, int) {
+	let h = pipeDialUnix(b, path) catch {
+	case net.DialFailed as f:
+		return ("dialFailed|" + f.Addr + "|" + f.Reason, -1)
+	}
+	("ok|" + pipeConnLocal(b, h) + "|" + pipeConnRemote(b, h), h)
+}
+
+func pipeGoDialUnixCode(p Pipe, path string) (string, option.Option[net.UnixConn]) {
+	let c = p.DialUnix(path) catch {
+	case net.DialFailed as f:
+		return ("dialFailed|" + f.Addr + "|" + f.Reason, option.None)
+	}
+	("ok|" + c.LocalAddr() + "|" + c.RemoteAddr(), option.Some[net.UnixConn]{Value: c})
+}
+
+func pipeAcceptCode(b pipeNetBody, lh int) (string, int) {
+	let h = pipeAccept(b, lh) catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, -1)
+	}
+	("ok|" + pipeConnLocal(b, h) + "|" + pipeConnRemote(b, h), h)
+}
+
+func pipeGoAcceptCode(l net.Listener) (string, option.Option[net.Conn]) {
+	let c = l.Accept() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	}
+	("ok|" + c.LocalAddr() + "|" + c.RemoteAddr(), option.Some[net.Conn]{Value: c})
+}
+
+func pipeUnixAcceptCode(b pipeNetBody, lh int) (string, int) {
+	let h = pipeUnixAccept(b, lh) catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, -1)
+	}
+	("ok|" + pipeConnLocal(b, h) + "|" + pipeConnRemote(b, h), h)
+}
+
+func pipeGoUnixAcceptCode(l net.UnixListener) (string, option.Option[net.UnixConn]) {
+	let c = l.Accept() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|" + c.LocalAddr() + "|" + c.RemoteAddr(), option.Some[net.UnixConn]{Value: c})
+}
+
+func pipeReadCode(b pipeNetBody, ch int) string {
+	let text = pipeConnRead(b, ch) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	}
+	"ok|" + text
+}
+
+func pipeGoReadCode(c net.Conn) string {
+	let text = c.Read() catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	}
+	"ok|" + text
+}
+
+func pipeGoUnixReadCode(c net.UnixConn) string {
+	let text = c.Read() catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	case net.Unsupported as u:
+		return "unsupported|" + u.Reason
+	}
+	"ok|" + text
+}
+
+func pipeWriteCode(b pipeNetBody, ch int, data string) string {
+	pipeConnWrite(b, ch, data) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	}
+	"ok"
+}
+
+func pipeGoWriteCode(c net.Conn, data string) string {
+	c.Write(data) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	}
+	"ok"
+}
+
+func pipeGoUnixWriteCode(c net.UnixConn, data string) string {
+	c.Write(data) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	case net.Unsupported as u:
+		return "unsupported|" + u.Reason
+	}
+	"ok"
+}
+
+func pipeDupListenerCode(b pipeNetBody, lh int) (string, int) {
+	let fh = pipeDupFDListener(b, lh) catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, -1)
+	}
+	("ok|\(pipeFDFd(b, fh))", fh)
+}
+
+func pipeDupConnCode(b pipeNetBody, ch int) (string, int) {
+	let fh = pipeDupFDConn(b, ch) catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, -1)
+	}
+	("ok|\(pipeFDFd(b, fh))", fh)
+}
+
+func pipeGoDupListenerCode(l net.Listener) (string, option.Option[net.FD]) {
+	let fd = l.DupFD() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|\(fd.Fd())", option.Some[net.FD]{Value: fd})
+}
+
+func pipeGoDupUnixListenerCode(l net.UnixListener) (string, option.Option[net.FD]) {
+	let fd = l.DupFD() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|\(fd.Fd())", option.Some[net.FD]{Value: fd})
+}
+
+func pipeGoDupConnCode(c net.Conn) (string, option.Option[net.FD]) {
+	let fd = c.DupFD() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|\(fd.Fd())", option.Some[net.FD]{Value: fd})
+}
+
+func pipeGoDupUnixConnCode(c net.UnixConn) (string, option.Option[net.FD]) {
+	let fd = c.DupFD() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|\(fd.Fd())", option.Some[net.FD]{Value: fd})
+}
+
+func pipeGoFDDupCode(fd net.FD) (string, option.Option[net.FD]) {
+	let nfd = fd.Dup() catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, option.None)
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, option.None)
+	}
+	("ok|\(nfd.Fd())", option.Some[net.FD]{Value: nfd})
+}
+
+func pipeFDDupCode(b pipeNetBody, fh int) (string, int) {
+	let nf = pipeFDDup(b, fh) catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, -1)
+	}
+	("ok|\(pipeFDFd(b, nf))", nf)
+}
+
+func pipeUnixSendCode(b pipeNetBody, ch int, data string, fds []int) string {
+	pipeUnixSendFDs(b, ch, data, fds) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	}
+	"ok"
+}
+
+func pipeGoUnixSendCode(c net.UnixConn, data string, fds []net.FD) string {
+	c.SendFDs(data, fds) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	case net.Unsupported as u:
+		return "unsupported|" + u.Reason
+	}
+	"ok"
+}
+
+func pipeUnixRecvCode(b pipeNetBody, ch int, maxFDs int) string {
+	let got = pipeUnixRecvFDs(b, ch, maxFDs) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	}
+	let (data, fds) = got
+	let mut out = "ok|" + data + "|\(fds.Len())"
+	for i in 0..fds.Len() {
+		out = out + "|\(pipeFDFd(b, fds[i]))"
+		pipeFDClose(b, fds[i])
+	}
+	out
+}
+
+func pipeGoUnixRecvCode(c net.UnixConn, maxFDs int) string {
+	let r = c.RecvFDs(maxFDs) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	case net.Unsupported as u:
+		return "unsupported|" + u.Reason
+	}
+	match r {
+	case net.ReceivedFDs{Data: data, FDs: fds}:
+		let mut out = "ok|" + data + "|\(fds.Len())"
+		for i in 0..fds.Len() {
+			out = out + "|\(fds[i].Fd())"
+		}
+		out
+	}
+}
+
+// pipeFixedTCP holds the fixed TCP cases: port 0 allocates from 1 and
+// skips occupied ports, a port-0 listen after closing a binding advances
+// rather than reusing it, missing port and in-use fail with Go's text,
+// and dialing an unbound address is refused.
+func pipeFixedTCP(b pipeNetBody, p Pipe) bool {
+	let l1 = p.Listen("127.0.0.1:1") catch {
+	case net.ListenFailed:
+		return false
+	}
+	let p1 = pipeListen(b, "127.0.0.1:1") catch {
+	case net.ListenFailed:
+		return false
+	}
+	if l1.Addr() != pipeListenerAddr(b, p1) || l1.Addr() != "127.0.0.1:1" {
+		return false
+	}
+	let l2 = p.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed:
+		return false
+	}
+	let p2 = pipeListen(b, "127.0.0.1:0") catch {
+	case net.ListenFailed:
+		return false
+	}
+	if l2.Addr() != pipeListenerAddr(b, p2) || l2.Addr() != "127.0.0.1:2" {
+		return false
+	}
+	let (gcBad, goBad) = pipeGoListenCode(p, "127.0.0.1:2")
+	let (pcBad, pBad) = pipeListenCode(b, "127.0.0.1:2")
+	if gcBad != pcBad || gcBad != "listenFailed|127.0.0.1:2|address already in use" {
+		return false
+	}
+	match goBad {
+	case option.Some[net.Listener]{Value: lb}:
+		lb.Close()
+	case option.None:
+	}
+	if pBad >= 0 {
+		pipeListenerClose(b, pBad)
+	}
+	let (gcMiss, goMiss) = pipeGoListenCode(p, "127.0.0.1")
+	let (pcMiss, pMiss) = pipeListenCode(b, "127.0.0.1")
+	if gcMiss != pcMiss || gcMiss != "listenFailed|127.0.0.1|missing port in address" {
+		return false
+	}
+	match goMiss {
+	case option.Some[net.Listener]{Value: lm}:
+		lm.Close()
+	case option.None:
+	}
+	if pMiss >= 0 {
+		pipeListenerClose(b, pMiss)
+	}
+	l1.Close()
+	pipeListenerClose(b, p1)
+	let l3 = p.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed:
+		return false
+	}
+	let p3 = pipeListen(b, "127.0.0.1:0") catch {
+	case net.ListenFailed:
+		return false
+	}
+	if l3.Addr() != pipeListenerAddr(b, p3) || l3.Addr() != "127.0.0.1:3" {
+		return false
+	}
+	let (gcD, goD) = pipeGoDialCode(p, "127.0.0.1:9999")
+	let (pcD, pD) = pipeDialCode(b, "127.0.0.1:9999")
+	if gcD != pcD || gcD != "dialFailed|127.0.0.1:9999|connection refused" {
+		return false
+	}
+	match goD {
+	case option.Some[net.Conn]{Value: cd}:
+		cd.Close()
+	case option.None:
+	}
+	if pD >= 0 {
+		pipeConnClose(b, pD)
+	}
+	l2.Close()
+	pipeListenerClose(b, p2)
+	l3.Close()
+	pipeListenerClose(b, p3)
+	true
+}
+
+// pipeFixedUnix holds the fixed Unix cases: missing address on listen
+// and dial, binding without unlink keeps the path taken after close,
+// default unlink frees it, and a closed path refuses a dial.
+func pipeFixedUnix(b pipeNetBody, p Pipe) bool {
+	let (gcL, goL) = pipeGoListenUnixCode(p, "")
+	let (pcL, pL) = pipeListenUnixCode(b, "")
+	if gcL != pcL || gcL != "listenFailed||missing address" {
+		return false
+	}
+	match goL {
+	case option.Some[net.UnixListener]{Value: l}:
+		l.Close()
+	case option.None:
+	}
+	if pL >= 0 {
+		pipeUnixListenerClose(b, pL)
+	}
+	let (gcD, goD) = pipeGoDialUnixCode(p, "")
+	let (pcD, pD) = pipeDialUnixCode(b, "")
+	if gcD != pcD || gcD != "dialFailed||missing address" {
+		return false
+	}
+	match goD {
+	case option.Some[net.UnixConn]{Value: c}:
+		c.Close()
+	case option.None:
+	}
+	if pD >= 0 {
+		pipeConnClose(b, pD)
+	}
+	let (gcR, goR) = pipeGoDialUnixCode(p, "missing.sock")
+	let (pcR, pR) = pipeDialUnixCode(b, "missing.sock")
+	if gcR != pcR || gcR != "dialFailed|missing.sock|connection refused" {
+		return false
+	}
+	match goR {
+	case option.Some[net.UnixConn]{Value: c}:
+		c.Close()
+	case option.None:
+	}
+	if pR >= 0 {
+		pipeConnClose(b, pR)
+	}
+	let goV = p.ListenUnix("v.sock") catch {
+	case net.ListenFailed:
+		return false
+	}
+	let pV = pipeListenUnix(b, "v.sock") catch {
+	case net.ListenFailed:
+		return false
+	}
+	if goV.Addr() != "v.sock" || pipeListenerAddr(b, pV) != "v.sock" {
+		return false
+	}
+	goV.SetUnlinkOnClose(false)
+	pipeUnixSetUnlink(b, pV, false)
+	goV.Close()
+	pipeUnixListenerClose(b, pV)
+	let (gcV2, goV2) = pipeGoListenUnixCode(p, "v.sock")
+	let (pcV2, pV2) = pipeListenUnixCode(b, "v.sock")
+	if gcV2 != pcV2 || gcV2 != "listenFailed|v.sock|address already in use" {
+		return false
+	}
+	match goV2 {
+	case option.Some[net.UnixListener]{Value: l}:
+		l.Close()
+	case option.None:
+	}
+	if pV2 >= 0 {
+		pipeUnixListenerClose(b, pV2)
+	}
+	let goW = p.ListenUnix("w.sock") catch {
+	case net.ListenFailed:
+		return false
+	}
+	let pW = pipeListenUnix(b, "w.sock") catch {
+	case net.ListenFailed:
+		return false
+	}
+	if goW.Addr() != "w.sock" || pipeListenerAddr(b, pW) != "w.sock" {
+		return false
+	}
+	goW.Close()
+	pipeUnixListenerClose(b, pW)
+	let goW2 = p.ListenUnix("w.sock") catch {
+	case net.ListenFailed:
+		return false
+	}
+	let pW2 = pipeListenUnix(b, "w.sock") catch {
+	case net.ListenFailed:
+		return false
+	}
+	if goW2.Addr() != "w.sock" || pipeListenerAddr(b, pW2) != "w.sock" {
+		return false
+	}
+	goW2.Close()
+	pipeUnixListenerClose(b, pW2)
+	let (gcD2, goD2) = pipeGoDialUnixCode(p, "w.sock")
+	let (pcD2, pD2) = pipeDialUnixCode(b, "w.sock")
+	if gcD2 != pcD2 || gcD2 != "dialFailed|w.sock|connection refused" {
+		return false
+	}
+	match goD2 {
+	case option.Some[net.UnixConn]{Value: c}:
+		c.Close()
+	case option.None:
+	}
+	if pD2 >= 0 {
+		pipeConnClose(b, pD2)
+	}
+	true
+}
+
+// Go-side slot steps: each takes the slot's owned value and returns it
+// (closed or reconstructed), so a law loop can lend a handle to a Go
+// call and keep ownership in its binding.
+
+func pipeGoListenStep(o own option.Option[net.Listener], p Pipe, addr string) (option.Option[net.Listener], string) {
+	match o {
+	case option.Some[net.Listener]{Value: l}:
+		l.Close()
+	case option.None:
+	}
+	let (gc, gnew) = pipeGoListenCode(p, addr)
+	(gnew, gc)
+}
+
+func pipeGoListenProbe(o own option.Option[net.Listener], p Pipe) (option.Option[net.Listener], string) {
+	match o {
+	case option.Some[net.Listener]{Value: l}:
+		let (gc, gnew) = pipeGoListenCode(p, l.Addr())
+		match gnew {
+		case option.Some[net.Listener]{Value: l2}:
+			l2.Close()
+		case option.None:
+		}
+		(option.Some[net.Listener]{Value: l}, gc)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipeGoAcceptStep(o own option.Option[net.Listener]) (option.Option[net.Listener], string, option.Option[net.Conn]) {
+	match o {
+	case option.Some[net.Listener]{Value: l}:
+		let (gc, c) = pipeGoAcceptCode(l)
+		(option.Some[net.Listener]{Value: l}, gc, c)
+	case option.None:
+		(option.None, "none", option.None)
+	}
+}
+
+func pipeGoCloseListener(o own option.Option[net.Listener]) option.Option[net.Listener] {
+	match o {
+	case option.Some[net.Listener]{Value: l}:
+		l.Close()
+	case option.None:
+	}
+	option.None
+}
+
+func pipeGoDupListenerStep(o own option.Option[net.Listener]) (option.Option[net.Listener], string, option.Option[net.FD]) {
+	match o {
+	case option.Some[net.Listener]{Value: l}:
+		let (gc, fd) = pipeGoDupListenerCode(l)
+		(option.Some[net.Listener]{Value: l}, gc, fd)
+	case option.None:
+		(option.None, "none", option.None)
+	}
+}
+
+func pipeGoWriteConnStep(o own option.Option[net.Conn], data string) (option.Option[net.Conn], string) {
+	match o {
+	case option.Some[net.Conn]{Value: c}:
+		let gc = pipeGoWriteCode(c, data)
+		(option.Some[net.Conn]{Value: c}, gc)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipeGoReadConnStep(o own option.Option[net.Conn]) (option.Option[net.Conn], string) {
+	match o {
+	case option.Some[net.Conn]{Value: c}:
+		let gc = pipeGoReadCode(c)
+		(option.Some[net.Conn]{Value: c}, gc)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipeGoCloseConn(o own option.Option[net.Conn]) option.Option[net.Conn] {
+	match o {
+	case option.Some[net.Conn]{Value: c}:
+		c.Close()
+	case option.None:
+	}
+	option.None
+}
+
+func pipeGoDupConnStep(o own option.Option[net.Conn]) (option.Option[net.Conn], string, option.Option[net.FD]) {
+	match o {
+	case option.Some[net.Conn]{Value: c}:
+		let (gc, fd) = pipeGoDupConnCode(c)
+		(option.Some[net.Conn]{Value: c}, gc, fd)
+	case option.None:
+		(option.None, "none", option.None)
+	}
+}
+
+func pipeGoListenUnixStep(o own option.Option[net.UnixListener], p Pipe, path string) (option.Option[net.UnixListener], string) {
+	match o {
+	case option.Some[net.UnixListener]{Value: l}:
+		l.Close()
+	case option.None:
+	}
+	let (gc, gnew) = pipeGoListenUnixCode(p, path)
+	(gnew, gc)
+}
+
+func pipeGoListenUnixProbe(o own option.Option[net.UnixListener], p Pipe) (option.Option[net.UnixListener], string) {
+	match o {
+	case option.Some[net.UnixListener]{Value: l}:
+		let (gc, gnew) = pipeGoListenUnixCode(p, l.Addr())
+		match gnew {
+		case option.Some[net.UnixListener]{Value: l2}:
+			l2.Close()
+		case option.None:
+		}
+		(option.Some[net.UnixListener]{Value: l}, gc)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipeGoUnixSetUnlinkStep(o own option.Option[net.UnixListener], unlink bool) option.Option[net.UnixListener] {
+	match o {
+	case option.Some[net.UnixListener]{Value: l}:
+		l.SetUnlinkOnClose(unlink)
+		option.Some[net.UnixListener]{Value: l}
+	case option.None:
+		option.None
+	}
+}
+
+func pipeGoUnixAcceptStep(o own option.Option[net.UnixListener]) (option.Option[net.UnixListener], string, option.Option[net.UnixConn]) {
+	match o {
+	case option.Some[net.UnixListener]{Value: l}:
+		let (gc, c) = pipeGoUnixAcceptCode(l)
+		(option.Some[net.UnixListener]{Value: l}, gc, c)
+	case option.None:
+		(option.None, "none", option.None)
+	}
+}
+
+func pipeGoCloseUnixListener(o own option.Option[net.UnixListener]) option.Option[net.UnixListener] {
+	match o {
+	case option.Some[net.UnixListener]{Value: l}:
+		l.Close()
+	case option.None:
+	}
+	option.None
+}
+
+func pipeGoDupUnixListenerStep(o own option.Option[net.UnixListener]) (option.Option[net.UnixListener], string, option.Option[net.FD]) {
+	match o {
+	case option.Some[net.UnixListener]{Value: l}:
+		let (gc, fd) = pipeGoDupUnixListenerCode(l)
+		(option.Some[net.UnixListener]{Value: l}, gc, fd)
+	case option.None:
+		(option.None, "none", option.None)
+	}
+}
+
+func pipeGoUnixWriteStep(o own option.Option[net.UnixConn], data string) (option.Option[net.UnixConn], string) {
+	match o {
+	case option.Some[net.UnixConn]{Value: c}:
+		let gc = pipeGoUnixWriteCode(c, data)
+		(option.Some[net.UnixConn]{Value: c}, gc)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipeGoUnixReadStep(o own option.Option[net.UnixConn]) (option.Option[net.UnixConn], string) {
+	match o {
+	case option.Some[net.UnixConn]{Value: c}:
+		let gc = pipeGoUnixReadCode(c)
+		(option.Some[net.UnixConn]{Value: c}, gc)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipeGoCloseUnixConn(o own option.Option[net.UnixConn]) option.Option[net.UnixConn] {
+	match o {
+	case option.Some[net.UnixConn]{Value: c}:
+		c.Close()
+	case option.None:
+	}
+	option.None
+}
+
+func pipeGoDupUnixConnStep(o own option.Option[net.UnixConn]) (option.Option[net.UnixConn], string, option.Option[net.FD]) {
+	match o {
+	case option.Some[net.UnixConn]{Value: c}:
+		let (gc, fd) = pipeGoDupUnixConnCode(c)
+		(option.Some[net.UnixConn]{Value: c}, gc, fd)
+	case option.None:
+		(option.None, "none", option.None)
+	}
+}
+
+func pipeGoUnixSendStep(o own option.Option[net.UnixConn], data string, withFD bool) (option.Option[net.UnixConn], string, string) {
+	match o {
+	case option.Some[net.UnixConn]{Value: c}:
+		if !withFD {
+			let gc = pipeGoUnixSendCode(c, data, []net.FD{})
+			(option.Some[net.UnixConn]{Value: c}, "", gc)
+		} else {
+			let (gdc, gfd) = pipeGoDupUnixConnCode(c)
+			match gfd {
+			case option.Some[net.FD]{Value: fd}:
+				let gc = pipeGoUnixSendCode(c, data, []net.FD{fd})
+				(option.Some[net.UnixConn]{Value: c}, gdc, gc)
+			case option.None:
+				(option.Some[net.UnixConn]{Value: c}, gdc, "none")
+			}
+		}
+	case option.None:
+		(option.None, "none", "none")
+	}
+}
+
+func pipeGoUnixRecvStep(o own option.Option[net.UnixConn], maxFDs int) (option.Option[net.UnixConn], string) {
+	match o {
+	case option.Some[net.UnixConn]{Value: c}:
+		let gc = pipeGoUnixRecvCode(c, maxFDs)
+		(option.Some[net.UnixConn]{Value: c}, gc)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+func pipeGoFDDupStep(o own option.Option[net.FD]) string {
+	match o {
+	case option.Some[net.FD]{Value: fd}:
+		let (gc, nfd) = pipeGoFDDupCode(fd)
+		match nfd {
+		case option.Some[net.FD]{Value: fd2}:
+			fd2.Close()
+		case option.None:
+		}
+		gc
+	case option.None:
+		"none"
+	}
+}
+
+// PipeNetBodyAgreesWithGo: a fixed preamble holds port-0 allocation,
+// in-use and missing-port and refused-dial failures and Unix unlink
+// rules; then each drawn step (TCP and Unix listen, dial, accept, write,
+// read, close, DupFD, FD Dup, SendFDs, RecvFDs) gives the pure store and
+// Go's NewPipe the same outcome, address, byte and descriptor number.
+// Go calls that would block are not made: Accept is asked only with a
+// backlog or a closed listener, Read only with bytes, EOF, reset or a
+// closed handle, Write and SendFDs only with buffer room or an immediate
+// failure, RecvFDs only with a complete frame or an immediate failure.
+law PipeNetBodyAgreesWithGo(ops []uint8) {
+	let b = newPipeNetBody()
+	let p = NewPipe()
+	if !pipeFixedTCP(b, p) {
+		return false
+	}
+	if !pipeFixedUnix(b, p) {
+		return false
+	}
+	let mut goLn option.Option[net.Listener] = option.None
+	let mut pureLn = -1
+	let mut goULn option.Option[net.UnixListener] = option.None
+	let mut pureULn = -1
+	let mut goCt option.Option[net.Conn] = option.None
+	let mut pureCt = -1
+	let mut goSt option.Option[net.Conn] = option.None
+	let mut pureSt = -1
+	let mut goCu option.Option[net.UnixConn] = option.None
+	let mut pureCu = -1
+	let mut goSu option.Option[net.UnixConn] = option.None
+	let mut pureSu = -1
+	for op in ops {
+		let n = int(op)
+		let kind = n % 18
+		let pick = n / 18
+		if kind == 0 {
+			let a = pick % 6
+			let addr = if a == 0 { "127.0.0.1:0" } else if a == 1 { "127.0.0.1:1" } else if a == 2 { "127.0.0.1:2" } else if a == 3 { "127.0.0.1" } else if a == 4 { ":0" } else { "127.0.0.1:0" }
+			if pick%2 == 0 && pureLn >= 0 {
+				let (goLn2, gc) = pipeGoListenProbe(goLn, p)
+				goLn = goLn2
+				let (pc, p1) = pipeListenCode(b, pipeListenerAddr(b, pureLn))
+				if gc != pc {
+					return false
+				}
+				if p1 >= 0 {
+					pipeListenerClose(b, p1)
+				}
+			} else {
+				if pureLn >= 0 {
+					pipeListenerClose(b, pureLn)
+				}
+				pureLn = -1
+				let (goLn2, gc) = pipeGoListenStep(goLn, p, addr)
+				goLn = goLn2
+				let (pc, p1) = pipeListenCode(b, addr)
+				if gc != pc {
+					return false
+				}
+				pureLn = p1
+			}
+		}
+		if kind == 1 {
+			goCt = pipeGoCloseConn(goCt)
+			if pureCt >= 0 {
+				pipeConnClose(b, pureCt)
+			}
+			pureCt = -1
+			goSt = pipeGoCloseConn(goSt)
+			if pureSt >= 0 {
+				pipeConnClose(b, pureSt)
+			}
+			pureSt = -1
+			let a = pick % 4
+			let addr = if a == 0 {
+				"127.0.0.1:9999"
+			} else if a == 1 {
+				if pureLn >= 0 { pipeListenerAddr(b, pureLn) } else { "127.0.0.1:1" }
+			} else if a == 2 {
+				"127.0.0.1:0"
+			} else {
+				"127.0.0.1:2"
+			}
+			let (gc, gcOpt) = pipeGoDialCode(p, addr)
+			let (pc, pch) = pipeDialCode(b, addr)
+			if gc != pc {
+				return false
+			}
+			goCt = gcOpt
+			pureCt = pch
+		}
+		if kind == 2 {
+			goSt = pipeGoCloseConn(goSt)
+			if pureSt >= 0 {
+				pipeConnClose(b, pureSt)
+			}
+			pureSt = -1
+			if pureLn >= 0 && pipeCanAccept(b, pureLn) {
+				let (goLn2, gc, gs) = pipeGoAcceptStep(goLn)
+				goLn = goLn2
+				let (pc, ps) = pipeAcceptCode(b, pureLn)
+				if gc != pc {
+					return false
+				}
+				goSt = gs
+				pureSt = ps
+			}
+		}
+		if kind == 3 {
+			let side = pick % 2
+			let data = "t\(pick % 10)"
+			if side == 0 && pureCt >= 0 && pipeCanWrite(b, pureCt, data.Len()) {
+				let (goCt2, gc) = pipeGoWriteConnStep(goCt, data)
+				goCt = goCt2
+				let pc = pipeWriteCode(b, pureCt, data)
+				if gc != pc {
+					return false
+				}
+			}
+			if side == 1 && pureSt >= 0 && pipeCanWrite(b, pureSt, data.Len()) {
+				let (goSt2, gc) = pipeGoWriteConnStep(goSt, data)
+				goSt = goSt2
+				let pc = pipeWriteCode(b, pureSt, data)
+				if gc != pc {
+					return false
+				}
+			}
+		}
+		if kind == 4 {
+			let side = pick % 2
+			if side == 0 && pureCt >= 0 && pipeCanRead(b, pureCt) {
+				let (goCt2, gc) = pipeGoReadConnStep(goCt)
+				goCt = goCt2
+				let pc = pipeReadCode(b, pureCt)
+				if gc != pc {
+					return false
+				}
+			}
+			if side == 1 && pureSt >= 0 && pipeCanRead(b, pureSt) {
+				let (goSt2, gc) = pipeGoReadConnStep(goSt)
+				goSt = goSt2
+				let pc = pipeReadCode(b, pureSt)
+				if gc != pc {
+					return false
+				}
+			}
+		}
+		if kind == 5 {
+			if pick%2 == 0 && pureCt >= 0 {
+				goCt = pipeGoCloseConn(goCt)
+				pipeConnClose(b, pureCt)
+				pureCt = -1
+			}
+			if pick%2 == 1 && pureSt >= 0 {
+				goSt = pipeGoCloseConn(goSt)
+				pipeConnClose(b, pureSt)
+				pureSt = -1
+			}
+		}
+		if kind == 6 {
+			goLn = pipeGoCloseListener(goLn)
+			if pureLn >= 0 {
+				pipeListenerClose(b, pureLn)
+			}
+			pureLn = -1
+		}
+		if kind == 7 {
+			let a = pick % 5
+			let path = if a == 0 { "" } else if a == 1 { "u.sock" } else if a == 2 { "v.sock" } else if a == 3 { "w.sock" } else { "u.sock" }
+			if pick%2 == 0 && pureULn >= 0 {
+				let (goULn2, gc) = pipeGoListenUnixProbe(goULn, p)
+				goULn = goULn2
+				let (pc, p1) = pipeListenUnixCode(b, pipeListenerAddr(b, pureULn))
+				if gc != pc {
+					return false
+				}
+				if p1 >= 0 {
+					pipeUnixListenerClose(b, p1)
+				}
+			} else {
+				if pureULn >= 0 {
+					pipeUnixListenerClose(b, pureULn)
+				}
+				pureULn = -1
+				let (goULn2, gc) = pipeGoListenUnixStep(goULn, p, path)
+				goULn = goULn2
+				let (pc, p1) = pipeListenUnixCode(b, path)
+				if gc != pc {
+					return false
+				}
+				pureULn = p1
+			}
+		}
+		if kind == 8 {
+			if pureULn >= 0 {
+				let unlink = pick%2 == 0
+				pipeUnixSetUnlink(b, pureULn, unlink)
+				goULn = pipeGoUnixSetUnlinkStep(goULn, unlink)
+			}
+		}
+		if kind == 9 {
+			goCu = pipeGoCloseUnixConn(goCu)
+			if pureCu >= 0 {
+				pipeConnClose(b, pureCu)
+			}
+			pureCu = -1
+			goSu = pipeGoCloseUnixConn(goSu)
+			if pureSu >= 0 {
+				pipeConnClose(b, pureSu)
+			}
+			pureSu = -1
+			let a = pick % 4
+			let path = if a == 0 {
+				""
+			} else if a == 1 {
+				"missing.sock"
+			} else if a == 2 {
+				"u.sock"
+			} else {
+				if pureULn >= 0 { pipeListenerAddr(b, pureULn) } else { "u.sock" }
+			}
+			let (gc, gcOpt) = pipeGoDialUnixCode(p, path)
+			let (pc, pch) = pipeDialUnixCode(b, path)
+			if gc != pc {
+				return false
+			}
+			goCu = gcOpt
+			pureCu = pch
+		}
+		if kind == 10 {
+			goSu = pipeGoCloseUnixConn(goSu)
+			if pureSu >= 0 {
+				pipeConnClose(b, pureSu)
+			}
+			pureSu = -1
+			if pureULn >= 0 && pipeCanAccept(b, pureULn) {
+				let (goULn2, gc, gs) = pipeGoUnixAcceptStep(goULn)
+				goULn = goULn2
+				let (pc, ps) = pipeUnixAcceptCode(b, pureULn)
+				if gc != pc {
+					return false
+				}
+				goSu = gs
+				pureSu = ps
+			}
+		}
+		if kind == 11 {
+			let side = pick % 2
+			let data = "u\(pick % 10)"
+			if side == 0 && pureCu >= 0 && pipeCanWrite(b, pureCu, data.Len()) {
+				let (goCu2, gc) = pipeGoUnixWriteStep(goCu, data)
+				goCu = goCu2
+				let pc = pipeWriteCode(b, pureCu, data)
+				if gc != pc {
+					return false
+				}
+			}
+			if side == 1 && pureSu >= 0 && pipeCanWrite(b, pureSu, data.Len()) {
+				let (goSu2, gc) = pipeGoUnixWriteStep(goSu, data)
+				goSu = goSu2
+				let pc = pipeWriteCode(b, pureSu, data)
+				if gc != pc {
+					return false
+				}
+			}
+		}
+		if kind == 12 {
+			let side = pick % 2
+			if side == 0 && pureCu >= 0 && pipeCanRead(b, pureCu) {
+				let (goCu2, gc) = pipeGoUnixReadStep(goCu)
+				goCu = goCu2
+				let pc = pipeReadCode(b, pureCu)
+				if gc != pc {
+					return false
+				}
+			}
+			if side == 1 && pureSu >= 0 && pipeCanRead(b, pureSu) {
+				let (goSu2, gc) = pipeGoUnixReadStep(goSu)
+				goSu = goSu2
+				let pc = pipeReadCode(b, pureSu)
+				if gc != pc {
+					return false
+				}
+			}
+		}
+		if kind == 13 {
+			if pick%2 == 0 && pureCu >= 0 {
+				goCu = pipeGoCloseUnixConn(goCu)
+				pipeConnClose(b, pureCu)
+				pureCu = -1
+			}
+			if pick%2 == 1 && pureSu >= 0 {
+				goSu = pipeGoCloseUnixConn(goSu)
+				pipeConnClose(b, pureSu)
+				pureSu = -1
+			}
+		}
+		if kind == 14 {
+			goULn = pipeGoCloseUnixListener(goULn)
+			if pureULn >= 0 {
+				pipeUnixListenerClose(b, pureULn)
+			}
+			pureULn = -1
+		}
+		if kind == 15 {
+			let side = pick % 2
+			let data = "f\(pick % 5)"
+			let withFD = pick%4 != 0
+			if side == 0 && pureCu >= 0 && pipeUnixSendReady(b, pureCu, data, []int{}) {
+				let (goCu2, gdc, gc) = pipeGoUnixSendStep(goCu, data, withFD)
+				goCu = goCu2
+				let mut pdc = "none"
+				let mut pc = "none"
+				if withFD {
+					let (dd, pfd) = pipeDupConnCode(b, pureCu)
+					pdc = dd
+					if pfd >= 0 {
+						pc = pipeUnixSendCode(b, pureCu, data, []int{pfd})
+						pipeFDClose(b, pfd)
+					}
+				} else {
+					pc = pipeUnixSendCode(b, pureCu, data, []int{})
+				}
+				if gdc != pdc || gc != pc {
+					return false
+				}
+			}
+			if side == 1 && pureSu >= 0 && pipeUnixSendReady(b, pureSu, data, []int{}) {
+				let (goSu2, gdc, gc) = pipeGoUnixSendStep(goSu, data, withFD)
+				goSu = goSu2
+				let mut pdc = "none"
+				let mut pc = "none"
+				if withFD {
+					let (dd, pfd) = pipeDupConnCode(b, pureSu)
+					pdc = dd
+					if pfd >= 0 {
+						pc = pipeUnixSendCode(b, pureSu, data, []int{pfd})
+						pipeFDClose(b, pfd)
+					}
+				} else {
+					pc = pipeUnixSendCode(b, pureSu, data, []int{})
+				}
+				if gdc != pdc || gc != pc {
+					return false
+				}
+			}
+		}
+		if kind == 16 {
+			let side = pick % 2
+			let a = pick % 6
+			let maxFDs = if a == 0 { -1 } else if a == 1 { 0 } else if a == 2 { 1 } else if a == 3 { 2 } else if a == 4 { 4 } else { 65 }
+			if side == 0 && pureCu >= 0 && pipeUnixRecvReady(b, pureCu, maxFDs) {
+				let (goCu2, gc) = pipeGoUnixRecvStep(goCu, maxFDs)
+				goCu = goCu2
+				let pc = pipeUnixRecvCode(b, pureCu, maxFDs)
+				if gc != pc {
+					return false
+				}
+			}
+			if side == 1 && pureSu >= 0 && pipeUnixRecvReady(b, pureSu, maxFDs) {
+				let (goSu2, gc) = pipeGoUnixRecvStep(goSu, maxFDs)
+				goSu = goSu2
+				let pc = pipeUnixRecvCode(b, pureSu, maxFDs)
+				if gc != pc {
+					return false
+				}
+			}
+		}
+		if kind == 17 {
+			let which = pick % 4
+			if which == 0 && pureLn >= 0 {
+				let (goLn2, gdc, gfd) = pipeGoDupListenerStep(goLn)
+				goLn = goLn2
+				let gpdc = pipeGoFDDupStep(gfd)
+				let (pdc, pfd) = pipeDupListenerCode(b, pureLn)
+				let mut pfdc = "none"
+				if pfd >= 0 {
+					let (fdc, pfd2) = pipeFDDupCode(b, pfd)
+
+					pfdc = fdc
+					if pfd2 >= 0 {
+						pipeFDClose(b, pfd2)
+					}
+					pipeFDClose(b, pfd)
+				}
+				if gdc != pdc || gpdc != pfdc {
+					return false
+				}
+			}
+			if which == 1 && pureULn >= 0 {
+				let (goULn2, gdc, gfd) = pipeGoDupUnixListenerStep(goULn)
+				goULn = goULn2
+				let gpdc = pipeGoFDDupStep(gfd)
+				let (pdc, pfd) = pipeDupListenerCode(b, pureULn)
+				let mut pfdc = "none"
+				if pfd >= 0 {
+					let (fdc, pfd2) = pipeFDDupCode(b, pfd)
+
+					pfdc = fdc
+					if pfd2 >= 0 {
+						pipeFDClose(b, pfd2)
+					}
+					pipeFDClose(b, pfd)
+				}
+				if gdc != pdc || gpdc != pfdc {
+					return false
+				}
+			}
+			if which == 2 && pureCt >= 0 {
+				let (goCt2, gdc, gfd) = pipeGoDupConnStep(goCt)
+				goCt = goCt2
+				let gpdc = pipeGoFDDupStep(gfd)
+				let (pdc, pfd) = pipeDupConnCode(b, pureCt)
+				let mut pfdc = "none"
+				if pfd >= 0 {
+					let (fdc, pfd2) = pipeFDDupCode(b, pfd)
+
+					pfdc = fdc
+					if pfd2 >= 0 {
+						pipeFDClose(b, pfd2)
+					}
+					pipeFDClose(b, pfd)
+				}
+				if gdc != pdc || gpdc != pfdc {
+					return false
+				}
+			}
+			if which == 2 && pureSt >= 0 && pureCt < 0 {
+				let (goSt2, gdc, gfd) = pipeGoDupConnStep(goSt)
+				goSt = goSt2
+				let gpdc = pipeGoFDDupStep(gfd)
+				let (pdc, pfd) = pipeDupConnCode(b, pureSt)
+				let mut pfdc = "none"
+				if pfd >= 0 {
+					let (fdc, pfd2) = pipeFDDupCode(b, pfd)
+
+					pfdc = fdc
+					if pfd2 >= 0 {
+						pipeFDClose(b, pfd2)
+					}
+					pipeFDClose(b, pfd)
+				}
+				if gdc != pdc || gpdc != pfdc {
+					return false
+				}
+			}
+			if which == 3 && pureCu >= 0 {
+				let (goCu2, gdc, gfd) = pipeGoDupUnixConnStep(goCu)
+				goCu = goCu2
+				let gpdc = pipeGoFDDupStep(gfd)
+				let (pdc, pfd) = pipeDupConnCode(b, pureCu)
+				let mut pfdc = "none"
+				if pfd >= 0 {
+					let (fdc, pfd2) = pipeFDDupCode(b, pfd)
+
+					pfdc = fdc
+					if pfd2 >= 0 {
+						pipeFDClose(b, pfd2)
+					}
+					pipeFDClose(b, pfd)
+				}
+				if gdc != pdc || gpdc != pfdc {
+					return false
+				}
+			}
+			if which == 3 && pureSu >= 0 && pureCu < 0 {
+				let (goSu2, gdc, gfd) = pipeGoDupUnixConnStep(goSu)
+				goSu = goSu2
+				let gpdc = pipeGoFDDupStep(gfd)
+				let (pdc, pfd) = pipeDupConnCode(b, pureSu)
+				let mut pfdc = "none"
+				if pfd >= 0 {
+					let (fdc, pfd2) = pipeFDDupCode(b, pfd)
+
+					pfdc = fdc
+					if pfd2 >= 0 {
+						pipeFDClose(b, pfd2)
+					}
+					pipeFDClose(b, pfd)
+				}
+				if gdc != pdc || gpdc != pfdc {
+					return false
+				}
+			}
+		}
+	}
+	true
+}

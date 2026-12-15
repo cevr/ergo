@@ -1,6 +1,11 @@
 package lower
 
 import (
+	"crypto/sha256"
+	"fmt"
+	"slices"
+	"strings"
+
 	"github.com/cevr/ergo/internal/stage0/check"
 	"github.com/cevr/ergo/internal/stage0/syntax"
 )
@@ -26,6 +31,7 @@ type Digests struct {
 	indexed  map[*check.Package]bool
 	members  map[memberKey]memberDecls
 	builders map[builderKey]*check.Builder
+	embeds   map[*check.Embed]string
 	// reference makes each digester read through a memo of its own and
 	// walk each declaration directly (digester.walkDirect): the digests
 	// before the memo, which a test compares the memo's against.
@@ -42,6 +48,7 @@ func NewDigests() *Digests {
 		indexed:  map[*check.Package]bool{},
 		members:  map[memberKey]memberDecls{},
 		builders: map[builderKey]*check.Builder{},
+		embeds:   map[*check.Embed]string{},
 	}
 }
 
@@ -90,6 +97,7 @@ const (
 	edgeType                       // a name of a type
 	edgeLet                        // a name of a variable (a package let, or a local)
 	edgeMember                     // a qualified name: a member of an imported package
+	edgeEmbed                      // an embed call: the files it resolves
 )
 
 // digestEdge is one call a digest walk makes at a node of a declaration,
@@ -104,6 +112,7 @@ type digestEdge struct {
 	v    *check.Var
 	pkg  *check.Package
 	name string
+	emb  *check.Embed
 }
 
 // declText is the token text of the declaration n of p (syntax.TokenText
@@ -146,6 +155,9 @@ func (m *Digests) edgesOf(p *check.Package, n syntax.Node) []digestEdge {
 		case *syntax.CallExpr:
 			if c := info.Calls[n]; c != nil && c.Func != nil {
 				out = append(out, digestEdge{kind: edgeFunc, fn: c.Func})
+			}
+			if c := info.Calls[n]; c != nil && c.Kind == check.CallEmbed && c.Embed != nil {
+				out = append(out, digestEdge{kind: edgeEmbed, emb: c.Embed})
 			}
 		case *syntax.Ident:
 			switch obj := info.Uses[n].(type) {
@@ -229,4 +241,24 @@ func (m *Digests) builder(pkg *check.Package, n *check.Named) *check.Builder {
 	b := pkg.Builder(n)
 	m.builders[k] = b
 	return b
+}
+
+// embedText is the files the embed call e resolves, in path order: each
+// one's name, relative to its package, and a hash of its bytes, which the
+// checker read once (check.Embed); nothing here reads a file again.
+func (m *Digests) embedText(e *check.Embed) string {
+	if t, ok := m.embeds[e]; ok {
+		return t
+	}
+	files := slices.Clone(e.Files)
+	slices.SortFunc(files, func(a, b check.EmbedFile) int { return strings.Compare(a.Path, b.Path) })
+	var b strings.Builder
+	fmt.Fprintf(&b, "tree %t", e.Tree)
+	for _, f := range files {
+		sum := sha256.Sum256(f.Data)
+		fmt.Fprintf(&b, "\n%d:%s %x", len(f.Path), f.Path, sum)
+	}
+	t := b.String()
+	m.embeds[e] = t
+	return t
 }
