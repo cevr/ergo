@@ -469,13 +469,8 @@
       "from": "{ stored(v, Working(try checkout(v, root))) }",
       "to": "{ stored(v, indexOf(try checkout(v, root))) }",
       "rule": "A snapshot holds the untracked files (the plan's mutant): memory's SnapshotIsTheFiles.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SnapshotIsTheFiles"
       ]
     },
     {
@@ -501,13 +496,8 @@
       "from": "{ stored(v, Working(try checkout(v, root))) }",
       "to": "{\n\tlet files = Working(try checkout(v, root))\n\ttry checkOut(v, root, files, files)\n\tstored(v, files)\n}",
       "rule": "A snapshot changes no index (the plan's mutant): Vcs.SnapshotChangesNoBranch on memory's fixture, whose untracked file a staging snapshot would make clean.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MemoryVcsSnapshotIndexCasAndListedLaws"
       ]
     },
     {
@@ -565,13 +555,8 @@
       "from": "\tif have != old {\n\t\treturn work.Moved",
       "to": "\tif false {\n\t\treturn work.Moved",
       "rule": "A set from a stale read is Moved: Vcs.CompareAndSetIsAtomic on memory.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MemoryVcsSnapshotIndexCasAndListedLaws"
       ]
     },
     {
@@ -630,13 +615,8 @@
       "from": "\t\tif !strings.HasPrefix(path, \".git/\") && !ignored(files, path) {\n\t\t\tout[path] = text",
       "to": "\t\tif !strings.HasPrefix(path, \".git/\") {\n\t\t\tout[path] = text",
       "rule": "A snapshot leaves out ignored files: memory's SnapshotIsTheFiles.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SnapshotIsTheFiles"
       ]
     },
     {
@@ -1018,13 +998,8 @@
       "from": "\tif files.Get(\".git/HEAD\") == (option.Some[string]{Value: commit}) {",
       "to": "\tif false {",
       "rule": "The reference Vcs makes a branch at the head with no index write: BranchAtHeadWritesNoIndex.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:BranchAtHeadWritesNoIndex"
       ]
     },
     {
@@ -2293,13 +2268,8 @@
       "from": "func Listed(v Vcs, root string) []string fails work.VcsFailed { slices.Sorted(maps.Keys(Working(try checkout(v, root)))) }",
       "to": "func Listed(v Vcs, root string) []string fails work.VcsFailed { slices.Sorted(maps.Keys(try checkout(v, root))) }",
       "rule": "Listed is a snapshot's files: none of .git, none ignored (Vcs law ListedIsTheSnapshot on memory.Vcs).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MemoryVcsSnapshotIndexCasAndListedLaws"
       ]
     },
     {
