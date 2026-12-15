@@ -377,6 +377,8 @@ type rcHeap {
 	copied int,
 	// moves onto the fiber record when tasks run on the run queue (NB2-INTERP-RUNS-TASKS-ON-ITS-RUN-QUEUE)
 	ctx rv,
+	// firing is std/machines' firing mark (firingExternRC).
+	firing bool,
 }
 
 type rcResult {
@@ -412,7 +414,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), err: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, tape: []HostOp{}, tapeAt: 0, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0, ctx: rvZero()}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), err: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, tape: []HostOp{}, tapeAt: 0, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0, ctx: rvZero(), firing: false}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -1233,6 +1235,18 @@ func convertRC(h mut rcHeap, from int, to int, v rv) rv {
 	v
 }
 
+// firingExternRC is firingExtern under reference counting.
+func firingExternRC(h mut rcHeap, name string) rv fails Defect {
+	if name == "ergo_machine_firing_on" || name == "ergo_machine_firing_off" {
+		h.firing = name == "ergo_machine_firing_on"
+		return rvZero()
+	}
+	if name == "ergo_machine_firing_now" {
+		return rvInt(if h.firing { 1 } else { 0 })
+	}
+	Defect{Msg: "nb2 interp: no firing operation " + name}
+}
+
 func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
 	if strings.HasPrefix(name, "ergo_ref_") {
 		return try refExternRC(h, name, args, argTys, resTy)
@@ -1240,7 +1254,7 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if strings.HasPrefix(name, "ergo_atomic_") {
 		return try atomicExternRC(h, name, args, argTys, resTy)
 	}
-	if strings.HasPrefix(name, "ergo_queue_") {
+	if strings.HasPrefix(name, "ergo_queue_") || name == "ergo_qended" {
 		return try queueExternRC(h, name, args)
 	}
 	if strings.HasPrefix(name, "ergo_redacted_") {
@@ -1256,8 +1270,14 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if strings.HasPrefix(name, "ergo_exit_") || name == "ergo_on_exit" {
 		return try exitExternRC(h, name, args, argTys) // touched for MIR (CALL)
 	}
-	if strings.HasPrefix(name, "ergo_timeline_") {
+	if strings.HasPrefix(name, "ergo_timeline_") || name == "ergo_vtimeline_new" {
 		return try timelineExternRC(h, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_deadline_") {
+		return try deadlineExternRC(h, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_machine_firing_") {
+		return try firingExternRC(h, name)
 	}
 	if strings.HasPrefix(name, "ergo_mapped_") {
 		return try mappedExternRC(h, name, args)
@@ -3167,7 +3187,7 @@ func hostValueRC(h mut rcHeap, op HostOp) rv {
 	case "ergo_time_host_now":
 		rv{..rvZero(), xs: []rv{rvInt(op.Ints[0]), rvInt(op.Ints[1]), rvInt(op.Ints[2])}}
 	case _:
-		rvZero()
+		hostExtraValueRC(h, op)
 	}
 }
 
