@@ -1041,13 +1041,8 @@
       "from": "\ttry t.lock.Hold(w.Id)\n}",
       "to": "\tlet _ = try t.lock.Hold(w.Id)\n\ttrue\n}",
       "rule": "gc and rm leave a reservation whose maker still copies: SchedulesKeepTheInvariants (a gc between a new's reservation and its activation).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SchedulesKeepTheInvariants"
       ]
     },
     {
@@ -1139,13 +1134,8 @@
       "from": "\t\t\tcase Trashed:\n\t\t\t\treturn true\n",
       "to": "\t\t\tcase Trashed:\n\t\t\t\treturn false\n",
       "rule": "A retried rm -expect of a workspace in the trash answers already: RemovingIsIdempotent.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RemovingIsIdempotent"
       ]
     },
     {
@@ -1154,14 +1144,9 @@
       "file": "modules/work/work/remove.ergo",
       "from": "\tif o.Tree {\n",
       "to": "\tif false {\n",
-      "rule": "rm -tree removes the workspace and every descendant: the rm-tree case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
+      "rule": "rm -tree removes the workspace and every descendant: RemoveTreeDeletesLeavesBeforeParents.",
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:RemoveTreeDeletesLeavesBeforeParents"
       ]
     },
     {
@@ -1170,14 +1155,9 @@
       "file": "modules/work/work/remove.ergo",
       "from": "\t\t\tout = slices.Concat(out, below(all, w.Path))\n\t\t\tout = out.Append(w)\n",
       "to": "\t\t\tout = out.Append(w)\n\t\t\tout = slices.Concat(out, below(all, w.Path))\n",
-      "rule": "rm -tree removes the leaves first, so no workspace leaves the registry under a child: the rm-tree case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
+      "rule": "rm -tree removes the leaves first, so no workspace leaves the registry under a child: RemoveTreeDeletesLeavesBeforeParents.",
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:RemoveTreeDeletesLeavesBeforeParents"
       ]
     },
     {
@@ -3791,14 +3771,9 @@
       "file": "modules/work/work/remove.ergo",
       "from": "\t\tif w.Id != \"\" && t.copier.Has(TombOf(t.home, w.Id)) {\n\t\t\treturn Busy{Name: name, State: StateName(w.State)}\n\t\t}\n",
       "to": "",
-      "rule": "rm of a reservation whose tomb is not yet deleted answers Busy: the record goes with the tomb.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
+      "rule": "rm of a reservation whose tomb is not yet deleted answers Busy: the record goes with the tomb: RemoveTreeDeletesLeavesBeforeParents.",
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RemoveTreeDeletesLeavesBeforeParents"
       ]
     },
     {
