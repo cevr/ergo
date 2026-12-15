@@ -634,6 +634,21 @@
       "killers": [
         "examples:regex"
       ]
+    },
+    {
+      "name": "regex-nfa-workspace-closure-skips-save",
+      "file": "examples/regex/nfa/workspace.ergo",
+      "from": "\tcase Save as s:\n\t\tw.includeWorkspace(p, s.Next)",
+      "to": "\tcase Save:",
+      "rule": "Generation-marked workspace closure follows Save to Next (law WorkspaceClosureAgreesWithPureClosure); skipping Save shortens the frontier where pure closure keeps what Save reaches.",
+      "anchor": {
+        "tests": [
+          "examples/regex/nfa:law:WorkspaceClosureAgreesWithPureClosure"
+        ]
+      },
+      "killers": [
+        "examples/regex/nfa:law:WorkspaceClosureAgreesWithPureClosure"
+      ]
     }
   ]
 }

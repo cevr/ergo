@@ -595,6 +595,12 @@ func dropCell(h mut rcHeap, id int, ctx string) {
 		for i, e in c.elems {
 			dropVal(h, c.capTys[i], e, ctx)
 		}
+	} else if c.kind == rcKindAlarms || c.kind == rcKindDeadline {
+		// An AlarmClock's timeline and a deadline's AlarmClock: the
+		// reference each constructor took (ergo_timeline.c's drops).
+		for e in c.elems {
+			dropCell(h, e.cell, ctx)
+		}
 	} else if c.kind == rcKindScriptOp {
 		if (c.capTys[0]&1) != 0 && c.valTy >= 0 {
 			dropVal(h, c.valTy, c.elems[0], ctx)
@@ -1241,6 +1247,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		return try refExternRC(h, redactedAsRef(name), args, argTys, resTy)
 	}
 	// touched for MIR (POLY, the task runtime's cells: tasks.ergo).
+	if strings.HasPrefix(name, "ergo_task_alarm_") {
+		return try tokenExternRC(h, name, args)
+	}
 	if strings.HasPrefix(name, "ergo_set_") || strings.HasPrefix(name, "ergo_task_") || name == "ergo_tasks_transform" {
 		return try taskExternRC(h, name, args, resTy)
 	}

@@ -5,6 +5,7 @@ package budget
 
 import (
 	"os"
+	"os/exec"
 	"testing"
 
 	"github.com/cevr/ergo/internal/testinputs"
@@ -13,3 +14,17 @@ import (
 // TestMain runs the tests under observation, so the files and variables
 // any process they start reads are inputs of Go's test cache.
 func TestMain(m *testing.M) { os.Exit(testinputs.Main(m)) }
+
+// TestSelfTests runs the package's tests: self_test.sh tests light.sh,
+// heavy.sh and scratch.sh as the host runs them, in POSIX sh, so the
+// wrappers are tested without Go and every row of testdata/mutants.json is
+// judged through one test ID. Go only starts the script, since the mutant
+// runner needs a Go test to name. Mutants: every row of
+// testdata/mutants.json.
+func TestSelfTests(t *testing.T) {
+	cmd := exec.Command("sh", "self_test.sh")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("self_test.sh: %v", err)
+	}
+}

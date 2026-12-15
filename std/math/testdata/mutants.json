@@ -195,6 +195,17 @@
           "std/math:law:AcosInRange"
         ]
       }
+    },
+    {
+      "name": "math-log-table-lnlo-off-by-one-ulp",
+      "origin": "wf10 STD-MATH-ELEMENTARY-TABLES-ARE-HELD-WITHOUT-GO-P2",
+      "file": "std/math/elementary_tables.ergo",
+      "from": "\t1.4140625e+00, -3.464667673461008e-01, -1.077574303757264e-13, 0.0e+00,",
+      "to": "\t1.4140625e+00, -3.464667673461008e-01, -1.0775743037572639e-13, 0.0e+00,",
+      "rule": "lnTab's low part is -ln(1/invc) minus its 2^-42 grid high part: moving row 0's lo by one ulp off the multiword series breaks the table.",
+      "killers": [
+        "std/math:law:LogTableInvcAndLogsMatchMultiwordSeries"
+      ]
     }
   ]
 }

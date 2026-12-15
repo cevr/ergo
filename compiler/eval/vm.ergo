@@ -1516,9 +1516,9 @@ func matchPatternRuntime(prog mut Program, vm mut VM, fIdx int, patIdx uint32, v
 func execCallVal(prog mut Program, vm mut VM, fnVal Val, args []Val, targRunIdx uint32, file uint32, node uint32) {
 	if fnVal.Tag != TagFunc || int(fnVal.Aux) >= prog.Arena.Closures.Len() {
 		let reason = if isWithContextCall(*prog, *vm, file, node) {
-			ownGapContextPrefix + "runtime error: attempt to call non-function value"
+			ownGapContextPrefix + NonFuncCallDefectReason()
 		} else {
-			"runtime error: attempt to call non-function value"
+			NonFuncCallDefectReason()
 		}
 		setVMFault(vm, CtlDefect, reason, file, node)
 		return

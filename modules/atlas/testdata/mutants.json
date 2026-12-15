@@ -5771,11 +5771,11 @@
       "rule": "An eval's tool listing reaches the VM: tools.list() is the host's listing in its order.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+          "modules/atlas/kernel/luauvm:law:GivenTextEncodesToolsInHostOrder"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+        "modules/atlas/kernel/luauvm:law:GivenTextEncodesToolsInHostOrder"
       ]
     },
     {
@@ -5803,11 +5803,11 @@
       "rule": "tools.docs.search leaves as the call docs.search when the cell has a listing, and the cell reads the host's answer.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+          "modules/atlas/kernel/worker:law:DocsSearchLeavesWhenCellHasAListing"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+        "modules/atlas/kernel/worker:law:DocsSearchLeavesWhenCellHasAListing"
       ]
     },
     {
@@ -6427,11 +6427,11 @@
       "rule": "A snapshot asked since the worker's last stored frame sends only the globals that changed and names the rest same.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerSnapshotSinceSendsOnlyWhatChanged"
+          "modules/atlas/kernel/worker:law:SnapshotSinceMatchesStoredSeqOnly"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerSnapshotSinceSendsOnlyWhatChanged"
+        "modules/atlas/kernel/worker:law:SnapshotSinceMatchesStoredSeqOnly"
       ]
     },
     {
@@ -6507,11 +6507,11 @@
       "rule": "The worker's reader tells the VM of a cut as it reads it, so a computing cell stops and the cut is answered.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+          "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+        "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
       ]
     },
     {
@@ -6523,11 +6523,11 @@
       "rule": "At the end of its input the worker tells the VM the host is gone, so it exits 0 though its cell never yields (W17, W18).",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+          "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+        "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
       ]
     },
     {
@@ -6571,11 +6571,11 @@
       "rule": "The worker answers the host's frames in the order they came: a cut never overtakes a frame sent before it (W20).",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+          "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+        "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
       ]
     },
     {
@@ -6587,11 +6587,11 @@
       "rule": "A close is answered in its turn: the cells queued before it are answered, never ended by it.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+          "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+        "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
       ]
     },
     {
@@ -6911,11 +6911,11 @@
       "rule": "The tool call host passes a call's arguments to the tool as their JSON, so the tool reads them.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestAtlasCellCallsATool"
+          "modules/atlas/tools:law:ToolCallHostPassesJSONObjectArguments"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestAtlasCellCallsATool"
+        "modules/atlas/tools:law:ToolCallHostPassesJSONObjectArguments"
       ]
     },
     {
@@ -7071,11 +7071,11 @@
       "rule": "atlas kernel-cell prints each call a cut kept with the handle it goes on as.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestAtlasCutsAWaitingCell"
+          "examples/atlas/cmd/atlas:law:CutCallsTextFormatsContinuedHandles"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestAtlasCutsAWaitingCell"
+        "examples/atlas/cmd/atlas:law:CutCallsTextFormatsContinuedHandles"
       ]
     },
     {

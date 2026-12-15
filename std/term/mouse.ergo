@@ -1,0 +1,189 @@
+// Mouse (UC1): an SGR mouse report and a focus report, as data and as
+// bytes. A terminal that reports the mouse sends ESC [< b ; x ; y M
+// for a press, a move or a drag and the same with m for a release
+// (xterm's 1006 SGR encoding), and ESC [ I / ESC [ O when it gains or
+// loses focus (1004). Decode (keys.ergo) names only the wheel of these
+// as a Key, as it always has; ParseMouse is the whole report for a
+// caller that reads the bytes itself, as the cell host does.
+//
+// b carries the button in its low two bits (0 left, 1 middle, 2 right,
+// 3 none), Shift, Alt and Ctrl in bits 4, 8 and 16, motion in bit 32
+// (a move with no button, a drag with one), and the wheel in bits 64
+// and 65. Col and Row are the report's, 1-based.
+
+import option
+import strings
+
+// MouseAction is what a report did: a button's press (MouseDown) or
+// release (MouseUp), motion with no button (MouseMove) or with one
+// held (MouseDrag), or a wheel turn.
+type MouseAction = MouseDown{} | MouseUp{} | MouseMove{} | MouseDrag{} | MouseWheelUp{} | MouseWheelDown{}
+
+// MouseButton is the button a report names; NoButton is a move's, and
+// a wheel turn's.
+type MouseButton = LeftButton{} | MiddleButton{} | RightButton{} | NoButton{}
+
+// Mouse is one SGR report: its action and button, the modifiers held,
+// and its cell.
+type Mouse { Action MouseAction, Button MouseButton, Mods Mods, Col int, Row int }
+
+// mouseButtonCode is a button's low two bits.
+func mouseButtonCode(button MouseButton) int {
+	match button {
+	case LeftButton:
+		0
+	case MiddleButton:
+		1
+	case RightButton:
+		2
+	case NoButton:
+		3
+	}
+}
+
+// buttonOfCode is the button of low two bits c.
+func buttonOfCode(c int) MouseButton {
+	if c == 1 {
+		return MiddleButton
+	}
+	if c == 2 {
+		return RightButton
+	}
+	if c == 3 {
+		return NoButton
+	}
+	LeftButton
+}
+
+// mouseMods is the modifiers of an SGR button byte b: Shift, Alt and
+// Ctrl in bits 4, 8 and 16, and no Meta, which SGR does not carry.
+func mouseMods(b int) Mods {
+	Mods{Shift: b&4 != 0, Alt: b&8 != 0, Ctrl: b&16 != 0, Meta: false}
+}
+
+// ParseMouse is the mouse report of bytes, or None when bytes is not
+// one: a release (final m) is MouseUp, never a press; motion (bit 32)
+// with no button is MouseMove and with a button MouseDrag; bits 64
+// and 65 are the wheel, up and down.
+func ParseMouse(bytes string) option.Option[Mouse] {
+	if bytes.Len() < 4 {
+		return option.None
+	}
+	if !strings.HasPrefix(bytes, "\x1b[<") {
+		return option.None
+	}
+	let last = bytes[bytes.Len()-1]
+	if last != 'M' && last != 'm' {
+		return option.None
+	}
+	let ps = numbers(bytes[3 : bytes.Len()-1])
+	if ps.Len() != 3 {
+		return option.None
+	}
+	let b = ps[0]
+	if b&64 != 0 {
+		let action = if b&1 == 0 { MouseWheelUp } else { MouseWheelDown }
+		return option.Some{Value: Mouse{Action: action, Button: NoButton, Mods: mouseMods(b), Col: ps[1], Row: ps[2]}}
+	}
+	let action = if last == 'm' {
+		MouseUp
+	} else if b&32 != 0 && b&3 == 3 {
+		MouseMove
+	} else if b&32 != 0 {
+		MouseDrag
+	} else {
+		MouseDown
+	}
+	option.Some{Value: Mouse{Action: action, Button: buttonOfCode(b & 3), Mods: mouseMods(b), Col: ps[1], Row: ps[2]}}
+}
+
+// EncodeMouse is the SGR bytes of m: a release ends in m, a press, a
+// move, a drag and a wheel turn in M, as ParseMouse reads them back.
+func EncodeMouse(m Mouse) string {
+	let bits = (if m.Mods.Shift { 4 } else { 0 }) + (if m.Mods.Alt { 8 } else { 0 }) + (if m.Mods.Ctrl { 16 } else { 0 })
+	let mut b = bits + mouseButtonCode(m.Button)
+	let mut tail = "M"
+	match m.Action {
+	case MouseDown:
+	case MouseUp:
+		tail = "m"
+	case MouseMove:
+		b = bits + 32 + 3
+	case MouseDrag:
+		b = bits + 32 + mouseButtonCode(m.Button)
+	case MouseWheelUp:
+		b = bits + 64
+	case MouseWheelDown:
+		b = bits + 65
+	}
+	"\x1b[<\(b);\(m.Col);\(m.Row)\(tail)"
+}
+
+// ParseFocus is the focus a report gives: Some(true) for ESC [ I (the
+// terminal gained focus), Some(false) for ESC [ O (it lost focus), and
+// None for any other bytes.
+func ParseFocus(bytes string) option.Option[bool] {
+	if bytes == "\x1b[I" {
+		return option.Some{Value: true}
+	}
+	if bytes == "\x1b[O" {
+		return option.Some{Value: false}
+	}
+	option.None
+}
+
+// kittyTable is kitty functional keys as a terminal sends them and the
+// Key each names. (a law's helper)
+let kittyTable = []recorded{
+	recorded{bytes: "\x1b[57348u", key: Insert},
+	recorded{bytes: "\x1b[57349u", key: Delete},
+	recorded{bytes: "\x1b[57350u", key: Left},
+	recorded{bytes: "\x1b[57351u", key: Right},
+	recorded{bytes: "\x1b[57352u", key: Up},
+	recorded{bytes: "\x1b[57353u", key: Down},
+	recorded{bytes: "\x1b[57354u", key: PageUp},
+	recorded{bytes: "\x1b[57355u", key: PageDown},
+	recorded{bytes: "\x1b[57356u", key: Home},
+	recorded{bytes: "\x1b[57357u", key: End},
+	recorded{bytes: "\x1b[57364u", key: F{N: 1}},
+	recorded{bytes: "\x1b[57376u", key: F{N: 13}},
+	recorded{bytes: "\x1b[57398u", key: F{N: 35}},
+	recorded{bytes: "\x1b[57352;5u", key: Chord{Mods: mods(false, false, true), Name: "ArrowUp"}},
+	recorded{bytes: "\x1b[57364;2u", key: Chord{Mods: mods(true, false, false), Name: "F1"}},
+}
+
+// KittyFunctionalAndSgrMouseRoundTrip: over drawn kitty functional
+// codes, Decode names the key kitty names, never a Char of its PUA
+// code; a drawn cell and modifiers round-trip through EncodeMouse
+// and ParseMouse for every action, a release staying a release; a
+// kitty release token (:3) is no key at all in Feed, its press kept;
+// and focus reports parse to the focus they give.
+law KittyFunctionalAndSgrMouseRoundTrip(seed int) {
+	let mut r = seeded(seed)
+	let mut ok = true
+	for _ in 0..8 {
+		let e = kittyTable[draw(&r, kittyTable.Len())]
+		ok = ok && Decode(e.bytes) == e.key
+	}
+	let col = draw(&r, 80) + 1
+	let row = draw(&r, 24) + 1
+	let pressMods = Mods{Shift: draw(&r, 2) == 1, Ctrl: draw(&r, 2) == 1, Alt: draw(&r, 2) == 1, Meta: false}
+	let reports = []Mouse{
+		Mouse{Action: MouseDown, Button: LeftButton, Mods: pressMods, Col: col, Row: row},
+		Mouse{Action: MouseUp, Button: MiddleButton, Mods: pressMods, Col: col, Row: row},
+		Mouse{Action: MouseMove, Button: NoButton, Mods: pressMods, Col: col, Row: row},
+		Mouse{Action: MouseDrag, Button: RightButton, Mods: pressMods, Col: col, Row: row},
+		Mouse{Action: MouseWheelUp, Button: NoButton, Mods: pressMods, Col: col, Row: row},
+		Mouse{Action: MouseWheelDown, Button: NoButton, Mods: pressMods, Col: col, Row: row},
+	}
+	for m in reports {
+		ok = ok && ParseMouse(EncodeMouse(m)) == option.Some{Value: m}
+	}
+	ok = ok && ParseMouse("\x1b[<0;3;3m") == option.Some{Value: Mouse{Action: MouseUp, Button: LeftButton, Mods: noMods, Col: 3, Row: 3}}
+	ok = ok && ParseMouse("\x1b[<0;3;3") == option.None && ParseFocus("a") == option.None
+	let mut d = NewDecoder()
+	let fed = Feed(&d, "\x1b[57352u\x1b[57352;1:3u\x1b[57353;5:3u")
+	ok = ok && fed.Len() == 1 && fed[0] == Up
+	ok = ok && ParseFocus("\x1b[I") == option.Some{Value: true} && ParseFocus("\x1b[O") == option.Some{Value: false}
+	ok
+}

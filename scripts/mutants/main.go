@@ -90,7 +90,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.IntVar(&cfg.Tests, "tests", 2, "tests of one mutant run at once, until the first kill (workers × tests children run at once, each under -memory)")
 	flags.BoolVar(&resume, "resume", true, "keep a journal of the tree's verdicts under the user cache directory, and take the verdicts an earlier, unfinished run of the same tree wrote there")
 	flags.IntVar(&cfg.Procs, "procs", 2, "GOMAXPROCS and go -p of each child")
-	flags.StringVar(&memory, "memory", "4GiB", "RLIMIT_DATA of each child (KiB, MiB, GiB, or 0 for none)")
+	flags.StringVar(&memory, "memory", "8GiB", "RLIMIT_DATA of each child (KiB, MiB, GiB, or 0 for none)")
 	flags.StringVar(&cfg.Coverage, "coverage", "", "read the coverage from `FILE` instead of measuring it")
 	flags.DurationVar(&cfg.CoverDeadline, "cover-deadline", time.Hour, "deadline of each child of the coverage pass")
 	flags.StringVar(&jsonOut, "json", "", "write one JSON result per mutant to `FILE`")
