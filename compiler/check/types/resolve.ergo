@@ -1390,15 +1390,30 @@ func UnionsOf(s mut store.Store, e Env) infer.Unions {
 				params = params.Append(store.TParam(s, k))
 			}
 			let mut ts = []dense.ID[store.TKey]{}
-			for vidx in dd.Variants {
+			for at, vidx in dd.Variants {
 				if vidx < 0 || vidx >= dep.Decls.Len() {
 					break
 				}
 				let vd = dep.Decls[vidx]
 				if vd.Kinds.Len() == 0 {
 					ts = ts.Append(store.TInstance(s, store.XRef{Import: uint32(j + 1), Decl: uint32(vidx)}, []dense.ID[store.TKey]{}))
-				} else if vd.Kinds.Len() == dd.Kinds.Len() {
-					ts = ts.Append(store.TInstance(s, store.XRef{Import: uint32(j + 1), Decl: uint32(vidx)}, params))
+				} else {
+					let ps = if dd.VarArgs.Len() == dd.Variants.Len() { dd.VarArgs[at] } else { inOrder(dd.Kinds.Len()) }
+					if ps.Len() != vd.Kinds.Len() {
+						continue
+					}
+					let mut vparams = []dense.ID[store.TKey]{}
+					let mut valid = true
+					for p in ps {
+						if p < 0 || p >= params.Len() {
+							valid = false
+							break
+						}
+						vparams = vparams.Append(params[p])
+					}
+					if valid {
+						ts = ts.Append(store.TInstance(s, store.XRef{Import: uint32(j + 1), Decl: uint32(vidx)}, vparams))
+					}
 				}
 			}
 			if ts.Len() == dd.Variants.Len() {
@@ -1407,8 +1422,8 @@ func UnionsOf(s mut store.Store, e Env) infer.Unions {
 		}
 	}
 	// The foreign table's unions (the prelude's Option): a variant of a
-	// generic one takes the union's parameters in their order, or none
-	// (WithUnions).
+	// generic one takes the union's parameters its member names (VarArgs),
+	// in their order, or none (WithUnions).
 	for i, fo in e.foreign {
 		if fo.Variants.Len() == 0 {
 			continue
@@ -1418,11 +1433,29 @@ func UnionsOf(s mut store.Store, e Env) infer.Unions {
 		for k in 0..fo.Arity {
 			params = params.Append(store.TParam(s, k))
 		}
-		for v in fo.Variants {
+		for at, v in fo.Variants {
+			if v < 0 || v >= e.foreign.Len() {
+				break
+			}
 			if e.foreign[v].Arity == 0 {
 				ts = ts.Append(store.TForeign(s, v))
-			} else if e.foreign[v].Arity == fo.Arity {
-				ts = ts.Append(store.TInstance(s, foreignRef(v), params))
+			} else {
+				let ps = if fo.VarArgs.Len() == fo.Variants.Len() { fo.VarArgs[at] } else { inOrder(fo.Arity) }
+				if ps.Len() != e.foreign[v].Arity {
+					continue
+				}
+				let mut vparams = []dense.ID[store.TKey]{}
+				let mut valid = true
+				for p in ps {
+					if p < 0 || p >= params.Len() {
+						valid = false
+						break
+					}
+					vparams = vparams.Append(params[p])
+				}
+				if valid {
+					ts = ts.Append(store.TInstance(s, foreignRef(v), vparams))
+				}
 			}
 		}
 		if ts.Len() != fo.Variants.Len() {
@@ -1597,6 +1630,71 @@ law UnionsOfHoldsUnionsOnly(xs []int) {
 	let gen = []dense.ID[store.TKey]{instanceOf(&s, "GA", args), namedOf(&s, "GB"), instanceOf(&s, "Box", []dense.ID[store.TKey]{y})}
 	ok = ok && infer.VariantsOf(&s, u, instanceOf(&s, "G", args)) == gen
 	ok && infer.VariantsOf(&s, u, instanceOf(&s, "GA", args)).Len() == 0
+}
+
+// UnionsOfSubstitutesSubsetAndReorderedVariantsAcrossImports: a generic
+// union U[S, O] whose variants take fewer of its parameters or pick them
+// in another order (A[O] | B[S] | C[S, O] | D) has the variants of its
+// instance U[int, string] at the arguments each variant takes (A[string],
+// B[int], C[int, string], D), for the package's own union, an Ergo
+// import's and a foreign table's: VarArgs maps each variant's template
+// through the union's parameters.
+law UnionsOfSubstitutesSubsetAndReorderedVariantsAcrossImports(seed int) {
+	let k = if seed%2 == 0 { 0 } else { 1 }
+	let pn = []string{"S", "O"}
+	let lib = "type U[S, O] = A[\(pn[k])] | B[\(pn[1-k])] | C[S, O] | D\n\ntype A[T] { N T }\n\ntype B[T] { M T }\n\ntype C[S, O] { N S, M O }\n\ntype D { k int }\n"
+	let lp = syntax.Parse(lib)
+	let lfiles = []syntax.Parsed{lp}
+	let ls = bind.Collect("ex/lib", []bind.File{bind.File{Name: "lib.ergo", Parsed: lp}})
+	let li = Interface(ls, lfiles, SolveKinds(ls, lfiles, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let mut foreign = []Foreign{}
+	let mut at = []int{}
+	for d in li.Decls {
+		at = at.Append(if d.Type { foreign.Len() } else { -1 })
+		if d.Type {
+			foreign = foreign.Append(Foreign{Qual: "-", Name: d.Name, Arity: d.Kinds.Len(), Path: "ex/lib", Print: d.Name, Key: "ex/lib." + d.Name, Variants: []int{}, VarArgs: [][]int{}})
+		}
+	}
+	for i, d in li.Decls {
+		if at[i] >= 0 && d.Variants.Len() > 0 {
+			let mut vs = []int{}
+			for v in d.Variants {
+				vs = vs.Append(at[v])
+			}
+			foreign[at[i]] = Foreign{..foreign[at[i]], Variants: vs, VarArgs: KeptParams(d, at)}
+		}
+	}
+	let mut ok = true
+	for c in 0..3 {
+		let src = if c == 0 { lib } else if c == 1 { "import ex/lib\n\ntype W = int\n" } else { "type W = int\n" }
+		let p = syntax.Parse(src)
+		let files = []syntax.Parsed{p}
+		let mut s = bind.Collect("ex/app", []bind.File{bind.File{Name: "app.ergo", Parsed: p}})
+		let deps = if c == 1 { []Iface{li} } else { []Iface{} }
+		let table = if c == 2 { foreign } else { []Foreign{} }
+		let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, table, deps)
+		let refOf = func(name string) store.XRef {
+			if c == 0 {
+				let i = match store.Lookup(s, name) {
+				case option.Some{Value: d}:
+					dense.Index(d)
+				case option.None:
+					-1
+				}
+				store.XRef{Import: uint32(0), Decl: uint32(i)}
+			} else if c == 1 {
+				store.XRef{Import: uint32(1), Decl: uint32(declOf(li, name))}
+			} else {
+				foreignRef(at[declOf(li, name)])
+			}
+		}
+		let args = []dense.ID[store.TKey]{store.TBasic(&s, basicOrdinal("int")), store.TBasic(&s, basicOrdinal("string"))}
+		let u = store.TInstance(&s, refOf("U"), args)
+		let d = if c == 2 { store.TForeign(&s, at[declOf(li, "D")]) } else if c == 1 { store.TInstance(&s, refOf("D"), []dense.ID[store.TKey]{}) } else { namedOf(&s, "D") }
+		let want = []dense.ID[store.TKey]{store.TInstance(&s, refOf("A"), []dense.ID[store.TKey]{args[k]}), store.TInstance(&s, refOf("B"), []dense.ID[store.TKey]{args[1-k]}), store.TInstance(&s, refOf("C"), args), d}
+		ok = ok && infer.VariantsOf(&s, UnionsOf(&s, env), u) == want
+	}
+	ok
 }
 
 // UnionsOfRecordsClaims: a provider's implements clause is in the table,
