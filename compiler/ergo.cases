@@ -14,6 +14,10 @@ property compiler/hygiene.GoLeftShardFindingsLaw tape h1:lfFyprVApKeDScG+sSe4BAE
 property compiler/hygiene.RowResidueLaw tape h1:t9vNHBq0pjm68ZcJTTGKRfkuIPzerhHxlt1SrOSNysw= -
 property compiler/hygiene.SpecItemsCitedLaw tape h1:Ll+oavlhuCUyXS7k+V4WcuTKI4odmZ7Sr+Dtil0AnO0= 5
 property compiler/hygiene.SpecStatusIsGeneratedLaw tape h1:MaKwW0MTPYtZF7nSWvHUfs9/k23dN29ijuedlKP9LAk= -
+property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:Y3m0YKuqkYIbF3vzJrjIheQGoa6oqhu4fGQU5uLSkAw= -
+property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:pn3N3qUi8ELi8YdShRymk5t+3DiYqOGCS+HI34EDgNE= -
+property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:8iecQbJZ8uSglTJHWu9mrvHhCfLPrWZSJHBhvrJlzfQ= -
+property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:WDX5F/t7PP3uleByyUw24Wmt9a1NT40xLHYqoGmUh7k= -
 property compiler/nb2/fromcheck.NestedPartialCatchHandlesRemainingFailures tape h1:HiDzLGuKLc/vE1Lm3ejkdsbhU2zMh4VB/5MzlXlcy6Q= -
 property compiler/nb2/fromcheck.ImportedMachineInitialValueLowersAndRuns tape h1:BlCzkMNGPToTaBCs9XNN4X5uaIa7WF6p0s6o5JEza3w= -
 property compiler/nb2/emit.NativeForLinuxArm64IsAWellFormedImage tape h1:qKHr1asg6kwQH0esEVCHCQh8G9EMYGOf99letattsRs= -
