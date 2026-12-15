@@ -2914,11 +2914,11 @@
       "rule": "gc -idle never takes a pinned workspace (memory's PinKeepsAWorkspace).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:PinKeepsAWorkspace"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PinKeepsAWorkspace"
       ]
     },
     {
@@ -2930,11 +2930,11 @@
       "rule": "gc -idle never takes a workspace in use or one it cannot judge (memory's InUseKeepsAWorkspace).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:InUseKeepsAWorkspace"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:InUseKeepsAWorkspace"
       ]
     },
     {
@@ -2946,11 +2946,11 @@
       "rule": "The idle window is the last window on work's clock, not the time of the record (the gc-idle-window case: files changed after the record, before the window, do not keep a workspace).",
       "anchor": {
         "tests": [
-          "examples:work"
+          "modules/work/memory:law:IdleWindowMeasuresFromClockNotRecordTime"
         ]
       },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:IdleWindowMeasuresFromClockNotRecordTime"
       ]
     },
     {
@@ -2962,11 +2962,11 @@
       "rule": "The trash gc -idle makes waits IdleTrash before any gc purges it (memory's IdleTrashWaitsADay).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:IdleTrashWaitsADay"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:IdleTrashWaitsADay"
       ]
     },
     {
@@ -2978,11 +2978,11 @@
       "rule": "gc -idle -archive keeps every branch and stash entry the base does not hold (memory's ArchiveKeepsTheWork).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:ArchiveKeepsTheWork"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ArchiveKeepsTheWork"
       ]
     },
     {
@@ -3235,11 +3235,11 @@
       "rule": "gc -idle trusts a remote-tracking ref only on a remote's default branch: a branch a stale ref holds is archived, or the workspace stays (memory's IdleKeepsAStaleBranch).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:IdleKeepsAStaleBranch"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:IdleKeepsAStaleBranch"
       ]
     },
     {

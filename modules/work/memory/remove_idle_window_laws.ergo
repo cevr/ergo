@@ -1,0 +1,70 @@
+// The idle window gc -idle gives a workspace is measured on work's
+// clock, from now - window, not from the workspace's record time.
+// A host answers the in-use probe with a file changed after the stamp
+// gc passes (work.UseScript's STAMP, work.Stamp(since)); windowRunner
+// models that answer over a clean workspace, by the stamp alone.
+
+import exec
+import github.com/cevr/ergo/modules/work/work
+import maps
+import option
+import strings
+import time
+
+// windowRunner answers work's in-use probe as a host with a changed file
+// does: it names changed.txt as changed since the window began when the
+// changed stamp is later than the caller's stamp (the window's start),
+// and says nothing is in use otherwise. It runs no program.
+type windowRunner { changed Map[string, string] } implements exec.Runner
+
+// Env is empty: the fake runs nothing (exec.Runner.Env).
+func Env(_ windowRunner) Map[string, string] { Map[string, string]{} }
+
+func Run(r windowRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	if c.Name == "sh" && c.Args.Len() == 6 && c.Args[0] == "-c" && c.Args[1] == work.UseScript && c.Args[2] == work.UseProbe {
+		let changed = maps.GetOr(r.changed, c.Args[3], "")
+		if changed != "" && strings.Compare(changed, c.Args[4]) > 0 {
+			return exec.Result{Status: 0, Stdout: "changed since the window began: changed.txt\n", Stderr: ""}
+		}
+		return exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	}
+	return exec.NotFound{Name: c.Name}
+}
+
+func Start(r windowRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	let out = try r.Run(c)
+	try exec.Script{Results: Map[string, exec.Result]{exec.Key(c): out}}.Start(c, s)
+}
+
+// IdleWindowMeasuresFromClockNotRecordTime: a clean workspace recorded
+// at t=100 (clock 1000 here) whose file's modification time is k's point
+// is collected by gc -idle at t=500 (clock 1400) with window 200 when
+// the change is at or before t=300, and stays InUse when after it: the
+// window's start is now - window (300), not the record time (100).
+// k=0 is before the record, k=1 between the record and the window start
+// (the mutant's case), k=2 in the window and k=3 after now.
+law IdleWindowMeasuresFromClockNotRecordTime(k int where 0 <= k && k <= 3) {
+	let w = try world(true)
+	let record = int64(1000)
+	let window = int64(200)
+	let now = record + int64(400)
+	let mod = if k == 0 { record - int64(100) } else if k == 1 { record + int64(100) } else if k == 2 { record + int64(300) } else { record + int64(500) }
+	let a = w.tool.New("a", fresh(false)) catch {
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
+		return false
+	}
+	w.clock.Advance(time.Times(1s, int(now-record)))
+	let p = work.Providers{Cloners: w.p.Cloners, Copier: w.p.Copier, Registry: w.p.Registry, Lock: w.p.Lock, Hooks: w.p.Hooks, Vcs: w.p.Vcs, Files: w.p.Files, Writes: w.p.Writes, Runner: windowRunner{changed: Map[string, string]{a.Path: work.Stamp(mod)}}, Clock: w.p.Clock}
+	let tool = work.NewTool(theBase, work.Home(theBase, ""), "/data", p, "/")
+	let out = tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{Value: "200s"}, Id: option.None, Archive: false, Dry: false}) catch {
+	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
+		return false
+	}
+	if out.Idle.Len() != 1 || out.Idle[0].Name != "a" {
+		return false
+	}
+	if strings.Compare(work.Stamp(mod), work.Stamp(now-window)) > 0 {
+		return !out.Idle[0].Removed && out.Idle[0].Why == "InUse" && strings.HasPrefix(out.Idle[0].Detail, "changed since the window began: changed.txt") && w.trees.Has(a.Path)
+	}
+	out.Idle[0].Removed && out.Idle[0].Why == "" && !w.trees.Has(a.Path)
+}
