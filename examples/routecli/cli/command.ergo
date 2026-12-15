@@ -1,6 +1,8 @@
 import flag
 import option
 import routecli/routing
+import strconv
+import strings
 
 let routeName = "name"
 let name = flag.Arg(routeName, "the route name")
@@ -40,4 +42,30 @@ func root() flag.Root[routing.Command] {
 
 func Parse(args []string) routing.Command fails flag.Version | flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
 	try flag.ParseRoot(commands, args)
+}
+
+// ParseAndDescribePreserveOptionalAndRepeatedFlags: optional note and
+// priority, repeated targets, both flag spellings and route list parse to
+// the same values and Describe text.
+law ParseAndDescribePreserveOptionalAndRepeatedFlags(rawName string, rawNote string, hasNote bool, prio int, hasPrio bool, useShort bool) {
+	let rname = if rawName == "" || strings.HasPrefix(rawName, "-") { "edge" } else { rawName }
+	let ptext = strconv.Itoa(prio)
+	let t1 = "first"
+	let t2 = "second"
+	let want routing.Command = routing.Add{Name: rname, Note: if hasNote { option.Some[string]{Value: rawNote} } else { option.None }, Priority: if hasPrio { option.Some[int]{Value: prio} } else { option.None }, Targets: []string{t1, t2}}
+	let wantNote = if hasNote { strconv.Quote(rawNote) } else { "absent" }
+	let wantPriority = if hasPrio { ptext } else { "absent" }
+	let wantText = "add " + rname + " note=" + wantNote + " priority=" + wantPriority + " targets=" + t1 + "," + t2
+	let mut args = []string{"route", "rule", "add"}
+	if hasNote {
+		args = args.Append(if useShort { "-n" } else { "--note" }).Append(rawNote)
+	}
+	if hasPrio {
+		args = args.Append(if useShort { "-p" } else { "--priority" }).Append(ptext)
+	}
+	let tflag = if useShort { "-t" } else { "--target" }
+	args = args.Append(tflag).Append(t1).Append(tflag).Append(t2).Append(rname)
+	let got = try Parse(args)
+	let listed = try Parse([]string{"route", "list"})
+	got == want && routing.Describe(got) == wantText && listed == routing.List
 }
