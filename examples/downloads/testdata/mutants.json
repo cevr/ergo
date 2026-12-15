@@ -1,0 +1,17 @@
+{
+  "about": "downloads' application mutants; each is killed by the fetch package's laws (examples/downloads/fetch).",
+  "mutants": [
+    {
+      "name": "downloads-fetch-queued-accepts-chunk-before-begin",
+      "origin": "EXAMPLES-DOWNLOADS-FETCH-EXHAUSTIVE-DECISION-AND-END-LAW",
+      "file": "examples/downloads/fetch/file.ergo",
+      "decl": "Step",
+      "from": "\t\t\tmachines.Enter[File]{Next: Fetching{Url: q.Url, Got: 0, Try: 0}}",
+      "to": "\t\t\tmachines.Enter[File]{Next: Fetching{Url: q.Url, Got: 0, Try: 1}}",
+      "rule": "Begin starts a queued file fetching with Try 0, and a queued file ignores Got, TimedOut and Retry until Begin (law QueuedIgnoresWorkSignalsUntilBegin).",
+      "killers": [
+        "examples/downloads/fetch:law:QueuedIgnoresWorkSignalsUntilBegin"
+      ]
+    }
+  ]
+}
