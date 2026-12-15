@@ -12,6 +12,7 @@
 // This file is the contract alone; the codec and the id allocator live in
 // sibling files, and each binds its type's laws.
 
+import bits
 import strings
 
 // Fixed is Wayland's signed 24.8 fixed-point number: Raw / 256.
@@ -253,11 +254,11 @@ func kindOf(k int) ArgKind {
 func argOf(k int, v uint32, t string) Arg {
 	match k {
 	case 0:
-		IntArg{V: int32(v)}
+		IntArg{V: bits.Signed32(v)}
 	case 1:
 		UintArg{V: v}
 	case 2:
-		FixedArg{V: Fixed{Raw: int32(v)}}
+		FixedArg{V: Fixed{Raw: bits.Signed32(v)}}
 	case 3:
 		StrArg{V: t}
 	case 4:
