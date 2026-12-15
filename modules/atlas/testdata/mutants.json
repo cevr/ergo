@@ -7054,11 +7054,11 @@
       "rule": "atlas kernel-cell prints each call a cut kept with the handle it goes on as.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestAtlasCutsAWaitingCell"
+          "examples/atlas/cmd/atlas:law:CutCallsTextFormatsContinuedHandles"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestAtlasCutsAWaitingCell"
+        "examples/atlas/cmd/atlas:law:CutCallsTextFormatsContinuedHandles"
       ]
     },
     {
