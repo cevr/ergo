@@ -7,10 +7,13 @@
 // it ignores the marks and draws as the bytes come).
 
 import bits
+import color
+import option
 import rand
 import strconv
 import strings
 import term
+import text
 
 // Begin and End are the marks of a synchronized update: CSI ? 2026 h and
 // CSI ? 2026 l.
@@ -30,8 +33,16 @@ func moveTo(c int, r int) string { term.MoveTo(r+1, c+1) }
 
 // Frame is the frame that turns old into next on a terminal that shows
 // old: the cells of next that differ from old, row by row. When the sizes
-// differ, the frame erases the screen first and old counts as blank.
-func Frame(old Grid, next Grid) Written {
+// differ, the frame erases the screen first and old counts as blank. It
+// writes at term.TrueColor, the depth that shows every colour as written.
+func Frame(old Grid, next Grid) Written { FrameForDepth(old, next, term.TrueColor) }
+
+// FrameForDepth is Frame on a terminal of colour depth depth: each pen's
+// colours are written as depth quantizes them (quantizedPen). A wide
+// cluster is written once, at its lead cell; its continuation cell
+// writes nothing (the terminal paints both columns for it), and the
+// cursor stands after both columns.
+func FrameForDepth(old Grid, next Grid, depth term.Depth) Written {
 	let mut out = strings.NewBuilder()
 	strings.WriteString(&out, Begin)
 	strings.WriteString(&out, sgr(Normal))
@@ -40,6 +51,7 @@ func Frame(old Grid, next Grid) Written {
 		strings.WriteString(&out, term.ClearScreen)
 		was = New(next.Cols, next.Rows)
 	}
+	let form = depthForm(depth)
 	let mut pen Pen = Normal
 	let mut cells = 0
 	for r in 0..next.Rows {
@@ -47,20 +59,25 @@ func Frame(old Grid, next Grid) Written {
 		// row's first run.
 		let mut at = -1
 		for c in 0..next.Cols {
+			if continuation(next, c, r) {
+				continue
+			}
 			let cell = At(next, c, r)
 			if cell == At(was, c, r) {
 				continue
 			}
+			let width = text.Cells(cell.Text)
 			if at != c {
 				strings.WriteString(&out, moveTo(c, r))
 			}
-			if cell.Pen != pen {
-				strings.WriteString(&out, sgr(cell.Pen))
-				pen = cell.Pen
+			let qpen = quantizedPen(cell.Pen, depth, form)
+			if qpen != pen {
+				strings.WriteString(&out, sgr(qpen))
+				pen = qpen
 			}
 			strings.WriteString(&out, cell.Text)
-			cells = cells + 1
-			at = c + 1
+			cells = cells + width
+			at = c + width
 		}
 	}
 	strings.WriteString(&out, sgr(Normal))
@@ -68,23 +85,93 @@ func Frame(old Grid, next Grid) Written {
 	Written{Text: strings.String(out), Cells: cells}
 }
 
+// FrameInto appends FrameForDepth(old, next, depth) to out and returns
+// how many cells it writes, so a host keeps one builder across frames.
+func FrameInto(out mut strings.Builder, old Grid, next Grid, depth term.Depth) int {
+	let f = FrameForDepth(old, next, depth)
+	strings.WriteString(out, f.Text)
+	f.Cells
+}
+
+// depthForm is the form depth.Quantize writes: 0 as the default colour
+// (no colour), 1 as a basic colour, 2 as a palette index, 3 as RGB. A
+// colour no lower form holds one way (255, 128, 0) tells the forms apart
+// for every Depth (TrueColor, Palette256, a Palette16, Uncolored, a
+// Detected level).
+func depthForm(depth term.Depth) int {
+	match depth.Quantize(color.RGB(255, 128, 0)) {
+	case term.DefaultColor:
+		0
+	case term.Basic:
+		1
+	case term.Indexed:
+		2
+	case term.RGB:
+		3
+	}
+}
+
+// quantizedColor is c as a terminal of depth (form depthForm(depth))
+// shows it. The default colour shows everywhere. A basic colour shows
+// on every colour depth as written, and an indexed one on the 256 and
+// true-colour depths; at the 16-colour depth an indexed colour is its
+// nearest basic one. An RGB colour always goes through the depth: its
+// nearest form there, clamped as the depth writes it. At no colour,
+// every colour is the default.
+func quantizedColor(c term.Color, depth term.Depth, form int) term.Color {
+	match c {
+	case term.DefaultColor:
+		term.DefaultColor
+	case term.Basic:
+		if form == 0 { term.DefaultColor } else { c }
+	case term.Indexed:
+		if form <= 1 { throughDepth(c, depth) } else { c }
+	case term.RGB:
+		throughDepth(c, depth)
+	}
+}
+
+// throughDepth is c expanded to the colour a terminal shows for it and
+// quantized by depth again; the default where depth shows none.
+func throughDepth(c term.Color, depth term.Depth) term.Color {
+	match depth.Expand(c) {
+	case option.Some[color.RGBA] as e:
+		depth.Quantize(e.Value)
+	case option.None:
+		term.DefaultColor
+	}
+}
+
+// quantizedPen is p with its foreground and background colours quantized
+// through depth, its attributes kept.
+func quantizedPen(p Pen, depth term.Depth, form int) Pen {
+	Pen{Style: term.Style{..p.Style, Fg: quantizedColor(p.Style.Fg, depth, form), Bg: quantizedColor(p.Style.Bg, depth, form)}}
+}
+
 // Replay is g after a terminal that shows g reads text: the reference
 // reader of the sequences a frame writes (cursor moves, pens, the erase
-// of the screen, the update marks), and of printed runes, each one
-// column. A sequence it does not know does nothing. Package vt's parser
-// is the independent reader (examples/vt).
-func Replay(g Grid, text string) Grid {
+// of the screen, the update marks), and of printed clusters, each taking
+// its columns (a wide cluster marks its continuation cell). A sequence
+// it does not know does nothing. Package vt's parser is the independent
+// reader (examples/vt).
+func Replay(g Grid, s string) Grid {
 	let mut out = g
 	let mut col = 0
 	let mut row = 0
 	let mut pen Pen = Normal
-	let rs = Runes(text)
+	let rs = Runes(s)
 	let mut i = 0
 	for i < rs.Len() {
 		if rs[i] != "\x1b" {
-			Put(&out, col, row, Cell{Text: rs[i], Pen: pen})
-			col = col + 1
-			i = i + 1
+			let mut run = ""
+			for i < rs.Len() && rs[i] != "\x1b" {
+				run = run + rs[i]
+				i = i + 1
+			}
+			for one in clusters(run) {
+				Put(&out, col, row, Cell{Text: one, Pen: pen})
+				col = col + text.Cells(one)
+			}
 			continue
 		}
 		if i+1 >= rs.Len() || rs[i+1] != "[" {
@@ -269,4 +356,68 @@ law FrameIsOneUpdate(seed int) {
 	let (a, b) = pair(seed)
 	let t = Frame(a, b).Text
 	strings.HasPrefix(t, Begin) && strings.HasSuffix(t, End) && strings.Count(t, Begin) == 1 && strings.Count(t, End) == 1
+}
+
+// WideClusterClearsOrphanedHalf: a wide cluster marks its next cell its
+// continuation; writing over its lead cell blanks the tail, writing over
+// the tail blanks the lead, and a wide cluster at the right edge shows
+// as a space. Its frame writes the cluster once and stands after both
+// its columns, so the next cell needs no cursor move and the frame
+// replays to its grid.
+law WideClusterClearsOrphanedHalf(seed int) {
+	let wides = []string{"\u65e5", "\U0001F600", "\uac00"}
+	let wide = wides[(seed%wides.Len()+wides.Len())%wides.Len()]
+	let c = (seed%3+3)%3 + 1
+	let mut g = New(6, 2)
+	Put(&g, c, 0, Cell{Text: wide, Pen: Strong})
+	let placed = At(g, c, 0).Text == wide && At(g, c+1, 0).Text == ""
+	Put(&g, c, 0, Cell{Text: "x", Pen: Normal})
+	let tailCleared = At(g, c, 0).Text == "x" && At(g, c+1, 0).Text == " "
+	let mut h = New(6, 2)
+	Put(&h, c, 0, Cell{Text: wide, Pen: Strong})
+	Put(&h, c+1, 0, Cell{Text: "y", Pen: Normal})
+	let leadCleared = At(h, c+1, 0).Text == "y" && At(h, c, 0).Text == " "
+	let mut e = New(6, 2)
+	Put(&e, 5, 0, Cell{Text: wide, Pen: Normal})
+	let edge = At(e, 5, 0).Text == " "
+	let mut f = New(5, 1)
+	Put(&f, 1, 0, Cell{Text: wide, Pen: Normal})
+	Put(&f, 3, 0, Cell{Text: "x", Pen: Normal})
+	let want = Begin + sgr(Normal) + moveTo(1, 0) + wide + "x" + sgr(Normal) + End
+	let framed = Frame(New(5, 1), f)
+	let replayed = Replay(New(5, 1), framed.Text) == f
+	placed && tailCleared && leadCleared && edge && framed.Text == want && framed.Cells == Changed(New(5, 1), f) && replayed
+}
+
+// quantized is g with every pen quantized through depth.
+func quantized(g Grid, depth term.Depth) Grid {
+	let form = depthForm(depth)
+	let mut out = g
+	for i, cell in g.Cells {
+		out.Cells[i] = Cell{Text: cell.Text, Pen: quantizedPen(cell.Pen, depth, form)}
+	}
+	out
+}
+
+// QuantizedFrameReplaysCleanly: a frame at a drawn depth (TrueColor,
+// Palette256, Palette16, Uncolored) replayed on the quantized grid
+// before it shows the quantized grid after it.
+law QuantizedFrameReplaysCleanly(seed int) {
+	let (a, b) = pair(seed)
+	let k = (seed%4 + 4) % 4
+	let depth term.Depth = if k == 0 { term.TrueColor } else if k == 1 { term.Palette256 } else if k == 2 { term.Xterm16() } else { term.Uncolored }
+	let replayed = Replay(quantized(Resized(a, b.Cols, b.Rows), depth), FrameForDepth(a, b, depth).Text) == quantized(b, depth)
+	// Anchors the depth itself, not only the consistency above: an RGB
+	// pen at Palette256 replays as the palette index depth.Quantize
+	// names, and at Uncolored as the plain pen.
+	let mut q = New(2, 1)
+	Put(&q, 0, 0, Cell{Text: "a", Pen: Pen{Style: term.Style{..term.Plain, Fg: term.RGB{R: 255, G: 128, B: 0}}}})
+	let d256 term.Depth = term.Palette256
+	let mut e256 = New(2, 1)
+	Put(&e256, 0, 0, Cell{Text: "a", Pen: Pen{Style: term.Style{..term.Plain, Fg: d256.Quantize(color.RGB(255, 128, 0))}}})
+	let at256 = Replay(New(2, 1), FrameForDepth(New(2, 1), q, d256).Text) == e256
+	let mut e0 = New(2, 1)
+	Put(&e0, 0, 0, Cell{Text: "a", Pen: Normal})
+	let atNone = Replay(New(2, 1), FrameForDepth(New(2, 1), q, term.Uncolored).Text) == e0
+	replayed && at256 && atNone
 }
