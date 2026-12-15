@@ -1,0 +1,497 @@
+import option
+import queue
+import slices
+import sync
+import task
+
+// The pure-Ergo detached-process table behind sync.Ref: the in-memory
+// twin of the detached half of runtime/v1/exec's MemSessions
+// (NewMemorySessions), read off exec_pty_mem.go. Pids number from 1000
+// and a process's Start is its pid, as newProcLocked allocates; Spawn
+// knows only the programs named at construction and refuses a ToCaller
+// sink or a Stdout of ToStdout, in Go's order. An entry is alive until
+// Complete, Kill or MarkNotChild ends it; each end wakes the entry's
+// waiters by ending its done queue, so a WaitDetached parked on that
+// queue re-reads the table and answers what PollDetached answers.
+// Kill ends a live process as Go's does, with status 137 and signal 9;
+// MarkNotChild ends it with no collectible status. Poll and Wait answer
+// StatusUnavailable for a pid of 0 or less ("invalid pid"), a pid no
+// entry holds ("unknown detached process"), a Start that is not the
+// entry's ("start time mismatch"), and an entry marked not-child
+// ("detached process exited outside this process").
+
+// memDetachedEntry is one simulated detached process: whether it is
+// alive and exited, whether it was marked not-child, the status and
+// signal Complete or Kill recorded, and the queue its exit ends.
+type memDetachedEntry { Start int64, Name string, Alive bool, Exited bool, NotChild bool, Status int, Signal int, Done queue.Queue[bool] }
+
+// memDetachedState is the whole table: the programs Spawn recognizes,
+// the next pid to hand out, and every entry by pid.
+type memDetachedState { Programs []string, NextPid int, Procs Map[int, memDetachedEntry] }
+
+// memDetachedTable is the table; copies share the one Ref, as handles
+// of one MemSessions share its maps.
+type memDetachedTable { state sync.Ref[memDetachedState] }
+
+// newMemDetachedTable is an empty table recognizing programs, handing
+// out pids from 1000 as ExecNewMemSessions does.
+func newMemDetachedTable(programs []string) memDetachedTable {
+	memDetachedTable{state: sync.NewRef[memDetachedState](memDetachedState{Programs: programs, NextPid: 1000, Procs: Map[int, memDetachedEntry]{}})}
+}
+
+// memDetachedSpawn starts a simulated detached process in t, failing
+// NotFound for a program t does not recognize (an empty name
+// recognizes nothing) and Failed for a ToCaller sink or a Stdout of
+// ToStdout, as Go's Spawn does.
+func memDetachedSpawn(t memDetachedTable, c Command, s Streams) Detached fails NotFound | Denied | Failed {
+	let mut st = t.state.Get()
+	if c.Name == "" || !slices.Contains(st.Programs, c.Name) {
+		return NotFound{Name: c.Name}
+	}
+	if toCaller(s.Stdout) || toCaller(s.Stderr) {
+		return Failed{Name: c.Name, Reason: "a detached program has no caller to read it (ToCaller)"}
+	}
+	if toStdout(s.Stdout) {
+		return Failed{Name: c.Name, Reason: toItself}
+	}
+	let pid = st.NextPid
+	let mut procs = st.Procs
+	procs[pid] = memDetachedEntry{Start: int64(pid), Name: c.Name, Alive: true, Exited: false, NotChild: false, Status: 0, Signal: 0, Done: queue.New[bool](1)}
+	st = memDetachedState{Programs: st.Programs, NextPid: pid + 1, Procs: procs}
+	t.state.Set(st)
+	Detached{Pid: pid, Start: int64(pid), Name: c.Name}
+}
+
+// memDetachedAlive reports whether pid names a live entry whose Start
+// is start. A pid no entry holds, exited or not, is not alive.
+func memDetachedAlive(t memDetachedTable, pid int, start int64) bool {
+	match t.state.Get().Procs.Get(pid) {
+	case option.None:
+		false
+	case option.Some[memDetachedEntry] as hit:
+		let e = hit.Value
+		e.Alive && e.Start == start
+	}
+}
+
+// memDetachedComplete marks pid exited with status and signal when
+// start is its entry's Start and it has not exited, ending its done
+// queue. An exited entry keeps the status it first ended with.
+func memDetachedComplete(t memDetachedTable, pid int, start int64, status int, signal int) {
+	let mut st = t.state.Get()
+	match st.Procs.Get(pid) {
+	case option.None:
+	case option.Some[memDetachedEntry] as hit:
+		let mut e = hit.Value
+		if e.Start == start && !e.Exited {
+			e.Alive = false
+			e.Exited = true
+			e.Status = status
+			e.Signal = signal
+			let mut procs = st.Procs
+			procs[pid] = e
+			st = memDetachedState{Programs: st.Programs, NextPid: st.NextPid, Procs: procs}
+			t.state.Set(st)
+			e.Done.End()
+		}
+	}
+}
+
+// memDetachedKill ends pid with status 137 and signal 9 when it is
+// alive and start is its entry's Start, as Go's Kill does.
+func memDetachedKill(t memDetachedTable, pid int, start int64) {
+	match t.state.Get().Procs.Get(pid) {
+	case option.None:
+	case option.Some[memDetachedEntry] as hit:
+		let e = hit.Value
+		if e.Alive && e.Start == start {
+			memDetachedComplete(t, pid, start, 137, 9)
+		}
+	}
+}
+
+// memDetachedMarkNotChild marks pid exited with no collectible status
+// when start is its entry's Start, as Go's MarkNotChild does, ending
+// its done queue.
+func memDetachedMarkNotChild(t memDetachedTable, pid int, start int64) {
+	let mut st = t.state.Get()
+	match st.Procs.Get(pid) {
+	case option.None:
+	case option.Some[memDetachedEntry] as hit:
+		let mut e = hit.Value
+		if e.Start == start {
+			e.Alive = false
+			e.Exited = true
+			e.NotChild = true
+			let mut procs = st.Procs
+			procs[pid] = e
+			st = memDetachedState{Programs: st.Programs, NextPid: st.NextPid, Procs: procs}
+			t.state.Set(st)
+			e.Done.End()
+		}
+	}
+}
+
+// memPollDetachedOn answers pid's outcome in t without waiting, in the
+// (kind, status, signal, notChild, reason) shape decodeOutcome reads:
+// 0 running, 1 exited, 2 unavailable. It is Go's PollDetached.
+func memPollDetachedOn(t memDetachedTable, pid int, start int64) (int, int, int, bool, string) {
+	if pid <= 0 {
+		return (2, 0, 0, true, "invalid pid")
+	}
+	match t.state.Get().Procs.Get(pid) {
+	case option.None:
+		(2, 0, 0, true, "unknown detached process")
+	case option.Some[memDetachedEntry] as hit:
+		let e = hit.Value
+		if e.Start != start {
+			return (2, 0, 0, true, "start time mismatch")
+		}
+		if !e.Exited {
+			return (0, 0, 0, false, "")
+		}
+		if e.NotChild {
+			return (2, 0, 0, true, "detached process exited outside this process")
+		}
+		(1, e.Status, e.Signal, false, "")
+	}
+}
+
+// memWaitDetachedOn answers as memPollDetachedOn, waiting of pid's
+// done queue while it runs: an end of the entry ends the queue, the
+// Pop fails Closed, and the loop re-reads the answer. Unknown pids,
+// mismatched starts and invalid pids answer at once, as Go's
+// WaitDetached does.
+func memWaitDetachedOn(t memDetachedTable, pid int, start int64) (int, int, int, bool, string) {
+	for {
+		let (kind, status, sig, notChild, reason) = memPollDetachedOn(t, pid, start)
+		if kind != 0 {
+			return (kind, status, sig, notChild, reason)
+		}
+		match t.state.Get().Procs.Get(pid) {
+		case option.None:
+		case option.Some[memDetachedEntry] as hit:
+			let _ = hit.Value.Done.Pop() catch {
+			case queue.Closed:
+				true
+			}
+		}
+	}
+	(2, 0, 0, true, "invalid pid")
+}
+
+// memOutcomeCode encodes an ExitOutcome as one string, so a law
+// compares pure and Go answers alike, reason text included.
+func memOutcomeCode(o ExitOutcome) string {
+	match o {
+	case StillRunning:
+		"run"
+	case Exited as ex:
+		"exit|\(ex.Status)|\(ex.Signal)"
+	case StatusUnavailable as su:
+		if su.NotChild {
+			"unavail|true|\(su.Reason)"
+		} else {
+			"unavail|false|\(su.Reason)"
+		}
+	}
+}
+
+// memPollCodeOn is memPollDetachedOn decoded and encoded.
+func memPollCodeOn(t memDetachedTable, pid int, start int64) string {
+	let (kind, status, sig, notChild, reason) = memPollDetachedOn(t, pid, start)
+	memOutcomeCode(decodeOutcome(kind, status, sig, notChild, reason))
+}
+
+// memWaitCodeOn is memWaitDetachedOn decoded and encoded.
+func memWaitCodeOn(t memDetachedTable, pid int, start int64) string {
+	let (kind, status, sig, notChild, reason) = memWaitDetachedOn(t, pid, start)
+	memOutcomeCode(decodeOutcome(kind, status, sig, notChild, reason))
+}
+
+// goPollDetachedCode is Go's PollDetached on m encoded.
+func goPollDetachedCode(m MemorySessions, d Detached) string {
+	let o = m.PollDetached(d) catch {
+	case Denied, Unsupported:
+		return "other"
+	}
+	memOutcomeCode(o)
+}
+
+// goWaitCode is Go's WaitDetached on m encoded; it waits until d exits.
+func goWaitCode(m MemorySessions, d Detached) string {
+	let o = m.WaitDetached(d) catch {
+	case Denied, Unsupported:
+		return "other"
+	}
+	memOutcomeCode(o)
+}
+
+// memDetachedCode encodes a spawned Detached as "ok" with its fields,
+// so a law compares pure and Go spawns alike.
+func memDetachedCode(d Detached) string {
+	"ok|\(d.Pid)|\(d.Start)|\(d.Name)"
+}
+
+// goSpawnDetachedCode spawns c in m on Go's NewMemorySessions and
+// encodes the answer and, on success, the Detached.
+func goSpawnDetachedCode(m MemorySessions, c Command, s Streams) (string, option.Option[Detached]) {
+	let d = m.Spawn(c, s) catch {
+	case NotFound as f:
+		return ("NotFound|" + f.Name, option.None)
+	case Denied as f:
+		return ("Denied|" + f.Name, option.None)
+	case Failed as f:
+		return ("Failed|" + f.Name + "|" + f.Reason, option.None)
+	}
+	(memDetachedCode(d), option.Some[Detached]{Value: d})
+}
+
+// memSpawnDetachedCodeOn spawns c in the pure table t and encodes the
+// answer and, on success, the Detached.
+func memSpawnDetachedCodeOn(t memDetachedTable, c Command, s Streams) (string, option.Option[Detached]) {
+	let d = memDetachedSpawn(t, c, s) catch {
+	case NotFound as f:
+		return ("NotFound|" + f.Name, option.None)
+	case Denied as f:
+		return ("Denied|" + f.Name, option.None)
+	case Failed as f:
+		return ("Failed|" + f.Name + "|" + f.Reason, option.None)
+	}
+	(memDetachedCode(d), option.Some[Detached]{Value: d})
+}
+
+// MemDetachedOutcomesAgreeWithGo: each drawn step (spawn a known,
+// unknown or badly-sunk program; poll with its Start, a wrong Start
+// and an unknown or invalid pid; alive likewise; complete, kill and
+// mark-not-child, each followed by poll and alive; a concurrent wait
+// woken by a completion; and waits that answer at once) run on the
+// pure table and on Go's NewMemorySessions gives the same answer and
+// the same failure name and reason. A fixed preamble spawns one
+// process and draws the wrong-Start poll, the unknown-pid poll and
+// the concurrent wait, so those steps are always drawn.
+law MemDetachedOutcomesAgreeWithGo(ops []uint8) {
+	let pure = newMemDetachedTable([]string{"cat", "worker"})
+	let goM = NewMemorySessions([]string{"cat", "worker"})
+	let mut pureDets = []Detached{}
+	let mut goDets = []Detached{}
+	let (pc0, pd0) = memSpawnDetachedCodeOn(pure, New("worker", []string{}), Streams{Stdout: Discard, Stderr: Discard})
+	let (gc0, gd0) = goSpawnDetachedCode(goM, New("worker", []string{}), Streams{Stdout: Discard, Stderr: Discard})
+	if pc0 != gc0 {
+		return false
+	}
+	match pd0 {
+	case option.Some[Detached] as hit:
+		pureDets = pureDets.Append(hit.Value)
+	case option.None:
+		return false
+	}
+	match gd0 {
+	case option.Some[Detached] as hit:
+		goDets = goDets.Append(hit.Value)
+	case option.None:
+		return false
+	}
+	let firstP = pureDets[0]
+	let firstG = goDets[0]
+	if memPollCodeOn(pure, firstP.Pid, firstP.Start+1) != goPollDetachedCode(goM, Detached{Pid: firstG.Pid, Start: firstG.Start + 1, Name: firstG.Name}) {
+		return false
+	}
+	if memPollCodeOn(pure, 424242, 1) != goPollDetachedCode(goM, Detached{Pid: 424242, Start: 1, Name: "worker"}) {
+		return false
+	}
+	let wt0 = task.Go() { memWaitCodeOn(pure, firstP.Pid, firstP.Start) }
+	let wg0 = task.Go() { goWaitCode(goM, firstG) }
+	memDetachedComplete(pure, firstP.Pid, firstP.Start, 7, 0)
+	goM.Complete(firstG, 7, 0)
+	let wcP0 = wt0.Wait()
+	let wcG0 = wg0.Wait()
+	if wcP0 != wcG0 {
+		return false
+	}
+	for b in ops {
+		let n = int(b)
+		let kind = n % 12
+		let pick = n / 12
+		if kind == 0 {
+			let name = if pick%2 == 0 {
+				"cat"
+			} else {
+				"worker"
+			}
+			let (pc, pd) = memSpawnDetachedCodeOn(pure, New(name, []string{}), Streams{Stdout: Discard, Stderr: Discard})
+			let (gc, gd) = goSpawnDetachedCode(goM, New(name, []string{}), Streams{Stdout: Discard, Stderr: Discard})
+			if pc != gc {
+				return false
+			}
+			match pd {
+			case option.Some[Detached] as hit:
+				pureDets = pureDets.Append(hit.Value)
+			case option.None:
+			}
+			match gd {
+			case option.Some[Detached] as hit:
+				goDets = goDets.Append(hit.Value)
+			case option.None:
+			}
+		}
+		if kind == 1 {
+			let name = if pick%4 == 0 {
+				""
+			} else {
+				"nosuch\(pick % 5)"
+			}
+			let (pc, pd) = memSpawnDetachedCodeOn(pure, New(name, []string{}), Streams{Stdout: Discard, Stderr: Discard})
+			let (gc, gd) = goSpawnDetachedCode(goM, New(name, []string{}), Streams{Stdout: Discard, Stderr: Discard})
+			if pc != gc {
+				return false
+			}
+			match pd {
+			case option.Some[Detached] as hit:
+				pureDets = pureDets.Append(hit.Value)
+			case option.None:
+			}
+			match gd {
+			case option.Some[Detached] as hit:
+				goDets = goDets.Append(hit.Value)
+			case option.None:
+			}
+		}
+		if kind == 2 {
+			let name = if pick%2 == 0 {
+				"cat"
+			} else {
+				"worker"
+			}
+			let bad = if pick%2 == 0 {
+				Streams{Stdout: ToCaller, Stderr: Discard}
+			} else {
+				Streams{Stdout: ToStdout, Stderr: Discard}
+			}
+			let (pc, pd) = memSpawnDetachedCodeOn(pure, New(name, []string{}), bad)
+			let (gc, gd) = goSpawnDetachedCode(goM, New(name, []string{}), bad)
+			if pc != gc {
+				return false
+			}
+			match pd {
+			case option.Some[Detached] as hit:
+				pureDets = pureDets.Append(hit.Value)
+			case option.None:
+			}
+			match gd {
+			case option.Some[Detached] as hit:
+				goDets = goDets.Append(hit.Value)
+			case option.None:
+			}
+		}
+		if kind == 3 && pureDets.Len() > 0 {
+			let pd = pureDets[pick%pureDets.Len()]
+			let gd = goDets[pick%goDets.Len()]
+			if memPollCodeOn(pure, pd.Pid, pd.Start) != goPollDetachedCode(goM, gd) {
+				return false
+			}
+		}
+		if kind == 4 && pureDets.Len() > 0 {
+			let pd = pureDets[pick%pureDets.Len()]
+			let gd = goDets[pick%goDets.Len()]
+			if memPollCodeOn(pure, pd.Pid, pd.Start+1) != goPollDetachedCode(goM, Detached{Pid: gd.Pid, Start: gd.Start + 1, Name: gd.Name}) {
+				return false
+			}
+		}
+		if kind == 5 {
+			let pid = if pick%3 == 0 {
+				0
+			} else if pick%3 == 1 {
+				-1 - (pick % 10)
+			} else {
+				1000000 + (pick % 500)
+			}
+			let st = int64(pick % 97)
+			if memPollCodeOn(pure, pid, st) != goPollDetachedCode(goM, Detached{Pid: pid, Start: st, Name: "worker"}) {
+				return false
+			}
+		}
+		if kind == 6 {
+			if pureDets.Len() > 0 {
+				let pd = pureDets[pick%pureDets.Len()]
+				let gd = goDets[pick%goDets.Len()]
+				if memDetachedAlive(pure, pd.Pid, pd.Start) != goM.Alive(gd) {
+					return false
+				}
+				if memDetachedAlive(pure, pd.Pid, pd.Start+1) != goM.Alive(Detached{Pid: gd.Pid, Start: gd.Start + 1, Name: gd.Name}) {
+					return false
+				}
+			}
+			let pid = 1000000 + (pick % 500)
+			if memDetachedAlive(pure, pid, 3) != goM.Alive(Detached{Pid: pid, Start: 3, Name: "worker"}) {
+				return false
+			}
+		}
+		if kind == 7 && pureDets.Len() > 0 {
+			let pd = pureDets[pick%pureDets.Len()]
+			let gd = goDets[pick%goDets.Len()]
+			let status = (pick % 300) - 60
+			let signal = (n / 7) % 16
+			memDetachedComplete(pure, pd.Pid, pd.Start, status, signal)
+			goM.Complete(gd, status, signal)
+			if memPollCodeOn(pure, pd.Pid, pd.Start) != goPollDetachedCode(goM, gd) {
+				return false
+			}
+			if memDetachedAlive(pure, pd.Pid, pd.Start) != goM.Alive(gd) {
+				return false
+			}
+		}
+		if kind == 8 && pureDets.Len() > 0 {
+			let pd = pureDets[pick%pureDets.Len()]
+			let gd = goDets[pick%goDets.Len()]
+			memDetachedKill(pure, pd.Pid, pd.Start)
+			goM.Kill(gd, 0s)
+			if memPollCodeOn(pure, pd.Pid, pd.Start) != goPollDetachedCode(goM, gd) {
+				return false
+			}
+			if memDetachedAlive(pure, pd.Pid, pd.Start) != goM.Alive(gd) {
+				return false
+			}
+		}
+		if kind == 9 && pureDets.Len() > 0 {
+			let pd = pureDets[pick%pureDets.Len()]
+			let gd = goDets[pick%goDets.Len()]
+			memDetachedMarkNotChild(pure, pd.Pid, pd.Start)
+			goM.MarkNotChild(gd)
+			if memPollCodeOn(pure, pd.Pid, pd.Start) != goPollDetachedCode(goM, gd) {
+				return false
+			}
+			if memDetachedAlive(pure, pd.Pid, pd.Start) != goM.Alive(gd) {
+				return false
+			}
+		}
+		if kind == 10 && pureDets.Len() > 0 {
+			let pd = pureDets[pick%pureDets.Len()]
+			let gd = goDets[pick%goDets.Len()]
+			let status = (pick % 120) + 1
+			let wt = task.Go() { memWaitCodeOn(pure, pd.Pid, pd.Start) }
+			let wg = task.Go() { goWaitCode(goM, gd) }
+			memDetachedComplete(pure, pd.Pid, pd.Start, status, 0)
+			goM.Complete(gd, status, 0)
+			let wcP = wt.Wait()
+			let wcG = wg.Wait()
+			if wcP != wcG {
+				return false
+			}
+			if memPollCodeOn(pure, pd.Pid, pd.Start) != goPollDetachedCode(goM, gd) {
+				return false
+			}
+		}
+		if kind == 11 && pureDets.Len() > 0 {
+			let pd = pureDets[pick%pureDets.Len()]
+			let gd = goDets[pick%goDets.Len()]
+			if memWaitCodeOn(pure, pd.Pid, pd.Start+1) != goWaitCode(goM, Detached{Pid: gd.Pid, Start: gd.Start + 1, Name: gd.Name}) {
+				return false
+			}
+			if memWaitCodeOn(pure, 1000000+(pick%500), 3) != goWaitCode(goM, Detached{Pid: 1000000 + (pick % 500), Start: 3, Name: "worker"}) {
+				return false
+			}
+		}
+	}
+	true
+}
