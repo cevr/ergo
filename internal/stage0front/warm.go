@@ -93,6 +93,16 @@ var warmEnv = map[string]bool{
 	// cleans its Go cache. Both say where a runner keeps and bounds its
 	// files; neither changes what a check answers.
 	"ERGO_VERIFY_HOME": false, "ERGO_VERIFY_GOCACHE_MAX_KB": false,
+	// The verify runner's backlog and step scopes (scripts/verify-runner/
+	// backlog.sh and run.sh; self_test_backlog.sh sets them): the systemd
+	// scope name and memory bound of a backlog item, and the name prefix of
+	// a step's scope. They name and bound where a runner works; none
+	// changes what a check answers.
+	"ERGO_BACKLOG_UNIT": false, "ERGO_BACKLOG_MEMORY_MAX": false, "ERGO_VERIFY_STEP_PREFIX": false,
+	// The lander's default build line (scripts/land/land.sh): a shell
+	// variable of the script that holds the command building the CLI, not
+	// an environment input of a check.
+	"ERGO_BUILD_DEFAULT": false,
 	// The Go-free rows runner's own paths (scripts/gofree/rows.sh): the
 	// prefix it installs into, a folder it adds to its PATH and the
 	// checkout it runs in. No check reads them.
