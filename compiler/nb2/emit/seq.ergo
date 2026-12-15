@@ -276,28 +276,39 @@ func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
 	if prev >= 0 {
 		return uint32(prev)
 	}
-	let mut a = objfmt.NewAmd64Asm()
+	match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try ensureIndexOobSymIn(c, &a)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try ensureIndexOobSymIn(c, &a)
+	}
+}
+
+// ensureIndexOobSymIn is ensureIndexOobSym's code, emitted through a (the assembler of c.arch).
+func ensureIndexOobSymIn[E objfmt.Emitter](c mut Ctx, a mut E) uint32 fails NotEmitted {
 	let fp = c.regs.frame
-	stackGuard(c, &a, 16+192+helperArea)
+	stackGuard(c, a, 16+192+helperArea)
 	a.Enter(uint32(192))
 	a.Store(c.regs.args[0], fp, -8, 8)
 	a.Store(c.regs.args[1], fp, -16, 8)
 	let t = scratch(*c, 0)
 	a.AddrOf(t, fp, -160)
 	a.Store(t, fp, -24, 8)
-	emitBufAppendLit(c, &a, fp, -24, "panic: runtime error: index out of range [")
-	emitBufAppendInt(c, &a, fp, -24, -8)
+	emitBufAppendLit(c, a, fp, -24, "panic: runtime error: index out of range [")
+	emitBufAppendInt(c, a, fp, -24, -8)
 	let nonNeg = a.Label()
 	let emitExit = a.Label()
 	a.Load(t, fp, -8, 8, true)
 	a.CompareImm(t, 0)
 	a.JumpIf(objfmt.CondGe, nonNeg)
-	emitBufAppendLit(c, &a, fp, -24, "]\n")
+	emitBufAppendLit(c, a, fp, -24, "]\n")
 	a.Jump(emitExit)
 	a.Place(nonNeg)
-	emitBufAppendLit(c, &a, fp, -24, "] with length ")
-	emitBufAppendInt(c, &a, fp, -24, -16)
-	emitBufAppendLit(c, &a, fp, -24, "\n")
+	emitBufAppendLit(c, a, fp, -24, "] with length ")
+	emitBufAppendInt(c, a, fp, -24, -16)
+	emitBufAppendLit(c, a, fp, -24, "\n")
 	a.Place(emitExit)
 	a.AddrOf(c.regs.args[0], fp, -160)
 	a.Load(c.regs.args[1], fp, -24, 8, false)
@@ -306,7 +317,7 @@ func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
 	a.Leave(uint32(192))
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: ".L.nb2.index_oob", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	tdRemember(c, ".L.nb2.index_oob", sym)
-	try place(c, &a, sym)
+	try place(c, a, sym)
 	sym
 }
 
