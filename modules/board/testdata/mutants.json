@@ -1058,6 +1058,40 @@
       "killers": [
         "modules/board/serve:law:GateAwaitingNeverWaits"
       ]
+    },
+    {
+      "name": "board-mcp-omitted-required",
+      "origin": "wf10 BOARD-MCP-OPTIONAL-FIELDS-MAY-BE-LEFT-OUT",
+      "file": "modules/board/board/boardmcp/mcp.ergo",
+      "decl": "Input",
+      "from": "\t\tmcp.OptionalSchema(boardapi.Schema(boardapi.WhoamiOp), []string{\"board\"})\n",
+      "to": "\t\tboardapi.Schema(boardapi.WhoamiOp)\n",
+      "rule": "An option.Option argument of a board MCP tool is not in its input schema's required list and is described by its value's plain schema, so a call that leaves it out is not refused -32602.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:OmittedOptionIsNone"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:OmittedOptionIsNone"
+      ]
+    },
+    {
+      "name": "board-mcp-omitted-absent-fails",
+      "origin": "wf10 BOARD-MCP-OPTIONAL-FIELDS-MAY-BE-LEFT-OUT",
+      "file": "modules/board/board/boardmcp/mcp.ergo",
+      "decl": "Call",
+      "from": "\t\trpc.Tagged(\"WhoamiRequest\", \"{\\\"input\\\":\"+textOf(mcp.TagOptions(arguments, []string{\"board\"}))+\"}\")\n",
+      "to": "\t\trpc.Tagged(\"WhoamiRequest\", \"{\\\"input\\\":\"+textOf(arguments)+\"}\")\n",
+      "rule": "A board MCP call that leaves an option.Option argument out decodes it as None, not as a failure.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:OmittedOptionIsNone"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:OmittedOptionIsNone"
+      ]
     }
   ]
 }

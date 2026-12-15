@@ -86,6 +86,7 @@ func Generate(pkg *check.Package, path, opName, apiPath string) (Files, error) {
 	names := map[string]string{}
 	for _, op := range ops {
 		t := &tool{op: op, name: rpcgen.Kebab(op.Name), flat: rpcgen.Flat(op)}
+		t.opts = optionKeys(op, t.flat)
 		if other, ok := names[t.name]; ok {
 			return Files{}, fmt.Errorf("%s.%s and %s.%s have one tool name, %s", opName, other, opName, op.Name, t.name)
 		}
@@ -194,6 +195,47 @@ type tool struct {
 	// flat is the wire key of the operation's only parameter when it is a
 	// record whose fields are the arguments; "" otherwise.
 	flat string
+	// opts is the Ergo expression of the JSON keys of its option.Option
+	// arguments, a []string; "" when it has none.
+	opts string
+}
+
+// optionKeys is the Ergo expression of the JSON keys of op's arguments
+// whose type is option.Option: the fields of its one record parameter
+// when flat is that parameter's key, its parameters otherwise; "" when
+// it has none. compiler/gen's mcpOptionKeys is its twin.
+func optionKeys(op rpcgen.Op, flat string) string {
+	var keys []string
+	if flat != "" {
+		if n, ok := unalias(op.Params[0].Type).(*check.Named); ok {
+			if s, ok := n.Underlying().(*check.Struct); ok {
+				for _, f := range s.Fields {
+					if isOption(f.Type) {
+						keys = append(keys, lit(check.WireFieldName(f)))
+					}
+				}
+			}
+		}
+	} else {
+		for _, p := range op.Params {
+			if isOption(p.Type) {
+				keys = append(keys, lit(check.WireFieldName(&check.Field{Name: rpcgen.FieldName(p.Name)})))
+			}
+		}
+	}
+	if len(keys) == 0 {
+		return ""
+	}
+	return "[]string{" + strings.Join(keys, ", ") + "}"
+}
+
+// isOption is whether t is Option[T] (std/option, or the legacy prelude's).
+func isOption(t check.Type) bool {
+	n, ok := unalias(t).(*check.Named)
+	if !ok || n.Obj == nil || n.Obj.Name != "Option" || n.Obj.Pkg == nil || len(n.TArgs) != 1 {
+		return false
+	}
+	return n.Obj.Pkg.Path == stdlib.PreludePath || check.IsTransitionalPreludeType(n.Obj)
 }
 
 // lit is s as an Ergo string literal: `\`, `"` and control characters
@@ -260,15 +302,23 @@ func (g *gen) file(ops []rpcgen.Op, tools []*tool) string {
 
 	b.WriteString("// Input is the JSON schema of the tool name's arguments (the hub's\n// Schema; an object schema with no properties for a name that is no\n// tool's).\nfunc Input(name string) json.Value {\nmatch name {\n")
 	for _, t := range tools {
-		fmt.Fprintf(&b, "case %s:\n%sSchema(%s%sOp)\n", lit(t.name), g.rq, g.rq, t.op.Name)
+		hub := fmt.Sprintf("%sSchema(%s%sOp)", g.rq, g.rq, t.op.Name)
+		if t.opts != "" {
+			hub = "mcp.OptionalSchema(" + hub + ", " + t.opts + ")"
+		}
+		fmt.Fprintf(&b, "case %s:\n%s\n", lit(t.name), hub)
 	}
 	b.WriteString("case _:\njson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{}}\")\n}\n}\n\n")
 
 	b.WriteString("// Call is the Request that a call of the tool name with arguments asks\n// for: arguments that are not the tool's fail ToolError, a name that is\n// no tool's UnknownTool.\nfunc Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.UnknownTool {\nlet text = match name {\n")
 	for _, t := range tools {
-		payload := "textOf(arguments)"
+		args := "textOf(arguments)"
+		if t.opts != "" {
+			args = "textOf(mcp.TagOptions(arguments, " + t.opts + "))"
+		}
+		payload := args
 		if t.flat != "" {
-			payload = fmt.Sprintf("%s + textOf(arguments) + \"}\"", lit("{"+quote(t.flat)+":"))
+			payload = fmt.Sprintf("%s + %s + \"}\"", lit("{"+quote(t.flat)+":"), args)
 		}
 		fmt.Fprintf(&b, "case %s:\nrpc.Tagged(%q, %s)\n", lit(t.name), t.op.Name+"Request", payload)
 	}
@@ -281,10 +331,16 @@ func (g *gen) file(ops []rpcgen.Op, tools []*tool) string {
 		switch {
 		case len(t.op.Params) == 0:
 			fmt.Fprintf(&b, "case %s:\n(%s, json.Object{Members: []json.Member{}})\n", v, lit(t.name))
-		case t.flat != "":
-			fmt.Fprintf(&b, "case %s as x:\n(%s, json.Omit(json.Literal(rpc.Encode(x.%s)), \"_tag\"))\n", v, lit(t.name), rpcgen.FieldName(t.op.Params[0].Name))
 		default:
-			fmt.Fprintf(&b, "case %s as x:\n(%s, json.Omit(json.Literal(rpc.Encode(x)), \"_tag\"))\n", v, lit(t.name))
+			enc := "rpc.Encode(x)"
+			if t.flat != "" {
+				enc = "rpc.Encode(x." + rpcgen.FieldName(t.op.Params[0].Name) + ")"
+			}
+			written := "json.Omit(json.Literal(" + enc + "), \"_tag\")"
+			if t.opts != "" {
+				written = "mcp.UntagOptions(" + written + ", " + t.opts + ")"
+			}
+			fmt.Fprintf(&b, "case %s as x:\n(%s, %s)\n", v, lit(t.name), written)
 		}
 	}
 	b.WriteString("}\n}\n\n")

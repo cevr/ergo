@@ -6,6 +6,7 @@ import github.com/cevr/ergo/modules/board/board/boardmcp
 import github.com/cevr/ergo/modules/board/board/boardrpc
 import github.com/cevr/ergo/modules/board/memory
 import json
+import mcp
 import option
 import rpc
 import strings
@@ -570,4 +571,91 @@ let memoryApi = context {
 
 let scanWaiter = context {
 	board.Waiter: board.NewScanWaiter(seededMemoryStore(time.NewManual(1000))),
+}
+
+// echoTool is the board's MCP tool name whose answer is the arguments
+// that ask for the Request its call decodes to (boardmcp.Arguments): an
+// option.Option argument read as None is left out of them.
+func echoTool(name string) mcp.Tool {
+	mcp.Tool{Name: name, Description: boardmcp.Description(name), Input: boardmcp.Input(name), Call: func(arguments json.Value) json.Value fails mcp.ToolError {
+		let r = boardmcp.Call(name, arguments) catch {
+		case mcp.ToolError as e:
+			return e
+		case mcp.UnknownTool as e:
+			return mcp.ToolError{Message: "no tool is named " + e.Name}
+		}
+		let (_, back) = boardmcp.Arguments(r)
+		back
+	}}
+}
+
+// echoed is the text the tool name of the board's echo server answers to
+// arguments carried through the protocol (Handle, which refuses arguments
+// outside the tool's input schema); "refused: " and why when it refuses or
+// the tool fails.
+func echoed(name string, arguments json.Value) string {
+	let s = mcp.Server{Name: "echo", Version: "1", Tools: []mcp.Tool{echoTool(name)}}
+	let called = mcp.CallThrough(s, name, arguments) catch {
+	case rpc.Transport as e:
+		return "refused: " + e.Reason
+	}
+	if called.IsError || called.Content.Len() != 1 {
+		return "refused: the tool failed"
+	}
+	called.Content[0].Text
+}
+
+// isTaggedOption is whether v is an option.Option's wire form: an object
+// whose "_tag" is "Some" or "None".
+func isTaggedOption(v json.Value) bool {
+	match mcp.Field(v, "_tag") {
+	case option.Some[json.Value] as t:
+		t.Value == (json.Str{Value: "Some"}) || t.Value == (json.Str{Value: "None"})
+	case option.None:
+		false
+	}
+}
+
+// optionKeysOf are the keys of r's option.Option arguments, read from
+// r's own wire form (rpc.Encode), not from any tool's schema: its members
+// that are an Option, and those of its one record parameter.
+func optionKeysOf(r boardapi.Request) []string {
+	let mut keys = []string{}
+	match json.Literal(rpc.Encode(r)) {
+	case json.Object as o:
+		for m in o.Members {
+			if isTaggedOption(m.Value) {
+				keys = keys.Append(m.Key)
+				continue
+			}
+			match m.Value {
+			case json.Object as inner:
+				for f in inner.Members {
+					if isTaggedOption(f.Value) {
+						keys = keys.Append(f.Key)
+					}
+				}
+			case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+			}
+		}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+	}
+	keys
+}
+
+func jsonText(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
+
+// OmittedOptionIsNone: for every MCP tool of the board and each of its
+// option.Option arguments, the call that leaves the argument out, taken through the protocol, is read as
+// the call with it None, over the drawn other arguments: an agent need
+// not write {"_tag":"None"}.
+law OmittedOptionIsNone(r boardapi.Request) {
+	let (name, arguments) = boardmcp.Arguments(r)
+	let mut holds = true
+	for key in optionKeysOf(r) {
+		let without = json.Omit(arguments, key)
+		let want = jsonText(without)
+		holds = holds && echoed(name, without) == want
+	}
+	holds
 }

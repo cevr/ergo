@@ -20,6 +20,36 @@ func mcpCheckImports(opName string, impNames []string) fails GenError {
 	}
 }
 
+// mcpOptionKeys is the Ergo expression of the JSON keys of operation oi's
+// arguments whose type is option.Option (a field of its one record
+// parameter when flat is its key, else a parameter), as a []string; ""
+// when it has none.
+func mcpOptionKeys(tp TypePool, ot OpTable, ft FieldTable, oi int, flat string) string {
+	let mut keys = []string{}
+	let pSt = int(ot.ParamStart[oi])
+	if flat != "" {
+		let rid = ft.TypeID[pSt]
+		let fSt = int(tp.FieldStart[rid])
+		for i in fSt..(fSt + int(tp.FieldLen[rid])) {
+			let (_, ok) = cliOptionOf(tp, ft.TypeID[i])
+			if ok {
+				keys = keys.Append(Lit(ft.WireKey[i]))
+			}
+		}
+	} else {
+		for pi in pSt..(pSt + int(ot.ParamLen[oi])) {
+			let (_, ok) = cliOptionOf(tp, ft.TypeID[pi])
+			if ok {
+				keys = keys.Append(Lit(ft.WireKey[pi]))
+			}
+		}
+	}
+	if keys.Len() == 0 {
+		return ""
+	}
+	"[]string{" + strings.Join(keys, ", ") + "}"
+}
+
 // GenerateMCP emits <pkg>mcp/mcp.ergo over the hub at apiPath.
 func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint32, apiPath string, sc mut GenScratch) GeneratedPkg fails GenError {
 	if apiPath == "" {
@@ -94,9 +124,18 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	}
 	(*b).WriteString("case _:\n\"\"\n}\n}\n\n")
 
+	let mut tOpts = []string{}
+	for ti in 0..tOps.Len() {
+		tOpts = tOpts.Append(mcpOptionKeys(tp, ot, ft, tOps[ti], tFlats[ti]))
+	}
 	(*b).WriteString("// Input is the JSON schema of the tool name's arguments (the hub's\n// Schema; an object schema with no properties for a name that is no\n// tool's).\nfunc Input(name string) json.Value {\nmatch name {\n")
 	for ti in 0..tOps.Len() {
-		(*b).WriteString("case " + Lit(tNames[ti]) + ":\n" + rq + "Schema(" + rq + ot.Name[tOps[ti]] + "Op)\n")
+		let hub = rq + "Schema(" + rq + ot.Name[tOps[ti]] + "Op)"
+		if tOpts[ti] == "" {
+			(*b).WriteString("case " + Lit(tNames[ti]) + ":\n" + hub + "\n")
+		} else {
+			(*b).WriteString("case " + Lit(tNames[ti]) + ":\nmcp.OptionalSchema(" + hub + ", " + tOpts[ti] + ")\n")
+		}
 	}
 	(*b).WriteString("case _:\njson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{}}\")\n}\n}\n\n")
 
@@ -104,10 +143,11 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	for ti in 0..tOps.Len() {
 		let oi = tOps[ti]
 		let flat = tFlats[ti]
+		let args = if tOpts[ti] == "" { "textOf(arguments)" } else { "textOf(mcp.TagOptions(arguments, " + tOpts[ti] + "))" }
 		let payload = if flat != "" {
-			Lit("{"+JsonQuote(flat)+":") + " + textOf(arguments) + \"}\""
+			Lit("{"+JsonQuote(flat)+":") + " + " + args + " + \"}\""
 		} else {
-			"textOf(arguments)"
+			args
 		}
 		(*b).WriteString("case " + Lit(tNames[ti]) + ":\nrpc.Tagged(" + Quote(ot.Name[oi]+"Request") + ", " + payload + ")\n")
 	}
@@ -120,11 +160,13 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 		let v = rq + ot.Name[oi] + "Request"
 		if ot.ParamLen[oi] == uint32(0) {
 			(*b).WriteString("case " + v + ":\n(" + Lit(tNames[ti]) + ", json.Object{Members: []json.Member{}})\n")
-		} else if tFlats[ti] != "" {
-			let p0 = int(ot.ParamStart[oi])
-			(*b).WriteString("case " + v + " as x:\n(" + Lit(tNames[ti]) + ", json.Omit(json.Literal(rpc.Encode(x." + ft.FieldName[p0] + ")), \"_tag\"))\n")
 		} else {
-			(*b).WriteString("case " + v + " as x:\n(" + Lit(tNames[ti]) + ", json.Omit(json.Literal(rpc.Encode(x)), \"_tag\"))\n")
+			let enc = if tFlats[ti] != "" { "rpc.Encode(x." + ft.FieldName[int(ot.ParamStart[oi])] + ")" } else { "rpc.Encode(x)" }
+			let mut written = "json.Omit(json.Literal(" + enc + "), \"_tag\")"
+			if tOpts[ti] != "" {
+				written = "mcp.UntagOptions(" + written + ", " + tOpts[ti] + ")"
+			}
+			(*b).WriteString("case " + v + " as x:\n(" + Lit(tNames[ti]) + ", " + written + ")\n")
 		}
 	}
 	(*b).WriteString("}\n}\n\n")
