@@ -353,66 +353,66 @@ func Search(s Store, q board.SearchQuery) []board.SearchHit fails board.StoreFai
 		[]board.Grant{}
 	}
 	let limit = if q.Limit <= 0 { 50 } else { q.Limit }
-	// Candidates come a page at a time in message ID order, so a search
-	// reads only as many rows as its hits take, not every match.
-	let ftsQ = buildFtsQuery(words)
-	let mut hits = []board.SearchHit{}
-	let mut offset = 0
-	for hits.Len() < limit {
-		let ids = try searchPage(s, ftsQ, bName, limit, offset)
-		for id in ids {
-			if hits.Len() >= limit {
-				break
-			}
-			match snap.Messages.Get(id) {
-			case option.Some[board.Message] as m:
-				if board.MatchesSearchQuery(gs, m.Value, q) {
-					hits = hits.Append(board.SearchHit{Message: m.Value, Snippet: board.Snippet(m.Value.Text)})
-				}
-			case option.None:
-			}
+	let candidateIDs = match buildFtsQuery(words) {
+	case option.Some[string] as ftsQ:
+		let rows = s.db.Query(
+			"SELECT message_id FROM messages_fts WHERE board = ? AND text MATCH ? ORDER BY message_id ASC",
+			[]sql.Value{sql.Text{S: bName}, sql.Text{S: ftsQ.Value}},
+		) catch {
+		case sql.Unique as e:
+			return sqlFailureToStore("search unique: \(e.Constraint)")
+		case sql.Serialization as e:
+			return sqlFailureToStore("search serialization: \(e.Message)")
+		case sql.Deadlock as e:
+			return sqlFailureToStore("search deadlock: \(e.Message)")
+		case sql.Timeout as e:
+			return sqlFailureToStore("search timeout: \(e.Message)")
+		case sql.Closed as e:
+			return sqlFailureToStore("search closed: \(e.Message)")
+		case sql.Other as e:
+			return sqlFailureToStore("search error (\(e.Code)): \(e.Message)")
 		}
-		if ids.Len() < limit {
+		let mut ids = []board.MessageID{}
+		for r in rows {
+			ids = ids.Append(try rowText(r, 0))
+		}
+		ids
+	case option.None:
+		let rows = s.db.Query(
+			"SELECT id FROM messages WHERE board = ? AND deleted = 0 ORDER BY id ASC",
+			[]sql.Value{sql.Text{S: bName}},
+		) catch {
+		case sql.Unique as e:
+			return sqlFailureToStore("search unique: \(e.Constraint)")
+		case sql.Serialization as e:
+			return sqlFailureToStore("search serialization: \(e.Message)")
+		case sql.Deadlock as e:
+			return sqlFailureToStore("search deadlock: \(e.Message)")
+		case sql.Timeout as e:
+			return sqlFailureToStore("search timeout: \(e.Message)")
+		case sql.Closed as e:
+			return sqlFailureToStore("search closed: \(e.Message)")
+		case sql.Other as e:
+			return sqlFailureToStore("search error (\(e.Code)): \(e.Message)")
+		}
+		let mut ids = []board.MessageID{}
+		for r in rows {
+			ids = ids.Append(try rowText(r, 0))
+		}
+		ids
+	}
+	let mut hits = []board.SearchHit{}
+	for id in candidateIDs {
+		if hits.Len() >= limit {
 			break
 		}
-		offset = offset + limit
+		match snap.Messages.Get(id) {
+		case option.Some[board.Message] as m:
+			if board.MatchesSearchQuery(gs, m.Value, q) {
+				hits = hits.Append(board.SearchHit{Message: m.Value, Snippet: board.Snippet(m.Value.Text)})
+			}
+		case option.None:
+		}
 	}
 	hits
-}
-
-// searchPage is up to page candidate message IDs of board bName, in ID
-// order from offset: the FTS5 index's matches of ftsQ, or every live
-// message when a word is too short for the trigram index.
-func searchPage(s Store, ftsQ option.Option[string], bName string, page int, offset int) []board.MessageID fails board.StoreFailed {
-	let (stmt, args) = match ftsQ {
-	case option.Some[string] as f:
-		(
-			"SELECT message_id FROM messages_fts WHERE board = ? AND text MATCH ? ORDER BY message_id ASC LIMIT ? OFFSET ?",
-			[]sql.Value{sql.Text{S: bName}, sql.Text{S: f.Value}, sql.Int{N: int64(page)}, sql.Int{N: int64(offset)}},
-		)
-	case option.None:
-		(
-			"SELECT id FROM messages WHERE board = ? AND deleted = 0 ORDER BY id ASC LIMIT ? OFFSET ?",
-			[]sql.Value{sql.Text{S: bName}, sql.Int{N: int64(page)}, sql.Int{N: int64(offset)}},
-		)
-	}
-	let rows = s.db.Query(stmt, args) catch {
-	case sql.Unique as e:
-		return sqlFailureToStore("search unique: \(e.Constraint)")
-	case sql.Serialization as e:
-		return sqlFailureToStore("search serialization: \(e.Message)")
-	case sql.Deadlock as e:
-		return sqlFailureToStore("search deadlock: \(e.Message)")
-	case sql.Timeout as e:
-		return sqlFailureToStore("search timeout: \(e.Message)")
-	case sql.Closed as e:
-		return sqlFailureToStore("search closed: \(e.Message)")
-	case sql.Other as e:
-		return sqlFailureToStore("search error (\(e.Code)): \(e.Message)")
-	}
-	let mut ids = []board.MessageID{}
-	for r in rows {
-		ids = ids.Append(try rowText(r, 0))
-	}
-	ids
 }

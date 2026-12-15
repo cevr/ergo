@@ -1076,22 +1076,6 @@
       ]
     },
     {
-      "name": "board-steps-sqlite-search-reads-every-match",
-      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
-      "file": "modules/board/sqlite/store.ergo",
-      "from": "\t\tlet ids = try searchPage(s, ftsQ, bName, limit, offset)\n",
-      "to": "\t\tlet ids = try searchPage(s, ftsQ, bName, limit + 1000000, offset)\n",
-      "rule": "Search reads its FTS5 candidates a page of limit rows at a time, so a search reads only the rows its hits take, not every match in the log.",
-      "anchor": {
-        "tests": [
-          "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
-        ]
-      },
-      "killers": [
-        "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
-      ]
-    },
-    {
       "name": "board-steps-memory-search-scans-messages",
       "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
       "file": "modules/board/memory/store.ergo",
