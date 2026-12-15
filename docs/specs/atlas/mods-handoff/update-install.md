@@ -1,0 +1,60 @@
+# Update and install
+
+Each host updates itself to one verified target: a fork commit and a mods commit, built and proven together. The running service and its open TUIs move to the new build without anyone closing a session.
+
+Sources: `mods: README.md` (§The update, §Your daily opencode), `mods: mods/update/PluginPlatform.tla`, the mods git log, and the daily riffs.
+
+## 1. What we built
+
+- **One verified target.** An accepted batch verdict names both heads in one machine line, `Heads: dotfiles=<40-hex> fork=<40-hex>`. Orchestrate publishes them as one annotated tag (`refs/fleet/verified`), forward only (each head must descend from the current target's), pushed with a lease on the tag it read. A batch it does not publish says why, in the root's context and the run log. Prose, short hashes and a checkout's HEAD never count.
+- **The check.** At start, every ten minutes, and when asked, each host fetches the tag and compares it with its installed record. A host already on a proven build of the target does nothing.
+- **Build ahead in a tree.** The update fetches the target's commits without moving the live checkout. It makes the build's plugin tree (a checkout of the target's mods commit beside the build, installed and sealed), then stages the fork build from that tree, recorded `staged`. The live checkout never moves, because the running service and its TUIs hot-reload a plugin whose files change. A moved checkout once ran new plugins on an old fork for the 7 minutes of a build (Nov 19, README). Each process binds its own build's tree for its life. Builds are named `<base>-prime.<fork 8>.<mods 8>.tree`.
+- **The handoff.** Once staged, it runs at once, held only by the Sabbath rest. In order:
+  1. Read the running service's logins.
+  2. Refuse, before any write, what cannot install safely: no tree, or a config listing old plugin entries.
+  3. Record the build, point the launcher at it, and link `current.plugins` to its tree.
+  4. Restart the service.
+  5. Run the health check: every configured plugin loaded, the pool answering, and a login for each provider the configured models use. A provider with a login before the restart and none after fails like a plugin.
+- **Rollback.** A failure or a failed restart rolls back at once to the last good build, which is never overwritten. The run ends proven (exit 0), rolled back (exit 2) or given up (exit 1). A failed target is rejected on that host until another target comes.
+- **What a restart does to work.** Running turns and subagents are cut, and the server resumes them with a note to continue without repeating completed work (up to ten times per turn). Running shell commands do not survive. TUIs reconnect by themselves. Sessions are never closed, reopened or nudged.
+- **Plain-Bun commands** (the `cmd/` CLIs and daily) are declared with their packages and a probe, and run from the installed tree, never from a synced checkout.
+- **The daily run** (`bun run daily`) builds the fork, merges upstream OpenCode, writes each host's config (agents, roles, kernel engine, subagent depth), and restarts. After each daily riff, the root queues one upstream merge as a unit.
+
+## 2. Rules and proofs
+
+- Plugin trees and builds: TLA+ `mods: mods/update/PluginPlatform.tla`; invariant I5 (each process holds exactly its build's plugin list), in `mods: mods/update/model.test.ts` `plugin trees`.
+- Imports a host provides (`effect`, `@opencode/plugin`) and the platform floor: `mods: scripts/runtime-imports.test.ts`; the tree's probes: `tests/cli-tree.test.ts`, `tests/cli-tree-installed.test.ts`.
+- Every TUI plugin is listed in the tree's config: `mods: scripts/daily-configure.test.ts`.
+- The update badge on a real TUI: `mods: tests/update-badge.test.ts`.
+
+## 3. What we measured
+
+- **Upstream drift is large.** The fork merged 4,993 upstream commits on Dec 13 and 162 on Dec 14 (fork log, measured). That is why the verified pair, not "latest", is what installs.
+- **Restarts cost caches.** Each install's restart breaks every warm session's cache. The ledger judges a session's first request after a restart as `restored`, naming the changed segment, so restart cost is measured, not guessed (see cache-efficiency.md). The Dec 15 install went fleet-wide at about 00:08Z, and its fixes showed in the same day's numbers (riff Dec 15).
+- **Build size:** each build is about 200 MB; a proven handoff prunes the builds nothing needs (README).
+
+## 4. What failed, and why
+
+Each of these comes from the README's dated notes (measured at the time):
+- **Plugins loaded twice** (Nov 20): a service started where a tree was made beside a running binary bound both plugin lists, and all 25 tree plugins failed with "Duplicate plugin ID". Rule: never make a tree beside a running binary.
+- **Each new TUI restarted the service** (workbox, Nov 18), because a staged build's client replaced the shared service. Rule: the launcher moves only on the record's writes.
+- **The Queue sidebar dropped out of every TUI** (Nov 20) when a plugin was missing from the tree's TUI list. Rule: the list is derived, never kept by hand.
+- **Retired engines strand sessions.** After Luau's retirement, sessions stored on the Luau agent needed the agent kept defined, so they would still open (`aff31f76`, `9a77116c`). Rule: an install lists every agent an overlay ever defined.
+
+## 5. Still open
+
+- Workers started from the command line do not survive the restart (from the brief; no fix found).
+- Running shells die with the service (Atlas ui.md §4.2 has the same fault).
+
+## 6. For Atlas
+
+Atlas documents: `docs/specs/atlas/spec.md` §3 (cutover and restart) and `docs/specs/atlas/machines.md` M14 (cutover) and M13 (restart).
+
+- **Atlas already has** a better restart: a live server-to-server cutover with handle and file-descriptor transfer, a single owner, safe rollback before commit, and at most one wake across the handover. That removes our two worst faults (cut turns, lost shells).
+- **Adds:**
+  1. *A verified-target record*: one forward-only, leased record naming every component's commit, published only from an accepted verdict. Hosts install only that. Atlas's cutover says how to swap a binary, not which binary is allowed.
+  2. *Build ahead, stage, then hand off*, with the old build kept as the rollback target and a per-host rejected list.
+  3. *A health check after cutover* that includes provider logins (a lost login is a failure; a login that never existed is a report, not a rollback, since a rollback cannot bring one back).
+  4. *Upstream merge as a daily unit*, verified like any other.
+  5. *Retired roles and engines stay readable*: stored sessions keep opening after a retirement (Atlas already does this for planner rows: `RetiredRolesStayReadable`).
+- **Do not copy:** plugin trees, `current.plugins` links, the launcher record and adjacent config. All of them exist because OpenCode loads plugins from files at run time. Atlas is one binary plus modules.
