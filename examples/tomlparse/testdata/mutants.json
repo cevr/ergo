@@ -168,6 +168,17 @@
           "examples/tomlparse/toml:NonUTF8TextIsRefused"
         ]
       }
+    },
+    {
+      "name": "tomlparse-files-a-missing-file-reads-as-empty",
+      "origin": "wf10 W1215S",
+      "file": "examples/tomlparse/files/files.ergo",
+      "from": "\t\treturn app.Unreadable{Path: path, Reason: \"no such file\"}",
+      "to": "\t\treturn \"\"",
+      "rule": "A missing file is unreadable, never empty (law ReadAnswersAWrittenFileAndNamesAMissingOne).",
+      "killers": [
+        "examples/tomlparse/files:law:ReadAnswersAWrittenFileAndNamesAMissingOne"
+      ]
     }
   ]
 }

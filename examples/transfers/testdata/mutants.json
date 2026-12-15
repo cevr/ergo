@@ -240,6 +240,22 @@
       "killers": [
         "examples:transfers"
       ]
+    },
+    {
+      "name": "transfers-registry-wait-completes-strictly-before-now",
+      "origin": "wf10/examples-transfers-registry-wait-law",
+      "file": "examples/transfers/emitted/registry.ergo",
+      "from": "if j.Due <= now && (k < 0 || j.Due < jobs[k].Due) {",
+      "to": "if j.Due < now && (k < 0 || j.Due < jobs[k].Due) {",
+      "rule": "A job due at the time of a wait completes by then, not only strictly before it (law WaitCompletesDueJobsInDeadlineThenStartOrder).",
+      "anchor": {
+        "tests": [
+          "examples:transfers"
+        ]
+      },
+      "killers": [
+        "examples:transfers"
+      ]
     }
   ]
 }

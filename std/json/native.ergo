@@ -3,7 +3,7 @@
 // reads and the utf8 decoder. Each law holds a body equal to its
 // runtime/v1 binding on the Go route.
 
-import go math
+import math
 import strconv
 import utf8
 
