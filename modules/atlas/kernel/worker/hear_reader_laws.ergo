@@ -1,0 +1,126 @@
+// Laws of the reader that turns host lines into frames: a cut is told to the
+// VM as it is read, frames keep the order the host sent them, and the end of
+// the input with no close tells the VM the host is gone.
+
+import core
+import io
+import json
+import queue
+import strconv
+import strings
+import sync
+
+// scriptedStdin is a standard input whose lines are the text it holds, as
+// the host's lines are.
+type scriptedStdin { text string } implements io.Stdin
+
+func ReadAll(s scriptedStdin) string fails io.ReadFailed { s.text }
+
+func Lines(s scriptedStdin) core.Seq[string] {
+	(io.Input{Text: s.text}).Lines()
+}
+
+func IsTerminal(_ scriptedStdin) bool { false }
+
+// cutter wraps a Scripted VM and keeps every cell passed to Interrupt, in
+// order, so a law can see what the reader told the VM.
+type cutter {
+	inner Scripted,
+	cuts  sync.Ref[[]string],
+} implements VM
+
+func newCutter() cutter {
+	cutter{inner: NewScripted(), cuts: sync.NewRef[[]string]([]string{})}
+}
+
+func Open(v cutter, session string, clock int64, seed int64, heapBytes int64) {
+	v.inner.Open(session, clock, seed, heapBytes)
+}
+
+func Start(v cutter, cell string, code string, given Given) Stop {
+	v.inner.Start(cell, code, given)
+}
+
+func Settle(v cutter, n int, ok bool, value json.Value) {
+	v.inner.Settle(n, ok, value)
+}
+
+func SettleHeld(v cutter, n int, handle string, tool string, message string) {
+	v.inner.SettleHeld(n, handle, tool, message)
+}
+
+func Resume(v cutter, cell string) Stop { v.inner.Resume(cell) }
+
+func Cut(v cutter, cell string) []json.Raw { v.inner.Cut(cell) }
+
+func Interrupt(v cutter, cell string) {
+	v.cuts.Update(func(cs []string) []string { cs.Append(cell) })
+	v.inner.Interrupt(cell)
+}
+
+func Snapshot(v cutter, delta bool) Snapshot { v.inner.Snapshot(delta) }
+
+func Restore(v cutter, bindings []Binding) []string { v.inner.Restore(bindings) }
+
+func Close(v cutter) { v.inner.Close() }
+
+// linesOf is the host input that carries frames, one line each.
+func linesOf(frames []HostFrame) string {
+	let mut lines = []string{}
+	for f in frames {
+		lines = lines.Append(HostLine(f))
+	}
+	strings.Join(lines, "\n")
+}
+
+// taken drains q into the frames heard, in the order the queue gives them.
+func taken(q queue.Queue[HostFrame]) []HostFrame {
+	let mut out = []HostFrame{}
+	for f in q.Values() {
+		out = out.Append(f)
+	}
+	out
+}
+
+// HearInterruptsCutsAndUnclosedEOFInOrder: the reader tells the VM of a cut
+// before it queues the cut, answers frames in the order the host sent them
+// (a snapshot before a cut stays before it), a close interrupts nothing, and
+// the end of the input with no close tells the VM the host is gone ("").
+law HearInterruptsCutsAndUnclosedEOFInOrder(n int where 1 <= n && n <= 4) {
+	let cell = "c" + strconv.Itoa(n)
+	let sent = []HostFrame{
+		OpenFrame{Session: "s" + strconv.Itoa(n), Clock: 0, Seed: 1, HeapBytes: 0},
+		SnapshotFrame{Since: 0},
+		CutFrame{Cell: cell, Reason: "r" + strconv.Itoa(n)},
+		CloseFrame,
+	}
+	let q = queue.New[HostFrame](16)
+	let vm = newCutter()
+	with context { io.Stdin: scriptedStdin{text: linesOf(sent)}, VM: vm } {
+		hear(q)
+	}
+	let got = taken(q)
+	let mut ordered = got.Len() == sent.Len()
+	if ordered {
+		for i in 0..sent.Len() {
+			ordered = ordered && HostLine(got[i]) == HostLine(sent[i])
+		}
+	}
+	let cuts = vm.cuts.Get()
+	let cutTold = cuts.Len() == 1 && cuts[0] == cell
+
+	let mut eofSent = []HostFrame{}
+	for i in 0..n {
+		eofSent = eofSent.Append(OpenFrame{Session: "e" + strconv.Itoa(i), Clock: 0, Seed: 1, HeapBytes: 0})
+		eofSent = eofSent.Append(SnapshotFrame{Since: i})
+	}
+	let q2 = queue.New[HostFrame](16)
+	let vm2 = newCutter()
+	with context { io.Stdin: scriptedStdin{text: linesOf(eofSent)}, VM: vm2 } {
+		hear(q2)
+	}
+	let eofCuts = vm2.cuts.Get()
+	let eofTold = eofCuts.Len() >= 1 && eofCuts[eofCuts.Len()-1] == ""
+
+	ordered && cutTold && eofTold
+}
