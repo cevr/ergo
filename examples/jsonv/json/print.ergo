@@ -141,7 +141,7 @@ func compact(w mut writer, v json.Value) {
 			compact(w, m.Value)
 		}
 		put(w, "}")
-	case _:
+	case json.Null, json.Boolean, json.Num, json.Str:
 		scalar(w, v)
 	}
 }
@@ -175,9 +175,31 @@ func pretty(w mut writer, v json.Value, indent string, newline string) {
 			pretty(w, m.Value, indent, inner)
 		}
 		put(w, newline+"}")
-	case _:
+	case json.Null, json.Boolean, json.Num, json.Str:
 		scalar(w, v)
 	}
+}
+
+// PrettyEmptyContainersAndScalarsEqualCompact: an empty array or object
+// and a scalar print on one line, the same compact and indented, and an
+// indented non-empty object parses back to it.
+law PrettyEmptyContainersAndScalarsEqualCompact(s string, b bool) {
+	let emptyArray = json.Array{Items: []json.Value{}}
+	let emptyObject = json.Object{Members: []json.Member{}}
+	let values = []json.Value{
+		json.Null,
+		json.Boolean{Value: b},
+		json.Str{Value: s},
+		emptyArray,
+		emptyObject,
+	}
+	let mut ok = Compact(emptyArray) == "[]" && Compact(emptyObject) == "{}"
+	for v in values {
+		let text = Indent(v, "  ")
+		ok = ok && text == Compact(v) && !strings.Contains(text, "\n")
+	}
+	let obj = json.Object{Members: []json.Member{json.Member{Key: "k", Value: json.Null}}}
+	ok && (try Parse(Indent(obj, "  ")) == obj)
 }
 
 func scalar(w mut writer, v json.Value) {
@@ -219,27 +241,33 @@ func quote(w mut writer, raw string) {
 
 // escapeOf is the escape of the byte c, or "" when c is written as it is.
 func escapeOf(c byte) string {
-	match c {
-	case '"':
-		"\\\""
-	case '\\':
-		"\\\\"
-	case '\b':
-		"\\b"
-	case '\f':
-		"\\f"
-	case '\n':
-		"\\n"
-	case '\r':
-		"\\r"
-	case '\t':
-		"\\t"
-	case _:
+	if c < 0x80 {
+		if c == '"' {
+			return "\\\""
+		}
+		if c == '\\' {
+			return "\\\\"
+		}
+		if c == '\b' {
+			return "\\b"
+		}
+		if c == '\f' {
+			return "\\f"
+		}
+		if c == '\n' {
+			return "\\n"
+		}
+		if c == '\r' {
+			return "\\r"
+		}
+		if c == '\t' {
+			return "\\t"
+		}
 		if c < 0x20 || c == 0x7f {
 			return "\\u00" + strings.PadLeft(strconv.FormatInt(int64(c), 16), 2, '0')
 		}
-		""
 	}
+	""
 }
 
 // Spelling is n's text as the document wrote it (2.50 stays 2.50): std
