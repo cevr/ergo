@@ -475,13 +475,8 @@
       "from": "let mut args = []string{\"push\", \"--atomic\", \"--porcelain\", try other(root, parent)}",
       "to": "let mut args = []string{\"push\", \"--atomic\", \"--porcelain\", \"origin\"}",
       "rule": "ready hands to the parent, never to origin (the plan's mutant): the ready case, whose origin is another repository.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/git:law:GitStartAtHeadGuardAndPushTargetLaws"
       ]
     },
     {
@@ -551,13 +546,8 @@
       "from": "\t\tlet _ = try writes(v, root, []string{\"config\", \"remote.\\(name).pushurl\", Guard})\n",
       "to": "\t\tlet _ = name\n",
       "rule": "new stops pushes to every remote as lane-rift.sh does: the new-from case prints the push URL.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/git:law:GitStartAtHeadGuardAndPushTargetLaws"
       ]
     },
     {
@@ -920,13 +910,8 @@
       "from": "\tif try Head(v, root) == commit {",
       "to": "\tif false {",
       "rule": "At the source's HEAD the branch is two ref writes and the index is not rewritten: the new-carries case (same-index).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/git:law:GitStartAtHeadGuardAndPushTargetLaws"
       ]
     },
     {
