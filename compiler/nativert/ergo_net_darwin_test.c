@@ -87,7 +87,13 @@ static int64_t dial(uint16_t port) {
     CHECK(cloexec(c.fd) && nosigpipe(c.fd));
     uint8_t sa[16];
     loopback(sa, port);
-    CHECK(ergo_net_connect(c.fd, sa, 16) == 0);
+    int64_t e = ergo_net_connect(c.fd, sa, 16);
+    CHECK(e == 0);
+    if (e != 0) {
+        /* No peer to accept: the caller's accept would block for ever. */
+        ergo_net_close(c.fd);
+        return -1;
+    }
     CHECK((fcntl((int)c.fd, F_GETFL) & O_NONBLOCK) == 0);
     return c.fd;
 }
@@ -109,6 +115,9 @@ static void tcp_off_fiber(void) {
     uint16_t port;
     int64_t l = listener(&port);
     int64_t c = dial(port);
+    if (c < 0) {
+        return;
+    }
     ErgoNetFD a = ergo_net_accept(l);
     CHECK(a.err == 0 && cloexec(a.fd) && nosigpipe(a.fd));
     ErgoNetText local = ergo_net_sockname(c);
@@ -146,12 +155,15 @@ static int64_t fds_of(ErgoStr s, int i) {
     return v;
 }
 
+static const char *self_path;
+
 static void unix_off_fiber(void) {
     int sv[2];
     unix_pair(sv);
     int p[2];
     CHECK(pipe(p) == 0);
-    const char *self = __FILE__;
+    /* The test's own binary: a regular file wherever it runs from. */
+    const char *self = self_path;
     ErgoNetOpen f = ergo_net_open_file((const uint8_t *)self, (int64_t)strlen(self));
     CHECK(f.err == 0 && f.fd >= 0 && f.regular == 1 && cloexec(f.fd));
     ErgoNetOpen dir = ergo_net_open_file((const uint8_t *)".", 1);
@@ -163,6 +175,10 @@ static void unix_off_fiber(void) {
     memcpy(fds + 4, &b, 4);
     ErgoNetFD s = ergo_net_send_fds(sv[0], (const uint8_t *)"fds", 3, fds, 8);
     CHECK(s.err == 0 && s.fd == 3);
+    if (s.err != 0) {
+        /* No message to wait for: the rest would block for ever. */
+        return;
+    }
     ErgoNetMsg m = ergo_net_recv_fds(sv[1], 64, 4);
     CHECK(m.err == 0 && same(m.data, "fds") && m.fds.len == 8 && (m.flags & MSG_CTRUNC) == 0);
     if (m.fds.len == 8) {
@@ -171,8 +187,8 @@ static void unix_off_fiber(void) {
         CHECK(write(p[1], "pipe", 4) == 4);
         ErgoNetText r = ergo_net_read(pr, 64);
         CHECK(r.err == 0 && same(r.v, "pipe"));
-        r = ergo_net_read(fr, 2);
-        CHECK(r.err == 0 && same(r.v, "/*"));
+        r = ergo_net_read(fr, 4);
+        CHECK(r.err == 0 && r.v.len == 4 && memcmp(r.v.ptr, "\xcf\xfa\xed\xfe", 4) == 0);
         CHECK(ergo_net_close(pr) == 0 && ergo_net_close(fr) == 0);
     }
     /* A received socket is sealed as a made one. */
@@ -180,7 +196,11 @@ static void unix_off_fiber(void) {
     unix_pair(inner);
     a = inner[0];
     memcpy(fds, &a, 4);
-    CHECK(ergo_net_send_fds(sv[0], (const uint8_t *)"s", 1, fds, 4).err == 0);
+    s = ergo_net_send_fds(sv[0], (const uint8_t *)"s", 1, fds, 4);
+    CHECK(s.err == 0);
+    if (s.err != 0) {
+        return;
+    }
     m = ergo_net_recv_fds(sv[1], 64, 1);
     CHECK(m.err == 0 && m.fds.len == 4);
     if (m.fds.len == 4) {
@@ -192,7 +212,11 @@ static void unix_off_fiber(void) {
     close(inner[1]);
     /* Three descriptors into the room of one: MSG_CTRUNC. */
     int32_t three[3] = {p[0], p[1], (int32_t)f.fd};
-    CHECK(ergo_net_send_fds(sv[0], (const uint8_t *)"t", 1, (const uint8_t *)three, 12).err == 0);
+    s = ergo_net_send_fds(sv[0], (const uint8_t *)"t", 1, (const uint8_t *)three, 12);
+    CHECK(s.err == 0);
+    if (s.err != 0) {
+        return;
+    }
     m = ergo_net_recv_fds(sv[1], 64, 1);
     CHECK(m.err == 0 && (m.flags & MSG_CTRUNC) != 0);
     for (int64_t i = 0; i < m.fds.len / 4; i++) {
@@ -261,6 +285,12 @@ static void fiber_main(void *arg) {
     Server s = {listener(&port), false};
     ErgoFiber *srv = ergo_spawn(serve, &s);
     int64_t c = dial(port);
+    if (c < 0) {
+        /* The server's accept is canceled, not left waiting. */
+        ergo_fiber_stop(srv);
+        ergo_join(srv);
+        return;
+    }
     ErgoNetFD w = ergo_net_write(c, (const uint8_t *)"ping", 4);
     CHECK(w.err == 0 && w.fd == 4);
     ErgoNetText r = ergo_net_read(c, 64);
@@ -278,7 +308,12 @@ static void fiber_main(void *arg) {
     CHECK(pipe(p) == 0);
     CHECK(write(p[1], "through", 7) == 7);
     int32_t pr = p[0];
-    CHECK(ergo_net_send_fds(sv[0], (const uint8_t *)"fd", 2, (const uint8_t *)&pr, 4).err == 0);
+    ErgoNetFD s2 = ergo_net_send_fds(sv[0], (const uint8_t *)"fd", 2, (const uint8_t *)&pr, 4);
+    CHECK(s2.err == 0);
+    if (s2.err != 0) {
+        /* The receiver's recv ends at the peer's close, not never. */
+        shutdown(sv[0], SHUT_RDWR);
+    }
     ergo_join(rf);
     CHECK(rv.ok);
     close(p[0]);
@@ -297,7 +332,9 @@ static void on_fiber(void) {
     CHECK(st.io_ops > 0);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argc;
+    self_path = argv[0];
     CHECK(ergo_fiber_current() == NULL);
     tcp_off_fiber();
     unix_off_fiber();
