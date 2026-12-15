@@ -6,6 +6,7 @@ import compiler/nb2/mir
 // native.externs c rows' symbols:
 //   ergo_alarms_host() handle          ergo_timeline_alarms(h) handle
 //   ergo_alarms_now(h) int             ergo_testdir_name(h) string
+// and std/task's Alarm's (below).
 // An AlarmClock's cell keeps which time it names: alarmsHost (no
 // timeline, the host's timers) or the timeline cell it reads (timeline.ergo:
 // the plain cell's N is the timeline's handle, the counted cell's elems[0]
@@ -33,6 +34,9 @@ func tokenExtern(m mut Machine, name string, args []V) V fails Defect {
 			return Defect{Msg: "nb2 interp: \(name) of no TestDirectory cell"}
 		}
 		return V{..unit(), S: m.cells[c].S}
+	}
+	if name == "ergo_task_alarm_arm" || name == "ergo_task_alarm_cancel" {
+		return try taskAlarmExtern(m, name, args)
 	}
 	Defect{Msg: "nb2 interp: no runtime token operation \(name)"}
 }
@@ -104,5 +108,99 @@ func tokenExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		}
 		return allocStr(h, h.cells[id].str)
 	}
+	if name == "ergo_task_alarm_arm" || name == "ergo_task_alarm_cancel" {
+		return try taskAlarmExternRC(h, name, args)
+	}
 	Defect{Msg: "nb2 interp: no runtime token operation \(name)"}
+}
+
+// std/task's Alarm (the t row kind taskalarm, ergo_tokens.c holds it) is
+// what StopAfter armed: one alarm on an AlarmClock that stops a task once
+// d has passed, after every other event of its instant. Nothing moves the
+// time where an alarm could fire on its own, so it fires where it is
+// first read: it came due once the token's now reached its fire reading
+// (on a time.Manual exactly Go's, as Advance fires every alarm due by its
+// end). A fire on an ended task stops nothing; one on a task still
+// running is taskAlarmRunning (no task can be stopped yet). The plain
+// cell's N is its state and its Xs are [alarms, task, fire, unit]; the
+// counted cell's elems are its dup'd AlarmClock and task references and
+// its capTys [state, fire]. Under reference counting a task's body runs
+// to its end where it is started, so its task has always ended.
+//   ergo_task_alarm_arm(alarms, task, d) handle
+//   ergo_task_alarm_cancel(h) bool: true iff it was still armed
+
+// taskAlarmUnarmed and the states after it are an Alarm cell's state:
+// armed nothing (a d of zero or less), armed, fired, canceled.
+let taskAlarmUnarmed = 0
+
+let taskAlarmArmed = 1
+
+let taskAlarmFired = 2
+
+let taskAlarmCanceled = 3
+
+// taskAlarmRunning is the defect of an alarm that came due while its task
+// had not ended (ergo_tokens.c's text).
+let taskAlarmRunning = "fatal error: nb2: a StopAfter alarm fired on a running task; interim limit until tasks can be stopped"
+
+// rcKindTaskAlarm is an Alarm's cell, its number its own among the cell
+// kinds (timeline.ergo's deadline 17).
+let rcKindTaskAlarm = uint8(18)
+
+func taskAlarmExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_task_alarm_arm" {
+		if args[2].N <= 0 {
+			return newCell(m, mir.TUnit, V{..unit(), N: taskAlarmUnarmed, Xs: []V{unit(), unit(), IntV(0), unit()}})
+		}
+		let now = try alarmsNow(m, args[0])
+		return newCell(m, mir.TUnit, V{..unit(), N: taskAlarmArmed, Xs: []V{args[0], args[1], IntV(now + args[2].N), unit()}})
+	}
+	let c = args[0].N - 1
+	if c < 0 || c >= m.cells.Len() || xsOf(m.cells[c]).Len() != 4 {
+		return Defect{Msg: "nb2 interp: \(name) of no Alarm cell"}
+	}
+	let a = xsOf(m.cells[c])
+	if m.cells[c].N != taskAlarmArmed {
+		return boolV(false)
+	}
+	let now = try alarmsNow(m, a[0])
+	if now-a[2].N < 0 {
+		m.cells[c] = withXs(V{..m.cells[c], N: taskAlarmCanceled}, a)
+		return boolV(true)
+	}
+	m.cells[c] = withXs(V{..m.cells[c], N: taskAlarmFired}, a)
+	let t = a[1].N - 1
+	if t >= 0 && t < m.cells.Len() && m.cells[t].N == taskRunning {
+		return Defect{Msg: taskAlarmRunning}
+	}
+	boolV(false)
+}
+
+func taskAlarmExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if name == "ergo_task_alarm_arm" {
+		if args[2].n <= 0 {
+			let id = allocCell(h, rcCell{kind: rcKindTaskAlarm, str: "", elems: []rv{}, capTys: []int{taskAlarmUnarmed, 0}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+			return rv{..rvZero(), cell: id}
+		}
+		let now = try alarmsNowRC(h, args[0])
+		dupCell(h, args[0].cell, name)
+		dupCell(h, args[1].cell, name)
+		let id = allocCell(h, rcCell{kind: rcKindTaskAlarm, str: "", elems: []rv{args[0], args[1]}, capTys: []int{taskAlarmArmed, now + args[2].n}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindTaskAlarm {
+		return Defect{Msg: "nb2 interp: \(name) of no Alarm cell"}
+	}
+	let a = h.cells[id]
+	if a.capTys[0] != taskAlarmArmed {
+		return rvInt(0)
+	}
+	let now = try alarmsNowRC(h, a.elems[0])
+	if now-a.capTys[1] < 0 {
+		h.cells[id] = rcCell{..a, capTys: []int{taskAlarmCanceled, a.capTys[1]}}
+		return rvInt(1)
+	}
+	h.cells[id] = rcCell{..a, capTys: []int{taskAlarmFired, a.capTys[1]}}
+	rvInt(0)
 }

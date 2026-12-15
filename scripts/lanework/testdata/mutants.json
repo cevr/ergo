@@ -1,5 +1,8 @@
 {
   "about": "scripts/lanework/lanework.sh: a lane hands its branch back to the main checkout whatever push guard work put on its remotes. Each mutant restores one way push failed (2026-11-19) and a test of this package kills it. The lanework-env and lanework-cache rows: every lane shares one Go cache that no clone or snapshot copies (SHARED-GOCACHE, 2026-11-22).",
+  "commands": {
+    "build-ergo-self-test": ["sh", "-c", "cd {root} && sh scripts/build-ergo.sh --self-test"]
+  },
   "mutants": [
     {
       "name": "lanework-push-by-remote",
@@ -143,7 +146,7 @@
       "from": "    set -- \"$@\" -c \"merge.$n.driver=$driver\"\n",
       "to": "    set -- \"$@\"\n",
       "rule": "trial merges with the merge drivers the attributes name, read from the clone or the attributes' driver table and passed by -c, so a clone without them trials as work merges.",
-      "killers": ["scripts/lanework:TestTrialMergesWithTheTableDrivers"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-drivers-write-none",
@@ -152,7 +155,7 @@
       "from": "      git -C \"$dir\" config \"merge.$n.$k\" \"$value\"\n",
       "to": "      :\n",
       "rule": "drivers writes each merge driver the clone's attributes name and its configuration lacks.",
-      "killers": ["scripts/lanework:TestDriversWritesTheMissingDriver"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-drivers-skip-work",
@@ -161,7 +164,16 @@
       "from": "    (cd \"$dir\" && \"$WORK\" doctor -here -fix >/dev/null 2>&1) && printf 'work doctor -here -fix in %s\\n' \"$dir\" || true\n",
       "to": "    :\n",
       "rule": "drivers asks work first (work doctor -here -fix), so work's own table writes the drivers; the header's table fills only what work left. Not run: crunch.",
-      "killers": ["scripts/lanework:TestDriversAsksWorkFirst"]
+      "killers": ["scripts/lanework:TestSelfTests"]
+    },
+    {
+      "name": "build-ergo-overwrites-unchanged-binary",
+      "origin": "SELF-CLI-IS-BUILT-AS-BIN-ERGO-SELF-BY-ONE-SCRIPT-P1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\tif [ ! -f \"$2\" ] || ! cmp -s \"$1\" \"$2\"; then mv -f -- \"$1\" \"$2\"; else rm -f -- \"$1\"; fi\n",
+      "to": "\tmv -f -- \"$1\" \"$2\"\n",
+      "rule": "A staged binary replaces its destination only when the destination is absent or its bytes differ, so an unchanged rebuild preserves the destination's mtime.",
+      "killers": ["command:build-ergo-self-test"]
     }
   ]
 }

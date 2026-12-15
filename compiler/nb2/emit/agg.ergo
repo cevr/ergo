@@ -515,13 +515,24 @@ func ensureBoxEqFn(c mut Ctx, eTy int) uint32 fails NotEmitted {
 	if prev >= 0 {
 		return uint32(prev)
 	}
+	match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try ensureBoxEqFnIn(c, &a, eTy, name)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try ensureBoxEqFnIn(c, &a, eTy, name)
+	}
+}
+
+// ensureBoxEqFnIn is ensureBoxEqFn's code, emitted through a (the assembler of c.arch).
+func ensureBoxEqFnIn[E objfmt.Emitter](c mut Ctx, a mut E, eTy int, name string) uint32 fails NotEmitted {
 	let et = c.P.Types.Types[eTy]
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	tdRemember(c, name, sym)
-	let mut a = objfmt.NewAmd64Asm()
 	let retTrue = a.Label()
 	let done = a.Label()
-	stackGuard(c, &a, 16+16+helperArea)
+	stackGuard(c, a, 16+16+helperArea)
 	a.Enter(uint32(16))
 	a.Compare(c.regs.args[0], c.regs.args[1])
 	a.JumpIf(objfmt.CondEq, retTrue)
@@ -547,7 +558,7 @@ func ensureBoxEqFn(c mut Ctx, eTy int) uint32 fails NotEmitted {
 	a.MoveImm(c.regs.rets[0], uint64(1))
 	a.Place(done)
 	a.Leave(uint32(16))
-	try place(c, &a, sym)
+	try place(c, a, sym)
 	sym
 }
 
@@ -621,6 +632,18 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 	if prev >= 0 {
 		return uint32(prev)
 	}
+	match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try ensureEqFnIn(c, &a, ty, name)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try ensureEqFnIn(c, &a, ty, name)
+	}
+}
+
+// ensureEqFnIn is ensureEqFn's code, emitted through a (the assembler of c.arch).
+func ensureEqFnIn[E objfmt.Emitter](c mut Ctx, a mut E, ty int, name string) uint32 fails NotEmitted {
 	let lt = c.P.Types.Types[ty]
 	let k = lt.Kind
 	if k != mir.KUnit && k != mir.KBool && k != mir.KInt && k != mir.KUint && k != mir.KFloat && k != mir.KString && k != mir.KSlice && k != mir.KRecord && k != mir.KTuple && k != mir.KUnion && k != mir.KMap {
@@ -628,14 +651,13 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 	}
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	tdRemember(c, name, sym)
-	let mut a = objfmt.NewAmd64Asm()
 	let fp = c.regs.frame
 	let t0 = scratch(*c, 0)
 	let t1 = scratch(*c, 1)
 	let retTrue = a.Label()
 	let retFalse = a.Label()
 	let done = a.Label()
-	stackGuard(c, &a, 16+32+helperArea)
+	stackGuard(c, a, 16+32+helperArea)
 	a.Enter(uint32(32))
 	if k == mir.KUnit {
 		a.Jump(retTrue)
@@ -737,12 +759,12 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 			}
 		}
 	} else if k == mir.KMap {
-		try emitMapEqBody(c, &a, lt.Value, retTrue, retFalse)
+		try emitMapEqBody(c, a, lt.Value, retTrue, retFalse)
 	} else if k == mir.KRecord || k == mir.KTuple {
 		a.Store(c.regs.args[0], fp, -8, 8)
 		a.Store(c.regs.args[1], fp, -16, 8)
 		for j, f in lt.Fields {
-			try emitPtrEqField(c, &a, f.T, f.Off, mir.Boxed(c.P.Types, ty, j), retFalse)
+			try emitPtrEqField(c, a, f.T, f.Off, mir.Boxed(c.P.Types, ty, j), retFalse)
 		}
 		a.Jump(retTrue)
 	} else if k == mir.KUnion {
@@ -758,7 +780,7 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 			a.Load(t0, t0, 0, 1, false)
 			a.CompareImm(t0, vi)
 			a.JumpIf(objfmt.CondNe, nextV)
-			try emitPtrEqField(c, &a, vTy, lt.PayloadOff, mir.VariantBoxed(c.P.Types, ty, vi), retFalse)
+			try emitPtrEqField(c, a, vTy, lt.PayloadOff, mir.VariantBoxed(c.P.Types, ty, vi), retFalse)
 			a.Jump(retTrue)
 			a.Place(nextV)
 		}
@@ -771,7 +793,7 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 	a.MoveImm(c.regs.rets[0], uint64(0))
 	a.Place(done)
 	a.Leave(uint32(32))
-	try place(c, &a, sym)
+	try place(c, a, sym)
 	sym
 }
 
@@ -782,7 +804,7 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 // descriptor) with a value vTy's helper calls equal. The frame holds the
 // two maps (-8, -16), the cursor (-24) and the second's value (-32) across
 // the calls; every routine called borrows, so nothing is counted.
-func emitMapEqBody(c mut Ctx, a mut objfmt.Amd64Asm, vTy int, retTrue uint32, retFalse uint32) fails NotEmitted {
+func emitMapEqBody[E objfmt.Emitter](c mut Ctx, a mut E, vTy int, retTrue uint32, retFalse uint32) fails NotEmitted {
 	let valEq = try ensureEqFn(c, vTy)
 	let fp = c.regs.frame
 	let t0 = scratch(*c, 0)

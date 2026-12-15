@@ -1,0 +1,17 @@
+{
+  "about": "jobs' mutant ledger: each row is killed by the law that pins it in examples/jobs/jobs.",
+  "mutants": [
+    {
+      "name": "jobs-apply-steps-before-settle",
+      "origin": "EXAMPLES-JOBS-EXHAUSTIVE-DECISION-APPLY-LAW",
+      "file": "examples/jobs/jobs/job.ergo",
+      "decl": "Apply",
+      "from": "\tlet settled = Settle(j, now)",
+      "to": "\tlet settled = j",
+      "rule": "Apply settles j to now before stepping sig: a Running job past its RunFor deadline settles to Done and refuses every signal with Conflict naming done, exactly as Apply(Settle(j, now), sig, now) does (law ApplySettlesTimerAndRefusesEndedStates).",
+      "killers": [
+        "examples/jobs/jobs:law:ApplySettlesTimerAndRefusesEndedStates"
+      ]
+    }
+  ]
+}

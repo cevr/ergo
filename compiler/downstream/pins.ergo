@@ -1,0 +1,392 @@
+import option
+import rand
+import strconv
+import strings
+
+// pinsFile is the downstream check's pin table, from the repository root
+// (docs/tooling.md, Downstream check).
+let pinsFile = "downstream/pins"
+
+// PinError reports a malformed pin table or an unknown selected pin.
+type PinError {
+	Message string,
+}
+
+// Pin is one line of downstream/pins: a repository ergo must not break,
+// at one commit.
+type Pin {
+	Name   string,
+	URL    string,
+	Commit string,
+}
+
+// validPinName reports whether name is a pin name: lower-case letters,
+// digits, '.', '_' and '-', starting with a letter or digit
+// (pins.go:27).
+func validPinName(name string) bool {
+	if name.Len() == 0 {
+		return false
+	}
+	let first = name[0]
+	if !((first >= 'a' && first <= 'z') || (first >= '0' && first <= '9')) {
+		return false
+	}
+	let mut i = 1
+	for i < name.Len() {
+		let c = name[i]
+		let ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+		if !ok {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+// validCommit reports whether commit is a full lowercase commit hash: a
+// pin is a commit, never a branch or a tag (pins.go:24).
+func validCommit(commit string) bool {
+	if commit.Len() != 40 {
+		return false
+	}
+	let mut i = 0
+	for i < 40 {
+		let c = commit[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+// ParsePins reads downstream/pins: one NAME URL COMMIT line per
+// repository; a blank line and a line starting with # are ignored
+// (pins.go:37-63).
+func ParsePins(text string) []Pin fails PinError {
+	let mut pins = []Pin{}
+	let mut seen = Map[string, bool]{}
+	for i, line in strings.Split(text, "\n") {
+		let trimmed = strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		let fields = strings.Fields(trimmed)
+		if fields.Len() != 3 {
+			return PinError{Message: "\(pinsFile):\(i + 1): want NAME URL COMMIT, got \(strconv.Quote(trimmed))"}
+		}
+		let p = Pin{Name: fields[0], URL: fields[1], Commit: fields[2]}
+		let already = match seen.Get(p.Name) {
+		case option.Some:
+			true
+		case option.None:
+			false
+		}
+		if !validPinName(p.Name) {
+			return PinError{Message: "\(pinsFile):\(i + 1): \(strconv.Quote(p.Name)) is not a pin name (lower-case letters, digits, '.', '_' and '-')"}
+		} else if already {
+			return PinError{Message: "\(pinsFile):\(i + 1): \(p.Name) is pinned twice"}
+		} else if !validCommit(p.Commit) {
+			return PinError{Message: "\(pinsFile):\(i + 1): \(strconv.Quote(p.Commit)) is not a full commit hash; a pin is a commit, never a branch or a tag"}
+		}
+		seen[p.Name] = true
+		pins = pins.Append(p)
+	}
+	pins
+}
+
+// MovedPathCount counts the moved-path lines of downstream/moved: blank
+// lines and lines starting with # are ignored (pins.go:81-87).
+func MovedPathCount(text string) int {
+	let mut n = 0
+	for _, line in strings.Split(text, "\n") {
+		let trimmed = strings.TrimSpace(line)
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// SelectPins returns the pins names selects, in the file's order; no name
+// selects every pin. An unknown name is an error (pins.go:92-113).
+func SelectPins(pins []Pin, names []string) []Pin fails PinError {
+	if names.Len() == 0 {
+		return pins
+	}
+	let mut want = Map[string, bool]{}
+	for n in names {
+		want[n] = true
+	}
+	let mut out = []Pin{}
+	for p in pins {
+		match want.Get(p.Name) {
+		case option.Some:
+			out = out.Append(p)
+			want = want.Delete(p.Name)
+		case option.None:
+		}
+	}
+	for n in names {
+		match want.Get(n) {
+		case option.Some:
+			return PinError{Message: "no pin named \(n) in \(pinsFile)"}
+		case option.None:
+		}
+	}
+	out
+}
+
+func pinsFormat(pins []Pin) string {
+	let mut parts = []string{}
+	for p in pins {
+		parts = parts.Append(p.Name + " " + p.URL + " " + p.Commit)
+	}
+	strings.Join(parts, "|")
+}
+
+func parsePinsOutcome(text string) string {
+	let pins = ParsePins(text) catch {
+	case PinError as e:
+		return "err: " + e.Message
+	}
+	"ok: " + pinsFormat(pins)
+}
+
+func parseValidPins(text string) []Pin {
+	let pins = ParsePins(text) catch {
+	case PinError:
+		return []Pin{}
+	}
+	pins
+}
+
+func selectPinsOutcome(pins []Pin, names []string) string {
+	let out = SelectPins(pins, names) catch {
+	case PinError as e:
+		return "err: " + e.Message
+	}
+	"ok: " + pinsFormat(out)
+}
+
+// referenceSelect is Go's selectPins (pins.go:92-113) over the same
+// inputs, the model SelectPins is compared against.
+func referenceSelect(pins []Pin, names []string) string {
+	if names.Len() == 0 {
+		return "ok: " + pinsFormat(pins)
+	}
+	let mut want = Map[string, bool]{}
+	for n in names {
+		want[n] = true
+	}
+	let mut out = []Pin{}
+	for p in pins {
+		match want.Get(p.Name) {
+		case option.Some:
+			out = out.Append(p)
+			want = want.Delete(p.Name)
+		case option.None:
+		}
+	}
+	for n in names {
+		match want.Get(n) {
+		case option.Some:
+			return "err: no pin named " + n + " in " + pinsFile
+		case option.None:
+		}
+	}
+	"ok: " + pinsFormat(out)
+}
+
+func drawCommit(m mut rand.SplitMix64) string {
+	let digits = "0123456789abcdef"
+	let mut b = strings.NewBuilder()
+	for _ in 0..40 {
+		b.WriteByte(digits[m.IntN(16)])
+	}
+	b.String()
+}
+
+func drawPinName(m mut rand.SplitMix64, idx int) string {
+	let style = m.IntN(3)
+	if style == 0 {
+		return "p\(idx)"
+	} else if style == 1 {
+		return "\(idx)-pin_x.y"
+	}
+	"z_\(idx).9"
+}
+
+// pinsLawSummary is one drawn check of ParsePins, MovedPathCount and
+// SelectPins against pins.go:13-114: every case covers branch/tag and
+// uppercase/39-char hashes, duplicate names, malformed lines, comments
+// and blank lines, moved-path counting, and selection in file order.
+func pinsLawSummary(seed uint64) string {
+	let hashA = "0123456789abcdef0123456789abcdef01234567"
+	let hashB = "abcdef0123456789abcdef0123456789abcdef01"
+
+	if parsePinsOutcome("") != "ok: " {
+		return "empty pins table did not parse empty"
+	}
+	let validText = "# comment\n\n  \ta https://e/a\t \(hashA) \r\n  # another\nb.1_x-y_2 https://e/b \(hashB)\n"
+	let validWant = "ok: a https://e/a \(hashA)|b.1_x-y_2 https://e/b \(hashB)"
+	if parsePinsOutcome(validText) != validWant {
+		return "valid pins parse: got " + parsePinsOutcome(validText)
+	}
+	for good in []string{"a", "0", "a.b_c-9", "z9._-"} {
+		let got = parsePinsOutcome(good + " https://e/x \(hashA)\n")
+		if got != "ok: "+good+" https://e/x \(hashA)" {
+			return "valid pin name " + good + ": got " + got
+		}
+	}
+
+	let badFields = parsePinsOutcome("# c\n\na b\n")
+	let wantBadFields = "err: " + pinsFile + ":3: want NAME URL COMMIT, got \"a b\""
+	if badFields != wantBadFields {
+		return "field count: got " + badFields
+	}
+	let badFields4 = parsePinsOutcome("a b c d\n")
+	if badFields4 != "err: "+pinsFile+":1: want NAME URL COMMIT, got \"a b c d\"" {
+		return "four fields: got " + badFields4
+	}
+
+	for bad in []string{"Bad", "-a", ".a", "_a", "a/b", "aA"} {
+		let got = parsePinsOutcome(bad + " https://e/a \(hashA)\n")
+		let want = "err: " + pinsFile + ":1: " + strconv.Quote(bad) + " is not a pin name (lower-case letters, digits, '.', '_' and '-')"
+		if got != want {
+			return "bad pin name " + bad + ": got " + got
+		}
+	}
+
+	let dup = parsePinsOutcome("a https://e/a \(hashA)\na https://e/b \(hashB)\n")
+	if dup != "err: "+pinsFile+":2: a is pinned twice" {
+		return "duplicate pin: got " + dup
+	}
+	let dupLine4 = parsePinsOutcome("# c\na https://e/a \(hashA)\n \na https://e/b \(hashB)\n")
+	if dupLine4 != "err: "+pinsFile+":4: a is pinned twice" {
+		return "duplicate pin line: got " + dupLine4
+	}
+
+	let badCommits = []string{"main", "refs/heads/main", "v1.2.3", strings.ToUpper(hashA), hashA[0:39], hashA + "0", "g" + hashA[1:40]}
+	for bad in badCommits {
+		let got = parsePinsOutcome("a https://e/a " + bad + "\n")
+		let want = "err: " + pinsFile + ":1: " + strconv.Quote(bad) + " is not a full commit hash; a pin is a commit, never a branch or a tag"
+		if got != want {
+			return "bad commit " + bad + ": got " + got
+		}
+	}
+
+	if MovedPathCount("") != 0 {
+		return "empty moved file counted paths"
+	}
+	if MovedPathCount("# comment\n\n  \t\n") != 0 {
+		return "comments and blanks counted paths"
+	}
+	if MovedPathCount("#c\npath/a\n  path/b  \n\t# comment\n#\npath/c\r\na # b\n") != 4 {
+		return "moved path count: got \(MovedPathCount("#c\npath/a\n  path/b  \n\t# comment\n#\npath/c\r\na # b\n"))"
+	}
+
+	let table = "a https://e/a \(hashA)\n# c\nb https://e/b \(hashB)\nc https://e/c \(hashA)\n"
+	let pins = parseValidPins(table)
+	if pins.Len() != 3 {
+		return "select table did not parse three pins"
+	}
+	let allWant = "ok: a https://e/a \(hashA)|b https://e/b \(hashB)|c https://e/c \(hashA)"
+	if selectPinsOutcome(pins, []string{}) != allWant {
+		return "select all pins: got " + selectPinsOutcome(pins, []string{})
+	}
+	if selectPinsOutcome(pins, []string{"c", "a"}) != "ok: a https://e/a \(hashA)|c https://e/c \(hashA)" {
+		return "select in file order: got " + selectPinsOutcome(pins, []string{"c", "a"})
+	}
+	if selectPinsOutcome(pins, []string{"b", "b", "a"}) != "ok: a https://e/a \(hashA)|b https://e/b \(hashB)" {
+		return "select repeated name: got " + selectPinsOutcome(pins, []string{"b", "b", "a"})
+	}
+	if selectPinsOutcome(pins, []string{"yyy", "xxx"}) != "err: no pin named yyy in "+pinsFile {
+		return "unknown pin order: got " + selectPinsOutcome(pins, []string{"yyy", "xxx"})
+	}
+	if selectPinsOutcome(pins, []string{"a", "zzz"}) != "err: no pin named zzz in "+pinsFile {
+		return "unknown pin with known: got " + selectPinsOutcome(pins, []string{"a", "zzz"})
+	}
+	if selectPinsOutcome([]Pin{}, []string{}) != "ok: " {
+		return "select no pins no names: got " + selectPinsOutcome([]Pin{}, []string{})
+	}
+	if selectPinsOutcome([]Pin{}, []string{"nope"}) != "err: no pin named nope in "+pinsFile {
+		return "select no pins with name: got " + selectPinsOutcome([]Pin{}, []string{"nope"})
+	}
+
+	// Seeded draws: a valid pin table with comments and blanks, selection
+	// over it against the reference model, and a moved file against a
+	// reference count.
+	let mut m = rand.SplitMix(seed)
+	let count = m.IntN(6)
+	let mut text = ""
+	if m.IntN(2) == 0 {
+		text = text + "# generated pins\n"
+	}
+	let mut expected = []Pin{}
+	for i in 0..count {
+		if m.IntN(3) == 0 {
+			text = text + "\n"
+		}
+		if m.IntN(4) == 0 {
+			text = text + "  # note \(i)\n"
+		}
+		let name = drawPinName(&m, i)
+		let url = "https://example.com/\(name)"
+		let commit = drawCommit(&m)
+		let pad = if m.IntN(2) == 0 { " " } else { "\t" }
+		text = text + pad + name + " " + url + "\t" + commit + " \n"
+		expected = expected.Append(Pin{Name: name, URL: url, Commit: commit})
+	}
+	let parsedWant = "ok: " + pinsFormat(expected)
+	if parsePinsOutcome(text) != parsedWant {
+		return "seeded pins parse: got " + parsePinsOutcome(text) + " want " + parsedWant
+	}
+	let mut names = []string{}
+	let pick = m.IntN(count + 1)
+	for j in 0..pick {
+		if count > 0 && m.IntN(5) != 0 {
+			names = names.Append(expected[m.IntN(count)].Name)
+		} else {
+			names = names.Append("missing-\(j)")
+		}
+	}
+	let wantSelect = referenceSelect(expected, names)
+	if selectPinsOutcome(expected, names) != wantSelect {
+		return "seeded select: got " + selectPinsOutcome(expected, names) + " want " + wantSelect
+	}
+
+	let movedLines = m.IntN(9)
+	let mut movedText = ""
+	let mut movedWant = 0
+	for j in 0..movedLines {
+		let kind = m.IntN(6)
+		if kind == 0 {
+			movedText = movedText + "\n"
+		} else if kind == 1 {
+			movedText = movedText + " \t \n"
+		} else if kind == 2 {
+			movedText = movedText + "# comment \(j)\n"
+		} else if kind == 3 {
+			movedText = movedText + "  # indented comment\n"
+		} else {
+			movedText = movedText + "dir/file-\(j) \(kind)\n"
+			movedWant = movedWant + 1
+		}
+	}
+	if MovedPathCount(movedText) != movedWant {
+		return "seeded moved count: got \(MovedPathCount(movedText)) want \(movedWant)"
+	}
+
+	"ok"
+}
+
+// DownstreamPinsLaw: ParsePins, MovedPathCount and SelectPins agree with
+// scripts/downstream/pins.go over valid and invalid pin tables, moved
+// files and selection subsets; a branch or tag commit is refused, a
+// duplicate pin name is refused, and selection follows file order.
+law DownstreamPinsLaw(seed uint64) {
+	let summary = pinsLawSummary(seed)
+	assert summary == "ok"
+	true
+}

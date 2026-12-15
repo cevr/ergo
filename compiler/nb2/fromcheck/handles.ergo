@@ -36,7 +36,7 @@ import strings
 // No std name appears here: the residue rule Nb2NamesNoStdType holds it.
 
 // handleKinds are the runtime kinds a t row may give a handle.
-let handleKinds = []string{"cell", "secret", "queue", "openqueue", "taskset", "timeline", "mapped", "alarms", "testdir", "root", "deadline", "running"}
+let handleKinds = []string{"cell", "secret", "queue", "openqueue", "taskset", "timeline", "mapped", "alarms", "testdir", "root", "deadline", "running", "scriptop", "taskalarm"}
 
 // handleDecl is where a handle type is declared: its package, its name
 // there, its extern Go target, and (for an Ergo-bodied extern type) the
@@ -66,6 +66,15 @@ func handleTypeOf(pb mut Pb, at int, name string, args []int) option.Option[int]
 		return option.None
 	}
 	if slices.Contains(handleKinds, row.Kind) {
+		if row.Kind == "scriptop" {
+			if args.Len() != 2 {
+				return option.None
+			}
+			let hn = row.Kind + ":" + target
+			pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target, ergoAt: -1, ergoName: ""})
+			let ty = mir.Intern(&pb.tab, mir.Type{Kind: mir.KHandle, Name: hn, Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: args[0], Value: args[1], Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: hn + argKey(pb, args)})
+			return option.Some{ty}
+		}
 		if args.Len() > 1 {
 			return option.None
 		}
@@ -223,11 +232,18 @@ func handleRowed(pb mut Pb, rt int, op string) bool {
 	}
 }
 
-// spelled is the mir type of a handle row's spelling s, e the held type:
-// T, int, bool, string or func(T)T.
-func spelled(pb mut Pb, s string, e int) int fails Refused {
-	if s == "T" {
+// spelled is the mir type of a handle row's spelling s, e the held type
+// (and v the second type argument when the handle takes two, else -1):
+// T, A, []T, []A, F, int, bool, string or func(T)T.
+func spelled(pb mut Pb, s string, e int, v int) int fails Refused {
+	if s == "T" || (v >= 0 && s == "A") {
 		return e
+	}
+	if s == "[]T" || (v >= 0 && s == "[]A") {
+		return mir.SliceOf(&pb.tab, e)
+	}
+	if v >= 0 && s == "F" {
+		return v
 	}
 	if s == "func(T)T" {
 		return mir.FuncOf(&pb.tab, []int{e}, e, false)
@@ -240,19 +256,26 @@ func spelled(pb mut Pb, s string, e int) int fails Refused {
 // is the held value (ok), Option of it (Some, None) or unit, failing with
 // each failure it names, a record of the handle type's package; a
 // capitalised result is such a record.
-func rowResult(pb mut Pb, hd handleDecl, row nativert.Row, e int) (int, []int) fails Refused {
+func rowResult(pb mut Pb, hd handleDecl, row nativert.Row, e int, v int) (int, []int) fails Refused {
 	let rs = row.Extern.Results
 	if rs.Len() == 0 {
 		return (mir.TUnit, []int{})
+	}
+	if rs.Len() >= 2 && !strings.HasPrefix(rs[0], "status:") {
+		let mut ts = []int{}
+		for r in rs {
+			ts = ts.Append(try spelled(pb, r, e, v))
+		}
+		return (mir.TupleOf(&pb.tab, ts), []int{})
 	}
 	if !strings.HasPrefix(rs[0], "status:") {
 		// A capitalised spelling other than T is a record of the handle
 		// type's package (Timeline.Read's Reading).
 		let r0 = rs[0]
-		if r0 != "T" && r0.Len() > 0 && r0[0] >= 'A' && r0[0] <= 'Z' {
+		if r0 != "T" && !(v >= 0 && (r0 == "A" || r0 == "F")) && r0.Len() > 0 && r0[0] >= 'A' && r0[0] <= 'Z' {
 			return (try failureRecord(pb, hd.at, r0), []int{})
 		}
-		return (try spelled(pb, r0, e), []int{})
+		return (try spelled(pb, r0, e, v), []int{})
 	}
 	let means = strings.Split(rs[0][7:rs[0].Len()], "/")
 	let mut failset = []int{}
@@ -287,6 +310,7 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 	let tr = (try parsedOf(pb, fb)).Tree
 	let ht = pb.tab.Types[rt]
 	let e = ht.Elem
+	let f = ht.Value
 	// A task set and a task are the generics worker's handles (tasks.ergo).
 	if strings.HasPrefix(ht.Name, "taskset:") || ht.Name == "prelude.Task" {
 		return try taskMethod(pb, fb, n, ce, try exprTo(pb, fb, se.X, rt), rt, name)
@@ -327,13 +351,13 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 			if next >= nargs {
 				return refuse("handle: \(hd.target).\(name)'s row names more arguments than it takes")
 			}
-			taken = try exprTo(pb, fb, syntax.Item(tr, ce.Args, next), try spelled(pb, p, e))
+			taken = try exprTo(pb, fb, syntax.Item(tr, ce.Args, next), try spelled(pb, p, e, f))
 			xs = xs.Append(taken)
 			next = next + 1
 		}
 	}
 	let rs = row.Extern.Results
-	let (result, failset) = if rs.Len() == 1 && rs[0] == "h" { (try handleResult(pb, fb, n, hd, name), []int{}) } else { try rowResult(pb, hd, row, e) }
+	let (result, failset) = if rs.Len() == 1 && rs[0] == "h" { (try handleResult(pb, fb, n, hd, name), []int{}) } else { try rowResult(pb, hd, row, e, f) }
 	if rs.Len() == 0 || !strings.HasPrefix(rs[0], "status:") {
 		let d = newLocal(fb, if rs.Len() == 0 { mir.TUnit } else { result })
 		emit(fb, mir.Ins{..ins(mir.OExt, if rs.Len() == 0 { -1 } else { d }, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
@@ -495,6 +519,7 @@ func handleResult(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], hd handleDecl, 
 // the declared result or failure (the row's status:S0/S1/… spelling).
 func statusOp(pb mut Pb, pos mir.Pos, row nativert.Row, rt int, nx int, result int, failset []int) int fails Refused {
 	let e = pb.tab.Types[rt].Elem
+	let f = pb.tab.Types[rt].Value
 	let key = "nb2.handle." + row.Extern.Symbol + "[" + pb.tab.Types[rt].Key + "]"
 	match pb.byKey.Get(key) {
 	case option.Some as i:
@@ -513,7 +538,7 @@ func statusOp(pb mut Pb, pos mir.Pos, row nativert.Row, rt int, nx int, result i
 	let mut xs = []int{}
 	let mut muts = []bool{}
 	for p in row.Extern.Params {
-		xs = xs.Append(newLocal(&fb, if p == "h" { rt } else if p == "desc" { mir.TInt } else { try spelled(pb, p, e) }))
+		xs = xs.Append(newLocal(&fb, if p == "h" { rt } else if p == "desc" { mir.TInt } else { try spelled(pb, p, e, f) }))
 		muts = muts.Append(false)
 	}
 	fb.result = result

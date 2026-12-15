@@ -171,18 +171,6 @@ func sendIntoVia(h net.Host, origin string, limits Limits, method string, path s
 	Response{Status: head.Status, Header: responseFields, Body: ""}
 }
 
-// validFieldValue is whether a header value has no byte a request line
-// may not carry: CR, LF or NUL.
-func validFieldValue(value string) bool {
-	for i in 0..value.Len() {
-		let c = value[i]
-		if c == byte('\r') || c == byte('\n') || c == 0 {
-			return false
-		}
-	}
-	true
-}
-
 // dialAddress is authority with http's port when it names none.
 func dialAddress(authority string) string {
 	if authorityHasPort(authority) {
@@ -223,9 +211,10 @@ func requestHeadText(head Head) string {
 // the host's text of a read that failed.
 type sendConnBuf { buf string, done bool, failure string }
 
-// connFill takes the connection's next part into r's buf, false when
-// the connection ended or failed with no byte left.
-func connFill(c net.Conn, r mut sendConnBuf) bool {
+// connFillWithFailure takes the connection's next part into r's buf,
+// false when the connection ended or failed with no byte left; its name
+// tells it from sendnative's connFill, which keeps no failure text.
+func connFillWithFailure(c net.Conn, r mut sendConnBuf) bool {
 	for r.buf == "" && !r.done {
 		let part = c.Read() catch {
 		case net.Failed as f:
@@ -247,7 +236,7 @@ func connFill(c net.Conn, r mut sendConnBuf) bool {
 func nextConnLine(c net.Conn, r mut sendConnBuf) string {
 	let mut line = ""
 	for true {
-		if !connFill(c, r) {
+		if !connFillWithFailure(c, r) {
 			let rest = r.buf
 			r.buf = ""
 			return line + rest
@@ -271,7 +260,7 @@ func connReadUpTo(c net.Conn, r mut sendConnBuf, want int) (string, bool) {
 	if want <= 0 {
 		return ("", true)
 	}
-	if !connFill(c, r) {
+	if !connFillWithFailure(c, r) {
 		return ("", false)
 	}
 	let n = if r.buf.Len() < want { r.buf.Len() } else { want }

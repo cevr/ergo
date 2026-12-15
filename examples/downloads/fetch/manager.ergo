@@ -70,16 +70,17 @@ law AddsRunInOrder(moves []int) {
 // the manager is in s: an add (twice as often as the others), the end of
 // the running file, or a drain.
 func order(m int, i int, s Manager) Order {
-	match pick(m, 4) {
-	case 0:
-		Add{Url: "f\(i)"}
-	case 1:
-		Add{Url: "f\(i)"}
-	case 2:
-		Ended{End: Saved{Url: runningUrl(s), Bytes: i}}
-	case _:
-		Drain
+	let k = pick(m, 4)
+	if k == 0 {
+		return Add{Url: "f\(i)"}
 	}
+	if k == 1 {
+		return Add{Url: "f\(i)"}
+	}
+	if k == 2 {
+		return Ended{End: Saved{Url: runningUrl(s), Bytes: i}}
+	}
+	Drain
 }
 
 // runningUrl is the file s runs, "" when it runs none.
@@ -137,7 +138,7 @@ func foldManager(moves []int) ManagerTrace {
 			}
 		case machines.Stay[Manager] as e:
 			s = e.Next
-		case _:
+		case machines.Emit[Manager, Report], machines.Tell[Manager, Report], machines.Ignore, machines.Reject:
 		}
 	}
 	ManagerTrace{..t, Last: s}

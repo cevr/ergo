@@ -5,7 +5,7 @@
       "name": "cell-provider-plain-thunk-writes-back",
       "origin": "NB2-CELL-PROVIDER-LAW-RUNS-PLAIN-NATIVE r2",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMethodThunk",
+      "decl": "ifaceMethodThunkIn",
       "from": "\tif cell && st.Size > 0 {",
       "to": "\tif c.rcMode && cell && st.Size > 0 {",
       "rule": "A mut receiver's write-back into its cell is what every copy of the interface value sees, and it must not depend on the tier: gated to the counted tier it is lost in the uncounted image, whose copies keep the moved-out value, which only the plain-tier check can see.",
@@ -41,7 +41,7 @@
       "name": "cell-provider-thunk-writes-back",
       "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMethodThunk",
+      "decl": "ifaceMethodThunkIn",
       "from": "if cell && st.Size > 0 {",
       "to": "if false && cell && st.Size > 0 {",
       "rule": "A method thunk of a mut receiver stores the receiver the callee wrote back into the box: without it the cell keeps the moved-out value and the operation's writes are lost.",
@@ -53,7 +53,7 @@
       "name": "cell-provider-thunk-moves-receiver",
       "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMethodThunk",
+      "decl": "ifaceMethodThunkIn",
       "from": "if c.rcMode && st.Desc.Drop && !cell {",
       "to": "if c.rcMode && st.Desc.Drop {",
       "rule": "A mut receiver moves from the box to the callee, which writes it back: a dup of it is a count nothing drops (a leak).",
@@ -305,9 +305,9 @@
       "name": "emit-seq-bounds-oob-len-dropped",
       "origin": "wf10 NB2-EMIT-AGG r2",
       "file": "compiler/nb2/emit/seq.ergo",
-      "decl": "ensureIndexOobSym",
-      "from": "\ta.JumpIf(objfmt.CondGe, nonNeg)\n\temitBufAppendLit(c, &a, fp, -24, \"]\\n\")\n",
-      "to": "\ta.JumpIf(objfmt.CondLt, nonNeg)\n\temitBufAppendLit(c, &a, fp, -24, \"]\\n\")\n",
+      "decl": "ensureIndexOobSymIn",
+      "from": "\ta.JumpIf(objfmt.CondGe, nonNeg)\n\temitBufAppendLit(c, a, fp, -24, \"]\\n\")\n",
+      "to": "\ta.JumpIf(objfmt.CondLt, nonNeg)\n\temitBufAppendLit(c, a, fp, -24, \"]\\n\")\n",
       "rule": "Non-negative out-of-range indices must report [i] with length n, and negative indices must report [i] without length.",
       "killers": [
         "compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"
@@ -789,7 +789,7 @@
       "name": "emit-call-closure-drop-keeps-captures",
       "origin": "wf10 NB2-EMIT-CALL r4",
       "file": "compiler/nb2/emit/call.ergo",
-      "decl": "closureDropSym",
+      "decl": "closureDropSymIn",
       "from": "\ta.Call(rtSym(c, \"ergo_desc_drop\"))\n",
       "to": "",
       "rule": "Dropping a closure's cell drops its captures by the cell's descriptor.",
@@ -861,9 +861,9 @@
       "name": "emit-coerce-tag-unmapped",
       "origin": "wf10 NB2-EMIT-CALL r8",
       "file": "compiler/nb2/emit/call.ergo",
-      "decl": "coerceThunk",
-      "from": "\temitAdaptReturn[objfmt.Amd64Asm](*c, &a, s, ws, have, want, area, area)\n",
-      "to": "\temitAdaptReturn[objfmt.Amd64Asm](*c, &a, s, ws, have, have, area, area)\n",
+      "decl": "coerceThunkIn",
+      "from": "\temitAdaptReturn[E](*c, a, s, ws, have, want, area, area)\n",
+      "to": "\temitAdaptReturn[E](*c, a, s, ws, have, have, area, area)\n",
       "rule": "The coerce thunk maps the wrapped closure's failure tag to the tag of that failure in the wider set.",
       "killers": [
         "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
@@ -1095,7 +1095,7 @@
       "name": "emit-iface-thunk-second-word-dropped",
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMethodThunk",
+      "decl": "ifaceMethodThunkIn",
       "from": "\t\t\tfor w in 0..words(size) {\n\t\t\t\ta.Load(c.regs.args[outSlots[j].Reg+w], base, at+8*w, widthOf(size, w), tab.Types[p].Kind == mir.KInt)\n\t\t\t}\n",
       "to": "\t\t\tfor w in 0..words(size) {\n\t\t\t\ta.Load(c.regs.args[outSlots[j].Reg+w], base, at, widthOf(size, w), tab.Types[p].Kind == mir.KInt)\n\t\t\t}\n",
       "rule": "The interface method unboxing thunk must load each 8-byte word w of a 16-byte concrete receiver from base+at+8*w.",
@@ -1268,8 +1268,8 @@
       "origin": "LC-NB2-EMIT-ENTRY-HOST-CONSOLE r1",
       "file": "compiler/nb2/emit/entry.ergo",
       "decl": "hostConsolePrintln",
-      "from": "a.MoveImm(objfmt.X64Rsi, uint64(1))",
-      "to": "a.MoveImm(objfmt.X64Rsi, uint64(0))",
+      "from": "e.MoveImm(c.regs.args[1], uint64(1))",
+      "to": "e.MoveImm(c.regs.args[1], uint64(0))",
       "rule": "The host Console Println writes the line feed after the line, as io.Host Println does.",
       "killers": [
         "compiler/nb2/emit:NativeEntryBindsHostConsoleRunsNatively"
@@ -1315,7 +1315,7 @@
       "name": "emit-agg-slice-eq-len-skipped",
       "origin": "wf10 NB2-EMIT-AGG r4 (self-refusals slice eq)",
       "file": "compiler/nb2/emit/agg.ergo",
-      "decl": "ensureEqFn",
+      "decl": "ensureEqFnIn",
       "from": "\t\ta.Load(rem, pa, 8, 8, false)\n\t\ta.Load(t0, pb, 8, 8, false)\n\t\ta.Compare(rem, t0)\n\t\ta.JumpIf(objfmt.CondNe, retFalse)\n\t\tif et.Size == 0 {",
       "to": "\t\ta.Load(rem, pa, 8, 8, false)\n\t\ta.Load(t0, pb, 8, 8, false)\n\t\ta.Compare(rem, t0)\n\t\tif et.Size == 0 {",
       "rule": "Slice equality must reject slices of differing lengths before comparing elements.",
@@ -1327,7 +1327,7 @@
       "name": "emit-agg-slice-eq-elem-skipped",
       "origin": "wf10 NB2-EMIT-AGG r4 (self-refusals slice eq)",
       "file": "compiler/nb2/emit/agg.ergo",
-      "decl": "ensureEqFn",
+      "decl": "ensureEqFnIn",
       "from": "\t\t\t\ta.Call(elemEq)\n\t\t\t\ta.CompareImm(c.regs.rets[0], 0)\n\t\t\t\ta.JumpIf(objfmt.CondEq, retFalse)\n",
       "to": "\t\t\t\ta.Call(elemEq)\n\t\t\t\ta.CompareImm(c.regs.rets[0], 0)\n",
       "rule": "Compound slice equality must return false when any element pair compares unequal.",
@@ -1507,7 +1507,7 @@
       "name": "emit-rc-iface-thunk-receiver-not-duped",
       "origin": "wf10 NB2-EMIT-DESC r9 head 2 (found-rc-2: ifaceMethodThunk dups boxed counted receiver under rcMode)",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMethodThunk",
+      "decl": "ifaceMethodThunkIn",
       "from": "\tif c.rcMode && st.Desc.Drop && !cell {\n\t\tlet recvDesc = try TypeDescSym(c, srcTy)\n\t\ta.AddrSym(c.regs.args[0], recvDesc, uint64(0))\n\t\ta.Load(c.regs.args[1], fr, -8, 8, false)\n\t\ta.Call(rtSym(c, \"ergo_desc_dup\"))\n\t}\n",
       "to": "",
       "rule": "Under rcMode, ifaceMethodThunk must dup counted boxed receiver fields via ergo_desc_dup before calling the method so the callee's parameter drop does not free the interface box's fields.",
@@ -1615,7 +1615,7 @@
       "name": "emit-box-eq-null-not-zero",
       "origin": "wf10 NB2-EMIT-AGG r9 (ensureBoxEqFn treats a NULL box pointer as eTy's zero value)",
       "file": "compiler/nb2/emit/agg.ergo",
-      "decl": "ensureBoxEqFn",
+      "decl": "ensureBoxEqFnIn",
       "from": "\t\ta.CompareImm(c.regs.args[1], 0)\n\t\ta.JumpIf(objfmt.CondNe, bNonNull)\n\t\ta.AddrSym(c.regs.args[1], zBuf, uint64(0))\n\t\ta.Place(bNonNull)\n",
       "to": "\t\ta.CompareImm(c.regs.args[1], 0)\n\t\ta.JumpIf(objfmt.CondNe, bNonNull)\n\t\ta.MoveImm(c.regs.rets[0], uint64(0))\n\t\ta.Jump(done)\n\t\ta.Place(bNonNull)\n",
       "rule": "Equality through a boxed edge must compare a NULL box as E's zero value rather than returning false.",
@@ -2307,6 +2307,18 @@
       "rule": "In a program that spawns, the prologue's slow path grows the task's stack in place and compares again (ergo_stack_grow_trap), as a goroutine's stack grows: a recursion of 30,000 or 120,000 levels on a task runs to its result from a 256 KiB writable top.",
       "killers": [
         "compiler/nb2/emit:law:taskStackSuite.TasksRecurseToMainsLimit"
+      ]
+    },
+    {
+      "name": "emit-generic-thunk-ignores-its-emitter",
+      "origin": "bite-1 NB2-EMIT-HELPERS-ARE-GENERIC-OVER-THE-EMITTER r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "coerceThunk",
+      "from": "\t\tlet mut a = objfmt.NewArm64Asm()\n\t\ttry coerceThunkIn(c, &a, from, to, nm)\n",
+      "to": "\t\tlet mut a = objfmt.NewAmd64Asm()\n\t\ttry coerceThunkIn(c, &a, from, to, nm)\n",
+      "rule": "A helper's entry builds it with the assembler of Ctx's arch: on arm64 the coerce thunk is arm64 code, never amd64 code.",
+      "killers": [
+        "compiler/nb2/emit:law:HelpersEncodeOnEveryEmitter"
       ]
     }
   ]

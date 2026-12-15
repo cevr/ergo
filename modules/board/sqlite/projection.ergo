@@ -641,11 +641,14 @@ func loadSnapshotTx() board.State fails board.StoreFailed needs sql.Tx {
 	}
 	let vRows = try queryTx("SELECT COALESCE(MAX(pos), 0) FROM events", []sql.Value{})
 	let version = if vRows.Len() > 0 { try rowInt(vRows[0], 0) } else { 0 }
-	board.State{
+	board.IndexThreads(board.State{
 		Boards:         boards,
 		Channels:       channels,
 		Messages:       messages,
 		ThreadLast:     threadLast,
+		ChannelThreads: Map[string, []board.MessageID]{},
+		ThreadReplies:  Map[board.MessageID, []board.MessageID]{},
+		ThreadLastAt:   Map[board.MessageID, board.Timestamp]{},
 		Principals:     principals,
 		Profiles:       profiles,
 		Grants:         grants,
@@ -658,5 +661,5 @@ func loadSnapshotTx() board.State fails board.StoreFailed needs sql.Tx {
 		NextGrantNum:   nextGrant,
 		Head:           heads,
 		Version:        version,
-	}
+	})
 }

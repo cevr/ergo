@@ -1,0 +1,62 @@
+// GitCleanSettingAndStatDirtyLaws checks git's reading calls on a
+// scripted runner: Clean asks git status for untracked files and sees an
+// untracked file, Setting keeps the value's own trailing spaces and drops
+// only git config's newline, and StatDirty returns diff-files' count less
+// diff's content changes.
+
+import exec
+import slices
+import strings
+import github.com/cevr/ergo/modules/work/work
+
+// scriptedGit answers git status with an untracked file only when asked
+// for --untracked-files=normal, git config with value and git's newline,
+// git diff-files with three files, and git diff with two of them.
+type scriptedGit { value string } implements exec.Runner
+
+func Env(_ scriptedGit) Map[string, string] { Map[string, string]{} }
+
+func Run(g scriptedGit, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	if c.Name != "git" {
+		return exec.NotFound{Name: c.Name}
+	}
+	if slices.Contains(c.Args, "status") {
+		if slices.Contains(c.Args, "--untracked-files=normal") {
+			return exec.Result{Status: 0, Stdout: "?? u.txt\n", Stderr: ""}
+		}
+		return exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	}
+	if slices.Contains(c.Args, "config") {
+		return exec.Result{Status: 0, Stdout: g.value + "\n", Stderr: ""}
+	}
+	if slices.Contains(c.Args, "diff-files") {
+		return exec.Result{Status: 0, Stdout: "a.txt\nb.txt\nc.txt\n", Stderr: ""}
+	}
+	if slices.Contains(c.Args, "diff") {
+		return exec.Result{Status: 0, Stdout: "a.txt\nb.txt\n", Stderr: ""}
+	}
+	exec.NotFound{Name: c.Name}
+}
+
+func Start(g scriptedGit, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	let result = try Run(g, c)
+	try exec.Script{Results: Map[string, exec.Result]{exec.Key(c): result}}.Start(c, s)
+}
+
+law GitCleanSettingAndStatDirtyLaws(pad int where 1 <= pad && pad <= 4) {
+	let value = "kept" + strings.Repeat(" ", pad)
+	let v = New(scriptedGit{value: value})
+	let clean = Clean(v, "/repo") catch {
+	case work.VcsFailed:
+		return false
+	}
+	let setting = Setting(v, "/repo", "work.value") catch {
+	case work.VcsFailed:
+		return false
+	}
+	let dirty = StatDirty(v, "/repo") catch {
+	case work.VcsFailed:
+		return false
+	}
+	!clean && setting == value && dirty == 1
+}
