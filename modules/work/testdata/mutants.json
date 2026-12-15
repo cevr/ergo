@@ -2517,11 +2517,11 @@
       "rule": "The tree merge asks the plugin for every file's sides in one run (memory's TreeMergeStartsThePluginTwice).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:TreeMergeStartsThePluginTwice"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:TreeMergeStartsThePluginTwice"
       ]
     },
     {
@@ -2533,11 +2533,11 @@
       "rule": "The tree merge cuts every merged text again in one run (memory's TreeMergeStartsThePluginTwice).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:TreeMergeStartsThePluginTwice"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:TreeMergeStartsThePluginTwice"
       ]
     },
     {
@@ -2549,11 +2549,11 @@
       "rule": "merge-file asks the plugin for the three sides in one run (memory's TreeMergeStartsThePluginTwice).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:TreeMergeStartsThePluginTwice"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:TreeMergeStartsThePluginTwice"
       ]
     },
     {
@@ -2565,11 +2565,11 @@
       "rule": "merge-folders reads the files in folders of their own too (memory's FoldersAreTheirTrees).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:FoldersAreTheirTrees"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:FoldersAreTheirTrees"
       ]
     },
     {
