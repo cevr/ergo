@@ -264,14 +264,9 @@
       "file": "modules/work/reflink/reflink.ergo",
       "from": "[]string{\"-a\", \"--reflink=always\", \"--\", from, to}",
       "to": "[]string{\"-a\", \"-l\", \"--\", from, to}",
-      "rule": "A host clone shares no writable block after a write (the provider returns a hard link): the new case's postcreate hook writes the clone's a.txt and prints the base's, which must be unchanged.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
+      "rule": "A clone shares no writable block (hard links would share each file): ReflinkClonePassesReflinkAlwaysFlag checks cp gets --reflink=always, not -l.",
       "killers": [
-        "examples:work"
+        "modules/work/reflink:law:ReflinkClonePassesReflinkAlwaysFlag"
       ]
     },
     {
@@ -2637,14 +2632,9 @@
       "file": "modules/work/reflink/reflink.ergo",
       "from": "\"--reflink=always\"",
       "to": "\"--reflink=never\"",
-      "rule": "reflink clones every block: a plain copy holds blocks of its own on btrfs, and is not Unsupported elsewhere (reflink's ReflinksARealTree).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
+      "rule": "reflink clones every block by reflink, never a plain copy: ReflinkClonePassesReflinkAlwaysFlag checks cp gets --reflink=always, not --reflink=never.",
       "killers": [
-        "examples:modules/work"
+        "modules/work/reflink:law:ReflinkClonePassesReflinkAlwaysFlag"
       ]
     },
     {
