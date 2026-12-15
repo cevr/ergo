@@ -6911,11 +6911,11 @@
       "rule": "The tool call host passes a call's arguments to the tool as their JSON, so the tool reads them.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestAtlasCellCallsATool"
+          "modules/atlas/tools:law:ToolCallHostPassesJSONObjectArguments"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestAtlasCellCallsATool"
+        "modules/atlas/tools:law:ToolCallHostPassesJSONObjectArguments"
       ]
     },
     {
