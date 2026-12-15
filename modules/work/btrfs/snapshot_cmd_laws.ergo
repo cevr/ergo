@@ -1,0 +1,24 @@
+// BtrfsCloneInvokesSubvolumeSnapshot: Clone runs btrfs subvolume
+// snapshot, never a plain copy: a copy holds blocks of its own.
+
+import exec
+import github.com/cevr/ergo/modules/work/system
+import github.com/cevr/ergo/modules/work/work
+
+law BtrfsCloneInvokesSubvolumeSnapshot(k int where 0 <= k && k <= 5) {
+	let from = "/work/from-\(k)"
+	let to = "/work/to-\(k)/clone"
+	let parent = "/work/to-\(k)"
+	let run = exec.Script{Results: Map[string, exec.Result]{
+		exec.Key(exec.New("test", []string{"-d", from})):                            exec.Result{Status: 0, Stdout: "", Stderr: ""},
+		exec.Key(exec.New("test", []string{"-e", to})):                              exec.Result{Status: 1, Stdout: "", Stderr: ""},
+		exec.Key(exec.New("mkdir", []string{"-p", parent})):                         exec.Result{Status: 0, Stdout: "", Stderr: ""},
+		exec.Key(exec.New("btrfs", []string{"subvolume", "snapshot", from, to})):    exec.Result{Status: 0, Stdout: "", Stderr: ""},
+		exec.Key(exec.New("cp", []string{"-a", "--reflink=never", "--", from, to})): exec.Result{Status: 1, Stdout: "", Stderr: "plain copy refused\n"},
+	}}
+	Clone(New(system.New(run, func(name string) string { "/bin/" + name })), from, to) catch {
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed:
+		return false
+	}
+	true
+}
