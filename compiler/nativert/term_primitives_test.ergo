@@ -1,0 +1,44 @@
+import embed
+import exec
+import fs
+import os
+
+let termTestC = embed.File[string]("ergo_term_test.c")
+
+func runTermPrimitivesSuite() string needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	for h in Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
+	}
+	let mut objs = []string{}
+	for s in Freestanding() {
+		let err = compileFreestandingUnit(s.Name, s.Bytes.Text(), dir, []string{})
+		if err != "" {
+			return err
+		}
+		objs = objs.Append(s.Name + ".o")
+	}
+	let serr = compileFreestandingUnit("free_start.c", freeStartC, dir, []string{})
+	if serr != "" {
+		return serr
+	}
+	objs = objs.Append("free_start.c.o")
+	runFreestandingDriver("ergo_term_test.c", termTestC, dir, objs, []string{}, "--as=268435456", []string{})
+}
+
+// TermPrimitivesMatchKernelContracts builds C because ergo_os.c's term
+// primitives make direct Linux pty/termios/pipe calls (/dev/ptmx,
+// TIOCSPTLCK/TIOCGPTN, TIOCSWINSZ, TCGETS, pipe2) whose results the
+// prebuilt objects hide from a source mutant: it links ergo_term_test.c
+// with no libc, runs it under a kernel-enforced memory bound waiting for
+// process exit, and checks raw mode clears ISIG, size answers cols then
+// rows, and repeated peeks after a pipe's end keep reporting end (full
+// tier).
+test TermPrimitivesMatchKernelContracts {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = with onFreestandingHost { runTermPrimitivesSuite() }
+	assert rep == ""
+}
