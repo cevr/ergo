@@ -143,7 +143,7 @@
       "from": "    set -- \"$@\" -c \"merge.$n.driver=$driver\"\n",
       "to": "    set -- \"$@\"\n",
       "rule": "trial merges with the merge drivers the attributes name, read from the clone or the attributes' driver table and passed by -c, so a clone without them trials as work merges.",
-      "killers": ["scripts/lanework:TestTrialMergesWithTheTableDrivers"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-drivers-write-none",
@@ -152,7 +152,7 @@
       "from": "      git -C \"$dir\" config \"merge.$n.$k\" \"$value\"\n",
       "to": "      :\n",
       "rule": "drivers writes each merge driver the clone's attributes name and its configuration lacks.",
-      "killers": ["scripts/lanework:TestDriversWritesTheMissingDriver"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-drivers-skip-work",
@@ -161,7 +161,7 @@
       "from": "    (cd \"$dir\" && \"$WORK\" doctor -here -fix >/dev/null 2>&1) && printf 'work doctor -here -fix in %s\\n' \"$dir\" || true\n",
       "to": "    :\n",
       "rule": "drivers asks work first (work doctor -here -fix), so work's own table writes the drivers; the header's table fills only what work left. Not run: crunch.",
-      "killers": ["scripts/lanework:TestDriversAsksWorkFirst"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     }
   ]
 }
