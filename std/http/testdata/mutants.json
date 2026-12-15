@@ -390,6 +390,18 @@
       "killers": [
         "std/http:law:WireBodyPastTheLimitFails"
       ]
+    },
+{
+      "name": "http-send-has-query-is-not-escaped",
+      "origin": "wf10 STD-HTTP-SEND-HAS-AN-ERGO-ROW-P1",
+      "file": "std/http/sendnative.ergo",
+      "decl": "queryTextOf",
+      "from": "\tEncodeQuery(query)\n",
+      "to": "\tlet mut b = strings.NewBuilder()\n\tfor i, f in query {\n\t\tif i > 0 {\n\t\t\tb.WriteByte('&')\n\t\t}\n\t\tb.WriteString(f.Name + \"=\" + f.Value)\n\t}\n\tb.String()\n",
+      "rule": "Query names and values reach the request target escaped as Go's url.QueryEscape writes them (std http EncodeQuery); raw name=value leaves a space and '&' unescaped in the start line.",
+      "killers": [
+        "std/http:law:SendAgreesWithGoOverLoopback"
+      ]
     }
 ]
 }
