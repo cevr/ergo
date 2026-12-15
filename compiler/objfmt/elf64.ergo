@@ -90,6 +90,27 @@ let RAArch64AdrPrelPgHi21 uint32 = uint32(275)
 // RAArch64AddAbsLo12Nc is the AArch64 ADD low 12-bit page-offset relocation.
 let RAArch64AddAbsLo12Nc uint32 = uint32(277)
 
+// RAArch64Ldst8AbsLo12Nc is the AArch64 byte load/store low 12-bit page-offset relocation.
+let RAArch64Ldst8AbsLo12Nc uint32 = uint32(278)
+
+// RAArch64Ldst16AbsLo12Nc is the AArch64 halfword load/store low 12-bit page-offset relocation.
+let RAArch64Ldst16AbsLo12Nc uint32 = uint32(284)
+
+// RAArch64Ldst32AbsLo12Nc is the AArch64 word load/store low 12-bit page-offset relocation.
+let RAArch64Ldst32AbsLo12Nc uint32 = uint32(285)
+
+// RAArch64Ldst64AbsLo12Nc is the AArch64 doubleword load/store low 12-bit page-offset relocation.
+let RAArch64Ldst64AbsLo12Nc uint32 = uint32(286)
+
+// RAArch64Ldst128AbsLo12Nc is the AArch64 quadword load/store low 12-bit page-offset relocation.
+let RAArch64Ldst128AbsLo12Nc uint32 = uint32(299)
+
+// RAArch64AdrGotPage is the AArch64 ADRP to the page of a symbol's GOT entry.
+let RAArch64AdrGotPage uint32 = uint32(311)
+
+// RAArch64Ld64GotLo12Nc is the AArch64 64-bit LDR of a symbol's GOT entry, low 12 bits.
+let RAArch64Ld64GotLo12Nc uint32 = uint32(312)
+
 // RAArch64Jump26 is the AArch64 26-bit unconditional branch relocation.
 let RAArch64Jump26 uint32 = uint32(282)
 
