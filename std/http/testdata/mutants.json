@@ -392,6 +392,18 @@
       ]
     },
 {
+      "name": "http-fetch-local-into-calls-put-on-redirect-body",
+      "origin": "ember STD-HTTP-FETCH-LOCAL-INTO-HAS-AN-ERGO-ROW",
+      "file": "std/http/fetchlocalintonative.ergo",
+      "decl": "fetchLocalIntoBody",
+      "from": "\t\tlet location = intoLocation(resp)\n\t\tif location == \"\" || hops == -1 {",
+      "to": "\t\tlet location = intoLocation(resp)\n\t\tif location != \"\" && hops != -1 && resp.Body != \"\" {\n\t\t\ttry put(resp.Body)\n\t\t}\n\t\tif location == \"\" || hops == -1 {",
+      "rule": "A redirect hop's body reaches no sink: fetchLocalIntoBody follows the redirect without putting the hop's body, and only the final accepted body is streamed.",
+      "killers": [
+        "std/http:law:FetchLocalIntoStreamsFinalAcceptedBodyAsGo"
+      ]
+    },
+{
       "name": "http-fetch-local-leaks-credentials-across-origin-redirect",
       "origin": "wf10 STD-HTTP-FETCH-LOCAL-HAS-AN-ERGO-ROW",
       "file": "std/http/fetchlocalnative.ergo",
