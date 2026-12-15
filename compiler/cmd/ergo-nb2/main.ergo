@@ -233,42 +233,42 @@ func nb2CacheRoot(env Map[string, string]) string {
 	""
 }
 
-func nb2ParseCap(value string) int64 {
+func nb2ParseCap(value string) int {
 	let mut v = strings.TrimSpace(value)
 	if v == "" {
-		return int64(0)
+		return 0
 	}
-	let mut mult = int64(1)
+	let mut mult = 1
 	if strings.HasSuffix(v, "KiB") {
 		v = strings.TrimSpace(strings.TrimSuffix(v, "KiB"))
-		mult = int64(1024)
+		mult = 1024
 	} else if strings.HasSuffix(v, "MiB") {
 		v = strings.TrimSpace(strings.TrimSuffix(v, "MiB"))
-		mult = int64(1048576)
+		mult = 1048576
 	} else if strings.HasSuffix(v, "GiB") {
 		v = strings.TrimSpace(strings.TrimSuffix(v, "GiB"))
-		mult = int64(1073741824)
+		mult = 1073741824
 	} else if strings.HasSuffix(v, "TiB") {
 		v = strings.TrimSpace(strings.TrimSuffix(v, "TiB"))
-		mult = int64(1099511627776)
+		mult = 1099511627776
 	}
 	let n = strconv.ParseInt(v, 10, 64) catch {
 	case strconv.Malformed | strconv.OutOfRange:
-		return int64(0)
+		return 0
 	}
 	if n <= int64(0) {
-		return int64(0)
+		return 0
 	}
-	n * mult
+	int(n) * mult
 }
 
-func nb2CacheMaxBytes(env Map[string, string]) int64 {
+func nb2CacheMaxBytes(env Map[string, string]) int {
 	let own = nb2ParseCap(maps.GetOr(env, "ERGO_NB2_CACHE_MAX", ""))
-	if own > int64(0) {
+	if own > 0 {
 		return own
 	}
 	let shared = nb2ParseCap(maps.GetOr(env, "ERGO_CACHE_MAX", ""))
-	if shared > int64(0) && shared < emit.DefaultFuncCacheMaxBytes {
+	if shared > 0 && shared < emit.DefaultFuncCacheMaxBytes {
 		return shared
 	}
 	emit.DefaultFuncCacheMaxBytes

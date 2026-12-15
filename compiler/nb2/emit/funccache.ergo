@@ -17,7 +17,7 @@ import time
 
 // DefaultFuncCacheMaxBytes is the default cap on nb2/funcs/ when neither
 // ERGO_NB2_CACHE_MAX nor a smaller ERGO_CACHE_MAX is set: 512 MiB.
-let DefaultFuncCacheMaxBytes int64 = int64(536870912)
+let DefaultFuncCacheMaxBytes int = 536870912
 
 // FuncCacheOpts configures the on-disk post-RC emitted-function cache
 // under Root/nb2/funcs. An empty Root or empty CompilerID disables caching.
@@ -25,7 +25,7 @@ type FuncCacheOpts {
 	Root       string,
 	CompilerID string,
 	Target     string,
-	MaxBytes   int64,
+	MaxBytes   int,
 }
 
 // FuncCacheStats counts how many functions a cached build served from disk
@@ -1351,7 +1351,7 @@ func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, c
 	c.checkUnique = checkUnique
 	let cacheOn = cache.Root != "" && cache.CompilerID != ""
 	let target = if cache.Target != "" { cache.Target } else { "linux/amd64" }
-	let maxBytes = if cache.MaxBytes > int64(0) { cache.MaxBytes } else { DefaultFuncCacheMaxBytes }
+	let maxBytes = if cache.MaxBytes > 0 { cache.MaxBytes } else { DefaultFuncCacheMaxBytes }
 	let keyFlags = FuncKeyFlags{
 		CompilerID:  cache.CompilerID,
 		Target:      target,
@@ -1391,7 +1391,7 @@ func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, c
 	let mut reused = 0
 	let mut emitted = 0
 	let mut skipped = 0
-	let mut writtenBytes = int64(0)
+	let mut writtenBytes = 0
 	let mut writeSeq = 0
 	for fi in 0..nFuncs {
 		let key = if cacheOn { funcCacheKeyWith(pWork, fi, caps, keyFlags, &typeMemo) } else { "" }
@@ -1433,10 +1433,10 @@ func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, c
 				let encoded = encodeCachedFunc(cf.Value)
 				if writeFuncCacheRaw(cache.Root, key, encoded, writeSeq) {
 					writeSeq = writeSeq + 1
-					writtenBytes = writtenBytes + int64(encoded.Len())
-					if writtenBytes >= maxBytes/int64(2) {
+					writtenBytes = writtenBytes + encoded.Len()
+					if writtenBytes >= maxBytes/2 {
 						trimFuncCache(cache.Root, maxBytes)
-						writtenBytes = int64(0)
+						writtenBytes = 0
 					}
 				}
 			case option.None:
@@ -1444,7 +1444,7 @@ func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, c
 			}
 		}
 	}
-	if cacheOn && writtenBytes > int64(0) {
+	if cacheOn && writtenBytes > 0 {
 		trimFuncCache(cache.Root, maxBytes)
 	}
 	for fi, n in caps {
@@ -1536,12 +1536,12 @@ func writeFuncCacheRaw(root string, key string, data string, seq int) bool needs
 
 type cacheFileItem {
 	Path  string,
-	Size  int64,
-	MTime int64,
+	Size  int,
+	MTime int,
 }
 
-func trimFuncCache(root string, maxBytes int64) needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
-	if root == "" || maxBytes <= int64(0) {
+func trimFuncCache(root string, maxBytes int) needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
+	if root == "" || maxBytes <= 0 {
 		return
 	}
 	let base = funcCacheDir(root)
@@ -1550,7 +1550,7 @@ func trimFuncCache(root string, maxBytes int64) needs fs.Files | fs.Writes | fs.
 		return
 	}
 	let mut items = []cacheFileItem{}
-	let mut total = int64(0)
+	let mut total = 0
 	for sh in shards {
 		let isDir = match sh.Entry.Kind {
 		case fs.DirEntry:
@@ -1570,8 +1570,8 @@ func trimFuncCache(root string, maxBytes int64) needs fs.Files | fs.Writes | fs.
 			if !strings.HasSuffix(ent.Name, ".nb2f") {
 				continue
 			}
-			let sz = int64(ent.Entry.Size)
-			let mt = time.UnixSeconds(ent.Entry.ModTime)*int64(1000000000) + time.Nanosecond(ent.Entry.ModTime)
+			let sz = ent.Entry.Size
+			let mt = int(time.UnixSeconds(ent.Entry.ModTime))*1000000000 + int(time.Nanosecond(ent.Entry.ModTime))
 			items = items.Append(cacheFileItem{Path: filepath.Join([]string{shDir, ent.Name}), Size: sz, MTime: mt})
 			total = total + sz
 		}
@@ -1599,7 +1599,7 @@ func trimFuncCache(root string, maxBytes int64) needs fs.Files | fs.Writes | fs.
 	}
 }
 
-func putFuncCache(root string, key string, data string, maxBytes int64) bool needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
+func putFuncCache(root string, key string, data string, maxBytes int) bool needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
 	if !writeFuncCacheRaw(root, key, data, 0) {
 		return false
 	}
@@ -1607,13 +1607,13 @@ func putFuncCache(root string, key string, data string, maxBytes int64) bool nee
 	true
 }
 
-func funcCacheBytes(root string) int64 needs fs.Files | fs.Entries | fs.Scans {
+func funcCacheBytes(root string) int needs fs.Files | fs.Entries | fs.Scans {
 	let base = funcCacheDir(root)
 	let shards = fs.Scans.ReadDirEntries(base) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return int64(0)
+		return 0
 	}
-	let mut total = int64(0)
+	let mut total = 0
 	for sh in shards {
 		let isDir = match sh.Entry.Kind {
 		case fs.DirEntry:
@@ -1630,7 +1630,7 @@ func funcCacheBytes(root string) int64 needs fs.Files | fs.Entries | fs.Scans {
 		}
 		for ent in entries {
 			if strings.HasSuffix(ent.Name, ".nb2f") {
-				total = total + int64(ent.Entry.Size)
+				total = total + ent.Entry.Size
 			}
 		}
 	}
@@ -1680,7 +1680,7 @@ law FuncCacheStaysUnderByteCap(seed int) {
 		keys = keys.Append(k)
 		sizes = sizes.Append(sz)
 	}
-	let capBytes = int64(maxOne * 3)
+	let capBytes = maxOne * 3
 	with context { fs.Files: m, fs.Writes: m, fs.Entries: m, fs.Scans: m } {
 		for i in 0..n {
 			let payload = strings.Repeat("a", sizes[i])
@@ -1713,9 +1713,9 @@ law FuncCacheStaysUnderByteCap(seed int) {
 		case fs.Denied | fs.Failed:
 			""
 		}
-		let mut totalSizes = int64(0)
+		let mut totalSizes = 0
 		for sz in sizes {
-			totalSizes = totalSizes + int64(sz)
+			totalSizes = totalSizes + sz
 		}
 		if totalSizes > capBytes && !oldestGone {
 			return false
