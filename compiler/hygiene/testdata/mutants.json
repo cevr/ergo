@@ -776,6 +776,30 @@
       "killers": [
         "compiler/hygiene:law:SpecItemsCitedLaw"
       ]
+    },
+    {
+      "name": "hygiene-specrefs-lines-unjoined",
+      "origin": "wf10 HYGIENE-SPECREFS-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/specrefs.ergo",
+      "decl": "FindSpecRefs",
+      "from": "\t\tif joined.Len() > 0 {\n\t\t\tjoined = joined.Append(byte(' '))\n\t\t\toffsets = offsets.Append(from)\n\t\t}",
+      "to": "\t\tif joined.Len() > 0 {\n\t\t\trefs = specRefsFlush(refs, joined, offsets, text, doc, section)\n\t\t\tjoined = []byte{}\n\t\t\toffsets = []int{}\n\t\t}",
+      "rule": "Joining a comment or Markdown continuation line to the joined block is what lets a wrapped reference be found whole: flushing before joining splits it, so a reference wrapped across lines is missed.",
+      "killers": [
+        "compiler/hygiene:law:SpecRefsWrappedLaw"
+      ]
+    },
+    {
+      "name": "hygiene-specrefs-move-first-only",
+      "origin": "wf10 HYGIENE-SPECREFS-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/specrefs.ergo",
+      "decl": "RewriteSpecRefs",
+      "from": "\t\tfor sp in r.Numbers {\n\t\t\tlet number = text[sp.Start:sp.End]",
+      "to": "\t\tfor i, sp in r.Numbers {\n\t\t\tif i > 0 {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\tlet number = text[sp.Start:sp.End]",
+      "rule": "Breaking after rewriting the first number span of a reference leaves later numbers of a list like 9 and 2 unmoved; the move must rewrite every number span of every reference at once.",
+      "killers": [
+        "compiler/hygiene:law:SpecRefsWrappedLaw"
+      ]
     }
   ]
 }
