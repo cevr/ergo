@@ -559,7 +559,7 @@ test BranchJoinOfAVariantAndASameUnionsLiteral {
 // does not say which parameters a variant takes; none unless exactly one
 // union lists both.
 func importJoin(s mut store.Store, k Pkg, cur dense.ID[store.TKey], next dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
-	let (path, name, args) = importedRec(*s, k, cur)
+	let (path, _, _) = importedRec(*s, k, cur)
 	let (npath, nextName, nextArgs) = importedRec(*s, k, next)
 	let di = if path == "" || npath != path { -1 } else { depOf(k, path) }
 	if di < 0 || k.Deps[di].K.Parsed.Len() == 0 {
@@ -586,15 +586,6 @@ func importJoin(s mut store.Store, k Pkg, cur dense.ID[store.TKey], next dense.I
 			r
 		case option.None:
 			continue
-		}
-		if name == g.Name && args.Len() == g.N {
-			let mut vs = []dense.ID[store.TKey]{}
-			for m in ms {
-				vs = vs.Append(store.TSubst(s, m, args))
-			}
-			if types.Has(vs, next) {
-				return some(cur)
-			}
 		}
 		if nextName == g.Name && nextArgs.Len() == g.N {
 			let mut vs = []dense.ID[store.TKey]{}
