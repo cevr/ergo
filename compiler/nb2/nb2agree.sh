@@ -241,13 +241,18 @@ refused() {
 		exit 2
 	}
 }
-# built: every shard and the Go route's build exited 0.
+# built: every shard and the Go route's build exited 0. A program the
+# checker refuses is named first: the Go route's build fails on it too.
 built() {
+	i=0
+	while [ "$i" -lt "$shards" ]; do
+		[ "$(cat "$out/shard-$i.status" 2>/dev/null)" = 0 ] || refused "$i"
+		i=$((i+1))
+	done
 	[ "$(cat "$out/goroute.status" 2>/dev/null)" = 0 ] || die "the Go route's build failed (exit $(cat "$out/goroute.status" 2>/dev/null || echo none))"
 	i=0
 	while [ "$i" -lt "$shards" ]; do
 		s=$(cat "$out/shard-$i.status" 2>/dev/null) || s=none
-		[ "$s" = 0 ] || refused "$i"
 		[ "$s" = 0 ] || die "shard $i of $shards died (exit $s)"
 		i=$((i+1))
 	done
