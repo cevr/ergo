@@ -86,7 +86,7 @@
       "origin": "WAYLAND-PROTO-MACHINES-XDG-SHM-SEAT",
       "file": "modules/wayland/proto/shm.ergo",
       "from": "\t\tif !holds(busy, id) {",
-      "to": "\t\tif !holds([]uint32{}, id) {",
+      "to": "\t\tif !holds(busy[0:0], id) {",
       "rule": "Acquire never hands out a buffer the compositor holds before its wl_buffer.release.",
       "anchor": {
         "tests": [
