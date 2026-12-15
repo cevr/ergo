@@ -4084,6 +4084,11 @@ func RunSemanticRules(conf Configuration, inp Input, g ProgramGraph, out mut []F
 		CheckTestReadsUnexported(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
+	match RuleIndex("bare-call-on-type") {
+	case option.Some{idx}:
+		CheckBareCallOnType(inp, g, conf.Severities[idx], out)
+	case option.None:
+	}
 	match RuleIndex("law-ignores-parameter") {
 	case option.Some{idx}:
 		CheckLawIgnoresParameter(inp, g, conf.Severities[idx], out)

@@ -1347,7 +1347,7 @@ func importedStd(
 // findings fail the run, with no group ratchet. enableCeilings turns a
 // rule the configuration leaves off on when its file exists, so the file
 // counts the rule either way.
-let ceilingRules = []string{"case-commas", "cognitive-complexity", "compact-catch", "concept-file-names", "domain-imports-implementation", "foreign-outside-adapter", "law-ignores-parameter", "law-names-test-decl", "member-traversal-depth", "nesting-depth", "npath-complexity", "one-field-key", "orphan-package", "redundant-type-args", "with-at-entry", "worthless-test"}
+let ceilingRules = []string{"bare-call-on-type", "case-commas", "cognitive-complexity", "compact-catch", "concept-file-names", "domain-imports-implementation", "foreign-outside-adapter", "law-ignores-parameter", "law-names-test-decl", "member-traversal-depth", "nesting-depth", "npath-complexity", "one-field-key", "orphan-package", "redundant-type-args", "with-at-entry", "worthless-test"}
 
 // holdCeilings is holdCeilingsOn for a caller that does not know the
 // load's check diagnostics: the run's own checked state answers whether
