@@ -168,7 +168,7 @@
       "to": "stopitem() {\n\t:\n}",
       "rule": "The item's scope is stopped after the item ends, so a process the item left behind no longer holds the scope active and refuses the fixed name to the next item.",
       "killers": [
-        "scripts/verify-runner:TestBacklogRunsTheItemAfterAScopeThatDidNotEnd"
+        "scripts/verify-runner:TestSelfTests"
       ]
     },
     {
@@ -179,7 +179,7 @@
       "to": "\t\texec systemd-run --user --scope -q ${name:+--unit=\"$name\"} -p",
       "rule": "An item's scope is collected when it ends, and a failed scope of the name is reset before the next start, so an item killed for memory no longer refuses the fixed name to the next item.",
       "killers": [
-        "scripts/verify-runner:TestBacklogRunsTheItemAfterAScopeThatDidNotEnd"
+        "scripts/verify-runner:TestSelfTests"
       ]
     },
     {
@@ -190,7 +190,7 @@
       "to": "",
       "rule": "bound.sh stop sends SIGKILL before stopping a named scope (backlog.sh's stopitem), so a lingering child cannot stall or handle SIGTERM.",
       "killers": [
-        "scripts/verify-runner:TestBacklogRunsTheItemAfterAScopeThatDidNotEnd"
+        "scripts/verify-runner:TestSelfTests"
       ]
     },
     {
@@ -201,7 +201,7 @@
       "to": "\tSTEP=\n",
       "rule": "step stops its bound (bound.sh stop: SIGKILL, then remove) after each step so lingering children cannot leak or collide.",
       "killers": [
-        "scripts/verify-runner:TestRunStepScopeDoesNotCollideOnLingeringChild"
+        "scripts/verify-runner:TestSelfTests"
       ]
     }
   ]
