@@ -1927,13 +1927,8 @@
       "from": "\"ls-files\", \"-z\", \"--cached\", \"--others\", \"--exclude-standard\"",
       "to": "\"ls-files\", \"-z\", \"--cached\", \"--exclude-standard\"",
       "rule": "Listed names the untracked files a snapshot holds (git's ListedIsTheSnapshotInARepository).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:ListedIsTheSnapshotInARepository"
       ]
     },
     {
@@ -1943,13 +1938,8 @@
       "from": "\t\tif path == \"\" || skip.Get(path) != option.None || seen.Get(path) != option.None {",
       "to": "\t\tif path == \"\" || seen.Get(path) != option.None {",
       "rule": "Listed leaves a tracked file deleted from the folder (git's ListedIsTheSnapshotInARepository).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:ListedIsTheSnapshotInARepository"
       ]
     },
     {
@@ -4115,13 +4105,8 @@
       "from": "\ttry answer(v, root, []string{\"status\", \"--porcelain\", \"--untracked-files=normal\"}) == \"\"\n",
       "to": "\ttry writes(v, root, []string{\"status\", \"--porcelain\", \"--untracked-files=normal\"}) == \"\"\n",
       "rule": "Clean, which list -status runs in every workspace, reads with --no-optional-locks: a stale stat is never refreshed into the index (git's ListStatusReadsInARepository on the host).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:ListStatusReadsInARepository"
       ]
     },
     {
@@ -4131,13 +4116,8 @@
       "from": "let env = if objects == \"\" {",
       "to": "let env = if true {",
       "rule": "The counts run with the parent's objects as an alternate, so the parent's commits the workspace never fetched are known (git's ListStatusReadsInARepository).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:ListStatusReadsInARepository"
       ]
     },
     {
@@ -4147,13 +4127,8 @@
       "from": "\"--no-merges\", \"--cherry-pick\", \"--right-only\"",
       "to": "\"--no-merges\", \"--right-only\"",
       "rule": "Unpicked leaves out a commit whose patch the default branch has (git's ListStatusReadsInARepository: a cherry-picked commit).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:ListStatusReadsInARepository"
       ]
     },
     {
