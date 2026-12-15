@@ -1239,6 +1239,26 @@
       "to": "\t\t\t} else if false && kind == eval.FnKindLaw && pats.SkipLaw != \"\" && SelectsLine(sel, noSkip, vName) {\n\t\t\t\tskipAt = skipAt.Append(ordered.Len())\n\t\t\t\tskipLines = skipLines.Append(\"skip law \" + pats.SkipLaw + \": --skip-law\")\n\t\t\t}\n",
       "rule": "ergo test --skip-law NAME reports \"skip law NAME: --skip-law\" in the law's place and counts the skip in the summary line on PASS and FAIL.",
       "killers": ["compiler/cmd/ergo:law:SkipLawReportsItsSkip"]
+    },
+    {
+      "name": "hygiene-cmd-run-dir-call-dropped",
+      "origin": "wf10 HYGIENE-CHECK-REPO-WIRES-PATH-AND-MAP-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.RunDirFindings(tracked))\n",
+      "to": "",
+      "rule": "the run-directory rule is called over the tracked files, so a tracked tmp/ path fails the hygiene run as a run artifact.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "hygiene-cmd-ratchet-call-dropped",
+      "origin": "wf10 HYGIENE-CHECK-REPO-WIRES-PATH-AND-MAP-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.RatchetAndCountTestFindings(ratchetFiles))\n",
+      "to": "",
+      "rule": "the ratchet and count-named test rule is called over tracked .ratchet and non-testdata .ergo files, so a count-named test in a compiler file fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
     }
   ]
 }
