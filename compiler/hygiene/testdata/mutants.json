@@ -776,6 +776,18 @@
       "killers": [
         "compiler/hygiene:law:SpecItemsCitedLaw"
       ]
+    },
+    {
+      "name": "hygiene-git-locks-missing-switch-accepted",
+      "origin": "wf10 HYGIENE-GIT-LOCKS-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/git_locks.ergo",
+      "decl": "GitLockFindings",
+      "from": "\t\t\tif syntax.Len(call.Args) >= 2 && gitLockStartsWithSwitch(p, syntax.Item(p.Tree, call.Args, 1)) {",
+      "to": "\t\t\tif syntax.Len(call.Args) >= 2 {",
+      "rule": "A git call whose first argument is \"git\" must start with --no-optional-locks: accepting any second argument lets exec.New(\"git\", []string{\"status\"}) pass.",
+      "killers": [
+        "compiler/hygiene:law:GitCallsTakeNoOptionalLocksLaw"
+      ]
     }
   ]
 }
