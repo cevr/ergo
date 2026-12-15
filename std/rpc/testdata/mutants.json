@@ -168,6 +168,18 @@
       "killers": [
         "std/rpc:law:RpcDecodeAndLostRoundTrip"
       ]
+    },
+    {
+      "name": "rpc-call-drops-caller-headers",
+      "origin": "wf10 STD-RPC-CALL-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/callnative.ergo",
+      "decl": "headerLines",
+      "from": "\tfor f in header {\n",
+      "to": "\tfor f in []http.Field{} {\n",
+      "rule": "The request carries every caller header field after the protocol's Content-Type.",
+      "killers": [
+        "std/rpc:law:callCheck.CallAgreesWithGoOverLoopback"
+      ]
     }
   ]
 }
