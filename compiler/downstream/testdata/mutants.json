@@ -1,0 +1,7 @@
+{
+  "about": "compiler/downstream: the Ergo twin of scripts/downstream/pins.go, parsing downstream/pins, counting moved paths and selecting pins. Its law DownstreamPinsLaw proves branch/tag commits and duplicate pin names are refused.",
+  "mutants": [
+    {"name":"downstream-pin-branch-accepted","origin":"wf10 W1214D DOWNSTREAM-CHECK-RUNS-WITHOUT-GO-P1","file":"compiler/downstream/pins.ergo","decl":"ParsePins","from":"\t\t} else if !validCommit(p.Commit) {\n","to":"\t\t} else if !validCommit(p.Commit) && false {\n","rule":"A pin is a full commit hash; a branch or a tag is refused.","killers":["compiler/downstream:law:DownstreamPinsLaw"]},
+    {"name":"downstream-duplicate-pin-accepted","origin":"wf10 W1214D DOWNSTREAM-CHECK-RUNS-WITHOUT-GO-P1","file":"compiler/downstream/pins.ergo","decl":"ParsePins","from":"\t\t} else if already {\n","to":"\t\t} else if already && false {\n","rule":"A pin name is pinned once; a duplicate pin name is refused.","killers":["compiler/downstream:law:DownstreamPinsLaw"]}
+  ]
+}
