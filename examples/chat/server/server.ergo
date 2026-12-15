@@ -130,8 +130,8 @@ func client(c Conn, peer Peer, id int, inbox queue.Queue[Envelope]) fails queue.
 			return
 		case "/shut":
 			try inbox.Push(Envelope{Signal: room.Shut{By: name}, Peer: peer, Client: id})
-		case _:
-			try inbox.Push(Envelope{Signal: room.Say{From: name, Text: line}, Peer: peer, Client: id})
+		case other:
+			try inbox.Push(Envelope{Signal: room.Say{From: name, Text: other}, Peer: peer, Client: id})
 		}
 	}
 }
@@ -208,7 +208,7 @@ func owns(owners Map[string, int], env Envelope) bool {
 	match env.Signal {
 	case room.Join:
 		true
-	case _:
+	case room.Leave, room.Say, room.Shut:
 		match owners.Get(speaker(env.Signal)) {
 		case option.Some[int] as o:
 			o.Value == env.Client
@@ -216,6 +216,36 @@ func owns(owners Map[string, int], env Envelope) bool {
 			true
 		}
 	}
+}
+
+// silentPeer is a Peer that drops every line and hangs nothing up: the
+// OwnsAllowsJoinAndRefusesImpersonatedSignals law builds Envelopes with
+// it, and owns never touches an Envelope's Peer.
+type silentPeer {} implements Peer
+
+// Write drops line.
+func Write(p silentPeer, line string) {}
+
+// Hangup does nothing.
+func Hangup(p silentPeer) {}
+
+// OwnsAllowsJoinAndRefusesImpersonatedSignals: a join may ask for any
+// name, whoever calls it; Leave, Say and Shut for a name no client owns
+// are admitted (the room then refuses them as NotMember), and for a name
+// mapped to owner they are admitted exactly when caller is owner.
+law OwnsAllowsJoinAndRefusesImpersonatedSignals(owner int, caller int, name string, text string, kind uint8) {
+	let _ = kind
+	let peer = silentPeer
+	let mut mapped = Map[string, int]{}
+	mapped[name] = owner
+	let unmapped = Map[string, int]{}
+		owns(mapped, Envelope{Signal: room.Join{Name: name}, Peer: peer, Client: caller}) &&
+		owns(unmapped, Envelope{Signal: room.Leave{Name: name}, Peer: peer, Client: caller}) &&
+		owns(unmapped, Envelope{Signal: room.Say{From: name, Text: text}, Peer: peer, Client: caller}) &&
+		owns(unmapped, Envelope{Signal: room.Shut{By: name}, Peer: peer, Client: caller}) &&
+		owns(mapped, Envelope{Signal: room.Leave{Name: name}, Peer: peer, Client: caller}) == (caller == owner) &&
+		owns(mapped, Envelope{Signal: room.Say{From: name, Text: text}, Peer: peer, Client: caller}) == (caller == owner) &&
+		owns(mapped, Envelope{Signal: room.Shut{By: name}, Peer: peer, Client: caller}) == (caller == owner)
 }
 
 // refuse writes line to c and to log.
