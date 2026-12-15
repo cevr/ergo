@@ -124,6 +124,10 @@ func encodeValue(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Re
 		try encodeMap(pb, fb, v, t, w, seen)
 		return
 	}
+	if tt.Kind == mir.KTuple {
+		try encodeTuple(pb, fb, v, t, w, seen)
+		return
+	}
 	if tt.Kind == mir.KRecord {
 		if slices.Contains(seen, t) {
 			fail refuse("encode: the recursive type \(tt.Name)")
@@ -605,6 +609,19 @@ func encodeSlice(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Re
 	emit(fb, ins(mir.OBin, i, i, one, mir.BAdd))
 	jump(fb, top)
 	label(fb, end)
+	try writerOp(pb, fb, w, "EndList", []int{})
+}
+
+// encodeTuple writes the array of a tuple: BeginList with its field
+// count, each element's events in field order, and EndList.
+func encodeTuple(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Refused {
+	let tt = pb.tab.Types[t]
+	try writerOp(pb, fb, w, "BeginList", []int{constInt(fb, mir.TInt, tt.Fields.Len())})
+	for i, f in tt.Fields {
+		let e = newLocal(fb, f.T)
+		emit(fb, ins(mir.OField, e, v, i, -1))
+		try encodeValue(pb, fb, e, f.T, w, seen)
+	}
 	try writerOp(pb, fb, w, "EndList", []int{})
 }
 
@@ -3214,4 +3231,212 @@ law BuiltinEncodeMapSortsKeysAndAgrees(s string, flip bool, n int) {
 	let got = builtinEncodeText(interp.Call(&m, prog.Entry, []interp.V{interp.IntV(k)}))
 	assert got == want
 	got == want
+}
+
+// builtinEncodeTupleSource is BuiltinCodecEncodeTupleAgrees' encode
+// program: a (int, string) tuple alone, as a record's field beside a bool
+// and as a Map's value, encoded into a Writer that records its events.
+func builtinEncodeTupleSource(k int, s string) string {
+	let q = strconv.Quote(s)
+	`import codec
+import sync
+
+type Held { P (int, string), B bool }
+
+type Rec { log sync.Ref[string] }
+
+func push(r Rec, s string) { r.log.Update(func(x string) string { x + " " + s }) }
+
+func Bool(r Rec, b bool) { push(r, "bool") }
+
+func Int(r Rec, n int64) { push(r, "int:\(n)") }
+
+func Uint(r Rec, n uint64) { push(r, "uint:\(n)") }
+
+func Float(r Rec, f float64) { push(r, "float") }
+
+func String(r Rec, s string) { push(r, "str:" + s) }
+
+func StringBytes(r Rec, b []byte) { push(r, "bytes") }
+
+func Null(r Rec) { push(r, "null") }
+
+func Number(r Rec, text string) { push(r, "num:" + text) }
+
+func BeginList(r Rec, n int) { push(r, "list:\(n)") }
+
+func EndList(r Rec) { push(r, "endlist") }
+
+func BeginObject(r Rec, n int) { push(r, "obj:\(n)") }
+
+func Tag(r Rec, name string) { push(r, "tag:" + name) }
+
+func Key(r Rec, k string) { push(r, "key:" + k) }
+
+func EndObject(r Rec) { push(r, "endobj") }
+
+func Main(argc int) string {
+	let r = Rec{log: sync.NewRef[string]("")}
+	let s = ` + q + `
+	codec.Encode((argc, s), r)
+	codec.Encode(Held{P: (argc, s), B: true}, r)
+	let mut m = Map[string, (int, string)]{}
+	m["k" + s] = (argc, s)
+	codec.Encode(m, r)
+	let xs = r.log.Get()
+	if len(xs) == 0 {
+		return ""
+	}
+	xs[1:len(xs)]
+}
+`
+}
+
+// builtinDecodeTupleSource is BuiltinCodecEncodeTupleAgrees' decode
+// program: a (int, string) tuple, a record holding one and a Map of one
+// read from the events builtinEncodeTupleSource writes for them, and
+// rendered.
+func builtinDecodeTupleSource(k int, s string) string {
+	let q = strconv.Quote(s)
+	`import codec
+import sync
+
+type Bad { Text string }
+
+type Held { P (int, string), B bool }
+
+type Ev { K string, S string, N int64 }
+
+type Rd { ev []Ev, at sync.Ref[int] }
+
+func ev(k string, s string, n int64) Ev { Ev{K: k, S: s, N: n} }
+
+func peek(r Rd) Ev {
+	let i = r.at.Get()
+	if i < len(r.ev) {
+		return r.ev[i]
+	}
+	ev("end", "", 0)
+}
+
+func next(r Rd) Ev {
+	let e = peek(r)
+	r.at.Set(r.at.Get() + 1)
+	e
+}
+
+func Path(r Rd) string { "@\(r.at.Get())" }
+
+func take(r Rd, k string) Ev fails WireWrongKind {
+	let e = next(r)
+	if e.K != k {
+		fail WireWrongKind{Path: Path(r), Want: k}
+	}
+	e
+}
+
+func Bool(r Rd) bool fails WireWrongKind { (try take(r, "bool")).N == 1 }
+
+func Int(r Rd) int64 fails WireWrongKind { (try take(r, "int")).N }
+
+func Uint(r Rd) uint64 fails WireWrongKind { uint64((try take(r, "int")).N) }
+
+func Float(r Rd) float64 fails WireWrongKind { float64((try take(r, "float")).N) }
+
+func String(r Rd) string fails WireWrongKind { (try take(r, "str")).S }
+
+func BeginList(r Rd) fails WireWrongKind { let _ = try take(r, "list") }
+
+func BeginObject(r Rd) fails WireWrongKind { let _ = try take(r, "obj") }
+
+func Tag(r Rd) string fails WireMissingField {
+	let e = peek(r)
+	if e.K != "tag" {
+		fail WireMissingField{Path: Path(r), Field: "_tag"}
+	}
+	let _ = next(r)
+	e.S
+}
+
+func More(r Rd) bool { peek(r).K != "end" }
+
+func Key(r Rd) string { next(r).S }
+
+func Skip(r Rd) { let _ = next(r) }
+
+func End(r Rd) { let _ = next(r) }
+
+func jdecode[T wire](r Rd) T fails Bad | wired[T] needs wired[T] { try codec.Decode[T](r) }
+
+func flag(b bool) string { if b { "T" } else { "F" } }
+
+func Main(c int) string {
+	let e = ` + q + `
+	let r = Rd{ev: []Ev{ev("list", "", 0), ev("int", "", ` + "\(k)" + `), ev("str", e, 0), ev("end", "", 0), ev("obj", "", 0), ev("key", "p", 0), ev("list", "", 0), ev("int", "", ` + "\(k)" + `), ev("str", e, 0), ev("end", "", 0), ev("key", "b", 0), ev("bool", "", 1), ev("end", "", 0), ev("obj", "", 0), ev("key", "k" + e, 0), ev("list", "", 0), ev("int", "", ` + "\(k)" + `), ev("str", e, 0), ev("end", "", 0), ev("end", "", 0)}, at: sync.NewRef[int](0)}
+	let (n, t) = jdecode[(int, string)](r) catch {
+	case Bad as x:
+		return "bad:" + x.Text
+	case _:
+		return "wired"
+	}
+	let h = jdecode[Held](r) catch {
+	case Bad as x:
+		return "bad:" + x.Text
+	case _:
+		return "wired"
+	}
+	let mm = jdecode[Map[string, (int, string)]](r) catch {
+	case Bad as x:
+		return "bad:" + x.Text
+	case _:
+		return "wired"
+	}
+	let (hn, ht) = h.P
+	let mut mn = -1
+	let mut mt = "miss"
+	for key, v in mm {
+		if key == "k" + e {
+			let (a, b) = v
+			mn = a
+			mt = b
+		}
+	}
+	"\(n)|" + t + "|\(hn)|" + ht + "|" + flag(h.B) + "|\(mn)|" + mt
+}
+`
+}
+
+// BuiltinCodecEncodeTupleAgrees: a tuple's value writes BeginList with
+// its field count, each element's events in field order and EndList, the
+// list decodeTuple reads, alone, as a record's field and as a Map's
+// value; the program's events and the decode of the same events back to
+// the tuple are checked on the interpreter's run.
+law BuiltinCodecEncodeTupleAgrees(a int, s string) {
+	let k = a % 100
+	let (ep, eerr) = builtinEncodeProg(builtinEncodeTupleSource(k, s))
+	assert eerr == ""
+	let eprog = match ep {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let tup = "list:2 int:\(k) str:" + s + " endlist"
+	let wantE = tup + " obj:2 key:p " + tup + " key:b bool endobj obj:1 key:k" + s + " " + tup + " endobj"
+	let mut me = interp.New(eprog, 1000000)
+	let gotE = builtinEncodeText(interp.Call(&me, eprog.Entry, []interp.V{interp.IntV(k)}))
+	assert gotE == wantE
+	let (dp, derr) = builtinDecodeProg(builtinDecodeTupleSource(k, s))
+	assert derr == ""
+	let dprog = match dp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let wantD = "\(k)|" + s + "|\(k)|" + s + "|T|\(k)|" + s
+	let mut md = interp.New(dprog, 1000000)
+	let gotD = builtinEncodeText(interp.Call(&md, dprog.Entry, []interp.V{interp.IntV(0)}))
+	assert gotD == wantD
+	gotE == wantE && gotD == wantD
 }
