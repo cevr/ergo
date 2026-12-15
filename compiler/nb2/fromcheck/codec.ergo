@@ -263,15 +263,10 @@ func encodeNumberText(pb mut Pb, fb mut Fb, v int, t int, w int, at int, name st
 }
 
 // encodePair writes a type of a by-name pair (types.md, Codecs 1 and 7;
-// the Go route's wireEncodeBody): the events of the value its Wire
-// function returns. A type whose package declares its own write
-// (WireWrite, Codecs 10) is refused by that cause: the Go route asks the
-// Writer for that format's cell first, a type test this lowering does not
-// make, and the pair alone would write another text.
+// the Go route's wireEncodeBody): when the writer is the cell of the
+// type's own WireWrite (Codecs 10), that function writes it; otherwise the
+// events of the value its Wire function returns.
 func encodePair(pb mut Pb, fb mut Fb, v int, t int, w int, at int, name string, seen []int) fails Refused {
-	if try declaresOn(pb, at, name, "WireWrite") {
-		fail refuse("encode: the own write of \(name) (Codecs 10)")
-	}
 	if strings.Contains(pb.tab.Types[t].Key, "[") || slices.Contains(seen, t) {
 		fail refuse("encode: the generic or recursive pair \(name)")
 	}
@@ -283,9 +278,32 @@ func encodePair(pb mut Pb, fb mut Fb, v int, t int, w int, at int, name string, 
 	if fs.Len() > 0 || !(try needsNothing(pb, at, fi)) {
 		fail refuse("encode: the Wire of \(name) with a row")
 	}
+	let wi = try codecOwnWireFn(pb, at, name, "WireWrite")
+	if wi < 0 {
+		let wv = newLocal(fb, rt)
+		emit(fb, mir.Ins{..ins(mir.OCall, wv, try funcRef(pb, at, fi, []int{}), -1, -1), Xs: []int{convertTo(pb, fb, v, ps[0])}})
+		try encodeValue(pb, fb, wv, rt, w, seen.Append(t))
+		return
+	}
+	let (wps, wrt, wfs) = try signatureOf(pb, at, wi, []int{})
+	if wps.Len() != 2 || wfs.Len() != 0 {
+		fail refuse("encode: the WireWrite of \(name) is no two-parameter write")
+	}
+	let (ok, prov) = try codecOwnWireMatch(pb, fb, w, wps[1])
+	let own = newLabel(fb)
+	let pair = newLabel(fb)
+	let end = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, ok, own, pair))
+	label(fb, own)
+	let wr = newLocal(fb, wrt)
+	emit(fb, mir.Ins{..ins(mir.OCall, wr, try funcRef(pb, at, wi, []int{}), -1, -1), Xs: []int{convertTo(pb, fb, v, wps[0]), prov}})
+	jump(fb, end)
+	label(fb, pair)
 	let wv = newLocal(fb, rt)
 	emit(fb, mir.Ins{..ins(mir.OCall, wv, try funcRef(pb, at, fi, []int{}), -1, -1), Xs: []int{convertTo(pb, fb, v, ps[0])}})
 	try encodeValue(pb, fb, wv, rt, w, seen.Append(t))
+	jump(fb, end)
+	label(fb, end)
 }
 
 // needsNothing is whether function fi of package at has an empty needs
@@ -952,6 +970,122 @@ func unborrowed(p syntax.Parsed, n dense.ID[syntax.Node]) dense.ID[syntax.Node] 
 	}
 }
 
+// codecOwnWireFn is the function of package at named fname whose first
+// parameter is the type name (a type's own WireWrite or WireRead), or -1.
+func codecOwnWireFn(pb mut Pb, at int, name string, fname string) int fails Refused {
+	let d = try typedAt(pb, at)
+	for i, f in d.K.Fns {
+		let p = d.K.Parsed[f.File]
+		if !expr.IsOwn(f) || syntax.NameText(p, f.Name) != fname {
+			continue
+		}
+		let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
+		let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+		let params = syntax.FieldListOf(p.Tree, ft.Params).List
+		if syntax.Len(params) == 0 {
+			continue
+		}
+		let first = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, params, 0))
+		match dense.Unpack(first.Type) {
+		case option.Some as x:
+			if typeBaseName(p, unborrowed(p, x.Value)) == name {
+				return i
+			}
+		case option.None:
+		}
+	}
+	-1
+}
+
+// codecOwnWireCandidates is the capability types that a value of
+// capability type ct may wrap after a narrowing conversion: every other
+// KCap type in the table that has all of ct's operations. Unwrapping
+// tests the runtime value against these and against the provider record.
+func codecOwnWireCandidates(pb mut Pb, ct int) []int {
+	let mut out = []int{}
+	let fields = pb.tab.Types[ct].Fields
+	for i in 0..pb.tab.Types.Len() {
+		if i == ct {
+			continue
+		}
+		let t = pb.tab.Types[i]
+		if t.Kind != mir.KCap {
+			continue
+		}
+		let mut all = true
+		for f in fields {
+			let mut has = false
+			for g in t.Fields {
+				if g.Name == f.Name {
+					has = true
+				}
+			}
+			all = all && has
+		}
+		if all {
+			out = out.Append(i)
+		}
+	}
+	out
+}
+
+// codecOwnWireMatch emits the runtime type test for a format writer or
+// reader value cap: it unwraps narrowing capability wrappers until the
+// held value is ptype (the WireWrite provider or WireRead reader), giving
+// (true, provider); on any other value it gives (false, zero).
+func codecOwnWireMatch(pb mut Pb, fb mut Fb, cap int, ptype int) (int, int) fails Refused {
+	let ct = fb.locals[cap]
+	if pb.tab.Types[ct].Kind != mir.KCap {
+		fail refuse("own wire: a capability value expected")
+	}
+	let cur = newLocal(fb, ct)
+	emit(fb, ins(mir.OMove, cur, cap, -1, -1))
+	let ok = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OMove, ok, constInt(fb, mir.TBool, 0), -1, -1))
+	let prov = try zeroOf(pb, fb, ptype)
+	let cands = codecOwnWireCandidates(pb, ct)
+	let loop = newLabel(fb)
+	let end = newLabel(fb)
+	label(fb, loop)
+	let isP = newLocal(fb, mir.TBool)
+	emit(fb, mir.Ins{..ins(mir.OIfaceIs, isP, cur, -1, -1), K: ptype})
+	let got = newLabel(fb)
+	let more = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, isP, got, more))
+	label(fb, got)
+	emit(fb, ins(mir.OIfaceData, prov, cur, -1, -1))
+	emit(fb, ins(mir.OMove, ok, constInt(fb, mir.TBool, 1), -1, -1))
+	jump(fb, end)
+	label(fb, more)
+	for c in cands {
+		let isC = newLocal(fb, mir.TBool)
+		emit(fb, mir.Ins{..ins(mir.OIfaceIs, isC, cur, -1, -1), K: c})
+		let unwrap = newLabel(fb)
+		let next = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, isC, unwrap, next))
+		label(fb, unwrap)
+		let nx = newLocal(fb, ct)
+		emit(fb, ins(mir.OIfaceData, nx, cur, -1, -1))
+		emit(fb, ins(mir.OMove, cur, nx, -1, -1))
+		jump(fb, loop)
+		label(fb, next)
+	}
+	label(fb, end)
+	(ok, prov)
+}
+
+// codecOwnWireCall emits call (a WireRead) and passes its failures
+// failset on as the surrounding decode wrapper's.
+func codecOwnWireCall(pb mut Pb, fb mut Fb, call mir.Ins, failset []int) fails Refused {
+	if failset.Len() == 0 {
+		emit(fb, call)
+		return
+	}
+	let h = handler{node: -1, label: newLabel(fb), local: newLocal(fb, failUnion(pb, failset)), failset: failset, viaWith: false}
+	emit(fb, mir.Ins{..call, B: h.label, C: h.local})
+	try passOn(pb, fb, h, option.None)
+}
+
 // wireFnOf is the function of package at that is the Wire half of the
 // type name's pair: its own function named Wire whose first parameter is
 // of that type.
@@ -1562,15 +1696,11 @@ func decodeNumberText(pb mut Pb, fb mut Fb, t int, r int, at int, name string) i
 }
 
 // decodePair reads a type of a by-name pair (types.md, Codecs 1 and 7;
-// the Go route's wireDecodeBody): a value of its Parse half's parameter
-// type, given to ParseNAME, whose failures pass on as the wrapper's. A
-// type whose package declares its own read (WireRead, Codecs 11) is
-// refused by that cause: the Go route asks the Reader for that format
-// first, a type test this lowering does not make.
+// the Go route's wireDecodeBody): when the reader is the direct reader of
+// the type's own WireRead (Codecs 11), that read makes the value; otherwise
+// a value of its Parse half's parameter type, given to ParseNAME, whose
+// failures pass on as the wrapper's.
 func decodePair(pb mut Pb, fb mut Fb, t int, r int, at int, name string, seen []int) int fails Refused {
-	if try declaresOn(pb, at, name, "WireRead") {
-		fail refuse("decode: the own read of \(name) (Codecs 11)")
-	}
 	if strings.Contains(pb.tab.Types[t].Key, "[") || slices.Contains(seen, t) {
 		fail refuse("decode: the generic or recursive pair \(name)")
 	}
@@ -1585,6 +1715,32 @@ func decodePair(pb mut Pb, fb mut Fb, t int, r int, at int, name string, seen []
 	}
 	if !(try needsNothing(pb, at, fi)) {
 		fail refuse("decode: the Parse\(name) of \(name) with a needs row")
+	}
+	let ri = try codecOwnWireFn(pb, at, name, "WireRead")
+	if ri >= 0 {
+		let (rps, rrt, rfs) = try signatureOf(pb, at, ri, []int{})
+		if rps.Len() != 2 || rps[0] != t || rrt != mir.TUnit {
+			fail refuse("decode: the WireRead of \(name) is no reader read")
+		}
+		let (ok, prov) = try codecOwnWireMatch(pb, fb, r, rps[1])
+		let res = newLocal(fb, t)
+		let own = newLabel(fb)
+		let pair = newLabel(fb)
+		let end = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, ok, own, pair))
+		label(fb, own)
+		let x = try zeroOf(pb, fb, t)
+		let call = mir.Ins{..ins(mir.OCall, newLocal(fb, rrt), try funcRef(pb, at, ri, []int{}), -1, -1), Xs: []int{x, prov}}
+		try codecOwnWireCall(pb, fb, call, rfs)
+		emit(fb, ins(mir.OMove, res, x, -1, -1))
+		jump(fb, end)
+		label(fb, pair)
+		let px = try decodeValue(pb, fb, ps[0], r, seen.Append(t))
+		let pv = try callParse(pb, fb, at, fi, px, t, fs)
+		emit(fb, ins(mir.OMove, res, pv, -1, -1))
+		jump(fb, end)
+		label(fb, end)
+		return res
 	}
 	let x = try decodeValue(pb, fb, ps[0], r, seen.Append(t))
 	try callParse(pb, fb, at, fi, x, t, fs)
@@ -1652,8 +1808,44 @@ type Held { ID Id, N int }
 // program: an Id of the text s alone and in a record beside the int argc,
 // encoded into a Writer that records its events; when own, an Own too.
 func builtinPairEncodeSource(s string, own bool) string {
-	let decl = if own { "func WireWrite(x Own, r mut Rec) { r.log.Set(\"own\") }" } else { "" }
-	let more = if own { "\tcodec.Encode(Own{text: \"o\", n: 0}, r)\n" } else { "" }
+	let decl = if own { "func WireWrite(x Own, r mut Rec) { r.log.Update(func(prev string) string { prev + \" own:\" + x.text }) }" } else { "" }
+	let more = if own { "\tcodec.Encode(Own{text: \"o\", n: 0}, r)\n\tlet a = Alt{r: Rec{log: sync.NewRef[string](\"\")}}\n\tcodec.Encode(Own{text: \"o\", n: 0}, a)\n" } else { "" }
+	let alt = if own {
+		`
+type Alt { r Rec }
+
+func Bool(a Alt, b bool) { a.r.Bool(b) }
+
+func Int(a Alt, n int64) { a.r.Int(n) }
+
+func Uint(a Alt, n uint64) { a.r.Uint(n) }
+
+func Float(a Alt, f float64) { a.r.Float(f) }
+
+func String(a Alt, s string) { a.r.String(s) }
+
+func StringBytes(a Alt, b []byte) { a.r.StringBytes(b) }
+
+func Null(a Alt) { a.r.Null() }
+
+func Number(a Alt, text string) { a.r.Number(text) }
+
+func BeginList(a Alt, n int) { a.r.BeginList(n) }
+
+func EndList(a Alt) { a.r.EndList() }
+
+func BeginObject(a Alt, n int) { a.r.BeginObject(n) }
+
+func Tag(a Alt, name string) { a.r.Tag(name) }
+
+func Key(a Alt, k string) { a.r.Key(k) }
+
+func EndObject(a Alt) { a.r.EndObject() }
+`
+	} else {
+		""
+	}
+	let end = if own { "let ys = a.r.log.Get()\n\tif len(ys) == 0 {\n\t\treturn \"\"\n\t}\n\txs[1:len(xs)] + \"|\" + ys[1:len(ys)]" } else { "xs[1:len(xs)]" }
 	builtinPairShared(decl) + `
 type Rec { log sync.Ref[string] }
 
@@ -1686,7 +1878,7 @@ func Tag(r Rec, name string) { push(r, "tag:" + name) }
 func Key(r Rec, k string) { push(r, "key:" + k) }
 
 func EndObject(r Rec) { push(r, "endobj") }
-
+` + alt + `
 func Main(argc int) string {
 	let r = Rec{log: sync.NewRef[string]("")}
 	let x = Id{text: ` + strconv.Quote(s) + `}
@@ -1696,7 +1888,7 @@ func Main(argc int) string {
 	if len(xs) == 0 {
 		return ""
 	}
-	xs[1:len(xs)]
+	` + end + `
 }
 `
 }
@@ -1707,8 +1899,44 @@ func Main(argc int) string {
 // failure. Case 0 spells each Id "id:" before s; case 1 spells the
 // record's Id "nope", which ParseId fails. When own, an Own too.
 func builtinPairDecodeSource(k int, s string, own bool) string {
-	let decl = if own { "func WireRead(x mut Own, r Rd) fails WireWrongKind { x.text = (try take(r, \"str\")).S }" } else { "" }
-	let more = if own { "\tlet _ = jdecode[Own](r) catch {\n\tcase _:\n\t\treturn \"other\"\n\t}\n" } else { "" }
+	let decl = if own { "func WireRead(x mut Own, r Rd) fails WireWrongKind { x.text = \"own:\" + (try take(r, \"str\")).S }" } else { "" }
+	let more = if own { "\tlet own = jdecode[Own](r) catch {\n\tcase Bad as e:\n\t\treturn \"bad:\" + e.Text\n\tcase _:\n\t\treturn \"other\"\n\t}\n\tlet r2 = Rd2{r: Rd{ev: []Ev{ev(\"str\", \"o\", 0)}, at: sync.NewRef[int](0)}}\n\tlet fall = jdecode2[Own](r2) catch {\n\tcase Bad as e:\n\t\treturn \"bad:\" + e.Text\n\tcase _:\n\t\treturn \"other\"\n\t}\n" } else { "" }
+	let rd2 = if own {
+		`
+type Rd2 { r Rd }
+
+func Path(x Rd2) string { x.r.Path() }
+
+func Bool(x Rd2) bool fails WireWrongKind { try x.r.Bool() }
+
+func Int(x Rd2) int64 fails WireWrongKind { try x.r.Int() }
+
+func Uint(x Rd2) uint64 fails WireWrongKind { try x.r.Uint() }
+
+func Float(x Rd2) float64 fails WireWrongKind { try x.r.Float() }
+
+func String(x Rd2) string fails WireWrongKind { try x.r.String() }
+
+func BeginList(x Rd2) fails WireWrongKind { try x.r.BeginList() }
+
+func BeginObject(x Rd2) fails WireWrongKind { try x.r.BeginObject() }
+
+func Tag(x Rd2) string fails WireMissingField { try x.r.Tag() }
+
+func More(x Rd2) bool { x.r.More() }
+
+func Key(x Rd2) string { x.r.Key() }
+
+func Skip(x Rd2) { x.r.Skip() }
+
+func End(x Rd2) { x.r.End() }
+
+func jdecode2[T wire](r Rd2) T fails Bad | wired[T] needs wired[T] { try codec.Decode[T](r) }
+`
+	} else {
+		""
+	}
+	let end = if own { "a.text + \"|\" + h.ID.text + \"|\\(h.N)|\\(n)|\" + b.text + \"|\" + own.text + \"|\" + fall.text" } else { "a.text + \"|\" + h.ID.text + \"|\\(h.N)|\\(n)|\" + b.text" }
 	let q = strconv.Quote("id:" + s)
 	builtinPairShared(decl) + `
 type Ev { K string, S string, N int64 }
@@ -1736,7 +1964,7 @@ func Path(r Rd) string { "@\(r.at.Get())" }
 func take(r Rd, k string) Ev fails WireWrongKind {
 	let e = next(r)
 	if e.K != k {
-		fail WireWrongKind{Path: Path(r), Want: k}
+		fail WireWrongKind{Path: r.Path(), Want: k}
 	}
 	e
 }
@@ -1758,7 +1986,7 @@ func BeginObject(r Rd) fails WireWrongKind { let _ = try take(r, "obj") }
 func Tag(r Rd) string fails WireMissingField {
 	let e = peek(r)
 	if e.K != "tag" {
-		fail WireMissingField{Path: Path(r), Field: "_tag"}
+		fail WireMissingField{Path: r.Path(), Field: "_tag"}
 	}
 	let _ = next(r)
 	e.S
@@ -1771,7 +1999,7 @@ func Key(r Rd) string { next(r).S }
 func Skip(r Rd) { let _ = next(r) }
 
 func End(r Rd) { let _ = next(r) }
-
+` + rd2 + `
 func events(c int) []Ev {
 	let k = int64(` + "\(k)" + `)
 	let held = if c == 1 { "nope" } else { ` + q + ` }
@@ -1800,7 +2028,7 @@ func Main(c int) string {
 	case _:
 		return "other"
 	}
-` + more + `	a.text + "|" + h.ID.text + "|\(h.N)|\(n)|" + b.text
+` + more + `	` + end + `
 }
 `
 }
@@ -1812,20 +2040,27 @@ func Main(c int) string {
 // element, ParseNAME's failure passed on as the wrapper's: the values the
 // Go route's wireEncodeBody and wireDecodeBody give, on the interpreter's
 // run. A pair whose package declares its own write or read (Codecs 10 and
-// 11, json.Raw) is refused by that cause, never written by its pair.
+// 11, json.Raw) uses that function on its format's cell and its pair on
+// any other format: the own path and the fallback are both checked.
 law BuiltinCodecByNamePairAgrees(n int, s string) {
 	let k = n % 100
 	let (ep, eerr) = builtinEncodeProg(builtinPairEncodeSource(s, false))
 	assert eerr == ""
 	let (dp, derr) = builtinDecodeProg(builtinPairDecodeSource(k, s, false))
 	assert derr == ""
-	let (_, ownW) = builtinEncodeProg(builtinPairEncodeSource(s, true))
-	assert ownW == "refused: encode: the own write of Own (Codecs 10)"
-	let (_, ownR) = builtinDecodeProg(builtinPairDecodeSource(k, s, true))
-	assert ownR == "refused: decode: the own read of Own (Codecs 11)"
+	let (wp, werr) = builtinEncodeProg(builtinPairEncodeSource(s, true))
+	assert werr == ""
+	let (rp, rerr) = builtinDecodeProg(builtinPairDecodeSource(k, s, true))
+	assert rerr == ""
 	let (eprog, dprog) = match (ep, dp) {
 	case (option.Some as e, option.Some as d):
 		(e.Value, d.Value)
+	case _:
+		return false
+	}
+	let (wprog, rprog) = match (wp, rp) {
+	case (option.Some as w, option.Some as p):
+		(w.Value, p.Value)
 	case _:
 		return false
 	}
@@ -1840,7 +2075,18 @@ law BuiltinCodecByNamePairAgrees(n int, s string) {
 		assert got == w
 		ok = ok && got == w
 	}
-	ok && ownW != "" && ownR != ""
+	let wantOwnE = wantE + " own:o|str:o"
+	let mut mw = interp.New(wprog, 100000)
+	let gotOwnE = builtinEncodeText(interp.Call(&mw, wprog.Entry, []interp.V{interp.IntV(k)}))
+	assert gotOwnE == wantOwnE
+	ok = ok && gotOwnE == wantOwnE
+	for c, w in []string{s + "|" + s + "|\(k)|\(k)|" + s + "|own:o|o", "bad:nope"} {
+		let mut m = interp.New(rprog, 1000000)
+		let got = builtinEncodeText(interp.Call(&m, rprog.Entry, []interp.V{interp.IntV(c)}))
+		assert got == w
+		ok = ok && got == w
+	}
+	ok
 }
 
 // decodeMembers reads a WireMembers record (the Go route's
@@ -2229,7 +2475,7 @@ func Path(r Rd) string { "@\(r.at.Get())" }
 func take(r Rd, k string) Ev fails WireWrongKind {
 	let e = next(r)
 	if e.K != k {
-		fail WireWrongKind{Path: Path(r), Want: k}
+		fail WireWrongKind{Path: r.Path(), Want: k}
 	}
 	e
 }
@@ -2251,7 +2497,7 @@ func BeginObject(r Rd) fails WireWrongKind { let _ = try take(r, "obj") }
 func Tag(r Rd) string fails WireMissingField {
 	let e = peek(r)
 	if e.K != "tag" {
-		fail WireMissingField{Path: Path(r), Field: "_tag"}
+		fail WireMissingField{Path: r.Path(), Field: "_tag"}
 	}
 	let _ = next(r)
 	e.S
@@ -2626,7 +2872,7 @@ func Path(r Rd) string { "@\(r.at.Get())" }
 func take(r Rd, k string) Ev fails WireWrongKind {
 	let e = next(r)
 	if e.K != k {
-		fail WireWrongKind{Path: Path(r), Want: k}
+		fail WireWrongKind{Path: r.Path(), Want: k}
 	}
 	e
 }
@@ -2692,7 +2938,7 @@ func BeginList(r Rd) fails WireWrongKind { let _ = try take(r, "list") }
 
 func BeginObject(r Rd) fails WireWrongKind { let _ = try take(r, "obj") }
 
-func Tag(r Rd) string fails WireMissingField { fail WireMissingField{Path: Path(r), Field: "_tag"} }
+func Tag(r Rd) string fails WireMissingField { fail WireMissingField{Path: r.Path(), Field: "_tag"} }
 
 func More(r Rd) bool { peek(r).K != "end" }
 
@@ -2890,7 +3136,7 @@ func Path(r Rd) string { "@\(r.at.Get())" }
 func take(r Rd, k string) Ev fails WireWrongKind {
 	let e = next(r)
 	if e.K != k {
-		fail WireWrongKind{Path: Path(r), Want: k}
+		fail WireWrongKind{Path: r.Path(), Want: k}
 	}
 	e
 }
@@ -2939,7 +3185,7 @@ func BeginObject(r Rd) fails WireWrongKind { let _ = try take(r, "obj") }
 func Tag(r Rd) string fails WireMissingField {
 	let e = peek(r)
 	if e.K != "tag" {
-		fail WireMissingField{Path: Path(r), Field: "_tag"}
+		fail WireMissingField{Path: r.Path(), Field: "_tag"}
 	}
 	let _ = next(r)
 	e.S
@@ -3330,7 +3576,7 @@ func Path(r Rd) string { "@\(r.at.Get())" }
 func take(r Rd, k string) Ev fails WireWrongKind {
 	let e = next(r)
 	if e.K != k {
-		fail WireWrongKind{Path: Path(r), Want: k}
+		fail WireWrongKind{Path: r.Path(), Want: k}
 	}
 	e
 }
@@ -3352,7 +3598,7 @@ func BeginObject(r Rd) fails WireWrongKind { let _ = try take(r, "obj") }
 func Tag(r Rd) string fails WireMissingField {
 	let e = peek(r)
 	if e.K != "tag" {
-		fail WireMissingField{Path: Path(r), Field: "_tag"}
+		fail WireMissingField{Path: r.Path(), Field: "_tag"}
 	}
 	let _ = next(r)
 	e.S
