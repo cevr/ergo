@@ -93,6 +93,18 @@
           "std/exec:law:MemDetachedOutcomesAgreeWithGo"
         ]
       }
+    },
+    {
+      "name": "exec-mem-ptyproc-accepts-nonempty-stdin",
+      "origin": "wf10 STD-EXEC-MEM-PTY-PROCS-HAVE-ERGO-ROWS",
+      "file": "std/exec/memptyprocnative.ergo",
+      "decl": "memPTYProcAttach",
+      "from": "\tif c.Stdin != \"\" {\n\t\treturn Failed{Name: c.Name, Reason: \"PTY command cannot specify buffered Stdin; write to PTY directly\"}\n\t}",
+      "to": "\tif false && c.Stdin != \"\" {\n\t\treturn Failed{Name: c.Name, Reason: \"PTY command cannot specify buffered Stdin; write to PTY directly\"}\n\t}",
+      "rule": "StartWithPTY and SpawnWithPTY refuse a command with non-empty Stdin as Go's MemSessions does (PTY command cannot specify buffered Stdin; write to PTY directly), instead of accepting it and attaching the program to the terminal.",
+      "killers": [
+        "std/exec:law:MemPTYProcsAgreeWithGo"
+      ]
     }
   ]
 }

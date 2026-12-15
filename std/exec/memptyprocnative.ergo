@@ -1,0 +1,896 @@
+import option
+import slices
+import sync
+
+// The pure-Ergo PTY process store behind sync.Ref: the in-memory twin of
+// the PTY-backed half of runtime/v1/exec's MemSessions
+// (NewMemorySessions), read off exec_pty_mem.go. It is disjoint from
+// memnative.ergo and memdetachednative.ergo: descriptors number from 100
+// and pids from 1000 with Start equal to the pid, and a process attaches
+// its slave to the descriptor's virtual terminal, enabling echo, as Go's
+// StartWithPTY and SpawnWithPTY do. A start first checks that the program
+// is known and the command has no buffered Stdin, then that the descriptor
+// is this store's open PTY, and only then allocates the process, so a
+// retained or closed descriptor is refused with Go's reason. A write to a
+// live terminal buffers when the terminal echoes or has no slave attached
+// and fails once the slave has closed (Complete or Kill), where a read
+// still drains buffered echoed bytes before answering "" at EOF.
+
+// memPTYProcPTY is one virtual terminal: the bytes written and not yet
+// read, whether the terminal echoes, whether a slave is attached, and
+// whether the slave has closed.
+type memPTYProcPTY { Buf string, Echo bool, SlaveAttached bool, Eof bool }
+
+// memPTYProcFD is one descriptor entry: whether it is closed and the index
+// of the PTY state it holds.
+type memPTYProcFD { Closed bool, Pty int }
+
+// memPTYProcEntry is one simulated process: its start time, program name,
+// whether it is alive and exited, the status and signal recorded, and the
+// PTY state index its slave is attached to.
+type memPTYProcEntry { Start int64, Name string, Alive bool, Exited bool, Status int, Signal int, Pty int }
+
+// memPTYProcState is the whole store: the recognized programs, the next
+// descriptor and pid counters, the descriptor table, the PTY states, and
+// the process table.
+type memPTYProcState { Programs []string, NextFD int, NextPid int, Fds Map[int, memPTYProcFD], Ptys []memPTYProcPTY, Procs Map[int, memPTYProcEntry] }
+
+// memPTYProcStore is the store; copies share the one Ref, as handles of
+// one MemSessions share its maps.
+type memPTYProcStore { state sync.Ref[memPTYProcState] }
+
+// memPTYProcRunning is what a pure-Ergo StartWithPTY allocates: the
+// process identity Go's Running carries (its pid and start time).
+type memPTYProcRunning { Pid int, Start int64 }
+
+// newMemPTYProcStore is an empty store recognizing programs, numbering
+// descriptors from 100 and pids from 1000 as ExecNewMemSessions does.
+func newMemPTYProcStore(programs []string) memPTYProcStore {
+	memPTYProcStore{state: sync.NewRef[memPTYProcState](memPTYProcState{Programs: programs, NextFD: 100, NextPid: 1000, Fds: Map[int, memPTYProcFD]{}, Ptys: []memPTYProcPTY{}, Procs: Map[int, memPTYProcEntry]{}})}
+}
+
+// memPTYProcOpenPTY allocates a virtual PTY 24 columns by 80 rows and
+// gives its descriptor number.
+func memPTYProcOpenPTY(s memPTYProcStore) int {
+	let st = s.state.Get()
+	let fd = st.NextFD
+	let mut ptys = st.Ptys
+	let pi = ptys.Len()
+	ptys = ptys.Append(memPTYProcPTY{Buf: "", Echo: false, SlaveAttached: false, Eof: false})
+	let mut fds = st.Fds
+	fds[fd] = memPTYProcFD{Closed: false, Pty: pi}
+	let next = memPTYProcState{Programs: st.Programs, NextFD: fd + 1, NextPid: st.NextPid, Fds: fds, Ptys: ptys, Procs: st.Procs}
+	s.state.Set(next)
+	fd
+}
+
+// memPTYProcClosePTY closes descriptor fd: idempotent, as Go's closeFD,
+// setting the terminal's EOF once its last reference is gone.
+func memPTYProcClosePTY(s memPTYProcStore, fd int) {
+	let st = s.state.Get()
+	match st.Fds.Get(fd) {
+	case option.None:
+	case option.Some[memPTYProcFD] as hit:
+		let mut e = hit.Value
+		if e.Closed {
+			return
+		}
+		e.Closed = true
+		let mut fds = st.Fds
+		fds[fd] = e
+		let mut ptys = st.Ptys
+		if e.Pty >= 0 {
+			let mut ps = ptys[e.Pty]
+			ps.Eof = true
+			ptys[e.Pty] = ps
+		}
+		let next = memPTYProcState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: fds, Ptys: ptys, Procs: st.Procs}
+		s.state.Set(next)
+	}
+}
+
+// memPTYProcAttach checks c against the store and fd and allocates its
+// process attached to fd's terminal, enabling terminal echo, as Go's
+// StartWithPTY and SpawnWithPTY do.
+func memPTYProcAttach(s memPTYProcStore, c Command, fd int) (int, int64) fails NotFound | Failed {
+	let st = s.state.Get()
+	if c.Name == "" || !slices.Contains(st.Programs, c.Name) {
+		return NotFound{Name: c.Name}
+	}
+	if c.Stdin != "" {
+		return Failed{Name: c.Name, Reason: "PTY command cannot specify buffered Stdin; write to PTY directly"}
+	}
+	match st.Fds.Get(fd) {
+	case option.None:
+		return Failed{Name: c.Name, Reason: "PTY does not belong to this provider or is closed"}
+	case option.Some[memPTYProcFD] as hit:
+		let fe = hit.Value
+		if fe.Closed || fe.Pty < 0 {
+			return Failed{Name: c.Name, Reason: "PTY does not belong to this provider or is closed"}
+		}
+		let pid = st.NextPid
+		let start = int64(pid)
+		let mut ptys = st.Ptys
+		let mut ps = ptys[fe.Pty]
+		ps.Echo = true
+		ps.SlaveAttached = true
+		ptys[fe.Pty] = ps
+		let mut procs = st.Procs
+		procs[pid] = memPTYProcEntry{Start: start, Name: c.Name, Alive: true, Exited: false, Status: 0, Signal: 0, Pty: fe.Pty}
+		let next = memPTYProcState{Programs: st.Programs, NextFD: st.NextFD, NextPid: pid + 1, Fds: st.Fds, Ptys: ptys, Procs: procs}
+		s.state.Set(next)
+		(pid, start)
+	}
+}
+
+// memStartWithPTY starts c attached to the PTY descriptor fd.
+func memStartWithPTY(s memPTYProcStore, c Command, fd int) memPTYProcRunning fails NotFound | Failed {
+	let (pid, start) = try memPTYProcAttach(s, c, fd)
+	memPTYProcRunning{Pid: pid, Start: start}
+}
+
+// memSpawnWithPTY starts detached c attached to the PTY descriptor fd.
+func memSpawnWithPTY(s memPTYProcStore, c Command, fd int) Detached fails NotFound | Failed {
+	let (pid, start) = try memPTYProcAttach(s, c, fd)
+	Detached{Pid: pid, Start: start, Name: c.Name}
+}
+
+// memPTYProcWrite appends data to fd's terminal buffer when it echoes or
+// no slave is attached, failing on a closed descriptor or, once the slave
+// has closed, as Go's ptyWrite does.
+func memPTYProcWrite(s memPTYProcStore, fd int, data string) fails Failed {
+	let st = s.state.Get()
+	match st.Fds.Get(fd) {
+	case option.None:
+		fail Failed{Name: "pty", Reason: "PTY is closed"}
+	case option.Some[memPTYProcFD] as hit:
+		let e = hit.Value
+		if e.Closed || e.Pty < 0 {
+			fail Failed{Name: "pty", Reason: "PTY is closed"}
+		}
+		let mut ptys = st.Ptys
+		let mut ps = ptys[e.Pty]
+		if ps.Eof {
+			fail Failed{Name: "pty", Reason: "PTY slave has closed"}
+		}
+		if ps.Echo || !ps.SlaveAttached {
+			ps.Buf = ps.Buf + data
+			ptys[e.Pty] = ps
+			let next = memPTYProcState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Ptys: ptys, Procs: st.Procs}
+			s.state.Set(next)
+		}
+	}
+}
+
+// memPTYProcRead gives fd's buffered bytes and empties the buffer, or ""
+// at EOF; on an open terminal with nothing buffered it gives "" (the
+// ready snapshot Go's blocking read would wait past).
+func memPTYProcRead(s memPTYProcStore, fd int) string fails Failed {
+	let st = s.state.Get()
+	match st.Fds.Get(fd) {
+	case option.None:
+		fail Failed{Name: "pty", Reason: "PTY is closed"}
+	case option.Some[memPTYProcFD] as hit:
+		let e = hit.Value
+		if e.Closed || e.Pty < 0 {
+			fail Failed{Name: "pty", Reason: "PTY is closed"}
+		}
+		let mut ptys = st.Ptys
+		let mut ps = ptys[e.Pty]
+		let out = ps.Buf
+		ps.Buf = ""
+		ptys[e.Pty] = ps
+		let next = memPTYProcState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Ptys: ptys, Procs: st.Procs}
+		s.state.Set(next)
+		out
+	}
+}
+
+// memPTYProcCanRead reports whether a Go read on fd would return at once:
+// bytes buffered, EOF, or a closed descriptor that fails at once.
+func memPTYProcCanRead(s memPTYProcStore, fd int) bool {
+	match s.state.Get().Fds.Get(fd) {
+	case option.None:
+		false
+	case option.Some[memPTYProcFD] as hit:
+		let e = hit.Value
+		let st = s.state.Get()
+		e.Closed || e.Pty < 0 || st.Ptys[e.Pty].Buf != "" || st.Ptys[e.Pty].Eof
+	}
+}
+
+// memPTYProcEnd marks pid's entry exited with status and signal if its
+// start matches and it has not ended, closing its terminal's slave.
+func memPTYProcEnd(s memPTYProcStore, pid int, start int64, status int, signal int) {
+	let st = s.state.Get()
+	match st.Procs.Get(pid) {
+	case option.None:
+	case option.Some[memPTYProcEntry] as hit:
+		let e = hit.Value
+		if e.Start != start || e.Exited {
+			return
+		}
+		let mut ne = e
+		ne.Alive = false
+		ne.Exited = true
+		ne.Status = status
+		ne.Signal = signal
+		let mut procs = st.Procs
+		procs[pid] = ne
+		let mut ptys = st.Ptys
+		if e.Pty >= 0 {
+			let mut ps = ptys[e.Pty]
+			ps.SlaveAttached = false
+			ps.Eof = true
+			ptys[e.Pty] = ps
+		}
+		let next = memPTYProcState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Ptys: ptys, Procs: procs}
+		s.state.Set(next)
+	}
+}
+
+// memPTYProcComplete marks pid exited with status and signal when its
+// start matches, as Go's Complete does.
+func memPTYProcComplete(s memPTYProcStore, pid int, start int64, status int, signal int) {
+	if pid <= 0 {
+		return
+	}
+	match s.state.Get().Procs.Get(pid) {
+	case option.None:
+	case option.Some[memPTYProcEntry] as hit:
+		if hit.Value.Start == start {
+			memPTYProcEnd(s, pid, start, status, signal)
+		}
+	}
+}
+
+// memPTYProcKill ends a live pid with status 137 and signal 9 when its
+// start matches, as Go's Kill does.
+func memPTYProcKill(s memPTYProcStore, pid int, start int64) {
+	if pid <= 0 {
+		return
+	}
+	match s.state.Get().Procs.Get(pid) {
+	case option.None:
+	case option.Some[memPTYProcEntry] as hit:
+		let e = hit.Value
+		if e.Alive && e.Start == start {
+			memPTYProcEnd(s, pid, start, 137, 9)
+		}
+	}
+}
+
+// memPTYProcPoll answers pid's outcome as Go's PollDetached does, in the
+// (kind, status, signal, notChild, reason) shape decodeOutcome reads:
+// 0 running, 1 exited, 2 unavailable.
+func memPTYProcPoll(s memPTYProcStore, pid int, start int64) (int, int, int, bool, string) {
+	if pid <= 0 {
+		return (2, 0, 0, true, "invalid pid")
+	}
+	match s.state.Get().Procs.Get(pid) {
+	case option.None:
+		(2, 0, 0, true, "unknown detached process")
+	case option.Some[memPTYProcEntry] as hit:
+		let e = hit.Value
+		if e.Start != start {
+			return (2, 0, 0, true, "start time mismatch")
+		}
+		if !e.Exited {
+			return (0, 0, 0, false, "")
+		}
+		(1, e.Status, e.Signal, false, "")
+	}
+}
+
+// memPTYProcStartOutcomeCode runs start on the pure store and encodes
+// its answer and, on success, the running identity.
+func memPTYProcStartOutcomeCode(s memPTYProcStore, c Command, fd int) (string, option.Option[memPTYProcRunning]) {
+	let r = memStartWithPTY(s, c, fd) catch {
+	case NotFound as f:
+		return ("NotFound|" + f.Name, option.None)
+	case Failed as f:
+		return ("Failed|" + f.Name + "|" + f.Reason, option.None)
+	}
+	("ok|\(r.Pid)|\(r.Start)", option.Some[memPTYProcRunning]{Value: r})
+}
+
+// memPTYProcStartProbeCodeOn starts c and, on success, kills it so the
+// probe leaves no live process in the pure store.
+func memPTYProcStartProbeCodeOn(s memPTYProcStore, c Command, fd int) string {
+	let (code, rr) = memPTYProcStartOutcomeCode(s, c, fd)
+	match rr {
+	case option.Some[memPTYProcRunning] as hit:
+		memPTYProcKill(s, hit.Value.Pid, hit.Value.Start)
+	case option.None:
+	}
+	code
+}
+
+// goPTYProcStartProbeCode runs Go's StartWithPTY and, on success, stops
+// the Running so the probe leaves no live process in the Go store.
+func goPTYProcStartProbeCode(m MemorySessions, c Command, p PTY) string {
+	let r = m.StartWithPTY(c, p) catch {
+	case NotFound as f:
+		return "NotFound|" + f.Name
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	case Denied:
+		return "other"
+	case Unsupported:
+		return "other"
+	}
+	let pid = r.Pid()
+	let code = "ok|\(pid)|\(int64(pid))"
+	let _ = r.Stop()
+	code
+}
+
+// memPTYProcSpawnOutcomeCode runs spawn on the pure store and encodes its
+// answer and, on success, the detached process.
+func memPTYProcSpawnOutcomeCode(s memPTYProcStore, c Command, fd int) (string, option.Option[Detached]) {
+	let d = memSpawnWithPTY(s, c, fd) catch {
+	case NotFound as f:
+		return ("NotFound|" + f.Name, option.None)
+	case Failed as f:
+		return ("Failed|" + f.Name + "|" + f.Reason, option.None)
+	}
+	("ok|\(d.Pid)|\(d.Start)|\(d.Name)", option.Some[Detached]{Value: d})
+}
+
+// goPTYProcSpawnOutcomeCode runs Go's SpawnWithPTY and encodes its answer
+// and, on success, the detached process.
+func goPTYProcSpawnOutcomeCode(m MemorySessions, c Command, p PTY) (string, option.Option[Detached]) {
+	let d = m.SpawnWithPTY(c, p) catch {
+	case NotFound as f:
+		return ("NotFound|" + f.Name, option.None)
+	case Failed as f:
+		return ("Failed|" + f.Name + "|" + f.Reason, option.None)
+	case Denied:
+		return ("other", option.None)
+	case Unsupported:
+		return ("other", option.None)
+	}
+	("ok|\(d.Pid)|\(d.Start)|\(d.Name)", option.Some[Detached]{Value: d})
+}
+
+// memPTYProcWriteCode writes data on the pure store and encodes the result.
+func memPTYProcWriteCode(s memPTYProcStore, fd int, data string) string {
+	memPTYProcWrite(s, fd, data) catch {
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	}
+	"ok"
+}
+
+// goPTYProcWriteCode writes data on Go's PTY and encodes the result.
+func goPTYProcWriteCode(h PTY, data string) string {
+	h.Write(data) catch {
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	case Unsupported:
+		return "other"
+	}
+	"ok"
+}
+
+// memPTYProcReadCode reads the pure store and encodes the result.
+func memPTYProcReadCode(s memPTYProcStore, fd int) string {
+	let text = memPTYProcRead(s, fd) catch {
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	}
+	"ok|" + text
+}
+
+// goPTYProcReadCode reads Go's PTY and encodes the result.
+func goPTYProcReadCode(h PTY) string {
+	let text = h.Read() catch {
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	case Unsupported:
+		return "other"
+	}
+	"ok|" + text
+}
+
+// memPTYProcOutcomeCode encodes an ExitOutcome as one string, so a law
+// compares pure and Go answers alike, reason text included.
+func memPTYProcOutcomeCode(o ExitOutcome) string {
+	match o {
+	case StillRunning:
+		"run"
+	case Exited as ex:
+		"exit|\(ex.Status)|\(ex.Signal)"
+	case StatusUnavailable as su:
+		if su.NotChild {
+			"unavail|true|\(su.Reason)"
+		} else {
+			"unavail|false|\(su.Reason)"
+		}
+	}
+}
+
+// memPTYProcPollCode polls the pure store and encodes the outcome.
+func memPTYProcPollCode(s memPTYProcStore, pid int, start int64) string {
+	let (kind, status, sig, notChild, reason) = memPTYProcPoll(s, pid, start)
+	memPTYProcOutcomeCode(decodeOutcome(kind, status, sig, notChild, reason))
+}
+
+// goPTYProcPollCode polls Go's store and encodes the outcome.
+func goPTYProcPollCode(m MemorySessions, d Detached) string {
+	let o = m.PollDetached(d) catch {
+	case Denied, Unsupported:
+		return "other"
+	}
+	memPTYProcOutcomeCode(o)
+}
+
+// memPTYProcStartProbeStep lends the current PTY to both probes and
+// returns it with the two encoded answers.
+func memPTYProcStartProbeStep(cur own option.Option[PTY], m MemorySessions, s memPTYProcStore, cmd Command, fd int) (option.Option[PTY], string, string) {
+	match cur {
+	case option.Some[PTY]{Value: h}:
+		let pc = memPTYProcStartProbeCodeOn(s, cmd, fd)
+		let gc = goPTYProcStartProbeCode(m, cmd, h)
+		(option.Some[PTY]{Value: h}, pc, gc)
+	case option.None:
+		(option.None, "none", "none")
+	}
+}
+
+// memPTYProcSpawnStep lends the current PTY to both spawns and returns it
+// with the two encoded answers and, on success, the detached processes.
+func memPTYProcSpawnStep(cur own option.Option[PTY], m MemorySessions, s memPTYProcStore, cmd Command, fd int) (option.Option[PTY], string, string, option.Option[Detached], option.Option[Detached]) {
+	match cur {
+	case option.Some[PTY]{Value: h}:
+		let (pc, po) = memPTYProcSpawnOutcomeCode(s, cmd, fd)
+		let (gc, goo) = goPTYProcSpawnOutcomeCode(m, cmd, h)
+		(option.Some[PTY]{Value: h}, pc, gc, po, goo)
+	case option.None:
+		(option.None, "none", "none", option.None, option.None)
+	}
+}
+
+// memPTYProcWriteStep lends the current PTY to Go's write and returns it
+// with the encoded answer.
+func memPTYProcWriteStep(cur own option.Option[PTY], data string) (option.Option[PTY], string) {
+	match cur {
+	case option.Some[PTY]{Value: h}:
+		let c = goPTYProcWriteCode(h, data)
+		(option.Some[PTY]{Value: h}, c)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+// memPTYProcReadStep lends the current PTY to Go's read and returns it
+// with the encoded answer.
+func memPTYProcReadStep(cur own option.Option[PTY]) (option.Option[PTY], string) {
+	match cur {
+	case option.Some[PTY]{Value: h}:
+		let c = goPTYProcReadCode(h)
+		(option.Some[PTY]{Value: h}, c)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+// goPTYProcComplete invokes Go's Complete on the public MemorySessions.
+func goPTYProcComplete(m MemorySessions, d Detached, status int, signal int) {
+	m.Complete(d, status, signal)
+}
+
+// goPTYProcKill invokes Go's Kill on the public MemorySessions.
+func goPTYProcKill(m MemorySessions, d Detached) {
+	m.Kill(d, 0s)
+}
+
+// MemPTYProcsAgreeWithGo: each drawn step (open or close a PTY, start a
+// program with PTY, spawn a detached program with PTY, write, read,
+// complete, kill, poll) run on the pure store and on Go's public
+// NewMemorySessions gives the same answer and the same failure name and
+// reason. A fixed preamble draws every branch once regardless of ops:
+// foreign and closed descriptors refused, non-empty stdin refused for
+// start and spawn (argument order still names an unknown program NotFound
+// first), start echo and draining unread bytes before EOF after Complete,
+// spawn echo and Kill's 137/9 status, and reads only asked of Go when the
+// pure store says bytes, EOF or a closed descriptor are ready.
+law MemPTYProcsAgreeWithGo(ops []uint8) {
+	let pure = newMemPTYProcStore([]string{"sh", "app"})
+	let goM = NewMemorySessions([]string{"sh", "app"})
+	let goOther = NewMemorySessions([]string{"sh", "app"})
+	let foreignP = goOther.OpenPTY() catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	let sh = New("sh", []string{})
+	let app = New("app", []string{})
+	let unknown = New("nosuch", []string{})
+	let badStart = WithStdin(sh, "x\n")
+	let badSpawn = WithStdin(app, "y")
+	let foreignFd = foreignP.Fd()
+	if memPTYProcStartProbeCodeOn(pure, sh, foreignFd) != goPTYProcStartProbeCode(goM, sh, foreignP) {
+		foreignP.Close()
+		return false
+	}
+	let (pcFS, _) = memPTYProcSpawnOutcomeCode(pure, sh, foreignFd)
+	let (gcFS, _) = goPTYProcSpawnOutcomeCode(goM, sh, foreignP)
+	if pcFS != gcFS {
+		foreignP.Close()
+		return false
+	}
+	if memPTYProcStartProbeCodeOn(pure, unknown, foreignFd) != goPTYProcStartProbeCode(goM, unknown, foreignP) {
+		foreignP.Close()
+		return false
+	}
+	let fd0 = memPTYProcOpenPTY(pure)
+	let gp0 = goM.OpenPTY() catch {
+	case Failed, Denied, Unsupported:
+		foreignP.Close()
+		return false
+	}
+	if gp0.Fd() != fd0 {
+		gp0.Close()
+		foreignP.Close()
+		return false
+	}
+	gp0.Close()
+	memPTYProcClosePTY(pure, fd0)
+	if memPTYProcStartProbeCodeOn(pure, sh, fd0) != goPTYProcStartProbeCode(goM, sh, foreignP) {
+		foreignP.Close()
+		return false
+	}
+	let (pcC, _) = memPTYProcSpawnOutcomeCode(pure, sh, fd0)
+	let (gcC, _) = goPTYProcSpawnOutcomeCode(goM, sh, foreignP)
+	if pcC != gcC {
+		foreignP.Close()
+		return false
+	}
+	if memPTYProcStartProbeCodeOn(pure, sh, 999) != goPTYProcStartProbeCode(goM, sh, foreignP) {
+		foreignP.Close()
+		return false
+	}
+	let (pcI, _) = memPTYProcSpawnOutcomeCode(pure, app, 999)
+	let (gcI, _) = goPTYProcSpawnOutcomeCode(goM, app, foreignP)
+	if pcI != gcI {
+		foreignP.Close()
+		return false
+	}
+	foreignP.Close()
+	let fd1 = memPTYProcOpenPTY(pure)
+	let p1 = goM.OpenPTY() catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	if p1.Fd() != fd1 {
+		p1.Close()
+		return false
+	}
+	if memPTYProcStartProbeCodeOn(pure, unknown, fd1) != goPTYProcStartProbeCode(goM, unknown, p1) {
+		p1.Close()
+		return false
+	}
+	if memPTYProcStartProbeCodeOn(pure, badStart, fd1) != goPTYProcStartProbeCode(goM, badStart, p1) {
+		p1.Close()
+		return false
+	}
+	if memPTYProcStartProbeCodeOn(pure, WithStdin(unknown, "z"), fd1) != goPTYProcStartProbeCode(goM, WithStdin(unknown, "z"), p1) {
+		p1.Close()
+		return false
+	}
+	let (pcBS, _) = memPTYProcSpawnOutcomeCode(pure, badSpawn, fd1)
+	let (gcBS, _) = goPTYProcSpawnOutcomeCode(goM, badSpawn, p1)
+	if pcBS != gcBS {
+		p1.Close()
+		return false
+	}
+	let pr1 = memStartWithPTY(pure, sh, fd1) catch {
+	case NotFound, Failed:
+		p1.Close()
+		return false
+	}
+	let gr1 = goM.StartWithPTY(sh, p1) catch {
+	case NotFound, Denied, Failed, Unsupported:
+		p1.Close()
+		return false
+	}
+	let gpid1 = gr1.Pid()
+	if pr1.Pid != gpid1 || pr1.Start != int64(gpid1) {
+		let _ = gr1.Stop()
+		p1.Close()
+		return false
+	}
+	let gd1 = Detached{Pid: gpid1, Start: int64(gpid1), Name: "sh"}
+	if memPTYProcPollCode(pure, pr1.Pid, pr1.Start) != goPTYProcPollCode(goM, gd1) {
+		let _ = gr1.Stop()
+		p1.Close()
+		return false
+	}
+	if memPTYProcWriteCode(pure, fd1, "ab") != goPTYProcWriteCode(p1, "ab") {
+		let _ = gr1.Stop()
+		p1.Close()
+		return false
+	}
+	memPTYProcComplete(pure, pr1.Pid, pr1.Start, 3, 0)
+	goPTYProcComplete(goM, gd1, 3, 0)
+	if memPTYProcPollCode(pure, pr1.Pid, pr1.Start) != goPTYProcPollCode(goM, gd1) {
+		let _ = gr1.Stop()
+		p1.Close()
+		return false
+	}
+	if memPTYProcReadCode(pure, fd1) != goPTYProcReadCode(p1) {
+		let _ = gr1.Stop()
+		p1.Close()
+		return false
+	}
+	if memPTYProcReadCode(pure, fd1) != goPTYProcReadCode(p1) {
+		let _ = gr1.Stop()
+		p1.Close()
+		return false
+	}
+	if memPTYProcWriteCode(pure, fd1, "x") != goPTYProcWriteCode(p1, "x") {
+		let _ = gr1.Stop()
+		p1.Close()
+		return false
+	}
+	let _ = gr1.Stop()
+	p1.Close()
+	memPTYProcClosePTY(pure, fd1)
+	let fd2 = memPTYProcOpenPTY(pure)
+	let p2 = goM.OpenPTY() catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	if p2.Fd() != fd2 {
+		p2.Close()
+		return false
+	}
+	let (pcS2, poS2) = memPTYProcSpawnOutcomeCode(pure, app, fd2)
+	let (gcS2, goS2) = goPTYProcSpawnOutcomeCode(goM, app, p2)
+	if pcS2 != gcS2 {
+		p2.Close()
+		return false
+	}
+	let mut pdet2 = Detached{Pid: 0, Start: int64(0), Name: ""}
+	let mut gdet2 = Detached{Pid: 0, Start: int64(0), Name: ""}
+	match poS2 {
+	case option.Some[Detached] as hit:
+		pdet2 = hit.Value
+	case option.None:
+		p2.Close()
+		return false
+	}
+	match goS2 {
+	case option.Some[Detached] as hit:
+		gdet2 = hit.Value
+	case option.None:
+		p2.Close()
+		return false
+	}
+	if memPTYProcPollCode(pure, pdet2.Pid, pdet2.Start) != goPTYProcPollCode(goM, gdet2) {
+		p2.Close()
+		return false
+	}
+	if memPTYProcWriteCode(pure, fd2, "zz") != goPTYProcWriteCode(p2, "zz") {
+		p2.Close()
+		return false
+	}
+	memPTYProcKill(pure, pdet2.Pid, pdet2.Start)
+	goPTYProcKill(goM, gdet2)
+	if memPTYProcPollCode(pure, pdet2.Pid, pdet2.Start) != goPTYProcPollCode(goM, gdet2) {
+		p2.Close()
+		return false
+	}
+	if memPTYProcReadCode(pure, fd2) != goPTYProcReadCode(p2) {
+		p2.Close()
+		return false
+	}
+	if memPTYProcReadCode(pure, fd2) != goPTYProcReadCode(p2) {
+		p2.Close()
+		return false
+	}
+	if memPTYProcWriteCode(pure, fd2, "q") != goPTYProcWriteCode(p2, "q") {
+		p2.Close()
+		return false
+	}
+	memPTYProcComplete(pure, pdet2.Pid, pdet2.Start, 11, 2)
+	goPTYProcComplete(goM, gdet2, 11, 2)
+	if memPTYProcPollCode(pure, pdet2.Pid, pdet2.Start) != goPTYProcPollCode(goM, gdet2) {
+		p2.Close()
+		return false
+	}
+	let mut curP Option[PTY] = option.Some[PTY]{Value: p2}
+	let mut curFd = fd2
+	let mut pureDets = []Detached{}
+	let mut goDets = []Detached{}
+	pureDets = pureDets.Append(pdet2)
+	goDets = goDets.Append(gdet2)
+	for b in ops {
+		let n = int(b)
+		let kind = n % 10
+		let pick = n / 10
+		if kind == 0 {
+			match curP {
+			case option.Some[PTY]{Value: h}:
+				h.Close()
+				memPTYProcClosePTY(pure, curFd)
+			case option.None:
+			}
+			curP = option.None
+			curFd = -1
+			let pfd = memPTYProcOpenPTY(pure)
+			let gp = goM.OpenPTY() catch {
+			case Failed, Denied, Unsupported:
+				return false
+			}
+			if gp.Fd() != pfd {
+				gp.Close()
+				memPTYProcClosePTY(pure, pfd)
+				return false
+			}
+			curP = option.Some[PTY]{Value: gp}
+			curFd = pfd
+		}
+		if kind == 1 {
+			match curP {
+			case option.Some[PTY]{Value: h}:
+				h.Close()
+				memPTYProcClosePTY(pure, curFd)
+			case option.None:
+			}
+			curP = option.None
+			curFd = -1
+		}
+		if kind == 2 && curFd >= 0 {
+			let cmd = if pick%4 == 0 {
+				badStart
+			} else if pick%4 == 1 {
+				unknown
+			} else if pick%4 == 2 {
+				app
+			} else {
+				sh
+			}
+			let (next, pc, gc) = memPTYProcStartProbeStep(curP, goM, pure, cmd, curFd)
+			curP = next
+			if pc != gc {
+				return false
+			}
+		}
+		if kind == 3 && curFd >= 0 {
+			let cmd = if pick%4 == 0 {
+				badSpawn
+			} else if pick%4 == 1 {
+				unknown
+			} else if pick%4 == 2 {
+				sh
+			} else {
+				app
+			}
+			let (next, pc, gc, po, goo) = memPTYProcSpawnStep(curP, goM, pure, cmd, curFd)
+			curP = next
+			if pc != gc {
+				return false
+			}
+			match po {
+			case option.Some[Detached] as hit:
+				pureDets = pureDets.Append(hit.Value)
+			case option.None:
+			}
+			match goo {
+			case option.Some[Detached] as hit:
+				goDets = goDets.Append(hit.Value)
+			case option.None:
+			}
+		}
+		if kind == 4 && curFd >= 0 {
+			let data = if pick%5 == 0 {
+				""
+			} else {
+				"w\(pick % 10)"
+			}
+			let (next, gc) = memPTYProcWriteStep(curP, data)
+			curP = next
+			if gc != memPTYProcWriteCode(pure, curFd, data) {
+				return false
+			}
+		}
+		if kind == 5 && curFd >= 0 && memPTYProcCanRead(pure, curFd) {
+			let (next, gc) = memPTYProcReadStep(curP)
+			curP = next
+			if gc != memPTYProcReadCode(pure, curFd) {
+				return false
+			}
+		}
+		if kind == 6 {
+			let sel = pick % 5
+			let idx = pick % pureDets.Len()
+			let pd = pureDets[idx]
+			let gd = goDets[idx]
+			if sel == 0 || sel == 4 {
+				if memPTYProcPollCode(pure, pd.Pid, pd.Start) != goPTYProcPollCode(goM, gd) {
+					return false
+				}
+			}
+			if sel == 1 {
+				let gwrong = Detached{Pid: gd.Pid, Start: gd.Start + 1, Name: gd.Name}
+				if memPTYProcPollCode(pure, pd.Pid, pd.Start+1) != goPTYProcPollCode(goM, gwrong) {
+					return false
+				}
+			}
+			if sel == 2 {
+				let pidU = 500000 + (pick % 100)
+				let gu = Detached{Pid: pidU, Start: 1, Name: "app"}
+				if memPTYProcPollCode(pure, pidU, 1) != goPTYProcPollCode(goM, gu) {
+					return false
+				}
+			}
+			if sel == 3 {
+				let pidBad = 0 - (pick % 5)
+				let gbad = Detached{Pid: pidBad, Start: 0, Name: "app"}
+				if memPTYProcPollCode(pure, pidBad, 0) != goPTYProcPollCode(goM, gbad) {
+					return false
+				}
+			}
+		}
+		if kind == 7 {
+			let idx = pick % pureDets.Len()
+			let pd = pureDets[idx]
+			let gd = goDets[idx]
+			let status = pick % 128
+			let sig = pick % 16
+			if pick%4 == 2 {
+				let gwrong = Detached{Pid: gd.Pid, Start: gd.Start + 1, Name: gd.Name}
+				memPTYProcComplete(pure, pd.Pid, pd.Start+1, status, sig)
+				goPTYProcComplete(goM, gwrong, status, sig)
+			} else if pick%4 == 3 {
+				memPTYProcComplete(pure, 424242, 1, status, sig)
+				goPTYProcComplete(goM, Detached{Pid: 424242, Start: 1, Name: "app"}, status, sig)
+			} else {
+				memPTYProcComplete(pure, pd.Pid, pd.Start, status, sig)
+				goPTYProcComplete(goM, gd, status, sig)
+			}
+			if memPTYProcPollCode(pure, pd.Pid, pd.Start) != goPTYProcPollCode(goM, gd) {
+				return false
+			}
+		}
+		if kind == 8 {
+			let idx = pick % pureDets.Len()
+			let pd = pureDets[idx]
+			let gd = goDets[idx]
+			if pick%3 == 2 {
+				let gwrong = Detached{Pid: gd.Pid, Start: gd.Start + 1, Name: gd.Name}
+				memPTYProcKill(pure, pd.Pid, pd.Start+1)
+				goPTYProcKill(goM, gwrong)
+			} else {
+				memPTYProcKill(pure, pd.Pid, pd.Start)
+				goPTYProcKill(goM, gd)
+			}
+			if memPTYProcPollCode(pure, pd.Pid, pd.Start) != goPTYProcPollCode(goM, gd) {
+				return false
+			}
+		}
+		if kind == 9 {
+			if pick%3 == 0 {
+				memPTYProcComplete(pure, 0, 0, 1, 0)
+				goPTYProcComplete(goM, Detached{Pid: 0, Start: 0, Name: "app"}, 1, 0)
+			} else if pick%3 == 1 {
+				memPTYProcKill(pure, -1, 0)
+				goPTYProcKill(goM, Detached{Pid: -1, Start: 0, Name: "app"})
+			} else {
+				let idx = pick % pureDets.Len()
+				let pd = pureDets[idx]
+				let gd = goDets[idx]
+				if memPTYProcPollCode(pure, pd.Pid, pd.Start) != goPTYProcPollCode(goM, gd) {
+					return false
+				}
+			}
+		}
+	}
+	match curP {
+	case option.Some[PTY]{Value: h}:
+		h.Close()
+	case option.None:
+	}
+	true
+}
