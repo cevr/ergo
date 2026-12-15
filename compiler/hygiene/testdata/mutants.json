@@ -826,6 +826,30 @@
       ]
     },
     {
+      "name": "hygiene-wallclock-sub10s-accepted",
+      "origin": "wf10 HYGIENE-TESTS-WALLCLOCK-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/wallclock.ergo",
+      "decl": "wallClockDeclComparisons",
+      "from": "\t\t\tif ok && d != 0 && (floor == 0 || d < floor) {",
+      "to": "\t\t\tif ok && d != 0 && floor == 0 {",
+      "rule": "A measured duration compared with a constant under 10s outside compiler/ must be reported: dropping the floor test lets a sub-10s wall-clock bound pass.",
+      "killers": [
+        "compiler/hygiene:law:TestsCompareNoWallClockLaw"
+      ]
+    },
+    {
+      "name": "hygiene-wallclock-compiler-bound-accepted",
+      "origin": "wf10 HYGIENE-TESTS-WALLCLOCK-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/wallclock.ergo",
+      "decl": "wallClockDeclComparisons",
+      "from": "\t\t\tif ok && d != 0 && (floor == 0 || d < floor) {",
+      "to": "\t\t\tif ok && d != 0 && floor > 0 && d < floor {",
+      "rule": "A measured duration compared with any nonzero constant under compiler/ must be reported: treating compiler/ as having the 10s floor lets a 15s bound pass.",
+      "killers": [
+        "compiler/hygiene:law:TestsCompareNoWallClockLaw"
+      ]
+    },
+    {
       "name": "hygiene-fixedwait-const-sleep-accepted",
       "origin": "wf10 HYGIENE-TESTS-FIXEDWAIT-HAS-ERGO-TWIN",
       "file": "compiler/hygiene/fixedwait.ergo",
