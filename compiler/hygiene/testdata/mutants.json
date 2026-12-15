@@ -826,6 +826,30 @@
       ]
     },
     {
+      "name": "hygiene-ergo-builds-missing-cgo-accepted",
+      "origin": "wf10 HYGIENE-ERGO-BUILDS-SETTING-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/ergo_builds.ergo",
+      "decl": "ergoBuildSiteFindings",
+      "from": "\tif !hasCgo {",
+      "to": "\tif false && !hasCgo {",
+      "rule": "A build of cmd/ergo without CGO_ENABLED=0 must be reported: accepting it lets a cgo build of the tool stand instead of the cgo-free build everywhere else.",
+      "killers": [
+        "compiler/hygiene:law:ErgoBuildsReadOneSettingLaw"
+      ]
+    },
+    {
+      "name": "hygiene-ergo-builds-missing-trimpath-accepted",
+      "origin": "wf10 HYGIENE-ERGO-BUILDS-SETTING-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/ergo_builds.ergo",
+      "decl": "ergoBuildSiteFindings",
+      "from": "\tif !hasTrimpath {",
+      "to": "\tif false && !hasTrimpath {",
+      "rule": "A build of cmd/ergo without -trimpath must be reported: accepting it lets a build whose bytes vary by checkout path stand.",
+      "killers": [
+        "compiler/hygiene:law:ErgoBuildsReadOneSettingLaw"
+      ]
+    },
+    {
       "name": "hygiene-git-locks-missing-switch-accepted",
       "origin": "wf10 HYGIENE-GIT-LOCKS-HAS-ERGO-TWIN",
       "file": "compiler/hygiene/git_locks.ergo",
