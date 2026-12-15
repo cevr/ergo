@@ -9,6 +9,7 @@ import fs
 import fstest
 import option
 import strconv
+import utf8
 
 type pwDomain {
 	span  facts.Span,
@@ -59,15 +60,86 @@ func pwIntLiteral(p syntax.Parsed, x0 dense.ID[syntax.Node]) option.Option[facts
 		return option.None
 	}
 	let tok = syntax.BasicLitOf(p.Tree, x).Tok
-	if syntax.TokKind(p, tok) != syntax.Int {
-		return option.None
+	let tk = syntax.TokKind(p, tok)
+	if tk == syntax.Int {
+		match facts.ParseInt(syntax.TokText(p, tok)) {
+		case option.Some as n:
+			return option.Some{Value: if neg { pwNegate(n.Value) } else { n.Value }}
+		case option.None:
+			return option.None
+		}
 	}
-	match facts.ParseInt(syntax.TokText(p, tok)) {
-	case option.Some as n:
-		option.Some{Value: if neg { pwNegate(n.Value) } else { n.Value }}
-	case option.None:
-		option.None
+	if tk == syntax.Rune {
+		let raw = syntax.TokText(p, tok)
+		if raw.Len() < 3 {
+			return option.None
+		}
+		let s = strconv.Unquote("\"" + pwRuneBody(raw[1:raw.Len()-1]) + "\"") catch {
+		case _:
+			return option.None
+		}
+		if s.Len() == 0 {
+			return option.None
+		}
+		let v = facts.At{Neg: false, Mag: uint64(int(utf8.DecodeRuneInString(s).Rune))}
+		return option.Some{Value: if neg { pwNegate(v) } else { v }}
 	}
+	if tk == syntax.Duration {
+		let raw = syntax.TokText(p, tok)
+		let mut i = 0
+		for i < raw.Len() && (raw[i] >= '0' && raw[i] <= '9' || raw[i] == '_') {
+			i = i + 1
+		}
+		let u = raw[i:raw.Len()]
+		let scale = if u == "ns" {
+			uint64(1)
+		} else if u == "us" || u == "µs" {
+			uint64(1000)
+		} else if u == "ms" {
+			uint64(1000000)
+		} else if u == "s" {
+			uint64(1000000000)
+		} else if u == "m" {
+			uint64(60000000000)
+		} else if u == "h" {
+			uint64(3600000000000)
+		} else {
+			uint64(0)
+		}
+		if scale == 0 {
+			return option.None
+		}
+		let mut mag = uint64(0)
+		match facts.ParseInt(raw[0:i]) {
+		case option.Some as n:
+			match n.Value {
+			case facts.At as a:
+				mag = a.Mag
+			case facts.Below:
+				return option.None
+			case facts.Above:
+				return option.None
+			}
+		case option.None:
+			return option.None
+		}
+		if mag > maxU64Val/scale {
+			return option.None
+		}
+		let v = facts.At{Neg: false, Mag: mag * scale}
+		return option.Some{Value: if neg { pwNegate(v) } else { v }}
+	}
+	option.None
+}
+
+func pwRuneBody(body string) string {
+	if body == "\"" {
+		return "\\\""
+	}
+	if body == "\\'" {
+		return "'"
+	}
+	body
 }
 
 func pwIsSubject(p syntax.Parsed, subject string, isLen bool, x0 dense.ID[syntax.Node]) bool {
@@ -194,7 +266,7 @@ func pwEvalExpr(p syntax.Parsed, subject string, dom facts.Span, isLen bool, x d
 }
 
 func pwBasicDomain(ord int) option.Option[pwDomain] {
-	if ord == 3 || ord == 7 {
+	if ord == 3 || ord == 7 || ord == 18 {
 		return option.Some{Value: pwDomain{span: facts.Span{Lo: facts.NumOf(-9223372036854775807 - 1), Hi: facts.NumOf(9223372036854775807)}, isLen: false}}
 	}
 	if ord == 4 {
@@ -429,4 +501,52 @@ law UnsupportedParamWhereStaysRefused() {
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	sum.Total == 1 && sum.Refused == 1 && sum.Results.Len() == 1 && sum.Results[0].InterpWhy == "law: parameter where clause"
+}
+
+// DurationAndRuneParamWhereLawsHold: duration and rune parameter where
+// bounds (5ms..20ms, 'a'..'f') are decidable bounds, not refusals: the
+// holding laws judge VHolds (seeded for the wide duration span, exhaustive
+// for the six runes) and the falsified duration law shrinks to its lower
+// bound, 5000000ns.
+law DurationAndRuneParamWhereLawsHold(seed int) {
+	let _ = seed
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let src = "law DurationBounded(d duration where 5ms <= d && d <= 20ms) { d >= 5ms && d <= 20ms }\n\nlaw RuneBounded(r rune where 'a' <= r && r <= 'f') { r >= 'a' && r <= 'f' }\n\nlaw DurationFailsAtLowerBound(d duration where 5ms <= d && d <= 20ms) { d > 5ms }\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	if sum.Total != 3 || sum.Holds != 2 || sum.Disagree != 1 || sum.Refused != 0 {
+		return false
+	}
+	let mut okDuration = false
+	let mut okRune = false
+	let mut okFail = false
+	for r in sum.Results {
+		if r.Name == "DurationBounded" && r.InterpStatus == VHolds && !r.Exhaustive && r.CasesRun > 0 {
+			okDuration = true
+		}
+		if r.Name == "RuneBounded" && r.InterpStatus == VHolds && r.Exhaustive && r.CasesRun == 6 {
+			okRune = true
+		}
+		if r.Name == "DurationFailsAtLowerBound" && r.InterpStatus == VDisagree && r.Input == "(d=5000000)" {
+			okFail = true
+		}
+	}
+	okDuration && okRune && okFail
 }
