@@ -515,13 +515,17 @@ type MainTabled { Main string }
 // MainAgreed is the agreement run of landing N finished.
 type MainAgreed { Landing int }
 
+// HeadRecorded is a head's record kept as intake admitted it.
+type HeadRecorded { Head string, Record HeadRecord }
+
 // Fact is one change the store's journal records; Apply folds it into a
 // snapshot.
-type Fact = HeadMoved | HoldMoved | GroupSpent | MainTabled | MainAgreed
+type Fact = HeadMoved | HeadRecorded | HoldMoved | GroupSpent | MainTabled | MainAgreed
 
-// IntakeHead is intake's verdict on a head: its class and, for an IN
-// head, git's answer to "is it already in the trial (or on main)?".
-type IntakeHead { Head string, Class IntakeClass, Member Membership }
+// IntakeHead is intake's verdict on a head: its class, for an IN head
+// git's answer to "is it already in the trial (or on main)?", and its
+// record, kept when the verdict moves the head.
+type IntakeHead { Head string, Class IntakeClass, Member Membership, Record HeadRecord }
 
 // PlaceHold is the root holding a head.
 type PlaceHold { Head string }
@@ -556,7 +560,7 @@ type Command = IntakeHead | PlaceHold | LiftHold | StartBatch | EndBatch | Abort
 // Fresh is the snapshot of a queue that never ran: no head, no hold,
 // group 1, nothing tabled or agreed.
 func Fresh() Snapshot {
-	Snapshot{Heads: Map[string, HeadState]{}, Hold: HoldClear, NextGroup: 1, LastTabledMain: "", Agreed: []int{}}
+	Snapshot{Heads: Map[string, HeadState]{}, Records: Map[string, HeadRecord]{}, Hold: HoldClear, NextGroup: 1, LastTabledMain: "", Agreed: []int{}}
 }
 
 // HeadOf is a head's state in a snapshot: Pushed for a head it has not seen.
@@ -599,7 +603,8 @@ func Decide(s Snapshot, c Command) []Fact {
 		case IntakeHold | IntakeEmpty | IntakeConflict | IntakeOutsidePaths:
 			IntakeEvent(i.Class)
 		}
-		headFacts(s, []string{i.Head}, e)
+		let moved = headFacts(s, []string{i.Head}, e)
+		if moved.Len() == 0 { moved } else { []Fact{HeadRecorded{Head: i.Head, Record: i.Record}}.Concat(moved) }
 	case PlaceHold as p:
 		headFacts(s, []string{p.Head}, HoldHead)
 	case LiftHold as l:
@@ -639,16 +644,20 @@ func Apply(s Snapshot, f Fact) Snapshot {
 	case HeadMoved as m:
 		let mut heads = s.Heads
 		heads[m.Head] = machines.Next(HeadOf(s, m.Head), StepHead(HeadOf(s, m.Head), m.Event))
-		Snapshot{Heads: heads, Hold: s.Hold, NextGroup: s.NextGroup, LastTabledMain: s.LastTabledMain, Agreed: s.Agreed}
+		Snapshot{..s, Heads: heads}
+	case HeadRecorded as r:
+		let mut records = s.Records
+		records[r.Head] = r.Record
+		Snapshot{..s, Records: records}
 	case HoldMoved as h:
-		Snapshot{Heads: s.Heads, Hold: h.Hold, NextGroup: s.NextGroup, LastTabledMain: s.LastTabledMain, Agreed: s.Agreed}
+		Snapshot{..s, Hold: h.Hold}
 	case GroupSpent:
-		Snapshot{Heads: s.Heads, Hold: s.Hold, NextGroup: s.NextGroup + 1, LastTabledMain: s.LastTabledMain, Agreed: s.Agreed}
+		Snapshot{..s, NextGroup: s.NextGroup + 1}
 	case MainTabled as t:
-		Snapshot{Heads: s.Heads, Hold: s.Hold, NextGroup: s.NextGroup, LastTabledMain: t.Main, Agreed: s.Agreed}
+		Snapshot{..s, LastTabledMain: t.Main}
 	case MainAgreed as a:
 		let agreed = if slices.Contains(s.Agreed, a.Landing) { s.Agreed } else { s.Agreed.Append(a.Landing) }
-		Snapshot{Heads: s.Heads, Hold: s.Hold, NextGroup: s.NextGroup, LastTabledMain: s.LastTabledMain, Agreed: agreed}
+		Snapshot{..s, Agreed: agreed}
 	}
 }
 
@@ -662,7 +671,7 @@ func ApplyAll(s Snapshot, facts []Fact) Snapshot {
 }
 
 // Replay is the snapshot a restart resumes from (LandQueue.tla Restart):
-// every InBatch head is back InTrial, every other head, the hold, the
+// every InBatch head is back InTrial, every other head, the records, the hold, the
 // group number and the cursors are kept. A run the stop cut short left
 // no fact, so its watcher slot is idle (ReplayWatcher).
 func Replay(s Snapshot) Snapshot {
@@ -670,7 +679,7 @@ func Replay(s Snapshot) Snapshot {
 	for h, st in s.Heads {
 		heads[h] = ReplayHead(st)
 	}
-	Snapshot{Heads: heads, Hold: s.Hold, NextGroup: s.NextGroup, LastTabledMain: s.LastTabledMain, Agreed: s.Agreed}
+	Snapshot{Heads: heads, Hold: s.Hold, NextGroup: s.NextGroup, LastTabledMain: s.LastTabledMain, Agreed: s.Agreed, Records: s.Records}
 }
 
 // LandingLandsOnlyVerifiedHeads: a landing's facts land exactly the
@@ -678,7 +687,7 @@ func Replay(s Snapshot) Snapshot {
 // exactly when it got past its claim, and set land.hold exactly when it
 // failed after it.
 law LandingLandsOnlyVerifiedHeads(heads Map[string, HeadState], e LandingExit, claimed []string) {
-	let s = Snapshot{Heads: heads, Hold: Fresh().Hold, NextGroup: Fresh().NextGroup, LastTabledMain: "", Agreed: []int{}}
+	let s = Snapshot{..Fresh(), Heads: heads}
 	let after = ApplyAll(s, Decide(s, EndLanding{Exit: e, Heads: claimed}))
 	let mut ok = (after.NextGroup == 2) == claimedExit(e) && (after.Hold == HoldSet) == (e == ClaimedFailed)
 	for h, st in heads {
@@ -692,7 +701,7 @@ law LandingLandsOnlyVerifiedHeads(heads Map[string, HeadState], e LandingExit, c
 // stopped one with every head through ReplayHead and nothing else changed.
 law ReplayRollsBackBatchesAndKeepsTheRest(s Snapshot) {
 	let r = Replay(s)
-	let mut ok = r.Hold == s.Hold && r.NextGroup == s.NextGroup && r.LastTabledMain == s.LastTabledMain && r.Agreed == s.Agreed && r.Heads.Len() == s.Heads.Len()
+	let mut ok = r.Records == s.Records && r.Hold == s.Hold && r.NextGroup == s.NextGroup && r.LastTabledMain == s.LastTabledMain && r.Agreed == s.Agreed && r.Heads.Len() == s.Heads.Len()
 	for h, st in s.Heads {
 		ok = ok && HeadOf(r, h) == ReplayHead(st)
 	}
