@@ -1,0 +1,265 @@
+// Package task: tree.ergo is the generator graph of a workspace over
+// the nodes and their stored last runs, the folder listing digest the
+// affected set compares, and the decoded last-run record
+// (internal/task/gen.go Graph/edgesOf/orderOf and affected.go
+// ListingDigest).
+
+import hex
+import option
+import sha256
+import slices
+import strings
+
+// Entry is one name a folder holds, with whether it is a folder.
+type Entry {
+	Name string,
+	Dir  bool,
+}
+
+// ListingDigest is the listing digest of a folder holding entries, which
+// are sorted by name, as listing computes it for a folder on disk.
+func ListingDigest(entries []Entry) string {
+	let mut parts = []string{}
+	for e in entries {
+		let mark = if e.Dir { "d" } else { "f" }
+		parts = parts.Append(mark + e.Name + "\x00")
+	}
+	hex.Encode(sha256.Sum(strings.Join(parts, "")))
+}
+
+// LastRun is a node's stored last run decoded from its record: the files
+// and folders it read and the files it wrote. File and output paths are
+// as the record holds them; a folder path has no trailing "/".
+type LastRun {
+	Files []string,
+	Dirs  []string,
+	Outs  []string,
+}
+
+// DecodeLastRun decodes a stored last-run record (ergo-task/2 lines: env,
+// in, dir and out), or None when the text is not a record this format
+// reads.
+func DecodeLastRun(text string) option.Option[LastRun] {
+	let lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	if lines.Len() < 2 || lines[0] != "ergo-task/2" {
+		return option.None
+	}
+	let mut files = []string{}
+	let mut dirs = []string{}
+	let mut outs = []string{}
+	for li in 1..lines.Len() {
+		let (key, rest) = strings.CutOrAll(lines[li], " ")
+		if key == "env" {
+			if rest.Len() < 2 || !strings.HasPrefix(rest, "\"") || !strings.HasSuffix(rest, "\"") {
+				return option.None
+			}
+		} else if key == "in" || key == "dir" || key == "out" {
+			let path = match strings.Cut(rest, " ") {
+			case option.Some{Value: h}:
+				h.After
+			case option.None:
+				return option.None
+			}
+			if key == "in" {
+				files = files.Append(path)
+			} else if key == "dir" {
+				dirs = dirs.Append(path)
+			} else {
+				outs = outs.Append(path)
+			}
+		} else {
+			return option.None
+		}
+	}
+	option.Some{Value: LastRun{Files: files, Dirs: dirs, Outs: outs}}
+}
+
+// Graph is the nodes and the edges their last runs give.
+type Graph {
+	Nodes []Node,
+	// Known says which nodes have a stored last run.
+	Known []bool,
+	// Edges are pairs (from, to) of node indexes: from writes a file to
+	// reads, or a file in a folder to lists. Sorted, no repeats, no self
+	// edge.
+	Edges [](int, int),
+	// Order is the nodes in an order every edge outside a cycle agrees
+	// with, ties by their declaration order.
+	Order []int,
+	// Cycles are the sets of nodes that read each other's outputs, each in
+	// declaration order.
+	Cycles [][]int,
+}
+
+// folderRead turns a stored folder path (no trailing "/") into a read
+// path in the Node form, where a folder ends in "/".
+func folderRead(dir string) string {
+	if strings.HasSuffix(dir, "/") {
+		dir
+	} else {
+		dir + "/"
+	}
+}
+
+// edgeBetween reports whether node a's writes match node b's reads: a
+// file b read or lies in a folder b listed, via matchesRead. A node with
+// a stored last run uses its record's inputs and outputs; a node without
+// one falls back to the declaration its Node carries.
+func edgeBetween(a Node, ar LastRun, ak bool, b Node, br LastRun, bk bool) bool {
+	let outs = if ak { ar.Outs } else { a.Writes }
+	for o in outs {
+		if bk {
+			for f in br.Files {
+				if matchesRead(o, f) {
+					return true
+				}
+			}
+			for d in br.Dirs {
+				if matchesRead(o, folderRead(d)) {
+					return true
+				}
+			}
+		} else {
+			for r in b.Reads {
+				if matchesRead(o, r) {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+// orderEdges orders the nodes so that every edge outside a cycle runs from
+// earlier to later; among the parts ready at once, the one declared first
+// goes first. A cycle is one part, its nodes in declaration order. This is
+// internal/task orderOf: strongly connected components by reachability,
+// then a stable topological order over the parts.
+func orderEdges(n int, edges [](int, int)) ([]int, [][]int) {
+	let total = n * n
+	let mut reach = []bool{}
+	for _ in 0..total {
+		reach = reach.Append(false)
+	}
+	for e in edges {
+		let (a, b) = e
+		reach[a*n+b] = true
+	}
+	for k in 0..n {
+		for i in 0..n {
+			if reach[i*n+k] {
+				for j in 0..n {
+					if reach[k*n+j] {
+						reach[i*n+j] = true
+					}
+				}
+			}
+		}
+	}
+	let mut partOf = []int{}
+	for _ in 0..n {
+		partOf = partOf.Append(-1)
+	}
+	let mut parts = [][]int{}
+	for i in 0..n {
+		if partOf[i] < 0 {
+			let p = parts.Len()
+			let mut part = []int{}
+			for j in 0..n {
+				if partOf[j] < 0 && (j == i || (reach[i*n+j] && reach[j*n+i])) {
+					partOf[j] = p
+					part = part.Append(j)
+				}
+			}
+			parts = parts.Append(part)
+		}
+	}
+	let pcount = parts.Len()
+	let mut indeg = []int{}
+	for _ in 0..pcount {
+		indeg = indeg.Append(0)
+	}
+	let mut pnext = [][]int{}
+	for _ in 0..pcount {
+		pnext = pnext.Append([]int{})
+	}
+	let mut seen = []bool{}
+	for _ in 0..pcount*pcount {
+		seen = seen.Append(false)
+	}
+	for e in edges {
+		let (a, b) = e
+		let pa = partOf[a]
+		let pb = partOf[b]
+		if pa != pb && !seen[pa*pcount+pb] {
+			seen[pa*pcount+pb] = true
+			indeg[pb] = indeg[pb] + 1
+			pnext[pa] = pnext[pa].Append(pb)
+		}
+	}
+	let mut ready = []int{}
+	for p in 0..pcount {
+		if indeg[p] == 0 {
+			ready = ready.Append(p)
+		}
+	}
+	let mut order = []int{}
+	let mut cycles = [][]int{}
+	for ready.Len() > 0 {
+		slices.SortFunc(ready, func(x int, y int) int { parts[x][0] - parts[y][0] })
+		let p = ready[0]
+		ready = ready[1:ready.Len()]
+		for v in parts[p] {
+			order = order.Append(v)
+		}
+		if parts[p].Len() > 1 {
+			cycles = cycles.Append(parts[p])
+		}
+		for q in pnext[p] {
+			indeg[q] = indeg[q] - 1
+			if indeg[q] == 0 {
+				ready = ready.Append(q)
+			}
+		}
+	}
+	(order, cycles)
+}
+
+// GraphOf builds the graph of nodes over their stored last runs: which
+// nodes have a record, the write-to-read edges (no self edge, sorted and
+// without repeats), the cycles and the order. A node whose record is
+// absent keeps its declared writes and reads for edges, so a missing last
+// run still propagates to the readers of what it writes.
+func GraphOf(nodes []Node, records Map[string, LastRun]) Graph {
+	let n = nodes.Len()
+	let mut known = []bool{}
+	let mut recs = []LastRun{}
+	for node in nodes {
+		match records.Get(node.Name) {
+		case option.Some{Value: rec}:
+			known = known.Append(true)
+			recs = recs.Append(rec)
+		case option.None:
+			known = known.Append(false)
+			recs = recs.Append(LastRun{Files: []string{}, Dirs: []string{}, Outs: []string{}})
+		}
+	}
+	let mut edges = [](int, int){}
+	for b in 0..n {
+		for a in 0..n {
+			if a != b && edgeBetween(nodes[a], recs[a], known[a], nodes[b], recs[b], known[b]) {
+				edges = edges.Append((a, b))
+			}
+		}
+	}
+	slices.SortFunc(edges, func(x (int, int), y (int, int)) int {
+		let (xa, xb) = x
+		let (ya, yb) = y
+		if xa != ya {
+			return xa - ya
+		}
+		xb - yb
+	})
+	let order, cycles = orderEdges(n, edges)
+	Graph{Nodes: nodes, Known: known, Edges: edges, Order: order, Cycles: cycles}
+}
