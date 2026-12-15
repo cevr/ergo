@@ -187,8 +187,11 @@ type program struct {
 
 // loader reads and checks one program.
 type loader struct {
-	fsys     FS
-	platform gobind.Platform
+	// sharedDiags are the diagnostics a shared load keeps (checkShared,
+	// CheckTree), by package; nil refuses the load at the first one.
+	sharedDiags map[*loadedPackage][]report.Diagnostic
+	fsys        FS
+	platform    gobind.Platform
 	// experiments are the Go experiments of the target (goExperiments):
 	// with platform, they choose the module Go files go build compiles
 	// (buildsFor). The check cache sees a flip through the digest of

@@ -150,39 +150,11 @@ func checkPackagesFS(fsys FS, dirs []string, platform gobind.Platform, keep bool
 			imported[l.pkgs[imp.path]] = true
 		}
 	}
-	diags := map[*loadedPackage][]report.Diagnostic{}
-	// shared checks p as path unless a package it imports has diagnostics,
-	// and reports whether the load stays shared.
-	shared := func(p *loadedPackage, path string) bool {
-		for _, imp := range p.imports {
-			if q := l.pkgs[l.resolvedImportPath(p, imp.path)]; q != nil && q.broken {
-				p.broken = true
-			}
-		}
-		if p.broken {
-			return true
-		}
-		ds := l.checkShared(p, path)
-		if len(ds) == 0 {
-			return true
-		}
-		if !keep {
-			return false
-		}
-		p.broken = true
-		for _, d := range ds {
-			diags[p] = append(diags[p], report.Diagnostic{
-				Code:    d.Code,
-				File:    p.files[d.File].rel,
-				Message: d.Message,
-				Span:    report.Span{Offset: d.Offset, Length: d.Length, Line: d.Line, Column: d.Column},
-				Fix:     reportFix(d.Fix),
-			})
-		}
-		return true
+	if keep {
+		l.sharedDiags = map[*loadedPackage][]report.Diagnostic{}
 	}
 	for _, p := range l.order {
-		if imported[p] && !shared(p, p.path) {
+		if imported[p] && !l.checkShared(p, p.path) {
 			return nil, ErrNotShared
 		}
 	}
@@ -192,7 +164,7 @@ func checkPackagesFS(fsys FS, dirs []string, platform gobind.Platform, keep bool
 		switch {
 		case !imported[p]:
 			// Its one check: no package imports it, so it is main.
-			if !shared(p, "main") {
+			if !l.checkShared(p, "main") {
 				return nil, ErrNotShared
 			}
 		}
@@ -213,9 +185,10 @@ func checkPackagesFS(fsys FS, dirs []string, platform gobind.Platform, keep bool
 			prog.goModule = l.goModule
 		}
 		out[i] = Analysis{program: prog, pkg: root.pkg}
-		for _, q := range append(imports[:len(imports):len(imports)], root) {
-			out[i].Diagnostics = append(out[i].Diagnostics, diags[q]...)
+		for _, q := range imports {
+			out[i].Diagnostics = append(out[i].Diagnostics, l.sharedDiags[q]...)
 		}
+		out[i].Diagnostics = append(out[i].Diagnostics, l.sharedDiags[root]...)
 		if root.broken {
 			out[i].pkg = nil
 		}
@@ -223,7 +196,11 @@ func checkPackagesFS(fsys FS, dirs []string, platform gobind.Platform, keep bool
 	if len(l.bindings) > 0 {
 		return nil, ErrNotShared
 	}
-	if len(diags) == 0 && l.coversModule(dirs) {
+	if len(l.sharedDiags) > 0 {
+		// A load of each package alone judges nothing either.
+		return out, nil
+	}
+	if l.coversModule(dirs) {
 		// Only a load of the whole module judges (check.ReportUnfed); a
 		// load of part of it decides nothing, and the bindings it leaves
 		// are neither run nor skipped.
@@ -274,8 +251,41 @@ func (l *loader) reportUnfed(selected []*loadedPackage, out []Analysis) {
 }
 
 // checkShared checks the package p as path, as checkAll checks it, and
-// returns its diagnostics.
-func (l *loader) checkShared(p *loadedPackage, path string) []check.Diagnostic {
+// reports whether the load stays shared: p has no diagnostic, or the load
+// keeps them (sharedDiags is not nil; a package that imports one with
+// diagnostics is then not checked, as checkPackage skips it).
+func (l *loader) checkShared(p *loadedPackage, path string) bool {
+	for _, imp := range p.imports {
+		if q := l.pkgs[l.resolvedImportPath(p, imp.path)]; q != nil && q.broken {
+			p.broken = true
+		}
+	}
+	if p.broken {
+		return true
+	}
+	ds := l.checkSharedPackage(p, path)
+	if len(ds) == 0 {
+		return true
+	}
+	if l.sharedDiags == nil {
+		return false
+	}
+	p.broken = true
+	for _, d := range ds {
+		l.sharedDiags[p] = append(l.sharedDiags[p], report.Diagnostic{
+			Code:    d.Code,
+			File:    p.files[d.File].rel,
+			Message: d.Message,
+			Span:    report.Span{Offset: d.Offset, Length: d.Length, Line: d.Line, Column: d.Column},
+			Fix:     reportFix(d.Fix),
+		})
+	}
+	return true
+}
+
+// checkSharedPackage checks the package p as path and returns its
+// diagnostics.
+func (l *loader) checkSharedPackage(p *loadedPackage, path string) []check.Diagnostic {
 	files := make([]*syntax.File, len(p.files))
 	for k, f := range p.files {
 		files[k] = f.syntax
