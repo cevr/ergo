@@ -1987,13 +1987,8 @@
       "from": "\t\tif !JoinsToTheFile(text, u.Units) {",
       "to": "\t\tif false {",
       "rule": "A plugin's units are checked to join to the file before any caller uses them (memory's PluginFailuresAreUnanswered).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PluginFailuresAreUnanswered"
       ]
     },
     {
@@ -2003,13 +1998,8 @@
       "from": "\tcase SitesAre as s:\n\t\ts.Sites\n\tcase NotProvided as e:\n\t\te\n",
       "to": "\tcase SitesAre as s:\n\t\ts.Sites\n\tcase NotProvided:\n\t\t[]Site{}\n",
       "rule": "A level-1 plugin asked for Sites fails NotProvided, never an empty list (memory's PluginIsTransparent, level 1).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PluginIsTransparent"
       ]
     },
     {
@@ -2019,13 +2009,8 @@
       "from": "\tlet a = try one(p, CheckOf{Base: base, Layer: layer})\n",
       "to": "\tlet a = one(p, CheckOf{Base: base, Layer: layer}) catch {\n\tcase Unanswered:\n\t\tCheckIs{Diagnostics: []Diagnostic{}}\n\t}\n",
       "rule": "A plugin that died is Unanswered, never read as no diagnostics (memory's PluginFailuresAreUnanswered).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PluginFailuresAreUnanswered"
       ]
     },
     {
@@ -2035,13 +2020,8 @@
       "from": "\tif answers.Len() != requests.Len() {",
       "to": "\tif false {",
       "rule": "A plugin that ends well and answers fewer lines than requests is Unanswered (memory's PluginFailuresAreUnanswered: a silent plugin).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PluginFailuresAreUnanswered"
       ]
     },
     {
@@ -2051,13 +2031,8 @@
       "from": "\tlet words = strings.Fields(p.command)",
       "to": "\tlet words = exec.Split(p.command)",
       "rule": "A plugin command is its words split at white space (the plugin-test-died case runs sh -c false).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:PluginCommandSplitsWhitespaceWords"
       ]
     },
     {
@@ -2650,13 +2625,8 @@
       "from": "\tmatch p.known.Get(json.Encode(wireCodec, r)) {\n",
       "to": "\tmatch p.known.Get(json.Encode(wireCodec, r) + \"x\") {\n",
       "rule": "A request the plugin answered ahead is not asked again (memory's TreeMergeStartsThePluginTwice).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:TreeMergeStartsThePluginTwice"
       ]
     },
     {
