@@ -1,0 +1,69 @@
+{
+  "about": "modules/wayland wire mutants: message size alignment, wire string NUL checks, argument padding, and client object id reuse before delete_id.",
+  "mutants": [
+    {
+      "name": "wayland-wire-bad-size-unaligned",
+      "origin": "WAYLAND-WIRE-CODEC-AND-OBJECT-IDS",
+      "file": "modules/wayland/wire/codec.ergo",
+      "from": "\tsize >= headerSize && size%4 == 0",
+      "to": "\tsize >= headerSize",
+      "rule": "A message header size below 8 or not a multiple of 4 is refused with BadSize.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/wire:law:Codec.BadHeaderSizeRejected"
+        ]
+      },
+      "killers": [
+        "modules/wayland/wire:law:Codec.BadHeaderSizeRejected"
+      ]
+    },
+    {
+      "name": "wayland-wire-no-nul-check",
+      "origin": "WAYLAND-WIRE-CODEC-AND-OBJECT-IDS",
+      "file": "modules/wayland/wire/codec.ergo",
+      "from": "\tif n < 1 || payload[start+n-1] != byte(0) {",
+      "to": "\tif n < 1 {",
+      "rule": "A wire string must end in its NUL; DecodeArgs refuses one without with BadString.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/wire:MalformedStringsRejected"
+        ]
+      },
+      "killers": [
+        "modules/wayland/wire:MalformedStringsRejected"
+      ]
+    },
+    {
+      "name": "wayland-wire-padding-skipped",
+      "origin": "WAYLAND-WIRE-CODEC-AND-OBJECT-IDS",
+      "file": "modules/wayland/wire/codec.ergo",
+      "from": "\t((n + 3) / 4) * 4",
+      "to": "\tn",
+      "rule": "Wire strings and arrays pad their bytes to a multiple of four.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/wire:law:Codec.ArgsRoundTrip"
+        ]
+      },
+      "killers": [
+        "modules/wayland/wire:law:Codec.ArgsRoundTrip"
+      ]
+    },
+    {
+      "name": "wayland-wire-id-reused-before-delete",
+      "origin": "WAYLAND-WIRE-CODEC-AND-OBJECT-IDS",
+      "file": "modules/wayland/wire/objects.ergo",
+      "from": "\t\t\tclientIdState{next: s.next, retired: s.retired.Append(id), free: s.free}",
+      "to": "\t\t\tclientIdState{next: s.next, retired: s.retired, free: s.free.Append(id)}",
+      "rule": "A retired client id is not free for Alloc before wl_display.delete_id.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/wire:law:IdAlloc.IdDeletedOnlyAfterAck"
+        ]
+      },
+      "killers": [
+        "modules/wayland/wire:law:IdAlloc.IdDeletedOnlyAfterAck"
+      ]
+    }
+  ]
+}

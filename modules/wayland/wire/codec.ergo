@@ -1,0 +1,309 @@
+import bits
+import math
+
+// WireCodec implements Codec over little-endian Wayland wire bytes.
+type WireCodec {} implements Codec
+
+// FixedFromFloat rounds f to the nearest 24.8 fixed-point value.
+func FixedFromFloat(f float64) Fixed {
+	Fixed{Raw: int32(math.Floor(f*256.0 + 0.5))}
+}
+
+// ToFloat64 is f as a float64.
+func ToFloat64(f Fixed) float64 {
+	float64(f.Raw) / 256.0
+}
+
+// Encode implements Codec.Encode.
+func Encode(_ WireCodec, m Message) []byte fails BadSize {
+	let size = headerSize + m.Payload.Len()
+	if m.Payload.Len()%4 != 0 || size > 0xFFFF {
+		return BadSize{Size: size}
+	}
+	let word = (uint32(size) << uint32(16)) | uint32(m.Opcode)
+	le32(m.Object).Concat(le32(word)).AppendBytes(m.Payload)
+}
+
+// DecodeOne implements Codec.DecodeOne.
+func DecodeOne(_ WireCodec, buf []byte) Decoded fails ShortHeader | BadSize | Truncated {
+	if buf.Len() < headerSize {
+		return ShortHeader
+	}
+	let object = readLE32(buf, 0)
+	let word = readLE32(buf, 4)
+	let size = int((word >> uint32(16)) & uint32(0xFFFF))
+	let opcode = uint16(word & uint32(0xFFFF))
+	if !validHeaderSize(size) {
+		return BadSize{Size: size}
+	}
+	if size > buf.Len() {
+		return Truncated
+	}
+	Decoded{
+		Message: Message{Object: object, Opcode: opcode, Payload: buf[headerSize:size]},
+		Rest:    buf[size:buf.Len()],
+	}
+}
+
+// Split implements Codec.Split.
+func Split(_ WireCodec, buffered []byte) Stream fails BadSize {
+	let mut messages = []Message{}
+	let mut at = 0
+	for buffered.Len()-at >= headerSize {
+		let word = readLE32(buffered, at+4)
+		let size = int((word >> uint32(16)) & uint32(0xFFFF))
+		if !validHeaderSize(size) {
+			return BadSize{Size: size}
+		}
+		if size > buffered.Len()-at {
+			break
+		}
+		let object = readLE32(buffered, at)
+		let opcode = uint16(word & uint32(0xFFFF))
+		let payload = buffered[at+headerSize : at+size]
+		messages = messages.Append(Message{Object: object, Opcode: opcode, Payload: payload})
+		at = at + size
+	}
+	Stream{Messages: messages, Rest: buffered[at:buffered.Len()]}
+}
+
+// EncodeArgs implements Codec.EncodeArgs.
+func EncodeArgs(_ WireCodec, kinds []ArgKind, args []Arg) Encoded fails BadString | ArgMismatch {
+	if kinds.Len() != args.Len() {
+		let at = if kinds.Len() < args.Len() { kinds.Len() } else { args.Len() }
+		return ArgMismatch{At: at}
+	}
+	let mut out = []byte{}
+	let mut fds = 0
+	for i, kind in kinds {
+		let (chunk, nfd) = try encodeArg(kind, args[i], i)
+		out = out.AppendBytes(chunk)
+		fds = fds + nfd
+	}
+	Encoded{Bytes: out, FDs: fds}
+}
+
+// DecodeArgs implements Codec.DecodeArgs.
+func DecodeArgs(_ WireCodec, kinds []ArgKind, payload []byte, fds int) DecodedArgs fails Truncated | BadString | MissingFD | TrailingBytes {
+	let mut args = []Arg{}
+	let mut pos = 0
+	let mut used = 0
+	for kind in kinds {
+		match kind {
+		case IntKind:
+			if payload.Len()-pos < 4 {
+				return Truncated
+			}
+			args = args.Append(IntArg{V: bits.Signed32(readLE32(payload, pos))})
+			pos = pos + 4
+		case UintKind:
+			if payload.Len()-pos < 4 {
+				return Truncated
+			}
+			args = args.Append(UintArg{V: readLE32(payload, pos)})
+			pos = pos + 4
+		case FixedKind:
+			if payload.Len()-pos < 4 {
+				return Truncated
+			}
+			args = args.Append(FixedArg{V: Fixed{Raw: bits.Signed32(readLE32(payload, pos))}})
+			pos = pos + 4
+		case StringKind:
+			let (s, next) = try readString(payload, pos)
+			args = args.Append(StrArg{V: s})
+			pos = next
+		case ArrayKind:
+			if payload.Len()-pos < 4 {
+				return Truncated
+			}
+			let n32 = readLE32(payload, pos)
+			let rem = payload.Len() - (pos + 4)
+			if uint64(n32) > uint64(rem) {
+				return Truncated
+			}
+			let n = int(n32)
+			let padded = align4(n)
+			if rem < padded {
+				return Truncated
+			}
+			let data = payload[pos+4 : pos+4+n]
+			args = args.Append(ArrayArg{V: data})
+			pos = pos + 4 + padded
+		case ObjectKind:
+			if payload.Len()-pos < 4 {
+				return Truncated
+			}
+			args = args.Append(ObjArg{Id: readLE32(payload, pos)})
+			pos = pos + 4
+		case NewIdKind:
+			if payload.Len()-pos < 4 {
+				return Truncated
+			}
+			args = args.Append(NewIdArg{Id: readLE32(payload, pos)})
+			pos = pos + 4
+		case UntypedNewIdKind:
+			let (iface, next) = try readString(payload, pos)
+			pos = next
+			if payload.Len()-pos < 8 {
+				return Truncated
+			}
+			let version = readLE32(payload, pos)
+			let id = readLE32(payload, pos+4)
+			pos = pos + 8
+			args = args.Append(UntypedNewIdArg{Iface: iface, Version: version, Id: id})
+		case FdKind:
+			if used >= fds {
+				return MissingFD
+			}
+			used = used + 1
+			args = args.Append(FdArg)
+		}
+	}
+	if pos != payload.Len() {
+		return TrailingBytes
+	}
+	DecodedArgs{Args: args, FDs: used}
+}
+
+// encodeArg is one argument's wire bytes and descriptor count.
+func encodeArg(kind ArgKind, arg Arg, at int) ([]byte, int) fails BadString | ArgMismatch {
+	match kind {
+	case IntKind:
+		match arg {
+		case IntArg as a:
+			return (le32(bits.Unsigned32(a.V)), 0)
+		case _:
+			return ArgMismatch{At: at}
+		}
+	case UintKind:
+		match arg {
+		case UintArg as a:
+			return (le32(a.V), 0)
+		case _:
+			return ArgMismatch{At: at}
+		}
+	case FixedKind:
+		match arg {
+		case FixedArg as a:
+			return (le32(bits.Unsigned32(a.V.Raw)), 0)
+		case _:
+			return ArgMismatch{At: at}
+		}
+	case StringKind:
+		match arg {
+		case StrArg as a:
+			return (try encodedString(a.V), 0)
+		case _:
+			return ArgMismatch{At: at}
+		}
+	case ArrayKind:
+		match arg {
+		case ArrayArg as a:
+			return (encodedArray(a.V), 0)
+		case _:
+			return ArgMismatch{At: at}
+		}
+	case ObjectKind:
+		match arg {
+		case ObjArg as a:
+			return (le32(a.Id), 0)
+		case _:
+			return ArgMismatch{At: at}
+		}
+	case NewIdKind:
+		match arg {
+		case NewIdArg as a:
+			return (le32(a.Id), 0)
+		case _:
+			return ArgMismatch{At: at}
+		}
+	case UntypedNewIdKind:
+		match arg {
+		case UntypedNewIdArg as a:
+			let iface = try encodedString(a.Iface)
+			return (iface.Concat(le32(a.Version)).Concat(le32(a.Id)), 0)
+		case _:
+			return ArgMismatch{At: at}
+		}
+	case FdKind:
+		match arg {
+		case FdArg:
+			return ([]byte{}, 1)
+		case _:
+			return ArgMismatch{At: at}
+		}
+	}
+}
+
+// encodedString is s as a wire string: u32 length with the NUL, bytes, NUL, and zero padding.
+func encodedString(s string) []byte fails BadString {
+	let data = s.Bytes()
+	for b in data {
+		if b == byte(0) {
+			return BadString
+		}
+	}
+	let n = data.Len() + 1
+	let pad = align4(n) - n
+	le32(uint32(n)).AppendBytes(data).Append(byte(0)).AppendBytes([]byte{0}.Repeat(pad))
+}
+
+// encodedArray is bs as a wire array: u32 length, bytes and zero padding.
+func encodedArray(bs []byte) []byte {
+	let n = bs.Len()
+	let pad = align4(n) - n
+	le32(uint32(n)).AppendBytes(bs).AppendBytes([]byte{0}.Repeat(pad))
+}
+
+// readString is the wire string at pos and the offset after its padding.
+func readString(payload []byte, pos int) (string, int) fails Truncated | BadString {
+	if payload.Len()-pos < 4 {
+		return Truncated
+	}
+	let n32 = readLE32(payload, pos)
+	if n32 == uint32(0) {
+		return BadString
+	}
+	let rem = payload.Len() - (pos + 4)
+	if uint64(n32) > uint64(rem) {
+		return Truncated
+	}
+	let n = int(n32)
+	let padded = align4(n)
+	if rem < padded {
+		return Truncated
+	}
+	let start = pos + 4
+	if !validWireString(payload, start, n) {
+		return BadString
+	}
+	(payload[start : start+n-1].Text(), start + padded)
+}
+
+// validWireString is whether n wire string bytes at start end in their NUL and hold no other NUL.
+func validWireString(payload []byte, start int, n int) bool {
+	if n < 1 || payload[start+n-1] != byte(0) {
+		return false
+	}
+	for i in 0..n-1 {
+		if payload[start+i] == byte(0) {
+			return false
+		}
+	}
+	true
+}
+
+// validHeaderSize is whether size is a whole message header and payload size.
+func validHeaderSize(size int) bool {
+	size >= headerSize && size%4 == 0
+}
+
+// align4 rounds n up to a multiple of four.
+func align4(n int) int {
+	((n + 3) / 4) * 4
+}
+
+// readLE32 is the little-endian u32 at off.
+func readLE32(b []byte, off int) uint32 {
+	uint32(b[off]) | (uint32(b[off+1]) << uint32(8)) | (uint32(b[off+2]) << uint32(16)) | (uint32(b[off+3]) << uint32(24))
+}
