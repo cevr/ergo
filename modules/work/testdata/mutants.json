@@ -1934,13 +1934,8 @@
       "from": "\tif u.Members.Len() == 0 {\n\t\treturn option.None",
       "to": "\tif true {\n\t\treturn option.None",
       "rule": "A unit both sides changed apart merges by its members (memory's MembersMergeIsTheReference).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MembersMergeIsTheReference"
       ]
     },
     {
@@ -1950,13 +1945,8 @@
       "from": "\t\tif lines.Clashes == 0 && base != option.None {",
       "to": "\t\tif false {",
       "rule": "A unit both sides changed on lines apart merges by lines within it (memory's BodyLinesMergeWithinTheUnit).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:BodyLinesMergeWithinTheUnit"
       ]
     },
     {
@@ -1977,13 +1967,8 @@
       "from": "} else if base == option.None { \"SameNewHandle\" } else {",
       "to": "} else if base == option.None { \"SameDeclaration\" } else {",
       "rule": "Two units of one name both sides added apart are SameNewHandle (memory's UnitsMergeIsTheReference).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:UnitsMergeIsTheReference"
       ]
     },
     {
@@ -1993,13 +1978,8 @@
       "from": "\tlet overlap = if parent != \"\" { \"SameMember\" }",
       "to": "\tlet overlap = if parent != \"\" { \"SameDeclaration\" }",
       "rule": "Two members both sides changed apart are SameMember (memory's MembersMergeIsTheReference).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MembersMergeIsTheReference"
       ]
     },
     {
@@ -2009,13 +1989,8 @@
       "from": "\t\tif o != t {\n\t\t\treturn option.None\n\t\t}\n",
       "to": "",
       "rule": "A unit both sides added with other text around its members is SameNewHandle, not merged by members (memory's MembersMergeIsTheReference, fresh and tail).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MembersMergeIsTheReference"
       ]
     },
     {
@@ -2025,13 +2000,8 @@
       "from": "option.Some[string]{Value: o.After}, option.Some[string]{Value: t.After}",
       "to": "option.Some[string]{Value: o.After}, option.Some[string]{Value: o.After}",
       "rule": "The text after a unit's members takes the side that changed it (memory's MembersMergeIsTheReference, tail).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MembersMergeIsTheReference"
       ]
     },
     {
