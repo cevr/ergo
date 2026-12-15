@@ -591,13 +591,8 @@
       "from": "\tif equal(theirs, base, same) || equal(ours, theirs, same) {",
       "to": "\tif equal(theirs, base, same) || equal(ours, theirs, same) || theirs == None {",
       "rule": "A removal against a change is a conflict, never a removal (the plan's mutant): classes' RowsByUnitsAreTheReference.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:RowsByUnitsAreTheReference"
       ]
     },
     {
@@ -650,14 +645,9 @@
       "file": "modules/work/classes/classes.ergo",
       "from": "\t\tif line != \"\" && slices.Contains(b, line) && !slices.Contains(t, line) {\n",
       "to": "\t\tif false {\n",
-      "rule": "A line theirs removed is not in the merge: classes' LinesAreTheReference.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
+      "rule": "A line theirs removed is not in the merge: classes' MergeLinesIsTheList.",
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:MergeLinesIsTheList"
       ]
     },
     {
@@ -677,14 +667,9 @@
       "file": "modules/work/classes/classes.ergo",
       "from": "\tcase Derived, Json:\n\t\treturn ByUnits(c, base, ours, theirs)\n",
       "to": "\tcase Json:\n\t\treturn ByUnits(c, base, ours, theirs)\n\tcase Derived:\n",
-      "rule": "A derived file is never merged by lines (the plan: regenerate, never merge): classes' DerivedIsNeverMerged.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
+      "rule": "A derived file is never merged by lines (the plan: regenerate, never merge): classes' DerivedIsNotMergedByLines.",
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:DerivedIsNotMergedByLines"
       ]
     },
     {
