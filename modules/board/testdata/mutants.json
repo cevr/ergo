@@ -1102,11 +1102,11 @@
       "rule": "Snapshot answers from the store's cached State while the file's workspace version is the cache's, reading one row, not every projection row: a request's steps do not grow with the log on SQLite.",
       "anchor": {
         "tests": [
-          "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+          "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
         ]
       },
       "killers": [
-        "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+        "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
       ]
     },
     {
@@ -1135,12 +1135,12 @@
       "anchor": {
         "tests": [
           "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
-          "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+          "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
         ]
       },
       "killers": [
         "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
-        "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+        "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
       ]
     },
     {
@@ -1153,12 +1153,12 @@
       "anchor": {
         "tests": [
           "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
-          "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+          "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
         ]
       },
       "killers": [
         "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
-        "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+        "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
       ]
     },
     {
