@@ -204,6 +204,18 @@
       "killers": [
         "examples/metrics/cmd/metrics:VirtualClockFeed"
       ]
+    },
+    {
+      "name": "metrics-parse-accepts-a-three-field-line",
+      "origin": "wf10 W1215S",
+      "file": "examples/metrics/series/sample.ergo",
+      "decl": "Parse",
+      "from": "if fields.Len() != 2 {",
+      "to": "if fields.Len() < 2 {",
+      "rule": "Parse refuses a line that is not two fields (time and value) with BadSample.",
+      "killers": [
+        "examples/metrics/series:law:ParseRefusesALineThatIsNotTimeAndValue"
+      ]
     }
   ]
 }
