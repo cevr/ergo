@@ -472,6 +472,9 @@ github.com/cevr/ergo/runtime/v1/net.NetHostKind	net.FDIntoKeepsTheSocketAsGo	erg
 github.com/cevr/ergo/runtime/v1/net.NetHostOpenFile	net.FDIntoKeepsTheSocketAsGo	ergo_net_open_file
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http.DecodePathAgreesWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPListen	http.ListenAgreesWithGo
+github.com/cevr/ergo/runtime/v1/http.HTTPDoInto	http.SendIntoDeliversTheBodyInOrderAsGo
+github.com/cevr/ergo/runtime/v1/http.HTTPIntoFile	http.SendIntoDeliversTheBodyInOrderAsGo
+github.com/cevr/ergo/runtime/v1/http.BodyFile	http.SendIntoDeliversTheBodyInOrderAsGo
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	signal.SignalNumberAgreesWithGo	ergo_signal_number
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_watch
 github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_unwatch
