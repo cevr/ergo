@@ -23,6 +23,7 @@
      await PATH                reads the fifo PATH to its end: R 1
      write TEXT, closein       I kind errno name reason
    Texts print as LEN:BYTES. Every handle is dropped at the end. */
+#ifndef ERGO_EXEC_FREESTANDING
 #include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
@@ -345,3 +346,101 @@ int main(void) {
     }
     return test_pty_laws();
 }
+#else /* ERGO_EXEC_FREESTANDING */
+
+/* Freestanding: the laws of ergo_exec.c's detached program primitives
+   that runtime/v1/exec's TestNativeExecPrimitivesAgreeWithGo held to their
+   Go twins, run by compiler/nativert's ErgoExecTermPrimitivesHold. It
+   spawns a sleeping program, checks Alive with its start and with another
+   start, kills it with a positive grace and checks that it ended by
+   SIGTERM (15, status 143) and that Alive then answers 0. */
+#include "ergo_rt.h"
+
+static int g_failures = 0;
+
+static int64_t slen(const char *s) {
+    int64_t n = 0;
+    while (s[n] != 0) {
+        n++;
+    }
+    return n;
+}
+
+static void say(const char *s) { (void)ergo_write(2, (const uint8_t *)s, slen(s)); }
+
+#define LAW(name, cond)                \
+    do {                               \
+        if (!(cond)) {                 \
+            say("ergo_exec_test: " name "\n"); \
+            g_failures++;              \
+        }                              \
+    } while (0)
+
+/* Request fields, as std exec writes them: decimal length, ':', bytes. */
+typedef struct {
+    uint8_t p[1024];
+    int64_t n;
+} Buf;
+
+static void add(Buf *b, const char *s) {
+    int64_t len = slen(s);
+    char d[24];
+    int k = 24;
+    if (len == 0) {
+        d[--k] = '0';
+    } else {
+        for (int64_t v = len; v > 0; v /= 10) {
+            d[--k] = (char)('0' + v % 10);
+        }
+    }
+    int64_t dn = 24 - k;
+    __builtin_memcpy(b->p + b->n, d + k, (size_t)dn);
+    b->n += dn;
+    b->p[b->n++] = ':';
+    __builtin_memcpy(b->p + b->n, s, (size_t)len);
+    b->n += len;
+}
+
+/* Spawns sleep 5 with both sinks discarded and no standard input. */
+static ErgoExecSpawn spawn_sleep(void) {
+    Buf b = {{0}, 0};
+    add(&b, "1");
+    add(&b, "");
+    add(&b, "0");
+    add(&b, "1");
+    add(&b, "");
+    add(&b, "0");
+    add(&b, "sleep");
+    add(&b, "");
+    add(&b, "");
+    add(&b, "/usr/bin:/bin");
+    add(&b, "1");
+    add(&b, "5");
+    add(&b, "PATH=/usr/bin:/bin");
+    return ergo_exec_spawn(b.p, b.n);
+}
+
+int main(void) {
+    ErgoExecSpawn s = spawn_sleep();
+    LAW("spawn", s.kind == 0 && s.pid > 0 && s.start > 0);
+    if (s.kind != 0 || s.pid <= 0 || s.start <= 0) {
+        say("ergo_exec_test: failed laws\n");
+        return 1;
+    }
+    LAW("alive-while-running", ergo_exec_alive(s.pid, s.start) == 1);
+    LAW("alive-other-start", ergo_exec_alive(s.pid, s.start + 1) == 0);
+    ergo_exec_kill(s.pid, s.start, 2000000000); /* 2s grace */
+    ErgoExecOutcome o = ergo_exec_wait_detached(s.pid, s.start);
+    LAW("kill-grace-ends-by-sigterm", o.kind == 1 && o.signal == 15 && o.status == 143);
+    LAW("alive-after-end", ergo_exec_alive(s.pid, s.start) == 0);
+    if (o.reason.ptr != NULL) {
+        ergo_rc_drop((void *)(uintptr_t)o.reason.ptr, NULL);
+    }
+    if (g_failures != 0) {
+        say("ergo_exec_test: failed laws\n");
+        return 1;
+    }
+    return 0;
+}
+
+#endif /* ERGO_EXEC_FREESTANDING */
