@@ -2807,11 +2807,11 @@
       "rule": "A trashed workspace does not hold its name (memory's RmThenNewTakesTheName; the new-after-rm case).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:RmThenNewTakesTheName"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RmThenNewTakesTheName"
       ]
     },
     {
@@ -2823,11 +2823,11 @@
       "rule": "Freeing a name forgets the trash under it, so the new record is the one name finds (memory's RmThenNewTakesTheName).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:RmThenNewTakesTheName"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RmThenNewTakesTheName"
       ]
     },
     {
@@ -2855,11 +2855,11 @@
       "rule": "A name made and removed again in one second gets a trash of its own (memory's RemovedAgainInOneSecond).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:RemovedAgainInOneSecond"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RemovedAgainInOneSecond"
       ]
     },
     {
@@ -3015,11 +3015,11 @@
       "rule": "adopt writes no push guard into the copy (memory's AdoptLeavesPushesToTheOwner).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:AdoptLeavesPushesToTheOwner"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:AdoptLeavesPushesToTheOwner"
       ]
     },
     {
