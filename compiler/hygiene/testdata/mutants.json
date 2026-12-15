@@ -776,6 +776,30 @@
       "killers": [
         "compiler/hygiene:law:SpecItemsCitedLaw"
       ]
+    },
+    {
+      "name": "hygiene-toolchain-newer-go-line-accepted",
+      "origin": "wf10 HYGIENE-TOOLCHAIN-VERSIONS-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/toolchain_versions.ergo",
+      "decl": "ToolchainVersionFindings",
+      "from": "\t\tif hasGo && toolchainVersionCompare(goVersion, pinned) > 0 {",
+      "to": "\t\tif false && hasGo && toolchainVersionCompare(goVersion, pinned) > 0 {",
+      "rule": "A go.mod whose go line is newer than the pinned toolchain must be reported: accepting it lets a module require a Go release the IR compiler patch is not ported to.",
+      "killers": [
+        "compiler/hygiene:law:ToolchainModulesAgreeLaw"
+      ]
+    },
+    {
+      "name": "hygiene-toolchain-missing-lock-port-ignored",
+      "origin": "wf10 HYGIENE-TOOLCHAIN-VERSIONS-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/toolchain_versions.ergo",
+      "decl": "ToolchainVersionFindings",
+      "from": "\tif !toolchainLockHasPort(lockText, pinned) {",
+      "to": "\tif false && !toolchainLockHasPort(lockText, pinned) {",
+      "rule": "A toolchain/ir/lock without a port line for the pinned release must be reported: ignoring it lets ergo build against a release with no port of the IR patch.",
+      "killers": [
+        "compiler/hygiene:law:ToolchainModulesAgreeLaw"
+      ]
     }
   ]
 }
