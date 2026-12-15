@@ -4328,11 +4328,11 @@
       "rule": "settle costs nothing per record that is not a reservation (SettleCostsAtMost).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:SettleCostsAtMost"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SettleCostsAtMost"
       ]
     },
     {
@@ -4344,11 +4344,11 @@
       "rule": "An rm stopped after its intent has its move redone by the next command that takes the lock (SchedulesKeepTheInvariants).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:SchedulesKeepTheInvariants"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SchedulesKeepTheInvariants"
       ]
     },
     {
@@ -4408,11 +4408,11 @@
       "rule": "settle renames a rolled-back staging folder to its tomb under the registry's lock and never deletes it there.",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:NoDeleteUnderTheLock"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoDeleteUnderTheLock"
       ]
     },
     {
