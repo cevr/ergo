@@ -180,6 +180,23 @@
       "killers": [
         "std/exec:law:MemPTYProcsAgreeWithGo"
       ]
+    },
+    {
+      "name": "exec-pty-open-resize-swaps-rows-and-cols",
+      "origin": "wf10 STD-EXEC-PTY-OPEN-AND-REATTACH-HAVE-NATIVE-ROWS-P2 r1",
+      "file": "std/exec/ptynative.ergo",
+      "decl": "Resize",
+      "from": "\tlet e = p.ops.resize(s.fd, ws.Rows, ws.Cols, ws.XPixels, ws.YPixels)",
+      "to": "\tlet e = p.ops.resize(s.fd, ws.Cols, ws.Rows, ws.XPixels, ws.YPixels)",
+      "rule": "Resize passes rows and columns to the kernel in their own order as Go's PTY.Resize does, instead of swapping them.",
+      "killers": [
+        "std/exec:law:PTYViaAgreesWithGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:PTYViaAgreesWithGo"
+        ]
+      }
     }
   ]
 }
