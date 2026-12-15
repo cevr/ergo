@@ -802,13 +802,8 @@
       "from": "\tt.registry.Put(w) catch {\n\tcase Unkept as e:\n\t\tt.lock.Release(\"\")\n\t\treturn e\n\t}\n\tt.lock.Release(\"\")\n}",
       "to": "\tt.registry.Put(w) catch {\n\tcase Unkept as e:\n\t\tt.lock.Release(\"\")\n\t\treturn e\n\t}\n}",
       "rule": "No hook runs while the registry's lock is held: NoHookUnderTheLock.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoHookUnderTheLock"
       ]
     },
     {
@@ -818,15 +813,8 @@
       "from": "\tif !trusted(t, c) {\n\t\tlet v Hooked = untrusted(c)",
       "to": "\tif false {\n\t\tlet v Hooked = untrusted(c)",
       "rule": "A config whose digest work trust has not allowed runs no hook: UnallowedConfigRunsNothing and the hooks-untrusted case.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work",
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:modules/work",
-        "examples:work"
+        "modules/work/memory:law:UnallowedConfigRunsNothing"
       ]
     },
     {
@@ -970,13 +958,8 @@
       "from": "\t\tcase HookFailed as f:\n\t\t\tlet v Hooked = f\n\t\t\treturn v",
       "to": "\t\tcase HookFailed as f:\n\t\t\tlet v Hooked = f\n\t\t\tlet _ = v",
       "rule": "A failed hook command stops its hook and is new's answer: FailedPostcreateLeavesActive and FailedHookIsInCreated.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:FailedPostcreateLeavesActive"
       ]
     },
     {
@@ -1002,13 +985,8 @@
       "from": "Setting{Key: \"WORK_ID\", Value: id}",
       "to": "Setting{Key: \"WORK_ID\", Value: \"\"}",
       "rule": "A hook sees the workspace's id as WORK_ID: the new-carries case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:HookReceivesWorkspaceIdInEnv"
       ]
     },
     {
