@@ -146,6 +146,7 @@ docs/specs/native-backend/observability.md	-	native observability for agents: tr
 docs/specs/native-backend/register.md	-	every research idea for the native backend as one row: sources, status, tag, owning unit (checked by scripts/registercheck)
 docs/specs/native-backend/std-externs.md	-	the rule that gives each Go-bound std extern a native body (Ergo, a runtime primitive, or C), native.externs rows, agreement laws and round 1's count
 docs/specs/native-backend/units.md	-	ordered native backend build units NB-1 through NB-7 with owned paths, dependencies, and verification gates
+docs/specs/packages.md	-	package model without go.mod: ergo.mod, ergo.lock, fetch without Go, the mods store class and its implementation units
 docs/specs/repo-layout.md	-	the repository's target layout and the paths the layout move retired
 docs/specs/stage0-bump.md	-	Stage0 bump
 docs/specs/supported-backends.md	-	what a supported backend is: the contracts, their laws, and the qualification receipt a provider row needs
