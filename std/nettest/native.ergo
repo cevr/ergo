@@ -2630,6 +2630,38 @@ func nativeRecvCode(o net.PipeOps, h int, max int) string {
 	"ok|" + data + "|0"
 }
 
+// nativeDialOrder: two connections dialed to one listener are accepted in
+// their dial order, the first one's dialer the first accepted's remote,
+// on the native body as on Go's NewPipe.
+func nativeDialOrder(nb nativePipeBody, o net.PipeOps, p Pipe) bool {
+	let (gl, glc) = pipeGoListenStep(option.None, p, "127.0.0.1:0")
+	let (nlc, lh) = nativeListenCode(nb, "127.0.0.1:0")
+	let mut goLn = gl
+	let mut same = glc == nlc && lh >= 0
+	let addr = if lh >= 0 { nb.mem.pipeListenerAddr(lh) } else { "127.0.0.1:1" }
+	let (g1c, g1) = pipeGoDialCode(p, addr)
+	let (n1c, c1) = nativeDialCode(nb, addr)
+	let (g2c, g2) = pipeGoDialCode(p, addr)
+	let (n2c, c2) = nativeDialCode(nb, addr)
+	same = same && g1c == n1c && g2c == n2c
+	let (goLn2, ga1, gs1) = pipeGoAcceptStep(goLn)
+	let (na1, s1) = if same { nativeAcceptCode(o, lh) } else { ("", -1) }
+	let (goLn3, ga2, gs2) = pipeGoAcceptStep(goLn2)
+	let (na2, s2) = if same { nativeAcceptCode(o, lh) } else { ("", -1) }
+	same = same && ga1 == na1 && ga2 == na2
+	goLn = pipeGoCloseListener(goLn3)
+	let shut1 = pipeGoCloseConn(g1)
+	let shut2 = pipeGoCloseConn(g2)
+	let shut3 = pipeGoCloseConn(gs1)
+	let shut4 = pipeGoCloseConn(gs2)
+	for h in []int{c1, c2, s1, s2, lh} {
+		if h >= 0 {
+			o.Close(h)
+		}
+	}
+	same
+}
+
 // PipeNetAgreesWithGo: the native route's memory network (nativePipeBody,
 // the body std/native.externs gives PipeNet and NetNewPipe, its listeners
 // and connections net's bodies on their memory arm) and Go's NewPipe
@@ -2644,6 +2676,9 @@ law PipeNetAgreesWithGo(ops []uint8, data string) {
 	let nb = nativeNewPipe()
 	let o = nb.nativeOps()
 	let p = NewPipe()
+	if !nativeDialOrder(nb, o, p) {
+		return false
+	}
 	let mut goLn option.Option[net.Listener] = option.None
 	let mut goCt option.Option[net.Conn] = option.None
 	let mut goSt option.Option[net.Conn] = option.None
