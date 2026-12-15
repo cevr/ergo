@@ -1,0 +1,21 @@
+import github.com/cevr/ergo/modules/board/board
+import github.com/cevr/ergo/modules/board/serve
+
+// SqliteSteps is an in-memory SQLite store's serve.StepsFixture: law
+// StepsPerRequestDoNotGrowWithTheLog runs here under OnSqlite, since package
+// serve imports no storage package (TestStorageImportBoundary).
+type SqliteSteps {
+	store Store,
+} implements serve.StepsFixture
+
+func sqliteStepsOf(admins []board.Principal) SqliteSteps needs go.Foreign {
+	let (st, _) = OpenWithAdmins(":memory:", admins, 100) catch {
+	case board.StoreFailed:
+		return SqliteSteps{store: NewStore()}
+	}
+	SqliteSteps{store: st}
+}
+
+func Store(s SqliteSteps) board.Store { s.store }
+
+let OnSqlite = context needs go.Foreign { serve.StepsFixture: sqliteStepsOf(board.SamplePrincipals()) }
