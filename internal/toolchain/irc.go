@@ -513,14 +513,28 @@ func dropHold(dir, name string) {
 	}
 }
 
+// maxPatchedWorkBytes is the default byte cap across dir/work/* during
+// cache trim (4 GiB).
+const maxPatchedWorkBytes int64 = 4 << 30
+
 // evict removes, from dir, the entries past the keep used last, never
 // keep's own, and never one a process holds: an entry a process took stays
-// until that process ends, so the root may keep more than n. The caller
-// holds dir's lock.
+// until that process ends, so the root may keep more than n. It also
+// trims dir/work to maxPatchedWorkBytes and sweeps orphaned work/<name>
+// directories. The caller holds dir's lock.
 func evict(dir, keep string, n int) error {
+	return evictWithWorkCap(dir, keep, n, maxPatchedWorkBytes)
+}
+
+func evictWithWorkCap(dir, keep string, n int, maxWorkBytes int64) error {
+	var errs []error
+	if err := trimPatchedWork(dir, keep, maxWorkBytes); err != nil {
+		errs = append(errs, err)
+	}
 	names, err := filepath.Glob(filepath.Join(dir, "patched-*"))
 	if err != nil {
-		return err
+		errs = append(errs, err)
+		return errors.Join(errs...)
 	}
 	type entry struct {
 		name string
@@ -549,7 +563,6 @@ func evict(dir, keep string, n int) error {
 		}
 		return strings.Compare(a.name, b.name)
 	})
-	var errs []error
 	for i, e := range entries {
 		if i < n-1 {
 			continue
@@ -569,6 +582,126 @@ func evict(dir, keep string, n int) error {
 		release()
 	}
 	return errors.Join(errs...)
+}
+
+// trimPatchedWork sweeps dir/work alongside cache trim: any work/<name>
+// whose matching dir/<name> does not exist (and whose entry lock is not
+// held) is removed immediately, and remaining unlocked work/<name> trees
+// (never keep's own) are evicted oldest-first by used/<name> mtime until
+// total work/ bytes are at or below maxBytes.
+func trimPatchedWork(dir, keep string, maxBytes int64) error {
+	workDir := filepath.Join(dir, "work")
+	des, err := os.ReadDir(workDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	type workEntry struct {
+		name string
+		path string
+		size int64
+		at   time.Time
+	}
+	var candidates []workEntry
+	var total int64
+	var errs []error
+	for _, de := range des {
+		name := de.Name()
+		workPath := filepath.Join(workDir, name)
+		if _, statErr := os.Lstat(filepath.Join(dir, name)); errors.Is(statErr, fs.ErrNotExist) {
+			release, workFree, err := freeHold(dir, name)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if workFree {
+				errs = append(errs, removeEntry(workPath))
+				os.Remove(filepath.Join(dir, "used", name))
+				release()
+				continue
+			}
+			release()
+		}
+		size, err := dirBytes(workPath)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		total += size
+		if keep != "" && name == keep {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(dir, "used", name))
+		if err != nil {
+			info, err = os.Stat(filepath.Join(dir, name))
+		}
+		if err != nil {
+			info, err = os.Stat(workPath)
+		}
+		var at time.Time
+		if err == nil {
+			at = info.ModTime()
+		}
+		candidates = append(candidates, workEntry{name: name, path: workPath, size: size, at: at})
+	}
+	if total <= maxBytes {
+		return errors.Join(errs...)
+	}
+	// Oldest use first; equal times by reverse name, matching evict.
+	slices.SortFunc(candidates, func(a, b workEntry) int {
+		if c := a.at.Compare(b.at); c != 0 {
+			return c
+		}
+		return strings.Compare(b.name, a.name)
+	})
+	for _, c := range candidates {
+		if total <= maxBytes {
+			break
+		}
+		release, workFree, err := freeHold(dir, c.name)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if !workFree {
+			release()
+			continue
+		}
+		err = removeEntry(c.path)
+		release()
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		total -= c.size
+	}
+	return errors.Join(errs...)
+}
+
+func dirBytes(root string) (int64, error) {
+	var total int64
+	err := filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		total += info.Size()
+		return nil
+	})
+	return total, err
 }
 
 // PatchedWork is the writable folder of the view whose GOROOT is root
