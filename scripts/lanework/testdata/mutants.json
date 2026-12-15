@@ -11,7 +11,7 @@
       "from": "  git -C \"$lane\" push --quiet \"$MAIN\" \"HEAD:refs/heads/$branch\"\n",
       "to": "  git -C \"$lane\" push --quiet main-checkout \"HEAD:refs/heads/$branch\"\n",
       "rule": "push reaches the main checkout by its path, so work's guard on the main-checkout remote does not stop it.",
-      "killers": ["scripts/lanework:TestPushReachesTheMainCheckoutOfAGuardedLane"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-create-keeps-guard",
@@ -20,7 +20,7 @@
       "from": "  git -C \"$path\" config --unset-all remote.main-checkout.pushurl || true\n",
       "to": "",
       "rule": "A lane create makes guards origin only; main-checkout, its push remote, takes a plain git push.",
-      "killers": ["scripts/lanework:TestCreateLeavesOnlyOriginGuarded"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-env-per-lane",
@@ -29,7 +29,7 @@
       "from": "  printf 'export GOCACHE=%s\\n' \"$cache\"\n",
       "to": "  printf 'export GOCACHE=%s/.git/gocache\\n' \"$1\"\n",
       "rule": "Every lane's env names the one shared Go cache, not a cache of its own.",
-      "killers": ["scripts/lanework:TestLanesShareOneGoCache"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-cache-relative",
@@ -38,7 +38,7 @@
       "from": "    *) fail \"the shared Go cache is not an absolute path: '$SHARED_CACHE'\" ;;\n",
       "to": "",
       "rule": "The shared Go cache is an absolute path.",
-      "killers": ["scripts/lanework:TestLaneRefusesACacheACloneCopies"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-cache-dots",
@@ -47,7 +47,7 @@
       "from": "    */./* | */../* | *//*) fail",
       "to": "    *///////*) fail",
       "rule": "The shared Go cache has no . or .. part, which would hide that it lies inside a base.",
-      "killers": ["scripts/lanework:TestLaneRefusesACacheACloneCopies"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-cache-in-base",
@@ -56,7 +56,7 @@
       "from": "  for inside in \"$SRC\" \"${SRC%/*}/.work\"",
       "to": "  for inside in \"${SRC%/*}/.work\"",
       "rule": "The shared Go cache is not inside the source base, which every lane clones.",
-      "killers": ["scripts/lanework:TestLaneRefusesACacheACloneCopies"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-cache-in-storage",
@@ -65,7 +65,7 @@
       "from": "  for inside in \"$SRC\" \"${SRC%/*}/.work\"",
       "to": "  for inside in \"$SRC\"",
       "rule": "The shared Go cache is not inside the base's workspace storage.",
-      "killers": ["scripts/lanework:TestLaneRefusesACacheACloneCopies"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-trim-unbounded",
@@ -74,7 +74,7 @@
       "from": "      [ \"$(du -sk \"$1\" | cut -f1)\" -gt \"$limit_kib\" ] || break\n",
       "to": "",
       "rule": "The trim deletes nothing while the shared cache is under its bound.",
-      "killers": ["scripts/lanework:TestCreateTrimsTheCacheOverItsBound"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-trim-never",
@@ -83,7 +83,7 @@
       "from": "  # A cache a clone would copy is refused before any lane is made.\n  cache=$(lane_gocache)\n  trim_gocache \"$cache\"\n",
       "to": "  # A cache a clone would copy is refused before any lane is made.\n  cache=$(lane_gocache)\n",
       "rule": "A lane create bounds the shared cache: Go's own trim bounds it by age only.",
-      "killers": ["scripts/lanework:TestCreateTrimsTheCacheOverItsBound"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-trim-recent",
@@ -92,7 +92,7 @@
       "from": "    for minutes in 5760 2880 1440 720 360 120; do\n",
       "to": "    for minutes in 5760 2880 1440 720 360 120 30; do\n",
       "rule": "The trim never deletes an entry used within two hours, which a running build may hold (Go marks use at most hourly).",
-      "killers": ["scripts/lanework:TestCreateTrimsTheCacheOverItsBound"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-trim-anything",
@@ -101,7 +101,7 @@
       "from": " -mindepth 2 -maxdepth 2 -type f ",
       "to": " -maxdepth 2 -type f ",
       "rule": "The trim deletes only the cache's entries, never its own files beside them (trim.txt, README).",
-      "killers": ["scripts/lanework:TestCreateTrimsTheCacheOverItsBound"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-env-no-go-path",
@@ -110,7 +110,7 @@
       "from": "    printf 'export PATH=%s:$PATH GOTOOLCHAIN=local\\n' \"$bin\"\n",
       "to": "    :\n",
       "rule": "A lane's env puts the source's Go first on PATH.",
-      "killers": ["scripts/lanework:TestLaneEnvPutsGoModsGoFirst"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-go-bin-ignores-gomod",
@@ -119,7 +119,7 @@
       "from": "awk '$1 == \"toolchain\" { print $2 }'",
       "to": "awk '$1 == \"go\" { print \"go\" $2 }'",
       "rule": "The lane's Go is the one go.mod's toolchain line names, not its go line.",
-      "killers": ["scripts/lanework:TestLaneEnvPutsGoModsGoFirst"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-go-bin-override-ignored",
@@ -128,7 +128,7 @@
       "from": "  if [ -n \"${LANE_GO_BIN:-}\" ]; then\n",
       "to": "  if false; then\n",
       "rule": "LANE_GO_BIN names the lane's Go when it is set.",
-      "killers": ["scripts/lanework:TestLaneEnvPutsGoModsGoFirst"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-env-no-goroot",
@@ -137,7 +137,7 @@
       "from": "  printf 'export GOROOT=%s\\n' \"$(lane_goroot \"$bin\")\"\n",
       "to": "",
       "rule": "A lane's env states GOROOT, the lane's Go's, which a -trimpath build lacks.",
-      "killers": ["scripts/lanework:TestLaneEnvPutsGoModsGoFirst"]
+      "killers": ["scripts/lanework:TestSelfTests"]
     },
     {
       "name": "lanework-trial-no-drivers",
