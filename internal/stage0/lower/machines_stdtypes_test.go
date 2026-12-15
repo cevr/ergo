@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/cevr/ergo/internal/stage0/check"
@@ -142,5 +143,30 @@ func main() needs io.Console {
 	}
 	if got != want {
 		t.Fatalf("native stdout = %q, want %q", got, want)
+	}
+}
+
+// TestStdMachineInitialIsNoSourceDeclaration: a machine declared in a std
+// package has no program source file, so its initial value is not recorded in
+// ergoDecls as a source declaration. Mutant (internal/experimental/irspike/testdata/mutants.json):
+// std-machine-init-recorded.
+func TestStdMachineInitialIsNoSourceDeclaration(t *testing.T) {
+	src := `import lsp
+import machines
+
+func tip() machines.Machine[lsp.LifecycleState, lsp.LifecycleSignal, lsp.LifecycleOutcome] {
+	lsp.Lifecycle
+}
+`
+	o := lowerSource("std_machine_init", src, false)
+	if len(o.diags) > 0 {
+		t.Fatalf("check failed: %v\n%s", o.diags, src)
+	}
+	if o.err != nil || o.panicked != nil || len(o.refused) > 0 {
+		t.Fatalf("lowering failed: err=%v panic=%v refused=%+v\n%s", o.err, o.panicked, o.refused, src)
+	}
+	const entry = `Name: "machine Lifecycle"`
+	if strings.Contains(o.mainGo(), entry) {
+		t.Errorf("std machine initial is recorded in the source declaration table (%s):\n%s", entry, o.mainGo())
 	}
 }
