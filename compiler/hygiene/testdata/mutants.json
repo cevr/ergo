@@ -826,6 +826,30 @@
       ]
     },
     {
+      "name": "hygiene-mutant-names-wildcard-prefix-ignored",
+      "origin": "wf10 HYGIENE-MUTANT-NAMES-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/mutant_names.ergo",
+      "decl": "mutantNameIsLedgerRow",
+      "from": "\tif strings.HasSuffix(name, \"*\") {",
+      "to": "\tif false && strings.HasSuffix(name, \"*\") {",
+      "rule": "A trailing * names every ledger row with that prefix: ignoring the suffix check flags a wildcard that names a row.",
+      "killers": [
+        "compiler/hygiene:law:TestCommentsNameLedgerRowsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-mutant-names-stale-allow-kept",
+      "origin": "wf10 HYGIENE-MUTANT-NAMES-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/mutant_names.ergo",
+      "decl": "MutantNameFindings",
+      "from": "\t\tif used.Get(row) == option.None {",
+      "to": "\t\tif false && used.Get(row) == option.None {",
+      "rule": "An allowlist row that names no unknown mutant is stale: keeping it hides a list that never shrinks.",
+      "killers": [
+        "compiler/hygiene:law:TestCommentsNameLedgerRowsLaw"
+      ]
+    },
+    {
       "name": "hygiene-specrefs-lines-unjoined",
       "origin": "wf10 HYGIENE-SPECREFS-HAS-ERGO-TWIN",
       "file": "compiler/hygiene/specrefs.ergo",
