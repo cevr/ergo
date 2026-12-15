@@ -291,13 +291,8 @@
       "from": "\t\treturn filepath.Join([]string{filepath.Dir(base), \".work\", filepath.Base(base)})",
       "to": "\t\treturn filepath.Join([]string{filepath.Dir(base), \".work\"})",
       "rule": "gc reads only its own base's registry and trash: one home for every base beside one folder makes the bases share a registry and a trash (the gc, list and rm cases, which keep two bases' folders apart).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:WorkspaceHomeMarkerAndCloneSettingsLaws"
       ]
     },
     {
@@ -872,13 +867,8 @@
       "from": "let MarkerFile = \".git/work-id\"",
       "to": "let MarkerFile = \"work-id\"",
       "rule": "The marker is in the clone's Git folder, never in its tree (git status shows nothing): the new-carries case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:WorkspaceHomeMarkerAndCloneSettingsLaws"
       ]
     },
     {
@@ -1034,13 +1024,8 @@
       "from": "\tif !by.KeepsInodes() {",
       "to": "\tif false {",
       "rule": "A clone made file by file gets core.checkStat=minimal and core.trustctime=false: the new-carries case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:WorkspaceHomeMarkerAndCloneSettingsLaws"
       ]
     },
     {
@@ -1882,13 +1867,8 @@
       "from": "\ttry t.vcs.Configure(path, \"core.untrackedCache\", \"true\")\n",
       "to": "",
       "rule": "Every new workspace keeps Git's untracked cache, so rm's held check walks only changed folders (the new-carries case).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:WorkspaceHomeMarkerAndCloneSettingsLaws"
       ]
     },
     {
@@ -3024,13 +3004,8 @@
       "from": "\tif !allowsRemotePush(t) {\n\t\ttry t.vcs.GuardPushes(path)\n",
       "to": "\tif !allowsRemotePush(t) && false {\n\t\ttry t.vcs.GuardPushes(path)\n",
       "rule": "Every workspace, made or adopted, pushes nowhere unless work.toml says push = \"origin\" (the adopt case; memory's laws).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:WorkspaceHomeMarkerAndCloneSettingsLaws"
       ]
     },
     {
