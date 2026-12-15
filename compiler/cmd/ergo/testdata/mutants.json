@@ -1186,6 +1186,49 @@
       "to": "",
       "rule": "ergo code routes to RunCode: `ergo code` with no command prints the code command usage and exits 2, instead of reporting the backend cutover.",
       "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "cmd-ergo-dev-session-ignores-env-mismatch",
+      "origin": "wf10 SELFHOST-DEV-WATCHES-AND-RERUNS-P1",
+      "file": "compiler/cmd/ergo/dev_cmd.ergo",
+      "decl": "devAnswerOf",
+      "from": "\tif !slices.Equal(devEnvironment(req.Env), s.Env) {\n",
+      "to": "\tif false {\n",
+      "rule": "a dev request is served only in the daemon own filtered environment: a mismatched env is answered another environment and not served, never run as a check.",
+      "killers": ["compiler/cmd/ergo:law:DevAnswersMatchingCheckAndIdlesAfterInactivity"]
+    },
+    {
+      "name": "cmd-ergo-dev-session-idle-ignores-activity",
+      "origin": "wf10 SELFHOST-DEV-WATCHES-AND-RERUNS-P1",
+      "file": "compiler/cmd/ergo/dev_cmd.ergo",
+      "decl": "devAnswerOf",
+      "from": "\tlet updated = devSession{..s, Last: now}\n",
+      "to": "\tlet updated = s\n",
+      "rule": "every handled dev request resets the idle clock: activity inside the idle span keeps the daemon alive past the original span, and it expires one span after the last request.",
+      "killers": ["compiler/cmd/ergo:law:DevAnswersMatchingCheckAndIdlesAfterInactivity"]
+    },
+    {
+      "name": "cmd-ergo-budget-runs-still-a-stub",
+      "origin": "wf10 SELFHOST-BUDGET-RUNS-A-COMMAND-UNDER-ITS-BUDGET-P3",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"budget\" {\n\t\treturn RunBudget(args[1:args.Len()], workDir, environ)\n\t}\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo budget to RunBudget over compiler/budget so budgeted commands run in their decided CPU/memory scope instead of falling into the backend cutover stub.",
+      "killers": [
+        "compiler/cmd/ergo:law:BudgetRunsTheCommandInTheDecidedScope",
+        "compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"
+      ]
+    },
+    {
+      "name": "selftest-skip-law-drops-skip-line",
+      "origin": "wf10 SELF-TEST-SKIP-LAW-REPORTS-ITS-SKIP-AS-THE-GO-ROUTE",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackage",
+      "from": "\t\t\t} else if kind == eval.FnKindLaw && pats.SkipLaw != \"\" && SelectsLine(sel, noSkip, vName) {\n\t\t\t\tskipAt = skipAt.Append(ordered.Len())\n\t\t\t\tskipLines = skipLines.Append(\"skip law \" + pats.SkipLaw + \": --skip-law\")\n\t\t\t}\n",
+      "to": "\t\t\t} else if false && kind == eval.FnKindLaw && pats.SkipLaw != \"\" && SelectsLine(sel, noSkip, vName) {\n\t\t\t\tskipAt = skipAt.Append(ordered.Len())\n\t\t\t\tskipLines = skipLines.Append(\"skip law \" + pats.SkipLaw + \": --skip-law\")\n\t\t\t}\n",
+      "rule": "ergo test --skip-law NAME reports \"skip law NAME: --skip-law\" in the law's place and counts the skip in the summary line on PASS and FAIL.",
+      "killers": ["compiler/cmd/ergo:law:SkipLawReportsItsSkip"]
     }
   ]
 }

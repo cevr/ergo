@@ -595,6 +595,19 @@ func dropCell(h mut rcHeap, id int, ctx string) {
 		for i, e in c.elems {
 			dropVal(h, c.capTys[i], e, ctx)
 		}
+	} else if c.kind == rcKindScriptOp {
+		if (c.capTys[0]&1) != 0 && c.valTy >= 0 {
+			dropVal(h, c.valTy, c.elems[0], ctx)
+		}
+		let endArgs = 1 + c.capTys[2] + c.capTys[3]
+		for i in 1..endArgs {
+			dropVal(h, c.elemTy, c.elems[i], ctx)
+		}
+		if c.valTy >= 0 {
+			for i in endArgs..c.elems.Len() {
+				dropVal(h, c.valTy, c.elems[i], ctx)
+			}
+		}
 	}
 }
 
@@ -660,6 +673,19 @@ func shareCell(h mut rcHeap, id int, ctx string) {
 	} else if c.kind == rcKindClosure || c.kind == rcKindIface || c.kind == rcKindSet || c.kind == rcKindTask {
 		for i, e in c.elems {
 			shareVal(h, c.capTys[i], e, ctx)
+		}
+	} else if c.kind == rcKindScriptOp {
+		if (c.capTys[0]&1) != 0 && c.valTy >= 0 {
+			shareVal(h, c.valTy, c.elems[0], ctx)
+		}
+		let endArgs = 1 + c.capTys[2] + c.capTys[3]
+		for i in 1..endArgs {
+			shareVal(h, c.elemTy, c.elems[i], ctx)
+		}
+		if c.valTy >= 0 {
+			for i in endArgs..c.elems.Len() {
+				shareVal(h, c.valTy, c.elems[i], ctx)
+			}
 		}
 	}
 }
@@ -1232,6 +1258,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	}
 	if strings.HasPrefix(name, "ergo_alarms_") || strings.HasPrefix(name, "ergo_testdir_") {
 		return try tokenExternRC(h, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_script_") {
+		return try scriptExternRC(h, name, args, resTy)
 	}
 	if name == "print" {
 		h.out.WriteString(strOfRC(h, args[0], "ext:print"))

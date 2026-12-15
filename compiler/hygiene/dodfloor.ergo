@@ -1,0 +1,726 @@
+// One file per rule (see allow.ergo): this file is the DoD static floor
+// rule, the Ergo twin of internal/residue/dodfloor.go's DodFloorStatic
+// (scripts/dodfloor/static/static.go). The Go rule stays the reference
+// and keeps judging the tree at `ergo verify hygiene` until
+// compiler/cmd/ergo/hygiene_cmd.ergo and scripts/land/land.sh cut over,
+// so nothing calls DodFloorFindings yet and the Go twin cannot be
+// deleted in this unit.
+//
+// The rules over compiler/ .ergo files:
+//   - no-pointer-keyed-maps: no Map keyed by a borrow, a record/union/op
+//     or dense id (nor any non-string/composite/indexed/qualified key in
+//     floor-owned compiler/syntax/ and compiler/format/ packages, outside
+//     law/test decls).
+//   - dense-uint32-ids: no int32/int64/pointer/pointer-slice fields (save
+//     allowlisted scalarInt64Payloads), and no []int fields in
+//     floor-owned packages (save census).
+//   - no-per-node-scratch-allocs: in floor-owned packages (outside
+//     fixture/law files and test helpers), no slices.Repeat and no empty
+//     slice literal []T{} passed to a call inside a loop or recursive
+//     tree walk.
+
+import compiler/syntax
+import dense
+import option
+import rand
+import slices
+import strings
+
+type dodFloorFile {
+	path   string,
+	folder string,
+	parsed syntax.Parsed,
+}
+
+type dodFloorFinding {
+	file    string,
+	line    int,
+	col     int,
+	rule    string,
+	message string,
+}
+
+// DodFloorFindings runs dodfloor's static rules over files of the module
+// at modulePath, returning sorted findings in `file:line:col: RULE: message`
+// format matching scripts/dodfloor/static.
+func DodFloorFindings(modulePath string, files [](string, string)) []string {
+	let mut parsed = []dodFloorFile{}
+	let mut kinds = Map[string, string]{}
+	for i in 0..files.Len() {
+		let (path, src) = files[i]
+		let folder = dodFloorFolder(path)
+		let p = syntax.Parse(src)
+		parsed = parsed.Append(dodFloorFile{path: path, folder: folder, parsed: p})
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			let key = dodFloorTableKey(folder, syntax.NodeText(p, td.Name))
+			match dense.Unpack(td.Spec) {
+			case option.Some{Value: spec}:
+				kinds[key] = dodFloorDeclaredKind(p, spec)
+			case option.None:
+				kinds[key] = "a defined type"
+			}
+		}
+	}
+
+	let mut findings = []dodFloorFinding{}
+	let mut kids = slices.WithCapacity[uint32](64)
+	for i in 0..parsed.Len() {
+		let f = parsed[i]
+		let p = f.parsed
+		if p.Failed {
+			findings = findings.Append(dodFloorFinding{
+				file:    f.path,
+				line:    1,
+				col:     1,
+				rule:    "cannot parse",
+				message: p.Message,
+			})
+			continue
+		}
+		let lines = syntax.LinesOf(syntax.SourceOf(p))
+		let (folders, stdDense) = dodFloorImports(p, modulePath)
+		let floorOwned = dodFloorIsOwned(modulePath, f.path) && !dodFloorIsFixtureOrLaw(f.path)
+		dodFloorCheckMaps(p, f.path, f.folder, floorOwned, lines, folders, stdDense, kinds, &kids, &findings)
+		dodFloorCheckStructWidths(p, f.path, floorOwned, lines, &findings)
+		dodFloorCheckScratchAllocs(p, f.path, floorOwned, lines, &kids, &findings)
+	}
+
+	let sorted = slices.SortFunc(findings, func(a dodFloorFinding, b dodFloorFinding) int {
+		if a.file != b.file {
+			return if a.file < b.file { -1 } else { 1 }
+		}
+		if a.line != b.line {
+			return a.line - b.line
+		}
+		if a.col != b.col {
+			return a.col - b.col
+		}
+		if a.rule != b.rule {
+			return if a.rule < b.rule { -1 } else { 1 }
+		}
+		0
+	})
+
+	let mut out = slices.WithCapacity[string](sorted.Len())
+	for f in sorted {
+		out = out.Append("\(f.file):\(f.line):\(f.col): \(f.rule): \(f.message)")
+	}
+	out
+}
+
+func dodFloorIsOwned(modulePath string, rel string) bool {
+	let prefix = if modulePath == "" { "compiler" } else { modulePath }
+	strings.HasPrefix(rel, prefix+"/syntax/") || strings.HasPrefix(rel, prefix+"/format/")
+}
+
+func dodFloorIsFixtureOrLaw(rel string) bool {
+	let at = strings.LastIndex(rel, "/")
+	let base = if at < 0 { rel } else { rel[at+1:] }
+	base == "laws.ergo" || base == "fixture.ergo" || base == "lexerror.ergo" || base == "typeset.ergo"
+}
+
+func dodFloorIsScalarInt64Payload(key string) bool {
+	match key {
+	case "compiler/mutants/report.ergo:AttemptOutcome.DurationMs",
+		"compiler/testexec/verdict.ergo:VerdictStore.DurationMs",
+		"compiler/testexec/verdict.ergo:PackageOutcome.DurationMs",
+		"compiler/testexec/verdict.ergo:VerdictSummary.TotalDurationMs",
+		"compiler/build/cache.ergo:Lease.ExpiresUnix",
+		"compiler/build/cache.ergo:WarmRecord.CreatedUnix",
+		"compiler/build/slot.ergo:SlotPool.HeldSince",
+		"compiler/build/store_cap.ergo:DirItem.Size",
+		"compiler/build/store_cap.ergo:StoreStat.Size",
+		"compiler/build/store_cap.ergo:memState.NowSec",
+		"compiler/evict/disk.ergo:Item.Size",
+		"compiler/evict/disk.ergo:Item.MTime",
+		"compiler/evict/evict.ergo:capSuffix.mult",
+		"compiler/evict/evict.ergo:Entry.Bytes",
+		"compiler/evict/evict.ergo:Entry.Used",
+		"compiler/evict/evict.ergo:KindBytes.Bytes",
+		"compiler/evict/evict.ergo:KindBytes.LiveBytes",
+		"compiler/evict/evict.ergo:KindBytes.RemovedBytes",
+		"compiler/evict/evict.ergo:OverCap.Cap",
+		"compiler/evict/evict.ergo:OverCap.Bytes",
+		"compiler/evict/evict.ergo:Result.Cap",
+		"compiler/evict/evict.ergo:Result.Before",
+		"compiler/evict/evict.ergo:Result.After",
+		"compiler/evict/evict.ergo:model.cap",
+		"compiler/evict/ledger.ergo:Store.cap",
+		"compiler/evict/ledger.ergo:ledger.size",
+		"compiler/evict/ledger.ergo:ledger.floor":
+		true
+	case _:
+		false
+	}
+}
+
+func dodFloorText(p syntax.Parsed, id dense.ID[syntax.Node]) string {
+	syntax.SourceOf(p)[syntax.NodePos(p, id):syntax.NodeEnd(p, id)]
+}
+
+func dodFloorFolder(path string) string {
+	let at = strings.LastIndex(path, "/")
+	if at < 0 { "" } else { path[0:at] }
+}
+
+func dodFloorTableKey(folder string, name string) string {
+	folder + "\t" + name
+}
+
+func dodFloorImports(p syntax.Parsed, modulePath string) (Map[string, string], string) {
+	let mut folders = Map[string, string]{}
+	let mut stdDense = ""
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let is = syntax.ImportSpecOf(p.Tree, spec)
+		let mut alias = ""
+		match dense.Unpack(is.Name) {
+		case option.Some{Value: n}:
+			alias = syntax.NodeText(p, n)
+		case option.None:
+		}
+		if alias == "go" || (is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go) {
+			continue
+		}
+		let path = dodFloorImportPath(p, is)
+		if path == "dense" {
+			stdDense = if alias == "" { "dense" } else { alias }
+			continue
+		}
+		if modulePath == "" {
+			continue
+		}
+		let prefix = modulePath + "/"
+		if !strings.HasPrefix(path, prefix) {
+			continue
+		}
+		let rest = path[prefix.Len():]
+		let at = strings.LastIndex(rest, "/")
+		let qualifier = if alias != "" { alias } else if at < 0 { rest } else { rest[at+1:] }
+		folders[qualifier] = prefix + rest
+	}
+	(folders, stdDense)
+}
+
+func dodFloorImportPath(p syntax.Parsed, is syntax.ImportSpec) string {
+	let raw = syntax.NodeText(p, is.Path)
+	strings.TrimRight(strings.TrimLeft(raw, "\""), "\"")
+}
+
+func dodFloorDeclaredKind(p syntax.Parsed, spec dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, spec) {
+	case syntax.Name:
+		match syntax.NodeText(p, spec) {
+		case "string":
+			""
+		case "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "byte", "rune":
+			"a dense id"
+		case _:
+			"a defined type"
+		}
+	case syntax.StructType:
+		"a record"
+	case syntax.InterfaceType as it:
+		if syntax.Len(it.Members) > 0 && syntax.KindOf(p.Tree, syntax.Item(p.Tree, it.Members, 0)) == syntax.KVariantSpec {
+			"a union"
+		} else {
+			"an operation type"
+		}
+	case _:
+		"a defined type"
+	}
+}
+
+func dodFloorCheckMaps(p syntax.Parsed, path string, folder string, floorOwned bool, lines syntax.Lines, folders Map[string, string], stdDense string, kinds Map[string, string], kids mut []uint32, out mut []dodFloorFinding) {
+	for d in syntax.TopDecls(p) {
+		let k = syntax.KindOf(p.Tree, d)
+		if k == syntax.KLawDecl || k == syntax.KTestDecl {
+			continue
+		}
+		dodFloorCheckMapsInNode(p, path, folder, floorOwned, lines, d, folders, stdDense, kinds, kids, out)
+	}
+}
+
+func dodFloorCheckMapsInNode(p syntax.Parsed, path string, folder string, floorOwned bool, lines syntax.Lines, id dense.ID[syntax.Node], folders Map[string, string], stdDense string, kinds Map[string, string], kids mut []uint32, out mut []dodFloorFinding) {
+	if syntax.KindOf(p.Tree, id) == syntax.KMapType {
+		let m = syntax.MapTypeOf(p.Tree, id)
+		let what = dodFloorMapKeyKind(p, folder, floorOwned, m.Key, folders, stdDense, kinds)
+		if what != "" {
+			let at = syntax.PositionOf(lines, syntax.NodePos(p, m.Key))
+			let keyText = dodFloorText(p, m.Key)
+			*out = (*out).Append(dodFloorFinding{
+				file:    path,
+				line:    at.Line,
+				col:     at.Column,
+				rule:    "no-pointer-keyed-maps",
+				message: "Map keyed by \(keyText) (\(what)): use dense uint32 side tables",
+			})
+		}
+	}
+	let start = (*kids).Len()
+	*kids = syntax.Children(p.Tree, id, *kids)
+	let end = (*kids).Len()
+	for ci in start..end {
+		let child = syntax.NodeAt(p.Tree, int((*kids)[ci]))
+		dodFloorCheckMapsInNode(p, path, folder, floorOwned, lines, child, folders, stdDense, kinds, kids, out)
+	}
+	*kids = (*kids)[:start]
+}
+
+func dodFloorMapKeyKind(p syntax.Parsed, folder string, floorOwned bool, key dense.ID[syntax.Node], folders Map[string, string], stdDense string, kinds Map[string, string]) string {
+	match syntax.ViewOf(p.Tree, key) {
+	case syntax.StarExpr:
+		"a borrow"
+	case syntax.Name:
+		let name = syntax.NodeText(p, key)
+		if name == "string" {
+			""
+		} else {
+			match kinds.Get(dodFloorTableKey(folder, name)) {
+			case option.Some{Value: v}:
+				v
+			case option.None:
+				if floorOwned { "non-string key " + name + " in hot floor package" } else { "" }
+			}
+		}
+	case syntax.SelectorExpr as s:
+		let mut handled = false
+		let mut what = ""
+		if syntax.KindOf(p.Tree, s.X) == syntax.KIdent {
+			match folders.Get(syntax.NodeText(p, s.X)) {
+			case option.Some{Value: to}:
+				if to != "" {
+					handled = true
+					match kinds.Get(dodFloorTableKey(to, syntax.NodeText(p, s.Sel))) {
+					case option.Some{Value: v}:
+						what = v
+					case option.None:
+					}
+				}
+			case option.None:
+			}
+		}
+		if !handled && floorOwned {
+			what = "qualified key in hot floor package"
+		}
+		what
+	case syntax.IndexExpr as ix:
+		let mut what = ""
+		if dodFloorIsDenseIndex(p, ix, stdDense) {
+			what = "a dense id"
+		}
+		if what == "" && floorOwned {
+			what = "indexed key in hot floor package"
+		}
+		what
+	case _:
+		if floorOwned { "composite key in hot floor package" } else { "" }
+	}
+}
+
+func dodFloorIsDenseIndex(p syntax.Parsed, ix syntax.IndexExpr, stdDense string) bool {
+	if stdDense == "" || syntax.KindOf(p.Tree, ix.X) != syntax.KSelectorExpr {
+		return false
+	}
+	let s = syntax.SelectorExprOf(p.Tree, ix.X)
+	let sel = syntax.NodeText(p, s.Sel)
+	if sel != "ID" && sel != "Opt" {
+		return false
+	}
+	syntax.KindOf(p.Tree, s.X) == syntax.KIdent && syntax.NodeText(p, s.X) == stdDense
+}
+
+func dodFloorCheckStructWidths(p syntax.Parsed, path string, floorOwned bool, lines syntax.Lines, out mut []dodFloorFinding) {
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+			continue
+		}
+		let td = syntax.TypeDeclOf(p.Tree, d)
+		match dense.Unpack(td.Spec) {
+		case option.Some{Value: spec}:
+			match syntax.ViewOf(p.Tree, spec) {
+			case syntax.StructType as st:
+				dodFloorCheckFields(p, path, floorOwned, lines, syntax.NodeText(p, td.Name), st.Fields, out)
+			case syntax.InterfaceType as it:
+				for i in 0..syntax.Len(it.Members) {
+					let mem = syntax.Item(p.Tree, it.Members, i)
+					if syntax.KindOf(p.Tree, mem) == syntax.KVariantSpec {
+						let vs = syntax.VariantSpecOf(p.Tree, mem)
+						dodFloorCheckFields(p, path, floorOwned, lines, syntax.NodeText(p, vs.Name), vs.Fields, out)
+					}
+				}
+			case _:
+			}
+		case option.None:
+		}
+	}
+}
+
+func dodFloorCheckFields(p syntax.Parsed, path string, floorOwned bool, lines syntax.Lines, typeName string, flID dense.ID[syntax.Node], out mut []dodFloorFinding) {
+	if syntax.KindOf(p.Tree, flID) != syntax.KFieldList {
+		return
+	}
+	let fl = syntax.FieldListOf(p.Tree, flID)
+	for i in 0..syntax.Len(fl.List) {
+		let fid = syntax.Item(p.Tree, fl.List, i)
+		if syntax.KindOf(p.Tree, fid) != syntax.KField {
+			continue
+		}
+		let field = syntax.FieldOf(p.Tree, fid)
+		match dense.Unpack(field.Type) {
+		case option.Some{Value: ft}:
+			let nNames = syntax.Len(field.Names)
+			let count = if nNames == 0 { 1 } else { nNames }
+			for j in 0..count {
+				let fieldName = if nNames == 0 {
+					"<embedded>"
+				} else {
+					syntax.NodeText(p, syntax.Item(p.Tree, field.Names, j))
+				}
+				let key = path + ":" + typeName + "." + fieldName
+				if dodFloorIsScalarInt64Payload(key) {
+					continue
+				}
+				let reason = dodFloorBadFieldType(p, ft, floorOwned, typeName)
+				if reason != "" {
+					let at = syntax.PositionOf(lines, syntax.NodePos(p, ft))
+					let typeText = dodFloorText(p, ft)
+					*out = (*out).Append(dodFloorFinding{
+						file:    path,
+						line:    at.Line,
+						col:     at.Column,
+						rule:    "dense-uint32-ids",
+						message: "\(typeName).\(fieldName) uses \(typeText): \(reason)",
+					})
+				}
+			}
+		case option.None:
+		}
+	}
+}
+
+func dodFloorBadFieldType(p syntax.Parsed, ft dense.ID[syntax.Node], floorOwned bool, typeName string) string {
+	match syntax.ViewOf(p.Tree, ft) {
+	case syntax.Name:
+		let name = syntax.NodeText(p, ft)
+		if name == "int32" || name == "int64" {
+			return "use dense uint32 (or uint8) IDs/offsets instead of int32/int64"
+		}
+	case syntax.StarExpr:
+		return "pointer field in compiler row/table struct violates flat SoA dense layout"
+	case syntax.ArrayType as at:
+		if syntax.KindOf(p.Tree, at.Elt) == syntax.KIdent {
+			let eltName = syntax.NodeText(p, at.Elt)
+			if eltName == "int32" || eltName == "int64" {
+				return "column slice uses int32/int64 instead of uint32/uint8"
+			}
+			if floorOwned && eltName == "int" && typeName != "census" {
+				return "column slice in syntax/format/ir should use uint32/uint8 instead of 8-byte int"
+			}
+		}
+		if syntax.KindOf(p.Tree, at.Elt) == syntax.KStarExpr {
+			return "slice of pointers in compiler row/table struct"
+		}
+	case _:
+	}
+	""
+}
+
+func dodFloorCheckScratchAllocs(p syntax.Parsed, path string, floorOwned bool, lines syntax.Lines, kids mut []uint32, out mut []dodFloorFinding) {
+	if !floorOwned {
+		return
+	}
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+			continue
+		}
+		let fd = syntax.FuncDeclOf(p.Tree, d)
+		let fnName = syntax.NodeText(p, fd.Name)
+		if strings.HasPrefix(fnName, "test") || strings.HasSuffix(fnName, "Test") || fnName == "sourcesOf" || fnName == "censusParents" || fnName == "FixLines" {
+			continue
+		}
+		match dense.Unpack(fd.Body) {
+		case option.Some{Value: body}:
+			let callsSelfOrChildren = dodFloorCallsSelfOrChildren(p, body, fnName, kids)
+			dodFloorCheckBlock(p, path, fnName, callsSelfOrChildren, lines, body, false, kids, out)
+		case option.None:
+		}
+	}
+}
+
+func dodFloorCallsSelfOrChildren(p syntax.Parsed, id dense.ID[syntax.Node], fnName string, kids mut []uint32) bool {
+	if syntax.KindOf(p.Tree, id) == syntax.KCallExpr {
+		let ce = syntax.CallExprOf(p.Tree, id)
+		if syntax.KindOf(p.Tree, ce.Fun) == syntax.KIdent {
+			let cal = syntax.NodeText(p, ce.Fun)
+			if cal == fnName || cal == "children" {
+				return true
+			}
+		}
+		if syntax.KindOf(p.Tree, ce.Fun) == syntax.KSelectorExpr {
+			let sel = syntax.SelectorExprOf(p.Tree, ce.Fun)
+			if syntax.NodeText(p, sel.Sel) == "Children" {
+				return true
+			}
+		}
+	}
+	let start = (*kids).Len()
+	*kids = syntax.Children(p.Tree, id, *kids)
+	let end = (*kids).Len()
+	let mut hit = false
+	for ci in start..end {
+		if !hit {
+			let child = syntax.NodeAt(p.Tree, int((*kids)[ci]))
+			hit = dodFloorCallsSelfOrChildren(p, child, fnName, kids)
+		}
+	}
+	*kids = (*kids)[:start]
+	hit
+}
+
+func dodFloorCheckBlock(p syntax.Parsed, path string, fnName string, callsSelfOrChildren bool, lines syntax.Lines, id dense.ID[syntax.Node], inLoop bool, kids mut []uint32, out mut []dodFloorFinding) {
+	let k = syntax.KindOf(p.Tree, id)
+	if k == syntax.KForStmt {
+		let fs = syntax.ForStmtOf(p.Tree, id)
+		match dense.Unpack(fs.Cond) {
+		case option.Some{Value: cond}:
+			dodFloorCheckBlock(p, path, fnName, callsSelfOrChildren, lines, cond, true, kids, out)
+		case option.None:
+		}
+		dodFloorCheckBlock(p, path, fnName, callsSelfOrChildren, lines, fs.Body, true, kids, out)
+		return
+	}
+	if k == syntax.KRangeStmt {
+		let rs = syntax.RangeStmtOf(p.Tree, id)
+		dodFloorCheckBlock(p, path, fnName, callsSelfOrChildren, lines, rs.X, inLoop, kids, out)
+		dodFloorCheckBlock(p, path, fnName, callsSelfOrChildren, lines, rs.Body, true, kids, out)
+		return
+	}
+	if k == syntax.KCallExpr {
+		let ce = syntax.CallExprOf(p.Tree, id)
+		if syntax.KindOf(p.Tree, ce.Fun) == syntax.KSelectorExpr {
+			let sel = syntax.SelectorExprOf(p.Tree, ce.Fun)
+			if syntax.KindOf(p.Tree, sel.X) == syntax.KIdent && syntax.NodeText(p, sel.X) == "slices" && syntax.NodeText(p, sel.Sel) == "Repeat" {
+				let at = syntax.PositionOf(lines, syntax.NodePos(p, id))
+				*out = (*out).Append(dodFloorFinding{
+					file:    path,
+					line:    at.Line,
+					col:     at.Column,
+					rule:    "no-per-node-scratch-allocs",
+					message: "in \(fnName): slices.Repeat allocates a temp slice literal and full copy; use pre-sized scratch/fast-path",
+				})
+			}
+		}
+		if inLoop || callsSelfOrChildren {
+			for i in 0..syntax.Len(ce.Args) {
+				let arg = syntax.Item(p.Tree, ce.Args, i)
+				if dodFloorIsEmptySliceLit(p, arg) {
+					let at = syntax.PositionOf(lines, syntax.NodePos(p, arg))
+					let argText = dodFloorText(p, arg)
+					*out = (*out).Append(dodFloorFinding{
+						file:    path,
+						line:    at.Line,
+						col:     at.Column,
+						rule:    "no-per-node-scratch-allocs",
+						message: "in \(fnName): empty slice literal \(argText) passed in loop/recursive walk; reuse flat scratch storage",
+					})
+				}
+			}
+		}
+	}
+	let start = (*kids).Len()
+	*kids = syntax.Children(p.Tree, id, *kids)
+	let end = (*kids).Len()
+	for ci in start..end {
+		let child = syntax.NodeAt(p.Tree, int((*kids)[ci]))
+		dodFloorCheckBlock(p, path, fnName, callsSelfOrChildren, lines, child, inLoop, kids, out)
+	}
+	*kids = (*kids)[:start]
+}
+
+func dodFloorIsEmptySliceLit(p syntax.Parsed, id dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(p.Tree, id) != syntax.KCompositeLit {
+		return false
+	}
+	let lit = syntax.CompositeLitOf(p.Tree, id)
+	if syntax.Len(lit.Elts) != 0 {
+		return false
+	}
+	match dense.Unpack(lit.Type) {
+	case option.Some{Value: ty}:
+		syntax.KindOf(p.Tree, ty) == syntax.KArrayType
+	case option.None:
+		false
+	}
+}
+
+// DodFloorStaticLaw: on a seeded module of floor-owned (syntax/format)
+// and non-floor-owned files, valid presized loops, compact records,
+// census/fixture/test exceptions and allowlisted scalar int64 payloads
+// report no findings, while unpresized empty slice literals in loops or
+// recursive walks, slices.Repeat, disallowed fat struct fields and
+// disallowed map keys report findings at their exact file:line:col in
+// static.Sort order.
+law DodFloorStaticLaw(seed uint64) {
+	let mut r = rand.SplitMix(seed)
+	let modulePath = []string{"compiler", "mod"}[r.IntN(2)]
+	let hotPkg = []string{"syntax", "format"}[r.IntN(2)]
+	let fixtureBase = []string{"laws.ergo", "fixture.ergo", "lexerror.ergo", "typeset.ergo"}[r.IntN(4)]
+
+	let typesPath = modulePath + "/types/types.ergo"
+	let typesSrc =
+			"type NodeID int\n" +
+			"type Alias string\n" +
+			"type Node { ID uint32 }\n"
+
+	let cleanFloorPath = modulePath + "/" + hotPkg + "/clean.ergo"
+	let cleanFloorSrc =
+			"import " + modulePath + "/types\n" +
+			"import slices\n" +
+			"type CompactRow { id uint32, kind uint8, items []uint32 }\n" +
+			"type census { counts []int }\n" +
+			"type OkMap { m Map[string, int], a Map[types.Alias, int] }\n" +
+			"func walkClean(n int) {\n" +
+			"\tlet mut buf = slices.WithCapacity[int](4)\n" +
+			"\tfor i in 0..n {\n" +
+			"\t\tconsume(&buf)\n" +
+			"\t}\n" +
+			"}\n" +
+			"func testScratch(n int) { for i in 0..n { consume([]int{}) } }\n" +
+			"func helperTest(n int) { for i in 0..n { consume([]int{}) } }\n" +
+			"func FixLines(n int) { for i in 0..n { consume([]int{}) } }\n" +
+			"law LawMap() { let m = Map[*types.Node, int]{}; m.Len() == 0 }\n"
+
+	let fixturePath = modulePath + "/" + hotPkg + "/" + fixtureBase
+	let fixtureSrc =
+			"type FixtureRow { items []int }\n" +
+			"type FixtureMap { m Map[int, string] }\n" +
+			"func walkFix(n int) { for i in 0..n { consume([]int{}) } }\n"
+
+	let cleanOtherPath = modulePath + "/build/clean.ergo"
+	let cleanOtherSrc =
+			"import slices\n" +
+			"type BuildRow { items []int }\n" +
+			"type BuildMap { m Map[int, string] }\n" +
+			"func walkBuild(n int) {\n" +
+			"\tfor i in 0..n { consume([]int{}) }\n" +
+			"\tlet _ = slices.Repeat([]int{0}, 2)\n" +
+			"}\n"
+
+	let badFloorScratchPath = modulePath + "/" + hotPkg + "/a_scratch.ergo"
+	let badFloorScratchSrc =
+			"import slices\n" +
+			"func rep() []int { slices.Repeat([]int{0}, 2) }\n" +
+			"func walkLoop(n int) {\n" +
+			"\tfor i in 0..n {\n" +
+			"\t\tconsume([]int{})\n" +
+			"\t}\n" +
+			"}\n" +
+			"func walkRec(n int) {\n" +
+			"\tif n > 0 { walkRec(n - 1); consume([]string{}) }\n" +
+			"}\n" +
+			"func walkCond(c bool) {\n" +
+			"\tfor c {\n" +
+			"\t\tconsume([]uint32{})\n" +
+			"\t}\n" +
+			"}\n"
+
+	let badFloorStructPath = modulePath + "/" + hotPkg + "/b_struct.ergo"
+	let badFloorStructSrc =
+			"import " + modulePath + "/types\n" +
+			"type FatRow {\n" +
+			"\ta int64,\n" +
+			"\tb *types.Node,\n" +
+			"\tc []int,\n" +
+			"\td []int32,\n" +
+			"\te []*types.Node,\n" +
+			"}\n" +
+			"type BadU = BadVar{ x int32 }\n"
+
+	let badFloorMapPath = modulePath + "/" + hotPkg + "/c_map.ergo"
+	let badFloorMapSrc =
+			"import " + modulePath + "/types\n" +
+			"import dense\n" +
+			"type BadMaps {\n" +
+			"\ta Map[*types.Node, int],\n" +
+			"\tb Map[types.NodeID, int],\n" +
+			"\tc Map[int, int],\n" +
+			"\td Map[dense.ID[types.Node], int],\n" +
+			"}\n"
+
+	let badOtherPath = modulePath + "/other/bad.ergo"
+	let badOtherSrc =
+			"import " + modulePath + "/types\n" +
+			"type BadOther {\n" +
+			"\tid int64,\n" +
+			"\tm Map[*types.Node, int],\n" +
+			"}\n"
+
+	let mut files = [](string, string){
+		(typesPath, typesSrc),
+		(cleanFloorPath, cleanFloorSrc),
+		(fixturePath, fixtureSrc),
+		(cleanOtherPath, cleanOtherSrc),
+	}
+	if modulePath == "compiler" {
+		files = files.Append(("compiler/evict/disk.ergo", "type Item { Size int64, MTime int64 }\n"))
+	}
+
+	let skipped = r.IntN(4)
+	let mut want = []string{}
+	if skipped != 0 {
+		files = files.Append((badFloorScratchPath, badFloorScratchSrc))
+	}
+	if skipped != 1 {
+		files = files.Append((badFloorStructPath, badFloorStructSrc))
+	}
+	if skipped != 2 {
+		files = files.Append((badFloorMapPath, badFloorMapSrc))
+	}
+	if skipped != 3 {
+		files = files.Append((badOtherPath, badOtherSrc))
+	}
+
+	if hotPkg == "syntax" && skipped != 3 {
+		want = want.Append(badOtherPath + ":3:5: dense-uint32-ids: BadOther.id uses int64: use dense uint32 (or uint8) IDs/offsets instead of int32/int64")
+		want = want.Append(badOtherPath + ":4:8: no-pointer-keyed-maps: Map keyed by *types.Node (a borrow): use dense uint32 side tables")
+	}
+	if skipped != 0 {
+		want = want.Append(badFloorScratchPath + ":2:20: no-per-node-scratch-allocs: in rep: slices.Repeat allocates a temp slice literal and full copy; use pre-sized scratch/fast-path")
+		want = want.Append(badFloorScratchPath + ":5:11: no-per-node-scratch-allocs: in walkLoop: empty slice literal []int{} passed in loop/recursive walk; reuse flat scratch storage")
+		want = want.Append(badFloorScratchPath + ":9:37: no-per-node-scratch-allocs: in walkRec: empty slice literal []string{} passed in loop/recursive walk; reuse flat scratch storage")
+		want = want.Append(badFloorScratchPath + ":13:11: no-per-node-scratch-allocs: in walkCond: empty slice literal []uint32{} passed in loop/recursive walk; reuse flat scratch storage")
+	}
+	if skipped != 1 {
+		want = want.Append(badFloorStructPath + ":3:4: dense-uint32-ids: FatRow.a uses int64: use dense uint32 (or uint8) IDs/offsets instead of int32/int64")
+		want = want.Append(badFloorStructPath + ":4:4: dense-uint32-ids: FatRow.b uses *types.Node: pointer field in compiler row/table struct violates flat SoA dense layout")
+		want = want.Append(badFloorStructPath + ":5:4: dense-uint32-ids: FatRow.c uses []int: column slice in syntax/format/ir should use uint32/uint8 instead of 8-byte int")
+		want = want.Append(badFloorStructPath + ":6:4: dense-uint32-ids: FatRow.d uses []int32: column slice uses int32/int64 instead of uint32/uint8")
+		want = want.Append(badFloorStructPath + ":7:4: dense-uint32-ids: FatRow.e uses []*types.Node: slice of pointers in compiler row/table struct")
+		want = want.Append(badFloorStructPath + ":9:23: dense-uint32-ids: BadVar.x uses int32: use dense uint32 (or uint8) IDs/offsets instead of int32/int64")
+	}
+	if skipped != 2 {
+		want = want.Append(badFloorMapPath + ":4:8: no-pointer-keyed-maps: Map keyed by *types.Node (a borrow): use dense uint32 side tables")
+		want = want.Append(badFloorMapPath + ":5:8: no-pointer-keyed-maps: Map keyed by types.NodeID (a dense id): use dense uint32 side tables")
+		want = want.Append(badFloorMapPath + ":6:8: no-pointer-keyed-maps: Map keyed by int (non-string key int in hot floor package): use dense uint32 side tables")
+		want = want.Append(badFloorMapPath + ":7:8: no-pointer-keyed-maps: Map keyed by dense.ID[types.Node] (a dense id): use dense uint32 side tables")
+	}
+	if hotPkg == "format" && skipped != 3 {
+		want = want.Append(badOtherPath + ":3:5: dense-uint32-ids: BadOther.id uses int64: use dense uint32 (or uint8) IDs/offsets instead of int32/int64")
+		want = want.Append(badOtherPath + ":4:8: no-pointer-keyed-maps: Map keyed by *types.Node (a borrow): use dense uint32 side tables")
+	}
+	slices.Equal(DodFloorFindings(modulePath, files), want)
+}

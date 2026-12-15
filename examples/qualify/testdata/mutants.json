@@ -138,6 +138,18 @@
       "killers": [
         "examples:qualify"
       ]
+    },
+    {
+      "name": "qualify-s3fake-lists-stale-returns-fresh-keys-first-time",
+      "origin": "wf10 B-H-LEDGER-EX-QUALIFY",
+      "file": "examples/qualify/s3fake/s3fake.ergo",
+      "decl": "list",
+      "from": "\t\tlet seen = s.seen.Get()\n\t\tlet kept = slices.Filter(out.Contents, func(o s3.Object) bool { seen.Get(textOf(o.Key)) != option.None })\n\t\tlet mut now = seen\n\t\tfor o in out.Contents {\n\t\t\tnow = now.Put(textOf(o.Key), true)\n\t\t}\n\t\ts.seen.Set(now)",
+      "to": "\t\tlet seen = s.seen.Get()\n\t\tlet mut now = seen\n\t\tfor o in out.Contents {\n\t\t\tnow = now.Put(textOf(o.Key), true)\n\t\t}\n\t\ts.seen.Set(now)\n\t\tlet kept = slices.Filter(out.Contents, func(o s3.Object) bool { now.Get(textOf(o.Key)) != option.None })",
+      "rule": "The ListsStale fault filters a listing against the keys an earlier listing had seen, so fresh keys appear only on a later listing.",
+      "killers": [
+        "examples/qualify/s3fake:law:ListingFaultsLagOrTruncateAsSpecified"
+      ]
     }
   ]
 }

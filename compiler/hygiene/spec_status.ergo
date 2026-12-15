@@ -1,0 +1,413 @@
+// One file per rule (see prose.ergo): this file is the spec-status
+// rule, the Ergo twin of internal/residue's SpecStatusIsGenerated
+// (spec_status.go): the Status paragraphs of docs/spec are written
+// from docs/spec/status.json, and each status agrees with the tests
+// that witness it. The Go rule stays the reference until the hygiene
+// command wires SpecStatusFindings (a later unit). Where Go ranges
+// over a map (the unused headings, the drifted files), the twin
+// judges names in sorted order, so its findings are deterministic.
+
+import json
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// specStatusParagraph is one paragraphs entry of docs/spec/status.json:
+// the Status paragraph its file and heading name, rendered from its
+// status and text.
+type specStatusParagraph {
+	File      string,
+	Heading   string,
+	Status    string,
+	Text      string,
+	Witnesses []string,
+}
+
+// specStatusConstruct is one constructs entry of docs/spec/status.json:
+// a part whose status the ledger states, with the tests that witness it.
+type specStatusConstruct {
+	Construct string,
+	Status    string,
+	Cell      string,
+	Section   string,
+	Witnesses []string,
+}
+
+// specStatusLedger is docs/spec/status.json as std/json reads it.
+type specStatusLedger {
+	Paragraphs []specStatusParagraph,
+	Constructs []specStatusConstruct,
+}
+
+// decodeSpecStatusLedger is Go's json.Unmarshal of the ledger: the
+// ledger, or the empty ledger and the one finding a text that is not
+// the ledger draws (Go's rule fails its test with the decode error).
+func decodeSpecStatusLedger(statusJSON string) (specStatusLedger, string) {
+	let empty = specStatusLedger{Paragraphs: []specStatusParagraph{}, Constructs: []specStatusConstruct{}}
+	let ledger = json.Decode(json.Codec[specStatusLedger]{MaxBytes: 0, MaxDepth: 0}, statusJSON) catch {
+	case json.Malformed as m:
+		return (empty, "docs/spec/status.json: malformed at \(m.Offset): \(m.Reason)")
+	case _:
+		return (empty, "docs/spec/status.json: does not match the ledger shape")
+	}
+	(ledger, "")
+}
+
+// specStatusWordOK reports whether status is one a ledger entry may
+// have: implemented, partly implemented or designed.
+func specStatusWordOK(status string) bool {
+	status == "implemented" || status == "partly implemented" || status == "designed"
+}
+
+// specStatusWitnessProblems is Go's witnessProblems: a designed part
+// names no witness test, any other part names at least one test that
+// exists, and every witness it names is a dir:TestName that exists.
+func specStatusWitnessProblems(where string, status string, witnesses []string, witnessExists func(string, string) bool) []string {
+	let mut problems = []string{}
+	if !specStatusWordOK(status) {
+		problems = problems.Append("\(where): status \(strconv.Quote(status)) is none of implemented, partly implemented, designed")
+	}
+	if status == "designed" && witnesses.Len() > 0 {
+		problems = problems.Append("\(where): designed, yet it names the witness [\(strings.Join(witnesses, " "))]: say what is built")
+	}
+	if status != "designed" && witnesses.Len() == 0 {
+		problems = problems.Append("\(where): \(status), yet it names no witness test")
+	}
+	for w in witnesses {
+		match strings.Cut(w, ":") {
+		case option.None:
+			problems = problems.Append("\(where): witness \(strconv.Quote(w)) is no test (want dir:TestName)")
+		case option.Some{Value: h}:
+			if !witnessExists(h.Before, h.After) {
+				problems = problems.Append("\(where): witness \(strconv.Quote(w)) is no test (want dir:TestName)")
+			}
+		}
+	}
+	problems
+}
+
+// specStatusRender is the Status paragraph a ledger entry writes.
+func specStatusRender(p specStatusParagraph) string {
+	"Status: **" + p.Status + "**" + p.Text
+}
+
+// generateSpecStatus is Go's generateStatus: a spec file's Status
+// paragraphs written from the ledger. A paragraph is generated when
+// its file is not hand-written (on the allowlist), or when it stands
+// before the file's first section. It returns the generated text and
+// the problems found, the unused headings in name order.
+func generateSpecStatus(name string, text string, ledger specStatusLedger, handWritten bool) (string, []string) {
+	let mut problems = []string{}
+	let mut byHeading = Map[string, specStatusParagraph]{}
+	for p in ledger.Paragraphs {
+		if p.File == name {
+			byHeading[p.Heading] = p
+		}
+	}
+	let mut used = Map[string, bool]{}
+	let lines = strings.Split(text, "\n")
+	let mut out = []string{}
+	let mut heading = ""
+	let mut section = false
+	let mut fence = false
+	let mut i = 0
+	for i < lines.Len() {
+		let line = lines[i]
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			fence = !fence
+		}
+		if !fence && strings.HasPrefix(line, "#") {
+			heading = strings.TrimSpace(strings.TrimLeft(line, "#"))
+			section = section || strings.HasPrefix(line, "## ")
+		}
+		if fence || !strings.HasPrefix(line, "Status") || (handWritten && section) {
+			out = out.Append(line)
+			i += 1
+			continue
+		}
+		let mut end = i
+		for end+1 < lines.Len() && strings.TrimSpace(lines[end+1]) != "" {
+			end += 1
+		}
+		match byHeading.Get(heading) {
+		case option.None:
+			problems = problems.Append("docs/spec/\(name):\(i + 1): a Status paragraph under \(strconv.Quote(heading)) written by hand: give it an entry in status.json")
+			for k in i..(end + 1) {
+				out = out.Append(lines[k])
+			}
+		case option.Some{Value: p}:
+			if used.Get(heading) != option.None {
+				problems = problems.Append("docs/spec/\(name):\(i + 1): a second Status paragraph under \(strconv.Quote(heading))")
+				for k in i..(end + 1) {
+					out = out.Append(lines[k])
+				}
+			} else {
+				used[heading] = true
+				out = out.Append(specStatusRender(p))
+			}
+		}
+		i = end + 1
+	}
+	let mut headings = []string{}
+	for h, _ in byHeading {
+		headings = headings.Append(h)
+	}
+	for h in slices.Sort(headings) {
+		if used.Get(h) == option.None {
+			problems = problems.Append("status.json: no Status paragraph in docs/spec/\(name) under \(strconv.Quote(h))")
+		}
+	}
+	(strings.Join(out, "\n"), problems)
+}
+
+// specStatusFirstDiff is Go's firstDiff: the 1-based line where a and
+// b first differ, or one past the shorter text's lines.
+func specStatusFirstDiff(a string, b string) int {
+	let al = strings.Split(a, "\n")
+	let bl = strings.Split(b, "\n")
+	let mut i = 0
+	for i < al.Len() && i < bl.Len() {
+		if al[i] != bl[i] {
+			return i + 1
+		}
+		i += 1
+	}
+	let shorter = if al.Len() < bl.Len() { al.Len() } else { bl.Len() }
+	shorter + 1
+}
+
+// GenerateSpecStatus is generateSpecStatus over a status.json text:
+// the generated text of one spec file and the problems found.
+func GenerateSpecStatus(name string, text string, statusJSON string, handWritten bool) (string, []string) {
+	let (ledger, problem) = decodeSpecStatusLedger(statusJSON)
+	if problem != "" {
+		return (text, []string{problem})
+	}
+	generateSpecStatus(name, text, ledger, handWritten)
+}
+
+// SpecStatusFindings is the Ergo twin of SpecStatusIsGenerated: every
+// finding the Go rule prints over a status.json text, the spec files'
+// texts by name, the status allowlist by file, and the witness test
+// lookup. A file on the allowlist keeps its sections' Status
+// paragraphs by hand; its opening Status paragraph is generated
+// already. A file whose generated text differs from its text takes
+// the Go rule's differs finding, after every other file's problems,
+// in name order.
+func SpecStatusFindings(statusJSON string, specFiles Map[string, string], allow Map[string, string], witnessExists func(string, string) bool) []string {
+	let (ledger, problem) = decodeSpecStatusLedger(statusJSON)
+	if problem != "" {
+		return []string{problem}
+	}
+	let mut problems = []string{}
+	for p in ledger.Paragraphs {
+		problems = slices.AppendAll(problems, specStatusWitnessProblems("status.json \(p.File) \(strconv.Quote(p.Heading))", p.Status, p.Witnesses, witnessExists))
+		if specFiles.Get(p.File) == option.None {
+			problems = problems.Append("status.json: \(p.File) is not a spec file")
+		}
+	}
+	for c in ledger.Constructs {
+		let where = "status.json construct \(strconv.Quote(c.Construct))"
+		problems = slices.AppendAll(problems, specStatusWitnessProblems(where, c.Status, c.Witnesses, witnessExists))
+		if strings.HasPrefix(c.Cell, "Designed") != (c.Status == "designed") {
+			problems = problems.Append("\(where): status \(c.Status), cell \(strconv.Quote(c.Cell))")
+		}
+	}
+	let mut names = []string{}
+	for name, _ in specFiles {
+		names = names.Append(name)
+	}
+	let mut diffs = []string{}
+	for name in slices.Sort(names) {
+		let mut text = ""
+		match specFiles.Get(name) {
+		case option.Some{Value: t}:
+			text = t
+		case option.None:
+		}
+		let listed = allow.Get(name) != option.None
+		let (got, ps) = generateSpecStatus(name, text, ledger, listed)
+		problems = slices.AppendAll(problems, ps)
+		if listed {
+			let (_, all) = generateSpecStatus(name, text, ledger, false)
+			if all.Len() == 0 {
+				problems = problems.Append("docs/spec/\(name): every Status paragraph is generated: delete its row from the status allowlist")
+			}
+		}
+		if got != text {
+			diffs = diffs.Append("docs/spec/\(name) differs from status.json at line \(specStatusFirstDiff(text, got)): run go run ./scripts/residue -fix")
+		}
+	}
+	slices.AppendAll(problems, diffs)
+}
+
+// specStatusWitnessesJSON is the JSON array witnesses writes.
+func specStatusWitnessesJSON(witnesses []string) string {
+	let mut parts = []string{}
+	for w in witnesses {
+		parts = parts.Append(strconv.Quote(w))
+	}
+	"[" + strings.Join(parts, ", ") + "]"
+}
+
+// specStatusLedgerJSON is the status.json text the paragraphs and
+// constructs write.
+func specStatusLedgerJSON(paras []specStatusParagraph, cons []specStatusConstruct) string {
+	let mut pParts = []string{}
+	for p in paras {
+		pParts = pParts.Append("{\"file\":" + strconv.Quote(p.File) + ",\"heading\":" + strconv.Quote(p.Heading) + ",\"status\":" + strconv.Quote(p.Status) + ",\"text\":" + strconv.Quote(p.Text) + ",\"witnesses\":" + specStatusWitnessesJSON(p.Witnesses) + "}")
+	}
+	let mut cParts = []string{}
+	for c in cons {
+		cParts = cParts.Append("{\"construct\":" + strconv.Quote(c.Construct) + ",\"status\":" + strconv.Quote(c.Status) + ",\"cell\":" + strconv.Quote(c.Cell) + ",\"section\":" + strconv.Quote(c.Section) + ",\"witnesses\":" + specStatusWitnessesJSON(c.Witnesses) + "}")
+	}
+	"{\"paragraphs\":[" + strings.Join(pParts, ",") + "],\"constructs\":[" + strings.Join(cParts, ",") + "]}"
+}
+
+// specStatusOneFile is SpecStatusFindings over the one spec file a.md
+// with text, on the allowlist when listed, with p:TestA the one
+// witness test that exists.
+func specStatusOneFile(statusJSON string, text string, listed bool) []string {
+	let mut allow = Map[string, string]{}
+	if listed {
+		allow["a.md"] = "SPEC1x"
+	}
+	SpecStatusFindings(statusJSON, Map[string, string]{"a.md": text}, allow, func(dir string, name string) bool { dir == "p" && name == "TestA" })
+}
+
+// specStatusSeededCase draws one paragraph, its witnesses, its spec
+// text (matching, drifted or without its Status paragraph), its
+// allowlist row and sometimes one construct, and the findings the
+// drawing itself knows, in the Go rule's order: the paragraph's
+// witness problems, the construct's, the generated problems, an
+// allowlist row with nothing hand-written under it, then a drifted
+// file's differs finding.
+func specStatusSeededCase(seed uint64) (string, Map[string, string], Map[string, string], []string) {
+	let mut m = rand.SplitMix(seed)
+	let statuses = []string{"implemented", "partly implemented", "designed", "checked"}
+	let status = statuses[m.IntN(statuses.Len())]
+	let witnessKind = m.IntN(4)
+	let mut witnesses = []string{}
+	if witnessKind == 1 {
+		witnesses = []string{"p:TestA"}
+	} else if witnessKind == 2 {
+		witnesses = []string{"p:TestB"}
+	} else if witnessKind == 3 {
+		witnesses = []string{"p:TestA", "bad"}
+	}
+	let textKind = m.IntN(3)
+	let rendered = "Status: **" + status + "**: the rule runs."
+	let mut text = "# A\n\n" + rendered + "\n"
+	if textKind == 1 {
+		text = "# A\n\nStatus: **" + status + "**: the rule runs, and more.\n"
+	}
+	if textKind == 2 {
+		text = "# A\n\nWords.\n"
+	}
+	let listed = m.IntN(2) == 0
+	let constructKind = m.IntN(4)
+	let mut constructs = []specStatusConstruct{}
+	if constructKind == 1 {
+		constructs = []specStatusConstruct{specStatusConstruct{Construct: "X", Status: "designed", Cell: "Designed", Section: "[a](a.md)", Witnesses: []string{}}}
+	} else if constructKind == 2 {
+		constructs = []specStatusConstruct{specStatusConstruct{Construct: "X", Status: "implemented", Cell: "Designed", Section: "[a](a.md)", Witnesses: []string{"p:TestA"}}}
+	} else if constructKind == 3 {
+		constructs = []specStatusConstruct{specStatusConstruct{Construct: "X", Status: "designed", Cell: "Designed", Section: "[a](a.md)", Witnesses: []string{"p:TestB"}}}
+	}
+	let para = specStatusParagraph{File: "a.md", Heading: "A", Status: status, Text: ": the rule runs.", Witnesses: witnesses}
+	let mut want = []string{}
+	let whereP = "status.json a.md \(strconv.Quote("A"))"
+	if status != "implemented" && status != "partly implemented" && status != "designed" {
+		want = want.Append("\(whereP): status \(strconv.Quote(status)) is none of implemented, partly implemented, designed")
+	}
+	if status == "designed" && witnesses.Len() > 0 {
+		want = want.Append("\(whereP): designed, yet it names the witness [\(strings.Join(witnesses, " "))]: say what is built")
+	}
+	if status != "designed" && witnesses.Len() == 0 {
+		want = want.Append("\(whereP): \(status), yet it names no witness test")
+	}
+	for w in witnesses {
+		match strings.Cut(w, ":") {
+		case option.None:
+			want = want.Append("\(whereP): witness \(strconv.Quote(w)) is no test (want dir:TestName)")
+		case option.Some{Value: h}:
+			if !(h.Before == "p" && h.After == "TestA") {
+				want = want.Append("\(whereP): witness \(strconv.Quote(w)) is no test (want dir:TestName)")
+			}
+		}
+	}
+	let whereC = "status.json construct \(strconv.Quote("X"))"
+	if constructKind == 2 {
+		want = want.Append("\(whereC): status implemented, cell \(strconv.Quote("Designed"))")
+	}
+	if constructKind == 3 {
+		want = want.Append("\(whereC): designed, yet it names the witness [p:TestB]: say what is built")
+		want = want.Append("\(whereC): witness \(strconv.Quote("p:TestB")) is no test (want dir:TestName)")
+	}
+	if textKind == 2 {
+		want = want.Append("status.json: no Status paragraph in docs/spec/a.md under \(strconv.Quote("A"))")
+	}
+	if listed && textKind != 2 {
+		want = want.Append("docs/spec/a.md: every Status paragraph is generated: delete its row from the status allowlist")
+	}
+	if textKind == 1 {
+		want = want.Append("docs/spec/a.md differs from status.json at line 3: run go run ./scripts/residue -fix")
+	}
+	let mut allow = Map[string, string]{}
+	if listed {
+		allow["a.md"] = "SPEC1x"
+	}
+	(specStatusLedgerJSON([]specStatusParagraph{para}, constructs), Map[string, string]{"a.md": text}, allow, want)
+}
+
+// SpecStatusIsGeneratedLaw: a matching generated Status paragraph
+// gives no finding; a drifted one (or a two-line one) gives the
+// differs finding at its line; a Status paragraph under a heading
+// with no entry is written by hand unless its file is allowlisted
+// (where a generated opening paragraph still drifts, and a file with
+// nothing hand-written left is named); a paragraph in a fence is no
+// paragraph; a second Status paragraph under one heading is named; an
+// invalid status word, a designed entry naming a witness, an
+// implemented entry naming none, a witness that is no test, a
+// paragraph whose file is no spec file and a construct whose cell
+// disagrees with its status each give their finding. The seeded rows
+// draw the paragraph's status, witnesses, text, allowlist row and a
+// construct. Mutant: hygiene-spec-status-missing-witness-ignored (a
+// witness that is no test goes unreported).
+law SpecStatusIsGeneratedLaw(seed uint64) {
+	let basePara = specStatusParagraph{File: "a.md", Heading: "A", Status: "implemented", Text: ": the rule runs.", Witnesses: []string{"p:TestA"}}
+	let baseConstruct = specStatusConstruct{Construct: "X", Status: "designed", Cell: "Designed", Section: "[a](a.md)", Witnesses: []string{}}
+	let baseJSON = specStatusLedgerJSON([]specStatusParagraph{basePara}, []specStatusConstruct{baseConstruct})
+	let matching = "# A\n\nStatus: **implemented**: the rule runs.\n"
+	let drifted = "# A\n\nStatus: **implemented**: the rule runs, and more.\n"
+	let diff3 = "docs/spec/a.md differs from status.json at line 3: run go run ./scripts/residue -fix"
+	let handSection = "# A\n\nStatus: **implemented**: the rule runs.\n\n## B\n\nStatus: built.\n"
+	let missingWitnessPara = specStatusParagraph{File: "a.md", Heading: "A", Status: "implemented", Text: ": the rule runs.", Witnesses: []string{"p:TestB"}}
+	let checkedPara = specStatusParagraph{File: "a.md", Heading: "A", Status: "checked", Text: ": the rule runs.", Witnesses: []string{"p:TestA"}}
+	let designedPara = specStatusParagraph{File: "a.md", Heading: "A", Status: "designed", Text: ": the rule runs.", Witnesses: []string{"p:TestA"}}
+	let unwitnessedPara = specStatusParagraph{File: "a.md", Heading: "A", Status: "implemented", Text: ": the rule runs.", Witnesses: []string{}}
+	let ghostPara = specStatusParagraph{File: "ghost.md", Heading: "G", Status: "implemented", Text: ": boo.", Witnesses: []string{"p:TestA"}}
+	let (genText, genProblems) = GenerateSpecStatus("a.md", drifted, baseJSON, false)
+	let (seedJSON, seedFiles, seedAllow, seedWant) = specStatusSeededCase(seed)
+		slices.Equal(specStatusOneFile(baseJSON, matching, false), []string{}) &&
+		slices.Equal(specStatusOneFile(baseJSON, drifted, false), []string{diff3}) &&
+		slices.Equal(specStatusOneFile(baseJSON, "# A\n\nStatus: **implemented**: the rule\nruns.\n", false), []string{diff3}) &&
+		slices.Equal(specStatusOneFile(baseJSON, handSection, false), []string{"docs/spec/a.md:7: a Status paragraph under \(strconv.Quote("B")) written by hand: give it an entry in status.json"}) &&
+		slices.Equal(specStatusOneFile(baseJSON, handSection, true), []string{}) &&
+		slices.Equal(specStatusOneFile(baseJSON, "# A\n\nStatus: built.\n", true), []string{"docs/spec/a.md: every Status paragraph is generated: delete its row from the status allowlist", diff3}) &&
+		slices.Equal(specStatusOneFile(baseJSON, "# A\n\nStatus: **implemented**: the rule runs.\n\n## B\n\n```\nStatus: built.\n```\n", false), []string{}) &&
+		slices.Equal(specStatusOneFile(baseJSON, "# A\n\nStatus: **implemented**: the rule runs.\n\nStatus: again.\n", false), []string{"docs/spec/a.md:5: a second Status paragraph under \(strconv.Quote("A"))"}) &&
+		slices.Equal(specStatusOneFile(specStatusLedgerJSON([]specStatusParagraph{missingWitnessPara}, []specStatusConstruct{baseConstruct}), matching, false), []string{"status.json a.md \(strconv.Quote("A")): witness \(strconv.Quote("p:TestB")) is no test (want dir:TestName)"}) &&
+		slices.Equal(specStatusOneFile(specStatusLedgerJSON([]specStatusParagraph{checkedPara}, []specStatusConstruct{baseConstruct}), "# A\n\nStatus: **checked**: the rule runs.\n", false), []string{"status.json a.md \(strconv.Quote("A")): status \(strconv.Quote("checked")) is none of implemented, partly implemented, designed"}) &&
+		slices.Equal(specStatusOneFile(specStatusLedgerJSON([]specStatusParagraph{designedPara}, []specStatusConstruct{baseConstruct}), "# A\n\nStatus: **designed**: the rule runs.\n", false), []string{"status.json a.md \(strconv.Quote("A")): designed, yet it names the witness [p:TestA]: say what is built"}) &&
+		slices.Equal(specStatusOneFile(specStatusLedgerJSON([]specStatusParagraph{unwitnessedPara}, []specStatusConstruct{baseConstruct}), matching, false), []string{"status.json a.md \(strconv.Quote("A")): implemented, yet it names no witness test"}) &&
+		slices.Equal(specStatusOneFile(specStatusLedgerJSON([]specStatusParagraph{basePara}, []specStatusConstruct{specStatusConstruct{Construct: "X", Status: "implemented", Cell: "Implemented", Section: "[a](a.md)", Witnesses: []string{"p:TestB"}}}), matching, false), []string{"status.json construct \(strconv.Quote("X")): witness \(strconv.Quote("p:TestB")) is no test (want dir:TestName)"}) &&
+		slices.Equal(specStatusOneFile(specStatusLedgerJSON([]specStatusParagraph{basePara}, []specStatusConstruct{specStatusConstruct{Construct: "X", Status: "designed", Cell: "Implemented", Section: "[a](a.md)", Witnesses: []string{}}}), matching, false), []string{"status.json construct \(strconv.Quote("X")): status designed, cell \(strconv.Quote("Implemented"))"}) &&
+		slices.Equal(specStatusOneFile(specStatusLedgerJSON([]specStatusParagraph{basePara, ghostPara}, []specStatusConstruct{baseConstruct}), matching, false), []string{"status.json: ghost.md is not a spec file"}) &&
+		genText == matching &&
+		slices.Equal(genProblems, []string{}) &&
+		specStatusOneFile("{", matching, false).Len() == 1 &&
+		slices.Equal(SpecStatusFindings(seedJSON, seedFiles, seedAllow, func(dir string, name string) bool { dir == "p" && name == "TestA" }), seedWant)
+}

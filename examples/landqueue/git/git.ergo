@@ -168,6 +168,15 @@ func Fetch(g Git, repo string, remote string) fails queue.GitFailed {
 	let _ = try ok(g, repo, []string{"fetch", "-q", remote})
 }
 
+// FetchCommit fetches commit and its ancestry from fromRepo into repo.
+// git runs in repo (git -C), so fromRepo is resolved to its repository's
+// absolute git directory first: a relative path is read from the process's
+// working directory, not repo's.
+func FetchCommit(g Git, repo string, fromRepo string, commit string) fails queue.GitFailed {
+	let source = strings.TrimSpace(try ok(g, fromRepo, []string{"rev-parse", "--path-format=absolute", "--git-common-dir"}))
+	let _ = try ok(g, repo, []string{"fetch", "-q", "--no-tags", source, commit})
+}
+
 // DiffNames is the files head changes since its merge base with base
 // (git diff --name-only base...head).
 func DiffNames(g Git, repo string, base string, head string) []string fails queue.GitFailed {
