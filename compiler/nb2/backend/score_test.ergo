@@ -143,11 +143,9 @@ test CausesSortedDescending {
 // GenericTopLevelLawScoredAtInt: a generic top-level rewrite law, which no
 // call instantiates, is scored at int (as Go's licence run instantiates
 // it), and so is the generic helper only its sides call: neither stands
-// under the uninstantiated generics. A law whose sides call a generic with
-// its function parameters is instantiated too, but its body stays refused
-// by the checker's cause (the checker records no type or instance for such
-// a call in a generic law), so its helper mapOf stays uninstantiated until
-// the checker types it; that unit turns the last two assertions.
+// under the uninstantiated generics. The checker types a law's function
+// parameters, so both laws' sides are typed at int, their generic helpers
+// are instantiated and lowered, and no call is refused.
 test GenericTopLevelLawScoredAtInt {
 	let src = strings.Join([]string{
 		"func idOf[T](x T) T { x }",
@@ -164,10 +162,14 @@ test GenericTopLevelLawScoredAtInt {
 	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
 	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
 	let (_, wide) = SelfScorePair(prog, "", BuildClosureOf(prog, "p"))
-	assert !slices.Contains(wide.Uninstantiated, "p.idOf") && !slices.Contains(wide.Uninstantiated, "p.IdOfKeeps") && !slices.Contains(wide.Uninstantiated, "p.MapFuses")
-	assert wide.InstLowered == 2 && wide.InstEmitted == 2
-	assert wide.Uninstantiated.Len() == 1 && wide.Uninstantiated[0] == "p.mapOf"
-	assert wide.Refusals.Len() == 1 && wide.Refusals[0].Func == "p.MapFuses[int, int, int]" && strings.HasPrefix(wide.Refusals[0].Why, "untyped: the checker left a generic call untyped whose result alone binds")
+	assert !slices.Contains(wide.Uninstantiated, "p.idOf") && !slices.Contains(wide.Uninstantiated, "p.IdOfKeeps") && !slices.Contains(wide.Uninstantiated, "p.MapFuses") && !slices.Contains(wide.Uninstantiated, "p.mapOf")
+	assert wide.Uninstantiated.Len() == 0
+	assert wide.Refusals.Len() == 0
+	// Four instances, all at int: the two generic top-level laws
+	// (p.IdOfKeeps[int], p.MapFuses[int, int, int]) and the two generic
+	// helpers their sides call (p.idOf[int], p.mapOf[int, int]), each
+	// lowered and emitted.
+	assert wide.InstTotal == 4 && wide.InstLowered == 4 && wide.InstEmitted == 4
 }
 
 // ScoreOmitsInlineIntrinsicsFromUninstantiated: the scoreboard does not

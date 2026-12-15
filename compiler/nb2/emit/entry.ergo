@@ -41,6 +41,53 @@ law NativeForLinuxArm64IsAWellFormedImage(seed uint64) {
 	elfMachine(arm) == 183 && elfEntryInText(arm) && elfMachine(amd) == 62 && amd == old
 }
 
+// NativeForDarwinArm64IsASignedWellFormedImage: the seeded programs of
+// NativeForLinuxArm64IsAWellFormedImage linked with the dev start for
+// darwin/arm64 are Mach-O executables objfmt.MachOImageIsWellFormed holds
+// (page-aligned disjoint segments, __PAGEZERO, LC_MAIN inside __text at
+// _main, __LINKEDIT at the end, the ad hoc signature verifying over the
+// final bytes, every symbol left to dyld one of libSystem's), entered at
+// _main's frame push; one byte changed at the entry is refused.
+law NativeForDarwinArm64IsASignedWellFormedImage(seed uint64) {
+	let img = LinkedFor(DarwinArm64, targetLawProgram(seed), [][]byte{}) catch {
+	case NotEmitted:
+		return false
+	}
+	let off = machoEntryOff(img)
+	if off < 0 || off+4 > img.Len() {
+		return false
+	}
+	let entry = uint64(0x100000000) + uint64(off)
+	let mut changed = img.Clone()
+	changed[off] = changed[off] ^ byte(0xff)
+	// stp x29, x30, [sp, #-16]!: _main pushes its frame first.
+	objfmt.MachOImageIsWellFormed(img, entry) && !objfmt.MachOImageIsWellFormed(changed, entry) && elfLE(img, off, 4) == uint64(0xa9bf7bfd)
+}
+
+// machoEntryOff is a Mach-O image's LC_MAIN entryoff (its file offset in
+// __TEXT, which maps from file offset 0 at 0x100000000), or -1.
+func machoEntryOff(img []byte) int {
+	if img.Len() < 32 {
+		return -1
+	}
+	let ncmds = int(elfLE(img, 16, 4))
+	let mut at = 32
+	for _ in 0..ncmds {
+		if at+16 > img.Len() {
+			return -1
+		}
+		let size = int(elfLE(img, at+4, 4))
+		if elfLE(img, at, 4) == uint64(0x80000028) {
+			return int(elfLE(img, at+8, 8))
+		}
+		if size < 8 {
+			return -1
+		}
+		at = at + size
+	}
+	-1
+}
+
 // targetLawProgram is seed's program for NativeForLinuxArm64IsAWellFormedImage:
 // Main(argc) adds a seeded constant to argc, calls f with it and argc,
 // returns one of two record fields by a compare; f folds its two
@@ -179,7 +226,7 @@ func linkedWithUnique(t Target, p mir.Program, rt [][]byte, rcMode bool, checkLe
 	let withRt = rt.Len() > 0
 	match t {
 	case LinuxAmd64:
-		let prog = try objectWithUnique(p, objfmt.NewAmd64Asm, withRt, rcMode, checkLeak, checkUnique)
+		let prog = try objectWithUnique(t, p, objfmt.NewAmd64Asm, withRt, rcMode, checkLeak, checkUnique)
 		let start = objfmt.WriteELF64(if withRt { objfmt.RuntimeStartX64("main", "ergo_rt_init") } else { objfmt.DevStartX64("main") }) catch {
 		case objfmt.ObjError as o:
 			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", o.Reason)
@@ -190,7 +237,7 @@ func linkedWithUnique(t Target, p mir.Program, rt [][]byte, rcMode bool, checkLe
 		}
 		l.Image
 	case LinuxArm64:
-		let prog = try objectWithUnique(p, objfmt.NewArm64Asm, withRt, rcMode, checkLeak, checkUnique)
+		let prog = try objectWithUnique(t, p, objfmt.NewArm64Asm, withRt, rcMode, checkLeak, checkUnique)
 		let startObj = startArm64(withRt) catch {
 		case objfmt.UndefinedLabel:
 			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", "the arm64 start object jumps to a label never placed")
@@ -206,6 +253,24 @@ func linkedWithUnique(t Target, p mir.Program, rt [][]byte, rcMode bool, checkLe
 			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "link", n.Op+": "+n.Reason)
 		}
 		image
+	case DarwinArm64:
+		let prog = try objectWithUnique(t, p, objfmt.NewArm64Asm, withRt, rcMode, checkLeak, checkUnique)
+		let startObj = objfmt.MachOStartArm64("main", if withRt { "ergo_rt_init" } else { "" }) catch {
+		case objfmt.UndefinedLabel:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", "the darwin/arm64 start object jumps to a label never placed")
+		case objfmt.Unencodable as u:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", "the darwin/arm64 start object cannot encode \(u.Op) \(u.Field) \(u.Value)")
+		}
+		let start = objfmt.WriteMachO64(startObj) catch {
+		case objfmt.ObjError as o:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", o.Reason)
+		}
+		// dyld calls the start object's _main (C's main, as Mach-O names it).
+		let l = objfmt.LinkExecutable(objfmt.LinkMachO64, [][]byte{start, prog}.Concat(rt), "_main") catch {
+		case objfmt.NotLinked as n:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "link", n.Op+": "+n.Reason)
+		}
+		l.Image
 	}
 }
 
@@ -264,12 +329,12 @@ func EmitFuncIn[E objfmt.Emitter](fe mut FuncEmitter, e mut E, fi int) fails Not
 }
 
 func initEmitCtx(p mir.Program, withRt bool, rcMode bool) (Ctx, []int) fails NotEmitted {
-	try initEmitCtxWith(p, objfmt.NewAmd64Asm, withRt, rcMode)
+	try initEmitCtxWith(LinuxAmd64, p, objfmt.NewAmd64Asm, withRt, rcMode)
 }
 
 // initEmitCtxWith is initEmitCtx for the assemblers fresh makes: the
 // object, the registers and the helpers are those of their architecture.
-func initEmitCtxWith[E objfmt.Emitter](p mir.Program, fresh func() E, withRt bool, rcMode bool) (Ctx, []int) fails NotEmitted {
+func initEmitCtxWith[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool) (Ctx, []int) fails NotEmitted {
 	let mut c = newCtx(p)
 	c.arch = archOf(fresh())
 	c.regs = regsOf(fresh())
@@ -277,9 +342,17 @@ func initEmitCtxWith[E objfmt.Emitter](p mir.Program, fresh func() E, withRt boo
 	c.rcMode = rcMode
 	c.guard = withRt
 	c.steps = withRt && spawns(p)
-	let defect = defectCodeOf(c.arch)
-	let codeOff = c.Obj.AppendText(defect)
-	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defect.Len())})
+	match t {
+	case LinuxAmd64, LinuxArm64:
+		let defect = defectCodeOf(c.arch)
+		let codeOff = c.Obj.AppendText(defect)
+		c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defect.Len())})
+	case DarwinArm64:
+		c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+		let mut d = fresh()
+		defectThroughLibSystem(&c, &d)
+		try place(&c, &d, c.defectAt)
+	}
 	if withRt {
 		c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect.flush", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 		let mut a = fresh()
@@ -302,11 +375,11 @@ func initEmitCtxWith[E objfmt.Emitter](p mir.Program, fresh func() E, withRt boo
 }
 
 func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte fails NotEmitted {
-	try objectWithUnique(p, objfmt.NewAmd64Asm, withRt, rcMode, checkLeak, false)
+	try objectWithUnique(LinuxAmd64, p, objfmt.NewAmd64Asm, withRt, rcMode, checkLeak, false)
 }
 
-func objectWithUnique[E objfmt.Emitter](p mir.Program, fresh func() E, withRt bool, rcMode bool, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
-	let (c0, caps) = try initEmitCtxWith(p, fresh, withRt, rcMode)
+func objectWithUnique[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
+	let (c0, caps) = try initEmitCtxWith(t, p, fresh, withRt, rcMode)
 	let mut c = c0
 	c.checkUnique = checkUnique
 	for fi in 0..p.Funcs.Len() {
@@ -349,9 +422,19 @@ func objectWithUnique[E objfmt.Emitter](p mir.Program, fresh func() E, withRt bo
 		try place(&c, &a, mainAt)
 	}
 	let obs = ObsTable(c.Obj, p.Funcs, p.Entry, c.fnSyms, caps, mainAt, bodyAt)
-	objfmt.WriteELF64With(c.Obj, sectionsFor(c.Obj, obs)) catch {
-	case objfmt.ObjError as o:
-		return refuse(c, "object", o.Reason)
+	match t {
+	case LinuxAmd64, LinuxArm64:
+		objfmt.WriteELF64With(c.Obj, sectionsFor(c.Obj, obs)) catch {
+		case objfmt.ObjError as o:
+			return refuse(c, "object", o.Reason)
+		}
+	case DarwinArm64:
+		// No debug or observability sections yet: a Mach-O object's are
+		// written resolved (debug.Sections), not linked by machoexec.
+		objfmt.WriteMachO64(c.Obj) catch {
+		case objfmt.ObjError as o:
+			return refuse(c, "object", o.Reason)
+		}
 	}
 }
 
@@ -563,6 +646,19 @@ let defectCode = []byte{0x48, 0x89, 0xf2, 0x48, 0x89, 0xfe, 0xbf, 0x02, 0x00, 0x
 // mov x0, #2; mov x8, #64 (write); svc #0; mov x0, #2; mov x8, #94
 // (exit_group); svc #0; brk #0.
 let defectCodeArm64 = []byte{0xe2, 0x03, 0x01, 0xaa, 0xe1, 0x03, 0x00, 0xaa, 0x40, 0x00, 0x80, 0xd2, 0x08, 0x08, 0x80, 0xd2, 0x01, 0x00, 0x00, 0xd4, 0x40, 0x00, 0x80, 0xd2, 0xc8, 0x0b, 0x80, 0xd2, 0x01, 0x00, 0x00, 0xd4, 0x00, 0x00, 0x20, 0xd4}
+
+// defectThroughLibSystem is nb2.defect(msg, len) on darwin, where a
+// program makes system calls through libSystem only: _write(2, msg, len),
+// then _exit(2).
+func defectThroughLibSystem[E objfmt.Emitter](c mut Ctx, e mut E) {
+	e.Move(c.regs.args[2], c.regs.args[1])
+	e.Move(c.regs.args[1], c.regs.args[0])
+	e.MoveImm(c.regs.args[0], uint64(2))
+	e.Call(c.Obj.EnsureUndefSym("_write"))
+	e.MoveImm(c.regs.args[0], uint64(2))
+	e.Call(c.Obj.EnsureUndefSym("_exit"))
+	e.Trap()
+}
 
 // defectCodeOf is nb2.defect's code for arch.
 func defectCodeOf(arch objfmt.Arch) []byte {

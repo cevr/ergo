@@ -959,6 +959,8 @@ func (d *digester) walk(p *check.Package, n syntax.Node) {
 			d.let(e.v)
 		case edgeMember:
 			d.member(e.pkg, e.name)
+		case edgeEmbed:
+			d.embed(e.emb)
 		}
 	}
 }
@@ -983,6 +985,9 @@ func (d *digester) walkDirect(p *check.Package, n syntax.Node) {
 			if c := p.Info.Calls[n]; c != nil && c.Func != nil {
 				d.fn(c.Func)
 			}
+			if c := p.Info.Calls[n]; c != nil && c.Kind == check.CallEmbed {
+				d.embed(c.Embed)
+			}
 		case *syntax.Ident:
 			switch obj := p.Info.Uses[n].(type) {
 			case *check.Func:
@@ -1002,6 +1007,19 @@ func (d *digester) walkDirect(p *check.Package, n syntax.Node) {
 		}
 		return true
 	})
+}
+
+// embed adds the files the embed call e resolves (Digests.embedText):
+// their bytes are an input of every run that reaches the call, so an edit
+// of one makes a new digest. Its key starts with no declaration's word,
+// and a walk that meets no embed call adds none, so its digest is as it
+// was.
+func (d *digester) embed(e *check.Embed) {
+	if e == nil || d.seen[e] {
+		return
+	}
+	d.seen[e] = true
+	d.decls["embed\n"+d.memo.embedText(e)] = true
 }
 
 // member adds the package let, the type or the functions named name in
