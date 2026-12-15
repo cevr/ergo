@@ -1148,6 +1148,30 @@
       "killers": [
         "compiler/hygiene:law:GitCallsTakeNoOptionalLocksLaw"
       ]
+    },
+    {
+      "name": "hygiene-nb2closure-lean-deny-ignored",
+      "origin": "wf10 HYGIENE-NB2-CLOSURE-HAS-ERGO-TWIN-P2",
+      "file": "compiler/hygiene/nb2_lean.ergo",
+      "decl": "Nb2LeanDrift",
+      "from": "\t\t\tif p.Path == d || strings.HasPrefix(p.Path, d+\"/\") || (d == \"modules\" && p.Kind == \"module\") {",
+      "to": "\t\t\tif false && (p.Path == d || strings.HasPrefix(p.Path, d+\"/\") || (d == \"modules\" && p.Kind == \"module\")) {",
+      "rule": "A package a lean.allow \"deny\" line names (compiler/eval, compiler/testexec, ..., and every module package for \"deny modules\") fails the lean guard when the closure reaches it.",
+      "killers": [
+        "compiler/hygiene:law:Nb2LeanDriftLaw"
+      ]
+    },
+    {
+      "name": "hygiene-nb2closure-lean-deny-prefix-collision",
+      "origin": "wf10 HYGIENE-NB2-CLOSURE-HAS-ERGO-TWIN-P2",
+      "file": "compiler/hygiene/nb2_lean.ergo",
+      "decl": "Nb2LeanDrift",
+      "from": "\t\t\tif p.Path == d || strings.HasPrefix(p.Path, d+\"/\") || (d == \"modules\" && p.Kind == \"module\") {",
+      "to": "\t\t\tif p.Path == d || strings.HasPrefix(p.Path, d) || (d == \"modules\" && p.Kind == \"module\") {",
+      "rule": "A deny line names a package and the packages below it, never another package whose path merely starts with the same letters (deny compiler/ev does not deny compiler/eval, deny compiler/eval does not deny compiler/evalx).",
+      "killers": [
+        "compiler/hygiene:law:Nb2LeanDriftLaw"
+      ]
     }
   ]
 }
