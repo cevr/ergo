@@ -34,6 +34,30 @@ func Parse(text string, n int) Entry fails Bad {
 	Entry{Severity: severity, Host: fields[1], Line: n}
 }
 
+// ParseReadsASeverityAndAHostAndRefusesAnyOtherShape: a severity name
+// and a host parse to the entry Format prints back with its line number,
+// and a line of one field, of three fields or of an unknown severity
+// fails Bad with its line number and its text.
+law ParseReadsASeverityAndAHostAndRefusesAnyOtherShape(sev uint8, n uint8) {
+	let i = int(sev) % Severities.Len()
+	let k = int(n)
+	let e = Parse(Severities[i]+" h1", k) catch {
+	case Bad:
+		return false
+	}
+	e == Entry{Severity: i, Host: "h1", Line: k} && e.Format() == Severities[i]+" h1 "+strconv.Itoa(k) && refuses("h1", k) && refuses(Severities[i]+" h1 x", k) && refuses("nosuch h1", k)
+}
+
+// refuses is whether Parse fails text, the k-th line, with Bad naming k
+// and text.
+func refuses(text string, k int) bool {
+	let _ = Parse(text, k) catch {
+	case Bad as b:
+		return b.Line == k && b.Text == text
+	}
+	false
+}
+
 // rank is the rank of the severity name, or -1 when it names none.
 func rank(name string) int {
 	for i in 0..Severities.Len() {

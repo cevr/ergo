@@ -89,6 +89,12 @@ type Config struct {
 	KillSets bool
 	// Builds, when set, counts the run's suite builds.
 	Builds *Builds
+	// GoCacheMax is the byte ceiling of the runner's private Go build
+	// cache: after a mutant finishes, a cache larger than this rotates
+	// to a fresh directory (0: no ceiling). GoCacheKeep keeps the cache
+	// directory after the engine closes (default: removed).
+	GoCacheMax  uint64
+	GoCacheKeep bool
 }
 
 // SourceCheck validates the mutants of one kind of source file. A mutated
@@ -316,6 +322,7 @@ func Run(ctx context.Context, cfg Config, jobs []Job) ([]Result, *coverage, erro
 	if err != nil {
 		return nil, nil, err
 	}
+	defer e.rotateGoCacheClose()
 	var ledgers []string
 	for _, j := range jobs {
 		ledgers = append(ledgers, j.Path)
@@ -338,15 +345,21 @@ func Measure(ctx context.Context, cfg Config, jobs []Job) (*coverage, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer e.rotateGoCacheClose()
 	return e.cov, nil
 }
 
 // covered is the engine of the jobs with its coverage prepared.
-func covered(ctx context.Context, cfg Config, jobs []Job) (*engine, error) {
+func covered(ctx context.Context, cfg Config, jobs []Job) (_ *engine, err error) {
 	e, err := newEngine(cfg)
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if err != nil {
+			_ = e.rotateGoCacheClose()
+		}
+	}()
 	var ledgers []string
 	for _, j := range jobs {
 		ledgers = append(ledgers, j.Path)
@@ -381,11 +394,15 @@ type engine struct {
 	// enabled (prepareSchemata), the same program, which judges the rows
 	// the tree holds. A row on the isolated path still runs its tests'
 	// baselines on the unmutated tree first (judgeAll).
-	plainBase map[string]bool
-	buildMu   sync.Mutex
-	builds    map[string]float64
-	workers   []*worker
-	schema    *schemaTree
+	plainBase   map[string]bool
+	buildMu     sync.Mutex
+	builds      map[string]float64
+	workers     []*worker
+	schema      *schemaTree
+	goCacheMu   sync.RWMutex
+	goCacheRoot string
+	goCachePath string
+	goCacheGen  int
 }
 
 type plainBuild struct {
@@ -457,7 +474,108 @@ func newEngine(cfg Config) (*engine, error) {
 			e.goRoot = strings.TrimSpace(string(out))
 		}
 	}
-	return e, os.MkdirAll(cfg.Work, 0o755)
+	if err := os.MkdirAll(cfg.Work, 0o755); err != nil {
+		return nil, err
+	}
+	e.goCacheRoot = filepath.Join(cfg.Work, "gocache")
+	e.goCachePath = filepath.Join(e.goCacheRoot, "current")
+	if err := os.MkdirAll(e.goCacheRoot, 0o755); err != nil {
+		return nil, err
+	}
+	e.goCacheMu.Lock()
+	err = e.rotateGoCache()
+	e.goCacheMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return e, nil
+}
+
+// rotateGoCache swaps the private GOCACHE to a fresh empty sibling
+// directory and removes the old one. The current path is a symbolic link
+// renamed over atomically, so every child gets a fresh target on its next
+// start without a gap. The caller holds goCacheMu for writing.
+func (e *engine) rotateGoCache() error {
+	next := filepath.Join(e.goCacheRoot, "gen-"+strconv.Itoa(e.goCacheGen))
+	e.goCacheGen++
+	if err := os.MkdirAll(next, 0o755); err != nil {
+		return err
+	}
+	tmp := filepath.Join(e.goCacheRoot, ".current-"+strconv.Itoa(e.goCacheGen))
+	_ = os.Remove(tmp)
+	if err := os.Symlink(filepath.Base(next), tmp); err != nil {
+		return err
+	}
+	old, oldErr := os.Readlink(e.goCachePath)
+	if err := os.Rename(tmp, e.goCachePath); err != nil {
+		_ = os.Remove(tmp)
+		_ = os.RemoveAll(next)
+		return err
+	}
+	if oldErr == nil {
+		if err := os.RemoveAll(filepath.Join(e.goCacheRoot, old)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rotateGoCacheIfOver rotates the private GOCACHE once its bytes exceed
+// GoCacheMax. It runs after a mutant finishes, while no child is using an
+// old directory: execution holds goCacheMu for reading, so the swap waits
+// for running children and the old directory is not removed under them.
+func (e *engine) rotateGoCacheIfOver() {
+	if e.goCacheRoot == "" || e.cfg.GoCacheMax == 0 {
+		return
+	}
+	e.goCacheMu.RLock()
+	n, err := goCacheBytes(e.goCachePath)
+	e.goCacheMu.RUnlock()
+	if err != nil || n <= e.cfg.GoCacheMax {
+		return
+	}
+	e.goCacheMu.Lock()
+	defer e.goCacheMu.Unlock()
+	if err := e.rotateGoCache(); err != nil {
+		e.logf("gocache: rotate: %v", err)
+	}
+}
+
+// rotateGoCacheClose removes the private GOCACHE root at engine close,
+// unless -gocache-keep asked to keep it.
+func (e *engine) rotateGoCacheClose() error {
+	if e.goCacheRoot == "" || e.cfg.GoCacheKeep {
+		return nil
+	}
+	e.goCacheMu.Lock()
+	defer e.goCacheMu.Unlock()
+	err := os.RemoveAll(e.goCacheRoot)
+	e.goCacheRoot = ""
+	return err
+}
+
+// goCacheBytes is the total size of the regular files under dir, with a
+// symbolic link dir resolved to its target.
+func goCacheBytes(dir string) (uint64, error) {
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	var total uint64
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		total += uint64(info.Size())
+		return nil
+	})
+	return total, err
 }
 
 func inside(path, dir string) bool {
@@ -678,10 +796,13 @@ func firstDiff(want, got []byte, err error) string {
 // port of the IR compiler patch"), so opt9-fail-around-noresult was
 // unjudged (GT-BOUND).
 func (e *engine) env(extra ...string) []string {
+	explicitGoCache := slices.ContainsFunc(extra, func(kv string) bool { return strings.HasPrefix(kv, goCacheVariable+"=") })
 	var out []string
 	for _, kv := range os.Environ() {
 		name, value, _ := strings.Cut(kv, "=")
 		switch name {
+		case "GOCACHE":
+			continue
 		case "GOCOVERDIR", "GOMAXPROCS", "GOFLAGS", "GOWORK", MutantVariable, schemata.TraceEnv, schemata.SpecEnv, coverGoVariable, embedObserveVariable, proclimit.Variable:
 			continue
 		case "PATH":
@@ -703,6 +824,9 @@ func (e *engine) env(extra ...string) []string {
 	out = append(out, "GOMAXPROCS="+procs, "GOWORK=off")
 	out = append(out, proclimit.Variable+"="+strconv.FormatUint(e.cfg.Memory, 10))
 	out = append(out, noMaintenance...)
+	if e.goCachePath != "" && !explicitGoCache {
+		out = append(out, goCacheVariable+"="+e.goCachePath)
+	}
 	return append(out, extra...)
 }
 
@@ -816,7 +940,9 @@ var execTokens atomic.Uint64
 // cue for none) that the test it runs started: outcome.started says
 // whether it did.
 func (e *engine) execStarted(ctx context.Context, dir string, argv, env []string, deadline time.Duration, cue startCue) outcome {
-	return e.execLimited(ctx, dir, argv, env, deadline, cue, e.cfg.Memory)
+	o := e.execLimited(ctx, dir, argv, env, deadline, cue, e.cfg.Memory)
+	e.rotateGoCacheIfOver()
+	return o
 }
 
 // execTest runs test of suite s as execStarted does. A scoped suite's
@@ -835,12 +961,18 @@ func (e *engine) execTest(ctx context.Context, s *Suite, dir string, argv, env [
 	if scope == nil {
 		return e.execStarted(ctx, dir, argv, env, deadline, cue)
 	}
-	return e.execLimited(ctx, dir, append(scope, argv...), env, deadline, cue, 0)
+	o := e.execLimited(ctx, dir, append(scope, argv...), env, deadline, cue, 0)
+	e.rotateGoCacheIfOver()
+	return o
 }
 
 // execLimited is execStarted with the RLIMIT_DATA limit of the child (0:
 // none).
 func (e *engine) execLimited(ctx context.Context, dir string, argv, env []string, deadline time.Duration, cue startCue, limit uint64) outcome {
+	if e.goCacheRoot != "" {
+		e.goCacheMu.RLock()
+		defer e.goCacheMu.RUnlock()
+	}
 	start := time.Now()
 	out := &tail{needles: []string{timeoutPanic, cue.line}}
 	cmd := exec.Command(lookPathIn(argv[0], env), argv[1:]...)
@@ -1186,6 +1318,7 @@ func (e *engine) buildSuite(ctx context.Context, root, bin string, s *Suite, cov
 const (
 	ergoCacheVariable = "ERGO_CACHE"
 	ergoGoVariable    = "ERGO_GO"
+	goCacheVariable   = "GOCACHE"
 )
 
 func (e *engine) argv(s *Suite, root, bin, test string, deadline time.Duration) ([]string, string, []string) {
@@ -1211,6 +1344,14 @@ func (e *engine) argv(s *Suite, root, bin, test string, deadline time.Duration) 
 	// another (MUTANT-RUN-COST); a ledger's ERGO_CACHE still wins.
 	if s.Package == "" && !slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, ergoCacheVariable+"=") }) {
 		env = append(env, ergoCacheVariable+"="+filepath.Join(bin, "ergo-suite-cache", filepath.FromSlash(s.Name)))
+	}
+	// A private Go build cache under the runner's work directory keeps
+	// every mutated Go build's objects out of the caller's shared GOCACHE
+	// (MUTANTS-RUNNER-ROTATES-A-BOUNDED-GOCACHE); the runner rotates it past
+	// -gocache-max, the engine removes it at close, and a ledger's GOCACHE
+	// still wins.
+	if e.goCachePath != "" && !slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, goCacheVariable+"=") }) {
+		env = append(env, goCacheVariable+"="+e.goCachePath)
 	}
 	// That fresh cache holds no managed Go release, so left to choose, the
 	// ergo CLI the suite starts would download one for every undecided

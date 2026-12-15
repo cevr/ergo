@@ -5,6 +5,9 @@ package verifyrunner_test
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/cevr/ergo/internal/testinputs"
@@ -13,3 +16,24 @@ import (
 // TestMain runs the tests under observation, so the files and variables
 // any process they start reads are inputs of Go's test cache.
 func TestMain(m *testing.M) { os.Exit(testinputs.Main(m)) }
+
+// TestSelfTests runs every self_test_*.sh beside it: the runner's shell scripts are tested in POSIX sh, so they
+// run on a box without a Go toolchain or the Go test binary. Mutants it alone kills (testdata/mutants.json):
+// vr-trim-tmp-kept, vr-trim-readonly-kept, vr-trim-cap-ignored, vr-trim-lock-ignored,
+// vr-trim-home-guard-dropped.
+func TestSelfTests(t *testing.T) {
+	scripts, err := filepath.Glob("self_test_*.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scripts) == 0 {
+		t.Fatal("no self_test_*.sh in scripts/verify-runner")
+	}
+	for _, s := range scripts {
+		t.Run(strings.TrimSuffix(s, ".sh"), func(t *testing.T) {
+			if out, err := exec.Command("sh", s).CombinedOutput(); err != nil {
+				t.Fatalf("sh %s: %v\n%s", s, err, out)
+			}
+		})
+	}
+}

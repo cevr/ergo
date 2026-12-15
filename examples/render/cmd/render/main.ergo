@@ -59,6 +59,47 @@ func straight(pix []byte) []byte {
 	out
 }
 
+// StraightAlphaUnpremultipliesAndPreservesAlpha: straight's zero alpha
+// clears colour, alpha 255 is the identity, and a round trip through
+// premultiplied storage preserves alpha and recovers each colour channel
+// within the rounding error of one premultiplied byte.
+law StraightAlphaUnpremultipliesAndPreservesAlpha(r uint8, g uint8, b uint8, a uint8) {
+	let alpha = int(a)
+	if alpha == 0 {
+		let out = straight([]byte{byte(r), byte(g), byte(b), 0})
+		return out.Len() == 4 && out[0] == 0 && out[1] == 0 && out[2] == 0 && out[3] == 0
+	}
+	if alpha == 255 {
+		let out = straight([]byte{byte(r), byte(g), byte(b), 255})
+		return out.Len() == 4 && int(out[0]) == int(r) && int(out[1]) == int(g) && int(out[2]) == int(b) && int(out[3]) == 255
+	}
+	let src = []byte{byte(r), byte(g), byte(b)}
+	let mut pix = []byte{}
+	for c in src {
+		pix = pix.Append(byte((int(c)*alpha + 127) / 255))
+	}
+	pix = pix.Append(byte(alpha))
+	let out = straight(pix)
+	if out.Len() != 4 || int(out[3]) != alpha {
+		return false
+	}
+	let mut i = 0
+	for c in src {
+		let p = int(pix[i])
+		let y = p * 255
+		let d = int(out[i]) - int(c)
+		let ad = if d < 0 { -d } else { d }
+		if ad*alpha > 127+alpha/2 {
+			return false
+		}
+		if (y%alpha)*2 == alpha && int(out[i]) != (y+alpha/2)/alpha {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
 // save writes the frame of the call args asks for to path as a PNG.
 func save(path string, args []string) apicli.Output needs api.Api | fs.Writes {
 	let r = apicli.Parse(args) catch {
@@ -67,7 +108,7 @@ func save(path string, args []string) apicli.Output needs api.Api | fs.Writes {
 	}
 	match r {
 	case apiapi.FrameRequest:
-	case _:
+	case apiapi.HitTestRequest, apiapi.TreeRequest:
 		return apicli.Output{Out: "", Err: "--out takes the frame command; the others answer on stdout\n", Code: 2}
 	}
 	let o = apiapi.Call(r)
@@ -76,7 +117,7 @@ func save(path string, args []string) apicli.Output needs api.Api | fs.Writes {
 		match d.Reply {
 		case apiapi.FrameReply as f:
 			f.Value
-		case _:
+		case apiapi.HitTestReply, apiapi.TreeReply:
 			return apicli.Show(o, false, policy())
 		}
 	case apiapi.Rejected:

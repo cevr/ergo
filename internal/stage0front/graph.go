@@ -120,7 +120,7 @@ func CheckTree(dir string) (as []Analysis, ws *Workspace, err error) {
 		for _, t := range targets {
 			dirs = append(dirs, t.Dir)
 		}
-		as, err := CheckPackages(dirs, gobind.Platform{})
+		as, err := checkPackagesFS(hostFS{}, dirs, gobind.Platform{}, true)
 		if errors.Is(err, ErrNotShared) {
 			as, err = nil, nil
 			for _, d := range dirs {

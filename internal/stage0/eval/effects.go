@@ -263,29 +263,65 @@ func (in *interp) acquire(fr *frame, at syntax.Node, w *check.With) (caps *capEn
 		}
 	}
 	walk(w.Contexts[0], true)
+	owning := false
+	for _, a := range w.Acquired {
+		if a.Scoped() {
+			owning = true
+			break
+		}
+	}
 	values := map[*check.ContextEntry]Value{}
 	building := outer
 	for _, a := range w.Acquired {
 		e := a.Entry
+		masked := owning && !a.Lent
+		// The acquisition step begins at an interruption point: a stop
+		// that arrived while an earlier provider was built is observed
+		// before the next constructor runs (resources.md, Context
+		// ownership as built 8).
+		if masked && in.stoppedNow() {
+			return nil, built, fr.interrupt(at)
+		}
+		var ctx *check.Context
+		if !lexical[e] {
+			ctx = pkgs[e]
+			if ctx == nil || ctx.Decl == nil {
+				return nil, built, fr.unsupported(at, "a provider of a context the evaluator cannot place yet")
+			}
+		}
+		// The constructor and the registration of its release are one
+		// masked step (R8): a stop that arrived during the constructor
+		// registers the built provider and runs its Close before the stop
+		// leaves the with. A with that acquires no resource builds its
+		// providers unmasked, as before.
+		if masked {
+			in.mask(1)
+		}
 		var v Value
 		if lexical[e] {
 			v, ab = in.rawExpr(fr, e.Provider)
 		} else {
-			ctx := pkgs[e]
-			if ctx == nil || ctx.Decl == nil {
-				return nil, built, fr.unsupported(at, "a provider of a context the evaluator cannot place yet")
-			}
 			cf := in.newFrame(ctx.Package(), ctx.Decl)
 			cf.caps = building
 			v, ab = in.rawExpr(cf, e.Provider)
 		}
+		if ab == nil {
+			// Built and registered in one step (R8): a later failure
+			// releases it.
+			values[e] = v
+			built = append(built, acquired{a: a, v: v})
+		}
+		if masked {
+			in.mask(-1)
+		}
 		if ab != nil {
 			return nil, built, ab
 		}
-		// Built and registered in one step (R8): a later failure
-		// releases it.
-		values[e] = v
-		built = append(built, acquired{a: a, v: v})
+		// The stop is observed after the registration, before the
+		// with's block runs (R8).
+		if masked && in.stoppedNow() {
+			return nil, built, fr.interrupt(at)
+		}
 		for _, j := range a.Caps {
 			op, ab := in.entryOperation(fr, at, e, j, v)
 			if ab != nil {

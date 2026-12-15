@@ -65,13 +65,16 @@ func BuildFor(t emit.Target, prog load.Program, root string, externs string) str
 	buildDirect(t, prog, root, externs)
 }
 
-// prebuiltFor is compiler/nativert's prebuilt runtime for t.
-func prebuiltFor(t emit.Target) [][]byte {
+// prebuiltFor is compiler/nativert's prebuilt runtime for t, refused by
+// name for a target that has none yet.
+func prebuiltFor(t emit.Target) [][]byte fails Refused {
 	match t {
 	case emit.LinuxAmd64:
 		nativert.PrebuiltLinuxAmd64()
 	case emit.LinuxArm64:
 		nativert.PrebuiltLinuxArm64()
+	case emit.DarwinArm64:
+		Refused{"link platform: no prebuilt darwin/arm64 runtime yet (NATIVERT-PREBUILT-HAS-DARWIN-ARM64-OBJECTS)"}
 	}
 }
 
@@ -107,7 +110,7 @@ func buildDirect(t emit.Target, prog load.Program, root string, externs string) 
 		fail Refused{why.Value}
 	case option.None:
 	}
-	let image = emit.NativeFor(t, mp, prebuiltFor(t)) catch {
+	let image = emit.NativeFor(t, mp, try prebuiltFor(t)) catch {
 	case emit.NotEmitted as n:
 		let refs = collectEmitRefusals(mp, n)
 		let mut lines = []string{}

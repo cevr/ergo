@@ -1,8 +1,13 @@
 import compiler/check/bind
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 
 // letDecl is a package let: its package, its file, its name node and its
@@ -212,6 +217,92 @@ func initFuncs(pb mut Pb) []int fails Refused {
 	pb.funcs = pb.funcs.Append(mir.NewFunc("init", 0, fb.locals, mir.TUnit, []int{}, fb.code, fb.labels))
 	pb.keys = pb.keys.Append("init")
 	[]int{pb.funcs.Len() - 1}
+}
+
+// SnapshotWithInits is Snapshot with the program's Inits: the package
+// lets pb holds, each initializer lowered as a function of its own and
+// ordered so that each runs after every global it reads (initFuncs), so a
+// program a partial lowering makes (a law's, a cost probe's) initialises
+// its globals as the Go route does. Entry is Snapshot's 0: a caller whose
+// entry is another function sets it.
+func SnapshotWithInits(pb mut Pb) mir.Program fails Refused {
+	let inits = try initFuncs(pb)
+	mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: 0, Globals: pb.gtypes, Inits: inits}
+}
+
+// snapshotLetsSrc is the program SnapshotWithInitsOrdersPackageLets
+// draws: combined is declared first but reads base and offset, both
+// declared after it, through a call (so none is a literal read in place
+// and each is a slot of its own).
+func snapshotLetsSrc(x int, y int) string {
+	"func seed(n int) int { n }\n\nfunc bump(n int) int { n + 1 }\n\nlet combined = base*10 + bump(offset)\n\nlet base = seed(\(x))\n\nlet offset = seed(\(y))\n\nfunc Main(argc int) int { combined }\n"
+}
+
+// SnapshotWithInitsOrdersPackageLets: SnapshotWithInits's Inits fill the
+// slots of package lets declared out of order in the order their reads
+// need (Go's initialization order), so combined's initializer runs last
+// and Main sees x*10 + (y + 1). Kills mutant
+// 'fromcheck-globals-snapshot-drops-inits' (SnapshotWithInits returns
+// Inits: []int{}): every slot keeps its zero value and Main is 0.
+law SnapshotWithInitsOrdersPackageLets(a int, b int) {
+	let x = (a & 63) + 2
+	let y = (b & 63) + 3
+	let p = snapshotProgram(snapshotLetsSrc(x, y)) catch {
+	case Refused:
+		return false
+	}
+	let mut m = interp.New(p, 100000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+	res.Kind == interp.RValue && res.V.N == x*10+y+1
+}
+
+// snapshotProgram is the program src makes, lowered the way a partial
+// lowering (a law's, a cost probe's) lowers one: Main is reserved and
+// lowered with Func, the functions that queues are lowered beside it
+// (DrainPending), and the Inits come from SnapshotWithInits.
+func snapshotProgram(src string) mir.Program fails Refused {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return Refused{"mkdir /m"} }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return Refused{"write ergo.mod"} }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return Refused{"write p.ergo"} }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return Refused{"discover"} }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return Refused{"check"} }
+		if !r.Checked {
+			return Refused{"not checked"}
+		}
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		if at < 0 {
+			return Refused{"no package m"}
+		}
+		let mut fi = -1
+		for i, f in p.Loaded[at].K.Fns {
+			if syntax.NameText(p.Loaded[at].K.Parsed[f.File], f.Name) == "Main" {
+				fi = i
+			}
+		}
+		if fi < 0 {
+			return Refused{"no func Main"}
+		}
+		let mut pb = NewPb(p, true)
+		let e = try funcRef(&pb, at, fi, []int{})
+		let ef = try Func(&pb, at, fi, []int{})
+		pb.funcs[e] = ef
+		for w in DrainPending(&pb) {
+			if w.At != e {
+				let f = try Func(&pb, w.Pkg, w.Fn, w.Targs)
+				pb.funcs[w.At] = f
+			}
+		}
+		let mut prog = try SnapshotWithInits(&pb)
+		prog.Entry = e
+		prog
+	}
 }
 
 // initOrder is the slots in the order their initializers run: repeatedly

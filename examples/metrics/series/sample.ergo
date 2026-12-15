@@ -44,6 +44,35 @@ func Parse(text string) []Sample fails BadSample | Unordered {
 	out
 }
 
+// ParseRefusesALineThatIsNotTimeAndValue: a line with more than two fields
+// fails as BadSample at its line, whatever number of well-formed ordered
+// lines precede it.
+law ParseRefusesALineThatIsNotTimeAndValue(n uint8) {
+	let k = int(n%4) + 1
+	let mut lines = []string{}
+	for i in 0..(k - 1) {
+		lines = lines.Append("\(i) \(i + 1)")
+	}
+	let good = strings.Join(lines, "\n")
+	let bad = strings.Join(lines.Append("5 1.5 x"), "\n")
+	let parsed = Parse(good) catch {
+	case BadSample:
+		return false
+	case Unordered:
+		return false
+	}
+	if parsed.Len() != k-1 {
+		return false
+	}
+	Parse(bad) catch {
+	case BadSample as b:
+		return b.Line == k && b.Text == "5 1.5 x"
+	case Unordered:
+		return false
+	}
+	false
+}
+
 // Millis is t in Unix milliseconds.
 func Millis(t time.Time) int64 { time.UnixSeconds(t)*1000 + time.Nanosecond(t)/1000000 }
 

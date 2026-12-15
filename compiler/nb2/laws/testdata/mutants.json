@@ -508,6 +508,17 @@
       "to": "\tif size < 6 {\n\t\treturn size\n\t}\n\t6\n",
       "rule": "Unrefined drawn strings in compiler/nb2/laws grow past 99 bytes across DefaultSeededCases rather than capping at 6 bytes, matching stage 0's length reach so ustar split/pax paths and long-string laws are exercised.",
       "killers": ["compiler/nb2/laws:law:DrawnStringsReachPastAHundredBytes"]
-    }
+    },
+    {
+      "name": "nb2-laws-asserts-rfail-unexpected",
+      "origin": "wf10 NB2-LAWS-ASSERTS-REPORTS-UNCAUGHT-TRY-AND-HARNESS-FAILURES r1",
+      "file": "compiler/nb2/laws/asserts.ergo",
+      "decl": "runOneAssert",
+      "from": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: \"unhandled failure: \" + preFail, Folder: folder}\n",
+      "to": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: \"unexpected failure\", Folder: folder}\n",
+      "rule": "An uncaught try failure (RFail) in a test body is reported as \"unhandled failure: \" plus the formatted failure value, never the fixed \"unexpected failure\" text.",
+      "killers": ["compiler/nb2/laws:law:UncaughtTryAndCustomHarnessFailureReportCleanly"]
+    },
+    {"name":"nb2-laws-paramwhere-duration-scale-off","origin":"NB2-LAWS-PARAMWHERE-DURATION-AND-RUNE-BOUNDS-RUN r1","file":"compiler/nb2/laws/paramwhere.ergo","decl":"pwIntLiteral","from":"\t\t} else if u == \"ms\" {\n\t\t\tuint64(1000000)\n","to":"\t\t} else if u == \"ms\" {\n\t\t\tuint64(1000)\n","rule":"A duration where bound reads in nanoseconds: 5ms is 5000000, so DurationAndRuneParamWhereLawsHold's falsified law shrinks to (d=5000000) and its holding law draws only values >= 5ms; scaling ms by 1000 draws 5000..20000 and both verdicts flip.","killers":["compiler/nb2/laws:law:DurationAndRuneParamWhereLawsHold"]}
   ]
 }

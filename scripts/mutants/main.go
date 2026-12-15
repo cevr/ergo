@@ -72,8 +72,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("mutants", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	cfg := Config{Log: stderr}
-	var selectRE, memory, jsonOut, ergoFlag string
-	var write, fresh, measureOnly, compileOnly, resume, noNativeErgo bool
+	var selectRE, memory, goCacheMax, jsonOut, ergoFlag string
+	var write, fresh, measureOnly, compileOnly, resume, noNativeErgo, gocacheKeep bool
 	flags.BoolVar(&compileOnly, "compiles", false, "apply each selected row and compile it, and run no test: list the rows that do not compile (invalid)")
 	flags.StringVar(&cfg.Root, "root", ".", "the checkout")
 	flags.StringVar(&ergoFlag, "ergo", "", "path to the ergo binary for delegating .ergo rows to ergo test --mutants (default: <root>/bin/ergo or ergo on PATH)")
@@ -91,6 +91,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.BoolVar(&resume, "resume", true, "keep a journal of the tree's verdicts under the user cache directory, and take the verdicts an earlier, unfinished run of the same tree wrote there")
 	flags.IntVar(&cfg.Procs, "procs", 2, "GOMAXPROCS and go -p of each child")
 	flags.StringVar(&memory, "memory", "8GiB", "RLIMIT_DATA of each child (KiB, MiB, GiB, or 0 for none)")
+	flags.StringVar(&goCacheMax, "gocache-max", "4GiB", "byte ceiling of the runner's private GOCACHE: after a mutant finishes, a larger cache rotates to a fresh directory (KiB, MiB, GiB, or 0 for none)")
+	flags.BoolVar(&gocacheKeep, "gocache-keep", false, "keep the runner's private GOCACHE directory after exit (default: removed)")
 	flags.StringVar(&cfg.Coverage, "coverage", "", "read the coverage from `FILE` instead of measuring it")
 	flags.DurationVar(&cfg.CoverDeadline, "cover-deadline", time.Hour, "deadline of each child of the coverage pass")
 	flags.StringVar(&jsonOut, "json", "", "write one JSON result per mutant to `FILE`")
@@ -123,6 +125,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
+	if v, err := proclimit.ParseSize(goCacheMax); err != nil {
+		fmt.Fprintf(stderr, "mutants: -gocache-max: %v\n", err)
+		return 2
+	} else {
+		cfg.GoCacheMax = v
+	}
+	cfg.GoCacheKeep = gocacheKeep
 	if cfg.KillSets {
 		if !cfg.Schemata || cfg.All {
 			fmt.Fprintln(stderr, "mutants: -killsets runs on the schemata tree: it needs -schemata and not -all")
@@ -138,7 +147,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "mutants: -memory: %v\n", err)
 			return 2
 		}
-		return runEditedKillers(cfg, baseRev, dryRun, selectRE, ergoFlag, noNativeErgo, flags.Args(), stdout, stderr)
+		code := runEditedKillers(cfg, baseRev, dryRun, selectRE, ergoFlag, noNativeErgo, flags.Args(), stdout, stderr)
+		if cfg.Work != "" && !cfg.GoCacheKeep {
+			_ = os.RemoveAll(filepath.Join(cfg.Work, "gocache"))
+		}
+		return code
 	}
 	if checkTouched != "" {
 		var err error
@@ -146,7 +159,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "mutants: -memory: %v\n", err)
 			return 2
 		}
-		return runCheckTouched(cfg, checkTouched, selectRE, flags.Args(), stdout, stderr)
+		code := runCheckTouched(cfg, checkTouched, selectRE, flags.Args(), stdout, stderr)
+		if cfg.Work != "" && !cfg.GoCacheKeep {
+			_ = os.RemoveAll(filepath.Join(cfg.Work, "gocache"))
+		}
+		return code
 	}
 	if dryRun {
 		fmt.Fprintln(stderr, "mutants: -dry-run requires -check-edited-killers")
@@ -191,6 +208,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if cfg.Memory, err = proclimit.ParseSize(memory); err != nil {
 		fmt.Fprintf(stderr, "mutants: -memory: %v\n", err)
 		return 2
+	}
+	if !cfg.GoCacheKeep {
+		defer func() { _ = os.RemoveAll(filepath.Join(cfg.Work, "gocache")) }()
 	}
 	// reused are the verdicts the store holds (reuse.go), set before any
 	// row is judged.

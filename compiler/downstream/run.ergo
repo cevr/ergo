@@ -1,0 +1,763 @@
+// Package downstream, run half: the downstream check itself, the Ergo
+// twin of scripts/downstream/main.go and fetch.go. Run reads the pin
+// table (ParsePins, SelectPins and MovedPathCount in pins.ergo), and
+// either fetches each selected pin's commit into the cache (FetchPins,
+// the only network leg) or checks each pinned tree from the cache on a
+// scratch copy with the checkout's own ergo: check ./..., test ./...
+// (its skip lines must equal the tree's expected-skips), a build of
+// each cmd/NAME, and a cases test where cmd/NAME/cases is a directory.
+// A pin that is not in the cache fails and names the fetch command; it
+// is never skipped. The law at the foot holds Run to that behaviour
+// over an in-memory tree and a scripted ergo and git.
+
+import exec
+import filepath
+import fs
+import fstest
+import io
+import maps
+import rand
+import slices
+import strconv
+import strings
+
+// movedFile is the moved-path table, from the repository root.
+let movedFile = "downstream/moved"
+
+// cacheVariable moves the downstream cache, as in fetch.go.
+let cacheVariable = "ERGO_DOWNSTREAM_CACHE"
+
+// Leg is one ergo command of a pin's check, run in the copy's root.
+// Skips marks the test leg, whose skip lines must equal the tree's
+// expected-skips.
+type Leg {
+	Name  string,
+	Argv  []string,
+	Skips bool,
+}
+
+// dsIsDir reports whether a directory is at path.
+func dsIsDir(path string) bool needs fs.Files {
+	let info = fs.Files.Stat(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	info.Dir
+}
+
+// dsContains reports whether want holds line.
+func dsContains(want []string, line string) bool {
+	for w in want {
+		if w == line {
+			return true
+		}
+	}
+	false
+}
+
+// dsLines is the lines of text, each without its line feed; a trailing
+// line feed adds no empty last line.
+func dsLines(text string) []string {
+	if text == "" {
+		return []string{}
+	}
+	let mut out = []string{}
+	let parts = strings.Split(text, "\n")
+	for i in 0..parts.Len() {
+		if i == parts.Len()-1 && parts[i] == "" {
+			continue
+		}
+		let line = parts[i]
+		if strings.HasSuffix(line, "\r") {
+			out = out.Append(strings.Slice(line, 0, line.Len()-1))
+		} else {
+			out = out.Append(line)
+		}
+	}
+	out
+}
+
+// BuildLegs are the commands that check the tree at dir: check, test,
+// then the build of each binary (into bin) and its cases test where
+// cmd/NAME/cases is a directory (main.go's legs). The error text is ""
+// when the legs stand.
+func BuildLegs(dir string, bin string) ([]Leg, string) needs fs.Files {
+	let mut out = []Leg{
+		Leg{Name: "check", Argv: []string{"check", "./..."}, Skips: false},
+		Leg{Name: "test", Argv: []string{"test", "./..."}, Skips: true},
+	}
+	let names = fs.Files.ReadDir(filepath.Join([]string{dir, "cmd"})) catch {
+	case fs.NotFound:
+		[]string{}
+	case fs.Denied as e:
+		return (out, e.Path + ": permission denied")
+	case fs.Failed as e:
+		return (out, e.Path + ": " + e.Reason)
+	}
+	for name in names {
+		if !dsIsDir(filepath.Join([]string{dir, "cmd", name})) {
+			continue
+		}
+		let pkg = "./cmd/" + name
+		out = out.Append(Leg{Name: "build " + pkg, Argv: []string{"build", pkg, "-o", filepath.Join([]string{bin, name})}, Skips: false})
+		if dsIsDir(filepath.Join([]string{dir, "cmd", name, "cases"})) {
+			out = out.Append(Leg{Name: "cases " + pkg, Argv: []string{"test", pkg, "--cases", "cmd/" + name + "/cases"}, Skips: false})
+		}
+	}
+	(out, "")
+}
+
+// SkipProblems compares the `skip ` lines of a test run's stdout with
+// the tree at dir's expected-skips (one line each; # starts a comment;
+// no file: none), as main.go's skipProblems does.
+func SkipProblems(stdout string, dir string) []string needs fs.Files {
+	let mut want = []string{}
+	let text = fs.Files.ReadFile(filepath.Join([]string{dir, "expected-skips"})) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		""
+	}
+	for line in dsLines(text) {
+		let t = strings.TrimSpace(line)
+		if t != "" && !strings.HasPrefix(t, "#") {
+			want = want.Append(t)
+		}
+	}
+	let mut got = []string{}
+	for line in dsLines(stdout) {
+		if strings.HasPrefix(line, "skip ") {
+			got = got.Append(strings.TrimSpace(line))
+		}
+	}
+	let mut problems = []string{}
+	for line in got {
+		if !dsContains(want, line) {
+			problems = problems.Append("unexpected " + line)
+		}
+	}
+	for line in want {
+		if !dsContains(got, line) {
+			problems = problems.Append("expected-skips names a skip the run did not print: " + line)
+		}
+	}
+	problems
+}
+
+// dsEntry is the cache folder of p: its pinned commit's tree, with no
+// .git (fetch.go's entry).
+func dsEntry(cache string, p Pin) string {
+	filepath.Join([]string{cache, p.Name + "@" + p.Commit})
+}
+
+// dsGit runs git with args in dir and returns its stdout; the error
+// text holds its stderr (fetch.go's git). Every git command carries
+// --no-optional-locks.
+func dsGit(dir string, args []string) (string, string) needs exec.Runner {
+	let joined = strings.Join(args, " ")
+	let mut argv = []string{"--no-optional-locks"}
+	for a in args {
+		argv = argv.Append(a)
+	}
+	let cmd = exec.New("git", argv).WithDir(dir).WithEnvFrom(exec.Runner.Env()).WithEnv("GIT_TERMINAL_PROMPT", "0")
+	let res = exec.Runner.Run(cmd) catch {
+	case exec.NotFound as e:
+		return ("", "git " + joined + ": exec: " + strconv.Quote(e.Name) + ": executable file not found in $PATH")
+	case exec.Denied as e:
+		return ("", "git " + joined + ": exec: " + strconv.Quote(e.Name) + ": permission denied")
+	case exec.Failed as e:
+		return ("", "git " + joined + ": exec: " + strconv.Quote(e.Name) + ": " + e.Reason)
+	}
+	if res.Status != 0 {
+		return ("", "git " + joined + ": exit status " + strconv.Itoa(res.Status) + "\n" + res.Stderr)
+	}
+	(res.Stdout, "")
+}
+
+// dsRemoveAll is RemoveAll with its failures as text, "" on success.
+func dsRemoveAll(path string) string needs fs.Files | fs.Writes {
+	fs.RemoveAll(path) catch {
+	case fs.Denied as e:
+		return e.Path + ": permission denied"
+	case fs.Failed as e:
+		return e.Path + ": " + e.Reason
+	}
+	""
+}
+
+// dsClean removes path and everything below it, ignoring failures.
+func dsClean(path string) needs fs.Files | fs.Writes {
+	fs.RemoveAll(path) catch {
+	case fs.Denied, fs.Failed:
+	}
+}
+
+// dsFetchOne clones p into a temporary folder of cache and renames it
+// to dest once it holds exactly p's commit; the error text is "" on
+// success (fetch.go's fetchOne).
+func dsFetchOne(cache string, dest string, p Pin) string needs exec.Runner | fs.Files | fs.Writes {
+	let tmp = fs.MkdirTemp(cache, ".fetch-") catch {
+	case fs.NotFound as e:
+		return "open " + e.Path + ": no such file or directory"
+	case fs.Denied as e:
+		return e.Path + ": permission denied"
+	case fs.Failed as e:
+		return e.Path + ": " + e.Reason
+	}
+	let tree = filepath.Join([]string{tmp, "tree"})
+	let (_, cloneErr) = dsGit(tmp, []string{"clone", "--quiet", "--filter=blob:none", "--no-checkout", p.URL, tree})
+	if cloneErr != "" {
+		dsClean(tmp)
+		return cloneErr
+	}
+	let (_, checkoutErr) = dsGit(tree, []string{"-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", p.Commit})
+	if checkoutErr != "" {
+		dsClean(tmp)
+		return checkoutErr
+	}
+	let (head, headErr) = dsGit(tree, []string{"rev-parse", "HEAD"})
+	if headErr != "" {
+		dsClean(tmp)
+		return headErr
+	}
+	if strings.TrimSpace(head) != p.Commit {
+		dsClean(tmp)
+		return "checked out " + strings.TrimSpace(head) + ", not the pinned commit"
+	}
+	let removeErr = dsRemoveAll(filepath.Join([]string{tree, ".git"}))
+	if removeErr != "" {
+		dsClean(tmp)
+		return removeErr
+	}
+	let mut renameErr = ""
+	fs.Writes.Rename(tree, dest) catch {
+	case fs.NotFound as e:
+		renameErr = "open " + e.Path + ": no such file or directory"
+	case fs.Denied as e:
+		renameErr = e.Path + ": permission denied"
+	case fs.Failed as e:
+		renameErr = e.Path + ": " + e.Reason
+	case fs.CrossDevice as e:
+		renameErr = e.From + ": " + e.To + ": cross-device"
+	}
+	dsClean(tmp)
+	renameErr
+}
+
+// FetchPins brings each pin's commit into the cache: a clone with no
+// blobs until checkout, checked out detached at the commit, its .git
+// removed, then renamed into place, so an entry is whole or absent. A
+// pin whose entry exists does no Git work. It returns 1 when a pin
+// could not be fetched, else 0 (fetch.go's fetch).
+func FetchPins(cache string, pins []Pin) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout {
+	fs.Writes.MkdirAll(cache) catch {
+	case fs.Denied as e:
+		io.Stdout.Println("FAIL downstream: " + e.Path + ": permission denied")
+		return 1
+	case fs.Failed as e:
+		io.Stdout.Println("FAIL downstream: " + e.Path + ": " + e.Reason)
+		return 1
+	}
+	let mut failed = 0
+	for p in pins {
+		let dest = dsEntry(cache, p)
+		if dsIsDir(dest) {
+			io.Stdout.Println("cached " + p.Name + " " + p.Commit)
+			continue
+		}
+		let errText = dsFetchOne(cache, dest, p)
+		if errText != "" {
+			io.Stdout.Println("FAIL " + p.Name + ": fetch " + p.URL + " at " + p.Commit + ": " + errText)
+			failed = failed + 1
+			continue
+		}
+		io.Stdout.Println("fetched " + p.Name + " " + p.Commit)
+	}
+	if failed > 0 {
+		return 1
+	}
+	0
+}
+
+// dsCopyTree copies the tree at src to dst in pure fs.Files and
+// fs.Writes recursion; the error text is "" on success.
+func dsCopyTree(src string, dst string) string needs fs.Files | fs.Writes {
+	if dsIsDir(src) {
+		fs.Writes.MkdirAll(dst) catch {
+		case fs.Denied as e:
+			return e.Path + ": permission denied"
+		case fs.Failed as e:
+			return e.Path + ": " + e.Reason
+		}
+		let names = fs.Files.ReadDir(src) catch {
+		case fs.NotFound as e:
+			return "open " + e.Path + ": no such file or directory"
+		case fs.Denied as e:
+			return e.Path + ": permission denied"
+		case fs.Failed as e:
+			return e.Path + ": " + e.Reason
+		}
+		for name in names {
+			let errText = dsCopyTree(filepath.Join([]string{src, name}), filepath.Join([]string{dst, name}))
+			if errText != "" {
+				return errText
+			}
+		}
+		return ""
+	}
+	let text = fs.Files.ReadFile(src) catch {
+	case fs.NotFound as e:
+		return "open " + e.Path + ": no such file or directory"
+	case fs.Denied as e:
+		return e.Path + ": permission denied"
+	case fs.Failed as e:
+		return e.Path + ": " + e.Reason
+	}
+	fs.Writes.MkdirAll(filepath.Dir(dst)) catch {
+	case fs.Denied as e:
+		return e.Path + ": permission denied"
+	case fs.Failed as e:
+		return e.Path + ": " + e.Reason
+	}
+	fs.Writes.WriteFile(dst, text) catch {
+	case fs.NotFound as e:
+		return "open " + e.Path + ": no such file or directory"
+	case fs.Denied as e:
+		return e.Path + ": permission denied"
+	case fs.Failed as e:
+		return e.Path + ": " + e.Reason
+	}
+	""
+}
+
+// dsCheckPin checks p on a scratch copy of its cached tree and prints
+// `ok NAME SHORT` or a FAIL line per failed leg with its output
+// (main.go's check). It reports whether p is green.
+func dsCheckPin(ergoBin string, cache string, tempDir string, p Pin) bool needs exec.Runner | fs.Files | fs.Writes | io.Stdout {
+	let short = strings.Slice(p.Commit, 0, 12)
+	let src = dsEntry(cache, p)
+	let present = dsIsDir(src)
+	if !present {
+		io.Stdout.Println("FAIL " + p.Name + " " + short + ": not in the cache (" + src + "); run go run ./scripts/downstream fetch")
+		return false
+	}
+	let scratch = fs.MkdirTemp(tempDir, "ergo-downstream-") catch {
+	case fs.NotFound as e:
+		io.Stdout.Println("FAIL " + p.Name + " " + short + ": open " + e.Path + ": no such file or directory")
+		return false
+	case fs.Denied as e:
+		io.Stdout.Println("FAIL " + p.Name + " " + short + ": " + e.Path + ": permission denied")
+		return false
+	case fs.Failed as e:
+		io.Stdout.Println("FAIL " + p.Name + " " + short + ": " + e.Path + ": " + e.Reason)
+		return false
+	}
+	let dir = filepath.Join([]string{scratch, p.Name})
+	let copyErr = dsCopyTree(src, dir)
+	if copyErr != "" {
+		io.Stdout.Println("FAIL " + p.Name + " " + short + ": copy the tree: " + copyErr)
+		dsClean(scratch)
+		return false
+	}
+	let (legs, legsErr) = BuildLegs(dir, filepath.Join([]string{scratch, "bin"}))
+	if legsErr != "" {
+		io.Stdout.Println("FAIL " + p.Name + " " + short + ": " + legsErr)
+		dsClean(scratch)
+		return false
+	}
+	let mut green = true
+	for leg in legs {
+		let cmd = exec.New(ergoBin, leg.Argv).WithDir(dir).WithEnvFrom(exec.Runner.Env())
+		let mut why = []string{}
+		let mut started = true
+		let mut outText = ""
+		let mut errText = ""
+		let res = exec.Runner.Run(cmd) catch {
+		case exec.NotFound as e:
+			started = false
+			why = why.Append("could not start: exec: " + strconv.Quote(e.Name) + ": executable file not found in $PATH")
+			exec.Result{Status: 0, Stdout: "", Stderr: ""}
+		case exec.Denied as e:
+			started = false
+			why = why.Append("could not start: exec: " + strconv.Quote(e.Name) + ": permission denied")
+			exec.Result{Status: 0, Stdout: "", Stderr: ""}
+		case exec.Failed as e:
+			started = false
+			why = why.Append("could not start: exec: " + strconv.Quote(e.Name) + ": " + e.Reason)
+			exec.Result{Status: 0, Stdout: "", Stderr: ""}
+		}
+		if started {
+			outText = res.Stdout
+			errText = res.Stderr
+			if res.Status != 0 {
+				why = why.Append("exit " + strconv.Itoa(res.Status))
+			}
+			if leg.Skips {
+				for problem in SkipProblems(outText, dir) {
+					why = why.Append(problem)
+				}
+			}
+		}
+		if why.Len() == 0 {
+			continue
+		}
+		green = false
+		io.Stdout.Println("FAIL " + p.Name + " " + short + ": " + leg.Name + ": " + strings.Join(why, "; "))
+		if started {
+			for line in dsLines(outText) {
+				io.Stdout.Println("    " + line)
+			}
+			for line in dsLines(errText) {
+				io.Stdout.Println("    " + line)
+			}
+		}
+	}
+	dsClean(scratch)
+	if green {
+		io.Stdout.Println("ok " + p.Name + " " + short)
+	}
+	green
+}
+
+// dsDefaultCache is defaultCache in fetch.go over env: the
+// ERGO_DOWNSTREAM_CACHE folder when set (absolute, or the error text),
+// else $XDG_CACHE_HOME/ergo/downstream, else the user's cache folder.
+func dsDefaultCache(env Map[string, string]) (string, string) {
+	let v = maps.GetOr(env, cacheVariable, "")
+	if v != "" {
+		if !filepath.IsAbs(v) {
+			return ("", cacheVariable + "=" + strconv.Quote(v) + " is not absolute")
+		}
+		return (v, "")
+	}
+	let xdg = maps.GetOr(env, "XDG_CACHE_HOME", "")
+	if xdg != "" {
+		return (filepath.Join([]string{xdg, "ergo", "downstream"}), "")
+	}
+	let home = maps.GetOr(env, "HOME", "")
+	if home == "" {
+		return ("", "$HOME is not defined")
+	}
+	(filepath.Join([]string{home, ".cache", "ergo", "downstream"}), "")
+}
+
+// dsTempDir is the folder scratch copies are made in: $TMPDIR, else
+// /tmp, as Go's os.TempDir gives main.go's Live.MakeDir.
+func dsTempDir(env Map[string, string]) string {
+	let v = maps.GetOr(env, "TMPDIR", "")
+	if v != "" {
+		return v
+	}
+	"/tmp"
+}
+
+// dsResolveErgo is the compiler the legs run: ergo made against root
+// when it is relative, never an ergo found on PATH (main.go's
+// resolution, without filepath.Abs's working directory).
+func dsResolveErgo(root string, ergo string) string {
+	if filepath.IsAbs(ergo) {
+		return filepath.Clean(ergo)
+	}
+	filepath.Join([]string{root, ergo})
+}
+
+// dsUsage is the flag summary the Go program prints for a bad flag.
+func dsUsage() string {
+		"Usage of downstream:\n" +
+		"  -cache string\n" +
+		"\t\tthe downstream cache (default $" + cacheVariable + ", else the user's cache's ergo/downstream)\n" +
+		"  -ergo string\n" +
+		"\t\tthe compiler; a relative `PATH` is relative to -root (default \"bin/ergo\")\n" +
+		"  -root string\n" +
+		"\t\tthe ergo checkout whose downstream/ files and bin/ergo are used (default \".\")\n"
+}
+
+// Run is the downstream command: args are its flags (-root, -ergo,
+// -cache) and an optional leading fetch and pin names, over env's
+// cache and temp folders, and the result is its exit code: 0 when
+// every pin is green, 1 when one is not, 2 for a usage error.
+func Run(args []string, env Map[string, string]) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	let mut root = "."
+	let mut ergoFlag = "bin/ergo"
+	let mut cache = ""
+	let mut parseErr = ""
+	let mut names = []string{}
+	let mut stopped = false
+	let mut i = 0
+	for i < args.Len() && parseErr == "" {
+		let arg = args[i]
+		i = i + 1
+		if stopped {
+			names = names.Append(arg)
+			continue
+		}
+		if arg == "--" {
+			stopped = true
+			continue
+		}
+		if arg == "-h" || arg == "--help" || arg == "-help" {
+			parseErr = "help"
+			continue
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			names = names.Append(arg)
+			for i < args.Len() {
+				names = names.Append(args[i])
+				i = i + 1
+			}
+			continue
+		}
+		let mut body = arg
+		if strings.HasPrefix(body, "--") {
+			body = strings.Slice(body, 2, body.Len())
+		} else {
+			body = strings.Slice(body, 1, body.Len())
+		}
+		let mut name = body
+		let mut value = ""
+		let mut hasValue = false
+		for j in 0..body.Len() {
+			if body[j] == byte('=') && !hasValue {
+				name = strings.Slice(body, 0, j)
+				value = strings.Slice(body, j+1, body.Len())
+				hasValue = true
+			}
+		}
+		if name != "root" && name != "ergo" && name != "cache" {
+			parseErr = "flag provided but not defined: -" + name
+			continue
+		}
+		if !hasValue {
+			if i >= args.Len() {
+				parseErr = "flag needs an argument: -" + name
+				continue
+			}
+			value = args[i]
+			i = i + 1
+		}
+		if name == "root" {
+			root = value
+		} else if name == "ergo" {
+			ergoFlag = value
+		} else {
+			cache = value
+		}
+	}
+	if parseErr != "" {
+		if parseErr != "help" {
+			io.Stderr.Eprintln("downstream: " + parseErr)
+		}
+		io.Stderr.Eprint(dsUsage())
+		return 2
+	}
+	let mut fetching = false
+	if names.Len() > 0 && names[0] == "fetch" {
+		fetching = true
+		names = slices.Slice(names, 1, names.Len())
+	}
+	if cache == "" {
+		let (dir, errText) = dsDefaultCache(env)
+		if errText != "" {
+			io.Stderr.Eprintln("downstream: " + errText)
+			return 2
+		}
+		cache = dir
+	}
+	let pinsText = fs.Files.ReadFile(filepath.Join([]string{root, pinsFile})) catch {
+	case fs.NotFound as e:
+		io.Stderr.Eprintln("downstream: open " + e.Path + ": no such file or directory")
+		return 2
+	case fs.Denied as e:
+		io.Stderr.Eprintln("downstream: " + e.Path + ": permission denied")
+		return 2
+	case fs.Failed as e:
+		io.Stderr.Eprintln("downstream: " + e.Path + ": " + e.Reason)
+		return 2
+	}
+	let all = ParsePins(pinsText) catch {
+	case PinError as e:
+		io.Stderr.Eprintln("downstream: " + e.Message)
+		return 2
+	}
+	let pins = SelectPins(all, names) catch {
+	case PinError as e:
+		io.Stderr.Eprintln("downstream: " + e.Message)
+		return 2
+	}
+	if fetching {
+		return FetchPins(cache, pins)
+	}
+	let movedText = fs.Files.ReadFile(filepath.Join([]string{root, movedFile})) catch {
+	case fs.NotFound as e:
+		io.Stderr.Eprintln("downstream: open " + e.Path + ": no such file or directory")
+		return 2
+	case fs.Denied as e:
+		io.Stderr.Eprintln("downstream: " + e.Path + ": permission denied")
+		return 2
+	case fs.Failed as e:
+		io.Stderr.Eprintln("downstream: " + e.Path + ": " + e.Reason)
+		return 2
+	}
+	let moved = MovedPathCount(movedText)
+	if all.Len() == 0 {
+		if moved > 0 {
+			io.Stdout.Println("FAIL downstream: 0 pins, but " + movedFile + " holds " + strconv.Itoa(moved) + " moved paths: pin the repositories they moved to")
+			return 1
+		}
+		io.Stdout.Println("downstream: 0 pins")
+		return 0
+	}
+	let ergoBin = dsResolveErgo(root, ergoFlag)
+	let tempDir = dsTempDir(env)
+	let mut failed = 0
+	for p in pins {
+		if !dsCheckPin(ergoBin, cache, tempDir, p) {
+			failed = failed + 1
+		}
+	}
+	if failed > 0 {
+		io.Stdout.Println("downstream: FAIL (" + strconv.Itoa(failed) + " of " + strconv.Itoa(pins.Len()) + " pins)")
+		return 1
+	}
+	io.Stdout.Println("downstream: " + strconv.Itoa(pins.Len()) + " pins passed")
+	0
+}
+
+// dsPut writes one fixture file into mem, making its folder first.
+func dsPut(mem fstest.Memory, path string, text string) bool {
+	mem.MkdirAll(filepath.Dir(path)) catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile(path, text) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	true
+}
+
+// dsRun binds Run to mem, script and one Recorder over both streams
+// and returns its exit code and everything it wrote.
+func dsRun(args []string, env Map[string, string], mem fstest.Memory, script exec.Script) (int, string) {
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: script,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+	} {
+		Run(args, env)
+	}
+	(code, rec.Text())
+}
+
+// dsLegScript is the exec.Script of the checkout ergo at ergoBin: every
+// leg of the fx tree green, the test leg printing testOut, the cases
+// leg ending casesStatus with casesErr on standard error, and each
+// build writing into the scratch bin folder binDir.
+func dsLegScript(ergoBin string, binDir string, testOut string, casesStatus int, casesErr string) exec.Script {
+	let mut results = Map[string, exec.Result]{}
+	results[exec.Key(exec.New(ergoBin, []string{"check", "./..."}))] = exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	results[exec.Key(exec.New(ergoBin, []string{"test", "./..."}))] = exec.Result{Status: 0, Stdout: testOut, Stderr: ""}
+	results[exec.Key(exec.New(ergoBin, []string{"build", "./cmd/fx", "-o", filepath.Join([]string{binDir, "fx"})}))] = exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	results[exec.Key(exec.New(ergoBin, []string{"test", "./cmd/fx", "--cases", "cmd/fx/cases"}))] = exec.Result{Status: casesStatus, Stdout: "", Stderr: casesErr}
+	results[exec.Key(exec.New(ergoBin, []string{"build", "./cmd/plain", "-o", filepath.Join([]string{binDir, "plain"})}))] = exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	exec.Script{Results: results}
+}
+
+// dsFixture is one downstream world in mem: a root at /ws pinning fx at
+// commit, its moved table, and (when entry is true) fx's cached tree
+// with an expected-skips, a cases folder for fx and a plain binary.
+func dsFixture(mem fstest.Memory, commit string, entry bool, moved string) bool {
+	let mut ok = true
+	ok = dsPut(mem, "/ws/downstream/pins", "fx https://e/fx "+commit+"\n") && ok
+	ok = dsPut(mem, "/ws/downstream/moved", moved) && ok
+	ok = dsPut(mem, "/tmp/keep", "") && ok
+	if entry {
+		let base = "/cache/fx@" + commit
+		ok = dsPut(mem, base+"/ergo.mod", "module fx\n") && ok
+		ok = dsPut(mem, base+"/expected-skips", "skip fx slow\n") && ok
+		ok = dsPut(mem, base+"/cmd/fx/main.ergo", "") && ok
+		ok = dsPut(mem, base+"/cmd/fx/cases/answer/expected.out", "") && ok
+		ok = dsPut(mem, base+"/cmd/plain/main.ergo", "") && ok
+	}
+	ok
+}
+
+// DownstreamRunnerHoldsCacheAndLegsLaw: Run over an in-memory checkout
+// and a scripted checkout ergo (never an ergo on PATH) holds the Go
+// check: every leg green passes with the pin named, a pin missing from
+// the cache fails and names the fetch command, a dropped cases leg is
+// seen through its scripted failure, a test leg whose skip lines differ
+// from expected-skips fails, zero pins passes only before a moved
+// path, and fetch of a cached pin prints cached and starts no git.
+// It kills downstream-missing-pin-skips, downstream-cases-leg-dropped,
+// downstream-uses-path-ergo, downstream-zero-pins-pass-after-move and
+// downstream-fetch-not-cached.
+law DownstreamRunnerHoldsCacheAndLegsLaw(seed uint64) {
+	let mut m = rand.SplitMix(seed)
+	let commit = drawCommit(&m)
+	let short = strings.Slice(commit, 0, 12)
+	let env = Map[string, string]{"TMPDIR": "/tmp"}
+	let ergoBin = "/ws/bin/ergo"
+	let binDir = "/tmp/ergo-downstream-1/bin"
+	let checkArgs = []string{"-root", "/ws", "-cache", "/cache"}
+	let happy = fstest.NewMemory()
+	if !dsFixture(happy, commit, true, "# none\n") {
+		return false
+	}
+	let (happyCode, happyOut) = dsRun(checkArgs, env, happy, dsLegScript(ergoBin, binDir, "skip fx slow\n", 0, ""))
+	if happyCode != 0 || happyOut != "ok fx "+short+"\ndownstream: 1 pins passed\n" {
+		return false
+	}
+	let missing = fstest.NewMemory()
+	if !dsFixture(missing, commit, false, "# none\n") {
+		return false
+	}
+	let (missingCode, missingOut) = dsRun(checkArgs, env, missing, dsLegScript(ergoBin, binDir, "skip fx slow\n", 0, ""))
+	let missingWant = "FAIL fx " + short + ": not in the cache (/cache/fx@" + commit + "); run go run ./scripts/downstream fetch\ndownstream: FAIL (1 of 1 pins)\n"
+	if missingCode != 1 || missingOut != missingWant {
+		return false
+	}
+	let cases = fstest.NewMemory()
+	if !dsFixture(cases, commit, true, "# none\n") {
+		return false
+	}
+	let (casesCode, casesOut) = dsRun(checkArgs, env, cases, dsLegScript(ergoBin, binDir, "skip fx slow\n", 3, "boom\n"))
+	let casesWant = "FAIL fx " + short + ": cases ./cmd/fx: exit 3\n    boom\ndownstream: FAIL (1 of 1 pins)\n"
+	if casesCode != 1 || casesOut != casesWant {
+		return false
+	}
+	let skips = fstest.NewMemory()
+	if !dsFixture(skips, commit, true, "# none\n") {
+		return false
+	}
+	let (skipsCode, skipsOut) = dsRun(checkArgs, env, skips, dsLegScript(ergoBin, binDir, "", 0, ""))
+	let skipsWant = "FAIL fx " + short + ": test: expected-skips names a skip the run did not print: skip fx slow\ndownstream: FAIL (1 of 1 pins)\n"
+	if skipsCode != 1 || skipsOut != skipsWant {
+		return false
+	}
+	let zero = fstest.NewMemory()
+	if !dsPut(zero, "/ws/downstream/pins", "# none\n") || !dsPut(zero, "/ws/downstream/moved", "# none yet\n") {
+		return false
+	}
+	let (zeroCode, zeroOut) = dsRun(checkArgs, env, zero, exec.Script{Results: Map[string, exec.Result]{}})
+	if zeroCode != 0 || zeroOut != "downstream: 0 pins\n" {
+		return false
+	}
+	let moved = fstest.NewMemory()
+	let movedCommit = drawCommit(&m)
+	if !dsPut(moved, "/ws/downstream/pins", "# none\n") || !dsPut(moved, "/ws/downstream/moved", "modules/work "+movedCommit+" cevr/work\n") {
+		return false
+	}
+	let (movedCode, movedOut) = dsRun(checkArgs, env, moved, exec.Script{Results: Map[string, exec.Result]{}})
+	let movedWant = "FAIL downstream: 0 pins, but downstream/moved holds 1 moved paths: pin the repositories they moved to\n"
+	if movedCode != 1 || movedOut != movedWant {
+		return false
+	}
+	let fetchArgs = []string{"-root", "/ws", "-cache", "/cache", "fetch"}
+	let (fetchCode, fetchOut) = dsRun(fetchArgs, env, happy, exec.Script{Results: Map[string, exec.Result]{}})
+	if fetchCode != 0 || fetchOut != "cached fx "+commit+"\n" {
+		return false
+	}
+	true
+}

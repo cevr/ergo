@@ -1,0 +1,33 @@
+import flag
+import github.com/cevr/ergo/modules/work/work/workapi
+
+// gcDry is the Dry flag Parse builds for a gc command line.
+func gcDry(args []string) bool {
+	let r = Parse(args) catch {
+	case flag.Failure:
+		return false
+	}
+	match r {
+	case workapi.GcRequest as g:
+		g.O.Dry
+	case _:
+		false
+	}
+}
+
+// GcDryFlagForwardsDryRunToDomain: Parse builds a gc call whose Dry is
+// true for a command line with -dry and false without it, whatever its
+// spelling; the domain receives what the user asked for.
+law GcDryFlagForwardsDryRunToDomain(k int where 0 <= k && k <= 3) {
+	let spelled = match k {
+	case 0:
+		gcDry([]string{"gc", "-dry"}) == true
+	case 1:
+		gcDry([]string{"gc", "--dry"}) == true
+	case 2:
+		gcDry([]string{"gc", "-archive=true", "-dry=true"}) == true
+	case _:
+		gcDry([]string{"gc", "-dry=false"}) == false
+	}
+	gcDry([]string{"gc", "-dry"}) && !gcDry([]string{"gc"}) && spelled
+}

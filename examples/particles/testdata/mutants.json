@@ -1,0 +1,16 @@
+{
+  "about": "Particles example mutants; each is judged by the example's laws (ergo test), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "particles-record-call-drops-unanswered-arg",
+      "origin": "wf10 EXAMPLES-PARTICLES-RECORD-OP-DRAWN-CALLS-AND-ANSWER-LAW",
+      "file": "examples/particles/record/op.ergo",
+      "from": "\to.calls.Update(func(v []A) []A { v.Append(a) })\n\to.answer.Get()",
+      "to": "\tmatch o.answer.Get() {\n\tcase option.None:\n\tcase option.Some[G]:\n\t\to.calls.Update(func(v []A) []A { v.Append(a) })\n\t}\n\to.answer.Get()",
+      "rule": "Call records its argument even when the operation has no answer yet (law CallsRecordOldestFirstAndCopiesShareLatestAnswer checks the unanswered call is recorded).",
+      "killers": [
+        "examples/particles/record:law:CallsRecordOldestFirstAndCopiesShareLatestAnswer"
+      ]
+    }
+  ]
+}

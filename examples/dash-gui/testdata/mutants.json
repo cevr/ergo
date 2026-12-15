@@ -374,6 +374,17 @@
       "killers": [
         "examples/dash-gui/cmd/dash-gui:law:PlayKeepsItsFlags"
       ]
+    },
+    {
+      "name": "dash-synth-count-answers-the-unreduced-hash",
+      "origin": "wf10 W1215S",
+      "file": "examples/dash-gui/synth/synth.ergo",
+      "from": "int(h % 3)",
+      "to": "int(h)",
+      "rule": "A frame sends zero, one or two samples, or a burst (law CountIsZeroOneTwoOrABurst).",
+      "killers": [
+        "examples/dash-gui/synth:law:CountIsZeroOneTwoOrABurst"
+      ]
     }
   ]
 }

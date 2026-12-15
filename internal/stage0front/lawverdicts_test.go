@@ -40,6 +40,11 @@ type verdictProgram struct {
 	flipSwap                      bool
 	fixedSwap, stepSwap           bool
 	comments, moved               bool
+	// help, doc and unread are a byte of the files the embed calls
+	// resolve: data/help.txt (Help, which L7 reads), docs/b.txt of the
+	// tree Docs (which L8 reads), and data/unread.txt (Unread, which no
+	// law reads); loose is a byte of a file no embed call resolves.
+	help, doc, unread, loose byte
 }
 
 func (p verdictProgram) source() string {
@@ -118,6 +123,11 @@ func (p verdictProgram) source() string {
 		"func twice[T Source](t T) int { t.Next() + t.Next() }",
 		"law L6(n int) { twice(Step{n: n}) == n + n + 4 }",
 		"func main() {}",
+		`let Help = embed.File[[]byte]("data/help.txt")`,
+		`let Docs = embed.File[embed.FS]("docs")`,
+		`let Unread = embed.File[string]("data/unread.txt")`,
+		"law L7(x int) { len(Help) + x == x + len(Help) }",
+		"law L8(x int) {\n\tlet _ = Docs\n\tx == x\n}",
 	}
 	if p.moved {
 		slices.Reverse(decls)
@@ -127,7 +137,30 @@ func (p verdictProgram) source() string {
 			decls[i] = "// a note\n" + strings.Replace(d, "{ ", "{ /* a note */  ", 1)
 		}
 	}
-	return strings.Join(decls, "\n\n") + "\n"
+	return "import embed\n\n" + strings.Join(decls, "\n\n") + "\n"
+}
+
+// files are p's module: its source and the files beside it.
+func (p verdictProgram) files() map[string]string {
+	return map[string]string{
+		"ergo.mod":        "module app\n",
+		"main.ergo":       p.source(),
+		"data/help.txt":   "help " + string(rune('a'+p.help%26)) + "\n",
+		"docs/a.txt":      "a\n",
+		"docs/b.txt":      "b " + string(rune('a'+p.doc%26)) + "\n",
+		"data/unread.txt": "unread " + string(rune('a'+p.unread%26)) + "\n",
+		"data/loose.txt":  "loose " + string(rune('a'+p.loose%26)) + "\n",
+	}
+}
+
+// analysis is the check of p's module, written to a new folder.
+func (p verdictProgram) analysis(t *testing.T) Analysis {
+	t.Helper()
+	a, err := CheckDir(writeTree(t, p.files()))
+	if err != nil || len(a.Diagnostics) > 0 {
+		t.Fatalf("%v\n%s\n%s", err, diagnosticLines(a), p.source())
+	}
+	return a
 }
 
 // verdictEdit is a generated edit and the model's answer: the laws whose
@@ -155,6 +188,10 @@ func verdictEdits(r *rand.Rand) []verdictEdit {
 		{"Flip, the machine's step", []string{"Switch.Lights"}, func(p *verdictProgram) { p.flipSwap = true }},
 		{"Next for Fixed, reached only through Fixed's conversion to Source", []string{"L5"}, func(p *verdictProgram) { p.fixedSwap = true }},
 		{"Next for Step, reached only through twice's witness", []string{"L6"}, func(p *verdictProgram) { p.stepSwap = true }},
+		{"a byte of the file Help embeds, which L7 reads", []string{"L7"}, func(p *verdictProgram) { p.help += 1 + byte(r.IntN(9)) }},
+		{"a byte of a file of the tree Docs embeds, which L8 reads", []string{"L8"}, func(p *verdictProgram) { p.doc += 1 + byte(r.IntN(9)) }},
+		{"a byte of the file Unread embeds, which no law reads", nil, func(p *verdictProgram) { p.unread += 1 + byte(r.IntN(9)) }},
+		{"a byte of a file no embed call resolves", nil, func(p *verdictProgram) { p.loose += 1 + byte(r.IntN(9)) }},
 		{"a function no law reads", nil, func(p *verdictProgram) { p.other += 1 + r.IntN(9) }},
 		{"comments and spaces", nil, func(p *verdictProgram) { p.comments = true }},
 		{"every declaration moved", nil, func(p *verdictProgram) { p.moved = true }},
@@ -163,9 +200,8 @@ func verdictEdits(r *rand.Rand) []verdictEdit {
 
 // evaluated is the evaluation of src with the store: the laws that ran,
 // by name, with their status.
-func evaluated(t *testing.T, src string, store *lawcache.Store) map[string]eval.Status {
+func evaluated(t *testing.T, a Analysis, store *lawcache.Store) map[string]eval.Status {
 	t.Helper()
-	a := checked(t, src)
 	b := eval.DefaultBudget()
 	b.Verdicts = a.EvalVerdicts(store, b.Seed, b.States, "")
 	rep, err := a.Evaluate(b)
@@ -189,10 +225,10 @@ func evaluated(t *testing.T, src string, store *lawcache.Store) map[string]eval.
 // under a context, which only the test build runs (EvalVerdicts). It reads
 // the targets from the lowering, so the program's laws are not counted by
 // hand.
-func checkTimeTargets(t *testing.T, src string) []string {
+func checkTimeTargets(t *testing.T, a Analysis) []string {
 	t.Helper()
 	var names []string
-	for _, target := range lower.RunTargets(checked(t, src).rootPackage()) {
+	for _, target := range lower.RunTargets(a.rootPackage()) {
 		if !strings.Contains(target.Label, " under ") {
 			names = append(names, strings.TrimPrefix(target.Label, "law "))
 		}
@@ -226,7 +262,10 @@ func checkTimeTargets(t *testing.T, src string) []string {
 // lc-digest-no-implicit and lc-digest-no-witness (the digest leaves out
 // the functions an implicit conversion or a generic call's witness
 // reaches, so an edit of Next keeps L5 or L6 cached: the stale pass of
-// QueryIsTyped, whose decode[R](r) reached its reader only so).
+// QueryIsTyped, whose decode[R](r) reached its reader only so),
+// lc-digest-no-embed-bytes (internal/stage0/lower: the digest leaves out
+// the bytes of the files an embed call resolves, so an edit of
+// data/help.txt or of docs/b.txt keeps L7 or L8 cached).
 //
 // ERGO_VERDICT_SEED=N replays one seed.
 func TestLawVerdictsStale(t *testing.T) {
@@ -249,23 +288,23 @@ func TestLawVerdictsStale(t *testing.T) {
 			store := lawcache.Open(t.TempDir(), "test")
 			// The first evaluation runs every run target of the program but the
 			// ones under a context, which only the test build runs.
-			if ran, want := evaluated(t, p.source(), store), checkTimeTargets(t, p.source()); !slices.Equal(slices.Sorted(maps.Keys(ran)), want) {
+			if ran, want := evaluated(t, p.analysis(t), store), checkTimeTargets(t, p.analysis(t)); !slices.Equal(slices.Sorted(maps.Keys(ran)), want) {
 				fail("the first evaluation ran %v, want the run targets %v", ran, want)
 			}
-			if ran := evaluated(t, p.source(), store); !maps.Equal(ran, map[string]eval.Status{"Wrong": eval.Refuted}) {
+			if ran := evaluated(t, p.analysis(t), store); !maps.Equal(ran, map[string]eval.Status{"Wrong": eval.Refuted}) {
 				fail("the same source evaluated again ran %v, want only the refuted law", ran)
 			}
 			// ergo test's build: each run that held prints its ok line.
-			native := testRuns(t, p.source(), store, nil)
+			native := testRuns(t, p.analysis(t), store, nil)
 			if !slices.Contains(native, "Counter.AddsSome under Live") || !slices.Contains(native, "Switch.Lights") {
 				fail("the first test build ran %v, want the runs under a context and the machine's search too", native)
 			}
-			if again := testRuns(t, p.source(), store, nil); !slices.Equal(again, []string{"Wrong"}) {
+			if again := testRuns(t, p.analysis(t), store, nil); !slices.Equal(again, []string{"Wrong"}) {
 				fail("the same source built again ran %v, want only the refuted law", again)
 			}
 			q := p
 			e.apply(&q)
-			ran := evaluated(t, q.source(), store)
+			ran := evaluated(t, q.analysis(t), store)
 			want := map[string]eval.Status{"Wrong": eval.Refuted}
 			wantNative := []string{"Wrong"}
 			for _, l := range e.stale {
@@ -285,7 +324,7 @@ func TestLawVerdictsStale(t *testing.T) {
 				return shared && l != "Wrong" && !strings.HasPrefix(l, "Switch.")
 			})
 			sort.Strings(wantNative)
-			if got := testRuns(t, q.source(), store, nil); !slices.Equal(got, wantNative) {
+			if got := testRuns(t, q.analysis(t), store, nil); !slices.Equal(got, wantNative) {
 				fail("the edited source's test build ran %v, want %v\nedited source:\n%s", got, wantNative, q.source())
 			}
 		}
@@ -297,9 +336,8 @@ func TestLawVerdictsStale(t *testing.T) {
 // its ok line (FAIL for Wrong), and the build's output is recorded. It
 // returns the runs that ran, by name without "law ", sorted, and counts
 // each in runs when runs is not nil.
-func testRuns(t *testing.T, src string, store *lawcache.Store, runs map[string]int) []string {
+func testRuns(t *testing.T, a Analysis, store *lawcache.Store, runs map[string]int) []string {
 	t.Helper()
-	a := checked(t, src)
 	tv := a.TestVerdicts(store, 1, 0, "")
 	cached := map[string]bool{}
 	for _, line := range strings.Split(tv.CachedFile(), "\n") {
@@ -375,7 +413,7 @@ func TestLawRunsOnce(t *testing.T) {
 		ledger := filepath.Join(t.TempDir(), lower.LedgerFile)
 		for range 2 {
 			// ergo check
-			for name, status := range evaluated(t, src, store) {
+			for name, status := range evaluated(t, checked(t, src), store) {
 				if status != eval.Skipped {
 					runs["law "+name]++
 				}

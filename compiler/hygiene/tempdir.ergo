@@ -1,0 +1,254 @@
+// This file is the Ergo twin of internal/residue/tempdir.go's
+// TestsRemoveTheirTemporaryFiles: an .ergo test, law or (in a *_test.ergo
+// file) function that makes a directory or a file in the system temporary
+// directory (MkdirTemp or CreateTemp with "" or TempDir() as the place)
+// must call RemoveAll or Remove in the same declaration body. A call whose
+// parent is a non-empty directory other than TempDir() is inside a managed
+// directory and is not flagged. testdata/ is not read. The allowlist names
+// path<TAB>declaration rows that may leave the removal to their caller, and
+// a row that names no such declaration is reported, so the list only shrinks.
+
+import compiler/syntax
+import dense
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// TempDirAllow is the parsed allowlist: the allowed path<TAB>name rows in
+// file order, the map of them, and the malformed-row problems.
+type TempDirAllow {
+	allowed  Map[string, bool],
+	order    []string,
+	problems []string,
+}
+
+// TempDirFindings reports one line per .ergo test, law or *_test.ergo
+// function outside testdata/ that makes a temporary file or directory in
+// the system temporary directory and does not remove it, then malformed
+// allowlist rows, then allowlist rows that name no such declaration. files
+// are (path, source) pairs. A file that does not parse is one finding, since
+// a rule that cannot read a file cannot judge it.
+func TempDirFindings(files [](string, string), allowText string, allowPath string) []string {
+	let allow = tempDirReadAllow(allowPath, allowText)
+	let mut out = allow.problems
+	let mut used = Map[string, bool]{}
+	for i in 0..files.Len() {
+		let (path, src) = files[i]
+		if tempDirSkipped(path, allowPath) {
+			continue
+		}
+		let p = syntax.Parse(src)
+		if p.Failed {
+			out = out.Append("\(path):1:1: cannot parse: \(p.Message)")
+			continue
+		}
+		let testFile = strings.HasSuffix(path, "_test.ergo")
+		let lines = syntax.LinesOf(syntax.SourceOf(p))
+		for n in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, n)
+			let kind = syntax.KindOf(p.Tree, id)
+			let (name, body) = tempDirDecl(p, id, kind, testFile)
+			match body {
+			case option.None:
+			case option.Some{Value: bodyID}:
+				let (leakPos, removed) = tempDirScan(p, bodyID)
+				if leakPos < 0 || removed {
+					continue
+				}
+				let key = path + "\t" + name
+				let mut listed = false
+				match allow.allowed.Get(key) {
+				case option.Some{Value: v}:
+					listed = v
+				case option.None:
+				}
+				if listed {
+					used[key] = true
+					continue
+				}
+				let at = syntax.PositionOf(lines, leakPos)
+				out = out.Append("\(path):\(at.Line): \(name) makes a temporary file or directory in the system temporary directory and does not remove it; use a managed directory, or RemoveAll or Remove in \(name)")
+			}
+		}
+	}
+	for key in allow.order {
+		if used.Get(key) == option.None {
+			out = out.Append("\(allowPath): the row \(strconv.Quote(key)) names no function that leaves a temporary file to its caller; remove it")
+		}
+	}
+	out
+}
+
+// tempDirDecl is the name and body of declaration id when the rule judges
+// it: a test or law declaration anywhere, or a function in a *_test.ergo
+// file. Any other node is ("", None).
+func tempDirDecl(p syntax.Parsed, id dense.ID[syntax.Node], kind uint8, testFile bool) (string, option.Option[dense.ID[syntax.Node]]) {
+	if kind == syntax.KTestDecl {
+		let d = syntax.TestDeclOf(p.Tree, id)
+		return (syntax.NodeText(p, d.Name), dense.Unpack(d.Body))
+	}
+	if kind == syntax.KLawDecl {
+		let d = syntax.LawDeclOf(p.Tree, id)
+		return (syntax.NodeText(p, d.Name), dense.Unpack(d.Body))
+	}
+	if testFile && kind == syntax.KFuncDecl {
+		let d = syntax.FuncDeclOf(p.Tree, id)
+		return (syntax.NodeText(p, d.Name), dense.Unpack(d.Body))
+	}
+	("", option.None)
+}
+
+// tempDirScan walks body's subtree for a call to MkdirTemp or CreateTemp in
+// the system temporary directory and for a RemoveAll or Remove call. It
+// returns the earliest making call's source offset (-1 when none) and
+// whether a removal appears in the body.
+func tempDirScan(p syntax.Parsed, root dense.ID[syntax.Node]) (int, bool) {
+	let t = p.Tree
+	let mut stack = []uint32{uint32(dense.Index(root))}
+	let mut leakPos = -1
+	let mut removed = false
+	for stack.Len() > 0 {
+		let top = stack.Len() - 1
+		let row = stack[top]
+		stack = slices.Slice(stack, 0, top)
+		let id = syntax.NodeAt(t, int(row))
+		if syntax.KindOf(t, id) == syntax.KCallExpr {
+			let call = syntax.CallExprOf(t, id)
+			let name = tempDirCallName(p, call.Fun)
+			if name == "MkdirTemp" || name == "CreateTemp" {
+				if call.Args.Len() > 0 {
+					let arg = syntax.Item(t, call.Args, 0)
+					if tempDirIsSystemTemp(p, arg) {
+						let pos = syntax.NodePos(p, id)
+						if leakPos < 0 || pos < leakPos {
+							leakPos = pos
+						}
+					}
+				}
+			} else if name == "RemoveAll" || name == "Remove" {
+				removed = true
+			}
+		}
+		stack = syntax.Children(t, id, stack)
+	}
+	(leakPos, removed)
+}
+
+// tempDirCallName is the function name of a call's fun: an identifier's
+// name, or a selector's selected name.
+func tempDirCallName(p syntax.Parsed, fun dense.ID[syntax.Node]) string {
+	let t = p.Tree
+	if syntax.KindOf(t, fun) == syntax.KIdent {
+		return syntax.NodeText(p, fun)
+	}
+	if syntax.KindOf(t, fun) == syntax.KSelectorExpr {
+		let s = syntax.SelectorExprOf(t, fun)
+		return syntax.NodeText(p, s.Sel)
+	}
+	""
+}
+
+// tempDirIsSystemTemp reports whether a making call's first argument is the
+// system temporary directory: the empty string literal or a TempDir() call.
+func tempDirIsSystemTemp(p syntax.Parsed, arg dense.ID[syntax.Node]) bool {
+	if syntax.NodeText(p, arg) == "\"\"" {
+		return true
+	}
+	if syntax.KindOf(p.Tree, arg) == syntax.KCallExpr {
+		let call = syntax.CallExprOf(p.Tree, arg)
+		if tempDirCallName(p, call.Fun) == "TempDir" && call.Args.Len() == 0 {
+			return true
+		}
+	}
+	false
+}
+
+// tempDirSkipped reports whether path is outside the rule: the allowlist
+// itself, an empty name, or a file under testdata/.
+func tempDirSkipped(path string, allowPath string) bool {
+	if path == "" || path == allowPath {
+		return true
+	}
+	for seg in strings.Split(path, "/") {
+		if seg == "testdata" {
+			return true
+		}
+	}
+	false
+}
+
+// tempDirReadAllow parses an allowlist text: an empty row and a row
+// starting with # are skipped; a row with no tab is malformed; a row the
+// rule reads is path<TAB>name.
+func tempDirReadAllow(allowPath string, text string) TempDirAllow {
+	let mut allowed = Map[string, bool]{}
+	let mut order = []string{}
+	let mut problems = []string{}
+	for i, row in strings.Split(text, "\n") {
+		if row == "" || strings.HasPrefix(row, "#") {
+			continue
+		}
+		if !strings.Contains(row, "\t") {
+			problems = problems.Append("\(allowPath):\(i + 1): row \(strconv.Quote(row)) is not path<TAB>function")
+			continue
+		}
+		if allowed.Get(row) == option.None {
+			order = order.Append(row)
+		}
+		allowed[row] = true
+	}
+	TempDirAllow{allowed: allowed, order: order, problems: problems}
+}
+
+// TestsRemoveTheirTemporaryFilesLaw: an uncleaned MkdirTemp or CreateTemp
+// in "" or TempDir() is flagged at its call line; a cleaned one, one in a
+// non-empty parent directory, one in testdata/, and an allowlisted helper
+// are not; a stale allowlist row is reported, and a malformed row is named.
+// The seeded case plants one drawn declaration and checks its verdict.
+law TestsRemoveTheirTemporaryFilesLaw(seed uint64) {
+	let allowPath = "testdata/tempdir-allow.txt"
+	let path = "compiler/planted_test.ergo"
+	let uncleaned = "func Helper() {\n\tlet d = os.MkdirTemp(\"\", \"x-\")\n}\n"
+	let uncleanedWant = []string{"\(path):2: Helper makes a temporary file or directory in the system temporary directory and does not remove it; use a managed directory, or RemoveAll or Remove in Helper"}
+	let uncleanedOK = slices.Equal(TempDirFindings([](string, string){(path, uncleaned)}, "", allowPath), uncleanedWant)
+	let cleaned = "func Helper() {\n\tlet d = os.MkdirTemp(\"\", \"x-\")\n\tos.RemoveAll(d)\n}\n"
+	let cleanedOK = TempDirFindings([](string, string){(path, cleaned)}, "", allowPath).Len() == 0
+	let tempDirCall = "test CleanOne {\n\tlet d = CreateTemp(TempDir(), \"x-\")\n\tos.Remove(d)\n}\n"
+	let tempDirCallOK = TempDirFindings([](string, string){("x/one_test.ergo", tempDirCall)}, "", allowPath).Len() == 0
+	let child = "func Helper() {\n\tlet d = os.MkdirTemp(parent, \"x-\")\n}\n"
+	let childOK = TempDirFindings([](string, string){(path, child)}, "", allowPath).Len() == 0
+	let nested = "law Nested(seed uint64) {\n\tlet d = os.MkdirTemp(\"\", \"x-\")\n}\n"
+	let nestedWant = []string{"\(path):2: Nested makes a temporary file or directory in the system temporary directory and does not remove it; use a managed directory, or RemoveAll or Remove in Nested"}
+	let nestedOK = slices.Equal(TempDirFindings([](string, string){(path, nested)}, "", allowPath), nestedWant)
+	let skipped = "func Helper() {\n\tlet d = os.MkdirTemp(\"\", \"x-\")\n}\n"
+	let skippedOK = TempDirFindings([](string, string){("compiler/testdata/planted_test.ergo", skipped)}, "", allowPath).Len() == 0
+	let allowText = "compiler/planted_test.ergo\tHelper\n"
+	let allowOK = TempDirFindings([](string, string){(path, uncleaned)}, allowText, allowPath).Len() == 0
+	let staleWant = []string{"\(allowPath): the row \"compiler/other_test.ergo\\tOther\" names no function that leaves a temporary file to its caller; remove it"}
+	let staleOK = slices.Equal(TempDirFindings([](string, string){}, "compiler/other_test.ergo\tOther\n", allowPath), staleWant)
+	let badWant = []string{"\(allowPath):2: row \"bad row\" is not path<TAB>function"}
+	let badOK = slices.Equal(TempDirFindings([](string, string){}, "# note\nbad row\n", allowPath), badWant)
+	let fixedOK = uncleanedOK && cleanedOK && tempDirCallOK && childOK && nestedOK && skippedOK && allowOK && staleOK && badOK
+	let r = rand.Seeded(seed)
+	let kind = r.IntN(4)
+	let k = strconv.Itoa(r.IntN(1000))
+	let name = "Drawn" + k
+	let seeded = "compiler/drawn" + k + "_test.ergo"
+	let mut src = ""
+	let mut want = []string{}
+	if kind == 0 {
+		src = "func " + name + "() {\n\tlet d = os.MkdirTemp(\"\", \"d-\")\n}\n"
+		want = []string{"\(seeded):2: \(name) makes a temporary file or directory in the system temporary directory and does not remove it; use a managed directory, or RemoveAll or Remove in \(name)"}
+	} else if kind == 1 {
+		src = "func " + name + "() {\n\tlet d = os.MkdirTemp(\"\", \"d-\")\n\tos.RemoveAll(d)\n}\n"
+	} else if kind == 2 {
+		src = "func " + name + "() {\n\tlet d = os.MkdirTemp(scratch, \"d-\")\n}\n"
+	} else {
+		src = "test " + name + " {\n\tlet d = CreateTemp(\"\", \"d-\")\n}\n"
+		want = []string{"\(seeded):2: \(name) makes a temporary file or directory in the system temporary directory and does not remove it; use a managed directory, or RemoveAll or Remove in \(name)"}
+	}
+	let seededOK = slices.Equal(TempDirFindings([](string, string){(seeded, src)}, "", allowPath), want)
+	fixedOK && seededOK
+}

@@ -1,0 +1,560 @@
+// One file per rule (see allow.ergo): this file is the fixed-wait rule,
+// the Ergo twin of internal/residue/fixedwait.go's TestsWaitNoFixedTime.
+// The Go rule stays the reference and keeps judging the tree at
+// `ergo verify hygiene`: CheckRepoHygiene (compiler/cmd/ergo/hygiene_cmd.ergo)
+// still calls the Go residue rule, so nothing calls FixedWaitFindings yet
+// and the Go twin cannot be deleted in this unit.
+//
+// The rule (AGENTS.md Tests): no test or law waits a fixed time. A test
+// that sleeps or sets a timeout of a constant turns into a verdict of the
+// host's load. A wait ends at its event: a fake clock's Advance, a
+// channel or a task's exit. FixedWaitFindings reads every .ergo file
+// outside testdata/, resolves file-level let constants of duration shape
+// (50 * time.Millisecond, time.Second), and flags a constant duration in
+// Sleep(...), time.Sleep(...), After(...), time.After(...), and the second
+// argument of StopAfter(...), plus a constant -timeout or --timeout flag
+// in a []string literal. A row of the allow list admits one declaration
+// of one file and says why; a row that admits nothing is a finding too.
+
+import compiler/syntax
+import dense
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// fixedWait is one fixed wait inside a test or law: where it is and what
+// the declaration does.
+type fixedWait {
+	Line   int,
+	Column int,
+	What   string,
+}
+
+// FixedWaitFindings judges files (path, source pairs) against the
+// allowText rows `path<TAB>name<TAB>reason`: a malformed row is named, a
+// test or law outside testdata/ with a fixed wait no row allows is one
+// finding at the wait, and a row that admits no fixed wait is stale.
+func FixedWaitFindings(files [](string, string), allowText string, allowPath string) []string {
+	let mut findings = []string{}
+	let mut allow = Map[string, string]{}
+	for i, row in strings.Split(allowText, "\n") {
+		if row == "" || strings.HasPrefix(row, "#") {
+			continue
+		}
+		let fields = strings.Split(row, "\t")
+		if fields.Len() != 3 || fields[0] == "" || fields[1] == "" || strings.TrimSpace(fields[2]) == "" {
+			findings = findings.Append("\(allowPath):\(i + 1): want `path<TAB>name<TAB>reason`, got " + strconv.Quote(row))
+			continue
+		}
+		allow[fields[0]+"\t"+fields[1]] = fields[2]
+	}
+	let mut used = Map[string, bool]{}
+	let mut kids = []uint32{}
+	for i in 0..files.Len() {
+		let (path, src) = files[i]
+		if !strings.HasSuffix(path, ".ergo") {
+			continue
+		}
+		if strings.Contains("/"+path, "/testdata/") {
+			continue
+		}
+		let p = syntax.Parse(src)
+		if p.Failed {
+			findings = findings.Append("\(path):1:1: cannot parse: \(p.Message)")
+			continue
+		}
+		let binds = fixedWaitBinds(p)
+		let lines = syntax.LinesOf(syntax.SourceOf(p))
+		for d in syntax.TopDecls(p) {
+			let kind = syntax.KindOf(p.Tree, d)
+			if kind == syntax.KTestDecl {
+				let td = syntax.TestDeclOf(p.Tree, d)
+				let declName = syntax.NodeText(p, td.Name)
+				fixedWaitJudgeDecl(p, path, "test", declName, td.Body, binds, lines, allow, &used, &kids, &findings)
+			} else if kind == syntax.KLawDecl {
+				let ld = syntax.LawDeclOf(p.Tree, d)
+				let declName = syntax.NodeText(p, ld.Name)
+				fixedWaitJudgeDecl(p, path, "law", declName, ld.Body, binds, lines, allow, &used, &kids, &findings)
+			}
+		}
+	}
+	let mut keys = []string{}
+	for k, _ in allow {
+		keys = keys.Append(k)
+	}
+	for key in slices.Sort(keys) {
+		if used.Get(key) == option.None {
+			let parts = strings.Split(key, "\t")
+			findings = findings.Append("\(allowPath): the row \"\(parts[0]) \(parts[1])\" admits no fixed wait; remove it")
+		}
+	}
+	findings
+}
+
+// fixedWaitJudgeDecl reports the waits of one declaration unless an allow
+// row admits its path and name, and marks that row used.
+func fixedWaitJudgeDecl(p syntax.Parsed, path string, declKind string, declName string, body dense.Opt[syntax.Node], binds Map[string, int64], lines syntax.Lines, allow Map[string, string], used mut Map[string, bool], kids mut []uint32, findings mut []string) {
+	let waits = fixedWaitDeclWaits(p, body, binds, lines, kids)
+	if waits.Len() == 0 {
+		return
+	}
+	let key = path + "\t" + declName
+	if allow.Get(key) != option.None {
+		(*used)[key] = true
+		return
+	}
+	for w in waits {
+		*findings = (*findings).Append("\(path):\(w.Line):\(w.Column): \(declKind) \(declName) waits \(w.What)")
+	}
+}
+
+// fixedWaitBinds returns the file-level let names given only a constant
+// positive duration, resolved to nanoseconds.
+func fixedWaitBinds(p syntax.Parsed) Map[string, int64] {
+	let mut binds = Map[string, int64]{}
+	let decls = syntax.TopDecls(p)
+	let mut changed = true
+	for changed {
+		changed = false
+		for d in decls {
+			if syntax.KindOf(p.Tree, d) != syntax.KVarDecl {
+				continue
+			}
+			let vd = syntax.VarDeclOf(p.Tree, d)
+			if syntax.KindOf(p.Tree, vd.Spec) != syntax.KVarSpec {
+				continue
+			}
+			let vs = syntax.VarSpecOf(p.Tree, vd.Spec)
+			if syntax.Len(vs.Names) != 1 {
+				continue
+			}
+			let nameNode = syntax.Item(p.Tree, vs.Names, 0)
+			if syntax.KindOf(p.Tree, nameNode) != syntax.KIdent {
+				continue
+			}
+			let name = syntax.NodeText(p, nameNode)
+			if binds.Get(name) != option.None {
+				continue
+			}
+			match dense.Unpack(vs.Value) {
+			case option.Some{Value: v}:
+				let (dur, ok) = fixedWaitConstDuration(p, v, binds)
+				if ok && dur > 0 {
+					binds[name] = dur
+					changed = true
+				}
+			case option.None:
+			}
+		}
+	}
+	binds
+}
+
+// fixedWaitDeclWaits walks a declaration's body for fixed waits.
+func fixedWaitDeclWaits(p syntax.Parsed, body dense.Opt[syntax.Node], binds Map[string, int64], lines syntax.Lines, kids mut []uint32) []fixedWait {
+	match dense.Unpack(body) {
+	case option.None:
+		[]fixedWait{}
+	case option.Some{Value: b}:
+		let mut out = []fixedWait{}
+		fixedWaitWalk(p, b, binds, lines, kids, &out)
+		out
+	}
+}
+
+// fixedWaitWalk visits id and its children, collecting waits.
+func fixedWaitWalk(p syntax.Parsed, id dense.ID[syntax.Node], binds Map[string, int64], lines syntax.Lines, kids mut []uint32, out mut []fixedWait) {
+	let k = syntax.KindOf(p.Tree, id)
+	if k == syntax.KCallExpr {
+		fixedWaitCall(p, id, binds, lines, out)
+	} else if k == syntax.KCompositeLit {
+		fixedWaitTimeoutFlags(p, id, lines, out)
+	}
+	let start = (*kids).Len()
+	*kids = syntax.Children(p.Tree, id, *kids)
+	let end = (*kids).Len()
+	for ci in start..end {
+		let child = syntax.NodeAt(p.Tree, int((*kids)[ci]))
+		fixedWaitWalk(p, child, binds, lines, kids, out)
+	}
+	*kids = (*kids)[:start]
+}
+
+// fixedWaitCall flags a constant wait in Sleep, time.Sleep, After,
+// time.After or StopAfter's second argument. time.NewFakeClock and
+// clock.Advance are event steps, not waits, and match no callee here.
+func fixedWaitCall(p syntax.Parsed, id dense.ID[syntax.Node], binds Map[string, int64], lines syntax.Lines, out mut []fixedWait) {
+	let ce = syntax.CallExprOf(p.Tree, id)
+	let fun = syntax.Unparen(p, ce.Fun)
+	let fk = syntax.KindOf(p.Tree, fun)
+	let mut name = ""
+	let mut pkg = ""
+	if fk == syntax.KIdent {
+		name = syntax.NodeText(p, fun)
+	} else if fk == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(p.Tree, fun)
+		name = syntax.NodeText(p, sel.Sel)
+		if syntax.KindOf(p.Tree, sel.X) == syntax.KIdent {
+			pkg = syntax.NodeText(p, sel.X)
+		}
+	} else {
+		return
+	}
+	let mut argIndex = -1
+	if (name == "Sleep" || name == "After") && (pkg == "" || pkg == "time") {
+		argIndex = 0
+	} else if name == "StopAfter" && syntax.Len(ce.Args) == 2 {
+		argIndex = 1
+	}
+	if argIndex < 0 || syntax.Len(ce.Args) <= argIndex {
+		return
+	}
+	let arg = syntax.Item(p.Tree, ce.Args, argIndex)
+	let (d, ok) = fixedWaitConstDuration(p, arg, binds)
+	if ok && d > 0 {
+		let at = syntax.PositionOf(lines, syntax.NodePos(p, id))
+		let call = syntax.SourceOf(p)[syntax.NodePos(p, id):syntax.NodeEnd(p, id)]
+		*out = (*out).Append(fixedWait{Line: at.Line, Column: at.Column, What: call})
+	}
+}
+
+// fixedWaitTimeoutFlags flags a constant -timeout or --timeout flag pair
+// (a string literal flag followed by a positive duration string) in a
+// composite literal such as []string{"-timeout", "5s"}.
+func fixedWaitTimeoutFlags(p syntax.Parsed, id dense.ID[syntax.Node], lines syntax.Lines, out mut []fixedWait) {
+	let lit = syntax.CompositeLitOf(p.Tree, id)
+	let n = syntax.Len(lit.Elts)
+	for i in 0..n {
+		if i+1 >= n {
+			break
+		}
+		let flagNode = syntax.Item(p.Tree, lit.Elts, i)
+		let (flag, okFlag) = fixedWaitStringLit(p, flagNode)
+		if !okFlag || (flag != "-timeout" && flag != "--timeout") {
+			continue
+		}
+		let next = syntax.Item(p.Tree, lit.Elts, i+1)
+		let (value, okValue) = fixedWaitStringLit(p, next)
+		if !okValue {
+			continue
+		}
+		let (d, okDur) = fixedWaitStringDuration(value)
+		if okDur && d > 0 {
+			let at = syntax.PositionOf(lines, syntax.NodePos(p, flagNode))
+			*out = (*out).Append(fixedWait{Line: at.Line, Column: at.Column, What: "the flag " + flag + " " + value})
+		}
+	}
+}
+
+// fixedWaitStringLit is a string literal's value and whether id is one.
+func fixedWaitStringLit(p syntax.Parsed, id dense.ID[syntax.Node]) (string, bool) {
+	if syntax.KindOf(p.Tree, id) != syntax.KBasicLit {
+		return ("", false)
+	}
+	let lit = syntax.BasicLitOf(p.Tree, id)
+	if syntax.TokKind(p, lit.Tok) != syntax.String {
+		return ("", false)
+	}
+	let raw = syntax.TokText(p, lit.Tok)
+	let s = strconv.Unquote(raw) catch {
+	case strconv.Malformed:
+		raw
+	}
+	(s, true)
+}
+
+// fixedWaitConstDuration evaluates id as a constant duration in
+// nanoseconds: a duration literal, an int literal (a multiplier), a
+// file-level let name, a time unit selector, a duration(...) cast, or
+// arithmetic over those.
+func fixedWaitConstDuration(p syntax.Parsed, id0 dense.ID[syntax.Node], binds Map[string, int64]) (int64, bool) {
+	let id = syntax.Unparen(p, id0)
+	match syntax.ViewOf(p.Tree, id) {
+	case syntax.BasicLit as lit:
+		let k = syntax.TokKind(p, lit.Tok)
+		if k == syntax.Duration {
+			return fixedWaitDurationLit(syntax.TokText(p, lit.Tok))
+		}
+		if k == syntax.Int {
+			return fixedWaitIntLit(syntax.TokText(p, lit.Tok))
+		}
+		(0, false)
+	case syntax.Name:
+		match binds.Get(syntax.NodeText(p, id)) {
+		case option.Some{Value: v}:
+			(v, true)
+		case option.None:
+			(0, false)
+		}
+	case syntax.SelectorExpr as sel:
+		if syntax.KindOf(p.Tree, sel.X) == syntax.KIdent && syntax.NodeText(p, sel.X) == "time" {
+			let unit = fixedWaitUnitName(syntax.NodeText(p, sel.Sel))
+			if unit > 0 {
+				return (unit, true)
+			}
+		}
+		(0, false)
+	case syntax.BinaryExpr as b:
+		let (x, okX) = fixedWaitConstDuration(p, b.X, binds)
+		let (y, okY) = fixedWaitConstDuration(p, b.Y, binds)
+		if !okX || !okY {
+			return (0, false)
+		}
+		let op = syntax.TokKind(p, b.Op)
+		if op == syntax.Mul {
+			return (x * y, true)
+		}
+		if op == syntax.Add {
+			return (x + y, true)
+		}
+		if op == syntax.Sub {
+			return (x - y, true)
+		}
+		if op == syntax.Quo && y != 0 {
+			return (x / y, true)
+		}
+		(0, false)
+	case syntax.UnaryExpr as u:
+		let (x, ok) = fixedWaitConstDuration(p, u.X, binds)
+		if !ok {
+			return (0, false)
+		}
+		let op = syntax.TokKind(p, u.Op)
+		if op == syntax.Sub {
+			return (-x, true)
+		}
+		if op == syntax.Add {
+			return (x, true)
+		}
+		(0, false)
+	case syntax.CallExpr as ce:
+		if syntax.KindOf(p.Tree, ce.Fun) == syntax.KIdent && syntax.NodeText(p, ce.Fun) == "duration" && syntax.Len(ce.Args) == 1 {
+			return fixedWaitConstDuration(p, syntax.Item(p.Tree, ce.Args, 0), binds)
+		}
+		(0, false)
+	case _:
+		(0, false)
+	}
+}
+
+// fixedWaitDurationLit parses an Ergo duration literal such as 50ms or 2h.
+func fixedWaitDurationLit(text string) (int64, bool) {
+	let n = text.Len()
+	let mut i = 0
+	let mut value = int64(0)
+	let mut digits = false
+	for i < n {
+		let c = text[i]
+		if c == byte('_') {
+			i = i + 1
+			continue
+		}
+		if c < byte('0') || c > byte('9') {
+			break
+		}
+		digits = true
+		value = value*int64(10) + int64(c-byte('0'))
+		i = i + 1
+	}
+	if !digits || i >= n {
+		return (0, false)
+	}
+	let scale = fixedWaitUnitName(text[i:n])
+	if scale == 0 {
+		return (0, false)
+	}
+	(value * scale, true)
+}
+
+// fixedWaitIntLit parses a decimal integer literal, underscores allowed.
+func fixedWaitIntLit(text string) (int64, bool) {
+	let mut value = int64(0)
+	let mut digits = false
+	for i in 0..text.Len() {
+		let c = text[i]
+		if c == byte('_') {
+			continue
+		}
+		if c < byte('0') || c > byte('9') {
+			return (0, false)
+		}
+		digits = true
+		value = value*int64(10) + int64(c-byte('0'))
+	}
+	if !digits {
+		return (0, false)
+	}
+	(value, true)
+}
+
+// fixedWaitStringDuration parses a Go duration string such as 5s or
+// 1m30s into nanoseconds.
+func fixedWaitStringDuration(s string) (int64, bool) {
+	if s == "" {
+		return (0, false)
+	}
+	let n = s.Len()
+	let mut i = 0
+	let mut sign = int64(1)
+	if s[0] == byte('-') {
+		sign = -1
+		i = 1
+	} else if s[0] == byte('+') {
+		i = 1
+	}
+	let mut total = int64(0)
+	let mut any = false
+	for i < n {
+		let mut intPart = int64(0)
+		let mut intDigits = false
+		for i < n && s[i] >= byte('0') && s[i] <= byte('9') {
+			intDigits = true
+			intPart = intPart*int64(10) + int64(s[i]-byte('0'))
+			i = i + 1
+		}
+		let mut fracPart = int64(0)
+		let mut fracDigits = 0
+		if i < n && s[i] == byte('.') {
+			i = i + 1
+			for i < n && s[i] >= byte('0') && s[i] <= byte('9') {
+				if fracDigits < 9 {
+					fracPart = fracPart*int64(10) + int64(s[i]-byte('0'))
+					fracDigits = fracDigits + 1
+				}
+				i = i + 1
+			}
+		}
+		if !intDigits && fracDigits == 0 {
+			return (0, false)
+		}
+		let unitStart = i
+		for i < n && s[i] >= byte('a') && s[i] <= byte('z') {
+			i = i + 1
+		}
+		let scale = fixedWaitUnitName(s[unitStart:i])
+		if scale == 0 {
+			return (0, false)
+		}
+		let mut segment = intPart * scale
+		if fracDigits > 0 {
+			let mut denom = int64(1)
+			for _ in 0..fracDigits {
+				denom = denom * int64(10)
+			}
+			segment = segment + (fracPart*scale)/denom
+		}
+		total = total + segment
+		any = true
+	}
+	if !any {
+		return (0, false)
+	}
+	(sign * total, true)
+}
+
+// fixedWaitUnitName is a time unit's length in nanoseconds: the duration
+// suffixes and Go's time unit names (what 50 * time.Millisecond names).
+func fixedWaitUnitName(unit string) int64 {
+	if unit == "ns" || unit == "Nanosecond" {
+		int64(1)
+	} else if unit == "us" || unit == "Microsecond" {
+		int64(1000)
+	} else if unit == "ms" || unit == "Millisecond" {
+		int64(1000000)
+	} else if unit == "s" || unit == "Second" {
+		int64(1000000000)
+	} else if unit == "m" || unit == "Minute" {
+		int64(60000000000)
+	} else if unit == "h" || unit == "Hour" {
+		int64(3600000000000)
+	} else {
+		int64(0)
+	}
+}
+
+// fixedWaitPosition is the line:column of needle's first byte in src.
+func fixedWaitPosition(src string, needle string) string {
+	let at = strings.Index(src, needle)
+	let pos = syntax.PositionOf(syntax.LinesOf(src), at)
+	"\(pos.Line):\(pos.Column)"
+}
+
+// TestsWaitNoFixedTimeLaw: FixedWaitFindings flags constant sleeps and
+// timer waits in test and law declarations (literal durations, file-level
+// let constants, arithmetic and time units), variable or drawn durations
+// and clock.Advance steps are not findings, an allow row admits one
+// declaration, a malformed row is named and a stale row is flagged.
+// Mutants: hygiene-fixedwait-const-sleep-accepted (a constant sleep
+// passes) and hygiene-fixedwait-stale-allow-kept (a stale row is kept).
+law TestsWaitNoFixedTimeLaw(seed uint64) {
+	let r = rand.Seeded(seed)
+	let suffix = strconv.Itoa(r.IntN(1000))
+	let path = "compiler/draw/p" + suffix + "/wait.ergo"
+	let hidden = "compiler/draw/p" + suffix + "/testdata/fixture.ergo"
+	let allowPath = "testdata/fixedwait-allow.txt"
+	let nameConst = "ConstSleep" + suffix
+	let nameBound = "BoundSleep" + suffix
+	let nameStop = "StopAfter" + suffix
+	let nameAllow = "AllowedSleep" + suffix
+	let nameDrawn = "DrawnSleep" + suffix
+	let nameClock = "AdvanceClock" + suffix
+	let nameFlag = "TimeoutFlag" + suffix
+	let nameLaw = "ConstLaw" + suffix
+	let nameNoWait = "NoWait" + suffix
+	let d = []string{"5ms", "50ms", "1s"}[r.IntN(3)]
+	let mode = r.IntN(3)
+	let constCall = if mode == 0 {
+		"Sleep(" + d + ")"
+	} else if mode == 1 {
+		"time.Sleep(" + d + ")"
+	} else {
+		"time.After(" + d + ")"
+	}
+	let boundCall = "time.Sleep(limit)"
+	let stopCall = "task.StopAfter(t, 3s)"
+	let allowCall = "time.Sleep(2s)"
+	let lawCall = "time.Sleep(6s)"
+	let flagText = "[]string{\"-timeout\", \"4s\"}"
+	let parts = []string{
+		"let limit = 50 * time.Millisecond",
+		"test " + nameConst + " { " + constCall + " }",
+		"test " + nameBound + " { " + boundCall + " }",
+		"test " + nameStop + " { " + stopCall + " }",
+		"test " + nameAllow + " { " + allowCall + " }",
+		"test " + nameDrawn + " { let wait = pick(" + suffix + ")\n\tSleep(wait) }",
+		"test " + nameClock + " { let clock = time.NewFakeClock()\n\tclock.Advance(5s) }",
+		"test " + nameFlag + " { let cmd = " + flagText + "\n\tassert true }",
+		"law " + nameLaw + "() { " + lawCall + " }",
+		"test " + nameNoWait + " { assert true }",
+	}
+	let src = strings.Join(parts, "\n") + "\n"
+	let hiddenSrc = "test HiddenFixedWait { time.Sleep(7s) }\n"
+	let mut allowLines = []string{}
+	let mut want = []string{}
+	if r.IntN(2) == 0 {
+		let bad = "bad-row-" + suffix
+		allowLines = allowLines.Append(bad)
+		want = want.Append("\(allowPath):\(allowLines.Len()): want `path<TAB>name<TAB>reason`, got " + strconv.Quote(bad))
+	}
+	allowLines = allowLines.Append(path + "\t" + nameAllow + "\tfixture wait under test")
+	allowLines = allowLines.Append(path + "\t" + nameNoWait + "\tdeclaration has no fixed wait")
+	let mut staleKeys = []string{path + "\t" + nameNoWait}
+	if r.IntN(2) == 0 {
+		let ghost = "compiler/draw/ghost" + suffix + ".ergo\tGhost" + suffix + "\tghost row"
+		allowLines = allowLines.Append(ghost)
+		staleKeys = staleKeys.Append(ghost)
+	}
+	want = want.Append(path + ":" + fixedWaitPosition(src, constCall) + ": test " + nameConst + " waits " + constCall)
+	want = want.Append(path + ":" + fixedWaitPosition(src, boundCall) + ": test " + nameBound + " waits " + boundCall)
+	want = want.Append(path + ":" + fixedWaitPosition(src, stopCall) + ": test " + nameStop + " waits " + stopCall)
+	want = want.Append(path + ":" + fixedWaitPosition(src, "\"-timeout\"") + ": test " + nameFlag + " waits the flag -timeout 4s")
+	want = want.Append(path + ":" + fixedWaitPosition(src, lawCall) + ": law " + nameLaw + " waits " + lawCall)
+	for key in slices.Sort(staleKeys) {
+		let row = strings.Split(key, "\t")
+		want = want.Append("\(allowPath): the row \"\(row[0]) \(row[1])\" admits no fixed wait; remove it")
+	}
+	let files = [](string, string){(path, src), (hidden, hiddenSrc)}
+	slices.Equal(FixedWaitFindings(files, strings.Join(allowLines, "\n"), allowPath), want)
+}

@@ -1,0 +1,40 @@
+import github.com/cevr/ergo/modules/work/work
+import option
+import strings
+
+// VersionFromRevisionAndEnvLaws: the build stamp is the one the binary
+// gave the Tool; new -from starts the branch at the revision in the
+// parent's history even when the parent's head moved past it; and env
+// replaces {workspace} with the named workspace's folder.
+law VersionFromRevisionAndEnvLaws(k int where 0 <= k && k <= 3) {
+	let stamp = "work: law-stamp-\(k)"
+	let stamped = work.WithVersion(lawTool(), stamp)
+	if !strings.Contains(work.Version(stamped), stamp) || work.Version(lawTool()) == "" {
+		return false
+	}
+	let config = "[work]\nenv = [\"export GOCACHE={workspace}/.git/gocache\", \"export K=\(k)\"]\n"
+	let w = try worldWith(true, Map[string, string]{}, config, "")
+	let _ = Write(w.trees, theBase, "main.ergo", "// one \(k)\n") && Commit(w.vcs, theBase, "c1-\(k)")
+	let _ = Write(w.trees, theBase, "main.ergo", "// two \(k)\n") && Commit(w.vcs, theBase, "c2-\(k)")
+	let made = w.tool.New("a", work.NewOptions{Copy: false, From: option.Some[string]{Value: "c1-\(k)"}, Branch: option.None, On: option.None, Token: option.None}) catch {
+	case work.NoBase | work.BadConfig | work.BadName | work.NameTaken | work.NoWorkspace | work.NoRevision | work.Diverged | work.CopyRefused | work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.VcsFailed | work.HookFailed | work.Locked | work.Busy:
+		return false
+	}
+	let head = Head(w.vcs, made.Path) catch {
+	case work.VcsFailed:
+		return false
+	}
+	let baseHead = Head(w.vcs, theBase) catch {
+	case work.VcsFailed:
+		return false
+	}
+	if head != "c1-\(k)" || baseHead != "c2-\(k)" {
+		return false
+	}
+	let env = w.tool.Env(work.EnvOptions{Name: option.Some[string]{Value: made.Name}}) catch {
+	case work.NoBase | work.NotHere | work.NoWorkspace | work.BadConfig | work.Unkept:
+		return false
+	}
+	let want = "export GOCACHE=\(made.Path)/.git/gocache\nexport K=\(k)"
+	env == want
+}

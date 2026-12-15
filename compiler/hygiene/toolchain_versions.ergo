@@ -1,0 +1,220 @@
+// One file per rule (see prose.ergo): this file is the toolchain
+// versions rule, the Ergo twin of internal/residue/toolchain_agree.go's
+// GoModulesAgreeOnTheToolchain. The Go rule stays the reference and
+// keeps judging the tree at `ergo verify hygiene` until
+// compiler/cmd/ergo/hygiene_cmd.ergo and scripts/land/land.sh cut over,
+// so nothing calls ToolchainVersionFindings yet and the Go twin cannot
+// be deleted in this unit.
+//
+// toolchain/ir/lock must carry a "port <pinned> " line for the release
+// ergo is pinned to, and every tracked go.mod must carry toolchain
+// <pinned> and, when it names a go version, a go line no later than
+// <pinned>.
+
+import rand
+import slices
+import strconv
+import strings
+
+// ToolchainVersionFindings reports every place the lock and go.mod
+// files disagree with pinned: the lock has no "port <pinned> " line,
+// a go.mod has a missing or different toolchain line, a go.mod's go
+// line is newer than pinned, or fewer than two go.mod files were
+// passed. Messages use Go's exact wordings and order.
+func ToolchainVersionFindings(pinned string, lockText string, goMods [](string, string)) []string {
+	let mut out = []string{}
+	if !toolchainLockHasPort(lockText, pinned) {
+		out = out.Append("toolchain/ir/lock has no port of \(pinned), the release ergo is pinned to (toolchain.Version)")
+	}
+	for i in 0..goMods.Len() {
+		let (path, text) = goMods[i]
+		let (tool, hasTool) = toolchainDirective(text, "toolchain")
+		let toolName = if hasTool { tool } else { "" }
+		if toolName != pinned {
+			out = out.Append("\(path): toolchain \(strconv.Quote(toolName)), want \(pinned) (toolchain.Version, the root go.mod's)")
+		}
+		let (goVersion, hasGo) = toolchainDirective(text, "go")
+		if hasGo && toolchainVersionCompare(goVersion, pinned) > 0 {
+			out = out.Append("\(path): go \(goVersion) is later than \(pinned), the release the IR patch is ported to")
+		}
+	}
+	if goMods.Len() < 2 {
+		out = out.Append("the working tree has \(goMods.Len()) go.mod files; the listing is broken")
+	}
+	out
+}
+
+// toolchainLockHasPort reports whether lockText has a line starting
+// with "port <pinned> ", Go's (?m)^port <pinned> match.
+func toolchainLockHasPort(lockText string, pinned string) bool {
+	let prefix = "port " + pinned + " "
+	for line in strings.Split(lockText, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			return true
+		}
+	}
+	false
+}
+
+// toolchainDirective returns the token of the first line matching Go's
+// (?m)^<key>\s+(\S+)\s*$ in text.
+func toolchainDirective(text string, key string) (string, bool) {
+	for line in strings.Split(text, "\n") {
+		if !strings.HasPrefix(line, key) {
+			continue
+		}
+		let rest = line[key.Len():]
+		if rest == "" || !toolchainSpace(rest[0]) {
+			continue
+		}
+		let mut start = 0
+		for start < rest.Len() && toolchainSpace(rest[start]) {
+			start = start + 1
+		}
+		let mut end = rest.Len()
+		for end > start && toolchainSpace(rest[end-1]) {
+			end = end - 1
+		}
+		if start == end {
+			continue
+		}
+		let token = rest[start:end]
+		let mut oneWord = true
+		for i in 0..token.Len() {
+			if toolchainSpace(token[i]) {
+				oneWord = false
+				break
+			}
+		}
+		if oneWord {
+			return (token, true)
+		}
+	}
+	("", false)
+}
+
+// toolchainSpace reports whether b is in Go regexp's ASCII \s class.
+func toolchainSpace(b byte) bool {
+	b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f'
+}
+
+// toolchainVersionCompare compares two Go release strings as integer
+// major.minor.patch tuples, treating "go1.27" and "go1.27.0" alike.
+func toolchainVersionCompare(a string, b string) int {
+	let (amaj, amin, apat) = toolchainVersionParts(a)
+	let (bmaj, bmin, bpat) = toolchainVersionParts(b)
+	if amaj != bmaj {
+		return if amaj < bmaj { -1 } else { 1 }
+	}
+	if amin != bmin {
+		return if amin < bmin { -1 } else { 1 }
+	}
+	if apat != bpat {
+		return if apat < bpat { -1 } else { 1 }
+	}
+	0
+}
+
+// toolchainVersionParts parses "go1.27.4", "1.27.4" or "1.27" into its
+// three integer components, with a missing patch equal to 0.
+func toolchainVersionParts(raw string) (int, int, int) {
+	let mut s = strings.TrimSpace(raw)
+	if strings.HasPrefix(s, "go") {
+		s = s[2:s.Len()]
+	}
+	let parts = strings.Split(s, ".")
+	let major = if parts.Len() > 0 { toolchainAtoi(parts[0]) } else { 0 }
+	let minor = if parts.Len() > 1 { toolchainAtoi(parts[1]) } else { 0 }
+	let patch = if parts.Len() > 2 { toolchainAtoi(parts[2]) } else { 0 }
+	(major, minor, patch)
+}
+
+// toolchainAtoi is strconv.Atoi's answer, or 0 where Go's call errors.
+func toolchainAtoi(s string) int {
+	strconv.Atoi(s) catch { case _: 0 }
+}
+
+// toolchainSeededCase draws a lock text, a list of go.mod pairs and the
+// findings the planting itself knows: missing lock port, missing or
+// wrong toolchain line, newer go line, and fewer than two go.mod files.
+func toolchainSeededCase(seed uint64) (string, string, [](string, string), []string) {
+	let mut r = rand.SplitMix(seed)
+	let pinned = []string{"go1.27.4", "go1.28.0"}[r.IntN(2)]
+	let mut lockLines = []string{"module lock", "toolchain \(pinned)"}
+	let mut want = []string{}
+	if r.IntN(2) == 0 {
+		lockLines = lockLines.Append("port \(pinned) deadbeef")
+	} else {
+		lockLines = lockLines.Append("port go1.20.0 deadbeef")
+		want = want.Append("toolchain/ir/lock has no port of \(pinned), the release ergo is pinned to (toolchain.Version)")
+	}
+	let lockText = strings.Join(lockLines, "\n") + "\n"
+
+	let n = r.IntN(4)
+	let mut mods = [](string, string){}
+	for k in 0..n {
+		let path = "m\(k)/go.mod"
+		let mut lines = []string{"module example.com/m\(k)"}
+		let toolKind = r.IntN(3)
+		if toolKind == 0 {
+			lines = lines.Append("toolchain \(pinned)")
+		} else if toolKind == 1 {
+			want = want.Append("\(path): toolchain \"\", want \(pinned) (toolchain.Version, the root go.mod's)")
+		} else {
+			lines = lines.Append("toolchain go1.20.0")
+			want = want.Append("\(path): toolchain \"go1.20.0\", want \(pinned) (toolchain.Version, the root go.mod's)")
+		}
+		let goKind = r.IntN(4)
+		if goKind == 0 {
+			lines = lines.Append("go 1.26.9")
+		} else if goKind == 1 {
+			lines = lines.Append("go 1.27")
+		} else if goKind == 2 {
+			lines = lines.Append("go 1.29.1")
+			want = want.Append("\(path): go 1.29.1 is later than \(pinned), the release the IR patch is ported to")
+		}
+		mods = mods.Append((path, strings.Join(lines, "\n") + "\n"))
+	}
+	if n < 2 {
+		want = want.Append("the working tree has \(n) go.mod files; the listing is broken")
+	}
+	(pinned, lockText, mods, want)
+}
+
+// ToolchainModulesAgreeLaw: ToolchainVersionFindings reports a missing
+// lock port line, each missing or mismatched go.mod toolchain line,
+// each go line newer than pinned (never an older or equal one, and
+// "1.27" equals "1.27.0"), and fewer than two go.mod pairs, in Go's
+// exact words and order. Mutants:
+// hygiene-toolchain-newer-go-line-accepted,
+// hygiene-toolchain-missing-lock-port-ignored.
+law ToolchainModulesAgreeLaw(seed uint64) {
+	let pinned = "go1.27.4"
+	let lockOK = "module lock\nport go1.27.4 deadbeef\n"
+	let lockMissing = "toolchain/ir/lock has no port of go1.27.4, the release ergo is pinned to (toolchain.Version)"
+	let modOK = "module example.com/a\ntoolchain go1.27.4\ngo 1.27.4\n"
+	let modTwo = "module example.com/b\ntoolchain go1.27.4\ngo 1.27\n"
+	let good = [](string, string){("a/go.mod", modOK), ("b/go.mod", modTwo)}
+	let noTool = "module example.com/a\ngo 1.27.4\n"
+	let badTool = "module example.com/a\ntoolchain go1.26.0\ngo 1.27.4\n"
+	let newGo = "module example.com/a\ntoolchain go1.27.4\ngo 1.28\n"
+	let spaced = "module example.com/a\ntoolchain\tgo1.27.4  \ngoo 1.29\n"
+	let (seedPinned, seedLock, seedMods, seedWant) = toolchainSeededCase(seed)
+		lockOK != lockMissing &&
+		slices.Equal(ToolchainVersionFindings(pinned, lockOK, good), []string{}) &&
+		slices.Equal(ToolchainVersionFindings(pinned, lockOK, [](string, string){("a/go.mod", spaced), ("b/go.mod", modTwo)}), []string{}) &&
+		slices.Equal(ToolchainVersionFindings(pinned, "port go1.27.3 deadbeef\nport go1.27.4\n", good), []string{lockMissing}) &&
+		slices.Equal(ToolchainVersionFindings(pinned, lockOK, [](string, string){("a/go.mod", noTool), ("b/go.mod", modTwo)}), []string{"a/go.mod: toolchain \"\", want go1.27.4 (toolchain.Version, the root go.mod's)"}) &&
+		slices.Equal(ToolchainVersionFindings(pinned, lockOK, [](string, string){("a/go.mod", badTool), ("b/go.mod", modTwo)}), []string{"a/go.mod: toolchain \"go1.26.0\", want go1.27.4 (toolchain.Version, the root go.mod's)"}) &&
+		slices.Equal(ToolchainVersionFindings(pinned, lockOK, [](string, string){("a/go.mod", newGo), ("b/go.mod", modTwo)}), []string{"a/go.mod: go 1.28 is later than go1.27.4, the release the IR patch is ported to"}) &&
+		slices.Equal(ToolchainVersionFindings(pinned, lockOK, [](string, string){("a/go.mod", newGo)}), []string{"a/go.mod: go 1.28 is later than go1.27.4, the release the IR patch is ported to", "the working tree has 1 go.mod files; the listing is broken"}) &&
+		slices.Equal(ToolchainVersionFindings(pinned, "port go1.27.4 \n"+lockOK[len("module lock\n"):], good), []string{}) &&
+		slices.Equal(ToolchainVersionFindings(pinned, "module lock\nport go1.27.4\n", good), []string{lockMissing}) &&
+		slices.Equal(ToolchainVersionFindings(pinned, lockOK, [](string, string){("a/go.mod", "toolchain\tgo1.27.4 \ngo\t1.27 \n"), ("b/go.mod", modTwo)}), []string{}) &&
+		slices.Equal(ToolchainVersionFindings(pinned, lockOK, [](string, string){("a/go.mod", "toolchain go1.27.4\ngo 1.27.4 extra\n"), ("b/go.mod", modTwo)}), []string{}) &&
+		slices.Equal(ToolchainVersionFindings(pinned, lockOK, [](string, string){("a/go.mod", "module m\ntoolchain doubled go1.27.4\n"), ("b/go.mod", modTwo)}), []string{"a/go.mod: toolchain \"\", want go1.27.4 (toolchain.Version, the root go.mod's)"}) &&
+		seedLock != "" &&
+		slices.Equal(ToolchainVersionFindings(seedPinned, seedLock, seedMods), seedWant) &&
+		slices.Equal(ToolchainVersionFindings("go1.28.0", "port go1.28.0 deadbeef\n", [](string, string){("a/go.mod", "toolchain go1.28.0\ngo 1.28\n"), ("b/go.mod", "toolchain go1.28.0\ngo 1.28.1\n")}), []string{"b/go.mod: go 1.28.1 is later than go1.28.0, the release the IR patch is ported to"}) &&
+		slices.Equal(ToolchainVersionFindings("go1.28.0", "port go1.28.0 deadbeef\n", [](string, string){("a/go.mod", "toolchain go1.28.0\ngo 1.28.0\n"), ("b/go.mod", "toolchain go1.28.0\ngo 1.27.9\n")}), []string{})
+}

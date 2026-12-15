@@ -129,6 +129,7 @@ docs/specs/atlas/kernel/owner-ask.md	-	owner verbatim requirements behind the at
 docs/specs/atlas/kernel/spec.md	-	atlas persistent wake-driven code-cell kernel and DELIVERS handle registry specification
 docs/specs/atlas/kernel/units.md	-	historical kernel-wake units folded into atlas kernel-iface and kernel-wake
 docs/specs/atlas/machines.md	-	checked Ergo state machines, invariants, witnesses, and mutant coverage for atlas
+docs/specs/atlas/mods-handoff/*.md	-	what the OpenCode fork and mods work built, measured and got wrong, per area, with a For Atlas note naming the atlas document each bears on
 docs/specs/atlas/prior-art.md	-	atlas prior-art synthesis covering T3 Code, OpenCode, fx, Pi, Tardigrade, Prime Agent, and gent
 docs/specs/atlas/questions.md	-	atlas closed decisions (N1 = atlas), K1 KERNEL-ENGINE-PROBE rules, and working defaults
 docs/specs/atlas/rex-osc.md	-	atlas on Rex's Program Status (OSC 7501) and Program Resume (OSC 7577): the pages' grammar, what atlas writes, where the relayed summary differs
@@ -137,10 +138,12 @@ docs/specs/atlas/t3-decisions.md	-	source decisions read from pingdotgg/t3code f
 docs/specs/atlas/ui.md	-	the operator UI pi-autoresearch has that atlas keeps for experiment units, and what it leaves out
 docs/specs/atlas/units.md	-	ordered atlas build units starting with KERNEL-ENGINE-PROBE
 docs/specs/bench.md	-	delete: SPECS-CITED (merged into docs/spec)
+docs/specs/board-pilot.md	-	the board pilot's readiness: what runs today, the gaps, the deployment on this box, the units
 docs/specs/crypto-tls.md	-	native crypto primitives and constant-time rules, TLS 1.3, Linux and macOS root stores, native DNS, and their implementation units
 docs/specs/custom-lint.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/formatting.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/go-left-shards.md	-	the go-left and go-frozen ledgers as shards keyed by top tree and retiring unit: readers, invariants, the longest-glob owner rule, migration and units
+docs/specs/native-backend/actor-rows.md	-	std/actor's 27 extern ops and 35 laws mapped onto nativert actor.{h,c}: spec and state layout, the gaps, and units AR-1 to AR-12
 docs/specs/native-backend/architecture.md	-	native ELF64/Mach-O64/.wasm backend architecture, 16B Perceus RC ABI, arenas, actor heaps, fiber scheduler, C & TS FFI, and Stage-0 Go deletion criteria
 docs/specs/native-backend/direct-backend.md	-	the direct backend: the owner's words, the pipeline, what is frozen, NB-7a and NB-7b, the scoreboard, the 19 constraints, targets per axis
 docs/specs/native-backend/observability.md	-	native observability for agents: tracing, allocations, replay debugging, measurement and debug tables, with their cost when off

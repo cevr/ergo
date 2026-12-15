@@ -308,6 +308,16 @@
       "to": "\t\tcase option.Some as fs:\n\t\t\t(fs.Value, m)",
       "rule": "Point runs the functions armed at a name once and disarms them: keeping the list leaves every later reach running them again.",
       "killers": ["std/testing:law:PointRunsWhatWasArmedOnceInOrder"]
+    },
+    {
+      "name": "testing-evidence-and-complete-is-the-last-submissions",
+      "origin": "wf10 STD-TESTING-EVIDENCE-AND-SCRIPT-REPORT-HAVE-ROWS-P1 r1",
+      "file": "std/testing/evidencenative.ergo",
+      "decl": "recordBody",
+      "from": "\t\t\tcomplete: if refuted || incomplete { false } else { st.complete && complete },",
+      "to": "\t\t\tcomplete: if refuted || incomplete { false } else { complete },",
+      "rule": "Complete is true only when every submission was complete: using the last submission's complete flag turns incomplete-then-complete into complete.",
+      "killers": ["std/testing:law:EvidenceAccumulatesAsGo"]
     }
   ]
 }

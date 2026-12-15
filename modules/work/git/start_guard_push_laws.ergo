@@ -1,57 +1,8 @@
 // Laws on the refs and push commands git.Vcs runs.
 
-import exec
 import github.com/cevr/ergo/modules/work/work
-import slices
 import strconv
 import sync
-
-// scriptedGit replays git's answers and records each command it runs.
-type scriptedGit {
-	head    string,
-	remotes []string,
-	seen    sync.Ref[[]string],
-} implements exec.Runner
-
-func Env(_ scriptedGit) Map[string, string] { Map[string, string]{} }
-
-func Run(r scriptedGit, c exec.Command) exec.Result fails exec.NotFound {
-	if c.Name != "git" {
-		return exec.NotFound{Name: c.Name}
-	}
-	r.seen.Set(r.seen.Get().Append(exec.Key(c)))
-	if c.Args.Len() >= 4 && c.Args[2] == "--no-optional-locks" {
-		match c.Args[3] {
-		case "rev-parse":
-			return exec.Result{Status: 0, Stdout: r.head + "\n", Stderr: ""}
-		case "remote":
-			if c.Args.Len() == 4 {
-				let mut out = ""
-				for name in r.remotes {
-					out = out + name + "\n"
-				}
-				return exec.Result{Status: 0, Stdout: out, Stderr: ""}
-			}
-		case _:
-		}
-	}
-	if c.Args.Len() >= 3 {
-		match c.Args[2] {
-		case "update-ref", "symbolic-ref", "switch", "config", "push":
-			return exec.Result{Status: 0, Stdout: "", Stderr: ""}
-		case _:
-		}
-	}
-	exec.NotFound{Name: c.Name}
-}
-
-func Start(r scriptedGit, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound {
-	exec.Ended(try Run(r, c), s)
-}
-
-func ranGit(r scriptedGit, args []string) bool {
-	slices.Contains(r.seen.Get(), exec.Key(exec.New("git", args)))
-}
 
 // GitStartAtHeadGuardAndPushTargetLaws holds Start at the checkout's
 // head to update-ref and symbolic-ref with no switch, GuardPushes to set
@@ -66,7 +17,7 @@ law GitStartAtHeadGuardAndPushTargetLaws(k int where 1 <= k && k <= 3) {
 		remotes = remotes.Append(names[i])
 	}
 	let branch = "b" + strconv.Itoa(k)
-	let r = scriptedGit{head: commit, remotes: remotes, seen: sync.NewRef([]string{})}
+	let r = scriptedGit{value: "", head: commit, remotes: remotes, seen: sync.NewRef([]string{})}
 	let v = New(r)
 	v.Start(root, branch, commit) catch {
 	case work.VcsFailed:
