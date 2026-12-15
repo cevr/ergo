@@ -4198,13 +4198,8 @@
       "from": "\tlet staging = StagingOf(t.home, m.Id)\n\tt.copier.Placeable(",
       "to": "\tlet staging = m.Path\n\tt.copier.Placeable(",
       "rule": "new clones into its staging folder and places it by one rename, so a folder at a workspace's path is never half made (SchedulesKeepTheInvariants, ListShowsAStrandedReservation).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SchedulesKeepTheInvariants"
       ]
     },
     {
@@ -4214,13 +4209,8 @@
       "from": "\tt.copier.Placeable(StagingFolder(t.home), t.home) catch {",
       "to": "\tt.copier.Placeable(t.home, t.home) catch {",
       "rule": "Stage refuses a staging folder on another file system than the home before any copy (PlaceNeverCopies).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PlaceNeverCopies"
       ]
     },
     {
@@ -4230,13 +4220,8 @@
       "from": "\tlet marked = mark(t, staging, m.Id) catch {",
       "to": "\tlet marked = mark(t, staging, staging) catch {",
       "rule": "The marker is the id, path-free, so a placed clone is its record's after the rename (SchedulesKeepTheInvariants: a dead maker's placed clone is settled; ListShowsAStrandedReservation at 3).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SchedulesKeepTheInvariants"
       ]
     },
     {
