@@ -1178,13 +1178,8 @@
       "from": "\t\tif here != e.Value {\n",
       "to": "\t\tif false {\n",
       "rule": "rm -expect removes only the workspace of that id (the model's NoExpect): RemovingIsIdempotent, IdMismatchNamesBothIds.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RemovingIsIdempotent"
       ]
     },
     {
@@ -1194,13 +1189,8 @@
       "from": "\tif kids.Len() > 0 {\n",
       "to": "\tif false {\n",
       "rule": "rm of a workspace with a child is HasDescendants (the model's SubtreeRemove): HasDescendantsNamesThePaths, SchedulesKeepTheInvariants.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SchedulesKeepTheInvariants"
       ]
     },
     {
@@ -1210,13 +1200,8 @@
       "from": "\t\tmatch w.State {\n\t\tcase Trashed:\n\t\tcase Creating, Active, Landing, Landed, Abandoned:\n\t\t\tout = out.Append(w.Path)",
       "to": "\t\tmatch w.State {\n\t\tcase Trashed, Creating:\n\t\tcase Active, Landing, Landed, Abandoned:\n\t\t\tout = out.Append(w.Path)",
       "rule": "A reservation on a workspace counts as its child: SchedulesKeepTheInvariants (an rm of x between a new -on x's reservation and its activation).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SchedulesKeepTheInvariants"
       ]
     },
     {
@@ -1226,13 +1211,8 @@
       "from": "\t\t\tif removedBefore(all, try t.registry.Tombs(), e.Value) {",
       "to": "\t\t\tif here == \"\" && removedBefore(all, try t.registry.Tombs(), e.Value) {",
       "rule": "rm -expect of a removed id answers already even when a new workspace has the name: RemovingSparesTheReplacement.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RemovingSparesTheReplacement"
       ]
     },
     {
@@ -1242,13 +1222,8 @@
       "from": "\t\t\t\tt.registry.Bury(w.Name, at) catch {",
       "to": "\t\t\t\tt.registry.Drop(w.Name) catch {",
       "rule": "gc keeps a tomb of each id it purges, so an rm -expect retry answers already: RemovingIsIdempotent, PurgingTouchesOneEntry.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PurgingTouchesOneEntry"
       ]
     },
     {
@@ -1258,13 +1233,8 @@
       "from": "\t\tw.Id == i.Value\n",
       "to": "\t\ti.Value != \"\"\n",
       "rule": "gc -id purges that entry only: PurgingTouchesOneEntry.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PurgingTouchesOneEntry"
       ]
     },
     {
