@@ -1,9 +1,11 @@
-// Durable is exclusive create and crash durability (FS-EXCL-SYNC,
-// docs/spec/stdlib.md fs rules 27 to 29, std/fs/testdata/tla/FsExclSync.tla).
+// Durable is exclusive create and crash durability (FS-EXCL-SYNC;
+// docs/spec/stdlib.md, Host packages 27; the crash model fstest.Memory
+// keeps is stdlib.md, Host packages 29, and
+// std/fs/testdata/tla/FsExclSync.tla checks both protocols under it).
 // Files and Writes keep no file open and promise nothing across a power
-// loss; a function whose writes must survive one says needs Durable, and
-// code that only needs ephemeral writes keeps needs Writes and pays no
-// sync.
+// loss. A function whose writes must survive one lists Durable in its
+// row; code that only needs ephemeral writes keeps Writes there and pays
+// no sync.
 
 import core
 import filepath
@@ -309,13 +311,13 @@ type Durable {
 	},
 }
 
-// RootDurable is Durable below one directory tree and nothing outside it,
-// as Root reads and RootWrites removes: each path is resolved from the
-// root's open descriptor with openat and O_NOFOLLOW, and any step that
-// would leave the root is Escapes. CreateNew, OpenExisting, WriteNewFile
-// and Rename never follow a symbolic link at the path's last element;
-// OpenAppend, WriteDurable, WriteDurableMode, SyncFile and SyncDir follow
-// in-root links. SyncDir(".") syncs the root itself.
+// RootDurable (stdlib.md, Host packages 28) is Durable below one
+// directory tree and nothing outside it, as Root reads and RootWrites
+// removes: each path is resolved from the root's open descriptor with
+// openat and O_NOFOLLOW, and any step that would leave the root is
+// Escapes. CreateNew, OpenExisting, WriteNewFile and Rename never follow
+// a symbolic link at the path's last element; OpenAppend, WriteDurable,
+// WriteDurableMode, SyncFile and SyncDir follow in-root links. SyncDir(".") syncs the root itself.
 type RootDurable {
 	..Root,
 	..RootWrites,
