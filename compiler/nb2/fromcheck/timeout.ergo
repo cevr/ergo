@@ -224,7 +224,7 @@ func timeoutPop(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node], within bool, p
 	true
 }
 
-// alarmLawStd is the std a StopAfter program needs (path, text): the
+// alarmLawStd is the std of a StopAfter program, a path then its text: the
 // prelude's AlarmClock, Scheduler and Task, a time.Manual over a timeline,
 // a queue, std/task's Go, Alarm and StopAfter with alarmsOf, and their
 // native.externs rows, as std has them.
