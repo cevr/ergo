@@ -115,8 +115,7 @@ func typeDescProg(big bool) mir.Program {
 	} else {
 		[]mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}}
 	}
-	let recKey = if big { "rec:Box:big" } else { "rec:Box:small" }
-	let recTy = mkCacheRec(&t, "Box", recKey, recFields)
+	let recTy = mkCacheRec(&t, "Box", "rec:Box", recFields)
 	let code = []mir.Ins{
 		mir.Ins{Op: mir.OTypeDesc, D: 1, A: -1, B: -1, C: -1, K: recTy, F: 0.0, Xs: []int{}, S: ""},
 		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
@@ -132,8 +131,7 @@ func globalLayoutProg(big bool) mir.Program {
 	} else {
 		[]mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}}
 	}
-	let recKey = if big { "rec:Glob:big" } else { "rec:Glob:small" }
-	let recTy = mkCacheRec(&t, "Glob", recKey, recFields)
+	let recTy = mkCacheRec(&t, "Glob", "rec:Glob", recFields)
 	let code = []mir.Ins{
 		mir.Ins{Op: mir.OGlobal, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
@@ -235,7 +233,7 @@ law CachedBuildMatchesFreshBytes(a bool, b bool, c bool) {
 			return c2 == f2
 		}
 		if kind == 3 {
-			// OTypeDesc and OGlobal layout changes at identical indices.
+			// OTypeDesc and OGlobal layout changes at identical indices and type keys.
 			let rt = nativert.PrebuiltLinuxAmd64()
 			let mp1 = typeDescProg(false)
 			let (c1, _) = emit.NativeCached(mp1, rt, opts) catch { case emit.NotEmitted: return false }
@@ -245,17 +243,17 @@ law CachedBuildMatchesFreshBytes(a bool, b bool, c bool) {
 			}
 			let mp2 = typeDescProg(true)
 			let f2 = emit.Native(mp2, rt) catch { case emit.NotEmitted: return false }
-			let (c2, _) = emit.NativeCached(mp2, rt, opts) catch { case emit.NotEmitted: return false }
-			if c2 != f2 {
+			let (c2, st2) = emit.NativeCached(mp2, rt, opts) catch { case emit.NotEmitted: return false }
+			if c2 != f2 || st2.Reused != 0 || st2.Emitted != 1 {
 				return false
 			}
 			let gp1 = globalLayoutProg(false)
 			let gp2 = globalLayoutProg(true)
 			let (gc1, _) = emit.ObjectCached(gp1, true, true, false, false, opts) catch { case emit.NotEmitted: return false }
 			let gf1 = emit.ObjectRC(rc.Insert(gp1), true) catch { case emit.NotEmitted: return false }
-			let (gc2, _) = emit.ObjectCached(gp2, true, true, false, false, opts) catch { case emit.NotEmitted: return false }
+			let (gc2, gst2) = emit.ObjectCached(gp2, true, true, false, false, opts) catch { case emit.NotEmitted: return false }
 			let gf2 = emit.ObjectRC(rc.Insert(gp2), true) catch { case emit.NotEmitted: return false }
-			return gc1 == gf1 && gc2 == gf2
+			return gc1 == gf1 && gc2 == gf2 && gst2.Reused == 0 && gst2.Emitted == 1
 		}
 		if kind == 4 {
 			// Compiler ID change must invalidate every cached function.
