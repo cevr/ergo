@@ -294,6 +294,18 @@
       "killers": [
         "examples/tidewalk-replay/walk:law:BlockedRecordsNothing"
       ]
+    },
+    {
+      "name": "tidewalk-word-calls-a-stay-an-enter",
+      "origin": "wf10 W1215S",
+      "file": "examples/tidewalk-replay/walk/machine.ergo",
+      "decl": "Word",
+      "from": "return \"stay\"",
+      "to": "return \"enter\"",
+      "rule": "Word names a stay \"stay\", apart from an enter (law WordNamesEachDecisionApart).",
+      "killers": [
+        "examples/tidewalk-replay/walk:law:WordNamesEachDecisionApart"
+      ]
     }
   ]
 }
