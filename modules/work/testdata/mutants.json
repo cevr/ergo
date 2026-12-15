@@ -2446,14 +2446,9 @@
       "file": "modules/work/clonefile/clonefile.ergo",
       "from": "[]string{\"-c\", \"-pPR\", from, to}",
       "to": "[]string{\"-pPR\", from, to}",
-      "rule": "clonefile clones on APFS and is Unsupported elsewhere. Since r3's U1 clonefile answers Unsupported before cp runs off APFS, so on Linux this mutant survives: its killer is the Mac's JOB 1 APFS check (a df delta on a 512 MB clone), until that check is a darwin test (clonefile's ClonesARealTree).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
+      "rule": "ClonefileRequiresAPFSAndPassesCloneFlag requires cp to get exact args [\"-c\", \"-pPR\", from, to] on APFS, so dropping -c fails the law.",
       "killers": [
-        "examples:modules/work"
+        "modules/work/clonefile:law:ClonefileRequiresAPFSAndPassesCloneFlag"
       ]
     },
     {
@@ -2741,14 +2736,9 @@
       "file": "modules/work/clonefile/clonefile.ergo",
       "from": "\tif fs != \"apfs\" {\n",
       "to": "\tif false {\n",
-      "rule": "clonefile is Unsupported off APFS, where cp -c copies silently (row HFSIsNotCloned; the Mac's u1-mac.sh runs the whole new on HFS+).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
+      "rule": "ClonefileRequiresAPFSAndPassesCloneFlag requires work.Unsupported and no cp run off APFS (ext4, hfs), where cp -c would copy silently.",
       "killers": [
-        "examples:modules/work"
+        "modules/work/clonefile:law:ClonefileRequiresAPFSAndPassesCloneFlag"
       ]
     },
     {
