@@ -93,6 +93,23 @@
           "std/exec:law:MemDetachedOutcomesAgreeWithGo"
         ]
       }
+    },
+    {
+      "name": "exec-detached-body-close-closes-taken-pipe",
+      "origin": "wf10 STD-EXEC-DETACHED-RUN-HAS-ERGO-ROWS",
+      "file": "std/exec/detachednative.ergo",
+      "decl": "detachedRunTakeStdout",
+      "from": "\tif d.state.Get().Closed {\n\t\treturn option.None\n\t}\n\td.stdout.Poll()",
+      "to": "\tif d.state.Get().Closed {\n\t\treturn option.None\n\t}\n\tmatch d.stdout.Poll() {\n\tcase option.Some[P]{Value: p}:\n\t\td.closePipe(p)\n\t\toption.None\n\tcase option.None:\n\t\toption.None\n\t}",
+      "rule": "A pipe handed out by TakeStdout stays open: taking it does not close it, and Close closes only untaken pipes, as Go's DetachedRun does.",
+      "killers": [
+        "std/exec:law:DetachedRunBodyAgreesWithGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:DetachedRunBodyAgreesWithGo"
+        ]
+      }
     }
   ]
 }
