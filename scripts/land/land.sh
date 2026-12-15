@@ -106,8 +106,8 @@
 #   LAND_ERGO         the checker the reach importer lines run (empty: bin/ergo
 #                     built in the trial's scratch checkout, never the hub's)
 #   LAND_ERGO_BUILD   the command that builds that bin/ergo, run in the trial
-#                     checkout before its first reach line (go build -o bin/ergo
-#                     ./cmd/ergo; dry cases replace it with a cheap stand-in)
+#                     checkout before its first reach line (sh scripts/build-ergo.sh
+#                     --only-stage0; dry cases replace it with a cheap stand-in)
 #   LAND_DERIVED_REGEN the command that makes the linked compiler again in the
 #                     trial checkout before its checker is built, when the trial
 #                     diff touches an input of it (go run ./scripts/linked; a dry
@@ -155,7 +155,8 @@ setup() {
   BODIES=${LAND_BODIES:-go run ./scripts/exportgen && sh scripts/land/update-bodies.sh}
   STDSNAP=${LAND_STDSNAP:-go run ./scripts/stdlaws && go test -count=1 ./internal/stage0front -run '^TestStdSnapshotIsCurrent$' -update-std-snapshot}
   DODFLOOR=${LAND_DODFLOOR:-go run ./scripts/dodfloor -check}
-  NATIVE_EXTERNS=${LAND_NATIVE_EXTERNS:-sh -c '[ -x bin/ergo ] || go build -o bin/ergo ./cmd/ergo; cd compiler && ../bin/ergo run ./nb2/cmd/nb2 -- externs ../std'}
+  NATIVE_EXTERNS=${LAND_NATIVE_EXTERNS:-sh -c '[ -x bin/ergo ] || sh scripts/build-ergo.sh --only-stage0; cd compiler && ../bin/ergo run ./nb2/cmd/nb2 -- externs ../std'}
+  ERGO_BUILD_DEFAULT='if [ -f scripts/build-ergo.sh ]; then sh scripts/build-ergo.sh --only-stage0; else go build -o bin/ergo ./cmd/ergo; fi'
   STD_LAW_LEDGER=${LAND_STD_LAW_LEDGER:-go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib}
   STD_CHECKS=${LAND_STD_CHECKS:-run}
   case $STD_CHECKS in run | after) ;; *) fail "LAND_STD_CHECKS is run or after, not $STD_CHECKS" ;; esac
@@ -638,7 +639,7 @@ reach_checks() {
   printf '%s\n' "$rc_out" >"$rc_lines"
   if [ -n "$rc_build" ]; then
     echo "== build the trial's checker"
-    if ! rc_bout=$( cd "$rc_tree" && bounded sh -c "${LAND_ERGO_BUILD:-go build -o bin/ergo ./cmd/ergo}" </dev/null 2>&1 ); then
+    if ! rc_bout=$( cd "$rc_tree" && bounded sh -c "${LAND_ERGO_BUILD:-$ERGO_BUILD_DEFAULT}" </dev/null 2>&1 ); then
       [ -z "$rc_bout" ] || printf '%s\n' "$rc_bout"
       echo "REFUSED reach: the trial's checker did not build in $rc_tree"
       rm -f "$rc_lines"
@@ -682,7 +683,7 @@ reach_checks() {
       fi
       if [ -n "$rc_build" ]; then
         echo "== build the base's checker"
-        if ! rc_bout=$( cd "$rc_base_tree" && bounded sh -c "${LAND_ERGO_BUILD:-go build -o bin/ergo ./cmd/ergo}" </dev/null 2>&1 ); then
+        if ! rc_bout=$( cd "$rc_base_tree" && bounded sh -c "${LAND_ERGO_BUILD:-$ERGO_BUILD_DEFAULT}" </dev/null 2>&1 ); then
           [ -z "$rc_bout" ] || printf '%s\n' "$rc_bout"
           echo "REFUSED reach: the base's checker did not build in $rc_base_tree"
           rc_fail=1
@@ -866,6 +867,13 @@ step() {
 
 tool() {
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  # The CLI build has one route, scripts/build-ergo.sh. The historical
+  # spelling stays accepted here because the mutant ledger anchors on the
+  # run_candidate line it appears in.
+  if [ "$#" -eq 5 ] && [ "$1" = go ] && [ "$2" = build ] && [ "$3" = -o ] &&
+    [ "$4" = bin/ergo ] && [ "$5" = ./cmd/ergo ]; then
+    set -- sh scripts/build-ergo.sh
+  fi
   if [ "$TOOLS" = skip ]; then
     echo "== $*"
     echo "exit 0 $(now) (skipped: LAND_TOOLS=skip)"
@@ -1661,12 +1669,12 @@ run_candidate() {
   bodies_make
   if [ "$MODE" = bump ]; then
     tool go run ./scripts/linked
-    tool go build -o bin/ergo ./cmd/ergo
+    tool sh scripts/build-ergo.sh
   fi
   stdsnap_make
   if [ "$MODE" = bump ]; then
     tool go run ./scripts/linked
-    tool go build -o bin/ergo ./cmd/ergo
+    tool sh scripts/build-ergo.sh
   fi
   tool go build ./...
   if [ "$STDSNAP_CHANGED" = 1 ]; then
