@@ -73,6 +73,19 @@ func ea64Class(d DecodedELF, s int, input int) uint8 fails NotLinked {
 		}
 		return linkRefuse("section", "input \(input): .bss of type \(t) with flags \(f) is not linked in process")
 	}
+	// A C compiler's split text (.text.unlikely, .text.hot) and its
+	// constant pools and merged strings (.rodata.cst16, .rodata.str1.8):
+	// laid out as .text and .rodata, unmerged.
+	if strings.HasPrefix(name, ".text.") && t == ShtProgbits && (f&(ShfAlloc|ShfWrite|ShfExecInstr)) == (ShfAlloc|ShfExecInstr) {
+		return lkText
+	}
+	if strings.HasPrefix(name, ".rodata.") && t == ShtProgbits && (f&(ShfAlloc|ShfWrite|ShfExecInstr)) == ShfAlloc {
+		return lkRodata
+	}
+	// A C compiler's unwind table: dropped, as arm64 images carry none yet.
+	if name == ".eh_frame" && t == ShtProgbits && (f&ShfAlloc) != uint64(0) && (f&(ShfWrite|ShfExecInstr)) == uint64(0) {
+		return lkSkip
+	}
 	if (f & ShfAlloc) != uint64(0) {
 		return linkRefuse("section", "input \(input): loaded section \(name) is not linked in process")
 	}
@@ -682,7 +695,10 @@ func ea64Patch(w mut Buf, ins []ea64In, lay ea64Layout) int fails NotLinked {
 				}
 				let imm26 = uint32(bits.Unsigned64(delta/int64(4)) & uint64(0x3ffffff))
 				w.Put32(at, (word & ^uint32(0x3ffffff))|imm26)
-			} else if t == RAArch64AdrPrelPgHi21 {
+			} else if t == RAArch64AdrPrelPgHi21 || t == RAArch64AdrGotPage {
+				// A GOT page is relaxed to S's own page: every symbol is
+				// defined in the image (ea64Resolve), and LD64_GOT_LO12_NC
+				// becomes the ADD that completes S's address.
 				let word = ReadU32At(w.b, at) catch {
 				case Short:
 					return linkRefuse("reloc", "input \(i): relocation \(r) is past its section")
@@ -713,6 +729,33 @@ func ea64Patch(w mut Buf, ins []ea64In, lay ea64Layout) int fails NotLinked {
 				let lo12 = target & uint64(0xfff)
 				let patched = (word & ^(uint32(0xfff) << uint32(10))) | (uint32(lo12) << uint32(10))
 				w.Put32(at, patched)
+			} else if t == RAArch64Ldst8AbsLo12Nc || t == RAArch64Ldst16AbsLo12Nc || t == RAArch64Ldst32AbsLo12Nc || t == RAArch64Ldst64AbsLo12Nc || t == RAArch64Ldst128AbsLo12Nc {
+				let word = ReadU32At(w.b, at) catch {
+				case Short:
+					return linkRefuse("reloc", "input \(i): relocation \(r) is past its section")
+				}
+				let shift = ea64LdstShift(t)
+				let bytes = 1 << shift
+				if (word&uint32(0x3b000000)) != uint32(0x39000000) || ea64LdstScale(word) != shift {
+					return linkRefuse("reloc", "input \(i): relocation \(r) does not patch a \(bytes)-byte load or store with an unsigned offset")
+				}
+				let lo12 = target & uint64(0xfff)
+				if lo12%uint64(bytes) != uint64(0) {
+					return linkRefuse("reloc", "input \(i): relocation \(r) to \(d.SymNames[sym]) is not \(bytes)-byte aligned")
+				}
+				w.Put32(at, (word & ^(uint32(0xfff)<<uint32(10)))|(uint32(lo12>>uint64(shift))<<uint32(10)))
+			} else if t == RAArch64Ld64GotLo12Nc {
+				// Relaxed as a static linker does: LDR Xt, [Xn, GOT lo12]
+				// becomes ADD Xt, Xn, #lo12(S), after the ADRP to S's page.
+				let word = ReadU32At(w.b, at) catch {
+				case Short:
+					return linkRefuse("reloc", "input \(i): relocation \(r) is past its section")
+				}
+				if (word&uint32(0xffc00000)) != uint32(0xf9400000) || (word&uint32(31)) == uint32(31) {
+					return linkRefuse("reloc", "input \(i): relocation \(r) does not patch a 64-bit LDR of a GOT entry")
+				}
+				let lo12 = uint32(target & uint64(0xfff))
+				w.Put32(at, uint32(0x91000000)|(lo12<<uint32(10))|(word&uint32(0x3ff)))
 			} else if t == RAArch64Abs64 {
 				w.Put64(at, target)
 			} else if t == RAArch64Abs32 {
@@ -733,6 +776,35 @@ func ea64Patch(w mut Buf, ins []ea64In, lay ea64Layout) int fails NotLinked {
 		}
 	}
 	applied
+}
+
+// ea64LdstShift is log2 of the access size an LDSTn_ABS_LO12_NC
+// relocation of type t scales its offset by.
+func ea64LdstShift(t uint32) int {
+	if t == RAArch64Ldst8AbsLo12Nc {
+		0
+	} else if t == RAArch64Ldst16AbsLo12Nc {
+		1
+	} else if t == RAArch64Ldst32AbsLo12Nc {
+		2
+	} else if t == RAArch64Ldst64AbsLo12Nc {
+		3
+	} else {
+		4
+	}
+}
+
+// ea64LdstScale is log2 of the access size of an unsigned-offset load or
+// store word: its size field, or 4 for a 128-bit SIMD access (V set,
+// size 0, opc 1x).
+func ea64LdstScale(word uint32) int {
+	let size = int(word >> uint32(30))
+	let simd = (word>>uint32(26))&uint32(1) == uint32(1)
+	if simd && size == 0 && (word>>uint32(23))&uint32(1) == uint32(1) {
+		4
+	} else {
+		size
+	}
 }
 
 func ea64WriteHeader(w mut Buf, entry uint64, phnum uint32) {
@@ -1120,6 +1192,64 @@ test BackwardBranchesLink {
 		assert ea64Rd32(img, fileOff) == uint32(0x14000000)|imm
 		assert ea64Rd32(img, fileOff+4) == uint32(0x94000000)|imm
 	}
+}
+
+// ehFrameObject is an arm64 object whose _start calls tgt, with an extra
+// loaded section name holding marker and one PREL32 relocation against
+// .text, as cc writes .eh_frame; flags, when non-zero, replace the extra
+// section's header flags, and relocInto points .text's relocation at the
+// extra section's symbol instead.
+func ehFrameObject(name string, marker string, flags uint64, relocInto bool) []byte fails ObjError {
+	let mut o = NewObject(ArchARM64)
+	let base = o.AppendText([]byte{byte(0x00), byte(0x00), byte(0x00), byte(0x94), byte(0xc0), byte(0x03), byte(0x5f), byte(0xd6)})
+	let _ = o.AddSym(SymSpec{Name: "_start", Bind: BindGlobal, Kind: SymFunc, Sec: SecText, Value: uint64(base), Size: uint64(8)})
+	let tgt = o.AddSym(SymSpec{Name: "tgt", Bind: BindGlobal, Kind: SymFunc, Sec: SecText, Value: uint64(base) + uint64(4), Size: uint64(4)})
+	o.AddReloc(RelocSpec{Sec: SecText, Off: base, Kind: RelocCall, Sym: tgt, Addend: uint64(0)})
+	let eh = ExtraSection{Name: name, Seg: "", Sect: "", Alloc: true, Align: uint32(8), Data: marker.Bytes(), RelOff: []uint32{uint32(8)}, RelKind: []uint8{DataPrel32}, RelTarget: []uint32{SecText}, RelAddend: []uint64{uint64(0)}}
+	let mut raw = try WriteELF64With(o, []ExtraSection{eh})
+	let shoff = int(ea64Rd64(raw, 40))
+	if flags != uint64(0) {
+		for k in 0..8 {
+			raw[shoff+64*11+8+k] = byte((flags >> uint64(8*k)) & uint64(0xff))
+		}
+	}
+	if relocInto {
+		// .rela.text (section 6), first entry: r_info's symbol is the high
+		// word; symbol 2 is the extra section's.
+		let rela = int(ea64Rd64(raw, shoff+64*6+24))
+		raw[rela+12] = byte(2)
+	}
+	raw
+}
+
+// ea64Refusal is why LinkLinuxArm64 refuses raw linked at _start, or ""
+// when it links.
+func ea64Refusal(raw []byte) string {
+	let _ = LinkLinuxArm64([][]byte{raw}, "_start") catch {
+	case NotLinked as n:
+		return n.Reason
+	}
+	""
+}
+
+// ArmLinkDropsOnlyAnUnwindTable: LinkLinuxArm64 links an object carrying
+// a cc-shaped .eh_frame (PROGBITS, loaded, read-only, with its
+// .rela.eh_frame) into an image with no byte of it; an .eh_frame that is
+// writable or executable, or any other unknown loaded section, is still
+// refused by name, and a kept .text relocation into the dropped section
+// is refused as not loaded, never patched.
+test ArmLinkDropsOnlyAnUnwindTable {
+	let marker = "ERGO-EH-MARKER!!"
+	let (img, _) = try LinkLinuxArm64([][]byte{try ehFrameObject(".eh_frame", marker, uint64(0), false)}, "_start")
+	assert ea64Rd16(img, 18) == uint16(ElfMachineAArch64)
+	assert !strings.Contains(img.Text(), marker)
+	let names = []string{".eh_frame", ".eh_frame", ".mystery"}
+	let flagsOf = []uint64{ShfAlloc | ShfWrite, ShfAlloc | ShfExecInstr, uint64(0)}
+	for k, name in names {
+		let why = ea64Refusal(try ehFrameObject(name, marker, flagsOf[k], false))
+		assert why == "input 0: loaded section \(name) is not linked in process"
+	}
+	assert strings.HasSuffix(ea64Refusal(try ehFrameObject(".eh_frame", marker, uint64(0), true)), "which is not loaded")
 }
 
 // ea64GCLeaf is the leaf of the reach-test chain: its function loads its
