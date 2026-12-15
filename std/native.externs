@@ -516,3 +516,7 @@ github.com/cevr/ergo/runtime/v1.HookAt	testing	atBody
 github.com/cevr/ergo/runtime/v1.HookPoint	testing	pointBody
 github.com/cevr/ergo/runtime/v1/digest.HotpKeyState	totp	keyStateBody
 github.com/cevr/ergo/runtime/v1/digest.HotpNumber	totp	hotpNumberBody
+github.com/cevr/ergo/runtime/v1.TaskAlarm	t	taskalarm
+github.com/cevr/ergo/runtime/v1.TaskAlarm.Cancel	c	ergo_task_alarm_cancel	h	bool
+github.com/cevr/ergo/runtime/v1.TaskAlarm.Close	task	closeAlarm
+github.com/cevr/ergo/runtime/v1.TaskStopAfter	task	stopAfterBody

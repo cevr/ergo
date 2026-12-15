@@ -1,0 +1,25 @@
+// The native route's side of std/task's Alarm and StopAfter
+// (docs/specs/native-backend/std-externs.md): the runtime's task-alarm
+// handle (compiler/nativert/ergo_tokens.c, lowered by
+// compiler/nb2/fromcheck/timeout.ergo) carries arm and cancel, and the rows
+// in std/native.externs bind the type and its operations here.
+
+import time
+
+// alarmsOf is the Scheduler's AlarmClock: StopAfter's native lowering
+// (compiler/nb2/fromcheck timeoutFunc) calls it to capture the alarm clock
+// token it arms on, as std/timeout's alarmsOf does for NewDeadline.
+func alarmsOf(s time.Scheduler) AlarmClock { s.Alarms() }
+
+// stopAfterBody is StopAfter: the TaskStopAfter row's body, over the extern
+// the native route lowers to the task-alarm primitive (ergo_task_alarm_arm)
+// and the Go route binds to runtime/v1.TaskStopAfter (task.go).
+func stopAfterBody[T own, E](t Task[T, E], d duration) Alarm needs time.Scheduler {
+	StopAfter(t, d)
+}
+
+// closeAlarm is Alarm's Close (core.Closer): it disarms the alarm as Cancel
+// does and drops the answer.
+func closeAlarm(a Alarm) {
+	let _ = a.Cancel()
+}

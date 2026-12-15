@@ -4,4 +4,4 @@ package stage0front
 
 // embeddedStdSources is the digest of the std sources stdsnap/std.snap
 // was checked from (stdSourcesDigest).
-const embeddedStdSources = "22b873bf09b270554d5f3303bd7f07c7968634577f9f4b54ae525ea0c366a15f"
+const embeddedStdSources = "f62db861b5b5d279cffea773099284b15d7535e559166c694d85f7ff0231e2c4"

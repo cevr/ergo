@@ -1,5 +1,12 @@
 {
   "about": "Mutants of std task, each killed by a law beside the code it changes.",
+  "commands": {
+    "cancelbeforefire": [
+      "sh",
+      "-c",
+      "cd {root} && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && cd std/task && ../../bin/ergo test --fresh . --law CancelBeforeFireNeverStops"
+    ]
+  },
   "mutants": [
     {
       "name": "task-outcomeof-failure-as-stopped",
@@ -11,6 +18,17 @@
       "rule": "OutcomeOf gives a typed failure as Failed carrying the error, not as Stopped.",
       "killers": [
         "std/task:law:OutcomeOfCapturesValueAndFailure"
+      ]
+    },
+    {
+      "name": "task-alarm-cancel-after-fire-returns-true",
+      "origin": "wf10 STD-TASK-ALARM-IS-ERGO-OVER-THE-ALARM-CLOCK",
+      "file": "runtime/v1/task.go",
+      "from": "\tif al == nil {\n\t\treturn false\n\t}\n",
+      "to": "\tif al == nil {\n\t\treturn true\n\t}\n",
+      "rule": "Alarm.Cancel reports false once the alarm fired (the Go binding the native ergo_task_alarm_cancel row agrees with).",
+      "killers": [
+        "command:cancelbeforefire"
       ]
     }
   ]
