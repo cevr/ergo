@@ -76,6 +76,23 @@
       "killers": [
         "std/exec:law:MemTerminalsAndPipesAgreeWithGo"
       ]
+    },
+    {
+      "name": "exec-mem-detached-ignores-start-mismatch",
+      "origin": "wf10 STD-EXEC-MEM-DETACHED-HAS-ERGO-ROWS",
+      "file": "std/exec/memdetachednative.ergo",
+      "decl": "memPollDetachedOn",
+      "from": "\t\tif e.Start != start {\n\t\t\treturn (2, 0, 0, true, \"start time mismatch\")\n\t\t}",
+      "to": "\t\tif e.Start == start {\n\t\t\treturn (2, 0, 0, true, \"start time mismatch\")\n\t\t}",
+      "rule": "Polling or waiting on a detached pid with a Start that is not the entry's start answers StatusUnavailable (start time mismatch), as Go's PollDetached does, instead of the entry's own outcome.",
+      "killers": [
+        "std/exec:law:MemDetachedOutcomesAgreeWithGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:MemDetachedOutcomesAgreeWithGo"
+        ]
+      }
     }
   ]
 }
