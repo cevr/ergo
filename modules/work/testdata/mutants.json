@@ -1989,13 +1989,8 @@
       "from": "\tif !exists(t, file) {\n\t\treturn RiftUnread{Registry: file, Why: \"no such file\"}",
       "to": "\tif false {\n\t\treturn RiftUnread{Registry: file, Why: \"no such file\"}",
       "rule": "A registry that is not there is RiftUnread naming it (the adopt-rift-unread case).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:MissingRiftRegistryFailsRiftUnread"
       ]
     },
     {
@@ -3105,13 +3100,8 @@
       "from": "\tif exists(t, mac) { mac } else { own }\n",
       "to": "\tif exists(t, mac) && false { mac } else { own }\n",
       "rule": "Rift's registry is found at its macOS default (RiftRegistryOnAMac).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:RiftRegistryOnAMac"
       ]
     },
     {
@@ -3377,13 +3367,8 @@
       "from": "\t\tif w.Cloner == \"adopted\" && w.State == Active && (",
       "to": "\t\tif w.State == Active && (",
       "rule": "doctor -unguard leaves a workspace new made guarded (memory's AdoptLeavesPushesToTheOwner).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:AdoptLeavesPushesToTheOwner"
       ]
     },
     {
@@ -3393,13 +3378,8 @@
       "from": "\t\t\t\ttry t.vcs.Unguard(w.Path)\n",
       "to": "",
       "rule": "doctor -unguard drops the guard of an adopted workspace (memory's AdoptLeavesPushesToTheOwner).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:AdoptLeavesPushesToTheOwner"
       ]
     },
     {
