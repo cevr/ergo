@@ -332,6 +332,18 @@
       "killers": [
         "examples/chat/cmd/chat:ReplaysAScript"
       ]
+    },
+    {
+      "name": "chat-server-owns-allows-impersonated-shut",
+      "origin": "examples-chat-server-exhaustive-signal-ownership-law",
+      "file": "examples/chat/server/server.ergo",
+      "decl": "owns",
+      "from": "\tcase room.Leave, room.Say, room.Shut:\n\t\tmatch owners.Get(speaker(env.Signal)) {",
+      "to": "\tcase room.Shut:\n\t\ttrue\n\tcase room.Leave, room.Say:\n\t\tmatch owners.Get(speaker(env.Signal)) {",
+      "rule": "owns refuses a Shut naming a member from any other client (law OwnsAllowsJoinAndRefusesImpersonatedSignals).",
+      "killers": [
+        "examples/chat/server:law:OwnsAllowsJoinAndRefusesImpersonatedSignals"
+      ]
     }
   ]
 }
