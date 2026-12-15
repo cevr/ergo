@@ -474,6 +474,8 @@ github.com/cevr/ergo/runtime/v1/net.NetOpenFileFD	net.FDIntoKeepsTheSocketAsGo
 github.com/cevr/ergo/runtime/v1/net.NetHostDup	net.FDIntoKeepsTheSocketAsGo	ergo_net_dup
 github.com/cevr/ergo/runtime/v1/net.NetHostKind	net.FDIntoKeepsTheSocketAsGo	ergo_net_kind
 github.com/cevr/ergo/runtime/v1/net.NetHostOpenFile	net.FDIntoKeepsTheSocketAsGo	ergo_net_open_file
+github.com/cevr/ergo/runtime/v1/net.PipeNet	nettest.PipeNetAgreesWithGo
+github.com/cevr/ergo/runtime/v1/net.NetNewPipe	nettest.PipeNetAgreesWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http.DecodePathAgreesWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPListen	http.ListenAgreesWithGo
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	signal.SignalNumberAgreesWithGo	ergo_signal_number
