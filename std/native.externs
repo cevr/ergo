@@ -264,6 +264,10 @@ github.com/cevr/ergo/runtime/v1/exec.ExecWaitDetached	exec	waitBody
 github.com/cevr/ergo/runtime/v1/exec.ExecReplace	exec	replaceBody
 github.com/cevr/ergo/runtime/v1/exec.ExecConfine	exec	confineBody
 github.com/cevr/ergo/runtime/v1/exec.ExecConfineSink	exec	confineSinkBody
+github.com/cevr/ergo/runtime/v1/exec.MemSessions	exec	memBody
+github.com/cevr/ergo/runtime/v1/exec.ExecNewMemSessions	exec	memNativeNewSessions
+github.com/cevr/ergo/runtime/v1/exec.ExecMemPollDetached	exec	memNativePollDetached
+github.com/cevr/ergo/runtime/v1/exec.ExecMemWaitDetached	exec	memNativeWaitDetached
 github.com/cevr/ergo/runtime/v1/exec.Running	t	running
 github.com/cevr/ergo/runtime/v1/exec.RunningReader	t	running
 github.com/cevr/ergo/runtime/v1/exec.Running.Pid	c	ergo_exec_running_pid	h	int

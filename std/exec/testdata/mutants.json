@@ -180,6 +180,31 @@
       "killers": [
         "std/exec:law:MemPTYProcsAgreeWithGo"
       ]
+    },
+    {
+      "name": "exec-mem-detached-kill-reports-exited-zero",
+      "origin": "wf10 STD-EXEC-MEM-DETACHED-OUTCOMES-HAVE-ERGO-ROWS r1",
+      "file": "std/exec/memdetachednative.ergo",
+      "decl": "memDetachedKill",
+      "from": "\t\t\tmemDetachedComplete(t, pid, start, 137, 9)",
+      "to": "\t\t\tmemDetachedComplete(t, pid, start, 0, 0)",
+      "rule": "Kill ends a live memory process with status 137 and signal 9, as Go's MemSessions.Kill does, so a poll after it reports Exited(137, 9), not Exited(0, 0).",
+      "killers": [
+        "std/exec:law:MemDetachedOutcomesAgreeWithGo",
+        "std/exec:law:MemNativeSessionsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "exec-mem-detached-native-spawn-admits-tocaller",
+      "origin": "wf10 STD-EXEC-MEM-DETACHED-OUTCOMES-HAVE-ERGO-ROWS r1",
+      "file": "std/exec/memnative.ergo",
+      "decl": "spawn",
+      "from": "\tif outKind == 3 || errKind == 3 {",
+      "to": "\tif errKind == 3 {",
+      "rule": "memSessions.Spawn's native body refuses a ToCaller standard output (Failed, no caller to read it) as Go's MemSessions.Spawn does, instead of spawning the process.",
+      "killers": [
+        "std/exec:law:MemNativeSessionsAgreeWithGo"
+      ]
     }
   ]
 }
