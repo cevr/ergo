@@ -88,6 +88,11 @@ var warmEnv = map[string]bool{
 	// The verify runners' own paths: the land runner's box and checkout
 	// names, and the prebuilt CLIs a step runs (internal/selfhostcheck).
 	"ERGO_VERIFY_BOX": false, "ERGO_TEST_CLI": false, "ERGO_TEST_SELF_CLI": false,
+	// The verify runner's trim self test (scripts/verify-runner/self_test_trim.sh):
+	// the directory a runner works under and the size cap at which trim
+	// cleans its Go cache. Both say where a runner keeps and bounds its
+	// files; neither changes what a check answers.
+	"ERGO_VERIFY_HOME": false, "ERGO_VERIFY_GOCACHE_MAX_KB": false,
 	// The Go-free rows runner's own paths (scripts/gofree/rows.sh): the
 	// prefix it installs into, a folder it adds to its PATH and the
 	// checkout it runs in. No check reads them.

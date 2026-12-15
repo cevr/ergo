@@ -68,6 +68,23 @@
       "killers": [
         "examples:tally-board"
       ]
+    },
+    {
+      "name": "tally-board-add-allows-past-max-items",
+      "origin": "EXAMPLES-TALLY-BOARD-EXHAUSTIVE-VERDICTS-AND-CAP-LAW",
+      "file": "examples/tally-board/board/board.ergo",
+      "decl": "Step",
+      "from": "\t\tif s.Items.Len() >= MaxItems {\n\t\t\treturn machines.Ignore\n\t\t}\n\t\tmachines.Enter[Board]{Next: Board{..s, Items: s.Items.Append(s.NextID), NextID: s.NextID + 1}}\n",
+      "to": "\t\tif s.Items.Len() <= MaxItems {\n\t\t\treturn machines.Enter[Board]{Next: Board{..s, Items: s.Items.Append(s.NextID), NextID: s.NextID + 1}}\n\t\t}\n\t\tmachines.Ignore\n",
+      "rule": "Adding items refuses once MaxItems items are on the board, so the capacity guard uses < MaxItems, not <= MaxItems (law AddItemCapsAtMaxItemsAndAllocatesUniqueIDs).",
+      "anchor": {
+        "tests": [
+          "examples:tally-board"
+        ]
+      },
+      "killers": [
+        "examples:tally-board"
+      ]
     }
   ]
 }

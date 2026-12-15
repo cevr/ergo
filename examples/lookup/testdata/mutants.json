@@ -1,0 +1,17 @@
+{
+  "about": "lookup's application mutants in hosts; each is killed by the hosts package law on Lookup and Address.",
+  "mutants": [
+    {
+      "name": "lookup-hosts-address-swaps-unknown-and-timed-out",
+      "origin": "wf10 EXAMPLES-LOOKUP-HOSTS-VIRTUAL-CLOCK-DEADLINE-LAW",
+      "file": "examples/lookup/hosts/hosts.ergo",
+      "decl": "Address",
+      "from": "\t\tAnswer{Name: name, Addr: \"unknown\"}",
+      "to": "\t\tAnswer{Name: name, Addr: \"timed-out\"}",
+      "rule": "Address maps a NotFound lookup to the address \"unknown\", not \"timed-out\".",
+      "killers": [
+        "examples/lookup/hosts:law:AddressMapsResolvedNotFoundAndExpiredOnVirtualClock"
+      ]
+    }
+  ]
+}

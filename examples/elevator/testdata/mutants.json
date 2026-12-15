@@ -1,0 +1,16 @@
+{
+  "about": "elevator's application mutants; each is judged by the example's laws and cases (scripts/examples), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "elevator-describe-says-up-when-moving-down",
+      "origin": "wf10 W1215S",
+      "file": "examples/elevator/car/run.ergo",
+      "from": "\t\t\"moving \" + (if m.Up { \"up\" } else { \"down\" }) + \" at \\(m.At) \" + calls",
+      "to": "\t\t\"moving \" + (if m.Up { \"down\" } else { \"up\" }) + \" at \\(m.At) \" + calls",
+      "rule": "Describe of a moving car names the direction it moves (law DescribeOfAMovingCarNamesItsDirection).",
+      "killers": [
+        "examples/elevator/car:law:DescribeOfAMovingCarNamesItsDirection"
+      ]
+    }
+  ]
+}

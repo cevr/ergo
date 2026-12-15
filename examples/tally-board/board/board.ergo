@@ -111,6 +111,42 @@ func Step(s Board, sig Signal) machines.Decision[Board, string] {
 	}
 }
 
+// AddItemCapsAtMaxItemsAndAllocatesUniqueIDs: AddItem fills the board to
+// MaxItems and ignores further adds; deleting an item and adding again
+// allocates a strictly greater NextID, never the deleted ID.
+law AddItemCapsAtMaxItemsAndAllocatesUniqueIDs(extra uint8) {
+	let mut s = Initial()
+	for _ in 0..MaxItems-1 {
+		let before = s.NextID
+		s = machines.Next(s, Step(s, AddItem))
+		if s.Items.Len() > MaxItems || s.NextID != before+1 || !slices.Contains(s.Items, before) {
+			return false
+		}
+	}
+	if s.Items.Len() != MaxItems {
+		return false
+	}
+	let freed = s.Items[0]
+	s = machines.Next(s, Step(s, OpenItem{ID: freed}))
+	let afterDelete = machines.Next(s, Step(s, DeleteSelected))
+	if afterDelete.Items.Len() != MaxItems-1 || slices.Contains(afterDelete.Items, freed) {
+		return false
+	}
+	let before = afterDelete.NextID
+	s = machines.Next(afterDelete, Step(afterDelete, AddItem))
+	if s.Items.Len() != MaxItems || s.NextID != before+1 || !slices.Contains(s.Items, before) || slices.Contains(s.Items, freed) {
+		return false
+	}
+	for _ in 0..int(extra%4)+1 {
+		let held = s.NextID
+		s = machines.Next(s, Step(s, AddItem))
+		if s.Items.Len() != MaxItems || s.NextID != held {
+			return false
+		}
+	}
+	true
+}
+
 func syncDelay() duration { 100ms }
 
 func resetButtonLabel() string { "Reset" }
@@ -236,7 +272,7 @@ law Explored() {
 		})
 		match outcome {
 		case gen.Held:
-		case _:
+		case gen.Refuted, gen.GaveUp:
 			allClean = false
 		}
 	}
@@ -275,13 +311,13 @@ law ReferenceModelBoundsReach() {
 	let safeOK = match safe {
 	case explore.Proved:
 		true
-	case _:
+	case explore.NotProved, explore.Refuted, explore.Witness, explore.Absent:
 		false
 	}
 	let reachOK = match reach {
 	case explore.Witness as w:
 		w.Run.Signals.Len() == 2
-	case _:
+	case explore.Proved, explore.NotProved, explore.Refuted, explore.Absent:
 		false
 	}
 	safeOK && reachOK

@@ -25,20 +25,22 @@ law EditClearsThatFieldsError(f Form, k int, n int, generated string) {
 			next == Form{..f, Name: NameField(text)}
 		case EmailEdited:
 			next == Form{..f, Email: EmailField(text)}
-		case _:
+		case NoteEdited:
 			next == Form{..f, Note: text}
+		case Submitted, Checked, Joined, JoinFailed:
+			false
 		}
 	}
 }
 
 // edit is the edit of kind k (name, email or note) with text.
 func edit(k int, text string) Signal {
-	match ((k % 3) + 3) % 3 {
-	case 0:
+	let r = ((k % 3) + 3) % 3
+	if r == 0 {
 		NameEdited{Text: text}
-	case 1:
+	} else if r == 1 {
 		EmailEdited{Text: text}
-	case _:
+	} else {
 		NoteEdited{Text: text}
 	}
 }
@@ -65,8 +67,10 @@ law StaleCheckIsDropped(f Form, k int, text string, taken bool) {
 		match edit(k, text) {
 		case EmailEdited:
 			d == machines.Enter[Form]{Next: machines.Next(f, d)}
-		case _:
+		case NameEdited, NoteEdited:
 			d == machines.Stay[Form]{Next: machines.Next(f, d)}
+		case Submitted, Checked, Joined, JoinFailed:
+			false
 		}
 	}
 	let stray = match f.Email.Verdict {
@@ -115,7 +119,7 @@ func Step(f Form, s Signal) machines.Decision[Form, core.Never] {
 		case Checking[Email] as k:
 			let v Verdict[Email, EmailWhy] = if c.Taken { Invalid[EmailWhy]{Why: Taken} } else { Valid[Email]{Value: k.Value} }
 			machines.Enter[Form]{Next: Form{..f, Email: Field[Email, EmailWhy]{Text: f.Email.Text, Verdict: v}}}
-		case _:
+		case Unchecked, Valid[Email], Invalid[EmailWhy]:
 			machines.Ignore
 		}
 	case (_, Submitted):
@@ -131,6 +135,27 @@ func Step(f Form, s Signal) machines.Decision[Form, core.Never] {
 	case (_, Joined), (_, JoinFailed):
 		machines.Ignore
 	}
+}
+
+// StaleCheckedSignalIsIgnoredWhenNotChecking: a check's answer settles a
+// Checking email (invalid taken, else valid) and is ignored for a field
+// with no check under way: an empty, invalid or already-settled verdict
+// never takes a late answer.
+law StaleCheckedSignalIsIgnoredWhenNotChecking(name string, taken bool) {
+	let base = Form{..Initial(), Name: NameField(name)}
+	let checking = Form{..base, Email: EmailField("ada@ergo.dev")}
+	let answer = Step(checking, Checked{Taken: taken})
+	let checked = match checking.Email.Verdict {
+	case Checking[Email] as k:
+		let v Verdict[Email, EmailWhy] = if taken { Invalid[EmailWhy]{Why: Taken} } else { Valid[Email]{Value: k.Value} }
+		Form{..checking, Email: Field[Email, EmailWhy]{Text: checking.Email.Text, Verdict: v}}
+	case Unchecked, Valid[Email], Invalid[EmailWhy]:
+		checking
+	}
+	let enters = answer == machines.Enter[Form]{Next: checked}
+	let invalid = Form{..base, Email: EmailField("nope")}
+	let ignored = Step(base, Checked{Taken: taken}) == machines.Ignore && Step(invalid, Checked{Taken: taken}) == machines.Ignore && Step(checked, Checked{Taken: taken}) == machines.Ignore
+	enters && ignored
 }
 
 // SubmitOnlyWhenAllValid: a submit starts only from a form that is not

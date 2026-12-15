@@ -130,7 +130,7 @@ func ints(xs []int) string {
 	}
 	let mut out = ""
 	with context { Scheduler: clock, seen: log } {
-		let a = actor.StartMachine(%[1]s{}, 8, func(o int) {})
+		let a = actor.StartMachine(%[1]s, 8, func(o int) {})
 		let shows = testing.Play(actor.NewStage(a, clock), steps) catch {
 		case testing.Refused:
 			return "refused"

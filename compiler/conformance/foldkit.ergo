@@ -274,9 +274,9 @@ func confHasField(value ConfValue, key string) bool {
 	}
 }
 
-// confField is Python's dict.get(key) on a decoded object: None when the
+// foldkitField is Python's dict.get(key) on a decoded object: None when the
 // key is absent or value is not an object.
-func confField(value ConfValue, key string) ConfValue {
+func foldkitField(value ConfValue, key string) ConfValue {
 	match value {
 	case ConfObject as object:
 		for field in object.Fields {
@@ -344,7 +344,7 @@ func confSubscript(value ConfValue, key string) ConfValue fails ConfError {
 func confGet(value ConfValue, key string) ConfValue fails ConfError {
 	match value {
 	case ConfObject:
-		confField(value, key)
+		foldkitField(value, key)
 	case _:
 		return ConfError{"'" + PyType(value) + "' object has no attribute 'get'"}
 	}
@@ -461,7 +461,7 @@ func foldkitSourceVersions(snapshot string) bool fails ConfError needs fs.Files 
 	}
 	let mut devDependencies ConfValue = ConfObject{[]ConfField{}}
 	if confHasField(rootDocument, "devDependencies") {
-		devDependencies = confField(rootDocument, "devDependencies")
+		devDependencies = foldkitField(rootDocument, "devDependencies")
 	}
 	let effect = confGet(devDependencies, "effect") catch {
 	case ConfError as problem:
@@ -511,17 +511,17 @@ func ValidateFoldkitSnapshot(snapshotDir string) ConfValue fails ConfError needs
 	if !confIsObject(decoded) {
 		return ConfError{"invalid Foldkit snapshot manifest: root must be an object"}
 	}
-	if !confIsPyInt(confField(decoded, "schemaVersion"), 1) || !confStringIs(confField(decoded, "status"), "source-reference-only-not-executed") {
+	if !confIsPyInt(foldkitField(decoded, "schemaVersion"), 1) || !confStringIs(foldkitField(decoded, "status"), "source-reference-only-not-executed") {
 		return ConfError{"unsupported Foldkit snapshot schema or status"}
 	}
-	let source = confField(decoded, "source")
-	if !confIsObject(source) || !confStringIs(confField(source, "commit"), foldkitCommit) || !confStringIs(confField(source, "tree"), foldkitTree) {
+	let source = foldkitField(decoded, "source")
+	if !confIsObject(source) || !confStringIs(foldkitField(source, "commit"), foldkitCommit) || !confStringIs(foldkitField(source, "tree"), foldkitTree) {
 		return ConfError{"Foldkit snapshot does not identify the pinned commit and tree"}
 	}
-	if !confStringIs(confField(source, "repository"), foldkitRepository) || !confStringIs(confField(source, "url"), foldkitSourceURL) {
+	if !confStringIs(foldkitField(source, "repository"), foldkitRepository) || !confStringIs(foldkitField(source, "url"), foldkitSourceURL) {
 		return ConfError{"Foldkit snapshot repository provenance mismatch"}
 	}
-	let filesValue = confField(decoded, "files")
+	let filesValue = foldkitField(decoded, "files")
 	let fileItems = match filesValue {
 	case ConfList as list:
 		list.Items
@@ -535,7 +535,7 @@ func ValidateFoldkitSnapshot(snapshotDir string) ConfValue fails ConfError needs
 		if !confIsObject(item) {
 			return ConfError{"Foldkit snapshot file entry must be an object"}
 		}
-		let (relative, isText) = confAsString(confField(item, "path"))
+		let (relative, isText) = confAsString(foldkitField(item, "path"))
 		if !isText {
 			return ConfError{"Foldkit snapshot file path must be a string"}
 		}
@@ -551,7 +551,7 @@ func ValidateFoldkitSnapshot(snapshotDir string) ConfValue fails ConfError needs
 		case _:
 			return ConfError{"missing snapshot file: " + relative}
 		}
-		let (modeText, modeIsText) = confAsString(confField(item, "mode"))
+		let (modeText, modeIsText) = confAsString(foldkitField(item, "mode"))
 		let mut body = ""
 		if modeIsText && modeText == "120000" {
 			body = fs.Files.ReadFile(candidate) catch {
@@ -576,14 +576,14 @@ func ValidateFoldkitSnapshot(snapshotDir string) ConfValue fails ConfError needs
 				return ConfError{"snapshot executable mode mismatch: " + relative}
 			}
 		} else {
-			let modeShown = if modeIsText { modeText } else { PyRepr(confField(item, "mode")) }
+			let modeShown = if modeIsText { modeText } else { PyRepr(foldkitField(item, "mode")) }
 			return ConfError{"unsupported mode in snapshot manifest: " + modeShown}
 		}
-		let (shaText, shaIsText) = confAsString(confField(item, "sha256"))
-		if !confIsPyInt(confField(item, "bytes"), body.Len()) || !shaIsText || shaText != foldkitSHA256Hex(body) {
+		let (shaText, shaIsText) = confAsString(foldkitField(item, "sha256"))
+		if !confIsPyInt(foldkitField(item, "bytes"), body.Len()) || !shaIsText || shaText != foldkitSHA256Hex(body) {
 			return ConfError{"snapshot bytes or SHA-256 mismatch: " + relative}
 		}
-		if !confStringIs(confField(item, "gitBlob"), GitBlobOID(body)) {
+		if !confStringIs(foldkitField(item, "gitBlob"), GitBlobOID(body)) {
 			return ConfError{"snapshot Git blob identity mismatch: " + relative}
 		}
 		verifiedPaths = verifiedPaths.Append(relative)
@@ -633,10 +633,10 @@ func ValidateFoldkitSnapshot(snapshotDir string) ConfValue fails ConfError needs
 	}
 	let identity = confObj([]ConfField{
 		ConfField{Key: "files", Value: fileIdentity},
-		ConfField{Key: "schemaVersion", Value: confField(decoded, "schemaVersion")},
+		ConfField{Key: "schemaVersion", Value: foldkitField(decoded, "schemaVersion")},
 		ConfField{Key: "selection", Value: selection},
 		ConfField{Key: "source", Value: source},
-		ConfField{Key: "status", Value: confField(decoded, "status")},
+		ConfField{Key: "status", Value: foldkitField(decoded, "status")},
 	})
 	let sortedIDs = slices.Sort(slices.Clone(foldkitExampleIDs))
 	let idValues = foldkitConfStrings(sortedIDs)
@@ -654,13 +654,13 @@ func ValidateFoldkitSnapshot(snapshotDir string) ConfValue fails ConfError needs
 		ConfField{Key: "fileIdentitySha256", Value: ConfString{CanonicalSHA256(fileIdentity)}},
 		ConfField{Key: "rootSha256", Value: ConfString{CanonicalSHA256(identity)}},
 	})
-	if !PyEqual(confField(decoded, "integrity"), expectedIntegrity) {
+	if !PyEqual(foldkitField(decoded, "integrity"), expectedIntegrity) {
 		return ConfError{"Foldkit snapshot integrity metadata mismatch"}
 	}
-	if !confStringIs(confField(expectedIntegrity, "exampleInventorySha256"), foldkitExpectedExampleInventorySHA256) {
+	if !confStringIs(foldkitField(expectedIntegrity, "exampleInventorySha256"), foldkitExpectedExampleInventorySHA256) {
 		return ConfError{"Foldkit example inventory digest differs from the pinned inventory"}
 	}
-	if !confStringIs(confField(expectedIntegrity, "rootSha256"), foldkitExpectedRootSHA256) {
+	if !confStringIs(foldkitField(expectedIntegrity, "rootSha256"), foldkitExpectedRootSHA256) {
 		return ConfError{"Foldkit file identity differs from the independently pinned snapshot"}
 	}
 	match exampleDirectories {

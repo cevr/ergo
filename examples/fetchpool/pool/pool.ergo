@@ -62,6 +62,70 @@ func Run(ids []int, workers int, limiter domain.Limiter) []domain.State fails qu
 	slices.SortFunc(out, func(a domain.State, b domain.State) int { domain.Number(a) - domain.Number(b) })
 }
 
+// RunSortsMixedOnlineAndOfflineReportsByID: Run returns one report per input
+// ID, ascending by domain.Number, when offline odd IDs and online even IDs
+// are fetched by any number of workers.
+law RunSortsMixedOnlineAndOfflineReportsByID(rawIDs []int, workers uint8) {
+	let mut ids = []int{9, 2, 5, 1}
+	for k in rawIDs {
+		if ids.Len() >= 8 {
+			break
+		}
+		let off = ((k % 20) + 20) % 20
+		let n = ids.Len()
+		ids = ids.Append(100 + n*20 + off)
+	}
+	let fetcher = poolLawFetcher{closed: sync.NewRef[int](0)}
+	let limiter domain.Limiter = poolLawLimit{left: sync.NewRef[int](ids.Len())}
+	let out = with context { domain.Fetcher: fetcher } {
+		Run(ids, int(workers%4)+1, limiter) catch {
+		case queue.Closed, tasks.Closed:
+			return false
+		}
+	}
+	if out.Len() != ids.Len() {
+		return false
+	}
+	for i, report in out {
+		if i+1 < out.Len() && domain.Number(report) > domain.Number(out[i+1]) {
+			return false
+		}
+		let id = domain.Number(report)
+		if id%2 != 0 {
+			match report {
+			case domain.Failed as failed:
+				if failed.ID != id || failed.Reason != "offline" {
+					return false
+				}
+			case domain.Queued, domain.Fetching, domain.Done:
+				return false
+			}
+		}
+	}
+	true
+}
+
+type poolLawFetcher { closed sync.Ref[int] } implements domain.Fetcher
+
+func Open(f poolLawFetcher, id int) domain.Conn fails domain.Offline {
+	if id%2 != 0 {
+		return domain.Offline{ID: id}
+	}
+	retryConn{id: id, closed: f.closed}
+}
+
+type poolLawLimit { left sync.Ref[int] } implements domain.Limiter, core.Closer
+
+func Admit(l poolLawLimit) bool {
+	sync.Modify(l.left, func(n int) (bool, int) {
+		if n > 0 { (true, n - 1) } else { (false, n) }
+	})
+}
+
+func Remaining(l poolLawLimit) int { l.left.Get() }
+
+func Close(l poolLawLimit) {}
+
 // OpenWithRetry opens download id, retrying transient Offline failures up to
 // attempts times and returning the last observed Offline failure when every
 // attempt fails.
@@ -167,7 +231,7 @@ law OpenWithRetryReturnsLastErrorUnderFaulty(seed int) {
 	match outcome {
 	case gen.Held:
 		true
-	case _:
+	case gen.Refuted, gen.GaveUp:
 		false
 	}
 }

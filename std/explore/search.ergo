@@ -15,7 +15,7 @@
 // visited states.
 
 import bits
-import go math
+import math
 import codec
 import dense
 import gen

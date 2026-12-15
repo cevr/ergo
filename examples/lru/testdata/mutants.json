@@ -180,6 +180,17 @@
       "killers": [
         "examples/lru/cmd/lru:ParseReadsEachCommand"
       ]
+    },
+    {
+      "name": "lru-memory-parse-accepts-a-three-field-row",
+      "origin": "wf10 W1215S",
+      "file": "examples/lru/memory/table.ergo",
+      "from": "\t\tif fields.Len() != 2 {",
+      "to": "\t\tif fields.Len() < 2 {",
+      "rule": "Parse refuses a row that is not exactly NAME PORT with BadRow (law ParseRefusesARowThatIsNotNameAndPort).",
+      "killers": [
+        "examples/lru/memory:law:ParseRefusesARowThatIsNotNameAndPort"
+      ]
     }
   ]
 }

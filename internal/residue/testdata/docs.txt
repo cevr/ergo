@@ -129,6 +129,7 @@ docs/specs/atlas/kernel/owner-ask.md	-	owner verbatim requirements behind the at
 docs/specs/atlas/kernel/spec.md	-	atlas persistent wake-driven code-cell kernel and DELIVERS handle registry specification
 docs/specs/atlas/kernel/units.md	-	historical kernel-wake units folded into atlas kernel-iface and kernel-wake
 docs/specs/atlas/machines.md	-	checked Ergo state machines, invariants, witnesses, and mutant coverage for atlas
+docs/specs/atlas/mods-handoff/*.md	-	what the OpenCode fork and mods work built, measured and got wrong, per area, with a For Atlas note naming the atlas document each bears on
 docs/specs/atlas/prior-art.md	-	atlas prior-art synthesis covering T3 Code, OpenCode, fx, Pi, Tardigrade, Prime Agent, and gent
 docs/specs/atlas/questions.md	-	atlas closed decisions (N1 = atlas), K1 KERNEL-ENGINE-PROBE rules, and working defaults
 docs/specs/atlas/rex-osc.md	-	atlas on Rex's Program Status (OSC 7501) and Program Resume (OSC 7577): the pages' grammar, what atlas writes, where the relayed summary differs

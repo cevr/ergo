@@ -76,6 +76,20 @@ func CheckPackages(dirs []string, platform gobind.Platform) ([]Analysis, error) 
 // CheckPackagesFS is CheckPackages reading through fsys (a warm request's
 // Recorder, which lists every input the load read).
 func CheckPackagesFS(fsys FS, dirs []string, platform gobind.Platform) ([]Analysis, error) {
+	return checkPackagesFS(fsys, dirs, platform, false)
+}
+
+// checkPackagesFS is CheckPackagesFS; with keep, a package's checker
+// diagnostics do not refuse the load: each analysis whose program reaches
+// a package with diagnostics holds them, and no checked package, as a
+// load of its folder alone gives (checkAll: a package that imports one
+// with diagnostics is not checked). CheckTree keeps them: a load of each
+// package alone, its fallback, checked every package below a broken one
+// again in each program and held every program's loader, and on the
+// compiler tree with one S103 (2026-12-15) grew past 24 GB until the
+// kernel's OOM killer ended the test and systemd stopped its scope with
+// SIGTERM (exit 143, no output, on two hosts).
+func checkPackagesFS(fsys FS, dirs []string, platform gobind.Platform, keep bool) ([]Analysis, error) {
 	if len(dirs) == 0 {
 		return nil, fmt.Errorf("sketchfront: no package to check")
 	}
@@ -136,6 +150,9 @@ func CheckPackagesFS(fsys FS, dirs []string, platform gobind.Platform) ([]Analys
 			imported[l.pkgs[imp.path]] = true
 		}
 	}
+	if keep {
+		l.sharedDiags = map[*loadedPackage][]report.Diagnostic{}
+	}
 	for _, p := range l.order {
 		if imported[p] && !l.checkShared(p, p.path) {
 			return nil, ErrNotShared
@@ -168,9 +185,20 @@ func CheckPackagesFS(fsys FS, dirs []string, platform gobind.Platform) ([]Analys
 			prog.goModule = l.goModule
 		}
 		out[i] = Analysis{program: prog, pkg: root.pkg}
+		for _, q := range imports {
+			out[i].Diagnostics = append(out[i].Diagnostics, l.sharedDiags[q]...)
+		}
+		out[i].Diagnostics = append(out[i].Diagnostics, l.sharedDiags[root]...)
+		if root.broken {
+			out[i].pkg = nil
+		}
 	}
 	if len(l.bindings) > 0 {
 		return nil, ErrNotShared
+	}
+	if len(l.sharedDiags) > 0 {
+		// A load of each package alone judges nothing either.
+		return out, nil
 	}
 	if l.coversModule(dirs) {
 		// Only a load of the whole module judges (check.ReportUnfed); a
@@ -223,8 +251,41 @@ func (l *loader) reportUnfed(selected []*loadedPackage, out []Analysis) {
 }
 
 // checkShared checks the package p as path, as checkAll checks it, and
-// reports whether it has no diagnostic.
+// reports whether the load stays shared: p has no diagnostic, or the load
+// keeps them (sharedDiags is not nil; a package that imports one with
+// diagnostics is then not checked, as checkPackage skips it).
 func (l *loader) checkShared(p *loadedPackage, path string) bool {
+	for _, imp := range p.imports {
+		if q := l.pkgs[l.resolvedImportPath(p, imp.path)]; q != nil && q.broken {
+			p.broken = true
+		}
+	}
+	if p.broken {
+		return true
+	}
+	ds := l.checkSharedPackage(p, path)
+	if len(ds) == 0 {
+		return true
+	}
+	if l.sharedDiags == nil {
+		return false
+	}
+	p.broken = true
+	for _, d := range ds {
+		l.sharedDiags[p] = append(l.sharedDiags[p], report.Diagnostic{
+			Code:    d.Code,
+			File:    p.files[d.File].rel,
+			Message: d.Message,
+			Span:    report.Span{Offset: d.Offset, Length: d.Length, Line: d.Line, Column: d.Column},
+			Fix:     reportFix(d.Fix),
+		})
+	}
+	return true
+}
+
+// checkSharedPackage checks the package p as path and returns its
+// diagnostics.
+func (l *loader) checkSharedPackage(p *loadedPackage, path string) []check.Diagnostic {
 	files := make([]*syntax.File, len(p.files))
 	for k, f := range p.files {
 		files[k] = f.syntax
@@ -232,7 +293,7 @@ func (l *loader) checkShared(p *loadedPackage, path string) bool {
 	pkg, ds := check.CheckTestOptions(path, files, l, l.testOf(p), l.opts)
 	work.checks.Add(1)
 	p.pkg = pkg
-	return len(ds) == 0
+	return ds
 }
 
 // closure is what visit gives a load of root alone: the local packages
