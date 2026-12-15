@@ -24,6 +24,30 @@
       "killers": [
         "compiler/wayfinder:law:WayfinderCanonicalJsonLaw"
       ]
+    },
+    {
+      "name": "wayfinder-snapshot-extra-key-accepted",
+      "origin": "W1214D WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO-P2",
+      "file": "compiler/wayfinder/snapshot.ergo",
+      "decl": "SchemaErrors",
+      "from": "\tif topKeysBad {",
+      "to": "\tif false && topKeysBad {",
+      "rule": "a snapshot whose top-level keys are not exactly the schema keys is rejected, extra keys included.",
+      "killers": [
+        "compiler/wayfinder:law:WayfinderSnapshotSchemaLaw"
+      ]
+    },
+    {
+      "name": "wayfinder-snapshot-bad-sha-accepted",
+      "origin": "W1214D WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO-P2",
+      "file": "compiler/wayfinder/snapshot.ergo",
+      "decl": "SchemaErrors",
+      "from": "\t\tif shaBad {",
+      "to": "\t\tif false && shaBad {",
+      "rule": "a bodySha256 that is not a lowercase 64-hex digest is flagged.",
+      "killers": [
+        "compiler/wayfinder:law:WayfinderSnapshotSchemaLaw"
+      ]
     }
   ]
 }
