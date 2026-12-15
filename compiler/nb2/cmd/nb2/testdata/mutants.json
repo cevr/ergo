@@ -271,6 +271,18 @@
       "killers": [
         "compiler/nb2/cmd/nb2:law:CountPkgUniqueSharedPbMatchesFresh"
       ]
+    },
+    {
+      "name": "corpus-shard-swallows-a-checker-refusal",
+      "origin": "wf10 NB2-CORPUS-SHARD-FAILS-WHEN-THE-CHECKER-REFUSES-A-PROGRAM r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "corpus",
+      "from": "\t\ttry write(dir+\"/manifest-\\(at).txt\", manifest.String())\n",
+      "to": "\t\ttry write(dir+\"/manifest-\\(at).txt\", manifest.String())\n\t\treturn\n",
+      "rule": "nb2 corpus -shard I/K reports each program the checker refuses and fails after writing manifest-I.txt, as the unsharded command does; it never exits 0 with the program dropped from its manifest.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:CorpusShardFailsOnACheckerRefusal"
+      ]
     }
   ]
 }
