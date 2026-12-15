@@ -1914,13 +1914,8 @@
       "from": "Path: c.Path, Parent: parent, Branch:",
       "to": "Path: c.Path, Parent: t.base, Branch:",
       "rule": "A Rift copy made on a copy is adopted with that copy's folder as its parent (memory's AdoptRiftKeepsTheTree).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:AdoptRiftKeepsTheTree"
       ]
     },
     {
@@ -1941,13 +1936,8 @@
       "from": "\tif strings.TrimSpace(marker) != c.Id {",
       "to": "\tif strings.TrimSpace(marker) != c.Id && false {",
       "rule": "A copy whose .rift marker names another id is left (memory's AdoptRiftKeepsTheTree).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:AdoptRiftKeepsTheTree"
       ]
     },
     {
@@ -1957,13 +1947,8 @@
       "from": "\tif parent != t.base && livePath(all, parent) == option.None {",
       "to": "\tif false {",
       "rule": "A copy whose parent was left is left too: no record outlives its parent (memory's AdoptRiftKeepsTheTree).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:AdoptRiftKeepsTheTree"
       ]
     },
     {
@@ -1973,13 +1958,8 @@
       "from": "\t\tif r.Path == base && r.Parent == \"\" {",
       "to": "\t\tif r.Parent == \"\" {",
       "rule": "Only the copies of this base's Rift root are its (memory's AdoptRiftKeepsTheTree: doctor -rift lists another root's copy).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:AdoptRiftKeepsTheTree"
       ]
     },
     {
@@ -3361,13 +3341,8 @@
       "from": "\t\tlet w = Workspace{Name: name, Id: idOf(t, name, c.Path),",
       "to": "\t\ttry guarded(t, c.Path)\n\t\tlet w = Workspace{Name: name, Id: idOf(t, name, c.Path),",
       "rule": "adopt-rift writes no file into a copy (memory's AdoptRiftKeepsTheTree).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:AdoptRiftKeepsTheTree"
       ]
     },
     {
