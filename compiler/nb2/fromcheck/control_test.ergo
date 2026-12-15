@@ -323,3 +323,34 @@ law AssertLitTextFormatsUnionsAndNestedSlices(a bool, b bool, tag int) {
 	}
 	true
 }
+
+// assertTupleLitSrc is the law's program: a test whose failing assert
+// compares two tuple operands, each a name so the harness writes its
+// literal.
+let assertTupleLitSrc = "func Main(argc int) int {\n\targc\n}\n\ntest TupleFails {\n\tlet a = (1, true)\n\tlet b = (2, false)\n\tassert a == b\n}\n"
+
+// AssertFailureFormatsTupleOperand: 2026-12-15, an assert whose operands
+// are tuples was refused ("an operand of tuple, whose literal nb2 does
+// not write yet") in compiler/nb2/emit's
+// FallibleClosureAdaptsInfallibleAndMultiSite,
+// CellProvidersShareTheirWrites and TransformLimitBelowOneIsGosDefect.
+// The Go route's litExpr writes a tuple as its elements' literals in
+// field order inside parentheses, so nb2 writes "(1, true)". Mutant
+// fromcheck-assert-tuple-omits-comma drops the separator.
+law AssertFailureFormatsTupleOperand(a int, b string) {
+	let (mp, err) = assertLitLower(assertTupleLitSrc, "TupleFails")
+	if err != "" {
+		return false
+	}
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let msg = asLitMsg(prog)
+	if !strings.Contains(msg, "left (1, true), right (2, false)") {
+		return false
+	}
+	true
+}
