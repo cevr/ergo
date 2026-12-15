@@ -1,7 +1,7 @@
 import actor
 import arena
 import core
-import input
+import inputmods input
 import machines
 import option
 import time
@@ -74,7 +74,7 @@ type Pen {}
 let MousePointer = Pointer{Id: 0, Kind: Mouse}
 
 // Mods are the modifier keys held with a key.
-type Mods = input.Mods
+type Mods = inputmods.Mods
 
 // KeyPress is a key pressed: its name ("a", "Enter", "ArrowUp", as the
 // web's KeyboardEvent.key names it) and the modifiers held.
