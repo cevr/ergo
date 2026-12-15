@@ -1146,13 +1146,8 @@
       "from": "\t\t\tif status != 0 {\n",
       "to": "\t\t\tif false {\n",
       "rule": "The reference Hooks fails \"exit N\" as sh does: Hooks.ExitIsAFailure.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MemoryHooksLockAndUnmodelledFakesLaws"
       ]
     },
     {
@@ -1402,13 +1397,8 @@
       "from": "\t\tif t.Get(key) != option.None {\n\t\t\treturn (false, t)\n",
       "to": "\t\tif false {\n\t\t\treturn (false, t)\n",
       "rule": "A held key is not held again by another holder: Lock.HoldExcludes on memory.Lock.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MemoryHooksLockAndUnmodelledFakesLaws"
       ]
     },
     {
@@ -3217,13 +3207,8 @@
       "from": "\tif install == \"\" || shellScript(c) != install {\n\t\treturn exec.NotFound{Name: c.Name}\n",
       "to": "\tif install == \"\" || shellScript(c) != install {\n\t\treturn exec.Result{Status: 0, Stdout: \"\", Stderr: \"\"}\n",
       "rule": "A memory fake that does not model a script stating its own status answers exec.NotFound, never status 0: exec.Runner.ShellRunsAsWritten for Runner, Serving and PackageManager.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MemoryHooksLockAndUnmodelledFakesLaws"
       ]
     },
     {
@@ -3989,13 +3974,8 @@
       "from": "\texec.NotFound{Name: c.Name}\n}\n\nfunc Start(d Driver",
       "to": "\texec.Result{Status: 0, Stdout: \"\", Stderr: \"\"}\n}\n\nfunc Start(d Driver",
       "rule": "The memory Driver returns NotFound for a command it does not model (memory's exec.Runner.ShellRunsAsWritten and EnvIsExact).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MemoryHooksLockAndUnmodelledFakesLaws"
       ]
     },
     {
