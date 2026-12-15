@@ -1186,6 +1186,16 @@
       "to": "",
       "rule": "ergo code routes to RunCode: `ergo code` with no command prints the code command usage and exits 2, instead of reporting the backend cutover.",
       "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "cmd-ergo-inspect-facts-still-a-stub",
+      "origin": "wf10 SELFHOST-INSPECT-FACTS-COPIES-FORMS-REWRITES",
+      "file": "compiler/cmd/ergo/inspect_cmd.ergo",
+      "decl": "RunInspect",
+      "from": "first == \"deps\" || first == \"facts\" {",
+      "to": "first == \"deps\" {",
+      "rule": "ergo inspect facts answers from the Ergo front end: each entry fact line as stage 0 prints it, then the line naming what this route does not answer, instead of the backend-cutover refusal.",
+      "killers": ["compiler/cmd/ergo:InspectPrintsFactsCopiesFormsAndRewrites"]
     }
   ]
 }
