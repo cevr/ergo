@@ -1,0 +1,16 @@
+{
+  "about": "router-model's application mutants across route (server machine, route table) and cmd/router-model.",
+  "mutants": [
+    {
+      "name": "router-model-inflight-of-draining-is-zero",
+      "origin": "wf10 W1215S",
+      "file": "examples/router-model/route/server.ergo",
+      "from": "\tcase Draining as d:\n\t\td.InFlight\n",
+      "to": "\tcase Draining:\n\t\t0\n",
+      "rule": "InFlight of a draining server is the open requests it still holds, not zero (law InFlightIsTheOpenCountOfEveryLiveStateAndZeroWhenStopped).",
+      "killers": [
+        "examples/router-model/route:law:InFlightIsTheOpenCountOfEveryLiveStateAndZeroWhenStopped"
+      ]
+    }
+  ]
+}
