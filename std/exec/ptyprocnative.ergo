@@ -1,0 +1,223 @@
+// The native PTY process wrappers: the bodies of ExecStartWithPTY and
+// ExecSpawnWithPTY over a request built by hostRequest and failures mapped
+// by commandFailed. A PTY command attaches the child to the PTY's slave, so
+// buffered standard input is refused as Go's exec_pty_unix.go and
+// exec_pty_mem.go refuse it; a closed PTY (a negative master fd) is refused
+// as Go's MemSessions does. The law below holds both wrappers equal to Go's
+// NewMemorySessions and commandFailed rules.
+
+// ptyprocnativeCheck refuses the input both PTY command bodies refuse before
+// a request reaches the launch primitive: the empty name (NotFound), a
+// buffered standard input (a PTY command writes to the PTY directly), and a
+// closed PTY (ptyFD < 0).
+func ptyprocnativeCheck(name string, stdin string, ptyFD int) fails NotFound | Failed {
+	if name == "" {
+		fail NotFound{Name: name}
+	}
+	if stdin != "" {
+		fail Failed{Name: name, Reason: "PTY command cannot specify buffered Stdin; write to PTY directly"}
+	}
+	if ptyFD < 0 {
+		fail Failed{Name: name, Reason: "PTY is closed"}
+	}
+}
+
+// startWithPTYVia is the native body of ExecStartWithPTY over launch: it
+// checks the command and the PTY's master fd (p.Fd(), negative when
+// closed), validates the request through hostRequest, starts the child
+// through launch, and maps launch's failure kind and errno through
+// commandFailed as Go's start does.
+func startWithPTYVia(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, ptyFD int, launch func(duration, string) (Running, int, int)) Running fails NotFound | Denied | Failed {
+	try ptyprocnativeCheck(name, stdin, ptyFD)
+	let req = try hostRequest(name, args, env, dir, "")
+	let (r, kind, e) = launch(grace, req)
+	try commandFailed(name, dir, kind, e)
+	r
+}
+
+// spawnWithPTYVia is the native body of ExecSpawnWithPTY over launch: it
+// checks the command and the PTY's master fd (p.Fd(), negative when
+// closed), validates the request through hostRequest, spawns the child
+// through launch, and maps launch's failure kind and errno through
+// commandFailed as Go's spawn does.
+func spawnWithPTYVia(name string, args []string, env Map[string, string], dir string, stdin string, ptyFD int, launch func(string) (Detached, int, int)) Detached fails NotFound | Denied | Failed {
+	try ptyprocnativeCheck(name, stdin, ptyFD)
+	let req = try hostRequest(name, args, env, dir, "")
+	let (d, kind, e) = launch(req)
+	try commandFailed(name, dir, kind, e)
+	d
+}
+
+// ptyprocnativeStartText encodes a start body's outcome as text: "ok" or the
+// failure's kind and fields.
+func ptyprocnativeStartText(f func() Running fails NotFound | Denied | Failed) string {
+	let r = f() catch {
+	case NotFound as n:
+		return "NotFound|" + n.Name
+	case Denied as d:
+		return "Denied|" + d.Name
+	case Failed as x:
+		return "Failed|" + x.Name + "|" + x.Reason
+	}
+	r.Close()
+	"ok"
+}
+
+// ptyprocnativeSpawnText encodes a spawn body's outcome as text: "ok" or the
+// failure's kind and fields.
+func ptyprocnativeSpawnText(f func() Detached fails NotFound | Denied | Failed) string {
+	f() catch {
+	case NotFound as n:
+		return "NotFound|" + n.Name
+	case Denied as d:
+		return "Denied|" + d.Name
+	case Failed as x:
+		return "Failed|" + x.Name + "|" + x.Reason
+	}
+	"ok"
+}
+
+// ptyprocnativeGoStartText is Go's NewMemorySessions StartWithPTY outcome as
+// the same text.
+func ptyprocnativeGoStartText(m MemorySessions, c Command, p PTY) string {
+	let r = m.StartWithPTY(c, p) catch {
+	case NotFound as n:
+		return "NotFound|" + n.Name
+	case Denied as d:
+		return "Denied|" + d.Name
+	case Failed as x:
+		return "Failed|" + x.Name + "|" + x.Reason
+	case Unsupported as u:
+		return "Unsupported|" + u.Reason
+	}
+	r.Close()
+	"ok"
+}
+
+// ptyprocnativeGoSpawnText is Go's NewMemorySessions SpawnWithPTY outcome as
+// the same text.
+func ptyprocnativeGoSpawnText(m MemorySessions, c Command, p PTY) string {
+	m.SpawnWithPTY(c, p) catch {
+	case NotFound as n:
+		return "NotFound|" + n.Name
+	case Denied as d:
+		return "Denied|" + d.Name
+	case Failed as x:
+		return "Failed|" + x.Name + "|" + x.Reason
+	case Unsupported as u:
+		return "Unsupported|" + u.Reason
+	}
+	"ok"
+}
+
+// ptyprocnativeCommandFailedText is commandFailed's outcome as text: "ok"
+// when it gives no failure.
+func ptyprocnativeCommandFailedText(name string, dir string, kind int, e int) string {
+	commandFailed(name, dir, kind, e) catch {
+	case NotFound as n:
+		return "NotFound|" + n.Name
+	case Denied as d:
+		return "Denied|" + d.Name
+	case Failed as x:
+		return "Failed|" + x.Name + "|" + x.Reason
+	}
+	"ok"
+}
+
+// ptyprocnativeViaAgree runs both wrappers at one PTY fd against Go's
+// NewMemorySessions and commandFailed rules. When ptyOpen is false the
+// wrapper sees -1 (Go's closed PTY), while Go's MemSessions answers the
+// earlier name and stdin checks on the open virtual PTY and its closed
+// answer is the PTY-is-closed rule.
+func ptyprocnativeViaAgree(goM MemorySessions, p PTY, ptyFD int, ptyOpen bool, name string, args []string, env Map[string, string], dir string, stdin string, bad int, kind int, e int) bool {
+	let base = New(name, args)
+	let c = Command{..base, Env: env, Stdin: stdin}
+	let goStart = ptyprocnativeGoStartText(goM, c, p)
+	let goSpawn = ptyprocnativeGoSpawnText(goM, c, p)
+	let wantStart = if goStart != "ok" {
+		goStart
+	} else if !ptyOpen {
+		"Failed|" + name + "|PTY is closed"
+	} else if bad != 0 {
+		"Failed|" + name + "|invalid environment entry"
+	} else {
+		ptyprocnativeCommandFailedText(name, dir, kind, e)
+	}
+	let wantSpawn = if goSpawn != "ok" {
+		goSpawn
+	} else if !ptyOpen {
+		"Failed|" + name + "|PTY is closed"
+	} else if bad != 0 {
+		"Failed|" + name + "|invalid environment entry"
+	} else {
+		ptyprocnativeCommandFailedText(name, dir, kind, e)
+	}
+	let gotStart = ptyprocnativeStartText(func() Running fails NotFound | Denied | Failed {
+		try startWithPTYVia(name, args, env, dir, stdin, 0s, ptyFD, func(_ duration, _ string) (Running, int, int) {
+			(rawReplay([]string{}, []int{}, 0, false), kind, e)
+		})
+	})
+	let gotSpawn = ptyprocnativeSpawnText(func() Detached fails NotFound | Denied | Failed {
+		try spawnWithPTYVia(name, args, env, dir, stdin, ptyFD, func(_ string) (Detached, int, int) {
+			(Detached{Pid: 77, Start: int64(9), Name: name}, kind, e)
+		})
+	})
+	gotStart == wantStart && gotSpawn == wantSpawn
+}
+
+// PTYStartAndSpawnViaAgreeWithGo: startWithPTYVia and spawnWithPTYVia give
+// what Go's NewMemorySessions gives for the drawn command (an empty or a
+// known name, empty or buffered standard input, valid or malformed
+// environment, an open or closed PTY) and, past those checks, what
+// commandFailed gives for the launch's drawn kind and errno.
+law PTYStartAndSpawnViaAgreeWithGo(namePick uint8, hasStdin bool, badEnv uint8, ptyOpen bool, errKind uint8) {
+	let np = int(namePick)
+	let name = if np%2 == 0 {
+		"worker"
+	} else {
+		""
+	}
+	let stdin = if hasStdin { "buffered input" } else { "" }
+	let bad = int(badEnv) % 5
+	let env = match bad {
+	case 0:
+		Map[string, string]{"PATH": "/usr/bin:/bin"}
+	case 1:
+		Map[string, string]{"": "x"}
+	case 2:
+		Map[string, string]{"A=B": "x"}
+	case 3:
+		Map[string, string]{"A\x00B": "x"}
+	case _:
+		Map[string, string]{"A": "x\x00y"}
+	}
+	let args = []string{"arg"}
+	let dir = ""
+	let kind = int(errKind) % 5
+	let e = match kind {
+	case 3:
+		if np%2 == 0 {
+			0
+		} else {
+			20
+		}
+	case 4:
+		let errnos = []int{1, 2, 13, 22}
+		errnos[np%4]
+	case _:
+		0
+	}
+	let goM = NewMemorySessions([]string{"worker"})
+	let p = goM.OpenPTY() catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	let ptyFD = if ptyOpen {
+		p.Fd()
+	} else {
+		-1
+	}
+	let same = ptyprocnativeViaAgree(goM, p, ptyFD, ptyOpen, name, args, env, dir, stdin, bad, kind, e)
+	p.Close()
+	same
+}

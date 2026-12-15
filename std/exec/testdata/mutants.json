@@ -93,6 +93,18 @@
           "std/exec:law:MemDetachedOutcomesAgreeWithGo"
         ]
       }
+    },
+    {
+      "name": "exec-ptyproc-via-allows-buffered-stdin",
+      "origin": "wf10 STD-EXEC-PTY-START-AND-SPAWN-HAVE-ERGO-ROWS r1",
+      "file": "std/exec/ptyprocnative.ergo",
+      "decl": "ptyprocnativeCheck",
+      "from": "\tif stdin != \"\" {\n\t\tfail Failed{Name: name, Reason: \"PTY command cannot specify buffered Stdin; write to PTY directly\"}\n\t}",
+      "to": "",
+      "rule": "A PTY start or spawn with a buffered standard input fails before the launch, as Go's exec_pty_mem.go and exec_pty_unix.go refuse it (\"PTY command cannot specify buffered Stdin; write to PTY directly\"), instead of running with it.",
+      "killers": [
+        "std/exec:law:PTYStartAndSpawnViaAgreeWithGo"
+      ]
     }
   ]
 }
