@@ -1,0 +1,309 @@
+// One file per rule (see prose.ergo): this file is the Ergo twin of
+// internal/residue's ErgoBuildsReadOneSetting (ergo_build.go): every
+// repository site in .sh or .ergo source that builds ./cmd/ergo with the
+// go command disables cgo (CGO_ENABLED=0) and passes -trimpath, and a
+// tree with no such site is a finding (the rule would check nothing).
+// The Go rule stays until hygiene wiring calls
+// ErgoBuildSettingFindings.
+
+import rand
+import slices
+import strings
+
+// ergoBuildNoSite is Go's reach guard: the rule found no build of the
+// tool to check.
+let ergoBuildNoSite = "no build of cmd/ergo found; the rule checks nothing (update or drop it)"
+
+// ErgoBuildSettingFindings judges the .sh and .ergo sources among files
+// (path, text pairs) for builds of ./cmd/ergo: a .sh line (not a #
+// comment) or an .ergo exec.New("go", ...) call in the given sources
+// outside /testdata/ and compiler/ergobuild/ must set CGO_ENABLED=0 (on
+// the line, or in the enclosing Ergo function) and pass -trimpath. A
+// source with no build of ./cmd/ergo anywhere is a finding of its own.
+func ErgoBuildSettingFindings(files [](string, string)) []string {
+	let mut out = []string{}
+	let mut sites = 0
+	for fi in 0..files.Len() {
+		let (path, text) = files[fi]
+		if ergoBuildSkipped(path) {
+			continue
+		}
+		let lines = strings.Split(text, "\n")
+		if strings.HasSuffix(path, ".sh") {
+			for i, line in lines {
+				if strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
+					continue
+				}
+				if !ergoBuildShellBuilds(line) {
+					continue
+				}
+				sites = sites + 1
+				out = slices.AppendAll(out, ergoBuildSiteFindings(path, i+1, strings.Contains(line, "CGO_ENABLED=0"), ergoBuildShellTrimpath(line)))
+			}
+		} else if strings.HasSuffix(path, ".ergo") {
+			for i, line in lines {
+				if !strings.Contains(line, "exec.New(\"go\"") {
+					continue
+				}
+				if !ergoBuildErgoBuilds(line) {
+					continue
+				}
+				sites = sites + 1
+				let hasCgo = ergoBuildErgoCgo(line) || ergoBuildErgoCgo(ergoBuildEnclosing(lines, i))
+				out = slices.AppendAll(out, ergoBuildSiteFindings(path, i+1, hasCgo, ergoBuildErgoTrimpath(line)))
+			}
+		}
+	}
+	if sites == 0 {
+		out = out.Append(ergoBuildNoSite)
+	}
+	out
+}
+
+// ergoBuildSkipped reports whether path is outside the rule's sources:
+// a testdata input or the module that defines the tool's build setting.
+func ergoBuildSkipped(path string) bool {
+	strings.Contains("/"+path, "/testdata/") || strings.HasPrefix(path, "compiler/ergobuild/")
+}
+
+// ergoBuildSiteFindings is one build site's findings: a missing
+// CGO_ENABLED=0 and a missing -trimpath, in that order.
+func ergoBuildSiteFindings(path string, line int, hasCgo bool, hasTrimpath bool) []string {
+	let mut out = []string{}
+	if !hasCgo {
+		out = out.Append("\(path):\(line): builds the ergo tool without CGO_ENABLED=0; set CGO_ENABLED=0 in the command's environment so the tool is built without cgo as everywhere else")
+	}
+	if !hasTrimpath {
+		out = out.Append("\(path):\(line): builds the ergo tool without -trimpath; pass -trimpath so every checkout builds the same bytes")
+	}
+	out
+}
+
+// ergoBuildClean turns shell punctuation and quotes into spaces, so a
+// parenthesised, chained or quoted command reads as its words.
+func ergoBuildClean(line string) string {
+	let mut s = line
+	s = strings.ReplaceAll(s, "(", " ")
+	s = strings.ReplaceAll(s, ")", " ")
+	s = strings.ReplaceAll(s, ";", " ")
+	s = strings.ReplaceAll(s, "&&", " ")
+	s = strings.ReplaceAll(s, "||", " ")
+	s = strings.ReplaceAll(s, "\"", " ")
+	s = strings.ReplaceAll(s, "'", " ")
+	s
+}
+
+// ergoBuildShellBuilds reports whether a shell line runs go build of
+// cmd/ergo.
+func ergoBuildShellBuilds(line string) bool {
+	let words = strings.Fields(ergoBuildClean(line))
+	let mut verb = false
+	let mut target = false
+	for i, w in words {
+		if i > 0 && words[i-1] == "go" && w == "build" {
+			verb = true
+		}
+		if strings.HasSuffix(w, "cmd/ergo") {
+			target = true
+		}
+	}
+	verb && target
+}
+
+// ergoBuildShellTrimpath reports whether a shell build line carries the
+// -trimpath flag.
+func ergoBuildShellTrimpath(line string) bool {
+	slices.Contains(strings.Fields(ergoBuildClean(line)), "-trimpath")
+}
+
+// ergoBuildErgoClean turns Ergo argument punctuation into spaces, so
+// the string literals of a call read as words.
+func ergoBuildErgoClean(text string) string {
+	let mut s = text
+	s = strings.ReplaceAll(s, "\"", " ")
+	s = strings.ReplaceAll(s, ",", " ")
+	s = strings.ReplaceAll(s, "(", " ")
+	s = strings.ReplaceAll(s, ")", " ")
+	s = strings.ReplaceAll(s, "[", " ")
+	s = strings.ReplaceAll(s, "]", " ")
+	s = strings.ReplaceAll(s, "{", " ")
+	s = strings.ReplaceAll(s, "}", " ")
+	s
+}
+
+// ergoBuildErgoArgs is the []string{...} literal text after
+// exec.New("go" on an Ergo line, "" when it has none.
+func ergoBuildErgoArgs(line string) string {
+	let at = strings.Index(line, "exec.New(\"go\"")
+	if at < 0 {
+		return ""
+	}
+	let rest = line[at:]
+	let open = strings.Index(rest, "[]string{")
+	if open < 0 {
+		return ""
+	}
+	let body = rest[open+9:]
+	let close = strings.Index(body, "}")
+	if close < 0 {
+		return body
+	}
+	body[0:close]
+}
+
+// ergoBuildErgoBuilds reports whether an exec.New("go", ...) line's
+// arguments build cmd/ergo.
+func ergoBuildErgoBuilds(line string) bool {
+	let words = strings.Fields(ergoBuildErgoClean(ergoBuildErgoArgs(line)))
+	let mut verb = false
+	let mut target = false
+	for w in words {
+		if w == "build" {
+			verb = true
+		}
+		if strings.HasSuffix(w, "cmd/ergo") {
+			target = true
+		}
+	}
+	verb && target
+}
+
+// ergoBuildErgoTrimpath reports whether an Ergo build call's arguments
+// carry the -trimpath flag.
+func ergoBuildErgoTrimpath(line string) bool {
+	slices.Contains(strings.Fields(ergoBuildErgoClean(ergoBuildErgoArgs(line))), "-trimpath")
+}
+
+// ergoBuildErgoCgo reports whether text sets CGO_ENABLED=0, written
+// either as the env word or as an Ergo WithEnv call.
+func ergoBuildErgoCgo(text string) bool {
+	strings.Contains(text, "CGO_ENABLED=0") || strings.Contains(text, "\"CGO_ENABLED\", \"0\"")
+}
+
+// ergoBuildEnclosing is the top-level Ergo function holding line at.
+func ergoBuildEnclosing(lines []string, at int) string {
+	let mut start = 0
+	for k in 0..at+1 {
+		if strings.HasPrefix(lines[k], "func ") || strings.HasPrefix(lines[k], "law ") {
+			start = k
+		}
+	}
+	let mut end = lines.Len()
+	for k in at+1..lines.Len() {
+		if end == lines.Len() && (strings.HasPrefix(lines[k], "func ") || strings.HasPrefix(lines[k], "law ") || strings.HasPrefix(lines[k], "type ")) {
+			end = k
+		}
+	}
+	let mut parts = []string{}
+	for k in start..end {
+		parts = parts.Append(lines[k])
+	}
+	strings.Join(parts, "\n")
+}
+
+// ergoBuildSeededShell plants a shell script from a seeded draw: a
+// comment build, a complete build, a build without cgo, a build
+// without -trimpath, a build of another tool and prose, in drawn order.
+// Its findings are the two incomplete builds, in line order.
+func ergoBuildSeededShell(seed uint64) (string, []string) {
+	let r = rand.Seeded(seed)
+	let missingCgo = "go build -trimpath -o bin/ergo ./cmd/ergo"
+	let missingTrimpath = "CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo"
+	let kinds = []string{
+		"# go build ./cmd/ergo",
+		"CGO_ENABLED=0 go build -trimpath -o bin/ergo ./cmd/ergo",
+		missingCgo,
+		missingTrimpath,
+		"CGO_ENABLED=0 go build -trimpath -o bin/ergo ./cmd/other",
+		"Prose \(r.IntN(1000)) that runs nothing.",
+	}
+	let mut order = []int{}
+	for k in 0..kinds.Len() {
+		order = order.Append(k)
+	}
+	for k in 0..order.Len() {
+		let j = k + r.IntN(order.Len()-k)
+		let held = order[k]
+		order[k] = order[j]
+		order[j] = held
+	}
+	let mut lines = []string{"#!/bin/sh"}
+	let mut want = []string{}
+	for k in order {
+		lines = lines.Append(kinds[k])
+		if k == 2 {
+			want = want.Append("scripts/build.sh:\(lines.Len()): builds the ergo tool without CGO_ENABLED=0; set CGO_ENABLED=0 in the command's environment so the tool is built without cgo as everywhere else")
+		} else if k == 3 {
+			want = want.Append("scripts/build.sh:\(lines.Len()): builds the ergo tool without -trimpath; pass -trimpath so every checkout builds the same bytes")
+		}
+	}
+	(strings.Join(lines, "\n"), want)
+}
+
+// ergoBuildErgoBlock is one planted Ergo function for kind: a complete
+// build, a build without cgo, a build without -trimpath, another tool,
+// another program or prose.
+func ergoBuildErgoBlock(kind int, name string) []string {
+	let call = if kind == 0 {
+		"let c = exec.New(\"go\", []string{\"build\", \"-trimpath\", \"./cmd/ergo\"}).WithEnv(\"CGO_ENABLED\", \"0\")"
+	} else if kind == 1 {
+		"let c = exec.New(\"go\", []string{\"build\", \"-trimpath\", \"./cmd/ergo\"})"
+	} else if kind == 2 {
+		"let c = exec.New(\"go\", []string{\"build\", \"./cmd/ergo\"}).WithEnv(\"CGO_ENABLED\", \"0\")"
+	} else if kind == 3 {
+		"let c = exec.New(\"go\", []string{\"build\", \"-trimpath\", \"./cmd/other\"})"
+	} else if kind == 4 {
+		"let c = exec.New(\"git\", []string{\"build\", \"./cmd/ergo\"})"
+	} else {
+		"let x = \"go build ./cmd/ergo\""
+	}
+	[]string{"func \(name)() {", "\t" + call, "}"}
+}
+
+// ergoBuildSeededErgo plants an Ergo source from a seeded draw: one
+// top-level function per kind, in drawn order. Its findings are the
+// incomplete builds, in line order.
+func ergoBuildSeededErgo(seed uint64) (string, []string) {
+	let r = rand.Seeded(seed)
+	let mut order = []int{}
+	for k in 0..6 {
+		order = order.Append(k)
+	}
+	for k in 0..order.Len() {
+		let j = k + r.IntN(order.Len()-k)
+		let held = order[k]
+		order[k] = order[j]
+		order[j] = held
+	}
+	let mut lines = []string{"package tool"}
+	let mut want = []string{}
+	for k in order {
+		let callLine = lines.Len() + 2
+		lines = slices.AppendAll(lines, ergoBuildErgoBlock(k, "Fn\(k)"))
+		if k == 1 {
+			want = want.Append("compiler/x/tool.ergo:\(callLine): builds the ergo tool without CGO_ENABLED=0; set CGO_ENABLED=0 in the command's environment so the tool is built without cgo as everywhere else")
+		} else if k == 2 {
+			want = want.Append("compiler/x/tool.ergo:\(callLine): builds the ergo tool without -trimpath; pass -trimpath so every checkout builds the same bytes")
+		}
+	}
+	(strings.Join(lines, "\n") + "\n", want)
+}
+
+// ErgoBuildsReadOneSettingLaw: on seeded shell and Ergo plants, the
+// findings are exactly the builds missing CGO_ENABLED=0 or -trimpath,
+// in line order; a build setting in the enclosing Ergo function counts;
+// testdata and compiler/ergobuild are skipped; and a tree with no build
+// of cmd/ergo yields the reach finding alone. Mutants:
+// hygiene-ergo-builds-missing-cgo-accepted (a build without
+// CGO_ENABLED=0 is no finding) and
+// hygiene-ergo-builds-missing-trimpath-accepted (a build without
+// -trimpath is no finding).
+law ErgoBuildsReadOneSettingLaw(seed uint64) {
+	let (shell, shellWant) = ergoBuildSeededShell(seed)
+	let (ergo, ergoWant) = ergoBuildSeededErgo(seed)
+	let seededOK = slices.Equal(ErgoBuildSettingFindings([](string, string){("scripts/build.sh", shell), ("compiler/x/tool.ergo", ergo)}), slices.AppendAll(shellWant, ergoWant))
+	let enclosingOK = slices.Equal(ErgoBuildSettingFindings([](string, string){("compiler/x/tool.ergo", "func Fresh() {\n\tlet setting = \"CGO_ENABLED=0\"\n\texec.New(\"go\", []string{\"build\", \"-trimpath\", \"./cmd/ergo\"})\n}\n")}), []string{})
+	let bothOK = slices.Equal(ErgoBuildSettingFindings([](string, string){("x.sh", "go build ./cmd/ergo\n")}), []string{"x.sh:1: builds the ergo tool without CGO_ENABLED=0; set CGO_ENABLED=0 in the command's environment so the tool is built without cgo as everywhere else", "x.sh:1: builds the ergo tool without -trimpath; pass -trimpath so every checkout builds the same bytes"})
+	let guardOK = slices.Equal(ErgoBuildSettingFindings([](string, string){("a/testdata/fake.sh", "go build ./cmd/ergo\n"), ("compiler/ergobuild/build.ergo", "exec.New(\"go\", []string{\"build\", \"./cmd/ergo\"})\n"), ("scripts/comment.sh", "# go build ./cmd/ergo\n")}), []string{"no build of cmd/ergo found; the rule checks nothing (update or drop it)"})
+	seededOK && enclosingOK && bothOK && guardOK
+}
