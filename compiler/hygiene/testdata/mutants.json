@@ -826,6 +826,30 @@
       ]
     },
     {
+      "name": "hygiene-surface-probation-note-dropped",
+      "origin": "wf10 HYGIENE-SURFACE-BLOCK-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/surface_readme.ergo",
+      "decl": "RenderSurfaceBlock",
+      "from": "\t\t\t\tnote = \"for the owner: delete or teach\"",
+      "to": "\t\t\t\tnote = \"\"",
+      "rule": "A built form under the probation use count at two counts in a row is for the owner: delete or teach: dropping its note lets it pass for a normal form.",
+      "killers": [
+        "compiler/hygiene:law:SurfaceBlockLaw"
+      ]
+    },
+    {
+      "name": "hygiene-surface-loose-measure-compared",
+      "origin": "wf10 HYGIENE-SURFACE-BLOCK-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/surface_readme.ergo",
+      "decl": "CompareSurface",
+      "from": "\t\t} else if !m.Loose {",
+      "to": "\t\t} else if true {",
+      "rule": "A loose measure is not compared: reporting its moved count or members makes -check fail on every edit.",
+      "killers": [
+        "compiler/hygiene:law:SurfaceBlockLaw"
+      ]
+    },
+    {
       "name": "hygiene-mutant-names-wildcard-prefix-ignored",
       "origin": "wf10 HYGIENE-MUTANT-NAMES-HAS-ERGO-TWIN",
       "file": "compiler/hygiene/mutant_names.ergo",
