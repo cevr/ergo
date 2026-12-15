@@ -449,7 +449,15 @@ func packRow(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[store
 			xs = xs.Append(l.Value)
 			ts = ts.Append(ct)
 		case option.None:
-			return refuse("capability: \(c.key) is not in scope")
+			// The checker's row solution does not require c from the caller:
+			// fromcheck's inferred block row can name a capability only a
+			// nested literal needs, which that literal's callee supplies
+			// beside its own row variable. Keep the instance's bundle slot
+			// with a zero capability value; the block never reads it.
+			let z = newLocal(fb, ct)
+			emit(fb, ins(mir.OZero, z, -1, -1, -1))
+			xs = xs.Append(z)
+			ts = ts.Append(ct)
 		}
 	}
 	let d = newLocal(fb, rowArg(pb, ts))
@@ -1074,6 +1082,9 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	if pb.tab.Types[pt].Kind == mir.KCap {
 		return try narrowIface(pb, fb, prov, c)
 	}
+	if pb.tab.Types[pt].Kind == mir.KHandle {
+		return try capHandleSlotProvide(pb, fb, c, prov, ct)
+	}
 	let ops = try capOps(pb, c)
 	let pkgs = try providerPkgs(pb, fb, c, pt)
 	let mut fs = []int{}
@@ -1087,6 +1098,176 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let d = newLocal(fb, ct)
 	emit(fb, mir.Ins{..ins(mir.OIfaceMake, d, prov, -1, -1), Xs: fs})
 	d
+}
+
+// capHandleSlotProvide is provide for a provider of a mir handle type: a
+// handle has no functions of its own named after the capability's
+// operations (fs.HostRoot's ReadFile is its row's rootReadFile, a c row's
+// is a runtime symbol), so each operation is the handle row's function or a
+// wrapper over its runtime symbol.
+func capHandleSlotProvide(pb mut Pb, fb mut Fb, c capRef, prov int, ct int) int fails Refused {
+	let pt = fb.locals[prov]
+	let ops = try capOps(pb, c)
+	let mut fs = []int{}
+	for k, op in ops {
+		let r = try capHandleSlotOp(pb, fb, pt, c, op, ct, k)
+		let f = newLocal(fb, pb.tab.Types[ct].Fields[k].T)
+		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
+		fs = fs.Append(f)
+	}
+	let d = newLocal(fb, ct)
+	emit(fb, mir.Ins{..ins(mir.OIfaceMake, d, prov, -1, -1), Xs: fs})
+	d
+}
+
+// capHandleSlotOp is the function value for operation op of capability c
+// on the handle type pt: its Ergo row's function (boxGet of fs.s rootReadFile),
+// or the wrapper over its runtime symbol.
+func capHandleSlotOp(pb mut Pb, fb mut Fb, pt int, c capRef, op capOp, ct int, k int) int fails Refused {
+	let (hd, row) = try handleRow(pb, pt, op.Name)
+	let ft = pb.tab.Types[ct].Fields[k].T
+	if row.Package != "" {
+		let (at, fname) = try rowOf(pb, row)
+		let fi = try fnNamed(pb, at, fname)
+		let targs = try capHandleSlotTypeArgs(pb, pt, at, fi)
+		let (ps, result, _) = try signatureOf(pb, at, fi, targs)
+		let fty = pb.tab.Types[ft]
+		if ps.Len() != 1+fty.Params.Len() || !sameLayout(pb, ps[0], pt) {
+			return refuse("capability: handle operation \(op.Name) of \(pb.tab.Types[pt].Name) does not match \(pb.paths[at]).\(fname)")
+		}
+		for i in 0..fty.Params.Len() {
+			if !sameLayout(pb, ps[i+1], fty.Params[i]) {
+				return refuse("capability: handle operation \(op.Name) of \(pb.tab.Types[pt].Name) argument \(i) does not match \(pb.paths[at]).\(fname)")
+			}
+		}
+		if !sameLayout(pb, result, fty.Elem) {
+			return refuse("capability: handle operation \(op.Name) of \(pb.tab.Types[pt].Name) result does not match \(pb.paths[at]).\(fname)")
+		}
+		if targs.Len() > 0 {
+			return try funcRef(pb, at, fi, targs)
+		}
+		return try slotRef(pb, "cap:"+c.key+"\t"+op.Name, at, fi)
+	}
+	try capHandleSlotNative(pb, fb, hd, pt, row, ft)
+}
+
+// capHandleSlotTypeArgs is the type arguments a handle type pt passes to an
+// Ergo row function with type parameters: the handle's element, or its two
+// elements.
+func capHandleSlotTypeArgs(pb mut Pb, pt int, at int, fi int) []int fails Refused {
+	let d = try typedAt(pb, at)
+	let n = typeParamCount(d, d.K.Fns[fi])
+	if n == 0 {
+		return []int{}
+	}
+	let ht = pb.tab.Types[pt]
+	if n == 1 {
+		return []int{ht.Elem}
+	}
+	if n == 2 && ht.Value >= 0 {
+		return []int{ht.Elem, ht.Value}
+	}
+	refuse("capability: handle \(ht.Name) provides a \(n) parameter function")
+}
+
+// capHandleSlotNative is a function of the handle type pt's c row (its
+// runtime symbol) for the capability operation of type ft: it takes the
+// handle and the operation's arguments, calls the symbol as the row names
+// its parameters and results, and converts its status into the
+// operation's result and failures.
+func capHandleSlotNative(pb mut Pb, fb mut Fb, hd handleDecl, pt int, row nativert.Row, ft int) int fails Refused {
+	let key = "nb2.caphandle." + row.Extern.Symbol + "[" + pb.tab.Types[pt].Key + "|" + pb.tab.Types[ft].Key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let e = pb.tab.Types[pt].Elem
+	let f = pb.tab.Types[pt].Value
+	let fty = pb.tab.Types[ft]
+	let np = 1 + fty.Params.Len()
+	let pos = fb.pos
+	let mut af = try newFb(pb, hd.at, 0, []int{}, np)
+	af.pos = pos
+	af.result = fty.Elem
+	af.failset = fty.Variants
+	let h = newLocal(&af, pt)
+	let mut args = []int{}
+	for p in fty.Params {
+		args = args.Append(newLocal(&af, p))
+	}
+	let mut xs = []int{}
+	let mut next = 0
+	for p in row.Extern.Params {
+		if p == "h" {
+			xs = xs.Append(h)
+		} else if p == "desc" {
+			let dl = newLocal(&af, mir.TInt)
+			emit(&af, mir.Ins{..ins(mir.OTypeDesc, dl, -1, -1, -1), K: e})
+			xs = xs.Append(dl)
+		} else {
+			if next >= args.Len() {
+				return refuse("capability: handle \(pb.tab.Types[pt].Name).\(row.Extern.Name) names more arguments than the capability operation takes")
+			}
+			let st = try spelled(pb, p, e, f)
+			if !sameLayout(pb, st, fty.Params[next]) {
+				return refuse("capability: handle \(pb.tab.Types[pt].Name).\(row.Extern.Name) argument \(next) does not match the capability operation")
+			}
+			xs = xs.Append(args[next])
+			next = next + 1
+		}
+	}
+	if next != args.Len() {
+		return refuse("capability: handle \(pb.tab.Types[pt].Name).\(row.Extern.Name) takes \(next) arguments, the capability operation \(args.Len())")
+	}
+	let rs = row.Extern.Results
+	if rs.Len() == 0 {
+		if fty.Elem != mir.TUnit {
+			return refuse("capability: handle \(pb.tab.Types[pt].Name).\(row.Extern.Name) returns nothing, the capability operation returns \(pb.tab.Types[fty.Elem].Name)")
+		}
+		emit(&af, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
+		emit(&af, ins(mir.ORet, -1, -1, -1, -1))
+	} else if strings.HasPrefix(rs[0], "status:") {
+		let (rres, _) = try rowResult(pb, hd, row, e, f)
+		if !sameLayout(pb, rres, fty.Elem) {
+			return refuse("capability: handle \(pb.tab.Types[pt].Name).\(row.Extern.Name) result does not match the capability operation")
+		}
+		let st = newLocal(&af, mir.TInt)
+		let mut v = -1
+		if rs.Len() == 2 {
+			let r = newLocal(&af, mir.TupleOf(&pb.tab, []int{mir.TInt, e}))
+			emit(&af, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
+			emit(&af, ins(mir.OField, st, r, 0, -1))
+			v = newLocal(&af, e)
+			emit(&af, ins(mir.OField, v, r, 1, -1))
+		} else {
+			emit(&af, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
+		}
+		try statusBranches(pb, &af, row, st, v, fty.Elem, fty.Variants)
+	} else {
+		if rs.Len() == 1 && rs[0] == "h" {
+			if pb.tab.Types[fty.Elem].Kind != mir.KHandle {
+				return refuse("capability: handle \(pb.tab.Types[pt].Name).\(row.Extern.Name) returns a handle, the capability operation \(pb.tab.Types[fty.Elem].Name)")
+			}
+		} else {
+			let (rres, rfails) = try rowResult(pb, hd, row, e, f)
+			if rfails.Len() != 0 || !sameLayout(pb, rres, fty.Elem) {
+				return refuse("capability: handle \(pb.tab.Types[pt].Name).\(row.Extern.Name) result does not match the capability operation")
+			}
+		}
+		let d = newLocal(&af, fty.Elem)
+		emit(&af, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
+		emit(&af, ins(mir.ORet, -1, d, -1, -1))
+	}
+	let mut muts = []bool{}
+	for _ in 0..np {
+		muts = muts.Append(false)
+	}
+	let fi = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, fty.Elem, fty.Variants, af.code, af.labels), MutArgs: muts, Pos: pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, fi)
+	fi
 }
 
 // providerPkgs is where a provider's functions may be: the package
@@ -2773,4 +2954,83 @@ func harnessFn(pb mut Pb, c capRef) (load.Typed, int) fails Refused {
 		}
 	}
 	refuse("test: no harness function \(h) of \(c.key)")
+}
+
+// capHandleProviderSrc is a capability QueueCap provided by the handle
+// type Box (runtime/v1.Queue): its Len operation has an Ergo row (boxLen)
+// and its Cap operation a c row (ergo_queue_cap). Main makes a Box with
+// capacity n and calls both through QueueCap.
+let capHandleProviderSrc = "type QueueCap {\n\tLen() int,\n\tCap() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Queue type Box[T own] {\n\truntimeOnly(),\n\t..QueueCap,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.New func New[T own](capacity int) Box[T]\n\nfunc boxLen(b Box[int]) int { 77 }\n\nfunc use(c QueueCap) int { c.Len() * 1000 + c.Cap() }\n\nfunc Main(n int) int {\n\tuse(New[int](n))\n}\n"
+
+// capHandleProviderRows are the handle rows for capHandleProviderSrc:
+// Queue's t row, New's constructor c row, Len's Ergo row boxLen and Cap's
+// c row ergo_queue_cap.
+let capHandleProviderRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Len\tm\tboxLen\ngithub.com/cevr/ergo/runtime/v1.Queue.Cap\tc\tergo_queue_cap\th\tint\n"
+
+// capHandleClosureSrc is the Serve shape rpc.callAgrees lowers: Serve[R]
+// has row R | Tick and binds Streaming inside, its handler parameter has
+// row R | Streaming, and the handler literal is written needs Streaming
+// while an outer with provides Tick. The packRow instance row names
+// Streaming, which Serve supplies beside R, so the caller's caps lack it.
+let capHandleClosureSrc = "type Streaming {\n\tReply() int,\n}\n\ntype Tick {\n\tNow() int,\n}\n\ntype Started { Msg int }\n\ntype S { n int } implements Streaming\ntype T { n int } implements Tick\n\nfunc Reply(s S) int { s.n }\nfunc Now(t T) int { t.n }\n\nfunc callAnswer() int fails Started needs Streaming { Streaming.Reply() }\n\nfunc runner[T, E, R](body own func() T fails E needs R) T fails E needs R { body() }\n\nfunc Serve[R](h own func() int fails Started needs R | Streaming) int fails Started needs R | Tick {\n\twith context { Streaming: S{n: 7} } {\n\t\th() catch {\n\t\tcase Started as e: e.Msg\n\t\t}\n\t}\n}\n\nfunc Main() int {\n\twith context { Tick: T{n: 1} } {\n\t\trunner() {\n\t\t\tServe(func() int fails Started needs Streaming {\n\t\t\t\ttry callAnswer()\n\t\t\t}) catch {\n\t\t\tcase Started as e: e.Msg\n\t\t\t}\n\t\t}\n\t}\n}\n"
+
+// capHandleRun lowers src (one-file package m, with rows) to Main(n) and
+// runs it on the interpreter, verifying every lowered function, or gives
+// why not.
+func capHandleRun(src string, rows []nativert.Row, n int) (int, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\ntrust go m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		if !r.Checked {
+			return (-1, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (-1, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (-1, "verify: " + errs[0])
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(n)})
+		if res.Kind != interp.RValue {
+			return (-1, "run \(res.Kind): " + res.Msg)
+		}
+		(res.V.N, "")
+	}
+}
+
+// HandleCapabilityProviderAndSuppliedClosureCapLower: a capability
+// provided by a mir.KHandle type lowers each operation through handleRow:
+// its Ergo row's function (Box.Len -> boxLen) or a wrapper over its
+// runtime symbol (Box.Cap -> ergo_queue_cap), and runs with the handle's
+// value; and a generic callee whose signature row is R | Tick with a
+// handler literal explicitly needs Streaming inside lowers when Serve
+// supplies Streaming beside R, packing a zero for the capability the
+// caller's caps do not hold (the checker's row solution).
+//
+// Kills mutant 'fromcheck-cap-handle-provider-skips-row' (a handle
+// operation with an Ergo row is treated as a c row with no symbol, refused
+// because its result row is empty).
+law HandleCapabilityProviderAndSuppliedClosureCapLower(n int) {
+	let cap1 = 1 + (n%7+7)%7
+	let rows = Rows(capHandleProviderRows) catch {
+	case Refused:
+		return false
+	}
+	let (got, err) = capHandleRun(capHandleProviderSrc, rows, cap1)
+	assert err == ""
+	assert got == 77*1000+cap1
+	let (g2, e2) = capHandleRun(capHandleClosureSrc, []nativert.Row{}, 0)
+	assert e2 == ""
+	assert g2 == 7
+	true
 }
