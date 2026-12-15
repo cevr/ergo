@@ -192,6 +192,18 @@
       "killers": [
         "std/rpc:law:callCheck.CallAgreesWithGoOverLoopback"
       ]
+    },
+    {
+      "name": "rpc-call-and-status-500-reads-as-success",
+      "origin": "wf10 STD-RPC-CALL-AND-NEXT-ID-HAVE-ERGO-ROWS",
+      "file": "std/rpc/callnative.ergo",
+      "decl": "callVia",
+      "from": "\tif response.status != 200 {\n\t\tfail Transport{Reason: \"status \" + response.statusText + \": \" + strings.TrimSpace(response.body)}\n\t}\n\ttry readExitBody(id, response.status, response.contentType, response.body)\n",
+      "to": "\ttry readExitBody(id, 200, response.contentType, response.body)\n",
+      "rule": "A non-200 status, such as 500, is a Transport, not a body read as an Exit.",
+      "killers": [
+        "std/rpc:law:callCheck.CallAgreesWithGoOnAScriptedAnswer"
+      ]
     }
   ]
 }

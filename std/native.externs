@@ -520,3 +520,5 @@ github.com/cevr/ergo/runtime/v1.HookAt	testing	atBody
 github.com/cevr/ergo/runtime/v1.HookPoint	testing	pointBody
 github.com/cevr/ergo/runtime/v1/digest.HotpKeyState	totp	keyStateBody
 github.com/cevr/ergo/runtime/v1/digest.HotpNumber	totp	hotpNumberBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	rpc	nextIDBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCCall	rpc	callBody
