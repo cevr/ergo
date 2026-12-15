@@ -1247,6 +1247,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 		return try refExternRC(h, redactedAsRef(name), args, argTys, resTy)
 	}
 	// touched for MIR (POLY, the task runtime's cells: tasks.ergo).
+	if strings.HasPrefix(name, "ergo_task_alarm_") {
+		return try tokenExternRC(h, name, args)
+	}
 	if strings.HasPrefix(name, "ergo_set_") || strings.HasPrefix(name, "ergo_task_") || name == "ergo_tasks_transform" {
 		return try taskExternRC(h, name, args, resTy)
 	}

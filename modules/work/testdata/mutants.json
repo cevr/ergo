@@ -475,13 +475,8 @@
       "from": "let mut args = []string{\"push\", \"--atomic\", \"--porcelain\", try other(root, parent)}",
       "to": "let mut args = []string{\"push\", \"--atomic\", \"--porcelain\", \"origin\"}",
       "rule": "ready hands to the parent, never to origin (the plan's mutant): the ready case, whose origin is another repository.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/git:law:GitStartAtHeadGuardAndPushTargetLaws"
       ]
     },
     {
@@ -551,13 +546,8 @@
       "from": "\t\tlet _ = try writes(v, root, []string{\"config\", \"remote.\\(name).pushurl\", Guard})\n",
       "to": "\t\tlet _ = name\n",
       "rule": "new stops pushes to every remote as lane-rift.sh does: the new-from case prints the push URL.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/git:law:GitStartAtHeadGuardAndPushTargetLaws"
       ]
     },
     {
@@ -920,13 +910,8 @@
       "from": "\tif try Head(v, root) == commit {",
       "to": "\tif false {",
       "rule": "At the source's HEAD the branch is two ref writes and the index is not rewritten: the new-carries case (same-index).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/git:law:GitStartAtHeadGuardAndPushTargetLaws"
       ]
     },
     {
@@ -1792,13 +1777,8 @@
       "from": "Path: c.Path, Parent: parent, Branch:",
       "to": "Path: c.Path, Parent: t.base, Branch:",
       "rule": "A Rift copy made on a copy is adopted with that copy's folder as its parent (memory's AdoptRiftKeepsTheTree).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:AdoptRiftKeepsTheTree"
       ]
     },
     {
@@ -1819,13 +1799,8 @@
       "from": "\tif strings.TrimSpace(marker) != c.Id {",
       "to": "\tif strings.TrimSpace(marker) != c.Id && false {",
       "rule": "A copy whose .rift marker names another id is left (memory's AdoptRiftKeepsTheTree).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:AdoptRiftKeepsTheTree"
       ]
     },
     {
@@ -1835,13 +1810,8 @@
       "from": "\tif parent != t.base && livePath(all, parent) == option.None {",
       "to": "\tif false {",
       "rule": "A copy whose parent was left is left too: no record outlives its parent (memory's AdoptRiftKeepsTheTree).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:AdoptRiftKeepsTheTree"
       ]
     },
     {
@@ -1851,13 +1821,8 @@
       "from": "\t\tif r.Path == base && r.Parent == \"\" {",
       "to": "\t\tif r.Parent == \"\" {",
       "rule": "Only the copies of this base's Rift root are its (memory's AdoptRiftKeepsTheTree: doctor -rift lists another root's copy).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:AdoptRiftKeepsTheTree"
       ]
     },
     {
@@ -1986,13 +1951,8 @@
       "from": "\tif !JoinsToTheFile(text, before) {",
       "to": "\tif false {",
       "rule": "plugin-test refuses units that lose a byte by law UnitsAreTheFile (memory's PluginTestNamesTheLaw).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:PluginTestNamesTheLaw"
       ]
     },
     {
@@ -2002,13 +1962,8 @@
       "from": "\t\tif c.Changes.Len() != 0 {\n\t\t\treturn refused(p, \"CommentEditIsNoChange\"",
       "to": "\t\tif false {\n\t\t\treturn refused(p, \"CommentEditIsNoChange\"",
       "rule": "plugin-test refuses a comment edit read as a change by law CommentEditIsNoChange (memory's PluginTestNamesTheLaw).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:PluginTestNamesTheLaw"
       ]
     },
     {
@@ -2018,13 +1973,8 @@
       "from": "\t\tlaws = slices.Concat(laws, try indexes(p, snap, files, note.Text))\n",
       "to": "\t\tlet _ = note\n",
       "rule": "A plugin with an Indexer is held to the Indexer's laws (memory's PluginTestNamesTheLaw: the laws admitted name them).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:PluginTestNamesTheLaw"
       ]
     },
     {
@@ -2034,13 +1984,8 @@
       "from": "\t\t\tif !trusted(t, c) {",
       "to": "\t\t\tif false {",
       "rule": "A [language.NAME] command runs only once work trust allowed it (memory's LanguageRunsOnlyTrusted).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:LanguageRunsOnlyTrusted"
       ]
     },
     {
@@ -2050,13 +1995,8 @@
       "from": "\t\t\tpatterns = l.Files\n",
       "to": "\t\t\tpatterns = []string{}\n",
       "rule": "A [language.NAME] reads only its files (memory's LanguageRunsOnlyTrusted).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:LanguageRunsOnlyTrusted"
       ]
     },
     {
@@ -2577,11 +2517,11 @@
       "rule": "The tree merge asks the plugin for every file's sides in one run (memory's TreeMergeStartsThePluginTwice).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:TreeMergeStartsThePluginTwice"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:TreeMergeStartsThePluginTwice"
       ]
     },
     {
@@ -2593,11 +2533,11 @@
       "rule": "The tree merge cuts every merged text again in one run (memory's TreeMergeStartsThePluginTwice).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:TreeMergeStartsThePluginTwice"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:TreeMergeStartsThePluginTwice"
       ]
     },
     {
@@ -2609,11 +2549,11 @@
       "rule": "merge-file asks the plugin for the three sides in one run (memory's TreeMergeStartsThePluginTwice).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:TreeMergeStartsThePluginTwice"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:TreeMergeStartsThePluginTwice"
       ]
     },
     {
@@ -2625,11 +2565,11 @@
       "rule": "merge-folders reads the files in folders of their own too (memory's FoldersAreTheirTrees).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:FoldersAreTheirTrees"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:FoldersAreTheirTrees"
       ]
     },
     {
@@ -3174,13 +3114,8 @@
       "from": "\t\tlet w = Workspace{Name: name, Id: idOf(t, name, c.Path),",
       "to": "\t\ttry guarded(t, c.Path)\n\t\tlet w = Workspace{Name: name, Id: idOf(t, name, c.Path),",
       "rule": "adopt-rift writes no file into a copy (memory's AdoptRiftKeepsTheTree).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:AdoptRiftKeepsTheTree"
       ]
     },
     {
