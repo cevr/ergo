@@ -490,3 +490,5 @@ github.com/cevr/ergo/runtime/v1.HookAt	testing.PointRunsWhatWasArmedOnceInOrder
 github.com/cevr/ergo/runtime/v1.HookPoint	testing.PointRunsWhatWasArmedOnceInOrder
 github.com/cevr/ergo/runtime/v1/digest.HotpKeyState	totp.HotpAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.HotpNumber	totp.HotpAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	rpc.NextIDCountsSequentiallyWithoutDuplicates
+github.com/cevr/ergo/runtime/v1/rpc.RPCCall	rpc.CallAgreesWithGoOnAScriptedAnswer
