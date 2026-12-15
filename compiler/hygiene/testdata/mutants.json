@@ -632,6 +632,42 @@
       "killers": [
         "compiler/hygiene:law:DocsListNamesEveryDocOnce"
       ]
+    },
+    {
+      "name": "hygiene-go-left-shards-judged-apart",
+      "origin": "wf10 GO-LEFT-SHARD-READER-P1",
+      "file": "compiler/hygiene/go_left_shards.ergo",
+      "decl": "GoLeftShardFindings",
+      "from": "\t\tlet key = r.row.Glob",
+      "to": "\t\tlet key = r.shard + r.row.Glob",
+      "rule": "A glob carried by two shards is one glob twice and must be named: judging shards apart, keyed by shard, lets it pass.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftShardFindingsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-go-left-shard-key-dropped",
+      "origin": "wf10 GO-LEFT-SHARD-READER-P1",
+      "file": "compiler/hygiene/go_left_shards.ergo",
+      "decl": "GoLeftShardFindings",
+      "from": "\t\tif r.shard != \"compiler/hygiene/testdata/go-left.txt\" && !strings.HasSuffix(r.shard, want) {",
+      "to": "\t\tif false && r.shard != \"compiler/hygiene/testdata/go-left.txt\" && !strings.HasSuffix(r.shard, want) {",
+      "rule": "Every row must sit in the shard its key names: dropping the check lets a misplaced row pass.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftShardFindingsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-go-frozen-dir-key-dropped",
+      "origin": "wf10 GO-LEFT-SHARD-READER-P1",
+      "file": "compiler/hygiene/go_left_shards.ergo",
+      "decl": "GoLeftShardFindings",
+      "from": "\t\tif e.shard != \"compiler/hygiene/testdata/go-frozen.txt\" && !strings.HasSuffix(e.shard, want) {",
+      "to": "\t\tif false && e.shard != \"compiler/hygiene/testdata/go-frozen.txt\" && !strings.HasSuffix(e.shard, want) {",
+      "rule": "Every frozen line must sit in the shard its parent folder names: dropping the check lets a misplaced line pass.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftShardFindingsLaw"
+      ]
     }
   ]
 }
