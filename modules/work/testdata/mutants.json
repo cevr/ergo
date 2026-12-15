@@ -331,13 +331,8 @@
       "from": "\t\tif by.Has(left) {\n",
       "to": "\t\tif false {\n",
       "rule": "new leaves out the leave_out folders of work.toml: the new case's postcreate hook checks that tmp is not in the clone.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:LeaveOutLeavesOnlyThose"
       ]
     },
     {
@@ -746,13 +741,8 @@
       "from": "\tlet marked = mark(t, staging, m.Id) catch {",
       "to": "\tlet marked = mark(t, m.Parent, m.Id) catch {",
       "rule": "new writes nothing into its source: the new-carries case (the base's status).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:NewPreservesSourceAnswersIdAndParentDeps"
       ]
     },
     {
@@ -871,13 +861,8 @@
       "from": "\tCreated{Name: m.Name, Id: m.Id, Path: m.Path,",
       "to": "\tCreated{Name: m.Name, Id: \"\", Path: m.Path,",
       "rule": "new answers {path, id}: the new-carries case (the id equals the marker).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:NewPreservesSourceAnswersIdAndParentDeps"
       ]
     },
     {
@@ -2504,13 +2489,8 @@
       "from": "lockDigest(t, m.Parent, m.Config)",
       "to": "lockDigest(t, m.Path, m.Config)",
       "rule": "new records the parent's lock as installed, so a branch whose lock differs installs (the new-branch-lock case).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:NewPreservesSourceAnswersIdAndParentDeps"
       ]
     },
     {
