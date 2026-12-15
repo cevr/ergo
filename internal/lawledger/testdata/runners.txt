@@ -748,6 +748,7 @@ tz ZonedFormatRoundTrips	TestStdTzLawsRun
 tz Zones.LoadIsStable	TestStdTzLawsRun
 tz/iana EveryNameLoads	TestStdTzIanaLawsRun
 tz/iana LoadRefusesOtherNames	TestStdTzIanaLawsRun
+tz/iana/cmd/zonesgen ZonesGenDirectoryAndCheckLaw	none
 ui AccessIsWhatWasDeclared	TestUIHostModel
 ui ActsReadAsWritten	TestUITreeModel
 ui AdvanceTakesThePosted	TestUIHostModel
