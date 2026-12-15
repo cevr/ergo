@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std input, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "input-mods-has-any-ignores-meta",
+      "origin": "INPUT-MODS-IS-ONE-DECLARATION",
+      "file": "std/input/input.ergo",
+      "decl": "HasAny",
+      "from": "func HasAny(m Mods) bool { m.Shift || m.Ctrl || m.Alt || m.Meta }",
+      "to": "func HasAny(m Mods) bool { m.Shift || m.Ctrl || m.Alt }",
+      "rule": "HasAny names every modifier: a Meta press is held like Shift, Ctrl or Alt (NoModsHasNoModifier).",
+      "killers": [
+        "std/input:law:NoModsHasNoModifier"
+      ]
+    }
+  ]
+}
