@@ -938,13 +938,8 @@
       "from": "\tif !trusted(t, c) {\n\t\treturn (w, untrusted(c))",
       "to": "\tif false {\n\t\treturn (w, untrusted(c))",
       "rule": "A config whose digest work trust has not allowed runs no install: UnallowedConfigRunsNothing.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:UnallowedConfigRunsNothing"
       ]
     },
     {
@@ -954,13 +949,8 @@
       "from": "\tif digest == w.Deps {",
       "to": "\tif false {",
       "rule": "deps starts no process when the lock's digest is the one installed: InstallOnlyWhenTheLockDiffers.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:InstallOnlyWhenTheLockDiffers"
       ]
     },
     {
@@ -970,13 +960,8 @@
       "from": "\tlet done = Workspace{..w, Deps: digest, Token: \"\", Moving: \"\"}",
       "to": "\tlet done = w",
       "rule": "An install records the lock's digest, so the next deps of the same lock does nothing: InstallOnlyWhenTheLockDiffers.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:InstallOnlyWhenTheLockDiffers"
       ]
     },
     {
