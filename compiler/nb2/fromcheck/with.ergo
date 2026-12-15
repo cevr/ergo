@@ -1,7 +1,12 @@
 import compiler/check/bind
+import compiler/check/modcheck
+import compiler/nativert
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import strings
 
@@ -77,8 +82,8 @@ func ctxBodyValue(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool, 
 // contextValue builds a context literal where a Context[R] value of type
 // want is expected (rows.md, Context 10).
 func contextValue(pb mut Pb, fb mut Fb, cl syntax.ContextLit, want int) int fails Refused {
-	if dense.Unpack(cl.Fails) != option.None || dense.Unpack(cl.Needs) != option.None {
-		return refuse("context: a context literal with a header")
+	if dense.Unpack(cl.Fails) != option.None {
+		return refuse("context: a context literal with a fails header")
 	}
 	try ctxBodyValue(pb, fb, cl.Body, false, fb.file, want)
 }
@@ -151,4 +156,38 @@ func installContext(pb mut Pb, fb mut Fb, v int, t int, block dense.ID[syntax.No
 	let r = try valueOf(pb, fb, block, want)
 	fb.caps = saved
 	r
+}
+
+// ContextLiteralWithNeedsHeaderConvertsToValue: a context literal with a
+// needs header converts to a Context[R] value (directly, and via a local
+// context) whenever the needed capability is in scope at the conversion
+// site: the build runs under the enclosing capabilities, as stage 0's
+// contextConversion allows (it refuses only a fallible build). Here
+// Clock.Now() is 8, so both forms read 8+v and Main returns 16+2v. The
+// checker refuses an inline or local needs clause (S109, Context 8), so
+// this law drives Program on a Diagnose program directly, as
+// TestFixtureWithStdBindsAmbientContext does, and reads its findings not.
+//
+// Kills mutant 'fromcheck-ctx-lit-needs-header-refused' (contextValue
+// refuses any literal whose Needs header is set, so Program refuses the
+// conversion and this law is false).
+law ContextLiteralWithNeedsHeaderConvertsToValue(n int) {
+	let v = n
+	let src = "type Clock {\n\tNow() int,\n}\n\ntype Store {\n\tGet() int,\n}\n\ntype FixedClock { Base int } implements Clock\n\nfunc Now(c FixedClock) int { c.Base + 1 }\n\ntype FixedStore { At int } implements Store\n\nfunc Get(s FixedStore) int { s.At }\n\nfunc makeStore(base int) FixedStore needs Clock { FixedStore{At: Clock.Now() + base} }\n\nfunc direct(base int) int needs Clock {\n\tlet v Context[Store] = context needs Clock { Store: makeStore(base) }\n\twith v { Store.Get() }\n}\n\nfunc viaLocal(base int) int needs Clock {\n\tlet w = context needs Clock { Store: makeStore(base) }\n\tlet v Context[Store] = w\n\twith v { Store.Get() }\n}\n\nfunc Main(argc int) int {\n\twith context { Clock: FixedClock{Base: 7} } { direct(\(v)) + viaLocal(\(v)) }\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "type Context[R] { install func() needs R }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let parsed = syntax.Parse(src)
+	if parsed.Failed {
+		return false
+	}
+	let pkgs = []modcheck.Pkg{modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: src, Parsed: parsed}}}}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let res = modcheck.Diagnose(pkgs, []bool{true}, "/m", "/std", 1, false)
+		let prog = Program(res.Prog, "m", "Main", []nativert.Row{}) catch { case Refused: return false }
+		let mut m = interp.New(prog, 100000)
+		let out = interp.Run(&m, []interp.V{interp.IntV(1)})
+		out.Kind == interp.RValue && out.V.N == 16+2*v
+	}
 }

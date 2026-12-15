@@ -56,6 +56,14 @@
       "to": "\tif start == n {\n",
       "rule": "Incr reads a value as Redis does: no leading zero and no -0. DecimalReadsItsText refutes a reader that takes 07.",
       "anchor": {"tests": ["examples:respd"]}, "killers": ["examples:respd"]
+    },
+    {
+      "name": "respd-command-bulks-ignores-non-bulk-item", "origin": "EXAMPLES-RESPD-COMMAND-EXHAUSTIVE-RESP-VALUE-LAW (SWARM-STDX)",
+      "file": "examples/respd/command/command.ergo",
+      "from": "\t\tcase resp.Simple, resp.Fault, resp.Integer, resp.Null, resp.Array, resp.Boolean, resp.Dict, resp.Set:\n\t\t\treturn option.None\n",
+      "to": "\t\tcase resp.Simple, resp.Fault, resp.Integer, resp.Null, resp.Array, resp.Boolean, resp.Dict, resp.Set:\n\t\t\tcontinue\n",
+      "rule": "An array holding a non-bulk item is not a command: bulks must refuse the frame, not skip the item and read the rest as the command. NonBulkArrayFramesParseAsProtocolInvalid refutes it.",
+      "anchor": {"tests": ["examples:respd"]}, "killers": ["examples:respd"]
     }
   ]
 }

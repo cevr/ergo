@@ -99,13 +99,8 @@
       "from": "\t\tcase CloneFailed as e:\n\t\t\tfailed = failed.Append(DiscardFailure{Name: w.Name, Path: w.Path, Cause: e})\n\t\t\treleaseCreating(t, w)\n\t\t\tcontinue",
       "to": "\t\tcase CloneFailed as e:\n\t\t\tfailed = failed.Append(DiscardFailure{Name: w.Name, Path: w.Path, Cause: e})\n\t\t\treleaseCreating(t, w)\n\t\t\tbreak",
       "rule": "GcKeepsGoingAfterFailures needs both failed records reported, and the healthy tail record and tree purged.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:GcKeepsGoingAfterFailures"
       ]
     },
     {
@@ -195,13 +190,8 @@
       "from": "\tif o.Dry {",
       "to": "\tif o.Dry && false {",
       "rule": "GcPreviewDoesNotDiscard requires a populated preview with the tree and registry still intact.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:GcPreviewDoesNotDiscard"
       ]
     },
     {
@@ -307,14 +297,8 @@
       "from": "\t\t\tif !kept {\n",
       "to": "\t\t\tif !kept && false {\n",
       "rule": "rm refuses a workspace whose work is not in its parent unless -abandon: memory's ToolAgreesWithTheReference (an edit, then rm), the rm-dirty case.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work",
-        "examples:work"
+        "modules/work/memory:law:ToolAgreesWithTheReference"
       ]
     },
     {
@@ -340,13 +324,8 @@
       "from": "\t\t\tif taken && !t.copier.Has(TombOf(t.home, w.Id)) {\n",
       "to": "\t\t\tif taken && t.copier.Has(TombOf(t.home, w.Id)) {\n",
       "rule": "A crash between the reservation and the clone leaves Creating, and gc removes its record and its tree once its maker is gone: memory's ToolAgreesWithTheReference (CrashOp, GcOp), StoppedWriterIsFinished.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoDeleteUnderTheLock"
       ]
     },
     {
@@ -474,13 +453,8 @@
       "from": "let add = []string{\"add\", \"--all\", \"--\", \".\"}",
       "to": "let add = []string{\"add\", \"--update\", \"--\", \".\"}",
       "rule": "git's snapshot holds the untracked files: the ready case's snapshot tree holds note.txt.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/git:SnapshotLeavesTheIndex"
       ]
     },
     {
@@ -1245,13 +1219,8 @@
       "from": "\tlet (by, _) = cloned(t, m.Parent, staging, m.Copy, false) catch {",
       "to": "\ttry hold(t)\n\tlet (by, _) = cloned(t, m.Parent, staging, m.Copy, false) catch {",
       "rule": "No clone runs under the registry's lock: NoCopyUnderTheLock.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoCopyUnderTheLock"
       ]
     },
     {
@@ -1261,13 +1230,8 @@
       "from": "\tif token == \"\" {\n\t\treturn option.None",
       "to": "\tif true {\n\t\treturn option.None",
       "rule": "A new with the token of an earlier one answers that workspace and makes no second record: ReservingWithATokenTwiceIsOnce.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ReservingWithATokenTwiceIsOnce"
       ]
     },
     {
@@ -1400,13 +1364,8 @@
       "from": "\t\tmatch try cloneable(t, p.Value) {\n\t\tcase option.Some[Workspace] as w:\n\t\t\tif w.Value.Path != m.Parent || w.Value.Id != m.ParentId {\n\t\t\t\treturn NoWorkspace{Name: p.Value}\n\t\t\t}\n\t\tcase option.None:\n\t\t\treturn NoWorkspace{Name: p.Value}\n\t\t}\n",
       "to": "\t\tlet _ = p.Value\n",
       "rule": "Claim reads the -on parent again under the lock: a new whose parent an rm took after Look claims nothing (rift#56): ClaimReadsTheParentAgain, SchedulesKeepTheInvariants (the claim's parent is live).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ClaimReadsTheParentAgain"
       ]
     },
     {
@@ -1416,13 +1375,8 @@
       "from": "if w.Value.Path != m.Parent || w.Value.Id != m.ParentId {",
       "to": "if w.Value.Path != m.Parent {",
       "rule": "Claim checks the parent's id, so a parent replaced at the same folder after Look is not the one claimed: ClaimReadsTheParentAgain (replaced).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ClaimReadsTheParentAgain"
       ]
     },
     {
@@ -1432,13 +1386,8 @@
       "from": "\t\t\tif try cloneable(t, on.Value) == option.None {\n\t\t\t\treturn NoWorkspace{Name: on.Value}\n\t\t\t}\n",
       "to": "\t\t\tlet _ = on.Value\n",
       "rule": "A new -on whose parent an rm took while it read the parent's branch answers NoWorkspace, not Git's failure: SchedulesKeepTheInvariants (no Begin answers VcsFailed).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SchedulesKeepTheInvariants"
       ]
     },
     {
@@ -1448,13 +1397,8 @@
       "from": "let env = []string{\"GIT_INDEX_FILE\", filepath.Join([]string{dir, SnapshotIndex})}",
       "to": "let env = []string{\"WORK_UNUSED\", filepath.Join([]string{dir, SnapshotIndex})}",
       "rule": "git's snapshot builds its tree in an index of its own, so the user's index stays as it was: git's SnapshotLeavesTheIndex (TestAmbient).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:SnapshotLeavesTheIndex"
       ]
     },
     {
@@ -2213,13 +2157,8 @@
       "from": "\t\tat = start + size + 1\n",
       "to": "\t\tat = start + size\n",
       "rule": "Read takes each blob of cat-file --batch by its size and the newline after it (git's SnapshotLeavesTheIndex reads four files).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:SnapshotLeavesTheIndex"
       ]
     },
     {
@@ -2700,13 +2639,8 @@
       "from": "\tif started.Status != 0 && head.Status == 0 {\n",
       "to": "\tif started.Status != 0 && head.Status == 0 && false {\n",
       "rule": "Snapshot reads HEAD afresh into an index of its own that read-tree -m cannot read (git's SnapshotReadsABadIndexAfresh).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:SnapshotReadsABadIndexAfresh"
       ]
     },
     {
@@ -4077,13 +4011,8 @@
       "from": "\tlet staging = StagingOf(t.home, m.Id)\n\tt.copier.Placeable(",
       "to": "\tlet staging = m.Path\n\tt.copier.Placeable(",
       "rule": "new clones into its staging folder and places it by one rename, so a folder at a workspace's path is never half made (SchedulesKeepTheInvariants, ListShowsAStrandedReservation).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SchedulesKeepTheInvariants"
       ]
     },
     {
@@ -4093,13 +4022,8 @@
       "from": "\tt.copier.Placeable(StagingFolder(t.home), t.home) catch {",
       "to": "\tt.copier.Placeable(t.home, t.home) catch {",
       "rule": "Stage refuses a staging folder on another file system than the home before any copy (PlaceNeverCopies).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PlaceNeverCopies"
       ]
     },
     {
@@ -4109,13 +4033,8 @@
       "from": "\tlet marked = mark(t, staging, m.Id) catch {",
       "to": "\tlet marked = mark(t, staging, staging) catch {",
       "rule": "The marker is the id, path-free, so a placed clone is its record's after the rename (SchedulesKeepTheInvariants: a dead maker's placed clone is settled; ListShowsAStrandedReservation at 3).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SchedulesKeepTheInvariants"
       ]
     },
     {
@@ -4237,13 +4156,8 @@
       "from": "func DiscardOf(t Tool, w Workspace) fails Missing | CloneFailed {\n\tif !t.copier.Has(w.Path) {",
       "to": "func DiscardOf(t Tool, w Workspace) fails Missing | CloneFailed {\n\tif !t.copier.Has(w.Path + \"/.git\") {",
       "rule": "A gc stopped inside its deletes deletes the rest of a part-deleted folder next time, before it buries the record (SchedulesKeepTheInvariants' cut in the discards).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SchedulesKeepTheInvariants"
       ]
     },
     {
