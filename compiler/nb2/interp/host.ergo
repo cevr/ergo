@@ -333,8 +333,8 @@ func runHostWith(p mir.Program, args []V, steps int, initialTape []HostOp, ask f
 		for !fb.done {
 			match stepUntilHost(&m, &fb) {
 			case option.Some as req:
-				let (op, opArgs) = req.Value
-				resumeHost(&m, &fb, ask(op, opArgs))
+				let (op, raw) = req.Value
+				resumeHost(&m, &fb, ask(op, rootArgs(m, op, raw)))
 			case option.None:
 			}
 		}
@@ -347,8 +347,8 @@ func runHostWith(p mir.Program, args []V, steps int, initialTape []HostOp, ask f
 	for more {
 		match schedule(&m) {
 		case option.Some as req:
-			let (op, opArgs) = req.Value
-			resumeQueued(&m, ask(op, opArgs))
+			let (op, raw) = req.Value
+			resumeQueued(&m, ask(op, rootArgs(m, op, raw)))
 		case option.None:
 			more = false
 		}
@@ -522,6 +522,13 @@ func performHostOp(st mut hostState, op string, args []V, cores int) HostOp need
 
 func performHostFullOp(st mut hostState, op string, args []V, cores int, cwd string, h option.Option[fs.Host]) HostOp needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	let at = hostArgsText(op, args)
+	if op == "ergo_fs_stat" {
+		match h {
+		case option.Some as host:
+			return HostOp{Op: op, Args: at, Ints: statFollowed(host.Value, args[0].S), Str: "", Strs: []string{}}
+		case option.None:
+		}
+	}
 	if isHostFsOp(op) {
 		return performHostFsOp(op, args, at, cwd)
 	}
@@ -742,11 +749,27 @@ func rootOpenAnswer(op string, at string, idx int, name string, e int, reason st
 // permission bits and, for a folder, S_IFDIR (FSHostRootStat's). A root
 // the program closed answers rootClosedText and the host is not asked.
 func performRootOp(st hostState, op string, args []V, at string) HostOp {
-	let (idx, closed) = rootKeyParts(args[0].S)
-	if closed || idx < 0 || idx >= st.roots.Len() {
+	rootOpAnswer(op, at, args[0].S, func(idx int) HostOp {
+		if idx < 0 || idx >= st.roots.Len() {
+			return rootFailed(op, at, 9, "")
+		}
+		rootRead(st.roots[idx], op, args, at)
+	})
+}
+
+// rootOpAnswer is the answer of the read op of the root key names: a root
+// the program closed answers rootClosedText, and read is not called;
+// otherwise read of the root's index answers.
+func rootOpAnswer(op string, at string, key string, read func(int) HostOp) HostOp {
+	let (idx, closed) = rootKeyParts(key)
+	if closed {
 		return rootFailed(op, at, -1, rootClosedText)
 	}
-	let r = st.roots[idx]
+	read(idx)
+}
+
+// rootRead is op of args on the open root r (performRootOp's layout).
+func rootRead(r fs.HostRoot, op string, args []V, at string) HostOp {
 	let p = args[1].S
 	match op {
 	case "ergo_root_read_file":
@@ -1018,6 +1041,18 @@ func statInts(path string, follow bool) []int needs fs.Files | fs.Entries {
 		return []int{info.Size, byInfo | info.Perm, 0, 0, 0}
 	}
 	[]int{info.Size, kind | info.Perm, int(bits.Signed64(fs.Dev(e.ID))), int(bits.Signed64(fs.Ino(e.ID))), 0}
+}
+
+// statFollowed is statInts of path followed, its device and inode those
+// of the file its links lead to: the stat of h's Resolve of path, which
+// passes no link (statInts alone gives none through a link); statInts of
+// path when it does not resolve.
+func statFollowed(h fs.Host, path string) []int needs fs.Files | fs.Entries {
+	let real = fs.Resolve(h, path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return statInts(path, true)
+	}
+	statInts(real, true)
 }
 
 // statInfo is fs.Files' Stat (follow) or Lstat of path.
@@ -1626,4 +1661,88 @@ law HostFsWritesStatAndOpenBoundedRecordOnce(nameIdx uint8, body string) {
 	let gr = Run(&given, []V{})
 	assert gr.Kind == RValue && gr.V.N == r.V.N && given.Out.String() == want
 	true
+}
+
+// rootLifecycleProgram opens the root dir, reads path f through it,
+// prints the text, the root's Name and, after closing it, the failure of
+// a second read; then opens dir + "/missing" and answers its errno.
+func rootLifecycleProgram(dir string) mir.Program {
+	let mut t = mir.NewTable()
+	let handleTy = mir.Handle(&t, "root", mir.TInt)
+	let openT = mir.TupleOf(&t, []int{handleTy, mir.TInt, mir.TString})
+	let readT = mir.TupleOf(&t, []int{mir.TString, mir.TInt, mir.TString})
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	let drop = func(a int) mir.Ins { mir.Ins{Op: mir.ODrop, D: -1, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let field = func(d int, a int, b int) mir.Ins { mir.Ins{Op: mir.OField, D: d, A: a, B: b, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let str = func(d int, a int) mir.Ins { mir.Ins{Op: mir.OStr, D: d, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let code = []mir.Ins{
+		str(0, 0),
+		ext(1, []int{0}, "ergo_root_open"),
+		field(2, 1, 0),
+		field(3, 1, 1),
+		drop(1),
+		str(4, 1),
+		ext(5, []int{2, 4}, "ergo_root_read_file"),
+		field(6, 5, 0),
+		drop(5),
+		ext(-1, []int{6}, "ergo_io_print"),
+		drop(6),
+		ext(7, []int{2}, "ergo_root_name"),
+		ext(-1, []int{7}, "ergo_io_print"),
+		drop(7),
+		ext(-1, []int{2}, "ergo_root_close"),
+		ext(8, []int{2, 4}, "ergo_root_read_file"),
+		field(9, 8, 2),
+		drop(8),
+		ext(-1, []int{9}, "ergo_io_print"),
+		drop(9),
+		drop(2),
+		drop(4),
+		str(10, 2),
+		ext(11, []int{10}, "ergo_root_open"),
+		field(12, 11, 1),
+		drop(11),
+		drop(10),
+		drop(0),
+		mir.Ins{Op: mir.ORet, D: -1, A: 12, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let locals = []int{mir.TString, openT, handleTy, mir.TInt, mir.TString, readT, mir.TString, mir.TString, readT, mir.TString, mir.TString, openT, mir.TInt}
+	let f = mir.NewFunc("Main", 0, locals, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{dir, "f", dir + "/missing"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// HostRootLifecycleAndTapeReplayMatchPlainAndRC: a program opening the
+// root dir, reading f through it, reading its Name, closing it and
+// reading f again, then opening a folder that is not there, asks the host
+// for the openings and the first read in order and answers the read
+// after the close "file already closed" without reading (rootOpAnswer);
+// it prints the text, the name dir and that failure and answers the
+// failed opening's errno; a run given the recorded tape and the counted
+// replay (CheckRCHost) give the same with no cell left, the failed
+// opening's null root included.
+law HostRootLifecycleAndTapeReplayMatchPlainAndRC(dir string, body string) {
+	let p = rootLifecycleProgram(dir)
+	let mut reads = 0
+	let (m, r) = runHostWith(p, []V{}, 1000000, []HostOp{}, func(op string, args []V) HostOp {
+		let at = hostArgsText(op, args)
+		if op == "ergo_root_open" {
+			return if args[0].S == dir { rootOpenAnswer(op, at, 0, dir, 0, "") } else { rootOpenAnswer(op, at, -1, "", 2, "") }
+		}
+		rootOpAnswer(op, at, args[0].S, func(_ int) HostOp {
+			reads = reads + 1
+			HostOp{Op: op, Args: at, Ints: []int{0}, Str: body, Strs: []string{""}}
+		})
+	})
+	let want = body + dir + rootClosedText
+	assert reads == 1 && r.Kind == RValue && r.V.N == 2 && m.Out.String() == want
+	let mut asked = []string{}
+	for op in m.Tape {
+		asked = asked.Append(op.Op)
+	}
+	assert asked == []string{"ergo_root_open", "ergo_root_read_file", "ergo_root_read_file", "ergo_root_open"}
+	let mut given = New(p, 1000000)
+	given.Tape = m.Tape
+	let gr = Run(&given, []V{})
+	assert gr.Kind == RValue && gr.V.N == 2 && given.Out.String() == want
+	CheckRCHost(p, []V{}, r, want, m.Tape) == ""
 }
