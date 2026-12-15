@@ -776,6 +776,30 @@
       "killers": [
         "compiler/hygiene:law:SpecItemsCitedLaw"
       ]
+    },
+    {
+      "name": "hygiene-fixedwait-const-sleep-accepted",
+      "origin": "wf10 HYGIENE-TESTS-FIXEDWAIT-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/fixedwait.ergo",
+      "decl": "fixedWaitCall",
+      "from": "\tif ok && d > 0 {",
+      "to": "\tif false && ok && d > 0 {",
+      "rule": "A constant duration passed to Sleep, time.Sleep, After, time.After or StopAfter is a fixed wait and must be reported: accepting it lets a load-dependent test sleep through.",
+      "killers": [
+        "compiler/hygiene:law:TestsWaitNoFixedTimeLaw"
+      ]
+    },
+    {
+      "name": "hygiene-fixedwait-stale-allow-kept",
+      "origin": "wf10 HYGIENE-TESTS-FIXEDWAIT-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/fixedwait.ergo",
+      "decl": "FixedWaitFindings",
+      "from": "\t\tif used.Get(key) == option.None {",
+      "to": "\t\tif false && used.Get(key) == option.None {",
+      "rule": "An allowlist row that admits no fixed wait is stale and must be reported: keeping it hides a dead exception and lets the list drift.",
+      "killers": [
+        "compiler/hygiene:law:TestsWaitNoFixedTimeLaw"
+      ]
     }
   ]
 }
