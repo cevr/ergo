@@ -200,14 +200,9 @@
       "file": "modules/work/work/workcli/cli.ergo",
       "from": "Dry: f4.Get(v)",
       "to": "Dry: false",
-      "rule": "The gc-dry CLI case catches a parsed flag that does not reach the domain.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
+      "rule": "GcDryFlagForwardsDryRunToDomain requires Parse to forward the -dry flag to the gc call's Dry.",
       "killers": [
-        "examples:work"
+        "modules/work/work/workcli:law:GcDryFlagForwardsDryRunToDomain"
       ]
     },
     {
