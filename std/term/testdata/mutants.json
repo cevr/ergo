@@ -13,6 +13,42 @@
         "std/term:law:ScriptRecordsEachWriteInOrder",
         "modules/cells/host:law:PatchIsOneFrame"
       ]
+    },
+    {
+      "name": "term-guard-double-close-pops-outer",
+      "origin": "std-term-owned-guard-mouse-and-kitty",
+      "file": "std/term/guard.ergo",
+      "decl": "Close",
+      "from": "\tlet first = sync.Modify(g.closed, func(v bool) (bool, bool) { (!v, true) })",
+      "to": "\tlet first = sync.Modify(g.closed, func(v bool) (bool, bool) { (true, v) })",
+      "rule": "GuardCloseIsIdempotentAndLIFO: closing a Guard's copies again restores nothing, so the outer mode stays; a closed that never flips (true, v) restores on every Close and pops the outer mode.",
+      "killers": [
+        "std/term:law:GuardCloseIsIdempotentAndLIFO"
+      ]
+    },
+    {
+      "name": "term-kitty-pua-decoded-as-char",
+      "origin": "std-term-owned-guard-mouse-and-kitty",
+      "file": "std/term/keys.ergo",
+      "decl": "kittyKey",
+      "from": "\t\tF{N: code - 57363}",
+      "to": "\t\tChar{Text: utf8.RuneText(rune(code))}",
+      "rule": "KittyFunctionalAndSgrMouseRoundTrip: kitty's functional PUA codes 57348..57399 decode to their named keys, F1..F35 among them, never to a Char of the private-use rune.",
+      "killers": [
+        "std/term:law:KittyFunctionalAndSgrMouseRoundTrip"
+      ]
+    },
+    {
+      "name": "term-sgr-mouse-release-treated-as-press",
+      "origin": "std-term-owned-guard-mouse-and-kitty",
+      "file": "std/term/mouse.ergo",
+      "decl": "ParseMouse",
+      "from": "\t\tMouseUp",
+      "to": "\t\tMouseDown",
+      "rule": "KittyFunctionalAndSgrMouseRoundTrip: an SGR report ending in m is a release, MouseUp, through ParseMouse and round-tripped by EncodeMouse, never a press.",
+      "killers": [
+        "std/term:law:KittyFunctionalAndSgrMouseRoundTrip"
+      ]
     }
   ]
 }
