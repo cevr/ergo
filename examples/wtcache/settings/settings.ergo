@@ -72,5 +72,55 @@ func Load(c Cache, key string) option.Option[string] fails strconv.Malformed nee
 	}
 }
 
+// settingsLawBacking is an in-package Backing for the cache's law. It
+// counts the Backing reads, so the law shows a cold load reads once and a
+// warm load none.
+type settingsLawBacking { lines sync.Ref[Map[string, string]], reads sync.Ref[int] } implements Backing
+
+func Write(b settingsLawBacking, key string, line string) {
+	b.lines.Update() func(lines Map[string, string]) Map[string, string] { lines.Put(key, line) }
+}
+
+func Read(b settingsLawBacking, key string) option.Option[string] {
+	b.reads.Update() func(n int) int { n + 1 }
+	b.lines.Get().Get(key)
+}
+
+// SetWritesThroughAndLoadCachesBackingValue: Set writes the encoded value
+// through to the Backing and keeps the decoded value; a cold Load reads
+// the Backing once and caches the value, so a second Load reads it from
+// the cache; a malformed Backing line fails Decode and leaves the cache
+// empty under its key.
+law SetWritesThroughAndLoadCachesBackingValue(key string, first string, second string) {
+	let b = settingsLawBacking{
+		lines: sync.NewRef[Map[string, string]](Map[string, string]{}),
+		reads: sync.NewRef[int](0),
+	}
+	let c = NewCache()
+	let otherKey = key + "-other"
+	let badKey = key + "-bad"
+	let mut ok = true
+	with context { Backing: b } {
+		try Set(c, key, first)
+		ok = ok && Get(c, key) == option.Some[string]{Value: first} && b.lines.Get().Get(key) == option.Some[string]{Value: Encode(first)}
+		try Set(c, otherKey, second)
+		ok = ok && Get(c, otherKey) == option.Some[string]{Value: second} && b.lines.Get().Get(otherKey) == option.Some[string]{Value: Encode(second)}
+		let cold = NewCache()
+		let loaded = try Load(cold, key)
+		ok = ok && loaded == option.Some[string]{Value: first} && b.reads.Get() == 1 && Get(cold, key) == option.Some[string]{Value: first}
+		let warm = try Load(cold, key)
+		ok = ok && warm == option.Some[string]{Value: first} && b.reads.Get() == 1
+		Backing.Write(badKey, "unquoted")
+		let mut malformed = false
+		let absent = Load(cold, badKey) catch {
+		case strconv.Malformed:
+			malformed = true
+			option.None
+		}
+		ok = ok && malformed && absent == option.None && Get(cold, badKey) == option.None
+	}
+	ok
+}
+
 // RoundTrips: a value's line decodes to the value.
 law RoundTrips(value string) { try Decode(Encode(value)) == value }
