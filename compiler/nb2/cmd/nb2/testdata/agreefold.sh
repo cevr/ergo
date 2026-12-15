@@ -11,6 +11,12 @@
 #   once       a program in two shards: the fold fails
 #   died       a shard killed by a signal: the run fails naming the shard
 #   jobs       NB2AGREE_JOBS=0 is refused
+#   nooracle   NB2AGREE_NO_GO=1: no "go oracle" row is written, each tier
+#              writes an obs row, agreeing tiers pass and a tier whose
+#              observation differs fails naming DISAGREE. Kills the
+#              mutant that fabricates a go oracle row (or sends obs rows
+#              to the Go judge, which cannot judge them pairwise) on an
+#              oracle-less run.
 set -e
 case=${1:?usage: agreefold.sh split|missing|truncated|listed|once|died|jobs}
 root=$(cd "$(dirname "$0")/../../../../.." && pwd)
@@ -46,6 +52,32 @@ refold() {
 	! grep -q ' of ' "$t/fold.txt" || fail "a count line after a failed fold"
 }
 case $case in
+nooracle)
+	export NB2AGREE_NO_GO=1
+	run 2 o
+	[ "$rc" = 0 ] || fail "agreeing tiers: exit $rc: $(cat "$t/o.err")"
+	! grep -q ' go oracle ' "$t/o/outcomes.txt" || fail "a go oracle row in an oracle-less run: $(cat "$t/o/outcomes.txt")"
+	grep -q ' obs ' "$t/o/outcomes.txt" || fail "no obs row in an oracle-less run: $(cat "$t/o/outcomes.txt")"
+	grep -q '^agree 3 refused 0 disagree 0 of 3 (no oracle)$' "$t/o.txt" || fail "interp counts: $(cat "$t/o.txt")"
+	grep -q '^native agree 3 refused 0 disagree 0 of 3 (no oracle)$' "$t/o.txt" || fail "native counts: $(cat "$t/o.txt")"
+	grep -q '^rc native agree 3 leak 0 crash 0 refused 0 of 3 (no oracle)$' "$t/o.txt" || fail "rcnative counts: $(cat "$t/o.txt")"
+	# Refolding the oracle-less run (still NB2AGREE_NO_GO=1) passes alike.
+	set +e
+	sh compiler/nb2/nb2agree.sh -fold "$t/o" >"$t/fold.txt" 2>"$t/fold.err"
+	rc=$?
+	set -e
+	[ "$rc" = 0 ] || fail "refold: exit $rc: $(cat "$t/fold.err")"
+	cmp -s "$t/o.txt" "$t/fold.txt" || fail "refold differs from the run: $(cat "$t/fold.txt")"
+	# One tier's observation changed: the fold fails naming DISAGREE.
+	sed -i.bak 's/^backslash native obs .*/backslash native obs value DIFFERENT/' "$t/o/res/backslash"
+	rm -f "$t/o/res/backslash.bak"
+	set +e
+	sh compiler/nb2/nb2agree.sh -fold "$t/o" >"$t/dis.txt" 2>"$t/dis.err"
+	rc=$?
+	set -e
+	[ "$rc" = 1 ] || fail "differing tiers: fold exit $rc, want 1: $(cat "$t/dis.txt") $(cat "$t/dis.err")"
+	grep -q 'NATIVE DISAGREE backslash: native \[value DIFFERENT\] interp \[' "$t/dis.txt" || fail "no DISAGREE naming backslash's tiers: $(cat "$t/dis.txt")"
+	;;
 jobs)
 	run 0 o
 	[ "$rc" = 2 ] || fail "exit $rc, want 2"

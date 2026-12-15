@@ -50,7 +50,12 @@
 # "nb2agree.sh -fold OUT" folds a finished OUT again. NB2AGREE_LIST names
 # another list, NB2AGREE_ONLY_LIST=1 leaves the generated programs out, and
 # NB2AGREE_NB2 names an nb2 already built (the fold's tests:
-# compiler/nb2/cmd/nb2/testdata/agreefold.sh).
+# compiler/nb2/cmd/nb2/testdata/agreefold.sh). NB2AGREE_NO_GO=1 runs a
+# program shard with no Go route: the Go route is not built, no
+# "go oracle" row is written, each non-refused tier writes an "obs" row
+# carrying its raw observation, and the fold judges those rows with the
+# Ergo agreejudge (compiler/cmd/agreejudge), which compares the tiers
+# against each other instead of against a Go oracle.
 # Run from the repository root.
 set -e
 fold_only=
@@ -67,7 +72,14 @@ die() {
 	exit 2
 }
 mkdir -p "$out"
-go build -o "$out/agreejudge" ./scripts/agreejudge >&2
+ergo=${NB2AGREE_ERGO:-$root/bin/ergo}
+no_go=
+[ "${NB2AGREE_NO_GO:-}" != 1 ] || no_go=1
+if [ -n "$no_go" ]; then
+	(cd compiler && "$ergo" build -o "$out/agreejudge" ./cmd/agreejudge) >&2
+else
+	go build -o "$out/agreejudge" ./scripts/agreejudge >&2
+fi
 # The corpus's own programs: compiler/nb2/testdata/agree-programs.txt, one
 # NAME=PATH per line (# starts a comment); a missing file or a repeated
 # name fails the run.
@@ -151,7 +163,9 @@ outcome() {
 # judgeout TIER OBS: the outcome of a tier that ran; with WANTOBS set the
 # tier must print the language's answer, else it must agree with the Go route.
 judgeout() {
-	if [ -n "$wantobs" ]; then
+	if [ -n "$no_go" ]; then
+		outcome "$1" obs "$2"
+	elif [ -n "$wantobs" ]; then
 		if [ "$2" = "$wantobs" ]; then
 			outcome "$1" disagree "$wantobs"
 		else
@@ -168,13 +182,16 @@ judgeout() {
 judge() {
 	name=$1 result=$2 d=$3
 	wantobs=
-	set +e
-	"$out/goroute.bin" "$name" >"$d/stdout" 2>"$d/stderr"
-	status=$?
-	set -e
-	goobs=$(observation "$result" "$status" "$d/stdout" "$d/stderr")
-	outcome go oracle "$goobs"
-	if [ -n "$(sed -n "s/^$name //p" "$root/compiler/nb2/testdata/oracle-wrong.txt" | head -n 1)" ]; then
+	goobs=
+	if [ -z "$no_go" ]; then
+		set +e
+		"$out/goroute.bin" "$name" >"$d/stdout" 2>"$d/stderr"
+		status=$?
+		set -e
+		goobs=$(observation "$result" "$status" "$d/stdout" "$d/stderr")
+		outcome go oracle "$goobs"
+	fi
+	if [ -z "$no_go" ] && [ -n "$(sed -n "s/^$name //p" "$root/compiler/nb2/testdata/oracle-wrong.txt" | head -n 1)" ]; then
 		want="$root/compiler/nb2/testdata/$name.want"
 		if [ -f "$want" ]; then
 			wantobs=$(observation "$result" 0 "$want" /dev/null)
@@ -214,7 +231,11 @@ judge() {
 	else
 		outcome rcnative refused ""
 	fi
-	printf '= 4\n'
+	if [ -n "$no_go" ]; then
+		printf '= 3\n'
+	else
+		printf '= 4\n'
+	fi
 }
 # runjob J: judge the programs of shards J, J+jobs, ..., each result
 # written whole (a rename).
@@ -249,7 +270,9 @@ built() {
 		[ "$(cat "$out/shard-$i.status" 2>/dev/null)" = 0 ] || refused "$i"
 		i=$((i+1))
 	done
-	[ "$(cat "$out/goroute.status" 2>/dev/null)" = 0 ] || die "the Go route's build failed (exit $(cat "$out/goroute.status" 2>/dev/null || echo none))"
+	if [ -z "$no_go" ]; then
+		[ "$(cat "$out/goroute.status" 2>/dev/null)" = 0 ] || die "the Go route's build failed (exit $(cat "$out/goroute.status" 2>/dev/null || echo none))"
+	fi
 	i=0
 	while [ "$i" -lt "$shards" ]; do
 		s=$(cat "$out/shard-$i.status" 2>/dev/null) || s=none
@@ -267,11 +290,13 @@ if [ -z "$fold_only" ]; then
 	# The builds print their output's path: to stderr, so OUT changes no line of stdout.
 	[ -n "${NB2AGREE_NB2:-}" ] || (cd compiler && "$ergo" build -o "$out/nb2" ./nb2/cmd/nb2) >&2
 	"$nb2" corpus -o "$c" -std "$root/std" -manifest "$@"
-	(
-		set +e
-		"$ergo" build -o "$out/goroute.bin" "$c/goroute" >&2
-		echo $? >"$out/goroute.status"
-	) &
+	if [ -z "$no_go" ]; then
+		(
+			set +e
+			"$ergo" build -o "$out/goroute.bin" "$c/goroute" >&2
+			echo $? >"$out/goroute.status"
+		) &
+	fi
 	i=0
 	while [ "$i" -lt "$shards" ]; do
 		echo "$i"
@@ -347,4 +372,13 @@ while read -r name kind seed result; do
 	tail -n 1 "$r" | grep -Eq '^= [0-9]+$' || die "the result for $name is truncated"
 	sed '$d' "$r" >>"$out/outcomes.txt"
 done <"$c/manifest.txt"
+if [ -n "$no_go" ]; then
+	exec "$out/agreejudge" -outcomes "$out/outcomes.txt" -wrong "$wrong" -known "$known" -interp-bound "$bound" -oracle "no oracle"
+fi
+# Oracle-less rows written by an earlier NB2AGREE_NO_GO=1 run: the Go
+# judge cannot read obs rows, so the Ergo judge judges them pairwise.
+if grep -q ' obs ' "$out/outcomes.txt"; then
+	(cd compiler && "$ergo" build -o "$out/agreejudge" ./cmd/agreejudge) >&2
+	exec "$out/agreejudge" -outcomes "$out/outcomes.txt" -wrong "$wrong" -known "$known" -interp-bound "$bound" -oracle "no oracle"
+fi
 exec "$out/agreejudge" -outcomes "$out/outcomes.txt" -wrong "$wrong" -known "$known" -interp-bound "$bound" -oracle "oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"
