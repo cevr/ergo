@@ -301,3 +301,154 @@ return #timers`, 2000), "[1024]")
 	atTimerLimit(w, "advanceOver", clockEval("advanceOver", `return kernel.after(100)`, 2000))
 	w.close()
 }
+
+// TestWorkerAwaitRacesCallAndTimer: when a cell awaits an in-flight host call
+// and a timer together, the wait wakes at the timer's deadline even though
+// the host holds the call open, settles the timer first, and leaves the call
+// handle pending for a later await that receives the host's answer; when the
+// host answers the call before the timer, the race takes the call's answer
+// and leaves the timer pending. It kills
+// atlas-kernel-await-waits-call-before-timer: with yieldwait() ignoring its
+// deadline, the waiter yields to the host instead of waking at the timer, so
+// the race never settles the timer. It runs the built worker because the
+// prelude's wait loop and the C++ VM's yieldwait are real behind the static
+// link, which no in-process check reaches; each worker runs under the
+// kernel's memory bound (startWorker).
+func TestWorkerAwaitRacesCallAndTimer(t *testing.T) {
+	needsBuild(t)
+	bin := builtWorker(t)
+	result := func(f workerFrame, value string) string {
+		call, _ := json.Marshal(f.Call)
+		return `{"type":"result","call":` + string(call) + `,"ok":true,"value":` + value + `}`
+	}
+	outputText := func(line []byte) string {
+		var o struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(line, &o); err != nil || o.Type != "output" {
+			t.Fatalf("not an output frame: %.200s", line)
+		}
+		return o.Text
+	}
+	// Order 1: the call is already in flight, the host holds it open, and the
+	// timer expires first. The race returns the timer's deadline and the
+	// later await receives the call's answer.
+	w := openWorker(t, bin)
+	const first = `local q = tools.start.echo({ n = 0 })
+local h = tools.start.echo({ n = 1 })
+local qv = tools.await(q)
+local t = kernel.after(50)
+local winner = tools.race({ t, h })
+print("winner", winner, kernel.clock)
+local hv = tools.await(h)
+return qv, winner, hv, kernel.clock, t:done(), h.done`
+	w.send(evalFrame("a", first, "echo"))
+	w.waiting = "the calls and yielded frame of cell a"
+	var calls []workerFrame
+	for {
+		f := w.next()
+		switch f.Type {
+		case "started":
+		case "call":
+			calls = append(calls, f)
+		case "yielded":
+			goto gotCalls
+		default:
+			t.Fatalf("cell a: got %.200s, want its calls and yielded frame", w.last)
+		}
+	}
+gotCalls:
+	w.waiting = ""
+	if len(calls) != 2 || !sameJSON(string(calls[0].Args), `{"n":0}`) || !sameJSON(string(calls[1].Args), `{"n":1}`) {
+		t.Fatalf("cell a made calls %+v, want echo n=0 then echo n=1", calls)
+	}
+	// Answer the first call, hold the second open, and send a snapshot as a
+	// marker the worker can answer before the timer only if the wait yielded.
+	w.send(result(calls[0], "10"))
+	w.send(`{"type":"snapshot"}`)
+	w.waiting = "the timer winner's output frame of cell a"
+	for {
+		f := w.next()
+		if f.Type == "error" {
+			t.Fatalf("cell a: the worker refused: %s", f.Message)
+		}
+		if f.Type == "stored" {
+			t.Fatalf("the worker answered the host before the timer woke the await: the wait did not park to the timer deadline")
+		}
+		if f.Type == "output" {
+			if got := outputText(w.last); got != "winner\t50\t50\n" {
+				t.Fatalf("cell a printed %q, want the timer deadline 50 first", got)
+			}
+			break
+		}
+	}
+	w.waiting = "the ended frame of cell a"
+	w.send(result(calls[1], "11"))
+	var end workerFrame
+	for {
+		f := w.next()
+		switch f.Type {
+		case "error":
+			t.Fatalf("cell a: the worker refused: %s", f.Message)
+		case "ended":
+			if f.Cell == "a" {
+				end = f
+				goto gotEnd
+			}
+		case "stored", "settled", "output":
+		default:
+			t.Fatalf("cell a: got %.200s, want its end", w.last)
+		}
+	}
+gotEnd:
+	w.waiting = ""
+	if end.Status != "ok" || !sameJSON(valuesOf(end), `[10,50,11,50,true,true]`) {
+		t.Fatalf("cell a ended %s with %s (value %s), want ok with [10,50,11,50,true,true]", end.Status, valuesOf(end), end.Value)
+	}
+	w.close()
+
+	// Order 2: the host answers the call before the timer, so the race takes
+	// the call's answer and leaves the timer pending.
+	w = openWorker(t, bin)
+	const second = `local h = tools.start.echo({ n = 2 })
+local t = kernel.after(3600000)
+return tools.race({ t, h }), kernel.clock, t:done()`
+	w.send(evalFrame("b", second, "echo"))
+	w.waiting = "the call and yielded frame of cell b"
+	var call workerFrame
+	for {
+		f := w.next()
+		switch f.Type {
+		case "started":
+		case "call":
+			call = f
+		case "yielded":
+			goto gotCall
+		default:
+			t.Fatalf("cell b: got %.200s, want its call and yielded frame", w.last)
+		}
+	}
+gotCall:
+	w.waiting = ""
+	w.send(result(call, "22"))
+	w.waiting = "the ended frame of cell b"
+	for {
+		f := w.next()
+		switch f.Type {
+		case "error":
+			t.Fatalf("cell b: the worker refused: %s", f.Message)
+		case "ended":
+			if f.Cell == "b" {
+				if f.Status != "ok" || !sameJSON(valuesOf(f), `[22,0,false]`) {
+					t.Fatalf("cell b ended %s with %s (value %s), want ok with [22,0,false]", f.Status, valuesOf(f), f.Value)
+				}
+				w.close()
+				return
+			}
+		case "settled", "output":
+		default:
+			t.Fatalf("cell b: got %.200s, want its end", w.last)
+		}
+	}
+}

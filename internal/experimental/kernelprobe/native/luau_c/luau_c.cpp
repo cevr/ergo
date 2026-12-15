@@ -1535,7 +1535,16 @@ struct kp_session {
     // A cell's listing: whether its eval gave one (listed), the tools and
     // the withheld tools as the eval gave them, and the Lua table l_listing
     // made of them at the cell's first use (listing_ref, freed with the cell).
-    struct Cell { lua_State* T; int ref; std::vector<std::string> bound; int64_t left = -1; int64_t ms = 0; bool listed = false; JsonVal tools = JsonVal::make_arr(); JsonVal withheld = JsonVal::make_arr(); int listing_ref = LUA_NOREF; };
+    struct Cell {
+        lua_State* T; int ref; std::vector<std::string> bound; int64_t left = -1; int64_t ms = 0; bool listed = false; JsonVal tools = JsonVal::make_arr(); JsonVal withheld = JsonVal::make_arr(); int listing_ref = LUA_NOREF;
+        // A yieldwait(at) that had calls to send the host yielded waiting
+        // with this timer deadline armed: when the cell next resumes, a
+        // deadline the wall has passed advances kernel.clock to it, so the
+        // await settles the expired timer before the call's answer.
+        bool wait_deadline_set = false;
+        int64_t wait_deadline_ms = 0;
+        std::chrono::steady_clock::time_point wait_deadline_until;
+    };
     std::map<std::string, Cell> cells;
     // The files each open cell attached (l_attach), each once as named, in
     // the order first named; dropped with the cell.
@@ -2206,7 +2215,15 @@ int l_take(lua_State* L) {
     return 3;
 }
 
-// l_yieldwait stops the cell until its caller resumes it.
+int rest_until_clock(lua_State* L, double at);
+
+// l_yieldwait(at) stops the cell until its caller resumes it. With a timer
+// deadline at (kernel.clock ms) and no calls left in the outbox to send the
+// host, it rests on Heard's condition variable until the clock reaches at,
+// as l_park does, and returns to the await loop so the expired timer is
+// settled first. With calls to send it yields to the worker and remembers
+// the deadline, so a resume after the wall reached at advances kernel.clock
+// to it before the cell runs again.
 int l_yieldwait(lua_State* L) {
     kp_session* s = session_of(L);
     if (L != s->running) {
@@ -2214,6 +2231,24 @@ int l_yieldwait(lua_State* L) {
     }
     if (!lua_isyieldable(L)) {
         luaL_error(L, "HostCallOutsideCell: a host call cannot be awaited across a metamethod or a C call");
+    }
+    double at = lua_gettop(L) >= 1 && lua_isnumber(L, 1) ? lua_tonumber(L, 1) : -1;
+    lua_getref(L, s->kernel_ref);
+    lua_getfield(L, -1, "clock");
+    double now_ms = lua_tonumber(L, -1);
+    lua_pop(L, 2);
+    if (s->outbox.arr.empty() && at >= 0) {
+        if (at > now_ms) return rest_until_clock(L, at);
+        return 0;
+    }
+    if (at > now_ms) {
+        auto it = s->cells.find(s->running_cell);
+        if (it != s->cells.end()) {
+            it->second.wait_deadline_set = true;
+            it->second.wait_deadline_ms = static_cast<int64_t>(at);
+            it->second.wait_deadline_until = std::chrono::steady_clock::now() +
+                std::chrono::milliseconds(static_cast<int64_t>(at - now_ms));
+        }
     }
     s->waiting = true;
     lua_settop(L, 0);
@@ -2318,7 +2353,7 @@ local function waitOnce(calls, at)
     if not iscell() then
         yield(WAIT, calls, at)
     elseif calls then
-        yieldwait()
+        yieldwait(at or -1)
     else
         park(at or -1)
     end
@@ -2468,6 +2503,32 @@ local tools = setmetatable({
         local out = {}
         for i, h in ipairs(hs) do out[i] = valueOf(h) end
         return out
+    end,
+    -- race returns the first handle to settle, leaving the others pending:
+    -- an expired timer or settled promise first, then a settled call.
+    race = function(hs)
+        local wait = waitOnce
+        while true do
+            local calls, at, promised = false, nil, false
+            for _, h in ipairs(hs) do
+                if getmetatable(h) == Timer and (h.cancelled or h.deadline <= kernel.clock) then return valueOf(h) end
+            end
+            for _, h in ipairs(hs) do
+                local mt = getmetatable(h)
+                if mt == Timer then
+                    if h.deadline > kernel.clock and (at == nil or h.deadline < at) then at = h.deadline end
+                elseif mt == Promise then
+                    if h.state ~= "pending" then return valueOf(h) end
+                    promised = true
+                else
+                    settle(h)
+                    if h.done then return valueOf(h) end
+                    calls = true
+                end
+            end
+            if not calls and at == nil and not promised then return end
+            wait(calls, at)
+        end
     end,
     await = function(h)
         await({ h })
@@ -4392,8 +4453,26 @@ void session_interrupt(lua_State* L, int gc) {
     }
 }
 
-// l_park(at) rests the running cell until kernel.clock reaches at (a timer's
-// deadline, in the kernel clock's ms), or for ever when at is negative (a
+// set_kernel_clock_ms advances the session's kernel.clock to at when at is
+// past it, never back.
+void set_kernel_clock_ms(kp_session* s, double at) {
+    lua_State* L = s->S;
+    lua_getref(L, s->kernel_ref);
+    lua_getfield(L, -1, "clock");
+    double now_ms = lua_tonumber(L, -1);
+    lua_pop(L, 1);
+    if (at > now_ms) {
+        bool ro = lua_getreadonly(L, -1) != 0;
+        lua_setreadonly(L, -1, false);
+        lua_pushnumber(L, at);
+        lua_setfield(L, -2, "clock");
+        lua_setreadonly(L, -1, ro);
+    }
+    lua_pop(L, 1);
+}
+
+// rest_until_clock rests the running cell until kernel.clock reaches at (a
+// timer's deadline, in kernel clock ms), or for ever when at is negative (a
 // promise nothing but the host can end), on Heard's condition variable: it
 // never spins. The wait is the kernel clock's distance, so a timer past due
 // rings at once and the clock the host drives decides what a cell sees; when
@@ -4401,10 +4480,8 @@ void session_interrupt(lua_State* L, int gc) {
 // compute: the cell's compute deadline moves by the time parked. A cut of the
 // cell ends the rest as a cut ends a computing cell; the host gone ends the
 // process (W17, W18).
-int l_park(lua_State* L) {
+int rest_until_clock(lua_State* L, double at) {
     kp_session* s = session_of(L);
-    double at = luaL_checknumber(L, 1);
-    if (!s || !s->running) luaL_error(L, "TimerOutsideCell: a timer is awaited only while a cell runs");
     lua_getref(L, s->kernel_ref);
     lua_getfield(L, -1, "clock");
     double now_ms = lua_tonumber(L, -1);
@@ -4447,6 +4524,15 @@ int l_park(lua_State* L) {
     return 0;
 }
 
+// l_park(at) rests the running cell until kernel.clock reaches at, as
+// rest_until_clock does.
+int l_park(lua_State* L) {
+    kp_session* s = session_of(L);
+    double at = luaL_checknumber(L, 1);
+    if (!s || !s->running) luaL_error(L, "TimerOutsideCell: a timer is awaited only while a cell runs");
+    return rest_until_clock(L, at);
+}
+
 // ErrText is the text of the error value on a dead cell thread's top, read
 // by l_error_text on the session thread.
 struct ErrText {
@@ -4472,6 +4558,12 @@ int l_error_text(lua_State* L) {
 // it waited on its calls between two stretches is not compute.
 char* run(kp_session* s, const std::string& cell, lua_State* T, int nargs) {
     kp_session::Cell& c = s->cells.at(cell);
+    if (c.wait_deadline_set) {
+        bool due = std::chrono::steady_clock::now() >= c.wait_deadline_until;
+        int64_t at = c.wait_deadline_ms;
+        c.wait_deadline_set = false;
+        if (due) set_kernel_clock_ms(s, static_cast<double>(at));
+    }
     s->running = T;
     s->running_cell = cell;
     s->waiting = false;
