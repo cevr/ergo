@@ -1,0 +1,196 @@
+import queue
+import sync
+import task
+import time
+import timeout
+
+// waitForVia is ExecWaitFor's native body (runtime/v1/exec/exec_start.go,
+// ExecWaitFor): a process that has already ended gives wait's status at
+// once and arms no deadline, even for a deadline of zero or less;
+// otherwise timeout.After races wait against d, leaving the process for
+// its owner when the deadline passes first.
+func waitForVia(exited func() bool, wait own func() int, d duration) int fails timeout.Expired needs time.Scheduler {
+	if exited() {
+		return wait()
+	}
+	try timeout.After(d) {
+		wait()
+	}
+}
+
+// waitfornativeCell is the process cell for waitForVia: whether it has
+// exited and the one status wait gives.
+type waitfornativeCell { Exited sync.Ref[bool], Status queue.Queue[int] }
+
+// waitfornativeNew is a live process cell.
+func waitfornativeNew() waitfornativeCell {
+	waitfornativeCell{Exited: sync.NewRef(false), Status: queue.New[int](1)}
+}
+
+// waitfornativeComplete ends the cell with code.
+func waitfornativeComplete(code int, c waitfornativeCell) {
+	if !c.Exited.Get() {
+		c.Exited.Set(true)
+		c.Status.Push(code) catch {
+		case queue.Closed:
+		}
+	}
+}
+
+// waitfornativeWaitFor is waitForVia on the cell, with Expired as -1.
+func waitfornativeWaitFor(d duration, c waitfornativeCell) int needs time.Scheduler {
+	waitForVia(func() bool { c.Exited.Get() }, func() int {
+		c.Status.Pop() catch {
+		case queue.Closed:
+			0
+		}
+	}, d) catch {
+	case timeout.Expired:
+		-1
+	}
+}
+
+// waitfornativeGoChild owns one memory-session process and runs the
+// case's waits on it.
+func waitfornativeGoChild(status int, goM MemorySessions, pidq queue.Queue[int], preExited bool, finishInTime bool, d duration) (int, int) needs time.Scheduler {
+	let p = goM.StartInteractive(New("app", []string{}), Streams{Stdout: Discard, Stderr: Discard}) catch {
+	case NotFound, Denied, Failed:
+		pidq.Push(-1) catch {
+		case queue.Closed:
+		}
+		return (-2, -2)
+	}
+	let pid = p.Pid()
+	pidq.Push(pid) catch {
+	case queue.Closed:
+	}
+	let complete = func() {
+		goM.Complete(Detached{Pid: pid, Start: int64(pid), Name: "app"}, status, 0)
+	}
+	if preExited {
+		complete()
+		let r = WaitFor(p, d) catch {
+		case timeout.Expired:
+			-1
+		}
+		return (r, r)
+	}
+	if d <= 0s {
+		let first = WaitFor(p, d) catch {
+		case timeout.Expired:
+			-1
+		}
+		complete()
+		let second = WaitFor(p, d) catch {
+		case timeout.Expired:
+			-1
+		}
+		return (first, second)
+	}
+	if finishInTime {
+		let r = WaitFor(p, d) catch {
+		case timeout.Expired:
+			-1
+		}
+		return (r, r)
+	}
+	let first = WaitFor(p, d) catch {
+	case timeout.Expired:
+		-1
+	}
+	complete()
+	let second = WaitFor(p, d) catch {
+	case timeout.Expired:
+		-1
+	}
+	(first, second)
+}
+
+// waitfornativeGoCase runs one case against Go's ExecWaitFor over
+// NewMemorySessions: it gives the first and second wait results (-1 for
+// Expired).
+func waitfornativeGoCase(status int, preExited bool, finishInTime bool, d duration) (int, int) {
+	let goM = NewMemorySessions([]string{"app"})
+	let m = time.NewManual(0)
+	let pidq = queue.New[int](1)
+	with context { time.Scheduler: m } {
+		let child = task.Go() { waitfornativeGoChild(status, goM, pidq, preExited, finishInTime, d) }
+		if !preExited && d > 0s {
+			let pid = pidq.Pop() catch {
+			case queue.Closed:
+				-1
+			}
+			if pid > 0 {
+				for m.Sleepers() == 0 {
+				}
+				goM.Complete(Detached{Pid: pid, Start: int64(pid), Name: "app"}, status, 0)
+			}
+		}
+		child.Wait()
+	}
+}
+
+// waitfornativeTwinChild runs the case's waits for waitForVia on a
+// process cell.
+func waitfornativeTwinChild(status int, cell waitfornativeCell, preExited bool, finishInTime bool, d duration) (int, int) needs time.Scheduler {
+	if preExited {
+		waitfornativeComplete(status, cell)
+		let r = waitfornativeWaitFor(d, cell)
+		return (r, r)
+	}
+	if d <= 0s {
+		let first = waitfornativeWaitFor(d, cell)
+		waitfornativeComplete(status, cell)
+		let second = waitfornativeWaitFor(d, cell)
+		return (first, second)
+	}
+	if finishInTime {
+		let r = waitfornativeWaitFor(d, cell)
+		return (r, r)
+	}
+	let first = waitfornativeWaitFor(d, cell)
+	waitfornativeComplete(status, cell)
+	let second = waitfornativeWaitFor(d, cell)
+	(first, second)
+}
+
+// waitfornativeTwinCase runs the same case for waitForVia on a process
+// cell: it gives the first and second wait results (-1 for Expired).
+func waitfornativeTwinCase(status int, preExited bool, finishInTime bool, d duration) (int, int) {
+	let cell = waitfornativeNew()
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let child = task.Go() { waitfornativeTwinChild(status, cell, preExited, finishInTime, d) }
+		if !preExited && d > 0s {
+			for m.Sleepers() == 0 {
+			}
+			waitfornativeComplete(status, cell)
+		}
+		child.Wait()
+	}
+}
+
+// WaitForViaAgreesWithGoUnderVirtualClock: waitForVia agrees with Go's
+// ExecWaitFor over NewMemorySessions under a virtual clock: a process
+// already ended gives its status whatever d is (zero and negative
+// included) and arms no deadline; a live process fails Expired when d
+// passes first and stays observable to a second wait; and one completed
+// before d gives its status.
+law WaitForViaAgreesWithGoUnderVirtualClock(code uint8, preExited bool, nonPositive bool, finishInTime bool) {
+	let status = int(code)
+	let d = if nonPositive {
+		if int(code%2) == 0 {
+			0s
+		} else {
+			-1s
+		}
+	} else if preExited || finishInTime {
+		1s
+	} else {
+		0s
+	}
+	let (g1, g2) = waitfornativeGoCase(status, preExited, finishInTime, d)
+	let (t1, t2) = waitfornativeTwinCase(status, preExited, finishInTime, d)
+	let want1 = if preExited || (d > 0s && finishInTime) { status } else { -1 }
+	g1 == t1 && g2 == t2 && g1 == want1 && g2 == status
+}
