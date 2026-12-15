@@ -7160,6 +7160,22 @@
       "killers": [
         "modules/atlas/kernel/host:law:CleanRestartTellsNoLoss"
       ]
+    },
+    {
+      "name": "atlas-kernel-pending-timer-limit-unenforced",
+      "origin": "ATLAS-KERNEL-PENDING-TIMERS-ARE-BOUNDED",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        if pendingTimerCount >= MAX_PENDING_TIMERS then\n            error(\"TimerLimit: too many pending timers (max 1024)\", 2)\n",
+      "to": "        if false and pendingTimerCount >= MAX_PENDING_TIMERS then\n            error(\"TimerLimit: too many pending timers (max 1024)\", 2)\n",
+      "rule": "kernel.after bounds unsettled pending timers at MAX_PENDING_TIMERS (1024) and raises TimerLimit when armed past the ceiling, while cancelled, expired, or restored timers are accounted accurately.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerPendingTimersAreBounded"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerPendingTimersAreBounded"
+      ]
     }
   ]
 }

@@ -429,7 +429,7 @@ func genGraphProgram(r *rand.Rand, first int) (string, graphProgram) {
 			fmt.Fprintf(&asks, "\t\ta%d.Ask(%s) catch {\n\t\tcase actor.Stopped:\n\t\t}\n", k, signals[r.Intn(len(signals))].val)
 		}
 		run := func(m string) string {
-			return fmt.Sprintf("\t\tlet a%d = actor.StartMachine(%s{}, 0, func(o int) {})\n%s\t\ta%d.Stop()\n", k, m, asks.String(), k)
+			return fmt.Sprintf("\t\tlet a%d = actor.StartMachine(%s, 0, func(o int) {})\n%s\t\ta%d.Stop()\n", k, m, asks.String(), k)
 		}
 		twin := k == 3
 		mains = append(mains, run(fmt.Sprintf("M%d", k)))

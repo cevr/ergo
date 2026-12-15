@@ -1515,6 +1515,8 @@ struct kp_session {
     int call_handle_ref = LUA_NOREF; // the prelude's CallHandle: a held call's live handle
     int data_handles_ref = LUA_NOREF; // the prelude's set of handle metatables a snapshot stores as data (CallHandle, ShellHandle, SubagentHandle)
     int ledgers_ref = LUA_NOREF; // the prelude's ledgers: a cut cell's maps in flight, as text
+    int track_timers_ref = LUA_NOREF; // the prelude's tracker for restored unsettled timers
+    bool saw_restored_timer = false;
     // The prelude's chunk (kept alive by prelude_ref), its prototypes, and
     // the locals its functions share, each named as register_prelude named
     // it: a snapshot stores a prelude function a coroutine waits in by its
@@ -1861,7 +1863,7 @@ void register_prelude(lua_State* L, kp_session* s) {
         lua_getglobal(L, g);
         lua_rawseti(L, q, ++tail);
     }
-    for (int ref : {s->runner_ref, s->handle_ref, s->call_handle_ref, s->data_handles_ref, s->ledgers_ref}) {
+    for (int ref : {s->runner_ref, s->handle_ref, s->call_handle_ref, s->data_handles_ref, s->ledgers_ref, s->track_timers_ref}) {
         if (ref == LUA_NOREF) continue;
         lua_getref(L, ref);
         lua_rawseti(L, q, ++tail);
@@ -2581,6 +2583,30 @@ CallHandle.__index = boundIndex(callMethods)
 -- is a promise the cell settles once: p:resolve(v) and p:reject(err) answer
 -- whether they settled it, p:done() whether it is settled. tools.await and
 -- tools.all take either beside a call's handle.
+local MAX_PENDING_TIMERS = 1024
+local pendingTimers = {}
+local pendingTimerCount = 0
+local function sweepTimers()
+    for t in pairs(pendingTimers) do
+        if t.cancelled or type(t.deadline) ~= "number" or t.deadline <= kernel.clock then
+            pendingTimers[t] = nil
+            pendingTimerCount -= 1
+        end
+    end
+end
+local function trackTimer(t)
+    if not t.cancelled and type(t.deadline) == "number" and t.deadline > kernel.clock and not pendingTimers[t] then
+        pendingTimers[t] = true
+        pendingTimerCount += 1
+    end
+end
+local function trackRestoredTimers(tables)
+    for _, v in pairs(tables) do
+        if type(v) == "table" and getmetatable(v) == Timer then
+            trackTimer(v)
+        end
+    end
+end
 Timer.__index = boundIndex({
     done = function(t) return t.cancelled or t.deadline <= kernel.clock end,
     remaining = function(t)
@@ -2588,7 +2614,11 @@ Timer.__index = boundIndex({
         return math.max(0, t.deadline - kernel.clock)
     end,
     cancel = function(t)
-        if t.deadline > kernel.clock then t.cancelled = true end
+        if not t.cancelled and t.deadline > kernel.clock then t.cancelled = true end
+        if pendingTimers[t] then
+            pendingTimers[t] = nil
+            pendingTimerCount -= 1
+        end
         return t
     end,
 })
@@ -2606,7 +2636,19 @@ local function after(ms)
     if type(ms) ~= "number" or ms ~= ms or ms < 0 or ms == math.huge then
         error("kernel.after takes a finite number of ms, 0 or more", 2)
     end
-    return setmetatable({ deadline = kernel.clock + math.floor(ms), cancelled = false }, Timer)
+    local deadline = kernel.clock + math.floor(ms)
+    if deadline > kernel.clock then
+        if pendingTimerCount >= MAX_PENDING_TIMERS then sweepTimers() end
+        if pendingTimerCount >= MAX_PENDING_TIMERS then
+            error("TimerLimit: too many pending timers (max 1024)", 2)
+        end
+    end
+    local t = setmetatable({ deadline = deadline, cancelled = false }, Timer)
+    if deadline > kernel.clock then
+        pendingTimers[t] = true
+        pendingTimerCount += 1
+    end
+    return t
 end
 kernel.after = after
 kernel.sleep = function(ms)
@@ -2998,7 +3040,7 @@ coroutine.wrap = function(fn)
         return wrapped(resume(co, ...))
     end
 end
-return tools, runner, Handle, CallHandle, dataHandles, ledgers
+return tools, runner, Handle, CallHandle, dataHandles, ledgers, trackRestoredTimers
 )lua";
 
 
@@ -3616,7 +3658,10 @@ bool snap_handle_meta(lua_State* L, const std::string& tag) {
     lua_pushlstring(L, tag.data(), tag.size());
     lua_rawget(L, -2);
     lua_remove(L, -2);
-    if (lua_istable(L, -1)) return true;
+    if (lua_istable(L, -1)) {
+        if (tag == "timer") session_of(L)->saw_restored_timer = true;
+        return true;
+    }
     lua_pop(L, 1);
     return false;
 }
@@ -4180,6 +4225,7 @@ int l_snapshot_one(lua_State* L) {
 int l_restore_one(lua_State* L) {
     auto* o = static_cast<RestoreOne*>(lua_touserdata(L, 1));
     lua_pop(L, 1);
+    o->s->saw_restored_timer = false;
     lua_getref(L, o->s->store_ref);
     int store = lua_gettop(L);
     if (restore_declared(L, o, store)) return 0;
@@ -4207,6 +4253,11 @@ int l_restore_one(lua_State* L) {
         read = d.dec(*value, 0);
     }
     if (!read || lua_isnil(L, -1)) return 0;
+    if (o->s->saw_restored_timer && o->s->track_timers_ref != LUA_NOREF) {
+        lua_getref(L, o->s->track_timers_ref);
+        lua_pushvalue(L, store + 1);
+        lua_call(L, 1, 0);
+    }
     lua_pushlstring(L, o->name->data(), o->name->size());
     lua_insert(L, -2);
     lua_rawset(L, store);
@@ -4709,7 +4760,9 @@ int l_session_init(lua_State* L) {
         lua_pushcfunction(L, l_json_encode, "jsontext");
         lua_pushcfunction(L, l_park, "park");
         lua_pushcfunction(L, l_iscell, "iscell");
-        lua_call(L, 8, 6);
+        lua_call(L, 8, 7);
+        s->track_timers_ref = lua_ref(L, -1);
+        lua_pop(L, 1);
         s->ledgers_ref = lua_ref(L, -1);
         lua_pop(L, 1);
         s->data_handles_ref = lua_ref(L, -1);

@@ -64,6 +64,18 @@
       "killers": [
         "std/exec:law:ReplayBodyAgreesWithGo"
       ]
+    },
+    {
+      "name": "exec-mem-sessions-reattach-accepts-closed-fd",
+      "origin": "wf10 STD-EXEC-MEM-SESSIONS-TYPE-AND-STREAMS-HAVE-ERGO-ROWS-P1",
+      "file": "std/exec/memnative.ergo",
+      "decl": "memReattachPTY",
+      "from": "\t\tif e.Closed || e.Kind != memKindPTY || e.Pty < 0 {\n\t\t\tfail Failed{Name: \"pty\", Reason: \"invalid or closed PTY descriptor\"}",
+      "to": "\t\tif e.Kind != memKindPTY || e.Pty < 0 {\n\t\t\tfail Failed{Name: \"pty\", Reason: \"invalid or closed PTY descriptor\"}",
+      "rule": "Reattaching a closed PTY descriptor fails as Go's ReattachPTY does (invalid or closed PTY descriptor), instead of handing back a live descriptor on the closed terminal.",
+      "killers": [
+        "std/exec:law:MemTerminalsAndPipesAgreeWithGo"
+      ]
     }
   ]
 }
