@@ -27440,12 +27440,12 @@ func ergo__EqualContract(a, b code__Contract) bool {
 	return (a.Name == b.Name) && (a.Signature == b.Signature) && ergo__EqualSlice_30(a.TypeParameters, b.TypeParameters) && (a.Fails == b.Fails) && (a.Needs == b.Needs) && ergo__EqualSlice_30(a.Takes, b.Takes) && ergo__EqualSlice_27(a.TakesParameters, b.TakesParameters) && (a.TakesSelf == b.TakesSelf) && (a.TakesInferred == b.TakesInferred) && ergo__EqualSlice_30(a.Own, b.Own)
 }
 
-func ergo__EqualSome_2(a, b option__Some[code__Contract]) bool {
+func ergo__EqualSome_3(a, b option__Some[code__Contract]) bool {
 	return ergo__EqualContract(a.Value, b.Value)
 }
 
-func ergo__EqualOption_2(a, b option__Option[code__Contract]) bool {
-	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_2(a.as0(), b.as0()))
+func ergo__EqualOption_3(a, b option__Option[code__Contract]) bool {
+	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_3(a.as0(), b.as0()))
 }
 
 func code__ApiDiff(env *ergo__Env, old []code__Contract, new_1 []code__Contract) []code__ApiChange {
@@ -27481,7 +27481,7 @@ func code__ApiDiff(env *ergo__Env, old []code__Contract, new_1 []code__Contract)
 		{
 			v_7 := ergo__Get[string, code__Contract](before, n)
 			v_8 := ergo__Get[string, code__Contract](after, n)
-			if ergo__EqualOption_2(v_7, v_8) {
+			if ergo__EqualOption_3(v_7, v_8) {
 				goto next
 			}
 			var breaks bool = false
@@ -31558,7 +31558,7 @@ func (old code__Tables) sdiffContracts(env *ergo__Env, new_1 code__Tables) []cod
 		v_53 := code__sdiffOwnOf(v_22)
 		v_54 := code__sdiffAdded(t_9, v_53)
 		v_55 := code__sdiffBreaks(v_21, v_22)
-		b_3 := (!ergo__EqualOption_2(v_21, v_22))
+		b_3 := (!ergo__EqualOption_3(v_21, v_22))
 		if !b_3 {
 			v_56 := len(v_39)
 			b_3 = (v_56 > int(0))
