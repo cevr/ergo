@@ -18,10 +18,11 @@
 # "ok law X (100 cases)" and the self-hosted "ok law X (evaluated)"
 # name the same obligation. No count is pinned.
 #
-# Runs are wrapped in the gate's systemd user scope (MemoryMax) when
-# systemd-run can start one here and TEST_AGREE_NO_SCOPE is unset;
-# otherwise they run directly under timeout. The Done line for hosts
-# without that scope drops the wrapper the same way.
+# Runs inherit the caller's memory scope (the gate's or the host's).
+# When TEST_AGREE_MEMORY_MAX is set (say 2G, the gate step budget) and
+# systemd-run can start a user scope here, each run is wrapped in one
+# with that MemoryMax; otherwise runs go directly under timeout. The
+# Done line for hosts without that scope drops the wrapper the same way.
 #
 # --self-test runs no build and feeds the comparison stub outputs.
 # Mutant rows the self-test checks:
@@ -30,6 +31,8 @@
 #   - a refused line read as a pass (refused name must print refused,
 #     and a missing decided name with no refusal must still DIFF)
 #   - two stopped runs read as equal (both exit 124 must DIFF)
+#   - a run exiting nonzero (a refused package's 2) terminates the
+#     sweep through set -e leaked out of run_timed (must not)
 #   - scripts/land/reach.tsv invokes sh scripts/examples/test-agree.sh
 # With PKG arguments, runs only those packages (the sweep in chunks);
 # with none, every std package and native-green example package.
@@ -40,23 +43,25 @@ hang=${TEST_AGREE_HANG:-900}
 
 scope_prefix=""
 probe_scope() {
-	if [ -n "${TEST_AGREE_NO_SCOPE:-}" ]; then
+	if [ -z "${TEST_AGREE_MEMORY_MAX:-}" ]; then
 		return 0
 	fi
 	command -v systemd-run >/dev/null 2>&1 || return 0
-	if systemd-run --user --scope -q -p MemoryMax=2G true >/dev/null 2>&1; then
-		scope_prefix="systemd-run --user --scope -q -p MemoryMax=2G -p MemorySwapMax=0 -p OOMPolicy=continue --"
+	if systemd-run --user --scope -q -p "MemoryMax=$TEST_AGREE_MEMORY_MAX" true >/dev/null 2>&1; then
+		scope_prefix="systemd-run --user --scope -q -p MemoryMax=$TEST_AGREE_MEMORY_MAX -p MemorySwapMax=0 -p OOMPolicy=continue --"
 	fi
 	return 0
 }
 
 run_timed() {
+	# No set -e/-e toggling here: it persists after the function returns
+	# and would kill the sweep on the first nonzero run (a refused
+	# package exits 2). The caller holds set +e around the call and
+	# captures $? itself.
 	rt_out=$1
 	shift
-	set +e
 	timeout "$hang" $scope_prefix "$@" >"$rt_out" 2>&1
 	rt_rc=$?
-	set -e
 	return "$rt_rc"
 }
 
@@ -226,12 +231,28 @@ run_self_test() {
 	check "(v) both-stopped" 1 '^DIFF stub -: stage0 124, selfhost 124' 124 124 || return 1
 	check "(v) one-stopped" 1 '^DIFF stub -: stage0 124, selfhost 0' 124 0 || return 1
 
+	# (vi) run_timed returning nonzero must not kill the sweep: the
+	# caller captures the code and the comparison still runs.
+	printf '#!/bin/sh\nexit 2\n' >"$st_dir/stub.sh"
+	chmod +x "$st_dir/stub.sh"
+	set +e
+	run_timed "$st_dir/timed.out" "$st_dir/stub.sh"
+	st_trc=$?
+	set -e
+	if [ "$st_trc" -ne 2 ]; then
+		printf 'self-test (vi) failed: run_timed rc=%s, want 2\n' "$st_trc" >&2
+		return 1
+	fi
+	printf 'ok Alpha\n' >"$st_dir/stage0.out"
+	printf 'ok Alpha (evaluated)\n' >"$st_dir/selfhost.out"
+	check "(vi) nonzero-run-continues" 0 '^ok stub$' 0 "$st_trc" || return 1
+
 	st_reach="scripts/land/reach.tsv"
 	if [ ! -f "$st_reach" ]; then
 		st_reach="$(dirname -- "$st_self")/../land/reach.tsv"
 	fi
 	if ! grep -q 'sh scripts/examples/test-agree.sh' "$st_reach"; then
-		printf 'self-test (vi) failed: missing sh scripts/examples/test-agree.sh in %s\n' "$st_reach" >&2
+		printf 'self-test (vii) failed: missing sh scripts/examples/test-agree.sh in %s\n' "$st_reach" >&2
 		return 1
 	fi
 
