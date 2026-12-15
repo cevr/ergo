@@ -9,7 +9,7 @@ internal/residue/testdata/docs.txt: one row for the new doc, in its own commit 4
 
 ## Commits (branch ember/lc-spec-release-pipeline-and-governance, base 9b8f5d9084)
 - 7ddebeb5f2 docs(specs): release pipeline and governance for a Go-free ergo
-- (next) docs(specs): word the prebuilt tables' clang step without a row (RowResidue: "needs clang, w" read as a needs row)
+- 06befc3f28 docs(specs): word the prebuilt tables' clang step without a row (RowResidue: "needs clang, w" read as a needs row)
 - 4a44515784 chore(residue): list docs/specs/release-and-governance.md
 
 ## Done (the law)
