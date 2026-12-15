@@ -122,6 +122,17 @@
       "killers": [
         "std/ui:law:BoxStyleAndRunesAgree"
       ]
+    },
+    {
+      "name": "ui-block-committed-specs",
+      "origin": "wf10 corpus NS2c fix 5",
+      "file": "std/ui/stats.ergo",
+      "from": "\t\tc = c + nodesOf(f, f.specs[i])\n",
+      "to": "\t\tlet _ = i\n\t\tc = c + 1\n",
+      "rule": "Committed counts each node a block spec stands for.",
+      "killers": [
+        "std/ui:law:CommittedCountsSkippedComponentSubtreeNodes"
+      ]
     }
   ]
 }

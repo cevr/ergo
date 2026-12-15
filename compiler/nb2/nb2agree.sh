@@ -231,8 +231,24 @@ runjob() {
 		s=$((s + jobs))
 	done
 }
-# built: every shard and the Go route's build exited 0.
+# refused I: when shard I failed because the checker refused a program (nb2
+# corpus prints "nb2: NAME: refused by the checker: FINDING"), the run ends
+# with those lines, by name; otherwise it returns.
+refused() {
+	r=$(sed -n 's/^nb2: \([^:]*\): refused by the checker: /nb2agree: refused by the checker: \1: /p' "$out/shard-$1.err" 2>/dev/null)
+	[ -z "$r" ] || {
+		printf '%s\n' "$r" >&2
+		exit 2
+	}
+}
+# built: every shard and the Go route's build exited 0. A program the
+# checker refuses is named first: the Go route's build fails on it too.
 built() {
+	i=0
+	while [ "$i" -lt "$shards" ]; do
+		[ "$(cat "$out/shard-$i.status" 2>/dev/null)" = 0 ] || refused "$i"
+		i=$((i+1))
+	done
 	[ "$(cat "$out/goroute.status" 2>/dev/null)" = 0 ] || die "the Go route's build failed (exit $(cat "$out/goroute.status" 2>/dev/null || echo none))"
 	i=0
 	while [ "$i" -lt "$shards" ]; do
@@ -243,7 +259,7 @@ built() {
 }
 if [ -z "$fold_only" ]; then
 	rm -rf "$out/res" "$out/run"
-	rm -f "$out/shards" "$out/goroute.status" "$out"/shard-*.status "$c"/manifest*.txt
+	rm -f "$out/shards" "$out/goroute.status" "$out"/shard-*.status "$out"/shard-*.err "$c"/manifest*.txt
 	mkdir -p "$out/res" "$out/run"
 	printf '%s\n' "$shards" >"$out/shards"
 	nb2=${NB2AGREE_NB2:-$out/nb2}
@@ -264,8 +280,9 @@ if [ -z "$fold_only" ]; then
 		out=$1 nb2=$2 c=$3 std=$4 i=$5 k=$6
 		shift 6
 		date +%s.%N >"$out/shard-$i.start"
-		"$nb2" corpus -o "$c" -std "$std" -shard "$i/$k" "$@"
-		echo $? >"$out/shard-$i.status"' sh "$out" "$nb2" "$c" "$root/std" '{}' "$shards" "$@" || true
+		"$nb2" corpus -o "$c" -std "$std" -shard "$i/$k" "$@" 2>"$out/shard-$i.err"
+		echo $? >"$out/shard-$i.status"
+		grep -v "refused by the checker: " "$out/shard-$i.err" >&2 || true' sh "$out" "$nb2" "$c" "$root/std" '{}' "$shards" "$@" || true
 	wait
 	built
 	i=0

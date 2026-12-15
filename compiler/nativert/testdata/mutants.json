@@ -891,7 +891,7 @@
       "from": "    if (grace > 0) {\n        (void)sys(X_KILL, -group, 15 /* SIGTERM */, 0, 0, 0);",
       "to": "    if (grace < 0) {\n        (void)sys(X_KILL, -group, 15 /* SIGTERM */, 0, 0, 0);",
       "rule": "Kill with a grace sends SIGTERM first and waits it out (ExecKill): a sleep killed with a grace ends by signal 15 (143), never 9.",
-      "killers": ["runtime/v1/exec:TestNativeExecPrimitivesAgreeWithGo"]
+      "killers": ["compiler/nativert:ErgoExecTermPrimitivesHold"]
     },
     {
       "name": "nativert-exec-term-alive-always",
@@ -900,7 +900,7 @@
       "from": "    sweep();\n    return running(pid, start) ? 1 : 0;",
       "to": "    sweep();\n    return start >= 0 ? 1 : 0;",
       "rule": "Alive answers whether the program named by pid and start still runs (ExecAlive): after Kill, or with another start, it is 0.",
-      "killers": ["runtime/v1/exec:TestNativeExecPrimitivesAgreeWithGo"]
+      "killers": ["compiler/nativert:ErgoExecTermPrimitivesHold"]
     },
     {
       "name": "nativert-exec-term-raw-keeps-isig",

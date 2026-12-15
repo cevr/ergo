@@ -739,12 +739,13 @@ func corpus(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes |
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 	}
 	if shards > 0 {
-		// -shard I/K: shard I's entries and DIR/manifest-I.txt; -manifest writes the rest.
+		// -shard I/K: shard I's entries and DIR/manifest-I.txt; -manifest
+		// writes the rest. A refusal still fails the shard, below.
 		try write(dir+"/manifest-\(at).txt", manifest.String())
-		return
+	} else {
+		try write(dir+"/manifest.txt", manifest.String())
+		try goRoute(dir+"/goroute", kept)
 	}
-	try write(dir+"/manifest.txt", manifest.String())
-	try goRoute(dir+"/goroute", kept)
 	if invalid.Len() > 0 {
 		return os.Exit{Code: 1, Message: strings.Join(invalid, "\n")}
 	}
