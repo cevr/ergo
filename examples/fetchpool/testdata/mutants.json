@@ -72,6 +72,14 @@
       "to": "\t\tcase domain.Offline as err:\n\t\t\tif lastErr.ID == id {\n\t\t\t\tlastErr = err\n\t\t\t}\n\t\t\tcontinue",
       "rule": "OpenWithRetry must return the last observed Offline error when every attempt fails; keeping only the first error fails OpenWithRetryReturnsLastErrorUnderFaulty under testing.Faulty.",
       "anchor": {"tests": ["examples:fetchpool"]}, "killers": ["examples:fetchpool"]
+    },
+    {
+      "name": "fetchpool-run-omits-report-sort", "origin": "EXAMPLES-FETCHPOOL-EXHAUSTIVE-GEN-OUTCOME-AND-SORT-LAW r1",
+      "file": "examples/fetchpool/pool/pool.ergo",
+      "from": "slices.SortFunc(out, func(a domain.State, b domain.State) int { domain.Number(a) - domain.Number(b) })",
+      "to": "slices.SortFunc(out, func(a domain.State, b domain.State) int { domain.Number(b) - domain.Number(a) })",
+      "rule": "Run must return one report per input ID sorted ascending by domain.Number regardless of worker concurrency; reversing the comparator fails RunSortsMixedOnlineAndOfflineReportsByID under mixed online and offline IDs.",
+      "anchor": {"tests": ["examples:fetchpool"]}, "killers": ["examples/fetchpool/pool:law:RunSortsMixedOnlineAndOfflineReportsByID"]
     }
   ]
 }
