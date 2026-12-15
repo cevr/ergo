@@ -2209,3 +2209,679 @@ law PipeNetBodyAgreesWithGo(ops []uint8) {
 	}
 	true
 }
+
+// nativePipeBody is PipeNet on the native route (std/native.externs's
+// rows for PipeNet and NetNewPipe): the memory network's store
+// (pipeNetBody), one lock over it, and the latches of the tasks waiting
+// for its next change, as Go's PipeNet has one mutex and its changed
+// channel. A step takes the lock and runs the store's step; one that
+// changes the store opens every waiting latch, and one that must wait (an
+// Accept with no dial pending, a Read of an empty open direction, a Write
+// into a full one) leaves its latch under the lock and waits on it, a
+// stop of the task ending the wait, then tries again. Its listeners and
+// connections are net's bodies whose memory arm (net.PipeEnd) runs these
+// steps.
+type nativePipeBody { mem pipeNetBody, lock sync.Semaphore, waiters sync.Ref[[]sync.Latch] }
+
+// nativeAccepted is an Accept's connection: its handle and its two ends.
+type nativeAccepted { H int, Local string, Remote string }
+
+// nativeFrame is a RecvFrame in progress: the header and data read so
+// far, the descriptors queued with the header, and whether it is whole.
+type nativeFrame { Hdr string, Data string, Fds []pipeQFD, Whole bool }
+
+// nativeNoFD is why a memory end's DupFD and a frame that carries
+// descriptors fail on the native route.
+let nativeNoFD = "no extern makes an FD from a pipe end: needs a row in std/native.externs"
+
+// nativeNewPipe is NetNewPipe on the native route: an empty memory
+// network.
+func nativeNewPipe() nativePipeBody {
+	nativePipeBody{mem: newPipeNetBody(), lock: sync.NewSemaphore(1), waiters: sync.NewRef[[]sync.Latch]([]sync.Latch{})}
+}
+
+func listen(p nativePipeBody, addr string) net.ListenerBody fails net.ListenFailed {
+	let h = try p.nativeStep(func() int fails net.ListenFailed { try p.mem.pipeListen(addr) })
+	net.PipeListener(net.PipeEnd{H: h, Ops: p.nativeOps()}, p.mem.pipeListenerAddr(h))
+}
+
+func dial(p nativePipeBody, addr string) net.ConnBody fails net.DialFailed {
+	let h = try p.nativeStep(func() int fails net.DialFailed { try p.mem.pipeDial(addr) })
+	net.PipeConn(net.PipeEnd{H: h, Ops: p.nativeOps()}, p.mem.pipeConnLocal(h), p.mem.pipeConnRemote(h))
+}
+
+func listenUnix(p nativePipeBody, path string) net.UnixListenerBody fails net.ListenFailed {
+	let h = try p.nativeStep(func() int fails net.ListenFailed { try p.mem.pipeListenUnix(path) })
+	net.PipeUnixListener(net.PipeEnd{H: h, Ops: p.nativeOps()}, path)
+}
+
+func dialUnix(p nativePipeBody, path string) net.UnixConnBody fails net.DialFailed {
+	let h = try p.nativeStep(func() int fails net.DialFailed { try p.mem.pipeDialUnix(path) })
+	net.PipeUnixConn(net.PipeEnd{H: h, Ops: p.nativeOps()}, p.mem.pipeConnLocal(h), p.mem.pipeConnRemote(h))
+}
+
+// nativeOps are p's steps on a handle, the memory arm of net's bodies.
+func nativeOps(p nativePipeBody) net.PipeOps {
+	net.PipeOps{
+		Accept: func(h int) (int, string, string) fails net.Failed {
+			let a = try p.nativeAccept(h)
+			(a.H, a.Local, a.Remote)
+		},
+		Read:      func(h int) string fails net.Failed { try p.nativeRead(h) },
+		Write:     func(h int, data string) fails net.Failed { try p.nativeWrite(h, data) },
+		SendFrame: func(h int, data string, n int) fails net.Failed { try p.nativeSendFrame(h, data, n) },
+		RecvFrame: func(h int, max int) string fails net.Failed | net.Unsupported { try p.nativeRecvFrame(h, max) },
+		DupFD:     func(h int) Never fails net.Failed | net.Unsupported { try p.nativeDupFD(h) },
+		SetUnlink: func(h int, unlink bool) { p.nativeSetUnlink(h, unlink) },
+		Close:     func(h int) { p.nativeClose(h) },
+	}
+}
+
+// nativeStep runs f under p's lock and opens every waiting latch after
+// it, as Go's signal does after a change.
+func nativeStep[T, E](p nativePipeBody, f func() T fails E) T fails E {
+	try sync.With(p.lock, func() T fails E {
+		let r = try f()
+		p.nativeWakeLocked()
+		r
+	})
+}
+
+// nativeWakeLocked opens and forgets every latch waiting on p; p's lock
+// is held.
+func nativeWakeLocked(p nativePipeBody) {
+	let ws = p.waiters.Get()
+	p.waiters.Set([]sync.Latch{})
+	for w in ws {
+		let _ = w.Open()
+	}
+}
+
+// nativeWait runs f under p's lock until it gives a value: a None leaves
+// a latch under the lock and waits on it before the next try; a value
+// opens every waiting latch, as the step changed the store.
+func nativeWait[T, E](p nativePipeBody, f func() option.Option[T] fails E) T fails E {
+	for {
+		let l = sync.NewLatch()
+		let got = try sync.With(p.lock, func() option.Option[T] fails E {
+			let r = try f()
+			match r {
+			case option.Some:
+				p.nativeWakeLocked()
+			case option.None:
+				p.waiters.Set(p.waiters.Get().Append(l))
+			}
+			r
+		})
+		match got {
+		case option.Some as v:
+			return v.Value
+		case option.None:
+		}
+		l.Await()
+	}
+}
+
+// nativeAccept is Accept on the listener h: the oldest connection dialed
+// and not accepted, waiting for one while h is open.
+func nativeAccept(p nativePipeBody, h int) nativeAccepted fails net.Failed {
+	try p.nativeWait(func() option.Option[nativeAccepted] fails net.Failed {
+		if !p.mem.pipeCanAccept(h) {
+			return option.None
+		}
+		let k = pipeFindHandle(p.mem.state.Get(), h).Kind
+		let c = if k == pipeUnixListener { try p.mem.pipeUnixAccept(h) } else { try p.mem.pipeAccept(h) }
+		option.Some{nativeAccepted{H: c, Local: p.mem.pipeConnLocal(c), Remote: p.mem.pipeConnRemote(c)}}
+	})
+}
+
+// nativeRead is Read on the connection h: the bytes waiting, at most
+// 64 KiB, "" at the peer's clean end, waiting while its direction is open
+// and empty.
+func nativeRead(p nativePipeBody, h int) string fails net.Failed {
+	try p.nativeWait(func() option.Option[string] fails net.Failed {
+		if !p.mem.pipeCanRead(h) {
+			return option.None
+		}
+		option.Some{try p.mem.pipeConnRead(h)}
+	})
+}
+
+// nativeWrite is Write on the connection h: data in order, as much as
+// the peer's 64 KiB direction has room for at each step, waiting for room
+// for the rest; h's close or the peer's fails it, as Go's does, after the
+// bytes written.
+func nativeWrite(p nativePipeBody, h int, data string) fails net.Failed {
+	let mut rest = data
+	for {
+		let l = sync.NewLatch()
+		let cur = rest
+		rest = try sync.With(p.lock, func() string fails net.Failed {
+			let s = p.mem.state.Get()
+			let hd = pipeFindHandle(s, h)
+			if hd.Closed || s.Halves[s.CEnds[hd.State].Out].Gone {
+				try p.mem.pipeConnWrite(h, cur)
+				return cur
+			}
+			let room = pipeReadMax - s.Halves[s.CEnds[hd.State].Out].Buf.Len()
+			let n = pipeMin(room, cur.Len())
+			if n > 0 {
+				try p.mem.pipeConnWrite(h, cur.Slice(0, n))
+				p.nativeWakeLocked()
+			}
+			let left = cur.Slice(n, cur.Len())
+			if left != "" {
+				p.waiters.Set(p.waiters.Get().Append(l))
+			}
+			left
+		})
+		if rest == "" {
+			return
+		}
+		l.Await()
+	}
+}
+
+// nativeSendFrame is SendFDs on the Unix connection h of data with n
+// descriptors: h's close fails first, then any descriptor (none is of
+// this network on the native route, so Go's check of each fails), then
+// the frame (a 4-byte big-endian length and data) is written as Write
+// writes.
+func nativeSendFrame(p nativePipeBody, h int, data string, n int) fails net.Failed {
+	try p.nativeStep(func() bool fails net.Failed {
+		if pipeFindHandle(p.mem.state.Get(), h).Closed {
+			fail net.Failed{Reason: "use of closed network connection"}
+		}
+		if n > 0 {
+			fail net.Failed{Reason: "invalid or closed FD"}
+		}
+		true
+	})
+	let k = data.Len()
+	let hdr = []byte{byte(k / 16777216 % 256), byte(k / 65536 % 256), byte(k / 256 % 256), byte(k % 256)}.Text()
+	try p.nativeWrite(h, hdr+data)
+}
+
+// nativeRecvFrame is RecvFDs on the Unix connection h with room for max
+// descriptors: one frame's data, read as it arrives, as Go's recvFDs
+// reads it. A frame that carries descriptors fails Unsupported once read
+// (nativeNoFD), its descriptors released.
+func nativeRecvFrame(p nativePipeBody, h int, max int) string fails net.Failed | net.Unsupported {
+	if max < 0 || max > pipeMaxControlFDs {
+		fail net.Failed{Reason: "invalid maxFDs"}
+	}
+	let mut fr = nativeFrame{Hdr: "", Data: "", Fds: []pipeQFD{}, Whole: false}
+	for {
+		let l = sync.NewLatch()
+		let cur = fr
+		fr = try sync.With(p.lock, func() nativeFrame fails net.Failed {
+			let (s, next, moved, failure) = p.nativeFrameStep(h, max, cur)
+			match failure {
+			case option.Some as f:
+				p.mem.state.Set(s.pipeReleaseQFDs(next.Fds))
+				p.nativeWakeLocked()
+				fail net.Failed{Reason: f.Value}
+			case option.None:
+			}
+			p.mem.state.Set(s)
+			if moved {
+				p.nativeWakeLocked()
+			}
+			if !next.Whole {
+				p.waiters.Set(p.waiters.Get().Append(l))
+			}
+			next
+		})
+		if fr.Whole {
+			if fr.Fds.Len() > 0 {
+				try p.nativeStep(func() bool fails net.Failed {
+					p.mem.state.Set(p.mem.state.Get().pipeReleaseQFDs(fr.Fds))
+					true
+				})
+				fail net.Unsupported{Reason: nativeNoFD}
+			}
+			return fr.Data
+		}
+		l.Await()
+	}
+}
+
+// nativeFrameStep reads what h's direction holds into the frame fr: the
+// store after, the frame, whether bytes were taken, and the failure that
+// ends it (Go's text) if one does.
+func nativeFrameStep(p nativePipeBody, h int, max int, fr nativeFrame) (pipeNetState, nativeFrame, bool, option.Option[string]) {
+	let mut s = p.mem.state.Get()
+	let mut f = fr
+	let mut moved = false
+	let hd = pipeFindHandle(s, h)
+	if hd.Closed {
+		return (s, f, moved, option.Some{"use of closed network connection"})
+	}
+	let inId = s.CEnds[hd.State].In
+	for f.Hdr.Len() < 4 {
+		let hf = s.Halves[inId]
+		if hf.Buf != "" {
+			if f.Hdr == "" {
+				let (sp, popped) = s.pipeHalfPopCmsgs(inId, hf.ReadPos)
+				s = sp
+				f.Fds = f.Fds.Concat(popped)
+			}
+			let (st, got) = s.pipeHalfTake(inId, pipeMin(s.Halves[inId].Buf.Len(), 4-f.Hdr.Len()))
+			s = st
+			f.Hdr = f.Hdr + got
+			moved = true
+			if f.Hdr.Len() == 4 {
+				if f.Fds.Len() > max {
+					return (s, f, moved, option.Some{"received FDs exceeded maxFDs"})
+				}
+				if nativeFrameLen(f.Hdr) > pipeUnixFrameMax {
+					return (s, f, moved, option.Some{"FD message frame too large"})
+				}
+			}
+		} else if hf.Reset {
+			return (s, f, moved, option.Some{"connection reset by peer"})
+		} else if hf.Closed {
+			return (s, f, moved, option.Some{if f.Hdr != "" { "unexpected EOF" } else { "EOF" }})
+		} else {
+			return (s, f, moved, option.None)
+		}
+	}
+	let size = nativeFrameLen(f.Hdr)
+	for f.Data.Len() < size {
+		let hf = s.Halves[inId]
+		if hf.Buf != "" {
+			let (st, got) = s.pipeHalfTake(inId, pipeMin(hf.Buf.Len(), size-f.Data.Len()))
+			s = st
+			f.Data = f.Data + got
+			moved = true
+		} else if hf.Reset {
+			return (s, f, moved, option.Some{"connection reset by peer"})
+		} else if hf.Closed {
+			return (s, f, moved, option.Some{"unexpected EOF"})
+		} else {
+			return (s, f, moved, option.None)
+		}
+	}
+	f.Whole = true
+	(s, f, moved, option.None)
+}
+
+// nativeFrameLen is the length a frame's 4-byte big-endian header gives.
+func nativeFrameLen(hdr string) int { int(hdr[0])*16777216 + int(hdr[1])*65536 + int(hdr[2])*256 + int(hdr[3]) }
+
+// nativeDupFD is DupFD on the listener or connection h: Go's failure of a
+// closed one, else Unsupported, as no extern makes an FD from a pipe end
+// (nativeNoFD).
+func nativeDupFD(p nativePipeBody, h int) Never fails net.Failed | net.Unsupported {
+	let s = p.mem.state.Get()
+	let hd = pipeFindHandle(s, h)
+	if hd.Kind == pipeTCPListener || hd.Kind == pipeUnixListener {
+		if hd.Closed || s.LStates[hd.State].Closed {
+			fail net.Failed{Reason: "use of closed listener"}
+		}
+	} else if hd.Closed || s.CEnds[hd.State].Shut {
+		fail net.Failed{Reason: "use of closed network connection"}
+	}
+	fail net.Unsupported{Reason: nativeNoFD}
+}
+
+// nativeSetUnlink is SetUnlinkOnClose on the Unix listener h.
+func nativeSetUnlink(p nativePipeBody, h int, unlink bool) {
+	p.nativeStep(func() bool {
+		p.mem.pipeUnixSetUnlink(h, unlink)
+		true
+	})
+}
+
+// nativeClose is Close on the listener or connection h; a second does
+// nothing.
+func nativeClose(p nativePipeBody, h int) {
+	p.nativeStep(func() bool {
+		let k = pipeFindHandle(p.mem.state.Get(), h).Kind
+		if k == pipeTCPListener {
+			p.mem.pipeListenerClose(h)
+		} else if k == pipeUnixListener {
+			p.mem.pipeUnixListenerClose(h)
+		} else {
+			p.mem.pipeConnClose(h)
+		}
+		true
+	})
+}
+
+// nativeListenCode is the native body's Listen of addr as pipeGoListenCode
+// writes Go's, and the listener's handle (-1 for none): Listen's handle is
+// the store's newest.
+func nativeListenCode(p nativePipeBody, addr string) (string, int) {
+	let _ = p.listen(addr) catch {
+	case net.ListenFailed as f:
+		return ("listenFailed|" + f.Addr + "|" + f.Reason, -1)
+	}
+	let h = p.mem.state.Get().NextHandle - 1
+	("ok|" + p.mem.pipeListenerAddr(h), h)
+}
+
+func nativeListenUnixCode(p nativePipeBody, path string) (string, int) {
+	let _ = p.listenUnix(path) catch {
+	case net.ListenFailed as f:
+		return ("listenFailed|" + f.Addr + "|" + f.Reason, -1)
+	}
+	let h = p.mem.state.Get().NextHandle - 1
+	("ok|" + p.mem.pipeListenerAddr(h), h)
+}
+
+func nativeDialCode(p nativePipeBody, addr string) (string, int) {
+	let _ = p.dial(addr) catch {
+	case net.DialFailed as f:
+		return ("dialFailed|" + f.Addr + "|" + f.Reason, -1)
+	}
+	let h = p.mem.state.Get().NextHandle - 1
+	("ok|" + p.mem.pipeConnLocal(h) + "|" + p.mem.pipeConnRemote(h), h)
+}
+
+func nativeDialUnixCode(p nativePipeBody, path string) (string, int) {
+	let _ = p.dialUnix(path) catch {
+	case net.DialFailed as f:
+		return ("dialFailed|" + f.Addr + "|" + f.Reason, -1)
+	}
+	let h = p.mem.state.Get().NextHandle - 1
+	("ok|" + p.mem.pipeConnLocal(h) + "|" + p.mem.pipeConnRemote(h), h)
+}
+
+func nativeAcceptCode(o net.PipeOps, h int) (string, int) {
+	let (c, local, remote) = o.Accept(h) catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, -1)
+	}
+	("ok|" + local + "|" + remote, c)
+}
+
+func nativeReadCode(o net.PipeOps, h int) string {
+	let text = o.Read(h) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	}
+	"ok|" + text
+}
+
+func nativeWriteCode(o net.PipeOps, h int, data string) string {
+	o.Write(h, data) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	}
+	"ok"
+}
+
+func nativeSendCode(o net.PipeOps, h int, data string) string {
+	o.SendFrame(h, data, 0) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	}
+	"ok"
+}
+
+func nativeRecvCode(o net.PipeOps, h int, max int) string {
+	let data = o.RecvFrame(h, max) catch {
+	case net.Failed as f:
+		return "failed|" + f.Reason
+	case net.Unsupported as u:
+		return "unsupported|" + u.Reason
+	}
+	"ok|" + data + "|0"
+}
+
+// PipeNetAgreesWithGo: the native route's memory network (nativePipeBody,
+// the body std/native.externs gives PipeNet and NetNewPipe, its listeners
+// and connections net's bodies on their memory arm) and Go's NewPipe
+// agree at every drawn step: TCP and Unix listen, dial, accept, write,
+// read and close, and a Unix frame sent and received with no descriptor,
+// give the same addresses, bytes and failures; accept takes the dials in
+// their order. A step Go would wait on is drawn only when it need not
+// wait. DupFD and the transfer of a descriptor are outside it: no extern
+// makes an FD from a pipe end, so the native arm fails them Unsupported
+// (nativeNoFD) where Go's pipe makes one.
+law PipeNetAgreesWithGo(ops []uint8, data string) {
+	let nb = nativeNewPipe()
+	let o = nb.nativeOps()
+	let p = NewPipe()
+	let mut goLn option.Option[net.Listener] = option.None
+	let mut goCt option.Option[net.Conn] = option.None
+	let mut goSt option.Option[net.Conn] = option.None
+	let mut goULn option.Option[net.UnixListener] = option.None
+	let mut goCu option.Option[net.UnixConn] = option.None
+	let mut goSu option.Option[net.UnixConn] = option.None
+	let mut ln = -1
+	let mut ct = -1
+	let mut st = -1
+	let mut uln = -1
+	let mut cu = -1
+	let mut su = -1
+	for op in ops {
+		let n = int(op)
+		let kind = n % 12
+		let pick = n / 12
+		let piece = data.Slice(0, pipeMin(data.Len(), pick%8))
+		if kind == 0 {
+			if ln >= 0 {
+				o.Close(ln)
+			}
+			let a = pick % 3
+			let addr = if a == 0 { "127.0.0.1:0" } else if a == 1 { "127.0.0.1:5" } else { "127.0.0.1" }
+			let (goLn2, gc) = pipeGoListenStep(goLn, p, addr)
+			goLn = goLn2
+			let (nc, h) = nativeListenCode(nb, addr)
+			if gc != nc {
+				return false
+			}
+			ln = h
+		}
+		if kind == 1 {
+			goCt = pipeGoCloseConn(goCt)
+			if ct >= 0 {
+				o.Close(ct)
+			}
+			let a = pick % 3
+			let addr = if a == 0 && ln >= 0 { nb.mem.pipeListenerAddr(ln) } else if a == 1 { "127.0.0.1:9" } else { "127.0.0.1:1" }
+			let (gc, gco) = pipeGoDialCode(p, addr)
+			goCt = gco
+			let (nc, h) = nativeDialCode(nb, addr)
+			if gc != nc {
+				return false
+			}
+			ct = h
+		}
+		if kind == 2 && ln >= 0 && nb.mem.pipeCanAccept(ln) {
+			goSt = pipeGoCloseConn(goSt)
+			if st >= 0 {
+				o.Close(st)
+			}
+			let (goLn2, gc, gs) = pipeGoAcceptStep(goLn)
+			goLn = goLn2
+			goSt = gs
+			let (nc, h) = nativeAcceptCode(o, ln)
+			if gc != nc {
+				return false
+			}
+			st = h
+		}
+		if kind == 3 {
+			let side = pick % 4
+			let h = if side == 0 { ct } else if side == 1 { st } else if side == 2 { cu } else { su }
+			if h >= 0 && nb.mem.pipeCanWrite(h, piece.Len()) {
+				let mut gc = ""
+				if side == 0 {
+					let (g2, c2) = pipeGoWriteConnStep(goCt, piece)
+					goCt = g2
+					gc = c2
+				} else if side == 1 {
+					let (g2, c2) = pipeGoWriteConnStep(goSt, piece)
+					goSt = g2
+					gc = c2
+				} else if side == 2 {
+					let (g2, c2) = pipeGoUnixWriteStep(goCu, piece)
+					goCu = g2
+					gc = c2
+				} else {
+					let (g2, c2) = pipeGoUnixWriteStep(goSu, piece)
+					goSu = g2
+					gc = c2
+				}
+				if gc != nativeWriteCode(o, h, piece) {
+					return false
+				}
+			}
+		}
+		if kind == 4 {
+			let side = pick % 4
+			let h = if side == 0 { ct } else if side == 1 { st } else if side == 2 { cu } else { su }
+			if h >= 0 && nb.mem.pipeCanRead(h) {
+				let mut gc = ""
+				if side == 0 {
+					let (g2, c2) = pipeGoReadConnStep(goCt)
+					goCt = g2
+					gc = c2
+				} else if side == 1 {
+					let (g2, c2) = pipeGoReadConnStep(goSt)
+					goSt = g2
+					gc = c2
+				} else if side == 2 {
+					let (g2, c2) = pipeGoUnixReadStep(goCu)
+					goCu = g2
+					gc = c2
+				} else {
+					let (g2, c2) = pipeGoUnixReadStep(goSu)
+					goSu = g2
+					gc = c2
+				}
+				if gc != nativeReadCode(o, h) {
+					return false
+				}
+			}
+		}
+		if kind == 5 {
+			let side = pick % 3
+			if side == 0 && ct >= 0 {
+				goCt = pipeGoCloseConn(goCt)
+				o.Close(ct)
+				ct = -1
+			}
+			if side == 1 && st >= 0 {
+				goSt = pipeGoCloseConn(goSt)
+				o.Close(st)
+				st = -1
+			}
+			if side == 2 && ln >= 0 {
+				goLn = pipeGoCloseListener(goLn)
+				o.Close(ln)
+				ln = -1
+			}
+		}
+		if kind == 6 {
+			if uln >= 0 {
+				o.Close(uln)
+			}
+			let a = pick % 3
+			let path = if a == 0 { "u.sock" } else if a == 1 { "" } else { "v.sock" }
+			let (goULn2, gc) = pipeGoListenUnixStep(goULn, p, path)
+			goULn = goULn2
+			let (nc, h) = nativeListenUnixCode(nb, path)
+			if gc != nc {
+				return false
+			}
+			uln = h
+		}
+		if kind == 7 {
+			goCu = pipeGoCloseUnixConn(goCu)
+			if cu >= 0 {
+				o.Close(cu)
+			}
+			let a = pick % 3
+			let path = if a == 0 { "u.sock" } else if a == 1 { "missing.sock" } else { "" }
+			let (gc, gco) = pipeGoDialUnixCode(p, path)
+			goCu = gco
+			let (nc, h) = nativeDialUnixCode(nb, path)
+			if gc != nc {
+				return false
+			}
+			cu = h
+		}
+		if kind == 8 && uln >= 0 && nb.mem.pipeCanAccept(uln) {
+			goSu = pipeGoCloseUnixConn(goSu)
+			if su >= 0 {
+				o.Close(su)
+			}
+			let (goULn2, gc, gs) = pipeGoUnixAcceptStep(goULn)
+			goULn = goULn2
+			goSu = gs
+			let (nc, h) = nativeAcceptCode(o, uln)
+			if gc != nc {
+				return false
+			}
+			su = h
+		}
+		if kind == 9 {
+			let side = pick % 2
+			let h = if side == 0 { cu } else { su }
+			if h >= 0 && nb.mem.pipeUnixSendReady(h, piece, []int{}) {
+				let mut gc = ""
+				if side == 0 {
+					let (g2, _, c2) = pipeGoUnixSendStep(goCu, piece, false)
+					goCu = g2
+					gc = c2
+				} else {
+					let (g2, _, c2) = pipeGoUnixSendStep(goSu, piece, false)
+					goSu = g2
+					gc = c2
+				}
+				if gc != nativeSendCode(o, h, piece) {
+					return false
+				}
+			}
+		}
+		if kind == 10 {
+			let side = pick % 2
+			let h = if side == 0 { cu } else { su }
+			let max = pick % 3
+			if h >= 0 && nb.mem.pipeUnixRecvReady(h, max) {
+				let mut gc = ""
+				if side == 0 {
+					let (g2, c2) = pipeGoUnixRecvStep(goCu, max)
+					goCu = g2
+					gc = c2
+				} else {
+					let (g2, c2) = pipeGoUnixRecvStep(goSu, max)
+					goSu = g2
+					gc = c2
+				}
+				if gc != nativeRecvCode(o, h, max) {
+					return false
+				}
+			}
+		}
+		if kind == 11 {
+			let side = pick % 3
+			if side == 0 && cu >= 0 {
+				goCu = pipeGoCloseUnixConn(goCu)
+				o.Close(cu)
+				cu = -1
+			}
+			if side == 1 && su >= 0 {
+				goSu = pipeGoCloseUnixConn(goSu)
+				o.Close(su)
+				su = -1
+			}
+			if side == 2 && uln >= 0 {
+				goULn = pipeGoCloseUnixListener(goULn)
+				o.Close(uln)
+				uln = -1
+			}
+		}
+	}
+	goLn = pipeGoCloseListener(goLn)
+	goCt = pipeGoCloseConn(goCt)
+	goSt = pipeGoCloseConn(goSt)
+	goULn = pipeGoCloseUnixListener(goULn)
+	goCu = pipeGoCloseUnixConn(goCu)
+	goSu = pipeGoCloseUnixConn(goSu)
+	true
+}

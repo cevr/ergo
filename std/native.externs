@@ -469,8 +469,8 @@ github.com/cevr/ergo/runtime/v1.FSRemove	fs	removeHost
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	c	ergo_vtimeline_new	int64,int64	h
 github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs	ownershipHost
 github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net	loopbackAddressBody
-github.com/cevr/ergo/runtime/v1/net.Listener	net	listenerBody
-github.com/cevr/ergo/runtime/v1/net.Conn	net	connBody
+github.com/cevr/ergo/runtime/v1/net.Listener	net	ListenerBody
+github.com/cevr/ergo/runtime/v1/net.Conn	net	ConnBody
 github.com/cevr/ergo/runtime/v1/net.NetListen	net	listenBody
 github.com/cevr/ergo/runtime/v1/net.NetDial	net	dialBody
 github.com/cevr/ergo/runtime/v1/net.NetHostSocket	c	ergo_net_socket	int,int	int,int
@@ -484,8 +484,8 @@ github.com/cevr/ergo/runtime/v1/net.NetHostWrite	c	ergo_net_write	int,string	int
 github.com/cevr/ergo/runtime/v1/net.NetHostClose	c	ergo_net_close	int	int
 github.com/cevr/ergo/runtime/v1/net.NetHostSockname	c	ergo_net_sockname	int	string,int
 github.com/cevr/ergo/runtime/v1/net.NetHostPeername	c	ergo_net_peername	int	string,int
-github.com/cevr/ergo/runtime/v1/net.UnixListener	net	unixListenerBody
-github.com/cevr/ergo/runtime/v1/net.UnixConn	net	unixConnBody
+github.com/cevr/ergo/runtime/v1/net.UnixListener	net	UnixListenerBody
+github.com/cevr/ergo/runtime/v1/net.UnixConn	net	UnixConnBody
 github.com/cevr/ergo/runtime/v1/net.NetListenUnix	net	listenUnixBody
 github.com/cevr/ergo/runtime/v1/net.NetDialUnix	net	dialUnixBody
 github.com/cevr/ergo/runtime/v1/net.NetHostSendFDs	c	ergo_net_send_fds	int,string,string	int,int
@@ -496,6 +496,8 @@ github.com/cevr/ergo/runtime/v1/net.NetOpenFileFD	net	openFileFDBody
 github.com/cevr/ergo/runtime/v1/net.NetHostDup	c	ergo_net_dup	int	int,int
 github.com/cevr/ergo/runtime/v1/net.NetHostKind	c	ergo_net_kind	int	int,int
 github.com/cevr/ergo/runtime/v1/net.NetHostOpenFile	c	ergo_net_open_file	string	int,int,int
+github.com/cevr/ergo/runtime/v1/net.PipeNet	nettest	nativePipeBody
+github.com/cevr/ergo/runtime/v1/net.NetNewPipe	nettest	nativeNewPipe
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http	decodePathBody
 github.com/cevr/ergo/runtime/v1/http.HTTPListen	http	listenBody
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	c	ergo_signal_number	int	int
