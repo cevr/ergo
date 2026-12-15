@@ -426,22 +426,17 @@ func bareGenericUnitVariant(s mut store.Store, k Pkg, t mut Typer, x dense.ID[sy
 		case bind.Declared:
 			let r = recOf(*s, k, types.NameText(k.Parsed[t.file], head))
 			r >= 0 && !k.Recs[r].Op && k.Recs[r].Fields.Len() == 0 && k.Recs[r].Params.Len() == n
+		case bind.Imported as im:
+			importedUnitRecord(*s, k, im.Ref, n)
+		case bind.Outside:
+			preludeUnitRecord(*s, k, types.NameText(k.Parsed[t.file], head), n)
 		case _:
 			false
 		}
 	} else if hk == syntax.KSelectorExpr && k.Deps.Len() > 0 {
 		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, syntax.SelectorExprOf(tr, head).Sel)) {
 		case bind.Imported as im:
-			let i = int(im.Ref.Import) - 1
-			let paths = store.ImportPaths(*s)
-			let di = if i >= 0 && i < paths.Len() { depOf(k, paths[i]) } else { -1 }
-			if di < 0 {
-				false
-			} else {
-				let d = k.Deps[di]
-				let r = recOf(d.S, d.K, store.DeclText(d.S, int(im.Ref.Decl)))
-				r >= 0 && !d.K.Recs[r].Op && d.K.Recs[r].Fields.Len() == 0 && d.K.Recs[r].Params.Len() == n
-			}
+			importedUnitRecord(*s, k, im.Ref, n)
 		case _:
 			false
 		}
@@ -453,6 +448,36 @@ func bareGenericUnitVariant(s mut store.Store, k Pkg, t mut Typer, x dense.ID[sy
 	}
 	let ty = types.Resolve(s, envOf(*s, k, *t), x)
 	if valid(*s, ty) { some(ty) } else { option.None }
+}
+
+// importedUnitRecord is whether the import reference im names a record
+// of an import with no fields and n type parameters, not an operation
+// type: a record of an import written bare with its type arguments
+// (pkg.Structural[string]) is a value.
+func importedUnitRecord(s store.Store, k Pkg, im store.XRef, n int) bool {
+	let i = int(im.Import) - 1
+	let paths = store.ImportPaths(s)
+	let di = if i >= 0 && i < paths.Len() { depOf(k, paths[i]) } else { -1 }
+	if di < 0 {
+		return false
+	}
+	let d = k.Deps[di]
+	let r = recOf(d.S, d.K, store.DeclText(d.S, int(im.Decl)))
+	r >= 0 && !d.K.Recs[r].Op && d.K.Recs[r].Fields.Len() == 0 && d.K.Recs[r].Params.Len() == n
+}
+
+// preludeUnitRecord is whether the unqualified name text, a name the
+// prelude or an ergo:alias re-export gives the package, is a record of
+// the prelude with no fields and n type parameters, not an operation
+// type (Structural[string] in std maps).
+func preludeUnitRecord(s store.Store, k Pkg, text string, n int) bool {
+	let di = depOf(k, "prelude")
+	if di < 0 {
+		return false
+	}
+	let d = k.Deps[di]
+	let r = recOf(d.S, d.K, text)
+	r >= 0 && !d.K.Recs[r].Op && d.K.Recs[r].Fields.Len() == 0 && d.K.Recs[r].Params.Len() == n
 }
 
 func note(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
@@ -3766,6 +3791,86 @@ func builtinDecodeKind(s store.Store, ty dense.ID[store.TKey]) string {
 	} else {
 		"other"
 	}
+}
+
+// ImportedBareGenericUnitVariantArgumentIsTyped: a generic record of no
+// fields of the prelude, written with its type arguments and no braces
+// through a name the package's alias directive re-exports
+// (Structural[string] passed to maps.Using in std/maps), is a value of
+// its instance: the checker types it and the generic call that takes it
+// records its instance.
+law ImportedBareGenericUnitVariantArgumentIsTyped(n int) {
+	let lsrc = "type Hashing[K] { Hash(k K) uint64 }\n\ntype Structural[K] {} implements Hashing[K]\n\nfunc Hash[K](_ Structural[K], _ K) uint64 { 0 }\n"
+	let lfiles = []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(lsrc)}}
+	let lps = bind.BuildParents(lfiles)
+	let (lbound, lu) = bind.Bind(bind.Collect("prelude", lfiles), []store.Frozen{}, lps, lfiles, 1)
+	let mut ls = lbound
+	let lk = Load(&ls, lfiles, lu, lps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let liface = types.Interface(lbound, lk.Parsed, lk.Kinds, lk.Ext, []types.Foreign{}, []types.Iface{})
+	let mut ext0 = []types.Ext{}
+	let mut foreign = []types.Foreign{}
+	for dc in liface.Decls {
+		if dc.Type && (dc.Name == "Hashing" || dc.Name == "Structural") {
+			foreign = foreign.Append(types.Foreign{Qual: "-", Name: dc.Name, Arity: dc.Kinds.Len(), Path: "prelude", Print: dc.Name, Key: "prelude." + dc.Name, Variants: []int{}, VarArgs: [][]int{}})
+			if dc.Kinds.Len() > 0 {
+				ext0 = ext0.Append(types.Ext{Head: dc.Name, Kinds: dc.Kinds})
+			}
+		}
+	}
+	let src = "// ergo:alias Hashing\ntype Hashing[K comparable] {}\n\n// ergo:alias Structural\ntype Structural[K comparable] {}\n\nfunc Using[K comparable, V any, H Hashing[K]](by H) int { \(n % 3) }\n\nfunc f() int { Using[string, int, Structural[string]](Structural[string]) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, ext0, foreign, []types.Iface{}, false), []Dep{Dep{Path: "prelude", S: ls, K: lk}})
+	let t = Check(&s, k)
+	let stringT = store.TBasic(&s, bString)
+	bareUnitTyped(s, t, ps, files[0].Parsed, stringT)
+}
+
+// bareUnitTyped is whether t types the Structural[string] argument of
+// Using[string, int, Structural[string]](Structural[string]) and the
+// call, recording an instance of Using at the call.
+func bareUnitTyped(s store.Store, t Typer, ps bind.Parents, p syntax.Parsed, stringT dense.ID[store.TKey]) bool {
+	let tr = p.Tree
+	let mut callAt = bind.PNodeOf(ps, 0, syntax.Root(tr))
+	let mut argAt = bind.PNodeOf(ps, 0, syntax.Root(tr))
+	let mut have = false
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let text = syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]
+		if syntax.KindOf(tr, x) == syntax.KCallExpr && text == "Using[string, int, Structural[string]](Structural[string])" {
+			callAt = bind.PNodeOf(ps, 0, x)
+			argAt = bind.PNodeOf(ps, 0, syntax.Item(tr, syntax.CallExprOf(tr, x).Args, 0))
+			have = true
+		}
+	}
+	if !have {
+		return false
+	}
+	let mut argT option.Option[dense.ID[store.TKey]] = option.None
+	let mut callTyped = false
+	for e in t.Entries {
+		if e.At == argAt {
+			argT = some(e.T)
+		}
+		if e.At == callAt {
+			callTyped = true
+		}
+	}
+	let at = match argT {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return false
+	}
+	let mut inst = false
+	for e in t.Insts {
+		if e.Call == callAt && e.Args.Len() == 3 && e.Args[0] == stringT && e.Args[2] == at {
+			inst = true
+		}
+	}
+	t.LookupDiags.Len() == 0 && t.Diags.Len() == 0 && store.KindOfType(s, at) == store.KInstance && callTyped && inst
 }
 
 // BareGenericUnitVariantArgumentIsTyped: a generic record of no fields

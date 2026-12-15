@@ -5,6 +5,7 @@ package bound_test
 
 import (
 	"os"
+	"os/exec"
 	"testing"
 
 	"github.com/cevr/ergo/internal/testinputs"
@@ -13,3 +14,19 @@ import (
 // TestMain runs the tests under observation, so the files and variables
 // any process they start reads are inputs of Go's test cache.
 func TestMain(m *testing.M) { os.Exit(testinputs.Main(m)) }
+
+// TestSelfTests runs the shell tests of bound.sh in /bin/sh: bound.sh is the
+// one body that scripts/mutants and the shell scripts run.sh and backlog.sh
+// share, and a Go test is only the driver that runs the script (an Ergo test
+// cannot run a host shell script or open a cgroup). On a non-Linux host
+// self_test.sh prints a skip and exits 0. Mutants it kills
+// (testdata/mutants.json): bound-route-ignores-user-manager,
+// bound-route-ignores-cgroup, bound-linux-fallback-unbounded,
+// bound-cgroup-no-memory-max, bound-cgroup-swap-on,
+// bound-cgroup-stop-no-kill.
+func TestSelfTests(t *testing.T) {
+	cmd := exec.Command("sh", "self_test.sh")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("sh self_test.sh: %v\n%s", err, out)
+	}
+}

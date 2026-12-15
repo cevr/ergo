@@ -239,7 +239,7 @@ func passOnce(trialHeld bool, held bool, red bool, checkFails bool) (Report, que
 	let lanes = memory.LanesOf(g)
 	let lock = memory.NewLock("lq")
 	let store = memory.NewStore(lock)
-	let _ = lanes.Create("trial", "b") catch {
+	let trial = lanes.Create("trial", "b") catch {
 	case queue.GitFailed:
 		return (Report{Lines: []string{}, Facts: []queue.Fact{}, Snapshot: queue.Fresh()}, queue.Fresh(), false)
 	}
@@ -260,7 +260,7 @@ func passOnce(trialHeld bool, held bool, red bool, checkFails bool) (Report, que
 	let check = memory.NewCheck(g, Map[string, []string]{}, if checkFails { []string{"go vet ./..."} } else { []string{} })
 	let units = Map[string, batch.UnitChecks]{"u0": batch.UnitChecks{Done: []string{"sh", "done-u0"}, Accept: []string{}}, "u1": batch.UnitChecks{Done: []string{"sh", "done-u1"}, Accept: []string{}}}
 	let c = Config{
-		Intake: intake.Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: "trial", Hold: if held { []string{"u0"} } else { []string{} }},
+		Intake: intake.Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: trial.Dir, Hold: if held { []string{"u0"} } else { []string{} }},
 		Batch:  batch.Plan{Name: "", Repo: "/hub", Base: "", Heads: []batch.Head{}, Units: units, Build: build, Shared: []batch.Step{}, Fixpoint: []string{}, Module: "m", Bounds: queue.Bounds{MemoryMaxBytes: 8589934592, NoSwap: true, Deadline: 1800s, Nice: 19, MaxProcs: 6, Slots: []int{15}, LogPath: ""}, Logs: "logs"},
 		Land:   land.Config{Hub: "/hub", Remote: "origin", Lanes: "lq-land", LockWait: 0s},
 		Wait:   0s,

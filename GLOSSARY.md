@@ -378,6 +378,10 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Crash (ui)**: An app's actor that ended with a defect or its step's typed failure (`ui.Crash[F]`). The app's session reports it once and shows the app's crash view instead of a view of the dead state; a signal of the crash view is a reload, a fresh actor from the machine's initial state. A Done or a stop is an end, not a crash. See [stdlib](docs/spec/stdlib.md#ui), UI 20.
 
+**Screen session (term)**: An owned resource (`implements Closer`) returned by `cells/session.Open` (over `term.Enter`) that enters raw `termios` and enables the requested terminal screen protocols (alternate screen `?1049`, hidden cursor `?25`, SGR mouse `?1000/?1002/?1006`, focus `?1004`, bracketed paste `?2004`, Kitty keyboard stack `CSI > 1 u`). Its `Close` writes the reverse escape teardown once and restores `termios` on every exit of its owning scope.
+
+**Screen (ui)**: The window contract (`modules/desktop/driver.Screen`) below the pure-Ergo desktop driver: an owned window resource (`implements Closer`) supplying input events (`Next`, `Poll`, `Wake`), surface geometry and frame pacing (`Size`, `Frames`), and damaged scene presentation (`PresentScene` over `std/ui/scene.Scene`, `scene.Assets`, and `scene.Damage`). Implemented in memory by `MemoryScreen`, on Linux by `modules/wayland` (`WaylandWindow`), and on macOS by `modules/appkit` (`AppKitWindow`).
+
 **Zone (ui)**: A container that marks its body with a key for the pointer events of the Area around it (`ui.Zone`). The host names the topmost zone under the pointer and its box; the composer gives the Area's function the keys of the zones from the Area down to it, its box and the pointer's offset in it (`ui.ZoneHit`). See [stdlib](docs/spec/stdlib.md#ui), UI 22.
 
 **Pointer capture (ui)**: After a Down on an Area, the host sends that Area every pointer event until an Up, wherever the pointer is (`ui.Captured` on the test host). See [stdlib](docs/spec/stdlib.md#ui), UI 22.

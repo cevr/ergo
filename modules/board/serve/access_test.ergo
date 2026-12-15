@@ -1,10 +1,7 @@
 import github.com/cevr/ergo/modules/board/board
 import github.com/cevr/ergo/modules/board/board/boardapi
-import github.com/cevr/ergo/modules/board/board/boardmcp
 import github.com/cevr/ergo/modules/board/memory
-import github.com/cevr/ergo/modules/board/tailnet
 import http
-import json
 import nettest
 import option
 import rpc
@@ -12,16 +9,6 @@ import strings
 import sync
 import task
 import time
-
-func testIdentity() tailnet.Provider {
-	let mut logins = []tailnet.Login{}
-	for p in board.SamplePrincipals() {
-		logins = logins.Append(tailnet.Login{Login: p.Email, Principal: p})
-	}
-	tailnet.NewProvider(logins)
-}
-
-func loginHeader(login string) http.Field { http.Field{Name: tailnet.LoginHeader, Value: login} }
 
 func rpcRequestOf(r boardapi.Request) http.Request {
 	let (tag, payload) = match r {
@@ -46,36 +33,6 @@ func rpcRequestOf(r boardapi.Request) http.Request {
 		Header:  []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}},
 		Body:    http.Buffered{"{\"_tag\":\"Request\",\"id\":\"a1\",\"tag\":\"\(tag)\",\"payload\":\(payload)}"},
 	}
-}
-
-func mcpRequestOf(r boardapi.Request) http.Request {
-	let (name, args) = boardmcp.Arguments(r)
-	let argText = json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, args)
-	http.Request{
-		Method:  "POST",
-		Path:    "/mcp",
-		RawPath: "/mcp",
-		Query:   []http.Field{},
-		Header:  []http.Field{
-			http.Field{Name: "Content-Type", Value: "application/json"},
-			http.Field{Name: "Accept", Value: "application/json"},
-		},
-		Body: http.Buffered{"{\"jsonrpc\":\"2.0\",\"id\":\"c1\",\"method\":\"tools/call\",\"params\":{\"name\":\"\(name)\",\"arguments\":\(argText)}}"},
-	}
-}
-
-func withHeaders(req http.Request, extra []http.Field) http.Request {
-	let mut hdr = req.Header
-	for f in extra {
-		hdr = hdr.Append(f)
-	}
-	http.Request{..req, Header: hdr}
-}
-
-func whoamiReq() boardapi.Request { boardapi.WhoamiRequest{board.WhoamiInput{option.None}} }
-
-func postReq(text string) boardapi.Request {
-	boardapi.PostRequest{board.PostInput{Board: option.None, Channel: "dev", Text: text, Labels: []string{}, NoSync: false, IdempotencyKey: option.None}}
 }
 
 func trustReq(subject board.ActorID) boardapi.Request {

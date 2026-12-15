@@ -348,6 +348,17 @@
       "killers": [
         "examples:jsonparse"
       ]
+    },
+    {
+      "name": "jsonparse-agree-object-missing-pointer-ignored",
+      "origin": "wf10 EXAMPLES-JSONPARSE-AGREE-EXHAUSTIVE-VALUE-POINTER-LAW",
+      "file": "examples/jsonparse/agree/agree.ergo",
+      "from": "func getsNothing(v json.Value, ptr string) bool {\n\tlet _ = json.Get(v, ptr) catch {\n\tcase json.NoValue:\n\t\treturn true",
+      "to": "func getsNothing(v json.Value, ptr string) bool {\n\tlet _ = json.Get(v, ptr) catch {\n\tcase json.NoValue:\n\t\treturn false",
+      "rule": "A pointer to a missing member of an object names no value in the pointer tree (law MissingPointersAgreeAcrossBothTrees).",
+      "killers": [
+        "examples:jsonparse"
+      ]
     }
   ]
 }

@@ -1,0 +1,55 @@
+import github.com/cevr/ergo/modules/work/work
+import slices
+import strings
+
+// MemoryVcsSnapshotIndexCasAndListedLaws: on a checkout with a committed
+// file, an unstaged change, an untracked file and an ignored file, a
+// snapshot leaves the index and the uncommitted state as they were,
+// Listed is the working files (no .git/ entry, no ignored path), and a
+// set of a ref from a stale read is Moved while the one from its current
+// value succeeds.
+law MemoryVcsSnapshotIndexCasAndListedLaws(changed string, added string) {
+	let v = VcsOver(NewCloner())
+	Repo(v, "r", "main", Map[string, string]{".gitignore": "out\n", "a.txt": "base"}, "c1")
+	let edited = Write(v.trees, "r", "a.txt", changed) && Write(v.trees, "r", "new.txt", added) && Write(v.trees, "r", "out/gen", "ignored\n")
+	let before = indexOf(Files(v.trees, "r"))
+	let _ = Snapshot(v, "r") catch {
+	case work.VcsFailed:
+		return false
+	}
+	let clean = Clean(v, "r") catch {
+	case work.VcsFailed:
+		return false
+	}
+	let after = indexOf(Files(v.trees, "r"))
+	let listed = Listed(v, "r") catch {
+	case work.VcsFailed:
+		return false
+	}
+	let mut noGit = true
+	for path in listed {
+		if strings.HasPrefix(path, ".git/") {
+			noGit = false
+		}
+	}
+	let named = slices.Contains(listed, "a.txt") && slices.Contains(listed, "new.txt") && !slices.Contains(listed, "out/gen") && noGit
+	let mut moved = false
+	SetRef(v, "r", "refs/heads/main", "stale", "c1") catch {
+	case work.Moved:
+		moved = true
+	case work.VcsFailed:
+		return false
+	}
+	let mut set = true
+	SetRef(v, "r", "refs/heads/main", "c1", "c1") catch {
+	case work.Moved:
+		set = false
+	case work.VcsFailed:
+		return false
+	}
+	let ref = Ref(v, "r", "refs/heads/main") catch {
+	case work.VcsFailed:
+		return false
+	}
+	edited && !clean && before == after && named && moved && set && ref == "c1"
+}

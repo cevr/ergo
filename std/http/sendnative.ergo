@@ -1,0 +1,389 @@
+// The native body of http's send: runtime/v1/http.HTTPDo (Go's HTTP/1.1
+// client over a TCP connection) in Ergo, held to the Go binding by
+// SendAgreesWithGoOverLoopback.
+
+import net
+import option
+import os
+import slices
+import strconv
+import strings
+import sync
+import task
+import url
+
+// sendBody is send's body over std net: one buffered request to origin
+// and its whole response within limits.
+func sendBody(origin string, limits Limits, method string, path string, rawPath string, query []Field, header []Field, body string) Response fails SendFailed needs os.Ambient {
+	sendVia(net.NewHost(), origin, limits, method, path, rawPath, query, header, body)
+}
+
+// sendVia is sendBody over h: the request checked and joined to origin,
+// dialed over net.Host, written as HTTP/1.1, and answered within limits.
+// An https origin is refused because TLS is not on this route.
+func sendVia(h net.Host, origin string, limits Limits, method string, path string, rawPath string, query []Field, header []Field, body string) Response fails SendFailed {
+	if !validToken(method) {
+		return SendFailed{Kind: 3, Reason: "the method is not a token: " + method, Limit: 0}
+	}
+	if !strings.HasPrefix(path, "/") {
+		return SendFailed{Kind: 3, Reason: "the path does not start with /: " + path, Limit: 0}
+	}
+	for f in header {
+		if !validToken(f.Name) || !validFieldValue(f.Value) {
+			return SendFailed{Kind: 3, Reason: "the header field is not valid: " + f.Name, Limit: 0}
+		}
+	}
+	let base = url.Parse(strings.TrimSuffix(origin, "/")) catch {
+	case url.Malformed as m:
+		return SendFailed{Kind: 3, Reason: url.MalformedText(m), Limit: 0}
+	}
+	if base.Scheme == "https" {
+		return SendFailed{Kind: 1, Reason: "TLS is not on the native route (docs/specs/crypto-tls.md)", Limit: 0}
+	}
+	if base.Scheme != "http" {
+		return SendFailed{Kind: 1, Reason: "unsupported protocol scheme \"" + base.Scheme + "\"", Limit: 0}
+	}
+	if base.Host == "" {
+		return SendFailed{Kind: 3, Reason: "the origin has no host: " + origin, Limit: 0}
+	}
+	let u = url.URL{..base, Path: path, RawPath: rawPath, RawQuery: queryTextOf(query)}
+	let addr = if url.Port(u) == "" { u.Host + ":80" } else { u.Host }
+	let c = net.Dial(h, addr) catch {
+	case net.DialFailed as f:
+		let kind = if f.Reason == "connection refused" { 0 } else { 1 }
+		return SendFailed{Kind: kind, Reason: f.Reason, Limit: 0}
+	case net.Denied as d:
+		return SendFailed{Kind: 0, Reason: "the host does not grant the address " + d.Addr, Limit: 0}
+	}
+	let mut fields = []Field{Field{Name: "Host", Value: u.Host}}
+	for f in header {
+		fields = fields.Append(f)
+	}
+	if body != "" {
+		fields = fields.Append(Field{Name: "Content-Length", Value: strconv.Itoa(body.Len())})
+	}
+	let head = Head{Method: method, Target: requestTargetOf(u), Status: 0, Fields: fields}
+	let mut headText = ""
+	writeRequestHead(func(text string) { headText = headText + text }, head)
+	if !writeAll(c, headText) {
+		return SendFailed{Kind: 1, Reason: "the request could not be written", Limit: 0}
+	}
+	if body != "" && !writeAll(c, body) {
+		return SendFailed{Kind: 1, Reason: "the request body could not be written", Limit: 0}
+	}
+	readResponse(c, limits, method)
+}
+
+// queryTextOf is query as Go's url.QueryEscape writes it, std http's
+// EncodeQuery: fields in order, each name and value escaped.
+func queryTextOf(query []Field) string {
+	// The query is escaped by EncodeQuery (std http's): a space is '+',
+	// '&' and '=' inside a value are percent escaped.
+	EncodeQuery(query)
+}
+
+// requestTargetOf is u's request target as Go's URL.RequestURI writes it:
+// the escaped path, "/" when it is empty, and a query after "?".
+func requestTargetOf(u url.URL) string {
+	let mut target = url.EscapedPath(u)
+	if target == "" {
+		target = "/"
+	}
+	if u.ForceQuery || u.RawQuery != "" {
+		target = target + "?" + u.RawQuery
+	}
+	target
+}
+
+// validFieldValue is whether a header value has no CR, LF or NUL.
+func validFieldValue(value string) bool {
+	!strings.Contains(value, "\r") && !strings.Contains(value, "\n") && !strings.Contains(value, "\x00")
+}
+
+// writeAll writes text to c, false when the connection fails.
+func writeAll(c net.Conn, text string) bool {
+	c.Write(text) catch {
+	case net.Failed:
+		return false
+	}
+	true
+}
+
+// wireConn is a connection's bytes read so far: buf is what has come but
+// not yet been used, and done is whether the connection has ended. Its
+// refs let a read closure hold it without a mutable capture.
+type wireConn { c net.Conn, buf sync.Ref[string], done sync.Ref[bool] }
+
+// newWireConn is a wireConn on c, which it owns.
+func newWireConn(c own net.Conn) wireConn {
+	wireConn{c: c, buf: sync.NewRef[string](""), done: sync.NewRef[bool](false)}
+}
+
+// connFill takes c's next part into r's buf, false when the connection has
+// ended and no byte is left.
+func connFill(r wireConn) bool {
+	for r.buf.Get() == "" && !r.done.Get() {
+		let part = r.c.Read() catch {
+		case net.Failed:
+			""
+		}
+		if part == "" {
+			r.done.Set(true)
+		} else {
+			r.buf.Set(part)
+		}
+	}
+	r.buf.Get() != ""
+}
+
+// connLine is the next line, its ending included, or the text left when
+// the connection ends first.
+func connLine(r wireConn) string {
+	let mut b = strings.NewBuilder()
+	for {
+		if !connFill(r) {
+			return b.String()
+		}
+		let raw = r.buf.Get()
+		let nl = strings.IndexByte(raw, byte('\n'))
+		if nl < 0 {
+			b.WriteString(raw)
+			r.buf.Set("")
+		} else {
+			b.WriteString(raw[0 : nl+1])
+			r.buf.Set(raw[nl+1:])
+			return b.String()
+		}
+	}
+	b.String()
+}
+
+// connPart is the next part of the connection, "" when it has ended.
+func connPart(r wireConn) string {
+	if !connFill(r) {
+		return ""
+	}
+	let part = r.buf.Get()
+	r.buf.Set("")
+	part
+}
+
+// readResponse reads c's response head and body within limits, mapping
+// the failures as http_client.go does: a head over MaxHeaderBytes and a
+// body over MaxBodyBytes are TooLarge with that limit, and every other
+// exchange failure is Transport.
+func readResponse(c own net.Conn, limits Limits, method string) Response fails SendFailed {
+	let r = newWireConn(c)
+	let readLine = func() string { connLine(r) }
+	let head = readResponseHead(readLine, limits.MaxHeaderBytes) catch {
+	case HeadTooLarge as h:
+		return SendFailed{Kind: 2, Reason: "the response is over its MaxHeaderBytes budget", Limit: h.Limit}
+	case Malformed as m:
+		return SendFailed{Kind: 1, Reason: m.Reason, Limit: 0}
+	}
+	let readPart = func() string { connPart(r) }
+	let body = readResponseBody(head, method, limits, readPart) catch {
+	case SendFailed as f:
+		return f
+	}
+	match body {
+	case Buffered as b:
+		Response{Status: head.Status, Header: responseFields(head.Fields), Body: b.Text}
+	case BodyTooLarge as t:
+		return SendFailed{Kind: 2, Reason: "the response is over its MaxBodyBytes budget", Limit: t.Limit}
+	case BodyReadFailed as f:
+		return SendFailed{Kind: 1, Reason: f.Reason, Limit: 0}
+	}
+}
+
+// readResponseBody reads the body framed by head: none for HEAD or a body
+// with no content, chunked when Transfer-Encoding says so, its declared
+// Content-Length, or the bytes until the connection closes.
+func readResponseBody(head Head, method string, limits Limits, read func() string) Body fails SendFailed {
+	if method == "HEAD" || head.Status >= 100 && head.Status < 200 || head.Status == 204 || head.Status == 304 {
+		return Buffered{Text: ""}
+	}
+	match Header(head.Fields, "Transfer-Encoding") {
+	case option.Some as te:
+		if strings.Contains(strings.ToLower(te.Value), "chunked") {
+			return readBody(read, 0, true, limits.MaxBodyBytes)
+		}
+		return readCloseDelimited(read, limits.MaxBodyBytes)
+	case option.None:
+	}
+	match Header(head.Fields, "Content-Length") {
+	case option.Some as cl:
+		let length = strconv.Atoi(cl.Value) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return SendFailed{Kind: 1, Reason: "the response has an invalid Content-Length", Limit: 0}
+		}
+		if length < 0 {
+			return SendFailed{Kind: 1, Reason: "the response has an invalid Content-Length", Limit: 0}
+		}
+		return readBody(read, length, false, limits.MaxBodyBytes)
+	case option.None:
+		return readCloseDelimited(read, limits.MaxBodyBytes)
+	}
+}
+
+// readCloseDelimited reads a body ended by the connection closing, within
+// max bytes.
+func readCloseDelimited(read func() string, max int) Body {
+	let mut b = strings.NewBuilder()
+	for {
+		let part = read()
+		if part == "" {
+			return Buffered{Text: b.String()}
+		}
+		if b.Len()+part.Len() > max {
+			return BodyTooLarge{Limit: max}
+		}
+		b.WriteString(part)
+	}
+	Buffered{Text: b.String()}
+}
+
+// responseFields is head's fields as Go's Response.Header gives them:
+// Transfer-Encoding consumed by the body framing, names canonical in
+// sorted order and equal names in their wire order.
+func responseFields(fields []Field) []Field {
+	let mut out = []Field{}
+	for f in fields {
+		if !strings.EqualFold(f.Name, "Transfer-Encoding") {
+			out = out.Append(f)
+		}
+	}
+	slices.SortStableFunc(out, func(a Field, b Field) int { strings.Compare(a.Name, b.Name) })
+	out
+}
+
+type sendCheck {
+	SendsAgree(status uint16, body string, big bool) bool,
+
+	// SendAgreesWithGoOverLoopback: for a seeded status and body, and a
+	// big body past MaxBodyBytes, sendVia and Go's send give the same
+	// answer over a raw scripted loopback listener: the same response, or
+	// TooLarge with the limit for a big body. A request whose query needs
+	// escaping carries the same escaped target to the server, and a peer
+	// that hangs up after the request fails Transport on both routes.
+	law SendAgreesWithGoOverLoopback(status uint16, body string, big bool) {
+		sendCheck.SendsAgree(status, body, big)
+	},
+}
+
+type sendVerdict { agreesOf func(uint16, string, bool) bool } implements sendCheck
+
+func SendsAgree(v sendVerdict, status uint16, body string, big bool) bool {
+	v.agreesOf(status, body, big)
+}
+
+func newSendVerdict() sendVerdict needs os.TestAmbient | os.TestLoopback {
+	let h = net.NewTestHost()
+	sendVerdict{agreesOf: func(status uint16, body string, big bool) bool {
+		sendAgreesOn(h, status, body, big)
+	}}
+}
+
+let onSendCheck = context needs os.TestAmbient | os.TestLoopback {
+	sendCheck: newSendVerdict(),
+}
+
+// sendAgreesOn is SendsAgree on h: one request with a query that needs
+// escaping and one that ends at a peer which hangs up.
+func sendAgreesOn(h net.Host, status uint16, body string, big bool) bool {
+	let mut code = 200 + int(status%400)
+	if code == 204 || code == 304 {
+		code = 200
+	}
+	let path = "/a b/c"
+	let rawPath = "/a%20b/c"
+	let query = []Field{Field{Name: "q", Value: "a b&c=d+e"}, Field{Name: "x", Value: "1"}}
+	let header = []Field{Field{Name: "X-Mark", Value: strconv.Itoa(code)}}
+	let requestBody = if big { "" } else { "payload" }
+	let answerBody = if big { strings.Repeat("x", loopbackLimits().MaxBodyBytes+1) } else { body }
+	let goNormal = exchangeOutcome(h, false, code, answerBody, big, false, path, rawPath, query, header, requestBody)
+	let nativeNormal = exchangeOutcome(h, true, code, answerBody, big, false, path, rawPath, query, header, requestBody)
+	let normalOK = if big {
+		goNormal == "fail:2:"+strconv.Itoa(loopbackLimits().MaxBodyBytes) && nativeNormal == goNormal
+	} else {
+		strings.HasPrefix(goNormal, "ok:") && nativeNormal == goNormal
+	}
+	let goHangup = exchangeOutcome(h, false, 200, "", false, true, path, rawPath, query, header, requestBody)
+	let nativeHangup = exchangeOutcome(h, true, 200, "", false, true, path, rawPath, query, header, requestBody)
+	normalOK && goHangup == "fail:1:0" && nativeHangup == goHangup
+}
+
+// exchangeOutcome is one request over a fresh raw loopback listener:
+// sendVia when native is set, Go's send otherwise, its answer as text.
+func exchangeOutcome(h net.Host, native bool, status int, body string, big bool, hangup bool, path string, rawPath string, query []Field, header []Field, requestBody string) string {
+	let l = net.Listen(h, "127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return "no listener"
+	}
+	let origin = "http://" + l.Addr()
+	let server = task.Go() {
+		serveScripted(l, status, body, big, hangup)
+	}
+	let outcome = if native {
+		sendOutcome(func() Response fails SendFailed {
+			sendVia(h, origin, loopbackLimits(), "POST", path, rawPath, query, header, requestBody)
+		})
+	} else {
+		sendOutcome(func() Response fails SendFailed {
+			send(origin, loopbackLimits(), "POST", path, rawPath, query, header, requestBody)
+		})
+	}
+	server.Stop()
+	l.Close()
+	outcome
+}
+
+// sendOutcome is f's answer as text: "ok:" and the response's text, or
+// "fail:" and the failure's Kind and Limit (the reason text is the host's).
+func sendOutcome(f func() Response fails SendFailed) string {
+	let response = f() catch {
+	case SendFailed as s:
+		return "fail:" + strconv.Itoa(s.Kind) + ":" + strconv.Itoa(s.Limit)
+	}
+	"ok:" + responseText(response)
+}
+
+// serveScripted accepts one request on l, reads its head and body, and
+// answers with status and body (a big one past MaxBodyBytes when big is
+// set) and X-Target carrying the target it read, or hangs up when hangup
+// is set. Its answer carries no Date or server identifier, so both routes
+// read the same fields.
+func serveScripted(l net.Listener, status int, body string, big bool, hangup bool) {
+	let conn = l.Accept() catch {
+	case net.Failed:
+		return
+	}
+	let r = newWireConn(conn)
+	let readLine = func() string { connLine(r) }
+	let head = readRequestHead(readLine, 1<<20) catch {
+	case HeadTooLarge, Malformed:
+		return
+	}
+	let readPart = func() string { connPart(r) }
+	match Header(head.Fields, "Content-Length") {
+	case option.Some as cl:
+		let length = strconv.Atoi(cl.Value) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return
+		}
+		if length > 0 {
+			let _ = readBody(readPart, length, false, length)
+		}
+	case option.None:
+	}
+	if hangup {
+		return
+	}
+	let responseBody = if big { strings.Repeat("x", loopbackLimits().MaxBodyBytes+1) } else { body }
+	let mut fields = []Field{Field{Name: "Content-Length", Value: strconv.Itoa(responseBody.Len())}}
+	fields = fields.Append(Field{Name: "X-Target", Value: head.Target})
+	let responseHead = Head{Method: "", Target: "", Status: status, Fields: fields}
+	let mut headText = ""
+	writeResponseHead(func(text string) { headText = headText + text }, responseHead)
+	let _ = writeAll(r.c, headText+responseBody)
+}

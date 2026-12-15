@@ -437,7 +437,7 @@ func rcLastTailField(t mir.Table, recTy int, targetTy int) int {
 // emitDropAtFramePtr drops a value of type ty stored at *(fp + ptrSlotOff) + valOff
 // without freeing the cell at *(fp + ptrSlotOff), dispatching boxed edges through
 // ensureBoxDropFn.
-func emitDropAtFramePtr(c mut Ctx, a mut objfmt.Amd64Asm, ptrSlotOff int, ty int, valOff int) fails NotEmitted {
+func emitDropAtFramePtr[E objfmt.Emitter](c mut Ctx, a mut E, ptrSlotOff int, ty int, valOff int) fails NotEmitted {
 	let lt = c.P.Types.Types[ty]
 	if !lt.Desc.Drop {
 		return
@@ -517,7 +517,7 @@ func emitDropAtFramePtr(c mut Ctx, a mut objfmt.Amd64Asm, ptrSlotOff int, ty int
 					a.Call(dropBox)
 				}
 			} else {
-				try emitDropAtFramePtr(c, a, ptrSlotOff, f.T, valOff+f.Off)
+				try emitDropAtFramePtr[E](c, a, ptrSlotOff, f.T, valOff+f.Off)
 			}
 		}
 		return
@@ -543,7 +543,7 @@ func emitDropAtFramePtr(c mut Ctx, a mut objfmt.Amd64Asm, ptrSlotOff int, ty int
 					a.Call(dropBox)
 				}
 			} else {
-				try emitDropAtFramePtr(c, a, ptrSlotOff, vTy, valOff+lt.PayloadOff)
+				try emitDropAtFramePtr[E](c, a, ptrSlotOff, vTy, valOff+lt.PayloadOff)
 			}
 			a.Jump(done)
 			a.Place(nextV)
@@ -564,17 +564,29 @@ func ensureValDropFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 	if prev >= 0 {
 		return recFinishOnce(c, rec, makeActTypeKey(actValDrop, c.P.Types, ty), uint32(prev))
 	}
+	let sym = match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try ensureValDropFnIn(c, &a, ty, name)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try ensureValDropFnIn(c, &a, ty, name)
+	}
+	recFinishOnce(c, rec, makeActTypeKey(actValDrop, c.P.Types, ty), sym)
+}
+
+// ensureValDropFnIn is ensureValDropFn's code, emitted through a (the assembler of c.arch).
+func ensureValDropFnIn[E objfmt.Emitter](c mut Ctx, a mut E, ty int, name string) uint32 fails NotEmitted {
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	tdRemember(c, name, sym)
-	let mut a = objfmt.NewAmd64Asm()
 	let fp = c.regs.frame
-	stackGuard(c, &a, 16+16+helperArea)
+	stackGuard(c, a, 16+16+helperArea)
 	a.Enter(uint32(16))
 	a.Store(c.regs.args[0], fp, -8, 8)
-	try emitDropAtFramePtr(c, &a, -8, ty, 0)
+	try emitDropAtFramePtr[E](c, a, -8, ty, 0)
 	a.Leave(uint32(16))
-	try place(c, &a, sym)
-	recFinishOnce(c, rec, makeActTypeKey(actValDrop, c.P.Types, ty), sym)
+	try place(c, a, sym)
+	sym
 }
 
 // ensureBoxDropFn emits (once per object per held MIR type) a local helper
@@ -588,15 +600,27 @@ func ensureBoxDropFn(c mut Ctx, heldTy int) uint32 fails NotEmitted {
 	if prev >= 0 {
 		return recFinishOnce(c, rec, makeActTypeKey(actBoxDrop, c.P.Types, heldTy), uint32(prev))
 	}
+	let sym = match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try ensureBoxDropFnIn(c, &a, heldTy, name)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try ensureBoxDropFnIn(c, &a, heldTy, name)
+	}
+	recFinishOnce(c, rec, makeActTypeKey(actBoxDrop, c.P.Types, heldTy), sym)
+}
+
+// ensureBoxDropFnIn is ensureBoxDropFn's code, emitted through a (the assembler of c.arch).
+func ensureBoxDropFnIn[E objfmt.Emitter](c mut Ctx, a mut E, heldTy int, name string) uint32 fails NotEmitted {
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	tdRemember(c, name, sym)
 	let lt = c.P.Types.Types[heldTy]
-	let mut a = objfmt.NewAmd64Asm()
 	let fp = c.regs.frame
 	let t0 = scratch(*c, 0)
 	let loop = a.Label()
 	let done = a.Label()
-	stackGuard(c, &a, 16+32+helperArea)
+	stackGuard(c, a, 16+32+helperArea)
 	a.Enter(uint32(32))
 	a.Store(c.regs.args[0], fp, -8, 8)
 	a.Place(loop)
@@ -624,7 +648,7 @@ func ensureBoxDropFn(c mut Ctx, heldTy int) uint32 fails NotEmitted {
 						a.Call(dropBox)
 					}
 				} else {
-					try emitDropAtFramePtr(c, &a, -8, f.T, f.Off)
+					try emitDropAtFramePtr[E](c, a, -8, f.T, f.Off)
 				}
 			}
 			a.Load(c.regs.args[0], fp, -8, 8, false)
@@ -633,7 +657,7 @@ func ensureBoxDropFn(c mut Ctx, heldTy int) uint32 fails NotEmitted {
 			a.Store(t0, fp, -8, 8)
 			a.Jump(loop)
 		} else {
-			try emitDropAtFramePtr(c, &a, -8, heldTy, 0)
+			try emitDropAtFramePtr[E](c, a, -8, heldTy, 0)
 			a.Load(c.regs.args[0], fp, -8, 8, false)
 			a.Call(rtSym(c, "ergo_rc_free"))
 			a.Jump(done)
@@ -686,7 +710,7 @@ func ensureBoxDropFn(c mut Ctx, heldTy int) uint32 fails NotEmitted {
 							a.Call(dropBox)
 						}
 					} else {
-						try emitDropAtFramePtr(c, &a, -8, f.T, lt.PayloadOff+f.Off)
+						try emitDropAtFramePtr[E](c, a, -8, f.T, lt.PayloadOff+f.Off)
 					}
 				}
 				a.Load(c.regs.args[0], fp, -8, 8, false)
@@ -695,7 +719,7 @@ func ensureBoxDropFn(c mut Ctx, heldTy int) uint32 fails NotEmitted {
 				a.Store(t0, fp, -8, 8)
 				a.Jump(loop)
 			} else {
-				try emitDropAtFramePtr(c, &a, -8, vTy, lt.PayloadOff)
+				try emitDropAtFramePtr[E](c, a, -8, vTy, lt.PayloadOff)
 				a.Load(c.regs.args[0], fp, -8, 8, false)
 				a.Call(rtSym(c, "ergo_rc_free"))
 				a.Jump(done)
@@ -706,15 +730,15 @@ func ensureBoxDropFn(c mut Ctx, heldTy int) uint32 fails NotEmitted {
 		a.Call(rtSym(c, "ergo_rc_free"))
 		a.Jump(done)
 	} else {
-		try emitDropAtFramePtr(c, &a, -8, heldTy, 0)
+		try emitDropAtFramePtr[E](c, a, -8, heldTy, 0)
 		a.Load(c.regs.args[0], fp, -8, 8, false)
 		a.Call(rtSym(c, "ergo_rc_free"))
 		a.Jump(done)
 	}
 	a.Place(done)
 	a.Leave(uint32(32))
-	try place(c, &a, sym)
-	recFinishOnce(c, rec, makeActTypeKey(actBoxDrop, c.P.Types, heldTy), sym)
+	try place(c, a, sym)
+	sym
 }
 
 func rcCheckLocal(c mut Ctx, op string, v int) int fails NotEmitted {

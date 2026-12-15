@@ -372,6 +372,22 @@ func wiredDecodeRowText(s store.Store, k Pkg, row []dense.ID[store.TKey]) string
 	strings.Join(slices.Sort(names), " ")
 }
 
+// WiredCallRecordsAppendFormPairRow: a generic call whose fails row writes
+// wired[T] records the row of decode[A] for an append-form by-name wire
+// pair A (ParseA([]byte) A with Wire(x A, into []byte) []byte, wirecall.go
+// wirePair): ParseA's errors are read and A's base is the string event, so
+// a record holding A adds WireMissingField; a Wire in append form whose
+// ParseA takes another type than []byte is no pair and records no row.
+law WiredCallRecordsAppendFormPairRow(n int) {
+	let src = "type BadSlug { Why string }\n\ntype Slug { Text string }\n\nfunc ParseSlug(b []byte) Slug fails BadSlug { Slug{Text: \"\"} }\n\nfunc Wire(x Slug, into []byte) []byte { into }\n\ntype Item { Name Slug }\n\ntype Odd { Text string }\n\nfunc ParseOdd(s string) Odd fails BadSlug { Odd{Text: s} }\n\nfunc Wire(o Odd, into []byte) []byte { into }\n\nfunc dec[T wire](x int) []T fails wired[T] needs wired[T] { []T{} }\n\nfunc a() int {\n\tlet m = \(n)\n\tdec[Slug](m).Len() + dec[Item](m).Len() + dec[Odd](m).Len()\n}\n"
+	let (s, k, t) = wireCheckedTypes(src)
+	let mut got = []string{}
+	for r in t.Wired {
+		got = got.Append(wiredDecodeRowText(s, k, r.Errs))
+	}
+	got == []string{"BadSlug WireWrongKind", "BadSlug WireMissingField WireWrongKind"}
+}
+
 // wireNeedsEach adds the capabilities of ty's wire form (wirecall.go
 // wireNeedsRow): those of the ParseX and Wire of each by-name pair it
 // reaches, and wired[U] for each type parameter U, walking what it
@@ -629,10 +645,21 @@ func wireOf(s store.Store, k Pkg, ty dense.ID[store.TKey]) int {
 	-1
 }
 
+// isByteSliceT is whether t is []byte.
+func isByteSliceT(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) != store.KSlice {
+		return false
+	}
+	let elem = store.OperandsOf(s, t)[0]
+	store.KindOfType(s, elem) == store.KBasic && store.ArgOf(s, elem) == bUint8
+}
+
 // pairOf is the by-name pair of ty (wirecall.go wirePair): its ParseX(b B)
 // X, k.Fns[pi], and its Wire(x X) B, k.Fns[wire], neither generic and
-// Wire failing nothing; none for another shape, the append form (Wire(x
-// X, into []byte) []byte) included, which this part does not read.
+// Wire failing nothing; the append form's ParseX(b []byte) X and Wire(x X,
+// into []byte) []byte has the string event as its base, walked here as
+// its []byte result (a slice of uint8, whose row is empty as string's);
+// none for another shape.
 func pairOf(s store.Store, k Pkg, ty dense.ID[store.TKey], pi int, wire int) option.Option[Pair] {
 	if pi < 0 || wire < 0 || k.Fns[pi].Params.Len() > 0 || k.Fns[wire].Params.Len() > 0 {
 		return option.None
@@ -645,9 +672,12 @@ func pairOf(s store.Store, k Pkg, ty dense.ID[store.TKey], pi int, wire int) opt
 	let base = ws[ws.Len()-3]
 	if ws.Len() == 5 {
 		// The append form: its base on the wire is the string event.
-		return option.None
+		if ws[0] != ty || !isByteSliceT(s, ws[1]) || !isByteSliceT(s, base) || !isByteSliceT(s, ps[0]) {
+			return option.None
+		}
+		return option.Some[Pair]{Value: Pair{parse: pi, base: base}}
 	}
-	if ps[0] != base {
+	if ws[0] != ty || ps[0] != base {
 		return option.None
 	}
 	option.Some[Pair]{Value: Pair{parse: pi, base: base}}

@@ -1,5 +1,5 @@
 {
-  "about": "Mutants of the landqueue example: the queue's machines and decisions held to the nine spec laws (each tied to an error of the sh queue) and their own laws, the disk store and the memory providers held to theirs (wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS), and the landing step and its remote and check held to theirs (wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS), and one pass of intake, batch and landing held to its law (wf10 LANDQUEUE-CMD-BINDS-THE-PACKAGES-AND-RUNS-ONE-PASS).",
+  "about": "Mutants of the landqueue example: the queue's machines and decisions held to the nine spec laws (each tied to an error of the sh queue) and their own laws, the disk store and the memory providers held to theirs (wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS), and the landing step and its remote and check held to theirs (wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS), and one pass of intake, batch and landing held to its law (wf10 LANDQUEUE-CMD-BINDS-THE-PACKAGES-AND-RUNS-ONE-PASS), and every workspace operation given the Workspace's Dir, never its Name (wf10 LANDQUEUE-WORKSPACE-IS-ONE-TYPE).",
   "mutants": [
     {
       "name": "lq-head-takes-held",
@@ -438,8 +438,8 @@
       "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
       "file": "examples/landqueue/land/land.ergo",
       "decl": "underLock",
-      "from": "\tfor h in heads {\n\t\tlet next = queue.Git.MergeHead(name, h) catch {",
-      "to": "\tfor h in heads.Slice(0, 1) {\n\t\tlet next = queue.Git.MergeHead(name, h) catch {",
+      "from": "\tfor h in heads {\n\t\tlet next = queue.Git.MergeHead(ws.Dir, h) catch {",
+      "to": "\tfor h in heads.Slice(0, 1) {\n\t\tlet next = queue.Git.MergeHead(ws.Dir, h) catch {",
       "rule": "The candidate main moves to holds every claimed Verified head, not a part of them (LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads).",
       "killers": [
         "examples/landqueue/land:law:LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads"
@@ -527,6 +527,55 @@
       "rule": "A head intake leaves for later (trial.lock held) is written nowhere: a pass records only what intake decided (OnePassLosesNoHeadAndRecordsWhatItDecided).",
       "killers": [
         "examples/landqueue/daemon:law:OnePassLosesNoHeadAndRecordsWhatItDecided"
+      ]
+    },
+    {
+      "name": "lq-workspace-name-passed-to-git",
+      "origin": "wf10 LANDQUEUE-WORKSPACE-IS-ONE-TYPE",
+      "file": "examples/landqueue/batch/batch.ergo",
+      "decl": "Verify",
+      "from": "\tlet at = queue.Git.Head(dir) catch {",
+      "to": "\tlet at = queue.Git.Head(lane) catch {",
+      "rule": "A batch reads its workspace's HEAD at the Workspace's Dir, never at its bare name: with workspaces anywhere but '.', the name is no directory git can read.",
+      "killers": [
+        "examples/landqueue/batch:law:BatchVerifiesGreenHoldsNewSharedRedAndSubtractsBaseRed"
+      ]
+    },
+    {
+      "name": "lq-workspace-name-admits-landing",
+      "origin": "wf10 LANDQUEUE-WORKSPACE-IS-ONE-TYPE",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "admitLane",
+      "from": "\tlet clean = queue.Git.IsClean(ws.Dir) catch {",
+      "to": "\tlet clean = queue.Git.IsClean(ws.Name) catch {",
+      "rule": "A landing asks whether lq-land-N is clean at its Dir, never at its name (LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads).",
+      "killers": [
+        "examples/landqueue/land:law:LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads"
+      ]
+    },
+    {
+      "name": "lq-workspace-name-merges-landing",
+      "origin": "wf10 LANDQUEUE-WORKSPACE-IS-ONE-TYPE",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "underLock",
+      "from": "\t\tlet next = queue.Git.MergeHead(ws.Dir, h) catch {",
+      "to": "\t\tlet next = queue.Git.MergeHead(ws.Name, h) catch {",
+      "rule": "A landing merges each Verified head into lq-land-N at its Dir, never at its name (LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads).",
+      "killers": [
+        "examples/landqueue/land:law:LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads"
+      ]
+    },
+    {
+      "name": "lq-land-fetch-skipped",
+      "origin": "wf10 LANDQUEUE-HUB-FETCHES-CLONE-CANDIDATE-BEFORE-PUSH",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "underLock",
+      "from": "\tqueue.Git.FetchCommit(c.Hub, ws.Dir, candidate) catch {\n\tcase queue.GitFailed as f:\n\t\treturn end(b, candidate, queue.ClaimedFailed, \"fetch: \"+f.Reason, \"\")\n\t}",
+      "to": "\tlet _ = candidate",
+      "rule": "A landing fetches its candidate from the landing workspace into the hub before pushing or moving the hub's main: a workspace's separate object store has commits the hub lacks (LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads, one-pass).",
+      "killers": [
+        "examples/landqueue/land:law:LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads",
+        "examples/landqueue:case:one-pass"
       ]
     }
   ]

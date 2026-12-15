@@ -176,6 +176,17 @@
       "killers": [
         "examples/board/cmd/board:law:storeLifecycle.StoreIsClosedOnBothPaths"
       ]
+    },
+    {
+      "name": "board-cli-busy-transport-defect",
+      "origin": "wf10/BOARD-CLI-REFUSES-A-BUSY-SERVER",
+      "file": "examples/board/cmd/board/main.ergo",
+      "from": "\tcase rpc.Transport as t:\n\t\treturn t",
+      "to": "\tcase rpc.Transport as t:\n\t\treturn rpc.Lost[boardapi.Outcome](t)",
+      "rule": "A call the board server refuses (a 429, a 5xx or a dropped connection) is answered as one line with status 1, not the RpcClientError defect: requestOutcome keeps the wire's typed Transport failure.",
+      "killers": [
+        "examples:board"
+      ]
     }
   ]
 }

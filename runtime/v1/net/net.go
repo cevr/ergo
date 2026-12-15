@@ -402,6 +402,26 @@ func NetHostRecvFDs(t *rt.Task, fd, max, maxFDs int) (string, string, int, int) 
 	return rawRecvFDs(fd, max, maxFDs)
 }
 
+// NetHostDup is fcntl(fd, F_DUPFD_CLOEXEC, 0): the duplicate's descriptor.
+//
+//ergo:host
+//ergo:wait none
+func NetHostDup(fd int) (int, int) { return rawDup(fd) }
+
+// NetHostKind is getsockopt(fd, SOL_SOCKET, SO_TYPE): the socket's type.
+//
+//ergo:host
+//ergo:wait none
+func NetHostKind(fd int) (int, int) { return rawKind(fd) }
+
+// NetHostOpenFile opens path read-only, close-on-exec, and fstats it: the
+// descriptor (-1 when the open failed), the errno of the open or else of
+// the fstat, and 1 when the file is a regular one.
+//
+//ergo:host
+//ergo:wait none
+func NetHostOpenFile(path string) (int, int, int) { return rawOpenFile(path) }
+
 // reason is the host's cause of err without Go's operation and address
 // prefix ("dial tcp 127.0.0.1:1: connect: "), which the failure names in
 // its own fields.

@@ -212,10 +212,10 @@
       "name": "tree-row-gains-string",
       "origin": "wf10 S2b (SL6)",
       "file": "compiler/syntax/tree.ergo",
-      "from": "\ttop   int,\n}\n",
-      "to": "\ttop   int,\n\tnames []string,\n}\n",
+      "from": "type Checkpoint { n int, ne int, top int }\n\nfunc checkpoint(t Tree) Checkpoint { Checkpoint{n: t.n, ne: t.ne, top: t.top} }\n",
+      "to": "type Checkpoint { n int, ne int, top int, names []string }\n\nfunc checkpoint(t Tree) Checkpoint { Checkpoint{n: t.n, ne: t.ne, top: t.top, names: []string{}} }\n",
       "rule": "A row holds no pointer (PointerFree).",
-      "gap": "PointerFree needs the layout std (LAY1), not on this base: the mutant does not even compile until NewTree sets names, and no law sees a pointer field. It survives until LAY1 lands.",
+      "gap": "PointerFree needs the layout std (LAY1), not on this base: no law sees a pointer field, so it survives until LAY1 lands.",
       "killers": []
     },
     {

@@ -1,7 +1,7 @@
 // The origin checks of NewClient and the Network's policy, over std/url's
 // Parse, Hostname, Port, AddrText and Text.
 
-import go strconv
+import strconv
 import option
 import strings
 import url

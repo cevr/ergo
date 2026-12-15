@@ -308,6 +308,61 @@
       "killers": [
         "modules/cells/grid:law:DiffReplaysToGrid"
       ]
+    },
+    {
+      "name": "cells-grid-wide-overwrite-leaves-tail",
+      "origin": "cells-grid-display-width-and-truecolor",
+      "file": "modules/cells/grid/grid.ergo",
+      "from": "\tif text.Cells(old.Text) == 2 && placed.Text != old.Text && c+1 < g.Cols {\n\t\tg.Cells[r*g.Cols+c+1] = Blank()\n\t}\n",
+      "to": "\tif text.Cells(old.Text) == 2 && placed.Text != old.Text && c+1 < g.Cols {\n\t\tg.Cells[r*g.Cols+c+1] = g.Cells[r*g.Cols+c+1]\n\t}\n",
+      "rule": "WideClusterClearsOrphanedHalf: writing a narrow cell over a wide cluster's lead blanks its tail continuation instead of leaving the orphan.",
+      "killers": [
+        "modules/cells/grid:law:WideClusterClearsOrphanedHalf"
+      ]
+    },
+    {
+      "name": "cells-grid-wide-cursor-off-by-one",
+      "origin": "cells-grid-display-width-and-truecolor",
+      "file": "modules/cells/grid/frame.ergo",
+      "from": "\t\t\tat = c + width\n",
+      "to": "\t\t\tat = c + 1\n",
+      "rule": "WideClusterClearsOrphanedHalf: after a wide lead the cursor stands two columns on, so the next cell is written with no cursor move (the frame text is exact).",
+      "killers": [
+        "modules/cells/grid:law:WideClusterClearsOrphanedHalf"
+      ]
+    },
+    {
+      "name": "cells-grid-depth-quantize-ignored",
+      "origin": "cells-grid-display-width-and-truecolor",
+      "file": "modules/cells/grid/frame.ergo",
+      "from": "\t\tthroughDepth(c, depth)\n",
+      "to": "\t\tc\n",
+      "rule": "QuantizedFrameReplaysCleanly: a frame at a depth writes each pen as the depth quantizes it, not as written (Palette256, Palette16, Uncolored).",
+      "killers": [
+        "modules/cells/grid:law:QuantizedFrameReplaysCleanly"
+      ]
+    },
+    {
+      "name": "cells-canvas-quadrant-ur-ll-swapped",
+      "origin": "cells-quadrant-canvas-rasterizer",
+      "file": "modules/cells/canvas/canvas.ergo",
+      "from": "let Quadrants = []string{\" \", \"▘\", \"▝\", \"▀\", \"▖\", \"▌\", \"▞\", \"▛\", \"▗\", \"▚\", \"▐\", \"▜\", \"▄\", \"▙\", \"▟\", \"█\"}\n",
+      "to": "let Quadrants = []string{\" \", \"▘\", \"▖\", \"▀\", \"▝\", \"▌\", \"▞\", \"▛\", \"▗\", \"▚\", \"▐\", \"▜\", \"▄\", \"▙\", \"▟\", \"█\"}\n",
+      "rule": "QuadrantBlocksMatch2x2Subpixels: a cell whose upper right subpixel alone stands apart is drawn ▝, its lower left alone ▖ (the packer's glyph of each quadrant bit, read back by the glyph's own quarters).",
+      "killers": [
+        "modules/cells/canvas:law:QuadrantBlocksMatch2x2Subpixels"
+      ]
+    },
+    {
+      "name": "cells-canvas-pop-loses-clip",
+      "origin": "cells-quadrant-canvas-rasterizer",
+      "file": "modules/cells/canvas/canvas.ergo",
+      "from": "\t\t\t\tclip = top.clip\n",
+      "to": "",
+      "rule": "QuadrantBlocksMatch2x2Subpixels: a PopPaint restores the clip before its push, so a fill after it paints outside the popped clip (the per-pixel model's clip stack).",
+      "killers": [
+        "modules/cells/canvas:law:QuadrantBlocksMatch2x2Subpixels"
+      ]
     }
   ]
 }

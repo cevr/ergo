@@ -18,7 +18,7 @@
       "file": "compiler/lint/run.ergo",
       "decl": "ReadsOnlyCopies",
       "from": "\t\tif conf.Severities[i] != SeverityOff && !meta.Stored {\n",
-      "to": "\t\tif false {\n",
+      "to": "\t\tif false && conf.Severities[i] != SeverityOff && !meta.Stored {\n",
       "rule": "A rule on that does not declare Stored makes the run read the trees.",
       "killers": ["compiler/lint:law:ReadsOnlyCopiesIsWhatTheRulesDeclare"],
       "gap": "not-run-crunch"
@@ -106,7 +106,7 @@
       "file": "compiler/lint/compact_catch.ergo",
       "decl": "catchSites",
       "from": "|| breaksLine(t, s, &stack) {",
-      "to": "{",
+      "to": "|| breaksLine(t, s, &stack) && false {",
       "rule": "A statement holding what the formatter breaks is not joined.",
       "killers": ["compiler/lint:CompactCatchFixRechecksClean"],
       "gap": "not-run-crunch"
@@ -172,7 +172,7 @@
       "file": "compiler/lint/worthless.ergo",
       "decl": "CheckWorthlessTests",
       "from": "\t\tcase option.Some{c}:\n\t\t\tc.Worth\n",
-      "to": "\t\tcase option.Some{c}:\n\t\t\t[]WorthFact{}\n",
+      "to": "\t\tcase option.Some{c}:\n\t\t\tc.Worth[0:0]\n",
       "rule": "A run that keeps a package's PackageCopies in place of its trees finds the worthless tests the trees do.",
       "killers": ["compiler/lint:law:CopiesStandInForTrees"],
       "gap": "not-run-crunch"
@@ -355,7 +355,7 @@
       "file": "compiler/lint/wildcard_catch.ergo",
       "decl": "wildcardCatchArms",
       "from": "\t\t\t\t\tif !read && dropped.Len() > 0 {\n",
-      "to": "\t\t\t\t\tif false && dropped.Len() > 0 {\n",
+      "to": "\t\t\t\t\tif !read && false && dropped.Len() > 0 {\n",
       "rule": "A rest arm (case _, or an unread case err:) over a closed row is reported with the failures it takes.",
       "killers": ["compiler/lint:WildcardCatchNamesTheFailuresARestArmDrops"]
     },
@@ -415,7 +415,7 @@
       "file": "compiler/lint/duplicates.ergo",
       "decl": "CopiesOf",
       "from": " || generated[d.File] {",
-      "to": " {",
+      "to": " || generated[d.File] && false {",
       "rule": "A file a generator wrote (its Code generated header) is not read.",
       "killers": ["compiler/lint:DuplicateFuncsReportTiersAndDestinations"]
     },
@@ -425,7 +425,7 @@
       "file": "compiler/lint/duplicates.ergo",
       "decl": "groupBy",
       "from": "\t\t\tif exacts.Len() < 2 {\n\t\t\t\tcontinue\n\t\t\t}\n",
-      "to": "",
+      "to": "\t\t\tif exacts.Len() < 2 && false {\n\t\t\t\tcontinue\n\t\t\t}\n",
       "rule": "A similar group holds two Exact hashes or more; one Exact hash is the exact tier alone.",
       "killers": ["compiler/lint:DuplicateFuncsReportTiersAndDestinations"]
     },
@@ -435,7 +435,7 @@
       "file": "compiler/lint/duplicates.ergo",
       "decl": "destinationOf",
       "from": "if q != d && reachOf(ws, q)[d] {",
-      "to": "if false {",
+      "to": "if false && q != d && reachOf(ws, q)[d] {",
       "rule": "The destination may import every linted package the copies use: none of them reaches it.",
       "killers": ["compiler/lint:DuplicateDestinationIsTheLowestCommonPackage"]
     },
@@ -505,7 +505,7 @@
       "file": "compiler/lint/duplicates.ergo",
       "decl": "destinationOf",
       "from": "\t\t\treturn Nowhere{Why: \"it uses \\(ws.Packages[m.pkg].Path)'s own \\(kind) \\(name)\"}\n",
-      "to": "",
+      "to": "\t\t\tlet _ = (kind, name)\n",
       "rule": "A copy bound to a type of its own package has no destination; std is never named for it.",
       "killers": ["compiler/lint:DuplicateDestinationIsTheLowestCommonPackage"]
     },
@@ -585,7 +585,7 @@
       "file": "compiler/lint/hoist.ergo",
       "decl": "planHoist",
       "from": "\t\t\t\tfe.drops = fe.drops.Append(im.Path)\n",
-      "to": "",
+      "to": "\t\t\t\tfe.drops = fe.drops.Append(im.Path[0:0])\n",
       "rule": "An import only the deleted copy used is dropped.",
       "killers": ["compiler/lint:HoistMovesTheExactGroup"]
     },
@@ -615,7 +615,7 @@
       "file": "compiler/lint/testdups.ergo",
       "decl": "TableRowGroups",
       "from": "out.Append(TableRows{Members: ms, Exact: exact})",
-      "to": "out.Append(TableRows{Members: ms, Exact: true})",
+      "to": "out.Append(TableRows{Members: ms, Exact: exact || true})",
       "rule": "A group is exact only when its members hold one EXACT hash.",
       "killers": ["compiler/lint:law:RowsOfOneTableGroup"]
     },
@@ -625,7 +625,7 @@
       "file": "compiler/lint/testdups.ergo",
       "decl": "narrowing",
       "from": "\t\tif !n.Guards[k] {\n",
-      "to": "\t\tif false {\n",
+      "to": "\t\tif false && !n.Guards[k] {\n",
       "rule": "Only a front statement `if c { return true }` or `if c { skip }` narrows a law.",
       "killers": ["compiler/lint:law:NarrowLawsNameTheWide"]
     },
@@ -716,7 +716,7 @@
       "file": "compiler/lint/duplicates.ergo",
       "decl": "workspaceCopies",
       "from": "\t\tcase option.Some{Value: c}:\n\t\t\tc.Copies\n",
-      "to": "\t\tcase option.Some{Value: c}:\n\t\t\tCopiesOf(inp.Units[p.Unit])\n",
+      "to": "\t\tcase option.Some{Value: c}:\n\t\t\tif c.Copies.list.Len() >= 0 { CopiesOf(inp.Units[p.Unit]) } else { CopiesOf(inp.Units[p.Unit]) }\n",
       "rule": "A package that carries its Copies is weighed by them: its trees may be gone.",
       "killers": ["compiler/lint:law:CopiesStandInForTrees"],
       "gap": "not-run-crunch"
@@ -749,7 +749,7 @@
       "file": "compiler/lint/copiestext.ergo",
       "decl": "EncodePackageCopies",
       "from": "\t\t\tPutField(&b, kind)\n",
-      "to": "\t\t\tPutField(&b, name)\n",
+      "to": "\t\t\tPutField(&b, name+kind[0:0])\n",
       "rule": "The text keeps the kind of the declaration a copy is bound to.",
       "killers": ["compiler/lint:law:CopiesTextRoundTrips"],
       "gap": "not-run-crunch"
@@ -771,7 +771,7 @@
       "file": "compiler/lint/copiestext.ergo",
       "decl": "PackageCopiesOf",
       "from": "keep = keep.Append(!u.Dependency && keepsTreeOf(files[i].Parsed, f.Src))",
-      "to": "keep = keep.Append(false)",
+      "to": "keep = keep.Append(false && !u.Dependency && keepsTreeOf(files[i].Parsed, f.Src))",
       "rule": "A package's copies name the files whose tree a copies-only run keeps.",
       "killers": ["compiler/lint/copystore:law:StoredReadIsTheFreshRead"],
       "gap": "not-run-crunch"
@@ -782,7 +782,7 @@
       "file": "compiler/lint/rules_semantic.ergo",
       "decl": "stdShortPath",
       "from": "\tif strings.HasPrefix(path, stdModule+\"/\") {\n\t\treturn path[stdModule.Len()+1 : path.Len()]\n\t}\n",
-      "to": "\tlet ix = strings.Index(path, \"/std/\")\n\tif ix >= 0 {\n\t\treturn path[ix+5:path.Len()]\n\t}\n",
+      "to": "\tlet ix = strings.Index(path, \"/std/\")\n\tif ix >= 0 {\n\t\treturn path[ix+5 : path.Len()]\n\t}\n",
       "rule": "A package is std's only under std's module path; a folder named std elsewhere is not the standard library.",
       "killers": ["compiler/lint:StdShortPathTakesOnlyStdsModule"],
       "gap": "not-run-crunch"
@@ -834,7 +834,7 @@
     {"name":"lint-sem-unused-declaration-func","origin":"wf10 H-LINT-SEMANTIC-TESTS","file":"compiler/lint/rules_semantic.ergo","decl":"CheckUnusedDeclaration","from":"\t\t\t\t\tlet pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, fd.Name))\n\t\t\t\t\tif pi >= 0 && pi < pTotal && !usedElsewhere[pi] {\n","to":"\t\t\t\t\tlet pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, fd.Name))\n\t\t\t\t\tif pi >= 0 && pi < pTotal && usedElsewhere[pi] {\n","rule":"CheckUnusedDeclaration flags unreferenced unexported top-level functions while sparing used ones (killed only by SemanticRuleUnusedDeclaration).","killers":["compiler/lint:SemanticRuleUnusedDeclaration"]},
     {"name":"lint-sem-silent-catch-trace-check","origin":"wf10 H-LINT-SEMANTIC-TESTS","file":"compiler/lint/rules_semantic.ergo","decl":"CheckSilentCatch","from":"\t\t\t\t\tif catchArmReadsFailure(f.Parsed, fIdx, typed, arm) {\n\t\t\t\t\t\tcontinue\n\t\t\t\t\t}\n\t\t\t\t\tif catchArmLeavesTrace(&sc, g, uIdx, fIdx, typed, f.Parsed, arm) {\n","to":"\t\t\t\t\tif !catchArmReadsFailure(f.Parsed, fIdx, typed, arm) {\n\t\t\t\t\t\tcontinue\n\t\t\t\t\t}\n\t\t\t\t\tif catchArmLeavesTrace(&sc, g, uIdx, fIdx, typed, f.Parsed, arm) {\n","rule":"CheckSilentCatch flags catch arms that do not read the failure and spares arms that read it (killed only by SemanticRuleSilentCatch).","killers":["compiler/lint:SemanticRuleSilentCatch"]},
     {"name":"lint-deprecated-strips-slash3","origin":"wf10 DOC-LINT-GEN","file":"compiler/lint/rules_semantic.ergo","decl":"deprecatedReasonInDocGroup","from":"\t\t\tline = strings.TrimSpace(line[3:])\n","to":"\t\t\tline = strings.TrimSpace(line[2:])\n","rule":"A Deprecated: reason reads the same whether its doc is written with // or with ///: a doc line loses all three slashes, so the reason does not keep a stray slash.","killers":["compiler/lint:DeprecatedDocString"]},
-    {"name":"lint-run-emits-duplicate-finding","origin":"LINT-PRINTS-A-FINDING-ONCE","file":"compiler/lint/run.ergo","decl":"runWith","from":"\tlet (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{Value: g}, raw, wsNames)\n\tResult{\n\t\tChecked:      inp.Checked,\n\t\tComplete:     true,\n\t\tFindings:     dedupeFindings(SortFindings(kept)),\n","to":"\tlet (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{Value: g}, raw, wsNames)\n\tResult{\n\t\tChecked:      inp.Checked,\n\t\tComplete:     true,\n\t\tFindings:     SortFindings(kept),\n","rule":"A run emits each finding once: findings standing and saying the same in one module deduplicate before the Result returns.","killers":["compiler/lint:law:RunEmitsEachFindingOnce"]},
+    {"name":"lint-run-emits-duplicate-finding","origin":"LINT-PRINTS-A-FINDING-ONCE","file":"compiler/lint/run.ergo","decl":"runWith","from":"\tlet (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{Value: g}, raw, wsNames)\n\tResult{\n\t\tChecked:        inp.Checked,\n\t\tComplete:       true,\n\t\tFindings:       dedupeFindings(SortFindings(kept)),\n","to":"\tlet (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{Value: g}, raw, wsNames)\n\tResult{\n\t\tChecked:        inp.Checked,\n\t\tComplete:       true,\n\t\tFindings:       SortFindings(kept),\n","rule":"A run emits each finding once: findings standing and saying the same in one module deduplicate before the Result returns.","killers":["compiler/lint:law:RunEmitsEachFindingOnce"]},
     {"name":"orphan-test-imports-reach","origin":"wf10 LINT-ORPHAN-PACKAGE","file":"compiler/lint/orphan.ergo","decl":"CheckOrphanPackage","from":"\tlet live = orphanReach(nUnits, isRoot, prodAdj, testAdj, false)\n","to":"\tlet live = orphanReach(nUnits, isRoot, prodAdj, testAdj, true)\n","rule":"Test imports do not count as non-test reach for orphan-package; a package reached only through tests is named as test-only.","killers":["compiler/lint:law:OrphanPackageMatchesModel"]},
     {"name":"orphan-every-package-is-root","origin":"wf10 LINT-ORPHAN-PACKAGE","file":"compiler/lint/orphan.ergo","decl":"CheckOrphanPackage","from":"\t\tif r {\n\t\t\tisRoot[uIdx] = true\n\t\t\tmodHasRoot[u.Module] = true\n\t\t}\n","to":"\t\tif r || p != \"/__never__\" {\n\t\t\tisRoot[uIdx] = true\n\t\t\tmodHasRoot[u.Module] = true\n\t\t}\n","rule":"Only cmd/<name> binaries with main and configured named roots are roots; library packages are not roots.","killers":["compiler/lint:law:OrphanPackageMatchesModel"]},
     {"name":"orphan-reach-one-step","origin":"wf10 LINT-ORPHAN-PACKAGE","file":"compiler/lint/orphan.ergo","decl":"orphanReach","from":"\tfor step < nUnits && frontier.Len() > 0 {\n","to":"\tfor step < 1 && frontier.Len() > 0 {\n","rule":"Reachability from roots is transitive across arbitrarily many import steps, not stopped after one step.","killers":["compiler/lint:law:OrphanPackageMatchesModel"]},
@@ -901,6 +901,14 @@
     {"name":"lint-complexity-ratchet-growth","origin":"LINT-COMPLEXITY-RATCHET","file":"compiler/lint/complexity_ratchet.ergo","decl":"ComplexityRatchetHold","from":"\t\tif site.Value > float64(ceiling) {\n","to":"\t\tif false {\n","rule":"A function measured above its recorded ceiling arrived and refuses the run, whatever the rule's own threshold.","killers":["compiler/lint:law:ComplexityRatchetRefusesGrowthAndStaleCeiling"],"gap":"not-run-crunch"},
     {"name":"lint-complexity-ratchet-advisory","origin":"LINT-COMPLEXITY-RATCHET","file":"compiler/lint/complexity_ratchet.ergo","decl":"ComplexityRatchetHold","from":"\tif r.Advisory {\n\t\treturn (true, slices.Transform(lines, func(l string) string { \"(advisory) \" + l }))\n\t}\n","to":"\tif false {\n\t\treturn (true, slices.Transform(lines, func(l string) string { \"(advisory) \" + l }))\n\t}\n","rule":"Mode advisory prints the same findings the enforce mode refuses the run over, and passes it.","killers":["compiler/lint:law:ComplexityRatchetAdvisoryPrintsWithoutFailing"],"gap":"not-run-crunch"},
     {"name":"lint-metrics-sort-order","origin":"LINT-METRICS-TABLE","file":"compiler/lint/metrics_table.ergo","decl":"CompareFuncMetrics","from":"\t\treturn if a.Cognitive > b.Cognitive { -1 } else { 1 }\n","to":"\t\treturn if a.Cognitive > b.Cognitive { 1 } else { -1 }\n","rule":"The metrics table sorts worst first: a row with higher cognitive complexity precedes a lower one, so reversing the cognitive comparison puts the mildest function first.","killers":["compiler/lint:law:MetricsTableSortsWorstFirst","compiler/cmd/ergo:LintCmdMetricsTableWorstFirstJSONAndDiff"]},
-    {"name":"lint-metrics-diff-delta","origin":"LINT-METRICS-TABLE","file":"compiler/lint/metrics_table.ergo","decl":"metricDelta","from":"\tcur - old\n","to":"\tcur - cur\n","rule":"A --diff delta is current minus old: nesting a branch into a function raises its cognitive and nesting deltas above zero, and a delta that is always zero hides the growth.","killers":["compiler/lint:law:MetricsTableDiffIsZeroOnIdenticalSource"]}
+    {"name":"lint-metrics-diff-delta","origin":"LINT-METRICS-TABLE","file":"compiler/lint/metrics_table.ergo","decl":"metricDelta","from":"\tcur - old\n","to":"\tcur - cur\n","rule":"A --diff delta is current minus old: nesting a branch into a function raises its cognitive and nesting deltas above zero, and a delta that is always zero hides the growth.","killers":["compiler/lint:law:MetricsTableDiffIsZeroOnIdenticalSource"]},
+    {"name":"lint-bare-call-field-exemption-dropped","origin":"LINT-BARE-CALL-OF-A-FUNCTION-ON-A-TYPE-HAS-A-RULE-AND-A-FIX","file":"compiler/lint/bare_call_on_type.ergo","decl":"bareSiteAt","from":"\tif read && fields.Get(fname).IsSome() {\n","to":"\tif false && read && fields.Get(fname).IsSome() {\n","rule":"A call whose first argument's type has a field or an operation named like the function is the only spelling of the call (Methods 1 resolves x.f to the member first): it is not reported.","killers":["compiler/lint:law:BareCallOfAFunctionOnATypeIsReportedAndFixed"]},
+    {"name":"lint-bare-call-plain-reported","origin":"LINT-BARE-CALL-OF-A-FUNCTION-ON-A-TYPE-HAS-A-RULE-AND-A-FIX","file":"compiler/lint/bare_call_on_type.ergo","decl":"bareOwner","from":"\tif k != store.KInstance {\n\t\treturn (\"\", \"\", false)\n\t}\n","to":"\tif k != store.KInstance {\n\t\treturn (unit.u.Path, \"?\", true)\n\t}\n","rule":"A function whose first parameter is no named type of its package (the plain function of a group) is no function on a type: its bare call is not reported.","killers":["compiler/lint:law:BareCallOfAFunctionOnATypeIsReportedAndFixed"]},
+    {"name":"lint-bare-call-parens-dropped","origin":"LINT-BARE-CALL-OF-A-FUNCTION-ON-A-TYPE-HAS-A-RULE-AND-A-FIX","file":"compiler/lint/bare_call_on_type.ergo","decl":"bareNeedsParens","from":"\t!(k == syntax.KIdent || k == syntax.KSelectorExpr || k == syntax.KIndexExpr || k == syntax.KSliceExpr || k == syntax.KParenExpr || k == syntax.KInterpolatedString)\n","to":"\tfalse\n","rule":"A first argument the selector would bind into (a binary expression, a try, a borrow) is parenthesised in the dot form: (a + b).f().","killers":["compiler/lint:law:BareCallOfAFunctionOnATypeIsReportedAndFixed"]},
+    {"name":"lint-bare-call-qualified-skipped","origin":"LINT-BARE-CALL-OF-A-FUNCTION-ON-A-TYPE-HAS-A-RULE-AND-A-FIX","file":"compiler/lint/bare_call_on_type.ergo","decl":"bareCallee","from":"\t(se.Sel, syntax.NodeText(p, se.X), true)\n","to":"\t(se.Sel, syntax.NodeText(p, se.X), false)\n","rule":"A qualified call pkg.f(a0, …) of a function on pkg's type is reported and fixed to a0.f(…).","killers":["compiler/lint:law:BareCallOfAFunctionOnATypeIsReportedAndFixed","compiler/lint:BareCallOnTypeSaysWhereAndWhat"]},
+    {"name":"lint-bare-call-last-import-use-fixed","origin":"LINT-BARE-CALL-OF-A-FUNCTION-ON-A-TYPE-HAS-A-RULE-AND-A-FIX","file":"compiler/lint/bare_call_on_type.ergo","decl":"withholdLastImportUse","from":"\t\tif uses.Get(alias).GetOr(0) <= n {\n","to":"\t\tif uses.Get(alias).GetOr(0) < n {\n","rule":"The fix of a file's last use of an import is withheld: ergo fix has no import pass, and the import would be left unused.","killers":["compiler/lint:law:BareCallOfAFunctionOnATypeIsReportedAndFixed"]},
+    {"name":"lint-bare-call-variant-fixed","origin":"LINT-BARE-CALL-OF-A-FUNCTION-ON-A-TYPE-HAS-A-RULE-AND-A-FIX","file":"compiler/lint/bare_call_on_type.ergo","decl":"bareEdits","from":"\tif !bareArgIsReceiver(unit, fIdx, a0, recv) {\n","to":"\tif false {\n","rule":"A first argument whose own type is not the receiver's (a variant widened to its union, a constant converted) gets no fix: the dot form would look f up on that type.","killers":["compiler/lint:law:BareCallOfAFunctionOnATypeIsReportedAndFixed"]},
+    {"name":"lint-bare-call-nested-fix-dropped","origin":"LINT-BARE-CALL-OF-A-FUNCTION-ON-A-TYPE-HAS-A-RULE-AND-A-FIX","file":"compiler/lint/bare_call_on_type.ergo","decl":"bareSitesOf","from":"\t\t\tif o.why == \"\" && o.start >= s.start && o.end <= s.end {\n","to":"\t\t\tif o.why == \"\" && o.start == s.start && o.end == s.end {\n","rule":"The fix of a call holds the fixes of the calls inside it: one ergo fix rewrites Twice(Twice(a)) to a.Twice().Twice().","killers":["compiler/lint:law:BareCallOfAFunctionOnATypeIsReportedAndFixed"]},
+    {"name":"lint-bare-call-message-says-no-dot-form","origin":"LINT-BARE-CALL-OF-A-FUNCTION-ON-A-TYPE-HAS-A-RULE-AND-A-FIX","file":"compiler/lint/bare_call_on_type.ergo","decl":"bareFinding","from":"\tlet mut msg = \"\\(site.fname) is a function on \\(site.tname): call it as x.\\(site.fname)(…)\"\n","to":"\tlet mut msg = \"\\(site.fname) is a function on \\(site.tname)\"\n","rule":"The finding names the function, its type and the dot form to write, at the callee's name.","killers":["compiler/lint:BareCallOnTypeSaysWhereAndWhat"]}
   ]
 }

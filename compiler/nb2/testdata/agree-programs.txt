@@ -188,6 +188,7 @@ mutplace=compiler/nb2/testdata/mutplace.ergo
 alarms=compiler/nb2/testdata/alarms.ergo
 hostalarms=compiler/nb2/testdata/hostalarms.ergo
 hostpagesize=compiler/nb2/testdata/hostpagesize.ergo
+hostsleep=compiler/nb2/testdata/hostsleep.ergo
 testdir=compiler/nb2/testdata/testdir.ergo
 eprint=compiler/nb2/testdata/eprint.ergo
 osself=compiler/nb2/testdata/osself.ergo

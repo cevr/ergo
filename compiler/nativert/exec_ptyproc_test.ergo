@@ -1,0 +1,49 @@
+import embed
+import exec
+import fs
+import os
+
+let ptyprocC = embed.File[string]("ergo_exec_ptyproc.c")
+let ptyprocTestC = embed.File[string]("ergo_exec_ptyproc_test.c")
+
+// runPTYProcSuite compiles ergo_exec_ptyproc.c with the system-call and
+// memory units it needs, links the freestanding driver with no libc and
+// runs it under a kernel-enforced memory bound waiting for process exit.
+func runPTYProcSuite() string needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	for h in Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
+	}
+	let mut objs = []string{}
+	for s in Freestanding() {
+		if s.Name != "ergo_sys.c" && s.Name != "ergo_mem.c" {
+			continue
+		}
+		let err = compileFreestandingUnit(s.Name, s.Bytes.Text(), dir, []string{})
+		if err != "" {
+			return err
+		}
+		objs = objs.Append(s.Name + ".o")
+	}
+	let perr = compileFreestandingUnit("ergo_exec_ptyproc.c", ptyprocC, dir, []string{})
+	if perr != "" {
+		return perr
+	}
+	objs = objs.Append("ergo_exec_ptyproc.c.o")
+	runFreestandingDriver("ergo_exec_ptyproc_test.c", ptyprocTestC, dir, objs, []string{}, "--as=268435456", []string{})
+}
+
+// ExecPTYChildFreestandingEchoAndNotFound builds C because the prebuilt
+// objects hide a source mutant (nativert-exec-ptyproc-skips-controlling-tty):
+// it compiles ergo_exec_ptyproc.c freestanding, links its driver with no
+// libc, and runs it: /bin/sh on the PTY slave echoes a line written to the
+// master only with the slave as its controlling terminal, and a missing
+// program comes back ENOENT reaped.
+test ExecPTYChildFreestandingEchoAndNotFound {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = with onFreestandingHost { runPTYProcSuite() }
+	assert rep == ""
+}

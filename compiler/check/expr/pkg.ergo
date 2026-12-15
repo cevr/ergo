@@ -289,17 +289,41 @@ func BracketOwn(p syntax.Parsed, l dense.ID[syntax.Node]) []bool {
 	out
 }
 
-// hasSig is whether t holds a signature.
-func hasSig(s store.Store, t dense.ID[store.TKey]) bool {
-	if store.KindOfType(s, t) == store.KSig {
-		return true
-	}
-	for o in store.OperandsOf(s, t) {
-		if hasSig(s, o) {
-			return true
+// lawParamFields is the type of each parameter of a law's or a test's
+// field list l, marked as writtenParamType marks it (types.paramType): a
+// function type written without own is non-escaping, unmarked or an
+// entry's send, and any other function type is marked own.
+func lawParamFields(s mut store.Store, env types.Env, p syntax.Parsed, l dense.ID[syntax.Node]) []dense.ID[store.TKey] {
+	let mut out = []dense.ID[store.TKey]{}
+	match syntax.ViewOf(p.Tree, l) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+			case syntax.Field as fd:
+				match dense.Unpack(fd.Type) {
+				case option.Some{Value: t}:
+					let r = types.Resolve(s, env, t)
+					let mut ty = r
+					if store.KindOfType(*s, r) == store.KSig {
+						let ux = unparen(p.Tree, t)
+						if fd.Own < 0 && syntax.KindOf(p.Tree, ux) == syntax.KFuncType {
+							ty = if syntax.FuncTypeOf(p.Tree, ux).Entry >= 0 { store.TEntry(s, r) } else { r }
+						} else {
+							ty = store.TOwn(s, r)
+						}
+					}
+					let n = syntax.Len(fd.Names)
+					for _ in 0..(if n == 0 { 1 } else { n }) {
+						out = out.Append(ty)
+					}
+				case option.None:
+				}
+			case _:
+			}
 		}
+	case _:
 	}
-	false
+	out
 }
 
 // declared is a law's or a test's Fn: its parameters' types from the
@@ -309,14 +333,8 @@ func declared(s mut store.Store, env types.Env, p syntax.Parsed, file int, decl 
 	let mut names = []dense.Opt[syntax.Node]{}
 	match dense.Unpack(params) {
 	case option.Some{Value: l}:
-		for f in fieldsOf(s, env, p, l) {
-			ts = ts.Append(f.T)
-		}
-		// A law's function-typed parameter has a row the law's draw
-		// leaves open, which the pool does not write: it is not declared.
-		for i, n in listNames(p, l) {
-			names = names.Append(if i < ts.Len() && hasSig(*s, ts[i]) { dense.NoID[syntax.Node]() } else { n })
-		}
+		ts = lawParamFields(s, env, p, l)
+		names = listNames(p, l)
 	case option.None:
 	}
 	let none = store.TRow(s, []dense.ID[store.TKey]{})
@@ -831,6 +849,21 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 								case _:
 								}
 							}
+						case syntax.MachineType as mt:
+							// A machine's body law is checked as a top-level
+							// law is (laws.go collectMachineLaws): its with
+							// and conversion facts are the package's too. A
+							// reachability law has no body.
+							for j in 0..syntax.Len(mt.Members) {
+								let m = syntax.Item(p.Tree, mt.Members, j)
+								match syntax.ViewOf(p.Tree, m) {
+								case syntax.LawDecl as ld:
+									if ld.Body != dense.NoID[syntax.Node]() {
+										fns = fns.Append(declared(s, env, p, file, m, ld.Name, ld.Params, store.TBasic(s, bBool), ld.Body))
+									}
+								case _:
+								}
+							}
 						case _:
 						}
 					case option.None:
@@ -1014,6 +1047,100 @@ func parseFn(k Pkg, at dense.ID[store.PNode]) option.Option[Fn] {
 		}
 	}
 	option.None
+}
+
+// LawFunctionParametersBindAndInferFusionCalls: a law's function-typed
+// parameters bind with their written marks (an unmarked function type is
+// a signature, an own one an own mark), so the generic fusion laws infer
+// the type arguments of the calls that pass them (declared,
+// lawParamFields).
+law LawFunctionParametersBindAndInferFusionCalls(n int) {
+	let src = "func Transform[T, U, E, R](xs []T, f func(x T) U fails E needs R) []U fails E needs R {\n\t[]U{}\n}\n\nfunc Filter[T, E, R](xs []T, keep func(x T) bool fails E needs R) []T fails E needs R {\n\txs\n}\n\nfunc keep(f own func(x int) int) bool {\n\tf(1) == 1\n}\n\nlaw TransformFuses[T, U, V comparable](xs []T, f func(x T) U, g func(x U) V) { Transform(Transform(xs, f), g) } == { Transform(xs, func(x T) V { g(f(x)) }) }\n\nlaw FilterFuses[T comparable](xs []T, p func(x T) bool, q func(x T) bool) { Filter(Filter(xs, p), q) } == { Filter(xs, func(x T) bool { p(x) && q(x) }) }\n\nlaw Escapes(n int, f own func(x int) int) { keep(f) && n >= 0 }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let p0 = files[0].Parsed
+	let tr = p0.Tree
+	let mut sigOk = false
+	let mut spans = [][]int{}
+	for d in syntax.TopDecls(p0) {
+		match syntax.ViewOf(tr, d) {
+		case syntax.LawDecl as ld:
+			let nm = types.NameText(p0, ld.Name)
+			if nm == "TransformFuses" || nm == "FilterFuses" {
+				match dense.Unpack(ld.Body) {
+				case option.Some{Value: b}:
+					spans = spans.Append([]int{syntax.NodePos(p0, b), syntax.NodeEnd(p0, b)})
+				case option.None:
+				}
+			}
+			match dense.Unpack(ld.Params) {
+			case option.Some{Value: l}:
+				match syntax.ViewOf(tr, l) {
+				case syntax.FieldList as fl:
+					for j in 0..syntax.Len(fl.List) {
+						match syntax.ViewOf(tr, syntax.Item(tr, fl.List, j)) {
+						case syntax.Field as fd:
+							if syntax.Len(fd.Names) > 0 {
+								let nn = syntax.Item(tr, fd.Names, 0)
+								if nm == "TransformFuses" && types.NameText(p0, nn) == "f" {
+									match DefType(t, bind.PNodeOf(ps, 0, nn)) {
+									case option.Some{Value: dt}:
+										sigOk = store.KindOfType(s, dt) == store.KSig
+									case option.None:
+									}
+								}
+							}
+						case _:
+						}
+					}
+				case _:
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	let ei = fnOfName(k, "Escapes")
+	let mut ownOk = false
+	if ei >= 0 {
+		ownOk = store.KindOfType(s, store.OperandsOf(s, k.Fns[ei].Sig)[1]) == store.KOwn
+	}
+	let mut callsOk = true
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KCallExpr {
+			let at = syntax.NodePos(p0, x)
+			let mut inLaw = false
+			for sp in spans {
+				if at >= sp[0] && at < sp[1] {
+					inLaw = true
+				}
+			}
+			if inLaw && !entryAt(t, bind.PNodeOf(ps, 0, x)) {
+				callsOk = false
+			}
+		}
+	}
+	if t.Insts.Len() != 6 {
+		return false
+	}
+	if !callsOk {
+		return false
+	}
+	if !sigOk {
+		return false
+	}
+	if !ownOk {
+		return false
+	}
+	if t.Diags.Len() != 0 {
+		return false
+	}
+	t.LookupDiags.Len() == 0
 }
 
 // TyperWorkPerFunctionIsConstant: each further function of one shape adds

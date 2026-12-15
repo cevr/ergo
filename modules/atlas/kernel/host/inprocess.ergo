@@ -28,7 +28,7 @@ func Send(l InProcess, f worker.HostFrame) {
 	if l.closed.Get() {
 		return
 	}
-	let mut out = l.lines.Get()
+	let mut out = []string{}
 	let mut quit = false
 	with context { worker.VM: l.vm } {
 		let (n, frames, q) = worker.OnHost(l.state.Get(), worker.ReadHost(worker.HostLine(f)))
@@ -38,7 +38,9 @@ func Send(l InProcess, f worker.HostFrame) {
 		}
 		quit = q
 	}
-	l.lines.Set(out)
+	// One step of the lines: a reader on another task (a wired engine's)
+	// takes from them while the host sends.
+	l.lines.Update(func(lines []string) []string { lines.Concat(out) })
 	if quit {
 		l.closed.Set(true)
 	}
@@ -47,12 +49,18 @@ func Send(l InProcess, f worker.HostFrame) {
 // Next is the first frame the worker wrote that the host has not read;
 // none when it has read every one or the link is closed.
 func Next(l InProcess) option.Option[worker.Frame] {
-	let lines = l.lines.Get()
-	if lines.Len() == 0 {
-		return option.None
+	let first = sync.Modify(l.lines, func(lines []string) (option.Option[string], []string) {
+		if lines.Len() == 0 {
+			return (option.None, lines)
+		}
+		(option.Some[string]{Value: lines[0]}, slices.Slice(lines, 1, lines.Len()))
+	})
+	match first {
+	case option.Some[string] as line:
+		option.Some[worker.Frame]{Value: worker.ReadFrame(line.Value)}
+	case option.None:
+		option.None
 	}
-	l.lines.Set(slices.Slice(lines, 1, lines.Len()))
-	option.Some[worker.Frame]{Value: worker.ReadFrame(lines[0])}
 }
 
 // Close frees the worker's VM and drops what it wrote.
@@ -67,3 +75,30 @@ func Close(l InProcess) {
 // onScripted runs the link's laws on a fresh in-process worker over the
 // scripted VM.
 let onScripted = context { kernel.WorkerLink: NewInProcess(worker.NewScripted()) }
+
+// ScriptedWorkers starts in-process workers, each over a fresh scripted VM,
+// and keeps each link it started, so a law can kill the last (KillLast) as
+// a worker that dies does: its link gives no frame after. No binary binds
+// it.
+type ScriptedWorkers { started sync.Ref[[]InProcess] } implements kernel.WorkerStarter
+
+// NewScriptedWorkers has started no worker.
+func NewScriptedWorkers() ScriptedWorkers { ScriptedWorkers{started: sync.NewRef([]InProcess{})} }
+
+// Start is a fresh in-process worker over a fresh scripted VM.
+func Start(w ScriptedWorkers) kernel.WorkerLink fails kernel.WorkerNotStarted {
+	let l = NewInProcess(worker.NewScripted())
+	w.started.Update(func(ls []InProcess) []InProcess { ls.Append(l) })
+	l
+}
+
+// KillLast kills the last worker w started, if any.
+func KillLast(w ScriptedWorkers) {
+	let ls = w.started.Get()
+	if ls.Len() > 0 {
+		ls[ls.Len()-1].Close()
+	}
+}
+
+// onScriptedWorkers runs the starter's laws on scripted workers.
+let onScriptedWorkers = context { kernel.WorkerStarter: NewScriptedWorkers() }

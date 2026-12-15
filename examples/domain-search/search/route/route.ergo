@@ -172,11 +172,22 @@ func Print(r Route) string {
 		}
 		match s.Order {
 		case Relevance:
-		case _:
+		case Length, PriceAscending, PriceDescending, Alphabetical:
 			link = link + "&sort=" + orderName(s.Order)
 		}
 		link
 	}
+}
+
+// NonDefaultOrderPrintsCanonicalSortParam: the default order prints no
+// sort parameter; each non-default order prints its canonical sort
+// parameter as the last parameter and parses back to itself.
+law NonDefaultOrderPrintsCanonicalSortParam(query string, pickOrder uint8) {
+	let q = if query == "" { "ergo" } else { query }
+	let def = Search{Query: q, TLD: "", AvailableOnly: false, Order: Relevance}
+	let picked = pick([]Order{Length, PriceAscending, PriceDescending, Alphabetical}, int(pickOrder))
+	let r = Search{Query: q, TLD: "", AvailableOnly: false, Order: picked}
+	!strings.Contains(Print(def), "&sort=") && strings.HasSuffix(Print(r), "&sort="+orderName(picked)) && Parse(Print(r)) == r
 }
 
 // PrintParseIsCanonical: printing a parsed URL gives a URL that parses

@@ -47,12 +47,14 @@ func elemMode(mode int) int { if mode&assign != 0 { mode | exact } else { mode }
 // templates at its arguments, as under(Option[int]) is Some[int] | None.
 // It also holds each named type's claims (its implements clause, in
 // declaration order), keyed by the type: an operation type's instance
-// matches a provider through its claim of that operation type.
-type Unions { at dense.Side[store.TKey, int], variants [][]dense.ID[store.TKey], origins []store.XRef, templates [][]dense.ID[store.TKey], claimAt dense.Side[store.TKey, int], claims [][]dense.ID[store.TKey] }
+// matches a provider through its claim of that operation type. A generic
+// provider's claims are templates over its declaration's parameters, keyed
+// by its origin and substituted at an instance's arguments.
+type Unions { at dense.Side[store.TKey, int], variants [][]dense.ID[store.TKey], origins []store.XRef, templates [][]dense.ID[store.TKey], claimAt dense.Side[store.TKey, int], claims [][]dense.ID[store.TKey], claimOrigins []store.XRef, claimTemplates [][]dense.ID[store.TKey] }
 
 // NoUnions is the table of no union.
 func NoUnions() Unions {
-	Unions{at: dense.NewSide[store.TKey, int](-1), variants: [][]dense.ID[store.TKey]{}, origins: []store.XRef{}, templates: [][]dense.ID[store.TKey]{}, claimAt: dense.NewSide[store.TKey, int](-1), claims: [][]dense.ID[store.TKey]{}}
+	Unions{at: dense.NewSide[store.TKey, int](-1), variants: [][]dense.ID[store.TKey]{}, origins: []store.XRef{}, templates: [][]dense.ID[store.TKey]{}, claimAt: dense.NewSide[store.TKey, int](-1), claims: [][]dense.ID[store.TKey]{}, claimOrigins: []store.XRef{}, claimTemplates: [][]dense.ID[store.TKey]{}}
 }
 
 // AddClaim records that the named type t claims the operation type
@@ -67,16 +69,42 @@ func AddClaim(u mut Unions, t dense.ID[store.TKey], op dense.ID[store.TKey]) {
 	u.claims = u.claims.Append([]dense.ID[store.TKey]{op})
 }
 
+// AddGenericClaim records that the generic declaration origin claims the
+// operation type template op (its implements clause over its parameters).
+func AddGenericClaim(u mut Unions, origin store.XRef, op dense.ID[store.TKey]) {
+	for j, g in u.claimOrigins {
+		if g == origin {
+			u.claimTemplates[j] = u.claimTemplates[j].Append(op)
+			return
+		}
+	}
+	u.claimOrigins = u.claimOrigins.Append(origin)
+	u.claimTemplates = u.claimTemplates.Append([]dense.ID[store.TKey]{op})
+}
+
 // claimOf is t's first claim of origin o, as the Go checker's
 // declaredInstance reads a provider's declared operation types in order.
+// A generic provider instance matches a claim template at its declaration's
+// origin; the caller substitutes the template at the instance's arguments.
 func claimOf(s store.Store, u Unions, t dense.ID[store.TKey], o store.XRef) option.Option[dense.ID[store.TKey]] {
 	let i = dense.SideOf(u.claimAt, t)
-	if i < 0 {
-		return option.None
+	if i >= 0 {
+		for cl in u.claims[i] {
+			if store.KindOfType(s, cl) == store.KInstance && store.OriginOfType(s, cl) == o {
+				return option.Some{Value: cl}
+			}
+		}
 	}
-	for cl in u.claims[i] {
-		if store.KindOfType(s, cl) == store.KInstance && store.OriginOfType(s, cl) == o {
-			return option.Some{Value: cl}
+	if store.KindOfType(s, t) == store.KInstance {
+		let to = store.OriginOfType(s, t)
+		for j, g in u.claimOrigins {
+			if g == to {
+				for tmpl in u.claimTemplates[j] {
+					if store.KindOfType(s, tmpl) == store.KInstance && store.OriginOfType(s, tmpl) == o {
+						return option.Some{Value: tmpl}
+					}
+				}
+			}
 		}
 	}
 	option.None
@@ -365,7 +393,8 @@ func nify(s mut store.Store, f mut Frame, u Unions, c Call, x0 dense.ID[store.TK
 			if mode&exact == 0 {
 				match claimOf(*s, u, y, store.OriginOfType(*s, x)) {
 				case option.Some{Value: cl}:
-					return nify(s, f, u, c, x, cl, mode, d)
+					let claim = if store.KindOfType(*s, y) == store.KInstance { store.TSubst(s, cl, store.OperandsOf(*s, y)) } else { cl }
+					return nify(s, f, u, c, x, claim, mode, d)
 				case option.None:
 				}
 			}
@@ -534,6 +563,61 @@ law ElidedRowArgumentInGenericClaimInfersEmptyRow(n int) {
 	let callee = Callee{Params: []dense.ID[store.TKey]{bare}, Rows: rows, Base: base}
 	ok = ok && binds(Infer(&s, &f, u, callee, none, []Arg{Typed{T: provider}}), []dense.ID[store.TKey]{cv, ov, empty})
 	ok && isNone(Infer(&s, &f, NoUnions(), callee, none, []Arg{Typed{T: provider}})) && Depth(f) == 0
+}
+
+// InferMatchesGenericProviderClaims: an argument that is an instance of a
+// generic provider matches an operation type parameter through the
+// provider's claim template at its own type arguments: Natural[P] claiming
+// Order[P], By[K, T] claiming Order[T] (its second parameter), and
+// Provider[C] claiming Transport[C, int] with its trailing row elided; an
+// instance of a generic provider with no claim of that operation type does
+// not match.
+law InferMatchesGenericProviderClaims(n int) {
+	let mut s = store.New("p", []string{})
+	let mut f = NewFrame()
+	// Stand-in declarations of the package.
+	let order = store.XRef{Import: uint32(0), Decl: uint32(20)}
+	let natural = store.XRef{Import: uint32(0), Decl: uint32(21)}
+	let by = store.XRef{Import: uint32(0), Decl: uint32(22)}
+	let other = store.XRef{Import: uint32(0), Decl: uint32(23)}
+	let tr = store.XRef{Import: uint32(0), Decl: uint32(24)}
+	let provider = store.XRef{Import: uint32(0), Decl: uint32(25)}
+	let base = 1 + (if n < 0 { -n } else { n })%3
+	let cv = store.TBasic(&s, 2+(if n < 0 { -n } else { n })%5)
+	let ov = store.TBasic(&s, 8)
+	let mut u = NoUnions()
+	AddGenericClaim(&u, natural, store.TInstance(&s, order, []dense.ID[store.TKey]{store.TParam(&s, 0)}))
+	AddGenericClaim(&u, by, store.TInstance(&s, order, []dense.ID[store.TKey]{store.TParam(&s, 1)}))
+	AddGenericClaim(&u, provider, store.TInstance(&s, tr, []dense.ID[store.TKey]{store.TParam(&s, 0), ov}))
+	AddGenericClaim(&u, other, store.TInstance(&s, tr, []dense.ID[store.TKey]{store.TParam(&s, 0), ov}))
+	let c0 = Begin(&f, []bool{false}, base)
+	let t = Param(&s, c0, 0)
+	End(&f, c0)
+	let none = []dense.ID[store.TKey]{}
+	let one = []bool{false}
+	let orderCal = Callee{Params: []dense.ID[store.TKey]{store.TInstance(&s, order, []dense.ID[store.TKey]{t})}, Rows: one, Base: base}
+	let naturalArg = store.TInstance(&s, natural, []dense.ID[store.TKey]{cv})
+	let byArg = store.TInstance(&s, by, []dense.ID[store.TKey]{cv, ov})
+	let swappedArg = store.TInstance(&s, by, []dense.ID[store.TKey]{ov, cv})
+	let otherArg = store.TInstance(&s, other, []dense.ID[store.TKey]{cv})
+	let mut ok = true
+	ok = ok && binds(Infer(&s, &f, u, orderCal, none, []Arg{Typed{T: naturalArg}}), []dense.ID[store.TKey]{cv})
+	ok = ok && binds(Infer(&s, &f, u, orderCal, none, []Arg{Typed{T: byArg}}), []dense.ID[store.TKey]{ov})
+	ok = ok && binds(Infer(&s, &f, u, orderCal, none, []Arg{Typed{T: swappedArg}}), []dense.ID[store.TKey]{cv})
+	ok = ok && isNone(Infer(&s, &f, u, orderCal, none, []Arg{Typed{T: otherArg}}))
+	ok = ok && isNone(Infer(&s, &f, NoUnions(), orderCal, none, []Arg{Typed{T: naturalArg}}))
+	// Provider[cv] claims Transport[cv, ov], its trailing row omitted.
+	let c1 = Begin(&f, []bool{false, false, true}, base)
+	let cp = Param(&s, c1, 0)
+	let op = Param(&s, c1, 1)
+	let fp = Param(&s, c1, 2)
+	End(&f, c1)
+	let rows3 = []bool{false, false, true}
+	let trCal = Callee{Params: []dense.ID[store.TKey]{store.TInstance(&s, tr, []dense.ID[store.TKey]{cp, op, fp})}, Rows: rows3, Base: base}
+	let provArg = store.TInstance(&s, provider, []dense.ID[store.TKey]{cv})
+	let empty = store.TRow(&s, []dense.ID[store.TKey]{})
+	ok = ok && binds(Infer(&s, &f, u, trCal, none, []Arg{Typed{T: provArg}}), []dense.ID[store.TKey]{cv, ov, empty})
+	ok && Depth(f) == 0
 }
 
 // binds is whether o is the type arguments ts.

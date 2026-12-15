@@ -1,0 +1,61 @@
+# The kernel: one code-cell tool over many tools
+
+Agents call one `kernel` tool that runs code. Every other tool is a function inside the cell (`await tools.<name>(input)`). This is Prime Agent's REPL idea, and it is now the only way agents work: on Dec 15, 40,899 kernel calls against 38 direct calls (riff Dec 15, measured).
+
+Sources: `mods: README.md` §The code kernel, the mods git log (Dec 1 to 15), the daily riffs, and the proposals file the riffs feed.
+
+## 1. What we built
+
+- **One tool, persistent bindings.** `kernel({ code, description?, reset? })`. Top-level bindings persist from call to call and survive a worker's idle stop, a crash or a server restart. Functions, classes and imports are kept as source and run again first. Other values are structured clones (16 MiB per binding, 256 MiB in all). What cannot be kept (closures, promises, `#private` members) is named in the answer. The output is what the cell printed, then its last value, cut to 8,000 characters (head and tail).
+- **A catalog in the description.** The tool's description lists every other tool on one line each: `tools.<name>(input: …): <first sentence>`. `tools.docs(name)` gives the full description and input schema. `tools.docs.search(query)` ranks tools with BM25 (an exact name first). Both are built-ins, so they never change the tool definitions. Tools unused in a day are *folded*: named by their namespace only and reached through the docs search (`1361e292`: `browse_*`, `fal_*`, `lab_*`; `05771f70`: 25 more).
+- **Direct tools beside it.** The memory tools are offered directly, outside the kernel. With the kernel alone, a small model saved 0 of 21 facts in the memory eval; offered directly, it saved 49 of 66 (`mods: notes/memory-eval.md`, measured).
+- **Frozen per session.** The description is frozen at the session's first request, so an MCP server connecting or a plugin reloading never rewrites the cached prefix. A change in the tool set is announced once, as a message waiting for the next step (see cache-efficiency.md).
+- **Two clocks.** Compute is bounded at `timeoutMs` (30 s, paused while tool calls run); past it the worker is killed and the bindings kept. Waiting is bounded at `waitMs` (2 min); past it the cell is *cut* and its running calls become handles (see waiting.md).
+- **Calls drawn, not code.** Each cell records the calls it made (`metadata.operations`: tool, scalar inputs, state, output head). The TUI draws a cell as those calls under one header, never as its code. An optional `description` is the header; without one, the header is derived from what the cell ran (`ec4ab887`).
+- **`attach(...paths)`** shows images to the model; only paths cross the worker's pipe.
+- **Engines.** Bun first. Luau was tried as a second engine (Dec 8 to 10, with a kernel eval of a model working through each). Then psychoscript, a confined JS-like bytecode VM: a live trial on the implementor role from Dec 11 (6,477 cells at 98.84% pass in the first day, riff Dec 12; 21,844 cells at 98.65% by Dec 13, riff weekly), then every agent's new session from Dec 13 (`3f2bbdea`). Luau and the outside-worker seam were retired the same day (`c32fc900`). On psychoscript a cell answers at its top level, and its unawaited work runs on as a *continuation*: it survives a restart or is reported lost by name, can be cancelled by its handle, and wakes the session when it ends (`a0ec2d93` … `24a3adf4`).
+- **Role slots and cut lists** are in the Atlas kernel spec already (see For Atlas).
+
+## 2. Rules and proofs
+
+- The kernel model: `mods: mods/kernel/session.ts` (aggregate `KernelSession`), `answer.ts` (view), `laws.ts`.
+- TLA+: `mods: mods/kernel/CellContinuation.tla` (8 mutant configs), `ChildLifecycle.tla` (conform and mutant configs), `SharedStore.tla`, `TimerRest.tla`.
+- Worker contract: `mods: mods/kernel/WORKER-CONTRACT.md`; engine switch laws with a mutant per law (`0a77a8a8`).
+- A stored Luau session reopens on psychoscript, told once, its rows untouched (`8fd8cf5a`).
+- Catalog fold: each folded tool is still named (`e205a078`).
+
+## 3. What we measured
+
+- **Catalog cost:** a Mac orchestrator's catalog was 57,289 characters for 155 tools, 106 of them unused (36,770 characters). After the first fold, fresh roots carry 20,030 characters with 53 inline tools, and workers 6,226 characters with 12 tools (riff weekly Dec 13, measured). 151 of 180 catalogued tools had 0 calls in a day (riff Dec 12).
+- **Usage on Dec 15:** 40,899 kernel calls, 2.38% errors, 27 `SyntaxError`. Inner `shell` 55,480 calls (0.47% errors). Agents still did by hand in the shell what tools exist for: 3,843 `grep`/`rg`/`find` calls against 6 `tools.grep`, and 2,082 `cat`/`head`/`tail`/`sed -n` reads (measured).
+- **Headers:** 59.9% of tool-calling cells omitted `description` over a week (133,458 of 222,821), despite the rule in the tool's text (riff weekly Dec 13). After the derived header, 38.3% of cells still drew no header on Dec 15, because `ec4ab887` wired the header only to timed cells.
+- **Docs reads:** 86 of 672 `tools.docs` calls were redundant re-reads (Dec 15).
+
+## 4. What failed, and why
+
+- **"Give a description" in prose was ignored** 60% of the time. Deriving the header from the calls is the fix that works.
+- **The kernel alone hid the memory tools.** Models did not discover save-worthy tools behind a catalog line: 4 saves in 105 production sessions until the memory tools were offered directly (`mods: README.md`). Rule: a tool the model should reach for unprompted stays a direct tool.
+- **Luau** was retired after three days of building. Its eval showed the model slipping on Luau idioms (`3c2739dc` names them), and psychoscript is JS-like, which models already write. Inferred from the commits; no eval numbers were found in a report.
+- **Long JS timers in cells** slept until the 30 s compute cut (16 kills on Dec 13) until `IdleTimer` refused them.
+- **Strict ceremony checks around tools** (header length, lane purpose length, receipt paths) failed 25% to 48% of calls on some tools and cost retry turns (see orchestration.md). Relaxed for `ask_orchestrator` and `commitments` (`dd3ebf9e`, `c08f68c5`).
+- **The README is behind:** `mods: README.md` still describes the Bun worker as the only engine. The git log is the source for psychoscript.
+
+## 5. Still open
+
+- Fold `webfetch`, `sessions_read`, `sessions_search` and `opencode_read_mcp_resource` (0 calls in 36k turns; proposed Dec 15).
+- The header for untimed cells (proposed Dec 15).
+- A code reader (AST ranges) instead of hand-rolled `grep`/`sed`. Atlas has it as `ATLAS-CONTEXT-ECONOMY`; the mods have none.
+
+## 6. For Atlas
+
+Atlas documents: `docs/specs/atlas/kernel/spec.md` (r3), `docs/specs/atlas/kernel-probe.md` and `docs/specs/atlas/units.md` §0 `KERNEL-ENGINE-PROBE`.
+
+- **Atlas already has** the cut, the two clocks, `DELIVERS`, the 2 s burst letter, role slots and the lost-binding notice, all written from this mod. Its probe compares psychoscript, Luau and an ergoscript spike.
+- **Confirms:** the production choice is psychoscript. We ran it for every agent from Dec 13 and retired Luau. That is field evidence for the probe's candidate (a).
+- **Adds:**
+  1. *Continuations.* A cell that answers at its top level while unawaited work runs on is the shape that removed most "cell held the turn" waits. It is not in kernel/spec.md r3, which cuts at the bound instead. Add it as a handle kind owned by the kernel, with the CellContinuation invariants: rearm once, no revive of an ended one, lost by name on restore.
+  2. *Catalog policy:* everyday tools inline (about 25 to 30), the rest folded by namespace behind a ranked docs search, refrozen only when the kernel's own words change. Set the inline list from measured use, not by hand.
+  3. *Direct tools for unprompted acts* (memory saves). The eval numbers above are the reason.
+  4. *Derived headers*: draw a cell from its recorded calls; never require the model to name it.
+  5. *Tolerant inputs*: ignore unused fields and truncate long headers instead of refusing.
+- **Do not copy:** the Bun worker built on the OpenCode binary (`BUN_BE_BUN=1`), the `execute.before`/`execute.after` routing that made `codeOnly: false` lose hooked tools, and the plugin-storage key per session. All three exist because the kernel is a plugin.

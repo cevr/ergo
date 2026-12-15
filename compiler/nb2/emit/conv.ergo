@@ -75,7 +75,19 @@ func ensureConvFaultSym(c mut Ctx, signed bool) uint32 fails NotEmitted {
 	if prev >= 0 {
 		return recFinishOnce(c, rec, makeActConvFault(signed), uint32(prev))
 	}
-	let mut a = objfmt.NewAmd64Asm()
+	let sym = match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try ensureConvFaultSymIn(c, &a, signed, name)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try ensureConvFaultSymIn(c, &a, signed, name)
+	}
+	recFinishOnce(c, rec, makeActConvFault(signed), sym)
+}
+
+// ensureConvFaultSymIn is ensureConvFaultSym's code, emitted through a (the assembler of c.arch).
+func ensureConvFaultSymIn[E objfmt.Emitter](c mut Ctx, a mut E, signed bool, name string) uint32 fails NotEmitted {
 	let fp = c.regs.frame
 	a.Enter(uint32(512))
 	a.Store(c.regs.args[0], fp, -8, 8)
@@ -86,10 +98,10 @@ func ensureConvFaultSym(c mut Ctx, signed bool) uint32 fails NotEmitted {
 	let t = scratch(*c, 0)
 	a.AddrOf(t, fp, -480)
 	a.Store(t, fp, -24, 8)
-	appendMem(c, &a, fp, -24, -32, -40)
-	emitBufAppendNum(c, &a, fp, -24, -8, signed)
-	appendMem(c, &a, fp, -24, -48, -56)
-	emitBufAppendLit(c, &a, fp, -24, "\n")
+	appendMem(c, a, fp, -24, -32, -40)
+	emitBufAppendNum(c, a, fp, -24, -8, signed)
+	appendMem(c, a, fp, -24, -48, -56)
+	emitBufAppendLit(c, a, fp, -24, "\n")
 	a.AddrOf(c.regs.args[0], fp, -480)
 	a.Load(c.regs.args[1], fp, -24, 8, false)
 	a.Arith(objfmt.ArithSub, c.regs.args[1], c.regs.args[0])
@@ -97,8 +109,8 @@ func ensureConvFaultSym(c mut Ctx, signed bool) uint32 fails NotEmitted {
 	a.Leave(uint32(512))
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	tdRemember(c, name, sym)
-	try place(c, &a, sym)
-	recFinishOnce(c, rec, makeActConvFault(signed), sym)
+	try place(c, a, sym)
+	sym
 }
 
 // appendMem appends the bytes at the pointer in slot ptrOff, as many as

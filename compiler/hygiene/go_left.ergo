@@ -1,10 +1,12 @@
 // One file per rule (see prose.ergo): this file is the go-left rule.
-// Every tracked .go file must be named by exactly one row of
-// compiler/hygiene/testdata/go-left.txt, and no new .go file may
-// appear in a frozen folder (rule of 2026-12-11: no new .go file
-// under internal/stage0*, internal/residue, runtime/v1 or
-// runtime/rt). The rule has no Go twin (rule of 2026-12-11); its
-// rows start as planner K section 1, the census of the tracked Go.
+// Every tracked .go file must be owned by exactly one row of
+// compiler/hygiene/testdata/go-left.txt: its longest matching glob
+// owns it, two rows with the same glob are a finding, and a row that
+// owns no tracked .go file is stale. No new .go file may appear in
+// a frozen folder (rule of 2026-12-11: no new .go file under
+// internal/stage0*, internal/residue, runtime/v1 or runtime/rt).
+// The rule has no Go twin (rule of 2026-12-11); its rows start as
+// planner K section 1, the census of the tracked Go.
 //
 // A row is `GLOB ROLE UNIT -- REASON`: GLOB is a folder prefix
 // ending in / or one full .go path, ROLE is one of stage0,
@@ -97,6 +99,24 @@ func goLeftMatches(glob string, path string) bool {
 	path == glob
 }
 
+// goLeftOwners is the glob of the row that owns path: the longest
+// matching glob, carried twice when two rows write the same glob.
+func goLeftOwners(rows []GoLeftRow, path string) []string {
+	let mut best = 0
+	let mut hits = []string{}
+	for row in rows {
+		if goLeftMatches(row.Glob, path) {
+			if row.Glob.Len() > best {
+				best = row.Glob.Len()
+				hits = []string{row.Glob}
+			} else if row.Glob.Len() == best {
+				hits = hits.Append(row.Glob)
+			}
+		}
+	}
+	hits
+}
+
 // goLeftFrozenGlobs is the globs of the rows whose reason carries
 // the word frozen, in row order.
 func goLeftFrozenGlobs(rows []GoLeftRow) []string {
@@ -136,8 +156,9 @@ func goLeftFrozenLines(text string) []GoLeftFrozenEntry {
 
 // GoLeftFindings judges the tracked .go paths against the go-left
 // rows text and the go-frozen text: a malformed row is named by
-// ParseGoLeft; a tracked path no row matches or two rows match is
-// named; a row no tracked path matches is stale and named; a
+// ParseGoLeft; the owner of a path is its longest matching glob, so
+// a path no row matches or a longest glob carried by two rows is
+// named; a row that owns no tracked path is stale and named; a
 // tracked path under a frozen folder with no line in the frozen
 // list is a new file in a frozen folder (rule of 2026-12-11); a
 // frozen line that is not tracked, or under no frozen folder, is
@@ -149,12 +170,7 @@ func GoLeftFindings(tracked []string, rowsText string, frozenText string) []stri
 	let (rows, problems) = ParseGoLeft(rowsPath, rowsText)
 	let mut out = problems
 	for path in tracked {
-		let mut hits = []string{}
-		for row in rows {
-			if goLeftMatches(row.Glob, path) {
-				hits = hits.Append(row.Glob)
-			}
-		}
+		let hits = goLeftOwners(rows, path)
 		if hits.Len() == 0 {
 			out = out.Append("\(path): no row in \(rowsPath) names it; add a row with its role, retiring unit and reason")
 		} else if hits.Len() > 1 {
@@ -162,14 +178,22 @@ func GoLeftFindings(tracked []string, rowsText string, frozenText string) []stri
 		}
 	}
 	for row in rows {
+		let mut rowMatched = 0
 		let mut rowHits = 0
 		for path in tracked {
 			if goLeftMatches(row.Glob, path) {
-				rowHits = rowHits + 1
+				rowMatched = rowMatched + 1
+				if slices.Contains(goLeftOwners(rows, path), row.Glob) {
+					rowHits = rowHits + 1
+				}
 			}
 		}
 		if rowHits == 0 {
-			out = out.Append("\(rowsPath):\(row.Line): row \(row.Glob) matches no tracked .go file; remove it")
+			if rowMatched > 0 {
+				out = out.Append("\(rowsPath):\(row.Line): row \(row.Glob) owns no tracked .go file: longer rows own every match; remove it")
+			} else {
+				out = out.Append("\(rowsPath):\(row.Line): row \(row.Glob) matches no tracked .go file; remove it")
+			}
 		}
 	}
 	let frozenGlobs = goLeftFrozenGlobs(rows)
@@ -211,18 +235,27 @@ func goLeftText(rows []GoLeftRow) string {
 	strings.Join(lines, "\n") + "\n"
 }
 
-// goLeftRefPartition is the naive double-loop reference for the
-// partition findings: exactly the paths no row matches, the paths
-// two or more rows match, and the rows no path matches.
+// goLeftRefPartition is the naive longest-match reference for the
+// partition findings: the longest matching glob owns a path, so
+// exactly the paths no row matches, the paths whose longest glob is
+// carried by two rows, and the rows that own no path (a row whose
+// every match is shadowed by a longer glob, or one matching no
+// path at all).
 func goLeftRefPartition(tracked []string, rows []GoLeftRow) []string {
 	let rowsPath = "compiler/hygiene/testdata/go-left.txt"
 	let mut want = []string{}
 	for path in tracked {
+		let mut longest = 0
 		let mut hits = []string{}
 		for row in rows {
 			let hit = if strings.HasSuffix(row.Glob, "/") { strings.HasPrefix(path, row.Glob) } else { path == row.Glob }
 			if hit {
-				hits = hits.Append(row.Glob)
+				if row.Glob.Len() > longest {
+					longest = row.Glob.Len()
+					hits = []string{row.Glob}
+				} else if row.Glob.Len() == longest {
+					hits = hits.Append(row.Glob)
+				}
 			}
 		}
 		if hits.Len() == 0 {
@@ -232,15 +265,30 @@ func goLeftRefPartition(tracked []string, rows []GoLeftRow) []string {
 		}
 	}
 	for row in rows {
-		let mut n = 0
+		let mut matched = 0
+		let mut owned = 0
 		for path in tracked {
 			let hit = if strings.HasSuffix(row.Glob, "/") { strings.HasPrefix(path, row.Glob) } else { path == row.Glob }
 			if hit {
-				n = n + 1
+				matched = matched + 1
+				let mut longer = false
+				for other in rows {
+					let otherHit = if strings.HasSuffix(other.Glob, "/") { strings.HasPrefix(path, other.Glob) } else { path == other.Glob }
+					if otherHit && other.Glob.Len() > row.Glob.Len() {
+						longer = true
+					}
+				}
+				if !longer {
+					owned = owned + 1
+				}
 			}
 		}
-		if n == 0 {
-			want = want.Append("\(rowsPath):\(row.Line): row \(row.Glob) matches no tracked .go file; remove it")
+		if owned == 0 {
+			if matched > 0 {
+				want = want.Append("\(rowsPath):\(row.Line): row \(row.Glob) owns no tracked .go file: longer rows own every match; remove it")
+			} else {
+				want = want.Append("\(rowsPath):\(row.Line): row \(row.Glob) matches no tracked .go file; remove it")
+			}
 		}
 	}
 	want
@@ -286,16 +334,22 @@ func goLeftFrozenExact(tracked []string, rows []GoLeftRow) []string {
 }
 
 // GoLeftNamesEveryTrackedFile: on drawn tracked lists and row
-// sets, the findings are exactly the paths no row names, the
-// paths two rows name and the rows no path matches (the naive
-// double loop), with a frozen list holding exactly the frozen
-// folder files so no frozen finding joins them; the fixed rows
-// pin a clean naming, an unnamed path, a stale row, a doubled
-// path, a full-path glob and the malformed row wordings.
+// sets (with nested globs a/, a/x/ and a/x/z/), the findings are
+// exactly the reference's: the longest matching glob owns a path,
+// the paths whose longest glob is carried by two rows are named,
+// and the rows that own no path are stale (the naive longest-match
+// reference), with a frozen list holding exactly the frozen folder
+// files so no frozen finding joins them; the fixed rows pin a
+// clean naming, an unnamed path, a stale row, a shadowed stale
+// row, one glob written twice, a full-path glob and the malformed
+// row wordings.
 //
 // These rows kill the mutants the ledger names: dropping the
-// stale-row check loses the stale row finding, and dropping the
-// two-rows check loses the doubled path finding.
+// stale-row check loses the stale row finding, counting matches
+// instead of owned files loses the shadowed row finding, choosing
+// the first matching row instead of the longest loses the drawn
+// nested glob findings, and dropping the two-rows check loses the
+// doubled glob finding.
 law GoLeftNamesEveryTrackedFile(seed uint64) {
 	let cleanRows = "a/ tool U1 -- a reason\n"
 	let cleanOK = slices.Equal(GoLeftFindings([]string{"a/one.go"}, cleanRows, ""), []string{})
@@ -304,9 +358,12 @@ law GoLeftNamesEveryTrackedFile(seed uint64) {
 	let staleRows = "a/ tool U1 -- a reason\nz/ tool U2 -- stale reason\n"
 	let staleWant = []string{"compiler/hygiene/testdata/go-left.txt:2: row z/ matches no tracked .go file; remove it"}
 	let staleOK = slices.Equal(GoLeftFindings([]string{"a/one.go"}, staleRows, ""), staleWant)
-	let doubleRows = "a/ tool U1 -- a reason\na/x/ cli U2 -- deeper reason\n"
-	let doubleWant = []string{"a/x/one.go: named by 2 rows in compiler/hygiene/testdata/go-left.txt (a/, a/x/); name it by exactly one row"}
-	let doubleOK = slices.Equal(GoLeftFindings([]string{"a/x/one.go"}, doubleRows, ""), doubleWant)
+	let shadowRows = "a/ tool U1 -- a reason\na/one.go tool U2 -- longer reason\n"
+	let shadowWant = []string{"compiler/hygiene/testdata/go-left.txt:1: row a/ owns no tracked .go file: longer rows own every match; remove it"}
+	let shadowOK = slices.Equal(GoLeftFindings([]string{"a/one.go"}, shadowRows, ""), shadowWant)
+	let doubleRows = "a/ tool U1 -- a reason\na/ cli U2 -- same glob reason\n"
+	let doubleWant = []string{"a/one.go: named by 2 rows in compiler/hygiene/testdata/go-left.txt (a/, a/); name it by exactly one row"}
+	let doubleOK = slices.Equal(GoLeftFindings([]string{"a/one.go"}, doubleRows, ""), doubleWant)
 	let fullOK = slices.Equal(GoLeftFindings([]string{"a/one.go"}, "a/one.go tool U1 -- one reason\n", ""), []string{})
 	let (pRows, pProblems) = ParseGoLeft("compiler/hygiene/testdata/go-left.txt", "badrow\na/ bogus U1 -- r\na*.go tool U1 -- r\nb/ tool U1 --   \n")
 	let parseWant = []string{
@@ -321,7 +378,7 @@ law GoLeftNamesEveryTrackedFile(seed uint64) {
 	let frozenText = if frozen.Len() == 0 { "" } else { strings.Join(frozen, "\n") + "\n" }
 	let want = goLeftRefPartition(tracked, rows)
 	let drawnOK = slices.Equal(GoLeftFindings(tracked, goLeftText(rows), frozenText), want)
-	cleanOK && unnamedOK && staleOK && doubleOK && fullOK && parseOK && drawnOK
+	cleanOK && unnamedOK && staleOK && shadowOK && doubleOK && fullOK && parseOK && drawnOK
 }
 
 // goLeftRefInFrozen is the naive frozen-folder test of the frozen

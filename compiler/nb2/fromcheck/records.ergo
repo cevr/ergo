@@ -1,6 +1,7 @@
 import slices
 import compiler/check/bind
 import compiler/check/modcheck
+import compiler/check/store
 import compiler/driver
 import compiler/nativert
 import compiler/nb2/interp
@@ -42,6 +43,11 @@ func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorE
 			return m.Value
 		case option.None:
 		}
+		match try importedContextValue(pb, fb, im.Ref, want) {
+		case option.Some as c:
+			return c.Value
+		case option.None:
+		}
 		return try unitValue(pb, fb, n, name, want)
 	case _:
 	}
@@ -80,6 +86,90 @@ func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorE
 	let d = newLocal(fb, xt.Fields[fi].T)
 	emit(fb, ins(mir.OField, d, x, fi, -1))
 	d
+}
+
+// importedContextValue is namedContextValue for an imported named
+// context (pkg.Live): a context declaration of another package built as
+// a Context[R] value of type want, none when want is no Context[R] or
+// ref names no context of its package. The declaring package is made
+// fb's package for the build, then restored.
+func importedContextValue(pb mut Pb, fb mut Fb, ref store.XRef, want int) option.Option[int] fails Refused {
+	let imp = int(ref.Import)
+	if !isCtxBundle(pb, want) {
+		return option.None
+	}
+	if imp < 1 || imp > (try typedOf(pb, fb)).K.Ifaces.Len() {
+		return option.None
+	}
+	let ifc = (try typedOf(pb, fb)).K.Ifaces[imp-1]
+	let di = int(ref.Decl)
+	if di < 0 || di >= ifc.Decls.Len() {
+		return option.None
+	}
+	let at = match pb.index.Get(ifc.Path) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		return option.None
+	}
+	let prevPkg = fb.pkg
+	let prevSubst = fb.subst
+	fb.pkg = at
+	fb.subst = []int{}
+	let r = namedContextValue(pb, fb, ifc.Decls[di].Name, want) catch {
+	case Refused as e:
+		fb.pkg = prevPkg
+		fb.subst = prevSubst
+		return e
+	}
+	fb.pkg = prevPkg
+	fb.subst = prevSubst
+	r
+}
+
+let importedCtxApp = "import m/dep\n\nfunc Main(argc int) int {\n\tlet v Context[dep.Clock] = dep.Live\n\twith v { dep.Clock.Now() }\n}\n"
+
+// importedCtxDep is the dep package of ImportedNamedContextConvertsToValue:
+// Clock's Fixed provider at base, bound by its named context Live.
+func importedCtxDep(base int) string {
+	"type Clock {\n\tNow() int,\n}\n\ntype Fixed { Base int } implements Clock\n\nfunc Now(f Fixed) int { f.Base + 1 }\n\nlet Live = context { Clock: Fixed{Base: \(base)} }\n"
+}
+
+// importedCtxRunsTo is whether the two-package program (app converting
+// dep.Live to a Context[dep.Clock] and reading dep.Clock.Now() under it)
+// lowers and its Main(1) gives base+1 on the interpreter.
+func importedCtxRunsTo(base int) bool {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m/dep") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", importedCtxApp) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/dep/p.ergo", importedCtxDep(base)) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "type Context[R] { install func() needs R }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{".", "./dep"}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused: return false }
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		res.Kind == interp.RValue && res.V.N == base+1
+	}
+}
+
+// ImportedNamedContextConvertsToValue: an imported named context
+// converted to a Context[R] builds that package's context as the value
+// (rows.md, Context 10): dep.Live stands where a Context[dep.Clock] is
+// expected, and under it dep.Clock.Now() reads dep's Fixed provider.
+// Mutant fromcheck-imported-ctx-value-skipped (the conversion is skipped
+// and the selector falls to unitValue, which refuses a row bundle).
+law ImportedNamedContextConvertsToValue(n int) {
+	let base = if n < 0 { -n } else { n }
+	assert importedCtxRunsTo(base % 1000)
+	true
 }
 
 // composite is a literal: a record's (keyed, positional or an update

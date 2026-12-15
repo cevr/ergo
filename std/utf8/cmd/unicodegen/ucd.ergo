@@ -2,8 +2,8 @@
 // (general categories and the simple case mappings) and CaseFolding.txt
 // (the simple foldings, status C and S), of Unicode 17.0.0, the version
 // the checked-in tables name. The files are not committed; fetch them
-// from their URLs in Inputs into a scratch directory and pass that
-// directory to the program. Each file's sha256 is in Inputs as data
+// from their URLs in ucdFiles into a scratch directory and pass that
+// directory to the program. Each file's sha256 is in ucdFiles as data
 // the program reads: the generator refuses a file whose hash differs.
 
 import hex
@@ -11,53 +11,68 @@ import sha256
 import strconv
 import strings
 
-// UnicodeVersion is the UCD edition the checked-in tables name.
-let UnicodeVersion = "17.0.0"
+// unicodeVersion is the UCD edition the checked-in tables name.
+let unicodeVersion = "17.0.0"
 
-// Input is one UCD file unicodegen reads: its name in the UCD
+// ucdFile is one UCD file unicodegen reads: its name in the UCD
 // directory, where to fetch it, of which Unicode version, and the
 // sha256 its text must hash to.
-type Input {
+type ucdFile {
 	Name    string,
 	URL     string,
 	Version string,
 	Hash    string,
 }
 
-// Inputs are the UCD files unicodegen reads, each checked by hash
+// ucdFiles are the UCD files unicodegen reads, each checked by hash
 // before it is parsed.
-let Inputs = []Input{
-	Input{Name: "UnicodeData.txt", URL: "https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt", Version: UnicodeVersion, Hash: "2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c"},
-	Input{Name: "CaseFolding.txt", URL: "https://www.unicode.org/Public/17.0.0/ucd/CaseFolding.txt", Version: UnicodeVersion, Hash: "ff8d8fefbf123574205085d6714c36149eb946d717a0c585c27f0f4ef58c4183"},
+let ucdFiles = []ucdFile{
+	ucdFile{Name: "UnicodeData.txt", URL: "https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt", Version: unicodeVersion, Hash: "2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c"},
+	ucdFile{Name: "CaseFolding.txt", URL: "https://www.unicode.org/Public/17.0.0/ucd/CaseFolding.txt", Version: unicodeVersion, Hash: "ff8d8fefbf123574205085d6714c36149eb946d717a0c585c27f0f4ef58c4183"},
 }
 
-// Digest is the sha256 of text, as lower-case hex.
-func Digest(text string) string { hex.Encode(sha256.Sum(text)) }
+// digest is the sha256 of text, as lower-case hex.
+func digest(text string) string { hex.Encode(sha256.Sum(text)) }
 
-// CheckInput is "" when text hashes to input's sha256, else the
-// refusal naming the file, the expected hash and the found one.
-func CheckInput(input Input, text string) string {
-	let found = Digest(text)
+// changedInput is the failure of a UCD file whose text hashes to a
+// digest other than the one ucdFiles name: the file, where to fetch it,
+// and the expected and found sha256.
+type changedInput {
+	Name     string,
+	URL      string,
+	Expected string,
+	Found    string,
+}
+
+// checkInput refuses text when it hashes to a digest other than
+// input's sha256, naming the file, the expected hash and the found one.
+func checkInput(input ucdFile, text string) fails changedInput {
+	let found = digest(text)
 	if found != input.Hash {
-		return input.Name + ": sha256 mismatch: expected " + input.Hash + ", found " + found + " (fetch " + input.URL + ")"
+		return changedInput{Name: input.Name, URL: input.URL, Expected: input.Hash, Found: found}
 	}
-	""
 }
 
 // HashCheckRefusesChangedBytes: a text hashing to its input's sha256
 // passes; the same text with one byte added is refused, naming the
-// file, the expected hash and the found one.
+// file, the expected hash, the found one and where to fetch it.
 law HashCheckRefusesChangedBytes(s string, b byte) {
-	let good = Input{Name: "UnicodeData.txt", URL: "https://example.invalid/UnicodeData.txt", Version: UnicodeVersion, Hash: Digest(s)}
-	assert CheckInput(good, s) == ""
+	let good = ucdFile{Name: "UnicodeData.txt", URL: "https://example.invalid/UnicodeData.txt", Version: unicodeVersion, Hash: digest(s)}
+	checkInput(good, s) catch {
+	case changedInput:
+		return false
+	}
 	let changed = s + []byte{b}.Text()
-	let refusal = CheckInput(good, changed)
-	refusal != "" && strings.Contains(refusal, good.Name) && strings.Contains(refusal, good.Hash) && strings.Contains(refusal, Digest(changed))
+	checkInput(good, changed) catch {
+	case changedInput as refused:
+		return refused.Name == good.Name && refused.URL == good.URL && refused.Expected == good.Hash && refused.Found == digest(changed)
+	}
+	false
 }
 
-// Data is the UCD read whole, as memberships and mappings over every
+// ucdData is the UCD read whole, as memberships and mappings over every
 // code point: the sets the tables.ergo files spell.
-type Data {
+type ucdData {
 	letter  []bool,
 	digit   []bool,
 	upper   []bool,
@@ -69,30 +84,30 @@ type Data {
 	fold    []rune,
 }
 
-// blankData is the empty Data: no member, no case mapping (-1), and
+// blankData is the empty ucdData: no member, no case mapping (-1), and
 // each rune folding to itself.
-func blankData() Data {
-	let mut fold = MakeSlice[rune](CodeCount)
-	for cp in 0..CodeCount {
+func blankData() ucdData {
+	let mut fold = MakeSlice[rune](codeCount)
+	for cp in 0..codeCount {
 		fold = fold.Append(rune(cp))
 	}
-	Data{
+	ucdData{
 		letter:  members(),
 		digit:   members(),
 		upper:   members(),
 		punct:   members(),
 		symbol:  members(),
 		print:   members(),
-		toUpper: negatives(CodeCount),
-		toLower: negatives(CodeCount),
+		toUpper: negatives(codeCount),
+		toLower: negatives(codeCount),
 		fold:    fold,
 	}
 }
 
-// members is a set of no code point: CodeCount false entries.
+// members is a set of no code point: codeCount false entries.
 func members() []bool {
-	let mut member = MakeSlice[bool](CodeCount)
-	for _ in 0..CodeCount {
+	let mut member = MakeSlice[bool](codeCount)
+	for _ in 0..codeCount {
 		member = member.Append(false)
 	}
 	member
@@ -111,7 +126,7 @@ func hexValue(text string) (int, bool) {
 // unicode classes read them: L, Nd, Lu, P and S; printable is
 // L, M, N, P, S and the ASCII space, which is Go's strconv.IsPrint
 // stated over categories.
-func applyCategory(d mut Data, cp int, category string) {
+func applyCategory(d mut ucdData, cp int, category string) {
 	if strings.HasPrefix(category, "L") {
 		d.letter[cp] = true
 	}
@@ -133,24 +148,35 @@ func applyCategory(d mut Data, cp int, category string) {
 	}
 }
 
-// ReadUnicodeData is UnicodeData.txt read whole: each line's category
+// badLine is the failure of a UCD line the reading cannot use: the
+// file, its 1-based line number among the text's lines (comments and
+// blanks counted), why it cannot be read, and the line as it read.
+type badLine {
+	File   string,
+	Line   int,
+	Reason string,
+	Text   string,
+}
+
+// readUnicodeData is UnicodeData.txt read whole: each line's category
 // and simple case mappings (fields 13 and 14, 1-based), a First/Last
-// pair naming a whole range of one category. It reports the first
-// line it cannot read, or "" when the text reads clean.
-func ReadUnicodeData(text string) (Data, string) {
+// pair naming a whole range of one category. The first line it cannot
+// read fails the reading, with the file, its line number, the reason
+// and the line as it read.
+func readUnicodeData(text string) ucdData fails badLine {
 	let mut d = blankData()
 	let mut first = -1
-	for line in strings.Split(text, "\n") {
+	for i, line in strings.Split(text, "\n") {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		let f = strings.Split(line, ";")
 		if f.Len() < 15 {
-			return (d, "UnicodeData.txt: a line has fewer than 15 fields: " + line)
+			return badLine{File: "UnicodeData.txt", Line: i + 1, Reason: "a line has fewer than 15 fields", Text: line}
 		}
 		let (code, ok) = hexValue(strings.TrimSpace(f[0]))
-		if !ok || code < 0 || code >= CodeCount {
-			return (d, "UnicodeData.txt: a line has no code point: " + line)
+		if !ok || code < 0 || code >= codeCount {
+			return badLine{File: "UnicodeData.txt", Line: i + 1, Reason: "a line has no code point", Text: line}
 		}
 		if strings.HasSuffix(f[1], ", First>") {
 			first = code
@@ -158,7 +184,7 @@ func ReadUnicodeData(text string) (Data, string) {
 		}
 		if strings.HasSuffix(f[1], ", Last>") {
 			if first < 0 {
-				return (d, "UnicodeData.txt: a Last with no First: " + line)
+				return badLine{File: "UnicodeData.txt", Line: i + 1, Reason: "a Last with no First", Text: line}
 			}
 			for cp in first..code+1 {
 				applyCategory(&d, cp, f[2])
@@ -170,27 +196,46 @@ func ReadUnicodeData(text string) (Data, string) {
 		if f[12] != "" {
 			let (mapped, okUpper) = hexValue(strings.TrimSpace(f[12]))
 			if !okUpper {
-				return (d, "UnicodeData.txt: a bad uppercase mapping: " + line)
+				return badLine{File: "UnicodeData.txt", Line: i + 1, Reason: "a bad uppercase mapping", Text: line}
 			}
 			d.toUpper[code] = rune(mapped)
 		}
 		if f[13] != "" {
 			let (mapped, okLower) = hexValue(strings.TrimSpace(f[13]))
 			if !okLower {
-				return (d, "UnicodeData.txt: a bad lowercase mapping: " + line)
+				return badLine{File: "UnicodeData.txt", Line: i + 1, Reason: "a bad lowercase mapping", Text: line}
 			}
 			d.toLower[code] = rune(mapped)
 		}
 	}
-	(d, "")
+	d
 }
 
-// ReadCaseFolding is CaseFolding.txt read whole into d: a line of
+// BadLineNamesItsPlace: a text of n clean lines, a comment and a bad
+// line fails with the bad line's file, its 1-based number (comments
+// and blank lines counted), its reason, and the line as it read.
+law BadLineNamesItsPlace(n int) {
+	let k = (n%6 + 6) % 6
+	let bad = "not;a;UnicodeData;line"
+	let mut lines = []string{}
+	for _ in 0..k {
+		lines = lines.Append("0041;LATIN CAPITAL LETTER A;Lu;0;L;;;;;N;;;;0061;")
+	}
+	lines = lines.Append("# a comment").Append(bad)
+	let _ = readUnicodeData(strings.Join(lines, "\n") + "\n") catch {
+	case badLine as b:
+		return b.File == "UnicodeData.txt" && b.Line == k+2 && b.Reason == "a line has fewer than 15 fields" && b.Text == bad
+	}
+	false
+}
+
+// readCaseFolding is CaseFolding.txt read whole into d: a line of
 // status C or S maps its code point to the simple fold, and a rune
-// no line names folds to itself. It reports the first line it
-// cannot read, or "" when the text reads clean.
-func ReadCaseFolding(d mut Data, text string) string {
-	for raw in strings.Split(text, "\n") {
+// no line names folds to itself. The first line it cannot read fails
+// the reading, with the file, its line number, the reason and the
+// line as it read.
+func readCaseFolding(d mut ucdData, text string) fails badLine {
+	for i, raw in strings.Split(text, "\n") {
 		let hash = strings.Index(raw, "#")
 		let line = if hash >= 0 { raw.Slice(0, hash) } else { raw }
 		if strings.TrimSpace(line) == "" {
@@ -198,7 +243,7 @@ func ReadCaseFolding(d mut Data, text string) string {
 		}
 		let f = strings.Split(line, ";")
 		if f.Len() < 3 {
-			return "CaseFolding.txt: a line has fewer than 3 fields: " + raw
+			return badLine{File: "CaseFolding.txt", Line: i + 1, Reason: "a line has fewer than 3 fields", Text: raw}
 		}
 		let status = strings.TrimSpace(f[1])
 		if status != "C" && status != "S" {
@@ -206,10 +251,34 @@ func ReadCaseFolding(d mut Data, text string) string {
 		}
 		let (code, okCode) = hexValue(strings.TrimSpace(f[0]))
 		let (target, okTarget) = hexValue(strings.TrimSpace(f[2]))
-		if !okCode || !okTarget || code < 0 || code >= CodeCount || target < 0 || target >= CodeCount {
-			return "CaseFolding.txt: a line has no code point: " + raw
+		if !okCode || !okTarget || code < 0 || code >= codeCount || target < 0 || target >= codeCount {
+			return badLine{File: "CaseFolding.txt", Line: i + 1, Reason: "a line has no code point", Text: raw}
 		}
 		d.fold[code] = rune(target)
 	}
-	""
+}
+
+// failure is any failure of the UCD reading: a line that does not
+// parse, or an input whose digest differs.
+type failure = badLine | changedInput
+
+// describe is the message a user reads for f: the file, what is
+// wrong, and the line as it read or both digests and where to fetch it.
+func describe(f failure) string {
+	match f {
+	case badLine as b:
+		b.File + ": " + b.Reason + ": " + b.Text
+	case changedInput as c:
+		c.Name + ": sha256 mismatch: expected " + c.Expected + ", found " + c.Found + " (fetch " + c.URL + ")"
+	}
+}
+
+// DescribeWritesTheMessageUsersRead: a failure's message is the file,
+// what is wrong, and the line or both digests and where to fetch it,
+// exactly as the command said it before the failures had types.
+law DescribeWritesTheMessageUsersRead(s string, b byte) {
+	let bad = badLine{File: "UnicodeData.txt", Line: 7, Reason: "a line has no code point", Text: "zzzz;x"}
+	let input = ucdFile{Name: "CaseFolding.txt", URL: "https://example.invalid/CaseFolding.txt", Version: unicodeVersion, Hash: digest(s)}
+	let changed = changedInput{Name: input.Name, URL: input.URL, Expected: input.Hash, Found: digest(s + []byte{b}.Text())}
+	describe(bad) == "UnicodeData.txt: a line has no code point: zzzz;x" && describe(changed) == "CaseFolding.txt: sha256 mismatch: expected "+input.Hash+", found "+changed.Found+" (fetch https://example.invalid/CaseFolding.txt)"
 }

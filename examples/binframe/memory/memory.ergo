@@ -1,6 +1,7 @@
 // Package memory provides an in-memory frame.Source over named binary streams.
 
 import binframe/frame
+import maps
 import option
 import strings
 
@@ -15,6 +16,41 @@ func Read(s Store, name string) string fails frame.Missing {
 	case option.None:
 		fail frame.Missing{name}
 	}
+}
+
+// ReadAnswersAHeldStreamAndRefusesAnyOther: held names return their own
+// bytes and unknown names fail Missing.
+law ReadAnswersAHeldStreamAndRefusesAnyOther(pick uint8) {
+	let _ = pick
+	let s = Store{Streams: Map[string, string]{"a": "x"}}
+	let answers = (s.Read("a") catch {
+	case frame.Missing:
+		""
+	}) == "x"
+	let mut refused = false
+	let _ = s.Read("b") catch {
+	case frame.Missing:
+		refused = true
+		""
+	}
+	let d = Default()
+	let mut held = true
+	for name in maps.Keys(d.Streams) {
+		let got = d.Read(name) catch {
+		case frame.Missing:
+			held = false
+			""
+		}
+		match d.Streams.Get(name) {
+		case option.Some as v:
+			if got != v.Value {
+				held = false
+			}
+		case option.None:
+			held = false
+		}
+	}
+	answers && refused && held
 }
 
 func mustEncode(k frame.Kind, payload string) string {

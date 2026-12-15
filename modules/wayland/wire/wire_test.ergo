@@ -1,0 +1,36 @@
+// Named contexts bind the wire laws to their providers.
+let onCodec = context { Codec: WireCodec }
+let onClientIds = context { IdAlloc: NewClientIdAlloc() }
+
+// MalformedStringsRejected kills mutant wayland-wire-no-nul-check:
+// DecodeArgs refuses a wire string without its trailing NUL or with a NUL
+// inside it, and EncodeArgs refuses a string holding a NUL.
+test MalformedStringsRejected {
+	let missingNul = le32(uint32(2)).Append(byte('a')).Append(byte('b')).Append(byte(0)).Append(byte(0))
+	assert stringDecodeRefused(missingNul)
+	let innerNul = le32(uint32(4)).Append(byte('a')).Append(byte(0)).Append(byte('b')).Append(byte(0))
+	assert stringDecodeRefused(innerNul)
+	assert stringEncodeRefused(StrArg{V: "a\x00b"})
+}
+
+// stringDecodeRefused reports whether DecodeArgs refuses payload as one string.
+func stringDecodeRefused(payload []byte) bool {
+	let _ = DecodeArgs(WireCodec, []ArgKind{StringKind}, payload, 0) catch {
+	case BadString:
+		return true
+	case Truncated, MissingFD, TrailingBytes:
+		return false
+	}
+	false
+}
+
+// stringEncodeRefused reports whether EncodeArgs refuses arg as one string.
+func stringEncodeRefused(arg Arg) bool {
+	let _ = EncodeArgs(WireCodec, []ArgKind{StringKind}, []Arg{arg}) catch {
+	case BadString:
+		return true
+	case ArgMismatch:
+		return false
+	}
+	false
+}

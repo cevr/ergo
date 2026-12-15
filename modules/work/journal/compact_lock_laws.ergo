@@ -1,0 +1,90 @@
+import fs
+import github.com/cevr/ergo/modules/work/work
+import os
+
+// CompactKeepsRecentTombsAndReadsBuriedBack: a compaction keeps the tomb
+// made at since or later and reads its id back from the buried line.
+// Kills wg1-journal-compact-drops-tombs and wg1-journal-buried-unread.
+law CompactKeepsRecentTombsAndReadsBuriedBack(since int64, delta int64 where 0 <= delta && delta <= 1000) {
+	let cap = int64(9223372036854775806)
+	if since > cap {
+		return true
+	}
+	let now = if since > cap-delta { cap } else { since + delta }
+	let r = NewRegistry()
+	let w = work.Workspace{Name: "w", Id: "id-buried", Path: "/w", Parent: "", Branch: "", Cloner: "", State: work.Active, Since: now, Base: "", Latest: "", Deps: "", Token: "", Moving: "", Pinned: false, Until: 0}
+	r.Put(w) catch {
+	case work.Unkept:
+		return false
+	}
+	r.Bury(w.Name, now) catch {
+	case work.Unkept:
+		return false
+	}
+	r.Compact(since) catch {
+	case work.Unkept:
+		return false
+	}
+	let tombs = r.Tombs() catch {
+	case work.Unkept:
+		return false
+	}
+	tombs == []work.Tomb{work.Tomb{Id: "id-buried", Since: now}}
+}
+
+// lockProbe is the test-host check of Release on the journal's Lock.
+type lockProbe {
+	// released reports whether Hold and Release clear the hold and give
+	// the kernel lock back for the k-th key.
+	released(k int) bool,
+
+	// ReleaseClearsHoldAndUnlocksFlock: a release forgets the hold, so
+	// the same Lock holds the key again, and gives the kernel file lock
+	// back, so a second Lock over the same Host holds it too.
+	// Kills wg0-journal-release-keeps-hold and
+	// wg1h-journal-release-keeps-flock.
+	law ReleaseClearsHoldAndUnlocksFlock(k int where 0 <= k && k <= 3) {
+		released(k)
+	},
+}
+
+type lockTest { host fs.Host } implements lockProbe
+
+func released(t lockTest, k int) bool {
+	let keys = []string{"reservation-a", "reservation-b", "reservation-c"}
+	let key = keys[((k%keys.Len())+keys.Len())%keys.Len()]
+	clears(t, "") && clears(t, key)
+}
+
+// clears reports whether Hold and Release clear the hold and give the
+// kernel lock back for key.
+func clears(t lockTest, key string) bool {
+	let l1 = NewLock(t.host, ".", 0s)
+	let first = Hold(l1, key) catch {
+	case work.Unkept:
+		return false
+	}
+	if !first {
+		return false
+	}
+	Release(l1, key)
+	let heldAgain = Hold(l1, key) catch {
+	case work.Unkept:
+		return false
+	}
+	if !heldAgain {
+		return false
+	}
+	Release(l1, key)
+	let l2 = NewLock(t.host, ".", 0s)
+	let other = Hold(l2, key) catch {
+	case work.Unkept:
+		return false
+	}
+	Release(l2, key)
+	other
+}
+
+func newLockTest() lockTest needs os.TestAmbient { lockTest{host: fs.NewTestHost()} }
+
+let onTestLock = context needs os.TestAmbient { lockProbe: newLockTest() }

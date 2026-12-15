@@ -144,6 +144,42 @@
       "killers": [
         "compiler/nb2/judge:law:JudgeExcusesOnlyWhatARowNames"
       ]
+    },
+    {
+      "name": "judge-no-oracle-single-tier-fails",
+      "origin": "AGREE-GENERATED-PROGRAMS-ARE-JUDGED-ACROSS-NATIVE-TIERS-P1",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "Judge",
+      "from": "\t\t\t\tif !haveBase {\n\t\t\t\t\thaveBase = true\n\t\t\t\t\tbaseTier = tier\n\t\t\t\t\tbaseDetail = o.Detail\n\t\t\t\t\tif tier == \"interp\" {\n\t\t\t\t\t\tagreeI += 1\n\t\t\t\t\t} else if tier == \"native\" {\n\t\t\t\t\t\tagreeN += 1\n\t\t\t\t\t} else {\n\t\t\t\t\t\tagreeRC += 1\n\t\t\t\t\t}\n\t\t\t\t\tcontinue\n\t\t\t\t}\n",
+      "to": "\t\t\t\tif !haveBase {\n\t\t\t\t\thaveBase = true\n\t\t\t\t\tbaseTier = tier\n\t\t\t\t\tbaseDetail = o.Detail\n\t\t\t\t\tfailI += 1\n\t\t\t\t\tcontinue\n\t\t\t\t}\n",
+      "rule": "The first non-refused observation of a program with no oracle row is the baseline and counts agree, alone or among its tiers; counting it as a disagreement fails a program with a single non-refused tier.",
+      "killers": [
+        "compiler/nb2/judge:law:TiersWithNoOracleMustAgreeWithEachOther"
+      ]
+    },
+    {
+      "name": "judge-no-oracle-double-counts-with-oracle",
+      "origin": "AGREE-GENERATED-PROGRAMS-ARE-JUDGED-ACROSS-NATIVE-TIERS-P1",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "Judge",
+      "from": "\t\tlet noOracle = !v.Laws && !judgeRanAt(v, name, \"go\") && !judgeRanAt(v, name, \"record\")\n",
+      "to": "\t\tlet noOracle = !v.Laws\n",
+      "rule": "With a go or record oracle row the tiers count against the oracle only; applying the pairwise pass there too double-counts tiers whose agree details differ from each other as disagreements.",
+      "killers": [
+        "compiler/nb2/judge:law:TiersWithNoOracleMustAgreeWithEachOther"
+      ]
+    },
+    {
+      "name": "judge-no-oracle-compares-refused",
+      "origin": "AGREE-GENERATED-PROGRAMS-ARE-JUDGED-ACROSS-NATIVE-TIERS-P1",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "Judge",
+      "from": "\t\t\tif o.Kind == \"refused\" {\n\t\t\t\tif pin {\n",
+      "to": "\t\t\tif o.Kind == \"refused\" && !noOracle {\n\t\t\t\tif pin {\n",
+      "rule": "A refused tier counts as refused and is never compared as an observation; letting it fall into the pairwise pass counts its refusal detail as a disagreement in its tier.",
+      "killers": [
+        "compiler/nb2/judge:law:TiersWithNoOracleMustAgreeWithEachOther"
+      ]
     }
   ]
 }

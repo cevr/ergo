@@ -51,6 +51,8 @@ type Git {
 	IsAncestor(repo string, ancestor string, tip string) Membership,
 	// Fetch fetches remote into repo.
 	Fetch(repo string, remote string) fails GitFailed,
+	// FetchCommit fetches commit and its ancestry from fromRepo into repo.
+	FetchCommit(repo string, fromRepo string, commit string) fails GitFailed,
 	// DiffNames is the files a head changes against base.
 	DiffNames(repo string, base string, head string) []string fails GitFailed,
 	// ShowFile is a file at a commit.
@@ -96,23 +98,29 @@ type Ancestry {
 	},
 }
 
+// Workspace is one workspace: Name is what Lanes knows it by (create,
+// remove, the queue's messages), Dir the directory its tree is in, which
+// Git, BoundedRunner and MergeCheck read. Dir is never Name unless the
+// workspaces live in ".".
+type Workspace { Name string, Dir string }
+
 // Lanes is the queue's copy-on-write workspaces (lanework, work).
 type Lanes {
 	// Create makes a workspace at base.
-	Create(name string, base string) string fails GitFailed,
+	Create(name string, base string) Workspace fails GitFailed,
 	// RemoveIfClean removes a clean workspace, and is false for a dirty one.
 	RemoveIfClean(name string) bool fails GitFailed,
 
 	// AFreshLaneIsClean: a workspace just made is clean, so it removes.
 	law AFreshLaneIsClean(name string, base string) {
-		Create(name, base) catch {
+		let ws = Create(name, base) catch {
 		case GitFailed:
 			return true
 		}
-		RemoveIfClean(name) catch {
+		ws.Name == name && (RemoveIfClean(name) catch {
 		case GitFailed:
 			return false
-		}
+		})
 	},
 }
 

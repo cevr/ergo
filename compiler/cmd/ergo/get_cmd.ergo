@@ -1,0 +1,774 @@
+// ergo get MODULE[@VERSION]...: resolve the named modules and the
+// requirement closure their own ergo.mod files reach by Minimal Version
+// Selection, fetch each with git (the source docs/specs/packages.md
+// Resolution 5 allows; never the go command), store it read-only in the
+// one store, and write ergo.lock. ergo.mod gains no require line until
+// the manifest parser reads one (docs/specs/packages.md row 2).
+
+import archive
+import compiler/obs/host
+import compiler/toolchain
+import exec
+import filepath
+import fs
+import fstest
+import io
+import maps
+import option
+import os
+import slices
+import strconv
+import strings
+
+// getCmdLockName is the lock file beside ergo.mod.
+let getCmdLockName = "ergo.lock"
+
+// getCmdLockHeader is the first line ergo get writes in ergo.lock.
+let getCmdLockHeader = "# ergo.lock: written by ergo get; do not edit\n"
+
+// getCmdUsage is the usage line of an invalid invocation.
+let getCmdUsage = "usage: ergo get MODULE[@VERSION]..."
+
+// getCmdKept is the tail of a failure after the arguments were read: no
+// file of the work tree was written.
+let getCmdKept = "; ergo.lock is as it was"
+
+// getCmdLine is one line of ergo.lock: a selected module version, the h1:
+// of its files, the h1: of its ergo.mod and the commit its tag named.
+type getCmdLine {
+	Path    string,
+	Version string,
+	Sum     string,
+	ModSum  string,
+	Commit  string,
+}
+
+// getCmdFailure ends ergo get with Code after printing Message.
+type getCmdFailure {
+	Code    int,
+	Message string,
+}
+
+// getCmdRepo is the git repository of a module path: its URL, the folder
+// of the module in it ("" for the root) and the /vN suffix ("" for none).
+type getCmdRepo {
+	URL    string,
+	Subdir string,
+	Major  string,
+}
+
+// getCmdLoaded is one fetched or stored module version: its lock line and
+// the text of its ergo.mod.
+type getCmdLoaded {
+	Line    getCmdLine,
+	ErgoMod string,
+}
+
+// getCmdState is what one run has read so far: the lock as it was, the
+// tags of each repository and the module versions loaded.
+type getCmdState {
+	Cache  string,
+	Locked Map[string, getCmdLine],
+	Tags   Map[string, Map[string, string]],
+	Loaded Map[string, getCmdLoaded],
+}
+
+// RunGet is ergo get MODULE[@VERSION]... in workDir: it resolves the named
+// modules and every module their ergo.mod files require, fetches each
+// with git into the store (ERGO_CACHE, else XDG_CACHE_HOME/ergo, else the
+// user's cache folder), and writes ergo.lock whole, or nothing. It prints
+// "required PATH VERSION" per named module. Exit codes are stage 0's: 0
+// required; 1 a fetch, a check or a write failed; 2 invalid invocation.
+func RunGet(args []string, workDir string, environ []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	if args.Len() > 0 && (args[0] == "--help" || args[0] == "-h") {
+		match LookupCommand([]string{"get"}) {
+		case option.Some[CommandDesc] as found:
+			io.Stdout.Print(found.Value.Help)
+		case option.None:
+			io.Stdout.Print(GeneralHelp())
+		}
+		return 0
+	}
+	let said = getCmdRun(args, workDir, environ) catch {
+	case getCmdFailure as f:
+		io.Stderr.Eprintln(f.Message)
+		return f.Code
+	}
+	for line in said {
+		io.Stdout.Println(line)
+	}
+	0
+}
+
+// getCmdRun does RunGet's work and gives the lines it prints.
+func getCmdRun(args []string, workDir string, environ []string) []string fails getCmdFailure needs exec.Runner | fs.Files | fs.Writes {
+	if args.Len() == 0 {
+		return getCmdFailure{Code: 2, Message: getCmdUsage}
+	}
+	let mut asked = []toolchain.ModVer{}
+	for arg in args {
+		let (path, query) = strings.CutOrAll(arg, "@")
+		if path == "" || strings.HasPrefix(arg, "-") {
+			return getCmdFailure{Code: 2, Message: "ergo get: \(strconv.Quote(arg)) is not MODULE[@VERSION]"}
+		}
+		if query == "none" {
+			return getCmdFailure{Code: 2, Message: "ergo get adds a requirement; go get \(arg) removes one"}
+		}
+		asked = asked.Append(toolchain.ModVer{Path: path, Version: query})
+	}
+	let (root, _) = try getCmdFindModule(workDir)
+	let mut env = Map[string, string]{}
+	for kv in environ {
+		let (k, v) = strings.CutOrAll(kv, "=")
+		env = env.Put(k, v)
+	}
+	let cache = host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS)
+	if cache == "" {
+		return getCmdFailure{Code: 1, Message: "ergo get: no store: ERGO_CACHE, XDG_CACHE_HOME and HOME name no absolute folder"}
+	}
+	let lockPath = filepath.Join([]string{root, getCmdLockName})
+	let lockText = fs.Files.ReadFile(lockPath) catch {
+	case fs.NotFound:
+		""
+	case fs.Denied | fs.Failed:
+		return getCmdFailure{Code: 1, Message: "ergo get: cannot read \(lockPath)"}
+	}
+	let mut st = getCmdState{Cache: cache, Locked: try getCmdParseLock(lockText), Tags: Map[string, Map[string, string]]{}, Loaded: Map[string, getCmdLoaded]{}}
+	let mut roots = []toolchain.ModVer{}
+	for a in asked {
+		let version = try st.Pick(a)
+		roots = roots.Append(toolchain.ModVer{Path: a.Path, Version: version})
+	}
+	let mut reqs = Map[string, []toolchain.ModVer]{}
+	let mut queue = roots
+	let mut at = 0
+	for at < queue.Len() {
+		let mv = queue[at]
+		at = at + 1
+		if reqs.Get(toolchain.ModKey(mv)) != option.None {
+			continue
+		}
+		let loaded = try st.Load(mv)
+		let required = try getCmdRequires(mv, loaded.ErgoMod)
+		reqs = reqs.Put(toolchain.ModKey(mv), required)
+		for n in required {
+			queue = queue.Append(n)
+		}
+	}
+	let selected = toolchain.ResolveMVS(roots, reqs) catch {
+	case toolchain.ToolchainError as e:
+		return getCmdFailure{Code: 1, Message: "ergo get: \(e.Message)\(getCmdKept)"}
+	}
+	let mut lines = st.Locked
+	let mut chosen = Map[string, string]{}
+	for sel in selected {
+		match st.Locked.Get(sel.Path) {
+		case option.Some[getCmdLine] as held:
+			if held.Value.Version != sel.Version {
+				return getCmdFailure{Code: 2, Message: "ergo get: \(sel.Path) is locked at \(held.Value.Version); moving it to \(sel.Version) needs ergo.mod's require lines (docs/specs/packages.md row 2)\(getCmdKept)"}
+			}
+		case option.None:
+		}
+		match st.Loaded.Get(toolchain.ModKey(sel)) {
+		case option.Some[getCmdLoaded] as l:
+			lines = lines.Put(sel.Path, l.Value.Line)
+		case option.None:
+			return getCmdFailure{Code: 1, Message: "ergo get: \(sel.Path)@\(sel.Version) was selected but never fetched\(getCmdKept)"}
+		}
+		chosen = chosen.Put(sel.Path, sel.Version)
+	}
+	let text = getCmdFormatLock(lines)
+	if text != lockText {
+		try getCmdWriteAtomic(lockPath, text)
+	}
+	let mut said = []string{}
+	for a in asked {
+		said = said.Append("required \(a.Path) \(maps.GetOr(chosen, a.Path, ""))")
+	}
+	said
+}
+
+// getCmdFindModule is the folder at or above dir that holds ergo.mod, and
+// the module name its module line gives.
+func getCmdFindModule(dir string) (string, string) fails getCmdFailure needs fs.Files {
+	let mut at = dir
+	for {
+		let text = fs.Files.ReadFile(filepath.Join([]string{at, "ergo.mod"})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			let up = filepath.Dir(at)
+			if up == at {
+				return getCmdFailure{Code: 1, Message: "ergo get: no ergo.mod in \(dir) or above it"}
+			}
+			at = up
+			continue
+		}
+		return (at, getCmdModuleName(text))
+	}
+}
+
+// getCmdModuleName is the NAME of text's module line, "" for none.
+func getCmdModuleName(text string) string {
+	for raw in strings.Split(text, "\n") {
+		let words = strings.Fields(raw)
+		if words.Len() == 2 && words[0] == "module" {
+			return words[1]
+		}
+	}
+	""
+}
+
+// getCmdRequires is the require lines of mv's ergo.mod, after checking
+// that its module line names mv's path.
+func getCmdRequires(mv toolchain.ModVer, text string) []toolchain.ModVer fails getCmdFailure {
+	let name = getCmdModuleName(text)
+	if name != mv.Path {
+		return getCmdFailure{Code: 1, Message: "ergo get: \(mv.Path): the ergo.mod of module \(mv.Path)@\(mv.Version) names module \(name), not \(mv.Path)\(getCmdKept)"}
+	}
+	let mut out = []toolchain.ModVer{}
+	for raw in strings.Split(text, "\n") {
+		let (body, _) = strings.CutOrAll(raw, "//")
+		let words = strings.Fields(body)
+		if words.Len() == 3 && words[0] == "require" {
+			out = out.Append(toolchain.ModVer{Path: words[1], Version: words[2]})
+		}
+	}
+	out
+}
+
+// Pick is the version a command-line query names: the version itself, or
+// for none and latest the highest release tag, else the highest
+// pre-release.
+func Pick(st mut getCmdState, a toolchain.ModVer) string fails getCmdFailure needs exec.Runner {
+	if a.Version != "" && a.Version != "latest" {
+		if !getCmdCanonical(a.Version) {
+			return getCmdFailure{Code: 2, Message: "ergo get: \(a.Path)@\(a.Version): only a semantic version or latest resolves yet (a commit or branch query waits on docs/specs/packages.md Resolution 1)"}
+		}
+		return a.Version
+	}
+	let tags = try st.TagsOf(a.Path)
+	let mut best = ""
+	let mut bestPre = ""
+	for e in maps.Entries(tags) {
+		let (v, _) = e
+		if strings.Contains(v, "-") {
+			if bestPre == "" || toolchain.CompareSemver(v, bestPre) > 0 {
+				bestPre = v
+			}
+		} else if best == "" || toolchain.CompareSemver(v, best) > 0 {
+			best = v
+		}
+	}
+	if best != "" {
+		return best
+	}
+	if bestPre != "" {
+		return bestPre
+	}
+	getCmdFailure{Code: 1, Message: "ergo get: \(a.Path): its repository \(getCmdRepoFor(a.Path).URL) has no version tag (a pseudo-version of the default branch waits on docs/specs/packages.md Resolution 1)\(getCmdKept)"}
+}
+
+// getCmdCanonical is whether v is vMAJOR.MINOR.PATCH with an optional
+// pre-release, the form a lock pins.
+func getCmdCanonical(v string) bool {
+	if !strings.HasPrefix(v, "v") || strings.Contains(v, "+") {
+		return false
+	}
+	let (core, _) = strings.CutOrAll(v[1:v.Len()], "-")
+	let parts = strings.Split(core, ".")
+	if parts.Len() != 3 {
+		return false
+	}
+	for p in parts {
+		if p == "" || (p.Len() > 1 && p[0] == byte('0')) {
+			return false
+		}
+		for i in 0..p.Len() {
+			if p[i] < byte('0') || p[i] > byte('9') {
+				return false
+			}
+		}
+	}
+	toolchain.CompareSemver(v, v) == 0 && toolchain.CompareSemver(v, "x") < 0
+}
+
+// TagsOf is the version tags of path's repository, each to the commit it
+// names (an annotated tag's peeled commit), cached for the run.
+func TagsOf(st mut getCmdState, path string) Map[string, string] fails getCmdFailure needs exec.Runner {
+	let repo = getCmdRepoFor(path)
+	match st.Tags.Get(path) {
+	case option.Some[Map[string, string]] as hit:
+		return hit.Value
+	case option.None:
+	}
+	let listing = try getCmdGit([]string{"ls-remote", "--tags", repo.URL}, "")
+	let prefix = if repo.Subdir == "" { "refs/tags/" } else { "refs/tags/" + repo.Subdir + "/" }
+	let mut tags = Map[string, string]{}
+	let mut peeled = Map[string, string]{}
+	for raw in strings.Split(listing, "\n") {
+		let (commit, ref) = strings.CutOrAll(strings.TrimSpace(raw), "\t")
+		if !strings.HasPrefix(ref, prefix) {
+			continue
+		}
+		let name = ref[prefix.Len():ref.Len()]
+		let isPeeled = strings.HasSuffix(name, "^{}")
+		let v = strings.TrimSuffix(name, "^{}")
+		if !getCmdCanonical(v) || !repo.Admits(v) {
+			continue
+		}
+		if isPeeled {
+			peeled = peeled.Put(v, commit)
+		} else {
+			tags = tags.Put(v, commit)
+		}
+	}
+	for v, c in peeled {
+		tags = tags.Put(v, c)
+	}
+	st.Tags = st.Tags.Put(path, tags)
+	tags
+}
+
+// Admits is whether version v belongs to the repository's module: major
+// 0 or 1 with no /vN suffix, else the suffix's major.
+func Admits(repo getCmdRepo, v string) bool {
+	let (major, _) = strings.CutOrAll(v[1:v.Len()], ".")
+	if repo.Major == "" {
+		return major == "0" || major == "1"
+	}
+	"v"+major == repo.Major
+}
+
+// getCmdRepoFor maps a module path to its repository: a known host's
+// owner/repo, the rest of the path its folder; any other path is its own
+// repository (vanity discovery waits on docs/specs/packages.md row 4).
+func getCmdRepoFor(path string) getCmdRepo {
+	let parts = strings.Split(path, "/")
+	let last = parts[parts.Len()-1]
+	let isMajor = parts.Len() > 1 && last.Len() >= 2 && last[0] == byte('v') && last[1] != byte('0') && last[1] != byte('1') && getCmdDigits(last[1:last.Len()])
+	let base = if isMajor { parts[0 : parts.Len()-1] } else { parts }
+	let major = if isMajor { last } else { "" }
+	let known = []string{"github.com", "gitlab.com", "codeberg.org", "bitbucket.org"}
+	if base.Len() >= 3 && slices.Contains(known, base[0]) {
+		return getCmdRepo{URL: "https://" + strings.Join(base[0:3], "/"), Subdir: strings.Join(base[3:base.Len()], "/"), Major: major}
+	}
+	getCmdRepo{URL: "https://" + strings.Join(base, "/"), Subdir: "", Major: major}
+}
+
+// getCmdDigits is whether s is one or more ASCII digits.
+func getCmdDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i in 0..s.Len() {
+		if s[i] < byte('0') || s[i] > byte('9') {
+			return false
+		}
+	}
+	true
+}
+
+// Load is mv's lock line and ergo.mod: from the store when ergo.lock pins
+// mv and the store holds its folder, else fetched with git, checked
+// against the lock's commit and h1: when the lock pins mv, and stored.
+func Load(st mut getCmdState, mv toolchain.ModVer) getCmdLoaded fails getCmdFailure needs exec.Runner | fs.Files | fs.Writes {
+	match st.Loaded.Get(toolchain.ModKey(mv)) {
+	case option.Some[getCmdLoaded] as hit:
+		return hit.Value
+	case option.None:
+	}
+	if !getCmdCanonical(mv.Version) {
+		return getCmdFailure{Code: 1, Message: "ergo get: \(mv.Path) has version \(strconv.Quote(mv.Version)), which is not a semantic version\(getCmdKept)"}
+	}
+	let held = maps.GetOr(st.Locked, mv.Path, getCmdLine{Path: "", Version: "", Sum: "", ModSum: "", Commit: ""})
+	let lockedHere = held.Version == mv.Version
+	if lockedHere {
+		let dir = toolchain.ModuleCacheDir(st.Cache, mv, held.Sum)
+		let text = fs.Files.ReadFile(filepath.Join([]string{dir, "ergo.mod"})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			""
+		}
+		if text != "" {
+			let l = getCmdLoaded{Line: held, ErgoMod: text}
+			st.Loaded = st.Loaded.Put(toolchain.ModKey(mv), l)
+			return l
+		}
+	}
+	let tags = try st.TagsOf(mv.Path)
+	let repo = getCmdRepoFor(mv.Path)
+	let commit = maps.GetOr(tags, mv.Version, "")
+	if commit == "" {
+		return getCmdFailure{Code: 1, Message: "ergo get: \(mv.Path)@\(mv.Version): \(repo.URL) has no tag \(mv.Version)\(getCmdKept)"}
+	}
+	if lockedHere && held.Commit != commit {
+		return getCmdFailure{Code: 1, Message: "ergo get: \(mv.Path)@\(mv.Version): the tag names commit \(commit), but ergo.lock holds \(held.Commit): a moved tag is refused\(getCmdKept)"}
+	}
+	let files = try getCmdFetchTree(st.Cache, repo, mv, commit)
+	let modText = maps.GetOr(files, "ergo.mod", "")
+	if modText == "" {
+		return getCmdFailure{Code: 1, Message: "ergo get: \(mv.Path)@\(mv.Version) is a Go module, not an Ergo module: its root holds no ergo.mod\(getCmdKept)"}
+	}
+	let sum = toolchain.HashModuleFiles(mv, files)
+	if lockedHere && held.Sum != sum {
+		return getCmdFailure{Code: 1, Message: "ergo get: \(mv.Path)@\(mv.Version): the fetched module hashes to \(sum), but ergo.lock holds \(held.Sum): the copy is refused\(getCmdKept)"}
+	}
+	try getCmdStore(st.Cache, mv, sum, files)
+	let modSum = toolchain.HashModuleFiles(mv, Map[string, string]{}.Put("ergo.mod", modText))
+	let l = getCmdLoaded{Line: getCmdLine{Path: mv.Path, Version: mv.Version, Sum: sum, ModSum: modSum, Commit: commit}, ErgoMod: modText}
+	st.Loaded = st.Loaded.Put(toolchain.ModKey(mv), l)
+	l
+}
+
+// getCmdGit runs git with args and stdin, and gives its standard output.
+func getCmdGit(args []string, stdin string) string fails getCmdFailure needs exec.Runner {
+	let c = exec.New("git", args).WithEnv("GIT_TERMINAL_PROMPT", "0").WithStdin(stdin)
+	let r = exec.Runner.Run(c) catch {
+	case exec.NotFound:
+		return getCmdFailure{Code: 1, Message: "ergo get: git is not on PATH: ergo get fetches modules with git\(getCmdKept)"}
+	case exec.Denied:
+		return getCmdFailure{Code: 1, Message: "ergo get: git may not run\(getCmdKept)"}
+	case exec.Failed as f:
+		return getCmdFailure{Code: 1, Message: "ergo get: git \(strings.Join(args, " ")): \(f.Reason)\(getCmdKept)"}
+	}
+	if r.Status != 0 {
+		return getCmdFailure{Code: 1, Message: "ergo get: git \(strings.Join(args, " ")): exit \(r.Status): \(strings.TrimSpace(r.Stderr))\(getCmdKept)"}
+	}
+	r.Stdout
+}
+
+// getCmdBlob is one file of a git tree: its path below the module root
+// and its blob's id.
+type getCmdBlob {
+	Rel string,
+	ID  string,
+}
+
+// getCmdFetchTree fetches commit's tree into a bare repository below the
+// store's staging folder and gives the module's files: the regular files
+// under the module's folder, minus .git and any folder that holds a module
+// of its own (Go's module zip rules); the bare repository is removed.
+func getCmdFetchTree(cache string, repo getCmdRepo, mv toolchain.ModVer, commit string) Map[string, string] fails getCmdFailure needs exec.Runner | fs.Files | fs.Writes {
+	let gitDir = filepath.Join([]string{cache, "staging", "git", toolchain.EscapeModPath(mv.Path) + "@" + mv.Version})
+	getCmdRemoveTree(gitDir)
+	let files = getCmdFetchInto(gitDir, repo, commit) catch {
+	case getCmdFailure as f:
+		getCmdRemoveTree(gitDir)
+		return f
+	}
+	getCmdRemoveTree(gitDir)
+	files
+}
+
+// getCmdFetchInto is getCmdFetchTree's git work in gitDir.
+func getCmdFetchInto(gitDir string, repo getCmdRepo, commit string) Map[string, string] fails getCmdFailure needs exec.Runner {
+	try getCmdGit([]string{"init", "-q", "--bare", gitDir}, "")
+	try getCmdGit([]string{"-C", gitDir, "fetch", "-q", "--depth", "1", repo.URL, commit}, "")
+	let listing = try getCmdGit([]string{"-C", gitDir, "ls-tree", "-r", "-z", commit}, "")
+	let prefix = if repo.Subdir == "" { "" } else { repo.Subdir + "/" }
+	let mut blobs = []getCmdBlob{}
+	let mut nested = []string{}
+	for entry in strings.Split(listing, "\x00") {
+		let (meta, path) = strings.CutOrAll(entry, "\t")
+		let words = strings.Fields(meta)
+		if words.Len() != 3 || words[1] != "blob" || words[0] == "120000" || !strings.HasPrefix(path, prefix) {
+			continue
+		}
+		let rel = path[prefix.Len():path.Len()]
+		if rel == ".git" || strings.HasPrefix(rel, ".git/") || strings.Contains(rel, "/.git/") || strings.Contains(rel, "\n") {
+			continue
+		}
+		let base = filepath.Base(rel)
+		if (base == "ergo.mod" || base == "go.mod") && rel != base {
+			nested = nested.Append(filepath.Dir(rel) + "/")
+		}
+		blobs = blobs.Append(getCmdBlob{Rel: rel, ID: words[2]})
+	}
+	let mut ids = strings.NewBuilder()
+	let mut kept = []getCmdBlob{}
+	for b in blobs {
+		if getCmdUnder(b.Rel, nested) {
+			continue
+		}
+		kept = kept.Append(b)
+		strings.WriteString(&ids, b.ID+"\n")
+	}
+	let batch = try getCmdGit([]string{"-C", gitDir, "cat-file", "--batch"}, strings.String(ids))
+	let mut files = Map[string, string]{}
+	let mut at = 0
+	for b in kept {
+		let nl = strings.Index(batch[at:batch.Len()], "\n")
+		let head = if nl < 0 { "" } else { batch[at : at+nl] }
+		let words = strings.Fields(head)
+		if words.Len() != 3 || words[0] != b.ID || words[1] != "blob" {
+			return getCmdFailure{Code: 1, Message: "ergo get: git cat-file gave \(strconv.Quote(head)) for \(b.Rel)\(getCmdKept)"}
+		}
+		let size = strconv.Atoi(words[2]) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return getCmdFailure{Code: 1, Message: "ergo get: git cat-file gave a size \(strconv.Quote(words[2])) for \(b.Rel)\(getCmdKept)"}
+		}
+		let start = at + nl + 1
+		if start+size >= batch.Len()+1 || size < 0 {
+			return getCmdFailure{Code: 1, Message: "ergo get: git cat-file ended inside \(b.Rel)\(getCmdKept)"}
+		}
+		files = files.Put(b.Rel, batch[start:start+size])
+		at = start + size + 1
+	}
+	files
+}
+
+// getCmdStore places files read-only in the store folder of mv at sum,
+// through a staging folder renamed into place; a folder already there is
+// kept.
+func getCmdStore(cache string, mv toolchain.ModVer, sum string, files Map[string, string]) fails getCmdFailure needs fs.Files | fs.Writes {
+	let dir = toolchain.ModuleCacheDir(cache, mv, sum)
+	if getCmdIsDir(dir) {
+		return
+	}
+	let staging = filepath.Join([]string{cache, "staging", toolchain.CacheDirName(mv, sum)})
+	getCmdRemoveTree(staging)
+	let readOnly = fs.Mode{Owner: fs.ReadOnly, Group: fs.ReadOnly, Other: fs.ReadOnly}
+	for e in maps.Entries(files) {
+		let (rel, text) = e
+		let target = filepath.Join([]string{staging, rel})
+		fs.Writes.MkdirAll(filepath.Dir(target)) catch {
+		case fs.Denied | fs.Failed:
+			getCmdRemoveTree(staging)
+			return getCmdFailure{Code: 1, Message: "ergo get: cannot make the folder of \(target)\(getCmdKept)"}
+		}
+		fs.Writes.WriteFileMode(target, text, readOnly) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			getCmdRemoveTree(staging)
+			return getCmdFailure{Code: 1, Message: "ergo get: cannot write \(target)\(getCmdKept)"}
+		}
+	}
+	fs.Writes.MkdirAll(filepath.Dir(dir)) catch {
+	case fs.Denied | fs.Failed:
+		getCmdRemoveTree(staging)
+		return getCmdFailure{Code: 1, Message: "ergo get: cannot make the module store\(getCmdKept)"}
+	}
+	fs.Writes.Rename(staging, dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice:
+		getCmdRemoveTree(staging)
+		return getCmdFailure{Code: 1, Message: "ergo get: \(mv.Path)@\(mv.Version): cannot place the module in the store\(getCmdKept)"}
+	}
+}
+
+// getCmdUnder is whether rel lies below one of the folders (each ending
+// in "/").
+func getCmdUnder(rel string, folders []string) bool {
+	for f in folders {
+		if strings.HasPrefix(rel, f) {
+			return true
+		}
+	}
+	false
+}
+
+// getCmdIsDir is whether path names a folder that can be read.
+func getCmdIsDir(path string) bool needs fs.Files {
+	let _ = fs.Files.ReadDir(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}
+
+// getCmdRemoveTree removes path and everything below it, quietly.
+func getCmdRemoveTree(path string) needs fs.Files | fs.Writes {
+	let names = fs.Files.ReadDir(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		[]string{}
+	}
+	for n in names {
+		getCmdRemoveTree(filepath.Join([]string{path, n}))
+	}
+	fs.Writes.Remove(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+}
+
+// getCmdWriteAtomic writes text to path through a file beside it renamed
+// into place.
+func getCmdWriteAtomic(path string, text string) fails getCmdFailure needs fs.Writes {
+	let tmp = path + ".tmp"
+	fs.Writes.WriteFile(tmp, text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return getCmdFailure{Code: 1, Message: "ergo get: cannot write \(tmp)\(getCmdKept)"}
+	}
+	fs.Writes.Rename(tmp, path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice:
+		fs.Writes.Remove(tmp) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+		}
+		return getCmdFailure{Code: 1, Message: "ergo get: cannot rename \(tmp) to \(path)\(getCmdKept)"}
+	}
+}
+
+// getCmdParseLock reads ergo.lock's lines by module path.
+func getCmdParseLock(text string) Map[string, getCmdLine] fails getCmdFailure {
+	let mut out = Map[string, getCmdLine]{}
+	for raw in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let w = strings.Fields(line)
+		if w.Len() != 7 || w[3] != "mod" || w[5] != "git" || !strings.HasPrefix(w[2], "h1:") || !strings.HasPrefix(w[4], "h1:") || out.Get(w[0]) != option.None {
+			return getCmdFailure{Code: 1, Message: "ergo get: ergo.lock: \(strconv.Quote(line)) is not one PATH VERSION h1:SUM mod h1:SUM git COMMIT line per module"}
+		}
+		out = out.Put(w[0], getCmdLine{Path: w[0], Version: w[1], Sum: w[2], ModSum: w[4], Commit: w[6]})
+	}
+	out
+}
+
+// getCmdFormatLock is ergo.lock's text: the header, then one line per
+// module sorted by path.
+func getCmdFormatLock(lines Map[string, getCmdLine]) string {
+	let mut b = strings.NewBuilder()
+	strings.WriteString(&b, getCmdLockHeader)
+	for e in maps.Entries(lines) {
+		let (_, l) = e
+		strings.WriteString(&b, "\(l.Path) \(l.Version) \(l.Sum) mod \(l.ModSum) git \(l.Commit)\n")
+	}
+	strings.String(b)
+}
+
+// getCmdServed is the scripted git source of GetLocksWhatItFetched: per
+// module version its commit and files.
+type getCmdServed {
+	Path    string,
+	Version string,
+	Commit  string,
+	Files   Map[string, string],
+}
+
+// getCmdBlobID is a 40-hex id for the i-th blob of a served version.
+func getCmdBlobID(seed string, i int) string {
+	let h = "\(strings.Repeat("0", 40))\(seed.Len())\(i)"
+	h[h.Len()-40 : h.Len()]
+}
+
+// getCmdScript answers the git commands ergo get runs for served, with
+// the store at cache.
+func getCmdScript(cache string, served []getCmdServed) exec.Script {
+	let mut results = Map[string, exec.Result]{}
+	let ok = func(out string) exec.Result { exec.Result{Status: 0, Stdout: out, Stderr: ""} }
+	let mut refs = Map[string, string]{}
+	for s in served {
+		refs = refs.Put(s.Path, maps.GetOr(refs, s.Path, "")+s.Commit+"\trefs/tags/"+s.Version+"\n")
+	}
+	for path, listing in refs {
+		results = results.Put(exec.Key(exec.New("git", []string{"ls-remote", "--tags", "https://" + path})), ok(listing))
+	}
+	for s in served {
+		let gitDir = filepath.Join([]string{cache, "staging", "git", toolchain.EscapeModPath(s.Path) + "@" + s.Version})
+		results = results.Put(exec.Key(exec.New("git", []string{"init", "-q", "--bare", gitDir})), ok(""))
+		results = results.Put(exec.Key(exec.New("git", []string{"-C", gitDir, "fetch", "-q", "--depth", "1", "https://" + s.Path, s.Commit})), ok(""))
+		let mut tree = strings.NewBuilder()
+		let mut batch = strings.NewBuilder()
+		let mut i = 0
+		for e in maps.Entries(s.Files) {
+			let (rel, text) = e
+			let id = getCmdBlobID(s.Path+s.Version, i)
+			strings.WriteString(&tree, "100644 blob \(id)\t\(rel)\x00")
+			strings.WriteString(&batch, "\(id) blob \(text.Len())\n\(text)\n")
+			i = i + 1
+		}
+		results = results.Put(exec.Key(exec.New("git", []string{"-C", gitDir, "ls-tree", "-r", "-z", s.Commit})), ok(strings.String(tree)))
+		results = results.Put(exec.Key(exec.New("git", []string{"-C", gitDir, "cat-file", "--batch"})), ok(strings.String(batch)))
+	}
+	exec.Script{Results: results}
+}
+
+// getCmdZipSum is the h1: of the module zip of s's files, built with
+// archive and hashed by HashZipBytes, the reference a lock line's sum
+// must equal.
+func getCmdZipSum(s getCmdServed) string {
+	let mut arc = archive.New()
+	for e in maps.Entries(s.Files) {
+		let (rel, text) = e
+		archive.AddFile(&arc, s.Path+"@"+s.Version+"/"+rel, text.Bytes()) catch {
+		case _:
+			return ""
+		}
+	}
+	let zip = archive.Write(arc, archive.Zip{Level: 0}) catch {
+	case archive.TooLarge | archive.Unsupported:
+		return ""
+	}
+	toolchain.HashZipBytes(zip) catch {
+	case toolchain.ToolchainError:
+		""
+	}
+}
+
+// getCmdDispatch runs args through DispatchExec in /proj over mem and
+// script, and gives the exit code and all it printed.
+func getCmdDispatch(mem fstest.Memory, script exec.Script, args []string, cache string) (int, string) {
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: script,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+		io.Stdin:    io.NewInput(""),
+	} {
+		DispatchExec(args, "/proj/app", []string{"ERGO_CACHE=" + cache}, MemoryTooling("process:dispatch"))
+	}
+	(code, rec.Text())
+}
+
+// GetLocksWhatItFetched: ergo get, through DispatchExec, resolves a named
+// module and the module its ergo.mod requires by MVS against a scripted
+// git source whose versions the list draws; ergo.lock then holds exactly
+// the selected version of each module with the h1: of the bytes served
+// (HashZipBytes of their zip) and the tag's commit; a second get changes
+// nothing; and a byte flipped in what is served, fetched into an empty
+// store, is refused and leaves ergo.lock as it was.
+law GetLocksWhatItFetched(versions []uint8) {
+	let drawn = if versions.Len() == 0 { []uint8{uint8(0)} } else { versions }
+	let n = if drawn.Len() > 4 { 4 } else { drawn.Len() }
+	let mut served = []getCmdServed{}
+	for k in 0..n {
+		let needB = int(drawn[k]) % 3
+		served = served.Append(getCmdServed{Path: "example.com/a", Version: "v1.\(k).0", Commit: getCmdBlobID("a", k), Files: Map[string, string]{}.Put("ergo.mod", "module example.com/a\n\nrequire example.com/b v1.\(needB).0 // drawn\n").Put("lib/a.ergo", "func A() int { \(k) }\n")})
+	}
+	for k in 0..3 {
+		served = served.Append(getCmdServed{Path: "example.com/b", Version: "v1.\(k).0", Commit: getCmdBlobID("b", k), Files: Map[string, string]{}.Put("ergo.mod", "module example.com/b\n").Put("b.ergo", "func B() int { \(k)\(k) }\n").Put("nested/ergo.mod", "module example.com/b/nested\n")})
+	}
+	let asked = int(drawn[0]/uint8(3)) % 3
+	let wantB = if int(drawn[n-1])%3 > asked { int(drawn[n-1]) % 3 } else { asked }
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/proj/app") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/proj/ergo.mod", "module example.com/app\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let args = []string{"get", "example.com/a@v1.\(n - 1).0", "example.com/b@v1.\(asked).0"}
+	let (code1, out1) = getCmdDispatch(mem, getCmdScript("/cache", served), args, "/cache")
+	if code1 != 0 || !strings.Contains(out1, "required example.com/a v1.\(n - 1).0\nrequired example.com/b v1.\(wantB).0\n") {
+		return false
+	}
+	let lock1 = mem.ReadFile("/proj/ergo.lock") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let mut want = getCmdLockHeader
+	for s in served {
+		if (s.Path == "example.com/a" && s.Version == "v1.\(n - 1).0") || (s.Path == "example.com/b" && s.Version == "v1.\(wantB).0") {
+			let files = s.Files.Delete("nested/ergo.mod")
+			let mod = getCmdServed{..s, Files: Map[string, string]{}.Put("ergo.mod", maps.GetOr(s.Files, "ergo.mod", ""))}
+			want = want + "\(s.Path) \(s.Version) \(getCmdZipSum(getCmdServed{..s, Files: files})) mod \(getCmdZipSum(mod)) git \(s.Commit)\n"
+		}
+	}
+	if lock1 != want {
+		return false
+	}
+	let (code2, _) = getCmdDispatch(mem, getCmdScript("/cache", served), args, "/cache")
+	let lock2 = mem.ReadFile("/proj/ergo.lock") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	if code2 != 0 || lock2 != lock1 {
+		return false
+	}
+	let mut flipped = []getCmdServed{}
+	for s in served {
+		let b = maps.GetOr(s.Files, "b.ergo", "")
+		flipped = flipped.Append(if b == "" || s.Version != "v1.\(wantB).0" { s } else { getCmdServed{..s, Files: s.Files.Put("b.ergo", strings.ReplaceAll(b, "B()", "C()"))} })
+	}
+	let (code3, out3) = getCmdDispatch(mem, getCmdScript("/fresh", flipped), args, "/fresh")
+	let lock3 = mem.ReadFile("/proj/ergo.lock") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	code3 == 1 && strings.Contains(out3, "example.com/b@v1.\(wantB).0: the fetched module hashes to") && strings.Contains(out3, "the copy is refused; ergo.lock is as it was") && lock3 == lock1
+}

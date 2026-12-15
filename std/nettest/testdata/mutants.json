@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std nettest, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "nettest-pipe-listen-port-zero-reuses-port",
+      "origin": "wf10 STD-NETTEST-PIPE-HAS-ERGO-ROWS r1",
+      "file": "std/nettest/native.ergo",
+      "decl": "pipeListen",
+      "from": "\t\tlet mut p = s.Ports + 1",
+      "to": "\t\tlet mut p = 1",
+      "rule": "A port 0 listener takes the next port from the monotonic counter, skipping occupied ports and not reusing a freed one, as Go's PipeNet.Listen does.",
+      "killers": [
+        "std/nettest:law:PipeNetBodyAgreesWithGo"
+      ]
+    }
+  ]
+}

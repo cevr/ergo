@@ -640,13 +640,16 @@ func finish(m mut Machine, fb fiber) {
 
 // waits is whether the extern name can wait on a scheduled fiber.
 func waits(name string) bool {
-	name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_queue_push" || name == "ergo_queue_pop"
+	name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_queue_push" || name == "ergo_queue_pop" || name == "ergo_script_call" || name == "ergo_script_wait_call"
 }
 
 // waitOn is whether the extern name on args waits: rParked (Fail the
 // waiting Push's ticket, else -1) when it does, rNone when it runs now,
 // or the value a waiting Push ends with (ticket its ticket).
 func waitOn(m mut Machine, name string, args []V, ticket int) Result fails Defect {
+	if name == "ergo_script_call" || name == "ergo_script_wait_call" {
+		return try scriptWaitOn(m, name, args, ticket)
+	}
 	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
 	let c = try refCell(*m, args[0], name)
 	if name == "ergo_task_join" {

@@ -30,7 +30,7 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	let (_, bytes) = frameOf(c.P.Types, f)
 	let (code, skip) = maskFolds(c.P, f)
 	c.homes = homesOf(c.P, f, code, skip, c.regs.homes, c.rcMode, retNeedsCall(*c))
-	let saved = savedUse(c.homes)
+	let saved = savedUse(c.homes, c.regs.homes.saved)
 	let saveBytes = savedFrame(saved)
 	c.shape = objfmt.FrameShape{Bytes: uint32(bytes + saveBytes), Calls: true}
 	let mut ls = []uint32{}

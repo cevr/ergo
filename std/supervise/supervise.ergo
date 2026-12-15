@@ -797,6 +797,8 @@ law StopWhileSpawningEnds() {
 // maskGate is the provider SuperviseInAMaskAfterAStopEnds acquires: a with
 // builds a provider that has a Close masked, in a region that does not
 // shield the tasks it starts (runtime.md, I2 item 4).
+//
+// law-exempt: a provider a law acquires so that a with has a Close to mask; it has no rule of its own, and SuperviseInAMaskAfterAStopEnds states what holds in the region it opens.
 type maskGate { Name() string }
 
 type maskHeld {} implements maskGate, Closer

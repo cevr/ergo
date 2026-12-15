@@ -16,6 +16,22 @@
       "killers": [
         "examples:router"
       ]
+    },
+    {
+      "name": "router-table-routed-appends-duplicate-topic",
+      "origin": "SWARM-STDX 2026-12-14",
+      "file": "examples/router/route/table.ergo",
+      "from": "\t\t\troutes = routes.Append(Route{Topic: topic, Dest: dest})\n",
+      "to": "\t\t\troutes = routes.Append(r)\n\t\t\troutes = routes.Append(Route{Topic: topic, Dest: dest})\n",
+      "rule": "Routed replaces an existing topic's route in place: UnroutedUnknownTopicPreservesTable (examples/router/route) keeps Routes.Len() unchanged, gives the topic its new destination, and keeps every topic routed once. The mutant keeps the old route and appends the new one, so the topic appears twice.",
+      "anchor": {
+        "tests": [
+          "examples:router"
+        ]
+      },
+      "killers": [
+        "examples/router/route:law:UnroutedUnknownTopicPreservesTable"
+      ]
     }
   ]
 }

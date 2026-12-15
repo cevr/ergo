@@ -6,7 +6,7 @@
       "origin": "wf10 GEN-SIDECAR",
       "file": "internal/genmark/genmark.go",
       "from": "\treturn err == nil && Digest(files) == m.Digest",
-      "to": "\treturn err == nil",
+      "to": "\treturn err == nil && (Digest(files) == m.Digest || true)",
       "rule": "A marker holds only while its digest is its folder's: a marker copied into a hand-written folder, or a hand edit of a generated file, hides nothing.",
       "killers": [
         "internal/genmark:TestMarkerHoldsOnlyItsFolder"

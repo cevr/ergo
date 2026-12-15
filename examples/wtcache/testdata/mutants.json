@@ -1,0 +1,17 @@
+{
+  "about": "wtcache's settings cache mutants: each is killed by the settings package's laws. The cache's operations write through to a Backing and read a cold key into the cache once.",
+  "mutants": [
+    {
+      "name": "wtcache-settings-load-skips-populating-cache",
+      "origin": "wf10 EXAMPLES-WTCACHE-SETTINGS-WRITE-THROUGH-AND-COLD-LOAD-LAW",
+      "file": "examples/wtcache/settings/settings.ergo",
+      "decl": "Load",
+      "from": "\t\tc.values.Update() func(values Map[string, string]) Map[string, string] { values.Put(key, value) }\n",
+      "to": "",
+      "rule": "Load decodes a Backing line and keeps the decoded value in the cache under its key, so a second Load reads the cache and not the Backing again.",
+      "killers": [
+        "examples/wtcache/settings:law:SetWritesThroughAndLoadCachesBackingValue"
+      ]
+    }
+  ]
+}

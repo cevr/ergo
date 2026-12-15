@@ -65,7 +65,7 @@ func onlyFences(fs []json.Fix) bool {
 	for f in fs {
 		match f {
 		case json.Surrounded, json.Fenced:
-		case _:
+		case json.TrailingComma, json.UnquotedKey, json.SingleQuoted, json.Comment, json.Closed, json.Chose:
 			return false
 		}
 	}
@@ -99,4 +99,36 @@ func FixName(f json.Fix) string {
 	case json.Chose as c:
 		"value \(c.Index + 1) of \(c.Of)"
 	}
+}
+
+// ProseFixesAcceptOnlySurroundedAndFenced: onlyFences admits a Surrounded
+// or Fenced fix and no other repair: each of the six other fixes beside a
+// Surrounded fails it, and FixName names all eight fixes non-empty and
+// pairwise distinct.
+law ProseFixesAcceptOnlySurroundedAndFenced(key string, depth uint8, idx uint8) {
+	let all = []json.Fix{
+		json.Surrounded{Start: 0, End: 0},
+		json.Fenced{Start: 0, End: 0},
+		json.TrailingComma{Start: 0, End: 0},
+		json.UnquotedKey{Start: 0, End: 0, Key: key},
+		json.SingleQuoted{Start: 0, End: 0},
+		json.Comment{Start: 0, End: 0},
+		json.Closed{Start: 0, End: 0, Depth: int(depth%5) + 1, String: false},
+		json.Chose{Start: 0, End: 0, Index: int(idx % 3), Of: int(idx%3) + 2},
+	}
+	let mut ok = onlyFences([]json.Fix{all[0], all[1]})
+	for i, f in all {
+		if i >= 2 && onlyFences([]json.Fix{all[0], f}) {
+			ok = false
+		}
+		if FixName(f).Len() == 0 {
+			ok = false
+		}
+		for j, g in all {
+			if j > i && FixName(f) == FixName(g) {
+				ok = false
+			}
+		}
+	}
+	ok
 }

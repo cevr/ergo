@@ -261,6 +261,10 @@ github.com/cevr/ergo/runtime/v1/exec.ExecWaitDetached	exec.DetachedBodiesAgreeWi
 github.com/cevr/ergo/runtime/v1/exec.ExecReplace	exec.ReplaceBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecConfine	exec.ConfineBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecConfineSink	exec.ConfineBodiesAgreeWithGo
+github.com/cevr/ergo/runtime/v1/exec.MemSessions	exec.MemNativeSessionsAgreeWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecNewMemSessions	exec.MemNativeSessionsAgreeWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecMemPollDetached	exec.MemNativeSessionsAgreeWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecMemWaitDetached	exec.MemNativeSessionsAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.Running.Pid	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_pid
 github.com/cevr/ergo/runtime/v1/exec.Running.Wait	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_wait
 github.com/cevr/ergo/runtime/v1/exec.Running.Stop	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_stop
@@ -464,6 +468,12 @@ github.com/cevr/ergo/runtime/v1/net.NetListenUnix	net.UnixBodiesCarryBytesAndDes
 github.com/cevr/ergo/runtime/v1/net.NetDialUnix	net.UnixBodiesCarryBytesAndDescriptorsAsGo
 github.com/cevr/ergo/runtime/v1/net.NetHostSendFDs	net.UnixBodiesCarryBytesAndDescriptorsAsGo	ergo_net_send_fds
 github.com/cevr/ergo/runtime/v1/net.NetHostRecvFDs	net.UnixBodiesCarryBytesAndDescriptorsAsGo	ergo_net_recv_fds
+github.com/cevr/ergo/runtime/v1/net.FD	net.FDIntoKeepsTheSocketAsGo
+github.com/cevr/ergo/runtime/v1/net.NetAdoptFD	net.FDIntoKeepsTheSocketAsGo
+github.com/cevr/ergo/runtime/v1/net.NetOpenFileFD	net.FDIntoKeepsTheSocketAsGo
+github.com/cevr/ergo/runtime/v1/net.NetHostDup	net.FDIntoKeepsTheSocketAsGo	ergo_net_dup
+github.com/cevr/ergo/runtime/v1/net.NetHostKind	net.FDIntoKeepsTheSocketAsGo	ergo_net_kind
+github.com/cevr/ergo/runtime/v1/net.NetHostOpenFile	net.FDIntoKeepsTheSocketAsGo	ergo_net_open_file
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http.DecodePathAgreesWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPListen	http.ListenAgreesWithGo
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	signal.SignalNumberAgreesWithGo	ergo_signal_number

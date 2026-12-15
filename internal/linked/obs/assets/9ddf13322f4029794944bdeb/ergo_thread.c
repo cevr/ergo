@@ -383,6 +383,20 @@ void *ergo_os_map(size_t len, bool noreserve) {
     return ergo_sys_mmap(len);
 }
 
+/* A Darwin stack does not grow (ergo_task_fiber.c sets no commit), so
+   nothing reserves or protects here. */
+void *ergo_os_reserve(size_t len) {
+    (void)len;
+    return NULL;
+}
+
+int64_t ergo_os_protect(void *p, size_t len, bool rw) {
+    (void)p;
+    (void)len;
+    (void)rw;
+    return -38;
+}
+
 void ergo_os_unmap(void *p, size_t len) {
     (void)ergo_sys_munmap(p, len);
 }
@@ -426,6 +440,14 @@ static void *map_result(int64_t r) {
 void *ergo_os_map(size_t len, bool noreserve) {
     int64_t flags = MAP_PRIVATE_ANON | (noreserve ? MAP_NORESERVE : 0);
     return map_result(ergo_sys_call6(ERGO_NR_MMAP, 0, (int64_t)len, PROT_RW, flags, -1, 0));
+}
+
+void *ergo_os_reserve(size_t len) {
+    return map_result(ergo_sys_call6(ERGO_NR_MMAP, 0, (int64_t)len, 0, MAP_PRIVATE_ANON | MAP_NORESERVE, -1, 0));
+}
+
+int64_t ergo_os_protect(void *p, size_t len, bool rw) {
+    return ergo_sys_call6(ERGO_NR_MPROTECT, (int64_t)(uintptr_t)p, (int64_t)len, rw ? PROT_RW : 0, 0, 0, 0);
 }
 
 void ergo_os_unmap(void *p, size_t len) {
@@ -626,6 +648,19 @@ void *ergo_os_map(size_t len, bool noreserve) {
 #endif
     void *m = mmap(NULL, len, PROT_READ | PROT_WRITE, flags, -1, 0);
     return m == MAP_FAILED ? NULL : m;
+}
+
+void *ergo_os_reserve(size_t len) {
+    int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+#if defined(MAP_NORESERVE)
+    flags |= MAP_NORESERVE;
+#endif
+    void *m = mmap(NULL, len, PROT_NONE, flags, -1, 0);
+    return m == MAP_FAILED ? NULL : m;
+}
+
+int64_t ergo_os_protect(void *p, size_t len, bool rw) {
+    return mprotect(p, len, rw ? PROT_READ | PROT_WRITE : PROT_NONE) == 0 ? 0 : -12;
 }
 
 void ergo_os_unmap(void *p, size_t len) {

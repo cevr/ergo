@@ -830,12 +830,39 @@ func (b *irBuilder) ownBodyChecks(body *syntax.BlockStmt, o *irOwn) {
 
 func (b *irBuilder) hasPatternOwners(s *syntax.TypeSwitchStmt) bool {
 	for _, cl := range s.Clauses {
-		po := b.l.info.PatternOwners[cl]
-		if len(po.Sources) > 0 || len(po.Bindings) > 0 {
+		sources, bindings := b.patternRegistered(b.l.info.PatternOwners[cl])
+		if len(sources) > 0 || len(bindings) > 0 {
 			return true
 		}
 	}
 	return false
+}
+
+// patternRegistered is the part of plan that has a release registered:
+// the sources the checker owns (Info.OwnedVars, Info.OwnedTemps) and the
+// bindings it registers. The checker records the transfer of every part
+// that may hold a resource in the body, an own type parameter's value
+// among them (mayHoldResource), and registers a release only for a type
+// that holds a concrete one (ownership.go owned): a subject or a binding
+// whose only resource is a value of an own T has no entry to hand off
+// and moves as the plain place it is. Its instance's value is the
+// caller's: the body returns it or hands it on, and dropping it is S108
+// Gap 42 (ownership.go releases). The emitter's patternOwners skips it
+// alike (release.go: no owner, no Hand). A registered source with no
+// handle is still refused.
+func (b *irBuilder) patternRegistered(plan check.PatternOwners) (sources []check.Release, bindings []*check.Var) {
+	info := b.l.info
+	for _, s := range plan.Sources {
+		if s.Var != nil && info.OwnedVars[s.Var] != nil || s.Var == nil && info.OwnedTemps[s.Temp] != nil {
+			sources = append(sources, s)
+		}
+	}
+	for _, v := range plan.Bindings {
+		if info.OwnedVars[v] != nil {
+			bindings = append(bindings, v)
+		}
+	}
+	return sources, bindings
 }
 
 // bindPatternOwners is the checked transfer, after the selected case
@@ -844,8 +871,8 @@ func (b *irBuilder) hasPatternOwners(s *syntax.TypeSwitchStmt) bool {
 // (its handle) or a temporary the statement registered (its owner's
 // handle, tbit), as the emitter's patternOwners keys it.
 func (b *irBuilder) bindPatternOwners(cl *syntax.CaseClause, p irPos) []*irStmt {
-	plan := b.l.info.PatternOwners[cl]
-	if len(plan.Sources) == 0 && len(plan.Bindings) == 0 {
+	sources, bindings := b.patternRegistered(b.l.info.PatternOwners[cl])
+	if len(sources) == 0 && len(bindings) == 0 {
 		return nil
 	}
 	o := b.own
@@ -853,7 +880,7 @@ func (b *irBuilder) bindPatternOwners(cl *syntax.CaseClause, p irPos) []*irStmt 
 		irNo("owned local")
 	}
 	var out []*irStmt
-	for _, s := range plan.Sources {
+	for _, s := range sources {
 		var h int
 		found := false
 		switch {
@@ -868,7 +895,7 @@ func (b *irBuilder) bindPatternOwners(cl *syntax.CaseClause, p irPos) []*irStmt 
 		out = append(out, &irStmt{K: "expr", Pos: p, X: b.ownCall("Hand", "struct{}", p,
 			&irExpr{K: "local", Pos: p, I: h}, &irExpr{K: "zero", Pos: p, T: "struct{}"})})
 	}
-	for _, v := range plan.Bindings {
+	for _, v := range bindings {
 		i, found := b.locals[v]
 		if !found {
 			irNo("owned local")

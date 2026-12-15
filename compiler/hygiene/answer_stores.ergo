@@ -1,0 +1,190 @@
+// One file per rule (see prose.ergo): this file is the answer-stores
+// rule, the Ergo twin of internal/residue's AnswerStoresHaveARow and
+// answerStoreRowsProblems (answer_stores.go:14-63): every non-test
+// .ergo or .go source outside internal/linked/, internal/residue/ and
+// compiler/hygiene/ that opens a kept-answer store or reads a kept
+// result is named as `path` in testdata/answer-stores.txt, and a scan
+// matching no file is a finding, so a broken pattern is never silent.
+
+import rand
+import slices
+import strings
+
+// AnswerStoreFindings reports each file in files (path, source pairs)
+// that opens a kept-answer store (lawcache.Open, lawcache.Memory,
+// WarmLookup) or reads a kept result (Cache.Result, cache.Result) and
+// is named by no row of tableText: the exact finding Go's
+// answerStoreRowsProblems prints, in file order. Paths that are not
+// .ergo or .go, end in _test.ergo or _test.go, contain /testdata/, or
+// start with internal/linked/, internal/residue/ or compiler/hygiene/
+// are skipped. When no file matches a store call, the one finding says
+// the guard's pattern no longer matches the code.
+func AnswerStoreFindings(files [](string, string), tableText string) []string {
+	let mut stores = []string{}
+	for i in 0..files.Len() {
+		let (path, src) = files[i]
+		if answerStorePathSkipped(path) {
+			continue
+		}
+		if answerStoreHasCall(src) {
+			stores = stores.Append(path)
+		}
+	}
+	if stores.Len() == 0 {
+		return []string{"no store call found: the guard's pattern no longer matches the code"}
+	}
+	let mut problems = []string{}
+	for name in stores {
+		if !strings.Contains(tableText, "`"+name+"`") {
+			problems = problems.Append("\(name) opens a store of kept answers or reads a kept result, and internal/residue/testdata/answer-stores.txt names no row for it: add its store, key and what --fresh does")
+		}
+	}
+	problems
+}
+
+// answerStorePathSkipped reports whether path is outside the scan: it
+// must be an .ergo or .go source, not a test, and not under testdata/
+// or the guard's own trees.
+func answerStorePathSkipped(path string) bool {
+	if !strings.HasSuffix(path, ".ergo") && !strings.HasSuffix(path, ".go") {
+		return true
+	}
+	if strings.HasSuffix(path, "_test.ergo") || strings.HasSuffix(path, "_test.go") {
+		return true
+	}
+	if strings.Contains(path, "/testdata/") {
+		return true
+	}
+	if strings.HasPrefix(path, "internal/linked/") || strings.HasPrefix(path, "internal/residue/") || strings.HasPrefix(path, "compiler/hygiene/") {
+		return true
+	}
+	false
+}
+
+// answerStoreHasCall reports whether src calls a store-opening or
+// kept-result reader: Go's answerStoreCall pattern without its
+// prefilter, since every prefilter needle is a substring of a match.
+func answerStoreHasCall(src string) bool {
+	strings.Contains(src, "lawcache.Open(") || strings.Contains(src, "lawcache.Memory(") || strings.Contains(src, "WarmLookup(") || strings.Contains(src, "Cache.Result(") || strings.Contains(src, "cache.Result(")
+}
+
+// AnswerStoresHaveARowLaw: the findings are exactly one per matching
+// scan file whose path is not a backticked row of tableText (in file
+// order), or the zero-match guard finding when no scan file calls a
+// store; skipped paths and sources without a call never count. The
+// fixed rows cover every call spelling, every skipped path kind, a
+// prefix-only row and the zero guard, and the seeded rows draw up to
+// seven files of every path kind with or without a call against a
+// random subset of their names in the table.
+law AnswerStoresHaveARowLaw(seed uint64) {
+	let zero = "no store call found: the guard's pattern no longer matches the code"
+	let findingSuffix = " opens a store of kept answers or reads a kept result, and internal/residue/testdata/answer-stores.txt names no row for it: add its store, key and what --fresh does"
+	let calls = []string{"lawcache.Open(", "lawcache.Memory(", "WarmLookup(", "Cache.Result(", "cache.Result("}
+	let named = [](string, string){
+		("cmd/ergo/test.go", "x := lawcache.Open(path)\n"),
+		("cmd/ergo/memory.go", "x := lawcache.Memory(path)\n"),
+		("cmd/ergo/warm.go", "x := WarmLookup(key)\n"),
+		("cmd/ergo/result.go", "x := Cache.Result(k)\n"),
+		("compiler/x/result.ergo", "let r = cache.Result(k)\n"),
+	}
+	let table = "law verdicts\t`cmd/ergo/test.go`\tthe run's label\tnone\n" +
+		"in-memory verdicts\t`cmd/ergo/memory.go`\tthe run's label\tnone\n" +
+		"warm answers\t`cmd/ergo/warm.go`\tthe warm key\tno lookup\n" +
+		"result cache\t`cmd/ergo/result.go`\tthe result key\tnone\n" +
+		"lower cache\t`compiler/x/result.ergo`\tthe result key\tnone\n"
+	let cleanOK = AnswerStoreFindings(named, table) == []string{}
+	let unlistedOK = AnswerStoreFindings([](string, string){
+		("cmd/ergo/test.go", "x := lawcache.Open(path)\n"),
+		("cmd/ergo/new.go", "x := lawcache.Memory(path)\n"),
+	}, table) == []string{"cmd/ergo/new.go" + findingSuffix}
+	let prefixOK = AnswerStoreFindings([](string, string){
+		("cmd/ergo/test.go", "x := lawcache.Open(path)\n"),
+	}, "verdicts\t`cmd/ergo/test`\tnone\n") == []string{"cmd/ergo/test.go" + findingSuffix}
+	let excluded = [](string, string){
+		("cmd/ergo/a_test.go", "x := lawcache.Open(path)\n"),
+		("compiler/a_test.ergo", "x := lawcache.Open(path)\n"),
+		("pkg/testdata/a.go", "x := lawcache.Open(path)\n"),
+		("pkg/testdata/a.ergo", "x := lawcache.Open(path)\n"),
+		("internal/linked/a.go", "x := lawcache.Open(path)\n"),
+		("internal/residue/a.go", "x := lawcache.Open(path)\n"),
+		("compiler/hygiene/a.ergo", "x := lawcache.Open(path)\n"),
+		("README.md", "x := lawcache.Open(path)\n"),
+		("cmd/ergo/a.go.bak", "x := lawcache.Open(path)\n"),
+	}
+	let excludedOK = AnswerStoreFindings(excluded, "") == []string{zero}
+	let emptyOK = AnswerStoreFindings([](string, string){}, table) == []string{zero}
+	let noCallOK = AnswerStoreFindings([](string, string){
+		("cmd/ergo/test.go", "x := lawcache.Open\nWarmLookup (key)\ncache.Result\n"),
+	}, table) == []string{zero}
+	let mut spellOK = true
+	for i in 0..calls.Len() {
+		let name = "cmd/ergo/c\(i).go"
+		if AnswerStoreFindings([](string, string){(name, calls[i] + "k)\n")}, "") != []string{name + findingSuffix} {
+			spellOK = false
+		}
+	}
+	let fixedOK = cleanOK && unlistedOK && prefixOK && excludedOK && emptyOK && noCallOK && spellOK
+	let mut m = rand.SplitMix(seed)
+	let nFiles = m.IntN(8)
+	let mut files = [](string, string){}
+	let mut stores = []string{}
+	for i in 0..nFiles {
+		let kind = m.IntN(9)
+		let mut path = "pkg/file\(i).go"
+		let mut skip = false
+		if kind == 1 {
+			path = "pkg/file\(i).ergo"
+		} else if kind == 2 {
+			path = "pkg/file\(i)_test.go"
+			skip = true
+		} else if kind == 3 {
+			path = "pkg/file\(i)_test.ergo"
+			skip = true
+		} else if kind == 4 {
+			path = "pkg/testdata/file\(i).go"
+			skip = true
+		} else if kind == 5 {
+			path = "internal/linked/file\(i).go"
+			skip = true
+		} else if kind == 6 {
+			path = "internal/residue/file\(i).go"
+			skip = true
+		} else if kind == 7 {
+			path = "compiler/hygiene/file\(i).ergo"
+			skip = true
+		} else if kind == 8 {
+			path = "pkg/file\(i).md"
+			skip = true
+		}
+		let hasCall = m.IntN(2) == 0
+		let mut src = "nothing here\n"
+		if hasCall {
+			src = calls[m.IntN(calls.Len())] + "k)\n"
+		}
+		files = files.Append((path, src))
+		if !skip && hasCall {
+			stores = stores.Append(path)
+		}
+	}
+	let mut tableText = ""
+	for name in stores {
+		if m.IntN(2) == 0 {
+			tableText = tableText + "row\t`" + name + "`\tnone\n"
+		}
+	}
+	if m.IntN(3) == 0 {
+		tableText = tableText + "ghost\t`pkg/ghost.go`\tnone\n"
+	}
+	let mut want = []string{}
+	if stores.Len() == 0 {
+		want = want.Append(zero)
+	} else {
+		for name in stores {
+			if !strings.Contains(tableText, "`"+name+"`") {
+				want = want.Append(name + findingSuffix)
+			}
+		}
+	}
+	let seededOK = slices.Equal(AnswerStoreFindings(files, tableText), want)
+	fixedOK && seededOK
+}

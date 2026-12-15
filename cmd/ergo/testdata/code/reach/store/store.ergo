@@ -16,3 +16,17 @@ type Store {
 
 // Fetch is the value at key.
 func Fetch(key string) string fails Missing | Closed needs Store { try Store.Get(key) }
+
+// Small is a value in a range: its derived ParseSmall fails Unsatisfied in
+// this package, which imports no std package.
+type Small int where 0 <= it && it <= 9
+
+// Check is n in Small's range, or 0 when ParseSmall fails Unsatisfied:
+// the catch discharges the refinement failure at the call.
+func Check(n int) int {
+	let x = ParseSmall(n) catch {
+	case Unsatisfied:
+		Small(0)
+	}
+	int(x)
+}

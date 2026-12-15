@@ -1,0 +1,90 @@
+import sync
+
+// ClientIdAlloc implements IdAlloc with client ids handed out from 1 upward
+// and retired ids recycled only after wl_display.delete_id.
+type ClientIdAlloc {
+	state sync.Ref[clientIdState],
+} implements IdAlloc
+
+// clientIdState is the allocator's next fresh id, retired ids awaiting
+// delete_id, and ids freed by delete_id.
+type clientIdState {
+	next    uint32,
+	retired []uint32,
+	free    []uint32,
+}
+
+// maxClientId is the largest client object id; compositor ids start above it.
+let maxClientId = uint32(0xFEFFFFFF)
+
+// NewClientIdAlloc returns a fresh allocator.
+func NewClientIdAlloc() ClientIdAlloc {
+	ClientIdAlloc{state: sync.NewRef(clientIdState{next: uint32(1), retired: []uint32{}, free: []uint32{}})}
+}
+
+// Alloc implements IdAlloc.Alloc.
+func Alloc(a ClientIdAlloc) uint32 fails Exhausted {
+	let id = sync.Modify(a.state, func(s clientIdState) (uint32, clientIdState) {
+		if s.free.Len() > 0 {
+			let last = s.free.Len() - 1
+			let freed = s.free[last]
+			(freed, clientIdState{next: s.next, retired: s.retired, free: s.free[0:last]})
+		} else if s.next > maxClientId {
+			(uint32(0), s)
+		} else {
+			let fresh = s.next
+			(fresh, clientIdState{next: s.next + uint32(1), retired: s.retired, free: s.free})
+		}
+	})
+	if id == uint32(0) {
+		return Exhausted
+	}
+	id
+}
+
+// Retire implements IdAlloc.Retire.
+func Retire(a ClientIdAlloc, id uint32) {
+	a.state.Update(func(s clientIdState) clientIdState {
+		if id < uint32(1) || id >= s.next || containsId(s.retired, id) || containsId(s.free, id) {
+			s
+		} else {
+			clientIdState{next: s.next, retired: s.retired.Append(id), free: s.free}
+		}
+	})
+}
+
+// DeleteId implements IdAlloc.DeleteId.
+func DeleteId(a ClientIdAlloc, id uint32) {
+	a.state.Update(func(s clientIdState) clientIdState {
+		let (rest, found) = removeId(s.retired, id)
+		if !found {
+			s
+		} else {
+			clientIdState{next: s.next, retired: rest, free: s.free.Append(id)}
+		}
+	})
+}
+
+// containsId reports whether id is in xs.
+func containsId(xs []uint32, id uint32) bool {
+	for x in xs {
+		if x == id {
+			return true
+		}
+	}
+	false
+}
+
+// removeId is xs without id and whether id was found.
+func removeId(xs []uint32, id uint32) ([]uint32, bool) {
+	let mut out = []uint32{}
+	let mut found = false
+	for x in xs {
+		if x == id {
+			found = true
+		} else {
+			out = out.Append(x)
+		}
+	}
+	(out, found)
+}

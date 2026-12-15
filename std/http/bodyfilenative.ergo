@@ -1,0 +1,431 @@
+// The native body of http's IntoFile (runtime/v1/http.HTTPIntoFile) and
+// of its BodyFile, over fs.HostRoot, held equal to Go's IntoFile by
+// IntoFileAgreesWithGo.
+
+import fs
+import os
+import strconv
+import strings
+import sync
+
+// bodyFileState is the mutable state of one bodyFileBody: the sibling
+// temporary file once opened, and the first failure of Put, kept so
+// IntoFile reports it even when fetch swallowed the SinkFailed.
+type bodyFileState {
+	rootDir   string,
+	dir       string,
+	base      string,
+	tmp       string,
+	tmpAbs    string,
+	targetAbs string,
+	opened    bool,
+	failed    bool,
+	kind      int,
+	reason    string,
+}
+
+// bodyFileBody is the new file of one intoFileBody: it opens its sibling
+// temporary file on the first Put (or at the end, for an empty body) and
+// writes parts to it. The held context keeps the fs.Writes provider for
+// Put, whose signature has no capability row.
+type bodyFileBody {
+	state sync.Ref[bodyFileState],
+	held  Context[fs.Writes],
+	probe func(string) (int, string),
+}
+
+// bodyFileTempSeq numbers temporary files so two bodies do not choose the
+// same name.
+let bodyFileTempSeq = sync.NewRef[int](0)
+
+// bodyFileNextSeq is the next temporary file number.
+func bodyFileNextSeq() int {
+	sync.Modify(bodyFileTempSeq, func(n int) (int, int) { (n, n + 1) })
+}
+
+// bodyFileSplit is path.Split: the directory with its trailing slash and
+// the base.
+func bodyFileSplit(path string) (string, string) {
+	let i = strings.LastIndex(path, "/")
+	if i < 0 {
+		return ("", path)
+	}
+	(path[0 : i+1], path[i+1 : path.Len()])
+}
+
+// bodyFileJoin joins dir and rel below a root directory.
+func bodyFileJoin(dir string, rel string) string {
+	if dir == "" {
+		return rel
+	}
+	if strings.HasSuffix(dir, "/") {
+		return dir + rel
+	}
+	dir + "/" + rel
+}
+
+// bodyFileReason is the host's text for failure kind.
+func bodyFileReason(kind int, reason string) string {
+	if kind == 1 {
+		return "no such file or directory"
+	}
+	if kind == 2 {
+		return "permission denied"
+	}
+	if kind == 4 {
+		return "path escapes from parent"
+	}
+	reason
+}
+
+// bodyFileFail is the fs failure kind says, at path.
+func bodyFileFail(kind int, path string, reason string) Response fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	if kind == 1 {
+		return fs.NotFound{Path: path}
+	}
+	if kind == 2 {
+		return fs.Denied{Path: path}
+	}
+	if kind == 4 {
+		return fs.Escapes{Path: path}
+	}
+	return fs.Failed{Path: path, Reason: reason}
+}
+
+// bodyFileSetFailed records a failure of kind and reason in body's state.
+func bodyFileSetFailed(body bodyFileBody, kind int, reason string) {
+	body.state.Update(func(st bodyFileState) bodyFileState {
+		bodyFileState{..st, failed: true, kind: kind, reason: reason}
+	})
+}
+
+// bodyFileRemove removes path below root, ignoring a failure.
+func bodyFileRemove(root fs.HostRoot, path string) {
+	root.Remove(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.Escapes:
+	}
+}
+
+// bodyFileAbort removes the temporary file a failed or stopped fetch
+// left, so no part of the body stays.
+func bodyFileAbort(root fs.HostRoot, body bodyFileBody) {
+	let st = body.state.Get()
+	if st.opened && st.tmp != "" {
+		bodyFileRemove(root, st.tmp)
+	}
+}
+
+// Put appends part to body's new file, making the sibling temporary file
+// on the first Put. A failure to make or write it is SinkFailed and is
+// kept for intoFileBody to return.
+func Put(body bodyFileBody, part string) fails SinkFailed {
+	let st = body.state.Get()
+	if st.failed {
+		return SinkFailed{Reason: bodyFileReason(st.kind, st.reason)}
+	}
+	if !st.opened {
+		let mut chosen = ""
+		let mut chosenAbs = ""
+		let mut tries = 0
+		for tries < 16 && chosen == "" {
+			let seq = bodyFileNextSeq()
+			let candidate = st.dir + "." + st.base + ".part-" + strconv.Itoa(seq)
+			let (pk, pr) = body.probe(candidate)
+			if pk == 0 {
+				chosen = candidate
+				chosenAbs = bodyFileJoin(st.rootDir, candidate)
+			} else if pk == 2 {
+				bodyFileSetFailed(body, 2, "")
+				return SinkFailed{Reason: "permission denied"}
+			} else if pk == 3 {
+				bodyFileSetFailed(body, 3, pr)
+				return SinkFailed{Reason: pr}
+			} else if pk == 4 {
+				bodyFileSetFailed(body, 4, "")
+				return SinkFailed{Reason: "path escapes from parent"}
+			}
+			tries = tries + 1
+		}
+		if chosen == "" {
+			bodyFileSetFailed(body, 3, "file exists")
+			return SinkFailed{Reason: "file exists"}
+		}
+		with body.held {
+			fs.Writes.WriteFile(chosenAbs, part) catch {
+			case fs.NotFound:
+				bodyFileSetFailed(body, 1, "")
+				return SinkFailed{Reason: "no such file or directory"}
+			case fs.Denied:
+				bodyFileSetFailed(body, 2, "")
+				return SinkFailed{Reason: "permission denied"}
+			case fs.Failed as e:
+				bodyFileSetFailed(body, 3, e.Reason)
+				return SinkFailed{Reason: e.Reason}
+			}
+		}
+		body.state.Update(func(cur bodyFileState) bodyFileState {
+			bodyFileState{..cur, opened: true, tmp: chosen, tmpAbs: chosenAbs}
+		})
+		return
+	}
+	with body.held {
+		fs.Writes.AppendFile(st.tmpAbs, part) catch {
+		case fs.NotFound:
+			bodyFileSetFailed(body, 1, "")
+			return SinkFailed{Reason: "no such file or directory"}
+		case fs.Denied:
+			bodyFileSetFailed(body, 2, "")
+			return SinkFailed{Reason: "permission denied"}
+		case fs.Failed as e:
+			bodyFileSetFailed(body, 3, e.Reason)
+			return SinkFailed{Reason: e.Reason}
+		}
+	}
+}
+
+// intoFileBody is IntoFile's body: it runs fetch with a bodyFileBody for
+// path below root, and when fetch succeeds, replaces path with the new
+// file only then; a failure of fetch or a stop leaves path as it was and
+// removes the new file. fs.HostRoot at this base has no write or rename
+// operation, so the body takes the fs.Writes it stages and renames with.
+func intoFileBody[F, R](root fs.HostRoot, path string, fetch func(file bodyFileBody) Response fails F needs R) Response fails F | fs.NotFound | fs.Denied | fs.Failed | fs.Escapes needs R | fs.Writes {
+	if path == "" {
+		return fs.Failed{Path: path, Reason: "empty path"}
+	}
+	let (dir, base) = bodyFileSplit(path)
+	let rootDir = root.Name()
+	let st0 = bodyFileState{rootDir: rootDir, dir: dir, base: base, tmp: "", tmpAbs: "", targetAbs: bodyFileJoin(rootDir, path), opened: false, failed: false, kind: 0, reason: ""}
+	let probe = func(p string) (int, string) {
+		root.Lstat(p) catch {
+		case fs.NotFound:
+			return (0, "")
+		case fs.Denied:
+			return (2, "")
+		case fs.Failed as e:
+			return (3, e.Reason)
+		case fs.Escapes:
+			return (4, "")
+		}
+		(5, "")
+	}
+	let body = bodyFileBody{state: sync.NewRef[bodyFileState](st0), held: InForce[fs.Writes](), probe: probe}
+	let res = fetch(body) catch {
+	case err:
+		let st = body.state.Get()
+		bodyFileAbort(root, body)
+		if st.failed {
+			return bodyFileFail(st.kind, path, st.reason)
+		}
+		return err
+	}
+	let st = body.state.Get()
+	if st.failed {
+		bodyFileAbort(root, body)
+		return bodyFileFail(st.kind, path, st.reason)
+	}
+	if !st.opened {
+		Put(body, "") catch {
+		case SinkFailed:
+			let st2 = body.state.Get()
+			bodyFileAbort(root, body)
+			return bodyFileFail(st2.kind, path, st2.reason)
+		}
+	}
+	let st2 = body.state.Get()
+	with body.held {
+		fs.Writes.Rename(st2.tmpAbs, st2.targetAbs) catch {
+		case fs.NotFound:
+			bodyFileRemove(root, st2.tmp)
+			return fs.NotFound{Path: path}
+		case fs.Denied:
+			bodyFileRemove(root, st2.tmp)
+			return fs.Denied{Path: path}
+		case fs.Failed as e:
+			bodyFileRemove(root, st2.tmp)
+			return fs.Failed{Path: path, Reason: e.Reason}
+		case fs.CrossDevice:
+			bodyFileRemove(root, st2.tmp)
+			return fs.Failed{Path: path, Reason: "invalid cross-device link"}
+		}
+	}
+	res
+}
+
+// bodyFileRefused is the failure a fetch of the agreement law returns
+// before or after a Put.
+type bodyFileRefused { Stage int }
+
+// bodyFileFetchBody runs a scripted fetch over put: mode 0 puts every
+// part and succeeds, 1 fails before any Put, 2 fails after one Put, 3
+// fails after every Put.
+func bodyFileFetchBody(put func(part string) fails SinkFailed, parts []string, failAt uint8) Response fails SinkFailed | bodyFileRefused {
+	let mode = int(failAt % 4)
+	if mode == 1 {
+		return bodyFileRefused{Stage: 1}
+	}
+	if mode == 2 {
+		if parts.Len() > 0 {
+			try put(parts[0])
+		}
+		return bodyFileRefused{Stage: 2}
+	}
+	for part in parts {
+		try put(part)
+	}
+	if mode == 3 {
+		return bodyFileRefused{Stage: 3}
+	}
+	Response{Status: 200, Header: []Field{}, Body: "ok"}
+}
+
+// bodyFileClear removes every file at root.
+func bodyFileClear(root fs.HostRoot) {
+	let names = root.ReadDir(".") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.Escapes:
+		return
+	}
+	for name in names {
+		root.Remove(name) catch {
+		case fs.NotFound, fs.Denied, fs.Failed, fs.Escapes:
+		}
+	}
+}
+
+// bodyFileTree is root's entries and the content of out.txt, as text.
+func bodyFileTree(root fs.HostRoot) string {
+	let names = root.ReadDir(".") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.Escapes:
+		return "listfail"
+	}
+	let mut out = ""
+	for name in names {
+		out = out + name + "="
+		if name == "out.txt" {
+			let text = root.ReadFile(name) catch {
+			case fs.NotFound, fs.Denied, fs.Failed, fs.Escapes:
+				"<fail>"
+			}
+			out = out + text
+		} else {
+			out = out + "<other>"
+		}
+		out = out + ";"
+	}
+	out
+}
+
+// bodyFileRunGo is Go's IntoFile's answer and tree, as text.
+func bodyFileRunGo(root fs.HostRoot, parts []string, failAt uint8) string {
+	let res = IntoFile(root, "out.txt", func(file BodyFile) Response fails SinkFailed | bodyFileRefused {
+		bodyFileFetchBody(func(part string) fails SinkFailed { try file.Put(part) }, parts, failAt)
+	}) catch {
+	case SinkFailed as e:
+		return "sink:" + e.Reason + "|" + bodyFileTree(root)
+	case bodyFileRefused as e:
+		return "fetch:" + strconv.Itoa(e.Stage) + "|" + bodyFileTree(root)
+	case fs.NotFound as e:
+		return "notfound:" + e.Path + "|" + bodyFileTree(root)
+	case fs.Denied as e:
+		return "denied:" + e.Path + "|" + bodyFileTree(root)
+	case fs.Failed as e:
+		return "failed:" + e.Path + ":" + e.Reason + "|" + bodyFileTree(root)
+	case fs.Escapes as e:
+		return "escapes:" + e.Path + "|" + bodyFileTree(root)
+	}
+	"ok:" + strconv.Itoa(res.Status) + ":" + res.Body + "|" + bodyFileTree(root)
+}
+
+// bodyFileRunErgo is intoFileBody's answer and tree, as text.
+func bodyFileRunErgo(root fs.HostRoot, parts []string, failAt uint8) string needs fs.Writes {
+	let res = intoFileBody(root, "out.txt", func(file bodyFileBody) Response fails SinkFailed | bodyFileRefused {
+		bodyFileFetchBody(func(part string) fails SinkFailed { try file.Put(part) }, parts, failAt)
+	}) catch {
+	case SinkFailed as e:
+		return "sink:" + e.Reason + "|" + bodyFileTree(root)
+	case bodyFileRefused as e:
+		return "fetch:" + strconv.Itoa(e.Stage) + "|" + bodyFileTree(root)
+	case fs.NotFound as e:
+		return "notfound:" + e.Path + "|" + bodyFileTree(root)
+	case fs.Denied as e:
+		return "denied:" + e.Path + "|" + bodyFileTree(root)
+	case fs.Failed as e:
+		return "failed:" + e.Path + ":" + e.Reason + "|" + bodyFileTree(root)
+	case fs.Escapes as e:
+		return "escapes:" + e.Path + "|" + bodyFileTree(root)
+	}
+	"ok:" + strconv.Itoa(res.Status) + ":" + res.Body + "|" + bodyFileTree(root)
+}
+
+// bodyFileScenario compares both routes with the target absent and with a
+// prior file at out.txt, clearing the roots before each round.
+func bodyFileScenario(host fs.Host, goRoot fs.HostRoot, ergoRoot fs.HostRoot, parts []string, failAt uint8) bool {
+	bodyFileClear(goRoot)
+	bodyFileClear(ergoRoot)
+	let go1 = bodyFileRunGo(goRoot, parts, failAt)
+	let ergo1 = with context { fs.Writes: host } { bodyFileRunErgo(ergoRoot, parts, failAt) }
+	if go1 != ergo1 {
+		return false
+	}
+	bodyFileClear(goRoot)
+	bodyFileClear(ergoRoot)
+	fs.WriteFile(host, bodyFileJoin(goRoot.Name(), "out.txt"), "old") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	fs.WriteFile(host, bodyFileJoin(ergoRoot.Name(), "out.txt"), "old") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let go2 = bodyFileRunGo(goRoot, parts, failAt)
+	let ergo2 = with context { fs.Writes: host } { bodyFileRunErgo(ergoRoot, parts, failAt) }
+	go2 == ergo2
+}
+
+// bodyFileCheck is IntoFileAgreesWithGo's operation type.
+type bodyFileCheck {
+	bodyFileAgrees(parts []string, failAt uint8) bool,
+
+	// IntoFileAgreesWithGo: intoFileBody and Go's IntoFile give the same
+	// answer and leave the same tree, with the target absent and with a
+	// prior file, for every parts and failAt (success, pre-Put failure,
+	// failure after one Put, failure after every Put) and for an empty
+	// body.
+	law IntoFileAgreesWithGo(parts []string, failAt uint8) {
+		bodyFileCheck.bodyFileAgrees(parts, failAt)
+	},
+}
+
+type bodyFileVerdict { agreesOf func([]string, uint8) bool } implements bodyFileCheck
+
+func bodyFileAgrees(v bodyFileVerdict, parts []string, failAt uint8) bool {
+	v.agreesOf(parts, failAt)
+}
+
+func bodyFileNewVerdict() bodyFileVerdict needs os.TestAmbient {
+	let host = fs.NewTestHost()
+	let folder = fs.TestRootFolder()
+	let failed = bodyFileVerdict{agreesOf: func(_ []string, _ uint8) bool { false }}
+	fs.MkdirAll(host, "g") catch {
+	case fs.Denied, fs.Failed:
+		return failed
+	}
+	fs.MkdirAll(host, "e") catch {
+	case fs.Denied, fs.Failed:
+		return failed
+	}
+	let goRoot = fs.OpenTestRoot(folder, "g") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return failed
+	}
+	let ergoRoot = fs.OpenTestRoot(folder, "e") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return failed
+	}
+	bodyFileVerdict{agreesOf: func(parts []string, failAt uint8) bool {
+		bodyFileScenario(host, goRoot, ergoRoot, parts, failAt) && bodyFileScenario(host, goRoot, ergoRoot, []string{}, 0)
+	}}
+}
+
+let bodyFileOnCheck = context needs os.TestAmbient {
+	bodyFileCheck: bodyFileNewVerdict(),
+}

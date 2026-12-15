@@ -342,13 +342,12 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 		return refuse(*c, "ifacemake", "interface method \(c.P.Funcs[fi].Name) has no receiver parameter")
 	}
 	let tab = c.P.Types
-	let (moffs, fwb) = mutPlan(tab, c.P.Funcs[fi])
+	let (moffs, _) = mutPlan(tab, c.P.Funcs[fi])
 	for q, o in moffs {
 		if q > 0 && o >= 0 {
 			return refuse(*c, "ifacemake", "interface method \(c.P.Funcs[fi].Name) with mut parameters")
 		}
 	}
-	let cell = moffs[0] >= 0
 	let st = tab.Types[srcTy]
 	let opHash = if opTyIdx >= 0 && opTyIdx < tab.Types.Len() { tdHex64(tab.Types[opTyIdx].Desc.Hash) } else { "0" }
 	let name = ".L.ithunk.\(fi).\(tdHex64(st.Desc.Hash)).\(opHash)"
@@ -357,6 +356,23 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 	if prev >= 0 {
 		return recFinishOnce(c, rec, makeActIfaceThunk(*c, srcTy, opTyIdx, fi, opFails), uint32(prev))
 	}
+	let sym = match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try ifaceMethodThunkIn(c, &a, srcTy, fi, opFails, name)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try ifaceMethodThunkIn(c, &a, srcTy, fi, opFails, name)
+	}
+	recFinishOnce(c, rec, makeActIfaceThunk(*c, srcTy, opTyIdx, fi, opFails), sym)
+}
+
+// ifaceMethodThunkIn is ifaceMethodThunk's code, emitted through a (the assembler of c.arch).
+func ifaceMethodThunkIn[E objfmt.Emitter](c mut Ctx, a mut E, srcTy int, fi int, opFails []int, name string) uint32 fails NotEmitted {
+	let tab = c.P.Types
+	let (moffs, fwb) = mutPlan(tab, c.P.Funcs[fi])
+	let cell = moffs[0] >= 0
+	let st = tab.Types[srcTy]
 	let all = paramTypes(c.P.Funcs[fi])
 	let own = all[1:all.Len()]
 	let nregs = c.regs.args.Len()
@@ -376,12 +392,11 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 	let frame = roundTo(fb, 16)
 	let shape = objfmt.FrameShape{Bytes: uint32(frame), Calls: true}
 	let fr = c.regs.frame
-	let mut a = objfmt.NewAmd64Asm()
-	let sp = stackOf(a)
+	let sp = stackOf(*a)
 	let t = scratch(*c, 0)
 	let q = scratch(*c, 1)
-	stackGuard(c, &a, 16+frame+outArea+bufBytes(sCallee)+fwb+spillBytes)
-	objfmt.Open(&a, shape)
+	stackGuard(c, a, 16+frame+outArea+bufBytes(sCallee)+fwb+spillBytes)
+	objfmt.Open(a, shape)
 	a.Store(c.regs.args[0], fr, -8, 8)
 	for i, p in own {
 		if inSlots[i].Reg >= 0 {
@@ -398,7 +413,7 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 	}
 	let back = outArea + bufBytes(sCallee)
 	let total = back + fwb
-	subArea(*c, &a, total)
+	subArea(*c, a, total)
 	for j, p in all {
 		let size = tab.Types[p].Size
 		if size == 0 {
@@ -440,15 +455,15 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 			off = off + w
 		}
 	}
-	emitAdaptReturn[objfmt.Amd64Asm](*c, &a, sCallee, sOp, calleeFails, opFails, outArea, inArea)
+	emitAdaptReturn[E](*c, a, sCallee, sOp, calleeFails, opFails, outArea, inArea)
 	if total > 0 {
 		a.ArithImm(objfmt.ArithAdd, sp, total)
 	}
-	objfmt.Close(&a, shape)
+	objfmt.Close(a, shape)
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	tdRemember(c, name, sym)
-	try place(c, &a, sym)
-	recFinishOnce(c, rec, makeActIfaceThunk(*c, srcTy, opTyIdx, fi, opFails), sym)
+	try place(c, a, sym)
+	sym
 }
 
 func emitIfaceMakeOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {

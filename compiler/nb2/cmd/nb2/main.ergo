@@ -739,12 +739,13 @@ func corpus(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes |
 		manifest.WriteString("\(e.name) \(e.kind) \(e.seed) \(e.result)\n")
 	}
 	if shards > 0 {
-		// -shard I/K: shard I's entries and DIR/manifest-I.txt; -manifest writes the rest.
+		// -shard I/K: shard I's entries and DIR/manifest-I.txt; -manifest
+		// writes the rest. A refusal still fails the shard, below.
 		try write(dir+"/manifest-\(at).txt", manifest.String())
-		return
+	} else {
+		try write(dir+"/manifest.txt", manifest.String())
+		try goRoute(dir+"/goroute", kept)
 	}
-	try write(dir+"/manifest.txt", manifest.String())
-	try goRoute(dir+"/goroute", kept)
 	if invalid.Len() > 0 {
 		return os.Exit{Code: 1, Message: strings.Join(invalid, "\n")}
 	}
@@ -802,6 +803,10 @@ func fresh(path string, text string) bool fails os.Exit needs fs.Files | fs.Writ
 	true
 }
 
+// nativeTarget is what corpus, build and laws link for: the runtime they
+// link is nativert's prebuilt linux/amd64 one.
+let nativeTarget = emit.LinuxAmd64
+
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}
 
 // drop removes path, left by an earlier run, when it is there.
@@ -817,7 +822,7 @@ func drop(path string) fails os.Exit needs fs.Writes {
 // every write and frees nothing; removed in the next head) to out, or why
 // emit refuses it to out.why; whether it wrote the executable.
 func native(out string, prog mir.Program, rt [][]byte) bool fails os.Exit needs fs.Writes {
-	let image = emit.Linked(prog, rt) catch {
+	let image = emit.LinkedFor(nativeTarget, prog, rt) catch {
 	case emit.NotEmitted as n:
 		try drop(out)
 		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
@@ -848,9 +853,9 @@ func checkUniqueEnv() bool needs os.Process {
 // it wrote the executable.
 func emitDefault(prog mir.Program, rt [][]byte, checkUnique bool) []byte fails emit.NotEmitted {
 	if checkUnique {
-		return try emit.LinkedRCChecked(rc.Insert(prog), rt, false, true)
+		return try emit.LinkedRCCheckedFor(nativeTarget, rc.Insert(prog), rt, false, true)
 	}
-	try emit.Native(prog, rt)
+	try emit.NativeFor(nativeTarget, prog, rt)
 }
 
 func nativeDefault(out string, prog mir.Program, rt [][]byte, checkUnique bool) bool fails os.Exit needs fs.Writes {
@@ -878,7 +883,7 @@ func nativeRC(out string, prog mir.Program, rt [][]byte, checkUnique bool) bool 
 		try write(out+".why", "refused layout: "+bad[0]+"\n")
 		return false
 	}
-	let image = emit.LinkedRCChecked(rc.Insert(prog), rt, true, checkUnique) catch {
+	let image = emit.LinkedRCCheckedFor(nativeTarget, rc.Insert(prog), rt, true, checkUnique) catch {
 	case emit.NotEmitted as n:
 		try drop(out)
 		try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")

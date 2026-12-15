@@ -242,6 +242,7 @@ func ExecuteEmptyTestTarget(pkgLabel string, timingKey string, revision string, 
 			Stderr:     sel.ErrorMessage + "\n",
 		}
 	}
+	let skipCount = if !sel.HasError && !sel.FilterUnmatched && sel.ResolvedSkipLaw != "" && sel.SkippedIDs.Len() > 0 { 1 } else { 0 }
 	if receiptPath != "" {
 		let dir = filepath.Dir(receiptPath)
 		if dir != "" && dir != "." {
@@ -250,7 +251,12 @@ func ExecuteEmptyTestTarget(pkgLabel string, timingKey string, revision string, 
 				return fs.Failed{Path: dir, Reason: "cannot create receipt directory"}
 			}
 		}
-		try fs.Writes.WriteFile(receiptPath, FormatLawReceiptJSON(pkgLabel, revision, effectiveSeed, target, []LawReceiptEntry{}))
+		let entries = if skipCount > 0 {
+			[]LawReceiptEntry{LawReceiptEntry{Run: "law " + sel.ResolvedSkipLaw, Status: "skipped", Cases: -1, Why: "--skip-law", Counterexample: ""}}
+		} else {
+			[]LawReceiptEntry{}
+		}
+		try fs.Writes.WriteFile(receiptPath, FormatLawReceiptJSON(pkgLabel, revision, effectiveSeed, target, entries))
 	}
 	if sel.HasError {
 		return PackageOutcome{
@@ -277,6 +283,20 @@ func ExecuteEmptyTestTarget(pkgLabel string, timingKey string, revision string, 
 			DurationMs: int64(0),
 			Replays:    []string{},
 			Stdout:     "FAIL no test or law matches filter\n",
+			Stderr:     "",
+		}
+	}
+	if skipCount > 0 {
+		return PackageOutcome{
+			Label:      pkgLabel,
+			TimingKey:  timingKey,
+			Passed:     0,
+			Failed:     0,
+			Skipped:    skipCount,
+			ExitCode:   0,
+			DurationMs: int64(0),
+			Replays:    []string{},
+			Stdout:     "skip law " + sel.ResolvedSkipLaw + ": --skip-law\nPASS (0 tests, 1 skipped)\n",
 			Stderr:     "",
 		}
 	}

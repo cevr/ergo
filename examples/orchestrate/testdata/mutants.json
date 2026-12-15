@@ -48,6 +48,22 @@
       "killers": [
         "examples/orchestrate/server:law:HubChecks.QueryToolCarriesTheLedgerSchema"
       ]
+    },
+    {
+      "name": "orchestrate-hub-takecwd-keeps-cwd-in-rest",
+      "origin": "wf10/EXAMPLES-ORCHESTRATE-HUB-EXHAUSTIVE-JSON-VALUE-SCHEMA-LAW r1",
+      "file": "examples/orchestrate/server/hub.ergo",
+      "from": "\t\t\t\tcase json.Str as s:\n\t\t\t\t\tcwd = option.Some[string]{s.Value}\n\t\t\t\tcase json.Null",
+      "to": "\t\t\t\tcase json.Str as s:\n\t\t\t\t\tcwd = option.Some[string]{s.Value}\n\t\t\t\t\trest = rest.Append(m)\n\t\t\t\tcase json.Null",
+      "rule": "takeCwd takes cwd and allProjects out of an object's arguments and keeps every other member: WithCwdPropertyAndTakeCwdStripControlFields.",
+      "anchor": {
+        "tests": [
+          "examples:orchestrate"
+        ]
+      },
+      "killers": [
+        "examples/orchestrate/server:law:WithCwdPropertyAndTakeCwdStripControlFields"
+      ]
     }
   ]
 }

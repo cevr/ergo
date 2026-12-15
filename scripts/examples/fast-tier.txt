@@ -12,7 +12,6 @@ cells
 chat
 counter-gui
 cron
-csvreport
 dash-gui
 deploys
 download
@@ -57,7 +56,6 @@ regex
 respd
 routecli
 router
-shards
 stars-gui
 starter
 sudoku

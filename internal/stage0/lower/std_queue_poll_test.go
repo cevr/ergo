@@ -112,9 +112,9 @@ test QueueLenCountsUntaken(xs []int) {
 // the law's source text as the ledger writes it, by ledger key;
 // lawledger.Run holds it equal to the ledger (fu-ledger-runner).
 var queuePollLawStatements = map[string]string{
-	"queue LenCountsUntaken":  `LenCountsUntaken(xs []int) { let q = New[int](len(xs)) for x in xs { try q.Push(x) } let full = q.Len() == len(xs) let mut drained = true for x in xs { drained = drained && q.Poll() == Some[int]{Value: x} } full && drained && q.Len() == 0 }`,
-	"queue PollOnEmptyIsNone": `PollOnEmptyIsNone() { let q = New[int](1) let open = q.Poll() == None q.End() open && q.Poll() == None }`,
-	"queue PollTakesTheFront": `PollTakesTheFront(a int, b int) { let q = New[int](2) try q.Push(a) try q.Push(b) q.End() q.Poll() == Some[int]{Value: a} && q.Poll() == Some[int]{Value: b} && q.Poll() == None }`,
+	"queue LenCountsUntaken":  `LenCountsUntaken(xs []int) { let q = New[int](xs.Len()) for x in xs { try q.Push(x) } let full = q.Len() == xs.Len() let mut drained = true for x in xs { drained = drained && q.Poll() == option.Some[int]{Value: x} } full && drained && q.Len() == 0 }`,
+	"queue PollOnEmptyIsNone": `PollOnEmptyIsNone() { let q = New[int](1) let open = q.Poll() == option.None q.End() open && q.Poll() == option.None }`,
+	"queue PollTakesTheFront": `PollTakesTheFront(a int, b int) { let q = New[int](2) try q.Push(a) try q.Push(b) q.End() q.Poll() == option.Some[int]{Value: a} && q.Poll() == option.Some[int]{Value: b} && q.Poll() == option.None }`,
 }
 
 // TestQueuePollLaws runs the probe with --seed 1; lawledger.Run holds that

@@ -8,25 +8,21 @@ import strings
 // homesOf is the home of each local of f as emitFunc emits it from code
 // (maskFolds' code of f, skip its dropped instructions): frameOf's slots
 // and constants, a local a call writes back on the stack (mutHomes), and
-// the scalars in the registers regs (regHomes). rcMode and retCalls
+// the scalars in the registers of regs (regHomes). rcMode and retCalls
 // decide one thing only: whether a return's operands may keep r8 or r9
 // (regHomes' withoutReturns).
-func homesOf(p mir.Program, f mir.Func, code []mir.Ins, skip []bool, regs []uint8, rcMode bool, retCalls bool) []Home {
+func homesOf(p mir.Program, f mir.Func, code []mir.Ins, skip []bool, regs HomeRegs, rcMode bool, retCalls bool) []Home {
 	let (homes, _) = frameOf(p.Types, f)
 	regHomes(p, f, code, skip, mutHomes(p, f, homes), regs, rcMode, retCalls)
 }
 
-// savedRegs are the callee-saved registers a local may live in across a
-// call, in the order assignIntervals tries them: SysV's rbx and r12 to
-// r15. rbp is the frame register, and compiler/nativert's fiber switch
-// (fiber.c) saves exactly these and rbp, so a register it does not save
-// is never used.
-let savedRegs = []uint8{objfmt.X64Rbx, objfmt.X64R12, objfmt.X64R13, objfmt.X64R14, objfmt.X64R15}
-
-// regHomes is homes with a register of regs for each local liveRanges
-// finds may live in one across blocks (a loop counter, a value written
-// in one block and read in later ones), placed by assignIntervals, and
-// then the callee-saved registers of savedRegs for each local it finds
+// regHomes is homes with a register of regs.inBlock for each local
+// liveRanges finds may live in one across blocks (a loop counter, a value
+// written in one block and read in later ones), placed by
+// assignIntervals, and then the callee-saved registers of regs.saved (the
+// emitter's SavedReg, in the order assignIntervals tries them; the fiber
+// switch saves exactly these and the frame register, so a register it
+// does not save is never used) for each local it finds
 // may live across a call (a value written before a call and read after
 // it): a scalar no op homeSafe refuses names or outlives, whose interval
 // no other local's in the same register overlaps. A local that finds no
@@ -34,12 +30,12 @@ let savedRegs = []uint8{objfmt.X64Rbx, objfmt.X64R12, objfmt.X64R13, objfmt.X64R
 // or rcMode has a pinned local for it to drop, the return's operands
 // take no home (withoutReturns). func.ergo saves and restores exactly the
 // saved registers the homes name (savedUse).
-func regHomes(p mir.Program, f mir.Func, code []mir.Ins, skip []bool, homes []Home, regs []uint8, rcMode bool, retCalls bool) []Home {
+func regHomes(p mir.Program, f mir.Func, code []mir.Ins, skip []bool, homes []Home, regs HomeRegs, rcMode bool, retCalls bool) []Home {
 	if f.Locals.Len() == 0 {
 		return homes
 	}
 	let mut out = homes
-	if regs.Len() > 0 {
+	if regs.inBlock.Len() > 0 {
 		let mut refs = false
 		for ins in code {
 			refs = refs || ins.Op == mir.OLocalRef
@@ -49,11 +45,11 @@ func regHomes(p mir.Program, f mir.Func, code []mir.Ins, skip []bool, homes []Ho
 		if retCalls || (rcMode && refs) {
 			kept = withoutReturns(ivs, code, skip)
 		}
-		let (placed, _) = assignIntervals(out, kept, regs)
+		let (placed, _) = assignIntervals(out, kept, regs.inBlock)
 		out = placed
 	}
 	let (across, _) = liveRanges(p, f, code, skip, out, true)
-	let (placed, _) = assignIntervals(out, across, savedRegs)
+	let (placed, _) = assignIntervals(out, across, regs.saved)
 	placed
 }
 
@@ -79,12 +75,12 @@ func withoutReturns(ivs []Interval, code []mir.Ins, skip []bool) []Interval {
 	out
 }
 
-// savedUse is the callee-saved registers homes name, in savedRegs order
-// and each once: the set the function's prologue saves and its epilogues
-// restore.
-func savedUse(homes []Home) []uint8 {
+// savedUse is the callee-saved registers homes name, in the order of
+// saved (Regs' homes.saved) and each once: the set the function's
+// prologue saves and its epilogues restore.
+func savedUse(homes []Home, saved []uint8) []uint8 {
 	let mut out = []uint8{}
-	for r in savedRegs {
+	for r in saved {
 		let mut used = false
 		for h in homes {
 			used = used || regOf(h) == int(r)
@@ -222,7 +218,7 @@ func rhRun(p mir.Program, regs bool, args []uint64) string {
 	let mut m = amd64model.New()
 	c.regs = regsOf(m)
 	if !regs {
-		c.regs = Regs{..c.regs, homes: []uint8{}}
+		c.regs = Regs{..c.regs, homes: HomeRegs{..c.regs.homes, inBlock: []uint8{}}}
 	}
 	emitFunc(&c, &m, 0) catch { case NotEmitted as n: return "refused \(n.Op): \(n.Why)" }
 	let o = amd64model.RunCalling(m, args, 100000, rhCallee) catch {
@@ -450,7 +446,7 @@ func rhHomed(homes []Home) []uint8 {
 	for h in homes {
 		match h {
 		case Reg as r:
-			if slices.Index(savedRegs, r.R) >= 0 && slices.Index(out, r.R) < 0 {
+			if slices.Index(homeRegs(amd64model.New()).saved, r.R) >= 0 && slices.Index(out, r.R) < 0 {
 				out = out.Append(r.R)
 			}
 		case Stack | Imm:
@@ -494,10 +490,11 @@ func rhPrologueSaves(p mir.Program, frame int) []uint8 {
 // code with off past frame, the shape saveCallee emits.
 func rhStoreBelow(code []byte, frame int) []uint8 fails amd64model.Undecodable {
 	let mut out = []uint8{}
+	let fp = amd64model.New().FrameReg()
 	let mut at = 0
 	for at < code.Len() {
 		let i = try amd64model.DecodeAmd64(code, at)
-		if i.Op == 0x89 && i.W && !i.Direct && i.Rm == objfmt.X64Rbp && i.Disp < -frame {
+		if i.Op == 0x89 && i.W && !i.Direct && i.Rm == fp && i.Disp < -frame {
 			out = out.Append(i.Reg)
 		}
 		at = at + i.Len

@@ -10,6 +10,7 @@ import compiler/objfmt
 import compiler/objfmt/amd64model
 import filepath
 import fs
+import fstest
 import io
 import option
 import os
@@ -74,6 +75,8 @@ func uniqueSitesCmd(args []string) fails os.Exit needs fs.Files | io.Stdout | mo
 			return os.Exit{Code: 1, Message: "nb2: " + bad.Why}
 		}
 	}
+	let mut pb = fromcheck.NewPb(prog, true)
+	fromcheck.SetRows(&pb, rows)
 	let mut totalFuncs = 0
 	let mut totalSites = 0
 	let mut totalUnique = 0
@@ -86,7 +89,7 @@ func uniqueSitesCmd(args []string) fails os.Exit needs fs.Files | io.Stdout | mo
 			continue
 		}
 		pkgs = pkgs + 1
-		let (nf, s, u, si, su, sm) = countPkgUnique(prog, at, rows)
+		let (nf, s, u, si, su, sm) = countPkgUnique(&pb, prog, at)
 		totalFuncs = totalFuncs + nf
 		totalSites = totalSites + s
 		totalUnique = totalUnique + u
@@ -177,9 +180,22 @@ func printLoopCost() fails os.Exit needs io.Stdout {
 	try measureLoop("after", after)
 }
 
-func countPkgUnique(prog load.Program, at int, rows []nativert.Row) (int, int, int, int, int, int) {
-	let mut pb = fromcheck.NewPb(prog, true)
-	fromcheck.SetRows(&pb, rows)
+// resetLoweringState clears pb's per-lowering tables (tab, funcs, keys, byKey,
+// pending, strs, strAt, bad, gslot, gtypes, gdecls, owed, self, ops, handles,
+// called, slots, unheld, opsOf, wired, instArgs) while keeping its cached
+// program view (prog, paths, index, typed, sides, lets, rows, targets,
+// depPaths, lines) intact. ProgramOn clears those tables before pkgIndex
+// refuses a path no loaded package can hold, and restores pb.follow and
+// pb.lazy on exit.
+func resetLoweringState(pb mut fromcheck.Pb) {
+	let _ = fromcheck.ProgramOn(pb, "<reset>", "<reset>") catch {
+	case fromcheck.Refused:
+		return
+	}
+}
+
+func countPkgUnique(pb mut fromcheck.Pb, prog load.Program, at int) (int, int, int, int, int, int) {
+	resetLoweringState(pb)
 	let dep = prog.Loaded[at]
 	let mut bodies = []mir.Func{}
 	let mut frees = []int{}
@@ -187,7 +203,7 @@ func countPkgUnique(prog load.Program, at int, rows []nativert.Row) (int, int, i
 		if fnDecl.Params.Len() > 0 || strings.HasSuffix(dep.K.Files[fnDecl.File].Name, "_test.ergo") {
 			continue
 		}
-		let f = fromcheck.Func(&pb, at, fi, []int{}) catch {
+		let f = fromcheck.Func(pb, at, fi, []int{}) catch {
 		case fromcheck.Refused:
 			continue
 		}
@@ -198,7 +214,7 @@ func countPkgUnique(prog load.Program, at int, rows []nativert.Row) (int, int, i
 	let mut claimed = Map[int, bool]{}
 	let mut slotAt = []int{}
 	for true {
-		let pend = fromcheck.DrainPending(&pb)
+		let pend = fromcheck.DrainPending(pb)
 		if pend.Len() == 0 {
 			break
 		}
@@ -209,7 +225,7 @@ func countPkgUnique(prog load.Program, at int, rows []nativert.Row) (int, int, i
 			if w.Targs.Len() == 0 {
 				claimed = claimed.Put(w.Fn, true)
 			}
-			let f = fromcheck.Func(&pb, w.Pkg, w.Fn, w.Targs) catch {
+			let f = fromcheck.Func(pb, w.Pkg, w.Fn, w.Targs) catch {
 			case fromcheck.Refused:
 				continue
 			}
@@ -221,7 +237,7 @@ func countPkgUnique(prog load.Program, at int, rows []nativert.Row) (int, int, i
 			slots = slots.Put(w.At, f)
 		}
 	}
-	let snap = fromcheck.Snapshot(&pb)
+	let snap = fromcheck.Snapshot(pb)
 	let mut funcs = snap.Funcs
 	for atIdx in slotAt {
 		match slots.Get(atIdx) {
@@ -270,4 +286,80 @@ func countPkgUnique(prog load.Program, at int, rows []nativert.Row) (int, int, i
 		}
 	}
 	(counted.Len(), sites, uniq, si, su, sm)
+}
+
+// CountPkgUniqueSharedPbMatchesFresh: reusing one Pb across packages in
+// countPkgUnique produces the same per-package counts as a fresh Pb per
+// package, even when an earlier-counted package calls a generic function in a
+// later-counted package (which would otherwise pre-populate pb.byKey and drop
+// that instantiation when the later package is counted).
+//
+// Kills mutant 'nb2-unique-shared-pb-resets-lowering-state'.
+law CountPkgUniqueSharedPbMatchesFresh() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m/app") catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	mem.MkdirAll("/m/lib") catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	mem.MkdirAll("/std") catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile("/m/app/app.ergo", "import m/lib\n\nfunc App(x int) int {\n\tlib.Wrap[int](x)\n}\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile("/m/lib/lib.ergo", "func Wrap[T](x T) T {\n\tlet mut xs = []T{x}\n\txs[0] = x\n\txs[0]\n}\n\nfunc Use(x int) int {\n\tWrap[int](x)\n}\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile("/std/builtin.ergo", "") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile("/std/prelude.ergo", "") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"./app"}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let (rep, prog) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		if !rep.Checked {
+			return false
+		}
+		let mut appAt = -1
+		let mut libAt = -1
+		for at, dep in prog.Loaded {
+			if dep.Path == "m/app" {
+				appAt = at
+			} else if dep.Path == "m/lib" {
+				libAt = at
+			}
+		}
+		if appAt < 0 || libAt < 0 {
+			return false
+		}
+		let mut shared = fromcheck.NewPb(prog, true)
+		let (af1, as1, au1, asi1, asu1, asm1) = countPkgUnique(&shared, prog, appAt)
+		let (lf1, ls1, lu1, lsi1, lsu1, lsm1) = countPkgUnique(&shared, prog, libAt)
+		let mut freshApp = fromcheck.NewPb(prog, true)
+		let (af0, as0, au0, asi0, asu0, asm0) = countPkgUnique(&freshApp, prog, appAt)
+		let mut freshLib = fromcheck.NewPb(prog, true)
+		let (lf0, ls0, lu0, lsi0, lsu0, lsm0) = countPkgUnique(&freshLib, prog, libAt)
+		lf0 >= 2 && ls0 >= 1 && af1 == af0 && as1 == as0 && au1 == au0 && asi1 == asi0 && asu1 == asu0 && asm1 == asm0 && lf1 == lf0 && ls1 == ls0 && lu1 == lu0 && lsi1 == lsi0 && lsu1 == lsu0 && lsm1 == lsm0
+	}
 }

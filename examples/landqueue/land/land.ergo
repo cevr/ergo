@@ -93,11 +93,11 @@ func underLock(c Config, s queue.Snapshot) Landing needs queue.Git | queue.Lanes
 		return notStarted(n, queue.NotStartedNoVerified, "no Verified head")
 	}
 	let name = LaneName(c, n)
-	let dir = queue.Lanes.Create(name, main) catch {
+	let ws = queue.Lanes.Create(name, main) catch {
 	case queue.GitFailed as f:
 		return notStarted(n, queue.NotStartedDirty, name+": "+f.Reason)
 	}
-	let why = admitLane(name, main)
+	let why = admitLane(ws, main)
 	if why != "" {
 		return notStarted(n, queue.NotStartedDirty, why)
 	}
@@ -110,7 +110,7 @@ func underLock(c Config, s queue.Snapshot) Landing needs queue.Git | queue.Lanes
 	let b = built{c: c, n: n, name: name, heads: heads, main: main, started: started}
 	let mut candidate = main
 	for h in heads {
-		let next = queue.Git.MergeHead(name, h) catch {
+		let next = queue.Git.MergeHead(ws.Dir, h) catch {
 		case queue.GitFailed as f:
 			return end(b, candidate, queue.ClaimedFailed, "merge of "+h+": "+f.Reason, "")
 		case queue.DirtyWorkspace as d:
@@ -120,9 +120,13 @@ func underLock(c Config, s queue.Snapshot) Landing needs queue.Git | queue.Lanes
 		}
 		candidate = next
 	}
-	let checked = queue.MergeCheck.Check(dir, candidate)
+	let checked = queue.MergeCheck.Check(ws.Dir, candidate)
 	if checked.Failed.Len() > 0 {
 		return end(b, candidate, queue.ClaimedFailed, "check: "+strings.Join(checked.Failed, "; "), "")
+	}
+	queue.Git.FetchCommit(c.Hub, ws.Dir, candidate) catch {
+	case queue.GitFailed as f:
+		return end(b, candidate, queue.ClaimedFailed, "fetch: "+f.Reason, "")
 	}
 	queue.Remote.Push(c.Remote, main, candidate) catch {
 	case queue.PushRefused as p:
@@ -145,12 +149,13 @@ func hubMoved(c Config, main string, candidate string) string needs queue.Git {
 }
 
 // admitLane is "" for a workspace clean at main (queue.AdmitWork), else why not.
-func admitLane(name string, main string) string needs queue.Git {
-	let clean = queue.Git.IsClean(name) catch {
+func admitLane(ws queue.Workspace, main string) string needs queue.Git {
+	let name = ws.Name
+	let clean = queue.Git.IsClean(ws.Dir) catch {
 	case queue.GitFailed as f:
 		return name + ": " + f.Reason
 	}
-	let head = queue.Git.Head(name) catch {
+	let head = queue.Git.Head(ws.Dir) catch {
 	case queue.GitFailed as f:
 		return name + ": " + f.Reason
 	}

@@ -3,6 +3,7 @@
 // index, never assigns a slice (which would copy an Ergo value).
 
 import core
+import regexengine/syntax
 import slices
 import strings
 
@@ -61,10 +62,33 @@ func includeWorkspace(w mut Workspace, p Program, pc int) {
 		w.includeWorkspace(p, s.Y)
 	case Save as s:
 		w.includeWorkspace(p, s.Next)
-	case _:
+	case Byte, AnyByte, Set, Accept:
 		w.frontiers[w.side*w.width+w.count] = pc
 		w.count += 1
 	}
+}
+
+// WorkspaceClosureAgreesWithPureClosure: the generation-marked workspace
+// frontier from p.start, rebuilt on a second generation, is machine.ergo's
+// pure closure member for member, and accepting agrees with accepts on it.
+// Skipping a Save on the workspace side leaves the closure short exactly
+// where pure closure keeps the instruction Save reaches.
+law WorkspaceClosureAgreesWithPureClosure(seed int) {
+	let p = Build(syntax.Sample(seed))
+	let pure = closure(p, []int{p.start})
+	let mut w = NewWorkspace(p.Len())
+	for _ in 0..2 {
+		w.reset()
+		w.includeWorkspace(p, p.start)
+		let mut got = []int{}
+		for i in 0..w.count {
+			got = got.Append(w.frontiers[w.side*w.width+i])
+		}
+		if got != pure || w.accepting(p) != accepts(p, pure) {
+			return false
+		}
+	}
+	true
 }
 
 func accepting(w mut Workspace, p Program) bool {
@@ -72,7 +96,7 @@ func accepting(w mut Workspace, p Program) bool {
 		match p.insts[w.frontiers[w.side*w.width+i]] {
 		case Accept:
 			return true
-		case _:
+		case Byte, AnyByte, Set, Split, Save:
 		}
 	}
 	false

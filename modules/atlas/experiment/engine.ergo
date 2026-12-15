@@ -37,12 +37,89 @@ type Hooks {
 	After  string,
 }
 
-// Engine runs one experiment unit: its ledger, its name (the workspace and the log are the unit's), the host whose measuring slot it takes, the slot's time, and its hooks.
-type Engine {
-	Store     memory.Store,
+// Spec is one experiment unit as the engine runs it: its name (the workspace and the log are the unit's), its hooks, and how long a run may hold the host's measuring slot. Where its log and the slot live is the Ledger in force.
+type Spec {
 	Unit      string,
 	Hooks     Hooks,
 	SlotTtlMs int64,
+}
+
+// Ledger is where an experiment unit's log and the hosts' measuring slots are kept: the engine reads and appends the log and takes, gives back and checks a host's slot through it, and never names the store behind it.
+type Ledger {
+	// ReadLog is unit's log, its first record first.
+	ReadLog(unit string) []memory.ExpRecord fails LedgerFailed,
+
+	// AppendRecord appends r to unit's log as its record index (the number of records it has), at atMs.
+	AppendRecord(unit string, index int, r memory.ExpRecord, atMs int64) fails LedgerFailed,
+
+	// TakeSlot gives holder host's measuring slot from atMs for ttlMs, refused while another holder has it.
+	TakeSlot(host string, holder string, ref string, atMs int64, ttlMs int64) fails HostBusy | LedgerFailed,
+
+	// GiveSlot gives back the slot of host holder took, so the next holder can take it.
+	GiveSlot(host string, holder string, ref string, atMs int64) fails LedgerFailed,
+
+	// HoldsSlot reports whether holder still holds host's measuring slot at atMs.
+	HoldsSlot(host string, holder string, atMs int64) bool fails LedgerFailed,
+
+	// AGivenSlotIsFree: a slot its holder took is held, and once given back it is free: the next holder takes it and the first no longer holds it.
+	law AGivenSlotIsFree(seed int) {
+		let at = int64(((seed % 1000) + 1000) % 1000)
+		let host = "h-\(at)"
+		TakeSlot(host, "a", "1", at, int64(1000)) catch {
+		case HostBusy | LedgerFailed:
+			return false
+		}
+		let held = HoldsSlot(host, "a", at+int64(1)) catch {
+		case LedgerFailed:
+			return false
+		}
+		GiveSlot(host, "a", "1", at+int64(2)) catch {
+		case LedgerFailed:
+			return false
+		}
+		TakeSlot(host, "b", "1", at+int64(3), int64(1000)) catch {
+		case HostBusy | LedgerFailed:
+			return false
+		}
+		let moved = HoldsSlot(host, "b", at+int64(4)) catch {
+		case LedgerFailed:
+			return false
+		}
+		let gone = HoldsSlot(host, "a", at+int64(4)) catch {
+		case LedgerFailed:
+			return false
+		}
+		held && moved && !gone
+	},
+
+	// TheLogKeepsWhatWasAppended: the records appended to a unit's log are read back in their order, and another unit's log is not touched.
+	law TheLogKeepsWhatWasAppended(seed int) {
+		let n = 1 + ((seed%5)+5)%5
+		let unit = "u-\(n)"
+		let mut want []memory.ExpRecord = []memory.ExpRecord{memory.ExpSegment{V: memory.ExpVersion(), Segment: 1, Measure: "m.sh", MeasureHash: "h", Checks: "", Metric: "ms", Unit: "ms", Direction: memory.ExpLower, Margin: 0.0, Bar: 2.0, Floor: 1.0, Host: "h", Load: "quiet", Budget: memory.ExpBudget{Runs: 0, WallMs: int64(0), Tokens: 0, DiscardsInARow: 0}, AtMs: int64(0)}}
+		for i in 1..(n + 1) {
+			want = want.Append(memory.ExpPaused{V: memory.ExpVersion(), Who: "law", Why: "pause \(i)", AtMs: int64(i)})
+		}
+		for i, r in want {
+			AppendRecord(unit, i, r, int64(i)) catch {
+			case LedgerFailed:
+				return false
+			}
+		}
+		let got = ReadLog(unit) catch {
+		case LedgerFailed:
+			return false
+		}
+		let other = ReadLog(unit + "-other") catch {
+		case LedgerFailed:
+			return false
+		}
+		let mut same = got.Len() == want.Len()
+		for i, r in want {
+			same = same && i < got.Len() && RecordLine(got[i]) == RecordLine(r)
+		}
+		same && other.Len() == 0
+	},
 }
 
 // Ask is one run an agent asks for: the command it means to run (it must be the pinned measure), what it changed, what it learned, the tokens it spent since its last run, and the host and load class it is on now.
@@ -110,34 +187,19 @@ func NowMs() int64 needs time.Clock {
 
 func failed(reason string) LedgerFailed { LedgerFailed{reason} }
 
-func logOf(e Engine) []memory.ExpRecord fails LedgerFailed {
-	e.Store.GetExperimentLog(e.Unit) catch {
-	case memory.StoreFailed as f:
-		return failed(f.Reason)
-	}
-}
+func logOf(e Spec) []memory.ExpRecord fails LedgerFailed needs Ledger { try Ledger.ReadLog(e.Unit) }
 
 // appendRecord appends r at the log's end.
-func appendRecord(e Engine, r memory.ExpRecord, atMs int64) fails LedgerFailed {
+func appendRecord(e Spec, r memory.ExpRecord, atMs int64) fails LedgerFailed needs Ledger {
 	let n = (try logOf(e)).Len()
-	let env = memory.Envelope{ID: memory.CommandID("exp-\(e.Unit)-\(n)"), Actor: "experiment", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordExperiment{Unit: e.Unit, Index: n, Record: r}}
-	let _ = e.Store.Execute(env) catch {
-	case memory.StoreFailed as f:
-		return failed(f.Reason)
-	case memory.InvalidInput as i:
-		return failed("\(i.Field): \(i.Reason)")
-	case memory.InvalidTransition as t:
-		return failed("\(t.From): \(t.Action)")
-	case memory.NotFound | memory.AlreadyExists | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
-		return failed("the ledger refused record \(n) of \(e.Unit)")
-	}
+	try Ledger.AppendRecord(e.Unit, n, r, atMs)
 }
 
 // ViewOf is the unit's view, from its log.
-func ViewOf(e Engine) View fails LedgerFailed { Fold(try logOf(e)) }
+func ViewOf(e Spec) View fails LedgerFailed needs Ledger { Fold(try logOf(e)) }
 
 // StateAt is the unit's state at nowMs, from its log alone.
-func StateAt(e Engine, nowMs int64) State fails LedgerFailed { StatusOf(try ViewOf(e), nowMs) }
+func StateAt(e Spec, nowMs int64) State fails LedgerFailed needs Ledger { StatusOf(try ViewOf(e), nowMs) }
 
 func readText(path string) string fails LedgerFailed needs fs.Files {
 	fs.Files.ReadFile(path) catch {
@@ -146,7 +208,7 @@ func readText(path string) string fails LedgerFailed needs fs.Files {
 	}
 }
 
-func wsOf(e Engine) string fails NoWorkspace needs unitrun.Workspace {
+func wsOf(e Spec) string fails NoWorkspace needs unitrun.Workspace {
 	match workspaceOf(e.Unit) {
 	case option.Some[string] as p:
 		p.Value
@@ -156,7 +218,7 @@ func wsOf(e Engine) string fails NoWorkspace needs unitrun.Workspace {
 }
 
 // Init starts the experiment, or a new segment of it when the measure's text, the metric, its direction or the host or load class differ from the current segment's; the same setup again changes nothing. It reports the segment in force.
-func Init(e Engine, s Setup) int fails NoWorkspace | LedgerFailed needs unitrun.Workspace | fs.Files | time.Clock {
+func Init(e Spec, s Setup) int fails NoWorkspace | LedgerFailed needs Ledger | unitrun.Workspace | fs.Files | time.Clock {
 	let ws = try wsOf(e)
 	let hash = unitrun.Digest(try readText(ws + "/" + s.Measure))
 	let v = try ViewOf(e)
@@ -174,13 +236,13 @@ func Init(e Engine, s Setup) int fails NoWorkspace | LedgerFailed needs unitrun.
 	}
 }
 
-func appendSegment(e Engine, s Setup, hash string, n int) fails LedgerFailed needs time.Clock {
+func appendSegment(e Spec, s Setup, hash string, n int) fails LedgerFailed needs Ledger | time.Clock {
 	let at = NowMs()
 	try appendRecord(e, memory.ExpSegment{V: memory.ExpVersion(), Segment: n, Measure: s.Measure, MeasureHash: hash, Checks: s.Checks, Metric: s.Metric, Unit: s.Unit, Direction: s.Direction, Margin: s.Margin, Bar: s.Bar, Floor: s.Floor, Host: s.Host, Load: s.Load, Budget: s.Budget, AtMs: at}, at)
 }
 
 // Pause holds the unit: no run starts until Resume; a pause in force stays as it was.
-func Pause(e Engine, who string, why string) fails LedgerFailed needs time.Clock {
+func Pause(e Spec, who string, why string) fails LedgerFailed needs Ledger | time.Clock {
 	let v = try ViewOf(e)
 	if v.Pause != option.None || v.Segment == option.None {
 		return
@@ -190,7 +252,7 @@ func Pause(e Engine, who string, why string) fails LedgerFailed needs time.Clock
 }
 
 // Resume ends a pause; with none in force it changes nothing.
-func Resume(e Engine, who string) fails LedgerFailed needs time.Clock {
+func Resume(e Spec, who string) fails LedgerFailed needs Ledger | time.Clock {
 	let v = try ViewOf(e)
 	if v.Pause == option.None {
 		return
@@ -203,7 +265,7 @@ func Resume(e Engine, who string) fails LedgerFailed needs time.Clock {
 func RestartLearned() string { "the engine stopped mid-run (a restart); the run's result is unknown, so it is not kept" }
 
 // Settle ends a run a stopped engine left begun: it is logged as crashed (it may have partly run, so it is never kept), the workspace goes back to the last kept tree, and the host's measuring slot is given back. With no run open it changes nothing. It reports whether it settled one.
-func Settle(e Engine) bool fails LedgerFailed needs unitrun.Workspace | fs.Files | fs.Writes | time.Clock {
+func Settle(e Spec) bool fails LedgerFailed needs Ledger | unitrun.Workspace | fs.Files | fs.Writes | time.Clock {
 	let v = try ViewOf(e)
 	match v.Open {
 	case option.None:
@@ -233,12 +295,9 @@ func hostOf(v View) string {
 	}
 }
 
-func giveSlot(e Engine, v View, at int64) fails LedgerFailed {
+func giveSlot(e Spec, v View, at int64) fails LedgerFailed needs Ledger {
 	let ref = "rec-\((try logOf(e)).Len())"
-	pool.GiveMeasuring(e.Store, hostOf(v), e.Unit, ref, at) catch {
-	case memory.StoreFailed as f:
-		return failed(f.Reason)
-	}
+	try Ledger.GiveSlot(hostOf(v), e.Unit, ref, at)
 }
 
 // Ran is one script's run: its exit (-1 when it could not start), its output, and how long it took by the clock.
@@ -307,7 +366,7 @@ func evalName(s kernel.EvalStatus) string {
 	}
 }
 
-func runHook(e Engine, point string, code string, run int, input string) option.Option[memory.ExpHookNote] needs tools.KernelPort {
+func runHook(e Spec, point string, code string, run int, input string) option.Option[memory.ExpHookNote] needs tools.KernelPort {
 	if code == "" {
 		return option.None
 	}
@@ -341,7 +400,7 @@ func joinLearned(agent string, fact string) string { if agent == "" { fact } els
 func refusedOf(f unitrun.WorkspaceFailed) LedgerFailed { failed(f.Reason) }
 
 // Run is one experiment step, done whole by the engine: it settles a run a restart left open, refuses (and logs nothing as a run) when the unit is paused, its budget is spent, the command is not the pinned measure, the measure's text changed or the host's measuring slot is held; it starts a new segment when the host or load class changed; then it takes the slot, logs the run begun, runs the before hook, the measure, the guard checks and (when the gain is under the confidence bar) one confirming rerun, decides keep or discard from the numbers, runs the after hook, keeps the tree or restores the last kept one, logs the run's one record and gives the slot back. A measure that exits 0 without its metric voids the run and is refused. The agent never writes the verdict or the record.
-func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.Files | fs.Writes | exec.Runner | time.Clock | tools.KernelPort {
+func Run(e Spec, ask Ask) Outcome fails Refused needs Ledger | unitrun.Workspace | fs.Files | fs.Writes | exec.Runner | time.Clock | tools.KernelPort {
 	let _ = Settle(e) catch {
 	case LedgerFailed as f:
 		return f
@@ -381,12 +440,7 @@ func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.F
 		return NoSegment
 	}
 	let run = v.NextRun
-	pool.TakeMeasuring(e.Store, seg.Host, e.Unit, "rec-\(v.Records)", start, e.SlotTtlMs) catch {
-	case pool.SlotHeld as h:
-		return HostBusy{h}
-	case memory.StoreFailed as f:
-		return failed(f.Reason)
-	}
+	try Ledger.TakeSlot(seg.Host, e.Unit, "rec-\(v.Records)", start, e.SlotTtlMs)
 	try appendRecord(e, memory.ExpBegun{V: memory.ExpVersion(), Run: run, Segment: seg.Segment, Description: ask.Description, AtMs: start}, start)
 	let before = runHook(e, "before", e.Hooks.Before, run, "{\"run\":\(run),\"description\":\(strconv.Quote(ask.Description))}")
 	let measured = runScript(ws, seg.Measure)
@@ -451,10 +505,7 @@ func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.F
 		}
 	}
 	let fenceAt = NowMs()
-	let fenced = pool.Holds(e.Store, seg.Host, e.Unit, fenceAt) catch {
-	case memory.StoreFailed as f:
-		return failed(f.Reason)
-	}
+	let fenced = try Ledger.HoldsSlot(seg.Host, e.Unit, fenceAt)
 	if !fenced {
 		try appendRecord(e, memory.ExpVoided{V: memory.ExpVersion(), Run: run, Why: "the measuring slot of \(seg.Host) ran out mid-run (held \(e.SlotTtlMs) ms); another run may have measured meanwhile", AtMs: fenceAt}, fenceAt)
 		return SlotLost{seg.Host}
@@ -519,22 +570,79 @@ func lawSetup(b memory.ExpBudget) Setup {
 
 func noBudget() memory.ExpBudget { memory.ExpBudget{Runs: 0, WallMs: int64(0), Tokens: 0, DiscardsInARow: 0} }
 
-func lawEngine(store memory.Store, hooks Hooks) Engine { Engine{Store: store, Unit: "u", Hooks: hooks, SlotTtlMs: int64(60000)} }
+// lawLedger is a law's Ledger: the unit's log and the hosts' measuring slots in a memory store the law also reads.
+type lawLedger { store memory.Store } implements Ledger
 
-func rigInit(r rig, e Engine, s Setup) int fails NoWorkspace | LedgerFailed {
-	with context { unitrun.Workspace: r.ws, fs.Files: r.mem, time.Clock: r.clock } {
-		try Init(e, s)
+func ReadLog(l lawLedger, unit string) []memory.ExpRecord fails LedgerFailed {
+	l.store.GetExperimentLog(unit) catch {
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
 	}
 }
 
-func rigRun(r rig, e Engine, ask Ask) Outcome fails Refused {
-	with context { unitrun.Workspace: r.ws, fs.Files: r.mem, fs.Writes: r.mem, exec.Runner: r.bench, time.Clock: r.clock, tools.KernelPort: r.port } {
-		try e.Run(ask)
+func AppendRecord(l lawLedger, unit string, index int, r memory.ExpRecord, atMs int64) fails LedgerFailed {
+	let env = memory.Envelope{ID: memory.CommandID("exp-\(unit)-\(index)"), Actor: "experiment", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordExperiment{Unit: unit, Index: index, Record: r}}
+	let _ = l.store.Execute(env) catch {
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
+	case memory.InvalidInput | memory.InvalidTransition | memory.NotFound | memory.AlreadyExists | memory.CommandReused | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
+		return failed("the ledger refused record \(index) of \(unit)")
+	}
+}
+
+func TakeSlot(l lawLedger, host string, holder string, ref string, atMs int64, ttlMs int64) fails HostBusy | LedgerFailed {
+	pool.TakeMeasuring(l.store, host, holder, ref, atMs, ttlMs) catch {
+	case pool.SlotHeld as h:
+		return HostBusy{h}
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
+	}
+}
+
+func GiveSlot(l lawLedger, host string, holder string, ref string, atMs int64) fails LedgerFailed {
+	pool.GiveMeasuring(l.store, host, holder, ref, atMs) catch {
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
+	}
+}
+
+func HoldsSlot(l lawLedger, host string, holder string, atMs int64) bool fails LedgerFailed {
+	pool.Holds(l.store, host, holder, atMs) catch {
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
+	}
+}
+
+// lawUnit is a law's experiment unit and the store its ledger keeps.
+type lawUnit {
+	spec  Spec,
+	store memory.Store,
+}
+
+func lawEngine(store memory.Store, hooks Hooks) lawUnit { lawUnit{spec: Spec{Unit: "u", Hooks: hooks, SlotTtlMs: int64(60000)}, store: store} }
+
+func slotFor(e lawUnit, ttlMs int64) lawUnit { lawUnit{..e, spec: Spec{..e.spec, SlotTtlMs: ttlMs}} }
+
+func lawLog(e lawUnit) []memory.ExpRecord fails LedgerFailed {
+	with context { Ledger: lawLedger{e.store} } {
+		try logOf(e.spec)
+	}
+}
+
+func rigInit(r rig, e lawUnit, s Setup) int fails NoWorkspace | LedgerFailed {
+	with context { Ledger: lawLedger{e.store}, unitrun.Workspace: r.ws, fs.Files: r.mem, time.Clock: r.clock } {
+		try Init(e.spec, s)
+	}
+}
+
+func rigRun(r rig, e lawUnit, ask Ask) Outcome fails Refused {
+	with context { Ledger: lawLedger{e.store}, unitrun.Workspace: r.ws, fs.Files: r.mem, fs.Writes: r.mem, exec.Runner: r.bench, time.Clock: r.clock, tools.KernelPort: r.port } {
+		try e.spec.Run(ask)
 	}
 }
 
 // refusalOf is why the engine refused a, or LedgerFailed "it ran" when it ran.
-func refusalOf(r rig, e Engine, a Ask) Refused {
+func refusalOf(r rig, e lawUnit, a Ask) Refused {
 	let _ = rigRun(r, e, a) catch {
 	case x:
 		return x
@@ -560,15 +668,15 @@ func rigHead(r rig) string {
 
 func ask(d string) Ask { Ask{Command: "measure.sh", Description: d, Learned: "", Tokens: 1, Host: "", Load: ""} }
 
-func logLen(e Engine) int {
-	(e.Store.GetExperimentLog(e.Unit) catch {
+func logLen(e lawUnit) int {
+	(e.store.GetExperimentLog(e.spec.Unit) catch {
 	case memory.StoreFailed:
 		return -1
 	}).Len()
 }
 
-func replayed(e Engine, o Outcome, nowMs int64) bool {
-	let log = e.Store.GetExperimentLog(e.Unit) catch {
+func replayed(e lawUnit, o Outcome, nowMs int64) bool {
+	let log = e.store.GetExperimentLog(e.spec.Unit) catch {
 	case memory.StoreFailed:
 		return false
 	}
@@ -617,7 +725,7 @@ law TheEngineWritesTheVerdict(seed int) {
 		r.bench.Queue("measure.sh", exec.Result{Status: 0, Stdout: "done\n", Stderr: ""})
 		let noMetric = match refusalOf(r, e, ask("silent")) {
 		case NoMetric:
-			Fold(try logOf(e)).Runs == 5
+			Fold(try lawLog(e)).Runs == 5
 		case _:
 			false
 		}
@@ -688,11 +796,13 @@ law ARestartMidRunIsSettled(seed int) {
 		let _ = try rigRun(r, e, ask("baseline"))
 		let kept = rigHead(r)
 		let at = with context { time.Clock: r.clock } { NowMs() }
-		try appendRecord(e, memory.ExpBegun{V: memory.ExpVersion(), Run: 2, Segment: 1, Description: "stopped", AtMs: at}, at)
+		with context { Ledger: lawLedger{store} } {
+			try appendRecord(e.spec, memory.ExpBegun{V: memory.ExpVersion(), Run: 2, Segment: 1, Description: "stopped", AtMs: at}, at)
+		}
 		rigEdit(r, "half-written \(k)\n")
-		let mid = Status(try logOf(e), at) == Measured{2}
+		let mid = Status(try lawLog(e), at) == Measured{2}
 		let o = try rigRun(r, lawEngine(store, Hooks{Before: "", After: ""}), ask("after restart"))
-		let log = try logOf(e)
+		let log = try lawLog(e)
 		let settled = match log[4] {
 		case memory.ExpRun as x:
 			x.Run == 2 && x.Status == memory.ExpCrashed{-1} && x.Learned == RestartLearned()
@@ -746,7 +856,7 @@ law EachRecordSplitsItsTime(seed int) {
 	let step = 100 + ((seed%1000)+1000)%1000
 	let r = newTimedRig(Map[string, kernel.ScriptedOutcome]{}, step)
 	let store = memory.NewMemStore()
-	let e = Engine{..lawEngine(store, Hooks{Before: "", After: ""}), SlotTtlMs: int64(3 * step)}
+	let e = slotFor(lawEngine(store, Hooks{Before: "", After: ""}), int64(3*step))
 	r.bench.Queue("measure.sh", Metric("ms", "10"))
 	r.bench.Queue("checks.sh", exec.Result{Status: 0, Stdout: "", Stderr: ""})
 	r.bench.Queue("measure.sh", Metric("ms", "5"))
@@ -754,10 +864,10 @@ law EachRecordSplitsItsTime(seed int) {
 		let _ = try rigInit(r, e, lawSetup(noBudget()))
 		let o = try rigRun(r, e, ask("base"))
 		let split = o.Record.RunMs == int64(step) && o.Record.ChecksMs == int64(step) && o.Record.OtherMs == int64(0)
-		let short = Engine{..e, SlotTtlMs: int64(step / 2)}
+		let short = slotFor(e, int64(step/2))
 		let lostSlot = match refusalOf(r, short, ask("slow")) {
 		case SlotLost:
-			let log = try logOf(e)
+			let log = try lawLog(e)
 			let voided = match log[log.Len()-1] {
 			case memory.ExpVoided:
 				true

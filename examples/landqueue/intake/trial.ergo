@@ -54,7 +54,7 @@ func Rebuild(c Config, name string, base string, heads []Head, held []string, wa
 	case option.None:
 		return queue.GitFailed{Reason: "trial.lock is held"}
 	}
-	let lane = queue.Lanes.Create(name, base) catch {
+	let ws = queue.Lanes.Create(name, base) catch {
 	case queue.GitFailed as f:
 		queue.Lock.Release(token)
 		return f
@@ -66,20 +66,20 @@ func Rebuild(c Config, name string, base string, heads []Head, held []string, wa
 			withheld = withheld.Append(x)
 			continue
 		}
-		queue.Git.MergeHead(lane, x.Commit) catch {
+		queue.Git.MergeHead(ws.Dir, x.Commit) catch {
 		case queue.GitFailed | queue.DirtyWorkspace | queue.WrongBase:
 			withheld = withheld.Append(x)
 			continue
 		}
 		kept = kept.Append(x)
 	}
-	let tip = queue.Git.Head(lane) catch {
+	let tip = queue.Git.Head(ws.Dir) catch {
 	case queue.GitFailed as f:
 		queue.Lock.Release(token)
 		return f
 	}
 	queue.Lock.Release(token)
-	Rebuilt{Lane: lane, Tip: tip, Kept: kept, Withheld: withheld}
+	Rebuilt{Lane: ws.Dir, Tip: tip, Kept: kept, Withheld: withheld}
 }
 
 // keeps is whether every held commit is known not to be an ancestor of x.

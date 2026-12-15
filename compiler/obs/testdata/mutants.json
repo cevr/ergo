@@ -40,7 +40,7 @@
       "file": "compiler/obs/memory/memory.ergo",
       "decl": "Append",
       "from": "segments: o.Value.segments + text}",
-      "to": "segments: o.Value.segments}",
+      "to": "segments: o.Value.segments + text[0:0]}",
       "rule": "An appended segment reads back after the object's others.",
       "anchor": {"tests": ["compiler/obs/memory:law:obs.Store.SegmentsReadBack"]},
       "killers": ["compiler/obs/memory:law:obs.Store.SegmentsReadBack"]
@@ -73,7 +73,7 @@
       "file": "compiler/obs/hostview.ergo",
       "decl": "host",
       "from": "\t\trows = rows.Append(StoreRow{..u, Cap: cap})\n",
-      "to": "",
+      "to": "\t\tlet _ = u\n",
       "rule": "The view host names the store's bytes by kind.",
       "anchor": {"tests": ["compiler/obs/memory:law:obs.Observe.HostAnswersAlone"]},
       "killers": ["compiler/obs/memory:law:obs.Observe.HostAnswersAlone"]
@@ -95,7 +95,7 @@
       "file": "compiler/obs/host/host.ergo",
       "decl": "Globals",
       "from": "\t\tif !words && (a == \"--json\" || a == \"--yes\") {\n",
-      "to": "\t\tif a == \"--json\" || a == \"--yes\" {\n",
+      "to": "\t\tif (!words || true) && (a == \"--json\" || a == \"--yes\") {\n",
       "rule": "A --json after \"--\" is a word of the command, not the global flag.",
       "anchor": {"tests": ["compiler/obs/host:law:GlobalsKeepTheWords"]},
       "killers": ["compiler/obs/host:law:GlobalsKeepTheWords"]

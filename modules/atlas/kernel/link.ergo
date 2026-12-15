@@ -48,6 +48,54 @@ type WorkerLink {
 	},
 }
 
+// WorkerStarter starts kernel workers for the host: the contract the host
+// needs to bring a session back after its worker died, which a binary binds
+// (cmd/atlas starts a worker process; kernel/host's ScriptedWorkers start
+// in-process ones for the laws). The host starts a worker only when a cell
+// asks for one, never on its own when one dies.
+type WorkerStarter {
+	// Start is a fresh worker's link: one no frame has crossed yet. A worker
+	// that could not start fails WorkerNotStarted with why.
+	Start() WorkerLink fails WorkerNotStarted,
+
+	// AStartAfterADeathIsFresh: a started worker answers an open with its
+	// first frame, seq 1, ready for that session; after its link is closed
+	// (the worker gone), the next start is another worker, which answers the
+	// same open the same way, not the closed link, which gives none.
+	law AStartAfterADeathIsFresh(k int where 0 <= k && k <= 3) {
+		let session = "s" + strconv.Itoa(k)
+		let open = worker.OpenFrame{Session: session, Clock: 0, Seed: int64(k), HeapBytes: 0}
+		let a = Start() catch {
+		case WorkerNotStarted:
+			return false
+		}
+		a.Send(open)
+		let first = a.Next()
+		a.Close()
+		let b = Start() catch {
+		case WorkerNotStarted:
+			return false
+		}
+		b.Send(open)
+		let second = b.Next()
+		b.Close()
+		readyFirst(first, session) && readyFirst(second, session)
+	},
+}
+
+// WorkerNotStarted is a worker that could not start, and why.
+type WorkerNotStarted { Reason string }
+
+// readyFirst is whether f is a worker's first frame, ready for session.
+func readyFirst(f option.Option[worker.Frame], session string) bool {
+	match f {
+	case option.Some[worker.Frame] as fr:
+		fr.Value.Seq == 1 && readyFor(fr.Value.Event, session)
+	case option.None:
+		false
+	}
+}
+
 // readyFor is whether e says the worker is ready to serve session.
 func readyFor(e worker.Event, session string) bool {
 	match e {

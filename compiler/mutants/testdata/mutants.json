@@ -297,6 +297,19 @@
       "anchor": {
         "tests": ["compiler/mutants:law:LedgerSchemaMatchesGoAnchorRegenAndRefused"]
       }
+    },
+    {
+      "name": "mutants-plan-killer-outside-module-accepted",
+      "origin": "mutants-ergo-runs-a-killer-in-the-killers-package-p1",
+      "file": "compiler/mutants/plan.ergo",
+      "decl": "ResolveKillerInModule",
+      "from": "\tif strings.HasPrefix(pkg, root+\"/\") {\n",
+      "to": "\tif strings.HasPrefix(pkg, root) {\n",
+      "rule": "ResolveKillerInModule refuses a killer whose package only shares the module root as a name prefix (compilerx for compiler): the subpackage test needs the slash",
+      "killers": ["compiler/mutants:law:ResolveKillerInModuleMapsSameSiblingAndOutsidePackages"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:ResolveKillerInModuleMapsSameSiblingAndOutsidePackages"]
+      }
     }
   ]
 }

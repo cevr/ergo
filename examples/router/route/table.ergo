@@ -37,7 +37,7 @@ law AppliedIsTheTable(moves []int) {
 		match a.Answer {
 		case Applied as m:
 			want = m.Table
-		case _:
+		case Cancelled, Refused:
 		}
 	}
 	SameTable(BoardOf(run.Final).Table, want)
@@ -105,6 +105,38 @@ func Unrouted(t Table, topic string) Table {
 		}
 	}
 	Table{Routes: routes}
+}
+
+// UnroutedUnknownTopicPreservesTable: routing a topic the table already
+// has replaces its route in place (the length is unchanged, the new
+// destination is the topic's, and no topic is routed twice), and
+// removing a topic the table has not got leaves the table itself.
+law UnroutedUnknownTopicPreservesTable(topics []string, missing string) {
+	let mut t = Table{Routes: []Route{}}
+	for topic in topics {
+		t = Routed(t, topic, "disk")
+	}
+	if topics.Len() > 0 {
+		let rerouted = Routed(t, topics[0], "socket")
+		if rerouted.Routes.Len() != t.Routes.Len() {
+			return false
+		}
+		let want = option.Some[string]{Value: "socket"}
+		if DestOf(rerouted, topics[0]) != want {
+			return false
+		}
+		for i, r in rerouted.Routes {
+			for j, other in rerouted.Routes {
+				if i < j && r.Topic == other.Topic {
+					return false
+				}
+			}
+		}
+	}
+	if DestOf(t, missing) == option.None {
+		return SameTable(Unrouted(t, missing), t)
+	}
+	true
 }
 
 // DestOf is the destination of topic in t, if it has a route.

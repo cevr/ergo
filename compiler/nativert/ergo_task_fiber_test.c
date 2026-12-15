@@ -6,6 +6,8 @@
 #include "ergo_rt.h"
 #include "fiber.h"
 
+void ergo_std_sleep(int64_t d);
+
 static int failures;
 
 static void say(const char *s) {
@@ -331,6 +333,60 @@ static int asleep_child_ends_as_go(void) {
 #endif
 }
 
+static _Atomic uint32_t sleep_started;
+static _Atomic uint32_t sleep_returned;
+static _Atomic uint32_t sleep_saw_stopping;
+
+static void sleep_hour_fiber(void *arg) {
+    (void)arg;
+    atomic_store_explicit(&sleep_started, 1u, memory_order_release);
+    ergo_std_sleep(3600LL * 1000000000LL);
+    atomic_store_explicit(&sleep_saw_stopping, ergo_fiber_stopping() ? 1u : 0u, memory_order_release);
+    atomic_store_explicit(&sleep_returned, 1u, memory_order_release);
+}
+
+static void sleep_hour_stop_check(bool det) {
+    atomic_store_explicit(&sleep_started, 0u, memory_order_relaxed);
+    atomic_store_explicit(&sleep_returned, 0u, memory_order_relaxed);
+    atomic_store_explicit(&sleep_saw_stopping, 0u, memory_order_relaxed);
+    uint64_t before = ergo_now();
+    ErgoFiber *sf = ergo_spawn(sleep_hour_fiber, NULL);
+    while (atomic_load_explicit(&sleep_started, memory_order_acquire) == 0u ||
+           atomic_load_explicit(&sf->state, memory_order_acquire) != ERGO_FIBER_PARKED) {
+        ergo_yield();
+    }
+    LAW("SleepHourParksBeforeReturn", atomic_load_explicit(&sleep_returned, memory_order_acquire) == 0u);
+    ergo_fiber_stop(sf);
+    ErgoFiberResult sr = ergo_join(sf);
+    LAW("StoppedHourSleepWakesStopped", sr.status == ERGO_FIBER_STOPPED &&
+        atomic_load_explicit(&sleep_returned, memory_order_acquire) == 1u &&
+        atomic_load_explicit(&sleep_saw_stopping, memory_order_acquire) == 1u &&
+        (!det || ergo_now() == before));
+}
+
+static void sleep_det_main(void *arg) {
+    (void)arg;
+    uint64_t t0 = ergo_now();
+    ergo_std_sleep(0);
+    LAW("SleepZeroDoesNotAdvanceClock", ergo_now() == t0);
+    ergo_std_sleep(-1);
+    LAW("SleepNegativeDoesNotAdvanceClock", ergo_now() == t0);
+    ergo_std_sleep(1000000);
+    LAW("SleepOneMsAdvancesSchedulerClock", ergo_now() == t0 + 1000000ull);
+    if (ergo_now() != t0 + 1000000ull) {
+        return;
+    }
+    sleep_hour_stop_check(true);
+}
+
+static void sleep_real_main(void *arg) {
+    (void)arg;
+    ergo_std_sleep(0);
+    ergo_std_sleep(-1);
+    ergo_std_sleep(1000000);
+    sleep_hour_stop_check(false);
+}
+
 int main(int argc, char **argv, char **envp) {
     (void)argc;
     (void)argv;
@@ -395,6 +451,21 @@ int main(int argc, char **argv, char **envp) {
         c.deterministic = true;
         c.seed = seed;
         LAW("QueueSchedRuns", ergo_sched_run(&c, park_main, NULL, NULL) == 0);
+    }
+    ergo_std_sleep(0);
+    ergo_std_sleep(-1);
+    for (uint64_t seed = 1; seed <= 8; seed++) {
+        ErgoSchedConfig c;
+        __builtin_memset(&c, 0, sizeof c);
+        c.deterministic = true;
+        c.seed = seed;
+        LAW("SleepDetSchedRuns", ergo_sched_run(&c, sleep_det_main, NULL, NULL) == 0);
+    }
+    if (failures == 0) {
+        ErgoSchedConfig c;
+        __builtin_memset(&c, 0, sizeof c);
+        c.workers = 1u;
+        LAW("SleepRealSchedRuns", ergo_sched_run(&c, sleep_real_main, NULL, NULL) == 0);
     }
     /* The fiber's end dropped the body, its run record and its reference
        to the cell; the joins and handle drops the rest. */

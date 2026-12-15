@@ -264,6 +264,10 @@ github.com/cevr/ergo/runtime/v1/exec.ExecWaitDetached	exec	waitBody
 github.com/cevr/ergo/runtime/v1/exec.ExecReplace	exec	replaceBody
 github.com/cevr/ergo/runtime/v1/exec.ExecConfine	exec	confineBody
 github.com/cevr/ergo/runtime/v1/exec.ExecConfineSink	exec	confineSinkBody
+github.com/cevr/ergo/runtime/v1/exec.MemSessions	exec	memBody
+github.com/cevr/ergo/runtime/v1/exec.ExecNewMemSessions	exec	memNativeNewSessions
+github.com/cevr/ergo/runtime/v1/exec.ExecMemPollDetached	exec	memNativePollDetached
+github.com/cevr/ergo/runtime/v1/exec.ExecMemWaitDetached	exec	memNativeWaitDetached
 github.com/cevr/ergo/runtime/v1/exec.Running	t	running
 github.com/cevr/ergo/runtime/v1/exec.RunningReader	t	running
 github.com/cevr/ergo/runtime/v1/exec.Running.Pid	c	ergo_exec_running_pid	h	int
@@ -490,6 +494,12 @@ github.com/cevr/ergo/runtime/v1/net.NetListenUnix	net	listenUnixBody
 github.com/cevr/ergo/runtime/v1/net.NetDialUnix	net	dialUnixBody
 github.com/cevr/ergo/runtime/v1/net.NetHostSendFDs	c	ergo_net_send_fds	int,string,string	int,int
 github.com/cevr/ergo/runtime/v1/net.NetHostRecvFDs	c	ergo_net_recv_fds	int,int,int	string,string,int,int
+github.com/cevr/ergo/runtime/v1/net.FD	net	fdBody
+github.com/cevr/ergo/runtime/v1/net.NetAdoptFD	net	adoptFDBody
+github.com/cevr/ergo/runtime/v1/net.NetOpenFileFD	net	openFileFDBody
+github.com/cevr/ergo/runtime/v1/net.NetHostDup	c	ergo_net_dup	int	int,int
+github.com/cevr/ergo/runtime/v1/net.NetHostKind	c	ergo_net_kind	int	int,int
+github.com/cevr/ergo/runtime/v1/net.NetHostOpenFile	c	ergo_net_open_file	string	int,int,int
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http	decodePathBody
 github.com/cevr/ergo/runtime/v1/http.HTTPListen	http	listenBody
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	c	ergo_signal_number	int	int

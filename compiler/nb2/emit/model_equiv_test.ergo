@@ -415,6 +415,12 @@ func TmpCount(m mutModelEmitter) int { m.inner.TmpCount() }
 
 func TmpReg(m mutModelEmitter, i int) uint8 { m.inner.TmpReg(i) }
 
+func SavedCount(m mutModelEmitter) int { m.inner.SavedCount() }
+
+func SavedReg(m mutModelEmitter, i int) uint8 { m.inner.SavedReg(i) }
+
+func TargetArch(m mutModelEmitter) objfmt.Arch { m.inner.TargetArch() }
+
 func FrameReg(m mutModelEmitter) uint8 { m.inner.FrameReg() }
 
 func StackReg(m mutModelEmitter) uint8 { m.inner.StackReg() }

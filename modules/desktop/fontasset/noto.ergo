@@ -1,0 +1,151 @@
+// Package fontasset bundles the OFL-licensed NotoSans-Latin.ttf typeface as the
+// default desktop UI font asset so programs need not carry their own font file.
+
+import embed
+import os
+import testing
+import ui/font
+import ui/raster
+import ui/scene
+
+let notoBytes = embed.File[[]byte]("NotoSans-Latin.ttf")
+
+// DefaultFont parses and returns the bundled NotoSans-Latin font.
+func DefaultFont() font.Font fails font.FontMissing | font.OutlinesUnsupported {
+	try font.Parse(notoBytes)
+}
+
+type notoAllocHost { allocs testing.AllocCounter } implements notoSteadyAllocs
+
+type notoSteadyAllocs {
+	notoCountSteadyPaint(runs int, fr mut raster.Frame, sc scene.Scene, a scene.Assets, dmg scene.Damage) int,
+
+	// BundledNotoParsesAsciiAndKerns verifies that DefaultFont parses every
+	// printable ASCII (0x20..0x7E) and Latin-1 (0xA0..0xFF) codepoint with
+	// non-empty outlines on non-spaces, satisfies MeasureEqualsDrawnAdvance
+	// with GPOS kerning, and executes steady-state raster Paint and PaintDamage with
+	// zero heap allocations.
+	law BundledNotoParsesAsciiAndKerns(seed int) {
+		let f = DefaultFont() catch {
+		case font.FontMissing, font.OutlinesUnsupported:
+			return false
+		}
+		if f.UnitsPerEm <= 0 || f.NumGlyphs <= 0 {
+			return false
+		}
+		if !notoCheckGlyphs(f) {
+			return false
+		}
+		if !notoCheckMeasure(f, seed) {
+			return false
+		}
+		let mut at = font.NewAtlas()
+		let mut sc = scene.New(0xffffffff)
+		let _ = font.DrawRun(&at, &sc, f, "AV", float32(16), 8, 24, 0x1f2328ff) catch {
+		case font.GlyphUnsupported, font.FontMissing:
+			return false
+		}
+		if sc.GX.Len() == 0 {
+			return false
+		}
+		let mut fr = raster.NewFrame(100, 50)
+		let assets = scene.Assets{Atlas: at.Mask, Images: []scene.Image{}}
+		scene.Box(&sc, 4, 4, 80, 32, 4, 4, 4, 4, 0x112233ff, 1, 0x000000ff)
+		scene.Box(&sc, 10, 10, 40, 16, 2, 2, 2, 2, 0x224466ff, 1, 0x111111ff)
+		let dmg = scene.Damage{Whole: false, Rects: []scene.Rect{scene.Rect{X0: 4, Y0: 4, X1: 84, Y1: 36}}}
+		raster.Paint(&fr, sc, assets)
+		raster.PaintDamage(&fr, sc, assets, dmg)
+		notoCountSteadyPaint(5, &fr, sc, assets, dmg) == 0
+	},
+}
+
+func notoCountSteadyPaint(h notoAllocHost, runs int, fr mut raster.Frame, sc scene.Scene, a scene.Assets, dmg scene.Damage) int {
+	h.allocs.PerRun(runs, func() {
+		raster.Paint(fr, sc, a)
+		raster.PaintDamage(fr, sc, a, dmg)
+	})
+}
+
+func notoNewAllocHost() notoAllocHost needs os.TestAmbient {
+	notoAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+let notoOnAllocs = context needs os.TestAmbient { notoSteadyAllocs: notoNewAllocHost() }
+
+func notoCheckRange(f font.Font, lo int, hi int, spaceCp int) bool {
+	for cp in lo..hi {
+		let gid = font.GlyphIndex(f, rune(cp)) catch {
+		case font.GlyphUnsupported:
+			return false
+		}
+		let ol = font.Outline(f, gid) catch {
+		case font.FontMissing:
+			return false
+		}
+		if cp != spaceCp && ol.Segments.Len() == 0 {
+			return false
+		}
+	}
+	true
+}
+
+func notoCheckGlyphs(f font.Font) bool {
+	notoCheckRange(f, 0x20, 0x7F, 0x20) && notoCheckRange(f, 0xA0, 0x100, 0xA0)
+}
+
+func notoNextSeed(st mut uint64) int {
+	*st = *st*uint64(6364136223846793005) + uint64(1442695040888963407)
+	int((*st >> uint64(32)) & uint64(0x7fffffff))
+}
+
+func notoUnkernedSum(f font.Font, parts []string, size float32) float32 fails font.GlyphUnsupported {
+	let mut sum = float32(0)
+	for p in parts {
+		sum = sum + try font.Measure(f, p, size)
+	}
+	sum
+}
+
+func notoCheckMeasure(f font.Font, seed int) bool {
+	let mut s = seed
+	if s < 0 {
+		s = -(s + 1)
+	}
+	let mul uint64 = 0x9e3779b97f4a7c15
+	let add uint64 = 0x517cc1b727220a95
+	let mut st = uint64(s)*mul ^ add
+	let palette = []string{"A", "V", "T", "o", "W", "a", "L", "Y", " ", "é", "ñ", "ç", "ü"}
+	let size = float32(12 + notoNextSeed(&st)%20)
+	let x0 = float32(notoNextSeed(&st)%40) / float32(4)
+	let y0 = float32(20 + notoNextSeed(&st)%40)
+	let n = 1 + notoNextSeed(&st)%12
+	let mut text = ""
+	for _ in 0..n {
+		text = text + palette[notoNextSeed(&st)%palette.Len()]
+	}
+	let measured = font.Measure(f, text, size) catch {
+	case font.GlyphUnsupported:
+		return false
+	}
+	let mut at = font.NewAtlas()
+	let mut sc = scene.New(0x000000ff)
+	let drawn = font.DrawRun(&at, &sc, f, text, size, x0, y0, 0xffffffff) catch {
+	case font.GlyphUnsupported, font.FontMissing:
+		return false
+	}
+	if measured != drawn {
+		return false
+	}
+	let unkerned = notoUnkernedSum(f, []string{"A", "V", "T", "o", "V", "o"}, size) catch {
+	case font.GlyphUnsupported:
+		return false
+	}
+	let avo = font.Measure(f, "AVToVo", size) catch {
+	case font.GlyphUnsupported:
+		return false
+	}
+	if avo >= unkerned {
+		return false
+	}
+	sc.Len() == 1 && sc.Kind[0] == scene.KindGlyphs
+}

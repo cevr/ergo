@@ -268,7 +268,7 @@
       "file": "compiler/format/pretty.ergo",
       "decl": "stripParens",
       "from": "\t\tif !plain || p.holdsLiteral(inner) {\n",
-      "to": "\t\tif true {\n",
+      "to": "\t\tif plain || true {\n",
       "rule": "R16: parentheses the tree does not need are removed.",
       "killers": ["compiler/format:R16RedundantParentheses"],
       "gap": "not-run-crunch"

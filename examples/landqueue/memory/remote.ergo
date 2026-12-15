@@ -5,7 +5,6 @@
 
 import landqueue/queue
 import option
-import strings
 import sync
 
 // Remote is queue.Remote over a Git's refs: the hub's main is
@@ -55,9 +54,12 @@ func Push(r Remote, remote string, old string, new string) fails queue.PushRefus
 		return queue.GitFailed{Reason: "no commit to push"}
 	}
 	let w = r.w.Get()
+	if !hasCommit(w, r.hub, new) {
+		return queue.GitFailed{Reason: "fatal: bad revision " + new}
+	}
 	let mut refs = w.refs
 	refs[MainRef(r, remote)] = new
-	r.w.Set(world{commits: w.commits, refs: refs, lanes: w.lanes})
+	r.w.Set(world{commits: w.commits, refs: refs, lanes: w.lanes, seed: w.seed, copies: w.copies})
 }
 
 // Checked is a check the memory check ran: its candidate and its end.
@@ -76,7 +78,7 @@ func NewCheck(g Git, failed Map[string, []string], others []string) ScriptedChec
 
 // Check is the candidate's end in lane.
 func Check(c ScriptedCheck, lane string, candidate string) queue.CheckEnd {
-	let end = queue.CheckEnd{Failed: scriptedEnd(c, strings.TrimPrefix(lane, "/lanes/"), candidate)}
+	let end = queue.CheckEnd{Failed: scriptedEnd(c, lane, candidate)}
 	c.ran.Set(c.ran.Get().Append(Checked{Candidate: candidate, End: end}))
 	end
 }

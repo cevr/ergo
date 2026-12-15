@@ -35,6 +35,17 @@
       "sh",
       "-c",
       "cd {root}/compiler && {bin:ergo} test --fresh --run queueSuite.QueuesParkAndWakeAsGo ./nb2/emit"
+    ],
+    "exec-detach": [
+      "sh",
+      "-c",
+      "cd {root}/compiler && {bin:ergo} test --fresh -k \"(^|[.])(ExecDetachedRunFreestandingHandoffLeavesChildAlive)$\" ./nativert"
+    ]
+,
+    "exec-ptyproc": [
+      "sh",
+      "-c",
+      "cd {root}/compiler && {bin:ergo} test --fresh --run ExecPTYChildFreestandingEchoAndNotFound ./nativert"
     ]
   },
   "mutants": [
@@ -516,9 +527,8 @@
       "regenerate": {
         "dir": ".",
         "argv": [
-          "go",
-          "run",
-          "./scripts/nativert-prebuilt"
+          "sh",
+          "compiler/nativert/prebuilt.sh"
         ]
       }
     },
@@ -536,9 +546,8 @@
       "regenerate": {
         "dir": ".",
         "argv": [
-          "go",
-          "run",
-          "./scripts/nativert-prebuilt"
+          "sh",
+          "compiler/nativert/prebuilt.sh"
         ]
       }
     },
@@ -556,9 +565,8 @@
       "regenerate": {
         "dir": ".",
         "argv": [
-          "go",
-          "run",
-          "./scripts/nativert-prebuilt"
+          "sh",
+          "compiler/nativert/prebuilt.sh"
         ]
       }
     },
@@ -609,9 +617,8 @@
       "regenerate": {
         "dir": ".",
         "argv": [
-          "go",
-          "run",
-          "./scripts/nativert-prebuilt"
+          "sh",
+          "compiler/nativert/prebuilt.sh"
         ]
       }
     },
@@ -886,7 +893,7 @@
       "from": "    if (grace > 0) {\n        (void)sys(X_KILL, -group, 15 /* SIGTERM */, 0, 0, 0);",
       "to": "    if (grace < 0) {\n        (void)sys(X_KILL, -group, 15 /* SIGTERM */, 0, 0, 0);",
       "rule": "Kill with a grace sends SIGTERM first and waits it out (ExecKill): a sleep killed with a grace ends by signal 15 (143), never 9.",
-      "killers": ["runtime/v1/exec:TestNativeExecPrimitivesAgreeWithGo"]
+      "killers": ["compiler/nativert:ErgoExecTermPrimitivesHold"]
     },
     {
       "name": "nativert-exec-term-alive-always",
@@ -895,7 +902,7 @@
       "from": "    sweep();\n    return running(pid, start) ? 1 : 0;",
       "to": "    sweep();\n    return start >= 0 ? 1 : 0;",
       "rule": "Alive answers whether the program named by pid and start still runs (ExecAlive): after Kill, or with another start, it is 0.",
-      "killers": ["runtime/v1/exec:TestNativeExecPrimitivesAgreeWithGo"]
+      "killers": ["compiler/nativert:ErgoExecTermPrimitivesHold"]
     },
     {
       "name": "nativert-exec-term-raw-keeps-isig",
@@ -1030,6 +1037,27 @@
     {"name":"sup-exit-record-skipped","origin":"wf10 NATIVERT-SUP-INFALLIBLE-EXIT-AND-NONBLOCKING-STOP","file":"compiler/nativert/sup.c","from":"    if (ergo_actor_send(sup, &r->m) != ERGO_SEND_OK) {\n","to":"    if (ergo_actor_self() == sup || ergo_actor_send(sup, &r->m) != ERGO_SEND_OK) {\n","rule":"Every exit of a monitored child reaches the supervisor, the one of a child that ended before its monitor too, whose report runs on the supervisor's own busy fiber (FateDesign.ExitsOnce).","killers":["make:compiler/nativert:test-actor"]},
     {"name":"nativert-task-stack-is-a-small-slot","origin":"wf10 NB2-FIXPOINT-STAGE3-BUILDS-ON-THE-FIBERS-RUNTIME r1","file":"compiler/nativert/ergo_task_fiber.c","from":"    cfg.stack_reserve = task_stack_reserve();\n","to":"","rule":"A task's stack slot is reserved to Main's limit (1 GiB, or a sixty-fourth of RLIMIT_AS), committed on touch, as Go grows a goroutine's stack to main's: a finite recursion past 256 KiB on a task runs to its result (the native self-build's stage 3 died at 256 KiB).","killers":["command:task-stack"]},
     {"name":"nativert-task-stack-regions-are-writable","origin":"wf10 NB2-TASK-STACKS-MAP-UNDER-A-SMALL-ADDRESS-SPACE r1","file":"compiler/nativert/fiber.c","from":"    void *m = pool_grows(p) ? ergo_os_reserve(bytes) : ergo_os_map(bytes, true);\n","to":"    void *m = ergo_os_map(bytes, true);\n","rule":"A pool whose stacks grow in place reserves its regions untouchable (PROT_NONE), outside RLIMIT_DATA: under a data bound a live task costs what its stack holds, not its 1 GiB reserve, so tasks map there as Go's goroutines do (StacksGrowUnderADataBound; the three task laws of compiler/nb2/emit died with \"cannot map a task's stack\" under the test runner's 2 GiB RLIMIT_DATA).","killers":["make:compiler/nativert:test-sched"]},
-    {"name":"nativert-task-stack-keeps-what-it-grew","origin":"wf10 NB2-TASK-STACKS-MAP-UNDER-A-SMALL-ADDRESS-SPACE r1","file":"compiler/nativert/fiber.c","from":"    if (lo < keep) {\n        ergo_os_drop_pages(lo, (size_t)(keep - lo));","to":"    if (lo < keep && 0) {\n        ergo_os_drop_pages(lo, (size_t)(keep - lo));","rule":"A slot given back loses what its fiber grew (its pages and its charge against RLIMIT_DATA), cached or not: else a second deep task on a fresh slot runs past the data bound (StacksGrowUnderADataBound).","killers":["make:compiler/nativert:test-sched"]}
+    {"name":"nativert-task-stack-keeps-what-it-grew","origin":"wf10 NB2-TASK-STACKS-MAP-UNDER-A-SMALL-ADDRESS-SPACE r1","file":"compiler/nativert/fiber.c","from":"    if (lo < keep) {\n        ergo_os_drop_pages(lo, (size_t)(keep - lo));","to":"    if (lo < keep && 0) {\n        ergo_os_drop_pages(lo, (size_t)(keep - lo));","rule":"A slot given back loses what its fiber grew (its pages and its charge against RLIMIT_DATA), cached or not: else a second deep task on a fresh slot runs past the data bound (StacksGrowUnderADataBound).","killers":["make:compiler/nativert:test-sched"]},
+    {"name":"nativert-process-read-line-keeps-trailing-newline","origin":"STD-PROCESS-CHILD-PROC-HAS-C-ROWS","file":"compiler/nativert/ergo_process.c","from":"        if (len > 0 && p->out[len - 1] == '\\n') len--;","to":"        if (len > 0 && p->out[len - 1] == '\\0') len--;","rule":"ReadLine and ReadLineWithin strip the trailing newline (and CR) as Go readStdout does: a line that keeps its newline reaches the caller with the terminator still on it (ProcessChildFreestandingLinesTimeoutAndKill).","killers":["compiler/nativert:ProcessChildFreestandingLinesTimeoutAndKill"]},
+    {"name":"nativert-exec-detach-close-closes-taken-stdout","origin":"STD-EXEC-DETACHED-RUN-HAS-C-ROWS r1","file":"compiler/nativert/ergo_exec_detach.c","from":"    return __atomic_exchange_n(&d->stdout_fd, -1, __ATOMIC_ACQ_REL);\n","to":"    return __atomic_load_n(&d->stdout_fd, __ATOMIC_ACQUIRE);\n","rule":"TakeStdout hands its fd out once by exchanging the slot to -1: a plain load leaves the slot set, so Close exchanges it back and closes the stdout the caller took (ExecDetachedRunFreestandingHandoffLeavesChildAlive: taken stdout still readable after Close).","killers":["command:exec-detach"]},
+    {"name":"nativert-exec-waitfor-skips-initial-wnohang","origin":"wf10 STD-EXEC-WAIT-FOR-DEADLINE-HAS-A-C-ROW r1","file":"compiler/nativert/ergo_exec_waitfor.c","from":"    int64_t r = wait_once(pid, &raw);\n","to":"    int64_t r = 0; (void)raw;\n","rule":"ExecWaitFor checks the ended child before arming any deadline (runtime/v1/exec ExecWaitFor's exited select): a child already exited is reaped with timeout_ns <= 0 (ExecWaitForFreestandingImmediateAndExpiredLeaveChildAlive), never Expired by a deadline checked first.","killers":["compiler/nativert:ExecWaitForFreestandingImmediateAndExpiredLeaveChildAlive"]},
+    {"name":"nativert-exec-pipe-open-drops-cloexec","origin":"STD-EXEC-PIPE-PRIMITIVES-HAVE-C-ROWS","file":"compiler/nativert/ergo_exec_pipe.c","from":"    int64_t r = xsys(ERGO_NR_PIPE2, (int64_t)(uintptr_t)fds, XP_O_CLOEXEC, 0, 0, 0);\n","to":"    int64_t r = xsys(ERGO_NR_PIPE2, (int64_t)(uintptr_t)fds, 0, 0, 0, 0);\n","rule":"ExecOpenPipe's pipe2 carries O_CLOEXEC (os.Pipe): both ends of a fresh pipe have FD_CLOEXEC set, so neither leaks across an exec (ergo_exec_pipe_test.c's OpenCloexec case).","killers":["compiler/nativert:ExecPipeFreestandingOpenDupReattachAndBrokenPipe"]},
+    {"name":"nativert-exec-pty-resize-swaps-rows-and-cols","origin":"wf10 STD-EXEC-PTY-OPEN-AND-REATTACH-HAVE-NATIVE-ROWS-P1 r1","file":"compiler/nativert/ergo_exec.c","from":"    XWinsize ws = {(uint16_t)rows, (uint16_t)cols, (uint16_t)xpixels, (uint16_t)ypixels};\n","to":"    XWinsize ws = {(uint16_t)cols, (uint16_t)rows, (uint16_t)xpixels, (uint16_t)ypixels};\n","rule":"ergo_exec_pty_resize passes rows in ws_row and cols in ws_col to TIOCSWINSZ: resizing a PTY to non-square (43x132) and reading ergo_exec_pty_size back observes rows == 43 and cols == 132.","killers":["make:compiler/nativert:test-exec-running"]},
+    {"name":"task-host-sleep-stop-does-not-interrupt","origin":"wf10 STD-PRELUDE-SLEEP-HAS-A-C-ROW-P1 r1","file":"compiler/nativert/ergo_std.c","from":"    if (ergo_sleep != NULL && ergo_fiber_self != NULL && ergo_fiber_self() != NULL) {\n","to":"    if (0 && ergo_sleep != NULL && ergo_fiber_self != NULL && ergo_fiber_self() != NULL) {\n","rule":"ergo_std_sleep parks a running fiber via ergo_sleep so a task stop interrupts a long sleep cleanly instead of blocking the worker thread in nanosleep.","killers":["command:freestanding-c"]},
+    {"name":"nativert-exec-ptyproc-skips-controlling-tty","origin":"STD-EXEC-PTY-CHILD-START-AND-SPAWN-HAVE-C-ROWS r1","file":"compiler/nativert/ergo_exec_ptyproc.c","from":"    if (e == 0) {\n        e = psys(P_SETSID, 0, 0, 0, 0, 0);\n        e = e < 0 ? e : 0; /* setsid gives the new session id: a pid, not 0 */\n        step = 2;\n    }\n    if (e == 0) {\n        sfd = psys(P_OPENAT, P_AT_FDCWD, (int64_t)(uintptr_t)slave, P_O_RDWR | P_O_CLOEXEC, 0, 0);\n        e = sfd < 0 ? sfd : 0;\n        if (e == 0) {\n            step = 3;\n        }\n    }\n    if (e == 0) {\n        e = psys(P_IOCTL, sfd, P_TIOCSCTTY, 0, 0, 0);\n        if (e == 0) {\n            step = 4;\n        }\n    }","to":"    if (e == 0) {\n        sfd = psys(P_OPENAT, P_AT_FDCWD, (int64_t)(uintptr_t)slave, P_O_RDWR | P_O_CLOEXEC, 0, 0);\n        e = sfd < 0 ? sfd : 0;\n        if (e == 0) {\n            step = 3;\n        }\n    }","rule":"A PTY child is a session leader with the slave as its controlling terminal (setsid, TIOCSCTTY): without them its /dev/tty cannot be opened (ExecPTYChildFreestandingEchoAndNotFound: the sh echo writes tty through /dev/tty).","killers":["command:exec-ptyproc","compiler/nativert:ExecPTYChildFreestandingEchoAndNotFound"]},
+    {"name":"nativert-script-release-lifo","origin":"wf10 NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P2 r1","file":"compiler/nativert/ergo_script.c","from":"    ScriptHeldCall *e = op->held_head;\n    if (e == NULL) {","to":"    ScriptHeldCall *e = op->held_tail;\n    if (e == NULL) {","rule":"Release answers the oldest held call first (FIFO), not the newest: two held callers get the first and second released closures in their call order (ergo_script_test.c's ReleaseAnswersOldestFirst).","killers":["compiler/nativert:FreestandingScriptOpsHoldReleaseAndReport"]},
+    {"name":"nativert-actor-drainer-skips-turn-arena-reset","origin":"wf10 NATIVERT-ACTOR-DRAINER-RESETS-TURN-ARENA r1","file":"compiler/nativert/actor.c","from":"        if (d->turn_arena != NULL) {\n            drainer_arena_reset(d);\n        }\n","to":"        if (0 && d->turn_arena != NULL) {\n            drainer_arena_reset(d);\n        }\n","rule":"Each actor drainer resets its per-drainer turn arena as soon as sp->step returns, so 10,000 turns allocating 1 KiB each stay on 1 OS chunk instead of allocating linearly (test_turn_arena in actor_test.c asserts chunks == 1).","killers":["make:compiler/nativert:test-actor"]},
+    {"name":"nativert-task-limit-steps-ignores-tighter-cap","origin":"wf10 STD-TASK-LIMIT-STEPS-C-SYMBOL-CAPS-ACTOR-STEPS r1","file":"compiler/nativert/ergo_task.c","from":"    if (*limit == 0u || target < *limit) {\n","to":"    if (*limit == 0u) {\n","rule":"ergo_task_limit_steps caps a step budget at the tighter of the existing limit and n more steps from now (Go's TaskLimitSteps chains a nested budget, so the tightest remaining wins): a second tighter call must shrink the budget (LimitSteps test: 100 then 5 leaves 8 total steps, not 100).","killers":["command:freestanding-c"]},
+    {"name":"nativert-prebuilt-darwin-serves-an-elf-table","origin":"wf10 NATIVERT-PREBUILT-HAS-DARWIN-ARM64-OBJECTS r1","file":"compiler/nativert/prebuilt_darwin_arm64.ergo","from":"\t\tdecodePrebuiltHex(prebuiltDarwinArm64ObjErgoSys()),","to":"\t\tdecodePrebuiltHex(prebuiltObjErgoSys()),","rule":"The darwin/arm64 table holds Mach-O arm64 objects, not the linux/amd64 table\u0027s ELF objects: every unit carries a 64-bit Mach-O header (MH_MAGIC_64, CPU_TYPE_ARM64, MH_OBJECT), and the unit names are the declared darwin list (Freestanding() with io_darwin_kqueue.c in place of io_linux_uring.c, minus ergo_mem.c and the five units with no darwin arm).","killers":["compiler/nativert:PrebuiltDarwinArm64ObjectsAreMachOArm64"]},
+    {"name":"nativert-os-darwin-signal-number-is-linuxs","origin":"wf10 NATIVERT-OS-HAS-A-DARWIN-ARM r1","file":"compiler/nativert/ergo_os_darwin.c","from":"    case 4:\n        return SIGUSR1;\n","to":"    case 4:\n        return 10;\n","rule":"ergo_signal_number answers Darwin's signal numbers (SIGUSR1 30, SIGUSR2 31), not Linux's, so std signal's SignalNumber is Go's darwin answer.","killers":["make:compiler/nativert:test-darwin-os"]},
+    {"name":"nativert-os-darwin-raw-keeps-canonical","origin":"wf10 NATIVERT-OS-HAS-A-DARWIN-ARM r1","file":"compiler/nativert/ergo_os_darwin.c","from":"        next.c_lflag &= ~(tcflag_t)(ECHO | ECHONL | ICANON | ISIG | IEXTEN);\n","to":"        next.c_lflag &= ~(tcflag_t)(ECHO | ECHONL | ISIG | IEXTEN);\n","rule":"ergo_term_enter's raw mode is Go's rawState over tcsetattr: canonical input, echo and signals off, CS8, VMIN 1; ergo_term_leave restores the saved state.","killers":["make:compiler/nativert:test-darwin-os"]},
+    {"name":"nativert-os-darwin-peek-reads-input-as-resize","origin":"wf10 NATIVERT-OS-HAS-A-DARWIN-ARM r1","file":"compiler/nativert/ergo_os_darwin.c","from":"            if (ev[i].filter == EVFILT_SIGNAL) {\n","to":"            if (ev[i].filter != EVFILT_SIGNAL) {\n","rule":"ergo_term_peek's kqueue wait tells standard input's readiness (EVFILT_READ) from a window change (EVFILT_SIGNAL SIGWINCH): readable input is read and peeked, not reported as resized.","killers":["make:compiler/nativert:test-darwin-os"]},
+    {"name":"nativert-os-darwin-unwatch-defaults-user-signals","origin":"wf10 NATIVERT-OS-HAS-A-DARWIN-ARM r1","file":"compiler/nativert/ergo_os_darwin.c","from":"--sig.held[c] == 0 && c <= 3) {\n","to":"--sig.held[c] == 0 && c <= 5) {\n","rule":"The last unwatch gives SIGINT, SIGTERM and SIGHUP the default action and leaves SIGUSR1 and SIGUSR2 caught and dropped, as Go's os/signal does after signal.Stop.","killers":["make:compiler/nativert:test-darwin-os"]},
+    {"name":"nativert-fs-darwin-enametoolong-is-linuxs","origin":"W1215M NATIVERT-FS-AND-SYS-FS-HAVE-DARWIN-ARMS r1","file":"compiler/nativert/ergo_fs.c","from":"    H_ENAMETOOLONG = 63,","to":"    H_ENAMETOOLONG = 36,","rule":"On darwin a path past the limit is Darwin's ENAMETOOLONG (63), the errno std's darwinErrnoText reads (ergo_fs_darwin_test.c test_files).","killers":["make:compiler/nativert:test-darwin-fs"]},
+    {"name":"nativert-fs-darwin-dent-offset-repeats","origin":"W1215M NATIVERT-FS-AND-SYS-FS-HAVE-DARWIN-ARMS r1","file":"compiler/nativert/ergo_sys_fs_darwin.c","from":"dent_put((uint8_t *)buf, at, n, e, d->pos + 1)","to":"dent_put((uint8_t *)buf, at, n, e, d->pos)","rule":"A getdents64 record's offset is the position after it, so ReadDirPage's next resumes past the last child kept (ergo_fs_darwin_test.c test_dirs: every child once).","killers":["make:compiler/nativert:test-darwin-fs"]},
+    {"name":"darwin-exec-alive-ignores-start","origin":"wf10 NATIVERT-EXEC-HAS-A-DARWIN-ARM r1","file":"compiler/nativert/ergo_exec_darwin.c","from":"    return proc_stat(pid, &z, &s) && !z && s == start;\n","to":"    return proc_stat(pid, &z, &s) && !z && (s == start || s != 0);\n","rule":"On Darwin a spawned program is named by its pid and its proc_pidinfo start time (pbi_start_tvsec * 1000000 + pbi_start_tvusec); Alive, Kill and PollDetached act only on the process that started at the start Spawn gave, so a reused pid is never signalled (Linux's /proc/<pid>/stat field 22 guard).","killers":["make:compiler/nativert:test-darwin-exec"]},
+    {"name":"darwin-pty-holds-no-slave","origin":"wf10 NATIVERT-EXEC-HAS-A-DARWIN-ARM r1","file":"compiler/nativert/ergo_exec_darwin.c","from":"        sfd = open(name, O_RDWR | O_NOCTTY | O_CLOEXEC);\n        e = sfd < 0 ? errno : 0;\n","to":"        e = 0;\n","rule":"Darwin's pty master answers TIOCSWINSZ/TIOCGWINSZ only while a slave is open, and a slave's first open clears the size; ergo_exec_pty_open holds the slave (as Go's openOSPTY keeps it) until ergo_exec_fd_close closes the master, so a resize before the caller opens the slave holds and the slave sees it, as on Linux.","killers":["make:compiler/nativert:test-darwin-exec"]},
+    {"name":"nativert-net-darwin-socket-keeps-sigpipe","origin":"W1215M NATIVERT-NET-HAS-A-DARWIN-ARM r1","file":"compiler/nativert/ergo_net_darwin.c","from":"    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);\n","to":"    (void)one;\n","rule":"A socket ergo_net makes, accepts, dups or receives is quiet on a reset peer: a write answers EPIPE and SIGPIPE is never raised (Linux's MSG_NOSIGNAL).","killers":["make:compiler/nativert:test-darwin-net"]},
+    {"name":"nativert-net-darwin-truncated-control-over-read","origin":"W1215M NATIVERT-NET-HAS-A-DARWIN-ARM r1","file":"compiler/nativert/ergo_net_darwin.c","from":"        if (dn > room) {\n            dn = room;\n        }\n","to":"        (void)room;\n","rule":"A truncated SCM_RIGHTS message (MSG_CTRUNC) gives only the descriptors its room held: Darwin's cmsg_len still counts every sent one, and the bytes past msg_controllen are no descriptors.","killers":["make:compiler/nativert:test-darwin-net"]}
   ]
 }

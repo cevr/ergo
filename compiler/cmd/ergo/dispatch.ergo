@@ -397,6 +397,12 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 	if first == "code" {
 		return RunCode(args[1:args.Len()], workDir, environ, tooling)
 	}
+	if first == "get" {
+		return RunGet(args[1:args.Len()], workDir, environ)
+	}
+	if first == "budget" {
+		return RunBudget(args[1:args.Len()], workDir, environ)
+	}
 	match LookupCommand(args) {
 	case option.Some[CommandDesc] as found:
 		let cmd = found.Value
@@ -716,6 +722,19 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 	}
 	assert codeCode == 2
 	assert strings.Contains(recCode.Text(), "usage: ergo code")
+
+	let recBudget = io.NewRecorder()
+	let codeBudget = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recBudget,
+		io.Stderr: recBudget,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"budget"}, "/mod", []string{})
+	}
+	assert codeBudget == 2
+	assert strings.Contains(recBudget.Text(), "no command")
 
 	let parsedU = ParseUnifiedOptions("lint", []string{"--lint-config", "a.json", "--preset", "strict", "--rules", "pack.json", "--gate", "0.8", "--list", "--derived", "./pkg"}) catch {
 	case FlagError:

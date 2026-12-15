@@ -398,7 +398,7 @@ static void free_fiber(ErgoWorker *w, ErgoFiber *f) {
     __tsan_destroy_fiber(f->tsan_fiber);
 #endif
     if (f->slot != f->sched->root_stack) {
-        ergo_slot_put(&f->sched->pool, w != NULL ? &w->cache : NULL, f->slot);
+        ergo_slot_put(&f->sched->pool, w != NULL ? &w->cache : NULL, f->slot, f->stack_lo);
     }
 }
 
@@ -430,6 +430,7 @@ static ErgoFiber *new_fiber(ErgoSched *s, ErgoWorker *w, ErgoFiberFn fn, void *a
     f->result._pad = 0u;
     f->result.limit = 0u;
     f->slot = slot;
+    f->stack_lo = stack != NULL ? stack : slot + (s->pool.reserve - s->pool.commit);
     f->tsan_fiber = NULL;
     atomic_init(&f->stop, 0u);
     atomic_init(&f->wait_state, ERGO_WAIT_NONE);
@@ -593,6 +594,27 @@ void ergo_steps_slow(void) {
     f->worker->yields++;
     emit(f->sched, ERGO_EV_YIELD, f, 0u, 0u);
     switch_to_worker(f, AFTER_YIELD);
+}
+
+int ergo_fiber_stack_grow(void) {
+    ErgoSchedTLS *t = tls_now();
+    ErgoFiber *f = t->fiber;
+    if (f == NULL || f->slot == f->sched->root_stack) {
+        return -1;
+    }
+    uintptr_t slot = (uintptr_t)f->slot;
+    uintptr_t lo = (uintptr_t)f->stack_lo;
+    if (lo <= slot) {
+        return -1;
+    }
+    uintptr_t have = slot + f->sched->pool.reserve - lo;
+    uintptr_t nlo = lo - slot < have ? slot : lo - have;
+    if (ergo_os_protect((void *)nlo, (size_t)(lo - nlo), true) != 0) {
+        return -2;
+    }
+    f->stack_lo = (uint8_t *)nlo;
+    t->stack_limit = nlo + f->sched->margin;
+    return 0;
 }
 
 _Noreturn void ergo_stack_trap(void) {
@@ -1089,7 +1111,7 @@ static void run_fiber(ErgoWorker *w, ErgoFiber *f) {
     f->worker = w;
     t->fiber = f;
     t->steps_remaining = f->steps_saved;
-    t->stack_limit = (uintptr_t)f->slot + w->s->margin;
+    t->stack_limit = (uintptr_t)f->stack_lo + w->s->margin;
     w->switches++;
     emit(w->s, ERGO_EV_RUN, f, w->index, 0u);
     switch_to_fiber(w, f);
@@ -1444,7 +1466,7 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
     s->all_asleep = cfg->all_asleep;
     atomic_init(&s->next_id, 1u);
     ergo_lock_init(&s->inj_mu);
-    int rc = ergo_stack_pool_init(&s->pool, cfg->stack_reserve != 0u ? cfg->stack_reserve : (size_t)ERGO_STACK_RESERVE);
+    int rc = ergo_stack_pool_init(&s->pool, cfg->stack_reserve != 0u ? cfg->stack_reserve : (size_t)ERGO_STACK_RESERVE, cfg->stack_commit);
     if (rc != 0) {
         ergo_os_free(s);
         return rc;

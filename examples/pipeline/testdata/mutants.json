@@ -529,6 +529,22 @@
       "killers": [
         "examples:pipeline"
       ]
+    },
+    {
+      "name": "pipeline-run-forward-queued-resubmits",
+      "origin": "SWARM-STDX",
+      "file": "examples/pipeline/run/run.ergo",
+      "from": "\tcase Queued:\n\t\tStart\n",
+      "to": "\tcase Queued:\n\t\tCancel{Why: \"late\"}\n",
+      "rule": "Forward starts a queued run, so driving a run with Forward ends Passed when pass is true and GaveUp at stage 0 when it is false, never Cancelled, within n+3 steps, and then fails Closed: ForwardAdvancesToTerminalAndThenFailsClosed.",
+      "anchor": {
+        "tests": [
+          "examples:pipeline"
+        ]
+      },
+      "killers": [
+        "examples:pipeline"
+      ]
     }
   ]
 }
