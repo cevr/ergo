@@ -137,6 +137,7 @@ docs/specs/atlas/t3-decisions.md	-	source decisions read from pingdotgg/t3code f
 docs/specs/atlas/ui.md	-	the operator UI pi-autoresearch has that atlas keeps for experiment units, and what it leaves out
 docs/specs/atlas/units.md	-	ordered atlas build units starting with KERNEL-ENGINE-PROBE
 docs/specs/bench.md	-	delete: SPECS-CITED (merged into docs/spec)
+docs/specs/board-pilot.md	-	the board pilot's readiness: what runs today, the gaps, the deployment on this box, the units
 docs/specs/custom-lint.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/formatting.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/go-left-shards.md	-	the go-left and go-frozen ledgers as shards keyed by top tree and retiring unit: readers, invariants, the longest-glob owner rule, migration and units
