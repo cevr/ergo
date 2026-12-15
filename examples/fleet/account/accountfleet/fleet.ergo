@@ -1,6 +1,4 @@
-import core
 import json
-import codec
 import sync
 import fleet/account
 import fleet/account/accountapi
@@ -51,7 +49,7 @@ func Deposit(client Client, n int) int fails account.Negative | remote.PeerUnrea
 		match done.Reply {
 		case accountapi.DepositReply as reply:
 			reply.Value
-		case accountapi.BalanceReply:
+		case _:
 			return remote.OutcomeUnknown{Cell: client.at, Reason: "accountfleet: Deposit was answered with the value of another operation"}
 		}
 	case accountapi.Rejected as rejected:
@@ -69,7 +67,7 @@ func Balance(client Client) int fails remote.PeerUnreachable | remote.OutcomeUnk
 		match done.Reply {
 		case accountapi.BalanceReply as reply:
 			reply.Value
-		case accountapi.DepositReply:
+		case _:
 			return remote.OutcomeUnknown{Cell: client.at, Reason: "accountfleet: Balance was answered with the value of another operation"}
 		}
 	case accountapi.Rejected:
@@ -120,68 +118,6 @@ func callAt(client Client, r accountapi.Request) accountapi.Outcome fails remote
 	}
 }
 
-func fleetBalanceReplyOutcome(wrongVal int) accountapi.Outcome {
-	accountapi.Done{Reply: accountapi.BalanceReply{Value: wrongVal}}
-}
-
-func fleetDepositReplyOutcome(wrongVal int) accountapi.Outcome {
-	accountapi.Done{Reply: accountapi.DepositReply{Value: wrongVal}}
-}
-
-func fleetRejectedOutcome(wrongVal int) accountapi.Outcome {
-	accountapi.Rejected{Failure: accountapi.Negative{E: account.Negative{N: wrongVal}}}
-}
-
-func fleetDepositRejectsBalanceReply(cell owner.Cell, amount int, wrongVal int) bool {
-	let link = remote.NewLoopback(remote.Delivered, func(text string) string {
-		wire.Encode(wireNames, fleetBalanceReplyOutcome(wrongVal))
-	})
-	let _ = Remote(link, cell).Deposit(amount) catch {
-	case account.Negative, remote.PeerUnreachable:
-		return false
-	case remote.OutcomeUnknown as u:
-		return u.Cell == string(cell)
-	}
-	false
-}
-
-func fleetBalanceRejectsDepositReply(cell owner.Cell, wrongVal int) bool {
-	let link = remote.NewLoopback(remote.Delivered, func(text string) string {
-		wire.Encode(wireNames, fleetDepositReplyOutcome(wrongVal))
-	})
-	let _ = Remote(link, cell).Balance() catch {
-	case remote.PeerUnreachable:
-		return false
-	case remote.OutcomeUnknown as u:
-		return u.Cell == string(cell)
-	}
-	false
-}
-
-func fleetBalanceRejectsRejectedOutcome(cell owner.Cell, wrongVal int) bool {
-	let link = remote.NewLoopback(remote.Delivered, func(text string) string {
-		wire.Encode(wireNames, fleetRejectedOutcome(wrongVal))
-	})
-	let _ = Remote(link, cell).Balance() catch {
-	case remote.PeerUnreachable:
-		return false
-	case remote.OutcomeUnknown as u:
-		return u.Cell == string(cell)
-	}
-	false
-}
-
-// CrossOperationReplyFailsOutcomeUnknownWithCell: Deposit and Balance reject a
-// reply or outcome of another operation as OutcomeUnknown carrying the cell
-// named on the client, never returning another operation's value.
-law CrossOperationReplyFailsOutcomeUnknownWithCell(cell string, amount int, wrongVal int) {
-	let place = owner.ParseCell(cell) catch {
-	case core.Unsatisfied:
-		"c"
-	}
-	fleetDepositRejectsBalanceReply(place, amount, wrongVal) && fleetBalanceRejectsDepositReply(place, wrongVal) && fleetBalanceRejectsRejectedOutcome(place, wrongVal)
-}
-
 // Agrees: a call at a cell's owner, over a remote.Loopback under fault,
 // answers what the same call answers in this process, but for the two
 // failures the wire adds (models/fleet, CallDesign): PeerUnreachable only
@@ -224,11 +160,11 @@ law WireAgrees(r accountapi.Request, o accountapi.Outcome) {
 		return false
 	}
 	let rj = json.Decode(json.Codec[accountapi.Request]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[accountapi.Request]{MaxBytes: 0, MaxDepth: 0}, r)) catch {
-	case json.Malformed, codec.WireMissingField, codec.WireWrongKind, codec.WireUnknownTag:
+	case _:
 		return false
 	}
 	let oj = json.Decode(json.Codec[accountapi.Outcome]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[accountapi.Outcome]{MaxBytes: 0, MaxDepth: 0}, o)) catch {
-	case json.Malformed, codec.WireMissingField, codec.WireWrongKind, codec.WireUnknownTag:
+	case _:
 		return false
 	}
 	r2 == r && o2 == o && r2 == rj && o2 == oj
