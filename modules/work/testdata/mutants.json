@@ -388,14 +388,8 @@
       "from": "\t\tif i == lines.Len()-1 || line == \"\" || (i == 0 && versioned) {\n",
       "to": "\t\tif line == \"\" || (i == 0 && versioned) {\n",
       "rule": "A journal line a crash cut short is no record: journal's TornWriteIsDropped, the list case.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work",
-        "examples:work"
+        "modules/work/journal:law:TornWriteIsDropped"
       ]
     },
     {
@@ -662,13 +656,8 @@
       "from": ", strconv.Quote(w.Base), strconv.Quote(w.Latest), strconv.Quote(w.Id), strconv.Quote(w.Deps),",
       "to": ", strconv.Quote(\"\"), strconv.Quote(w.Latest), strconv.Quote(w.Id), strconv.Quote(w.Deps),",
       "rule": "The journal keeps a record's base and latest snapshot: journal's ReplayIsTheMemoryRegistry.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/journal:law:ReplayIsTheMemoryRegistry"
       ]
     },
     {
@@ -1354,13 +1343,8 @@
       "from": "\t\t\ttombs = tombs.Append(work.Tomb{Id: try field(i, fields[3]), Since: since})",
       "to": "\t\t\ttombs = tombs.Append(work.Tomb{Id: \"\", Since: since})",
       "rule": "The journal reads a tomb line's id back: Registry.BuryKeepsTheId on journal.Registry, ReplayIsTheMemoryRegistry.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/journal:law:ReplayIsTheMemoryRegistry"
       ]
     },
     {
@@ -3121,13 +3105,8 @@
       "from": "\t\tif base == \"\" || filepath.Clean(base) == folder {\n",
       "to": "\t\tif true {\n",
       "rule": "An adopted copy finds its base by the registries (journal's AnAdoptedCopyFindsItsBase).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/journal:AnAdoptedCopyFindsItsBase"
       ]
     },
     {
