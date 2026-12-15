@@ -241,20 +241,16 @@ func OpenDiskRoot(_ noDisk, dir string, _ func(fs.HostRoot)) fails fs.NotFound |
 	return fs.Failed{Path: dir, Reason: "function not implemented"}
 }
 
-// testDisk is a test's disk: its folder's Host and roots below it.
-type testDisk { t Context[os.TestAmbient] } implements interpDisk
+// testDisk is a test's disk: its folder's Host for links and locks, and
+// no root opens (as noDisk). A root below the folder (fs.OpenTestRoot)
+// would need the test's TestAmbient held for later, which the checker's
+// InForce of TestAmbient does not compile today (S109, the naming pass).
+type testDisk { h fs.Host } implements interpDisk
 
-func LinkHost(d testDisk) option.Option[fs.Host] {
-	with d.t {
-		option.Some[fs.Host]{Value: fs.NewTestHost()}
-	}
-}
+func LinkHost(d testDisk) option.Option[fs.Host] { option.Some[fs.Host]{Value: d.h} }
 
-func OpenDiskRoot(d testDisk, dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
-	with d.t {
-		let r = try fs.OpenTestRoot(os.TestFolderHandle(), dir)
-		use(r)
-	}
+func OpenDiskRoot(_ testDisk, dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+	return fs.Failed{Path: dir, Reason: "function not implemented"}
 }
 
 // onNb2Test is run's row for a test: the runner's TestAmbient provides the
@@ -266,7 +262,7 @@ let onNb2Test = context needs os.TestAmbient {
 	fs.Entries:  fstest.NewMemory(),
 	fs.Owns:     fstest.NewMemory(),
 	fs.Pages:    fstest.NewMemory(),
-	interpDisk:  testDisk{t: InForce[os.TestAmbient]()},
+	interpDisk:  testDisk{h: fs.NewTestHost()},
 	io.Stderr:   io.NewRecorder(),
 	os.Process:  os.NewTestHost(),
 	os.Self:     os.NewTestHost(),
