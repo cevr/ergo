@@ -1023,13 +1023,8 @@
       "from": "\t\tl.held.Set(l.held.Get().Delete(key))\n",
       "to": "",
       "rule": "A release forgets the hold, so the same process holds the key again (new holds the mutation lock twice): the examples/work cases.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/journal:law:lockProbe.ReleaseClearsHoldAndUnlocksFlock"
       ]
     },
     {
@@ -1181,13 +1176,8 @@
       "from": "\tfor t in memory.Recent(tombs, since) {",
       "to": "\tfor t in memory.Recent(tombs, 9223372036854775807) {",
       "rule": "Compaction keeps the tombs made at since or later: Registry.CompactKeepsTheRecords on journal.Registry.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/journal:law:CompactKeepsRecentTombsAndReadsBuriedBack"
       ]
     },
     {
@@ -1197,13 +1187,8 @@
       "from": "\t\t\ttombs = tombs.Append(work.Tomb{Id: try field(i, fields[1]), Since: since})",
       "to": "\t\t\ttombs = tombs.Append(work.Tomb{Id: \"\", Since: since})",
       "rule": "The journal reads back the tombs a compaction wrote: Registry.CompactKeepsTheRecords on journal.Registry.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/journal:law:CompactKeepsRecentTombsAndReadsBuriedBack"
       ]
     },
     {
@@ -1396,13 +1381,8 @@
       "from": "\t\tl.host.UnlockFile(k.Value)\n",
       "to": "\t\tlet _ = k.Value\n",
       "rule": "A release gives the kernel lock back, so the key is held again: Lock.HoldExcludes under journal's onHost (fs.LockFile for real).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/journal:law:lockProbe.ReleaseClearsHoldAndUnlocksFlock"
       ]
     },
     {
