@@ -826,6 +826,30 @@
       ]
     },
     {
+      "name": "hygiene-answer-stores-unlisted-accepted",
+      "origin": "wf10 HYGIENE-ANSWER-STORES-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/answer_stores.ergo",
+      "decl": "AnswerStoreFindings",
+      "from": "\t\tif !strings.Contains(tableText, \"`\"+name+\"`\") {",
+      "to": "\t\tif false && !strings.Contains(tableText, \"`\"+name+\"`\") {",
+      "rule": "A file opening a kept-answer store that no row of answer-stores.txt names must be reported: accepting it lets a new store answer a request with its store, key and what --fresh does recorded nowhere.",
+      "killers": [
+        "compiler/hygiene:law:AnswerStoresHaveARowLaw"
+      ]
+    },
+    {
+      "name": "hygiene-answer-stores-zero-guard-dropped",
+      "origin": "wf10 HYGIENE-ANSWER-STORES-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/answer_stores.ergo",
+      "decl": "AnswerStoreFindings",
+      "from": "\tif stores.Len() == 0 {",
+      "to": "\tif false && stores.Len() == 0 {",
+      "rule": "A scan matching no store call must report the zero-match guard finding: dropping it lets a broken guard pattern pass silently.",
+      "killers": [
+        "compiler/hygiene:law:AnswerStoresHaveARowLaw"
+      ]
+    },
+    {
       "name": "hygiene-tempdir-uncleaned-accepted",
       "origin": "wf10 HYGIENE-TESTS-TEMPDIR-HAS-ERGO-TWIN r1",
       "file": "compiler/hygiene/tempdir.ergo",
