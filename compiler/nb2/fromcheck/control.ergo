@@ -1041,8 +1041,8 @@ func cat(fb mut Fb, a int, b int) int {
 // litText is the Ergo literal of the value l, as the Go route's harness
 // writes an operand (literal.go litExpr): an integer's digits, a float's
 // literal, a bool, a string quoted by strconv.Quote, a slice as
-// []E{e0, e1, …}, a record as T{F: v, …}, a union as its variant's
-// literal.
+// []E{e0, e1, …}, a tuple as (e0, e1, …), a record as T{F: v, …}, a
+// union as its variant's literal.
 func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 	let t = pb.tab.Types[fb.locals[l]]
 	if t.Name == "duration" {
@@ -1085,6 +1085,20 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "nb2: assert: a union value with no variant"), -1, -1))
 		label(fb, end)
 		return s
+	}
+	// A tuple: its elements' literals in field order inside parentheses,
+	// as the Go route writes them (literal.go litExpr, tuple case).
+	if t.Kind == mir.KTuple {
+		let mut s = constStr(pb, fb, "(")
+		for i, f in t.Fields {
+			let v = newLocal(fb, f.T)
+			emit(fb, ins(mir.OField, v, l, i, -1))
+			if i > 0 {
+				s = cat(fb, s, constStr(pb, fb, ", "))
+			}
+			s = cat(fb, s, try litText(pb, fb, v))
+		}
+		return cat(fb, s, constStr(pb, fb, ")"))
 	}
 	// A record of this package and no type arguments: the Go route names an
 	// imported or generic one with its package and arguments.
@@ -1232,6 +1246,16 @@ func litElemSpelling(pb mut Pb, fb mut Fb, t int) string fails Refused {
 	let e = pb.tab.Types[t]
 	if e.Kind == mir.KSlice {
 		return "[]" + try litElemSpelling(pb, fb, e.Elem)
+	}
+	if e.Kind == mir.KTuple {
+		let mut s = "("
+		for i, f in e.Fields {
+			if i > 0 {
+				s = s + ", "
+			}
+			s = s + try litElemSpelling(pb, fb, f.T)
+		}
+		return s + ")"
 	}
 	if e.Kind == mir.KInt || e.Kind == mir.KUint || e.Kind == mir.KFloat || e.Name == "string" || e.Name == "bool" {
 		return e.Name

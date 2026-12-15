@@ -95,6 +95,93 @@
       }
     },
     {
+      "name": "exec-detached-body-close-closes-taken-pipe",
+      "origin": "wf10 STD-EXEC-DETACHED-RUN-HAS-ERGO-ROWS",
+      "file": "std/exec/detachednative.ergo",
+      "decl": "detachedRunTakeStdout",
+      "from": "\tif d.state.Get().Closed {\n\t\treturn option.None\n\t}\n\td.stdout.Poll()",
+      "to": "\tif d.state.Get().Closed {\n\t\treturn option.None\n\t}\n\tmatch d.stdout.Poll() {\n\tcase option.Some[P]{Value: p}:\n\t\td.closePipe(p)\n\t\toption.None\n\tcase option.None:\n\t\toption.None\n\t}",
+      "rule": "A pipe handed out by TakeStdout stays open: taking it does not close it, and Close closes only untaken pipes, as Go's DetachedRun does.",
+      "killers": [
+        "std/exec:law:DetachedRunBodyAgreesWithGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:DetachedRunBodyAgreesWithGo"
+        ]
+      }
+    },
+    {
+      "name": "exec-waitfor-via-expires-already-exited-at-zero-deadline",
+      "origin": "wf10 STD-EXEC-WAIT-FOR-HAS-AN-ERGO-ROW r1",
+      "file": "std/exec/waitfornative.ergo",
+      "decl": "waitForVia",
+      "from": "\tif exited() {\n\t\treturn wait()\n\t}",
+      "to": "\tif exited() && d > 0s {\n\t\treturn wait()\n\t}\n\tif exited() {\n\t\tfail timeout.Expired\n\t}",
+      "rule": "An already-ended process gives its status and arms no deadline whatever the deadline is, even zero or negative, as Go's ExecWaitFor does, instead of failing Expired when the deadline is zero or less.",
+      "killers": [
+        "std/exec:law:WaitForViaAgreesWithGoUnderVirtualClock"
+      ]
+    },
+    {
+      "name": "exec-mem-interactive-detach-allows-exited",
+      "origin": "wf10 STD-EXEC-MEM-INTERACTIVE-AND-DETACH-HAVE-ERGO-ROWS r1",
+      "file": "std/exec/meminteractivenative.ergo",
+      "decl": "meminteractivenativeDetach",
+      "from": "\t\tif r.Exited {\n\t\t\tfail Failed{Name: r.Name, Reason: \"process has already exited\"}\n\t\t}",
+      "to": "\t\tif false {\n\t\t\tfail Failed{Name: r.Name, Reason: \"process has already exited\"}\n\t\t}",
+      "rule": "Detaching an interactive run whose stdin was closed (so the simulated process already exited) fails Failed with \"process has already exited\" as Go's Running.Detach does, instead of handing back a detached handle.",
+      "killers": [
+        "std/exec:law:MemInteractiveDetachAgreesWithGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:MemInteractiveDetachAgreesWithGo"
+        ]
+      }
+    },
+    {
+      "name": "exec-ptyproc-via-allows-buffered-stdin",
+      "origin": "wf10 STD-EXEC-PTY-START-AND-SPAWN-HAVE-ERGO-ROWS r1",
+      "file": "std/exec/ptyprocnative.ergo",
+      "decl": "ptyprocnativeCheck",
+      "from": "\tif stdin != \"\" {\n\t\tfail Failed{Name: name, Reason: \"PTY command cannot specify buffered Stdin; write to PTY directly\"}\n\t}",
+      "to": "",
+      "rule": "A PTY start or spawn with a buffered standard input fails before the launch, as Go's exec_pty_mem.go and exec_pty_unix.go refuse it (\"PTY command cannot specify buffered Stdin; write to PTY directly\"), instead of running with it.",
+      "killers": [
+        "std/exec:law:PTYStartAndSpawnViaAgreeWithGo"
+      ]
+    },
+    {
+      "name": "exec-pipe-close-leaves-fd-visible",
+      "origin": "wf10 STD-EXEC-PIPE-HAS-ERGO-ROWS r1",
+      "file": "std/exec/pipenative.ergo",
+      "decl": "Fd",
+      "from": "\tif s.Closed {\n\t\treturn -1\n\t}",
+      "to": "\tif s.Closed {\n\t\treturn s.Fd\n\t}",
+      "rule": "Fd answers -1 once a pipeBody is closed, as Go's Pipe.Fd does, instead of leaving the descriptor number visible.",
+      "killers": [
+        "std/exec:law:PipeViaAgreesWithGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:PipeViaAgreesWithGo"
+        ]
+      }
+    },
+    {
+      "name": "exec-mem-ptyproc-accepts-nonempty-stdin",
+      "origin": "wf10 STD-EXEC-MEM-PTY-PROCS-HAVE-ERGO-ROWS",
+      "file": "std/exec/memptyprocnative.ergo",
+      "decl": "memPTYProcAttach",
+      "from": "\tif c.Stdin != \"\" {\n\t\treturn Failed{Name: c.Name, Reason: \"PTY command cannot specify buffered Stdin; write to PTY directly\"}\n\t}",
+      "to": "\tif false && c.Stdin != \"\" {\n\t\treturn Failed{Name: c.Name, Reason: \"PTY command cannot specify buffered Stdin; write to PTY directly\"}\n\t}",
+      "rule": "StartWithPTY and SpawnWithPTY refuse a command with non-empty Stdin as Go's MemSessions does (PTY command cannot specify buffered Stdin; write to PTY directly), instead of accepting it and attaching the program to the terminal.",
+      "killers": [
+        "std/exec:law:MemPTYProcsAgreeWithGo"
+      ]
+    },
+    {
       "name": "exec-pty-open-resize-swaps-rows-and-cols",
       "origin": "wf10 STD-EXEC-PTY-OPEN-AND-REATTACH-HAVE-NATIVE-ROWS-P2 r1",
       "file": "std/exec/ptynative.ergo",

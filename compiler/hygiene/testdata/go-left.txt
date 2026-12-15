@@ -11,8 +11,8 @@ cmd/wayfinder/ tool WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO -- an Ergo port of 
 compiler/nativert/testdata/gobench/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
 compiler/nativert/testdata/gonet/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
 conformance/size/controls/go/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-docs/receipts/ research GO-RESEARCH-AND-RECEIPT-PROGRAMS-ARE-DELETED-OR-NAMED -- deleted unless a document cites it
-docs/research/ research GO-RESEARCH-AND-RECEIPT-PROGRAMS-ARE-DELETED-OR-NAMED -- deleted unless a document cites it
+docs/research/overflow-bench/kernels.go research GO-RESEARCH-AND-RECEIPT-PROGRAMS-ARE-DELETED-OR-NAMED -- cited by docs/research/numeric-arithmetic.md:241
+docs/research/union-repr-bench/doc.go research GO-RESEARCH-AND-RECEIPT-PROGRAMS-ARE-DELETED-OR-NAMED -- cited by docs/research/union-repr.md:28
 examples/canvas-scenes/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
 examples/domain-search/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
 examples/events/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure

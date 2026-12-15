@@ -144,6 +144,8 @@ law RecordBuildsOnlyForANamedTarget(k uint8) {
 		plat.OS == "linux" && plat.Arch == "amd64"
 	case emit.LinuxArm64:
 		plat.OS == "linux" && plat.Arch == "arm64"
+	case emit.DarwinArm64:
+		plat.OS == "darwin" && plat.Arch == "arm64"
 	}
 }
 

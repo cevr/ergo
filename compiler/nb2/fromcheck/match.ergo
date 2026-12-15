@@ -117,6 +117,12 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 	case syntax.BasicLit:
 	case syntax.UnaryExpr:
 	case syntax.Name:
+		if try isBinder(pb, fb, p) {
+			let b = newLocal(fb, st)
+			emit(fb, ins(mir.OMove, b, s, -1, -1))
+			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, p), b)
+			return s
+		}
 		if name != "true" && name != "false" {
 			return refuse("match: pattern \(name) on a \(tt.Name)")
 		}
@@ -500,5 +506,34 @@ law MatchNameBinderOnTupleLiteralSubjectRuns(a int, b int) {
 		}
 		let (rcRes, _, stats) = interp.CallChecked(prog, prog.Entry, []interp.V{interp.IntV(x), interp.IntV(y)}, 1000000)
 		rcRes.Kind == interp.RValue && rcRes.V.N == want && stats.Errors.Len() == 0 && stats.LiveCells == 0
+	}
+}
+
+let matchScalarBinderSrc = "func pickInt(a int) int {\n\tmatch a {\n\tcase 0:\n\t\t100\n\tcase 1:\n\t\t200\n\tcase x:\n\t\tx + 1000\n\t}\n}\n\nfunc pickString(s string) string {\n\tmatch s {\n\tcase \"a\":\n\t\t\"first\"\n\tcase \"b\":\n\t\t\"second\"\n\tcase x:\n\t\tx\n\t}\n}\n\nfunc Main(k int) string {\n\tlet a = pickInt(k)\n\tlet s = if k == 0 { \"a\" } else if k == 1 { \"b\" } else { \"z\\(k)\" }\n\tlet t = pickString(s)\n\t\"\\(a):\" + t\n}\n\n"
+
+// ScalarMatchNameBinderBindsSubject: 2026-12-15, a match on a scalar
+// subject (int, string) whose pattern binds a name (case x:) was refused
+// (match: pattern x on a int). The checker's binder local copies the
+// subject and the arm sees it: literal arms still select, and the binder
+// arm returns the subject's value on the interpreter.
+law ScalarMatchNameBinderBindsSubject(n int) {
+	let k = (if n < 0 { -n } else { n }) % 5
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", matchScalarBinderSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused: return false }
+		let ai = if k == 0 { 100 } else if k == 1 { 200 } else { k + 1000 }
+		let ts = if k == 0 { "first" } else if k == 1 { "second" } else { "z\(k)" }
+		let want = "\(ai):" + ts
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(k)})
+		res.Kind == interp.RValue && res.V.S == want
 	}
 }

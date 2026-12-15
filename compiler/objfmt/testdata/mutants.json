@@ -1002,6 +1002,29 @@
       "to": "\t\t\t\tlet imm26 = uint32(delta/int64(4)) & uint32(0x3ffffff)\n",
       "rule": "A backward CALL26 or JUMP26 is patched with its negative word distance in two's complement, never a checked conversion of a negative to uint32.",
       "killers": ["compiler/objfmt:BackwardBranchesLink"]
+    },
+    {
+      "name": "objfmt-macho-image-skips-signature",
+      "origin": "bite-1 NB2-EMIT-WRITES-MACH-O-FOR-DARWIN-ARM64 r1",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "machoImageLayoutOf",
+      "from": "\tfor k in 0..wantSig.Len() {\n\t\tif img[int(sigOff)+k] != wantSig[k] {\n\t\t\treturn (none, false)\n\t\t}\n\t}\n",
+      "to": "",
+      "rule": "A Mach-O image is well-formed only if its ad hoc signature verifies over its final bytes: Apple Silicon kills an arm64 process whose pages do not match it.",
+      "killers": [
+        "compiler/objfmt:law:MachOExecutableIsWellFormed",
+        "compiler/nb2/emit:law:NativeForDarwinArm64IsASignedWellFormedImage"
+      ]
+    },
+    {
+      "name": "objfmt-macho-link-binds-any-undefined",
+      "origin": "bite-1 NB2-EMIT-WRITES-MACH-O-FOR-DARWIN-ARM64 r1",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\t\t\tif machoImpIndex(libSystemSymbols, name) < 0 {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "The Mach-O linker binds from libSystem only the names libSystemSymbols lists, so a misspelt import fails at the link on Linux, not at dyld on the Mac.",
+      "killers": ["compiler/objfmt:MachOLinkRefusesAnImportLibSystemDoesNotList"]
     }
   ]
 }
