@@ -1770,13 +1770,8 @@
       "from": "\tTreeMerged{Conflicts: []string{}, Ran: (try deriveIn(t, c, folder)).Ran}",
       "to": "\tTreeMerged{Conflicts: []string{}, Ran: []string{}}",
       "rule": "After a merge the lock is the package manager's from the merged manifests, not a side's lock kept (memory's LockIsTheManifests).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:LockIsTheManifests"
       ]
     },
     {
@@ -1786,13 +1781,8 @@
       "from": "\t\t\tout = out.Append(ClassLine{Match: p.Lock, Kind: \"derived\", Sets: []string{}, By: p.By, Driver: \"\", Candidate: false, Check: \"\", Version: \"\"})",
       "to": "\t\t\tout = out.Append(ClassLine{Match: p.Lock, Kind: \"lines\", Sets: []string{}, By: \"\", Driver: \"\", Candidate: false, Check: \"\", Version: \"\"})",
       "rule": "A lock file is derived by its package manager, never merged by its lines (memory's LockIsTheManifests, PresetPicksTheLockThatExists).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:LockIsTheManifests"
       ]
     },
     {
@@ -1801,14 +1791,9 @@
       "file": "modules/work/work/merge.ergo",
       "from": "\t\tif !slices.Contains(present, p.Lock) {",
       "to": "\t\tif false {",
-      "rule": "The preset is the lock file that exists, not every package manager's (work's PresetPicksTheLockThatExists).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
+      "rule": "The preset is the lock file that exists, not every package manager's (memory's PresetLinesOnlyTheLocksPresent).",
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PresetLinesOnlyTheLocksPresent"
       ]
     },
     {
@@ -1818,13 +1803,8 @@
       "from": "if strings.Contains(pattern, \"/\") { strings.TrimPrefix(pattern, \"/\") } else { \"**/\" + pattern }",
       "to": "strings.TrimPrefix(pattern, \"/\")",
       "rule": "A pattern with no slash takes the name at any depth, as in .gitattributes (work's GlobTakesAnyDepth).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/work:law:GlobTakesAnyDepth"
       ]
     },
     {
@@ -1834,13 +1814,8 @@
       "from": "\t\tif l != \"\" {\n\t\t\tkept = kept.Append(l)\n\t\t}",
       "to": "\t\tlet _ = l",
       "rule": "init replaces only its own lines of .git/info/attributes (work's AttributesKeepOtherLines).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/work:law:AttributesKeepOtherLines"
       ]
     },
     {
