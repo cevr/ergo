@@ -504,6 +504,47 @@ func domainOf(s mut store.Store, k expr.Pkg, t dense.ID[store.TKey], depth int) 
 	NoDomain
 }
 
+// Bounds is the hull of r, the refinement of the type declared with the
+// name node name in file f of k, as the Go checker's Refinement.Bounds
+// gives it (internal/stage0/check/refine.go:75-91): each end of the hull
+// strictly inside the domain of the type's base, None for an end at the
+// domain's edge, both None when r has no span or the base has no domain.
+func Bounds(s mut store.Store, k expr.Pkg, f int, name dense.ID[syntax.Node], r Refinement) (option.Option[Num], option.Option[Num]) {
+	if r.Spans.Len() == 0 || f < 0 || f >= k.Parsed.Len() {
+		return (option.None, option.None)
+	}
+	let p = k.Parsed[f]
+	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+	for i in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, i)
+		if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+			continue
+		}
+		let td = syntax.TypeDeclOf(p.Tree, d)
+		if td.Name != name {
+			continue
+		}
+		let base = match dense.Unpack(td.Spec) {
+		case option.Some{Value: sp}:
+			sp
+		case option.None:
+			return (option.None, option.None)
+		}
+		let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+		match domainOf(s, k, types.Resolve(s, env, base), 0) {
+		case Dom as dm:
+			let first = r.Spans[0].Lo
+			let last = r.Spans[r.Spans.Len()-1].Hi
+			let lo = if Compare(first, dm.Span.Lo) > 0 { option.Some[Num]{Value: first} } else { option.None }
+			let hi = if Compare(last, dm.Span.Hi) < 0 { option.Some[Num]{Value: last} } else { option.None }
+			return (lo, hi)
+		case _:
+			return (option.None, option.None)
+		}
+	}
+	(option.None, option.None)
+}
+
 // refinedBefore is whether t is a type of the package that done names.
 func refinedBefore(s store.Store, done []string, t dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, t) != store.KNamed {

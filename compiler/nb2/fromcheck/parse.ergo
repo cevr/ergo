@@ -329,7 +329,7 @@ func bound(fb mut Fb, x int, t int, k facts.Num, op int, no int) fails Refused {
 }
 
 // whereOf is the where of the type declaration named by the node name of
-// p, as one line (whereText); "" when it has none.
+// p, as one line (WhereText); "" when it has none.
 func whereOf(p syntax.Parsed, name dense.ID[syntax.Node]) string {
 	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
 	for i in 0..syntax.Len(decls) {
@@ -344,17 +344,19 @@ func whereOf(p syntax.Parsed, name dense.ID[syntax.Node]) string {
 		match dense.Unpack(td.Where) {
 		case option.Some as w:
 			let src = syntax.SourceOf(p)
-			return whereText(src[syntax.NodePos(p, w.Value):syntax.NodeEnd(p, w.Value)])
+			return WhereText(src[syntax.NodePos(p, w.Value):syntax.NodeEnd(p, w.Value)])
 		case option.None:
 		}
 	}
 	""
 }
 
-// whereText is the predicate sub as one line, as the Go route's derived
-// parse function states it (stage 0's tokenText): its tokens one space
-// apart, none inside parentheses or after a unary operator.
-func whereText(sub string) string {
+// WhereText is the predicate sub as one line, as the Go route's derived
+// parse function states it (stage 0's tokenText rule,
+// internal/stage0/syntax/refine.go): its tokens one space apart, none
+// inside parentheses or after a unary operator. whereOf here and
+// cmd/ergo's inspectWhereText (ergo inspect facts) read it.
+func WhereText(sub string) string {
 	let sc = syntax.Scan(sub)
 	let n = syntax.NumToks(sc.Toks)
 	let mut b = strings.NewBuilder()
