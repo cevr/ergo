@@ -658,6 +658,66 @@
       ]
     },
     {
+      "name": "hygiene-ledger-rules-duplicate-match-accepted",
+      "origin": "wf10 HYGIENE-LEDGER-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/ledger_rules.ergo",
+      "decl": "ledgerLocateError",
+      "from": "\t\tif c != 1 {\n\t\t\treturn \"its from occurs \\(c) times in \\(file)\"\n\t\t}",
+      "to": "\t\tif c == 0 {\n\t\t\treturn \"its from occurs \\(c) times in \\(file)\"\n\t\t}",
+      "rule": "A mutant row's from must occur exactly once in its target file: accepting >= 2 occurrences breaks unique edit anchoring.",
+      "killers": [
+        "compiler/hygiene:law:LedgerEditsApplyOnceLaw"
+      ]
+    },
+    {
+      "name": "hygiene-go-left-shards-judged-apart",
+      "origin": "wf10 GO-LEFT-SHARD-READER-P1",
+      "file": "compiler/hygiene/go_left_shards.ergo",
+      "decl": "GoLeftShardFindings",
+      "from": "\t\tlet key = r.row.Glob",
+      "to": "\t\tlet key = r.shard + r.row.Glob",
+      "rule": "A glob carried by two shards is one glob twice and must be named: judging shards apart, keyed by shard, lets it pass.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftShardFindingsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-go-left-shard-key-dropped",
+      "origin": "wf10 GO-LEFT-SHARD-READER-P1",
+      "file": "compiler/hygiene/go_left_shards.ergo",
+      "decl": "GoLeftShardFindings",
+      "from": "\t\tif r.shard != \"compiler/hygiene/testdata/go-left.txt\" && !strings.HasSuffix(r.shard, want) {",
+      "to": "\t\tif false && r.shard != \"compiler/hygiene/testdata/go-left.txt\" && !strings.HasSuffix(r.shard, want) {",
+      "rule": "Every row must sit in the shard its key names: dropping the check lets a misplaced row pass.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftShardFindingsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-go-frozen-dir-key-dropped",
+      "origin": "wf10 GO-LEFT-SHARD-READER-P1",
+      "file": "compiler/hygiene/go_left_shards.ergo",
+      "decl": "GoLeftShardFindings",
+      "from": "\t\tif e.shard != \"compiler/hygiene/testdata/go-frozen.txt\" && !strings.HasSuffix(e.shard, want) {",
+      "to": "\t\tif false && e.shard != \"compiler/hygiene/testdata/go-frozen.txt\" && !strings.HasSuffix(e.shard, want) {",
+      "rule": "Every frozen line must sit in the shard its parent folder names: dropping the check lets a misplaced line pass.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftShardFindingsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-dodfloor-scratch-alloc-in-loop-missed",
+      "origin": "wf10 HYGIENE-COMPILER-SOURCE-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/dodfloor.ergo",
+      "decl": "dodFloorCheckBlock",
+      "from": "\t\tdodFloorCheckBlock(p, path, fnName, callsSelfOrChildren, lines, rs.Body, true, kids, out)",
+      "to": "\t\tdodFloorCheckBlock(p, path, fnName, callsSelfOrChildren, lines, rs.Body, inLoop, kids, out)",
+      "rule": "A range loop body sets inLoop=true so empty slice literals passed inside a loop in a floor-owned package are reported; keeping inLoop unchanged misses scratch allocations inside loops.",
+      "killers": [
+        "compiler/hygiene:law:DodFloorStaticLaw"
+      ]
+    },
+    {
       "name": "hygiene-row-residue-param-list-not-skipped",
       "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS-P1",
       "file": "compiler/hygiene/row_residue.ergo",
@@ -727,6 +787,42 @@
       "rule": "An unlisted \"ceiling N\" or bare-number line in a ratchet is refused: accepting it lets a new bare-number ceremony ratchet stand outside the 4 retiring ones.",
       "killers": [
         "compiler/hygiene:law:RatchetAndCountNamedTestLaw"
+      ]
+    },
+    {
+      "name": "hygiene-spec-status-missing-witness-ignored",
+      "origin": "ember HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/spec_status.ergo",
+      "decl": "specStatusWitnessProblems",
+      "from": "\t\t\tif !witnessExists(h.Before, h.After) {",
+      "to": "\t\t\tif false && !witnessExists(h.Before, h.After) {",
+      "rule": "A witness that is no test must be named: ignoring the lookup lets an implemented entry stand on a test that does not exist.",
+      "killers": [
+        "compiler/hygiene:law:SpecStatusIsGeneratedLaw"
+      ]
+    },
+    {
+      "name": "hygiene-fast-examples-unkilled-program-ignored",
+      "origin": "wf10 HYGIENE-LEDGER-RULES-HAVE-ERGO-TWINS-P1",
+      "file": "compiler/hygiene/fast_examples.ergo",
+      "decl": "FastTierExampleFindings",
+      "from": "\t\t} else if fastTierNamedRows(named, program).Len() == 0 {",
+      "to": "\t\t} else if false && fastTierNamedRows(named, program).Len() == 0 {",
+      "rule": "A fast-tier program no ledger row names as a killer must be reported: ignoring it lets a program that kills no mutant stand in the fast tier.",
+      "killers": [
+        "compiler/hygiene:law:FastTierExamplesAreLedgerKillersLaw"
+      ]
+    },
+    {
+      "name": "hygiene-spec-items-cited-uncited-item-dropped",
+      "origin": "wf10 HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS-P3",
+      "file": "compiler/hygiene/spec_items_cited.ergo",
+      "decl": "SpecItemsCitedFindings",
+      "from": "\t\tif listed.Get(row) == option.None {",
+      "to": "\t\tif false && listed.Get(row) == option.None {",
+      "rule": "An uncited spec item that no row of spec-uncited.txt names must be named: dropping the check lets a new prose-only rule item pass uncited.",
+      "killers": [
+        "compiler/hygiene:law:SpecItemsCitedLaw"
       ]
     }
   ]

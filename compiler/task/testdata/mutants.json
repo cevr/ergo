@@ -36,6 +36,18 @@
       "killers": [
         "compiler/task:law:TaskKeyChangesExactlyWhenAReadChanges"
       ]
+    },
+    {
+      "name": "task-affected-skips-downstream-readers",
+      "origin": "SELFHOST-TASK-LIST-READS-THE-TASK-TREE-P1",
+      "file": "compiler/task/affected.ergo",
+      "decl": "Affected",
+      "from": "\tlet mut changed = true\n",
+      "to": "\tlet mut changed = false\n",
+      "rule": "What runs after an affected node is affected: skipping the edge-propagation fixed point marks only the directly moved node and leaves its downstream readers out.",
+      "killers": [
+        "compiler/task:law:AffectedPropagatesAlongWriteToReadEdges"
+      ]
     }
   ]
 }

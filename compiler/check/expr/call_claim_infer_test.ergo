@@ -1,0 +1,48 @@
+// A bare generic literal under an instantiated expected type that elision
+// does not resolve stays untyped (call.ergo fixesNoArgs: a KInstance hint
+// with operands fixes the arguments, so the literal never takes its
+// elements'), and a constraint-only operation type's member law calling an
+// operation bare records a BareSelfCall (call.ergo call, NeedsReceiver).
+// Both were proved only by internal/selfhostcheck:TestCompilerCheckAgrees
+// (rows expr-literal-infers-under-a-generic-hint and
+// claim-law-permits-bare-self-call); this file is their Ergo killer.
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+
+// bareSelfCallNames is the names of the bare self calls Check records on
+// the package of src, comma-joined.
+func bareSelfCallNames(src string) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let pk = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, pk)
+	let mut out = ""
+	for c in t.BareSelfCalls {
+		if out != "" {
+			out = out + ","
+		}
+		out = out + c.Name
+	}
+	out
+}
+
+test GenericHintInfersRecordLiteralAndConstraintLawRefusesBareCall {
+	let decls = "type Box[T] { V T }\ntype Wrap[A, B] { X A, Y B }\n"
+	// Elision resolves a bare literal against its own instance hint.
+	assert literalTypeAt(decls+"func f() Box[int] { Box{1} }\n", 0) == "Box[int]"
+	// An instantiated hint elision does not resolve (an unrelated generic
+	// record) fixes the arguments: the literal stays untyped, never typed
+	// by its elements as Box[int].
+	assert literalTypeAt(decls+"func f() Wrap[int, string] { Box{1} }\n", 0) == "none"
+	assert literalTypeAt(decls+"func f() { let x Wrap[int, string] = Box{1}; _ = x }\n", 0) == "none"
+	// A constraint-only operation type (its operations name Self) has no
+	// ambient value: a bare operation call in its member law is recorded,
+	// the dot call on a parameter is not.
+	assert bareSelfCallNames("type Box {\n\tEq(x Self) bool,\n\tlaw Same(x Self) { Eq(x) },\n}\n") == "Eq"
+	assert bareSelfCallNames("type Box {\n\tEq(x Self) bool,\n\tlaw Same(x Self) { x.Eq(x) },\n}\n") == ""
+}
