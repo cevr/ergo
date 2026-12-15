@@ -1,0 +1,29 @@
+{
+  "about": "Mutants of std tz/iana/cmd/zonesgen, each killed by the law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "zonesgen-duplicate-zone-accepted",
+      "origin": "STD-TZ-ZONES-ARE-WRITTEN-FROM-A-ZIC-TREE-WITHOUT-GO-P1",
+      "file": "std/tz/iana/cmd/zonesgen/encode.ergo",
+      "decl": "EncodeZonesBin",
+      "from": "\t\tif i > 0 && sorted[i-1].Name == z.Name {\n",
+      "to": "\t\tif i > 1 && sorted[i-1].Name == z.Name {\n",
+      "rule": "EncodeZonesBin refuses a zone name that appears twice, starting at the second entry (i > 0).",
+      "killers": [
+        "std/tz/iana/cmd/zonesgen:law:ZonesGenEncodeLaw"
+      ]
+    },
+    {
+      "name": "zonesgen-be32-high-byte-dropped",
+      "origin": "STD-TZ-ZONES-ARE-WRITTEN-FROM-A-ZIC-TREE-WITHOUT-GO-P1",
+      "file": "std/tz/iana/cmd/zonesgen/encode.ergo",
+      "decl": "EncodeZonesBin",
+      "from": "\t\tb.WriteByte(byte((size >> 24) & 0xff))\n",
+      "to": "",
+      "rule": "The 32-bit big-endian data length writes all four bytes, high byte first.",
+      "killers": [
+        "std/tz/iana/cmd/zonesgen:law:ZonesGenEncodeLaw"
+      ]
+    }
+  ]
+}

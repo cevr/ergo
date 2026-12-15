@@ -207,13 +207,8 @@
       "from": "func Version(t Tool) string { t.version }",
       "to": "func Version(t Tool) string { t.base }",
       "rule": "The version CLI case requires a version answer outside a Work base, not the path or an unknown command.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:VersionFromRevisionAndEnvLaws"
       ]
     },
     {
@@ -223,13 +218,8 @@
       "from": "\tif !copyAllowed {\n",
       "to": "\tif false {\n",
       "rule": "A plain copy is never picked silently: with no sharing Cloner and no -copy, new is CopyRefused and registers nothing (memory's ToolAgreesWithTheReference, CopyRefusedSaysTheBytes).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ToolAgreesWithTheReference"
       ]
     },
     {
@@ -266,13 +256,8 @@
       "from": "\t\treturn filepath.Join([]string{filepath.Dir(base), \".work\", filepath.Base(base)})",
       "to": "\t\treturn filepath.Join([]string{filepath.Dir(base), \".work\"})",
       "rule": "gc reads only its own base's registry and trash: one home for every base beside one folder makes the bases share a registry and a trash (the gc, list and rm cases, which keep two bases' folders apart).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:WorkspaceHomeMarkerAndCloneSettingsLaws"
       ]
     },
     {
@@ -293,13 +278,8 @@
       "from": "\tcase CopyRefused as e:\n\t\ttry unreserve(t, m)\n\t\treturn e\n",
       "to": "\tcase CopyRefused as e:\n\t\treturn e\n",
       "rule": "A new that does not clone leaves no registered workspace with no tree: memory's ToolAgreesWithTheReference, CopyRefusedSaysTheBytes.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ToolAgreesWithTheReference"
       ]
     },
     {
@@ -336,13 +316,8 @@
       "from": "\t\tif by.Has(left) {\n",
       "to": "\t\tif false {\n",
       "rule": "new leaves out the leave_out folders of work.toml: the new case's postcreate hook checks that tmp is not in the clone.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:LeaveOutLeavesOnlyThose"
       ]
     },
     {
@@ -466,13 +441,8 @@
       "from": "Workspace{Name: m.Name, Id: m.Id, Path: m.Path, Parent: m.Parent, Branch: m.Branch, Cloner: m.Cloner,",
       "to": "Workspace{Name: m.Name, Id: m.Id, Path: m.Path, Parent: t.base, Branch: m.Branch, Cloner: m.Cloner,",
       "rule": "new -on records the workspace it clones as the parent, not the base (the plan's mutant): memory's StackRecordsItsParent (and ToolAgreesWithTheReference's OnOp, when a seed reaches one).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:StackRecordsItsParent"
       ]
     },
     {
@@ -482,13 +452,8 @@
       "from": "\tif at != \"\" {\n\t\treturn at\n\t}\n",
       "to": "",
       "rule": "new -from starts the branch at the revision: the new-from case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:VersionFromRevisionAndEnvLaws"
       ]
     },
     {
@@ -509,14 +474,8 @@
       "from": "\tlet branch = try t.vcs.Branch(w.Parent)\n",
       "to": "\tlet branch = w.Branch\n",
       "rule": "sync merges the parent's branch: memory's ParityWithLaneRift (the lane merges main), the sync case.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work",
-        "examples:work"
+        "modules/work/memory:law:ParityWithLaneRift"
       ]
     },
     {
@@ -537,13 +496,8 @@
       "from": "\tlatest != \"\" && try Vcs.Snapshot(root) == latest",
       "to": "\tfalse && try Vcs.Snapshot(root) == latest",
       "rule": "rm takes a workspace whose snapshot ready handed and that has not changed since, uncommitted work and all: the rm-ready case (the model property draws an edit, a ready and an rm of one name too seldom to kill it).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:ReadySnapshotPermitsRemove"
       ]
     },
     {
@@ -564,13 +518,8 @@
       "from": "lines = lines.Append(strings.ReplaceAll(line, \"{workspace}\", w.Path))",
       "to": "lines = lines.Append(strings.ReplaceAll(line, \"{workspace}\", w.Path[0:0]+\"{workspace}\"))",
       "rule": "env names the workspace's folder: the env case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:VersionFromRevisionAndEnvLaws"
       ]
     },
     {
@@ -679,13 +628,8 @@
       "from": "\ttry t.writes.WriteFile(ours, merged.Text)\n\tif merged.Conflicts.Len() > 0 {\n\t\treturn MergeConflict{Path: path, Class: name,",
       "to": "\tif merged.Conflicts.Len() > 0 {\n\t\treturn MergeConflict{Path: path, Class: name,",
       "rule": "merge-file leaves the merge in ours, the file Git keeps: memory's MergeFileWritesTheMerge.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MergeFileWritesTheMerge"
       ]
     },
     {
@@ -695,13 +639,8 @@
       "from": "\tif merged.Conflicts.Len() > 0 {\n\t\treturn MergeConflict{Path: path, Class: name,",
       "to": "\tif false {\n\t\treturn MergeConflict{Path: path, Class: name,",
       "rule": "A merge with conflicts ends with status 1, so Git keeps the file conflicted: the merge-clash case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:MergeDriverFailureAndUntrustedDeriveRefuse"
       ]
     },
     {
@@ -745,13 +684,8 @@
       "from": "let MarkerFile = \".git/work-id\"",
       "to": "let MarkerFile = \"work-id\"",
       "rule": "The marker is in the clone's Git folder, never in its tree (git status shows nothing): the new-carries case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:WorkspaceHomeMarkerAndCloneSettingsLaws"
       ]
     },
     {
@@ -761,13 +695,8 @@
       "from": "\tlet marked = mark(t, staging, m.Id) catch {",
       "to": "\tlet marked = mark(t, m.Parent, m.Id) catch {",
       "rule": "new writes nothing into its source: the new-carries case (the base's status).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:NewPreservesSourceAnswersIdAndParentDeps"
       ]
     },
     {
@@ -832,13 +761,8 @@
       "from": "\tt.vcs.Refresh(t.base) catch {\n\tcase VcsFailed:\n\t}",
       "to": "\tlet _ = t.vcs.StatDirty(t.base) catch {\n\tcase VcsFailed:\n\t\t0\n\t}",
       "rule": "init refreshes the base's index, so a clone starts with no stale stat: InitRefreshesTheIndex.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:InitRefreshesTheIndex"
       ]
     },
     {
@@ -870,13 +794,8 @@
       "from": "\tif !by.KeepsInodes() {",
       "to": "\tif false {",
       "rule": "A clone made file by file gets core.checkStat=minimal and core.trustctime=false: the new-carries case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:WorkspaceHomeMarkerAndCloneSettingsLaws"
       ]
     },
     {
@@ -886,13 +805,8 @@
       "from": "\tCreated{Name: m.Name, Id: m.Id, Path: m.Path,",
       "to": "\tCreated{Name: m.Name, Id: \"\", Path: m.Path,",
       "rule": "new answers {path, id}: the new-carries case (the id equals the marker).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:NewPreservesSourceAnswersIdAndParentDeps"
       ]
     },
     {
@@ -902,13 +816,8 @@
       "from": "\tlet hooks = runHook(t, m.Config, \"postcreate\", m.Path, ",
       "to": "\tlet hooks = runHook(t, m.Config, \"postcreate\", m.Parent, ",
       "rule": "postcreate runs in the new workspace: HooksRunInOrder.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:HooksRunInOrder"
       ]
     },
     {
@@ -929,13 +838,8 @@
       "from": "m.Parent, m.Path, m.Id, m.ParentId))\n\tCreated{",
       "to": "m.Parent, m.Path, m.Id, m.ParentId))\n\tmatch hooks {\n\tcase HookFailed:\n\t\ttry drop(t, m.Name)\n\tcase HooksRan, Untrusted:\n\t}\n\tCreated{",
       "rule": "A failed postcreate leaves the workspace active and registered: FailedPostcreateLeavesActive.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:FailedPostcreateLeavesActive"
       ]
     },
     {
@@ -1066,13 +970,8 @@
       "from": "\ttry t.lock.Hold(w.Id)\n}",
       "to": "\tlet _ = try t.lock.Hold(w.Id)\n\ttrue\n}",
       "rule": "gc and rm leave a reservation whose maker still copies: SchedulesKeepTheInvariants (a gc between a new's reservation and its activation).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:SchedulesKeepTheInvariants"
       ]
     },
     {
@@ -1164,13 +1063,8 @@
       "from": "\t\t\tcase Trashed:\n\t\t\t\treturn true\n",
       "to": "\t\t\tcase Trashed:\n\t\t\t\treturn false\n",
       "rule": "A retried rm -expect of a workspace in the trash answers already: RemovingIsIdempotent.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RemovingIsIdempotent"
       ]
     },
     {
@@ -1179,14 +1073,9 @@
       "file": "modules/work/work/remove.ergo",
       "from": "\tif o.Tree {\n",
       "to": "\tif false {\n",
-      "rule": "rm -tree removes the workspace and every descendant: the rm-tree case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
+      "rule": "rm -tree removes the workspace and every descendant: RemoveTreeDeletesLeavesBeforeParents.",
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:RemoveTreeDeletesLeavesBeforeParents"
       ]
     },
     {
@@ -1195,14 +1084,9 @@
       "file": "modules/work/work/remove.ergo",
       "from": "\t\t\tout = slices.Concat(out, below(all, w.Path))\n\t\t\tout = out.Append(w)\n",
       "to": "\t\t\tout = out.Append(w)\n\t\t\tout = slices.Concat(out, below(all, w.Path))\n",
-      "rule": "rm -tree removes the leaves first, so no workspace leaves the registry under a child: the rm-tree case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
+      "rule": "rm -tree removes the leaves first, so no workspace leaves the registry under a child: RemoveTreeDeletesLeavesBeforeParents.",
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:RemoveTreeDeletesLeavesBeforeParents"
       ]
     },
     {
@@ -1305,13 +1189,8 @@
       "from": "\tif r.Status != 0 {\n\t\treturn work.HookFailed{Hook: hook, Command: command, Status: r.Status, Stderr: r.Stderr}\n\t}",
       "to": "\tif r.Status > 200 {\n\t\treturn work.HookFailed{Hook: hook, Command: command, Status: r.Status, Stderr: r.Stderr}\n\t}",
       "rule": "A hook that exits with any status but 0 is HookFailed: Hooks.ExitIsAFailure under sh's onHost (sh for real).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/sh:law:NonZeroRunnerStatusFailsHook"
       ]
     },
     {
@@ -1380,13 +1259,8 @@
       "from": "\ttry put(t, Workspace{..w, Branch: branch, Latest: tree, Since: now(t)})",
       "to": "\ttry put(t, Workspace{..w, Branch: branch, Latest: tree})",
       "rule": "A ready is a use: a just-readied workspace is not idle (memory's UseKeepsAWorkspace(false)).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:UseKeepsAWorkspace"
       ]
     },
     {
@@ -1396,13 +1270,8 @@
       "from": "\tlet synced = Workspace{..w, Base: theirs, Since: now(t)}",
       "to": "\tlet synced = Workspace{..w, Base: theirs}",
       "rule": "A sync is a use: a just-synced workspace is not idle (memory's UseKeepsAWorkspace(true)).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:UseKeepsAWorkspace"
       ]
     },
     {
@@ -1531,13 +1400,8 @@
       "from": "\t\t\tif r.Status != 0 {\n\t\t\t\treturn MergeConflict{Path: path, Class: \"driver\"",
       "to": "\t\t\tif false {\n\t\t\t\treturn MergeConflict{Path: path, Class: \"driver\"",
       "rule": "A driver that fails is a conflict, so Git keeps the file conflicted (the merge-driver case).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:MergeDriverFailureAndUntrustedDeriveRefuse"
       ]
     },
     {
@@ -1547,13 +1411,8 @@
       "from": "\t\tif !trusted(t, c) {\n\t\t\treturn untrusted(c)\n\t\t}",
       "to": "\t\tlet _ = trusted(t, c)",
       "rule": "A derived command runs only after work trust (the derive-untrusted case).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:MergeDriverFailureAndUntrustedDeriveRefuse"
       ]
     },
     {
@@ -1563,13 +1422,8 @@
       "from": "\ttry t.vcs.Configure(path, \"core.untrackedCache\", \"true\")\n",
       "to": "",
       "rule": "Every new workspace keeps Git's untracked cache, so rm's held check walks only changed folders (the new-carries case).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:WorkspaceHomeMarkerAndCloneSettingsLaws"
       ]
     },
     {
@@ -1939,13 +1793,8 @@
       "from": "\tif u.Members.Len() == 0 {\n\t\treturn option.None",
       "to": "\tif true {\n\t\treturn option.None",
       "rule": "A unit both sides changed apart merges by its members (memory's MembersMergeIsTheReference).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MembersMergeIsTheReference"
       ]
     },
     {
@@ -1955,13 +1804,8 @@
       "from": "\t\tif lines.Clashes == 0 && base != option.None {",
       "to": "\t\tif false {",
       "rule": "A unit both sides changed on lines apart merges by lines within it (memory's BodyLinesMergeWithinTheUnit).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:BodyLinesMergeWithinTheUnit"
       ]
     },
     {
@@ -1982,13 +1826,8 @@
       "from": "} else if base == option.None { \"SameNewHandle\" } else {",
       "to": "} else if base == option.None { \"SameDeclaration\" } else {",
       "rule": "Two units of one name both sides added apart are SameNewHandle (memory's UnitsMergeIsTheReference).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:UnitsMergeIsTheReference"
       ]
     },
     {
@@ -1998,13 +1837,8 @@
       "from": "\tlet overlap = if parent != \"\" { \"SameMember\" }",
       "to": "\tlet overlap = if parent != \"\" { \"SameDeclaration\" }",
       "rule": "Two members both sides changed apart are SameMember (memory's MembersMergeIsTheReference).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MembersMergeIsTheReference"
       ]
     },
     {
@@ -2014,13 +1848,8 @@
       "from": "\t\tif o != t {\n\t\t\treturn option.None\n\t\t}\n",
       "to": "",
       "rule": "A unit both sides added with other text around its members is SameNewHandle, not merged by members (memory's MembersMergeIsTheReference, fresh and tail).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MembersMergeIsTheReference"
       ]
     },
     {
@@ -2030,13 +1859,8 @@
       "from": "option.Some[string]{Value: o.After}, option.Some[string]{Value: t.After}",
       "to": "option.Some[string]{Value: o.After}, option.Some[string]{Value: o.After}",
       "rule": "The text after a unit's members takes the side that changed it (memory's MembersMergeIsTheReference, tail).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MembersMergeIsTheReference"
       ]
     },
     {
@@ -2373,13 +2197,8 @@
       "from": "\t\treturn if r.Status == 0 { mountedOf(r.Stdout, path) } else { (\"\", \"\") }\n",
       "to": "\t\treturn if r.Status == 0 && false { mountedOf(r.Stdout, path) } else { (\"\", \"\") }\n",
       "rule": "On a host with no /proc/mounts doctor reads mount(8)'s list (memory's DoctorNamesTheMountOfMount).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:DoctorNamesTheMountOfMount"
       ]
     },
     {
@@ -2389,13 +2208,8 @@
       "from": "\t\tlet at = line[on+4 : paren]\n",
       "to": "\t\tlet at = strings.Fields(line[on+4 : paren])[0]\n",
       "rule": "A mount point with a space is read whole (work's MacMountsNameAPFS).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/work:MacMountsNameAPFS"
       ]
     },
     {
@@ -2445,11 +2259,11 @@
       "rule": "gc -idle never takes a pinned workspace (memory's PinKeepsAWorkspace).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:PinKeepsAWorkspace"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:PinKeepsAWorkspace"
       ]
     },
     {
@@ -2461,11 +2275,11 @@
       "rule": "gc -idle never takes a workspace in use or one it cannot judge (memory's InUseKeepsAWorkspace).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:InUseKeepsAWorkspace"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:InUseKeepsAWorkspace"
       ]
     },
     {
@@ -2477,11 +2291,11 @@
       "rule": "The idle window is the last window on work's clock, not the time of the record (the gc-idle-window case: files changed after the record, before the window, do not keep a workspace).",
       "anchor": {
         "tests": [
-          "examples:work"
+          "modules/work/memory:law:IdleWindowMeasuresFromClockNotRecordTime"
         ]
       },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:IdleWindowMeasuresFromClockNotRecordTime"
       ]
     },
     {
@@ -2493,11 +2307,11 @@
       "rule": "The trash gc -idle makes waits IdleTrash before any gc purges it (memory's IdleTrashWaitsADay).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:IdleTrashWaitsADay"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:IdleTrashWaitsADay"
       ]
     },
     {
@@ -2509,11 +2323,11 @@
       "rule": "gc -idle -archive keeps every branch and stash entry the base does not hold (memory's ArchiveKeepsTheWork).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:ArchiveKeepsTheWork"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ArchiveKeepsTheWork"
       ]
     },
     {
@@ -2523,13 +2337,8 @@
       "from": "\tif (try Unheld(root, parent, onDefault)).Len() > 0 {\n",
       "to": "\tif false {\n",
       "rule": "rm of a clean workspace refuses while another branch or a stash holds work only it has (memory's RmKeepsEveryBranch).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RmKeepsEveryBranch"
       ]
     },
     {
@@ -2539,13 +2348,8 @@
       "from": "try Vcs.Holds(parent, commit) || try Vcs.Remote(root, commit, onDefault)",
       "to": "try Vcs.Holds(parent, commit)",
       "rule": "A commit a remote-tracking ref holds is not lost (git's LocalsRemotesAndGuards; memory's RmKeepsEveryBranch).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RmKeepsEveryBranch"
       ]
     },
     {
@@ -2555,13 +2359,8 @@
       "from": "\tif !allowsRemotePush(t) {\n\t\ttry t.vcs.GuardPushes(path)\n",
       "to": "\tif !allowsRemotePush(t) && false {\n\t\ttry t.vcs.GuardPushes(path)\n",
       "rule": "Every workspace, made or adopted, pushes nowhere unless work.toml says push = \"origin\" (the adopt case; memory's laws).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:WorkspaceHomeMarkerAndCloneSettingsLaws"
       ]
     },
     {
@@ -2588,13 +2387,8 @@
       "from": "\tif !tracked {\n\t\tt.vcs.Exclude",
       "to": "\tif !tracked && false {\n\t\tt.vcs.Exclude",
       "rule": "init keeps an untracked work.toml out of the base's status (memory's InitExcludesAnUntrackedConfig).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:InitExcludesAnUntrackedConfig"
       ]
     },
     {
@@ -2604,13 +2398,8 @@
       "from": "lockDigest(t, m.Parent, m.Config)",
       "to": "lockDigest(t, m.Path, m.Config)",
       "rule": "new records the parent's lock as installed, so a branch whose lock differs installs (the new-branch-lock case).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:NewPreservesSourceAnswersIdAndParentDeps"
       ]
     },
     {
@@ -2746,11 +2535,11 @@
       "rule": "gc -idle trusts a remote-tracking ref only on a remote's default branch: a branch a stale ref holds is archived, or the workspace stays (memory's IdleKeepsAStaleBranch).",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/memory:law:IdleKeepsAStaleBranch"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:IdleKeepsAStaleBranch"
       ]
     },
     {
@@ -2760,13 +2549,8 @@
       "from": "slices.Concat(m.Config.LeaveOut, []string{RiftMarker})",
       "to": "slices.Concat(m.Config.LeaveOut, []string{})",
       "rule": "A workspace never carries its parent's Rift marker .rift (memory's CloneLeavesTheRiftMarker).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:CloneLeavesTheRiftMarker"
       ]
     },
     {
@@ -2792,13 +2576,8 @@
       "from": "func Bases(t Tool) []string fails Unkept { slices.Filter(try registered(t), func(b string) bool { exists(t, b) }) }",
       "to": "func Bases(t Tool) []string fails Unkept { try registered(t) }",
       "rule": "bases never lists a base whose folder is gone (memory's BasesAreTheLiveOnes).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:BasesAreTheLiveOnes"
       ]
     },
     {
@@ -2808,13 +2587,8 @@
       "from": "\t\ttry rewriteBases(t, slices.Filter(all, func(b string) bool { exists(t, b) }))\n",
       "to": "\t\ttry rewriteBases(t, all)\n",
       "rule": "prune-bases leaves the list the live bases (memory's BasesAreTheLiveOnes).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:BasesAreTheLiveOnes"
       ]
     },
     {
@@ -2824,13 +2598,8 @@
       "from": "\tlet left = slices.Filter(try registered(t), func(b string) bool { filepath.Clean(b) != gone })\n",
       "to": "\tlet left = slices.Filter(try registered(t), func(b string) bool { filepath.Clean(b) != gone || true })\n",
       "rule": "forget-base drops the base it names (memory's BasesAreTheLiveOnes).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:BasesAreTheLiveOnes"
       ]
     },
     {
@@ -3293,13 +3062,8 @@
       "from": "\tlet due = try Collect(t, option.Some[string]{Value: r.Id}, 0s)\n",
       "to": "\tlet due = try Collect(t, option.None, 0s)\n",
       "rule": "trash = false deletes by the one record id rm removed, never everything a listing of the trash finds: a trash made before the key stays (memory's NoTrashDeletesForGood, rm path).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoTrashDeletesForGood"
       ]
     },
     {
@@ -3309,13 +3073,8 @@
       "from": "\t\tlet until = if c.Trash { at + int64(IdleTrash) } else { 0 }\n",
       "to": "\t\tlet until = if c.Trash || true { at + int64(IdleTrash) } else { 0 }\n",
       "rule": "gc -idle honours trash = false: the workspace it removes leaves no trash for a day (memory's NoTrashDeletesForGood, gc path).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoTrashDeletesForGood"
       ]
     },
     {
@@ -3325,13 +3084,8 @@
       "from": "\tlet env = try t.Check(c, name, expect, abandon)\n",
       "to": "\tlet env = try t.Check(c, name, expect, abandon || !c.Trash)\n",
       "rule": "trash = false deletes only after rm's refusal: a workspace with a commit only it has is NotHeld and stays (memory's NoTrashDeletesForGood, unsaved).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:NoTrashDeletesForGood"
       ]
     },
     {
@@ -3891,14 +3645,9 @@
       "file": "modules/work/work/remove.ergo",
       "from": "\t\tif w.Id != \"\" && t.copier.Has(TombOf(t.home, w.Id)) {\n\t\t\treturn Busy{Name: name, State: StateName(w.State)}\n\t\t}\n",
       "to": "",
-      "rule": "rm of a reservation whose tomb is not yet deleted answers Busy: the record goes with the tomb.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
+      "rule": "rm of a reservation whose tomb is not yet deleted answers Busy: the record goes with the tomb: RemoveTreeDeletesLeavesBeforeParents.",
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RemoveTreeDeletesLeavesBeforeParents"
       ]
     },
     {

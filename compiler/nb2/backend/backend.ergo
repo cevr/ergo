@@ -91,7 +91,7 @@ func buildDirect(prog load.Program, root string, externs string) string fails Re
 		fail Refused{why.Value}
 	case option.None:
 	}
-	let image = emit.Native(mp, nativert.PrebuiltLinuxAmd64()) catch {
+	let image = emit.NativeFor(emit.LinuxAmd64, mp, nativert.PrebuiltLinuxAmd64()) catch {
 	case emit.NotEmitted as n:
 		let refs = collectEmitRefusals(mp, n)
 		let mut lines = []string{}

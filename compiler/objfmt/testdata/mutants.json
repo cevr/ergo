@@ -748,8 +748,8 @@
       "origin": "objfmt",
       "file": "compiler/objfmt/elf_arm64.ergo",
       "decl": "ea64Patch",
-      "from": "\t\t\t\tlet imm26 = uint32(delta/int64(4)) & uint32(0x3ffffff)\n",
-      "to": "\t\t\t\tlet imm26 = uint32(delta) & uint32(0x3ffffff)\n",
+      "from": "\t\t\t\tlet imm26 = uint32(bits.Unsigned64(delta/int64(4)) & uint64(0x3ffffff))\n",
+      "to": "\t\t\t\tlet imm26 = uint32(bits.Unsigned64(delta) & uint64(0x3ffffff))\n",
       "rule": "LinkLinuxArm64 scales a Call26/Jump26 byte delta by 4 into imm26, so BL and B decode to the target address.",
       "killers": ["compiler/objfmt:law:LinuxArm64ELFImageAndRelocsHold"]
     },
@@ -992,6 +992,16 @@
       "to": "uint8(18 + i)",
       "rule": "Arm64Asm's callee-saved registers are x19 to x28, the set the fiber switch saves: x18 is the platform register, which no switch saves and darwin reserves.",
       "killers": ["compiler/objfmt:law:Emitter.SavedRegsAreInTheFiberSwitchSet"]
+    },
+    {
+      "name": "objfmt-a64-elf-backward-branch-converts-negative",
+      "origin": "bite-1 NB2-EMIT-NATIVE-LINKS-FOR-ITS-TARGET r1 (fix commit)",
+      "file": "compiler/objfmt/elf_arm64.ergo",
+      "decl": "ea64Patch",
+      "from": "\t\t\t\tlet imm26 = uint32(bits.Unsigned64(delta/int64(4)) & uint64(0x3ffffff))\n",
+      "to": "\t\t\t\tlet imm26 = uint32(delta/int64(4)) & uint32(0x3ffffff)\n",
+      "rule": "A backward CALL26 or JUMP26 is patched with its negative word distance in two's complement, never a checked conversion of a negative to uint32.",
+      "killers": ["compiler/objfmt:BackwardBranchesLink"]
     }
   ]
 }

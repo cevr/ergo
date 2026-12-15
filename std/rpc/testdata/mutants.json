@@ -168,6 +168,30 @@
       "killers": [
         "std/rpc:law:RpcDecodeAndLostRoundTrip"
       ]
+    },
+    {
+      "name": "rpc-next-id-starts-at-one",
+      "origin": "wf10 STD-RPC-NEXT-ID-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/nextidnative.ergo",
+      "decl": "nextIDFrom",
+      "from": "\tlet prev = sync.Modify(seq, func(v int64) (int64, int64) { (v, v + int64(1)) })\n",
+      "to": "\tlet prev = sync.Modify(seq, func(v int64) (int64, int64) { (v + int64(1), v + int64(1)) })\n",
+      "rule": "nextIDFrom is 0-based, as RPCNextID counts: the id is the value before the increment.",
+      "killers": [
+        "std/rpc:law:NextIDCountsSequentiallyWithoutDuplicates"
+      ]
+    },
+    {
+      "name": "rpc-call-drops-caller-headers",
+      "origin": "wf10 STD-RPC-CALL-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/callnative.ergo",
+      "decl": "headerLines",
+      "from": "\tfor f in header {\n",
+      "to": "\tfor f in []http.Field{} {\n",
+      "rule": "The request carries every caller header field after the protocol's Content-Type.",
+      "killers": [
+        "std/rpc:law:callCheck.CallAgreesWithGoOverLoopback"
+      ]
     }
   ]
 }

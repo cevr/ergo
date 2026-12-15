@@ -88,6 +88,16 @@ var warmEnv = map[string]bool{
 	// The verify runners' own paths: the land runner's box and checkout
 	// names, and the prebuilt CLIs a step runs (internal/selfhostcheck).
 	"ERGO_VERIFY_BOX": false, "ERGO_TEST_CLI": false, "ERGO_TEST_SELF_CLI": false,
+	// The Go-free rows runner's own paths (scripts/gofree/rows.sh): the
+	// prefix it installs into, a folder it adds to its PATH and the
+	// checkout it runs in. No check reads them.
+	"GOFREE_PREFIX": false, "GOFREE_BIN_EXTRA": false, "GOFREE_ROOT": false,
+	// The memory bound's stand-ins for its self test (scripts/bound/bound.sh:
+	// the cgroup root, the caller's cgroup file and the system's name) and
+	// the lane tool's two checkouts (scripts/lanework/lanework.sh). They
+	// say where a script looks; no check reads them.
+	"ERGO_BOUND_CGROUP_ROOT": false, "ERGO_BOUND_PROC_CGROUP": false, "ERGO_BOUND_OS": false,
+	"ERGO_WORK_SOURCE": false, "ERGO_MAIN_CHECKOUT": false,
 	// The IR compiler's shared root (toolchain.IRCVariable): its entries'
 	// keys hold every input of the compile, so where they are kept
 	// changes no answer.

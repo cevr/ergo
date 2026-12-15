@@ -1,0 +1,94 @@
+// RemoveTreeDeletesLeavesBeforeParents: rm -tree of a workspace removes
+// it and its stacked descendants leaves-first, so no parent leaves the
+// registry while a child remains; rm without tree answers
+// HasDescendants. A reservation whose tomb is still pending (a failed
+// delete after rollback) is Busy to rm: its record goes with the tomb.
+
+import github.com/cevr/ergo/modules/work/work
+import option
+
+law RemoveTreeDeletesLeavesBeforeParents(depth int where 1 <= depth && depth <= 3) {
+	let w = try world(true)
+	for i in 0..(depth + 1) {
+		let o = if i == 0 { fresh(false) } else { on("w\(i - 1)") }
+		let _ = w.tool.New("w\(i)", o) catch {
+		case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
+			return false
+		}
+	}
+	let all = records(w.tool) catch {
+	case work.Unkept | work.NoBase:
+		return false
+	}
+	if all.Len() != depth+1 {
+		return false
+	}
+	let mut refused = false
+	let _ = w.tool.Rm("w0", work.RmOptions{Abandon: true, Expect: option.None, Tree: false}) catch {
+	case work.HasDescendants:
+		refused = true
+		[]work.Removed{}
+	case work.NoBase | work.BadConfig | work.NoWorkspace | work.NotHeld | work.Busy | work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.VcsFailed | work.HookFailed | work.Locked | work.IdMismatch:
+		return false
+	}
+	let afterRefusal = records(w.tool) catch {
+	case work.Unkept | work.NoBase:
+		return false
+	}
+	let removed = w.tool.Rm("w0", work.RmOptions{Abandon: true, Expect: option.None, Tree: true}) catch {
+	case work.NoBase | work.BadConfig | work.NoWorkspace | work.NotHeld | work.Busy | work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.VcsFailed | work.HookFailed | work.Locked | work.IdMismatch | work.HasDescendants:
+		return false
+	}
+	let mut ordered = removed.Len() == depth+1
+	for i in 0..(depth + 1) {
+		if ordered && removed[i].Name != "w\(depth - i)" {
+			ordered = false
+		}
+	}
+	let after = records(w.tool) catch {
+	case work.Unkept | work.NoBase:
+		return false
+	}
+	let mut allTrashed = after.Len() == depth+1
+	for r in after {
+		if work.StateName(r.State) != "trashed" {
+			allTrashed = false
+		}
+	}
+	let tw = try world(true)
+	refused && afterRefusal.Len() == depth+1 && ordered && allTrashed && tombPendingIsBusy(tw)
+}
+
+// tombPendingIsBusy: a reservation whose maker died, whose staging folder
+// is its tomb, and whose tomb delete fails once, is left by rm as Busy
+// with its record and tomb intact and no lock held.
+func tombPendingIsBusy(w World) bool {
+	let m = stranded(w, "a", 2, 2) catch {
+	case work.NoBase | work.BadConfig | work.BadName | work.NameTaken | work.NoWorkspace | work.NoRevision | work.Diverged | work.CopyRefused | work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.VcsFailed | work.HookFailed | work.Locked | work.Busy:
+		return false
+	}
+	let home = work.Home(theBase, "")
+	let tomb = work.TombOf(home, m.Id)
+	w.trees.Move(work.StagingOf(home, m.Id), tomb) catch {
+	case work.Exists | work.Missing | work.CloneFailed:
+		return false
+	}
+	let copier = Watch(Beside(w.trees, false), w.lock)
+	let cloner = Watch(w.trees, w.lock)
+	let p = work.Providers{Cloners: []work.Cloner{cloner}, Copier: copier, Registry: w.registry, Lock: w.lock, Hooks: Recording(w.lock, ""), Vcs: w.vcs, Files: w.disk, Writes: w.disk, Runner: NewRunner(), Clock: w.clock}
+	let t = work.NewTool(theBase, home, "/data", p, "/")
+	cloner.refuse.Set(1)
+	let mut busy = false
+	let _ = t.Rm("a", work.RmOptions{Abandon: true, Expect: option.None, Tree: false}) catch {
+	case work.Busy:
+		busy = true
+		[]work.Removed{}
+	case work.NoBase | work.BadConfig | work.NoWorkspace | work.NotHeld | work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.VcsFailed | work.HookFailed | work.Locked | work.IdMismatch | work.HasDescendants:
+		return false
+	}
+	let mid = records(t) catch {
+	case work.Unkept | work.NoBase:
+		return false
+	}
+	busy && mid.Len() == 1 && work.StateName(mid[0].State) == "creating" && w.trees.Has(tomb) && w.lock.Holds() == 0
+}

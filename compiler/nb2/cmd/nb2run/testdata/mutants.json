@@ -20,6 +20,16 @@
       "to": "\t\tn\n",
       "rule": "An int Main result is the exit status's low byte: n & 255, not n.",
       "killers": ["compiler/nb2/cmd/nb2run:law:ExitCodeOfARunIsTheOldOne"]
+    },
+    {
+      "name": "nb2run-same-ignores-record-payload",
+      "origin": "wf10 NB2RUN-RESOLVES-MODULE-PATH-PARSED-MAIN-AND-FAILURE-PAYLOAD-PARITY r1",
+      "file": "compiler/nb2/cmd/nb2run/main.ergo",
+      "decl": "same",
+      "from": "\ta.out == b.out && a.r.Kind == b.r.Kind && a.r.Msg == b.r.Msg && a.r.Fail == b.r.Fail && sameVal(a.r.V, b.r.V)\n",
+      "to": "\ta.out == b.out && a.r.Kind == b.r.Kind && a.r.Msg == b.r.Msg && a.r.Fail == b.r.Fail && a.r.V.N == b.r.V.N && a.r.V.S == b.r.V.S\n",
+      "rule": "The two interpreter forms compare the whole value payload recursively, including a record's fields in Xs (os.Exit's Code and Message), not only N and S.",
+      "killers": ["compiler/nb2/cmd/nb2run:law:EntryModuleAndOutcomeComparisonHold"]
     }
   ]
 }
