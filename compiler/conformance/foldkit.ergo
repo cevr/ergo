@@ -1,0 +1,874 @@
+// Foldkit snapshot validation, the Ergo twin of the snapshot half of
+// scripts/conformance/foldkit.go. It validates the committed Foldkit corpus
+// snapshot against its manifest schema, pinned commit and tree, the Git blob
+// and SHA-256 identity of every file, the promised file inventory, and the
+// relative symlink targets that must stay inside the snapshot root.
+//
+// Assumption: fs.Files has no link-reading operation, so a mode-120000 entry
+// reads its target text through ReadFile; over fstest.Memory, which has no
+// links, that is the stored text. The pure FoldkitSafeSymlinkTarget check is
+// the escape guard either way.
+
+import fs
+import fstest
+import hex
+import sha1
+import sha256
+import slices
+import strconv
+import strings
+import utf8
+
+let foldkitCommit = "d21db423ac0ba676b22aa7a7b4041ba409ec2c52"
+let foldkitTree = "ccbd07912275e62385bd9fdccaf2e1e695cadb4b"
+let foldkitRepository = "foldkit/foldkit"
+let foldkitRelease = "0.167.0"
+let foldkitWorkspaceEffect = "4.0.0"
+let foldkitWorkspacePackageManager = "pnpm@11.8.0"
+let foldkitSourceURL = "https://github.com/foldkit/foldkit/tree/d21db423ac0ba676b22aa7a7b4041ba409ec2c52"
+let foldkitCanonicalEncoding = "json-sorted-compact-utf8-v1"
+let foldkitExpectedFileCount = 2795
+let foldkitExpectedExampleInventorySHA256 = "7cca6e854630d8ad539801f5914a995590358294f2ee64086b4376e0923f57c8"
+let foldkitExpectedRootSHA256 = "69d0606c683d1175bf9c2f7975686113379ae11687cdb29ec9cc3c4cfaf55152"
+let foldkitNoticeContent = "This snapshot preserves the tracked Foldkit workspace at the commit in manifest.json, with the upstream LICENSE retained byte-for-byte. The tracked examples, packages, internal sources, scripts, package-manager files, and workspace configuration are included. The vendored repos/ reference trees and generated or installed dependency/cache directories are excluded; repository guidance states that repos/ is not imported by package or example source. No dependencies were installed and no source was executed as part of this capture. This is immutable comparison data, not Ergo coverage or a claim that the snapshot currently builds.\n"
+
+let foldkitExampleIDs = []string{
+	"api-cache",
+	"api-cache-query",
+	"auth",
+	"canvas-art",
+	"charting",
+	"counter",
+	"counters",
+	"crash-view",
+	"embedding",
+	"form",
+	"generative-art",
+	"interrupting-commands",
+	"job-application",
+	"kanban",
+	"managed-resource-layer",
+	"map",
+	"personal-blog",
+	"pixel-art",
+	"query-sync",
+	"route-transitions",
+	"routing",
+	"shopping-cart",
+	"slow-warnings",
+	"snake",
+	"ssg",
+	"ssr",
+	"state-machine",
+	"stopwatch",
+	"todo",
+	"ui-showcase",
+	"view-transitions",
+	"weather",
+	"web-components",
+	"websocket-chat",
+}
+
+let foldkitExcludedPrefixes = []string{"repos/"}
+
+let foldkitExcludedDirectoryNames = []string{
+	".git",
+	"node_modules",
+	".cache",
+	".vite",
+	".turbo",
+	"coverage",
+	".next",
+	".output",
+	".vercel",
+	".nyc_output",
+}
+
+let foldkitExcludedFileSuffixes = []string{".tsbuildinfo"}
+
+// foldkitReferent is one recorded symlink and the path it resolves to.
+type foldkitReferent { Path string, Referent string }
+
+// pureAnchor is the leading-slash anchor pathlib keeps: exactly two leading
+// slashes survive, one slash stays one.
+func pureAnchor(value string) string {
+	if strings.HasPrefix(value, "//") && !strings.HasPrefix(value, "///") {
+		return "//"
+	}
+	if strings.HasPrefix(value, "/") {
+		return "/"
+	}
+	""
+}
+
+// purePath is str(pathlib.PurePosixPath(value)): repeated separators and "."
+// segments collapse, ".." stays, and exactly two leading slashes survive.
+func purePath(value string) string {
+	let joined = pureAnchor(value) + strings.Join(PathParts(value), "/")
+	if joined == "" {
+		return "."
+	}
+	joined
+}
+
+// pureParent is pathlib's lexical Path.parent.
+func pureParent(value string) string {
+	let cleaned = purePath(value)
+	let index = strings.LastIndex(cleaned, "/")
+	if index < 0 {
+		return "."
+	}
+	if index < pureAnchor(cleaned).Len() || cleaned[0:index] == "" {
+		return cleaned[0 : index+1]
+	}
+	cleaned[0:index]
+}
+
+// pureRelativeTo is pathlib's PurePath.relative_to(base).as_posix().
+func pureRelativeTo(value string, base string) (string, bool) {
+	let cleaned = purePath(value)
+	let baseCleaned = purePath(base)
+	if pureAnchor(cleaned) != pureAnchor(baseCleaned) {
+		return ("", false)
+	}
+	let valueParts = PathParts(cleaned)
+	let baseParts = PathParts(baseCleaned)
+	if baseParts.Len() > valueParts.Len() {
+		return ("", false)
+	}
+	for i in 0..baseParts.Len() {
+		if valueParts[i] != baseParts[i] {
+			return ("", false)
+		}
+	}
+	let relative = strings.Join(valueParts[baseParts.Len():valueParts.Len()], "/")
+	if relative != "" {
+		return (relative, true)
+	}
+	(".", true)
+}
+
+// pureJoin2 is pathlib's base / relative for one relative component.
+func pureJoin2(base string, relative string) string {
+	purePath(base + "/" + relative)
+}
+
+// posixClean is posixpath.normpath: "." and empty segments drop, ".." pops
+// the segment before it and survives only at the front of a relative path.
+func posixClean(value string) string {
+	let rooted = strings.HasPrefix(value, "/")
+	let mut parts = []string{}
+	for seg in strings.Split(value, "/") {
+		if seg == ".." {
+			if parts.Len() > 0 && parts[parts.Len()-1] != ".." {
+				parts = parts[0 : parts.Len()-1]
+			} else if !rooted {
+				parts = parts.Append("..")
+			}
+		} else if seg != "" && seg != "." {
+			parts = parts.Append(seg)
+		}
+	}
+	if rooted {
+		if parts.Len() == 0 {
+			return "/"
+		}
+		return "/" + strings.Join(parts, "/")
+	}
+	if parts.Len() == 0 {
+		return "."
+	}
+	strings.Join(parts, "/")
+}
+
+// foldkitSymlinkReferent is
+// posixpath.normpath(posixpath.join(posixpath.dirname(relative), target)).
+func foldkitSymlinkReferent(relative string, target string) string {
+	let dir = pureParent(relative)
+	if dir == "." {
+		return posixClean(target)
+	}
+	posixClean(dir + "/" + target)
+}
+
+// FoldkitSafeSymlinkTarget accepts a relative symlink target whose resolved
+// path stays inside the snapshot root.
+func FoldkitSafeSymlinkTarget(relative string, target string) string fails ConfError {
+	if !utf8.ValidString(target) {
+		return ConfError{"symlink target is not UTF-8: " + relative}
+	}
+	if target == "" || strings.IndexAny(target, "\\\x00") >= 0 || strings.HasPrefix(target, "/") {
+		return ConfError{"unsafe symlink target in source: " + relative + " -> " + pyStringRepr(target)}
+	}
+	let resolved = foldkitSymlinkReferent(relative, target)
+	if resolved == ".." || strings.HasPrefix(resolved, "../") {
+		return ConfError{"symlink escapes snapshot: " + relative + " -> " + pyStringRepr(target)}
+	}
+	target
+}
+
+// foldkitSafePath accepts a nonempty relative path with no parent segment.
+func foldkitSafePath(value string) bool {
+	value != "" && strings.IndexAny(value, "\\\x00") < 0 && !strings.HasPrefix(value, "/") && !slices.Contains(PathParts(value), "..")
+}
+
+// FoldkitExcludedReason is why a tracked path is left out of the snapshot:
+// a vendored reference tree, an installed or generated directory, or a
+// generated TypeScript build-info file; "" when the path is included.
+func FoldkitExcludedReason(relative string) string {
+	let normalized = strings.ReplaceAll(relative, "\\", "/")
+	for prefix in foldkitExcludedPrefixes {
+		if strings.HasPrefix(normalized, prefix) {
+			return "vendored-reference-tree"
+		}
+	}
+	let parts = PathParts(normalized)
+	for part in parts {
+		if slices.Contains(foldkitExcludedDirectoryNames, part) {
+			return "installed-or-generated-directory"
+		}
+	}
+	for part in parts {
+		for suffix in foldkitExcludedFileSuffixes {
+			if strings.HasSuffix(part, suffix) {
+				return "generated-typescript-build-info"
+			}
+		}
+	}
+	""
+}
+
+// GitBlobOID is the Git blob identity of data: the SHA-1 of
+// "blob <len>\x00" followed by the data, as git hash-object writes it.
+func GitBlobOID(data string) string {
+	hex.Encode(sha1.Sum("blob \(data.Len())\x00" + data))
+}
+
+// foldkitSHA256Hex is the SHA-256 digest of body in hex.
+func foldkitSHA256Hex(body string) string {
+	hex.Encode(sha256.Sum(body))
+}
+
+// confIsObject reports whether value is a JSON object.
+func confIsObject(value ConfValue) bool {
+	match value {
+	case ConfObject:
+		true
+	case _:
+		false
+	}
+}
+
+// confHasField reports whether an object value carries key.
+func confHasField(value ConfValue, key string) bool {
+	match value {
+	case ConfObject as object:
+		for field in object.Fields {
+			if field.Key == key {
+				return true
+			}
+		}
+		false
+	case _:
+		false
+	}
+}
+
+// confField is Python's dict.get(key) on a decoded object: None when the
+// key is absent or value is not an object.
+func confField(value ConfValue, key string) ConfValue {
+	match value {
+	case ConfObject as object:
+		for field in object.Fields {
+			if field.Key == key {
+				return field.Value
+			}
+		}
+		ConfNull
+	case _:
+		ConfNull
+	}
+}
+
+// confAsString reads a decoded string value.
+func confAsString(value ConfValue) (string, bool) {
+	match value {
+	case ConfString as text:
+		(text.Value, true)
+	case _:
+		("", false)
+	}
+}
+
+// confStringIs reports whether value is the decoded string expected.
+func confStringIs(value ConfValue, expected string) bool {
+	let (text, isText) = confAsString(value)
+	isText && text == expected
+}
+
+// confIsPyInt is Python's value == n for a decoded JSON value: bool is an
+// int, and a float compares by exact value.
+func confIsPyInt(value ConfValue, n int) bool {
+	match value {
+	case ConfBool as flag:
+		(flag.Value && n == 1) || (!flag.Value && n == 0)
+	case ConfInt as number:
+		normalizeInt(number.Text) == strconv.Itoa(n)
+	case ConfFloat as number:
+		confFloatValue(number.Text) == float64(n)
+	case _:
+		false
+	}
+}
+
+// confSubscript is Python's value[key] for a str key on a decoded value.
+func confSubscript(value ConfValue, key string) ConfValue fails ConfError {
+	match value {
+	case ConfObject as object:
+		for field in object.Fields {
+			if field.Key == key {
+				return field.Value
+			}
+		}
+		return ConfError{pyStringRepr(key)}
+	case ConfList:
+		return ConfError{"list indices must be integers or slices, not str"}
+	case ConfString:
+		return ConfError{"string indices must be integers, not 'str'"}
+	case _:
+		return ConfError{"'" + PyType(value) + "' object is not subscriptable"}
+	}
+}
+
+// confGet is Python's value.get(key) on a decoded value.
+func confGet(value ConfValue, key string) ConfValue fails ConfError {
+	match value {
+	case ConfObject:
+		confField(value, key)
+	case _:
+		return ConfError{"'" + PyType(value) + "' object has no attribute 'get'"}
+	}
+}
+
+// confObj builds a decoded object with its fields in canonical order.
+func confObj(fields []ConfField) ConfValue {
+	ConfObject{sortedFields(fields)}
+}
+
+// foldkitConfStrings is a decoded list of strings.
+func foldkitConfStrings(values []string) ConfValue {
+	let mut items = []ConfValue{}
+	for value in values {
+		items = items.Append(ConfString{value})
+	}
+	ConfList{items}
+}
+
+// foldkitSnapshotFilePaths lists every file under root, relative to it,
+// refusing nothing it can skip over: a directory it cannot list is skipped,
+// like os.walk.
+func foldkitSnapshotFilePaths(root string) []string fails ConfError needs fs.Files {
+	let mut result = []string{}
+	let mut stack = []string{root}
+	for stack.Len() > 0 {
+		let current = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let names = fs.Files.ReadDir(current) catch {
+		case _:
+			[]string{}
+		}
+		for name in names {
+			let child = current + "/" + name
+			let info = fs.Files.Lstat(child) catch {
+			case _:
+				return ConfError{"missing snapshot file: " + child}
+			}
+			if info.Dir {
+				stack = stack.Append(child)
+			} else {
+				let (relative, ok) = pureRelativeTo(child, root)
+				if ok {
+					result = result.Append(relative)
+				} else {
+					result = result.Append(child)
+				}
+			}
+		}
+	}
+	slices.Sort(result)
+}
+
+// foldkitSetDifference is the paths in left that right does not carry.
+func foldkitSetDifference(left []string, right []string) []string {
+	let mut out = []string{}
+	for value in left {
+		if !slices.Contains(right, value) {
+			out = out.Append(value)
+		}
+	}
+	out
+}
+
+// foldkitFirstSorted spells the first limit paths of a set as Python's repr
+// of the sorted list.
+func foldkitFirstSorted(values []string, limit int) string {
+	let sorted = slices.Sort(slices.Clone(values))
+	let mut take = sorted
+	if take.Len() > limit {
+		take = take[0:limit]
+	}
+	PyRepr(foldkitConfStrings(take))
+}
+
+// foldkitFileIdentity projects manifest file entries onto their identity
+// fields: path, mode, gitBlob, bytes and sha256.
+func foldkitFileIdentity(files []ConfValue) ConfValue fails ConfError {
+	let mut out = []ConfValue{}
+	for item in files {
+		let mut fields = []ConfField{}
+		for key in []string{"path", "mode", "gitBlob", "bytes", "sha256"} {
+			let value = confSubscript(item, key) catch {
+			case ConfError as problem:
+				return problem
+			}
+			fields = fields.Append(ConfField{Key: key, Value: value})
+		}
+		out = out.Append(confObj(fields))
+	}
+	ConfList{out}
+}
+
+// foldkitSourceVersions checks the pinned workspace versions recorded in the
+// root and Foldkit package.json files of the snapshot.
+func foldkitSourceVersions(snapshot string) bool fails ConfError needs fs.Files {
+	let mut documents = []ConfValue{}
+	for name in []string{"package.json", "packages/foldkit/package.json"} {
+		let text = fs.Files.ReadFile(snapshot + "/" + name) catch {
+		case _:
+			return ConfError{"could not read pinned workspace package versions: " + pyStringRepr(name)}
+		}
+		let document = DecodeConfJSON(text) catch {
+		case ConfError as problem:
+			return ConfError{"could not read pinned workspace package versions: " + problem.Message}
+		}
+		documents = documents.Append(document)
+	}
+	let rootDocument = documents[0]
+	let foldkitDocument = documents[1]
+	let packageManager = confGet(rootDocument, "packageManager") catch {
+	case ConfError as problem:
+		return problem
+	}
+	let mut devDependencies ConfValue = ConfObject{[]ConfField{}}
+	if confHasField(rootDocument, "devDependencies") {
+		devDependencies = confField(rootDocument, "devDependencies")
+	}
+	let effect = confGet(devDependencies, "effect") catch {
+	case ConfError as problem:
+		return problem
+	}
+	let version = confGet(foldkitDocument, "version") catch {
+	case ConfError as problem:
+		return problem
+	}
+	let actual = []ConfValue{packageManager, effect, version}
+	let expected = []string{foldkitWorkspacePackageManager, foldkitWorkspaceEffect, foldkitRelease}
+	let keys = []string{"workspacePackageManager", "effect", "foldkit"}
+	for i in 0..keys.Len() {
+		let (text, isText) = confAsString(actual[i])
+		if !isText || text != expected[i] {
+			let mut parts = []string{}
+			for j in 0..keys.Len() {
+				parts = parts.Append(pyStringRepr(keys[j]) + ": " + PyRepr(actual[j]))
+			}
+			return ConfError{"pinned workspace versions mismatch: {" + strings.Join(parts, ", ") + "}"}
+		}
+	}
+	true
+}
+
+// ValidateFoldkitSnapshot verifies the committed snapshot under snapshotDir
+// against its manifest and the independently pinned identity, and returns
+// the manifest. A tampered byte, an unrecorded file, a duplicate or excluded
+// manifest path, or a symlink that escapes the snapshot is refused.
+func ValidateFoldkitSnapshot(snapshotDir string) ConfValue fails ConfError needs fs.Files {
+	let snapshot = purePath(snapshotDir)
+	let info = fs.Files.Lstat(snapshot) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return ConfError{"missing or unsafe source snapshot: " + snapshot}
+	}
+	if !info.Dir {
+		return ConfError{"missing or unsafe source snapshot: " + snapshot}
+	}
+	let manifestText = fs.Files.ReadFile(snapshot + "/manifest.json") catch {
+	case _:
+		return ConfError{"invalid Foldkit snapshot manifest: " + snapshot + "/manifest.json"}
+	}
+	let decoded = DecodeConfJSON(manifestText) catch {
+	case ConfError as problem:
+		return ConfError{"invalid Foldkit snapshot manifest: " + problem.Message}
+	}
+	if !confIsObject(decoded) {
+		return ConfError{"invalid Foldkit snapshot manifest: root must be an object"}
+	}
+	if !confIsPyInt(confField(decoded, "schemaVersion"), 1) || !confStringIs(confField(decoded, "status"), "source-reference-only-not-executed") {
+		return ConfError{"unsupported Foldkit snapshot schema or status"}
+	}
+	let source = confField(decoded, "source")
+	if !confIsObject(source) || !confStringIs(confField(source, "commit"), foldkitCommit) || !confStringIs(confField(source, "tree"), foldkitTree) {
+		return ConfError{"Foldkit snapshot does not identify the pinned commit and tree"}
+	}
+	if !confStringIs(confField(source, "repository"), foldkitRepository) || !confStringIs(confField(source, "url"), foldkitSourceURL) {
+		return ConfError{"Foldkit snapshot repository provenance mismatch"}
+	}
+	let filesValue = confField(decoded, "files")
+	let fileItems = match filesValue {
+	case ConfList as list:
+		list.Items
+	case _:
+		return ConfError{"Foldkit snapshot files must be a list"}
+	}
+	let mut expectedPaths = []string{}
+	let mut verifiedPaths = []string{}
+	let mut referents = []foldkitReferent{}
+	for item in fileItems {
+		if !confIsObject(item) {
+			return ConfError{"Foldkit snapshot file entry must be an object"}
+		}
+		let (relative, isText) = confAsString(confField(item, "path"))
+		if !isText {
+			return ConfError{"Foldkit snapshot file path must be a string"}
+		}
+		if !foldkitSafePath(relative) {
+			return ConfError{"unsafe snapshot path: " + pyStringRepr(relative)}
+		}
+		if slices.Contains(expectedPaths, relative) || FoldkitExcludedReason(relative) != "" {
+			return ConfError{"duplicate or excluded path in snapshot manifest: " + relative}
+		}
+		expectedPaths = expectedPaths.Append(relative)
+		let candidate = pureJoin2(snapshot, relative)
+		let entryInfo = fs.Files.Lstat(candidate) catch {
+		case _:
+			return ConfError{"missing snapshot file: " + relative}
+		}
+		let (modeText, modeIsText) = confAsString(confField(item, "mode"))
+		let mut body = ""
+		if modeIsText && modeText == "120000" {
+			body = fs.Files.ReadFile(candidate) catch {
+			case _:
+				return ConfError{"missing snapshot file: " + relative}
+			}
+			let target = FoldkitSafeSymlinkTarget(relative, body) catch {
+			case ConfError as problem:
+				return problem
+			}
+			referents = referents.Append(foldkitReferent{Path: relative, Referent: foldkitSymlinkReferent(relative, target)})
+		} else if modeIsText && (modeText == "100644" || modeText == "100755") {
+			if entryInfo.Dir {
+				return ConfError{"snapshot regular-file mode mismatch: " + relative}
+			}
+			body = fs.Files.ReadFile(candidate) catch {
+			case _:
+				return ConfError{"missing snapshot file: " + relative}
+			}
+			let executable = (entryInfo.Perm & 64) != 0
+			if executable != (modeText == "100755") {
+				return ConfError{"snapshot executable mode mismatch: " + relative}
+			}
+		} else {
+			let modeShown = if modeIsText { modeText } else { PyRepr(confField(item, "mode")) }
+			return ConfError{"unsupported mode in snapshot manifest: " + modeShown}
+		}
+		let (shaText, shaIsText) = confAsString(confField(item, "sha256"))
+		if !confIsPyInt(confField(item, "bytes"), body.Len()) || !shaIsText || shaText != foldkitSHA256Hex(body) {
+			return ConfError{"snapshot bytes or SHA-256 mismatch: " + relative}
+		}
+		if !confStringIs(confField(item, "gitBlob"), GitBlobOID(body)) {
+			return ConfError{"snapshot Git blob identity mismatch: " + relative}
+		}
+		verifiedPaths = verifiedPaths.Append(relative)
+	}
+	for referent in referents {
+		if !slices.Contains(expectedPaths, referent.Referent) {
+			return ConfError{"snapshot symlink referent is absent from the manifest: " + referent.Path + " -> " + referent.Referent}
+		}
+	}
+	for i in 1..verifiedPaths.Len() {
+		if verifiedPaths[i-1] > verifiedPaths[i] {
+			return ConfError{"Foldkit snapshot file entries are not in canonical order"}
+		}
+	}
+	let walked = foldkitSnapshotFilePaths(snapshot) catch {
+	case ConfError as problem:
+		return problem
+	}
+	let mut actualPaths = []string{}
+	for path in walked {
+		if path != "manifest.json" && path != "NOTICE" && !strings.HasPrefix(path, "ports/") {
+			actualPaths = actualPaths.Append(path)
+		}
+	}
+	let missing = foldkitSetDifference(expectedPaths, actualPaths)
+	let extra = foldkitSetDifference(actualPaths, expectedPaths)
+	if missing.Len() > 0 || extra.Len() > 0 {
+		return ConfError{"snapshot file set mismatch; missing=" + foldkitFirstSorted(missing, 4) + ", extra=" + foldkitFirstSorted(extra, 4)}
+	}
+	let notice = fs.Files.ReadFile(snapshot + "/NOTICE") catch {
+	case _:
+		return ConfError{"could not read Foldkit NOTICE: " + snapshot + "/NOTICE"}
+	}
+	if notice != foldkitNoticeContent {
+		return ConfError{"Foldkit NOTICE differs from the declared source-capture notice"}
+	}
+	if fileItems.Len() != foldkitExpectedFileCount {
+		return ConfError{"Foldkit snapshot has \(fileItems.Len()) files, expected pinned count \(foldkitExpectedFileCount)"}
+	}
+	let selection = confSubscript(decoded, "selection") catch {
+	case ConfError as problem:
+		return problem
+	}
+	let fileIdentity = foldkitFileIdentity(fileItems) catch {
+	case ConfError as problem:
+		return problem
+	}
+	let identity = confObj([]ConfField{
+		ConfField{Key: "files", Value: fileIdentity},
+		ConfField{Key: "schemaVersion", Value: confField(decoded, "schemaVersion")},
+		ConfField{Key: "selection", Value: selection},
+		ConfField{Key: "source", Value: source},
+		ConfField{Key: "status", Value: confField(decoded, "status")},
+	})
+	let sortedIDs = slices.Sort(slices.Clone(foldkitExampleIDs))
+	let idValues = foldkitConfStrings(sortedIDs)
+	if CanonicalSHA256(idValues) != foldkitExpectedExampleInventorySHA256 {
+		return ConfError{"built-in Foldkit inventory fingerprint is inconsistent"}
+	}
+	let exampleDirectories = confSubscript(selection, "exampleDirectories") catch {
+	case ConfError as problem:
+		return problem
+	}
+	let expectedIntegrity = confObj([]ConfField{
+		ConfField{Key: "algorithm", Value: ConfString{"sha256"}},
+		ConfField{Key: "canonicalEncoding", Value: ConfString{foldkitCanonicalEncoding}},
+		ConfField{Key: "exampleInventorySha256", Value: ConfString{CanonicalSHA256(exampleDirectories)}},
+		ConfField{Key: "fileIdentitySha256", Value: ConfString{CanonicalSHA256(fileIdentity)}},
+		ConfField{Key: "rootSha256", Value: ConfString{CanonicalSHA256(identity)}},
+	})
+	if !PyEqual(confField(decoded, "integrity"), expectedIntegrity) {
+		return ConfError{"Foldkit snapshot integrity metadata mismatch"}
+	}
+	if !confStringIs(confField(expectedIntegrity, "exampleInventorySha256"), foldkitExpectedExampleInventorySHA256) {
+		return ConfError{"Foldkit example inventory digest differs from the pinned inventory"}
+	}
+	if !confStringIs(confField(expectedIntegrity, "rootSha256"), foldkitExpectedRootSHA256) {
+		return ConfError{"Foldkit file identity differs from the independently pinned snapshot"}
+	}
+	match exampleDirectories {
+	case ConfList:
+	case ConfString:
+	case ConfObject:
+	case _:
+		return ConfError{"'" + PyType(exampleDirectories) + "' object is not iterable"}
+	}
+	if !PyEqual(exampleDirectories, idValues) {
+		return ConfError{"Foldkit snapshot example directories are incomplete"}
+	}
+	let directoryCount = confSubscript(selection, "exampleDirectoryCount") catch {
+	case ConfError as problem:
+		return problem
+	}
+	if !confIsPyInt(directoryCount, 34) {
+		return ConfError{"Foldkit snapshot example directories are incomplete"}
+	}
+	foldkitSourceVersions(snapshot) catch {
+	case ConfError as problem:
+		return problem
+	}
+	decoded
+}
+
+// foldkitWrite writes one fixture file into memory.
+func foldkitWrite(mem fstest.Memory, path string, text string) bool {
+	mem.WriteFile(path, text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}
+
+// foldkitEntryConf is one manifest file entry for body at path.
+func foldkitEntryConf(path string, mode string, body string, tamperSha bool, tamperGit bool) ConfValue {
+	let sha = if tamperSha { "0000000000000000000000000000000000000000000000000000000000000000" } else { foldkitSHA256Hex(body) }
+	let git = if tamperGit { "0000000000000000000000000000000000000000" } else { GitBlobOID(body) }
+	confObj([]ConfField{
+		ConfField{Key: "bytes", Value: ConfInt{strconv.Itoa(body.Len())}},
+		ConfField{Key: "gitBlob", Value: ConfString{git}},
+		ConfField{Key: "mode", Value: ConfString{mode}},
+		ConfField{Key: "path", Value: ConfString{path}},
+		ConfField{Key: "sha256", Value: ConfString{sha}},
+	})
+}
+
+// foldkitFixture builds a small self-consistent snapshot in memory; variant 1
+// tampers the SHA-256 field, 2 the Git blob field, and 3 adds an unrecorded
+// file. A variant-0 snapshot passes every check but the pinned file count.
+func foldkitFixture(seed uint64, variant int) (fstest.Memory, bool) {
+	let mem = fstest.NewMemory()
+	let bodyA = "alpha \(int(seed % 1000))\n"
+	let bodyB = "beta\n"
+	let entryA = foldkitEntryConf("a.txt", "100644", bodyA, variant == 1, variant == 2)
+	let entryB = foldkitEntryConf("b.txt", "100644", bodyB, false, false)
+	let files = ConfList{[]ConfValue{entryA, entryB}}
+	let fileIdentity = foldkitFileIdentity([]ConfValue{entryA, entryB}) catch {
+	case ConfError:
+		return (mem, false)
+	}
+	let exampleDirectories = foldkitConfStrings(foldkitExampleIDs)
+	let selection = confObj([]ConfField{
+		ConfField{Key: "exampleDirectories", Value: exampleDirectories},
+		ConfField{Key: "exampleDirectoryCount", Value: ConfInt{"34"}},
+		ConfField{Key: "excludedCounts", Value: ConfObject{[]ConfField{}}},
+		ConfField{Key: "kind", Value: ConfString{"all-tracked-workspace-files-except-vendored-reference-and-generated-paths"}},
+	})
+	let source = confObj([]ConfField{
+		ConfField{Key: "commit", Value: ConfString{foldkitCommit}},
+		ConfField{Key: "effect", Value: ConfString{foldkitWorkspaceEffect}},
+		ConfField{Key: "foldkit", Value: ConfString{foldkitRelease}},
+		ConfField{Key: "repository", Value: ConfString{foldkitRepository}},
+		ConfField{Key: "tree", Value: ConfString{foldkitTree}},
+		ConfField{Key: "url", Value: ConfString{foldkitSourceURL}},
+		ConfField{Key: "workspacePackageManager", Value: ConfString{foldkitWorkspacePackageManager}},
+	})
+	let identity = confObj([]ConfField{
+		ConfField{Key: "files", Value: fileIdentity},
+		ConfField{Key: "schemaVersion", Value: ConfInt{"1"}},
+		ConfField{Key: "selection", Value: selection},
+		ConfField{Key: "source", Value: source},
+		ConfField{Key: "status", Value: ConfString{"source-reference-only-not-executed"}},
+	})
+	let integrity = confObj([]ConfField{
+		ConfField{Key: "algorithm", Value: ConfString{"sha256"}},
+		ConfField{Key: "canonicalEncoding", Value: ConfString{foldkitCanonicalEncoding}},
+		ConfField{Key: "exampleInventorySha256", Value: ConfString{CanonicalSHA256(exampleDirectories)}},
+		ConfField{Key: "fileIdentitySha256", Value: ConfString{CanonicalSHA256(fileIdentity)}},
+		ConfField{Key: "rootSha256", Value: ConfString{CanonicalSHA256(identity)}},
+	})
+	let manifest = confObj([]ConfField{
+		ConfField{Key: "files", Value: files},
+		ConfField{Key: "integrity", Value: integrity},
+		ConfField{Key: "schemaVersion", Value: ConfInt{"1"}},
+		ConfField{Key: "selection", Value: selection},
+		ConfField{Key: "source", Value: source},
+		ConfField{Key: "status", Value: ConfString{"source-reference-only-not-executed"}},
+	})
+	mem.MkdirAll("/snap") catch {
+	case fs.Denied | fs.Failed:
+		return (mem, false)
+	}
+	if !foldkitWrite(mem, "/snap/a.txt", bodyA) {
+		return (mem, false)
+	}
+	if !foldkitWrite(mem, "/snap/b.txt", bodyB) {
+		return (mem, false)
+	}
+	if !foldkitWrite(mem, "/snap/NOTICE", foldkitNoticeContent) {
+		return (mem, false)
+	}
+	if !foldkitWrite(mem, "/snap/manifest.json", PrettyJSON(manifest)+"\n") {
+		return (mem, false)
+	}
+	if variant == 3 && !foldkitWrite(mem, "/snap/extra.txt", "extra\n") {
+		return (mem, false)
+	}
+	(mem, true)
+}
+
+// foldkitValidateMessage is ValidateFoldkitSnapshot's refusal text, or its
+// accepted canonical manifest.
+func foldkitValidateMessage(dir string) string needs fs.Files {
+	let result = ValidateFoldkitSnapshot(dir) catch {
+	case ConfError as problem:
+		return problem.Message
+	}
+	"accepted: " + CanonicalJSON(result)
+}
+
+// foldkitSymlinkTargetOr is FoldkitSafeSymlinkTarget's target, or its refusal.
+func foldkitSymlinkTargetOr(relative string, target string) string {
+	let value = FoldkitSafeSymlinkTarget(relative, target) catch {
+	case ConfError as problem:
+		return "err: " + problem.Message
+	}
+	value
+}
+
+func foldkitLawOk(seed uint64) bool {
+	if GitBlobOID("") != "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" {
+		return false
+	}
+	if GitBlobOID("hello\n") != "ce013625030ba8dba906f756967f9e9ca394464a" {
+		return false
+	}
+	if FoldkitExcludedReason("repos/x/y") != "vendored-reference-tree" {
+		return false
+	}
+	if FoldkitExcludedReason("a/node_modules/b") != "installed-or-generated-directory" {
+		return false
+	}
+	if FoldkitExcludedReason("a/b.tsbuildinfo") != "generated-typescript-build-info" {
+		return false
+	}
+	if FoldkitExcludedReason("src/a.ts") != "" {
+		return false
+	}
+	if !strings.Contains(foldkitSymlinkTargetOr("link", "../../etc/passwd"), "symlink escapes snapshot") {
+		return false
+	}
+	if !strings.Contains(foldkitSymlinkTargetOr("dir/link", "../../../etc/passwd"), "symlink escapes snapshot") {
+		return false
+	}
+	if foldkitSymlinkTargetOr("dir/link", "a.txt") != "a.txt" {
+		return false
+	}
+	if !strings.Contains(foldkitSymlinkTargetOr("link", "/etc/passwd"), "unsafe symlink target") {
+		return false
+	}
+	let (mem0, ok0) = foldkitFixture(seed, 0)
+	if !ok0 {
+		return false
+	}
+	let valid = with context { fs.Files: mem0 } { foldkitValidateMessage("/snap") }
+	if !strings.Contains(valid, "expected pinned count 2795") {
+		return false
+	}
+	let (mem1, ok1) = foldkitFixture(seed, 1)
+	if !ok1 {
+		return false
+	}
+	let badSha = with context { fs.Files: mem1 } { foldkitValidateMessage("/snap") }
+	if !strings.Contains(badSha, "SHA-256 mismatch") {
+		return false
+	}
+	let (mem2, ok2) = foldkitFixture(seed, 2)
+	if !ok2 {
+		return false
+	}
+	let badGit = with context { fs.Files: mem2 } { foldkitValidateMessage("/snap") }
+	if !strings.Contains(badGit, "Git blob identity mismatch") {
+		return false
+	}
+	let (mem3, ok3) = foldkitFixture(seed, 3)
+	if !ok3 {
+		return false
+	}
+	let extra = with context { fs.Files: mem3 } { foldkitValidateMessage("/snap") }
+	strings.Contains(extra, "snapshot file set mismatch")
+}
+
+// ConformanceFoldkitSnapshotLaw: a self-consistent snapshot passes every
+// check but the pinned file count, a tampered SHA-256 or Git blob field, an
+// unrecorded file and an escaping symlink target are each refused, the Git
+// blob identity matches git's own, and the exclusion categories hold.
+law ConformanceFoldkitSnapshotLaw(seed uint64) {
+	foldkitLawOk(seed)
+}
