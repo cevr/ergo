@@ -201,6 +201,33 @@ func Shown(l List) []Item {
 	out
 }
 
+// ShownSplitsTheItemsByDone: All shows every item, Open shows only the open
+// ones, Finished shows only the done ones, and Open and Finished split the
+// items between them.
+law ShownSplitsTheItemsByDone(seed uint8) {
+	let mut items = []Item{}
+	for i in 0..int(seed%6) {
+		items = items.Append(Item{Id: i + 1, Text: "item", Done: (int(seed)>>i)&1 == 1})
+	}
+	let l = List{Items: items, Next: items.Len() + 1, Left: open(items), Show: All}
+	let opened = List{Items: l.Items, Next: l.Next, Left: l.Left, Show: Open}.Shown()
+	let finished = List{Items: l.Items, Next: l.Next, Left: l.Left, Show: Finished}.Shown()
+	if !sameItems(l.Shown(), l.Items) {
+		return false
+	}
+	for it in opened {
+		if it.Done {
+			return false
+		}
+	}
+	for it in finished {
+		if !it.Done {
+			return false
+		}
+	}
+	opened.Len()+finished.Len() == l.Items.Len()
+}
+
 // FilterName is the filter's word on the screen and in a summary.
 func FilterName(f Filter) string {
 	match f {
