@@ -137,6 +137,7 @@ docs/specs/atlas/t3-decisions.md	-	source decisions read from pingdotgg/t3code f
 docs/specs/atlas/ui.md	-	the operator UI pi-autoresearch has that atlas keeps for experiment units, and what it leaves out
 docs/specs/atlas/units.md	-	ordered atlas build units starting with KERNEL-ENGINE-PROBE
 docs/specs/bench.md	-	delete: SPECS-CITED (merged into docs/spec)
+docs/specs/board-pilot.md	-	the board pilot's readiness: what runs today, the gaps, the deployment on this box, the units
 docs/specs/crypto-tls.md	-	native crypto primitives and constant-time rules, TLS 1.3, Linux and macOS root stores, native DNS, and their implementation units
 docs/specs/custom-lint.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/formatting.md	-	delete: SPECS-CITED (merged into docs/spec)
