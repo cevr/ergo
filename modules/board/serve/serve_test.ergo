@@ -86,11 +86,11 @@ func advanceManualClock(c manualClock, d duration) {
 let onManualClock = context { time.Clock: newManualClock(1000) }
 
 func mcpPostBody(id string, channel string, text string) string {
-	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"post\",\"arguments\":{\"board\":{\"_tag\":\"None\"},\"channel\":\"" + channel + "\",\"text\":\"" + text + "\",\"labels\":[],\"noSync\":false,\"idempotencyKey\":{\"_tag\":\"None\"}}}}"
+	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"post\",\"arguments\":{\"channel\":\"" + channel + "\",\"text\":\"" + text + "\",\"labels\":[],\"noSync\":false}}}"
 }
 
 func mcpReadBody(id string, channel string) string {
-	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"read\",\"arguments\":{\"board\":{\"_tag\":\"None\"},\"channel\":{\"_tag\":\"Some\",\"value\":\"" + channel + "\"},\"id\":{\"_tag\":\"None\"},\"by\":{\"_tag\":\"None\"},\"mentions\":{\"_tag\":\"None\"},\"label\":[],\"text\":{\"_tag\":\"None\"},\"after\":{\"_tag\":\"None\"},\"limit\":{\"_tag\":\"None\"}}}}"
+	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"read\",\"arguments\":{\"channel\":\"" + channel + "\",\"label\":[]}}}"
 }
 
 func rpcPostBody(id string, channel string, text string) string {
@@ -106,7 +106,7 @@ func rpcWaitBody(id string, query string) string {
 }
 
 func mcpWaitBody(id string, query string) string {
-	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"wait\",\"arguments\":{\"board\":{\"_tag\":\"None\"},\"query\":\"" + query + "\",\"after\":{\"_tag\":\"None\"},\"timeoutMs\":{\"_tag\":\"Some\",\"value\":60000}}}}"
+	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"wait\",\"arguments\":{\"query\":\"" + query + "\",\"timeoutMs\":60000}}}"
 }
 
 type workerBoom { Reason string }
