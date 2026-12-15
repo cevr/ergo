@@ -38,9 +38,10 @@ func targetNamed(t *testing.T, name string) prebuiltTarget {
 //  1. loadSpec reads Headers(), Freestanding(), and FreestandingFlags() from nativert.ergo,
 //  2. the table's unit names match its declared list (live Freestanding()
 //     for the Linux tables, darwinUnitList for darwin/arm64) and, for the
-//     shared table, PrebuiltSourcesSHA256 matches the live C/header bytes
-//     (for darwin/arm64, its own recorded digest matches its declared
-//     sources),
+//     shared table, PrebuiltSourcesSHA256 matches the live C/header bytes;
+//     for darwin/arm64 the recorded digest is only well-formed (a Mac
+//     rebuilds it; ruling 44) and the live file beside it is exactly what
+//     the generator writes from the sources on disk,
 //  3. every encoded unit decodes to a valid relocatable object of the
 //     table's format (ELF64 e_machine, or Mach-O 64 arm64 MH_OBJECT), and
 //  4. where this host builds the table, recompiling twice in distinct
@@ -72,17 +73,19 @@ func TestPrebuiltMatchesSourcesAndHeaders(t *testing.T) {
 			}
 
 			if tg.DigestName != "" {
-				liveHash, err := sourcesSHA256(nvDir, spec.Headers, units)
+				if _, ok := recordedDigest(haveBytes, tg); !ok {
+					t.Fatalf("missing a well-formed %s in %s", tg.DigestName, tg.OutPath)
+				}
+				haveLive, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(tg.LivePath)))
+				if err != nil {
+					t.Fatalf("read %s: %v", tg.LivePath, err)
+				}
+				wantLive, err := renderLive(nvDir, spec, tg)
 				if err != nil {
 					t.Fatal(err)
 				}
-				hashRe := regexp.MustCompile("let " + regexp.QuoteMeta(tg.DigestName) + " = \"([0-9a-f]{64})\"")
-				hm := hashRe.FindStringSubmatch(have)
-				if hm == nil {
-					t.Fatalf("missing %s in %s", tg.DigestName, tg.OutPath)
-				}
-				if hm[1] != liveHash {
-					t.Fatalf("%s is stale: recorded sources sha256=%s, live=%s (run: go run ./scripts/nativert-prebuilt -target %s on a Mac)", tg.OutPath, hm[1], liveHash, tg.Name)
+				if !bytes.Equal(haveLive, wantLive) {
+					t.Fatalf("%s does not hold the live digest of the declared %s sources (run: go run ./scripts/nativert-prebuilt)", tg.LivePath, tg.Name)
 				}
 			}
 
@@ -174,7 +177,7 @@ func TestPrebuiltMatchesSourcesAndHeaders(t *testing.T) {
 					t.Fatalf("non-deterministic compile for %s across two temp dirs", name)
 				}
 			}
-			if err := checkPrebuilt(nvDir, filepath.Join(root, filepath.FromSlash(tg.OutPath)), tg); err != nil {
+			if _, err := checkPrebuilt(nvDir, filepath.Join(root, filepath.FromSlash(tg.OutPath)), tg); err != nil {
 				t.Fatalf("checkPrebuilt failed on checked-in file: %v", err)
 			}
 		})
@@ -233,7 +236,7 @@ func TestCheckPrebuiltFailsWhenFreestandingUnitListDrifts(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(tmp, "nativert.ergo"), []byte(mutated), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			err := checkPrebuilt(tmp, prebuiltPath, amd64)
+			_, err := checkPrebuilt(tmp, prebuiltPath, amd64)
 			if err == nil {
 				t.Fatalf("expected checkPrebuilt to fail for %s, got nil", tc.name)
 			}
@@ -252,7 +255,7 @@ func TestCheckPrebuiltFailsWhenFreestandingUnitListDrifts(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(tmp, "nativert.ergo"), []byte(mutated), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		err := checkPrebuilt(tmp, prebuiltPath, amd64)
+		_, err := checkPrebuilt(tmp, prebuiltPath, amd64)
 		if err == nil || !strings.Contains(err.Error(), "flags differ from FreestandingFlags()") {
 			t.Fatalf("expected flags mismatch error, got %v", err)
 		}
@@ -273,11 +276,16 @@ func TestCheckPrebuiltFailsWhenFreestandingUnitListDrifts(t *testing.T) {
 	})
 }
 
-// TestDarwinCheckOffMacIsDigestOnly proves the off-Mac -check contract: on
-// a host that cannot build darwin/arm64, checkPrebuilt compares only the
-// recorded digest of the declared darwin sources (exit 0 when it matches,
-// STALE darwin/arm64 when a source moved), and compileUnits refuses with a
-// named error instead of invoking a foreign clang.
+// TestDarwinCheckOffMacIsDigestOnly proves the off-Mac -check contract
+// (ruling 44): on a host that cannot build darwin/arm64, checkPrebuilt
+// passes a darwin table whose recorded digest differs from the live one
+// and returns the stale line naming both digests (no note when they
+// match), fails when the live file beside the table is not what the
+// generator writes, and compileUnits refuses with a named error instead of
+// invoking a foreign clang. It is the smallest repro of the bug of
+// 2026-12-15: the trial's merge of a4d1e0e25e turned -check red on Linux
+// because Linux units changed runtime C sources only a Mac can rebuild
+// the table from.
 func TestDarwinCheckOffMacIsDigestOnly(t *testing.T) {
 	root := repoRoot(t)
 	nvDir := filepath.Join(root, "compiler", "nativert")
@@ -286,40 +294,60 @@ func TestDarwinCheckOffMacIsDigestOnly(t *testing.T) {
 	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
 		t.Skip("on a Mac the full render check runs (see TestPrebuiltMatchesSourcesAndHeaders/deterministic)")
 	}
-
-	if err := checkPrebuilt(nvDir, prebuiltPath, darwin); err != nil {
-		t.Fatalf("checkPrebuilt off a Mac failed on the checked-in table: %v", err)
-	}
-
-	have, err := os.ReadFile(prebuiltPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	digestRe := regexp.MustCompile("let " + regexp.QuoteMeta(darwin.DigestName) + " = \"([0-9a-f])([0-9a-f]{63})\"")
-	m := digestRe.FindSubmatchIndex(have)
-	if m == nil {
-		t.Fatalf("no %s digest in %s", darwin.DigestName, darwin.OutPath)
-	}
-	stale := append([]byte(nil), have...)
-	flip := byte('0')
-	if stale[m[2]] == '0' {
-		flip = '1'
-	}
-	stale[m[2]] = flip
-	tmp := t.TempDir()
-	stalePath := filepath.Join(tmp, "prebuilt_darwin_arm64.ergo")
-	if err := os.WriteFile(stalePath, stale, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	err = checkPrebuilt(nvDir, stalePath, darwin)
-	if err == nil || !strings.Contains(err.Error(), "STALE darwin/arm64") {
-		t.Fatalf("expected STALE darwin/arm64 for a moved digest, got %v", err)
-	}
-
 	spec, err := loadSpec(nvDir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	liveHash, err := sourcesSHA256(nvDir, spec.Headers, targetUnits(darwin, spec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	have, err := os.ReadFile(prebuiltPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded, ok := recordedDigest(have, darwin)
+	if !ok {
+		t.Fatalf("no %s digest in %s", darwin.DigestName, darwin.OutPath)
+	}
+	liveFile, err := renderLive(nvDir, spec, darwin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := liveHash[:63] + "0"
+	if liveHash[63] == '0' {
+		stale = liveHash[:63] + "1"
+	}
+	// copyTo writes the table recording digest and the live file live into a
+	// fresh directory, and returns the table's path there.
+	copyTo := func(digest string, live []byte) string {
+		dir := t.TempDir()
+		table := strings.Replace(string(have), "let "+darwin.DigestName+" = \""+recorded+"\"", "let "+darwin.DigestName+" = \""+digest+"\"", 1)
+		path := filepath.Join(dir, filepath.Base(darwin.OutPath))
+		if err := os.WriteFile(path, []byte(table), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(darwin.LivePath)), live, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	if note, err := checkPrebuilt(nvDir, copyTo(liveHash, liveFile), darwin); err != nil || note != "" {
+		t.Fatalf("a fresh darwin table: want no note and no error, got %q, %v", note, err)
+	}
+	note, err := checkPrebuilt(nvDir, copyTo(stale, liveFile), darwin)
+	if err != nil {
+		t.Fatalf("a stale darwin table off a Mac must not fail -check, got %v", err)
+	}
+	if !strings.Contains(note, "stale darwin/arm64: recorded "+stale+", live "+liveHash) {
+		t.Fatalf("a stale darwin table: want the stale line naming both digests, got %q", note)
+	}
+	wrongLive := bytes.Replace(liveFile, []byte(liveHash), []byte(stale), 1)
+	if _, err := checkPrebuilt(nvDir, copyTo(liveHash, wrongLive), darwin); err == nil || !strings.Contains(err.Error(), "does not hold the live SHA-256") {
+		t.Fatalf("a wrong live file: want an error, got %v", err)
+	}
+
 	if _, err := compileUnits(nvDir, spec, darwin); err == nil || !strings.Contains(err.Error(), "darwin/arm64 can only be built on a darwin/arm64 Mac") {
 		t.Fatalf("expected a named Mac-only build refusal, got %v", err)
 	}

@@ -172,6 +172,7 @@ func buildDirect(path string, abs string, stdDir string, platform emit.Target, r
 	}
 	let rcP = rc.Insert(mp)
 	if isDarwinArm64(platform) {
+		try darwinTableIsFresh(nativert.PrebuiltDarwinArm64IsFresh(), path)
 		// The darwin/arm64 table holds only the units with a darwin arm:
 		// a program needing a symbol of ergo_sys_fs.c, ergo_fs.c,
 		// ergo_os.c, ergo_exec.c or ergo_net.c is refused naming the
@@ -209,6 +210,32 @@ func elfSyms(obj []byte, defined bool) []string {
 		}
 	}
 	out
+}
+
+// darwinTableIsFresh refuses a darwin/arm64 build when fresh is false:
+// the prebuilt darwin/arm64 objects were built from older runtime sources
+// than the ones on disk (only a Mac rebuilds them, ruling 44), so no stale
+// object ever links.
+func darwinTableIsFresh(fresh bool, path string) fails obs.Refused {
+	if !fresh {
+		return refuse(path, obs.NotLowered{Path: path, Reason: "the darwin/arm64 runtime objects are older than the runtime's sources (compiler/nativert's prebuilt_darwin_arm64.ergo records another SHA-256 than its declared C sources have)", Fix: "rebuild them on a darwin/arm64 Mac: go run ./scripts/nativert-prebuilt -target darwin/arm64"})
+	}
+}
+
+// DarwinBuildRefusesAStaleRuntimeTable: a darwin/arm64 build whose
+// prebuilt table is stale is refused as NotLowered naming the staleness;
+// a fresh table passes this check.
+law DarwinBuildRefusesAStaleRuntimeTable(fresh bool) {
+	darwinTableIsFresh(fresh, "app") catch {
+	case obs.Refused as r:
+		match r.Refusal {
+		case obs.NotLowered as l:
+			return !fresh && strings.Contains(l.Reason, "older than the runtime")
+		case obs.NoCounter | obs.Multiplexed | obs.ClockUnsynced | obs.PtraceDenied | obs.NotOnThisOs | obs.NoDebugFile | obs.ReplayDiverged | obs.ReplayForeignThread | obs.Lossy | obs.DifferentInputs | obs.DifferentToolchain | obs.NotEquivalent | obs.NotRecorded | obs.Ambiguous | obs.NoObject | obs.StoreFailed:
+			return false
+		}
+	}
+	fresh
 }
 
 // isDarwinArm64 says whether t is the darwin/arm64 target: the one whose
