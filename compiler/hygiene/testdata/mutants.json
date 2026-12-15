@@ -826,6 +826,42 @@
       ]
     },
     {
+      "name": "hygiene-nb2closure-exported-type-method-skipped",
+      "origin": "wf10 HYGIENE-NB2-CLOSURE-HAS-ERGO-TWIN-P1 r1",
+      "file": "compiler/hygiene/nb2_closure.ergo",
+      "decl": "nb2ReadPkg",
+      "from": "\t\t\tif ok && types.Get(typ) != option.None && !nb2Exported(typ) {",
+      "to": "\t\t\tif ok && types.Get(typ) != option.None && nb2Exported(typ) {",
+      "rule": "Only a func whose first parameter type is an unexported declared type is that type's method: it is seeded by no name and reached through its type (or a plain mention), while a typed func on an exported type stands or falls by its own name. Inverting the test seeds a dead unexported type's exported method and lets an unmentioned exported-type func be reached through the type.",
+      "killers": [
+        "compiler/hygiene:law:Nb2ClosureReachabilityLaw"
+      ]
+    },
+    {
+      "name": "hygiene-nb2closure-dotted-method-reached",
+      "origin": "wf10 HYGIENE-NB2-CLOSURE-HAS-ERGO-TWIN-P1 r1",
+      "file": "compiler/hygiene/nb2_closure.ergo",
+      "decl": "nb2ReadPkg",
+      "from": "\t\t\t\t\tif !nb2IsTest(decls[j]) && !(dot == \".\" && method) {",
+      "to": "\t\t\t\t\tif !nb2IsTest(decls[j]) && !(false && dot == \".\" && method) {",
+      "rule": "A dotted mention x.meth does not reach a method of its own package: the method is reached through its type or a plain mention, so a dead unexported type's method and its helpers stay out. Dropping the dotted exclusion pulls the method and its helper in.",
+      "killers": [
+        "compiler/hygiene:law:Nb2ClosureReachabilityLaw"
+      ]
+    },
+    {
+      "name": "hygiene-nb2closure-ofkind-inverted",
+      "origin": "wf10 HYGIENE-NB2-CLOSURE-HAS-ERGO-TWIN-P1 r1",
+      "file": "compiler/hygiene/nb2_closure.ergo",
+      "decl": "Nb2OfKind",
+      "from": "\t\tif p.Kind == kind {",
+      "to": "\t\tif p.Kind != kind {",
+      "rule": "Nb2OfKind returns exactly the closure's package paths of that kind, sorted: inverting the kind test drops the asked kind's packages and returns the other kinds' instead.",
+      "killers": [
+        "compiler/hygiene:law:Nb2ClosureReachabilityLaw"
+      ]
+    },
+    {
       "name": "hygiene-verify-partial-gotest-counted",
       "origin": "wf10 HYGIENE-VERIFY-STEPS-AND-EXCLUSIONS-HAVE-ERGO-TWIN",
       "file": "compiler/hygiene/verify_steps.ergo",
