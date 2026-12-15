@@ -95,6 +95,18 @@
       }
     },
     {
+      "name": "exec-waitfor-via-expires-already-exited-at-zero-deadline",
+      "origin": "wf10 STD-EXEC-WAIT-FOR-HAS-AN-ERGO-ROW r1",
+      "file": "std/exec/waitfornative.ergo",
+      "decl": "waitForVia",
+      "from": "\tif exited() {\n\t\treturn wait()\n\t}",
+      "to": "\tif exited() && d > 0s {\n\t\treturn wait()\n\t}\n\tif exited() {\n\t\tfail timeout.Expired\n\t}",
+      "rule": "An already-ended process gives its status and arms no deadline whatever the deadline is, even zero or negative, as Go's ExecWaitFor does, instead of failing Expired when the deadline is zero or less.",
+      "killers": [
+        "std/exec:law:WaitForViaAgreesWithGoUnderVirtualClock"
+      ]
+    },
+    {
       "name": "exec-mem-interactive-detach-allows-exited",
       "origin": "wf10 STD-EXEC-MEM-INTERACTIVE-AND-DETACH-HAVE-ERGO-ROWS r1",
       "file": "std/exec/meminteractivenative.ergo",
