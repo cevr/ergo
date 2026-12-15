@@ -36,13 +36,16 @@ func targetNamed(t *testing.T, name string) prebuiltTarget {
 
 // TestPrebuiltMatchesSourcesAndHeaders checks, for each generated table, that:
 //  1. loadSpec reads Headers(), Freestanding(), and FreestandingFlags() from nativert.ergo,
-//  2. the table's unit names match live Freestanding() and, for the shared
-//     table, PrebuiltSourcesSHA256 matches the live C/header bytes,
-//  3. every encoded unit decodes to a valid ELF64 relocatable object of the
-//     table's e_machine, and
-//  4. on linux, recompiling twice in distinct temp directories is
-//     byte-for-byte deterministic and checkPrebuilt succeeds on the
-//     checked-in file.
+//  2. the table's unit names match its declared list (live Freestanding()
+//     for the Linux tables, darwinUnitList for darwin/arm64) and, for the
+//     shared table, PrebuiltSourcesSHA256 matches the live C/header bytes
+//     (for darwin/arm64, its own recorded digest matches its declared
+//     sources),
+//  3. every encoded unit decodes to a valid relocatable object of the
+//     table's format (ELF64 e_machine, or Mach-O 64 arm64 MH_OBJECT), and
+//  4. where this host builds the table, recompiling twice in distinct
+//     temp directories is byte-for-byte deterministic and checkPrebuilt
+//     succeeds on the checked-in file.
 func TestPrebuiltMatchesSourcesAndHeaders(t *testing.T) {
 	root := repoRoot(t)
 	nvDir := filepath.Join(root, "compiler", "nativert")
@@ -63,12 +66,28 @@ func TestPrebuiltMatchesSourcesAndHeaders(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.Join(haveNames, ",") != strings.Join(spec.Units, ",") {
-				t.Fatalf("%s mismatch: prebuilt=%v Freestanding()=%v", tg.NamesFunc, haveNames, spec.Units)
+			units := targetUnits(tg, spec)
+			if strings.Join(haveNames, ",") != strings.Join(units, ",") {
+				t.Fatalf("%s mismatch: prebuilt=%v want=%v", tg.NamesFunc, haveNames, units)
+			}
+
+			if tg.DigestName != "" {
+				liveHash, err := sourcesSHA256(nvDir, spec.Headers, units)
+				if err != nil {
+					t.Fatal(err)
+				}
+				hashRe := regexp.MustCompile("let " + regexp.QuoteMeta(tg.DigestName) + " = \"([0-9a-f]{64})\"")
+				hm := hashRe.FindStringSubmatch(have)
+				if hm == nil {
+					t.Fatalf("missing %s in %s", tg.DigestName, tg.OutPath)
+				}
+				if hm[1] != liveHash {
+					t.Fatalf("%s is stale: recorded sources sha256=%s, live=%s (run: go run ./scripts/nativert-prebuilt -target %s on a Mac)", tg.OutPath, hm[1], liveHash, tg.Name)
+				}
 			}
 
 			if tg.Shared {
-				liveHash, err := sourcesSHA256(nvDir, spec)
+				liveHash, err := sourcesSHA256(nvDir, spec.Headers, units)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -82,9 +101,10 @@ func TestPrebuiltMatchesSourcesAndHeaders(t *testing.T) {
 				}
 			}
 
-			// Verify every unit's hex decodes to a valid ET_REL object of the
-			// table's machine (EM_X86_64 62, EM_AARCH64 183).
-			for _, name := range spec.Units {
+			// Verify every unit's hex decodes to a valid relocatable object
+			// of the table's format (ELF64 ET_REL EM_X86_64 62 / EM_AARCH64
+			// 183, or Mach-O 64 cputype arm64 MH_OBJECT 1).
+			for _, name := range units {
 				fn := unitFuncName(tg.ObjPrefix, name)
 				re := regexp.MustCompile(`func ` + regexp.QuoteMeta(fn) + `\(\) string \{ "([0-9a-f]+)" \}`)
 				m := re.FindStringSubmatch(have)
@@ -94,6 +114,21 @@ func TestPrebuiltMatchesSourcesAndHeaders(t *testing.T) {
 				raw, err := hex.DecodeString(m[1])
 				if err != nil {
 					t.Fatalf("%s invalid hex: %v", name, err)
+				}
+				if tg.MachO {
+					if len(raw) < 32 {
+						t.Fatalf("%s: shorter than a Mach-O 64 header", name)
+					}
+					if magic := binary.LittleEndian.Uint32(raw[0:4]); magic != 0xfeedfacf {
+						t.Fatalf("%s: Mach-O magic=%#x, want 0xfeedfacf", name, magic)
+					}
+					if cpu := binary.LittleEndian.Uint32(raw[4:8]); cpu != tg.CPUType {
+						t.Fatalf("%s: cputype=%#x, want %#x (%s)", name, cpu, tg.CPUType, tg.Name)
+					}
+					if ft := binary.LittleEndian.Uint32(raw[12:16]); ft != 1 {
+						t.Fatalf("%s: filetype=%d, want 1 (MH_OBJECT)", name, ft)
+					}
+					continue
 				}
 				if len(raw) < 64 || !bytes.Equal(raw[:7], []byte{0x7f, 'E', 'L', 'F', 2, 1, 1}) {
 					t.Fatalf("%s: not ELF64 little-endian v1", name)
@@ -108,14 +143,20 @@ func TestPrebuiltMatchesSourcesAndHeaders(t *testing.T) {
 		})
 	}
 
-	if runtime.GOOS != "linux" {
-		return
-	}
 	for _, tg := range targets {
 		tg := tg
 		t.Run("deterministic/"+tg.Name, func(t *testing.T) {
-			if runtime.GOARCH != "amd64" && tg.CC == "cc" {
-				t.Skipf("cc here builds %s, not %s", runtime.GOARCH, tg.Name)
+			if tg.MacOnly {
+				if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+					t.Skipf("%s builds only on a darwin/arm64 Mac", tg.Name)
+				}
+			} else {
+				if runtime.GOOS != "linux" {
+					t.Skipf("%s builds only on Linux", tg.Name)
+				}
+				if runtime.GOARCH != "amd64" && tg.CC == "cc" {
+					t.Skipf("cc here builds %s, not %s", runtime.GOARCH, tg.Name)
+				}
 			}
 			if _, err := lookTool(tg.CC); err != nil {
 				t.Skipf("%s not found", tg.CC)
@@ -128,7 +169,7 @@ func TestPrebuiltMatchesSourcesAndHeaders(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for i, name := range spec.Units {
+			for i, name := range targetUnits(tg, spec) {
 				if !bytes.Equal(objsA[i], objsB[i]) {
 					t.Fatalf("non-deterministic compile for %s across two temp dirs", name)
 				}
@@ -230,4 +271,56 @@ func TestCheckPrebuiltFailsWhenFreestandingUnitListDrifts(t *testing.T) {
 			t.Fatalf("expected a named missing-compiler error, got %v", err)
 		}
 	})
+}
+
+// TestDarwinCheckOffMacIsDigestOnly proves the off-Mac -check contract: on
+// a host that cannot build darwin/arm64, checkPrebuilt compares only the
+// recorded digest of the declared darwin sources (exit 0 when it matches,
+// STALE darwin/arm64 when a source moved), and compileUnits refuses with a
+// named error instead of invoking a foreign clang.
+func TestDarwinCheckOffMacIsDigestOnly(t *testing.T) {
+	root := repoRoot(t)
+	nvDir := filepath.Join(root, "compiler", "nativert")
+	darwin := targetNamed(t, "darwin/arm64")
+	prebuiltPath := filepath.Join(root, filepath.FromSlash(darwin.OutPath))
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
+		t.Skip("on a Mac the full render check runs (see TestPrebuiltMatchesSourcesAndHeaders/deterministic)")
+	}
+
+	if err := checkPrebuilt(nvDir, prebuiltPath, darwin); err != nil {
+		t.Fatalf("checkPrebuilt off a Mac failed on the checked-in table: %v", err)
+	}
+
+	have, err := os.ReadFile(prebuiltPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digestRe := regexp.MustCompile("let " + regexp.QuoteMeta(darwin.DigestName) + " = \"([0-9a-f])([0-9a-f]{63})\"")
+	m := digestRe.FindSubmatchIndex(have)
+	if m == nil {
+		t.Fatalf("no %s digest in %s", darwin.DigestName, darwin.OutPath)
+	}
+	stale := append([]byte(nil), have...)
+	flip := byte('0')
+	if stale[m[2]] == '0' {
+		flip = '1'
+	}
+	stale[m[2]] = flip
+	tmp := t.TempDir()
+	stalePath := filepath.Join(tmp, "prebuilt_darwin_arm64.ergo")
+	if err := os.WriteFile(stalePath, stale, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = checkPrebuilt(nvDir, stalePath, darwin)
+	if err == nil || !strings.Contains(err.Error(), "STALE darwin/arm64") {
+		t.Fatalf("expected STALE darwin/arm64 for a moved digest, got %v", err)
+	}
+
+	spec, err := loadSpec(nvDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := compileUnits(nvDir, spec, darwin); err == nil || !strings.Contains(err.Error(), "darwin/arm64 can only be built on a darwin/arm64 Mac") {
+		t.Fatalf("expected a named Mac-only build refusal, got %v", err)
+	}
 }
