@@ -1,0 +1,83 @@
+# Cache efficiency
+
+Prompt caching is the largest lever on cost. The fleet sends 4.4 to 7.3 billion prompt tokens on a working day (1.0B on a Sabbath), and 98% of them already come from the cache. What is left is a few avoidable causes, and each one has a known fix.
+
+Sources: the daily riffs of 2026-12-10 to 2026-12-15 and the weekly riff of 2026-12-13 (labelled "riff <date>"), the proposals file the riffs feed, `mods: README.md` (§Cache, §Idle compaction, §Pool), the mods git log, and the Dec 15 verifier findings of unit `pair-1215b`.
+
+Efficiency is `cache read / (cache read + cache write + uncached input)`. The target is 99.99% where we control the cause.
+
+## 1. What we built (what a user or agent sees)
+
+- **A cache-miss row.** A turn that lost a large cached prefix (20k tokens or $0.10) ends on one row, for example `◌ cache miss · 48k tokens · $0.17 · expired during a 4s shell call`. The sidebar shows `Cache 91% · missed $0.42 · expired`. (`mods: mods/cache/line.ts`)
+- **A ledger of every request.** One JSON line per request: a fingerprint of the prompt (each tool, each system paragraph, each message part, hashed), the login it went out on, the lifetime it asked for, and a verdict against the session's previous request. The verdicts are `first`, `hit`, `uncached`, `model`, `expired`, `login`, `compaction`, `prefix` (with the first changed segment) and `unchanged`. The newest judged request of each session is kept on disk, so after a restart the first request is judged `restored`, not `first`. (`mods: mods/cache/request-log.ts`, `mods/cache/fingerprint.ts`, `cmd/cache/server.ts`)
+- **An audit.** It classifies each break (first match wins): `model-switch`, `compaction`, `ttl-expiry`, `login-move`, `ttl-switch`, `restart`, `tool-set`, `system-prompt`, `message-edit`, else `dropped`. It also prices each lifetime choice. A static mode checks the setup against seven caching rules: no dynamic data in the system prompt; inject through messages and never edit the system prompt mid-session; a stable tool set; no model switch in a thread; small dynamic content; compaction and subagents share the parent's prefix; the lifetime fits the gaps. (`mods: mods/cache/audit.ts`, `mods/cache/rules.ts`)
+- **Keep-warm.** While a session waits on work that will resume it, one guarded ping goes out just before its cache lapses. A ping is the cached prefix plus about 40 prompt tokens and 16 output tokens. Nothing is added to the transcript. (`mods: mods/cache/keep-warm.ts`, `mods/cache/host/keep-warm.ts`, `cmd/cache/keep-warm.ts`; built Dec 10, `e4f9984b`)
+- **A cache-lifetime lever on the subagent tool** (`cacheLifetime`, "5m" or "1h"). The orchestrator sets it when it knows better than the default (built `e4f9984b`). The default per role is still 5 minutes, and the pool raises it to the hour once a session outlives 5 minutes.
+- **Login affinity.** A session stays on the login that holds its cache while the cache lives. It moves only when that login is held. (`mods: mods/pool/placement.ts`, `accounts.ts`)
+- **Compact before a move.** When the pool is about to move a session to another login, the session compacts first, if that is cheaper than writing the whole prompt again. A *derived checkpoint* (a view of the session's own log, written with no model request) makes this pay above about 64k tokens. (`mods: mods/idle-compact/idle.ts` `beforeMove`, `mods/orchestrate/checkpoint-way.ts`)
+- **Idle compaction.** A large idle main session compacts shortly before its cache expires, while the summary request can still read the prefix from cache. It compacts only when that is cheaper than letting the cache lapse. It never compacts a session that waits on its own background work, a running child or a held start (fixed Dec 15, `4fdffb83`).
+- **Frozen prefixes.** Each of these is frozen per session, byte for byte, at the session's first request: the kernel's tool catalog, the direct tools, the reply-style section and the memory digest. Later changes reach new sessions only. A change to the tool set is announced once, as a message at the tail. (`mods: mods/kernel/frozen.ts`, `mods/prime/reply-style.ts`, `mods/memory` digest)
+- **History decoded once per Step** (fork). A runner Step decodes a session's history once and then decodes only the rows that changed. It also reads its Session and credentials once while it prepares. (fork commits `e30f14a87f`, `21bda5d646`, `fbeddf8fcf`)
+
+## 2. Rules and the proofs a builder can read
+
+- Keep-warm promise: at most one ping per lifetime window; never while a real turn runs; never on a login the session has left; a schedule a stop interrupts is armed again at the start. TLA+: `mods: mods/cache/KeepWarm.tla`, with invariants `NoDoublePing`, `NoPingInTurn`, `NoPingOnMovedLogin`, `NoLostSchedule`, `NoLostCallWait` and eight mutant configs (`noCancel`, `noLoginCheck`, `sendFirst`, `noWindow`, `volatile`, `oneTimer`, `noCallArm`).
+- Which waits count: a held wait is never lost; a finished subagent is never pinged; nothing is pinged over the Sabbath rest. TLA+: `mods: mods/cache/KeepWarmWaits.tla` (`NoLostHeldWait`, `NoPingDone`, `NoPingInRest`; mutants `detachedHolds`, `idleFinishes`, `restPings`, `volatileWaits`).
+- Ping timing: the margin before lapse is `min(lifetime/12 + 35 s, lifetime/2)`. That gives about 4 minutes on a 5-minute cache and 55 minutes on an hour. Stop rule (ski rental): the pings of one wait together never cost more than one rewrite, which is never worse than twice the best choice in hindsight. (`mods: mods/cache/keep-warm.ts` `marginOf`, `dueAt`, `pingCostUsd`)
+- A ping asks for the lifetime its cached prefix was written with, never the pool's current one. Anthropic keeps one cache per lifetime: a request that raised 5 minutes to an hour inside the 5 minutes read none of it (13 of 13 in the Nov ledger, measured, `mods: README.md` §Pool). Law: `mods/pool` ping-lifetime tests; verified by run in `pair-1215b` r2 (pings at +4, +6, +7 and +61 minutes after a 5-minute prefix all ask for 5 minutes and are admitted).
+- A refused or rate-limited ping is one request, never a retry loop (`29e72a8d`; verified r2: one request reached the provider).
+- Idle compaction prices both ways from catalog prices. On Opus 5.5 it pays above about 148k prompt tokens with an hour's cache and above 200k with 5 minutes (`mods: README.md` §Idle compaction).
+
+## 3. What we measured
+
+| Date | Fleet efficiency | Ledger (controlled providers) | Note |
+| --- | --- | --- | --- |
+| Dec 10 | 98.24% | 97.82% | first riff |
+| Dec 11 | 98.38% | 98.21% | keep-warm shipped 22:02Z |
+| Dec 12 | 97.58% | 97.14% | Sabbath cold resumes; 98.81% controlled |
+| Dec 13 | 98.08% | 97.95% | |
+| Dec 14 | 98.16% | 98.08% | |
+| Dec 15 | 98.29% | 98.31% | 98.35% after 17:17Z |
+
+Measured, from the riffs (OpenCode's session database and the ledger). The 7-day fleet figure to Dec 13 is 97.99%, over 35.7B read and 570M written (riff weekly 2026-12-13).
+
+Causes, before and after their fixes (all measured, riffs):
+- **5-minute expiries inside an hour** were the largest avoidable cause on Dec 10: 86 breaks wasted 13.28M write tokens. Two kinds: 41 missed by 0.1 to 5 minutes during long shell steps, and 45 expired in the 10 to 60 minutes an implementor and a verifier waited on each other. After keep-warm learned the right waits (Dec 12 to 14), expiries fell to 0 on Dec 13. They rebounded to 20 when idle subagents were wrongly marked finished. On Dec 15 they were 63 before and 26 after the day's install: 9.51M down to 2.65M write tokens (-72%).
+- **Mid-lifetime login moves**: 11.68M write tokens on Dec 10, then 4.29M on Dec 11 (derived compaction before a move, plus sticky logins). On Dec 15 Anthropic had 93,167 write tokens from 1 move (-97.7%). OpenCode Go still moved logins 36 times on the Linux box (1.52M missed). The cause: the pool used a 5-minute pin against Go's 30-minute cache. Fixed Dec 15, `97ba2c5a`.
+- **Prefix drift**: 27 breaks and 1.51M write tokens on Dec 15. 989k of it came from early user parts of root sessions edited mid-run, 224k from skill-list updates landing in live sessions, and 188k from one rewritten tool result.
+- **A Mac outage** (Dec 15, swap-full reboot, 7 h 26 min) expired 7 warm sessions: 1.32M write tokens.
+- **Lifetime pricing** (the standing question, priced over each session's real gaps by the riff, labelled priced): plain 5 minutes is the worst policy in every band. On Dec 15, over all 138 sessions: 1 hour 419.96M input-equivalent tokens, 5 minutes plus keep-warm 429.97M, plain 5 minutes 507.53M. The winner by band: 5 minutes plus keep-warm under 80k tokens; 1 hour for implementors over 80k and orchestrators over 200k. An earlier pool measurement, over 43 hours of role steps: "outlived 5 minutes → hour" saved about $19 of $538 on the Mac and $189 of $898 on the workbox; an hour throughout saved $177 on the workbox and cost $43 on the Mac (`mods: README.md` §Pool, measured Nov).
+- **Standing context**: a fresh Mac orchestrator pays about 65.4k characters (about 16.3k tokens) before any history. A leaf subagent pays about 49.9k characters. 52 of 66 global automatic skills were never loaded in a week of 227,022 turns (riff weekly 2026-12-13, measured).
+- **History decoded once**: a 5,000-message history read went from 20.74 ms to 0.79 ms (cached). Correct after failures injected at every statement (verifier `pair-1215b` r2, measured).
+
+## 4. What failed or was reverted, and why
+
+- **Keep-warm sent 0 pings at first.** On Dec 11 there were 0 pings across 35 schedules, because only a waiting *turn* armed the timer. A session waiting on a long tool call, a held handle or an open lane was not seen. Fixed by `c22e45e5`, after which pings rose from 20 to 331 a day.
+- **Pings to finished subagents.** All 21 pings on Dec 13 went to subagents that had finished, kept "waiting" by 7 orphaned shells (3.58M read tokens wasted). Fix `6e194b2d`. Then the opposite error: marking a subagent finished at idle while its own shells still ran brought 20 expiries back (2.22M write tokens). Fix `17339090`.
+- **The ping raised its own lifetime.** A ping that arrived a few ms after `last + 5m` was treated as "outlived" and asked for 1 hour against a 5-minute footprint. The guard refused it, and the host's model retry tried it 11 times (33 refusals on the Linux box). Fixes `cf46e4ea` and `29e72a8d`.
+- **Idle compaction during a wait.** The original rule said background work "does not hold an idle session back", so sessions compacted mid-wait and the cache went with the compaction. Reversed by `4fdffb83`.
+- **Soft headroom revert.** Reverting warm-login headroom while separating refusals from claims (`a7611307c9`) brought back 14 mid-lifetime moves (1.86M missed) until `3e46291b` and its follow-up.
+- **The ledger was blind to two providers** (OpenCode Go's gzip bodies, Antigravity's steps): about 14.7k turns a day went unlogged until `e3336a8e` (Dec 13).
+- **Date-line drift**: the "Today's date" line still changes inside live sessions (366k write tokens on Dec 11, 185k on Dec 12). Proposed on Dec 10, 11 and 12; no commit found.
+
+## 5. Still open or known wrong
+
+- An hour lifetime by default (or from 80k tokens) for implementors. Priced to save about 16.8M input-equivalent tokens a day. Not built.
+- Freeze early root user parts and `<available_skills>` per warm window, and append edits at the tail. Not built (1.21M write tokens on Dec 15).
+- Leaf subagents still carry global skills, AGENTS.md and the memory block (about 9.6k tokens a turn, proposed weekly Dec 13). Not built.
+- Uncontrolled: 306 "unchanged" drops on Dec 15 (provider-side), mostly OpenCode Go on the Linux box (6.5M missed).
+
+## 6. For Atlas
+
+Atlas document: `modules/atlas/cache/RULES.md` (with `docs/specs/atlas/spec.md` §4.2 and §5).
+
+- **Confirms:** RULES.md's derived text, the same bytes from the same rows (`CacheIsDerivedNeverCopied`, `DeriveIsDeterministic`), is the right base for a stable prefix. Our frozen catalog, frozen reply style and frozen memory digest are the same idea built by hand.
+- **Adds, the smallest design that keeps the result:**
+  1. *Prefix order is a law.* Stable first (tools, system prompt, skills list, memory block), dynamic last. Nothing before the newest turn changes while the cache is warm; a change becomes a tail message. Law: the bytes of request N+1 up to request N's last breakpoint equal request N's, unless the cause is a compaction, a model switch or a lifetime switch.
+  2. *Lifetime is data on the provider* (5 minutes, 30 minutes, 1 hour; write prices 1.25× and 2×; read 0.1×), plus a per-start field the orchestrator may set. A request always asks for the lifetime its prefix was written with.
+  3. *A keep-warm timer in the runtime*: one timer per session while work is pending, due at `lifetime − min(lifetime/12 + slack, lifetime/2)`; the ping writes nothing to the thread; ski-rental stop; never during a turn, never on a moved login, never over the Sabbath, never for a finished child; durable across a restart. Port the invariants of `KeepWarm.tla` and `KeepWarmWaits.tla` as laws with their mutants.
+  4. *Login affinity inside the lifetime* in the pool: a session moves only when its login is held, and compacts by a derived checkpoint first when that pays. This adds a law next to M5 `NeverMidTurn`: `NeverMidLifetime` unless held.
+  5. *A per-request ledger* with a fingerprint and a cause, and the riff's efficiency formula as a first-class metric per thread, host and model. This is what `ATLAS-CONTEXT-ECONOMY` (units.md §17) asks to measure first; the ledger already gives the three measures.
+  6. *Lazy tool catalog*: everyday tools in the prefix, the rest behind a docs search (see kernel.md).
+- **Do not copy:** the HTTP-hook fingerprinting and header stripping (`x-opencode-cache-ttl`): these exist only because a plugin cannot see the request it builds. Atlas builds the request, so it can record the prefix hash at build time. Do not copy the per-location plugin copies, their pruning races, or the "catalog quiet for 2 s" wait in idle compaction.
+- **Contradicts nothing** in RULES.md. Its derived text covers facts, though, not the provider cache: Atlas has no rule yet on TTL, pings, login affinity or measurement.

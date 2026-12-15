@@ -142,6 +142,32 @@ test PrebuiltLinuxArm64ObjectsAreAarch64Relocatables {
 	}
 }
 
+// PrebuiltDarwinArm64ObjectsAreMachOArm64: the darwin/arm64 generated
+// table is the declared darwin unit list built for darwin/arm64 (clang
+// -target arm64-apple-macos14.4): every object carries a 64-bit Mach-O
+// header (MH_MAGIC_64, CPU_TYPE_ARM64, MH_OBJECT), one per unit in
+// prebuiltDarwinArm64Names()'s order, so a Mac build links the runtime
+// units that have a darwin arm with no C compiler. (The header bytes are
+// asserted, not objfmt.DecodeMachO64: this package cannot import
+// compiler/objfmt, whose tests import this package back — S108 cycle.)
+test PrebuiltDarwinArm64ObjectsAreMachOArm64 {
+	let names = prebuiltDarwinArm64Names()
+	let want = []string{"ergo_sys.c", "ergo_sys_darwin.c", "ergo_thread.c", "ergo_os_alloc.c", "ergo_alloc.c", "ergo_rc.c", "ergo_rc_alloc.c", "ergo_arena.c", "ergo_io.c", "ergo_frames.c", "ergo_std.c", "ergo_desc.c", "ergo_map.c", "ergo_ref.c", "ergo_atomic.c", "ergo_queue.c", "ergo_timeline.c", "ergo_mapped.c", "ergo_tokens.c", "ergo_task.c", "ergo_stack.c", "ergo_profile.c", "fiber.c", "sched.c", "io_darwin_kqueue.c", "io_fake.c", "ergo_task_fiber.c"}
+	assert names.Len() == want.Len()
+	for i, n in want {
+		assert names[i] == n
+	}
+	let objs = PrebuiltDarwinArm64()
+	assert objs.Len() == want.Len()
+	for obj in objs {
+		assert obj.Len() >= 32
+		// Mach-O 64 little-endian header: MH_MAGIC_64, then CPU_TYPE_ARM64
+		assert obj[0] == byte(207) && obj[1] == byte(250) && obj[2] == byte(237) && obj[3] == byte(254)
+		assert obj[4] == byte(12) && obj[5] == byte(0) && obj[6] == byte(0) && obj[7] == byte(1)
+		// MH_OBJECT
+		assert obj[12] == byte(1) && obj[13] == byte(0) && obj[14] == byte(0) && obj[15] == byte(0)
+	}
+}
 // elfSymbols are the global and weak symbols of an ELF64 relocatable
 // object: those it defines (Strong when not weak), and those it needs
 // (undefined and not weak; a weak reference pulls nothing).

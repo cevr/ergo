@@ -98,17 +98,6 @@
     "TestTruncatedConnectionsFailInsteadOfDroppingEdges": 0.03,
     "TestValidSnapshotPasses": 0
   },
-  "github.com/cevr/ergo/docs/research/overflow-bench": {
-    "TestAccountingSumAgrees": 0,
-    "TestAccountingSumOverflowControl": 0,
-    "TestCheckedOperatorsReportOverflow": 0,
-    "TestChecksAgreeWithBig": 0.01,
-    "TestHashMixOutsideLowercase": 0,
-    "TestHashMixPolicy": 0,
-    "TestOperatorKernelsAgree": 0,
-    "TestRangeSpellings": 0.01
-  },
-  "github.com/cevr/ergo/docs/research/pattern-bench": {},
   "github.com/cevr/ergo/examples/lintpack/policy": {
     "TestFixturesInProcess": 0.05,
     "TestForbiddenFailureReadsOperatorRows": 0.01,
