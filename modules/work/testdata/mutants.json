@@ -207,13 +207,8 @@
       "from": "func Version(t Tool) string { t.version }",
       "to": "func Version(t Tool) string { t.base }",
       "rule": "The version CLI case requires a version answer outside a Work base, not the path or an unknown command.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:VersionFromRevisionAndEnvLaws"
       ]
     },
     {
@@ -457,13 +452,8 @@
       "from": "\tif at != \"\" {\n\t\treturn at\n\t}\n",
       "to": "",
       "rule": "new -from starts the branch at the revision: the new-from case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:VersionFromRevisionAndEnvLaws"
       ]
     },
     {
@@ -528,13 +518,8 @@
       "from": "lines = lines.Append(strings.ReplaceAll(line, \"{workspace}\", w.Path))",
       "to": "lines = lines.Append(strings.ReplaceAll(line, \"{workspace}\", w.Path[0:0]+\"{workspace}\"))",
       "rule": "env names the workspace's folder: the env case.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/memory:law:VersionFromRevisionAndEnvLaws"
       ]
     },
     {
