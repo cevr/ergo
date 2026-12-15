@@ -982,6 +982,16 @@
       "to": "\tif false && payload.Len()%2 != 0 {\n",
       "rule": "An odd-length archive member payload is followed by a newline pad byte so the next member header starts at an even byte offset.",
       "killers": ["compiler/objfmt:law:ArchiveRoundTripsOddEvenAndLongNames"]
+    },
+    {
+      "name": "objfmt-saved-arm64-lists-x18",
+      "origin": "bite-1 OBJFMT-EMITTER-NAMES-ITS-CALLEE-SAVED-REGISTERS r1",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "SavedReg",
+      "from": "uint8(19 + i)",
+      "to": "uint8(18 + i)",
+      "rule": "Arm64Asm's callee-saved registers are x19 to x28, the set the fiber switch saves: x18 is the platform register, which no switch saves and darwin reserves.",
+      "killers": ["compiler/objfmt:law:Emitter.SavedRegsAreInTheFiberSwitchSet"]
     }
   ]
 }

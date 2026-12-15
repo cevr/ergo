@@ -23,6 +23,14 @@ func TmpReg(_ ModelEmitter, i int) uint8 {
 	if i == 0 { objfmt.X64R10 } else if i == 1 { objfmt.X64R11 } else { noReg }
 }
 
+func SavedCount(_ ModelEmitter) int { 5 }
+
+func SavedReg(_ ModelEmitter, i int) uint8 {
+	if i >= 0 && i < 5 { []uint8{objfmt.X64Rbx, objfmt.X64R12, objfmt.X64R13, objfmt.X64R14, objfmt.X64R15}[i] } else { noReg }
+}
+
+func TargetArch(_ ModelEmitter) objfmt.Arch { objfmt.ArchX86_64 }
+
 func FrameReg(_ ModelEmitter) uint8 { objfmt.X64Rbp }
 
 func StackReg(_ ModelEmitter) uint8 { objfmt.X64Rsp }
