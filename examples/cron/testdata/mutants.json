@@ -1,0 +1,17 @@
+{
+  "about": "cron's application mutants; each is judged by the example's laws and cases (scripts/examples), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "cron-run-fires-past-until-horizon",
+      "origin": "wf10 EXAMPLES-CRON-RUN-VIRTUAL-CLOCK-HORIZON-LAW",
+      "file": "examples/cron/schedule/run.ergo",
+      "decl": "Run",
+      "from": "\t\tif time.After(due, until) {",
+      "to": "\t\tif !time.Before(due, until) {",
+      "rule": "Run fires a job at every due instant up to and including until, so it must not stop at the horizon instant itself (law RunFiresDueJobsInTableOrderWithinHorizon).",
+      "killers": [
+        "examples/cron/schedule:law:RunFiresDueJobsInTableOrderWithinHorizon"
+      ]
+    }
+  ]
+}
