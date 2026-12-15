@@ -1,0 +1,373 @@
+// One file per rule (see allow.ergo): this file is the Ergo twin of
+// scripts/dupbodies/main.go:25-144, the duplicate-body survey over
+// examples, modules, std, benchmarks and models. The Go command stays
+// the reference and is still the only caller-facing copy until
+// GO-DELETE-SCRIPTS-REST (go-left.txt:106) removes scripts/dupbodies,
+// so nothing calls DupBodyGroups or DupBodyFindings yet besides the
+// law. The rule reads the same bodies as the Go script: a top-level
+// column-0 "func " line ending in "{" up to the next column-0 "}",
+// at least 4 newline-terminated body lines, a body appearing in at
+// least 3 distinct directories (sorted ascending), groups sorted by
+// repeated lines (copies-1)*lines descending then body ascending.
+
+import maps
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// DupBodyCopy is one copy of a duplicated body: the function name as
+// the Go script reads it (before "[" or "(") and its directory.
+type DupBodyCopy {
+	Name string,
+	Dir  string,
+}
+
+// DupBodyGroup is one duplicated body: its exact body text, its copies
+// in file order, and the distinct directories sorted ascending.
+type DupBodyGroup {
+	Body   string,
+	Copies []DupBodyCopy,
+	Dirs   []string,
+}
+
+// DupBodyGroups finds the top-level Ergo function bodies that appear in
+// at least 3 distinct directories among the judged files, grouped by
+// exact body text and sorted by (copies-1)*lines descending then body
+// ascending, as scripts/dupbodies groups them.
+func DupBodyGroups(files [](string, string)) []DupBodyGroup {
+	let mut copiesByBody = Map[string, []DupBodyCopy]{}
+	let mut bodies = []string{}
+	for i in 0..files.Len() {
+		let (path, src) = files[i]
+		if !dupBodyJudged(path) {
+			continue
+		}
+		let dir = dupBodyDir(path)
+		let decls = dupBodyDecls(src)
+		for j in 0..decls.Len() {
+			let (name, body) = decls[j]
+			let copies = maps.GetOr(copiesByBody, body, []DupBodyCopy{})
+			if copies.Len() == 0 {
+				bodies = bodies.Append(body)
+			}
+			copiesByBody[body] = copies.Append(DupBodyCopy{Name: name, Dir: dir})
+		}
+	}
+	let mut groups = []DupBodyGroup{}
+	for body in bodies {
+		let copies = maps.GetOr(copiesByBody, body, []DupBodyCopy{})
+		let mut seen = Map[string, bool]{}
+		let mut dirs = []string{}
+		for c in copies {
+			if seen.Get(c.Dir) == option.None {
+				seen[c.Dir] = true
+				dirs = dirs.Append(c.Dir)
+			}
+		}
+		if dirs.Len() >= 3 {
+			dirs = slices.Sort(dirs)
+			groups = groups.Append(DupBodyGroup{Body: body, Copies: copies, Dirs: dirs})
+		}
+	}
+	slices.SortFunc(groups, func(a DupBodyGroup, b DupBodyGroup) int {
+		let wa = (a.Copies.Len() - 1) * dupBodyLines(a.Body)
+		let wb = (b.Copies.Len() - 1) * dupBodyLines(b.Body)
+		if wa != wb {
+			if wa > wb {
+				return -1
+			}
+			return 1
+		}
+		strings.Compare(a.Body, b.Body)
+	})
+}
+
+// DupBodyFindings returns the one ratchet finding when maxGroups is
+// non-negative and the count of duplicated bodies is above it, in the
+// Go script's words, else no findings.
+func DupBodyFindings(files [](string, string), maxGroups int) []string {
+	let groups = DupBodyGroups(files)
+	if maxGroups >= 0 && groups.Len() > maxGroups {
+		return []string{"dupbodies: \(groups.Len()) duplicated bodies, above the pinned \(maxGroups)"}
+	}
+	[]string{}
+}
+
+// dupBodyJudged reports whether path is one the Go walk reads: a .ergo
+// file under examples/, modules/, std/, benchmarks/ or models/, with no
+// testdata segment and no dot-prefixed segment.
+func dupBodyJudged(path string) bool {
+	if !strings.HasSuffix(path, ".ergo") {
+		return false
+	}
+	let mut underRoot = false
+	for root in []string{"examples", "modules", "std", "benchmarks", "models"} {
+		if strings.HasPrefix(path, root+"/") {
+			underRoot = true
+		}
+	}
+	if !underRoot || strings.Contains(path, "/testdata/") {
+		return false
+	}
+	for seg in strings.Split(path, "/") {
+		if strings.HasPrefix(seg, ".") {
+			return false
+		}
+	}
+	true
+}
+
+// dupBodyDir is the directory of path as filepath.Dir returns it.
+func dupBodyDir(path string) string {
+	let at = strings.LastIndex(path, "/")
+	if at < 0 {
+		return "."
+	}
+	path[0:at]
+}
+
+// dupBodyDecls reads the top-level functions of src as the Go scan
+// reads them: a column-0 "func " line whose right-trimmed text ends in
+// "{" opens a body, the next exact "}" closes it, and a body with at
+// least 4 lines is one (name, body) pair with every line followed by
+// "\n". An unclosed body is not emitted.
+func dupBodyDecls(src string) [](string, string) {
+	let lines = strings.Split(src, "\n")
+	let mut out = [](string, string){}
+	let mut open = false
+	let mut name = ""
+	let mut body = []string{}
+	for line in lines {
+		if !open {
+			if strings.HasPrefix(line, "func ") && strings.HasSuffix(strings.TrimRight(line, " "), "{") {
+				open = true
+				name = dupBodyFuncName(line)
+				body = []string{}
+			}
+			continue
+		}
+		if line == "}" {
+			open = false
+			if body.Len() >= 4 {
+				out = out.Append((name, strings.Join(body, "\n") + "\n"))
+			}
+			continue
+		}
+		body = body.Append(line)
+	}
+	out
+}
+
+// dupBodyFuncName is the name the Go script reads from a func line:
+// the text after "func " up to the first "[" or "(", or all of it.
+func dupBodyFuncName(line string) string {
+	let rest = strings.TrimPrefix(line, "func ")
+	let bracket = strings.Index(rest, "[")
+	let paren = strings.Index(rest, "(")
+	let mut cut = -1
+	if bracket >= 0 && (cut < 0 || bracket < cut) {
+		cut = bracket
+	}
+	if paren >= 0 && (cut < 0 || paren < cut) {
+		cut = paren
+	}
+	if cut >= 0 {
+		return rest[0:cut]
+	}
+	rest
+}
+
+// dupBodyLines is the newline count of body, as the Go script counts
+// its lines.
+func dupBodyLines(body string) int { strings.Count(body, "\n") }
+
+// dupBodiesRef is a naive reference model of DupBodyGroups: linear
+// grouping, linear directory deduplication and insertion sort.
+func dupBodiesRef(files [](string, string)) []DupBodyGroup {
+	let mut groups = []DupBodyGroup{}
+	for i in 0..files.Len() {
+		let (path, src) = files[i]
+		if !dupBodyJudged(path) {
+			continue
+		}
+		let dir = dupBodyDir(path)
+		let decls = dupBodyDecls(src)
+		for j in 0..decls.Len() {
+			let (name, body) = decls[j]
+			let copy = DupBodyCopy{Name: name, Dir: dir}
+			let mut found = -1
+			for k in 0..groups.Len() {
+				if groups[k].Body == body {
+					found = k
+					break
+				}
+			}
+			if found < 0 {
+				groups = groups.Append(DupBodyGroup{Body: body, Copies: []DupBodyCopy{copy}, Dirs: []string{}})
+			} else {
+				let g = groups[found]
+				groups[found] = DupBodyGroup{..g, Copies: g.Copies.Append(copy)}
+			}
+		}
+	}
+	let mut kept = []DupBodyGroup{}
+	for i in 0..groups.Len() {
+		let g = groups[i]
+		let mut dirs = []string{}
+		for c in g.Copies {
+			let mut has = false
+			for d in dirs {
+				if d == c.Dir {
+					has = true
+					break
+				}
+			}
+			if !has {
+				dirs = dirs.Append(c.Dir)
+			}
+		}
+		if dirs.Len() >= 3 {
+			kept = kept.Append(DupBodyGroup{Body: g.Body, Copies: g.Copies, Dirs: slices.Sort(dirs)})
+		}
+	}
+	let mut j = 1
+	for j < kept.Len() {
+		let cur = kept[j]
+		let mut p = j
+		for p > 0 {
+			let prev = kept[p-1]
+			let wp = (prev.Copies.Len() - 1) * dupBodyLines(prev.Body)
+			let wc = (cur.Copies.Len() - 1) * dupBodyLines(cur.Body)
+			let before = if wc > wp {
+				true
+			} else if wc < wp {
+				false
+			} else {
+				strings.Compare(cur.Body, prev.Body) < 0
+			}
+			if !before {
+				break
+			}
+			kept[p] = prev
+			p = p - 1
+		}
+		kept[p] = cur
+		j = j + 1
+	}
+	kept
+}
+
+// dupBodyGroupsEqual compares two group lists exactly: same order, and
+// for each group the same body, copies and directories.
+func dupBodyGroupsEqual(a []DupBodyGroup, b []DupBodyGroup) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i].Body != b[i].Body || !slices.Equal(a[i].Copies, b[i].Copies) || !slices.Equal(a[i].Dirs, b[i].Dirs) {
+			return false
+		}
+	}
+	true
+}
+
+// dupBodiesLawFiles plants a 4-line body in 1..4 drawn directories
+// with extra copies in one directory, copies under testdata and a
+// dot-folder, and a 3-line body in 1..4 directories.
+func dupBodiesLawFiles(seed uint64) [](string, string) {
+	let r = rand.Seeded(seed)
+	let suffix = strconv.Itoa(r.IntN(10000))
+	let root = []string{"examples", "modules", "std", "benchmarks", "models"}[r.IntN(5)]
+	let tag = "v" + suffix
+	let body4 = "\tlet a = " + tag + "\n\tlet b = a + 1\n\tlet c = b + 1\n\tc\n"
+	let body3 = "\tlet a = " + tag + "\n\tlet b = a + 1\n\tb\n"
+	let mut files = [](string, string){}
+	let ndirs = 1 + r.IntN(4)
+	let dir0 = root + "/dir0" + suffix
+	for d in 0..ndirs {
+		let dir = root + "/dir" + strconv.Itoa(d) + suffix
+		files = files.Append((dir + "/a.ergo", "func fa\(d)() int {\n" + body4 + "}\n"))
+	}
+	let extras = 1 + r.IntN(3)
+	for k in 0..extras {
+		files = files.Append((dir0 + "/same\(k).ergo", "func fs\(k)() int {\n" + body4 + "}\n"))
+		files = files.Append((dir0 + "/testdata/t\(k).ergo", "func ft\(k)() int {\n" + body4 + "}\n"))
+		files = files.Append((root + "/.hidden/h\(k).ergo", "func fh\(k)() int {\n" + body4 + "}\n"))
+	}
+	let n3 = 1 + r.IntN(4)
+	for d in 0..n3 {
+		let dir = root + "/tiny" + strconv.Itoa(d) + suffix
+		files = files.Append((dir + "/b.ergo", "func fb\(d)() int {\n" + body3 + "}\n"))
+	}
+	files
+}
+
+// DupBodiesMatchesRefLaw: on drawn (path, source) trees with 4-line
+// and 3-line bodies placed in 1..4 directories, extra copies in the
+// same directory, testdata and dot-folder copies, DupBodyGroups equals
+// the naive reference exactly; three copies in two directories are no
+// group (same-directory copies deduplicate), copies in testdata, dot
+// folders or outside the roots and a 3-line body are ignored, copies
+// order is file order with directories sorted, full duplicates sort by
+// repeated lines descending then body ascending, and DupBodyFindings
+// fires only above a non-negative pinned count. Mutant:
+// hygiene-dupbodies-same-dir-counted-as-distinct (dropping the
+// seen-dir check lets three copies in two directories qualify).
+law DupBodiesMatchesRefLaw(seed uint64) {
+	let files = dupBodiesLawFiles(seed)
+	let seededOK = dupBodyGroupsEqual(DupBodyGroups(files), dupBodiesRef(files))
+	let body4 = "\tlet a = 1\n\tlet b = a + 1\n\tlet c = b + 1\n\tc\n"
+	let body3 = "\tlet a = 1\n\tlet b = a + 1\n\tb\n"
+	let sameDir = [](string, string){
+		("examples/a/x.ergo", "func f() int {\n" + body4 + "}\n"),
+		("examples/a/y.ergo", "func g() int {\n" + body4 + "}\n"),
+		("examples/b/z.ergo", "func h() int {\n" + body4 + "}\n"),
+	}
+	let sameDirOK = dupBodyGroupsEqual(DupBodyGroups(sameDir), []DupBodyGroup{})
+	let three = [](string, string){
+		("models/z/x.ergo", "func f() int {\n" + body4 + "}\n"),
+		("examples/a/x.ergo", "func g[T any]() int {\n" + body4 + "}\n"),
+		("benchmarks/m/x.ergo", "func h() int {\n" + body4 + "}\n"),
+		("models/z/testdata/x.ergo", "func td() int {\n" + body4 + "}\n"),
+		("models/.hidden/x.ergo", "func dot() int {\n" + body4 + "}\n"),
+		("compiler/x.ergo", "func outside() int {\n" + body4 + "}\n"),
+		("examples/a/tiny.ergo", "func t1() int {\n" + body3 + "}\n"),
+		("examples/b/tiny.ergo", "func t2() int {\n" + body3 + "}\n"),
+		("examples/c/tiny.ergo", "func t3() int {\n" + body3 + "}\n"),
+	}
+	let want = []DupBodyGroup{
+		DupBodyGroup{
+			Body:   body4,
+			Copies: []DupBodyCopy{
+				DupBodyCopy{Name: "f", Dir: "models/z"},
+				DupBodyCopy{Name: "g", Dir: "examples/a"},
+				DupBodyCopy{Name: "h", Dir: "benchmarks/m"},
+			},
+			Dirs: []string{"benchmarks/m", "examples/a", "models/z"},
+		},
+	}
+	let threeOK = dupBodyGroupsEqual(DupBodyGroups(three), want)
+	let heavyBody = "\tlet p = 1\n\tlet q = p + 1\n\tlet r = q + 1\n\tr + 1\n"
+	let lowBody = "\tlet p = 1\n\tlet q = p + 1\n\tlet r = q + 1\n\tr\n"
+	let order = [](string, string){
+		("examples/a/l.ergo", "func l1() int {\n" + lowBody + "}\n"),
+		("examples/b/l.ergo", "func l2() int {\n" + lowBody + "}\n"),
+		("examples/c/l.ergo", "func l3() int {\n" + lowBody + "}\n"),
+		("examples/a/h.ergo", "func h1() int {\n" + heavyBody + "}\n"),
+		("examples/b/h.ergo", "func h2() int {\n" + heavyBody + "}\n"),
+		("examples/c/h.ergo", "func h3() int {\n" + heavyBody + "}\n"),
+		("examples/d/h.ergo", "func h4() int {\n" + heavyBody + "}\n"),
+		("examples/d/o.ergo", "func o1() int {\n" + body4 + "}\n"),
+		("examples/b/o.ergo", "func o2() int {\n" + body4 + "}\n"),
+		("examples/a/o.ergo", "func o3() int {\n" + body4 + "}\n"),
+	}
+	let ordered = DupBodyGroups(order)
+	let orderOK = ordered.Len() == 3 && ordered[0].Body == heavyBody && ordered[1].Body == body4 && ordered[2].Body == lowBody
+	let findingsOK = slices.Equal(DupBodyFindings(three, 0), []string{"dupbodies: 1 duplicated bodies, above the pinned 0"}) &&
+		slices.Equal(DupBodyFindings(three, 1), []string{}) &&
+		slices.Equal(DupBodyFindings(three, -1), []string{}) &&
+		slices.Equal(DupBodyFindings(sameDir, 0), []string{})
+	seededOK && sameDirOK && threeOK && orderOK && findingsOK
+}

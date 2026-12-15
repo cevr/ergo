@@ -776,6 +776,18 @@
       "killers": [
         "compiler/hygiene:law:SpecItemsCitedLaw"
       ]
+    },
+    {
+      "name": "hygiene-dupbodies-same-dir-counted-as-distinct",
+      "origin": "wf10 HYGIENE-DUPBODIES-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/dupbodies.ergo",
+      "decl": "DupBodyGroups",
+      "from": "\t\t\tif seen.Get(c.Dir) == option.None {",
+      "to": "\t\t\tif true || seen.Get(c.Dir) == option.None {",
+      "rule": "Copies in the same directory must count once toward the three-directory threshold: dropping the seen check lets three copies in two directories qualify as a duplicated body.",
+      "killers": [
+        "compiler/hygiene:law:DupBodiesMatchesRefLaw"
+      ]
     }
   ]
 }
