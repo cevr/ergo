@@ -53,6 +53,7 @@ int64_t ergo_std_find_substring(const uint8_t *s, int64_t n, const uint8_t *sub,
 int64_t ergo_std_count_substring(const uint8_t *s, int64_t n, const uint8_t *sub, int64_t m);
 uint64_t ergo_std_allocs_now(void);
 int64_t ergo_std_allocs_per_run(int64_t runs, void *f);
+void ergo_std_sleep(int64_t d);
 
 /* Defects: Go's report, exit 2. */
 
@@ -820,4 +821,55 @@ int64_t ergo_std_allocs_per_run(int64_t runs, void *f) {
     }
     uint64_t after = ergo_std_allocs_now();
     return (int64_t)((after - before) / (uint64_t)runs);
+}
+
+/* Prelude Sleep (runtime/rt.Sleep): parks a running fiber via ergo_sleep
+   so a stop interrupts a long sleep, and falls back to nanosleep outside
+   a fiber. Weak declarations keep single-fiber programs (which link no
+   scheduler) from pulling sched.c out of the runtime archive. */
+typedef struct ErgoFiber ErgoFiber;
+typedef struct ErgoIoResult {
+    int64_t res;
+    uint32_t status;
+    uint32_t _pad;
+} ErgoIoResult;
+enum { STD_IO_UNSUPPORTED = 2 };
+__attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
+__attribute__((weak)) ErgoIoResult ergo_sleep(uint64_t ns);
+#if defined(__APPLE__)
+typedef struct StdTimespec {
+    int64_t tv_sec;
+    int64_t tv_nsec;
+} StdTimespec;
+int nanosleep(const StdTimespec *req, StdTimespec *rem);
+int *__error(void);
+#endif
+
+void ergo_std_sleep(int64_t d) {
+    if (d <= 0) {
+        return;
+    }
+    if (ergo_sleep != NULL && ergo_fiber_self != NULL && ergo_fiber_self() != NULL) {
+        ErgoIoResult r = ergo_sleep((uint64_t)d);
+        if (r.status != STD_IO_UNSUPPORTED) {
+            return;
+        }
+    }
+#if defined(__APPLE__)
+    StdTimespec ts = { d / 1000000000, d % 1000000000 };
+    while (nanosleep(&ts, &ts) != 0 && (*__error()) == ERGO_SYS_EINTR) {
+    }
+#elif defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))
+#if defined(__x86_64__)
+    enum { STD_NR_NANOSLEEP = 35 };
+#else
+    enum { STD_NR_NANOSLEEP = 101 };
+#endif
+    struct {
+        int64_t sec;
+        int64_t nsec;
+    } ts = { d / 1000000000, d % 1000000000 };
+    while (ergo_sys_call6(STD_NR_NANOSLEEP, (int64_t)(uintptr_t)&ts, (int64_t)(uintptr_t)&ts, 0, 0, 0, 0) == -ERGO_SYS_EINTR) {
+    }
+#endif
 }

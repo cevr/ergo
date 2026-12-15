@@ -1,0 +1,312 @@
+// The native route's body of tasks.Race. The Go route's Race is runtime/v1's
+// TasksRace over rt.RaceSpan (task.go); raceBody gives the same race over
+// task.Go and one inbox queue, and RaceBodyAgreesWithGo holds the two equal
+// on the Go route (docs/specs/native-backend/std-externs.md,
+// docs/spec/stdlib.md Tasks 7 to 10).
+
+import option
+import queue
+import scope
+import sync
+import task
+import testing
+import time
+
+// raceSignal is one block task's end: the only message the inbox queue
+// carries. Its capacity is the number of blocks, so an Offer never waits.
+type raceSignal {}
+
+// raceDone, raceFailed and raceNone are what raceChain hands up: the
+// lowest index whose block ended with its own exit, or none.
+type raceDone[T own] { Value T }
+type raceFailed[E] { Error E }
+type raceNone {}
+type raceEnd[T own, E] = raceDone[T] | raceFailed[E] | raceNone
+
+// raceBody is Race over task.Go and one inbox queue: each block runs on a
+// task of its own, the first to end decides, and every other block is
+// stopped and joined before raceBody returns, its exit actions included, so
+// no task outlives the call and a loser's owned value is released. Blocks
+// that end at the same instant, each with its own exit before the stop
+// reaches it, tie, and the earliest of them in blocks wins. A loser's
+// failure is dropped; a defect in any block is raised. A stop of the calling
+// task stops every block. Race of no blocks is a defect, as it would never
+// end.
+//
+// A generic body cannot hold a container of Tasks yet (#197 Gap 42), so the
+// frames of raceChain are the container: one Task of T per frame. Every
+// block announces its own end in the inbox queue. The frames unwind in the
+// order of blocks; each stops and joins its own task and reads the shared
+// per-block state the wrapper recorded before its task ended, so the
+// lowest index whose block ended with its own exit wins a tie, and only
+// that frame takes its task's value.
+func raceBody[T own, E, R](blocks []func() T fails E needs R) T fails E needs R defects {
+	if blocks.Len() == 0 {
+		die "tasks.Race: no blocks to race"
+	}
+	let n = blocks.Len()
+	let signals = queue.New[raceSignal](n)
+	let flags = sync.NewRef[[]int](raceZeroFlags(n))
+	match raceChain[T, E, R](blocks, n-1, signals, flags) {
+	case raceDone[T]{Value: v}:
+		return v
+	case raceFailed[E] as f:
+		fail f.Error
+	case raceNone:
+		die "tasks.Race: no block ended"
+	}
+}
+
+// raceZeroFlags is n zero flags.
+func raceZeroFlags(n int) []int {
+	let mut out = []int{}
+	for _ in 0..n {
+		out = out.Append(0)
+	}
+	out
+}
+
+// raceFlag records block idx's own end in flags: 1 a value, 2 a failure.
+func raceFlag(flags sync.Ref[[]int], idx int, kind int) {
+	flags.Update(func(fs []int) []int {
+		let mut out = fs
+		out[idx] = kind
+		out
+	})
+}
+
+// raceAnnounce posts the inbox signal that wakes the frame waiting for the
+// first end. It never waits: the queue holds one signal per block.
+func raceAnnounce(signals queue.Queue[raceSignal]) {
+	signals.Offer(raceSignal) catch {
+	case queue.Full:
+	case queue.Closed:
+	}
+}
+
+// raceStart starts block idx on a task of its own. The wrapper records the
+// block's own end (a value or a failure) in the shared state before the
+// task ends, so a stop that arrives after the block returned still leaves
+// the record. A block that defects or is interrupted before returning
+// leaves its flag 0; its OnExit action still announces the end.
+func raceStart[T own, E, R](blocks []func() T fails E needs R, idx int, signals queue.Queue[raceSignal], flags sync.Ref[[]int]) Task[T, E] needs R {
+	task.Go(func() T fails E needs R defects {
+		let mut said = false
+		scope.OnExit() {
+			if !said {
+				raceAnnounce(signals)
+			}
+		}
+		let v = blocks[idx]() catch {
+		case e:
+			said = true
+			raceFlag(flags, idx, 2)
+			raceAnnounce(signals)
+			fail e
+		}
+		said = true
+		raceFlag(flags, idx, 1)
+		raceAnnounce(signals)
+		v
+	})
+}
+
+// raceTake consumes a task whose block ended with its own exit and gives
+// its result: ExitOf moves the value out of Done[T] or the failure out of
+// Failed[E], so no private runtime binding is needed to read it.
+func raceTake[T own, E](t own Task[T, E]) raceEnd[T, E] defects {
+	match task.ExitOf(t) {
+	case task.Done[T]{Value: v}:
+		raceDone[T]{Value: v}
+	case task.Failed[E] as f:
+		raceFailed[E]{Error: f.Error}
+	case task.Defected as d:
+		die d.Reason
+	case task.Stopped:
+		raceNone
+	}
+}
+
+// raceChain starts block at on a task of its own, then the blocks before
+// it, one frame each, so every task has started before the innermost frame
+// waits for the first end. The frames then unwind in the order of blocks:
+// each stops and joins its own task, then either hands up the winner a lower
+// frame found or, when none did and its own block ended with its own exit,
+// takes its value or failure. A block still running when its stop reaches
+// it has flag 0 and loses. A task's defects raise as its Stop raises them.
+func raceChain[T own, E, R](blocks []func() T fails E needs R, at int, signals queue.Queue[raceSignal], flags sync.Ref[[]int]) raceEnd[T, E] needs R defects {
+	if at < 0 {
+		let _ = signals.Pop() catch {
+		case queue.Closed:
+			raceSignal
+		}
+		return raceNone
+	}
+	let idx = at
+	let mine = raceStart[T, E, R](blocks, idx, signals, flags)
+	let end = raceChain[T, E, R](blocks, at-1, signals, flags)
+	let flag = flags.Get()[idx]
+	match end {
+	case raceDone[T]{Value: v}:
+		mine.Stop()
+		mine.Close()
+		raceDone[T]{Value: v}
+	case raceFailed[E] as f:
+		mine.Stop()
+		mine.Close()
+		raceFailed[E]{Error: f.Error}
+	case raceNone:
+		if flag == 1 || flag == 2 {
+			raceTake[T, E](mine)
+		} else {
+			mine.Stop()
+			mine.Close()
+			raceNone
+		}
+	}
+}
+// raceOdd is the failure a block of RaceBodyAgreesWithGo fails with,
+// carrying the block's index.
+type raceOdd { N int }
+
+// raceResult is what one route of RaceBodyAgreesWithGo saw: the winner's
+// index and value or failure, the virtual time each block's exit action
+// ran at, in index order, how many exit actions ran, and how long the race
+// took.
+type raceResult {
+	Win     int,
+	Value   int,
+	Failed  bool,
+	Ends    []duration,
+	Runs    int,
+	Elapsed duration,
+}
+
+// raceZero is n zero durations.
+func raceZero(n int) []duration {
+	let mut out = []duration{}
+	for _ in 0..n {
+		out = out.Append(0s)
+	}
+	out
+}
+
+// raceBlocks is n blocks: block i sleeps sleeps[i], fails raceOdd{N: i}
+// when failing[i] is set and returns i + 100 otherwise. Each records the
+// virtual time its exit action runs at and counts that action.
+func raceBlocks(sleeps []int, failing []bool, start time.Time, ends sync.Ref[[]duration], runs sync.Ref[int]) []func() int fails raceOdd needs time.Scheduler | time.Clock {
+	let mut blocks = []func() int fails raceOdd needs time.Scheduler | time.Clock{}
+	for i in 0..sleeps.Len() {
+		let idx = i
+		let d = duration(int64(sleeps[idx]))
+		let bad = failing[idx]
+		blocks = blocks.Append(func() int fails raceOdd needs time.Scheduler | time.Clock {
+			scope.OnExit() {
+				runs.Update(func(r int) int { r + 1 })
+				let at = time.Clock.Now().Sub(start)
+				ends.Update(func(es []duration) []duration {
+					let mut out = es
+					out[idx] = at
+					out
+				})
+			}
+			time.Scheduler.Sleep(d)
+			if bad {
+				fail raceOdd{N: idx}
+			}
+			idx + 100
+		})
+	}
+	blocks
+}
+
+// raceRoute runs the race of the blocks on the Go route (Race) when native
+// is false and on raceBody when it is true, under the bound clock, and
+// gives how it ended.
+func raceRoute(native bool, sleeps []int, failing []bool) raceResult needs time.Scheduler | time.Clock defects {
+	let start = time.Clock.Now()
+	let ends = sync.NewRef[[]duration](raceZero(sleeps.Len()))
+	let runs = sync.NewRef[int](0)
+	let blocks = raceBlocks(sleeps, failing, start, ends, runs)
+	let mut result = raceResult{Win: -1, Value: 0, Failed: false, Ends: []duration{}, Runs: 0, Elapsed: 0s}
+	let mut got = 0
+	if native {
+		got = raceBody(blocks) catch {
+		case raceOdd as f:
+			result.Failed = true
+			result.Win = f.N
+			0
+		}
+	} else {
+		got = Race(blocks) catch {
+		case raceOdd as f:
+			result.Failed = true
+			result.Win = f.N
+			0
+		}
+	}
+	if !result.Failed {
+		result.Win = got - 100
+		result.Value = got
+	}
+	result.Ends = ends.Get()
+	result.Runs = runs.Get()
+	result.Elapsed = time.Clock.Now().Sub(start)
+	result
+}
+
+// raceOn runs a route on a task of its own under the bound clock and gives
+// what it saw, or None when a defect ended the task.
+func raceOn(route own func() raceResult needs time.Scheduler | time.Clock defects) option.Option[raceResult] needs time.Scheduler | time.Clock {
+	let t = task.Go(func() raceResult fails raceOdd needs time.Scheduler | time.Clock defects { route() })
+	match task.ExitOf(t) {
+	case task.Done[raceResult] as d:
+		option.Some[raceResult]{Value: d.Value}
+	case task.Failed[raceOdd]:
+		option.None
+	case task.Defected:
+		option.None
+	case task.Stopped:
+		option.None
+	}
+}
+
+// RaceBodyAgreesWithGo: raceBody and Race choose the same winner, give the
+// same value or failure, return at the same virtual instant, and run every
+// block's exit action at the same instant, on races of 1 to 5 blocks with
+// distinct sleeps and some blocks failing; every block's exit action has run
+// in both.
+law RaceBodyAgreesWithGo(delays []int, failMask int) {
+	let n = ((delays.Len()+failMask)%5+5)%5 + 1
+	let mut sleeps = []int{}
+	let mut failing = []bool{}
+	for i in 0..n {
+		let d = if i < delays.Len() { delays[i] } else { failMask + i }
+		// A distinct sleep per block keeps the winner independent of
+		// scheduling: equal virtual deadlines race the Go and native
+		// routes against each other in wall-clock goroutine order.
+		sleeps = sleeps.Append(1 + i*4 + ((d%4)+4)%4)
+		failing = failing.Append((failMask+i)%3 == 0)
+	}
+	let goClock = testing.NewVirtualClock(0)
+	let goRoute = with context { time.Scheduler: goClock, time.Clock: goClock } {
+		raceOn(func() raceResult needs time.Scheduler | time.Clock defects { raceRoute(false, sleeps, failing) })
+	}
+	let nativeClock = testing.NewVirtualClock(0)
+	let nativeRoute = with context { time.Scheduler: nativeClock, time.Clock: nativeClock } {
+		raceOn(func() raceResult needs time.Scheduler | time.Clock defects { raceRoute(true, sleeps, failing) })
+	}
+	match goRoute {
+	case option.Some[raceResult] as g:
+		match nativeRoute {
+		case option.Some[raceResult] as b:
+			let want = g.Value
+			let got = b.Value
+			want.Win == got.Win && want.Value == got.Value && want.Failed == got.Failed && want.Ends == got.Ends && want.Runs == got.Runs && want.Elapsed == got.Elapsed && want.Runs == n
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}

@@ -1,0 +1,137 @@
+// Package proto is the client side of the Wayland objects a window uses
+// (NATIVE-HOSTS; stdlib.md, UI window host 4): an xdg_surface's life,
+// configure to ack to the first attach and commit, and the shm buffers a
+// window draws into, a buffer the compositor holds never drawn into again
+// before its wl_buffer.release. Every opcode the providers send is checked
+// against wayland.xml and xdg-shell.xml when they are written.
+//
+// This file is the contract alone; the state machines live in sibling
+// files, and each binds its type's laws.
+
+// SurfaceState is where an xdg_surface is in its life: no configure yet,
+// a configure not acked, acked and ready for its first buffer, showing a
+// buffer, or closed.
+type SurfaceState =
+	| Unconfigured{}
+	| Configured{Serial uint32, Width int, Height int}
+	| Acked{Serial uint32, Width int, Height int}
+	| Presented{Serial uint32, Width int, Height int, Buffer uint32}
+	| Closed{}
+
+// Pong is xdg_wm_base.pong's serial.
+type Pong { Serial uint32 }
+
+// NotConfigured is an attach and commit before the first configure was
+// acked: a compositor ends the client with a protocol error for it.
+type NotConfigured {}
+
+// StaleSerial is an ack of a serial no configure sent.
+type StaleSerial { Serial uint32 }
+
+// SurfaceClosed is a request on a closed surface.
+type SurfaceClosed {}
+
+// SurfaceProtocol is one xdg toplevel surface, as its client sees it.
+type SurfaceProtocol {
+	// State is where the surface is.
+	State() SurfaceState,
+	// Configure is an xdg_toplevel.configure and xdg_surface.configure
+	// arriving with serial.
+	Configure(serial uint32, width int, height int),
+	// Ack is xdg_surface.ack_configure of serial.
+	Ack(serial uint32) fails StaleSerial | SurfaceClosed,
+	// Commit is wl_surface.attach of buffer, then commit.
+	Commit(buffer uint32) fails NotConfigured | SurfaceClosed,
+	// Ping answers xdg_wm_base.ping.
+	Ping(serial uint32) Pong,
+	// Close is xdg_toplevel.close arriving.
+	Close(),
+
+	// ConfigureBeforeAttach: a commit is refused until a configure is
+	// acked, an ack of a serial not sent is refused, the acked size is
+	// the one shown, and a ping is answered with its own serial.
+	law ConfigureBeforeAttach(serial uint32, width int, height int, buffer uint32, ping uint32) {
+		let w = ((width%4096)+4096)%4096 + 1
+		let h = ((height%4096)+4096)%4096 + 1
+		if State() != Unconfigured {
+			return false
+		}
+		Commit(buffer) catch {
+		case NotConfigured:
+		case SurfaceClosed:
+			return false
+		}
+		if State() != Unconfigured {
+			return false
+		}
+		Configure(serial, w, h)
+		if State() != (Configured{Serial: serial, Width: w, Height: h}) {
+			return false
+		}
+		Commit(buffer) catch {
+		case NotConfigured:
+		case SurfaceClosed:
+			return false
+		}
+		Ack(serial + 1) catch {
+		case StaleSerial:
+		case SurfaceClosed:
+			return false
+		}
+		try Ack(serial)
+		if State() != (Acked{Serial: serial, Width: w, Height: h}) {
+			return false
+		}
+		try Commit(buffer)
+		State() == Presented{Serial: serial, Width: w, Height: h, Buffer: buffer} && Ping(ping) == Pong{Serial: ping}
+	},
+}
+
+// NoFreeBuffer is a pool whose every buffer the compositor holds.
+type NoFreeBuffer {}
+
+// BufferBusy is a commit of a buffer the compositor still holds.
+type BufferBusy { Buffer uint32 }
+
+// UnknownBuffer is a buffer the pool did not make.
+type UnknownBuffer { Buffer uint32 }
+
+// NotCommitted is a release of a buffer the compositor does not hold.
+type NotCommitted { Buffer uint32 }
+
+// ShmPoolProtocol is a window's two wl_shm buffers over one pool: each is
+// free, drawn into, or held by the compositor from its commit to its
+// wl_buffer.release.
+type ShmPoolProtocol {
+	// Acquire is a free buffer to draw the next frame into.
+	Acquire() uint32 fails NoFreeBuffer,
+	// Commit hands buffer to the compositor.
+	Commit(buffer uint32) fails BufferBusy | UnknownBuffer,
+	// Release is wl_buffer.release of buffer.
+	Release(buffer uint32) fails NotCommitted | UnknownBuffer,
+	// Busy is the buffers the compositor holds, in commit order.
+	Busy() []uint32,
+
+	// ShmBufferReleasedOnce: a held buffer is never the next one drawn
+	// into, a release frees it once and a second release is refused, and
+	// a freed buffer is drawn into again before any other.
+	law ShmBufferReleasedOnce() {
+		let a = try Acquire()
+		try Commit(a)
+		let b = try Acquire()
+		if b == a || Busy() != ([]uint32{a}) {
+			return false
+		}
+		try Release(a)
+		Release(a) catch {
+		case NotCommitted:
+		case UnknownBuffer:
+			return false
+		}
+		if Busy().Len() != 0 {
+			return false
+		}
+		try Commit(b)
+		try Acquire() == a && Busy() == []uint32{b}
+	},
+}

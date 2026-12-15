@@ -436,7 +436,8 @@ func (l *lowerer) suffixedTypeNames() map[string]string {
 // (v1.RegisterTypeNames) when it starts a machine actor, whose runner
 // names the variants a graph does not (a boxed value, an actor of a
 // shared pair, a generic flat union's): "" when it starts none or no name
-// is suffixed, and under the reference.
+// is suffixed, and under variantLowering "go". The module writes it before
+// the graphs, whose reference (registry) inits name variants through it.
 func (l *lowerer) typeNamesInit() string {
 	names := l.suffixedTypeNames()
 	if !l.actorStarted || len(names) == 0 || variantLowering == "go" {

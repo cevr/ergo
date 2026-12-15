@@ -22,18 +22,21 @@
 
 int64_t ergo_sys_call6(int64_t n, int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f);
 ErgoStr ergo_host_text(const uint8_t *p, int64_t n);
+int64_t ergo_host_cpath(const uint8_t *p, int64_t n, char out[4096]);
 
 #if defined(__linux__) && defined(__x86_64__)
 enum {
     N_READ = 0, N_CLOSE = 3, N_SOCKET = 41, N_CONNECT = 42, N_SENDMSG = 46, N_RECVMSG = 47,
     N_BIND = 49, N_LISTEN = 50, N_GETSOCKNAME = 51, N_GETPEERNAME = 52,
-    N_SETSOCKOPT = 54, N_ACCEPT4 = 288
+    N_SETSOCKOPT = 54, N_ACCEPT4 = 288, N_FCNTL = 72, N_GETSOCKOPT = 55, N_OPENAT = 257,
+    N_FSTAT = 5, NET_ST_MODE = 24
 };
 #elif defined(__linux__) && defined(__aarch64__)
 enum {
     N_READ = 63, N_CLOSE = 57, N_SOCKET = 198, N_CONNECT = 203, N_SENDMSG = 211, N_RECVMSG = 212,
     N_BIND = 200, N_LISTEN = 201, N_GETSOCKNAME = 204, N_GETPEERNAME = 205,
-    N_SETSOCKOPT = 208, N_ACCEPT4 = 242
+    N_SETSOCKOPT = 208, N_ACCEPT4 = 242, N_FCNTL = 25, N_GETSOCKOPT = 209, N_OPENAT = 56,
+    N_FSTAT = 80, NET_ST_MODE = 16
 };
 #else
 #error "ergo_net: direct system calls are Linux only; this target is not supported yet"
@@ -47,6 +50,12 @@ enum {
     NET_MSG_NOSIGNAL = 0x4000,
     NET_MSG_CMSG_CLOEXEC = 0x40000000,
     NET_SOL_SOCKET = 1,
+    NET_SO_TYPE = 3,
+    NET_F_DUPFD_CLOEXEC = 1030,
+    NET_AT_FDCWD = -100,
+    NET_O_RDONLY_CLOEXEC = 02000000,
+    NET_S_IFMT = 0170000,
+    NET_S_IFREG = 0100000,
     NET_SCM_RIGHTS = 1,
     /* The most descriptors one message carries (Go's MaxControlFDs). */
     NET_FDS_MAX = 64,
@@ -220,6 +229,61 @@ static ErgoNetText name_of(int64_t nr, int64_t fd) {
     }
     out.v = ergo_host_text(sa, n < NET_ADDR_MAX ? (int64_t)n : NET_ADDR_MAX);
     out.err = 0;
+    return out;
+}
+
+/* fcntl(fd, F_DUPFD_CLOEXEC, 0): the duplicate (std net's FD Dup and
+   AdoptFD). */
+ErgoNetFD ergo_net_dup(int64_t fd) {
+    return fd_result(ergo_sys_call6(N_FCNTL, fd, NET_F_DUPFD_CLOEXEC, 0, 0, 0, 0));
+}
+
+/* getsockopt(fd, SOL_SOCKET, SO_TYPE): the socket's type, which with the
+   family of its sockaddr is what the body checks before it turns an FD
+   into a listener or a connection. */
+ErgoNetFD ergo_net_kind(int64_t fd) {
+    int32_t v = 0;
+    uint32_t n = sizeof v;
+    ErgoNetFD out;
+    int64_t r = ergo_sys_call6(N_GETSOCKOPT, fd, NET_SOL_SOCKET, NET_SO_TYPE, (int64_t)(uintptr_t)&v, (int64_t)(uintptr_t)&n, 0);
+    out.fd = r < 0 ? 0 : v;
+    out.err = err_of(r);
+    return out;
+}
+
+/* openat(AT_FDCWD, path, O_RDONLY|O_CLOEXEC), EINTR retried as os.Open,
+   then fstat: the descriptor (-1 when the open failed), the errno of the
+   open or else of the fstat, and 1 when the file is a regular one. */
+typedef struct {
+    int64_t fd, err, regular;
+} ErgoNetOpen;
+
+ErgoNetOpen ergo_net_open_file(const uint8_t *p, int64_t n) {
+    ErgoNetOpen out = {-1, 0, 0};
+    char path[4096];
+    int64_t e = ergo_host_cpath(p, n, path);
+    if (e < 0) {
+        out.err = -e;
+        return out;
+    }
+    int64_t r;
+    do {
+        r = ergo_sys_call6(N_OPENAT, NET_AT_FDCWD, (int64_t)(uintptr_t)path, NET_O_RDONLY_CLOEXEC, 0, 0, 0);
+    } while (r == -NET_EINTR);
+    if (r < 0) {
+        out.err = -r;
+        return out;
+    }
+    out.fd = r;
+    uint64_t st[32];
+    int64_t s = ergo_sys_call6(N_FSTAT, r, (int64_t)(uintptr_t)st, 0, 0, 0, 0);
+    if (s < 0) {
+        out.err = -s;
+        return out;
+    }
+    uint32_t mode;
+    __builtin_memcpy(&mode, (const uint8_t *)st + NET_ST_MODE, sizeof mode);
+    out.regular = (mode & NET_S_IFMT) == NET_S_IFREG ? 1 : 0;
     return out;
 }
 

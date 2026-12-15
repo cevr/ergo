@@ -8,7 +8,8 @@
 //	go run ./scripts/agreejudge -laws -outcomes FILE -known FILE
 //
 // An outcome line is "NAME TIER KIND DETAIL": TIER is go (the oracle, KIND
-// oracle), interp, native or rcnative; KIND is agree, refused, disagree,
+// oracle), interp, native, rcnative or record (non-laws runs only, KIND
+// agree or disagree); KIND is agree, refused, disagree,
 // leak or crash; DETAIL, to the end of the line, is the tier's observation
 // (agree, refused, disagree), the first stderr line (leak) or "exit N"
 // (crash), its newlines written as the two characters \n. nb2agree.sh
@@ -44,6 +45,11 @@
 // native or rcnative tier fails, a disagreement only oracle-wrong.txt
 // excusing. A bound refusal neither list names fails with "FOUND NAME
 // interp: unlisted interpreter bound refusal".
+//
+// A record outcome is a program's recorded observation: agree counts apart,
+// disagree prints "FOUND NAME record: DETAIL" and fails the run. When any
+// record line ran, "record agree A disagree D of N" follows the tier count
+// lines; a run with no record line prints none, so its output is unchanged.
 //
 // A program's result may also carry one "NAME rccost dups=D drops=R ins=I"
 // row: nb2rccost's static counts for the code the program emitted. The judge
@@ -181,7 +187,7 @@ func parseOutcomes(data string, laws bool) (*outcomes, error) {
 		if len(f) == 4 {
 			detail = f[3]
 		}
-		ok := !laws && tier == "go" && kind == "oracle" || has(tiers, tier) && (kind == "agree" || kind == "refused" || has(kinds[tier], kind))
+		ok := !laws && tier == "go" && kind == "oracle" || has(tiers, tier) && (kind == "agree" || kind == "refused" || has(kinds[tier], kind)) || !laws && tier == "record" && (kind == "agree" || kind == "disagree")
 		if !ok || laws && !failing(kind) {
 			return nil, fmt.Errorf("outcomes line %d: no %s outcome %s", i+1, tier, kind)
 		}
@@ -323,9 +329,10 @@ func excusedWrong(rows []row, name, tier string, o outcome) bool {
 }
 
 type counts struct {
-	agree, refused, fail map[string]int
-	leak, crash, rcdis   int
-	wrong, found, stale  int
+	agree, refused, fail   map[string]int
+	leak, crash, rcdis     int
+	recordAgree, recordDis int
+	wrong, found, stale    int
 }
 
 func failLine(laws bool, name, tier string, o, g outcome) string {
@@ -418,6 +425,14 @@ func judge(w io.Writer, v *outcomes, rows []row, bound []string, oracle string) 
 				fmt.Fprintf(w, "  row %s excuses only %s %s %q: %s\n", r.list, strings.Join(r.tiers, ","), r.kind, r.text, r.line)
 			}
 		}
+		if o, ran := v.got[name]["record"]; ran {
+			if o.kind == "agree" {
+				c.recordAgree++
+			} else {
+				c.recordDis++
+				fmt.Fprintf(w, "FOUND %s record: %s\n", name, o.detail)
+			}
+		}
 		wrong, found := false, false
 		for i, r := range byName[name] {
 			ts := excused[i]
@@ -506,6 +521,9 @@ func judge(w io.Writer, v *outcomes, rows []row, bound []string, oracle string) 
 		fmt.Fprintf(w, "agree %d refused %d disagree %d of %d (%s)\n", c.agree["interp"], c.refused["interp"], c.fail["interp"], n, oracle)
 		fmt.Fprintf(w, "native agree %d refused %d disagree %d of %d (%s)\n", c.agree["native"], c.refused["native"], c.fail["native"], n, oracle)
 		fmt.Fprintf(w, "rc native agree %d leak %d crash %d%s refused %d of %d (%s)\n", c.agree["rcnative"], c.leak, c.crash, rcfail, c.refused["rcnative"], n, oracle)
+		if c.recordAgree+c.recordDis > 0 {
+			fmt.Fprintf(w, "record agree %d disagree %d of %d\n", c.recordAgree, c.recordDis, n)
+		}
 		fmt.Fprintf(w, "oracle wrong %d known found %d stale rows %d\n", c.wrong, c.found, c.stale)
 		if len(v.costs) > 0 {
 			dups, drops, ins := 0, 0, 0
@@ -515,7 +533,7 @@ func judge(w io.Writer, v *outcomes, rows []row, bound []string, oracle string) 
 			fmt.Fprintf(w, "rc cost dups %d drops %d ins %d\n", dups, drops, ins)
 		}
 	}
-	return c.fail["interp"] == 0 && c.fail["native"] == 0 && c.leak == 0 && c.crash == 0 && c.rcdis == 0 && c.stale == 0
+	return c.fail["interp"] == 0 && c.fail["native"] == 0 && c.leak == 0 && c.crash == 0 && c.rcdis == 0 && c.recordDis == 0 && c.stale == 0
 }
 
 func run(args []string, stdout, stderr io.Writer) int {

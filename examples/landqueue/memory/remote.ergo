@@ -54,9 +54,12 @@ func Push(r Remote, remote string, old string, new string) fails queue.PushRefus
 		return queue.GitFailed{Reason: "no commit to push"}
 	}
 	let w = r.w.Get()
+	if !hasCommit(w, r.hub, new) {
+		return queue.GitFailed{Reason: "fatal: bad revision " + new}
+	}
 	let mut refs = w.refs
 	refs[MainRef(r, remote)] = new
-	r.w.Set(world{commits: w.commits, refs: refs, lanes: w.lanes})
+	r.w.Set(world{commits: w.commits, refs: refs, lanes: w.lanes, seed: w.seed, copies: w.copies})
 }
 
 // Checked is a check the memory check ran: its candidate and its end.

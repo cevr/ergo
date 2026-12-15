@@ -118,7 +118,7 @@ func list(s Service, serve func(http.Request) http.Response needs http.Streaming
 	let told = match s.fault {
 	case FirstPageOnly:
 		s3.ListObjectsV2Output{..out, IsTruncated: option.Some[bool]{false}, NextContinuationToken: option.None}
-	case _:
+	case ListsStale:
 		let seen = s.seen.Get()
 		let kept = slices.Filter(out.Contents, func(o s3.Object) bool { seen.Get(textOf(o.Key)) != option.None })
 		let mut now = seen
@@ -127,8 +127,79 @@ func list(s Service, serve func(http.Request) http.Response needs http.Streaming
 		}
 		s.seen.Set(now)
 		s3.ListObjectsV2Output{..out, Contents: kept, KeyCount: option.Some[int]{kept.Len()}}
+	case Faithful, IgnoresIfMatch, DropsAckedWrite:
+		out
 	}
 	http.Response{..answer, Body: s3.EncodeListObjectsV2Output(told)}
+}
+
+// putListingKeys puts every key in bucket bk through api, false on any
+// refusal.
+func putListingKeys(api s3.Api, keys []string) bool {
+	for key in keys {
+		let _ = api.PutObject(s3.NewPutObjectRequest("bk", key)) catch {
+		case aws.Failed | aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
+			return false
+		}
+	}
+	true
+}
+
+// listPage lists bucket bk once through api, asking for max keys when
+// max is Some and for the service's own page when it is None.
+func listPage(api s3.Api, max option.Option[int]) (s3.ListObjectsV2Output, bool) {
+	let out = api.ListObjectsV2(s3.ListObjectsV2Request{..s3.NewListObjectsV2Request("bk"), MaxKeys: max}) catch {
+	case aws.Failed | aws.Malformed | http.RequestFailed | s3.NoSuchBucket:
+		return (s3.NewListObjectsV2Output(), false)
+	}
+	(out, true)
+}
+
+// ListingFaultsLagOrTruncateAsSpecified: over a one-key page with
+// n = 2, 3 or 4 drawn keys written, Faithful's first listing is
+// truncated at one key, FirstPageOnly answers that page untruncated
+// with no continuation token, and ListsStale lists no fresh key the
+// first time (asked for all n at once) and every key the second time.
+law ListingFaultsLagOrTruncateAsSpecified(extra uint8) {
+	let n = int(extra%3) + 2
+	let mut keys = []string{}
+	for i in 0..n {
+		keys = keys.Append("k\(i)")
+	}
+	let faithful = s3.New(http.InMemory(Handler(New(Faithful, 1))), aws.Unsigned)
+	if !putListingKeys(faithful, keys) {
+		return false
+	}
+	let (page, ok) = listPage(faithful, option.None)
+	if !ok || page.IsTruncated != (option.Some[bool]{true}) || page.Contents.Len() != 1 {
+		return false
+	}
+	let firstOnly = s3.New(http.InMemory(Handler(New(FirstPageOnly, 1))), aws.Unsigned)
+	if !putListingKeys(firstOnly, keys) {
+		return false
+	}
+	let (only, okOnly) = listPage(firstOnly, option.None)
+	if !okOnly || only.IsTruncated != (option.Some[bool]{false}) || only.NextContinuationToken != option.None || only.Contents.Len() != 1 {
+		return false
+	}
+	let stale = s3.New(http.InMemory(Handler(New(ListsStale, 1))), aws.Unsigned)
+	if !putListingKeys(stale, keys) {
+		return false
+	}
+	let (lagged, okLagged) = listPage(stale, option.Some[int]{n})
+	if !okLagged || lagged.Contents.Len() != 0 {
+		return false
+	}
+	let (caughtUp, okCaughtUp) = listPage(stale, option.Some[int]{n})
+	if !okCaughtUp || caughtUp.Contents.Len() != n {
+		return false
+	}
+	for i, o in caughtUp.Contents {
+		if textOf(o.Key) != keys[i] {
+			return false
+		}
+	}
+	true
 }
 
 func textOf(o option.Option[string]) string {

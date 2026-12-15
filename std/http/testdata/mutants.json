@@ -390,6 +390,54 @@
       "killers": [
         "std/http:law:WireBodyPastTheLimitFails"
       ]
+    },
+{
+      "name": "http-fetch-remote-into-ignores-max-body-bytes",
+      "origin": "ember STD-HTTP-FETCH-REMOTE-INTO-HAS-AN-ERGO-ROW",
+      "file": "std/http/fetchremoteintonative.ergo",
+      "decl": "friOver",
+      "from": "\ttotal+size > limits.MaxBodyBytes",
+      "to": "\ttotal+size > limits.MaxBodyBytes+1000000",
+      "rule": "A streamed body may total MaxBodyBytes bytes and no more: friOver is the one budget check every part goes through before put, so ignoring it streams an oversized body whole instead of failing TooLarge.",
+      "killers": [
+        "std/http:law:FetchRemoteIntoStreamsAndRedirectsAsGo"
+      ]
+    },
+{
+      "name": "http-fetch-remote-skips-loopback-check-on-redirect",
+      "origin": "wf10 STD-HTTP-FETCH-REMOTE-HAS-AN-ERGO-ROW",
+      "file": "std/http/fetchremotenative.ergo",
+      "decl": "fetchRemoteVia",
+      "from": "\t\tif loopback && !fetchLiteralLoopback(url.Hostname(u)) {\n",
+      "to": "\t\tif loopback && followed == 0 && !fetchLiteralLoopback(url.Hostname(u)) {\n",
+      "rule": "A loopback-confined fetch checks the literal-loopback confinement on every hop, the initial URL and every redirect target: a redirect off loopback is Denied, never dialed.",
+      "killers": [
+        "std/http:law:FetchRemotePolicyAndRedirectsAgreeWithGo"
+      ]
+    },
+{
+      "name": "http-fetch-local-into-calls-put-on-redirect-body",
+      "origin": "ember STD-HTTP-FETCH-LOCAL-INTO-HAS-AN-ERGO-ROW",
+      "file": "std/http/fetchlocalintonative.ergo",
+      "decl": "fetchLocalIntoBody",
+      "from": "\t\tlet location = intoLocation(resp)\n\t\tif location == \"\" || hops == -1 {",
+      "to": "\t\tlet location = intoLocation(resp)\n\t\tif location != \"\" && hops != -1 && resp.Body != \"\" {\n\t\t\ttry put(resp.Body)\n\t\t}\n\t\tif location == \"\" || hops == -1 {",
+      "rule": "A redirect hop's body reaches no sink: fetchLocalIntoBody follows the redirect without putting the hop's body, and only the final accepted body is streamed.",
+      "killers": [
+        "std/http:law:FetchLocalIntoStreamsFinalAcceptedBodyAsGo"
+      ]
+    },
+{
+      "name": "http-fetch-local-leaks-credentials-across-origin-redirect",
+      "origin": "wf10 STD-HTTP-FETCH-LOCAL-HAS-AN-ERGO-ROW",
+      "file": "std/http/fetchlocalnative.ergo",
+      "decl": "fetchLocalBody",
+      "from": "\t\t\tif bound[i] == origin {\n",
+      "to": "\t\t\tif bound[i] != \"\" {\n",
+      "rule": "A credential is attached only when its owner's origin is the current hop's origin: attaching every credential on every hop leaks it across an origin redirect.",
+      "killers": [
+        "std/http:law:FetchLocalRedirectsAndCredentialsAgreeWithGo"
+      ]
     }
 ]
 }
