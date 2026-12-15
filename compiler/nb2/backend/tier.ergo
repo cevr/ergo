@@ -224,7 +224,7 @@ func wholeTier(p load.Program, root string, externsText string, snap mut mir.Pro
 		t.Whole = t.Whole.Append(Refusal{..countedRefusal(n), Stage: "whole", Why: "whole program: " + n.Why})
 		return t
 	}
-	let startObj = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	let startObj = runtimeStartObject(linkArch) catch {
 	case objfmt.ObjError as o:
 		t.Whole = t.Whole.Append(Refusal{Func: root, Stage: "whole", Node: "object", Lane: "E1", Why: "start object: " + o.Reason})
 		return t

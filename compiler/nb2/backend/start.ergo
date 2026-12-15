@@ -1,0 +1,40 @@
+import compiler/objfmt
+
+// linkArch is the instruction set the link checks (linkClosure,
+// wholeTier) build for: they link emit.ObjectRC's x86-64 object against
+// nativert's prebuilt linux/amd64 runtime.
+let linkArch = objfmt.ArchX86_64
+
+// runtimeStartObject is arch's ELF start object, which calls main after
+// ergo_rt_init.
+func runtimeStartObject(arch objfmt.Arch) []byte fails objfmt.ObjError {
+	match arch {
+	case objfmt.ArchX86_64:
+		try objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init"))
+	case objfmt.ArchARM64:
+		let o = objfmt.RuntimeStartArm64("main", "ergo_rt_init") catch {
+		case objfmt.UndefinedLabel:
+			return objfmt.ObjError{Op: "start", Reason: "the arm64 start object jumps to a label never placed"}
+		case objfmt.Unencodable as u:
+			return objfmt.ObjError{Op: "start", Reason: "the arm64 start object cannot encode \(u.Op) \(u.Field) \(u.Value)"}
+		}
+		try objfmt.WriteELF64(o)
+	}
+}
+
+// StartObjectIsTheTargets: for every objfmt.Arch the start object the
+// link checks link is objfmt's runtime start for that arch, an ELF object
+// of its machine (62 x86-64, 183 AArch64).
+test StartObjectIsTheTargets {
+	for arch in []objfmt.Arch{objfmt.ArchX86_64, objfmt.ArchARM64} {
+		let got = try runtimeStartObject(arch)
+		let (want, wantMachine) = match arch {
+		case objfmt.ArchX86_64:
+			(try objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")), 62)
+		case objfmt.ArchARM64:
+			(try objfmt.WriteELF64(try objfmt.RuntimeStartArm64("main", "ergo_rt_init")), 183)
+		}
+		assert got.Len() > 20 && int(got[18])|int(got[19])<<8 == wantMachine
+		assert got == want
+	}
+}
