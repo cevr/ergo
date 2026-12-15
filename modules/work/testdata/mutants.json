@@ -2832,13 +2832,8 @@
       "from": "\t\treturn if r.Status == 0 { mountedOf(r.Stdout, path) } else { (\"\", \"\") }\n",
       "to": "\t\treturn if r.Status == 0 && false { mountedOf(r.Stdout, path) } else { (\"\", \"\") }\n",
       "rule": "On a host with no /proc/mounts doctor reads mount(8)'s list (memory's DoctorNamesTheMountOfMount).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:DoctorNamesTheMountOfMount"
       ]
     },
     {
@@ -2848,13 +2843,8 @@
       "from": "\t\tlet at = line[on+4 : paren]\n",
       "to": "\t\tlet at = strings.Fields(line[on+4 : paren])[0]\n",
       "rule": "A mount point with a space is read whole (work's MacMountsNameAPFS).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/work:MacMountsNameAPFS"
       ]
     },
     {
@@ -3281,13 +3271,8 @@
       "from": "func Bases(t Tool) []string fails Unkept { slices.Filter(try registered(t), func(b string) bool { exists(t, b) }) }",
       "to": "func Bases(t Tool) []string fails Unkept { try registered(t) }",
       "rule": "bases never lists a base whose folder is gone (memory's BasesAreTheLiveOnes).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:BasesAreTheLiveOnes"
       ]
     },
     {
@@ -3297,13 +3282,8 @@
       "from": "\t\ttry rewriteBases(t, slices.Filter(all, func(b string) bool { exists(t, b) }))\n",
       "to": "\t\ttry rewriteBases(t, all)\n",
       "rule": "prune-bases leaves the list the live bases (memory's BasesAreTheLiveOnes).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:BasesAreTheLiveOnes"
       ]
     },
     {
@@ -3313,13 +3293,8 @@
       "from": "\tlet left = slices.Filter(try registered(t), func(b string) bool { filepath.Clean(b) != gone })\n",
       "to": "\tlet left = slices.Filter(try registered(t), func(b string) bool { filepath.Clean(b) != gone || true })\n",
       "rule": "forget-base drops the base it names (memory's BasesAreTheLiveOnes).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:BasesAreTheLiveOnes"
       ]
     },
     {
