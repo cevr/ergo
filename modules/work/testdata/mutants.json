@@ -243,13 +243,8 @@
       "from": "\tif !copyAllowed {\n",
       "to": "\tif false {\n",
       "rule": "A plain copy is never picked silently: with no sharing Cloner and no -copy, new is CopyRefused and registers nothing (memory's ToolAgreesWithTheReference, CopyRefusedSaysTheBytes).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ToolAgreesWithTheReference"
       ]
     },
     {
@@ -581,14 +576,8 @@
       "from": "\tlet branch = try t.vcs.Branch(w.Parent)\n",
       "to": "\tlet branch = w.Branch\n",
       "rule": "sync merges the parent's branch: memory's ParityWithLaneRift (the lane merges main), the sync case.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work",
-        "examples:work"
+        "modules/work/memory:law:ParityWithLaneRift"
       ]
     },
     {
@@ -986,13 +975,8 @@
       "from": "\tt.vcs.Refresh(t.base) catch {\n\tcase VcsFailed:\n\t}",
       "to": "\tlet _ = t.vcs.StatDirty(t.base) catch {\n\tcase VcsFailed:\n\t\t0\n\t}",
       "rule": "init refreshes the base's index, so a clone starts with no stale stat: InitRefreshesTheIndex.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:InitRefreshesTheIndex"
       ]
     },
     {
@@ -1674,13 +1658,8 @@
       "from": "\ttry put(t, Workspace{..w, Branch: branch, Latest: tree, Since: now(t)})",
       "to": "\ttry put(t, Workspace{..w, Branch: branch, Latest: tree})",
       "rule": "A ready is a use: a just-readied workspace is not idle (memory's UseKeepsAWorkspace(false)).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:UseKeepsAWorkspace"
       ]
     },
     {
@@ -1690,13 +1669,8 @@
       "from": "\tlet synced = Workspace{..w, Base: theirs, Since: now(t)}",
       "to": "\tlet synced = Workspace{..w, Base: theirs}",
       "rule": "A sync is a use: a just-synced workspace is not idle (memory's UseKeepsAWorkspace(true)).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:UseKeepsAWorkspace"
       ]
     },
     {
@@ -3057,13 +3031,8 @@
       "from": "\tif !tracked {\n\t\tt.vcs.Exclude",
       "to": "\tif !tracked && false {\n\t\tt.vcs.Exclude",
       "rule": "init keeps an untracked work.toml out of the base's status (memory's InitExcludesAnUntrackedConfig).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:InitExcludesAnUntrackedConfig"
       ]
     },
     {
