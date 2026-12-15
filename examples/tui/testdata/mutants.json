@@ -171,6 +171,17 @@
       "killers": [
         "examples/tui/cmd/tui:AScriptedSession"
       ]
+    },
+    {
+      "name": "tui-live-leaks-raw-on-cancel",
+      "origin": "EXAMPLES-TUI-PICKER-OWNED-LIVE-MODE",
+      "file": "examples/tui/cmd/tui/main.ergo",
+      "from": "\t\t\t\tcase picker.Cancelled:\n\t\t\t\t\tguard.Close()\n",
+      "to": "\t\t\t\tcase picker.Cancelled:\n",
+      "rule": "LiveTerminalStepsPerKeyAndRestores: cancelling a live picker closes its raw-mode Guard, leaving no mode set.",
+      "killers": [
+        "examples/tui/cmd/tui:LiveTerminalStepsPerKeyAndRestores"
+      ]
     }
   ]
 }
