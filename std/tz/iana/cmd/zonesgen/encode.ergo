@@ -1,0 +1,318 @@
+// The pure-Ergo encoder of std's IANA time zone copy: the zones.bin bytes
+// of runtime/tzdata/zones.bin and the zones.ergo source of std/tz/iana,
+// as scripts/tzdata/main.go's Encode, ErgoSource and Header write them.
+//
+// EncodeZonesBin sorts the zones by name, refuses a duplicate or bad name,
+// reads every zone with tz.FromTZif, and frames each entry with a big-endian
+// 16-bit name length and a big-endian 32-bit data length. ErgoZonesSource
+// renders the literal of zones.ergo, and ZonesHeader names the first three
+// lines of a zones.bin for a message.
+
+import strings
+import tz
+
+// ZoneEntry is one zone of the source: its name and TZif bytes.
+type ZoneEntry { Name string, Data string }
+
+// ZonesGenError reports a zone the encoder refuses.
+type ZonesGenError { Message string }
+
+// maxZoneData is the largest TZif data length a big-endian 32-bit size holds.
+let maxZoneData = 4294967295
+
+// hexDigits are the lower-case digits of a \xNN escape.
+let hexDigits = "0123456789abcdef"
+
+// ergoSourceHead is the comment and opening of ErgoZonesSource's literal,
+// exactly scripts/tzdata/main.go's ErgoSource head.
+let ergoSourceHead = "// The bytes of std's own copy of the IANA time zone database: exactly the\n// file runtime/tzdata/zones.bin (scripts/tzdata writes this file and that\n// one), as a literal for the native route, which carries no Go binding. Its\n// format is the lines \"ergo-tz 1\", \"iana <release>\" and the source digest,\n// then one entry per zone, a big-endian 16-bit name length, the name, a\n// big-endian 32-bit size and the TZif bytes (runtime/tzdata/tzdata.go,\n// tz 2). std/tz/iana/native.ergo reads it; the corpus program tzianaread\n// holds its release, names and offsets to the Go route's, so a copy that is\n// not the database's bytes disagrees at the head that ships it.\nlet zones = \""
+
+// nameBefore orders zone names as Go's string < does: bytes compared up to
+// the shorter length, then the shorter name first.
+func nameBefore(a string, b string) bool {
+	let n = if a.Len() < b.Len() { a.Len() } else { b.Len() }
+	for i in 0..n {
+		if a[i] != b[i] {
+			return a[i] < b[i]
+		}
+	}
+	a.Len() < b.Len()
+}
+
+// EncodeZonesBin is zones.bin for the zones of release, read from a source
+// with digest. Names are sorted ascending and must be unique, non-empty and
+// at most 65535 bytes; every data must read with tz.FromTZif.
+func EncodeZonesBin(release string, digest string, zones []ZoneEntry) string fails ZonesGenError {
+	let mut sorted = []ZoneEntry{}
+	for z in zones {
+		sorted = sorted.Append(z)
+	}
+	for i in 1..sorted.Len() {
+		let z = sorted[i]
+		let mut j = i
+		for j > 0 && nameBefore(z.Name, sorted[j-1].Name) {
+			sorted[j] = sorted[j-1]
+			j = j - 1
+		}
+		sorted[j] = z
+	}
+	let mut b = strings.NewBuilder()
+	b.WriteString("ergo-tz 1\niana " + release + "\nsource " + digest + "\n")
+	for i in 0..sorted.Len() {
+		let z = sorted[i]
+		if i > 0 && sorted[i-1].Name == z.Name {
+			fail ZonesGenError{Message: "zone " + z.Name + " twice"}
+		}
+		if z.Name.Len() == 0 || z.Name.Len() > 0xffff || z.Data.Len() > maxZoneData {
+			fail ZonesGenError{Message: "zone " + z.Name + ": bad name or size"}
+		}
+		let _ = tz.FromTZif(z.Name, z.Data) catch {
+		case tz.BadData as e:
+			fail ZonesGenError{Message: "zone " + z.Name + " is not TZif: " + e.Reason}
+		}
+		let n = z.Name.Len()
+		b.WriteByte(byte((n >> 8) & 0xff))
+		b.WriteByte(byte(n & 0xff))
+		b.WriteString(z.Name)
+		let size = z.Data.Len()
+		b.WriteByte(byte((size >> 24) & 0xff))
+		b.WriteByte(byte((size >> 16) & 0xff))
+		b.WriteByte(byte((size >> 8) & 0xff))
+		b.WriteByte(byte(size & 0xff))
+		b.WriteString(z.Data)
+	}
+	b.String()
+}
+
+// ErgoZonesSource is zones.ergo's text for data: the header comment and
+// `let zones = "..."`, where printable ASCII other than '"' and '\\' stands
+// for itself and every other byte is \" \\ \n \t \r or \xNN lower-case hex.
+func ErgoZonesSource(data string) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString(ergoSourceHead)
+	for i in 0..data.Len() {
+		let c = data[i]
+		if c == byte('"') {
+			b.WriteString("\\\"")
+		} else if c == byte('\\') {
+			b.WriteString("\\\\")
+		} else if c == byte('\n') {
+			b.WriteString("\\n")
+		} else if c == byte('\t') {
+			b.WriteString("\\t")
+		} else if c == byte('\r') {
+			b.WriteString("\\r")
+		} else if c >= byte(0x20) && c <= byte(0x7e) {
+			b.WriteByte(c)
+		} else {
+			b.WriteString("\\x")
+			b.WriteByte(hexDigits[int(c>>4)])
+			b.WriteByte(hexDigits[int(c&15)])
+		}
+	}
+	b.WriteString("\"\n")
+	b.String()
+}
+
+// ZonesHeader is the first three lines of a zones.bin joined by "; ", or
+// "no header" when data has fewer than three newlines.
+func ZonesHeader(data string) string {
+	let mut lines = []string{}
+	let mut at = 0
+	for _ in 0..3 {
+		let mut end = at
+		for end < data.Len() && data[end] != byte('\n') {
+			end = end + 1
+		}
+		if end >= data.Len() {
+			return "no header"
+		}
+		lines = lines.Append(data.Slice(at, end))
+		at = end + 1
+	}
+	lines[0] + "; " + lines[1] + "; " + lines[2]
+}
+
+// tzifZone is a minimal version 0 TZif zone with one offset of zero and the
+// abbreviation abbrev.
+func tzifZone(abbrev string) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("TZif")
+	b.WriteByte(byte(0))
+	for _ in 0..15 {
+		b.WriteByte(byte(0))
+	}
+	for _ in 0..16 {
+		b.WriteByte(byte(0))
+	}
+	b.WriteByte(byte(0))
+	b.WriteByte(byte(0))
+	b.WriteByte(byte(0))
+	b.WriteByte(byte(1))
+	let chars = abbrev.Len() + 1
+	b.WriteByte(byte(0))
+	b.WriteByte(byte(0))
+	b.WriteByte(byte(0))
+	b.WriteByte(byte(chars))
+	for _ in 0..6 {
+		b.WriteByte(byte(0))
+	}
+	b.WriteString(abbrev)
+	b.WriteByte(byte(0))
+	b.String()
+}
+
+// hexValue is the value of a lower-case hex digit c, or -1 for any other.
+func hexValue(c byte) int {
+	if c >= byte('0') && c <= byte('9') {
+		return int(c - byte('0'))
+	}
+	if c >= byte('a') && c <= byte('f') {
+		return int(c-byte('a')) + 10
+	}
+	-1
+}
+
+// unescapeZones is the exact inverse of ErgoZonesSource's literal: source
+// must have its header and closing quote, and every escape must be the
+// canonical one for its byte.
+func unescapeZones(source string) string fails ZonesGenError {
+	if !strings.HasPrefix(source, ergoSourceHead) || source.Len() < ergoSourceHead.Len()+2 || source.Slice(source.Len()-2, source.Len()) != "\"\n" {
+		fail ZonesGenError{Message: "zones.ergo has no literal"}
+	}
+	let body = source.Slice(ergoSourceHead.Len(), source.Len()-2)
+	let mut out = strings.NewBuilder()
+	let mut i = 0
+	for i < body.Len() {
+		let c = body[i]
+		if c != byte('\\') {
+			if c < byte(0x20) || c > byte(0x7e) || c == byte('"') {
+				fail ZonesGenError{Message: "zones.ergo has a raw byte"}
+			}
+			out.WriteByte(c)
+			i = i + 1
+		} else {
+			i = i + 1
+			if i >= body.Len() {
+				fail ZonesGenError{Message: "zones.ergo has a cut escape"}
+			}
+			let e = body[i]
+			if e == byte('"') {
+				out.WriteByte(byte('"'))
+				i = i + 1
+			} else if e == byte('\\') {
+				out.WriteByte(byte('\\'))
+				i = i + 1
+			} else if e == byte('n') {
+				out.WriteByte(byte('\n'))
+				i = i + 1
+			} else if e == byte('t') {
+				out.WriteByte(byte('\t'))
+				i = i + 1
+			} else if e == byte('r') {
+				out.WriteByte(byte('\r'))
+				i = i + 1
+			} else if e == byte('x') {
+				if i+2 >= body.Len() {
+					fail ZonesGenError{Message: "zones.ergo has a cut hex escape"}
+				}
+				let hi = hexValue(body[i+1])
+				let lo = hexValue(body[i+2])
+				if hi < 0 || lo < 0 {
+					fail ZonesGenError{Message: "zones.ergo has a bad hex escape"}
+				}
+				let v = byte(hi*16 + lo)
+				if v >= byte(0x20) && v <= byte(0x7e) {
+					fail ZonesGenError{Message: "zones.ergo has a needless hex escape"}
+				}
+				out.WriteByte(v)
+				i = i + 3
+			} else {
+				fail ZonesGenError{Message: "zones.ergo has an unknown escape"}
+			}
+		}
+	}
+	out.String()
+}
+
+// decodedZones reads a zones.bin back: its three header lines and its
+// framed entries must be exactly release, digest and zones.
+func decodedZones(bin string, release string, digest string, want []ZoneEntry) bool {
+	let head = "ergo-tz 1\niana " + release + "\nsource " + digest + "\n"
+	if !strings.HasPrefix(bin, head) {
+		return false
+	}
+	let mut at = head.Len()
+	for z in want {
+		if at+2 > bin.Len() {
+			return false
+		}
+		let n = int(bin[at])<<8 | int(bin[at+1])
+		at = at + 2
+		if n != z.Name.Len() || at+n > bin.Len() || bin.Slice(at, at+n) != z.Name {
+			return false
+		}
+		at = at + n
+		if at+4 > bin.Len() {
+			return false
+		}
+		let size = int(bin[at])<<24 | int(bin[at+1])<<16 | int(bin[at+2])<<8 | int(bin[at+3])
+		at = at + 4
+		if size != z.Data.Len() || at+size > bin.Len() || bin.Slice(at, at+size) != z.Data {
+			return false
+		}
+		at = at + size
+	}
+	at == bin.Len()
+}
+
+// ZonesGenEncodeLaw: encoding drawn valid zones frames them sorted with the
+// big-endian widths, refuses a duplicate zone, names the header, and
+// ErgoZonesSource round-trips its bytes with canonical escapes.
+law ZonesGenEncodeLaw(seed uint64) {
+	let tags = []string{"a", "b", "c", "d", "e"}
+	let tag = tags[int(seed%uint64(5))]
+	let release = "2026" + tag
+	let digest = "sha256:" + tag
+	let base = tzifZone("UTC")
+	let extra = tzifZone("CEST")
+	let names = []string{"Africa/" + tag, "America/" + tag, "Asia/" + tag, "Etc/" + tag, "Europe/" + tag, "Pacific/" + tag}
+	let special = base + "eq\"bs\\nl\n\tcr\r\x00\x01\x1f\x7f\x80\xffz"
+	let big = extra + strings.Repeat("x", 65536+int(seed%uint64(17)))
+	let sortedZones = []ZoneEntry{
+		ZoneEntry{Name: names[0], Data: base},
+		ZoneEntry{Name: names[1], Data: special},
+		ZoneEntry{Name: names[2], Data: big},
+		ZoneEntry{Name: names[3], Data: base},
+		ZoneEntry{Name: names[4], Data: extra},
+		ZoneEntry{Name: names[5], Data: base},
+	}
+	let mut input = []ZoneEntry{}
+	let start = int(seed % uint64(6))
+	for k in 0..sortedZones.Len() {
+		let i = (start + k) % sortedZones.Len()
+		input = input.Append(sortedZones[i])
+	}
+	let bin = try EncodeZonesBin(release, digest, input)
+	if !decodedZones(bin, release, digest, sortedZones) {
+		return false
+	}
+	if ZonesHeader(bin) != "ergo-tz 1; iana "+release+"; source "+digest {
+		return false
+	}
+	if ZonesHeader("ergo-tz 1\niana x\nsource y") != "no header" {
+		return false
+	}
+	let source = ErgoZonesSource(bin)
+	let back = try unescapeZones(source)
+	if back != bin {
+		return false
+	}
+	let mut rejected = false
+	let _ = EncodeZonesBin(release, digest, []ZoneEntry{sortedZones[0], sortedZones[0]}) catch {
+	case ZonesGenError:
+		rejected = true
+		""
+	}
+	rejected
+}
