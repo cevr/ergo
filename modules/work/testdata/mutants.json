@@ -694,13 +694,8 @@
       "from": "\t\t\t} else {\n\t\t\t\tclashes = clashes.Append(r.Key)\n\t\t\t\tout = out.Append(Row{Key: r.Key, Raw: Marked(r.Raw, other)})",
       "to": "\t\t\t} else {\n\t\t\t\tout = out.Append(Row{Key: r.Key, Raw: r.Raw})",
       "rule": "A row both sides changed apart conflicts; ours is not taken silently: classes' RowsByUnitsAreTheReference.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:RowsByUnitsAreTheReference"
       ]
     },
     {
@@ -710,13 +705,8 @@
       "from": "\t\t\t\t\tout = rowInserted(out, after, Row{Key: r.Key, Raw: v.Value})",
       "to": "\t\t\t\t\tout = out.Append(Row{Key: r.Key, Raw: v.Value})[0:len(out)]",
       "rule": "A row only theirs added is in the merge: classes' RowsAreTheReference.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:RowsAreTheReference"
       ]
     },
     {
@@ -726,13 +716,8 @@
       "from": "\t\t\treturn (option.GetOr(ours, \"\"), true)\n",
       "to": "\t\t\treturn (option.GetOr(theirs, \"\"), true)\n",
       "rule": "A number both sides measured apart is the lander's (ours): classes' MeasuredIsTheReference.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:MeasuredIsTheReference"
       ]
     },
     {
@@ -742,13 +727,8 @@
       "from": "\t\t\treturn (option.GetOr(ours, \"\"), true)\n",
       "to": "\t\t\treturn (option.GetOr(ours, \"\"), false)\n",
       "rule": "A file with a number both sides measured apart is marked to be measured again: classes' MeasuredIsTheReference.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:MeasuredIsTheReference"
       ]
     },
     {
