@@ -72,13 +72,8 @@
       "from": "urls.Status != 0 || exec.Split(urls.Stdout) != []string{Guard}",
       "to": "urls.Status != 0 || !slices.Contains(exec.Split(urls.Stdout), Guard)",
       "rule": "LocalsRemotesAndGuards rejects a remote that has both Work's push guard and a live push URL.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:LocalsRemotesAndGuards"
       ]
     },
     {
@@ -1301,13 +1296,8 @@
       "from": "let force = if p.Force { \"+\" } else { \"\" }",
       "to": "let force = \"+\"",
       "rule": "git's push of a branch is fast-forward only: git's NonFastForwardIsRefused (TestAmbient).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:NonFastForwardIsRefused"
       ]
     },
     {
@@ -1317,13 +1307,8 @@
       "from": "[]string{\"branch\", \"--contains\", commit,",
       "to": "[]string{\"branch\", \"--no-contains\", commit,",
       "rule": "A commit is held by the branches that contain it: git's OwnBranchHoldsItsHeadInARepository (TestAmbient).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:OwnBranchHoldsItsHeadInARepository"
       ]
     },
     {
@@ -1333,13 +1318,8 @@
       "from": "[]string{\"update-ref\", ref, value, old}",
       "to": "[]string{\"update-ref\", ref, value}",
       "rule": "A ref is set only from the value its writer read: git's StaleSetIsMoved (TestAmbient).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:StaleSetIsMoved"
       ]
     },
     {
@@ -2980,13 +2960,8 @@
       "from": "\t\tif slices.Contains(exec.Split(urls), Guard) {\n",
       "to": "\t\tif urls != \"\" {\n",
       "rule": "Guarded names only work's own guard, so Unguard keeps the owner's push URL (git's LocalsRemotesAndGuards).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:LocalsRemotesAndGuards"
       ]
     },
     {
