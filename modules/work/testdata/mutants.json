@@ -474,13 +474,8 @@
       "from": "let add = []string{\"add\", \"--all\", \"--\", \".\"}",
       "to": "let add = []string{\"add\", \"--update\", \"--\", \".\"}",
       "rule": "git's snapshot holds the untracked files: the ready case's snapshot tree holds note.txt.",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/git:SnapshotLeavesTheIndex"
       ]
     },
     {
@@ -1448,13 +1443,8 @@
       "from": "let env = []string{\"GIT_INDEX_FILE\", filepath.Join([]string{dir, SnapshotIndex})}",
       "to": "let env = []string{\"WORK_UNUSED\", filepath.Join([]string{dir, SnapshotIndex})}",
       "rule": "git's snapshot builds its tree in an index of its own, so the user's index stays as it was: git's SnapshotLeavesTheIndex (TestAmbient).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:SnapshotLeavesTheIndex"
       ]
     },
     {
@@ -2213,13 +2203,8 @@
       "from": "\t\tat = start + size + 1\n",
       "to": "\t\tat = start + size\n",
       "rule": "Read takes each blob of cat-file --batch by its size and the newline after it (git's SnapshotLeavesTheIndex reads four files).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:SnapshotLeavesTheIndex"
       ]
     },
     {
@@ -2700,13 +2685,8 @@
       "from": "\tif started.Status != 0 && head.Status == 0 {\n",
       "to": "\tif started.Status != 0 && head.Status == 0 && false {\n",
       "rule": "Snapshot reads HEAD afresh into an index of its own that read-tree -m cannot read (git's SnapshotReadsABadIndexAfresh).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/git:SnapshotReadsABadIndexAfresh"
       ]
     },
     {
