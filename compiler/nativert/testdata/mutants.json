@@ -521,9 +521,8 @@
       "regenerate": {
         "dir": ".",
         "argv": [
-          "go",
-          "run",
-          "./scripts/nativert-prebuilt"
+          "sh",
+          "compiler/nativert/prebuilt.sh"
         ]
       }
     },
@@ -541,9 +540,8 @@
       "regenerate": {
         "dir": ".",
         "argv": [
-          "go",
-          "run",
-          "./scripts/nativert-prebuilt"
+          "sh",
+          "compiler/nativert/prebuilt.sh"
         ]
       }
     },
@@ -561,9 +559,8 @@
       "regenerate": {
         "dir": ".",
         "argv": [
-          "go",
-          "run",
-          "./scripts/nativert-prebuilt"
+          "sh",
+          "compiler/nativert/prebuilt.sh"
         ]
       }
     },
@@ -614,9 +611,8 @@
       "regenerate": {
         "dir": ".",
         "argv": [
-          "go",
-          "run",
-          "./scripts/nativert-prebuilt"
+          "sh",
+          "compiler/nativert/prebuilt.sh"
         ]
       }
     },
