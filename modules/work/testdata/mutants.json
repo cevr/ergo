@@ -293,13 +293,8 @@
       "from": "\tcase CopyRefused as e:\n\t\ttry unreserve(t, m)\n\t\treturn e\n",
       "to": "\tcase CopyRefused as e:\n\t\treturn e\n",
       "rule": "A new that does not clone leaves no registered workspace with no tree: memory's ToolAgreesWithTheReference, CopyRefusedSaysTheBytes.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:ToolAgreesWithTheReference"
       ]
     },
     {
@@ -466,13 +461,8 @@
       "from": "Workspace{Name: m.Name, Id: m.Id, Path: m.Path, Parent: m.Parent, Branch: m.Branch, Cloner: m.Cloner,",
       "to": "Workspace{Name: m.Name, Id: m.Id, Path: m.Path, Parent: t.base, Branch: m.Branch, Cloner: m.Cloner,",
       "rule": "new -on records the workspace it clones as the parent, not the base (the plan's mutant): memory's StackRecordsItsParent (and ToolAgreesWithTheReference's OnOp, when a seed reaches one).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:StackRecordsItsParent"
       ]
     },
     {
@@ -897,13 +887,8 @@
       "from": "\tlet hooks = runHook(t, m.Config, \"postcreate\", m.Path, ",
       "to": "\tlet hooks = runHook(t, m.Config, \"postcreate\", m.Parent, ",
       "rule": "postcreate runs in the new workspace: HooksRunInOrder.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:HooksRunInOrder"
       ]
     },
     {
@@ -924,13 +909,8 @@
       "from": "m.Parent, m.Path, m.Id, m.ParentId))\n\tCreated{",
       "to": "m.Parent, m.Path, m.Id, m.ParentId))\n\tmatch hooks {\n\tcase HookFailed:\n\t\ttry drop(t, m.Name)\n\tcase HooksRan, Untrusted:\n\t}\n\tCreated{",
       "rule": "A failed postcreate leaves the workspace active and registered: FailedPostcreateLeavesActive.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:FailedPostcreateLeavesActive"
       ]
     },
     {
@@ -2705,13 +2685,8 @@
       "from": "slices.Concat(m.Config.LeaveOut, []string{RiftMarker})",
       "to": "slices.Concat(m.Config.LeaveOut, []string{})",
       "rule": "A workspace never carries its parent's Rift marker .rift (memory's CloneLeavesTheRiftMarker).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:CloneLeavesTheRiftMarker"
       ]
     },
     {
