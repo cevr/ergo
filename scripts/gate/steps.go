@@ -222,6 +222,28 @@ func buildCLI(root string) *Step {
 	return &Step{Name: buildCLIStep, Needs: []string{"go test build"}, Argv: stagedBuild(root, "bin/ergo", "./cmd/ergo"), Env: []string{ergobuild.Cgo}, Writes: gateOutputs, Class: classFast}
 }
 
+// buildSelfStep builds the self-hosted CLI into bin/ergo-self through
+// scripts/build-ergo.sh, which builds both bin/ergo and bin/ergo-self and
+// leaves each file's mtime alone when its bytes are unchanged.
+const buildSelfStep = "build bin/ergo-self"
+
+// buildErgoScript runs scripts/build-ergo.sh. It is appended to
+// reviewedScripts at package init, so the gate's script registry stays the
+// one place a step's shell text is reviewed.
+var buildErgoScript = &reviewedScript{
+	name: "build ergo binaries",
+	text: "sh scripts/build-ergo.sh",
+}
+
+func init() { reviewedScripts = append(reviewedScripts, buildErgoScript) }
+
+// buildSelf is the step buildSelfStep. It needs buildCLIStep so the two
+// builders of bin/ergo never write it at once; build-ergo.sh stages each
+// binary beside its destination and replaces it only when the bytes differ.
+func buildSelf() *Step {
+	return &Step{Name: buildSelfStep, Needs: []string{buildCLIStep}, Argv: buildErgoScript.command(), Env: []string{ergobuild.Cgo}, Writes: gateOutputs, Class: classFast}
+}
+
 // cliTestPackages are the test packages whose tests run the ergo CLI. A
 // test process built cmd/ergo for itself, so a package in n shards built it
 // n times per run, each build racing the others after an edit of the
@@ -467,6 +489,10 @@ func declareSteps(root string, packages []string) ([]*Step, error) {
 	}
 	add(examplesRun)
 	add(examplesFullTierStep(examplesRun))
+	// scripts/build-ergo.sh also builds bin/ergo-self with the fresh bin/ergo.
+	// Declared after examples (default), whose order test pins it right after
+	// build bin/ergo.
+	add(buildSelf())
 	downstream, err := downstreamStep(root)
 	if err != nil {
 		return nil, err
