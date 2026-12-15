@@ -7,7 +7,7 @@
       "file": "std/ui/font/atlas.ergo",
       "decl": "Measure",
       "from": "\t\tlet gid = try GlyphIndex(f, r)\n\t\tif hasPrev {\n\t\t\tpen = pen + Kerning(f, prevGid, gid, size)\n\t\t}",
-      "to": "\t\tlet gid = try GlyphIndex(f, r)",
+      "to": "\t\tlet gid = try GlyphIndex(f, r)\n\t\tif hasPrev {\n\t\t\tpen = pen + float32(0)*Kerning(f, prevGid, gid, size)\n\t\t}",
       "rule": "Measure must accumulate GPOS PairPos kerning just as DrawRun does so measured width equals drawn advance.",
       "killers": [
         "std/ui/font:law:MeasureEqualsDrawnAdvance"
