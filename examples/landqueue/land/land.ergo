@@ -124,6 +124,10 @@ func underLock(c Config, s queue.Snapshot) Landing needs queue.Git | queue.Lanes
 	if checked.Failed.Len() > 0 {
 		return end(b, candidate, queue.ClaimedFailed, "check: "+strings.Join(checked.Failed, "; "), "")
 	}
+	queue.Git.FetchCommit(c.Hub, ws.Dir, candidate) catch {
+	case queue.GitFailed as f:
+		return end(b, candidate, queue.ClaimedFailed, "fetch: "+f.Reason, "")
+	}
 	queue.Remote.Push(c.Remote, main, candidate) catch {
 	case queue.PushRefused as p:
 		return end(b, candidate, queue.ClaimedFailed, "push refused: "+p.Remote+"'s main is "+p.Got+", not "+p.Want, "")
