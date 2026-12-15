@@ -293,10 +293,8 @@ law DeadlineAndVirtualTimelineCellsAgree(start int32, step1 int32, step2 int32) 
 	let stoppedFired = (deadlineExtern(&m, "ergo_deadline_take_fired", []V{dl}) catch { case Defect: return false }).N
 	let stoppedFiredr = (deadlineExternRC(&h, "ergo_deadline_take_fired", []rv{dlr}) catch { case Defect: return false }).n
 	dropCell(&h, dlr.cell, "law:drop-deadline")
-	dropCell(&h, alr.cell, "law:drop-alarms1")
-	dropCell(&h, alr.cell, "law:drop-alarms2")
-	dropCell(&h, tlr.cell, "law:drop-timeline1")
-	dropCell(&h, tlr.cell, "law:drop-timeline2")
+	dropCell(&h, alr.cell, "law:drop-alarms")
+	dropCell(&h, tlr.cell, "law:drop-timeline")
 	dropCell(&h, qr.cell, "law:drop-queue")
 	let expected0 = if p2 == 0 { 1 } else { 0 }
 	armed0 == 0 && armed0r == 0 && armed1 == 1 && armed1r == 1 && fire0 == expected0 && fire0r == expected0 && fire1 == 1 && fire1r == 1 && after == 0 && afterr == 0 && stopped == 0 && stoppedr == 0 && stoppedFired == 0 && stoppedFiredr == 0 && h.live == 0 && h.errors.Len() == 0

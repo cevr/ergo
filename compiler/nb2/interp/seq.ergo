@@ -595,6 +595,10 @@ func dropCell(h mut rcHeap, id int, ctx string) {
 		for i, e in c.elems {
 			dropVal(h, c.capTys[i], e, ctx)
 		}
+	} else if c.kind == rcKindAlarms || c.kind == rcKindDeadline {
+		for e in c.elems {
+			dropCell(h, e.cell, ctx)
+		}
 	}
 }
 
