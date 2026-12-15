@@ -95,6 +95,23 @@
       }
     },
     {
+      "name": "exec-pipe-close-leaves-fd-visible",
+      "origin": "wf10 STD-EXEC-PIPE-HAS-ERGO-ROWS r1",
+      "file": "std/exec/pipenative.ergo",
+      "decl": "Fd",
+      "from": "\tif s.Closed {\n\t\treturn -1\n\t}",
+      "to": "\tif s.Closed {\n\t\treturn s.Fd\n\t}",
+      "rule": "Fd answers -1 once a pipeBody is closed, as Go's Pipe.Fd does, instead of leaving the descriptor number visible.",
+      "killers": [
+        "std/exec:law:PipeViaAgreesWithGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:PipeViaAgreesWithGo"
+        ]
+      }
+    },
+    {
       "name": "exec-mem-ptyproc-accepts-nonempty-stdin",
       "origin": "wf10 STD-EXEC-MEM-PTY-PROCS-HAVE-ERGO-ROWS",
       "file": "std/exec/memptyprocnative.ergo",
