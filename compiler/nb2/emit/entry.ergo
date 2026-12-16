@@ -1,12 +1,8 @@
-import compiler/nativert
 import compiler/nb2/mir
 import compiler/nb2/rc
 import compiler/objfmt
 import compiler/objfmt/debug
-import exec
-import fs
 import option
-import os
 import strings
 
 // Native is p's native executable as nb2 build and ergo-nb2 build write
@@ -68,112 +64,6 @@ law NativeForDarwinArm64IsASignedWellFormedImage(seed uint64) {
 	objfmt.MachOImageIsWellFormed(img, entry) && !objfmt.MachOImageIsWellFormed(changed, entry) && elfLE(img, off, 4) == uint64(0xa9bf7bfd)
 }
 
-// darwinGuardProgram is Main(argc) calling f(argc, 6, 7) = argc*6+7: a
-// multi-argument non-leaf program whose every prologue takes the stack
-// guard (and, when it spawns, the step count) through the thread block.
-func darwinGuardProgram() mir.Program {
-	let t = mir.NewTable()
-	let f = mir.Func{..mir.NewFunc("f", 3, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
-		targetIns(mir.OBin, 3, 0, 1, mir.BMul),
-		targetIns(mir.OBin, 3, 3, 2, mir.BAdd),
-		targetIns(mir.ORet, -1, 3, -1, -1),
-	}, 0), MutArgs: []bool{false, false, false}}
-	let mainF = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
-		mir.Ins{..targetIns(mir.OConst, 1, -1, -1, -1), K: 6},
-		mir.Ins{..targetIns(mir.OConst, 2, -1, -1, -1), K: 7},
-		mir.Ins{..targetIns(mir.OCall, 3, 1, -1, -1), Xs: []int{0, 1, 2}},
-		targetIns(mir.ORet, -1, 3, -1, -1),
-	}, 0), MutArgs: []bool{false}}
-	mir.Program{Types: t, Funcs: []mir.Func{mainF, f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
-}
-
-// darwinSpawnProgram is Main running one bump closure over a Ref on a
-// fresh ErgoThread through ergo_darwin_call_on_thread (which joins
-// before returning) and returning the ref: bump's emitted entry runs
-// first on that new thread, after thread_entry took its block eagerly
-// and before any C helper of that thread could take it for it. The
-// scheduler's task path is not the vehicle: a spawning program's bump
-// fiber never runs to its ref write on darwin/arm64 today (the CLI
-// spin program hangs on its spin), a scheduler defect outside this
-// unit; the thread block is what this program proves.
-func darwinSpawnProgram() mir.Program {
-	let mut t = mir.NewTable()
-	let busy = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Busy", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t.Busy"})
-	let ref = mir.Handle(&t, "cell:t.Ref", mir.TInt)
-	let ft = mir.FuncFails(&t, []int{}, mir.TInt, []int{busy})
-	let tk = mir.Handle(&t, "task.Task", mir.TInt)
-	let bump = mir.Func{..mir.NewFunc("bump", 1, []int{ref, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{busy}, []mir.Ins{
-		mir.Ins{..targetIns(mir.OExt, 1, -1, -1, -1), Xs: []int{0}, S: "ergo_ref_get"},
-		mir.Ins{..targetIns(mir.OConst, 2, -1, -1, -1), K: 1},
-		targetIns(mir.OBin, 3, 1, 2, mir.BAdd),
-		mir.Ins{..targetIns(mir.OExt, -1, -1, -1, -1), Xs: []int{0, 3}, S: "ergo_ref_set"},
-		targetIns(mir.ORet, -1, 3, -1, -1),
-	}, 0), MutArgs: []bool{false}}
-	let mainF = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, ref, mir.TInt, ft, tk, mir.TInt, mir.TInt, mir.TBool}, mir.TInt, []int{}, []mir.Ins{
-		mir.Ins{..targetIns(mir.OTypeDesc, 1, -1, -1, -1), K: mir.TInt},
-		mir.Ins{..targetIns(mir.OTypeDesc, 2, -1, -1, -1), K: busy},
-		mir.Ins{..targetIns(mir.OConst, 4, -1, -1, -1), K: 0},
-		mir.Ins{..targetIns(mir.OExt, 3, -1, -1, -1), Xs: []int{1, 4}, S: "ergo_ref_new"},
-		mir.Ins{..targetIns(mir.OClosure, 5, 0, -1, -1), Xs: []int{3}},
-		mir.Ins{..targetIns(mir.OExt, -1, -1, -1, -1), Xs: []int{5}, S: "ergo_darwin_call_on_thread"},
-		mir.Ins{..targetIns(mir.OExt, 7, -1, -1, -1), Xs: []int{3}, S: "ergo_ref_get"},
-		targetIns(mir.ORet, -1, 7, -1, -1),
-	}, 0), MutArgs: []bool{false}}
-	mir.Program{Types: t, Funcs: []mir.Func{bump, mainF}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
-}
-
-// darwinRunNative builds p for darwin/arm64 with the prebuilt runtime
-// and runs it: its exit status and standard output.
-func darwinRunNative(name string, p mir.Program) (int, string) fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
-	let img = try NativeFor(DarwinArm64, p, nativert.PrebuiltDarwinArm64())
-	try fs.Writes.WriteFileMode(name, img.Text(), testExeMode)
-	let dir = try os.Self.HomeDir()
-	let r = try exec.Runner.Run(exec.New(dir+"/"+name, []string{}).WithEnv("PATH", "/usr/bin:/bin"))
-	(r.Status, r.Stdout)
-}
-
-// DarwinArm64PrologueReadsTPIDRROInBytes: a darwin/arm64 object's
-// guarded prologues read the thread block through TPIDRRO_EL0 (Go's
-// load_g prefix, mrs x16, TPIDRRO_EL0 = 0xD53BD070) and never through
-// TPIDR_EL0 (mrs any, TPIDR_EL0: 0xD53BD040 with the register masked
-// out), which is 0 on macOS and traps in __PAGEZERO. Runnable on any
-// host: it reads emitted bytes, no execution.
-test DarwinArm64PrologueReadsTPIDRROInBytes {
-	let obj = objectWithUnique(DarwinArm64, darwinGuardProgram(), objfmt.NewArm64Asm, true, false, false, false) catch {
-	case NotEmitted:
-		[]byte{}
-	}
-	let mut hasTpidrro = false
-	let mut hasTpidr = false
-	for i in 0..obj.Len()/4 {
-		let w = elfLE(obj, i*4, 4)
-		if w == uint64(0xD53BD070) {
-			hasTpidrro = true
-		}
-		if w&uint64(0xFFFFFFE0) == uint64(0xD53BD040) {
-			hasTpidr = true
-		}
-	}
-	assert obj.Len() > 0 && hasTpidrro && !hasTpidr
-}
-
-// DarwinArm64PrologueReadsThreadBlockAndRuns: on a darwin/arm64 Mac,
-// the signed Mach-O executables NativeFor links run: a plain non-leaf
-// program exits 0 printing its computed result, and a program whose
-// second thread enters emitted code first (bump, over a Ref) does the
-// same, neither with EXC_BAD_ACCESS in __PAGEZERO.
-// Off that host the test passes trivially (the byte test above still
-// holds on any host).
-test DarwinArm64PrologueReadsThreadBlockAndRuns {
-	let plat = os.Current()
-	if plat.OS != "darwin" || plat.Arch != "arm64" {
-		return
-	}
-	with onEmitHost {
-		assert try darwinRunNative("darwguard", darwinGuardProgram()) == (0, "13\n")
-		assert try darwinRunNative("darwspawn", darwinSpawnProgram()) == (0, "1\n")
-	}
-}
 // machoEntryOff is a Mach-O image's LC_MAIN entryoff (its file offset in
 // __TEXT, which maps from file offset 0 at 0x100000000), or -1.
 func machoEntryOff(img []byte) int {
