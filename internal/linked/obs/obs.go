@@ -103362,7 +103362,7 @@ func compiler_sobs_snative__buildDirect(env *ergo__Env, path string, abs string,
 	}
 	/*line obs/native/native.ergo:174:4*/ if v_3 {
 		/*line obs/native/native.ergo:175:6*/ var res_4 ergoFlat[struct{}, compiler_sobs__Refused]
-		/*line obs/native/native.ergo:175:6*/ if compiler_sobs_snative__darwinTableIsFreshFlat(true, path, &res_4) {
+		/*line obs/native/native.ergo:175:6*/ if compiler_sobs_snative__darwinTableIsFreshFlat(false, path, &res_4) {
 			/*line obs/native/native.ergo:175:6*/ return struct {
 				F0 string
 				F1 []uint8
