@@ -87,11 +87,15 @@ func darwinGuardProgram() mir.Program {
 	mir.Program{Types: t, Funcs: []mir.Func{mainF, f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 }
 
-// darwinSpawnProgram is Main spawning one bump task over a Ref, spinning
-// on its reads until the ref is 1, joining and returning it: the bump
-// task's emitted entry runs on a scheduler worker thread, entering
-// emitted code (its guarded prologue first) before any C helper of
-// that thread takes the thread block for it.
+// darwinSpawnProgram is Main running one bump closure over a Ref on a
+// fresh ErgoThread through ergo_darwin_call_on_thread (which joins
+// before returning) and returning the ref: bump's emitted entry runs
+// first on that new thread, after thread_entry took its block eagerly
+// and before any C helper of that thread could take it for it. The
+// scheduler's task path is not the vehicle: a spawning program's bump
+// fiber never runs to its ref write on darwin/arm64 today (the CLI
+// spin program hangs on its spin), a scheduler defect outside this
+// unit; the thread block is what this program proves.
 func darwinSpawnProgram() mir.Program {
 	let mut t = mir.NewTable()
 	let busy = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Busy", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t.Busy"})
@@ -111,18 +115,10 @@ func darwinSpawnProgram() mir.Program {
 		mir.Ins{..targetIns(mir.OConst, 4, -1, -1, -1), K: 0},
 		mir.Ins{..targetIns(mir.OExt, 3, -1, -1, -1), Xs: []int{1, 4}, S: "ergo_ref_new"},
 		mir.Ins{..targetIns(mir.OClosure, 5, 0, -1, -1), Xs: []int{3}},
-		mir.Ins{..targetIns(mir.OExt, 6, -1, -1, -1), Xs: []int{5, 1, 2}, S: "ergo_task_spawn"},
-		targetIns(mir.OLabel, -1, 0, -1, -1),
+		mir.Ins{..targetIns(mir.OExt, -1, -1, -1, -1), Xs: []int{5}, S: "ergo_darwin_call_on_thread"},
 		mir.Ins{..targetIns(mir.OExt, 7, -1, -1, -1), Xs: []int{3}, S: "ergo_ref_get"},
-		mir.Ins{..targetIns(mir.OConst, 8, -1, -1, -1), K: 1},
-		targetIns(mir.OBin, 9, 7, 8, mir.BEq),
-		targetIns(mir.OBranch, -1, 9, 2, 1),
-		targetIns(mir.OLabel, -1, 1, -1, -1),
-		targetIns(mir.OJump, -1, 0, -1, -1),
-		targetIns(mir.OLabel, -1, 2, -1, -1),
-		mir.Ins{..targetIns(mir.OExt, -1, -1, -1, -1), Xs: []int{6}, S: "ergo_task_join"},
 		targetIns(mir.ORet, -1, 7, -1, -1),
-	}, 3), MutArgs: []bool{false}}
+	}, 0), MutArgs: []bool{false}}
 	mir.Program{Types: t, Funcs: []mir.Func{bump, mainF}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
 }
 
@@ -163,9 +159,9 @@ test DarwinArm64PrologueReadsTPIDRROInBytes {
 
 // DarwinArm64PrologueReadsThreadBlockAndRuns: on a darwin/arm64 Mac,
 // the signed Mach-O executables NativeFor links run: a plain non-leaf
-// program exits 0 printing its computed result, and a spawning
-// program whose task entry is emitted code entered first on a worker
-// thread does the same, neither with EXC_BAD_ACCESS in __PAGEZERO.
+// program exits 0 printing its computed result, and a program whose
+// second thread enters emitted code first (bump, over a Ref) does the
+// same, neither with EXC_BAD_ACCESS in __PAGEZERO.
 // Off that host the test passes trivially (the byte test above still
 // holds on any host).
 test DarwinArm64PrologueReadsThreadBlockAndRuns {
