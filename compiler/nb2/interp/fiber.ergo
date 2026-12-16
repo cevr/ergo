@@ -30,7 +30,7 @@ type frame { fi int, ls []V, pins Map[int, int], pc int, mark int, em int, k the
 // the extern before pc (args its arguments, name its name): c a Ref's or
 // a Set's cell, acc a transform's results so far (its next element is
 // the acc.Len()th), msg the first defect of a leave's actions.
-type then { k int, fn int, c int, acc []V, args []V, name string, msg string }
+type then { k int, fn int, c int, acc []V, args []V, name string, msg string, baseSec int, baseFirst bool, baseSiteSet bool, baseSite string, taskSite string, setMember int, setPhase int }
 
 let kFresh = 0
 let kIns = 1
@@ -52,6 +52,9 @@ let kHost = 10
 // with its value (args[0]) once the started fiber has had its turn.
 let kRetry = 11
 let kGiven = 12
+// kSnap is the counted interpreter's spill point before an operation
+// that can defect (rcfiber.ergo).
+let kSnap = 13
 
 // HostDepth is how many calls run inline, nested on the host's stack
 // (invoke), before a call becomes a heap frame: a call in reach of it
@@ -124,9 +127,9 @@ func settle[F](s mut stack[F], base int) {
 // Set's cell its end goes to (set: a Set's member), -1 for none. ctx is
 // its context word, the machine's while it runs (swapIn): a fiber starts
 // with its starter's chain (newFiber), as the native route's task does.
-type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int, cell int, set bool, ctx V }
+type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int, cell int, set bool, ctx V, secondaries int, firstAction bool, defectSite string, siteSet bool, body V, memberID int }
 
-func thenOf(k int) then { then{k: k, fn: -1, c: -1, acc: []V{}, args: []V{}, name: "", msg: ""} }
+func thenOf(k int) then { then{k: k, fn: -1, c: -1, acc: []V{}, args: []V{}, name: "", msg: "", baseSec: 0, baseFirst: false, baseSiteSet: false, baseSite: "", taskSite: "", setMember: 0, setPhase: 0} }
 
 func noResult() Result { Result{Kind: rNone, V: unit(), Fail: -1, Msg: "", Muts: []V{}} }
 
@@ -176,7 +179,7 @@ func pastBound(m mut Machine, fn int) bool {
 // newFiber is a fiber that calls fi on args.
 func newFiber(m mut Machine, fi int, args []V, sched bool) fiber {
 	m.fibers = m.fibers + 1
-	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: m.ctx}
+	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: m.ctx, secondaries: 0, firstAction: false, defectSite: "", siteSet: false, body: unit(), memberID: 0}
 	if pastBound(m, fi) {
 		return fiber{..fb, r: defect(depthRefused()), done: true}
 	}
@@ -223,7 +226,7 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 		let c = fb.st.at[n]
 		fb.st.top = n
 		if c.k.k == kUnwind {
-			r = unwindStep(m, fb, c)
+			r = unwindStep(m, fb, c, r)
 		} else if n < fb.stopAt {
 			fb.stopAt = n
 			r = endFrame(m, fb, c.fi, c.mark, c.em, defect(stopped))
@@ -275,8 +278,12 @@ func invoke(m mut Machine, fb mut fiber, fn int, args []V) Result {
 // then its pinned slots end.
 func endFrame(m mut Machine, fb mut fiber, fi int, mark int, em int, r Result) Result {
 	m.stackSlots = m.stackSlots - m.P.Funcs[fi].Locals.Len()
+	if r.Kind == RDefect && !fb.siteSet {
+		fb.defectSite = tasksPosText(m.P.Funcs[fi].Pos)
+		fb.siteSet = true
+	}
 	if r.Kind == RDefect && m.exitFrames.Len() > em {
-		return unwindStep(m, fb, frame{fi: fi, ls: []V{}, pins: Map[int, int]{}, pc: 0, mark: mark, em: em, k: then{..thenOf(kUnwind), msg: r.Msg}})
+		return unwindStep(m, fb, frame{fi: fi, ls: []V{}, pins: Map[int, int]{}, pc: 0, mark: mark, em: em, k: then{..thenOf(kUnwind), msg: r.Msg}}, r)
 	}
 	m.slots = m.slots[0:mark]
 	m.slotGens = m.slotGens[0:mark]
@@ -284,17 +291,26 @@ func endFrame(m mut Machine, fb mut fiber, fi int, mark int, em int, r Result) R
 }
 
 // unwindStep runs the next open exit action of frame c, which ended by
-// the defect c.k.msg, innermost first, as at a leave; once none is left its
+// the defect c.k.msg, innermost first, as at a leave; a defect an action
+// raises is counted so the remaining actions run; once none is left its
 // pinned slots end and its defect goes on.
-func unwindStep(m mut Machine, fb mut fiber, c frame) Result {
+func unwindStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
+	if c.k.acc.Len() > 0 {
+		if got.Kind == RDefect {
+			fb.secondaries = fb.secondaries + 1
+		}
+	}
 	for m.exitFrames.Len() > c.em {
 		let n = m.exitFrames.Len()
 		if m.exits.Len() > m.exitFrames[n-1] {
 			let a = m.exits[m.exits.Len()-1]
 			m.exits = m.exits[0 : m.exits.Len()-1]
-			let p = pushCall(m, fb, c, a.N, xsOf(a))
+			let p = pushCall(m, fb, frame{..c, k: then{..c.k, acc: []V{a}}}, a.N, xsOf(a))
 			if p.Kind == rPushed {
 				return p
+			}
+			if p.Kind == RDefect {
+				fb.secondaries = fb.secondaries + 1
 			}
 		} else {
 			m.exitFrames = m.exitFrames[0 : n-1]
@@ -319,6 +335,8 @@ func extKind(name string) int {
 		kTransform
 	} else if name == "ergo_exit_leave" {
 		kLeave
+	} else if name == "ergo_rc_snapshot" {
+		kSnap
 	} else {
 		kIns
 	}
@@ -351,12 +369,29 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 	}
 	if t.k == kTaskGo {
 		if got.Kind == rNone {
-			return feed(m, fb, c, a[0], []V{})
+			let t1 = then{..t, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite, taskSite: tasksPosText(m.P.Funcs[c.fi].Pos)}
+			return feed(m, fb, frame{..c, k: t1}, a[0], []V{})
 		}
+		let baseSec = t.baseSec
+		let baseFirst = t.baseFirst
+		let baseSiteSet = t.baseSiteSet
+		let baseSite = t.baseSite
+		let inAction = if baseFirst { false } else { fb.firstAction }
+		let mut rec = tasksNoDefectRecord()
 		if got.Kind == RDefect {
-			return defect(got.Msg)
+			rec = tasksPlainRecordFrom(m, got.Msg, fb.defectSite, t.taskSite, inAction, fb.secondaries, baseSec)
 		}
-		return valueOf(newCell(m, a[1].N, V{..unit(), N: if got.Kind == RFail { 1 } else { 0 }, Xs: []V{got.V}}))
+		fb.secondaries = baseSec
+		fb.firstAction = baseFirst
+		fb.siteSet = baseSiteSet
+		fb.defectSite = baseSite
+		if got.Kind == RDefect {
+			let h = tasksNewTaskCellPlain(m, a[1].N, tasksStatusDefect, unit(), rec)
+			return valueOf(h)
+		}
+		let tag = if got.Kind == RFail { tasksStatusFailed } else { tasksStatusValue }
+		let h = tasksNewTaskCellPlain(m, a[1].N, tag, got.V, tasksNoDefectRecord())
+		return valueOf(h)
 	}
 	if t.k == kSetGo {
 		if got.Kind == rNone {
@@ -364,14 +399,61 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 			if m.cells[cell].N != 0 {
 				return valueOf(IntV(1))
 			}
-			return feed(m, fb, frame{..c, k: then{..t, c: cell}}, a[1], []V{})
+			let mid = tasksPlainSetNextMember(m, cell)
+			let t1 = then{..t, c: cell, setMember: mid, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite, taskSite: tasksPosText(m.P.Funcs[c.fi].Pos)}
+			return feed(m, fb, frame{..c, k: t1}, a[1], []V{})
 		}
+		let baseSec = t.baseSec
+		let baseFirst = t.baseFirst
+		let baseSiteSet = t.baseSiteSet
+		let baseSite = t.baseSite
+		let inAction = if baseFirst { false } else { fb.firstAction }
+		let mut rec = tasksNoDefectRecord()
 		if got.Kind == RDefect {
-			return defect(got.Msg)
+			rec = tasksPlainRecordFrom(m, got.Msg, fb.defectSite, t.taskSite, inAction, fb.secondaries, baseSec)
+		}
+		fb.secondaries = baseSec
+		fb.firstAction = baseFirst
+		fb.siteSet = baseSiteSet
+		fb.defectSite = baseSite
+		let cell = t.c
+		let policy = tasksPlainSetPolicy(*m, cell)
+		if got.Kind == RDefect {
+			if policy == tasksPolicyLogFailures {
+				m.Err.WriteString("tasks.Set: panic: " + got.Msg + "\n")
+				return valueOf(IntV(0))
+			}
+			if policy == tasksPolicyRestart && !tasksPlainSetClosed(*m, cell) {
+				let mut restart = false
+				if tasksPlainSetHasDecide(*m, cell) {
+					let dec = tasksPlainSetDecide(*m, cell)
+					let dr = call(m, dec.N, xsOf(dec).Concat([]V{IntV(t.setMember)}))
+					restart = dr.Kind == RValue && dr.V.N >= 0
+				} else {
+					restart = tasksPlainSetRestarts(*m, cell) < tasksPlainSetLimit(*m, cell)
+				}
+				if restart {
+					tasksPlainSetIncrementRestarts(m, cell)
+					let t2 = then{..t, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite}
+					return feed(m, fb, frame{..c, k: t2}, a[1], []V{})
+				}
+			}
+			tasksPlainSetRecordDefect(m, cell, rec)
+			tasksPlainSetClose(m, cell)
+			fiberStopSet(m, cell)
+			return valueOf(IntV(0))
 		}
 		if got.Kind == RFail {
-			let k = m.cells[t.c]
-			m.cells[t.c] = withXs(V{..k, N: 1}, if xsOf(k).Len() == 0 { []V{got.V} } else { xsOf(k) })
+			if policy == tasksPolicyLogFailures {
+				let ty = m.cellTys[cell]
+				let text = if ty >= 0 && ty < m.P.Types.Types.Len() { TextOf(m.P.Types, ty, got.V, "tasks.Set fail") } else { "" }
+				m.Err.WriteString("tasks.Set: " + text + "\n")
+				return valueOf(IntV(0))
+			}
+			tasksPlainSetRecordFailure(m, cell, got.V)
+			tasksPlainSetClose(m, cell)
+			fiberStopSet(m, cell)
+			return valueOf(IntV(0))
 		}
 		return valueOf(IntV(0))
 	}
@@ -399,6 +481,9 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 	let mut msg = t.msg
 	if got.Kind == RDefect && msg == "" {
 		msg = got.Msg + inAction
+		fb.firstAction = true
+	} else if got.Kind == RDefect {
+		fb.secondaries = fb.secondaries + 1
 	}
 	let n = m.exitFrames.Len()
 	if n == 0 {
@@ -539,19 +624,28 @@ func schedule(m mut Machine) option.Option[(string, []V)] {
 		m.waited = false
 		m.moved = false
 		if runSwapped(m, &fb) {
-			m.ended = m.ended.Append(fb)
 			m.idle = 0
 			if fb.id == m.main {
+				m.ended = m.ended.Append(fb)
 				m.end = fb.r
 				stopAll(m)
 				return option.None
 			}
-			if fb.r.Kind == RDefect {
-				m.end = fb.r
-				m.queue = []fiber{}
-				return option.None
+			if fb.cell >= 0 {
+				let restarted = fiberFinishEnd(m, &fb)
+				if restarted {
+					m.queue = []fiber{fb}.Concat(m.queue)
+				} else {
+					m.ended = m.ended.Append(fb)
+				}
+			} else {
+				m.ended = m.ended.Append(fb)
+				if fb.r.Kind == RDefect {
+					m.end = fb.r
+					m.queue = []fiber{}
+					return option.None
+				}
 			}
-			finish(m, fb)
 		} else {
 			let top = fb.st.at[fb.st.top-1].k
 			if top.k == kHost {
@@ -592,16 +686,17 @@ func resumeQueued(m mut Machine, entry HostOp) {
 func startTask(m mut Machine, name string, a []V) Result {
 	if name == "ergo_task_spawn" {
 		let h = newCell(m, a[1].N, V{..unit(), N: taskRunning, Xs: []V{unit()}})
-		return queueTask(m, a[0], h.N-1, false, h)
+		return queueTask(m, a[0], h.N-1, false, h, 0)
 	}
 	let cell = refCell(*m, a[0], name) catch { case Defect as d: return defect(d.Msg) }
 	if m.cells[cell].N != 0 {
 		return valueOf(IntV(1))
 	}
-	queueTask(m, a[1], cell, true, IntV(0))
+	let mid = tasksPlainSetNextMember(m, cell)
+	queueTask(m, a[1], cell, true, IntV(0), mid)
 }
 
-func queueTask(m mut Machine, body V, cell int, set bool, give V) Result {
+func queueTask(m mut Machine, body V, cell int, set bool, give V, memberID int) Result {
 	let n = m.queue.Len()
 	let _ = spawn(m, body.N, xsOf(body))
 	if m.queue.Len() == n {
@@ -616,26 +711,93 @@ func queueTask(m mut Machine, body V, cell int, set bool, give V) Result {
 		}
 		m.running[cell] = m.running[cell] + 1
 	}
-	m.queue = []fiber{fiber{..fb, cell: cell, set: set}}.Concat(m.queue)
+	m.queue = []fiber{fiber{..fb, cell: cell, set: set, body: body, memberID: memberID}}.Concat(m.queue)
 	Result{..kindOnly(rParked), V: give}
 }
 
-// finish writes the end of a task's fiber fb to its cell: a Task's
-// outcome, as the inline run wrote it; a Set member's failure closes the
-// Set, the first one kept.
-func finish(m mut Machine, fb fiber) {
-	if fb.cell < 0 {
-		return
+// fiberStopSet marks every queued member of set cell for a stop stop
+// unwind when its next turn runs; each member's exit actions still run and
+// its running count falls when it ends.
+func fiberStopSet(m mut Machine, cell int) {
+	for i in 0..m.queue.Len() {
+		let f = m.queue[i]
+		if f.set && f.cell == cell && f.stopAt == 0 {
+			m.queue[i] = fiber{..f, stopAt: f.st.top}
+		}
 	}
+}
+
+// fiberFinishEnd writes the end of a scheduled task's or Set member's
+// fiber fb to its cell: a Task's outcome or contained defect; a Set
+// member's failure or defect under its policy. It returns true when a
+// Restart member is to run its body again on the same fiber.
+func fiberFinishEnd(m mut Machine, fb mut fiber) bool {
 	if !fb.set {
-		m.cells[fb.cell] = V{..unit(), N: if fb.r.Kind == RFail { 1 } else { 0 }, Xs: []V{fb.r.V}}
-		return
+		if fb.r.Kind == RDefect {
+			let rec = tasksPlainRecordFrom(m, fb.r.Msg, fb.defectSite, "", fb.firstAction, fb.secondaries, 0)
+			let status = if fb.r.Msg == stopped { tasksStatusStopped } else { tasksStatusDefect }
+			tasksStoreTaskCellPlain(m, fb.cell, status, unit(), rec)
+		} else if fb.r.Kind == RFail {
+			tasksStoreTaskCellPlain(m, fb.cell, tasksStatusFailed, fb.r.V, tasksNoDefectRecord())
+		} else {
+			tasksStoreTaskCellPlain(m, fb.cell, tasksStatusValue, fb.r.V, tasksNoDefectRecord())
+		}
+		return false
 	}
 	m.running[fb.cell] = m.running[fb.cell] - 1
-	if fb.r.Kind == RFail {
-		let k = m.cells[fb.cell]
-		m.cells[fb.cell] = withXs(V{..k, N: 1}, if xsOf(k).Len() == 0 { []V{fb.r.V} } else { xsOf(k) })
+	if fb.r.Kind == RDefect && fb.r.Msg == stopped {
+		return false
 	}
+	let policy = tasksPlainSetPolicy(*m, fb.cell)
+	if policy == tasksPolicyLogFailures {
+		if fb.r.Kind == RDefect {
+			m.Err.WriteString("tasks.Set: panic: " + fb.r.Msg + "\n")
+		} else if fb.r.Kind == RFail {
+			let ty = m.cellTys[fb.cell]
+			let text = if ty >= 0 && ty < m.P.Types.Types.Len() { TextOf(m.P.Types, ty, fb.r.V, "tasks.Set fail") } else { "" }
+			m.Err.WriteString("tasks.Set: " + text + "\n")
+		}
+		return false
+	}
+	if policy == tasksPolicyRestart && fb.r.Kind == RDefect && !tasksPlainSetClosed(*m, fb.cell) {
+		let mut restart = false
+		if tasksPlainSetHasDecide(*m, fb.cell) {
+			let dec = tasksPlainSetDecide(*m, fb.cell)
+			let dr = call(m, dec.N, xsOf(dec).Concat([]V{IntV(fb.memberID)}))
+			restart = dr.Kind == RValue && dr.V.N >= 0
+		} else {
+			restart = tasksPlainSetRestarts(*m, fb.cell) < tasksPlainSetLimit(*m, fb.cell)
+		}
+		if restart {
+			tasksPlainSetIncrementRestarts(m, fb.cell)
+			m.running[fb.cell] = m.running[fb.cell] + 1
+			let nf = newFrame(m, fb.body.N, xsOf(fb.body))
+			fb.st = stack[frame]{at: []frame{nf}, top: 1, spill: []frame{}}
+			fb.r = noResult()
+			fb.done = false
+			fb.stopAt = 0
+			fb.slots = []V{}
+			fb.slotGens = []int{}
+			fb.exits = []V{}
+			fb.exitFrames = []int{}
+			fb.secondaries = 0
+			fb.firstAction = false
+			fb.defectSite = ""
+			fb.siteSet = false
+			return true
+		}
+	}
+	if fb.r.Kind == RFail {
+		tasksPlainSetRecordFailure(m, fb.cell, fb.r.V)
+		tasksPlainSetClose(m, fb.cell)
+		fiberStopSet(m, fb.cell)
+	} else if fb.r.Kind == RDefect {
+		let rec = tasksPlainRecordFrom(m, fb.r.Msg, fb.defectSite, "", fb.firstAction, fb.secondaries, 0)
+		tasksPlainSetRecordDefect(m, fb.cell, rec)
+		tasksPlainSetClose(m, fb.cell)
+		fiberStopSet(m, fb.cell)
+	}
+	false
 }
 
 // waits is whether the extern name can wait on a scheduled fiber.
