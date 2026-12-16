@@ -52,7 +52,7 @@ type ratchetCount struct {
 // architecture.md, Stage-0 Go Interop Disposition; the Go route as the
 // compliance oracle). The list may only shrink.
 var stage0Only = map[string]string{
-	"internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo": "go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7",
+	"conformance/check/accept/check/v1/G9-extern-allowlist.neg.ergo": "go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7",
 }
 
 // siteHeader is the ratchet's generated comment and the programs left out
@@ -189,7 +189,7 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	// A folder with a .neg.ergo file is checked with its real imports,
 	// unlike the single-file negative fixtures below.
 	dirs := corpusDirs(t)
-	err := filepath.WalkDir(filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree"), func(p string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(filepath.Join(repoRoot(), "conformance", "check", "agree"), func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -571,7 +571,7 @@ type singleDraw struct {
 func singleDraws(t *testing.T, base uint32) []singleDraw {
 	t.Helper()
 	var out []singleDraw
-	for _, glob := range []string{"internal/stage0/check/testdata/fixtures/negative/*.ergo", "internal/stage0/check/testdata/v1/*.neg.ergo"} {
+	for _, glob := range []string{"conformance/check/reject/negative/*.ergo", "conformance/check/accept/check/v1/*.neg.ergo"} {
 		paths, err := filepath.Glob(filepath.Join(repoRoot(), glob))
 		if err != nil {
 			t.Fatal(err)

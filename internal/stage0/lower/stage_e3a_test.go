@@ -31,7 +31,7 @@ type e3Program struct {
 
 func e3Programs(t *testing.T) []e3Program {
 	t.Helper()
-	paths, err := filepath.Glob(filepath.Join("testdata", "e3", "*.ergo"))
+	paths, err := filepath.Glob(filepath.Join("../../../conformance/check/accept/lower", "e3", "*.ergo"))
 	if err != nil || len(paths) < 12 {
 		t.Fatalf("testdata/e3 holds %d programs (%v); the sweep needs 12 or more", len(paths), err)
 	}

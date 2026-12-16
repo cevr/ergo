@@ -1,18 +1,20 @@
 package lower
 
 import (
-	_ "embed"
 	"go/token"
+	"os"
 	"testing"
 )
-
-//go:embed testdata/qualified-failure-field.ergo
-var qualifiedFailureField string
 
 // TestQualifiedFailureField is the repro for qualified-text-helper-name:
 // the checker accepts a failure with an imported runtime type as a field,
 // and the Go of both lowerings must type-check.
 func TestQualifiedFailureField(t *testing.T) {
+	data, err := os.ReadFile("../../../conformance/check/accept/lower/qualified-failure-field.ergo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	qualifiedFailureField := string(data)
 	// The agreement case also returns a failure value. Its local GoError
 	// has the same leaf spelling as the runtime type but needs its own
 	// helper for a different Go parameter type.

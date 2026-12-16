@@ -9,7 +9,7 @@ import (
 // methodValueProbe is eval's method-value probe (types.md, Methods 2;
 // CV1), read once for the program table.
 var methodValueProbe = func() string {
-	src, err := os.ReadFile("../eval/testdata/methodvalue.ergo")
+	src, err := os.ReadFile("../../../conformance/check/accept/eval/methodvalue.ergo")
 	if err != nil {
 		panic(err)
 	}

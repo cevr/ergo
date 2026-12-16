@@ -22,9 +22,10 @@ type docRow struct {
 }
 
 // docExempt reports whether a tracked path is outside the document set:
-// the vendored corpus and every package's testdata, which are inputs.
+// the vendored corpus, the shared checker corpus and every package's
+// testdata, which are inputs.
 func docExempt(path string) bool {
-	return strings.HasPrefix(path, "conformance/upstream/") || strings.Contains(path, "/testdata/")
+	return strings.HasPrefix(path, "conformance/upstream/") || strings.HasPrefix(path, "conformance/check/") || strings.Contains(path, "/testdata/")
 }
 
 // docGlob compiles a ledger glob: "*" stays inside one path segment and
