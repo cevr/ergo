@@ -350,7 +350,7 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 	let a = t.args
 	if t.k == kRef {
 		if got.Kind == rNone {
-			let cell = refCell(*m, a[0], t.name) catch { case Defect as d: return defect(d.Msg) }
+			let cell = handleRefCell(m, a[0], t.name) catch { case Defect as d: return defect(d.Msg) }
 			return feed(m, fb, frame{..c, k: then{..t, c: cell}}, a[1], []V{m.cells[cell]})
 		}
 		if got.Kind == RDefect {
@@ -395,7 +395,7 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 	}
 	if t.k == kSetGo {
 		if got.Kind == rNone {
-			let cell = refCell(*m, a[0], t.name) catch { case Defect as d: return defect(d.Msg) }
+			let cell = handleRefCell(m, a[0], t.name) catch { case Defect as d: return defect(d.Msg) }
 			if m.cells[cell].N != 0 {
 				return valueOf(IntV(1))
 			}
@@ -688,7 +688,7 @@ func startTask(m mut Machine, name string, a []V) Result {
 		let h = newCell(m, a[1].N, V{..unit(), N: taskRunning, Xs: []V{unit()}})
 		return queueTask(m, a[0], h.N-1, false, h, 0)
 	}
-	let cell = refCell(*m, a[0], name) catch { case Defect as d: return defect(d.Msg) }
+	let cell = handleRefCell(m, a[0], name) catch { case Defect as d: return defect(d.Msg) }
 	if m.cells[cell].N != 0 {
 		return valueOf(IntV(1))
 	}
@@ -813,7 +813,7 @@ func waitOn(m mut Machine, name string, args []V, ticket int) Result fails Defec
 		return try scriptWaitOn(m, name, args, ticket)
 	}
 	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
-	let c = try refCell(*m, args[0], name)
+	let c = try handleRefCell(m, args[0], name)
 	if name == "ergo_task_join" {
 		return if m.cells[c].N == taskRunning { parked(-1) } else { noResult() }
 	}
@@ -821,7 +821,7 @@ func waitOn(m mut Machine, name string, args []V, ticket int) Result fails Defec
 		return if c < m.running.Len() && m.running[c] > 0 { parked(-1) } else { noResult() }
 	}
 	let q = m.cells[c]
-	let line = sendersOf(*m, c)
+	let line = sendersOf(m, c)
 	if name == "ergo_queue_pop" {
 		return if q.F == 0.0 && xsOf(q).Len() == 0 && line.Len() == 0 { parked(-1) } else { noResult() }
 	}
@@ -845,7 +845,7 @@ func waitOn(m mut Machine, name string, args []V, ticket int) Result fails Defec
 }
 
 // sendersOf is queue cell c's waiting Pushes, oldest first.
-func sendersOf(m Machine, c int) []V { if c < m.senders.Len() { m.senders[c] } else { []V{} } }
+func sendersOf(m mut Machine, c int) []V { if c < m.senders.Len() { m.senders[c] } else { []V{} } }
 
 // givesWay is whether scheduled fiber fb, at a back-edge, gives way:
 // its quantum is spent and another fiber can run. With none, its quantum
