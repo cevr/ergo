@@ -60,6 +60,18 @@
       "killers": [
         "std/os/host:law:mountCheck.DarwinMountsAgreeWithReference"
       ]
+    },
+    {
+      "name": "os-host-host-getfsstat-dropped-clamp",
+      "origin": "wf10 STD-OS-HOST-GETFSSTAT-HAS-A-DARWIN-C-ROW r3",
+      "file": "std/os/host/native.ergo",
+      "decl": "mountStatsOf",
+      "from": "\t\tlet free = if info.Free > info.Total { info.Total } else { info.Free }\n",
+      "to": "\t\tlet free = info.Free\n",
+      "rule": "Free is clamped to the total, as hostfs.Getfsstat clamps it. The pure law MountStatsOfShapes feeds free above total on synthetic words, so it kills this mutant on any host; this row is not Mac-only.",
+      "killers": [
+        "std/os/host:law:MountStatsOfShapes"
+      ]
     }
   ]
 }
