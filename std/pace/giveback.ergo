@@ -51,11 +51,7 @@ func givebackBytes() int64 { 2048 * 64 * 8 }
 func givebackBuild(n int) [][]int {
 	let mut rows = [][]int{}
 	for i in 0..n {
-		let mut row = []int{}
-		for _ in 0..64 {
-			row = row.Append(i)
-		}
-		rows = rows.Append(row)
+		rows = rows.Append([]int{i}.Repeat(64))
 	}
 	rows
 }
