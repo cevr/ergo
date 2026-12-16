@@ -3,7 +3,6 @@ import exec
 import fs
 import os
 
-let slotsC = embed.File[string]("ergo_slots.c")
 let slotsTestC = embed.File[string]("ergo_slots_test.c")
 
 // slotsRunBinary runs a linked slots driver under prlimit, with
@@ -22,8 +21,8 @@ func slotsRunBinary(bin string, tracePath string) string needs exec.Runner {
 }
 
 // slotsRunSuite compiles the current Headers() and Freestanding() C
-// sources plus ergo_slots.c, links ergo_slots_test.c with them with no
-// libc, runs it untraced and with ERGO_TRACE, and checks the trace file.
+// sources (which hold ergo_slots.c), links ergo_slots_test.c with them with
+// no libc, runs it untraced and with ERGO_TRACE, and checks the trace file.
 func slotsRunSuite() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
 	for h in Headers() {
@@ -42,11 +41,6 @@ func slotsRunSuite() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 		return serr
 	}
 	objs = objs.Append("free_start.c.o")
-	let perr = compileFreestandingUnit("ergo_slots.c", slotsC, dir, []string{})
-	if perr != "" {
-		return perr
-	}
-	objs = objs.Append("ergo_slots.c.o")
 	let terr = compileFreestandingUnit("ergo_slots_test.c", slotsTestC, dir, []string{})
 	if terr != "" {
 		return terr
