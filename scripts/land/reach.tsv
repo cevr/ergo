@@ -43,3 +43,5 @@ compiler/cmd/ergo/**	sh scripts/examples/test-agree.sh
 compiler/testexec/**	sh scripts/examples/test-agree.sh
 scripts/examples/test-agree*	sh scripts/examples/test-agree.sh
 scripts/examples/native-green.txt	sh scripts/examples/test-agree.sh
+# gofree: compiler/cmd/ergo builds a Go-free prefix and its rows cover ergo help.
+compiler/cmd/ergo/**	d=$(mktemp -d /tmp/ergo-gofree.XXXXXX) && { sh scripts/gofree/install.sh "$d/prefix" && sh scripts/gofree/rows.sh --coverage --prefix "$d/prefix"; rc=$?; rm -rf "$d"; exit $rc; }
