@@ -38,7 +38,9 @@ Sources: `mods: README.md` (§Pool, §Opus latched when held, §Pace and effort,
 
 ## 5. Still open
 
-- **The Google plan weighting ask**: no source found in the riffs, the mods log or the README. The builder should get it from the Atlas root.
+- **Hold causes recorded on rows** (`f592ddf3`, `1dd77e09`, Dec 15): every hold records its cause and failed usage-read holds display without a fake rate-limit kind. On Dec 16, held worker time across 24 h measured 1,029.4 worker-minutes across the three hosts: 792.8 m on Google/Antigravity quota holds, 230.2 m on OpenCode Go RPM and transient holds, and 5.9 m on Anthropic pace/usage-read holds.
+- **Rate-limited Anthropic usage reads with `retry-after 0 s`** (measured Dec 16): two hosts polling the same 7 shared Anthropic logins logged 4,572 `rate limited, retry-after 0 s` usage-read warnings in 24 h (4,240 on the workbox, 332 on the Mac) because a `0 s` retry-after applies no minimum backoff (proposed Dec 16).
+- **The Google plan weighting ask**: answered and built on Dec 16; see §7.4 (corrected Dec 16: the first delivery said no source was found).
 - Codex/ChatGPT is paced by its own usage endpoint and headers, but the pool does not switch its login.
 
 ## 6. For Atlas
@@ -53,3 +55,31 @@ Atlas documents: `docs/specs/atlas/spec.md` §5 and `docs/specs/atlas/machines.m
   4. *Bounded reads* of usage stores: a revision token plus a rolling page, never a full scan per read.
   5. *Usage wording as a law*: "N% used of 100%" everywhere, pinned by one test listing every message kind.
 - **Do not copy:** the per-location plugin copies sharing one storage, the legacy-id rewrite, the HTTP header carrying the lifetime, and the slot-file store format. These exist for OpenCode's plugin model and Claude's old login files.
+
+## 7. Added Dec 16
+
+### 7.1 Held starts open on time under stalls
+- **What happened.** With dozens of starts latched on one hold and the server loop stalling, held starts opened late. The opener queued one entry per ask, ran every decision under one lock, and waited 25 s for each unanswered pool reservation, for every latch in turn.
+- **Evidence** (measured; unit `held-starts-open-under-stalls`, law `cmd/pool/pool-held-starts-stalls.sim.test.ts`, 40 latched starts with a 5 s stall after each step, seeds 1, 7, 13 and 19): at the base 25 of 40 starts opened late, up to 126 s after their hold ended, on all four seeds. At the head all 40 opened on time. Verifier `pair-1216c` saw at most 7 s late on the new build. An earlier fix the same day (`go-held-starts-open-on-time`, verifier `pair-1216a`, a real scratch server) found the same opener on the old build repeating "opener could not be asked" every 65 s and never opening.
+- **The fix** (mods `8c8fe989`, `2afe1bb3`): one opener queue entry per latch, with its answer kept for a wake that asks again; a held latch decided at its own time by its own timer; children started outside the lock; one try per silent peer (the tries on a silent peer stay at 2), not 25 s per latch; a cause and a real next try on every hold, logged once per cause; the opener's retry doubling from 5 s to at most 60 s. A Claude lease no longer holds a Go start.
+- **Rule for Atlas:** a hold always carries its cause and a real next try. A slow or silent peer costs one wait, never one wait per waiter. A decision runs at its own due time, outside any shared lock. (measured)
+
+### 7.2 Force: one boolean on a start, on the owner's word only
+- **What it is** (mods `afbd248a` and after; TLA+ `mods/pool/ForcedStart.tla`): a subagent start may say `force: true`. It counts only from a root session or the orchestrator; a worker's force is ignored, and its answer says so first. A forced start, and its child's requests until that run hands back or is stopped, pass only the month's and the week's spend-evenly lines of the pool it lands on. The 5-hour line, a missing reading, provider refusals and retry-afters, a spent window, a sign-in, the launch agreement and the Sabbath all hold as before. The force is kept across a hold that ends a turn and resumes the run, and across a server restart. It ends when the run hands back, is interrupted, the session is removed, or the orchestrator starts the child again without force. Status counts each day's forced starts and tokens per pool, and names each account past its month line with its projected run-out.
+- **What it replaced** (measured, mods git log, Dec 16): a `month` field on the push, which lifted a pool's month line for every start under that push (`7bb04f50`, 09:34). The force replaced it the same morning (`afbd248a`, 10:27), and the push's `month` field was removed; an old stored push that has it still decodes.
+- **The owner's word** (mods `f0701442`, the orchestrator's prompt): an orchestrator forces a start only when the owner says so, for the work he names, never by its own judgment. A held start waits.
+- **Verifier findings** (measured): `pair-1216c` round 1 found that a worker's ignored force on a latched start said nothing about the force. Fixed in `1745b82f`: a latched start that asked force now says first what came of it ("forced by its orchestrator, and held now by a hold force never passes"). The same fix found that an opened forced latch told the pool of its force only after its child was prompted, so the child's first request was held at the month line.
+- **Rule for Atlas:** passing a spending limit is one explicit flag on one start, scoped to one run, granted by the orchestrator and only on the owner's word. It names exactly which lines it passes, and every other hold stays. A scope wider than one run (a push that lifts a line for everything) was replaced within an hour. (proposed)
+
+### 7.3 A spent window's hold read back as "unreadable"
+- **What happened** (measured; unit `spent-window-hold-names-its-window`, mods `fd331680`): a login whose month window read 100% got a hold until that window's reset, about 25 days away. The stored-hold reader refused any hold longer than 7 days, so after a restart the hold came back as "a login's hold record is unreadable".
+- **Evidence:** the law `cmd/pool/pool-go-spent-window.sim.test.ts` with `mods/pool/opencode/ledger.test.ts`: 7 fail at the base, 20 pass at the head.
+- **The fix:** a hold that waits out a spent window stores that window (its name and reset time). It reads back only if its end is at or before the reset, and the reset is within the window's own length (5 hours, 7 days, 31 days). A refusal hold, with no window, keeps the 7-day limit. Older stored holds get their window from the login's stored reading, or stay unreadable with a cause that says why.
+- **Rule for Atlas:** a stored record's validity bound comes from what the record describes, never from one constant for all records. Store the thing that sets the bound beside the record. (measured)
+
+### 7.4 The Google plan: per-model weights and three models
+- **Weights** (measured; unit `google-plan-is-its-own-pool`, mods `7c03f20e`, law `cmd/pool/pool-law-antigravity-weights.test.ts`): Antigravity's Gemini models are one quota meter, but they cost different amounts. The pool now counts their tokens in Neon units: Hydrogen 0.5, Neon 1, Carbon 4/3. Neon's records are unchanged. The ratios come from Google's reported API prices (Hydrogen 1 : Neon 2 : Carbon 8/3); Google publishes no quota numbers, so re-check them when prices change. The owner approved these weights on Dec 16.
+- **Three models only** (measured, mods `ca066e43`): Antigravity workers run only Gemini 4 Hydrogen, Neon and Carbon. Any other model is refused before a prompt is sent, in words that name the three.
+- **The riffs' planner order** (the owner's answer, Dec 16; mods `8ae8de41`): the Ultra route (the fork's `google-ai-plan` route, a separate monthly allowance) first, then Antigravity's Carbon, then the root's own model. The riff's first line says which ran and why.
+- **Still open:** the Ultra route has no pool. Nothing reads or paces its allowance; its quota shows only as 402 and 429 errors. The unit proposes that the route's pool, and a job's choice of planner model, belong in the Ergo harness rather than in the mods. That is **proposed**: the owner has not answered it.
+- **Rule for Atlas:** a pool weighs a model's tokens by its price on the shared meter. A route the harness spends on needs its own pool, even when it has no usage read. (proposed)

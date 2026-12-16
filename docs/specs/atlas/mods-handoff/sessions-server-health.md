@@ -44,9 +44,10 @@ Sources: the daily riff of Dec 15 (the crash), `mods: README.md` (§Stall watchd
 
 ## 5. Still open
 
-- Bounded retention while sessions are busy, and snapshot serialisation off the main loop (proposed Dec 15). Not built.
-- An index on the parts table by time, for telemetry (proposed Dec 14). Not built.
-- Memory spikes are still under investigation: the 10 s sampler runs on the Mac, with no conclusion yet.
+- **Retention blocked under load and behind unindexed oldest trees** (measured Dec 16 across all three hosts): `BUSY_RUNNING = 3` skipped 2,981 passes in 24 h (1,414 of 1,414 = 100% on the workbox; 1,091 on the Linux Ergo box; 476 on the Mac), and `LOOKS_PER_TREE = 4` without a rolling cursor head-of-line blocked all 887 passes that did run behind the same 20 `project-not-indexed` and `protected` trees, removing 1 tree total while server RSS and event-loop stalls reached 8.66 GiB / 6.55 s on the Linux Ergo box, 2.31 GiB / 8.74 s on the workbox, and 2.12 GiB / 4.97 s on the Mac (proposed Dec 15 and 16). Not built.
+- **Remote swarm scratch on the workbox**: Mac unit and Ember scratch moved under a state directory, but remote Ember lanes on the workbox still run under the OS temp folder (proposed Dec 16).
+- Snapshot serialisation off the main loop (proposed Dec 15) and an index on the parts table by time (proposed Dec 14): not built.
+- Memory spikes remain under investigation alongside the 10 s sampler on the Mac.
 
 ## 6. For Atlas
 
@@ -60,3 +61,22 @@ Atlas documents: `docs/specs/atlas/spec.md` §0 (invariant 3), §3 and §10 (wel
   4. *A stall watchdog* that writes a CPU profile of the stalled window, with no heap snapshot.
   5. *Telemetry queries on primary keys*: put the indexes the riff needs in the schema from day one.
 - **Do not copy:** the per-location plugin copies taking turns at one profiler, the SIGPROF interplay, and the plugin-storage snapshots of kernel bindings. These exist because everything runs in OpenCode's one process.
+
+## 7. Added Dec 16
+
+### 7.1 The kernel's binding saves were a stall cause
+At every cell's end the server saved all of a session's kernel bindings on its own loop. At 100 MiB of bindings that was about 140 MB written per cell, 2.42 s of server CPU over five small cells against 0.43 s after the fix, and server memory up to 2.7 GB (measured, verifier `pair-1216c`). The fix moved the bindings to the worker's own file, changed rows only. Details and the rule are in kernel.md §7.1. Rule: judge server health by bytes crossed and host CPU, never by wall-clock gaps on a loaded host.
+
+### 7.2 Resident size against footprint, Dec 15 and 16
+- **Evidence** (measured; the 10-second sampler on the laptop, `server-mem.log`, UTC):
+  - Dec 15, 15:45 to 24:00 (2,803 samples): resident size peaked at 12.73 GiB at 16:10:27, while the footprint the system charged was 2,704 MB. The footprint peaked at 6,508 MB at 16:06:25.
+  - Dec 15, 16:50:16: resident 3.22 GiB, footprint 667 MB, swap in use 1,747 MB. This is the reading §3 quotes.
+  - Dec 16, 00:00 to 07:00 (2,420 samples): resident peaked at 6.71 GiB at 05:07:39, footprint 1,793 MB then. The footprint peaked at 4,215 MB.
+- **Cause** (inferred): the allocator keeps freed pages mapped, so resident size counts memory the process no longer uses.
+- **Rule:** admission and alarms read the footprint, not the resident size. At these peaks the resident size was 3.8 to 4.9 times the footprint.
+
+### 7.3 Still open: a server at a full core after the Dec 16 install
+- **Evidence** (measured, Dec 16, the build box, after the kernel fix was installed): the server process stayed at 99% of one core in two samples, at 2.3 GB resident, and wrote stall captures at 19:05:49Z (9.0 s), 19:15:51Z (5.0 s) and 19:26:27Z (3.5 s). The profiles show the time in reading and parsing large stored values: SQLite `values` 6.5 s and JSON parse 1.8 s of self time in a 28.8 s sample. The named frames are the fork's key-value read, the pool's spend log, the limits recount and the wake store.
+- **Found so far** (unit `server-kv-reads-are-bounded`, in progress): the stalls only seem to come every ten minutes. Ten minutes is the stall watchdog's own cooldown between captures, so the spacing says nothing about a ten-minute task (measured by reading the watchdog's defaults). The wake store reads every key on each list, and the pool's spend log reads whole time spans with no index on time (200,000 spends: 454 to 499 ms for a whole read, 138 ms for 8 days). The unit is adding an in-memory copy with change stamps to the wake store and indexes to the spend log.
+- **Status:** open; a unit is on it.
+- **Rule for Atlas** (proposed): no periodic task or per-event handler reads a whole stored value or table. Reads go by key or indexed range, or keep a copy in memory and read only what changed. Each periodic task logs its bytes, rows and time per run. And a watchdog's capture cooldown must be printed beside its captures, so their spacing is not mistaken for a period.

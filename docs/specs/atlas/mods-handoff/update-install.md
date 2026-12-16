@@ -43,7 +43,7 @@ Each of these comes from the README's dated notes (measured at the time):
 
 ## 5. Still open
 
-- Workers started from the command line do not survive the restart (from the brief; no fix found).
+- Workers started from the command line do not survive the restart: they die with `ECONNRESET` (update-install.md §7.1); the remedy so far is a rerun in the lane.
 - Running shells die with the service (Atlas ui.md §4.2 has the same fault).
 
 ## 6. For Atlas
@@ -58,3 +58,16 @@ Atlas documents: `docs/specs/atlas/spec.md` §3 (cutover and restart) and `docs/
   4. *Upstream merge as a daily unit*, verified like any other.
   5. *Retired roles and engines stay readable*: stored sessions keep opening after a retirement (Atlas already does this for planner rows: `RetiredRolesStayReadable`).
 - **Do not copy:** plugin trees, `current.plugins` links, the launcher record and adjacent config. All of them exist because OpenCode loads plugins from files at run time. Atlas is one binary plus modules.
+
+## 7. Added Dec 16
+
+### 7.1 Command-line workers die with the server
+- **What happened** (measured; the orchestrator's work record of Dec 15): workers started from the command line (`opencode run`) died with `ECONNRESET` when the server restarted for an install. Unlike subagents, nothing resumed them.
+- **Cause** (inferred): a command-line run is a client of the server. The restart drops its connection, and nothing records it as work to resume.
+- **What we did:** rerun the worker in its lane after the restart.
+- **Rule for Atlas:** every agent run, however it was started, is a session the server owns and resumes after a restart. A client's connection is never the only record that work is running. (proposed)
+
+### 7.2 A red land leaves main merged into the lane
+- **What happens** (measured, by reading the land script `land-one.sh`): a land checks that the lane is at the head it was given, merges main into the lane, then runs the merge check. When the check is red, nothing is pushed, but the merge commit stays on the lane. So the lane's head has moved, and the next land, given the old head, stops with "lane head moved".
+- **Evidence:** on Dec 16, three lanes carry two or more "Merge origin/main" commits each (`spent-window-hold-names-its-window`, `google-plan-is-its-own-pool`, `tui-shows-work-not-plumbing`; mods git log).
+- **Rule:** after a red land, the next land names the lane's new head. For Atlas: a land that fails either rolls its merge back or records the new head on the lane, so no one has to read it off the branch. (proposed)
