@@ -1253,14 +1253,14 @@ func (fc *funcCtx) writesNothing(x syntax.Expr) bool {
 	return ok
 }
 
-// sliceCutLen reports whether x, a cut s[lo:hi] of a slice, is lowered
-// with len(s) as its full-slice cap so Go checks hi <= len(s), never
-// against spare capacity (docs/spec/types.md, Bindings: Slice bounds). An
-// array cut already has cap == len; a string cut has no spare capacity;
-// and a three-index cut keeps Go's rule.
+// sliceCutLen reports whether x, a two-index cut s[lo:hi] of a slice,
+// checks its high bound against len(s), never against Go's spare capacity
+// (docs/spec/types.md, Bindings: Slice bounds). An array cut already has
+// cap == len; a string cut has no spare capacity; a three-index cut keeps
+// Go's rule; and a missing high bound (s[lo:]) is len(s) already.
 func (fc *funcCtx) sliceCutLen(x *syntax.SliceExpr) bool {
 	_, slice := underEqual(fc.typeOf(x.X)).(*check.Slice)
-	return slice && !x.Slice3
+	return slice && !x.Slice3 && x.High != nil
 }
 
 // sliceExpr lowers xs[a:b] and xs[a:b:c].
@@ -1323,18 +1323,13 @@ func (fc *funcCtx) sliceExpr(x *syntax.SliceExpr) string {
 	case *check.Slice:
 		if fc.sliceCutLen(x) {
 			// Go's cut checks hi against cap, but Ergo's against len
-			// (types.md, Bindings: Slice bounds): use the three-index form
-			// with len(s) as cap, so a cut into spare capacity is a defect.
-			// A subject that is no simple Go path is bound first, so the
-			// subject and its length are each evaluated once.
-			if !isGoPath(parts[0]) {
-				parts[0] = fc.spill(parts[0])
+			// (types.md, Bindings: Slice bounds): the runtime helper makes
+			// a valid cut keep Go's capacity (reslices still append in
+			// place) and a cut into spare capacity a Go bounds defect.
+			if low == "" {
+				low = "0"
 			}
-			length := "len(" + parts[0] + ")"
-			if x.High == nil {
-				high = length
-			}
-			return parts[0] + "[" + low + ":" + high + ":" + length + "]"
+			return fc.l.taskPkg() + ".SliceCut(" + parts[0] + ", " + low + ", " + high + ")"
 		}
 	}
 	if x.Slice3 {
