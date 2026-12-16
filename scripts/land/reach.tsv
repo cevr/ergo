@@ -36,6 +36,7 @@ compiler/nb2/emit/**	sh scripts/examples/native-green.sh
 compiler/nb2/fromcheck/**	sh scripts/examples/native-green.sh
 compiler/nativert/**	sh scripts/examples/native-green.sh
 scripts/examples/native-green*	sh scripts/examples/native-green.sh
+compiler/objfmt/arm64*	sh scripts/examples/native-green.sh --platform linux/arm64
 # test-agree: no std or example obligation gets a different verdict from
 # the self-hosted ergo test than from stage 0.
 std/**	sh scripts/examples/test-agree.sh
