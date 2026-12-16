@@ -339,7 +339,10 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 		for s in 0..d.SecNames.Len() {
 			let seg = d.SegNames[s]
 			let sect = d.SecNames[s]
-			let isBss = (d.SecFlags[s] & uint32(0xff)) == MachoSecZerofill
+			// S_THREAD_LOCAL_ZEROFILL (0x12, __thread_bss) occupies no file
+			// bytes in the image either: dyld zeroes per-thread TLS storage
+			// of that size, as for __bss.
+			let isBss = (d.SecFlags[s]&uint32(0xff)) == MachoSecZerofill || (d.SecFlags[s]&uint32(0xff)) == uint32(0x12)
 			let align = uint64(1) << uint64(d.SecAlignLog2[s])
 			if align > page {
 				return linkRefuse("section", "input \(i): section \(sect) asks for alignment \(align), above the arm64 page")
