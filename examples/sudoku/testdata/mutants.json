@@ -85,8 +85,8 @@
       "name": "sudoku-parse-layout-only-rules",
       "origin": "RULE 12 TESTS-EXAMPLES-SUDOKU-EACH-KILL-A-ROW-OR-GO",
       "file": "examples/sudoku/board/grid.ergo",
-      "from": "\" \\t\\r\\n|-+\"",
-      "to": "\"|-+\"",
+      "from": "strings.ContainsRune(\" \\t\\r\\n|-+\", rune(c))",
+      "to": "strings.ContainsRune(\"|-+\", rune(c))",
       "rule": "Parse skips spaces, tabs and line feeds between cells as layout, not only the picture's rules (law ParsesLayout).",
       "anchor": {
         "tests": [
