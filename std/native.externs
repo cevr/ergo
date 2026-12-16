@@ -543,3 +543,4 @@ github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe	exec	ptynativeReattachPipe
 syscall.Open	c	ergo_exec_pipe_sys_open	string,int,uint32	int
 syscall.Read	c	ergo_exec_pipe_sys_read	int,[]uint8	int
 syscall.Write	c	ergo_exec_pipe_sys_write	int,[]uint8	int
+github.com/cevr/ergo/runtime/v1.TaskLimitSteps	c	ergo_task_limit_steps	int	
