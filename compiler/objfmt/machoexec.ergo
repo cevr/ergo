@@ -265,6 +265,20 @@ func machoExecApplyPageOff(w mut Buf, at int, target uint64, input int, r int, s
 	w.Put32(at, if patched != uint32(0) { patched } else { try machoExecPageOffWord(word, target, input, r, symName) })
 }
 
+// machoExecApplyTLVPageOff applies ARM64_RELOC_TLVP_LOAD_PAGEOFF12 (9):
+// ld rewrites the pair's load into ADD x0, x0, #pageoff so x0 holds the
+// TLV descriptor address itself, never the loaded word.
+func machoExecApplyTLVPageOff(w mut Buf, at int, target uint64, input int, r int, symName string) fails NotLinked {
+	let word = ReadU32At(w.b, at) catch {
+	case Short:
+		return linkRefuse("reloc", "input \(input): relocation \(r) is past its section")
+	}
+	if (word & uint32(0xFFC00000)) != uint32(0xF9400000) {
+		return linkRefuse("reloc", "input \(input): relocation \(r) to \(symName) patches \(word), not an ldr x unsigned-offset load")
+	}
+	w.Put32(at, uint32(0x91000000)|(uint32(target&uint64(0xfff))<<uint32(10))|(word&uint32(0x3FF)))
+}
+
 func machoExecApplyRelocs(w mut Buf, ins []machoExecIn, textSecs []machoExecSec, dataSecs []machoExecSec, imps []string, gotAddrs []uint64, gotDefs []string, gotDefAddrs []uint64, st mut LinkStats) fails NotLinked {
 	for i in 0..ins.Len() {
 		let d = ins[i].d
@@ -331,7 +345,9 @@ func machoExecApplyRelocs(w mut Buf, ins []machoExecIn, textSecs []machoExecSec,
 					// 8 is ARM64_RELOC_TLVP_LOAD_PAGE21: the TLV descriptor's
 					// page, computed exactly as a page21 to the descriptor.
 					try machoExecApplyA64(w, at, RelocArm64Page21, t, place, i, r, symName)
-				} else if ty == Arm64RelocPageOff12 || ty == uint32(9) {
+				} else if ty == uint32(9) {
+					try machoExecApplyTLVPageOff(w, at, t, i, r, symName)
+				} else if ty == Arm64RelocPageOff12 {
 					try machoExecApplyPageOff(w, at, t, i, r, symName)
 				} else if ty == Arm64RelocUnsigned {
 					let width = int(uint64(1) << uint64(d.RelocLens[r]))
