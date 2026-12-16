@@ -802,10 +802,44 @@ func elfMachineOf(image string) int {
 	int(b[18]) | int(b[19])<<8
 }
 
+func u32leAt(b []byte, at int) uint32 {
+	uint32(b[at]) | uint32(b[at+1])<<8 | uint32(b[at+2])<<16 | uint32(b[at+3])<<24
+}
+
+// machoIsMacOS is true of a Mach-O 64-bit image (magic feedfacf, little
+// endian) carrying an LC_BUILD_VERSION (0x32) naming platform 1 (macOS).
+func machoIsMacOS(image string) bool {
+	if image.Len() < 32 {
+		return false
+	}
+	let b = image.Bytes()
+	if !(int(b[0]) == 0xcf && int(b[1]) == 0xfa && int(b[2]) == 0xed && int(b[3]) == 0xfe) {
+		return false
+	}
+	let ncmds = int(u32leAt(b, 16))
+	let mut at = 32
+	let mut macOS = false
+	for _ in 0..ncmds {
+		if at+8 > b.Len() {
+			return false
+		}
+		let size = int(u32leAt(b, at+4))
+		if size < 8 {
+			return false
+		}
+		if u32leAt(b, at) == uint32(0x32) && size >= 12 && u32leAt(b, at+8) == uint32(1) {
+			macOS = true
+		}
+		at = at + size
+	}
+	macOS
+}
+
 // BuildPlatformPicksItsRuntimeAndMachine: ergo build, through Dispatch,
 // writes an AArch64 ELF executable exactly when --platform linux/arm64 is
-// given and an x86-64 one for linux/amd64; a platform the native route
-// does not link (windows/amd64) exits 1 with a refusal naming the
+// given and an x86-64 one for linux/amd64, and a Mach-O executable whose
+// LC_BUILD_VERSION names macOS for darwin/arm64; a platform the native
+// route does not link (windows/amd64) exits 1 with a refusal naming the
 // platforms it does link, and writes nothing.
 law BuildPlatformPicksItsRuntimeAndMachine(arm bool) {
 	let mem = fstest.NewMemory()
@@ -831,6 +865,11 @@ law BuildPlatformPicksItsRuntimeAndMachine(arm bool) {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
+	let (dcode, _) = dispatch([]string{"build", "--platform", "darwin/arm64", "-o", "/ws/out/dapp", "./app"})
+	let dimage = mem.ReadFile("/ws/out/dapp") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
 	let (refusedCode, refusal) = dispatch([]string{"build", "--platform", "windows/amd64", "-o", "/ws/out/win", "./app"})
 	let mut wroteRefused = true
 	let _ = mem.ReadFile("/ws/out/win") catch {
@@ -840,7 +879,7 @@ law BuildPlatformPicksItsRuntimeAndMachine(arm bool) {
 	case fs.Denied | fs.Failed:
 		""
 	}
-	code == 0 && elfMachineOf(image) == if arm { 183 } else { 62 } && refusedCode == 1 && !wroteRefused && strings.Contains(refusal, "linux/amd64, linux/arm64 only, not windows/amd64")
+	code == 0 && elfMachineOf(image) == if arm { 183 } else { 62 } && dcode == 0 && machoIsMacOS(dimage) && refusedCode == 1 && !wroteRefused && strings.Contains(refusal, "linux/amd64, linux/arm64, darwin/arm64 only, not windows/amd64")
 }
 
 let onArm64RunHost = context needs os.TestAmbient {
