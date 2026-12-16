@@ -592,6 +592,26 @@
       "killers": ["compiler/nb2/backend:StartObjectIsTheTargets"]
     },
     {
+      "name": "backend-member-law-claims-transitive-role",
+      "origin": "wf10 NB2-SCORE-INSTANTIATES-GENERIC-AND-EXTERN-MEMBER-LAW-CLAIMS-P2 r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreExpandClaimRoles",
+      "from": "\t\t\tfor i in 0..incs.Len() {\n",
+      "to": "\t\t\tfor i in 0..0 {\n",
+      "rule": "A claim provides every role its claimed role embeds, through each embedded role's own embeddings: a member law of a role two embeddings away is instantiated at the claimant, not left uninstantiated.",
+      "killers": ["compiler/nb2/backend:law:MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims"]
+    },
+    {
+      "name": "backend-member-law-claims-generic-role-owner",
+      "origin": "wf10 NB2-SCORE-INSTANTIATES-GENERIC-AND-EXTERN-MEMBER-LAW-CLAIMS-P2 r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreUnownGenericRoleLaws",
+      "from": "\t\t\tif ok && d.K.Roles[idx].Params.Len() > 0 {\n",
+      "to": "\t\t\tif false && ok && d.K.Roles[idx].Params.Len() > 0 {\n",
+      "rule": "A member law of a parameterized operation type (Functor[T]) lowers at a generic provider (Box[int]) without binding its owner role as a capability, so it is not refused \"capability: a type of kind 10\".",
+      "killers": ["compiler/nb2/backend:law:MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims"]
+    },
+    {
       "name": "backend-lib-drops-runtime-objects",
       "origin": "wf10 NB2-BUILD-LIB-WRITES-A-NATIVE-ARCHIVE-AND-HEADER-P2",
       "file": "compiler/nb2/backend/lib.ergo",
