@@ -283,6 +283,18 @@
       "killers": [
         "compiler/nb2/cmd/nb2:CorpusShardFailsOnACheckerRefusal"
       ]
+    },
+    {
+      "name": "nb2-test-host-fs-writes-real",
+      "origin": "wf10 NB2-INTERP-MODELS-HOST-FS-WRITES-STAT-CLONE-AND-BOUNDED-MAP-P3 r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "onNb2Test",
+      "from": "\tfs.Writes:   fs.NewTestHost(),\n",
+      "to": "\tfs.Writes:   fstest.NewMemory(),\n",
+      "rule": "onNb2Test's fs.Writes is the case folder's TestHost (fs.NewTestHost), the same store as fs.Files, fs.Scans and fs.Entries, so the interpreter's FS write, stat and bounded map see one file: on fstest Memory the write goes to another store and the stat and bounded read are NotFound.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:FsWritesStatAndBoundedMapObservedOnTestHost"
+      ]
     }
   ]
 }

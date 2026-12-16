@@ -256,12 +256,12 @@ func OpenDiskRoot(_ testDisk, dir string, _ func(fs.HostRoot)) fails fs.NotFound
 // onNb2Test is run's row for a test: the runner's TestAmbient provides the
 // hosts, so entryRefused's early refusal is observed as main() observes it.
 let onNb2Test = context needs os.TestAmbient {
-	fs.Files:    fstest.NewMemory(),
-	fs.Writes:   fstest.NewMemory(),
-	fs.Scans:    fstest.NewMemory(),
-	fs.Entries:  fstest.NewMemory(),
-	fs.Owns:     fstest.NewMemory(),
-	fs.Pages:    fstest.NewMemory(),
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	fs.Scans:    fs.NewTestHost(),
+	fs.Entries:  fs.NewTestHost(),
+	fs.Owns:     fs.NewTestHost(),
+	fs.Pages:    fs.NewTestHost(),
 	interpDisk:  testDisk{h: fs.NewTestHost()},
 	io.Stderr:   io.NewRecorder(),
 	os.Process:  os.NewTestHost(),
@@ -281,6 +281,61 @@ test StageRefusesAMainWhoseCapabilitiesItCalls {
 	assert why == "refused func main takes Console, which the interpreter does not provide"
 }
 
+// mainFsProbeProgram is Main writing Strs[1] to the file Strs[0]
+// (ergo_fs_write_file, how 0), stating it (ergo_fs_stat), reading it back
+// bounded (ergo_fs_open_bounded, limit 1 << 20) and removing it
+// (ergo_fs_remove), printing the bounded text then the write's, stat's,
+// bounded read's and remove's errnos and the stat's size, and returning
+// the size: a direct mir program, so the test needs no std lowering and
+// exercises the host's fs.Writes, fs.Files and fs.Entries on the tape.
+func mainFsProbeProgram(path string, body string) mir.Program {
+	let mut t = mir.NewTable()
+	let statT = mir.TupleOf(&t, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt})
+	let boundT = mir.TupleOf(&t, []int{mir.TString, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TString, mir.TInt})
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	let field = func(d int, a int, b int) mir.Ins { mir.Ins{Op: mir.OField, D: d, A: a, B: b, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let str = func(d int, a int) mir.Ins { mir.Ins{Op: mir.OStr, D: d, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let num = func(d int, k int) mir.Ins { mir.Ins{Op: mir.OConst, D: d, A: -1, B: -1, C: -1, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	let mut code = []mir.Ins{
+		str(0, 0),
+		str(1, 1),
+		num(2, 0),
+		ext(3, []int{0, 1, 2, 2}, "ergo_fs_write_file"),
+		ext(4, []int{0}, "ergo_fs_stat"),
+		field(5, 4, 0),
+		field(6, 4, 4),
+		num(7, 1<<20),
+		ext(8, []int{0, 7}, "ergo_fs_open_bounded"),
+		field(9, 8, 0),
+		field(10, 8, 6),
+		ext(-1, []int{9}, "ergo_io_print"),
+		ext(11, []int{0}, "ergo_fs_remove"),
+	}
+	let mut locals = []int{mir.TString, mir.TString, mir.TInt, mir.TInt, statT, mir.TInt, mir.TInt, mir.TInt, boundT, mir.TString, mir.TInt, mir.TInt}
+	let mut next = locals.Len()
+	for x in []int{3, 5, 6, 10, 11} {
+		code = code.Append(ext(next, []int{x}, "itoa"))
+		code = code.Append(ext(-1, []int{next}, "ergo_io_print"))
+		locals = locals.Append(mir.TString)
+		next = next + 1
+	}
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let f = mir.NewFunc("main", 0, locals, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{path, body}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// FsWritesStatAndBoundedMapObservedOnTestHost: observe of the FS write,
+// stat and bounded map snippet on the test host (onNb2Test's
+// fs.NewTestHost capabilities, on the case folder) observes it without
+// refusal in plain, SSA and counted forms, and the file is written, sized,
+// read and removed: on a host without the write (fstest Memory in
+// fs.Writes alone) the stat and the bounded map would be NotFound.
+test FsWritesStatAndBoundedMapObservedOnTestHost {
+	let p = mainFsProbeProgram("nb2-fs-probe", "hello")
+	let got = with onNb2Test { observe(p, "main", 1) }
+	assert got == "exit 0 |hello05000"
+}
+
 // run is the interpreter's observation of prog; cores answers its
 // ergo_os_num_cpu.
 func run(prog mir.Program, result string, cores int) string needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | interpDisk | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
@@ -290,6 +345,9 @@ func run(prog mir.Program, result string, cores int) string needs fs.Files | fs.
 	}
 	let args = if result == "main" { []interp.V{} } else { []interp.V{interp.IntV(1)} }
 	// touched for POLY: the host entry answers the program's host reads.
+	// The full host entry (interp.RunHostFull( before the host-tape
+	// entries unit renamed it) performs fs.Writes, fs.Scans and fs.Entries
+	// from the context on the host tape.
 	let disk = InForce[interpDisk]()
 	let (m, r) = interp.RunHost(prog, args, 100000000, cores, interpDisk.LinkHost(), func(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 		with disk {
