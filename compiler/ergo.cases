@@ -126,7 +126,6 @@ property main.UnimportedPatternQualifierIsRefused tape h1:DIk8XUJ+z9El8IXMTBj8YE
 property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:dGkGY/6PA7xoJl2ytHIcOAnfwQIOZesTPvoFfdlCs6k= -
 property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:gZz9ia8h+fdJ2ZJS6QpNPul3Wgp5TuwuIKbEIFeXOdo= -
 property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:imk3yUoNLVsyKXRp5c/VSCn394XmyMXTyNZKJS3rGwM= -
-property main.VerifyHygieneMatchesRulesAndPassesRepo tape h1:97N1ymxzB43haojC2ZJbbi10HMABelN8P8BucESE9z8= -
 property main.VoidCallCatchIsTyped tape h1:sh4QQKQzb5gAPfORWBg6TdzwJ4+/nmWAfZw283UkHYE= -
 property main.WarmLintIsFreshLint tape h1:AENNVMi8Upzi+ULp/AaUGQdonlSNvQgeo1jQCNY9FVU= -
 property main.WarmLintIsFreshLint tape h1:Nok5M4sg6oIZTQE1Wiv8GS8sKm0KDIs7shd1OgBi2BE= 19bb8c7e0389b4,0,80,0,7
