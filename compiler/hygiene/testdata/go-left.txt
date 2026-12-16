@@ -131,7 +131,6 @@ scripts/tzdata/ generated STD-TZ-ZONES-ARE-WRITTEN-FROM-A-ZIC-TREE-WITHOUT-GO --
 scripts/vetgoos/ tool GATE-GO-RUNNER-DELETED -- ergo.work task gate run by ergo task (compiler/task)
 scripts/workcost/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 site/examples/checked/lookup/go/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-std/elementary_tables_test.go generated STD-MATH-ELEMENTARY-TABLES-ARE-HELD-WITHOUT-GO -- laws of std/math
 std/embed.go runtime STD-GO-FILES-DELETED -- the Ergo CLI own std (ERGO_STD); the seed carries std
 std/gostd/ runtime STD-GO-FILES-DELETED -- the Ergo CLI own std (ERGO_STD); the seed carries std
 std/main_test.go runtime STD-GO-FILES-DELETED -- the Ergo CLI own std (ERGO_STD); the seed carries std
