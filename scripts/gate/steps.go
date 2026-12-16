@@ -345,7 +345,7 @@ func declareSteps(root string, packages []string) ([]*Step, error) {
 	add(effectMappingStep())
 
 	add(&Step{Name: "gofmt", Argv: gofmtScript.command(append([]string{"gofmt"}, gofmtDirectories...)...), Class: classFast})
-	// The rules of the tracked tree (internal/residue): one check that keeps
+	// The rules of the Go sources (internal/residue): one check that keeps
 	// its answers in Ergo's store, so it reruns only the rules an edit
 	// reaches; it writes no file (its -fix does).
 	add(&Step{Name: "residue rules", Argv: []string{"go", "run", "./scripts/residue"}, Class: classFast})
@@ -493,6 +493,10 @@ func declareSteps(root string, packages []string) ([]*Step, error) {
 	// Declared after examples (default), whose order test pins it right after
 	// build bin/ergo.
 	add(buildSelf())
+	// The rules of the tracked tree whose subject is no Go source
+	// (compiler/hygiene): the self-hosted CLI judges them, beside residue
+	// rules, which keeps the rules of the Go sources.
+	add(&Step{Name: "hygiene rules", Needs: []string{buildSelfStep}, Argv: []string{"./bin/ergo-self", "verify", "hygiene"}, Class: classFast})
 	add(downstreamStep())
 	add(&Step{Name: "model baton", Needs: []string{buildCLIStep}, Argv: []string{"./bin/ergo", "test", "models/baton"}, Class: classHeavy})
 

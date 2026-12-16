@@ -538,7 +538,7 @@ case9() {
   for c in '-- Unreachable ratchet' 'WrittenFormsRoundTrip' 'bin/ergo-self fmt --check' \
     '-- the std checks' 'TestStdCoverageIsTotal' 'TestExternArgumentClauses' \
     'bin/ergo-self check ./std/...' '-- the sealing check' \
-    'TestSealingIsTheVisibilityRule' 'go run ./scripts/residue'; do
+    'TestSealingIsTheVisibilityRule' 'bin/ergo-self verify hygiene' 'go run ./scripts/residue'; do
     n=$(grep -n -F -- "$c" "$log" | head -n 1 | cut -d: -f1)
     [ -n "$n" ] && [ "$n" -lt "$caller" ] || { report 9 fail "'$c' is not before the caller's lines"; return; }
   done
@@ -546,7 +546,7 @@ case9() {
   [ -n "$n" ] && [ "$n" -gt "$caller" ] || { report 9 fail "nb2agree is not after the caller's lines"; return; }
   f=$(grep -n -F -- 'nb2fixpoint' "$log" | head -n 1 | cut -d: -f1)
   [ -n "$f" ] && [ "$f" -gt "$n" ] || { report 9 fail "nb2fixpoint is not after nb2agree"; return; }
-  report 9 ok "ratchet, format fixpoint, the std line naming the surface enumerations, the sealing check and residue before the caller's lines; nb2agree after them, nb2fixpoint last"
+  report 9 ok "ratchet, format fixpoint, the std line naming the surface enumerations, the sealing check, the hygiene rules and residue before the caller's lines; nb2agree after them, nb2fixpoint last"
 }
 
 case10() {

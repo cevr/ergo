@@ -52,9 +52,13 @@
 #                     at load 60, 2026-12-10)
 #   LAND_RATCHET_TIMEOUT seconds for the check ratchet's regeneration (2400; it took
 #                     893-910 s on this host, 2026-12-05)
-#   LAND_RESIDUE      the residue command (go run ./scripts/residue). The Light verify
-#                     runs it with -fix first (its fixes are committed, its exit
-#                     recorded), then alone as a line: a finding left fails the landing
+#   LAND_RESIDUE      the hygiene rules' command, both of them by default: bin/ergo-self
+#                     verify hygiene (the rules of the tree in Ergo, compiler/hygiene),
+#                     then go run ./scripts/residue (the rules of its Go sources).
+#                     The Light verify runs each with its fix first (--fix, -fix: its
+#                     fixes are committed, its exit recorded), then each alone as a
+#                     line: a finding left fails the landing. Set, it names the one
+#                     command that stands for both
 #   LAND_RATCHET      the command that writes internal/selfhostcheck/testdata/
 #                     check_agree.sites again (ERGO_WRITE_RATCHET=1 go test
 #                     -run '^TestCompilerCheckAgrees$' ./internal/selfhostcheck). It runs
@@ -150,7 +154,13 @@ setup() {
   AGREE_TIMEOUT=${LAND_AGREE_TIMEOUT:-1200}
   FIXPOINT_TIMEOUT=${LAND_FIXPOINT_TIMEOUT:-3600}
   RATCHET_TIMEOUT=${LAND_RATCHET_TIMEOUT:-2400}
-  RESIDUE=${LAND_RESIDUE:-go run ./scripts/residue}
+  if [ -n "${LAND_RESIDUE:-}" ]; then
+    HYGIENE=
+    RESIDUE=$LAND_RESIDUE
+  else
+    HYGIENE='bin/ergo-self verify hygiene'
+    RESIDUE='go run ./scripts/residue'
+  fi
   RATCHET=${LAND_RATCHET:-ERGO_WRITE_RATCHET=1 go test -count=1 -timeout ${RATCHET_TIMEOUT}s -run '^TestCompilerCheckAgrees$' ./internal/selfhostcheck}
   BODIES=${LAND_BODIES:-go run ./scripts/exportgen && sh scripts/land/update-bodies.sh}
   STDSNAP=${LAND_STDSNAP:-go run ./scripts/stdlaws && go test -count=1 ./internal/stage0front -run '^TestStdSnapshotIsCurrent$' -update-std-snapshot}
@@ -961,17 +971,26 @@ STD_RUN='TestStdGoShareOnlyFalls|TestStdSnapshotIsCurrent|TestStdExternCallersHo
 SEAL_RUN='TestSealingIsTheVisibilityRule'
 
 # lander_cheap runs the lander's own checks of under about a minute, before
-# the heads' lines: residue (its -fix pass first, whose fixes are committed
-# and whose exit is recorded; then residue alone, a line: a finding left
-# fails the landing), the Unreachable ratchet, the format fixpoint, the std
+# the heads' lines: the hygiene rules, then residue (each its fix pass first,
+# whose fixes are committed and whose exit is recorded; then each alone, a
+# line: a finding left fails the landing), the Unreachable ratchet, the format fixpoint, the std
 # checks and the sealing check (the check package's: its own line).
 lander_cheap() {
   if [ "$TOOLS" = skip ] && [ -z "${LAND_RESIDUE:-}" ]; then
+    [ -z "$HYGIENE" ] || echo "-- $HYGIENE (skipped: LAND_TOOLS=skip)"
     echo "-- $RESIDUE (skipped: LAND_TOOLS=skip)"
   else
+    if [ -n "$HYGIENE" ]; then
+      echo "== $HYGIENE --fix (its fixes are committed; the line after it blocks)"
+      bounded timeout "$VERIFY_TIMEOUT" sh -c "$HYGIENE --fix" </dev/null
+      echo "HYGIENE --fix exit $? $(now)"
+    fi
     echo "== $RESIDUE -fix (its fixes are committed; the line after it blocks)"
     bounded timeout "$VERIFY_TIMEOUT" sh -c "$RESIDUE -fix" </dev/null
     echo "RESIDUE -fix exit $? $(now)"
+    if [ -n "$HYGIENE" ]; then
+      vline "$HYGIENE" bounded timeout "$VERIFY_TIMEOUT" sh -c "$HYGIENE" || return 1
+    fi
     vline "$RESIDUE" bounded timeout "$VERIFY_TIMEOUT" sh -c "$RESIDUE" || return 1
   fi
   max=${UNREACHABLE_MAX:-$(unreachable_count "$P")}
