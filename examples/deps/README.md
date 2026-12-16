@@ -24,7 +24,7 @@ The program is a module of packages (`ergo.mod`: `module deps`), in the Go layou
 | --- | --- |
 | `graph/` | A directed graph over any ordered node type. `graph.ergo` (`Graph[N ordered]`, `Of`, `Add`, `Link`, `Order` failing `Cycle[N]` with the cycle's path, `Path`, and their laws). Pure. |
 | `resolve/` | The resolver and its contract. `index.ergo` (the contract `Index`, an operation type with two laws, its failures, and `Constraint`: a std `semver.Range` with the text the manifest wrote), `resolve.ergo` (`Resolve`, its failures `NoVersion`, `NoPlan`, `TooHard`, `Circular`, and `Why`), `table.ergo` (`Table`, an in-package `Index`, and the generators the laws run over), `faulty_tests.ergo`. Pure but for its `Index`. |
-| `manifest/` | The file format. `manifest.ergo` (`Manifest`, `BadLine`, the machine `Reader` whose state is the block being read, `Step`, `Read`), `Format` and two laws), `tests.ergo` (the stories of its lines). Pure. |
+| `manifest/` | The file format. `manifest.ergo` (`Manifest`, `BadLine`, the machine `Reader` whose state is the block being read, `Step`, `Read`, `Format` and two laws), `tests.ergo` (the stories of its lines). Pure. |
 | `memory/` | `Registry`, the `Index` of a manifest's releases (`NewRegistry`), which keeps `Index`'s laws and, by the law `ResolvesAsTable`, resolves as `resolve.Table` does. |
 | `cmd/deps/` | The binary. `main.ergo` binds the host's `os.Process`, `fs.Files` and `io.Stdout`, and a `memory.Registry` of the manifest, and is the only place that chooses them. Its law `EveryPlanResolvesAgain` runs the commands over an `fstest.Memory`; the recorded cases under `cases/` hold each command's output and each failure's message. |
 
