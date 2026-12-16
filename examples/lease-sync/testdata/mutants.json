@@ -408,6 +408,17 @@
       "killers": [
         "examples:lease-sync"
       ]
+    },
+    {
+      "name": "rpx1-source-without-codec",
+      "origin": "wf10 RPX1",
+      "file": "examples/lease-sync/replica/frame.ergo",
+      "from": "type Source[S wire, C, E, R] {",
+      "to": "type Source[S, C, E, R] {",
+      "rule": "A sync source's state has a codec, so a state with a part that has none (a server handle) is refused at the Source and the diagnostic names the part.",
+      "killers": [
+        "examples/lease-sync/replica:SourceRefusesNonWireState"
+      ]
     }
   ]
 }
