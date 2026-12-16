@@ -105,6 +105,15 @@ func MachOStartArm64(mainName string, initName string) Object fails UndefinedLab
 		s.Move(A64X0, A64X19)
 		s.Move(A64X1, uint8(20))
 		s.Move(A64X2, uint8(21))
+		// The runtime's init took this thread's block and stored it in
+		// its pthread TSD slot (ergo_tb_slow in ergo_thread.c): publish
+		// that slot's byte offset before any emitted code runs, so a
+		// darwin prologue reads the block through TPIDRRO_EL0's array
+		// as Go's load_g does, never through TPIDR_EL0 (0 on macOS).
+		s.Call(o.EnsureUndefSym("_ergo_darwin_tb_init"))
+		s.Move(A64X0, A64X19)
+		s.Move(A64X1, uint8(20))
+		s.Move(A64X2, uint8(21))
 	}
 	s.Call(mainSym)
 	if initName != "" {
