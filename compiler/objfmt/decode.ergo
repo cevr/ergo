@@ -438,6 +438,10 @@ func machoRelocTypeValid(cpuType uint32, rType uint32) bool {
 		rType == Arm64RelocPageOff12 ||
 		rType == Arm64RelocGotLoadPage21 ||
 		rType == Arm64RelocGotLoadPageOff12 ||
+		// ARM64_RELOC_TLVP_LOAD_PAGE21 (8) and _PAGEOFF12 (9): a TLV
+		// descriptor load, page/offset of the descriptor like page21/12.
+		rType == uint32(8) ||
+		rType == uint32(9) ||
 		rType == Arm64RelocAddend
 }
 
