@@ -6,6 +6,7 @@ property compiler/check/expr.WiredCallRecordsAppendFormPairRow tape h1:en7rqHdl3
 property compiler/check/expr.WiredCallRecordsAppendFormPairRow tape h1:uxHh87q+Lq8yD/lbn3LpQ4nzoluVZeq4PkcGrBuiOO8= -
 property compiler/check/rows.StdExternCallerMustHoldItsAuthority tape h1:AsZVM8dAM6F2vt44pCxo6suPf3kuLu8RTU6nJqjSFS8= -
 property compiler/cmd/ergo.FilterFlagsSelectWhatTheEvaluatorRuns tape h1:qJ0euu7+Lbp9sLkgad48XF7KWdoOqHp008zr91JVPPM= -
+property compiler/cmd/ergo.MutantKillerRunIsBoundedAndAKilledRunIsUnjudged tape h1:GDn5pb+F1FEGOHxPu7XdFUBVKDXq65yWJPrJLptnkWY= -
 property compiler/cmd/ergo.exec.Runner.EnvIsExact/for/taskRunCountingRunner tape h1:8gRLZ7SLgXtNrtc/3Ank7XvPJRNpLW9T8OGxQkaH91w= -
 property compiler/cmd/ergo.exec.Runner.LookupUsesChildPath/for/taskRunCountingRunner tape h1:8gRLZ7SLgXtNrtc/3Ank7XvPJRNpLW9T8OGxQkaH91w= -
 property compiler/cmd/ergo.exec.Runner.ShellRunsAsWritten/for/taskRunCountingRunner tape h1:8gRLZ7SLgXtNrtc/3Ank7XvPJRNpLW9T8OGxQkaH91w= -
