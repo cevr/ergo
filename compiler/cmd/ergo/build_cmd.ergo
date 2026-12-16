@@ -1276,10 +1276,17 @@ let onArm64RunHost = context needs os.TestAmbient {
 // qemu-aarch64-static); "" when both print 42 and exit 0, else what
 // differed.
 func arm64HelloRun() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	arm64RunAgrees("func Main(argc int) int {\n\targc*7 + 35\n}\n", "42\n")
+}
+
+// arm64RunAgrees builds a package whose app/main.ergo is src for
+// linux/arm64 and linux/amd64, runs both (the arm64 one under qemu), and
+// answers "" when both exit 0 and print want, else what each did.
+func arm64RunAgrees(src string, want string) string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
 	fs.Writes.MkdirAll(dir + "/ws/app") catch { case fs.Denied | fs.Failed: return "mkdir \(dir)/ws/app" }
 	fs.Writes.WriteFile(dir+"/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write ergo.mod" }
-	fs.Writes.WriteFile(dir+"/ws/app/main.ergo", "func Main(argc int) int {\n\targc*7 + 35\n}\n") catch {
+	fs.Writes.WriteFile(dir+"/ws/app/main.ergo", src) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return "write main.ergo"
 	}
@@ -1316,7 +1323,7 @@ func arm64HelloRun() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	case exec.NotFound | exec.Denied | exec.Failed:
 		return "run linux-amd64"
 	}
-	if arm.Status != 0 || arm.Stdout != "42\n" || arm.Status != amd.Status || arm.Stdout != amd.Stdout || arm.Stderr != amd.Stderr {
+	if arm.Status != 0 || arm.Stdout != want || arm.Status != amd.Status || arm.Stdout != amd.Stdout || arm.Stderr != amd.Stderr {
 		return "arm64 exit \(arm.Status) out \(strconv.Quote(arm.Stdout)) err \(strconv.Quote(arm.Stderr)); amd64 exit \(amd.Status) out \(strconv.Quote(amd.Stdout)) err \(strconv.Quote(amd.Stderr))"
 	}
 	""
@@ -1335,5 +1342,18 @@ test Arm64HelloRunsUnderQemu {
 		return
 	}
 	let rep = with onArm64RunHost { arm64HelloRun() }
+	assert rep == ""
+}
+
+// Arm64IntTextRunsUnderQemu: an int's decimal text ("\(n)", emit's
+// intText) on arm64, where RetReg(0) is also the first argument register:
+// the value, the digit pointer and the cell's copy cursor must not share
+// x0. The text must read "-1234567" from its start (42, else 7).
+test Arm64IntTextRunsUnderQemu {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = with onArm64RunHost { arm64RunAgrees("func Main(argc int) int {\n\tlet s = \"\\(argc * -1234567)\"\n\tif s == \"-1234567\" { 42 } else { 7 }\n}\n", "42\n") }
 	assert rep == ""
 }
