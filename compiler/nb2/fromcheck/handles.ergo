@@ -36,7 +36,7 @@ import strings
 // No std name appears here: the residue rule Nb2NamesNoStdType holds it.
 
 // handleKinds are the runtime kinds a t row may give a handle.
-let handleKinds = []string{"cell", "secret", "queue", "openqueue", "taskset", "timeline", "mapped", "alarms", "testdir", "root", "deadline", "running", "scriptop", "taskalarm"}
+let handleKinds = []string{"cell", "secret", "queue", "openqueue", "taskset", "timeline", "mapped", "alarms", "testdir", "root", "deadline", "running", "scriptop", "taskalarm", "actor"}
 
 // handleDecl is where a handle type is declared: its package, its name
 // there, its extern Go target, and (for an Ergo-bodied extern type) the
@@ -73,6 +73,18 @@ func handleTypeOf(pb mut Pb, at int, name string, args []int) option.Option[int]
 			let hn = row.Kind + ":" + target
 			pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target, ergoAt: -1, ergoName: ""})
 			let ty = mir.Intern(&pb.tab, mir.Type{Kind: mir.KHandle, Name: hn, Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: args[0], Value: args[1], Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: hn + argKey(pb, args)})
+			return option.Some{ty}
+		}
+		// An actor (std actor's Actor[S, E, D, F]) holds its signal E as
+		// the T its rows spell and its state S as A; its key names all
+		// four.
+		if row.Kind == "actor" {
+			if args.Len() != 4 {
+				return option.None
+			}
+			let hn = row.Kind + ":" + target
+			pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target, ergoAt: -1, ergoName: ""})
+			let ty = mir.Intern(&pb.tab, mir.Type{Kind: mir.KHandle, Name: hn, Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: args[1], Value: args[0], Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: hn + argKey(pb, args)})
 			return option.Some{ty}
 		}
 		if args.Len() > 1 {
@@ -314,6 +326,9 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 	// A task set and a task are the generics worker's handles (tasks.ergo).
 	if strings.HasPrefix(ht.Name, "taskset:") || ht.Name == "prelude.Task" {
 		return try taskMethod(pb, fb, n, ce, try exprTo(pb, fb, se.X, rt), rt, name)
+	}
+	if strings.HasPrefix(ht.Name, "actor:") {
+		return refuse(actorWaits(name))
 	}
 	match pb.handles.Get(ht.Name) {
 	case option.Some as hd:
@@ -749,6 +764,11 @@ func queueCloserRun(src string) string {
 // operation function), taking the parameters ps and giving result; the
 // descriptor, when the row names one, is the local after the parameters.
 func handleFunc(pb mut Pb, row nativert.Row, ps []int, result int) []mir.Ins fails Refused {
+	for t in ps.Append(result) {
+		if t < pb.tab.Types.Len() && strings.HasPrefix(pb.tab.Types[t].Name, "actor:") {
+			return refuse(actorWaits(row.Extern.Name))
+		}
+	}
 	let mut held = -1
 	if result < pb.tab.Types.Len() && pb.tab.Types[result].Kind == mir.KHandle {
 		held = pb.tab.Types[result].Elem
@@ -781,6 +801,14 @@ func handleFunc(pb mut Pb, row nativert.Row, ps []int, result int) []mir.Ins fai
 	let d = if handleFuncDesc(row) { n + 1 } else { n }
 	code = code.Append(mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
 	code.Append(ins(mir.ORet, -1, d, -1, -1))
+}
+
+// actorWaits is why nb2 refuses the actor operation op: an actor's rows
+// (start, Send, Stop, halt over compiler/nativert/actor.c's
+// ergo_actor_h_*) need start's spec per machine site and a signal passed
+// by address, which docs/specs/native-backend/actor-rows.md's AR-4 lowers.
+func actorWaits(op string) string {
+	"handle: actor.\(op) waits on nb2's actor lowering (actor-rows.md AR-4: start's spec per machine site, a signal by address)"
 }
 
 // isHandleFunc is whether the c row of an extern function spells a handle
