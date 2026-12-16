@@ -1192,6 +1192,38 @@
       "killers": [
         "modules/board/serve:law:OverBudgetWriteIsAnsweredOrUnwritten"
       ]
+    },
+    {
+      "name": "board-tailnet-name-first-word",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/tailnet/tailnet.ergo",
+      "from": "\tlet name = if fields.Len() > 5 { strings.Join(fields[5:], \" \") } else { fields[2] }\n",
+      "to": "\tlet name = if fields.Len() > 5 { fields[5] } else { fields[2] }\n",
+      "rule": "A login list entry's name is every NAME word after ROLE joined by one space, else its handle.",
+      "anchor": {
+        "tests": [
+          "modules/board/tailnet:law:TestParseLoginList"
+        ]
+      },
+      "killers": [
+        "modules/board/tailnet:law:TestParseLoginList"
+      ]
+    },
+    {
+      "name": "board-serve-tree-all-for-one",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\t\tStrategy:  supervise.RestForOne,\n",
+      "to": "\t\tStrategy:  supervise.AllForOne,\n",
+      "rule": "A crashed HTTP worker restarts alone: the writer and the wait hub started before it keep their generation and their parked waits.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:TestServeWaitConformsToTheEventLogModel"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:TestServeWaitConformsToTheEventLogModel"
+      ]
     }
   ]
 }
