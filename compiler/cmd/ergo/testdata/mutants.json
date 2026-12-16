@@ -1471,7 +1471,7 @@
       "file": "compiler/cmd/ergo/build_cmd.ergo",
       "decl": "runBuildCore",
       "from": "\t\t\ttestexec.EmittedFile{Path: \"lib\" + plan.TargetName + \".a\", Content: lib.Archive.Text()},\n\t\t\ttestexec.EmittedFile{Path: \"include/\" + plan.TargetName + \".h\", Content: lib.Header},\n",
-      "to": "\t\t\ttestexec.EmittedFile{Path: \"go.mod\", Content: \"module \" + plan.TargetName + \"\\n\"},\n\t\t\ttestexec.EmittedFile{Path: plan.TargetName + \".go\", Content: \"package \" + plan.TargetName + \"\\n\"},\n",
+      "to": "\t\t\ttestexec.EmittedFile{Path: \"go.mod\", Content: \"module \" + plan.TargetName + \"\\n\"},\n\t\t\ttestexec.EmittedFile{Path: plan.TargetName + \".go\", Content: \"package \" + plan.TargetName + \"\\n/*\\n\" + lib.Header + \"*/\\n\"},\n",
       "rule": "ergo build --lib writes the direct backend's static archive lib<name>.a and its C header include/<name>.h, never a Go module (go.mod and <name>.go).",
       "killers": ["compiler/cmd/ergo:law:BuildLibWritesANativeArchiveAndHeader"]
     }
