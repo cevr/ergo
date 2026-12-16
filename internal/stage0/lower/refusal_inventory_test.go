@@ -21,7 +21,7 @@ func TestRefusedFamiliesHaveWitnesses(t *testing.T) {
 		t.Fatalf("refusal domain was sampled in this package (%d candidates); increase its bound", total)
 	}
 	sources = append(sources, ss...)
-	for _, root := range []string{"../check/testdata", "../testdata", "../../../examples", "testdata"} {
+	for _, root := range []string{"../../../conformance/check/accept/check", "../../../conformance/check/accept/stage0", "../../../conformance/check/probes", "../../../conformance/check/reject", "../../../examples", "../../../conformance/check/accept/lower"} {
 		err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 			if err != nil {
 				return err

@@ -13,7 +13,7 @@ import (
 // Bang. row-gap-witness.ergo: a row built during discovery, error[Fault[f's
 // type]], must not make a valid later instantiation wider than itself.
 func TestRowVariableWitnesses(t *testing.T) {
-	files, _ := filepath.Glob(filepath.Join("testdata", "classf", "*.ergo"))
+	files, _ := filepath.Glob(filepath.Join("../../../conformance/check/accept/check", "classf", "*.ergo"))
 	if len(files) < 67 {
 		t.Fatalf("want the 44 witnesses and controls of rounds 12 to 16, found %v", files)
 	}

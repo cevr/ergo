@@ -1,4 +1,4 @@
-// want S102
+// The first-line marker moved to the diagnostic lines.
 
 type OrderNotFound { ID string }
 type GatewayDown {}
@@ -16,7 +16,7 @@ type Gateway {
 	Charge(order Order) string fails GatewayDown,
 }
 
-type MemoryOrders {}
+type MemoryOrders {} implements Orders
 
 func Find(_ MemoryOrders, id string) Order fails OrderNotFound {
 	if id == "42" {
@@ -31,12 +31,18 @@ func Charge(_ FakeGateway, order Order) string fails GatewayDown {
 	return "auth-7"
 }
 
-// The body calls Gateway, but the needs clause lists only Orders.
-func pay(id string) string fails OrderNotFound | GatewayDown needs Orders {
+func pay(id string) string fails OrderNotFound | GatewayDown needs Orders | Gateway {
 	let order = try Orders.Find(id)
 	return Gateway.Charge(order)
 }
 
+// main supplies Orders but not Gateway, and main's needs clause has only Console.
 func main() needs Console {
-	Console.Println("unused")
+	let outcome = with context { Orders: MemoryOrders{} } { pay("42") } catch { // want S102 S108
+	case OrderNotFound:
+		"no such order"
+	case GatewayDown:
+		"gateway down"
+	}
+	Console.Println("\(outcome)")
 }
