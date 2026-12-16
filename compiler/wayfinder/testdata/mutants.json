@@ -96,6 +96,30 @@
       "killers": [
         "compiler/wayfinder:law:WayfinderCheckAndFrontierLaw"
       ]
+    },
+    {
+      "name": "wayfinder-help-omits-a-subcommand",
+      "origin": "W1214D WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO-P4",
+      "file": "compiler/wayfinder/cli.ergo",
+      "decl": "cliHelp",
+      "from": "\tfor i in 0..cliCommandNames.Len() {",
+      "to": "\tfor i in 0..cliCommandNames.Len()-1 {",
+      "rule": "The help names every subcommand the dispatcher accepts.",
+      "killers": [
+        "compiler/wayfinder:law:WayfinderCliSnapshotAndHelpLaw"
+      ]
+    },
+    {
+      "name": "wayfinder-cli-drift-ignored",
+      "origin": "W1214D WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO-P4",
+      "file": "compiler/wayfinder/cli.ergo",
+      "decl": "cliRunCheck",
+      "from": "\tlet doc = ParseSnapshot(text) catch {\n\tcase WayfinderError as failure:\n\t\tio.Stderr.Eprintln(\"wayfinder: invalid snapshot \" + path + \": \" + failure.Message)\n\t\treturn 1\n\t}",
+      "to": "\tlet doc = ParseSnapshot(text) catch {\n\tcase WayfinderError as failure:\n\t\tio.Stderr.Eprintln(\"wayfinder: invalid snapshot \" + path + \": \" + failure.Message)\n\t\treturn 0\n\t}",
+      "rule": "check exits 1 when a snapshot's schema or canonical bytes are invalid, not silently accepting the drift.",
+      "killers": [
+        "compiler/wayfinder:law:WayfinderCliSnapshotAndHelpLaw"
+      ]
     }
   ]
 }
