@@ -1067,13 +1067,13 @@ func machoU64At(raw []byte, at int) uint64 {
 
 func machoPutU32(b mut []byte, at int, v uint32) {
 	for i in 0..4 {
-		b[at+i] = byte((v >> uint32(8*i)) & uint32(0xff))
+		(*b)[at+i] = byte((v >> uint32(8*i)) & uint32(0xff))
 	}
 }
 
 func machoPutU64(b mut []byte, at int, v uint64) {
 	for i in 0..8 {
-		b[at+i] = byte((v >> uint64(8*i)) & uint64(0xff))
+		(*b)[at+i] = byte((v >> uint64(8*i)) & uint64(0xff))
 	}
 }
 
