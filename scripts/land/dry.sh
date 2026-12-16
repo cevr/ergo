@@ -467,14 +467,14 @@ case7() {
   out=$(sh "$LAND" run --group d7 --head "dry-7-head=$x" 2>&1)
   [ $? = 0 ] || { report 7 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$m") || { report 7 fail "$got"; return; }
-  grep -qx '== go run ./scripts/nativert-prebuilt' "$T/logs/gd7.log" &&
-    grep -qx '== go run ./scripts/nativert-prebuilt -check' "$T/logs/gd7.log" ||
+  grep -qx '== sh compiler/nativert/prebuilt.sh' "$T/logs/gd7.log" &&
+    grep -qx '== sh compiler/nativert/prebuilt.sh --check' "$T/logs/gd7.log" ||
     { report 7 fail 'the landing did not make the prebuilt runtime again'; return; }
   y=$(mkhead dry-7-same "$got") || { report 7 fail 'mkhead same'; return; }
   out=$(sh "$LAND" run --group d7s --mode ordinary --head "dry-7-same=$y" 2>&1)
   [ $? = 0 ] || { report 7 fail "land exit nonzero with no input changed: $out"; return; }
   got=$(landed_once "$got") || { report 7 fail "$got"; return; }
-  ! grep -q 'nativert-prebuilt' "$T/logs/gd7s.log" || { report 7 fail 'made the prebuilt runtime with no input changed'; return; }
+  ! grep -q 'compiler/nativert/prebuilt.sh' "$T/logs/gd7s.log" || { report 7 fail 'made the prebuilt runtime with no input changed'; return; }
   b=$(three)
   z=$(mkhead dry-7-check "$got" "$in" dry-7-input-2) || { report 7 fail 'mkhead check'; return; }
   out=$(LAND_PREBUILT=check sh "$LAND" run --group d7c --head "dry-7-check=$z" 2>&1)
@@ -666,11 +666,11 @@ int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; ret
   out=$(LAND_RATCHET=true sh "$LAND" run --group d13 --head "dry-13-fn=$fn" 2>&1)
   [ $? = 0 ] || { report 13 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$before") || { report 13 fail "$got"; return; }
-  grep -qx '== bounded go run ./scripts/nativert-prebuilt' "$T/logs/gd13.log" || { report 13 fail 'the generator did not run'; return; }
+  grep -qx '== bounded sh compiler/nativert/prebuilt.sh' "$T/logs/gd13.log" || { report 13 fail 'the generator did not run'; return; }
   [ "$(unit_obj "$got")" != "$(unit_obj "$before")" ] || { report 13 fail "the unit's object did not change with a new function"; return; }
   git -C "$T/hub" show --name-only --format= "$got" | grep -qx "$pb" || { report 13 fail 'the prebuilt file is not in the regenerate commit'; return; }
-  (cd "$T/lane" && git checkout -q --detach "$got" && go run ./scripts/nativert-prebuilt -check) ||
-    { report 13 fail "-check fails at the landed $got"; return; }
+  (cd "$T/lane" && git checkout -q --detach "$got" && sh compiler/nativert/prebuilt.sh --check) ||
+    { report 13 fail "--check fails at the landed $got"; return; }
   before=$got
   text=$(git -C "$T/hub" show "$before:$in")
   cm=$(mkhead dry-13-comment "$before" "$in" "$text
@@ -679,8 +679,8 @@ int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; ret
   [ $? = 0 ] || { report 13 fail "land exit nonzero (comment): $out"; return; }
   got=$(landed_once "$before") || { report 13 fail "$got"; return; }
   [ "$(unit_obj "$got")" = "$(unit_obj "$before")" ] || { report 13 fail "a comment changed the unit's object"; return; }
-  (cd "$T/lane" && git checkout -q --detach "$got" && go run ./scripts/nativert-prebuilt -check) ||
-    { report 13 fail "-check fails at the landed $got"; return; }
+  (cd "$T/lane" && git checkout -q --detach "$got" && sh compiler/nativert/prebuilt.sh --check) ||
+    { report 13 fail "--check fails at the landed $got"; return; }
   rest=$(git -C "$T/hub" diff -U0 "$before" "$got" -- "$pb" | grep -c '^[-+][^-+]')
   report 13 ok "the generator ran in the candidate: a new function changed the unit's object and the commit holds the file; a comment left the object equal ($rest changed lines of the file: the sources hash); LAND_PREBUILT=check landed nothing"
 }
