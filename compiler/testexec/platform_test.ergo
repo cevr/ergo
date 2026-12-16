@@ -1,0 +1,14 @@
+import os
+
+// The default platform is the one ergo runs on: this test, run on
+// linux/arm64 (qemu) or darwin/arm64, fails on a default fixed to
+// linux/amd64, and its failure names both.
+test DefaultPlatformIsTheOneItRunsOn {
+	let host = os.Current()
+	let ranOn = host.OS + "/" + host.Arch
+	let got = ValidatePlatform("") catch {
+	case PlanError as e:
+		e.Message
+	}
+	assert "ran on "+ranOn+", default "+got == "ran on "+ranOn+", default "+ranOn
+}

@@ -2,6 +2,18 @@
   "about": "compiler/testexec: data-oriented test/law discovery, regex selection, deterministic harness/lib emission, build/run planning, and verdict aggregation (SELFHOST-TEST-RUNNER).",
   "mutants": [
     {
+      "name": "testexec-default-platform-fixed",
+      "origin": "TESTEXEC-DEFAULT-PLATFORM-IS-THE-HOST r1",
+      "file": "compiler/testexec/plan.ergo",
+      "decl": "DefaultPlatform",
+      "from": "\t\t\treturn p\n",
+      "to": "\t\t\treturn \"linux/amd64\"\n",
+      "rule": "With no --platform a build targets the host ergo runs on (darwin/arm64 on a Mac), as Go's GOOS/GOARCH default: a default fixed to linux/amd64 builds a Linux image on every host.",
+      "killers": [
+        "compiler/testexec:DefaultPlatformIsTheHostsForEveryKnownHost"
+      ]
+    },
+    {
       "name": "selfhost-testexec-defect-refused",
       "origin": "wf10 V-SELFHOST-TESTEXEC-DEFECT-ISOLATE",
       "file": "compiler/testexec/evaluate.ergo",
