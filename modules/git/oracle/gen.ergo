@@ -315,3 +315,36 @@ func ShrinkHistory[E, R](ops []Op, pred func(candidate []Op) bool fails E needs 
 	}
 	best
 }
+
+// ShrinkKeepsOnlyWhatFails: when a history of writes fails exactly when it
+// holds the writes of two chosen paths, ShrinkHistory returns a history that
+// still fails and holds nothing else: those writes and no other op.
+law ShrinkKeepsOnlyWhatFails(size int, a int, b int) {
+	let n = 1 + (if size < 0 { 0 - (size + 1) } else { size })%12
+	let i = (if a < 0 { 0 - (a + 1) } else { a }) % n
+	let j = (if b < 0 { 0 - (b + 1) } else { b }) % n
+	let mut ops = []Op{}
+	for k in 0..n {
+		ops = ops.Append(WriteFile{Path: "f" + strconv.Itoa(k), Content: "x\n", Mode: Regular})
+	}
+	let pred = func(cand []Op) bool {
+		let mut sawI = false
+		let mut sawJ = false
+		for op in cand {
+			match op {
+			case WriteFile as w:
+				if w.Path == "f"+strconv.Itoa(i) {
+					sawI = true
+				}
+				if w.Path == "f"+strconv.Itoa(j) {
+					sawJ = true
+				}
+			case WriteBinary, WriteSymlink, DeleteFile, RenameFile, StageAll, Commit, CreateBranch, SwitchBranch, CreateTag, MergeBranch, OctopusMerge, Repack, QueryRevParse, QueryCatFile, QuerySnapshot:
+			}
+		}
+		sawI && sawJ
+	}
+	let shrunk = ShrinkHistory(ops, pred)
+	let want = if i == j { 1 } else { 2 }
+	pred(shrunk) && shrunk.Len() == want
+}

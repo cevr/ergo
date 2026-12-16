@@ -96,6 +96,54 @@
       "killers": [
         "modules/wayland/proto:law:ShmPoolProtocol.ShmBufferReleasedOnce"
       ]
+    },
+    {
+      "name": "wayland-xdg-pong-wrong-serial",
+      "origin": "WAYLAND-FAKE-COMPOSITOR-AND-MEMORY-TRANSPORT",
+      "file": "modules/wayland/fake/compositor.ergo",
+      "from": "lastPing: v.Serial, pingPend: true",
+      "to": "lastPing: v.Serial + uint32(1), pingPend: true",
+      "rule": "A pong must carry the serial of the ping it answers; the fake compositor records the ping serial and refuses any other pong serial with wl_display.error.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/fake:PingPongAlwaysReplies"
+        ]
+      },
+      "killers": [
+        "modules/wayland/fake:PingPongAlwaysReplies"
+      ]
+    },
+    {
+      "name": "wayland-xdg-size-opcodes-swapped",
+      "origin": "WAYLAND-FAKE-COMPOSITOR-AND-MEMORY-TRANSPORT",
+      "file": "modules/wayland/fake/compositor.ergo",
+      "from": "\tif m.Opcode == opToplevelSetMaxSize {",
+      "to": "\tif m.Opcode == opToplevelSetMinSize {",
+      "rule": "set_max_size (7) and set_min_size (8) share an arity, so the fake must decode them by opcode alone; swapping the two in its decode records the maximum as the minimum.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/fake:ToplevelLimitsKept"
+        ]
+      },
+      "killers": [
+        "modules/wayland/fake:ToplevelLimitsKept"
+      ]
+    },
+    {
+      "name": "wayland-xdg-set-fullscreen-unhandled",
+      "origin": "WAYLAND-FAKE-COMPOSITOR-AND-MEMORY-TRANSPORT",
+      "file": "modules/wayland/fake/compositor.ergo",
+      "from": "\tif m.Opcode == opToplevelSetFullscreen {",
+      "to": "\tif m.Opcode == uint16(99) {",
+      "rule": "set_fullscreen (11) is a declared xdg_toplevel request with one nullable output object; a fake that drops its branch answers a correct client with the unknown-request violation.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/fake:AllDeclaredRequestsAccepted"
+        ]
+      },
+      "killers": [
+        "modules/wayland/fake:AllDeclaredRequestsAccepted"
+      ]
     }
   ]
 }

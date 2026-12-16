@@ -346,6 +346,50 @@ func ParseHeader(raw []byte) (Kind, int, int) fails EmptyKind | BadHeader {
 	(kind, size, nulPos + 1)
 }
 
+// ParseHeaderTakesOnlyTheCanonicalHeader: the header of every kind and size
+// parses back to that kind, size and payload offset; each way of breaking it (a
+// leading zero, a sign, a trailing non-digit, no separator, no NUL, an unknown
+// kind) is refused BadHeader, and an empty kind is EmptyKind.
+law ParseHeaderTakesOnlyTheCanonicalHeader(kind Kind, n int) {
+	let size = if n < 0 { 0 - (n + 1) } else { n }
+	let hdr = Header(kind, size)
+	let (k, gotSize, off) = ParseHeader(hdr) catch {
+	case EmptyKind, BadHeader:
+		return false
+	}
+	if KindName(k) != KindName(kind) || gotSize != size || off != hdr.Len() {
+		return false
+	}
+	let name = KindName(kind)
+	let digits = strconv.Itoa(size)
+	let broken = []string{
+		name + " 0" + digits + "\x00",
+		name + " -" + digits + "\x00",
+		name + " " + digits + "x\x00",
+		name + digits + "\x00",
+		name + " " + digits,
+		"bogus " + digits + "\x00",
+	}
+	for bad in broken {
+		let (_, badSize, _) = ParseHeader(bad.Bytes()) catch {
+		case BadHeader:
+			(kind, -1, -1)
+		case EmptyKind:
+			(kind, 0, 0)
+		}
+		if badSize != -1 {
+			return false
+		}
+	}
+	let (_, emptySize, _) = ParseHeader((" " + digits + "\x00").Bytes()) catch {
+	case EmptyKind:
+		(kind, -1, -1)
+	case BadHeader:
+		(kind, 0, 0)
+	}
+	emptySize == -1
+}
+
 func rawSha1OID(d [20]byte) OID {
 	let mut out = slices.WithCapacity[byte](20)
 	for i in 0..20 {
@@ -441,4 +485,51 @@ func Finish(h ObjectHasher) OID fails Collision | LengthMismatch {
 		}
 		rawSha1OID(digest)
 	}
+}
+
+// StreamingIsTheDirectHash: content written to an ObjectHasher in three chunks
+// cut anywhere finishes to the OID HashObject gives for the whole of it, in
+// every format and kind.
+law StreamingIsTheDirectHash(format Format, kind Kind, content []byte, a int, b int) {
+	let n = content.Len()
+	let x = (if a < 0 { 0 - (a + 1) } else { a }) % (n + 1)
+	let y = (if b < 0 { 0 - (b + 1) } else { b }) % (n + 1)
+	let lo = if x < y { x } else { y }
+	let hi = if x < y { y } else { x }
+	let mut h = NewObjectHasher(format, kind, n) catch {
+	case BadHeader:
+		return false
+	}
+	h.Write(content[:lo])
+	h.Write(content[lo:hi])
+	h.Write(content[hi:])
+	let streamed = Finish(h) catch {
+	case Collision, LengthMismatch:
+		return false
+	}
+	let direct = HashObject(format, kind, content) catch {
+	case Collision:
+		return false
+	}
+	Equal(streamed, direct)
+}
+
+// FinishRefusesAWrongLength: a hasher declared for more or fewer payload bytes
+// than were written fails LengthMismatch naming both counts, never an OID.
+law FinishRefusesAWrongLength(format Format, kind Kind, content []byte, d int) {
+	let n = content.Len()
+	let off = 1 + (if d < 0 { 0 - (d + 1) } else { d })%8
+	let declared = if d < 0 && n >= off { n - off } else { n + off }
+	let mut h = NewObjectHasher(format, kind, declared) catch {
+	case BadHeader:
+		return false
+	}
+	h.Write(content)
+	let _ = Finish(h) catch {
+	case LengthMismatch as e:
+		return e.Expected == declared && e.Written == n
+	case Collision:
+		return false
+	}
+	false
 }
