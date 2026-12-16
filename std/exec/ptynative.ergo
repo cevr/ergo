@@ -1093,13 +1093,25 @@ law PipeCarriesBytesAsGo(text string) {
 	eofGo == "" && eofBody == "" && goRefused && bodyRefused
 }
 
-extern go github.com/cevr/ergo/runtime/v1.FSHostReadFile func ptynativeRawReadFile(path string) (string, int)
-
-extern go github.com/cevr/ergo/runtime/v1.FSHostWriteFile func ptynativeRawWriteFile(path string, text string, perm int, how int) int
-
-extern go github.com/cevr/ergo/runtime/v1.FSHostMkdir func ptynativeRawMkdir(path string, perm int) int
-
-extern go github.com/cevr/ergo/runtime/v1.FSHostRemove func ptynativeRawRemove(path string) int
+// ptynativeSh runs sh -c script with args as $1.. through exec's own run
+// primitive (rawRun, the c row ergo_exec_run on the native route), so the
+// law sets up and reads its files with no file-system binding of its own:
+// its status and standard output, or -1 when it did not run.
+func ptynativeSh(script string, args []string) (int, string) {
+	let mut argv = []string{"-c", script, "sh"}
+	for a in args {
+		argv = argv.Append(a)
+	}
+	let req = hostRequest("sh", argv, Map[string, string]{"PATH": "/usr/bin:/bin"}, "", "") catch {
+	case NotFound, Failed:
+		return (-1, "")
+	}
+	let (status, out, _, kind, _) = rawRun(req)
+	if kind != 0 {
+		return (-1, "")
+	}
+	(status, out)
+}
 
 // ptynativeRoute is how an interactive start's two standard streams are
 // routed in the agreement law: each sink kind (ToCaller 3, ToFile 2,
@@ -1163,8 +1175,7 @@ func ptynativeStartOutcome(f func() Running fails NotFound | Denied | Failed) st
 // ptynativePrepare resets a file sink's path to a known prefix, so an
 // append keeps it and a truncate drops it.
 func ptynativePrepare(path string) {
-	let _ = ptynativeRawRemove(path)
-	let _ = ptynativeRawWriteFile(path, "pre:", 420, 0)
+	let _ = ptynativeSh("rm -f \"$1\" && printf pre: > \"$1\"", []string{path})
 }
 
 // ptynativeStartText starts through start, feeds text to its standard
@@ -1200,11 +1211,11 @@ func ptynativeStartText(start func() Running fails NotFound | Denied | Failed, r
 	let status = p.Wait()
 	let mut obs = "status \(status) out \(out.Len()):" + out + " err \(errs.Len()):" + errs
 	if r.outKind == 2 {
-		let (t, e) = ptynativeRawReadFile(outPath)
+		let (e, t) = ptynativeSh("cat \"$1\"", []string{outPath})
 		obs = obs + " outFile \(e) \(t.Len()):" + t
 	}
 	if r.errKind == 2 {
-		let (t, e) = ptynativeRawReadFile(errPath)
+		let (e, t) = ptynativeSh("cat \"$1\"", []string{errPath})
 		obs = obs + " errFile \(e) \(t.Len()):" + t
 	}
 	for ev in events {
@@ -1251,16 +1262,13 @@ func ptynativeRoutesAgree(root string, inForm bool, name string, args []string, 
 // root is refused with the same Denied failure. outKind draws the
 // arrangement and text is the child's standard input.
 law StartInteractiveRoutesStreamsAsGo(outKind uint8, text string) {
-	let (id, e) = ptynativeRawReadFile("/proc/sys/kernel/random/uuid")
-	if e != 0 {
+	let (made, dirOut) = ptynativeSh("mktemp -d /tmp/ergo-exec-start-interactive-XXXXXX", []string{})
+	if made != 0 {
 		return true
 	}
-	let base = "/tmp/ergo-exec-start-interactive-" + strings.TrimSpace(id)
-	if ptynativeRawMkdir(base, 448) != 0 {
-		return true
-	}
+	let base = strings.TrimSpace(dirOut)
 	let root = base + "/r"
-	let _ = ptynativeRawMkdir(root, 448)
+	let _ = ptynativeSh("mkdir \"$1\"", []string{root})
 	let env = Map[string, string]{"PATH": "/usr/bin:/bin"}
 	let r = ptynativeRouteOf(int(outKind))
 	let (name, args) = if r.stderr {
@@ -1283,8 +1291,6 @@ law StartInteractiveRoutesStreamsAsGo(outKind uint8, text string) {
 		try startVia(root, true, cmd.Name, cmd.Args, env, dir, cmd.Stdin, cmd.Grace, 2, out, false, 1, errs, false, func(rt string, interactive bool, g duration, req string) (Running, int, int, int, string) { rawStart(rt, interactive, g, req) })
 	})
 	let refused = viaGo == viaBody && viaGo == "Denied "+outside
-	for path in []string{base + "/out", base + "/err", root + "/out", root + "/err", outside, root, base} {
-		let _ = ptynativeRawRemove(path)
-	}
+	let _ = ptynativeSh("rm -f \"$1/out\" \"$1/err\" \"$1/outside\" \"$1/r/out\" \"$1/r/err\"; rmdir \"$1/r\" \"$1\"", []string{base})
 	okOut && okIn && refused
 }
