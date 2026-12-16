@@ -186,6 +186,10 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Secure source**: The operation type std `rand.Secure`, whose `Bytes(n)` is random bytes no one can predict, for keys, tokens and ids. `rand.NewSecureHost()` reads Go's `crypto/rand` and needs `Ambient`; `rand.NewSeededSecure(seed)` replays a stream for tests. It is apart from `Random`, whose draws are fast and replayable and so predictable. `uuid.V4` and `uuid.V7` draw from it. See [stdlib](docs/spec/stdlib.md#keyed-digests).
 
+**Durable store**: The operation type std `fs.Durable` (`..fs.Files`, `..fs.Writes`), and under an open root `fs.RootDurable` (`..fs.Root`, `..fs.RootWrites`), whose operations create a file exclusively (`CreateNew`, `WriteNewFile`, failing `fs.Exists`) and flush file bytes and directory entries to permanent storage (`File.Sync`, `File.SyncData`, `SyncFile`, `SyncDir`, `WriteDurable`, `WriteDurableMode`). Code whose row says `needs fs.Durable` states in its signature that its writes must survive a crash. See [stdlib](docs/spec/stdlib.md#fs) 27 and 28.
+
+**Simulated crash**: `fstest.Crash(m, cut)` on an `fstest.Memory`, which closes open `fs.File` handles and rolls unsynced file bytes and unsynced directory entries back (all of them for `cut == 0`, a drawn subset and write prefix otherwise) while keeping everything `Sync`, `SyncData`, `SyncFile`, `SyncDir` or `WriteDurable` flushed. It makes durability checkable in process by a law. See [stdlib](docs/spec/stdlib.md#fs) 29.
+
 **Interruption**: A request that a task stop. It is cooperative and is not a typed error: no error row names it.
 
 **Interruption point**: A place where a task checks for interruption: a capability call, a channel operation, `Wait`, `Sleep` or a loop back-edge in a function with a footprint (I1).
@@ -343,6 +347,8 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 **Runtime primitive**: One of the small named set of operations that a native body is written over and that the native runtime provides itself: slice and text memory, the buffer pool, a bit cast, one-instruction arithmetic, a defect raise. Each one has a law. Counterpart: native body.
 
 **`native.externs`**: A module-root file of tab-separated rows, in the shape `compiler/nativert.ParseRows` reads. Each row sends one Go-bound extern to its native body (an Ergo function) or to a C symbol of the runtime. Its companion `native.laws` names the law that holds each one equal to the Go binding. A row exists only while the two routes must differ. Any module that declares Go-bound externs may ship one.
+
+**Slot table**: A non-generic runtime handle of `native.externs` kind `slots` (`ErgoSlots`, `compiler/nativert/ergo_slots.c`) that holds values of arbitrary per-call plain-data types `A` indexed by sequential integer slot ids, packing each distinct `ErgoTypeDesc`'s values unboxed into its own contiguous byte column with a LIFO free list and Perceus `dup`/`drop` accounting. It backs `ui.GroupArgs` without heap-boxing slots or adding a dynamic type to the language. See [stdlib](docs/spec/stdlib.md#ui), UI 13.
 
 **Lookup in flight**: In std `cache`, the call of a Get's lookup for a key while it runs. The cache holds one per key; every other Get of that key waits for it to end and then reads the entry it left, or, when it failed or its task stopped, runs its own. Go's `singleflight` call, Effect's pending `Deferred` of a `Cache` entry. See [stdlib](docs/spec/stdlib.md#cache).
 

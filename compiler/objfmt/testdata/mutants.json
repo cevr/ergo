@@ -358,8 +358,8 @@
       "decl": "A64Encode",
       "from": "\t\tif i.Imm%8 != 0 {\n",
       "to": "\t\tif false {\n",
-      "rule": "A pair offset that is not a multiple of 8 is refused, never truncated. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["compiler/objfmt:law:A64RefusesOutOfRange"]
+      "rule": "A pair offset that is not a multiple of 8 is refused, never truncated. Written unjudged in the backend crunch (2026-11-29); A64RefusesOutOfRange spoils pair offsets only out of range, so A64PairRefusesAnUnscaledOffset (2026-12-16) is its killer.",
+      "killers": ["compiler/objfmt:A64PairRefusesAnUnscaledOffset"]
     },
     {
       "name": "objfmt-a64-branch-disp-unaligned",
@@ -1185,6 +1185,16 @@
       "to": "\t\t\tif alignBytes > uint64(1) && (uint64(offset)%alignBytes) != uint64(0) {\n\t\t\t\treturn machoFail(\"Mach-O section offset violates section alignment\", offset)\n\t\t\t}\n",
       "rule": "DecodeMachO64 accepts a relocatable whose section file offset is not a multiple of its alignment (Mach-O constrains the section address, not the offset: clang lays __literal16 at offsets 8 mod 16), and still refuses a misaligned address.",
       "killers": ["compiler/objfmt:MachOSectionAlignmentReadsAddressNotOffset"]
+    },
+    {
+      "name": "objfmt-decode-macho-rejects-tlvp-reloc",
+      "origin": "wf10 OBJFMT-DECODE-MACHO64-ACCEPTS-PREBUILT-DARWIN-ARM64-OBJECTS r1",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "machoRelocTypeValid",
+      "from": "\t\t\trType == Arm64RelocTlvpLoadPageOff12 ||\n",
+      "to": "",
+      "rule": "DecodeMachO64 accepts ARM64_RELOC_TLVP_LOAD_PAGEOFF12 relocations on arm64 objects, as Apple clang emits for thread-local accesses.",
+      "killers": ["compiler/objfmt:PrebuiltDarwinArm64ObjectsDecodeAsMachO64"]
     }
   ]
 }

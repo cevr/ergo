@@ -2,6 +2,30 @@
   "about": "compiler/nb2/emit: nb2's direct emitter (E1 frame and core, E2 aggregates and sequences). Rows written in the backend crunch (2026-12-02), each applied once by hand and killed.",
   "mutants": [
     {
+      "name": "callc-arm64-sret-in-x8",
+      "origin": "NB2-EMIT-CALLC-PASSES-THE-RESULT-POINTER-IN-X8-ON-ARM64 r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "sretReg",
+      "from": "\t\tobjfmt.A64X8",
+      "to": "\t\tc.regs.args[0]",
+      "rule": "AAPCS64 and Apple arm64 pass a C call's hidden result pointer in X8, not in x0: put in x0 it is read as the first argument and the callee writes its result through X8's stale value.",
+      "killers": [
+        "compiler/nb2/emit:SretCallPassesTheResultPointerByArch"
+      ]
+    },
+    {
+      "name": "callc-arm64-args-after-sret",
+      "origin": "NB2-EMIT-CALLC-PASSES-THE-RESULT-POINTER-IN-X8-ON-ARM64 r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "cAbiOf",
+      "from": "\t\tcAbi{sretInArgs: false, memByAddress: true, stackClosesRegs: true}",
+      "to": "\t\tcAbi{sretInArgs: true, memByAddress: true, stackClosesRegs: true}",
+      "rule": "On arm64 the hidden result pointer takes no argument register, so a sret call's arguments start at x0: counted as taking one, every argument shifts up a register.",
+      "killers": [
+        "compiler/nb2/emit:SretCallPassesTheResultPointerByArch"
+      ]
+    },
+    {
       "name": "cell-provider-plain-thunk-writes-back",
       "origin": "NB2-CELL-PROVIDER-LAW-RUNS-PLAIN-NATIVE r2",
       "file": "compiler/nb2/emit/iface.ergo",
@@ -682,11 +706,12 @@
       "origin": "wf10 NB2-EMIT-CALL r1",
       "file": "compiler/nb2/emit/extern.ergo",
       "decl": "callC",
-      "from": "\t\taddrTo(c, e, c.regs.args[0], s.D)\n\t\tr = 1\n",
-      "to": "\t\taddrTo(c, e, scratch(*c, 0), s.D)\n\t\tr = 0\n",
-      "rule": "A C result over 16 bytes (MEMORY class) passes its destination's address in the first argument register, ahead of the arguments.",
+      "from": "\t\taddrTo(c, e, sretReg(*c), s.D)\n",
+      "to": "\t\taddrTo(c, e, scratch(*c, 0), s.D)\n",
+      "rule": "A C result over 16 bytes (MEMORY class) passes its destination's address in the register sretReg names (the first argument register on x86-64, X8 on arm64), ahead of the arguments.",
       "killers": [
-        "compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks"
+        "compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks",
+        "compiler/nb2/emit:SretCallPassesTheResultPointerByArch"
       ]
     },
     {
@@ -981,9 +1006,9 @@
       "name": "emit-ext-argmemwords-ignores-offs",
       "origin": "wf10 NB2-EMIT-AGG r2",
       "file": "compiler/nb2/emit/extern.ergo",
-      "decl": "callC",
-      "from": "\t\tcase ArgMemWords as m:\n\t\t\tfor i, o in m.Offs {\n\t\t\t\tloadTo(*c, e, t, m.V, o, 8, false)\n\t\t\t\te.Store(t, sp, at+8*i, 8)\n\t\t\t}\n",
-      "to": "\t\tcase ArgMemWords as m:\n\t\t\tfor i, _ in m.Offs {\n\t\t\t\tloadTo(*c, e, t, m.V, 8*i, 8, false)\n\t\t\t\te.Store(t, sp, at+8*i, 8)\n\t\t\t}\n",
+      "decl": "copyToStack",
+      "from": "\tcase ArgMemWords as m:\n\t\tfor i, o in m.Offs {\n\t\t\tloadTo(*c, e, t, m.V, o, 8, false)\n\t\t\te.Store(t, sp, at+8*i, 8)\n\t\t}\n",
+      "to": "\tcase ArgMemWords as m:\n\t\tfor i, _ in m.Offs {\n\t\t\tloadTo(*c, e, t, m.V, 8*i, 8, false)\n\t\t\te.Store(t, sp, at+8*i, 8)\n\t\t}\n",
       "rule": "ArgMemWords must load each stack word from m.Offs[i] (e.g. cap=len at [0,8,8]), never contiguous offsets 8*i.",
       "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
     },

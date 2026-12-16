@@ -1,8 +1,14 @@
 package v1
 
 import (
+	"errors"
+	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/cevr/ergo/runtime/rt"
@@ -239,4 +245,302 @@ func FSHostRootStat(r *HostRoot, path string, follow bool) (int, int, int, strin
 		mode |= 0o040000
 	}
 	return info.Size, mode, 0, ""
+}
+
+// rootIsEscape reports whether err or an error it wraps is os.Root's
+// path-escapes error.
+func rootIsEscape(err error) bool {
+	for err != nil {
+		if err.Error() == rootErrEscapes {
+			return true
+		}
+		u, ok := err.(interface{ Unwrap() error })
+		if !ok {
+			return false
+		}
+		err = u.Unwrap()
+	}
+	return false
+}
+
+// rootWriteFailure is err from an os.Root operation as FSHostRootWrite's
+// e and reason: a step out of the root is -1 with rootErrEscapes, an
+// errno is its number, and any other error is -1 with its text.
+func rootWriteFailure(err error) (int, string) {
+	if _, escapes := err.(Escapes); escapes || rootIsEscape(err) {
+		return -1, rootErrEscapes
+	}
+	var e syscall.Errno
+	if errors.As(err, &e) {
+		return int(e), ""
+	}
+	return -1, fsReason(err)
+}
+
+// rootFollowLink is followLink below r: while the last element of path is
+// a symbolic link, it is the link's text, read relative to the directory
+// of the link. It does not clean the path, so ".." stays the root's to
+// resolve; a path that is no link, or whose Lstat fails, is returned as
+// it is for the root operation to refuse.
+func rootFollowLink(r *HostRoot, path string) (string, error) {
+	for n := 0; ; n++ {
+		fi, err := r.root.Lstat(path)
+		if err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+			return path, nil
+		}
+		if n == maxLinks {
+			return "", &fs.PathError{Op: "open", Path: path, Err: syscall.ELOOP}
+		}
+		text, err := r.root.Readlink(path)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(text) {
+			if i := strings.LastIndexByte(path, os.PathSeparator); i >= 0 {
+				text = path[:i+1] + text
+			}
+		}
+		path = text
+	}
+}
+
+// rootCreateSibling makes a new file beside dest below r, named dest.tmpN
+// for a random N, with mode perm less the umask, retrying a name that
+// exists.
+func rootCreateSibling(r *HostRoot, dest string, perm fs.FileMode) (*os.File, string, error) {
+	for i := 0; ; i++ {
+		name := dest + ".tmp" + strconv.FormatUint(uint64(rand.Uint32()), 10)
+		f, err := r.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+		if errors.Is(err, fs.ErrExist) && i < 100 {
+			continue
+		}
+		return f, name, err
+	}
+}
+
+// rootWriteFileErr is WriteDurable (exact false) or WriteDurableMode
+// (exact true) below r: replace dest through a synced sibling rename and
+// sync dest's parent directory.
+func rootWriteFileErr(r *HostRoot, path string, text string, perm fs.FileMode, exact bool) error {
+	dest, err := rootFollowLink(r, path)
+	if err != nil {
+		return err
+	}
+	mode, keep := perm, exact
+	switch fi, err := r.root.Stat(dest); {
+	case err == nil && fi.IsDir():
+		return syscall.EISDIR
+	case err == nil && !exact:
+		mode, keep = fi.Mode().Perm(), true
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	create := fs.FileMode(0o666)
+	if exact {
+		create = perm
+	}
+	f, tmp, err := rootCreateSibling(r, dest, create)
+	if err != nil {
+		return err
+	}
+	if exact {
+		// Before the first byte: the umask may have narrowed perm.
+		err = f.Chmod(mode)
+	}
+	if err == nil {
+		err = fillSibling(f, text, mode, keep && !exact)
+	} else {
+		_ = f.Close()
+	}
+	if err == nil {
+		err = r.root.Rename(tmp, dest)
+	}
+	if err != nil {
+		_ = r.root.Remove(tmp)
+		return err
+	}
+	return rootSyncDirErr(r, filepath.Dir(dest))
+}
+
+// rootWriteNewFileErr is WriteNewFile below r: exclusive create with
+// exact perm, text, file sync, close and parent directory sync, removing
+// the file on a failure before the parent sync.
+func rootWriteNewFileErr(r *HostRoot, path string, text string, perm fs.FileMode) error {
+	f, err := r.root.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	if err = f.Chmod(perm); err == nil {
+		_, err = f.WriteString(text)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = r.root.Remove(path)
+		return err
+	}
+	return rootSyncDirErr(r, filepath.Dir(path))
+}
+
+// rootOpenNew is RootDurable's CreateNew below r.
+func rootOpenNew(r *HostRoot, path string, perm fs.FileMode) (*os.File, error) {
+	f, err := r.root.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Chmod(perm); err != nil {
+		_ = f.Close()
+		_ = r.root.Remove(path)
+		return nil, err
+	}
+	return f, nil
+}
+
+// rootOpenExisting is RootDurable's OpenExisting below r: it refuses a
+// link at path's last element without following it.
+func rootOpenExisting(r *HostRoot, path string) (*os.File, error) {
+	fi, err := r.root.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if fi.Mode()&fs.ModeSymlink != 0 {
+		return nil, syscall.ELOOP
+	}
+	return r.root.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+}
+
+// rootOpenAppend is RootDurable's OpenAppend below r: follows links at
+// path, keeps an existing file's mode, and makes a missing one
+// exclusively with exactly perm, retrying a creation race.
+func rootOpenAppend(r *HostRoot, path string, perm fs.FileMode) (*os.File, error) {
+	dest, err := rootFollowLink(r, path)
+	if err != nil {
+		return nil, err
+	}
+	for i := 0; ; i++ {
+		f, err := r.root.OpenFile(dest, os.O_WRONLY|os.O_APPEND, 0)
+		if err == nil {
+			return f, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		f, err = r.root.OpenFile(dest, os.O_WRONLY|os.O_APPEND|os.O_CREATE|os.O_EXCL, perm)
+		if err == nil {
+			if err := f.Chmod(perm); err != nil {
+				_ = f.Close()
+				_ = r.root.Remove(dest)
+				return nil, err
+			}
+			return f, nil
+		}
+		if !errors.Is(err, fs.ErrExist) || i >= 100 {
+			return nil, err
+		}
+	}
+}
+
+// rootSyncFileErr is SyncFile below r: opens path read-only (links
+// followed), refuses a directory with EISDIR, and syncs it.
+func rootSyncFileErr(r *HostRoot, path string) error {
+	f, err := r.root.Open(path)
+	if err != nil {
+		return err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return err
+	}
+	if fi.IsDir() {
+		_ = f.Close()
+		return syscall.EISDIR
+	}
+	err = f.Sync()
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// rootSyncDirErr is SyncDir below r: "." syncs r's own directory
+// descriptor; another path opens as a directory and syncs it.
+func rootSyncDirErr(r *HostRoot, path string) error {
+	var (
+		f   *os.File
+		err error
+	)
+	if path == "." {
+		f, err = r.root.Open(".")
+	} else {
+		f, err = r.root.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY, 0)
+	}
+	if err != nil {
+		return err
+	}
+	err = f.Sync()
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// FSHostRootWrite is the raw twin of RootDurable's operations over r:
+// how 0 CreateNew(path, perm), how 1 OpenExisting(path) and how 2
+// OpenAppend(path, perm) open a confined file and answer its slot in the
+// shared file table; how 3 WriteDurable(path, arg), how 4
+// WriteDurableMode(path, arg, perm), how 5 WriteNewFile(path, arg, perm),
+// how 6 SyncFile(path), how 7 SyncDir(path) and how 8 Rename(path, arg)
+// act below the root and answer slot 0. A failure is e and reason: an
+// errno is its number, a step out of the root is -1 with rootErrEscapes,
+// and any other failure is -1 with its text.
+//
+//ergo:host
+//ergo:wait none
+func FSHostRootWrite(r *HostRoot, path string, arg string, perm int, how int) (int, int, string) {
+	mode := fs.FileMode(perm) & fs.ModePerm
+	var (
+		slot int
+		err  error
+	)
+	switch how {
+	case 0:
+		var f *os.File
+		if f, err = rootOpenNew(r, path, mode); err == nil {
+			slot = holdFile(f)
+		}
+	case 1:
+		var f *os.File
+		if f, err = rootOpenExisting(r, path); err == nil {
+			slot = holdFile(f)
+		}
+	case 2:
+		var f *os.File
+		if f, err = rootOpenAppend(r, path, mode); err == nil {
+			slot = holdFile(f)
+		}
+	case 3:
+		err = rootWriteFileErr(r, path, arg, 0, false)
+	case 4:
+		err = rootWriteFileErr(r, path, arg, mode, true)
+	case 5:
+		err = rootWriteNewFileErr(r, path, arg, mode)
+	case 6:
+		err = rootSyncFileErr(r, path)
+	case 7:
+		err = rootSyncDirErr(r, path)
+	case 8:
+		err = r.root.Rename(path, arg)
+	default:
+		return 0, int(syscall.EINVAL), ""
+	}
+	if err != nil {
+		e, reason := rootWriteFailure(err)
+		return 0, e, reason
+	}
+	return slot, 0, ""
 }

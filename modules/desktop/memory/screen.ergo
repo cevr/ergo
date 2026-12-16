@@ -1,0 +1,166 @@
+// Package memory is the in-memory driver.Screen provider: a queue of
+// regular inputs, a rasterized frame and the damage paint over it. It is
+// what tests and headless dumps run the driver against.
+
+import github.com/cevr/ergo/modules/desktop/driver
+import option
+import queue
+import strings
+import sync
+import ui/raster
+import ui/scene
+
+// MemoryScreen is a driver.Screen in memory, painted by ui/raster.
+type MemoryScreen {
+	state  sync.Ref[ScreenState],
+	inputs queue.Queue[driver.Input],
+} implements driver.Screen
+
+// ScreenState is a memory screen's mutable state, shared by the screen
+// and any observer of its pixels.
+type ScreenState {
+	W         int,
+	H         int,
+	Pix       raster.Frame,
+	Lost      bool,
+	Frames    bool,
+	Presented int,
+}
+
+// NewScreenState is the initial state of a width by height memory screen.
+func NewScreenState(width int, height int) sync.Ref[ScreenState] {
+	let w = if width < 0 { 0 } else { width }
+	let h = if height < 0 { 0 } else { height }
+	let mut fr = raster.NewFrame(w, h)
+	raster.Paint(&fr, scene.New(0xffffffff), scene.Assets{Atlas: scene.Mask{W: 0, H: 0, Pix: []byte{}}, Images: []scene.Image{}})
+	sync.NewRef[ScreenState](ScreenState{W: w, H: h, Pix: fr, Lost: false, Frames: false, Presented: 0})
+}
+
+// NewScreenOn is a memory screen over state.
+func NewScreenOn(state sync.Ref[ScreenState]) MemoryScreen {
+	MemoryScreen{state: state, inputs: queue.New[driver.Input](1024)}
+}
+
+// NewScreen is an open memory screen of width by height, blank white.
+func NewScreen(width int, height int) MemoryScreen {
+	NewScreenOn(NewScreenState(width, height))
+}
+
+// Close closes the screen: Next, Poll and Present fail ScreenLost.
+func Close(s MemoryScreen) {
+	s.state.Update(func(st ScreenState) ScreenState {
+		let mut next = st
+		next.Lost = true
+		next
+	})
+	s.inputs.End()
+}
+
+// Send queues input to the screen.
+func Send(s MemoryScreen, input driver.Input) {
+	s.inputs.Offer(input) catch {
+	case queue.Full, queue.Closed:
+	}
+}
+
+// Resize gives the screen a new extent and a blank frame of it.
+func Resize(s MemoryScreen, width int, height int) {
+	let w = if width < 0 { 0 } else { width }
+	let h = if height < 0 { 0 } else { height }
+	s.state.Update(func(st ScreenState) ScreenState {
+		ScreenState{W: w, H: h, Pix: raster.NewFrame(w, h), Lost: st.Lost, Frames: st.Frames, Presented: st.Presented}
+	})
+}
+
+// Next waits for the next input.
+func Next(s MemoryScreen) driver.Input fails driver.ScreenLost {
+	if s.state.Get().Lost {
+		return driver.ScreenLost{Reason: "closed"}
+	}
+	s.inputs.Pop() catch {
+	case queue.Closed:
+		return driver.ScreenLost{Reason: "closed"}
+	}
+}
+
+// Poll is the next input if one is waiting.
+func Poll(s MemoryScreen) option.Option[driver.Input] fails driver.ScreenLost {
+	if s.state.Get().Lost {
+		return driver.ScreenLost{Reason: "closed"}
+	}
+	s.inputs.Poll()
+}
+
+// Wake queues Woken.
+func Wake(s MemoryScreen) {
+	s.inputs.Offer(driver.Woken) catch {
+	case queue.Full, queue.Closed:
+	}
+}
+
+// Size is the screen's extent.
+func Size(s MemoryScreen) driver.Extent {
+	let st = s.state.Get()
+	driver.Extent{Width: st.W, Height: st.H}
+}
+
+// Frames turns frame-due requests on or off.
+func Frames(s MemoryScreen, on bool) {
+	s.state.Update(func(st ScreenState) ScreenState {
+		let mut next = st
+		next.Frames = on
+		next
+	})
+}
+
+// Present paints sc into the screen's frame over the pixels damage names.
+func Present(s MemoryScreen, sc scene.Scene, a scene.Assets, damage scene.Damage) fails driver.ScreenLost {
+	if s.state.Get().Lost {
+		return driver.ScreenLost{Reason: "closed"}
+	}
+	s.state.Update(func(st ScreenState) ScreenState {
+		let mut next = st
+		let mut fr = next.Pix
+		raster.PaintDamage(&fr, sc, a, damage)
+		next.Pix = fr
+		next.Presented = next.Presented + 1
+		next
+	})
+}
+
+// Picture is the screen's raster frame now.
+func Picture(s MemoryScreen) raster.Frame { s.state.Get().Pix }
+
+// Presented is how many presents the screen took.
+func Presented(s MemoryScreen) int { s.state.Get().Presented }
+
+// FramesAsked is whether the screen was asked for frames.
+func FramesAsked(s MemoryScreen) bool { s.state.Get().Frames }
+
+// Lost is whether the screen was closed.
+func Lost(s MemoryScreen) bool { s.state.Get().Lost }
+
+// DumpPPM is the screen's pixels as a binary P6 PPM image, RGB.
+func DumpPPM(s MemoryScreen) []byte {
+	let st = s.state.Get()
+	let header = "P6\n\\(st.W) \\(st.H)\n255\n"
+	let mut out = strings.Bytes(header)
+	let px = st.Pix.Pix
+	let mut i = 0
+	for i < px.Len() {
+		out = out.Append(px[i])
+		out = out.Append(px[i+1])
+		out = out.Append(px[i+2])
+		i = i + 4
+	}
+	out
+}
+
+// PictureIn is the frame state shows.
+func PictureIn(state sync.Ref[ScreenState]) raster.Frame { state.Get().Pix }
+
+// PresentedIn is how many presents state took.
+func PresentedIn(state sync.Ref[ScreenState]) int { state.Get().Presented }
+
+// LostIn is whether state was closed.
+func LostIn(state sync.Ref[ScreenState]) bool { state.Get().Lost }
