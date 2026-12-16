@@ -2638,13 +2638,6 @@
     "TestReferenceOnlyCasesCannotBeCalledCoveredWithoutEvidence": 0.19,
     "TestUntrackedEvidenceFails": 0.03
   },
-  "github.com/cevr/ergo/scripts/downstream": {
-    "TestAMissingPinFails": 0.01,
-    "TestFetchTakesTheCommit": 1.17,
-    "TestLegsRunTheCheckoutErgo": 0.06,
-    "TestPinsAreCommits": 0,
-    "TestZeroPinsPassOnlyBeforeAMove": 0.02
-  },
   "github.com/cevr/ergo/scripts/ergotests": {
     "TestErgoTestsJudgeEachObligation": 0.12,
     "TestStdLawsRunInPackage": 1.45
