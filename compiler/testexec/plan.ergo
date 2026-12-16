@@ -2,6 +2,7 @@ import compiler/driver
 import filepath
 import fs
 import fstest
+import os
 import slices
 import strconv
 import strings
@@ -58,6 +59,13 @@ func IsPhonePlatform(platform string) bool {
 // ValidatePlatform validates raw OS/ARCH[/LEVEL] target syntax against supported targets.
 func ValidatePlatform(raw string) string fails PlanError {
 	if raw == "" {
+		// No platform names the host build: darwin/arm64 on an Apple
+		// Silicon Mac (the native route links Mach-O there), and
+		// linux/amd64 everywhere else, as before.
+		let host = os.Current()
+		if host.OS == "darwin" && host.Arch == "arm64" {
+			return "darwin/arm64"
+		}
 		return "linux/amd64"
 	}
 	let parts = strings.Split(raw, "/")
