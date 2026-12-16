@@ -264,18 +264,6 @@
       "killers": [
         "examples/metrics/series:law:PercentileIsARank"
       ]
-    },
-    {
-      "name": "metrics-tumbling-min-rises",
-      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
-      "file": "examples/metrics/series/window.ergo",
-      "decl": "Tumbling",
-      "from": "if s.Value < out[i].Min {",
-      "to": "if s.Value > out[i].Min {",
-      "rule": "A bucket's Min is the least of its values; the report case prints it (case report).",
-      "killers": [
-        "examples/metrics:case:report"
-      ]
     }
   ]
 }

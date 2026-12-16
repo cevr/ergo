@@ -71,8 +71,8 @@
       "file": "examples/orchestrate/server/loops.ergo",
       "decl": "RunWaitAt",
       "from": "\t\t\tedges = edges.Append(e.Value)\n",
-      "to": "\t\t\tlet _ = e.Value\n",
-      "rule": "A readiness wait reports each hysteresis edge it crossed: Ready to Backpressure and back.",
+      "to": "\t\t\tedges = []orchestrate.ReadinessChanged{e.Value}\n",
+      "rule": "A readiness wait reports every hysteresis edge it crossed, Ready to Backpressure and back, not only the last.",
       "killers": [
         "examples/orchestrate/server:SteppedHostWaitHysteresisAndTimeout"
       ]

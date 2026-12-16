@@ -251,7 +251,7 @@
       "file": "examples/scoped-engine/engine/panel.ergo",
       "decl": "Step",
       "from": "machines.Enter[Mode]{Next: Failed{Why: r.Why}}",
-      "to": "machines.Enter[Mode]{Next: Failed{Why: \"refused\"}}",
+      "to": "machines.Enter[Mode]{Next: Failed{Why: r.Why + \"!\"}}",
       "rule": "A refused boot records the failure's reason (upstream story FailedStartEngine).",
       "killers": [
         "examples/scoped-engine/engine:RefusedRecordsWhy"
