@@ -58,11 +58,12 @@
       "rule": "Cancel all cancels every sending transfer (law CancelAllLeavesNoneRunning).",
       "anchor": {
         "tests": [
-          "examples:transfers"
+          "examples/transfers/script:law:CancelAllLeavesNoneRunning"
         ]
       },
       "killers": [
-        "examples:transfers"
+        "examples/transfers/script:law:CancelAllLeavesNoneRunning",
+        "examples/transfers/script:law:ShapesAgree"
       ]
     },
     {
@@ -74,11 +75,11 @@
       "rule": "Each start gets a new id (law IdsNeverReused).",
       "anchor": {
         "tests": [
-          "examples:transfers"
+          "examples/transfers/script:law:IdsNeverReused"
         ]
       },
       "killers": [
-        "examples:transfers"
+        "examples/transfers/script:law:IdsNeverReused"
       ]
     },
     {
@@ -231,15 +232,14 @@
       "file": "examples/transfers/screen/screen.ergo",
       "from": "\t\t\tui.Same(f, SameKey(r)) {\n\t\t\t\trow(f, r)\n\t\t\t}\n",
       "to": "\t\t\trow(f, r)\n",
-      "rule": "A press runs only the rows it changed, so its work is flat in the rows (UI HOT PATHS; test PressWorkIsFlat, the only killer: no output changes).",
+      "rule": "A press runs only the rows it changed, so its work is flat in the rows (UI HOT PATHS). No output changes, and the test host's visit counts are the same with and without the row's ui.Same (measured 2026-12-16: the test PressWorkIsFlat passed on this mutant, so it was deleted).",
       "anchor": {
         "tests": [
           "examples:transfers"
         ]
       },
-      "killers": [
-        "examples:transfers"
-      ]
+      "killers": [],
+      "gap": "equivalent-output: removing ui.Same changes no frame, row or visit count the program shows; flatness is std ui's keyed Each, not this program's"
     },
     {
       "name": "transfers-registry-wait-completes-strictly-before-now",
