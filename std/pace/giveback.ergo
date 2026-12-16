@@ -39,31 +39,43 @@ law GiveBackEmptiesTheReading() {
 	let r1 = hostReading()
 	let bytes = givebackBytes()
 	let gave = r0 == 0 && r1 == 0 || r0-r1 >= bytes/2 && (r1 == 0 || r1 >= bytes)
-	gave && givebackSum(kept) == dropped
+	gave && dropped == 2048*512 && givebackSum(kept) == dropped
 }
 
-// givebackRows is how many rows the law builds per copy: 2,048 of 64 ints,
-// a megabyte, about sixteen of the native allocator's 64 KiB chunks.
+// givebackRows is how many rows the law builds per copy: 2,048 strings of
+// 512 bytes, a megabyte, about sixteen of the native allocator's 64 KiB
+// chunks.
 func givebackRows() int { 2048 }
 
-// givebackBytes is the payload of one copy: its rows' ints, 8 bytes each.
-func givebackBytes() int64 { 2048 * 64 * 8 }
+// givebackBytes is the payload of one copy: its rows' bytes.
+func givebackBytes() int64 { 2048 * 512 }
 
-// givebackBuild is n rows of 64 ints, row i holding i at every index.
-func givebackBuild(n int) [][]int {
-	let mut rows = [][]int{}
+// givebackRow is row i: eight bytes that name i's last digit, doubled six
+// times, a fresh 512-byte string, so every row is a block of one size.
+func givebackRow(i int) string {
+	let mut row = "pacerow\(i % 10)"
+	for _ in 0..6 {
+		row = row + row
+	}
+	row
+}
+
+// givebackBuild is n rows.
+func givebackBuild(n int) []string {
+	let mut rows = []string{}
 	for i in 0..n {
-		rows = rows.Append([]int{i}.Repeat(64))
+		rows = rows.Append(givebackRow(i))
 	}
 	rows
 }
 
-// givebackSum is the sum of every int of rows.
-func givebackSum(rows [][]int) int {
+// givebackSum is the bytes of the rows of rows that read as a fresh row
+// of their index.
+func givebackSum(rows []string) int {
 	let mut sum = 0
-	for row in rows {
-		for x in row {
-			sum = sum + x
+	for i, row in rows {
+		if row == givebackRow(i) {
+			sum = sum + row.Len()
 		}
 	}
 	sum
