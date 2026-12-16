@@ -359,6 +359,42 @@
       "killers": [
         "examples:jsonparse"
       ]
+    },
+    {
+      "name": "jsonparse-control-byte-past-its-offset",
+      "origin": "wf10 TESTS-SMALL-TREES-2",
+      "file": "examples/jsonparse/json/parse.ergo",
+      "decl": "text",
+      "from": "\t\t\treturn fail(p, i, \"a control character in a string\")\n",
+      "to": "\t\t\treturn fail(p, i+1, \"a control character in a string\")\n",
+      "rule": "A control byte inside a string fails at that byte, in both trees (law GeneratedDocumentsReadAsBuilt).",
+      "killers": [
+        "examples/jsonparse/agree:law:GeneratedDocumentsReadAsBuilt"
+      ]
+    },
+    {
+      "name": "jsonparse-array-trailing-comma-read",
+      "origin": "wf10 TESTS-SMALL-TREES-2",
+      "file": "examples/jsonparse/json/parse.ergo",
+      "decl": "array",
+      "from": "\t\t\tif c == ',' {\n\t\t\t\tp.pos += 1\n\t\t\t\tskip(p)\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif c == ']' {\n",
+      "to": "\t\t\tif c == ',' {\n\t\t\t\tp.pos += 1\n\t\t\t\tskip(p)\n\t\t\t\tif p.pos < p.src.Len() && p.src[p.pos] == ']' {\n\t\t\t\t\tp.pos += 1\n\t\t\t\t\tp.depth -= 1\n\t\t\t\t\treturn Array{Items: items}\n\t\t\t\t}\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif c == ']' {\n",
+      "rule": "An array with a comma before its ] is not JSON (JSONTestSuite n_array_extra_comma; test SuiteVerdicts).",
+      "killers": [
+        "examples/jsonparse/agree/deep:SuiteVerdicts"
+      ]
+    },
+    {
+      "name": "jsonparse-depth-failure-past-the-bracket",
+      "origin": "wf10 TESTS-SMALL-TREES-2",
+      "file": "examples/jsonparse/json/parse.ergo",
+      "decl": "enter",
+      "from": "\t\treturn fail(p, p.pos, \"nesting deeper than \\(MaxDepth)\")\n",
+      "to": "\t\treturn fail(p, p.pos+1, \"nesting deeper than \\(MaxDepth)\")\n",
+      "rule": "Nesting one level past MaxDepth fails at the bracket that opens it (test DepthLimit).",
+      "killers": [
+        "examples/jsonparse/agree/deep:DepthLimit"
+      ]
     }
   ]
 }
