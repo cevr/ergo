@@ -1177,6 +1177,16 @@
       "killers": ["compiler/objfmt:MachOLinkRefusesAnImportLibSystemDoesNotList"]
     },
     {
+      "name": "objfmt-shared-exports-locals",
+      "origin": "NB2-BUILD-LIB-WRITES-A-SHARED-OBJECT r1",
+      "file": "compiler/objfmt/elf_dyn.ergo",
+      "decl": "elfDynCollectExports",
+      "from": "\t\t\tif d.SymBinds[s] == BindLocal {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "to": "\t\t\tif false && d.SymBinds[s] == BindLocal {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "rule": "A shared object exports only global and weak symbols; a local symbol stays out of the dynamic symbol table.",
+      "killers": ["compiler/objfmt:law:ASharedObjectExportsItsFunctions"]
+    },
+    {
       "name": "objfmt-macho-rejects-unaligned-section-offset",
       "origin": "ember ERGO-BUILD-ON-A-MAC-RUNS-HELLO r1",
       "file": "compiler/objfmt/decode.ergo",
