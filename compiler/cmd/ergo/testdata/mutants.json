@@ -1329,6 +1329,16 @@
       "to": "\tfs.Writes.WriteFile(scratchFile, \"\")",
       "rule": "after a mutant row — a kill, a survivor, a refused killer run or an outside-module killer — the staged file holds the original FileSrcs source again before the next row writes its mutation or the run removes the scratch module root",
       "killers": ["compiler/cmd/ergo:law:MutantKillerRunsInTheKillersPackage"]
+    },
+    {
+      "name": "cmd-ergo-darwin-links-the-linux-runtime",
+      "origin": "bite-1 ERGO-BUILD-ON-A-MAC-RUNS-HELLO r1",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "prebuiltFor",
+      "from": "\t\tnativert.PrebuiltDarwinArm64()\n",
+      "to": "\t\tnativert.PrebuiltLinuxArm64()\n",
+      "rule": "a darwin/arm64 build links the darwin/arm64 runtime table: the Mach-O linker refuses ELF runtime objects, so the written image is never a Mach-O the Mac can run",
+      "killers": ["compiler/cmd/ergo:law:BuildPlatformPicksItsRuntimeAndMachine"]
     }
   ]
 }

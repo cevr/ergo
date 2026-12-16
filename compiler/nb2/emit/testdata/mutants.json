@@ -2342,6 +2342,19 @@
       "to": "\t\tlet l = objfmt.LinkExecutable(objfmt.LinkMachO64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {\n",
       "rule": "dyld enters a darwin/arm64 image at _main, the C main the Mach-O start defines; Linux's _start is no symbol there.",
       "killers": ["compiler/nb2/emit:law:NativeForDarwinArm64IsASignedWellFormedImage"]
+    },
+    {
+      "name": "emit-darwin-prologue-uses-linux-tpidr-el0",
+      "origin": "bite-1 NATIVEABI-DARWIN-PROLOGUE-READS-THREAD-BLOCK r1",
+      "file": "compiler/nb2/emit/frame.ergo",
+      "decl": "limitInto",
+      "from": "\t\te.LoadThreadTSD(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff), rtSym(c, nativeabi.DarwinThreadBlockSymbol))\n",
+      "to": "\t\te.LoadThread(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff))\n",
+      "rule": "On darwin/arm64 the stack guard reads the limit through the pthread TSD slot (TPIDRRO_EL0), never through TPIDR_EL0, which is 0 on macOS and traps in __PAGEZERO at the first prologue.",
+      "killers": [
+        "compiler/nb2/emit:DarwinArm64PrologueReadsTPIDRROInBytes",
+        "compiler/nb2/emit:DarwinArm64PrologueReadsThreadBlockAndRuns"
+      ]
     }
   ]
 }
