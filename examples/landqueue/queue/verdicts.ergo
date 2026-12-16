@@ -32,8 +32,21 @@ type AgreeLine { Main int }
 // CriticalLine is CRITICAL, a fault the root must see.
 type CriticalLine {}
 
+// UnitVerdictLine is UNIT <unit> <hash> <GREEN|RED|HELD>, a batch's verdict
+// for one head.
+type UnitVerdictLine { Unit string, Hash string, Verdict string }
+
+// SharedRedLine is BATCH qN SHARED RED, a test red a batch's heads share.
+type SharedRedLine { Batch int }
+
+// GapLine is GAP N, the gap watch's report of main N.
+type GapLine { Main int }
+
+// AfterLine is AFTER N, the after-landing run on main N.
+type AfterLine { Main int }
+
 // ResultEvent is what a results.txt line reports.
-type ResultEvent = QueueStartedLine | QueueStoppedLine | BatchStartedLine | LandingStartedLine | LandedLine | LandingRefusedLine | TableLine | AgreeLine | CriticalLine
+type ResultEvent = QueueStartedLine | QueueStoppedLine | BatchStartedLine | LandingStartedLine | LandedLine | LandingRefusedLine | TableLine | AgreeLine | CriticalLine | UnitVerdictLine | SharedRedLine | GapLine | AfterLine
 
 // ResultLine is one line of mq/results.txt: its stamp, its event and the
 // text after the event (empty, or starting with its own separator, as
@@ -70,6 +83,14 @@ func eventText(e ResultEvent) string {
 		"AGREE " + strconv.Itoa(a.Main)
 	case CriticalLine:
 		"CRITICAL"
+	case UnitVerdictLine as u:
+		"UNIT " + u.Unit + " " + u.Hash + " " + u.Verdict
+	case SharedRedLine as s:
+		"BATCH q" + strconv.Itoa(s.Batch) + " SHARED RED"
+	case GapLine as g:
+		"GAP " + strconv.Itoa(g.Main)
+	case AfterLine as a:
+		"AFTER " + strconv.Itoa(a.Main)
 	}
 }
 
@@ -91,7 +112,32 @@ func ParseResult(line string) option.Option[ResultLine] {
 			return option.Some{Value: ResultLine{At: at, Event: e, Detail: strings.TrimPrefix(rest, word)}}
 		}
 	}
-	for head in []string{"BATCH q", "LANDING ", "LANDED ", "TABLE ", "AGREE "} {
+	if strings.HasPrefix(rest, "UNIT ") {
+		let body = strings.TrimPrefix(rest, "UNIT ")
+		let one = strings.Index(body, " ")
+		if one <= 0 {
+			return option.None
+		}
+		let unit = strings.Slice(body, 0, one)
+		let afterUnit = strings.Slice(body, one+1, body.Len())
+		let two = strings.Index(afterUnit, " ")
+		if two <= 0 {
+			return option.None
+		}
+		let hash = strings.Slice(afterUnit, 0, two)
+		let verdictAndDetail = strings.Slice(afterUnit, two+1, afterUnit.Len())
+		for v in []string{"GREEN", "RED", "HELD"} {
+			if strings.HasPrefix(verdictAndDetail, v) {
+				let detail = strings.TrimPrefix(verdictAndDetail, v)
+				if detail == "" || strings.HasPrefix(detail, ":") || strings.HasPrefix(detail, " ") {
+					let e = UnitVerdictLine{Unit: unit, Hash: hash, Verdict: v}
+					return option.Some{Value: ResultLine{At: at, Event: e, Detail: detail}}
+				}
+			}
+		}
+		return option.None
+	}
+	for head in []string{"BATCH q", "LANDING ", "LANDED ", "TABLE ", "AGREE ", "GAP ", "AFTER "} {
 		if strings.HasPrefix(rest, head) {
 			let tail = strings.TrimPrefix(rest, head)
 			let digits = leadingDigits(tail)
@@ -117,6 +163,9 @@ func numbered(head string, n int, after string) option.Option[(ResultEvent, stri
 	if head == "BATCH q" && strings.HasPrefix(after, " STARTED") {
 		return option.Some[(ResultEvent, string)]{Value: (BatchStartedLine{Batch: n}, strings.TrimPrefix(after, " STARTED"))}
 	}
+	if head == "BATCH q" && strings.HasPrefix(after, " SHARED RED") {
+		return option.Some[(ResultEvent, string)]{Value: (SharedRedLine{Batch: n}, strings.TrimPrefix(after, " SHARED RED"))}
+	}
 	if head == "LANDING " && strings.HasPrefix(after, " STARTED") {
 		return option.Some[(ResultEvent, string)]{Value: (LandingStartedLine{Group: n}, strings.TrimPrefix(after, " STARTED"))}
 	}
@@ -131,6 +180,12 @@ func numbered(head string, n int, after string) option.Option[(ResultEvent, stri
 	}
 	if head == "AGREE " {
 		return option.Some[(ResultEvent, string)]{Value: (AgreeLine{Main: n}, after)}
+	}
+	if head == "GAP " {
+		return option.Some[(ResultEvent, string)]{Value: (GapLine{Main: n}, after)}
+	}
+	if head == "AFTER " {
+		return option.Some[(ResultEvent, string)]{Value: (AfterLine{Main: n}, after)}
 	}
 	option.None
 }
@@ -158,8 +213,9 @@ func number(s string) int {
 }
 
 // ResultLineRoundTrips: a line FormatResult writes reads back as itself
-// (a stamp in the day, non-negative numbers, a detail that starts with
-// its separator), and the text of a line read back is the line.
+// (a stamp in the day, non-negative numbers, a unit and hash without
+// spaces, a verdict the parser knows, a detail that starts with its
+// separator), and the text of a line read back is the line.
 law ResultLineRoundTrips(e ResultEvent, hour int, minute int, detail string) {
 	let at = Clock{Hour: ((hour % 24) + 24) % 24, Minute: ((minute % 60) + 60) % 60}
 	let ev = nonNegative(e)
@@ -188,6 +244,18 @@ func nonNegative(e ResultEvent) ResultEvent {
 		TableLine{Main: abs(t.Main)}
 	case AgreeLine as a:
 		AgreeLine{Main: abs(a.Main)}
+	case UnitVerdictLine as u:
+		let unit = if u.Unit == "" || strings.Contains(u.Unit, " ") { "u" } else { u.Unit }
+		let hash = if u.Hash == "" || strings.Contains(u.Hash, " ") { "h" } else { u.Hash }
+		let pick = ((u.Verdict.Len() % 3) + 3) % 3
+		let verdict = if pick == 0 { "GREEN" } else if pick == 1 { "RED" } else { "HELD" }
+		UnitVerdictLine{Unit: unit, Hash: hash, Verdict: verdict}
+	case SharedRedLine as s:
+		SharedRedLine{Batch: abs(s.Batch)}
+	case GapLine as g:
+		GapLine{Main: abs(g.Main)}
+	case AfterLine as a:
+		AfterLine{Main: abs(a.Main)}
 	case QueueStartedLine | QueueStoppedLine | CriticalLine:
 		e
 	}
