@@ -112,6 +112,22 @@
       "killers": [
         "modules/wayland/fake:PingPongAlwaysReplies"
       ]
+    },
+    {
+      "name": "wayland-xdg-size-opcodes-swapped",
+      "origin": "WAYLAND-FAKE-COMPOSITOR-AND-MEMORY-TRANSPORT",
+      "file": "modules/wayland/fake/compositor.ergo",
+      "from": "\tif m.Opcode == opToplevelSetMaxSize {",
+      "to": "\tif m.Opcode == opToplevelSetMinSize {",
+      "rule": "set_max_size (7) and set_min_size (8) share an arity, so the fake must decode them by opcode alone; swapping the two in its decode records the maximum as the minimum.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/fake:ToplevelLimitsKept"
+        ]
+      },
+      "killers": [
+        "modules/wayland/fake:ToplevelLimitsKept"
+      ]
     }
   ]
 }
