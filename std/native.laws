@@ -261,6 +261,10 @@ github.com/cevr/ergo/runtime/v1/exec.ExecWaitDetached	exec.DetachedBodiesAgreeWi
 github.com/cevr/ergo/runtime/v1/exec.ExecReplace	exec.ReplaceBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecConfine	exec.ConfineBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecConfineSink	exec.ConfineBodiesAgreeWithGo
+github.com/cevr/ergo/runtime/v1/exec.MemSessions	exec.MemNativeSessionsAgreeWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecNewMemSessions	exec.MemNativeSessionsAgreeWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecMemPollDetached	exec.MemNativeSessionsAgreeWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecMemWaitDetached	exec.MemNativeSessionsAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.Running.Pid	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_pid
 github.com/cevr/ergo/runtime/v1/exec.Running.Wait	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_wait
 github.com/cevr/ergo/runtime/v1/exec.Running.Stop	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_stop
@@ -470,8 +474,17 @@ github.com/cevr/ergo/runtime/v1/net.NetOpenFileFD	net.FDIntoKeepsTheSocketAsGo
 github.com/cevr/ergo/runtime/v1/net.NetHostDup	net.FDIntoKeepsTheSocketAsGo	ergo_net_dup
 github.com/cevr/ergo/runtime/v1/net.NetHostKind	net.FDIntoKeepsTheSocketAsGo	ergo_net_kind
 github.com/cevr/ergo/runtime/v1/net.NetHostOpenFile	net.FDIntoKeepsTheSocketAsGo	ergo_net_open_file
+github.com/cevr/ergo/runtime/v1/net.PipeNet	nettest.PipeNetAgreesWithGo
+github.com/cevr/ergo/runtime/v1/net.NetNewPipe	nettest.PipeNetAgreesWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http.DecodePathAgreesWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPListen	http.ListenAgreesWithGo
+github.com/cevr/ergo/runtime/v1/http.HTTPDoInto	http.SendIntoDeliversTheBodyInOrderAsGo
+github.com/cevr/ergo/runtime/v1/http.HTTPIntoFile	http.SendIntoDeliversTheBodyInOrderAsGo
+github.com/cevr/ergo/runtime/v1/http.BodyFile	http.SendIntoDeliversTheBodyInOrderAsGo
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocal	http.FetchPolicyAgreesWithGoOnTheLocalNetwork
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocalInto	http.FetchPolicyAgreesWithGoOnTheLocalNetwork
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemote	http.FetchRemotePolicyAndRedirectsAgreeWithGo
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemoteInto	http.FetchRemoteIntoStreamsAndRedirectsAsGo
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	signal.SignalNumberAgreesWithGo	ergo_signal_number
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_watch
 github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_unwatch
@@ -490,3 +503,14 @@ github.com/cevr/ergo/runtime/v1.HookAt	testing.PointRunsWhatWasArmedOnceInOrder
 github.com/cevr/ergo/runtime/v1.HookPoint	testing.PointRunsWhatWasArmedOnceInOrder
 github.com/cevr/ergo/runtime/v1/digest.HotpKeyState	totp.HotpAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.HotpNumber	totp.HotpAgreesWithGo
+github.com/cevr/ergo/runtime/v1/sql.SQLPool	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLOpen	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLExec	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLQuery	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLBegin	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLTxExec	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLTxQuery	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLCommit	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/sql.SQLRollback	sql.HostRowsAgreeWithGoOnAScriptedEngine
+github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	rpc.NextIDCountsSequentiallyWithoutDuplicates
+github.com/cevr/ergo/runtime/v1/rpc.RPCCall	rpc.CallAgreesWithGoOnAScriptedAnswer

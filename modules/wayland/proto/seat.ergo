@@ -1,0 +1,369 @@
+import bits
+import sync
+import github.com/cevr/ergo/modules/wayland/wire
+
+// wl_seat requests and events (wayland.xml).
+let OpSeatGetPointer = uint16(0)
+let OpSeatGetKeyboard = uint16(1)
+let OpSeatGetTouch = uint16(2)
+let OpSeatRelease = uint16(3)
+let EvSeatCapabilities = uint16(0)
+let EvSeatName = uint16(1)
+
+// wl_seat capability bits.
+let CapPointer = uint32(1)
+let CapKeyboard = uint32(2)
+let CapTouch = uint32(4)
+
+// wl_pointer requests.
+let OpPointerSetCursor = uint16(0)
+let OpPointerRelease = uint16(1)
+
+// wl_pointer events.
+let EvPointerEnter = uint16(0)
+let EvPointerLeave = uint16(1)
+let EvPointerMotion = uint16(2)
+let EvPointerButton = uint16(3)
+let EvPointerAxis = uint16(4)
+let EvPointerFrame = uint16(5)
+let EvPointerAxisSource = uint16(6)
+let EvPointerAxisStop = uint16(7)
+let EvPointerAxisDiscrete = uint16(8)
+let EvPointerAxisValue120 = uint16(9)
+let EvPointerAxisRelativeDirection = uint16(10)
+
+// wl_pointer axes; a vertical axis's positive values scroll down.
+let AxisVertical = uint32(0)
+let AxisHorizontal = uint32(1)
+
+// Buttons by evdev code (linux/input-event-codes.h).
+let BtnLeft = uint32(0x110)
+let BtnRight = uint32(0x111)
+let BtnMiddle = uint32(0x112)
+
+// wl_keyboard requests and events.
+let OpKeyboardRelease = uint16(0)
+let EvKeyboardKeymap = uint16(0)
+let EvKeyboardEnter = uint16(1)
+let EvKeyboardLeave = uint16(2)
+let EvKeyboardKey = uint16(3)
+let EvKeyboardModifiers = uint16(4)
+let EvKeyboardRepeatInfo = uint16(5)
+
+// xkb's default modifier masks, as wl_keyboard.modifiers sends them.
+let MaskShift = uint32(1)
+let MaskCapsLock = uint32(2)
+let MaskControl = uint32(4)
+let MaskMod1 = uint32(8)
+let MaskMod4 = uint32(64)
+
+// SeatEvent is what a wl_seat sends: the devices it has, or its name.
+type SeatEvent =
+	| SeatCapabilities{Capabilities uint32}
+	| SeatName{Name string}
+
+// PointerEvent is one wl_pointer event; a Frame ends a group of them that
+// belong together.
+type PointerEvent =
+	| PointerEnter{Serial uint32, Surface uint32, X wire.Fixed, Y wire.Fixed}
+	| PointerLeave{Serial uint32, Surface uint32}
+	| PointerMotion{Time uint32, X wire.Fixed, Y wire.Fixed}
+	| PointerButton{Serial uint32, Time uint32, Button uint32, Pressed bool}
+	| PointerAxis{Time uint32, Axis uint32, Value wire.Fixed}
+	| PointerFrame{}
+	| PointerAxisSource{Source uint32}
+	| PointerAxisStop{Time uint32, Axis uint32}
+	| PointerAxisDiscrete{Axis uint32, Discrete int32}
+	| PointerAxisValue120{Axis uint32, Value120 int32}
+	| PointerAxisDirection{Axis uint32, Direction uint32}
+
+// KeyboardEvent is one wl_keyboard event. A Keymap's fd travels beside
+// the message.
+type KeyboardEvent =
+	| KeyboardKeymap{Format uint32, Size uint32}
+	| KeyboardEnter{Serial uint32, Surface uint32, Keys []uint32}
+	| KeyboardLeave{Serial uint32, Surface uint32}
+	| KeyboardKey{Serial uint32, Time uint32, Key uint32, Pressed bool}
+	| KeyboardModifiers{Serial uint32, Depressed uint32, Latched uint32, Locked uint32, Group uint32}
+	| KeyboardRepeatInfo{Rate int32, Delay int32}
+
+// GetPointer is wl_seat.get_pointer into id pointer.
+func GetPointer(seat uint32, pointer uint32) wire.Message { words(seat, OpSeatGetPointer, []uint32{pointer}) }
+
+// GetKeyboard is wl_seat.get_keyboard into id keyboard.
+func GetKeyboard(seat uint32, keyboard uint32) wire.Message {
+	words(seat, OpSeatGetKeyboard, []uint32{keyboard})
+}
+
+// SetCursor is wl_pointer.set_cursor: surface (0 hides the cursor) with
+// its hotspot, for the enter of serial.
+func SetCursor(pointer uint32, serial uint32, surface uint32, hotspotX int32, hotspotY int32) wire.Message {
+	words(pointer, OpPointerSetCursor, []uint32{serial, surface, bits.Unsigned32(hotspotX), bits.Unsigned32(hotspotY)})
+}
+
+// ParseSeatEvent reads an event a wl_seat sent.
+func ParseSeatEvent(m wire.Message) SeatEvent fails UnknownEvent | wire.Truncated | wire.BadString | wire.MissingFD | wire.TrailingBytes {
+	if m.Opcode == EvSeatCapabilities {
+		let a = try decode(m, []wire.ArgKind{wire.UintKind}, 0)
+		return SeatCapabilities{Capabilities: uintAt(a, 0)}
+	}
+	if m.Opcode == EvSeatName {
+		let a = try decode(m, []wire.ArgKind{wire.StringKind}, 0)
+		return SeatName{Name: strAt(a, 0)}
+	}
+	UnknownEvent{Object: m.Object, Opcode: m.Opcode}
+}
+
+// ParsePointerEvent reads an event a wl_pointer sent.
+func ParsePointerEvent(m wire.Message) PointerEvent fails UnknownEvent | wire.Truncated | wire.BadString | wire.MissingFD | wire.TrailingBytes {
+	let u = wire.UintKind
+	let o = wire.ObjectKind
+	let f = wire.FixedKind
+	let i = wire.IntKind
+	if m.Opcode == EvPointerEnter {
+		let a = try decode(m, []wire.ArgKind{u, o, f, f}, 0)
+		return PointerEnter{Serial: uintAt(a, 0), Surface: uintAt(a, 1), X: fixedAt(a, 2), Y: fixedAt(a, 3)}
+	}
+	if m.Opcode == EvPointerLeave {
+		let a = try decode(m, []wire.ArgKind{u, o}, 0)
+		return PointerLeave{Serial: uintAt(a, 0), Surface: uintAt(a, 1)}
+	}
+	if m.Opcode == EvPointerMotion {
+		let a = try decode(m, []wire.ArgKind{u, f, f}, 0)
+		return PointerMotion{Time: uintAt(a, 0), X: fixedAt(a, 1), Y: fixedAt(a, 2)}
+	}
+	if m.Opcode == EvPointerButton {
+		let a = try decode(m, []wire.ArgKind{u, u, u, u}, 0)
+		return PointerButton{Serial: uintAt(a, 0), Time: uintAt(a, 1), Button: uintAt(a, 2), Pressed: uintAt(a, 3) == uint32(1)}
+	}
+	if m.Opcode == EvPointerAxis {
+		let a = try decode(m, []wire.ArgKind{u, u, f}, 0)
+		return PointerAxis{Time: uintAt(a, 0), Axis: uintAt(a, 1), Value: fixedAt(a, 2)}
+	}
+	if m.Opcode == EvPointerFrame {
+		let _ = try decode(m, []wire.ArgKind{}, 0)
+		return PointerFrame
+	}
+	if m.Opcode == EvPointerAxisSource {
+		let a = try decode(m, []wire.ArgKind{u}, 0)
+		return PointerAxisSource{Source: uintAt(a, 0)}
+	}
+	if m.Opcode == EvPointerAxisStop {
+		let a = try decode(m, []wire.ArgKind{u, u}, 0)
+		return PointerAxisStop{Time: uintAt(a, 0), Axis: uintAt(a, 1)}
+	}
+	if m.Opcode == EvPointerAxisDiscrete {
+		let a = try decode(m, []wire.ArgKind{u, i}, 0)
+		return PointerAxisDiscrete{Axis: uintAt(a, 0), Discrete: intAt(a, 1)}
+	}
+	if m.Opcode == EvPointerAxisValue120 {
+		let a = try decode(m, []wire.ArgKind{u, i}, 0)
+		return PointerAxisValue120{Axis: uintAt(a, 0), Value120: intAt(a, 1)}
+	}
+	if m.Opcode == EvPointerAxisRelativeDirection {
+		let a = try decode(m, []wire.ArgKind{u, u}, 0)
+		return PointerAxisDirection{Axis: uintAt(a, 0), Direction: uintAt(a, 1)}
+	}
+	UnknownEvent{Object: m.Object, Opcode: m.Opcode}
+}
+
+// ParseKeyboardEvent reads an event a wl_keyboard sent; fds is the
+// descriptors received beside it (a keymap takes one).
+func ParseKeyboardEvent(m wire.Message, fds int) KeyboardEvent fails UnknownEvent | wire.Truncated | wire.BadString | wire.MissingFD | wire.TrailingBytes {
+	let u = wire.UintKind
+	let o = wire.ObjectKind
+	if m.Opcode == EvKeyboardKeymap {
+		let a = try decode(m, []wire.ArgKind{u, wire.FdKind, u}, fds)
+		return KeyboardKeymap{Format: uintAt(a, 0), Size: uintAt(a, 2)}
+	}
+	if m.Opcode == EvKeyboardEnter {
+		let a = try decode(m, []wire.ArgKind{u, o, wire.ArrayKind}, 0)
+		return KeyboardEnter{Serial: uintAt(a, 0), Surface: uintAt(a, 1), Keys: wordsAt(a, 2)}
+	}
+	if m.Opcode == EvKeyboardLeave {
+		let a = try decode(m, []wire.ArgKind{u, o}, 0)
+		return KeyboardLeave{Serial: uintAt(a, 0), Surface: uintAt(a, 1)}
+	}
+	if m.Opcode == EvKeyboardKey {
+		let a = try decode(m, []wire.ArgKind{u, u, u, u}, 0)
+		return KeyboardKey{Serial: uintAt(a, 0), Time: uintAt(a, 1), Key: uintAt(a, 2), Pressed: uintAt(a, 3) == uint32(1)}
+	}
+	if m.Opcode == EvKeyboardModifiers {
+		let a = try decode(m, []wire.ArgKind{u, u, u, u, u}, 0)
+		return KeyboardModifiers{Serial: uintAt(a, 0), Depressed: uintAt(a, 1), Latched: uintAt(a, 2), Locked: uintAt(a, 3), Group: uintAt(a, 4)}
+	}
+	if m.Opcode == EvKeyboardRepeatInfo {
+		let a = try decode(m, []wire.ArgKind{wire.IntKind, wire.IntKind}, 0)
+		return KeyboardRepeatInfo{Rate: intAt(a, 0), Delay: intAt(a, 1)}
+	}
+	UnknownEvent{Object: m.Object, Opcode: m.Opcode}
+}
+
+// ButtonChange is a button pressed or released, with the serial a
+// move or a popup grab names.
+type ButtonChange { Button uint32, Pressed bool, Serial uint32 }
+
+// PointerInput is one wl_pointer.frame's events as one input: the surface
+// the pointer is over (0 for none), whether it entered or left it in this
+// frame, the position (surface-local) and whether it moved, the buttons
+// changed in order, and the scroll on each axis summed.
+type PointerInput {
+	Surface uint32,
+	Entered bool,
+	Left    bool,
+	Moved   bool,
+	X       wire.Fixed,
+	Y       wire.Fixed,
+	Buttons []ButtonChange,
+	ScrollX wire.Fixed,
+	ScrollY wire.Fixed,
+}
+
+// FrameCoalescer gathers wl_pointer events until their frame and hands
+// them on as one PointerInput, as wayland.xml asks a client to: a motion
+// and a button in one frame are one input at the new position.
+type FrameCoalescer {
+	acc sync.Ref[PointerInput],
+}
+
+// NewFrameCoalescer is a coalescer with the pointer over no surface.
+func NewFrameCoalescer() FrameCoalescer { FrameCoalescer{acc: sync.NewRef(idleInput(uint32(0), zeroFixed, zeroFixed))} }
+
+// zeroFixed is the 24.8 zero.
+let zeroFixed = wire.Fixed{Raw: int32(0)}
+
+// idleInput is a frame with no event yet, the pointer over surface at x, y.
+func idleInput(surface uint32, x wire.Fixed, y wire.Fixed) PointerInput {
+	PointerInput{
+		Surface: surface,
+		Entered: false,
+		Left:    false,
+		Moved:   false,
+		X:       x,
+		Y:       y,
+		Buttons: []ButtonChange{},
+		ScrollX: zeroFixed,
+		ScrollY: zeroFixed,
+	}
+}
+
+// Feed takes one pointer event: a frame hands back the input it ends,
+// every other event none.
+func Feed(c FrameCoalescer, e PointerEvent) []PointerInput {
+	sync.Modify(c.acc, func(p PointerInput) ([]PointerInput, PointerInput) {
+		match e {
+		case PointerFrame:
+			let next = if p.Left { uint32(0) } else { p.Surface }
+			([]PointerInput{p}, idleInput(next, p.X, p.Y))
+		case PointerEnter as v:
+			([]PointerInput{}, PointerInput{..p, Surface: v.Surface, Entered: true, Left: false, Moved: true, X: v.X, Y: v.Y})
+		case PointerLeave:
+			([]PointerInput{}, PointerInput{..p, Left: true})
+		case PointerMotion as v:
+			([]PointerInput{}, PointerInput{..p, Moved: true, X: v.X, Y: v.Y})
+		case PointerButton as v:
+			([]PointerInput{}, PointerInput{..p, Buttons: p.Buttons.Append(ButtonChange{Button: v.Button, Pressed: v.Pressed, Serial: v.Serial})})
+		case PointerAxis as v:
+			if v.Axis == AxisHorizontal {
+				([]PointerInput{}, PointerInput{..p, ScrollX: wire.Fixed{Raw: p.ScrollX.Raw + v.Value.Raw}})
+			} else {
+				([]PointerInput{}, PointerInput{..p, ScrollY: wire.Fixed{Raw: p.ScrollY.Raw + v.Value.Raw}})
+			}
+		case PointerAxisSource, PointerAxisStop, PointerAxisDiscrete, PointerAxisValue120, PointerAxisDirection:
+			([]PointerInput{}, p)
+		}
+	})
+}
+
+// Modifiers is the modifier keys in effect, from wl_keyboard.modifiers.
+type Modifiers { Shift bool, CapsLock bool, Control bool, Alt bool, Super bool }
+
+// ModifiersOf reads xkb's default masks from a modifiers event: a
+// modifier is in effect when depressed, latched or locked.
+func ModifiersOf(e KeyboardModifiers) Modifiers {
+	let all = e.Depressed | e.Latched | e.Locked
+	Modifiers{
+		Shift:    all&MaskShift != uint32(0),
+		CapsLock: all&MaskCapsLock != uint32(0),
+		Control:  all&MaskControl != uint32(0),
+		Alt:      all&MaskMod1 != uint32(0),
+		Super:    all&MaskMod4 != uint32(0),
+	}
+}
+
+// Key is an evdev key under the US layout: its name, and the text it
+// types ("" for a key that types none).
+type Key { Name string, Text string }
+
+// usPlain and usShifted are the text of evdev keys 0 to 53 under the US
+// layout, one byte each, unshifted and shifted; a space is a key that
+// types no text there (KEY_SPACE, 57, is past the table).
+let usPlain = "  1234567890-=  qwertyuiop[]  asdfghjkl;'` \\zxcvbnm,./"
+let usShifted = "  !@#$%^&*()_+  QWERTYUIOP{}  ASDFGHJKL:\"~ |ZXCVBNM<>?"
+
+// KeyOf is evdev key code under the US layout and mods: a letter, digit
+// or punctuation types its text (Shift, and CapsLock on letters, shift
+// it), and every other key has a name and types no text, or Tab, Enter
+// and Space their own.
+func KeyOf(code uint32, mods Modifiers) Key {
+	let k = int(code)
+	let plainBytes = usPlain.Bytes()
+	if k < plainBytes.Len() && plainBytes[k] != byte(' ') {
+		let plain = plainBytes[k]
+		let letter = plain >= byte('a') && plain <= byte('z')
+		let shifted = if letter { mods.Shift != mods.CapsLock } else { mods.Shift }
+		let b = if shifted { usShifted.Bytes()[k] } else { plain }
+		let t = []byte{b}.Text()
+		return Key{Name: t, Text: t}
+	}
+	match k {
+	case 1:
+		Key{Name: "Escape", Text: ""}
+	case 14:
+		Key{Name: "Backspace", Text: ""}
+	case 15:
+		Key{Name: "Tab", Text: "\t"}
+	case 28, 96:
+		Key{Name: "Enter", Text: "\n"}
+	case 29, 97:
+		Key{Name: "Control", Text: ""}
+	case 42, 54:
+		Key{Name: "Shift", Text: ""}
+	case 56, 100:
+		Key{Name: "Alt", Text: ""}
+	case 57:
+		Key{Name: "Space", Text: " "}
+	case 58:
+		Key{Name: "CapsLock", Text: ""}
+	case 102:
+		Key{Name: "Home", Text: ""}
+	case 103:
+		Key{Name: "ArrowUp", Text: ""}
+	case 104:
+		Key{Name: "PageUp", Text: ""}
+	case 105:
+		Key{Name: "ArrowLeft", Text: ""}
+	case 106:
+		Key{Name: "ArrowRight", Text: ""}
+	case 107:
+		Key{Name: "End", Text: ""}
+	case 108:
+		Key{Name: "ArrowDown", Text: ""}
+	case 109:
+		Key{Name: "PageDown", Text: ""}
+	case 110:
+		Key{Name: "Insert", Text: ""}
+	case 111:
+		Key{Name: "Delete", Text: ""}
+	case 125, 126:
+		Key{Name: "Super", Text: ""}
+	case _:
+		if k >= 59 && k <= 68 {
+			Key{Name: "F\(k - 58)", Text: ""}
+		} else if k == 87 || k == 88 {
+			Key{Name: "F\(k - 76)", Text: ""}
+		} else {
+			Key{Name: "Unidentified", Text: ""}
+		}
+	}
+}

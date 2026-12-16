@@ -54,12 +54,31 @@ type Direct {} implements Backend
 // Build lowers prog from root's main (or Main) through fromcheck with
 // externs (std/native.externs text) and emits + links the counted native
 // ELF64 executable (emit.Native) with compiler/nativert's
-// prebuilt freestanding runtime.
+// prebuilt freestanding runtime: BuildFor linux/amd64.
 func Build(d Direct, prog load.Program, root string, externs string) string fails Refused {
-	buildDirect(prog, root, externs)
+	buildDirect(emit.LinuxAmd64, prog, root, externs)
 }
 
-func buildDirect(prog load.Program, root string, externs string) string fails Refused {
+// BuildFor is Build for target t: emit.NativeFor t, linked with t's
+// prebuilt runtime.
+func BuildFor(t emit.Target, prog load.Program, root string, externs string) string fails Refused {
+	buildDirect(t, prog, root, externs)
+}
+
+// prebuiltFor is compiler/nativert's prebuilt runtime for t, refused by
+// name for a target that has none yet.
+func prebuiltFor(t emit.Target) [][]byte fails Refused {
+	match t {
+	case emit.LinuxAmd64:
+		nativert.PrebuiltLinuxAmd64()
+	case emit.LinuxArm64:
+		nativert.PrebuiltLinuxArm64()
+	case emit.DarwinArm64:
+		nativert.PrebuiltDarwinArm64()
+	}
+}
+
+func buildDirect(t emit.Target, prog load.Program, root string, externs string) string fails Refused {
 	let at = loadedIndex(prog, root)
 	if at < 0 {
 		return Refused{FormatRefusal(Refusal{Func: root, Stage: "lower", Node: "package", Lane: "CORE", Why: "package \(root) is not loaded"})}
@@ -91,7 +110,7 @@ func buildDirect(prog load.Program, root string, externs string) string fails Re
 		fail Refused{why.Value}
 	case option.None:
 	}
-	let image = emit.NativeFor(emit.LinuxAmd64, mp, nativert.PrebuiltLinuxAmd64()) catch {
+	let image = emit.NativeFor(t, mp, try prebuiltFor(t)) catch {
 	case emit.NotEmitted as n:
 		let refs = collectEmitRefusals(mp, n)
 		let mut lines = []string{}

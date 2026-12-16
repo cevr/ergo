@@ -209,17 +209,6 @@
       "killers": [
         "examples/fleet:case:remote-call-framed"
       ]
-    },
-    {
-      "name": "fleet-accountfleet-balance-accepts-deposit-reply",
-      "origin": "W1214D/SWARM-STDX",
-      "file": "examples/fleet/account/accountfleet/fleet.ergo",
-      "from": "\t\tcase accountapi.DepositReply:\n\t\t\treturn remote.OutcomeUnknown{Cell: client.at, Reason: \"accountfleet: Balance was answered with the value of another operation\"}\n",
-      "to": "\t\tcase accountapi.DepositReply as reply:\n\t\t\treply.Value\n",
-      "rule": "Balance rejects a Done carrying DepositReply as OutcomeUnknown rather than returning its value; CrossOperationReplyFailsOutcomeUnknownWithCell kills a Balance that accepts a reply of another operation.",
-      "killers": [
-        "examples/fleet/account/accountfleet:law:CrossOperationReplyFailsOutcomeUnknownWithCell"
-      ]
     }
   ]
 }

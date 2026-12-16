@@ -1,21 +1,27 @@
 #!/bin/sh
 # build-ergo.sh [--only-stage0] | --self-test
 #
-# Builds both ergo binaries from this tree, staged beside their
+# Builds the ergo binaries from this tree, staged beside their
 # destinations and replaced only when the new bytes differ, so an
-# unchanged rebuild preserves bin/ergo and bin/ergo-self's mtimes (and
-# everything keyed on them) and a failed build leaves the old binaries
-# intact:
+# unchanged rebuild preserves bin/ergo, bin/ergo-self, bin/unitjudge and
+# bin/landreach's mtimes (and everything keyed on them) and a failed build
+# leaves the old binaries intact:
 #
 #   bin/ergo       stage 0, ./cmd/ergo, by Go:
 #                  CGO_ENABLED=0 go build -trimpath -buildvcs=false
 #   bin/ergo-self  compiler/cmd/ergo, built by the fresh bin/ergo:
 #                  (cd compiler && ../bin/ergo build -o OUT ./cmd/ergo)
+#   bin/unitjudge  compiler/cmd/unitjudge, the swarm unit judge, built by
+#                  the fresh bin/ergo:
+#                  (cd compiler && ../bin/ergo build -o OUT ./cmd/unitjudge)
+#   bin/landreach  compiler/cmd/landreach, the lander's reach check, built
+#                  by the fresh bin/ergo:
+#                  (cd compiler && ../bin/ergo build -o OUT ./cmd/landreach)
 #
-# Each build goes to bin/.ergo.tmp.$$ (resp. bin/.ergo-self.tmp.$$) and
-# is moved onto its destination only when the destination is absent or
-# cmp -s reports different bytes; otherwise the staged file is removed.
-# --only-stage0 builds only bin/ergo.
+# Each build goes to bin/.ergo.tmp.$$ (resp. bin/.ergo-self.tmp.$$,
+# bin/.unitjudge.tmp.$$ and bin/.landreach.tmp.$$) and is moved onto its destination only when the
+# destination is absent or cmp -s reports different bytes; otherwise the
+# staged file is removed. --only-stage0 builds only bin/ergo.
 #
 # BUILD_ERGO_ROOT and BUILD_ERGO_GO name the tree and the go command
 # (defaults: this script's repository root and "go"); --self-test uses
@@ -43,20 +49,26 @@ install_staged() {
 	if [ ! -f "$2" ] || ! cmp -s "$1" "$2"; then mv -f -- "$1" "$2"; else rm -f -- "$1"; fi
 }
 
-# build_both ROOT GO ONLY_STAGE0: the two staged builds under ROOT.
+# build_both ROOT GO ONLY_STAGE0: the staged builds under ROOT.
 build_both() {
 	broot=$1
 	bgo=$2
 	mkdir -p "$broot/bin"
 	tmp0="$broot/bin/.ergo.tmp.$$"
 	tmp1="$broot/bin/.ergo-self.tmp.$$"
+	tmp2="$broot/bin/.unitjudge.tmp.$$"
+	tmp3="$broot/bin/.landreach.tmp.$$"
 	cleanup="$tmp0"
-	if [ "$3" = 1 ]; then cleanup="$tmp0"; else cleanup="$tmp0 $tmp1"; fi
+	if [ "$3" = 1 ]; then cleanup="$tmp0"; else cleanup="$tmp0 $tmp1 $tmp2 $tmp3"; fi
 	(cd "$broot" && CGO_ENABLED=0 "$bgo" build -trimpath -buildvcs=false -o "$tmp0" ./cmd/ergo)
 	install_staged "$tmp0" "$broot/bin/ergo"
 	if [ "$3" = 1 ]; then return 0; fi
 	(cd "$broot/compiler" && ../bin/ergo build -o "$tmp1" ./cmd/ergo)
 	install_staged "$tmp1" "$broot/bin/ergo-self"
+	(cd "$broot/compiler" && ../bin/ergo build -o "$tmp2" ./cmd/unitjudge)
+	install_staged "$tmp2" "$broot/bin/unitjudge"
+	(cd "$broot/compiler" && ../bin/ergo build -o "$tmp3" ./cmd/landreach)
+	install_staged "$tmp3" "$broot/bin/landreach"
 }
 
 self_test_fail() {
@@ -109,50 +121,63 @@ self_test() {
 		[ "$r" != 0 ] || self_test_fail "$1"
 	}
 
-	# First build installs both binaries.
+	# First build installs all four binaries.
 	set +e; run; expect_ok 'first build failed'
 	set -e
-	[ -f "$fake/bin/ergo" ] && [ -f "$fake/bin/ergo-self" ] || self_test_fail 'first build did not install both binaries'
+	[ -f "$fake/bin/ergo" ] && [ -f "$fake/bin/ergo-self" ] && [ -f "$fake/bin/unitjudge" ] && [ -f "$fake/bin/landreach" ] || self_test_fail 'first build did not install all four binaries'
 	cmp -s "$fake/bin/ergo" "$stubdir/ergo-stub" || self_test_fail 'bin/ergo is not the stage-0 output'
 	cmp -s "$fake/bin/ergo-self" "$stubdir/self-bytes" || self_test_fail 'bin/ergo-self is not the self-hosted output'
+	cmp -s "$fake/bin/unitjudge" "$stubdir/self-bytes" || self_test_fail 'bin/unitjudge is not the unit-judge output'
+	cmp -s "$fake/bin/landreach" "$stubdir/self-bytes" || self_test_fail 'bin/landreach is not the reach-check output'
 
 	# Unchanged rebuild: bytes are the same, so mtimes are preserved.
-	# Stamp both destinations in 2000, make a newer reference file,
-	# rebuild, and require both still older than the reference.
-	touch -t 200001010000.00 "$fake/bin/ergo" "$fake/bin/ergo-self"
+	# Stamp all destinations in 2000, make a newer reference file,
+	# rebuild, and require all still older than the reference.
+	touch -t 200001010000.00 "$fake/bin/ergo" "$fake/bin/ergo-self" "$fake/bin/unitjudge" "$fake/bin/landreach"
 	: >"$t/ref"
 	set +e; run; expect_ok 'unchanged rebuild failed'
 	set -e
 	[ "$fake/bin/ergo" -ot "$t/ref" ] || self_test_fail 'unchanged rebuild replaced bin/ergo (mtime moved)'
 	[ "$fake/bin/ergo-self" -ot "$t/ref" ] || self_test_fail 'unchanged rebuild replaced bin/ergo-self (mtime moved)'
+	[ "$fake/bin/unitjudge" -ot "$t/ref" ] || self_test_fail 'unchanged rebuild replaced bin/unitjudge (mtime moved)'
+	[ "$fake/bin/landreach" -ot "$t/ref" ] || self_test_fail 'unchanged rebuild replaced bin/landreach (mtime moved)'
 
-	# Changed self bytes: bin/ergo-self is replaced with the new bytes.
+	# Changed self bytes: bin/ergo-self, bin/unitjudge and bin/landreach are replaced with the new bytes.
 	printf 'self-bytes-v2\n' >"$stubdir/self-bytes"
 	set +e; run; expect_ok 'changed rebuild failed'
 	set -e
 	cmp -s "$fake/bin/ergo-self" "$stubdir/self-bytes" || self_test_fail 'changed rebuild did not replace bin/ergo-self'
+	cmp -s "$fake/bin/unitjudge" "$stubdir/self-bytes" || self_test_fail 'changed rebuild did not replace bin/unitjudge'
+	cmp -s "$fake/bin/landreach" "$stubdir/self-bytes" || self_test_fail 'changed rebuild did not replace bin/landreach'
 
-	# Failed stage-0 build: both old binaries stay intact.
+	# Failed stage-0 build: the old binaries stay intact.
 	: >"$stubdir/go-fail"
 	set +e; run; expect_fail 'failing stub go was accepted'
 	set -e
 	cmp -s "$fake/bin/ergo-self" "$stubdir/self-bytes" || self_test_fail 'failed stage-0 build changed bin/ergo-self'
+	cmp -s "$fake/bin/unitjudge" "$stubdir/self-bytes" || self_test_fail 'failed stage-0 build changed bin/unitjudge'
+	cmp -s "$fake/bin/landreach" "$stubdir/self-bytes" || self_test_fail 'failed stage-0 build changed bin/landreach'
 	rm -f "$stubdir/go-fail"
 
-	# Failed self-hosted build: bin/ergo-self stays intact.
+	# Failed self-hosted build: bin/ergo-self, bin/unitjudge and bin/landreach stay intact.
 	printf 'self-bytes-v3\n' >"$stubdir/self-bytes"
 	: >"$stubdir/ergo-fail"
 	set +e; run; expect_fail 'failing stub ergo was accepted'
 	set -e
 	printf 'self-bytes-v2\n' >"$t/want"
 	cmp -s "$fake/bin/ergo-self" "$t/want" || self_test_fail 'failed self-hosted build changed bin/ergo-self'
+	cmp -s "$fake/bin/unitjudge" "$t/want" || self_test_fail 'failed self-hosted build changed bin/unitjudge'
+	cmp -s "$fake/bin/landreach" "$t/want" || self_test_fail 'failed self-hosted build changed bin/landreach'
 	rm -f "$stubdir/ergo-fail"
 
-	# --only-stage0 builds bin/ergo and does not touch bin/ergo-self.
+	# --only-stage0 builds bin/ergo and does not touch bin/ergo-self,
+	# bin/unitjudge or bin/landreach.
 	printf 'self-bytes-v9\n' >"$stubdir/self-bytes"
 	set +e; run --only-stage0; expect_ok '--only-stage0 build failed'
 	set -e
 	cmp -s "$fake/bin/ergo-self" "$t/want" || self_test_fail '--only-stage0 touched bin/ergo-self'
+	cmp -s "$fake/bin/unitjudge" "$t/want" || self_test_fail '--only-stage0 touched bin/unitjudge'
+	cmp -s "$fake/bin/landreach" "$t/want" || self_test_fail '--only-stage0 touched bin/landreach'
 
 	echo 'self-test: ok'
 }

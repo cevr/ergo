@@ -64,6 +64,38 @@
       "killers": [
         "modules/wayland/wire:law:IdAlloc.IdDeletedOnlyAfterAck"
       ]
+    },
+    {
+      "name": "wayland-xdg-attach-before-ack",
+      "origin": "WAYLAND-PROTO-MACHINES-XDG-SHM-SEAT",
+      "file": "modules/wayland/proto/xdg.ergo",
+      "from": "\t\t} else if !s.acked {",
+      "to": "\t\t} else if !s.acked && s.closed {",
+      "rule": "An attach and commit before the first configure is acked is refused with NotConfigured.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/proto:law:SurfaceProtocol.ConfigureBeforeAttach"
+        ]
+      },
+      "killers": [
+        "modules/wayland/proto:law:SurfaceProtocol.ConfigureBeforeAttach"
+      ]
+    },
+    {
+      "name": "wayland-shm-reuse-busy-buffer",
+      "origin": "WAYLAND-PROTO-MACHINES-XDG-SHM-SEAT",
+      "file": "modules/wayland/proto/shm.ergo",
+      "from": "\t\tif !holds(busy, id) {",
+      "to": "\t\tif !holds(busy[0:0], id) {",
+      "rule": "Acquire never hands out a buffer the compositor holds before its wl_buffer.release.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/proto:law:ShmPoolProtocol.ShmBufferReleasedOnce"
+        ]
+      },
+      "killers": [
+        "modules/wayland/proto:law:ShmPoolProtocol.ShmBufferReleasedOnce"
+      ]
     }
   ]
 }

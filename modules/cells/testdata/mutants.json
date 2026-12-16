@@ -341,6 +341,28 @@
       "killers": [
         "modules/cells/grid:law:QuantizedFrameReplaysCleanly"
       ]
+    },
+    {
+      "name": "cells-canvas-quadrant-ur-ll-swapped",
+      "origin": "cells-quadrant-canvas-rasterizer",
+      "file": "modules/cells/canvas/canvas.ergo",
+      "from": "let Quadrants = []string{\" \", \"▘\", \"▝\", \"▀\", \"▖\", \"▌\", \"▞\", \"▛\", \"▗\", \"▚\", \"▐\", \"▜\", \"▄\", \"▙\", \"▟\", \"█\"}\n",
+      "to": "let Quadrants = []string{\" \", \"▘\", \"▖\", \"▀\", \"▝\", \"▌\", \"▞\", \"▛\", \"▗\", \"▚\", \"▐\", \"▜\", \"▄\", \"▙\", \"▟\", \"█\"}\n",
+      "rule": "QuadrantBlocksMatch2x2Subpixels: a cell whose upper right subpixel alone stands apart is drawn ▝, its lower left alone ▖ (the packer's glyph of each quadrant bit, read back by the glyph's own quarters).",
+      "killers": [
+        "modules/cells/canvas:law:QuadrantBlocksMatch2x2Subpixels"
+      ]
+    },
+    {
+      "name": "cells-canvas-pop-loses-clip",
+      "origin": "cells-quadrant-canvas-rasterizer",
+      "file": "modules/cells/canvas/canvas.ergo",
+      "from": "\t\t\t\tclip = top.clip\n",
+      "to": "",
+      "rule": "QuadrantBlocksMatch2x2Subpixels: a PopPaint restores the clip before its push, so a fill after it paints outside the popped clip (the per-pixel model's clip stack).",
+      "killers": [
+        "modules/cells/canvas:law:QuadrantBlocksMatch2x2Subpixels"
+      ]
     }
   ]
 }

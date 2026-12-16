@@ -36,6 +36,7 @@ type UnifiedOptions {
 	Json          bool,
 	Check         bool,
 	CheckApply    bool,
+	CheckTouched  string,
 	DryRun        bool,
 	Output        string,
 	Locked        bool,
@@ -124,6 +125,7 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 		Json:          false,
 		Check:         false,
 		CheckApply:    false,
+		CheckTouched:  "",
 		DryRun:        false,
 		Output:        "",
 		Locked:        false,
@@ -242,7 +244,7 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 				i = i + 1
 				continue
 			}
-			let valNames = []string{"-k", "--filter", "--skip", "--std", "-j", "--jobs", "--seed", "--states", "-o", "--platform", "--lint-config", "--rules", "--preset", "--gate"}
+			let valNames = []string{"-k", "--filter", "--skip", "--std", "-j", "--jobs", "--seed", "--states", "-o", "--platform", "--lint-config", "--rules", "--preset", "--gate", "--check-touched"}
 			let valOpt = try consumeFlagValue(args, &i, arg, valNames)
 			match valOpt {
 			case option.Some[FlagVal] as fv:
@@ -286,6 +288,11 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 					}
 					opts.Gate = val
 					opts.GateSet = true
+				} else if name == "--check-touched" {
+					if cmd != "mutants" {
+						return FlagError{Code: 2, Message: "ergo " + cmd + ": unknown option " + arg}
+					}
+					opts.CheckTouched = val
 				}
 				continue
 			case option.None:
@@ -396,6 +403,9 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 	}
 	if first == "code" {
 		return RunCode(args[1:args.Len()], workDir, environ, tooling)
+	}
+	if first == "get" {
+		return RunGet(args[1:args.Len()], workDir, environ)
 	}
 	if first == "budget" {
 		return RunBudget(args[1:args.Len()], workDir, environ)

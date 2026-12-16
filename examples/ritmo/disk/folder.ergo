@@ -5,6 +5,7 @@
 
 import stdcodec codec
 import fs
+import fstest
 import json
 import ritmo/topdown
 import strings
@@ -45,6 +46,27 @@ func Put(f Folder, slot string, w topdown.World) fails topdown.Broken {
 	case fs.Failed as x:
 		return topdown.Broken{Slot: slot, Why: x.Path + ": " + x.Reason}
 	}
+}
+
+// PutRefusesASlotThatIsNotAPlainName: Put fails Broken for an empty slot,
+// one with a separator and one with a leading dot.
+law PutRefusesASlotThatIsNotAPlainName(pick uint8) {
+	let m = fstest.NewMemory()
+	let slot = notPlain(pick)
+	NewFolder(m, m).refusal(slot) == topdown.Broken{Slot: slot, Why: "a slot is a plain name"}
+}
+
+// notPlain is one of the three slots that are not plain names, chosen by pick.
+func notPlain(pick uint8) string { []string{"", "a/b", ".hidden"}[int(pick%3)] }
+
+// refusal is the Broken Put of slot with an empty world fails, or a Broken
+// whose Why is "put" when Put holds.
+func refusal(f Folder, slot string) topdown.Broken {
+	f.Put(slot, topdown.Empty()) catch {
+	case topdown.Broken as b:
+		return b
+	}
+	topdown.Broken{Slot: slot, Why: "put"}
 }
 
 // Get reads slot's file.

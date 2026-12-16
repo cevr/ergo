@@ -731,7 +731,7 @@ Moved from the README on 2026-11-23.
 
 Building ergo from source needs Go 1.27 or later and Git. The programs ergo builds need no Go install: each ergo pins one Go release, downloads it on first build, verifies it against Go's checksum database and caches it (`ergo version`; `ERGO_GO=system` builds with the go command on PATH instead; [Go toolchain](../docs/tooling.md#go-toolchain)).
 
-`sh scripts/build-ergo.sh` builds both binaries in one step: `bin/ergo` (stage 0, `./cmd/ergo`, with `CGO_ENABLED=0 go build -trimpath -buildvcs=false`) and `bin/ergo-self` (`compiler/cmd/ergo`, built by the fresh `bin/ergo`). Each binary is staged beside its destination and replaces it only when the new bytes differ, so an unchanged rebuild preserves both mtimes and a failed build leaves the old binaries intact. `sh scripts/build-ergo.sh --only-stage0` builds only `bin/ergo`; `sh scripts/build-ergo.sh --self-test` proves the staging rules over stub compilers and builds nothing real.
+`sh scripts/build-ergo.sh` builds three binaries in one step: `bin/ergo` (stage 0, `./cmd/ergo`, with `CGO_ENABLED=0 go build -trimpath -buildvcs=false`), `bin/ergo-self` (`compiler/cmd/ergo`, built by the fresh `bin/ergo`), and `bin/unitjudge` (`compiler/cmd/unitjudge`, the swarm unit judge, built by the fresh `bin/ergo`). Each binary is staged beside its destination and replaces it only when the new bytes differ, so an unchanged rebuild preserves all mtimes and a failed build leaves the old binaries intact. `sh scripts/build-ergo.sh --only-stage0` builds only `bin/ergo`; `sh scripts/build-ergo.sh --self-test` proves the staging rules over stub compilers and builds nothing real.
 
 ```sh
 git clone https://github.com/cevr/ergo.git

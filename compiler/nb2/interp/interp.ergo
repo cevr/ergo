@@ -119,6 +119,8 @@ let RDefect = 2
 // stackSlots counts the value slots of the live frames, slotBound their
 // bound (StackSlotBound); fibers counts the fibers made, queue holds the
 // run queue's, ended those that ended, Ran each turn's fiber (fiber.ergo).
+// firing is std/machines' firing mark (ergo_machine_firing_on/off/now,
+// ergo_timeline.c): one word on this one-task runtime.
 // Copied counts the value nodes the machine copies: a call's arguments
 // and a block's (CopySize each), and the elements a write or an append
 // copies.
@@ -135,7 +137,7 @@ let RDefect = 2
 // Set cell's members still running. ctx is the running fiber's context
 // word (the chain ergo_task_ctx_get and ergo_task_ctx_set read and
 // write); a scheduled fiber holds its own on its record (swapIn).
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeAt int, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V }
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeAt int, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
@@ -157,7 +159,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeAt: 0, hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit()}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeAt: 0, hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false}
 }
 
 // touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
@@ -886,6 +888,19 @@ func convert(t mir.Table, from int, to int, v V) V {
 	v
 }
 
+// firingExtern is std/machines' firing mark as ergo_timeline.c holds it:
+// on and off set it, now reads it.
+func firingExtern(m mut Machine, name string) V fails Defect {
+	if name == "ergo_machine_firing_on" || name == "ergo_machine_firing_off" {
+		m.firing = name == "ergo_machine_firing_on"
+		return unit()
+	}
+	if name == "ergo_machine_firing_now" {
+		return boolV(m.firing)
+	}
+	Defect{Msg: "nb2 interp: no firing operation " + name}
+}
+
 // external runs the extern or builtin name on args.
 func external(m mut Machine, name string, args []V) V fails Defect {
 	if strings.HasPrefix(name, "ergo_ref_") {
@@ -894,7 +909,7 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 	if strings.HasPrefix(name, "ergo_atomic_") {
 		return try atomicExtern(m, name, args)
 	}
-	if strings.HasPrefix(name, "ergo_queue_") {
+	if strings.HasPrefix(name, "ergo_queue_") || name == "ergo_qended" {
 		return try queueExtern(m, name, args)
 	}
 	if strings.HasPrefix(name, "ergo_redacted_") {
@@ -910,11 +925,20 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 	if strings.HasPrefix(name, "ergo_exit_") || name == "ergo_on_exit" {
 		return try exitExtern(m, name, args) // touched for MIR (CALL)
 	}
-	if strings.HasPrefix(name, "ergo_timeline_") {
+	if strings.HasPrefix(name, "ergo_timeline_") || name == "ergo_vtimeline_new" {
 		return try timelineExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_deadline_") {
+		return try deadlineExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_machine_firing_") {
+		return try firingExtern(m, name)
 	}
 	if strings.HasPrefix(name, "ergo_mapped_") {
 		return try mappedExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_root_") {
+		return try rootExtern(m, name, args)
 	}
 	if strings.HasPrefix(name, "ergo_alarms_") || strings.HasPrefix(name, "ergo_testdir_") {
 		return try tokenExtern(m, name, args)
@@ -1144,4 +1168,78 @@ func cellBack(m mut Machine, v V, fn int, r Result) {
 	if c >= 0 && mutRecv(m.P.Funcs, fn) && r.Muts.Len() > 0 {
 		m.cells[c] = r.Muts[0]
 	}
+}
+
+// deadlineProgram is Main() counting the checks of a queue, a virtual
+// timeline, its AlarmClock, a deadline on it and the firing mark, each
+// reached through the externs a compiled program calls: qended before
+// and after ergo_queue_end, alarms_now after an Advance by x and a
+// virtual Wait by y, a deadline's armed and take_fired before arming, after
+// arming by y and after an Advance by y, then after a Stop, and the
+// firing mark before on, after on and after off. Every handle is dropped
+// after its last use, so a counted run ends with no live cell.
+func deadlineProgram(start int, x int, y int) mir.Program {
+	let mut t = mir.NewTable()
+	let qTy = mir.Handle(&t, "queue", mir.TInt)
+	let tlTy = mir.Handle(&t, "timeline", mir.TInt)
+	let alTy = mir.Handle(&t, "alarms", mir.TInt)
+	let dlTy = mir.Handle(&t, "deadline", mir.TInt)
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	let drop = func(a int) mir.Ins { mir.Ins{Op: mir.ODrop, D: -1, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let bin = func(d int, a int, b int, c int) mir.Ins { mir.Ins{Op: mir.OBin, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let kint = func(d int, k int) mir.Ins { mir.Ins{Op: mir.OConst, D: d, A: -1, B: -1, C: -1, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	// Slots: 0 start, 1 zero, 2 one, 3 x, 4 y, 5 x+y, 6 the queue's
+	// descriptor, 7 queue, 8 timeline, 9 AlarmClock, 10 deadline, 11 an
+	// observation, 12 its check, 13 the count.
+	let mut code = []mir.Ins{
+		kint(0, start),
+		kint(1, 0),
+		kint(2, 1),
+		kint(3, x),
+		kint(4, y),
+		kint(5, x+y),
+		mir.Ins{Op: mir.OTypeDesc, D: 6, A: -1, B: -1, C: -1, K: mir.TInt, F: 0.0, Xs: []int{}, S: ""},
+		kint(13, 0),
+		ext(7, []int{6, 2}, "ergo_queue_new"),
+		ext(8, []int{0, 1}, "ergo_vtimeline_new"),
+		ext(9, []int{8}, "ergo_timeline_alarms"),
+		ext(10, []int{9}, "ergo_deadline_new"),
+	}
+	// Each step calls its extern on its args; a step whose want is a slot
+	// (not -1) observes into slot 11 and counts it equalling that slot.
+	let steps = []string{"ergo_qended", "ergo_queue_end", "ergo_qended", "ergo_alarms_now", "ergo_timeline_advance", "ergo_timeline_wait", "ergo_alarms_now", "ergo_deadline_armed", "ergo_deadline_take_fired", "ergo_deadline_arm", "ergo_deadline_armed", "ergo_timeline_advance", "ergo_deadline_take_fired", "ergo_deadline_armed", "ergo_deadline_take_fired", "ergo_deadline_arm", "ergo_deadline_stop", "ergo_deadline_take_fired", "ergo_machine_firing_now", "ergo_machine_firing_on", "ergo_machine_firing_now", "ergo_machine_firing_off", "ergo_machine_firing_now"}
+	let args = [][]int{[]int{7}, []int{7}, []int{7}, []int{9}, []int{8, 3}, []int{8, 4}, []int{9}, []int{10}, []int{10}, []int{10, 4}, []int{10}, []int{8, 4}, []int{10}, []int{10}, []int{10}, []int{10, 1}, []int{10}, []int{10}, []int{}, []int{}, []int{}, []int{}, []int{}}
+	let wants = []int{1, -1, 2, 1, -1, -1, 5, 1, 1, -1, 2, -1, 2, 1, 1, -1, -1, 1, 1, -1, 2, -1, 1}
+	for i, s in steps {
+		if wants[i] < 0 {
+			code = code.Append(ext(-1, args[i], s))
+		} else {
+			code = code.Append(ext(11, args[i], s))
+			code = code.Append(bin(12, 11, wants[i], mir.BEq))
+			code = code.Append(bin(13, 13, 12, mir.BAdd))
+		}
+	}
+	code = code.Append(drop(10))
+	code = code.Append(drop(9))
+	code = code.Append(drop(8))
+	code = code.Append(drop(7))
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 13, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let locals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, qTy, tlTy, alTy, dlTy, mir.TInt, mir.TBool, mir.TInt}
+	let f = mir.NewFunc("Main", 0, locals, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// DeadlineAndVirtualTimelineMatchPlainAndRC: a compiled program's
+// ergo_qended, ergo_vtimeline_new, ergo_deadline_* and
+// ergo_machine_firing_* calls reach their models in the plain
+// interpreter, every one of the program's fourteen checks holds there
+// (as ergo_timeline.c, ergo_tokens.c and ergo_queue.c answer them), and
+// the counted interpreter gives the same count with no live cell left.
+law DeadlineAndVirtualTimelineMatchPlainAndRC(start int32, step1 int32, step2 int32) {
+	let x = if int(step1) < 0 { -int(step1) } else { int(step1) }
+	let y = if int(step2) < 0 { -int(step2) } else { int(step2) }
+	let p = deadlineProgram(int(start), x, y)
+	let mut m = New(p, 100000)
+	let plain = Call(&m, 0, []V{})
+	plain.Kind == RValue && plain.V.N == 14 && CheckRC(p, []V{}, plain, "") == ""
 }

@@ -8,6 +8,7 @@ import fs
 import fstest
 import io
 import option
+import os
 import slices
 import strconv
 import strings
@@ -698,7 +699,7 @@ test BuildLibAndRunCmd {
 		io.Stdout: recEmit,
 		io.Stderr: recEmit,
 	} {
-		RunBuild([]string{"./calc", "--emitted", "--platform", "linux/arm64"}, "/ws", []string{})
+		RunBuild([]string{"./calc", "--emitted", "--platform", "windows/amd64"}, "/ws", []string{})
 	}
 	assert codeEmit == 1
 	assert strings.Contains(recEmit.Text(), "native route refused: link platform")
@@ -789,4 +790,130 @@ law BuildWritesOnlyTheDirectBackendsImage(k uint32, run bool) {
 	}
 	// A Script runs nothing, so run ends in its "built program not found".
 	built && got == want && code == if run { 2 } else { 0 }
+}
+
+// elfMachineOf is an ELF image's e_machine (62 x86-64, 183 AArch64), or -1
+// for a file too short to be one.
+func elfMachineOf(image string) int {
+	if image.Len() < 20 {
+		return -1
+	}
+	let b = image.Bytes()
+	int(b[18]) | int(b[19])<<8
+}
+
+// BuildPlatformPicksItsRuntimeAndMachine: ergo build, through Dispatch,
+// writes an AArch64 ELF executable exactly when --platform linux/arm64 is
+// given and an x86-64 one for linux/amd64; a platform the native route
+// does not link (windows/amd64) exits 1 with a refusal naming the
+// platforms it does link, and writes nothing.
+law BuildPlatformPicksItsRuntimeAndMachine(arm bool) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/app/main.ergo", "func Main(argc int) int {\n\targc*7 + 35\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let platform = if arm { "linux/arm64" } else { "linux/amd64" }
+	let dispatch = func(args []string) (int, string) {
+		let rec = io.NewRecorder()
+		let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec, io.Stdin: io.NewInput("") } {
+			Dispatch(args, "/ws", []string{})
+		}
+		(code, rec.Text())
+	}
+	let (code, _) = dispatch([]string{"build", "--platform", platform, "-o", "/ws/out/app", "./app"})
+	let image = mem.ReadFile("/ws/out/app") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let (refusedCode, refusal) = dispatch([]string{"build", "--platform", "windows/amd64", "-o", "/ws/out/win", "./app"})
+	let mut wroteRefused = true
+	let _ = mem.ReadFile("/ws/out/win") catch {
+	case fs.NotFound:
+		wroteRefused = false
+		""
+	case fs.Denied | fs.Failed:
+		""
+	}
+	code == 0 && elfMachineOf(image) == if arm { 183 } else { 62 } && refusedCode == 1 && !wroteRefused && strings.Contains(refusal, "linux/amd64, linux/arm64 only, not windows/amd64")
+}
+
+let onArm64RunHost = context needs os.TestAmbient {
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+// arm64HelloRun builds a Main program for linux/arm64 and linux/amd64
+// through Dispatch on the host's file system and runs both under prlimit's
+// address-space bound, the arm64 one under qemu-aarch64 (or
+// qemu-aarch64-static); "" when both print 42 and exit 0, else what
+// differed.
+func arm64HelloRun() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	fs.Writes.MkdirAll(dir + "/ws/app") catch { case fs.Denied | fs.Failed: return "mkdir \(dir)/ws/app" }
+	fs.Writes.WriteFile(dir+"/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write ergo.mod" }
+	fs.Writes.WriteFile(dir+"/ws/app/main.ergo", "func Main(argc int) int {\n\targc*7 + 35\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "write main.ergo"
+	}
+	for platform in []string{"linux/arm64", "linux/amd64"} {
+		let out = dir + "/" + strings.ReplaceAll(platform, "/", "-")
+		let rec = io.NewRecorder()
+		let code = with context { io.Stdout: rec, io.Stderr: rec, io.Stdin: io.NewInput("") } {
+			Dispatch([]string{"build", "--platform", platform, "-o", out, "./app"}, dir+"/ws", []string{})
+		}
+		if code != 0 {
+			return "build \(platform) exit \(code): \(rec.Text())"
+		}
+	}
+	let found = exec.Runner.Run(exec.New("/bin/sh", []string{"-c", "command -v qemu-aarch64 || command -v qemu-aarch64-static"}).WithEnv("PATH", "/usr/bin:/bin:/usr/local/bin")) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return "cannot run /bin/sh to look for qemu-aarch64 or qemu-aarch64-static"
+	}
+	let qemu = strings.TrimSpace(found.Stdout)
+	if found.Status != 0 || qemu == "" {
+		return "neither qemu-aarch64 nor qemu-aarch64-static is on PATH: this test runs the arm64 image under one"
+	}
+	let bound = "--as=4294967296"
+	// The confined runner refuses a path outside the test's folder as an
+	// argument, so prlimit finds qemu by name on PATH.
+	let arm = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{bound, "--", filepath.Base(qemu), "linux-arm64"}).WithDir(dir).WithEnv("PATH", "/usr/bin:/bin:/usr/local/bin")) catch {
+	case exec.NotFound:
+		return "run linux-arm64 under \(qemu): not found"
+	case exec.Denied:
+		return "run linux-arm64 under \(qemu): denied"
+	case exec.Failed:
+		return "run linux-arm64 under \(qemu): failed"
+	}
+	let amd = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{bound, "--", "./linux-amd64"}).WithDir(dir)) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return "run linux-amd64"
+	}
+	if arm.Status != 0 || arm.Stdout != "42\n" || arm.Status != amd.Status || arm.Stdout != amd.Stdout || arm.Stderr != amd.Stderr {
+		return "arm64 exit \(arm.Status) out \(strconv.Quote(arm.Stdout)) err \(strconv.Quote(arm.Stderr)); amd64 exit \(amd.Status) out \(strconv.Quote(amd.Stdout)) err \(strconv.Quote(amd.Stderr))"
+	}
+	""
+}
+
+// Arm64HelloRunsUnderQemu runs what ergo build --platform linux/arm64
+// writes, because BuildPlatformPicksItsRuntimeAndMachine sees only the ELF
+// header: no AArch64 model exists in the tree (compiler/objfmt holds
+// amd64model only), so only an AArch64 CPU (here qemu-aarch64, under a
+// kernel-enforced address-space bound) shows the image computes what the
+// x86-64 one does. It fails, naming both, when neither qemu-aarch64 nor
+// qemu-aarch64-static is found (full tier).
+test Arm64HelloRunsUnderQemu {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = with onArm64RunHost { arm64HelloRun() }
+	assert rep == ""
 }

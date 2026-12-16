@@ -1,5 +1,5 @@
 # scripts/land/reach.tsv: the cross-tree guards a landing's trial diff reaches,
-# one GLOB<TAB>COMMAND row each. scripts/land/reach reads it with preflight,
+# one GLOB<TAB>COMMAND row each. bin/landreach reads it with preflight,
 # myrun and land.sh alike: a changed path that matches GLOB makes the row's
 # COMMAND part of the pre-check. A '*' in GLOB captures, and {1} in COMMAND is
 # that capture (modules/*/** -> the module name); '**' matches zero or more
@@ -36,3 +36,10 @@ compiler/nb2/emit/**	sh scripts/examples/native-green.sh
 compiler/nb2/fromcheck/**	sh scripts/examples/native-green.sh
 compiler/nativert/**	sh scripts/examples/native-green.sh
 scripts/examples/native-green*	sh scripts/examples/native-green.sh
+# test-agree: no std or example obligation gets a different verdict from
+# the self-hosted ergo test than from stage 0.
+std/**	sh scripts/examples/test-agree.sh
+compiler/cmd/ergo/**	sh scripts/examples/test-agree.sh
+compiler/testexec/**	sh scripts/examples/test-agree.sh
+scripts/examples/test-agree*	sh scripts/examples/test-agree.sh
+scripts/examples/native-green.txt	sh scripts/examples/test-agree.sh
