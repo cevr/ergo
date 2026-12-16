@@ -613,6 +613,18 @@
       "killers": [
         "examples/landqueue/intake:law:IntakeRefusesHeadThatAddsATrialRedAndKeepsTrialTip"
       ]
+    },
+    {
+      "name": "lq-intake-command-records-refused-class-as-in",
+      "origin": "LANDQUEUE-CMD-INTAKE-TAKES-HEADS-AND-RUNS-NOTHING-ELSE",
+      "file": "examples/landqueue/cmd/landqueue/intake.ergo",
+      "decl": "intakeRunCommand",
+      "from": "\t\t\ttry intakeStore(queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: k.Class, Member: queue.MemberNo, Record: intakeRecordOf(k.Head)}, wait)",
+      "to": "\t\t\ttry intakeStore(queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberNo, Record: intakeRecordOf(k.Head)}, wait)",
+      "rule": "The intake command records a classified head with its own class: a refused head is not stored as IN, where a pass would batch it (IntakeCommandTakesHeadsAndRunsNoBatchOrLanding).",
+      "killers": [
+        "examples/landqueue/cmd/landqueue:law:IntakeCommandTakesHeadsAndRunsNoBatchOrLanding"
+      ]
     }
   ]
 }

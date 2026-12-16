@@ -67,6 +67,9 @@ and the agreement run). It replaces the sh queue under /tmp/opencode
   landqueue status [-store DIR]
   landqueue pass -hub DIR -remote R -store DIR -lanes DIR -lanework SCRIPT \
     -units DIR -heads FILE [-trial DIR] [-build LINE] [-check LINE]... [-unscoped]
+  landqueue intake -hub DIR -store DIR (-trial DIR | -lanes DIR) \
+    [-check LINE]... [--check-trial] [--baseline-reds FILE] [--list FILE] \
+    [-unscoped] [ID=HASH ...]
   ```
 
   `status` prints the store's heads per state, land.hold and the next
@@ -75,5 +78,12 @@ and the agreement run). It replaces the sh queue under /tmp/opencode
   `DIR/BRANCH/done.cmd` and `accept.lines` under `-units`. Batch and
   landing name a workspace's folder by its name, so `-lanes` is the
   working folder the lanework script makes workspaces in. The case
-  `cases/one-pass` runs a pass on a scratch hub its `setup.sh` makes. The
-  thresholds, the loop, two batches at once and the stop file come later.
+  `cases/one-pass` runs a pass on a scratch hub its `setup.sh` makes.
+  `intake` runs only intake over the heads it is given (as `ID=HASH`
+  arguments or a `--list` file of `ID HASH` lines), with the trial merge
+  check and a file of baseline red lines as flags, records what a pass
+  would record for them, and prints one line per head (`IN ID HASH` or
+  `REFUSED ID HASH: CAUSE`), exiting 0 only when every head is in; law
+  IntakeCommandTakesHeadsAndRunsNoBatchOrLanding holds it over the memory
+  providers. The thresholds, the loop, two batches at once and the stop
+  file come later.
