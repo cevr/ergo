@@ -1175,6 +1175,16 @@
       "to": "\t\t\tif false {\n",
       "rule": "The Mach-O linker binds from libSystem only the names libSystemSymbols lists, so a misspelt import fails at the link on Linux, not at dyld on the Mac.",
       "killers": ["compiler/objfmt:MachOLinkRefusesAnImportLibSystemDoesNotList"]
+    },
+    {
+      "name": "objfmt-decode-macho-rejects-tlvp-reloc",
+      "origin": "wf10 OBJFMT-DECODE-MACHO64-ACCEPTS-PREBUILT-DARWIN-ARM64-OBJECTS r1",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "machoRelocTypeValid",
+      "from": "\t\t\trType == Arm64RelocTlvpLoadPageOff12 ||\n",
+      "to": "",
+      "rule": "DecodeMachO64 accepts ARM64_RELOC_TLVP_LOAD_PAGEOFF12 relocations on arm64 objects, as Apple clang emits for thread-local accesses.",
+      "killers": ["compiler/objfmt:PrebuiltDarwinArm64ObjectsDecodeAsMachO64"]
     }
   ]
 }
