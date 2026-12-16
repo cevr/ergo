@@ -64,6 +64,10 @@
 # against each other instead of against a Go oracle.
 # Run from the repository root.
 set -e
+# A recorded observation never depends on who runs this: a program that
+# prints the mode of a file it creates (fsroot) sees the umask, so the run
+# pins it to the value a lane has (lanework writes it to lane.env).
+umask 022
 fold_only=
 record=
 if [ "$1" = -fold ]; then

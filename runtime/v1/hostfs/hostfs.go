@@ -63,6 +63,23 @@ type MountStat struct {
 	Available  int64
 }
 
+// RawMount is one mounted filesystem as getfsstat(2) gives it before
+// shaping: the three names (mount point, source device, fs type) and
+// the kernel's words — mount flags, fundamental block size, total,
+// free and available blocks, and the file system id's two words.
+type RawMount struct {
+	MountPoint string
+	Source     string
+	FSType     string
+	Flags      uint64
+	BlockSize  uint64
+	Blocks     uint64
+	Free       uint64
+	Available  uint64
+	Fsid0      uint32
+	Fsid1      uint32
+}
+
 // Stat is os.Stat's metadata of name, following a symbolic link.
 func Stat(name string) (Info, error) {
 	fi, err := os.Stat(name)

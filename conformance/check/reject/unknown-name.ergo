@@ -1,4 +1,4 @@
-// want S104
+// The first-line marker moved to the diagnostic lines.
 
 type OrderNotFound { ID string }
 type GatewayDown {}
@@ -32,5 +32,5 @@ func Charge(_ FakeGateway, order Order) string fails GatewayDown {
 }
 
 func main() needs Console {
-	Console.Println("\(missing)")
+	Console.Println("\(missing)") // want S104
 }
