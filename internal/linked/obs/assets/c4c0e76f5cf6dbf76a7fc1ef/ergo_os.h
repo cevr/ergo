@@ -109,13 +109,6 @@ _Static_assert(sizeof(ErgoThreadBlock) < 4096, "every field is below page one");
    never through the thread pointer. */
 ErgoThreadBlock *ergo_tb_slow(void);
 extern _Thread_local ErgoThreadBlock *ergo_tb_cur;
-/* The byte offset of ergo_tb_slow's pthread TSD slot in libpthread's
-   TSD array (TPIDRRO_EL0 & ~7), published once by ergo_darwin_tb_init
-   before any emitted code runs: emitted prologues read the sched
-   words by loading this offset and indexing the array, as Go's
-   load_g indexes runtime.tls_g on darwin/arm64. */
-extern uint64_t ergo_darwin_tb_offset;
-void ergo_darwin_tb_init(void);
 static inline ErgoThreadBlock *ergo_tb(void) {
     ErgoThreadBlock *b = ergo_tb_cur;
     return b != NULL ? b : ergo_tb_slow();
