@@ -44,29 +44,7 @@ type ExitOutcome = StillRunning | Exited | StatusUnavailable
 // by Sessions; Sessions laws (OpenPTYAndResizePreservesBounds,
 // PTYEchoAndCloseRefusesFurtherOps, DetachAndReattachPTYPreservesSession)
 // and runtime/v1/exec tests hold resize bounds, echo, FD duping, and close.
-extern go github.com/cevr/ergo/runtime/v1/exec.PTY type PTY {
-	runtimeOnly(),
-	..core.Closer,
-	// Fd returns the master file descriptor number, or -1 if closed.
-	Fd() int,
-	// DupFD duplicates the master descriptor with close-on-exec set and
-	// returns the raw integer descriptor for handoff across processes.
-	DupFD() int fails Failed | Unsupported,
-	// SlavePath returns the slave terminal device path if known, or "".
-	SlavePath() string,
-	// CloseSlave closes any parent-held slave terminal handle without
-	// closing the master descriptor.
-	CloseSlave(),
-	// Size reads the current terminal window size (TIOCGWINSZ).
-	Size() Winsize fails Failed | Unsupported,
-	// Resize updates the terminal window size (TIOCSWINSZ).
-	Resize(ws Winsize) fails Failed | Unsupported,
-	// Read reads available bytes from the master descriptor, returning ""
-	// on EOF when the slave closes.
-	Read() string fails Failed | Unsupported,
-	// Write writes data completely to the master descriptor.
-	Write(data string) fails Failed | Unsupported,
-}
+type PTY { body ptyBody, mem bool } implements core.Closer
 
 // Pipe is an owned stream file descriptor such as a detached child's
 // stdin, stdout, or stderr pipe or a reattached stream FD.
@@ -75,19 +53,7 @@ extern go github.com/cevr/ergo/runtime/v1/exec.PTY type PTY {
 // constructed only by OpenPipe, Running.Detach, or ReattachPipe;
 // Sessions.StartInteractiveDetachAndReattachPipes,
 // ReattachInvalidFDRefused, and runtime/v1/exec cutover tests hold it.
-extern go github.com/cevr/ergo/runtime/v1/exec.Pipe type Pipe {
-	runtimeOnly(),
-	..core.Closer,
-	// Fd returns the underlying descriptor number, or -1 if closed.
-	Fd() int,
-	// DupFD duplicates the descriptor with close-on-exec set and returns
-	// the raw integer descriptor for transfer across server replacement.
-	DupFD() int fails Failed | Unsupported,
-	// Read reads available bytes from the descriptor, returning "" on EOF.
-	Read() string fails Failed | Unsupported,
-	// Write writes data completely to the descriptor.
-	Write(data string) fails Failed | Unsupported,
-}
+type Pipe { body pipeBody, mem bool } implements core.Closer
 
 // DetachedRun holds the durable Detached process identity and any live
 // stdio Pipe descriptors extracted by Running.Detach. Closing it closes
@@ -97,27 +63,184 @@ extern go github.com/cevr/ergo/runtime/v1/exec.Pipe type Pipe {
 // law-exempt: DetachedRun holds extracted stdio Pipes and buffered bytes
 // constructed only by Running.Detach; Sessions.StartInteractiveDetachAndReattachPipes
 // and runtime/v1/exec tests hold TakeStdin/TakeStdout/TakeStderr and Close.
-extern go github.com/cevr/ergo/runtime/v1/exec.DetachedRun type DetachedRun {
-	runtimeOnly(),
-	..core.Closer,
-	// Info returns the durable Detached handle.
-	Info() Detached,
-	// BufferedStdout returns stdout bytes buffered before Detach ran.
-	BufferedStdout() string,
-	// BufferedStderr returns stderr bytes buffered before Detach ran.
-	BufferedStderr() string,
-	// TakeStdin extracts ownership of the child's stdin Pipe if present
-	// and not yet taken.
-	TakeStdin() option.Option[Pipe],
-	// TakeStdout extracts ownership of the child's stdout Pipe if present
-	// and not yet taken.
-	TakeStdout() option.Option[Pipe],
-	// TakeStderr extracts ownership of the child's stderr Pipe if present
-	// and not yet taken.
-	TakeStderr() option.Option[Pipe],
-	// IntoDetached closes any untaken pipes and returns the plain Detached.
-	own IntoDetached() Detached,
+type DetachedRun { body detachedRunBody[Pipe] } implements core.Closer
+
+// ptyMapFailed maps a PTY body failure to the wording Go's PTY gives:
+// a memory body's errno-level failure loses the old wording, so a closed
+// or invalid terminal is "PTY is closed" and a closed slave is "PTY
+// slave has closed"; a closed state is capitalized on every provider.
+func ptyMapFailed(mem bool, reattach bool, f Failed) Failed {
+	if f.Reason == "pty is closed" {
+		return Failed{Name: f.Name, Reason: "PTY is closed"}
+	}
+	if !mem {
+		return f
+	}
+	if f.Reason == os.ErrnoText(9) {
+		if reattach {
+			return Failed{Name: f.Name, Reason: "invalid or closed PTY descriptor"}
+		}
+		return Failed{Name: f.Name, Reason: "PTY is closed"}
+	}
+	if f.Reason == os.ErrnoText(5) {
+		return Failed{Name: f.Name, Reason: "PTY slave has closed"}
+	}
+	f
 }
+
+// ptyMapPipeFailed maps a Pipe body failure to the wording Go's Pipe
+// gives for a memory descriptor: op 0 is DupFD, 1 Read, 2 Write.
+func ptyMapPipeFailed(mem bool, op int, f Failed) Failed {
+	if !mem {
+		return f
+	}
+	if f.Reason == os.ErrnoText(9) {
+		if op == 1 {
+			return Failed{Name: f.Name, Reason: "pipe descriptor is write-only"}
+		}
+		if op == 2 {
+			return Failed{Name: f.Name, Reason: "pipe descriptor is read-only"}
+		}
+		return Failed{Name: f.Name, Reason: "pipe is closed"}
+	}
+	f
+}
+
+// ptyMapReattachPipeFailed maps an invalid memory pipe descriptor's
+// errno-level failure to Go's reattach wording.
+func ptyMapReattachPipeFailed(f Failed) Failed {
+	if f.Reason == os.ErrnoText(9) {
+		return Failed{Name: f.Name, Reason: "invalid or closed pipe descriptor"}
+	}
+	f
+}
+
+// Fd returns p's master file descriptor number, or -1 if closed.
+func Fd(p PTY) int { p.body.Fd() }
+
+// DupFD duplicates the master descriptor with close-on-exec set and returns the raw integer descriptor for handoff across processes.
+func DupFD(p PTY) int fails Failed | Unsupported {
+	let nfd = p.body.DupFD() catch {
+	case Failed as f:
+		fail ptyMapFailed(p.mem, false, f)
+	case Unsupported as u:
+		fail u
+	}
+	nfd
+}
+
+// SlavePath returns the slave terminal device path if known, or "".
+func SlavePath(p PTY) string { p.body.SlavePath() }
+
+// CloseSlave closes any parent-held slave terminal handle without closing the master descriptor.
+func CloseSlave(p PTY) { p.body.CloseSlave() }
+
+// Size reads the current terminal window size (TIOCGWINSZ).
+func Size(p PTY) Winsize fails Failed | Unsupported {
+	let ws = p.body.Size() catch {
+	case Failed as f:
+		fail ptyMapFailed(p.mem, false, f)
+	case Unsupported as u:
+		fail u
+	}
+	ws
+}
+
+// Resize updates the terminal window size (TIOCSWINSZ).
+func Resize(p PTY, ws Winsize) fails Failed | Unsupported {
+	p.body.Resize(ws) catch {
+	case Failed as f:
+		fail ptyMapFailed(p.mem, false, f)
+	case Unsupported as u:
+		fail u
+	}
+}
+
+// Read reads available bytes from the master descriptor, returning "" on EOF when the slave closes.
+func Read(p PTY) string fails Failed | Unsupported {
+	let text = p.body.Read() catch {
+	case Failed as f:
+		fail ptyMapFailed(p.mem, false, f)
+	case Unsupported as u:
+		fail u
+	}
+	text
+}
+
+// Write writes data completely to the master descriptor.
+func Write(p PTY, data string) fails Failed | Unsupported {
+	p.body.Write(data) catch {
+	case Failed as f:
+		fail ptyMapFailed(p.mem, false, f)
+	case Unsupported as u:
+		fail u
+	}
+}
+
+// Close releases p and any parent-held slave handle.
+func Close(p PTY) { p.body.Close() }
+
+// Fd returns the underlying descriptor number, or -1 if closed.
+func Fd(p Pipe) int { p.body.Fd() }
+
+// DupFD duplicates the descriptor with close-on-exec set and returns the raw integer descriptor for transfer across server replacement.
+func DupFD(p Pipe) int fails Failed | Unsupported {
+	let nfd = p.body.DupFD() catch {
+	case Failed as f:
+		fail ptyMapPipeFailed(p.mem, 0, f)
+	case Unsupported as u:
+		fail u
+	}
+	nfd
+}
+
+// Read reads available bytes from the descriptor, returning "" on EOF.
+func Read(p Pipe) string fails Failed | Unsupported {
+	let text = p.body.Read() catch {
+	case Failed as f:
+		fail ptyMapPipeFailed(p.mem, 1, f)
+	case Unsupported as u:
+		fail u
+	}
+	text
+}
+
+// Write writes data completely to the descriptor.
+func Write(p Pipe, data string) fails Failed | Unsupported {
+	p.body.Write(data) catch {
+	case Failed as f:
+		fail ptyMapPipeFailed(p.mem, 2, f)
+	case Unsupported as u:
+		fail u
+	}
+}
+
+// Close releases p. A second Close does nothing.
+func Close(p Pipe) { p.body.Close() }
+
+// Info returns the durable Detached handle.
+func Info(d DetachedRun) Detached { detachedRunInfo(d.body) }
+
+// BufferedStdout returns stdout bytes buffered before Detach ran.
+func BufferedStdout(d DetachedRun) string { detachedRunBufferedStdout(d.body) }
+
+// BufferedStderr returns stderr bytes buffered before Detach ran.
+func BufferedStderr(d DetachedRun) string { detachedRunBufferedStderr(d.body) }
+
+// TakeStdin extracts ownership of the child's stdin Pipe if present and not yet taken.
+func TakeStdin(d DetachedRun) option.Option[Pipe] { detachedRunTakeStdin(d.body) }
+
+// TakeStdout extracts ownership of the child's stdout Pipe if present and not yet taken.
+func TakeStdout(d DetachedRun) option.Option[Pipe] { detachedRunTakeStdout(d.body) }
+
+// TakeStderr extracts ownership of the child's stderr Pipe if present and not yet taken.
+func TakeStderr(d DetachedRun) option.Option[Pipe] { detachedRunTakeStderr(d.body) }
+
+// IntoDetached closes any untaken pipes and returns the plain Detached.
+func IntoDetached(d own DetachedRun) Detached { detachedRunIntoDetached(d.body) }
+
+// Close releases any untaken pipe handles without affecting the detached process.
+func Close(d DetachedRun) { detachedRunClose(d.body) }
 
 // Sessions is the capability for PTY allocation, interactive and
 // PTY-backed child processes, FD reattachment across server cutover,
@@ -215,7 +338,7 @@ type Sessions {
 			p.Close()
 			return false
 		}
-		p.Close()
+		p.body.Close()
 		if p.Fd() != -1 {
 			return false
 		}
@@ -266,7 +389,7 @@ type Sessions {
 			return false
 		}
 		let _ = r.Stop()
-		p.Close()
+		p.body.Close()
 		let mut readFailed = false
 		let _ = p.Read() catch {
 		case Failed:
@@ -312,7 +435,6 @@ type Sessions {
 		let pid = r.Pid()
 		let dr = r.Detach() catch {
 		case Failed:
-			r.Close()
 			p.Close()
 			return false
 		}
@@ -383,7 +505,6 @@ type Sessions {
 		}
 		let dr = r.Detach() catch {
 		case Failed:
-			r.Close()
 			return false
 		}
 		let info = dr.Info()
@@ -483,6 +604,139 @@ type Sessions {
 		let closedPipe = reattachPipeFailed(closedFD)
 		negPTY && negPipe && pipeNotPTY && closedPipe
 	},
+
+	// HostAndMemorySessionsRoundTripPipeAndPTY: on host and memory
+	// providers alike, Detach of an interactive child hands out its stdin,
+	// stdout and stderr pipes, closing stdin ends the child, and OpenPTY
+	// and OpenPipe round-trip through ReattachPTY and ReattachPipe with
+	// window size and bytes preserved.
+	law HostAndMemorySessionsRoundTripPipeAndPTY() {
+		let r = StartInteractive(New("cat", []string{}), Streams{Stdout: ToCaller, Stderr: ToCaller}) catch {
+		case NotFound, Denied:
+			return true
+		case Failed:
+			return false
+		}
+		r.WriteStdin("hi\n") catch {
+		case Failed:
+			r.Close()
+			return false
+		}
+		let dr = r.Detach() catch {
+		case Failed:
+			return false
+		}
+		let info = dr.Info()
+		let inOpt = dr.TakeStdin()
+		let outOpt = dr.TakeStdout()
+		let errOpt = dr.TakeStderr()
+		let inP = match inOpt {
+		case option.Some[Pipe] as p:
+			p.Value
+		case option.None:
+			dr.Close()
+			return false
+		}
+		let outP = match outOpt {
+		case option.Some[Pipe] as p:
+			p.Value
+		case option.None:
+			inP.Close()
+			dr.Close()
+			return false
+		}
+		let errP = match errOpt {
+		case option.Some[Pipe] as p:
+			p.Value
+		case option.None:
+			inP.Close()
+			outP.Close()
+			dr.Close()
+			return false
+		}
+		let fdsOK = inP.Fd() >= 0 && outP.Fd() >= 0 && errP.Fd() >= 0
+		dr.Close()
+		inP.Close()
+		outP.Close()
+		errP.Close()
+		if !fdsOK {
+			return false
+		}
+		let done = WaitDetached(info) catch {
+		case Denied, Unsupported:
+			return false
+		}
+		let okExit = match done {
+		case Exited as ex:
+			ex.Status == 0 && ex.Signal == 0
+		case StillRunning, StatusUnavailable:
+			false
+		}
+		if !okExit {
+			return false
+		}
+		let tp = OpenPTY() catch {
+		case Denied, Unsupported:
+			return true
+		case Failed:
+			return false
+		}
+		let ws = Winsize{Rows: 31, Cols: 101, XPixels: 0, YPixels: 0}
+		tp.Resize(ws) catch {
+		case Failed, Unsupported:
+			tp.Close()
+			return false
+		}
+		let tp2 = ReattachPTY(tp.Fd()) catch {
+		case Failed, Denied, Unsupported:
+			tp.Close()
+			return false
+		}
+		let sizeOK = tp2.Fd() >= 0 && tp2.Fd() != tp.Fd()
+		let gotWin = if sizeOK {
+			let w = tp2.Size() catch {
+			case Failed, Unsupported:
+				tp2.Close()
+				tp.Close()
+				return false
+			}
+			w
+		} else {
+			ws
+		}
+		tp2.Close()
+		tp.Close()
+		if !sizeOK || gotWin != ws {
+			return false
+		}
+		let (pr, pw) = OpenPipe() catch {
+		case Denied, Unsupported:
+			return true
+		case Failed:
+			return false
+		}
+		let rp = ReattachPipe(pr.Fd()) catch {
+		case Failed, Denied, Unsupported:
+			pr.Close()
+			pw.Close()
+			return false
+		}
+		pr.Close()
+		pw.Write("through\n") catch {
+		case Failed, Unsupported:
+			rp.Close()
+			pw.Close()
+			return false
+		}
+		pw.Close()
+		let gotPipe = rp.Read() catch {
+		case Failed, Unsupported:
+			rp.Close()
+			return false
+		}
+		rp.Close()
+		gotPipe == "through\n"
+	},
 }
 
 func reattachPTYFailed(fd int) bool needs Sessions {
@@ -533,7 +787,8 @@ func OpenPTY(h Host) PTY fails Failed | Denied | Unsupported {
 	if h.root != "" {
 		return Denied{Name: "pty"}
 	}
-	try hostOpenPTY()
+	let b = try openPTYVia(sessionsnativeHostPTYOps(h))
+	PTY{body: b, mem: false}
 }
 
 // StartWithPTY starts c attached to p's slave terminal on host h.
@@ -542,7 +797,11 @@ func StartWithPTY(h Host, c Command, p PTY) Running fails NotFound | Denied | Fa
 		return Denied{Name: c.Name}
 	}
 	let cmd = c.WithEnvFrom(h.base)
-	try hostStartWithPTY(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, cmd.Grace, p)
+	let fd = p.Fd()
+	let path = p.SlavePath()
+	try startWithPTYVia(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, cmd.Grace, fd, func(g duration, req string) (Running, int, int) {
+		hostStartWithPTY(fd, path, g, req)
+	})
 }
 
 // SpawnWithPTY starts detached c attached to p's slave terminal on host h.
@@ -551,7 +810,11 @@ func SpawnWithPTY(h Host, c Command, p PTY) Detached fails NotFound | Denied | F
 		return Denied{Name: c.Name}
 	}
 	let cmd = c.WithEnvFrom(h.base)
-	try hostSpawnWithPTY(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, p)
+	let fd = p.Fd()
+	let path = p.SlavePath()
+	try spawnWithPTYVia(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, fd, func(req string) (Detached, int, int) {
+		hostSpawnWithPTY(fd, path, req)
+	})
 }
 
 // StartInteractive starts c with an interactive stdin pipe on host h.
@@ -571,7 +834,8 @@ func OpenPipe(h Host) (Pipe, Pipe) fails Failed | Denied | Unsupported {
 	if h.root != "" {
 		return Denied{Name: "pipe"}
 	}
-	try hostOpenPipe()
+	let (r, w) = try openPipeVia(sessionsnativeHostPipeOps(h))
+	(Pipe{body: r, mem: false}, Pipe{body: w, mem: false})
 }
 
 // ReattachPTY adopts a transferred master PTY descriptor fd on host h.
@@ -579,7 +843,8 @@ func ReattachPTY(h Host, fd int) PTY fails Failed | Denied | Unsupported {
 	if h.root != "" {
 		return Denied{Name: "pty"}
 	}
-	try hostReattachPTY(fd)
+	let b = try reattachPTYVia(sessionsnativeHostPTYOps(h), fd)
+	PTY{body: b, mem: false}
 }
 
 // ReattachPipe adopts a transferred stream descriptor fd on host h.
@@ -587,7 +852,8 @@ func ReattachPipe(h Host, fd int) Pipe fails Failed | Denied | Unsupported {
 	if h.root != "" {
 		return Denied{Name: "pipe"}
 	}
-	try hostReattachPipe(fd)
+	let b = try reattachPipeVia(sessionsnativeHostPipeOps(h), fd)
+	Pipe{body: b, mem: false}
 }
 
 // PollDetached inspects the current state or exit status of d on host h.
@@ -618,50 +884,13 @@ func decodeOutcome(kind int, status int, sig int, notChild bool, reason string) 
 	StatusUnavailable{Reason: reason, NotChild: notChild}
 }
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecOpenPTY func hostOpenPTY() PTY fails Failed | Unsupported
-
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY func hostStartWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p PTY) Running fails NotFound | Denied | Failed | Unsupported
-
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY func hostSpawnWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, p PTY) Detached fails NotFound | Denied | Failed | Unsupported
-
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive func hostStartInteractive(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) Running fails NotFound | Denied | Failed
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractiveIn func hostStartInteractiveIn(root string, name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) Running fails NotFound | Denied | Failed
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecOpenPipe func hostOpenPipe() (Pipe, Pipe) fails Failed | Unsupported
-
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecReattachPTY func hostReattachPTY(fd int) PTY fails Failed | Unsupported
-
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe func hostReattachPipe(fd int) Pipe fails Failed | Unsupported
-
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecPollDetached func hostPollDetached(pid int, start int64) (int, int, int, bool, string) fails Unsupported
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecWaitDetached func hostWaitDetached(pid int, start int64) (int, int, int, bool, string) fails Unsupported
-
-// law-exempt: unexported runtime backing of MemorySessions; Sessions laws
-// and MemoryDetachedOutcomeTransitions verify every operation.
-extern go github.com/cevr/ergo/runtime/v1/exec.MemSessions type memSessions {
-	runtimeOnly(),
-	OpenPTY() PTY fails Failed | Unsupported,
-	StartWithPTY(name string, stdin string, p PTY) Running fails NotFound | Failed,
-	SpawnWithPTY(name string, stdin string, p PTY) Detached fails NotFound | Failed,
-	StartInteractive(name string, stdin string, outKind int, errKind int) Running fails NotFound | Failed,
-	ReattachPTY(fd int) PTY fails Failed | Unsupported,
-	ReattachPipe(fd int) Pipe fails Failed | Unsupported,
-	Spawn(name string, outKind int, errKind int) Detached fails NotFound | Failed,
-	Alive(pid int, start int64) bool,
-	Kill(pid int, start int64),
-	Complete(pid int, start int64, status int, signal int),
-	MarkNotChild(pid int, start int64),
-}
-
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecNewMemSessions func memNewSessions(programs []string) memSessions
-
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecMemOpenPipe func memOpenPipe(m memSessions) (Pipe, Pipe) fails Failed | Unsupported
-
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecMemPollDetached func memPollDetached(m memSessions, pid int, start int64) (int, int, int, bool, string)
-
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecMemWaitDetached func memWaitDetached(m memSessions, pid int, start int64) (int, int, int, bool, string)
 
 // MemorySessions is the in-memory provider of Spawner and Sessions
 // for deterministic tests and laws.
@@ -670,7 +899,7 @@ type MemorySessions { mem memSessions } implements Spawner, Sessions
 // NewMemorySessions constructs an in-memory Sessions and Spawner
 // provider recognizing programs.
 func NewMemorySessions(programs []string) MemorySessions {
-	MemorySessions{mem: memNewSessions(programs)}
+	MemorySessions{mem: sessionsnativeNew(programs)}
 }
 
 // OpenPTY allocates a virtual PTY in m.
@@ -680,22 +909,22 @@ func OpenPTY(m MemorySessions) PTY fails Failed | Denied | Unsupported {
 
 // StartWithPTY starts a simulated child attached to virtual PTY p.
 func StartWithPTY(m MemorySessions, c Command, p PTY) Running fails NotFound | Denied | Failed | Unsupported {
-	try m.mem.StartWithPTY(c.Name, c.Stdin, p)
+	try m.mem.StartWithPTY(c, p)
 }
 
 // SpawnWithPTY starts a simulated detached child attached to virtual PTY p.
 func SpawnWithPTY(m MemorySessions, c Command, p PTY) Detached fails NotFound | Denied | Failed | Unsupported {
-	try m.mem.SpawnWithPTY(c.Name, c.Stdin, p)
+	try m.mem.SpawnWithPTY(c, p)
 }
 
 // StartInteractive starts a simulated interactive pipe child in m.
 func StartInteractive(m MemorySessions, c Command, s Streams) Running fails NotFound | Denied | Failed {
-	try m.mem.StartInteractive(c.Name, c.Stdin, sinkKind(s.Stdout), sinkKind(s.Stderr))
+	try m.mem.StartInteractive(c, s)
 }
 
 // OpenPipe allocates a virtual pipe pair in m.
 func OpenPipe(m MemorySessions) (Pipe, Pipe) fails Failed | Denied | Unsupported {
-	try memOpenPipe(m.mem)
+	try m.mem.OpenPipe()
 }
 
 // ReattachPTY adopts a virtual PTY descriptor in m.
@@ -710,40 +939,38 @@ func ReattachPipe(m MemorySessions, fd int) Pipe fails Failed | Denied | Unsuppo
 
 // PollDetached inspects the state of d in m.
 func PollDetached(m MemorySessions, d Detached) ExitOutcome fails Denied | Unsupported {
-	let (kind, status, sig, notChild, reason) = memPollDetached(m.mem, d.Pid, d.Start)
-	decodeOutcome(kind, status, sig, notChild, reason)
+	m.mem.PollDetached(d)
 }
 
 // WaitDetached waits until d exits in m.
 func WaitDetached(m MemorySessions, d Detached) ExitOutcome fails Denied | Unsupported {
-	let (kind, status, sig, notChild, reason) = memWaitDetached(m.mem, d.Pid, d.Start)
-	decodeOutcome(kind, status, sig, notChild, reason)
+	m.mem.WaitDetached(d)
 }
 
 // Spawn starts a simulated detached program in m.
 func Spawn(m MemorySessions, c Command, s Streams) Detached fails NotFound | Denied | Failed {
-	try m.mem.Spawn(c.Name, sinkKind(s.Stdout), sinkKind(s.Stderr))
+	try m.mem.sessionsnativeSpawnCommand(c, s)
 }
 
 // Alive reports whether d is alive in m.
 func Alive(m MemorySessions, d Detached) bool {
-	m.mem.Alive(d.Pid, d.Start)
+	m.mem.sessionsnativeRunAlive(d)
 }
 
 // Kill marks d exited in m.
 func Kill(m MemorySessions, d Detached, _ duration) {
-	m.mem.Kill(d.Pid, d.Start)
+	m.mem.sessionsnativeKillRun(d)
 }
 
 // Complete marks simulated detached process d exited with status and signal.
 func Complete(m MemorySessions, d Detached, status int, signal int) {
-	m.mem.Complete(d.Pid, d.Start, status, signal)
+	m.mem.sessionsnativeCompleteRun(d, status, signal)
 }
 
 // MarkNotChild marks d as having exited without an OS-collectible status
 // to simulate reparenting outside this process.
 func MarkNotChild(m MemorySessions, d Detached) {
-	m.mem.MarkNotChild(d.Pid, d.Start)
+	m.mem.sessionsnativeMarkNotChildRun(d)
 }
 
 // ValidWinsizeChecksBounds: ValidWinsize agrees with exact kernel winsize bounds.
