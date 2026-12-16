@@ -12,6 +12,18 @@
       "killers": [
         "examples/domain-search/loopback:law:ExploreRegistryTransports"
       ]
+    },
+    {
+      "name": "ds-wire-unknown-field-replaces-members",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "std/testing/api_explore.ergo",
+      "decl": "InjectUnknownField",
+      "from": "\"{\" + inner + \",\" + field + \"}\"",
+      "to": "\"{\" + field + \"}\"",
+      "rule": "An unknown member is added beside the object's own members, so a decode that skips it keeps every declared field of the generated Request and Outcome. Law GeneratedClientWireRoundTrips holds it (WireIgnoresUnknownField on req, out and the Absent request).",
+      "killers": [
+        "examples/domain-search/loopback:law:GeneratedClientWireRoundTrips"
+      ]
     }
   ]
 }
