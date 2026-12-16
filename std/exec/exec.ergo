@@ -242,16 +242,6 @@ extern go github.com/cevr/ergo/runtime/v1/exec.Running type Running {
 	// Pid returns the started process's OS identifier, or 0 for an ended
 	// replay or already detached Running.
 	Pid() int,
-	// WriteStdin writes data to an interactive child's stdin pipe, failing
-	// Failed when the Running has no interactive stdin pipe or has closed.
-	WriteStdin(data string) fails Failed,
-	// CloseStdin closes an interactive child's stdin pipe to signal EOF.
-	CloseStdin() fails Failed,
-	// Detach promotes a live supervised Running into a durable DetachedRun,
-	// extracting live stdio pipe descriptors and buffered unread output
-	// without terminating the child or closing transferred descriptors on
-	// parent release.
-	own Detach() DetachedRun fails Failed,
 }
 
 // WaitFor waits at most d for p's end and gives its status, as Wait
