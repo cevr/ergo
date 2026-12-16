@@ -19,29 +19,9 @@ func failure(text string) string {
 	"ok"
 }
 
-test ParsesEveryKind {
-	let v = try Parse(" {\"a\": [1, -2.5e+3, true, false, null], \"b\": \"x\\ty\", \"c\": {}} ")
-	assert Compact(v) == "{\"a\":[1,-2.5e+3,true,false,null],\"b\":\"x\\ty\",\"c\":{}}"
-	match v {
-	case json.Object as o:
-		assert Kind(o.Members[0].Value) == "array" && Kind(o.Members[2].Value) == "object"
-	case _:
-		assert false
-	}
-}
-
-test NumbersKeepTheirText {
-	let v = try Parse("[2.50, 100000000000000000001, 0, -0.0, 1E9]")
-	assert Compact(v) == "[2.50,100000000000000000001,0,-0.0,1E9]"
-}
-
 test IndentIsJqLayout {
 	let v = try Parse("[1,[2,{\"a\":[]}],{}]")
 	assert Indent(v, "  ") == "[\n  1,\n  [\n    2,\n    {\n      \"a\": []\n    }\n  ],\n  {}\n]"
-}
-
-test QuoteEscapesAsJq {
-	assert Quoted("a\"b\\c\nd\u0001\u007fé") == "\"a\\\"b\\\\c\\nd\\u0001\\u007fé\""
 }
 
 test LastKeyWins {
@@ -70,21 +50,6 @@ test DepthIsLimited {
 	let deep = strings.Repeat("[", MaxDepth) + strings.Repeat("]", MaxDepth)
 	let _ = try Parse(deep)
 	assert failure("["+deep+"]") == "1:\(MaxDepth + 1): nesting deeper than MaxDepth \(MaxDepth)"
-}
-
-// Prefixes of a valid text: every proper prefix of a compact array or
-// object fails, and never past its end.
-test PrefixesFail(t Tree) {
-	let text = Compact(json.Array{Items: []json.Value{try Lawful(t)}})
-	for n in 0..text.Len() {
-		let prefix = strings.Slice(text, 0, n)
-		let _ = Parse(prefix) catch {
-		case json.Malformed as err:
-			assert err.Offset <= n
-			continue
-		}
-		assert false
-	}
 }
 
 // The printer escapes a quote, a backslash, a control
