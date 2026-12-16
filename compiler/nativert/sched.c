@@ -3,31 +3,6 @@
 #endif
 
 #include "fiber.h"
-#if defined(__APPLE__)
-/* TEMP-DEBUG traces (removed with the diagnosis): fixed strings and
-   hex pointers to fd 2 via ergo_write, no stdio. */
-void dbg_puts(const char *s) {
-    int64_t n = 0;
-    while (s[n] != '\0') {
-        n++;
-    }
-    (void)ergo_write(2, (const uint8_t *)s, n);
-}
-void dbg_hex(uint64_t v) {
-    char b[20];
-    int i = 19;
-    b[i] = '\0';
-    if (v == 0) {
-        b[--i] = '0';
-    }
-    while (v != 0) {
-        b[--i] = "0123456789abcdef"[v & 15u];
-        v >>= 4;
-    }
-    dbg_puts(b + i);
-}
-#define DBG_TRACE(...) do { } while (0)
-#endif
 
 #if defined(ERGO_ASAN)
 #include <sanitizer/asan_interface.h>
@@ -498,9 +473,6 @@ void ergo_fiber_start(ErgoFiber *f) {
     }
     deque_push(&w->dq, f);
     notify(s, &w->rng);
-#if defined(__APPLE__)
-    dbg_puts("[dbg spawn] f="); dbg_hex((uint64_t)(uintptr_t)f); dbg_puts(" w="); dbg_hex((uint64_t)(uintptr_t)w); dbg_puts("\n");
-#endif
 }
 
 ErgoFiber *ergo_spawn_limited(ErgoFiberFn fn, void *arg, uint64_t limit_steps) {
@@ -620,9 +592,6 @@ void ergo_steps_slow(void) {
     f->granted = g;
     t->steps_remaining = g - 1;
     f->worker->yields++;
-#if defined(__APPLE__)
-    { static int dy = 0; if (dy < 20) { dy++; dbg_puts("[dbg yield] f="); dbg_hex((uint64_t)(uintptr_t)f); dbg_puts("\n"); } }
-#endif
     emit(f->sched, ERGO_EV_YIELD, f, 0u, 0u);
     switch_to_worker(f, AFTER_YIELD);
 }
@@ -1403,9 +1372,6 @@ static void worker_loop(ErgoWorker *w) {
         if (f == NULL) {
             break;
         }
-#if defined(__APPLE__)
-        dbg_puts("[dbg pick] f="); dbg_hex((uint64_t)(uintptr_t)f); dbg_puts("\n");
-#endif
         run_fiber(w, f);
     }
     ergo_sched_tls.worker = NULL;

@@ -20,10 +20,6 @@
 
 #include "ergo_rt.h"
 #include "ergo_os.h"
-#if defined(__APPLE__)
-extern void dbg_puts(const char *s);
-extern void dbg_hex(uint64_t v);
-#endif
 
 /* Every handle cell's payload starts with the routine that drops what the
    cell holds, so one call drops any handle (ergo_handle_drop). */
@@ -62,9 +58,6 @@ static ErgoRef *ref_enter(void *ref) {
 }
 
 void *ergo_ref_new(const ErgoTypeDesc *desc, const void *init) {
-#if defined(__APPLE__)
-    { static int dn = 0; if (dn < 6) { dn++; dbg_puts("[dbg ref_new] ret="); dbg_hex((uint64_t)(uintptr_t)__builtin_return_address(0)); dbg_puts(" desc="); dbg_hex((uint64_t)(uintptr_t)desc); dbg_puts("\n"); } }
-#endif
     ErgoRef *r = (ErgoRef *)ergo_rc_alloc((uint64_t)REF_VAL + desc->size, 0u, ERGO_RC_FLAG_SHARED);
     r->drop = ergo_ref_drop_payload;
     ergo_lock_init(&r->lock);
@@ -77,9 +70,6 @@ void *ergo_ref_new(const ErgoTypeDesc *desc, const void *init) {
 }
 
 void ergo_ref_get(void *out, void *ref) {
-#if defined(__APPLE__)
-    { static int dg = 0; if (dg < 10) { dg++; dbg_puts("[dbg ref_get] ref="); dbg_hex((uint64_t)(uintptr_t)ref); dbg_puts("\n"); } }
-#endif
     ErgoRef *r = ref_enter(ref);
     ref_copy((uint8_t *)out, ref_val(r), r->desc->size);
     ergo_desc_dup(r->desc, out);
@@ -87,9 +77,6 @@ void ergo_ref_get(void *out, void *ref) {
 }
 
 void ergo_ref_set(void *ref, const void *v) {
-#if defined(__APPLE__)
-    dbg_puts("[dbg ref_set] ref="); dbg_hex((uint64_t)(uintptr_t)ref); dbg_puts("\n");
-#endif
     ErgoRef *r = ref_enter(ref);
     ergo_desc_drop(r->desc, ref_val(r));
     ref_copy(ref_val(r), (const uint8_t *)v, r->desc->size);
@@ -137,14 +124,7 @@ typedef int64_t (*ErgoBoxedFn)(void *clo, const void *arg, void *out);
 
 int64_t ergo_call_closure(void *clo, const void *arg, void *out) {
     ErgoBoxedFn f = ((ErgoBoxedFn *)clo)[1];
-#if defined(__APPLE__)
-    dbg_puts("[dbg call_closure] clo="); dbg_hex((uint64_t)(uintptr_t)clo); dbg_puts(" code="); dbg_hex((uint64_t)(uintptr_t)f); dbg_puts("\n");
-#endif
-    int64_t tag = f(clo, arg, out);
-#if defined(__APPLE__)
-    dbg_puts("[dbg call_closure done]\n");
-#endif
-    return tag;
+    return f(clo, arg, out);
 }
 
 void ergo_call_closure1(void *clo, const void *arg, void *out) { (void)ergo_call_closure(clo, arg, out); }

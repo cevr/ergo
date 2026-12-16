@@ -16,10 +16,6 @@
 
 #include "ergo_rt.h"
 #include "fiber.h"
-#if defined(__APPLE__)
-extern void dbg_puts(const char *s);
-extern void dbg_hex(uint64_t v);
-#endif
 
 /* The task and Set member fibers that have not ended, and the fiber
    parked in ergo_task_drain until none has (one worker: plain words). */
@@ -55,13 +51,7 @@ typedef struct TaskRun {
 
 void ergo_task_fiber_main(void *arg) {
     TaskRun *r = (TaskRun *)arg;
-#if defined(__APPLE__)
-    dbg_puts("[dbg taskfiber] arg="); dbg_hex((uint64_t)(uintptr_t)arg); dbg_puts(" body="); dbg_hex((uint64_t)(uintptr_t)r->body); dbg_puts("\n");
-#endif
     ergo_task_run(r->cell, r->body, r->tags, r->poff);
-#if defined(__APPLE__)
-    dbg_puts("[dbg taskfiber done]\n");
-#endif
     ergo_exit_unwind();
     ergo_closure_drop(r->body);
     ergo_handle_drop(r->cell);
@@ -71,9 +61,6 @@ void ergo_task_fiber_main(void *arg) {
 
 void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff) {
     void *k = ergo_task_cell(t, e);
-#if defined(__APPLE__)
-    dbg_puts("[dbg task_spawn] fiber="); dbg_hex((uint64_t)(uintptr_t)ergo_fiber_self()); dbg_puts(" body="); dbg_hex((uint64_t)(uintptr_t)body); dbg_puts("\n");
-#endif
     if (ergo_fiber_self() == NULL) {
         ergo_task_run(k, body, tags, poff);
         return k;
@@ -261,9 +248,6 @@ typedef struct MainRun {
 
 static void main_fiber(void *arg) {
     MainRun *m = (MainRun *)arg;
-#if defined(__APPLE__)
-    dbg_puts("[dbg main_fiber] body="); dbg_hex((uint64_t)(uintptr_t)m->body); dbg_puts("\n");
-#endif
     m->status = m->body(m->argc);
     main_status = m->status;
     main_ended = 1;
